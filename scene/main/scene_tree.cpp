@@ -11844,8 +11844,8 @@ AnimationNode::NodeTimeInfo AnimationNode::blend_input(ProcessState& p_process_s
 
 #ifdef ENABLE_ACTIVITY_TRACKING
 	LocalVector<AnimationNodeInstance::Activity>& input_activity = p_instance.input_activity;
-	input_activity[p_input].last_pass = p_process_state.last_pass;
-	input_activity[p_input].activity = activity;
+	input_activity[p_input].first = p_process_state.last_pass;
+	input_activity[p_input].second = activity;
 #endif
 
 	return nti;
@@ -12296,7 +12296,7 @@ void AnimationTree::_add_validation_error(
 	}
 	else {
 		for (const AnimationNode::InvalidInstance::InputError& E : invalid_instance.input_errors) {
-			if (E.index == p_input_index) {
+			if (E.first == p_input_index) {
 				return;
 			}
 		}
@@ -12328,11 +12328,11 @@ real_t AnimationTree::get_connection_activity(const String& p_path, int p_connec
 
 	const LocalVector<AnimationNodeInstance::Activity>& activity = a->input_activity;
 	if (p_connection < 0 || p_connection >= (int64_t)activity.size() ||
-		activity[p_connection].last_pass != process_pass) {
+		activity[p_connection].first != process_pass) {
 		return 0;
 	}
 
-	return activity[p_connection].activity;
+	return activity[p_connection].second;
 }
 #endif
 
@@ -12656,10 +12656,7 @@ void AnimationNodeBlendSpace::validate_node(
 void AnimationNodeBlendSpace::get_child_nodes(LocalVector<ChildNode>* r_child_nodes)
 {
 	for (int i = 0; i < blend_points_used; i++) {
-		ChildNode cn;
-		cn.name = blend_points[i].name;
-		cn.node = blend_points[i].node;
-		r_child_nodes->push_back(cn);
+		r_child_nodes->push_back(ChildNode(blend_points[i].name, blend_points[i].node));
 	}
 }
 
@@ -13596,10 +13593,7 @@ Vector2 AnimationNodeBlendTree::get_node_position(const String& p_node) const
 void AnimationNodeBlendTree::get_child_nodes(LocalVector<ChildNode>* r_child_nodes)
 {
 	for (const KeyValue<String, Node>& E : nodes) {
-		ChildNode cn;
-		cn.name = E.key;
-		cn.node = E.value.node;
-		r_child_nodes->push_back(cn);
+		r_child_nodes->push_back(ChildNode(E.key, E.value.node));
 	}
 }
 
@@ -13876,11 +13870,7 @@ private:
 
 	StateMachineType state_machine_type = STATE_MACHINE_TYPE_ROOT;
 
-	struct State
-	{
-		Ref<AnimationNode> node;
-		Vector2 position;
-	};
+	using State = Pair<Ref<AnimationNode>, Vector2>;
 
 	HashMap<String, State> states;
 	bool allow_transition_to_self = false;
@@ -14973,8 +14963,8 @@ void AnimationNodeStateMachine::add_node(
 	ERR_FAIL_COND(String(p_name).contains_char('/'));
 
 	State state_new;
-	state_new.node = p_node;
-	state_new.position = p_position;
+	state_new.first = p_node;
+	state_new.second = p_position;
 
 	states[p_name] = state_new;
 
@@ -14990,13 +14980,13 @@ void AnimationNodeStateMachine::replace_node(const String& p_name, Ref<Animation
 	ERR_FAIL_COND(String(p_name).contains_char('/'));
 
 	{
-		Ref<AnimationNode> node = states[p_name].node;
+		Ref<AnimationNode> node = states[p_name].first;
 		if (node.is_valid()) {
 			_remove_node(node);
 		}
 	}
 
-	states[p_name].node = p_node;
+	states[p_name].first = p_node;
 
 	_add_node(p_node);
 	emit_changed();
@@ -15028,13 +15018,13 @@ Ref<AnimationNode> AnimationNodeStateMachine::get_node(const String& p_name) con
 	ERR_FAIL_COND_V_EDMSG(
 		!states.has(p_name), Ref<AnimationNode>(), String(p_name) + " is not found current state.");
 
-	return states[p_name].node;
+	return states[p_name].first;
 }
 
 String AnimationNodeStateMachine::get_node_name(const Ref<AnimationNode>& p_node) const
 {
 	for (const KeyValue<String, State>& E : states) {
-		if (E.value.node == p_node) {
+		if (E.value.first == p_node) {
 			return E.key;
 		}
 	}
@@ -15053,10 +15043,7 @@ void AnimationNodeStateMachine::get_child_nodes(LocalVector<ChildNode>* r_child_
 	nodes.sort();
 
 	for (int i = 0; i < nodes.size(); i++) {
-		ChildNode cn;
-		cn.name = nodes[i];
-		cn.node = states[cn.name].node;
-		r_child_nodes->push_back(cn);
+		r_child_nodes->push_back(ChildNode(nodes[i], states[nodes[i]].first));
 	}
 }
 
@@ -15252,16 +15239,16 @@ void AnimationNodeStateMachine::reset_state()
 	s.instantiate();
 	s->set_endpoint_type(AnimationNode::ENDPOINT_START);
 	State start;
-	start.node = s;
-	start.position = Vector2(200, 100);
+	start.first = s;
+	start.second = Vector2(200, 100);
 	states[SceneString(Start)] = start;
 
 	Ref<AnimationNode> e;
 	e.instantiate();
 	e->set_endpoint_type(AnimationNode::ENDPOINT_END);
 	State end;
-	end.node = e;
-	end.position = Vector2(900, 100);
+	end.first = e;
+	end.second = Vector2(900, 100);
 	states[SceneString(End)] = end;
 
 	emit_changed();
@@ -15272,13 +15259,13 @@ void AnimationNodeStateMachine::set_node_position(
 	const String& p_name, const Vector2& p_position)
 {
 	ERR_FAIL_COND(!states.has(p_name));
-	states[p_name].position = p_position;
+	states[p_name].second = p_position;
 }
 
 Vector2 AnimationNodeStateMachine::get_node_position(const String& p_name) const
 {
 	ERR_FAIL_COND_V(!states.has(p_name), Vector2());
-	return states[p_name].position;
+	return states[p_name].second;
 }
 
 void AnimationNodeStateMachine::_tree_changed()
@@ -15343,16 +15330,16 @@ AnimationNodeStateMachine::AnimationNodeStateMachine()
 	s.instantiate();
 	s->set_endpoint_type(AnimationNode::ENDPOINT_START);
 	State start;
-	start.node = s;
-	start.position = Vector2(200, 100);
+	start.first = s;
+	start.second = Vector2(200, 100);
 	states[SceneString(Start)] = start;
 
 	Ref<AnimationNode> e;
 	e.instantiate();
 	e->set_endpoint_type(AnimationNode::ENDPOINT_END);
 	State end;
-	end.node = e;
-	end.position = Vector2(900, 100);
+	end.first = e;
+	end.second = Vector2(900, 100);
 	states[SceneString(End)] = end;
 }
 
@@ -20467,7 +20454,7 @@ ColorPicker::PickerShapeType ColorPicker::get_picker_shape() const { return curr
 
 inline int ColorPicker::_get_preset_size()
 {
-	int sep = preset_container ? preset_container->layout.h_separation : 0;
+	int sep = preset_container ? preset_container->layout_h_separation : 0;
 	return (int(get_minimum_size().width) - (sep * (PRESET_COLUMN_COUNT - 1))) /
 		   PRESET_COLUMN_COUNT;
 }
@@ -20688,8 +20675,8 @@ void ColorPicker::_req_permission()
 
 ColorPicker::ColorPicker()
 {
-	layout.type = LayoutConfig::LAYOUT_BOX;
-	layout.orientation = VERTICAL;
+	layout_type = LAYOUT_BOX;
+	layout_orientation = VERTICAL;
 }
 
 ColorPicker::~ColorPicker() {}
@@ -26281,7 +26268,7 @@ PackedStringArray Label::get_configuration_warnings() const
 		if (stacked_outline_datas.size() != 0) {
 			int draw_iterations = stacked_outline_datas.size();
 			for (int j = 0; j < draw_iterations; j++) {
-				int stacked_outline_size = stacked_outline_datas[j].size;
+				int stacked_outline_size = stacked_outline_datas[j].first;
 				if (stacked_outline_size <= 0) {
 					continue;
 				}
@@ -35761,17 +35748,17 @@ void TextEdit::set_code_mode(bool p_enabled)
 	code_mode = p_enabled;
 	if (code_mode) {
 		_ensure_code_gutters();
-		if (!code.symbol_tooltip_timer) {
-			code.symbol_tooltip_timer = memnew(Timer);
-			code.symbol_tooltip_timer->set_wait_time(0.5);
-			code.symbol_tooltip_timer->set_one_shot(true);
-			add_child(code.symbol_tooltip_timer, false, INTERNAL_MODE_FRONT);
+		if (!symbol_tooltip_timer) {
+			symbol_tooltip_timer = memnew(Timer);
+			symbol_tooltip_timer->set_wait_time(0.5);
+			symbol_tooltip_timer->set_one_shot(true);
+			add_child(symbol_tooltip_timer, false, INTERNAL_MODE_FRONT);
 		}
-		if (code.delimiters.is_empty()) {
+		if (delimiters.is_empty()) {
 			add_string_delimiter("\"", "\"", false);
 			add_string_delimiter("'", "'", false);
 		}
-		if (code.auto_brace_completion_pairs.is_empty()) {
+		if (auto_brace_completion_pairs.is_empty()) {
 			add_auto_brace_completion_pair("(", ")");
 			add_auto_brace_completion_pair("{", "}");
 			add_auto_brace_completion_pair("[", "]");
@@ -35783,7 +35770,7 @@ void TextEdit::set_code_mode(bool p_enabled)
 
 void TextEdit::_ensure_code_gutters()
 {
-	if (code.main_gutter != -1) {
+	if (main_gutter != -1) {
 		return;
 	}
 	add_gutter(0);
@@ -35877,17 +35864,17 @@ void TextEdit::_scroll_moved(double) {}
 Control::CursorShape TextEdit::get_cursor_shape(Vector2 const& p_pos) const
 {
 	if (code_mode) {
-		if (!code.symbol_lookup_word.is_empty()) {
+		if (!symbol_lookup_word.is_empty()) {
 			return CURSOR_POINTING_HAND;
 		}
 
 		if (!is_dragging_cursor()) {
-			if ((code.code_completion_active && code.code_completion_rect.has_point(p_pos)) ||
+			if ((code_completion_active && code_completion_rect.has_point(p_pos)) ||
 				(!is_editable() && (!is_selecting_enabled() || get_line_count() == 0))) {
 				return CURSOR_ARROW;
 			}
 
-			if (code.code_completion_active && code.code_completion_scroll_rect.has_point(p_pos)) {
+			if (code_completion_active && code_completion_scroll_rect.has_point(p_pos)) {
 				return CURSOR_ARROW;
 			}
 
@@ -35929,46 +35916,46 @@ void TextEdit::_draw_guidelines() {}
 void TextEdit::set_indent_size(const int p_size)
 {
 	ERR_FAIL_COND_MSG(p_size <= 0, "Indend size must be greater than 0.");
-	if (code.indent_size == p_size) {
+	if (indent_size == p_size) {
 		return;
 	}
 
-	code.indent_size = p_size;
-	if (code.indent_using_spaces) {
-		code.indent_text = String(" ").repeat(p_size);
+	indent_size = p_size;
+	if (indent_using_spaces) {
+		indent_text = String(" ").repeat(p_size);
 	}
 	else {
-		code.indent_text = "\t";
+		indent_text = "\t";
 	}
 	set_tab_size(p_size);
 }
 
-int TextEdit::get_indent_size() const { return code.indent_size; }
+int TextEdit::get_indent_size() const { return indent_size; }
 
 void TextEdit::set_indent_using_spaces(const bool p_use_spaces)
 {
-	code.indent_using_spaces = p_use_spaces;
-	if (code.indent_using_spaces) {
-		code.indent_text = String(" ").repeat(code.indent_size);
+	indent_using_spaces = p_use_spaces;
+	if (indent_using_spaces) {
+		indent_text = String(" ").repeat(indent_size);
 	}
 	else {
-		code.indent_text = "\t";
+		indent_text = "\t";
 	}
 }
 
-bool TextEdit::is_indent_using_spaces() const { return code.indent_using_spaces; }
+bool TextEdit::is_indent_using_spaces() const { return indent_using_spaces; }
 
-void TextEdit::set_auto_indent_enabled(bool p_enabled) { code.auto_indent = p_enabled; }
+void TextEdit::set_auto_indent_enabled(bool p_enabled) { auto_indent = p_enabled; }
 
-bool TextEdit::is_auto_indent_enabled() const { return code.auto_indent; }
+bool TextEdit::is_auto_indent_enabled() const { return auto_indent; }
 
 void TextEdit::set_auto_indent_prefixes(const Vector<String>& p_prefixes)
 {
-	code.auto_indent_prefixes.clear();
+	auto_indent_prefixes.clear();
 	for (int i = 0; i < p_prefixes.size(); i++) {
 		const String prefix = p_prefixes[i];
 		if (!prefix.is_empty()) {
-			code.auto_indent_prefixes.insert(prefix[0]);
+			auto_indent_prefixes.insert(prefix[0]);
 		}
 	}
 }
@@ -35976,7 +35963,7 @@ void TextEdit::set_auto_indent_prefixes(const Vector<String>& p_prefixes)
 Vector<String> TextEdit::get_auto_indent_prefixes() const
 {
 	Vector<String> prefixes;
-	for (const char32_t& E : code.auto_indent_prefixes) {
+	for (const char32_t& E : auto_indent_prefixes) {
 		prefixes.push_back(String::chr(E));
 	}
 	return prefixes;
@@ -35984,26 +35971,26 @@ Vector<String> TextEdit::get_auto_indent_prefixes() const
 
 int TextEdit::_calculate_spaces_till_next_left_indent(int p_column) const
 {
-	int spaces_till_indent = p_column % code.indent_size;
+	int spaces_till_indent = p_column % indent_size;
 	if (spaces_till_indent == 0) {
-		spaces_till_indent = code.indent_size;
+		spaces_till_indent = indent_size;
 	}
 	return spaces_till_indent;
 }
 
 int TextEdit::_calculate_spaces_till_next_right_indent(int p_column) const
 {
-	return code.indent_size - p_column % code.indent_size;
+	return indent_size - p_column % indent_size;
 }
 
 void TextEdit::set_auto_brace_completion_enabled(bool p_enabled)
 {
-	code.auto_brace_completion_enabled = p_enabled;
+	auto_brace_completion_enabled = p_enabled;
 }
 
 bool TextEdit::is_auto_brace_completion_enabled() const
 {
-	return code.auto_brace_completion_enabled;
+	return auto_brace_completion_enabled;
 }
 
 void TextEdit::set_highlight_matching_braces_enabled(bool p_enabled)
@@ -36032,24 +36019,21 @@ void TextEdit::add_auto_brace_completion_pair(const String& p_open_key, const St
 	}
 
 	int at = 0;
-	for (int i = 0; i < code.auto_brace_completion_pairs.size(); i++) {
-		ERR_FAIL_COND_MSG(code.auto_brace_completion_pairs[i].open_key == p_open_key,
+	for (int i = 0; i < auto_brace_completion_pairs.size(); i++) {
+		ERR_FAIL_COND_MSG(auto_brace_completion_pairs[i].first == p_open_key,
 			"auto brace completion open key '" + p_open_key + "' already exists.");
-		if (p_open_key.length() < code.auto_brace_completion_pairs[i].open_key.length()) {
+		if (p_open_key.length() < auto_brace_completion_pairs[i].first.length()) {
 			at++;
 		}
 	}
 
-	BracePair brace_pair;
-	brace_pair.open_key = p_open_key;
-	brace_pair.close_key = p_close_key;
-	code.auto_brace_completion_pairs.insert(at, brace_pair);
+	auto_brace_completion_pairs.insert(at, BracePair(p_open_key, p_close_key));
 }
 
 bool TextEdit::has_auto_brace_completion_open_key(const String& p_open_key) const
 {
-	for (int i = 0; i < code.auto_brace_completion_pairs.size(); i++) {
-		if (code.auto_brace_completion_pairs[i].open_key == p_open_key) {
+	for (int i = 0; i < auto_brace_completion_pairs.size(); i++) {
+		if (auto_brace_completion_pairs[i].first == p_open_key) {
 			return true;
 		}
 	}
@@ -36058,8 +36042,8 @@ bool TextEdit::has_auto_brace_completion_open_key(const String& p_open_key) cons
 
 bool TextEdit::has_auto_brace_completion_close_key(const String& p_close_key) const
 {
-	for (int i = 0; i < code.auto_brace_completion_pairs.size(); i++) {
-		if (code.auto_brace_completion_pairs[i].close_key == p_close_key) {
+	for (int i = 0; i < auto_brace_completion_pairs.size(); i++) {
+		if (auto_brace_completion_pairs[i].second == p_close_key) {
 			return true;
 		}
 	}
@@ -36068,9 +36052,9 @@ bool TextEdit::has_auto_brace_completion_close_key(const String& p_close_key) co
 
 String TextEdit::get_auto_brace_completion_close_key(const String& p_open_key) const
 {
-	for (int i = 0; i < code.auto_brace_completion_pairs.size(); i++) {
-		if (code.auto_brace_completion_pairs[i].open_key == p_open_key) {
-			return code.auto_brace_completion_pairs[i].close_key;
+	for (int i = 0; i < auto_brace_completion_pairs.size(); i++) {
+		if (auto_brace_completion_pairs[i].first == p_open_key) {
+			return auto_brace_completion_pairs[i].second;
 		}
 	}
 	return String();
@@ -36080,44 +36064,44 @@ void TextEdit::_update_draw_main_gutter()
 {
 	_ensure_code_gutters();
 	set_gutter_draw(
-		code.main_gutter, code.draw_breakpoints || code.draw_bookmarks || code.draw_executing_lines);
+		main_gutter, draw_breakpoints || draw_bookmarks || draw_executing_lines);
 	int main_gutter_width = get_line_height() / (_is_bookmark_only() ? 2 : 1);
-	set_gutter_width(code.main_gutter, main_gutter_width);
+	set_gutter_width(main_gutter, main_gutter_width);
 }
 
 void TextEdit::set_draw_breakpoints_gutter(bool p_draw)
 {
 	_ensure_code_gutters();
-	code.draw_breakpoints = p_draw;
-	set_gutter_clickable(code.main_gutter, p_draw);
+	draw_breakpoints = p_draw;
+	set_gutter_clickable(main_gutter, p_draw);
 	_update_draw_main_gutter();
 }
 
-bool TextEdit::is_drawing_breakpoints_gutter() const { return code.draw_breakpoints; }
+bool TextEdit::is_drawing_breakpoints_gutter() const { return draw_breakpoints; }
 
 void TextEdit::set_draw_bookmarks_gutter(bool p_draw)
 {
 	_ensure_code_gutters();
-	code.draw_bookmarks = p_draw;
+	draw_bookmarks = p_draw;
 	_update_draw_main_gutter();
 }
 
-bool TextEdit::is_drawing_bookmarks_gutter() const { return code.draw_bookmarks; }
+bool TextEdit::is_drawing_bookmarks_gutter() const { return draw_bookmarks; }
 
 void TextEdit::set_draw_executing_lines_gutter(bool p_draw)
 {
 	_ensure_code_gutters();
-	code.draw_executing_lines = p_draw;
+	draw_executing_lines = p_draw;
 	_update_draw_main_gutter();
 }
 
-bool TextEdit::is_drawing_executing_lines_gutter() const { return code.draw_executing_lines; }
+bool TextEdit::is_drawing_executing_lines_gutter() const { return draw_executing_lines; }
 
 void TextEdit::_main_gutter_draw_callback(int p_line, int p_gutter, const Rect2& p_region)
 {
-	bool hovering = get_hovered_gutter() == Vector2i(code.main_gutter, p_line);
+	bool hovering = get_hovered_gutter() == Vector2i(main_gutter, p_line);
 	RID ci = get_text_canvas_item();
-	if (code.draw_breakpoints && tc_breakpoint_icon.is_valid()) {
+	if (draw_breakpoints && tc_breakpoint_icon.is_valid()) {
 		bool breakpointed = is_line_breakpointed(p_line);
 		bool shift_pressed = Input::is_key_pressed(Key::SHIFT);
 
@@ -36135,7 +36119,7 @@ void TextEdit::_main_gutter_draw_callback(int p_line, int p_gutter, const Rect2&
 		}
 	}
 
-	if (code.draw_bookmarks && tc_bookmark_icon.is_valid()) {
+	if (draw_bookmarks && tc_bookmark_icon.is_valid()) {
 		bool bookmarked = is_line_bookmarked(p_line);
 		bool shift_pressed = Input::is_key_pressed(Key::SHIFT);
 
@@ -36154,7 +36138,7 @@ void TextEdit::_main_gutter_draw_callback(int p_line, int p_gutter, const Rect2&
 		}
 	}
 
-	if (code.draw_executing_lines && is_line_executing(p_line) &&
+	if (draw_executing_lines && is_line_executing(p_line) &&
 		tc_executing_line_icon.is_valid()) {
 		int horizontal_padding = p_region.size.x / 10;
 		int vertical_padding = p_region.size.y / 4;
@@ -36171,10 +36155,10 @@ void TextEdit::set_line_as_breakpoint(int p_line, bool p_breakpointed)
 {
 	ERR_FAIL_INDEX(p_line, get_line_count());
 	if (p_breakpointed) {
-		code.breakpointed_lines[p_line] = true;
+		breakpointed_lines[p_line] = true;
 	}
 	else {
-		code.breakpointed_lines.erase(p_line);
+		breakpointed_lines.erase(p_line);
 	}
 	queue_redraw();
 }
@@ -36182,7 +36166,7 @@ void TextEdit::set_line_as_breakpoint(int p_line, bool p_breakpointed)
 bool TextEdit::is_line_breakpointed(int p_line) const
 {
 	ERR_FAIL_INDEX_V(p_line, get_line_count(), false);
-	return code.breakpointed_lines.has(p_line) && code.breakpointed_lines[p_line];
+	return breakpointed_lines.has(p_line) && breakpointed_lines[p_line];
 }
 
 void TextEdit::clear_breakpointed_lines()
@@ -36209,10 +36193,10 @@ void TextEdit::set_line_as_bookmarked(int p_line, bool p_bookmarked)
 {
 	ERR_FAIL_INDEX(p_line, get_line_count());
 	if (p_bookmarked) {
-		code.bookmarked_lines[p_line] = true;
+		bookmarked_lines[p_line] = true;
 	}
 	else {
-		code.bookmarked_lines.erase(p_line);
+		bookmarked_lines.erase(p_line);
 	}
 	queue_redraw();
 }
@@ -36220,7 +36204,7 @@ void TextEdit::set_line_as_bookmarked(int p_line, bool p_bookmarked)
 bool TextEdit::is_line_bookmarked(int p_line) const
 {
 	ERR_FAIL_INDEX_V(p_line, get_line_count(), false);
-	return code.bookmarked_lines.has(p_line) && code.bookmarked_lines[p_line];
+	return bookmarked_lines.has(p_line) && bookmarked_lines[p_line];
 }
 
 void TextEdit::clear_bookmarked_lines()
@@ -36247,10 +36231,10 @@ void TextEdit::set_line_as_executing(int p_line, bool p_executing)
 {
 	ERR_FAIL_INDEX(p_line, get_line_count());
 	if (p_executing) {
-		code.executing_lines[p_line] = true;
+		executing_lines[p_line] = true;
 	}
 	else {
-		code.executing_lines.erase(p_line);
+		executing_lines.erase(p_line);
 	}
 	queue_redraw();
 }
@@ -36258,7 +36242,7 @@ void TextEdit::set_line_as_executing(int p_line, bool p_executing)
 bool TextEdit::is_line_executing(int p_line) const
 {
 	ERR_FAIL_INDEX_V(p_line, get_line_count(), false);
-	return code.executing_lines.has(p_line) && code.executing_lines[p_line];
+	return executing_lines.has(p_line) && executing_lines[p_line];
 }
 
 void TextEdit::clear_executing_lines()
@@ -36284,80 +36268,80 @@ PackedInt32Array TextEdit::get_executing_lines() const
 void TextEdit::set_draw_line_numbers(bool p_draw)
 {
 	_ensure_code_gutters();
-	set_gutter_draw(code.line_number_gutter, p_draw);
+	set_gutter_draw(line_number_gutter, p_draw);
 }
 
 bool TextEdit::is_draw_line_numbers_enabled() const
 {
-	return code.line_number_gutter != -1 && is_gutter_drawn(code.line_number_gutter);
+	return line_number_gutter != -1 && is_gutter_drawn(line_number_gutter);
 }
 
 void TextEdit::set_line_numbers_zero_padded(bool p_zero_padded)
 {
 	String new_line_number_padding = p_zero_padded ? "0" : " ";
-	if (code.line_number_padding == new_line_number_padding) {
+	if (line_number_padding == new_line_number_padding) {
 		return;
 	}
-	code.line_number_padding = new_line_number_padding;
+	line_number_padding = new_line_number_padding;
 	_clear_line_number_text_cache();
 	queue_redraw();
 }
 
-bool TextEdit::is_line_numbers_zero_padded() const { return code.line_number_padding == "0"; }
+bool TextEdit::is_line_numbers_zero_padded() const { return line_number_padding == "0"; }
 
 void TextEdit::set_line_numbers_min_digits(int p_count)
 {
 	int new_min = MAX(1, p_count);
-	if (code.line_numbers_min_digits == new_min) {
+	if (line_numbers_min_digits == new_min) {
 		return;
 	}
-	code.line_numbers_min_digits = new_min;
-	code.line_number_digits = MAX(code.line_number_digits, code.line_numbers_min_digits);
+	line_numbers_min_digits = new_min;
+	line_number_digits = MAX(line_number_digits, line_numbers_min_digits);
 	_clear_line_number_text_cache();
 	_update_line_number_gutter_width();
 }
 
-int TextEdit::get_line_numbers_min_digits() const { return code.line_numbers_min_digits; }
+int TextEdit::get_line_numbers_min_digits() const { return line_numbers_min_digits; }
 
 void TextEdit::_clear_line_number_text_cache()
 {
-	for (const KeyValue<int, RID>& KV : code.line_number_text_cache) {
+	for (const KeyValue<int, RID>& KV : line_number_text_cache) {
 		TS->free_rid(KV.value);
 	}
-	code.line_number_text_cache.clear();
+	line_number_text_cache.clear();
 }
 
 void TextEdit::_update_line_number_gutter_width()
 {
-	if (code.line_number_gutter == -1 || tc_font.is_null()) {
+	if (line_number_gutter == -1 || tc_font.is_null()) {
 		return;
 	}
 	int width_in_chars =
-		code.line_number_digits +
+		line_number_digits +
 		(!is_drawing_fold_gutter() ? 1 : 0); // Extra padding if there is no fold gutter.
-	set_gutter_width(code.line_number_gutter,
+	set_gutter_width(line_number_gutter,
 		width_in_chars * tc_font->get_char_size('0', tc_font_size).width);
 }
 
 void TextEdit::set_draw_fold_gutter(bool p_draw)
 {
 	_ensure_code_gutters();
-	set_gutter_draw(code.fold_gutter, p_draw);
+	set_gutter_draw(fold_gutter, p_draw);
 	_update_line_number_gutter_width();
 }
 
 bool TextEdit::is_drawing_fold_gutter() const
 {
-	return code.fold_gutter != -1 && is_gutter_drawn(code.fold_gutter);
+	return fold_gutter != -1 && is_gutter_drawn(fold_gutter);
 }
 
 void TextEdit::_fold_gutter_draw_callback(int p_line, int p_gutter, Rect2 p_region)
 {
 	if (!can_fold_line(p_line) && !is_line_folded(p_line)) {
-		set_line_gutter_clickable(p_line, code.fold_gutter, false);
+		set_line_gutter_clickable(p_line, fold_gutter, false);
 		return;
 	}
-	set_line_gutter_clickable(p_line, code.fold_gutter, true);
+	set_line_gutter_clickable(p_line, fold_gutter, true);
 	RID ci = get_text_canvas_item();
 
 	int horizontal_padding = p_region.size.x / 10;
@@ -36389,16 +36373,16 @@ void TextEdit::_fold_gutter_draw_callback(int p_line, int p_gutter, Rect2 p_regi
 
 void TextEdit::set_line_folding_enabled(bool p_enabled)
 {
-	code.line_folding_enabled = p_enabled;
+	line_folding_enabled = p_enabled;
 	_set_hiding_enabled(p_enabled);
 }
 
-bool TextEdit::is_line_folding_enabled() const { return code.line_folding_enabled; }
+bool TextEdit::is_line_folding_enabled() const { return line_folding_enabled; }
 
 bool TextEdit::can_fold_line(int p_line) const
 {
 	ERR_FAIL_INDEX_V(p_line, get_line_count(), false);
-	if (!code.line_folding_enabled) {
+	if (!line_folding_enabled) {
 		return false;
 	}
 
@@ -36688,44 +36672,44 @@ PackedInt32Array TextEdit::get_folded_lines() const
 
 void TextEdit::create_code_region() {}
 
-String TextEdit::get_code_region_start_tag() const { return code.code_region_start_tag; }
+String TextEdit::get_code_region_start_tag() const { return code_region_start_tag; }
 
-String TextEdit::get_code_region_end_tag() const { return code.code_region_end_tag; }
+String TextEdit::get_code_region_end_tag() const { return code_region_end_tag; }
 
 void TextEdit::set_code_region_tags(const String& p_start, const String& p_end)
 {
 	ERR_FAIL_COND_MSG(p_start == p_end, "Starting and ending region tags cannot be identical.");
 	ERR_FAIL_COND_MSG(p_start.is_empty(), "Starting region tag cannot be empty.");
 	ERR_FAIL_COND_MSG(p_end.is_empty(), "Ending region tag cannot be empty.");
-	code.code_region_start_tag = p_start;
-	code.code_region_end_tag = p_end;
+	code_region_start_tag = p_start;
+	code_region_end_tag = p_end;
 	_update_code_region_tags();
 }
 
 bool TextEdit::is_line_code_region_start(int p_line) const
 {
 	ERR_FAIL_INDEX_V(p_line, get_line_count(), false);
-	if (code.code_region_start_string.is_empty()) {
+	if (code_region_start_string.is_empty()) {
 		return false;
 	}
 	if (is_in_string(p_line) != -1) {
 		return false;
 	}
 	Vector<String> split = get_line(p_line).strip_edges().split_spaces(1);
-	return split.size() > 0 && split[0] == code.code_region_start_string;
+	return split.size() > 0 && split[0] == code_region_start_string;
 }
 
 bool TextEdit::is_line_code_region_end(int p_line) const
 {
 	ERR_FAIL_INDEX_V(p_line, get_line_count(), false);
-	if (code.code_region_start_string.is_empty()) {
+	if (code_region_start_string.is_empty()) {
 		return false;
 	}
 	if (is_in_string(p_line) != -1) {
 		return false;
 	}
 	Vector<String> split = get_line(p_line).strip_edges().split_spaces(1);
-	return split.size() > 0 && split[0] == code.code_region_end_string;
+	return split.size() > 0 && split[0] == code_region_end_string;
 }
 
 void TextEdit::add_string_delimiter(
@@ -36796,19 +36780,19 @@ int TextEdit::is_in_comment(int p_line, int p_column) const
 
 String TextEdit::get_delimiter_start_key(int p_delimiter_idx) const
 {
-	ERR_FAIL_INDEX_V(p_delimiter_idx, code.delimiters.size(), "");
-	return code.delimiters[p_delimiter_idx].start_key;
+	ERR_FAIL_INDEX_V(p_delimiter_idx, delimiters.size(), "");
+	return delimiters[p_delimiter_idx].start_key;
 }
 
 String TextEdit::get_delimiter_end_key(int p_delimiter_idx) const
 {
-	ERR_FAIL_INDEX_V(p_delimiter_idx, code.delimiters.size(), "");
-	return code.delimiters[p_delimiter_idx].end_key;
+	ERR_FAIL_INDEX_V(p_delimiter_idx, delimiters.size(), "");
+	return delimiters[p_delimiter_idx].end_key;
 }
 
 Point2 TextEdit::get_delimiter_start_position(int p_line, int p_column) const
 {
-	if (code.delimiters.is_empty()) {
+	if (delimiters.is_empty()) {
 		return Point2(-1, -1);
 	}
 	ERR_FAIL_INDEX_V(p_line, get_line_count(), Point2(-1, -1));
@@ -36818,12 +36802,12 @@ Point2 TextEdit::get_delimiter_start_position(int p_line, int p_column) const
 	start_position.y = -1;
 	start_position.x = -1;
 
-	bool in_region = ((p_line <= 0 || code.delimiter_cache[p_line - 1].size() < 1)
+	bool in_region = ((p_line <= 0 || delimiter_cache[p_line - 1].size() < 1)
 							 ? -1
-							 : code.delimiter_cache[p_line - 1].back()->get()) != -1;
+							 : delimiter_cache[p_line - 1].back()->get()) != -1;
 
 	/* Check the keys for this line. */
-	for (const KeyValue<int, int>& E : code.delimiter_cache[p_line]) {
+	for (const KeyValue<int, int>& E : delimiter_cache[p_line]) {
 		if (E.key > p_column) {
 			break;
 		}
@@ -36845,11 +36829,11 @@ Point2 TextEdit::get_delimiter_start_position(int p_line, int p_column) const
 
 	/* Region starts on a previous line */
 	for (int i = p_line - 1; i >= 0; i--) {
-		if (code.delimiter_cache[i].size() < 1) {
+		if (delimiter_cache[i].size() < 1) {
 			continue;
 		}
 		start_position.y = i;
-		start_position.x = code.delimiter_cache[i].back()->key();
+		start_position.x = delimiter_cache[i].back()->key();
 
 		/* Make sure it's not a multiline continuation. */
 		line_length = get_line(i).length();
@@ -36862,7 +36846,7 @@ Point2 TextEdit::get_delimiter_start_position(int p_line, int p_column) const
 
 Point2 TextEdit::get_delimiter_end_position(int p_line, int p_column) const
 {
-	if (code.delimiters.is_empty()) {
+	if (delimiters.is_empty()) {
 		return Point2(-1, -1);
 	}
 	ERR_FAIL_INDEX_V(p_line, get_line_count(), Point2(-1, -1));
@@ -36872,12 +36856,12 @@ Point2 TextEdit::get_delimiter_end_position(int p_line, int p_column) const
 	end_position.y = -1;
 	end_position.x = -1;
 
-	int region = (p_line <= 0 || code.delimiter_cache[p_line - 1].size() < 1)
+	int region = (p_line <= 0 || delimiter_cache[p_line - 1].size() < 1)
 					 ? -1
-					 : code.delimiter_cache[p_line - 1].back()->value();
+					 : delimiter_cache[p_line - 1].back()->value();
 
 	/* Check the keys for this line. */
-	for (const KeyValue<int, int>& E : code.delimiter_cache[p_line]) {
+	for (const KeyValue<int, int>& E : delimiter_cache[p_line]) {
 		end_position.x = (E.value == -1) ? E.key : -1;
 		if (E.key > p_column) {
 			break;
@@ -36887,7 +36871,7 @@ Point2 TextEdit::get_delimiter_end_position(int p_line, int p_column) const
 
 	/* Region was found on this line and is not a multiline continuation. */
 	if (region != -1 && end_position.x != -1 &&
-		(code.delimiters[region].line_only || end_position.x != get_line(p_line).length() + 1)) {
+		(delimiters[region].line_only || end_position.x != get_line(p_line).length() + 1)) {
 		end_position.y = p_line;
 		return end_position;
 	}
@@ -36900,10 +36884,10 @@ Point2 TextEdit::get_delimiter_end_position(int p_line, int p_column) const
 
 	/* Region ends on a later line */
 	for (int i = p_line + 1; i < get_line_count(); i++) {
-		if (code.delimiter_cache[i].size() < 1 || code.delimiter_cache[i].front()->value() != -1) {
+		if (delimiter_cache[i].size() < 1 || delimiter_cache[i].front()->value() != -1) {
 			continue;
 		}
-		end_position.x = code.delimiter_cache[i].front()->key();
+		end_position.x = delimiter_cache[i].front()->key();
 
 		/* Make sure it's not a multiline continuation. */
 		if (get_line(i).length() > 0 && end_position.x != get_line(i).length() + 1) {
@@ -36917,37 +36901,37 @@ Point2 TextEdit::get_delimiter_end_position(int p_line, int p_column) const
 
 void TextEdit::set_code_hint(const String& p_hint)
 {
-	if (code.code_hint == p_hint) {
+	if (code_hint == p_hint) {
 		return;
 	}
-	code.code_hint = p_hint;
-	code.code_hint_xpos = -0xFFFF;
+	code_hint = p_hint;
+	code_hint_xpos = -0xFFFF;
 	queue_redraw();
 }
 
 void TextEdit::set_code_hint_draw_below(bool p_below)
 {
-	if (code.code_hint_draw_below == p_below) {
+	if (code_hint_draw_below == p_below) {
 		return;
 	}
-	code.code_hint_draw_below = p_below;
+	code_hint_draw_below = p_below;
 	queue_redraw();
 }
 
 void TextEdit::set_code_completion_enabled(bool p_enable)
 {
-	code.code_completion_enabled = p_enable;
+	code_completion_enabled = p_enable;
 }
 
-bool TextEdit::is_code_completion_enabled() const { return code.code_completion_enabled; }
+bool TextEdit::is_code_completion_enabled() const { return code_completion_enabled; }
 
 void TextEdit::set_code_completion_prefixes(const Vector<String>& p_prefixes)
 {
-	code.code_completion_prefixes.clear();
+	code_completion_prefixes.clear();
 	for (int i = 0; i < p_prefixes.size(); i++) {
 		const String prefix = p_prefixes[i];
 		if (!prefix.is_empty()) {
-			code.code_completion_prefixes.insert(prefix[0]);
+			code_completion_prefixes.insert(prefix[0]);
 		}
 	}
 }
@@ -36955,7 +36939,7 @@ void TextEdit::set_code_completion_prefixes(const Vector<String>& p_prefixes)
 Vector<String> TextEdit::get_code_completion_prefixes() const
 {
 	Vector<String> prefixes;
-	for (const char32_t& E : code.code_completion_prefixes) {
+	for (const char32_t& E : code_completion_prefixes) {
 		prefixes.push_back(String::chr(E));
 	}
 	return prefixes;
@@ -36991,41 +36975,41 @@ void TextEdit::update_code_completion_options(bool) {}
 
 int TextEdit::get_code_completion_selected_index() const
 {
-	return (code.code_completion_active) ? code.code_completion_current_selected : -1;
+	return (code_completion_active) ? code_completion_current_selected : -1;
 }
 
 void TextEdit::set_code_completion_selected_index(int p_index)
 {
-	if (!code.code_completion_active) {
+	if (!code_completion_active) {
 		return;
 	}
-	code.code_completion_current_selected = p_index;
+	code_completion_current_selected = p_index;
 }
 
 void TextEdit::confirm_code_completion(bool) {}
 
-void TextEdit::cancel_code_completion() { code.code_completion_active = false; }
+void TextEdit::cancel_code_completion() { code_completion_active = false; }
 
 void TextEdit::set_line_length_guidelines(Vector<int> p_guideline_columns)
 {
-	code.line_length_guideline_columns = p_guideline_columns;
+	line_length_guideline_columns = p_guideline_columns;
 	queue_redraw();
 }
 
 Vector<int> TextEdit::get_line_length_guidelines() const
 {
-	return code.line_length_guideline_columns;
+	return line_length_guideline_columns;
 }
 
 void TextEdit::set_symbol_lookup_on_click_enabled(bool p_enabled)
 {
-	code.symbol_lookup_on_click_enabled = p_enabled;
+	symbol_lookup_on_click_enabled = p_enabled;
 	set_symbol_lookup_word_as_valid(false);
 }
 
 bool TextEdit::is_symbol_lookup_on_click_enabled() const
 {
-	return code.symbol_lookup_on_click_enabled;
+	return symbol_lookup_on_click_enabled;
 }
 
 String TextEdit::get_text_for_symbol_lookup() const
@@ -37088,24 +37072,24 @@ String TextEdit::get_lookup_word(int p_line, int p_column) const
 
 void TextEdit::set_symbol_lookup_word_as_valid(bool p_valid)
 {
-	code.symbol_lookup_word = p_valid ? code.symbol_lookup_new_word : "";
-	code.symbol_lookup_new_word = "";
-	if (lookup_symbol_word != code.symbol_lookup_word) {
-		_set_symbol_lookup_word(code.symbol_lookup_word);
+	symbol_lookup_word = p_valid ? symbol_lookup_new_word : "";
+	symbol_lookup_new_word = "";
+	if (lookup_symbol_word != symbol_lookup_word) {
+		_set_symbol_lookup_word(symbol_lookup_word);
 	}
 }
 
 void TextEdit::set_symbol_tooltip_on_hover_enabled(bool p_enabled)
 {
-	code.symbol_tooltip_on_hover_enabled = p_enabled;
-	if (!p_enabled && code.symbol_tooltip_timer) {
-		code.symbol_tooltip_timer->stop();
+	symbol_tooltip_on_hover_enabled = p_enabled;
+	if (!p_enabled && symbol_tooltip_timer) {
+		symbol_tooltip_timer->stop();
 	}
 }
 
 bool TextEdit::is_symbol_tooltip_on_hover_enabled() const
 {
-	return code.symbol_tooltip_on_hover_enabled;
+	return symbol_tooltip_on_hover_enabled;
 }
 
 int TextEdit::_get_auto_brace_pair_open_at_pos(int p_line, int p_col)
@@ -37113,8 +37097,8 @@ int TextEdit::_get_auto_brace_pair_open_at_pos(int p_line, int p_col)
 	const String& line = get_line(p_line);
 	int caret_col = MIN(p_col, line.length());
 
-	for (int i = 0; i < code.auto_brace_completion_pairs.size(); i++) {
-		const String& open_key = code.auto_brace_completion_pairs[i].open_key;
+	for (int i = 0; i < auto_brace_completion_pairs.size(); i++) {
+		const String& open_key = auto_brace_completion_pairs[i].first;
 		if (caret_col < open_key.length()) {
 			continue;
 		}
@@ -37138,14 +37122,14 @@ int TextEdit::_get_auto_brace_pair_close_at_pos(int p_line, int p_col)
 {
 	const String& line = get_line(p_line);
 
-	for (int i = 0; i < code.auto_brace_completion_pairs.size(); i++) {
-		if (p_col + code.auto_brace_completion_pairs[i].close_key.length() > line.length()) {
+	for (int i = 0; i < auto_brace_completion_pairs.size(); i++) {
+		if (p_col + auto_brace_completion_pairs[i].second.length() > line.length()) {
 			continue;
 		}
 
 		bool is_match = true;
-		for (int j = 0; j < code.auto_brace_completion_pairs[i].close_key.length(); j++) {
-			if (line[p_col + j] != code.auto_brace_completion_pairs[i].close_key[j]) {
+		for (int j = 0; j < auto_brace_completion_pairs[i].second.length(); j++) {
+			if (line[p_col + j] != auto_brace_completion_pairs[i].second[j]) {
 				is_match = false;
 				break;
 			}
@@ -37165,17 +37149,17 @@ void TextEdit::_gutter_clicked(int p_line, int p_gutter)
 	}
 	bool shift_pressed = Input::is_key_pressed(Key::SHIFT);
 
-	if (p_gutter == code.main_gutter) {
-		if (code.draw_breakpoints && !shift_pressed) {
+	if (p_gutter == main_gutter) {
+		if (draw_breakpoints && !shift_pressed) {
 			set_line_as_breakpoint(p_line, !is_line_breakpointed(p_line));
 		}
-		else if (code.draw_bookmarks && shift_pressed) {
+		else if (draw_bookmarks && shift_pressed) {
 			set_line_as_bookmarked(p_line, !is_line_bookmarked(p_line));
 		}
 		return;
 	}
 
-	if (p_gutter == code.line_number_gutter) {
+	if (p_gutter == line_number_gutter) {
 		remove_secondary_carets();
 		set_selection_mode(TextEdit::SelectionMode::SELECTION_MODE_LINE);
 		if (p_line == get_line_count() - 1) {
@@ -37187,7 +37171,7 @@ void TextEdit::_gutter_clicked(int p_line, int p_gutter)
 		return;
 	}
 
-	if (p_gutter == code.fold_gutter) {
+	if (p_gutter == fold_gutter) {
 		if (is_line_folded(p_line)) {
 			unfold_line(p_line);
 		}
@@ -37202,17 +37186,17 @@ void TextEdit::_update_gutter_indexes()
 {
 	for (int i = 0; i < get_gutter_count(); i++) {
 		if (get_gutter_name(i) == "main_gutter") {
-			code.main_gutter = i;
+			main_gutter = i;
 			continue;
 		}
 
 		if (get_gutter_name(i) == "line_numbers") {
-			code.line_number_gutter = i;
+			line_number_gutter = i;
 			continue;
 		}
 
 		if (get_gutter_name(i) == "fold_gutter") {
-			code.fold_gutter = i;
+			fold_gutter = i;
 			continue;
 		}
 	}
@@ -37220,22 +37204,22 @@ void TextEdit::_update_gutter_indexes()
 
 void TextEdit::_update_code_region_tags()
 {
-	code.code_region_start_string = "";
-	code.code_region_end_string = "";
+	code_region_start_string = "";
+	code_region_end_string = "";
 
-	if (code.code_region_start_tag.is_empty() || code.code_region_end_tag.is_empty()) {
+	if (code_region_start_tag.is_empty() || code_region_end_tag.is_empty()) {
 		return;
 	}
 
 	// A shorter delimiter has higher priority.
-	for (int i = code.delimiters.size() - 1; i >= 0; i--) {
-		if (code.delimiters[i].type != DelimiterType::TYPE_COMMENT) {
+	for (int i = delimiters.size() - 1; i >= 0; i--) {
+		if (delimiters[i].type != DelimiterType::TYPE_COMMENT) {
 			continue;
 		}
-		if (code.delimiters[i].end_key.is_empty() && code.delimiters[i].line_only == true) {
-			code.code_region_start_string =
-				code.delimiters[i].start_key + code.code_region_start_tag;
-			code.code_region_end_string = code.delimiters[i].start_key + code.code_region_end_tag;
+		if (delimiters[i].end_key.is_empty() && delimiters[i].line_only == true) {
+			code_region_start_string =
+				delimiters[i].start_key + code_region_start_tag;
+			code_region_end_string = delimiters[i].start_key + code_region_end_tag;
 			return;
 		}
 	}
@@ -37243,7 +37227,7 @@ void TextEdit::_update_code_region_tags()
 
 void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 {
-	if (code.delimiters.is_empty()) {
+	if (delimiters.is_empty()) {
 		return;
 	}
 
@@ -37259,35 +37243,35 @@ void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 	if (start_line != end_line) {
 		if (p_to_line < p_from_line) {
 			for (int i = end_line; i > start_line; i--) {
-				code.delimiter_cache.remove_at(i);
+				delimiter_cache.remove_at(i);
 			}
 		}
 		else {
 			for (int i = start_line; i < end_line; i++) {
-				code.delimiter_cache.insert(i, RBMap<int, int>());
+				delimiter_cache.insert(i, RBMap<int, int>());
 			}
 		}
 	}
-	if (code.delimiter_cache.size() < line_count) {
-		code.delimiter_cache.resize(line_count);
+	if (delimiter_cache.size() < line_count) {
+		delimiter_cache.resize(line_count);
 	}
 
 	int in_region = -1;
 	for (int i = start_line; i < MIN(end_line + 1, line_count); i++) {
-		int current_end_region = (i < 0 || code.delimiter_cache[i].size() < 1)
+		int current_end_region = (i < 0 || delimiter_cache[i].size() < 1)
 									 ? -1
-									 : code.delimiter_cache[i].back()->value();
-		in_region = (i <= 0 || code.delimiter_cache[i - 1].size() < 1)
+									 : delimiter_cache[i].back()->value();
+		in_region = (i <= 0 || delimiter_cache[i - 1].size() < 1)
 						? -1
-						: code.delimiter_cache[i - 1].back()->value();
+						: delimiter_cache[i - 1].back()->value();
 
 		const String& str = get_line(i);
 		const int line_length = str.length();
-		code.delimiter_cache.write[i].clear();
+		delimiter_cache.write[i].clear();
 
 		if (str.length() == 0) {
 			if (in_region != -1) {
-				code.delimiter_cache.write[i][0] = in_region;
+				delimiter_cache.write[i][0] = in_region;
 			}
 			if (i == end_line && current_end_region != in_region) {
 				end_line++;
@@ -37310,18 +37294,18 @@ void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 			/* check if we are in entering a region */
 			bool same_line = false;
 			if (in_region == -1) {
-				for (int d = 0; d < code.delimiters.size(); d++) {
+				for (int d = 0; d < delimiters.size(); d++) {
 					/* check there is enough room */
 					int chars_left = line_length - from;
-					int start_key_length = code.delimiters[d].start_key.length();
-					int end_key_length = code.delimiters[d].end_key.length();
+					int start_key_length = delimiters[d].start_key.length();
+					int end_key_length = delimiters[d].end_key.length();
 					if (chars_left < start_key_length) {
 						continue;
 					}
 
 					/* search the line */
 					bool match = true;
-					const char32_t* start_key = code.delimiters[d].start_key.get_data();
+					const char32_t* start_key = delimiters[d].start_key.get_data();
 					for (int k = 0; k < start_key_length; k++) {
 						if (start_key[k] != str[from + k]) {
 							match = false;
@@ -37333,15 +37317,15 @@ void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 					}
 					same_line = true;
 					in_region = d;
-					code.delimiter_cache.write[i][from + 1] = d;
+					delimiter_cache.write[i][from + 1] = d;
 					from += start_key_length;
 
 					/* check if it's the whole line */
-					if (end_key_length == 0 || code.delimiters[d].line_only ||
+					if (end_key_length == 0 || delimiters[d].line_only ||
 						from + end_key_length > line_length) {
 						j = line_length;
-						if (code.delimiters[d].line_only) {
-							code.delimiter_cache.write[i][line_length + 1] = -1;
+						if (delimiters[d].line_only) {
+							delimiter_cache.write[i][line_length + 1] = -1;
 						}
 						else {
 							end_region = in_region;
@@ -37358,8 +37342,8 @@ void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 			/* if we are in one find the end key */
 			/* search the line */
 			int region_end_index = -1;
-			int end_key_length = code.delimiters[in_region].end_key.length();
-			const char32_t* end_key = code.delimiters[in_region].end_key.get_data();
+			int end_key_length = delimiters[in_region].end_key.length();
+			const char32_t* end_key = delimiters[in_region].end_key.get_data();
 			for (; from < line_length; from++) {
 				if (line_length - from < end_key_length) {
 					break;
@@ -37387,7 +37371,7 @@ void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 			j = from + (end_key_length - 1);
 			end_region = (region_end_index == -1) ? in_region : -1;
 			if (!same_line || region_end_index != -1) {
-				code.delimiter_cache.write[i][j + 1] = end_region;
+				delimiter_cache.write[i][j + 1] = end_region;
 			}
 			in_region = -1;
 		}
@@ -37401,22 +37385,22 @@ void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 
 int TextEdit::_is_in_delimiter(int p_line, int p_column, DelimiterType p_type) const
 {
-	if (code.delimiters.is_empty() || p_line >= code.delimiter_cache.size()) {
+	if (delimiters.is_empty() || p_line >= delimiter_cache.size()) {
 		return -1;
 	}
 	ERR_FAIL_INDEX_V(p_line, get_line_count(), 0);
 
-	int region = (p_line <= 0 || code.delimiter_cache[p_line - 1].size() < 1)
+	int region = (p_line <= 0 || delimiter_cache[p_line - 1].size() < 1)
 					 ? -1
-					 : code.delimiter_cache[p_line - 1].back()->value();
-	bool in_region = region != -1 && code.delimiters[region].type == p_type;
-	for (RBMap<int, int>::Element* E = code.delimiter_cache[p_line].front(); E; E = E->next()) {
+					 : delimiter_cache[p_line - 1].back()->value();
+	bool in_region = region != -1 && delimiters[region].type == p_type;
+	for (RBMap<int, int>::Element* E = delimiter_cache[p_line].front(); E; E = E->next()) {
 		/* If column is specified, loop until the key is larger then the column. */
 		if (p_column != -1) {
 			if (E->key() > p_column) {
 				break;
 			}
-			in_region = E->value() != -1 && code.delimiters[E->value()].type == p_type;
+			in_region = E->value() != -1 && delimiters[E->value()].type == p_type;
 			region = in_region ? E->value() : -1;
 			continue;
 		}
@@ -37425,7 +37409,7 @@ int TextEdit::_is_in_delimiter(int p_line, int p_column, DelimiterType p_type) c
 		/* excluding whitespace.                                       */
 		const String line = get_line(p_line);
 		if (!in_region) {
-			if (E->value() == -1 || code.delimiters[E->value()].type != p_type) {
+			if (E->value() == -1 || delimiters[E->value()].type != p_type) {
 				break;
 			}
 
@@ -37438,7 +37422,7 @@ int TextEdit::_is_in_delimiter(int p_line, int p_column, DelimiterType p_type) c
 			}
 		}
 
-		if (code.delimiters[region].line_only) {
+		if (delimiters[region].line_only) {
 			return region;
 		}
 
@@ -37478,10 +37462,10 @@ void TextEdit::_add_delimiter(
 	}
 
 	int at = 0;
-	for (int i = 0; i < code.delimiters.size(); i++) {
-		ERR_FAIL_COND_MSG(code.delimiters[i].start_key == p_start_key,
+	for (int i = 0; i < delimiters.size(); i++) {
+		ERR_FAIL_COND_MSG(delimiters[i].start_key == p_start_key,
 			"delimiter with start key '" + p_start_key + "' already exists.");
-		if (p_start_key.length() < code.delimiters[i].start_key.length()) {
+		if (p_start_key.length() < delimiters[i].start_key.length()) {
 			at++;
 		}
 		else {
@@ -37494,9 +37478,9 @@ void TextEdit::_add_delimiter(
 	delimiter.start_key = p_start_key;
 	delimiter.end_key = p_end_key;
 	delimiter.line_only = p_line_only || p_end_key.is_empty();
-	code.delimiters.insert(at, delimiter);
-	if (!code.setting_delimiters) {
-		code.delimiter_cache.clear();
+	delimiters.insert(at, delimiter);
+	if (!setting_delimiters) {
+		delimiter_cache.clear();
 		_update_delimiter_cache();
 	}
 	if (p_type == DelimiterType::TYPE_COMMENT) {
@@ -37506,18 +37490,18 @@ void TextEdit::_add_delimiter(
 
 void TextEdit::_remove_delimiter(const String& p_start_key, DelimiterType p_type)
 {
-	for (int i = 0; i < code.delimiters.size(); i++) {
-		if (code.delimiters[i].start_key != p_start_key) {
+	for (int i = 0; i < delimiters.size(); i++) {
+		if (delimiters[i].start_key != p_start_key) {
 			continue;
 		}
 
-		if (code.delimiters[i].type != p_type) {
+		if (delimiters[i].type != p_type) {
 			break;
 		}
 
-		code.delimiters.remove_at(i);
-		if (!code.setting_delimiters) {
-			code.delimiter_cache.clear();
+		delimiters.remove_at(i);
+		if (!setting_delimiters) {
+			delimiter_cache.clear();
 			_update_delimiter_cache();
 		}
 		if (p_type == DelimiterType::TYPE_COMMENT) {
@@ -37530,9 +37514,9 @@ void TextEdit::_remove_delimiter(const String& p_start_key, DelimiterType p_type
 
 bool TextEdit::_has_delimiter(const String& p_start_key, DelimiterType p_type) const
 {
-	for (int i = 0; i < code.delimiters.size(); i++) {
-		if (code.delimiters[i].start_key == p_start_key) {
-			return code.delimiters[i].type == p_type;
+	for (int i = 0; i < delimiters.size(); i++) {
+		if (delimiters[i].start_key == p_start_key) {
+			return delimiters[i].type == p_type;
 		}
 	}
 	return false;
@@ -37540,7 +37524,7 @@ bool TextEdit::_has_delimiter(const String& p_start_key, DelimiterType p_type) c
 
 void TextEdit::_set_delimiters(const Vector<String>& p_delimiters, DelimiterType p_type)
 {
-	code.setting_delimiters = true;
+	setting_delimiters = true;
 	_clear_delimiters(p_type);
 	for (int i = 0; i < p_delimiters.size(); i++) {
 		String key = p_delimiters[i];
@@ -37551,32 +37535,32 @@ void TextEdit::_set_delimiters(const Vector<String>& p_delimiters, DelimiterType
 		const String end_key = key.get_slice_count(" ") > 1 ? key.get_slicec(' ', 1) : String();
 		_add_delimiter(start_key, end_key, end_key.is_empty(), p_type);
 	}
-	code.setting_delimiters = false;
+	setting_delimiters = false;
 	_update_delimiter_cache();
 }
 
 Vector<String> TextEdit::_get_delimiters(DelimiterType p_type) const
 {
 	Vector<String> ret;
-	for (int i = 0; i < code.delimiters.size(); i++) {
-		if (code.delimiters[i].type != p_type) {
+	for (int i = 0; i < delimiters.size(); i++) {
+		if (delimiters[i].type != p_type) {
 			continue;
 		}
-		ret.push_back(code.delimiters[i].start_key +
-					  (code.delimiters[i].end_key.is_empty() ? "" : " " + code.delimiters[i].end_key));
+		ret.push_back(delimiters[i].start_key +
+					  (delimiters[i].end_key.is_empty() ? "" : " " + delimiters[i].end_key));
 	}
 	return ret;
 }
 
 void TextEdit::_clear_delimiters(DelimiterType p_type)
 {
-	for (int i = code.delimiters.size() - 1; i >= 0; i--) {
-		if (code.delimiters[i].type == p_type) {
-			code.delimiters.remove_at(i);
+	for (int i = delimiters.size() - 1; i >= 0; i--) {
+		if (delimiters[i].type == p_type) {
+			delimiters.remove_at(i);
 		}
 	}
-	code.delimiter_cache.clear();
-	if (!code.setting_delimiters) {
+	delimiter_cache.clear();
+	if (!setting_delimiters) {
 		_update_delimiter_cache();
 	}
 	if (p_type == DelimiterType::TYPE_COMMENT) {
@@ -37592,30 +37576,30 @@ void TextEdit::_code_lines_edited_from(int p_from_line, int p_to_line)
 		return;
 	}
 
-	code.lines_edited_changed += p_to_line - p_from_line;
-	code.lines_edited_from = (code.lines_edited_from == -1)
+	lines_edited_changed += p_to_line - p_from_line;
+	lines_edited_from = (lines_edited_from == -1)
 								 ? MIN(p_from_line, p_to_line)
-								 : MIN(code.lines_edited_from, MIN(p_from_line, p_to_line));
-	code.lines_edited_to = (code.lines_edited_to == -1)
+								 : MIN(lines_edited_from, MIN(p_from_line, p_to_line));
+	lines_edited_to = (lines_edited_to == -1)
 							   ? MAX(p_from_line, p_to_line)
-							   : MAX(code.lines_edited_from, MAX(p_from_line, p_to_line));
+							   : MAX(lines_edited_from, MAX(p_from_line, p_to_line));
 }
 
 void TextEdit::_code_text_set()
 {
-	code.lines_edited_from = 0;
-	code.lines_edited_to = 9999;
+	lines_edited_from = 0;
+	lines_edited_to = 9999;
 	_code_text_changed();
 }
 
 void TextEdit::_code_line_col_changed()
 {
-	if (!code.code_completion_active) {
+	if (!code_completion_active) {
 		return;
 	}
 
-	if (get_caret_line() != code.code_completion_caret_line ||
-		get_caret_column() != code.code_completion_caret_column) {
+	if (get_caret_line() != code_completion_caret_line ||
+		get_caret_column() != code_completion_caret_column) {
 		cancel_code_completion();
 	}
 }
@@ -59867,23 +59851,23 @@ Curve2D::Interval Curve2D::_find_interval(real_t p_offset) const
 	ERR_FAIL_COND_V_MSG(
 		p_offset < offset_begin || p_offset > offset_end, interval, "Offset out of range.");
 
-	interval.idx = idx;
+	interval.first = idx;
 	if (idx_interval < FLT_EPSILON) {
-		interval.frac = 0.5; // For a very short interval, 0.5 is a reasonable choice.
+		interval.second = 0.5; // For a very short interval, 0.5 is a reasonable choice.
 		ERR_FAIL_V_MSG(interval, "Zero length interval.");
 	}
 
-	interval.frac = (p_offset - offset_begin) / idx_interval;
+	interval.second = (p_offset - offset_begin) / idx_interval;
 	return interval;
 }
 
 Vector2 Curve2D::_sample_baked(Interval p_interval, bool p_cubic) const
 {
 	// Assuming p_interval is valid.
-	ERR_FAIL_INDEX_V_MSG(p_interval.idx, baked_point_cache.size(), Vector2(), "Invalid interval");
+	ERR_FAIL_INDEX_V_MSG(p_interval.first, baked_point_cache.size(), Vector2(), "Invalid interval");
 
-	int idx = p_interval.idx;
-	real_t frac = p_interval.frac;
+	int idx = p_interval.first;
+	real_t frac = p_interval.second;
 
 	const Vector2* r = baked_point_cache.ptr();
 	int pc = baked_point_cache.size();
@@ -59902,10 +59886,10 @@ Transform2D Curve2D::_sample_posture(Interval p_interval) const
 {
 	// Assuming that p_interval is valid.
 	ERR_FAIL_INDEX_V_MSG(
-		p_interval.idx, baked_point_cache.size(), Transform2D(), "Invalid interval");
+		p_interval.first, baked_point_cache.size(), Transform2D(), "Invalid interval");
 
-	int idx = p_interval.idx;
-	real_t frac = p_interval.frac;
+	int idx = p_interval.first;
+	real_t frac = p_interval.second;
 
 	Vector2 forward_begin = baked_forward_vector_cache[idx];
 	Vector2 forward_end = baked_forward_vector_cache[idx + 1];
@@ -60636,23 +60620,23 @@ Curve3D::Interval Curve3D::_find_interval(real_t p_offset) const
 	ERR_FAIL_COND_V_MSG(
 		p_offset < offset_begin || p_offset > offset_end, interval, "Offset out of range.");
 
-	interval.idx = idx;
+	interval.first = idx;
 	if (idx_interval < FLT_EPSILON) {
-		interval.frac = 0.5; // For a very short interval, 0.5 is a reasonable choice.
+		interval.second = 0.5; // For a very short interval, 0.5 is a reasonable choice.
 		ERR_FAIL_V_MSG(interval, "Zero length interval.");
 	}
 
-	interval.frac = (p_offset - offset_begin) / idx_interval;
+	interval.second = (p_offset - offset_begin) / idx_interval;
 	return interval;
 }
 
 Vector3 Curve3D::_sample_baked(Interval p_interval, bool p_cubic) const
 {
 	// Assuming p_interval is valid.
-	ERR_FAIL_INDEX_V_MSG(p_interval.idx, baked_point_cache.size(), Vector3(), "Invalid interval");
+	ERR_FAIL_INDEX_V_MSG(p_interval.first, baked_point_cache.size(), Vector3(), "Invalid interval");
 
-	int idx = p_interval.idx;
-	real_t frac = p_interval.frac;
+	int idx = p_interval.first;
+	real_t frac = p_interval.second;
 
 	const Vector3* r = baked_point_cache.ptr();
 	int pc = baked_point_cache.size();
@@ -60670,10 +60654,10 @@ Vector3 Curve3D::_sample_baked(Interval p_interval, bool p_cubic) const
 real_t Curve3D::_sample_baked_tilt(Interval p_interval) const
 {
 	// Assuming that p_interval is valid.
-	ERR_FAIL_INDEX_V_MSG(p_interval.idx, baked_tilt_cache.size(), 0.0, "Invalid interval");
+	ERR_FAIL_INDEX_V_MSG(p_interval.first, baked_tilt_cache.size(), 0.0, "Invalid interval");
 
-	int idx = p_interval.idx;
-	real_t frac = p_interval.frac;
+	int idx = p_interval.first;
+	real_t frac = p_interval.second;
 
 	const real_t* r = baked_tilt_cache.ptr();
 
@@ -60701,14 +60685,14 @@ Basis Curve3D::_compose_posture(int p_index) const
 Basis Curve3D::_sample_posture(Interval p_interval, bool p_apply_tilt) const
 {
 	// Assuming that p_interval is valid.
-	ERR_FAIL_INDEX_V_MSG(p_interval.idx, baked_point_cache.size(), Basis(), "Invalid interval");
+	ERR_FAIL_INDEX_V_MSG(p_interval.first, baked_point_cache.size(), Basis(), "Invalid interval");
 	if (up_vector_enabled) {
 		ERR_FAIL_INDEX_V_MSG(
-			p_interval.idx, baked_up_vector_cache.size(), Basis(), "Invalid interval");
+			p_interval.first, baked_up_vector_cache.size(), Basis(), "Invalid interval");
 	}
 
-	int idx = p_interval.idx;
-	real_t frac = p_interval.frac;
+	int idx = p_interval.first;
+	real_t frac = p_interval.second;
 
 	// Get frames at both ends of the interval, then interpolate.
 	const Basis frame_begin = _compose_posture(idx);
@@ -64371,8 +64355,8 @@ int LabelSettings::get_stacked_outline_count() const { return stacked_outline_da
 void LabelSettings::set_stacked_outline_size(int p_index, int p_size)
 {
 	ERR_FAIL_INDEX(p_index, stacked_outline_data.size());
-	if (stacked_outline_data[p_index].size != p_size) {
-		stacked_outline_data.write[p_index].size = p_size;
+	if (stacked_outline_data[p_index].first != p_size) {
+		stacked_outline_data.write[p_index].first = p_size;
 		emit_changed();
 	}
 }
@@ -64380,14 +64364,14 @@ void LabelSettings::set_stacked_outline_size(int p_index, int p_size)
 int LabelSettings::get_stacked_outline_size(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, stacked_outline_data.size(), 0);
-	return stacked_outline_data[p_index].size;
+	return stacked_outline_data[p_index].first;
 }
 
 void LabelSettings::set_stacked_outline_color(int p_index, const Color& p_color)
 {
 	ERR_FAIL_INDEX(p_index, stacked_outline_data.size());
-	if (stacked_outline_data[p_index].color != p_color) {
-		stacked_outline_data.write[p_index].color = p_color;
+	if (stacked_outline_data[p_index].second != p_color) {
+		stacked_outline_data.write[p_index].second = p_color;
 		emit_changed();
 	}
 }
@@ -64395,7 +64379,7 @@ void LabelSettings::set_stacked_outline_color(int p_index, const Color& p_color)
 Color LabelSettings::get_stacked_outline_color(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, stacked_outline_data.size(), Color());
-	return stacked_outline_data[p_index].color;
+	return stacked_outline_data[p_index].second;
 }
 
 Vector<LabelSettings::StackedShadowData> LabelSettings::get_stacked_shadow_data() const
@@ -89776,13 +89760,13 @@ void Control::update_minimum_size()
 	data.minimum_size_valid = false;
 }
 
-void Control::set_layout_type(LayoutConfig::Type p_type)
+void Control::set_layout_type(LayoutType p_type)
 {
-	if (layout.type == p_type) {
+	if (layout_type == p_type) {
 		return;
 	}
-	layout.type = p_type;
-	if (p_type != LayoutConfig::LAYOUT_NONE) {
+	layout_type = p_type;
+	if (p_type != LAYOUT_NONE) {
 		set_mouse_filter(MOUSE_FILTER_PASS);
 	}
 	queue_sort();
@@ -89791,10 +89775,10 @@ void Control::set_layout_type(LayoutConfig::Type p_type)
 
 void Control::queue_sort()
 {
-	if (!is_inside_tree() || layout.pending_sort) {
+	if (!is_inside_tree() || layout_pending_sort) {
 		return;
 	}
-	layout.pending_sort = true;
+	layout_pending_sort = true;
 }
 
 void Control::fit_child_in_rect(Control* p_child, const Rect2& p_rect)
@@ -89805,16 +89789,16 @@ void Control::fit_child_in_rect(Control* p_child, const Rect2& p_rect)
 }
 
 Control* Control::as_sortable_control(
-	Node* p_node, LayoutConfig::SortableVisibilityMode p_visibility_mode) const
+	Node* p_node, SortableVisibilityMode p_visibility_mode) const
 {
 	Control* c = dynamic_cast<Control*>(p_node);
 	if (!c || c->is_set_as_top_level()) {
 		return nullptr;
 	}
-	if (p_visibility_mode == LayoutConfig::SORTABLE_VISIBILITY_VISIBLE && !c->is_visible()) {
+	if (p_visibility_mode == SORTABLE_VISIBILITY_VISIBLE && !c->is_visible()) {
 		return nullptr;
 	}
-	if (p_visibility_mode == LayoutConfig::SORTABLE_VISIBILITY_VISIBLE_IN_TREE &&
+	if (p_visibility_mode == SORTABLE_VISIBILITY_VISIBLE_IN_TREE &&
 		!c->is_visible_in_tree()) {
 		return nullptr;
 	}
@@ -89825,7 +89809,7 @@ Control* Control::add_spacer(bool p_begin)
 {
 	Control* c = memnew(Control);
 	c->set_mouse_filter(MOUSE_FILTER_PASS);
-	if (layout.orientation == VERTICAL) {
+	if (layout_orientation == VERTICAL) {
 		c->set_v_size_flags(SIZE_EXPAND_FILL);
 	}
 	else {
@@ -89838,12 +89822,12 @@ Control* Control::add_spacer(bool p_begin)
 	return c;
 }
 
-Control* Control::create_box(Orientation p_orientation, LayoutConfig::AlignmentMode p_alignment)
+Control* Control::create_box(Orientation p_orientation, AlignmentMode p_alignment)
 {
 	Control* c = memnew(Control);
-	c->layout.type = LayoutConfig::LAYOUT_BOX;
-	c->layout.orientation = p_orientation;
-	c->layout.alignment = p_alignment;
+	c->layout_type = LAYOUT_BOX;
+	c->layout_orientation = p_orientation;
+	c->layout_alignment = p_alignment;
 	c->set_mouse_filter(MOUSE_FILTER_PASS);
 	return c;
 }
@@ -89851,8 +89835,8 @@ Control* Control::create_box(Orientation p_orientation, LayoutConfig::AlignmentM
 Control* Control::create_grid(int p_columns)
 {
 	Control* c = memnew(Control);
-	c->layout.type = LayoutConfig::LAYOUT_GRID;
-	c->layout.columns = MAX(1, p_columns);
+	c->layout_type = LAYOUT_GRID;
+	c->layout_columns = MAX(1, p_columns);
 	c->set_mouse_filter(MOUSE_FILTER_PASS);
 	return c;
 }
@@ -89860,8 +89844,8 @@ Control* Control::create_grid(int p_columns)
 Control* Control::create_flow(Orientation p_orientation)
 {
 	Control* c = memnew(Control);
-	c->layout.type = LayoutConfig::LAYOUT_FLOW;
-	c->layout.orientation = p_orientation;
+	c->layout_type = LAYOUT_FLOW;
+	c->layout_orientation = p_orientation;
 	c->set_mouse_filter(MOUSE_FILTER_PASS);
 	return c;
 }
@@ -89869,11 +89853,11 @@ Control* Control::create_flow(Orientation p_orientation)
 Control* Control::create_margin(int p_left, int p_top, int p_right, int p_bottom)
 {
 	Control* c = memnew(Control);
-	c->layout.type = LayoutConfig::LAYOUT_MARGIN;
-	c->layout.margins[SIDE_LEFT] = p_left;
-	c->layout.margins[SIDE_TOP] = p_top;
-	c->layout.margins[SIDE_RIGHT] = p_right;
-	c->layout.margins[SIDE_BOTTOM] = p_bottom;
+	c->layout_type = LAYOUT_MARGIN;
+	c->layout_margins[SIDE_LEFT] = p_left;
+	c->layout_margins[SIDE_TOP] = p_top;
+	c->layout_margins[SIDE_RIGHT] = p_right;
+	c->layout_margins[SIDE_BOTTOM] = p_bottom;
 	c->set_mouse_filter(MOUSE_FILTER_PASS);
 	return c;
 }
@@ -101183,11 +101167,6 @@ public:
 		SOLVER_CCD,
 		SOLVER_FABRIK,
 		SOLVER_JACOBIAN,
-	};
-
-	struct BoneJoint {
-		String name;
-		int bone = -1;
 	};
 
 	struct IKModifier3DSolverInfo {
@@ -115531,30 +115510,6 @@ private:
 	Ref<LightmapGIData> light_data;
 	Node* last_owner = nullptr;
 
-	struct LightsFound
-	{
-		Transform3D xform;
-		Light3D* light = nullptr;
-	};
-
-	struct AreaLightAtlasTexture
-	{
-		Rect2 texture_rect;
-		float max_mipmap;
-	};
-
-	struct MeshesFound
-	{
-		Transform3D xform;
-		NodePath node_path;
-		int32_t subindex = 0;
-		Ref<Mesh> mesh;
-		float lightmap_scale = 0.0;
-		Vector<Ref<Material>> overrides;
-	};
-
-	void _find_meshes_and_lights(Node* p_at_node, Vector<MeshesFound>& meshes,
-		Vector<LightsFound>& lights, Vector<Vector3>& probes);
 
 	void _assign_lightmaps();
 	void _clear_lightmaps();
@@ -115611,10 +115566,6 @@ private:
 	void _gen_new_positions_from_octree(const GenProbesOctree* p_cell, float p_cell_size,
 		const Vector<Vector3>& probe_positions, LocalVector<Vector3>& new_probe_positions,
 		HashMap<Vector3i, bool>& positions_used, const AABB& p_bounds);
-
-	void _build_area_light_texture_atlas(const Vector<LightmapGI::LightsFound>& lights_found,
-		HashMap<Ref<Texture2D>, AreaLightAtlasTexture>& r_texture_rects, Size2i& r_atlas_size,
-		int& r_mipmaps) const;
 
 protected:
 	void _notification(int p_what);
@@ -121121,7 +121072,6 @@ void MultiplayerSynchronizer::reset()
 	last_inbound_sync = 0;
 	last_watch_usec = 0;
 	sync_started = false;
-	watchers.clear();
 }
 
 uint32_t MultiplayerSynchronizer::get_net_id() const { return net_id; }
@@ -121311,7 +121261,7 @@ int MultiplayerSynchronizer::get_spawnable_scene_count() const { return spawnabl
 String MultiplayerSynchronizer::get_spawnable_scene(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, (int)spawnable_scenes.size(), "");
-	return spawnable_scenes[p_idx].path;
+	return spawnable_scenes[p_idx];
 }
 
 Vector<String> MultiplayerSynchronizer::_get_spawnable_scenes() const
@@ -121319,7 +121269,7 @@ Vector<String> MultiplayerSynchronizer::_get_spawnable_scenes() const
 	Vector<String> ss;
 	ss.resize(spawnable_scenes.size());
 	for (int i = 0; i < ss.size(); i++) {
-		ss.write[i] = ResourceUID::path_to_uid(spawnable_scenes[i].path);
+		ss.write[i] = ResourceUID::path_to_uid(spawnable_scenes[i]);
 	}
 	return ss;
 }
@@ -121337,7 +121287,7 @@ NodePath MultiplayerSynchronizer::get_spawn_path() const { return spawn_path; }
 int MultiplayerSynchronizer::find_spawnable_scene_index_from_path(const String& p_scene) const
 {
 	for (uint32_t i = 0; i < spawnable_scenes.size(); i++) {
-		if (spawnable_scenes[i].path == p_scene) {
+		if (spawnable_scenes[i] == p_scene) {
 			return i;
 		}
 	}
@@ -154381,10 +154331,6 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item* 
 	RendererCanvasCull::Item* p_material_owner, bool p_use_canvas_group,
 	RCR::Item* r_canvas_group_from)
 {
-	if (ci->copy_back_buffer) {
-		ci->copy_back_buffer->screen_rect =
-			p_transform.xform(ci->copy_back_buffer->rect).intersection(p_clip_rect);
-	}
 
 	if (p_use_canvas_group) {
 		int zidx = p_z - RSE::CANVAS_ITEM_Z_MIN;
@@ -154466,14 +154412,14 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item* 
 
 	if (((ci->commands != nullptr || ci->visibility_notifier) &&
 			p_clip_rect.intersects(p_global_rect, true)) ||
-		ci->copy_back_buffer) {
+		ci->has_copy_back_buffer) {
 		// Something to draw?
 
 		if (ci->update_when_visible) {
 			Renderer::redraw_request();
 		}
 
-		if (ci->commands != nullptr || ci->copy_back_buffer) {
+		if (ci->commands != nullptr || ci->has_copy_back_buffer) {
 			ci->final_transform =
 				!ci->use_identity_transform ? p_transform : _current_camera_transform;
 			ci->final_modulate = p_modulate * ci->self_modulate;
@@ -156311,17 +156257,10 @@ void RendererCanvasCull::canvas_item_set_copy_to_backbuffer(
 {
 	Item* canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
-	if (p_enable && (canvas_item->copy_back_buffer == nullptr)) {
-		canvas_item->copy_back_buffer = memnew(RCR::Item::CopyBackBuffer);
-	}
-	if (!p_enable && (canvas_item->copy_back_buffer != nullptr)) {
-		memdelete(canvas_item->copy_back_buffer);
-		canvas_item->copy_back_buffer = nullptr;
-	}
-
+	canvas_item->has_copy_back_buffer = p_enable;
 	if (p_enable) {
-		canvas_item->copy_back_buffer->rect = p_rect;
-		canvas_item->copy_back_buffer->full = p_rect == Rect2();
+		canvas_item->copy_back_buffer_rect = p_rect;
+		canvas_item->copy_back_buffer_full = p_rect == Rect2();
 	}
 }
 
@@ -164664,20 +164603,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 				Vector<Vector3> points =
 					Geometry3D::compute_convex_mesh_points(&planes[0], planes.size());
 
-				struct CullConvex
-				{
-					PagedArray<Instance*>* result;
-
-					_FORCE_INLINE_ bool operator()(void* p_data)
-					{
-						Instance* p_instance = (Instance*)p_data;
-						result->push_back(p_instance);
-						return false;
-					}
-				};
-
-				CullConvex cull_convex;
-				cull_convex.result = &data->instance_shadow_cull_result;
+				InstanceCuller cull_convex{&data->instance_shadow_cull_result, 0};
 
 				p_scenario->indexers[Scenario::INDEXER_GEOMETRY].convex_query(
 					planes.ptr(), planes.size(), points.ptr(), points.size(), cull_convex);
@@ -164755,20 +164681,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 				Vector<Vector3> points =
 					Geometry3D::compute_convex_mesh_points(&planes[0], planes.size());
 
-				struct CullConvex
-				{
-					PagedArray<Instance*>* result;
-
-					_FORCE_INLINE_ bool operator()(void* p_data)
-					{
-						Instance* p_instance = (Instance*)p_data;
-						result->push_back(p_instance);
-						return false;
-					}
-				};
-
-				CullConvex cull_convex;
-				cull_convex.result = &data->instance_shadow_cull_result;
+				InstanceCuller cull_convex{&data->instance_shadow_cull_result, 0};
 
 				p_scenario->indexers[Scenario::INDEXER_GEOMETRY].convex_query(
 					planes.ptr(), planes.size(), points.ptr(), points.size(), cull_convex);
@@ -164842,20 +164755,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 
 		Vector<Vector3> points = Geometry3D::compute_convex_mesh_points(&planes[0], planes.size());
 
-		struct CullConvex
-		{
-			PagedArray<Instance*>* result;
-
-			_FORCE_INLINE_ bool operator()(void* p_data)
-			{
-				Instance* p_instance = (Instance*)p_data;
-				result->push_back(p_instance);
-				return false;
-			}
-		};
-
-		CullConvex cull_convex;
-		cull_convex.result = &data->instance_shadow_cull_result;
+		InstanceCuller cull_convex{&data->instance_shadow_cull_result, 0};
 
 		p_scenario->indexers[Scenario::INDEXER_GEOMETRY].convex_query(
 			planes.ptr(), planes.size(), points.ptr(), points.size(), cull_convex);
@@ -164926,20 +164826,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 
 		Vector<Vector3> points = Geometry3D::compute_convex_mesh_points(&planes[0], planes.size());
 
-		struct CullConvex
-		{
-			PagedArray<Instance*>* result;
-
-			_FORCE_INLINE_ bool operator()(void* p_data)
-			{
-				Instance* p_instance = (Instance*)p_data;
-				result->push_back(p_instance);
-				return false;
-			}
-		};
-
-		CullConvex cull_convex;
-		cull_convex.result = &data->instance_shadow_cull_result;
+		InstanceCuller cull_convex{&data->instance_shadow_cull_result, 0};
 
 		p_scenario->indexers[Scenario::INDEXER_GEOMETRY].convex_query(
 			planes.ptr(), planes.size(), points.ptr(), points.size(), cull_convex);
@@ -165483,25 +165370,8 @@ void RendererSceneCull::render_particle_colliders()
 			data->instance_cull_result.clear();
 			data->scene_cull_result.geometry_instances.clear();
 
-			struct CullAABB
-			{
-				PagedArray<Instance*>* result;
-				uint32_t heightfield_mask;
-
-				_FORCE_INLINE_ bool operator()(void* p_data)
-				{
-					Instance* p_instance = (Instance*)p_data;
-					if (p_instance->layer_mask & heightfield_mask) {
-						result->push_back(p_instance);
-					}
-					return false;
-				}
-			};
-
-			CullAABB cull_aabb;
-			cull_aabb.result = &data->instance_cull_result;
-			cull_aabb.heightfield_mask =
-				Renderer::particles_storage->particles_collision_get_height_field_mask(hfpc->base);
+			InstanceCuller cull_aabb{&data->instance_cull_result,
+				Renderer::particles_storage->particles_collision_get_height_field_mask(hfpc->base)};
 			hfpc->scenario->indexers[Scenario::INDEXER_GEOMETRY].aabb_query(
 				hfpc->transformed_aabb, cull_aabb);
 			hfpc->scenario->indexers[Scenario::INDEXER_VOLUMES].aabb_query(
@@ -168586,14 +168456,14 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 	to_render_target.use_linear_colors = use_linear_colors;
 
 	while (ci) {
-		if (ci->copy_back_buffer && canvas_group_owner == nullptr) {
+		if (ci->has_copy_back_buffer && canvas_group_owner == nullptr) {
 			backbuffer_copy = true;
 
-			if (ci->copy_back_buffer->full) {
+			if (ci->copy_back_buffer_full) {
 				back_buffer_rect = Rect2();
 			}
 			else {
-				back_buffer_rect = ci->copy_back_buffer->rect;
+				back_buffer_rect = ci->copy_back_buffer_rect;
 			}
 		}
 
@@ -171221,29 +171091,7 @@ using namespace RendererRD;
 #define RB_HALF_TEXTURE SNAME("half_texture")
 #define RB_QUARTER_TEXTURE SNAME("quarter_texture")
 
-bool SkyRD::SkyShaderData::is_animated() const { return false; }
 
-bool SkyRD::SkyShaderData::casts_shadows() const { return false; }
-
-RenderingServerTypes::ShaderNativeSourceCode SkyRD::SkyShaderData::get_native_source_code() const
-{
-	return RendererSceneRenderRD::data->sky.sky_shader.version_get_native_source_code(
-		version);
-}
-
-Pair<ShaderRD*, RID> SkyRD::SkyShaderData::get_native_shader_and_version() const
-{
-	return {&RendererSceneRenderRD::data->sky.sky_shader, version};
-}
-
-SkyRD::SkyShaderData::~SkyShaderData()
-{
-	ERR_FAIL_NULL(RendererSceneRenderRD::data);
-	// pipeline variants will clear themselves if shader is gone
-	if (version.is_valid()) {
-		RendererSceneRenderRD::data->sky.sky_shader.version_free(version);
-	}
-}
 
 static _FORCE_INLINE_ void store_transform_3x3(const Basis& p_basis, float* p_array)
 {
@@ -171534,7 +171382,7 @@ Ref<Image> SkyRD::Sky::bake_panorama(float p_energy, int p_roughness_layers, con
 
 RendererRD::MaterialStorage::ShaderData* SkyRD::_create_sky_shader_func()
 {
-	SkyShaderData* shader_data = memnew(SkyShaderData);
+	MaterialStorage::ShaderData* shader_data = memnew(MaterialStorage::ShaderData(MaterialStorage::SHADER_TYPE_SKY));
 	return shader_data;
 }
 
@@ -172338,7 +172186,6 @@ RID RendererRD::SkyRD::sky_shader_get_default_shader_rd(bool p_wireframe) { retu
 
 RendererRD::SkyRD::SkyRD() {}
 
-void RendererRD::SkyRD::SkyShaderData::set_code(const String& p_code) {}
 
 void SkyRD::init()
 {
@@ -173931,7 +173778,7 @@ Vector3 Fog::fog_volume_get_size(RID p_fog_volume)
 
 RendererRD::MaterialStorage::ShaderData* Fog::_create_fog_shader_func()
 {
-	FogShaderData* shader_data = memnew(FogShaderData);
+	MaterialStorage::ShaderData* shader_data = memnew(MaterialStorage::ShaderData(MaterialStorage::SHADER_TYPE_FOG));
 	return shader_data;
 }
 
@@ -173985,73 +173832,7 @@ void Fog::free_fog_shader()
 	}
 }
 
-void Fog::FogShaderData::set_code(const String& p_code)
-{
-	// compile
 
-	code = p_code;
-	valid = false;
-	ubo_size = 0;
-	uniforms.clear();
-
-	if (code.is_empty()) {
-		return; // just invalid, but no error
-	}
-
-	ShaderCompiler::GeneratedCode gen_code;
-	ShaderCompiler::IdentifierActions actions;
-	actions.entry_point_stages["fog"] = ShaderCompiler::STAGE_COMPUTE;
-
-	uses_time = false;
-
-	actions.usage_flag_pointers["TIME"] = &uses_time;
-
-	actions.uniforms = &uniforms;
-
-	Error err = RendererRD::Fog::volumetric_fog_compiler.compile(
-		RSE::SHADER_FOG, code, &actions, path, gen_code);
-	ERR_FAIL_COND_MSG(err != OK, "Fog shader compilation failed.");
-
-	if (version.is_null()) {
-		version = RendererRD::Fog::volumetric_fog_shader.version_create();
-	}
-	else {
-		pipeline.free();
-	}
-
-	RendererRD::Fog::volumetric_fog_shader.version_set_compute_code(version, gen_code.code,
-		gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_COMPUTE], gen_code.defines);
-	ERR_FAIL_COND(!RendererRD::Fog::volumetric_fog_shader.version_is_valid(version));
-
-	ubo_size = gen_code.uniform_total_size;
-	ubo_offsets = gen_code.uniform_offsets;
-	texture_uniforms = gen_code.texture_uniforms;
-
-	valid = true;
-}
-
-bool Fog::FogShaderData::is_animated() const { return false; }
-
-bool Fog::FogShaderData::casts_shadows() const { return false; }
-
-RenderingServerTypes::ShaderNativeSourceCode Fog::FogShaderData::get_native_source_code() const
-{
-	return RendererRD::Fog::volumetric_fog_shader.version_get_native_source_code(version);
-}
-
-Pair<ShaderRD*, RID> Fog::FogShaderData::get_native_shader_and_version() const
-{
-	return {&RendererRD::Fog::volumetric_fog_shader, version};
-}
-
-Fog::FogShaderData::~FogShaderData()
-{
-	pipeline.free();
-
-	if (version.is_valid()) {
-		RendererRD::Fog::volumetric_fog_shader.version_free(version);
-	}
-}
 
 bool Fog::VolumetricFog::sync_gi_dependent_sets_validity(bool p_ensure_freed)
 {
@@ -178832,37 +178613,37 @@ void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 		const String& l = lines[i];
 		bool push_chunk = false;
 
-		StageTemplate::Chunk chunk;
+		ShaderStageChunk chunk;
 
 		if (l.begins_with("#VERSION_DEFINES")) {
-			chunk.type = StageTemplate::Chunk::TYPE_VERSION_DEFINES;
+			chunk.type = ShaderStageChunk::TYPE_VERSION_DEFINES;
 			push_chunk = true;
 		}
 		else if (l.begins_with("#GLOBALS")) {
 			switch (p_stage_type) {
 			case STAGE_TYPE_VERTEX:
-				chunk.type = StageTemplate::Chunk::TYPE_VERTEX_GLOBALS;
+				chunk.type = ShaderStageChunk::TYPE_VERTEX_GLOBALS;
 				break;
 			case STAGE_TYPE_FRAGMENT:
-				chunk.type = StageTemplate::Chunk::TYPE_FRAGMENT_GLOBALS;
+				chunk.type = ShaderStageChunk::TYPE_FRAGMENT_GLOBALS;
 				break;
 			case STAGE_TYPE_COMPUTE:
-				chunk.type = StageTemplate::Chunk::TYPE_COMPUTE_GLOBALS;
+				chunk.type = ShaderStageChunk::TYPE_COMPUTE_GLOBALS;
 				break;
 			case STAGE_TYPE_RAYGEN:
-				chunk.type = StageTemplate::Chunk::TYPE_RAYGEN_GLOBALS;
+				chunk.type = ShaderStageChunk::TYPE_RAYGEN_GLOBALS;
 				break;
 			case STAGE_TYPE_ANY_HIT:
-				chunk.type = StageTemplate::Chunk::TYPE_ANY_HIT_GLOBALS;
+				chunk.type = ShaderStageChunk::TYPE_ANY_HIT_GLOBALS;
 				break;
 			case STAGE_TYPE_CLOSEST_HIT:
-				chunk.type = StageTemplate::Chunk::TYPE_CLOSEST_HIT_GLOBALS;
+				chunk.type = ShaderStageChunk::TYPE_CLOSEST_HIT_GLOBALS;
 				break;
 			case STAGE_TYPE_MISS:
-				chunk.type = StageTemplate::Chunk::TYPE_MISS_GLOBALS;
+				chunk.type = ShaderStageChunk::TYPE_MISS_GLOBALS;
 				break;
 			case STAGE_TYPE_INTERSECTION:
-				chunk.type = StageTemplate::Chunk::TYPE_INTERSECTION_GLOBALS;
+				chunk.type = ShaderStageChunk::TYPE_INTERSECTION_GLOBALS;
 				break;
 			default: {
 			}
@@ -178871,11 +178652,11 @@ void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 			push_chunk = true;
 		}
 		else if (l.begins_with("#MATERIAL_UNIFORMS")) {
-			chunk.type = StageTemplate::Chunk::TYPE_MATERIAL_UNIFORMS;
+			chunk.type = ShaderStageChunk::TYPE_MATERIAL_UNIFORMS;
 			push_chunk = true;
 		}
 		else if (l.begins_with("#CODE")) {
-			chunk.type = StageTemplate::Chunk::TYPE_CODE;
+			chunk.type = ShaderStageChunk::TYPE_CODE;
 			push_chunk = true;
 			chunk.code =
 				l.replace_first("#CODE", String()).remove_char(':').strip_edges().to_upper();
@@ -178919,21 +178700,21 @@ void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 
 		if (push_chunk) {
 			if (!text.is_empty()) {
-				StageTemplate::Chunk text_chunk;
-				text_chunk.type = StageTemplate::Chunk::TYPE_TEXT;
+				ShaderStageChunk text_chunk;
+				text_chunk.type = ShaderStageChunk::TYPE_TEXT;
 				text_chunk.text = text.utf8();
-				stage_templates[p_stage_type].chunks.push_back(text_chunk);
+				stage_templates[p_stage_type].push_back(text_chunk);
 				text = String();
 			}
-			stage_templates[p_stage_type].chunks.push_back(chunk);
+			stage_templates[p_stage_type].push_back(chunk);
 		}
 	}
 
 	if (!text.is_empty()) {
-		StageTemplate::Chunk text_chunk;
-		text_chunk.type = StageTemplate::Chunk::TYPE_TEXT;
+		ShaderStageChunk text_chunk;
+		text_chunk.type = ShaderStageChunk::TYPE_TEXT;
 		text_chunk.text = text.utf8();
-		stage_templates[p_stage_type].chunks.push_back(text_chunk);
+		stage_templates[p_stage_type].push_back(text_chunk);
 		text = String();
 	}
 }
@@ -179077,9 +178858,9 @@ void ShaderRD::_clear_version(Version* p_version, bool p_skip_compilation)
 void ShaderRD::_build_variant_code(StringBuilder& builder, uint32_t p_variant,
 	const Version* p_version, const StageTemplate& p_template)
 {
-	for (const StageTemplate::Chunk& chunk : p_template.chunks) {
+	for (const ShaderStageChunk& chunk : p_template) {
 		switch (chunk.type) {
-		case StageTemplate::Chunk::TYPE_VERSION_DEFINES: {
+		case ShaderStageChunk::TYPE_VERSION_DEFINES: {
 			builder.append("\n"); // make sure defines begin at newline
 			builder.append(general_defines.get_data());
 			builder.append(variant_defines[p_variant].text.get_data());
@@ -179098,40 +178879,40 @@ void ShaderRD::_build_variant_code(StringBuilder& builder, uint32_t p_variant,
 			builder.append("#define samplerExternalOES sampler2D\n");
 			builder.append("#define textureExternalOES texture2D\n");
 		} break;
-		case StageTemplate::Chunk::TYPE_MATERIAL_UNIFORMS: {
+		case ShaderStageChunk::TYPE_MATERIAL_UNIFORMS: {
 			builder.append(
 				p_version->uniforms.get_data()); // uniforms (same for vertex and fragment)
 		} break;
-		case StageTemplate::Chunk::TYPE_VERTEX_GLOBALS: {
+		case ShaderStageChunk::TYPE_VERTEX_GLOBALS: {
 			builder.append(p_version->vertex_globals.get_data()); // vertex globals
 		} break;
-		case StageTemplate::Chunk::TYPE_FRAGMENT_GLOBALS: {
+		case ShaderStageChunk::TYPE_FRAGMENT_GLOBALS: {
 			builder.append(p_version->fragment_globals.get_data()); // fragment globals
 		} break;
-		case StageTemplate::Chunk::TYPE_COMPUTE_GLOBALS: {
+		case ShaderStageChunk::TYPE_COMPUTE_GLOBALS: {
 			builder.append(p_version->compute_globals.get_data()); // compute globals
 		} break;
-		case StageTemplate::Chunk::TYPE_RAYGEN_GLOBALS: {
+		case ShaderStageChunk::TYPE_RAYGEN_GLOBALS: {
 			builder.append(p_version->raygen_globals.get_data()); // raygen globals
 		} break;
-		case StageTemplate::Chunk::TYPE_ANY_HIT_GLOBALS: {
+		case ShaderStageChunk::TYPE_ANY_HIT_GLOBALS: {
 			builder.append(p_version->any_hit_globals.get_data()); // any_hit globals
 		} break;
-		case StageTemplate::Chunk::TYPE_CLOSEST_HIT_GLOBALS: {
+		case ShaderStageChunk::TYPE_CLOSEST_HIT_GLOBALS: {
 			builder.append(p_version->closest_hit_globals.get_data()); // closest_hit globals
 		} break;
-		case StageTemplate::Chunk::TYPE_MISS_GLOBALS: {
+		case ShaderStageChunk::TYPE_MISS_GLOBALS: {
 			builder.append(p_version->miss_globals.get_data()); // miss globals
 		} break;
-		case StageTemplate::Chunk::TYPE_INTERSECTION_GLOBALS: {
+		case ShaderStageChunk::TYPE_INTERSECTION_GLOBALS: {
 			builder.append(p_version->intersection_globals.get_data()); // intersection globals
 		} break;
-		case StageTemplate::Chunk::TYPE_CODE: {
+		case ShaderStageChunk::TYPE_CODE: {
 			if (p_version->code_sections.has(chunk.code)) {
 				builder.append(p_version->code_sections[chunk.code].get_data());
 			}
 		} break;
-		case StageTemplate::Chunk::TYPE_TEXT: {
+		case ShaderStageChunk::TYPE_TEXT: {
 			builder.append(chunk.text.get_data());
 		} break;
 		}
@@ -179151,7 +178932,7 @@ Vector<String> ShaderRD::_build_variant_stage_sources(uint32_t p_variant, Compil
 		// Compute stage.
 		StringBuilder builder;
 		_build_variant_code(
-			builder, p_variant, p_data.version, stage_templates[STAGE_TYPE_COMPUTE]);
+			builder, p_variant, p_data.first, stage_templates[STAGE_TYPE_COMPUTE]);
 		stage_sources.write[RDC::SHADER_STAGE_COMPUTE] = builder.as_string();
 	}
 	else if (pipeline_type == RDC::PIPELINE_TYPE_RAYTRACING) {
@@ -179159,7 +178940,7 @@ Vector<String> ShaderRD::_build_variant_stage_sources(uint32_t p_variant, Compil
 			// Raygen stage.
 			StringBuilder builder;
 			_build_variant_code(
-				builder, p_variant, p_data.version, stage_templates[STAGE_TYPE_RAYGEN]);
+				builder, p_variant, p_data.first, stage_templates[STAGE_TYPE_RAYGEN]);
 			stage_sources.write[RDC::SHADER_STAGE_RAYGEN] = builder.as_string();
 		}
 
@@ -179167,7 +178948,7 @@ Vector<String> ShaderRD::_build_variant_stage_sources(uint32_t p_variant, Compil
 			// Any hit stage.
 			StringBuilder builder;
 			_build_variant_code(
-				builder, p_variant, p_data.version, stage_templates[STAGE_TYPE_ANY_HIT]);
+				builder, p_variant, p_data.first, stage_templates[STAGE_TYPE_ANY_HIT]);
 			stage_sources.write[RDC::SHADER_STAGE_ANY_HIT] = builder.as_string();
 		}
 
@@ -179175,7 +178956,7 @@ Vector<String> ShaderRD::_build_variant_stage_sources(uint32_t p_variant, Compil
 			// Closest hit stage.
 			StringBuilder builder;
 			_build_variant_code(
-				builder, p_variant, p_data.version, stage_templates[STAGE_TYPE_CLOSEST_HIT]);
+				builder, p_variant, p_data.first, stage_templates[STAGE_TYPE_CLOSEST_HIT]);
 			stage_sources.write[RDC::SHADER_STAGE_CLOSEST_HIT] = builder.as_string();
 		}
 
@@ -179183,7 +178964,7 @@ Vector<String> ShaderRD::_build_variant_stage_sources(uint32_t p_variant, Compil
 			// Miss stage.
 			StringBuilder builder;
 			_build_variant_code(
-				builder, p_variant, p_data.version, stage_templates[STAGE_TYPE_MISS]);
+				builder, p_variant, p_data.first, stage_templates[STAGE_TYPE_MISS]);
 			stage_sources.write[RDC::SHADER_STAGE_MISS] = builder.as_string();
 		}
 
@@ -179191,7 +178972,7 @@ Vector<String> ShaderRD::_build_variant_stage_sources(uint32_t p_variant, Compil
 			// Intersection stage.
 			StringBuilder builder;
 			_build_variant_code(
-				builder, p_variant, p_data.version, stage_templates[STAGE_TYPE_INTERSECTION]);
+				builder, p_variant, p_data.first, stage_templates[STAGE_TYPE_INTERSECTION]);
 			stage_sources.write[RDC::SHADER_STAGE_INTERSECTION] = builder.as_string();
 		}
 	}
@@ -179200,7 +178981,7 @@ Vector<String> ShaderRD::_build_variant_stage_sources(uint32_t p_variant, Compil
 			// Vertex stage.
 			StringBuilder builder;
 			_build_variant_code(
-				builder, p_variant, p_data.version, stage_templates[STAGE_TYPE_VERTEX]);
+				builder, p_variant, p_data.first, stage_templates[STAGE_TYPE_VERTEX]);
 			stage_sources.write[RDC::SHADER_STAGE_VERTEX] = builder.as_string();
 		}
 
@@ -179208,7 +178989,7 @@ Vector<String> ShaderRD::_build_variant_stage_sources(uint32_t p_variant, Compil
 			// Fragment stage.
 			StringBuilder builder;
 			_build_variant_code(
-				builder, p_variant, p_data.version, stage_templates[STAGE_TYPE_FRAGMENT]);
+				builder, p_variant, p_data.first, stage_templates[STAGE_TYPE_FRAGMENT]);
 			stage_sources.write[RDC::SHADER_STAGE_FRAGMENT] = builder.as_string();
 		}
 	}
@@ -179225,9 +179006,7 @@ Vector<String> ShaderRD::version_build_variant_stage_sources(RID p_version, int 
 		_initialize_version(version);
 	}
 
-	CompileData compile_data;
-	compile_data.version = version;
-	compile_data.group = variant_to_group[p_variant];
+	CompileData compile_data(version, variant_to_group[p_variant]);
 	return _build_variant_stage_sources(p_variant, compile_data);
 }
 
@@ -179955,9 +179734,7 @@ void ShaderRD::_compile_version_end(ShaderRD::Version* p_version, int p_group)
 	ERR_FAIL_COND(!group_to_variant_map.has(p_group));
 	const LocalVector<int>& group_variants = group_to_variant_map[p_group];
 
-	CompileData compile_data;
-	compile_data.version = p_version;
-	compile_data.group = p_group;
+	CompileData compile_data(p_version, p_group);
 
 	for (uint32_t i = 0; i < group_variants.size(); i++) {
 		_compile_variant(i, compile_data);
@@ -179987,7 +179764,7 @@ void ShaderRD::_initialize_version(ShaderRD::Version* p_version)
 
 void ShaderRD::_compile_variant(uint32_t p_variant, CompileData p_data)
 {
-	uint32_t variant = group_to_variant_map[p_data.group][p_variant];
+	uint32_t variant = group_to_variant_map[p_data.second][p_variant];
 	if (!variants_enabled[variant]) {
 		return; // Variant is disabled, return.
 	}
@@ -180002,9 +179779,9 @@ void ShaderRD::_compile_variant(uint32_t p_variant, CompileData p_data)
 	ERR_FAIL_COND(shader_data.is_empty());
 
 	{
-		p_data.version->variants.write[variant] =
-			RD::shader_create_from_bytecode(shader_data, p_data.version->variants[variant]);
-		p_data.version->variant_data.write[variant] = shader_data;
+		p_data.first->variants.write[variant] =
+			RD::shader_create_from_bytecode(shader_data, p_data.first->variants[variant]);
+		p_data.first->variant_data.write[variant] = shader_data;
 	}
 }
 
@@ -180519,33 +180296,70 @@ bool RendererRD::MaterialStorage::ShaderData::casts_shadows() const { return fal
 RenderingServerTypes::ShaderNativeSourceCode
 RendererRD::MaterialStorage::ShaderData::get_native_source_code() const
 {
-	if (is_tex_blit) {
-		return TextureStorage::tex_blit_shader.version_get_native_source_code(
-			tex_blit_version);
+	switch (shader_type) {
+	case SHADER_TYPE_TEXTURE_BLIT:
+		return TextureStorage::tex_blit_shader.version_get_native_source_code(version);
+	case SHADER_TYPE_SKY:
+		return RendererSceneRenderRD::data->sky.sky_shader.version_get_native_source_code(version);
+	case SHADER_TYPE_FOG:
+		return Fog::volumetric_fog_shader.version_get_native_source_code(version);
+	case SHADER_TYPE_PARTICLES:
+		return ParticlesStorage::particles_shader.version_get_native_source_code(version);
+	default:
+		return RenderingServerTypes::ShaderNativeSourceCode();
 	}
-	return RenderingServerTypes::ShaderNativeSourceCode();
 }
 
 Pair<ShaderRD*, RID> RendererRD::MaterialStorage::ShaderData::get_native_shader_and_version() const
 {
-	if (is_tex_blit) {
-		return {&TextureStorage::tex_blit_shader, tex_blit_version};
+	switch (shader_type) {
+	case SHADER_TYPE_TEXTURE_BLIT:
+		return {&TextureStorage::tex_blit_shader, version};
+	case SHADER_TYPE_SKY:
+		return {&RendererSceneRenderRD::data->sky.sky_shader, version};
+	case SHADER_TYPE_FOG:
+		return {&Fog::volumetric_fog_shader, version};
+	case SHADER_TYPE_PARTICLES:
+		return {&ParticlesStorage::particles_shader, version};
+	default:
+		return {nullptr, RID()};
 	}
-	return {nullptr, RID()};
 }
 
 RendererRD::MaterialStorage::ShaderData::~ShaderData()
 {
-	if (is_tex_blit && tex_blit_version.is_valid()) {
-		TextureStorage::tex_blit_shader.version_free(tex_blit_version);
+	switch (shader_type) {
+	case SHADER_TYPE_TEXTURE_BLIT:
+		if (version.is_valid()) {
+			TextureStorage::tex_blit_shader.version_free(version);
+		}
+		break;
+	case SHADER_TYPE_SKY:
+		ERR_FAIL_NULL(RendererSceneRenderRD::data);
+		if (version.is_valid()) {
+			RendererSceneRenderRD::data->sky.sky_shader.version_free(version);
+		}
+		break;
+	case SHADER_TYPE_FOG:
+		pipeline.free();
+		if (version.is_valid()) {
+			Fog::volumetric_fog_shader.version_free(version);
+		}
+		break;
+	case SHADER_TYPE_PARTICLES:
+		pipeline.free();
+		if (version.is_valid()) {
+			ParticlesStorage::particles_shader.version_free(version);
+		}
+		break;
+	default:
+		break;
 	}
 }
 
 RendererRD::MaterialStorage::ShaderData* RendererRD::MaterialStorage::_create_tex_blit_shader_func()
 {
-	MaterialStorage::ShaderData* shader_data = memnew(MaterialStorage::ShaderData);
-	shader_data->is_tex_blit = true;
-	return shader_data;
+	return memnew(MaterialStorage::ShaderData(SHADER_TYPE_TEXTURE_BLIT));
 }
 
 RendererRD::MaterialStorage::MaterialData* RendererRD::MaterialStorage::_create_tex_blit_material_func(
@@ -181374,7 +181188,39 @@ void RendererRD::MaterialStorage::_update_queued_materials()
 	}
 }
 
-void RendererRD::MaterialStorage::ShaderData::set_code(const String& p_code) {}
+void RendererRD::MaterialStorage::ShaderData::set_code(const String& p_code)
+{
+	if (shader_type == SHADER_TYPE_FOG) {
+		code = p_code;
+		valid = false;
+		ubo_size = 0;
+		uniforms.clear();
+		if (code.is_empty()) {
+			return;
+		}
+		ShaderCompiler::GeneratedCode gen_code;
+		ShaderCompiler::IdentifierActions actions;
+		actions.entry_point_stages["fog"] = ShaderCompiler::STAGE_COMPUTE;
+		uses_time = false;
+		actions.usage_flag_pointers["TIME"] = &uses_time;
+		actions.uniforms = &uniforms;
+		Error err = Fog::volumetric_fog_compiler.compile(RSE::SHADER_FOG, code, &actions, path, gen_code);
+		ERR_FAIL_COND_MSG(err != OK, "Fog shader compilation failed.");
+		if (version.is_null()) {
+			version = Fog::volumetric_fog_shader.version_create();
+		}
+		else {
+			pipeline.free();
+		}
+		Fog::volumetric_fog_shader.version_set_compute_code(version, gen_code.code, gen_code.uniforms,
+			gen_code.stage_globals[ShaderCompiler::STAGE_COMPUTE], gen_code.defines);
+		ERR_FAIL_COND(!Fog::volumetric_fog_shader.version_is_valid(version));
+		ubo_size = gen_code.uniform_total_size;
+		ubo_offsets = gen_code.uniform_offsets;
+		texture_uniforms = gen_code.texture_uniforms;
+		valid = true;
+	}
+}
 
 void RendererRD::MaterialStorage::global_shader_parameters_load_settings(bool p_load_uniforms) {}
 
@@ -235662,17 +235508,17 @@ uint32_t RendererRD::LightStorage::get_shadow_atlas_depth_usage_bits()
 
 void RendererRD::LightStorage::update_directional_shadow_atlas()
 {
-	if (directional_shadow.depth.is_null() && directional_shadow.size > 0) {
+	if (directional_shadow_depth.is_null() && directional_shadow_size > 0) {
 		RDC::TextureFormat tf;
-		tf.format = get_shadow_atlas_depth_format(directional_shadow.use_16_bits);
-		tf.width = directional_shadow.size;
-		tf.height = directional_shadow.size;
+		tf.format = get_shadow_atlas_depth_format(directional_shadow_use_16_bits);
+		tf.width = directional_shadow_size;
+		tf.height = directional_shadow_size;
 		tf.usage_bits = get_shadow_atlas_depth_usage_bits();
 
-		directional_shadow.depth = RD::texture_create(tf, RDD::TextureView());
+		directional_shadow_depth = RD::texture_create(tf, RDD::TextureView());
 		Vector<RID> fb_tex;
-		fb_tex.push_back(directional_shadow.depth);
-		directional_shadow.fb = RD::framebuffer_create(fb_tex);
+		fb_tex.push_back(directional_shadow_depth);
+		directional_shadow_fb = RD::framebuffer_create(fb_tex);
 	}
 }
 
@@ -235680,24 +235526,24 @@ void RendererRD::LightStorage::directional_shadow_atlas_set_size(int p_size, boo
 {
 	p_size = Math::nearest_power_of_2_templated(p_size);
 
-	if (directional_shadow.size == p_size && directional_shadow.use_16_bits == p_16_bits) {
+	if (directional_shadow_size == p_size && directional_shadow_use_16_bits == p_16_bits) {
 		return;
 	}
 
-	directional_shadow.size = p_size;
-	directional_shadow.use_16_bits = p_16_bits;
+	directional_shadow_size = p_size;
+	directional_shadow_use_16_bits = p_16_bits;
 
-	if (directional_shadow.depth.is_valid()) {
-		RD::free_rid(directional_shadow.depth);
-		directional_shadow.depth = RID();
+	if (directional_shadow_depth.is_valid()) {
+		RD::free_rid(directional_shadow_depth);
+		directional_shadow_depth = RID();
 		RendererSceneRenderRD::base_uniforms_changed();
 	}
 }
 
 void RendererRD::LightStorage::set_directional_shadow_count(int p_count)
 {
-	directional_shadow.light_count = p_count;
-	directional_shadow.current_light = 0;
+	directional_shadow_light_count = p_count;
+	directional_shadow_current_light = 0;
 }
 
 static Rect2i _get_directional_shadow_rect(int p_size, int p_shadow_count, int p_shadow_index)
@@ -235727,15 +235573,15 @@ static Rect2i _get_directional_shadow_rect(int p_size, int p_shadow_count, int p
 Rect2i RendererRD::LightStorage::get_directional_shadow_rect()
 {
 	return _get_directional_shadow_rect(
-		directional_shadow.size, directional_shadow.light_count, directional_shadow.current_light);
+		directional_shadow_size, directional_shadow_light_count, directional_shadow_current_light);
 }
 
 int RendererRD::LightStorage::get_directional_light_shadow_size(RID p_light_instance)
 {
-	ERR_FAIL_COND_V(directional_shadow.light_count == 0, 0);
+	ERR_FAIL_COND_V(directional_shadow_light_count == 0, 0);
 
 	Rect2i r =
-		_get_directional_shadow_rect(directional_shadow.size, directional_shadow.light_count, 0);
+		_get_directional_shadow_rect(directional_shadow_size, directional_shadow_light_count, 0);
 
 	LightInstance* light_instance = light_instance_owner.get_or_null(p_light_instance);
 	ERR_FAIL_NULL_V(light_instance, 0);
@@ -235825,9 +235671,9 @@ void RendererRD::LightStorage::finalize()
 	free_light_data();
 	free_reflection_data();
 
-	if (directional_shadow.depth.is_valid()) {
-		RendererRD::LightStorage::free(directional_shadow.depth);
-		directional_shadow.depth = RID();
+	if (directional_shadow_depth.is_valid()) {
+		RendererRD::LightStorage::free(directional_shadow_depth);
+		directional_shadow_depth = RID();
 	}
 
 	for (KeyValue<int, ShadowCubemap>& E : shadow_cubemaps) {
@@ -239450,34 +239296,9 @@ bool ParticlesStorage::particles_is_inactive(RID p_particles)
 
 /* Particles SHADER */
 
-bool ParticlesStorage::ParticlesShaderData::is_animated() const { return false; }
-
-bool ParticlesStorage::ParticlesShaderData::casts_shadows() const { return false; }
-
-RenderingServerTypes::ShaderNativeSourceCode
-ParticlesStorage::ParticlesShaderData::get_native_source_code() const
-{
-	return ParticlesStorage::particles_shader.version_get_native_source_code(version);
-}
-
-Pair<ShaderRD*, RID> ParticlesStorage::ParticlesShaderData::get_native_shader_and_version() const
-{
-	return {&ParticlesStorage::particles_shader, version};
-}
-
-ParticlesStorage::ParticlesShaderData::~ParticlesShaderData()
-{
-	pipeline.free();
-
-	if (version.is_valid()) {
-		ParticlesStorage::particles_shader.version_free(version);
-	}
-}
-
 RendererRD::MaterialStorage::ShaderData* ParticlesStorage::_create_particles_shader_func()
 {
-	ParticlesShaderData* shader_data = memnew(ParticlesShaderData);
-	return shader_data;
+	return memnew(MaterialStorage::ShaderData(MaterialStorage::SHADER_TYPE_PARTICLES));
 }
 
 RendererRD::MaterialStorage::MaterialData* ParticlesStorage::_create_particles_material_func(
@@ -239792,7 +239613,6 @@ void RendererRD::ParticlesStorage::particles_set_view_axis(
 
 void RendererRD::ParticlesStorage::update_particles() {}
 
-void RendererRD::ParticlesStorage::ParticlesShaderData::set_code(const String& p_code) {}
 
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h" // IWYU pragma: keep // Needed to bind RSE enums.
@@ -259620,11 +259440,7 @@ class TextServerAdvanced final : public TextServer
 		}
 	};
 
-	struct SystemFontCacheRec
-	{
-		RID rid;
-		int index = 0;
-	};
+	using SystemFontCacheRec = Pair<RID, int>;
 
 	struct SystemFontCache
 	{
@@ -266075,7 +265891,7 @@ void TextServerAdvanced::_font_clear_system_fallback_cache()
 	for (const KeyValue<SystemFontKey, SystemFontCache>& E : system_fonts) {
 		const Vector<SystemFontCacheRec>& sysf_cache = E.value.var;
 		for (const SystemFontCacheRec& F : sysf_cache) {
-			_free_rid(F.rid);
+			_free_rid(F.first);
 		}
 	}
 	system_fonts.clear();
@@ -266325,15 +266141,8 @@ inline bool ScriptIterator::is_emoji(UChar32 p_c, UChar32 p_next) {
 }
 
 ScriptIterator::ScriptIterator(const String &p_string, int p_start, int p_length) {
-	struct ParenStackEntry {
-		int pair_index;
-		UScriptCode script_code;
-	};
-
-	struct EmojiSubrunEntry {
-		int start;
-		int end;
-	};
+	using ParenStackEntry = Pair<int, UScriptCode>;
+	using EmojiSubrunEntry = Pair<int, int>;
 
 	if (p_start >= p_length) {
 		p_start = p_length - 1;
@@ -266378,12 +266187,12 @@ ScriptIterator::ScriptIterator(const String &p_string, int p_start, int p_length
 							emoji_stack = static_cast<EmojiSubrunEntry *>(memrealloc(emoji_stack, emoji_size * sizeof(EmojiSubrunEntry)));
 						}
 					}
-					emoji_stack[emoji_sp].start = script_end;
-					emoji_stack[emoji_sp].end = script_end;
+					emoji_stack[emoji_sp].first = script_end;
+					emoji_stack[emoji_sp].second = script_end;
 				}
 			} else if (emoji_run && ch != ZERO_WIDTH_JOINER && ch != VARIATION_SELECTOR_16 && ch != COMBINING_ENCLOSING_KEYCAP && !(u_hasBinaryProperty(ch, UCHAR_EXTENDED_PICTOGRAPHIC) && n != VARIATION_SELECTOR_15)) {
 				emoji_run = false;
-				emoji_stack[emoji_sp].end = script_end;
+				emoji_stack[emoji_sp].second = script_end;
 			}
 
 			UScriptCode sc = uscript_getScript(ch, &err);
@@ -266407,19 +266216,19 @@ ScriptIterator::ScriptIterator(const String &p_string, int p_start, int p_length
 							paren_stack = static_cast<ParenStackEntry *>(memrealloc(paren_stack, paren_size * sizeof(ParenStackEntry)));
 						}
 					}
-					paren_stack[paren_sp].pair_index = ch;
-					paren_stack[paren_sp].script_code = script_code;
+					paren_stack[paren_sp].first = ch;
+					paren_stack[paren_sp].second = script_code;
 				} else if (paren_sp >= 0) {
 					// If it's a close character, find the matching open on the stack, and use that script code. Any non-matching open characters above it on the stack will be popped.
 					UChar32 paired_ch = u_getBidiPairedBracket(ch);
-					while (paren_sp >= 0 && paren_stack[paren_sp].pair_index != paired_ch) {
+					while (paren_sp >= 0 && paren_stack[paren_sp].first != paired_ch) {
 						paren_sp -= 1;
 					}
 					if (paren_sp < start_sp) {
 						start_sp = paren_sp;
 					}
 					if (paren_sp >= 0) {
-						sc = paren_stack[paren_sp].script_code;
+						sc = paren_stack[paren_sp].second;
 					}
 				}
 			}
@@ -266429,7 +266238,7 @@ ScriptIterator::ScriptIterator(const String &p_string, int p_start, int p_length
 					script_code = sc;
 					// Now that we have a final script code, fix any open characters we pushed before we knew the script code.
 					while (start_sp < paren_sp) {
-						paren_stack[++start_sp].script_code = script_code;
+						paren_stack[++start_sp].second = script_code;
 					}
 				}
 				if ((u_getIntPropertyValue(ch, UCHAR_BIDI_PAIRED_BRACKET_TYPE) == U_BPT_CLOSE) && paren_sp >= 0) {
@@ -266444,24 +266253,24 @@ ScriptIterator::ScriptIterator(const String &p_string, int p_start, int p_length
 			}
 		}
 		if (emoji_run) {
-			emoji_stack[emoji_sp].end = script_end;
+			emoji_stack[emoji_sp].second = script_end;
 		}
 
 		for (int sub = 0; sub <= emoji_sp; sub++) {
-			if (emoji_stack[sub].start > script_start) {
+			if (emoji_stack[sub].first > script_start) {
 				ScriptRange rng;
 				rng.script = hb_icu_script_to_script(script_code);
 				rng.start = script_start;
-				rng.end = emoji_stack[sub].start;
+				rng.end = emoji_stack[sub].first;
 				script_ranges.push_back(rng);
 			}
 			ScriptRange rng;
 			rng.script = (hb_script_t)HB_TAG('Z', 's', 'y', 'e');
-			rng.start = emoji_stack[sub].start;
-			rng.end = emoji_stack[sub].end;
+			rng.start = emoji_stack[sub].first;
+			rng.end = emoji_stack[sub].second;
 			script_ranges.push_back(rng);
 
-			script_start = emoji_stack[sub].end;
+			script_start = emoji_stack[sub].second;
 		}
 		if (script_start != script_end) {
 			ScriptRange rng;
@@ -269076,13 +268885,13 @@ void GridMap::_debug_clear_octants()
 		if (E) {
 			OctantDebug& octant_debug = *E->value;
 
-			if (octant_debug.debug_line_mesh_rid.is_valid()) {
-				Renderer::free_rid(octant_debug.debug_line_mesh_rid);
-				octant_debug.debug_line_mesh_rid = RID();
+			if (octant_debug.first.is_valid()) {
+				Renderer::free_rid(octant_debug.first);
+				octant_debug.first = RID();
 			}
-			if (octant_debug.debug_line_instance_rid.is_valid()) {
-				Renderer::free_rid(octant_debug.debug_line_instance_rid);
-				octant_debug.debug_line_instance_rid = RID();
+			if (octant_debug.second.is_valid()) {
+				Renderer::free_rid(octant_debug.second);
+				octant_debug.second = RID();
 			}
 
 			memdelete(&octant_debug);
@@ -269325,9 +269134,9 @@ void GridMap::_notification(int p_what)
 
 		for (int i = 0; i < baked_meshes.size(); i++) {
 			Renderer::instance_set_scenario(
-				baked_meshes[i].instance, get_world_3d()->get_scenario());
+				baked_meshes[i], get_world_3d()->get_scenario());
 			Renderer::instance_set_transform(
-				baked_meshes[i].instance, get_global_transform());
+				baked_meshes[i], get_global_transform());
 		}
 	} break;
 
@@ -269367,20 +269176,20 @@ void GridMap::_notification(int p_what)
 
 		for (int i = 0; i < baked_meshes.size(); i++) {
 			Renderer::instance_set_transform(
-				baked_meshes[i].instance, get_global_transform());
+				baked_meshes[i], get_global_transform());
 		}
 
 #ifdef DEBUG_ENABLED
 		for (const KeyValue<OctantKey, OctantDebug*>& E : debug_octant_map) {
 			OctantKey octant_key = E.key;
 			OctantDebug& octant_debug = *E.value;
-			if (octant_debug.debug_line_instance_rid.is_valid()) {
+			if (octant_debug.second.is_valid()) {
 				const Transform3D octant_transform =
 					new_xform *
 					(Transform3D(Basis(), Vector3(octant_key.x, octant_key.y, octant_key.z) *
 											  octant_size * cell_size));
 				Renderer::instance_set_transform(
-					octant_debug.debug_line_instance_rid, octant_transform);
+					octant_debug.second, octant_transform);
 			}
 		}
 #endif
@@ -269392,7 +269201,7 @@ void GridMap::_notification(int p_what)
 		}
 
 		for (int i = 0; i < baked_meshes.size(); i++) {
-			Renderer::instance_set_scenario(baked_meshes[i].instance, RID());
+			Renderer::instance_set_scenario(baked_meshes[i], RID());
 		}
 	} break;
 
@@ -269417,15 +269226,15 @@ void GridMap::_update_visibility()
 	}
 
 	for (int i = 0; i < baked_meshes.size(); i++) {
-		Renderer::instance_set_visible(baked_meshes[i].instance, is_visible_in_tree());
+		Renderer::instance_set_visible(baked_meshes[i], is_visible_in_tree());
 	}
 
 #ifdef DEBUG_ENABLED
 	for (const KeyValue<OctantKey, OctantDebug*>& E : debug_octant_map) {
 		OctantDebug& octant_debug = *E.value;
-		if (octant_debug.debug_line_instance_rid.is_valid()) {
+		if (octant_debug.second.is_valid()) {
 			Renderer::instance_set_visible(
-				octant_debug.debug_line_instance_rid, is_visible_in_tree());
+				octant_debug.second, is_visible_in_tree());
 		}
 	}
 #endif
@@ -269617,7 +269426,7 @@ void GridMap::clear_baked_meshes()
 {
 	ERR_FAIL_NULL(Renderer::data);
 	for (int i = 0; i < baked_meshes.size(); i++) {
-		Renderer::free_rid(baked_meshes[i].instance);
+		Renderer::free_rid(baked_meshes[i]);
 	}
 	baked_meshes.clear();
 
@@ -269627,7 +269436,7 @@ void GridMap::clear_baked_meshes()
 RID GridMap::get_bake_mesh_instance(int p_idx)
 {
 	ERR_FAIL_INDEX_V(p_idx, baked_meshes.size(), RID());
-	return baked_meshes[p_idx].instance;
+	return baked_meshes[p_idx];
 }
 
 void GridMap::set_debug_show_octants(bool p_enable)
@@ -270322,12 +270131,7 @@ namespace OpenXRVulkanExtension
 
 	extern XrGraphicsBindingVulkanKHR graphics_binding_vulkan;
 
-	struct SwapchainGraphicsData
-	{
-		bool is_multiview;
-		Vector<RID> texture_rids;
-		Vector<RID> density_map_rids;
-	};
+	using SwapchainGraphicsData = OpenXRSwapchainGraphicsData;
 
 	bool check_graphics_api_support(XrVersion p_desired_version);
 

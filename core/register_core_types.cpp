@@ -16479,9 +16479,9 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 					}
 					if (e.vertices[0] == a) {
 						//left
-						F->value.left = E;
+						F->value.first = E;
 					} else {
-						F->value.right = E;
+						F->value.second = E;
 					}
 				}
 			}
@@ -16492,7 +16492,7 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 
 		for (KeyValue<Edge, FaceConnect> &E : lit_edges) {
 			FaceConnect &fc = E.value;
-			if (fc.left && fc.right) {
+			if (fc.first && fc.second) {
 				continue; //edge is uninteresting, not on horizon
 			}
 
@@ -16582,9 +16582,9 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 			}
 			if (e.vertices[0] == a) {
 				//left
-				G->value.left = F;
+				G->value.first = F;
 			} else {
-				G->value.right = F;
+				G->value.second = F;
 			}
 		}
 	}
@@ -16602,7 +16602,7 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 			HashMap<Edge, RetFaceConnect, Edge>::Iterator F = ret_edges.find(e);
 
 			ERR_CONTINUE(!F);
-			List<Geometry3D::MeshData::Face>::Element *O = F->value.left == E ? F->value.right : F->value.left;
+			List<Geometry3D::MeshData::Face>::Element *O = F->value.first == E ? F->value.second : F->value.first;
 			ERR_CONTINUE(O == E);
 			ERR_CONTINUE(O == nullptr);
 
@@ -16629,10 +16629,10 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 							HashMap<Edge, RetFaceConnect, Edge>::Iterator F2 = ret_edges.find(e2);
 							ERR_CONTINUE(!F2);
 							//change faceconnect, point to this face instead
-							if (F2->value.left == O) {
-								F2->value.left = E;
-							} else if (F2->value.right == O) {
-								F2->value.right = E;
+							if (F2->value.first == O) {
+								F2->value.first = E;
+							} else if (F2->value.second == O) {
+								F2->value.second = E;
 							}
 						}
 
@@ -16642,12 +16642,12 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 
 				// remove all edge connections to this face
 				for (KeyValue<Edge, RetFaceConnect> &G : ret_edges) {
-					if (G.value.left == O) {
-						G.value.left = nullptr;
+					if (G.value.first == O) {
+						G.value.first = nullptr;
 					}
 
-					if (G.value.right == O) {
-						G.value.right = nullptr;
+					if (G.value.second == O) {
+						G.value.second = nullptr;
 					}
 				}
 
@@ -16674,10 +16674,10 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 		Geometry3D::MeshData::Edge e;
 		e.vertex_a = E.key.vertices[0];
 		e.vertex_b = E.key.vertices[1];
-		ERR_CONTINUE(!face_indices.has(E.value.left));
-		ERR_CONTINUE(!face_indices.has(E.value.right));
-		e.face_a = face_indices[E.value.left];
-		e.face_b = face_indices[E.value.right];
+		ERR_CONTINUE(!face_indices.has(E.value.first));
+		ERR_CONTINUE(!face_indices.has(E.value.second));
+		e.face_a = face_indices[E.value.first];
+		e.face_b = face_indices[E.value.second];
 		r_mesh.edges[idx++] = e;
 	}
 
@@ -111680,19 +111680,19 @@ void GLES3::LightStorage::shadow_atlas_update(RID p_atlas)
 // Create if necessary and clear.
 void GLES3::LightStorage::update_directional_shadow_atlas()
 {
-	if (directional_shadow.depth == 0 && directional_shadow.size > 0) {
-		glGenFramebuffers(1, &directional_shadow.fbo);
-		glBindFramebuffer(GL_FRAMEBUFFER, directional_shadow.fbo);
+	if (directional_shadow_depth == 0 && directional_shadow_size > 0) {
+		glGenFramebuffers(1, &directional_shadow_fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, directional_shadow_fbo);
 
-		glGenTextures(1, &directional_shadow.depth);
+		glGenTextures(1, &directional_shadow_depth);
 		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, directional_shadow.depth);
+		glBindTexture(GL_TEXTURE_2D, directional_shadow_depth);
 
 		GLenum format =
-			directional_shadow.use_16_bits ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
-		GLenum type = directional_shadow.use_16_bits ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
+			directional_shadow_use_16_bits ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
+		GLenum type = directional_shadow_use_16_bits ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
 
-		glTexImage2D(GL_TEXTURE_2D, 0, format, directional_shadow.size, directional_shadow.size, 0,
+		glTexImage2D(GL_TEXTURE_2D, 0, format, directional_shadow_size, directional_shadow_size, 0,
 			GL_DEPTH_COMPONENT, type, nullptr);
 
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -111704,11 +111704,11 @@ void GLES3::LightStorage::update_directional_shadow_atlas()
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_GREATER);
 
 		glFramebufferTexture2D(
-			GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, directional_shadow.depth, 0);
+			GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, directional_shadow_depth, 0);
 	}
 	glUseProgram(0);
 	glDepthMask(GL_TRUE);
-	glBindFramebuffer(GL_FRAMEBUFFER, directional_shadow.fbo);
+	glBindFramebuffer(GL_FRAMEBUFFER, directional_shadow_fbo);
 	RasterizerUtilGLES3::clear_depth(0.0);
 	glClear(GL_DEPTH_BUFFER_BIT);
 
@@ -111720,25 +111720,25 @@ void GLES3::LightStorage::directional_shadow_atlas_set_size(int p_size, bool p_1
 {
 	p_size = Math::nearest_power_of_2_templated(p_size);
 
-	if (directional_shadow.size == p_size && directional_shadow.use_16_bits == p_16_bits) {
+	if (directional_shadow_size == p_size && directional_shadow_use_16_bits == p_16_bits) {
 		return;
 	}
 
-	directional_shadow.size = p_size;
-	directional_shadow.use_16_bits = p_16_bits;
+	directional_shadow_size = p_size;
+	directional_shadow_use_16_bits = p_16_bits;
 
-	if (directional_shadow.depth != 0) {
-		glDeleteTextures(1, &directional_shadow.depth);
-		directional_shadow.depth = 0;
-		glDeleteFramebuffers(1, &directional_shadow.fbo);
-		directional_shadow.fbo = 0;
+	if (directional_shadow_depth != 0) {
+		glDeleteTextures(1, &directional_shadow_depth);
+		directional_shadow_depth = 0;
+		glDeleteFramebuffers(1, &directional_shadow_fbo);
+		directional_shadow_fbo = 0;
 	}
 }
 
 void GLES3::LightStorage::set_directional_shadow_count(int p_count)
 {
-	directional_shadow.light_count = p_count;
-	directional_shadow.current_light = 0;
+	directional_shadow_light_count = p_count;
+	directional_shadow_current_light = 0;
 }
 
 static Rect2i _get_directional_shadow_rect(int p_size, int p_shadow_count, int p_shadow_index)
@@ -111768,15 +111768,15 @@ static Rect2i _get_directional_shadow_rect(int p_size, int p_shadow_count, int p
 Rect2i GLES3::LightStorage::get_directional_shadow_rect()
 {
 	return _get_directional_shadow_rect(
-		directional_shadow.size, directional_shadow.light_count, directional_shadow.current_light);
+		directional_shadow_size, directional_shadow_light_count, directional_shadow_current_light);
 }
 
 int GLES3::LightStorage::get_directional_light_shadow_size(RID p_light_instance)
 {
-	ERR_FAIL_COND_V(directional_shadow.light_count == 0, 0);
+	ERR_FAIL_COND_V(directional_shadow_light_count == 0, 0);
 
 	Rect2i r =
-		_get_directional_shadow_rect(directional_shadow.size, directional_shadow.light_count, 0);
+		_get_directional_shadow_rect(directional_shadow_size, directional_shadow_light_count, 0);
 
 	LightInstance* light_instance = light_instance_owner.get_or_null(p_light_instance);
 	ERR_FAIL_NULL_V(light_instance, 0);
@@ -123154,14 +123154,14 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 	state.last_item_index = 0;
 
 	while (ci) {
-		if (ci->copy_back_buffer && canvas_group_owner == nullptr) {
+		if (ci->has_copy_back_buffer && canvas_group_owner == nullptr) {
 			backbuffer_copy = true;
 
-			if (ci->copy_back_buffer->full) {
+			if (ci->copy_back_buffer_full) {
 				back_buffer_rect = Rect2();
 			}
 			else {
-				back_buffer_rect = ci->copy_back_buffer->rect;
+				back_buffer_rect = ci->copy_back_buffer_rect;
 			}
 		}
 
@@ -126080,15 +126080,15 @@ void ShaderGLES3::_add_stage(const char* p_code, StageType p_stage_type)
 		const String& l = lines[i];
 		bool push_chunk = false;
 
-		StageTemplate::Chunk chunk;
+		ShaderStageChunk chunk;
 
 		if (l.begins_with("#GLOBALS")) {
 			switch (p_stage_type) {
 			case STAGE_TYPE_VERTEX:
-				chunk.type = StageTemplate::Chunk::TYPE_VERTEX_GLOBALS;
+				chunk.type = ShaderStageChunk::TYPE_VERTEX_GLOBALS;
 				break;
 			case STAGE_TYPE_FRAGMENT:
-				chunk.type = StageTemplate::Chunk::TYPE_FRAGMENT_GLOBALS;
+				chunk.type = ShaderStageChunk::TYPE_FRAGMENT_GLOBALS;
 				break;
 			default: {
 			}
@@ -126097,11 +126097,11 @@ void ShaderGLES3::_add_stage(const char* p_code, StageType p_stage_type)
 			push_chunk = true;
 		}
 		else if (l.begins_with("#MATERIAL_UNIFORMS")) {
-			chunk.type = StageTemplate::Chunk::TYPE_MATERIAL_UNIFORMS;
+			chunk.type = ShaderStageChunk::TYPE_MATERIAL_UNIFORMS;
 			push_chunk = true;
 		}
 		else if (l.begins_with("#CODE")) {
-			chunk.type = StageTemplate::Chunk::TYPE_CODE;
+			chunk.type = ShaderStageChunk::TYPE_CODE;
 			push_chunk = true;
 			chunk.code =
 				l.replace_first("#CODE", String()).remove_char(':').strip_edges().to_upper();
@@ -126112,20 +126112,20 @@ void ShaderGLES3::_add_stage(const char* p_code, StageType p_stage_type)
 
 		if (push_chunk) {
 			if (text != String()) {
-				StageTemplate::Chunk text_chunk;
-				text_chunk.type = StageTemplate::Chunk::TYPE_TEXT;
+				ShaderStageChunk text_chunk;
+				text_chunk.type = ShaderStageChunk::TYPE_TEXT;
 				text_chunk.text = text.utf8();
-				stage_templates[p_stage_type].chunks.push_back(text_chunk);
+				stage_templates[p_stage_type].push_back(text_chunk);
 				text = String();
 			}
-			stage_templates[p_stage_type].chunks.push_back(chunk);
+			stage_templates[p_stage_type].push_back(chunk);
 		}
 
 		if (text != String()) {
-			StageTemplate::Chunk text_chunk;
-			text_chunk.type = StageTemplate::Chunk::TYPE_TEXT;
+			ShaderStageChunk text_chunk;
+			text_chunk.type = ShaderStageChunk::TYPE_TEXT;
 			text_chunk.text = text.utf8();
-			stage_templates[p_stage_type].chunks.push_back(text_chunk);
+			stage_templates[p_stage_type].push_back(text_chunk);
 			text = String();
 		}
 	}
@@ -126140,7 +126140,7 @@ void ShaderGLES3::_setup(const char* p_vertex_code, const char* p_fragment_code,
 	name = p_name;
 
 	for (int i = 0; i < STAGE_TYPE_MAX; i++) {
-	    stage_templates[i].chunks.clear();
+	    stage_templates[i].clear();
 	}
 
 	if (p_vertex_code) {
@@ -126269,26 +126269,26 @@ void ShaderGLES3::_build_variant_code(StringBuilder& builder, uint32_t p_variant
 	}
 
 	const StageTemplate& stage_template = stage_templates[p_stage_type];
-	for (uint32_t i = 0; i < stage_template.chunks.size(); i++) {
-		const StageTemplate::Chunk& chunk = stage_template.chunks[i];
+	for (uint32_t i = 0; i < stage_template.size(); i++) {
+		const ShaderStageChunk& chunk = stage_template[i];
 		switch (chunk.type) {
-		case StageTemplate::Chunk::TYPE_MATERIAL_UNIFORMS: {
+		case ShaderStageChunk::TYPE_MATERIAL_UNIFORMS: {
 			builder.append(String::utf8(
 				p_version->uniforms.get_data())); // uniforms (same for vertex and fragment)
 		} break;
-		case StageTemplate::Chunk::TYPE_VERTEX_GLOBALS: {
+		case ShaderStageChunk::TYPE_VERTEX_GLOBALS: {
 			builder.append(String::utf8(p_version->vertex_globals.get_data())); // vertex globals
 		} break;
-		case StageTemplate::Chunk::TYPE_FRAGMENT_GLOBALS: {
+		case ShaderStageChunk::TYPE_FRAGMENT_GLOBALS: {
 			builder.append(
 				String::utf8(p_version->fragment_globals.get_data())); // fragment globals
 		} break;
-		case StageTemplate::Chunk::TYPE_CODE: {
+		case ShaderStageChunk::TYPE_CODE: {
 			if (p_version->code_sections.has(chunk.code)) {
 				builder.append(String::utf8(p_version->code_sections[chunk.code].get_data()));
 			}
 		} break;
-		case StageTemplate::Chunk::TYPE_TEXT: {
+		case ShaderStageChunk::TYPE_TEXT: {
 			builder.append(String::utf8(chunk.text.get_data()));
 		} break;
 		}
@@ -126318,30 +126318,30 @@ void ShaderGLES3::_get_uniform_locations(Version::Specialization& spec, Version*
 	}
 
 	for (int i = 0; i < texunit_pair_count; i++) {
-		GLint loc = glGetUniformLocation(spec.id, texunit_pairs[i].name);
+		GLint loc = glGetUniformLocation(spec.id, texunit_pairs[i].first);
 		if (loc >= 0) {
-			if (texunit_pairs[i].index < 0) {
-				glUniform1i(loc, max_image_units + texunit_pairs[i].index);
+			if (texunit_pairs[i].second < 0) {
+				glUniform1i(loc, max_image_units + texunit_pairs[i].second);
 			}
 			else {
-				glUniform1i(loc, texunit_pairs[i].index);
+				glUniform1i(loc, texunit_pairs[i].second);
 			}
 		}
 	}
 
 	for (int i = 0; i < ubo_count; i++) {
-		GLint loc = glGetUniformBlockIndex(spec.id, ubo_pairs[i].name);
+		GLint loc = glGetUniformBlockIndex(spec.id, ubo_pairs[i].first);
 		if (loc >= 0) {
-			glUniformBlockBinding(spec.id, loc, ubo_pairs[i].index);
+			glUniformBlockBinding(spec.id, loc, ubo_pairs[i].second);
 		}
 	}
 	// textures
 	int texture_index = 0;
 	for (uint32_t i = 0; i < p_version->texture_uniforms.size(); i++) {
-		String native_uniform_name = _mkid(p_version->texture_uniforms[i].name);
+		String native_uniform_name = _mkid(p_version->texture_uniforms[i].first);
 		GLint location = glGetUniformLocation(spec.id, (native_uniform_name).ascii().get_data());
 		Vector<int32_t> texture_uniform_bindings;
-		int texture_count = p_version->texture_uniforms[i].array_size;
+		int texture_count = p_version->texture_uniforms[i].second;
 		for (int j = 0; j < texture_count; j++) {
 			texture_uniform_bindings.append(texture_index + base_texture_index);
 			texture_index++;
@@ -126465,10 +126465,10 @@ void ShaderGLES3::_compile_specialization(Version::Specialization& spec, uint32_
 	if (feedback_count) {
 		Vector<const char*> feedback;
 		for (int i = 0; i < feedback_count; i++) {
-			if (feedbacks[i].specialization == 0 ||
-				(feedbacks[i].specialization & p_specialization)) {
+			if (feedbacks[i].second == 0 ||
+				(feedbacks[i].second & p_specialization)) {
 				// Specialization for this feedback is enabled
-				feedback.push_back(feedbacks[i].name);
+				feedback.push_back(feedbacks[i].first);
 			}
 		}
 
@@ -126662,10 +126662,10 @@ bool ShaderGLES3::_load_from_cache(Version* p_version)
 			if (feedback_count) {
 				Vector<const char*> feedback;
 				for (int feedback_index = 0; feedback_index < feedback_count; feedback_index++) {
-					if (feedbacks[feedback_index].specialization == 0 ||
-						(feedbacks[feedback_index].specialization & specialization_key)) {
+					if (feedbacks[feedback_index].second == 0 ||
+						(feedbacks[feedback_index].second & specialization_key)) {
 						// Specialization for this feedback is enabled.
-						feedback.push_back(feedbacks[feedback_index].name);
+						feedback.push_back(feedbacks[feedback_index].first);
 					}
 				}
 

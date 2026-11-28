@@ -454,6 +454,21 @@ enum AccessibilityScrollHint
 
 } // namespace DisplayServerEnums
 
+struct DisplayServerKeyEvent
+{
+	DisplayServerEnums::WindowID window_id = DisplayServerEnums::INVALID_WINDOW_ID;
+	unsigned int macos_state = 0;
+	bool pressed = false;
+	bool echo = false;
+	bool raw = false;
+	Key keycode = Key::NONE;
+	Key physical_keycode = Key::NONE;
+	Key key_label = Key::NONE;
+	uint32_t unicode = 0;
+	KeyLocation location = KeyLocation::UNSPECIFIED;
+	int mod = 0;
+};
+
 class NativeMenu;
 class Texture2D;
 
@@ -17048,6 +17063,165 @@ public:
 #include "core/math/vector2.h"
 
 
+template <typename ElemT, typename InfoT = uint8_t>
+struct SceneRenderList
+{
+	LocalVector<ElemT*> elements;
+	LocalVector<InfoT> element_info;
+
+	void clear()
+	{
+		elements.clear();
+		element_info.clear();
+	}
+
+	void sort_by_key_range(uint32_t p_from, uint32_t p_size)
+	{
+		auto cmp = [](const ElemT* A, const ElemT* B) {
+			return (A->sort.sort_key2 == B->sort.sort_key2) ? (A->sort.sort_key1 < B->sort.sort_key1) : (A->sort.sort_key2 < B->sort.sort_key2);
+		};
+		SortArray<ElemT*, decltype(cmp)> sorter{ cmp };
+		sorter.sort(elements.ptr() + p_from, p_size);
+	}
+
+	void sort_by_key() { sort_by_key_range(0, elements.size()); }
+
+	template <typename T = ElemT>
+	void sort_by_key_and_stencil()
+	{
+		auto cmp = [](const T* A, const T* B) {
+			bool a_stencil = A->flags & T::FLAG_USES_STENCIL;
+			bool b_stencil = B->flags & T::FLAG_USES_STENCIL;
+			if (a_stencil != b_stencil) {
+				return a_stencil < b_stencil;
+			}
+			return (A->sort.sort_key2 == B->sort.sort_key2) ? (A->sort.sort_key1 < B->sort.sort_key1) : (A->sort.sort_key2 < B->sort.sort_key2);
+		};
+		SortArray<T*, decltype(cmp)> sorter{ cmp };
+		sorter.sort(elements.ptr(), elements.size());
+	}
+
+	void sort_by_depth()
+	{
+		auto cmp = [](const ElemT* A, const ElemT* B) { return A->owner->depth < B->owner->depth; };
+		SortArray<ElemT*, decltype(cmp)> sorter{ cmp };
+		sorter.sort(elements.ptr(), elements.size());
+	}
+
+	void sort_by_reverse_depth_and_priority()
+	{
+		auto cmp = [](const ElemT* A, const ElemT* B) {
+			return (A->sort.priority == B->sort.priority) ? (A->owner->depth > B->owner->depth) : (A->sort.priority < B->sort.priority);
+		};
+		SortArray<ElemT*, decltype(cmp)> sorter{ cmp };
+		sorter.sort(elements.ptr(), elements.size());
+	}
+
+	_FORCE_INLINE_ void add_element(ElemT* p_element) { elements.push_back(p_element); }
+};
+
+struct RendererLightmap
+{
+	RID light_texture;
+	RID shadow_texture;
+	RSE::ShadowmaskMode shadowmask_mode = RSE::SHADOWMASK_MODE_NONE;
+	bool uses_spherical_harmonics = false;
+	bool interior = false;
+	AABB bounds = AABB(Vector3(), Vector3(1, 1, 1));
+	float baked_exposure = 1.0;
+	Vector2i light_texture_size;
+	int32_t array_index = -1;
+	PackedVector3Array points;
+	PackedColorArray point_sh;
+	PackedInt32Array tetrahedra;
+	PackedInt32Array bsp_tree;
+
+	struct BSP
+	{
+		static const int32_t EMPTY_LEAF = INT32_MIN;
+		float plane[4];
+		int32_t over = EMPTY_LEAF, under = EMPTY_LEAF;
+	};
+
+	Dependency dependency;
+};
+
+struct RendererLightmapInstance
+{
+	RID lightmap;
+	Transform3D transform;
+};
+
+template <typename TexHandleT>
+struct RendererParticlesCollisionT
+{
+	RSE::ParticlesCollisionType type = RSE::PARTICLES_COLLISION_TYPE_SPHERE_ATTRACT;
+	uint32_t cull_mask = 0xFFFFFFFF;
+	float radius = 1.0;
+	Vector3 extents = Vector3(1, 1, 1);
+	float attractor_strength = 1.0;
+	float attractor_attenuation = 1.0;
+	float attractor_directionality = 0.0;
+	TexHandleT field_texture = {};
+	TexHandleT heightfield_texture = {};
+	TexHandleT heightfield_fb = {};
+	Size2i heightfield_fb_size;
+	uint32_t heightfield_mask = (1 << 20) - 1;
+	RSE::ParticlesCollisionHeightfieldResolution heightfield_resolution =
+		RSE::PARTICLES_COLLISION_HEIGHTFIELD_RESOLUTION_1024;
+	Dependency dependency;
+};
+
+struct RendererParticlesCollisionInstance
+{
+	RID collision;
+	Transform3D transform;
+	bool active = false;
+};
+
+struct RendererVisibilityNotifier
+{
+	AABB aabb;
+	Dependency dependency;
+};
+
+template <typename ShaderT>
+struct PushConstantUbershaderT
+{
+	typename ShaderT::ShaderSpecialization specialization;
+	typename ShaderT::UbershaderConstants constants;
+};
+
+template <typename PassModeT>
+struct SceneShadowPassT
+{
+	uint32_t element_from;
+	uint32_t element_count;
+	PassModeT pass_mode;
+	RID rp_uniform_set;
+	float lod_distance_multiplier;
+	float screen_mesh_lod_threshold;
+	RID framebuffer;
+	Rect2i rect;
+	bool clear_depth;
+	bool flip_cull;
+	uint32_t uniform_buffer_index = 0;
+};
+
+template <typename ShaderDataT>
+struct SurfacePipelineDataT
+{
+	void* mesh_surface = nullptr;
+	void* mesh_surface_shadow = nullptr;
+	ShaderDataT* shader = nullptr;
+	ShaderDataT* shader_shadow = nullptr;
+	bool instanced = false;
+	bool uses_opaque = false;
+	bool uses_transparent = false;
+	bool uses_depth = false;
+	bool can_use_lightmap = false;
+};
+
 template <typename T, typename BaseT = T>
 struct InstanceSort
 {
@@ -18940,6 +19114,29 @@ public:
 
 class StringBuilder;
 
+struct ShaderStageChunk
+{
+	enum Type
+	{
+		TYPE_VERSION_DEFINES,
+		TYPE_MATERIAL_UNIFORMS,
+		TYPE_VERTEX_GLOBALS,
+		TYPE_FRAGMENT_GLOBALS,
+		TYPE_COMPUTE_GLOBALS,
+		TYPE_RAYGEN_GLOBALS,
+		TYPE_ANY_HIT_GLOBALS,
+		TYPE_CLOSEST_HIT_GLOBALS,
+		TYPE_MISS_GLOBALS,
+		TYPE_INTERSECTION_GLOBALS,
+		TYPE_CODE,
+		TYPE_TEXT
+	};
+
+	Type type;
+	String code;
+	CharString text;
+};
+
 class ShaderRD
 {
 public:
@@ -19013,11 +19210,7 @@ private:
 		bool embedded;
 	};
 
-	struct CompileData
-	{
-		Version* version;
-		int group = 0;
-	};
+	using CompileData = Pair<Version*, int>;
 
 	// Vector will have the size of SHADER_STAGE_MAX and unused stages will have empty strings.
 	void _compile_variant(uint32_t p_variant, CompileData p_data);
@@ -19033,33 +19226,7 @@ private:
 	Mutex versions_mutex;
 	HashMap<RID, Mutex*> version_mutexes;
 
-	struct StageTemplate
-	{
-		struct Chunk
-		{
-			enum Type
-			{
-				TYPE_VERSION_DEFINES,
-				TYPE_MATERIAL_UNIFORMS,
-				TYPE_VERTEX_GLOBALS,
-				TYPE_FRAGMENT_GLOBALS,
-				TYPE_COMPUTE_GLOBALS,
-				TYPE_RAYGEN_GLOBALS,
-				TYPE_ANY_HIT_GLOBALS,
-				TYPE_CLOSEST_HIT_GLOBALS,
-				TYPE_MISS_GLOBALS,
-				TYPE_INTERSECTION_GLOBALS,
-				TYPE_CODE,
-				TYPE_TEXT
-			};
-
-			Type type;
-			String code;
-			CharString text;
-		};
-
-		LocalVector<Chunk> chunks;
-	};
+	using StageTemplate = LocalVector<ShaderStageChunk>;
 
 	RDC::PipelineType pipeline_type = RDC::PIPELINE_TYPE_RASTERIZATION;
 
@@ -21640,14 +21807,8 @@ namespace QuickHull
 		}
 	};
 
-	struct FaceConnect {
-		List<Face>::Element *left = nullptr;
-		List<Face>::Element *right = nullptr;
-	};
-	struct RetFaceConnect {
-		List<Geometry3D::MeshData::Face>::Element *left = nullptr;
-		List<Geometry3D::MeshData::Face>::Element *right = nullptr;
-	};
+	using FaceConnect = Pair<List<Face>::Element *, List<Face>::Element *>;
+	using RetFaceConnect = Pair<List<Geometry3D::MeshData::Face>::Element *, List<Geometry3D::MeshData::Face>::Element *>;
 
 	extern uint32_t debug_stop_after;
 	Error build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_mesh);
@@ -24721,6 +24882,21 @@ public:
 		}
 	}
 
+	struct InstanceCuller
+	{
+		PagedArray<Instance*>* result = nullptr;
+		uint32_t mask = 0;
+
+		_FORCE_INLINE_ bool operator()(void* p_data)
+		{
+			Instance* p_instance = static_cast<Instance*>(p_data);
+			if (!mask || (p_instance->layer_mask & mask)) {
+				result->push_back(p_instance);
+			}
+			return false;
+		}
+	};
+
 	struct PairInstances
 	{
 		Instance* instance = nullptr;
@@ -25770,14 +25946,9 @@ struct Item
 
 	Item* next = nullptr;
 
-	struct CopyBackBuffer
-	{
-		Rect2 rect;
-		Rect2 screen_rect;
-		bool full;
-	};
-
-	CopyBackBuffer* copy_back_buffer = nullptr;
+	Rect2 copy_back_buffer_rect;
+	bool has_copy_back_buffer = false;
+	bool copy_back_buffer_full = false;
 
 	Color final_modulate;
 	Transform2D final_transform;
@@ -25864,7 +26035,7 @@ struct Item
 		custom_rect = false;
 		behind = false;
 		material_owner = nullptr;
-		copy_back_buffer = nullptr;
+		has_copy_back_buffer = false;
 		distance_field = false;
 		light_masked = false;
 		update_when_visible = false;
@@ -25883,7 +26054,6 @@ struct Item
 		for (int i = 0; i < blocks.size(); i++) {
 			memfree(blocks[i].memory);
 		}
-		memdelete(copy_back_buffer);
 	}
 };
 
@@ -28493,12 +28663,14 @@ private:
 		}
 	};
 
+public:
 	struct ShaderData
 	{
 		RID shader;
 		int users = 0;
 	};
 
+private:
 	static HashMap<MaterialKey, ShaderData, MaterialKey> shader_map;
 	static Mutex shader_map_mutex;
 
@@ -29024,11 +29196,7 @@ private:
 		bool operator==(const MaterialKey& p_key) const { return key == p_key.key; }
 	};
 
-	struct ShaderData
-	{
-		RID shader;
-		int users = 0;
-	};
+	using ShaderData = StandardMaterial3D::ShaderData;
 
 	static HashMap<MaterialKey, ShaderData, MaterialKey> shader_map;
 
@@ -29268,11 +29436,7 @@ class Curve2D : public Resource
 
 	real_t bake_interval = 5.0;
 
-	struct Interval
-	{
-		int idx;
-		real_t frac;
-	};
+	using Interval = Pair<int, real_t>;
 
 	Interval _find_interval(real_t p_offset) const;
 	Vector2 _sample_baked(Interval p_interval, bool p_cubic) const;
@@ -29370,11 +29534,7 @@ class Curve3D : public Resource
 		const Vector3& p_control_2, const Vector3& p_end, const real_t p_t);
 	void _bake() const;
 
-	struct Interval
-	{
-		int idx;
-		real_t frac;
-	};
+	using Interval = Pair<int, real_t>;
 
 	Interval _find_interval(real_t p_offset) const;
 	Vector3 _sample_baked(Interval p_interval, bool p_cubic) const;
@@ -29634,11 +29794,7 @@ private:
 		}
 	};
 
-	struct ShaderData
-	{
-		RID shader;
-		int users = 0;
-	};
+	using ShaderData = StandardMaterial3D::ShaderData;
 
 	static Mutex shader_map_mutex;
 	static HashMap<MaterialKey, ShaderData, MaterialKey> shader_map;
@@ -31261,12 +31417,13 @@ public:
 		MAX_FRAMES = 256
 	};
 
-private:
 	struct Frame
 	{
 		Ref<Texture2D> texture;
 		float duration = 1.0f;
 	};
+
+private:
 
 	struct AnimData
 	{
@@ -32184,11 +32341,7 @@ public:
 		COMPLETION_TYPE_INCLUDE_PATH,
 	};
 
-	struct FilePosition
-	{
-		String file;
-		int line = 0;
-	};
+	using FilePosition = ShaderLanguage::FilePosition;
 
 	struct Region
 	{
@@ -35355,6 +35508,146 @@ struct Samplers
 	bool is_null() const;
 };
 
+} // namespace RendererRD
+
+class PipelineCacheRD final
+{
+	SpinLock spin_lock;
+
+	RID shader;
+
+	RDC::RenderPrimitive render_primitive;
+	RDC::PipelineRasterizationState rasterization_state;
+	RDC::PipelineMultisampleState multisample_state;
+	RDC::PipelineDepthStencilState depth_stencil_state;
+	RDC::PipelineColorBlendState blend_state;
+	int dynamic_state_flags = 0;
+	Vector<RDC::PipelineSpecializationConstant> base_specialization_constants;
+
+	struct Version
+	{
+		RD::VertexFormatID vertex_id;
+		RD::FramebufferFormatID framebuffer_id;
+		uint32_t render_pass;
+		bool wireframe;
+		uint32_t bool_specializations;
+		RID pipeline;
+	};
+
+	Version* versions = nullptr;
+	uint32_t version_count;
+
+	RID _generate_version(RD::VertexFormatID p_vertex_format_id,
+		RD::FramebufferFormatID p_framebuffer_format_id, bool p_wireframe, uint32_t p_render_pass,
+		uint32_t p_bool_specializations = 0);
+
+	void _clear();
+
+public:
+	void setup(RID p_shader, RDC::RenderPrimitive p_primitive,
+		const RDC::PipelineRasterizationState& p_rasterization_state,
+		RDC::PipelineMultisampleState p_multisample,
+		const RDC::PipelineDepthStencilState& p_depth_stencil_state,
+		const RDC::PipelineColorBlendState& p_blend_state, int p_dynamic_state_flags = 0,
+		const Vector<RDC::PipelineSpecializationConstant>& p_base_specialization_constants =
+			Vector<RDC::PipelineSpecializationConstant>());
+	void update_specialization_constants(
+		const Vector<RDC::PipelineSpecializationConstant>& p_base_specialization_constants);
+	void update_shader(RID p_shader);
+
+	_FORCE_INLINE_ RID get_render_pipeline(RD::VertexFormatID p_vertex_format_id,
+		RD::FramebufferFormatID p_framebuffer_format_id, bool p_wireframe = false,
+		uint32_t p_render_pass = 0, uint32_t p_bool_specializations = 0)
+	{
+#ifdef DEBUG_ENABLED
+		ERR_FAIL_COND_V_MSG(
+			shader.is_null(), RID(), "Attempted to use an unused shader variant (shader is null),");
+#endif
+
+		spin_lock.lock();
+		p_wireframe |= rasterization_state.wireframe;
+
+		RID result;
+		for (uint32_t i = 0; i < version_count; i++) {
+			if (versions[i].vertex_id == p_vertex_format_id &&
+				versions[i].framebuffer_id == p_framebuffer_format_id &&
+				versions[i].wireframe == p_wireframe && versions[i].render_pass == p_render_pass &&
+				versions[i].bool_specializations == p_bool_specializations) {
+				result = versions[i].pipeline;
+				spin_lock.unlock();
+				return result;
+			}
+		}
+		result = _generate_version(p_vertex_format_id, p_framebuffer_format_id, p_wireframe,
+			p_render_pass, p_bool_specializations);
+		spin_lock.unlock();
+		return result;
+	}
+
+	_FORCE_INLINE_ uint64_t get_vertex_input_mask()
+	{
+		ERR_FAIL_COND_V(shader.is_null(), 0);
+		return RD::shader_get_vertex_input_attribute_mask(shader);
+	}
+
+	void clear();
+	PipelineCacheRD();
+	~PipelineCacheRD();
+};
+
+class PipelineDeferredRD final
+{
+protected:
+	RID pipeline;
+
+public:
+	PipelineDeferredRD() = default;
+
+	~PipelineDeferredRD()
+	{
+#ifdef DEV_ENABLED
+		ERR_FAIL_COND_MSG(
+			pipeline.is_valid(), "'free()' must be called manually before deconstruction and "
+								 "before the corresponding shader is freed.");
+#endif
+	}
+
+	void create_render_pipeline(RID p_shader, RD::FramebufferFormatID p_framebuffer_format,
+		RD::VertexFormatID p_vertex_format, RDC::RenderPrimitive p_render_primitive,
+		const RDC::PipelineRasterizationState& p_rasterization_state,
+		const RDC::PipelineMultisampleState& p_multisample_state,
+		const RDC::PipelineDepthStencilState& p_depth_stencil_state,
+		const RDC::PipelineColorBlendState& p_blend_state, uint32_t())
+	{
+		free();
+	}
+
+	void create_compute_pipeline(
+		RID p_shader, const Vector<RDC::PipelineSpecializationConstant>& p_specialization_constants =
+						  Vector<RDC::PipelineSpecializationConstant>())
+	{
+		free();
+	}
+
+	RID get_rid() { return pipeline; }
+
+	void free()
+	{
+		if (pipeline.is_valid()) {
+#ifdef DEV_ENABLED
+			ERR_FAIL_COND_MSG(!(RD::render_pipeline_is_valid(pipeline) ||
+								  RD::compute_pipeline_is_valid(pipeline)),
+				"`free()` must be called  manually before the dependent shader is freed.");
+#endif
+			RD::free_rid(pipeline);
+			pipeline = RID();
+		}
+	}
+};
+
+namespace RendererRD
+{
+
 class MaterialStorage final
 {
 public:
@@ -35386,9 +35679,25 @@ public:
 		HashMap<String, ShaderLanguage::ShaderNode::Uniform> uniforms;
 		HashMap<String, HashMap<int, RID>> default_texture_params;
 
-		bool is_tex_blit = false;
-		bool tex_blit_valid = false;
-		RID tex_blit_version;
+		ShaderType shader_type = SHADER_TYPE_MAX;
+		bool valid = false;
+		RID version;
+		PipelineDeferredRD pipeline;
+		PipelineCacheRD pipelines[9];
+		Vector<ShaderCompiler::GeneratedCode::Texture> texture_uniforms;
+		Vector<uint32_t> ubo_offsets;
+		uint32_t ubo_size = 0;
+		String code;
+		bool uses_time = false;
+		bool uses_position = false;
+		bool uses_half_res = false;
+		bool uses_quarter_res = false;
+		bool uses_light = false;
+		bool uses_collision = false;
+		bool userdatas_used[6] = {};
+		uint32_t userdata_count = 0;
+
+		explicit ShaderData(ShaderType p_type = SHADER_TYPE_MAX) : shader_type(p_type) {}
 
 		virtual void set_path_hint(const String& p_hint);
 		virtual void set_default_texture_parameter(
@@ -36089,90 +36398,6 @@ namespace FramebufferCacheRD
 
 } // namespace FramebufferCacheRD
 
-class PipelineCacheRD final
-{
-	SpinLock spin_lock;
-
-	RID shader;
-
-	RDC::RenderPrimitive render_primitive;
-	RDC::PipelineRasterizationState rasterization_state;
-	RDC::PipelineMultisampleState multisample_state;
-	RDC::PipelineDepthStencilState depth_stencil_state;
-	RDC::PipelineColorBlendState blend_state;
-	int dynamic_state_flags = 0;
-	Vector<RDC::PipelineSpecializationConstant> base_specialization_constants;
-
-	struct Version
-	{
-		RD::VertexFormatID vertex_id;
-		RD::FramebufferFormatID framebuffer_id;
-		uint32_t render_pass;
-		bool wireframe;
-		uint32_t bool_specializations;
-		RID pipeline;
-	};
-
-	Version* versions = nullptr;
-	uint32_t version_count;
-
-	RID _generate_version(RD::VertexFormatID p_vertex_format_id,
-		RD::FramebufferFormatID p_framebuffer_format_id, bool p_wireframe, uint32_t p_render_pass,
-		uint32_t p_bool_specializations = 0);
-
-	void _clear();
-
-public:
-	void setup(RID p_shader, RDC::RenderPrimitive p_primitive,
-		const RDC::PipelineRasterizationState& p_rasterization_state,
-		RDC::PipelineMultisampleState p_multisample,
-		const RDC::PipelineDepthStencilState& p_depth_stencil_state,
-		const RDC::PipelineColorBlendState& p_blend_state, int p_dynamic_state_flags = 0,
-		const Vector<RDC::PipelineSpecializationConstant>& p_base_specialization_constants =
-			Vector<RDC::PipelineSpecializationConstant>());
-	void update_specialization_constants(
-		const Vector<RDC::PipelineSpecializationConstant>& p_base_specialization_constants);
-	void update_shader(RID p_shader);
-
-	_FORCE_INLINE_ RID get_render_pipeline(RD::VertexFormatID p_vertex_format_id,
-		RD::FramebufferFormatID p_framebuffer_format_id, bool p_wireframe = false,
-		uint32_t p_render_pass = 0, uint32_t p_bool_specializations = 0)
-	{
-#ifdef DEBUG_ENABLED
-		ERR_FAIL_COND_V_MSG(
-			shader.is_null(), RID(), "Attempted to use an unused shader variant (shader is null),");
-#endif
-
-		spin_lock.lock();
-		p_wireframe |= rasterization_state.wireframe;
-
-		RID result;
-		for (uint32_t i = 0; i < version_count; i++) {
-			if (versions[i].vertex_id == p_vertex_format_id &&
-				versions[i].framebuffer_id == p_framebuffer_format_id &&
-				versions[i].wireframe == p_wireframe && versions[i].render_pass == p_render_pass &&
-				versions[i].bool_specializations == p_bool_specializations) {
-				result = versions[i].pipeline;
-				spin_lock.unlock();
-				return result;
-			}
-		}
-		result = _generate_version(p_vertex_format_id, p_framebuffer_format_id, p_wireframe,
-			p_render_pass, p_bool_specializations);
-		spin_lock.unlock();
-		return result;
-	}
-
-	_FORCE_INLINE_ uint64_t get_vertex_input_mask()
-	{
-		ERR_FAIL_COND_V(shader.is_null(), 0);
-		return RD::shader_get_vertex_input_attribute_mask(shader);
-	}
-
-	void clear();
-	PipelineCacheRD();
-	~PipelineCacheRD();
-};
 
 namespace UniformSetCacheRD
 {
@@ -36372,104 +36597,6 @@ namespace UniformSetCacheRD
 // When attempting to retrieve the pipeline with the getter, the caller will automatically
 // wait for it to be ready.
 
-class PipelineDeferredRD final
-{
-protected:
-	struct CreationParameters
-	{
-		RID shader;
-		RD::FramebufferFormatID framebuffer_format;
-		RD::VertexFormatID vertex_format;
-		RDC::RenderPrimitive render_primitive;
-		RDC::PipelineRasterizationState rasterization_state;
-		RDC::PipelineMultisampleState multisample_state;
-		RDC::PipelineDepthStencilState depth_stencil_state;
-		RDC::PipelineColorBlendState blend_state;
-		uint32_t dynamic_state_flags;
-		uint32_t for_render_pass;
-		Vector<RDC::PipelineSpecializationConstant> specialization_constants;
-		bool is_compute;
-	};
-
-	RID pipeline;
-
-	void _create(const CreationParameters& c)
-	{
-		if (c.is_compute) {
-			pipeline =
-				RD::compute_pipeline_create(c.shader, c.specialization_constants);
-		}
-		else {
-			pipeline = RD::render_pipeline_create(c.shader, c.framebuffer_format,
-				c.vertex_format, c.render_primitive, c.rasterization_state, c.multisample_state,
-				c.depth_stencil_state, c.blend_state, c.dynamic_state_flags, c.for_render_pass,
-				c.specialization_constants);
-		}
-	}
-
-	void _start(const CreationParameters& c) { free(); }
-
-public:
-	PipelineDeferredRD()
-	{
-		// Default constructor.
-	}
-
-	~PipelineDeferredRD()
-	{
-#ifdef DEV_ENABLED
-		ERR_FAIL_COND_MSG(
-			pipeline.is_valid(), "'free()' must be called manually before deconstruction and "
-								 "before the corresponding shader is freed.");
-#endif
-	}
-
-	void create_render_pipeline(RID p_shader, RD::FramebufferFormatID p_framebuffer_format,
-		RD::VertexFormatID p_vertex_format, RDC::RenderPrimitive p_render_primitive,
-		const RDC::PipelineRasterizationState& p_rasterization_state,
-		const RDC::PipelineMultisampleState& p_multisample_state,
-		const RDC::PipelineDepthStencilState& p_depth_stencil_state,
-		const RDC::PipelineColorBlendState& p_blend_state, uint32_t())
-	{
-		CreationParameters c;
-		c.shader = p_shader;
-		c.framebuffer_format = p_framebuffer_format;
-		c.vertex_format = p_vertex_format;
-		c.render_primitive = p_render_primitive;
-		c.rasterization_state = p_rasterization_state;
-		c.multisample_state = p_multisample_state;
-		c.depth_stencil_state = p_depth_stencil_state;
-		c.blend_state = p_blend_state;
-		c.is_compute = false;
-		_start(c);
-	}
-
-	void create_compute_pipeline(
-		RID p_shader, const Vector<RDC::PipelineSpecializationConstant>& p_specialization_constants =
-						  Vector<RDC::PipelineSpecializationConstant>())
-	{
-		CreationParameters c = {};
-		c.shader = p_shader;
-		c.specialization_constants = p_specialization_constants;
-		c.is_compute = true;
-		_start(c);
-	}
-
-	RID get_rid() { return pipeline; }
-
-	void free()
-	{
-		if (pipeline.is_valid()) {
-#ifdef DEV_ENABLED
-			ERR_FAIL_COND_MSG(!(RD::render_pipeline_is_valid(pipeline) ||
-								  RD::compute_pipeline_is_valid(pipeline)),
-				"`free()` must be called  manually before the dependent shader is freed.");
-#endif
-			RD::free_rid(pipeline);
-			pipeline = RID();
-		}
-	}
-};
 
 #define PRINT_PIPELINE_COMPILATION_KEYS 0
 
@@ -36701,35 +36828,7 @@ private:
 		// 128 is the max size of a push constant. We can replace "pad" but we can't add any more.
 	};
 
-	struct SkyShaderData : public RendererRD::MaterialStorage::ShaderData
-	{
-		bool valid = false;
-		RID version;
-
-		PipelineCacheRD pipelines[SKY_VERSION_MAX];
-		Vector<ShaderCompiler::GeneratedCode::Texture> texture_uniforms;
-
-		Vector<uint32_t> ubo_offsets;
-		uint32_t ubo_size = 0;
-
-		String code;
-
-		bool uses_time = false;
-		bool uses_position = false;
-		bool uses_half_res = false;
-		bool uses_quarter_res = false;
-		bool uses_light = false;
-
-		virtual bool is_animated() const;
-		virtual void set_code(const String& p_Code);
-		virtual bool casts_shadows() const;
-		virtual RenderingServerTypes::ShaderNativeSourceCode get_native_source_code() const;
-		virtual Pair<ShaderRD*, RID> get_native_shader_and_version() const;
-
-		SkyShaderData() {}
-
-		virtual ~SkyShaderData();
-	};
+	using SkyShaderData = RendererRD::MaterialStorage::ShaderData;
 
 	void _render_sky(RD::DrawListID p_list, float p_time, RID p_fb, PipelineCacheRD* p_pipeline,
 		RID p_uniform_set, RID p_texture_set, const Projection& p_projection,
@@ -37667,32 +37766,7 @@ public:
 	static inline RID volumetric_fog_process_shader_version;
 	static inline PipelineDeferredRD volumetric_fog_process_pipelines[VOLUMETRIC_FOG_PROCESS_SHADER_MAX];
 
-	struct FogShaderData : public RendererRD::MaterialStorage::ShaderData
-	{
-		bool valid = false;
-		RID version;
-
-		PipelineDeferredRD pipeline;
-		Vector<ShaderCompiler::GeneratedCode::Texture> texture_uniforms;
-
-		Vector<uint32_t> ubo_offsets;
-		uint32_t ubo_size = 0;
-
-		String code;
-
-		bool uses_time = false;
-
-		virtual void set_code(const String& p_Code) override;
-		virtual bool is_animated() const override;
-		virtual bool casts_shadows() const override;
-		virtual RenderingServerTypes::ShaderNativeSourceCode
-		get_native_source_code() const override;
-		virtual Pair<ShaderRD*, RID> get_native_shader_and_version() const override;
-
-		FogShaderData() {}
-
-		virtual ~FogShaderData();
-	};
+	using FogShaderData = RendererRD::MaterialStorage::ShaderData;
 
 	using FogMaterialData = RendererRD::MaterialStorage::TypedMaterialData<FogShaderData>;
 
@@ -39836,15 +39910,6 @@ class RenderDataRD;
 namespace RendererRD
 {
 
-struct DirectionalShadow
-{
-	RID depth;
-	RID fb;
-	int light_count = 0;
-	int size = 0;
-	bool use_16_bits = true;
-	int current_light = 0;
-};
 
 class LightStorage
 {
@@ -40079,37 +40144,8 @@ public:
 	};
 
 
-	struct Lightmap
-	{
-		RID light_texture;
-		RID shadow_texture;
-		RSE::ShadowmaskMode shadowmask_mode = RSE::SHADOWMASK_MODE_NONE;
-		bool uses_spherical_harmonics = false;
-		bool interior = false;
-		AABB bounds = AABB(Vector3(), Vector3(1, 1, 1));
-		float baked_exposure = 1.0;
-		Vector2i light_texture_size;
-		int32_t array_index = -1;
-		PackedVector3Array points;
-		PackedColorArray point_sh;
-		PackedInt32Array tetrahedra;
-		PackedInt32Array bsp_tree;
-
-		struct BSP
-		{
-			static const int32_t EMPTY_LEAF = INT32_MIN;
-			float plane[4];
-			int32_t over = EMPTY_LEAF, under = EMPTY_LEAF;
-		};
-
-		Dependency dependency;
-	};
-
-	struct LightmapInstance
-	{
-		RID lightmap;
-		Transform3D transform;
-	};
+	using Lightmap = RendererLightmap;
+	using LightmapInstance = RendererLightmapInstance;
 
 
 	struct ShadowAtlas
@@ -40191,7 +40227,12 @@ public:
 
 	static inline uint64_t shadow_atlas_realloc_tolerance_msec = 500;
 	static inline RID_Owner<ShadowAtlas> shadow_atlas_owner;
-	static inline DirectionalShadow directional_shadow;
+	static inline RID directional_shadow_depth;
+	static inline RID directional_shadow_fb;
+	static inline int directional_shadow_light_count = 0;
+	static inline int directional_shadow_size = 0;
+	static inline bool directional_shadow_use_16_bits = true;
+	static inline int directional_shadow_current_light = 0;
 	static inline HashMap<int, ShadowCubemap> shadow_cubemaps;
 
 	static inline bool shadow_cubemaps_used = false;
@@ -41008,15 +41049,15 @@ public:
 	static Rect2i get_directional_shadow_rect();
 	static void update_directional_shadow_atlas();
 
-	_FORCE_INLINE_ static RID directional_shadow_get_texture() { return directional_shadow.depth; }
+	_FORCE_INLINE_ static RID directional_shadow_get_texture() { return directional_shadow_depth; }
 
-	_FORCE_INLINE_ static int directional_shadow_get_size() { return directional_shadow.size; }
+	_FORCE_INLINE_ static int directional_shadow_get_size() { return directional_shadow_size; }
 
-	_FORCE_INLINE_ static RID direction_shadow_get_fb() { return directional_shadow.fb; }
+	_FORCE_INLINE_ static RID direction_shadow_get_fb() { return directional_shadow_fb; }
 
 	_FORCE_INLINE_ static void directional_shadow_increase_current_light()
 	{
-		directional_shadow.current_light++;
+		directional_shadow_current_light++;
 	}
 
 	/* Shadow Cubemaps */
@@ -41706,18 +41747,7 @@ public:
 	static void canvas_texture_set_invalidation_callback(RID p_texture,
 		CanvasTextureInvalidationCallback p_callback = nullptr, void* p_userdata = nullptr);
 
-	struct CanvasTextureInfo
-	{
-		RID diffuse;
-		RID normal;
-		RID specular;
-		Color specular_color;
-		float shininess = 0.0;
-		bool use_normal = false;
-		bool use_specular = false;
-
-		_FORCE_INLINE_ bool is_null() const { return diffuse.is_null(); }
-	};
+	using CanvasTextureInfo = RendererRD::TextureStorage::CanvasTextureInfo;
 
 	static CanvasTextureInfo canvas_texture_get_info(RID p_texture,
 		RSE::CanvasItemTextureFilter p_base_filter, RSE::CanvasItemTextureRepeat p_base_repeat);
@@ -43175,11 +43205,7 @@ private:
 			uint32_t volumetric_fog_pad;
 		};
 
-		struct PushConstantUbershader
-		{
-			SceneShaderForwardClustered::ShaderSpecialization specialization;
-			SceneShaderForwardClustered::UbershaderConstants constants;
-		};
+		using PushConstantUbershader = PushConstantUbershaderT<SceneShaderForwardClustered>;
 
 		struct PushConstant
 		{
@@ -43290,23 +43316,7 @@ private:
 		bool used_lightmap = false;
 		bool used_opaque_stencil = false;
 
-		struct ShadowPass
-		{
-			uint32_t element_from;
-			uint32_t element_count;
-			PassMode pass_mode;
-
-			RID rp_uniform_set;
-			float lod_distance_multiplier;
-			float screen_mesh_lod_threshold;
-
-			RID framebuffer;
-			Rect2i rect;
-			bool clear_depth;
-			bool flip_cull;
-
-			uint32_t uniform_buffer_index;
-		};
+		using ShadowPass = SceneShadowPassT<PassMode>;
 
 		LocalVector<ShadowPass> shadow_passes;
 
@@ -43514,18 +43524,7 @@ private:
 	static void _geometry_instance_dependency_deleted(
 		const RID& p_dependency, DependencyTracker* p_tracker);
 
-	struct SurfacePipelineData
-	{
-		void* mesh_surface = nullptr;
-		void* mesh_surface_shadow = nullptr;
-		SceneShaderForwardClustered::ShaderData* shader = nullptr;
-		SceneShaderForwardClustered::ShaderData* shader_shadow = nullptr;
-		bool instanced = false;
-		bool uses_opaque = false;
-		bool uses_transparent = false;
-		bool uses_depth = false;
-		bool can_use_lightmap = false;
-	};
+	using SurfacePipelineData = SurfacePipelineDataT<SceneShaderForwardClustered::ShaderData>;
 
 	struct GlobalPipelineData
 	{
@@ -43583,53 +43582,7 @@ private:
 	// Global data about the scene that can be used to pre-allocate resources without relying on
 	// culling.
 
-	/* Render List */
-
-	struct RenderList
-	{
-		LocalVector<GeometryInstanceSurfaceDataCache*> elements;
-		LocalVector<RenderElementInfo> element_info;
-
-		void clear()
-		{
-			elements.clear();
-			element_info.clear();
-		}
-
-		// should eventually be replaced by radix
-
-		void sort_by_key_range(uint32_t p_from, uint32_t p_size)
-		{
-			auto cmp = [](const GeometryInstanceSurfaceDataCache* A, const GeometryInstanceSurfaceDataCache* B) {
-				return (A->sort.sort_key2 == B->sort.sort_key2) ? (A->sort.sort_key1 < B->sort.sort_key1) : (A->sort.sort_key2 < B->sort.sort_key2);
-			};
-			SortArray<GeometryInstanceSurfaceDataCache*, decltype(cmp)> sorter{ cmp };
-			sorter.sort(elements.ptr() + p_from, p_size);
-		}
-
-		void sort_by_key() { sort_by_key_range(0, elements.size()); }
-
-		void sort_by_depth()
-		{
-			auto cmp = [](const GeometryInstanceSurfaceDataCache* A, const GeometryInstanceSurfaceDataCache* B) { return A->owner->depth < B->owner->depth; };
-			SortArray<GeometryInstanceSurfaceDataCache*, decltype(cmp)> sorter{ cmp };
-			sorter.sort(elements.ptr(), elements.size());
-		}
-
-		void sort_by_reverse_depth_and_priority()
-		{
-			auto cmp = [](const GeometryInstanceSurfaceDataCache* A, const GeometryInstanceSurfaceDataCache* B) {
-				return (A->sort.priority == B->sort.priority) ? (A->owner->depth > B->owner->depth) : (A->sort.priority < B->sort.priority);
-			};
-			SortArray<GeometryInstanceSurfaceDataCache*, decltype(cmp)> sorter{ cmp };
-			sorter.sort(elements.ptr(), elements.size());
-		}
-
-		_FORCE_INLINE_ void add_element(GeometryInstanceSurfaceDataCache* p_element)
-		{
-			elements.push_back(p_element);
-		}
-	};
+	using RenderList = SceneRenderList<GeometryInstanceSurfaceDataCache, RenderElementInfo>;
 
 	static void _update_shader_quality_settings();
 
@@ -44403,11 +44356,7 @@ private:
 	{
 		MultiUmaBuffer<1u> uniform_buffers = MultiUmaBuffer<1u>("SceneState::uniform_buffers");
 
-		struct PushConstantUbershader
-		{
-			SceneShaderForwardMobile::ShaderSpecialization specialization;
-			SceneShaderForwardMobile::UbershaderConstants constants;
-		};
+		using PushConstantUbershader = PushConstantUbershaderT<SceneShaderForwardMobile>;
 
 		struct PushConstant
 		{
@@ -44515,21 +44464,7 @@ private:
 		bool used_lightmap = false;
 		bool used_opaque_stencil = false;
 
-		struct ShadowPass
-		{
-			uint32_t element_from;
-			uint32_t element_count;
-			bool flip_cull;
-			PassMode pass_mode;
-
-			RID rp_uniform_set;
-			float lod_distance_multiplier;
-			float screen_mesh_lod_threshold;
-
-			RID framebuffer;
-			Rect2i rect;
-			bool clear_depth;
-		};
+		using ShadowPass = SceneShadowPassT<PassMode>;
 
 		LocalVector<ShadowPass> shadow_passes;
 
@@ -44538,67 +44473,6 @@ private:
 	};
 
 	/* Render List */
-
-	// !BAS! Render list can probably be reused between clustered and mobile?
-	struct RenderList
-	{
-		LocalVector<GeometryInstanceSurfaceDataCache*> elements;
-		LocalVector<RenderElementInfo> element_info;
-
-		void clear()
-		{
-			elements.clear();
-			element_info.clear();
-		}
-
-		// should eventually be replaced by radix
-
-		void sort_by_key_range(uint32_t p_from, uint32_t p_size)
-		{
-			auto cmp = [](const GeometryInstanceSurfaceDataCache* A, const GeometryInstanceSurfaceDataCache* B) {
-				return (A->sort.sort_key2 == B->sort.sort_key2) ? (A->sort.sort_key1 < B->sort.sort_key1) : (A->sort.sort_key2 < B->sort.sort_key2);
-			};
-			SortArray<GeometryInstanceSurfaceDataCache*, decltype(cmp)> sorter{ cmp };
-			sorter.sort(elements.ptr() + p_from, p_size);
-		}
-
-		void sort_by_key() { sort_by_key_range(0, elements.size()); }
-
-		void sort_by_key_and_stencil()
-		{
-			auto cmp = [](const GeometryInstanceSurfaceDataCache* A, const GeometryInstanceSurfaceDataCache* B) {
-				bool a_stencil = A->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_STENCIL;
-				bool b_stencil = B->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_STENCIL;
-				if (a_stencil != b_stencil) {
-					return a_stencil < b_stencil;
-				}
-				return (A->sort.sort_key2 == B->sort.sort_key2) ? (A->sort.sort_key1 < B->sort.sort_key1) : (A->sort.sort_key2 < B->sort.sort_key2);
-			};
-			SortArray<GeometryInstanceSurfaceDataCache*, decltype(cmp)> sorter{ cmp };
-			sorter.sort(elements.ptr(), elements.size());
-		}
-
-		void sort_by_depth()
-		{
-			auto cmp = [](const GeometryInstanceSurfaceDataCache* A, const GeometryInstanceSurfaceDataCache* B) { return A->owner->depth < B->owner->depth; };
-			SortArray<GeometryInstanceSurfaceDataCache*, decltype(cmp)> sorter{ cmp };
-			sorter.sort(elements.ptr(), elements.size());
-		}
-
-		void sort_by_reverse_depth_and_priority()
-		{
-			auto cmp = [](const GeometryInstanceSurfaceDataCache* A, const GeometryInstanceSurfaceDataCache* B) {
-				return (A->sort.priority == B->sort.priority) ? (A->owner->depth > B->owner->depth) : (A->sort.priority < B->sort.priority);
-			};
-			SortArray<GeometryInstanceSurfaceDataCache*, decltype(cmp)> sorter{ cmp };
-			sorter.sort(elements.ptr(), elements.size());
-		}
-
-		_FORCE_INLINE_ void add_element(GeometryInstanceSurfaceDataCache* p_element)
-		{
-			elements.push_back(p_element);
-		}
-	};
 
 	struct RenderElementInfo
 	{
@@ -44616,6 +44490,7 @@ private:
 	};
 
 	static_assert(std::is_trivially_destructible_v<RenderElementInfo>);
+	using RenderList = SceneRenderList<GeometryInstanceSurfaceDataCache, RenderElementInfo>;
 	static_assert(std::is_trivially_constructible_v<RenderElementInfo>);
 
 	static void _render_list(RenderingDevice::DrawListID p_draw_list,
@@ -44902,18 +44777,7 @@ public:
 	static void _geometry_instance_dependency_deleted(
 		const RID& p_dependency, DependencyTracker* p_tracker);
 
-	struct SurfacePipelineData
-	{
-		void* mesh_surface = nullptr;
-		void* mesh_surface_shadow = nullptr;
-		SceneShaderForwardMobile::ShaderData* shader = nullptr;
-		SceneShaderForwardMobile::ShaderData* shader_shadow = nullptr;
-		bool instanced = false;
-		bool uses_opaque = false;
-		bool uses_transparent = false;
-		bool uses_depth = false;
-		bool can_use_lightmap = false;
-	};
+	using SurfacePipelineData = SurfacePipelineDataT<SceneShaderForwardMobile::ShaderData>;
 
 	struct GlobalPipelineData
 	{
@@ -46874,6 +46738,7 @@ private:
 		PARTICLES_COPY_MODE_MAX,
 	};
 
+	friend class MaterialStorage;
 	static inline ShaderRD particles_shader{ParticlesShaderRD()};
 	static inline ShaderCompiler particles_shader_compiler;
 	static inline RID particles_shader_default_shader;
@@ -46891,35 +46756,7 @@ private:
 
 	/* Particle Shader */
 
-	struct ParticlesShaderData : public MaterialStorage::ShaderData
-	{
-		bool valid = false;
-		RID version;
-		bool uses_collision = false;
-
-		Vector<ShaderCompiler::GeneratedCode::Texture> texture_uniforms;
-
-		Vector<uint32_t> ubo_offsets;
-		uint32_t ubo_size = 0;
-
-		String code;
-
-		PipelineDeferredRD pipeline;
-
-		bool uses_time = false;
-
-		bool userdatas_used[PARTICLES_MAX_USERDATAS] = {};
-		uint32_t userdata_count = 0;
-
-		virtual bool is_animated() const override;
-		virtual void set_code(const String& p_Code) override;
-		virtual bool casts_shadows() const override;
-		virtual RenderingServerTypes::ShaderNativeSourceCode get_native_source_code() const override;
-		virtual Pair<ShaderRD*, RID> get_native_shader_and_version() const override;
-
-		ParticlesShaderData() {}
-		virtual ~ParticlesShaderData() override;
-	};
+	using ParticlesShaderData = MaterialStorage::ShaderData;
 
 	static MaterialStorage::ShaderData* _create_particles_shader_func();
 
@@ -46929,33 +46766,8 @@ private:
 
 	/* Particles Collision */
 
-	struct ParticlesCollision
-	{
-		RSE::ParticlesCollisionType type = RSE::PARTICLES_COLLISION_TYPE_SPHERE_ATTRACT;
-		uint32_t cull_mask = 0xFFFFFFFF;
-		float radius = 1.0;
-		Vector3 extents = Vector3(1, 1, 1);
-		float attractor_strength = 1.0;
-		float attractor_attenuation = 1.0;
-		float attractor_directionality = 0.0;
-		RID field_texture;
-		RID heightfield_texture;
-		RID heightfield_fb;
-		Size2i heightfield_fb_size;
-		uint32_t heightfield_mask = (1 << 20) - 1;
-
-		RSE::ParticlesCollisionHeightfieldResolution heightfield_resolution =
-			RSE::PARTICLES_COLLISION_HEIGHTFIELD_RESOLUTION_1024;
-
-		Dependency dependency;
-	};
-
-	struct ParticlesCollisionInstance
-	{
-		RID collision;
-		Transform3D transform;
-		bool active = false;
-	};
+	using ParticlesCollision = RendererParticlesCollisionT<RID>;
+	using ParticlesCollisionInstance = RendererParticlesCollisionInstance;
 
 	static inline RID_Owner<ParticlesCollision, true> particles_collision_owner;
 	static inline RID_Owner<ParticlesCollisionInstance> particles_collision_instance_owner;
@@ -47195,11 +47007,7 @@ namespace RendererRD
 
 /* VISIBILITY NOTIFIER */
 
-struct VisibilityNotifier
-{
-    AABB aabb;
-    Dependency dependency;
-};
+using VisibilityNotifier = RendererVisibilityNotifier;
 
 class Utilities final
 {
@@ -47992,6 +47800,13 @@ void XrMatrix4x4f_CreateProjectionFov(
 
 class OpenXRInterface;
 
+struct OpenXRSwapchainGraphicsData
+{
+	bool is_multiview = false;
+	Vector<RID> texture_rids;
+	Vector<RID> density_map_rids;
+};
+
 class OpenXRAPI final
 {
 public:
@@ -48655,23 +48470,9 @@ class StringBuilder;
 class ShaderGLES3
 {
 public:
-	struct TextureUniformData
-	{
-		String name;
-		int array_size;
-	};
-
-	struct TexUnitPair
-	{
-		const char* name;
-		int index;
-	};
-
-	struct UBOPair
-	{
-		const char* name;
-		int index;
-	};
+	using TextureUniformData = Pair<String, int>;
+	using TexUnitPair = Pair<const char*, int>;
+	using UBOPair = Pair<const char*, int>;
 
 	struct Specialization
 	{
@@ -48679,11 +48480,7 @@ public:
 		bool default_value = false;
 	};
 
-	struct Feedback
-	{
-		const char* name;
-		uint64_t specialization;
-	};
+	using Feedback = Pair<const char*, uint64_t>;
 
 private:
 	// versions
@@ -48736,26 +48533,7 @@ private:
 
 	RID_Owner<Version, true> version_owner;
 
-	struct StageTemplate
-	{
-		struct Chunk
-		{
-			enum Type
-			{
-				TYPE_MATERIAL_UNIFORMS,
-				TYPE_VERTEX_GLOBALS,
-				TYPE_FRAGMENT_GLOBALS,
-				TYPE_CODE,
-				TYPE_TEXT
-			};
-
-			Type type;
-			String code;
-			CharString text;
-		};
-
-		LocalVector<Chunk> chunks;
-	};
+	using StageTemplate = LocalVector<ShaderStageChunk>;
 
 	String name;
 
@@ -49404,11 +49182,7 @@ namespace GLES3
 
 /* VISIBILITY NOTIFIER */
 
-struct VisibilityNotifier
-{
-	AABB aabb;
-	Dependency dependency;
-};
+using VisibilityNotifier = RendererVisibilityNotifier;
 
 #define MAX_QUERIES 256
 
@@ -52003,16 +51777,6 @@ public:
 namespace GLES3
 {
 
-struct DirectionalShadow
-{
-	GLuint depth = 0;
-	GLuint fbo = 0;
-
-	int light_count = 0;
-	int size = 0;
-	bool use_16_bits = true;
-	int current_light = 0;
-};
 
 struct Light
 {
@@ -52142,37 +51906,8 @@ struct ReflectionProbeInstance
 
 /* LIGHTMAP */
 
-struct Lightmap
-{
-	RID light_texture;
-	RID shadow_texture;
-	bool uses_spherical_harmonics = false;
-	bool interior = false;
-	AABB bounds = AABB(Vector3(), Vector3(1, 1, 1));
-	float baked_exposure = 1.0;
-	Vector2i light_texture_size;
-	int32_t array_index = -1;
-	RSE::ShadowmaskMode shadowmask_mode = RSE::SHADOWMASK_MODE_NONE;
-	PackedVector3Array points;
-	PackedColorArray point_sh;
-	PackedInt32Array tetrahedra;
-	PackedInt32Array bsp_tree;
-
-	struct BSP
-	{
-		static const int32_t EMPTY_LEAF = INT32_MIN;
-		float plane[4];
-		int32_t over = EMPTY_LEAF, under = EMPTY_LEAF;
-	};
-
-	Dependency dependency;
-};
-
-struct LightmapInstance
-{
-	RID lightmap;
-	Transform3D transform;
-};
+using Lightmap = RendererLightmap;
+using LightmapInstance = RendererLightmapInstance;
 
 class LightStorage
 {
@@ -52233,7 +51968,12 @@ public:
 
 	static inline uint64_t shadow_atlas_realloc_tolerance_msec = 500;
 	static inline RID_Owner<ShadowAtlas> shadow_atlas_owner;
-	static inline DirectionalShadow directional_shadow;
+	static inline GLuint directional_shadow_depth = 0;
+	static inline GLuint directional_shadow_fbo = 0;
+	static inline int directional_shadow_light_count = 0;
+	static inline int directional_shadow_size = 0;
+	static inline bool directional_shadow_use_16_bits = true;
+	static inline int directional_shadow_current_light = 0;
 
 	/* Internal static helpers */
 	static void _shadow_atlas_invalidate_shadow(ShadowAtlas::Quadrant::Shadow* p_shadow,
@@ -52965,16 +52705,16 @@ public:
 
 	_FORCE_INLINE_ static GLuint directional_shadow_get_texture()
 	{
-		return directional_shadow.depth;
+		return directional_shadow_depth;
 	}
 
-	_FORCE_INLINE_ static int directional_shadow_get_size() { return directional_shadow.size; }
+	_FORCE_INLINE_ static int directional_shadow_get_size() { return directional_shadow_size; }
 
-	_FORCE_INLINE_ static GLuint direction_shadow_get_fb() { return directional_shadow.fbo; }
+	_FORCE_INLINE_ static GLuint direction_shadow_get_fb() { return directional_shadow_fbo; }
 
 	_FORCE_INLINE_ static void directional_shadow_increase_current_light()
 	{
-		directional_shadow.current_light++;
+		directional_shadow_current_light++;
 	}
 };
 
@@ -53772,46 +53512,7 @@ private:
 		}
 	};
 
-	struct RenderList
-	{
-		LocalVector<GeometryInstanceSurface*> elements;
-
-		void clear() { elements.clear(); }
-
-		// should eventually be replaced by radix
-
-		void sort_by_key_range(uint32_t p_from, uint32_t p_size)
-		{
-			auto cmp = [](const GeometryInstanceSurface* A, const GeometryInstanceSurface* B) {
-				return (A->sort.sort_key2 == B->sort.sort_key2) ? (A->sort.sort_key1 < B->sort.sort_key1) : (A->sort.sort_key2 < B->sort.sort_key2);
-			};
-			SortArray<GeometryInstanceSurface*, decltype(cmp)> sorter{ cmp };
-			sorter.sort(elements.ptr() + p_from, p_size);
-		}
-
-		void sort_by_key() { sort_by_key_range(0, elements.size()); }
-
-		void sort_by_depth()
-		{
-			auto cmp = [](const GeometryInstanceSurface* A, const GeometryInstanceSurface* B) { return A->owner->depth < B->owner->depth; };
-			SortArray<GeometryInstanceSurface*, decltype(cmp)> sorter{ cmp };
-			sorter.sort(elements.ptr(), elements.size());
-		}
-
-		void sort_by_reverse_depth_and_priority()
-		{
-			auto cmp = [](const GeometryInstanceSurface* A, const GeometryInstanceSurface* B) {
-				return (A->sort.priority == B->sort.priority) ? (A->owner->depth > B->owner->depth) : (A->sort.priority < B->sort.priority);
-			};
-			SortArray<GeometryInstanceSurface*, decltype(cmp)> sorter{ cmp };
-			sorter.sort(elements.ptr(), elements.size());
-		}
-
-		_FORCE_INLINE_ void add_element(GeometryInstanceSurface* p_element)
-		{
-			elements.push_back(p_element);
-		}
-	};
+	using RenderList = SceneRenderList<GeometryInstanceSurface>;
 
 	RenderList render_list[RENDER_LIST_MAX];
 
@@ -54354,30 +54055,8 @@ private:
 
 	/* Particles Collision */
 
-	struct ParticlesCollision {
-		RSE::ParticlesCollisionType type = RSE::PARTICLES_COLLISION_TYPE_SPHERE_ATTRACT;
-		uint32_t cull_mask = 0xFFFFFFFF;
-		float radius = 1.0;
-		Vector3 extents = Vector3(1, 1, 1);
-		float attractor_strength = 1.0;
-		float attractor_attenuation = 1.0;
-		float attractor_directionality = 0.0;
-		GLuint field_texture = 0;
-		GLuint heightfield_texture = 0;
-		GLuint heightfield_fb = 0;
-		Size2i heightfield_fb_size;
-		uint32_t heightfield_mask = (1 << 20) - 1;
-
-		RSE::ParticlesCollisionHeightfieldResolution heightfield_resolution = RSE::PARTICLES_COLLISION_HEIGHTFIELD_RESOLUTION_1024;
-
-		Dependency dependency;
-	};
-
-	struct ParticlesCollisionInstance {
-		RID collision;
-		Transform3D transform;
-		bool active = false;
-	};
+	using ParticlesCollision = RendererParticlesCollisionT<GLuint>;
+	using ParticlesCollisionInstance = RendererParticlesCollisionInstance;
 
 	static inline RID_Owner<ParticlesCollision, true> particles_collision_owner;
 	static inline RID_Owner<ParticlesCollisionInstance> particles_collision_instance_owner;
@@ -60423,17 +60102,7 @@ private:
 	String ime_text;
 	Vector2i ime_selection;
 
-	struct KeyEvent {
-		bool pressed = false;
-		bool echo = false;
-		bool raw = false;
-		Key keycode = Key::NONE;
-		Key physical_keycode = Key::NONE;
-		Key key_label = Key::NONE;
-		uint32_t unicode = 0;
-		KeyLocation location = KeyLocation::UNSPECIFIED;
-		int mod = 0;
-	};
+	using KeyEvent = DisplayServerKeyEvent;
 
 	Vector<KeyEvent> key_event_buffer;
 	int key_event_pos = 0;
@@ -61182,18 +60851,7 @@ class EGLManager;
 class DisplayServerMacOS : public DisplayServerMacOSBase {
 
 public:
-	struct KeyEvent {
-		DisplayServerEnums::WindowID window_id = DisplayServerEnums::INVALID_WINDOW_ID;
-		unsigned int macos_state = false;
-		bool pressed = false;
-		bool echo = false;
-		bool raw = false;
-		Key keycode = Key::NONE;
-		Key physical_keycode = Key::NONE;
-		Key key_label = Key::NONE;
-		uint32_t unicode = 0;
-		KeyLocation location = KeyLocation::UNSPECIFIED;
-	};
+	using KeyEvent = DisplayServerKeyEvent;
 
 	struct WindowData {
 		GodotWindowDelegate *window_delegate;
@@ -72140,13 +71798,7 @@ public:
 	struct InvalidInstance
 	{
 		LocalVector<String> errors;
-
-		struct InputError
-		{
-			int index;
-			String error;
-		};
-
+		using InputError = Pair<int, String>;
 		LocalVector<InputError> input_errors;
 	};
 
@@ -72248,11 +71900,7 @@ private:
 public:
 	virtual bool is_parameter_read_only(const String& p_parameter) const;
 
-	struct ChildNode
-	{
-		String name;
-		Ref<AnimationNode> node;
-	};
+	using ChildNode = Pair<String, Ref<AnimationNode>>;
 
 	virtual void get_child_nodes(LocalVector<ChildNode>* r_child_nodes);
 
@@ -72333,12 +71981,7 @@ struct AnimationNodeInstance
 	String path; // e.g. "parameters/node_name/sub_node_name/"
 
 #ifdef ENABLE_ACTIVITY_TRACKING
-	struct Activity
-	{
-		uint64_t last_pass = 0;
-		real_t activity = 0.0;
-	};
-
+	using Activity = Pair<uint64_t, real_t>;
 	LocalVector<Activity> input_activity;
 #endif
 
@@ -72866,21 +72509,13 @@ class AudioSamplePlayback;
 class AudioStreamPlayerInternal
 {
 private:
-	struct ParameterData
-	{
-		String path;
-	};
-
 	static inline const String PARAM_PREFIX = "parameters/";
 
 	Node* node = nullptr;
 	bool physical = false;
 	AudioServer::PlaybackType playback_type = AudioServer::PlaybackType::PLAYBACK_TYPE_DEFAULT;
 
-	HashMap<String, ParameterData> playback_parameters;
-
 	void _set_process(bool p_enabled);
-	void _update_stream_parameters();
 
 	_FORCE_INLINE_ bool _is_sample()
 	{
@@ -74198,24 +73833,6 @@ public:
 class SceneRPCInterface final : public RefCounted
 {
 private:
-	struct RPCConfig
-	{
-		String name;
-		MultiplayerAPI::RPCMode rpc_mode = MultiplayerAPI::RPC_MODE_DISABLED;
-		bool call_local = false;
-		MultiplayerPeer::TransferMode transfer_mode = MultiplayerPeer::TRANSFER_MODE_RELIABLE;
-		int channel = 0;
-
-		bool operator==(const RPCConfig& p_other) const { return name == p_other.name; }
-	};
-
-	struct RPCConfigCache
-	{
-		HashMap<uint16_t, RPCConfig> configs;
-		HashMap<String, uint16_t> ids;
-	};
-
-
 	enum NetworkNodeIdCompression
 	{
 		NETWORK_NODE_ID_COMPRESSION_8 = 0,
@@ -74241,8 +73858,6 @@ protected:
 
 	Node* _process_get_node(
 		int p_from, const uint8_t* p_packet, uint32_t p_node_target, int p_packet_len);
-
-	const RPCConfigCache& _get_node_config(const Node* p_node);
 
 public:
 	void process_rpc(int p_from, const uint8_t* p_packet, int p_packet_len);
@@ -74310,19 +73925,6 @@ public:
 	};
 
 private:
-	struct Watcher
-	{
-		NodePath prop;
-		uint64_t last_change_usec = 0;
-	};
-
-	struct SpawnableScene
-	{
-		String path;
-		Ref<PackedScene> cache;
-	};
-
-
 	Mode mode = MODE_SYNCHRONIZER;
 
 	// Synchronizer state.
@@ -74332,7 +73934,6 @@ private:
 	uint64_t delta_interval_usec = 0;
 	VisibilityUpdateMode visibility_update_mode = VISIBILITY_PROCESS_IDLE;
 	HashSet<int> peer_visibility;
-	Vector<Watcher> watchers;
 	uint64_t last_watch_usec = 0;
 
 	uint64_t last_sync_usec = 0;
@@ -74341,7 +73942,7 @@ private:
 	bool sync_started = false;
 
 	// Spawner state.
-	LocalVector<SpawnableScene> spawnable_scenes;
+	LocalVector<String> spawnable_scenes;
 	HashSet<ResourceUID::ID> spawnable_ids;
 	NodePath spawn_path;
 	uint32_t spawn_limit = 0;
@@ -75190,69 +74791,64 @@ public:
 		TEXT_DIRECTION_INHERITED = TextServer::DIRECTION_INHERITED,
 	};
 
-	struct LayoutConfig
+	enum LayoutType
 	{
-		enum Type
-		{
-			LAYOUT_NONE,
-			LAYOUT_BOX,
-			LAYOUT_GRID,
-			LAYOUT_FLOW,
-			LAYOUT_MARGIN,
-			LAYOUT_CENTER,
-			LAYOUT_ASPECT_RATIO,
-			LAYOUT_SPLIT,
-		};
-
-		enum AlignmentMode
-		{
-			ALIGNMENT_BEGIN,
-			ALIGNMENT_CENTER,
-			ALIGNMENT_END,
-		};
-
-		enum LastWrapAlignmentMode
-		{
-			LAST_WRAP_ALIGNMENT_INHERIT,
-			LAST_WRAP_ALIGNMENT_BEGIN,
-			LAST_WRAP_ALIGNMENT_CENTER,
-			LAST_WRAP_ALIGNMENT_END,
-		};
-
-		enum StretchMode
-		{
-			STRETCH_WIDTH_CONTROLS_HEIGHT,
-			STRETCH_HEIGHT_CONTROLS_WIDTH,
-			STRETCH_FIT,
-			STRETCH_COVER,
-		};
-
-		enum SortableVisibilityMode
-		{
-			SORTABLE_VISIBILITY_VISIBLE,
-			SORTABLE_VISIBILITY_VISIBLE_IN_TREE,
-			SORTABLE_VISIBILITY_IGNORE,
-		};
-
-		Type type = LAYOUT_NONE;
-		Orientation orientation = HORIZONTAL;
-		AlignmentMode alignment = ALIGNMENT_BEGIN;
-		AlignmentMode v_alignment = ALIGNMENT_CENTER;
-		LastWrapAlignmentMode last_wrap_alignment = LAST_WRAP_ALIGNMENT_INHERIT;
-		StretchMode stretch_mode = STRETCH_FIT;
-		int columns = 1;
-		int separation = 0;
-		int h_separation = 0;
-		int v_separation = 0;
-		int margins[4] = {0, 0, 0, 0};
-		float ratio = 1.0f;
-		bool reverse_fill = false;
-		bool use_top_left = false;
-		bool accessibility_region = false;
-		bool pending_sort = false;
+		LAYOUT_NONE,
+		LAYOUT_BOX,
+		LAYOUT_GRID,
+		LAYOUT_FLOW,
+		LAYOUT_MARGIN,
+		LAYOUT_CENTER,
+		LAYOUT_ASPECT_RATIO,
+		LAYOUT_SPLIT,
 	};
 
-	LayoutConfig layout;
+	enum AlignmentMode
+	{
+		ALIGNMENT_BEGIN,
+		ALIGNMENT_CENTER,
+		ALIGNMENT_END,
+	};
+
+	enum LastWrapAlignmentMode
+	{
+		LAST_WRAP_ALIGNMENT_INHERIT,
+		LAST_WRAP_ALIGNMENT_BEGIN,
+		LAST_WRAP_ALIGNMENT_CENTER,
+		LAST_WRAP_ALIGNMENT_END,
+	};
+
+	enum StretchMode
+	{
+		STRETCH_WIDTH_CONTROLS_HEIGHT,
+		STRETCH_HEIGHT_CONTROLS_WIDTH,
+		STRETCH_FIT,
+		STRETCH_COVER,
+	};
+
+	enum SortableVisibilityMode
+	{
+		SORTABLE_VISIBILITY_VISIBLE,
+		SORTABLE_VISIBILITY_VISIBLE_IN_TREE,
+		SORTABLE_VISIBILITY_IGNORE,
+	};
+
+	LayoutType layout_type = LAYOUT_NONE;
+	Orientation layout_orientation = HORIZONTAL;
+	AlignmentMode layout_alignment = ALIGNMENT_BEGIN;
+	AlignmentMode layout_v_alignment = ALIGNMENT_CENTER;
+	LastWrapAlignmentMode layout_last_wrap_alignment = LAST_WRAP_ALIGNMENT_INHERIT;
+	StretchMode layout_stretch_mode = STRETCH_FIT;
+	int layout_columns = 1;
+	int layout_separation = 0;
+	int layout_h_separation = 0;
+	int layout_v_separation = 0;
+	int layout_margins[4] = {0, 0, 0, 0};
+	float layout_ratio = 1.0f;
+	bool layout_reverse_fill = false;
+	bool layout_use_top_left = false;
+	bool layout_accessibility_region = false;
+	bool layout_pending_sort = false;
 
 private:
 	// This Data struct is to avoid namespace pollution in derived classes.
@@ -75698,24 +75294,24 @@ public:
 	void set_stretch_ratio(real_t p_ratio);
 	real_t get_stretch_ratio() const;
 
-	void set_layout_type(LayoutConfig::Type p_type);
-	LayoutConfig::Type get_layout_type() const { return layout.type; }
+	void set_layout_type(LayoutType p_type);
+	LayoutType get_layout_type() const { return layout_type; }
 	void queue_sort();
 	void fit_child_in_rect(Control* p_child, const Rect2& p_rect);
 	Control* as_sortable_control(Node* p_node,
-		LayoutConfig::SortableVisibilityMode p_visibility_mode =
-			LayoutConfig::SORTABLE_VISIBILITY_VISIBLE_IN_TREE) const;
+		SortableVisibilityMode p_visibility_mode =
+			SORTABLE_VISIBILITY_VISIBLE_IN_TREE) const;
 	Control* add_spacer(bool p_begin = false);
 
 	static Control* create_box(Orientation p_orientation,
-		LayoutConfig::AlignmentMode p_alignment = LayoutConfig::ALIGNMENT_BEGIN);
+		AlignmentMode p_alignment = ALIGNMENT_BEGIN);
 	static Control* create_hbox(
-		LayoutConfig::AlignmentMode p_alignment = LayoutConfig::ALIGNMENT_BEGIN)
+		AlignmentMode p_alignment = ALIGNMENT_BEGIN)
 	{
 		return create_box(HORIZONTAL, p_alignment);
 	}
 	static Control* create_vbox(
-		LayoutConfig::AlignmentMode p_alignment = LayoutConfig::ALIGNMENT_BEGIN)
+		AlignmentMode p_alignment = ALIGNMENT_BEGIN)
 	{
 		return create_box(VERTICAL, p_alignment);
 	}
@@ -78160,47 +77756,64 @@ public:
 #include "core/io/ip.h"
 #include "core/math/vector2.h"
 
+template <typename VecT>
+struct PhysicsRayParametersT
+{
+	VecT from;
+	VecT to;
+	HashSet<RID> exclude;
+	uint32_t collision_mask = UINT32_MAX;
+	bool collide_with_bodies = true;
+	bool collide_with_areas = false;
+	bool hit_from_inside = false;
+	bool hit_back_faces = true;
+	bool pick_ray = false;
+};
+
+template <typename VecT>
+struct PhysicsRayResultT
+{
+	VecT position;
+	VecT normal;
+	RID rid;
+	int shape = 0;
+	int face_index = -1;
+};
+
+struct PhysicsShapeResult
+{
+	RID rid;
+	int shape = 0;
+};
+
+template <typename VecT>
+struct PhysicsPointParametersT
+{
+	VecT position;
+	HashSet<RID> exclude;
+	uint32_t collision_mask = UINT32_MAX;
+	bool collide_with_bodies = true;
+	bool collide_with_areas = false;
+	bool pick_point = false;
+};
+
+template <typename VecT>
+struct PhysicsShapeRestInfoT
+{
+	VecT point;
+	VecT normal;
+	RID rid;
+	int shape = 0;
+	VecT linear_velocity;
+};
+
 namespace PhysicsServer2DTypes
 {
 
-struct RayParameters
-{
-	Vector2 from;
-	Vector2 to;
-	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
-
-	bool collide_with_bodies = true;
-	bool collide_with_areas = false;
-
-	bool hit_from_inside = false;
-};
-
-struct RayResult
-{
-	Vector2 position;
-	Vector2 normal;
-	RID rid;
-	int shape = 0;
-};
-
-struct ShapeResult
-{
-	RID rid;
-	int shape = 0;
-};
-
-struct PointParameters
-{
-	Vector2 position;
-	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
-
-	bool collide_with_bodies = true;
-	bool collide_with_areas = false;
-
-	bool pick_point = false;
-};
+using RayParameters = PhysicsRayParametersT<Vector2>;
+using RayResult = PhysicsRayResultT<Vector2>;
+using ShapeResult = PhysicsShapeResult;
+using PointParameters = PhysicsPointParametersT<Vector2>;
 
 struct ShapeParameters
 {
@@ -78214,14 +77827,7 @@ struct ShapeParameters
 	bool collide_with_areas = false;
 };
 
-struct ShapeRestInfo
-{
-	Vector2 point;
-	Vector2 normal;
-	RID rid;
-	int shape = 0;
-	Vector2 linear_velocity; // Velocity at contact point.
-};
+using ShapeRestInfo = PhysicsShapeRestInfoT<Vector2>;
 
 struct MotionParameters
 {
@@ -82178,22 +81784,20 @@ class NavigationMeshSourceGeometryData2D : public Resource
 	bool bounds_dirty = true;
 
 public:
-	struct ProjectedObstruction;
+	struct ProjectedObstruction
+	{
+		static inline uint32_t VERSION = 1;
+
+		Vector<float> vertices;
+		float elevation = 0.0f;
+		float height = 0.0f;
+		bool carve = false;
+	};
 
 private:
 	Vector<ProjectedObstruction> _projected_obstructions;
 
-protected:
-
 public:
-	struct ProjectedObstruction
-	{
-		static inline uint32_t VERSION = 1; // Increase when format changes so we can detect
-											// outdated formats and provide compatibility.
-
-		Vector<float> vertices;
-		bool carve = false;
-	};
 
 	void _set_traversable_outlines(const Vector<Vector<Vector2>>& p_traversable_outlines);
 	const Vector<Vector<Vector2>>& _get_traversable_outlines() const;
@@ -87272,46 +86876,10 @@ public:
 namespace PhysicsServer3DTypes
 {
 
-struct RayParameters
-{
-	Vector3 from;
-	Vector3 to;
-	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
-
-	bool collide_with_bodies = true;
-	bool collide_with_areas = false;
-
-	bool hit_from_inside = false;
-	bool hit_back_faces = true;
-
-	bool pick_ray = false;
-};
-
-struct RayResult
-{
-	Vector3 position;
-	Vector3 normal;
-	RID rid;
-	int shape = 0;
-	int face_index = -1;
-};
-
-struct ShapeResult
-{
-	RID rid;
-	int shape = 0;
-};
-
-struct PointParameters
-{
-	Vector3 position;
-	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
-
-	bool collide_with_bodies = true;
-	bool collide_with_areas = false;
-};
+using RayParameters = PhysicsRayParametersT<Vector3>;
+using RayResult = PhysicsRayResultT<Vector3>;
+using ShapeResult = PhysicsShapeResult;
+using PointParameters = PhysicsPointParametersT<Vector3>;
 
 struct ShapeParameters
 {
@@ -87326,14 +86894,7 @@ struct ShapeParameters
 	bool collide_with_areas = false;
 };
 
-struct ShapeRestInfo
-{
-	Vector3 point;
-	Vector3 normal;
-	RID rid;
-	int shape = 0;
-	Vector3 linear_velocity; // Velocity at contact point.
-};
+using ShapeRestInfo = PhysicsShapeRestInfoT<Vector3>;
 
 struct MotionParameters
 {
@@ -88794,29 +88355,16 @@ class NavigationMeshSourceGeometryData3D : public Resource
 	bool bounds_dirty = true;
 
 public:
-	struct ProjectedObstruction;
+	using ProjectedObstruction = NavigationMeshSourceGeometryData2D::ProjectedObstruction;
 
 private:
 	Vector<ProjectedObstruction> _projected_obstructions;
 
-protected:
-
-private:
 	void _add_vertex(const Vector3& p_vec3);
 	void _add_mesh(const Ref<Mesh>& p_mesh, const Transform3D& p_xform);
 	void _add_faces(const PackedVector3Array& p_faces, const Transform3D& p_xform);
 
 public:
-	struct ProjectedObstruction
-	{
-		static inline uint32_t VERSION = 1; // Increase when format changes so we can detect
-											// outdated formats and provide compatibility.
-
-		Vector<float> vertices;
-		float elevation = 0.0;
-		float height = 0.0;
-		bool carve = false;
-	};
 
 	// kept root node transform here on the geometry data
 	// if we add this transform to all exposed functions we need to break comp on all functions
@@ -90779,11 +90327,7 @@ public:
 	};
 
 private:
-	struct Frame
-	{
-		Ref<Texture2D> texture;
-		float duration = 1.0;
-	};
+	using Frame = AtlasTexture::Frame;
 
 	struct Anim
 	{
@@ -92573,6 +92117,12 @@ public:
 	virtual bool is_processed_on_saving() const { return false; }
 #endif
 
+	struct BoneJoint
+	{
+		String name;
+		int bone = -1;
+	};
+
 	SkeletonModifier3D();
 };
 
@@ -92623,11 +92173,6 @@ public:
 		DISPERSE_MODE_EVEN,
 		DISPERSE_MODE_WEIGHTED,
 		DISPERSE_MODE_CUSTOM,
-	};
-
-	struct BoneJoint {
-		String name;
-		int bone = -1;
 	};
 
 	struct DisperseJointSetting {
@@ -98543,11 +98088,7 @@ public:
 class LabelSettings : public Resource
 {
 public:
-	struct StackedOutlineData
-	{
-		int32_t size = 0;
-		Color color;
-	};
+	using StackedOutlineData = Pair<int32_t, Color>;
 
 	struct StackedShadowData
 	{
@@ -103746,11 +103287,7 @@ private:
 		TYPE_COMMENT,
 	};
 
-	struct BracePair
-	{
-		String open_key = "";
-		String close_key = "";
-	};
+	using BracePair = Pair<String, String>;
 
 	struct Delimiter
 	{
@@ -103760,103 +103297,99 @@ private:
 		bool line_only = true;
 	};
 
-	struct CodeFeatures
-	{
-		/* Indent management */
-		int indent_size = 4;
-		String indent_text = "\t";
-		bool auto_indent = false;
-		HashSet<char32_t> auto_indent_prefixes;
-		bool indent_using_spaces = false;
+	/* Indent management */
+	int indent_size = 4;
+	String indent_text = "\t";
+	bool auto_indent = false;
+	HashSet<char32_t> auto_indent_prefixes;
+	bool indent_using_spaces = false;
 
-		/* Auto brace completion */
-		bool auto_brace_completion_enabled = false;
-		Vector<BracePair> auto_brace_completion_pairs;
+	/* Auto brace completion */
+	bool auto_brace_completion_enabled = false;
+	Vector<BracePair> auto_brace_completion_pairs;
 
-		/* Main Gutter */
-		int main_gutter = -1;
-		HashMap<int, bool> breakpointed_lines;
-		HashMap<int, bool> bookmarked_lines;
-		HashMap<int, bool> executing_lines;
-		bool draw_breakpoints = false;
-		bool draw_bookmarks = false;
-		bool draw_executing_lines = false;
+	/* Main Gutter */
+	int main_gutter = -1;
+	HashMap<int, bool> breakpointed_lines;
+	HashMap<int, bool> bookmarked_lines;
+	HashMap<int, bool> executing_lines;
+	bool draw_breakpoints = false;
+	bool draw_bookmarks = false;
+	bool draw_executing_lines = false;
 
-		/* Line numbers */
-		int line_number_gutter = -1;
-		int line_number_digits = 1;
-		int line_numbers_min_digits = 3;
-		String line_number_padding = " ";
-		HashMap<int, RID> line_number_text_cache;
+	/* Line numbers */
+	int line_number_gutter = -1;
+	int line_number_digits = 1;
+	int line_numbers_min_digits = 3;
+	String line_number_padding = " ";
+	HashMap<int, RID> line_number_text_cache;
 
-		/* Fold Gutter */
-		int fold_gutter = -1;
-		bool draw_fold_gutter = false;
+	/* Fold Gutter */
+	int fold_gutter = -1;
+	bool draw_fold_gutter = false;
 
-		/* Line Folding */
-		bool line_folding_enabled = false;
-		String code_region_start_string;
-		String code_region_end_string;
-		String code_region_start_tag = "region";
-		String code_region_end_tag = "endregion";
+	/* Line Folding */
+	bool line_folding_enabled = false;
+	String code_region_start_string;
+	String code_region_end_string;
+	String code_region_start_tag = "region";
+	String code_region_end_tag = "endregion";
 
-		/* Delimiters */
-		bool setting_delimiters = false;
-		Vector<Delimiter> delimiters;
-		Vector<RBMap<int, int>> delimiter_cache;
+	/* Delimiters */
+	bool setting_delimiters = false;
+	Vector<Delimiter> delimiters;
+	Vector<RBMap<int, int>> delimiter_cache;
 
-		/* Code Hint */
-		String code_hint = "";
-		bool code_hint_draw_below = true;
-		int code_hint_xpos = -0xFFFF;
+	/* Code Hint */
+	String code_hint = "";
+	bool code_hint_draw_below = true;
+	int code_hint_xpos = -0xFFFF;
 
-		/* Code Completion */
-		bool code_completion_enabled = false;
-		bool code_completion_forced = false;
-		Vector2 completion_touch_drag_accum;
-		bool code_completion_active = false;
-		bool is_code_completion_scroll_hovered = false;
-		bool is_code_completion_scroll_pressed = false;
-		bool is_code_completion_drag_started = false;
-		Vector<RID> code_completion_ac_items;
-		RID code_completion_ac_scroll_element;
-		RID code_completion_ac_root_element;
-		int code_completion_line_ofs = 0;
-		int code_completion_current_selected = 0;
-		int code_completion_force_item_center = -1;
-		int code_completion_longest_line = 0;
-		Rect2i code_completion_rect;
-		Rect2i code_completion_scroll_rect;
-		float code_completion_pan_offset = 0.0f;
-		HashSet<char32_t> code_completion_prefixes;
-		String code_completion_base;
-		String code_completion_line;
-		int code_completion_caret_line = 0;
-		int code_completion_caret_column = 0;
+	/* Code Completion */
+	bool code_completion_enabled = false;
+	bool code_completion_forced = false;
+	Vector2 completion_touch_drag_accum;
+	bool code_completion_active = false;
+	bool is_code_completion_scroll_hovered = false;
+	bool is_code_completion_scroll_pressed = false;
+	bool is_code_completion_drag_started = false;
+	Vector<RID> code_completion_ac_items;
+	RID code_completion_ac_scroll_element;
+	RID code_completion_ac_root_element;
+	int code_completion_line_ofs = 0;
+	int code_completion_current_selected = 0;
+	int code_completion_force_item_center = -1;
+	int code_completion_longest_line = 0;
+	Rect2i code_completion_rect;
+	Rect2i code_completion_scroll_rect;
+	float code_completion_pan_offset = 0.0f;
+	HashSet<char32_t> code_completion_prefixes;
+	String code_completion_base;
+	String code_completion_line;
+	int code_completion_caret_line = 0;
+	int code_completion_caret_column = 0;
 
-		/* Line length guidelines */
-		Vector<int> line_length_guideline_columns;
+	/* Line length guidelines */
+	Vector<int> line_length_guideline_columns;
 
-		/* Symbol lookup */
-		bool symbol_lookup_on_click_enabled = false;
-		Point2i symbol_lookup_pos;
-		String symbol_lookup_new_word;
-		String symbol_lookup_word;
+	/* Symbol lookup */
+	bool symbol_lookup_on_click_enabled = false;
+	Point2i symbol_lookup_pos;
+	String symbol_lookup_new_word;
+	String symbol_lookup_word;
 
-		/* Symbol tooltip */
-		bool symbol_tooltip_on_hover_enabled = false;
-		Point2i symbol_tooltip_pos;
-		String symbol_tooltip_word;
-		Timer* symbol_tooltip_timer = nullptr;
+	/* Symbol tooltip */
+	bool symbol_tooltip_on_hover_enabled = false;
+	Point2i symbol_tooltip_pos;
+	String symbol_tooltip_word;
+	Timer* symbol_tooltip_timer = nullptr;
 
-		/* Callbacks */
-		int lines_edited_changed = 0;
-		int lines_edited_from = -1;
-		int lines_edited_to = -1;
-	};
+	/* Callbacks */
+	int lines_edited_changed = 0;
+	int lines_edited_from = -1;
+	int lines_edited_to = -1;
 
 	bool code_mode = false;
-	CodeFeatures code;
 
 	int _calculate_spaces_till_next_left_indent(int p_column) const;
 	int _calculate_spaces_till_next_right_indent(int p_column) const;
@@ -103865,7 +103398,7 @@ private:
 
 	_FORCE_INLINE_ bool _is_bookmark_only() const
 	{
-		return code.draw_bookmarks && !code.draw_executing_lines && !code.draw_breakpoints;
+		return draw_bookmarks && !draw_executing_lines && !draw_breakpoints;
 	}
 
 	void _ensure_code_gutters();
@@ -106752,13 +106285,7 @@ class GridMap : public Node3D
 
 	Vector3 _get_offset() const;
 
-	struct BakedMesh
-	{
-		Ref<Mesh> mesh;
-		RID instance;
-	};
-
-	Vector<BakedMesh> baked_meshes;
+	Vector<RID> baked_meshes;
 
 	bool debug_show_octants = false;
 	Color debug_octant_color = Color(1.0, 1.0, 1.0, 1.0);
@@ -106772,11 +106299,7 @@ class GridMap : public Node3D
 
 	RID debug_octant_line_mesh_rid;
 
-	struct OctantDebug
-	{
-		RID debug_line_mesh_rid;
-		RID debug_line_instance_rid;
-	};
+	using OctantDebug = Pair<RID, RID>;
 
 	HashMap<OctantKey, OctantDebug*, OctantKey> debug_octant_map;
 
@@ -107053,10 +106576,7 @@ private:
 
 	static XrGraphicsBindingD3D12KHR graphics_binding_d3d12;
 
-	struct SwapchainGraphicsData {
-		bool is_multiview;
-		Vector<RID> texture_rids;
-	};
+	using SwapchainGraphicsData = OpenXRSwapchainGraphicsData;
 
 	EXT_PROTO_XRRESULT_FUNC3(xrGetD3D12GraphicsRequirementsKHR, (XrInstance), p_instance, (XrSystemId), p_system_id, (XrGraphicsRequirementsD3D12KHR *), p_graphics_requirements)
 	EXT_PROTO_XRRESULT_FUNC4(xrEnumerateSwapchainImages, (XrSwapchain), p_swapchain, (uint32_t), p_image_capacity_input, (uint32_t *), p_image_count_output, (XrSwapchainImageBaseHeader *), p_images)
