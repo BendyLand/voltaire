@@ -1112,12 +1112,7 @@ public:
 	static constexpr float SCREEN_REFRESH_RATE_FALLBACK =
 		DisplayServerDriver::SCREEN_REFRESH_RATE_FALLBACK;
 
-	struct Data
-	{
-		DisplayServerDriver* driver = nullptr;
-	};
-
-	static inline Data* data = nullptr;
+	static inline DisplayServerDriver* driver = nullptr;
 
 	static void register_create_function(
 		const char* p_name, CreateFunction p_function, GetRenderingDriversFunction p_get_drivers);
@@ -1129,14 +1124,11 @@ public:
 		uint32_t p_flags, const Vector2i* p_position, const Vector2i& p_resolution, int p_screen,
 		DisplayServerEnums::Context p_context, int64_t p_parent_window, Error& r_error);
 	static void finalize();
-	_FORCE_INLINE_ static bool is_initialized()
-	{
-		return data != nullptr && data->driver != nullptr;
-	}
-	_FORCE_INLINE_ static DisplayServerDriver* get_driver() { return data ? data->driver : nullptr; }
+	_FORCE_INLINE_ static bool is_initialized() { return driver != nullptr; }
+	_FORCE_INLINE_ static DisplayServerDriver* get_driver() { return driver; }
 	template <typename T> _FORCE_INLINE_ static T* driver_as()
 	{
-		return data ? dynamic_cast<T*>(data->driver) : nullptr;
+		return dynamic_cast<T*>(driver);
 	}
 
 	static Error init_rendering_device();
@@ -1875,23 +1867,15 @@ public:
 	static constexpr SystemMenus HELP_MENU_ID = NativeMenuEnums::HELP_MENU_ID;
 	static constexpr SystemMenus DOCK_MENU_ID = NativeMenuEnums::DOCK_MENU_ID;
 
-	struct Data
-	{
-		NativeMenuDriver* driver = nullptr;
-	};
-
-	static inline Data* data = nullptr;
+	static inline NativeMenuDriver* driver = nullptr;
 
 	static void initialize();
 	static void finalize();
-	_FORCE_INLINE_ static bool is_initialized()
-	{
-		return data != nullptr && data->driver != nullptr;
-	}
-	_FORCE_INLINE_ static NativeMenuDriver* get_driver() { return data ? data->driver : nullptr; }
+	_FORCE_INLINE_ static bool is_initialized() { return driver != nullptr; }
+	_FORCE_INLINE_ static NativeMenuDriver* get_driver() { return driver; }
 	template <typename T> _FORCE_INLINE_ static T* driver_as()
 	{
-		return data ? dynamic_cast<T*>(data->driver) : nullptr;
+		return dynamic_cast<T*>(driver);
 	}
 
 	static bool has_feature(Feature p_feature);
@@ -3422,11 +3406,7 @@ class AudioBusLayout : public Resource
 		bool mute = false;
 		bool bypass = false;
 
-		struct Effect
-		{
-			Ref<AudioEffect> effect;
-			bool enabled = false;
-		};
+		using Effect = Pair<Ref<AudioEffect>, bool>;
 
 		Vector<Effect> effects;
 
@@ -11703,11 +11683,7 @@ private:
 		}
 	};
 
-	struct RecordedCommandListNode
-	{
-		int32_t command_index = -1;
-		int32_t next_list_index = -1;
-	};
+	using RecordedCommandListNode = Pair<int32_t, int32_t>;
 
 	struct RecordedSliceListNode
 	{
@@ -12664,12 +12640,6 @@ private:
 
 	static void update_perf_report();
 
-	struct BufferGetDataRequest
-	{
-		uint32_t frame_local_index = 0;
-		uint32_t frame_local_count = 0;
-		uint32_t size = 0;
-	};
 
 	struct Texture
 	{
@@ -12761,16 +12731,6 @@ private:
 		uint32_t p_base_mipmap, uint32_t p_mipmaps, uint32_t p_base_layer, uint32_t p_layers);
 	static uint32_t _texture_vrs_method_to_usage_bits();
 
-	struct TextureGetDataRequest
-	{
-		uint32_t frame_local_index = 0;
-		uint32_t frame_local_count = 0;
-		uint32_t width = 0;
-		uint32_t height = 0;
-		uint32_t depth = 0;
-		uint32_t mipmaps = 0;
-		RDC::DataFormat format = RDC::DATA_FORMAT_MAX;
-	};
 
 	static RDG::ResourceUsage _vrs_usage_from_method(VRSMethod p_method);
 	static RDD::PipelineStageBits _vrs_stages_from_method(VRSMethod p_method);
@@ -13050,17 +13010,8 @@ private:
 		uint32_t shader_set = 0;
 		RDD::UniformSetID driver_id;
 
-		struct AttachableTexture
-		{
-			uint32_t bind = 0;
-			RID texture;
-		};
-
-		struct SharedTexture
-		{
-			uint32_t writing = 0;
-			RID texture;
-		};
+		using AttachableTexture = Pair<uint32_t, RID>;
+		using SharedTexture = Pair<uint32_t, RID>;
 
 		LocalVector<AttachableTexture> attachable_textures;
 		Vector<RDG::ResourceTracker*> draw_trackers;
@@ -13317,12 +13268,10 @@ private:
 
 		LocalVector<RDD::BufferID> download_buffer_staging_buffers;
 		LocalVector<RDD::BufferCopyRegion> download_buffer_copy_regions;
-		LocalVector<BufferGetDataRequest> download_buffer_get_data_requests;
 
 		LocalVector<RDD::BufferID> download_texture_staging_buffers;
 		LocalVector<RDD::BufferTextureCopyRegion> download_buffer_texture_copy_regions;
 		LocalVector<uint32_t> download_texture_mipmap_offsets;
-		LocalVector<TextureGetDataRequest> download_texture_get_data_requests;
 
 		RDD::CommandPoolID command_pool;
 		RDD::CommandBufferID command_buffer;
@@ -17150,6 +17099,38 @@ struct RendererLightmapInstance
 {
 	RID lightmap;
 	Transform3D transform;
+};
+
+struct RendererReflectionProbeInstance
+{
+	RID probe;
+	int atlas_index = -1;
+	RID atlas;
+	bool dirty = true;
+	bool rendering = false;
+	int processing_layer = 0;
+	uint64_t last_pass = 0;
+	uint32_t cull_mask = 0;
+	int32_t forward_id = -1;
+	Transform3D transform;
+};
+
+template <typename HandleT>
+struct RendererCanvasOccluderPolygonT
+{
+	RSE::CanvasOccluderPolygonCullMode cull_mode = RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED;
+	int line_point_count = 0;
+	HandleT vertex_buffer = {};
+	HandleT vertex_array = {};
+	HandleT index_buffer = {};
+	HandleT index_array = {};
+	int sdf_point_count = 0;
+	int sdf_index_count = 0;
+	HandleT sdf_vertex_buffer = {};
+	HandleT sdf_vertex_array = {};
+	HandleT sdf_index_buffer = {};
+	HandleT sdf_index_array = {};
+	bool sdf_is_lines = false;
 };
 
 template <typename TexHandleT>
@@ -24973,11 +24954,6 @@ public:
 		PagedArray<RID> mesh_instances;
 		PagedArray<RID> fog_volumes;
 
-		struct DirectionalShadow
-		{
-			PagedArray<RenderGeometryInstance*>
-				cascade_geometry_instances[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES];
-		} directional_shadows[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS];
 
 		PagedArray<RenderGeometryInstance*>
 			sdfgi_region_geometry_instances[SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE];
@@ -24994,11 +24970,6 @@ public:
 			voxel_gi_instances.clear();
 			mesh_instances.clear();
 			fog_volumes.clear();
-			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
-				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
-					directional_shadows[i].cascade_geometry_instances[j].clear();
-				}
-			}
 
 			for (int i = 0; i < SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE; i++) {
 				sdfgi_region_geometry_instances[i].clear();
@@ -25020,11 +24991,6 @@ public:
 			voxel_gi_instances.reset();
 			mesh_instances.reset();
 			fog_volumes.reset();
-			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
-				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
-					directional_shadows[i].cascade_geometry_instances[j].reset();
-				}
-			}
 
 			for (int i = 0; i < SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE; i++) {
 				sdfgi_region_geometry_instances[i].reset();
@@ -25047,12 +25013,6 @@ public:
 			mesh_instances.merge_unordered(p_cull_result.mesh_instances);
 			fog_volumes.merge_unordered(p_cull_result.fog_volumes);
 
-			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
-				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
-					directional_shadows[i].cascade_geometry_instances[j].merge_unordered(
-						p_cull_result.directional_shadows[i].cascade_geometry_instances[j]);
-				}
-			}
 
 			for (int i = 0; i < SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE; i++) {
 				sdfgi_region_geometry_instances[i].merge_unordered(
@@ -25077,12 +25037,6 @@ public:
 			voxel_gi_instances.set_page_pool(p_rid_pool);
 			mesh_instances.set_page_pool(p_rid_pool);
 			fog_volumes.set_page_pool(p_rid_pool);
-			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
-				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
-					directional_shadows[i].cascade_geometry_instances[j].set_page_pool(
-						p_geometry_instance_pool);
-				}
-			}
 
 			for (int i = 0; i < SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE; i++) {
 				sdfgi_region_geometry_instances[i].set_page_pool(p_geometry_instance_pool);
@@ -27358,11 +27312,7 @@ public:
 			bool callable;
 		};
 
-		struct Struct
-		{
-			String name;
-			StructNode* shader_struct = nullptr;
-		};
+		using Struct = Pair<String, StructNode*>;
 
 		struct Varying
 		{
@@ -27889,10 +27839,6 @@ private:
 	Vector<Scalar> _eval_vector_transform(const Vector<Scalar>& p_va, const Vector<Scalar>& p_vb,
 		DataType p_left_type, DataType p_right_type, DataType p_ret_type);
 
-	struct BuiltinEntry
-	{
-		const char* name;
-	};
 
 	struct BuiltinFuncDef
 	{
@@ -27956,7 +27902,7 @@ private:
 	static const BuiltinFuncDef builtin_func_defs[];
 	static const BuiltinFuncOutArgs builtin_func_out_args[];
 	static const BuiltinFuncConstArgs builtin_func_const_args[];
-	static const BuiltinEntry frag_only_func_defs[];
+	static const char* const frag_only_func_defs[];
 
 	static bool is_const_suffix_lut_initialized;
 
@@ -31247,11 +31193,7 @@ class ImageTexture final : public Texture2D
 		mutable Size2 size;
 	};
 
-	struct ScalingLevel
-	{
-		HashSet<ImageTexture*> textures;
-		int32_t refcount = 1;
-	};
+	using ScalingLevel = Pair<HashSet<ImageTexture*>, int32_t>;
 
 	static Mutex svg_mutex;
 	static HashMap<double, ScalingLevel> scaling_levels;
@@ -35465,17 +35407,12 @@ struct RendererGlobalShaderUniformsT
 		float w;
 	};
 
-	struct ValueUsage
-	{
-		uint32_t elements = 0;
-	};
-
 	List<RID> materials_using_buffer;
 	List<RID> materials_using_texture;
 
 	BufferT buffer = BufferT();
 	Value* buffer_values = nullptr;
-	ValueUsage* buffer_usage = nullptr;
+	uint32_t* buffer_usage = nullptr;
 	bool* buffer_dirty_regions = nullptr;
 	uint32_t buffer_dirty_region_count = 0;
 
@@ -37106,21 +37043,6 @@ public:
 
 		Vector<Mipmap> mipmaps;
 
-		struct DynamicMap
-		{
-			RID texture;
-			RID fb_depth;
-			RID depth;
-			RID normal;
-			RID albedo;
-			RID orm;
-			RID fb;
-			RID uniform_set;
-			uint32_t size;
-			int mipmap;
-		};
-
-		Vector<DynamicMap> dynamic_maps;
 
 		int slot = -1;
 		uint32_t last_probe_version = 0;
@@ -39851,11 +39773,7 @@ private:
 	}
 
 public:
-	struct WeightBuffers
-	{
-		RID weight;
-		RID fb; // FB with both texture and weight writing into one level lower
-	};
+	using WeightBuffers = Pair<RID, RID>;
 
 	// 2 full size, 2 half size
 	WeightBuffers weight_buffers[4]; // Only used in raster
@@ -40103,19 +40021,7 @@ public:
 		ClusterBuilderRD* cluster_builder = nullptr;
 	};
 
-	struct ReflectionProbeInstance
-	{
-		RID probe;
-		int atlas_index = -1;
-		RID atlas;
-		bool dirty = true;
-		bool rendering = false;
-		int processing_layer = 1;
-		uint64_t last_pass = 0;
-		uint32_t cull_mask = 0;
-		RendererRD::ForwardID forward_id = -1;
-		Transform3D transform;
-	};
+	using ReflectionProbeInstance = RendererReflectionProbeInstance;
 
 	enum
 	{
@@ -42471,11 +42377,7 @@ struct RendererGeometryInstanceLightmapSH
 	Color sh[9];
 };
 
-struct ForwardLTC
-{
-	RID lut1_texture;
-	RID lut2_texture;
-};
+using ForwardLTC = Pair<RID, RID>;
 
 struct ForwardLightmapData
 {
@@ -45432,23 +45334,7 @@ class RendererCanvasRenderRD : public RendererCanvasRender
 
 
 
-	struct OccluderPolygon
-	{
-		RSE::CanvasOccluderPolygonCullMode cull_mode;
-		int line_point_count;
-		RID vertex_buffer;
-		RID vertex_array;
-		RID index_buffer;
-		RID index_array;
-
-		int sdf_point_count;
-		int sdf_index_count;
-		RID sdf_vertex_buffer;
-		RID sdf_vertex_array;
-		RID sdf_index_buffer;
-		RID sdf_index_array;
-		bool sdf_is_lines;
-	};
+	using OccluderPolygon = RendererCanvasOccluderPolygonT<RID>;
 
 	static inline RID_Owner<OccluderPolygon> occluder_polygon_owner;
 
@@ -50725,11 +50611,7 @@ struct Mesh
 
 		Vector4 uv_scale;
 
-		struct BlendShape
-		{
-			GLuint vertex_buffer = 0;
-			GLuint vertex_array = 0;
-		};
+		using BlendShape = Pair<GLuint, GLuint>;
 
 		BlendShape* blend_shapes = nullptr;
 		GLuint skeleton_vertex_array = 0;
@@ -51598,21 +51480,7 @@ class RasterizerCanvasGLES3 : public RendererCanvasRender
 
 	static inline RID_Owner<CanvasLight> canvas_light_owner;
 
-	struct OccluderPolygon
-	{
-		RSE::CanvasOccluderPolygonCullMode cull_mode = RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED;
-		int line_point_count = 0;
-		GLuint vertex_buffer = 0;
-		GLuint vertex_array = 0;
-		GLuint index_buffer = 0;
-
-		int sdf_point_count = 0;
-		int sdf_index_count = 0;
-		GLuint sdf_vertex_buffer = 0;
-		GLuint sdf_vertex_array = 0;
-		GLuint sdf_index_buffer = 0;
-		bool sdf_is_lines = false;
-	};
+	using OccluderPolygon = RendererCanvasOccluderPolygonT<GLuint>;
 
 	static inline RID_Owner<OccluderPolygon> occluder_polygon_owner;
 
@@ -51888,21 +51756,7 @@ struct ReflectionAtlas
 
 /* REFLECTION PROBE INSTANCE */
 
-struct ReflectionProbeInstance
-{
-	RID probe;
-	int atlas_index = -1;
-	RID atlas;
-
-	bool dirty = true;
-	bool rendering = false;
-	int processing_layer = 0;
-
-	uint64_t last_pass = 0;
-	uint32_t cull_mask = 0;
-
-	Transform3D transform;
-};
+using ReflectionProbeInstance = RendererReflectionProbeInstance;
 
 /* LIGHTMAP */
 
@@ -58227,9 +58081,7 @@ public:
 	void set_export_mode(bool p_export_mode) { export_mode = p_export_mode; }
 	void set_device_profile(const MetalDeviceProfile *p_device_profile) { device_profile = p_device_profile; }
 
-	struct MetalShaderReflection {
-		Vector<Vector<UniformData>> uniform_sets;
-	};
+	using MetalShaderReflection = Vector<Vector<UniformData>>;
 
 	MetalShaderReflection get_metal_shader_reflection() const;
 
@@ -59022,10 +58874,7 @@ public:
 	};
 
 private:
-	struct DeviceQueueFamilies
-	{
-		TightLocalVector<VkQueueFamilyProperties> properties;
-	};
+	using DeviceQueueFamilies = TightLocalVector<VkQueueFamilyProperties>;
 
 	VkInstance instance = VK_NULL_HANDLE;
 	uint32_t instance_api_version = VK_API_VERSION_1_0;
@@ -64295,14 +64144,6 @@ private:
 	bool send_request(DBusMessage* p_message, const String& r_token, String& r_response_path,
 		String& r_response_filter);
 
-	struct ColorPickerData
-	{
-		String filter;
-		String path;
-	};
-
-	Mutex color_picker_mutex;
-	Vector<ColorPickerData> color_pickers;
 
 	struct FileDialogData
 	{
@@ -64714,11 +64555,6 @@ struct TTSUtterance;
 
 namespace TTS_Linux
 {
-struct VoiceInfo
-{
-	String language;
-	String variant;
-};
 
 struct Data
 {
@@ -64730,7 +64566,7 @@ struct Data
 	int last_msg_id = -1;
 	HashMap<int, int64_t> ids;
 	bool voices_loaded = false;
-	HashMap<String, VoiceInfo> voices;
+	HashMap<String, String> voices;
 	Thread init_thread;
 };
 
@@ -66215,10 +66051,7 @@ public:
 
 #define AKEYCODE_MAX 0xFFFF
 
-struct AndroidGodotCodePair {
-	unsigned int android_code = 0;
-	Key godot_code = Key::NONE;
-};
+using AndroidGodotCodePair = Pair<unsigned int, Key>;
 
 static AndroidGodotCodePair android_godot_code_pairs[] = {
 	{ AKEYCODE_UNKNOWN, Key::UNKNOWN }, // (0) Unknown key code.
@@ -66356,10 +66189,7 @@ static AndroidGodotCodePair android_godot_code_pairs[] = {
 Key godot_code_from_android_code(unsigned int p_code);
 
 // Key location determination.
-struct AndroidGodotLocationPair {
-	unsigned int android_code = 0;
-	KeyLocation godot_code = KeyLocation::UNSPECIFIED;
-};
+using AndroidGodotLocationPair = Pair<unsigned int, KeyLocation>;
 
 static AndroidGodotLocationPair android_godot_location_pairs[] = {
 	{ AKEYCODE_ALT_LEFT, KeyLocation::LEFT },
@@ -67702,10 +67532,7 @@ class DirAccessWindows : public DirAccess {
 	WIN32_FIND_DATAW fu = {};
 	/* Windows stuff */
 
-	struct DriveInfo {
-		String path;
-		String label;
-	};
+	using DriveInfo = Pair<String, String>;
 
 	LocalVector<DriveInfo> drives;
 	void _update_drives();

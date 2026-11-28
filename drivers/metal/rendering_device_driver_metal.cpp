@@ -1187,7 +1187,7 @@ RDD::ShaderID RenderingDeviceDriverMetal::shader_create_from_container(const Ref
 	RSCM::MetalShaderReflection mtl_refl = shader_container->get_metal_shader_reflection();
 
 	Vector<UniformSet> uniform_sets;
-	uint32_t uniform_sets_count = mtl_refl.uniform_sets.size();
+	uint32_t uniform_sets_count = mtl_refl.size();
 	uniform_sets.resize(uniform_sets_count);
 
 	DynamicOffsetLayout dynamic_offset_layout;
@@ -1197,7 +1197,7 @@ RDD::ShaderID RenderingDeviceDriverMetal::shader_create_from_container(const Ref
 	for (uint32_t i = 0; i < uniform_sets_count; i++) {
 		UniformSet &set = uniform_sets.write[i];
 		const Vector<ShaderUniform> &refl_set = refl.uniform_sets.ptr()[i];
-		const Vector<RSCM::UniformData> &mtl_set = mtl_refl.uniform_sets.ptr()[i];
+		const Vector<RSCM::UniformData> &mtl_set = mtl_refl.ptr()[i];
 		uint32_t set_size = mtl_set.size();
 		set.uniforms.resize(set_size);
 
@@ -6389,9 +6389,9 @@ RenderingShaderContainerMetal::MetalShaderReflection RenderingShaderContainerMet
 
 	uint32_t uniform_set_count = reflection_binding_set_uniforms_count.size();
 	uint32_t start = 0;
-	res.uniform_sets.resize(uniform_set_count);
+	res.resize(uniform_set_count);
 	for (uint32_t i = 0; i < uniform_set_count; i++) {
-		Vector<UniformData> &set = res.uniform_sets.ptrw()[i];
+		Vector<UniformData> &set = res.ptrw()[i];
 		uint32_t count = reflection_binding_set_uniforms_count.get(i);
 		set.resize(count);
 		memcpy(set.ptrw(), &mtl_reflection_binding_set_uniforms_data.ptr()[start], count * sizeof(UniformData));

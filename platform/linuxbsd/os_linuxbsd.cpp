@@ -23389,10 +23389,7 @@ void TTS_Linux::_load_voices()
 		if (spd_voices != nullptr) {
 			SPDVoice** voices_ptr = spd_voices;
 			while (*voices_ptr != nullptr) {
-				VoiceInfo vi;
-				vi.language = String::utf8((*voices_ptr)->language);
-				vi.variant = String::utf8((*voices_ptr)->variant);
-				data->voices[String::utf8((*voices_ptr)->name)] = vi;
+				data->voices[String::utf8((*voices_ptr)->name)] = String::utf8((*voices_ptr)->language);
 				voices_ptr++;
 			}
 			free_spd_voices(spd_voices);
@@ -23430,9 +23427,9 @@ void TTS_Linux::_speech_event(int p_msg_id, int p_type)
 		String language;
 
 		_load_voices();
-		const VoiceInfo* voice = data->voices.getptr(message.voice);
-		if (voice) {
-			language = voice->language;
+		const String* voice_lang = data->voices.getptr(message.voice);
+		if (voice_lang) {
+			language = *voice_lang;
 		}
 
 		PackedInt32Array breaks = TS->string_get_word_breaks(message.text, language);

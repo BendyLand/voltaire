@@ -4606,11 +4606,7 @@ const HashMap<String, InputMap::Action>& InputMap::get_action_map()
 	return data->input_map;
 }
 
-struct _BuiltinActionDisplayName
-{
-	const char* name;
-	const char* display_name;
-};
+using _BuiltinActionDisplayName = Pair<const char*, const char*>;
 
 static const _BuiltinActionDisplayName _builtin_action_display_names[] = {
 	/* clang-format off */
@@ -4693,8 +4689,8 @@ String InputMap::get_builtin_display_name(const String& p_name)
 	const String name = p_name.get_slicec('.', 0);
 	constexpr int len = std_size(_builtin_action_display_names);
 	for (int i = 0; i < len; i++) {
-		if (_builtin_action_display_names[i].name == name) {
-			return _builtin_action_display_names[i].display_name;
+		if (_builtin_action_display_names[i].first == name) {
+			return _builtin_action_display_names[i].second;
 		}
 	}
 
@@ -7382,10 +7378,7 @@ String OS::get_user_data_dir() { return String(); }
 #undef MINGW_STDTHREAD_REDUNDANCY_WARNING
 #endif
 
-struct _KeyCodeText {
-	Key code;
-	const char *text;
-};
+using _KeyCodeText = Pair<Key, const char *>;
 
 static const _KeyCodeText _keycodes[] = {
 	/* clang-format off */
@@ -7738,9 +7731,9 @@ String keycode_get_string(Key p_code) {
 
 	// The key is a named keycode.
 	const _KeyCodeText *kct = &_keycodes[0];
-	while (kct->text) {
-		if (kct->code == p_code) {
-			keycode_string.push_back(kct->text);
+	while (kct->second) {
+		if (kct->first == p_code) {
+			keycode_string.push_back(kct->second);
 			return String("+").join(keycode_string);
 		}
 		kct++;
@@ -7761,9 +7754,9 @@ Key find_keycode(const String &p_codestr) {
 	const String &last_part = code_parts[code_parts.size() - 1];
 	const _KeyCodeText *kct = &_keycodes[0];
 
-	while (kct->text) {
-		if (last_part.nocasecmp_to(kct->text) == 0) {
-			keycode = kct->code;
+	while (kct->second) {
+		if (last_part.nocasecmp_to(kct->second) == 0) {
+			keycode = kct->first;
 			break;
 		}
 		kct++;
@@ -7788,9 +7781,9 @@ Key find_keycode(const String &p_codestr) {
 const char *find_keycode_name(Key p_keycode) {
 	const _KeyCodeText *kct = &_keycodes[0];
 
-	while (kct->text) {
-		if (kct->code == p_keycode) {
-			return kct->text;
+	while (kct->second) {
+		if (kct->first == p_keycode) {
+			return kct->second;
 		}
 		kct++;
 	}
@@ -7802,7 +7795,7 @@ int keycode_get_count() {
 	const _KeyCodeText *kct = &_keycodes[0];
 
 	int count = 0;
-	while (kct->text) {
+	while (kct->second) {
 		count++;
 		kct++;
 	}
@@ -7810,11 +7803,11 @@ int keycode_get_count() {
 }
 
 int keycode_get_value_by_index(int p_index) {
-	return (int)_keycodes[p_index].code;
+	return (int)_keycodes[p_index].first;
 }
 
 const char *keycode_get_name_by_index(int p_index) {
-	return _keycodes[p_index].text;
+	return _keycodes[p_index].second;
 }
 
 char32_t fix_unicode(char32_t p_char) {
@@ -55894,11 +55887,7 @@ PluralRules* PluralRules::parse(const String& p_rules)
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-struct _character_accent_pair
-{
-	const char32_t character;
-	const char32_t* accented_character;
-};
+using _character_accent_pair = Pair<char32_t, const char32_t*>;
 
 static _character_accent_pair _character_to_accented[] = {
 	{'A', U"Å"},
@@ -56056,8 +56045,8 @@ const char32_t* TranslationDomain::_get_accented_version(char32_t p_character) c
 	}
 
 	for (unsigned int i = 0; i < std_size(_character_to_accented); i++) {
-		if (_character_to_accented[i].character == p_character) {
-			return _character_to_accented[i].accented_character;
+		if (_character_to_accented[i].first == p_character) {
+			return _character_to_accented[i].second;
 		}
 	}
 

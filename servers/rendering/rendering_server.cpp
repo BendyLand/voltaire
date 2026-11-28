@@ -22256,25 +22256,7 @@ void GI::VoxelGIInstance::free_resources()
 		mipmaps.clear();
 	}
 
-	for (int i = 0; i < dynamic_maps.size(); i++) {
-		RD::free_rid(dynamic_maps[i].texture);
-		RD::free_rid(dynamic_maps[i].depth);
 
-		// these only exist on the first level...
-		if (dynamic_maps[i].fb_depth.is_valid()) {
-			RD::free_rid(dynamic_maps[i].fb_depth);
-		}
-		if (dynamic_maps[i].albedo.is_valid()) {
-			RD::free_rid(dynamic_maps[i].albedo);
-		}
-		if (dynamic_maps[i].normal.is_valid()) {
-			RD::free_rid(dynamic_maps[i].normal);
-		}
-		if (dynamic_maps[i].orm.is_valid()) {
-			RD::free_rid(dynamic_maps[i].orm);
-		}
-	}
-	dynamic_maps.clear();
 }
 
 void GI::VoxelGIInstance::debug(RD::DrawListID p_draw_list, RID p_framebuffer,
@@ -26009,16 +25991,16 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(
 		}
 		else {
 			// Set framebuffers.
-			buffers.secondary_fb = rb->weight_buffers[1].fb;
-			buffers.half_fb[0] = rb->weight_buffers[2].fb;
-			buffers.half_fb[1] = rb->weight_buffers[3].fb;
-			buffers.weight_texture[0] = rb->weight_buffers[0].weight;
-			buffers.weight_texture[1] = rb->weight_buffers[1].weight;
-			buffers.weight_texture[2] = rb->weight_buffers[2].weight;
-			buffers.weight_texture[3] = rb->weight_buffers[3].weight;
+			buffers.secondary_fb = rb->weight_buffers[1].second;
+			buffers.half_fb[0] = rb->weight_buffers[2].second;
+			buffers.half_fb[1] = rb->weight_buffers[3].second;
+			buffers.weight_texture[0] = rb->weight_buffers[0].first;
+			buffers.weight_texture[1] = rb->weight_buffers[1].first;
+			buffers.weight_texture[2] = rb->weight_buffers[2].first;
+			buffers.weight_texture[3] = rb->weight_buffers[3].first;
 
 			// Set weight buffers.
-			buffers.base_weight_fb = rb->weight_buffers[0].fb;
+			buffers.base_weight_fb = rb->weight_buffers[0].second;
 
 			for (uint32_t i = 0; i < rb->get_view_count(); i++) {
 				buffers.base_texture = use_upscaled_texture ? rb->get_upscaled_texture(i)
@@ -29538,12 +29520,12 @@ int32_t RendererRD::MaterialStorage::_global_shader_uniform_allocate(uint32_t p_
 {
 	int32_t idx = 0;
 	while (idx + p_elements <= global_shader_uniforms.buffer_size) {
-		if (global_shader_uniforms.buffer_usage[idx].elements == 0) {
+		if (global_shader_uniforms.buffer_usage[idx] == 0) {
 			bool valid = true;
 			for (uint32_t i = 1; i < p_elements; i++) {
-				if (global_shader_uniforms.buffer_usage[idx + i].elements > 0) {
+				if (global_shader_uniforms.buffer_usage[idx + i] > 0) {
 					valid = false;
-					idx += i + global_shader_uniforms.buffer_usage[idx + i].elements;
+					idx += i + global_shader_uniforms.buffer_usage[idx + i];
 					break;
 				}
 			}
@@ -29555,7 +29537,7 @@ int32_t RendererRD::MaterialStorage::_global_shader_uniform_allocate(uint32_t p_
 			return idx;
 		}
 		else {
-			idx += global_shader_uniforms.buffer_usage[idx].elements;
+			idx += global_shader_uniforms.buffer_usage[idx];
 		}
 	}
 
@@ -29587,7 +29569,7 @@ void RendererRD::MaterialStorage::global_shader_parameter_remove(const String& p
 	const GlobalShaderUniforms::Variable& gv = global_shader_uniforms.variables[p_name];
 
 	if (gv.buffer_index >= 0) {
-		global_shader_uniforms.buffer_usage[gv.buffer_index].elements = 0;
+		global_shader_uniforms.buffer_usage[gv.buffer_index] = 0;
 		global_shader_uniforms.must_update_buffer_materials = true;
 	}
 	else {
@@ -29652,7 +29634,7 @@ int32_t RendererRD::MaterialStorage::global_shader_parameters_instance_allocate(
 	ERR_FAIL_COND_V_MSG(pos < 0, -1,
 		"Too many instances using shader instance variables. Increase buffer size in Project "
 		"Settings.");
-	global_shader_uniforms.buffer_usage[pos].elements =
+	global_shader_uniforms.buffer_usage[pos] =
 		ShaderLanguage::MAX_INSTANCE_UNIFORM_INDICES;
 	return pos;
 }
@@ -29662,7 +29644,7 @@ void RendererRD::MaterialStorage::global_shader_parameters_instance_free(RID p_i
 	ERR_FAIL_COND(!global_shader_uniforms.instance_buffer_pos.has(p_instance));
 	int32_t pos = global_shader_uniforms.instance_buffer_pos[p_instance];
 	if (pos >= 0) {
-		global_shader_uniforms.buffer_usage[pos].elements = 0;
+		global_shader_uniforms.buffer_usage[pos] = 0;
 	}
 	global_shader_uniforms.instance_buffer_pos.erase(p_instance);
 }
@@ -30359,7 +30341,8 @@ void RendererRD::MaterialStorage::initialize()
 	memset(global_shader_uniforms.buffer_values, 0,
 		sizeof(GlobalShaderUniforms::Value) * global_shader_uniforms.buffer_size);
 	global_shader_uniforms.buffer_usage =
-		memnew_arr(GlobalShaderUniforms::ValueUsage, global_shader_uniforms.buffer_size);
+		memnew_arr(uint32_t, global_shader_uniforms.buffer_size);
+	memset(global_shader_uniforms.buffer_usage, 0, sizeof(uint32_t) * global_shader_uniforms.buffer_size);
 	global_shader_uniforms.buffer_dirty_regions = memnew_arr(bool,
 		1 + (global_shader_uniforms.buffer_size / GlobalShaderUniforms::BUFFER_DIRTY_REGION_SIZE));
 	memset(global_shader_uniforms.buffer_dirty_regions, 0,
@@ -34324,10 +34307,7 @@ RID RenderingDevice::uniform_set_create(
 				}
 
 #ifdef DEBUG_ENABLED
-				UniformSet::AttachableTexture at;
-				at.bind = u.binding;
-				at.texture = texture_rid;
-				uniform_set.attachable_textures.push_back(at);
+				uniform_set.attachable_textures.push_back(UniformSet::AttachableTexture(u.binding, texture_rid));
 #endif
 			}
 		} break;
@@ -34348,10 +34328,7 @@ RID RenderingDevice::uniform_set_create(
 				}
 
 #ifdef DEBUG_ENABLED
-				UniformSet::AttachableTexture at;
-				at.bind = u.binding;
-				at.texture = texture_rid;
-				uniform_set.attachable_textures.push_back(at);
+				uniform_set.attachable_textures.push_back(UniformSet::AttachableTexture(u.binding, texture_rid));
 #endif
 			}
 		} break;
@@ -34466,9 +34443,9 @@ RID RenderingDevice::uniform_set_create(
 void RenderingDevice::_uniform_set_update_shared(UniformSet* p_uniform_set)
 {
 	for (UniformSet::SharedTexture shared : p_uniform_set->shared_textures_to_update) {
-		Texture* texture = data->texture_owner.get_or_null(shared.texture);
+		Texture* texture = data->texture_owner.get_or_null(shared.second);
 		ERR_CONTINUE(texture == nullptr);
-		_texture_update_shared_fallback(shared.texture, texture, shared.writing);
+		_texture_update_shared_fallback(shared.second, texture, shared.first);
 	}
 }
 
@@ -34879,10 +34856,10 @@ void RenderingDevice::draw_list_bind_uniform_set(
 		const RID* bound_ptr = data->draw_list_bound_textures.ptr();
 		for (uint32_t i = 0; i < attachable_count; i++) {
 			for (uint32_t j = 0; j < bound_count; j++) {
-				ERR_FAIL_COND_MSG(attachable_ptr[i].texture == bound_ptr[j],
+				ERR_FAIL_COND_MSG(attachable_ptr[i].second == bound_ptr[j],
 					"Attempted to use the same texture in framebuffer attachment and a uniform "
 					"(set: " +
-						itos(p_index) + ", binding: " + itos(attachable_ptr[i].bind) +
+						itos(p_index) + ", binding: " + itos(attachable_ptr[i].first) +
 						"), this is not allowed.");
 			}
 		}
@@ -41526,8 +41503,8 @@ int32_t RenderingDeviceGraph::_add_to_command_list(int32_t p_command_index, int3
 	command_list_nodes.resize(next_index + 1);
 
 	RecordedCommandListNode& new_node = command_list_nodes[next_index];
-	new_node.command_index = p_command_index;
-	new_node.next_list_index = p_list_index;
+	new_node.first = p_command_index;
+	new_node.second = p_list_index;
 	return next_index;
 }
 
@@ -43551,10 +43528,10 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers,
 			while (adjacency_list_index >= 0) {
 				const RecordedCommandListNode& command_list_node =
 					command_list_nodes[adjacency_list_index];
-				DEV_ASSERT((command_list_node.command_index != int32_t(i)) &&
+				DEV_ASSERT((command_list_node.first != int32_t(i)) &&
 						   "Command can't have itself as a dependency.");
-				command_degrees[command_list_node.command_index] += 1;
-				adjacency_list_index = command_list_node.next_list_index;
+				command_degrees[command_list_node.first] += 1;
+				adjacency_list_index = command_list_node.second;
 			}
 		}
 
@@ -43584,14 +43561,14 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers,
 			while (adjacency_list_index >= 0) {
 				const RecordedCommandListNode& command_list_node =
 					command_list_nodes[adjacency_list_index];
-				uint32_t& command_degree = command_degrees[command_list_node.command_index];
+				uint32_t& command_degree = command_degrees[command_list_node.first];
 				DEV_ASSERT(command_degree > 0);
 				command_degree--;
 				if (command_degree == 0) {
-					command_stack.push_back(command_list_node.command_index);
+					command_stack.push_back(command_list_node.first);
 				}
 
-				adjacency_list_index = command_list_node.next_list_index;
+				adjacency_list_index = command_list_node.second;
 			}
 		}
 
@@ -43633,12 +43610,12 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers,
 				const RecordedCommandListNode& command_list_node =
 					command_list_nodes[adjacency_list_index];
 				uint32_t& adjacent_command_level =
-					commands_sorted[command_list_node.command_index].level;
+					commands_sorted[command_list_node.first].level;
 				if (adjacent_command_level < next_command_level) {
 					adjacent_command_level = next_command_level;
 				}
 
-				adjacency_list_index = command_list_node.next_list_index;
+				adjacency_list_index = command_list_node.second;
 			}
 
 			commands_sorted[sorted_command_index].index = sorted_command_index;
@@ -44331,9 +44308,9 @@ void RenderingDeviceGraph::_add_command_to_graph(ResourceTracker** p_resource_tr
 			int32_t read_full_command_list_index = search_tracker->read_full_command_list_index;
 			while (read_full_command_list_index >= 0) {
 				int32_t read_full_command_index =
-					command_list_nodes[read_full_command_list_index].command_index;
+					command_list_nodes[read_full_command_list_index].first;
 				int32_t read_full_next_index =
-					command_list_nodes[read_full_command_list_index].next_list_index;
+					command_list_nodes[read_full_command_list_index].second;
 				if (read_full_command_index == p_command_index) {
 					if (!resource_has_parent) {
 						ERR_FAIL_MSG("Command can't have itself as a dependency.");
@@ -48452,9 +48429,9 @@ const ShaderLanguage::BuiltinFuncOutArgs ShaderLanguage::builtin_func_out_args[]
 const ShaderLanguage::BuiltinFuncConstArgs ShaderLanguage::builtin_func_const_args[] = {
 	{"textureGather", 2, 0, 3}, {nullptr, 0, 0, 0}};
 
-const ShaderLanguage::BuiltinEntry ShaderLanguage::frag_only_func_defs[] = {{"dFdx"},
-	{"dFdxCoarse"}, {"dFdxFine"}, {"dFdy"}, {"dFdyCoarse"}, {"dFdyFine"}, {"fwidth"},
-	{"fwidthCoarse"}, {"fwidthFine"}, {"textureQueryLod"}, {nullptr}};
+const char* const ShaderLanguage::frag_only_func_defs[] = {"dFdx",
+	"dFdxCoarse", "dFdxFine", "dFdy", "dFdyCoarse", "dFdyFine", "fwidth",
+	"fwidthCoarse", "fwidthFine", "textureQueryLod", nullptr};
 
 bool ShaderLanguage::is_const_suffix_lut_initialized = false;
 
@@ -49675,8 +49652,8 @@ bool ShaderLanguage::_check_restricted_func(
 {
 	int idx = 0;
 
-	while (frag_only_func_defs[idx].name) {
-		if (String(frag_only_func_defs[idx].name) == p_name) {
+	while (frag_only_func_defs[idx]) {
+		if (String(frag_only_func_defs[idx]) == p_name) {
 			if (is_supported_frag_only_funcs) {
 				if (p_current_function == "vertex" && stages->has(p_current_function)) {
 					return true;
@@ -50416,7 +50393,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 			_get_completable_identifier(p_block, COMPLETION_IDENTIFIER, identifier);
 
 			if (shader->structs.has(identifier)) {
-				pstruct = shader->structs[identifier].shader_struct;
+				pstruct = shader->structs[identifier].second;
 				struct_init = true;
 			}
 
@@ -50624,8 +50601,8 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 
 						if (!is_builtin) {
 							int idx = 0;
-							while (frag_only_func_defs[idx].name) {
-								if (frag_only_func_defs[idx].name == name) {
+							while (frag_only_func_defs[idx]) {
+								if (frag_only_func_defs[idx] == name) {
 									// If a built-in function not found for the current shader type,
 									// then it shouldn't be parsed further.
 									if (!is_supported_frag_only_funcs) {
@@ -51287,7 +51264,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 					ok = false;
 					String member_name = String(ident.ptr());
 					if (shader->structs.has(st)) {
-						StructNode* n = shader->structs[st].shader_struct;
+						StructNode* n = shader->structs[st].second;
 						for (const MemberNode* E : n->members) {
 							if (String(E->name) == member_name) {
 								member_type = E->datatype;
@@ -53948,9 +53925,9 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 #endif // DEBUG_ENABLED
 			tk = _get_token();
 			if (tk.type == TK_IDENTIFIER) {
-				st.name = tk.text;
-				if (shader->constants.has(st.name) || shader->structs.has(st.name)) {
-					_set_redefinition_error(String(st.name));
+				st.first = tk.text;
+				if (shader->constants.has(st.first) || shader->structs.has(st.first)) {
+					_set_redefinition_error(String(st.first));
 					return ERR_PARSE_ERROR;
 				}
 				tk = _get_token();
@@ -53965,7 +53942,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 			}
 
 			StructNode* st_node = alloc_node(Node::NODE_TYPE_STRUCT);
-			st.shader_struct = st_node;
+			st.second = st_node;
 
 			int member_count = 0;
 			HashSet<String> member_names;
@@ -54113,11 +54090,11 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 			keyword_completion_context = CF_GLOBAL_SPACE;
 #endif // DEBUG_ENABLED
 
-			shader->structs[st.name] = st;
+			shader->structs[st.first] = st;
 			shader->vstructs.push_back(st); // struct's order is important!
 #ifdef DEBUG_ENABLED
 			if (check_warnings && HAS_WARNING(ShaderWarning::UNUSED_STRUCT_FLAG)) {
-				used_structs.insert(st.name, Usage(tk_line));
+				used_structs.insert(st.first, Usage(tk_line));
 			}
 #endif // DEBUG_ENABLED
 		} break;
@@ -56806,11 +56783,11 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		// structs
 
 		for (int i = 0; i < pnode->vstructs.size(); i++) {
-			SL::StructNode* st = pnode->vstructs[i].shader_struct;
+			SL::StructNode* st = pnode->vstructs[i].second;
 			String struct_code;
 
 			struct_code += "struct ";
-			struct_code += _mkid(pnode->vstructs[i].name);
+			struct_code += _mkid(pnode->vstructs[i].first);
 			struct_code += " ";
 			struct_code += "{\n";
 			for (SL::MemberNode* m : st->members) {
@@ -66702,6 +66679,7 @@ RID RendererRD::LightStorage::reflection_probe_instance_create(RID p_probe)
 {
 	ReflectionProbeInstance rpi;
 	rpi.probe = p_probe;
+	rpi.processing_layer = 1;
 	rpi.forward_id = ForwardIDStorage::allocate_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE);
 
 	return reflection_probe_instance_owner.make_rid(rpi);
@@ -72150,9 +72128,9 @@ void RenderSceneBuffersRD::cleanup()
 
 	// Clear weight_buffer / blur textures.
 	for (WeightBuffers& weight_buffer : weight_buffers) {
-		if (weight_buffer.weight.is_valid()) {
-			RD::free_rid(weight_buffer.weight);
-			weight_buffer.weight = RID();
+		if (weight_buffer.first.is_valid()) {
+			RD::free_rid(weight_buffer.first);
+			weight_buffer.first = RID();
 		}
 	}
 
@@ -72528,15 +72506,15 @@ void RenderSceneBuffersRD::allocate_blur_textures()
 			}
 
 			// create weight texture
-			weight_buffers[i].weight = RD::texture_create(tf, RDD::TextureView());
+			weight_buffers[i].first = RD::texture_create(tf, RDD::TextureView());
 
 			// create frame buffer
 			Vector<RID> fb;
 			if (i != 0) {
 				fb.push_back(texture);
 			}
-			fb.push_back(weight_buffers[i].weight);
-			weight_buffers[i].fb = RD::framebuffer_create(fb);
+			fb.push_back(weight_buffers[i].first);
+			weight_buffers[i].second = RD::framebuffer_create(fb);
 
 			if (i == 1) {
 				// next 2 are half size
@@ -77243,7 +77221,7 @@ void RenderForwardClustered::_update_render_base_uniform_set()
 		}
 
 		{ // Lookup-table for Area Lights - Linearly transformed cosines (LTC)
-			if (data->ltc.lut1_texture.is_null() || data->ltc.lut2_texture.is_null()) {
+			if (data->ltc.first.is_null() || data->ltc.second.is_null()) {
 				Ref<Image> lut1_image;
 				int dimensions = LTC_LUT_DIMENSIONS;
 				int lut1_bytes = 4 * dimensions * dimensions;
@@ -77256,7 +77234,7 @@ void RenderForwardClustered::_update_render_base_uniform_set()
 				lut1_image = Image::create_from_data(
 					dimensions, dimensions, false, Image::FORMAT_RGBAF, lut1_data);
 
-				data->ltc.lut1_texture = Renderer::texture_2d_create(lut1_image);
+				data->ltc.first = Renderer::texture_2d_create(lut1_image);
 
 				int lut2_bytes = 4 * dimensions * dimensions;
 				size_t lut2_size = lut2_bytes * 4;
@@ -77269,7 +77247,7 @@ void RenderForwardClustered::_update_render_base_uniform_set()
 				lut2_image = Image::create_from_data(
 					dimensions, dimensions, false, Image::FORMAT_RGBAF, lut2_data);
 
-				data->ltc.lut2_texture = Renderer::texture_2d_create(lut2_image);
+				data->ltc.second = Renderer::texture_2d_create(lut2_image);
 			}
 		}
 
@@ -77280,7 +77258,7 @@ void RenderForwardClustered::_update_render_base_uniform_set()
 			u.append_id(RendererRD::MaterialStorage::sampler_rd_get_default(
 				RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
 			u.append_id(RendererRD::TextureStorage::texture_get_rd_texture(
-				data->ltc.lut1_texture));
+				data->ltc.first));
 			uniforms.push_back(u);
 		}
 
@@ -77291,7 +77269,7 @@ void RenderForwardClustered::_update_render_base_uniform_set()
 			u.append_id(RendererRD::MaterialStorage::sampler_rd_get_default(
 				RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
 			u.append_id(RendererRD::TextureStorage::texture_get_rd_texture(
-				data->ltc.lut2_texture));
+				data->ltc.second));
 			uniforms.push_back(u);
 		}
 		{
@@ -79462,11 +79440,11 @@ void RenderForwardClustered::finalize()
 	RD::free_rid(data->dfg_lut_texture);
 	data->dfg_lut_shader.version_free(data->dfg_lut_shader_version);
 
-	if (data->ltc.lut1_texture.is_valid()) {
-		Renderer::free_rid(data->ltc.lut1_texture);
+	if (data->ltc.first.is_valid()) {
+		Renderer::free_rid(data->ltc.first);
 	}
-	if (data->ltc.lut2_texture.is_valid()) {
-		Renderer::free_rid(data->ltc.lut2_texture);
+	if (data->ltc.second.is_valid()) {
+		Renderer::free_rid(data->ltc.second);
 	}
 
 	{
@@ -81862,7 +81840,7 @@ void RenderForwardMobile::_update_render_base_uniform_set()
 		}
 
 		{ // Lookup-table for Area Lights - Linearly transformed cosines (LTC)
-			if (data->ltc.lut1_texture.is_null() || data->ltc.lut2_texture.is_null()) {
+			if (data->ltc.first.is_null() || data->ltc.second.is_null()) {
 				Ref<Image> lut1_image;
 				int dimensions = LTC_LUT_DIMENSIONS;
 				int lut1_bytes = 4 * dimensions * dimensions;
@@ -81875,7 +81853,7 @@ void RenderForwardMobile::_update_render_base_uniform_set()
 				lut1_image = Image::create_from_data(
 					dimensions, dimensions, false, Image::FORMAT_RGBAF, lut1_data);
 
-				data->ltc.lut1_texture = Renderer::texture_2d_create(lut1_image);
+				data->ltc.first = Renderer::texture_2d_create(lut1_image);
 
 				int lut2_bytes = 4 * dimensions * dimensions;
 				size_t lut2_size = lut2_bytes * 4;
@@ -81888,7 +81866,7 @@ void RenderForwardMobile::_update_render_base_uniform_set()
 				lut2_image = Image::create_from_data(
 					dimensions, dimensions, false, Image::FORMAT_RGBAF, lut2_data);
 
-				data->ltc.lut2_texture = Renderer::texture_2d_create(lut2_image);
+				data->ltc.second = Renderer::texture_2d_create(lut2_image);
 			}
 		}
 
@@ -81899,7 +81877,7 @@ void RenderForwardMobile::_update_render_base_uniform_set()
 			u.append_id(RendererRD::MaterialStorage::sampler_rd_get_default(
 				RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
 			u.append_id(RendererRD::TextureStorage::texture_get_rd_texture(
-				data->ltc.lut1_texture));
+				data->ltc.first));
 			uniforms.push_back(u);
 		}
 
@@ -81910,7 +81888,7 @@ void RenderForwardMobile::_update_render_base_uniform_set()
 			u.append_id(RendererRD::MaterialStorage::sampler_rd_get_default(
 				RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
 			u.append_id(RendererRD::TextureStorage::texture_get_rd_texture(
-				data->ltc.lut2_texture));
+				data->ltc.second));
 			uniforms.push_back(u);
 		}
 
@@ -83361,11 +83339,11 @@ void RenderForwardMobile::finalize()
 	RendererRD::ForwardIDStorage::reset();
 	RendererLightStorage::directional_shadow_atlas_set_size(0);
 
-	if (data->ltc.lut1_texture.is_valid()) {
-		Renderer::free_rid(data->ltc.lut1_texture);
+	if (data->ltc.first.is_valid()) {
+		Renderer::free_rid(data->ltc.first);
 	}
-	if (data->ltc.lut2_texture.is_valid()) {
-		Renderer::free_rid(data->ltc.lut2_texture);
+	if (data->ltc.second.is_valid()) {
+		Renderer::free_rid(data->ltc.second);
 	}
 
 	{

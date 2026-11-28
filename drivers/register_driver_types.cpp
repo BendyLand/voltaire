@@ -9919,14 +9919,14 @@ void DirAccessWindows::_update_drives() {
 			Char16String cs = path.utf16();
 			UINT type = GetDriveTypeW((LPCWSTR)cs.get_data());
 			if (type == DRIVE_REMOTE) {
-				drives.push_back(DriveInfo{ drive, "<network>" });
+				drives.push_back(DriveInfo(drive, "<network>"));
 				continue;
 			}
 			char16_t wlabel[4096];
 			if (GetVolumeInformationW((LPCWSTR)cs.get_data(), (LPWSTR)wlabel, 4096, nullptr, nullptr, nullptr, nullptr, 0)) {
 				label = String::utf16(wlabel);
 			}
-			drives.push_back(DriveInfo{ drive, label });
+			drives.push_back(DriveInfo(drive, label));
 		}
 	}
 }
@@ -9945,7 +9945,7 @@ String DirAccessWindows::get_drive_label(int p_drive) {
 	if (p_drive < 0 || p_drive >= (int)drives.size()) {
 		return String();
 	}
-	return drives[p_drive].label;
+	return drives[p_drive].second;
 }
 
 String DirAccessWindows::get_drive(int p_drive) {
@@ -9955,7 +9955,7 @@ String DirAccessWindows::get_drive(int p_drive) {
 	if (p_drive < 0 || p_drive >= (int)drives.size()) {
 		return String();
 	}
-	return drives[p_drive].path;
+	return drives[p_drive].first;
 }
 
 Error DirAccessWindows::change_dir(String p_dir) {
@@ -25884,9 +25884,9 @@ Error RenderingContextDriverVulkan::_initialize_devices()
 			physical_devices[i], &queue_family_properties_count, nullptr);
 
 		if (queue_family_properties_count > 0) {
-			device_queue_families[i].properties.resize(queue_family_properties_count);
+			device_queue_families[i].resize(queue_family_properties_count);
 			vkGetPhysicalDeviceQueueFamilyProperties(physical_devices[i],
-				&queue_family_properties_count, device_queue_families[i].properties.ptr());
+				&queue_family_properties_count, device_queue_families[i].ptr());
 		}
 	}
 
@@ -25975,8 +25975,8 @@ bool RenderingContextDriverVulkan::device_supports_present(
 	// surface.
 	const VkPhysicalDevice physical_device = physical_devices[p_device_index];
 	const DeviceQueueFamilies& queue_families = device_queue_families[p_device_index];
-	for (uint32_t i = 0; i < queue_families.properties.size(); i++) {
-		if ((queue_families.properties[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
+	for (uint32_t i = 0; i < queue_families.size(); i++) {
+		if ((queue_families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
 			queue_family_supports_present(physical_device, i, p_surface)) {
 			return true;
 		}
@@ -26148,7 +26148,7 @@ VkPhysicalDevice RenderingContextDriverVulkan::physical_device_get(uint32_t p_de
 uint32_t RenderingContextDriverVulkan::queue_family_get_count(uint32_t p_device_index) const
 {
 	DEV_ASSERT(p_device_index < physical_devices.size());
-	return device_queue_families[p_device_index].properties.size();
+	return device_queue_families[p_device_index].size();
 }
 
 VkQueueFamilyProperties RenderingContextDriverVulkan::queue_family_get(
@@ -26156,7 +26156,7 @@ VkQueueFamilyProperties RenderingContextDriverVulkan::queue_family_get(
 {
 	DEV_ASSERT(p_device_index < physical_devices.size());
 	DEV_ASSERT(p_queue_family_index < queue_family_get_count(p_device_index));
-	return device_queue_families[p_device_index].properties[p_queue_family_index];
+	return device_queue_families[p_device_index][p_queue_family_index];
 }
 
 bool RenderingContextDriverVulkan::queue_family_supports_present(
@@ -35863,12 +35863,12 @@ int32_t GLES3::MaterialStorage::_global_shader_uniform_allocate(uint32_t p_eleme
 {
 	int32_t idx = 0;
 	while (idx + p_elements <= global_shader_uniforms.buffer_size) {
-		if (global_shader_uniforms.buffer_usage[idx].elements == 0) {
+		if (global_shader_uniforms.buffer_usage[idx] == 0) {
 			bool valid = true;
 			for (uint32_t i = 1; i < p_elements; i++) {
-				if (global_shader_uniforms.buffer_usage[idx + i].elements > 0) {
+				if (global_shader_uniforms.buffer_usage[idx + i] > 0) {
 					valid = false;
-					idx += i + global_shader_uniforms.buffer_usage[idx + i].elements;
+					idx += i + global_shader_uniforms.buffer_usage[idx + i];
 					break;
 				}
 			}
@@ -35880,7 +35880,7 @@ int32_t GLES3::MaterialStorage::_global_shader_uniform_allocate(uint32_t p_eleme
 			return idx;
 		}
 		else {
-			idx += global_shader_uniforms.buffer_usage[idx].elements;
+			idx += global_shader_uniforms.buffer_usage[idx];
 		}
 	}
 
@@ -35912,7 +35912,7 @@ void GLES3::MaterialStorage::global_shader_parameter_remove(const String& p_name
 	GlobalShaderUniforms::Variable& gv = global_shader_uniforms.variables[p_name];
 
 	if (gv.buffer_index >= 0) {
-		global_shader_uniforms.buffer_usage[gv.buffer_index].elements = 0;
+		global_shader_uniforms.buffer_usage[gv.buffer_index] = 0;
 		global_shader_uniforms.must_update_buffer_materials = true;
 	}
 	else {
@@ -35977,7 +35977,7 @@ int32_t GLES3::MaterialStorage::global_shader_parameters_instance_allocate(RID p
 				"rendering/limits/global_shader_variables/buffer_size in the Project Settings. "
 				"Maximum items supported by this hardware is: %d.",
 			Config::max_uniform_buffer_size / sizeof(GlobalShaderUniforms::Value)));
-	global_shader_uniforms.buffer_usage[pos].elements =
+	global_shader_uniforms.buffer_usage[pos] =
 		ShaderLanguage::MAX_INSTANCE_UNIFORM_INDICES;
 	return pos;
 }
@@ -35987,7 +35987,7 @@ void GLES3::MaterialStorage::global_shader_parameters_instance_free(RID p_instan
 	ERR_FAIL_COND(!global_shader_uniforms.instance_buffer_pos.has(p_instance));
 	int32_t pos = global_shader_uniforms.instance_buffer_pos[p_instance];
 	if (pos >= 0) {
-		global_shader_uniforms.buffer_usage[pos].elements = 0;
+		global_shader_uniforms.buffer_usage[pos] = 0;
 	}
 	global_shader_uniforms.instance_buffer_pos.erase(p_instance);
 }
@@ -37253,7 +37253,8 @@ void GLES3::MaterialStorage::initialize()
 	memset(global_shader_uniforms.buffer_values, 0,
 		sizeof(GlobalShaderUniforms::Value) * global_shader_uniforms.buffer_size);
 	global_shader_uniforms.buffer_usage =
-		memnew_arr(GlobalShaderUniforms::ValueUsage, global_shader_uniforms.buffer_size);
+		memnew_arr(uint32_t, global_shader_uniforms.buffer_size);
+	memset(global_shader_uniforms.buffer_usage, 0, sizeof(uint32_t) * global_shader_uniforms.buffer_size);
 	global_shader_uniforms.buffer_dirty_regions = memnew_arr(bool,
 		1 + (global_shader_uniforms.buffer_size / GlobalShaderUniforms::BUFFER_DIRTY_REGION_SIZE));
 	memset(global_shader_uniforms.buffer_dirty_regions, 0,
@@ -38132,12 +38133,12 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 			s->blend_shapes = memnew_arr(Mesh::Surface::BlendShape, mesh->blend_shape_count);
 
 			for (uint32_t i = 0; i < mesh->blend_shape_count; i++) {
-				glGenVertexArrays(1, &s->blend_shapes[i].vertex_array);
-				glBindVertexArray(s->blend_shapes[i].vertex_array);
-				glGenBuffers(1, &s->blend_shapes[i].vertex_buffer);
-				glBindBuffer(GL_ARRAY_BUFFER, s->blend_shapes[i].vertex_buffer);
+				glGenVertexArrays(1, &s->blend_shapes[i].second);
+				glBindVertexArray(s->blend_shapes[i].second);
+				glGenBuffers(1, &s->blend_shapes[i].first);
+				glBindBuffer(GL_ARRAY_BUFFER, s->blend_shapes[i].first);
 				GLES3::Utilities::buffer_allocate_data(GL_ARRAY_BUFFER,
-					s->blend_shapes[i].vertex_buffer, size,
+					s->blend_shapes[i].first, size,
 					new_surface.blend_shape_data.ptr() + i * size,
 					(s->format & RSE::ARRAY_FLAG_USE_DYNAMIC_UPDATE) ? GL_DYNAMIC_DRAW
 																	 : GL_STATIC_DRAW,
@@ -38250,13 +38251,13 @@ void MeshStorage::_mesh_surface_clear(Mesh* mesh, int p_surface)
 
 	if (mesh->blend_shape_count) {
 		for (uint32_t j = 0; j < mesh->blend_shape_count; j++) {
-			if (s.blend_shapes[j].vertex_buffer != 0) {
-				GLES3::Utilities::buffer_free_data(s.blend_shapes[j].vertex_buffer);
-				s.blend_shapes[j].vertex_buffer = 0;
+			if (s.blend_shapes[j].first != 0) {
+				GLES3::Utilities::buffer_free_data(s.blend_shapes[j].first);
+				s.blend_shapes[j].first = 0;
 			}
-			if (s.blend_shapes[j].vertex_array != 0) {
-				glDeleteVertexArrays(1, &s.blend_shapes[j].vertex_array);
-				s.blend_shapes[j].vertex_array = 0;
+			if (s.blend_shapes[j].second != 0) {
+				glDeleteVertexArrays(1, &s.blend_shapes[j].second);
+				s.blend_shapes[j].second = 0;
 			}
 		}
 		memdelete_arr(s.blend_shapes);
@@ -38434,7 +38435,7 @@ RenderingServerTypes::SurfaceData MeshStorage::mesh_get_surface(RID p_mesh, int 
 		sd.blend_shape_data = Vector<uint8_t>();
 		for (uint32_t i = 0; i < mesh->blend_shape_count; i++) {
 			sd.blend_shape_data.append_array(Utilities::buffer_get_data(
-				GL_ARRAY_BUFFER, s.blend_shapes[i].vertex_buffer, s.vertex_buffer_size));
+				GL_ARRAY_BUFFER, s.blend_shapes[i].first, s.vertex_buffer_size));
 		}
 	}
 
@@ -39334,7 +39335,7 @@ void MeshStorage::update_mesh_instances()
 
 					// Ensure the skeleton shader outputs to the correct (current) VBO.
 
-					glBindVertexArray(mi->mesh->surfaces[i]->blend_shapes[bs].vertex_array);
+					glBindVertexArray(mi->mesh->surfaces[i]->blend_shapes[bs].second);
 					_blend_shape_bind_mesh_instance_buffer(mi, i);
 					glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0,
 						mi->surfaces[i].blend_shape_vertex_buffers[1]);
@@ -39350,7 +39351,7 @@ void MeshStorage::update_mesh_instances()
 
 				float weight = mi->blend_weights[bs];
 
-				glBindVertexArray(mi->mesh->surfaces[i]->blend_shapes[bs].vertex_array);
+				glBindVertexArray(mi->mesh->surfaces[i]->blend_shapes[bs].second);
 				_blend_shape_bind_mesh_instance_buffer(mi, i);
 
 				specialization |= can_use_skeleton ? SkeletonShaderGLES3::USE_SKELETON : 0;

@@ -603,11 +603,7 @@ public:
 	};
 
 private:
-	struct GroupData
-	{
-		bool persistent = false;
-		SceneTreeGroup* group = nullptr;
-	};
+	using GroupData = Pair<bool, SceneTreeGroup*>;
 
 
 
@@ -984,11 +980,7 @@ public:
 	void remove_from_group(const String& p_identifier);
 	bool is_in_group(const String& p_identifier) const;
 
-	struct GroupInfo
-	{
-		String name;
-		bool persistent = false;
-	};
+	using GroupInfo = Pair<String, bool>;
 
 	void get_groups(List<GroupInfo>* p_groups) const;
 	int get_persistent_group_count() const;
@@ -1883,12 +1875,6 @@ public:
 		T value;
 	};
 
-	struct MethodKey
-	{
-		real_t transition = 1.0;
-		double time = 0.0; // Time in secs.
-		String method;
-	};
 
 	struct BezierKey
 	{
@@ -1926,7 +1912,6 @@ public:
 		LocalVector<TKey<Quaternion>> rotations;
 		LocalVector<TKey<Vector3>> scales;
 		LocalVector<TKey<float>> blend_shapes;
-		LocalVector<MethodKey> methods;
 		LocalVector<TKey<BezierKey>> bezier_values;
 		LocalVector<TKey<AudioKey>> audio_values;
 		LocalVector<TKey<String>> animation_values;
@@ -2012,11 +1997,7 @@ private:
 		COMPRESSION_BLEND_SHAPE_RANGE = 8
 	};
 
-	struct CompressionPage
-	{
-		Vector<uint8_t> data;
-		double time_offset;
-	};
+	using CompressionPage = Pair<Vector<uint8_t>, double>;
 
 	uint32_t compression_fps = 120;
 	LocalVector<CompressionPage> compression_pages;
@@ -2315,11 +2296,7 @@ public:
 protected:
 	bool is_read_only = false;
 
-	struct SkeletonProfileGroup
-	{
-		String group_name;
-		Ref<Texture2D> texture;
-	};
+	using SkeletonProfileGroup = Pair<String, Ref<Texture2D>>;
 
 	struct SkeletonProfileBone
 	{
@@ -2516,11 +2493,7 @@ public:
 		LocalVector<real_t>* track_weights = nullptr;
 	};
 
-	struct AnimationInstance
-	{
-		Ref<Animation> animation;
-		PlaybackInfo playback_info;
-	};
+	using AnimationInstance = Pair<Ref<Animation>, PlaybackInfo>;
 
 protected:
 	/* ---- Data lists ---- */
@@ -2815,13 +2788,8 @@ public:
 		ENDPOINT_END,
 	};
 
-	struct Input
-	{
-		String name;
-	};
-
 	bool closable = false;
-	LocalVector<Input> inputs;
+	LocalVector<String> inputs;
 	HashSet<NodePath> filter;
 	bool filter_enabled = false;
 
@@ -4813,28 +4781,6 @@ class SceneCacheInterface final : public RefCounted
 private:
 	MultiplayerAPI* multiplayer = nullptr;
 
-	// path sent caches
-	struct NodeCache
-	{
-		int cache_id = 0;
-		HashMap<int, int> recv_ids;			// peer id, remote cache id
-		HashMap<int, bool> confirmed_peers; // peer id, confirmed
-	};
-
-	struct RecvNode
-	{
-		NodePath path;
-	};
-
-	struct PeerInfo
-	{
-		HashMap<int, RecvNode> recv_nodes; // remote cache id, (ObjectID, NodePath)
-	};
-
-	HashMap<int, PeerInfo> peers_info;
-	int last_send_cache_id = 1;
-
-	NodeCache& _track(Node* p_node);
 
 public:
 	SceneCacheInterface(MultiplayerAPI* p_multiplayer) { multiplayer = p_multiplayer; }
@@ -8395,53 +8341,6 @@ private:
 
 	struct TextMeshState
 	{
-		struct ContourPoint
-		{
-			Vector2 point;
-			bool sharp = false;
-
-			ContourPoint() = default;
-			ContourPoint(const Vector2& p_pt, bool p_sharp) : point(p_pt), sharp(p_sharp) {}
-		};
-
-		struct ContourInfo
-		{
-			real_t length = 0.0;
-			bool ccw = true;
-
-			ContourInfo() = default;
-			ContourInfo(real_t p_len, bool p_ccw) : length(p_len), ccw(p_ccw) {}
-		};
-
-		struct GlyphMeshKey
-		{
-			uint64_t font_id = 0;
-			uint32_t gl_id = 0;
-
-			bool operator==(const GlyphMeshKey& p_b) const
-			{
-				return (font_id == p_b.font_id) && (gl_id == p_b.gl_id);
-			}
-
-			GlyphMeshKey(uint64_t p_font_id, uint32_t p_gl_id) :
-					font_id(p_font_id), gl_id(p_gl_id) {}
-
-			_FORCE_INLINE_ uint32_t hash() const
-			{
-				return hash_murmur3_buffer(this, sizeof(GlyphMeshKey));
-			}
-		};
-
-		struct GlyphMeshData
-		{
-			Vector<Vector2> triangles;
-			Vector<Vector<ContourPoint>> contours;
-			Vector<ContourInfo> contours_info;
-			Vector2 min_p = Vector2(Math::INF, Math::INF);
-			Vector2 max_p = Vector2(-Math::INF, -Math::INF);
-		};
-
-		mutable HashMap<GlyphMeshKey, GlyphMeshData> cache;
 
 		mutable RID text_rid;
 		mutable Vector<RID> lines_rid;
@@ -9316,20 +9215,12 @@ class PhysicsTestMotionResult2D;
 
 namespace PhysicsServer2D
 {
-	struct Data
-	{
-		GodotPhysicsServer2D* server = nullptr;
-	};
-
-	inline Data* data = nullptr;
+	inline GodotPhysicsServer2D* server = nullptr;
 
 	void initialize(bool p_using_threads = false);
 	void finalize();
-	_FORCE_INLINE_ bool is_initialized()
-	{
-		return data != nullptr && data->server != nullptr;
-	}
-	_FORCE_INLINE_ GodotPhysicsServer2D* get_driver() { return data ? data->server : nullptr; }
+	_FORCE_INLINE_ bool is_initialized() { return server != nullptr; }
+	_FORCE_INLINE_ GodotPhysicsServer2D* get_driver() { return server; }
 
 	RID world_boundary_shape_create();
 	RID separation_ray_shape_create();
@@ -9483,11 +9374,7 @@ public:
 	// Returns true to stop the query.
 	typedef bool (*QueryCallback)(void* p_userdata, GodotShape2D* p_convex);
 
-	struct ConvexPoint
-	{
-		Vector2 pos;
-		Vector2 normal; // normal to next segment
-	};
+	using ConvexPoint = Pair<Vector2, Vector2>;
 
 	struct ConcaveSegment
 	{
@@ -9642,16 +9529,16 @@ public:
 	}
 
 	_FORCE_INLINE_ int get_point_count() const { return convex_point_count; }
-	_FORCE_INLINE_ const Vector2& get_point(int p_idx) const { return convex_points[p_idx].pos; }
+	_FORCE_INLINE_ const Vector2& get_point(int p_idx) const { return convex_points[p_idx].first; }
 	_FORCE_INLINE_ const Vector2& get_convex_segment_normal(int p_idx) const
 	{
-		return convex_points[p_idx].normal;
+		return convex_points[p_idx].second;
 	}
 	_FORCE_INLINE_ Vector2 get_xformed_segment_normal(const Transform2D& p_xform, int p_idx) const
 	{
-		Vector2 a = convex_points[p_idx].pos;
+		Vector2 a = convex_points[p_idx].first;
 		p_idx++;
-		Vector2 b = convex_points[p_idx == convex_point_count ? 0 : p_idx].pos;
+		Vector2 b = convex_points[p_idx == convex_point_count ? 0 : p_idx].first;
 		return (p_xform.xform(b) - p_xform.xform(a)).normalized().orthogonal();
 	}
 
@@ -9730,9 +9617,9 @@ public:
 				return;
 			}
 
-			r_min = r_max = p_normal.dot(p_transform.xform(convex_points[0].pos));
+			r_min = r_max = p_normal.dot(p_transform.xform(convex_points[0].first));
 			for (int i = 1; i < convex_point_count; i++) {
-				real_t d = p_normal.dot(p_transform.xform(convex_points[i].pos));
+				real_t d = p_normal.dot(p_transform.xform(convex_points[i].first));
 				if (d > r_max) {
 					r_max = d;
 				}
@@ -15971,66 +15858,6 @@ public:
 
 class TileSet : public Resource
 {
-#ifndef DISABLE_DEPRECATED
-private:
-	struct CompatibilityShapeData
-	{
-		Vector2i autotile_coords;
-		bool one_way = false;
-		float one_way_margin = 0.0f;
-#ifndef PHYSICS_2D_DISABLED
-		Ref<Shape2D> shape;
-#endif // PHYSICS_2D_DISABLED
-		Transform2D transform;
-	};
-
-	struct CompatibilityTileData
-	{
-		String name;
-		Ref<Texture2D> texture;
-		Vector2 tex_offset;
-		Ref<Material> material;
-		Rect2 region;
-		int tile_mode = 0;
-		Color modulate = Color(1, 1, 1);
-
-		// Atlas or autotiles data
-		int autotile_bitmask_mode = 0;
-		Vector2 autotile_icon_coordinate;
-		Size2i autotile_tile_size = Size2i(16, 16);
-
-		int autotile_spacing = 0;
-		HashMap<Vector2i, int> autotile_bitmask_flags;
-		HashMap<Vector2i, Ref<OccluderPolygon2D>> autotile_occluder_map;
-#ifndef NAVIGATION_2D_DISABLED
-		HashMap<Vector2i, Ref<NavigationPolygon>> autotile_navpoly_map;
-#endif // NAVIGATION_2D_DISABLED
-		HashMap<Vector2i, int> autotile_priority_map;
-		HashMap<Vector2i, int> autotile_z_index_map;
-
-		Vector<CompatibilityShapeData> shapes;
-		Ref<OccluderPolygon2D> occluder;
-		Vector2 occluder_offset;
-#ifndef NAVIGATION_2D_DISABLED
-		Ref<NavigationPolygon> navigation;
-#endif // NAVIGATION_2D_DISABLED
-		Vector2 navigation_offset;
-		int z_index = 0;
-	};
-
-	enum CompatibilityTileMode
-	{
-		COMPATIBILITY_TILE_MODE_SINGLE_TILE = 0,
-		COMPATIBILITY_TILE_MODE_AUTO_TILE,
-		COMPATIBILITY_TILE_MODE_ATLAS_TILE,
-	};
-
-	HashMap<int, CompatibilityTileData*> compatibility_data;
-	HashMap<int, int> compatibility_tilemap_mapping_tile_modes;
-	HashMap<Vector2i, int> compatibility_size_count;
-
-	void _compatibility_conversion();
-#endif // DISABLE_DEPRECATED
 
 public:
 	static const int INVALID_SOURCE; // -1;
@@ -16133,11 +15960,7 @@ private:
 	// Rendering.
 	bool uv_clipping = false;
 
-	struct OcclusionLayer
-	{
-		uint32_t light_mask = 1;
-		bool sdf_collision = false;
-	};
+	using OcclusionLayer = Pair<uint32_t, bool>;
 
 	Vector<OcclusionLayer> occlusion_layers;
 
@@ -16159,17 +15982,8 @@ private:
 #endif // PHYSICS_2D_DISABLED
 
 	// Terrains
-	struct Terrain
-	{
-		String name;
-		Color color;
-	};
-
-	struct TerrainSet
-	{
-		TerrainMode mode = TERRAIN_MODE_MATCH_CORNERS_AND_SIDES;
-		Vector<Terrain> terrains;
-	};
+	using Terrain = Pair<String, Color>;
+	using TerrainSet = Pair<TerrainMode, Vector<Terrain>>;
 
 	Vector<TerrainSet> terrain_sets;
 
@@ -16183,12 +15997,7 @@ private:
 	void _update_terrains_cache();
 
 	// Navigation
-	struct NavigationLayer
-	{
-		uint32_t layers = 1;
-	};
-
-	Vector<NavigationLayer> navigation_layers;
+	Vector<uint32_t> navigation_layers;
 
 	HashMap<String, int> custom_data_layers_by_name;
 
@@ -16654,11 +16463,7 @@ public:
 class TileSetScenesCollectionSource : public TileSetSource
 {
 private:
-	struct SceneData
-	{
-		Ref<PackedScene> scene;
-		bool display_placeholder = false;
-	};
+	using SceneData = Pair<Ref<PackedScene>, bool>;
 
 	Vector<int> scenes_ids;
 	HashMap<int, SceneData> scenes;
@@ -16717,18 +16522,8 @@ private:
 	int z_index = 0;
 	int y_sort_origin = 0;
 
-	struct OcclusionLayerTileData
-	{
-		struct PolygonOccluderTileData
-		{
-			Ref<OccluderPolygon2D> occluder_polygon;
-			mutable HashMap<int, Ref<OccluderPolygon2D>> transformed_polygon_occluders;
-		};
-
-		Vector<PolygonOccluderTileData> polygons;
-	};
-
-	Vector<OcclusionLayerTileData> occluders;
+	using PolygonOccluderTileData = Pair<Ref<OccluderPolygon2D>, HashMap<int, Ref<OccluderPolygon2D>>>;
+	mutable Vector<Vector<PolygonOccluderTileData>> occluders;
 
 #ifndef PHYSICS_2D_DISABLED
 	// Physics
@@ -16961,7 +16756,6 @@ public:
 class DebugQuadrant;
 #endif // DEBUG_ENABLED
 class RenderingQuadrant;
-class PhysicsQuadrant;
 
 struct CellData
 {
@@ -16976,11 +16770,6 @@ struct CellData
 	SelfList<CellData> rendering_quadrant_list_element;
 	LocalVector<LocalVector<RID>> occluders;
 
-#ifndef PHYSICS_2D_DISABLED
-	// Physics.
-	Ref<PhysicsQuadrant> physics_quadrant;
-	SelfList<CellData> physics_quadrant_list_element;
-#endif // PHYSICS_2D_DISABLED
 
 	// Navigation.
 	LocalVector<RID> navigation_regions;
@@ -17009,9 +16798,6 @@ struct CellData
 
 	CellData(const CellData& p_other)
 		: debug_quadrant_list_element(this), rendering_quadrant_list_element(this),
-#ifndef PHYSICS_2D_DISABLED
-		  physics_quadrant_list_element(this),
-#endif // PHYSICS_2D_DISABLED
 		  dirty_list_element(this)
 	{
 		coords = p_other.coords;
@@ -17024,9 +16810,6 @@ struct CellData
 
 	CellData()
 		: debug_quadrant_list_element(this), rendering_quadrant_list_element(this),
-#ifndef PHYSICS_2D_DISABLED
-		  physics_quadrant_list_element(this),
-#endif // PHYSICS_2D_DISABLED
 		  dirty_list_element(this)
 	{
 	}
@@ -17071,87 +16854,6 @@ public:
 	~RenderingQuadrant() { cells.clear(); }
 };
 
-#ifndef PHYSICS_2D_DISABLED
-class PhysicsQuadrant : public RefCounted
-{
-public:
-	struct PhysicsBodyKey
-	{
-		int physics_layer = 0;
-		Vector2 linear_velocity;
-		real_t angular_velocity = 0.0;
-
-		bool one_way_collision = false;
-		real_t one_way_collision_margin = 0.0;
-
-		int64_t y_origin = 0; // This is only used if one_way_collision is on, to avoid merging
-							  // polygons vertically in that case.
-
-		bool operator<(const PhysicsBodyKey& p_other) const
-		{
-			if (physics_layer == p_other.physics_layer) {
-				if (linear_velocity == p_other.linear_velocity) {
-					if (angular_velocity == p_other.angular_velocity) {
-						if (one_way_collision == p_other.one_way_collision) {
-							if (one_way_collision && y_origin != p_other.y_origin) {
-								return y_origin < p_other.y_origin;
-							}
-							return one_way_collision_margin < p_other.one_way_collision_margin;
-						}
-						return one_way_collision < p_other.one_way_collision;
-					}
-					return angular_velocity < p_other.angular_velocity;
-				}
-				return linear_velocity < p_other.linear_velocity;
-			}
-			return physics_layer < p_other.physics_layer;
-		}
-
-		bool operator!=(const PhysicsBodyKey& p_other) const { return !this->operator==(p_other); }
-
-		bool operator==(const PhysicsBodyKey& p_other) const
-		{
-			return physics_layer == p_other.physics_layer &&
-				   linear_velocity == p_other.linear_velocity &&
-				   angular_velocity == p_other.angular_velocity &&
-				   one_way_collision == p_other.one_way_collision &&
-				   one_way_collision_margin == p_other.one_way_collision_margin &&
-				   (!one_way_collision || y_origin == p_other.y_origin);
-		}
-
-		uint32_t hash() const
-		{
-			uint32_t h = hash_murmur3_one_32(physics_layer);
-			h = hash_murmur3_one_real(linear_velocity.x);
-			h = hash_murmur3_one_real(linear_velocity.y, h);
-			h = hash_murmur3_one_real(angular_velocity, h);
-			if (one_way_collision) {
-				h = hash_murmur3_one_32(y_origin, h);
-			}
-			return h;
-		}
-	};
-
-	struct PhysicsBodyValue
-	{
-		RID body;
-		Vector<Vector<Vector2>> polygons;
-	};
-
-
-	Vector2i quadrant_coords;
-	SelfList<CellData>::List cells;
-
-	HashMap<PhysicsBodyKey, PhysicsBodyValue> bodies;
-	LocalVector<Ref<Shape2D>> shapes;
-
-	SelfList<PhysicsQuadrant> dirty_quadrant_list_element;
-
-	PhysicsQuadrant() : dirty_quadrant_list_element(this) {}
-
-	~PhysicsQuadrant() { cells.clear(); }
-};
-#endif // PHYSICS_2D_DISABLED
 
 class TileMapLayer : public Node2D
 {
@@ -17289,13 +16991,10 @@ private:
 #endif // DEBUG_ENABLED
 
 #ifndef PHYSICS_2D_DISABLED
-	HashMap<Vector2i, Ref<PhysicsQuadrant>> physics_quadrant_map;
 	HashMap<RID, Vector2i> bodies_coords; // Mapping for RID to coords.
 	bool _physics_was_cleaned_up = true;
 	void _physics_update(bool p_force_cleanup);
 	void _physics_notification(int p_what);
-	void _physics_quadrants_update_cell(
-		CellData& r_cell_data, SelfList<PhysicsQuadrant>::List& r_dirty_physics_quadrant_list);
 	void _physics_clear_cell(CellData& r_cell_data);
 	void _physics_update_cell(CellData& r_cell_data);
 #ifdef DEBUG_ENABLED
@@ -18558,20 +18257,12 @@ class PhysicsTestMotionResult3D;
 
 namespace PhysicsServer3D
 {
-	struct Data
-	{
-		JoltPhysicsServer3D* server = nullptr;
-	};
-
-	inline Data* data = nullptr;
+	inline JoltPhysicsServer3D* server = nullptr;
 
 	void initialize(bool p_on_separate_thread = false);
 	void finalize();
-	_FORCE_INLINE_ bool is_initialized()
-	{
-		return data != nullptr && data->server != nullptr;
-	}
-	_FORCE_INLINE_ JoltPhysicsServer3D* get_driver() { return data ? data->server : nullptr; }
+	_FORCE_INLINE_ bool is_initialized() { return server != nullptr; }
+	_FORCE_INLINE_ JoltPhysicsServer3D* get_driver() { return server; }
 
 	void soft_body_update_rendering_server(RID p_body, PhysicsServer3DRenderingServerHandler* rp_rendering_server_handler);
 	RID shape_create(PS3DE::ShapeType p_shape);
@@ -22308,11 +21999,7 @@ public:
 
 class VelocityTracker3D : public RefCounted
 {
-	struct PositionHistory
-	{
-		uint64_t frame = 0;
-		Vector3 position;
-	};
+	using PositionHistory = Pair<uint64_t, Vector3>;
 
 	bool physics_step = false;
 	Vector<PositionHistory> position_history;
@@ -23925,29 +23612,6 @@ public:
 
 	// Plain value-type joint configuration & bone attachment state (for MODE_PHYSICAL_BONE).
 	struct PhysicalBoneState3D {
-		struct SixDOFAxisParams {
-			bool linear_limit_enabled = true;
-			real_t linear_limit_upper = 0.0f;
-			real_t linear_limit_lower = 0.0f;
-			real_t linear_limit_softness = 0.7f;
-			real_t linear_restitution = 0.5f;
-			real_t linear_damping = 1.0f;
-			bool linear_spring_enabled = false;
-			real_t linear_spring_stiffness = 0.0f;
-			real_t linear_spring_damping = 0.0f;
-			real_t linear_equilibrium_point = 0.0f;
-			bool angular_limit_enabled = true;
-			real_t angular_limit_upper = 0.0f;
-			real_t angular_limit_lower = 0.0f;
-			real_t angular_limit_softness = 0.5f;
-			real_t angular_restitution = 0.0f;
-			real_t angular_damping = 1.0f;
-			real_t erp = 0.5f;
-			bool angular_spring_enabled = false;
-			real_t angular_spring_stiffness = 0.0f;
-			real_t angular_spring_damping = 0.0f;
-			real_t angular_equilibrium_point = 0.0f;
-		};
 
 		struct JointParams {
 			// Pin / Cone / Hinge shared parameters.
@@ -23975,7 +23639,6 @@ public:
 			real_t linear_limit_restitution = 0.7f;
 			real_t linear_limit_damping = 1.0f;
 
-			SixDOFAxisParams six_dof_axes[3];
 		};
 
 		BoneJointType joint_type = BONE_JOINT_NONE;
@@ -31334,14 +30997,6 @@ public:
 		SLIDER_MAX
 	};
 
-	enum class MenuOption
-	{
-		MENU_SAVE,
-		MENU_SAVE_AS,
-		MENU_LOAD,
-		MENU_QUICKLOAD,
-		MENU_CLEAR,
-	};
 
 private:
 	static inline List<Color> preset_cache;
@@ -36611,25 +36266,6 @@ Transform3D ResourceImporterScene::get_collision_shapes_transform(const M& p_opt
 
 class CompressedTexture2D;
 
-class LayeredTextureImport final : public RefCounted
-{
-public:
-	Image::CompressSource* csource = nullptr;
-	String save_path;
-	List<String>* platform_variants = nullptr;
-	Ref<Image> image = nullptr;
-	Vector<Ref<Image>>* slices = nullptr;
-	int compress_mode = 0;
-	float lossy = 1.0;
-
-	Image::BasisUniversalPackerParams basisu_params;
-
-	int hdr_compression = 0;
-	bool mipmaps = true;
-	bool high_quality = false;
-	Image::CompressProfile compression_profile = Image::COMPRESS_PROFILE_AUTOMATIC;
-	Image::UsedChannels used_channels = Image::USED_CHANNELS_RGBA;
-};
 
 class ResourceImporterTexture final : public ResourceImporter
 {
@@ -36749,8 +36385,6 @@ public:
 		float p_lossy_quality, const Image::BasisUniversalPackerParams& p_basisu_params,
 		Image::BPTCFormat p_bptc_format);
 
-	void _check_compress_ctex(
-		const String& p_source_file, Ref<LayeredTextureImport> r_texture_import);
 
 	void _save_tex(Vector<Ref<Image>> p_images, const String& p_to_path, int p_compress_mode,
 		float p_lossy, const Image::BasisUniversalPackerParams& p_basisu_params,

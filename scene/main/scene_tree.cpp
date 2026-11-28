@@ -2647,8 +2647,8 @@ void Node::move_child(Node* rp_child, int p_index)
 void Node::_propagate_groups_dirty()
 {
 	for (const KeyValue<String, GroupData>& E : data.grouped) {
-		if (E.value.group) {
-			E.value.group->changed = true;
+		if (E.value.second) {
+			E.value.second->changed = true;
 		}
 	}
 
@@ -3921,18 +3921,8 @@ void Node::add_to_group(const String& p_identifier, bool p_persistent)
 		return;
 	}
 
-	GroupData gd;
-
-	if (data.inside_tree) {
-		gd.group = SceneTree::add_to_group(p_identifier, this);
-	}
-	else {
-		gd.group = nullptr;
-	}
-
-	gd.persistent = p_persistent;
-
-	data.grouped[p_identifier] = gd;
+	data.grouped[p_identifier] = GroupData(
+		p_persistent, data.inside_tree ? SceneTree::add_to_group(p_identifier, this) : nullptr);
 	if (p_persistent) {
 		_emit_editor_state_changed();
 	}
@@ -3948,7 +3938,7 @@ void Node::remove_from_group(const String& p_identifier)
 	}
 
 #ifdef TOOLS_ENABLED
-	bool persistent = E->value.persistent;
+	bool persistent = E->value.first;
 #endif
 
 	if (data.inside_tree) {
@@ -3968,10 +3958,7 @@ void Node::get_groups(List<GroupInfo>* p_groups) const
 {
 	ERR_THREAD_GUARD
 	for (const KeyValue<String, GroupData>& E : data.grouped) {
-		GroupInfo gi;
-		gi.name = E.key;
-		gi.persistent = E.value.persistent;
-		p_groups->push_back(gi);
+		p_groups->push_back(GroupInfo(E.key, E.value.first));
 	}
 }
 
@@ -3981,7 +3968,7 @@ int Node::get_persistent_group_count() const
 	int count = 0;
 
 	for (const KeyValue<String, GroupData>& E : data.grouped) {
-		if (E.value.persistent) {
+		if (E.value.first) {
 			count += 1;
 		}
 	}
@@ -10791,43 +10778,6 @@ void PropertyListHelper::clear() {}
 
 #include "servers/display/display_server.h"
 
-// Like SceneState::PackState, but using a raw pointer to avoid the cost of
-// updating the reference count during the internal work of the functions below
-namespace
-{
-struct _FastPackState
-{
-	SceneState* state = nullptr;
-	int node = -1;
-};
-} // namespace
-
-static bool _collect_inheritance_chain(const Ref<SceneState>& p_state, const NodePath& p_path,
-	LocalVector<_FastPackState>& r_states_stack)
-{
-	bool found = false;
-
-	LocalVector<_FastPackState> inheritance_states;
-
-	Ref<SceneState> state = p_state;
-	while (state.is_valid()) {
-		int node = state->find_node_by_path(p_path);
-		if (node >= 0) {
-			// This one has state for this node
-			inheritance_states.push_back({state.ptr(), node});
-			found = true;
-		}
-		state = state->get_base_scene_state();
-	}
-
-	if (inheritance_states.size() > 0) {
-		for (int i = inheritance_states.size() - 1; i >= 0; --i) {
-			r_states_stack.push_back(inheritance_states[i]);
-		}
-	}
-
-	return found;
-}
 
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
@@ -11992,7 +11942,7 @@ bool AnimationNode::set_input_name(int p_input, const String& p_name)
 {
 	ERR_FAIL_INDEX_V(p_input, (int64_t)inputs.size(), false);
 	ERR_FAIL_COND_V(p_name.contains_char('.') || p_name.contains_char('/'), false);
-	inputs[p_input].name = p_name;
+	inputs[p_input] = p_name;
 	emit_changed();
 	return true;
 }
@@ -12000,7 +11950,7 @@ bool AnimationNode::set_input_name(int p_input, const String& p_name)
 String AnimationNode::get_input_name(int p_input) const
 {
 	ERR_FAIL_INDEX_V(p_input, (int64_t)inputs.size(), String());
-	return inputs[p_input].name;
+	return inputs[p_input];
 }
 
 int AnimationNode::get_input_count() const { return inputs.size(); }
@@ -12009,7 +11959,7 @@ int AnimationNode::find_input(const String& p_name) const
 {
 	int idx = -1;
 	for (int i = 0; i < (int64_t)inputs.size(); i++) {
-		if (inputs[i].name == p_name) {
+		if (inputs[i] == p_name) {
 			idx = i;
 			break;
 		}
@@ -15656,13 +15606,13 @@ void AnimationMixer::blend_capture(double p_delta) {}
 void AnimationMixer::_blend_calc_total_weight()
 {
 	for (const AnimationInstance& ai : animation_instances) {
-		const Ref<Animation>& a = ai.animation;
-		real_t weight = ai.playback_info.weight;
+		const Ref<Animation>& a = ai.first;
+		real_t weight = ai.second.weight;
 		if (Math::is_zero_approx(weight)) {
 			continue;
 		}
-		Span<real_t> track_weights = ai.playback_info.track_weights != nullptr
-										 ? *ai.playback_info.track_weights
+		Span<real_t> track_weights = ai.second.track_weights != nullptr
+										 ? *ai.second.track_weights
 										 : Span<real_t>();
 
 		LocalVector<TrackCache*>* t_cache = animation_track_num_to_track_cache.getptr(a);
@@ -15724,11 +15674,7 @@ void AnimationMixer::make_animation_instance(
 	const Ref<Animation>& animation = get_animation_or_null(p_name);
 	ERR_FAIL_COND(animation.is_null());
 
-	AnimationInstance ai;
-	ai.animation = animation;
-	ai.playback_info = p_playback_info;
-
-	animation_instances.push_back(std::move(ai));
+	animation_instances.push_back(AnimationInstance(animation, p_playback_info));
 }
 
 void AnimationMixer::clear_animation_instances() { animation_instances.clear(); }
@@ -62145,15 +62091,9 @@ bool VelocityTracker3D::is_tracking_physics_step() const {
 }
 
 void VelocityTracker3D::update_position(const Vector3 &p_position) {
-	PositionHistory ph;
-	ph.position = p_position;
-	if (physics_step) {
-		ph.frame = Engine::get_physics_frames();
-	} else {
-		ph.frame = Engine::get_frame_ticks();
-	}
+	PositionHistory ph(physics_step ? Engine::get_physics_frames() : Engine::get_frame_ticks(), p_position);
 
-	if (position_history_len == 0 || position_history[0].frame != ph.frame) { //in same frame, use latest
+	if (position_history_len == 0 || position_history[0].first != ph.first) { //in same frame, use latest
 		position_history_len = MIN(position_history.size(), position_history_len + 1);
 		for (int i = position_history_len - 1; i > 0; i--) {
 			position_history.write[i] = position_history[i - 1];
@@ -62175,17 +62115,17 @@ Vector3 VelocityTracker3D::get_tracked_linear_velocity() const {
 	if (position_history_len) {
 		if (physics_step) {
 			uint64_t base = Engine::get_physics_frames();
-			base_time = double(base - position_history[0].frame) / Engine::get_user_physics_ticks_per_second();
+			base_time = double(base - position_history[0].first) / Engine::get_user_physics_ticks_per_second();
 		} else {
 			uint64_t base = Engine::get_frame_ticks();
-			base_time = double(base - position_history[0].frame) / 1000000.0;
+			base_time = double(base - position_history[0].first) / 1000000.0;
 		}
 	}
 
 	for (int i = 0; i < position_history_len - 1; i++) {
 		double delta = 0.0;
-		uint64_t diff = position_history[i].frame - position_history[i + 1].frame;
-		Vector3 distance = position_history[i].position - position_history[i + 1].position;
+		uint64_t diff = position_history[i].first - position_history[i + 1].first;
+		Vector3 distance = position_history[i].second - position_history[i + 1].second;
 
 		if (physics_step) {
 			delta = double(diff) / Engine::get_user_physics_ticks_per_second();
@@ -62209,15 +62149,8 @@ Vector3 VelocityTracker3D::get_tracked_linear_velocity() const {
 }
 
 void VelocityTracker3D::reset(const Vector3 &p_new_pos) {
-	PositionHistory ph;
-	ph.position = p_new_pos;
-	if (physics_step) {
-		ph.frame = Engine::get_physics_frames();
-	} else {
-		ph.frame = Engine::get_frame_ticks();
-	}
-
-	position_history.write[0] = ph;
+	position_history.write[0] = PositionHistory(
+		physics_step ? Engine::get_physics_frames() : Engine::get_frame_ticks(), p_new_pos);
 	position_history_len = 1;
 }
 
@@ -64985,12 +64918,7 @@ private:
 		Basis post_basis;
 	};
 
-	struct RetargetInfo
-	{
-		Vector<RetargetBoneInfo> humanoid_bone_rests;
-	};
-
-	Vector<RetargetInfo> child_skeletons;
+	Vector<Vector<RetargetBoneInfo>> child_skeletons;
 	Vector<int> source_bone_ids;
 
 	void _update_child_skeleton_rests(int p_child_skeleton_idx);
@@ -65235,14 +65163,6 @@ public:
 		CENTER_FROM_BONE,
 	};
 
-	struct SpringBone3DVerletInfo
-	{
-		Vector3 prev_tail;
-		Vector3 current_tail;
-		Quaternion current_rot;
-		Vector3 forward_vector;
-		float length = 0.0;
-	};
 
 	struct SpringBone3DJointSetting
 	{
@@ -65281,8 +65201,6 @@ public:
 		float gravity = 0.0;
 		Vector3 gravity_direction = Vector3(0, -1, 0);
 
-		// To process.
-		SpringBone3DVerletInfo* verlet = nullptr;
 	};
 
 	struct SpringBone3DSetting
@@ -79568,11 +79486,7 @@ private:
 		}
 	};
 
-	struct MaterialCache {
-		//128x128 textures
-		Vector<Color> albedo;
-		Vector<Color> emission;
-	};
+	using MaterialCache = Pair<Vector<Color>, Vector<Color>>;
 
 	HashMap<Ref<Material>, MaterialCache> material_cache;
 	float exposure_normalization = 1.0;
@@ -79753,14 +79667,14 @@ void Voxelizer::_plot_face(int p_idx, int p_level, int p_x, int p_y, int p_z, co
 					bake_texture_size - 1);
 
 				int ofs = uv_y * bake_texture_size + uv_x;
-				albedo_accum.r += p_material.albedo[ofs].r;
-				albedo_accum.g += p_material.albedo[ofs].g;
-				albedo_accum.b += p_material.albedo[ofs].b;
-				albedo_accum.a += p_material.albedo[ofs].a;
+				albedo_accum.r += p_material.first[ofs].r;
+				albedo_accum.g += p_material.first[ofs].g;
+				albedo_accum.b += p_material.first[ofs].b;
+				albedo_accum.a += p_material.first[ofs].a;
 
-				emission_accum.r += p_material.emission[ofs].r;
-				emission_accum.g += p_material.emission[ofs].g;
-				emission_accum.b += p_material.emission[ofs].b;
+				emission_accum.r += p_material.second[ofs].r;
+				emission_accum.g += p_material.second[ofs].g;
+				emission_accum.b += p_material.second[ofs].b;
 
 				normal_accum += lnormal;
 
@@ -79790,14 +79704,14 @@ void Voxelizer::_plot_face(int p_idx, int p_level, int p_x, int p_y, int p_z, co
 
 			alpha = 1.0 / (color_scan_cell_width * color_scan_cell_width);
 
-			albedo_accum.r = p_material.albedo[ofs].r * alpha;
-			albedo_accum.g = p_material.albedo[ofs].g * alpha;
-			albedo_accum.b = p_material.albedo[ofs].b * alpha;
-			albedo_accum.a = p_material.albedo[ofs].a * alpha;
+			albedo_accum.r = p_material.first[ofs].r * alpha;
+			albedo_accum.g = p_material.first[ofs].g * alpha;
+			albedo_accum.b = p_material.first[ofs].b * alpha;
+			albedo_accum.a = p_material.first[ofs].a * alpha;
 
-			emission_accum.r = p_material.emission[ofs].r * alpha;
-			emission_accum.g = p_material.emission[ofs].g * alpha;
-			emission_accum.b = p_material.emission[ofs].b * alpha;
+			emission_accum.r = p_material.second[ofs].r * alpha;
+			emission_accum.g = p_material.second[ofs].g * alpha;
+			emission_accum.b = p_material.second[ofs].b * alpha;
 
 			normal_accum = lnormal * alpha;
 
@@ -79951,11 +79865,11 @@ Voxelizer::MaterialCache Voxelizer::_get_material_cache(Ref<Material> p_material
 		Ref<Image> img_albedo;
 		if (albedo_tex.is_valid()) {
 			img_albedo = albedo_tex->get_image();
-			mc.albedo = _get_bake_texture(img_albedo, mat->get_albedo().srgb_to_linear(),
+			mc.first = _get_bake_texture(img_albedo, mat->get_albedo().srgb_to_linear(),
 				Color(0, 0, 0)); // albedo texture, color is multiplicative
 		}
 		else {
-			mc.albedo = _get_bake_texture(img_albedo, Color(1, 1, 1),
+			mc.first = _get_bake_texture(img_albedo, Color(1, 1, 1),
 				mat->get_albedo().srgb_to_linear()); // no albedo texture, color is additive
 		}
 		if (mat->get_feature(StandardMaterial3D::FEATURE_EMISSION)) {
@@ -79974,25 +79888,25 @@ Voxelizer::MaterialCache Voxelizer::_get_material_cache(Ref<Material> p_material
 			}
 
 			if (mat->get_emission_operator() == StandardMaterial3D::EMISSION_OP_ADD) {
-				mc.emission = _get_bake_texture(
+				mc.second = _get_bake_texture(
 					img_emission, Color(1, 1, 1) * emission_energy, emission_col * emission_energy);
 			}
 			else {
-				mc.emission =
+				mc.second =
 					_get_bake_texture(img_emission, emission_col * emission_energy, Color(0, 0, 0));
 			}
 		}
 		else {
 			Ref<Image> empty;
-			mc.emission = _get_bake_texture(empty, Color(0, 0, 0), Color(0, 0, 0));
+			mc.second = _get_bake_texture(empty, Color(0, 0, 0), Color(0, 0, 0));
 		}
 
 	}
 	else {
 		Ref<Image> empty;
 
-		mc.albedo = _get_bake_texture(empty, Color(0, 0, 0), Color(1, 1, 1));
-		mc.emission = _get_bake_texture(empty, Color(0, 0, 0), Color(0, 0, 0));
+		mc.first = _get_bake_texture(empty, Color(0, 0, 0), Color(1, 1, 1));
+		mc.second = _get_bake_texture(empty, Color(0, 0, 0), Color(0, 0, 0));
 	}
 
 	material_cache[p_material] = mc;
@@ -81990,15 +81904,6 @@ private:
 	Vector3 size = Vector3(20, 20, 20);
 	Ref<CameraAttributes> camera_attributes;
 
-	struct PlotMesh
-	{
-		Ref<Material> override_material;
-		Vector<Ref<Material>> instance_materials;
-		Ref<Mesh> mesh;
-		Transform3D local_xform;
-	};
-
-	void _find_meshes(Node* p_at_node, List<PlotMesh>& plot_meshes);
 	void _debug_bake();
 
 	float _get_camera_exposure_normalization();
@@ -84448,10 +84353,7 @@ protected:
 	virtual void _process_modification(double p_delta) override;
 
 private:
-	struct JointData {
-		int bone = -1;
-		int parent_joint = -1;
-	};
+	using JointData = Pair<int, int>;
 
 	TargetMode target_mode = TARGET_BODY;
 	String tracker_name = "/user/body_tracker";
@@ -84476,6 +84378,12 @@ private:
 
 XRBodyModifier3D::XRBodyModifier3D(TargetMode p_mode) :
 		target_mode(p_mode) {
+	for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
+		body_joints[i] = JointData(-1, -1);
+	}
+	for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
+		hand_joints[i] = JointData(-1, -1);
+	}
 	if (p_mode == TARGET_HAND) {
 		tracker_name = "/user/hand_tracker/left";
 	} else {
@@ -84563,12 +84471,12 @@ void XRBodyModifier3D::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
-				body_joints[i].bone = -1;
-				body_joints[i].parent_joint = -1;
+				body_joints[i].first = -1;
+				body_joints[i].second = -1;
 			}
 			for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
-				hand_joints[i].bone = -1;
-				hand_joints[i].parent_joint = -1;
+				hand_joints[i].first = -1;
+				hand_joints[i].second = -1;
 			}
 			has_stored_previous_transforms = false;
 			previous_relative_transforms.clear();
@@ -84600,8 +84508,8 @@ void XRBodyModifier3D::_get_joint_data() {
 
 void XRBodyModifier3D::_get_body_joint_data() {
 	for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
-		body_joints[i].bone = -1;
-		body_joints[i].parent_joint = -1;
+		body_joints[i].first = -1;
+		body_joints[i].second = -1;
 	}
 
 	const Skeleton3D *skeleton = get_skeleton();
@@ -84745,13 +84653,13 @@ void XRBodyModifier3D::_get_body_joint_data() {
 		if (b == -1) {
 			continue;
 		}
-		body_joints[i].bone = b;
+		body_joints[i].first = b;
 		int parent_bone = skeleton->get_bone_parent(b);
 		while (parent_bone != -1) {
 			bool found = false;
 			for (int j = 0; j < XRTracker::JOINT_MAX; j++) {
 				if (bones[j] == parent_bone) {
-					body_joints[i].parent_joint = j;
+					body_joints[i].second = j;
 					found = true;
 					break;
 				}
@@ -84766,8 +84674,8 @@ void XRBodyModifier3D::_get_body_joint_data() {
 
 void XRBodyModifier3D::_get_hand_joint_data() {
 	for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
-		hand_joints[i].bone = -1;
-		hand_joints[i].parent_joint = -1;
+		hand_joints[i].first = -1;
+		hand_joints[i].second = -1;
 	}
 
 	const Skeleton3D *skeleton = get_skeleton();
@@ -84846,13 +84754,13 @@ void XRBodyModifier3D::_get_hand_joint_data() {
 		if (b == -1) {
 			continue;
 		}
-		hand_joints[i].bone = b;
+		hand_joints[i].first = b;
 		int parent_bone = skeleton->get_bone_parent(b);
 		while (parent_bone != -1) {
 			bool found = false;
 			for (int j = 0; j < XRTracker::HAND_JOINT_MAX; j++) {
 				if (bones[j] == parent_bone) {
-					hand_joints[i].parent_joint = j;
+					hand_joints[i].second = j;
 					found = true;
 					break;
 				}
@@ -84904,11 +84812,11 @@ void XRBodyModifier3D::_process_body_modification(Skeleton3D *p_skeleton) {
 	}
 
 	for (int joint = 0; joint < XRTracker::JOINT_MAX; joint++) {
-		const int b = body_joints[joint].bone;
+		const int b = body_joints[joint].first;
 		if (b == -1 || !valid[joint]) {
 			continue;
 		}
-		const int parent_joint = body_joints[joint].parent_joint;
+		const int parent_joint = body_joints[joint].second;
 		Transform3D rel_transform;
 		if (parent_joint != -1 && valid[parent_joint]) {
 			rel_transform = inv_transforms[parent_joint] * transforms[joint];
@@ -84934,7 +84842,7 @@ void XRBodyModifier3D::_process_hand_modification(Skeleton3D *p_skeleton) {
 			return;
 		}
 		for (int joint = 0; joint < XRTracker::HAND_JOINT_MAX; joint++) {
-			const int b = hand_joints[joint].bone;
+			const int b = hand_joints[joint].first;
 			if (b == -1) {
 				continue;
 			}
@@ -84970,11 +84878,11 @@ void XRBodyModifier3D::_process_hand_modification(Skeleton3D *p_skeleton) {
 	const Transform3D skel_inv = p_skeleton->get_global_transform_interpolated().affine_inverse();
 
 	for (int joint = 0; joint < XRTracker::HAND_JOINT_MAX; joint++) {
-		const int b = hand_joints[joint].bone;
+		const int b = hand_joints[joint].first;
 		if (b == -1 || !valid[joint]) {
 			continue;
 		}
-		const int parent_joint = hand_joints[joint].parent_joint;
+		const int parent_joint = hand_joints[joint].second;
 		Transform3D rel_transform;
 		if (parent_joint != -1 && valid[parent_joint]) {
 			rel_transform = inv_transforms[parent_joint] * transforms[joint];

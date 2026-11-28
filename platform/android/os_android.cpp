@@ -8681,18 +8681,18 @@ uint32_t AndroidInputHandler::_android_button_mask_to_godot_button_mask(int andr
 #include "servers/display/display_server.h"
 
 Key godot_code_from_android_code(unsigned int p_code) {
-	for (int i = 0; android_godot_code_pairs[i].android_code != AKEYCODE_MAX; i++) {
-		if (android_godot_code_pairs[i].android_code == p_code) {
-			return android_godot_code_pairs[i].godot_code;
+	for (int i = 0; android_godot_code_pairs[i].first != AKEYCODE_MAX; i++) {
+		if (android_godot_code_pairs[i].first == p_code) {
+			return android_godot_code_pairs[i].second;
 		}
 	}
 	return Key::UNKNOWN;
 }
 
 KeyLocation godot_location_from_android_code(unsigned int p_code) {
-	for (int i = 0; android_godot_location_pairs[i].android_code != AKEYCODE_MAX; i++) {
-		if (android_godot_location_pairs[i].android_code == p_code) {
-			return android_godot_location_pairs[i].godot_code;
+	for (int i = 0; android_godot_location_pairs[i].first != AKEYCODE_MAX; i++) {
+		if (android_godot_location_pairs[i].first == p_code) {
+			return android_godot_location_pairs[i].second;
 		}
 	}
 	return KeyLocation::UNSPECIFIED;

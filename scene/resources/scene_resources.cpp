@@ -5120,27 +5120,27 @@ int TileSet::get_occlusion_layers_count() const { return occlusion_layers.size()
 void TileSet::set_occlusion_layer_light_mask(int p_layer_index, int p_light_mask)
 {
 	ERR_FAIL_INDEX(p_layer_index, occlusion_layers.size());
-	occlusion_layers.write[p_layer_index].light_mask = p_light_mask;
+	occlusion_layers.write[p_layer_index].first = p_light_mask;
 	emit_changed();
 }
 
 int TileSet::get_occlusion_layer_light_mask(int p_layer_index) const
 {
 	ERR_FAIL_INDEX_V(p_layer_index, occlusion_layers.size(), 0);
-	return occlusion_layers[p_layer_index].light_mask;
+	return occlusion_layers[p_layer_index].first;
 }
 
 void TileSet::set_occlusion_layer_sdf_collision(int p_layer_index, bool p_sdf_collision)
 {
 	ERR_FAIL_INDEX(p_layer_index, occlusion_layers.size());
-	occlusion_layers.write[p_layer_index].sdf_collision = p_sdf_collision;
+	occlusion_layers.write[p_layer_index].second = p_sdf_collision;
 	emit_changed();
 }
 
 bool TileSet::get_occlusion_layer_sdf_collision(int p_layer_index) const
 {
 	ERR_FAIL_INDEX_V(p_layer_index, occlusion_layers.size(), false);
-	return occlusion_layers[p_layer_index].sdf_collision;
+	return occlusion_layers[p_layer_index].second;
 }
 
 #ifndef PHYSICS_2D_DISABLED
@@ -5205,47 +5205,47 @@ TileSet::TerrainMode TileSet::get_terrain_set_mode(int p_terrain_set) const
 {
 	ERR_FAIL_INDEX_V(
 		p_terrain_set, terrain_sets.size(), TileSet::TERRAIN_MODE_MATCH_CORNERS_AND_SIDES);
-	return terrain_sets[p_terrain_set].mode;
+	return terrain_sets[p_terrain_set].first;
 }
 
 int TileSet::get_terrains_count(int p_terrain_set) const
 {
 	ERR_FAIL_INDEX_V(p_terrain_set, terrain_sets.size(), -1);
-	return terrain_sets[p_terrain_set].terrains.size();
+	return terrain_sets[p_terrain_set].second.size();
 }
 
 void TileSet::set_terrain_name(int p_terrain_set, int p_terrain_index, String p_name)
 {
 	ERR_FAIL_INDEX(p_terrain_set, terrain_sets.size());
-	ERR_FAIL_INDEX(p_terrain_index, terrain_sets[p_terrain_set].terrains.size());
-	terrain_sets.write[p_terrain_set].terrains.write[p_terrain_index].name = p_name;
+	ERR_FAIL_INDEX(p_terrain_index, terrain_sets[p_terrain_set].second.size());
+	terrain_sets.write[p_terrain_set].second.write[p_terrain_index].first = p_name;
 	emit_changed();
 }
 
 String TileSet::get_terrain_name(int p_terrain_set, int p_terrain_index) const
 {
 	ERR_FAIL_INDEX_V(p_terrain_set, terrain_sets.size(), String());
-	ERR_FAIL_INDEX_V(p_terrain_index, terrain_sets[p_terrain_set].terrains.size(), String());
-	return terrain_sets[p_terrain_set].terrains[p_terrain_index].name;
+	ERR_FAIL_INDEX_V(p_terrain_index, terrain_sets[p_terrain_set].second.size(), String());
+	return terrain_sets[p_terrain_set].second[p_terrain_index].first;
 }
 
 void TileSet::set_terrain_color(int p_terrain_set, int p_terrain_index, Color p_color)
 {
 	ERR_FAIL_INDEX(p_terrain_set, terrain_sets.size());
-	ERR_FAIL_INDEX(p_terrain_index, terrain_sets[p_terrain_set].terrains.size());
+	ERR_FAIL_INDEX(p_terrain_index, terrain_sets[p_terrain_set].second.size());
 	if (p_color.a != 1.0) {
 		WARN_PRINT("Terrain color should have alpha == 1.0");
 		p_color.a = 1.0;
 	}
-	terrain_sets.write[p_terrain_set].terrains.write[p_terrain_index].color = p_color;
+	terrain_sets.write[p_terrain_set].second.write[p_terrain_index].second = p_color;
 	emit_changed();
 }
 
 Color TileSet::get_terrain_color(int p_terrain_set, int p_terrain_index) const
 {
 	ERR_FAIL_INDEX_V(p_terrain_set, terrain_sets.size(), Color());
-	ERR_FAIL_INDEX_V(p_terrain_index, terrain_sets[p_terrain_set].terrains.size(), Color());
-	return terrain_sets[p_terrain_set].terrains[p_terrain_index].color;
+	ERR_FAIL_INDEX_V(p_terrain_index, terrain_sets[p_terrain_set].second.size(), Color());
+	return terrain_sets[p_terrain_set].second[p_terrain_index].second;
 }
 
 bool TileSet::is_valid_terrain_peering_bit_for_mode(
@@ -5361,14 +5361,14 @@ int TileSet::get_navigation_layers_count() const { return navigation_layers.size
 void TileSet::set_navigation_layer_layers(int p_layer_index, uint32_t p_layers)
 {
 	ERR_FAIL_INDEX(p_layer_index, navigation_layers.size());
-	navigation_layers.write[p_layer_index].layers = p_layers;
+	navigation_layers.write[p_layer_index] = p_layers;
 	emit_changed();
 }
 
 uint32_t TileSet::get_navigation_layer_layers(int p_layer_index) const
 {
 	ERR_FAIL_INDEX_V(p_layer_index, navigation_layers.size(), 0);
-	return navigation_layers[p_layer_index].layers;
+	return navigation_layers[p_layer_index];
 }
 
 void TileSet::set_navigation_layer_layer_value(int p_layer_index, int p_layer_number, bool p_value)
@@ -7505,11 +7505,6 @@ TileSet::TileSet()
 
 TileSet::~TileSet()
 {
-#ifndef DISABLE_DEPRECATED
-	for (const KeyValue<int, CompatibilityTileData*>& E : compatibility_data) {
-		memdelete(E.value);
-	}
-#endif // DISABLE_DEPRECATED
 	while (!source_ids.is_empty()) {
 		remove_source(source_ids[0]);
 	}
@@ -8561,10 +8556,10 @@ void TileSetScenesCollectionSource::set_scene_tile_scene(int p_id, Ref<PackedSce
 			type.is_empty(), vformat("Invalid PackedScene for TileSetScenesCollectionSource: %s. "
 									 "Could not get the type of the root node.",
 								 p_packed_scene->get_path()));
-		scenes[p_id].scene = p_packed_scene;
+		scenes[p_id].first = p_packed_scene;
 	}
 	else {
-		scenes[p_id].scene = Ref<PackedScene>();
+		scenes[p_id].first = Ref<PackedScene>();
 	}
 	_try_emit_changed();
 }
@@ -8573,7 +8568,7 @@ Ref<PackedScene> TileSetScenesCollectionSource::get_scene_tile_scene(int p_id) c
 {
 	int scene_tile = TileSetAtlasSource::alternative_no_transform(p_id);
 	ERR_FAIL_COND_V(!scenes.has(scene_tile), Ref<PackedScene>());
-	return scenes[scene_tile].scene;
+	return scenes[scene_tile].first;
 }
 
 void TileSetScenesCollectionSource::set_scene_tile_display_placeholder(
@@ -8581,7 +8576,7 @@ void TileSetScenesCollectionSource::set_scene_tile_display_placeholder(
 {
 	ERR_FAIL_COND(!scenes.has(p_id));
 
-	scenes[p_id].display_placeholder = p_display_placeholder;
+	scenes[p_id].second = p_display_placeholder;
 
 	_try_emit_changed();
 }
@@ -8590,7 +8585,7 @@ bool TileSetScenesCollectionSource::get_scene_tile_display_placeholder(int p_id)
 {
 	p_id = TileSetAtlasSource::alternative_no_transform(p_id);
 	ERR_FAIL_COND_V(!scenes.has(p_id), false);
-	return scenes[p_id].display_placeholder;
+	return scenes[p_id].second;
 }
 
 void TileSetScenesCollectionSource::remove_scene_tile(int p_id)
@@ -8616,7 +8611,7 @@ void TileData::add_occlusion_layer(int p_to_pos)
 		p_to_pos = occluders.size();
 	}
 	ERR_FAIL_INDEX(p_to_pos, occluders.size() + 1);
-	occluders.insert(p_to_pos, OcclusionLayerTileData());
+	occluders.insert(p_to_pos, Vector<PolygonOccluderTileData>());
 }
 
 void TileData::move_occlusion_layer(int p_from_index, int p_to_pos)
@@ -8805,7 +8800,7 @@ Ref<OccluderPolygon2D> TileData::get_occluder(
 int TileData::get_occluder_polygons_count(int p_layer_id) const
 {
 	ERR_FAIL_INDEX_V(p_layer_id, occluders.size(), 0);
-	return occluders[p_layer_id].polygons.size();
+	return occluders[p_layer_id].size();
 }
 
 Ref<OccluderPolygon2D> TileData::get_occluder_polygon(
@@ -8813,11 +8808,10 @@ Ref<OccluderPolygon2D> TileData::get_occluder_polygon(
 {
 	ERR_FAIL_INDEX_V(p_layer_id, occluders.size(), Ref<OccluderPolygon2D>());
 	ERR_FAIL_INDEX_V(
-		p_polygon_index, occluders[p_layer_id].polygons.size(), Ref<OccluderPolygon2D>());
+		p_polygon_index, occluders[p_layer_id].size(), Ref<OccluderPolygon2D>());
 
-	const OcclusionLayerTileData& layer_tile_data = occluders[p_layer_id];
-	const Ref<OccluderPolygon2D>& occluder_polygon =
-		layer_tile_data.polygons[p_polygon_index].occluder_polygon;
+	Vector<PolygonOccluderTileData>& layer_polygons = occluders.write[p_layer_id];
+	const Ref<OccluderPolygon2D>& occluder_polygon = layer_polygons[p_polygon_index].first;
 
 	int key = int(p_flip_h) | int(p_flip_v) << 1 | int(p_transpose) << 2;
 	if (key == 0) {
@@ -8829,14 +8823,13 @@ Ref<OccluderPolygon2D> TileData::get_occluder_polygon(
 	}
 
 	HashMap<int, Ref<OccluderPolygon2D>>::Iterator I =
-		layer_tile_data.polygons[p_polygon_index].transformed_polygon_occluders.find(key);
+		layer_polygons.write[p_polygon_index].second.find(key);
 	if (!I) {
 		Ref<OccluderPolygon2D> transformed_polygon;
 		transformed_polygon.instantiate();
 		transformed_polygon->set_polygon(get_transformed_vertices(
 			occluder_polygon->get_polygon(), p_flip_h, p_flip_v, p_transpose));
-		layer_tile_data.polygons[p_polygon_index].transformed_polygon_occluders[key] =
-			transformed_polygon;
+		layer_polygons.write[p_polygon_index].second[key] = transformed_polygon;
 		return transformed_polygon;
 	}
 	else {
@@ -11889,13 +11882,7 @@ void Animation::set_marker_color(const String& p_name, const Color& p_color)
 
 String Animation::method_track_get_name(int p_track, int p_key_idx) const
 {
-	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_track, tracks.size(), String());
-	const Track* t = tracks[p_track];
-	ERR_FAIL_COND_V(t->type != TYPE_METHOD, String());
-
-	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_key_idx, t->methods.size(), String());
-
-	return t->methods[p_key_idx].method;
+	return String();
 }
 
 int Animation::bezier_track_insert_key(int p_track, double p_time, real_t p_value,
@@ -13056,7 +13043,7 @@ bool Animation::_fetch_compressed(uint32_t p_compressed_track, double p_time,
 
 	int32_t page_index = -1;
 	for (uint32_t i = 0; i < compression_pages.size(); i++) {
-		if (compression_pages[i].time_offset > p_time) {
+		if (compression_pages[i].second > p_time) {
 			break;
 		}
 		page_index = i;
@@ -13064,8 +13051,8 @@ bool Animation::_fetch_compressed(uint32_t p_compressed_track, double p_time,
 
 	ERR_FAIL_COND_V(page_index == -1, false); // should not happen
 
-	double page_base_time = compression_pages[page_index].time_offset;
-	const uint8_t* page_data = compression_pages[page_index].data.ptr();
+	double page_base_time = compression_pages[page_index].second;
+	const uint8_t* page_data = compression_pages[page_index].first.ptr();
 	// Little endian assumed. No major big endian hardware exists any longer, but in case it does it
 	// will need to be supported.
 	const uint32_t* indices = (const uint32_t*)page_data;
@@ -13205,7 +13192,7 @@ void Animation::_get_compressed_key_indices_in_range(
 	uint32_t key_index = 0;
 
 	for (uint32_t p = 0; p < compression_pages.size(); p++) {
-		if (compression_pages[p].time_offset >= p_time + p_delta) {
+		if (compression_pages[p].second >= p_time + p_delta) {
 			// Page beyond range
 			return;
 		}
@@ -13214,8 +13201,8 @@ void Animation::_get_compressed_key_indices_in_range(
 
 		uint32_t page_index = p;
 
-		double page_base_time = compression_pages[page_index].time_offset;
-		const uint8_t* page_data = compression_pages[page_index].data.ptr();
+		double page_base_time = compression_pages[page_index].second;
+		const uint8_t* page_data = compression_pages[page_index].first.ptr();
 		// Little endian assumed. No major big endian hardware exists any longer, but in case it
 		// does it will need to be supported.
 		const uint32_t* indices = (const uint32_t*)page_data;
@@ -13291,7 +13278,7 @@ int Animation::_get_compressed_key_count(uint32_t p_compressed_track) const
 	int key_count = 0;
 
 	for (const CompressionPage& page : compression_pages) {
-		const uint8_t* page_data = page.data.ptr();
+		const uint8_t* page_data = page.first.ptr();
 		// Little endian assumed. No major big endian hardware exists any longer, but in case it
 		// does it will need to be supported.
 		const uint32_t* indices = (const uint32_t*)page_data;
@@ -13337,7 +13324,7 @@ bool Animation::_fetch_compressed_by_index(
 	ERR_FAIL_UNSIGNED_INDEX_V(p_compressed_track, compression_bounds.size(), false);
 
 	for (const CompressionPage& page : compression_pages) {
-		const uint8_t* page_data = page.data.ptr();
+		const uint8_t* page_data = page.first.ptr();
 		// Little endian assumed. No major big endian hardware exists any longer, but in case it
 		// does it will need to be supported.
 		const uint32_t* indices = (const uint32_t*)page_data;
@@ -13390,7 +13377,7 @@ bool Animation::_fetch_compressed_by_index(
 					}
 				}
 
-				r_time = page.time_offset + double(frame) / double(compression_fps);
+				r_time = page.second + double(frame) / double(compression_fps);
 				for (uint32_t l = 0; l < COMPONENTS; l++) {
 					r_value[l] = decode[l];
 				}
@@ -13682,13 +13669,13 @@ int SkeletonProfile::get_group_size() { return groups.size(); }
 String SkeletonProfile::get_group_name(int p_group_idx) const
 {
 	ERR_FAIL_INDEX_V(p_group_idx, groups.size(), String());
-	return groups[p_group_idx].group_name;
+	return groups[p_group_idx].first;
 }
 
 Ref<Texture2D> SkeletonProfile::get_texture(int p_group_idx) const
 {
 	ERR_FAIL_INDEX_V(p_group_idx, groups.size(), Ref<Texture2D>());
-	return groups[p_group_idx].texture;
+	return groups[p_group_idx].second;
 }
 
 int SkeletonProfile::get_bone_size() { return bones.size(); }
@@ -13793,10 +13780,10 @@ SkeletonProfile::SkeletonProfile(bool p_humanoid)
 
 	groups.resize(4);
 
-	groups.write[0].group_name = "Body";
-	groups.write[1].group_name = "Face";
-	groups.write[2].group_name = "LeftHand";
-	groups.write[3].group_name = "RightHand";
+	groups.write[0].first = "Body";
+	groups.write[1].first = "Face";
+	groups.write[2].first = "LeftHand";
+	groups.write[3].first = "RightHand";
 
 	bones.resize(56);
 
@@ -17919,11 +17906,10 @@ void ImageTexture::reference_scaling_level(double p_scale)
 	MutexLock lock(svg_mutex);
 	ScalingLevel* sl = scaling_levels.getptr(scale);
 	if (sl) {
-		sl->refcount++;
+		sl->second++;
 	}
 	else {
-		ScalingLevel new_sl;
-		scaling_levels.insert(scale, new_sl);
+		scaling_levels.insert(scale, ScalingLevel({}, 1));
 	}
 }
 
@@ -17938,12 +17924,12 @@ void ImageTexture::unreference_scaling_level(double p_scale)
 	MutexLock lock(svg_mutex);
 	ScalingLevel* sl = scaling_levels.getptr(scale);
 	if (sl) {
-		sl->refcount--;
-		if (sl->refcount == 0) {
-			for (ImageTexture* tx : sl->textures) {
+		sl->second--;
+		if (sl->second == 0) {
+			for (ImageTexture* tx : sl->first) {
 				tx->_svg_remove_scale(scale);
 			}
-			sl->textures.clear();
+			sl->first.clear();
 			scaling_levels.erase(scale);
 		}
 	}
@@ -17995,7 +17981,7 @@ RID ImageTexture::_svg_ensure_scale(double p_scale) const
 	MutexLock lock(svg_mutex);
 	ScalingLevel* sl = scaling_levels.getptr(scale);
 	ERR_FAIL_NULL_V_MSG(sl, RID(), "Invalid scaling level");
-	sl->textures.insert(const_cast<ImageTexture*>(this));
+	sl->first.insert(const_cast<ImageTexture*>(this));
 
 	RID new_rid = _svg_load_at_scale(scale, false);
 	svg_data->texture_cache[scale] = new_rid;
@@ -18086,7 +18072,7 @@ void ImageTexture::_svg_destroy()
 	{
 		MutexLock lock(svg_mutex);
 		for (KeyValue<double, ScalingLevel>& sl : scaling_levels) {
-			sl.value.textures.erase(this);
+			sl.value.first.erase(this);
 		}
 	}
 	memdelete(svg_data);

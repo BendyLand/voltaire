@@ -8259,11 +8259,7 @@ void uninitialize_webxr_module(ModuleInitializationLevel p_level)
 
 class CameraFeed;
 
-struct StreamingBuffer
-{
-	void* start = nullptr;
-	size_t length = 0;
-};
+using StreamingBuffer = Pair<void*, size_t>;
 
 class BufferDecoder final
 {
@@ -8707,7 +8703,7 @@ void BufferDecoder::decode(StreamingBuffer p_buffer)
 	if (!camera_feed || mode == MODE_NONE) {
 		return;
 	}
-	uint8_t* src = (uint8_t*)p_buffer.start;
+	uint8_t* src = (uint8_t*)p_buffer.first;
 	switch (mode) {
 	case MODE_SEPARATE_YUYV: {
 		uint8_t* y_dst = (uint8_t*)image_data.ptrw();
@@ -8764,13 +8760,13 @@ void BufferDecoder::decode(StreamingBuffer p_buffer)
 	} break;
 	case MODE_COPY_RGBA:
 	case MODE_COPY_LA: {
-		memcpy(image_data.ptrw(), p_buffer.start, MIN((size_t)image_data.size(), p_buffer.length));
+		memcpy(image_data.ptrw(), p_buffer.first, MIN((size_t)image_data.size(), p_buffer.second));
 		image->set_data(width, height, false, mode == MODE_COPY_RGBA ? Image::FORMAT_RGBA8 : Image::FORMAT_LA8, image_data);
 		camera_feed->set_rgb_image(image);
 	} break;
 	case MODE_JPEG: {
-		image_data.resize(p_buffer.length);
-		memcpy(image_data.ptrw(), p_buffer.start, p_buffer.length);
+		image_data.resize(p_buffer.second);
+		memcpy(image_data.ptrw(), p_buffer.first, p_buffer.second);
 		if (image->load_jpg_from_buffer(image_data) == OK) {
 			camera_feed->set_rgb_image(image);
 		}
@@ -8901,11 +8897,11 @@ bool CameraFeed::PlatformData::_request_buffers()
 			ERR_FAIL_V_MSG(false, vformat("ioctl(VIDIOC_QUERYBUF) error: %d.", errno));
 		}
 
-		buffers[i].length = buffer.length;
-		buffers[i].start = mmap(nullptr, buffer.length, PROT_READ | PROT_WRITE, MAP_SHARED,
+		buffers[i].second = buffer.length;
+		buffers[i].first = mmap(nullptr, buffer.length, PROT_READ | PROT_WRITE, MAP_SHARED,
 			file_descriptor, buffer.m.offset);
 
-		if (buffers[i].start == MAP_FAILED) {
+		if (buffers[i].first == MAP_FAILED) {
 			_unmap_buffers(i);
 			delete[] buffers;
 			ERR_FAIL_V_MSG(false, "Mapping buffers failed.");
@@ -8975,7 +8971,7 @@ void CameraFeed::PlatformData::_stop_capturing()
 void CameraFeed::PlatformData::_unmap_buffers(unsigned int p_count)
 {
 	for (unsigned int i = 0; i < p_count; i++) {
-		munmap(buffers[i].start, buffers[i].length);
+		munmap(buffers[i].first, buffers[i].second);
 	}
 }
 
@@ -10186,21 +10182,6 @@ struct OccluderInstance
 
 struct Scenario
 {
-	struct RaycastThreadData
-	{
-		CameraRayTile* rays = nullptr;
-		const uint32_t* masks;
-	};
-
-	struct TransformThreadData
-	{
-		uint32_t thread_count;
-		uint32_t vertex_count;
-		Transform3D xform;
-		const Vector3* read;
-		float* write = nullptr;
-	};
-
 	Thread* commit_thread = nullptr;
 	bool commit_done = true;
 	bool dirty = false;
@@ -10212,45 +10193,6 @@ struct Scenario
 	HashSet<RID> dirty_instances;
 	LocalVector<RID> dirty_instances_array;
 	LocalVector<RID> removed_instances;
-
-	void _update_dirty_instance(int p_idx, RID* p_instances) {}
-
-	void _update_dirty_instance_thread(int p_idx, RID* p_instances)
-	{
-		_update_dirty_instance(p_idx, p_instances);
-	}
-
-	void _transform_vertices_range(
-		const Vector3* p_read, float* p_write, const Transform3D& p_xform, int p_from, int p_to)
-	{
-		float* floats_w = p_write + 3 * p_from;
-		for (int i = p_from; i < p_to; i++) {
-			const Vector3 p = p_xform.xform(p_read[i]);
-			floats_w[0] = p.x;
-			floats_w[1] = p.y;
-			floats_w[2] = p.z;
-			floats_w += 3;
-		}
-	}
-
-	void _transform_vertices_thread(uint32_t p_thread, TransformThreadData* p_data)
-	{
-		uint32_t vertex_total = p_data->vertex_count;
-		uint32_t total_threads = p_data->thread_count;
-		uint32_t from = p_thread * vertex_total / total_threads;
-		uint32_t to = (p_thread + 1 == total_threads)
-			? vertex_total
-			: ((p_thread + 1) * vertex_total / total_threads);
-		_transform_vertices_range(p_data->read, p_data->write, p_data->xform, from, to);
-	}
-
-	static void _commit_scene(void* p_ud)
-	{
-		Scenario* scenario = (Scenario*)p_ud;
-		int commit_idx = 1 - (scenario->current_scene_idx);
-		rtcCommitScene(scenario->ebr_scene[commit_idx]);
-		scenario->commit_done = true;
-	}
 
 	void free()
 	{
@@ -10271,18 +10213,6 @@ struct Scenario
 	}
 
 	void update() {}
-
-	void _raycast(uint32_t p_idx, const RaycastThreadData* p_raycast_data) const
-	{
-		RTCRayQueryContext context;
-		rtcInitRayQueryContext(&context);
-		RTCIntersectArguments args;
-		rtcInitIntersectArguments(&args);
-		args.flags = RTC_RAY_QUERY_FLAG_COHERENT;
-		args.context = &context;
-		rtcIntersect16((const int*)&p_raycast_data->masks[p_idx * RendererSceneOcclusionCull::HZBuffer::TILE_RAYS],
-			ebr_scene[current_scene_idx], &p_raycast_data->rays[p_idx], &args);
-	}
 
 	void raycast(CameraRayTile*, unsigned int const*, unsigned int) const {}
 };
@@ -25561,12 +25491,12 @@ void GodotShape2D::set_convex_polygon(const Vector<Vector2>& p_points)
 
 	Rect2 r(hull[0], Size2());
 	for (int i = 0; i < convex_point_count; i++) {
-		convex_points[i].pos = hull[i];
+		convex_points[i].first = hull[i];
 		r.expand_to(hull[i]);
 	}
 	for (int i = 0; i < convex_point_count; i++) {
-		Vector2 next = convex_points[(i + 1) % convex_point_count].pos;
-		convex_points[i].normal = (next - convex_points[i].pos).orthogonal().normalized();
+		Vector2 next = convex_points[(i + 1) % convex_point_count].first;
+		convex_points[i].second = (next - convex_points[i].first).orthogonal().normalized();
 	}
 	configure(r);
 }
@@ -25801,17 +25731,17 @@ void GodotShape2D::get_supports(const Vector2& p_normal, Vector2* r_supports, in
 
 		for (int i = 0; i < convex_point_count; i++) {
 			// test point
-			real_t ld = p_normal.dot(convex_points[i].pos);
+			real_t ld = p_normal.dot(convex_points[i].first);
 			if (ld > d) {
 				support_idx = i;
 				d = ld;
 			}
 
 			// test segment
-			if (convex_points[i].normal.dot(p_normal) > segment_is_valid_support_threshold) {
+			if (convex_points[i].second.dot(p_normal) > segment_is_valid_support_threshold) {
 				r_amount = 2;
-				r_supports[0] = convex_points[i].pos;
-				r_supports[1] = convex_points[(i + 1) % convex_point_count].pos;
+				r_supports[0] = convex_points[i].first;
+				r_supports[1] = convex_points[(i + 1) % convex_point_count].first;
 				return;
 			}
 		}
@@ -25819,7 +25749,7 @@ void GodotShape2D::get_supports(const Vector2& p_normal, Vector2* r_supports, in
 		ERR_FAIL_COND_MSG(support_idx == -1, "Convex polygon shape support not found.");
 
 		r_amount = 1;
-		r_supports[0] = convex_points[support_idx].pos;
+		r_supports[0] = convex_points[support_idx].first;
 	} break;
 	case PS2DE::SHAPE_CONCAVE_POLYGON: {
 		real_t d = -1e10;
@@ -25878,8 +25808,8 @@ bool GodotShape2D::contains_point(const Vector2& p_point) const
 		bool in = false;
 
 		for (int i = 0; i < convex_point_count; i++) {
-			real_t d = convex_points[i].normal.dot(p_point) -
-					   convex_points[i].normal.dot(convex_points[i].pos);
+			real_t d = convex_points[i].second.dot(p_point) -
+					   convex_points[i].second.dot(convex_points[i].first);
 			if (d > 0) {
 				out = true;
 			}
@@ -26026,8 +25956,8 @@ bool GodotShape2D::intersect_segment(
 		for (int i = 0; i < convex_point_count; i++) {
 			Vector2 res;
 
-			if (!Geometry2D::segment_intersects_segment(p_begin, p_end, convex_points[i].pos,
-					convex_points[(i + 1) % convex_point_count].pos, &res)) {
+			if (!Geometry2D::segment_intersects_segment(p_begin, p_end, convex_points[i].first,
+					convex_points[(i + 1) % convex_point_count].first, &res)) {
 				continue;
 			}
 
@@ -26035,7 +25965,7 @@ bool GodotShape2D::intersect_segment(
 			if (nd < d) {
 				d = nd;
 				r_point = res;
-				r_normal = convex_points[i].normal;
+				r_normal = convex_points[i].second;
 				inters = true;
 			}
 		}
@@ -26177,9 +26107,9 @@ real_t GodotShape2D::get_moment_of_inertia(real_t p_mass, const Size2& p_scale) 
 	case PS2DE::SHAPE_CONVEX_POLYGON: {
 		ERR_FAIL_COND_V_MSG(convex_point_count == 0, 0, "Convex polygon shape has no points.");
 		Rect2 aabb_new;
-		aabb_new.position = convex_points[0].pos * p_scale;
+		aabb_new.position = convex_points[0].first * p_scale;
 		for (int i = 0; i < convex_point_count; i++) {
-			aabb_new.expand_to(convex_points[i].pos * p_scale);
+			aabb_new.expand_to(convex_points[i].first * p_scale);
 		}
 
 		return p_mass * aabb_new.size.dot(aabb_new.size) / 12.0;
@@ -31621,10 +31551,8 @@ Ref<AudioBusLayout> AudioServer::generate_bus_layout()
 		state->buses.write[i].bypass = data->buses[i]->bypass;
 		state->buses.write[i].volume_db = data->buses[i]->volume_db;
 		for (int j = 0; j < data->buses[i]->effects.size(); j++) {
-			AudioBusLayout::Bus::Effect fx;
-			fx.effect = data->buses[i]->effects[j].effect;
-			fx.enabled = data->buses[i]->effects[j].enabled;
-			state->buses.write[i].effects.push_back(fx);
+			state->buses.write[i].effects.push_back(AudioBusLayout::Bus::Effect(
+				data->buses[i]->effects[j].effect, data->buses[i]->effects[j].enabled));
 		}
 	}
 
@@ -38446,10 +38374,7 @@ uint32_t DisplayServerDriver::mouse_get_button_state() const { return 0; }
 
 void DisplayServer::_bind_driver(DisplayServerDriver* p_driver)
 {
-	if (!data) {
-		data = memnew(Data);
-	}
-	data->driver = p_driver;
+	driver = p_driver;
 	Input::set_mouse_mode_func = _input_set_mouse_mode;
 	Input::get_mouse_mode_func = _input_get_mouse_mode;
 	Input::set_mouse_mode_override_func = _input_set_mouse_mode_override;
@@ -38463,8 +38388,8 @@ void DisplayServer::_bind_driver(DisplayServerDriver* p_driver)
 
 void DisplayServer::_unbind_driver(DisplayServerDriver* p_driver)
 {
-	if (data && data->driver == p_driver) {
-		data->driver = nullptr;
+	if (driver == p_driver) {
+		driver = nullptr;
 	}
 }
 
@@ -38502,91 +38427,86 @@ DisplayServerDriver* DisplayServer::create(int p_index, const String& p_renderin
 	DisplayServerEnums::Context p_context, int64_t p_parent_window, Error& r_error)
 {
 	ERR_FAIL_INDEX_V(p_index, server_create_count, nullptr);
-	if (data && data->driver) {
-		memdelete(data->driver);
-		data->driver = nullptr;
+	if (driver) {
+		memdelete(driver);
+		driver = nullptr;
 	}
-	DisplayServerDriver* driver = server_create_functions[p_index](
+	DisplayServerDriver* drv = server_create_functions[p_index](
 		p_rendering_driver, p_mode, p_vsync_mode, p_flags, p_position, p_resolution, p_screen,
 		p_context, p_parent_window, r_error);
 	if (r_error != OK) {
-		if (driver) {
-			memdelete(driver);
+		if (drv) {
+			memdelete(drv);
 		}
 		return nullptr;
 	}
-	if (driver) {
-		_bind_driver(driver);
+	if (drv) {
+		_bind_driver(drv);
 	}
-	return driver;
+	return drv;
 }
 
 void DisplayServer::finalize()
 {
-	if (!data) {
-		return;
+	if (driver) {
+		memdelete(driver);
+		driver = nullptr;
 	}
-	if (data->driver) {
-		memdelete(data->driver);
-		data->driver = nullptr;
-	}
-	memdelete(data);
-	data = nullptr;
 }
 
 void DisplayServer::_input_set_mouse_mode(InputClassEnums::MouseMode p_mode)
 {
-	if (data && data->driver) {
-		data->driver->mouse_set_mode(DisplayServerEnums::MouseMode(p_mode));
+	if (driver) {
+		driver->mouse_set_mode(DisplayServerEnums::MouseMode(p_mode));
 	}
 }
 
 InputClassEnums::MouseMode DisplayServer::_input_get_mouse_mode()
 {
-	if (data && data->driver) {
-		return InputClassEnums::MouseMode(data->driver->mouse_get_mode());
+	if (driver) {
+		return InputClassEnums::MouseMode(driver->mouse_get_mode());
 	}
 	return InputClassEnums::MouseMode(DisplayServerEnums::MOUSE_MODE_VISIBLE);
 }
 
 void DisplayServer::_input_set_mouse_mode_override(InputClassEnums::MouseMode p_mode)
 {
-	if (data && data->driver) {
-		data->driver->mouse_set_mode_override(DisplayServerEnums::MouseMode(p_mode));
+	if (driver) {
+		driver->mouse_set_mode_override(DisplayServerEnums::MouseMode(p_mode));
 	}
 }
 
 InputClassEnums::MouseMode DisplayServer::_input_get_mouse_mode_override()
 {
-	if (data && data->driver) {
-		return InputClassEnums::MouseMode(data->driver->mouse_get_mode_override());
+	if (driver) {
+		return InputClassEnums::MouseMode(driver->mouse_get_mode_override());
 	}
 	return InputClassEnums::MouseMode(DisplayServerEnums::MOUSE_MODE_VISIBLE);
 }
 
 void DisplayServer::_input_set_mouse_mode_override_enabled(bool p_enabled)
 {
-	if (data && data->driver) {
-		data->driver->mouse_set_mode_override_enabled(p_enabled);
+	if (driver) {
+		driver->mouse_set_mode_override_enabled(p_enabled);
 	}
 }
 
 bool DisplayServer::_input_is_mouse_mode_override_enabled()
 {
-	return (data && data->driver) ? data->driver->mouse_is_mode_override_enabled() : false;
+	return driver ? driver->mouse_is_mode_override_enabled() : false;
 }
 
 void DisplayServer::_input_warp(const Vector2& p_to_pos)
 {
-	if (data && data->driver) {
-		data->driver->warp_mouse(p_to_pos);
+	if (driver) {
+		driver->warp_mouse(p_to_pos);
 	}
 }
 
 InputClassEnums::CursorShape DisplayServer::_input_get_current_cursor_shape()
 {
-	if (data && data->driver) {
-		return (InputClassEnums::CursorShape)data->driver->cursor_get_shape();
+	if (driver) {
+		return (InputClassEnums::CursorShape)driver->cursor_get_shape();
 	}
 	return (InputClassEnums::CursorShape)DisplayServerEnums::CURSOR_ARROW;
 }
@@ -38594,8 +38514,8 @@ InputClassEnums::CursorShape DisplayServer::_input_get_current_cursor_shape()
 void DisplayServer::_input_set_custom_mouse_cursor_func(
 	const Ref<Resource>& p_image, InputClassEnums::CursorShape p_shape, const Vector2& p_hotspot)
 {
-	if (data && data->driver) {
-		data->driver->cursor_set_custom_image(
+	if (driver) {
+		driver->cursor_set_custom_image(
 			p_image, (DisplayServerEnums::CursorShape)p_shape, p_hotspot);
 	}
 }
@@ -38693,1406 +38613,1406 @@ bool DisplayServer::can_create_rendering_device() { return true; }
 String DisplayServer::get_name()
 {
 	ERR_FAIL_COND_V(!is_initialized(), String());
-	return data->driver->get_name();
+	return driver->get_name();
 }
 
 void DisplayServer::set_context(DisplayServerEnums::Context p_context)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->set_context(p_context);
+	driver->set_context(p_context);
 }
 
 void DisplayServer::set_native_icon(const String& p_filename)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->set_native_icon(p_filename);
+	driver->set_native_icon(p_filename);
 }
 
 void DisplayServer::set_icon(const Ref<Image>& p_icon)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->set_icon(p_icon);
+	driver->set_icon(p_icon);
 }
 
 bool DisplayServer::has_feature(DisplayServerEnums::Feature p_feature)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->has_feature(p_feature);
+	return driver->has_feature(p_feature);
 }
 
 void DisplayServer::process_events()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->process_events();
+	driver->process_events();
 }
 
 void DisplayServer::force_process_and_drop_events()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->force_process_and_drop_events();
+	driver->force_process_and_drop_events();
 }
 
 void DisplayServer::release_rendering_thread()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->release_rendering_thread();
+	driver->release_rendering_thread();
 }
 
 void DisplayServer::swap_buffers()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->swap_buffers();
+	driver->swap_buffers();
 }
 
 void DisplayServer::beep()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->beep();
+	driver->beep();
 }
 
 bool DisplayServer::tts_is_speaking()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->tts_is_speaking();
+	return driver->tts_is_speaking();
 }
 
 bool DisplayServer::tts_is_paused()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->tts_is_paused();
+	return driver->tts_is_paused();
 }
 
 PackedStringArray DisplayServer::tts_get_voices_for_language(const String& p_language)
 {
 	ERR_FAIL_COND_V(!is_initialized(), PackedStringArray());
-	return data->driver->tts_get_voices_for_language(p_language);
+	return driver->tts_get_voices_for_language(p_language);
 }
 
 void DisplayServer::tts_speak(const String& p_text, const String& p_voice, int p_volume, float p_pitch, float p_rate, int64_t p_utterance_id, bool p_interrupt)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->tts_speak(p_text, p_voice, p_volume, p_pitch, p_rate, p_utterance_id, p_interrupt);
+	driver->tts_speak(p_text, p_voice, p_volume, p_pitch, p_rate, p_utterance_id, p_interrupt);
 }
 
 void DisplayServer::tts_pause()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->tts_pause();
+	driver->tts_pause();
 }
 
 void DisplayServer::tts_resume()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->tts_resume();
+	driver->tts_resume();
 }
 
 void DisplayServer::tts_stop()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->tts_stop();
+	driver->tts_stop();
 }
 
 void DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTSUtteranceEvent p_event, int64_t p_id, int p_pos)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->tts_post_utterance_event(p_event, p_id, p_pos);
+	driver->tts_post_utterance_event(p_event, p_id, p_pos);
 }
 
 bool DisplayServer::is_dark_mode_supported()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->is_dark_mode_supported();
+	return driver->is_dark_mode_supported();
 }
 
 bool DisplayServer::is_dark_mode()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->is_dark_mode();
+	return driver->is_dark_mode();
 }
 
 Color DisplayServer::get_accent_color()
 {
 	ERR_FAIL_COND_V(!is_initialized(), Color());
-	return data->driver->get_accent_color();
+	return driver->get_accent_color();
 }
 
 Color DisplayServer::get_base_color()
 {
 	ERR_FAIL_COND_V(!is_initialized(), Color());
-	return data->driver->get_base_color();
+	return driver->get_base_color();
 }
 
 void DisplayServer::mouse_set_mode(DisplayServerEnums::MouseMode p_mode)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->mouse_set_mode(p_mode);
+	driver->mouse_set_mode(p_mode);
 }
 
 DisplayServerEnums::MouseMode DisplayServer::mouse_get_mode()
 {
 	ERR_FAIL_COND_V(!is_initialized(), DisplayServerEnums::MOUSE_MODE_VISIBLE);
-	return data->driver->mouse_get_mode();
+	return driver->mouse_get_mode();
 }
 
 void DisplayServer::mouse_set_mode_override(DisplayServerEnums::MouseMode p_mode)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->mouse_set_mode_override(p_mode);
+	driver->mouse_set_mode_override(p_mode);
 }
 
 DisplayServerEnums::MouseMode DisplayServer::mouse_get_mode_override()
 {
 	ERR_FAIL_COND_V(!is_initialized(), DisplayServerEnums::MOUSE_MODE_VISIBLE);
-	return data->driver->mouse_get_mode_override();
+	return driver->mouse_get_mode_override();
 }
 
 void DisplayServer::mouse_set_mode_override_enabled(bool p_override_enabled)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->mouse_set_mode_override_enabled(p_override_enabled);
+	driver->mouse_set_mode_override_enabled(p_override_enabled);
 }
 
 bool DisplayServer::mouse_is_mode_override_enabled()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->mouse_is_mode_override_enabled();
+	return driver->mouse_is_mode_override_enabled();
 }
 
 void DisplayServer::warp_mouse(const Point2i& p_position)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->warp_mouse(p_position);
+	driver->warp_mouse(p_position);
 }
 
 Point2i DisplayServer::mouse_get_position()
 {
 	ERR_FAIL_COND_V(!is_initialized(), Point2i());
-	return data->driver->mouse_get_position();
+	return driver->mouse_get_position();
 }
 
 uint32_t DisplayServer::mouse_get_button_state()
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->mouse_get_button_state();
+	return driver->mouse_get_button_state();
 }
 
 void DisplayServer::cursor_set_shape(DisplayServerEnums::CursorShape p_shape)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->cursor_set_shape(p_shape);
+	driver->cursor_set_shape(p_shape);
 }
 
 DisplayServerEnums::CursorShape DisplayServer::cursor_get_shape()
 {
 	ERR_FAIL_COND_V(!is_initialized(), DisplayServerEnums::CURSOR_ARROW);
-	return data->driver->cursor_get_shape();
+	return driver->cursor_get_shape();
 }
 
 void DisplayServer::cursor_set_custom_image(const Ref<Resource>& p_cursor, DisplayServerEnums::CursorShape p_shape, const Vector2& p_hotspot)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->cursor_set_custom_image(p_cursor, p_shape, p_hotspot);
+	driver->cursor_set_custom_image(p_cursor, p_shape, p_hotspot);
 }
 
 Point2i DisplayServer::ime_get_selection()
 {
 	ERR_FAIL_COND_V(!is_initialized(), Point2i());
-	return data->driver->ime_get_selection();
+	return driver->ime_get_selection();
 }
 
 String DisplayServer::ime_get_text()
 {
 	ERR_FAIL_COND_V(!is_initialized(), String());
-	return data->driver->ime_get_text();
+	return driver->ime_get_text();
 }
 
 void DisplayServer::virtual_keyboard_show(const String& p_existing_text, const Rect2& p_screen_rect, DisplayServerEnums::VirtualKeyboardType p_type, int p_max_length, int p_cursor_start, int p_cursor_end)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->virtual_keyboard_show(p_existing_text, p_screen_rect, p_type, p_max_length, p_cursor_start, p_cursor_end);
+	driver->virtual_keyboard_show(p_existing_text, p_screen_rect, p_type, p_max_length, p_cursor_start, p_cursor_end);
 }
 
 void DisplayServer::virtual_keyboard_hide()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->virtual_keyboard_hide();
+	driver->virtual_keyboard_hide();
 }
 
 int DisplayServer::virtual_keyboard_get_height()
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->virtual_keyboard_get_height();
+	return driver->virtual_keyboard_get_height();
 }
 
 bool DisplayServer::has_hardware_keyboard()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->has_hardware_keyboard();
+	return driver->has_hardware_keyboard();
 }
 
 int DisplayServer::keyboard_get_layout_count()
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->keyboard_get_layout_count();
+	return driver->keyboard_get_layout_count();
 }
 
 int DisplayServer::keyboard_get_current_layout()
 {
 	ERR_FAIL_COND_V(!is_initialized(), -1);
-	return data->driver->keyboard_get_current_layout();
+	return driver->keyboard_get_current_layout();
 }
 
 void DisplayServer::keyboard_set_current_layout(int p_index)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->keyboard_set_current_layout(p_index);
+	driver->keyboard_set_current_layout(p_index);
 }
 
 String DisplayServer::keyboard_get_layout_language(int p_index)
 {
 	ERR_FAIL_COND_V(!is_initialized(), String());
-	return data->driver->keyboard_get_layout_language(p_index);
+	return driver->keyboard_get_layout_language(p_index);
 }
 
 String DisplayServer::keyboard_get_layout_name(int p_index)
 {
 	ERR_FAIL_COND_V(!is_initialized(), String());
-	return data->driver->keyboard_get_layout_name(p_index);
+	return driver->keyboard_get_layout_name(p_index);
 }
 
 Key DisplayServer::keyboard_get_keycode_from_physical(Key p_keycode)
 {
 	ERR_FAIL_COND_V(!is_initialized(), p_keycode);
-	return data->driver->keyboard_get_keycode_from_physical(p_keycode);
+	return driver->keyboard_get_keycode_from_physical(p_keycode);
 }
 
 Key DisplayServer::keyboard_get_label_from_physical(Key p_keycode)
 {
 	ERR_FAIL_COND_V(!is_initialized(), p_keycode);
-	return data->driver->keyboard_get_label_from_physical(p_keycode);
+	return driver->keyboard_get_label_from_physical(p_keycode);
 }
 
 int DisplayServer::tablet_get_driver_count()
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->tablet_get_driver_count();
+	return driver->tablet_get_driver_count();
 }
 
 String DisplayServer::tablet_get_driver_name(int p_driver)
 {
 	ERR_FAIL_COND_V(!is_initialized(), String());
-	return data->driver->tablet_get_driver_name(p_driver);
+	return driver->tablet_get_driver_name(p_driver);
 }
 
 String DisplayServer::tablet_get_current_driver()
 {
 	ERR_FAIL_COND_V(!is_initialized(), String());
-	return data->driver->tablet_get_current_driver();
+	return driver->tablet_get_current_driver();
 }
 
 void DisplayServer::tablet_set_current_driver(const String& p_driver)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->tablet_set_current_driver(p_driver);
+	driver->tablet_set_current_driver(p_driver);
 }
 
 void DisplayServer::clipboard_set(const String& p_text)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->clipboard_set(p_text);
+	driver->clipboard_set(p_text);
 }
 
 String DisplayServer::clipboard_get()
 {
 	ERR_FAIL_COND_V(!is_initialized(), String());
-	return data->driver->clipboard_get();
+	return driver->clipboard_get();
 }
 
 Ref<Image> DisplayServer::clipboard_get_image()
 {
 	ERR_FAIL_COND_V(!is_initialized(), Ref<Image>());
-	return data->driver->clipboard_get_image();
+	return driver->clipboard_get_image();
 }
 
 bool DisplayServer::clipboard_has()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->clipboard_has();
+	return driver->clipboard_has();
 }
 
 bool DisplayServer::clipboard_has_image()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->clipboard_has_image();
+	return driver->clipboard_has_image();
 }
 
 void DisplayServer::clipboard_set_primary(const String& p_text)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->clipboard_set_primary(p_text);
+	driver->clipboard_set_primary(p_text);
 }
 
 String DisplayServer::clipboard_get_primary()
 {
 	ERR_FAIL_COND_V(!is_initialized(), String());
-	return data->driver->clipboard_get_primary();
+	return driver->clipboard_get_primary();
 }
 
 Rect2i DisplayServer::get_display_safe_area(int p_screen)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Rect2i());
-	return data->driver->get_display_safe_area(p_screen);
+	return driver->get_display_safe_area(p_screen);
 }
 
 int DisplayServer::get_screen_count()
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->get_screen_count();
+	return driver->get_screen_count();
 }
 
 int DisplayServer::get_primary_screen()
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->get_primary_screen();
+	return driver->get_primary_screen();
 }
 
 int DisplayServer::get_keyboard_focus_screen()
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->get_keyboard_focus_screen();
+	return driver->get_keyboard_focus_screen();
 }
 
 int DisplayServer::get_screen_from_rect(const Rect2& p_rect)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->get_screen_from_rect(p_rect);
+	return driver->get_screen_from_rect(p_rect);
 }
 
 Point2i DisplayServer::screen_get_position(int p_screen)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Point2i());
-	return data->driver->screen_get_position(p_screen);
+	return driver->screen_get_position(p_screen);
 }
 
 Size2i DisplayServer::screen_get_size(int p_screen)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Size2i());
-	return data->driver->screen_get_size(p_screen);
+	return driver->screen_get_size(p_screen);
 }
 
 Rect2i DisplayServer::screen_get_usable_rect(int p_screen)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Rect2i());
-	return data->driver->screen_get_usable_rect(p_screen);
+	return driver->screen_get_usable_rect(p_screen);
 }
 
 int DisplayServer::screen_get_dpi(int p_screen)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->screen_get_dpi(p_screen);
+	return driver->screen_get_dpi(p_screen);
 }
 
 float DisplayServer::screen_get_scale(int p_screen)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 1.0f);
-	return data->driver->screen_get_scale(p_screen);
+	return driver->screen_get_scale(p_screen);
 }
 
 float DisplayServer::screen_get_max_scale()
 {
 	ERR_FAIL_COND_V(!is_initialized(), 1.0f);
-	return data->driver->screen_get_max_scale();
+	return driver->screen_get_max_scale();
 }
 
 float DisplayServer::screen_get_refresh_rate(int p_screen)
 {
 	ERR_FAIL_COND_V(!is_initialized(), SCREEN_REFRESH_RATE_FALLBACK);
-	return data->driver->screen_get_refresh_rate(p_screen);
+	return driver->screen_get_refresh_rate(p_screen);
 }
 
 Color DisplayServer::screen_get_pixel(const Point2i& p_position)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Color());
-	return data->driver->screen_get_pixel(p_position);
+	return driver->screen_get_pixel(p_position);
 }
 
 Ref<Image> DisplayServer::screen_get_image(int p_screen)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Ref<Image>());
-	return data->driver->screen_get_image(p_screen);
+	return driver->screen_get_image(p_screen);
 }
 
 Ref<Image> DisplayServer::screen_get_image_rect(const Rect2i& p_rect)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Ref<Image>());
-	return data->driver->screen_get_image_rect(p_rect);
+	return driver->screen_get_image_rect(p_rect);
 }
 
 bool DisplayServer::is_touchscreen_available()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->is_touchscreen_available();
+	return driver->is_touchscreen_available();
 }
 
 void DisplayServer::screen_set_orientation(DisplayServerEnums::ScreenOrientation p_orientation, int p_screen)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->screen_set_orientation(p_orientation, p_screen);
+	driver->screen_set_orientation(p_orientation, p_screen);
 }
 
 DisplayServerEnums::ScreenOrientation DisplayServer::screen_get_orientation(int p_screen)
 {
 	ERR_FAIL_COND_V(!is_initialized(), DisplayServerEnums::SCREEN_LANDSCAPE);
-	return data->driver->screen_get_orientation(p_screen);
+	return driver->screen_get_orientation(p_screen);
 }
 
 void DisplayServer::screen_set_keep_on(bool p_enable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->screen_set_keep_on(p_enable);
+	driver->screen_set_keep_on(p_enable);
 }
 
 bool DisplayServer::screen_is_kept_on()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->screen_is_kept_on();
+	return driver->screen_is_kept_on();
 }
 
 Vector<DisplayServerEnums::WindowID> DisplayServer::get_window_list()
 {
 	ERR_FAIL_COND_V(!is_initialized(), Vector<DisplayServerEnums::WindowID>());
-	return data->driver->get_window_list();
+	return driver->get_window_list();
 }
 
 DisplayServerEnums::WindowID DisplayServer::create_sub_window(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Rect2i& p_rect, bool p_exclusive, DisplayServerEnums::WindowID p_transient_parent)
 {
 	ERR_FAIL_COND_V(!is_initialized(), DisplayServerEnums::INVALID_WINDOW_ID);
-	return data->driver->create_sub_window(p_mode, p_vsync_mode, p_flags, p_rect, p_exclusive, p_transient_parent);
+	return driver->create_sub_window(p_mode, p_vsync_mode, p_flags, p_rect, p_exclusive, p_transient_parent);
 }
 
 void DisplayServer::show_window(DisplayServerEnums::WindowID p_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->show_window(p_id);
+	driver->show_window(p_id);
 }
 
 void DisplayServer::delete_sub_window(DisplayServerEnums::WindowID p_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->delete_sub_window(p_id);
+	driver->delete_sub_window(p_id);
 }
 
 DisplayServerEnums::WindowID DisplayServer::window_get_active_popup()
 {
 	ERR_FAIL_COND_V(!is_initialized(), DisplayServerEnums::INVALID_WINDOW_ID);
-	return data->driver->window_get_active_popup();
+	return driver->window_get_active_popup();
 }
 
 void DisplayServer::window_set_popup_safe_rect(DisplayServerEnums::WindowID p_window, const Rect2i& p_rect)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_popup_safe_rect(p_window, p_rect);
+	driver->window_set_popup_safe_rect(p_window, p_rect);
 }
 
 Rect2i DisplayServer::window_get_popup_safe_rect(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Rect2i());
-	return data->driver->window_get_popup_safe_rect(p_window);
+	return driver->window_get_popup_safe_rect(p_window);
 }
 
 int64_t DisplayServer::window_get_native_handle(DisplayServerEnums::HandleType p_handle_type, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->window_get_native_handle(p_handle_type, p_window);
+	return driver->window_get_native_handle(p_handle_type, p_window);
 }
 
 DisplayServerEnums::WindowID DisplayServer::get_window_at_screen_position(const Point2i& p_position)
 {
 	ERR_FAIL_COND_V(!is_initialized(), DisplayServerEnums::INVALID_WINDOW_ID);
-	return data->driver->get_window_at_screen_position(p_position);
+	return driver->get_window_at_screen_position(p_position);
 }
 
 void DisplayServer::window_set_title(const String& p_title, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_title(p_title, p_window);
+	driver->window_set_title(p_title, p_window);
 }
 
 Size2i DisplayServer::window_get_title_size(const String& p_title, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Size2i());
-	return data->driver->window_get_title_size(p_title, p_window);
+	return driver->window_get_title_size(p_title, p_window);
 }
 
 void DisplayServer::window_set_mouse_passthrough(const Vector<Vector2>& p_region, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_mouse_passthrough(p_region, p_window);
+	driver->window_set_mouse_passthrough(p_region, p_window);
 }
 
 int DisplayServer::window_get_current_screen(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->window_get_current_screen(p_window);
+	return driver->window_get_current_screen(p_window);
 }
 
 void DisplayServer::window_set_current_screen(int p_screen, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_current_screen(p_screen, p_window);
+	driver->window_set_current_screen(p_screen, p_window);
 }
 
 Point2i DisplayServer::window_get_position(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Point2i());
-	return data->driver->window_get_position(p_window);
+	return driver->window_get_position(p_window);
 }
 
 Point2i DisplayServer::window_get_position_with_decorations(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Point2i());
-	return data->driver->window_get_position_with_decorations(p_window);
+	return driver->window_get_position_with_decorations(p_window);
 }
 
 void DisplayServer::window_set_position(const Point2i& p_position, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_position(p_position, p_window);
+	driver->window_set_position(p_position, p_window);
 }
 
 void DisplayServer::window_set_transient(DisplayServerEnums::WindowID p_window, DisplayServerEnums::WindowID p_parent)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_transient(p_window, p_parent);
+	driver->window_set_transient(p_window, p_parent);
 }
 
 void DisplayServer::window_set_exclusive(DisplayServerEnums::WindowID p_window, bool p_exclusive)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_exclusive(p_window, p_exclusive);
+	driver->window_set_exclusive(p_window, p_exclusive);
 }
 
 void DisplayServer::window_set_max_size(const Size2i p_size, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_max_size(p_size, p_window);
+	driver->window_set_max_size(p_size, p_window);
 }
 
 Size2i DisplayServer::window_get_max_size(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Size2i());
-	return data->driver->window_get_max_size(p_window);
+	return driver->window_get_max_size(p_window);
 }
 
 void DisplayServer::window_set_min_size(const Size2i p_size, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_min_size(p_size, p_window);
+	driver->window_set_min_size(p_size, p_window);
 }
 
 Size2i DisplayServer::window_get_min_size(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Size2i());
-	return data->driver->window_get_min_size(p_window);
+	return driver->window_get_min_size(p_window);
 }
 
 void DisplayServer::window_set_size(const Size2i p_size, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_size(p_size, p_window);
+	driver->window_set_size(p_size, p_window);
 }
 
 Size2i DisplayServer::window_get_size(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Size2i());
-	return data->driver->window_get_size(p_window);
+	return driver->window_get_size(p_window);
 }
 
 Size2i DisplayServer::window_get_size_with_decorations(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Size2i());
-	return data->driver->window_get_size_with_decorations(p_window);
+	return driver->window_get_size_with_decorations(p_window);
 }
 
 float DisplayServer::window_get_scale(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 1.0f);
-	return data->driver->window_get_scale(p_window);
+	return driver->window_get_scale(p_window);
 }
 
 void DisplayServer::window_set_mode(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_mode(p_mode, p_window);
+	driver->window_set_mode(p_mode, p_window);
 }
 
 DisplayServerEnums::WindowMode DisplayServer::window_get_mode(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), DisplayServerEnums::WINDOW_MODE_WINDOWED);
-	return data->driver->window_get_mode(p_window);
+	return driver->window_get_mode(p_window);
 }
 
 void DisplayServer::window_set_vsync_mode(DisplayServerEnums::VSyncMode p_vsync_mode, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_vsync_mode(p_vsync_mode, p_window);
+	driver->window_set_vsync_mode(p_vsync_mode, p_window);
 }
 
 DisplayServerEnums::VSyncMode DisplayServer::window_get_vsync_mode(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), DisplayServerEnums::VSyncMode::VSYNC_ENABLED);
-	return data->driver->window_get_vsync_mode(p_window);
+	return driver->window_get_vsync_mode(p_window);
 }
 
 bool DisplayServer::window_is_hdr_output_supported(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->window_is_hdr_output_supported(p_window);
+	return driver->window_is_hdr_output_supported(p_window);
 }
 
 void DisplayServer::window_request_hdr_output(const bool p_enable, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_request_hdr_output(p_enable, p_window);
+	driver->window_request_hdr_output(p_enable, p_window);
 }
 
 bool DisplayServer::window_is_hdr_output_requested(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->window_is_hdr_output_requested(p_window);
+	return driver->window_is_hdr_output_requested(p_window);
 }
 
 bool DisplayServer::window_is_hdr_output_enabled(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->window_is_hdr_output_enabled(p_window);
+	return driver->window_is_hdr_output_enabled(p_window);
 }
 
 void DisplayServer::window_set_hdr_output_reference_luminance(const float p_reference_luminance, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_hdr_output_reference_luminance(p_reference_luminance, p_window);
+	driver->window_set_hdr_output_reference_luminance(p_reference_luminance, p_window);
 }
 
 float DisplayServer::window_get_hdr_output_reference_luminance(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), -1.0f);
-	return data->driver->window_get_hdr_output_reference_luminance(p_window);
+	return driver->window_get_hdr_output_reference_luminance(p_window);
 }
 
 float DisplayServer::window_get_hdr_output_current_reference_luminance(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0.0f);
-	return data->driver->window_get_hdr_output_current_reference_luminance(p_window);
+	return driver->window_get_hdr_output_current_reference_luminance(p_window);
 }
 
 void DisplayServer::window_set_hdr_output_max_luminance(const float p_max_luminance, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_hdr_output_max_luminance(p_max_luminance, p_window);
+	driver->window_set_hdr_output_max_luminance(p_max_luminance, p_window);
 }
 
 float DisplayServer::window_get_hdr_output_max_luminance(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), -1.0f);
-	return data->driver->window_get_hdr_output_max_luminance(p_window);
+	return driver->window_get_hdr_output_max_luminance(p_window);
 }
 
 float DisplayServer::window_get_hdr_output_current_max_luminance(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0.0f);
-	return data->driver->window_get_hdr_output_current_max_luminance(p_window);
+	return driver->window_get_hdr_output_current_max_luminance(p_window);
 }
 
 void DisplayServer::window_set_icon(const Ref<Image>& p_icon, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_icon(p_icon, p_window);
+	driver->window_set_icon(p_icon, p_window);
 }
 
 float DisplayServer::window_get_output_max_linear_value(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 1.0f);
-	return data->driver->window_get_output_max_linear_value(p_window);
+	return driver->window_get_output_max_linear_value(p_window);
 }
 
 bool DisplayServer::window_is_maximize_allowed(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->window_is_maximize_allowed(p_window);
+	return driver->window_is_maximize_allowed(p_window);
 }
 
 void DisplayServer::window_set_flag(DisplayServerEnums::WindowFlags p_flag, bool p_enabled, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_flag(p_flag, p_enabled, p_window);
+	driver->window_set_flag(p_flag, p_enabled, p_window);
 }
 
 bool DisplayServer::window_get_flag(DisplayServerEnums::WindowFlags p_flag, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->window_get_flag(p_flag, p_window);
+	return driver->window_get_flag(p_flag, p_window);
 }
 
 void DisplayServer::window_request_attention(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_request_attention(p_window);
+	driver->window_request_attention(p_window);
 }
 
 void DisplayServer::window_set_taskbar_progress_value(float p_value, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_taskbar_progress_value(p_value, p_window);
+	driver->window_set_taskbar_progress_value(p_value, p_window);
 }
 
 void DisplayServer::window_set_taskbar_progress_state(DisplayServerEnums::ProgressState p_state, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_taskbar_progress_state(p_state, p_window);
+	driver->window_set_taskbar_progress_state(p_state, p_window);
 }
 
 void DisplayServer::window_move_to_foreground(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_move_to_foreground(p_window);
+	driver->window_move_to_foreground(p_window);
 }
 
 bool DisplayServer::window_is_focused(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->window_is_focused(p_window);
+	return driver->window_is_focused(p_window);
 }
 
 DisplayServerEnums::WindowID DisplayServer::get_focused_window()
 {
 	ERR_FAIL_COND_V(!is_initialized(), DisplayServerEnums::INVALID_WINDOW_ID);
-	return data->driver->get_focused_window();
+	return driver->get_focused_window();
 }
 
 void DisplayServer::window_set_window_buttons_offset(const Vector2i& p_offset, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_window_buttons_offset(p_offset, p_window);
+	driver->window_set_window_buttons_offset(p_offset, p_window);
 }
 
 Vector3i DisplayServer::window_get_safe_title_margins(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Vector3i());
-	return data->driver->window_get_safe_title_margins(p_window);
+	return driver->window_get_safe_title_margins(p_window);
 }
 
 bool DisplayServer::window_can_draw(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->window_can_draw(p_window);
+	return driver->window_can_draw(p_window);
 }
 
 bool DisplayServer::can_any_window_draw()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->can_any_window_draw();
+	return driver->can_any_window_draw();
 }
 
 void DisplayServer::window_set_ime_active(const bool p_active, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_ime_active(p_active, p_window);
+	driver->window_set_ime_active(p_active, p_window);
 }
 
 void DisplayServer::window_set_ime_position(const Point2i& p_pos, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_ime_position(p_pos, p_window);
+	driver->window_set_ime_position(p_pos, p_window);
 }
 
 bool DisplayServer::window_maximize_on_title_dbl_click()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->window_maximize_on_title_dbl_click();
+	return driver->window_maximize_on_title_dbl_click();
 }
 
 bool DisplayServer::window_minimize_on_title_dbl_click()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->window_minimize_on_title_dbl_click();
+	return driver->window_minimize_on_title_dbl_click();
 }
 
 void DisplayServer::window_start_drag(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_start_drag(p_window);
+	driver->window_start_drag(p_window);
 }
 
 void DisplayServer::window_set_color(const Color& p_color)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_set_color(p_color);
+	driver->window_set_color(p_color);
 }
 
 void DisplayServer::window_start_resize(DisplayServerEnums::WindowResizeEdge p_edge, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->window_start_resize(p_edge, p_window);
+	driver->window_start_resize(p_edge, p_window);
 }
 
 void DisplayServer::gl_window_make_current(DisplayServerEnums::WindowID p_window_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->gl_window_make_current(p_window_id);
+	driver->gl_window_make_current(p_window_id);
 }
 
 bool DisplayServer::is_window_transparency_available()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->is_window_transparency_available();
+	return driver->is_window_transparency_available();
 }
 
 void DisplayServer::enable_for_stealing_focus(ProcessID pid)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->enable_for_stealing_focus(pid);
+	driver->enable_for_stealing_focus(pid);
 }
 
 Error DisplayServer::embed_process(DisplayServerEnums::WindowID p_window, ProcessID p_pid, const Rect2i& p_rect, bool p_visible, bool p_grab_focus)
 {
 	ERR_FAIL_COND_V(!is_initialized(), ERR_UNAVAILABLE);
-	return data->driver->embed_process(p_window, p_pid, p_rect, p_visible, p_grab_focus);
+	return driver->embed_process(p_window, p_pid, p_rect, p_visible, p_grab_focus);
 }
 
 Error DisplayServer::request_close_embedded_process(ProcessID p_pid)
 {
 	ERR_FAIL_COND_V(!is_initialized(), ERR_UNAVAILABLE);
-	return data->driver->request_close_embedded_process(p_pid);
+	return driver->request_close_embedded_process(p_pid);
 }
 
 Error DisplayServer::remove_embedded_process(ProcessID p_pid)
 {
 	ERR_FAIL_COND_V(!is_initialized(), ERR_UNAVAILABLE);
-	return data->driver->remove_embedded_process(p_pid);
+	return driver->remove_embedded_process(p_pid);
 }
 
 ProcessID DisplayServer::get_focused_process_id()
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->driver->get_focused_process_id();
+	return driver->get_focused_process_id();
 }
 
 bool DisplayServer::get_swap_cancel_ok()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->get_swap_cancel_ok();
+	return driver->get_swap_cancel_ok();
 }
 
 void DisplayServer::show_emoji_and_symbol_picker()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->show_emoji_and_symbol_picker();
+	driver->show_emoji_and_symbol_picker();
 }
 
 void DisplayServer::status_indicator_set_icon(DisplayServerEnums::IndicatorID p_id, const Ref<Texture2D>& p_icon)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->status_indicator_set_icon(p_id, p_icon);
+	driver->status_indicator_set_icon(p_id, p_icon);
 }
 
 void DisplayServer::status_indicator_set_tooltip(DisplayServerEnums::IndicatorID p_id, const String& p_tooltip)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->status_indicator_set_tooltip(p_id, p_tooltip);
+	driver->status_indicator_set_tooltip(p_id, p_tooltip);
 }
 
 void DisplayServer::status_indicator_set_menu(DisplayServerEnums::IndicatorID p_id, const RID& p_menu_rid)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->status_indicator_set_menu(p_id, p_menu_rid);
+	driver->status_indicator_set_menu(p_id, p_menu_rid);
 }
 
 Rect2 DisplayServer::status_indicator_get_rect(DisplayServerEnums::IndicatorID p_id)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Rect2());
-	return data->driver->status_indicator_get_rect(p_id);
+	return driver->status_indicator_get_rect(p_id);
 }
 
 void DisplayServer::delete_status_indicator(DisplayServerEnums::IndicatorID p_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->delete_status_indicator(p_id);
+	driver->delete_status_indicator(p_id);
 }
 
 bool DisplayServer::is_in_pip_mode(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->is_in_pip_mode(p_window);
+	return driver->is_in_pip_mode(p_window);
 }
 
 void DisplayServer::pip_mode_enter(DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->pip_mode_enter(p_window);
+	driver->pip_mode_enter(p_window);
 }
 
 void DisplayServer::pip_mode_set_aspect_ratio(int p_numerator, int p_denominator, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->pip_mode_set_aspect_ratio(p_numerator, p_denominator, p_window);
+	driver->pip_mode_set_aspect_ratio(p_numerator, p_denominator, p_window);
 }
 
 void DisplayServer::pip_mode_set_auto_enter_on_background(bool p_auto_enter_on_background, DisplayServerEnums::WindowID p_window)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->pip_mode_set_auto_enter_on_background(p_auto_enter_on_background, p_window);
+	driver->pip_mode_set_auto_enter_on_background(p_auto_enter_on_background, p_window);
 }
 
 int DisplayServer::accessibility_should_increase_contrast()
 {
 	ERR_FAIL_COND_V(!is_initialized(), -1);
-	return data->driver->accessibility_should_increase_contrast();
+	return driver->accessibility_should_increase_contrast();
 }
 
 int DisplayServer::accessibility_should_reduce_animation()
 {
 	ERR_FAIL_COND_V(!is_initialized(), -1);
-	return data->driver->accessibility_should_reduce_animation();
+	return driver->accessibility_should_reduce_animation();
 }
 
 int DisplayServer::accessibility_should_reduce_transparency()
 {
 	ERR_FAIL_COND_V(!is_initialized(), -1);
-	return data->driver->accessibility_should_reduce_transparency();
+	return driver->accessibility_should_reduce_transparency();
 }
 
 int DisplayServer::accessibility_screen_reader_active()
 {
 	ERR_FAIL_COND_V(!is_initialized(), -1);
-	return data->driver->accessibility_screen_reader_active();
+	return driver->accessibility_screen_reader_active();
 }
 
 #ifndef DISABLE_DEPRECATED
 RID DisplayServer::accessibility_create_element(DisplayServerEnums::WindowID p_window_id, DisplayServerEnums::AccessibilityRole p_role)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->driver->accessibility_create_element(p_window_id, p_role);
+	return driver->accessibility_create_element(p_window_id, p_role);
 }
 
 RID DisplayServer::accessibility_create_sub_element(const RID& p_parent_rid, DisplayServerEnums::AccessibilityRole p_role, int p_insert_pos)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->driver->accessibility_create_sub_element(p_parent_rid, p_role, p_insert_pos);
+	return driver->accessibility_create_sub_element(p_parent_rid, p_role, p_insert_pos);
 }
 
 RID DisplayServer::accessibility_create_sub_text_edit_elements(const RID& p_parent_rid, const RID& p_shaped_text, float p_min_height, int p_insert_pos, bool p_is_last_line)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->driver->accessibility_create_sub_text_edit_elements(p_parent_rid, p_shaped_text, p_min_height, p_insert_pos, p_is_last_line);
+	return driver->accessibility_create_sub_text_edit_elements(p_parent_rid, p_shaped_text, p_min_height, p_insert_pos, p_is_last_line);
 }
 
 bool DisplayServer::accessibility_has_element(const RID& p_id)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->driver->accessibility_has_element(p_id);
+	return driver->accessibility_has_element(p_id);
 }
 
 void DisplayServer::accessibility_free_element(const RID& p_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_free_element(p_id);
+	driver->accessibility_free_element(p_id);
 }
 
 void DisplayServer::accessibility_update_set_focus(const RID& p_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_focus(p_id);
+	driver->accessibility_update_set_focus(p_id);
 }
 
 RID DisplayServer::accessibility_get_window_root(DisplayServerEnums::WindowID p_window_id)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->driver->accessibility_get_window_root(p_window_id);
+	return driver->accessibility_get_window_root(p_window_id);
 }
 
 void DisplayServer::accessibility_set_window_rect(DisplayServerEnums::WindowID p_window_id, const Rect2& p_rect_out, const Rect2& p_rect_in)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_set_window_rect(p_window_id, p_rect_out, p_rect_in);
+	driver->accessibility_set_window_rect(p_window_id, p_rect_out, p_rect_in);
 }
 
 void DisplayServer::accessibility_set_window_focused(DisplayServerEnums::WindowID p_window_id, bool p_focused)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_set_window_focused(p_window_id, p_focused);
+	driver->accessibility_set_window_focused(p_window_id, p_focused);
 }
 
 void DisplayServer::accessibility_window_activation_completed(DisplayServerEnums::WindowID p_window_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_window_activation_completed(p_window_id);
+	driver->accessibility_window_activation_completed(p_window_id);
 }
 
 void DisplayServer::accessibility_window_deactivation_completed(DisplayServerEnums::WindowID p_window_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_window_deactivation_completed(p_window_id);
+	driver->accessibility_window_deactivation_completed(p_window_id);
 }
 
 void DisplayServer::accessibility_update_set_role(const RID& p_id, DisplayServerEnums::AccessibilityRole p_role)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_role(p_id, p_role);
+	driver->accessibility_update_set_role(p_id, p_role);
 }
 
 void DisplayServer::accessibility_update_set_name(const RID& p_id, const String& p_name)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_name(p_id, p_name);
+	driver->accessibility_update_set_name(p_id, p_name);
 }
 
 void DisplayServer::accessibility_update_set_extra_info(const RID& p_id, const String& p_name_extra_info)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_extra_info(p_id, p_name_extra_info);
+	driver->accessibility_update_set_extra_info(p_id, p_name_extra_info);
 }
 
 void DisplayServer::accessibility_update_set_description(const RID& p_id, const String& p_description)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_description(p_id, p_description);
+	driver->accessibility_update_set_description(p_id, p_description);
 }
 
 void DisplayServer::accessibility_update_set_value(const RID& p_id, const String& p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_value(p_id, p_value);
+	driver->accessibility_update_set_value(p_id, p_value);
 }
 
 void DisplayServer::accessibility_update_set_tooltip(const RID& p_id, const String& p_tooltip)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_tooltip(p_id, p_tooltip);
+	driver->accessibility_update_set_tooltip(p_id, p_tooltip);
 }
 
 void DisplayServer::accessibility_update_set_bounds(const RID& p_id, const Rect2& p_rect)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_bounds(p_id, p_rect);
+	driver->accessibility_update_set_bounds(p_id, p_rect);
 }
 
 void DisplayServer::accessibility_update_set_transform(const RID& p_id, const Transform2D& p_transform)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_transform(p_id, p_transform);
+	driver->accessibility_update_set_transform(p_id, p_transform);
 }
 
 void DisplayServer::accessibility_update_add_child(const RID& p_id, const RID& p_child_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_add_child(p_id, p_child_id);
+	driver->accessibility_update_add_child(p_id, p_child_id);
 }
 
 void DisplayServer::accessibility_update_add_related_controls(const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_add_related_controls(p_id, p_related_id);
+	driver->accessibility_update_add_related_controls(p_id, p_related_id);
 }
 
 void DisplayServer::accessibility_update_add_related_details(const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_add_related_details(p_id, p_related_id);
+	driver->accessibility_update_add_related_details(p_id, p_related_id);
 }
 
 void DisplayServer::accessibility_update_add_related_described_by(const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_add_related_described_by(p_id, p_related_id);
+	driver->accessibility_update_add_related_described_by(p_id, p_related_id);
 }
 
 void DisplayServer::accessibility_update_add_related_flow_to(const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_add_related_flow_to(p_id, p_related_id);
+	driver->accessibility_update_add_related_flow_to(p_id, p_related_id);
 }
 
 void DisplayServer::accessibility_update_add_related_labeled_by(const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_add_related_labeled_by(p_id, p_related_id);
+	driver->accessibility_update_add_related_labeled_by(p_id, p_related_id);
 }
 
 void DisplayServer::accessibility_update_add_related_radio_group(const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_add_related_radio_group(p_id, p_related_id);
+	driver->accessibility_update_add_related_radio_group(p_id, p_related_id);
 }
 
 void DisplayServer::accessibility_update_set_active_descendant(const RID& p_id, const RID& p_other_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_active_descendant(p_id, p_other_id);
+	driver->accessibility_update_set_active_descendant(p_id, p_other_id);
 }
 
 void DisplayServer::accessibility_update_set_next_on_line(const RID& p_id, const RID& p_other_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_next_on_line(p_id, p_other_id);
+	driver->accessibility_update_set_next_on_line(p_id, p_other_id);
 }
 
 void DisplayServer::accessibility_update_set_previous_on_line(const RID& p_id, const RID& p_other_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_previous_on_line(p_id, p_other_id);
+	driver->accessibility_update_set_previous_on_line(p_id, p_other_id);
 }
 
 void DisplayServer::accessibility_update_set_member_of(const RID& p_id, const RID& p_group_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_member_of(p_id, p_group_id);
+	driver->accessibility_update_set_member_of(p_id, p_group_id);
 }
 
 void DisplayServer::accessibility_update_set_in_page_link_target(const RID& p_id, const RID& p_other_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_in_page_link_target(p_id, p_other_id);
+	driver->accessibility_update_set_in_page_link_target(p_id, p_other_id);
 }
 
 void DisplayServer::accessibility_update_set_error_message(const RID& p_id, const RID& p_other_id)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_error_message(p_id, p_other_id);
+	driver->accessibility_update_set_error_message(p_id, p_other_id);
 }
 
 void DisplayServer::accessibility_update_set_live(const RID& p_id, DisplayServerEnums::AccessibilityLiveMode p_live)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_live(p_id, p_live);
+	driver->accessibility_update_set_live(p_id, p_live);
 }
 
 void DisplayServer::accessibility_update_add_custom_action(const RID& p_id, int p_action_id, const String& p_action_description)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_add_custom_action(p_id, p_action_id, p_action_description);
+	driver->accessibility_update_add_custom_action(p_id, p_action_id, p_action_description);
 }
 
 void DisplayServer::accessibility_update_set_table_row_count(const RID& p_id, int p_count)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_table_row_count(p_id, p_count);
+	driver->accessibility_update_set_table_row_count(p_id, p_count);
 }
 
 void DisplayServer::accessibility_update_set_table_column_count(const RID& p_id, int p_count)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_table_column_count(p_id, p_count);
+	driver->accessibility_update_set_table_column_count(p_id, p_count);
 }
 
 void DisplayServer::accessibility_update_set_table_row_index(const RID& p_id, int p_index)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_table_row_index(p_id, p_index);
+	driver->accessibility_update_set_table_row_index(p_id, p_index);
 }
 
 void DisplayServer::accessibility_update_set_table_column_index(const RID& p_id, int p_index)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_table_column_index(p_id, p_index);
+	driver->accessibility_update_set_table_column_index(p_id, p_index);
 }
 
 void DisplayServer::accessibility_update_set_table_cell_position(const RID& p_id, int p_row_index, int p_column_index)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_table_cell_position(p_id, p_row_index, p_column_index);
+	driver->accessibility_update_set_table_cell_position(p_id, p_row_index, p_column_index);
 }
 
 void DisplayServer::accessibility_update_set_table_cell_span(const RID& p_id, int p_row_span, int p_column_span)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_table_cell_span(p_id, p_row_span, p_column_span);
+	driver->accessibility_update_set_table_cell_span(p_id, p_row_span, p_column_span);
 }
 
 void DisplayServer::accessibility_update_set_list_item_count(const RID& p_id, int p_size)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_list_item_count(p_id, p_size);
+	driver->accessibility_update_set_list_item_count(p_id, p_size);
 }
 
 void DisplayServer::accessibility_update_set_list_item_index(const RID& p_id, int p_index)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_list_item_index(p_id, p_index);
+	driver->accessibility_update_set_list_item_index(p_id, p_index);
 }
 
 void DisplayServer::accessibility_update_set_list_item_level(const RID& p_id, int p_level)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_list_item_level(p_id, p_level);
+	driver->accessibility_update_set_list_item_level(p_id, p_level);
 }
 
 void DisplayServer::accessibility_update_set_list_item_selected(const RID& p_id, bool p_selected)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_list_item_selected(p_id, p_selected);
+	driver->accessibility_update_set_list_item_selected(p_id, p_selected);
 }
 
 void DisplayServer::accessibility_update_set_list_item_expanded(const RID& p_id, bool p_expanded)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_list_item_expanded(p_id, p_expanded);
+	driver->accessibility_update_set_list_item_expanded(p_id, p_expanded);
 }
 
 void DisplayServer::accessibility_update_set_popup_type(const RID& p_id, DisplayServerEnums::AccessibilityPopupType p_popup)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_popup_type(p_id, p_popup);
+	driver->accessibility_update_set_popup_type(p_id, p_popup);
 }
 
 void DisplayServer::accessibility_update_set_checked(const RID& p_id, bool p_checekd)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_checked(p_id, p_checekd);
+	driver->accessibility_update_set_checked(p_id, p_checekd);
 }
 
 void DisplayServer::accessibility_update_set_num_value(const RID& p_id, double p_position)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_num_value(p_id, p_position);
+	driver->accessibility_update_set_num_value(p_id, p_position);
 }
 
 void DisplayServer::accessibility_update_set_num_range(const RID& p_id, double p_min, double p_max)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_num_range(p_id, p_min, p_max);
+	driver->accessibility_update_set_num_range(p_id, p_min, p_max);
 }
 
 void DisplayServer::accessibility_update_set_num_step(const RID& p_id, double p_step)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_num_step(p_id, p_step);
+	driver->accessibility_update_set_num_step(p_id, p_step);
 }
 
 void DisplayServer::accessibility_update_set_num_jump(const RID& p_id, double p_jump)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_num_jump(p_id, p_jump);
+	driver->accessibility_update_set_num_jump(p_id, p_jump);
 }
 
 void DisplayServer::accessibility_update_set_scroll_x(const RID& p_id, double p_position)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_scroll_x(p_id, p_position);
+	driver->accessibility_update_set_scroll_x(p_id, p_position);
 }
 
 void DisplayServer::accessibility_update_set_scroll_x_range(const RID& p_id, double p_min, double p_max)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_scroll_x_range(p_id, p_min, p_max);
+	driver->accessibility_update_set_scroll_x_range(p_id, p_min, p_max);
 }
 
 void DisplayServer::accessibility_update_set_scroll_y(const RID& p_id, double p_position)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_scroll_y(p_id, p_position);
+	driver->accessibility_update_set_scroll_y(p_id, p_position);
 }
 
 void DisplayServer::accessibility_update_set_scroll_y_range(const RID& p_id, double p_min, double p_max)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_scroll_y_range(p_id, p_min, p_max);
+	driver->accessibility_update_set_scroll_y_range(p_id, p_min, p_max);
 }
 
 void DisplayServer::accessibility_update_set_text_decorations(const RID& p_id, bool p_underline, bool p_strikethrough, bool p_overline)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_text_decorations(p_id, p_underline, p_strikethrough, p_overline);
+	driver->accessibility_update_set_text_decorations(p_id, p_underline, p_strikethrough, p_overline);
 }
 
 void DisplayServer::accessibility_update_set_text_align(const RID& p_id, HorizontalAlignment p_align)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_text_align(p_id, p_align);
+	driver->accessibility_update_set_text_align(p_id, p_align);
 }
 
 void DisplayServer::accessibility_update_set_text_selection(const RID& p_id, const RID& p_text_start_id, int p_start_char, const RID& p_text_end_id, int p_end_char)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_text_selection(p_id, p_text_start_id, p_start_char, p_text_end_id, p_end_char);
+	driver->accessibility_update_set_text_selection(p_id, p_text_start_id, p_start_char, p_text_end_id, p_end_char);
 }
 
 void DisplayServer::accessibility_update_set_flag(const RID& p_id, DisplayServerEnums::AccessibilityFlags p_flag, bool p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_flag(p_id, p_flag, p_value);
+	driver->accessibility_update_set_flag(p_id, p_flag, p_value);
 }
 
 void DisplayServer::accessibility_update_set_classname(const RID& p_id, const String& p_classname)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_classname(p_id, p_classname);
+	driver->accessibility_update_set_classname(p_id, p_classname);
 }
 
 void DisplayServer::accessibility_update_set_placeholder(const RID& p_id, const String& p_placeholder)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_placeholder(p_id, p_placeholder);
+	driver->accessibility_update_set_placeholder(p_id, p_placeholder);
 }
 
 void DisplayServer::accessibility_update_set_language(const RID& p_id, const String& p_language)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_language(p_id, p_language);
+	driver->accessibility_update_set_language(p_id, p_language);
 }
 
 void DisplayServer::accessibility_update_set_text_orientation(const RID& p_id, bool p_vertical)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_text_orientation(p_id, p_vertical);
+	driver->accessibility_update_set_text_orientation(p_id, p_vertical);
 }
 
 void DisplayServer::accessibility_update_set_list_orientation(const RID& p_id, bool p_vertical)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_list_orientation(p_id, p_vertical);
+	driver->accessibility_update_set_list_orientation(p_id, p_vertical);
 }
 
 void DisplayServer::accessibility_update_set_shortcut(const RID& p_id, const String& p_shortcut)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_shortcut(p_id, p_shortcut);
+	driver->accessibility_update_set_shortcut(p_id, p_shortcut);
 }
 
 void DisplayServer::accessibility_update_set_url(const RID& p_id, const String& p_url)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_url(p_id, p_url);
+	driver->accessibility_update_set_url(p_id, p_url);
 }
 
 void DisplayServer::accessibility_update_set_role_description(const RID& p_id, const String& p_description)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_role_description(p_id, p_description);
+	driver->accessibility_update_set_role_description(p_id, p_description);
 }
 
 void DisplayServer::accessibility_update_set_state_description(const RID& p_id, const String& p_description)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_state_description(p_id, p_description);
+	driver->accessibility_update_set_state_description(p_id, p_description);
 }
 
 void DisplayServer::accessibility_update_set_color_value(const RID& p_id, const Color& p_color)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_color_value(p_id, p_color);
+	driver->accessibility_update_set_color_value(p_id, p_color);
 }
 
 void DisplayServer::accessibility_update_set_background_color(const RID& p_id, const Color& p_color)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_background_color(p_id, p_color);
+	driver->accessibility_update_set_background_color(p_id, p_color);
 }
 
 void DisplayServer::accessibility_update_set_foreground_color(const RID& p_id, const Color& p_color)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->driver->accessibility_update_set_foreground_color(p_id, p_color);
+	driver->accessibility_update_set_foreground_color(p_id, p_color);
 }
 #endif // DISABLE_DEPRECATED
 
@@ -41159,334 +41079,323 @@ void NativeMenuDriver::clear(const RID& p_rid)
 
 void NativeMenu::_bind_driver(NativeMenuDriver* p_driver)
 {
-	if (!data) {
-		data = memnew(Data);
-	}
-	data->driver = p_driver;
+	driver = p_driver;
 }
 
 void NativeMenu::_unbind_driver(NativeMenuDriver* p_driver)
 {
-	if (data && data->driver == p_driver) {
-		data->driver = nullptr;
+	if (driver == p_driver) {
+		driver = nullptr;
 	}
 }
 
 void NativeMenu::initialize()
 {
-	if (!data) {
-		data = memnew(Data);
-	}
-	if (!data->driver) {
+	if (!driver) {
 		memnew(NativeMenuDriver);
 	}
 }
 
 void NativeMenu::finalize()
 {
-	if (!data) {
-		return;
-	}
-	if (data->driver) {
-		NativeMenuDriver* drv = data->driver;
-		data->driver = nullptr;
+	if (driver) {
+		NativeMenuDriver* drv = driver;
+		driver = nullptr;
 		memdelete(drv);
 	}
-	memdelete(data);
-	data = nullptr;
 }
 
 bool NativeMenu::has_feature(Feature p_feature)
 {
-	return is_initialized() ? data->driver->has_feature(p_feature) : false;
+	return is_initialized() ? driver->has_feature(p_feature) : false;
 }
 
 bool NativeMenu::has_system_menu(SystemMenus p_menu_id)
 {
-	return is_initialized() ? data->driver->has_system_menu(p_menu_id) : false;
+	return is_initialized() ? driver->has_system_menu(p_menu_id) : false;
 }
 
 RID NativeMenu::get_system_menu(SystemMenus p_menu_id)
 {
-	return is_initialized() ? data->driver->get_system_menu(p_menu_id) : RID();
+	return is_initialized() ? driver->get_system_menu(p_menu_id) : RID();
 }
 
 String NativeMenu::get_system_menu_name(SystemMenus p_menu_id)
 {
-	return is_initialized() ? data->driver->get_system_menu_name(p_menu_id) : String();
+	return is_initialized() ? driver->get_system_menu_name(p_menu_id) : String();
 }
 
 String NativeMenu::get_system_menu_text(SystemMenus p_menu_id)
 {
-	return is_initialized() ? data->driver->get_system_menu_text(p_menu_id) : String();
+	return is_initialized() ? driver->get_system_menu_text(p_menu_id) : String();
 }
 
 void NativeMenu::set_system_menu_text(SystemMenus p_menu_id, const String& p_name)
 {
 	if (is_initialized()) {
-		data->driver->set_system_menu_text(p_menu_id, p_name);
+		driver->set_system_menu_text(p_menu_id, p_name);
 	}
 }
 
-RID NativeMenu::create_menu() { return is_initialized() ? data->driver->create_menu() : RID(); }
+RID NativeMenu::create_menu() { return is_initialized() ? driver->create_menu() : RID(); }
 
 bool NativeMenu::has_menu(const RID& p_rid)
 {
-	return is_initialized() ? data->driver->has_menu(p_rid) : false;
+	return is_initialized() ? driver->has_menu(p_rid) : false;
 }
 
 void NativeMenu::free_menu(const RID& p_rid)
 {
 	if (is_initialized()) {
-		data->driver->free_menu(p_rid);
+		driver->free_menu(p_rid);
 	}
 }
 
 Size2 NativeMenu::get_size(const RID& p_rid)
 {
-	return is_initialized() ? data->driver->get_size(p_rid) : Size2();
+	return is_initialized() ? driver->get_size(p_rid) : Size2();
 }
 
 void NativeMenu::popup(const RID& p_rid, const Vector2i& p_position)
 {
 	if (is_initialized()) {
-		data->driver->popup(p_rid, p_position);
+		driver->popup(p_rid, p_position);
 	}
 }
 
 void NativeMenu::set_interface_direction(const RID& p_rid, bool p_is_rtl)
 {
 	if (is_initialized()) {
-		data->driver->set_interface_direction(p_rid, p_is_rtl);
+		driver->set_interface_direction(p_rid, p_is_rtl);
 	}
 }
 
 void NativeMenu::set_minimum_width(const RID& p_rid, float p_width)
 {
 	if (is_initialized()) {
-		data->driver->set_minimum_width(p_rid, p_width);
+		driver->set_minimum_width(p_rid, p_width);
 	}
 }
 
 float NativeMenu::get_minimum_width(const RID& p_rid)
 {
-	return is_initialized() ? data->driver->get_minimum_width(p_rid) : 0.f;
+	return is_initialized() ? driver->get_minimum_width(p_rid) : 0.f;
 }
 
 bool NativeMenu::is_opened(const RID& p_rid)
 {
-	return is_initialized() ? data->driver->is_opened(p_rid) : false;
+	return is_initialized() ? driver->is_opened(p_rid) : false;
 }
 
 int NativeMenu::add_separator(const RID& p_rid, int p_index)
 {
-	return is_initialized() ? data->driver->add_separator(p_rid, p_index) : -1;
+	return is_initialized() ? driver->add_separator(p_rid, p_index) : -1;
 }
 
 int NativeMenu::find_item_index_with_text(const RID& p_rid, const String& p_text)
 {
-	return is_initialized() ? data->driver->find_item_index_with_text(p_rid, p_text) : -1;
+	return is_initialized() ? driver->find_item_index_with_text(p_rid, p_text) : -1;
 }
 
 int NativeMenu::find_item_index_with_submenu(const RID& p_rid, const RID& p_submenu_rid)
 {
-	return is_initialized() ? data->driver->find_item_index_with_submenu(p_rid, p_submenu_rid) : -1;
+	return is_initialized() ? driver->find_item_index_with_submenu(p_rid, p_submenu_rid) : -1;
 }
 
 bool NativeMenu::is_item_checked(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->is_item_checked(p_rid, p_idx) : false;
+	return is_initialized() ? driver->is_item_checked(p_rid, p_idx) : false;
 }
 
 bool NativeMenu::is_item_indeterminate(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->is_item_indeterminate(p_rid, p_idx) : false;
+	return is_initialized() ? driver->is_item_indeterminate(p_rid, p_idx) : false;
 }
 
 bool NativeMenu::is_item_checkable(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->is_item_checkable(p_rid, p_idx) : false;
+	return is_initialized() ? driver->is_item_checkable(p_rid, p_idx) : false;
 }
 
 bool NativeMenu::is_item_radio_checkable(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->is_item_radio_checkable(p_rid, p_idx) : false;
+	return is_initialized() ? driver->is_item_radio_checkable(p_rid, p_idx) : false;
 }
 
 String NativeMenu::get_item_text(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->get_item_text(p_rid, p_idx) : String();
+	return is_initialized() ? driver->get_item_text(p_rid, p_idx) : String();
 }
 
 RID NativeMenu::get_item_submenu(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->get_item_submenu(p_rid, p_idx) : RID();
+	return is_initialized() ? driver->get_item_submenu(p_rid, p_idx) : RID();
 }
 
 Key NativeMenu::get_item_accelerator(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->get_item_accelerator(p_rid, p_idx) : Key::NONE;
+	return is_initialized() ? driver->get_item_accelerator(p_rid, p_idx) : Key::NONE;
 }
 
 bool NativeMenu::is_item_disabled(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->is_item_disabled(p_rid, p_idx) : false;
+	return is_initialized() ? driver->is_item_disabled(p_rid, p_idx) : false;
 }
 
 bool NativeMenu::is_item_hidden(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->is_item_hidden(p_rid, p_idx) : false;
+	return is_initialized() ? driver->is_item_hidden(p_rid, p_idx) : false;
 }
 
 String NativeMenu::get_item_tooltip(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->get_item_tooltip(p_rid, p_idx) : String();
+	return is_initialized() ? driver->get_item_tooltip(p_rid, p_idx) : String();
 }
 
 int NativeMenu::get_item_state(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->get_item_state(p_rid, p_idx) : -1;
+	return is_initialized() ? driver->get_item_state(p_rid, p_idx) : -1;
 }
 
 int NativeMenu::get_item_max_states(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->get_item_max_states(p_rid, p_idx) : -1;
+	return is_initialized() ? driver->get_item_max_states(p_rid, p_idx) : -1;
 }
 
 Ref<Texture2D> NativeMenu::get_item_icon(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->get_item_icon(p_rid, p_idx) : Ref<Texture2D>();
+	return is_initialized() ? driver->get_item_icon(p_rid, p_idx) : Ref<Texture2D>();
 }
 
 int NativeMenu::get_item_indentation_level(const RID& p_rid, int p_idx)
 {
-	return is_initialized() ? data->driver->get_item_indentation_level(p_rid, p_idx) : 0;
+	return is_initialized() ? driver->get_item_indentation_level(p_rid, p_idx) : 0;
 }
 
 void NativeMenu::set_item_checked(const RID& p_rid, int p_idx, bool p_checked)
 {
 	if (is_initialized()) {
-		data->driver->set_item_checked(p_rid, p_idx, p_checked);
+		driver->set_item_checked(p_rid, p_idx, p_checked);
 	}
 }
 
 void NativeMenu::set_item_indeterminate(const RID& p_rid, int p_idx, bool p_indeterminate)
 {
 	if (is_initialized()) {
-		data->driver->set_item_indeterminate(p_rid, p_idx, p_indeterminate);
+		driver->set_item_indeterminate(p_rid, p_idx, p_indeterminate);
 	}
 }
 
 void NativeMenu::set_item_checkable(const RID& p_rid, int p_idx, bool p_checkable)
 {
 	if (is_initialized()) {
-		data->driver->set_item_checkable(p_rid, p_idx, p_checkable);
+		driver->set_item_checkable(p_rid, p_idx, p_checkable);
 	}
 }
 
 void NativeMenu::set_item_radio_checkable(const RID& p_rid, int p_idx, bool p_checkable)
 {
 	if (is_initialized()) {
-		data->driver->set_item_radio_checkable(p_rid, p_idx, p_checkable);
+		driver->set_item_radio_checkable(p_rid, p_idx, p_checkable);
 	}
 }
 
 void NativeMenu::set_item_text(const RID& p_rid, int p_idx, const String& p_text)
 {
 	if (is_initialized()) {
-		data->driver->set_item_text(p_rid, p_idx, p_text);
+		driver->set_item_text(p_rid, p_idx, p_text);
 	}
 }
 
 void NativeMenu::set_item_submenu(const RID& p_rid, int p_idx, const RID& p_submenu_rid)
 {
 	if (is_initialized()) {
-		data->driver->set_item_submenu(p_rid, p_idx, p_submenu_rid);
+		driver->set_item_submenu(p_rid, p_idx, p_submenu_rid);
 	}
 }
 
 void NativeMenu::set_item_accelerator(const RID& p_rid, int p_idx, Key p_keycode)
 {
 	if (is_initialized()) {
-		data->driver->set_item_accelerator(p_rid, p_idx, p_keycode);
+		driver->set_item_accelerator(p_rid, p_idx, p_keycode);
 	}
 }
 
 void NativeMenu::set_item_disabled(const RID& p_rid, int p_idx, bool p_disabled)
 {
 	if (is_initialized()) {
-		data->driver->set_item_disabled(p_rid, p_idx, p_disabled);
+		driver->set_item_disabled(p_rid, p_idx, p_disabled);
 	}
 }
 
 void NativeMenu::set_item_hidden(const RID& p_rid, int p_idx, bool p_hidden)
 {
 	if (is_initialized()) {
-		data->driver->set_item_hidden(p_rid, p_idx, p_hidden);
+		driver->set_item_hidden(p_rid, p_idx, p_hidden);
 	}
 }
 
 void NativeMenu::set_item_tooltip(const RID& p_rid, int p_idx, const String& p_tooltip)
 {
 	if (is_initialized()) {
-		data->driver->set_item_tooltip(p_rid, p_idx, p_tooltip);
+		driver->set_item_tooltip(p_rid, p_idx, p_tooltip);
 	}
 }
 
 void NativeMenu::set_item_state(const RID& p_rid, int p_idx, int p_state)
 {
 	if (is_initialized()) {
-		data->driver->set_item_state(p_rid, p_idx, p_state);
+		driver->set_item_state(p_rid, p_idx, p_state);
 	}
 }
 
 void NativeMenu::set_item_max_states(const RID& p_rid, int p_idx, int p_max_states)
 {
 	if (is_initialized()) {
-		data->driver->set_item_max_states(p_rid, p_idx, p_max_states);
+		driver->set_item_max_states(p_rid, p_idx, p_max_states);
 	}
 }
 
 void NativeMenu::set_item_icon(const RID& p_rid, int p_idx, const Ref<Texture2D>& p_icon)
 {
 	if (is_initialized()) {
-		data->driver->set_item_icon(p_rid, p_idx, p_icon);
+		driver->set_item_icon(p_rid, p_idx, p_icon);
 	}
 }
 
 void NativeMenu::set_item_indentation_level(const RID& p_rid, int p_idx, int p_level)
 {
 	if (is_initialized()) {
-		data->driver->set_item_indentation_level(p_rid, p_idx, p_level);
+		driver->set_item_indentation_level(p_rid, p_idx, p_level);
 	}
 }
 
 int NativeMenu::set_item_index(const RID& p_rid, int p_idx, int p_target_idx)
 {
-	return is_initialized() ? data->driver->set_item_index(p_rid, p_idx, p_target_idx) : -1;
+	return is_initialized() ? driver->set_item_index(p_rid, p_idx, p_target_idx) : -1;
 }
 
 int NativeMenu::get_item_count(const RID& p_rid)
 {
-	return is_initialized() ? data->driver->get_item_count(p_rid) : 0;
+	return is_initialized() ? driver->get_item_count(p_rid) : 0;
 }
 
 bool NativeMenu::is_system_menu(const RID& p_rid)
 {
-	return is_initialized() ? data->driver->is_system_menu(p_rid) : false;
+	return is_initialized() ? driver->is_system_menu(p_rid) : false;
 }
 
 void NativeMenu::remove_item(const RID& p_rid, int p_idx)
 {
 	if (is_initialized()) {
-		data->driver->remove_item(p_rid, p_idx);
+		driver->remove_item(p_rid, p_idx);
 	}
 }
 
 void NativeMenu::clear(const RID& p_rid)
 {
 	if (is_initialized()) {
-		data->driver->clear(p_rid);
+		driver->clear(p_rid);
 	}
 }
 
@@ -41504,28 +41413,20 @@ void PhysicsServer2D::initialize(bool p_using_threads)
 	if (is_initialized()) {
 		return;
 	}
-	if (!data) {
-		data = memnew(Data);
-	}
-	data->server = memnew(GodotPhysicsServer2D(p_using_threads));
-	data->server->init();
+	server = memnew(GodotPhysicsServer2D(p_using_threads));
+	server->init();
 #endif
 }
 
 void PhysicsServer2D::finalize()
 {
-	if (!data) {
-		return;
-	}
 #ifdef MODULE_GODOT_PHYSICS_2D_ENABLED
-	if (data->server) {
-		data->server->finish();
-		memdelete(data->server);
-		data->server = nullptr;
+	if (server) {
+		server->finish();
+		memdelete(server);
+		server = nullptr;
 	}
 #endif
-	memdelete(data);
-	data = nullptr;
 }
 
 #ifdef MODULE_GODOT_PHYSICS_2D_ENABLED
@@ -41533,709 +41434,709 @@ void PhysicsServer2D::finalize()
 RID PhysicsServer2D::world_boundary_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->world_boundary_shape_create();
+	return server->world_boundary_shape_create();
 }
 
 RID PhysicsServer2D::separation_ray_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->separation_ray_shape_create();
+	return server->separation_ray_shape_create();
 }
 
 RID PhysicsServer2D::segment_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->segment_shape_create();
+	return server->segment_shape_create();
 }
 
 RID PhysicsServer2D::circle_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->circle_shape_create();
+	return server->circle_shape_create();
 }
 
 RID PhysicsServer2D::rectangle_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->rectangle_shape_create();
+	return server->rectangle_shape_create();
 }
 
 RID PhysicsServer2D::capsule_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->capsule_shape_create();
+	return server->capsule_shape_create();
 }
 
 RID PhysicsServer2D::convex_polygon_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->convex_polygon_shape_create();
+	return server->convex_polygon_shape_create();
 }
 
 RID PhysicsServer2D::concave_polygon_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->concave_polygon_shape_create();
+	return server->concave_polygon_shape_create();
 }
 
 void PhysicsServer2D::shape_set_custom_solver_bias(RID p_shape, real_t p_bias)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->shape_set_custom_solver_bias(p_shape, p_bias);
+	server->shape_set_custom_solver_bias(p_shape, p_bias);
 }
 
 PS2DE::ShapeType PhysicsServer2D::shape_get_type(RID p_shape)
 {
 	ERR_FAIL_COND_V(!is_initialized(), PS2DE::ShapeType());
-	return data->server->shape_get_type(p_shape);
+	return server->shape_get_type(p_shape);
 }
 
 real_t PhysicsServer2D::shape_get_custom_solver_bias(RID p_shape)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->shape_get_custom_solver_bias(p_shape);
+	return server->shape_get_custom_solver_bias(p_shape);
 }
 
 bool PhysicsServer2D::shape_collide(RID p_shape_A, const Transform2D& p_xform_A, const Vector2& p_motion_A, RID p_shape_B, const Transform2D& p_xform_B, const Vector2& p_motion_B, Vector2* r_results, int p_result_max, int& r_result_count)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->shape_collide(p_shape_A, p_xform_A, p_motion_A, p_shape_B, p_xform_B, p_motion_B, r_results, p_result_max, r_result_count);
+	return server->shape_collide(p_shape_A, p_xform_A, p_motion_A, p_shape_B, p_xform_B, p_motion_B, r_results, p_result_max, r_result_count);
 }
 
 RID PhysicsServer2D::space_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->space_create();
+	return server->space_create();
 }
 
 void PhysicsServer2D::space_set_active(RID p_space, bool p_active)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->space_set_active(p_space, p_active);
+	server->space_set_active(p_space, p_active);
 }
 
 bool PhysicsServer2D::space_is_active(RID p_space)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->space_is_active(p_space);
+	return server->space_is_active(p_space);
 }
 
 void PhysicsServer2D::space_set_param(RID p_space, PS2DE::SpaceParameter p_param, real_t p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->space_set_param(p_space, p_param, p_value);
+	server->space_set_param(p_space, p_param, p_value);
 }
 
 real_t PhysicsServer2D::space_get_param(RID p_space, PS2DE::SpaceParameter p_param)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->space_get_param(p_space, p_param);
+	return server->space_get_param(p_space, p_param);
 }
 
 PhysicsDirectSpaceState2D* PhysicsServer2D::space_get_direct_state(RID p_space)
 {
 	ERR_FAIL_COND_V(!is_initialized(), nullptr);
-	return data->server->space_get_direct_state(p_space);
+	return server->space_get_direct_state(p_space);
 }
 
 void PhysicsServer2D::space_set_debug_contacts(RID p_space, int p_max_contacts)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->space_set_debug_contacts(p_space, p_max_contacts);
+	server->space_set_debug_contacts(p_space, p_max_contacts);
 }
 
 Vector<Vector2> PhysicsServer2D::space_get_contacts(RID p_space)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Vector<Vector2>());
-	return data->server->space_get_contacts(p_space);
+	return server->space_get_contacts(p_space);
 }
 
 int PhysicsServer2D::space_get_contact_count(RID p_space)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->space_get_contact_count(p_space);
+	return server->space_get_contact_count(p_space);
 }
 
 RID PhysicsServer2D::area_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->area_create();
+	return server->area_create();
 }
 
 void PhysicsServer2D::area_set_space(RID p_area, RID p_space)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_space(p_area, p_space);
+	server->area_set_space(p_area, p_space);
 }
 
 RID PhysicsServer2D::area_get_space(RID p_area)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->area_get_space(p_area);
+	return server->area_get_space(p_area);
 }
 
 void PhysicsServer2D::area_add_shape(RID p_area, RID p_shape, const Transform2D& p_transform, bool p_disabled)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_add_shape(p_area, p_shape, p_transform, p_disabled);
+	server->area_add_shape(p_area, p_shape, p_transform, p_disabled);
 }
 
 void PhysicsServer2D::area_set_shape(RID p_area, int p_shape_idx, RID p_shape)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_shape(p_area, p_shape_idx, p_shape);
+	server->area_set_shape(p_area, p_shape_idx, p_shape);
 }
 
 void PhysicsServer2D::area_set_shape_transform(RID p_area, int p_shape_idx, const Transform2D& p_transform)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_shape_transform(p_area, p_shape_idx, p_transform);
+	server->area_set_shape_transform(p_area, p_shape_idx, p_transform);
 }
 
 int PhysicsServer2D::area_get_shape_count(RID p_area)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->area_get_shape_count(p_area);
+	return server->area_get_shape_count(p_area);
 }
 
 RID PhysicsServer2D::area_get_shape(RID p_area, int p_shape_idx)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->area_get_shape(p_area, p_shape_idx);
+	return server->area_get_shape(p_area, p_shape_idx);
 }
 
 Transform2D PhysicsServer2D::area_get_shape_transform(RID p_area, int p_shape_idx)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Transform2D());
-	return data->server->area_get_shape_transform(p_area, p_shape_idx);
+	return server->area_get_shape_transform(p_area, p_shape_idx);
 }
 
 void PhysicsServer2D::area_remove_shape(RID p_area, int p_shape_idx)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_remove_shape(p_area, p_shape_idx);
+	server->area_remove_shape(p_area, p_shape_idx);
 }
 
 void PhysicsServer2D::area_clear_shapes(RID p_area)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_clear_shapes(p_area);
+	server->area_clear_shapes(p_area);
 }
 
 void PhysicsServer2D::area_set_shape_disabled(RID p_area, int p_shape, bool p_disabled)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_shape_disabled(p_area, p_shape, p_disabled);
+	server->area_set_shape_disabled(p_area, p_shape, p_disabled);
 }
 
 void PhysicsServer2D::area_set_transform(RID p_area, const Transform2D& p_transform)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_transform(p_area, p_transform);
+	server->area_set_transform(p_area, p_transform);
 }
 
 Transform2D PhysicsServer2D::area_get_transform(RID p_area)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Transform2D());
-	return data->server->area_get_transform(p_area);
+	return server->area_get_transform(p_area);
 }
 
 void PhysicsServer2D::area_set_collision_layer(RID p_area, uint32_t p_layer)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_collision_layer(p_area, p_layer);
+	server->area_set_collision_layer(p_area, p_layer);
 }
 
 uint32_t PhysicsServer2D::area_get_collision_layer(RID p_area)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->area_get_collision_layer(p_area);
+	return server->area_get_collision_layer(p_area);
 }
 
 void PhysicsServer2D::area_set_collision_mask(RID p_area, uint32_t p_mask)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_collision_mask(p_area, p_mask);
+	server->area_set_collision_mask(p_area, p_mask);
 }
 
 uint32_t PhysicsServer2D::area_get_collision_mask(RID p_area)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->area_get_collision_mask(p_area);
+	return server->area_get_collision_mask(p_area);
 }
 
 void PhysicsServer2D::area_set_monitorable(RID p_area, bool p_monitorable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_monitorable(p_area, p_monitorable);
+	server->area_set_monitorable(p_area, p_monitorable);
 }
 
 void PhysicsServer2D::area_set_pickable(RID p_area, bool p_pickable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_pickable(p_area, p_pickable);
+	server->area_set_pickable(p_area, p_pickable);
 }
 
 RID PhysicsServer2D::body_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->body_create();
+	return server->body_create();
 }
 
 void PhysicsServer2D::body_set_space(RID p_body, RID p_space)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_space(p_body, p_space);
+	server->body_set_space(p_body, p_space);
 }
 
 RID PhysicsServer2D::body_get_space(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->body_get_space(p_body);
+	return server->body_get_space(p_body);
 }
 
 void PhysicsServer2D::body_set_mode(RID p_body, PS2DE::BodyMode p_mode)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_mode(p_body, p_mode);
+	server->body_set_mode(p_body, p_mode);
 }
 
 PS2DE::BodyMode PhysicsServer2D::body_get_mode(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), PS2DE::BodyMode());
-	return data->server->body_get_mode(p_body);
+	return server->body_get_mode(p_body);
 }
 
 void PhysicsServer2D::body_add_shape(RID p_body, RID p_shape, const Transform2D& p_transform, bool p_disabled)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_add_shape(p_body, p_shape, p_transform, p_disabled);
+	server->body_add_shape(p_body, p_shape, p_transform, p_disabled);
 }
 
 void PhysicsServer2D::body_set_shape(RID p_body, int p_shape_idx, RID p_shape)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_shape(p_body, p_shape_idx, p_shape);
+	server->body_set_shape(p_body, p_shape_idx, p_shape);
 }
 
 void PhysicsServer2D::body_set_shape_transform(RID p_body, int p_shape_idx, const Transform2D& p_transform)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_shape_transform(p_body, p_shape_idx, p_transform);
+	server->body_set_shape_transform(p_body, p_shape_idx, p_transform);
 }
 
 int PhysicsServer2D::body_get_shape_count(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_shape_count(p_body);
+	return server->body_get_shape_count(p_body);
 }
 
 RID PhysicsServer2D::body_get_shape(RID p_body, int p_shape_idx)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->body_get_shape(p_body, p_shape_idx);
+	return server->body_get_shape(p_body, p_shape_idx);
 }
 
 Transform2D PhysicsServer2D::body_get_shape_transform(RID p_body, int p_shape_idx)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Transform2D());
-	return data->server->body_get_shape_transform(p_body, p_shape_idx);
+	return server->body_get_shape_transform(p_body, p_shape_idx);
 }
 
 void PhysicsServer2D::body_set_shape_disabled(RID p_body, int p_shape, bool p_disabled)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_shape_disabled(p_body, p_shape, p_disabled);
+	server->body_set_shape_disabled(p_body, p_shape, p_disabled);
 }
 
 void PhysicsServer2D::body_set_shape_as_one_way_collision(RID p_body, int p_shape, bool p_enabled, real_t p_margin, const Vector2& p_direction)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_shape_as_one_way_collision(p_body, p_shape, p_enabled, p_margin, p_direction);
+	server->body_set_shape_as_one_way_collision(p_body, p_shape, p_enabled, p_margin, p_direction);
 }
 
 void PhysicsServer2D::body_remove_shape(RID p_body, int p_shape_idx)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_remove_shape(p_body, p_shape_idx);
+	server->body_remove_shape(p_body, p_shape_idx);
 }
 
 void PhysicsServer2D::body_clear_shapes(RID p_body)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_clear_shapes(p_body);
+	server->body_clear_shapes(p_body);
 }
 
 void PhysicsServer2D::body_set_continuous_collision_detection_mode(RID p_body, PS2DE::CCDMode p_mode)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_continuous_collision_detection_mode(p_body, p_mode);
+	server->body_set_continuous_collision_detection_mode(p_body, p_mode);
 }
 
 PS2DE::CCDMode PhysicsServer2D::body_get_continuous_collision_detection_mode(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), PS2DE::CCDMode());
-	return data->server->body_get_continuous_collision_detection_mode(p_body);
+	return server->body_get_continuous_collision_detection_mode(p_body);
 }
 
 void PhysicsServer2D::body_set_collision_layer(RID p_body, uint32_t p_layer)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_collision_layer(p_body, p_layer);
+	server->body_set_collision_layer(p_body, p_layer);
 }
 
 uint32_t PhysicsServer2D::body_get_collision_layer(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_collision_layer(p_body);
+	return server->body_get_collision_layer(p_body);
 }
 
 void PhysicsServer2D::body_set_collision_mask(RID p_body, uint32_t p_mask)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_collision_mask(p_body, p_mask);
+	server->body_set_collision_mask(p_body, p_mask);
 }
 
 uint32_t PhysicsServer2D::body_get_collision_mask(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_collision_mask(p_body);
+	return server->body_get_collision_mask(p_body);
 }
 
 void PhysicsServer2D::body_set_collision_priority(RID p_body, real_t p_priority)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_collision_priority(p_body, p_priority);
+	server->body_set_collision_priority(p_body, p_priority);
 }
 
 real_t PhysicsServer2D::body_get_collision_priority(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_collision_priority(p_body);
+	return server->body_get_collision_priority(p_body);
 }
 
 void PhysicsServer2D::body_reset_mass_properties(RID p_body)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_reset_mass_properties(p_body);
+	server->body_reset_mass_properties(p_body);
 }
 
 void PhysicsServer2D::body_apply_central_impulse(RID p_body, const Vector2& p_impulse)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_central_impulse(p_body, p_impulse);
+	server->body_apply_central_impulse(p_body, p_impulse);
 }
 
 void PhysicsServer2D::body_apply_torque_impulse(RID p_body, real_t p_torque)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_torque_impulse(p_body, p_torque);
+	server->body_apply_torque_impulse(p_body, p_torque);
 }
 
 void PhysicsServer2D::body_apply_impulse(RID p_body, const Vector2& p_impulse, const Vector2& p_position)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_impulse(p_body, p_impulse, p_position);
+	server->body_apply_impulse(p_body, p_impulse, p_position);
 }
 
 void PhysicsServer2D::body_apply_central_force(RID p_body, const Vector2& p_force)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_central_force(p_body, p_force);
+	server->body_apply_central_force(p_body, p_force);
 }
 
 void PhysicsServer2D::body_apply_force(RID p_body, const Vector2& p_force, const Vector2& p_position)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_force(p_body, p_force, p_position);
+	server->body_apply_force(p_body, p_force, p_position);
 }
 
 void PhysicsServer2D::body_apply_torque(RID p_body, real_t p_torque)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_torque(p_body, p_torque);
+	server->body_apply_torque(p_body, p_torque);
 }
 
 void PhysicsServer2D::body_add_constant_central_force(RID p_body, const Vector2& p_force)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_add_constant_central_force(p_body, p_force);
+	server->body_add_constant_central_force(p_body, p_force);
 }
 
 void PhysicsServer2D::body_add_constant_force(RID p_body, const Vector2& p_force, const Vector2& p_position)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_add_constant_force(p_body, p_force, p_position);
+	server->body_add_constant_force(p_body, p_force, p_position);
 }
 
 void PhysicsServer2D::body_add_constant_torque(RID p_body, real_t p_torque)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_add_constant_torque(p_body, p_torque);
+	server->body_add_constant_torque(p_body, p_torque);
 }
 
 void PhysicsServer2D::body_set_constant_force(RID p_body, const Vector2& p_force)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_constant_force(p_body, p_force);
+	server->body_set_constant_force(p_body, p_force);
 }
 
 Vector2 PhysicsServer2D::body_get_constant_force(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Vector2());
-	return data->server->body_get_constant_force(p_body);
+	return server->body_get_constant_force(p_body);
 }
 
 void PhysicsServer2D::body_set_constant_torque(RID p_body, real_t p_torque)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_constant_torque(p_body, p_torque);
+	server->body_set_constant_torque(p_body, p_torque);
 }
 
 real_t PhysicsServer2D::body_get_constant_torque(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_constant_torque(p_body);
+	return server->body_get_constant_torque(p_body);
 }
 
 void PhysicsServer2D::body_set_axis_velocity(RID p_body, const Vector2& p_axis_velocity)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_axis_velocity(p_body, p_axis_velocity);
+	server->body_set_axis_velocity(p_body, p_axis_velocity);
 }
 
 void PhysicsServer2D::body_add_collision_exception(RID p_body, RID p_body_b)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_add_collision_exception(p_body, p_body_b);
+	server->body_add_collision_exception(p_body, p_body_b);
 }
 
 void PhysicsServer2D::body_remove_collision_exception(RID p_body, RID p_body_b)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_remove_collision_exception(p_body, p_body_b);
+	server->body_remove_collision_exception(p_body, p_body_b);
 }
 
 void PhysicsServer2D::body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_get_collision_exceptions(p_body, p_exceptions);
+	server->body_get_collision_exceptions(p_body, p_exceptions);
 }
 
 void PhysicsServer2D::body_set_max_contacts_reported(RID p_body, int p_contacts)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_max_contacts_reported(p_body, p_contacts);
+	server->body_set_max_contacts_reported(p_body, p_contacts);
 }
 
 int PhysicsServer2D::body_get_max_contacts_reported(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_max_contacts_reported(p_body);
+	return server->body_get_max_contacts_reported(p_body);
 }
 
 void PhysicsServer2D::body_set_contacts_reported_depth_threshold(RID p_body, real_t p_threshold)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_contacts_reported_depth_threshold(p_body, p_threshold);
+	server->body_set_contacts_reported_depth_threshold(p_body, p_threshold);
 }
 
 real_t PhysicsServer2D::body_get_contacts_reported_depth_threshold(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_contacts_reported_depth_threshold(p_body);
+	return server->body_get_contacts_reported_depth_threshold(p_body);
 }
 
 void PhysicsServer2D::body_set_omit_force_integration(RID p_body, bool p_omit)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_omit_force_integration(p_body, p_omit);
+	server->body_set_omit_force_integration(p_body, p_omit);
 }
 
 bool PhysicsServer2D::body_is_omitting_force_integration(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->body_is_omitting_force_integration(p_body);
+	return server->body_is_omitting_force_integration(p_body);
 }
 
 bool PhysicsServer2D::body_collide_shape(RID p_body, int p_body_shape, RID p_shape, const Transform2D& p_shape_xform, const Vector2& p_motion, Vector2* r_results, int p_result_max, int& r_result_count)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->body_collide_shape(p_body, p_body_shape, p_shape, p_shape_xform, p_motion, r_results, p_result_max, r_result_count);
+	return server->body_collide_shape(p_body, p_body_shape, p_shape, p_shape_xform, p_motion, r_results, p_result_max, r_result_count);
 }
 
 void PhysicsServer2D::body_set_pickable(RID p_body, bool p_pickable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_pickable(p_body, p_pickable);
+	server->body_set_pickable(p_body, p_pickable);
 }
 
 PhysicsDirectBodyState2D* PhysicsServer2D::body_get_direct_state(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), nullptr);
-	return data->server->body_get_direct_state(p_body);
+	return server->body_get_direct_state(p_body);
 }
 
 bool PhysicsServer2D::body_test_motion(RID p_body, const PS2DT::MotionParameters& p_parameters, PS2DT::MotionResult* r_result)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->body_test_motion(p_body, p_parameters, r_result);
+	return server->body_test_motion(p_body, p_parameters, r_result);
 }
 
 RID PhysicsServer2D::joint_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->joint_create();
+	return server->joint_create();
 }
 
 void PhysicsServer2D::joint_clear(RID p_joint)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_clear(p_joint);
+	server->joint_clear(p_joint);
 }
 
 void PhysicsServer2D::joint_set_param(RID p_joint, PS2DE::JointParam p_param, real_t p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_set_param(p_joint, p_param, p_value);
+	server->joint_set_param(p_joint, p_param, p_value);
 }
 
 real_t PhysicsServer2D::joint_get_param(RID p_joint, PS2DE::JointParam p_param)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->joint_get_param(p_joint, p_param);
+	return server->joint_get_param(p_joint, p_param);
 }
 
 void PhysicsServer2D::joint_disable_collisions_between_bodies(RID p_joint, const bool p_disable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_disable_collisions_between_bodies(p_joint, p_disable);
+	server->joint_disable_collisions_between_bodies(p_joint, p_disable);
 }
 
 bool PhysicsServer2D::joint_is_disabled_collisions_between_bodies(RID p_joint)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->joint_is_disabled_collisions_between_bodies(p_joint);
+	return server->joint_is_disabled_collisions_between_bodies(p_joint);
 }
 
 void PhysicsServer2D::joint_make_pin(RID p_joint, const Vector2& p_anchor, RID p_body_a, RID p_body_b)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_make_pin(p_joint, p_anchor, p_body_a, p_body_b);
+	server->joint_make_pin(p_joint, p_anchor, p_body_a, p_body_b);
 }
 
 void PhysicsServer2D::joint_make_groove(RID p_joint, const Vector2& p_a_groove1, const Vector2& p_a_groove2, const Vector2& p_b_anchor, RID p_body_a, RID p_body_b)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_make_groove(p_joint, p_a_groove1, p_a_groove2, p_b_anchor, p_body_a, p_body_b);
+	server->joint_make_groove(p_joint, p_a_groove1, p_a_groove2, p_b_anchor, p_body_a, p_body_b);
 }
 
 void PhysicsServer2D::joint_make_damped_spring(RID p_joint, const Vector2& p_anchor_a, const Vector2& p_anchor_b, RID p_body_a, RID p_body_b)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_make_damped_spring(p_joint, p_anchor_a, p_anchor_b, p_body_a, p_body_b);
+	server->joint_make_damped_spring(p_joint, p_anchor_a, p_anchor_b, p_body_a, p_body_b);
 }
 
 void PhysicsServer2D::pin_joint_set_param(RID p_joint, PS2DE::PinJointParam p_param, real_t p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->pin_joint_set_param(p_joint, p_param, p_value);
+	server->pin_joint_set_param(p_joint, p_param, p_value);
 }
 
 real_t PhysicsServer2D::pin_joint_get_param(RID p_joint, PS2DE::PinJointParam p_param)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->pin_joint_get_param(p_joint, p_param);
+	return server->pin_joint_get_param(p_joint, p_param);
 }
 
 void PhysicsServer2D::pin_joint_set_flag(RID p_joint, PS2DE::PinJointFlag p_flag, bool p_enabled)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->pin_joint_set_flag(p_joint, p_flag, p_enabled);
+	server->pin_joint_set_flag(p_joint, p_flag, p_enabled);
 }
 
 bool PhysicsServer2D::pin_joint_get_flag(RID p_joint, PS2DE::PinJointFlag p_flag)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->pin_joint_get_flag(p_joint, p_flag);
+	return server->pin_joint_get_flag(p_joint, p_flag);
 }
 
 void PhysicsServer2D::damped_spring_joint_set_param(RID p_joint, PS2DE::DampedSpringParam p_param, real_t p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->damped_spring_joint_set_param(p_joint, p_param, p_value);
+	server->damped_spring_joint_set_param(p_joint, p_param, p_value);
 }
 
 real_t PhysicsServer2D::damped_spring_joint_get_param(RID p_joint, PS2DE::DampedSpringParam p_param)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->damped_spring_joint_get_param(p_joint, p_param);
+	return server->damped_spring_joint_get_param(p_joint, p_param);
 }
 
 PS2DE::JointType PhysicsServer2D::joint_get_type(RID p_joint)
 {
 	ERR_FAIL_COND_V(!is_initialized(), PS2DE::JointType());
-	return data->server->joint_get_type(p_joint);
+	return server->joint_get_type(p_joint);
 }
 
 void PhysicsServer2D::free_rid(RID p_rid)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->free_rid(p_rid);
+	server->free_rid(p_rid);
 }
 
 void PhysicsServer2D::set_active(bool p_active)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->set_active(p_active);
+	server->set_active(p_active);
 }
 
 void PhysicsServer2D::init()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->init();
+	server->init();
 }
 
 void PhysicsServer2D::step(real_t p_step)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->step(p_step);
+	server->step(p_step);
 }
 
 void PhysicsServer2D::sync()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->sync();
+	server->sync();
 }
 
 void PhysicsServer2D::flush_queries()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->flush_queries();
+	server->flush_queries();
 }
 
 void PhysicsServer2D::end_sync()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->end_sync();
+	server->end_sync();
 }
 
 void PhysicsServer2D::finish()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->finish();
+	server->finish();
 }
 
 bool PhysicsServer2D::is_flushing_queries()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->is_flushing_queries();
+	return server->is_flushing_queries();
 }
 
 int PhysicsServer2D::get_process_info(PS2DE::ProcessInfo p_info)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->get_process_info(p_info);
+	return server->get_process_info(p_info);
 }
 
 #else // !MODULE_GODOT_PHYSICS_2D_ENABLED
@@ -42576,29 +42477,21 @@ void PhysicsServer3D::initialize(bool p_on_separate_thread)
 		return;
 	}
 	jolt_initialize();
-	if (!data) {
-		data = memnew(Data);
-	}
-	data->server = memnew(JoltPhysicsServer3D(p_on_separate_thread));
-	data->server->init();
+	server = memnew(JoltPhysicsServer3D(p_on_separate_thread));
+	server->init();
 #endif
 }
 
 void PhysicsServer3D::finalize()
 {
-	if (!data) {
-		return;
-	}
 #ifdef MODULE_JOLT_PHYSICS_ENABLED
-	if (data->server) {
-		data->server->finish();
-		memdelete(data->server);
-		data->server = nullptr;
+	if (server) {
+		server->finish();
+		memdelete(server);
+		server = nullptr;
 	}
 	jolt_deinitialize();
 #endif
-	memdelete(data);
-	data = nullptr;
 }
 
 #ifdef MODULE_JOLT_PHYSICS_ENABLED
@@ -42606,1075 +42499,1075 @@ void PhysicsServer3D::finalize()
 void PhysicsServer3D::soft_body_update_rendering_server(RID p_body, PhysicsServer3DRenderingServerHandler* rp_rendering_server_handler)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_update_rendering_server(p_body, rp_rendering_server_handler);
+	server->soft_body_update_rendering_server(p_body, rp_rendering_server_handler);
 }
 
 RID PhysicsServer3D::shape_create(PS3DE::ShapeType p_shape)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->shape_create(p_shape);
+	return server->shape_create(p_shape);
 }
 
 RID PhysicsServer3D::world_boundary_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->world_boundary_shape_create();
+	return server->world_boundary_shape_create();
 }
 
 RID PhysicsServer3D::separation_ray_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->separation_ray_shape_create();
+	return server->separation_ray_shape_create();
 }
 
 RID PhysicsServer3D::sphere_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->sphere_shape_create();
+	return server->sphere_shape_create();
 }
 
 RID PhysicsServer3D::box_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->box_shape_create();
+	return server->box_shape_create();
 }
 
 RID PhysicsServer3D::capsule_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->capsule_shape_create();
+	return server->capsule_shape_create();
 }
 
 RID PhysicsServer3D::cylinder_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->cylinder_shape_create();
+	return server->cylinder_shape_create();
 }
 
 RID PhysicsServer3D::convex_polygon_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->convex_polygon_shape_create();
+	return server->convex_polygon_shape_create();
 }
 
 RID PhysicsServer3D::concave_polygon_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->concave_polygon_shape_create();
+	return server->concave_polygon_shape_create();
 }
 
 RID PhysicsServer3D::heightmap_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->heightmap_shape_create();
+	return server->heightmap_shape_create();
 }
 
 RID PhysicsServer3D::custom_shape_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->custom_shape_create();
+	return server->custom_shape_create();
 }
 
 void PhysicsServer3D::shape_set_custom_solver_bias(RID p_shape, real_t p_bias)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->shape_set_custom_solver_bias(p_shape, p_bias);
+	server->shape_set_custom_solver_bias(p_shape, p_bias);
 }
 
 PS3DE::ShapeType PhysicsServer3D::shape_get_type(RID p_shape)
 {
 	ERR_FAIL_COND_V(!is_initialized(), PS3DE::ShapeType());
-	return data->server->shape_get_type(p_shape);
+	return server->shape_get_type(p_shape);
 }
 
 void PhysicsServer3D::shape_set_margin(RID p_shape, real_t p_margin)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->shape_set_margin(p_shape, p_margin);
+	server->shape_set_margin(p_shape, p_margin);
 }
 
 real_t PhysicsServer3D::shape_get_margin(RID p_shape)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->shape_get_margin(p_shape);
+	return server->shape_get_margin(p_shape);
 }
 
 real_t PhysicsServer3D::shape_get_custom_solver_bias(RID p_shape)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->shape_get_custom_solver_bias(p_shape);
+	return server->shape_get_custom_solver_bias(p_shape);
 }
 
 RID PhysicsServer3D::space_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->space_create();
+	return server->space_create();
 }
 
 void PhysicsServer3D::space_set_active(RID p_space, bool p_active)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->space_set_active(p_space, p_active);
+	server->space_set_active(p_space, p_active);
 }
 
 bool PhysicsServer3D::space_is_active(RID p_space)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->space_is_active(p_space);
+	return server->space_is_active(p_space);
 }
 
 void PhysicsServer3D::space_set_param(RID p_space, PS3DE::SpaceParameter p_param, real_t p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->space_set_param(p_space, p_param, p_value);
+	server->space_set_param(p_space, p_param, p_value);
 }
 
 real_t PhysicsServer3D::space_get_param(RID p_space, PS3DE::SpaceParameter p_param)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->space_get_param(p_space, p_param);
+	return server->space_get_param(p_space, p_param);
 }
 
 PhysicsDirectSpaceState3D* PhysicsServer3D::space_get_direct_state(RID p_space)
 {
 	ERR_FAIL_COND_V(!is_initialized(), nullptr);
-	return data->server->space_get_direct_state(p_space);
+	return server->space_get_direct_state(p_space);
 }
 
 void PhysicsServer3D::space_set_debug_contacts(RID p_space, int p_max_contacts)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->space_set_debug_contacts(p_space, p_max_contacts);
+	server->space_set_debug_contacts(p_space, p_max_contacts);
 }
 
 Vector<Vector3> PhysicsServer3D::space_get_contacts(RID p_space)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Vector<Vector3>());
-	return data->server->space_get_contacts(p_space);
+	return server->space_get_contacts(p_space);
 }
 
 int PhysicsServer3D::space_get_contact_count(RID p_space)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->space_get_contact_count(p_space);
+	return server->space_get_contact_count(p_space);
 }
 
 RID PhysicsServer3D::area_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->area_create();
+	return server->area_create();
 }
 
 void PhysicsServer3D::area_set_space(RID p_area, RID p_space)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_space(p_area, p_space);
+	server->area_set_space(p_area, p_space);
 }
 
 RID PhysicsServer3D::area_get_space(RID p_area)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->area_get_space(p_area);
+	return server->area_get_space(p_area);
 }
 
 void PhysicsServer3D::area_add_shape(RID p_area, RID p_shape, const Transform3D& p_transform, bool p_disabled)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_add_shape(p_area, p_shape, p_transform, p_disabled);
+	server->area_add_shape(p_area, p_shape, p_transform, p_disabled);
 }
 
 void PhysicsServer3D::area_set_shape(RID p_area, int p_shape_idx, RID p_shape)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_shape(p_area, p_shape_idx, p_shape);
+	server->area_set_shape(p_area, p_shape_idx, p_shape);
 }
 
 void PhysicsServer3D::area_set_shape_transform(RID p_area, int p_shape_idx, const Transform3D& p_transform)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_shape_transform(p_area, p_shape_idx, p_transform);
+	server->area_set_shape_transform(p_area, p_shape_idx, p_transform);
 }
 
 int PhysicsServer3D::area_get_shape_count(RID p_area)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->area_get_shape_count(p_area);
+	return server->area_get_shape_count(p_area);
 }
 
 RID PhysicsServer3D::area_get_shape(RID p_area, int p_shape_idx)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->area_get_shape(p_area, p_shape_idx);
+	return server->area_get_shape(p_area, p_shape_idx);
 }
 
 Transform3D PhysicsServer3D::area_get_shape_transform(RID p_area, int p_shape_idx)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Transform3D());
-	return data->server->area_get_shape_transform(p_area, p_shape_idx);
+	return server->area_get_shape_transform(p_area, p_shape_idx);
 }
 
 void PhysicsServer3D::area_remove_shape(RID p_area, int p_shape_idx)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_remove_shape(p_area, p_shape_idx);
+	server->area_remove_shape(p_area, p_shape_idx);
 }
 
 void PhysicsServer3D::area_clear_shapes(RID p_area)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_clear_shapes(p_area);
+	server->area_clear_shapes(p_area);
 }
 
 void PhysicsServer3D::area_set_shape_disabled(RID p_area, int p_shape_idx, bool p_disabled)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_shape_disabled(p_area, p_shape_idx, p_disabled);
+	server->area_set_shape_disabled(p_area, p_shape_idx, p_disabled);
 }
 
 void PhysicsServer3D::area_set_transform(RID p_area, const Transform3D& p_transform)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_transform(p_area, p_transform);
+	server->area_set_transform(p_area, p_transform);
 }
 
 Transform3D PhysicsServer3D::area_get_transform(RID p_area)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Transform3D());
-	return data->server->area_get_transform(p_area);
+	return server->area_get_transform(p_area);
 }
 
 void PhysicsServer3D::area_set_collision_layer(RID p_area, uint32_t p_layer)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_collision_layer(p_area, p_layer);
+	server->area_set_collision_layer(p_area, p_layer);
 }
 
 uint32_t PhysicsServer3D::area_get_collision_layer(RID p_area)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->area_get_collision_layer(p_area);
+	return server->area_get_collision_layer(p_area);
 }
 
 void PhysicsServer3D::area_set_collision_mask(RID p_area, uint32_t p_mask)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_collision_mask(p_area, p_mask);
+	server->area_set_collision_mask(p_area, p_mask);
 }
 
 uint32_t PhysicsServer3D::area_get_collision_mask(RID p_area)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->area_get_collision_mask(p_area);
+	return server->area_get_collision_mask(p_area);
 }
 
 void PhysicsServer3D::area_set_monitorable(RID p_area, bool p_monitorable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_monitorable(p_area, p_monitorable);
+	server->area_set_monitorable(p_area, p_monitorable);
 }
 
 void PhysicsServer3D::area_set_ray_pickable(RID p_area, bool p_enable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->area_set_ray_pickable(p_area, p_enable);
+	server->area_set_ray_pickable(p_area, p_enable);
 }
 
 RID PhysicsServer3D::body_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->body_create();
+	return server->body_create();
 }
 
 void PhysicsServer3D::body_set_space(RID p_body, RID p_space)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_space(p_body, p_space);
+	server->body_set_space(p_body, p_space);
 }
 
 RID PhysicsServer3D::body_get_space(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->body_get_space(p_body);
+	return server->body_get_space(p_body);
 }
 
 void PhysicsServer3D::body_set_mode(RID p_body, PS3DE::BodyMode p_mode)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_mode(p_body, p_mode);
+	server->body_set_mode(p_body, p_mode);
 }
 
 PS3DE::BodyMode PhysicsServer3D::body_get_mode(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), PS3DE::BodyMode());
-	return data->server->body_get_mode(p_body);
+	return server->body_get_mode(p_body);
 }
 
 void PhysicsServer3D::body_add_shape(RID p_body, RID p_shape, const Transform3D& p_transform, bool p_disabled)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_add_shape(p_body, p_shape, p_transform, p_disabled);
+	server->body_add_shape(p_body, p_shape, p_transform, p_disabled);
 }
 
 void PhysicsServer3D::body_set_shape(RID p_body, int p_shape_idx, RID p_shape)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_shape(p_body, p_shape_idx, p_shape);
+	server->body_set_shape(p_body, p_shape_idx, p_shape);
 }
 
 void PhysicsServer3D::body_set_shape_transform(RID p_body, int p_shape_idx, const Transform3D& p_transform)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_shape_transform(p_body, p_shape_idx, p_transform);
+	server->body_set_shape_transform(p_body, p_shape_idx, p_transform);
 }
 
 int PhysicsServer3D::body_get_shape_count(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_shape_count(p_body);
+	return server->body_get_shape_count(p_body);
 }
 
 RID PhysicsServer3D::body_get_shape(RID p_body, int p_shape_idx)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->body_get_shape(p_body, p_shape_idx);
+	return server->body_get_shape(p_body, p_shape_idx);
 }
 
 Transform3D PhysicsServer3D::body_get_shape_transform(RID p_body, int p_shape_idx)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Transform3D());
-	return data->server->body_get_shape_transform(p_body, p_shape_idx);
+	return server->body_get_shape_transform(p_body, p_shape_idx);
 }
 
 void PhysicsServer3D::body_remove_shape(RID p_body, int p_shape_idx)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_remove_shape(p_body, p_shape_idx);
+	server->body_remove_shape(p_body, p_shape_idx);
 }
 
 void PhysicsServer3D::body_clear_shapes(RID p_body)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_clear_shapes(p_body);
+	server->body_clear_shapes(p_body);
 }
 
 void PhysicsServer3D::body_set_shape_disabled(RID p_body, int p_shape_idx, bool p_disabled)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_shape_disabled(p_body, p_shape_idx, p_disabled);
+	server->body_set_shape_disabled(p_body, p_shape_idx, p_disabled);
 }
 
 void PhysicsServer3D::body_set_enable_continuous_collision_detection(RID p_body, bool p_enable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_enable_continuous_collision_detection(p_body, p_enable);
+	server->body_set_enable_continuous_collision_detection(p_body, p_enable);
 }
 
 bool PhysicsServer3D::body_is_continuous_collision_detection_enabled(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->body_is_continuous_collision_detection_enabled(p_body);
+	return server->body_is_continuous_collision_detection_enabled(p_body);
 }
 
 void PhysicsServer3D::body_set_collision_layer(RID p_body, uint32_t p_layer)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_collision_layer(p_body, p_layer);
+	server->body_set_collision_layer(p_body, p_layer);
 }
 
 uint32_t PhysicsServer3D::body_get_collision_layer(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_collision_layer(p_body);
+	return server->body_get_collision_layer(p_body);
 }
 
 void PhysicsServer3D::body_set_collision_mask(RID p_body, uint32_t p_mask)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_collision_mask(p_body, p_mask);
+	server->body_set_collision_mask(p_body, p_mask);
 }
 
 uint32_t PhysicsServer3D::body_get_collision_mask(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_collision_mask(p_body);
+	return server->body_get_collision_mask(p_body);
 }
 
 void PhysicsServer3D::body_set_collision_priority(RID p_body, real_t p_priority)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_collision_priority(p_body, p_priority);
+	server->body_set_collision_priority(p_body, p_priority);
 }
 
 real_t PhysicsServer3D::body_get_collision_priority(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_collision_priority(p_body);
+	return server->body_get_collision_priority(p_body);
 }
 
 void PhysicsServer3D::body_set_user_flags(RID p_body, uint32_t p_flags)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_user_flags(p_body, p_flags);
+	server->body_set_user_flags(p_body, p_flags);
 }
 
 uint32_t PhysicsServer3D::body_get_user_flags(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_user_flags(p_body);
+	return server->body_get_user_flags(p_body);
 }
 
 void PhysicsServer3D::body_reset_mass_properties(RID p_body)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_reset_mass_properties(p_body);
+	server->body_reset_mass_properties(p_body);
 }
 
 void PhysicsServer3D::body_apply_central_impulse(RID p_body, const Vector3& p_impulse)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_central_impulse(p_body, p_impulse);
+	server->body_apply_central_impulse(p_body, p_impulse);
 }
 
 void PhysicsServer3D::body_apply_impulse(RID p_body, const Vector3& p_impulse, const Vector3& p_position)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_impulse(p_body, p_impulse, p_position);
+	server->body_apply_impulse(p_body, p_impulse, p_position);
 }
 
 void PhysicsServer3D::body_apply_torque_impulse(RID p_body, const Vector3& p_impulse)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_torque_impulse(p_body, p_impulse);
+	server->body_apply_torque_impulse(p_body, p_impulse);
 }
 
 void PhysicsServer3D::body_apply_central_force(RID p_body, const Vector3& p_force)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_central_force(p_body, p_force);
+	server->body_apply_central_force(p_body, p_force);
 }
 
 void PhysicsServer3D::body_apply_force(RID p_body, const Vector3& p_force, const Vector3& p_position)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_force(p_body, p_force, p_position);
+	server->body_apply_force(p_body, p_force, p_position);
 }
 
 void PhysicsServer3D::body_apply_torque(RID p_body, const Vector3& p_torque)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_apply_torque(p_body, p_torque);
+	server->body_apply_torque(p_body, p_torque);
 }
 
 void PhysicsServer3D::body_add_constant_central_force(RID p_body, const Vector3& p_force)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_add_constant_central_force(p_body, p_force);
+	server->body_add_constant_central_force(p_body, p_force);
 }
 
 void PhysicsServer3D::body_add_constant_force(RID p_body, const Vector3& p_force, const Vector3& p_position)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_add_constant_force(p_body, p_force, p_position);
+	server->body_add_constant_force(p_body, p_force, p_position);
 }
 
 void PhysicsServer3D::body_add_constant_torque(RID p_body, const Vector3& p_torque)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_add_constant_torque(p_body, p_torque);
+	server->body_add_constant_torque(p_body, p_torque);
 }
 
 void PhysicsServer3D::body_set_constant_force(RID p_body, const Vector3& p_force)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_constant_force(p_body, p_force);
+	server->body_set_constant_force(p_body, p_force);
 }
 
 Vector3 PhysicsServer3D::body_get_constant_force(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Vector3());
-	return data->server->body_get_constant_force(p_body);
+	return server->body_get_constant_force(p_body);
 }
 
 void PhysicsServer3D::body_set_constant_torque(RID p_body, const Vector3& p_torque)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_constant_torque(p_body, p_torque);
+	server->body_set_constant_torque(p_body, p_torque);
 }
 
 Vector3 PhysicsServer3D::body_get_constant_torque(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Vector3());
-	return data->server->body_get_constant_torque(p_body);
+	return server->body_get_constant_torque(p_body);
 }
 
 void PhysicsServer3D::body_set_axis_velocity(RID p_body, const Vector3& p_axis_velocity)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_axis_velocity(p_body, p_axis_velocity);
+	server->body_set_axis_velocity(p_body, p_axis_velocity);
 }
 
 void PhysicsServer3D::body_set_axis_lock(RID p_body, PS3DE::BodyAxis p_axis, bool p_lock)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_axis_lock(p_body, p_axis, p_lock);
+	server->body_set_axis_lock(p_body, p_axis, p_lock);
 }
 
 bool PhysicsServer3D::body_is_axis_locked(RID p_body, PS3DE::BodyAxis p_axis)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->body_is_axis_locked(p_body, p_axis);
+	return server->body_is_axis_locked(p_body, p_axis);
 }
 
 void PhysicsServer3D::body_add_collision_exception(RID p_body, RID p_body_b)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_add_collision_exception(p_body, p_body_b);
+	server->body_add_collision_exception(p_body, p_body_b);
 }
 
 void PhysicsServer3D::body_remove_collision_exception(RID p_body, RID p_body_b)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_remove_collision_exception(p_body, p_body_b);
+	server->body_remove_collision_exception(p_body, p_body_b);
 }
 
 void PhysicsServer3D::body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_get_collision_exceptions(p_body, p_exceptions);
+	server->body_get_collision_exceptions(p_body, p_exceptions);
 }
 
 void PhysicsServer3D::body_set_max_contacts_reported(RID p_body, int p_contacts)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_max_contacts_reported(p_body, p_contacts);
+	server->body_set_max_contacts_reported(p_body, p_contacts);
 }
 
 int PhysicsServer3D::body_get_max_contacts_reported(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_max_contacts_reported(p_body);
+	return server->body_get_max_contacts_reported(p_body);
 }
 
 void PhysicsServer3D::body_set_contacts_reported_depth_threshold(RID p_body, real_t p_threshold)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_contacts_reported_depth_threshold(p_body, p_threshold);
+	server->body_set_contacts_reported_depth_threshold(p_body, p_threshold);
 }
 
 real_t PhysicsServer3D::body_get_contacts_reported_depth_threshold(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->body_get_contacts_reported_depth_threshold(p_body);
+	return server->body_get_contacts_reported_depth_threshold(p_body);
 }
 
 void PhysicsServer3D::body_set_omit_force_integration(RID p_body, bool p_omit)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_omit_force_integration(p_body, p_omit);
+	server->body_set_omit_force_integration(p_body, p_omit);
 }
 
 bool PhysicsServer3D::body_is_omitting_force_integration(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->body_is_omitting_force_integration(p_body);
+	return server->body_is_omitting_force_integration(p_body);
 }
 
 void PhysicsServer3D::body_set_ray_pickable(RID p_body, bool p_enable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->body_set_ray_pickable(p_body, p_enable);
+	server->body_set_ray_pickable(p_body, p_enable);
 }
 
 PhysicsDirectBodyState3D* PhysicsServer3D::body_get_direct_state(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), nullptr);
-	return data->server->body_get_direct_state(p_body);
+	return server->body_get_direct_state(p_body);
 }
 
 bool PhysicsServer3D::body_test_motion(RID p_body, const PS3DT::MotionParameters& p_parameters, PS3DT::MotionResult* r_result)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->body_test_motion(p_body, p_parameters, r_result);
+	return server->body_test_motion(p_body, p_parameters, r_result);
 }
 
 RID PhysicsServer3D::soft_body_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->soft_body_create();
+	return server->soft_body_create();
 }
 
 void PhysicsServer3D::soft_body_set_space(RID p_body, RID p_space)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_space(p_body, p_space);
+	server->soft_body_set_space(p_body, p_space);
 }
 
 RID PhysicsServer3D::soft_body_get_space(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->soft_body_get_space(p_body);
+	return server->soft_body_get_space(p_body);
 }
 
 void PhysicsServer3D::soft_body_set_mesh(RID p_body, RID p_mesh)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_mesh(p_body, p_mesh);
+	server->soft_body_set_mesh(p_body, p_mesh);
 }
 
 AABB PhysicsServer3D::soft_body_get_bounds(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), AABB());
-	return data->server->soft_body_get_bounds(p_body);
+	return server->soft_body_get_bounds(p_body);
 }
 
 void PhysicsServer3D::soft_body_set_collision_layer(RID p_body, uint32_t p_layer)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_collision_layer(p_body, p_layer);
+	server->soft_body_set_collision_layer(p_body, p_layer);
 }
 
 uint32_t PhysicsServer3D::soft_body_get_collision_layer(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->soft_body_get_collision_layer(p_body);
+	return server->soft_body_get_collision_layer(p_body);
 }
 
 void PhysicsServer3D::soft_body_set_collision_mask(RID p_body, uint32_t p_mask)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_collision_mask(p_body, p_mask);
+	server->soft_body_set_collision_mask(p_body, p_mask);
 }
 
 uint32_t PhysicsServer3D::soft_body_get_collision_mask(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->soft_body_get_collision_mask(p_body);
+	return server->soft_body_get_collision_mask(p_body);
 }
 
 void PhysicsServer3D::soft_body_add_collision_exception(RID p_body, RID p_body_b)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_add_collision_exception(p_body, p_body_b);
+	server->soft_body_add_collision_exception(p_body, p_body_b);
 }
 
 void PhysicsServer3D::soft_body_remove_collision_exception(RID p_body, RID p_body_b)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_remove_collision_exception(p_body, p_body_b);
+	server->soft_body_remove_collision_exception(p_body, p_body_b);
 }
 
 void PhysicsServer3D::soft_body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_get_collision_exceptions(p_body, p_exceptions);
+	server->soft_body_get_collision_exceptions(p_body, p_exceptions);
 }
 
 void PhysicsServer3D::soft_body_set_transform(RID p_body, const Transform3D& p_transform)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_transform(p_body, p_transform);
+	server->soft_body_set_transform(p_body, p_transform);
 }
 
 void PhysicsServer3D::soft_body_set_ray_pickable(RID p_body, bool p_enable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_ray_pickable(p_body, p_enable);
+	server->soft_body_set_ray_pickable(p_body, p_enable);
 }
 
 void PhysicsServer3D::soft_body_set_simulation_precision(RID p_body, int p_simulation_precision)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_simulation_precision(p_body, p_simulation_precision);
+	server->soft_body_set_simulation_precision(p_body, p_simulation_precision);
 }
 
 int PhysicsServer3D::soft_body_get_simulation_precision(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->soft_body_get_simulation_precision(p_body);
+	return server->soft_body_get_simulation_precision(p_body);
 }
 
 void PhysicsServer3D::soft_body_set_total_mass(RID p_body, real_t p_total_mass)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_total_mass(p_body, p_total_mass);
+	server->soft_body_set_total_mass(p_body, p_total_mass);
 }
 
 real_t PhysicsServer3D::soft_body_get_total_mass(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->soft_body_get_total_mass(p_body);
+	return server->soft_body_get_total_mass(p_body);
 }
 
 void PhysicsServer3D::soft_body_set_linear_stiffness(RID p_body, real_t p_stiffness)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_linear_stiffness(p_body, p_stiffness);
+	server->soft_body_set_linear_stiffness(p_body, p_stiffness);
 }
 
 real_t PhysicsServer3D::soft_body_get_linear_stiffness(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->soft_body_get_linear_stiffness(p_body);
+	return server->soft_body_get_linear_stiffness(p_body);
 }
 
 void PhysicsServer3D::soft_body_set_shrinking_factor(RID p_body, real_t p_shrinking_factor)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_shrinking_factor(p_body, p_shrinking_factor);
+	server->soft_body_set_shrinking_factor(p_body, p_shrinking_factor);
 }
 
 real_t PhysicsServer3D::soft_body_get_shrinking_factor(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->soft_body_get_shrinking_factor(p_body);
+	return server->soft_body_get_shrinking_factor(p_body);
 }
 
 void PhysicsServer3D::soft_body_set_pressure_coefficient(RID p_body, real_t p_pressure_coefficient)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_pressure_coefficient(p_body, p_pressure_coefficient);
+	server->soft_body_set_pressure_coefficient(p_body, p_pressure_coefficient);
 }
 
 real_t PhysicsServer3D::soft_body_get_pressure_coefficient(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->soft_body_get_pressure_coefficient(p_body);
+	return server->soft_body_get_pressure_coefficient(p_body);
 }
 
 void PhysicsServer3D::soft_body_set_damping_coefficient(RID p_body, real_t p_damping_coefficient)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_damping_coefficient(p_body, p_damping_coefficient);
+	server->soft_body_set_damping_coefficient(p_body, p_damping_coefficient);
 }
 
 real_t PhysicsServer3D::soft_body_get_damping_coefficient(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->soft_body_get_damping_coefficient(p_body);
+	return server->soft_body_get_damping_coefficient(p_body);
 }
 
 void PhysicsServer3D::soft_body_set_drag_coefficient(RID p_body, real_t p_drag_coefficient)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_set_drag_coefficient(p_body, p_drag_coefficient);
+	server->soft_body_set_drag_coefficient(p_body, p_drag_coefficient);
 }
 
 real_t PhysicsServer3D::soft_body_get_drag_coefficient(RID p_body)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->soft_body_get_drag_coefficient(p_body);
+	return server->soft_body_get_drag_coefficient(p_body);
 }
 
 void PhysicsServer3D::soft_body_move_point(RID p_body, int p_point_index, const Vector3& p_global_position)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_move_point(p_body, p_point_index, p_global_position);
+	server->soft_body_move_point(p_body, p_point_index, p_global_position);
 }
 
 Vector3 PhysicsServer3D::soft_body_get_point_global_position(RID p_body, int p_point_index)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Vector3());
-	return data->server->soft_body_get_point_global_position(p_body, p_point_index);
+	return server->soft_body_get_point_global_position(p_body, p_point_index);
 }
 
 void PhysicsServer3D::soft_body_apply_point_impulse(RID p_body, int p_point_index, const Vector3& p_impulse)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_apply_point_impulse(p_body, p_point_index, p_impulse);
+	server->soft_body_apply_point_impulse(p_body, p_point_index, p_impulse);
 }
 
 void PhysicsServer3D::soft_body_apply_point_force(RID p_body, int p_point_index, const Vector3& p_force)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_apply_point_force(p_body, p_point_index, p_force);
+	server->soft_body_apply_point_force(p_body, p_point_index, p_force);
 }
 
 void PhysicsServer3D::soft_body_apply_central_impulse(RID p_body, const Vector3& p_impulse)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_apply_central_impulse(p_body, p_impulse);
+	server->soft_body_apply_central_impulse(p_body, p_impulse);
 }
 
 void PhysicsServer3D::soft_body_apply_central_force(RID p_body, const Vector3& p_force)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_apply_central_force(p_body, p_force);
+	server->soft_body_apply_central_force(p_body, p_force);
 }
 
 void PhysicsServer3D::soft_body_remove_all_pinned_points(RID p_body)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_remove_all_pinned_points(p_body);
+	server->soft_body_remove_all_pinned_points(p_body);
 }
 
 void PhysicsServer3D::soft_body_pin_point(RID p_body, int p_point_index, bool p_pin)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->soft_body_pin_point(p_body, p_point_index, p_pin);
+	server->soft_body_pin_point(p_body, p_point_index, p_pin);
 }
 
 bool PhysicsServer3D::soft_body_is_point_pinned(RID p_body, int p_point_index)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->soft_body_is_point_pinned(p_body, p_point_index);
+	return server->soft_body_is_point_pinned(p_body, p_point_index);
 }
 
 RID PhysicsServer3D::joint_create()
 {
 	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return data->server->joint_create();
+	return server->joint_create();
 }
 
 void PhysicsServer3D::joint_clear(RID p_joint)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_clear(p_joint);
+	server->joint_clear(p_joint);
 }
 
 PS3DE::JointType PhysicsServer3D::joint_get_type(RID p_joint)
 {
 	ERR_FAIL_COND_V(!is_initialized(), PS3DE::JointType());
-	return data->server->joint_get_type(p_joint);
+	return server->joint_get_type(p_joint);
 }
 
 void PhysicsServer3D::joint_set_solver_priority(RID p_joint, int p_priority)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_set_solver_priority(p_joint, p_priority);
+	server->joint_set_solver_priority(p_joint, p_priority);
 }
 
 int PhysicsServer3D::joint_get_solver_priority(RID p_joint)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->joint_get_solver_priority(p_joint);
+	return server->joint_get_solver_priority(p_joint);
 }
 
 void PhysicsServer3D::joint_disable_collisions_between_bodies(RID p_joint, bool p_disable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_disable_collisions_between_bodies(p_joint, p_disable);
+	server->joint_disable_collisions_between_bodies(p_joint, p_disable);
 }
 
 bool PhysicsServer3D::joint_is_disabled_collisions_between_bodies(RID p_joint)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->joint_is_disabled_collisions_between_bodies(p_joint);
+	return server->joint_is_disabled_collisions_between_bodies(p_joint);
 }
 
 void PhysicsServer3D::joint_make_pin(RID p_joint, RID p_body_A, const Vector3& p_local_A, RID p_body_B, const Vector3& p_local_B)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_make_pin(p_joint, p_body_A, p_local_A, p_body_B, p_local_B);
+	server->joint_make_pin(p_joint, p_body_A, p_local_A, p_body_B, p_local_B);
 }
 
 void PhysicsServer3D::pin_joint_set_param(RID p_joint, PS3DE::PinJointParam p_param, real_t p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->pin_joint_set_param(p_joint, p_param, p_value);
+	server->pin_joint_set_param(p_joint, p_param, p_value);
 }
 
 real_t PhysicsServer3D::pin_joint_get_param(RID p_joint, PS3DE::PinJointParam p_param)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->pin_joint_get_param(p_joint, p_param);
+	return server->pin_joint_get_param(p_joint, p_param);
 }
 
 void PhysicsServer3D::pin_joint_set_local_a(RID p_joint, const Vector3& p_A)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->pin_joint_set_local_a(p_joint, p_A);
+	server->pin_joint_set_local_a(p_joint, p_A);
 }
 
 Vector3 PhysicsServer3D::pin_joint_get_local_a(RID p_joint)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Vector3());
-	return data->server->pin_joint_get_local_a(p_joint);
+	return server->pin_joint_get_local_a(p_joint);
 }
 
 void PhysicsServer3D::pin_joint_set_local_b(RID p_joint, const Vector3& p_B)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->pin_joint_set_local_b(p_joint, p_B);
+	server->pin_joint_set_local_b(p_joint, p_B);
 }
 
 Vector3 PhysicsServer3D::pin_joint_get_local_b(RID p_joint)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Vector3());
-	return data->server->pin_joint_get_local_b(p_joint);
+	return server->pin_joint_get_local_b(p_joint);
 }
 
 void PhysicsServer3D::joint_make_hinge(RID p_joint, RID p_body_A, const Transform3D& p_hinge_A, RID p_body_B, const Transform3D& p_hinge_B)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_make_hinge(p_joint, p_body_A, p_hinge_A, p_body_B, p_hinge_B);
+	server->joint_make_hinge(p_joint, p_body_A, p_hinge_A, p_body_B, p_hinge_B);
 }
 
 void PhysicsServer3D::joint_make_hinge_simple(RID p_joint, RID p_body_A, const Vector3& p_pivot_A, const Vector3& p_axis_A, RID p_body_B, const Vector3& p_pivot_B, const Vector3& p_axis_B)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_make_hinge_simple(p_joint, p_body_A, p_pivot_A, p_axis_A, p_body_B, p_pivot_B, p_axis_B);
+	server->joint_make_hinge_simple(p_joint, p_body_A, p_pivot_A, p_axis_A, p_body_B, p_pivot_B, p_axis_B);
 }
 
 void PhysicsServer3D::hinge_joint_set_param(RID p_joint, PS3DE::HingeJointParam p_param, real_t p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->hinge_joint_set_param(p_joint, p_param, p_value);
+	server->hinge_joint_set_param(p_joint, p_param, p_value);
 }
 
 real_t PhysicsServer3D::hinge_joint_get_param(RID p_joint, PS3DE::HingeJointParam p_param)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->hinge_joint_get_param(p_joint, p_param);
+	return server->hinge_joint_get_param(p_joint, p_param);
 }
 
 void PhysicsServer3D::hinge_joint_set_flag(RID p_joint, PS3DE::HingeJointFlag p_flag, bool p_enabled)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->hinge_joint_set_flag(p_joint, p_flag, p_enabled);
+	server->hinge_joint_set_flag(p_joint, p_flag, p_enabled);
 }
 
 bool PhysicsServer3D::hinge_joint_get_flag(RID p_joint, PS3DE::HingeJointFlag p_flag)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->hinge_joint_get_flag(p_joint, p_flag);
+	return server->hinge_joint_get_flag(p_joint, p_flag);
 }
 
 void PhysicsServer3D::joint_make_slider(RID p_joint, RID p_body_A, const Transform3D& p_local_frame_A, RID p_body_B, const Transform3D& p_local_frame_B)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_make_slider(p_joint, p_body_A, p_local_frame_A, p_body_B, p_local_frame_B);
+	server->joint_make_slider(p_joint, p_body_A, p_local_frame_A, p_body_B, p_local_frame_B);
 }
 
 void PhysicsServer3D::slider_joint_set_param(RID p_joint, PS3DE::SliderJointParam p_param, real_t p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->slider_joint_set_param(p_joint, p_param, p_value);
+	server->slider_joint_set_param(p_joint, p_param, p_value);
 }
 
 real_t PhysicsServer3D::slider_joint_get_param(RID p_joint, PS3DE::SliderJointParam p_param)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->slider_joint_get_param(p_joint, p_param);
+	return server->slider_joint_get_param(p_joint, p_param);
 }
 
 void PhysicsServer3D::joint_make_cone_twist(RID p_joint, RID p_body_A, const Transform3D& p_local_frame_A, RID p_body_B, const Transform3D& p_local_frame_B)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_make_cone_twist(p_joint, p_body_A, p_local_frame_A, p_body_B, p_local_frame_B);
+	server->joint_make_cone_twist(p_joint, p_body_A, p_local_frame_A, p_body_B, p_local_frame_B);
 }
 
 void PhysicsServer3D::cone_twist_joint_set_param(RID p_joint, PS3DE::ConeTwistJointParam p_param, real_t p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->cone_twist_joint_set_param(p_joint, p_param, p_value);
+	server->cone_twist_joint_set_param(p_joint, p_param, p_value);
 }
 
 real_t PhysicsServer3D::cone_twist_joint_get_param(RID p_joint, PS3DE::ConeTwistJointParam p_param)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->cone_twist_joint_get_param(p_joint, p_param);
+	return server->cone_twist_joint_get_param(p_joint, p_param);
 }
 
 void PhysicsServer3D::joint_make_generic_6dof(RID p_joint, RID p_body_A, const Transform3D& p_local_frame_A, RID p_body_B, const Transform3D& p_local_frame_B)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->joint_make_generic_6dof(p_joint, p_body_A, p_local_frame_A, p_body_B, p_local_frame_B);
+	server->joint_make_generic_6dof(p_joint, p_body_A, p_local_frame_A, p_body_B, p_local_frame_B);
 }
 
 void PhysicsServer3D::generic_6dof_joint_set_param(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisParam p_param, real_t p_value)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->generic_6dof_joint_set_param(p_joint, p_arg1, p_param, p_value);
+	server->generic_6dof_joint_set_param(p_joint, p_arg1, p_param, p_value);
 }
 
 real_t PhysicsServer3D::generic_6dof_joint_get_param(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisParam p_param)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->generic_6dof_joint_get_param(p_joint, p_arg1, p_param);
+	return server->generic_6dof_joint_get_param(p_joint, p_arg1, p_param);
 }
 
 void PhysicsServer3D::generic_6dof_joint_set_flag(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisFlag p_flag, bool p_enable)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->generic_6dof_joint_set_flag(p_joint, p_arg1, p_flag, p_enable);
+	server->generic_6dof_joint_set_flag(p_joint, p_arg1, p_flag, p_enable);
 }
 
 bool PhysicsServer3D::generic_6dof_joint_get_flag(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisFlag p_flag)
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->generic_6dof_joint_get_flag(p_joint, p_arg1, p_flag);
+	return server->generic_6dof_joint_get_flag(p_joint, p_arg1, p_flag);
 }
 
 void PhysicsServer3D::generic_6dof_joint_set_angular_target_rotation(RID p_joint, const Quaternion& p_target_rotation)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->generic_6dof_joint_set_angular_target_rotation(p_joint, p_target_rotation);
+	server->generic_6dof_joint_set_angular_target_rotation(p_joint, p_target_rotation);
 }
 
 Quaternion PhysicsServer3D::generic_6dof_joint_get_angular_target_rotation(RID p_joint)
 {
 	ERR_FAIL_COND_V(!is_initialized(), Quaternion());
-	return data->server->generic_6dof_joint_get_angular_target_rotation(p_joint);
+	return server->generic_6dof_joint_get_angular_target_rotation(p_joint);
 }
 
 void PhysicsServer3D::free_rid(RID p_rid)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->free_rid(p_rid);
+	server->free_rid(p_rid);
 }
 
 void PhysicsServer3D::set_active(bool p_active)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->set_active(p_active);
+	server->set_active(p_active);
 }
 
 void PhysicsServer3D::init()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->init();
+	server->init();
 }
 
 void PhysicsServer3D::step(real_t p_step)
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->step(p_step);
+	server->step(p_step);
 }
 
 void PhysicsServer3D::sync()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->sync();
+	server->sync();
 }
 
 void PhysicsServer3D::flush_queries()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->flush_queries();
+	server->flush_queries();
 }
 
 void PhysicsServer3D::end_sync()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->end_sync();
+	server->end_sync();
 }
 
 void PhysicsServer3D::finish()
 {
 	ERR_FAIL_COND(!is_initialized());
-	data->server->finish();
+	server->finish();
 }
 
 bool PhysicsServer3D::is_flushing_queries()
 {
 	ERR_FAIL_COND_V(!is_initialized(), false);
-	return data->server->is_flushing_queries();
+	return server->is_flushing_queries();
 }
 
 int PhysicsServer3D::get_process_info(PS3DE::ProcessInfo p_info)
 {
 	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return data->server->get_process_info(p_info);
+	return server->get_process_info(p_info);
 }
 
 #else // !MODULE_JOLT_PHYSICS_ENABLED
@@ -53778,14 +53671,6 @@ class TextServerAdvanced final : public TextServer
 {
 	_THREAD_SAFE_CLASS_
 
-	struct FeatureInfo
-	{
-		String name;
-		bool hidden = false;
-	};
-
-	HashMap<String, int32_t> feature_sets;
-	HashMap<int32_t, FeatureInfo> feature_sets_inv;
 
 	enum LineBreakStrictness
 	{
@@ -53963,11 +53848,7 @@ class TextServerAdvanced final : public TextServer
 		}
 	};
 
-	struct OversamplingLevel
-	{
-		HashSet<FontForSizeAdvanced*> fonts;
-		int32_t refcount = 1;
-	};
+	using OversamplingLevel = Pair<HashSet<FontForSizeAdvanced*>, int32_t>;
 
 	mutable HashMap<uint32_t, OversamplingLevel> oversampling_levels;
 
@@ -54304,94 +54185,6 @@ class TextServerAdvanced final : public TextServer
 		return font_owner.get_or_null(rid);
 	}
 
-	struct SystemFontKey
-	{
-		String font_name;
-		TextServer::FontAntialiasing antialiasing = TextServer::FONT_ANTIALIASING_GRAY;
-		bool disable_embedded_bitmaps = true;
-		bool italic = false;
-		bool mipmaps = false;
-		bool msdf = false;
-		bool force_autohinter = false;
-		int weight = 400;
-		int stretch = 100;
-		int msdf_range = 14;
-		int msdf_source_size = 48;
-		int fixed_size = 0;
-		TextServer::Hinting hinting = TextServer::HINTING_LIGHT;
-		TextServer::SubpixelPositioning subpixel_positioning =
-			TextServer::SUBPIXEL_POSITIONING_AUTO;
-		bool keep_rounding_remainders = true;
-		double embolden = 0.0;
-		Transform2D transform;
-		int extra_spacing[4] = {0, 0, 0, 0};
-		double baseline_offset = 0.0;
-
-		bool operator==(const SystemFontKey& p_b) const
-		{
-			return (font_name == p_b.font_name) && (antialiasing == p_b.antialiasing) &&
-				   (italic == p_b.italic) &&
-				   (disable_embedded_bitmaps == p_b.disable_embedded_bitmaps) &&
-				   (mipmaps == p_b.mipmaps) && (msdf == p_b.msdf) &&
-				   (force_autohinter == p_b.force_autohinter) && (weight == p_b.weight) &&
-				   (stretch == p_b.stretch) && (msdf_range == p_b.msdf_range) &&
-				   (msdf_source_size == p_b.msdf_source_size) && (fixed_size == p_b.fixed_size) &&
-				   (hinting == p_b.hinting) && (subpixel_positioning == p_b.subpixel_positioning) &&
-				   (keep_rounding_remainders == p_b.keep_rounding_remainders) &&
-				   (embolden == p_b.embolden) && (transform == p_b.transform) &&
-				   (extra_spacing[SPACING_TOP] == p_b.extra_spacing[SPACING_TOP]) &&
-				   (extra_spacing[SPACING_BOTTOM] == p_b.extra_spacing[SPACING_BOTTOM]) &&
-				   (extra_spacing[SPACING_SPACE] == p_b.extra_spacing[SPACING_SPACE]) &&
-				   (extra_spacing[SPACING_GLYPH] == p_b.extra_spacing[SPACING_GLYPH]) &&
-				   (baseline_offset == p_b.baseline_offset);
-		}
-
-		SystemFontKey(const String& p_font_name, bool p_italic, int p_weight, int p_stretch,
-			RID p_font, const TextServerAdvanced* p_fb)
-		{
-			font_name = p_font_name;
-			italic = p_italic;
-			weight = p_weight;
-			stretch = p_stretch;
-		}
-
-		_FORCE_INLINE_ uint32_t hash() const
-		{
-			uint32_t h = font_name.hash();
-			h = hash_murmur3_one_32(weight, h);
-			h = hash_murmur3_one_32(stretch, h);
-			h = hash_murmur3_one_32(msdf_range, h);
-			h = hash_murmur3_one_32(msdf_source_size, h);
-			h = hash_murmur3_one_32(fixed_size, h);
-			h = hash_murmur3_one_double(embolden, h);
-			h = hash_murmur3_one_real(transform[0].x, h);
-			h = hash_murmur3_one_real(transform[0].y, h);
-			h = hash_murmur3_one_real(transform[1].x, h);
-			h = hash_murmur3_one_real(transform[1].y, h);
-			h = hash_murmur3_one_32(extra_spacing[SPACING_TOP], h);
-			h = hash_murmur3_one_32(extra_spacing[SPACING_BOTTOM], h);
-			h = hash_murmur3_one_32(extra_spacing[SPACING_SPACE], h);
-			h = hash_murmur3_one_32(extra_spacing[SPACING_GLYPH], h);
-			h = hash_murmur3_one_double(baseline_offset, h);
-			return hash_fmix32(hash_murmur3_one_32(
-				((int)mipmaps) | ((int)msdf << 1) | ((int)italic << 2) |
-					((int)force_autohinter << 3) | ((int)hinting << 4) |
-					((int)subpixel_positioning << 8) | ((int)antialiasing << 12) |
-					((int)disable_embedded_bitmaps << 14) |
-					((int)keep_rounding_remainders << 15),
-				h));
-		}
-	};
-
-	using SystemFontCacheRec = Pair<RID, int>;
-
-	struct SystemFontCache
-	{
-		Vector<SystemFontCacheRec> var;
-		int max_var = 0;
-	};
-
-	mutable HashMap<SystemFontKey, SystemFontCache> system_fonts;
 	mutable HashMap<String, PackedByteArray> system_font_data;
 
 	void _update_chars(ShapedTextDataAdvanced* p_sd) const;
@@ -55239,10 +55032,7 @@ struct GL_State {
 	tvg::Matrix m;
 };
 
-struct TVG_NodeCache {
-	uint64_t document_offset;
-	uint64_t body_offset;
-};
+using TVG_NodeCache = Pair<uint64_t, uint64_t>;
 
 struct TVG_DocumentCache {
 	String xml_body;
@@ -55667,7 +55457,7 @@ void TextServerAdvanced::_free_rid(const RID& p_rid)
 		for (const KeyValue<Vector2i, FontForSizeAdvanced*>& ffsd : fd->cache) {
 			OversamplingLevel* ol = oversampling_levels.getptr(ffsd.value->viewport_oversampling);
 			if (ol != nullptr) {
-				ol->fonts.erase(ffsd.value);
+				ol->first.erase(ffsd.value);
 			}
 		}
 		{
@@ -55812,29 +55602,16 @@ bool TextServerAdvanced::_is_locale_right_to_left(const String& p_locale) const
 
 int64_t TextServerAdvanced::_name_to_tag(const String& p_name) const
 {
-	if (feature_sets.has(p_name)) {
-		return feature_sets[p_name];
-	}
-
-	// No readable name, use tag string.
 	return hb_tag_from_string(p_name.replace("custom_", "").ascii().get_data(), -1);
 }
 
 bool TextServerAdvanced::_get_tag_hidden(int64_t p_tag) const
 {
-	if (feature_sets_inv.has(p_tag)) {
-		return feature_sets_inv[p_tag].hidden;
-	}
 	return false;
 }
 
 String TextServerAdvanced::_tag_to_name(int64_t p_tag) const
 {
-	if (feature_sets_inv.has(p_tag)) {
-		return feature_sets_inv[p_tag].name;
-	}
-
-	// No readable name, use tag string.
 	char name[5];
 	memset(name, 0, 5);
 	hb_tag_to_string(p_tag, name);
@@ -56480,11 +56257,10 @@ void TextServerAdvanced::_reference_oversampling_level(double p_oversampling)
 	}
 	OversamplingLevel* ol = oversampling_levels.getptr(oversampling);
 	if (ol) {
-		ol->refcount++;
+		ol->second++;
 	}
 	else {
-		OversamplingLevel new_ol;
-		oversampling_levels.insert(oversampling, new_ol);
+		oversampling_levels.insert(oversampling, OversamplingLevel({}, 1));
 	}
 }
 
@@ -56496,13 +56272,13 @@ void TextServerAdvanced::_unreference_oversampling_level(double p_oversampling)
 	}
 	OversamplingLevel* ol = oversampling_levels.getptr(oversampling);
 	if (ol) {
-		ol->refcount--;
-		if (ol->refcount == 0) {
-			for (FontForSizeAdvanced* fd : ol->fonts) {
+		ol->second--;
+		if (ol->second == 0) {
+			for (FontForSizeAdvanced* fd : ol->first) {
 				fd->owner->cache.erase(fd->size);
 				memdelete(fd);
 			}
-			ol->fonts.clear();
+			ol->first.clear();
 			oversampling_levels.erase(oversampling);
 		}
 	}
@@ -57316,7 +57092,7 @@ void TextServerAdvanced::_font_clear_size_cache(const RID& p_font_rid)
 		if (E.value->viewport_oversampling != 0) {
 			OversamplingLevel* ol = oversampling_levels.getptr(E.value->viewport_oversampling);
 			if (ol) {
-				ol->fonts.erase(E.value);
+				ol->first.erase(E.value);
 			}
 		}
 		memdelete(E.value);
@@ -57337,7 +57113,7 @@ void TextServerAdvanced::_font_remove_size_cache(const RID& p_font_rid, const Ve
 			OversamplingLevel* ol =
 				oversampling_levels.getptr(fd->cache[size]->viewport_oversampling);
 			if (ol) {
-				ol->fonts.erase(fd->cache[size]);
+				ol->first.erase(fd->cache[size]);
 			}
 		}
 		memdelete(fd->cache[size]);
@@ -60831,13 +60607,6 @@ bool TextServerAdvanced::_is_valid_letter(uint64_t p_unicode) const
 void TextServerAdvanced::_font_clear_system_fallback_cache()
 {
 	_THREAD_SAFE_METHOD_
-	for (const KeyValue<SystemFontKey, SystemFontCache>& E : system_fonts) {
-		const Vector<SystemFontCacheRec>& sysf_cache = E.value.var;
-		for (const SystemFontCacheRec& F : sysf_cache) {
-			_free_rid(F.first);
-		}
-	}
-	system_fonts.clear();
 	system_font_data.clear();
 }
 
@@ -60888,7 +60657,7 @@ bool TextServerAdvanced::_ensure_cache_for_size(FontAdvanced* p_font_data, const
 		if (p_oversampling == 0 && E->value->viewport_oversampling != 0) {
 			OversamplingLevel* ol = oversampling_levels.getptr(E->value->viewport_oversampling);
 			if (ol) {
-				ol->fonts.erase(E->value);
+				ol->first.erase(E->value);
 			}
 		}
 		return true;
@@ -61046,7 +60815,7 @@ bool TextServerAdvanced::_ensure_cache_for_size(FontAdvanced* p_font_data, const
 		OversamplingLevel* ol = oversampling_levels.getptr(p_oversampling);
 		if (ol) {
 			fd->viewport_oversampling = p_oversampling;
-			ol->fonts.insert(fd);
+			ol->first.insert(fd);
 		}
 	}
 	return true;
@@ -61327,7 +61096,7 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 			uint64_t offset = 0;
 			for (TVG_NodeCache &nc : ncs) {
 				// Seek will call read() internally.
-				if (parser->seek(nc.document_offset) == OK) {
+				if (parser->seek(nc.first) == OK) {
 					int64_t tag_count = 0;
 					String xml_node;
 
@@ -61336,7 +61105,7 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 						construct_xml(parser, embox_x, embox_y, &xml_node, tag_count);
 					} while (tag_count != 0 && parser->read() == OK);
 
-					xml_body = xml_body.insert(nc.body_offset + offset, xml_node);
+					xml_body = xml_body.insert(nc.second + offset, xml_node);
 					offset += xml_node.length();
 				}
 			}
@@ -61360,10 +61129,8 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 						int dot_pos = gl_name.find_char('.');
 						int64_t gl_idx = gl_name.substr(5, (dot_pos > 0) ? dot_pos - 5 : -1).to_int();
 
-						TVG_NodeCache node_cache = TVG_NodeCache();
-						node_cache.document_offset = parser->get_node_offset(),
-						node_cache.body_offset = (uint64_t)cache.xml_body.length();
-						cache.node_caches[gl_idx].push_back(node_cache);
+						cache.node_caches[gl_idx].push_back(
+							TVG_NodeCache(parser->get_node_offset(), (uint64_t)cache.xml_body.length()));
 
 						if (p_slot->glyph_index != gl_idx) {
 							parser->skip_section();
