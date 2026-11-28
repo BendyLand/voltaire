@@ -1791,8 +1791,7 @@ void register_web_api() {}
 
 #ifdef TOOLS_ENABLED
 #include "core/io/file_access.h"
-#define WANT_SCENE_TREE_H
-#include "servers/display/display_server.h"
+#include "scene/main/scene_tree.h"
 #endif
 
 #include <emscripten/emscripten.h>

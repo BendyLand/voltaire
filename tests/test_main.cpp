@@ -29,8 +29,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#define WANT_SCENE_TREE_H
-#include "servers/display/display_server.h"
+#include "scene/main/scene_tree.h"
 
 #include "core/os/os.h"
 #include "core/io/net_socket.h"

@@ -4027,10 +4027,14 @@ project "voltaire"
     files {
         -- Core, Main, Editor & Common Drivers + MbedTLS Godot platform glue
         "core/register_core_types.cpp",
+        "drivers/register_driver_types.cpp",
         "thirdparty/mbedtls/godot/godot_mbedtls_platform.cpp",
 
         -- Scene, Servers & Modules (always-enabled)
         "scene/main/scene_tree.cpp",
+        "scene/resources/scene_resources.cpp",
+        "servers/rendering/rendering_server.cpp",
+        "servers/register_server_types.cpp",
     }
 
     -- Feature-conditional scene/server/module files
