@@ -370,18 +370,6 @@ String ProjectSettings::globalize_path(const String& p_path)
 	return p_path;
 }
 
-struct _VCSort
-{
-	String name;
-	int order = 0;
-	uint32_t flags = 0;
-
-	bool operator<(const _VCSort& p_vcs) const
-	{
-		return order == p_vcs.order ? name < p_vcs.name : order < p_vcs.order;
-	}
-};
-
 void ProjectSettings::_queue_changed(const String& p_name)
 {
 	data->changed_settings.insert(p_name);
@@ -820,24 +808,7 @@ Error ProjectSettings::save_custom(const String& p_path, const StringMap& p_cust
 	ERR_FAIL_COND_V_MSG(
 		p_path.is_empty(), ERR_INVALID_PARAMETER, "Project settings save path cannot be empty.");
 
-	RBSet<_VCSort> vclist;
 	RBMap<String, List<String>> save_props;
-
-	for (const _VCSort& E : vclist) {
-		String category = E.name;
-		String name = E.name;
-
-		int div = category.find_char('/');
-
-		if (div < 0) {
-			category = "";
-		}
-		else {
-			category = category.substr(0, div);
-			name = name.substr(div + 1);
-		}
-		save_props[category].push_back(name);
-	}
 	String save_features;
 	for (int i = 0; i < p_custom_features.size(); i++) {
 		if (i > 0) {
@@ -2535,8 +2506,8 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 			InputEvent touch_event = InputEvent::make_screen_touch();
 			touch_event.pressed = dispatched_event.is_pressed();
 			touch_event.canceled = dispatched_event.is_canceled();
-			touch_event.touch.position = dispatched_event.mouse_button.position;
-			touch_event.touch.double_tap = dispatched_event.mouse_button.double_click;
+			touch_event.touch.first.second = dispatched_event.mouse_button.position;
+			touch_event.touch.second = dispatched_event.mouse_button.double_click;
 			touch_event.window_id = dispatched_event.window_id;
 			touch_event.device = InputEvent::DEVICE_ID_EMULATION;
 			_THREAD_SAFE_UNLOCK_
@@ -2575,11 +2546,11 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 
 	case InputEventType::SCREEN_TOUCH: {
 		if (dispatched_event.is_pressed()) {
-			VelocityTrack& track = data->touch_velocity_track[dispatched_event.touch.index];
+			VelocityTrack& track = data->touch_velocity_track[dispatched_event.touch.first.first];
 			track.reset();
 		}
 		else {
-			data->touch_velocity_track.erase(dispatched_event.touch.index);
+			data->touch_velocity_track.erase(dispatched_event.touch.first.first);
 		}
 
 		if (data->emulate_mouse_from_touch) {
@@ -2587,10 +2558,10 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 			if (dispatched_event.is_pressed()) {
 				if (data->mouse_from_touch_index == -1) {
 					translate = true;
-					data->mouse_from_touch_index = dispatched_event.touch.index;
+					data->mouse_from_touch_index = dispatched_event.touch.first.first;
 				}
 			}
-			else if (dispatched_event.touch.index == data->mouse_from_touch_index) {
+			else if (dispatched_event.touch.first.first == data->mouse_from_touch_index) {
 				translate = true;
 				data->mouse_from_touch_index = -1;
 			}
@@ -2598,12 +2569,12 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 			if (translate) {
 				InputEvent button_event = InputEvent::make_mouse_button();
 				button_event.device = InputEvent::DEVICE_ID_EMULATION;
-				button_event.mouse_button.position = dispatched_event.touch.position;
-				button_event.mouse_button.global_position = dispatched_event.touch.position;
+				button_event.mouse_button.position = dispatched_event.touch.first.second;
+				button_event.mouse_button.global_position = dispatched_event.touch.first.second;
 				button_event.pressed = dispatched_event.is_pressed();
 				button_event.canceled = dispatched_event.is_canceled();
 				button_event.mouse_button.button_index = MouseButton::LEFT;
-				button_event.mouse_button.double_click = dispatched_event.touch.double_tap;
+				button_event.mouse_button.double_click = dispatched_event.touch.second;
 				button_event.window_id = dispatched_event.window_id;
 
 				uint32_t ev_bm = data->mouse_button_mask;
@@ -2651,7 +2622,7 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 
 	case InputEventType::JOY_BUTTON: {
 		JoyButton c =
-			_combine_device(dispatched_event.joy_button.button_index, dispatched_event.device);
+			_combine_device(dispatched_event.joy_button.first, dispatched_event.device);
 		if (dispatched_event.is_pressed()) {
 			data->joy_buttons_pressed.insert(c);
 		}
@@ -2661,8 +2632,8 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 	} break;
 
 	case InputEventType::JOY_MOTION: {
-		set_joy_axis(dispatched_event.device, dispatched_event.joy_motion.axis,
-			dispatched_event.joy_motion.axis_value);
+		set_joy_axis(dispatched_event.device, dispatched_event.joy_motion.first,
+			dispatched_event.joy_motion.second);
 	} break;
 
 	case InputEventType::MAGNIFY_GESTURE:
@@ -5589,7 +5560,7 @@ void encode_input_event_joypad_button(const InputEvent& p_event, Vector<uint8_t>
 	data++;
 
 	data += encode_uint64(p_event.device, data);
-	*data = (uint8_t)p_event.joy_button.button_index;
+	*data = (uint8_t)p_event.joy_button.first;
 	data++;
 
 	DEV_ASSERT(r_data.size() >= (data - r_data.ptrw()));
@@ -5607,7 +5578,7 @@ static void decode_input_event_joypad_button(const Vector<uint8_t>& p_data, Inpu
 	r_event.pressed = (bools & (1 << BoolShift::PRESSED)) != 0;
 	r_event.device = decode_uint64(data);
 	data += sizeof(uint64_t);
-	r_event.joy_button.button_index = (JoyButton)*data;
+	r_event.joy_button.first = (JoyButton)*data;
 	data++;
 
 	DEV_ASSERT(p_data.size() >= (data - p_data.ptr()));
@@ -5622,9 +5593,9 @@ void encode_input_event_joypad_motion(const InputEvent& p_event, Vector<uint8_t>
 	data++;
 
 	data += encode_uint64(p_event.device, data);
-	*data = (uint8_t)p_event.joy_motion.axis;
+	*data = (uint8_t)p_event.joy_motion.first;
 	data++;
-	data += encode_float(p_event.joy_motion.axis_value, data);
+	data += encode_float(p_event.joy_motion.second, data);
 
 	DEV_ASSERT(r_data.size() >= (data - r_data.ptrw()));
 }
@@ -5657,8 +5628,8 @@ void encode_input_event_gesture_pan(const InputEvent& p_event, Vector<uint8_t>& 
 
 	*data = encode_key_modifier_state(p_event);
 	data++;
-	data += encode_vector2(p_event.gesture.position, data);
-	data += encode_vector2(p_event.gesture.delta, data);
+	data += encode_vector2(p_event.gesture.first.first, data);
+	data += encode_vector2(p_event.gesture.first.second, data);
 
 	DEV_ASSERT(r_data.size() >= (data - r_data.ptrw()));
 }
@@ -5674,8 +5645,8 @@ static void decode_input_event_gesture_pan(const Vector<uint8_t>& p_data, InputE
 	data++;
 	decode_key_modifier_state(bools, r_event);
 
-	data = decode_vector2(r_event.gesture.position, data);
-	data = decode_vector2(r_event.gesture.delta, data);
+	data = decode_vector2(r_event.gesture.first.first, data);
+	data = decode_vector2(r_event.gesture.first.second, data);
 
 	DEV_ASSERT(p_data.size() >= (data - p_data.ptr()));
 }
@@ -5690,8 +5661,8 @@ void encode_input_event_gesture_magnify(const InputEvent& p_event, Vector<uint8_
 
 	*data = encode_key_modifier_state(p_event);
 	data++;
-	data += encode_vector2(p_event.gesture.position, data);
-	data += encode_float(p_event.gesture.factor, data);
+	data += encode_vector2(p_event.gesture.first.first, data);
+	data += encode_float(p_event.gesture.second, data);
 
 	DEV_ASSERT(r_data.size() >= (data - r_data.ptrw()));
 }
@@ -5707,8 +5678,8 @@ static void decode_input_event_gesture_magnify(const Vector<uint8_t>& p_data, In
 	data++;
 	decode_key_modifier_state(bools, r_event);
 
-	data = decode_vector2(r_event.gesture.position, data);
-	r_event.gesture.factor = decode_float(data);
+	data = decode_vector2(r_event.gesture.first.first, data);
+	r_event.gesture.second = decode_float(data);
 	data += sizeof(float);
 
 	DEV_ASSERT(p_data.size() >= (data - p_data.ptr()));
@@ -5899,7 +5870,7 @@ InputEvent InputEvent::make_joypad_button(JoyButton p_btn_index, int p_device)
 	ie.type = InputEventType::JOY_BUTTON;
 	ie.device = p_device;
 	ie.joy_button = JoypadButtonData{};
-	ie.joy_button.button_index = p_btn_index;
+	ie.joy_button.first = p_btn_index;
 	return ie;
 }
 
@@ -5934,7 +5905,7 @@ InputEvent InputEvent::make_magnify_gesture()
 {
 	InputEvent ie;
 	ie.type = InputEventType::MAGNIFY_GESTURE;
-	ie.gesture = GestureData{};
+	ie.gesture = {{Vector2(), Vector2()}, (real_t)1.0};
 	return ie;
 }
 
@@ -5942,7 +5913,7 @@ InputEvent InputEvent::make_pan_gesture()
 {
 	InputEvent ie;
 	ie.type = InputEventType::PAN_GESTURE;
-	ie.gesture = GestureData{};
+	ie.gesture = {{Vector2(), Vector2()}, (real_t)1.0};
 	return ie;
 }
 
@@ -6040,12 +6011,12 @@ void InputEvent::set_mouse_button_mask(uint32_t p_mask)
 void InputEvent::set_joy_axis(JoyAxis p_axis)
 {
 	ERR_FAIL_COND(p_axis < JoyAxis::INVALID || p_axis > JoyAxis::MAX);
-	joy_motion.axis = p_axis;
+	joy_motion.first = p_axis;
 }
 
 void InputEvent::set_joy_axis_value(float p_value)
 {
-	joy_motion.axis_value = p_value;
+	joy_motion.second = p_value;
 	pressed = Math::abs(p_value) >= InputMap::DEFAULT_TOGGLE_DEADZONE;
 }
 
@@ -6350,15 +6321,15 @@ bool InputEvent::action_match(const InputEvent& p_event, bool p_exact_match, flo
 	}
 
 	case InputEventType::JOY_MOTION: {
-		bool match = (joy_motion.axis == p_event.joy_motion.axis);
+		bool match = (joy_motion.first == p_event.joy_motion.first);
 		if (p_exact_match) {
-			match &= ((joy_motion.axis_value < 0) == (p_event.joy_motion.axis_value < 0));
+			match &= ((joy_motion.second < 0) == (p_event.joy_motion.second < 0));
 		}
 		if (match) {
-			float jm_abs = Math::abs(p_event.joy_motion.axis_value);
+			float jm_abs = Math::abs(p_event.joy_motion.second);
 			bool same_direction =
-				(((joy_motion.axis_value < 0) == (p_event.joy_motion.axis_value < 0)) ||
-					p_event.joy_motion.axis_value == 0);
+				(((joy_motion.second < 0) == (p_event.joy_motion.second < 0)) ||
+					p_event.joy_motion.second == 0);
 			bool pressed_state = same_direction && jm_abs >= p_deadzone;
 			if (r_pressed) {
 				*r_pressed = pressed_state;
@@ -6382,7 +6353,7 @@ bool InputEvent::action_match(const InputEvent& p_event, bool p_exact_match, flo
 	}
 
 	case InputEventType::JOY_BUTTON: {
-		bool match = (joy_button.button_index == p_event.joy_button.button_index);
+		bool match = (joy_button.first == p_event.joy_button.first);
 		if (match) {
 			bool jb_pressed = p_event.is_pressed();
 			if (r_pressed) {
@@ -6456,11 +6427,11 @@ bool InputEvent::is_match(const InputEvent& p_event, bool p_exact_match) const
 			   (!p_exact_match || get_modifiers_mask() == p_event.get_modifiers_mask());
 
 	case InputEventType::JOY_MOTION:
-		return (joy_motion.axis == p_event.joy_motion.axis) &&
-			   (!p_exact_match || ((joy_motion.axis_value < 0) == (p_event.joy_motion.axis_value < 0)));
+		return (joy_motion.first == p_event.joy_motion.first) &&
+			   (!p_exact_match || ((joy_motion.second < 0) == (p_event.joy_motion.second < 0)));
 
 	case InputEventType::JOY_BUTTON:
-		return joy_button.button_index == p_event.joy_button.button_index;
+		return joy_button.first == p_event.joy_button.first;
 
 	default:
 		return false;
@@ -6480,7 +6451,7 @@ InputEvent InputEvent::xformed_by(const Transform2D& p_xform, const Vector2& p_l
 		ev.mouse_motion.velocity = p_xform.basis_xform(mouse_motion.velocity);
 		break;
 	case InputEventType::SCREEN_TOUCH:
-		ev.touch.position = p_xform.xform(touch.position + p_local_ofs);
+		ev.touch.first.second = p_xform.xform(touch.first.second + p_local_ofs);
 		break;
 	case InputEventType::SCREEN_DRAG:
 		ev.screen_drag.position = p_xform.xform(screen_drag.position + p_local_ofs);
@@ -6489,7 +6460,7 @@ InputEvent InputEvent::xformed_by(const Transform2D& p_xform, const Vector2& p_l
 		break;
 	case InputEventType::MAGNIFY_GESTURE:
 	case InputEventType::PAN_GESTURE:
-		ev.gesture.position = p_xform.xform(gesture.position + p_local_ofs);
+		ev.gesture.first.first = p_xform.xform(gesture.first.first + p_local_ofs);
 		break;
 	default:
 		break;
@@ -6593,22 +6564,22 @@ String InputEvent::as_text() const
 			String(mouse_motion.position), String(mouse_motion.velocity));
 
 	case InputEventType::JOY_MOTION: {
-		String desc = joy_motion.axis < JoyAxis::MAX
-						  ? TTRGET(_joy_axis_descriptions[(size_t)joy_motion.axis])
+		String desc = joy_motion.first < JoyAxis::MAX
+						  ? TTRGET(_joy_axis_descriptions[(size_t)joy_motion.first])
 						  : RTR("Unknown Joypad Axis");
-		return vformat(RTR("Joypad Motion on Axis %d (%s) with Value %.2f"), joy_motion.axis, desc,
-			joy_motion.axis_value);
+		return vformat(RTR("Joypad Motion on Axis %d (%s) with Value %.2f"), joy_motion.first, desc,
+			joy_motion.second);
 	}
 
 	case InputEventType::JOY_BUTTON: {
-		String text = vformat(RTR("Joypad Button %d"), (int64_t)joy_button.button_index);
-		if (joy_button.button_index > JoyButton::INVALID &&
-			joy_button.button_index < JoyButton::SDL_MAX) {
+		String text = vformat(RTR("Joypad Button %d"), (int64_t)joy_button.first);
+		if (joy_button.first > JoyButton::INVALID &&
+			joy_button.first < JoyButton::SDL_MAX) {
 			text +=
-				vformat(" (%s)", TTRGET(_joy_button_descriptions[(size_t)joy_button.button_index]));
+				vformat(" (%s)", TTRGET(_joy_button_descriptions[(size_t)joy_button.first]));
 		}
-		if (joy_button.pressure != 0) {
-			text += ", " + RTR("Pressure:") + " " + String(joy_button.pressure);
+		if (joy_button.second != 0) {
+			text += ", " + RTR("Pressure:") + " " + String(joy_button.second);
 		}
 		return text;
 	}
@@ -6616,7 +6587,7 @@ String InputEvent::as_text() const
 	case InputEventType::SCREEN_TOUCH: {
 		String status = canceled ? RTR("canceled") : (pressed ? RTR("touched") : RTR("released"));
 		return vformat(RTR("Screen %s at (%s) with %s touch points"), status,
-			String(touch.position), itos(touch.index));
+			String(touch.first.second), itos(touch.first.first));
 	}
 
 	case InputEventType::SCREEN_DRAG:
@@ -6638,12 +6609,12 @@ String InputEvent::as_text() const
 	}
 
 	case InputEventType::MAGNIFY_GESTURE:
-		return vformat(RTR("Magnify Gesture at (%s) with factor %s"), String(gesture.position),
-			rtos(gesture.factor));
+		return vformat(RTR("Magnify Gesture at (%s) with factor %s"), String(gesture.first.first),
+			rtos(gesture.second));
 
 	case InputEventType::PAN_GESTURE:
-		return vformat(RTR("Pan Gesture at (%s) with delta (%s)"), String(gesture.position),
-			String(gesture.delta));
+		return vformat(RTR("Pan Gesture at (%s) with delta (%s)"), String(gesture.first.first),
+			String(gesture.first.second));
 
 	case InputEventType::MIDI:
 		return vformat(RTR("MIDI Input on Channel=%s Message=%s"), itos(midi.channel),
@@ -13060,12 +13031,7 @@ Vector<Vector<Vector2>> Geometry2D::decompose_polygon_in_convex(const Vector<Poi
 	return Geometry2D::decompose_many_polygons_in_convex({ p_polygon }, {});
 }
 
-struct _AtlasWorkRect {
-	Size2i s;
-	Point2i p;
-	int idx = 0;
-	_FORCE_INLINE_ bool operator<(const _AtlasWorkRect &p_r) const { return s.width > p_r.s.width; }
-};
+using _AtlasWorkRect = Pair<Pair<Size2i, Point2i>, int>;
 
 using _AtlasWorkRectResult = Pair<Vector<_AtlasWorkRect>, Size2i>;
 
@@ -13087,11 +13053,12 @@ void Geometry2D::make_atlas(const Vector<Size2i> &p_rects, Vector<Point2i> &r_re
 	Vector<_AtlasWorkRect> wrects;
 	wrects.resize(p_rects.size());
 	for (int i = 0; i < p_rects.size(); i++) {
-		wrects.write[i].s = p_rects[i];
-		wrects.write[i].idx = i;
+		wrects.write[i].first.first = p_rects[i];
+		wrects.write[i].second = i;
 	}
-	wrects.sort();
-	int widest = wrects[0].s.width;
+	auto wrect_cmp = [](const _AtlasWorkRect &a, const _AtlasWorkRect &b) { return a.first.first.width > b.first.first.width; };
+	wrects.sort_custom<decltype(wrect_cmp)>(wrect_cmp);
+	int widest = wrects[0].first.first.width;
 
 	Vector<_AtlasWorkRectResult> results;
 
@@ -13113,26 +13080,26 @@ void Geometry2D::make_atlas(const Vector<Size2i> &p_rects, Vector<Point2i> &r_re
 		int ofs = 0;
 		int limit_h = 0;
 		for (int j = 0; j < wrects.size(); j++) {
-			if (ofs + wrects[j].s.width > w) {
+			if (ofs + wrects[j].first.first.width > w) {
 				ofs = 0;
 			}
 
 			int from_y = 0;
-			for (int k = 0; k < wrects[j].s.width; k++) {
+			for (int k = 0; k < wrects[j].first.first.width; k++) {
 				if (hmax[ofs + k] > from_y) {
 					from_y = hmax[ofs + k];
 				}
 			}
 
-			wrects.write[j].p.x = ofs;
-			wrects.write[j].p.y = from_y;
-			int end_h = from_y + wrects[j].s.height;
-			int end_w = ofs + wrects[j].s.width;
+			wrects.write[j].first.second.x = ofs;
+			wrects.write[j].first.second.y = from_y;
+			int end_h = from_y + wrects[j].first.first.height;
+			int end_w = ofs + wrects[j].first.first.width;
 			if (ofs == 0) {
 				limit_h = end_h;
 			}
 
-			for (int k = 0; k < wrects[j].s.width; k++) {
+			for (int k = 0; k < wrects[j].first.first.width; k++) {
 				hmax.write[ofs + k] = end_h;
 			}
 
@@ -13145,7 +13112,7 @@ void Geometry2D::make_atlas(const Vector<Size2i> &p_rects, Vector<Point2i> &r_re
 			}
 
 			if (ofs == 0 || end_h > limit_h) { // While h limit not reached, keep stacking.
-				ofs += wrects[j].s.width;
+				ofs += wrects[j].first.first.width;
 			}
 		}
 
@@ -13170,7 +13137,7 @@ void Geometry2D::make_atlas(const Vector<Size2i> &p_rects, Vector<Point2i> &r_re
 	r_result.resize(p_rects.size());
 
 	for (int i = 0; i < p_rects.size(); i++) {
-		r_result.write[results[best].first[i].idx] = results[best].first[i].p;
+		r_result.write[results[best].first[i].second] = results[best].first[i].first.second;
 	}
 
 	r_size = Size2(results[best].second.width, results[best].second.height);
@@ -26420,23 +26387,6 @@ Error DirAccess::copy(const String& p_from, const String& p_to, int p_chmod_flag
 	return err;
 }
 
-// Changes dir for the current scope, returning back to the original dir
-// when scope exits
-class DirChanger
-{
-	DirAccess* da;
-	String original_dir;
-
-public:
-	DirChanger(DirAccess* p_da, const String& p_dir)
-		: da(p_da), original_dir(p_da->get_current_dir())
-	{
-		p_da->change_dir(p_dir);
-	}
-
-	~DirChanger() { da->change_dir(original_dir); }
-};
-
 Error DirAccess::_copy_dir(
 	Ref<DirAccess>& p_target_da, const String& p_to, int p_chmod_flags, bool p_copy_links)
 {
@@ -26516,8 +26466,10 @@ Error DirAccess::copy_dir(const String& p_from, String p_to, int p_chmod_flags, 
 		p_to = p_to + "/";
 	}
 
-	DirChanger dir_changer(this, p_from);
+	String original_dir = get_current_dir();
+	change_dir(p_from);
 	Error err = _copy_dir(target_da, p_to, p_chmod_flags, p_copy_links);
+	change_dir(original_dir);
 
 	return err;
 }
@@ -35511,7 +35463,7 @@ Error ResourceLoaderBinary::load()
 	}
 
 	for (int i = 0; i < external_resources.size(); i++) {
-		String path = external_resources[i].path;
+		String path = external_resources[i].first.first;
 
 		if (remaps.has(path)) {
 			path = remaps[path];
@@ -35520,21 +35472,21 @@ Error ResourceLoaderBinary::load()
 		if (!path.contains("://") && path.is_relative_path()) {
 			// path is relative to file being loaded, so convert to a resource path
 			path = ProjectSettings::localize_path(
-				path.get_base_dir().path_join(external_resources[i].path));
+				path.get_base_dir().path_join(external_resources[i].first.first));
 		}
 
-		external_resources.write[i].path =
+		external_resources.write[i].first.first =
 			path; // remap happens here, not on load because on load it can actually be used for
 				  // filesystem dock resource remap
-		external_resources.write[i].load_token =
-			ResourceLoader::_load_start(path, external_resources[i].type,
+		external_resources.write[i].second.second =
+			ResourceLoader::_load_start(path, external_resources[i].first.second,
 				use_sub_threads ? ResourceLoader::LOAD_THREAD_DISTRIBUTE
 								: ResourceLoader::LOAD_THREAD_FROM_CURRENT,
 				cache_mode_for_external);
-		if (external_resources[i].load_token.is_null()) {
+		if (external_resources[i].second.second.is_null()) {
 			if (!ResourceLoader::get_abort_on_missing_resources()) {
 				ResourceLoader::notify_dependency_error(
-					local_path, path, external_resources[i].type);
+					local_path, path, external_resources[i].first.second);
 			}
 			else {
 				error = ERR_FILE_MISSING_DEPENDENCIES;
@@ -35726,17 +35678,17 @@ void ResourceLoaderBinary::get_dependencies(
 		String dep;
 		String fallback_path;
 
-		if (external_resources[i].uid != ResourceUID::INVALID_ID) {
-			dep = ResourceUID::id_to_text(external_resources[i].uid);
+		if (external_resources[i].second.first != ResourceUID::INVALID_ID) {
+			dep = ResourceUID::id_to_text(external_resources[i].second.first);
 			fallback_path =
-				external_resources[i].path; // Used by Dependency Editor, in case uid path fails.
+				external_resources[i].first.first; // Used by Dependency Editor, in case uid path fails.
 		}
 		else {
-			dep = external_resources[i].path;
+			dep = external_resources[i].first.first;
 		}
 
-		if (p_add_types && !external_resources[i].type.is_empty()) {
-			dep += "::" + external_resources[i].type;
+		if (p_add_types && !external_resources[i].first.second.is_empty()) {
+			dep += "::" + external_resources[i].first.second;
 		}
 		if (!fallback_path.is_empty()) {
 			if (!p_add_types) {
@@ -35846,30 +35798,31 @@ void ResourceLoaderBinary::open(Ref<FileAccess> p_file, bool p_no_resources, boo
 	uint32_t ext_resources_size = f->get_32();
 	for (uint32_t i = 0; i < ext_resources_size; i++) {
 		ExtResource er;
-		er.type = get_unicode_string();
-		er.path = get_unicode_string();
+		er.second.first = ResourceUID::INVALID_ID;
+		er.first.second = get_unicode_string();
+		er.first.first = get_unicode_string();
 		if (using_uids) {
-			er.uid = ResourceUID::ID(f->get_64());
-			if (!p_keep_uuid_paths && er.uid != ResourceUID::INVALID_ID) {
-				if (ResourceUID::has_id(er.uid)) {
+			er.second.first = ResourceUID::ID(f->get_64());
+			if (!p_keep_uuid_paths && er.second.first != ResourceUID::INVALID_ID) {
+				if (ResourceUID::has_id(er.second.first)) {
 					// If a UID is found and the path is valid, it will be used, otherwise, it falls
 					// back to the path.
-					er.path = ResourceUID::get_id_path(er.uid);
+					er.first.first = ResourceUID::get_id_path(er.second.first);
 				}
 				else {
 #ifdef TOOLS_ENABLED
 					// Silence a warning that can happen during the initial filesystem scan due to
 					// cache being regenerated.
-					if (ResourceLoader::get_resource_uid(res_path) != er.uid) {
+					if (ResourceLoader::get_resource_uid(res_path) != er.second.first) {
 						WARN_PRINT(vformat("'%s': In external resource #%d, invalid UID: '%s' - "
 										   "using text path instead: '%s'.",
-							res_path, i, ResourceUID::id_to_text(er.uid),
-							er.path));
+							res_path, i, ResourceUID::id_to_text(er.second.first),
+							er.first.first));
 					}
 #else
 					WARN_PRINT(vformat("'%s': In external resource #%d, invalid UID: '%s' - using "
 									   "text path instead: '%s'.",
-						res_path, i, ResourceUID::id_to_text(er.uid), er.path));
+						res_path, i, ResourceUID::id_to_text(er.second.first), er.first.first));
 #endif
 				}
 			}
@@ -54428,12 +54381,7 @@ extern "C"
 #include <thirdparty/misc/smaz.h>
 }
 
-struct CompressedString
-{
-	int orig_len = 0;
-	CharString compressed;
-	int offset = 0;
-};
+using CompressedString = Pair<Pair<int, int>, CharString>;
 
 void _check_for_incompatibility(const String& p_msgctxt, const String& p_msgid)
 {
@@ -54518,31 +54466,31 @@ bool Translation::generate(const Ref<Translation>& p_from)
 		// compress string
 		CharString src_s = p_from->get_message(E).utf8();
 		CompressedString ps;
-		ps.orig_len = src_s.size();
-		ps.offset = total_compression_size;
+		ps.first.first = src_s.size();
+		ps.first.second = total_compression_size;
 
-		if (ps.orig_len != 0) {
+		if (ps.first.first != 0) {
 			CharString dst_s;
 			dst_s.resize_uninitialized(src_s.size());
 			int ret = smaz_compress(src_s.get_data(), src_s.size(), dst_s.ptrw(), src_s.size());
 			if (ret >= src_s.size()) {
 				// if compressed is larger than original, just use original
-				ps.orig_len = src_s.size();
-				ps.compressed = src_s;
+				ps.first.first = src_s.size();
+				ps.second = src_s;
 			}
 			else {
 				dst_s.resize_uninitialized(ret);
-				ps.compressed = dst_s;
+				ps.second = dst_s;
 			}
 		}
 		else {
-			ps.orig_len = 1;
-			ps.compressed.resize_uninitialized(1);
-			ps.compressed[0] = 0;
+			ps.first.first = 1;
+			ps.second.resize_uninitialized(1);
+			ps.second[0] = 0;
 		}
 
 		compressed.write[idx] = ps;
-		total_compression_size += ps.compressed.size();
+		total_compression_size += ps.second.size();
 		idx++;
 	}
 
@@ -54604,9 +54552,9 @@ bool Translation::generate(const Ref<Translation>& p_from)
 
 		for (const KeyValue<uint32_t, int>& E : t) {
 			btw[btindex++] = E.key;
-			btw[btindex++] = compressed[E.value].offset;
-			btw[btindex++] = compressed[E.value].compressed.size();
-			btw[btindex++] = compressed[E.value].orig_len;
+			btw[btindex++] = compressed[E.value].first.second;
+			btw[btindex++] = compressed[E.value].second.size();
+			btw[btindex++] = compressed[E.value].first.first;
 		}
 	}
 
@@ -54614,8 +54562,8 @@ bool Translation::generate(const Ref<Translation>& p_from)
 	uint8_t* cw = strings.ptrw();
 
 	for (int i = 0; i < compressed.size(); i++) {
-		memcpy(&cw[compressed[i].offset], compressed[i].compressed.get_data(),
-			compressed[i].compressed.size());
+		memcpy(&cw[compressed[i].first.second], compressed[i].second.get_data(),
+			compressed[i].second.size());
 	}
 
 	ERR_FAIL_COND_V(btindex != bucket_table_size, false);
@@ -54664,16 +54612,16 @@ Vector<String> Translation::get_translated_message_list() const
 			if (p != 0xFFFFFFFF) {
 				const Bucket& bucket = *(const Bucket*)&btptr[p];
 				for (int j = 0; j < bucket.size; j++) {
-					if (bucket.elem[j].comp_size == bucket.elem[j].uncomp_size) {
+					if (bucket.elem[j][2] == bucket.elem[j][3]) {
 						String rstr = String::utf8(
-							&sptr[bucket.elem[j].str_offset], bucket.elem[j].uncomp_size);
+							&sptr[bucket.elem[j][1]], bucket.elem[j][3]);
 						msgs.push_back(rstr);
 					}
 					else {
 						CharString uncomp;
-						uncomp.resize_uninitialized(bucket.elem[j].uncomp_size + 1);
-						smaz_decompress(&sptr[bucket.elem[j].str_offset], bucket.elem[j].comp_size,
-							uncomp.ptrw(), bucket.elem[j].uncomp_size);
+						uncomp.resize_uninitialized(bucket.elem[j][3] + 1);
+						smaz_decompress(&sptr[bucket.elem[j][1]], bucket.elem[j][2],
+							uncomp.ptrw(), bucket.elem[j][3]);
 						String rstr = String::utf8(uncomp.get_data());
 						msgs.push_back(rstr);
 					}
@@ -54758,7 +54706,7 @@ String Translation::get_message(const String& p_src_text, const String& p_contex
 		int idx = -1;
 
 		for (int i = 0; i < bucket.size; i++) {
-			if (bucket.elem[i].key == h) {
+			if (bucket.elem[i][0] == h) {
 				idx = i;
 				break;
 			}
@@ -54768,14 +54716,14 @@ String Translation::get_message(const String& p_src_text, const String& p_contex
 			return String();
 		}
 
-		if (bucket.elem[idx].comp_size == bucket.elem[idx].uncomp_size) {
-			return String::utf8(&sptr[bucket.elem[idx].str_offset], bucket.elem[idx].uncomp_size);
+		if (bucket.elem[idx][2] == bucket.elem[idx][3]) {
+			return String::utf8(&sptr[bucket.elem[idx][1]], bucket.elem[idx][3]);
 		}
 		else {
 			CharString uncomp;
-			uncomp.resize_uninitialized(bucket.elem[idx].uncomp_size + 1);
-			smaz_decompress(&sptr[bucket.elem[idx].str_offset], bucket.elem[idx].comp_size,
-				uncomp.ptrw(), bucket.elem[idx].uncomp_size);
+			uncomp.resize_uninitialized(bucket.elem[idx][3] + 1);
+			smaz_decompress(&sptr[bucket.elem[idx][1]], bucket.elem[idx][2],
+				uncomp.ptrw(), bucket.elem[idx][3]);
 			return String::utf8(uncomp.get_data());
 		}
 	}
@@ -59253,31 +59201,29 @@ static bool _is_word_boundary(const String& p_str, int p_index)
 	return boundary_chars.find_char(p_str[p_index]) != -1;
 }
 
-bool FuzzySearchToken::try_exact_match(
-	FuzzyTokenMatch& p_match, const String& p_target, int p_offset) const
+bool FuzzyTokenMatch::try_exact_match(
+	const FuzzySearchToken& p_tok, FuzzyTokenMatch& p_match, const String& p_target, int p_offset)
 {
-	p_match.token_idx = idx;
-	p_match.token_length = string.length();
-	int match_idx = p_target.find(string, p_offset);
+	p_match.token_idx = p_tok.first;
+	p_match.token_length = p_tok.second.length();
+	int match_idx = p_target.find(p_tok.second, p_offset);
 	if (match_idx == -1) {
 		return false;
 	}
-	p_match.add_substring(match_idx, string.length());
+	p_match.add_substring(match_idx, p_tok.second.length());
 	return true;
 }
 
-bool FuzzySearchToken::try_fuzzy_match(
-	FuzzyTokenMatch& p_match, const String& p_target, int p_offset, int p_miss_budget) const
+bool FuzzyTokenMatch::try_fuzzy_match(const FuzzySearchToken& p_tok,
+	FuzzyTokenMatch& p_match, const String& p_target, int p_offset, int p_miss_budget)
 {
-	p_match.token_idx = idx;
-	p_match.token_length = string.length();
+	p_match.token_idx = p_tok.first;
+	p_match.token_length = p_tok.second.length();
 	int run_start = -1;
 	int run_len = 0;
 
-	// Search for the subsequence p_token in p_target starting from p_offset, recording each
-	// substring for later scoring and display.
-	for (int i = 0; i < string.length(); i++) {
-		int new_offset = p_target.find_char(string[i], p_offset);
+	for (int i = 0; i < p_tok.second.length(); i++) {
+		int new_offset = p_target.find_char(p_tok.second[i], p_offset);
 		if (new_offset < 0) {
 			p_miss_budget--;
 			if (p_miss_budget < 0) {
@@ -59456,7 +59402,7 @@ Vector<FuzzySearchToken> FuzzySearch::_get_tokens(const String& p_query) const
 	}
 
 	auto tok_cmp = [](const FuzzySearchToken& p_left, const FuzzySearchToken& p_right) {
-		return p_left.string.length() == p_right.string.length() ? (p_left.idx < p_right.idx) : (p_left.string.length() > p_right.string.length());
+		return p_left.second.length() == p_right.second.length() ? (p_left.first < p_right.first) : (p_left.second.length() > p_right.second.length());
 	};
 	tokens.sort_custom<decltype(tok_cmp)>(tok_cmp);
 	return tokens;
@@ -59523,12 +59469,12 @@ bool FuzzySearch::_search_tokens(const Vector<FuzzySearchToken>& p_tokens, const
 		while (true) {
 			FuzzyTokenMatch match;
 			if (exact_token_matches) {
-				if (!token.try_exact_match(match, adjusted_target, offset)) {
+				if (!FuzzyTokenMatch::try_exact_match(token, match, adjusted_target, offset)) {
 					break;
 				}
 			}
 			else {
-				if (!token.try_fuzzy_match(match, adjusted_target, offset, r_result->miss_budget)) {
+				if (!FuzzyTokenMatch::try_fuzzy_match(token, match, adjusted_target, offset, r_result->miss_budget)) {
 					break;
 				}
 			}
@@ -60044,12 +59990,7 @@ namespace EditorUI
 		bool hovered = false;
 	};
 
-	struct ColorSwatch
-	{
-		Color color;
-		Rect2 rect;
-		bool hovered = false;
-	};
+	using ColorSwatch = Pair<Pair<Color, Rect2>, bool>;
 
 	struct Data
 	{
@@ -66002,11 +65943,11 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	}
 
 	// Inspector color swatches
-	data->swatches.push_back({Color(0.0f, 0.75f, 0.95f, 1.0f), Rect2(), false});
-	data->swatches.push_back({Color(0.95f, 0.40f, 0.42f, 1.0f), Rect2(), false});
-	data->swatches.push_back({Color(0.95f, 0.75f, 0.22f, 1.0f), Rect2(), false});
-	data->swatches.push_back({Color(0.22f, 0.80f, 0.55f, 1.0f), Rect2(), false});
-	data->swatches.push_back({Color(0.68f, 0.48f, 0.96f, 1.0f), Rect2(), false});
+	data->swatches.push_back({{Color(0.0f, 0.75f, 0.95f, 1.0f), Rect2()}, false});
+	data->swatches.push_back({{Color(0.95f, 0.40f, 0.42f, 1.0f), Rect2()}, false});
+	data->swatches.push_back({{Color(0.95f, 0.75f, 0.22f, 1.0f), Rect2()}, false});
+	data->swatches.push_back({{Color(0.22f, 0.80f, 0.55f, 1.0f), Rect2()}, false});
+	data->swatches.push_back({{Color(0.68f, 0.48f, 0.96f, 1.0f), Rect2()}, false});
 
 	// Runtime preview toolbar buttons: [0]=Reset Sim, [1]=Open in Editor, [2]=Stop
 	data->runtime_buttons.add("Reset Sim", &EditorUI::_reset_simulation);
@@ -66146,9 +66087,9 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 		changed |= data->inspector_buttons.update_hover(data->ui.mouse_pos);
 
 		for (uint32_t i = 0; i < data->swatches.size(); i++) {
-			bool h = data->swatches[i].rect.has_point(data->ui.mouse_pos);
-			if (data->swatches[i].hovered != h) {
-				data->swatches[i].hovered = h;
+			bool h = data->swatches[i].first.second.has_point(data->ui.mouse_pos);
+			if (data->swatches[i].second != h) {
+				data->swatches[i].second = h;
 				changed = true;
 			}
 		}
@@ -66299,8 +66240,8 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			// Color swatches
 			if (_can_modify_selected_node()) {
 				for (uint32_t i = 0; i < data->swatches.size(); i++) {
-					if (data->swatches[i].rect.has_point(data->ui.mouse_pos)) {
-						data->entities[data->selected_entity_idx].color = data->swatches[i].color;
+					if (data->swatches[i].first.second.has_point(data->ui.mouse_pos)) {
+						data->entities[data->selected_entity_idx].color = data->swatches[i].first.first;
 						data->scene_dirty = true;
 						data->ui.needs_redraw = true;
 						return;
@@ -66731,7 +66672,7 @@ void EditorUI::process_and_draw()
 	data->dock_buttons.clear_rects();
 	data->inspector_buttons.clear_rects();
 	for (uint32_t i = 0; i < data->swatches.size(); i++) {
-		data->swatches[i].rect = Rect2();
+		data->swatches[i].first.second = Rect2();
 	}
 	data->inspector_name_field.rect = Rect2();
 
@@ -67175,11 +67116,11 @@ void EditorUI::process_and_draw()
 					(inner_w - sw_gap * (data->swatches.size() - 1)) / (float)data->swatches.size();
 				for (uint32_t s = 0; s < data->swatches.size(); s++) {
 					Rect2 sr(ix + 10.0f + s * (sw_w + sw_gap), iy, sw_w, 24.0f);
-					data->swatches[s].rect = sr;
-					bool match = sel.color.is_equal_approx(data->swatches[s].color);
-					UIDraw::draw_bordered_rect(ci, sr, data->swatches[s].color,
+					data->swatches[s].first.second = sr;
+					bool match = sel.color.is_equal_approx(data->swatches[s].first.first);
+					UIDraw::draw_bordered_rect(ci, sr, data->swatches[s].first.first,
 						match ? Color(1, 1, 1, 1)
-							  : (data->swatches[s].hovered ? col_accent : col_border),
+							  : (data->swatches[s].second ? col_accent : col_border),
 						match ? 2.0f : 1.0f);
 				}
 				iy += 34.0f;
@@ -67383,7 +67324,7 @@ void EditorUI::_add_node()
 	float offset = 36.0f * ((data->entities.size() % 5));
 	ent.position = Vector2(140.0f + offset, 120.0f + offset);
 	ent.size = Size2(88.0f, 72.0f);
-	ent.color = data->swatches[data->entities.size() % data->swatches.size()].color;
+	ent.color = data->swatches[data->entities.size() % data->swatches.size()].first.first;
 	ent.runtime_vel = Vector2(120.0f + offset, -110.0f);
 	data->entities.push_back(ent);
 	data->selected_entity_idx = (int)data->entities.size() - 1;
@@ -73113,14 +73054,7 @@ struct Lightmapper::RDState
 		EdgeUV2() {}
 	};
 
-	struct Seam
-	{
-		Vector2i a;
-		Vector2i b;
-		uint32_t slice;
-
-		bool operator<(const Seam& p_seam) const { return slice < p_seam.slice; }
-	};
+	using Seam = Pair<Pair<Vector2i, Vector2i>, uint32_t>;
 
 
 	struct Triangle
@@ -73757,10 +73691,7 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 						continue; // bad geometry
 					}
 
-					Seam seam;
-					seam.a = edge_indices;
-					seam.b = euv2->indices;
-					seam.slice = mi.slice;
+					Seam seam = {{edge_indices, euv2->indices}, uint32_t(mi.slice)};
 					seams.push_back(seam);
 					slice_seam_count.write[mi.slice]++;
 					euv2->seam_found = true;
@@ -73795,7 +73726,7 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 	bounds.grow_by(0.1); // grow a bit to avoid numerical error
 
 	triangles.sort(); // sort by slice
-	seams.sort();
+	{ auto seam_cmp = [](const Seam& x, const Seam& y) { return x.second < y.second; }; SortArray<Seam, decltype(seam_cmp)>{seam_cmp}.sort(seams.ptr(), seams.size()); }
 
 	if (p_step_function) {
 		p_step_function(0.4, RTR("Optimizing acceleration structure"), p_bake_userdata, true);
@@ -73926,8 +73857,8 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 	Vector<Vector2i> seam_buffer_vec;
 	seam_buffer_vec.resize(seams.size() * 2);
 	for (uint32_t i = 0; i < seams.size(); i++) {
-		seam_buffer_vec.write[i * 2 + 0] = seams[i].a;
-		seam_buffer_vec.write[i * 2 + 1] = seams[i].b;
+		seam_buffer_vec.write[i * 2 + 0] = seams[i].first.first;
+		seam_buffer_vec.write[i * 2 + 1] = seams[i].first.second;
 	}
 
 	{ // buffers

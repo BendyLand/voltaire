@@ -31,6 +31,8 @@
 
 #pragma once
 
+#include <array>
+
 // --- Inlined/Folded from core/io/ip_address.h ---
 #include "core/string/ustring.h"
 
@@ -8037,18 +8039,12 @@ public:
 				return;
 			}
 
-			struct PtrComparator
-			{
+			auto ptr_cmp = [](const T* p_a, const T* p_b) {
 				C compare;
-
-				_FORCE_INLINE_ bool operator()(const T* p_a, const T* p_b) const
-				{
-					return compare(*p_a, *p_b);
-				}
+				return compare(*p_a, *p_b);
 			};
-
 			using Element = SelfList<T>;
-			SortList<Element, T*, _self_ref, _prev_ref, _next_ref, PtrComparator> sorter;
+			SortList<Element, T*, _self_ref, _prev_ref, _next_ref, decltype(ptr_cmp)> sorter;
 			sorter.sort(_first, _last);
 		}
 

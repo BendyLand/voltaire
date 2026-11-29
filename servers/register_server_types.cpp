@@ -8110,8 +8110,8 @@ void WebXRInterface::_on_input_event(int p_event_type, int p_input_source_id) {
 				touch_is_touching[touch_index] = (p_event_type == WEBXR_INPUT_EVENT_SELECTSTART);
 
 				InputEvent event = InputEvent::make_screen_touch();
-				event.touch.index = touch_index;
-				event.touch.position = touch_position[touch_index];
+				event.touch.first.first = touch_index;
+				event.touch.first.second = touch_position[touch_index];
 				event.pressed = (p_event_type == WEBXR_INPUT_EVENT_SELECTSTART);
 
 				Input::parse_input_event(event);
@@ -8345,16 +8345,7 @@ inline void set_monitoring_feeds(bool p_monitoring_feeds)
 
 #include <optional>
 
-enum class CameraFacing {
-	BACK = 0,
-	FRONT = 1,
-};
-
-struct CameraRotationParams {
-	int sensor_orientation;
-	CameraFacing camera_facing;
-	int display_rotation;
-};
+using CameraRotationParams = Pair<int, int>;
 
 struct CameraFeed::PlatformData {
 	CameraFeed *owner = nullptr;
@@ -9163,10 +9154,7 @@ void CameraFeed::PlatformData::_set_rotation() {
 	std::optional<int> result;
 
 	if (metadata) {
-		CameraRotationParams params;
-		params.sensor_orientation = orientation;
-		params.camera_facing = (owner->position == CameraFeed::FEED_FRONT) ? CameraFacing::FRONT : CameraFacing::BACK;
-		params.display_rotation = get_app_orientation();
+		CameraRotationParams params = {orientation, get_app_orientation()};
 
 		result = calculate_rotation(params);
 	} else {
@@ -9869,11 +9857,11 @@ void CameraAndroid::handle_display_rotation_change(int) {
 }
 
 std::optional<int> CameraFeed::PlatformData::calculate_rotation(const CameraRotationParams &p_params) {
-	if (p_params.sensor_orientation < 0 || p_params.sensor_orientation > 270 || p_params.sensor_orientation % 90 != 0) {
+	if (p_params.first < 0 || p_params.first > 270 || p_params.first % 90 != 0) {
 		return std::nullopt;
 	}
 
-	int rotation_angle = p_params.sensor_orientation - p_params.display_rotation;
+	int rotation_angle = p_params.first - p_params.second;
 	return normalize_angle(rotation_angle);
 }
 
@@ -22269,34 +22257,34 @@ void GodotPhysicsServer2D::_shape_col_cbk(
 {
 	CollCbkData* cbk = static_cast<CollCbkData*>(p_userdata);
 
-	if (cbk->max == 0) {
+	if (cbk->second.first[0] == 0) {
 		return;
 	}
 
 	Vector2 rel_dir = (p_point_A - p_point_B);
 	real_t rel_length2 = rel_dir.length_squared();
-	if (cbk->valid_dir != Vector2()) {
-		if (cbk->valid_depth < 10e20) {
-			if (rel_length2 > cbk->valid_depth * cbk->valid_depth ||
+	if (cbk->first.first != Vector2()) {
+		if (cbk->first.second < 10e20) {
+			if (rel_length2 > cbk->first.second * cbk->first.second ||
 				(rel_length2 > CMP_EPSILON &&
-					cbk->valid_dir.dot(rel_dir.normalized()) < CMP_EPSILON)) {
-				cbk->invalid_by_dir++;
+					cbk->first.first.dot(rel_dir.normalized()) < CMP_EPSILON)) {
+				cbk->second.first[3]++;
 				return;
 			}
 		}
 		else {
-			if (rel_length2 > 0 && cbk->valid_dir.dot(rel_dir.normalized()) < CMP_EPSILON) {
+			if (rel_length2 > 0 && cbk->first.first.dot(rel_dir.normalized()) < CMP_EPSILON) {
 				return;
 			}
 		}
 	}
 
-	if (cbk->amount == cbk->max) {
+	if (cbk->second.first[1] == cbk->second.first[0]) {
 		// find least deep
 		real_t min_depth = 1e20;
 		int min_depth_idx = 0;
-		for (int i = 0; i < cbk->amount; i++) {
-			real_t d = cbk->ptr[i * 2 + 0].distance_squared_to(cbk->ptr[i * 2 + 1]);
+		for (int i = 0; i < cbk->second.first[1]; i++) {
+			real_t d = cbk->second.second[i * 2 + 0].distance_squared_to(cbk->second.second[i * 2 + 1]);
 			if (d < min_depth) {
 				min_depth = d;
 				min_depth_idx = i;
@@ -22306,16 +22294,16 @@ void GodotPhysicsServer2D::_shape_col_cbk(
 		if (rel_length2 < min_depth) {
 			return;
 		}
-		cbk->ptr[min_depth_idx * 2 + 0] = p_point_A;
-		cbk->ptr[min_depth_idx * 2 + 1] = p_point_B;
-		cbk->passed++;
+		cbk->second.second[min_depth_idx * 2 + 0] = p_point_A;
+		cbk->second.second[min_depth_idx * 2 + 1] = p_point_B;
+		cbk->second.first[2]++;
 
 	}
 	else {
-		cbk->ptr[cbk->amount * 2 + 0] = p_point_A;
-		cbk->ptr[cbk->amount * 2 + 1] = p_point_B;
-		cbk->amount++;
-		cbk->passed++;
+		cbk->second.second[cbk->second.first[1] * 2 + 0] = p_point_A;
+		cbk->second.second[cbk->second.first[1] * 2 + 1] = p_point_B;
+		cbk->second.first[1]++;
+		cbk->second.first[2]++;
 	}
 }
 
@@ -22333,15 +22321,11 @@ bool GodotPhysicsServer2D::shape_collide(RID p_shape_A, const Transform2D& p_xfo
 			shape_A, p_xform_A, p_motion_A, shape_B, p_xform_B, p_motion_B, nullptr, nullptr);
 	}
 
-	CollCbkData cbk;
-	cbk.max = p_result_max;
-	cbk.amount = 0;
-	cbk.passed = 0;
-	cbk.ptr = r_results;
+	CollCbkData cbk = {{Vector2(), 0.0}, {{p_result_max, 0, 0, 0}, r_results}};
 
 	bool res = GodotCollisionSolver2D::solve(
 		shape_A, p_xform_A, p_motion_A, shape_B, p_xform_B, p_motion_B, _shape_col_cbk, &cbk);
-	r_result_count = cbk.amount;
+	r_result_count = cbk.second.first[1];
 	return res;
 }
 
@@ -26164,12 +26148,7 @@ _FORCE_INLINE_ static void _generate_contacts_point_edge(const Vector2 *p_points
 	p_collector->call(*p_points_A, closest_B);
 }
 
-struct _generate_contacts_Pair {
-	bool a = false;
-	int idx = 0;
-	real_t d = 0.0;
-	_FORCE_INLINE_ bool operator<(const _generate_contacts_Pair &l) const { return d < l.d; }
-};
+using _generate_contacts_Pair = Pair<real_t, Pair<bool, int>>;
 
 _FORCE_INLINE_ static void _generate_contacts_edge_edge(const Vector2 *p_points_A, int p_point_count_A, const Vector2 *p_points_B, int p_point_count_B, _CollectorCallback2D *p_collector) {
 #ifdef DEBUG_ENABLED
@@ -26182,34 +26161,27 @@ _FORCE_INLINE_ static void _generate_contacts_edge_edge(const Vector2 *p_points_
 	real_t dA = n.dot(p_points_A[0]);
 	real_t dB = n.dot(p_points_B[0]);
 
-	_generate_contacts_Pair dvec[4];
+	_generate_contacts_Pair dvec[4] = {
+		{ t.dot(p_points_A[0]), { true, 0 } },
+		{ t.dot(p_points_A[1]), { true, 1 } },
+		{ t.dot(p_points_B[0]), { false, 0 } },
+		{ t.dot(p_points_B[1]), { false, 1 } },
+	};
 
-	dvec[0].d = t.dot(p_points_A[0]);
-	dvec[0].a = true;
-	dvec[0].idx = 0;
-	dvec[1].d = t.dot(p_points_A[1]);
-	dvec[1].a = true;
-	dvec[1].idx = 1;
-	dvec[2].d = t.dot(p_points_B[0]);
-	dvec[2].a = false;
-	dvec[2].idx = 0;
-	dvec[3].d = t.dot(p_points_B[1]);
-	dvec[3].a = false;
-	dvec[3].idx = 1;
-
-	SortArray<_generate_contacts_Pair> sa;
+	auto cp_cmp = [](const _generate_contacts_Pair &x, const _generate_contacts_Pair &y) { return x.first < y.first; };
+	SortArray<_generate_contacts_Pair, decltype(cp_cmp)> sa{ cp_cmp };
 	sa.sort(dvec, 4);
 
 	for (int i = 1; i <= 2; i++) {
-		if (dvec[i].a) {
-			Vector2 a = p_points_A[dvec[i].idx];
+		if (dvec[i].second.first) {
+			Vector2 a = p_points_A[dvec[i].second.second];
 			Vector2 b = n.plane_project(dB, a);
 			if (n.dot(a) > n.dot(b) - CMP_EPSILON) {
 				continue;
 			}
 			p_collector->call(a, b);
 		} else {
-			Vector2 b = p_points_B[dvec[i].idx];
+			Vector2 b = p_points_B[dvec[i].second.second];
 			Vector2 a = n.plane_project(dA, b);
 			if (n.dot(a) > n.dot(b) - CMP_EPSILON) {
 				continue;
@@ -53529,25 +53501,6 @@ GODOT_CLANG_WARNING_POP
 #include <hb-raster.h>
 #endif
 
-class ScriptIterator final {
-	static const int PAREN_STACK_DEPTH = 128;
-	static const int EMOJI_STACK_DEPTH = 32;
-
-public:
-	struct ScriptRange {
-		int start = 0;
-		int end = 0;
-		hb_script_t script = HB_SCRIPT_COMMON;
-	};
-	Vector<ScriptRange> script_ranges;
-
-private:
-	inline static bool same_script(int32_t p_script_one, int32_t p_script_two);
-	inline static bool is_emoji(UChar32 p_c, UChar32 p_next);
-
-public:
-	ScriptIterator(const String &p_string, int p_start, int p_length);
-};
 
 class TextServerAdvanced final : public TextServer
 {
@@ -54026,7 +53979,6 @@ class TextServerAdvanced final : public TextServer
 		Char16String utf16;
 		Vector<UBiDi*> bidi_iter;
 		Vector<Vector3i> bidi_override;
-		ScriptIterator* script_iter = nullptr;
 		hb_buffer_t* hb_buffer = nullptr;
 
 		HashMap<int, bool> jstops;
@@ -54044,7 +53996,6 @@ class TextServerAdvanced final : public TextServer
 					ubidi_close(bidi_iter[i]);
 				}
 			}
-			memdelete(script_iter);
 			if (hb_buffer) {
 				hb_buffer_destroy(hb_buffer);
 			}
@@ -58656,10 +58607,6 @@ void TextServerAdvanced::invalidate(
 	p_shaped->bidi_iter.clear();
 
 	if (p_text) {
-		if (p_shaped->script_iter != nullptr) {
-			memdelete(p_shaped->script_iter);
-			p_shaped->script_iter = nullptr;
-		}
 		p_shaped->break_ops_valid = false;
 		p_shaped->chars_valid = false;
 		p_shaped->js_ops_valid = false;
@@ -60667,169 +60614,6 @@ inline constexpr UChar32 VARIATION_SELECTOR_15 = 0xfe0e;
 inline constexpr UChar32 VARIATION_SELECTOR_16 = 0xfe0f;
 inline constexpr UChar32 COMBINING_ENCLOSING_KEYCAP = 0x20e3;
 
-inline bool ScriptIterator::same_script(int32_t p_script_one, int32_t p_script_two) {
-	return p_script_one <= USCRIPT_INHERITED || p_script_two <= USCRIPT_INHERITED || p_script_one == p_script_two;
-}
-
-inline bool ScriptIterator::is_emoji(UChar32 p_c, UChar32 p_next) {
-	if (p_next == VARIATION_SELECTOR_15 && (u_hasBinaryProperty(p_c, UCHAR_EMOJI) || u_hasBinaryProperty(p_c, UCHAR_EXTENDED_PICTOGRAPHIC))) {
-		return false;
-	} else if (p_next == VARIATION_SELECTOR_16 && (u_hasBinaryProperty(p_c, UCHAR_EMOJI) || u_hasBinaryProperty(p_c, UCHAR_EXTENDED_PICTOGRAPHIC))) {
-		return true;
-	} else {
-		return u_hasBinaryProperty(p_c, UCHAR_EMOJI_PRESENTATION) || u_hasBinaryProperty(p_c, UCHAR_EMOJI_MODIFIER) || u_hasBinaryProperty(p_c, UCHAR_REGIONAL_INDICATOR) || (u_hasBinaryProperty(p_c, UCHAR_EMOJI) && u_hasBinaryProperty(p_next, UCHAR_EMOJI_MODIFIER));
-	}
-}
-
-ScriptIterator::ScriptIterator(const String &p_string, int p_start, int p_length) {
-	using ParenStackEntry = Pair<int, UScriptCode>;
-	using EmojiSubrunEntry = Pair<int, int>;
-
-	if (p_start >= p_length) {
-		p_start = p_length - 1;
-	}
-
-	if (p_start < 0) {
-		p_start = 0;
-	}
-
-	int paren_size = PAREN_STACK_DEPTH;
-	ParenStackEntry starter_paren_stack[PAREN_STACK_DEPTH];
-	ParenStackEntry *paren_stack = starter_paren_stack;
-
-	int emoji_size = EMOJI_STACK_DEPTH;
-	EmojiSubrunEntry starter_emoji_stack[EMOJI_STACK_DEPTH];
-	EmojiSubrunEntry *emoji_stack = starter_emoji_stack;
-
-	int script_start;
-	int script_end = p_start;
-	UScriptCode script_code;
-	int paren_sp = -1;
-	int start_sp = paren_sp;
-	UErrorCode err = U_ZERO_ERROR;
-	const char32_t *str = p_string.ptr();
-
-	do {
-		script_code = USCRIPT_COMMON;
-		int emoji_sp = -1;
-		bool emoji_run = false;
-		for (script_start = script_end; script_end < p_length; script_end++) {
-			UChar32 ch = str[script_end];
-			UChar32 n = (script_end + 1 < p_length) ? str[script_end + 1] : 0;
-			if (is_emoji(ch, n)) {
-				if (!emoji_run) {
-					emoji_run = true;
-					emoji_sp++;
-					if (unlikely(emoji_sp >= emoji_size)) {
-						emoji_size += EMOJI_STACK_DEPTH;
-						if (emoji_stack == starter_emoji_stack) {
-							emoji_stack = static_cast<EmojiSubrunEntry *>(memalloc(emoji_size * sizeof(EmojiSubrunEntry)));
-						} else {
-							emoji_stack = static_cast<EmojiSubrunEntry *>(memrealloc(emoji_stack, emoji_size * sizeof(EmojiSubrunEntry)));
-						}
-					}
-					emoji_stack[emoji_sp].first = script_end;
-					emoji_stack[emoji_sp].second = script_end;
-				}
-			} else if (emoji_run && ch != ZERO_WIDTH_JOINER && ch != VARIATION_SELECTOR_16 && ch != COMBINING_ENCLOSING_KEYCAP && !(u_hasBinaryProperty(ch, UCHAR_EXTENDED_PICTOGRAPHIC) && n != VARIATION_SELECTOR_15)) {
-				emoji_run = false;
-				emoji_stack[emoji_sp].second = script_end;
-			}
-
-			UScriptCode sc = uscript_getScript(ch, &err);
-			if (U_FAILURE(err)) {
-				if (paren_stack != starter_paren_stack) {
-					memfree(paren_stack);
-				}
-				ERR_FAIL_MSG(u_errorName(err));
-			}
-
-			if (u_getIntPropertyValue(ch, UCHAR_BIDI_PAIRED_BRACKET_TYPE) != U_BPT_NONE) {
-				if (u_getIntPropertyValue(ch, UCHAR_BIDI_PAIRED_BRACKET_TYPE) == U_BPT_OPEN) {
-					// If it's an open character, push it onto the stack.
-					paren_sp++;
-					if (unlikely(paren_sp >= paren_size)) {
-						// If the stack is full, allocate more space to handle deeply nested parentheses. This is unlikely to happen with any real text.
-						paren_size += PAREN_STACK_DEPTH;
-						if (paren_stack == starter_paren_stack) {
-							paren_stack = static_cast<ParenStackEntry *>(memalloc(paren_size * sizeof(ParenStackEntry)));
-						} else {
-							paren_stack = static_cast<ParenStackEntry *>(memrealloc(paren_stack, paren_size * sizeof(ParenStackEntry)));
-						}
-					}
-					paren_stack[paren_sp].first = ch;
-					paren_stack[paren_sp].second = script_code;
-				} else if (paren_sp >= 0) {
-					// If it's a close character, find the matching open on the stack, and use that script code. Any non-matching open characters above it on the stack will be popped.
-					UChar32 paired_ch = u_getBidiPairedBracket(ch);
-					while (paren_sp >= 0 && paren_stack[paren_sp].first != paired_ch) {
-						paren_sp -= 1;
-					}
-					if (paren_sp < start_sp) {
-						start_sp = paren_sp;
-					}
-					if (paren_sp >= 0) {
-						sc = paren_stack[paren_sp].second;
-					}
-				}
-			}
-
-			if (same_script(script_code, sc)) {
-				if (script_code <= USCRIPT_INHERITED && sc > USCRIPT_INHERITED) {
-					script_code = sc;
-					// Now that we have a final script code, fix any open characters we pushed before we knew the script code.
-					while (start_sp < paren_sp) {
-						paren_stack[++start_sp].second = script_code;
-					}
-				}
-				if ((u_getIntPropertyValue(ch, UCHAR_BIDI_PAIRED_BRACKET_TYPE) == U_BPT_CLOSE) && paren_sp >= 0) {
-					// If this character is a close paired character pop the matching open character from the stack.
-					paren_sp -= 1;
-					if (start_sp >= 0) {
-						start_sp -= 1;
-					}
-				}
-			} else {
-				break;
-			}
-		}
-		if (emoji_run) {
-			emoji_stack[emoji_sp].second = script_end;
-		}
-
-		for (int sub = 0; sub <= emoji_sp; sub++) {
-			if (emoji_stack[sub].first > script_start) {
-				ScriptRange rng;
-				rng.script = hb_icu_script_to_script(script_code);
-				rng.start = script_start;
-				rng.end = emoji_stack[sub].first;
-				script_ranges.push_back(rng);
-			}
-			ScriptRange rng;
-			rng.script = (hb_script_t)HB_TAG('Z', 's', 'y', 'e');
-			rng.start = emoji_stack[sub].first;
-			rng.end = emoji_stack[sub].second;
-			script_ranges.push_back(rng);
-
-			script_start = emoji_stack[sub].second;
-		}
-		if (script_start != script_end) {
-			ScriptRange rng;
-			rng.script = hb_icu_script_to_script(script_code);
-			rng.start = script_start;
-			rng.end = script_end;
-			script_ranges.push_back(rng);
-		}
-
-		if (emoji_stack != starter_emoji_stack) {
-			memfree(emoji_stack);
-		}
-	} while (script_end < p_length);
-
-	if (paren_stack != starter_paren_stack) {
-		memfree(paren_stack);
-	}
-}
 
 #ifdef MODULE_SVG_ENABLED
 #ifdef MODULE_FREETYPE_ENABLED
@@ -65940,7 +65724,7 @@ bool OpenXRAPI::attach_action_sets(const Vector<RID>& p_action_sets)
 			print_verbose(" - Action " + action->name + ": " +
 	OpenXRUtil::get_action_type_name(action->action_type)); for (int j = 0; j <
 	action->trackers.size(); j++) { Tracker * tracker =
-	tracker_owner.get_or_null(action->trackers[j].tracker_rid); if (tracker) { print_verbose("    -
+	tracker_owner.get_or_null(action->trackers[j].first); if (tracker) { print_verbose("    -
 	" + tracker->name);
 				}
 			}
@@ -66026,11 +65810,7 @@ RID OpenXRAPI::action_create(RID p_action_set, const String& p_name, const Strin
 	for (int i = 0; i < p_trackers.size(); i++) {
 		Tracker* tracker = data->tracker_owner.get_or_null(p_trackers[i]);
 		if (tracker != nullptr && tracker->toplevel_path != XR_NULL_PATH) {
-			ActionTracker action_tracker = {
-				p_trackers[i],	// tracker
-				XR_NULL_HANDLE, // space
-				false			// was_location_valid
-			};
+			ActionTracker action_tracker = {p_trackers[i], {XR_NULL_HANDLE, false}};
 			action.trackers.push_back(action_tracker);
 
 			toplevel_paths.push_back(tracker->toplevel_path);
@@ -66197,132 +65977,68 @@ const char* OpenXRAPI::check_profile_path(
 	// We store the new names of these paths in our action map, so if we're on older versions of
 	// OpenXR, we need to use the old names.
 
-	struct RenameMap
-	{
-		const XrVersion
-			before_version;	 // If we're on an older version of OpenXR than this (if none zero).
-		const char* from;	 // Rename from this
-		const char* to;		 // to this
-		const char* profile; // limiting to this profile (unless nullptr)
-	};
+	using RenameMap = Pair<XrVersion, std::array<const char*, 3>>;
 
 	// The order of entries is important as we early exit when we encounter a before_version value
 	// before our current value (excluding 0).
 	const RenameMap renames[] = {
 		// The touch_controller is an exception where it is still using the vendor names because
 		// they were introduced after OpenXR 1.1 was defined.
-		{0, "/user/hand/left/input/trigger/proximity", "/user/hand/left/input/trigger/proximity_fb",
-			"/interaction_profiles/oculus/touch_controller"},
-		{0, "/user/hand/right/input/trigger/proximity",
-			"/user/hand/right/input/trigger/proximity_fb",
-			"/interaction_profiles/oculus/touch_controller"},
-		{0, "/user/hand/left/input/thumb_resting_surfaces/proximity",
-			"/user/hand/left/input/thumb_fb/proximity_fb",
-			"/interaction_profiles/oculus/touch_controller"},
-		{0, "/user/hand/right/input/thumb_resting_surfaces/proximity",
-			"/user/hand/right/input/thumb_fb/proximity_fb",
-			"/interaction_profiles/oculus/touch_controller"},
+		{0, {"/user/hand/left/input/trigger/proximity", "/user/hand/left/input/trigger/proximity_fb", "/interaction_profiles/oculus/touch_controller"}},
+		{0, {"/user/hand/right/input/trigger/proximity", "/user/hand/right/input/trigger/proximity_fb", "/interaction_profiles/oculus/touch_controller"}},
+		{0, {"/user/hand/left/input/thumb_resting_surfaces/proximity", "/user/hand/left/input/thumb_fb/proximity_fb", "/interaction_profiles/oculus/touch_controller"}},
+		{0, {"/user/hand/right/input/thumb_resting_surfaces/proximity", "/user/hand/right/input/thumb_fb/proximity_fb", "/interaction_profiles/oculus/touch_controller"}},
 
 		// Once applicable, add XR_API_VERSION_1_2 here.
 
 		// Before OpenXR 1.1 we're using palm_ext/pose (we're checking for enabled palm pose
 		// extension elsewhere).
-		{XR_API_VERSION_1_1_0, "/user/hand/left/input/grip_surface/pose",
-			"/user/hand/left/input/palm_ext/pose", nullptr},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/input/grip_surface/pose",
-			"/user/hand/right/input/palm_ext/pose", nullptr},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/input/grip_surface/pose", "/user/hand/left/input/palm_ext/pose", nullptr}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/input/grip_surface/pose", "/user/hand/right/input/palm_ext/pose", nullptr}},
 
 		// Specific renames for touch_controller_pro, note that we would have already renamed it to
 		// the old name.
-		{XR_API_VERSION_1_1_0, "/user/hand/left/input/grip_surface/pose",
-			"/user/hand/left/input/palm_ext/pose",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/input/grip_surface/pose",
-			"/user/hand/right/input/palm_ext/pose",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/left/input/stylus/force",
-			"/user/hand/left/input/stylus_fb/force",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/input/stylus/force",
-			"/user/hand/right/input/stylus_fb/force",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/left/input/trigger/proximity",
-			"/user/hand/left/input/trigger/proximity_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/input/trigger/proximity",
-			"/user/hand/right/input/trigger/proximity_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/left/output/haptic_trigger",
-			"/user/hand/left/output/haptic_trigger_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/output/haptic_trigger",
-			"/user/hand/right/output/haptic_trigger_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/left/output/haptic_thumb",
-			"/user/hand/left/output/haptic_thumb_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/output/haptic_thumb",
-			"/user/hand/right/output/haptic_thumb_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/left/input/thumb_resting_surfaces/proximity",
-			"/user/hand/left/input/thumb_fb/proximity_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/input/thumb_resting_surfaces/proximity",
-			"/user/hand/right/input/thumb_fb/proximity_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/left/input/trigger_curl/value",
-			"/user/hand/left/input/trigger/curl_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/input/trigger_curl/value",
-			"/user/hand/right/input/trigger/curl_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/left/input/trigger_slide/value",
-			"/user/hand/left/input/trigger/slide_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/input/trigger_slide/value",
-			"/user/hand/right/input/trigger/slide_fb",
-			"/interaction_profiles/facebook/touch_controller_pro"},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/input/grip_surface/pose", "/user/hand/left/input/palm_ext/pose", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/input/grip_surface/pose", "/user/hand/right/input/palm_ext/pose", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/input/stylus/force", "/user/hand/left/input/stylus_fb/force", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/input/stylus/force", "/user/hand/right/input/stylus_fb/force", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/input/trigger/proximity", "/user/hand/left/input/trigger/proximity_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/input/trigger/proximity", "/user/hand/right/input/trigger/proximity_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/output/haptic_trigger", "/user/hand/left/output/haptic_trigger_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/output/haptic_trigger", "/user/hand/right/output/haptic_trigger_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/output/haptic_thumb", "/user/hand/left/output/haptic_thumb_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/output/haptic_thumb", "/user/hand/right/output/haptic_thumb_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/input/thumb_resting_surfaces/proximity", "/user/hand/left/input/thumb_fb/proximity_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/input/thumb_resting_surfaces/proximity", "/user/hand/right/input/thumb_fb/proximity_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/input/trigger_curl/value", "/user/hand/left/input/trigger/curl_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/input/trigger_curl/value", "/user/hand/right/input/trigger/curl_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/input/trigger_slide/value", "/user/hand/left/input/trigger/slide_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/input/trigger_slide/value", "/user/hand/right/input/trigger/slide_fb", "/interaction_profiles/facebook/touch_controller_pro"}},
 
 		// Specific renames for touch_controller_plus, note that we would have already renamed it to
 		// the old name.
-		{XR_API_VERSION_1_1_0, "/user/hand/left/input/trigger/proximity",
-			"/user/hand/left/input/trigger/proximity_meta",
-			"/interaction_profiles/facebook/touch_controller_plus"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/input/trigger/proximity",
-			"/user/hand/right/input/trigger/proximity_meta",
-			"/interaction_profiles/facebook/touch_controller_plus"},
-		{XR_API_VERSION_1_1_0, "/user/hand/left/input/thumb_resting_surfaces/proximity",
-			"/user/hand/left/input/thumb_meta/proximity_meta",
-			"/interaction_profiles/facebook/touch_controller_plus"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/input/thumb_resting_surfaces/proximity",
-			"/user/hand/right/input/thumb_meta/proximity_meta",
-			"/interaction_profiles/facebook/touch_controller_plus"},
-		{XR_API_VERSION_1_1_0, "/user/hand/left/input/trigger_curl/value",
-			"/user/hand/left/input/trigger/curl_meta",
-			"/interaction_profiles/facebook/touch_controller_plus"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/input/trigger_curl/value",
-			"/user/hand/right/input/trigger/curl_meta",
-			"/interaction_profiles/facebook/touch_controller_plus"},
-		{XR_API_VERSION_1_1_0, "/user/hand/left/input/trigger_slide/value",
-			"/user/hand/left/input/trigger/slide_meta",
-			"/interaction_profiles/facebook/touch_controller_plus"},
-		{XR_API_VERSION_1_1_0, "/user/hand/right/input/trigger_slide/value",
-			"/user/hand/right/input/trigger/slide_meta",
-			"/interaction_profiles/facebook/touch_controller_plus"},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/input/trigger/proximity", "/user/hand/left/input/trigger/proximity_meta", "/interaction_profiles/facebook/touch_controller_plus"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/input/trigger/proximity", "/user/hand/right/input/trigger/proximity_meta", "/interaction_profiles/facebook/touch_controller_plus"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/input/thumb_resting_surfaces/proximity", "/user/hand/left/input/thumb_meta/proximity_meta", "/interaction_profiles/facebook/touch_controller_plus"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/input/thumb_resting_surfaces/proximity", "/user/hand/right/input/thumb_meta/proximity_meta", "/interaction_profiles/facebook/touch_controller_plus"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/input/trigger_curl/value", "/user/hand/left/input/trigger/curl_meta", "/interaction_profiles/facebook/touch_controller_plus"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/input/trigger_curl/value", "/user/hand/right/input/trigger/curl_meta", "/interaction_profiles/facebook/touch_controller_plus"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/left/input/trigger_slide/value", "/user/hand/left/input/trigger/slide_meta", "/interaction_profiles/facebook/touch_controller_plus"}},
+		{XR_API_VERSION_1_1_0, {"/user/hand/right/input/trigger_slide/value", "/user/hand/right/input/trigger/slide_meta", "/interaction_profiles/facebook/touch_controller_plus"}},
 	};
 	constexpr size_t length = sizeof(renames) / sizeof(renames[0]);
 
 	for (size_t i = 0; i < length; i++) {
 		const RenameMap& rename = renames[i];
 
-		if (rename.before_version != 0 && data->openxr_version >= rename.before_version) {
+		if (rename.first != 0 && data->openxr_version >= rename.first) {
 			// We're done, we are on a new version than this, no need to check further.
 			return p_path;
 		}
 
-		if ((rename.profile == nullptr || p_interaction_profile_name == rename.profile) &&
-			strcmp(p_path, rename.from) == 0) {
-			return rename.to;
+		if ((rename.second[2] == nullptr || p_interaction_profile_name == rename.second[2]) &&
+			strcmp(p_path, rename.second[0]) == 0) {
+			return rename.second[1];
 		}
 	}
 
@@ -66569,7 +66285,7 @@ XRPose::TrackingConfidence OpenXRAPI::get_action_pose(RID p_action, RID p_tracke
 	uint64_t index = 0xFFFFFFFF;
 	uint64_t size = uint64_t(action->trackers.size());
 	for (uint64_t i = 0; i < size && index == 0xFFFFFFFF; i++) {
-		if (action->trackers[i].tracker_rid == p_tracker) {
+		if (action->trackers[i].first == p_tracker) {
 			index = i;
 		}
 	}
@@ -66584,7 +66300,7 @@ XRPose::TrackingConfidence OpenXRAPI::get_action_pose(RID p_action, RID p_tracke
 		return XRPose::XR_TRACKING_CONFIDENCE_NONE;
 	}
 
-	if (action->trackers[index].space == XR_NULL_HANDLE) {
+	if (action->trackers[index].second.first == XR_NULL_HANDLE) {
 		// if this is a pose we need to define spaces
 
 		XrActionSpaceCreateInfo action_space_info = {
@@ -66605,7 +66321,7 @@ XRPose::TrackingConfidence OpenXRAPI::get_action_pose(RID p_action, RID p_tracke
 			return XRPose::XR_TRACKING_CONFIDENCE_NONE;
 		}
 
-		action->trackers.ptrw()[index].space = space;
+		action->trackers.ptrw()[index].second.first = space;
 	}
 
 	XrSpaceVelocity velocity = {
@@ -66627,7 +66343,7 @@ XRPose::TrackingConfidence OpenXRAPI::get_action_pose(RID p_action, RID p_tracke
 	};
 
 	XrResult result =
-		xrLocateSpace(action->trackers[index].space, data->play_space, display_time, &location);
+		xrLocateSpace(action->trackers[index].second.first, data->play_space, display_time, &location);
 	if (XR_FAILED(result)) {
 		// print_line("OpenXR: failed to locate space! [", get_error_string(result), "]");
 		return XRPose::XR_TRACKING_CONFIDENCE_NONE;
@@ -68818,7 +68534,7 @@ void OpenXRInteractionProfileMetadata::register_io_path(const String& p_interact
 bool OpenXRInteractionProfileMetadata::has_top_level_path(const String& p_openxr_path)
 {
 	for (int i = 0; i < data->top_level_paths.size(); i++) {
-		if (data->top_level_paths[i].openxr_path == p_openxr_path) {
+		if (data->top_level_paths[i][1] == p_openxr_path) {
 			return true;
 		}
 	}
@@ -68829,8 +68545,8 @@ bool OpenXRInteractionProfileMetadata::has_top_level_path(const String& p_openxr
 String OpenXRInteractionProfileMetadata::get_top_level_name(const String& p_openxr_path)
 {
 	for (int i = 0; i < data->top_level_paths.size(); i++) {
-		if (data->top_level_paths[i].openxr_path == p_openxr_path) {
-			return data->top_level_paths[i].display_name;
+		if (data->top_level_paths[i][1] == p_openxr_path) {
+			return data->top_level_paths[i][0];
 		}
 	}
 
@@ -68840,8 +68556,8 @@ String OpenXRInteractionProfileMetadata::get_top_level_name(const String& p_open
 String OpenXRInteractionProfileMetadata::get_top_level_extensions(const String& p_openxr_path)
 {
 	for (int i = 0; i < data->top_level_paths.size(); i++) {
-		if (data->top_level_paths[i].openxr_path == p_openxr_path) {
-			return data->top_level_paths[i].openxr_extension_names;
+		if (data->top_level_paths[i][1] == p_openxr_path) {
+			return data->top_level_paths[i][2];
 		}
 	}
 
@@ -70124,8 +69840,8 @@ RID OpenXRVulkanExtension::get_texture(void* p_swapchain_graphics_data, int p_im
 	SwapchainGraphicsData* data = (SwapchainGraphicsData*)p_swapchain_graphics_data;
 	ERR_FAIL_NULL_V(data, RID());
 
-	ERR_FAIL_INDEX_V(p_image_index, data->texture_rids.size(), RID());
-	return data->texture_rids[p_image_index];
+	ERR_FAIL_INDEX_V(p_image_index, data->second.first.size(), RID());
+	return data->second.first[p_image_index];
 }
 
 RID OpenXRVulkanExtension::get_density_map(void* p_swapchain_graphics_data, int p_image_index)
@@ -70133,8 +69849,8 @@ RID OpenXRVulkanExtension::get_density_map(void* p_swapchain_graphics_data, int 
 	SwapchainGraphicsData* data = (SwapchainGraphicsData*)p_swapchain_graphics_data;
 	ERR_FAIL_NULL_V(data, RID());
 
-	ERR_FAIL_INDEX_V(p_image_index, data->density_map_rids.size(), RID());
-	return data->density_map_rids[p_image_index];
+	ERR_FAIL_INDEX_V(p_image_index, data->second.second.size(), RID());
+	return data->second.second[p_image_index];
 }
 
 void OpenXRVulkanExtension::cleanup_swapchain_graphics_data(void** p_swapchain_graphics_data)
@@ -70148,19 +69864,19 @@ void OpenXRVulkanExtension::cleanup_swapchain_graphics_data(void** p_swapchain_g
 	ERR_FAIL_NULL(Renderer::data);
 	ERR_FAIL_NULL(RD::data);
 
-	for (const RID& texture_rid : data->texture_rids) {
+	for (const RID& texture_rid : data->second.first) {
 		// This should clean up our RIDs and associated texture objects but shouldn't destroy the
 		// images, they are owned by our XrSwapchain.
 		RD::free_rid(texture_rid);
 	}
-	data->texture_rids.clear();
+	data->second.first.clear();
 
-	for (int i = 0; i < data->density_map_rids.size(); i++) {
-		if (data->density_map_rids[i].is_valid()) {
-			RD::free_rid(data->density_map_rids[i]);
+	for (int i = 0; i < data->second.second.size(); i++) {
+		if (data->second.second[i].is_valid()) {
+			RD::free_rid(data->second.second[i]);
 		}
 	}
-	data->density_map_rids.clear();
+	data->second.second.clear();
 
 	memdelete(data);
 	*p_swapchain_graphics_data = nullptr;

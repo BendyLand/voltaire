@@ -1502,13 +1502,7 @@ class ResourceLoaderBinary
 
 	String _get_string();
 
-	struct ExtResource
-	{
-		String path;
-		String type;
-		ResourceUID::ID uid = ResourceUID::INVALID_ID;
-		Ref<ResourceLoader::LoadToken> load_token;
-	};
+	using ExtResource = Pair<Pair<String, String>, Pair<ResourceUID::ID, Ref<ResourceLoader::LoadToken>>>;
 
 	bool using_named_scene_ids = false;
 	bool using_uids = false;

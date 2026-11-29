@@ -2421,7 +2421,6 @@ class EGLManager;
 #ifdef DBUS_ENABLED
 class FreeDesktopPortalDesktop;
 class FreeDesktopAtSPIMonitor;
-class FreeDesktopScreenSaver;
 #endif
 
 class DisplayServerWayland : public DisplayServerDriver
@@ -2526,7 +2525,6 @@ class DisplayServerWayland : public DisplayServerDriver
 	FreeDesktopPortalDesktop* portal_desktop = nullptr;
 	FreeDesktopAtSPIMonitor* atspi_monitor = nullptr;
 
-	FreeDesktopScreenSaver* screensaver = nullptr;
 	bool screensaver_inhibited = false;
 #endif
 	static String _get_app_id_from_context(DisplayServerEnums::Context p_context);
@@ -3538,16 +3536,6 @@ void DisplayServerWayland::screen_set_keep_on(bool p_enable)
 			portal_desktop->uninhibit();
 			screensaver_inhibited = false;
 		}
-	}
-	else if (screensaver) {
-		if (p_enable) {
-			screensaver->inhibit();
-		}
-		else {
-			screensaver->uninhibit();
-		}
-
-		screensaver_inhibited = p_enable;
 	}
 #endif
 }
@@ -4708,7 +4696,7 @@ void DisplayServerWayland::process_events()
 			}
 			else if (ev.type == InputEventType::SCREEN_TOUCH) {
 				process_popups = ev.is_pressed() && (ev.is_pressed() != last_touch_monitor_pressed);
-				position = ev.touch.position;
+				position = ev.touch.first.second;
 				window_id = ev.window_id;
 				last_touch_monitor_pressed = ev.is_pressed();
 			}
@@ -5155,7 +5143,6 @@ DisplayServerWayland::DisplayServerWayland(const String& p_rendering_driver,
 		}
 	}
 	if (dbus_ok) {
-		screensaver = memnew(FreeDesktopScreenSaver);
 		portal_desktop = memnew(FreeDesktopPortalDesktop);
 		atspi_monitor = memnew(FreeDesktopAtSPIMonitor);
 	}
@@ -5206,7 +5193,6 @@ DisplayServerWayland::~DisplayServerWayland()
 
 #ifdef DBUS_ENABLED
 	memdelete(portal_desktop);
-	memdelete(screensaver);
 	memdelete(atspi_monitor);
 #endif
 }
@@ -8361,8 +8347,8 @@ void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
 			hover_changed = true;
 
 			InputEvent st = InputEvent::make_screen_touch();
-			st.touch.index = id;
-			st.touch.position = tp.position * scale;
+			st.touch.first.first = id;
+			st.touch.first.second = tp.position * scale;
 			st.window_id = tp.touched_id;
 			st.pressed = false;
 
@@ -8389,8 +8375,8 @@ void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
 			hover_changed = true;
 
 			InputEvent st = InputEvent::make_screen_touch();
-			st.touch.index = id;
-			st.touch.position = tp.position * scale;
+			st.touch.first.first = id;
+			st.touch.first.second = tp.position * scale;
 			st.window_id = tp.touched_id;
 			st.pressed = true;
 
@@ -8452,8 +8438,8 @@ void WaylandThread::_wl_touch_on_cancel(void* data, struct wl_touch* wl_touch)
 		double scale = window_state_get_scale_factor(ws);
 
 		InputEvent st = InputEvent::make_screen_touch();
-		st.touch.index = id;
-		st.touch.position = tp.position * scale;
+		st.touch.first.first = id;
+		st.touch.first.second = tp.position * scale;
 		st.window_id = tp.touched_id;
 		st.pressed = false;
 		st.canceled = true;
@@ -8938,10 +8924,10 @@ void WaylandThread::_wp_pointer_gesture_pinch_on_update(void* data,
 		mg.set_ctrl_pressed(ss->ctrl_pressed);
 		mg.set_alt_pressed(ss->alt_pressed);
 		mg.set_meta_pressed(ss->meta_pressed);
-		mg.gesture.position = pd.position * win_scale;
+		mg.gesture.first.first = pd.position * win_scale;
 
 		wl_fixed_t scale_delta = scale - ss->old_pinch_scale;
-		mg.gesture.factor = 1 + wl_fixed_to_double(scale_delta);
+		mg.gesture.second = 1 + wl_fixed_to_double(scale_delta);
 
 		Ref<Message> magnify_msg = memnew(Message(Message::TYPE_INPUT_EVENT));
 		magnify_msg->event = mg;
@@ -8952,8 +8938,8 @@ void WaylandThread::_wp_pointer_gesture_pinch_on_update(void* data,
 		pg.set_ctrl_pressed(ss->ctrl_pressed);
 		pg.set_alt_pressed(ss->alt_pressed);
 		pg.set_meta_pressed(ss->meta_pressed);
-		pg.gesture.position = pd.position * win_scale;
-		pg.gesture.delta = Vector2(wl_fixed_to_double(dx), wl_fixed_to_double(dy));
+		pg.gesture.first.first = pd.position * win_scale;
+		pg.gesture.first.second = Vector2(wl_fixed_to_double(dx), wl_fixed_to_double(dy));
 
 		Ref<Message> pan_msg = memnew(Message(Message::TYPE_INPUT_EVENT));
 		pan_msg->event = pg;
@@ -19172,7 +19158,6 @@ class GLManager_X11;
 #ifdef DBUS_ENABLED
 class FreeDesktopPortalDesktop;
 class FreeDesktopAtSPIMonitor;
-class FreeDesktopScreenSaver;
 #endif
 
 typedef struct _xrr_monitor_info
@@ -19215,7 +19200,6 @@ class DisplayServerX11 : public DisplayServerDriver
 #endif
 
 #if defined(DBUS_ENABLED)
-	FreeDesktopScreenSaver* screensaver = nullptr;
 	bool keep_screen_on = false;
 #endif
 
@@ -23038,120 +23022,6 @@ void FreeDesktopPortalDesktop::_thread_monitor(void* p_userdata) {}
 #include <dbus/dbus.h>
 #endif
 
-#define BUS_OBJECT_NAME "org.freedesktop.ScreenSaver"
-#define BUS_OBJECT_PATH "/org/freedesktop/ScreenSaver"
-#define BUS_INTERFACE "org.freedesktop.ScreenSaver"
-
-void FreeDesktopScreenSaver::uninhibit()
-{
-	if (unsupported) {
-		return;
-	}
-
-	DBusError error;
-	dbus_error_init(&error);
-
-	DBusConnection* bus = dbus_bus_get(DBUS_BUS_SESSION, &error);
-	if (dbus_error_is_set(&error)) {
-		dbus_error_free(&error);
-		unsupported = true;
-		return;
-	}
-
-	DBusMessage* message =
-		dbus_message_new_method_call(BUS_OBJECT_NAME, BUS_OBJECT_PATH, BUS_INTERFACE, "UnInhibit");
-	dbus_message_append_args(message, DBUS_TYPE_UINT32, &cookie, DBUS_TYPE_INVALID);
-
-	DBusMessage* reply = dbus_connection_send_with_reply_and_block(bus, message, 50, &error);
-	dbus_message_unref(message);
-	if (dbus_error_is_set(&error)) {
-		dbus_error_free(&error);
-		dbus_connection_unref(bus);
-		unsupported = true;
-		return;
-	}
-
-	print_verbose(
-		"FreeDesktopScreenSaver: Released screensaver inhibition cookie: " + uitos(cookie));
-
-	dbus_message_unref(reply);
-	dbus_connection_unref(bus);
-}
-
-FreeDesktopScreenSaver::FreeDesktopScreenSaver() {}
-
-#endif // DBUS_ENABLED
-
-void FreeDesktopScreenSaver::inhibit() {}
-
-#ifdef BUS_OBJECT_NAME
-#undef BUS_OBJECT_NAME
-#endif
-#ifdef BUS_OBJECT_PATH
-#undef BUS_OBJECT_PATH
-#endif
-#ifdef BUS_INTERFACE
-#undef BUS_INTERFACE
-#endif
-#ifdef None
-#undef None
-#endif
-#ifdef Status
-#undef Status
-#endif
-#ifdef Bool
-#undef Bool
-#endif
-#ifdef True
-#undef True
-#endif
-#ifdef False
-#undef False
-#endif
-#ifdef CursorShape
-#undef CursorShape
-#endif
-#ifdef KeyPress
-#undef KeyPress
-#endif
-#ifdef KeyRelease
-#undef KeyRelease
-#endif
-#ifdef FocusIn
-#undef FocusIn
-#endif
-#ifdef FocusOut
-#undef FocusOut
-#endif
-#ifdef Expose
-#undef Expose
-#endif
-#ifdef FontChange
-#undef FontChange
-#endif
-#ifdef Unsorted
-#undef Unsorted
-#endif
-#ifdef Always
-#undef Always
-#endif
-#ifdef Above
-#undef Above
-#endif
-#ifdef Below
-#undef Below
-#endif
-
-#include "servers/display/display_server.h"
-
-#ifdef DBUS_ENABLED
-
-#ifdef SOWRAP_ENABLED
-#include "servers/display/display_server.h"
-#else
-#include <dbus/dbus.h>
-#endif
-
 #include <unistd.h>
 
 #define BUS_OBJECT_NAME "org.a11y.Bus"
@@ -26098,16 +25968,6 @@ void DisplayServerX11::screen_set_keep_on(bool p_enable)
 			portal_desktop->uninhibit();
 			keep_screen_on = false;
 		}
-	}
-	else if (screensaver) {
-		if (p_enable) {
-			screensaver->inhibit();
-		}
-		else {
-			screensaver->uninhibit();
-		}
-
-		keep_screen_on = p_enable;
 	}
 }
 
@@ -30071,7 +29931,6 @@ DisplayServerX11::~DisplayServerX11()
 #endif
 
 #ifdef DBUS_ENABLED
-	memdelete(screensaver);
 	memdelete(portal_desktop);
 	memdelete(atspi_monitor);
 #endif

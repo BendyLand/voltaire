@@ -13697,7 +13697,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 				Vector<Vector3> points =
 					Geometry3D::compute_convex_mesh_points(&planes[0], planes.size());
 
-				InstanceCuller cull_convex{&data->instance_shadow_cull_result, 0};
+				auto cull_convex = [](void* p_data) { data->instance_shadow_cull_result.push_back(static_cast<Instance*>(p_data)); return false; };
 
 				p_scenario->indexers[Scenario::INDEXER_GEOMETRY].convex_query(
 					planes.ptr(), planes.size(), points.ptr(), points.size(), cull_convex);
@@ -13775,7 +13775,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 				Vector<Vector3> points =
 					Geometry3D::compute_convex_mesh_points(&planes[0], planes.size());
 
-				InstanceCuller cull_convex{&data->instance_shadow_cull_result, 0};
+				auto cull_convex = [](void* p_data) { data->instance_shadow_cull_result.push_back(static_cast<Instance*>(p_data)); return false; };
 
 				p_scenario->indexers[Scenario::INDEXER_GEOMETRY].convex_query(
 					planes.ptr(), planes.size(), points.ptr(), points.size(), cull_convex);
@@ -13849,7 +13849,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 
 		Vector<Vector3> points = Geometry3D::compute_convex_mesh_points(&planes[0], planes.size());
 
-		InstanceCuller cull_convex{&data->instance_shadow_cull_result, 0};
+		auto cull_convex = [](void* p_data) { data->instance_shadow_cull_result.push_back(static_cast<Instance*>(p_data)); return false; };
 
 		p_scenario->indexers[Scenario::INDEXER_GEOMETRY].convex_query(
 			planes.ptr(), planes.size(), points.ptr(), points.size(), cull_convex);
@@ -13920,7 +13920,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 
 		Vector<Vector3> points = Geometry3D::compute_convex_mesh_points(&planes[0], planes.size());
 
-		InstanceCuller cull_convex{&data->instance_shadow_cull_result, 0};
+		auto cull_convex = [](void* p_data) { data->instance_shadow_cull_result.push_back(static_cast<Instance*>(p_data)); return false; };
 
 		p_scenario->indexers[Scenario::INDEXER_GEOMETRY].convex_query(
 			planes.ptr(), planes.size(), points.ptr(), points.size(), cull_convex);
@@ -14464,8 +14464,14 @@ void RendererSceneCull::render_particle_colliders()
 			data->instance_cull_result.clear();
 			data->scene_cull_result.geometry_instances.clear();
 
-			InstanceCuller cull_aabb{&data->instance_cull_result,
-				Renderer::particles_storage->particles_collision_get_height_field_mask(hfpc->base)};
+			const uint32_t hf_mask = Renderer::particles_storage->particles_collision_get_height_field_mask(hfpc->base);
+			auto cull_aabb = [hf_mask](void* p_data) {
+				Instance* inst = static_cast<Instance*>(p_data);
+				if (!hf_mask || (inst->layer_mask & hf_mask)) {
+					data->instance_cull_result.push_back(inst);
+				}
+				return false;
+			};
 			hfpc->scenario->indexers[Scenario::INDEXER_GEOMETRY].aabb_query(
 				hfpc->transformed_aabb, cull_aabb);
 			hfpc->scenario->indexers[Scenario::INDEXER_VOLUMES].aabb_query(
@@ -14812,7 +14818,7 @@ bool RenderingLightCuller::_prepare_light(const RendererSceneCull::Instance &p_i
 			ERR_FAIL_COND_V(!success, false);
 
 			// Replace frustum arguments with cascade's.
-			LightCullPlanes &destination = data.directional_cull_planes[p_directional_light_id].planes[i];
+			LightCullPlanes &destination = data.directional_cull_planes[p_directional_light_id][i];
 			visible = _add_light_camera_planes(destination, lsource, { cull_planes, frustum_points });
 		}
 	}
@@ -14830,7 +14836,7 @@ bool RenderingLightCuller::cull_directional_light(const RendererSceneCull::Insta
 
 	ERR_FAIL_INDEX_V(p_directional_light_id, (int32_t)data.directional_cull_planes.size(), true);
 
-	LightCullPlanes &cull_planes = data.directional_cull_planes[p_directional_light_id].planes[p_cascade];
+	LightCullPlanes &cull_planes = data.directional_cull_planes[p_directional_light_id][p_cascade];
 
 	Vector3 mins = Vector3(p_bound.bounds[0], p_bound.bounds[1], p_bound.bounds[2]);
 	Vector3 maxs = Vector3(p_bound.bounds[3], p_bound.bounds[4], p_bound.bounds[5]);
@@ -15232,7 +15238,7 @@ bool RenderingLightCuller::prepare_camera(const Transform3D &p_cam_transform, co
 #ifdef LIGHT_CULLER_DEBUG_DIRECTIONAL_LIGHT
 	if (is_logging()) {
 		for (uint32_t n = 0; n < data.directional_cull_planes.size(); n++) {
-			print_line("LightCuller directional light " + itos(n) + " rejected " + itos(data.directional_cull_planes[n].rejected_count) + " instances.");
+			print_line("LightCuller directional light " + itos(n) + " rejected " + itos((data.directional_cull_planes[n][0].rejected_count + data.directional_cull_planes[n][1].rejected_count + data.directional_cull_planes[n][2].rejected_count + data.directional_cull_planes[n][3].rejected_count)) + " instances.");
 		}
 	}
 #endif
@@ -30458,21 +30464,6 @@ static uint32_t _get_device_type_score(const RenderingContextDriver::Device& p_d
 	}
 }
 
-static uint32_t _decode_hit_sbt_range_offset(RD::HitShaderBindingTableRange p_range)
-{
-	return uint32_t(uint64_t(p_range) & 0xFFFFFFFF);
-}
-
-static uint32_t _decode_hit_sbt_range_count(RD::HitShaderBindingTableRange p_range)
-{
-	return uint32_t((uint64_t(p_range) >> 32) & 0xFFFFFFFF);
-}
-
-static RD::HitShaderBindingTableRange _encode_hit_sbt_range(uint32_t p_offset, uint32_t p_count)
-{
-	return RD::HitShaderBindingTableRange((uint64_t(p_count) << 32) | uint64_t(p_offset));
-}
-
 // When true, the command graph will attempt to reorder the rendering commands submitted by the user
 // based on the dependencies detected from the commands automatically. This should improve rendering
 // performance in most scenarios at the cost of some extra CPU overhead.
@@ -30583,598 +30574,6 @@ Vector<uint8_t> RenderingDevice::shader_compile_spirv_from_source(RDC::ShaderSta
 	}
 }
 
-Error RenderingDevice::_acceleration_structure_scratch_buffer_create(
-	AccelerationStructure* p_acceleration_structure)
-{
-	uint64_t scratch_size = data->driver->acceleration_structure_get_scratch_size_bytes(
-		p_acceleration_structure->driver_id);
-
-	if (p_acceleration_structure->scratch_buffer) {
-		uint64_t scratch_buffer_size =
-			data->driver->buffer_get_allocation_size(p_acceleration_structure->scratch_buffer);
-		if (scratch_buffer_size < scratch_size) {
-			Buffer to_dispose = Buffer();
-			to_dispose.driver_id = p_acceleration_structure->scratch_buffer;
-			DEV_ASSERT(scratch_buffer_size <= UINT32_MAX);
-			to_dispose.size = scratch_buffer_size;
-			data->frames[data->frame].buffers_to_dispose_of.push_back(to_dispose);
-			p_acceleration_structure->scratch_buffer = RDD::BufferID();
-		}
-	}
-
-	if (!p_acceleration_structure->scratch_buffer) {
-		p_acceleration_structure->scratch_buffer = data->driver->buffer_create(scratch_size,
-			RDD::BUFFER_USAGE_STORAGE_BIT | RDD::BUFFER_USAGE_DEVICE_ADDRESS_BIT,
-			RDD::MEMORY_ALLOCATION_TYPE_GPU, data->frames_drawn);
-		ERR_FAIL_COND_V(!p_acceleration_structure->scratch_buffer, ERR_CANT_CREATE);
-
-		data->buffer_memory.add(scratch_size);
-	}
-
-	return OK;
-}
-
-void RenderingDevice::_blas_remove_tlas_dependencies(AccelerationStructure* p_blas, RID p_blas_id)
-{
-	for (RID id : p_blas->acceleration_structure_dependencies) {
-		AccelerationStructure* tlas = data->acceleration_structure_owner.get_or_null(id);
-		ERR_FAIL_NULL(tlas);
-		ERR_FAIL_COND(tlas->type != RDC::ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL);
-
-		tlas->invalidated = true;
-		tlas->acceleration_structure_dependencies.erase(p_blas_id);
-	}
-
-	p_blas->acceleration_structure_dependencies.clear();
-}
-
-void RenderingDevice::_tlas_remove_blas_dependencies(AccelerationStructure* p_tlas, RID p_tlas_id)
-{
-	for (RID id : p_tlas->acceleration_structure_dependencies) {
-		AccelerationStructure* blas = data->acceleration_structure_owner.get_or_null(id);
-		ERR_FAIL_NULL(blas);
-		ERR_FAIL_COND(blas->type != RDC::ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL);
-
-		blas->acceleration_structure_dependencies.erase(p_tlas_id);
-	}
-
-	p_tlas->acceleration_structure_dependencies.clear();
-}
-
-RID RenderingDevice::blas_create(Span<AccelerationStructureGeometry> p_geometries, uint32_t p_flags)
-{
-	ERR_FAIL_COND_V_MSG(
-		!has_feature(RDC::SUPPORTS_RAYTRACING_PIPELINE) && !has_feature(RDC::SUPPORTS_RAY_QUERY),
-		RID(),
-		"The current rendering device has neither raytracing pipeline nor ray query support.");
-
-	thread_local LocalVector<RDD::AccelerationStructureGeometry> rdd_geometries;
-	rdd_geometries.resize(p_geometries.size());
-
-	Vector<RDG::ResourceTracker*> draw_trackers;
-	HashSet<RID> untracked_buffers;
-
-	for (uint64_t i = 0; i < p_geometries.size(); i++) {
-		const AccelerationStructureGeometry& rd_geometry = p_geometries[i];
-		if (rd_geometry.index_buffer.is_valid()) {
-			ERR_FAIL_COND_V_MSG((rd_geometry.index_count % 3) != 0, RID(),
-				"An indexed geometry must have an index count that is a multiple of 3.");
-		}
-		else {
-			ERR_FAIL_COND_V_MSG((rd_geometry.vertex_count % 3) != 0, RID(),
-				"A non-indexed geometry must have a vertex count that is a multiple of 3.");
-		}
-
-		RDD::AccelerationStructureGeometry& rdd_geometry = rdd_geometries[i];
-		rdd_geometry = {};
-		rdd_geometry.flags = rd_geometry.flags;
-
-		Buffer* vertex_buffer = data->vertex_buffer_owner.get_or_null(rd_geometry.vertex_buffer);
-		ERR_FAIL_NULL_V(vertex_buffer, RID());
-
-		ERR_FAIL_COND_V_MSG(
-			(rd_geometry.vertex_offset + rd_geometry.vertex_count * rd_geometry.vertex_stride) >
-				vertex_buffer->size,
-			RID(),
-			"The specified vertex offset and count are outside the range of the vertex buffer.");
-		ERR_FAIL_COND_V_MSG(rd_geometry.vertex_format >= RDC::DataFormat::DATA_FORMAT_MAX, RID(),
-			"An invalid vertex format was specified.");
-
-		rdd_geometry.vertex_buffer = vertex_buffer->driver_id;
-		rdd_geometry.vertex_offset = rd_geometry.vertex_offset;
-		rdd_geometry.vertex_stride = rd_geometry.vertex_stride;
-		rdd_geometry.vertex_count = rd_geometry.vertex_count;
-		rdd_geometry.vertex_format = rd_geometry.vertex_format;
-
-		if (vertex_buffer->draw_tracker != nullptr) {
-			draw_trackers.push_back(vertex_buffer->draw_tracker);
-		}
-		else {
-			untracked_buffers.insert(rd_geometry.vertex_buffer);
-		}
-
-		_check_transfer_worker_buffer(vertex_buffer);
-
-		if (rd_geometry.index_buffer.is_valid()) {
-			IndexBuffer* index_buffer =
-				data->index_buffer_owner.get_or_null(rd_geometry.index_buffer);
-			ERR_FAIL_NULL_V(index_buffer, RID());
-
-			uint32_t index_stride =
-				(index_buffer->format == RDC::INDEX_BUFFER_FORMAT_UINT32 ? sizeof(uint32_t)
-																		 : sizeof(uint16_t));
-			ERR_FAIL_COND_V_MSG((rd_geometry.index_offset +
-									rd_geometry.index_count * index_stride) > index_buffer->size,
-				RID(),
-				"The specified index offset and count are outside the range of the index buffer.");
-			ERR_FAIL_COND_V_MSG(index_buffer->max_index >= rd_geometry.vertex_count, RID(),
-				"The index buffer contains an index that is outside the specified vertex range.");
-
-			rdd_geometry.index_buffer = index_buffer->driver_id;
-			rdd_geometry.index_offset = rd_geometry.index_offset;
-			rdd_geometry.index_count = rd_geometry.index_count;
-			rdd_geometry.index_format = index_buffer->format;
-
-			if (index_buffer->draw_tracker != nullptr) {
-				draw_trackers.push_back(index_buffer->draw_tracker);
-			}
-			else {
-				untracked_buffers.insert(rd_geometry.index_buffer);
-			}
-
-			_check_transfer_worker_buffer(index_buffer);
-		}
-	}
-
-	AccelerationStructure acceleration_structure;
-	acceleration_structure.type = RDC::ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
-	acceleration_structure.driver_id = data->driver->blas_create(rdd_geometries, p_flags);
-	ERR_FAIL_COND_V_MSG(!acceleration_structure.driver_id, RID(), "Failed to create BLAS.");
-
-	acceleration_structure.draw_tracker = RDG::resource_tracker_create();
-	acceleration_structure.draw_tracker->acceleration_structure_driver_id =
-		acceleration_structure.driver_id;
-	// Assume we are going to build this acceleration structure
-	acceleration_structure.draw_tracker->usage =
-		RDG::RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE;
-
-	acceleration_structure.draw_trackers = std::move(draw_trackers);
-	acceleration_structure.untracked_buffers = std::move(untracked_buffers);
-
-	RID id = data->acceleration_structure_owner.make_rid(acceleration_structure);
-#ifdef DEV_ENABLED
-	set_resource_name(id, "RID:" + itos(id.get_id()));
-#endif
-
-	for (uint32_t i = 0; i < p_geometries.size(); i++) {
-		const AccelerationStructureGeometry& geometry = p_geometries[i];
-		_add_dependency(id, geometry.vertex_buffer);
-
-		if (geometry.index_buffer.is_valid()) {
-			_add_dependency(id, geometry.index_buffer);
-		}
-	}
-
-	return id;
-}
-
-RID RenderingDevice::tlas_create(uint32_t p_max_instance_count, uint32_t p_flags)
-{
-	ERR_FAIL_COND_V_MSG(
-		!has_feature(RDC::SUPPORTS_RAYTRACING_PIPELINE) && !has_feature(RDC::SUPPORTS_RAY_QUERY),
-		RID(),
-		"The current rendering device has neither raytracing pipeline nor ray query support.");
-
-	AccelerationStructure acceleration_structure;
-	acceleration_structure.type = RDC::ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
-	acceleration_structure.driver_id = data->driver->tlas_create(p_max_instance_count, p_flags);
-	ERR_FAIL_COND_V_MSG(!acceleration_structure.driver_id, RID(), "Failed to create TLAS.");
-
-	acceleration_structure.draw_tracker = RDG::resource_tracker_create();
-	acceleration_structure.draw_tracker->acceleration_structure_driver_id =
-		acceleration_structure.driver_id;
-	// Assume we are going to build this acceleration structure
-	acceleration_structure.draw_tracker->usage =
-		RDG::RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE;
-
-	acceleration_structure.max_instance_count = p_max_instance_count;
-
-	RID id = data->acceleration_structure_owner.make_rid(acceleration_structure);
-#ifdef DEV_ENABLED
-	set_resource_name(id, "RID:" + itos(id.get_id()));
-#endif
-	return id;
-}
-
-Error RenderingDevice::blas_build(RID p_blas)
-{
-	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
-
-	ERR_FAIL_COND_V_MSG(data->draw_list.active, ERR_INVALID_PARAMETER,
-		"Building BLAS is forbidden during creation of a draw list.");
-	ERR_FAIL_COND_V_MSG(data->compute_list.active, ERR_INVALID_PARAMETER,
-		"Building BLAS is forbidden during creation of a compute list.");
-	ERR_FAIL_COND_V_MSG(data->raytracing_list.active, ERR_INVALID_PARAMETER,
-		"Building BLAS is forbidden during creation of a raytracing list.");
-
-	AccelerationStructure* blas = data->acceleration_structure_owner.get_or_null(p_blas);
-	ERR_FAIL_NULL_V_MSG(blas, ERR_INVALID_PARAMETER, "BLAS argument is not valid.");
-
-	Error err = _acceleration_structure_scratch_buffer_create(blas);
-	ERR_FAIL_COND_V(err != OK, err);
-
-	data->draw_graph.add_blas_build(
-		blas->driver_id, blas->scratch_buffer, blas->draw_tracker, blas->draw_trackers);
-
-	blas->invalidated = false;
-	_blas_remove_tlas_dependencies(blas, p_blas);
-
-	return OK;
-}
-
-Error RenderingDevice::tlas_build(RID p_tlas, Span<AccelerationStructureInstance> p_instances)
-{
-	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
-
-	ERR_FAIL_COND_V_MSG(data->draw_list.active, ERR_INVALID_PARAMETER,
-		"Building TLAS is forbidden during creation of a draw list.");
-	ERR_FAIL_COND_V_MSG(data->compute_list.active, ERR_INVALID_PARAMETER,
-		"Building TLAS is forbidden during creation of a compute list.");
-	ERR_FAIL_COND_V_MSG(data->raytracing_list.active, ERR_INVALID_PARAMETER,
-		"Building TLAS is forbidden during creation of a raytracing list.");
-
-	AccelerationStructure* tlas = data->acceleration_structure_owner.get_or_null(p_tlas);
-	ERR_FAIL_NULL_V_MSG(tlas, ERR_INVALID_PARAMETER, "TLAS argument is not valid.");
-	ERR_FAIL_COND_V_MSG(p_instances.size() > tlas->max_instance_count, ERR_INVALID_PARAMETER,
-		"Exceeded the maximum amount of instances allowed in the TLAS.");
-
-	Error err = _acceleration_structure_scratch_buffer_create(tlas);
-	ERR_FAIL_COND_V(err != OK, err);
-
-	uint32_t instance_size =
-		data->driver->api_trait_get(RDD::API_TRAIT_ACCELERATION_STRUCTURE_INSTANCE_SIZE);
-	uint32_t instance_buffer_size = instance_size * tlas->max_instance_count;
-
-	uint32_t instance_buffer_offset = 0;
-	uint32_t instance_buffer_used_size = instance_size * p_instances.size();
-
-	uint32_t instance_buffer_index = UINT32_MAX;
-	for (uint32_t i = 0; i < tlas->instance_buffers.size(); i++) {
-		AccelerationStructure::InstanceBuffer& instance_buffer = tlas->instance_buffers[i];
-
-		if ((data->frames_drawn - instance_buffer.frame_used) >= data->frames.size()) {
-			instance_buffer.frame_used = data->frames_drawn;
-			instance_buffer.used_size = 0;
-		}
-
-		if (data->frames_drawn == instance_buffer.frame_used &&
-			(instance_buffer.used_size + instance_buffer_used_size) <= instance_buffer_size) {
-			instance_buffer_offset = instance_buffer.used_size;
-			instance_buffer.used_size += instance_buffer_used_size;
-			instance_buffer_index = i;
-			break;
-		}
-	}
-
-	if (instance_buffer_index == UINT32_MAX) {
-		RDD::BufferID instance_buffer_driver_id = data->driver->buffer_create(instance_buffer_size,
-			RDD::BUFFER_USAGE_TRANSFER_FROM_BIT | RDD::BUFFER_USAGE_DEVICE_ADDRESS_BIT |
-				RDD::BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT,
-			RDD::MEMORY_ALLOCATION_TYPE_CPU, data->frames_drawn);
-		ERR_FAIL_COND_V(!instance_buffer_driver_id, ERR_CANT_CREATE);
-
-		uint8_t* data_ptr = data->driver->buffer_map(instance_buffer_driver_id);
-		if (unlikely(!data_ptr)) {
-			data->driver->buffer_free(instance_buffer_driver_id);
-			ERR_FAIL_V(ERR_CANT_CREATE);
-		}
-
-		data->buffer_memory.add(instance_buffer_size);
-
-		AccelerationStructure::InstanceBuffer instance_buffer;
-		instance_buffer.driver_id = instance_buffer_driver_id;
-		instance_buffer.frame_used = data->frames_drawn;
-		instance_buffer.used_size = 0;
-		instance_buffer.data_ptr = data_ptr;
-
-		instance_buffer_index = tlas->instance_buffers.size();
-		tlas->instance_buffers.push_back(instance_buffer);
-	}
-
-	AccelerationStructure::InstanceBuffer& instance_buffer =
-		tlas->instance_buffers[instance_buffer_index];
-
-	_tlas_remove_blas_dependencies(tlas, p_tlas);
-
-	thread_local LocalVector<RDG::ResourceTracker*> draw_trackers;
-	draw_trackers.clear();
-
-	for (uint32_t i = 0; i < p_instances.size(); i++) {
-		const AccelerationStructureInstance& rd_instance = p_instances[i];
-
-		RDD::AccelerationStructureInstance rdd_instance;
-		rdd_instance.transform = rd_instance.transform;
-		rdd_instance.id = rd_instance.id;
-		rdd_instance.mask = rd_instance.mask;
-		rdd_instance.hit_sbt_offset = _decode_hit_sbt_range_offset(rd_instance.hit_sbt_range);
-		rdd_instance.flags = rd_instance.flags;
-
-		if (rd_instance.blas.is_valid()) {
-			ERR_FAIL_COND_V_MSG(!rd_instance.hit_sbt_range, ERR_INVALID_PARAMETER,
-				"Instance " + itos(i) + " has an invalid hit shader binding table range.");
-
-			AccelerationStructure* blas =
-				data->acceleration_structure_owner.get_or_null(rd_instance.blas);
-			ERR_FAIL_NULL_V(blas, ERR_INVALID_PARAMETER);
-			ERR_FAIL_COND_V(
-				blas->type != RDC::ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL, ERR_INVALID_PARAMETER);
-			ERR_FAIL_COND_V_MSG(blas->invalidated, ERR_INVALID_PARAMETER,
-				"BLAS either has not been built yet, or has been invalidated by an operation and "
-				"needs to be rebuilt.");
-			rdd_instance.blas = blas->driver_id;
-
-			if (!tlas->acceleration_structure_dependencies.has(rd_instance.blas)) {
-				tlas->acceleration_structure_dependencies.insert(rd_instance.blas);
-				blas->acceleration_structure_dependencies.insert(p_tlas);
-
-				if (blas->draw_tracker != nullptr) {
-					draw_trackers.push_back(blas->draw_tracker);
-				}
-			}
-		}
-
-		data->driver->acceleration_structure_instance_write(
-			instance_buffer.data_ptr + instance_buffer_offset + (instance_size * i), rdd_instance);
-	}
-
-	data->draw_graph.add_tlas_build(tlas->driver_id, tlas->scratch_buffer,
-		instance_buffer.driver_id, instance_buffer_offset, p_instances.size(), tlas->draw_tracker,
-		draw_trackers);
-
-	tlas->invalidated = false;
-
-	return OK;
-}
-
-RDD::BufferID RenderingDevice::_hit_sbt_buffer_create(uint32_t p_buffer_size)
-{
-	RDD::BufferID buffer = data->driver->buffer_create(p_buffer_size,
-		RDD::BUFFER_USAGE_TRANSFER_TO_BIT | RDD::BUFFER_USAGE_DEVICE_ADDRESS_BIT |
-			RDD::BUFFER_USAGE_SHADER_BINDING_TABLE_BIT,
-		RDD::MEMORY_ALLOCATION_TYPE_GPU, data->frames_drawn);
-	if (buffer) {
-		data->buffer_memory.add(p_buffer_size);
-	}
-
-	return buffer;
-}
-
-void RenderingDevice::_hit_sbt_add_dirty_range(
-	HitShaderBindingTable* p_hit_sbt, uint32_t p_offset, uint32_t p_count)
-{
-	p_hit_sbt->first_dirty_index = MIN(p_hit_sbt->first_dirty_index, p_offset);
-	p_hit_sbt->last_dirty_index = MAX(p_hit_sbt->last_dirty_index, p_offset + p_count);
-}
-
-RID RenderingDevice::hit_sbt_create(
-	RID p_raytracing_pipeline, uint32_t p_initial_hit_group_capacity)
-{
-	ERR_FAIL_COND_V_MSG(
-		!has_feature(RDC::SUPPORTS_RAYTRACING_PIPELINE) && !has_feature(RDC::SUPPORTS_RAY_QUERY),
-		RID(),
-		"The current rendering device has neither raytracing pipeline nor ray query support.");
-
-	RaytracingPipeline* raytracing_pipeline =
-		data->raytracing_pipeline_owner.get_or_null(p_raytracing_pipeline);
-	ERR_FAIL_NULL_V(raytracing_pipeline, RID());
-	ERR_FAIL_COND_V(p_initial_hit_group_capacity == 0, RID());
-
-	uint32_t shader_group_size =
-		data->driver->api_trait_get(RDD::API_TRAIT_SHADER_GROUP_HANDLE_SIZE);
-
-	HitShaderBindingTable hit_sbt;
-	hit_sbt.size = p_initial_hit_group_capacity * shader_group_size;
-	hit_sbt.driver_id = _hit_sbt_buffer_create(hit_sbt.size);
-	ERR_FAIL_COND_V(!hit_sbt.driver_id, RID());
-
-	hit_sbt.draw_tracker = RDG::resource_tracker_create();
-	hit_sbt.draw_tracker->buffer_driver_id = hit_sbt.driver_id;
-
-	hit_sbt.raytracing_pipeline_id = p_raytracing_pipeline;
-	hit_sbt.raytracing_pipeline = raytracing_pipeline->driver_id;
-	hit_sbt.index_offset =
-		raytracing_pipeline->raygen_shader_count + raytracing_pipeline->miss_shader_count;
-	hit_sbt.raytracing_pipeline_hit_group_count = raytracing_pipeline->hit_group_count;
-	hit_sbt.hit_group_indices.resize_initialized(p_initial_hit_group_capacity);
-
-	RID id = data->hit_sbt_owner.make_rid(hit_sbt);
-#ifdef DEV_ENABLED
-	set_resource_name(id, "RID:" + itos(id.get_id()));
-#endif
-	_add_dependency(id, p_raytracing_pipeline);
-
-	return id;
-}
-
-Error RenderingDevice::hit_sbt_set_pipeline(RID p_hit_sbt, RID p_raytracing_pipeline)
-{
-	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
-
-	HitShaderBindingTable* hit_sbt = data->hit_sbt_owner.get_or_null(p_hit_sbt);
-	ERR_FAIL_NULL_V(hit_sbt, ERR_INVALID_PARAMETER);
-
-	if (hit_sbt->raytracing_pipeline_id != p_raytracing_pipeline) {
-		RaytracingPipeline* raytracing_pipeline =
-			data->raytracing_pipeline_owner.get_or_null(p_raytracing_pipeline);
-		ERR_FAIL_NULL_V(raytracing_pipeline, ERR_INVALID_PARAMETER);
-		ERR_FAIL_COND_V_MSG(
-			raytracing_pipeline->hit_group_count < hit_sbt->raytracing_pipeline_hit_group_count,
-			ERR_INVALID_PARAMETER, "The new pipeline must be a superset of the existing pipeline.");
-
-		_remove_dependency(p_hit_sbt, hit_sbt->raytracing_pipeline_id);
-
-		hit_sbt->raytracing_pipeline_id = p_raytracing_pipeline;
-		hit_sbt->raytracing_pipeline = raytracing_pipeline->driver_id;
-		hit_sbt->index_offset =
-			raytracing_pipeline->raygen_shader_count + raytracing_pipeline->miss_shader_count;
-		hit_sbt->raytracing_pipeline_hit_group_count = raytracing_pipeline->hit_group_count;
-
-		_add_dependency(p_hit_sbt, p_raytracing_pipeline);
-
-		_hit_sbt_add_dirty_range(hit_sbt, 0, hit_sbt->used_hit_group_count);
-	}
-
-	return OK;
-}
-
-RD::HitShaderBindingTableRange RenderingDevice::hit_sbt_range_alloc(
-	RID p_hit_sbt, uint32_t p_hit_group_count)
-{
-	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
-
-	HitShaderBindingTable* hit_sbt = data->hit_sbt_owner.get_or_null(p_hit_sbt);
-	ERR_FAIL_NULL_V(hit_sbt, RD::HitShaderBindingTableRange());
-	ERR_FAIL_COND_V(p_hit_group_count == 0, RD::HitShaderBindingTableRange());
-
-	uint32_t offset;
-
-	HitShaderBindingTable::FreeList::Element* free_list_elem =
-		hit_sbt->free_list.lower_bound(p_hit_group_count);
-	if (free_list_elem) {
-		uint32_t free_count = free_list_elem->key();
-		RBSet<uint32_t>& free_offsets = free_list_elem->value();
-		RBSet<uint32_t>::Element* free_offset_elem = free_offsets.front();
-		DEV_ASSERT(free_offset_elem);
-
-		offset = free_offset_elem->get();
-
-		free_offsets.erase(free_offset_elem);
-		if (free_offsets.is_empty()) {
-			hit_sbt->free_list.erase(free_list_elem);
-		}
-		hit_sbt->reverse_free_list.erase(offset);
-
-		uint32_t remaining = free_count - p_hit_group_count;
-		if (remaining > 0) {
-			uint32_t new_offset = offset + p_hit_group_count;
-			hit_sbt->free_list[remaining].insert(new_offset);
-			hit_sbt->reverse_free_list[new_offset] = remaining;
-		}
-	}
-	else {
-		offset = hit_sbt->used_hit_group_count;
-		hit_sbt->used_hit_group_count += p_hit_group_count;
-
-		if (hit_sbt->hit_group_indices.size() < hit_sbt->used_hit_group_count) {
-			hit_sbt->hit_group_indices.resize_initialized(
-				MAX(hit_sbt->hit_group_indices.size() * 2, hit_sbt->used_hit_group_count));
-		}
-	}
-
-	_hit_sbt_add_dirty_range(hit_sbt, offset, p_hit_group_count);
-
-	return _encode_hit_sbt_range(offset, p_hit_group_count);
-}
-
-Error RenderingDevice::hit_sbt_range_free(RID p_hit_sbt, HitShaderBindingTableRange p_range)
-{
-	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
-
-	HitShaderBindingTable* hit_sbt = data->hit_sbt_owner.get_or_null(p_hit_sbt);
-	ERR_FAIL_NULL_V(hit_sbt, ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V(!p_range, ERR_INVALID_PARAMETER);
-
-	uint32_t offset = _decode_hit_sbt_range_offset(p_range);
-	uint32_t count = _decode_hit_sbt_range_count(p_range);
-
-	ERR_FAIL_COND_V((offset + count) > hit_sbt->used_hit_group_count, ERR_INVALID_PARAMETER);
-
-	HitShaderBindingTable::ReverseFreeList::Element* next_reverse_free_list_elem =
-		hit_sbt->reverse_free_list.lower_bound(offset);
-	if (next_reverse_free_list_elem) {
-		HitShaderBindingTable::ReverseFreeList::Element* prev_reverse_free_list_elem =
-			next_reverse_free_list_elem->prev();
-		if (prev_reverse_free_list_elem) {
-			uint32_t prev_free_offset = prev_reverse_free_list_elem->key();
-			uint32_t prev_free_count = prev_reverse_free_list_elem->value();
-
-			if ((prev_free_offset + prev_free_count) == offset) {
-				offset = prev_free_offset;
-				count += prev_free_count;
-
-				HitShaderBindingTable::FreeList::Element* prev_free_list_elem =
-					hit_sbt->free_list.find(prev_free_count);
-				DEV_ASSERT(prev_free_list_elem);
-
-				prev_free_list_elem->value().erase(prev_free_offset);
-				if (prev_free_list_elem->value().is_empty()) {
-					hit_sbt->free_list.erase(prev_free_list_elem);
-				}
-
-				hit_sbt->reverse_free_list.erase(prev_reverse_free_list_elem);
-			}
-		}
-
-		uint32_t next_free_offset = next_reverse_free_list_elem->key();
-		uint32_t next_free_count = next_reverse_free_list_elem->value();
-
-		if ((offset + count) == next_free_offset) {
-			count += next_free_count;
-
-			HitShaderBindingTable::FreeList::Element* next_free_list_elem =
-				hit_sbt->free_list.find(next_free_count);
-			DEV_ASSERT(next_free_list_elem);
-
-			next_free_list_elem->value().erase(next_free_offset);
-			if (next_free_list_elem->value().is_empty()) {
-				hit_sbt->free_list.erase(next_free_list_elem);
-			}
-
-			hit_sbt->reverse_free_list.erase(next_reverse_free_list_elem);
-		}
-	}
-
-	if ((offset + count) == hit_sbt->used_hit_group_count) {
-		hit_sbt->used_hit_group_count = offset;
-	}
-	else {
-		hit_sbt->free_list[count].insert(offset);
-		hit_sbt->reverse_free_list[offset] = count;
-	}
-
-	return OK;
-}
-
-Error RenderingDevice::hit_sbt_range_update(RID p_hit_sbt, HitShaderBindingTableRange p_range,
-	uint32_t p_offset, Span<uint32_t> p_hit_group_indices)
-{
-	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
-
-	HitShaderBindingTable* hit_sbt = data->hit_sbt_owner.get_or_null(p_hit_sbt);
-	ERR_FAIL_NULL_V(hit_sbt, ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V(!p_range, ERR_INVALID_PARAMETER);
-
-	uint32_t offset = _decode_hit_sbt_range_offset(p_range);
-	uint32_t count = _decode_hit_sbt_range_count(p_range);
-
-	ERR_FAIL_COND_V((offset + count) > hit_sbt->used_hit_group_count, ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V((p_offset + p_hit_group_indices.size()) > count, ERR_INVALID_PARAMETER);
-
-#ifdef DEBUG_ENABLED
-	for (uint32_t i = 0; i < p_hit_group_indices.size(); i++) {
-		ERR_FAIL_COND_V(p_hit_group_indices[i] >= hit_sbt->raytracing_pipeline_hit_group_count,
-			ERR_INVALID_PARAMETER);
-	}
-#endif
-
-	memcpy(hit_sbt->hit_group_indices.ptrw() + (offset + p_offset), p_hit_group_indices.ptr(),
-		sizeof(uint32_t) * p_hit_group_indices.size());
-
-	_hit_sbt_add_dirty_range(hit_sbt, offset + p_offset, p_hit_group_indices.size());
-
-	return OK;
-}
-
 RenderingDevice::Buffer* RenderingDevice::_get_buffer_from_owner(RID p_buffer)
 {
 	Buffer* buffer = nullptr;
@@ -31233,16 +30632,16 @@ Error RenderingDevice::_insert_staging_block(StagingBuffers& p_staging_buffers)
 {
 	StagingBufferBlock block;
 
-	block.driver_id = data->driver->buffer_create(p_staging_buffers.block_size,
+	block.first.first = data->driver->buffer_create(p_staging_buffers.block_size,
 		p_staging_buffers.usage_bits, RDD::MEMORY_ALLOCATION_TYPE_CPU, data->frames_drawn);
-	ERR_FAIL_COND_V(!block.driver_id, ERR_CANT_CREATE);
+	ERR_FAIL_COND_V(!block.first.first, ERR_CANT_CREATE);
 
-	block.frame_used = 0;
-	block.fill_amount = 0;
-	block.data_ptr = data->driver->buffer_map(block.driver_id);
+	block.second.first = 0;
+	block.second.second = 0;
+	block.first.second = data->driver->buffer_map(block.first.first);
 
-	if (block.data_ptr == nullptr) {
-		data->driver->buffer_free(block.driver_id);
+	if (block.first.second == nullptr) {
+		data->driver->buffer_free(block.first.first);
 		return ERR_CANT_CREATE;
 	}
 
@@ -31263,10 +30662,10 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 		r_alloc_offset = 0;
 
 		// See if we can use current block.
-		if (p_staging_buffers.blocks[p_staging_buffers.current].frame_used == data->frames_drawn) {
+		if (p_staging_buffers.blocks[p_staging_buffers.current].second.first == data->frames_drawn) {
 			// We used this block this frame, let's see if there is still room.
 
-			uint32_t write_from = p_staging_buffers.blocks[p_staging_buffers.current].fill_amount;
+			uint32_t write_from = p_staging_buffers.blocks[p_staging_buffers.current].second.second;
 
 			{
 				uint32_t align_remainder = write_from % p_required_align;
@@ -31297,7 +30696,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 
 				// Before doing anything, though, let's check that we didn't manage to fill all
 				// blocks. Possible in a single frame.
-				if (p_staging_buffers.blocks[p_staging_buffers.current].frame_used ==
+				if (p_staging_buffers.blocks[p_staging_buffers.current].second.first ==
 					data->frames_drawn) {
 					// Guess we did.. ok, let's see if we can insert a new block.
 					if ((uint64_t)p_staging_buffers.blocks.size() * p_staging_buffers.block_size <
@@ -31308,7 +30707,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 							return err;
 						}
 						// Claim for this frame.
-						p_staging_buffers.blocks.write[p_staging_buffers.current].frame_used =
+						p_staging_buffers.blocks.write[p_staging_buffers.current].second.first =
 							data->frames_drawn;
 					}
 					else {
@@ -31328,12 +30727,12 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 			}
 
 		}
-		else if (p_staging_buffers.blocks[p_staging_buffers.current].frame_used <=
+		else if (p_staging_buffers.blocks[p_staging_buffers.current].second.first <=
 				   data->frames_drawn - data->frames.size()) {
 			// This is an old block, which was already processed, let's reuse.
-			p_staging_buffers.blocks.write[p_staging_buffers.current].frame_used =
+			p_staging_buffers.blocks.write[p_staging_buffers.current].second.first =
 				data->frames_drawn;
-			p_staging_buffers.blocks.write[p_staging_buffers.current].fill_amount = 0;
+			p_staging_buffers.blocks.write[p_staging_buffers.current].second.second = 0;
 		}
 		else {
 			// This block may still be in use, let's not touch it unless we have to, so.. can we
@@ -31347,7 +30746,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 					return err;
 				}
 				// Claim for this frame.
-				p_staging_buffers.blocks.write[p_staging_buffers.current].frame_used =
+				p_staging_buffers.blocks.write[p_staging_buffers.current].second.first =
 					data->frames_drawn;
 			}
 			else {
@@ -31376,13 +30775,13 @@ void RenderingDevice::_staging_buffer_execute_required_action(
 	switch (p_required_action) {
 	case STAGING_REQUIRED_ACTION_FLUSH_AND_STALL_ALL: {
 		_flush_and_stall_for_all_frames();
-		p_staging_buffers.blocks.write[p_staging_buffers.current].frame_used = data->frames_drawn;
-		p_staging_buffers.blocks.write[p_staging_buffers.current].fill_amount = 0;
+		p_staging_buffers.blocks.write[p_staging_buffers.current].second.first = data->frames_drawn;
+		p_staging_buffers.blocks.write[p_staging_buffers.current].second.second = 0;
 	} break;
 	case STAGING_REQUIRED_ACTION_STALL_PREVIOUS: {
 		_stall_for_previous_frames();
-		p_staging_buffers.blocks.write[p_staging_buffers.current].frame_used = data->frames_drawn;
-		p_staging_buffers.blocks.write[p_staging_buffers.current].fill_amount = 0;
+		p_staging_buffers.blocks.write[p_staging_buffers.current].second.first = data->frames_drawn;
+		p_staging_buffers.blocks.write[p_staging_buffers.current].second.second = 0;
 	} break;
 	case STAGING_REQUIRED_ACTION_NONE: {
 		// Do nothing.
@@ -31443,7 +30842,7 @@ Error RenderingDevice::_buffer_update(
 
 		_staging_buffer_execute_required_action(data->upload_staging_buffers, required_action);
 
-		memcpy(data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].data_ptr +
+		memcpy(data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].first.second +
 				   block_write_offset,
 			src_data + submit_from, block_write_amount);
 
@@ -31453,11 +30852,10 @@ Error RenderingDevice::_buffer_update(
 		region.size = block_write_amount;
 
 		RDG::RecordedBufferCopy buffer_copy(
-			data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].driver_id, region);
+			data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].first.first, region);
 		command_buffer_copies_vector.push_back(buffer_copy);
 
-		data->upload_staging_buffers.blocks.write[data->upload_staging_buffers.current]
-			.fill_amount = block_write_offset + block_write_amount;
+		data->upload_staging_buffers.blocks.write[data->upload_staging_buffers.current].second.second = block_write_offset + block_write_amount;
 
 		to_submit -= block_write_amount;
 		submit_from += block_write_amount;
@@ -31486,8 +30884,6 @@ Error RenderingDevice::buffer_update(
 		"Updating buffers is forbidden during creation of a draw list.");
 	ERR_FAIL_COND_V_MSG(data->compute_list.active && !p_skip_check, ERR_INVALID_PARAMETER,
 		"Updating buffers is forbidden during creation of a compute list.");
-	ERR_FAIL_COND_V_MSG(data->raytracing_list.active && !p_skip_check, ERR_INVALID_PARAMETER,
-		"Updating buffers is forbidden during creation of a raytracing list.");
 
 	Buffer* buffer = _get_buffer_from_owner(p_buffer);
 	ERR_FAIL_NULL_V_MSG(
@@ -31508,8 +30904,6 @@ Error RenderingDevice::buffer_copy(RID p_src_buffer, RID p_dst_buffer, uint32_t 
 		"Copying buffers is forbidden during creation of a draw list.");
 	ERR_FAIL_COND_V_MSG(data->compute_list.active, ERR_INVALID_PARAMETER,
 		"Copying buffers is forbidden during creation of a compute list.");
-	ERR_FAIL_COND_V_MSG(data->raytracing_list.active, ERR_INVALID_PARAMETER,
-		"Copying buffers is forbidden during creation of a raytracing list.");
 
 	Buffer* src_buffer = _get_buffer_from_owner(p_src_buffer);
 	if (!src_buffer) {
@@ -31558,8 +30952,6 @@ Error RenderingDevice::driver_callback_add(
 		"Driver callback is forbidden during creation of a draw list.");
 	ERR_FAIL_COND_V_MSG(data->compute_list.active, ERR_INVALID_PARAMETER,
 		"Driver callback is forbidden during creation of a compute list.");
-	ERR_FAIL_COND_V_MSG(data->raytracing_list.active, ERR_INVALID_PARAMETER,
-		"Driver callback is forbidden during creation of a raytracing list.");
 
 	thread_local LocalVector<RDG::ResourceTracker*> trackers;
 	thread_local LocalVector<RDG::ResourceUsage> usages;
@@ -31765,8 +31157,6 @@ Error RenderingDevice::buffer_clear(RID p_buffer, uint32_t p_offset, uint32_t p_
 		"Updating buffers in is forbidden during creation of a draw list.");
 	ERR_FAIL_COND_V_MSG(data->compute_list.active, ERR_INVALID_PARAMETER,
 		"Updating buffers is forbidden during creation of a compute list.");
-	ERR_FAIL_COND_V_MSG(data->raytracing_list.active, ERR_INVALID_PARAMETER,
-		"Updating buffers is forbidden during creation of a raytracing list.");
 
 	Buffer* buffer = _get_buffer_from_owner(p_buffer);
 	if (!buffer) {
@@ -34451,11 +33841,6 @@ bool RenderingDevice::compute_pipeline_is_valid(RID p_pipeline)
 	return data->compute_pipeline_owner.owns(p_pipeline);
 }
 
-bool RenderingDevice::raytracing_pipeline_is_valid(RID p_pipeline)
-{
-	return data->raytracing_pipeline_owner.owns(p_pipeline);
-}
-
 uint32_t RenderingDevice::_get_swap_chain_desired_count()
 {
 	return MAX(2U, uint32_t(GLOBAL_GET_CACHED(
@@ -34570,8 +33955,6 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin_for_screen(
 		"Only one draw list can be active at the same time.");
 	ERR_FAIL_COND_V_MSG(data->compute_list.active, RDC::INVALID_ID,
 		"Only one draw/compute list can be active at the same time.");
-	ERR_FAIL_COND_V_MSG(data->raytracing_list.active, RDC::INVALID_ID,
-		"Only one draw/raytracing list can be active at the same time.");
 
 	RenderingContextDriver::SurfaceID surface = data->context->surface_get_from_window(p_screen);
 	HashMap<DisplayServerEnums::WindowID, RDD::SwapChainID>::ConstIterator sc_it =
@@ -35043,118 +34426,12 @@ uint32_t RenderingDevice::draw_list_get_current_pass()
 	return data->draw_list_current_subpass;
 }
 
-RenderingDevice::RaytracingListID RenderingDevice::raytracing_list_begin()
-{
-	ERR_RENDER_THREAD_GUARD_V(RDC::INVALID_ID);
-
-	ERR_FAIL_COND_V_MSG(!has_feature(RDC::SUPPORTS_RAYTRACING_PIPELINE), RDC::INVALID_ID,
-		"The current rendering device has no raytracing pipeline support.");
-
-	ERR_FAIL_COND_V_MSG(data->draw_list.active, RDC::INVALID_ID,
-		"Only one draw/raytracing list can be active at the same time.");
-	ERR_FAIL_COND_V_MSG(data->compute_list.active, RDC::INVALID_ID,
-		"Only one compute/raytracing list can be active at the same time.");
-	ERR_FAIL_COND_V_MSG(data->raytracing_list.active, RDC::INVALID_ID,
-		"Only one raytracing list can be active at the same time.");
-
-	data->raytracing_list.active = true;
-
-	data->draw_graph.add_raytracing_list_begin();
-
-	return ID_TYPE_RAYTRACING_LIST;
-}
-
-void RenderingDevice::raytracing_list_bind_uniform_set(
-	RaytracingListID p_list, RID p_uniform_set, uint32_t p_index)
-{
-	ERR_RENDER_THREAD_GUARD();
-
-	ERR_FAIL_COND(p_list != ID_TYPE_RAYTRACING_LIST);
-	ERR_FAIL_COND(!data->raytracing_list.active);
-
-#ifdef DEBUG_ENABLED
-	ERR_FAIL_COND_MSG(p_index >= data->driver->limit_get(RDC::LIMIT_MAX_BOUND_UNIFORM_SETS) ||
-						  p_index >= MAX_UNIFORM_SETS,
-		"Attempting to bind a descriptor set (" + itos(p_index) +
-			") greater than what the hardware supports (" +
-			itos(data->driver->limit_get(RDC::LIMIT_MAX_BOUND_UNIFORM_SETS)) + ").");
-#endif
-
-	UniformSet* uniform_set = data->uniform_set_owner.get_or_null(p_uniform_set);
-	ERR_FAIL_NULL(uniform_set);
-
-#ifdef DEBUG_ENABLED
-	// Validate the acceleration structures.
-	for (RID acceleration_structure_id : uniform_set->acceleration_structures) {
-		AccelerationStructure* acceleration_structure =
-			data->acceleration_structure_owner.get_or_null(acceleration_structure_id);
-		ERR_FAIL_NULL(acceleration_structure);
-		ERR_FAIL_COND_MSG(acceleration_structure->invalidated,
-			"Acceleration structure either has not been built yet, or has been invalidated by an "
-			"operation and needs to be rebuilt.");
-	}
-#endif
-
-	if (p_index > data->raytracing_list.st_set_count) {
-		data->raytracing_list.st_set_count = p_index;
-	}
-
-	data->raytracing_list.st_sets[p_index].uniform_set_driver_id =
-		uniform_set->driver_id;								 // Update set pointer.
-	data->raytracing_list.st_sets[p_index].bound = false; // Needs rebind.
-	data->raytracing_list.st_sets[p_index].uniform_set_format = uniform_set->format;
-	data->raytracing_list.st_sets[p_index].uniform_set = p_uniform_set;
-}
-
-void RenderingDevice::raytracing_list_set_push_constant(
-	RaytracingListID p_list, const void* p_data, uint32_t p_data_size)
-{
-	ERR_RENDER_THREAD_GUARD();
-
-	ERR_FAIL_COND(p_list != ID_TYPE_RAYTRACING_LIST);
-	ERR_FAIL_COND(!data->raytracing_list.active);
-
-	ERR_FAIL_COND_MSG(p_data_size > MAX_PUSH_CONSTANT_SIZE,
-		"Push constants can't be bigger than 128 bytes to maintain compatibility.");
-
-#ifdef DEBUG_ENABLED
-	ERR_FAIL_COND_MSG(p_data_size != data->raytracing_list.val_pipeline_push_constant_size,
-		"This raytracing pipeline requires (" +
-			itos(data->raytracing_list.val_pipeline_push_constant_size) +
-			") bytes of push constant data, supplied: (" + itos(p_data_size) + ")");
-#endif
-
-	data->draw_graph.add_raytracing_list_set_push_constant(
-		data->raytracing_list.st_layout_defining_shader_driver_id, p_data, p_data_size);
-
-	// Store it in the state in case we need to restart the raytracing list.
-	memcpy(data->raytracing_list.st_push_constant_data, p_data, p_data_size);
-	data->raytracing_list.st_push_constant_size = p_data_size;
-
-#ifdef DEBUG_ENABLED
-	data->raytracing_list.val_pipeline_push_constant_supplied = true;
-#endif
-}
-
-void RenderingDevice::raytracing_list_end()
-{
-	ERR_RENDER_THREAD_GUARD();
-
-	ERR_FAIL_COND(!data->raytracing_list.active);
-
-	data->draw_graph.add_raytracing_list_end();
-
-	data->raytracing_list = CommandListState();
-}
-
 RenderingDevice::ComputeListID RenderingDevice::compute_list_begin()
 {
 	ERR_RENDER_THREAD_GUARD_V(RDC::INVALID_ID);
 
 	ERR_FAIL_COND_V_MSG(data->compute_list.active, RDC::INVALID_ID,
 		"Only one compute list can be active at the same time.");
-	ERR_FAIL_COND_V_MSG(data->raytracing_list.active, RDC::INVALID_ID,
-		"Only one raytracing list can be active at the same time.");
 
 	data->compute_list.active = true;
 
@@ -36033,22 +35310,6 @@ bool RenderingDevice::_uniform_set_make_mutable(
 	}
 }
 
-bool RenderingDevice::_acceleration_structure_make_mutable(
-	AccelerationStructure* p_acceleration_structure, RID p_resource_id,
-	RDG::ResourceTracker* p_resource_tracker)
-{
-	if (!p_acceleration_structure->untracked_buffers.has(p_resource_id)) {
-		// Acceleration structure thinks the buffer is already tracked or does not use it.
-		return false;
-	}
-	else {
-		// Acceleration structure is aware of the buffer but it isn't being tracked.
-		p_acceleration_structure->draw_trackers.push_back(p_resource_tracker);
-		p_acceleration_structure->untracked_buffers.erase(p_resource_id);
-		return true;
-	}
-}
-
 bool RenderingDevice::_dependency_make_mutable(
 	RID p_id, RID p_resource_id, RDG::ResourceTracker* p_resource_tracker)
 {
@@ -36067,12 +35328,6 @@ bool RenderingDevice::_dependency_make_mutable(
 	else if (data->uniform_set_owner.owns(p_id)) {
 		UniformSet* uniform_set = data->uniform_set_owner.get_or_null(p_id);
 		return _uniform_set_make_mutable(uniform_set, p_resource_id, p_resource_tracker);
-	}
-	else if (data->acceleration_structure_owner.owns(p_id)) {
-		AccelerationStructure* acceleration_structure =
-			data->acceleration_structure_owner.get_or_null(p_id);
-		return _acceleration_structure_make_mutable(
-			acceleration_structure, p_resource_id, p_resource_tracker);
 	}
 	else {
 		DEV_ASSERT(false && "Unknown resource type to make mutable.");
@@ -36237,31 +35492,6 @@ void RenderingDevice::_free_internal(RID p_id)
 		data->frames[data->frame].compute_pipelines_to_dispose_of.push_back(*pipeline);
 		data->compute_pipeline_owner.free(p_id);
 	}
-	else if (data->acceleration_structure_owner.owns(p_id)) {
-		AccelerationStructure* acceleration_structure =
-			data->acceleration_structure_owner.get_or_null(p_id);
-		if (acceleration_structure->type == RDC::ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL) {
-			_blas_remove_tlas_dependencies(acceleration_structure, p_id);
-		}
-		else if (acceleration_structure->type == RDC::ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL) {
-			_tlas_remove_blas_dependencies(acceleration_structure, p_id);
-		}
-		RDG::resource_tracker_free(acceleration_structure->draw_tracker);
-		data->frames[data->frame].acceleration_structures_to_dispose_of.push_back(
-			*acceleration_structure);
-		data->acceleration_structure_owner.free(p_id);
-	}
-	else if (data->raytracing_pipeline_owner.owns(p_id)) {
-		RaytracingPipeline* pipeline = data->raytracing_pipeline_owner.get_or_null(p_id);
-		data->frames[data->frame].raytracing_pipelines_to_dispose_of.push_back(*pipeline);
-		data->raytracing_pipeline_owner.free(p_id);
-	}
-	else if (data->hit_sbt_owner.owns(p_id)) {
-		HitShaderBindingTable* hit_sbt = data->hit_sbt_owner.get_or_null(p_id);
-		RDG::resource_tracker_free(hit_sbt->draw_tracker);
-		data->frames[data->frame].buffers_to_dispose_of.push_back(*hit_sbt);
-		data->hit_sbt_owner.free(p_id);
-	}
 	else {
 #ifdef DEV_ENABLED
 		ERR_PRINT("Attempted to free invalid ID: " + itos(p_id.get_id()) + " " + resource_name);
@@ -36327,21 +35557,6 @@ void RenderingDevice::set_resource_name(RID p_id, const String& p_name)
 	else if (data->compute_pipeline_owner.owns(p_id)) {
 		ComputePipeline* pipeline = data->compute_pipeline_owner.get_or_null(p_id);
 		data->driver->set_object_name(RDD::OBJECT_TYPE_PIPELINE, pipeline->driver_id, p_name);
-	}
-	else if (data->acceleration_structure_owner.owns(p_id)) {
-		AccelerationStructure* acceleration_structure =
-			data->acceleration_structure_owner.get_or_null(p_id);
-		data->driver->set_object_name(
-			RDD::OBJECT_TYPE_ACCELERATION_STRUCTURE, acceleration_structure->driver_id, p_name);
-	}
-	else if (data->raytracing_pipeline_owner.owns(p_id)) {
-		RaytracingPipeline* pipeline = data->raytracing_pipeline_owner.get_or_null(p_id);
-		data->driver->set_object_name(
-			RDD::OBJECT_TYPE_RAYTRACING_PIPELINE, pipeline->driver_id, p_name);
-	}
-	else if (data->hit_sbt_owner.owns(p_id)) {
-		HitShaderBindingTable* hit_sbt = data->hit_sbt_owner.get_or_null(p_id);
-		data->driver->set_object_name(RDD::OBJECT_TYPE_BUFFER, hit_sbt->driver_id, p_name);
 	}
 	else {
 		ERR_PRINT("Attempted to name invalid ID: " + itos(p_id.get_id()));
@@ -36444,48 +35659,6 @@ void RenderingDevice::_free_pending_resources(int p_frame)
 		data->driver->pipeline_free(pipeline->driver_id);
 
 		data->frames[p_frame].compute_pipelines_to_dispose_of.pop_front();
-	}
-
-	while (data->frames[p_frame].raytracing_pipelines_to_dispose_of.front()) {
-		RaytracingPipeline* pipeline =
-			&data->frames[p_frame].raytracing_pipelines_to_dispose_of.front()->get();
-
-		data->driver->buffer_free(pipeline->sbt_buffer.driver_id);
-		data->buffer_memory.sub(pipeline->sbt_buffer.size);
-
-		data->driver->raytracing_pipeline_free(pipeline->driver_id);
-
-		data->frames[p_frame].raytracing_pipelines_to_dispose_of.pop_front();
-	}
-
-	// Acceleration structures.
-	while (data->frames[p_frame].acceleration_structures_to_dispose_of.front()) {
-		AccelerationStructure& acceleration_structure =
-			data->frames[p_frame].acceleration_structures_to_dispose_of.front()->get();
-
-		data->driver->acceleration_structure_free(acceleration_structure.driver_id);
-
-		if (acceleration_structure.scratch_buffer) {
-			data->buffer_memory.sub(
-				data->driver->buffer_get_allocation_size(acceleration_structure.scratch_buffer));
-			data->driver->buffer_free(acceleration_structure.scratch_buffer);
-		}
-
-		if (!acceleration_structure.instance_buffers.is_empty()) {
-			uint32_t instance_buffer_size =
-				data->driver->api_trait_get(RDD::API_TRAIT_ACCELERATION_STRUCTURE_INSTANCE_SIZE) *
-				acceleration_structure.max_instance_count;
-			for (AccelerationStructure::InstanceBuffer& instance_buffer :
-				acceleration_structure.instance_buffers) {
-				data->driver->buffer_unmap(instance_buffer.driver_id);
-				data->driver->buffer_free(instance_buffer.driver_id);
-			}
-
-			data->buffer_memory.sub(
-				instance_buffer_size * acceleration_structure.instance_buffers.size());
-		}
-
-		data->frames[p_frame].acceleration_structures_to_dispose_of.pop_front();
 	}
 
 	// Uniform sets.
@@ -36718,10 +35891,6 @@ void RenderingDevice::capture_timestamp(const String& p_name)
 			p_name);
 	ERR_FAIL_COND_MSG(data->compute_list.active && data->compute_list.st_dispatch_count > 0,
 		"Capturing timestamps during compute list creation is not allowed. Offending timestamp "
-		"was: " +
-			p_name);
-	ERR_FAIL_COND_MSG(data->raytracing_list.active && data->raytracing_list.st_trace_count > 0,
-		"Capturing timestamps during raytracing list creation is not allowed. Offending timestamp "
 		"was: " +
 			p_name);
 	ERR_FAIL_COND_MSG(
@@ -37216,8 +36385,6 @@ Error RenderingDevice::texture_update(
 		"Updating textures is forbidden during creation of a draw list.");
 	ERR_FAIL_COND_V_MSG(data->compute_list.active, ERR_INVALID_PARAMETER,
 		"Updating textures is forbidden during creation of a compute list.");
-	ERR_FAIL_COND_V_MSG(data->raytracing_list.active, ERR_INVALID_PARAMETER,
-		"Updating textures is forbidden during creation of a raytracing list.");
 
 	Texture* texture = data->texture_owner.get_or_null(p_texture);
 	ERR_FAIL_NULL_V(texture, ERR_INVALID_PARAMETER);
@@ -37315,8 +36482,7 @@ Error RenderingDevice::texture_update(
 						data->upload_staging_buffers, required_action);
 
 					uint8_t* write_ptr =
-						data->upload_staging_buffers.blocks[data->upload_staging_buffers.current]
-							.data_ptr +
+						data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].first.second +
 						alloc_offset;
 
 					ERR_FAIL_COND_V(region_w % block_w, ERR_BUG);
@@ -37338,13 +36504,11 @@ Error RenderingDevice::texture_update(
 					copy_region.texture_region_size = Vector3i(region_logic_w, region_logic_h, 1);
 
 					RDG::RecordedBufferToTextureCopy buffer_to_texture_copy(
-						data->upload_staging_buffers.blocks[data->upload_staging_buffers.current]
-							.driver_id,
+						data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].first.first,
 						copy_region);
 					command_buffer_to_texture_copies_vector.push_back(buffer_to_texture_copy);
 
-					data->upload_staging_buffers.blocks.write[data->upload_staging_buffers.current]
-						.fill_amount = alloc_offset + alloc_size;
+					data->upload_staging_buffers.blocks.write[data->upload_staging_buffers.current].second.second = alloc_offset + alloc_size;
 				}
 			}
 		}
@@ -37466,7 +36630,6 @@ Error RenderingDevice::initialize(
 
 	data->draw_list = CommandListState();
 	data->compute_list = CommandListState();
-	data->raytracing_list = CommandListState();
 
 	_vrs_detect_method();
 
@@ -37490,9 +36653,6 @@ void RenderingDevice::finalize()
 
 	_free_rids(data->render_pipeline_owner, "Pipeline");
 	_free_rids(data->compute_pipeline_owner, "Compute");
-	_free_rids(data->raytracing_pipeline_owner, "RaytracingPipeline");
-	_free_rids(data->acceleration_structure_owner, "AccelerationStructure");
-	_free_rids(data->hit_sbt_owner, "HitShaderBindingTable");
 	_free_rids(data->uniform_set_owner, "UniformSet");
 	_free_rids(data->texture_buffer_owner, "TextureBuffer");
 	_free_rids(data->storage_buffer_owner, "StorageBuffer");
@@ -37555,13 +36715,13 @@ void RenderingDevice::finalize()
 	data->frames.clear();
 
 	for (int i = 0; i < data->upload_staging_buffers.blocks.size(); i++) {
-		data->driver->buffer_unmap(data->upload_staging_buffers.blocks[i].driver_id);
-		data->driver->buffer_free(data->upload_staging_buffers.blocks[i].driver_id);
+		data->driver->buffer_unmap(data->upload_staging_buffers.blocks[i].first.first);
+		data->driver->buffer_free(data->upload_staging_buffers.blocks[i].first.first);
 	}
 
 	for (int i = 0; i < data->download_staging_buffers.blocks.size(); i++) {
-		data->driver->buffer_unmap(data->download_staging_buffers.blocks[i].driver_id);
-		data->driver->buffer_free(data->download_staging_buffers.blocks[i].driver_id);
+		data->driver->buffer_unmap(data->download_staging_buffers.blocks[i].first.first);
+		data->driver->buffer_free(data->download_staging_buffers.blocks[i].first.first);
 	}
 
 	while (data->vertex_formats.size()) {
@@ -41524,80 +40684,6 @@ void RenderingDeviceGraph::_check_discardable_attachment_dependency(
 	}
 }
 
-RenderingDeviceGraph::RaytracingListInstruction*
-RenderingDeviceGraph::_allocate_raytracing_list_instruction(uint32_t p_instruction_size)
-{
-	uint32_t raytracing_list_data_offset = raytracing_instruction_list.data.size();
-	raytracing_instruction_list.data.resize(raytracing_list_data_offset + p_instruction_size);
-	return reinterpret_cast<RaytracingListInstruction*>(
-		&raytracing_instruction_list.data[raytracing_list_data_offset]);
-}
-
-void RenderingDeviceGraph::_run_raytracing_list_command(RDD::CommandBufferID p_command_buffer,
-	const uint8_t* p_instruction_data, uint32_t p_instruction_data_size)
-{
-	uint32_t instruction_data_cursor = 0;
-	while (instruction_data_cursor < p_instruction_data_size) {
-		DEV_ASSERT((instruction_data_cursor + sizeof(RaytracingListInstruction)) <=
-				   p_instruction_data_size);
-
-		const RaytracingListInstruction* instruction =
-			reinterpret_cast<const RaytracingListInstruction*>(
-				&p_instruction_data[instruction_data_cursor]);
-		switch (instruction->type) {
-		case RaytracingListInstruction::TYPE_BIND_PIPELINE: {
-			const RaytracingListInstruction* bind_pipeline_instruction =
-				reinterpret_cast<const RaytracingListInstruction*>(instruction);
-			driver->command_bind_raytracing_pipeline(
-				p_command_buffer, bind_pipeline_instruction->pipeline);
-			instruction_data_cursor += sizeof(RaytracingListInstruction);
-		} break;
-		case RaytracingListInstruction::TYPE_BIND_UNIFORM_SET: {
-			const RaytracingListInstruction* bind_uniform_set_instruction =
-				reinterpret_cast<const RaytracingListInstruction*>(instruction);
-			driver->command_bind_raytracing_uniform_set(p_command_buffer,
-				bind_uniform_set_instruction->uniform_set, bind_uniform_set_instruction->shader,
-				bind_uniform_set_instruction->set_index);
-			instruction_data_cursor += sizeof(RaytracingListInstruction);
-		} break;
-		case RaytracingListInstruction::TYPE_TRACE_RAYS: {
-			const RaytracingListInstruction* trace_rays_instruction =
-				reinterpret_cast<const RaytracingListInstruction*>(instruction);
-			driver->command_trace_rays(p_command_buffer, trace_rays_instruction->raygen_sbt,
-				trace_rays_instruction->miss_sbt, trace_rays_instruction->hit_sbt,
-				trace_rays_instruction->width, trace_rays_instruction->height,
-				trace_rays_instruction->depth);
-			instruction_data_cursor += sizeof(RaytracingListInstruction);
-		} break;
-		case RaytracingListInstruction::TYPE_SET_PUSH_CONSTANT: {
-			const RaytracingListInstruction* set_push_constant_instruction =
-				reinterpret_cast<const RaytracingListInstruction*>(instruction);
-			const VectorView push_constant_data_view(
-				reinterpret_cast<const uint32_t*>(set_push_constant_instruction->data()),
-				set_push_constant_instruction->size / sizeof(uint32_t));
-			driver->command_bind_push_constants(p_command_buffer,
-				set_push_constant_instruction->shader, 0, push_constant_data_view);
-			instruction_data_cursor += sizeof(RaytracingListInstruction);
-			instruction_data_cursor += set_push_constant_instruction->size;
-		} break;
-		case RaytracingListInstruction::TYPE_UNIFORM_SET_PREPARE_FOR_USE: {
-			const RaytracingListInstruction*
-				uniform_set_prepare_for_use_instruction =
-					reinterpret_cast<const RaytracingListInstruction*>(
-						instruction);
-			driver->command_uniform_set_prepare_for_use(p_command_buffer,
-				uniform_set_prepare_for_use_instruction->uniform_set,
-				uniform_set_prepare_for_use_instruction->shader,
-				uniform_set_prepare_for_use_instruction->set_index);
-			instruction_data_cursor += sizeof(RaytracingListInstruction);
-		} break;
-		default:
-			DEV_ASSERT(false && "Unknown raytracing list instruction type.");
-			return;
-		}
-	}
-}
-
 void RenderingDeviceGraph::_run_compute_list_command(RDD::CommandBufferID p_command_buffer,
 	const uint8_t* p_instruction_data, uint32_t p_instruction_data_size)
 {
@@ -41953,20 +41039,6 @@ void RenderingDeviceGraph::_run_render_commands(int32_t p_level,
 			r_current_label_level);
 
 		switch (command->type) {
-		case RecordedCommand::TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_BUILD: {
-			const RecordedCommand* blas_build_command =
-				reinterpret_cast<const RecordedCommand*>(
-					command);
-			driver->command_build_blas(r_command_buffer, blas_build_command->acceleration_structure,
-				blas_build_command->scratch_buffer);
-		} break;
-		case RecordedCommand::TYPE_TOP_LEVEL_ACCELERATION_STRUCTURE_BUILD: {
-			const RecordedCommand* tlas_build_command =
-				reinterpret_cast<const RecordedCommand*>(command);
-			driver->command_build_tlas(r_command_buffer, tlas_build_command->acceleration_structure,
-				tlas_build_command->scratch_buffer, tlas_build_command->instance_buffer,
-				tlas_build_command->instance_offset, tlas_build_command->instance_count);
-		} break;
 		case RecordedCommand::TYPE_BUFFER_CLEAR: {
 			const RecordedCommand* buffer_clear_command =
 				reinterpret_cast<const RecordedCommand*>(command);
@@ -42000,13 +41072,6 @@ void RenderingDeviceGraph::_run_render_commands(int32_t p_level,
 				reinterpret_cast<const RecordedCommand*>(command);
 			driver_callback_command->callback(
 				driver, r_command_buffer, driver_callback_command->userdata);
-		} break;
-		case RecordedCommand::TYPE_RAYTRACING_LIST: {
-			const RecordedCommand* raytracing_list_command =
-				reinterpret_cast<const RecordedCommand*>(command);
-			_run_raytracing_list_command(r_command_buffer,
-				raytracing_list_command->instruction_data(),
-				raytracing_list_command->instruction_data_size);
 		} break;
 		case RecordedCommand::TYPE_COMPUTE_LIST: {
 			if (driver_workarounds.avoid_compute_after_draw && workarounds_draw_list_found) {
@@ -42342,82 +41407,11 @@ void RenderingDeviceGraph::begin()
 	frames[frame].second = 0;
 	draw_instruction_list.index = 0;
 	compute_instruction_list.index = 0;
-	raytracing_instruction_list.index = 0;
 	tracking_frame++;
 
 #ifdef DEV_ENABLED
 	write_dependency_counters.clear();
 #endif
-}
-
-void RenderingDeviceGraph::add_blas_build(RDD::AccelerationStructureID p_acceleration_structure,
-	RDD::BufferID p_scratch_buffer, ResourceTracker* p_dst_tracker,
-	VectorView<ResourceTracker*> p_src_trackers)
-{
-	int32_t command_index;
-	RecordedCommand* command =
-		reinterpret_cast<RecordedCommand*>(_allocate_command(
-			sizeof(RecordedCommand), command_index));
-	command->type = RecordedCommand::TYPE_BOTTOM_LEVEL_ACCELERATION_STRUCTURE_BUILD;
-	command->self_stages = RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT;
-	command->acceleration_structure = p_acceleration_structure;
-	command->scratch_buffer = p_scratch_buffer;
-
-	thread_local LocalVector<ResourceTracker*> trackers;
-	thread_local LocalVector<ResourceUsage> usages;
-
-	// Sources and destination.
-	uint32_t resource_count = p_src_trackers.size() + 1;
-	trackers.resize(resource_count);
-	usages.resize(resource_count);
-
-	for (uint32_t i = 0; i < p_src_trackers.size(); ++i) {
-		trackers[i] = p_src_trackers[i];
-		usages[i] = RESOURCE_USAGE_STORAGE_BUFFER_READ;
-	}
-
-	trackers[resource_count - 1] = p_dst_tracker;
-	usages[resource_count - 1] = RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE;
-
-	_add_command_to_graph(
-		trackers.ptr(), usages.ptr(), usages.size(), command_index, command);
-}
-
-void RenderingDeviceGraph::add_tlas_build(RDD::AccelerationStructureID p_acceleration_structure,
-	RDD::BufferID p_scratch_buffer, RDD::BufferID p_instance_buffer, uint32_t p_instance_offset,
-	uint32_t p_instance_count, ResourceTracker* p_dst_tracker,
-	VectorView<ResourceTracker*> p_src_trackers)
-{
-	int32_t command_index;
-	RecordedCommand* command =
-		reinterpret_cast<RecordedCommand*>(_allocate_command(
-			sizeof(RecordedCommand), command_index));
-	command->type = RecordedCommand::TYPE_TOP_LEVEL_ACCELERATION_STRUCTURE_BUILD;
-	command->self_stages = RDD::PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT;
-	command->acceleration_structure = p_acceleration_structure;
-	command->scratch_buffer = p_scratch_buffer;
-	command->instance_buffer = p_instance_buffer;
-	command->instance_offset = p_instance_offset;
-	command->instance_count = p_instance_count;
-
-	thread_local LocalVector<ResourceTracker*> trackers;
-	thread_local LocalVector<ResourceUsage> usages;
-
-	// Sources and destination.
-	uint32_t resource_count = p_src_trackers.size() + 1;
-	trackers.resize(resource_count);
-	usages.resize(resource_count);
-
-	for (uint32_t i = 0; i < p_src_trackers.size(); ++i) {
-		trackers[i] = p_src_trackers[i];
-		usages[i] = RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ;
-	}
-
-	trackers[resource_count - 1] = p_dst_tracker;
-	usages[resource_count - 1] = RESOURCE_USAGE_ACCELERATION_STRUCTURE_READ_WRITE;
-
-	_add_command_to_graph(
-		trackers.ptr(), usages.ptr(), usages.size(), command_index, command);
 }
 
 void RenderingDeviceGraph::add_buffer_clear(
@@ -42529,126 +41523,6 @@ void RenderingDeviceGraph::add_driver_callback(RDD::DriverCallback p_callback, v
 	command->userdata = p_userdata;
 	_add_command_to_graph((ResourceTracker**)p_trackers.ptr(), (ResourceUsage*)p_usages.ptr(),
 		p_trackers.size(), command_index, command);
-}
-
-void RenderingDeviceGraph::add_raytracing_list_begin()
-{
-	raytracing_instruction_list.clear();
-	raytracing_instruction_list.index++;
-}
-
-void RenderingDeviceGraph::add_raytracing_list_bind_pipeline(RDD::RaytracingPipelineID p_pipeline)
-{
-	RaytracingListInstruction* instruction =
-		reinterpret_cast<RaytracingListInstruction*>(
-			_allocate_raytracing_list_instruction(sizeof(RaytracingListInstruction)));
-	instruction->type = RaytracingListInstruction::TYPE_BIND_PIPELINE;
-	instruction->pipeline = p_pipeline;
-	raytracing_instruction_list.stages |= RDD::PIPELINE_STAGE_RAY_TRACING_SHADER_BIT;
-}
-
-void RenderingDeviceGraph::add_raytracing_list_bind_uniform_set(
-	RDD::ShaderID p_shader, RDD::UniformSetID p_uniform_set, uint32_t set_index)
-{
-	RaytracingListInstruction* instruction =
-		reinterpret_cast<RaytracingListInstruction*>(
-			_allocate_raytracing_list_instruction(sizeof(RaytracingListInstruction)));
-	instruction->type = RaytracingListInstruction::TYPE_BIND_UNIFORM_SET;
-	instruction->shader = p_shader;
-	instruction->uniform_set = p_uniform_set;
-	instruction->set_index = set_index;
-}
-
-void RenderingDeviceGraph::add_raytracing_list_set_push_constant(
-	RDD::ShaderID p_shader, const void* p_data, uint32_t p_data_size)
-{
-	uint32_t instruction_size = sizeof(RaytracingListInstruction) + p_data_size;
-	RaytracingListInstruction* instruction =
-		reinterpret_cast<RaytracingListInstruction*>(
-			_allocate_raytracing_list_instruction(instruction_size));
-	instruction->type = RaytracingListInstruction::TYPE_SET_PUSH_CONSTANT;
-	instruction->size = p_data_size;
-	instruction->shader = p_shader;
-	memcpy(instruction->data(), p_data, p_data_size);
-}
-
-void RenderingDeviceGraph::add_raytracing_list_trace_rays(
-	const RDD::ShaderBindingTable& p_raygen_sbt, const RDD::ShaderBindingTable& p_miss_sbt,
-	const RDD::ShaderBindingTable& p_hit_sbt, uint32_t p_width, uint32_t p_height, uint32_t p_depth)
-{
-	RaytracingListInstruction* instruction =
-		reinterpret_cast<RaytracingListInstruction*>(
-			_allocate_raytracing_list_instruction(sizeof(RaytracingListInstruction)));
-	instruction->type = RaytracingListInstruction::TYPE_TRACE_RAYS;
-	instruction->raygen_sbt = p_raygen_sbt;
-	instruction->miss_sbt = p_miss_sbt;
-	instruction->hit_sbt = p_hit_sbt;
-	instruction->width = p_width;
-	instruction->height = p_height;
-	instruction->depth = p_depth;
-}
-
-void RenderingDeviceGraph::add_raytracing_list_uniform_set_prepare_for_use(
-	RDD::ShaderID p_shader, RDD::UniformSetID p_uniform_set, uint32_t set_index)
-{
-	RaytracingListInstruction* instruction =
-		reinterpret_cast<RaytracingListInstruction*>(
-			_allocate_raytracing_list_instruction(
-				sizeof(RaytracingListInstruction)));
-	instruction->type = RaytracingListInstruction::TYPE_UNIFORM_SET_PREPARE_FOR_USE;
-	instruction->shader = p_shader;
-	instruction->uniform_set = p_uniform_set;
-	instruction->set_index = set_index;
-}
-
-void RenderingDeviceGraph::add_raytracing_list_usage(
-	ResourceTracker* p_tracker, ResourceUsage p_usage)
-{
-	DEV_ASSERT(p_tracker != nullptr);
-
-	p_tracker->reset_if_outdated(tracking_frame);
-
-	if (p_tracker->raytracing_list_index != raytracing_instruction_list.index) {
-		raytracing_instruction_list.command_trackers.push_back(p_tracker);
-		raytracing_instruction_list.command_tracker_usages.push_back(p_usage);
-		p_tracker->raytracing_list_index = raytracing_instruction_list.index;
-		p_tracker->raytracing_list_usage = p_usage;
-	}
-#ifdef DEV_ENABLED
-	else if (p_tracker->raytracing_list_usage != p_usage) {
-		ERR_FAIL_MSG(
-			vformat("Tracker can't have more than one type of usage in the same raytracing list. "
-					"Raytracing list usage is %d and the requested usage is %d.",
-				p_tracker->raytracing_list_usage, p_usage));
-	}
-#endif
-}
-
-void RenderingDeviceGraph::add_raytracing_list_usages(
-	VectorView<ResourceTracker*> p_trackers, VectorView<ResourceUsage> p_usages)
-{
-	DEV_ASSERT(p_trackers.size() == p_usages.size());
-
-	for (uint32_t i = 0; i < p_trackers.size(); i++) {
-		add_raytracing_list_usage(p_trackers[i], p_usages[i]);
-	}
-}
-
-void RenderingDeviceGraph::add_raytracing_list_end()
-{
-	int32_t command_index;
-	uint32_t instruction_data_size = raytracing_instruction_list.data.size();
-	uint32_t command_size = sizeof(RecordedCommand) + instruction_data_size;
-	RecordedCommand* command = reinterpret_cast<RecordedCommand*>(
-		_allocate_command(command_size, command_index));
-	command->type = RecordedCommand::TYPE_RAYTRACING_LIST;
-	command->self_stages = raytracing_instruction_list.stages;
-	command->instruction_data_size = instruction_data_size;
-	memcpy(command->instruction_data(), raytracing_instruction_list.data.ptr(),
-		instruction_data_size);
-	_add_command_to_graph(raytracing_instruction_list.command_trackers.ptr(),
-		raytracing_instruction_list.command_tracker_usages.ptr(),
-		raytracing_instruction_list.command_trackers.size(), command_index, command);
 }
 
 void RenderingDeviceGraph::add_compute_list_begin(
@@ -48363,10 +47237,10 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 				}
 				// Validate arguments.
 				for (int i = 0; i < argcount; i++) {
-					if (args[i] != sf.arguments[i].type) {
+					if (args[i] != sf.arguments[i].second) {
 						_set_error(vformat(RTR("Invalid argument type when calling stage function "
 											   "'%s', type expected is '%s'."),
-							String(name), get_datatype_name(sf.arguments[i].type)));
+							String(name), get_datatype_name(sf.arguments[i].second)));
 						return false;
 					}
 				}
@@ -49472,7 +48346,7 @@ bool ShaderLanguage::_validate_varying_assign(ShaderNode::Varying& p_varying, St
 	}
 	switch (p_varying.stage) {
 	case ShaderNode::Varying::STAGE_UNKNOWN: // first assign
-		if (current_function == varying_function_names.vertex) {
+		if (current_function == varying_function_names[1]) {
 			if (p_varying.type < TYPE_INT) {
 				*r_message = vformat(
 					RTR("Varying with '%s' data type may only be assigned in the '%s' function."),
@@ -49481,12 +48355,12 @@ bool ShaderLanguage::_validate_varying_assign(ShaderNode::Varying& p_varying, St
 			}
 			p_varying.stage = ShaderNode::Varying::STAGE_VERTEX;
 		}
-		else if (current_function == varying_function_names.fragment) {
+		else if (current_function == varying_function_names[0]) {
 			p_varying.stage = ShaderNode::Varying::STAGE_FRAGMENT;
 		}
 		break;
 	case ShaderNode::Varying::STAGE_VERTEX:
-		if (current_function == varying_function_names.fragment) {
+		if (current_function == varying_function_names[0]) {
 			*r_message = vformat(RTR("Varyings which assigned in '%s' function may not be "
 									 "reassigned in '%s' or '%s'."),
 				"vertex", "fragment", "light");
@@ -49494,7 +48368,7 @@ bool ShaderLanguage::_validate_varying_assign(ShaderNode::Varying& p_varying, St
 		}
 		break;
 	case ShaderNode::Varying::STAGE_FRAGMENT:
-		if (current_function == varying_function_names.vertex) {
+		if (current_function == varying_function_names[1]) {
 			*r_message = vformat(RTR("Varyings which assigned in '%s' function may not be "
 									 "reassigned in '%s' or '%s'."),
 				"fragment", "vertex", "light");
@@ -50592,23 +49466,21 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 												break;
 											case ShaderNode::Varying::STAGE_VERTEX:
 												if (is_out_arg &&
-													current_function != varying_function_names
-																			.vertex) { // inout/out
+													current_function != varying_function_names[1]) { // inout/out
 													error = true;
 												}
 												break;
 											case ShaderNode::Varying::STAGE_FRAGMENT:
 												if (!is_out_arg) {
 													if (current_function !=
-															varying_function_names.fragment &&
+															varying_function_names[0] &&
 														current_function !=
-															varying_function_names.light) {
+															varying_function_names[2]) {
 														error = true;
 													}
 												}
 												else if (current_function !=
-														   varying_function_names
-															   .fragment) { // inout/out
+														   varying_function_names[0]) { // inout/out
 													error = true;
 												}
 												break;
@@ -50899,7 +49771,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 						else {
 							if (var.stage == ShaderNode::Varying::STAGE_UNKNOWN &&
 								var.type < TYPE_INT) {
-								if (current_function == varying_function_names.vertex) {
+								if (current_function == varying_function_names[1]) {
 									_set_error(vformat(RTR("Varying with '%s' data type may only "
 														   "be used in the '%s' function."),
 										get_datatype_name(var.type), "fragment"));
@@ -60754,16 +59626,16 @@ RendererRD::TextureStorage::CanvasTextureInfo RendererRD::TextureStorage::canvas
 	ERR_FAIL_COND_V(repeat == RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT, CanvasTextureInfo());
 
 	CanvasTextureCache& ctc = ct->info_cache[int(p_use_srgb)];
-	if (!RD::texture_is_valid(ctc.diffuse) || !RD::texture_is_valid(ctc.normal) ||
-		!RD::texture_is_valid(ctc.specular)) {
+	if (!RD::texture_is_valid(ctc[0]) || !RD::texture_is_valid(ctc[1]) ||
+		!RD::texture_is_valid(ctc[2])) {
 		{ // diffuse
 			t = get_texture(ct->diffuse);
 			if (!t) {
-				ctc.diffuse = texture_rd_get_default(DEFAULT_RD_TEXTURE_WHITE);
+				ctc[0] = texture_rd_get_default(DEFAULT_RD_TEXTURE_WHITE);
 				ct->size_cache = Size2i(1, 1);
 			}
 			else {
-				ctc.diffuse = t->rd_texture_srgb.is_valid() && p_use_srgb && !p_texture_is_data
+				ctc[0] = t->rd_texture_srgb.is_valid() && p_use_srgb && !p_texture_is_data
 								  ? t->rd_texture_srgb
 								  : t->rd_texture;
 				ct->size_cache = Size2i(t->width_2d, t->height_2d);
@@ -60775,11 +59647,11 @@ RendererRD::TextureStorage::CanvasTextureInfo RendererRD::TextureStorage::canvas
 		{ // normal
 			t = get_texture(ct->normal_map);
 			if (!t) {
-				ctc.normal = texture_rd_get_default(DEFAULT_RD_TEXTURE_NORMAL);
+				ctc[1] = texture_rd_get_default(DEFAULT_RD_TEXTURE_NORMAL);
 				ct->use_normal_cache = false;
 			}
 			else {
-				ctc.normal = t->rd_texture;
+				ctc[1] = t->rd_texture;
 				ct->use_normal_cache = true;
 				if (t->render_target) {
 					t->render_target->was_used = true;
@@ -60789,11 +59661,11 @@ RendererRD::TextureStorage::CanvasTextureInfo RendererRD::TextureStorage::canvas
 		{ // specular
 			t = get_texture(ct->specular);
 			if (!t) {
-				ctc.specular = texture_rd_get_default(DEFAULT_RD_TEXTURE_WHITE);
+				ctc[2] = texture_rd_get_default(DEFAULT_RD_TEXTURE_WHITE);
 				ct->use_specular_cache = false;
 			}
 			else {
-				ctc.specular = t->rd_texture;
+				ctc[2] = t->rd_texture;
 				ct->use_specular_cache = true;
 				if (t->render_target) {
 					t->render_target->was_used = true;
@@ -60803,9 +59675,9 @@ RendererRD::TextureStorage::CanvasTextureInfo RendererRD::TextureStorage::canvas
 	}
 
 	CanvasTextureInfo res;
-	res.diffuse = ctc.diffuse;
-	res.normal = ctc.normal;
-	res.specular = ctc.specular;
+	res.diffuse = ctc[0];
+	res.normal = ctc[1];
+	res.specular = ctc[2];
 	res.sampler = MaterialStorage::sampler_rd_get_default(filter, repeat);
 	res.size = ct->size_cache;
 	res.specular_color = ct->specular_color;
@@ -61269,13 +60141,13 @@ Vector<Ref<Image>> RendererRD::TextureStorage::texture_3d_get(RID p_texture)
 
 	for (int i = 0; i < tex->buffer_slices_3d.size(); i++) {
 		const Texture::BufferSlice3D& bs = tex->buffer_slices_3d[i];
-		ERR_FAIL_COND_V(bs.offset >= (uint32_t)all_data.size(), Vector<Ref<Image>>());
+		ERR_FAIL_COND_V(bs.first.first >= (uint32_t)all_data.size(), Vector<Ref<Image>>());
 		ERR_FAIL_COND_V(
-			bs.offset + bs.buffer_size > (uint32_t)all_data.size(), Vector<Ref<Image>>());
-		Vector<uint8_t> sub_region = all_data.slice(bs.offset, bs.offset + bs.buffer_size);
+			bs.first.first + bs.first.second > (uint32_t)all_data.size(), Vector<Ref<Image>>());
+		Vector<uint8_t> sub_region = all_data.slice(bs.first.first, bs.first.first + bs.first.second);
 
 		Ref<Image> img = Image::create_from_data(
-			bs.size.width, bs.size.height, false, tex->validated_format, sub_region);
+			bs.second.width, bs.second.height, false, tex->validated_format, sub_region);
 		ERR_FAIL_COND_V(img->is_empty(), Vector<Ref<Image>>());
 		if (img->is_empty()) {
 			const String& path_str =
@@ -62197,10 +61069,10 @@ void RendererRD::TextureStorage::update_area_light_atlas()
 
 		for (int i = 0; i < item_count; i++) {
 			TextureAtlasRD::Texture* t = area_light_atlas.textures.getptr(items[i].texture);
-			t->uv_rect.position = items[i].pos * border;
-			t->uv_rect.position /= Size2(area_light_atlas.size);
-			t->uv_rect.size = items[i].pixel_size;
-			t->uv_rect.size /= Size2(area_light_atlas.size);
+			t->second.position = items[i].pos * border;
+			t->second.position /= Size2(area_light_atlas.size);
+			t->second.size = items[i].pixel_size;
+			t->second.size /= Size2(area_light_atlas.size);
 		}
 	}
 	else {
@@ -62232,12 +61104,12 @@ void RendererRD::TextureStorage::update_area_light_atlas()
 
 		for (int i = 0; i < area_light_atlas.mipmaps; i++) {
 			TextureAtlasRD::MipMap mm;
-			mm.texture = RD::texture_create_shared_from_slice(
+			mm.first.first = RD::texture_create_shared_from_slice(
 				RD::TextureView(), area_light_atlas.texture, 0, i);
 			Vector<RID> fb;
-			fb.push_back(mm.texture);
-			mm.fb = RD::framebuffer_create(fb);
-			mm.size = s;
+			fb.push_back(mm.first.first);
+			mm.first.second = RD::framebuffer_create(fb);
+			mm.second = s;
 			area_light_atlas.texture_mipmaps.push_back(mm);
 
 			s = Vector2i(s.width >> 1, s.height >> 1).maxi(1);
@@ -62248,7 +61120,7 @@ void RendererRD::TextureStorage::update_area_light_atlas()
 	if (area_light_atlas.textures.is_empty()) {
 		for (int i = 0; i < area_light_atlas.texture_mipmaps.size(); i++) {
 			const TextureAtlasRD::MipMap& mm = area_light_atlas.texture_mipmaps[i];
-			RD::texture_clear(mm.texture, clear_color, 0, 1, 0, 1);
+			RD::texture_clear(mm.first.first, clear_color, 0, 1, 0, 1);
 		}
 	}
 }
@@ -62256,14 +61128,12 @@ void RendererRD::TextureStorage::update_area_light_atlas()
 void RendererRD::TextureStorage::texture_add_to_area_light_atlas(RID p_texture)
 {
 	if (!area_light_atlas.textures.has(p_texture)) {
-		TextureAtlasRD::Texture t;
-		t.users = 1;
-		area_light_atlas.textures[p_texture] = t;
+		area_light_atlas.textures[p_texture] = {{1u, 0u}, Rect2()};
 		area_light_atlas.dirty = true;
 	}
 	else {
 		TextureAtlasRD::Texture* t = area_light_atlas.textures.getptr(p_texture);
-		t->users++;
+		t->first.first++;
 	}
 }
 
@@ -62271,8 +61141,8 @@ void RendererRD::TextureStorage::texture_remove_from_area_light_atlas(RID p_text
 {
 	TextureAtlasRD::Texture* t = area_light_atlas.textures.getptr(p_texture);
 	ERR_FAIL_NULL(t);
-	t->users--;
-	if (t->users == 0) {
+	t->first.first--;
+	if (t->first.first == 0) {
 		area_light_atlas.textures.erase(p_texture);
 	}
 }
@@ -62542,11 +61412,11 @@ void RendererRD::TextureStorage::update_decal_atlas()
 
 		for (int i = 0; i < item_count; i++) {
 			TextureAtlasRD::Texture* t = decal_atlas.textures.getptr(items[i].texture);
-			t->uv_rect.position = items[i].pos * border + Vector2i(border / 2, border / 2);
-			t->uv_rect.size = items[i].pixel_size;
+			t->second.position = items[i].pos * border + Vector2i(border / 2, border / 2);
+			t->second.size = items[i].pixel_size;
 
-			t->uv_rect.position /= Size2(decal_atlas.size);
-			t->uv_rect.size /= Size2(decal_atlas.size);
+			t->second.position /= Size2(decal_atlas.size);
+			t->second.size /= Size2(decal_atlas.size);
 		}
 	}
 	else {
@@ -62578,12 +61448,12 @@ void RendererRD::TextureStorage::update_decal_atlas()
 
 		for (int i = 0; i < decal_atlas.mipmaps; i++) {
 			TextureAtlasRD::MipMap mm;
-			mm.texture =
+			mm.first.first =
 				RD::texture_create_shared_from_slice(RD::TextureView(), decal_atlas.texture, 0, i);
 			Vector<RID> fb;
-			fb.push_back(mm.texture);
-			mm.fb = RD::framebuffer_create(fb);
-			mm.size = s;
+			fb.push_back(mm.first.first);
+			mm.first.second = RD::framebuffer_create(fb);
+			mm.second = s;
 			decal_atlas.texture_mipmaps.push_back(mm);
 
 			s = Vector2i(s.width >> 1, s.height >> 1).maxi(1);
@@ -62600,17 +61470,14 @@ void RendererRD::TextureStorage::update_decal_atlas()
 void RendererRD::TextureStorage::texture_add_to_decal_atlas(RID p_texture, bool p_panorama_to_dp)
 {
 	if (!decal_atlas.textures.has(p_texture)) {
-		TextureAtlasRD::Texture t;
-		t.users = 1;
-		t.panorama_to_dp_users = p_panorama_to_dp ? 1 : 0;
-		decal_atlas.textures[p_texture] = t;
+		decal_atlas.textures[p_texture] = {{1u, p_panorama_to_dp ? 1u : 0u}, Rect2()};
 		decal_atlas.dirty = true;
 	}
 	else {
 		TextureAtlasRD::Texture* t = decal_atlas.textures.getptr(p_texture);
-		t->users++;
+		t->first.first++;
 		if (p_panorama_to_dp) {
-			t->panorama_to_dp_users++;
+			t->first.second++;
 		}
 	}
 }
@@ -62620,12 +61487,12 @@ void RendererRD::TextureStorage::texture_remove_from_decal_atlas(
 {
 	TextureAtlasRD::Texture* t = decal_atlas.textures.getptr(p_texture);
 	ERR_FAIL_NULL(t);
-	t->users--;
+	t->first.first--;
 	if (p_panorama_to_dp) {
-		ERR_FAIL_COND(t->panorama_to_dp_users == 0);
-		t->panorama_to_dp_users--;
+		ERR_FAIL_COND(t->first.second == 0);
+		t->first.second--;
 	}
-	if (t->users == 0) {
+	if (t->first.first == 0) {
 		decal_atlas.textures.erase(p_texture);
 		// do not mark it dirty, there is no need to since it remains working
 	}
@@ -71990,7 +70857,7 @@ void RenderSceneBuffersRD::cleanup()
 {
 	// Free our data buffers (but don't destroy them)
 	for (KeyValue<String, CustomDataEntry>& E : data_buffers) {
-		E.value.free_fn(E.value.data.ptr());
+		E.value.second.second(E.value.first.ptr());
 	}
 
 	// Clear our named textures
@@ -72081,7 +70948,7 @@ void RenderSceneBuffersRD::configure(const RenderSceneBuffersConfiguration* p_co
 
 	// (re-)configure any named buffers
 	for (KeyValue<String, CustomDataEntry>& E : data_buffers) {
-		E.value.configure_fn(E.value.data.ptr(), this);
+		E.value.second.first(E.value.first.ptr(), this);
 	}
 }
 
@@ -72107,7 +70974,7 @@ void RenderSceneBuffersRD::configure_for_reflections(const Size2i p_reflection_s
 
 	// (re-)configure any named buffers
 	for (KeyValue<String, CustomDataEntry>& E : data_buffers) {
-		E.value.configure_fn(E.value.data.ptr(), this);
+		E.value.second.first(E.value.first.ptr(), this);
 	}
 }
 
@@ -72407,7 +71274,7 @@ Ref<RefCounted> RenderSceneBuffersRD::get_custom_data(const String& p_name) cons
 {
 	ERR_FAIL_COND_V(!data_buffers.has(p_name), Ref<RefCounted>());
 
-	return data_buffers[p_name].data;
+	return data_buffers[p_name].first;
 }
 
 bool RenderSceneBuffersRD::has_depth_texture()
@@ -74026,9 +72893,8 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			size_t push_constant_size = 0;
 			if (pipeline_key.ubershader) {
 				push_constant_size = sizeof(SceneState::PushConstant);
-				push_constant.ubershader.specialization = pipeline_specialization;
-				push_constant.ubershader.constants = {};
-				push_constant.ubershader.constants.cull_mode = cull_mode;
+				push_constant.ubershader.first = pipeline_specialization;
+				push_constant.ubershader.second = uint32_t(cull_mode) & 0x3u;
 			}
 			else {
 				push_constant_size =
@@ -80317,20 +79183,20 @@ ForwardID allocate_forward_id(ForwardIDType p_type)
 		return -1;
 	}
 	int32_t index = -1;
-	for (uint32_t i = 0; i < allocators[p_type].allocations.size(); i++) {
-		if (allocators[p_type].allocations[i] == false) {
+	for (uint32_t i = 0; i < allocators[p_type].first.size(); i++) {
+		if (allocators[p_type].first[i] == false) {
 			index = i;
 			break;
 		}
 	}
 	if (index == -1) {
-		index = allocators[p_type].allocations.size();
-		allocators[p_type].allocations.push_back(true);
-		allocators[p_type].map.push_back(0xFF);
-		allocators[p_type].last_pass.push_back(0);
+		index = allocators[p_type].first.size();
+		allocators[p_type].first.push_back(true);
+		allocators[p_type].second.first.push_back(0xFF);
+		allocators[p_type].second.second.push_back(0);
 	}
 	else {
-		allocators[p_type].allocations[index] = true;
+		allocators[p_type].first[index] = true;
 	}
 	return index;
 }
@@ -80340,8 +79206,8 @@ void free_forward_id(ForwardIDType p_type, ForwardID p_id)
 	if (!allocators) {
 		return;
 	}
-	ERR_FAIL_INDEX(p_id, (ForwardID)allocators[p_type].allocations.size());
-	allocators[p_type].allocations[p_id] = false;
+	ERR_FAIL_INDEX(p_id, (ForwardID)allocators[p_type].first.size());
+	allocators[p_type].first[p_id] = false;
 }
 
 void map_forward_id(ForwardIDType p_type, ForwardID p_id, uint32_t p_index, uint64_t p_last_pass)
@@ -80349,8 +79215,8 @@ void map_forward_id(ForwardIDType p_type, ForwardID p_id, uint32_t p_index, uint
 	if (!allocators) {
 		return;
 	}
-	allocators[p_type].map[p_id] = p_index;
-	allocators[p_type].last_pass[p_id] = p_last_pass;
+	allocators[p_type].second.first[p_id] = p_index;
+	allocators[p_type].second.second[p_id] = p_last_pass;
 }
 } // namespace RendererRD::ForwardIDStorage
 
@@ -80372,12 +79238,10 @@ void RenderForwardMobile::fill_push_constant_instance_indices(
 		uint32_t shift = (idx & 0x3) << 3;
 		uint32_t mask = ~(0xFF << shift);
 
-		if (allocators[RendererRD::FORWARD_ID_TYPE_OMNI_LIGHT]
-				.last_pass[p_instance->omni_lights[i]] == current_frame) {
+		if (allocators[RendererRD::FORWARD_ID_TYPE_OMNI_LIGHT].second.second[p_instance->omni_lights[i]] == current_frame) {
 			p_instance_data->omni_lights[ofs] &= mask;
 			p_instance_data->omni_lights[ofs] |=
-				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_OMNI_LIGHT]
-							 .map[p_instance->omni_lights[i]])
+				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_OMNI_LIGHT].second.first[p_instance->omni_lights[i]])
 				<< shift;
 			idx++;
 		}
@@ -80391,12 +79255,10 @@ void RenderForwardMobile::fill_push_constant_instance_indices(
 		uint32_t ofs = idx < 4 ? 0 : 1;
 		uint32_t shift = (idx & 0x3) << 3;
 		uint32_t mask = ~(0xFF << shift);
-		if (allocators[RendererRD::FORWARD_ID_TYPE_SPOT_LIGHT]
-				.last_pass[p_instance->spot_lights[i]] == current_frame) {
+		if (allocators[RendererRD::FORWARD_ID_TYPE_SPOT_LIGHT].second.second[p_instance->spot_lights[i]] == current_frame) {
 			p_instance_data->spot_lights[ofs] &= mask;
 			p_instance_data->spot_lights[ofs] |=
-				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_SPOT_LIGHT]
-							 .map[p_instance->spot_lights[i]])
+				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_SPOT_LIGHT].second.first[p_instance->spot_lights[i]])
 				<< shift;
 			idx++;
 		}
@@ -80410,12 +79272,10 @@ void RenderForwardMobile::fill_push_constant_instance_indices(
 		uint32_t ofs = idx < 4 ? 0 : 1;
 		uint32_t shift = (idx & 0x3) << 3;
 		uint32_t mask = ~(0xFF << shift);
-		if (allocators[RendererRD::FORWARD_ID_TYPE_AREA_LIGHT]
-				.last_pass[p_instance->area_lights[i]] == current_frame) {
+		if (allocators[RendererRD::FORWARD_ID_TYPE_AREA_LIGHT].second.second[p_instance->area_lights[i]] == current_frame) {
 			p_instance_data->area_lights[ofs] &= mask;
 			p_instance_data->area_lights[ofs] |=
-				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_AREA_LIGHT]
-							 .map[p_instance->area_lights[i]])
+				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_AREA_LIGHT].second.first[p_instance->area_lights[i]])
 				<< shift;
 			idx++;
 		}
@@ -80429,11 +79289,11 @@ void RenderForwardMobile::fill_push_constant_instance_indices(
 		uint32_t ofs = idx < 4 ? 0 : 1;
 		uint32_t shift = (idx & 0x3) << 3;
 		uint32_t mask = ~(0xFF << shift);
-		if (allocators[RendererRD::FORWARD_ID_TYPE_DECAL].last_pass[p_instance->decals[i]] ==
+		if (allocators[RendererRD::FORWARD_ID_TYPE_DECAL].second.second[p_instance->decals[i]] ==
 			current_frame) {
 			p_instance_data->decals[ofs] &= mask;
 			p_instance_data->decals[ofs] |=
-				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_DECAL].map[p_instance->decals[i]])
+				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_DECAL].second.first[p_instance->decals[i]])
 				<< shift;
 			idx++;
 		}
@@ -80446,8 +79306,7 @@ void RenderForwardMobile::fill_push_constant_instance_indices(
 	ForwardIDByMap sorted_reflection_probes[MAX_RDL_CULL];
 	for (uint32_t i = 0; i < p_instance->reflection_probe_count; i++) {
 		sorted_reflection_probes[i].second = p_instance->reflection_probes[i];
-		sorted_reflection_probes[i].first = allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE]
-											  .map[p_instance->reflection_probes[i]];
+		sorted_reflection_probes[i].first = allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE].second.first[p_instance->reflection_probes[i]];
 	}
 
 	auto map_desc = [](const ForwardIDByMap& a, const ForwardIDByMap& b) { return a.first > b.first; };
@@ -80459,12 +79318,10 @@ void RenderForwardMobile::fill_push_constant_instance_indices(
 		uint32_t ofs = idx < 4 ? 0 : 1;
 		uint32_t shift = (idx & 0x3) << 3;
 		uint32_t mask = ~(0xFF << shift);
-		if (allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE]
-				.last_pass[sorted_reflection_probes[i].second] == current_frame) {
+		if (allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE].second.second[sorted_reflection_probes[i].second] == current_frame) {
 			p_instance_data->reflection_probes[ofs] &= mask;
 			p_instance_data->reflection_probes[ofs] |=
-				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE]
-							 .map[sorted_reflection_probes[i].second])
+				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE].second.first[sorted_reflection_probes[i].second])
 				<< shift;
 			idx++;
 		}

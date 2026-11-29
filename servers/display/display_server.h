@@ -10629,89 +10629,6 @@ public:
 	virtual PipelineID compute_pipeline_create(ShaderID p_shader,
 		VectorView<RDC::PipelineSpecializationConstant> p_specialization_constants) = 0;
 
-	struct AccelerationStructureGeometry
-	{
-		uint32_t flags = 0;
-		BufferID vertex_buffer;
-		uint32_t vertex_offset = 0;
-		uint32_t vertex_stride = 0;
-		uint32_t vertex_count = 0;
-		RDC::DataFormat vertex_format = RDC::DATA_FORMAT_MAX;
-		BufferID index_buffer;
-		uint32_t index_offset = 0;
-		uint32_t index_count = 0;
-		RDC::IndexBufferFormat index_format = {};
-	};
-
-	virtual AccelerationStructureID blas_create(
-		VectorView<AccelerationStructureGeometry> p_geometries, uint32_t p_flags) = 0;
-
-	struct AccelerationStructureInstance
-	{
-		Transform3D transform;
-		uint32_t id = 0;
-		uint8_t mask = 0;
-		uint32_t hit_sbt_offset = 0;
-		uint32_t flags = 0;
-		AccelerationStructureID blas;
-	};
-
-	virtual AccelerationStructureID tlas_create(
-		uint32_t p_max_instance_count, uint32_t p_flags) = 0;
-	virtual void acceleration_structure_instance_write(
-		uint8_t* r_driver_instance, const AccelerationStructureInstance& p_instance) = 0;
-
-	virtual void acceleration_structure_free(AccelerationStructureID p_acceleration_structure) = 0;
-	virtual uint32_t acceleration_structure_get_scratch_size_bytes(
-		AccelerationStructureID p_acceleration_structure) = 0;
-
-	struct PipelineShader
-	{
-		ShaderID shader;
-		VectorView<RDC::PipelineSpecializationConstant> specialization_constants;
-		RDC::ShaderStage shader_stage = {};
-	};
-
-	struct HitGroup
-	{
-		uint32_t closest_hit_shader_index = UINT32_MAX;
-		uint32_t any_hit_shader_index = UINT32_MAX;
-		uint32_t intersection_shader_index = UINT32_MAX;
-	};
-
-	virtual RaytracingPipelineID raytracing_pipeline_create(VectorView<PipelineShader> p_shaders,
-		VectorView<uint32_t> p_raygen_shader_indices, VectorView<uint32_t> p_miss_shader_indices,
-		VectorView<HitGroup> p_hit_groups, uint32_t p_max_trace_recursion_depth,
-		ShaderID p_layout_defining_shader) = 0;
-	virtual void raytracing_pipeline_free(RaytracingPipelineID p_pipeline) = 0;
-
-	virtual bool raytracing_pipeline_get_shader_group_handles(RaytracingPipelineID p_pipeline,
-		uint32_t p_group_index_offset, VectorView<uint32_t> p_group_indices, uint8_t* r_data,
-		uint32_t p_data_stride_bytes) = 0;
-
-	virtual void command_build_blas(CommandBufferID p_cmd_buffer,
-		AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer) = 0;
-	virtual void command_build_tlas(CommandBufferID p_cmd_buffer,
-		AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer,
-		BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count) = 0;
-	virtual void command_bind_raytracing_pipeline(
-		CommandBufferID p_cmd_buffer, RaytracingPipelineID p_pipeline) = 0;
-	virtual void command_bind_raytracing_uniform_set(CommandBufferID p_cmd_buffer,
-		UniformSetID p_uniform_set, ShaderID p_shader, uint32_t p_set_index) = 0;
-
-	struct ShaderBindingTable
-	{
-		BufferID buffer;
-		uint32_t offset = 0;
-		uint32_t stride = 0;
-		uint32_t size = 0;
-	};
-
-	virtual void command_trace_rays(CommandBufferID p_cmd_buffer,
-		const ShaderBindingTable& p_raygen_sbt, const ShaderBindingTable& p_miss_sbt,
-		const ShaderBindingTable& p_hit_sbt, uint32_t p_width, uint32_t p_height,
-		uint32_t p_depth) = 0;
-
 	typedef void (*DriverCallback)(
 		RenderingDeviceDriver* p_driver, CommandBufferID p_command_buffer, void* p_userdata);
 
@@ -11222,37 +11139,6 @@ public:
 	struct ResourceTracker;
 	struct FramebufferCache;
 
-	struct RaytracingListInstruction
-	{
-		enum Type
-		{
-			TYPE_NONE,
-			TYPE_BIND_PIPELINE,
-			TYPE_BIND_UNIFORM_SET,
-			TYPE_SET_PUSH_CONSTANT,
-			TYPE_TRACE_RAYS,
-			TYPE_UNIFORM_SET_PREPARE_FOR_USE,
-		};
-
-		Type type = TYPE_NONE;
-		RDD::AccelerationStructureID acceleration_structure;
-		RDC::AccelerationStructureType acceleration_structure_type = RDC::ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
-		RDD::RaytracingPipelineID pipeline;
-		RDD::UniformSetID uniform_set;
-		RDD::ShaderID shader;
-		uint32_t set_index = 0;
-		uint32_t size = 0;
-		RDD::ShaderBindingTable raygen_sbt;
-		RDD::ShaderBindingTable miss_sbt;
-		RDD::ShaderBindingTable hit_sbt;
-		uint32_t width = 0;
-		uint32_t height = 0;
-		uint32_t depth = 0;
-
-		_FORCE_INLINE_ uint8_t* data() { return reinterpret_cast<uint8_t*>(&this[1]); }
-		_FORCE_INLINE_ const uint8_t* data() const { return reinterpret_cast<const uint8_t*>(&this[1]); }
-	};
-
 	struct ComputeListInstruction
 	{
 		enum Type
@@ -11703,7 +11589,6 @@ private:
 	int32_t command_label_index = -1;
 	InstructionList draw_instruction_list;
 	InstructionList compute_instruction_list;
-	InstructionList raytracing_instruction_list;
 	uint32_t command_count = 0;
 	uint32_t command_label_count = 0;
 	LocalVector<RecordedCommandListNode> command_list_nodes;
@@ -11743,7 +11628,6 @@ private:
 	ComputeListInstruction* _allocate_compute_list_instruction(uint32_t p_instruction_size);
 	void _check_discardable_attachment_dependency(ResourceTracker* p_resource_tracker,
 		int32_t p_previous_command_index, int32_t p_command_index);
-	RaytracingListInstruction* _allocate_raytracing_list_instruction(uint32_t p_instruction_size);
 	void _add_command_to_graph(ResourceTracker** p_resource_trackers,
 		ResourceUsage* p_resource_usages, uint32_t p_resource_count, int32_t p_command_index,
 		RecordedCommand* r_command);
@@ -11770,8 +11654,6 @@ private:
 	void _get_draw_list_render_pass_and_framebuffer(
 		const RecordedCommand* p_draw_list_command, RDD::RenderPassID& r_render_pass,
 		RDD::FramebufferID& r_framebuffer);
-	void _run_raytracing_list_command(RDD::CommandBufferID p_command_buffer,
-		const uint8_t* p_instruction_data, uint32_t p_instruction_data_size);
 	void _run_draw_list_command(RDD::CommandBufferID p_command_buffer,
 		const uint8_t* p_instruction_data, uint32_t p_instruction_data_size);
 	void _add_draw_list_begin(FramebufferCache* p_framebuffer_cache,
@@ -11798,8 +11680,6 @@ private:
 		const RecordedCommandSort* p_sorted_commands, uint32_t p_sorted_commands_count);
 	void _print_draw_list(const uint8_t* p_instruction_data, uint32_t p_instruction_data_size);
 	void _print_compute_list(const uint8_t* p_instruction_data, uint32_t p_instruction_data_size);
-	void _print_raytracing_list(
-		const uint8_t* p_instruction_data, uint32_t p_instruction_data_size);
 
 public:
 	RenderingDeviceGraph();
@@ -11809,11 +11689,6 @@ public:
 		uint32_t p_secondary_command_buffers_per_frame);
 	void finalize();
 	void begin();
-	void add_blas_build(RDD::AccelerationStructureID p_blas, RDD::BufferID p_scratch_buffer,
-		ResourceTracker* p_dst_tracker, VectorView<ResourceTracker*> p_src_trackers);
-	void add_tlas_build(RDD::AccelerationStructureID p_tlas, RDD::BufferID p_scratch_buffer,
-		RDD::BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count,
-		ResourceTracker* p_dst_tracker, VectorView<ResourceTracker*> p_src_trackers);
 	void add_buffer_clear(
 		RDD::BufferID p_dst, ResourceTracker* p_dst_tracker, uint32_t p_offset, uint32_t p_size);
 	void add_buffer_copy(RDD::BufferID p_src, ResourceTracker* p_src_tracker, RDD::BufferID p_dst,
@@ -11824,21 +11699,6 @@ public:
 		VectorView<RecordedBufferCopy> p_buffer_copies);
 	void add_driver_callback(RDD::DriverCallback p_callback, void* p_userdata,
 		VectorView<ResourceTracker*> p_trackers, VectorView<ResourceUsage> p_usages);
-	void add_raytracing_list_begin();
-	void add_raytracing_list_bind_pipeline(RDD::RaytracingPipelineID p_pipeline);
-	void add_raytracing_list_bind_uniform_set(
-		RDD::ShaderID p_shader, RDD::UniformSetID p_uniform_set, uint32_t set_index);
-	void add_raytracing_list_set_push_constant(
-		RDD::ShaderID p_shader, const void* p_data, uint32_t p_data_size);
-	void add_raytracing_list_trace_rays(const RDD::ShaderBindingTable& p_raygen_sbt,
-		const RDD::ShaderBindingTable& p_miss_sbt, const RDD::ShaderBindingTable& p_hit_sbt,
-		uint32_t p_width, uint32_t p_height, uint32_t p_depth);
-	void add_raytracing_list_uniform_set_prepare_for_use(
-		RDD::ShaderID p_shader, RDD::UniformSetID p_uniform_set, uint32_t set_index);
-	void add_raytracing_list_usage(ResourceTracker* p_tracker, ResourceUsage p_usage);
-	void add_raytracing_list_usages(
-		VectorView<ResourceTracker*> p_trackers, VectorView<ResourceUsage> p_usages);
-	void add_raytracing_list_end();
 	void add_compute_list_begin(RDC::BreadcrumbMarker p_phase = RDC::BreadcrumbMarker::NONE,
 		uint32_t p_breadcrumb_data = 0);
 	void add_compute_list_bind_pipeline(RDD::PipelineID p_pipeline);
@@ -11941,10 +11801,8 @@ class RenderingDevice final
 public:
 	using DrawListID = int64_t;
 	using ComputeListID = int64_t;
-	using RaytracingListID = int64_t;
 	using FramebufferFormatID = int64_t;
 	using VertexFormatID = int64_t;
-	using HitShaderBindingTableRange = int64_t;
 	using InvalidationCallback = void (*)(void*);
 
 	enum
@@ -12203,29 +12061,6 @@ public:
 
 	using PipelineImmutableSampler = Uniform;
 
-	struct AccelerationStructureGeometry
-	{
-		uint32_t flags = 0;
-		RID vertex_buffer;
-		uint32_t vertex_offset = 0;
-		uint32_t vertex_stride = 0;
-		uint32_t vertex_count = 0;
-		RDC::DataFormat vertex_format = RDC::DATA_FORMAT_MAX;
-		RID index_buffer;
-		uint32_t index_offset = 0;
-		uint32_t index_count = 0;
-	};
-
-	struct AccelerationStructureInstance
-	{
-		Transform3D transform;
-		uint32_t id = 0;
-		uint8_t mask = 0xFF;
-		HitShaderBindingTableRange hit_sbt_range = 0;
-		uint32_t flags = 0;
-		RID blas;
-	};
-
 public:
 	// --- Lifecycle & System Management ---
 	static void make_current();
@@ -12388,22 +12223,6 @@ public:
 						  Vector<RDC::PipelineSpecializationConstant>());
 	static bool compute_pipeline_is_valid(RID p_pipeline);
 
-	static bool raytracing_pipeline_is_valid(RID p_pipeline);
-
-	// --- Raytracing & Acceleration Structures ---
-	static RID blas_create(Span<AccelerationStructureGeometry> p_geometries, uint32_t p_flags);
-	static RID tlas_create(uint32_t p_max_instance_count, uint32_t p_flags);
-	static Error blas_build(RID p_blas);
-	static Error tlas_build(RID p_tlas, Span<AccelerationStructureInstance> p_instances);
-
-	static RID hit_sbt_create(RID p_raytracing_pipeline, uint32_t p_initial_hit_group_capacity);
-	static Error hit_sbt_set_pipeline(RID p_hit_sbt, RID p_raytracing_pipeline);
-	static HitShaderBindingTableRange hit_sbt_range_alloc(
-		RID p_hit_sbt, uint32_t p_hit_group_count);
-	static Error hit_sbt_range_free(RID p_hit_sbt, HitShaderBindingTableRange p_range);
-	static Error hit_sbt_range_update(RID p_hit_sbt, HitShaderBindingTableRange p_range,
-		uint32_t p_hit_group_offset, Span<uint32_t> p_hit_group_indices);
-
 	// --- Command Lists ---
 	static DrawListID draw_list_begin_for_screen(
 		DisplayServerEnums::WindowID p_screen = 0, const Color& p_clear_color = Color());
@@ -12448,17 +12267,6 @@ public:
 		ComputeListID p_list, RID p_buffer, uint32_t p_offset);
 	static void compute_list_add_barrier(ComputeListID p_list);
 	static void compute_list_end();
-
-	static RaytracingListID raytracing_list_begin();
-	static void raytracing_list_bind_raytracing_pipeline(
-		RaytracingListID p_list, RID p_raytracing_pipeline);
-	static void raytracing_list_bind_uniform_set(
-		RaytracingListID p_list, RID p_uniform_set, uint32_t p_index);
-	static void raytracing_list_set_push_constant(
-		RaytracingListID p_list, const void* p_data, uint32_t p_data_size);
-	static void raytracing_list_trace_rays(RaytracingListID p_list, uint32_t p_raygen_shader_index,
-		RID p_hit_sbt, uint32_t p_width, uint32_t p_height, uint32_t p_depth);
-	static void raytracing_list_end();
 
 	// --- Screen Presentation ---
 	static Error screen_create(
@@ -12534,13 +12342,7 @@ private:
 		STAGING_REQUIRED_ACTION_STALL_PREVIOUS,
 	};
 
-	struct StagingBufferBlock
-	{
-		RDD::BufferID driver_id;
-		uint64_t frame_used = 0;
-		uint32_t fill_amount = 0;
-		uint8_t* data_ptr = nullptr;
-	};
+	using StagingBufferBlock = Pair<Pair<RDD::BufferID, uint8_t*>, Pair<uint64_t, uint32_t>>;
 
 	struct StagingBuffers
 	{
@@ -12956,7 +12758,6 @@ private:
 		HashMap<RID, RDG::ResourceUsage> untracked_usage;
 		LocalVector<SharedTexture> shared_textures_to_update;
 		LocalVector<RID> pending_clear_textures;
-		Vector<RID> acceleration_structures;
 		InvalidationCallback invalidated_callback = nullptr;
 		void* invalidated_callback_userdata = nullptr;
 	};
@@ -12997,72 +12798,7 @@ private:
 		uint32_t local_group_size[3] = {0, 0, 0};
 	};
 
-	struct RaytracingPipeline
-	{
-		RID layout_defining_shader;
-		RDD::ShaderID layout_defining_shader_driver_id;
-		uint32_t layout_defining_shader_layout_hash = 0;
-		Vector<uint32_t> set_formats;
-		RDD::RaytracingPipelineID driver_id;
-		uint32_t push_constant_size = 0;
-		Buffer sbt_buffer;
-		uint32_t raygen_shader_count = 0;
-		uint32_t miss_shader_count = 0;
-		uint32_t hit_group_count = 0;
-	};
-
 	static uint32_t _get_swap_chain_desired_count();
-
-	struct AccelerationStructure
-	{
-		RDD::AccelerationStructureID driver_id;
-		RDC::AccelerationStructureType type = {};
-		RDG::ResourceTracker* draw_tracker = nullptr;
-		HashSet<RID> acceleration_structure_dependencies;
-		bool invalidated = true;
-		RDD::BufferID scratch_buffer;
-
-		Vector<RDG::ResourceTracker*> draw_trackers;
-		HashSet<RID> untracked_buffers;
-
-		uint32_t max_instance_count = 0;
-
-		struct InstanceBuffer
-		{
-			RDD::BufferID driver_id;
-			uint64_t frame_used = 0;
-			uint32_t used_size = 0;
-			uint8_t* data_ptr = nullptr;
-		};
-
-		LocalVector<InstanceBuffer> instance_buffers;
-	};
-
-	static Error _acceleration_structure_scratch_buffer_create(
-		AccelerationStructure* p_acceleration_structure);
-	static void _blas_remove_tlas_dependencies(AccelerationStructure* p_blas, RID p_blas_id);
-	static void _tlas_remove_blas_dependencies(AccelerationStructure* p_tlas, RID p_tlas_id);
-
-	struct HitShaderBindingTable : Buffer
-	{
-		RID raytracing_pipeline_id;
-		RDD::RaytracingPipelineID raytracing_pipeline;
-		uint32_t index_offset = 0;
-		uint32_t raytracing_pipeline_hit_group_count = 0;
-		Vector<uint32_t> hit_group_indices;
-		uint32_t used_hit_group_count = 0;
-		uint32_t first_dirty_index = UINT32_MAX;
-		uint32_t last_dirty_index = 0;
-
-		using FreeList = RBMap<uint32_t, RBSet<uint32_t>>;
-		using ReverseFreeList = RBMap<uint32_t, uint32_t>;
-		FreeList free_list;
-		ReverseFreeList reverse_free_list;
-	};
-
-	static RDD::BufferID _hit_sbt_buffer_create(uint32_t p_buffer_size);
-	static void _hit_sbt_add_dirty_range(
-		HitShaderBindingTable* p_hit_sbt, uint32_t p_offset, uint32_t p_count);
 
 	struct ListSetState
 	{
@@ -13177,9 +12913,6 @@ private:
 		IndexArray* p_index_array, RDG::ResourceTracker* p_resource_tracker);
 	static bool _uniform_set_make_mutable(
 		UniformSet* p_uniform_set, RID p_resource_id, RDG::ResourceTracker* p_resource_tracker);
-	static bool _acceleration_structure_make_mutable(
-		AccelerationStructure* p_acceleration_structure, RID p_resource_id,
-		RDG::ResourceTracker* p_resource_tracker);
 	static bool _dependency_make_mutable(
 		RID p_id, RID p_resource_id, RDG::ResourceTracker* p_resource_tracker);
 	static bool _dependencies_make_mutable_recursive(
@@ -13196,8 +12929,6 @@ private:
 		List<UniformSet> uniform_sets_to_dispose_of;
 		List<RenderPipeline> render_pipelines_to_dispose_of;
 		List<ComputePipeline> compute_pipelines_to_dispose_of;
-		List<AccelerationStructure> acceleration_structures_to_dispose_of;
-		List<RaytracingPipeline> raytracing_pipelines_to_dispose_of;
 
 		LocalVector<RDD::BufferID> download_buffer_staging_buffers;
 		LocalVector<RDD::BufferCopyRegion> download_buffer_copy_regions;
@@ -13300,13 +13031,9 @@ private:
 		String pipeline_cache_file_path;
 
 		RID_Owner<ComputePipeline, true> compute_pipeline_owner;
-		RID_Owner<RaytracingPipeline, true> raytracing_pipeline_owner;
 
 		HashMap<DisplayServerEnums::WindowID, RDD::SwapChainID> screen_swap_chains;
 		HashMap<DisplayServerEnums::WindowID, RDD::FramebufferID> screen_framebuffers;
-
-		RID_Owner<AccelerationStructure, true> acceleration_structure_owner;
-		RID_Owner<HitShaderBindingTable, true> hit_sbt_owner;
 
 		CommandListState draw_list;
 		uint32_t draw_list_subpass_count = 0;
@@ -13316,7 +13043,6 @@ private:
 		uint32_t draw_list_current_subpass = 0;
 		LocalVector<RID> draw_list_bound_textures;
 
-		CommandListState raytracing_list;
 		CommandListState compute_list;
 
 		TightLocalVector<TransferWorker*> transfer_worker_pool;
@@ -17131,11 +16857,7 @@ struct RendererParticlesCollisionInstance
 using RendererVisibilityNotifier = Pair<AABB, Dependency>;
 
 template <typename ShaderT>
-struct PushConstantUbershaderT
-{
-	typename ShaderT::ShaderSpecialization specialization;
-	typename ShaderT::UbershaderConstants constants;
-};
+using PushConstantUbershaderT = Pair<typename ShaderT::ShaderSpecialization, typename ShaderT::UbershaderConstants>;
 
 template <typename PassModeT>
 struct SceneShadowPassT
@@ -24787,21 +24509,6 @@ public:
 		}
 	}
 
-	struct InstanceCuller
-	{
-		PagedArray<Instance*>* result = nullptr;
-		uint32_t mask = 0;
-
-		_FORCE_INLINE_ bool operator()(void* p_data)
-		{
-			Instance* p_instance = static_cast<Instance*>(p_data);
-			if (!mask || (p_instance->layer_mask & mask)) {
-				result->push_back(p_instance);
-			}
-			return false;
-		}
-	};
-
 	struct PairInstances
 	{
 		Instance* instance = nullptr;
@@ -25555,9 +25262,7 @@ private:
 #endif
 	};
 
-	struct DirectionalCullPlanes {
-		LightCullPlanes planes[4]; // One set of cull planes per cascade
-	};
+	using DirectionalCullPlanes = std::array<LightCullPlanes, 4>;
 
 	bool _prepare_light(const RendererSceneCull::Instance &p_instance, int32_t p_directional_light_id = -1);
 
@@ -26935,19 +26640,7 @@ public:
 		MAX_INSTANCE_UNIFORM_INDICES = 16
 	};
 
-	struct VaryingFunctionNames
-	{
-		String fragment;
-		String vertex;
-		String light;
-
-		VaryingFunctionNames()
-		{
-			fragment = "fragment";
-			vertex = "vertex";
-			light = "light";
-		}
-	};
+	using VaryingFunctionNames = std::array<String, 3>;
 
 	union Scalar
 	{
@@ -27449,17 +27142,7 @@ public:
 
 	struct StageFunctionInfo
 	{
-		struct Argument
-		{
-			String name;
-			DataType type;
-
-			Argument(const String& p_name = String(), DataType p_type = TYPE_VOID)
-			{
-				name = p_name;
-				type = p_type;
-			}
-		};
+		using Argument = Pair<String, DataType>;
 
 		Vector<Argument> arguments;
 		DataType return_type = TYPE_VOID;
@@ -27564,7 +27247,7 @@ private:
 
 	String current_uniform_group_name;
 
-	VaryingFunctionNames varying_function_names;
+	VaryingFunctionNames varying_function_names = {"fragment", "vertex", "light"};
 	uint32_t base_varying_index = 0;
 
 	TkPos _get_tkpos() { return TkPos(char_idx, tk_line); }
@@ -27805,7 +27488,7 @@ public:
 		HashMap<String, FunctionInfo> functions;
 		Vector<ModeInfo> render_modes;
 		Vector<ModeInfo> stencil_modes;
-		VaryingFunctionNames varying_function_names;
+		VaryingFunctionNames varying_function_names = {"fragment", "vertex", "light"};
 		HashSet<String> shader_types;
 		GlobalShaderUniformGetTypeFunc global_shader_uniform_type_func = nullptr;
 		bool is_include = false;
@@ -29175,12 +28858,7 @@ private:
 
 class Curve2D : public Resource
 {
-	struct Point
-	{
-		Vector2 in;
-		Vector2 out;
-		Vector2 position;
-	};
+	using Point = Pair<Pair<Vector2, Vector2>, Vector2>;
 
 	static inline PropertyListHelper base_property_helper;
 	PropertyListHelper property_helper;
@@ -30131,13 +29809,7 @@ public:
 		GRADIENT_COLOR_SPACE_OKLAB,
 	};
 
-	struct Point
-	{
-		float offset = 0.0;
-		Color color;
-
-		bool operator<(const Point& p_point) const { return offset < p_point.offset; }
-	};
+	using Point = Pair<float, Color>;
 
 private:
 	LocalVector<Point> points;
@@ -30148,7 +29820,8 @@ private:
 	_FORCE_INLINE_ void _update_sorting()
 	{
 		if (!is_sorted) {
-			points.sort();
+			std::sort(points.ptr(), points.ptr() + points.size(),
+				[](const Point& a, const Point& b) { return a.first < b.first; });
 			is_sorted = true;
 		}
 	}
@@ -30252,41 +29925,41 @@ public:
 		while (low <= high) {
 			middle = (low + high) / 2;
 			const Point& point = points[middle];
-			if (point.offset > p_offset) {
+			if (point.first > p_offset) {
 				high = middle - 1; // search low end of array
 			}
-			else if (point.offset < p_offset) {
+			else if (point.first < p_offset) {
 				low = middle + 1; // search high end of array
 			}
 			else {
-				return point.color;
+				return point.second;
 			}
 		}
 
 		// Return sampled value.
-		if (points[middle].offset > p_offset) {
+		if (points[middle].first > p_offset) {
 			middle--;
 		}
 		int first = middle;
 		int second = middle + 1;
 		if (second >= (int)points.size()) {
-			return points[points.size() - 1].color;
+			return points[points.size() - 1].second;
 		}
 		if (first < 0) {
-			return points[0].color;
+			return points[0].second;
 		}
 		const Point& point1 = points[first];
 		const Point& point2 = points[second];
-		float weight = (p_offset - point1.offset) / (point2.offset - point1.offset);
+		float weight = (p_offset - point1.first) / (point2.first - point1.first);
 
 		switch (interpolation_mode) {
 		case GRADIENT_INTERPOLATE_CONSTANT: {
-			return point1.color;
+			return point1.second;
 		}
 		case GRADIENT_INTERPOLATE_LINEAR:
 		default: { // Fallback to linear interpolation.
-			Color color1 = transform_color_space(point1.color);
-			Color color2 = transform_color_space(point2.color);
+			Color color1 = transform_color_space(point1.second);
+			Color color2 = transform_color_space(point2.second);
 
 			Color interpolated = color1.lerp(color2, weight);
 			return inv_transform_color_space(interpolated);
@@ -30303,10 +29976,10 @@ public:
 			const Point& point0 = points[p0];
 			const Point& point3 = points[p3];
 
-			Color color0 = transform_color_space(point0.color);
-			Color color1 = transform_color_space(point1.color);
-			Color color2 = transform_color_space(point2.color);
-			Color color3 = transform_color_space(point3.color);
+			Color color0 = transform_color_space(point0.second);
+			Color color1 = transform_color_space(point1.second);
+			Color color2 = transform_color_space(point2.second);
+			Color color3 = transform_color_space(point3.second);
 
 			Color interpolated;
 			interpolated[0] =
@@ -34463,19 +34136,8 @@ struct TextureAtlasRD
 {
 	using SortItem = RendererAtlasSortItemT<true>;
 
-	struct MipMap
-	{
-		RID texture;
-		RID fb;
-		Size2i size;
-	};
-
-	struct Texture
-	{
-		uint32_t users = 0;
-		uint32_t panorama_to_dp_users = 0;
-		Rect2 uv_rect;
-	};
+	using MipMap = Pair<Pair<RID, RID>, Size2i>;
+	using Texture = Pair<Pair<uint32_t, uint32_t>, Rect2>;
 
 	HashMap<RID, Texture> textures;
 	RID texture;
@@ -34569,13 +34231,7 @@ public:
 		DEFAULT_RD_TEXTURE_FLOWMAP,
 	};
 
-	struct CanvasTextureCache
-	{
-		RID diffuse;
-		RID normal;
-		RID specular;
-		RID sampler;
-	};
+	using CanvasTextureCache = std::array<RID, 3>;
 
 	struct CanvasTexture
 	{
@@ -34704,12 +34360,7 @@ public:
 		RID rd_texture;
 		RID rd_texture_srgb;
 
-		struct BufferSlice3D
-		{
-			uint32_t offset = 0;
-			uint32_t buffer_size = 0;
-			Size2i size;
-		};
+		using BufferSlice3D = Pair<Pair<uint32_t, uint32_t>, Size2i>;
 
 		uint32_t buffer_size_3d = 0;
 		Vector<BufferSlice3D> buffer_slices_3d;
@@ -34843,7 +34494,7 @@ public:
 	static Rect2 decal_atlas_get_texture_rect(RID p_texture)
 	{
 		if (decal_atlas.textures.has(p_texture)) {
-			return decal_atlas.textures[p_texture].uv_rect;
+			return decal_atlas.textures[p_texture].second;
 		}
 		return Rect2();
 	}
@@ -34867,7 +34518,7 @@ public:
 	static Rect2 area_light_atlas_get_texture_rect(RID p_texture)
 	{
 		if (area_light_atlas.textures.has(p_texture)) {
-			return area_light_atlas.textures[p_texture].uv_rect;
+			return area_light_atlas.textures[p_texture].second;
 		}
 		return Rect2();
 	}
@@ -37311,20 +36962,6 @@ static void sdfgi_reset();
 	};
 
 
-	struct PushConstant
-	{
-		uint32_t max_voxel_gi_instances;
-		uint32_t high_quality_vct;
-		uint32_t orthogonal;
-		uint32_t view_index;
-
-		float proj_info[4];
-
-		float z_near;
-		float z_far;
-		float pad2;
-		float pad3;
-	};
 
 	static inline RID sdfgi_ubo;
 
@@ -39130,12 +38767,7 @@ private:
 	void update_sizes(NamedTexture& p_named_texture);
 	void free_named_texture(NamedTexture& p_named_texture);
 
-	struct CustomDataEntry
-	{
-		Ref<RefCounted> data;
-		void (*configure_fn)(RefCounted*, RenderSceneBuffersRD*) = nullptr;
-		void (*free_fn)(RefCounted*) = nullptr;
-	};
+	using CustomDataEntry = Pair<Ref<RefCounted>, Pair<void (*)(RefCounted*, RenderSceneBuffersRD*), void (*)(RefCounted*)>>;
 
 	// Data buffers
 	mutable HashMap<String, CustomDataEntry> data_buffers;
@@ -39239,10 +38871,10 @@ public:
 		if (p_data.is_valid()) {
 			data_buffers[p_name] = {
 				p_data,
-				+[](RefCounted* p_obj, RenderSceneBuffersRD* p_rb) {
+				{+[](RefCounted* p_obj, RenderSceneBuffersRD* p_rb) {
 					static_cast<T*>(p_obj)->configure(p_rb);
 				},
-				+[](RefCounted* p_obj) { static_cast<T*>(p_obj)->free_data(); }};
+				+[](RefCounted* p_obj) { static_cast<T*>(p_obj)->free_data(); }}};
 		}
 		else if (data_buffers.has(p_name)) {
 			data_buffers.erase(p_name);
@@ -39553,12 +39185,7 @@ enum ForwardIDType
 
 namespace ForwardIDStorage
 {
-struct ForwardIDAllocator
-{
-	LocalVector<bool> allocations;
-	LocalVector<uint8_t> map;
-	LocalVector<uint64_t> last_pass;
-};
+using ForwardIDAllocator = Pair<LocalVector<bool>, Pair<LocalVector<uint8_t>, LocalVector<uint64_t>>>;
 
 inline ForwardIDAllocator* allocators = nullptr;
 
@@ -42073,14 +41700,7 @@ public:
 namespace RendererSceneRenderImplementation
 {
 
-struct ForwardUbershaderConstants
-{
-	union
-	{
-		uint32_t packed_0;
-		uint32_t cull_mode : 2;
-	};
-};
+using ForwardUbershaderConstants = uint32_t;
 
 using RendererGeometryInstanceLightmapSH = std::array<Color, 9>;
 
@@ -47062,12 +46682,7 @@ public:
 namespace OpenXRInteractionProfileMetadata
 {
 
-	struct TopLevelPath
-	{
-		String display_name;
-		String openxr_path;
-		String openxr_extension_names;
-	};
+	using TopLevelPath = std::array<String, 3>;
 
 	struct IOPath
 	{
@@ -47316,12 +46931,7 @@ void XrMatrix4x4f_CreateProjectionFov(
 
 class OpenXRInterface;
 
-struct OpenXRSwapchainGraphicsData
-{
-	bool is_multiview = false;
-	Vector<RID> texture_rids;
-	Vector<RID> density_map_rids;
-};
+using OpenXRSwapchainGraphicsData = Pair<bool, Pair<Vector<RID>, Vector<RID>>>;
 
 class OpenXRAPI final
 {
@@ -47510,12 +47120,7 @@ private:
 		XrActionSet handle; // OpenXR handle for this action set
 	};
 
-	struct ActionTracker
-	{							 // Links and action to a tracker
-		RID tracker_rid;		 // RID of the tracker
-		XrSpace space;			 // Optional space for pose actions
-		bool was_location_valid; // If true the last position we obtained was valid
-	};
+	using ActionTracker = Pair<RID, Pair<XrSpace, bool>>;
 
 	struct Action
 	{									// Actions define the inputs and outputs in OpenXR
@@ -50187,12 +49792,7 @@ struct Mesh
 		uint32_t index_count = 0;
 		uint32_t index_buffer_size = 0;
 
-		struct Wireframe
-		{
-			GLuint index_buffer = 0;
-			uint32_t index_count = 0;
-			uint32_t index_buffer_size = 0;
-		};
+		using Wireframe = std::array<uint32_t, 3>;
 
 		Wireframe* wireframe = nullptr;
 
@@ -50547,7 +50147,7 @@ public:
 		Mesh::Surface* s = reinterpret_cast<Mesh::Surface*>(p_surface);
 
 		if (s->wireframe) {
-			return s->wireframe->index_buffer;
+			return (*s->wireframe)[0];
 		}
 
 		return 0;
@@ -52471,13 +52071,7 @@ private:
 		bool using_projectors = false;
 		bool using_softshadows = false;
 
-		struct LightPass
-		{
-			int32_t light_id = -1;	// Position in the light uniform buffer.
-			int32_t shadow_id = -1; // Position in the shadow uniform buffer.
-			RID light_instance_rid;
-			bool is_omni = false;
-		};
+		using LightPass = Pair<Pair<int32_t, int32_t>, Pair<RID, bool>>;
 
 		LocalVector<LightPass> light_passes;
 
@@ -54638,33 +54232,6 @@ public:
 	// ----- PIPELINE -----
 
 	virtual PipelineID compute_pipeline_create(ShaderID p_shader, VectorView<PipelineSpecializationConstant> p_specialization_constants) override final;
-
-	/********************/
-	/**** RAYTRACING ****/
-	/********************/
-
-	// ---- ACCELERATION STRUCTURES ----
-
-	virtual AccelerationStructureID blas_create(VectorView<AccelerationStructureGeometry> p_geometries, uint32_t p_flags) override final;
-	virtual AccelerationStructureID tlas_create(uint32_t p_max_instance_count, uint32_t p_flags) override final;
-	virtual void acceleration_structure_instance_write(uint8_t *r_driver_instance, const AccelerationStructureInstance &p_instance) override final;
-	virtual void acceleration_structure_free(AccelerationStructureID p_acceleration_structure) override final;
-	virtual uint32_t acceleration_structure_get_scratch_size_bytes(AccelerationStructureID p_acceleration_structure) override final;
-
-	// ----- PIPELINE -----
-
-	virtual RaytracingPipelineID raytracing_pipeline_create(VectorView<PipelineShader> p_shaders, VectorView<uint32_t> p_raygen_shader_indices, VectorView<uint32_t> p_miss_shader_indices, VectorView<HitGroup> p_hit_groups, uint32_t p_max_trace_recursion_depth, ShaderID p_layout_defining_shader) override final;
-	virtual void raytracing_pipeline_free(RaytracingPipelineID p_pipeline) override final;
-
-	virtual bool raytracing_pipeline_get_shader_group_handles(RaytracingPipelineID p_pipeline, uint32_t p_group_index_offset, VectorView<uint32_t> p_group_indices, uint8_t *r_data, uint32_t p_data_stride_bytes) override final;
-
-	// ----- COMMANDS -----
-
-	virtual void command_build_blas(CommandBufferID p_cmd_buffer, AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer) override final;
-	virtual void command_build_tlas(CommandBufferID p_cmd_buffer, AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer, BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count) override final;
-	virtual void command_bind_raytracing_pipeline(CommandBufferID p_cmd_buffer, RaytracingPipelineID p_pipeline) override final;
-	virtual void command_bind_raytracing_uniform_set(CommandBufferID p_cmd_buffer, UniformSetID p_uniform_set, ShaderID p_shader, uint32_t p_set_index) override final;
-	virtual void command_trace_rays(CommandBufferID p_cmd_buffer, const ShaderBindingTable &p_raygen_sbt, const ShaderBindingTable &p_miss_sbt, const ShaderBindingTable &p_hit_sbt, uint32_t p_width, uint32_t p_height, uint32_t p_depth) override final;
 
 	/*****************/
 	/**** QUERIES ****/
@@ -57973,31 +57540,6 @@ public:
 
 	virtual PipelineID compute_pipeline_create(ShaderID p_shader, VectorView<PipelineSpecializationConstant> p_specialization_constants) override final;
 
-#pragma mark - Raytracing
-
-	// ----- ACCELERATION STRUCTURE -----
-
-	virtual AccelerationStructureID blas_create(VectorView<AccelerationStructureGeometry> p_geometries, uint32_t p_flags) override final;
-	virtual AccelerationStructureID tlas_create(uint32_t p_max_instance_count, uint32_t p_flags) override final;
-	virtual void acceleration_structure_instance_write(uint8_t *r_driver_instance, const AccelerationStructureInstance &p_instance) override final;
-	virtual void acceleration_structure_free(AccelerationStructureID p_acceleration_structure) override final;
-	virtual uint32_t acceleration_structure_get_scratch_size_bytes(AccelerationStructureID p_acceleration_structure) override final;
-
-	// ----- PIPELINE -----
-
-	virtual RaytracingPipelineID raytracing_pipeline_create(VectorView<PipelineShader> p_shaders, VectorView<uint32_t> p_raygen_shader_indices, VectorView<uint32_t> p_miss_shader_indices, VectorView<HitGroup> p_hit_groups, uint32_t p_max_trace_recursion_depth, ShaderID p_layout_defining_shader) override final;
-	virtual void raytracing_pipeline_free(RaytracingPipelineID p_pipeline) override final;
-
-	virtual bool raytracing_pipeline_get_shader_group_handles(RaytracingPipelineID p_pipeline, uint32_t p_group_index_offset, VectorView<uint32_t> p_group_indices, uint8_t *r_data, uint32_t p_data_stride_bytes) override final;
-
-	// ----- COMMANDS -----
-
-	virtual void command_build_blas(CommandBufferID p_cmd_buffer, AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer) override final;
-	virtual void command_build_tlas(CommandBufferID p_cmd_buffer, AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer, BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count) override final;
-	virtual void command_bind_raytracing_pipeline(CommandBufferID p_cmd_buffer, RaytracingPipelineID p_pipeline) override final;
-	virtual void command_bind_raytracing_uniform_set(CommandBufferID p_cmd_buffer, UniformSetID p_uniform_set, ShaderID p_shader, uint32_t p_set_index) override final;
-	virtual void command_trace_rays(CommandBufferID p_cmd_buffer, const ShaderBindingTable &p_raygen_sbt, const ShaderBindingTable &p_miss_sbt, const ShaderBindingTable &p_hit_sbt, uint32_t p_width, uint32_t p_height, uint32_t p_depth) override final;
-
 #pragma mark - Queries
 
 	// ----- TIMESTAMP -----
@@ -60502,10 +60044,7 @@ typedef CGLError (*CGLSetParameterPtr)(CGLContextObj ctx, CGLContextParameter pn
 typedef CGLContextObj (*CGLGetCurrentContextPtr)();
 
 class GLManagerLegacy_MacOS {
-	struct GLWindow {
-		id window_view = nullptr;
-		NSOpenGLContext *context = nullptr;
-	};
+	using GLWindow = Pair<id, NSOpenGLContext *>;
 
 	RBMap<DisplayServerEnums::WindowID, GLWindow> windows;
 
@@ -60959,18 +60498,14 @@ class GLManagerEmbedded {
 	// The display ID for which vsync is used. If this value is -1, vsync is disabled.
 	constexpr static uint32_t INVALID_DISPLAY_ID = static_cast<uint32_t>(-1);
 
-	struct FrameBuffer {
-		IOSurfaceRef surface = nullptr;
-		unsigned int tex = 0;
-		unsigned int fbo = 0;
-	};
+	using FrameBuffer = Pair<IOSurfaceRef, Pair<unsigned int, unsigned int>>;
 
 	struct GLWindow {
 		uint32_t width = 0;
 		uint32_t height = 0;
 		CALayer *layer = nullptr;
 		NSOpenGLContext *context = nullptr;
-		FrameBuffer framebuffers[BUFFER_COUNT];
+		FrameBuffer framebuffers[BUFFER_COUNT] = {};
 		uint32_t current_fb = 0;
 		bool is_valid = false;
 
@@ -63606,16 +63141,6 @@ public:
 
 #include <cstdint>
 
-class FreeDesktopScreenSaver {
-private:
-	uint32_t cookie = 0;
-	bool unsupported = false;
-
-public:
-	FreeDesktopScreenSaver();
-	void inhibit();
-	void uninhibit();
-};
 
 #endif // DBUS_ENABLED
 
@@ -68097,11 +67622,7 @@ private:
 
 	// SAPI state
 	ISpVoice *synth = nullptr;
-	struct UTData {
-		Char16String string;
-		int offset;
-		int64_t id;
-	};
+	using UTData = Pair<Char16String, Pair<int, int64_t>>;
 	HashMap<uint32_t, UTData> ids;
 	static void __stdcall speech_event_callback(WPARAM wParam, LPARAM lParam);
 

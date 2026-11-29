@@ -16017,73 +16017,6 @@ public:
 	virtual PipelineID compute_pipeline_create(ShaderID p_shader,
 		VectorView<RDC::PipelineSpecializationConstant> p_specialization_constants) override final;
 
-	struct AccelerationStructureInfo
-	{
-		VkAccelerationStructureKHR vk_acceleration_structure = VK_NULL_HANDLE;
-		// Buffer used for the structure
-		RDD::BufferID buffer;
-
-		// Alignment of the scratch buffer for building the structure
-		uint32_t scratch_alignment;
-		// Size of the scratch buffer for building the structure
-		uint32_t scratch_size;
-
-		// Required for building
-		TightLocalVector<VkAccelerationStructureGeometryKHR> geometries;
-		VkAccelerationStructureBuildGeometryInfoKHR build_info;
-		TightLocalVector<VkAccelerationStructureBuildRangeInfoKHR> range_infos;
-	};
-
-	virtual AccelerationStructureID blas_create(
-		VectorView<AccelerationStructureGeometry> p_geometries,
-		uint32_t p_flags) override final;
-	virtual AccelerationStructureID tlas_create(uint32_t p_max_instance_count,
-		uint32_t p_flags) override final;
-	virtual void acceleration_structure_instance_write(
-		uint8_t* r_driver_instance, const AccelerationStructureInstance& p_instance) override final;
-	virtual void acceleration_structure_free(
-		AccelerationStructureID p_acceleration_structure) override final;
-	virtual uint32_t acceleration_structure_get_scratch_size_bytes(
-		AccelerationStructureID p_acceleration_structure) override final;
-
-private:
-	void _acceleration_structure_create(VkAccelerationStructureTypeKHR p_type,
-		VkAccelerationStructureBuildSizesInfoKHR p_size_info,
-		AccelerationStructureInfo* r_accel_info);
-
-private:
-	VkStridedDeviceAddressRegionKHR _sbt_to_vk_strided_device_address_region(
-		const ShaderBindingTable& p_sbt);
-
-public:
-	// ----- COMMANDS -----
-	virtual void command_build_blas(CommandBufferID p_cmd_buffer,
-		AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer) override final;
-	virtual void command_build_tlas(CommandBufferID p_cmd_buffer,
-		AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer,
-		BufferID p_instance_buffer, uint32_t p_instance_offset,
-		uint32_t p_instance_count) override final;
-	virtual void command_bind_raytracing_pipeline(
-		CommandBufferID p_cmd_buffer, RaytracingPipelineID p_pipeline) override final;
-	virtual void command_bind_raytracing_uniform_set(CommandBufferID p_cmd_buffer,
-		UniformSetID p_uniform_set, ShaderID p_shader, uint32_t p_set_index) override final;
-	virtual void command_trace_rays(CommandBufferID p_cmd_buffer,
-		const ShaderBindingTable& p_raygen_sbt, const ShaderBindingTable& p_miss_sbt,
-		const ShaderBindingTable& p_hit_sbt, uint32_t p_width, uint32_t p_height,
-		uint32_t p_depth) override final;
-
-public:
-	// ----- PIPELINE -----
-	virtual RaytracingPipelineID raytracing_pipeline_create(VectorView<PipelineShader> p_shaders,
-		VectorView<uint32_t> p_raygen_shader_indices, VectorView<uint32_t> p_miss_shader_indices,
-		VectorView<HitGroup> p_hit_groups, uint32_t p_max_trace_recursion_depth,
-		ShaderID p_layout_defining_shader) override final;
-	virtual void raytracing_pipeline_free(RaytracingPipelineID p_pipeline) override final;
-
-	virtual bool raytracing_pipeline_get_shader_group_handles(RaytracingPipelineID p_pipeline,
-		uint32_t p_group_index_offset, VectorView<uint32_t> p_group_indices, uint8_t* r_data,
-		uint32_t p_data_stride_bytes) override final;
-
 	/*****************/
 	/**** QUERIES ****/
 	/*****************/
@@ -19547,48 +19480,7 @@ void RenderingDeviceDriverVulkan::command_pipeline_barrier(CommandBufferID p_cmd
 
 	VkPipelineStageFlags src_stage_flags = _rd_to_vk_pipeline_stages(p_dst_stages);
 	VkPipelineStageFlags dst_stage_flags = _rd_to_vk_pipeline_stages(p_dst_stages);
-	VkPipelineStageFlags accel_src_stages = src_stage_flags;
-	VkPipelineStageFlags accel_dst_stages = dst_stage_flags;
-
-	VkBufferMemoryBarrier* vk_accel_barriers =
-		ALLOCA_ARRAY(VkBufferMemoryBarrier, p_acceleration_structure_barriers.size());
-	for (uint32_t i = 0; i < p_acceleration_structure_barriers.size(); i++) {
-		VkAccessFlags src_access =
-			_rd_to_vk_access_flags(p_acceleration_structure_barriers[i].src_access);
-		VkAccessFlags dst_access =
-			_rd_to_vk_access_flags(p_acceleration_structure_barriers[i].dst_access);
-
-		if (!ray_query_support) {
-			// If the rayQuery feature is not enabled and a memory barrier srcAccessMask includes
-			// VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR, srcStageMask must not include any of
-			// the VK_PIPELINE_STAGE_*_SHADER_BIT stages except
-			// VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR
-			if ((src_access & VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR) != 0) {
-				accel_src_stages &= _remove_pipeline_stage_shader_bits(accel_src_stages);
-			}
-
-			// If the rayQuery feature is not enabled and a memory barrier dstAccessMask includes
-			// VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR, dstStageMask must not include any of
-			// the VK_PIPELINE_STAGE_*_SHADER_BIT stages except
-			// VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR
-			if ((dst_access & VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR) != 0) {
-				accel_dst_stages = _remove_pipeline_stage_shader_bits(accel_dst_stages);
-			}
-		}
-
-		const AccelerationStructureInfo* accel_info =
-			(const AccelerationStructureInfo*)p_acceleration_structure_barriers[i]
-				.acceleration_structure.id;
-		vk_accel_barriers[i] = {};
-		vk_accel_barriers[i].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-		vk_accel_barriers[i].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		vk_accel_barriers[i].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-		vk_accel_barriers[i].srcAccessMask = src_access;
-		vk_accel_barriers[i].dstAccessMask = dst_access;
-		vk_accel_barriers[i].buffer = ((const BufferInfo*)accel_info->buffer.id)->vk_buffer;
-		vk_accel_barriers[i].offset = p_acceleration_structure_barriers[i].offset;
-		vk_accel_barriers[i].size = p_acceleration_structure_barriers[i].size;
-	}
+	DEV_ASSERT(p_acceleration_structure_barriers.is_empty());
 
 #if PRINT_NATIVE_COMMANDS
 	print_line(
@@ -19617,12 +19509,6 @@ void RenderingDeviceDriverVulkan::command_pipeline_barrier(CommandBufferID p_cmd
 			vk_image_barriers[i].subresourceRange.layerCount));
 	}
 
-	for (uint32_t i = 0; i < p_acceleration_structure_barriers.size(); i++) {
-		print_line(vformat(
-			"  VkBufferMemoryBarrier #%d src 0x%uX dst 0x%uX acceleration structure buffer 0x%ux",
-			i, vk_accel_barriers[i].srcAccessMask, vk_accel_barriers[i].dstAccessMask,
-			uint64_t(vk_accel_barriers[i].buffer)));
-	}
 #endif
 
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
@@ -19630,10 +19516,6 @@ void RenderingDeviceDriverVulkan::command_pipeline_barrier(CommandBufferID p_cmd
 		p_memory_barriers.size(), vk_memory_barriers, p_buffer_barriers.size(), vk_buffer_barriers,
 		p_texture_barriers.size(), vk_image_barriers);
 
-	if (p_acceleration_structure_barriers.size() > 0) {
-		vkCmdPipelineBarrier(command_buffer->vk_command_buffer, accel_src_stages, accel_dst_stages,
-			0, 0, nullptr, p_acceleration_structure_barriers.size(), vk_accel_barriers, 0, nullptr);
-	}
 }
 
 RDD::FenceID RenderingDeviceDriverVulkan::fence_create()
@@ -20125,12 +20007,7 @@ void RenderingDeviceDriverVulkan::command_buffer_execute_secondary(
 		secondary_command_buffers.ptr());
 }
 
-struct FormatCandidate
-{
-	VkFormat format;
-	VkColorSpaceKHR colorspace;
-	RDC::ColorSpace rdd_colorspace;
-};
+using FormatCandidate = Pair<Pair<VkFormat, VkColorSpaceKHR>, RDC::ColorSpace>;
 
 bool RenderingDeviceDriverVulkan::_determine_swap_chain_format(
 	RenderingContextDriver::SurfaceID p_surface, VkFormat& r_format, VkColorSpaceKHR& r_color_space,
@@ -20184,43 +20061,36 @@ bool RenderingDeviceDriverVulkan::_determine_swap_chain_format(
 			// When the colorspace is managed externally to the driver we need to disable its color
 			// management. The colorspace which disables color management is
 			// VK_COLOR_SPACE_PASS_THROUGH_EXT.
-			preferred_formats.push_back({VK_FORMAT_R16G16B16A16_SFLOAT,
-				VK_COLOR_SPACE_PASS_THROUGH_EXT, RDC::COLOR_SPACE_REC709_LINEAR});
+			preferred_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
 
 			// SRGB_NONLINEAR_KHR is required for some NVIDIA drivers that support HDR output but do
 			// not support PASS_THROUGH_EXT.
-			preferred_formats.push_back({VK_FORMAT_R16G16B16A16_SFLOAT,
-				VK_COLOR_SPACE_SRGB_NONLINEAR_KHR, RDC::COLOR_SPACE_REC709_LINEAR});
+			preferred_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_LINEAR});
 		}
 		else if (colorspace_supported) {
-			preferred_formats.push_back({VK_FORMAT_R16G16B16A16_SFLOAT,
-				VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT, RDC::COLOR_SPACE_REC709_LINEAR});
+			preferred_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
 		}
 	}
 
 	// Some drivers may use wp-color-management even when performing SDR.
 	// https://github.com/godotengine/godot/pull/102987#discussion_r2913373482
 	if (context_driver->is_colorspace_externally_managed()) {
-		preferred_formats.push_back({VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_PASS_THROUGH_EXT,
-			RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
-		preferred_formats.push_back({VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_PASS_THROUGH_EXT,
-			RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
+		preferred_formats.push_back({{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
+		preferred_formats.push_back({{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
 	}
 
 	// These formats are always considered for SDR.
-	preferred_formats.push_back({VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
-		RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
-	preferred_formats.push_back({VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
-		RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
+	preferred_formats.push_back({{VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
+	preferred_formats.push_back({{VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_NONLINEAR_SRGB});
 
 	bool found = false;
 	for (const FormatCandidate& candidate : preferred_formats) {
 		for (uint32_t i = 0; i < format_count; i++) {
-			if (formats[i].format == candidate.format &&
-				formats[i].colorSpace == candidate.colorspace) {
+			if (formats[i].format == candidate.first.first &&
+				formats[i].colorSpace == candidate.first.second) {
 				r_format = formats[i].format;
 				r_color_space = formats[i].colorSpace;
-				r_rdd_color_space = candidate.rdd_colorspace;
+				r_rdd_color_space = candidate.second;
 				found = true;
 				break;
 			}
@@ -20900,17 +20770,14 @@ bool RenderingDeviceDriverVulkan::swap_chain_get_hdr_output_supported(SwapChainI
 		// When the colorspace is managed externally to the driver we need to disable its color
 		// management. The colorspace which disables color management is
 		// VK_COLOR_SPACE_PASS_THROUGH_EXT.
-		hdr_formats.push_back({VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_PASS_THROUGH_EXT,
-			RDC::COLOR_SPACE_REC709_LINEAR});
+		hdr_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_PASS_THROUGH_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
 
 		// SRGB_NONLINEAR_KHR is required for some NVIDIA drivers that support HDR output but do not
 		// support PASS_THROUGH_EXT.
-		hdr_formats.push_back({VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
-			RDC::COLOR_SPACE_REC709_LINEAR});
+		hdr_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}, RDC::COLOR_SPACE_REC709_LINEAR});
 	}
 	else if (colorspace_supported) {
-		hdr_formats.push_back({VK_FORMAT_R16G16B16A16_SFLOAT,
-			VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT, RDC::COLOR_SPACE_REC709_LINEAR});
+		hdr_formats.push_back({{VK_FORMAT_R16G16B16A16_SFLOAT, VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT}, RDC::COLOR_SPACE_REC709_LINEAR});
 	}
 	else {
 		return false;
@@ -20918,8 +20785,8 @@ bool RenderingDeviceDriverVulkan::swap_chain_get_hdr_output_supported(SwapChainI
 
 	for (const FormatCandidate& candidate : hdr_formats) {
 		for (uint32_t i = 0; i < format_count; i++) {
-			if (formats[i].format == candidate.format &&
-				formats[i].colorSpace == candidate.colorspace) {
+			if (formats[i].format == candidate.first.first &&
+				formats[i].colorSpace == candidate.first.second) {
 				return true;
 			}
 		}
@@ -21755,19 +21622,7 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 			vk_writes[writes_amount].pImageInfo = vk_img_infos;
 		} break;
 		case RDC::UNIFORM_TYPE_ACCELERATION_STRUCTURE: {
-			const AccelerationStructureInfo* accel_info =
-				(const AccelerationStructureInfo*)uniform.ids[0].id;
-			VkWriteDescriptorSetAccelerationStructureKHR* acceleration_structure_write =
-				ALLOCA_SINGLE(VkWriteDescriptorSetAccelerationStructureKHR);
-			*acceleration_structure_write = {};
-			acceleration_structure_write->sType =
-				VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
-			acceleration_structure_write->accelerationStructureCount = 1;
-			acceleration_structure_write->pAccelerationStructures =
-				&accel_info->vk_acceleration_structure;
-
-			vk_writes[i].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-			vk_writes[i].pNext = acceleration_structure_write;
+			DEV_ASSERT(false);
 		} break;
 		default: {
 			DEV_ASSERT(false);
@@ -23461,482 +23316,6 @@ static_assert(
 	ENUM_MEMBERS_EQUAL(RDC::ACCELERATION_STRUCTURE_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT,
 		VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR));
 
-RDD::AccelerationStructureID RenderingDeviceDriverVulkan::blas_create(
-	VectorView<AccelerationStructureGeometry> p_geometries,
-	uint32_t p_flags)
-{
-#if VULKAN_RAYTRACING_ENABLED
-	AccelerationStructureInfo* accel_info =
-		VersatileResource::allocate<AccelerationStructureInfo>(resources_allocator);
-
-	accel_info->geometries.resize(p_geometries.size());
-	accel_info->range_infos.resize(p_geometries.size());
-
-	thread_local LocalVector<uint32_t> max_primitive_counts;
-	max_primitive_counts.resize(p_geometries.size());
-
-	for (uint32_t i = 0; i < p_geometries.size(); i++) {
-		const AccelerationStructureGeometry& geometry = p_geometries[i];
-
-		VkAccelerationStructureGeometryKHR& vk_geometry = accel_info->geometries[i];
-		vk_geometry = {};
-		vk_geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-		vk_geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-		vk_geometry.flags = geometry.flags;
-
-		vk_geometry.geometry.triangles.sType =
-			VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-		vk_geometry.geometry.triangles.vertexFormat = RD_TO_VK_FORMAT[geometry.vertex_format];
-		vk_geometry.geometry.triangles.vertexData.deviceAddress =
-			buffer_get_device_address(geometry.vertex_buffer) + geometry.vertex_offset;
-		vk_geometry.geometry.triangles.vertexStride = geometry.vertex_stride;
-		// Number of vertices in vertexData minus one, aka max vertex index.
-		vk_geometry.geometry.triangles.maxVertex =
-			(geometry.vertex_count ? (geometry.vertex_count - 1) : 0);
-
-		// Info for building BLAS.
-		uint32_t primitive_count;
-		if (geometry.index_buffer != BufferID()) {
-			vk_geometry.geometry.triangles.indexType =
-				(geometry.index_format == RDC::INDEX_BUFFER_FORMAT_UINT16 ? VK_INDEX_TYPE_UINT16
-																	 : VK_INDEX_TYPE_UINT32);
-			vk_geometry.geometry.triangles.indexData.deviceAddress =
-				buffer_get_device_address(geometry.index_buffer) + geometry.index_offset;
-			primitive_count = geometry.index_count / 3;
-		}
-		else {
-			vk_geometry.geometry.triangles.indexType = VK_INDEX_TYPE_NONE_KHR;
-			primitive_count = geometry.vertex_count / 3;
-		}
-
-		VkAccelerationStructureBuildRangeInfoKHR& vk_range_info = accel_info->range_infos[i];
-		vk_range_info = {};
-		vk_range_info.primitiveCount = primitive_count;
-
-		max_primitive_counts[i] = primitive_count;
-	}
-
-	accel_info->build_info = {};
-	accel_info->build_info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-	accel_info->build_info.type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
-	accel_info->build_info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-	accel_info->build_info.pGeometries = accel_info->geometries.ptr();
-	accel_info->build_info.geometryCount = p_geometries.size();
-	accel_info->build_info.flags = p_flags;
-
-	VkAccelerationStructureBuildSizesInfoKHR size_info = {};
-	size_info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-
-	device_functions_GetAccelerationStructureBuildSizesKHR(vk_device,
-		VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &accel_info->build_info,
-		max_primitive_counts.ptr(), &size_info);
-	_acceleration_structure_create(
-		VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, size_info, accel_info);
-
-	return AccelerationStructureID(accel_info);
-#else
-	return AccelerationStructureID();
-#endif
-}
-
-#if VULKAN_RAYTRACING_ENABLED
-static _FORCE_INLINE_ void _store_transform_transposed_3x4(
-	const Transform3D& p_mtx, VkTransformMatrixKHR& r_mtx)
-{
-	r_mtx.matrix[0][0] = p_mtx.basis.rows[0][0];
-	r_mtx.matrix[0][1] = p_mtx.basis.rows[0][1];
-	r_mtx.matrix[0][2] = p_mtx.basis.rows[0][2];
-	r_mtx.matrix[0][3] = p_mtx.origin.x;
-	r_mtx.matrix[1][0] = p_mtx.basis.rows[1][0];
-	r_mtx.matrix[1][1] = p_mtx.basis.rows[1][1];
-	r_mtx.matrix[1][2] = p_mtx.basis.rows[1][2];
-	r_mtx.matrix[1][3] = p_mtx.origin.y;
-	r_mtx.matrix[2][0] = p_mtx.basis.rows[2][0];
-	r_mtx.matrix[2][1] = p_mtx.basis.rows[2][1];
-	r_mtx.matrix[2][2] = p_mtx.basis.rows[2][2];
-	r_mtx.matrix[2][3] = p_mtx.origin.z;
-}
-#endif
-
-RDD::AccelerationStructureID RenderingDeviceDriverVulkan::tlas_create(
-	uint32_t p_max_instance_count, uint32_t p_flags)
-{
-#if VULKAN_RAYTRACING_ENABLED
-	AccelerationStructureInfo* accel_info =
-		VersatileResource::allocate<AccelerationStructureInfo>(resources_allocator);
-
-	accel_info->geometries.resize_initialized(1);
-	accel_info->geometries[0].sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-	accel_info->geometries[0].geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
-	accel_info->geometries[0].geometry.instances.sType =
-		VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
-
-	accel_info->build_info = {};
-	accel_info->build_info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
-	accel_info->build_info.flags = p_flags;
-	accel_info->build_info.geometryCount = 1;
-	accel_info->build_info.pGeometries = &accel_info->geometries[0];
-	accel_info->build_info.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
-	accel_info->build_info.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-
-	VkAccelerationStructureBuildSizesInfoKHR size_info = {};
-	size_info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
-	device_functions_GetAccelerationStructureBuildSizesKHR(vk_device,
-		VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &accel_info->build_info,
-		&p_max_instance_count, &size_info);
-
-	accel_info->range_infos.resize_initialized(1);
-
-	_acceleration_structure_create(
-		VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, size_info, accel_info);
-	return AccelerationStructureID(accel_info);
-#else
-	return AccelerationStructureID();
-#endif
-}
-
-void RenderingDeviceDriverVulkan::acceleration_structure_instance_write(
-	uint8_t* r_driver_instance, const AccelerationStructureInstance& p_instance)
-{
-#if VULKAN_RAYTRACING_ENABLED
-	VkAccelerationStructureInstanceKHR* vk_instance =
-		(VkAccelerationStructureInstanceKHR*)r_driver_instance;
-	_store_transform_transposed_3x4(p_instance.transform, vk_instance->transform);
-	vk_instance->instanceCustomIndex = p_instance.id;
-	vk_instance->mask = p_instance.mask;
-	vk_instance->instanceShaderBindingTableRecordOffset = p_instance.hit_sbt_offset;
-	vk_instance->flags = p_instance.flags;
-
-	if (p_instance.blas) {
-		const AccelerationStructureInfo* blas_info =
-			(const AccelerationStructureInfo*)p_instance.blas.id;
-		vk_instance->accelerationStructureReference = buffer_get_device_address(blas_info->buffer);
-	}
-	else {
-		vk_instance->accelerationStructureReference = 0;
-	}
-#endif
-}
-
-#if VULKAN_RAYTRACING_ENABLED
-static VkDeviceAddress _align_up_address(VkDeviceAddress address, VkDeviceAddress alignment)
-{
-	return (address + (alignment - 1)) & ~(alignment - 1);
-}
-#endif
-
-void RenderingDeviceDriverVulkan::_acceleration_structure_create(
-	VkAccelerationStructureTypeKHR p_type, VkAccelerationStructureBuildSizesInfoKHR p_size_info,
-	AccelerationStructureInfo* r_accel_info)
-{
-#if VULKAN_RAYTRACING_ENABLED
-	RDD::BufferID buffer = buffer_create(p_size_info.accelerationStructureSize,
-		RDD::BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT | RDD::BUFFER_USAGE_STORAGE_BIT |
-			RDD::BUFFER_USAGE_DEVICE_ADDRESS_BIT,
-		RDD::MEMORY_ALLOCATION_TYPE_GPU, UINT64_MAX);
-	r_accel_info->buffer = buffer;
-
-	// Scratch address must be a multiple of minAccelerationStructureScratchOffsetAlignment.
-	r_accel_info->scratch_alignment =
-		acceleration_structure_capabilities_min_acceleration_structure_scratch_offset_alignment;
-	r_accel_info->scratch_size = p_size_info.buildScratchSize + r_accel_info->scratch_alignment;
-
-	VkAccelerationStructureCreateInfoKHR accel_create_info = {};
-	accel_create_info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
-	accel_create_info.type = p_type;
-	accel_create_info.size = p_size_info.accelerationStructureSize;
-	accel_create_info.buffer = ((const BufferInfo*)buffer.id)->vk_buffer;
-	VkResult err = device_functions_CreateAccelerationStructureKHR(
-		vk_device, &accel_create_info, nullptr, &r_accel_info->vk_acceleration_structure);
-	ERR_FAIL_COND_MSG(err,
-		vformat(
-			"Couldn't create Vulkan raytracing acceleration structure (VkResult error %d).", err));
-	r_accel_info->build_info.dstAccelerationStructure = r_accel_info->vk_acceleration_structure;
-#endif
-}
-
-void RenderingDeviceDriverVulkan::acceleration_structure_free(
-	AccelerationStructureID p_acceleration_structure)
-{
-#if VULKAN_RAYTRACING_ENABLED
-	AccelerationStructureInfo* accel_info = (AccelerationStructureInfo*)p_acceleration_structure.id;
-	ERR_FAIL_NULL_MSG(
-		accel_info, "Vulkan raytracing acceleration structure input parameter is not valid.");
-	if (accel_info->buffer) {
-		buffer_free(accel_info->buffer);
-	}
-	if (accel_info->vk_acceleration_structure) {
-		device_functions_DestroyAccelerationStructureKHR(
-			vk_device, accel_info->vk_acceleration_structure, nullptr);
-	}
-	VersatileResource::free(resources_allocator, accel_info);
-#endif
-}
-
-uint32_t RenderingDeviceDriverVulkan::acceleration_structure_get_scratch_size_bytes(
-	AccelerationStructureID p_acceleration_structure)
-{
-	AccelerationStructureInfo* accel_info = (AccelerationStructureInfo*)p_acceleration_structure.id;
-	ERR_FAIL_NULL_V_MSG(
-		accel_info, 0, "Vulkan raytracing acceleration structure input parameter is not valid.");
-	return accel_info->scratch_size;
-}
-
-VkStridedDeviceAddressRegionKHR
-RenderingDeviceDriverVulkan::_sbt_to_vk_strided_device_address_region(
-	const ShaderBindingTable& p_sbt)
-{
-	VkStridedDeviceAddressRegionKHR vk_strided_device_address_region = {};
-	if (p_sbt.buffer) {
-		vk_strided_device_address_region.deviceAddress =
-			buffer_get_device_address(p_sbt.buffer) + p_sbt.offset;
-		vk_strided_device_address_region.stride = p_sbt.stride;
-		vk_strided_device_address_region.size = p_sbt.size;
-
-		DEV_ASSERT((vk_strided_device_address_region.deviceAddress &
-					   (raytracing_capabilities_shader_group_base_alignment - 1)) == 0 &&
-				   "Shader binding table address must be aligned to "
-				   "API_TRAIT_SHADER_GROUP_BASE_ALIGNMENT.");
-		DEV_ASSERT((vk_strided_device_address_region.stride &
-					   (raytracing_capabilities_shader_group_handle_alignment - 1)) == 0 &&
-				   "Shader binding table stride must be aligned to "
-				   "API_TRAIT_SHADER_GROUP_HANDLE_ALIGNMENT.");
-	}
-	return vk_strided_device_address_region;
-}
-
-void RenderingDeviceDriverVulkan::command_build_blas(CommandBufferID p_cmd_buffer,
-	AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer)
-{
-#if VULKAN_RAYTRACING_ENABLED
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	AccelerationStructureInfo* accel_info = (AccelerationStructureInfo*)p_acceleration_structure.id;
-
-	VkAccelerationStructureBuildGeometryInfoKHR* build_info = &accel_info->build_info;
-	VkDeviceAddress scratch_address = buffer_get_device_address(p_scratch_buffer);
-	build_info->scratchData.deviceAddress =
-		_align_up_address(scratch_address, accel_info->scratch_alignment);
-
-	const VkAccelerationStructureBuildRangeInfoKHR* range_infos = accel_info->range_infos.ptr();
-
-	device_functions_CmdBuildAccelerationStructuresKHR(
-		command_buffer->vk_command_buffer, 1, build_info, &range_infos);
-#endif
-}
-
-void RenderingDeviceDriverVulkan::command_build_tlas(CommandBufferID p_cmd_buffer,
-	AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer,
-	BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count)
-{
-#if VULKAN_RAYTRACING_ENABLED
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	AccelerationStructureInfo* accel_info = (AccelerationStructureInfo*)p_acceleration_structure.id;
-
-	accel_info->geometries[0].geometry.instances.data.deviceAddress =
-		buffer_get_device_address(p_instance_buffer) + p_instance_offset;
-	accel_info->range_infos[0].primitiveCount = p_instance_count;
-
-	VkAccelerationStructureBuildGeometryInfoKHR* build_info = &accel_info->build_info;
-	VkDeviceAddress scratch_address = buffer_get_device_address(p_scratch_buffer);
-	build_info->scratchData.deviceAddress =
-		_align_up_address(scratch_address, accel_info->scratch_alignment);
-
-	const VkAccelerationStructureBuildRangeInfoKHR* range_infos = accel_info->range_infos.ptr();
-
-	device_functions_CmdBuildAccelerationStructuresKHR(
-		command_buffer->vk_command_buffer, 1, build_info, &range_infos);
-#endif
-}
-
-void RenderingDeviceDriverVulkan::command_bind_raytracing_pipeline(
-	CommandBufferID p_cmd_buffer, RaytracingPipelineID p_pipeline)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdBindPipeline(command_buffer->vk_command_buffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR,
-		(VkPipeline)p_pipeline.id);
-}
-
-void RenderingDeviceDriverVulkan::command_bind_raytracing_uniform_set(CommandBufferID p_cmd_buffer,
-	UniformSetID p_uniform_set, ShaderID p_shader, uint32_t p_set_index)
-{
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
-	const UniformSetInfo* usi = (const UniformSetInfo*)p_uniform_set.id;
-	vkCmdBindDescriptorSets(command_buffer->vk_command_buffer,
-		VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, shader_info->vk_pipeline_layout, p_set_index, 1,
-		&usi->vk_descriptor_set, 0, nullptr);
-}
-
-void RenderingDeviceDriverVulkan::command_trace_rays(CommandBufferID p_cmd_buffer,
-	const ShaderBindingTable& p_raygen_sbt, const ShaderBindingTable& p_miss_sbt,
-	const ShaderBindingTable& p_hit_sbt, uint32_t p_width, uint32_t p_height, uint32_t p_depth)
-{
-#if VULKAN_RAYTRACING_ENABLED
-	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	VkStridedDeviceAddressRegionKHR raygen_sbt =
-		_sbt_to_vk_strided_device_address_region(p_raygen_sbt);
-	VkStridedDeviceAddressRegionKHR miss_sbt = _sbt_to_vk_strided_device_address_region(p_miss_sbt);
-	VkStridedDeviceAddressRegionKHR hit_sbt = _sbt_to_vk_strided_device_address_region(p_hit_sbt);
-	VkStridedDeviceAddressRegionKHR callable_sbt = {};
-	device_functions_CmdTraceRaysKHR(command_buffer->vk_command_buffer, &raygen_sbt, &miss_sbt,
-		&hit_sbt, &callable_sbt, p_width, p_height, p_depth);
-#endif
-}
-
-RDD::RaytracingPipelineID RenderingDeviceDriverVulkan::raytracing_pipeline_create(
-	VectorView<PipelineShader> p_shaders, VectorView<uint32_t> p_raygen_shader_indices,
-	VectorView<uint32_t> p_miss_shader_indices, VectorView<HitGroup> p_hit_groups,
-	uint32_t p_max_trace_recursion_depth, ShaderID p_layout_defining_shader)
-{
-#if VULKAN_RAYTRACING_ENABLED
-	VkPipelineShaderStageCreateInfo* stages =
-		ALLOCA_ARRAY(VkPipelineShaderStageCreateInfo, p_shaders.size());
-
-	for (uint32_t i = 0; i < p_shaders.size(); i++) {
-		const PipelineShader& shader = p_shaders[i];
-		const ShaderInfo* shader_info = (const ShaderInfo*)shader.shader.id;
-		bool found_shader_stage = false;
-
-		for (uint32_t j = 0; j < shader_info->vk_stages_create_info.size(); j++) {
-			const VkPipelineShaderStageCreateInfo& create_info =
-				shader_info->vk_stages_create_info[j];
-			if (create_info.stage & RD_STAGE_TO_VK_SHADER_STAGE_BITS[shader.shader_stage]) {
-				stages[i] = create_info;
-
-				if (shader.specialization_constants.size()) {
-					VkSpecializationMapEntry* specialization_map_entries = ALLOCA_ARRAY(
-						VkSpecializationMapEntry, shader.specialization_constants.size());
-					for (uint32_t k = 0; k < shader.specialization_constants.size(); k++) {
-						specialization_map_entries[k] = {};
-						specialization_map_entries[k].constantID =
-							shader.specialization_constants[k].constant_id;
-						specialization_map_entries[k].offset =
-							(const char*)&shader.specialization_constants[k].int_value -
-							(const char*)shader.specialization_constants.ptr();
-						specialization_map_entries[k].size = sizeof(uint32_t);
-					}
-
-					VkSpecializationInfo* specialization_info = ALLOCA_SINGLE(VkSpecializationInfo);
-					specialization_info->dataSize = shader.specialization_constants.size() *
-													sizeof(RDC::PipelineSpecializationConstant);
-					specialization_info->pData = shader.specialization_constants.ptr();
-					specialization_info->mapEntryCount = shader.specialization_constants.size();
-					specialization_info->pMapEntries = specialization_map_entries;
-
-					stages[i].pSpecializationInfo = specialization_info;
-				}
-
-				found_shader_stage = true;
-				break;
-			}
-		}
-
-		ERR_FAIL_COND_V_MSG(!found_shader_stage, RaytracingPipelineID(),
-			vformat("Shader \"%s\" doesn't have a stage compatible with the specified raytracing "
-					"PipelineShaderStage.",
-				shader_info->name));
-	}
-
-	uint32_t shader_group_count =
-		p_raygen_shader_indices.size() + p_miss_shader_indices.size() + p_hit_groups.size();
-	VkRayTracingShaderGroupCreateInfoKHR* shader_groups =
-		ALLOCA_ARRAY(VkRayTracingShaderGroupCreateInfoKHR, shader_group_count);
-
-	for (uint32_t i = 0; i < p_raygen_shader_indices.size(); i++) {
-		VkRayTracingShaderGroupCreateInfoKHR& vk_shader_group = shader_groups[i];
-		vk_shader_group = {};
-		vk_shader_group.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;
-		vk_shader_group.type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
-		vk_shader_group.generalShader = p_raygen_shader_indices[i];
-		vk_shader_group.closestHitShader = VK_SHADER_UNUSED_KHR;
-		vk_shader_group.anyHitShader = VK_SHADER_UNUSED_KHR;
-		vk_shader_group.intersectionShader = VK_SHADER_UNUSED_KHR;
-	}
-
-	for (uint32_t i = 0; i < p_miss_shader_indices.size(); i++) {
-		VkRayTracingShaderGroupCreateInfoKHR& vk_shader_group =
-			shader_groups[p_raygen_shader_indices.size() + i];
-		vk_shader_group = {};
-		vk_shader_group.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;
-		vk_shader_group.type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
-		vk_shader_group.generalShader = p_miss_shader_indices[i];
-		vk_shader_group.closestHitShader = VK_SHADER_UNUSED_KHR;
-		vk_shader_group.anyHitShader = VK_SHADER_UNUSED_KHR;
-		vk_shader_group.intersectionShader = VK_SHADER_UNUSED_KHR;
-	}
-
-	for (uint32_t i = 0; i < p_hit_groups.size(); i++) {
-		const HitGroup& hit_group = p_hit_groups[i];
-
-		VkRayTracingShaderGroupCreateInfoKHR& vk_shader_group =
-			shader_groups[p_raygen_shader_indices.size() + p_miss_shader_indices.size() + i];
-		vk_shader_group = {};
-		vk_shader_group.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;
-		vk_shader_group.type = hit_group.intersection_shader_index != UINT32_MAX
-								   ? VK_RAY_TRACING_SHADER_GROUP_TYPE_PROCEDURAL_HIT_GROUP_KHR
-								   : VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR;
-		vk_shader_group.generalShader = VK_SHADER_UNUSED_KHR;
-		vk_shader_group.closestHitShader = hit_group.closest_hit_shader_index;
-		vk_shader_group.anyHitShader = hit_group.any_hit_shader_index;
-		vk_shader_group.intersectionShader = hit_group.intersection_shader_index;
-	}
-
-	const ShaderInfo* layout_defining_shader_info = (const ShaderInfo*)p_layout_defining_shader.id;
-
-	VkRayTracingPipelineCreateInfoKHR pipeline_create_info = {};
-	pipeline_create_info.sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR;
-	pipeline_create_info.layout = layout_defining_shader_info->vk_pipeline_layout;
-	pipeline_create_info.stageCount = p_shaders.size();
-	pipeline_create_info.pStages = stages;
-	pipeline_create_info.groupCount = shader_group_count;
-	pipeline_create_info.pGroups = shader_groups;
-	pipeline_create_info.maxPipelineRayRecursionDepth = p_max_trace_recursion_depth;
-
-	VkPipeline vk_pipeline = VK_NULL_HANDLE;
-	VkResult err = device_functions_CreateRaytracingPipelinesKHR(vk_device, VK_NULL_HANDLE,
-		pipelines_cache_vk_cache, 1, &pipeline_create_info, nullptr, &vk_pipeline);
-	ERR_FAIL_COND_V_MSG(err, RaytracingPipelineID(),
-		vformat("Couldn't create Vulkan raytracing pipelines (VkResult error %d).", err));
-
-	return RaytracingPipelineID(vk_pipeline);
-#else
-	return RaytracingPipelineID();
-#endif
-}
-
-void RenderingDeviceDriverVulkan::raytracing_pipeline_free(RaytracingPipelineID p_pipeline)
-{
-#if VULKAN_RAYTRACING_ENABLED
-	vkDestroyPipeline(vk_device, (VkPipeline)p_pipeline.id, nullptr);
-#endif
-}
-
-bool RenderingDeviceDriverVulkan::raytracing_pipeline_get_shader_group_handles(
-	RaytracingPipelineID p_pipeline, uint32_t p_group_index_offset,
-	VectorView<uint32_t> p_group_indices, uint8_t* r_data, uint32_t p_data_stride_bytes)
-{
-#if VULKAN_RAYTRACING_ENABLED
-	ERR_FAIL_COND_V_MSG(p_data_stride_bytes < raytracing_capabilities_shader_group_handle_size,
-		false,
-		vformat("Data stride (%d) must be greater than or equal to the size of the shader group "
-				"handles (%d).",
-			p_data_stride_bytes, raytracing_capabilities_shader_group_handle_size));
-
-	for (uint32_t i = 0; i < p_group_indices.size(); i++) {
-		VkResult err = device_functions_GetRayTracingShaderGroupHandlesKHR(vk_device,
-			(VkPipeline)p_pipeline.id, p_group_index_offset + p_group_indices[i], 1,
-			raytracing_capabilities_shader_group_handle_size, r_data);
-		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, false,
-			vformat(
-				"Couldn't get Vulkan raytracing shader group handles (VkResult error %d).", err));
-		r_data += p_data_stride_bytes;
-	}
-	return true;
-#else
-	return false;
-#endif
-}
-
 void RenderingDeviceDriverVulkan::command_bind_compute_pipeline(
 	CommandBufferID p_cmd_buffer, PipelineID p_pipeline)
 {
@@ -24515,9 +23894,7 @@ void RenderingDeviceDriverVulkan::set_object_name(
 		_set_object_name(VK_OBJECT_TYPE_PIPELINE, (uint64_t)p_driver_id.id, p_name);
 	} break;
 	case OBJECT_TYPE_ACCELERATION_STRUCTURE: {
-		const AccelerationStructureInfo* asi = (const AccelerationStructureInfo*)p_driver_id.id;
-		_set_object_name(VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR,
-			(uint64_t)asi->vk_acceleration_structure, p_name);
+		DEV_ASSERT(false);
 	} break;
 	case OBJECT_TYPE_RAYTRACING_PIPELINE: {
 		_set_object_name(VK_OBJECT_TYPE_PIPELINE, (uint64_t)p_driver_id.id, p_name);
@@ -27937,11 +27314,7 @@ void RasterizerSceneGLES3::_fill_render_list(RenderListType p_render_list,
 					int32_t shadow_id = GLES3::LightStorage::light_instance_get_shadow_id(light_instance);
 
 					if (GLES3::LightStorage::light_has_shadow(light) && shadow_id >= 0) {
-						GeometryInstanceGLES3::LightPass pass;
-						pass.light_id = GLES3::LightStorage::light_instance_get_gl_id(light_instance);
-						pass.shadow_id = shadow_id;
-						pass.light_instance_rid = light_instance;
-						pass.is_omni = true;
+						GeometryInstanceGLES3::LightPass pass = {{GLES3::LightStorage::light_instance_get_gl_id(light_instance), shadow_id}, {light_instance, true}};
 						inst->light_passes.push_back(pass);
 					}
 					else {
@@ -27963,10 +27336,7 @@ void RasterizerSceneGLES3::_fill_render_list(RenderListType p_render_list,
 					int32_t shadow_id = GLES3::LightStorage::light_instance_get_shadow_id(light_instance);
 
 					if (GLES3::LightStorage::light_has_shadow(light) && shadow_id >= 0) {
-						GeometryInstanceGLES3::LightPass pass;
-						pass.light_id = GLES3::LightStorage::light_instance_get_gl_id(light_instance);
-						pass.shadow_id = shadow_id;
-						pass.light_instance_rid = light_instance;
+						GeometryInstanceGLES3::LightPass pass = {{GLES3::LightStorage::light_instance_get_gl_id(light_instance), shadow_id}, {light_instance, false}};
 						inst->light_passes.push_back(pass);
 					}
 					else {
@@ -30297,7 +29667,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 					scene_state.enable_gl_blend(true);
 				}
 				if (pass < int32_t(inst->light_passes.size())) {
-					RID light_instance_rid = inst->light_passes[pass].light_instance_rid;
+					RID light_instance_rid = inst->light_passes[pass].second.first;
 					if (!GLES3::LightStorage::light_instance_has_shadow_atlas(
 							light_instance_rid, p_render_data->shadow_atlas)) {
 						// Shadow wasn't able to get a spot on the atlas. So skip it.
@@ -30591,7 +29961,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 
 					if (pass < int32_t(inst->light_passes.size())) {
 						// Rendering positional lights.
-						if (inst->light_passes[pass].is_omni) {
+						if (inst->light_passes[pass].second.second) {
 							spec_constants |= SceneShaderGLES3::ADDITIVE_OMNI;
 						}
 						else {
@@ -30680,10 +30050,10 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 				// Pass light and shadow index and bind shadow texture.
 				if (uses_additive_lighting) {
 					if (pass < int32_t(inst->light_passes.size())) {
-						int32_t shadow_id = inst->light_passes[pass].shadow_id;
+						int32_t shadow_id = inst->light_passes[pass].first.second;
 						if (shadow_id >= 0) {
-							uint32_t light_id = inst->light_passes[pass].light_id;
-							bool is_omni = inst->light_passes[pass].is_omni;
+							uint32_t light_id = inst->light_passes[pass].first.first;
+							bool is_omni = inst->light_passes[pass].second.second;
 							SceneShaderGLES3::Uniforms uniform_name =
 								is_omni ? SceneShaderGLES3::OMNI_LIGHT_INDEX
 										: SceneShaderGLES3::SPOT_LIGHT_INDEX;
@@ -30695,7 +30065,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 								shader->version, instance_variant, spec_constants);
 
 							glActiveTexture(GL_TEXTURE0 + GLES3::Config::max_texture_image_units - 3);
-							RID light_instance_rid = inst->light_passes[pass].light_instance_rid;
+							RID light_instance_rid = inst->light_passes[pass].second.first;
 
 							GLuint tex = GLES3::LightStorage::light_instance_get_shadow_texture(
 												 light_instance_rid, p_render_data->shadow_atlas);
@@ -37992,9 +37362,9 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 
 	if (GLES3::Config::generate_wireframes && s->primitive == RSE::PRIMITIVE_TRIANGLES) {
 		// Generate wireframes. This is mostly used by the editor.
-		s->wireframe = memnew(Mesh::Surface::Wireframe);
+		s->wireframe = memnew(Mesh::Surface::Wireframe{});
 		Vector<uint32_t> wf_indices;
-		uint32_t& wf_index_count = s->wireframe->index_count;
+		uint32_t& wf_index_count = (*s->wireframe)[1];
 		uint32_t* wr = nullptr;
 
 		if (new_surface.format & RSE::ARRAY_FORMAT_INDEX) {
@@ -38048,11 +37418,11 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 			}
 		}
 
-		s->wireframe->index_buffer_size = wf_index_count * sizeof(uint32_t);
-		glGenBuffers(1, &s->wireframe->index_buffer);
-		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s->wireframe->index_buffer);
-		GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER, s->wireframe->index_buffer,
-			s->wireframe->index_buffer_size, wr, GL_STATIC_DRAW, "Mesh wireframe index buffer");
+		(*s->wireframe)[2] = wf_index_count * sizeof(uint32_t);
+		glGenBuffers(1, &(*s->wireframe)[0]);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, (*s->wireframe)[0]);
+		GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER, (*s->wireframe)[0],
+			(*s->wireframe)[2], wr, GL_STATIC_DRAW, "Mesh wireframe index buffer");
 		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); // unbind
 	}
 
@@ -38203,7 +37573,7 @@ void MeshStorage::_mesh_surface_clear(Mesh* mesh, int p_surface)
 	}
 
 	if (s.wireframe) {
-		GLES3::Utilities::buffer_free_data(s.wireframe->index_buffer);
+		GLES3::Utilities::buffer_free_data((*s.wireframe)[0]);
 		memdelete(s.wireframe);
 	}
 

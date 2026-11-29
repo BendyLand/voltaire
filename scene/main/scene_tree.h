@@ -553,14 +553,6 @@ public:
 		AUTO_TRANSLATE_MODE_DISABLED,
 	};
 
-	struct Comparator
-	{
-		bool operator()(const Node* p_a, const Node* p_b) const
-		{
-			return p_b->is_greater_than(p_a);
-		}
-	};
-
 #ifdef DEBUG_ENABLED
 	static SafeNumeric<uint64_t> total_node_count;
 #endif
@@ -1267,8 +1259,6 @@ public:
 	~Node();
 };
 
-typedef HashSet<Node*, Node::Comparator> NodeSet;
-
 // Template definitions must be in the header so they are always fully initialized before their
 // usage. See this StackOverflow question for more information:
 // https://stackoverflow.com/questions/495021/why-can-templates-only-be-implemented-in-the-header-file
@@ -1848,15 +1838,7 @@ public:
 	};
 
 
-	struct BezierKey
-	{
-		Vector2 in_handle;	// Relative (x always <0)
-		Vector2 out_handle; // Relative (x always >0)
-		real_t value = 0.0;
-#ifdef TOOLS_ENABLED
-		HandleMode handle_mode = HANDLE_MODE_FREE;
-#endif // TOOLS_ENABLED
-	};
+	using BezierKey = Pair<Pair<Vector2, Vector2>, Pair<real_t, int>>;
 
 	using AudioKey = Pair<Ref<Resource>, Vector2>;
 
@@ -3391,12 +3373,7 @@ public:
 
 class AnimationNodeBlendTree final : public AnimationNode
 {
-	struct Node
-	{
-		Ref<AnimationNode> node;
-		Vector2 position;
-		LocalVector<String> connections;
-	};
+	using Node = Pair<Ref<AnimationNode>, Pair<Vector2, LocalVector<String>>>;
 
 	AHashMap<String, Node> nodes;
 
@@ -3662,19 +3639,11 @@ private:
 		}
 	};
 
-	struct Blend
-	{
-		PlaybackData data;
-		double blend_time = 0.0;
-		double blend_left = 0.0;
-	};
-
 	PlaybackData playback_current;
 	String playback_assigned;
 	bool playback_seeked = false;
 	bool playback_internal_seeked = false;
 	bool playback_started = false;
-	LocalVector<Blend> playback_blend;
 
 	using BlendKey = Pair<String, String>;
 
@@ -4633,20 +4602,18 @@ public:
 	};
 
 private:
-	struct ReplicationProperty
-	{
-		NodePath name;
-		bool spawn = true;
-		ReplicationMode mode = REPLICATION_MODE_ALWAYS;
-
-		bool operator==(const ReplicationProperty& p_to) { return name == p_to.name; }
-
-		ReplicationProperty() {}
-
-		ReplicationProperty(const NodePath& p_name) { name = p_name; }
-	};
+	using ReplicationProperty = Pair<NodePath, Pair<bool, ReplicationMode>>;
 
 	List<ReplicationProperty> properties;
+	List<ReplicationProperty>::Element* _find_prop(const NodePath& p_path)
+	{
+		for (List<ReplicationProperty>::Element* E = properties.front(); E; E = E->next()) {
+			if (E->get().first == p_path) {
+				return E;
+			}
+		}
+		return nullptr;
+	}
 	List<NodePath> spawn_props;
 	List<NodePath> sync_props;
 	List<NodePath> watch_props;
@@ -6613,16 +6580,10 @@ protected:
 	Camera2DProcessCallback process_callback = CAMERA2D_PROCESS_IDLE;
 
 public:
-	struct Node2DInterpolationData
-	{
-		Transform2D xform_curr;
-		Transform2D xform_prev;
-		uint32_t last_update_physics_tick = UINT32_MAX;
-		bool accepting_resets = false;
-	};
+	using Node2DInterpolationData = Pair<Pair<Transform2D, Transform2D>, Pair<uint32_t, bool>>;
 
 private:
-	Node2DInterpolationData _interpolation_data;
+	Node2DInterpolationData _interpolation_data = {{}, {UINT32_MAX, false}};
 
 	void _ensure_update_interpolation_data();
 
@@ -12225,16 +12186,7 @@ class GodotPhysicsServer2D final
 	RID _shape_create(PS2DE::ShapeType p_shape);
 
 public:
-	struct CollCbkData
-	{
-		Vector2 valid_dir;
-		real_t valid_depth = 0.0;
-		int max = 0;
-		int amount = 0;
-		int passed = 0;
-		int invalid_by_dir = 0;
-		Vector2* ptr = nullptr;
-	};
+	using CollCbkData = Pair<Pair<Vector2, real_t>, Pair<std::array<int, 4>, Vector2*>>;
 
 	RID world_boundary_shape_create();
 	RID separation_ray_shape_create();
@@ -13280,12 +13232,7 @@ public:
 // Plain non-virtual composed component for 2D collision state (shared by PhysicsBody2D and Area2D).
 // Supports both inline ShapeSlots directly on the body/area and child CollisionShape2D/CollisionPolygon2D owners.
 template <typename XformT, typename ShapeT>
-struct CollisionShapeSlotT {
-	XformT local_xform;
-	Ref<ShapeT> shape;
-	bool disabled = false;
-	uint32_t owner_id = 0;
-};
+using CollisionShapeSlotT = Pair<Pair<XformT, Ref<ShapeT>>, Pair<bool, uint32_t>>;
 
 struct CollisionState2D {
 	enum DisableMode {
@@ -14579,7 +14526,7 @@ class Skeleton2D : public Node2D
 
 	///////////////////////////////////////////////////////
 	// INTERPOLATION
-	Camera2D::Node2DInterpolationData _interpolation_data;
+	Camera2D::Node2DInterpolationData _interpolation_data = {{}, {UINT32_MAX, false}};
 
 	void _update_process_mode();
 	void _ensure_update_interpolation_data();
@@ -17049,13 +16996,7 @@ private:
 		DIRTY_GLOBAL_INTERPOLATED_TRANSFORM = 8,
 	};
 
-	struct ClientPhysicsInterpolationData
-	{
-		Transform3D global_xform_curr;
-		Transform3D global_xform_prev;
-		uint64_t current_physics_tick = 0;
-		uint64_t timeout_physics_tick = 0;
-	};
+	using ClientPhysicsInterpolationData = Pair<Pair<Transform3D, Transform3D>, Pair<uint64_t, uint64_t>>;
 
 	mutable SelfList<Node> xform_change;
 	SelfList<Node3D> _client_physics_interpolation_node_3d_list;
@@ -20749,12 +20690,7 @@ public:
 private:
 	using Frame = AtlasTexture::Frame;
 
-	struct Anim
-	{
-		double speed = 5.0;
-		LoopMode loop = LoopMode::LOOP_LINEAR;
-		Vector<Frame> frames;
-	};
+	using Anim = Pair<Pair<double, LoopMode>, Vector<Frame>>;
 
 	HashMap<String, Anim> animations;
 
@@ -20795,11 +20731,11 @@ public:
 		ERR_FAIL_COND_V_MSG(
 			!E, Ref<Texture2D>(), "Animation '" + String(p_anim) + "' doesn't exist.");
 		ERR_FAIL_COND_V(p_idx < 0, Ref<Texture2D>());
-		if (p_idx >= E->value.frames.size()) {
+		if (p_idx >= E->value.second.size()) {
 			return Ref<Texture2D>();
 		}
 
-		return E->value.frames[p_idx].first;
+		return E->value.second[p_idx].first;
 	}
 
 	_FORCE_INLINE_ float get_frame_duration(const String& p_anim, int p_idx) const
@@ -20807,11 +20743,11 @@ public:
 		HashMap<String, Anim>::ConstIterator E = animations.find(p_anim);
 		ERR_FAIL_COND_V_MSG(!E, 1.0, "Animation '" + String(p_anim) + "' doesn't exist.");
 		ERR_FAIL_COND_V(p_idx < 0, 1.0);
-		if (p_idx >= E->value.frames.size()) {
+		if (p_idx >= E->value.second.size()) {
 			return 1.0;
 		}
 
-		return E->value.frames[p_idx].second;
+		return E->value.second[p_idx].second;
 	}
 
 	void clear(const String& p_anim);
@@ -22102,12 +22038,7 @@ public:
 
 class Skin : public Resource
 {
-	struct Bind
-	{
-		int bone = -1;
-		String name;
-		Transform3D pose;
-	};
+	using Bind = Pair<Pair<int, String>, Transform3D>;
 
 	Vector<Bind> binds;
 
@@ -22132,19 +22063,19 @@ public:
 	inline int get_bind_bone(int p_index) const
 	{
 		ERR_FAIL_INDEX_V(p_index, bind_count, -1);
-		return binds_ptr[p_index].bone;
+		return binds_ptr[p_index].first.first;
 	}
 
 	inline String get_bind_name(int p_index) const
 	{
 		ERR_FAIL_INDEX_V(p_index, bind_count, String());
-		return binds_ptr[p_index].name;
+		return binds_ptr[p_index].first.second;
 	}
 
 	inline Transform3D get_bind_pose(int p_index) const
 	{
 		ERR_FAIL_INDEX_V(p_index, bind_count, Transform3D());
-		return binds_ptr[p_index].pose;
+		return binds_ptr[p_index].second;
 	}
 
 	void clear_binds();
@@ -22591,12 +22522,7 @@ public:
 		DISPERSE_MODE_CUSTOM,
 	};
 
-	struct DisperseJointSetting {
-		BoneJoint joint;
-		double custom_amount = 1.0;
-		double amount = 1.0;
-		Vector3 axis;
-	};
+	using DisperseJointSetting = Pair<BoneJoint, Pair<Pair<double, double>, Vector3>>;
 
 	typedef Pair<int, Quaternion> BoneRot;
 
@@ -23196,21 +23122,18 @@ public:
 
 	// Plain composed character mover state (for MODE_CHARACTER).
 	struct CharacterMover3D {
-		struct FloorFlags {
-			bool floor = false;
-			bool wall = false;
-			bool ceiling = false;
-
-			FloorFlags() = default;
-			FloorFlags(bool p_floor, bool p_wall, bool p_ceiling) :
-					floor(p_floor), wall(p_wall), ceiling(p_ceiling) {}
+		enum FloorFlagBits : uint8_t {
+			FLOOR_BIT = 1,
+			WALL_BIT = 2,
+			CEILING_BIT = 4,
+			ALL_BITS = 7,
 		};
 
 		real_t margin = 0.001f;
 		MotionMode motion_mode = MOTION_MODE_GROUNDED;
 		PlatformOnLeave platform_on_leave = PLATFORM_ON_LEAVE_ADD_VELOCITY;
 
-		FloorFlags flags;
+		uint8_t flags = 0;
 		bool floor_constant_speed = false;
 		bool floor_stop_on_slope = true;
 		bool floor_block_on_wall = true;
@@ -23256,37 +23179,32 @@ public:
 
 	// Plain value-type joint configuration & bone attachment state (for MODE_PHYSICAL_BONE).
 	struct PhysicalBoneState3D {
+		// Pin / Cone / Hinge shared parameters.
+		real_t bias = 0.3f;
+		real_t damping = 1.0f;
+		real_t impulse_clamp = 0.0f;
+		real_t swing_span = Math::PI * 0.25f;
+		real_t twist_span = Math::PI;
+		real_t softness = 0.8f;
+		real_t relaxation = 1.0f;
 
-		struct JointParams {
-			// Pin / Cone / Hinge shared parameters.
-			real_t bias = 0.3f;
-			real_t damping = 1.0f;
-			real_t impulse_clamp = 0.0f;
-			real_t swing_span = Math::PI * 0.25f;
-			real_t twist_span = Math::PI;
-			real_t softness = 0.8f;
-			real_t relaxation = 1.0f;
+		// Hinge / Slider limits.
+		bool angular_limit_enabled = false;
+		real_t angular_limit_upper = Math::PI * 0.5f;
+		real_t angular_limit_lower = -Math::PI * 0.5f;
+		real_t angular_limit_bias = 0.3f;
+		real_t angular_limit_softness = 0.9f;
+		real_t angular_limit_relaxation = 1.0f;
+		real_t angular_limit_restitution = 0.7f;
+		real_t angular_limit_damping = 1.0f;
 
-			// Hinge / Slider limits.
-			bool angular_limit_enabled = false;
-			real_t angular_limit_upper = Math::PI * 0.5f;
-			real_t angular_limit_lower = -Math::PI * 0.5f;
-			real_t angular_limit_bias = 0.3f;
-			real_t angular_limit_softness = 0.9f;
-			real_t angular_limit_relaxation = 1.0f;
-			real_t angular_limit_restitution = 0.7f;
-			real_t angular_limit_damping = 1.0f;
-
-			real_t linear_limit_upper = 1.0f;
-			real_t linear_limit_lower = -1.0f;
-			real_t linear_limit_softness = 1.0f;
-			real_t linear_limit_restitution = 0.7f;
-			real_t linear_limit_damping = 1.0f;
-
-		};
+		real_t linear_limit_upper = 1.0f;
+		real_t linear_limit_lower = -1.0f;
+		real_t linear_limit_softness = 1.0f;
+		real_t linear_limit_restitution = 0.7f;
+		real_t linear_limit_damping = 1.0f;
 
 		BoneJointType joint_type = BONE_JOINT_NONE;
-		JointParams joint_params;
 		Transform3D joint_offset;
 		RID joint;
 		Transform3D body_offset;
@@ -23351,7 +23269,7 @@ private:
 	void _body_state_changed(PhysicsDirectBodyState3D *p_state);
 
 	// Character helpers.
-	void _set_collision_direction(const PS3DT::MotionResult &p_result, CharacterMover3D::FloorFlags &r_state, CharacterMover3D::FloorFlags p_apply_state = CharacterMover3D::FloorFlags(true, true, true));
+	void _set_collision_direction(const PS3DT::MotionResult &p_result, uint8_t &r_state, uint8_t p_apply_state = CharacterMover3D::ALL_BITS);
 	bool _on_floor_if_snapped(bool p_was_on_floor, bool p_vel_dir_facing_up);
 	void _snap_on_floor(bool p_was_on_floor, bool p_vel_dir_facing_up);
 
@@ -23527,12 +23445,12 @@ public:
 	void set_velocity(const Vector3 &p_velocity) { character.velocity = p_velocity; }
 	const Vector3 &get_up_direction() const { return character.up_direction; }
 	void set_up_direction(const Vector3 &p_up_direction);
-	bool is_on_floor() const { return character.flags.floor; }
-	bool is_on_floor_only() const { return character.flags.floor && !character.flags.wall && !character.flags.ceiling; }
-	bool is_on_wall() const { return character.flags.wall; }
-	bool is_on_wall_only() const { return character.flags.wall && !character.flags.floor && !character.flags.ceiling; }
-	bool is_on_ceiling() const { return character.flags.ceiling; }
-	bool is_on_ceiling_only() const { return character.flags.ceiling && !character.flags.floor && !character.flags.wall; }
+	bool is_on_floor() const { return (character.flags & CharacterMover3D::FLOOR_BIT) != 0; }
+	bool is_on_floor_only() const { return character.flags == CharacterMover3D::FLOOR_BIT; }
+	bool is_on_wall() const { return (character.flags & CharacterMover3D::WALL_BIT) != 0; }
+	bool is_on_wall_only() const { return character.flags == CharacterMover3D::WALL_BIT; }
+	bool is_on_ceiling() const { return (character.flags & CharacterMover3D::CEILING_BIT) != 0; }
+	bool is_on_ceiling_only() const { return character.flags == CharacterMover3D::CEILING_BIT; }
 	const Vector3 &get_last_motion() const { return character.last_motion; }
 	Vector3 get_position_delta() const { return get_global_transform().origin - character.previous_position; }
 	const Vector3 &get_floor_normal() const { return character.floor_normal; }
@@ -23588,8 +23506,6 @@ public:
 	RID get_joint_rid() const { return bone_state.joint; }
 	void set_bone_joint_type(BoneJointType p_joint_type) { bone_state.joint_type = p_joint_type; }
 	BoneJointType get_bone_joint_type() const { return bone_state.joint_type; }
-	const PhysicalBoneState3D::JointParams &get_bone_joint_params() const { return bone_state.joint_params; }
-	PhysicalBoneState3D::JointParams &get_bone_joint_params() { return bone_state.joint_params; }
 	void set_joint_offset(const Transform3D &p_offset) { bone_state.joint_offset = p_offset; }
 	const Transform3D &get_joint_offset() const { return bone_state.joint_offset; }
 	Vector3 get_joint_rotation() const { return bone_state.joint_offset.basis.get_euler_normalized(); }
@@ -24413,13 +24329,7 @@ private:
 		SUB_WINDOW_RESIZE_MAX
 	};
 
-	struct SubWindow
-	{
-		Window* window = nullptr;
-		RID canvas_item;
-		Rect2i parent_safe_rect;
-		bool pending_window_update = false;
-	};
+	using SubWindow = Pair<Pair<Window*, RID>, Pair<Rect2i, bool>>;
 
 	// VRS
 	VRSMode vrs_mode = VRS_DISABLED;
@@ -29239,12 +29149,7 @@ class FileDialog : public Window
 
 	DialogChrome chrome{true};
 
-	struct Option
-	{
-		String name;
-		Vector<String> values;
-		int default_idx = 0;
-	};
+	using Option = Pair<String, Pair<Vector<String>, int>>;
 
 
 
@@ -33231,20 +33136,14 @@ private:
 	int _get_char_pos_for_line(int p_px, int p_line, int p_wrap_index = 0) const;
 
 	/* Caret. */
-	struct Selection
-	{
-		bool active = false;
-
-		int origin_line = 0;
-		int origin_column = 0;
-		int origin_last_fit_x = 0;
-		int word_begin_column = 0;
-		int word_end_column = 0;
-	};
-
 	struct Caret
 	{
-		Selection selection;
+		bool selection_active = false;
+		int selection_origin_line = 0;
+		int selection_origin_column = 0;
+		int selection_origin_last_fit_x = 0;
+		int selection_word_begin_column = 0;
+		int selection_word_end_column = 0;
 
 		Point2 draw_pos;
 		bool visible = false;
@@ -33454,13 +33353,7 @@ private:
 
 	using BracePair = Pair<String, String>;
 
-	struct Delimiter
-	{
-		DelimiterType type;
-		String start_key = "";
-		String end_key = "";
-		bool line_only = true;
-	};
+	using Delimiter = Pair<Pair<DelimiterType, bool>, Pair<String, String>>;
 
 	/* Indent management */
 	int indent_size = 4;

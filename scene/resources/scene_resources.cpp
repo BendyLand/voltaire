@@ -6376,13 +6376,7 @@ Vector<Point2> TileSet::get_terrain_peering_bit_polygon(
 Vector<Vector<Ref<Texture2D>>> TileSet::generate_terrains_icons(Size2i p_size)
 {
 	// Counts the number of matching terrain tiles and find the best matching icon.
-	struct Count
-	{
-		int count = 0;
-		float probability = 0.0;
-		Ref<Texture2D> texture;
-		Rect2i region;
-	};
+	using Count = Pair<Pair<int, float>, Pair<Ref<Texture2D>, Rect2i>>;
 
 	Vector<Vector<Ref<Texture2D>>> output;
 	LocalVector<LocalVector<Count>> counts;
@@ -6442,15 +6436,15 @@ Vector<Vector<Ref<Texture2D>>> TileSet::generate_terrains_icons(Size2i p_size)
 
 						for (int terrain = 0; terrain < get_terrains_count(terrain_set);
 							 terrain++) {
-							if ((bit_counts[terrain] > counts[terrain_set][terrain].count) ||
-								(bit_counts[terrain] == counts[terrain_set][terrain].count &&
+							if ((bit_counts[terrain] > counts[terrain_set][terrain].first.first) ||
+								(bit_counts[terrain] == counts[terrain_set][terrain].first.first &&
 									tile_data->get_probability() >
-										counts[terrain_set][terrain].probability)) {
-								counts[terrain_set][terrain].count = bit_counts[terrain];
-								counts[terrain_set][terrain].probability =
+										counts[terrain_set][terrain].first.second)) {
+								counts[terrain_set][terrain].first.first = bit_counts[terrain];
+								counts[terrain_set][terrain].first.second =
 									tile_data->get_probability();
-								counts[terrain_set][terrain].texture = atlas_source->get_texture();
-								counts[terrain_set][terrain].region =
+								counts[terrain_set][terrain].second.first = atlas_source->get_texture();
+								counts[terrain_set][terrain].second.second =
 									atlas_source->get_tile_texture_region(tile_id);
 							}
 						}
@@ -6465,13 +6459,13 @@ Vector<Vector<Ref<Texture2D>>> TileSet::generate_terrains_icons(Size2i p_size)
 		for (int terrain = 0; terrain < get_terrains_count(terrain_set); terrain++) {
 			Ref<Image> dst_image;
 			dst_image.instantiate();
-			if (counts[terrain_set][terrain].count > 0) {
+			if (counts[terrain_set][terrain].first.first > 0) {
 				// Get the best tile.
-				Ref<Texture2D> src_texture = counts[terrain_set][terrain].texture;
+				Ref<Texture2D> src_texture = counts[terrain_set][terrain].second.first;
 				ERR_FAIL_COND_V(src_texture.is_null(), output);
 				Ref<Image> src_image = src_texture->get_image();
 				ERR_FAIL_COND_V(src_image.is_null(), output);
-				Rect2i region = counts[terrain_set][terrain].region;
+				Rect2i region = counts[terrain_set][terrain].second.second;
 
 				dst_image->initialize_data(
 					region.size.x, region.size.y, false, src_image->get_format());
@@ -11677,14 +11671,14 @@ int Animation::bezier_track_insert_key(int p_track, double p_time, real_t p_valu
 
 	TKey<BezierKey> k;
 	k.time = p_time;
-	k.value.value = p_value;
-	k.value.in_handle = p_in_handle;
-	if (k.value.in_handle.x > 0) {
-		k.value.in_handle.x = 0;
+	k.value.second.first = p_value;
+	k.value.first.first = p_in_handle;
+	if (k.value.first.first.x > 0) {
+		k.value.first.first.x = 0;
 	}
-	k.value.out_handle = p_out_handle;
-	if (k.value.out_handle.x < 0) {
-		k.value.out_handle.x = 0;
+	k.value.first.second = p_out_handle;
+	if (k.value.first.second.x < 0) {
+		k.value.first.second.x = 0;
 	}
 
 	int key = _insert(p_time, t->bezier_values, k);
@@ -11702,7 +11696,7 @@ void Animation::bezier_track_set_key_value(int p_track, int p_index, real_t p_va
 
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, t->bezier_values.size());
 
-	t->bezier_values[p_index].value.value = p_value;
+	t->bezier_values[p_index].value.second.first = p_value;
 
 	emit_changed();
 }
@@ -11720,25 +11714,25 @@ void Animation::bezier_track_set_key_in_handle(
 	if (in_handle.x > 0) {
 		in_handle.x = 0;
 	}
-	t->bezier_values[p_index].value.in_handle = in_handle;
+	t->bezier_values[p_index].value.first.first = in_handle;
 
 #ifdef TOOLS_ENABLED
-	if (t->bezier_values[p_index].value.handle_mode == HANDLE_MODE_LINEAR) {
-		t->bezier_values[p_index].value.in_handle = Vector2();
-		t->bezier_values[p_index].value.out_handle = Vector2();
+	if (t->bezier_values[p_index].value.second.second == HANDLE_MODE_LINEAR) {
+		t->bezier_values[p_index].value.first.first = Vector2();
+		t->bezier_values[p_index].value.first.second = Vector2();
 	}
-	else if (t->bezier_values[p_index].value.handle_mode == HANDLE_MODE_BALANCED) {
+	else if (t->bezier_values[p_index].value.second.second == HANDLE_MODE_BALANCED) {
 		Transform2D xform;
 		xform.set_scale(Vector2(1.0, 1.0 / p_balanced_value_time_ratio));
 
-		Vector2 vec_out = xform.xform(t->bezier_values[p_index].value.out_handle);
+		Vector2 vec_out = xform.xform(t->bezier_values[p_index].value.first.second);
 		Vector2 vec_in = xform.xform(in_handle);
 
-		t->bezier_values[p_index].value.out_handle =
+		t->bezier_values[p_index].value.first.second =
 			xform.affine_inverse().xform(-vec_in.normalized() * vec_out.length());
 	}
-	else if (t->bezier_values[p_index].value.handle_mode == HANDLE_MODE_MIRRORED) {
-		t->bezier_values[p_index].value.out_handle = -in_handle;
+	else if (t->bezier_values[p_index].value.second.second == HANDLE_MODE_MIRRORED) {
+		t->bezier_values[p_index].value.first.second = -in_handle;
 	}
 #endif // TOOLS_ENABLED
 
@@ -11758,25 +11752,25 @@ void Animation::bezier_track_set_key_out_handle(
 	if (out_handle.x < 0) {
 		out_handle.x = 0;
 	}
-	t->bezier_values[p_index].value.out_handle = out_handle;
+	t->bezier_values[p_index].value.first.second = out_handle;
 
 #ifdef TOOLS_ENABLED
-	if (t->bezier_values[p_index].value.handle_mode == HANDLE_MODE_LINEAR) {
-		t->bezier_values[p_index].value.in_handle = Vector2();
-		t->bezier_values[p_index].value.out_handle = Vector2();
+	if (t->bezier_values[p_index].value.second.second == HANDLE_MODE_LINEAR) {
+		t->bezier_values[p_index].value.first.first = Vector2();
+		t->bezier_values[p_index].value.first.second = Vector2();
 	}
-	else if (t->bezier_values[p_index].value.handle_mode == HANDLE_MODE_BALANCED) {
+	else if (t->bezier_values[p_index].value.second.second == HANDLE_MODE_BALANCED) {
 		Transform2D xform;
 		xform.set_scale(Vector2(1.0, 1.0 / p_balanced_value_time_ratio));
 
-		Vector2 vec_in = xform.xform(t->bezier_values[p_index].value.in_handle);
+		Vector2 vec_in = xform.xform(t->bezier_values[p_index].value.first.first);
 		Vector2 vec_out = xform.xform(out_handle);
 
-		t->bezier_values[p_index].value.in_handle =
+		t->bezier_values[p_index].value.first.first =
 			xform.affine_inverse().xform(-vec_out.normalized() * vec_in.length());
 	}
-	else if (t->bezier_values[p_index].value.handle_mode == HANDLE_MODE_MIRRORED) {
-		t->bezier_values[p_index].value.in_handle = -out_handle;
+	else if (t->bezier_values[p_index].value.second.second == HANDLE_MODE_MIRRORED) {
+		t->bezier_values[p_index].value.first.first = -out_handle;
 	}
 #endif // TOOLS_ENABLED
 
@@ -11791,7 +11785,7 @@ real_t Animation::bezier_track_get_key_value(int p_track, int p_index) const
 
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, t->bezier_values.size(), 0);
 
-	return t->bezier_values[p_index].value.value;
+	return t->bezier_values[p_index].value.second.first;
 }
 
 Vector2 Animation::bezier_track_get_key_in_handle(int p_track, int p_index) const
@@ -11802,7 +11796,7 @@ Vector2 Animation::bezier_track_get_key_in_handle(int p_track, int p_index) cons
 
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, t->bezier_values.size(), Vector2());
 
-	return t->bezier_values[p_index].value.in_handle;
+	return t->bezier_values[p_index].value.first.first;
 }
 
 Vector2 Animation::bezier_track_get_key_out_handle(int p_track, int p_index) const
@@ -11813,7 +11807,7 @@ Vector2 Animation::bezier_track_get_key_out_handle(int p_track, int p_index) con
 
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, t->bezier_values.size(), Vector2());
 
-	return t->bezier_values[p_index].value.out_handle;
+	return t->bezier_values[p_index].value.first.second;
 }
 
 #ifdef TOOLS_ENABLED
@@ -11826,11 +11820,11 @@ void Animation::bezier_track_set_key_handle_mode(
 
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, t->bezier_values.size());
 
-	t->bezier_values[p_index].value.handle_mode = p_mode;
+	t->bezier_values[p_index].value.second.second = p_mode;
 
 	if (p_mode != HANDLE_MODE_FREE && p_set_mode != HANDLE_SET_MODE_NONE) {
-		Vector2& in_handle = t->bezier_values[p_index].value.in_handle;
-		Vector2& out_handle = t->bezier_values[p_index].value.out_handle;
+		Vector2& in_handle = t->bezier_values[p_index].value.first.first;
+		Vector2& out_handle = t->bezier_values[p_index].value.first.second;
 		bezier_track_calculate_handles(
 			p_track, p_index, p_mode, p_set_mode, &in_handle, &out_handle);
 	}
@@ -11846,7 +11840,7 @@ Animation::HandleMode Animation::bezier_track_get_key_handle_mode(int p_track, i
 
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, t->bezier_values.size(), HANDLE_MODE_FREE);
 
-	return t->bezier_values[p_index].value.handle_mode;
+	return (HandleMode)t->bezier_values[p_index].value.second.second;
 }
 
 bool Animation::bezier_track_calculate_handles(int p_track, int p_index, HandleMode p_mode,
@@ -11865,9 +11859,9 @@ bool Animation::bezier_track_calculate_handles(int p_track, int p_index, HandleM
 
 	float time = t->bezier_values[p_index].time;
 	float prev_time = t->bezier_values[prev_key].time;
-	float prev_value = t->bezier_values[prev_key].value.value;
+	float prev_value = t->bezier_values[prev_key].value.second.first;
 	float next_time = t->bezier_values[next_key].time;
-	float next_value = t->bezier_values[next_key].value.value;
+	float next_value = t->bezier_values[next_key].value.second.first;
 
 	return bezier_track_calculate_handles(time, prev_time, prev_value, next_time, next_value,
 		p_mode, p_set_mode, r_in_handle, r_out_handle);
@@ -11961,7 +11955,7 @@ real_t Animation::bezier_track_interpolate(int p_track, double p_time) const
 		return 0;
 	}
 	else if (len == 1) { // one key found (0+1), return it
-		return track->bezier_values[0].value.value;
+		return track->bezier_values[0].value.second.first;
 	}
 
 	int idx = _find(track->bezier_values, p_time);
@@ -11971,11 +11965,11 @@ real_t Animation::bezier_track_interpolate(int p_track, double p_time) const
 	// there really is no looping interpolation on bezier
 
 	if (idx < 0) {
-		return track->bezier_values[0].value.value;
+		return track->bezier_values[0].value.second.first;
 	}
 
 	if (idx >= (int)track->bezier_values.size() - 1) {
-		return track->bezier_values[track->bezier_values.size() - 1].value.value;
+		return track->bezier_values[track->bezier_values.size() - 1].value.second.first;
 	}
 
 	double t = p_time - track->bezier_values[idx].time;
@@ -11987,10 +11981,10 @@ real_t Animation::bezier_track_interpolate(int p_track, double p_time) const
 	real_t low = 0.0;								  // 0% of the current animation segment
 	real_t high = 1.0;								  // 100% of the current animation segment
 
-	Vector2 start(0, track->bezier_values[idx].value.value);
-	Vector2 start_out = start + track->bezier_values[idx].value.out_handle;
-	Vector2 end(duration, track->bezier_values[idx + 1].value.value);
-	Vector2 end_in = end + track->bezier_values[idx + 1].value.in_handle;
+	Vector2 start(0, track->bezier_values[idx].value.second.first);
+	Vector2 start_out = start + track->bezier_values[idx].value.first.second;
+	Vector2 end(duration, track->bezier_values[idx + 1].value.second.first);
+	Vector2 end_in = end + track->bezier_values[idx + 1].value.first.first;
 
 	// narrow high and low as much as possible
 	for (int i = 0; i < iterations; i++) {
@@ -15549,8 +15543,12 @@ void MeshLibrary::clear() {}
 void Skin::set_bind_count(int p_size)
 {
 	ERR_FAIL_COND(p_size < 0);
+	int old_size = bind_count;
 	binds.resize(p_size);
 	binds_ptr = binds.ptrw();
+	for (int i = old_size; i < p_size; i++) {
+		binds_ptr[i].first.first = -1;
+	}
 	bind_count = p_size;
 	emit_changed();
 }
@@ -15574,14 +15572,14 @@ void Skin::add_named_bind(const String& p_name, const Transform3D& p_pose)
 void Skin::set_bind_bone(int p_index, int p_bone)
 {
 	ERR_FAIL_INDEX(p_index, bind_count);
-	binds_ptr[p_index].bone = p_bone;
+	binds_ptr[p_index].first.first = p_bone;
 	emit_changed();
 }
 
 void Skin::set_bind_pose(int p_index, const Transform3D& p_pose)
 {
 	ERR_FAIL_INDEX(p_index, bind_count);
-	binds_ptr[p_index].pose = p_pose;
+	binds_ptr[p_index].second = p_pose;
 	emit_changed();
 }
 
@@ -20040,11 +20038,11 @@ void SpriteFrames::add_frame(
 
 	Frame frame = {p_texture, p_duration};
 
-	if (p_at_pos >= 0 && p_at_pos < E->value.frames.size()) {
-		E->value.frames.insert(p_at_pos, frame);
+	if (p_at_pos >= 0 && p_at_pos < E->value.second.size()) {
+		E->value.second.insert(p_at_pos, frame);
 	}
 	else {
-		E->value.frames.push_back(frame);
+		E->value.second.push_back(frame);
 	}
 
 	emit_changed();
@@ -20056,7 +20054,7 @@ void SpriteFrames::set_frame(
 	HashMap<String, Anim>::Iterator E = animations.find(p_anim);
 	ERR_FAIL_COND_MSG(!E, "Animation '" + String(p_anim) + "' doesn't exist.");
 	ERR_FAIL_COND(p_idx < 0);
-	if (p_idx >= E->value.frames.size()) {
+	if (p_idx >= E->value.second.size()) {
 		return;
 	}
 
@@ -20064,7 +20062,7 @@ void SpriteFrames::set_frame(
 
 	Frame frame = {p_texture, p_duration};
 
-	E->value.frames.write[p_idx] = frame;
+	E->value.second.write[p_idx] = frame;
 
 	emit_changed();
 }
@@ -20074,7 +20072,7 @@ int SpriteFrames::get_frame_count(const String& p_anim) const
 	HashMap<String, Anim>::ConstIterator E = animations.find(p_anim);
 	ERR_FAIL_COND_V_MSG(!E, 0, "Animation '" + String(p_anim) + "' doesn't exist.");
 
-	return E->value.frames.size();
+	return E->value.second.size();
 }
 
 void SpriteFrames::remove_frame(const String& p_anim, int p_idx)
@@ -20082,7 +20080,7 @@ void SpriteFrames::remove_frame(const String& p_anim, int p_idx)
 	HashMap<String, Anim>::Iterator E = animations.find(p_anim);
 	ERR_FAIL_COND_MSG(!E, "Animation '" + String(p_anim) + "' doesn't exist.");
 
-	E->value.frames.remove_at(p_idx);
+	E->value.second.remove_at(p_idx);
 
 	emit_changed();
 }
@@ -20092,7 +20090,7 @@ void SpriteFrames::clear(const String& p_anim)
 	HashMap<String, Anim>::Iterator E = animations.find(p_anim);
 	ERR_FAIL_COND_MSG(!E, "Animation '" + String(p_anim) + "' doesn't exist.");
 
-	E->value.frames.clear();
+	E->value.second.clear();
 
 	emit_changed();
 }
@@ -20108,7 +20106,7 @@ void SpriteFrames::add_animation(const String& p_anim)
 	ERR_FAIL_COND_MSG(
 		animations.has(p_anim), "SpriteFrames already has animation '" + p_anim + "'.");
 
-	animations[p_anim] = Anim();
+	animations[p_anim] = {{5.0, LOOP_LINEAR}, Vector<Frame>()};
 }
 
 bool SpriteFrames::has_animation(const String& p_anim) const { return animations.has(p_anim); }
@@ -20156,14 +20154,14 @@ void SpriteFrames::set_animation_speed(const String& p_anim, double p_fps)
 	ERR_FAIL_COND_MSG(p_fps < 0, "Animation speed cannot be negative (" + itos(p_fps) + ").");
 	HashMap<String, Anim>::Iterator E = animations.find(p_anim);
 	ERR_FAIL_COND_MSG(!E, "Animation '" + String(p_anim) + "' doesn't exist.");
-	E->value.speed = p_fps;
+	E->value.first.first = p_fps;
 }
 
 double SpriteFrames::get_animation_speed(const String& p_anim) const
 {
 	HashMap<String, Anim>::ConstIterator E = animations.find(p_anim);
 	ERR_FAIL_COND_V_MSG(!E, 0, "Animation '" + String(p_anim) + "' doesn't exist.");
-	return E->value.speed;
+	return E->value.first.first;
 }
 
 #ifndef DISABLE_DEPRECATED
@@ -20182,7 +20180,7 @@ void SpriteFrames::set_animation_loop_mode(const String& p_anim, LoopMode p_loop
 {
 	HashMap<String, Anim>::Iterator E = animations.find(p_anim);
 	ERR_FAIL_COND_MSG(!E, "Animation '" + String(p_anim) + "' doesn't exist.");
-	E->value.loop = p_loop_mode;
+	E->value.first.second = p_loop_mode;
 }
 
 SpriteFrames::LoopMode SpriteFrames::get_animation_loop_mode(const String& p_anim) const
@@ -20190,7 +20188,7 @@ SpriteFrames::LoopMode SpriteFrames::get_animation_loop_mode(const String& p_ani
 	HashMap<String, Anim>::ConstIterator E = animations.find(p_anim);
 	ERR_FAIL_COND_V_MSG(
 		!E, LoopMode::LOOP_NONE, "Animation '" + String(p_anim) + "' doesn't exist.");
-	return E->value.loop;
+	return E->value.first.second;
 }
 
 SpriteFrames::SpriteFrames() { add_animation(SceneString(default_)); }
@@ -21727,9 +21725,9 @@ void Curve2D::_add_point(
 	const Vector2& p_position, const Vector2& p_in, const Vector2& p_out, int p_atpos)
 {
 	Point n;
-	n.position = p_position;
-	n.in = p_in;
-	n.out = p_out;
+	n.second = p_position;
+	n.first.first = p_in;
+	n.first.second = p_out;
 	if ((uint32_t)p_atpos < points.size()) {
 		points.insert(p_atpos, n);
 	}
@@ -21744,42 +21742,42 @@ void Curve2D::set_point_position(int p_index, const Vector2& p_position)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, points.size());
 
-	points[p_index].position = p_position;
+	points[p_index].second = p_position;
 	mark_dirty();
 }
 
 Vector2 Curve2D::get_point_position(int p_index) const
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, points.size(), Vector2());
-	return points[p_index].position;
+	return points[p_index].second;
 }
 
 void Curve2D::set_point_in(int p_index, const Vector2& p_in)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, points.size());
 
-	points[p_index].in = p_in;
+	points[p_index].first.first = p_in;
 	mark_dirty();
 }
 
 Vector2 Curve2D::get_point_in(int p_index) const
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, points.size(), Vector2());
-	return points[p_index].in;
+	return points[p_index].first.first;
 }
 
 void Curve2D::set_point_out(int p_index, const Vector2& p_out)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, points.size());
 
-	points[p_index].out = p_out;
+	points[p_index].first.second = p_out;
 	mark_dirty();
 }
 
 Vector2 Curve2D::get_point_out(int p_index) const
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, points.size(), Vector2());
-	return points[p_index].out;
+	return points[p_index].first.second;
 }
 
 void Curve2D::_remove_point(int p_index)
@@ -21795,16 +21793,16 @@ Vector2 Curve2D::sample(int p_index, const real_t p_offset) const
 	ERR_FAIL_COND_V(pc == 0, Vector2());
 
 	if (p_index >= pc - 1) {
-		return points[pc - 1].position;
+		return points[pc - 1].second;
 	}
 	else if (p_index < 0) {
-		return points[0].position;
+		return points[0].second;
 	}
 
-	Vector2 p0 = points[p_index].position;
-	Vector2 p1 = p0 + points[p_index].out;
-	Vector2 p3 = points[p_index + 1].position;
-	Vector2 p2 = p3 + points[p_index + 1].in;
+	Vector2 p0 = points[p_index].second;
+	Vector2 p1 = p0 + points[p_index].first.second;
+	Vector2 p3 = points[p_index + 1].second;
+	Vector2 p2 = p3 + points[p_index + 1].first.first;
 
 	return p0.bezier_interpolate(p1, p2, p3, p_offset);
 }
@@ -21922,7 +21920,7 @@ void Curve2D::_bake() const
 
 	if (points.size() == 1) {
 		baked_point_cache.resize(1);
-		baked_point_cache.set(0, points[0].position);
+		baked_point_cache.set(0, points[0].second);
 		baked_dist_cache.resize(1);
 		baked_dist_cache.set(0, 0.0);
 		baked_forward_vector_cache.resize(1);
@@ -21949,9 +21947,9 @@ void Curve2D::_bake() const
 		Vector2* bfw = baked_forward_vector_cache.ptrw();
 
 		// Collect positions and sample tilts and tangents for each baked points.
-		bpw[0] = points[0].position;
-		bfw[0] = _calculate_tangent(points[0].position, points[0].position + points[0].out,
-			points[1].position + points[1].in, points[1].position, 0.0);
+		bpw[0] = points[0].second;
+		bfw[0] = _calculate_tangent(points[0].second, points[0].second + points[0].first.second,
+			points[1].second + points[1].first.first, points[1].second, 0.0);
 		int pidx = 0;
 
 		for (uint32_t i = 0; i < points.size() - 1; i++) {
@@ -21959,14 +21957,14 @@ void Curve2D::_bake() const
 				pidx++;
 				bpw[pidx] = E.value;
 				bfw[pidx] =
-					_calculate_tangent(points[i].position, points[i].position + points[i].out,
-						points[i + 1].position + points[i + 1].in, points[i + 1].position, E.key);
+					_calculate_tangent(points[i].second, points[i].second + points[i].first.second,
+						points[i + 1].second + points[i + 1].first.first, points[i + 1].second, E.key);
 			}
 
 			pidx++;
-			bpw[pidx] = points[i + 1].position;
-			bfw[pidx] = _calculate_tangent(points[i].position, points[i].position + points[i].out,
-				points[i + 1].position + points[i + 1].in, points[i + 1].position, 1.0);
+			bpw[pidx] = points[i + 1].second;
+			bfw[pidx] = _calculate_tangent(points[i].second, points[i].second + points[i].first.second,
+				points[i + 1].second + points[i + 1].first.first, points[i + 1].second, 1.0);
 		}
 
 		// Recalculate the baked distances.
@@ -22240,15 +22238,15 @@ PackedVector2Array Curve2D::tessellate(int p_max_stages, real_t p_tolerance) con
 
 	int pc = 1;
 	for (uint32_t i = 0; i < points.size() - 1; i++) {
-		_bake_segment2d(midpoints.write[i], 0, 1, points[i].position, points[i].out,
-			points[i + 1].position, points[i + 1].in, 0, p_max_stages, p_tolerance);
+		_bake_segment2d(midpoints.write[i], 0, 1, points[i].second, points[i].first.second,
+			points[i + 1].second, points[i + 1].first.first, 0, p_max_stages, p_tolerance);
 		pc++;
 		pc += midpoints[i].size();
 	}
 
 	tess.resize(pc);
 	Vector2* bpw = tess.ptrw();
-	bpw[0] = points[0].position;
+	bpw[0] = points[0].second;
 	int pidx = 0;
 
 	for (uint32_t i = 0; i < points.size() - 1; i++) {
@@ -22258,7 +22256,7 @@ PackedVector2Array Curve2D::tessellate(int p_max_stages, real_t p_tolerance) con
 		}
 
 		pidx++;
-		bpw[pidx] = points[i + 1].position;
+		bpw[pidx] = points[i + 1].second;
 	}
 
 	return tess;
@@ -22273,8 +22271,8 @@ Vector<RBMap<real_t, Vector2>> Curve2D::_tessellate_even_length(
 	midpoints.resize(points.size() - 1);
 
 	for (uint32_t i = 0; i < points.size() - 1; i++) {
-		_bake_segment2d_even_length(midpoints.write[i], 0, 1, points[i].position, points[i].out,
-			points[i + 1].position, points[i + 1].in, 0, p_max_stages, p_length);
+		_bake_segment2d_even_length(midpoints.write[i], 0, 1, points[i].second, points[i].first.second,
+			points[i + 1].second, points[i + 1].first.first, 0, p_max_stages, p_length);
 	}
 	return midpoints;
 }
@@ -22307,7 +22305,7 @@ PackedVector2Array Curve2D::tessellate_even_length(int p_max_stages, real_t p_le
 
 	tess.resize(pc);
 	Vector2* bpw = tess.ptrw();
-	bpw[0] = points[0].position;
+	bpw[0] = points[0].second;
 	int pidx = 0;
 
 	for (uint32_t i = 0; i < points.size() - 1; i++) {
@@ -22317,7 +22315,7 @@ PackedVector2Array Curve2D::tessellate_even_length(int p_max_stages, real_t p_le
 		}
 
 		pidx++;
-		bpw[pidx] = points[i + 1].position;
+		bpw[pidx] = points[i + 1].second;
 	}
 
 	return tess;
@@ -23299,10 +23297,10 @@ Gradient::Gradient()
 {
 	// Set initial gradient transition from black to white
 	points.resize(2);
-	points[0].color = Color(0, 0, 0, 1);
-	points[0].offset = 0;
-	points[1].color = Color(1, 1, 1, 1);
-	points[1].offset = 1;
+	points[0].second = Color(0, 0, 0, 1);
+	points[0].first = 0;
+	points[1].second = Color(1, 1, 1, 1);
+	points[1].first = 1;
 }
 
 Gradient::~Gradient() {}
@@ -23312,7 +23310,7 @@ Vector<float> Gradient::get_offsets() const
 	Vector<float> offsets;
 	offsets.resize(points.size());
 	for (uint32_t i = 0; i < points.size(); i++) {
-		offsets.write[i] = points[i].offset;
+		offsets.write[i] = points[i].first;
 	}
 	return offsets;
 }
@@ -23322,7 +23320,7 @@ Vector<Color> Gradient::get_colors() const
 	Vector<Color> colors;
 	colors.resize(points.size());
 	for (uint32_t i = 0; i < points.size(); i++) {
-		colors.write[i] = points[i].color;
+		colors.write[i] = points[i].second;
 	}
 	return colors;
 }
@@ -23345,7 +23343,7 @@ void Gradient::set_offsets(const Vector<float>& p_offsets)
 {
 	points.resize(p_offsets.size());
 	for (uint32_t i = 0; i < points.size(); i++) {
-		points[i].offset = p_offsets[i];
+		points[i].first = p_offsets[i];
 	}
 	is_sorted = false;
 	emit_changed();
@@ -23358,7 +23356,7 @@ void Gradient::set_colors(const Vector<Color>& p_colors)
 	}
 	points.resize(p_colors.size());
 	for (uint32_t i = 0; i < points.size(); i++) {
-		points[i].color = p_colors[i];
+		points[i].second = p_colors[i];
 	}
 	emit_changed();
 }
@@ -23366,8 +23364,8 @@ void Gradient::set_colors(const Vector<Color>& p_colors)
 void Gradient::add_point(float p_offset, const Color& p_color)
 {
 	Point p;
-	p.offset = p_offset;
-	p.color = p_color;
+	p.first = p_offset;
+	p.second = p_color;
 	is_sorted = false;
 	points.push_back(p);
 
@@ -23385,7 +23383,7 @@ void Gradient::remove_point(int p_index)
 void Gradient::reverse()
 {
 	for (uint32_t i = 0; i < points.size(); i++) {
-		points[i].offset = 1.0 - points[i].offset;
+		points[i].first = 1.0 - points[i].first;
 	}
 
 	is_sorted = false;
@@ -23397,7 +23395,7 @@ void Gradient::set_offset(int pos, const float offset)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)pos, points.size());
 	_update_sorting();
-	points[pos].offset = offset;
+	points[pos].first = offset;
 	is_sorted = false;
 	emit_changed();
 }
@@ -23406,14 +23404,14 @@ float Gradient::get_offset(int pos)
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)pos, points.size(), 0.0);
 	_update_sorting();
-	return points[pos].offset;
+	return points[pos].first;
 }
 
 void Gradient::set_color(int pos, const Color& color)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)pos, points.size());
 	_update_sorting();
-	points[pos].color = color;
+	points[pos].second = color;
 	emit_changed();
 }
 
@@ -23421,7 +23419,7 @@ Color Gradient::get_color(int pos)
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)pos, points.size(), Color());
 	_update_sorting();
-	return points[pos].color;
+	return points[pos].second;
 }
 
 int Gradient::get_point_count() const { return points.size(); }

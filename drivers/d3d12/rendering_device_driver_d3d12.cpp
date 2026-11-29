@@ -5521,68 +5521,6 @@ RDD::PipelineID RenderingDeviceDriverD3D12::compute_pipeline_create(ShaderID p_s
 	return PipelineID(pipeline_info);
 }
 
-/********************/
-/**** RAYTRACING ****/
-/********************/
-
-// ---- ACCELERATION STRUCTURES ----
-
-RDD::AccelerationStructureID RenderingDeviceDriverD3D12::blas_create(VectorView<AccelerationStructureGeometry> p_geometries, uint32_t p_flags) {
-	ERR_FAIL_V_MSG(AccelerationStructureID(), "Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-RDD::AccelerationStructureID RenderingDeviceDriverD3D12::tlas_create(uint32_t p_max_instance_count, uint32_t p_flags) {
-	ERR_FAIL_V_MSG(AccelerationStructureID(), "Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-void RenderingDeviceDriverD3D12::acceleration_structure_instance_write(uint8_t *r_driver_instance, const AccelerationStructureInstance &p_instance) {
-	ERR_FAIL_MSG("Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-void RenderingDeviceDriverD3D12::acceleration_structure_free(AccelerationStructureID p_acceleration_structure) {
-	ERR_FAIL_MSG("Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-uint32_t RenderingDeviceDriverD3D12::acceleration_structure_get_scratch_size_bytes(AccelerationStructureID p_acceleration_structure) {
-	ERR_FAIL_V_MSG(0, "Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-// ----- PIPELINE -----
-
-RDD::RaytracingPipelineID RenderingDeviceDriverD3D12::raytracing_pipeline_create(VectorView<PipelineShader> p_shaders, VectorView<uint32_t> p_raygen_shader_indices, VectorView<uint32_t> p_miss_shader_indices, VectorView<HitGroup> p_hit_groups, uint32_t p_max_trace_recursion_depth, ShaderID p_layout_defining_shader) {
-	ERR_FAIL_V_MSG(RaytracingPipelineID(), "Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-void RenderingDeviceDriverD3D12::raytracing_pipeline_free(RDD::RaytracingPipelineID p_pipeline) {
-	ERR_FAIL_MSG("Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-bool RenderingDeviceDriverD3D12::raytracing_pipeline_get_shader_group_handles(RaytracingPipelineID p_pipeline, uint32_t p_group_index_offset, VectorView<uint32_t> p_group_indices, uint8_t *r_data, uint32_t p_data_stride_bytes) {
-	ERR_FAIL_V_MSG(false, "Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-// ----- COMMANDS -----
-
-void RenderingDeviceDriverD3D12::command_build_blas(CommandBufferID p_cmd_buffer, AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer) {
-	ERR_FAIL_MSG("Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-void RenderingDeviceDriverD3D12::command_build_tlas(CommandBufferID p_cmd_buffer, AccelerationStructureID p_acceleration_structure, BufferID p_scratch_buffer, BufferID p_instance_buffer, uint32_t p_instance_offset, uint32_t p_instance_count) {
-	ERR_FAIL_MSG("Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-void RenderingDeviceDriverD3D12::command_bind_raytracing_pipeline(CommandBufferID p_cmd_buffer, RaytracingPipelineID p_pipeline) {
-	ERR_FAIL_MSG("Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-void RenderingDeviceDriverD3D12::command_bind_raytracing_uniform_set(CommandBufferID p_cmd_buffer, UniformSetID p_uniform_set, ShaderID p_shader, uint32_t p_set_index) {
-	ERR_FAIL_MSG("Ray tracing is not currently supported by the D3D12 driver.");
-}
-
-void RenderingDeviceDriverD3D12::command_trace_rays(CommandBufferID p_cmd_buffer, const ShaderBindingTable &p_raygen_sbt, const ShaderBindingTable &p_miss_sbt, const ShaderBindingTable &p_hit_sbt, uint32_t p_width, uint32_t p_height, uint32_t p_depth) {
-	ERR_FAIL_MSG("Ray tracing is not currently supported by the D3D12 driver.");
-}
-
 /*****************/
 /**** QUERIES ****/
 /*****************/
@@ -8159,7 +8097,7 @@ bool OpenXRD3D12Extension::get_swapchain_image_data(XrSwapchain p_swapchain,
 		return false;
 	}
 	*r_swapchain_graphics_data = data;
-	data->is_multiview = (p_array_size > 1);
+	data->first = (p_array_size > 1);
 
 	RenderingDevice::DataFormat format = RenderingDevice::DATA_FORMAT_R8G8B8A8_SRGB;
 	RenderingDevice::TextureSamples samples = RenderingDevice::TEXTURE_SAMPLES_1;
@@ -8252,7 +8190,7 @@ bool OpenXRD3D12Extension::get_swapchain_image_data(XrSwapchain p_swapchain,
 		texture_rids.push_back(texture_rid);
 	}
 
-	data->texture_rids = texture_rids;
+	data->second.first = texture_rids;
 
 	return true;
 }
@@ -8277,8 +8215,8 @@ RID OpenXRD3D12Extension::get_texture(void* p_swapchain_graphics_data, int p_ima
 	SwapchainGraphicsData* data = (SwapchainGraphicsData*)p_swapchain_graphics_data;
 	ERR_FAIL_NULL_V(data, RID());
 
-	ERR_FAIL_INDEX_V(p_image_index, data->texture_rids.size(), RID());
-	return data->texture_rids[p_image_index];
+	ERR_FAIL_INDEX_V(p_image_index, data->second.first.size(), RID());
+	return data->second.first[p_image_index];
 }
 
 void OpenXRD3D12Extension::cleanup_swapchain_graphics_data(void** p_swapchain_graphics_data)
@@ -8292,12 +8230,12 @@ void OpenXRD3D12Extension::cleanup_swapchain_graphics_data(void** p_swapchain_gr
 
 	SwapchainGraphicsData* data = (SwapchainGraphicsData*)*p_swapchain_graphics_data;
 
-	for (const RID& texture_rid : data->texture_rids) {
+	for (const RID& texture_rid : data->second.first) {
 		// This should clean up our RIDs and associated texture objects but shouldn't destroy the
 		// images, they are owned by our XrSwapchain.
 		RD::free_rid(texture_rid);
 	}
-	data->texture_rids.clear();
+	data->second.first.clear();
 
 	memdelete(data);
 	*p_swapchain_graphics_data = nullptr;

@@ -279,7 +279,8 @@ void SceneTree::_update_group_order(SceneTreeGroup& g)
 	Node** gr_nodes = g.first.ptrw();
 	int gr_node_count = g.first.size();
 
-	SortArray<Node*, Node::Comparator> node_sort;
+	auto cmp = [](const Node* p_a, const Node* p_b) { return p_b->is_greater_than(p_a); };
+	SortArray<Node*, decltype(cmp)> node_sort{cmp};
 	node_sort.sort(gr_nodes, gr_node_count);
 
 	g.second = false;
@@ -6317,11 +6318,11 @@ void Viewport::_sub_window_update_order()
 	int last_index = gui_sub_windows.size() - 1;
 	for (int index = last_index, insert_index = last_index; index >= 0; index--) {
 		SubWindow sw = gui_sub_windows[index];
-		Window* parent_window = sw.window->get_parent_visible_window();
+		Window* parent_window = sw.first.first->get_parent_visible_window();
 		bool parent_is_always_on_top =
 			(parent_window != nullptr) && parent_window->get_flag(Window::FLAG_ALWAYS_ON_TOP);
-		if (sw.window->get_flag(Window::FLAG_ALWAYS_ON_TOP) ||
-			(parent_is_always_on_top && sw.window->is_exclusive())) {
+		if (sw.first.first->get_flag(Window::FLAG_ALWAYS_ON_TOP) ||
+			(parent_is_always_on_top && sw.first.first->is_exclusive())) {
 			if (index != insert_index) {
 				gui_sub_windows.remove_at(index);
 				gui_sub_windows.insert(insert_index, sw);
@@ -6332,7 +6333,7 @@ void Viewport::_sub_window_update_order()
 
 	// Reorder exclusive children.
 	for (int parent_index = 0; parent_index < gui_sub_windows.size(); parent_index++) {
-		Window* exclusive_child = gui_sub_windows[parent_index].window->get_exclusive_child();
+		Window* exclusive_child = gui_sub_windows[parent_index].first.first->get_exclusive_child();
 		if (exclusive_child != nullptr && exclusive_child->is_visible()) {
 			int child_index = _sub_window_find(exclusive_child);
 			if (child_index < parent_index) {
@@ -6344,7 +6345,7 @@ void Viewport::_sub_window_update_order()
 	}
 
 	for (int i = 0; i < gui_sub_windows.size(); i++) {
-		Renderer::canvas_item_set_draw_index(gui_sub_windows[i].canvas_item, i);
+		Renderer::canvas_item_set_draw_index(gui_sub_windows[i].first.second, i);
 	}
 }
 
@@ -6352,7 +6353,7 @@ void Viewport::_sub_window_register(Window* p_window)
 {
 	ERR_FAIL_COND(!is_inside_tree());
 	for (int i = 0; i < gui_sub_windows.size(); i++) {
-		ERR_FAIL_COND(gui_sub_windows[i].window == p_window);
+		ERR_FAIL_COND(gui_sub_windows[i].first.first == p_window);
 	}
 
 	if (gui_sub_windows.is_empty()) {
@@ -6361,9 +6362,9 @@ void Viewport::_sub_window_register(Window* p_window)
 		Renderer::viewport_set_canvas_stacking(viewport, subwindow_canvas, SUBWINDOW_CANVAS_LAYER, 0);
 	}
 	SubWindow sw;
-	sw.canvas_item = Renderer::canvas_item_create();
-	Renderer::canvas_item_set_parent(sw.canvas_item, subwindow_canvas);
-	sw.window = p_window;
+	sw.first.second = Renderer::canvas_item_create();
+	Renderer::canvas_item_set_parent(sw.first.second, subwindow_canvas);
+	sw.first.first = p_window;
 	gui_sub_windows.push_back(sw);
 
 	if (gui_subwindow_drag == SUB_WINDOW_DRAG_DISABLED) {
@@ -6397,9 +6398,9 @@ void Viewport::_sub_window_update(Window* p_window)
 	}
 
 	SubWindow& sw = gui_sub_windows.write[index];
-	sw.pending_window_update = false;
+	sw.second.second = false;
 
-	Renderer::canvas_item_clear(sw.canvas_item);
+	Renderer::canvas_item_clear(sw.first.second);
 	const Rect2i r = Rect2i(p_window->get_position(), p_window->get_size());
 
 	if (!p_window->get_flag(Window::FLAG_BORDERLESS)) {
@@ -6408,7 +6409,7 @@ void Viewport::_sub_window_update(Window* p_window)
 		Ref<StyleBox> panel = gui_subwindow_focused == p_window
 								  ? p_window->tc_embedded_border
 								  : p_window->tc_embedded_unfocused_border;
-		panel->draw(sw.canvas_item, r);
+		panel->draw(sw.first.second, r);
 
 		// Draw the title bar text.
 		Ref<Font> title_font = p_window->tc_title_font;
@@ -6431,35 +6432,35 @@ void Viewport::_sub_window_update(Window* p_window)
 			int outline_size = p_window->tc_title_outline_size;
 			if (outline_size > 0 && font_outline_color.a > 0) {
 				title_text.draw_outline(
-					sw.canvas_item, r.position + Point2(x, y), outline_size, font_outline_color);
+					sw.first.second, r.position + Point2(x, y), outline_size, font_outline_color);
 			}
-			title_text.draw(sw.canvas_item, r.position + Point2(x, y), title_color);
+			title_text.draw(sw.first.second, r.position + Point2(x, y), title_color);
 		}
 
-		bool pressed = gui_subwindow_focused == sw.window &&
+		bool pressed = gui_subwindow_focused == sw.first.first &&
 					   gui_subwindow_drag == SUB_WINDOW_DRAG_CLOSE &&
 					   gui_subwindow_drag_close_inside;
 		Ref<Texture2D> close_icon =
 			pressed ? p_window->tc_close_pressed : p_window->tc_close;
 		close_icon->draw(
-			sw.canvas_item, r.position + Vector2(r.size.width - close_h_ofs, -close_v_ofs));
+			sw.first.second, r.position + Vector2(r.size.width - close_h_ofs, -close_v_ofs));
 
 		TextServer::set_current_drawn_item_oversampling(0.0);
 	}
 
-	const Transform2D xform = sw.window->window_transform * sw.window->stretch_transform;
-	Rect2 vr = xform.xform(sw.window->get_visible_rect());
+	const Transform2D xform = sw.first.first->window_transform * sw.first.first->stretch_transform;
+	Rect2 vr = xform.xform(sw.first.first->get_visible_rect());
 	vr.position += p_window->get_position();
 	if (vr != r) {
-		Renderer::canvas_item_add_rect(sw.canvas_item, r, Color());
+		Renderer::canvas_item_add_rect(sw.first.second, r, Color());
 	}
-	Renderer::canvas_item_add_texture_rect(sw.canvas_item, vr, sw.window->get_texture()->get_rid());
+	Renderer::canvas_item_add_texture_rect(sw.first.second, vr, sw.first.first->get_texture()->get_rid());
 }
 
 int Viewport::_sub_window_find(Window* p_window) const
 {
 	for (int i = 0; i < gui_sub_windows.size(); i++) {
-		if (gui_sub_windows[i].window == p_window) {
+		if (gui_sub_windows[i].first.first == p_window) {
 			return i;
 		}
 	}
@@ -7179,34 +7180,34 @@ bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 
 			// Clicked inside window?
 
-			Rect2i r = Rect2i(sw.window->get_position(), sw.window->get_size());
+			Rect2i r = Rect2i(sw.first.first->get_position(), sw.first.first->get_size());
 
-			if (!sw.window->get_flag(Window::FLAG_BORDERLESS)) {
+			if (!sw.first.first->get_flag(Window::FLAG_BORDERLESS)) {
 				// Check top bar.
-				int title_height = sw.window->tc_title_height;
+				int title_height = sw.first.first->tc_title_height;
 				Rect2i title_bar = r;
 				title_bar.position.y -= title_height;
 				title_bar.size.y = title_height;
 
 				if (title_bar.size.y > 0 && title_bar.has_point(mb_pos)) {
-					click_on_window = sw.window;
+					click_on_window = sw.first.first;
 
-					int close_h_ofs = sw.window->tc_close_h_offset;
-					int close_v_ofs = sw.window->tc_close_v_offset;
-					bool pressed = gui_subwindow_focused == sw.window &&
+					int close_h_ofs = sw.first.first->tc_close_h_offset;
+					int close_v_ofs = sw.first.first->tc_close_v_offset;
+					bool pressed = gui_subwindow_focused == sw.first.first &&
 								   gui_subwindow_drag == SUB_WINDOW_DRAG_CLOSE &&
 								   gui_subwindow_drag_close_inside;
-					Ref<Texture2D> close_icon = pressed ? sw.window->tc_close_pressed
-														: sw.window->tc_close;
+					Ref<Texture2D> close_icon = pressed ? sw.first.first->tc_close_pressed
+														: sw.first.first->tc_close;
 
 					Rect2 close_rect;
 					close_rect.position =
 						Vector2(r.position.x + r.size.x - close_h_ofs, r.position.y - close_v_ofs);
 					close_rect.size = close_icon->get_size();
 
-					if (gui_subwindow_focused != sw.window) {
+					if (gui_subwindow_focused != sw.first.first) {
 						// Refocus.
-						_sub_window_grab_focus(sw.window);
+						_sub_window_grab_focus(sw.first.first);
 					}
 
 					if (close_rect.has_point(mb_pos)) {
@@ -7219,34 +7220,34 @@ bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 					}
 
 					gui_subwindow_drag_from = mb_pos;
-					gui_subwindow_drag_pos = sw.window->get_position();
+					gui_subwindow_drag_pos = sw.first.first->get_position();
 
-					_sub_window_update(sw.window);
+					_sub_window_update(sw.first.first);
 				}
 				else {
 					gui_subwindow_resize_mode =
-						_sub_window_get_resize_margin(sw.window, mb_pos);
+						_sub_window_get_resize_margin(sw.first.first, mb_pos);
 					if (gui_subwindow_resize_mode != SUB_WINDOW_RESIZE_DISABLED) {
-						if (gui_subwindow_focused != sw.window) {
+						if (gui_subwindow_focused != sw.first.first) {
 							// Refocus.
-							_sub_window_grab_focus(sw.window);
+							_sub_window_grab_focus(sw.first.first);
 						}
 
 						gui_subwindow_resize_from_rect = r;
 						gui_subwindow_drag_from = mb_pos;
 						gui_subwindow_drag = SUB_WINDOW_DRAG_RESIZE;
-						click_on_window = sw.window;
+						click_on_window = sw.first.first;
 					}
 				}
 			}
 			if (!click_on_window && r.has_point(mb_pos)) {
 				// Clicked, see if it needs to fetch focus.
-				if (gui_subwindow_focused != sw.window) {
+				if (gui_subwindow_focused != sw.first.first) {
 					// Refocus.
-					_sub_window_grab_focus(sw.window);
+					_sub_window_grab_focus(sw.first.first);
 				}
 
-				click_on_window = sw.window;
+				click_on_window = sw.first.first;
 			}
 
 			if (click_on_window) {
@@ -7291,16 +7292,16 @@ bool Viewport::_sub_windows_forward_input(const InputEvent& p_event)
 			const Vector2 me_pos = p_event.get_mouse_position();
 			for (int i = gui_sub_windows.size() - 1; i >= 0; i--) {
 				const SubWindow& sw = gui_sub_windows[i];
-				if (!sw.window->get_flag(Window::FLAG_NO_FOCUS) ||
-					sw.window->get_flag(Window::FLAG_MOUSE_PASSTHROUGH)) {
+				if (!sw.first.first->get_flag(Window::FLAG_NO_FOCUS) ||
+					sw.first.first->get_flag(Window::FLAG_MOUSE_PASSTHROUGH)) {
 					continue;
 				}
-				Rect2i r = Rect2i(sw.window->get_position(), sw.window->get_size());
+				Rect2i r = Rect2i(sw.first.first->get_position(), sw.first.first->get_size());
 				if (r.has_point(me_pos)) {
 					Transform2D window_ofs;
-					window_ofs.set_origin(-sw.window->get_position());
+					window_ofs.set_origin(-sw.first.first->get_position());
 					InputEvent ev = p_event.xformed_by(window_ofs);
-					sw.window->_window_input(ev);
+					sw.first.first->_window_input(ev);
 					return true;
 				}
 			}
@@ -7325,17 +7326,17 @@ void Viewport::_window_start_drag(Window* p_window)
 
 	SubWindow sw = gui_sub_windows.write[index];
 
-	if (gui_subwindow_focused != sw.window) {
+	if (gui_subwindow_focused != sw.first.first) {
 		// Refocus.
-		_sub_window_grab_focus(sw.window);
+		_sub_window_grab_focus(sw.first.first);
 	}
 
 	gui_subwindow_drag = SUB_WINDOW_DRAG_MOVE;
 	gui_subwindow_drag_from = get_mouse_position();
-	gui_subwindow_drag_pos = sw.window->get_position();
-	gui_currently_dragged_subwindow = sw.window;
+	gui_subwindow_drag_pos = sw.first.first->get_position();
+	gui_currently_dragged_subwindow = sw.first.first;
 
-	_sub_window_update(sw.window);
+	_sub_window_update(sw.first.first);
 }
 
 void Viewport::_window_start_resize(SubWindowResize p_edge, Window* p_window)
@@ -7344,21 +7345,21 @@ void Viewport::_window_start_resize(SubWindowResize p_edge, Window* p_window)
 	ERR_FAIL_COND(index == -1);
 
 	SubWindow sw = gui_sub_windows.write[index];
-	Rect2i r = Rect2i(sw.window->get_position(), sw.window->get_size());
+	Rect2i r = Rect2i(sw.first.first->get_position(), sw.first.first->get_size());
 
-	if (gui_subwindow_focused != sw.window) {
+	if (gui_subwindow_focused != sw.first.first) {
 		// Refocus.
-		_sub_window_grab_focus(sw.window);
+		_sub_window_grab_focus(sw.first.first);
 	}
 
 	gui_subwindow_drag = SUB_WINDOW_DRAG_RESIZE;
 	gui_subwindow_resize_mode = p_edge;
 	gui_subwindow_resize_from_rect = r;
 	gui_subwindow_drag_from = get_mouse_position();
-	gui_subwindow_drag_pos = sw.window->get_position();
-	gui_currently_dragged_subwindow = sw.window;
+	gui_subwindow_drag_pos = sw.first.first->get_position();
+	gui_currently_dragged_subwindow = sw.first.first;
 
-	_sub_window_update(sw.window);
+	_sub_window_update(sw.first.first);
 }
 
 void Viewport::_update_mouse_over(const InputEvent& p_mm)
@@ -7902,7 +7903,7 @@ void Viewport::set_embedding_subwindows(bool p_embed)
 			vp = vp->get_parent()->get_viewport();
 			if (vp->is_embedding_subwindows()) {
 				for (int i = 0; i < vp->gui_sub_windows.size(); i++) {
-					if (is_ancestor_of(vp->gui_sub_windows[i].window)) {
+					if (is_ancestor_of(vp->gui_sub_windows[i].first.first)) {
 						// Prevent change when this viewport has child windows that are displayed in
 						// an ancestor viewport.
 						allow_change = false;
@@ -7959,7 +7960,7 @@ void Viewport::subwindow_set_popup_safe_rect(Window* p_window, const Rect2i& p_r
 	int index = _sub_window_find(p_window);
 	ERR_FAIL_COND(index == -1);
 
-	gui_sub_windows.write[index].parent_safe_rect = p_rect;
+	gui_sub_windows.write[index].second.first = p_rect;
 }
 
 Rect2i Viewport::subwindow_get_popup_safe_rect(Window* p_window) const
@@ -7972,7 +7973,7 @@ Rect2i Viewport::subwindow_get_popup_safe_rect(Window* p_window) const
 	}
 	// ERR_FAIL_COND_V(index == -1, Rect2i());
 
-	return gui_sub_windows[index].parent_safe_rect;
+	return gui_sub_windows[index].second.first;
 }
 
 void Viewport::set_sdf_oversize(SDFOversize p_sdf_oversize)
@@ -13168,25 +13169,25 @@ Ref<AnimationNode> AnimationNodeBlendTree::get_node(const String& p_name) const
 {
 	const Node* node = nodes.getptr(p_name);
 	ERR_FAIL_NULL_V(node, Ref<AnimationNode>());
-	return node->node;
+	return node->first;
 }
 
 void AnimationNodeBlendTree::set_node_position(const String& p_node, const Vector2& p_position)
 {
 	ERR_FAIL_COND(!nodes.has(p_node));
-	nodes[p_node].position = p_position;
+	nodes[p_node].second.first = p_position;
 }
 
 Vector2 AnimationNodeBlendTree::get_node_position(const String& p_node) const
 {
 	ERR_FAIL_COND_V(!nodes.has(p_node), Vector2());
-	return nodes[p_node].position;
+	return nodes[p_node].second.first;
 }
 
 void AnimationNodeBlendTree::get_child_nodes(LocalVector<ChildNode>* r_child_nodes)
 {
 	for (const KeyValue<String, Node>& E : nodes) {
-		r_child_nodes->push_back(ChildNode(E.key, E.value.node));
+		r_child_nodes->push_back(ChildNode(E.key, E.value.first));
 	}
 }
 
@@ -13197,7 +13198,7 @@ const LocalVector<String>* AnimationNodeBlendTree::get_node_connection_array(
 {
 	const Node* node = nodes.getptr(p_name);
 	ERR_FAIL_NULL_V(node, nullptr);
-	return &node->connections;
+	return &node->second.second;
 }
 
 AnimationNodeBlendTree::ConnectionError AnimationNodeBlendTree::can_connect_node(
@@ -13215,19 +13216,19 @@ AnimationNodeBlendTree::ConnectionError AnimationNodeBlendTree::can_connect_node
 		return CONNECTION_ERROR_SAME_NODE;
 	}
 
-	Ref<AnimationNode> input = nodes[p_input_node].node;
+	Ref<AnimationNode> input = nodes[p_input_node].first;
 
-	if (p_input_index < 0 || p_input_index >= (int)nodes[p_input_node].connections.size()) {
+	if (p_input_index < 0 || p_input_index >= (int)nodes[p_input_node].second.second.size()) {
 		return CONNECTION_ERROR_NO_INPUT_INDEX;
 	}
 
-	if (nodes[p_input_node].connections[p_input_index] != String()) {
+	if (nodes[p_input_node].second.second[p_input_index] != String()) {
 		return CONNECTION_ERROR_CONNECTION_EXISTS;
 	}
 
 	for (const KeyValue<String, Node>& E : nodes) {
-		for (uint32_t i = 0; i < E.value.connections.size(); i++) {
-			const String output = E.value.connections[i];
+		for (uint32_t i = 0; i < E.value.second.second.size(); i++) {
+			const String output = E.value.second.second[i];
 			if (output == p_output_node) {
 				return CONNECTION_ERROR_CONNECTION_EXISTS;
 			}
@@ -13242,7 +13243,7 @@ AnimationNode::NodeTimeInfo AnimationNodeBlendTree::_process(ProcessState& p_pro
 	AnimationNodeInstance& p_instance, const AnimationMixer::PlaybackInfo& p_playback_info,
 	bool p_test_only)
 {
-	const Ref<AnimationNodeBlendNode> output = nodes[SceneString(output)].node;
+	const Ref<AnimationNodeBlendNode> output = nodes[SceneString(output)].first;
 	ERR_FAIL_COND_V(
 		output.is_null() || output->get_node_type() != AnimationNodeBlendNode::NODE_OUTPUT,
 		NodeTimeInfo());
@@ -13307,8 +13308,8 @@ void AnimationNodeBlendTree::validate_node(
 			continue;
 		}
 
-		for (uint32_t input = 0; input < child.connections.size(); input++) {
-			const String& connected_node_name = child.connections[input];
+		for (uint32_t input = 0; input < child.second.second.size(); input++) {
+			const String& connected_node_name = child.second.second[input];
 			if (const Node* connected_to = nodes.getptr(connected_node_name); !connected_to) {
 				String path = String(p_path) + String(E.key) + "/";
 				add_validation_error(p_tree, path, "Nothing connected to", input);
@@ -13346,9 +13347,9 @@ void AnimationNodeBlendTree::_initialize_node_tree()
 	Ref<AnimationNodeBlendNode> output;
 	output.instantiate(AnimationNodeBlendNode::NODE_OUTPUT);
 	Node n;
-	n.node = output;
-	n.position = Vector2(300, 150);
-	n.connections.resize(1);
+	n.first = output;
+	n.second.first = Vector2(300, 150);
+	n.second.second.resize(1);
 	nodes[SceneString(output)] = std::move(n);
 }
 
@@ -13538,17 +13539,6 @@ class AnimationNodeStateMachinePlayback : public Resource
 
 
 
-	struct NextInfo
-	{
-		String node;
-		double xfade;
-		Ref<Curve> curve;
-		AnimationNodeStateMachineTransition::SwitchMode switch_mode;
-		bool is_reset;
-		bool break_loop_at_end;
-	};
-
-
 	Ref<AnimationNodeStateMachineTransition> default_transition;
 	String base_path;
 
@@ -13612,9 +13602,6 @@ class AnimationNodeStateMachinePlayback : public Resource
 	bool _transition_to_next_recursive(AnimationNode::ProcessState& p_process_state,
 		AnimationNodeInstance& p_instance, AnimationTree* p_tree,
 		AnimationNodeStateMachine* p_state_machine, double p_delta, bool p_test_only);
-	NextInfo _find_next(AnimationNode::ProcessState& p_process_state,
-		AnimationNodeInstance& p_instance, AnimationTree* p_tree,
-		AnimationNodeStateMachine* p_state_machine) const;
 
 	void _set_current(AnimationNode::ProcessState& p_process_state,
 		AnimationNodeStateMachine* p_state_machine, const String& p_state);
@@ -14255,103 +14242,40 @@ bool AnimationNodeStateMachinePlayback::_transition_to_next_recursive(
 {
 	_reset_request_for_fading_from = false;
 
+	if (current.is_empty()) {
+		return false;
+	}
 	AnimationMixer::PlaybackInfo pi;
 	pi.delta = p_delta;
-	NextInfo next;
-	Vector<String> transition_path;
-	transition_path.push_back(current);
-	while (true) {
-		next = _find_next(p_process_state, p_instance, p_tree, p_state_machine);
-
-		if (transition_path.has(next.node)) {
-			WARN_PRINT_ONCE_ED("AnimationNodeStateMachinePlayback: " + base_path +
-							   "playback has detected one or more looped transitions in a single "
-							   "frame and aborted to prevent an infinite loop. You may need to "
-							   "check the transition settings.");
-			break; // Maybe infinity loop, do nothing more.
-		}
-
-		transition_path.push_back(next.node);
-
-		// Setting for fading.
-		if (next.xfade) {
-			// Time to fade.
-			fading_from = current;
-			fading_time = next.xfade;
-			fading_pos = 0;
-		}
-		else {
-			if (reset_request) {
-				// There is no possibility of processing doubly. Now we can apply reset actually in
-				// here.
-				pi.time = 0;
-				pi.seeked = true;
-				pi.is_external_seeking = false;
-				pi.weight = 0;
-				AnimationNodeInstance* other_instance =
-					p_instance.get_child_instance_by_path_or_null(current);
-				p_state_machine->blend_node(p_process_state, p_instance, other_instance, pi,
-					AnimationNode::FILTER_IGNORE, true, p_test_only);
-			}
-			_clear_fading(p_process_state, p_state_machine, current);
-			fading_time = 0;
-			fading_pos = 0;
-		}
-
-		// If it came from path, remove path.
-		if (path.size()) {
-			path.remove_at(0);
-		}
-
-		// Update current status.
-		_set_current(p_process_state, p_state_machine, next.node);
-		current_curve = next.curve;
-
-		if (current == SceneString(End)) {
-			break;
-		}
-
-		_reset_request_for_fading_from =
-			reset_request; // To avoid processing doubly, it must be reset in the fading process
-						   // within _process().
-		reset_request = next.is_reset;
-
-		fadeing_from_nti = current_nti;
-
-		AnimationNodeInstance* other_instance =
-			p_instance.get_child_instance_by_path_or_null(current);
-		if (next.switch_mode == AnimationNodeStateMachineTransition::SWITCH_MODE_SYNC) {
-			pi.time = current_nti.position;
-			pi.seeked = true;
-			pi.is_external_seeking = false;
-			pi.weight = 0;
-			p_state_machine->blend_node(p_process_state, p_instance, other_instance, pi,
-				AnimationNode::FILTER_IGNORE, true, p_test_only);
-		}
-
-		// Just get length to find next recursive.
+	if (reset_request) {
 		pi.time = 0;
+		pi.seeked = true;
 		pi.is_external_seeking = false;
 		pi.weight = 0;
-		pi.seeked = next.is_reset;
-		current_nti = p_state_machine->blend_node(p_process_state, p_instance, other_instance, pi,
-			AnimationNode::FILTER_IGNORE, true,
-			true); // Just retrieve remain length, don't process.
-
-		// Fading must be processed.
-		if (fading_time) {
-			break;
-		}
+		AnimationNodeInstance* other_instance =
+			p_instance.get_child_instance_by_path_or_null(current);
+		p_state_machine->blend_node(p_process_state, p_instance, other_instance, pi,
+			AnimationNode::FILTER_IGNORE, true, p_test_only);
 	}
-
-	return next.node == SceneString(End);
-}
-
-AnimationNodeStateMachinePlayback::NextInfo AnimationNodeStateMachinePlayback::_find_next(
-	AnimationNode::ProcessState& p_process_state, AnimationNodeInstance& p_instance,
-	AnimationTree* p_tree, AnimationNodeStateMachine* p_state_machine) const
-{
-	return NextInfo();
+	_clear_fading(p_process_state, p_state_machine, current);
+	fading_time = 0;
+	fading_pos = 0;
+	if (path.size()) {
+		path.remove_at(0);
+	}
+	_set_current(p_process_state, p_state_machine, String());
+	current_curve = Ref<Curve>();
+	_reset_request_for_fading_from = reset_request;
+	reset_request = false;
+	fadeing_from_nti = current_nti;
+	AnimationNodeInstance* other_instance = p_instance.get_child_instance_by_path_or_null(current);
+	pi.time = 0;
+	pi.is_external_seeking = false;
+	pi.weight = 0;
+	pi.seeked = false;
+	current_nti = p_state_machine->blend_node(
+		p_process_state, p_instance, other_instance, pi, AnimationNode::FILTER_IGNORE, true, true);
+	return false;
 }
 
 void AnimationNodeStateMachinePlayback::clear_path() { path.clear(); }
@@ -15411,17 +15335,12 @@ void AnimationPlayer::_process_playback_data(PlaybackData& cd, double p_delta, f
 
 float AnimationPlayer::get_current_blend_amount()
 {
-	float blend = 1.0;
-	for (const Blend& b : playback_blend) {
-		blend = blend - b.blend_left;
-	}
-	return MAX(0, blend);
+	return 1.0f;
 }
 
 void AnimationPlayer::_blend_playback_data(double p_delta, bool p_started)
 {
-	bool seeked = playback_seeked; // The animation may be changed during process, so it is safer that the
-							// state is changed before process.
+	bool seeked = playback_seeked;
 	bool internal_seeked = playback_internal_seeked;
 
 	if (!Math::is_zero_approx(p_delta)) {
@@ -15429,33 +15348,11 @@ void AnimationPlayer::_blend_playback_data(double p_delta, bool p_started)
 		playback_internal_seeked = false;
 	}
 
-	// Second, process current animation to check if the animation end reached.
 	_process_playback_data(
-		playback_current, p_delta, get_current_blend_amount(), seeked, internal_seeked, p_started, true);
+		playback_current, p_delta, 1.0f, seeked, internal_seeked, p_started, true);
 
-	// Finally, if not end the animation, do blending.
-	if (end_reached) {
-		playback_blend.clear();
-		if (end_notify) {
-			finished_anim = playback_assigned;
-		}
-		return;
-	}
-	LocalVector<int> to_erase;
-	for (uint32_t i = 0; i < playback_blend.size(); i++) {
-		Blend& b = playback_blend[i];
-		b.blend_left = MAX(0, b.blend_left - Math::abs(speed_scale * p_delta) / b.blend_time);
-		if (Animation::is_less_or_equal_approx(b.blend_left, 0)) {
-			to_erase.push_back(i);
-			b.blend_left = CMP_EPSILON; // May want to play last frame.
-		}
-		// Note: There may be issues if an animation event triggers an animation change while this
-		// blend is active, so it is best to use "deferred" calls instead of "immediate" for
-		// animation events that can trigger new animations.
-		_process_playback_data(b.data, p_delta, b.blend_left, false, false, false);
-	}
-	for (int i = to_erase.size() - 1; i >= 0; i--) {
-		playback_blend.remove_at(to_erase[i]);
+	if (end_reached && end_notify) {
+		finished_anim = playback_assigned;
 	}
 }
 
@@ -17739,19 +17636,19 @@ bool FileDialog::_path_matches_access(const String& p_path) const
 String FileDialog::get_option_name(int p_option) const
 {
 	ERR_FAIL_INDEX_V(p_option, options.size(), String());
-	return options[p_option].name;
+	return options[p_option].first;
 }
 
 Vector<String> FileDialog::get_option_values(int p_option) const
 {
 	ERR_FAIL_INDEX_V(p_option, options.size(), Vector<String>());
-	return options[p_option].values;
+	return options[p_option].second.first;
 }
 
 int FileDialog::get_option_default(int p_option) const
 {
 	ERR_FAIL_INDEX_V(p_option, options.size(), -1);
-	return options[p_option].default_idx;
+	return options[p_option].second.second;
 }
 
 void FileDialog::set_option_name(int p_option, const String& p_name)
@@ -17760,7 +17657,7 @@ void FileDialog::set_option_name(int p_option, const String& p_name)
 		p_option += get_option_count();
 	}
 	ERR_FAIL_INDEX(p_option, options.size());
-	options.write[p_option].name = p_name;
+	options.write[p_option].first = p_name;
 	options_dirty = true;
 	if (is_visible()) {
 		_update_option_controls();
@@ -17773,13 +17670,13 @@ void FileDialog::set_option_values(int p_option, const Vector<String>& p_values)
 		p_option += get_option_count();
 	}
 	ERR_FAIL_INDEX(p_option, options.size());
-	options.write[p_option].values = p_values;
+	options.write[p_option].second.first = p_values;
 	if (p_values.is_empty()) {
-		options.write[p_option].default_idx = CLAMP(options[p_option].default_idx, 0, 1);
+		options.write[p_option].second.second = CLAMP(options[p_option].second.second, 0, 1);
 	}
 	else {
-		options.write[p_option].default_idx =
-			CLAMP(options[p_option].default_idx, 0, options[p_option].values.size() - 1);
+		options.write[p_option].second.second =
+			CLAMP(options[p_option].second.second, 0, options[p_option].second.first.size() - 1);
 	}
 	options_dirty = true;
 	if (is_visible()) {
@@ -17793,12 +17690,12 @@ void FileDialog::set_option_default(int p_option, int p_index)
 		p_option += get_option_count();
 	}
 	ERR_FAIL_INDEX(p_option, options.size());
-	if (options[p_option].values.is_empty()) {
-		options.write[p_option].default_idx = CLAMP(p_index, 0, 1);
+	if (options[p_option].second.first.is_empty()) {
+		options.write[p_option].second.second = CLAMP(p_index, 0, 1);
 	}
 	else {
-		options.write[p_option].default_idx =
-			CLAMP(p_index, 0, options[p_option].values.size() - 1);
+		options.write[p_option].second.second =
+			CLAMP(p_index, 0, options[p_option].second.first.size() - 1);
 	}
 	options_dirty = true;
 	if (is_visible()) {
@@ -17809,13 +17706,13 @@ void FileDialog::set_option_default(int p_option, int p_index)
 void FileDialog::add_option(const String& p_name, const Vector<String>& p_values, int p_index)
 {
 	Option opt;
-	opt.name = p_name;
-	opt.values = p_values;
-	if (opt.values.is_empty()) {
-		opt.default_idx = CLAMP(p_index, 0, 1);
+	opt.first = p_name;
+	opt.second.first = p_values;
+	if (opt.second.first.is_empty()) {
+		opt.second.second = CLAMP(p_index, 0, 1);
 	}
 	else {
-		opt.default_idx = CLAMP(p_index, 0, opt.values.size() - 1);
+		opt.second.second = CLAMP(p_index, 0, opt.second.first.size() - 1);
 	}
 	options.push_back(opt);
 	options_dirty = true;
@@ -32665,7 +32562,7 @@ void TextEdit::add_caret_at_carets(bool p_below)
 		const int caret_line = get_caret_line(i);
 		const int caret_column = get_caret_column(i);
 		bool is_selected =
-			has_selection(i) || carets[i].last_fit_x != carets[i].selection.origin_last_fit_x;
+			has_selection(i) || carets[i].last_fit_x != carets[i].selection_origin_last_fit_x;
 		const int selection_origin_line = get_selection_origin_line(i);
 		const int selection_origin_column = get_selection_origin_column(i);
 		const int caret_wrap_index = get_caret_wrap_index(i);
@@ -32694,8 +32591,8 @@ void TextEdit::add_caret_at_carets(bool p_below)
 		set_selection_origin_line(selection_origin_line, true, -1, new_caret_index);
 		set_selection_origin_column(selection_origin_column, new_caret_index);
 		carets.write[new_caret_index].last_fit_x = carets[i].last_fit_x;
-		carets.write[new_caret_index].selection.origin_last_fit_x =
-			carets[i].selection.origin_last_fit_x;
+		carets.write[new_caret_index].selection_origin_last_fit_x =
+			carets[i].selection_origin_last_fit_x;
 
 		// Move the caret up or down one visible line.
 		if (!p_below) {
@@ -32770,8 +32667,8 @@ void TextEdit::add_caret_at_carets(bool p_below)
 				get_selection_origin_column(new_caret_index), get_caret_line(new_caret_index),
 				get_caret_column(new_caret_index), new_caret_index);
 			carets.write[new_caret_index].last_fit_x = carets[i].last_fit_x;
-			carets.write[new_caret_index].selection.origin_last_fit_x =
-				carets[i].selection.origin_last_fit_x;
+			carets.write[new_caret_index].selection_origin_last_fit_x =
+				carets[i].selection_origin_last_fit_x;
 		}
 
 		bool check_edges = !has_selection(0) || !has_selection(new_caret_index);
@@ -33166,7 +33063,7 @@ void TextEdit::set_caret_column(int p_column, bool p_adjust_viewport, int p_care
 	if (!has_selection(p_caret)) {
 		// Set the selection origin last fit x to be the same, so we can tell if there was a
 		// selection.
-		carets.write[p_caret].selection.origin_last_fit_x = carets[p_caret].last_fit_x;
+		carets.write[p_caret].selection_origin_last_fit_x = carets[p_caret].last_fit_x;
 	}
 
 	// Unselect if the caret moved to the selection origin.
@@ -33433,10 +33330,10 @@ bool TextEdit::has_selection(int p_caret) const
 {
 	ERR_FAIL_COND_V(p_caret >= carets.size() || p_caret < -1, false);
 	if (p_caret >= 0) {
-		return carets[p_caret].selection.active;
+		return carets[p_caret].selection_active;
 	}
 	for (int i = 0; i < carets.size(); i++) {
-		if (carets[i].selection.active) {
+		if (carets[i].selection_active) {
 			return true;
 		}
 	}
@@ -33547,13 +33444,13 @@ void TextEdit::set_selection_origin_line(
 	}
 
 	bool selection_moved = get_selection_origin_line(p_caret) != p_line;
-	carets.write[p_caret].selection.origin_line = p_line;
+	carets.write[p_caret].selection_origin_line = p_line;
 
 	int n_col;
 	if (p_wrap_index >= 0) {
 		// Keep selection origin in same visual x position it was at previously.
 		n_col = _get_char_pos_for_line(
-			carets[p_caret].selection.origin_last_fit_x, p_line, p_wrap_index);
+			carets[p_caret].selection_origin_last_fit_x, p_line, p_wrap_index);
 		if (n_col != 0 && get_line_wrapping_mode() != LineWrappingMode::LINE_WRAPPING_NONE &&
 			p_wrap_index < get_line_wrap_count(p_line)) {
 			// Offset by one to not go past the end of the wrapped line.
@@ -33567,7 +33464,7 @@ void TextEdit::set_selection_origin_line(
 		n_col = MIN(get_selection_origin_column(p_caret), get_line(p_line).length());
 	}
 	selection_moved = (selection_moved || get_selection_origin_column(p_caret) != n_col);
-	carets.write[p_caret].selection.origin_column = n_col;
+	carets.write[p_caret].selection_origin_column = n_col;
 
 	// Unselect if the selection origin moved to the caret.
 	if (p_wrap_index >= 0 && has_selection(p_caret) &&
@@ -33592,9 +33489,9 @@ void TextEdit::set_selection_origin_column(int p_column, int p_caret)
 
 	bool selection_moved = get_selection_origin_column(p_caret) != p_column;
 
-	carets.write[p_caret].selection.origin_column = p_column;
+	carets.write[p_caret].selection_origin_column = p_column;
 
-	carets.write[p_caret].selection.origin_last_fit_x =
+	carets.write[p_caret].selection_origin_last_fit_x =
 		_get_column_x_offset_for_line(get_selection_origin_column(p_caret),
 			get_selection_origin_line(p_caret), get_selection_origin_column(p_caret));
 
@@ -33606,8 +33503,8 @@ void TextEdit::set_selection_origin_column(int p_column, int p_caret)
 
 	if (get_selection_mode() == SELECTION_MODE_NONE ||
 		get_selection_mode() == SELECTION_MODE_SHIFT) {
-		carets.write[p_caret].selection.word_begin_column = p_column;
-		carets.write[p_caret].selection.word_end_column = p_column;
+		carets.write[p_caret].selection_word_begin_column = p_column;
+		carets.write[p_caret].selection_word_end_column = p_column;
 	}
 
 	if (selection_moved && has_selection(p_caret)) {
@@ -33618,13 +33515,13 @@ void TextEdit::set_selection_origin_column(int p_column, int p_caret)
 int TextEdit::get_selection_origin_line(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
-	return carets[p_caret].selection.origin_line;
+	return carets[p_caret].selection_origin_line;
 }
 
 int TextEdit::get_selection_origin_column(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
-	return carets[p_caret].selection.origin_column;
+	return carets[p_caret].selection_origin_column;
 }
 
 int TextEdit::get_next_composite_character_column(int p_line, int p_column) const
@@ -33658,7 +33555,7 @@ int TextEdit::get_selection_from_line(int p_caret) const
 	if (!has_selection(p_caret)) {
 		return carets[p_caret].line;
 	}
-	return MIN(carets[p_caret].selection.origin_line, carets[p_caret].line);
+	return MIN(carets[p_caret].selection_origin_line, carets[p_caret].line);
 }
 
 int TextEdit::get_selection_from_column(int p_caret) const
@@ -33667,14 +33564,14 @@ int TextEdit::get_selection_from_column(int p_caret) const
 	if (!has_selection(p_caret)) {
 		return carets[p_caret].column;
 	}
-	if (carets[p_caret].selection.origin_line < carets[p_caret].line) {
-		return carets[p_caret].selection.origin_column;
+	if (carets[p_caret].selection_origin_line < carets[p_caret].line) {
+		return carets[p_caret].selection_origin_column;
 	}
-	else if (carets[p_caret].selection.origin_line > carets[p_caret].line) {
+	else if (carets[p_caret].selection_origin_line > carets[p_caret].line) {
 		return carets[p_caret].column;
 	}
 	else {
-		return MIN(carets[p_caret].selection.origin_column, carets[p_caret].column);
+		return MIN(carets[p_caret].selection_origin_column, carets[p_caret].column);
 	}
 }
 
@@ -33684,7 +33581,7 @@ int TextEdit::get_selection_to_line(int p_caret) const
 	if (!has_selection(p_caret)) {
 		return carets[p_caret].line;
 	}
-	return MAX(carets[p_caret].selection.origin_line, carets[p_caret].line);
+	return MAX(carets[p_caret].selection_origin_line, carets[p_caret].line);
 }
 
 int TextEdit::get_selection_to_column(int p_caret) const
@@ -33693,14 +33590,14 @@ int TextEdit::get_selection_to_column(int p_caret) const
 	if (!has_selection(p_caret)) {
 		return carets[p_caret].column;
 	}
-	if (carets[p_caret].selection.origin_line < carets[p_caret].line) {
+	if (carets[p_caret].selection_origin_line < carets[p_caret].line) {
 		return carets[p_caret].column;
 	}
-	else if (carets[p_caret].selection.origin_line > carets[p_caret].line) {
-		return carets[p_caret].selection.origin_column;
+	else if (carets[p_caret].selection_origin_line > carets[p_caret].line) {
+		return carets[p_caret].selection_origin_column;
 	}
 	else {
-		return MAX(carets[p_caret].selection.origin_column, carets[p_caret].column);
+		return MAX(carets[p_caret].selection_origin_column, carets[p_caret].column);
 	}
 }
 
@@ -33710,9 +33607,9 @@ bool TextEdit::is_caret_after_selection_origin(int p_caret) const
 	if (!has_selection(p_caret)) {
 		return true;
 	}
-	return carets[p_caret].line > carets[p_caret].selection.origin_line ||
-		   (carets[p_caret].line == carets[p_caret].selection.origin_line &&
-			   carets[p_caret].column >= carets[p_caret].selection.origin_column);
+	return carets[p_caret].line > carets[p_caret].selection_origin_line ||
+		   (carets[p_caret].line == carets[p_caret].selection_origin_line &&
+			   carets[p_caret].column >= carets[p_caret].selection_origin_column);
 }
 
 void TextEdit::set_selection_handle_enabled(bool p_enabled)
@@ -34592,7 +34489,7 @@ void TextEdit::_pre_shift_selection(int p_caret)
 	// Prepare selection to start at current caret position.
 	set_selection_origin_line(get_caret_line(p_caret), true, -1, p_caret);
 	set_selection_origin_column(get_caret_column(p_caret), p_caret);
-	carets.write[p_caret].selection.active = true;
+	carets.write[p_caret].selection_active = true;
 }
 
 bool TextEdit::_selection_contains(
@@ -36036,13 +35933,13 @@ int TextEdit::is_in_comment(int p_line, int p_column) const
 String TextEdit::get_delimiter_start_key(int p_delimiter_idx) const
 {
 	ERR_FAIL_INDEX_V(p_delimiter_idx, delimiters.size(), "");
-	return delimiters[p_delimiter_idx].start_key;
+	return delimiters[p_delimiter_idx].second.first;
 }
 
 String TextEdit::get_delimiter_end_key(int p_delimiter_idx) const
 {
 	ERR_FAIL_INDEX_V(p_delimiter_idx, delimiters.size(), "");
-	return delimiters[p_delimiter_idx].end_key;
+	return delimiters[p_delimiter_idx].second.second;
 }
 
 Point2 TextEdit::get_delimiter_start_position(int p_line, int p_column) const
@@ -36126,7 +36023,7 @@ Point2 TextEdit::get_delimiter_end_position(int p_line, int p_column) const
 
 	/* Region was found on this line and is not a multiline continuation. */
 	if (region != -1 && end_position.x != -1 &&
-		(delimiters[region].line_only || end_position.x != get_line(p_line).length() + 1)) {
+		(delimiters[region].first.second || end_position.x != get_line(p_line).length() + 1)) {
 		end_position.y = p_line;
 		return end_position;
 	}
@@ -36468,13 +36365,13 @@ void TextEdit::_update_code_region_tags()
 
 	// A shorter delimiter has higher priority.
 	for (int i = delimiters.size() - 1; i >= 0; i--) {
-		if (delimiters[i].type != DelimiterType::TYPE_COMMENT) {
+		if (delimiters[i].first.first != DelimiterType::TYPE_COMMENT) {
 			continue;
 		}
-		if (delimiters[i].end_key.is_empty() && delimiters[i].line_only == true) {
+		if (delimiters[i].second.second.is_empty() && delimiters[i].first.second == true) {
 			code_region_start_string =
-				delimiters[i].start_key + code_region_start_tag;
-			code_region_end_string = delimiters[i].start_key + code_region_end_tag;
+				delimiters[i].second.first + code_region_start_tag;
+			code_region_end_string = delimiters[i].second.first + code_region_end_tag;
 			return;
 		}
 	}
@@ -36552,15 +36449,15 @@ void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 				for (int d = 0; d < delimiters.size(); d++) {
 					/* check there is enough room */
 					int chars_left = line_length - from;
-					int start_key_length = delimiters[d].start_key.length();
-					int end_key_length = delimiters[d].end_key.length();
+					int start_key_length = delimiters[d].second.first.length();
+					int end_key_length = delimiters[d].second.second.length();
 					if (chars_left < start_key_length) {
 						continue;
 					}
 
 					/* search the line */
 					bool match = true;
-					const char32_t* start_key = delimiters[d].start_key.get_data();
+					const char32_t* start_key = delimiters[d].second.first.get_data();
 					for (int k = 0; k < start_key_length; k++) {
 						if (start_key[k] != str[from + k]) {
 							match = false;
@@ -36576,10 +36473,10 @@ void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 					from += start_key_length;
 
 					/* check if it's the whole line */
-					if (end_key_length == 0 || delimiters[d].line_only ||
+					if (end_key_length == 0 || delimiters[d].first.second ||
 						from + end_key_length > line_length) {
 						j = line_length;
-						if (delimiters[d].line_only) {
+						if (delimiters[d].first.second) {
 							delimiter_cache.write[i][line_length + 1] = -1;
 						}
 						else {
@@ -36597,8 +36494,8 @@ void TextEdit::_update_delimiter_cache(int p_from_line, int p_to_line)
 			/* if we are in one find the end key */
 			/* search the line */
 			int region_end_index = -1;
-			int end_key_length = delimiters[in_region].end_key.length();
-			const char32_t* end_key = delimiters[in_region].end_key.get_data();
+			int end_key_length = delimiters[in_region].second.second.length();
+			const char32_t* end_key = delimiters[in_region].second.second.get_data();
 			for (; from < line_length; from++) {
 				if (line_length - from < end_key_length) {
 					break;
@@ -36648,14 +36545,14 @@ int TextEdit::_is_in_delimiter(int p_line, int p_column, DelimiterType p_type) c
 	int region = (p_line <= 0 || delimiter_cache[p_line - 1].size() < 1)
 					 ? -1
 					 : delimiter_cache[p_line - 1].back()->value();
-	bool in_region = region != -1 && delimiters[region].type == p_type;
+	bool in_region = region != -1 && delimiters[region].first.first == p_type;
 	for (RBMap<int, int>::Element* E = delimiter_cache[p_line].front(); E; E = E->next()) {
 		/* If column is specified, loop until the key is larger then the column. */
 		if (p_column != -1) {
 			if (E->key() > p_column) {
 				break;
 			}
-			in_region = E->value() != -1 && delimiters[E->value()].type == p_type;
+			in_region = E->value() != -1 && delimiters[E->value()].first.first == p_type;
 			region = in_region ? E->value() : -1;
 			continue;
 		}
@@ -36664,7 +36561,7 @@ int TextEdit::_is_in_delimiter(int p_line, int p_column, DelimiterType p_type) c
 		/* excluding whitespace.                                       */
 		const String line = get_line(p_line);
 		if (!in_region) {
-			if (E->value() == -1 || delimiters[E->value()].type != p_type) {
+			if (E->value() == -1 || delimiters[E->value()].first.first != p_type) {
 				break;
 			}
 
@@ -36677,7 +36574,7 @@ int TextEdit::_is_in_delimiter(int p_line, int p_column, DelimiterType p_type) c
 			}
 		}
 
-		if (delimiters[region].line_only) {
+		if (delimiters[region].first.second) {
 			return region;
 		}
 
@@ -36718,9 +36615,9 @@ void TextEdit::_add_delimiter(
 
 	int at = 0;
 	for (int i = 0; i < delimiters.size(); i++) {
-		ERR_FAIL_COND_MSG(delimiters[i].start_key == p_start_key,
+		ERR_FAIL_COND_MSG(delimiters[i].second.first == p_start_key,
 			"delimiter with start key '" + p_start_key + "' already exists.");
-		if (p_start_key.length() < delimiters[i].start_key.length()) {
+		if (p_start_key.length() < delimiters[i].second.first.length()) {
 			at++;
 		}
 		else {
@@ -36728,11 +36625,7 @@ void TextEdit::_add_delimiter(
 		}
 	}
 
-	Delimiter delimiter;
-	delimiter.type = p_type;
-	delimiter.start_key = p_start_key;
-	delimiter.end_key = p_end_key;
-	delimiter.line_only = p_line_only || p_end_key.is_empty();
+	Delimiter delimiter = {{p_type, p_line_only || p_end_key.is_empty()}, {p_start_key, p_end_key}};
 	delimiters.insert(at, delimiter);
 	if (!setting_delimiters) {
 		delimiter_cache.clear();
@@ -36746,11 +36639,11 @@ void TextEdit::_add_delimiter(
 void TextEdit::_remove_delimiter(const String& p_start_key, DelimiterType p_type)
 {
 	for (int i = 0; i < delimiters.size(); i++) {
-		if (delimiters[i].start_key != p_start_key) {
+		if (delimiters[i].second.first != p_start_key) {
 			continue;
 		}
 
-		if (delimiters[i].type != p_type) {
+		if (delimiters[i].first.first != p_type) {
 			break;
 		}
 
@@ -36770,8 +36663,8 @@ void TextEdit::_remove_delimiter(const String& p_start_key, DelimiterType p_type
 bool TextEdit::_has_delimiter(const String& p_start_key, DelimiterType p_type) const
 {
 	for (int i = 0; i < delimiters.size(); i++) {
-		if (delimiters[i].start_key == p_start_key) {
-			return delimiters[i].type == p_type;
+		if (delimiters[i].second.first == p_start_key) {
+			return delimiters[i].first.first == p_type;
 		}
 	}
 	return false;
@@ -36798,11 +36691,11 @@ Vector<String> TextEdit::_get_delimiters(DelimiterType p_type) const
 {
 	Vector<String> ret;
 	for (int i = 0; i < delimiters.size(); i++) {
-		if (delimiters[i].type != p_type) {
+		if (delimiters[i].first.first != p_type) {
 			continue;
 		}
-		ret.push_back(delimiters[i].start_key +
-					  (delimiters[i].end_key.is_empty() ? "" : " " + delimiters[i].end_key));
+		ret.push_back(delimiters[i].second.first +
+					  (delimiters[i].second.second.is_empty() ? "" : " " + delimiters[i].second.second));
 	}
 	return ret;
 }
@@ -36810,7 +36703,7 @@ Vector<String> TextEdit::_get_delimiters(DelimiterType p_type) const
 void TextEdit::_clear_delimiters(DelimiterType p_type)
 {
 	for (int i = delimiters.size() - 1; i >= 0; i--) {
-		if (delimiters[i].type == p_type) {
+		if (delimiters[i].first.first == p_type) {
 			delimiters.remove_at(i);
 		}
 	}
@@ -37274,9 +37167,9 @@ void Camera2D::_ensure_update_interpolation_data()
 
 	// Keep the data flowing.
 	uint64_t tick = Engine::get_physics_frames();
-	if (_interpolation_data.last_update_physics_tick != tick) {
-		_interpolation_data.xform_prev = _interpolation_data.xform_curr;
-		_interpolation_data.last_update_physics_tick = tick;
+	if (_interpolation_data.second.first != tick) {
+		_interpolation_data.first.second = _interpolation_data.first.first;
+		_interpolation_data.second.first = tick;
 	}
 }
 
@@ -42469,9 +42362,9 @@ void Skeleton2D::_ensure_update_interpolation_data()
 {
 	uint64_t tick = Engine::get_physics_frames();
 
-	if (_interpolation_data.last_update_physics_tick != tick) {
-		_interpolation_data.xform_prev = _interpolation_data.xform_curr;
-		_interpolation_data.last_update_physics_tick = tick;
+	if (_interpolation_data.second.first != tick) {
+		_interpolation_data.first.second = _interpolation_data.first.first;
+		_interpolation_data.second.first = tick;
 	}
 }
 
@@ -42494,8 +42387,8 @@ void Skeleton2D::_notification(int p_what)
 		_update_process_mode();
 
 		if (is_physics_interpolated_and_enabled()) {
-			_interpolation_data.xform_curr = get_global_transform();
-			_interpolation_data.xform_prev = _interpolation_data.xform_curr;
+			_interpolation_data.first.first = get_global_transform();
+			_interpolation_data.first.second = _interpolation_data.first.first;
 		}
 	} break;
 
@@ -42503,7 +42396,7 @@ void Skeleton2D::_notification(int p_what)
 		if (is_physics_interpolated_and_enabled()) {
 			_ensure_update_interpolation_data();
 			if (Engine::is_in_physics_frame()) {
-				_interpolation_data.xform_curr = get_global_transform();
+				_interpolation_data.first.first = get_global_transform();
 			}
 		}
 		else {
@@ -42512,15 +42405,15 @@ void Skeleton2D::_notification(int p_what)
 	} break;
 
 	case NOTIFICATION_RESET_PHYSICS_INTERPOLATION: {
-		_interpolation_data.xform_curr = get_global_transform();
-		_interpolation_data.xform_prev = _interpolation_data.xform_curr;
+		_interpolation_data.first.first = get_global_transform();
+		_interpolation_data.first.second = _interpolation_data.first.first;
 	} break;
 
 	case NOTIFICATION_INTERNAL_PROCESS: {
 		if (is_physics_interpolated_and_enabled()) {
 			Transform2D res;
-			TransformInterpolator::interpolate_transform_2d(_interpolation_data.xform_prev,
-				_interpolation_data.xform_curr, res,
+			TransformInterpolator::interpolate_transform_2d(_interpolation_data.first.second,
+				_interpolation_data.first.first, res,
 				Engine::get_physics_interpolation_fraction());
 			Renderer::skeleton_set_base_transform_2d(skeleton, res);
 		}
@@ -42533,7 +42426,7 @@ void Skeleton2D::_notification(int p_what)
 	case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
 		if (is_physics_interpolated_and_enabled()) {
 			_ensure_update_interpolation_data();
-			_interpolation_data.xform_curr = get_global_transform();
+			_interpolation_data.first.first = get_global_transform();
 		}
 		if (modification_stack.is_valid()) {
 			execute_modifications(get_physics_process_delta_time(),
@@ -46307,14 +46200,14 @@ void CollisionState2D::update_pickable(const Node2D *p_owner) {
 
 int CollisionState2D::add_inline_shape(const Ref<Shape2D> &p_shape, const Transform2D &p_xform, bool p_disabled) {
 	ShapeSlot slot;
-	slot.local_xform = p_xform;
-	slot.shape = p_shape;
-	slot.disabled = p_disabled;
-	slot.owner_id = create_shape_owner();
-	shape_owner_set_transform(slot.owner_id, p_xform);
-	shape_owner_set_disabled(slot.owner_id, p_disabled);
+	slot.first.first = p_xform;
+	slot.first.second = p_shape;
+	slot.second.first = p_disabled;
+	slot.second.second = create_shape_owner();
+	shape_owner_set_transform(slot.second.second, p_xform);
+	shape_owner_set_disabled(slot.second.second, p_disabled);
 	if (p_shape.is_valid()) {
-		shape_owner_add_shape(slot.owner_id, const_cast<Shape2D *>(p_shape.ptr()));
+		shape_owner_add_shape(slot.second.second, const_cast<Shape2D *>(p_shape.ptr()));
 	}
 	int idx = (int)inline_shapes.size();
 	inline_shapes.push_back(slot);
@@ -46324,49 +46217,49 @@ int CollisionState2D::add_inline_shape(const Ref<Shape2D> &p_shape, const Transf
 void CollisionState2D::set_inline_shape(int p_index, const Ref<Shape2D> &p_shape) {
 	ERR_FAIL_INDEX(p_index, (int)inline_shapes.size());
 	ShapeSlot &slot = inline_shapes[p_index];
-	slot.shape = p_shape;
-	shape_owner_clear_shapes(slot.owner_id);
+	slot.first.second = p_shape;
+	shape_owner_clear_shapes(slot.second.second);
 	if (p_shape.is_valid()) {
-		shape_owner_add_shape(slot.owner_id, const_cast<Shape2D *>(p_shape.ptr()));
+		shape_owner_add_shape(slot.second.second, const_cast<Shape2D *>(p_shape.ptr()));
 	}
 }
 
 Ref<Shape2D> CollisionState2D::get_inline_shape(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)inline_shapes.size(), Ref<Shape2D>());
-	return inline_shapes[p_index].shape;
+	return inline_shapes[p_index].first.second;
 }
 
 void CollisionState2D::set_inline_shape_transform(int p_index, const Transform2D &p_xform) {
 	ERR_FAIL_INDEX(p_index, (int)inline_shapes.size());
-	inline_shapes[p_index].local_xform = p_xform;
-	shape_owner_set_transform(inline_shapes[p_index].owner_id, p_xform);
+	inline_shapes[p_index].first.first = p_xform;
+	shape_owner_set_transform(inline_shapes[p_index].second.second, p_xform);
 }
 
 Transform2D CollisionState2D::get_inline_shape_transform(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)inline_shapes.size(), Transform2D());
-	return inline_shapes[p_index].local_xform;
+	return inline_shapes[p_index].first.first;
 }
 
 void CollisionState2D::set_inline_shape_disabled(int p_index, bool p_disabled) {
 	ERR_FAIL_INDEX(p_index, (int)inline_shapes.size());
-	inline_shapes[p_index].disabled = p_disabled;
-	shape_owner_set_disabled(inline_shapes[p_index].owner_id, p_disabled);
+	inline_shapes[p_index].second.first = p_disabled;
+	shape_owner_set_disabled(inline_shapes[p_index].second.second, p_disabled);
 }
 
 bool CollisionState2D::is_inline_shape_disabled(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)inline_shapes.size(), false);
-	return inline_shapes[p_index].disabled;
+	return inline_shapes[p_index].second.first;
 }
 
 void CollisionState2D::remove_inline_shape(int p_index) {
 	ERR_FAIL_INDEX(p_index, (int)inline_shapes.size());
-	remove_shape_owner(inline_shapes[p_index].owner_id);
+	remove_shape_owner(inline_shapes[p_index].second.second);
 	inline_shapes.remove_at(p_index);
 }
 
 void CollisionState2D::clear_inline_shapes() {
 	for (uint32_t i = 0; i < inline_shapes.size(); i++) {
-		remove_shape_owner(inline_shapes[i].owner_id);
+		remove_shape_owner(inline_shapes[i].second.second);
 	}
 	inline_shapes.clear();
 }
@@ -50904,13 +50797,7 @@ Rect2 NavigationMeshSourceGeometryData2D::get_bounds()
 
 class PolygonPathFinder : public Resource {
 
-	struct Point {
-		Vector2 pos;
-		HashSet<int> connections;
-		float distance = 0.0;
-		float penalty = 0.0;
-		int prev = 0;
-	};
+	using Point = Pair<Pair<Vector2, HashSet<int>>, Pair<Pair<float, float>, int>>;
 
 	union Edge {
 		struct {
@@ -50964,8 +50851,8 @@ bool PolygonPathFinder::_is_point_inside(const Vector2& p_point) const
 	for (const Edge& E : edges) {
 		const Edge& e = E;
 
-		Vector2 a = points[e.points[0]].pos;
-		Vector2 b = points[e.points[1]].pos;
+		Vector2 a = points[e.points[0]].first.first;
+		Vector2 b = points[e.points[1]].first.first;
 
 		if (Geometry2D::segment_intersects_segment(a, b, p_point, outside_point, nullptr)) {
 			crosses++;
@@ -50989,16 +50876,16 @@ void PolygonPathFinder::setup(const Vector<Vector2>& p_points, const Vector<int>
 	bounds = Rect2();
 
 	for (int i = 0; i < p_points.size(); i++) {
-		points.write[i].pos = p_points[i];
-		points.write[i].penalty = 0;
+		points.write[i].first.first = p_points[i];
+		points.write[i].second.first.second = 0;
 
 		outside_point = i == 0 ? p_points[0] : p_points[i].max(outside_point);
 
 		if (i == 0) {
-			bounds.position = points[i].pos;
+			bounds.position = points[i].first.first;
 		}
 		else {
-			bounds.expand_to(points[i].pos);
+			bounds.expand_to(points[i].first.first);
 		}
 	}
 
@@ -51011,8 +50898,8 @@ void PolygonPathFinder::setup(const Vector<Vector2>& p_points, const Vector<int>
 		Edge e(p_connections[i], p_connections[i + 1]);
 		ERR_FAIL_INDEX(e.points[0], point_count);
 		ERR_FAIL_INDEX(e.points[1], point_count);
-		points.write[p_connections[i]].connections.insert(p_connections[i + 1]);
-		points.write[p_connections[i + 1]].connections.insert(p_connections[i]);
+		points.write[p_connections[i]].first.second.insert(p_connections[i + 1]);
+		points.write[p_connections[i + 1]].first.second.insert(p_connections[i]);
 		edges.insert(e);
 	}
 
@@ -51024,8 +50911,8 @@ void PolygonPathFinder::setup(const Vector<Vector2>& p_points, const Vector<int>
 				continue; // if in edge ignore
 			}
 
-			Vector2 from = points[i].pos;
-			Vector2 to = points[j].pos;
+			Vector2 from = points[i].first.first;
+			Vector2 to = points[j].first.first;
 
 			if (!_is_point_inside(
 					from * 0.5 + to * 0.5)) { // connection between points in inside space
@@ -51040,8 +50927,8 @@ void PolygonPathFinder::setup(const Vector<Vector2>& p_points, const Vector<int>
 					continue;
 				}
 
-				Vector2 a = points[e.points[0]].pos;
-				Vector2 b = points[e.points[1]].pos;
+				Vector2 a = points[e.points[0]].first.first;
+				Vector2 b = points[e.points[1]].first.first;
 
 				if (Geometry2D::segment_intersects_segment(a, b, from, to, nullptr)) {
 					valid = false;
@@ -51050,8 +50937,8 @@ void PolygonPathFinder::setup(const Vector<Vector2>& p_points, const Vector<int>
 			}
 
 			if (valid) {
-				points.write[i].connections.insert(j);
-				points.write[j].connections.insert(i);
+				points.write[i].first.second.insert(j);
+				points.write[j].first.second.insert(i);
 			}
 		}
 	}
@@ -51072,8 +50959,8 @@ Vector<Vector2> PolygonPathFinder::find_path(const Vector2& p_from, const Vector
 
 		for (const Edge& E : edges) {
 			const Edge& e = E;
-			const Vector2 segment_a = points[e.points[0]].pos;
-			const Vector2 segment_b = points[e.points[1]].pos;
+			const Vector2 segment_a = points[e.points[0]].first.first;
+			const Vector2 segment_b = points[e.points[1]].first.first;
 			Vector2 closest = Geometry2D::get_closest_point_to_segment(from, segment_a, segment_b);
 			float d = from.distance_squared_to(closest);
 
@@ -51093,8 +50980,8 @@ Vector<Vector2> PolygonPathFinder::find_path(const Vector2& p_from, const Vector
 
 		for (const Edge& E : edges) {
 			const Edge& e = E;
-			const Vector2 segment_a = points[e.points[0]].pos;
-			const Vector2 segment_b = points[e.points[1]].pos;
+			const Vector2 segment_a = points[e.points[0]].first.first;
+			const Vector2 segment_b = points[e.points[1]].first.first;
 			Vector2 closest = Geometry2D::get_closest_point_to_segment(to, segment_a, segment_b);
 			float d = to.distance_squared_to(closest);
 
@@ -51123,8 +51010,8 @@ Vector<Vector2> PolygonPathFinder::find_path(const Vector2& p_from, const Vector
 				continue;
 			}
 
-			Vector2 a = points[e.points[0]].pos;
-			Vector2 b = points[e.points[1]].pos;
+			Vector2 a = points[e.points[0]].first.first;
+			Vector2 b = points[e.points[1]].first.first;
 
 			if (Geometry2D::segment_intersects_segment(a, b, from, to, nullptr)) {
 				can_see_eachother = false;
@@ -51143,26 +51030,26 @@ Vector<Vector2> PolygonPathFinder::find_path(const Vector2& p_from, const Vector
 
 	int aidx = points.size() - 2;
 	int bidx = points.size() - 1;
-	points.write[aidx].pos = from;
-	points.write[bidx].pos = to;
-	points.write[aidx].distance = 0;
-	points.write[bidx].distance = 0;
-	points.write[aidx].prev = -1;
-	points.write[bidx].prev = -1;
-	points.write[aidx].penalty = 0;
-	points.write[bidx].penalty = 0;
+	points.write[aidx].first.first = from;
+	points.write[bidx].first.first = to;
+	points.write[aidx].second.first.first = 0;
+	points.write[bidx].second.first.first = 0;
+	points.write[aidx].second.second = -1;
+	points.write[bidx].second.second = -1;
+	points.write[aidx].second.first.second = 0;
+	points.write[bidx].second.first.second = 0;
 
 	for (int i = 0; i < points.size() - 2; i++) {
 		bool valid_a = true;
 		bool valid_b = true;
-		points.write[i].prev = -1;
-		points.write[i].distance = 0;
+		points.write[i].second.second = -1;
+		points.write[i].second.first.first = 0;
 
-		if (!_is_point_inside(from * 0.5 + points[i].pos * 0.5)) {
+		if (!_is_point_inside(from * 0.5 + points[i].first.first * 0.5)) {
 			valid_a = false;
 		}
 
-		if (!_is_point_inside(to * 0.5 + points[i].pos * 0.5)) {
+		if (!_is_point_inside(to * 0.5 + points[i].first.first * 0.5)) {
 			valid_b = false;
 		}
 
@@ -51173,8 +51060,8 @@ Vector<Vector2> PolygonPathFinder::find_path(const Vector2& p_from, const Vector
 				continue;
 			}
 
-			Vector2 a = points[e.points[0]].pos;
-			Vector2 b = points[e.points[1]].pos;
+			Vector2 a = points[e.points[0]].first.first;
+			Vector2 b = points[e.points[1]].first.first;
 
 			if (valid_a) {
 				if (e.points[0] != ignore_from_edge.points[1] &&
@@ -51182,7 +51069,7 @@ Vector<Vector2> PolygonPathFinder::find_path(const Vector2& p_from, const Vector
 					e.points[0] != ignore_from_edge.points[0] &&
 					e.points[1] != ignore_from_edge.points[0]) {
 					if (Geometry2D::segment_intersects_segment(
-							a, b, from, points[i].pos, nullptr)) {
+							a, b, from, points[i].first.first, nullptr)) {
 						valid_a = false;
 					}
 				}
@@ -51193,7 +51080,7 @@ Vector<Vector2> PolygonPathFinder::find_path(const Vector2& p_from, const Vector
 					e.points[1] != ignore_to_edge.points[1] &&
 					e.points[0] != ignore_to_edge.points[0] &&
 					e.points[1] != ignore_to_edge.points[0]) {
-					if (Geometry2D::segment_intersects_segment(a, b, to, points[i].pos, nullptr)) {
+					if (Geometry2D::segment_intersects_segment(a, b, to, points[i].first.first, nullptr)) {
 						valid_b = false;
 					}
 				}
@@ -51205,25 +51092,25 @@ Vector<Vector2> PolygonPathFinder::find_path(const Vector2& p_from, const Vector
 		}
 
 		if (valid_a) {
-			points.write[i].connections.insert(aidx);
-			points.write[aidx].connections.insert(i);
+			points.write[i].first.second.insert(aidx);
+			points.write[aidx].first.second.insert(i);
 		}
 
 		if (valid_b) {
-			points.write[i].connections.insert(bidx);
-			points.write[bidx].connections.insert(i);
+			points.write[i].first.second.insert(bidx);
+			points.write[bidx].first.second.insert(i);
 		}
 	}
 	// solve graph
 
 	HashSet<int> open_list;
 
-	points.write[aidx].distance = 0;
-	points.write[aidx].prev = aidx;
-	for (const int& E : points[aidx].connections) {
+	points.write[aidx].second.first.first = 0;
+	points.write[aidx].second.second = aidx;
+	for (const int& E : points[aidx].first.second) {
 		open_list.insert(E);
-		points.write[E].distance = from.distance_to(points[E].pos);
-		points.write[E].prev = aidx;
+		points.write[E].second.first.first = from.distance_to(points[E].first.first);
+		points.write[E].second.second = aidx;
 	}
 
 	bool found_route = false;
@@ -51241,9 +51128,9 @@ Vector<Vector2> PolygonPathFinder::find_path(const Vector2& p_from, const Vector
 		// this could be faster (cache previous results)
 		for (const int& E : open_list) {
 			const Point& p = points[E];
-			float cost = p.distance;
-			cost += p.pos.distance_to(to);
-			cost += p.penalty;
+			float cost = p.second.first.first;
+			cost += p.first.first.distance_to(to);
+			cost += p.second.first.second;
 
 			if (cost < least_cost) {
 				least_cost_point = E;
@@ -51254,23 +51141,23 @@ Vector<Vector2> PolygonPathFinder::find_path(const Vector2& p_from, const Vector
 		const Point& np = points[least_cost_point];
 		// open the neighbors for search
 
-		for (const int& E : np.connections) {
+		for (const int& E : np.first.second) {
 			Point& p = points.write[E];
-			float distance = np.pos.distance_to(p.pos) + np.distance;
+			float distance = np.first.first.distance_to(p.first.first) + np.second.first.first;
 
-			if (p.prev != -1) {
+			if (p.second.second != -1) {
 				// oh this was visited already, can we win the cost?
 
-				if (p.distance > distance) {
-					p.prev = least_cost_point; // reassign previous
-					p.distance = distance;
+				if (p.second.first.first > distance) {
+					p.second.second = least_cost_point; // reassign previous
+					p.second.first.first = distance;
 				}
 			}
 			else {
 				// add to open neighbors
 
-				p.prev = least_cost_point;
-				p.distance = distance;
+				p.second.second = least_cost_point;
+				p.second.first.first = distance;
 				open_list.insert(E);
 
 				if (E == bidx) {
@@ -51290,28 +51177,28 @@ Vector<Vector2> PolygonPathFinder::find_path(const Vector2& p_from, const Vector
 
 	if (found_route) {
 		int at = bidx;
-		path.push_back(points[at].pos);
+		path.push_back(points[at].first.first);
 		do {
-			at = points[at].prev;
-			path.push_back(points[at].pos);
+			at = points[at].second.second;
+			path.push_back(points[at].first.first);
 		} while (at != aidx);
 
 		path.reverse();
 	}
 
 	for (int i = 0; i < points.size() - 2; i++) {
-		points.write[i].connections.erase(aidx);
-		points.write[i].connections.erase(bidx);
-		points.write[i].prev = -1;
-		points.write[i].distance = 0;
+		points.write[i].first.second.erase(aidx);
+		points.write[i].first.second.erase(bidx);
+		points.write[i].second.second = -1;
+		points.write[i].second.first.first = 0;
 	}
 
-	points.write[aidx].connections.clear();
-	points.write[aidx].prev = -1;
-	points.write[aidx].distance = 0;
-	points.write[bidx].connections.clear();
-	points.write[bidx].prev = -1;
-	points.write[bidx].distance = 0;
+	points.write[aidx].first.second.clear();
+	points.write[aidx].second.second = -1;
+	points.write[aidx].second.first.first = 0;
+	points.write[bidx].first.second.clear();
+	points.write[bidx].second.second = -1;
+	points.write[bidx].second.first.first = 0;
 
 	return path;
 }
@@ -51328,8 +51215,8 @@ Vector2 PolygonPathFinder::get_closest_point(const Vector2& p_point) const
 
 	for (const Edge& E : edges) {
 		const Edge& e = E;
-		const Vector2 segment_a = points[e.points[0]].pos;
-		const Vector2 segment_b = points[e.points[1]].pos;
+		const Vector2 segment_a = points[e.points[0]].first.first;
+		const Vector2 segment_b = points[e.points[1]].first.first;
 		Vector2 closest = Geometry2D::get_closest_point_to_segment(p_point, segment_a, segment_b);
 		float d = p_point.distance_squared_to(closest);
 
@@ -51350,8 +51237,8 @@ Vector<Vector2> PolygonPathFinder::get_intersections(
 	Vector<Vector2> inters;
 
 	for (const Edge& E : edges) {
-		Vector2 a = points[E.points[0]].pos;
-		Vector2 b = points[E.points[1]].pos;
+		Vector2 a = points[E.points[0]].first.first;
+		Vector2 b = points[E.points[1]].first.first;
 
 		Vector2 res;
 		if (Geometry2D::segment_intersects_segment(a, b, p_from, p_to, &res)) {
@@ -51367,13 +51254,13 @@ Rect2 PolygonPathFinder::get_bounds() const { return bounds; }
 void PolygonPathFinder::set_point_penalty(int p_point, float p_penalty)
 {
 	ERR_FAIL_INDEX(p_point, points.size() - 2);
-	points.write[p_point].penalty = p_penalty;
+	points.write[p_point].second.first.second = p_penalty;
 }
 
 float PolygonPathFinder::get_point_penalty(int p_point) const
 {
 	ERR_FAIL_INDEX_V(p_point, points.size() - 2, 0);
-	return points[p_point].penalty;
+	return points[p_point].second.first.second;
 }
 
 PolygonPathFinder::PolygonPathFinder() {}
@@ -59108,26 +58995,26 @@ bool Node3D::update_client_physics_interpolation_data()
 
 	// Has this update been done already this tick?
 	// (For instance, get_global_transform_interpolated() could be called multiple times.)
-	if (pid.current_physics_tick != tick) {
+	if (pid.second.first != tick) {
 		// Timeout?
-		if (tick >= pid.timeout_physics_tick) {
+		if (tick >= pid.second.second) {
 			return false;
 		}
 
-		if (pid.current_physics_tick == (tick - 1)) {
+		if (pid.second.first == (tick - 1)) {
 			// Normal interpolation situation, there is a continuous flow of data
 			// from one tick to the next...
-			pid.global_xform_prev = pid.global_xform_curr;
+			pid.first.second = pid.first.first;
 		}
 		else {
 			// There has been a gap, we cannot sensibly offer interpolation over
 			// a multitick gap, so we will teleport.
-			pid.global_xform_prev = get_global_transform();
+			pid.first.second = get_global_transform();
 		}
-		pid.current_physics_tick = tick;
+		pid.second.first = tick;
 	}
 
-	pid.global_xform_curr = get_global_transform();
+	pid.first.first = get_global_transform();
 	return true;
 }
 
@@ -59157,10 +59044,10 @@ Transform3D Node3D::_get_global_transform_interpolated(real_t p_interpolation_fr
 
 		ERR_FAIL_COND_V(data.client_physics_interpolation_data != nullptr, Transform3D());
 		data.client_physics_interpolation_data = memnew(ClientPhysicsInterpolationData);
-		data.client_physics_interpolation_data->global_xform_curr = get_global_transform();
-		data.client_physics_interpolation_data->global_xform_prev =
-			data.client_physics_interpolation_data->global_xform_curr;
-		data.client_physics_interpolation_data->current_physics_tick =
+		data.client_physics_interpolation_data->first.first = get_global_transform();
+		data.client_physics_interpolation_data->first.second =
+			data.client_physics_interpolation_data->first.first;
+		data.client_physics_interpolation_data->second.first =
 			Engine::get_physics_frames();
 	}
 
@@ -59172,15 +59059,15 @@ Transform3D Node3D::_get_global_transform_interpolated(real_t p_interpolation_fr
 	// interpolated data will stop flowing before the next frame is drawn. This should only be
 	// relevant at high tick rates. We could alternatively do this by frames rather than ticks and
 	// avoid this problem, but then the behavior would be machine dependent.
-	data.client_physics_interpolation_data->timeout_physics_tick =
+	data.client_physics_interpolation_data->second.second =
 		Engine::get_physics_frames() + 256;
 
 	// Make sure data is up to date.
 	update_client_physics_interpolation_data();
 
 	// Interpolate the current data.
-	const Transform3D& xform_curr = data.client_physics_interpolation_data->global_xform_curr;
-	const Transform3D& xform_prev = data.client_physics_interpolation_data->global_xform_prev;
+	const Transform3D& xform_curr = data.client_physics_interpolation_data->first.first;
+	const Transform3D& xform_prev = data.client_physics_interpolation_data->first.second;
 
 	Transform3D res;
 	TransformInterpolator::interpolate_transform_3d(
@@ -65864,34 +65751,38 @@ String BoneConstraint3D::get_joint_bone_name(int p_index, int p_joint) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
 	const LocalVector<DisperseJointSetting> &joints = settings[p_index].joints;
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), String());
-	return joints[p_joint].joint.name;
+	return joints[p_joint].first.name;
 }
 
 int BoneConstraint3D::get_joint_bone(int p_index, int p_joint) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
 	const LocalVector<DisperseJointSetting> &joints = settings[p_index].joints;
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), -1);
-	return joints[p_joint].joint.bone;
+	return joints[p_joint].first.bone;
 }
 
 void BoneConstraint3D::set_joint_twist_amount(int p_index, int p_joint, float p_amount) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	LocalVector<DisperseJointSetting> &joints = settings[p_index].joints;
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
-	joints[p_joint].custom_amount = p_amount;
+	joints[p_joint].second.first.first = p_amount;
 }
 
 float BoneConstraint3D::get_joint_twist_amount(int p_index, int p_joint) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
 	const LocalVector<DisperseJointSetting> &joints = settings[p_index].joints;
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0.0f);
-	return (float)joints[p_joint].custom_amount;
+	return (float)joints[p_joint].second.first.first;
 }
 
 void BoneConstraint3D::set_joint_count(int p_index, int p_count) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	ERR_FAIL_COND(p_count < 0);
+	uint32_t old_size = settings[p_index].joints.size();
 	settings[p_index].joints.resize(p_count);
+	for (uint32_t i = old_size; i < (uint32_t)p_count; i++) {
+		settings[p_index].joints[i].second.first = {1.0, 1.0};
+	}
 }
 
 int BoneConstraint3D::get_joint_count(int p_index) const {
@@ -65919,7 +65810,7 @@ void BoneConstraint3D::_update_twist_curve(int p_index) {
 	LocalVector<DisperseJointSetting> &joints = settings[p_index].joints;
 	float unit = (int)joints.size() > 1 ? (1.0f / float((int)joints.size() - 1)) : 0.0f;
 	for (uint32_t i = 0; i < joints.size(); i++) {
-		joints[i].custom_amount = curve->sample(i * unit);
+		joints[i].second.first.first = curve->sample(i * unit);
 	}
 }
 
@@ -65972,12 +65863,12 @@ void BoneConstraint3D::_update_twist_joints(int p_index) {
 
 	for (int i = 0; i < chain_bones.size(); i++) {
 		int b = chain_bones[chain_bones.size() - 1 - i];
-		s.joints[i].joint.bone = b;
-		s.joints[i].joint.name = sk->get_bone_name(b);
+		s.joints[i].first.bone = b;
+		s.joints[i].first.name = sk->get_bone_name(b);
 		if ((uint32_t)i < old_joints.size()) {
-			s.joints[i].custom_amount = old_joints[i].custom_amount;
+			s.joints[i].second.first.first = old_joints[i].second.first.first;
 		} else {
-			s.joints[i].custom_amount = float(i + 1) / float(chain_bones.size());
+			s.joints[i].second.first.first = float(i + 1) / float(chain_bones.size());
 		}
 	}
 
@@ -65988,24 +65879,24 @@ void BoneConstraint3D::_update_twist_joints(int p_index) {
 
 	if (s.disperse_mode == DISPERSE_MODE_EVEN) {
 		for (uint32_t i = 0; i < j_count; i++) {
-			s.joints[i].amount = double(i + 1) / double(j_count + (s.extend_end_bone ? 0 : 1));
+			s.joints[i].second.first.second = double(i + 1) / double(j_count + (s.extend_end_bone ? 0 : 1));
 		}
 	} else if (s.disperse_mode == DISPERSE_MODE_WEIGHTED) {
 		double total_len = 0.0;
 		LocalVector<double> accum;
 		accum.resize(j_count);
 		for (uint32_t i = 0; i < j_count; i++) {
-			double seg = (i + 1 < j_count) ? (double)sk->get_bone_rest(s.joints[i + 1].joint.bone).origin.length() : (double)sk->get_bone_rest(ref_bone).origin.length();
+			double seg = (i + 1 < j_count) ? (double)sk->get_bone_rest(s.joints[i + 1].first.bone).origin.length() : (double)sk->get_bone_rest(ref_bone).origin.length();
 			accum[i] = total_len + seg * s.weight_position;
 			total_len += seg;
 		}
 		for (uint32_t i = 0; i < j_count; i++) {
-			s.joints[i].amount = total_len > CMP_EPSILON ? CLAMP(accum[i] / total_len, 0.0, 1.0) : double(i + 1) / double(j_count);
+			s.joints[i].second.first.second = total_len > CMP_EPSILON ? CLAMP(accum[i] / total_len, 0.0, 1.0) : double(i + 1) / double(j_count);
 		}
 	} else {
 		_update_twist_curve(p_index);
 		for (uint32_t i = 0; i < j_count; i++) {
-			s.joints[i].amount = s.joints[i].custom_amount;
+			s.joints[i].second.first.second = s.joints[i].second.first.first;
 		}
 	}
 }
@@ -66143,28 +66034,28 @@ void BoneConstraint3D::_process_twist_disperser(Skeleton3D *p_skeleton) {
 		double total_twist = get_roll_angle(ref_delta, ref_axis);
 
 		for (uint32_t j = 0; j < s.joints.size(); j++) {
-			int b = s.joints[j].joint.bone;
+			int b = s.joints[j].first.bone;
 			if (b < 0 || b >= p_skeleton->get_bone_count()) {
 				continue;
 			}
-			int next_b = (j + 1 < s.joints.size()) ? s.joints[j + 1].joint.bone : s.reference_bone;
+			int next_b = (j + 1 < s.joints.size()) ? s.joints[j + 1].first.bone : s.reference_bone;
 			Vector3 joint_axis = (next_b != b) ? (mutable_bone_axes ? p_skeleton->get_bone_pose_position(next_b) : p_skeleton->get_bone_rest(next_b).origin) : ref_axis;
 			if (joint_axis.is_zero_approx()) {
 				joint_axis = ref_axis;
 			} else {
 				joint_axis.normalize();
 			}
-			s.joints[j].axis = joint_axis;
+			s.joints[j].second.second = joint_axis;
 
-			double prev_amount = j > 0 ? s.joints[j - 1].amount : 0.0;
-			double delta_twist = total_twist * ((s.disperse_mode == DISPERSE_MODE_CUSTOM ? s.joints[j].custom_amount : s.joints[j].amount) - prev_amount);
+			double prev_amount = j > 0 ? s.joints[j - 1].second.first.second : 0.0;
+			double delta_twist = total_twist * ((s.disperse_mode == DISPERSE_MODE_CUSTOM ? s.joints[j].second.first.first : s.joints[j].second.first.second) - prev_amount);
 			Quaternion swing = get_swing(p_skeleton->get_bone_pose_rotation(b), joint_axis);
 			Quaternion twist_rot(joint_axis, real_t(delta_twist));
 			p_skeleton->set_bone_pose_rotation(b, swing * twist_rot);
 		}
 
 		if (!s.extend_end_bone && s.reference_bone == s.end_bone.bone) {
-			double last_amount = s.disperse_mode == DISPERSE_MODE_CUSTOM ? s.joints[s.joints.size() - 1].custom_amount : s.joints[s.joints.size() - 1].amount;
+			double last_amount = s.disperse_mode == DISPERSE_MODE_CUSTOM ? s.joints[s.joints.size() - 1].second.first.first : s.joints[s.joints.size() - 1].second.first.second;
 			double remaining_twist = total_twist * (1.0 - last_amount);
 			Quaternion end_swing = get_swing(p_skeleton->get_bone_pose_rotation(s.end_bone.bone), ref_axis);
 			p_skeleton->set_bone_pose_rotation(s.end_bone.bone, end_swing * Quaternion(ref_axis, real_t(remaining_twist)));
@@ -68714,33 +68605,33 @@ Vector3 PhysicsBody3D::get_constant_torque() const {
 
 // CharacterMover3D
 
-void PhysicsBody3D::_set_collision_direction(const PS3DT::MotionResult &p_result, CharacterMover3D::FloorFlags &r_state, CharacterMover3D::FloorFlags p_apply_state) {
-	r_state = CharacterMover3D::FloorFlags();
+void PhysicsBody3D::_set_collision_direction(const PS3DT::MotionResult &p_result, uint8_t &r_state, uint8_t p_apply_state) {
+	r_state = 0;
 	if (character.motion_mode == MOTION_MODE_GROUNDED && character.up_direction != Vector3()) {
 		for (int i = p_result.collision_count - 1; i >= 0; i--) {
 			const PS3DT::MotionCollision &col = p_result.collisions[i];
 			real_t floor_angle = Math::acos(col.normal.dot(character.up_direction));
 			if (floor_angle <= character.floor_max_angle + 0.01f) {
-				r_state.floor = true;
-				if (p_apply_state.floor) {
+				r_state |= CharacterMover3D::FLOOR_BIT;
+				if (p_apply_state & CharacterMover3D::FLOOR_BIT) {
 					character.floor_normal = col.normal;
 				}
 			} else if (floor_angle >= (Math::PI - character.floor_max_angle - 0.01f)) {
-				r_state.ceiling = true;
-				if (p_apply_state.ceiling) {
+				r_state |= CharacterMover3D::CEILING_BIT;
+				if (p_apply_state & CharacterMover3D::CEILING_BIT) {
 					character.ceiling_normal = col.normal;
 				}
 			} else {
-				r_state.wall = true;
-				if (p_apply_state.wall) {
+				r_state |= CharacterMover3D::WALL_BIT;
+				if (p_apply_state & CharacterMover3D::WALL_BIT) {
 					character.wall_normal = col.normal;
 				}
 			}
 		}
 	} else {
 		if (p_result.collision_count > 0) {
-			r_state.wall = true;
-			if (p_apply_state.wall) {
+			r_state |= CharacterMover3D::WALL_BIT;
+			if (p_apply_state & CharacterMover3D::WALL_BIT) {
 				character.wall_normal = p_result.collisions[0].normal;
 			}
 		}
@@ -68748,7 +68639,7 @@ void PhysicsBody3D::_set_collision_direction(const PS3DT::MotionResult &p_result
 }
 
 void PhysicsBody3D::apply_floor_snap() {
-	if (character.flags.floor) {
+	if (character.flags & CharacterMover3D::FLOOR_BIT) {
 		return;
 	}
 
@@ -68760,10 +68651,10 @@ void PhysicsBody3D::apply_floor_snap() {
 
 	PS3DT::MotionResult result;
 	if (move_and_collide(parameters, result, true, false)) {
-		CharacterMover3D::FloorFlags result_state;
-		_set_collision_direction(result, result_state, CharacterMover3D::FloorFlags(true, false, false));
+		uint8_t result_state = 0;
+		_set_collision_direction(result, result_state, CharacterMover3D::FLOOR_BIT);
 
-		if (result_state.floor) {
+		if (result_state & CharacterMover3D::FLOOR_BIT) {
 			if (result.travel.length() > character.margin) {
 				result.travel = character.up_direction * character.up_direction.dot(result.travel);
 			} else {
@@ -68776,14 +68667,14 @@ void PhysicsBody3D::apply_floor_snap() {
 }
 
 void PhysicsBody3D::_snap_on_floor(bool p_was_on_floor, bool p_vel_dir_facing_up) {
-	if (character.flags.floor || !p_was_on_floor || p_vel_dir_facing_up) {
+	if ((character.flags & CharacterMover3D::FLOOR_BIT) || !p_was_on_floor || p_vel_dir_facing_up) {
 		return;
 	}
 	apply_floor_snap();
 }
 
 bool PhysicsBody3D::_on_floor_if_snapped(bool p_was_on_floor, bool p_vel_dir_facing_up) {
-	if (character.up_direction == Vector3() || character.flags.floor || !p_was_on_floor || p_vel_dir_facing_up) {
+	if (character.up_direction == Vector3() || (character.flags & CharacterMover3D::FLOOR_BIT) || !p_was_on_floor || p_vel_dir_facing_up) {
 		return false;
 	}
 
@@ -68795,9 +68686,9 @@ bool PhysicsBody3D::_on_floor_if_snapped(bool p_was_on_floor, bool p_vel_dir_fac
 
 	PS3DT::MotionResult result;
 	if (move_and_collide(parameters, result, true, false)) {
-		CharacterMover3D::FloorFlags result_state;
-		_set_collision_direction(result, result_state, CharacterMover3D::FloorFlags(false, false, false));
-		return result_state.floor;
+		uint8_t result_state = 0;
+		_set_collision_direction(result, result_state, 0);
+		return (result_state & CharacterMover3D::FLOOR_BIT) != 0;
 	}
 	return false;
 }
@@ -68811,8 +68702,8 @@ bool PhysicsBody3D::move_and_slide() {
 	Transform3D gt = get_global_transform();
 	character.previous_position = gt.origin;
 
-	bool was_on_floor = character.flags.floor;
-	character.flags = CharacterMover3D::FloorFlags();
+	bool was_on_floor = (character.flags & CharacterMover3D::FLOOR_BIT) != 0;
+	character.flags = 0;
 	character.motion_results.clear();
 	character.last_motion = Vector3();
 
@@ -68828,11 +68719,9 @@ bool PhysicsBody3D::move_and_slide() {
 
 		if (collided) {
 			character.motion_results.push_back(result);
-			CharacterMover3D::FloorFlags step_flags;
+			uint8_t step_flags = 0;
 			_set_collision_direction(result, step_flags);
-			character.flags.floor = character.flags.floor || step_flags.floor;
-			character.flags.wall = character.flags.wall || step_flags.wall;
-			character.flags.ceiling = character.flags.ceiling || step_flags.ceiling;
+			character.flags |= step_flags;
 
 			if (result.remainder.is_zero_approx()) {
 				break;
@@ -69616,14 +69505,14 @@ void CollisionState3D::update_pickable(const Node3D *p_owner) {
 
 int CollisionState3D::add_inline_shape(const Ref<Shape3D> &p_shape, const Transform3D &p_xform, bool p_disabled) {
 	ShapeSlot slot;
-	slot.local_xform = p_xform;
-	slot.shape = p_shape;
-	slot.disabled = p_disabled;
-	slot.owner_id = create_shape_owner();
-	shape_owner_set_transform(slot.owner_id, p_xform);
-	shape_owner_set_disabled(slot.owner_id, p_disabled);
+	slot.first.first = p_xform;
+	slot.first.second = p_shape;
+	slot.second.first = p_disabled;
+	slot.second.second = create_shape_owner();
+	shape_owner_set_transform(slot.second.second, p_xform);
+	shape_owner_set_disabled(slot.second.second, p_disabled);
 	if (p_shape.is_valid()) {
-		shape_owner_add_shape(slot.owner_id, p_shape);
+		shape_owner_add_shape(slot.second.second, p_shape);
 	}
 	int idx = (int)inline_shapes.size();
 	inline_shapes.push_back(slot);
@@ -69633,49 +69522,49 @@ int CollisionState3D::add_inline_shape(const Ref<Shape3D> &p_shape, const Transf
 void CollisionState3D::set_inline_shape(int p_index, const Ref<Shape3D> &p_shape) {
 	ERR_FAIL_INDEX(p_index, (int)inline_shapes.size());
 	ShapeSlot &slot = inline_shapes[p_index];
-	slot.shape = p_shape;
-	shape_owner_clear_shapes(slot.owner_id);
+	slot.first.second = p_shape;
+	shape_owner_clear_shapes(slot.second.second);
 	if (p_shape.is_valid()) {
-		shape_owner_add_shape(slot.owner_id, p_shape);
+		shape_owner_add_shape(slot.second.second, p_shape);
 	}
 }
 
 Ref<Shape3D> CollisionState3D::get_inline_shape(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)inline_shapes.size(), Ref<Shape3D>());
-	return inline_shapes[p_index].shape;
+	return inline_shapes[p_index].first.second;
 }
 
 void CollisionState3D::set_inline_shape_transform(int p_index, const Transform3D &p_xform) {
 	ERR_FAIL_INDEX(p_index, (int)inline_shapes.size());
-	inline_shapes[p_index].local_xform = p_xform;
-	shape_owner_set_transform(inline_shapes[p_index].owner_id, p_xform);
+	inline_shapes[p_index].first.first = p_xform;
+	shape_owner_set_transform(inline_shapes[p_index].second.second, p_xform);
 }
 
 Transform3D CollisionState3D::get_inline_shape_transform(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)inline_shapes.size(), Transform3D());
-	return inline_shapes[p_index].local_xform;
+	return inline_shapes[p_index].first.first;
 }
 
 void CollisionState3D::set_inline_shape_disabled(int p_index, bool p_disabled) {
 	ERR_FAIL_INDEX(p_index, (int)inline_shapes.size());
-	inline_shapes[p_index].disabled = p_disabled;
-	shape_owner_set_disabled(inline_shapes[p_index].owner_id, p_disabled);
+	inline_shapes[p_index].second.first = p_disabled;
+	shape_owner_set_disabled(inline_shapes[p_index].second.second, p_disabled);
 }
 
 bool CollisionState3D::is_inline_shape_disabled(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)inline_shapes.size(), false);
-	return inline_shapes[p_index].disabled;
+	return inline_shapes[p_index].second.first;
 }
 
 void CollisionState3D::remove_inline_shape(int p_index) {
 	ERR_FAIL_INDEX(p_index, (int)inline_shapes.size());
-	remove_shape_owner(inline_shapes[p_index].owner_id);
+	remove_shape_owner(inline_shapes[p_index].second.second);
 	inline_shapes.remove_at(p_index);
 }
 
 void CollisionState3D::clear_inline_shapes() {
 	for (uint32_t i = 0; i < inline_shapes.size(); i++) {
-		remove_shape_owner(inline_shapes[i].owner_id);
+		remove_shape_owner(inline_shapes[i].second.second);
 	}
 	inline_shapes.clear();
 }
@@ -71674,17 +71563,7 @@ public:
 		DISABLE_MODE_KEEP_ACTIVE,
 	};
 
-	struct PinnedPoint
-	{
-		int point_index = -1;
-		NodePath spatial_attachment_path;
-		Node3D* spatial_attachment = nullptr; // Cache
-		Vector3 offset;
-
-		PinnedPoint();
-		PinnedPoint(const PinnedPoint& obj_tocopy);
-		void operator=(const PinnedPoint& obj);
-	};
+	using PinnedPoint = Pair<Pair<int, NodePath>, Pair<Node3D*, Vector3>>;
 
 	RenderInstance3D render_instance;
 
@@ -71811,24 +71690,6 @@ private:
 	int _has_pinned_point(int p_point_index) const;
 };
 
-SoftBody3D::PinnedPoint::PinnedPoint() {}
-
-SoftBody3D::PinnedPoint::PinnedPoint(const PinnedPoint& obj_tocopy)
-{
-	point_index = obj_tocopy.point_index;
-	spatial_attachment_path = obj_tocopy.spatial_attachment_path;
-	spatial_attachment = obj_tocopy.spatial_attachment;
-	offset = obj_tocopy.offset;
-}
-
-void SoftBody3D::PinnedPoint::operator=(const PinnedPoint& obj)
-{
-	point_index = obj.point_index;
-	spatial_attachment_path = obj.spatial_attachment_path;
-	spatial_attachment = obj.spatial_attachment;
-	offset = obj.offset;
-}
-
 void SoftBody3D::_update_pickable()
 {
 	if (!is_inside_tree()) {
@@ -71937,9 +71798,9 @@ void SoftBody3D::_update_physics_server()
 	const int pinned_points_indices_size = pinned_points.size();
 	const PinnedPoint* r = pinned_points.ptr();
 	for (int i = 0; i < pinned_points_indices_size; ++i) {
-		if (r[i].spatial_attachment) {
-			PhysicsServer3D::soft_body_move_point(physics_rid, r[i].point_index,
-				r[i].spatial_attachment->get_global_transform().xform(r[i].offset));
+		if (r[i].second.first) {
+			PhysicsServer3D::soft_body_move_point(physics_rid, r[i].first.first,
+				r[i].second.first->get_global_transform().xform(r[i].second.second));
 		}
 	}
 }
@@ -72036,7 +71897,7 @@ void SoftBody3D::set_pinned_points_indices(Vector<SoftBody3D::PinnedPoint> p_pin
 {
 	pinned_points = p_pinned_points_indices;
 	for (int i = pinned_points.size() - 1; 0 <= i; --i) {
-		pin_point(p_pinned_points_indices[i].point_index, true);
+		pin_point(p_pinned_points_indices[i].first.first, true);
 	}
 }
 
@@ -72239,7 +72100,7 @@ int SoftBody3D::_has_pinned_point(int p_point_index) const
 {
 	const PinnedPoint* r = pinned_points.ptr();
 	for (int i = pinned_points.size() - 1; 0 <= i; --i) {
-		if (p_point_index == r[i].point_index) {
+		if (p_point_index == r[i].first.first) {
 			return i;
 		}
 	}
@@ -78011,13 +77872,7 @@ private:
 	float baked_exposure = 1.0;
 	uint32_t lightprobe_hash = 0;
 
-	struct User
-	{
-		NodePath path;
-		int32_t sub_instance = 0;
-		Rect2 uv_scale;
-		int slice_index = 0;
-	};
+	using User = Pair<Pair<NodePath, int32_t>, Pair<Rect2, int>>;
 
 	Vector<User> users;
 
@@ -78290,12 +78145,7 @@ public:
 void LightmapGIData::add_user(
 	const NodePath& p_path, const Rect2& p_uv_scale, int p_slice_index, int32_t p_sub_instance)
 {
-	User user;
-	user.path = p_path;
-	user.uv_scale = p_uv_scale;
-	user.slice_index = p_slice_index;
-	user.sub_instance = p_sub_instance;
-	users.push_back(user);
+	users.push_back({{p_path, p_sub_instance}, {p_uv_scale, p_slice_index}});
 }
 
 int LightmapGIData::get_user_count() const { return users.size(); }
@@ -78303,25 +78153,25 @@ int LightmapGIData::get_user_count() const { return users.size(); }
 NodePath LightmapGIData::get_user_path(int p_user) const
 {
 	ERR_FAIL_INDEX_V(p_user, users.size(), NodePath());
-	return users[p_user].path;
+	return users[p_user].first.first;
 }
 
 int32_t LightmapGIData::get_user_sub_instance(int p_user) const
 {
 	ERR_FAIL_INDEX_V(p_user, users.size(), -1);
-	return users[p_user].sub_instance;
+	return users[p_user].first.second;
 }
 
 Rect2 LightmapGIData::get_user_lightmap_uv_scale(int p_user) const
 {
 	ERR_FAIL_INDEX_V(p_user, users.size(), Rect2());
-	return users[p_user].uv_scale;
+	return users[p_user].second.first;
 }
 
 int LightmapGIData::get_user_lightmap_slice_index(int p_user) const
 {
 	ERR_FAIL_INDEX_V(p_user, users.size(), -1);
-	return users[p_user].slice_index;
+	return users[p_user].second.second;
 }
 
 void LightmapGIData::clear_users() { users.clear(); }
@@ -82933,11 +82783,12 @@ void SceneReplicationConfig::reset_state()
 
 void SceneReplicationConfig::add_property(const NodePath& p_path, int p_index)
 {
-	ERR_FAIL_COND(properties.find(p_path));
+	ERR_FAIL_COND(_find_prop(p_path));
 	ERR_FAIL_COND(p_path == NodePath());
 
+	const ReplicationProperty prop = {p_path, {true, REPLICATION_MODE_ALWAYS}};
 	if (p_index < 0 || p_index == properties.size()) {
-		properties.push_back(ReplicationProperty(p_path));
+		properties.push_back(prop);
 		dirty = true;
 		return;
 	}
@@ -82950,20 +82801,22 @@ void SceneReplicationConfig::add_property(const NodePath& p_path, int p_index)
 		I = I->next();
 		c++;
 	}
-	properties.insert_before(I, ReplicationProperty(p_path));
+	properties.insert_before(I, prop);
 	dirty = true;
 }
 
 void SceneReplicationConfig::remove_property(const NodePath& p_path)
 {
-	properties.erase(p_path);
+	if (List<ReplicationProperty>::Element* E = _find_prop(p_path)) {
+		properties.erase(E);
+	}
 	dirty = true;
 }
 
 bool SceneReplicationConfig::has_property(const NodePath& p_path) const
 {
 	for (const ReplicationProperty& property : properties) {
-		if (property.name == p_path) {
+		if (property.first == p_path) {
 			return true;
 		}
 	}
@@ -82975,7 +82828,7 @@ int SceneReplicationConfig::property_get_index(const NodePath& p_path) const
 	int i = 0;
 	for (List<ReplicationProperty>::ConstIterator itr = properties.begin(); itr != properties.end();
 		 ++itr, ++i) {
-		if (itr->name == p_path) {
+		if (itr->first == p_path) {
 			return i;
 		}
 	}
@@ -82984,27 +82837,27 @@ int SceneReplicationConfig::property_get_index(const NodePath& p_path) const
 
 bool SceneReplicationConfig::property_get_spawn(const NodePath& p_path)
 {
-	List<ReplicationProperty>::Element* E = properties.find(p_path);
+	List<ReplicationProperty>::Element* E = _find_prop(p_path);
 	ERR_FAIL_COND_V(!E, false);
-	return E->get().spawn;
+	return E->get().second.first;
 }
 
 void SceneReplicationConfig::property_set_spawn(const NodePath& p_path, bool p_enabled)
 {
-	List<ReplicationProperty>::Element* E = properties.find(p_path);
+	List<ReplicationProperty>::Element* E = _find_prop(p_path);
 	ERR_FAIL_COND(!E);
-	if (E->get().spawn == p_enabled) {
+	if (E->get().second.first == p_enabled) {
 		return;
 	}
-	E->get().spawn = p_enabled;
+	E->get().second.first = p_enabled;
 	dirty = true;
 }
 
 bool SceneReplicationConfig::property_get_sync(const NodePath& p_path)
 {
-	List<ReplicationProperty>::Element* E = properties.find(p_path);
+	List<ReplicationProperty>::Element* E = _find_prop(p_path);
 	ERR_FAIL_COND_V(!E, false);
-	return E->get().mode == REPLICATION_MODE_ALWAYS;
+	return E->get().second.second == REPLICATION_MODE_ALWAYS;
 }
 
 void SceneReplicationConfig::property_set_sync(const NodePath& p_path, bool p_enabled)
@@ -83019,9 +82872,9 @@ void SceneReplicationConfig::property_set_sync(const NodePath& p_path, bool p_en
 
 bool SceneReplicationConfig::property_get_watch(const NodePath& p_path)
 {
-	List<ReplicationProperty>::Element* E = properties.find(p_path);
+	List<ReplicationProperty>::Element* E = _find_prop(p_path);
 	ERR_FAIL_COND_V(!E, false);
-	return E->get().mode == REPLICATION_MODE_ON_CHANGE;
+	return E->get().second.second == REPLICATION_MODE_ON_CHANGE;
 }
 
 void SceneReplicationConfig::property_set_watch(const NodePath& p_path, bool p_enabled)
@@ -83037,20 +82890,20 @@ void SceneReplicationConfig::property_set_watch(const NodePath& p_path, bool p_e
 SceneReplicationConfig::ReplicationMode SceneReplicationConfig::property_get_replication_mode(
 	const NodePath& p_path)
 {
-	List<ReplicationProperty>::Element* E = properties.find(p_path);
+	List<ReplicationProperty>::Element* E = _find_prop(p_path);
 	ERR_FAIL_COND_V(!E, REPLICATION_MODE_NEVER);
-	return E->get().mode;
+	return E->get().second.second;
 }
 
 void SceneReplicationConfig::property_set_replication_mode(
 	const NodePath& p_path, ReplicationMode p_mode)
 {
-	List<ReplicationProperty>::Element* E = properties.find(p_path);
+	List<ReplicationProperty>::Element* E = _find_prop(p_path);
 	ERR_FAIL_COND(!E);
-	if (E->get().mode == p_mode) {
+	if (E->get().second.second == p_mode) {
 		return;
 	}
-	E->get().mode = p_mode;
+	E->get().second.second = p_mode;
 	dirty = true;
 }
 
@@ -83064,15 +82917,15 @@ void SceneReplicationConfig::_update()
 	spawn_props.clear();
 	watch_props.clear();
 	for (const ReplicationProperty& prop : properties) {
-		if (prop.spawn) {
-			spawn_props.push_back(prop.name);
+		if (prop.second.first) {
+			spawn_props.push_back(prop.first);
 		}
-		switch (prop.mode) {
+		switch (prop.second.second) {
 		case REPLICATION_MODE_ALWAYS:
-			sync_props.push_back(prop.name);
+			sync_props.push_back(prop.first);
 			break;
 		case REPLICATION_MODE_ON_CHANGE:
-			watch_props.push_back(prop.name);
+			watch_props.push_back(prop.first);
 			break;
 		default:
 			break;

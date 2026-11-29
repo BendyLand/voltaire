@@ -1396,24 +1396,9 @@ struct InputEvent
 		bool pen_inverted = false;
 	};
 
-	struct JoypadButtonData
-	{
-		JoyButton button_index = (JoyButton)0;
-		float pressure = 0.0f;
-	};
-
-	struct JoypadMotionData
-	{
-		JoyAxis axis = (JoyAxis)0;
-		float axis_value = 0.0f;
-	};
-
-	struct TouchData
-	{
-		int index = 0;
-		Vector2 position;
-		bool double_tap = false;
-	};
+	using JoypadButtonData = Pair<JoyButton, float>;
+	using JoypadMotionData = Pair<JoyAxis, float>;
+	using TouchData = Pair<Pair<int, Vector2>, bool>;
 
 	struct ScreenDragData
 	{
@@ -1428,12 +1413,7 @@ struct InputEvent
 		bool pen_inverted = false;
 	};
 
-	struct GestureData
-	{
-		Vector2 position;
-		Vector2 delta;
-		real_t factor = 1.0;
-	};
+	using GestureData = Pair<Pair<Vector2, Vector2>, real_t>;
 
 	struct MIDIData
 	{
@@ -2818,18 +2798,7 @@ private:
 		// Use `hash(func, text)` to generate the unique `Elem::key` in this bucket.
 		uint32_t func;
 
-		struct Elem
-		{
-			// Unique key for the text.
-			uint32_t key;
-
-			// Used to index into `strings`.
-			uint32_t str_offset;
-
-			// The string is not compressed if `comp_size` equals `uncomp_size`.
-			uint32_t comp_size;
-			uint32_t uncomp_size;
-		};
+		using Elem = std::array<uint32_t, 4>;
 
 		Elem elem[1];
 	};
@@ -3164,21 +3133,15 @@ public:
 
 class FuzzyTokenMatch;
 
-struct FuzzySearchToken
-{
-	int idx = -1;
-	String string;
-
-	bool try_exact_match(FuzzyTokenMatch& p_match, const String& p_target, int p_offset) const;
-	bool try_fuzzy_match(
-		FuzzyTokenMatch& p_match, const String& p_target, int p_offset, int p_miss_budget) const;
-};
+using FuzzySearchToken = Pair<int, String>;
 
 class FuzzyTokenMatch
 {
-	friend struct FuzzySearchToken;
 	friend class FuzzySearchMatch;
 	friend class FuzzySearch;
+
+	static bool try_exact_match(const FuzzySearchToken& p_tok, FuzzyTokenMatch& p_match, const String& p_target, int p_offset);
+	static bool try_fuzzy_match(const FuzzySearchToken& p_tok, FuzzyTokenMatch& p_match, const String& p_target, int p_offset, int p_miss_budget);
 
 	int matched_length = 0;
 	int token_length = 0;

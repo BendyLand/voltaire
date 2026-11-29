@@ -11574,21 +11574,20 @@ Error GLManagerLegacy_MacOS::create_context(GLWindow &win) {
 	NSOpenGLPixelFormat *pixel_format = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
 	ERR_FAIL_NULL_V(pixel_format, ERR_CANT_CREATE);
 
-	win.context = [[NSOpenGLContext alloc] initWithFormat:pixel_format shareContext:shared_context];
-	ERR_FAIL_NULL_V(win.context, ERR_CANT_CREATE);
+	win.second = [[NSOpenGLContext alloc] initWithFormat:pixel_format shareContext:shared_context];
+	ERR_FAIL_NULL_V(win.second, ERR_CANT_CREATE);
 	if (shared_context == nullptr) {
-		shared_context = win.context;
+		shared_context = win.second;
 	}
 
-	[win.context setView:win.window_view];
-	[win.context makeCurrentContext];
+	[win.second setView:win.first];
+	[win.second makeCurrentContext];
 
 	return OK;
 }
 
 Error GLManagerLegacy_MacOS::window_create(DisplayServerEnums::WindowID p_window_id, id p_view, int p_width, int p_height) {
-	GLWindow win;
-	win.window_view = p_view;
+	GLWindow win = {p_view, nullptr};
 
 	if (create_context(win) != OK) {
 		return FAILED;
@@ -11610,15 +11609,15 @@ void GLManagerLegacy_MacOS::window_resize(DisplayServerEnums::WindowID p_window_
 	GLint dim[2];
 	dim[0] = p_width;
 	dim[1] = p_height;
-	CGLSetParameter((CGLContextObj)[win.context CGLContextObj], kCGLCPSurfaceBackingSize, &dim[0]);
-	CGLEnable((CGLContextObj)[win.context CGLContextObj], kCGLCESurfaceBackingSize);
+	CGLSetParameter((CGLContextObj)[win.second CGLContextObj], kCGLCPSurfaceBackingSize, &dim[0]);
+	CGLEnable((CGLContextObj)[win.second CGLContextObj], kCGLCESurfaceBackingSize);
 	if (OS::is_hidpi_allowed()) {
-		[win.window_view setWantsBestResolutionOpenGLSurface:YES];
+		[win.first setWantsBestResolutionOpenGLSurface:YES];
 	} else {
-		[win.window_view setWantsBestResolutionOpenGLSurface:NO];
+		[win.first setWantsBestResolutionOpenGLSurface:NO];
 	}
 
-	[win.context update];
+	[win.second update];
 }
 
 void GLManagerLegacy_MacOS::window_destroy(DisplayServerEnums::WindowID p_window_id) {
@@ -11651,14 +11650,14 @@ void GLManagerLegacy_MacOS::window_make_current(DisplayServerEnums::WindowID p_w
 	}
 
 	GLWindow &win = windows[p_window_id];
-	[win.context makeCurrentContext];
+	[win.second makeCurrentContext];
 
 	current_window = p_window_id;
 }
 
 void GLManagerLegacy_MacOS::swap_buffers() {
 	GLWindow &win = windows[current_window];
-	[win.context flushBuffer];
+	[win.second flushBuffer];
 }
 
 void GLManagerLegacy_MacOS::window_set_per_pixel_transparency_enabled(DisplayServerEnums::WindowID p_window_id, bool p_enabled) {
@@ -11669,12 +11668,12 @@ void GLManagerLegacy_MacOS::window_set_per_pixel_transparency_enabled(DisplaySer
 	GLWindow &win = windows[p_window_id];
 	if (p_enabled) {
 		GLint opacity = 0;
-		[win.context setValues:&opacity forParameter:NSOpenGLContextParameterSurfaceOpacity];
+		[win.second setValues:&opacity forParameter:NSOpenGLContextParameterSurfaceOpacity];
 	} else {
 		GLint opacity = 1;
-		[win.context setValues:&opacity forParameter:NSOpenGLContextParameterSurfaceOpacity];
+		[win.second setValues:&opacity forParameter:NSOpenGLContextParameterSurfaceOpacity];
 	}
-	[win.context update];
+	[win.second update];
 }
 
 Error GLManagerLegacy_MacOS::initialize() {
@@ -11704,7 +11703,7 @@ NSOpenGLContext *GLManagerLegacy_MacOS::get_context(DisplayServerEnums::WindowID
 	}
 
 	GLWindow &win = windows[p_window_id];
-	return win.context;
+	return win.second;
 }
 
 GLManagerLegacy_MacOS::GLManagerLegacy_MacOS() {
@@ -12961,15 +12960,15 @@ void GLManagerEmbedded::window_resize(DisplayServerEnums::WindowID p_window_id, 
 			(NSString *)kIOSurfaceBytesPerElement : @(4),
 			(NSString *)kIOSurfacePixelFormat : @(kCVPixelFormatType_32BGRA),
 		};
-		fb.surface = IOSurfaceCreate((__bridge CFDictionaryRef)surfaceProps);
-		if (fb.surface == nullptr) {
+		fb.first = IOSurfaceCreate((__bridge CFDictionaryRef)surfaceProps);
+		if (fb.first == nullptr) {
 			ERR_PRINT(vformat("Failed to create IOSurface: width=%d, height=%d", p_width, p_height));
 			win.destroy_framebuffers();
 			return;
 		}
 
-		glGenTextures(1, &fb.tex);
-		glBindTexture(GL_TEXTURE_RECTANGLE, fb.tex);
+		glGenTextures(1, &fb.second.first);
+		glBindTexture(GL_TEXTURE_RECTANGLE, fb.second.first);
 
 		glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -12983,7 +12982,7 @@ void GLManagerEmbedded::window_resize(DisplayServerEnums::WindowID p_window_id, 
 				p_height,
 				GL_BGRA,
 				GL_UNSIGNED_INT_8_8_8_8_REV,
-				fb.surface,
+				fb.first,
 				0);
 		if (err != kCGLNoError) {
 			String err_string = String(CGLErrorString(err));
@@ -12992,9 +12991,9 @@ void GLManagerEmbedded::window_resize(DisplayServerEnums::WindowID p_window_id, 
 			return;
 		}
 
-		glGenFramebuffers(1, &fb.fbo);
-		glBindFramebuffer(GL_FRAMEBUFFER, fb.fbo);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_RECTANGLE, fb.tex, 0);
+		glGenFramebuffers(1, &fb.second.second);
+		glBindFramebuffer(GL_FRAMEBUFFER, fb.second.second);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_RECTANGLE, fb.second.first, 0);
 
 		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
 			ERR_PRINT("Unable to create framebuffer from IOSurface texture.");
@@ -13006,7 +13005,7 @@ void GLManagerEmbedded::window_resize(DisplayServerEnums::WindowID p_window_id, 
 		glBindTexture(GL_TEXTURE_RECTANGLE, 0);
 	}
 	win.current_fb = 0;
-	GLES3::TextureStorage::system_fbo = win.framebuffers[win.current_fb].fbo;
+	GLES3::TextureStorage::system_fbo = win.framebuffers[win.current_fb].second.second;
 	win.is_valid = true;
 }
 
@@ -13015,19 +13014,19 @@ void GLManagerEmbedded::GLWindow::destroy_framebuffers() {
 	GLES3::TextureStorage::system_fbo = 0;
 
 	for (FrameBuffer &fb : framebuffers) {
-		if (fb.fbo) {
-			glDeleteFramebuffers(1, &fb.fbo);
-			fb.fbo = 0;
+		if (fb.second.second) {
+			glDeleteFramebuffers(1, &fb.second.second);
+			fb.second.second = 0;
 		}
 
-		if (fb.tex) {
-			glDeleteTextures(1, &fb.tex);
-			fb.tex = 0;
+		if (fb.second.first) {
+			glDeleteTextures(1, &fb.second.first);
+			fb.second.first = 0;
 		}
 
-		if (fb.surface) {
-			IOSurfaceRef old_surface = fb.surface;
-			fb.surface = nullptr;
+		if (fb.first) {
+			IOSurfaceRef old_surface = fb.first;
+			fb.first = nullptr;
 			CFRelease(old_surface);
 		}
 	}
@@ -13101,10 +13100,10 @@ void GLManagerEmbedded::swap_buffers() {
 
 	[CATransaction begin];
 	[CATransaction setDisableActions:YES];
-	win.layer.contents = (__bridge id)win.framebuffers[win.current_fb].surface;
+	win.layer.contents = (__bridge id)win.framebuffers[win.current_fb].first;
 	[CATransaction commit];
 	win.current_fb = (win.current_fb + 1) % BUFFER_COUNT;
-	GLES3::TextureStorage::system_fbo = win.framebuffers[win.current_fb].fbo;
+	GLES3::TextureStorage::system_fbo = win.framebuffers[win.current_fb].second.second;
 }
 
 Error GLManagerEmbedded::initialize() {

@@ -421,13 +421,13 @@ void __stdcall TTSDriver::speech_event_callback(WPARAM wParam, LPARAM lParam) {
 		uint32_t stream_num = (uint32_t)event.ulStreamNum;
 		if (self->ids.has(stream_num)) {
 			if (event.eEventId == SPEI_START_INPUT_STREAM) {
-				DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, self->ids[stream_num].id);
+				DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, self->ids[stream_num].second.second);
 			} else if (event.eEventId == SPEI_END_INPUT_STREAM) {
-				DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_ENDED, self->ids[stream_num].id);
+				DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_ENDED, self->ids[stream_num].second.second);
 				self->ids.erase(stream_num);
 				self->update_requested = true;
 			} else if (event.eEventId == SPEI_WORD_BOUNDARY) {
-				const Char16String &str = self->ids[stream_num].string;
+				const Char16String &str = self->ids[stream_num].first;
 				int pos = 0;
 				for (int i = 0; i < MIN(event.lParam, str.length()); i++) {
 					char16_t c = str[i];
@@ -436,7 +436,7 @@ void __stdcall TTSDriver::speech_event_callback(WPARAM wParam, LPARAM lParam) {
 					}
 					pos++;
 				}
-				DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_BOUNDARY, self->ids[stream_num].id, pos - self->ids[stream_num].offset);
+				DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_BOUNDARY, self->ids[stream_num].second.second, pos - self->ids[stream_num].second.first);
 			}
 		}
 	}
@@ -613,13 +613,13 @@ void TTSDriver::process_events() {
 		}
 
 		UTData ut;
-		ut.string = text.utf16();
-		ut.offset = pitch_tag.length();
-		ut.id = message.id;
+		ut.first = text.utf16();
+		ut.second.first = pitch_tag.length();
+		ut.second.second = message.id;
 
 		synth->SetVolume(message.volume);
 		synth->SetRate(10.f * std::log10(message.rate) / std::log10(3.f));
-		synth->Speak((LPCWSTR)ut.string.get_data(), flags, &stream_number);
+		synth->Speak((LPCWSTR)ut.first.get_data(), flags, &stream_number);
 
 		ids[(uint32_t)stream_number] = ut;
 		queue.pop_front();
@@ -800,7 +800,7 @@ void TTSDriver::stop() {
 	synth->GetStatus(&status, nullptr);
 	uint32_t current_stream = (uint32_t)status.ulCurrentStream;
 	if (ids.has(current_stream)) {
-		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, ids[current_stream].id);
+		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, ids[current_stream].second.second);
 		ids.erase(current_stream);
 	}
 	for (TTSUtterance &message : queue) {
