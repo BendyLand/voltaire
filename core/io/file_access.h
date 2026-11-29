@@ -75,50 +75,6 @@ Error decode_delta(Span<uint8_t> p_old_data, Span<uint8_t> p_delta, Vector<uint8
 
 // --- End core/io/delta_encoding.h ---
 
-// --- Folded from core/io/packed_data_container.h ---
-#include "core/io/ip.h"
-
-class PackedDataContainer : public Resource
-{
-	friend class PackedDataContainerRef;
-
-	enum : uint32_t
-	{
-		TYPE_DICT = 0xFFFFFFFF,
-		TYPE_ARRAY = 0xFFFFFFFE,
-	};
-
-
-	Vector<uint8_t> data;
-	int datalen = 0;
-
-
-	uint32_t _type_at_ofs(uint32_t p_ofs) const;
-	int _size(uint32_t p_ofs) const;
-
-protected:
-	void _set_data(const Vector<uint8_t>& p_data);
-	Vector<uint8_t> _get_data() const;
-
-public:
-	int size() const;
-};
-
-class PackedDataContainerRef : public RefCounted
-{
-	friend class PackedDataContainer;
-	uint32_t offset = 0;
-	Ref<PackedDataContainer> from;
-
-protected:
-
-public:
-	int size() const;
-};
-
-
-
-// --- End core/io/packed_data_container.h ---
 
 // --- Folded from core/io/pck_packer.h ---
 #include "core/io/ip.h"

@@ -635,7 +635,7 @@ Error OS_Windows::open_dynamic_library(const String &p_path, void *&p_library_ha
 
 	// Here we want a copy to be loaded.
 	// This is so the original file isn't locked and can be updated by a compiler.
-	if (p_data != nullptr && p_data->generate_temp_files) {
+	if (p_data != nullptr && p_data->second.first) {
 		// Copy the file to the same directory as the original with a prefix in the name.
 		// This is so relative path to dependencies are satisfied.
 		load_path = path.get_base_dir().path_join("~" + path.get_file());
@@ -663,13 +663,13 @@ Error OS_Windows::open_dynamic_library(const String &p_path, void *&p_library_ha
 
 	String dll_path = fix_path(load_path);
 	String dll_dir = fix_path(ProjectSettings::globalize_path(load_path.get_base_dir()));
-	if (p_data != nullptr && p_data->also_set_library_path) {
+	if (p_data != nullptr && p_data->first.first) {
 		cookie = AddDllDirectory((LPCWSTR)(dll_dir.utf16().get_data()));
 	}
 
-	p_library_handle = (void *)LoadLibraryExW((LPCWSTR)(dll_path.utf16().get_data()), nullptr, (p_data != nullptr && p_data->also_set_library_path) ? LOAD_LIBRARY_SEARCH_DEFAULT_DIRS : 0);
+	p_library_handle = (void *)LoadLibraryExW((LPCWSTR)(dll_path.utf16().get_data()), nullptr, (p_data != nullptr && p_data->first.first) ? LOAD_LIBRARY_SEARCH_DEFAULT_DIRS : 0);
 	if (!p_library_handle) {
-		if (p_data != nullptr && p_data->generate_temp_files) {
+		if (p_data != nullptr && p_data->second.first) {
 			DirAccess::remove_absolute(load_path);
 		}
 
@@ -702,11 +702,11 @@ Error OS_Windows::open_dynamic_library(const String &p_path, void *&p_library_ha
 		RemoveDllDirectory(cookie);
 	}
 
-	if (p_data != nullptr && p_data->r_resolved_path != nullptr) {
-		*p_data->r_resolved_path = path;
+	if (p_data != nullptr && p_data->first.second != nullptr) {
+		*p_data->first.second = path;
 	}
 
-	if (p_data != nullptr && p_data->generate_temp_files) {
+	if (p_data != nullptr && p_data->second.first) {
 		// Save the copied path so it can be deleted later.
 		temp_libraries[p_library_handle] = load_path;
 	}
@@ -6874,24 +6874,20 @@ void DisplayServerWindows::enable_for_stealing_focus(ProcessID pid) {
 	AllowSetForegroundWindow(pid);
 }
 
-struct WindowEnumData {
-	DWORD process_id;
-	HWND parent_hWnd;
-	HWND hWnd;
-};
+using WindowEnumData = Pair<DWORD, Pair<HWND, HWND>>;
 
 static BOOL CALLBACK _enum_proc_find_window_from_process_id_callback(HWND hWnd, LPARAM lParam) {
 	WindowEnumData &ed = *(WindowEnumData *)lParam;
 	DWORD process_id = 0x0;
 
 	GetWindowThreadProcessId(hWnd, &process_id);
-	if (ed.process_id == process_id) {
-		if (GetParent(hWnd) != ed.parent_hWnd) {
+	if (ed.first == process_id) {
+		if (GetParent(hWnd) != ed.second.first) {
 			return TRUE;
 		}
 
 		// Found it.
-		ed.hWnd = hWnd;
+		ed.second.second = hWnd;
 		SetLastError(ERROR_SUCCESS);
 		return FALSE;
 	}
@@ -6901,18 +6897,18 @@ static BOOL CALLBACK _enum_proc_find_window_from_process_id_callback(HWND hWnd, 
 
 HWND DisplayServerWindows::_find_window_from_process_id(ProcessID p_pid, HWND p_current_hwnd) {
 	DWORD pid = p_pid;
-	WindowEnumData ed = { pid, p_current_hwnd, nullptr };
+	WindowEnumData ed(pid, Pair<HWND, HWND>(p_current_hwnd, nullptr));
 
 	// First, check our own child, maybe it's already embedded.
 	if (!EnumChildWindows(p_current_hwnd, _enum_proc_find_window_from_process_id_callback, (LPARAM)&ed) && (GetLastError() == ERROR_SUCCESS)) {
-		if (ed.hWnd) {
-			return ed.hWnd;
+		if (ed.second.second) {
+			return ed.second.second;
 		}
 	}
 
 	// Then check all the opened windows on the computer.
 	if (!EnumWindows(_enum_proc_find_window_from_process_id_callback, (LPARAM)&ed) && (GetLastError() == ERROR_SUCCESS)) {
-		return ed.hWnd;
+		return ed.second.second;
 	}
 
 	return nullptr;
@@ -7064,9 +7060,9 @@ Error DisplayServerWindows::embed_process(DisplayServerEnums::WindowID p_window,
 		const DWORD style = GetWindowLongPtr(handle_to_embed, GWL_STYLE);
 
 		ep = memnew(EmbeddedProcessData);
-		ep->window_handle = handle_to_embed;
-		ep->parent_window_handle = wd.hWnd;
-		ep->is_visible = (style & WS_VISIBLE) == WS_VISIBLE;
+		ep->first.first = handle_to_embed;
+		ep->first.second = wd.hWnd;
+		ep->second = (style & WS_VISIBLE) == WS_VISIBLE;
 
 		embedded_processes.insert(p_pid, ep);
 	}
@@ -7081,20 +7077,20 @@ Error DisplayServerWindows::embed_process(DisplayServerEnums::WindowID p_window,
 	const Rect2i adjusted_rect = Rect2i(p_rect.position + _get_screens_origin(), p_rect.size);
 
 	// Use HWND_BOTTOM to prevent reordering of the embedded window over another popup.
-	SetWindowPos(ep->window_handle, HWND_BOTTOM, adjusted_rect.position.x, adjusted_rect.position.y, adjusted_rect.size.x, adjusted_rect.size.y, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+	SetWindowPos(ep->first.first, HWND_BOTTOM, adjusted_rect.position.x, adjusted_rect.position.y, adjusted_rect.size.x, adjusted_rect.size.y, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
 
-	if (ep->is_visible != p_visible) {
+	if (ep->second != p_visible) {
 		if (p_visible) {
-			ShowWindow(ep->window_handle, SW_SHOWNA);
+			ShowWindow(ep->first.first, SW_SHOWNA);
 		} else {
-			ShowWindow(ep->window_handle, SW_HIDE);
+			ShowWindow(ep->first.first, SW_HIDE);
 		}
-		ep->is_visible = p_visible;
+		ep->second = p_visible;
 	}
 
 	if (p_grab_focus) {
-		SetForegroundWindow(ep->window_handle);
-		SetFocus(ep->window_handle);
+		SetForegroundWindow(ep->first.first);
+		SetFocus(ep->first.first);
 	}
 
 	return OK;
@@ -7110,7 +7106,7 @@ Error DisplayServerWindows::request_close_embedded_process(ProcessID p_pid) {
 	EmbeddedProcessData *ep = embedded_processes.get(p_pid);
 
 	// Send a close message to gracefully close the process.
-	PostMessage(ep->window_handle, WM_CLOSE, 0, 0);
+	PostMessage(ep->first.first, WM_CLOSE, 0, 0);
 
 	return OK;
 }
@@ -7147,7 +7143,7 @@ Error DisplayServerWindows::remove_embedded_process(ProcessID p_pid) {
 			0,
 			1,
 			1,
-			ep->parent_window_handle,
+			ep->first.second,
 			nullptr,
 			GetModuleHandle(nullptr),
 			nullptr);
@@ -7157,7 +7153,7 @@ Error DisplayServerWindows::remove_embedded_process(ProcessID p_pid) {
 	DestroyWindow(hWnd);
 	UnregisterClassW(L"Engine temp window", GetModuleHandle(nullptr));
 
-	SetForegroundWindow(ep->parent_window_handle);
+	SetForegroundWindow(ep->first.second);
 
 	embedded_processes.erase(p_pid);
 	memdelete(ep);
@@ -7255,12 +7251,7 @@ Error DisplayServerWindows::dialog_show(String p_title, String p_description, Ve
 	return result;
 }
 
-struct Win32InputTextDialogInit {
-	const char16_t *title;
-	const char16_t *description;
-	const char16_t *partial;
-	const Callable &callback;
-};
+using Win32InputTextDialogInit = Pair<Pair<const char16_t *, const char16_t *>, Pair<const char16_t *, const Callable *>>;
 
 static int scale_with_dpi(int p_pos, int p_dpi) {
 	return IsProcessDPIAware() ? (p_pos * p_dpi / 96) : p_pos;
@@ -7268,16 +7259,16 @@ static int scale_with_dpi(int p_pos, int p_dpi) {
 
 static INT_PTR input_text_dialog_init(HWND hWnd, UINT code, WPARAM wParam, LPARAM lParam) {
 	Win32InputTextDialogInit init = *(Win32InputTextDialogInit *)lParam;
-	SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)&init.callback); // Set dialog callback.
+	SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)init.second.second); // Set dialog callback.
 
-	SetWindowTextW(hWnd, (LPCWSTR)init.title);
+	SetWindowTextW(hWnd, (LPCWSTR)init.first.first);
 
 	const int dpi = DisplayServer::screen_get_dpi();
 
 	const int margin = scale_with_dpi(7, dpi);
 	const SIZE dlg_size = { scale_with_dpi(300, dpi), scale_with_dpi(50, dpi) };
 
-	int str_len = lstrlenW((LPCWSTR)init.description);
+	int str_len = lstrlenW((LPCWSTR)init.first.second);
 	SIZE str_size = { dlg_size.cx, 0 };
 	if (str_len > 0) {
 		HDC hdc = GetDC(nullptr);
@@ -7286,7 +7277,7 @@ static INT_PTR input_text_dialog_init(HWND hWnd, UINT code, WPARAM wParam, LPARA
 
 		// `+ margin` adds some space between the static text and the edit field.
 		// Don't scale this with DPI because DPI is already handled by DrawText.
-		str_size.cy = DrawTextW(hdc, (LPCWSTR)init.description, str_len, &trect, DT_LEFT | DT_WORDBREAK | DT_CALCRECT) + margin;
+		str_size.cy = DrawTextW(hdc, (LPCWSTR)init.first.second, str_len, &trect, DT_LEFT | DT_WORDBREAK | DT_CALCRECT) + margin;
 
 		ReleaseDC(nullptr, hdc);
 	}
@@ -7309,11 +7300,11 @@ static INT_PTR input_text_dialog_init(HWND hWnd, UINT code, WPARAM wParam, LPARA
 
 	HWND description = GetDlgItem(hWnd, 3);
 	MoveWindow(description, margin, margin, dlg_size.cx, str_size.cy, true);
-	SetWindowTextW(description, (LPCWSTR)init.description);
+	SetWindowTextW(description, (LPCWSTR)init.first.second);
 
 	HWND text_edit = GetDlgItem(hWnd, 2);
 	MoveWindow(text_edit, margin, str_size.cy + margin, dlg_size.cx, scale_with_dpi(20, dpi), true);
-	SetWindowTextW(text_edit, (LPCWSTR)init.partial);
+	SetWindowTextW(text_edit, (LPCWSTR)init.second.first);
 
 	return TRUE;
 }
@@ -7460,9 +7451,7 @@ Error DisplayServerWindows::dialog_input_text(String p_title, String p_descripti
 	Char16String description16 = p_description.utf16();
 	Char16String partial16 = p_partial.utf16();
 
-	Win32InputTextDialogInit init = {
-		title16.get_data(), description16.get_data(), partial16.get_data(), p_callback
-	};
+	Win32InputTextDialogInit init(Pair<const char16_t *, const char16_t *>(title16.get_data(), description16.get_data()), Pair<const char16_t *, const Callable *>(partial16.get_data(), &p_callback));
 
 	// No modal dialogs for specific windows? Assume main window here.
 	INT_PTR ret = DialogBoxIndirectParamW(hInstance, (LPDLGTEMPLATEW)data_template, nullptr, (DLGPROC)input_text_dialog_proc, (LPARAM)(&init));
@@ -8023,8 +8012,8 @@ DisplayServerEnums::IndicatorID DisplayServerWindows::create_status_indicator(co
 
 		// Create temporary bitmap buffer.
 		int icon_len = 40 + h * w * 4;
-		idat.icon_buffer.resize(icon_len);
-		BYTE *icon_bmp = idat.icon_buffer.ptrw();
+		idat.second.first.resize(icon_len);
+		BYTE *icon_bmp = idat.second.first.ptrw();
 
 		encode_uint32(40, &icon_bmp[0]);
 		encode_uint32(w, &icon_bmp[4]);
@@ -8052,10 +8041,10 @@ DisplayServerEnums::IndicatorID DisplayServerWindows::create_status_indicator(co
 			}
 		}
 
-		idat.icon = CreateIconFromResourceEx(icon_bmp, icon_len, TRUE, 0x00030000, 0, 0, LR_DEFAULTSIZE);
+		idat.second.second = CreateIconFromResourceEx(icon_bmp, icon_len, TRUE, 0x00030000, 0, 0, LR_DEFAULTSIZE);
 	}
 
-	idat.callback = p_callback;
+	idat.first.second = p_callback;
 
 	NOTIFYICONDATAW ndat;
 	ZeroMemory(&ndat, sizeof(NOTIFYICONDATAW));
@@ -8064,7 +8053,7 @@ DisplayServerEnums::IndicatorID DisplayServerWindows::create_status_indicator(co
 	ndat.uID = indicator_id_counter;
 	ndat.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
 	ndat.uCallbackMessage = WM_INDICATOR_CALLBACK_MESSAGE;
-	ndat.hIcon = idat.icon;
+	ndat.hIcon = idat.second.second;
 	memcpy(ndat.szTip, p_tooltip.utf16().get_data(), MIN(p_tooltip.utf16().length(), 127) * sizeof(WCHAR));
 	ndat.uVersion = NOTIFYICON_VERSION;
 
@@ -8082,10 +8071,10 @@ void DisplayServerWindows::status_indicator_set_icon(DisplayServerEnums::Indicat
 
 	IndicatorData &idat = indicators[p_id];
 
-	if (idat.icon) {
-		DestroyIcon(idat.icon);
-		idat.icon_buffer.clear();
-		idat.icon = nullptr;
+	if (idat.second.second) {
+		DestroyIcon(idat.second.second);
+		idat.second.first.clear();
+		idat.second.second = nullptr;
 	}
 
 	if (p_icon.is_valid() && p_icon->get_width() > 0 && p_icon->get_height() > 0 && p_icon->get_image().is_valid()) {
@@ -8101,8 +8090,8 @@ void DisplayServerWindows::status_indicator_set_icon(DisplayServerEnums::Indicat
 
 		// Create temporary bitmap buffer.
 		int icon_len = 40 + h * w * 4;
-		idat.icon_buffer.resize(icon_len);
-		BYTE *icon_bmp = idat.icon_buffer.ptrw();
+		idat.second.first.resize(icon_len);
+		BYTE *icon_bmp = idat.second.first.ptrw();
 
 		encode_uint32(40, &icon_bmp[0]);
 		encode_uint32(w, &icon_bmp[4]);
@@ -8130,7 +8119,7 @@ void DisplayServerWindows::status_indicator_set_icon(DisplayServerEnums::Indicat
 			}
 		}
 
-		idat.icon = CreateIconFromResourceEx(icon_bmp, icon_len, TRUE, 0x00030000, 0, 0, LR_DEFAULTSIZE);
+		idat.second.second = CreateIconFromResourceEx(icon_bmp, icon_len, TRUE, 0x00030000, 0, 0, LR_DEFAULTSIZE);
 	}
 
 	NOTIFYICONDATAW ndat;
@@ -8139,7 +8128,7 @@ void DisplayServerWindows::status_indicator_set_icon(DisplayServerEnums::Indicat
 	ndat.hWnd = windows[DisplayServerEnums::MAIN_WINDOW_ID].hWnd;
 	ndat.uID = p_id;
 	ndat.uFlags = NIF_ICON;
-	ndat.hIcon = idat.icon;
+	ndat.hIcon = idat.second.second;
 	ndat.uVersion = NOTIFYICON_VERSION;
 
 	Shell_NotifyIconW(NIM_MODIFY, &ndat);
@@ -8163,13 +8152,13 @@ void DisplayServerWindows::status_indicator_set_tooltip(DisplayServerEnums::Indi
 void DisplayServerWindows::status_indicator_set_menu(DisplayServerEnums::IndicatorID p_id, const RID &p_menu_rid) {
 	ERR_FAIL_COND(!indicators.has(p_id));
 
-	indicators[p_id].menu_rid = p_menu_rid;
+	indicators[p_id].first.first = p_menu_rid;
 }
 
 void DisplayServerWindows::status_indicator_set_callback(DisplayServerEnums::IndicatorID p_id, const Callable &p_callback) {
 	ERR_FAIL_COND(!indicators.has(p_id));
 
-	indicators[p_id].callback = p_callback;
+	indicators[p_id].first.second = p_callback;
 }
 
 Rect2 DisplayServerWindows::status_indicator_get_rect(DisplayServerEnums::IndicatorID p_id) const {
@@ -8200,10 +8189,10 @@ void DisplayServerWindows::delete_status_indicator(DisplayServerEnums::Indicator
 	ERR_FAIL_COND(!indicators.has(p_id));
 
 	IndicatorData &idat = indicators[p_id];
-	if (idat.icon) {
-		DestroyIcon(idat.icon);
-		idat.icon_buffer.clear();
-		idat.icon = nullptr;
+	if (idat.second.second) {
+		DestroyIcon(idat.second.second);
+		idat.second.first.clear();
+		idat.second.second = nullptr;
 	}
 
 	NOTIFYICONDATAW ndat;
@@ -9059,7 +9048,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 					mb = MouseButton::MB_XBUTTON1;
 				}
 				if (indicators.has(iid)) {
-					if (lParam == WM_RBUTTONDOWN && indicators[iid].menu_rid.is_valid() && native_menu->has_menu(indicators[iid].menu_rid)) {
+					if (lParam == WM_RBUTTONDOWN && indicators[iid].first.first.is_valid() && native_menu->has_menu(indicators[iid].first.first)) {
 						NOTIFYICONIDENTIFIER nid;
 						ZeroMemory(&nid, sizeof(NOTIFYICONIDENTIFIER));
 						nid.cbSize = sizeof(NOTIFYICONIDENTIFIER);
@@ -9069,17 +9058,17 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 
 						RECT rect;
 						if (Shell_NotifyIconGetRect(&nid, &rect) == S_OK) {
-							native_menu->popup(indicators[iid].menu_rid, Vector2i((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
+							native_menu->popup(indicators[iid].first.first, Vector2i((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2));
 						}
-					} else if (indicators[iid].callback.is_valid()) {
+					} else if (indicators[iid].first.second.is_valid()) {
 						Variant v_button = mb;
 						Variant v_pos = mouse_get_position();
 						const Variant *v_args[2] = { &v_button, &v_pos };
 						Variant ret;
 						Callable::CallError ce;
-						indicators[iid].callback.callp((const Variant **)&v_args, 2, ret, ce);
+						indicators[iid].first.second.callp((const Variant **)&v_args, 2, ret, ce);
 						if (ce.error != Callable::CallError::CALL_OK) {
-							ERR_PRINT(vformat("Failed to execute status indicator callback: %s.", Variant::get_callable_error_text(indicators[iid].callback, v_args, 2, ce)));
+							ERR_PRINT(vformat("Failed to execute status indicator callback: %s.", Variant::get_callable_error_text(indicators[iid].first.second, v_args, 2, ce)));
 						}
 					}
 				}
@@ -11817,10 +11806,10 @@ DisplayServerWindows::~DisplayServerWindows() {
 		ndat.uID = E->key;
 		ndat.uVersion = NOTIFYICON_VERSION;
 
-		if (E->value.icon) {
-			DestroyIcon(E->value.icon);
-			E->value.icon_buffer.clear();
-			E->value.icon = nullptr;
+		if (E->value.second.second) {
+			DestroyIcon(E->value.second.second);
+			E->value.second.first.clear();
+			E->value.second.second = nullptr;
 		}
 
 		Shell_NotifyIconW(NIM_DELETE, &ndat);

@@ -312,8 +312,8 @@ Error OS_Web::open_dynamic_library(const String &p_path, void *&p_library_handle
 	p_library_handle = dlopen(path.utf8().get_data(), RTLD_NOW);
 	ERR_FAIL_NULL_V_MSG(p_library_handle, ERR_CANT_OPEN, vformat("Can't open dynamic library: %s. Error: %s.", p_path, dlerror()));
 
-	if (p_data != nullptr && p_data->r_resolved_path != nullptr) {
-		*p_data->r_resolved_path = path;
+	if (p_data != nullptr && p_data->first.second != nullptr) {
+		*p_data->first.second = path;
 	}
 
 	return OK;

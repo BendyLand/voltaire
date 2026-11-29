@@ -399,8 +399,8 @@ Error OS_MacOS::open_dynamic_library(const String &p_path, void *&p_library_hand
 	p_library_handle = dlopen(path.utf8().get_data(), RTLD_NOW);
 	ERR_FAIL_NULL_V_MSG(p_library_handle, ERR_CANT_OPEN, vformat("Can't open dynamic library: %s. Error: %s.", p_path, dlerror()));
 
-	if (p_data != nullptr && p_data->r_resolved_path != nullptr) {
-		*p_data->r_resolved_path = path;
+	if (p_data != nullptr && p_data->first.second != nullptr) {
+		*p_data->first.second = path;
 	}
 
 	return OK;
@@ -5494,7 +5494,7 @@ void DisplayServerMacOS::update_screen_parameters() {
 
 #ifdef TOOLS_ENABLED
 	for (KeyValue<ProcessID, EmbeddedProcessData> &E : embedded_processes) {
-		E.value.process->display_state_changed();
+		E.value.first.first->display_state_changed();
 	}
 #endif
 }
@@ -5691,8 +5691,8 @@ void DisplayServerMacOS::_window_update_display_id(WindowData *p_wd) {
 #ifdef TOOLS_ENABLED
 	// Notify any embedded processes of the new display ID, so that they can potentially update their vsync.
 	for (KeyValue<ProcessID, EmbeddedProcessData> &E : embedded_processes) {
-		if (E.value.wd == p_wd) {
-			E.value.process->display_state_changed();
+		if (E.value.first.second == p_wd) {
+			E.value.first.first->display_state_changed();
 		}
 	}
 #endif
@@ -5716,15 +5716,15 @@ Error DisplayServerMacOS::embed_process_update(DisplayServerEnums::WindowID p_wi
 	if (ed == nil) {
 		ed = &embedded_processes.insert(p_pid, EmbeddedProcessData())->value;
 
-		ed->process = p_process;
-		ed->wd = wd;
+		ed->first.first = p_process;
+		ed->first.second = wd;
 
 		CALayerHost *host = [CALayerHost new];
 		uint32_t p_context_id = p_process->get_context_id();
 		host.contextId = static_cast<CAContextID>(p_context_id);
 		host.contentsScale = scale;
 		host.contentsGravity = kCAGravityCenter;
-		ed->layer_host = host;
+		ed->second = host;
 		[wd->window_view.layer addSublayer:host];
 	}
 
@@ -5735,8 +5735,8 @@ Error DisplayServerMacOS::embed_process_update(DisplayServerEnums::WindowID p_wi
 	CGFloat height = wd->window_view.frame.size.height;
 	CGFloat x = rect.origin.x;
 	CGFloat y = (height - rect.origin.y);
-	ed->layer_host.position = CGPointMake(x, y);
-	ed->layer_host.hidden = !p_process->is_visible_in_tree();
+	ed->second.position = CGPointMake(x, y);
+	ed->second.hidden = !p_process->is_visible_in_tree();
 
 	[CATransaction commit];
 
@@ -5752,7 +5752,7 @@ Error DisplayServerMacOS::remove_embedded_process(ProcessID p_pid) {
 
 	EmbeddedProcessData *ed;
 	GET_OR_FAIL_V(ed, embedded_processes, p_pid, ERR_DOES_NOT_EXIST);
-	[ed->layer_host removeFromSuperlayer];
+	[ed->second removeFromSuperlayer];
 	embedded_processes.erase(p_pid);
 
 	return OK;
@@ -12687,7 +12687,7 @@ void EmbeddedDebugger::initialize(DisplayServerMacOSEmbedded* p_ds)
 #ifdef DEBUG_ENABLED
 	if (EngineDebugger::is_active() && !data) {
 		data = memnew(Data);
-		data->ds = p_ds;
+		data->first = p_ds;
 		_init_parse_message_handlers();
 		EngineDebugger::register_message_capture(
 			"embed", EngineDebugger::Capture(nullptr, EmbeddedDebugger::parse_message));
@@ -12708,13 +12708,13 @@ void EmbeddedDebugger::deinitialize()
 #ifdef DEBUG_ENABLED
 void EmbeddedDebugger::_init_parse_message_handlers()
 {
-	data->parse_message_handlers["window_size"] = &EmbeddedDebugger::_msg_window_size;
-	data->parse_message_handlers["mouse_set_mode"] = &EmbeddedDebugger::_msg_mouse_set_mode;
-	data->parse_message_handlers["event"] = &EmbeddedDebugger::_msg_event;
-	data->parse_message_handlers["win_event"] = &EmbeddedDebugger::_msg_win_event;
-	data->parse_message_handlers["notification"] = &EmbeddedDebugger::_msg_notification;
-	data->parse_message_handlers["ime_update"] = &EmbeddedDebugger::_msg_ime_update;
-	data->parse_message_handlers["ds_state"] = &EmbeddedDebugger::_msg_ds_state;
+	data->second["window_size"] = &EmbeddedDebugger::_msg_window_size;
+	data->second["mouse_set_mode"] = &EmbeddedDebugger::_msg_mouse_set_mode;
+	data->second["event"] = &EmbeddedDebugger::_msg_event;
+	data->second["win_event"] = &EmbeddedDebugger::_msg_win_event;
+	data->second["notification"] = &EmbeddedDebugger::_msg_notification;
+	data->second["ime_update"] = &EmbeddedDebugger::_msg_ime_update;
+	data->second["ds_state"] = &EmbeddedDebugger::_msg_ds_state;
 }
 
 Error EmbeddedDebugger::_msg_window_size(const Array& p_args)
@@ -12723,7 +12723,7 @@ Error EmbeddedDebugger::_msg_window_size(const Array& p_args)
 	ERR_FAIL_COND_V_MSG(p_args.size() != 1, ERR_INVALID_PARAMETER,
 		"Invalid number of arguments for 'window_size' message.");
 	Size2i size = p_args[0];
-	data->ds->_window_set_size(size);
+	data->first->_window_set_size(size);
 	return OK;
 }
 
@@ -12733,7 +12733,7 @@ Error EmbeddedDebugger::_msg_mouse_set_mode(const Array& p_args)
 	ERR_FAIL_COND_V_MSG(p_args.size() != 1, ERR_INVALID_PARAMETER,
 		"Invalid number of arguments for 'mouse_set_mode' message.");
 	DisplayServerEnums::MouseMode mode = p_args[0];
-	data->ds->mouse_set_mode(mode);
+	data->first->mouse_set_mode(mode);
 	return OK;
 }
 
@@ -12753,7 +12753,7 @@ Error EmbeddedDebugger::_msg_event(const Array& p_args)
 
 	// Events arrive in points (normalized by the editor). Scale to the
 	// game's pixel coordinate space.
-	float scale = data->ds->screen_get_max_scale();
+	float scale = data->first->screen_get_max_scale();
 
 	{
 		Ref<InputEventMouse> e = event;
@@ -12797,7 +12797,7 @@ Error EmbeddedDebugger::_msg_win_event(const Array& p_args)
 	ERR_FAIL_COND_V_MSG(p_args.size() != 1, ERR_INVALID_PARAMETER,
 		"Invalid number of arguments for 'win_event' message.");
 	DisplayServerEnums::WindowEvent win_event = p_args[0];
-	data->ds->send_window_event_by_id(win_event, DisplayServerEnums::MAIN_WINDOW_ID);
+	data->first->send_window_event_by_id(win_event, DisplayServerEnums::MAIN_WINDOW_ID);
 	if (win_event == DisplayServerEnums::WindowEvent::WINDOW_EVENT_MOUSE_EXIT) {
 		Input::release_pressed_events();
 	}
@@ -12811,7 +12811,7 @@ Error EmbeddedDebugger::_msg_ime_update(const Array& p_args)
 		"Invalid number of arguments for 'ime_update' message.");
 	String ime_text = p_args[0];
 	Vector2i ime_selection = p_args[1];
-	data->ds->update_im_text(ime_selection, ime_text);
+	data->first->update_im_text(ime_selection, ime_text);
 	return OK;
 }
 
@@ -12834,7 +12834,7 @@ Error EmbeddedDebugger::_msg_ds_state(const Array& p_args)
 	PackedByteArray buf = p_args[0];
 	DisplayServerMacOSEmbeddedState state;
 	state.deserialize(buf);
-	data->ds->set_state(state);
+	data->first->set_state(state);
 	return OK;
 }
 
@@ -12844,7 +12844,7 @@ Error EmbeddedDebugger::parse_message(
 	r_captured = true;
 	ERR_FAIL_NULL_V(data, ERR_UNCONFIGURED);
 
-	ParseMessageFunc* fn_ptr = data->parse_message_handlers.getptr(p_msg);
+	ParseMessageFunc* fn_ptr = data->second.getptr(p_msg);
 	if (fn_ptr) {
 		return (*fn_ptr)(p_args);
 	}

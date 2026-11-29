@@ -7008,11 +7008,7 @@ struct CaretInfo
 
 namespace TextServerManager
 {
-struct Data
-{
-	Ref<TextServer> primary_interface;
-	Vector<Ref<TextServer>> interfaces;
-};
+using Data = Pair<Ref<TextServer>, Vector<Ref<TextServer>>>;
 
 inline Data* data = nullptr;
 
@@ -7028,7 +7024,7 @@ Ref<TextServer> find_interface(const String& p_name);
 
 _FORCE_INLINE_ Ref<TextServer> get_primary_interface()
 {
-	return data ? data->primary_interface : Ref<TextServer>();
+	return data ? data->first : Ref<TextServer>();
 }
 
 void set_primary_interface(const Ref<TextServer>& p_primary_interface);
@@ -9612,12 +9608,7 @@ public:
         SUBGROUP_QUAD_BIT = 128,
     };
 
-    struct DriverWorkarounds
-    {
-        bool avoid_compute_after_draw = false;
-        bool dont_print_on_render_pipeline_creation_failure = false;
-        bool disable_ubershaders = false;
-    };
+    using DriverWorkarounds = std::array<bool, 3>;
 
     /**********************************/
     /**** FORMAT UTILITIES & DATA  ****/
@@ -10117,20 +10108,8 @@ public:
 		TEXTURE_ASPECT_STENCIL_BIT = (1 << TEXTURE_ASPECT_STENCIL),
 	};
 
-	struct TextureSubresource
-	{
-		TextureAspect aspect = TEXTURE_ASPECT_COLOR;
-		uint32_t layer = 0;
-		uint32_t mipmap = 0;
-	};
-
-	struct TextureSubresourceLayers
-	{
-		uint32_t aspect = 0;
-		uint32_t mipmap = 0;
-		uint32_t base_layer = 0;
-		uint32_t layer_count = 0;
-	};
+	using TextureSubresource = Pair<TextureAspect, Pair<uint32_t, uint32_t>>;
+	using TextureSubresourceLayers = std::array<uint32_t, 4>;
 
 	struct TextureSubresourceRange
 	{
@@ -10359,12 +10338,7 @@ public:
 		VectorView<TextureID> p_attachments, uint32_t p_width, uint32_t p_height) = 0;
 	virtual void framebuffer_free(FramebufferID p_framebuffer) = 0;
 
-	struct ImmutableSampler
-	{
-		RDC::UniformType type = RDC::UNIFORM_TYPE_MAX;
-		uint32_t binding = 0xffffffff; // Binding index as specified in shader.
-		LocalVector<ID> ids;
-	};
+	using ImmutableSampler = Pair<Pair<RDC::UniformType, uint32_t>, LocalVector<ID>>;
 
 	// Creates a Pipeline State Object (PSO) out of the shader and all the input data it needs.
 	// Immutable samplers can be embedded when creating the pipeline layout on the condition they
@@ -10422,9 +10396,9 @@ public:
 
 	struct TextureCopyRegion
 	{
-		TextureSubresourceLayers src_subresources;
+		TextureSubresourceLayers src_subresources = {};
 		Vector3i src_offset;
-		TextureSubresourceLayers dst_subresources;
+		TextureSubresourceLayers dst_subresources = {};
 		Vector3i dst_offset;
 		Vector3i size;
 	};
@@ -10757,7 +10731,7 @@ public:
 
 	virtual bool is_composite_alpha_supported(CommandQueueID p_queue) const { return false; }
 
-	virtual RDC::DriverWorkarounds get_driver_workarounds() const { return RDC::DriverWorkarounds(); }
+	virtual RDC::DriverWorkarounds get_driver_workarounds() const { return RDC::DriverWorkarounds{}; }
 
 	virtual ~RenderingDeviceDriver();
 };
@@ -11449,16 +11423,7 @@ public:
 		void* render_pass_creation_user_data = nullptr;
 	};
 
-	struct CommandBufferPool
-	{
-		// Provided by RenderingDevice.
-		RDD::CommandPoolID pool;
-
-		// Created internally by RenderingDeviceGraph.
-		LocalVector<RDD::CommandBufferID> buffers;
-		LocalVector<RDD::SemaphoreID> semaphores;
-		uint32_t buffers_used = 0;
-	};
+	using CommandBufferPool = Pair<Pair<RDD::CommandPoolID, uint32_t>, Pair<LocalVector<RDD::CommandBufferID>, LocalVector<RDD::SemaphoreID>>>;
 
 
 	enum AttachmentOperation
@@ -11530,13 +11495,7 @@ private:
 
 	using RecordedCommandListNode = Pair<int32_t, int32_t>;
 
-	struct RecordedSliceListNode
-	{
-		int32_t command_index = -1;
-		int32_t next_list_index = -1;
-		Rect2i subresources;
-		bool partial_coverage = false;
-	};
+	using RecordedSliceListNode = Pair<Pair<int32_t, int32_t>, Pair<Rect2i, bool>>;
 
 	uint32_t barrier_group_src_stages = 0;
 	uint32_t barrier_group_dst_stages = 0;
@@ -11574,7 +11533,7 @@ private:
 	using Frame = Pair<TightLocalVector<SecondaryCommandBuffer>, uint32_t>;
 
 	RDD* driver = nullptr;
-	RDC::DriverWorkarounds driver_workarounds;
+	RDC::DriverWorkarounds driver_workarounds = {};
 	RenderPassCreationFunction render_pass_creation_function = nullptr;
 	int64_t tracking_frame = 0;
 	LocalVector<uint8_t> command_data;
@@ -11914,12 +11873,7 @@ public:
 		MEMORY_TOTAL
 	};
 
-	struct CallbackResource
-	{
-		RID rid;
-		CallbackResourceType type = CALLBACK_RESOURCE_TYPE_TEXTURE;
-		CallbackResourceUsage usage = CALLBACK_RESOURCE_USAGE_NONE;
-	};
+	using CallbackResource = Pair<RID, Pair<CallbackResourceType, CallbackResourceUsage>>;
 
 	struct TextureView
 	{
@@ -12382,15 +12336,7 @@ private:
 
 	struct Texture
 	{
-		struct SharedFallback
-		{
-			uint32_t revision = 1;
-			RDD::TextureID texture;
-			RDG::ResourceTracker* texture_tracker = nullptr;
-			RDD::BufferID buffer;
-			RDG::ResourceTracker* buffer_tracker = nullptr;
-			bool raw_reinterpretation = false;
-		};
+		using SharedFallback = Pair<Pair<Pair<uint32_t, bool>, Pair<RDD::TextureID, RDG::ResourceTracker*>>, Pair<RDD::BufferID, RDG::ResourceTracker*>>;
 
 		RDD::TextureID driver_id;
 		RDC::TextureType type = RDC::TEXTURE_TYPE_MAX;
@@ -12601,13 +12547,7 @@ private:
 		VectorView<RDD::AttachmentLoadOp> p_load_ops,
 		VectorView<RDD::AttachmentStoreOp> p_store_ops, void* p_user_data);
 
-	struct FramebufferFormat
-	{
-		const RBMap<FramebufferFormatKey, FramebufferFormatID>::Element* E;
-		RDD::RenderPassID render_pass;
-		Vector<RDC::TextureSamples> pass_samples;
-		uint32_t view_count = 1;
-	};
+	using FramebufferFormat = Pair<Pair<const RBMap<FramebufferFormatKey, FramebufferFormatID>::Element*, RDD::RenderPassID>, Pair<Vector<RDC::TextureSamples>, uint32_t>>;
 
 	struct Framebuffer
 	{
@@ -12663,12 +12603,7 @@ private:
 	};
 
 
-	struct VertexDescriptionCache
-	{
-		Vector<RDC::VertexAttribute> vertex_formats;
-		RDC::VertexAttributeBindingsMap bindings;
-		RDD::VertexFormatID driver_id;
-	};
+	using VertexDescriptionCache = Pair<Pair<Vector<RDC::VertexAttribute>, RDC::VertexAttributeBindingsMap>, RDD::VertexFormatID>;
 
 	struct VertexArray
 	{
@@ -12800,21 +12735,16 @@ private:
 
 	static uint32_t _get_swap_chain_desired_count();
 
-	struct ListSetState
-	{
-		uint32_t pipeline_expected_format = 0;
-		uint32_t uniform_set_format = 0;
-		RDD::UniformSetID uniform_set_driver_id;
-		RID uniform_set;
-		bool bound = false;
-	};
-
 	struct CommandListState
 	{
 		Rect2i viewport;
 		bool active = false;
 
-		ListSetState st_sets[MAX_UNIFORM_SETS];
+		uint32_t st_set_pipeline_expected_format[MAX_UNIFORM_SETS] = {};
+		uint32_t st_set_uniform_set_format[MAX_UNIFORM_SETS] = {};
+		RDD::UniformSetID st_set_uniform_set_driver_id[MAX_UNIFORM_SETS] = {};
+		RID st_set_uniform_set[MAX_UNIFORM_SETS] = {};
+		bool st_set_bound[MAX_UNIFORM_SETS] = {};
 		uint32_t st_set_count = 0;
 		RID st_pipeline;
 		RID st_pipeline_shader;
@@ -14674,12 +14604,7 @@ public:
 
 	virtual void voxel_gi_set_quality(RSE::VoxelGIQuality);
 
-	struct RenderShadowData
-	{
-		RID light;
-		int pass = 0;
-		PagedArray<RenderGeometryInstance*> instances;
-	};
+	using RenderShadowData = Pair<Pair<RID, int>, PagedArray<RenderGeometryInstance*>>;
 
 	using RenderSDFGIData = Pair<int, PagedArray<RenderGeometryInstance*>>;
 
@@ -16847,12 +16772,7 @@ struct RendererParticlesCollisionT
 	Dependency dependency;
 };
 
-struct RendererParticlesCollisionInstance
-{
-	RID collision;
-	Transform3D transform;
-	bool active = false;
-};
+using RendererParticlesCollisionInstance = Pair<Pair<RID, Transform3D>, bool>;
 
 using RendererVisibilityNotifier = Pair<AABB, Dependency>;
 
@@ -19180,13 +19100,7 @@ public:
 			int get_layer() const { return stacking >> 32; }
 		};
 
-		struct CanvasData
-		{
-			void* canvas = nullptr;
-			Transform2D transform;
-			int layer = 0;
-			int sublayer = 0;
-		};
+		using CanvasData = Pair<Pair<void*, Transform2D>, Pair<int, int>>;
 
 		Transform2D global_transform;
 		HashMap<RID, CanvasData> canvas_map;
@@ -27051,12 +26965,7 @@ public:
 		};
 	};
 
-	struct ExpressionInfo
-	{
-		Vector<Expression>* expression = nullptr;
-		TokenType tt_break = TK_EMPTY;
-		bool is_last_expr = false;
-	};
+	using ExpressionInfo = Pair<Vector<Expression>*, Pair<TokenType, bool>>;
 
 
 	enum CompletionType
@@ -27140,14 +27049,7 @@ public:
 		}
 	};
 
-	struct StageFunctionInfo
-	{
-		using Argument = Pair<String, DataType>;
-
-		Vector<Argument> arguments;
-		DataType return_type = TYPE_VOID;
-		String skip_function;
-	};
+	using StageFunctionInfo = Pair<Vector<Pair<String, DataType>>, Pair<DataType, String>>;
 
 	using ModeInfo = Pair<String, Vector<String>>;
 
@@ -31818,34 +31720,9 @@ private:
 		Tokenizer(const String& p_code);
 	};
 
-	class CommentRemover
-	{
-	private:
-		LocalVector<char32_t> stripped;
-		String code;
-		int index;
-		int line;
-		int comment_line_open;
-		int comments_open;
-		int strings_open;
 
-	public:
-		String get_error() const;
-		int get_error_line() const;
-		char32_t peek() const;
 
-		bool advance(char32_t p_what);
-		String strip();
-
-		CommentRemover(const String& p_code);
-	};
-
-	struct Define
-	{
-		Vector<String> arguments;
-		String body;
-		bool is_builtin = false;
-	};
+	using Define = Pair<Pair<Vector<String>, String>, bool>;
 
 	struct Branch
 	{
@@ -37055,12 +36932,7 @@ public:
 		Dependency dependency;
 	};
 
-	struct FogVolumeInstance
-	{
-		RID volume;
-		Transform3D transform;
-		bool active = false;
-	};
+	using FogVolumeInstance = Pair<Pair<RID, Transform3D>, bool>;
 
 	/* Volumetric Fog */
 	enum ShaderGroup
@@ -37254,28 +37126,28 @@ public:
 	{
 		Fog::FogVolumeInstance* fvi = fog_volume_instance_owner.get_or_null(p_fog_volume_instance);
 		ERR_FAIL_NULL(fvi);
-		fvi->transform = p_transform;
+		fvi->first.second = p_transform;
 	}
 
 	static void fog_volume_instance_set_active(RID p_fog_volume_instance, bool p_active)
 	{
 		Fog::FogVolumeInstance* fvi = fog_volume_instance_owner.get_or_null(p_fog_volume_instance);
 		ERR_FAIL_NULL(fvi);
-		fvi->active = p_active;
+		fvi->second = p_active;
 	}
 
 	static RID fog_volume_instance_get_volume(RID p_fog_volume_instance)
 	{
 		Fog::FogVolumeInstance* fvi = fog_volume_instance_owner.get_or_null(p_fog_volume_instance);
 		ERR_FAIL_NULL_V(fvi, RID());
-		return fvi->volume;
+		return fvi->first.first;
 	}
 
 	static Vector3 fog_volume_instance_get_position(RID p_fog_volume_instance)
 	{
 		Fog::FogVolumeInstance* fvi = fog_volume_instance_owner.get_or_null(p_fog_volume_instance);
 		ERR_FAIL_NULL_V(fvi, Vector3());
-		return fvi->transform.get_origin();
+		return fvi->first.second.get_origin();
 	}
 
 	/* Volumetric FOG API */
@@ -38084,12 +37956,7 @@ namespace SSEffects
 	/* Screen Space Reflection */
 	void ssr_set_half_size(bool p_half_size);
 
-	struct SSRRenderBuffers
-	{
-		Size2i size;
-		uint32_t mipmaps = 1;
-		bool half_size = false;
-	};
+	using SSRRenderBuffers = Pair<Size2i, Pair<uint32_t, bool>>;
 
 	void ssr_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
 		SSRRenderBuffers& p_ssr_buffers, const RDC::DataFormat p_color_format);
@@ -42166,7 +42033,7 @@ public:
 		Transform3D ss_effects_data_ssr_last_frame_transform;
 		RendererRD::SSEffects::SSRenderBuffers ss_effects_data_ssil;
 		RendererRD::SSEffects::SSRenderBuffers ss_effects_data_ssao;
-		RendererRD::SSEffects::SSRRenderBuffers ss_effects_data_ssr;
+		RendererRD::SSEffects::SSRRenderBuffers ss_effects_data_ssr = {Size2i(), {1, false}};
 
 		enum DepthFrameBufferType
 		{
@@ -47931,12 +47798,7 @@ namespace GLES3
 namespace Effects
 {
 
-	struct GlowLevel
-	{
-		Size2i size;
-		GLuint color = 0;
-		GLuint fbo = 0;
-	};
+	using GlowLevel = Pair<Size2i, Pair<GLuint, GLuint>>;
 	struct Data
 	{
 		CopyShaderGLES3 copy_shader;
@@ -48164,12 +48026,7 @@ public:
 	GLuint color_type = GL_UNSIGNED_BYTE;
 	uint32_t color_format_size = 4;
 
-	struct FBDEF
-	{
-		GLuint color = 0;
-		GLuint depth = 0;
-		GLuint fbo = 0;
-	};
+	using FBDEF = std::array<GLuint, 3>;
 
 	RSE::ViewportMSAA rt_msaa3d_mode = RSE::VIEWPORT_MSAA_DISABLED;
 	bool rt_msaa3d_needs_resolve = false;
@@ -48180,9 +48037,9 @@ public:
 	bool rt_msaa3d_check_fbo_cache = false;
 	Vector<FBDEF> rt_msaa3d_cached_fbos;
 
-	FBDEF internal3d; // buffers used to either render 3D (scaled/post) or to resolve MSAA into
+	FBDEF internal3d = {}; // buffers used to either render 3D (scaled/post) or to resolve MSAA into
 
-	FBDEF backbuffer3d; // our back buffer
+	FBDEF backbuffer3d = {}; // our back buffer
 
 	GLES3::Effects::GlowLevel rt_glow_levels[4];
 
@@ -48253,26 +48110,26 @@ public:
 	GLuint get_internal_fbo()
 	{
 		_check_render_buffers();
-		return internal3d.fbo;
+		return internal3d[2];
 	}
 
 	GLuint get_internal_color()
 	{
 		_check_render_buffers();
-		return internal3d.color;
+		return internal3d[0];
 	}
 
 	GLuint get_internal_depth()
 	{
 		_check_render_buffers();
-		return internal3d.depth;
+		return internal3d[1];
 	}
 
-	GLuint get_backbuffer_fbo() const { return backbuffer3d.fbo; }
+	GLuint get_backbuffer_fbo() const { return backbuffer3d[2]; }
 
-	GLuint get_backbuffer() const { return backbuffer3d.color; }
+	GLuint get_backbuffer() const { return backbuffer3d[0]; }
 
-	GLuint get_backbuffer_depth() const { return backbuffer3d.depth; }
+	GLuint get_backbuffer_depth() const { return backbuffer3d[1]; }
 
 	const GLES3::Effects::GlowLevel* get_glow_buffers() const { return &rt_glow_levels[0]; }
 
@@ -53804,11 +53661,7 @@ private:
 	/**** FENCES ****/
 	/****************/
 
-	struct FenceInfo {
-		Microsoft::WRL::ComPtr<ID3D12Fence> d3d_fence = nullptr;
-		HANDLE event_handle = nullptr;
-		UINT64 fence_value = 0;
-	};
+	using FenceInfo = Pair<Microsoft::WRL::ComPtr<ID3D12Fence>, Pair<HANDLE, UINT64>>;
 
 public:
 	virtual FenceID fence_create() override;
@@ -53845,13 +53698,7 @@ public:
 
 private:
 	// ----- POOL -----
-	struct CommandPoolInfo {
-		CommandQueueFamilyID queue_family;
-		CommandBufferType buffer_type = COMMAND_BUFFER_TYPE_PRIMARY;
-		// Since there are no command pools in D3D12, we need to track the command buffers created by this pool
-		// so that we can free them when the pool is freed.
-		SelfList<CommandBufferInfo>::List command_buffers;
-	};
+	using CommandPoolInfo = Pair<Pair<CommandQueueFamilyID, CommandBufferType>, SelfList<CommandBufferInfo>::List>;
 
 public:
 	virtual CommandPoolID command_pool_create(CommandQueueFamilyID p_cmd_queue_family, CommandBufferType p_cmd_buffer_type) override final;
@@ -54075,12 +53922,7 @@ private:
 
 		TightLocalVector<DynamicBuffer> dynamic_buffers;
 
-		struct StateRequirement {
-			ResourceInfo *resource = nullptr;
-			bool is_buffer = false;
-			D3D12_RESOURCE_STATES states = {};
-			uint64_t shader_uniform_idx_mask = 0;
-		};
+		using StateRequirement = Pair<Pair<ResourceInfo *, bool>, Pair<D3D12_RESOURCE_STATES, uint64_t>>;
 
 		TightLocalVector<StateRequirement> resource_states;
 	};
@@ -54119,12 +53961,7 @@ public:
 	/**** PIPELINE ****/
 	/******************/
 
-	struct PipelineInfo {
-		Microsoft::WRL::ComPtr<ID3D12PipelineState> pso;
-		const ShaderInfo *shader_info = nullptr;
-		const VertexFormatInfo *vf_info = nullptr;
-		DynParams dyn_params;
-	};
+	using PipelineInfo = Pair<Pair<Microsoft::WRL::ComPtr<ID3D12PipelineState>, const ShaderInfo *>, Pair<const VertexFormatInfo *, DynParams>>;
 
 	virtual void pipeline_free(PipelineID p_pipeline) override final;
 
@@ -54240,11 +54077,7 @@ public:
 	// ----- TIMESTAMP -----
 
 private:
-	struct TimestampQueryPoolInfo {
-		Microsoft::WRL::ComPtr<ID3D12QueryHeap> query_heap;
-		uint32_t query_count = 0;
-		Microsoft::WRL::ComPtr<D3D12MA::Allocation> results_buffer_allocation;
-	};
+	using TimestampQueryPoolInfo = Pair<Pair<Microsoft::WRL::ComPtr<ID3D12QueryHeap>, uint32_t>, Microsoft::WRL::ComPtr<D3D12MA::Allocation>>;
 
 public:
 	// Basic.
@@ -59795,11 +59628,7 @@ private:
 	Error _file_dialog_with_options_show(const String &p_title, const String &p_current_directory, const String &p_root, const String &p_filename, bool p_show_hidden, DisplayServerEnums::FileDialogMode p_mode, const Vector<String> &p_filters, const TypedArray<Dictionary> &p_options, const Callable &p_callback, bool p_options_in_cb, DisplayServerEnums::WindowID p_window_id);
 
 #ifdef TOOLS_ENABLED
-	struct EmbeddedProcessData {
-		EmbeddedProcessMacOS *process = nullptr;
-		WindowData *wd = nullptr;
-		CALayer *layer_host = nil;
-	};
+	using EmbeddedProcessData = Pair<Pair<EmbeddedProcessMacOS *, WindowData *>, CALayer *>;
 	HashMap<ProcessID, EmbeddedProcessData> embedded_processes;
 #endif
 	void _window_update_display_id(WindowData *p_wd);
@@ -60443,11 +60272,7 @@ namespace EmbeddedDebugger
 #ifdef DEBUG_ENABLED
 	typedef Error (*ParseMessageFunc)(const Array& p_args);
 
-	struct Data
-	{
-		DisplayServerMacOSEmbedded* ds = nullptr;
-		HashMap<String, ParseMessageFunc> parse_message_handlers;
-	};
+	using Data = Pair<DisplayServerMacOSEmbedded*, HashMap<String, ParseMessageFunc>>;
 
 	inline Data* data = nullptr;
 
@@ -67029,12 +66854,7 @@ class DisplayServerWindows : public DisplayServerDriver {
 
 	WNDPROC user_proc = nullptr;
 
-	struct IndicatorData {
-		RID menu_rid;
-		Callable callback;
-		Vector<BYTE> icon_buffer;
-		HICON icon = nullptr;
-	};
+	using IndicatorData = Pair<Pair<RID, Callable>, Pair<Vector<BYTE>, HICON>>;
 
 	DisplayServerEnums::IndicatorID indicator_id_counter = 0;
 	HashMap<DisplayServerEnums::IndicatorID, IndicatorData> indicators;
@@ -67143,11 +66963,7 @@ class DisplayServerWindows : public DisplayServerDriver {
 	String _get_keyboard_layout_display_name(const String &p_klid) const;
 	String _get_klid(HKL p_hkl) const;
 
-	struct EmbeddedProcessData {
-		HWND window_handle = nullptr;
-		HWND parent_window_handle = nullptr;
-		bool is_visible = false;
-	};
+	using EmbeddedProcessData = Pair<Pair<HWND, HWND>, bool>;
 	HashMap<ProcessID, EmbeddedProcessData *> embedded_processes;
 
 	HWND _find_window_from_process_id(ProcessID p_pid, HWND p_current_hwnd);
@@ -67853,11 +67669,7 @@ private:
 	EXT_PROTO_XRRESULT_FUNC4(xrEnumerateSwapchainImages, (XrSwapchain), p_swapchain, (uint32_t), p_image_capacity_input, (uint32_t *), p_image_count_output, (XrSwapchainImageBaseHeader *), p_images)
 
 public:
-	struct Data
-	{
-		Microsoft::WRL::ComPtr<ID3D12Device> graphics_device;
-		Microsoft::WRL::ComPtr<ID3D12CommandQueue> command_queue;
-	};
+	using Data = Pair<Microsoft::WRL::ComPtr<ID3D12Device>, Microsoft::WRL::ComPtr<ID3D12CommandQueue>>;
 
 	static inline Data* data = nullptr;
 

@@ -3597,11 +3597,7 @@ Ref<DirAccess> PackedData::try_open_directory(const String& p_path)
 namespace ZipArchive
 {
 	using File = Pair<int, unz_file_pos>;
-	struct Data
-	{
-		Vector<String> packages;
-		HashMap<String, File> files;
-	};
+	using Data = Pair<Vector<String>, HashMap<String, File>>;
 
 	inline Data* data = nullptr;
 

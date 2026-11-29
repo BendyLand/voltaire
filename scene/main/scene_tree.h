@@ -1649,30 +1649,6 @@ public:
 	ResourceFormatLoaderText() = default;
 };
 
-class ResourceFormatSaverTextInstance
-{
-	String local_path;
-
-	Ref<PackedScene> packed_scene;
-
-	bool takeover_paths = false;
-	bool relative_paths = false;
-	bool bundle_resources = false;
-	bool skip_editor = false;
-
-	HashSet<Ref<Resource>> resource_set;
-	List<Ref<Resource>> saved_resources;
-	HashMap<Ref<Resource>, String> external_resources;
-	HashMap<Ref<Resource>, String> internal_resources;
-	bool use_compat = true;
-
-
-	static String _write_resources(void* ud, const Ref<Resource>& p_resource);
-	String _write_resource(const Ref<Resource>& res);
-
-public:
-	Error save(const String& p_path, const Ref<Resource>& p_resource, uint32_t p_flags = 0);
-};
 
 class ResourceFormatSaverText : public ResourceFormatSaver
 {
@@ -1882,15 +1858,7 @@ private:
 
 	/* Marker */
 
-	struct MarkerKey
-	{
-		double time;
-		String name;
-
-		MarkerKey(double p_time, const String& p_name) : time(p_time), name(p_name) {}
-
-		MarkerKey() = default;
-	};
+	using MarkerKey = Pair<double, String>;
 
 	LocalVector<MarkerKey> marker_names;  // time -> name
 	HashMap<String, double> marker_times; // name -> time
@@ -1906,6 +1874,7 @@ private:
 	template <typename T, typename V> int _insert(double p_time, T& p_keys, const V& p_value);
 
 	int _marker_insert(double p_time, LocalVector<MarkerKey>& p_keys, const MarkerKey& p_value);
+	int _marker_find(const LocalVector<MarkerKey>& p_keys, double p_time) const;
 
 	template <typename K>
 	inline int _find(const LocalVector<K>& p_keys, double p_time, bool p_backward = false,
@@ -2245,17 +2214,7 @@ protected:
 
 	using SkeletonProfileGroup = Pair<String, Ref<Texture2D>>;
 
-	struct SkeletonProfileBone
-	{
-		String bone_name;
-		String bone_parent;
-		TailDirection tail_direction = TAIL_DIRECTION_AVERAGE_CHILDREN;
-		String bone_tail;
-		Transform3D reference_pose;
-		Vector2 handle_offset;
-		String group;
-		bool required = false;
-	};
+	using SkeletonProfileBone = Pair<Pair<Pair<String, String>, Pair<TailDirection, String>>, Pair<Pair<Transform3D, Vector2>, Pair<String, bool>>>;
 
 	String root_bone;
 	String scale_base_bone;
@@ -3861,12 +3820,22 @@ public:
 
 class MultiplayerAPI : public RefCounted
 {
-public:
-	struct SceneData;
-
 private:
 	static String default_interface;
-	SceneData* scene_data = nullptr;
+	Ref<MultiplayerPeer> multiplayer_peer;
+	MultiplayerPeer::ConnectionStatus last_connection_status =
+		MultiplayerPeer::CONNECTION_DISCONNECTED;
+	uint64_t auth_timeout = 3000;
+	HashSet<int> connected_peers;
+	int remote_sender_id = 0;
+	int remote_sender_override = 0;
+	Vector<uint8_t> packet_cache;
+	NodePath root_path;
+	bool allow_object_decoding = false;
+	bool server_relay = true;
+	Ref<StreamPeerBuffer> relay_buffer;
+	int sync_mtu = 1350;
+	int delta_mtu = 65535;
 
 	Error _send(const uint8_t* p_packet, int p_packet_len);
 	void _process_packet(int p_from, const uint8_t* p_packet, int p_packet_len);
@@ -4648,133 +4617,6 @@ public:
 	SceneReplicationConfig() {}
 };
 
-class SceneCacheInterface final : public RefCounted
-{
-private:
-	MultiplayerAPI* multiplayer = nullptr;
-
-
-public:
-	SceneCacheInterface(MultiplayerAPI* p_multiplayer) { multiplayer = p_multiplayer; }
-};
-
-class SceneReplicationInterface final : public RefCounted
-{
-private:
-
-	// Replication state.
-	uint32_t last_net_id = 0;
-
-	int pending_spawn_remote = 0;
-	const uint8_t* pending_buffer = nullptr;
-	int pending_buffer_size = 0;
-	List<uint32_t> pending_sync_net_ids;
-
-	// Replicator config.
-	MultiplayerAPI* multiplayer = nullptr;
-	SceneCacheInterface* multiplayer_cache = nullptr;
-	PackedByteArray packet_cache;
-	int sync_mtu = 1350; // Highly dependent on underlying protocol.
-	int delta_mtu = 65535;
-
-	bool _has_authority(const Node* p_node);
-	bool _verify_synchronizer(int p_peer, MultiplayerSynchronizer* p_sync, uint32_t& r_net_id);
-	MultiplayerSynchronizer* _find_synchronizer(int p_peer, uint32_t p_net_ida);
-
-	Error _make_spawn_packet(Node* p_node, MultiplayerSynchronizer* p_spawner, int& r_len);
-	Error _make_despawn_packet(Node* p_node, int& r_len);
-	Error _send_raw(const uint8_t* p_buffer, int p_size, int p_peer, bool p_reliable);
-
-	Error _update_sync_visibility(int p_peer, MultiplayerSynchronizer* p_sync);
-
-public:
-	static void make_default();
-
-	void on_reset();
-	void on_peer_change(int p_id, bool p_connected);
-
-	void on_network_process();
-
-	Error on_spawn_receive(int p_from, const uint8_t* p_buffer, int p_buffer_len);
-	Error on_despawn_receive(int p_from, const uint8_t* p_buffer, int p_buffer_len);
-	Error on_sync_receive(int p_from, const uint8_t* p_buffer, int p_buffer_len);
-	Error on_delta_receive(int p_from, const uint8_t* p_buffer, int p_buffer_len);
-
-	void set_max_sync_packet_size(int p_size);
-	int get_max_sync_packet_size() const;
-
-	void set_max_delta_packet_size(int p_size);
-	int get_max_delta_packet_size() const;
-
-	SceneReplicationInterface(MultiplayerAPI* p_multiplayer, SceneCacheInterface* p_cache)
-	{
-		multiplayer = p_multiplayer;
-		multiplayer_cache = p_cache;
-	}
-};
-
-class SceneRPCInterface final : public RefCounted
-{
-private:
-	enum NetworkNodeIdCompression
-	{
-		NETWORK_NODE_ID_COMPRESSION_8 = 0,
-		NETWORK_NODE_ID_COMPRESSION_16,
-		NETWORK_NODE_ID_COMPRESSION_32,
-	};
-
-	enum NetworkNameIdCompression
-	{
-		NETWORK_NAME_ID_COMPRESSION_8 = 0,
-		NETWORK_NAME_ID_COMPRESSION_16,
-	};
-
-	MultiplayerAPI* multiplayer = nullptr;
-	SceneCacheInterface* multiplayer_cache = nullptr;
-	SceneReplicationInterface* multiplayer_replicator = nullptr;
-
-	Vector<uint8_t> packet_cache;
-
-protected:
-	void _process_rpc(Node* p_node, const uint16_t p_rpc_method_id, int p_from,
-		const uint8_t* p_packet, int p_packet_len, int p_offset);
-
-	Node* _process_get_node(
-		int p_from, const uint8_t* p_packet, uint32_t p_node_target, int p_packet_len);
-
-public:
-	void process_rpc(int p_from, const uint8_t* p_packet, int p_packet_len);
-
-	SceneRPCInterface(MultiplayerAPI* p_multiplayer, SceneCacheInterface* p_cache,
-		SceneReplicationInterface* p_replicator)
-	{
-		multiplayer = p_multiplayer;
-		multiplayer_cache = p_cache;
-		multiplayer_replicator = p_replicator;
-	}
-};
-
-struct MultiplayerAPI::SceneData
-{
-	Ref<MultiplayerPeer> multiplayer_peer;
-	MultiplayerPeer::ConnectionStatus last_connection_status =
-		MultiplayerPeer::CONNECTION_DISCONNECTED;
-	uint64_t auth_timeout = 3000;
-	HashSet<int> connected_peers;
-	int remote_sender_id = 0;
-	int remote_sender_override = 0;
-
-	Vector<uint8_t> packet_cache;
-
-	NodePath root_path;
-	bool allow_object_decoding = false;
-	bool server_relay = true;
-	Ref<StreamPeerBuffer> relay_buffer;
-
-	Ref<SceneCacheInterface> cache;
-	Ref<SceneReplicationInterface> replicator;
-	Ref<SceneRPCInterface> rpc;
-};
 
 #include "core/string/ustring.h"
 
@@ -5729,26 +5571,6 @@ private:
 	// This Data struct is to avoid namespace pollution in derived classes.
 	struct Data
 	{
-		struct OffsetTransform
-		{
-			static constexpr Vector2 DEFAULT_TRANSLATION_ABSOLUTE = Vector2();
-			static constexpr Vector2 DEFAULT_TRANSLATION_RELATIVE = Vector2();
-			static constexpr Vector2 DEFAULT_SCALE = Vector2(1, 1);
-			static constexpr real_t DEFAULT_ROTATION = 0.0;
-			static constexpr Vector2 DEFAULT_PIVOT_ABSOLUTE = Vector2();
-			static constexpr Vector2 DEFAULT_PIVOT_RELATIVE = Vector2(0.5, 0.5);
-			static constexpr bool DEFAULT_VISUAL_ONLY = true;
-
-			bool enabled = false;
-			Vector2 translation_absolute = DEFAULT_TRANSLATION_ABSOLUTE;
-			Vector2 translation_relative = DEFAULT_TRANSLATION_RELATIVE;
-			Vector2 scale = DEFAULT_SCALE;
-			real_t rotation = DEFAULT_ROTATION;
-			Vector2 pivot_absolute = DEFAULT_PIVOT_ABSOLUTE;
-			Vector2 pivot_relative = DEFAULT_PIVOT_RELATIVE;
-			bool visual_only = DEFAULT_VISUAL_ONLY;
-		};
-
 		bool initialized = false;
 
 		// Global relations.
@@ -5775,8 +5597,6 @@ private:
 		Vector2 scale = Vector2(1, 1);
 		Vector2 pivot_offset;
 		Vector2 pivot_offset_ratio;
-
-		OffsetTransform* offset_transform = nullptr;
 
 		Point2 pos_cache;
 		Size2 size_cache;
@@ -5955,7 +5775,6 @@ private:
 	void _notify_theme_override_changed();
 	void _invalidate_theme_cache();
 
-	void _ensure_allocated_offset_transform();
 
 	// Extra properties.
 
@@ -7763,19 +7582,7 @@ public:
 	static void strip_mesh_arrays(PackedVector3Array& r_vertices, PackedInt32Array& r_indices);
 
 private:
-	struct SmoothGroupVertex
-	{
-		Vector3 vertex;
-		uint32_t smooth_group = 0;
-		bool operator==(const SmoothGroupVertex& p_vertex) const;
-		uint32_t hash() const;
-
-		SmoothGroupVertex(const Vertex& p_vertex)
-		{
-			vertex = p_vertex.vertex;
-			smooth_group = p_vertex.smooth_group;
-		}
-	};
+	using SmoothGroupVertex = Pair<Vector3, uint32_t>;
 
 	bool begun = false;
 	bool first = false;
@@ -10523,13 +10330,7 @@ using GodotJoint2D = GodotConstraint2D;
 // special optimized version of axis aligned bounding box
 template <typename BOUNDS = AABB, typename POINT = Vector3>
 struct BVH_ABB {
-	struct ConvexHull {
-		// convex hulls (optional)
-		const Plane *planes;
-		int num_planes;
-		const Vector3 *points;
-		int num_points;
-	};
+	using ConvexHull = Pair<Pair<const Plane *, int>, Pair<const Vector3 *, int>>;
 
 	using Segment = Pair<POINT, POINT>;
 
@@ -10593,8 +10394,8 @@ struct BVH_ABB {
 	uint32_t find_cutting_planes(const typename BVH_ABB::ConvexHull &p_hull, uint32_t *p_plane_ids) const {
 		uint32_t count = 0;
 
-		for (int n = 0; n < p_hull.num_planes; n++) {
-			const Plane &p = p_hull.planes[n];
+		for (int n = 0; n < p_hull.first.second; n++) {
+			const Plane &p = p_hull.first.first[n];
 			if (intersects_plane(p)) {
 				p_plane_ids[count++] = n;
 			}
@@ -10633,7 +10434,7 @@ struct BVH_ABB {
 		Vector3 ofs = min + half_extents;
 
 		for (unsigned int i = 0; i < p_num_planes; i++) {
-			const Plane &p = p_hull.planes[p_plane_ids[i]];
+			const Plane &p = p_hull.first.first[p_plane_ids[i]];
 			Vector3 point(
 					(p.normal.x > 0) ? -half_extents.x : half_extents.x,
 					(p.normal.y > 0) ? -half_extents.y : half_extents.y,
@@ -10650,7 +10451,7 @@ struct BVH_ABB {
 	bool intersects_convex_partial(const ConvexHull &p_hull) const {
 		BOUNDS bb;
 		to(bb);
-		return bb.intersects_convex_shape(p_hull.planes, p_hull.num_planes, p_hull.points, p_hull.num_points);
+		return bb.intersects_convex_shape(p_hull.first.first, p_hull.first.second, p_hull.second.first, p_hull.second.second);
 	}
 
 	IntersectResult intersects_convex(const ConvexHull &p_hull) const {
@@ -10670,12 +10471,12 @@ struct BVH_ABB {
 		// use half extents routine
 		BOUNDS bb;
 		to(bb);
-		return bb.inside_convex_shape(p_hull.planes, p_hull.num_planes);
+		return bb.inside_convex_shape(p_hull.first.first, p_hull.first.second);
 	}
 
 	bool is_point_within_hull(const ConvexHull &p_hull, const Vector3 &p_pt) const {
-		for (int n = 0; n < p_hull.num_planes; n++) {
-			if (p_hull.planes[n].distance_to(p_pt) > 0.0f) {
+		for (int n = 0; n < p_hull.first.second; n++) {
+			if (p_hull.first.first[n].distance_to(p_pt) > 0.0f) {
 				return false;
 			}
 		}
@@ -12439,15 +12240,7 @@ class NavigationMeshSourceGeometryData2D : public Resource
 	bool bounds_dirty = true;
 
 public:
-	struct ProjectedObstruction
-	{
-		static inline uint32_t VERSION = 1;
-
-		Vector<float> vertices;
-		float elevation = 0.0f;
-		float height = 0.0f;
-		bool carve = false;
-	};
+	using ProjectedObstruction = Pair<Pair<Vector<float>, bool>, Pair<float, float>>;
 
 private:
 	Vector<ProjectedObstruction> _projected_obstructions;
@@ -13181,22 +12974,15 @@ class NavMeshGenerator2D final
 	static bool baking_use_multiple_threads;
 	static bool baking_use_high_priority_threads;
 
-	struct NavMeshGeneratorTask2D
+	enum TaskStatus
 	{
-		enum TaskStatus
-		{
-			BAKING_STARTED,
-			BAKING_FINISHED,
-			BAKING_FAILED,
-			CALLBACK_DISPATCHED,
-			CALLBACK_FAILED,
-		};
-
-		Ref<NavigationPolygon> navigation_mesh;
-		Ref<NavigationMeshSourceGeometryData2D> source_geometry_data;
-		NavMeshGeneratorTask2D::TaskStatus status =
-			NavMeshGeneratorTask2D::TaskStatus::BAKING_STARTED;
+		BAKING_STARTED,
+		BAKING_FINISHED,
+		BAKING_FAILED,
+		CALLBACK_DISPATCHED,
+		CALLBACK_FAILED,
 	};
+	using NavMeshGeneratorTask2D = Pair<Pair<Ref<NavigationPolygon>, Ref<NavigationMeshSourceGeometryData2D>>, TaskStatus>;
 
 	static void generator_thread_bake(void* p_arg);
 
@@ -16188,25 +15974,7 @@ private:
 	mutable Vector<Vector<PolygonOccluderTileData>> occluders;
 
 #ifndef PHYSICS_2D_DISABLED
-	// Physics
-	struct PhysicsLayerTileData
-	{
-		struct PolygonShapeTileData
-		{
-			LocalVector<Vector2> polygon;
-			LocalVector<Ref<Shape2D>> shapes;
-			mutable HashMap<int, LocalVector<Ref<Shape2D>>> transformed_shapes;
-			bool one_way = false;
-			float one_way_margin = 1.0;
-		};
-
-		Vector2 linear_velocity;
-		double angular_velocity = 0.0;
-		Vector<PolygonShapeTileData> polygons;
-	};
-
-	Vector<PhysicsLayerTileData> physics;
-// TODO add support for areas.
+	int physics_layers_count = 0;
 #endif // PHYSICS_2D_DISABLED
 
 	// Terrain
@@ -16409,18 +16177,12 @@ public:
 	TerrainConstraint() {}
 };
 
-#ifdef DEBUG_ENABLED
-class DebugQuadrant;
-#endif // DEBUG_ENABLED
 class RenderingQuadrant;
 
 struct CellData
 {
 	Vector2i coords;
 	TileMapCell cell;
-
-	// Debug
-	SelfList<CellData> debug_quadrant_list_element;
 
 	// Rendering.
 	Ref<RenderingQuadrant> rendering_quadrant;
@@ -16454,8 +16216,7 @@ struct CellData
 	}
 
 	CellData(const CellData& p_other)
-		: debug_quadrant_list_element(this), rendering_quadrant_list_element(this),
-		  dirty_list_element(this)
+		: rendering_quadrant_list_element(this), dirty_list_element(this)
 	{
 		coords = p_other.coords;
 		cell = p_other.cell;
@@ -16466,34 +16227,10 @@ struct CellData
 	}
 
 	CellData()
-		: debug_quadrant_list_element(this), rendering_quadrant_list_element(this),
-		  dirty_list_element(this)
+		: rendering_quadrant_list_element(this), dirty_list_element(this)
 	{
 	}
 };
-
-// We use another comparator for Y-sorted layers with reversed X drawing order.
-
-#ifdef DEBUG_ENABLED
-class DebugQuadrant : public RefCounted
-{
-public:
-	Vector2i quadrant_coords;
-	SelfList<CellData>::List cells;
-	RID canvas_item;
-
-	RID physics_mesh;
-
-	// Used to deleted unused quadrants.
-	bool drawn_to = false;
-
-	SelfList<DebugQuadrant> dirty_quadrant_list_element;
-
-	DebugQuadrant() : dirty_quadrant_list_element(this) {}
-
-	~DebugQuadrant() { cells.clear(); }
-};
-#endif // DEBUG_ENABLED
 
 class RenderingQuadrant : public RefCounted
 {
@@ -16625,11 +16362,7 @@ private:
 
 	// Per-system methods.
 #ifdef DEBUG_ENABLED
-	HashMap<Vector2i, Ref<DebugQuadrant>> debug_quadrant_map;
-	bool _debug_was_cleaned_up = true;
 	void _debug_update(bool p_force_cleanup);
-	void _debug_quadrants_update_cell(CellData& r_cell_data);
-	void _get_debug_quadrant_for_cell(const Vector2i& p_coords);
 #endif // DEBUG_ENABLED
 
 	HashMap<Vector2i, Ref<RenderingQuadrant>> rendering_quadrant_map;
@@ -16654,9 +16387,6 @@ private:
 	void _physics_notification(int p_what);
 	void _physics_clear_cell(CellData& r_cell_data);
 	void _physics_update_cell(CellData& r_cell_data);
-#ifdef DEBUG_ENABLED
-	void _physics_draw_quadrant_debug(const RID& p_canvas_item, DebugQuadrant& r_debug_quadrant);
-#endif // DEBUG_ENABLED
 #endif // PHYSICS_2D_DISABLED
 
 #ifndef NAVIGATION_2D_DISABLED
@@ -16932,19 +16662,6 @@ public:
 
 struct CollisionState3D;
 
-class Node3DGizmo : public RefCounted
-{
-public:
-	virtual void create() = 0;
-	virtual void transform() = 0;
-	virtual void clear() = 0;
-	virtual void redraw() = 0;
-	virtual void free() = 0;
-
-	Node3DGizmo();
-
-	virtual ~Node3DGizmo() {}
-};
 
 class Node3D : public Node
 {
@@ -17065,7 +16782,6 @@ private:
 		ClientPhysicsInterpolationData* client_physics_interpolation_data = nullptr;
 
 #ifdef TOOLS_ENABLED
-		Vector<Ref<Node3DGizmo>> gizmos;
 		bool gizmos_requested : 1;
 		bool gizmos_disabled : 1;
 		bool gizmos_dirty : 1;
@@ -17219,12 +16935,7 @@ public:
 	void reparent(Node* p_parent, bool p_keep_global_transform);
 	void set_disable_gizmos(bool p_enabled);
 	void update_gizmos();
-	void set_subgizmo_selection(
-		Ref<Node3DGizmo> p_gizmo, int p_id, Transform3D p_transform = Transform3D());
 	void clear_subgizmo_selection();
-	Vector<Ref<Node3DGizmo>> get_gizmos() const;
-	void add_gizmo(Ref<Node3DGizmo> p_gizmo);
-	void remove_gizmo(Ref<Node3DGizmo> p_gizmo);
 	void clear_gizmos();
 
 	void set_as_top_level(bool p_enabled);
@@ -22464,11 +22175,7 @@ public:
 	virtual bool is_processed_on_saving() const { return false; }
 #endif
 
-	struct BoneJoint
-	{
-		String name;
-		int bone = -1;
-	};
+	using BoneJoint = Pair<String, int>;
 
 	SkeletonModifier3D();
 };
@@ -22562,8 +22269,8 @@ public:
 		uint32_t invert_flags = 0;
 
 		// Chain & Twist Disperser settings (shared by LIMIT_ANGULAR_VELOCITY and TWIST_DISPERSER).
-		BoneJoint root_bone;
-		BoneJoint end_bone;
+		BoneJoint root_bone = {String(), -1};
+		BoneJoint end_bone = {String(), -1};
 		bool joints_dirty = false;
 		DisperseMode disperse_mode = DISPERSE_MODE_EVEN;
 		bool twist_from_rest = true;
@@ -22784,27 +22491,6 @@ public:
 
 #endif // TOOLS_ENABLED
 
-class JointLimitation3D : public Resource
-{
-	real_t angle = Math::TAU * 0.25;
-
-	Vector3 _solve(const Vector3& p_direction) const;
-
-public:
-	void set_angle(real_t p_angle);
-	real_t get_angle() const;
-
-	Quaternion make_space(const Vector3& p_local_forward_vector,
-		const Vector3& p_local_right_vector, const Quaternion& p_rotation_offset) const;
-
-	Vector3 solve(const Vector3& p_local_forward_vector, const Vector3& p_local_right_vector,
-		const Quaternion& p_rotation_offset, const Vector3& p_local_current_vector) const;
-
-#ifdef TOOLS_ENABLED
-	void draw_shape(Ref<SurfaceTool>& p_surface_tool, const Transform3D& p_transform,
-		float p_bone_length, const Color& p_color) const;
-#endif // TOOLS_ENABLED
-};
 
 #include "core/string/ustring.h"
 #include "core/io/ip.h"
@@ -22820,15 +22506,8 @@ struct CollisionState3D {
 
 	using ShapeSlot = CollisionShapeSlotT<Transform3D, Shape3D>;
 
-	struct ShapeData {
-		Transform3D xform;
-		Node *owner_node = nullptr;
-
-		using ShapeBase = Pair<RID, Pair<Ref<Shape3D>, int>>;
-
-		Vector<ShapeBase> shapes;
-		bool disabled = false;
-	};
+	using ShapeBase = Pair<RID, Pair<Ref<Shape3D>, int>>;
+	using ShapeData = Pair<Pair<Transform3D, Node *>, Pair<Vector<ShapeBase>, bool>>;
 
 	RID rid;
 	bool area = false;
@@ -23274,19 +22953,8 @@ private:
 	void _snap_on_floor(bool p_was_on_floor, bool p_vel_dir_facing_up);
 
 	// Vehicle helpers.
-	struct VehicleWheelContactPoint {
-		PhysicsDirectBodyState3D *m_s = nullptr;
-		PhysicsBody3D *m_body1 = nullptr;
-		Vector3 m_frictionPositionWorld;
-		Vector3 m_frictionDirectionWorld;
-		real_t m_jacDiagABInv = 0.0f;
-		real_t m_maxImpulse = 0.0f;
-
-		VehicleWheelContactPoint(PhysicsDirectBodyState3D *s, PhysicsBody3D *body1, const Vector3 &frictionPosWorld, const Vector3 &frictionDirectionWorld, real_t maxImpulse);
-	};
-
 	void _resolve_single_bilateral(PhysicsDirectBodyState3D *s, const Vector3 &pos1, PhysicsBody3D *body2, const Vector3 &pos2, const Vector3 &normal, real_t &impulse, real_t p_rollInfluence);
-	real_t _calc_rolling_friction(VehicleWheelContactPoint &contactPoint);
+	real_t _calc_rolling_friction(PhysicsDirectBodyState3D *s, PhysicsBody3D *body1, const Vector3 &frictionPosWorld, const Vector3 &frictionDirectionWorld, real_t maxImpulse);
 	void _update_vehicle_friction(PhysicsDirectBodyState3D *s);
 	void _update_vehicle_suspension(PhysicsDirectBodyState3D *s);
 	real_t _vehicle_ray_cast(int p_idx, PhysicsDirectBodyState3D *s);
@@ -27432,11 +27100,9 @@ public:
 class Panel;
 class LineEdit;
 class Timer;
-class PopupMenuItems;
 
 class PopupMenu : public Window
 {
-	friend class PopupMenuItems;
 
 public:
 	using HideReason = PopupTracker::HideReason;
@@ -27593,7 +27259,6 @@ private:
 	Control* vbox_container = nullptr;
 	LineEdit* search_bar = nullptr;
 	ScrollContainer* scroll_container = nullptr;
-	PopupMenuItems* control = nullptr;
 
 	const float DEFAULT_GAMEPAD_EVENT_DELAY_MS = 0.5;
 	const float GAMEPAD_EVENT_REPEAT_RATE_MS = 1.0 / 20;
@@ -27874,15 +27539,6 @@ public:
 	~PopupMenu();
 };
 
-class PopupMenuItems : public Control
-{
-	PopupMenu* popup = nullptr;
-
-public:
-	PopupMenuItems(PopupMenu* p_popup) : popup(p_popup) {}
-
-	virtual RID get_focused_accessibility_element() const override;
-};
 
 class MenuBar : public Control
 {
@@ -29877,49 +29533,9 @@ public:
 	ViewPanner() = default;
 };
 
-class GraphEditArranger final : public RefCounted
-{
-	enum SET_OPERATIONS
-	{
-		IS_EQUAL,
-		IS_SUBSET,
-		DIFFERENCE,
-		UNION,
-	};
-
-	GraphEdit* graph_edit = nullptr;
-	bool arranging_graph = false;
-
-	int _set_operations(
-		SET_OPERATIONS p_operation, HashSet<String>& r_u, const HashSet<String>& r_v);
-	HashMap<int, Vector<String>> _layering(const HashSet<String>& r_selected_nodes,
-		const HashMap<String, HashSet<String>>& r_upper_neighbours);
-	void _crossing_minimisation(HashMap<int, Vector<String>>& r_layers,
-		const HashMap<String, HashSet<String>>& r_upper_neighbours);
-
-public:
-	void arrange_nodes();
-
-	GraphEditArranger(GraphEdit* p_graph_edit) : graph_edit(p_graph_edit) {}
-};
-
-class GraphEditFilter : public Control
-{
-	friend class GraphEdit;
-	friend class GraphEditMinimap;
-
-	GraphEdit* ge = nullptr;
-
-	virtual bool has_point(const Point2& p_point) const override;
-
-public:
-	GraphEditFilter(GraphEdit* p_edit);
-};
-
 class GraphEditMinimap : public Control
 {
 	friend class GraphEdit;
-	friend class GraphEditFilter;
 
 	GraphEdit* ge = nullptr;
 
@@ -30086,9 +29702,6 @@ private:
 	Control* menu_hbox = nullptr;
 	Control* connections_layer = nullptr;
 
-	GraphEditFilter* top_connection_layer =
-		nullptr; // Draws a dragged connection. Necessary since the connection line shader can't be
-				 // applied to the whole top layer.
 	Line2D* dragged_connection_line = nullptr;
 	Control* top_layer = nullptr; // Used for drawing the box selection rect. Contains the minimap,
 								  // menu panel and the scrollbars.
@@ -30097,8 +29710,6 @@ private:
 
 	static Ref<Shader> default_connections_shader;
 	Ref<Shader> connections_shader;
-
-	Ref<GraphEditArranger> arranger;
 
 	HashSet<uint64_t> valid_connection_types;
 	HashSet<int> valid_left_disconnect_types;
@@ -30184,7 +29795,6 @@ private:
 	void _set_drag_frame_attached_nodes(GraphNode* p_frame, bool p_drag);
 	void _set_position_of_frame_attached_nodes(GraphNode* p_frame, const Vector2& p_pos);
 
-	friend class GraphEditFilter;
 	bool _filter_input(const Point2& p_point);
 	void _snapping_toggled();
 	void _snapping_distance_changed(double);
@@ -31374,16 +30984,6 @@ private:
 		}
 	};
 
-	struct DropcapData
-	{
-		String text;
-		Ref<Font> font;
-		int font_size = 0;
-		Color color;
-		int ol_size = 0;
-		Color ol_color;
-		Rect2 dropcap_margins;
-	};
 
 	struct ImageData
 	{
@@ -31402,18 +31002,6 @@ private:
 		~ImageData();
 	};
 
-	struct ParagraphData
-	{
-		HorizontalAlignment alignment = HORIZONTAL_ALIGNMENT_LEFT;
-		String language;
-		Control::TextDirection direction = Control::TEXT_DIRECTION_AUTO;
-		TextServer::StructuredTextParser st_parser = TextServer::STRUCTURED_TEXT_DEFAULT;
-		uint32_t jst_flags =
-			TextServer::JUSTIFICATION_WORD_BOUND | TextServer::JUSTIFICATION_KASHIDA |
-			TextServer::JUSTIFICATION_SKIP_LAST_LINE |
-			TextServer::JUSTIFICATION_DO_NOT_SKIP_SINGLE_LINE;
-		PackedFloat32Array tab_stops;
-	};
 
 	struct TableData
 	{
@@ -31501,9 +31089,7 @@ private:
 		{
 			void* extra = nullptr;
 			FrameData* frame;
-			DropcapData* dropcap;
 			ImageData* image;
-			ParagraphData* paragraph;
 			TableData* table;
 			FXData* fx;
 		};
@@ -32823,14 +32409,8 @@ private:
 	class Text
 	{
 	public:
-		struct Gutter
-		{
-			bool clickable = false;
-
-			Ref<Texture2D> icon;
-			String text = "";
-			Color color = Color(1, 1, 1);
-		};
+		using Gutter = Pair<Pair<bool, Ref<Texture2D>>, Pair<String, Color>>;
+		static Gutter _make_default_gutter() { return Gutter({false, Ref<Texture2D>()}, {String(), Color(1, 1, 1)}); }
 
 		struct Line
 		{
@@ -32951,42 +32531,42 @@ private:
 
 		void set_line_gutter_text(int p_line, int p_gutter, const String& p_text)
 		{
-			text.write[p_line].gutters.write[p_gutter].text = p_text;
+			text.write[p_line].gutters.write[p_gutter].second.first = p_text;
 		}
 
 		const String& get_line_gutter_text(int p_line, int p_gutter) const
 		{
-			return text[p_line].gutters[p_gutter].text;
+			return text[p_line].gutters[p_gutter].second.first;
 		}
 
 		void set_line_gutter_icon(int p_line, int p_gutter, const Ref<Texture2D>& p_icon)
 		{
-			text.write[p_line].gutters.write[p_gutter].icon = p_icon;
+			text.write[p_line].gutters.write[p_gutter].first.second = p_icon;
 		}
 
 		const Ref<Texture2D>& get_line_gutter_icon(int p_line, int p_gutter) const
 		{
-			return text[p_line].gutters[p_gutter].icon;
+			return text[p_line].gutters[p_gutter].first.second;
 		}
 
 		void set_line_gutter_item_color(int p_line, int p_gutter, const Color& p_color)
 		{
-			text.write[p_line].gutters.write[p_gutter].color = p_color;
+			text.write[p_line].gutters.write[p_gutter].second.second = p_color;
 		}
 
 		const Color& get_line_gutter_item_color(int p_line, int p_gutter) const
 		{
-			return text[p_line].gutters[p_gutter].color;
+			return text[p_line].gutters[p_gutter].second.second;
 		}
 
 		void set_line_gutter_clickable(int p_line, int p_gutter, bool p_clickable)
 		{
-			text.write[p_line].gutters.write[p_gutter].clickable = p_clickable;
+			text.write[p_line].gutters.write[p_gutter].first.first = p_clickable;
 		}
 
 		bool is_line_gutter_clickable(int p_line, int p_gutter) const
 		{
-			return text[p_line].gutters[p_gutter].clickable;
+			return text[p_line].gutters[p_gutter].first.first;
 		}
 
 		/* Line style. */
@@ -35147,26 +34727,9 @@ public:
 	void get_extensions(List<String>* r_extensions) const;
 };
 
-class EditorScenePostImportPlugin : public RefCounted
-{
-public:
-	enum InternalImportCategory
-	{
-		INTERNAL_IMPORT_CATEGORY_NODE,
-		INTERNAL_IMPORT_CATEGORY_MESH_3D_NODE,
-		INTERNAL_IMPORT_CATEGORY_MESH,
-		INTERNAL_IMPORT_CATEGORY_MATERIAL,
-		INTERNAL_IMPORT_CATEGORY_ANIMATION,
-		INTERNAL_IMPORT_CATEGORY_ANIMATION_NODE,
-		INTERNAL_IMPORT_CATEGORY_SKELETON_3D_NODE,
-		INTERNAL_IMPORT_CATEGORY_MAX
-	};
-};
-
 class ResourceImporterScene : public ResourceImporter
 {
 	static Vector<Ref<EditorSceneFormatImporter>> scene_importers;
-	static Vector<Ref<EditorScenePostImportPlugin>> post_importer_plugins;
 
 	enum LightBakeMode
 	{
@@ -35251,9 +34814,6 @@ class ResourceImporterScene : public ResourceImporter
 public:
 	static const String material_extension[3];
 
-	static void add_post_importer_plugin(
-		const Ref<EditorScenePostImportPlugin>& p_plugin, bool p_first_priority = false);
-	static void remove_post_importer_plugin(const Ref<EditorScenePostImportPlugin>& p_plugin);
 
 	const Vector<Ref<EditorSceneFormatImporter>>& get_scene_importers() const
 	{
@@ -35283,19 +34843,14 @@ public:
 
 	enum InternalImportCategory
 	{
-		INTERNAL_IMPORT_CATEGORY_NODE = EditorScenePostImportPlugin::INTERNAL_IMPORT_CATEGORY_NODE,
-		INTERNAL_IMPORT_CATEGORY_MESH_3D_NODE =
-			EditorScenePostImportPlugin::INTERNAL_IMPORT_CATEGORY_MESH_3D_NODE,
-		INTERNAL_IMPORT_CATEGORY_MESH = EditorScenePostImportPlugin::INTERNAL_IMPORT_CATEGORY_MESH,
-		INTERNAL_IMPORT_CATEGORY_MATERIAL =
-			EditorScenePostImportPlugin::INTERNAL_IMPORT_CATEGORY_MATERIAL,
-		INTERNAL_IMPORT_CATEGORY_ANIMATION =
-			EditorScenePostImportPlugin::INTERNAL_IMPORT_CATEGORY_ANIMATION,
-		INTERNAL_IMPORT_CATEGORY_ANIMATION_NODE =
-			EditorScenePostImportPlugin::INTERNAL_IMPORT_CATEGORY_ANIMATION_NODE,
-		INTERNAL_IMPORT_CATEGORY_SKELETON_3D_NODE =
-			EditorScenePostImportPlugin::INTERNAL_IMPORT_CATEGORY_SKELETON_3D_NODE,
-		INTERNAL_IMPORT_CATEGORY_MAX = EditorScenePostImportPlugin::INTERNAL_IMPORT_CATEGORY_MAX
+		INTERNAL_IMPORT_CATEGORY_NODE,
+		INTERNAL_IMPORT_CATEGORY_MESH_3D_NODE,
+		INTERNAL_IMPORT_CATEGORY_MESH,
+		INTERNAL_IMPORT_CATEGORY_MATERIAL,
+		INTERNAL_IMPORT_CATEGORY_ANIMATION,
+		INTERNAL_IMPORT_CATEGORY_ANIMATION_NODE,
+		INTERNAL_IMPORT_CATEGORY_SKELETON_3D_NODE,
+		INTERNAL_IMPORT_CATEGORY_MAX
 	};
 
 

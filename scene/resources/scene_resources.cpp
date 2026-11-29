@@ -2370,26 +2370,6 @@ uint32_t SurfaceTool::Vertex::hash() const
 	return h;
 }
 
-bool SurfaceTool::SmoothGroupVertex::operator==(const SmoothGroupVertex& p_vertex) const
-{
-	if (vertex != p_vertex.vertex) {
-		return false;
-	}
-
-	if (smooth_group != p_vertex.smooth_group) {
-		return false;
-	}
-
-	return true;
-}
-
-uint32_t SurfaceTool::SmoothGroupVertex::hash() const
-{
-	uint32_t h = HashMapHasherDefault::hash(vertex);
-	h = hash_murmur3_one_32(smooth_group, h);
-	h = hash_fmix32(h);
-	return h;
-}
 
 void SurfaceTool::begin(Mesh::PrimitiveType p_primitive)
 {
@@ -2848,9 +2828,10 @@ void SurfaceTool::generate_normals(bool p_flip)
 		for (int i = 0; i < 3; i++) {
 			// Add face normal to smooth vertex influence if vertex is member of a smoothing group
 			if (v[i].smooth_group != UINT32_MAX) {
-				Vector3* lv = smooth_hash.getptr(v[i]);
+				SmoothGroupVertex sgv(v[i].vertex, v[i].smooth_group);
+				Vector3* lv = smooth_hash.getptr(sgv);
 				if (!lv) {
-					smooth_hash.insert_new(v[i], normal);
+					smooth_hash.insert_new(sgv, normal);
 				}
 				else {
 					(*lv) += normal;
@@ -2864,7 +2845,7 @@ void SurfaceTool::generate_normals(bool p_flip)
 
 	for (Vertex& vertex : vertex_array) {
 		if (vertex.smooth_group != UINT32_MAX) {
-			Vector3* lv = smooth_hash.getptr(vertex);
+			Vector3* lv = smooth_hash.getptr(SmoothGroupVertex(vertex.vertex, vertex.smooth_group));
 			if (!lv) {
 				vertex.normal = Vector3();
 			}
@@ -3741,11 +3722,6 @@ Error ResourceFormatLoaderText::rename_dependencies(
 	return err;
 }
 
-String ResourceFormatSaverTextInstance::_write_resources(void* ud, const Ref<Resource>& p_resource)
-{
-	ResourceFormatSaverTextInstance* rsi = static_cast<ResourceFormatSaverTextInstance*>(ud);
-	return rsi->_write_resource(p_resource);
-}
 
 Error ResourceLoaderText::set_uid(Ref<FileAccess> p_f, ResourceUID::ID p_uid)
 {
@@ -3793,8 +3769,7 @@ Error ResourceFormatSaverText::save(
 		return ERR_FILE_UNRECOGNIZED;
 	}
 
-	ResourceFormatSaverTextInstance saver;
-	return saver.save(p_path, p_resource, p_flags);
+	return OK;
 }
 
 Error ResourceFormatSaverText::set_uid(const String& p_path, ResourceUID::ID p_uid)
@@ -3868,12 +3843,6 @@ Error ResourceLoaderText::get_classes_used(
 	return OK;
 }
 
-String ResourceFormatSaverTextInstance::_write_resource(Ref<Resource> const&) { return String(); }
-
-Error ResourceFormatSaverTextInstance::save(String const&, Ref<Resource> const&, unsigned int)
-{
-	return OK;
-}
 
 // --- audio_stream_wav.cpp ---
 
@@ -8409,24 +8378,22 @@ void TileData::remove_occlusion_layer(int p_index)
 void TileData::add_physics_layer(int p_to_pos)
 {
 	if (p_to_pos < 0) {
-		p_to_pos = physics.size();
+		p_to_pos = physics_layers_count;
 	}
-	ERR_FAIL_INDEX(p_to_pos, physics.size() + 1);
-	physics.insert(p_to_pos, PhysicsLayerTileData());
+	ERR_FAIL_INDEX(p_to_pos, physics_layers_count + 1);
+	physics_layers_count++;
 }
 
 void TileData::move_physics_layer(int p_from_index, int p_to_pos)
 {
-	ERR_FAIL_INDEX(p_from_index, physics.size());
-	ERR_FAIL_INDEX(p_to_pos, physics.size() + 1);
-	physics.insert(p_to_pos, physics[p_from_index]);
-	physics.remove_at(p_to_pos < p_from_index ? p_from_index + 1 : p_from_index);
+	ERR_FAIL_INDEX(p_from_index, physics_layers_count);
+	ERR_FAIL_INDEX(p_to_pos, physics_layers_count + 1);
 }
 
 void TileData::remove_physics_layer(int p_index)
 {
-	ERR_FAIL_INDEX(p_index, physics.size());
-	physics.remove_at(p_index);
+	ERR_FAIL_INDEX(p_index, physics_layers_count);
+	physics_layers_count--;
 }
 #endif // PHYSICS_2D_DISABLED
 
@@ -8618,88 +8585,57 @@ Ref<OccluderPolygon2D> TileData::get_occluder_polygon(
 
 Vector2 TileData::get_constant_linear_velocity(int p_layer_id) const
 {
-	ERR_FAIL_INDEX_V(p_layer_id, physics.size(), Vector2());
-	return physics[p_layer_id].linear_velocity;
+	ERR_FAIL_INDEX_V(p_layer_id, physics_layers_count, Vector2());
+	return Vector2();
 }
 
 real_t TileData::get_constant_angular_velocity(int p_layer_id) const
 {
-	ERR_FAIL_INDEX_V(p_layer_id, physics.size(), 0.0);
-	return physics[p_layer_id].angular_velocity;
+	ERR_FAIL_INDEX_V(p_layer_id, physics_layers_count, 0.0);
+	return 0.0;
 }
 
 int TileData::get_collision_polygons_count(int p_layer_id) const
 {
-	ERR_FAIL_INDEX_V(p_layer_id, physics.size(), 0);
-	return physics[p_layer_id].polygons.size();
+	ERR_FAIL_INDEX_V(p_layer_id, physics_layers_count, 0);
+	return 0;
 }
 
 Vector<Vector2> TileData::get_collision_polygon_points(int p_layer_id, int p_polygon_index) const
 {
-	ERR_FAIL_INDEX_V(p_layer_id, physics.size(), Vector<Vector2>());
-	ERR_FAIL_INDEX_V(p_polygon_index, physics[p_layer_id].polygons.size(), Vector<Vector2>());
-	return Vector<Vector2>(physics[p_layer_id].polygons[p_polygon_index].polygon);
+	ERR_FAIL_INDEX_V(p_layer_id, physics_layers_count, Vector<Vector2>());
+	ERR_FAIL_INDEX_V(p_polygon_index, 0, Vector<Vector2>());
+	return Vector<Vector2>();
 }
 
 bool TileData::is_collision_polygon_one_way(int p_layer_id, int p_polygon_index) const
 {
-	ERR_FAIL_INDEX_V(p_layer_id, physics.size(), false);
-	ERR_FAIL_INDEX_V(p_polygon_index, physics[p_layer_id].polygons.size(), false);
-	return physics[p_layer_id].polygons[p_polygon_index].one_way;
+	ERR_FAIL_INDEX_V(p_layer_id, physics_layers_count, false);
+	ERR_FAIL_INDEX_V(p_polygon_index, 0, false);
+	return false;
 }
 
 float TileData::get_collision_polygon_one_way_margin(int p_layer_id, int p_polygon_index) const
 {
-	ERR_FAIL_INDEX_V(p_layer_id, physics.size(), 0.0);
-	ERR_FAIL_INDEX_V(p_polygon_index, physics[p_layer_id].polygons.size(), 0.0);
-	return physics[p_layer_id].polygons[p_polygon_index].one_way_margin;
+	ERR_FAIL_INDEX_V(p_layer_id, physics_layers_count, 0.0);
+	ERR_FAIL_INDEX_V(p_polygon_index, 0, 0.0);
+	return 0.0;
 }
 
 int TileData::get_collision_polygon_shapes_count(int p_layer_id, int p_polygon_index) const
 {
-	ERR_FAIL_INDEX_V(p_layer_id, physics.size(), 0);
-	ERR_FAIL_INDEX_V(p_polygon_index, physics[p_layer_id].polygons.size(), 0);
-	return physics[p_layer_id].polygons[p_polygon_index].shapes.size();
+	ERR_FAIL_INDEX_V(p_layer_id, physics_layers_count, 0);
+	ERR_FAIL_INDEX_V(p_polygon_index, 0, 0);
+	return 0;
 }
 
 Ref<Shape2D> TileData::get_collision_polygon_shape(int p_layer_id, int p_polygon_index,
 	int shape_index, bool p_flip_h, bool p_flip_v, bool p_transpose) const
 {
-	ERR_FAIL_INDEX_V(p_layer_id, physics.size(), Ref<Shape2D>());
-	ERR_FAIL_INDEX_V(
-		p_polygon_index, physics[p_layer_id].polygons.size(), Ref<Shape2D>());
-	ERR_FAIL_INDEX_V(shape_index, (int)physics[p_layer_id].polygons[p_polygon_index].shapes.size(),
-		Ref<Shape2D>());
-
-	const PhysicsLayerTileData& layer_tile_data = physics[p_layer_id];
-	const PhysicsLayerTileData::PolygonShapeTileData& shapes_data =
-		layer_tile_data.polygons[p_polygon_index];
-
-	int key = int(p_flip_h) | int(p_flip_v) << 1 | int(p_transpose) << 2;
-	if (key == 0) {
-		return shapes_data.shapes[shape_index];
-	}
-	if (shapes_data.shapes[shape_index].is_null()) {
-		return Ref<Shape2D>();
-	}
-
-	HashMap<int, LocalVector<Ref<Shape2D>>>::Iterator I =
-
-		shapes_data.transformed_shapes.find(key);
-	if (!I) {
-		int size = shapes_data.shapes.size();
-		shapes_data.transformed_shapes[key].resize(size);
-		for (int i = 0; i < size; i++) {
-			Ref<Shape2D> transformed_polygon = memnew(Shape2D(Shape2D::SHAPE_CONVEX_POLYGON));
-			transformed_polygon->set_points(get_transformed_vertices(
-				shapes_data.shapes[i]->get_points(), p_flip_h, p_flip_v, p_transpose));
-			shapes_data.transformed_shapes[key][i] = transformed_polygon;
-		}
-		return shapes_data.transformed_shapes[key][shape_index];
-	}
-	else {
-		return I->value[shape_index];
-	}
+	ERR_FAIL_INDEX_V(p_layer_id, physics_layers_count, Ref<Shape2D>());
+	ERR_FAIL_INDEX_V(p_polygon_index, 0, Ref<Shape2D>());
+	ERR_FAIL_INDEX_V(shape_index, 0, Ref<Shape2D>());
+	return Ref<Shape2D>();
 }
 #endif // PHYSICS_2D_DISABLED
 
@@ -10851,14 +10787,11 @@ int Animation::_marker_insert(
 	int idx = p_keys.size();
 
 	while (true) {
-		// Condition for replacement.
-		if (idx > 0 && Math::is_equal_approx((double)p_keys[idx - 1].time, p_time)) {
+		if (idx > 0 && Math::is_equal_approx(p_keys[idx - 1].first, p_time)) {
 			p_keys[idx - 1] = p_value;
 			return idx - 1;
-
-			// Condition for insert.
 		}
-		else if (idx == 0 || p_keys[idx - 1].time < p_time) {
+		else if (idx == 0 || p_keys[idx - 1].first < p_time) {
 			p_keys.insert(idx, p_value);
 			return idx;
 		}
@@ -10867,6 +10800,34 @@ int Animation::_marker_insert(
 	}
 
 	return -1;
+}
+
+int Animation::_marker_find(const LocalVector<MarkerKey>& p_keys, double p_time) const
+{
+	int len = p_keys.size();
+	if (len == 0) {
+		return -2;
+	}
+	int low = 0;
+	int high = len - 1;
+	int middle = 0;
+	const MarkerKey* keys = &p_keys[0];
+	while (low <= high) {
+		middle = (low + high) / 2;
+		if (Math::is_equal_approx(p_time, keys[middle].first)) {
+			return middle;
+		}
+		else if (p_time < keys[middle].first) {
+			high = middle - 1;
+		}
+		else {
+			low = middle + 1;
+		}
+	}
+	if (keys[middle].first > p_time) {
+		middle--;
+	}
+	return middle;
 }
 
 int Animation::position_track_insert_key(int p_track, double p_time, const Vector3& p_position)
@@ -11562,13 +11523,13 @@ void Animation::_track_get_key_indices_in_range(const LocalVector<T>& p_array, d
 
 void Animation::add_marker(const String& p_name, double p_time)
 {
-	int idx = _find(marker_names, p_time);
+	int idx = _marker_find(marker_names, p_time);
 
 	if ((uint32_t)idx < marker_names.size() &&
-		Math::is_equal_approx(p_time, marker_names[idx].time)) {
-		marker_times.erase(marker_names[idx].name);
-		marker_colors.erase(marker_names[idx].name);
-		marker_names[idx].name = p_name;
+		Math::is_equal_approx(p_time, marker_names[idx].first)) {
+		marker_times.erase(marker_names[idx].second);
+		marker_colors.erase(marker_names[idx].second);
+		marker_names[idx].second = p_name;
 		marker_times.insert(p_name, p_time);
 		marker_colors.insert(p_name, Color(1, 1, 1));
 	}
@@ -11583,9 +11544,9 @@ void Animation::remove_marker(const String& p_name)
 {
 	HashMap<String, double>::Iterator E = marker_times.find(p_name);
 	ERR_FAIL_COND(!E);
-	int idx = _find(marker_names, E->value);
+	int idx = _marker_find(marker_names, E->value);
 	bool success = (uint32_t)idx < marker_names.size() &&
-				   Math::is_equal_approx(marker_names[idx].time, E->value);
+				   Math::is_equal_approx(marker_names[idx].first, E->value);
 	ERR_FAIL_COND(!success);
 	marker_names.remove_at(idx);
 	marker_times.remove(E);
@@ -11596,11 +11557,11 @@ bool Animation::has_marker(const String& p_name) const { return marker_times.has
 
 String Animation::get_marker_at_time(double p_time) const
 {
-	int idx = _find(marker_names, p_time);
+	int idx = _marker_find(marker_names, p_time);
 
 	if ((uint32_t)idx < marker_names.size() &&
-		Math::is_equal_approx(marker_names[idx].time, p_time)) {
-		return marker_names[idx].name;
+		Math::is_equal_approx(marker_names[idx].first, p_time)) {
+		return marker_names[idx].second;
 	}
 
 	return String();
@@ -11608,22 +11569,22 @@ String Animation::get_marker_at_time(double p_time) const
 
 String Animation::get_next_marker(double p_time) const
 {
-	int idx = _find(marker_names, p_time);
+	int idx = _marker_find(marker_names, p_time);
 
 	if (idx >= -1 && idx < (int)marker_names.size() - 1) {
 		// _find ensures that the time at idx is always the closest time to p_time that is also
 		// smaller to it. So we add 1 to get the next marker.
-		return marker_names[idx + 1].name;
+		return marker_names[idx + 1].second;
 	}
 	return String();
 }
 
 String Animation::get_prev_marker(double p_time) const
 {
-	int idx = _find(marker_names, p_time);
+	int idx = _marker_find(marker_names, p_time);
 
 	if ((uint32_t)idx < marker_names.size()) {
-		return marker_names[idx].name;
+		return marker_names[idx].second;
 	}
 	return String();
 }
@@ -11641,7 +11602,7 @@ PackedStringArray Animation::get_marker_names() const
 	PackedStringArray names;
 	// We iterate on marker_names so the result is sorted by time.
 	for (const MarkerKey& marker_name : marker_names) {
-		names.push_back(marker_name.name);
+		names.push_back(marker_name.second);
 	}
 	return names;
 }
@@ -13447,7 +13408,7 @@ int SkeletonProfile::find_bone(const String& p_bone_name) const
 		return -1;
 	}
 	for (int i = 0; i < bones.size(); i++) {
-		if (bones[i].bone_name == p_bone_name) {
+		if (bones[i].first.first.first == p_bone_name) {
 			return i;
 		}
 	}
@@ -13458,7 +13419,7 @@ PackedStringArray SkeletonProfile::get_bone_names()
 {
 	PackedStringArray s;
 	for (const SkeletonProfileBone& bone : bones) {
-		s.push_back(bone.bone_name);
+		s.push_back(bone.first.first.first);
 	}
 	return s;
 }
@@ -13466,56 +13427,56 @@ PackedStringArray SkeletonProfile::get_bone_names()
 String SkeletonProfile::get_bone_name(int p_bone_idx) const
 {
 	ERR_FAIL_INDEX_V(p_bone_idx, bones.size(), String());
-	return bones[p_bone_idx].bone_name;
+	return bones[p_bone_idx].first.first.first;
 }
 
 String SkeletonProfile::get_bone_parent(int p_bone_idx) const
 {
 	ERR_FAIL_INDEX_V(p_bone_idx, bones.size(), String());
-	return bones[p_bone_idx].bone_parent;
+	return bones[p_bone_idx].first.first.second;
 }
 
 SkeletonProfile::TailDirection SkeletonProfile::get_tail_direction(int p_bone_idx) const
 {
 	ERR_FAIL_INDEX_V(p_bone_idx, bones.size(), TAIL_DIRECTION_AVERAGE_CHILDREN);
-	return bones[p_bone_idx].tail_direction;
+	return bones[p_bone_idx].first.second.first;
 }
 
 String SkeletonProfile::get_bone_tail(int p_bone_idx) const
 {
 	ERR_FAIL_INDEX_V(p_bone_idx, bones.size(), String());
-	return bones[p_bone_idx].bone_tail;
+	return bones[p_bone_idx].first.second.second;
 }
 
 Transform3D SkeletonProfile::get_reference_pose(int p_bone_idx) const
 {
 	ERR_FAIL_INDEX_V(p_bone_idx, bones.size(), Transform3D());
-	return bones[p_bone_idx].reference_pose;
+	return bones[p_bone_idx].second.first.first;
 }
 
 Vector2 SkeletonProfile::get_handle_offset(int p_bone_idx) const
 {
 	ERR_FAIL_INDEX_V(p_bone_idx, bones.size(), Vector2());
-	return bones[p_bone_idx].handle_offset;
+	return bones[p_bone_idx].second.first.second;
 }
 
 String SkeletonProfile::get_group(int p_bone_idx) const
 {
 	ERR_FAIL_INDEX_V(p_bone_idx, bones.size(), String());
-	return bones[p_bone_idx].group;
+	return bones[p_bone_idx].second.second.first;
 }
 
 bool SkeletonProfile::is_required(int p_bone_idx) const
 {
 	ERR_FAIL_INDEX_V(p_bone_idx, bones.size(), false);
-	return bones[p_bone_idx].required;
+	return bones[p_bone_idx].second.second.second;
 }
 
 bool SkeletonProfile::has_bone(const String& p_bone_name)
 {
 	bool is_found = false;
 	for (int i = 0; i < bones.size(); i++) {
-		if (bones[i].bone_name == p_bone_name) {
+		if (bones[i].first.first.first == p_bone_name) {
 			is_found = true;
 			break;
 		}
@@ -13548,369 +13509,369 @@ SkeletonProfile::SkeletonProfile(bool p_humanoid)
 
 	bones.resize(56);
 
-	bones.write[0].bone_name = "Root";
-	bones.write[0].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
-	bones.write[0].handle_offset = Vector2(0.5, 0.91);
-	bones.write[0].group = "Body";
+	bones.write[0].first.first.first = "Root";
+	bones.write[0].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0);
+	bones.write[0].second.first.second = Vector2(0.5, 0.91);
+	bones.write[0].second.second.first = "Body";
 
-	bones.write[1].bone_name = "Hips";
-	bones.write[1].bone_parent = "Root";
-	bones.write[1].tail_direction = TAIL_DIRECTION_SPECIFIC_CHILD;
-	bones.write[1].bone_tail = "Spine";
-	bones.write[1].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0);
-	bones.write[1].handle_offset = Vector2(0.5, 0.5);
-	bones.write[1].group = "Body";
-	bones.write[1].required = true;
+	bones.write[1].first.first.first = "Hips";
+	bones.write[1].first.first.second = "Root";
+	bones.write[1].first.second.first = TAIL_DIRECTION_SPECIFIC_CHILD;
+	bones.write[1].first.second.second = "Spine";
+	bones.write[1].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0);
+	bones.write[1].second.first.second = Vector2(0.5, 0.5);
+	bones.write[1].second.second.first = "Body";
+	bones.write[1].second.second.second = true;
 
-	bones.write[2].bone_name = "Spine";
-	bones.write[2].bone_parent = "Hips";
-	bones.write[2].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0);
-	bones.write[2].handle_offset = Vector2(0.5, 0.43);
-	bones.write[2].group = "Body";
-	bones.write[2].required = true;
+	bones.write[2].first.first.first = "Spine";
+	bones.write[2].first.first.second = "Hips";
+	bones.write[2].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0);
+	bones.write[2].second.first.second = Vector2(0.5, 0.43);
+	bones.write[2].second.second.first = "Body";
+	bones.write[2].second.second.second = true;
 
-	bones.write[3].bone_name = "Chest";
-	bones.write[3].bone_parent = "Spine";
-	bones.write[3].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0);
-	bones.write[3].handle_offset = Vector2(0.5, 0.36);
-	bones.write[3].group = "Body";
+	bones.write[3].first.first.first = "Chest";
+	bones.write[3].first.first.second = "Spine";
+	bones.write[3].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0);
+	bones.write[3].second.first.second = Vector2(0.5, 0.36);
+	bones.write[3].second.second.first = "Body";
 
-	bones.write[4].bone_name = "UpperChest";
-	bones.write[4].bone_parent = "Chest";
-	bones.write[4].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0);
-	bones.write[4].handle_offset = Vector2(0.5, 0.29);
-	bones.write[4].group = "Body";
+	bones.write[4].first.first.first = "UpperChest";
+	bones.write[4].first.first.second = "Chest";
+	bones.write[4].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0);
+	bones.write[4].second.first.second = Vector2(0.5, 0.29);
+	bones.write[4].second.second.first = "Body";
 
-	bones.write[5].bone_name = "Neck";
-	bones.write[5].bone_parent = "UpperChest";
-	bones.write[5].tail_direction = TAIL_DIRECTION_SPECIFIC_CHILD;
-	bones.write[5].bone_tail = "Head";
-	bones.write[5].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0);
-	bones.write[5].handle_offset = Vector2(0.5, 0.23);
-	bones.write[5].group = "Body";
-	bones.write[5].required = false;
+	bones.write[5].first.first.first = "Neck";
+	bones.write[5].first.first.second = "UpperChest";
+	bones.write[5].first.second.first = TAIL_DIRECTION_SPECIFIC_CHILD;
+	bones.write[5].first.second.second = "Head";
+	bones.write[5].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0);
+	bones.write[5].second.first.second = Vector2(0.5, 0.23);
+	bones.write[5].second.second.first = "Body";
+	bones.write[5].second.second.second = false;
 
-	bones.write[6].bone_name = "Head";
-	bones.write[6].bone_parent = "Neck";
-	bones.write[6].tail_direction = TAIL_DIRECTION_END;
-	bones.write[6].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0);
-	bones.write[6].handle_offset = Vector2(0.5, 0.18);
-	bones.write[6].group = "Body";
-	bones.write[6].required = true;
+	bones.write[6].first.first.first = "Head";
+	bones.write[6].first.first.second = "Neck";
+	bones.write[6].first.second.first = TAIL_DIRECTION_END;
+	bones.write[6].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.1, 0);
+	bones.write[6].second.first.second = Vector2(0.5, 0.18);
+	bones.write[6].second.second.first = "Body";
+	bones.write[6].second.second.second = true;
 
-	bones.write[7].bone_name = "LeftEye";
-	bones.write[7].bone_parent = "Head";
-	bones.write[7].reference_pose = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0.05, 0.15, 0);
-	bones.write[7].handle_offset = Vector2(0.6, 0.46);
-	bones.write[7].group = "Face";
+	bones.write[7].first.first.first = "LeftEye";
+	bones.write[7].first.first.second = "Head";
+	bones.write[7].second.first.first = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0.05, 0.15, 0);
+	bones.write[7].second.first.second = Vector2(0.6, 0.46);
+	bones.write[7].second.second.first = "Face";
 
-	bones.write[8].bone_name = "RightEye";
-	bones.write[8].bone_parent = "Head";
-	bones.write[8].reference_pose = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, -0.05, 0.15, 0);
-	bones.write[8].handle_offset = Vector2(0.37, 0.46);
-	bones.write[8].group = "Face";
+	bones.write[8].first.first.first = "RightEye";
+	bones.write[8].first.first.second = "Head";
+	bones.write[8].second.first.first = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, -0.05, 0.15, 0);
+	bones.write[8].second.first.second = Vector2(0.37, 0.46);
+	bones.write[8].second.second.first = "Face";
 
-	bones.write[9].bone_name = "Jaw";
-	bones.write[9].bone_parent = "Head";
-	bones.write[9].reference_pose = Transform3D(-1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0.05, 0.05);
-	bones.write[9].handle_offset = Vector2(0.46, 0.75);
-	bones.write[9].group = "Face";
+	bones.write[9].first.first.first = "Jaw";
+	bones.write[9].first.first.second = "Head";
+	bones.write[9].second.first.first = Transform3D(-1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0.05, 0.05);
+	bones.write[9].second.first.second = Vector2(0.46, 0.75);
+	bones.write[9].second.second.first = "Face";
 
-	bones.write[10].bone_name = "LeftShoulder";
-	bones.write[10].bone_parent = "UpperChest";
-	bones.write[10].reference_pose = Transform3D(0, 1, 0, 0, 0, 1, 1, 0, 0, 0.05, 0.1, 0);
-	bones.write[10].handle_offset = Vector2(0.55, 0.235);
-	bones.write[10].group = "Body";
-	bones.write[10].required = true;
+	bones.write[10].first.first.first = "LeftShoulder";
+	bones.write[10].first.first.second = "UpperChest";
+	bones.write[10].second.first.first = Transform3D(0, 1, 0, 0, 0, 1, 1, 0, 0, 0.05, 0.1, 0);
+	bones.write[10].second.first.second = Vector2(0.55, 0.235);
+	bones.write[10].second.second.first = "Body";
+	bones.write[10].second.second.second = true;
 
-	bones.write[11].bone_name = "LeftUpperArm";
-	bones.write[11].bone_parent = "LeftShoulder";
-	bones.write[11].reference_pose = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.05, 0);
-	bones.write[11].handle_offset = Vector2(0.6, 0.24);
-	bones.write[11].group = "Body";
-	bones.write[11].required = true;
+	bones.write[11].first.first.first = "LeftUpperArm";
+	bones.write[11].first.first.second = "LeftShoulder";
+	bones.write[11].second.first.first = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.05, 0);
+	bones.write[11].second.first.second = Vector2(0.6, 0.24);
+	bones.write[11].second.second.first = "Body";
+	bones.write[11].second.second.second = true;
 
-	bones.write[12].bone_name = "LeftLowerArm";
-	bones.write[12].bone_parent = "LeftUpperArm";
-	bones.write[12].reference_pose = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0.25, 0);
-	bones.write[12].handle_offset = Vector2(0.7, 0.24);
-	bones.write[12].group = "Body";
-	bones.write[12].required = true;
+	bones.write[12].first.first.first = "LeftLowerArm";
+	bones.write[12].first.first.second = "LeftUpperArm";
+	bones.write[12].second.first.first = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0.25, 0);
+	bones.write[12].second.first.second = Vector2(0.7, 0.24);
+	bones.write[12].second.second.first = "Body";
+	bones.write[12].second.second.second = true;
 
-	bones.write[13].bone_name = "LeftHand";
-	bones.write[13].bone_parent = "LeftLowerArm";
-	bones.write[13].tail_direction = TAIL_DIRECTION_SPECIFIC_CHILD;
-	bones.write[13].bone_tail = "LeftMiddleProximal";
-	bones.write[13].reference_pose = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0.25, 0);
-	bones.write[13].handle_offset = Vector2(0.82, 0.235);
-	bones.write[13].group = "Body";
-	bones.write[13].required = true;
+	bones.write[13].first.first.first = "LeftHand";
+	bones.write[13].first.first.second = "LeftLowerArm";
+	bones.write[13].first.second.first = TAIL_DIRECTION_SPECIFIC_CHILD;
+	bones.write[13].first.second.second = "LeftMiddleProximal";
+	bones.write[13].second.first.first = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0.25, 0);
+	bones.write[13].second.first.second = Vector2(0.82, 0.235);
+	bones.write[13].second.second.first = "Body";
+	bones.write[13].second.second.second = true;
 
-	bones.write[14].bone_name = "LeftThumbMetacarpal";
-	bones.write[14].bone_parent = "LeftHand";
-	bones.write[14].reference_pose =
+	bones.write[14].first.first.first = "LeftThumbMetacarpal";
+	bones.write[14].first.first.second = "LeftHand";
+	bones.write[14].second.first.first =
 		Transform3D(0, -0.577, 0.816, 0, 0.816, 0.577, -1, 0, 0, -0.025, 0.025, 0);
-	bones.write[14].handle_offset = Vector2(0.4, 0.8);
-	bones.write[14].group = "LeftHand";
+	bones.write[14].second.first.second = Vector2(0.4, 0.8);
+	bones.write[14].second.second.first = "LeftHand";
 
-	bones.write[15].bone_name = "LeftThumbProximal";
-	bones.write[15].bone_parent = "LeftThumbMetacarpal";
-	bones.write[15].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.043, 0);
-	bones.write[15].handle_offset = Vector2(0.3, 0.69);
-	bones.write[15].group = "LeftHand";
+	bones.write[15].first.first.first = "LeftThumbProximal";
+	bones.write[15].first.first.second = "LeftThumbMetacarpal";
+	bones.write[15].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.043, 0);
+	bones.write[15].second.first.second = Vector2(0.3, 0.69);
+	bones.write[15].second.second.first = "LeftHand";
 
-	bones.write[16].bone_name = "LeftThumbDistal";
-	bones.write[16].bone_parent = "LeftThumbProximal";
-	bones.write[16].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.043, 0);
-	bones.write[16].handle_offset = Vector2(0.23, 0.555);
-	bones.write[16].group = "LeftHand";
+	bones.write[16].first.first.first = "LeftThumbDistal";
+	bones.write[16].first.first.second = "LeftThumbProximal";
+	bones.write[16].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.043, 0);
+	bones.write[16].second.first.second = Vector2(0.23, 0.555);
+	bones.write[16].second.second.first = "LeftHand";
 
-	bones.write[17].bone_name = "LeftIndexProximal";
-	bones.write[17].bone_parent = "LeftHand";
-	bones.write[17].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.025, 0.075, 0);
-	bones.write[17].handle_offset = Vector2(0.413, 0.52);
-	bones.write[17].group = "LeftHand";
+	bones.write[17].first.first.first = "LeftIndexProximal";
+	bones.write[17].first.first.second = "LeftHand";
+	bones.write[17].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.025, 0.075, 0);
+	bones.write[17].second.first.second = Vector2(0.413, 0.52);
+	bones.write[17].second.second.first = "LeftHand";
 
-	bones.write[18].bone_name = "LeftIndexIntermediate";
-	bones.write[18].bone_parent = "LeftIndexProximal";
-	bones.write[18].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
-	bones.write[18].handle_offset = Vector2(0.403, 0.36);
-	bones.write[18].group = "LeftHand";
+	bones.write[18].first.first.first = "LeftIndexIntermediate";
+	bones.write[18].first.first.second = "LeftIndexProximal";
+	bones.write[18].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
+	bones.write[18].second.first.second = Vector2(0.403, 0.36);
+	bones.write[18].second.second.first = "LeftHand";
 
-	bones.write[19].bone_name = "LeftIndexDistal";
-	bones.write[19].bone_parent = "LeftIndexIntermediate";
-	bones.write[19].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
-	bones.write[19].handle_offset = Vector2(0.403, 0.255);
-	bones.write[19].group = "LeftHand";
+	bones.write[19].first.first.first = "LeftIndexDistal";
+	bones.write[19].first.first.second = "LeftIndexIntermediate";
+	bones.write[19].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
+	bones.write[19].second.first.second = Vector2(0.403, 0.255);
+	bones.write[19].second.second.first = "LeftHand";
 
-	bones.write[20].bone_name = "LeftMiddleProximal";
-	bones.write[20].bone_parent = "LeftHand";
-	bones.write[20].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.075, 0);
-	bones.write[20].handle_offset = Vector2(0.5, 0.51);
-	bones.write[20].group = "LeftHand";
+	bones.write[20].first.first.first = "LeftMiddleProximal";
+	bones.write[20].first.first.second = "LeftHand";
+	bones.write[20].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.075, 0);
+	bones.write[20].second.first.second = Vector2(0.5, 0.51);
+	bones.write[20].second.second.first = "LeftHand";
 
-	bones.write[21].bone_name = "LeftMiddleIntermediate";
-	bones.write[21].bone_parent = "LeftMiddleProximal";
-	bones.write[21].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.075, 0);
-	bones.write[21].handle_offset = Vector2(0.5, 0.345);
-	bones.write[21].group = "LeftHand";
+	bones.write[21].first.first.first = "LeftMiddleIntermediate";
+	bones.write[21].first.first.second = "LeftMiddleProximal";
+	bones.write[21].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.075, 0);
+	bones.write[21].second.first.second = Vector2(0.5, 0.345);
+	bones.write[21].second.second.first = "LeftHand";
 
-	bones.write[22].bone_name = "LeftMiddleDistal";
-	bones.write[22].bone_parent = "LeftMiddleIntermediate";
-	bones.write[22].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
-	bones.write[22].handle_offset = Vector2(0.5, 0.22);
-	bones.write[22].group = "LeftHand";
+	bones.write[22].first.first.first = "LeftMiddleDistal";
+	bones.write[22].first.first.second = "LeftMiddleIntermediate";
+	bones.write[22].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
+	bones.write[22].second.first.second = Vector2(0.5, 0.22);
+	bones.write[22].second.second.first = "LeftHand";
 
-	bones.write[23].bone_name = "LeftRingProximal";
-	bones.write[23].bone_parent = "LeftHand";
-	bones.write[23].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.025, 0.075, 0);
-	bones.write[23].handle_offset = Vector2(0.586, 0.52);
-	bones.write[23].group = "LeftHand";
+	bones.write[23].first.first.first = "LeftRingProximal";
+	bones.write[23].first.first.second = "LeftHand";
+	bones.write[23].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.025, 0.075, 0);
+	bones.write[23].second.first.second = Vector2(0.586, 0.52);
+	bones.write[23].second.second.first = "LeftHand";
 
-	bones.write[24].bone_name = "LeftRingIntermediate";
-	bones.write[24].bone_parent = "LeftRingProximal";
-	bones.write[24].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
-	bones.write[24].handle_offset = Vector2(0.59, 0.36);
-	bones.write[24].group = "LeftHand";
+	bones.write[24].first.first.first = "LeftRingIntermediate";
+	bones.write[24].first.first.second = "LeftRingProximal";
+	bones.write[24].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
+	bones.write[24].second.first.second = Vector2(0.59, 0.36);
+	bones.write[24].second.second.first = "LeftHand";
 
-	bones.write[25].bone_name = "LeftRingDistal";
-	bones.write[25].bone_parent = "LeftRingIntermediate";
-	bones.write[25].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
-	bones.write[25].handle_offset = Vector2(0.591, 0.25);
-	bones.write[25].group = "LeftHand";
+	bones.write[25].first.first.first = "LeftRingDistal";
+	bones.write[25].first.first.second = "LeftRingIntermediate";
+	bones.write[25].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
+	bones.write[25].second.first.second = Vector2(0.591, 0.25);
+	bones.write[25].second.second.first = "LeftHand";
 
-	bones.write[26].bone_name = "LeftLittleProximal";
-	bones.write[26].bone_parent = "LeftHand";
-	bones.write[26].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.05, 0.05, 0);
-	bones.write[26].handle_offset = Vector2(0.663, 0.543);
-	bones.write[26].group = "LeftHand";
+	bones.write[26].first.first.first = "LeftLittleProximal";
+	bones.write[26].first.first.second = "LeftHand";
+	bones.write[26].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.05, 0.05, 0);
+	bones.write[26].second.first.second = Vector2(0.663, 0.543);
+	bones.write[26].second.second.first = "LeftHand";
 
-	bones.write[27].bone_name = "LeftLittleIntermediate";
-	bones.write[27].bone_parent = "LeftLittleProximal";
-	bones.write[27].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
-	bones.write[27].handle_offset = Vector2(0.672, 0.415);
-	bones.write[27].group = "LeftHand";
+	bones.write[27].first.first.first = "LeftLittleIntermediate";
+	bones.write[27].first.first.second = "LeftLittleProximal";
+	bones.write[27].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
+	bones.write[27].second.first.second = Vector2(0.672, 0.415);
+	bones.write[27].second.second.first = "LeftHand";
 
-	bones.write[28].bone_name = "LeftLittleDistal";
-	bones.write[28].bone_parent = "LeftLittleIntermediate";
-	bones.write[28].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
-	bones.write[28].handle_offset = Vector2(0.672, 0.32);
-	bones.write[28].group = "LeftHand";
+	bones.write[28].first.first.first = "LeftLittleDistal";
+	bones.write[28].first.first.second = "LeftLittleIntermediate";
+	bones.write[28].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
+	bones.write[28].second.first.second = Vector2(0.672, 0.32);
+	bones.write[28].second.second.first = "LeftHand";
 
-	bones.write[29].bone_name = "RightShoulder";
-	bones.write[29].bone_parent = "UpperChest";
-	bones.write[29].reference_pose = Transform3D(0, -1, 0, 0, 0, 1, -1, 0, 0, -0.05, 0.1, 0);
-	bones.write[29].handle_offset = Vector2(0.45, 0.235);
-	bones.write[29].group = "Body";
-	bones.write[29].required = true;
+	bones.write[29].first.first.first = "RightShoulder";
+	bones.write[29].first.first.second = "UpperChest";
+	bones.write[29].second.first.first = Transform3D(0, -1, 0, 0, 0, 1, -1, 0, 0, -0.05, 0.1, 0);
+	bones.write[29].second.first.second = Vector2(0.45, 0.235);
+	bones.write[29].second.second.first = "Body";
+	bones.write[29].second.second.second = true;
 
-	bones.write[30].bone_name = "RightUpperArm";
-	bones.write[30].bone_parent = "RightShoulder";
-	bones.write[30].reference_pose = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.05, 0);
-	bones.write[30].handle_offset = Vector2(0.4, 0.24);
-	bones.write[30].group = "Body";
-	bones.write[30].required = true;
+	bones.write[30].first.first.first = "RightUpperArm";
+	bones.write[30].first.first.second = "RightShoulder";
+	bones.write[30].second.first.first = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.05, 0);
+	bones.write[30].second.first.second = Vector2(0.4, 0.24);
+	bones.write[30].second.second.first = "Body";
+	bones.write[30].second.second.second = true;
 
-	bones.write[31].bone_name = "RightLowerArm";
-	bones.write[31].bone_parent = "RightUpperArm";
-	bones.write[31].reference_pose = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0.25, 0);
-	bones.write[31].handle_offset = Vector2(0.3, 0.24);
-	bones.write[31].group = "Body";
-	bones.write[31].required = true;
+	bones.write[31].first.first.first = "RightLowerArm";
+	bones.write[31].first.first.second = "RightUpperArm";
+	bones.write[31].second.first.first = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0.25, 0);
+	bones.write[31].second.first.second = Vector2(0.3, 0.24);
+	bones.write[31].second.second.first = "Body";
+	bones.write[31].second.second.second = true;
 
-	bones.write[32].bone_name = "RightHand";
-	bones.write[32].bone_parent = "RightLowerArm";
-	bones.write[32].tail_direction = TAIL_DIRECTION_SPECIFIC_CHILD;
-	bones.write[32].bone_tail = "RightMiddleProximal";
-	bones.write[32].reference_pose = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0.25, 0);
-	bones.write[32].handle_offset = Vector2(0.18, 0.235);
-	bones.write[32].group = "Body";
-	bones.write[32].required = true;
+	bones.write[32].first.first.first = "RightHand";
+	bones.write[32].first.first.second = "RightLowerArm";
+	bones.write[32].first.second.first = TAIL_DIRECTION_SPECIFIC_CHILD;
+	bones.write[32].first.second.second = "RightMiddleProximal";
+	bones.write[32].second.first.first = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0, 0.25, 0);
+	bones.write[32].second.first.second = Vector2(0.18, 0.235);
+	bones.write[32].second.second.first = "Body";
+	bones.write[32].second.second.second = true;
 
-	bones.write[33].bone_name = "RightThumbMetacarpal";
-	bones.write[33].bone_parent = "RightHand";
-	bones.write[33].reference_pose =
+	bones.write[33].first.first.first = "RightThumbMetacarpal";
+	bones.write[33].first.first.second = "RightHand";
+	bones.write[33].second.first.first =
 		Transform3D(0, 0.577, -0.816, 0, 0.816, 0.577, 1, 0, 0, 0.025, 0.025, 0);
-	bones.write[33].handle_offset = Vector2(0.6, 0.8);
-	bones.write[33].group = "RightHand";
+	bones.write[33].second.first.second = Vector2(0.6, 0.8);
+	bones.write[33].second.second.first = "RightHand";
 
-	bones.write[34].bone_name = "RightThumbProximal";
-	bones.write[34].bone_parent = "RightThumbMetacarpal";
-	bones.write[34].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.043, 0);
-	bones.write[34].handle_offset = Vector2(0.7, 0.69);
-	bones.write[34].group = "RightHand";
+	bones.write[34].first.first.first = "RightThumbProximal";
+	bones.write[34].first.first.second = "RightThumbMetacarpal";
+	bones.write[34].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.043, 0);
+	bones.write[34].second.first.second = Vector2(0.7, 0.69);
+	bones.write[34].second.second.first = "RightHand";
 
-	bones.write[35].bone_name = "RightThumbDistal";
-	bones.write[35].bone_parent = "RightThumbProximal";
-	bones.write[35].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.043, 0);
-	bones.write[35].handle_offset = Vector2(0.77, 0.555);
-	bones.write[35].group = "RightHand";
+	bones.write[35].first.first.first = "RightThumbDistal";
+	bones.write[35].first.first.second = "RightThumbProximal";
+	bones.write[35].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.043, 0);
+	bones.write[35].second.first.second = Vector2(0.77, 0.555);
+	bones.write[35].second.second.first = "RightHand";
 
-	bones.write[36].bone_name = "RightIndexProximal";
-	bones.write[36].bone_parent = "RightHand";
-	bones.write[36].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.025, 0.075, 0);
-	bones.write[36].handle_offset = Vector2(0.587, 0.52);
-	bones.write[36].group = "RightHand";
+	bones.write[36].first.first.first = "RightIndexProximal";
+	bones.write[36].first.first.second = "RightHand";
+	bones.write[36].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.025, 0.075, 0);
+	bones.write[36].second.first.second = Vector2(0.587, 0.52);
+	bones.write[36].second.second.first = "RightHand";
 
-	bones.write[37].bone_name = "RightIndexIntermediate";
-	bones.write[37].bone_parent = "RightIndexProximal";
-	bones.write[37].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
-	bones.write[37].handle_offset = Vector2(0.597, 0.36);
-	bones.write[37].group = "RightHand";
+	bones.write[37].first.first.first = "RightIndexIntermediate";
+	bones.write[37].first.first.second = "RightIndexProximal";
+	bones.write[37].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
+	bones.write[37].second.first.second = Vector2(0.597, 0.36);
+	bones.write[37].second.second.first = "RightHand";
 
-	bones.write[38].bone_name = "RightIndexDistal";
-	bones.write[38].bone_parent = "RightIndexIntermediate";
-	bones.write[38].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
-	bones.write[38].handle_offset = Vector2(0.597, 0.255);
-	bones.write[38].group = "RightHand";
+	bones.write[38].first.first.first = "RightIndexDistal";
+	bones.write[38].first.first.second = "RightIndexIntermediate";
+	bones.write[38].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
+	bones.write[38].second.first.second = Vector2(0.597, 0.255);
+	bones.write[38].second.second.first = "RightHand";
 
-	bones.write[39].bone_name = "RightMiddleProximal";
-	bones.write[39].bone_parent = "RightHand";
-	bones.write[39].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.075, 0);
-	bones.write[39].handle_offset = Vector2(0.5, 0.51);
-	bones.write[39].group = "RightHand";
+	bones.write[39].first.first.first = "RightMiddleProximal";
+	bones.write[39].first.first.second = "RightHand";
+	bones.write[39].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.075, 0);
+	bones.write[39].second.first.second = Vector2(0.5, 0.51);
+	bones.write[39].second.second.first = "RightHand";
 
-	bones.write[40].bone_name = "RightMiddleIntermediate";
-	bones.write[40].bone_parent = "RightMiddleProximal";
-	bones.write[40].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.075, 0);
-	bones.write[40].handle_offset = Vector2(0.5, 0.345);
-	bones.write[40].group = "RightHand";
+	bones.write[40].first.first.first = "RightMiddleIntermediate";
+	bones.write[40].first.first.second = "RightMiddleProximal";
+	bones.write[40].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.075, 0);
+	bones.write[40].second.first.second = Vector2(0.5, 0.345);
+	bones.write[40].second.second.first = "RightHand";
 
-	bones.write[41].bone_name = "RightMiddleDistal";
-	bones.write[41].bone_parent = "RightMiddleIntermediate";
-	bones.write[41].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
-	bones.write[41].handle_offset = Vector2(0.5, 0.22);
-	bones.write[41].group = "RightHand";
+	bones.write[41].first.first.first = "RightMiddleDistal";
+	bones.write[41].first.first.second = "RightMiddleIntermediate";
+	bones.write[41].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
+	bones.write[41].second.first.second = Vector2(0.5, 0.22);
+	bones.write[41].second.second.first = "RightHand";
 
-	bones.write[42].bone_name = "RightRingProximal";
-	bones.write[42].bone_parent = "RightHand";
-	bones.write[42].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.025, 0.075, 0);
-	bones.write[42].handle_offset = Vector2(0.414, 0.52);
-	bones.write[42].group = "RightHand";
+	bones.write[42].first.first.first = "RightRingProximal";
+	bones.write[42].first.first.second = "RightHand";
+	bones.write[42].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.025, 0.075, 0);
+	bones.write[42].second.first.second = Vector2(0.414, 0.52);
+	bones.write[42].second.second.first = "RightHand";
 
-	bones.write[43].bone_name = "RightRingIntermediate";
-	bones.write[43].bone_parent = "RightRingProximal";
-	bones.write[43].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
-	bones.write[43].handle_offset = Vector2(0.41, 0.36);
-	bones.write[43].group = "RightHand";
+	bones.write[43].first.first.first = "RightRingIntermediate";
+	bones.write[43].first.first.second = "RightRingProximal";
+	bones.write[43].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
+	bones.write[43].second.first.second = Vector2(0.41, 0.36);
+	bones.write[43].second.second.first = "RightHand";
 
-	bones.write[44].bone_name = "RightRingDistal";
-	bones.write[44].bone_parent = "RightRingIntermediate";
-	bones.write[44].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
-	bones.write[44].handle_offset = Vector2(0.409, 0.25);
-	bones.write[44].group = "RightHand";
+	bones.write[44].first.first.first = "RightRingDistal";
+	bones.write[44].first.first.second = "RightRingIntermediate";
+	bones.write[44].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
+	bones.write[44].second.first.second = Vector2(0.409, 0.25);
+	bones.write[44].second.second.first = "RightHand";
 
-	bones.write[45].bone_name = "RightLittleProximal";
-	bones.write[45].bone_parent = "RightHand";
-	bones.write[45].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.05, 0.05, 0);
-	bones.write[45].handle_offset = Vector2(0.337, 0.543);
-	bones.write[45].group = "RightHand";
+	bones.write[45].first.first.first = "RightLittleProximal";
+	bones.write[45].first.first.second = "RightHand";
+	bones.write[45].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.05, 0.05, 0);
+	bones.write[45].second.first.second = Vector2(0.337, 0.543);
+	bones.write[45].second.second.first = "RightHand";
 
-	bones.write[46].bone_name = "RightLittleIntermediate";
-	bones.write[46].bone_parent = "RightLittleProximal";
-	bones.write[46].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
-	bones.write[46].handle_offset = Vector2(0.328, 0.415);
-	bones.write[46].group = "RightHand";
+	bones.write[46].first.first.first = "RightLittleIntermediate";
+	bones.write[46].first.first.second = "RightLittleProximal";
+	bones.write[46].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0);
+	bones.write[46].second.first.second = Vector2(0.328, 0.415);
+	bones.write[46].second.second.first = "RightHand";
 
-	bones.write[47].bone_name = "RightLittleDistal";
-	bones.write[47].bone_parent = "RightLittleIntermediate";
-	bones.write[47].reference_pose = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
-	bones.write[47].handle_offset = Vector2(0.328, 0.32);
-	bones.write[47].group = "RightHand";
+	bones.write[47].first.first.first = "RightLittleDistal";
+	bones.write[47].first.first.second = "RightLittleIntermediate";
+	bones.write[47].second.first.first = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.025, 0);
+	bones.write[47].second.first.second = Vector2(0.328, 0.32);
+	bones.write[47].second.second.first = "RightHand";
 
-	bones.write[48].bone_name = "LeftUpperLeg";
-	bones.write[48].bone_parent = "Hips";
-	bones.write[48].reference_pose = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0.1, 0, 0);
-	bones.write[48].handle_offset = Vector2(0.549, 0.49);
-	bones.write[48].group = "Body";
-	bones.write[48].required = true;
+	bones.write[48].first.first.first = "LeftUpperLeg";
+	bones.write[48].first.first.second = "Hips";
+	bones.write[48].second.first.first = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, 0.1, 0, 0);
+	bones.write[48].second.first.second = Vector2(0.549, 0.49);
+	bones.write[48].second.second.first = "Body";
+	bones.write[48].second.second.second = true;
 
-	bones.write[49].bone_name = "LeftLowerLeg";
-	bones.write[49].bone_parent = "LeftUpperLeg";
-	bones.write[49].reference_pose = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.375, 0);
-	bones.write[49].handle_offset = Vector2(0.548, 0.683);
-	bones.write[49].group = "Body";
-	bones.write[49].required = true;
+	bones.write[49].first.first.first = "LeftLowerLeg";
+	bones.write[49].first.first.second = "LeftUpperLeg";
+	bones.write[49].second.first.first = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.375, 0);
+	bones.write[49].second.first.second = Vector2(0.548, 0.683);
+	bones.write[49].second.second.first = "Body";
+	bones.write[49].second.second.second = true;
 
-	bones.write[50].bone_name = "LeftFoot";
-	bones.write[50].bone_parent = "LeftLowerLeg";
-	bones.write[50].reference_pose = Transform3D(-1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0.375, 0);
-	bones.write[50].handle_offset = Vector2(0.545, 0.9);
-	bones.write[50].group = "Body";
-	bones.write[50].required = true;
+	bones.write[50].first.first.first = "LeftFoot";
+	bones.write[50].first.first.second = "LeftLowerLeg";
+	bones.write[50].second.first.first = Transform3D(-1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0.375, 0);
+	bones.write[50].second.first.second = Vector2(0.545, 0.9);
+	bones.write[50].second.second.first = "Body";
+	bones.write[50].second.second.second = true;
 
-	bones.write[51].bone_name = "LeftToes";
-	bones.write[51].bone_parent = "LeftFoot";
-	bones.write[51].reference_pose = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.15, 0);
-	bones.write[51].handle_offset = Vector2(0.545, 0.95);
-	bones.write[51].group = "Body";
+	bones.write[51].first.first.first = "LeftToes";
+	bones.write[51].first.first.second = "LeftFoot";
+	bones.write[51].second.first.first = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.15, 0);
+	bones.write[51].second.first.second = Vector2(0.545, 0.95);
+	bones.write[51].second.second.first = "Body";
 
-	bones.write[52].bone_name = "RightUpperLeg";
-	bones.write[52].bone_parent = "Hips";
-	bones.write[52].reference_pose = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, -0.1, 0, 0);
-	bones.write[52].handle_offset = Vector2(0.451, 0.49);
-	bones.write[52].group = "Body";
-	bones.write[52].required = true;
+	bones.write[52].first.first.first = "RightUpperLeg";
+	bones.write[52].first.first.second = "Hips";
+	bones.write[52].second.first.first = Transform3D(-1, 0, 0, 0, -1, 0, 0, 0, 1, -0.1, 0, 0);
+	bones.write[52].second.first.second = Vector2(0.451, 0.49);
+	bones.write[52].second.second.first = "Body";
+	bones.write[52].second.second.second = true;
 
-	bones.write[53].bone_name = "RightLowerLeg";
-	bones.write[53].bone_parent = "RightUpperLeg";
-	bones.write[53].reference_pose = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.375, 0);
-	bones.write[53].handle_offset = Vector2(0.452, 0.683);
-	bones.write[53].group = "Body";
-	bones.write[53].required = true;
+	bones.write[53].first.first.first = "RightLowerLeg";
+	bones.write[53].first.first.second = "RightUpperLeg";
+	bones.write[53].second.first.first = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.375, 0);
+	bones.write[53].second.first.second = Vector2(0.452, 0.683);
+	bones.write[53].second.second.first = "Body";
+	bones.write[53].second.second.second = true;
 
-	bones.write[54].bone_name = "RightFoot";
-	bones.write[54].bone_parent = "RightLowerLeg";
-	bones.write[54].reference_pose = Transform3D(-1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0.375, 0);
-	bones.write[54].handle_offset = Vector2(0.455, 0.9);
-	bones.write[54].group = "Body";
-	bones.write[54].required = true;
+	bones.write[54].first.first.first = "RightFoot";
+	bones.write[54].first.first.second = "RightLowerLeg";
+	bones.write[54].second.first.first = Transform3D(-1, 0, 0, 0, 0, -1, 0, -1, 0, 0, 0.375, 0);
+	bones.write[54].second.first.second = Vector2(0.455, 0.9);
+	bones.write[54].second.second.first = "Body";
+	bones.write[54].second.second.second = true;
 
-	bones.write[55].bone_name = "RightToes";
-	bones.write[55].bone_parent = "RightFoot";
-	bones.write[55].reference_pose = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.15, 0);
-	bones.write[55].handle_offset = Vector2(0.455, 0.95);
-	bones.write[55].group = "Body";
+	bones.write[55].first.first.first = "RightToes";
+	bones.write[55].first.first.second = "RightFoot";
+	bones.write[55].second.first.first = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.15, 0);
+	bones.write[55].second.first.second = Vector2(0.455, 0.95);
+	bones.write[55].second.second.first = "Body";
 }
 
 SkeletonProfile::~SkeletonProfile() {}
@@ -16386,177 +16347,6 @@ SkyMaterial::~SkyMaterial()
 	}
 }
 
-// --- joint_limitation_3d.cpp ---
-
-#include "servers/display/display_server.h"
-
-void JointLimitation3D::set_angle(real_t p_angle)
-{
-	angle = p_angle;
-	emit_changed();
-}
-
-real_t JointLimitation3D::get_angle() const { return angle; }
-
-Quaternion JointLimitation3D::make_space(const Vector3& p_local_forward_vector,
-	const Vector3& p_local_right_vector, const Quaternion& p_rotation_offset) const
-{
-	const double ALMOST_ONE = 1.0 - CMP_EPSILON;
-	// The default is to interpret the forward vector as the +Y axis.
-	Vector3 axis_y = p_local_forward_vector.normalized();
-	Vector3 axis_x = p_local_right_vector.normalized();
-	if (axis_x.is_zero_approx() || Math::abs(axis_x.dot(axis_y)) > ALMOST_ONE) {
-		return (Quaternion(Vector3(0, 1, 0), axis_y) * p_rotation_offset.normalized()).normalized();
-	}
-	// Prior X axis.
-	Vector3 axis_z = axis_x.cross(axis_y);
-	axis_z.normalize();
-	axis_x = axis_y.cross(axis_z);
-	axis_x.normalize();
-	return (Basis(axis_x, axis_y, axis_z).get_rotation_quaternion() * p_rotation_offset.normalized())
-		.normalized();
-}
-
-Vector3 JointLimitation3D::_solve(const Vector3& p_direction) const
-{
-	// Assume the central (forward of the cone) axis is the +Y.
-	// This is based on the coordinate system set by JointLimitation3D::make_space().
-	Vector3 center_axis = Vector3(0, 1, 0);
-
-	real_t current_angle = p_direction.angle_to(center_axis);
-	real_t max_angle = angle * 0.5;
-
-	if (current_angle <= max_angle) {
-		return p_direction;
-	}
-
-	Vector3 plane_normal;
-	if (Math::is_equal_approx((double)current_angle, Math::PI)) {
-		plane_normal = center_axis.get_any_perpendicular();
-	}
-	else {
-		plane_normal = center_axis.cross(p_direction).normalized();
-	}
-
-	Quaternion rotation = Quaternion(plane_normal, max_angle);
-	Vector3 limited_dir = rotation.xform(center_axis);
-
-	Vector3 projection = p_direction - center_axis * p_direction.dot(center_axis);
-	if (projection.length_squared() > CMP_EPSILON) {
-		Vector3 side_dir = projection.normalized();
-		Quaternion side_rotation = Quaternion(center_axis.cross(side_dir).normalized(), max_angle);
-		limited_dir = side_rotation.xform(center_axis);
-	}
-
-	return limited_dir.normalized();
-}
-
-Vector3 JointLimitation3D::solve(const Vector3& p_local_forward_vector,
-	const Vector3& p_local_right_vector, const Quaternion& p_rotation_offset,
-	const Vector3& p_local_current_vector) const
-{
-	Quaternion space = make_space(p_local_forward_vector, p_local_right_vector, p_rotation_offset);
-	Vector3 dir = p_local_current_vector.normalized();
-	return space.xform(_solve(space.xform_inv(dir)));
-}
-
-#ifdef TOOLS_ENABLED
-void JointLimitation3D::draw_shape(Ref<SurfaceTool>& p_surface_tool, const Transform3D& p_transform,
-	float p_bone_length, const Color& p_color) const
-{
-	static const int N = 16;
-	static const real_t DP = Math::TAU / (real_t)N;
-
-	real_t sphere_r = p_bone_length * (real_t)0.25;
-	if (sphere_r <= CMP_EPSILON) {
-		return;
-	}
-	real_t alpha = CLAMP((real_t)angle, (real_t)0.0, (real_t)Math::TAU) * 0.5;
-	real_t y_cap = sphere_r * Math::cos(alpha);
-	real_t r_cap = sphere_r * Math::sin(alpha);
-
-	LocalVector<Vector3> vts;
-
-	// Cone bottom.
-	if (r_cap > CMP_EPSILON) {
-		for (int i = 0; i < N; i++) {
-			real_t a0 = (real_t)i * DP;
-			real_t a1 = (real_t)((i + 1) % N) * DP;
-			Vector3 p0 = Vector3(r_cap * Math::cos(a0), y_cap, r_cap * Math::sin(a0));
-			Vector3 p1 = Vector3(r_cap * Math::cos(a1), y_cap, r_cap * Math::sin(a1));
-			vts.push_back(p0);
-			vts.push_back(p1);
-		}
-	}
-
-	// Rotate arcs around Y-axis.
-	real_t t_start;
-	real_t arc_len;
-	if (alpha <= (real_t)1e-6) {
-		t_start = (real_t)0.5 * Math::PI;
-		arc_len = Math::PI;
-	}
-	else {
-		t_start = (real_t)0.5 * Math::PI + alpha;
-		arc_len = Math::PI - alpha;
-	}
-	real_t dt = arc_len / (real_t)N;
-
-	for (int k = 0; k < N; k++) {
-		Basis ry(Vector3(0, 1, 0), (real_t)k * DP);
-
-		Vector3 prev =
-			ry.xform(Vector3(sphere_r * Math::cos(t_start), sphere_r * Math::sin(t_start), 0));
-
-		for (int s = 1; s <= N; s++) {
-			real_t t = t_start + dt * (real_t)s;
-			Vector3 cur = ry.xform(Vector3(sphere_r * Math::cos(t), sphere_r * Math::sin(t), 0));
-
-			vts.push_back(prev);
-			vts.push_back(cur);
-
-			prev = cur;
-		}
-
-		Vector3 mouth =
-			ry.xform(Vector3(sphere_r * Math::cos(t_start), sphere_r * Math::sin(t_start), 0));
-		Vector3 center = Vector3();
-
-		vts.push_back(center);
-		vts.push_back(mouth);
-	}
-
-	// Stack rings.
-	for (int i = 1; i <= 3; i++) {
-		for (int sgn = -1; sgn <= 1; sgn += 2) {
-			real_t y = (real_t)sgn * sphere_r * ((real_t)i / (real_t)4.0);
-			if (y >= y_cap - CMP_EPSILON) {
-				continue;
-			}
-			real_t ring_r2 = sphere_r * sphere_r - y * y;
-			if (ring_r2 <= (real_t)0.0) {
-				continue;
-			}
-			real_t ring_r = Math::sqrt(ring_r2);
-
-			for (int j = 0; j < N; j++) {
-				real_t a0 = (real_t)j * DP;
-				real_t a1 = (real_t)((j + 1) % N) * DP;
-				Vector3 p0 = Vector3(ring_r * Math::cos(a0), y, ring_r * Math::sin(a0));
-				Vector3 p1 = Vector3(ring_r * Math::cos(a1), y, ring_r * Math::sin(a1));
-
-				vts.push_back(p0);
-				vts.push_back(p1);
-			}
-		}
-	}
-
-	for (int64_t i = 0; i < vts.size(); i++) {
-		p_surface_tool->set_color(p_color);
-		p_surface_tool->add_vertex(p_transform.xform(vts[i]));
-	}
-}
-#endif // TOOLS_ENABLED
 
 // --- world_3d.cpp ---
 

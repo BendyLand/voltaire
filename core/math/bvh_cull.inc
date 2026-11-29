@@ -370,7 +370,7 @@ bool _cull_convex_iterative(uint32_t p_node_id, CullParams &r_params, bool p_ful
 	*ii.get_first() = CullConvexParams(p_node_id, p_fully_within);
 
 	// preallocate these as a once off to be reused
-	uint32_t max_planes = r_params.hull.num_planes;
+	uint32_t max_planes = r_params.hull.first.second;
 	uint32_t *plane_ids = (uint32_t *)alloca(sizeof(uint32_t) * max_planes);
 
 	CullConvexParams ccp;

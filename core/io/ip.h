@@ -9661,13 +9661,7 @@ namespace IP
 
 	typedef int ResolverID;
 
-	struct Interface_Info
-	{
-		String name;
-		String name_friendly;
-		String index;
-		List<IPAddress> ip_addresses;
-	};
+	using Interface_Info = Pair<Pair<String, String>, Pair<String, List<IPAddress>>>;
 
 	inline _IP_ResolverPrivate* resolver = nullptr;
 	inline void _default_resolve_hostname(

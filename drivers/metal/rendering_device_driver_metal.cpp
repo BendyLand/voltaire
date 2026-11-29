@@ -538,9 +538,9 @@ void RenderingDeviceDriverMetal::texture_get_copyable_layout(TextureID p_texture
 	PixelFormats &pf = *pixel_formats;
 	DataFormat format = pf.getDataFormat(obj->pixelFormat());
 
-	uint32_t w = MAX(1u, obj->width() >> p_subresource.mipmap);
-	uint32_t h = MAX(1u, obj->height() >> p_subresource.mipmap);
-	uint32_t d = MAX(1u, obj->depth() >> p_subresource.mipmap);
+	uint32_t w = MAX(1u, obj->width() >> p_subresource.second.second);
+	uint32_t h = MAX(1u, obj->height() >> p_subresource.second.second);
+	uint32_t d = MAX(1u, obj->depth() >> p_subresource.second.second);
 
 	uint32_t bw = 0, bh = 0;
 	get_compressed_image_format_block_dimensions(format, bw, bh);
@@ -1069,14 +1069,7 @@ void RenderingDeviceDriverMetal::shader_cache_set_entry(const SHA256Digest &key,
 	_shader_cache[key] = p_entry;
 }
 
-template <typename T, typename U>
-struct is_layout_compatible
-		: std::bool_constant<
-				  sizeof(T) == sizeof(U) &&
-				  alignof(T) == alignof(U) &&
-				  std::is_trivially_copyable_v<T> &&
-				  std::is_trivially_copyable_v<U>> {};
-static_assert(is_layout_compatible<UniformInfo::Indexes, RenderingShaderContainerMetal::UniformData::Indexes>::value, "UniformInfo::Indexes layout does not match RenderingShaderContainerMetal::UniformData::Indexes layout");
+static_assert(std::is_same_v<UniformInfo::Indexes, RenderingShaderContainerMetal::UniformData::Indexes>, "UniformInfo::Indexes layout does not match RenderingShaderContainerMetal::UniformData::Indexes layout");
 
 API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0))
 static void update_uniform_info(const RenderingShaderContainerMetal::UniformData &p_data, UniformInfo &r_ui) {
@@ -1799,13 +1792,9 @@ RenderingDeviceDriverMetal::Result<NS::SharedPtr<MTL::Function>> RenderingDevice
 	}
 
 	if (!is_sorted) {
-		struct Comparator {
-			bool operator()(const MTL::FunctionConstant *p, const MTL::FunctionConstant *q) const {
-				return p->index() < q->index();
-			}
-		};
-
-		constants.sort_custom<Comparator>();
+		std::sort(constants.ptrw(), constants.ptrw() + constants.size(), [](const MTL::FunctionConstant *p, const MTL::FunctionConstant *q) {
+			return p->index() < q->index();
+		});
 	}
 
 	// Build a sorted list of specialization constants by constant_id.
@@ -7231,18 +7220,18 @@ void MDCommandBuffer::copy_texture(RDD::TextureID p_src_texture, RDD::TextureID 
 		MTL::Size extent = MTLSizeFromVector3i(region.size);
 
 		// If copies can be performed using direct texture-texture copying, do so.
-		uint32_t src_level = region.src_subresources.mipmap;
-		uint32_t src_base_layer = region.src_subresources.base_layer;
+		uint32_t src_level = region.src_subresources[1];
+		uint32_t src_base_layer = region.src_subresources[2];
 		MTL::Size src_extent = mipmapLevelSizeFromTexture(src, src_level);
-		uint32_t dst_level = region.dst_subresources.mipmap;
-		uint32_t dst_base_layer = region.dst_subresources.base_layer;
+		uint32_t dst_level = region.dst_subresources[1];
+		uint32_t dst_base_layer = region.dst_subresources[2];
 		MTL::Size dst_extent = mipmapLevelSizeFromTexture(dst, dst_level);
 
 		// All layers may be copied at once, if the extent completely covers both images.
 		if (src_extent == extent && dst_extent == extent) {
 			enc->copyFromTexture(src, src_base_layer, src_level,
 					dst, dst_base_layer, dst_level,
-					region.src_subresources.layer_count, 1);
+					region.src_subresources[3], 1);
 		} else {
 			MTL::Origin src_origin = MTLOriginFromVector3i(region.src_offset);
 			MTL::Size src_size = clampMTLSize(extent, src_origin, src_extent);
@@ -7253,7 +7242,7 @@ void MDCommandBuffer::copy_texture(RDD::TextureID p_src_texture, RDD::TextureID 
 				layer_count = extent.depth;
 				src_size.depth = 1;
 			} else {
-				layer_count = region.src_subresources.layer_count;
+				layer_count = region.src_subresources[3];
 			}
 			MTL::Origin dst_origin = MTLOriginFromVector3i(region.dst_offset);
 
@@ -7306,7 +7295,7 @@ void MDCommandBuffer::_copy_texture_buffer(CopySource p_source,
 	for (uint32_t i = 0; i < p_regions.size(); i++) {
 		RDD::BufferTextureCopyRegion region = p_regions[i];
 
-		uint32_t mip_level = region.texture_subresource.mipmap;
+		uint32_t mip_level = region.texture_subresource.second.second;
 		MTL::Origin txt_origin = MTL::Origin(region.texture_offset.x, region.texture_offset.y, region.texture_offset.z);
 		MTL::Size src_extent = mipmapLevelSizeFromTexture(texture, mip_level);
 		MTL::Size txt_size = clampMTLSize(MTL::Size(region.texture_region_size.x, region.texture_region_size.y, region.texture_region_size.z),
@@ -7323,13 +7312,13 @@ void MDCommandBuffer::_copy_texture_buffer(CopySource p_source,
 
 		if (pf.isDepthFormat(mtlPixFmt) && pf.isStencilFormat(mtlPixFmt)) {
 			// Don't reduce depths of 32-bit depth/stencil formats.
-			if (region.texture_subresource.aspect == RDD::TEXTURE_ASPECT_DEPTH) {
+			if (region.texture_subresource.first == RDD::TEXTURE_ASPECT_DEPTH) {
 				if (pf.getBytesPerTexel(mtlPixFmt) != 4) {
 					bytesPerRow -= buffImgWd;
 					bytesPerImg -= buffImgWd * buffImgHt;
 				}
 				blit_options |= MTL::BlitOptionDepthFromDepthStencil;
-			} else if (region.texture_subresource.aspect == RDD::TEXTURE_ASPECT_STENCIL) {
+			} else if (region.texture_subresource.first == RDD::TEXTURE_ASPECT_STENCIL) {
 				// The stencil component is always 1 byte per pixel.
 				bytesPerRow = buffImgWd;
 				bytesPerImg = buffImgWd * buffImgHt;
@@ -7343,9 +7332,9 @@ void MDCommandBuffer::_copy_texture_buffer(CopySource p_source,
 
 		if (p_source == CopySource::Buffer) {
 			enc->copyFromBuffer(buffer->metal_buffer.get(), region.buffer_offset, bytesPerRow, bytesPerImg, txt_size,
-					texture, region.texture_subresource.layer, mip_level, txt_origin, blit_options);
+					texture, region.texture_subresource.second.first, mip_level, txt_origin, blit_options);
 		} else {
-			enc->copyFromTexture(texture, region.texture_subresource.layer, mip_level, txt_origin, txt_size,
+			enc->copyFromTexture(texture, region.texture_subresource.second.first, mip_level, txt_origin, txt_size,
 					buffer->metal_buffer.get(), region.buffer_offset, bytesPerRow, bytesPerImg, blit_options);
 		}
 	}

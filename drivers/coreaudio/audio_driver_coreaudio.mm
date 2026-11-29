@@ -894,22 +894,18 @@ String to_string(NSString *p_str) {
 SafeNumeric<uint64_t> Thread::id_counter(1); // The first value after .increment() is 2, hence by default the main thread ID should be 1.
 thread_local Thread::ID Thread::caller_id = Thread::id_counter.increment();
 
-struct ThreadData {
-	Thread::Callback callback;
-	void *userdata;
-	Thread::ID caller_id;
-};
+using ThreadData = Pair<Pair<Thread::Callback, void *>, Thread::ID>;
 
 void *Thread::thread_callback(void *p_data) {
 	ThreadData *thread_data = static_cast<ThreadData *>(p_data);
 
 	// Set the caller ID for this thread
-	caller_id = thread_data->caller_id;
+	caller_id = thread_data->second;
 
 	ScriptServer::thread_enter(); // Scripts may need to attach a stack.
 
 	// Call the actual callback
-	thread_data->callback(thread_data->userdata);
+	thread_data->first.first(thread_data->first.second);
 
 	ScriptServer::thread_exit();
 
@@ -943,9 +939,9 @@ Thread::ID Thread::start(Thread::Callback p_callback, void *p_user, const Settin
 	id = id_counter.increment();
 
 	ThreadData *thread_data = memnew(ThreadData);
-	thread_data->callback = p_callback;
-	thread_data->userdata = p_user;
-	thread_data->caller_id = id;
+	thread_data->first.first = p_callback;
+	thread_data->first.second = p_user;
+	thread_data->second = id;
 
 	// Create the thread
 	pthread_attr_t attr;

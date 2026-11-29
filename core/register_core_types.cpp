@@ -874,15 +874,15 @@ const HashMap<String, ProjectSettings::AutoloadInfo>& ProjectSettings::get_autol
 
 void ProjectSettings::add_autoload(const AutoloadInfo& p_autoload, bool p_front_insert)
 {
-	ERR_FAIL_COND_MSG(p_autoload.name == String(), "Trying to add autoload with no name.");
+	ERR_FAIL_COND_MSG(p_autoload.first.first == String(), "Trying to add autoload with no name.");
 	if (p_front_insert) {
-		if (data->autoloads.has(p_autoload.name)) {
-			data->autoloads.erase(p_autoload.name);
+		if (data->autoloads.has(p_autoload.first.first)) {
+			data->autoloads.erase(p_autoload.first.first);
 		}
-		data->autoloads.insert(p_autoload.name, p_autoload, true);
+		data->autoloads.insert(p_autoload.first.first, p_autoload, true);
 	}
 	else {
-		data->autoloads[p_autoload.name] = p_autoload;
+		data->autoloads[p_autoload.first.first] = p_autoload;
 	}
 }
 
@@ -907,7 +907,7 @@ ProjectSettings::AutoloadInfo ProjectSettings::get_autoload(const String& p_name
 void ProjectSettings::fix_autoload_paths()
 {
 	for (KeyValue<String, AutoloadInfo>& kv : data->autoloads) {
-		kv.value.path = ResourceUID::ensure_path(kv.value.path);
+		kv.value.first.second = ResourceUID::ensure_path(kv.value.first.second);
 	}
 }
 
@@ -2221,7 +2221,7 @@ Vector2 Input::get_joy_vibration_strength(int p_device)
 	}
 	if (data->joy_vibration.has(p_device)) {
 		return Vector2(
-			data->joy_vibration[p_device].weak_magnitude, data->joy_vibration[p_device].strong_magnitude);
+			data->joy_vibration[p_device].first.first, data->joy_vibration[p_device].first.second);
 	}
 	else {
 		return Vector2(0, 0);
@@ -2234,7 +2234,7 @@ uint64_t Input::get_joy_vibration_timestamp(int p_device)
 		return 0;
 	}
 	if (data->joy_vibration.has(p_device)) {
-		return data->joy_vibration[p_device].timestamp;
+		return data->joy_vibration[p_device].second.second;
 	}
 	else {
 		return 0;
@@ -2247,7 +2247,7 @@ float Input::get_joy_vibration_duration(int p_device)
 		return 0.0f;
 	}
 	if (data->joy_vibration.has(p_device)) {
-		return data->joy_vibration[p_device].duration;
+		return data->joy_vibration[p_device].second.first;
 	}
 	else {
 		return 0.f;
@@ -2266,16 +2266,16 @@ float Input::get_joy_vibration_remaining_duration(int p_device)
 	}
 	const VibrationInfo* vibration = data->joy_vibration.getptr(p_device);
 	if (vibration == nullptr ||
-		(vibration->weak_magnitude == 0.f && vibration->strong_magnitude == 0.f) ||
-		vibration->duration < 0.f) {
+		(vibration->first.first == 0.f && vibration->first.second == 0.f) ||
+		vibration->second.first < 0.f) {
 		return 0.f;
 	}
-	float vibration_duration = vibration->duration;
+	float vibration_duration = vibration->second.first;
 	if (vibration_duration > 0xFFFF / 1000.f || vibration_duration == 0.f) {
 		vibration_duration = 0xFFFF / 1000.f; // SDL_MAX_RUMBLE_DURATION_MS / 1000.f
 	}
 	return MAX(
-		vibration_duration - (OS::get_ticks_usec() - vibration->timestamp) / 1e6,
+		vibration_duration - (OS::get_ticks_usec() - vibration->second.second) / 1e6,
 		0.f);
 }
 
@@ -2995,10 +2995,10 @@ void Input::start_joy_vibration(
 		return;
 	}
 	VibrationInfo vibration;
-	vibration.weak_magnitude = p_weak_magnitude;
-	vibration.strong_magnitude = p_strong_magnitude;
-	vibration.duration = p_duration;
-	vibration.timestamp = OS::get_ticks_usec();
+	vibration.first.first = p_weak_magnitude;
+	vibration.first.second = p_strong_magnitude;
+	vibration.second.first = p_duration;
+	vibration.second.second = OS::get_ticks_usec();
 	data->joy_vibration[p_device] = vibration;
 }
 
@@ -3009,10 +3009,10 @@ void Input::stop_joy_vibration(int p_device)
 	}
 	_THREAD_SAFE_METHOD_
 	VibrationInfo vibration;
-	vibration.weak_magnitude = 0;
-	vibration.strong_magnitude = 0;
-	vibration.duration = 0;
-	vibration.timestamp = OS::get_ticks_usec();
+	vibration.first.first = 0;
+	vibration.first.second = 0;
+	vibration.second.first = 0;
+	vibration.second.second = OS::get_ticks_usec();
 	data->joy_vibration[p_device] = vibration;
 }
 
@@ -3419,13 +3419,13 @@ void Input::joy_button(int p_device, JoyButton p_button, bool p_pressed)
 
 	JoyEvent map = _get_mapped_button_event(data->map_db[joy.mapping], p_button);
 
-	if (map.type == TYPE_BUTTON) {
-		_button_event(p_device, (JoyButton)map.index, p_pressed);
+	if (map.first.first == TYPE_BUTTON) {
+		_button_event(p_device, (JoyButton)map.first.second, p_pressed);
 		return;
 	}
 
-	if (map.type == TYPE_AXIS) {
-		_axis_event(p_device, (JoyAxis)map.index, p_pressed ? map.value : 0.0);
+	if (map.first.first == TYPE_AXIS) {
+		_axis_event(p_device, (JoyAxis)map.first.second, p_pressed ? map.second : 0.0);
 	}
 	// no event?
 }
@@ -3459,14 +3459,14 @@ void Input::joy_axis(int p_device, JoyAxis p_axis, float p_value)
 	JoyAxisRange range;
 	JoyEvent map = _get_mapped_axis_event(data->map_db[joy.mapping], p_axis, p_value, range);
 
-	if (map.type == TYPE_BUTTON) {
-		bool pressed = map.value > 0.5;
-		if (pressed != data->joy_buttons_pressed.has(_combine_device((JoyButton)map.index, p_device))) {
-			_button_event(p_device, (JoyButton)map.index, pressed);
+	if (map.first.first == TYPE_BUTTON) {
+		bool pressed = map.second > 0.5;
+		if (pressed != data->joy_buttons_pressed.has(_combine_device((JoyButton)map.first.second, p_device))) {
+			_button_event(p_device, (JoyButton)map.first.second, pressed);
 		}
 
 		// Ensure opposite D-Pad button is also released.
-		switch ((JoyButton)map.index) {
+		switch ((JoyButton)map.first.second) {
 		case JoyButton::DPAD_UP:
 			if (data->joy_buttons_pressed.has(_combine_device(JoyButton::DPAD_DOWN, p_device))) {
 				_button_event(p_device, JoyButton::DPAD_DOWN, false);
@@ -3494,9 +3494,9 @@ void Input::joy_axis(int p_device, JoyAxis p_axis, float p_value)
 		return;
 	}
 
-	if (map.type == TYPE_AXIS) {
-		JoyAxis axis = JoyAxis(map.index);
-		float value = map.value;
+	if (map.first.first == TYPE_AXIS) {
+		JoyAxis axis = JoyAxis(map.first.second);
+		float value = map.second;
 #ifndef ANDROID_ENABLED // Android trigger values are already between 0.0f and 1.0f.
 		if (range == FULL_AXIS &&
 			(axis == JoyAxis::TRIGGER_LEFT || axis == JoyAxis::TRIGGER_RIGHT)) {
@@ -3524,21 +3524,21 @@ void Input::joy_hat(int p_device, uint32_t p_val)
 
 	JoyEvent map[(size_t)HatDir::MAX];
 
-	map[(size_t)HatDir::UP].type = TYPE_BUTTON;
-	map[(size_t)HatDir::UP].index = (int)JoyButton::DPAD_UP;
-	map[(size_t)HatDir::UP].value = 0;
+	map[(size_t)HatDir::UP].first.first = TYPE_BUTTON;
+	map[(size_t)HatDir::UP].first.second = (int)JoyButton::DPAD_UP;
+	map[(size_t)HatDir::UP].second = 0;
 
-	map[(size_t)HatDir::RIGHT].type = TYPE_BUTTON;
-	map[(size_t)HatDir::RIGHT].index = (int)JoyButton::DPAD_RIGHT;
-	map[(size_t)HatDir::RIGHT].value = 0;
+	map[(size_t)HatDir::RIGHT].first.first = TYPE_BUTTON;
+	map[(size_t)HatDir::RIGHT].first.second = (int)JoyButton::DPAD_RIGHT;
+	map[(size_t)HatDir::RIGHT].second = 0;
 
-	map[(size_t)HatDir::DOWN].type = TYPE_BUTTON;
-	map[(size_t)HatDir::DOWN].index = (int)JoyButton::DPAD_DOWN;
-	map[(size_t)HatDir::DOWN].value = 0;
+	map[(size_t)HatDir::DOWN].first.first = TYPE_BUTTON;
+	map[(size_t)HatDir::DOWN].first.second = (int)JoyButton::DPAD_DOWN;
+	map[(size_t)HatDir::DOWN].second = 0;
 
-	map[(size_t)HatDir::LEFT].type = TYPE_BUTTON;
-	map[(size_t)HatDir::LEFT].index = (int)JoyButton::DPAD_LEFT;
-	map[(size_t)HatDir::LEFT].value = 0;
+	map[(size_t)HatDir::LEFT].first.first = TYPE_BUTTON;
+	map[(size_t)HatDir::LEFT].first.second = (int)JoyButton::DPAD_LEFT;
+	map[(size_t)HatDir::LEFT].second = 0;
 
 	if (joy.mapping != -1) {
 		_get_mapped_hat_events(data->map_db[joy.mapping], (HatDir)0, map);
@@ -3549,12 +3549,12 @@ void Input::joy_hat(int p_device, uint32_t p_val)
 	for (int hat_direction = 0, hat_mask = 1; hat_direction < (int)HatDir::MAX;
 		 hat_direction++, hat_mask <<= 1) {
 		if (((int)p_val & hat_mask) != (cur_val & hat_mask)) {
-			if (map[hat_direction].type == TYPE_BUTTON) {
-				_button_event(p_device, (JoyButton)map[hat_direction].index, (int)p_val & hat_mask);
+			if (map[hat_direction].first.first == TYPE_BUTTON) {
+				_button_event(p_device, (JoyButton)map[hat_direction].first.second, (int)p_val & hat_mask);
 			}
-			if (map[hat_direction].type == TYPE_AXIS) {
-				_axis_event(p_device, (JoyAxis)map[hat_direction].index,
-					((int)p_val & hat_mask) ? map[hat_direction].value : 0.0);
+			if (map[hat_direction].first.first == TYPE_AXIS) {
+				_axis_event(p_device, (JoyAxis)map[hat_direction].first.second,
+					((int)p_val & hat_mask) ? map[hat_direction].second : 0.0);
 			}
 		}
 	}
@@ -3688,29 +3688,29 @@ void Input::_update_joypad_features(int p_device)
 Input::JoyEvent Input::_get_mapped_button_event(
 	const JoyDeviceMapping& p_mapping, JoyButton p_button)
 {
-	JoyEvent event;
+	JoyEvent event = {{TYPE_MAX, -1}, 0.f};
 
-	for (int i = 0; i < p_mapping.bindings.size(); i++) {
-		const JoyBinding binding = p_mapping.bindings[i];
+	for (int i = 0; i < p_mapping.second.size(); i++) {
+		const JoyBinding binding = p_mapping.second[i];
 		if (binding.inputType == TYPE_BUTTON && binding.input.button == p_button) {
-			event.type = binding.outputType;
+			event.first.first = binding.outputType;
 			switch (binding.outputType) {
 			case TYPE_BUTTON:
-				event.index = (int)binding.output.button;
+				event.first.second = (int)binding.output.button;
 				return event;
 			case TYPE_AXIS:
-				event.index = (int)binding.output.axis.axis;
+				event.first.second = (int)binding.output.axis.axis;
 				switch (binding.output.axis.range) {
 				case POSITIVE_HALF_AXIS:
-					event.value = 1;
+					event.second = 1;
 					break;
 				case NEGATIVE_HALF_AXIS:
-					event.value = -1;
+					event.second = -1;
 					break;
 				case FULL_AXIS:
 					// It doesn't make sense for a button to map to a full axis,
 					// but keeping as a default for a trigger with a positive half-axis.
-					event.value = 1;
+					event.second = 1;
 					break;
 				}
 				return event;
@@ -3725,10 +3725,10 @@ Input::JoyEvent Input::_get_mapped_button_event(
 Input::JoyEvent Input::_get_mapped_axis_event(
 	const JoyDeviceMapping& p_mapping, JoyAxis p_axis, float p_value, JoyAxisRange& r_range)
 {
-	JoyEvent event;
+	JoyEvent event = {{TYPE_MAX, -1}, 0.f};
 
-	for (int i = 0; i < p_mapping.bindings.size(); i++) {
-		const JoyBinding binding = p_mapping.bindings[i];
+	for (int i = 0; i < p_mapping.second.size(); i++) {
+		const JoyBinding binding = p_mapping.second[i];
 		if (binding.inputType == TYPE_AXIS && binding.input.axis.axis == p_axis) {
 			float value = p_value;
 			if (binding.input.axis.invert) {
@@ -3737,7 +3737,7 @@ Input::JoyEvent Input::_get_mapped_axis_event(
 			if (binding.input.axis.range == FULL_AXIS ||
 				(binding.input.axis.range == POSITIVE_HALF_AXIS && value >= 0) ||
 				(binding.input.axis.range == NEGATIVE_HALF_AXIS && value < 0)) {
-				event.type = binding.outputType;
+				event.first.first = binding.outputType;
 				float shifted_positive_value = 0;
 				switch (binding.input.axis.range) {
 				case POSITIVE_HALF_AXIS:
@@ -3752,35 +3752,35 @@ Input::JoyEvent Input::_get_mapped_axis_event(
 				}
 				switch (binding.outputType) {
 				case TYPE_BUTTON:
-					event.index = (int)binding.output.button;
+					event.first.second = (int)binding.output.button;
 					switch (binding.input.axis.range) {
 					case POSITIVE_HALF_AXIS:
-						event.value = shifted_positive_value;
+						event.second = shifted_positive_value;
 						break;
 					case NEGATIVE_HALF_AXIS:
-						event.value = 1 - shifted_positive_value;
+						event.second = 1 - shifted_positive_value;
 						break;
 					case FULL_AXIS:
 						// It doesn't make sense for a full axis to map to a button,
 						// but keeping as a default for a trigger with a positive half-axis.
-						event.value = (shifted_positive_value * 2) - 1;
+						event.second = (shifted_positive_value * 2) - 1;
 						break;
 					}
 					return event;
 				case TYPE_AXIS:
-					event.index = (int)binding.output.axis.axis;
-					event.value = value;
+					event.first.second = (int)binding.output.axis.axis;
+					event.second = value;
 					r_range = binding.output.axis.range;
 					if (binding.output.axis.range != binding.input.axis.range) {
 						switch (binding.output.axis.range) {
 						case POSITIVE_HALF_AXIS:
-							event.value = shifted_positive_value;
+							event.second = shifted_positive_value;
 							break;
 						case NEGATIVE_HALF_AXIS:
-							event.value = shifted_positive_value - 1;
+							event.second = shifted_positive_value - 1;
 							break;
 						case FULL_AXIS:
-							event.value = (shifted_positive_value * 2) - 1;
+							event.second = (shifted_positive_value * 2) - 1;
 							break;
 						}
 					}
@@ -3797,8 +3797,8 @@ Input::JoyEvent Input::_get_mapped_axis_event(
 void Input::_get_mapped_hat_events(
 	const JoyDeviceMapping& p_mapping, HatDir p_hat, JoyEvent r_events[(size_t)HatDir::MAX])
 {
-	for (int i = 0; i < p_mapping.bindings.size(); i++) {
-		const JoyBinding binding = p_mapping.bindings[i];
+	for (int i = 0; i < p_mapping.second.size(); i++) {
+		const JoyBinding binding = p_mapping.second[i];
 		if (binding.inputType == TYPE_HAT && binding.input.hat.hat == p_hat) {
 			HatDir hat_direction;
 			switch (binding.input.hat.hat_mask) {
@@ -3819,24 +3819,24 @@ void Input::_get_mapped_hat_events(
 				continue;
 			}
 
-			r_events[(size_t)hat_direction].type = binding.outputType;
+			r_events[(size_t)hat_direction].first.first = binding.outputType;
 			switch (binding.outputType) {
 			case TYPE_BUTTON:
-				r_events[(size_t)hat_direction].index = (int)binding.output.button;
+				r_events[(size_t)hat_direction].first.second = (int)binding.output.button;
 				break;
 			case TYPE_AXIS:
-				r_events[(size_t)hat_direction].index = (int)binding.output.axis.axis;
+				r_events[(size_t)hat_direction].first.second = (int)binding.output.axis.axis;
 				switch (binding.output.axis.range) {
 				case POSITIVE_HALF_AXIS:
-					r_events[(size_t)hat_direction].value = 1;
+					r_events[(size_t)hat_direction].second = 1;
 					break;
 				case NEGATIVE_HALF_AXIS:
-					r_events[(size_t)hat_direction].value = -1;
+					r_events[(size_t)hat_direction].second = -1;
 					break;
 				case FULL_AXIS:
 					// It doesn't make sense for a hat direction to map to a full axis,
 					// but keeping as a default for a trigger with a positive half-axis.
-					r_events[(size_t)hat_direction].value = 1;
+					r_events[(size_t)hat_direction].second = 1;
 					break;
 				}
 				break;
@@ -3880,8 +3880,8 @@ void Input::parse_mapping(const String& p_mapping)
 		return;
 	}
 
-	mapping.uid = entry[0];
-	mapping.name = entry[1];
+	mapping.first.first = entry[0];
+	mapping.first.second = entry[1];
 
 	int idx = 1;
 	while (++idx < entry.size()) {
@@ -3972,7 +3972,7 @@ void Input::parse_mapping(const String& p_mapping)
 				vformat("Unrecognized input string \"%s\" in mapping:\n%s", input, p_mapping));
 		}
 
-		mapping.bindings.push_back(binding);
+		mapping.second.push_back(binding);
 	}
 
 	data->map_db.push_back(mapping);
@@ -4009,7 +4009,7 @@ void Input::remove_joy_mapping(const String& p_guid)
 	int fallback_mapping_offset = 0;
 
 	for (int i = data->map_db.size() - 1; i >= 0; i--) {
-		if (p_guid == data->map_db[i].uid) {
+		if (p_guid == data->map_db[i].first.first) {
 			data->map_db.remove_at(i);
 
 			if (max_removed_idx == -1) {
@@ -4083,7 +4083,7 @@ void Input::_set_joypad_mapping(Joypad& p_js, int p_map_index)
 		// * On Windows for XInput devices the mapping would change the joypad's name to a
 		// collective name.
 		// * A fallback mapping is not allowed to override the joypad's name.
-		p_js.name = data->map_db[p_map_index].name;
+		p_js.name = data->map_db[p_map_index].first.second;
 	}
 	p_js.mapping = p_map_index;
 }
@@ -4094,7 +4094,7 @@ void Input::set_fallback_mapping(const String& p_guid)
 		return;
 	}
 	for (int i = 0; i < data->map_db.size(); i++) {
-		if (data->map_db[i].uid == p_guid) {
+		if (data->map_db[i].first.first == p_guid) {
 			data->fallback_mapping = i;
 			return;
 		}
@@ -13950,16 +13950,7 @@ public:
 	}
 
 private:
-	class IntermediateHull {
-	public:
-		Vertex *min_xy = nullptr;
-		Vertex *max_xy = nullptr;
-		Vertex *min_yx = nullptr;
-		Vertex *max_yx = nullptr;
-
-		IntermediateHull() {
-		}
-	};
+	using IntermediateHull = std::array<Vertex*, 4>;
 
 	enum Orientation { ORIENTATION_NONE,
 		ORIENTATION_CLOCKWISE,
@@ -14193,8 +14184,8 @@ ConvexHullInternal::Edge *ConvexHullInternal::new_edge_pair(Vertex *p_from, Vert
 }
 
 bool ConvexHullInternal::merge_projection(IntermediateHull &r_h0, IntermediateHull &r_h1, Vertex *&r_c0, Vertex *&r_c1) {
-	Vertex *v0 = r_h0.max_yx;
-	Vertex *v1 = r_h1.min_yx;
+	Vertex *v0 = r_h0[3];
+	Vertex *v1 = r_h1[2];
 	if ((v0->point.x == v1->point.x) && (v0->point.y == v1->point.y)) {
 		CHULL_ASSERT(v0->point.z < v1->point.z);
 		Vertex *v1p = v1->prev;
@@ -14211,24 +14202,24 @@ bool ConvexHullInternal::merge_projection(IntermediateHull &r_h0, IntermediateHu
 		Vertex *v1n = v1->next;
 		v1p->next = v1n;
 		v1n->prev = v1p;
-		if (v1 == r_h1.min_xy) {
+		if (v1 == r_h1[0]) {
 			if ((v1n->point.x < v1p->point.x) || ((v1n->point.x == v1p->point.x) && (v1n->point.y < v1p->point.y))) {
-				r_h1.min_xy = v1n;
+				r_h1[0] = v1n;
 			} else {
-				r_h1.min_xy = v1p;
+				r_h1[0] = v1p;
 			}
 		}
-		if (v1 == r_h1.max_xy) {
+		if (v1 == r_h1[1]) {
 			if ((v1n->point.x > v1p->point.x) || ((v1n->point.x == v1p->point.x) && (v1n->point.y > v1p->point.y))) {
-				r_h1.max_xy = v1n;
+				r_h1[1] = v1n;
 			} else {
-				r_h1.max_xy = v1p;
+				r_h1[1] = v1p;
 			}
 		}
 	}
 
-	v0 = r_h0.max_xy;
-	v1 = r_h1.max_xy;
+	v0 = r_h0[1];
+	v1 = r_h1[1];
 	Vertex *v00 = nullptr;
 	Vertex *v10 = nullptr;
 	int32_t sign = 1;
@@ -14317,8 +14308,8 @@ bool ConvexHullInternal::merge_projection(IntermediateHull &r_h0, IntermediateHu
 			v00 = v0;
 			v10 = v1;
 
-			v0 = r_h0.min_xy;
-			v1 = r_h1.min_xy;
+			v0 = r_h0[0];
+			v1 = r_h1[0];
 			sign = -1;
 		}
 	}
@@ -14329,14 +14320,14 @@ bool ConvexHullInternal::merge_projection(IntermediateHull &r_h0, IntermediateHu
 	v00->next = v10;
 	v10->prev = v00;
 
-	if (r_h1.min_xy->point.x < r_h0.min_xy->point.x) {
-		r_h0.min_xy = r_h1.min_xy;
+	if (r_h1[0]->point.x < r_h0[0]->point.x) {
+		r_h0[0] = r_h1[0];
 	}
-	if (r_h1.max_xy->point.x >= r_h0.max_xy->point.x) {
-		r_h0.max_xy = r_h1.max_xy;
+	if (r_h1[1]->point.x >= r_h0[1]->point.x) {
+		r_h0[1] = r_h1[1];
 	}
 
-	r_h0.max_yx = r_h1.max_yx;
+	r_h0[3] = r_h1[3];
 
 	r_c0 = v00;
 	r_c1 = v10;
@@ -14348,10 +14339,10 @@ void ConvexHullInternal::compute_internal(int32_t p_start, int32_t p_end, Interm
 	int32_t n = p_end - p_start;
 	switch (n) {
 		case 0:
-			r_result.min_xy = nullptr;
-			r_result.max_xy = nullptr;
-			r_result.min_yx = nullptr;
-			r_result.max_yx = nullptr;
+			r_result[0] = nullptr;
+			r_result[1] = nullptr;
+			r_result[2] = nullptr;
+			r_result[3] = nullptr;
 			return;
 		case 2: {
 			Vertex *v = original_vertices[p_start];
@@ -14369,10 +14360,10 @@ void ConvexHullInternal::compute_internal(int32_t p_start, int32_t p_end, Interm
 					CHULL_ASSERT(v->point.z < w->point.z);
 					v->next = v;
 					v->prev = v;
-					r_result.min_xy = v;
-					r_result.max_xy = v;
-					r_result.min_yx = v;
-					r_result.max_yx = v;
+					r_result[0] = v;
+					r_result[1] = v;
+					r_result[2] = v;
+					r_result[3] = v;
 				} else {
 					v->next = w;
 					v->prev = w;
@@ -14380,19 +14371,19 @@ void ConvexHullInternal::compute_internal(int32_t p_start, int32_t p_end, Interm
 					w->prev = v;
 
 					if ((dx < 0) || ((dx == 0) && (dy < 0))) {
-						r_result.min_xy = v;
-						r_result.max_xy = w;
+						r_result[0] = v;
+						r_result[1] = w;
 					} else {
-						r_result.min_xy = w;
-						r_result.max_xy = v;
+						r_result[0] = w;
+						r_result[1] = v;
 					}
 
 					if ((dy < 0) || ((dy == 0) && (dx < 0))) {
-						r_result.min_yx = v;
-						r_result.max_yx = w;
+						r_result[2] = v;
+						r_result[3] = w;
 					} else {
-						r_result.min_yx = w;
-						r_result.max_yx = v;
+						r_result[2] = w;
+						r_result[3] = v;
 					}
 				}
 
@@ -14414,10 +14405,10 @@ void ConvexHullInternal::compute_internal(int32_t p_start, int32_t p_end, Interm
 			v->next = v;
 			v->prev = v;
 
-			r_result.min_xy = v;
-			r_result.max_xy = v;
-			r_result.min_yx = v;
-			r_result.max_yx = v;
+			r_result[0] = v;
+			r_result[1] = v;
+			r_result[2] = v;
+			r_result[3] = v;
 
 			return;
 		}
@@ -14430,71 +14421,17 @@ void ConvexHullInternal::compute_internal(int32_t p_start, int32_t p_end, Interm
 		split1++;
 	}
 	compute_internal(p_start, split0, r_result);
-	IntermediateHull hull1;
+	IntermediateHull hull1 = {};
 	compute_internal(split1, p_end, hull1);
 #ifdef DEBUG_CONVEX_HULL
 	printf("\n\nMerge\n");
-	r_result.print();
-	hull1.print();
 #endif
 	merge(r_result, hull1);
 #ifdef DEBUG_CONVEX_HULL
 	printf("\n  Result\n");
-	r_result.print();
 #endif
 }
 
-#ifdef DEBUG_CONVEX_HULL
-void ConvexHullInternal::IntermediateHull::print() {
-	printf("    Hull\n");
-	for (Vertex *v = min_xy; v;) {
-		printf("      ");
-		v->print();
-		if (v == max_xy) {
-			printf(" max_xy");
-		}
-		if (v == min_yx) {
-			printf(" min_yx");
-		}
-		if (v == max_yx) {
-			printf(" max_yx");
-		}
-		if (v->next->prev != v) {
-			printf(" Inconsistency");
-		}
-		printf("\n");
-		v = v->next;
-		if (v == min_xy) {
-			break;
-		}
-	}
-	if (min_xy) {
-		min_xy->copy = (min_xy->copy == -1) ? -2 : -1;
-		min_xy->print_graph();
-	}
-}
-
-void ConvexHullInternal::Vertex::print_graph() {
-	print();
-	printf("\nEdges\n");
-	Edge *e = edges;
-	if (e) {
-		do {
-			e->print();
-			printf("\n");
-			e = e->next;
-		} while (e != edges);
-		do {
-			Vertex *v = e->target;
-			if (v->copy != copy) {
-				v->copy = copy;
-				v->print_graph();
-			}
-			e = e->next;
-		} while (e != edges);
-	}
-}
-#endif
 
 ConvexHullInternal::Orientation ConvexHullInternal::get_orientation(const Edge *p_prev, const Edge *p_next, const Point32 &p_s, const Point32 &p_t) {
 	CHULL_ASSERT(p_prev->reverse->target == p_next->reverse->target);
@@ -14705,10 +14642,10 @@ void ConvexHullInternal::find_edge_for_coplanar_faces(Vertex *p_c0, Vertex *p_c1
 }
 
 void ConvexHullInternal::merge(IntermediateHull &p_h0, IntermediateHull &p_h1) {
-	if (!p_h1.max_xy) {
+	if (!p_h1[1]) {
 		return;
 	}
-	if (!p_h0.max_xy) {
+	if (!p_h0[1]) {
 		p_h0 = p_h1;
 		return;
 	}
@@ -15006,9 +14943,9 @@ void ConvexHullInternal::compute(const Vector3 *p_coords, int32_t p_count) {
 
 	merge_stamp = -3;
 
-	IntermediateHull hull;
+	IntermediateHull hull = {};
 	compute_internal(0, p_count, hull);
-	vertex_list = hull.min_xy;
+	vertex_list = hull[0];
 #ifdef DEBUG_CONVEX_HULL
 	printf("max. edges %d (3v = %d)", max_used_edge_pairs, 3 * p_count);
 #endif
@@ -22341,81 +22278,51 @@ String FileAccess::get_token() const
 	return String::utf8(token.get_data());
 }
 
-class CharBuffer
-{
-	Vector<char> vector;
-	char stack_buffer[256];
-
-	char* buffer = nullptr;
-	int64_t capacity = 0;
-	int64_t written = 0;
-
-	bool grow()
-	{
-		if (vector.resize(Math::next_power_of_2((uint64_t)1 + (uint64_t)written)) != OK) {
-			return false;
-		}
-
-		if (buffer == stack_buffer) { // first chunk?
-
-			for (int64_t i = 0; i < written; i++) {
-				vector.write[i] = stack_buffer[i];
-			}
-		}
-
-		buffer = vector.ptrw();
-		capacity = vector.size();
-		ERR_FAIL_COND_V(written >= capacity, false);
-
-		return true;
-	}
-
-public:
-	_FORCE_INLINE_ CharBuffer() : buffer(stack_buffer), capacity(std_size(stack_buffer)) {}
-
-	_FORCE_INLINE_ void push_back(char p_char)
-	{
-		if (written >= capacity) {
-			ERR_FAIL_COND(!grow());
-		}
-
-		buffer[written++] = p_char;
-	}
-
-	_FORCE_INLINE_ const char* get_data() const { return buffer; }
-};
-
 String FileAccess::get_line() const
 {
-	CharBuffer line;
+	Vector<char> line_vec;
+	char stack_buffer[256];
+	char* buffer = stack_buffer;
+	int64_t capacity = std_size(stack_buffer);
+	int64_t written = 0;
+
+	auto push_char = [&](char p_char) {
+		if (written >= capacity) {
+			ERR_FAIL_COND(line_vec.resize(Math::next_power_of_2((uint64_t)1 + (uint64_t)written)) != OK);
+			if (buffer == stack_buffer) {
+				for (int64_t i = 0; i < written; i++) {
+					line_vec.write[i] = stack_buffer[i];
+				}
+			}
+			buffer = line_vec.ptrw();
+			capacity = line_vec.size();
+			ERR_FAIL_COND(written >= capacity);
+		}
+		buffer[written++] = p_char;
+	};
 
 	uint8_t c = get_8();
 
 	while (!eof_reached()) {
 		if (c == '\r' || c == '\n' || c == '\0' || get_error() != OK) {
 			if (c == '\r') {
-				// Check for Windows-style EOL.
 				const uint64_t prev_pos = get_position() - 1;
 				if (unlikely(get_8() != '\n')) {
-					// HACK: We can't simply check the next value in a vacuum, so we risk triggering
-					//  an EOL false-positive in the unlikely event that this `\r` was the final
-					//  value of the file. Unilaterally work around by re-reading the *previous*
-					//  byte (the starting `\r`) to ensure `get_error()` returns `OK`.
 					const_cast<FileAccess*>(this)->seek(prev_pos);
 					get_8();
 				}
 			}
-			line.push_back(0);
-			return String::utf8(line.get_data());
+			push_char(0);
+			return String::utf8(buffer);
 		}
 		else {
-			line.push_back(char(c));
+			push_char(char(c));
 		}
 
 		c = get_8();
 	}
-	line.push_back(0);
-	return String::utf8(line.get_data());
+	push_char(0);
+	return String::utf8(buffer);
 }
 
 Vector<String> FileAccess::get_csv_line(const String& p_delim) const
@@ -23921,49 +23828,6 @@ Vector<float> vector3_to_float32_array(const Vector3* p_vecs, size_t p_count)
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-int PackedDataContainer::size() const { return _size(0); }
-
-uint32_t PackedDataContainer::_type_at_ofs(uint32_t p_ofs) const
-{
-	ERR_FAIL_COND_V(p_ofs + 4 > (uint32_t)data.size(), 0);
-	const uint8_t* rd = data.ptr();
-	ERR_FAIL_NULL_V(rd, 0);
-	const uint8_t* r = &rd[p_ofs];
-	uint32_t type = decode_uint32(r);
-
-	return type;
-}
-
-int PackedDataContainer::_size(uint32_t p_ofs) const
-{
-	ERR_FAIL_COND_V(p_ofs + 4 > (uint32_t)data.size(), 0);
-	const uint8_t* rd = data.ptr();
-	ERR_FAIL_NULL_V(rd, 0);
-	const uint8_t* r = &rd[p_ofs];
-	uint32_t type = decode_uint32(r);
-
-	if (type == TYPE_ARRAY) {
-		uint32_t len = decode_uint32(r + 4);
-		return len;
-
-	}
-	else if (type == TYPE_DICT) {
-		uint32_t len = decode_uint32(r + 4);
-		return len;
-	}
-
-	return -1;
-}
-
-void PackedDataContainer::_set_data(const Vector<uint8_t>& p_data)
-{
-	data = p_data;
-	datalen = data.size();
-}
-
-Vector<uint8_t> PackedDataContainer::_get_data() const { return data; }
-
-int PackedDataContainerRef::size() const { return from->_size(offset); }
 
 void ConfigFile::erase_section_key(const String& p_section, const String& p_key) {}
 
@@ -28753,7 +28617,7 @@ void ZipArchive::initialize()
 void ZipArchive::finalize()
 {
 	if (data != nullptr) {
-		data->packages.clear();
+		data->first.clear();
 		memdelete(data);
 		data = nullptr;
 	}
@@ -28770,7 +28634,7 @@ unzFile ZipArchive::get_file_handle(const String& p_file)
 {
 	ERR_FAIL_NULL_V(data, nullptr);
 	ERR_FAIL_COND_V_MSG(!file_exists(p_file), nullptr, vformat("File '%s' doesn't exist.", p_file));
-	File file = data->files[p_file];
+	File file = data->second[p_file];
 
 	zlib_filefunc_def io;
 	memset(&io, 0, sizeof(io));
@@ -28788,9 +28652,9 @@ unzFile ZipArchive::get_file_handle(const String& p_file)
 	io.alloc_mem = godot_alloc;
 	io.free_mem = godot_free;
 
-	unzFile pkg = unzOpen2(data->packages[file.first].utf8().get_data(), &io);
+	unzFile pkg = unzOpen2(data->first[file.first].utf8().get_data(), &io);
 	ERR_FAIL_NULL_V_MSG(
-		pkg, nullptr, vformat("Cannot open file '%s'.", data->packages[file.first]));
+		pkg, nullptr, vformat("Cannot open file '%s'.", data->first[file.first]));
 	int unz_err = unzGoToFilePos(pkg, &file.second);
 	if (unz_err != UNZ_OK || unzOpenCurrentFile(pkg) != UNZ_OK) {
 		unzClose(pkg);
@@ -28837,8 +28701,8 @@ bool ZipArchive::try_open_pack(const String& p_path, bool p_replace_files, uint6
 	int err = unzGetGlobalInfo64(zfile, &gi);
 	ERR_FAIL_COND_V(err != UNZ_OK, false);
 
-	data->packages.push_back(p_path);
-	int pkg_num = data->packages.size() - 1;
+	data->first.push_back(p_path);
+	int pkg_num = data->first.size() - 1;
 
 	for (uint64_t i = 0; i < gi.number_entry; i++) {
 		char filename_inzip[256];
@@ -28853,7 +28717,7 @@ bool ZipArchive::try_open_pack(const String& p_path, bool p_replace_files, uint6
 		unzGetFilePos(zfile, &f.second);
 
 		String fname = String("res://") + String::utf8(filename_inzip);
-		data->files[fname] = f;
+		data->second[fname] = f;
 
 		uint8_t md5[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 		PackedData::add_path(p_path, fname, 1, 0, md5, p_source, p_replace_files, false);
@@ -28870,7 +28734,7 @@ bool ZipArchive::try_open_pack(const String& p_path, bool p_replace_files, uint6
 
 bool ZipArchive::file_exists(const String& p_name)
 {
-	return data != nullptr && data->files.has(p_name);
+	return data != nullptr && data->second.has(p_name);
 }
 
 Ref<FileAccess> ZipArchive::get_file(
@@ -31024,32 +30888,23 @@ HTTPClient::~HTTPClient() {}
 
 struct _IP_ResolverPrivate
 {
-	struct QueueItem
+	SafeNumeric<IP::ResolverStatus> queue_status[IP::RESOLVER_MAX_QUERIES];
+	List<IPAddress> queue_response[IP::RESOLVER_MAX_QUERIES];
+	String queue_hostname[IP::RESOLVER_MAX_QUERIES];
+	IP::Type queue_type[IP::RESOLVER_MAX_QUERIES];
+
+	_IP_ResolverPrivate()
 	{
-		SafeNumeric<IP::ResolverStatus> status;
-
-		List<IPAddress> response;
-
-		String hostname;
-		IP::Type type;
-
-		void clear()
-		{
-			status.set(IP::RESOLVER_STATUS_NONE);
-			response.clear();
-			type = IP::TYPE_NONE;
-			hostname = "";
+		for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
+			queue_status[i].set(IP::RESOLVER_STATUS_NONE);
+			queue_type[i] = IP::TYPE_NONE;
 		}
-
-		QueueItem() { clear(); }
-	};
-
-	QueueItem queue[IP::RESOLVER_MAX_QUERIES];
+	}
 
 	IP::ResolverID find_empty_id() const
 	{
 		for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
-			if (queue[i].status.get() == IP::RESOLVER_STATUS_NONE) {
+			if (queue_status[i].get() == IP::RESOLVER_STATUS_NONE) {
 				return i;
 			}
 		}
@@ -31065,14 +30920,14 @@ struct _IP_ResolverPrivate
 	void resolve_queues()
 	{
 		for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
-			if (queue[i].status.get() != IP::RESOLVER_STATUS_WAITING) {
+			if (queue_status[i].get() != IP::RESOLVER_STATUS_WAITING) {
 				continue;
 			}
 
 			MutexLock lock(mutex);
 			List<IPAddress> response;
-			String hostname = queue[i].hostname;
-			IP::Type type = queue[i].type;
+			String hostname = queue_hostname[i];
+			IP::Type type = queue_type[i];
 			lock.temp_unlock();
 
 			// We should not lock while resolving the hostname,
@@ -31081,7 +30936,7 @@ struct _IP_ResolverPrivate
 
 			lock.temp_relock();
 			// Could have been completed by another function, or deleted.
-			if (queue[i].status.get() != IP::RESOLVER_STATUS_WAITING) {
+			if (queue_status[i].get() != IP::RESOLVER_STATUS_WAITING) {
 				continue;
 			}
 			// We might be overriding another result, but we don't care as long as the result is
@@ -31090,8 +30945,8 @@ struct _IP_ResolverPrivate
 				String key = get_cache_key(hostname, type);
 				cache[key] = response;
 			}
-			queue[i].response = response;
-			queue[i].status.set(
+			queue_response[i] = response;
+			queue_status[i].set(
 				response.is_empty() ? IP::RESOLVER_STATUS_ERROR : IP::RESOLVER_STATUS_DONE);
 		}
 	}
@@ -31167,15 +31022,15 @@ IP::ResolverID IP::resolve_hostname_queue_item(const String& p_hostname, IP::Typ
 	}
 
 	String key = _IP_ResolverPrivate::get_cache_key(p_hostname, p_type);
-	resolver->queue[id].hostname = p_hostname;
-	resolver->queue[id].type = p_type;
+	resolver->queue_hostname[id] = p_hostname;
+	resolver->queue_type[id] = p_type;
 	if (resolver->cache.has(key)) {
-		resolver->queue[id].response = resolver->cache[key];
-		resolver->queue[id].status.set(IP::RESOLVER_STATUS_DONE);
+		resolver->queue_response[id] = resolver->cache[key];
+		resolver->queue_status[id].set(IP::RESOLVER_STATUS_DONE);
 	}
 	else {
-		resolver->queue[id].response = List<IPAddress>();
-		resolver->queue[id].status.set(IP::RESOLVER_STATUS_WAITING);
+		resolver->queue_response[id] = List<IPAddress>();
+		resolver->queue_status[id].set(IP::RESOLVER_STATUS_WAITING);
 		if (resolver->thread.is_started()) {
 			resolver->sem.post();
 		}
@@ -31195,7 +31050,7 @@ IP::ResolverStatus IP::get_resolve_item_status(ResolverID p_id)
 				"performing less network requests at once.",
 			p_id, IP::RESOLVER_MAX_QUERIES));
 
-	IP::ResolverStatus res = resolver->queue[p_id].status.get();
+	IP::ResolverStatus res = resolver->queue_status[p_id].get();
 	if (res == IP::RESOLVER_STATUS_NONE) {
 		ERR_PRINT("Condition status == IP::RESOLVER_STATUS_NONE");
 		return IP::RESOLVER_STATUS_NONE;
@@ -31213,12 +31068,12 @@ IPAddress IP::get_resolve_item_address(ResolverID p_id)
 
 	MutexLock lock(resolver->mutex);
 
-	if (resolver->queue[p_id].status.get() != IP::RESOLVER_STATUS_DONE) {
-		ERR_PRINT(vformat("Resolve of '%s' didn't complete yet.", resolver->queue[p_id].hostname));
+	if (resolver->queue_status[p_id].get() != IP::RESOLVER_STATUS_DONE) {
+		ERR_PRINT(vformat("Resolve of '%s' didn't complete yet.", resolver->queue_hostname[p_id]));
 		return IPAddress();
 	}
 
-	List<IPAddress> res(resolver->queue[p_id].response);
+	List<IPAddress> res(resolver->queue_response[p_id]);
 
 	for (const IPAddress& E : res) {
 		if (E.is_valid()) {
@@ -31236,7 +31091,7 @@ void IP::erase_resolve_item(ResolverID p_id)
 				"performing less network requests at once.",
 			p_id, IP::RESOLVER_MAX_QUERIES));
 
-	resolver->queue[p_id].status.set(IP::RESOLVER_STATUS_NONE);
+	resolver->queue_status[p_id].set(IP::RESOLVER_STATUS_NONE);
 }
 
 void IP::clear_cache(const String& p_hostname)
@@ -31272,7 +31127,7 @@ void IP::get_local_addresses(List<IPAddress>* r_addresses)
 	HashMap<String, Interface_Info> interfaces;
 	get_local_interfaces(&interfaces);
 	for (const KeyValue<String, Interface_Info>& E : interfaces) {
-		for (const IPAddress& F : E.value.ip_addresses) {
+		for (const IPAddress& F : E.value.second.second) {
 			r_addresses->push_front(F);
 		}
 	}
@@ -54868,82 +54723,9 @@ Translation::~Translation()
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-int PluralRules::_find_unquoted(const String& p_src, char32_t p_chr) const
-{
-	const int len = p_src.length();
-	if (len == 0) {
-		return -1;
-	}
-
-	const char32_t* src = p_src.get_data();
-	bool in_quote = false;
-	for (int i = 0; i < len; i++) {
-		if (in_quote) {
-			if (src[i] == ')') {
-				in_quote = false;
-			}
-		}
-		else {
-			if (src[i] == '(') {
-				in_quote = true;
-			}
-			else if (src[i] == p_chr) {
-				return i;
-			}
-		}
-	}
-
-	return -1;
-}
-
-void PluralRules::_cache_plural_tests(const String& p_plural_rule, Ref<EQNode>& p_node)
-{
-	// Some examples of p_plural_rule passed in can have the form:
-	// "n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5"
-	// (Arabic) "n >= 2" (French) // When evaluating the last, especially careful with this one. "n
-	// != 1" (English)
-
-	String rule = p_plural_rule;
-	if (rule.begins_with("(") && rule.ends_with(")")) {
-		int bcount = 0;
-		for (int i = 1; i < rule.length() - 1 && bcount >= 0; i++) {
-			if (rule[i] == '(') {
-				bcount++;
-			}
-			else if (rule[i] == ')') {
-				bcount--;
-			}
-		}
-		if (bcount == 0) {
-			rule = rule.substr(1, rule.length() - 2);
-		}
-	}
-
-	int first_ques_mark = _find_unquoted(rule, '?');
-	int first_colon = _find_unquoted(rule, ':');
-
-	if (first_ques_mark == -1) {
-		p_node->regex = rule.strip_edges();
-		return;
-	}
-
-	p_node->regex = rule.substr(0, first_ques_mark).strip_edges();
-
-	p_node->left.instantiate();
-	_cache_plural_tests(
-		rule.substr(first_ques_mark + 1, first_colon - first_ques_mark - 1).strip_edges(),
-		p_node->left);
-	p_node->right.instantiate();
-	_cache_plural_tests(rule.substr(first_colon + 1).strip_edges(), p_node->right);
-}
-
 PluralRules::PluralRules(int p_nplurals, const String& p_plural)
 	: nplurals(p_nplurals), plural(p_plural)
 {
-	equi_tests.instantiate();
-	_cache_plural_tests(plural, equi_tests);
-
-	expr.instantiate();
 }
 
 int PluralRules::evaluate(int p_n) const { return 0; }
@@ -57447,12 +57229,12 @@ void TranslationServer::init_locale_info()
 	idx = 0;
 	while (locale_scripts[idx][0] != nullptr) {
 		LocaleScriptInfo info;
-		info.name = locale_scripts[idx][0];
-		info.script = locale_scripts[idx][1];
-		info.default_country = locale_scripts[idx][2];
+		info.first.first = locale_scripts[idx][0];
+		info.first.second = locale_scripts[idx][1];
+		info.second.first = locale_scripts[idx][2];
 		Vector<String> supported_countries = String(locale_scripts[idx][3]).split(",", false);
 		for (int i = 0; i < supported_countries.size(); i++) {
-			info.supported_countries.insert(supported_countries[i]);
+			info.second.second.insert(supported_countries[i]);
 		}
 		locale_script_info.push_back(info);
 		idx++;
@@ -57641,9 +57423,9 @@ TranslationServer::Locale::Locale(
 		if (script.is_empty()) {
 			for (int i = 0; i < TranslationServer::locale_script_info.size(); i++) {
 				const LocaleScriptInfo& info = TranslationServer::locale_script_info[i];
-				if (info.name == language) {
-					if (country.is_empty() || info.supported_countries.has(country)) {
-						script = info.script;
+				if (info.first.first == language) {
+					if (country.is_empty() || info.second.second.has(country)) {
+						script = info.first.second;
 						break;
 					}
 				}
@@ -57653,8 +57435,8 @@ TranslationServer::Locale::Locale(
 			// Add conntry code based on script for some ambiguous cases.
 			for (int i = 0; i < TranslationServer::locale_script_info.size(); i++) {
 				const LocaleScriptInfo& info = TranslationServer::locale_script_info[i];
-				if (info.name == language && info.script == script) {
-					country = info.default_country;
+				if (info.first.first == language && info.first.second == script) {
+					country = info.second.first;
 					break;
 				}
 			}
@@ -72073,7 +71855,6 @@ void ResourceImporterScene::_add_shapes(Node* p_node, const Vector<Ref<Shape3D>>
 }
 
 Vector<Ref<EditorSceneFormatImporter>> ResourceImporterScene::scene_importers;
-Vector<Ref<EditorScenePostImportPlugin>> ResourceImporterScene::post_importer_plugins;
 
 bool ResourceImporterScene::has_advanced_options() const { return false; }
 
@@ -72096,24 +71877,6 @@ void ResourceImporterScene::add_scene_importer(
 	}
 }
 
-void ResourceImporterScene::remove_post_importer_plugin(
-	const Ref<EditorScenePostImportPlugin>& p_plugin)
-{
-	post_importer_plugins.erase(p_plugin);
-}
-
-void ResourceImporterScene::add_post_importer_plugin(
-	const Ref<EditorScenePostImportPlugin>& p_plugin, bool p_first_priority)
-{
-	ERR_FAIL_COND(p_plugin.is_null());
-	if (p_first_priority) {
-		post_importer_plugins.insert(0, p_plugin);
-	}
-	else {
-		post_importer_plugins.push_back(p_plugin);
-	}
-}
-
 void ResourceImporterScene::remove_scene_importer(Ref<EditorSceneFormatImporter> p_importer)
 {
 	scene_importers.erase(p_importer);
@@ -72122,7 +71885,6 @@ void ResourceImporterScene::remove_scene_importer(Ref<EditorSceneFormatImporter>
 void ResourceImporterScene::clean_up_importer_plugins()
 {
 	scene_importers.clear();
-	post_importer_plugins.clear();
 }
 
 void ResourceImporterScene::get_scene_importer_extensions(List<String>* p_extensions)
@@ -73085,19 +72847,7 @@ struct Lightmapper::RDState
 	Vector2i area_light_atlas_size;
 	PackedByteArray area_light_atlas_data;
 
-	struct TriangleSort
-	{
-		uint32_t cell_index = 0;
-		uint32_t triangle_index = 0;
-		AABB triangle_aabb;
-
-		bool operator<(const TriangleSort& p_triangle_sort) const
-		{
-			return cell_index <
-				   p_triangle_sort
-					   .cell_index; // sorting by triangle index in this case makes no sense
-		}
-	};
+	using TriangleSort = Pair<Pair<uint32_t, uint32_t>, AABB>;
 
 	void _plot_triangle_into_triangle_index_list(int p_size, const Vector3i& p_ofs,
 		const AABB& p_bounds, const Vector3 p_points[3], uint32_t p_triangle_index,
@@ -73365,12 +73115,12 @@ void Lightmapper::RDState::_plot_triangle_into_triangle_index_list(int p_size, c
 		if (half_size == 1) {
 			// got to the end
 			TriangleSort ts;
-			ts.cell_index = n.x + (n.y * p_grid_size) + (n.z * p_grid_size * p_grid_size);
-			ts.triangle_index = p_triangle_index;
-			ts.triangle_aabb.position = p_points[0];
-			ts.triangle_aabb.size = Vector3();
-			ts.triangle_aabb.expand_to(p_points[1]);
-			ts.triangle_aabb.expand_to(p_points[2]);
+			ts.first.first = n.x + (n.y * p_grid_size) + (n.z * p_grid_size * p_grid_size);
+			ts.first.second = p_triangle_index;
+			ts.second.position = p_points[0];
+			ts.second.size = Vector3();
+			ts.second.expand_to(p_points[1]);
+			ts.second.expand_to(p_points[2]);
 			p_triangles_sort.push_back(ts);
 		}
 		else {
@@ -73389,16 +73139,16 @@ void Lightmapper::RDState::_sort_triangle_clusters(uint32_t p_cluster_size, uint
 	}
 
 	// Compute AABB for all triangles in the range.
-	AABB cluster_aabb = p_triangle_sort[p_index_start].triangle_aabb;
+	AABB cluster_aabb = p_triangle_sort[p_index_start].second;
 	for (uint32_t i = 1; i < p_count; i++) {
-		cluster_aabb.merge_with(p_triangle_sort[p_index_start + i].triangle_aabb);
+		cluster_aabb.merge_with(p_triangle_sort[p_index_start + i].second);
 	}
 
 	if (p_count > p_cluster_size) {
 		int longest_axis_index = cluster_aabb.get_longest_axis_index();
 		DEV_ASSERT(longest_axis_index >= 0 && longest_axis_index < 3 && "Invalid axis returned by AABB.");
 		auto axis_cmp = [longest_axis_index](const TriangleSort& p_a, const TriangleSort& p_b) {
-			return p_a.triangle_aabb.get_center()[longest_axis_index] < p_b.triangle_aabb.get_center()[longest_axis_index];
+			return p_a.second.get_center()[longest_axis_index] < p_b.second.get_center()[longest_axis_index];
 		};
 		SortArray<TriangleSort, decltype(axis_cmp)> triangle_sorter{axis_cmp};
 		triangle_sorter.sort(&p_triangle_sort[p_index_start], p_count);
@@ -73747,7 +73497,8 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 			grid_size, Vector3i(), bounds, face, i, triangle_sort, grid_size);
 	}
 	// sort it
-	triangle_sort.sort();
+	auto cell_cmp = [](const TriangleSort& p_a, const TriangleSort& p_b) { return p_a.first.first < p_b.first.first; };
+	SortArray<TriangleSort, decltype(cell_cmp)>{cell_cmp}.sort(triangle_sort.ptr(), triangle_sort.size());
 
 	LocalVector<uint32_t> cluster_indices;
 	LocalVector<ClusterAABB> cluster_aabbs;
@@ -73764,7 +73515,7 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 		uint32_t cluster_count = 0;
 		uint32_t solid_cell_count = 0;
 		for (uint32_t i = 0; i < triangle_sort.size(); i++) {
-			uint32_t cell = triangle_sort[i].cell_index;
+			uint32_t cell = triangle_sort[i].first.first;
 			if (cell != last_cell) {
 				giw[cell * 2 + 1] = solid_cell_count;
 				solid_cell_count++;
@@ -73806,14 +73557,14 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 			cluster_indices[solid_cell_index * 2] = cluster_index;
 			cluster_indices[solid_cell_index * 2 + 1] = i;
 
-			uint32_t cell = triangle_sort[i].cell_index;
+			uint32_t cell = triangle_sort[i].first.first;
 			uint32_t triangle_count = giw[cell * 2];
 			uint32_t cell_cluster_count = (triangle_count + p_cluster_size - 1) / p_cluster_size;
 			_sort_triangle_clusters(
 				p_cluster_size, cluster_index, i, triangle_count, triangle_sort, cluster_aabbs);
 
 			for (uint32_t j = 0; j < triangle_count; j++) {
-				tiw[i + j] = triangle_sort[i + j].triangle_index;
+				tiw[i + j] = triangle_sort[i + j].first.second;
 			}
 
 			i += triangle_count;
@@ -74965,41 +74716,11 @@ void uninitialize_betsy_module(ModuleInitializationLevel p_level) {
 void image_compress_cvtt(Image *p_image, Image::UsedChannels p_channels, Image::BPTCFormat p_bptc_format);
 void image_decompress_cvtt(Image *p_image);
 
-struct CVTTCompressionRowTask
+static void _digest_row_task(const uint8_t* in_bytes, uint8_t* out_bytes, int w, int h,
+	int y_start, int bytes_per_pixel, bool is_hdr, bool is_signed,
+	const cvtt::Options& p_options, const cvtt::BC7EncodingPlan& p_bc7_plan)
 {
-	Vector<uint8_t> in_mm;
-	uint8_t* out_mm_bytes = nullptr;
-	int y_start = 0;
-	int width = 0;
-	int height = 0;
-};
-
-struct CVTTCompressionJobQueue
-{
-	bool is_hdr = false;
-	bool is_signed = false;
-	int bytes_per_pixel = 0;
-	cvtt::BC7EncodingPlan bc7_plan;
-	cvtt::Options options;
-	const CVTTCompressionRowTask* job_tasks = nullptr;
-	uint32_t num_tasks = 0;
-	SafeNumeric<uint32_t> current_task;
-};
-
-static void _digest_row_task(
-	const CVTTCompressionJobQueue& p_job_params, const CVTTCompressionRowTask& p_row_task)
-{
-	const uint8_t* in_bytes = p_row_task.in_mm.ptr();
-	uint8_t* out_bytes = p_row_task.out_mm_bytes;
-	int w = p_row_task.width;
-	int h = p_row_task.height;
-
-	int y_start = p_row_task.y_start;
 	int y_end = y_start + 4;
-
-	int bytes_per_pixel = p_job_params.bytes_per_pixel;
-	bool is_hdr = p_job_params.is_hdr;
-	bool is_signed = p_job_params.is_signed;
 
 	cvtt::PixelBlockU8 input_blocks_ldr[cvtt::NumParallelBlocks];
 	cvtt::PixelBlockF16 input_blocks_hdr[cvtt::NumParallelBlocks];
@@ -75045,15 +74766,15 @@ static void _digest_row_task(
 
 		if (is_hdr) {
 			if (is_signed) {
-				cvtt::Kernels::EncodeBC6HS(output_blocks, input_blocks_hdr, p_job_params.options);
+				cvtt::Kernels::EncodeBC6HS(output_blocks, input_blocks_hdr, p_options);
 			}
 			else {
-				cvtt::Kernels::EncodeBC6HU(output_blocks, input_blocks_hdr, p_job_params.options);
+				cvtt::Kernels::EncodeBC6HU(output_blocks, input_blocks_hdr, p_options);
 			}
 		}
 		else {
 			cvtt::Kernels::EncodeBC7(
-				output_blocks, input_blocks_ldr, p_job_params.options, p_job_params.bc7_plan);
+				output_blocks, input_blocks_ldr, p_options, p_bc7_plan);
 		}
 
 		unsigned int num_real_blocks = ((w - x_start) + 3) / 4;
@@ -75134,23 +74855,9 @@ void image_compress_cvtt(
 
 	int64_t dst_ofs = 0;
 
-	CVTTCompressionJobQueue job_queue;
-	job_queue.is_hdr = is_hdr;
-	job_queue.is_signed = is_signed;
-	job_queue.options = options;
-	job_queue.bytes_per_pixel = is_hdr ? 6 : 4;
-	cvtt::Kernels::ConfigureBC7EncodingPlanFromQuality(job_queue.bc7_plan, 5);
-
-	// Amdahl's law (Wikipedia)
-	// If a program needs 20 hours to complete using a single thread, but a one-hour portion of the
-	// program cannot be parallelized, therefore only the remaining 19 hours (p = 0.95) of execution
-	// time can be parallelized, then regardless of how many threads are devoted to a parallelized
-	// execution of this program, the minimum execution time cannot be less than one hour.
-	//
-	// The number of executions with different inputs can be increased while the latency is the
-	// same.
-
-	Vector<CVTTCompressionRowTask> tasks;
+	int bytes_per_pixel = is_hdr ? 6 : 4;
+	cvtt::BC7EncodingPlan bc7_plan;
+	cvtt::Kernels::ConfigureBC7EncodingPlanFromQuality(bc7_plan, 5);
 
 	for (int i = 0; i <= mm_count; i++) {
 		Vector<uint8_t> in_data;
@@ -75206,25 +74913,13 @@ void image_compress_cvtt(
 		uint8_t* out_bytes = &wb[dst_ofs];
 
 		for (int y_start = 0; y_start < height; y_start += 4) {
-			CVTTCompressionRowTask row_task;
-			row_task.width = width;
-			row_task.height = height;
-			row_task.y_start = y_start;
-			row_task.in_mm = in_data;
-			row_task.out_mm_bytes = out_bytes;
-
-			tasks.push_back(row_task);
-
+			_digest_row_task(in_data.ptr(), out_bytes, width, height, y_start, bytes_per_pixel,
+				is_hdr, is_signed, options, bc7_plan);
 			out_bytes += 16 * (bw / 4);
 		}
 
 		dst_ofs += Image::get_format_pixels_shifted(target_format, MAX(4, bw) * MAX(4, bh));
 	}
-
-	const CVTTCompressionRowTask* tasks_rb = tasks.ptr();
-
-	job_queue.job_tasks = &tasks_rb[0];
-	job_queue.num_tasks = static_cast<uint32_t>(tasks.size());
 
 	p_image->set_data(w, h, p_image->has_mipmaps(), target_format, data);
 

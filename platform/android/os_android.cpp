@@ -192,10 +192,10 @@ Error OS_Android::open_dynamic_library(const String &p_path, void *&p_library_ha
 		// Try to copy to the internal directory for access.
 		const String dynamic_library_path = get_dynamic_libraries_path();
 
-		if (p_data != nullptr && p_data->library_dependencies != nullptr && !p_data->library_dependencies->is_empty()) {
+		if (p_data != nullptr && p_data->second.second != nullptr && !p_data->second.second->is_empty()) {
 			// Copy the library dependencies
 			print_verbose("Copying library dependencies..");
-			for (const String &library_dependency_path : *p_data->library_dependencies) {
+			for (const String &library_dependency_path : *p_data->second.second) {
 				String internal_library_dependency_path;
 				if (!copy_dynamic_library(library_dependency_path, dynamic_library_path.path_join(library_dependency_path.get_base_dir()), &internal_library_dependency_path)) {
 					ERR_PRINT(vformat("Unable to copy library dependency %s", library_dependency_path));
@@ -223,8 +223,8 @@ Error OS_Android::open_dynamic_library(const String &p_path, void *&p_library_ha
 
 	ERR_FAIL_NULL_V_MSG(p_library_handle, ERR_CANT_OPEN, vformat("Can't open dynamic library: %s. Error: %s.", p_path, dlerror()));
 
-	if (p_data != nullptr && p_data->r_resolved_path != nullptr) {
-		*p_data->r_resolved_path = path;
+	if (p_data != nullptr && p_data->first.second != nullptr) {
+		*p_data->first.second = path;
 	}
 
 	return OK;

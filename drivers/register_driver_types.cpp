@@ -10564,9 +10564,9 @@ static void _ip_windows_get_local_interfaces(HashMap<String, IP::Interface_Info>
 
 	while (adapter != nullptr) {
 		IP::Interface_Info info;
-		info.name = adapter->AdapterName;
-		info.name_friendly = adapter->FriendlyName;
-		info.index = String::num_uint64(adapter->IfIndex);
+		info.first.first = adapter->AdapterName;
+		info.first.second = adapter->FriendlyName;
+		info.second.first = String::num_uint64(adapter->IfIndex);
 
 		IP_ADAPTER_UNICAST_ADDRESS* address = adapter->FirstUnicastAddress;
 		while (address != nullptr) {
@@ -10574,13 +10574,13 @@ static void _ip_windows_get_local_interfaces(HashMap<String, IP::Interface_Info>
 			if (family != AF_INET && family != AF_INET6) {
 				continue;
 			}
-			info.ip_addresses.push_front(_sockaddr2ip(address->Address.lpSockaddr));
+			info.second.second.push_front(_sockaddr2ip(address->Address.lpSockaddr));
 			address = address->Next;
 		}
 		adapter = adapter->Next;
 		// Only add interface if it has at least one IP.
-		if (info.ip_addresses.size() > 0) {
-			r_interfaces->insert(info.name, info);
+		if (info.second.second.size() > 0) {
+			r_interfaces->insert(info.first.first, info);
 		}
 	}
 
@@ -10739,16 +10739,16 @@ _FORCE_INLINE_ Error NetSocket::_change_multicast_group(IPAddress p_ip, String p
 	IP::get_local_interfaces(&if_info);
 	for (KeyValue<String, IP::Interface_Info> &E : if_info) {
 		IP::Interface_Info &c = E.value;
-		if (c.name != p_if_name) {
+		if (c.first.first != p_if_name) {
 			continue;
 		}
 
-		if_v6id = (uint32_t)c.index.to_int();
+		if_v6id = (uint32_t)c.second.first.to_int();
 		if (type == IP::TYPE_IPV6) {
 			break; // IPv6 uses index.
 		}
 
-		for (const IPAddress &F : c.ip_addresses) {
+		for (const IPAddress &F : c.second.second) {
 			if (!F.is_ipv4()) {
 				continue; // Wrong IP type.
 			}
@@ -12632,8 +12632,8 @@ Error OS_Unix::open_dynamic_library(
 	ERR_FAIL_NULL_V_MSG(p_library_handle, ERR_CANT_OPEN,
 		vformat("Can't open dynamic library: %s. Error: %s.", p_path, dlerror()));
 
-	if (p_data != nullptr && p_data->r_resolved_path != nullptr) {
-		*p_data->r_resolved_path = path;
+	if (p_data != nullptr && p_data->first.second != nullptr) {
+		*p_data->first.second = path;
 	}
 
 	return OK;
@@ -14436,15 +14436,15 @@ void _ip_unix_get_local_interfaces(HashMap<String, IP::Interface_Info>* r_interf
 		HashMap<String, IP::Interface_Info>::Iterator E = r_interfaces->find(ifa->ifa_name);
 		if (!E) {
 			IP::Interface_Info info;
-			info.name = ifa->ifa_name;
-			info.name_friendly = ifa->ifa_name;
-			info.index = String::num_uint64(if_nametoindex(ifa->ifa_name));
+			info.first.first = ifa->ifa_name;
+			info.first.second = ifa->ifa_name;
+			info.second.first = String::num_uint64(if_nametoindex(ifa->ifa_name));
 			E = r_interfaces->insert(ifa->ifa_name, info);
 			ERR_CONTINUE(!E);
 		}
 
 		IP::Interface_Info& info = E->value;
-		info.ip_addresses.push_front(_unix_sockaddr2ip(ifa->ifa_addr));
+		info.second.second.push_front(_unix_sockaddr2ip(ifa->ifa_addr));
 	}
 
 	if (ifAddrStruct != nullptr) {
@@ -14638,16 +14638,16 @@ _FORCE_INLINE_ Error NetSocket::_change_multicast_group(IPAddress p_ip, String p
 	IP::get_local_interfaces(&if_info);
 	for (KeyValue<String, IP::Interface_Info> &E : if_info) {
 		IP::Interface_Info &c = E.value;
-		if (c.name != p_if_name) {
+		if (c.first.first != p_if_name) {
 			continue;
 		}
 
-		if_v6id = (uint32_t)c.index.to_int();
+		if_v6id = (uint32_t)c.second.first.to_int();
 		if (type == IP::TYPE_IPV6) {
 			break; // IPv6 uses index.
 		}
 
-		for (const IPAddress &F : c.ip_addresses) {
+		for (const IPAddress &F : c.second.second) {
 			if (!F.is_ipv4()) {
 				continue; // Wrong IP type.
 			}
@@ -15502,7 +15502,7 @@ class RenderingDeviceDriverVulkan : public RenderingDeviceDriver
 	LocalVector<VkDeviceSize> pending_flushes_sizes;
 	Ref<FileAccess> pipeline_statistics_file_access;
 	Mutex pipeline_statistics_file_access_mutex;
-	RDC::DriverWorkarounds driver_workarounds;
+	RDC::DriverWorkarounds driver_workarounds = {};
 
 	void _register_requested_device_extension(const CharString& p_extension_name, bool p_required);
 	Error _initialize_device_extensions();
@@ -15624,12 +15624,7 @@ public:
 		RDC::DataFormat p_format, RDC::SamplerFilter p_filter) override final;
 
 private:
-	struct VertexFormatInfo
-	{
-		TightLocalVector<VkVertexInputBindingDescription> vk_bindings;
-		TightLocalVector<VkVertexInputAttributeDescription> vk_attributes;
-		VkPipelineVertexInputStateCreateInfo vk_create_info = {};
-	};
+	using VertexFormatInfo = Pair<Pair<TightLocalVector<VkVertexInputBindingDescription>, TightLocalVector<VkVertexInputAttributeDescription>>, VkPipelineVertexInputStateCreateInfo>;
 
 public:
 	virtual VertexFormatID vertex_format_create(Span<RDC::VertexAttribute> p_vertex_attribs,
@@ -15679,12 +15674,7 @@ public:
 	virtual void command_queue_free(CommandQueueID p_cmd_queue) override final;
 
 private:
-	struct CommandPool
-	{
-		VkCommandPool vk_command_pool = VK_NULL_HANDLE;
-		CommandBufferType buffer_type = COMMAND_BUFFER_TYPE_PRIMARY;
-		LocalVector<CommandBufferInfo*> command_buffers_created;
-	};
+	using CommandPool = Pair<Pair<VkCommandPool, CommandBufferType>, LocalVector<CommandBufferInfo*>>;
 
 public:
 	virtual CommandPoolID command_pool_create(CommandQueueFamilyID p_cmd_queue_family,
@@ -16793,7 +16783,7 @@ void RenderingDeviceDriverVulkan::_check_driver_workarounds(
 	// This bug was fixed in driver version 512.503.0, so we only enabled it on devices older than
 	// this.
 	//
-	driver_workarounds.avoid_compute_after_draw =
+	driver_workarounds[0] =
 		p_device_properties.vendorID == RenderingContextDriver::Vendor::VENDOR_QUALCOMM &&
 		p_device_properties.deviceID >= 0x6000000 && // Adreno 6xx
 		p_device_properties.driverVersion < VK_MAKE_VERSION(512, 503, 0) &&
@@ -16802,7 +16792,7 @@ void RenderingDeviceDriverVulkan::_check_driver_workarounds(
 	// Don't print pipeline compilation errors on Adreno 660, as they are expected to happen on this
 	// device with ubershaders. Unhandled error cases will still pop up elsewhere in RD. (eg. when
 	// attempting to bind an invalid pipeline.)
-	driver_workarounds.dont_print_on_render_pipeline_creation_failure =
+	driver_workarounds[1] =
 		p_device_properties.vendorID == RenderingContextDriver::Vendor::VENDOR_QUALCOMM &&
 		p_device_properties.deviceID == 0x6060001 && // Adreno 660
 		strstr(p_device_properties.deviceName, "Turnip") == nullptr;
@@ -16824,7 +16814,7 @@ void RenderingDeviceDriverVulkan::_check_driver_workarounds(
 	if (p_driver_properties != nullptr) {
 		// Workaround for Adreno drivers where ubershaders with a lot of constant literals crash the
 		// compiler.
-		driver_workarounds.disable_ubershaders =
+		driver_workarounds[2] =
 			p_device_properties.vendorID == RenderingContextDriver::Vendor::VENDOR_QUALCOMM &&
 			strstr(p_driver_properties->driverInfo, "Compiler Version: EV031.32.02.") != nullptr;
 	}
@@ -19061,9 +19051,9 @@ void RenderingDeviceDriverVulkan::texture_get_copyable_layout(
 {
 	const TextureInfo* tex_info = (const TextureInfo*)p_texture.id;
 
-	uint32_t w = MAX(1u, tex_info->vk_create_info.extent.width >> p_subresource.mipmap);
-	uint32_t h = MAX(1u, tex_info->vk_create_info.extent.height >> p_subresource.mipmap);
-	uint32_t d = MAX(1u, tex_info->vk_create_info.extent.depth >> p_subresource.mipmap);
+	uint32_t w = MAX(1u, tex_info->vk_create_info.extent.width >> p_subresource.second.second);
+	uint32_t h = MAX(1u, tex_info->vk_create_info.extent.height >> p_subresource.second.second);
+	uint32_t d = MAX(1u, tex_info->vk_create_info.extent.depth >> p_subresource.second.second);
 
 	uint32_t bw = 0, bh = 0;
 	RDC::get_compressed_image_format_block_dimensions(tex_info->rd_format, bw, bh);
@@ -19296,7 +19286,7 @@ RDD::VertexFormatID RenderingDeviceDriverVulkan::vertex_format_create(
 	// Pre-bookkeep.
 	VertexFormatInfo* vf_info = VersatileResource::allocate<VertexFormatInfo>(resources_allocator);
 
-	vf_info->vk_bindings.reserve(p_vertex_bindings.size());
+	vf_info->first.first.reserve(p_vertex_bindings.size());
 	for (const RDC::VertexAttributeBindingsMap::KV& E : p_vertex_bindings) {
 		const RDC::VertexAttributeBinding& binding = E.value;
 		VkVertexInputBindingDescription vk_binding = {};
@@ -19305,23 +19295,23 @@ RDD::VertexFormatID RenderingDeviceDriverVulkan::vertex_format_create(
 		vk_binding.inputRate = binding.second == RDC::VERTEX_FREQUENCY_INSTANCE
 								   ? VK_VERTEX_INPUT_RATE_INSTANCE
 								   : VK_VERTEX_INPUT_RATE_VERTEX;
-		vf_info->vk_bindings.push_back(vk_binding);
+		vf_info->first.first.push_back(vk_binding);
 	}
-	vf_info->vk_attributes.resize(p_vertex_attribs.size());
+	vf_info->first.second.resize(p_vertex_attribs.size());
 	for (uint32_t i = 0; i < p_vertex_attribs.size(); i++) {
-		vf_info->vk_attributes[i] = {};
-		vf_info->vk_attributes[i].binding = p_vertex_attribs[i].binding;
-		vf_info->vk_attributes[i].location = p_vertex_attribs[i].location;
-		vf_info->vk_attributes[i].format = RD_TO_VK_FORMAT[p_vertex_attribs[i].format];
-		vf_info->vk_attributes[i].offset = p_vertex_attribs[i].offset;
+		vf_info->first.second[i] = {};
+		vf_info->first.second[i].binding = p_vertex_attribs[i].binding;
+		vf_info->first.second[i].location = p_vertex_attribs[i].location;
+		vf_info->first.second[i].format = RD_TO_VK_FORMAT[p_vertex_attribs[i].format];
+		vf_info->first.second[i].offset = p_vertex_attribs[i].offset;
 	}
 
-	vf_info->vk_create_info = {};
-	vf_info->vk_create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-	vf_info->vk_create_info.vertexBindingDescriptionCount = vf_info->vk_bindings.size();
-	vf_info->vk_create_info.pVertexBindingDescriptions = vf_info->vk_bindings.ptr();
-	vf_info->vk_create_info.vertexAttributeDescriptionCount = vf_info->vk_attributes.size();
-	vf_info->vk_create_info.pVertexAttributeDescriptions = vf_info->vk_attributes.ptr();
+	vf_info->second = {};
+	vf_info->second.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+	vf_info->second.vertexBindingDescriptionCount = vf_info->first.first.size();
+	vf_info->second.pVertexBindingDescriptions = vf_info->first.first.ptr();
+	vf_info->second.vertexAttributeDescriptionCount = vf_info->first.second.size();
+	vf_info->second.pVertexAttributeDescriptions = vf_info->first.second.ptr();
 
 	return VertexFormatID(vf_info);
 }
@@ -19884,8 +19874,8 @@ RDD::CommandPoolID RenderingDeviceDriverVulkan::command_pool_create(
 		vformat("Couldn't create Vulkan command pool (VkResult error %d).", res));
 
 	CommandPool* command_pool = memnew(CommandPool);
-	command_pool->vk_command_pool = vk_command_pool;
-	command_pool->buffer_type = p_cmd_buffer_type;
+	command_pool->first.first = vk_command_pool;
+	command_pool->first.second = p_cmd_buffer_type;
 	return CommandPoolID(command_pool);
 }
 
@@ -19894,7 +19884,7 @@ bool RenderingDeviceDriverVulkan::command_pool_reset(CommandPoolID p_cmd_pool)
 	DEV_ASSERT(p_cmd_pool);
 
 	CommandPool* command_pool = (CommandPool*)(p_cmd_pool.id);
-	VkResult err = vkResetCommandPool(vk_device, command_pool->vk_command_pool, 0);
+	VkResult err = vkResetCommandPool(vk_device, command_pool->first.first, 0);
 	ERR_FAIL_COND_V_MSG(
 		err, false, vformat("Couldn't reset Vulkan command pool (VkResult error %d).", err));
 
@@ -19906,11 +19896,11 @@ void RenderingDeviceDriverVulkan::command_pool_free(CommandPoolID p_cmd_pool)
 	DEV_ASSERT(p_cmd_pool);
 
 	CommandPool* command_pool = (CommandPool*)(p_cmd_pool.id);
-	for (CommandBufferInfo* command_buffer : command_pool->command_buffers_created) {
+	for (CommandBufferInfo* command_buffer : command_pool->second) {
 		VersatileResource::free(resources_allocator, command_buffer);
 	}
 
-	vkDestroyCommandPool(vk_device, command_pool->vk_command_pool,
+	vkDestroyCommandPool(vk_device, command_pool->first.first,
 		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_COMMAND_POOL));
 	memdelete(command_pool);
 }
@@ -19922,10 +19912,10 @@ RDD::CommandBufferID RenderingDeviceDriverVulkan::command_buffer_create(CommandP
 	CommandPool* command_pool = (CommandPool*)(p_cmd_pool.id);
 	VkCommandBufferAllocateInfo cmd_buf_info = {};
 	cmd_buf_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-	cmd_buf_info.commandPool = command_pool->vk_command_pool;
+	cmd_buf_info.commandPool = command_pool->first.first;
 	cmd_buf_info.commandBufferCount = 1;
 
-	if (command_pool->buffer_type == COMMAND_BUFFER_TYPE_SECONDARY) {
+	if (command_pool->first.second == COMMAND_BUFFER_TYPE_SECONDARY) {
 		cmd_buf_info.level = VK_COMMAND_BUFFER_LEVEL_SECONDARY;
 	}
 	else {
@@ -19940,7 +19930,7 @@ RDD::CommandBufferID RenderingDeviceDriverVulkan::command_buffer_create(CommandP
 	CommandBufferInfo* command_buffer =
 		VersatileResource::allocate<CommandBufferInfo>(resources_allocator);
 	command_buffer->vk_command_buffer = vk_command_buffer;
-	command_pool->command_buffers_created.push_back(command_buffer);
+	command_pool->second.push_back(command_buffer);
 	return CommandBufferID(command_buffer);
 }
 
@@ -20927,14 +20917,14 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 				int immutable_bind_index = -1;
 				if (immutable_samplers_enabled && p_immutable_samplers.size() > 0) {
 					for (int k = 0; k < p_immutable_samplers.size(); k++) {
-						if (p_immutable_samplers[k].binding == layout_binding.binding) {
+						if (p_immutable_samplers[k].first.second == layout_binding.binding) {
 							immutable_bind_index = k;
 							break;
 						}
 					}
 					if (immutable_bind_index >= 0) {
 						layout_binding.pImmutableSamplers =
-							(VkSampler*)&p_immutable_samplers[immutable_bind_index].ids[0].id;
+							(VkSampler*)&p_immutable_samplers[immutable_bind_index].second[0].id;
 					}
 				}
 			} break;
@@ -21818,10 +21808,10 @@ static void _texture_subresource_layers_to_vk(
 	const RDD::TextureSubresourceLayers& p_subresources, VkImageSubresourceLayers* r_vk_subreources)
 {
 	*r_vk_subreources = {};
-	r_vk_subreources->aspectMask = (VkImageAspectFlags)p_subresources.aspect;
-	r_vk_subreources->mipLevel = p_subresources.mipmap;
-	r_vk_subreources->baseArrayLayer = p_subresources.base_layer;
-	r_vk_subreources->layerCount = p_subresources.layer_count;
+	r_vk_subreources->aspectMask = (VkImageAspectFlags)p_subresources[0];
+	r_vk_subreources->mipLevel = p_subresources[1];
+	r_vk_subreources->baseArrayLayer = p_subresources[2];
+	r_vk_subreources->layerCount = p_subresources[3];
 }
 
 static void _buffer_texture_copy_region_to_vk(const RDD::BufferTextureCopyRegion& p_copy_region,
@@ -21831,9 +21821,9 @@ static void _buffer_texture_copy_region_to_vk(const RDD::BufferTextureCopyRegion
 	r_vk_copy_region->bufferOffset = p_copy_region.buffer_offset;
 	r_vk_copy_region->bufferRowLength = p_buffer_row_length;
 	r_vk_copy_region->imageSubresource.aspectMask =
-		(VkImageAspectFlags)(1 << p_copy_region.texture_subresource.aspect);
-	r_vk_copy_region->imageSubresource.mipLevel = p_copy_region.texture_subresource.mipmap;
-	r_vk_copy_region->imageSubresource.baseArrayLayer = p_copy_region.texture_subresource.layer;
+		(VkImageAspectFlags)(1 << p_copy_region.texture_subresource.first);
+	r_vk_copy_region->imageSubresource.mipLevel = p_copy_region.texture_subresource.second.second;
+	r_vk_copy_region->imageSubresource.baseArrayLayer = p_copy_region.texture_subresource.second.first;
 	r_vk_copy_region->imageSubresource.layerCount = 1;
 	r_vk_copy_region->imageOffset.x = p_copy_region.texture_offset.x;
 	r_vk_copy_region->imageOffset.y = p_copy_region.texture_offset.y;
@@ -22861,7 +22851,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 	const VkPipelineVertexInputStateCreateInfo* vertex_input_state_create_info = nullptr;
 	if (p_vertex_format.id) {
 		const VertexFormatInfo* vf_info = (const VertexFormatInfo*)p_vertex_format.id;
-		vertex_input_state_create_info = &vf_info->vk_create_info;
+		vertex_input_state_create_info = &vf_info->second;
 	}
 	else {
 		VkPipelineVertexInputStateCreateInfo* null_vertex_input_state =
@@ -23259,7 +23249,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 
 	// Don't print error for VK_ERROR_UNKNOWN on Adreno 660.
 	if (unlikely(err == VK_ERROR_UNKNOWN &&
-				 driver_workarounds.dont_print_on_render_pipeline_creation_failure)) {
+				 driver_workarounds[1])) {
 		return PipelineID();
 	}
 
@@ -24526,12 +24516,7 @@ VkAllocationCallbacks* RenderingContextDriverVulkan::get_allocation_callbacks(Vk
 #define LAMBDA_VK_CALL_CONV VKAPI_PTR
 #endif
 
-	struct TrackedMemHeader
-	{
-		size_t size;
-		VkSystemAllocationScope allocation_scope;
-		VkTrackedObjectType type;
-	};
+	using TrackedMemHeader = Pair<size_t, Pair<VkSystemAllocationScope, VkTrackedObjectType>>;
 
 	VkAllocationCallbacks tracking_callbacks = {
 		// Allocation function
@@ -24557,9 +24542,9 @@ VkAllocationCallbacks* RenderingContextDriverVulkan::get_allocation_callbacks(Vk
 
 			// Track allocation
 			TrackedMemHeader* header = reinterpret_cast<TrackedMemHeader*>(ret);
-			header->size = size;
-			header->allocation_scope = allocation_scope;
-			header->type = type;
+			header->first = size;
+			header->second.first = allocation_scope;
+			header->second.second = type;
 			*reinterpret_cast<size_t*>(ret + alignment - sizeof(size_t)) = alignment;
 
 			// Return first available chunk of memory
@@ -24583,19 +24568,19 @@ VkAllocationCallbacks* RenderingContextDriverVulkan::get_allocation_callbacks(Vk
 			TrackedMemHeader* header = reinterpret_cast<TrackedMemHeader*>(mem - alignment);
 
 			// Update allocation size
-			driver_memory_total_memory.sub(header->size);
+			driver_memory_total_memory.sub(header->first);
 			driver_memory_total_memory.add(size);
-			driver_memory_tracker[header->type][header->allocation_scope].sub(header->size);
-			driver_memory_tracker[header->type][header->allocation_scope].add(size);
+			driver_memory_tracker[header->second.second][header->second.first].sub(header->first);
+			driver_memory_tracker[header->second.second][header->second.first].add(size);
 
 			uint8_t* ret = reinterpret_cast<uint8_t*>(Memory::realloc_aligned_static(
-				header, size + alignment, header->size + alignment, alignment));
+				header, size + alignment, header->first + alignment, alignment));
 			if (ret == nullptr) {
 				return nullptr;
 			}
 			// Update tracker
 			header = reinterpret_cast<TrackedMemHeader*>(ret);
-			header->size = size;
+			header->first = size;
 			return ret + alignment;
 		},
 
@@ -24610,9 +24595,9 @@ VkAllocationCallbacks* RenderingContextDriverVulkan::get_allocation_callbacks(Vk
 			TrackedMemHeader* header = reinterpret_cast<TrackedMemHeader*>(mem - alignment);
 
 			driver_memory_total_alloc_count.decrement();
-			driver_memory_total_memory.sub(header->size);
-			driver_memory_tracker[header->type][header->allocation_scope].sub(header->size);
-			driver_memory_allocation_count[header->type][header->allocation_scope].decrement();
+			driver_memory_total_memory.sub(header->first);
+			driver_memory_tracker[header->second.second][header->second.first].sub(header->first);
+			driver_memory_allocation_count[header->second.second][header->second.first].decrement();
 
 			Memory::free_aligned_static(header);
 		},
@@ -28280,7 +28265,7 @@ void RasterizerSceneGLES3::_render_shadows(
 	// Put lights into buckets for omni (cube shadows), directional, spot, and area.
 	{
 		for (int i = 0; i < p_render_data->render_shadow_count; i++) {
-			RID li = p_render_data->render_shadows[i].light;
+			RID li = p_render_data->render_shadows[i].first.first;
 			RID base = GLES3::LightStorage::light_instance_get_base_light(li);
 
 			if (GLES3::LightStorage::light_get_type(base) == RSE::LIGHT_DIRECTIONAL) {
@@ -28307,26 +28292,26 @@ void RasterizerSceneGLES3::_render_shadows(
 
 		// Render cubemap shadows.
 		for (const int& index : cube_shadows) {
-			_render_shadow_pass(p_render_data->render_shadows[index].light,
-				p_render_data->shadow_atlas, p_render_data->render_shadows[index].pass,
-				p_render_data->render_shadows[index].instances, lod_distance_multiplier,
+			_render_shadow_pass(p_render_data->render_shadows[index].first.first,
+				p_render_data->shadow_atlas, p_render_data->render_shadows[index].first.second,
+				p_render_data->render_shadows[index].second, lod_distance_multiplier,
 				p_render_data->screen_mesh_lod_threshold, p_render_data->render_info,
 				p_viewport_size, p_render_data->cam_transform);
 		}
 		// Render directional shadows.
 		for (uint32_t i = 0; i < directional_shadows.size(); i++) {
-			_render_shadow_pass(p_render_data->render_shadows[directional_shadows[i]].light,
+			_render_shadow_pass(p_render_data->render_shadows[directional_shadows[i]].first.first,
 				p_render_data->shadow_atlas,
-				p_render_data->render_shadows[directional_shadows[i]].pass,
-				p_render_data->render_shadows[directional_shadows[i]].instances,
+				p_render_data->render_shadows[directional_shadows[i]].first.second,
+				p_render_data->render_shadows[directional_shadows[i]].second,
 				lod_distance_multiplier, p_render_data->screen_mesh_lod_threshold,
 				p_render_data->render_info, p_viewport_size, p_render_data->cam_transform);
 		}
 		// Render positional shadows (Spotlight, Arealight, and Omnilight with dual-paraboloid).
 		for (uint32_t i = 0; i < shadows.size(); i++) {
-			_render_shadow_pass(p_render_data->render_shadows[shadows[i]].light,
-				p_render_data->shadow_atlas, p_render_data->render_shadows[shadows[i]].pass,
-				p_render_data->render_shadows[shadows[i]].instances, lod_distance_multiplier,
+			_render_shadow_pass(p_render_data->render_shadows[shadows[i]].first.first,
+				p_render_data->shadow_atlas, p_render_data->render_shadows[shadows[i]].first.second,
+				p_render_data->render_shadows[shadows[i]].second, lod_distance_multiplier,
 				p_render_data->screen_mesh_lod_threshold, p_render_data->render_info,
 				p_viewport_size, p_render_data->cam_transform);
 		}
@@ -31625,8 +31610,8 @@ void Config::finalize()
 RenderSceneBuffersGLES3::RenderSceneBuffersGLES3()
 {
 	for (int i = 0; i < 4; i++) {
-		rt_glow_levels[i].color = 0;
-		rt_glow_levels[i].fbo = 0;
+		rt_glow_levels[i].second.first = 0;
+		rt_glow_levels[i].second.second = 0;
 	}
 }
 
@@ -31684,21 +31669,21 @@ void RenderSceneBuffersGLES3::_rt_attach_textures(GLuint p_color, GLuint p_depth
 GLuint RenderSceneBuffersGLES3::_rt_get_cached_fbo(
 	GLuint p_color, GLuint p_depth, GLsizei p_samples, uint32_t p_view_count)
 {
-	FBDEF new_fbo;
+	FBDEF new_fbo = {};
 
 #if defined(ANDROID_ENABLED) || defined(WEB_ENABLED)
 	// There shouldn't be more then 3 entries in this...
 	for (const FBDEF& cached_fbo : rt_msaa3d_cached_fbos) {
-		if (cached_fbo.color == p_color && cached_fbo.depth == p_depth) {
-			return cached_fbo.fbo;
+		if (cached_fbo[0] == p_color && cached_fbo[1] == p_depth) {
+			return cached_fbo[2];
 		}
 	}
 
-	new_fbo.color = p_color;
-	new_fbo.depth = p_depth;
+	new_fbo[0] = p_color;
+	new_fbo[1] = p_depth;
 
-	glGenFramebuffers(1, &new_fbo.fbo);
-	glBindFramebuffer(GL_FRAMEBUFFER, new_fbo.fbo);
+	glGenFramebuffers(1, &new_fbo[2]);
+	glBindFramebuffer(GL_FRAMEBUFFER, new_fbo[2]);
 
 	_rt_attach_textures(p_color, p_depth, p_samples, p_view_count, true);
 
@@ -31707,9 +31692,9 @@ GLuint RenderSceneBuffersGLES3::_rt_get_cached_fbo(
 		WARN_PRINT("Could not create 3D MSAA framebuffer, status: " +
 				   GLES3::TextureStorage::get_framebuffer_error(status));
 
-		glDeleteFramebuffers(1, &new_fbo.fbo);
+		glDeleteFramebuffers(1, &new_fbo[2]);
 
-		new_fbo.fbo = 0;
+		new_fbo[2] = 0;
 	}
 	else {
 		// cache it!
@@ -31719,7 +31704,7 @@ GLuint RenderSceneBuffersGLES3::_rt_get_cached_fbo(
 	glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
 #endif
 
-	return new_fbo.fbo;
+	return new_fbo[2];
 }
 
 void RenderSceneBuffersGLES3::configure(const RenderSceneBuffersConfiguration* p_config)
@@ -31799,23 +31784,23 @@ void RenderSceneBuffersGLES3::_check_render_buffers()
 	uint32_t depth_format_size = 4;
 	bool use_multiview = view_count > 1;
 
-	if (!use_internal_buffer && internal3d.color != 0) {
+	if (!use_internal_buffer && internal3d[0] != 0) {
 		_clear_intermediate_buffers();
 	}
 
-	if ((!use_internal_buffer || internal3d.color != 0) &&
+	if ((!use_internal_buffer || internal3d[0] != 0) &&
 		(rt_msaa3d_mode == RSE::VIEWPORT_MSAA_DISABLED || rt_msaa3d_color != 0)) {
 		// already setup!
 		return;
 	}
 
-	if (use_internal_buffer && internal3d.color == 0) {
+	if (use_internal_buffer && internal3d[0] == 0) {
 		// Setup our internal buffer.
 		GLenum texture_target = use_multiview ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
 
 		// Create our color buffer.
-		glGenTextures(1, &internal3d.color);
-		glBindTexture(texture_target, internal3d.color);
+		glGenTextures(1, &internal3d[0]);
+		glBindTexture(texture_target, internal3d[0]);
 
 		if (use_multiview) {
 			glTexImage3D(texture_target, 0, color_internal_format, internal_size.x, internal_size.y,
@@ -31831,12 +31816,12 @@ void RenderSceneBuffersGLES3::_check_render_buffers()
 		glTexParameteri(texture_target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(texture_target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-		GLES3::Utilities::texture_allocated_data(internal3d.color,
+		GLES3::Utilities::texture_allocated_data(internal3d[0],
 			internal_size.x * internal_size.y * view_count * color_format_size, "3D color texture");
 
 		// Create our depth buffer.
-		glGenTextures(1, &internal3d.depth);
-		glBindTexture(texture_target, internal3d.depth);
+		glGenTextures(1, &internal3d[1]);
+		glBindTexture(texture_target, internal3d[1]);
 
 		if (use_multiview) {
 			glTexImage3D(texture_target, 0, depth_format, internal_size.x, internal_size.y,
@@ -31852,28 +31837,28 @@ void RenderSceneBuffersGLES3::_check_render_buffers()
 		glTexParameteri(texture_target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(texture_target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-		GLES3::Utilities::texture_allocated_data(internal3d.depth,
+		GLES3::Utilities::texture_allocated_data(internal3d[1],
 			internal_size.x * internal_size.y * view_count * depth_format_size, "3D depth texture");
 
 		// Create our internal 3D FBO.
-		glGenFramebuffers(1, &internal3d.fbo);
-		glBindFramebuffer(GL_FRAMEBUFFER, internal3d.fbo);
+		glGenFramebuffers(1, &internal3d[2]);
+		glBindFramebuffer(GL_FRAMEBUFFER, internal3d[2]);
 
 #ifndef IOS_ENABLED
 		if (use_multiview) {
 			glFramebufferTextureMultiviewOVR(
-				GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, internal3d.color, 0, 0, view_count);
+				GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, internal3d[0], 0, 0, view_count);
 			glFramebufferTextureMultiviewOVR(
-				GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, internal3d.depth, 0, 0, view_count);
+				GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, internal3d[1], 0, 0, view_count);
 		}
 		else {
 #else
 		{
 #endif
 			glFramebufferTexture2D(
-				GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture_target, internal3d.color, 0);
+				GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture_target, internal3d[0], 0);
 			glFramebufferTexture2D(
-				GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, texture_target, internal3d.depth, 0);
+				GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, texture_target, internal3d[1], 0);
 		}
 
 		GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
@@ -32012,7 +31997,7 @@ void RenderSceneBuffersGLES3::_check_render_buffers()
 			glBindFramebuffer(GL_FRAMEBUFFER, rt_msaa3d_fbo);
 
 			_rt_attach_textures(
-				internal3d.color, internal3d.depth, rt_msaa3d_samples, view_count, true);
+				internal3d[0], internal3d[1], rt_msaa3d_samples, view_count, true);
 
 			GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 			if (status != GL_FRAMEBUFFER_COMPLETE) {
@@ -32049,7 +32034,7 @@ void RenderSceneBuffersGLES3::configure_for_probe(Size2i p_size)
 void RenderSceneBuffersGLES3::_clear_msaa3d_buffers()
 {
 	for (const FBDEF& cached_fbo : rt_msaa3d_cached_fbos) {
-		GLuint fbo = cached_fbo.fbo;
+		GLuint fbo = cached_fbo[2];
 		glDeleteFramebuffers(1, &fbo);
 	}
 	rt_msaa3d_cached_fbos.clear();
@@ -32082,39 +32067,39 @@ void RenderSceneBuffersGLES3::_clear_msaa3d_buffers()
 
 void RenderSceneBuffersGLES3::_clear_intermediate_buffers()
 {
-	if (internal3d.fbo) {
-		glDeleteFramebuffers(1, &internal3d.fbo);
-		internal3d.fbo = 0;
+	if (internal3d[2]) {
+		glDeleteFramebuffers(1, &internal3d[2]);
+		internal3d[2] = 0;
 	}
 
-	if (internal3d.color != 0) {
-		GLES3::Utilities::texture_free_data(internal3d.color);
-		internal3d.color = 0;
+	if (internal3d[0] != 0) {
+		GLES3::Utilities::texture_free_data(internal3d[0]);
+		internal3d[0] = 0;
 	}
 
-	if (internal3d.depth != 0) {
-		GLES3::Utilities::texture_free_data(internal3d.depth);
-		internal3d.depth = 0;
+	if (internal3d[1] != 0) {
+		GLES3::Utilities::texture_free_data(internal3d[1]);
+		internal3d[1] = 0;
 	}
 }
 
 void RenderSceneBuffersGLES3::check_backbuffer(bool p_need_color, bool p_need_depth)
 {
 	// Setup our back buffer
-	if (backbuffer3d.fbo == 0) {
-		glGenFramebuffers(1, &backbuffer3d.fbo);
+	if (backbuffer3d[2] == 0) {
+		glGenFramebuffers(1, &backbuffer3d[2]);
 	}
 
-	glBindFramebuffer(GL_FRAMEBUFFER, backbuffer3d.fbo);
+	glBindFramebuffer(GL_FRAMEBUFFER, backbuffer3d[2]);
 
 	bool use_multiview = view_count > 1 && GLES3::Config::multiview_supported;
 	GLenum texture_target = use_multiview ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
 	GLenum depth_format = GL_DEPTH24_STENCIL8;
 	uint32_t depth_format_size = 4;
 
-	if (backbuffer3d.color == 0 && p_need_color) {
-		glGenTextures(1, &backbuffer3d.color);
-		glBindTexture(texture_target, backbuffer3d.color);
+	if (backbuffer3d[0] == 0 && p_need_color) {
+		glGenTextures(1, &backbuffer3d[0]);
+		glBindTexture(texture_target, backbuffer3d[0]);
 
 		if (use_multiview) {
 			glTexImage3D(texture_target, 0, color_internal_format, internal_size.x, internal_size.y,
@@ -32130,27 +32115,27 @@ void RenderSceneBuffersGLES3::check_backbuffer(bool p_need_color, bool p_need_de
 		glTexParameteri(texture_target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(texture_target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-		GLES3::Utilities::texture_allocated_data(backbuffer3d.color,
+		GLES3::Utilities::texture_allocated_data(backbuffer3d[0],
 			internal_size.x * internal_size.y * view_count * color_format_size,
 			"3D Back buffer color texture");
 
 #ifndef IOS_ENABLED
 		if (use_multiview) {
 			glFramebufferTextureMultiviewOVR(
-				GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, backbuffer3d.color, 0, 0, view_count);
+				GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, backbuffer3d[0], 0, 0, view_count);
 		}
 		else {
 #else
 		{
 #endif
 			glFramebufferTexture2D(
-				GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture_target, backbuffer3d.color, 0);
+				GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture_target, backbuffer3d[0], 0);
 		}
 	}
 
-	if (backbuffer3d.depth == 0 && p_need_depth) {
-		glGenTextures(1, &backbuffer3d.depth);
-		glBindTexture(texture_target, backbuffer3d.depth);
+	if (backbuffer3d[1] == 0 && p_need_depth) {
+		glGenTextures(1, &backbuffer3d[1]);
+		glBindTexture(texture_target, backbuffer3d[1]);
 
 		if (use_multiview) {
 			glTexImage3D(texture_target, 0, depth_format, internal_size.x, internal_size.y,
@@ -32166,21 +32151,21 @@ void RenderSceneBuffersGLES3::check_backbuffer(bool p_need_color, bool p_need_de
 		glTexParameteri(texture_target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(texture_target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
-		GLES3::Utilities::texture_allocated_data(backbuffer3d.depth,
+		GLES3::Utilities::texture_allocated_data(backbuffer3d[1],
 			internal_size.x * internal_size.y * view_count * depth_format_size,
 			"3D back buffer depth texture");
 
 #ifndef IOS_ENABLED
 		if (use_multiview) {
 			glFramebufferTextureMultiviewOVR(
-				GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, backbuffer3d.depth, 0, 0, view_count);
+				GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, backbuffer3d[1], 0, 0, view_count);
 		}
 		else {
 #else
 		{
 #endif
 			glFramebufferTexture2D(
-				GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, texture_target, backbuffer3d.depth, 0);
+				GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, texture_target, backbuffer3d[1], 0);
 		}
 	}
 
@@ -32197,19 +32182,19 @@ void RenderSceneBuffersGLES3::check_backbuffer(bool p_need_color, bool p_need_de
 
 void RenderSceneBuffersGLES3::_clear_back_buffers()
 {
-	if (backbuffer3d.fbo) {
-		glDeleteFramebuffers(1, &backbuffer3d.fbo);
-		backbuffer3d.fbo = 0;
+	if (backbuffer3d[2]) {
+		glDeleteFramebuffers(1, &backbuffer3d[2]);
+		backbuffer3d[2] = 0;
 	}
 
-	if (backbuffer3d.color != 0) {
-		GLES3::Utilities::texture_free_data(backbuffer3d.color);
-		backbuffer3d.color = 0;
+	if (backbuffer3d[0] != 0) {
+		GLES3::Utilities::texture_free_data(backbuffer3d[0]);
+		backbuffer3d[0] = 0;
 	}
 
-	if (backbuffer3d.depth != 0) {
-		GLES3::Utilities::texture_free_data(backbuffer3d.depth);
-		backbuffer3d.depth = 0;
+	if (backbuffer3d[1] != 0) {
+		GLES3::Utilities::texture_free_data(backbuffer3d[1]);
+		backbuffer3d[1] = 0;
 	}
 }
 
@@ -32225,7 +32210,7 @@ void RenderSceneBuffersGLES3::set_apply_canvas_bg_exposure(bool p_apply_canvas_b
 
 void RenderSceneBuffersGLES3::check_glow_buffers()
 {
-	if (rt_glow_levels[0].color != 0) {
+	if (rt_glow_levels[0].second.first != 0) {
 		// already have these setup..
 		return;
 	}
@@ -32234,12 +32219,12 @@ void RenderSceneBuffersGLES3::check_glow_buffers()
 	for (int i = 0; i < 4; i++) {
 		level_size = Size2i(level_size.x >> 1, level_size.y >> 1).maxi(4);
 
-		rt_glow_levels[i].size = level_size;
+		rt_glow_levels[i].first = level_size;
 
 		// Create our texture
-		glGenTextures(1, &rt_glow_levels[i].color);
+		glGenTextures(1, &rt_glow_levels[i].second.first);
 		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, rt_glow_levels[i].color);
+		glBindTexture(GL_TEXTURE_2D, rt_glow_levels[i].second.first);
 
 		glTexImage2D(GL_TEXTURE_2D, 0, color_internal_format, level_size.x, level_size.y, 0,
 			color_format, color_type, nullptr);
@@ -32252,16 +32237,16 @@ void RenderSceneBuffersGLES3::check_glow_buffers()
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
 
-		GLES3::Utilities::texture_allocated_data(rt_glow_levels[i].color,
+		GLES3::Utilities::texture_allocated_data(rt_glow_levels[i].second.first,
 			level_size.x * level_size.y * color_format_size,
 			String("Glow buffer ") + String::num_int64(i));
 
 		// Create our FBO
-		glGenFramebuffers(1, &rt_glow_levels[i].fbo);
-		glBindFramebuffer(GL_FRAMEBUFFER, rt_glow_levels[i].fbo);
+		glGenFramebuffers(1, &rt_glow_levels[i].second.second);
+		glBindFramebuffer(GL_FRAMEBUFFER, rt_glow_levels[i].second.second);
 
 		glFramebufferTexture2D(
-			GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, rt_glow_levels[i].color, 0);
+			GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, rt_glow_levels[i].second.first, 0);
 
 		GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 		if (status != GL_FRAMEBUFFER_COMPLETE) {
@@ -32279,14 +32264,14 @@ void RenderSceneBuffersGLES3::check_glow_buffers()
 void RenderSceneBuffersGLES3::_clear_glow_buffers()
 {
 	for (int i = 0; i < 4; i++) {
-		if (rt_glow_levels[i].fbo != 0) {
-			glDeleteFramebuffers(1, &rt_glow_levels[i].fbo);
-			rt_glow_levels[i].fbo = 0;
+		if (rt_glow_levels[i].second.second != 0) {
+			glDeleteFramebuffers(1, &rt_glow_levels[i].second.second);
+			rt_glow_levels[i].second.second = 0;
 		}
 
-		if (rt_glow_levels[i].color != 0) {
-			GLES3::Utilities::texture_free_data(rt_glow_levels[i].color);
-			rt_glow_levels[i].color = 0;
+		if (rt_glow_levels[i].second.first != 0) {
+			GLES3::Utilities::texture_free_data(rt_glow_levels[i].second.first);
+			rt_glow_levels[i].second.first = 0;
 		}
 	}
 }
@@ -32319,9 +32304,9 @@ GLuint RenderSceneBuffersGLES3::get_render_fbo()
 		// We have an MSAA fbo, render to our MSAA buffer
 		return rt_msaa3d_fbo;
 	}
-	else if (internal3d.fbo != 0) {
+	else if (internal3d[2] != 0) {
 		// We have an internal buffer, render to our internal buffer!
-		return internal3d.fbo;
+		return internal3d[2];
 	}
 	else {
 		rt_fbo = GLES3::TextureStorage::render_target_get_fbo(render_target);
@@ -40597,13 +40582,13 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 
 		for (const RID& E : p_particles->collisions) {
 			ParticlesCollisionInstance* pci = particles_collision_instance_owner.get_or_null(E);
-			if (!pci || !pci->active) {
+			if (!pci || !pci->second) {
 				continue;
 			}
-			ParticlesCollision* pc = particles_collision_owner.get_or_null(pci->collision);
+			ParticlesCollision* pc = particles_collision_owner.get_or_null(pci->first.first);
 			ERR_CONTINUE(!pc);
 
-			Transform3D to_collider = pci->transform;
+			Transform3D to_collider = pci->first.second;
 			if (p_particles->use_local_coords) {
 				to_collider = to_particles * to_collider;
 			}
@@ -41649,7 +41634,7 @@ Dependency* ParticlesStorage::particles_collision_get_dependency(RID p_particles
 RID ParticlesStorage::particles_collision_instance_create(RID p_collision)
 {
 	ParticlesCollisionInstance pci;
-	pci.collision = p_collision;
+	pci.first.first = p_collision;
 	return particles_collision_instance_owner.make_rid(pci);
 }
 
@@ -41664,7 +41649,7 @@ void ParticlesStorage::particles_collision_instance_set_transform(
 	ParticlesCollisionInstance* pci =
 		particles_collision_instance_owner.get_or_null(p_collision_instance);
 	ERR_FAIL_NULL(pci);
-	pci->transform = p_transform;
+	pci->first.second = p_transform;
 }
 
 void ParticlesStorage::particles_collision_instance_set_active(
@@ -41673,7 +41658,7 @@ void ParticlesStorage::particles_collision_instance_set_active(
 	ParticlesCollisionInstance* pci =
 		particles_collision_instance_owner.get_or_null(p_collision_instance);
 	ERR_FAIL_NULL(pci);
-	pci->active = p_active;
+	pci->second = p_active;
 }
 
 #endif // GLES3_ENABLED
@@ -51120,7 +51105,7 @@ void Effects::process_glow(GLuint p_source_color, Size2i p_size, const Effects::
 {
 	ERR_FAIL_NULL(data);
 	ERR_FAIL_COND(p_source_color == 0);
-	ERR_FAIL_COND(p_glow_buffers[3].color == 0);
+	ERR_FAIL_COND(p_glow_buffers[3].second.first == 0);
 
 	// Reset some OpenGL state...
 	glDisable(GL_BLEND);
@@ -51129,8 +51114,8 @@ void Effects::process_glow(GLuint p_source_color, Size2i p_size, const Effects::
 
 	// Start with our filter pass
 	{
-		glBindFramebuffer(GL_FRAMEBUFFER, p_glow_buffers[0].fbo);
-		glViewport(0, 0, p_glow_buffers[0].size.x, p_glow_buffers[0].size.y);
+		glBindFramebuffer(GL_FRAMEBUFFER, p_glow_buffers[0].second.second);
+		glViewport(0, 0, p_glow_buffers[0].first.x, p_glow_buffers[0].first.y);
 
 		glActiveTexture(GL_TEXTURE0);
 		glBindTexture(p_use_multiview ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D, p_source_color);
@@ -51143,7 +51128,7 @@ void Effects::process_glow(GLuint p_source_color, Size2i p_size, const Effects::
 		}
 
 		data->glow_shader.version_set_uniform(GlowShaderGLES3::PIXEL_SIZE,
-			1.0 / p_glow_buffers[0].size.x, 1.0 / p_glow_buffers[0].size.y,
+			1.0 / p_glow_buffers[0].first.x, 1.0 / p_glow_buffers[0].first.y,
 			data->glow_shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
 		data->glow_shader.version_set_uniform(GlowShaderGLES3::VIEW, float(p_view),
 			data->glow_shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
@@ -51174,14 +51159,14 @@ void Effects::process_glow(GLuint p_source_color, Size2i p_size, const Effects::
 		}
 
 		for (int i = 1; i < 4; i++) {
-			glBindFramebuffer(GL_FRAMEBUFFER, p_glow_buffers[i].fbo);
-			glViewport(0, 0, p_glow_buffers[i].size.x, p_glow_buffers[i].size.y);
+			glBindFramebuffer(GL_FRAMEBUFFER, p_glow_buffers[i].second.second);
+			glViewport(0, 0, p_glow_buffers[i].first.x, p_glow_buffers[i].first.y);
 
 			glActiveTexture(GL_TEXTURE0);
-			glBindTexture(GL_TEXTURE_2D, p_glow_buffers[i - 1].color);
+			glBindTexture(GL_TEXTURE_2D, p_glow_buffers[i - 1].second.first);
 
 			data->glow_shader.version_set_uniform(GlowShaderGLES3::PIXEL_SIZE,
-				1.0 / p_glow_buffers[i].size.x, 1.0 / p_glow_buffers[i].size.y,
+				1.0 / p_glow_buffers[i].first.x, 1.0 / p_glow_buffers[i].first.y,
 				data->glow_shader_version, GlowShaderGLES3::MODE_DOWNSAMPLE);
 
 			draw_screen_triangle();
@@ -51197,14 +51182,14 @@ void Effects::process_glow(GLuint p_source_color, Size2i p_size, const Effects::
 		}
 
 		for (int i = 2; i >= 0; i--) {
-			glBindFramebuffer(GL_FRAMEBUFFER, p_glow_buffers[i].fbo);
-			glViewport(0, 0, p_glow_buffers[i].size.x, p_glow_buffers[i].size.y);
+			glBindFramebuffer(GL_FRAMEBUFFER, p_glow_buffers[i].second.second);
+			glViewport(0, 0, p_glow_buffers[i].first.x, p_glow_buffers[i].first.y);
 
 			glActiveTexture(GL_TEXTURE0);
-			glBindTexture(GL_TEXTURE_2D, p_glow_buffers[i + 1].color);
+			glBindTexture(GL_TEXTURE_2D, p_glow_buffers[i + 1].second.first);
 
 			data->glow_shader.version_set_uniform(GlowShaderGLES3::PIXEL_SIZE,
-				1.0 / p_glow_buffers[i].size.x, 1.0 / p_glow_buffers[i].size.y,
+				1.0 / p_glow_buffers[i].first.x, 1.0 / p_glow_buffers[i].first.y,
 				data->glow_shader_version, GlowShaderGLES3::MODE_UPSAMPLE);
 
 			draw_screen_triangle();
@@ -51297,7 +51282,7 @@ void Effects::post_copy(GLuint p_dest_framebuffer, Size2i p_dest_size, GLuint p_
 
 	if (p_glow_buffers != nullptr) {
 		glActiveTexture(GL_TEXTURE1);
-		glBindTexture(GL_TEXTURE_2D, p_glow_buffers[0].color);
+		glBindTexture(GL_TEXTURE_2D, p_glow_buffers[0].second.first);
 
 		data->post_shader.version_set_uniform(PostShaderGLES3::PIXEL_SIZE, 1.0 / p_source_size.x,
 			1.0 / p_source_size.y, data->post_shader_version, mode, flags);

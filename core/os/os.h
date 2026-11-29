@@ -462,13 +462,7 @@ public:
 
 	using TimeZoneInfo = Pair<int, String>;
 
-	struct GDExtensionData
-	{
-		bool also_set_library_path = false;
-		String* r_resolved_path = nullptr;
-		bool generate_temp_files = false;
-		Vector<String>* library_dependencies = nullptr;
-	};
+	using GDExtensionData = Pair<Pair<bool, String*>, Pair<bool, Vector<String>*>>;
 
 private:
 	static inline uint64_t target_ticks = 0;
@@ -1917,13 +1911,7 @@ public:
 		float cache_raw_strength = false;
 	};
 
-	struct VibrationInfo
-	{
-		float weak_magnitude;
-		float strong_magnitude;
-		float duration; // Duration in seconds
-		uint64_t timestamp;
-	};
+	using VibrationInfo = Pair<Pair<float, float>, Pair<float, uint64_t>>;
 
 	struct MotionInfo
 	{
@@ -1992,12 +1980,7 @@ public:
 		POSITIVE_HALF_AXIS = 1
 	};
 
-	struct JoyEvent
-	{
-		int type = TYPE_MAX;
-		int index = -1; // Can be either JoyAxis or JoyButton.
-		float value = 0.f;
-	};
+	using JoyEvent = Pair<Pair<int, int>, float>;
 
 	struct JoyBinding
 	{
@@ -2037,12 +2020,7 @@ public:
 		} output;
 	};
 
-	struct JoyDeviceMapping
-	{
-		String uid;
-		String name;
-		Vector<JoyBinding> bindings;
-	};
+	using JoyDeviceMapping = Pair<Pair<String, String>, Vector<JoyBinding>>;
 
 	struct Data
 	{
@@ -2582,12 +2560,7 @@ namespace ProjectSettings
 	const Vector<String> get_unsupported_features(const Vector<String>& p_project_features);
 #endif // TOOLS_ENABLED
 
-	struct AutoloadInfo
-	{
-		String name;
-		String path;
-		bool is_singleton = false;
-	};
+	using AutoloadInfo = Pair<Pair<String, String>, bool>;
 	bool _property_can_revert(const String& p_name);
 
 	void _queue_changed(const String& p_name);
@@ -2958,13 +2931,7 @@ namespace TranslationServer
 	void _bind_compatibility_methods();
 #endif
 
-	struct LocaleScriptInfo
-	{
-		String name;
-		String script;
-		String default_country;
-		HashSet<String> supported_countries;
-	};
+	using LocaleScriptInfo = Pair<Pair<String, String>, Pair<String, HashSet<String>>>;
 
 	inline Vector<LocaleScriptInfo> locale_script_info;
 
@@ -3104,20 +3071,7 @@ class PluralRules
 	const int nplurals;
 	const String plural;
 
-	// Cache temporary variables related to `evaluate()` to make it faster.
-	class EQNode : public RefCounted
-	{
-	public:
-		String regex;
-		Ref<EQNode> left;
-		Ref<EQNode> right;
-	};
 
-	Ref<EQNode> equi_tests;
-	Ref<Expression> expr;
-
-	int _find_unquoted(const String& p_src, char32_t p_chr) const;
-	void _cache_plural_tests(const String& p_plural_rule, Ref<EQNode>& p_node);
 
 	PluralRules(int p_nplurals, const String& p_plural);
 

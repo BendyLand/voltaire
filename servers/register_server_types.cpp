@@ -7091,12 +7091,8 @@ private:
 
 	static constexpr uint8_t input_source_count = 16;
 
-	struct InputSource {
-		Ref<XRTracker> tracker;
-		bool active = false;
-		TargetRayMode target_ray_mode;
-		int touch_index = -1;
-	} input_sources[input_source_count];
+	using InputSource = Pair<Pair<Ref<XRTracker>, bool>, Pair<TargetRayMode, int>>;
+	InputSource input_sources[input_source_count];
 
 	static const int WEBXR_HAND_JOINT_MAX = 25;
 	static const int HAND_MAX = 2;
@@ -7456,20 +7452,20 @@ String WebXRInterface::get_enabled_features() const {
 
 bool WebXRInterface::is_input_source_active(int p_input_source_id) const {
 	ERR_FAIL_INDEX_V(p_input_source_id, input_source_count, false);
-	return input_sources[p_input_source_id].active;
+	return input_sources[p_input_source_id].first.second;
 }
 
 Ref<XRTracker> WebXRInterface::get_input_source_tracker(int p_input_source_id) const {
 	ERR_FAIL_INDEX_V(p_input_source_id, input_source_count, Ref<XRTracker>());
-	return input_sources[p_input_source_id].tracker;
+	return input_sources[p_input_source_id].first.first;
 }
 
 WebXRInterface::TargetRayMode WebXRInterface::get_input_source_target_ray_mode(int p_input_source_id) const {
 	ERR_FAIL_INDEX_V(p_input_source_id, input_source_count, WebXRInterface::TARGET_RAY_MODE_UNKNOWN);
-	if (!input_sources[p_input_source_id].active) {
+	if (!input_sources[p_input_source_id].first.second) {
 		return WebXRInterface::TARGET_RAY_MODE_UNKNOWN;
 	}
-	return input_sources[p_input_source_id].target_ray_mode;
+	return input_sources[p_input_source_id].second.first;
 }
 
 String WebXRInterface::get_visibility_state() const {
@@ -7921,7 +7917,7 @@ void WebXRInterface::_update_input_source(int p_input_source_id) {
 	float hand_joints[WEBXR_HAND_JOINT_MAX * 16];
 	float hand_radii[WEBXR_HAND_JOINT_MAX];
 
-	input_source.active = godot_webxr_update_input_source(
+	input_source.first.second = godot_webxr_update_input_source(
 			p_input_source_id,
 			target_pose,
 			&tmp_target_ray_mode,
@@ -7937,25 +7933,25 @@ void WebXRInterface::_update_input_source(int p_input_source_id) {
 			hand_joints,
 			hand_radii);
 
-	if (!input_source.active) {
-		if (input_source.tracker.is_valid()) {
-			XRServer::remove_tracker(input_source.tracker);
-			input_source.tracker.unref();
+	if (!input_source.first.second) {
+		if (input_source.first.first.is_valid()) {
+			XRServer::remove_tracker(input_source.first.first);
+			input_source.first.first.unref();
 		}
 		return;
 	}
 
-	input_source.target_ray_mode = (WebXRInterface::TargetRayMode)tmp_target_ray_mode;
-	input_source.touch_index = touch_index;
+	input_source.second.first = (WebXRInterface::TargetRayMode)tmp_target_ray_mode;
+	input_source.second.second = touch_index;
 
-	Ref<XRTracker> &tracker = input_source.tracker;
+	Ref<XRTracker> &tracker = input_source.first.first;
 
 	if (tracker.is_null()) {
 		tracker.instantiate();
 		tracker->set_tracker_type(XRServer::TRACKER_CONTROLLER);
 
 		String tracker_name;
-		if (input_source.target_ray_mode == WebXRInterface::TargetRayMode::TARGET_RAY_MODE_SCREEN) {
+		if (input_source.second.first == WebXRInterface::TargetRayMode::TARGET_RAY_MODE_SCREEN) {
 			tracker_name = touch_names[touch_index];
 		} else {
 			tracker_name = tracker_names[p_input_source_id];
@@ -8011,7 +8007,7 @@ void WebXRInterface::_update_input_source(int p_input_source_id) {
 		}
 	}
 
-	if (input_source.target_ray_mode == WebXRInterface::TARGET_RAY_MODE_SCREEN) {
+	if (input_source.second.first == WebXRInterface::TARGET_RAY_MODE_SCREEN) {
 		if (touch_index < 5 && axes_count >= 2) {
 			Vector2 joy_vector = Vector2(axes[0], axes[1]);
 			Vector2 position = _get_screen_position_from_joy_vector(joy_vector);
@@ -8104,8 +8100,8 @@ void WebXRInterface::_on_input_event(int p_event_type, int p_input_source_id) {
 
 	if (p_event_type == WEBXR_INPUT_EVENT_SELECTSTART || p_event_type == WEBXR_INPUT_EVENT_SELECTEND) {
 		const InputSource &input_source = input_sources[p_input_source_id];
-		if (input_source.target_ray_mode == WebXRInterface::TARGET_RAY_MODE_SCREEN) {
-			int touch_index = input_source.touch_index;
+		if (input_source.second.first == WebXRInterface::TARGET_RAY_MODE_SCREEN) {
+			int touch_index = input_source.second.second;
 			if (touch_index >= 0 && touch_index < 5) {
 				touch_is_touching[touch_index] = (p_event_type == WEBXR_INPUT_EVENT_SELECTSTART);
 
@@ -10113,12 +10109,7 @@ namespace
 {
 using InstanceID = Pair<RID, RID>;
 
-struct Occluder
-{
-	PackedVector3Array vertices;
-	PackedInt32Array indices;
-	HashSet<InstanceID> users;
-};
+using Occluder = Pair<Pair<PackedVector3Array, PackedInt32Array>, HashSet<InstanceID>>;
 
 struct OccluderInstance
 {
@@ -10349,10 +10340,10 @@ void RaycastOcclusionCull::occluder_set_mesh(
 	Occluder* occluder = data->occluder_owner.get_or_null(p_occluder);
 	ERR_FAIL_NULL(occluder);
 
-	occluder->vertices = p_vertices;
-	occluder->indices = p_indices;
+	occluder->first.first = p_vertices;
+	occluder->first.second = p_indices;
 
-	for (const InstanceID& E : occluder->users) {
+	for (const InstanceID& E : occluder->second) {
 		RID scenario_rid = E.first;
 		RID instance_rid = E.second;
 		ERR_CONTINUE(!data->scenarios.has(scenario_rid));
@@ -10415,7 +10406,7 @@ void RaycastOcclusionCull::scenario_set_instance(
 	if (instance.occluder != p_occluder) {
 		Occluder* old_occluder = data->occluder_owner.get_or_null(instance.occluder);
 		if (old_occluder) {
-			old_occluder->users.erase(InstanceID(p_scenario, p_instance));
+			old_occluder->second.erase(InstanceID(p_scenario, p_instance));
 		}
 
 		instance.occluder = p_occluder;
@@ -10423,7 +10414,7 @@ void RaycastOcclusionCull::scenario_set_instance(
 		if (p_occluder.is_valid()) {
 			Occluder* occluder = data->occluder_owner.get_or_null(p_occluder);
 			ERR_FAIL_NULL(occluder);
-			occluder->users.insert(InstanceID(p_scenario, p_instance));
+			occluder->second.insert(InstanceID(p_scenario, p_instance));
 		}
 		changed = true;
 	}
@@ -10457,7 +10448,7 @@ void RaycastOcclusionCull::scenario_remove_instance(RID p_scenario, RID p_instan
 		if (!instance.removed) {
 			Occluder* occluder = data->occluder_owner.get_or_null(instance.occluder);
 			if (occluder) {
-				occluder->users.erase(InstanceID(p_scenario, p_instance));
+				occluder->second.erase(InstanceID(p_scenario, p_instance));
 			}
 
 			scenario.removed_instances.push_back(p_instance);
@@ -29269,20 +29260,20 @@ void NavMeshGenerator3D::generator_bake_from_source_geometry_data(
 	if (!projected_obstructions.is_empty()) {
 		for (const NavigationMeshSourceGeometryData3D::ProjectedObstruction& projected_obstruction :
 			projected_obstructions) {
-			if (projected_obstruction.carve) {
+			if (projected_obstruction.first.second) {
 				continue;
 			}
-			if (projected_obstruction.vertices.is_empty() ||
-				projected_obstruction.vertices.size() % 3 != 0) {
+			if (projected_obstruction.first.first.is_empty() ||
+				projected_obstruction.first.first.size() % 3 != 0) {
 				continue;
 			}
 
-			const float* projected_obstruction_verts = projected_obstruction.vertices.ptr();
-			const int projected_obstruction_nverts = projected_obstruction.vertices.size() / 3;
+			const float* projected_obstruction_verts = projected_obstruction.first.first.ptr();
+			const int projected_obstruction_nverts = projected_obstruction.first.first.size() / 3;
 
 			rcMarkConvexPolyArea(&ctx, projected_obstruction_verts, projected_obstruction_nverts,
-				projected_obstruction.elevation,
-				projected_obstruction.elevation + projected_obstruction.height, RC_NULL_AREA, *chf);
+				projected_obstruction.second.first,
+				projected_obstruction.second.first + projected_obstruction.second.second, RC_NULL_AREA, *chf);
 		}
 	}
 
@@ -29293,20 +29284,20 @@ void NavMeshGenerator3D::generator_bake_from_source_geometry_data(
 	if (!projected_obstructions.is_empty()) {
 		for (const NavigationMeshSourceGeometryData3D::ProjectedObstruction& projected_obstruction :
 			projected_obstructions) {
-			if (!projected_obstruction.carve) {
+			if (!projected_obstruction.first.second) {
 				continue;
 			}
-			if (projected_obstruction.vertices.is_empty() ||
-				projected_obstruction.vertices.size() % 3 != 0) {
+			if (projected_obstruction.first.first.is_empty() ||
+				projected_obstruction.first.first.size() % 3 != 0) {
 				continue;
 			}
 
-			const float* projected_obstruction_verts = projected_obstruction.vertices.ptr();
-			const int projected_obstruction_nverts = projected_obstruction.vertices.size() / 3;
+			const float* projected_obstruction_verts = projected_obstruction.first.first.ptr();
+			const int projected_obstruction_nverts = projected_obstruction.first.first.size() / 3;
 
 			rcMarkConvexPolyArea(&ctx, projected_obstruction_verts, projected_obstruction_nverts,
-				projected_obstruction.elevation,
-				projected_obstruction.elevation + projected_obstruction.height, RC_NULL_AREA, *chf);
+				projected_obstruction.second.first,
+				projected_obstruction.second.first + projected_obstruction.second.second, RC_NULL_AREA, *chf);
 		}
 	}
 
@@ -32237,10 +32228,7 @@ public:
 	};
 
 private:
-	struct Band {
-		float freq;
-		float c1, c2, c3;
-	};
+	using Band = std::array<float, 4>;
 
 	Vector<Band> band;
 
@@ -32306,13 +32294,7 @@ private:
 		Comb() {}
 	};
 
-	struct AllPass {
-		int size = 0;
-		float *buffer = nullptr;
-		int pos = 0;
-		int extra_spread_frames = 0;
-		AllPass() {}
-	};
+	using AllPass = Pair<Pair<int, float *>, Pair<int, int>>;
 
 	Comb comb[MAX_COMBS];
 	AllPass allpass[MAX_ALLPASS];
@@ -35363,15 +35345,15 @@ void EQ::recalculate_band_coefficients() {
 	for (int i = 0; i < band.size(); i++) {
 		double octave_size;
 
-		double frq = band[i].freq;
+		double frq = band[i][0];
 
 		if (i == 0) {
-			octave_size = BAND_LOG(band[1].freq) - BAND_LOG(frq);
+			octave_size = BAND_LOG(band[1][0]) - BAND_LOG(frq);
 		} else if (i == (band.size() - 1)) {
-			octave_size = BAND_LOG(frq) - BAND_LOG(band[i - 1].freq);
+			octave_size = BAND_LOG(frq) - BAND_LOG(band[i - 1][0]);
 		} else {
-			double next = BAND_LOG(band[i + 1].freq) - BAND_LOG(frq);
-			double prev = BAND_LOG(frq) - BAND_LOG(band[i - 1].freq);
+			double next = BAND_LOG(band[i + 1][0]) - BAND_LOG(frq);
+			double prev = BAND_LOG(frq) - BAND_LOG(band[i - 1][0]);
 			octave_size = (next + prev) / 2.0;
 		}
 
@@ -35396,9 +35378,9 @@ void EQ::recalculate_band_coefficients() {
 
 		ERR_CONTINUE(roots == 0);
 
-		band.write[i].c1 = 2.0 * ((0.5 - r1) / 2.0);
-		band.write[i].c2 = 2.0 * r1;
-		band.write[i].c3 = 2.0 * (0.5 + r1) * Math::cos(th);
+		band.write[i][1] = 2.0 * ((0.5 - r1) / 2.0);
+		band.write[i][2] = 2.0 * r1;
+		band.write[i][3] = 2.0 * (0.5 + r1) * Math::cos(th);
 		//printf("band %i, coefs = %f,%f,%f\n",i,(float)bands[i].c1,(float)bands[i].c2,(float)bands[i].c3);
 	}
 }
@@ -35409,8 +35391,8 @@ void EQ::set_preset_band_mode(Preset p_preset) {
 #define PUSH_BANDS(m_bands) \
 	for (int i = 0; i < m_bands; i++) { \
 		Band b; \
-		b.freq = bands[i]; \
-		b.c1 = b.c2 = b.c3 = 0; \
+		b[0] = bands[i]; \
+		b[1] = b[2] = b[3] = 0; \
 		band.push_back(b); \
 	}
 
@@ -35455,13 +35437,13 @@ int EQ::get_band_count() const {
 
 float EQ::get_band_frequency(int p_band) {
 	ERR_FAIL_INDEX_V(p_band, band.size(), 0);
-	return band[p_band].freq;
+	return band[p_band][0];
 }
 
 void EQ::set_bands(const Vector<float> &p_bands) {
 	band.resize(p_bands.size());
 	for (int i = 0; i < p_bands.size(); i++) {
-		band.write[i].freq = p_bands[i];
+		band.write[i][0] = p_bands[i];
 	}
 
 	recalculate_band_coefficients();
@@ -35477,9 +35459,9 @@ EQ::BandProcess EQ::get_band_processor(int p_band) const {
 
 	ERR_FAIL_INDEX_V(p_band, band.size(), band_proc);
 
-	band_proc.c1 = band[p_band].c1;
-	band_proc.c2 = band[p_band].c2;
-	band_proc.c3 = band[p_band].c3;
+	band_proc.c1 = band[p_band][1];
+	band_proc.c2 = band[p_band][2];
+	band_proc.c3 = band[p_band][3];
 
 	return band_proc;
 }
@@ -35623,17 +35605,17 @@ void Reverb::process(float *p_src, float *p_dst, int p_frames) {
 
 	for (int i = 0; i < MAX_ALLPASS; i++) {
 		AllPass &a = allpass[i];
-		int size_limit = a.size - std::rint((float)a.extra_spread_frames * (1.0 - param_extra_spread));
+		int size_limit = a.first.first - std::rint((float)a.second.second * (1.0 - param_extra_spread));
 
 		for (int j = 0; j < p_frames; j++) {
-			if (a.pos >= size_limit) {
-				a.pos = 0;
+			if (a.second.first >= size_limit) {
+				a.second.first = 0;
 			}
 
-			float aux = a.buffer[a.pos];
-			a.buffer[a.pos] = undenormalize(allpass_feedback * aux + p_dst[j]);
-			p_dst[j] = aux - allpass_feedback * a.buffer[a.pos];
-			a.pos++;
+			float aux = a.first.second[a.second.first];
+			a.first.second[a.second.first] = undenormalize(allpass_feedback * aux + p_dst[j]);
+			p_dst[j] = aux - allpass_feedback * a.first.second[a.second.first];
+			a.second.first++;
 		}
 	}
 
@@ -35718,19 +35700,19 @@ void Reverb::configure_buffers() {
 	for (int i = 0; i < MAX_ALLPASS; i++) {
 		AllPass &a = allpass[i];
 
-		a.extra_spread_frames = std::rint(param_extra_spread_base * param_mix_rate);
+		a.second.second = std::rint(param_extra_spread_base * param_mix_rate);
 
-		int len = std::rint(allpass_tunings[i] * param_mix_rate) + a.extra_spread_frames;
+		int len = std::rint(allpass_tunings[i] * param_mix_rate) + a.second.second;
 		if (len < 5) {
 			len = 5; //may this happen?
 		}
 
-		a.buffer = memnew_arr(float, len);
-		a.pos = 0;
+		a.first.second = memnew_arr(float, len);
+		a.second.first = 0;
 		for (int j = 0; j < len; j++) {
-			a.buffer[j] = 0;
+			a.first.second[j] = 0;
 		}
-		a.size = len;
+		a.first.first = len;
 	}
 
 	echo_buffer_size = (int)(((float)MAX_ECHO_MS / 1000.0) * param_mix_rate + 1.0);
@@ -35777,11 +35759,11 @@ void Reverb::clear_buffers() {
 	}
 
 	for (int i = 0; i < MAX_ALLPASS; i++) {
-		if (allpass[i].buffer) {
-			memdelete_arr(allpass[i].buffer);
+		if (allpass[i].first.second) {
+			memdelete_arr(allpass[i].first.second);
 		}
 
-		allpass[i].buffer = nullptr;
+		allpass[i].first.second = nullptr;
 	}
 }
 
@@ -35865,11 +35847,11 @@ void TextServerManager::finalize()
 	if (!data) {
 		return;
 	}
-	if (data->primary_interface.is_valid()) {
-		data->primary_interface.unref();
+	if (data->first.is_valid()) {
+		data->first.unref();
 	}
-	while (data->interfaces.size() > 0) {
-		data->interfaces.remove_at(0);
+	while (data->second.size() > 0) {
+		data->second.remove_at(0);
 	}
 	memdelete(data);
 	data = nullptr;
@@ -35878,40 +35860,40 @@ void TextServerManager::finalize()
 void TextServerManager::add_interface(const Ref<TextServer>& p_interface)
 {
 	ERR_FAIL_NULL(data);
-	data->interfaces.append(p_interface);
+	data->second.append(p_interface);
 }
 
 void TextServerManager::remove_interface(const Ref<TextServer>& p_interface)
 {
 	ERR_FAIL_NULL(data);
-	data->interfaces.erase(p_interface);
+	data->second.erase(p_interface);
 }
 
 int TextServerManager::get_interface_count()
 {
-	return data ? data->interfaces.size() : 0;
+	return data ? data->second.size() : 0;
 }
 
 Ref<TextServer> TextServerManager::get_interface(int p_index)
 {
 	ERR_FAIL_NULL_V(data, nullptr);
-	ERR_FAIL_INDEX_V(p_index, data->interfaces.size(), nullptr);
-	return data->interfaces[p_index];
+	ERR_FAIL_INDEX_V(p_index, data->second.size(), nullptr);
+	return data->second[p_index];
 }
 
 Ref<TextServer> TextServerManager::find_interface(const String& p_name)
 {
 	ERR_FAIL_NULL_V(data, nullptr);
 	int idx = -1;
-	for (int i = 0; i < data->interfaces.size(); i++) {
-		if (data->interfaces[i]->get_name() == p_name) {
+	for (int i = 0; i < data->second.size(); i++) {
+		if (data->second[i]->get_name() == p_name) {
 			idx = i;
 			break;
 		}
 	}
 
 	ERR_FAIL_COND_V_MSG(idx == -1, nullptr, "Interface not found.");
-	return data->interfaces[idx];
+	return data->second[idx];
 }
 
 bool Glyph::operator==(const Glyph& p_a) const
@@ -37105,7 +37087,7 @@ void TextServerManager::set_primary_interface(const Ref<TextServer>& p_interface
 {
 	ERR_FAIL_NULL(data);
 	ERR_FAIL_COND(p_interface.is_null());
-	data->primary_interface = p_interface;
+	data->first = p_interface;
 }
 
 // Inlined servers/display/display_server.compat.inc
@@ -53543,16 +53525,7 @@ class TextServerAdvanced final : public TextServer
 
 	const int rect_range = 1;
 
-	struct FontTexturePosition
-	{
-		int32_t index = -1;
-		int32_t x = 0;
-		int32_t y = 0;
-
-		FontTexturePosition() {}
-
-		FontTexturePosition(int32_t p_id, int32_t p_x, int32_t p_y) : index(p_id), x(p_x), y(p_y) {}
-	};
+	using FontTexturePosition = Vector3i;
 
 	struct Shelf
 	{
@@ -53687,12 +53660,7 @@ class TextServerAdvanced final : public TextServer
 
 	mutable HashMap<uint32_t, OversamplingLevel> oversampling_levels;
 
-	struct FontAdvancedLinkedVariation
-	{
-		RID base_font;
-		int extra_spacing[4] = {0, 0, 0, 0};
-		double baseline_offset = 0.0;
-	};
+	using FontAdvancedLinkedVariation = Pair<RID, Pair<std::array<int, 4>, double>>;
 
 	struct FontAdvanced
 	{
@@ -54013,7 +53981,7 @@ class TextServerAdvanced final : public TextServer
 		RID rid = p_font_rid;
 		FontAdvancedLinkedVariation* fdv = font_var_owner.get_or_null(rid);
 		if (unlikely(fdv)) {
-			rid = fdv->base_font;
+			rid = fdv->first;
 		}
 		return font_owner.get_or_null(rid);
 	}
@@ -54814,12 +54782,7 @@ struct GL_State {
 
 using TVG_NodeCache = Pair<uint64_t, uint64_t>;
 
-struct TVG_DocumentCache {
-	String xml_body;
-	double embox_x;
-	double embox_y;
-	HashMap<int64_t, Vector<TVG_NodeCache>> node_caches;
-};
+using TVG_DocumentCache = Pair<Pair<String, Pair<double, double>>, HashMap<int64_t, Vector<TVG_NodeCache>>>;
 
 struct TVG_State {
 	Mutex mutex;
@@ -55406,7 +55369,7 @@ _FORCE_INLINE_ TextServerAdvanced::FontTexturePosition
 TextServerAdvanced::find_texture_pos_for_glyph(FontForSizeAdvanced* p_data, int p_color_size,
 	Image::Format p_image_format, int p_width, int p_height, bool p_msdf) const
 {
-	FontTexturePosition ret;
+	FontTexturePosition ret(-1, 0, 0);
 
 	int mw = p_width;
 	int mh = p_height;
@@ -55424,12 +55387,12 @@ TextServerAdvanced::find_texture_pos_for_glyph(FontForSizeAdvanced* p_data, int 
 		}
 
 		ret = ct[i].pack_rect(i, mh, mw);
-		if (ret.index != -1) {
+		if (ret.x != -1) {
 			break;
 		}
 	}
 
-	if (ret.index == -1) {
+	if (ret.x == -1) {
 		// Could not find texture to fit, create one.
 		int texsize = MAX(p_data->size.x * 0.125, 256);
 
@@ -55524,19 +55487,19 @@ _FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_hb_bi
 
 	FontTexturePosition tex_pos =
 		find_texture_pos_for_glyph(p_data, color_size, require_format, mw, mh, false);
-	ERR_FAIL_COND_V(tex_pos.index < 0, FontGlyph());
+	ERR_FAIL_COND_V(tex_pos.x < 0, FontGlyph());
 
 	const uint8_t* img_src = hb_raster_image_get_buffer(p_image);
 
 	// Fit character in char texture.
-	ShelfPackTexture& tex = p_data->textures.write[tex_pos.index];
+	ShelfPackTexture& tex = p_data->textures.write[tex_pos.x];
 
 	{
 		uint8_t* wr = tex.image->ptrw();
 
 		for (int i = 0; i < h; i++) {
 			for (int j = 0; j < w; j++) {
-				int ofs = ((i + tex_pos.y + p_rect_margin * 2) * tex.texture_w + j + tex_pos.x +
+				int ofs = ((i + tex_pos.z + p_rect_margin * 2) * tex.texture_w + j + tex_pos.y +
 							  p_rect_margin * 2) *
 						  color_size;
 				ERR_FAIL_COND_V(ofs >= tex.image->get_data_size(), FontGlyph());
@@ -55557,9 +55520,9 @@ _FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_hb_bi
 
 	tex.dirty = true;
 
-	chr.texture_idx = tex_pos.index;
+	chr.texture_idx = tex_pos.x;
 
-	chr.uv_rect = Rect2(tex_pos.x + p_rect_margin, tex_pos.y + p_rect_margin, w + p_rect_margin * 2,
+	chr.uv_rect = Rect2(tex_pos.y + p_rect_margin, tex_pos.z + p_rect_margin, w + p_rect_margin * 2,
 		h + p_rect_margin * 2);
 	chr.rect.position =
 		Vector2(p_ext.x_origin - p_rect_margin, p_ext.y_origin - p_rect_margin) * p_data->scale;
@@ -55616,17 +55579,17 @@ _FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_bitma
 
 	FontTexturePosition tex_pos =
 		find_texture_pos_for_glyph(p_data, color_size, require_format, mw, mh, false);
-	ERR_FAIL_COND_V(tex_pos.index < 0, FontGlyph());
+	ERR_FAIL_COND_V(tex_pos.x < 0, FontGlyph());
 
 	// Fit character in char texture.
-	ShelfPackTexture& tex = p_data->textures.write[tex_pos.index];
+	ShelfPackTexture& tex = p_data->textures.write[tex_pos.x];
 
 	{
 		uint8_t* wr = tex.image->ptrw();
 
 		for (int i = 0; i < h; i++) {
 			for (int j = 0; j < w; j++) {
-				int ofs = ((i + tex_pos.y + p_rect_margin * 2) * tex.texture_w + j + tex_pos.x +
+				int ofs = ((i + tex_pos.z + p_rect_margin * 2) * tex.texture_w + j + tex_pos.y +
 							  p_rect_margin * 2) *
 						  color_size;
 				ERR_FAIL_COND_V(ofs >= tex.image->get_data_size(), FontGlyph());
@@ -55689,9 +55652,9 @@ _FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_bitma
 
 	tex.dirty = true;
 
-	chr.texture_idx = tex_pos.index;
+	chr.texture_idx = tex_pos.x;
 
-	chr.uv_rect = Rect2(tex_pos.x + p_rect_margin, tex_pos.y + p_rect_margin, w + p_rect_margin * 2,
+	chr.uv_rect = Rect2(tex_pos.y + p_rect_margin, tex_pos.z + p_rect_margin, w + p_rect_margin * 2,
 		h + p_rect_margin * 2);
 	chr.rect.position = Vector2(p_xofs - p_rect_margin, -p_yofs - p_rect_margin) * p_data->scale;
 	chr.rect.size = chr.uv_rect.size * p_data->scale;
@@ -56128,12 +56091,12 @@ RID TextServerAdvanced::_create_font_linked_variation(const RID& p_font_rid)
 	RID rid = p_font_rid;
 	FontAdvancedLinkedVariation* fdv = font_var_owner.get_or_null(rid);
 	if (unlikely(fdv)) {
-		rid = fdv->base_font;
+		rid = fdv->first;
 	}
 	ERR_FAIL_COND_V(!font_owner.owns(rid), RID());
 
 	FontAdvancedLinkedVariation* new_fdv = memnew(FontAdvancedLinkedVariation);
-	new_fdv->base_font = rid;
+	new_fdv->first = rid;
 
 	return font_var_owner.make_rid(new_fdv);
 }
@@ -56756,8 +56719,8 @@ void TextServerAdvanced::_font_set_spacing(
 	ERR_FAIL_INDEX((int)p_spacing, 4);
 	FontAdvancedLinkedVariation* fdv = font_var_owner.get_or_null(p_font_rid);
 	if (fdv) {
-		if (fdv->extra_spacing[p_spacing] != p_value) {
-			fdv->extra_spacing[p_spacing] = p_value;
+		if (fdv->second.first[p_spacing] != p_value) {
+			fdv->second.first[p_spacing] = p_value;
 		}
 	}
 	else {
@@ -56776,7 +56739,7 @@ int64_t TextServerAdvanced::_font_get_spacing(const RID& p_font_rid, SpacingType
 	ERR_FAIL_INDEX_V((int)p_spacing, 4, 0);
 	FontAdvancedLinkedVariation* fdv = font_var_owner.get_or_null(p_font_rid);
 	if (fdv) {
-		return fdv->extra_spacing[p_spacing];
+		return fdv->second.first[p_spacing];
 	}
 	else {
 		FontAdvanced* fd = font_owner.get_or_null(p_font_rid);
@@ -56791,8 +56754,8 @@ void TextServerAdvanced::_font_set_baseline_offset(const RID& p_font_rid, double
 {
 	FontAdvancedLinkedVariation* fdv = font_var_owner.get_or_null(p_font_rid);
 	if (fdv) {
-		if (fdv->baseline_offset != p_baseline_offset) {
-			fdv->baseline_offset = p_baseline_offset;
+		if (fdv->second.second != p_baseline_offset) {
+			fdv->second.second = p_baseline_offset;
 		}
 	}
 	else {
@@ -56810,7 +56773,7 @@ double TextServerAdvanced::_font_get_baseline_offset(const RID& p_font_rid) cons
 {
 	FontAdvancedLinkedVariation* fdv = font_var_owner.get_or_null(p_font_rid);
 	if (fdv) {
-		return fdv->baseline_offset;
+		return fdv->second.second;
 	}
 	else {
 		FontAdvanced* fd = font_owner.get_or_null(p_font_rid);
@@ -60695,16 +60658,16 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 
 		TVG_DocumentCache &cache = state->document_map[document->svg_document];
 
-		if (!cache.xml_body.is_empty()) {
+		if (!cache.first.first.is_empty()) {
 			// If we have a cached document, that means we have already parsed it.
 			// All node cache should be available.
 
-			xml_body = cache.xml_body;
-			embox_x = cache.embox_x;
-			embox_y = cache.embox_y;
+			xml_body = cache.first.first;
+			embox_x = cache.first.second.first;
+			embox_y = cache.first.second.second;
 
-			ERR_FAIL_COND_V(!cache.node_caches.has(p_slot->glyph_index), FT_Err_Invalid_SVG_Document);
-			Vector<TVG_NodeCache> &ncs = cache.node_caches[p_slot->glyph_index];
+			ERR_FAIL_COND_V(!cache.second.has(p_slot->glyph_index), FT_Err_Invalid_SVG_Document);
+			Vector<TVG_NodeCache> &ncs = cache.second[p_slot->glyph_index];
 
 			uint64_t offset = 0;
 			for (TVG_NodeCache &nc : ncs) {
@@ -60742,8 +60705,8 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 						int dot_pos = gl_name.find_char('.');
 						int64_t gl_idx = gl_name.substr(5, (dot_pos > 0) ? dot_pos - 5 : -1).to_int();
 
-						cache.node_caches[gl_idx].push_back(
-							TVG_NodeCache(parser->get_node_offset(), (uint64_t)cache.xml_body.length()));
+						cache.second[gl_idx].push_back(
+							TVG_NodeCache(parser->get_node_offset(), (uint64_t)cache.first.first.length()));
 
 						if (p_slot->glyph_index != gl_idx) {
 							parser->skip_section();
@@ -60760,7 +60723,7 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 
 				if (xml_body_temp.length() > 0) {
 					xml_body += xml_body_temp;
-					cache.xml_body += xml_body_temp;
+					cache.first.first += xml_body_temp;
 					continue;
 				}
 
@@ -60771,8 +60734,8 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 				}
 			}
 
-			cache.embox_x = embox_x;
-			cache.embox_y = embox_y;
+			cache.first.second.first = embox_x;
+			cache.first.second.second = embox_y;
 		}
 
 		tvg::Picture *picture = tvg::Picture::gen();
@@ -61010,9 +60973,9 @@ void NavMeshGenerator2D::generator_thread_bake(void* p_arg)
 	NavMeshGeneratorTask2D* generator_task = static_cast<NavMeshGeneratorTask2D*>(p_arg);
 
 	generator_bake_from_source_geometry_data(
-		generator_task->navigation_mesh, generator_task->source_geometry_data);
+		generator_task->first.first, generator_task->first.second);
 
-	generator_task->status = NavMeshGeneratorTask2D::TaskStatus::BAKING_FINISHED;
+	generator_task->second = TaskStatus::BAKING_FINISHED;
 }
 
 
@@ -61103,19 +61066,19 @@ void NavMeshGenerator2D::generator_bake_from_source_geometry_data(
 		if (!empty_projected_obstructions) {
 			for (const NavigationMeshSourceGeometryData2D::ProjectedObstruction&
 					 projected_obstruction : projected_obstructions) {
-				if (projected_obstruction.carve) {
+				if (projected_obstruction.first.second) {
 					continue;
 				}
-				if (projected_obstruction.vertices.is_empty() ||
-					projected_obstruction.vertices.size() % 2 != 0) {
+				if (projected_obstruction.first.first.is_empty() ||
+					projected_obstruction.first.first.size() % 2 != 0) {
 					continue;
 				}
 
 				PathD clip_path;
-				clip_path.reserve(projected_obstruction.vertices.size() / 2);
-				for (int i = 0; i < projected_obstruction.vertices.size() / 2; i++) {
-					clip_path.emplace_back(projected_obstruction.vertices[i * 2],
-						projected_obstruction.vertices[i * 2 + 1]);
+				clip_path.reserve(projected_obstruction.first.first.size() / 2);
+				for (int i = 0; i < projected_obstruction.first.first.size() / 2; i++) {
+					clip_path.emplace_back(projected_obstruction.first.first[i * 2],
+						projected_obstruction.first.first[i * 2 + 1]);
 				}
 				if (!IsPositive(clip_path)) {
 					std::reverse(clip_path.begin(), clip_path.end());
@@ -61174,19 +61137,19 @@ void NavMeshGenerator2D::generator_bake_from_source_geometry_data(
 		obstruction_polygon_paths.resize(0);
 		for (const NavigationMeshSourceGeometryData2D::ProjectedObstruction& projected_obstruction :
 			projected_obstructions) {
-			if (!projected_obstruction.carve) {
+			if (!projected_obstruction.first.second) {
 				continue;
 			}
-			if (projected_obstruction.vertices.is_empty() ||
-				projected_obstruction.vertices.size() % 2 != 0) {
+			if (projected_obstruction.first.first.is_empty() ||
+				projected_obstruction.first.first.size() % 2 != 0) {
 				continue;
 			}
 
 			PathD clip_path;
-			clip_path.reserve(projected_obstruction.vertices.size() / 2);
-			for (int i = 0; i < projected_obstruction.vertices.size() / 2; i++) {
-				clip_path.emplace_back(projected_obstruction.vertices[i * 2],
-					projected_obstruction.vertices[i * 2 + 1]);
+			clip_path.reserve(projected_obstruction.first.first.size() / 2);
+			for (int i = 0; i < projected_obstruction.first.first.size() / 2; i++) {
+				clip_path.emplace_back(projected_obstruction.first.first[i * 2],
+					projected_obstruction.first.first[i * 2 + 1]);
 			}
 			if (!IsPositive(clip_path)) {
 				std::reverse(clip_path.begin(), clip_path.end());

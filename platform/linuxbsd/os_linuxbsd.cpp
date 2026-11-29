@@ -1207,15 +1207,7 @@ public:
 		int scale = 1;
 	};
 
-	struct ScreenState
-	{
-		uint32_t wl_output_name = 0;
-
-		ScreenData pending_data;
-		ScreenData data;
-
-		WaylandThread* wayland_thread;
-	};
+	using ScreenState = Pair<Pair<uint32_t, WaylandThread*>, Pair<ScreenData, ScreenData>>;
 
 	enum class Gesture
 	{
@@ -1297,13 +1289,7 @@ public:
 
 	using OfferState = HashSet<String>;
 
-	struct TouchPoint
-	{
-		DisplayServerEnums::WindowID touched_id = DisplayServerEnums::INVALID_WINDOW_ID;
-		Point2 position;
-		uint32_t down_time = 0;
-		uint32_t motion_time = 0;
-	};
+	using TouchPoint = Pair<Pair<DisplayServerEnums::WindowID, Point2>, Pair<uint32_t, uint32_t>>;
 
 	struct SeatState
 	{
@@ -6478,8 +6464,8 @@ void WaylandThread::_wl_registry_on_global(void* data, struct wl_registry* wl_re
 		registry->wl_outputs.push_back(wl_output);
 
 		ScreenState* ss = memnew(ScreenState);
-		ss->wl_output_name = name;
-		ss->wayland_thread = registry->wayland_thread;
+		ss->first.first = name;
+		ss->first.second = registry->wayland_thread;
 
 		wl_proxy_tag_godot((struct wl_proxy*)wl_output);
 		wl_output_add_listener(wl_output, &wl_output_listener, ss);
@@ -7192,7 +7178,7 @@ void WaylandThread::_wl_registry_on_global_remove(
 
 			ScreenState* ss = wl_output_get_screen_state(wl_output);
 
-			if (ss->wl_output_name == name) {
+			if (ss->first.first == name) {
 				registry->wl_outputs.erase(it);
 
 				memdelete(ss);
@@ -7308,23 +7294,23 @@ void WaylandThread::_wl_output_on_geometry(void* data, struct wl_output* wl_outp
 	ScreenState* ss = (ScreenState*)data;
 	ERR_FAIL_NULL(ss);
 
-	ss->pending_data.position.x = x;
+	ss->second.first.position.x = x;
 
-	ss->pending_data.position.x = x;
-	ss->pending_data.position.y = y;
+	ss->second.first.position.x = x;
+	ss->second.first.position.y = y;
 
-	ss->pending_data.physical_size.width = physical_width;
-	ss->pending_data.physical_size.height = physical_height;
+	ss->second.first.physical_size.width = physical_width;
+	ss->second.first.physical_size.height = physical_height;
 
-	ss->pending_data.make.clear();
-	ss->pending_data.make.append_utf8(make);
-	ss->pending_data.model.clear();
-	ss->pending_data.model.append_utf8(model);
+	ss->second.first.make.clear();
+	ss->second.first.make.append_utf8(make);
+	ss->second.first.model.clear();
+	ss->second.first.model.append_utf8(model);
 
 	// `wl_output::done` is a version 2 addition. We'll directly update the data
 	// for compatibility.
 	if (wl_output_get_version(wl_output) == 1) {
-		ss->data = ss->pending_data;
+		ss->second.second = ss->second.first;
 	}
 }
 
@@ -7338,15 +7324,15 @@ void WaylandThread::_wl_output_on_mode(void* data, struct wl_output* wl_output, 
 		return;
 	}
 
-	ss->pending_data.size.width = width;
-	ss->pending_data.size.height = height;
+	ss->second.first.size.width = width;
+	ss->second.first.size.height = height;
 
-	ss->pending_data.refresh_rate = refresh ? refresh / 1000.0f : -1;
+	ss->second.first.refresh_rate = refresh ? refresh / 1000.0f : -1;
 
 	// `wl_output::done` is a version 2 addition. We'll directly update the data
 	// for compatibility.
 	if (wl_output_get_version(wl_output) == 1) {
-		ss->data = ss->pending_data;
+		ss->second.second = ss->second.first;
 	}
 }
 
@@ -7358,9 +7344,9 @@ void WaylandThread::_wl_output_on_done(void* data, struct wl_output* wl_output)
 	ScreenState* ss = (ScreenState*)data;
 	ERR_FAIL_NULL(ss);
 
-	ss->data = ss->pending_data;
+	ss->second.second = ss->second.first;
 
-	ss->wayland_thread->_update_scale(ss->data.scale);
+	ss->first.second->_update_scale(ss->second.second.scale);
 
 	DEBUG_LOG_WAYLAND_THREAD(vformat("Output %x done.", (size_t)wl_output));
 }
@@ -7370,7 +7356,7 @@ void WaylandThread::_wl_output_on_scale(void* data, struct wl_output* wl_output,
 	ScreenState* ss = (ScreenState*)data;
 	ERR_FAIL_NULL(ss);
 
-	ss->pending_data.scale = factor;
+	ss->second.first.scale = factor;
 
 	DEBUG_LOG_WAYLAND_THREAD(vformat("Output %x scale %d", (size_t)wl_output, factor));
 }
@@ -8276,12 +8262,12 @@ void WaylandThread::_wl_touch_on_down(void* data, struct wl_touch* wl_touch, uin
 
 	TouchPoint& tp = ss->touch_points_buffer[id];
 
-	tp.down_time = time;
+	tp.second.first = time;
 
-	tp.touched_id = ws->id;
+	tp.first.first = ws->id;
 
-	tp.position.x = wl_fixed_to_double(x);
-	tp.position.y = wl_fixed_to_double(y);
+	tp.first.second.x = wl_fixed_to_double(x);
+	tp.first.second.y = wl_fixed_to_double(y);
 }
 
 void WaylandThread::_wl_touch_on_up(
@@ -8296,7 +8282,7 @@ void WaylandThread::_wl_touch_on_up(
 
 	TouchPoint& tp = ss->touch_points_buffer[id];
 
-	tp.touched_id = DisplayServerEnums::INVALID_WINDOW_ID;
+	tp.first.first = DisplayServerEnums::INVALID_WINDOW_ID;
 	ss->touch_points_buffer.erase(id);
 
 	// Some compositors (e.g. mutter) do not send a frame event after "up" events.
@@ -8312,13 +8298,15 @@ void WaylandThread::_wl_touch_on_motion(
 	ERR_FAIL_NULL(ss);
 
 	ss->last_touch_id = id;
-
+	bool is_new_tp = !ss->touch_points_buffer.has(id);
 	TouchPoint& tp = ss->touch_points_buffer[id];
+	if (is_new_tp) {
+		tp.first.first = DisplayServerEnums::INVALID_WINDOW_ID;
+	}
+	tp.second.second = time;
 
-	tp.motion_time = time;
-
-	tp.position.x = wl_fixed_to_double(x);
-	tp.position.y = wl_fixed_to_double(y);
+	tp.first.second.x = wl_fixed_to_double(x);
+	tp.first.second.y = wl_fixed_to_double(y);
 }
 
 void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
@@ -8336,8 +8324,8 @@ void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
 		int32_t id = pair.key;
 		TouchPoint& tp = pair.value;
 
-		WindowState* ws = wayland_thread->window_get_state(tp.touched_id);
-		if (tp.touched_id == DisplayServerEnums::INVALID_WINDOW_ID || ws == nullptr) {
+		WindowState* ws = wayland_thread->window_get_state(tp.first.first);
+		if (tp.first.first == DisplayServerEnums::INVALID_WINDOW_ID || ws == nullptr) {
 			continue;
 		}
 
@@ -8348,8 +8336,8 @@ void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
 
 			InputEvent st = InputEvent::make_screen_touch();
 			st.touch.first.first = id;
-			st.touch.first.second = tp.position * scale;
-			st.window_id = tp.touched_id;
+			st.touch.first.second = tp.first.second * scale;
+			st.window_id = tp.first.first;
 			st.pressed = false;
 
 			Ref<Message> iev_msg = memnew(Message(Message::TYPE_INPUT_EVENT));
@@ -8363,8 +8351,8 @@ void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
 		int32_t id = pair.key;
 		TouchPoint& tp = pair.value;
 
-		WindowState* ws = wayland_thread->window_get_state(tp.touched_id);
-		if (tp.touched_id == DisplayServerEnums::INVALID_WINDOW_ID || ws == nullptr) {
+		WindowState* ws = wayland_thread->window_get_state(tp.first.first);
+		if (tp.first.first == DisplayServerEnums::INVALID_WINDOW_ID || ws == nullptr) {
 			continue;
 		}
 
@@ -8376,8 +8364,8 @@ void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
 
 			InputEvent st = InputEvent::make_screen_touch();
 			st.touch.first.first = id;
-			st.touch.first.second = tp.position * scale;
-			st.window_id = tp.touched_id;
+			st.touch.first.second = tp.first.second * scale;
+			st.window_id = tp.first.first;
 			st.pressed = true;
 
 			Ref<Message> iev_msg = memnew(Message(Message::TYPE_INPUT_EVENT));
@@ -8390,20 +8378,20 @@ void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
 
 		TouchPoint& tp_old = ss->touch_points[id];
 
-		if (tp.touched_id == DisplayServerEnums::INVALID_WINDOW_ID) {
-			ws = wayland_thread->window_get_state(tp.touched_id);
+		if (tp.first.first == DisplayServerEnums::INVALID_WINDOW_ID) {
+			ws = wayland_thread->window_get_state(tp.first.first);
 		}
 
-		if (wayland_thread->window_get_state(tp.touched_id) == nullptr) {
+		if (wayland_thread->window_get_state(tp.first.first) == nullptr) {
 			continue;
 		}
 
-		if (tp.position != tp_old.position) {
+		if (tp.first.second != tp_old.first.second) {
 			InputEvent sd = InputEvent::make_screen_drag();
 			sd.screen_drag.index = id;
-			sd.window_id = tp.touched_id;
-			sd.screen_drag.position = tp.position * scale;
-			sd.screen_drag.relative = (tp.position - tp_old.position) * scale;
+			sd.window_id = tp.first.first;
+			sd.screen_drag.position = tp.first.second * scale;
+			sd.screen_drag.relative = (tp.first.second - tp_old.first.second) * scale;
 			sd.screen_drag.screen_relative = sd.screen_drag.relative;
 
 			Ref<Message> iev_msg = memnew(Message(Message::TYPE_INPUT_EVENT));
@@ -8434,13 +8422,13 @@ void WaylandThread::_wl_touch_on_cancel(void* data, struct wl_touch* wl_touch)
 		int32_t id = pair.key;
 		TouchPoint& tp = pair.value;
 
-		WindowState* ws = wayland_thread->window_get_state(tp.touched_id);
+		WindowState* ws = wayland_thread->window_get_state(tp.first.first);
 		double scale = window_state_get_scale_factor(ws);
 
 		InputEvent st = InputEvent::make_screen_touch();
 		st.touch.first.first = id;
-		st.touch.first.second = tp.position * scale;
-		st.window_id = tp.touched_id;
+		st.touch.first.second = tp.first.second * scale;
+		st.window_id = tp.first.first;
 		st.pressed = false;
 		st.canceled = true;
 
@@ -9684,14 +9672,14 @@ int WaylandThread::window_state_get_preferred_buffer_scale(WindowState* p_ws)
 	for (struct wl_output* wl_output : p_ws->registry->wl_outputs) {
 		ScreenState* ss = wl_output_get_screen_state(wl_output);
 
-		if (ss && ss->pending_data.scale > max_size) {
+		if (ss && ss->second.first.scale > max_size) {
 			// NOTE: For some mystical reason, wl_output.done is emitted _after_ windows
 			// get resized but the scale event gets sent _before_ that. I'm still leaning
 			// towards the idea that rescaling when a window gets a resolution change is a
 			// pretty good approach, but this means that we'll have to use the screen data
 			// before it's "committed".
 			// FIXME: Use the committed data. Somehow.
-			max_size = ss->pending_data.scale;
+			max_size = ss->second.first.scale;
 		}
 	}
 
@@ -11106,7 +11094,7 @@ WaylandThread::ScreenData WaylandThread::screen_get_data(int p_screen) const
 {
 	ERR_FAIL_INDEX_V(p_screen, registry.wl_outputs.size(), ScreenData());
 
-	return wl_output_get_screen_state(registry.wl_outputs.get(p_screen))->data;
+	return wl_output_get_screen_state(registry.wl_outputs.get(p_screen))->second.second;
 }
 
 int WaylandThread::get_screen_count() const { return registry.wl_outputs.size(); }
@@ -11159,8 +11147,8 @@ DisplayServerEnums::WindowID WaylandThread::pointer_get_pointed_window_id() cons
 
 		if (tp) {
 			Pair<uint32_t, DisplayServerEnums::WindowID> cur;
-			cur.first = MAX(tp->down_time, tp->motion_time);
-			cur.second = tp->touched_id;
+			cur.first = MAX(tp->second.first, tp->second.second);
+			cur.second = tp->first.first;
 
 			if (cur.first > best.first && window_exists(cur.second)) {
 				best = cur;

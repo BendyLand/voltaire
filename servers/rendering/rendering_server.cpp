@@ -6131,7 +6131,7 @@ static Transform2D _canvas_get_transform(RendererViewport::Viewport* p_viewport,
 
 	float scale = 1.0;
 	if (p_viewport->canvas_map.has(p_canvas->parent)) {
-		Transform2D c_xform = p_viewport->canvas_map[p_canvas->parent].transform;
+		Transform2D c_xform = p_viewport->canvas_map[p_canvas->parent].first.second;
 		if (p_viewport->snap_2d_transforms_to_pixel) {
 			c_xform.columns[2] =
 				(c_xform.columns[2] * p_canvas->parent_scale + pixel_snap_offset).ceil() /
@@ -6141,7 +6141,7 @@ static Transform2D _canvas_get_transform(RendererViewport::Viewport* p_viewport,
 		scale = p_canvas->parent_scale;
 	}
 
-	Transform2D c_xform = p_canvas_data->transform;
+	Transform2D c_xform = p_canvas_data->first.second;
 	if (p_viewport->snap_2d_transforms_to_pixel) {
 		c_xform.columns[2] = (c_xform.columns[2] + pixel_snap_offset).ceil();
 	}
@@ -6516,7 +6516,7 @@ void RendererViewport::_draw_viewport(Viewport* p_viewport)
 			// Make list of occluders.
 			for (KeyValue<RID, Viewport::CanvasData>& E : p_viewport->canvas_map) {
 				RendererCanvasCull::Canvas* canvas =
-					static_cast<RendererCanvasCull::Canvas*>(E.value.canvas);
+					static_cast<RendererCanvasCull::Canvas*>(E.value.first.first);
 				Transform2D xf =
 					_canvas_get_transform(p_viewport, canvas, &E.value, clip_rect.size);
 
@@ -6561,7 +6561,7 @@ void RendererViewport::_draw_viewport(Viewport* p_viewport)
 		RENDER_TIMESTAMP("Cull 2D Lights");
 		for (KeyValue<RID, Viewport::CanvasData>& E : p_viewport->canvas_map) {
 			RendererCanvasCull::Canvas* canvas =
-				static_cast<RendererCanvasCull::Canvas*>(E.value.canvas);
+				static_cast<RendererCanvasCull::Canvas*>(E.value.first.first);
 
 			Transform2D xf = _canvas_get_transform(p_viewport, canvas, &E.value, clip_rect.size);
 
@@ -6641,7 +6641,7 @@ void RendererViewport::_draw_viewport(Viewport* p_viewport)
 				}
 			}
 
-			canvas_map[Viewport::CanvasKey(E.key, E.value.layer, E.value.sublayer)] = &E.value;
+			canvas_map[Viewport::CanvasKey(E.key, E.value.second.first, E.value.second.second)] = &E.value;
 		}
 
 		if (lights_with_shadow) {
@@ -6655,7 +6655,7 @@ void RendererViewport::_draw_viewport(Viewport* p_viewport)
 			// make list of occluders
 			for (KeyValue<RID, Viewport::CanvasData>& E : p_viewport->canvas_map) {
 				RendererCanvasCull::Canvas* canvas =
-					static_cast<RendererCanvasCull::Canvas*>(E.value.canvas);
+					static_cast<RendererCanvasCull::Canvas*>(E.value.first.first);
 				Transform2D xf =
 					_canvas_get_transform(p_viewport, canvas, &E.value, clip_rect.size);
 
@@ -6759,7 +6759,7 @@ void RendererViewport::_draw_viewport(Viewport* p_viewport)
 				// Make list of occluders.
 				for (KeyValue<RID, Viewport::CanvasData>& E : p_viewport->canvas_map) {
 					RendererCanvasCull::Canvas* canvas =
-						static_cast<RendererCanvasCull::Canvas*>(E.value.canvas);
+						static_cast<RendererCanvasCull::Canvas*>(E.value.first.first);
 					Transform2D xf =
 						_canvas_get_transform(p_viewport, canvas, &E.value, clip_rect.size);
 
@@ -6818,7 +6818,7 @@ void RendererViewport::_draw_viewport(Viewport* p_viewport)
 		int canvas_idx = 0;
 		for (const KeyValue<Viewport::CanvasKey, Viewport::CanvasData*>& E : canvas_map) {
 			RendererCanvasCull::Canvas* canvas =
-				static_cast<RendererCanvasCull::Canvas*>(E.value->canvas);
+				static_cast<RendererCanvasCull::Canvas*>(E.value->first.first);
 
 			Transform2D xform = _canvas_get_transform(p_viewport, canvas, E.value, clip_rect.size);
 
@@ -6827,7 +6827,7 @@ void RendererViewport::_draw_viewport(Viewport* p_viewport)
 
 			RendererCanvasRender::Light* ptr = lights;
 			while (ptr) {
-				if (E.value->layer >= ptr->layer_min && E.value->layer <= ptr->layer_max) {
+				if (E.value->second.first >= ptr->layer_min && E.value->second.first <= ptr->layer_max) {
 					ptr->next_ptr = canvas_lights;
 					canvas_lights = ptr;
 				}
@@ -6836,7 +6836,7 @@ void RendererViewport::_draw_viewport(Viewport* p_viewport)
 
 			ptr = directional_lights;
 			while (ptr) {
-				if (E.value->layer >= ptr->layer_min && E.value->layer <= ptr->layer_max) {
+				if (E.value->second.first >= ptr->layer_min && E.value->second.first <= ptr->layer_max) {
 					ptr->next_ptr = canvas_directional_lights;
 					canvas_directional_lights = ptr;
 				}
@@ -7319,9 +7319,9 @@ void RendererViewport::viewport_attach_canvas(RID p_viewport, RID p_canvas)
 
 	canvas->viewports.insert(p_viewport);
 	viewport->canvas_map[p_canvas] = Viewport::CanvasData();
-	viewport->canvas_map[p_canvas].layer = 0;
-	viewport->canvas_map[p_canvas].sublayer = 0;
-	viewport->canvas_map[p_canvas].canvas = canvas;
+	viewport->canvas_map[p_canvas].second.first = 0;
+	viewport->canvas_map[p_canvas].second.second = 0;
+	viewport->canvas_map[p_canvas].first.first = canvas;
 }
 
 void RendererViewport::viewport_remove_canvas(RID p_viewport, RID p_canvas)
@@ -7343,7 +7343,7 @@ void RendererViewport::viewport_set_canvas_transform(
 	ERR_FAIL_NULL(viewport);
 
 	ERR_FAIL_COND(!viewport->canvas_map.has(p_canvas));
-	viewport->canvas_map[p_canvas].transform = p_offset;
+	viewport->canvas_map[p_canvas].first.second = p_offset;
 }
 
 void RendererViewport::viewport_set_transparent_background(RID p_viewport, bool p_enabled)
@@ -7374,8 +7374,8 @@ void RendererViewport::viewport_set_canvas_stacking(
 	ERR_FAIL_NULL(viewport);
 
 	ERR_FAIL_COND(!viewport->canvas_map.has(p_canvas));
-	viewport->canvas_map[p_canvas].layer = p_layer;
-	viewport->canvas_map[p_canvas].sublayer = p_sublayer;
+	viewport->canvas_map[p_canvas].second.first = p_layer;
+	viewport->canvas_map[p_canvas].second.second = p_sublayer;
 }
 
 void RendererViewport::viewport_set_positional_shadow_atlas_size(
@@ -13733,15 +13733,15 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 						}
 					}
 
-					shadow_data.instances.push_back(instance->base_data->geometry_instance);
+					shadow_data.second.push_back(instance->base_data->geometry_instance);
 				}
 
 				RendererMeshStorage::update_mesh_instances();
 
 				RendererLightStorage::light_instance_set_shadow_transform(
 					light->instance, Projection(), light_transform, radius, 0, i, 0);
-				shadow_data.light = light->instance;
-				shadow_data.pass = i;
+				shadow_data.first.first = light->instance;
+				shadow_data.first.second = i;
 			}
 		}
 		else { // shadow cube
@@ -13810,15 +13810,15 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 						}
 					}
 
-					shadow_data.instances.push_back(instance->base_data->geometry_instance);
+					shadow_data.second.push_back(instance->base_data->geometry_instance);
 				}
 
 				RendererMeshStorage::update_mesh_instances();
 				RendererLightStorage::light_instance_set_shadow_transform(
 					light->instance, cm, xform, radius, 0, i, 0);
 
-				shadow_data.light = light->instance;
-				shadow_data.pass = i;
+				shadow_data.first.first = light->instance;
+				shadow_data.first.second = i;
 			}
 
 			// restore the regular DP matrix
@@ -13881,15 +13881,15 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 					RendererMeshStorage::mesh_instance_check_for_update(instance->mesh_instance);
 				}
 			}
-			shadow_data.instances.push_back(instance->base_data->geometry_instance);
+			shadow_data.second.push_back(instance->base_data->geometry_instance);
 		}
 
 		RendererMeshStorage::update_mesh_instances();
 
 		RendererLightStorage::light_instance_set_shadow_transform(
 			light->instance, cm, light_transform, radius, 0, 0, 0);
-		shadow_data.light = light->instance;
-		shadow_data.pass = 0;
+		shadow_data.first.first = light->instance;
+		shadow_data.first.second = 0;
 
 	} break;
 	case RSE::LIGHT_AREA: {
@@ -13953,15 +13953,15 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 				}
 			}
 
-			shadow_data.instances.push_back(instance->base_data->geometry_instance);
+			shadow_data.second.push_back(instance->base_data->geometry_instance);
 		}
 
 		RendererMeshStorage::update_mesh_instances();
 
 		RendererLightStorage::light_instance_set_shadow_transform(
 			light->instance, Projection(), light_transform, radius, 0, 0, 0);
-		shadow_data.light = light->instance;
-		shadow_data.pass = 0;
+		shadow_data.first.first = light->instance;
+		shadow_data.first.second = 0;
 	}
 	}
 
@@ -14562,7 +14562,7 @@ void RendererSceneCull::initialize()
 	data->scene_cull_result.init(&data->rid_cull_page_pool,
 		&data->geometry_instance_cull_page_pool, &data->instance_cull_page_pool);
 	for (uint32_t i = 0; i < MAX_UPDATE_SHADOWS; i++) {
-		data->render_shadow_data[i].instances.set_page_pool(
+		data->render_shadow_data[i].second.set_page_pool(
 			&data->geometry_instance_cull_page_pool);
 	}
 	for (uint32_t i = 0; i < SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE; i++) {
@@ -14581,7 +14581,7 @@ void RendererSceneCull::finalize()
 	data->instance_shadow_cull_result.reset();
 
 	for (uint32_t i = 0; i < MAX_UPDATE_SHADOWS; i++) {
-		data->render_shadow_data[i].instances.reset();
+		data->render_shadow_data[i].second.reset();
 	}
 	for (uint32_t i = 0; i < SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE; i++) {
 		data->render_sdfgi_data[i].second.reset();
@@ -22886,7 +22886,7 @@ RendererRD::MaterialStorage::MaterialData* Fog::_create_fog_material_funcs(
 RID Fog::fog_volume_instance_create(RID p_fog_volume)
 {
 	FogVolumeInstance fvi;
-	fvi.volume = p_fog_volume;
+	fvi.first.first = p_fog_volume;
 	return fog_volume_instance_owner.make_rid(fvi);
 }
 
@@ -24338,16 +24338,16 @@ void SSEffects::ssr_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
 {
 	ERR_FAIL_NULL(data);
 
-	if (p_ssr_buffers.half_size != data->ssr_half_size) {
+	if (p_ssr_buffers.second.second != data->ssr_half_size) {
 		p_render_buffers->clear_context(RB_SCOPE_SSR);
 	}
 
 	Vector2i internal_size = p_render_buffers->get_internal_size();
-	p_ssr_buffers.size = data->ssr_half_size ? (internal_size / 2) : internal_size;
+	p_ssr_buffers.first = data->ssr_half_size ? (internal_size / 2) : internal_size;
 
-	uint32_t cur_width = p_ssr_buffers.size.width;
-	uint32_t cur_height = p_ssr_buffers.size.height;
-	p_ssr_buffers.mipmaps = 1;
+	uint32_t cur_width = p_ssr_buffers.first.width;
+	uint32_t cur_height = p_ssr_buffers.first.height;
+	p_ssr_buffers.second.first = 1;
 
 	while (cur_width > 1 && cur_height > 1) {
 		if (cur_width > 1) {
@@ -24356,10 +24356,10 @@ void SSEffects::ssr_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
 		if (cur_height > 1) {
 			cur_height /= 2;
 		}
-		++p_ssr_buffers.mipmaps;
+		++p_ssr_buffers.second.first;
 	}
 
-	p_ssr_buffers.half_size = data->ssr_half_size;
+	p_ssr_buffers.second.second = data->ssr_half_size;
 
 	uint32_t view_count = p_render_buffers->get_view_count();
 
@@ -24367,18 +24367,18 @@ void SSEffects::ssr_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
 		p_render_buffers->create_texture(RB_SCOPE_SSR, RB_NORMAL_ROUGHNESS,
 			RDC::DATA_FORMAT_R8G8B8A8_UNORM,
 			RDC::TEXTURE_USAGE_SAMPLING_BIT | RDC::TEXTURE_USAGE_STORAGE_BIT, RDC::TEXTURE_SAMPLES_1,
-			p_ssr_buffers.size, view_count);
+			p_ssr_buffers.first, view_count);
 	}
 
 	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_HIZ, RDC::DATA_FORMAT_R32_SFLOAT,
 		RDC::TEXTURE_USAGE_SAMPLING_BIT | RDC::TEXTURE_USAGE_STORAGE_BIT, RDC::TEXTURE_SAMPLES_1,
-		p_ssr_buffers.size, view_count, p_ssr_buffers.mipmaps);
+		p_ssr_buffers.first, view_count, p_ssr_buffers.second.first);
 	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_SSR, p_color_format,
 		RDC::TEXTURE_USAGE_SAMPLING_BIT | RDC::TEXTURE_USAGE_STORAGE_BIT, RDC::TEXTURE_SAMPLES_1,
-		p_ssr_buffers.size, view_count, p_ssr_buffers.mipmaps);
+		p_ssr_buffers.first, view_count, p_ssr_buffers.second.first);
 	p_render_buffers->create_texture(RB_SCOPE_SSR, RB_MIP_LEVEL, RDC::DATA_FORMAT_R8_UNORM,
 		RDC::TEXTURE_USAGE_SAMPLING_BIT | RDC::TEXTURE_USAGE_STORAGE_BIT, RDC::TEXTURE_SAMPLES_1,
-		p_ssr_buffers.size, view_count);
+		p_ssr_buffers.first, view_count);
 
 	if (data->ssr_half_size) {
 		p_render_buffers->create_texture(RB_SCOPE_SSR, RB_FINAL, p_color_format,
@@ -25289,8 +25289,8 @@ void MFXSpatialEffect::process(Ref<RenderSceneBuffersRD> p_render_buffers, RID p
 		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_src)),
 		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_dst)), *ctx);
 	RD::CallbackResource res[2] = {
-		{.rid = p_src, .usage = RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE},
-		{.rid = p_dst, .usage = RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE}};
+		RD::CallbackResource(p_src, Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
+		RD::CallbackResource(p_dst, Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE))};
 	RD::driver_callback_add((RDD::DriverCallback)MFXSpatialEffect::callback, userdata,
 		VectorView<RD::CallbackResource>(res, 2));
 }
@@ -25377,9 +25377,9 @@ void MFXTemporalEffect::process(
 		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_params.dst)), *p_ctx,
 		p_params.reset);
 	RD::CallbackResource res[3] = {
-		{.rid = p_params.src, .usage = RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE},
-		{.rid = p_params.depth, .usage = RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE},
-		{.rid = p_params.dst, .usage = RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE},
+		RD::CallbackResource(p_params.src, Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
+		RD::CallbackResource(p_params.depth, Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
+		RD::CallbackResource(p_params.dst, Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE)),
 	};
 	RD::driver_callback_add((RDD::DriverCallback)MFXTemporalEffect::callback, userdata,
 		VectorView<RD::CallbackResource>(res, 3));
@@ -26699,7 +26699,7 @@ void RendererSceneRenderRD::_render_buffers_debug_draw(const RenderDataRD* p_ren
 
 			// Visualize our view frustum to show coverage.
 			for (int i = 0; i < p_render_data->render_shadow_count; i++) {
-				RID light = p_render_data->render_shadows[i].light;
+				RID light = p_render_data->render_shadows[i].first.first;
 				RID base = RendererRD::LightStorage::light_instance_get_base_light(light);
 
 				if (RendererRD::LightStorage::light_get_type(base) == RSE::LIGHT_DIRECTIONAL) {
@@ -30963,30 +30963,30 @@ Error RenderingDevice::driver_callback_add(
 	if (resource_count > 0) {
 		for (uint32_t i = 0; i < p_resources.size(); i++) {
 			const CallbackResource& cr = p_resources[i];
-			switch (cr.type) {
+			switch (cr.second.first) {
 			case CALLBACK_RESOURCE_TYPE_BUFFER: {
-				Buffer* buffer = _get_buffer_from_owner(cr.rid);
+				Buffer* buffer = _get_buffer_from_owner(cr.first);
 				if (!buffer) {
 					ERR_FAIL_V_MSG(ERR_INVALID_PARAMETER,
 						vformat("Argument %d is not a valid buffer of any type.", i));
 				}
-				if (_buffer_make_mutable(buffer, cr.rid)) {
+				if (_buffer_make_mutable(buffer, cr.first)) {
 					data->draw_graph.add_synchronization();
 				}
 				trackers[i] = buffer->draw_tracker;
-				usages[i] = (RDG::ResourceUsage)cr.usage;
+				usages[i] = (RDG::ResourceUsage)cr.second.second;
 			} break;
 			case CALLBACK_RESOURCE_TYPE_TEXTURE: {
-				Texture* texture = data->texture_owner.get_or_null(cr.rid);
+				Texture* texture = data->texture_owner.get_or_null(cr.first);
 				if (!texture) {
 					ERR_FAIL_V_MSG(
 						ERR_INVALID_PARAMETER, vformat("Argument %d is not a valid texture.", i));
 				}
-				if (_texture_make_mutable(texture, cr.rid)) {
+				if (_texture_make_mutable(texture, cr.first)) {
 					data->draw_graph.add_synchronization();
 				}
 				trackers[i] = texture->draw_tracker;
-				usages[i] = (RDG::ResourceUsage)cr.usage;
+				usages[i] = (RDG::ResourceUsage)cr.second.second;
 			} break;
 			default: {
 				CRASH_NOW_MSG("Invalid callback resource type.");
@@ -31402,12 +31402,12 @@ Error RenderingDevice::_texture_initialize(RID p_texture, uint32_t p_layer,
 					RDD::BufferTextureCopyRegion copy_region;
 					copy_region.buffer_offset = staging_buffer_offset;
 					copy_region.row_pitch = pitch;
-					copy_region.texture_subresource.aspect =
+					copy_region.texture_subresource.first =
 						(texture->read_aspect_flags & RDD::TEXTURE_ASPECT_DEPTH_BIT)
 							? RDD::TEXTURE_ASPECT_DEPTH
 							: RDD::TEXTURE_ASPECT_COLOR;
-					copy_region.texture_subresource.mipmap = mm_i;
-					copy_region.texture_subresource.layer = p_layer;
+					copy_region.texture_subresource.second.second = mm_i;
+					copy_region.texture_subresource.second.first = p_layer;
 					copy_region.texture_offset = Vector3i(0, 0, z);
 					copy_region.texture_region_size = Vector3i(logic_width, logic_height, 1);
 					data->driver->command_copy_buffer_to_texture(transfer_worker->command_buffer,
@@ -31697,9 +31697,9 @@ Vector<uint8_t> RenderingDevice::texture_get_data(RID p_texture, uint32_t p_laye
 
 	for (uint32_t i = 0; i < tex->mipmaps; i++) {
 		RDD::TextureSubresource subres;
-		subres.aspect = aspect;
-		subres.layer = p_layer;
-		subres.mipmap = i;
+		subres.first = aspect;
+		subres.second.first = p_layer;
+		subres.second.second = i;
 
 		RDD::TextureCopyableLayout& mip_layout = mip_layouts[i];
 		data->driver->texture_get_copyable_layout(tex->driver_id, subres, &mip_layout);
@@ -31710,9 +31710,9 @@ Vector<uint8_t> RenderingDevice::texture_get_data(RID p_texture, uint32_t p_laye
 		RDD::BufferTextureCopyRegion& copy_region = copy_regions[i];
 		copy_region.buffer_offset = mip_offset;
 		copy_region.row_pitch = mip_layout.second;
-		copy_region.texture_subresource.aspect = aspect;
-		copy_region.texture_subresource.mipmap = i;
-		copy_region.texture_subresource.layer = p_layer;
+		copy_region.texture_subresource.first = aspect;
+		copy_region.texture_subresource.second.second = i;
+		copy_region.texture_subresource.second.first = p_layer;
 		copy_region.texture_region_size.x = MAX(1u, tex->width >> i);
 		copy_region.texture_region_size.y = MAX(1u, tex->height >> i);
 		copy_region.texture_region_size.z = MAX(1u, tex->depth >> i);
@@ -31839,10 +31839,10 @@ RID RenderingDevice::texture_create_shared(const TextureView& p_view, RID p_with
 		_texture_check_shared_fallback(src_texture);
 		_texture_check_shared_fallback(&texture);
 
-		texture.shared_fallback->texture = data->driver->texture_create(alias_format, tv);
-		texture.shared_fallback->raw_reinterpretation = raw_reinterpretation;
+		texture.shared_fallback->first.second.first = data->driver->texture_create(alias_format, tv);
+		texture.shared_fallback->first.first.second = raw_reinterpretation;
 		data->texture_memory.add(
-			data->driver->texture_get_allocation_size(texture.shared_fallback->texture));
+			data->driver->texture_get_allocation_size(texture.shared_fallback->first.second.first));
 	}
 
 	if (texture.draw_tracker != nullptr) {
@@ -31909,6 +31909,7 @@ void RenderingDevice::_texture_check_shared_fallback(Texture* p_texture)
 {
 	if (p_texture->shared_fallback == nullptr) {
 		p_texture->shared_fallback = memnew(Texture::SharedFallback);
+		p_texture->shared_fallback->first.first.first = 1;
 	}
 }
 
@@ -31925,43 +31926,43 @@ void RenderingDevice::_texture_update_shared_fallback(
 		ERR_FAIL_NULL(owner_texture);
 		if (p_for_writing) {
 			// Only the main texture is used for writing when using the shared fallback.
-			owner_texture->shared_fallback->revision++;
+			owner_texture->shared_fallback->first.first.first++;
 		}
-		else if (p_texture->shared_fallback->revision !=
-				   owner_texture->shared_fallback->revision) {
+		else if (p_texture->shared_fallback->first.first.first !=
+				   owner_texture->shared_fallback->first.first.first) {
 			// Copy the contents of the main texture into the shared texture fallback slice. Update
 			// the revision.
 			_texture_copy_shared(p_texture->owner, owner_texture, p_texture_rid, p_texture);
-			p_texture->shared_fallback->revision = owner_texture->shared_fallback->revision;
+			p_texture->shared_fallback->first.first.first = owner_texture->shared_fallback->first.first.first;
 		}
 	}
 	else if (p_for_writing) {
 		// Increment the revision of the texture so shared texture fallback slices must be updated.
-		p_texture->shared_fallback->revision++;
+		p_texture->shared_fallback->first.first.first++;
 	}
 }
 
 void RenderingDevice::_texture_free_shared_fallback(Texture* p_texture)
 {
 	if (p_texture->shared_fallback != nullptr) {
-		if (p_texture->shared_fallback->texture_tracker != nullptr) {
-			RDG::resource_tracker_free(p_texture->shared_fallback->texture_tracker);
+		if (p_texture->shared_fallback->first.second.second != nullptr) {
+			RDG::resource_tracker_free(p_texture->shared_fallback->first.second.second);
 		}
 
-		if (p_texture->shared_fallback->buffer_tracker != nullptr) {
-			RDG::resource_tracker_free(p_texture->shared_fallback->buffer_tracker);
+		if (p_texture->shared_fallback->second.second != nullptr) {
+			RDG::resource_tracker_free(p_texture->shared_fallback->second.second);
 		}
 
-		if (p_texture->shared_fallback->texture.id != 0) {
+		if (p_texture->shared_fallback->first.second.first.id != 0) {
 			data->texture_memory.sub(
-				data->driver->texture_get_allocation_size(p_texture->shared_fallback->texture));
-			data->driver->texture_free(p_texture->shared_fallback->texture);
+				data->driver->texture_get_allocation_size(p_texture->shared_fallback->first.second.first));
+			data->driver->texture_free(p_texture->shared_fallback->first.second.first);
 		}
 
-		if (p_texture->shared_fallback->buffer.id != 0) {
+		if (p_texture->shared_fallback->second.first.id != 0) {
 			data->buffer_memory.sub(
-				data->driver->buffer_get_allocation_size(p_texture->shared_fallback->buffer));
-			data->driver->buffer_free(p_texture->shared_fallback->buffer);
+				data->driver->buffer_get_allocation_size(p_texture->shared_fallback->second.first));
+			data->driver->buffer_free(p_texture->shared_fallback->second.first);
 		}
 
 		memdelete(p_texture->shared_fallback);
@@ -31985,12 +31986,12 @@ void RenderingDevice::_texture_copy_shared(
 		data->draw_graph.add_synchronization();
 	}
 
-	if (p_dst_texture->shared_fallback->raw_reinterpretation) {
+	if (p_dst_texture->shared_fallback->first.first.second) {
 		// If one of the textures is a main texture and they have a reinterpret buffer, we prefer
 		// using that as it's guaranteed to be big enough to hold anything and it's how the shared
 		// textures that don't use slices are created.
-		bool src_has_buffer = p_src_texture->shared_fallback->buffer.id != 0;
-		bool dst_has_buffer = p_dst_texture->shared_fallback->buffer.id != 0;
+		bool src_has_buffer = p_src_texture->shared_fallback->second.first.id != 0;
+		bool dst_has_buffer = p_dst_texture->shared_fallback->second.first.id != 0;
 		bool from_src = p_src_texture->owner.is_null() && src_has_buffer;
 		bool from_dst = p_dst_texture->owner.is_null() && dst_has_buffer;
 		if (!from_src && !from_dst) {
@@ -32004,12 +32005,12 @@ void RenderingDevice::_texture_copy_shared(
 		RDD::BufferID shared_buffer;
 		RDG::ResourceTracker* shared_buffer_tracker = nullptr;
 		if (from_src) {
-			shared_buffer = p_src_texture->shared_fallback->buffer;
-			shared_buffer_tracker = p_src_texture->shared_fallback->buffer_tracker;
+			shared_buffer = p_src_texture->shared_fallback->second.first;
+			shared_buffer_tracker = p_src_texture->shared_fallback->second.second;
 		}
 		else if (from_dst) {
-			shared_buffer = p_dst_texture->shared_fallback->buffer;
-			shared_buffer_tracker = p_dst_texture->shared_fallback->buffer_tracker;
+			shared_buffer = p_dst_texture->shared_fallback->second.first;
+			shared_buffer_tracker = p_dst_texture->shared_fallback->second.second;
 		}
 		else {
 			DEV_ASSERT(false && "This path should not be reachable.");
@@ -32030,22 +32031,22 @@ void RenderingDevice::_texture_copy_shared(
 				// FIXME: When using reinterpretation buffers, the only texture aspect supported is
 				// color. Depth or stencil contents won't get copied.
 				RDD::TextureSubresource texture_subresource;
-				texture_subresource.aspect = RDD::TEXTURE_ASPECT_COLOR;
-				texture_subresource.layer = i;
-				texture_subresource.mipmap = j;
+				texture_subresource.first = RDD::TEXTURE_ASPECT_COLOR;
+				texture_subresource.second.first = i;
+				texture_subresource.second.second = j;
 
 				RDD::TextureCopyableLayout copyable_layout;
 				data->driver->texture_get_copyable_layout(
-					p_dst_texture->shared_fallback->texture, texture_subresource, &copyable_layout);
+					p_dst_texture->shared_fallback->first.second.first, texture_subresource, &copyable_layout);
 
 				uint32_t mipmap = p_dst_texture->base_mipmap + j;
 
 				RDD::BufferTextureCopyRegion get_data_region;
 				get_data_region.buffer_offset = STEPIFY(buffer_size, transfer_alignment);
 				get_data_region.row_pitch = copyable_layout.second;
-				get_data_region.texture_subresource.aspect = RDD::TEXTURE_ASPECT_COLOR;
-				get_data_region.texture_subresource.layer = p_dst_texture->base_layer + i;
-				get_data_region.texture_subresource.mipmap = mipmap;
+				get_data_region.texture_subresource.first = RDD::TEXTURE_ASPECT_COLOR;
+				get_data_region.texture_subresource.second.first = p_dst_texture->base_layer + i;
+				get_data_region.texture_subresource.second.second = mipmap;
 				get_data_region.texture_region_size.x = MAX(1U, p_src_texture->width >> mipmap);
 				get_data_region.texture_region_size.y = MAX(1U, p_src_texture->height >> mipmap);
 				get_data_region.texture_region_size.z = MAX(1U, p_src_texture->depth >> mipmap);
@@ -32055,9 +32056,9 @@ void RenderingDevice::_texture_copy_shared(
 				update_copy.first = shared_buffer;
 				update_copy.second.buffer_offset = get_data_region.buffer_offset;
 				update_copy.second.row_pitch = get_data_region.row_pitch;
-				update_copy.second.texture_subresource.aspect = RDD ::TEXTURE_ASPECT_COLOR;
-				update_copy.second.texture_subresource.layer = texture_subresource.layer;
-				update_copy.second.texture_subresource.mipmap = texture_subresource.mipmap;
+				update_copy.second.texture_subresource.first = RDD ::TEXTURE_ASPECT_COLOR;
+				update_copy.second.texture_subresource.second.first = texture_subresource.second.first;
+				update_copy.second.texture_subresource.second.second = texture_subresource.second.second;
 				update_copy.second.texture_region_size.x = get_data_region.texture_region_size.x;
 				update_copy.second.texture_region_size.y = get_data_region.texture_region_size.y;
 				update_copy.second.texture_region_size.z = get_data_region.texture_region_size.z;
@@ -32071,26 +32072,26 @@ void RenderingDevice::_texture_copy_shared(
 
 		data->draw_graph.add_texture_get_data(p_src_texture->driver_id, p_src_texture->draw_tracker,
 			shared_buffer, get_data_vector, shared_buffer_tracker);
-		data->draw_graph.add_texture_update(p_dst_texture->shared_fallback->texture,
-			p_dst_texture->shared_fallback->texture_tracker, update_vector, shared_buffer_tracker);
+		data->draw_graph.add_texture_update(p_dst_texture->shared_fallback->first.second.first,
+			p_dst_texture->shared_fallback->first.second.second, update_vector, shared_buffer_tracker);
 	}
 	else {
 		// Raw reinterpretation is not required. Use a regular texture copy.
 		RDD::TextureCopyRegion copy_region;
-		copy_region.src_subresources.aspect = p_src_texture->read_aspect_flags;
-		copy_region.src_subresources.base_layer = p_dst_texture->base_layer;
-		copy_region.src_subresources.layer_count = p_dst_texture->layers;
-		copy_region.dst_subresources.aspect = p_dst_texture->read_aspect_flags;
-		copy_region.dst_subresources.base_layer = 0;
-		copy_region.dst_subresources.layer_count = copy_region.src_subresources.layer_count;
+		copy_region.src_subresources[0] = p_src_texture->read_aspect_flags;
+		copy_region.src_subresources[2] = p_dst_texture->base_layer;
+		copy_region.src_subresources[3] = p_dst_texture->layers;
+		copy_region.dst_subresources[0] = p_dst_texture->read_aspect_flags;
+		copy_region.dst_subresources[2] = 0;
+		copy_region.dst_subresources[3] = copy_region.src_subresources[3];
 
 		// Copying each mipmap from main texture to to the slice texture.
 		thread_local LocalVector<RDD::TextureCopyRegion> region_vector;
 		region_vector.clear();
 		for (uint32_t i = 0; i < p_dst_texture->mipmaps; i++) {
 			uint32_t mipmap = p_dst_texture->base_mipmap + i;
-			copy_region.src_subresources.mipmap = mipmap;
-			copy_region.dst_subresources.mipmap = i;
+			copy_region.src_subresources[1] = mipmap;
+			copy_region.dst_subresources[1] = i;
 			copy_region.size.x = MAX(1U, p_src_texture->width >> mipmap);
 			copy_region.size.y = MAX(1U, p_src_texture->height >> mipmap);
 			copy_region.size.z = MAX(1U, p_src_texture->depth >> mipmap);
@@ -32098,8 +32099,8 @@ void RenderingDevice::_texture_copy_shared(
 		}
 
 		data->draw_graph.add_texture_copy(p_src_texture->driver_id, p_src_texture->draw_tracker,
-			p_dst_texture->shared_fallback->texture,
-			p_dst_texture->shared_fallback->texture_tracker, region_vector);
+			p_dst_texture->shared_fallback->first.second.first,
+			p_dst_texture->shared_fallback->first.second.second, region_vector);
 	}
 }
 
@@ -32113,15 +32114,15 @@ void RenderingDevice::_texture_create_reinterpret_buffer(Texture* p_texture)
 	uint32_t row_pitch = STEPIFY(p_texture->width * pixel_bytes, row_pitch_step);
 	uint64_t buffer_size =
 		STEPIFY(pixel_bytes * row_pitch * p_texture->height * p_texture->depth, transfer_alignment);
-	p_texture->shared_fallback->buffer = data->driver->buffer_create(buffer_size,
+	p_texture->shared_fallback->second.first = data->driver->buffer_create(buffer_size,
 		RDD::BUFFER_USAGE_TRANSFER_FROM_BIT | RDD::BUFFER_USAGE_TRANSFER_TO_BIT,
 		RDD::MEMORY_ALLOCATION_TYPE_GPU, data->frames_drawn);
 	data->buffer_memory.add(
-		data->driver->buffer_get_allocation_size(p_texture->shared_fallback->buffer));
+		data->driver->buffer_get_allocation_size(p_texture->shared_fallback->second.first));
 
 	RDG::ResourceTracker* tracker = RDG::resource_tracker_create();
-	tracker->buffer_driver_id = p_texture->shared_fallback->buffer;
-	p_texture->shared_fallback->buffer_tracker = tracker;
+	tracker->buffer_driver_id = p_texture->shared_fallback->second.first;
+	p_texture->shared_fallback->second.second = tracker;
 }
 
 uint32_t RenderingDevice::_texture_vrs_method_to_usage_bits()
@@ -32286,16 +32287,16 @@ Error RenderingDevice::texture_copy(RID p_from_texture, RID p_to_texture, const 
 	_check_transfer_worker_texture(dst_tex);
 
 	RDD::TextureCopyRegion copy_region;
-	copy_region.src_subresources.aspect = src_tex->read_aspect_flags;
-	copy_region.src_subresources.mipmap = p_src_mipmap;
-	copy_region.src_subresources.base_layer = p_src_layer;
-	copy_region.src_subresources.layer_count = 1;
+	copy_region.src_subresources[0] = src_tex->read_aspect_flags;
+	copy_region.src_subresources[1] = p_src_mipmap;
+	copy_region.src_subresources[2] = p_src_layer;
+	copy_region.src_subresources[3] = 1;
 	copy_region.src_offset = p_from;
 
-	copy_region.dst_subresources.aspect = dst_tex->read_aspect_flags;
-	copy_region.dst_subresources.mipmap = p_dst_mipmap;
-	copy_region.dst_subresources.base_layer = p_dst_layer;
-	copy_region.dst_subresources.layer_count = 1;
+	copy_region.dst_subresources[0] = dst_tex->read_aspect_flags;
+	copy_region.dst_subresources[1] = p_dst_mipmap;
+	copy_region.dst_subresources[2] = p_dst_layer;
+	copy_region.dst_subresources[3] = 1;
 	copy_region.dst_offset = p_to;
 
 	copy_region.size = p_size;
@@ -32399,8 +32400,8 @@ void RenderingDevice::texture_set_discardable(RID p_texture, bool p_discardable)
 	}
 
 	if (texture->shared_fallback != nullptr &&
-		texture->shared_fallback->texture_tracker != nullptr) {
-		texture->shared_fallback->texture_tracker->is_discardable = p_discardable;
+		texture->shared_fallback->first.second.second != nullptr) {
+		texture->shared_fallback->first.second.second->is_discardable = p_discardable;
 	}
 }
 
@@ -32990,10 +32991,10 @@ RenderingDevice::FramebufferFormatID RenderingDevice::framebuffer_format_create_
 	E = data->framebuffer_format_cache.insert(key, id);
 
 	FramebufferFormat fb_format;
-	fb_format.E = E;
-	fb_format.render_pass = render_pass;
-	fb_format.pass_samples = samples;
-	fb_format.view_count = p_view_count;
+	fb_format.first.first = E;
+	fb_format.first.second = render_pass;
+	fb_format.second.first = samples;
+	fb_format.second.second = p_view_count;
 	data->framebuffer_formats[id] = fb_format;
 
 #if PRINT_FRAMEBUFFER_FORMAT
@@ -33037,9 +33038,10 @@ RenderingDevice::FramebufferFormatID RenderingDevice::framebuffer_format_create_
 	E = data->framebuffer_format_cache.insert(key, id);
 
 	FramebufferFormat fb_format;
-	fb_format.E = E;
-	fb_format.render_pass = render_pass;
-	fb_format.pass_samples.push_back(p_samples);
+	fb_format.first.first = E;
+	fb_format.first.second = render_pass;
+	fb_format.second.first.push_back(p_samples);
+	fb_format.second.second = 1;
 	data->framebuffer_formats[id] = fb_format;
 
 #if PRINT_FRAMEBUFFER_FORMAT
@@ -33057,9 +33059,9 @@ RDC::TextureSamples RenderingDevice::framebuffer_format_get_texture_samples(
 	HashMap<FramebufferFormatID, FramebufferFormat>::Iterator E =
 		data->framebuffer_formats.find(p_format);
 	ERR_FAIL_COND_V(!E, RDC::TEXTURE_SAMPLES_1);
-	ERR_FAIL_COND_V(p_pass >= uint32_t(E->value.pass_samples.size()), RDC::TEXTURE_SAMPLES_1);
+	ERR_FAIL_COND_V(p_pass >= uint32_t(E->value.second.first.size()), RDC::TEXTURE_SAMPLES_1);
 
-	return E->value.pass_samples[p_pass];
+	return E->value.second.first[p_pass];
 }
 
 RID RenderingDevice::framebuffer_create_empty(
@@ -33087,7 +33089,7 @@ RID RenderingDevice::framebuffer_create_empty(
 	// This relies on the fact that HashMap will not change the address of an object after it's been
 	// inserted into the container.
 	framebuffer_cache->render_pass_creation_user_data =
-		(void*)(&data->framebuffer_formats[framebuffer.format_id].E->key());
+		(void*)(&data->framebuffer_formats[framebuffer.format_id].first.first->key());
 
 	return id;
 }
@@ -33234,7 +33236,7 @@ RID RenderingDevice::framebuffer_create_multipass(const Vector<RID>& p_texture_a
 	// This relies on the fact that HashMap will not change the address of an object after it's been
 	// inserted into the container.
 	framebuffer_cache->render_pass_creation_user_data =
-		(void*)(&data->framebuffer_formats[framebuffer.format_id].E->key());
+		(void*)(&data->framebuffer_formats[framebuffer.format_id].first.first->key());
 
 	return id;
 }
@@ -33371,9 +33373,9 @@ RenderingDevice::VertexFormatID RenderingDevice::vertex_format_create(
 		(data->vertex_format_cache.size() | ((int64_t)ID_TYPE_VERTEX_FORMAT << ID_BASE_SHIFT));
 	data->vertex_format_cache[key] = id;
 	VertexDescriptionCache& ce = data->vertex_formats.insert(id, VertexDescriptionCache())->value;
-	ce.vertex_formats = vertex_descriptions;
-	ce.bindings = std::move(bindings);
-	ce.driver_id = driver_id;
+	ce.first.first = vertex_descriptions;
+	ce.first.second = std::move(bindings);
+	ce.second = driver_id;
 	return id;
 }
 
@@ -33403,7 +33405,7 @@ RID RenderingDevice::vertex_array_create(uint32_t p_vertex_count, VertexFormatID
 	HashSet<RID> unique_buffers;
 	unique_buffers.reserve(p_src_buffers.size());
 
-	for (const RDC::VertexAttribute& atf : vd.vertex_formats) {
+	for (const RDC::VertexAttribute& atf : vd.first.first) {
 		ERR_FAIL_COND_V_MSG(atf.binding >= p_src_buffers.size(), RID(),
 			vformat("Vertex attribute location (%d) is missing a buffer for binding (%d).",
 				atf.location, atf.binding));
@@ -34046,7 +34048,7 @@ void RenderingDevice::draw_list_bind_render_pipeline(DrawListID p_list, RID p_re
 			} break;
 			case RDD::SHADER_CHANGE_INVALIDATION_INCOMPATIBLE_SETS_PLUS_CASCADE: {
 				for (uint32_t i = 0; i < pcount; i++) {
-					if (data->draw_list.st_sets[i].pipeline_expected_format != pformats[i]) {
+					if (data->draw_list.st_set_pipeline_expected_format[i] != pformats[i]) {
 						first_invalid_set = i;
 						break;
 					}
@@ -34068,14 +34070,14 @@ void RenderingDevice::draw_list_bind_render_pipeline(DrawListID p_list, RID p_re
 		}
 
 		for (uint32_t i = 0; i < pcount; i++) {
-			data->draw_list.st_sets[i].bound =
-				data->draw_list.st_sets[i].bound && i < first_invalid_set;
-			data->draw_list.st_sets[i].pipeline_expected_format = pformats[i];
+			data->draw_list.st_set_bound[i] =
+				data->draw_list.st_set_bound[i] && i < first_invalid_set;
+			data->draw_list.st_set_pipeline_expected_format[i] = pformats[i];
 		}
 
 		for (uint32_t i = pcount; i < data->draw_list.st_set_count; i++) {
 			// Unbind the ones above (not used) if exist.
-			data->draw_list.st_sets[i].bound = false;
+			data->draw_list.st_set_bound[i] = false;
 		}
 
 		data->draw_list.st_set_count = pcount; // Update set count.
@@ -34118,11 +34120,11 @@ void RenderingDevice::draw_list_bind_uniform_set(
 
 	data->draw_list.st_set_count = MAX(data->draw_list.st_set_count, p_index + 1);
 
-	data->draw_list.st_sets[p_index].uniform_set_driver_id =
+	data->draw_list.st_set_uniform_set_driver_id[p_index] =
 		uniform_set->driver_id;						   // Update set pointer.
-	data->draw_list.st_sets[p_index].bound = false; // Needs rebind.
-	data->draw_list.st_sets[p_index].uniform_set_format = uniform_set->format;
-	data->draw_list.st_sets[p_index].uniform_set = p_uniform_set;
+	data->draw_list.st_set_bound[p_index] = false; // Needs rebind.
+	data->draw_list.st_set_uniform_set_format[p_index] = uniform_set->format;
+	data->draw_list.st_set_uniform_set[p_index] = p_uniform_set;
 
 #ifdef DEBUG_ENABLED
 	{ // Validate that textures bound are not attached as framebuffer bindings.
@@ -34209,21 +34211,21 @@ void RenderingDevice::draw_list_draw(
 	}
 
 	for (uint32_t i = 0; i < data->draw_list.st_set_count; i++) {
-		if (data->draw_list.st_sets[i].pipeline_expected_format == 0) {
+		if (data->draw_list.st_set_pipeline_expected_format[i] == 0) {
 			// Nothing expected by this pipeline.
 			continue;
 		}
 
-		if (data->draw_list.st_sets[i].pipeline_expected_format !=
-			data->draw_list.st_sets[i].uniform_set_format) {
-			if (data->draw_list.st_sets[i].uniform_set_format == 0) {
+		if (data->draw_list.st_set_pipeline_expected_format[i] !=
+			data->draw_list.st_set_uniform_set_format[i]) {
+			if (data->draw_list.st_set_uniform_set_format[i] == 0) {
 				ERR_FAIL_MSG(vformat("Uniforms were never supplied for set (%d) at the time of "
 									 "drawing, which are required by the pipeline.",
 					i));
 			}
-			else if (data->uniform_set_owner.owns(data->draw_list.st_sets[i].uniform_set)) {
+			else if (data->uniform_set_owner.owns(data->draw_list.st_set_uniform_set[i])) {
 				UniformSet* us =
-					data->uniform_set_owner.get_or_null(data->draw_list.st_sets[i].uniform_set);
+					data->uniform_set_owner.get_or_null(data->draw_list.st_set_uniform_set[i]);
 				const String us_info =
 					us ? vformat(
 							 "(%d):\n%s\n", i, _shader_uniform_debug(us->shader_id, us->shader_set))
@@ -34251,11 +34253,11 @@ void RenderingDevice::draw_list_draw(
 	bool found_first_set = false;
 
 	for (uint32_t i = 0; i < data->draw_list.st_set_count; i++) {
-		if (data->draw_list.st_sets[i].pipeline_expected_format == 0) {
+		if (data->draw_list.st_set_pipeline_expected_format[i] == 0) {
 			continue; // Nothing expected by this pipeline.
 		}
 
-		if (!data->draw_list.st_sets[i].bound && !found_first_set) {
+		if (!data->draw_list.st_set_bound[i] && !found_first_set) {
 			first_set_index = i;
 			found_first_set = true;
 		}
@@ -34263,25 +34265,25 @@ void RenderingDevice::draw_list_draw(
 		if (!data->driver->api_trait_get(RDD::API_TRAIT_HONORS_PIPELINE_BARRIERS)) {
 			data->draw_graph.add_draw_list_uniform_set_prepare_for_use(
 				data->draw_list.st_pipeline_shader_driver_id,
-				data->draw_list.st_sets[i].uniform_set_driver_id, i);
+				data->draw_list.st_set_uniform_set_driver_id[i], i);
 		}
 	}
 
 	// Bind descriptor sets.
 	for (uint32_t i = first_set_index; i < data->draw_list.st_set_count; i++) {
-		if (data->draw_list.st_sets[i].pipeline_expected_format == 0) {
+		if (data->draw_list.st_set_pipeline_expected_format[i] == 0) {
 			continue; // Nothing expected by this pipeline.
 		}
 
-		if (!data->draw_list.st_sets[i].bound) {
+		if (!data->draw_list.st_set_bound[i]) {
 			UniformSet* uniform_set =
-				data->uniform_set_owner.get_or_null(data->draw_list.st_sets[i].uniform_set);
+				data->uniform_set_owner.get_or_null(data->draw_list.st_set_uniform_set[i]);
 			ERR_FAIL_NULL(uniform_set);
 			_uniform_set_update_shared(uniform_set);
 
 			data->draw_graph.add_draw_list_usages(
 				uniform_set->draw_trackers, uniform_set->draw_trackers_usage);
-			data->draw_list.st_sets[i].bound = true;
+			data->draw_list.st_set_bound[i] = true;
 
 			// Batch contiguous descriptor sets in a single call.
 			if (data->descriptor_set_batching) {
@@ -34293,11 +34295,11 @@ void RenderingDevice::draw_list_draw(
 
 					first_set_index = i;
 					valid_set_count = 1;
-					valid_descriptor_ids[0] = data->draw_list.st_sets[i].uniform_set_driver_id;
+					valid_descriptor_ids[0] = data->draw_list.st_set_uniform_set_driver_id[i];
 				}
 				else {
 					valid_descriptor_ids[valid_set_count] =
-						data->draw_list.st_sets[i].uniform_set_driver_id;
+						data->draw_list.st_set_uniform_set_driver_id[i];
 					valid_set_count++;
 				}
 
@@ -34306,7 +34308,7 @@ void RenderingDevice::draw_list_draw(
 			else {
 				data->draw_graph.add_draw_list_bind_uniform_set(
 					data->draw_list.st_pipeline_shader_driver_id,
-					data->draw_list.st_sets[i].uniform_set_driver_id, i);
+					data->draw_list.st_set_uniform_set_driver_id[i], i);
 			}
 		}
 	}
@@ -34471,7 +34473,7 @@ void RenderingDevice::compute_list_bind_compute_pipeline(
 		} break;
 		case RDD::SHADER_CHANGE_INVALIDATION_INCOMPATIBLE_SETS_PLUS_CASCADE: {
 			for (uint32_t i = 0; i < pcount; i++) {
-				if (data->compute_list.st_sets[i].pipeline_expected_format != pformats[i]) {
+				if (data->compute_list.st_set_pipeline_expected_format[i] != pformats[i]) {
 					first_invalid_set = i;
 					break;
 				}
@@ -34486,13 +34488,13 @@ void RenderingDevice::compute_list_bind_compute_pipeline(
 		}
 
 		for (uint32_t i = 0; i < pcount; i++) {
-			data->compute_list.st_sets[i].bound =
-				data->compute_list.st_sets[i].bound && i < first_invalid_set;
-			data->compute_list.st_sets[i].pipeline_expected_format = pformats[i];
+			data->compute_list.st_set_bound[i] =
+				data->compute_list.st_set_bound[i] && i < first_invalid_set;
+			data->compute_list.st_set_pipeline_expected_format[i] = pformats[i];
 		}
 
 		for (uint32_t i = pcount; i < data->compute_list.st_set_count; i++) {
-			data->compute_list.st_sets[i].bound = false;
+			data->compute_list.st_set_bound[i] = false;
 		}
 
 		data->compute_list.st_set_count = pcount;
@@ -34540,11 +34542,11 @@ void RenderingDevice::compute_list_bind_uniform_set(
 		data->compute_list.st_set_count = p_index;
 	}
 
-	data->compute_list.st_sets[p_index].uniform_set_driver_id =
+	data->compute_list.st_set_uniform_set_driver_id[p_index] =
 		uniform_set->driver_id;							  // Update set pointer.
-	data->compute_list.st_sets[p_index].bound = false; // Needs rebind.
-	data->compute_list.st_sets[p_index].uniform_set_format = uniform_set->format;
-	data->compute_list.st_sets[p_index].uniform_set = p_uniform_set;
+	data->compute_list.st_set_bound[p_index] = false; // Needs rebind.
+	data->compute_list.st_set_uniform_set_format[p_index] = uniform_set->format;
+	data->compute_list.st_set_uniform_set[p_index] = p_uniform_set;
 
 #if 0
 	{ // Validate that textures bound are not attached as framebuffer bindings.
@@ -34639,20 +34641,20 @@ void RenderingDevice::compute_list_dispatch(
 
 #ifdef DEBUG_ENABLED
 	for (uint32_t i = 0; i < data->compute_list.st_set_count; i++) {
-		if (data->compute_list.st_sets[i].pipeline_expected_format == 0) {
+		if (data->compute_list.st_set_pipeline_expected_format[i] == 0) {
 			// Nothing expected by this pipeline.
 			continue;
 		}
 
-		if (data->compute_list.st_sets[i].pipeline_expected_format !=
-			data->compute_list.st_sets[i].uniform_set_format) {
-			if (data->compute_list.st_sets[i].uniform_set_format == 0) {
+		if (data->compute_list.st_set_pipeline_expected_format[i] !=
+			data->compute_list.st_set_uniform_set_format[i]) {
+			if (data->compute_list.st_set_uniform_set_format[i] == 0) {
 				ERR_FAIL_MSG("Uniforms were never supplied for set (" + itos(i) +
 							 ") at the time of drawing, which are required by the pipeline.");
 			}
-			else if (data->uniform_set_owner.owns(data->compute_list.st_sets[i].uniform_set)) {
+			else if (data->uniform_set_owner.owns(data->compute_list.st_set_uniform_set[i])) {
 				UniformSet* us = data->uniform_set_owner.get_or_null(
-					data->compute_list.st_sets[i].uniform_set);
+					data->compute_list.st_set_uniform_set[i]);
 				ERR_FAIL_MSG("Uniforms supplied for set (" + itos(i) + "):\n" +
 							 _shader_uniform_debug(us->shader_id, us->shader_set) +
 							 "\nare not the same format as required by the pipeline shader. "
@@ -34678,12 +34680,12 @@ void RenderingDevice::compute_list_dispatch(
 	bool found_first_set = false;
 
 	for (uint32_t i = 0; i < data->compute_list.st_set_count; i++) {
-		if (data->compute_list.st_sets[i].pipeline_expected_format == 0) {
+		if (data->compute_list.st_set_pipeline_expected_format[i] == 0) {
 			// Nothing expected by this pipeline.
 			continue;
 		}
 
-		if (!data->compute_list.st_sets[i].bound && !found_first_set) {
+		if (!data->compute_list.st_set_bound[i] && !found_first_set) {
 			first_set_index = i;
 			found_first_set = true;
 		}
@@ -34691,17 +34693,17 @@ void RenderingDevice::compute_list_dispatch(
 		if (!data->driver->api_trait_get(RDD::API_TRAIT_HONORS_PIPELINE_BARRIERS)) {
 			data->draw_graph.add_compute_list_uniform_set_prepare_for_use(
 				data->compute_list.st_pipeline_shader_driver_id,
-				data->compute_list.st_sets[i].uniform_set_driver_id, i);
+				data->compute_list.st_set_uniform_set_driver_id[i], i);
 		}
 	}
 
 	// Bind descriptor sets.
 	for (uint32_t i = first_set_index; i < data->compute_list.st_set_count; i++) {
-		if (data->compute_list.st_sets[i].pipeline_expected_format == 0) {
+		if (data->compute_list.st_set_pipeline_expected_format[i] == 0) {
 			continue; // Nothing expected by this pipeline.
 		}
 
-		if (!data->compute_list.st_sets[i].bound) {
+		if (!data->compute_list.st_set_bound[i]) {
 			// Descriptor set batching
 			if (data->descriptor_set_batching) {
 				// All good, see if this requires re-binding.
@@ -34715,12 +34717,12 @@ void RenderingDevice::compute_list_dispatch(
 					first_set_index = i;
 					valid_set_count = 1;
 					valid_descriptor_ids[0] =
-						data->compute_list.st_sets[i].uniform_set_driver_id;
+						data->compute_list.st_set_uniform_set_driver_id[i];
 				}
 				else {
 					// Otherwise, keep storing in the current batch.
 					valid_descriptor_ids[valid_set_count] =
-						data->compute_list.st_sets[i].uniform_set_driver_id;
+						data->compute_list.st_set_uniform_set_driver_id[i];
 					valid_set_count++;
 				}
 
@@ -34729,15 +34731,15 @@ void RenderingDevice::compute_list_dispatch(
 			else {
 				data->draw_graph.add_compute_list_bind_uniform_set(
 					data->compute_list.st_pipeline_shader_driver_id,
-					data->compute_list.st_sets[i].uniform_set_driver_id, i);
+					data->compute_list.st_set_uniform_set_driver_id[i], i);
 			}
 			UniformSet* uniform_set =
-				data->uniform_set_owner.get_or_null(data->compute_list.st_sets[i].uniform_set);
+				data->uniform_set_owner.get_or_null(data->compute_list.st_set_uniform_set[i]);
 			_uniform_set_update_shared(uniform_set);
 
 			data->draw_graph.add_compute_list_usages(
 				uniform_set->draw_trackers, uniform_set->draw_trackers_usage);
-			data->compute_list.st_sets[i].bound = true;
+			data->compute_list.st_set_bound[i] = true;
 		}
 	}
 
@@ -35754,9 +35756,9 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain,
 	// where there'll be more.
 	uint32_t command_buffer_count = 1;
 	RDG::CommandBufferPool& buffer_pool = data->frames[data->frame].command_buffer_pool;
-	if (buffer_pool.buffers_used > 0) {
-		command_buffer_count += buffer_pool.buffers_used;
-		buffer_pool.buffers_used = 0;
+	if (buffer_pool.first.second > 0) {
+		command_buffer_count += buffer_pool.first.second;
+		buffer_pool.first.second = 0;
 	}
 
 	thread_local LocalVector<RDD::SwapChainID> swap_chains;
@@ -35773,7 +35775,7 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain,
 		RDD::SemaphoreID signal_semaphore;
 		RDD::FenceID signal_fence;
 		if (i > 0) {
-			command_buffer = buffer_pool.buffers[i - 1];
+			command_buffer = buffer_pool.second.first[i - 1];
 		}
 		else {
 			command_buffer = data->frames[data->frame].command_buffer;
@@ -35790,7 +35792,7 @@ void RenderingDevice::execute_chained_cmds(bool p_present_swap_chain,
 			}
 		}
 		else {
-			signal_semaphore = buffer_pool.semaphores[i];
+			signal_semaphore = buffer_pool.second.second[i];
 			// Semaphores always need to be signaled if it's not the last command buffer.
 		}
 
@@ -36262,15 +36264,15 @@ RID RenderingDevice::render_pipeline_create(RID p_shader, FramebufferFormatID p_
 
 	ERR_FAIL_COND_V(!data->framebuffer_formats.has(p_framebuffer_format), RID());
 	const FramebufferFormat& fb_format = data->framebuffer_formats[p_framebuffer_format];
-	ERR_FAIL_COND_V(p_for_render_pass >= (uint32_t)fb_format.E->key().passes.size(), RID());
+	ERR_FAIL_COND_V(p_for_render_pass >= (uint32_t)fb_format.first.first->key().passes.size(), RID());
 
-	RDD::RenderPassID render_pass = fb_format.render_pass;
+	RDD::RenderPassID render_pass = fb_format.first.second;
 	VectorView<int32_t> color_attachments =
-		fb_format.E->key().passes[p_for_render_pass].color_attachments;
+		fb_format.first.first->key().passes[p_for_render_pass].color_attachments;
 
 	RDD::VertexFormatID vertex_format;
 	if (data->vertex_formats.has(p_vertex_format)) {
-		vertex_format = data->vertex_formats[p_vertex_format].driver_id;
+		vertex_format = data->vertex_formats[p_vertex_format].second;
 	}
 
 	RDD::PipelineID pipeline_id = data->driver->render_pipeline_create(shader->driver_id,
@@ -36279,7 +36281,7 @@ RID RenderingDevice::render_pipeline_create(RID p_shader, FramebufferFormatID p_
 		p_for_render_pass, p_specialization_constants);
 
 	if (unlikely(!pipeline_id && data->driver->get_driver_workarounds()
-									 .dont_print_on_render_pipeline_creation_failure)) {
+									 [1])) {
 		return RID();
 	}
 
@@ -36494,12 +36496,12 @@ Error RenderingDevice::texture_update(
 					RDD::BufferTextureCopyRegion copy_region;
 					copy_region.buffer_offset = alloc_offset;
 					copy_region.row_pitch = region_pitch;
-					copy_region.texture_subresource.aspect =
+					copy_region.texture_subresource.first =
 						(texture->read_aspect_flags & RDD::TEXTURE_ASPECT_DEPTH_BIT)
 							? RDD::TEXTURE_ASPECT_DEPTH
 							: RDD::TEXTURE_ASPECT_COLOR;
-					copy_region.texture_subresource.mipmap = mm_i;
-					copy_region.texture_subresource.layer = p_layer;
+					copy_region.texture_subresource.second.second = mm_i;
+					copy_region.texture_subresource.second.first = p_layer;
 					copy_region.texture_offset = Vector3i(x, y, z);
 					copy_region.texture_region_size = Vector3i(region_logic_w, region_logic_h, 1);
 
@@ -36585,7 +36587,7 @@ Error RenderingDevice::initialize(
 	for (uint32_t i = 0; i < frame_count; i++) {
 		data->frames[i].command_pool = data->driver->command_pool_create(
 			data->main_queue_family, RDD::COMMAND_BUFFER_TYPE_PRIMARY);
-		data->frames[i].command_buffer_pool.pool = data->frames[i].command_pool;
+		data->frames[i].command_buffer_pool.first.first = data->frames[i].command_pool;
 		data->frames[i].command_buffer =
 			data->driver->command_buffer_create(data->frames[i].command_pool);
 		data->frames[i].semaphore = data->driver->semaphore_create();
@@ -36701,8 +36703,8 @@ void RenderingDevice::finalize()
 		}
 
 		RDG::CommandBufferPool& buffer_pool = data->frames[i].command_buffer_pool;
-		for (uint32_t j = 0; j < buffer_pool.buffers.size(); j++) {
-			data->driver->semaphore_free(buffer_pool.semaphores[j]);
+		for (uint32_t j = 0; j < buffer_pool.second.first.size(); j++) {
+			data->driver->semaphore_free(buffer_pool.second.second[j]);
 		}
 
 		for (uint32_t j = 0; j < data->frames[i].transfer_worker_semaphores.size(); j++) {
@@ -36727,12 +36729,12 @@ void RenderingDevice::finalize()
 	while (data->vertex_formats.size()) {
 		HashMap<VertexFormatID, VertexDescriptionCache>::Iterator temp =
 			data->vertex_formats.begin();
-		data->driver->vertex_format_free(temp->value.driver_id);
+		data->driver->vertex_format_free(temp->value.second);
 		data->vertex_formats.remove(temp);
 	}
 
 	for (KeyValue<FramebufferFormatID, FramebufferFormat>& E : data->framebuffer_formats) {
-		data->driver->render_pass_free(E.value.render_pass);
+		data->driver->render_pass_free(E.value.first.second);
 	}
 	data->framebuffer_formats.clear();
 
@@ -37064,10 +37066,10 @@ RID RenderingDevice::texture_create_shared_from_slice(const TextureView& p_view,
 		_texture_check_shared_fallback(src_texture);
 		_texture_check_shared_fallback(&texture);
 
-		texture.shared_fallback->texture = data->driver->texture_create(alias_format, tv);
-		texture.shared_fallback->raw_reinterpretation = raw_reinterpretation;
+		texture.shared_fallback->first.second.first = data->driver->texture_create(alias_format, tv);
+		texture.shared_fallback->first.first.second = raw_reinterpretation;
 		data->texture_memory.add(
-			data->driver->texture_get_allocation_size(texture.shared_fallback->texture));
+			data->driver->texture_get_allocation_size(texture.shared_fallback->first.second.first));
 	}
 
 	if (src_texture->draw_tracker != nullptr) {
@@ -37285,7 +37287,7 @@ void RenderingDevice::draw_list_bind_vertex_buffers_format(DrawListID p_list,
 		ERR_FAIL_COND_MSG(binding_offset > buffer->size,
 			"Vertex buffer offset for attachment (" + itos(i) + ") exceeds buffer size.");
 
-		const RDC::VertexAttribute& attribute = vertex_description->vertex_formats[i];
+		const RDC::VertexAttribute& attribute = vertex_description->first.first[i];
 		uint32_t element_size = RDC::get_format_vertex_size(attribute.format);
 		ERR_FAIL_COND_MSG(element_size == 0,
 			"Vertex attribute format for attachment (" + itos(i) + ") is invalid.");
@@ -37439,7 +37441,7 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer,
 	ERR_FAIL_NULL_V(framebuffer, RDC::INVALID_ID);
 
 	const FramebufferFormatKey* framebuffer_key;
-	framebuffer_key = &data->framebuffer_formats[framebuffer->format_id].E->key();
+	framebuffer_key = &data->framebuffer_formats[framebuffer->format_id].first.first->key();
 
 	Point2i viewport_offset;
 	Point2i viewport_size = framebuffer->size;
@@ -40583,9 +40585,9 @@ int32_t RenderingDeviceGraph::_add_to_slice_read_list(
 	read_slice_list_nodes.resize(next_index + 1);
 
 	RecordedSliceListNode& new_node = read_slice_list_nodes[next_index];
-	new_node.command_index = p_command_index;
-	new_node.next_list_index = p_list_index;
-	new_node.subresources = p_subresources;
+	new_node.first.first = p_command_index;
+	new_node.first.second = p_list_index;
+	new_node.second.first = p_subresources;
 	return next_index;
 }
 
@@ -40599,10 +40601,10 @@ int32_t RenderingDeviceGraph::_add_to_write_list(
 	write_slice_list_nodes.resize(next_index + 1);
 
 	RecordedSliceListNode& new_node = write_slice_list_nodes[next_index];
-	new_node.command_index = p_command_index;
-	new_node.next_list_index = p_list_index;
-	new_node.subresources = p_subresources;
-	new_node.partial_coverage = p_partial_coverage;
+	new_node.first.first = p_command_index;
+	new_node.first.second = p_list_index;
+	new_node.second.first = p_subresources;
+	new_node.second.second = p_partial_coverage;
 	return next_index;
 }
 
@@ -41074,7 +41076,7 @@ void RenderingDeviceGraph::_run_render_commands(int32_t p_level,
 				driver, r_command_buffer, driver_callback_command->userdata);
 		} break;
 		case RecordedCommand::TYPE_COMPUTE_LIST: {
-			if (driver_workarounds.avoid_compute_after_draw && workarounds_draw_list_found) {
+			if (driver_workarounds[0] && workarounds_draw_list_found) {
 				// Avoid compute after draw workaround. Refer to the comment that enables this in
 				// the Vulkan driver for more information.
 				workarounds_draw_list_found = false;
@@ -41082,17 +41084,17 @@ void RenderingDeviceGraph::_run_render_commands(int32_t p_level,
 				// Create or reuse a command buffer and finish recording the current one.
 				driver->command_buffer_end(r_command_buffer);
 
-				while (r_command_buffer_pool.buffers_used >= r_command_buffer_pool.buffers.size()) {
+				while (r_command_buffer_pool.first.second >= r_command_buffer_pool.second.first.size()) {
 					RDD::CommandBufferID command_buffer =
-						driver->command_buffer_create(r_command_buffer_pool.pool);
+						driver->command_buffer_create(r_command_buffer_pool.first.first);
 					RDD::SemaphoreID command_semaphore = driver->semaphore_create();
-					r_command_buffer_pool.buffers.push_back(command_buffer);
-					r_command_buffer_pool.semaphores.push_back(command_semaphore);
+					r_command_buffer_pool.second.first.push_back(command_buffer);
+					r_command_buffer_pool.second.second.push_back(command_semaphore);
 				}
 
 				// Start recording on the next usable command buffer from the pool.
-				uint32_t command_buffer_index = r_command_buffer_pool.buffers_used++;
-				r_command_buffer = r_command_buffer_pool.buffers[command_buffer_index];
+				uint32_t command_buffer_index = r_command_buffer_pool.first.second++;
+				r_command_buffer = r_command_buffer_pool.second.first[command_buffer_index];
 				driver->command_buffer_begin(r_command_buffer);
 			}
 
@@ -41102,7 +41104,7 @@ void RenderingDeviceGraph::_run_render_commands(int32_t p_level,
 				compute_list_command->instruction_data_size);
 		} break;
 		case RecordedCommand::TYPE_DRAW_LIST: {
-			if (driver_workarounds.avoid_compute_after_draw) {
+			if (driver_workarounds[0]) {
 				// Indicate that a draw list was encountered for the workaround.
 				workarounds_draw_list_found = true;
 			}
@@ -41114,17 +41116,17 @@ void RenderingDeviceGraph::_run_render_commands(int32_t p_level,
 				// Create or reuse a command buffer and finish recording the current one.
 				driver->command_buffer_end(r_command_buffer);
 
-				while (r_command_buffer_pool.buffers_used >= r_command_buffer_pool.buffers.size()) {
+				while (r_command_buffer_pool.first.second >= r_command_buffer_pool.second.first.size()) {
 					RDD::CommandBufferID command_buffer =
-						driver->command_buffer_create(r_command_buffer_pool.pool);
+						driver->command_buffer_create(r_command_buffer_pool.first.first);
 					RDD::SemaphoreID command_semaphore = driver->semaphore_create();
-					r_command_buffer_pool.buffers.push_back(command_buffer);
-					r_command_buffer_pool.semaphores.push_back(command_semaphore);
+					r_command_buffer_pool.second.first.push_back(command_buffer);
+					r_command_buffer_pool.second.second.push_back(command_semaphore);
 				}
 
 				// Start recording on the next usable command buffer from the pool.
-				uint32_t command_buffer_index = r_command_buffer_pool.buffers_used++;
-				r_command_buffer = r_command_buffer_pool.buffers[command_buffer_index];
+				uint32_t command_buffer_index = r_command_buffer_pool.first.second++;
+				r_command_buffer = r_command_buffer_pool.second.first[command_buffer_index];
 				driver->command_buffer_begin(r_command_buffer);
 			}
 
@@ -42406,7 +42408,7 @@ void RenderingDeviceGraph::end(bool p_reorder_commands, bool p_full_barriers,
 		_run_label_command_change(r_command_buffer, -1, -1, true, true, nullptr, 0,
 			current_label_index, current_label_level);
 
-		if (driver_workarounds.avoid_compute_after_draw) {
+		if (driver_workarounds[0]) {
 			// Reset the state of the workaround.
 			workarounds_draw_list_found = false;
 		}
@@ -42991,45 +42993,45 @@ void RenderingDeviceGraph::_add_command_to_graph(ResourceTracker** p_resource_tr
 					const RecordedSliceListNode& write_list_node =
 						write_slice_list_nodes[write_list_index];
 					if (!resource_has_parent ||
-						search_tracker_rect.intersects(write_list_node.subresources)) {
-						if (write_list_node.command_index == p_command_index) {
+						search_tracker_rect.intersects(write_list_node.second.first)) {
+						if (write_list_node.first.first == p_command_index) {
 							ERR_FAIL_COND_MSG(
 								!resource_has_parent, "Command can't have itself as a dependency.");
 						}
-						else if (!write_list_node.partial_coverage ||
+						else if (!write_list_node.second.second ||
 								   _check_command_intersection(resource_tracker,
-									   write_list_node.command_index, p_command_index)) {
+									   write_list_node.first.first, p_command_index)) {
 							_check_discardable_attachment_dependency(
-								search_tracker, write_list_node.command_index, p_command_index);
+								search_tracker, write_list_node.first.first, p_command_index);
 
 							// Command is dependent on this command. Add this command to the
 							// adjacency list of the write command.
 							_add_adjacent_command(
-								write_list_node.command_index, p_command_index, r_command);
+								write_list_node.first.first, p_command_index, r_command);
 
 							if (resource_has_parent && write_usage &&
-								search_tracker_rect.encloses(write_list_node.subresources) &&
+								search_tracker_rect.encloses(write_list_node.second.first) &&
 								!write_usage_has_partial_coverage) {
 								// Eliminate redundant writes from the list.
 								if (previous_write_list_index >= 0) {
 									RecordedSliceListNode& previous_list_node =
 										write_slice_list_nodes[previous_write_list_index];
-									previous_list_node.next_list_index =
-										write_list_node.next_list_index;
+									previous_list_node.first.second =
+										write_list_node.first.second;
 								}
 								else {
 									search_tracker->write_command_or_list_index =
-										write_list_node.next_list_index;
+										write_list_node.first.second;
 								}
 
-								write_list_index = write_list_node.next_list_index;
+								write_list_index = write_list_node.first.second;
 								continue;
 							}
 						}
 					}
 
 					previous_write_list_index = write_list_index;
-					write_list_index = write_list_node.next_list_index;
+					write_list_index = write_list_node.first.second;
 				}
 			}
 			else {
@@ -43101,28 +43103,28 @@ void RenderingDeviceGraph::_add_command_to_graph(ResourceTracker** p_resource_tr
 			while (read_slice_command_list_index >= 0) {
 				const RecordedSliceListNode& read_list_node =
 					read_slice_list_nodes[read_slice_command_list_index];
-				if (!use_write_list || search_tracker_rect.encloses(read_list_node.subresources)) {
+				if (!use_write_list || search_tracker_rect.encloses(read_list_node.second.first)) {
 					if (previous_slice_command_list_index >= 0) {
-						read_slice_list_nodes[previous_slice_command_list_index].next_list_index =
-							read_list_node.next_list_index;
+						read_slice_list_nodes[previous_slice_command_list_index].first.second =
+							read_list_node.first.second;
 					}
 					else {
 						DEV_ASSERT(search_tracker->read_slice_command_list_index ==
 								   read_slice_command_list_index);
 						search_tracker->read_slice_command_list_index =
-							read_list_node.next_list_index;
+							read_list_node.first.second;
 					}
 
-					read_slice_command_list_index = read_list_node.next_list_index;
+					read_slice_command_list_index = read_list_node.first.second;
 				}
 				else {
 					previous_slice_command_list_index = read_slice_command_list_index;
-					read_slice_command_list_index = read_list_node.next_list_index;
+					read_slice_command_list_index = read_list_node.first.second;
 				}
 
 				if (!resource_has_parent ||
-					search_tracker_rect.intersects(read_list_node.subresources)) {
-					_add_adjacent_command(read_list_node.command_index, p_command_index, r_command);
+					search_tracker_rect.intersects(read_list_node.second.first)) {
+					_add_adjacent_command(read_list_node.first.first, p_command_index, r_command);
 				}
 			}
 		}
@@ -44690,7 +44692,7 @@ bool ShaderLanguage::_find_identifier(const BlockNode* p_block, bool p_allow_rea
 
 	if (p_function_info.stage_functions.has(p_identifier)) {
 		if (r_data_type) {
-			*r_data_type = p_function_info.stage_functions[p_identifier].return_type;
+			*r_data_type = p_function_info.stage_functions[p_identifier].second.first;
 		}
 		if (r_is_const) {
 			*r_is_const = true;
@@ -47229,24 +47231,24 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 			if (E.value.stage_functions.has(name)) {
 				// Stage-based function.
 				const StageFunctionInfo& sf = E.value.stage_functions[name];
-				if (argcount != sf.arguments.size()) {
+				if (argcount != sf.first.size()) {
 					_set_error(vformat(RTR("Invalid number of arguments when calling stage "
 										   "function '%s', which expects %d argument(s)."),
-						String(name), sf.arguments.size()));
+						String(name), sf.first.size()));
 					return false;
 				}
 				// Validate arguments.
 				for (int i = 0; i < argcount; i++) {
-					if (args[i] != sf.arguments[i].second) {
+					if (args[i] != sf.first[i].second) {
 						_set_error(vformat(RTR("Invalid argument type when calling stage function "
 											   "'%s', type expected is '%s'."),
-							String(name), get_datatype_name(sf.arguments[i].second)));
+							String(name), get_datatype_name(sf.first[i].second)));
 						return false;
 					}
 				}
 
 				if (r_ret_type) {
-					*r_ret_type = sf.return_type;
+					*r_ret_type = sf.second.first;
 				}
 				if (r_ret_type_str) {
 					*r_ret_type_str = "";
@@ -47612,13 +47614,7 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 	String arg_list = "";
 	bool overload_fail = false;
 
-	struct OverloadErrorInfo
-	{
-		String arg_list;
-		int index = 0;
-		String func_arg_name;
-		String arg_name;
-	};
+	using OverloadErrorInfo = Pair<Pair<String, int>, Pair<String, String>>;
 
 	Vector<OverloadErrorInfo> overload_errors;
 
@@ -47700,10 +47696,10 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 
 				fail = true;
 				OverloadErrorInfo err_info;
-				err_info.arg_list = arg_list;
-				err_info.index = j + 1;
-				err_info.func_arg_name = func_arg_name;
-				err_info.arg_name = arg_name;
+				err_info.first.first = arg_list;
+				err_info.first.second = j + 1;
+				err_info.second.first = func_arg_name;
+				err_info.second.second = arg_name;
 				overload_errors.push_back(err_info);
 				overload_fail = true;
 				break;
@@ -47752,16 +47748,16 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 			const OverloadErrorInfo& err_info = overload_errors[0];
 			err_str = vformat(
 				"No matching function for \"%s(%s)\" call: argument %d should be %s but is %s.",
-				String(rname), err_info.arg_list, err_info.index, err_info.func_arg_name,
-				err_info.arg_name);
+				String(rname), err_info.first.first, err_info.first.second, err_info.second.first,
+				err_info.second.second);
 		}
 		else {
 			err_str = vformat(RTR("No matching function for \"%s\" call:"), String(rname));
 			for (const OverloadErrorInfo& err_info : overload_errors) {
 				err_str += "\n\t" + vformat(RTR("candidate function \"%s(%s)\" not viable, "
 												"argument %d should be %s but is %s."),
-										String(rname), err_info.arg_list, err_info.index,
-										err_info.func_arg_name, err_info.arg_name);
+										String(rname), err_info.first.first, err_info.first.second,
+										err_info.second.first, err_info.second.second);
 			}
 		}
 		_set_error(err_str);
@@ -50574,8 +50570,8 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 		tk = _get_token();
 
 		if (p_previous_expression_info != nullptr &&
-			tk.type == p_previous_expression_info->tt_break &&
-			!p_previous_expression_info->is_last_expr) {
+			tk.type == p_previous_expression_info->second.first &&
+			!p_previous_expression_info->second.second) {
 			break;
 		}
 
@@ -50688,8 +50684,8 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 
 			if (o.op == OP_SELECT_IF) {
 				ExpressionInfo info;
-				info.expression = &expression;
-				info.tt_break = TK_COLON;
+				info.first = &expression;
+				info.second.first = TK_COLON;
 
 				expr = _parse_and_reduce_expression(p_block, p_function_info, &info);
 				if (!expr) {
@@ -50699,10 +50695,10 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 				expression.push_back({true, {OP_SELECT_ELSE}});
 
 				if (p_previous_expression_info != nullptr) {
-					info.is_last_expr = p_previous_expression_info->is_last_expr;
+					info.second.second = p_previous_expression_info->second.second;
 				}
 				else {
-					info.is_last_expr = true;
+					info.second.second = true;
 				}
 
 				expr = _parse_and_reduce_expression(p_block, p_function_info, &info);
@@ -51061,7 +51057,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 	}
 
 	if (p_previous_expression_info != nullptr) {
-		p_previous_expression_info->expression->push_back(expression[0]);
+		p_previous_expression_info->first->push_back(expression[0]);
 	}
 
 	return expression[0].node;
@@ -57126,85 +57122,54 @@ ShaderPreprocessor::Tokenizer::Tokenizer(const String& p_code)
 	size = code.size();
 }
 
-// ShaderPreprocessor::CommentRemover
-
-String ShaderPreprocessor::CommentRemover::get_error() const
+static String _shader_strip_comments(
+	const String& p_code, char32_t p_cursor, String& r_error, int& r_error_line)
 {
-	if (comments_open != 0) {
-		return "Block comment mismatch";
-	}
-	return "";
-}
+	LocalVector<char32_t> stripped;
+	int index = 0;
+	int line = 0;
+	int comment_line_open = 0;
+	int comments_open = 0;
+	int strings_open = 0;
 
-int ShaderPreprocessor::CommentRemover::get_error_line() const
-{
-	if (comments_open != 0) {
-		return comment_line_open;
-	}
-	return -1;
-}
-
-char32_t ShaderPreprocessor::CommentRemover::peek() const
-{
-	if (index < code.size()) {
-		return code[index];
-	}
-	return 0;
-}
-
-bool ShaderPreprocessor::CommentRemover::advance(char32_t p_what)
-{
-	while (index < code.size()) {
-		char32_t c = code[index++];
-
-		if (c == '\n') {
-			line++;
-			stripped.push_back('\n');
+	auto peek = [&]() -> char32_t {
+		return index < p_code.size() ? p_code[index] : 0;
+	};
+	auto advance = [&](char32_t p_what) -> bool {
+		while (index < p_code.size()) {
+			char32_t c = p_code[index++];
+			if (c == '\n') {
+				line++;
+				stripped.push_back('\n');
+			}
+			if (c == p_what) {
+				return true;
+			}
 		}
+		return false;
+	};
 
-		if (c == p_what) {
-			return true;
-		}
-	}
-	return false;
-}
+	while (index < p_code.size()) {
+		char32_t c = p_code[index++];
 
-String ShaderPreprocessor::CommentRemover::strip()
-{
-	stripped.clear();
-	index = 0;
-	line = 0;
-	comment_line_open = 0;
-	comments_open = 0;
-	strings_open = 0;
-
-	while (index < code.size()) {
-		char32_t c = code[index++];
-
-		if (c == CURSOR) {
-			// Cursor. Maintain.
+		if (c == p_cursor) {
 			stripped.push_back(c);
 		}
 		else if (c == '"') {
-			if (strings_open <= 0) {
-				strings_open++;
-			}
-			else {
-				strings_open--;
-			}
+			strings_open = (strings_open <= 0) ? (strings_open + 1) : (strings_open - 1);
 			stripped.push_back(c);
 		}
 		else if (c == '/' && strings_open == 0) {
 			char32_t p = peek();
-			if (p == '/') { // Single line comment.
+			if (p == '/') {
 				advance('\n');
 			}
-			else if (p == '*') { // Start of a block comment.
+			else if (p == '*') {
 				index++;
 				comment_line_open = line;
 				comments_open++;
 				while (advance('*')) {
-					if (peek() == '/') { // End of a block comment.
+					if (peek() == '/') {
 						comments_open--;
 						index++;
 						break;
@@ -57216,7 +57181,7 @@ String ShaderPreprocessor::CommentRemover::strip()
 			}
 		}
 		else if (c == '*' && strings_open == 0) {
-			if (peek() == '/') { // Unmatched end of a block comment.
+			if (peek() == '/') {
 				comment_line_open = line;
 				comments_open--;
 			}
@@ -57232,17 +57197,22 @@ String ShaderPreprocessor::CommentRemover::strip()
 			stripped.push_back(c);
 		}
 	}
-	return vector_to_string(stripped);
-}
 
-ShaderPreprocessor::CommentRemover::CommentRemover(const String& p_code)
-{
-	code = p_code;
-	index = 0;
-	line = 0;
-	comment_line_open = 0;
-	comments_open = 0;
-	strings_open = 0;
+	if (comments_open != 0) {
+		r_error = "Block comment mismatch";
+		r_error_line = comment_line_open;
+	}
+	else {
+		r_error = "";
+		r_error_line = -1;
+	}
+	String result;
+	result.resize_uninitialized(stripped.size() + 1);
+	for (uint32_t i = 0; i < stripped.size(); i++) {
+		result[i] = stripped[i];
+	}
+	result[stripped.size()] = 0;
+	return result;
 }
 
 
@@ -57386,9 +57356,9 @@ void ShaderPreprocessor::process_define(Tokenizer* p_tokenizer)
 
 	Define* define = memnew(Define);
 	if (!args.is_empty()) {
-		define->arguments = args;
+		define->first.first = args;
 	}
-	define->body = body;
+	define->first.second = body;
 	state->defines[label] = define;
 }
 
@@ -57665,7 +57635,7 @@ void ShaderPreprocessor::process_undef(Tokenizer* p_tokenizer)
 	}
 
 	if (state->defines.has(label)) {
-		if (state->defines[label]->is_builtin) {
+		if (state->defines[label]->second) {
 			set_error(vformat(RTR("Cannot use '%s' on built-in define."), "undef"), line);
 			return;
 		}
@@ -57902,8 +57872,8 @@ bool ShaderPreprocessor::expand_macros_once(const String& p_line, int p_line_num
 	int index_start = 0;
 	int index = 0;
 	if (find_match(result, key, index, index_start)) {
-		String body = define->body;
-		if (define->arguments.size() > 0) {
+		String body = define->first.second;
+		if (define->first.first.size() > 0) {
 			// Complex macro with arguments.
 
 			int args_start = -1;
@@ -57958,14 +57928,14 @@ bool ShaderPreprocessor::expand_macros_once(const String& p_line, int p_line_num
 				}
 			}
 
-			if (args.size() != define->arguments.size()) {
+			if (args.size() != define->first.first.size()) {
 				set_error(RTR("Invalid macro argument count."), p_line_number);
 				return false;
 			}
 
 			// Insert macro arguments into the body.
 			for (int i = 0; i < args.size(); i++) {
-				String arg_name = define->arguments[i];
+				String arg_name = define->first.first[i];
 				int arg_index_start = 0;
 				int arg_index = 0;
 				while (find_match(body, arg_name, arg_index, arg_index_start)) {
@@ -58115,15 +58085,15 @@ void ShaderPreprocessor::set_error(const String& p_error, int p_line)
 ShaderPreprocessor::Define* ShaderPreprocessor::create_define(const String& p_body)
 {
 	ShaderPreprocessor::Define* define = memnew(Define);
-	define->body = p_body;
+	define->first.second = p_body;
 	return define;
 }
 
 void ShaderPreprocessor::insert_builtin_define(String p_name, String p_value, State& p_state)
 {
 	Define* define = memnew(Define);
-	define->is_builtin = true;
-	define->body = p_value;
+	define->second = true;
+	define->first.second = p_value;
 	p_state.defines[p_name] = define;
 }
 
@@ -58144,11 +58114,11 @@ Error ShaderPreprocessor::preprocess(State* p_state, const String& p_code, Strin
 
 	state = p_state;
 
-	CommentRemover remover(p_code);
-	String stripped = remover.strip();
-	String error = remover.get_error();
+	String error;
+	int error_line = -1;
+	String stripped = _shader_strip_comments(p_code, CURSOR, error, error_line);
 	if (!error.is_empty()) {
-		set_error(error, remover.get_error_line());
+		set_error(error, error_line);
 		return FAILED;
 	}
 
@@ -58713,15 +58683,15 @@ void ShaderTypes::initialize()
 
 	{
 		ShaderLanguage::StageFunctionInfo func;
-		func.skip_function = "vertex";
-		func.arguments.push_back(
-			ShaderLanguage::StageFunctionInfo::Argument("sdf_pos", ShaderLanguage::TYPE_VEC2));
-		func.return_type = ShaderLanguage::TYPE_FLOAT; // whether it could emit
+		func.second.second = "vertex";
+		func.first.push_back(
+			Pair<String, ShaderLanguage::DataType>("sdf_pos", ShaderLanguage::TYPE_VEC2));
+		func.second.first = ShaderLanguage::TYPE_FLOAT; // whether it could emit
 		shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].stage_functions["texture_sdf"] =
 			func;
 		shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].stage_functions["texture_sdf"] =
 			func;
-		func.return_type = ShaderLanguage::TYPE_VEC2; // whether it could emit
+		func.second.first = ShaderLanguage::TYPE_VEC2; // whether it could emit
 		shader_modes[RSE::SHADER_CANVAS_ITEM]
 			.functions["fragment"]
 			.stage_functions["sdf_to_screen_uv"] = func;
@@ -58738,10 +58708,10 @@ void ShaderTypes::initialize()
 
 	{
 		ShaderLanguage::StageFunctionInfo func;
-		func.skip_function = "vertex";
-		func.arguments.push_back(
-			ShaderLanguage::StageFunctionInfo::Argument("uv", ShaderLanguage::TYPE_VEC2));
-		func.return_type = ShaderLanguage::TYPE_VEC2; // whether it could emit
+		func.second.second = "vertex";
+		func.first.push_back(
+			Pair<String, ShaderLanguage::DataType>("uv", ShaderLanguage::TYPE_VEC2));
+		func.second.first = ShaderLanguage::TYPE_VEC2; // whether it could emit
 		shader_modes[RSE::SHADER_CANVAS_ITEM]
 			.functions["fragment"]
 			.stage_functions["screen_uv_to_sdf"] = func;
@@ -58938,17 +58908,17 @@ void ShaderTypes::initialize()
 
 	{
 		ShaderLanguage::StageFunctionInfo emit_vertex_func;
-		emit_vertex_func.arguments.push_back(
-			ShaderLanguage::StageFunctionInfo::Argument("xform", ShaderLanguage::TYPE_MAT4));
-		emit_vertex_func.arguments.push_back(
-			ShaderLanguage::StageFunctionInfo::Argument("velocity", ShaderLanguage::TYPE_VEC3));
-		emit_vertex_func.arguments.push_back(
-			ShaderLanguage::StageFunctionInfo::Argument("color", ShaderLanguage::TYPE_VEC4));
-		emit_vertex_func.arguments.push_back(
-			ShaderLanguage::StageFunctionInfo::Argument("custom", ShaderLanguage::TYPE_VEC4));
-		emit_vertex_func.arguments.push_back(
-			ShaderLanguage::StageFunctionInfo::Argument("flags", ShaderLanguage::TYPE_UINT));
-		emit_vertex_func.return_type = ShaderLanguage::TYPE_BOOL; // whether it could emit
+		emit_vertex_func.first.push_back(
+			Pair<String, ShaderLanguage::DataType>("xform", ShaderLanguage::TYPE_MAT4));
+		emit_vertex_func.first.push_back(
+			Pair<String, ShaderLanguage::DataType>("velocity", ShaderLanguage::TYPE_VEC3));
+		emit_vertex_func.first.push_back(
+			Pair<String, ShaderLanguage::DataType>("color", ShaderLanguage::TYPE_VEC4));
+		emit_vertex_func.first.push_back(
+			Pair<String, ShaderLanguage::DataType>("custom", ShaderLanguage::TYPE_VEC4));
+		emit_vertex_func.first.push_back(
+			Pair<String, ShaderLanguage::DataType>("flags", ShaderLanguage::TYPE_UINT));
+		emit_vertex_func.second.first = ShaderLanguage::TYPE_BOOL; // whether it could emit
 		shader_modes[RSE::SHADER_PARTICLES].functions["start"].stage_functions["emit_subparticle"] =
 			emit_vertex_func;
 		shader_modes[RSE::SHADER_PARTICLES]
@@ -70155,13 +70125,13 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 		uint32_t collision_3d_textures_used = 0;
 		for (const RID& E : p_particles->collisions) {
 			ParticlesCollisionInstance* pci = particles_collision_instance_owner.get_or_null(E);
-			if (!pci || !pci->active) {
+			if (!pci || !pci->second) {
 				continue;
 			}
-			ParticlesCollision* pc = particles_collision_owner.get_or_null(pci->collision);
+			ParticlesCollision* pc = particles_collision_owner.get_or_null(pci->first.first);
 			ERR_CONTINUE(!pc);
 
-			Transform3D to_collider = pci->transform;
+			Transform3D to_collider = pci->first.second;
 			if (p_particles->use_local_coords) {
 				to_collider = to_particles * to_collider;
 			}
@@ -70752,7 +70722,7 @@ Dependency* ParticlesStorage::particles_collision_get_dependency(RID p_particles
 RID ParticlesStorage::particles_collision_instance_create(RID p_collision)
 {
 	ParticlesCollisionInstance pci;
-	pci.collision = p_collision;
+	pci.first.first = p_collision;
 	return particles_collision_instance_owner.make_rid(pci);
 }
 
@@ -70767,7 +70737,7 @@ void ParticlesStorage::particles_collision_instance_set_transform(
 	ParticlesCollisionInstance* pci =
 		particles_collision_instance_owner.get_or_null(p_collision_instance);
 	ERR_FAIL_NULL(pci);
-	pci->transform = p_transform;
+	pci->first.second = p_transform;
 }
 
 void ParticlesStorage::particles_collision_instance_set_active(
@@ -70776,7 +70746,7 @@ void ParticlesStorage::particles_collision_instance_set_active(
 	ParticlesCollisionInstance* pci =
 		particles_collision_instance_owner.get_or_null(p_collision_instance);
 	ERR_FAIL_NULL(pci);
-	pci->active = p_active;
+	pci->second = p_active;
 }
 
 void RendererRD::ParticlesStorage::_particles_update_buffers(
@@ -73954,7 +73924,7 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD* p_render_data, boo
 	float lod_distance_multiplier = p_render_data->scene_data->cam_projection.get_lod_multiplier();
 	{
 		for (int i = 0; i < p_render_data->render_shadow_count; i++) {
-			RID li = p_render_data->render_shadows[i].light;
+			RID li = p_render_data->render_shadows[i].first.first;
 			RID base = RendererRD::LightStorage::light_instance_get_base_light(li);
 
 			if (RendererRD::LightStorage::light_get_type(base) == RSE::LIGHT_DIRECTIONAL) {
@@ -73974,9 +73944,9 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD* p_render_data, boo
 			RENDER_TIMESTAMP("Render OmniLight Shadows");
 			// Cube shadows are rendered in their own way.
 			for (const int& index : p_render_data->cube_shadows) {
-				_render_shadow_pass(p_render_data->render_shadows[index].light,
-					p_render_data->shadow_atlas, p_render_data->render_shadows[index].pass,
-					p_render_data->render_shadows[index].instances, lod_distance_multiplier,
+				_render_shadow_pass(p_render_data->render_shadows[index].first.first,
+					p_render_data->shadow_atlas, p_render_data->render_shadows[index].first.second,
+					p_render_data->render_shadows[index].second, lod_distance_multiplier,
 					p_render_data->scene_data->screen_mesh_lod_threshold, true, true, true,
 					p_render_data->render_info, viewport_size,
 					p_render_data->scene_data->cam_transform);
@@ -74007,10 +73977,10 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD* p_render_data, boo
 		// render directional shadows
 		for (uint32_t i = 0; i < p_render_data->directional_shadows.size(); i++) {
 			_render_shadow_pass(
-				p_render_data->render_shadows[p_render_data->directional_shadows[i]].light,
+				p_render_data->render_shadows[p_render_data->directional_shadows[i]].first.first,
 				p_render_data->shadow_atlas,
-				p_render_data->render_shadows[p_render_data->directional_shadows[i]].pass,
-				p_render_data->render_shadows[p_render_data->directional_shadows[i]].instances,
+				p_render_data->render_shadows[p_render_data->directional_shadows[i]].first.second,
+				p_render_data->render_shadows[p_render_data->directional_shadows[i]].second,
 				lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold,
 				false, i == p_render_data->directional_shadows.size() - 1, false,
 				p_render_data->render_info, viewport_size,
@@ -74018,10 +73988,10 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD* p_render_data, boo
 		}
 		// render positional shadows
 		for (uint32_t i = 0; i < p_render_data->shadows.size(); i++) {
-			_render_shadow_pass(p_render_data->render_shadows[p_render_data->shadows[i]].light,
+			_render_shadow_pass(p_render_data->render_shadows[p_render_data->shadows[i]].first.first,
 				p_render_data->shadow_atlas,
-				p_render_data->render_shadows[p_render_data->shadows[i]].pass,
-				p_render_data->render_shadows[p_render_data->shadows[i]].instances,
+				p_render_data->render_shadows[p_render_data->shadows[i]].first.second,
+				p_render_data->render_shadows[p_render_data->shadows[i]].second,
 				lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold,
 				i == 0, i == p_render_data->shadows.size() - 1, true, p_render_data->render_info,
 				viewport_size, p_render_data->scene_data->cam_transform);
@@ -76467,7 +76437,7 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 
 		RID ssr;
 		if (rb_data.is_valid()) {
-			if (rb_data->ss_effects_data_ssr.half_size) {
+			if (rb_data->ss_effects_data_ssr.second.second) {
 				if (rb->has_texture(RB_SCOPE_SSR, RB_FINAL)) {
 					ssr = rb->get_texture(RB_SCOPE_SSR, RB_FINAL);
 				}
@@ -76493,7 +76463,7 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 		u.binding = 36;
 		u.uniform_type = RDC::UNIFORM_TYPE_TEXTURE;
 
-		RID ssr_mip_level = (rb_data.is_valid() && !rb_data->ss_effects_data_ssr.half_size &&
+		RID ssr_mip_level = (rb_data.is_valid() && !rb_data->ss_effects_data_ssr.second.second &&
 								rb->has_texture(RB_SCOPE_SSR, RB_MIP_LEVEL))
 								? rb->get_texture(RB_SCOPE_SSR, RB_MIP_LEVEL)
 								: RID();
@@ -79919,7 +79889,7 @@ void RenderForwardMobile::_pre_opaque_render(RenderDataRD* p_render_data)
 	float lod_distance_multiplier = p_render_data->scene_data->cam_projection.get_lod_multiplier();
 	{
 		for (int i = 0; i < p_render_data->render_shadow_count; i++) {
-			RID li = p_render_data->render_shadows[i].light;
+			RID li = p_render_data->render_shadows[i].first.first;
 			RID base = RendererRD::LightStorage::light_instance_get_base_light(li);
 
 			if (RendererRD::LightStorage::light_get_type(base) == RSE::LIGHT_DIRECTIONAL) {
@@ -79937,9 +79907,9 @@ void RenderForwardMobile::_pre_opaque_render(RenderDataRD* p_render_data)
 
 		// cube shadows are rendered in their own way
 		for (const int& index : p_render_data->cube_shadows) {
-			_render_shadow_pass(p_render_data->render_shadows[index].light,
-				p_render_data->shadow_atlas, p_render_data->render_shadows[index].pass,
-				p_render_data->render_shadows[index].instances, lod_distance_multiplier,
+			_render_shadow_pass(p_render_data->render_shadows[index].first.first,
+				p_render_data->shadow_atlas, p_render_data->render_shadows[index].first.second,
+				p_render_data->render_shadows[index].second, lod_distance_multiplier,
 				p_render_data->scene_data->screen_mesh_lod_threshold, true, true, true,
 				p_render_data->render_info, p_render_data->scene_data->cam_transform);
 		}
@@ -79963,20 +79933,20 @@ void RenderForwardMobile::_pre_opaque_render(RenderDataRD* p_render_data)
 		// render directional shadows
 		for (uint32_t i = 0; i < p_render_data->directional_shadows.size(); i++) {
 			_render_shadow_pass(
-				p_render_data->render_shadows[p_render_data->directional_shadows[i]].light,
+				p_render_data->render_shadows[p_render_data->directional_shadows[i]].first.first,
 				p_render_data->shadow_atlas,
-				p_render_data->render_shadows[p_render_data->directional_shadows[i]].pass,
-				p_render_data->render_shadows[p_render_data->directional_shadows[i]].instances,
+				p_render_data->render_shadows[p_render_data->directional_shadows[i]].first.second,
+				p_render_data->render_shadows[p_render_data->directional_shadows[i]].second,
 				lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold,
 				false, i == p_render_data->directional_shadows.size() - 1, false,
 				p_render_data->render_info, p_render_data->scene_data->cam_transform);
 		}
 		// render positional shadows
 		for (uint32_t i = 0; i < p_render_data->shadows.size(); i++) {
-			_render_shadow_pass(p_render_data->render_shadows[p_render_data->shadows[i]].light,
+			_render_shadow_pass(p_render_data->render_shadows[p_render_data->shadows[i]].first.first,
 				p_render_data->shadow_atlas,
-				p_render_data->render_shadows[p_render_data->shadows[i]].pass,
-				p_render_data->render_shadows[p_render_data->shadows[i]].instances,
+				p_render_data->render_shadows[p_render_data->shadows[i]].first.second,
+				p_render_data->render_shadows[p_render_data->shadows[i]].second,
 				lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold,
 				i == 0, i == p_render_data->shadows.size() - 1, true, p_render_data->render_info,
 				p_render_data->scene_data->cam_transform);
@@ -82368,7 +82338,7 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 
 	// Don't print error when it's expected.
 	if (unlikely(pipeline.is_null() &&
-				 RD::get_driver_workarounds().dont_print_on_render_pipeline_creation_failure)) {
+				 RD::get_driver_workarounds()[1])) {
 		return;
 	}
 
