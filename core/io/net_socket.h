@@ -1813,11 +1813,6 @@ public:
 
 	virtual int get_format_version() const { return 0; }
 
-	struct ImportOption
-	{
-		ImportOption() {}
-	};
-
 	enum ImportOrder
 	{
 		IMPORT_ORDER_DEFAULT = 0,
@@ -1831,9 +1826,6 @@ public:
 	virtual int get_preset_count() const { return 0; }
 
 	virtual String get_preset_name(int p_idx) const { return String(); }
-
-	virtual void get_import_options(
-		const String& p_path, List<ImportOption>* r_options, int p_preset = 0) const {}
 
 	virtual String get_option_group_file() const { return String(); }
 
@@ -2183,20 +2175,11 @@ class JSON : public Resource
 		EXPECT_OBJECT_VALUE,
 	};
 
-	struct Token
-	{
-		TokenType type;
-	};
-
 	String text;
 	String err_str;
 	int err_line = 0;
 
-	static const char* tk_name[];
-
 	static void _add_indent(String& r_result, const String& p_indent, int p_size);
-	static Error _get_token(const char32_t* p_str, int& r_index, int p_len, Token& r_token,
-		int& r_line, String& r_err_str);
 
 protected:
 
@@ -3345,31 +3328,15 @@ namespace PackedData
 		HashSet<String> files;
 	};
 
-	struct PathMD5
+	using PathMD5 = Pair<uint64_t, uint64_t>;
+	_FORCE_INLINE_ static PathMD5 _make_path_md5(const Vector<uint8_t>& p_buf)
 	{
-		uint64_t a = 0;
-		uint64_t b = 0;
-
-		bool operator==(const PathMD5& p_val) const { return (a == p_val.a) && (b == p_val.b); }
-
-		static uint32_t hash(const PathMD5& p_val)
-		{
-			uint32_t h = hash_murmur3_one_32(p_val.a);
-			return hash_fmix32(hash_murmur3_one_32(p_val.b, h));
-		}
-
-		PathMD5() {}
-
-		explicit PathMD5(const Vector<uint8_t>& p_buf)
-		{
-			a = *((uint64_t*)&p_buf[0]);
-			b = *((uint64_t*)&p_buf[8]);
-		}
-	};
+		return PathMD5(*((const uint64_t*)&p_buf[0]), *((const uint64_t*)&p_buf[8]));
+	}
 	struct Data
 	{
-		HashMap<PathMD5, PackedFile, PathMD5> files;
-		HashMap<PathMD5, Vector<PackedFile>, PathMD5> delta_patches;
+		HashMap<PathMD5, PackedFile> files;
+		HashMap<PathMD5, Vector<PackedFile>> delta_patches;
 		Vector<PackSource*> sources;
 		PackedDir* root = nullptr;
 		bool disabled = false;
@@ -3387,7 +3354,7 @@ namespace PackedData
 			simplified_path = ResourceUID::uid_to_path(simplified_path);
 		}
 		simplified_path = simplified_path.simplify_path().trim_prefix("res://");
-		return PathMD5(simplified_path.md5_buffer());
+		return _make_path_md5(simplified_path.md5_buffer());
 	}
 	void initialize();
 	void finalize();
@@ -3529,7 +3496,7 @@ int64_t PackedData::get_size(const String& p_path)
 	if (data == nullptr) {
 		return -1;
 	}
-	HashMap<PathMD5, PackedFile, PathMD5>::Iterator E =
+	HashMap<PathMD5, PackedFile>::Iterator E =
 		data->files.find(_get_simplified_path(p_path));
 	if (!E) {
 		return -1; // File not found.
@@ -3546,7 +3513,7 @@ Ref<FileAccess> PackedData::try_open_path(
 	if (data == nullptr) {
 		return nullptr;
 	}
-	HashMap<PathMD5, PackedFile, PathMD5>::Iterator E =
+	HashMap<PathMD5, PackedFile>::Iterator E =
 		data->files.find(_get_simplified_path(p_path));
 	if (!E) {
 		return nullptr; // Not found.

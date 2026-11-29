@@ -4902,16 +4902,22 @@ public:
 		_size = 0;
 	}
 
-	void sort() { sort_custom<KeyValueSort<TKey, TValue>>(); }
+	void sort()
+	{
+		auto cmp = [](const KeyValue<TKey, TValue>& p_lhs, const KeyValue<TKey, TValue>& p_rhs) {
+			return p_lhs.key < p_rhs.key;
+		};
+		sort_custom<decltype(cmp)>(cmp);
+	}
 
-	template <typename C> void sort_custom()
+	template <typename C, typename... Args> void sort_custom(Args&&... p_args)
 	{
 		if (size() < 2) {
 			return;
 		}
 
 		using E = HashMapElement<TKey, TValue>;
-		SortList<E, KeyValue<TKey, TValue>, &E::data, &E::prev, &E::next, C> sorter;
+		SortList<E, KeyValue<TKey, TValue>, &E::data, &E::prev, &E::next, C> sorter{p_args...};
 		sorter.sort(_head_element, _tail_element);
 	}
 
@@ -7713,13 +7719,6 @@ protected:
 		TK_MAX
 	};
 
-	static const char* token_name[TK_MAX];
-
-	struct Token
-	{
-		TokenType type;
-	};
-
 	void _set_error(const String& p_err)
 	{
 		if (error_set) {
@@ -7728,8 +7727,6 @@ protected:
 		error_str = p_err;
 		error_set = true;
 	}
-
-	Error _get_token(Token& r_token);
 
 	String error_str;
 	bool error_set = true;

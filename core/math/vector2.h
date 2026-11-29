@@ -1112,14 +1112,6 @@ template <typename K, typename V> struct KeyValue
 	}
 };
 
-template <typename K, typename V> struct KeyValueSort
-{
-	constexpr bool operator()(const KeyValue<K, V>& p_lhs, const KeyValue<K, V>& p_rhs) const
-	{
-		return p_lhs.key < p_rhs.key;
-	}
-};
-
 // KeyValue is zero-constructible if and only if both constrained types are zero-constructible.
 template <typename K, typename V>
 inline constexpr bool is_zero_constructible_v<KeyValue<K, V>> = is_zero_constructible_v<K> && is_zero_constructible_v<V>;

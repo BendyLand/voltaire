@@ -11330,511 +11330,6 @@ TriangleMesh::TriangleMesh()
 	max_depth = 0;
 }
 
-Error Expression::_get_token(Token& r_token)
-{
-	while (true) {
-#define GET_CHAR() (str_ofs >= expression.length() ? 0 : expression[str_ofs++])
-
-		char32_t cchar = GET_CHAR();
-
-		switch (cchar) {
-		case 0: {
-			r_token.type = TK_EOF;
-			return OK;
-		}
-		case '{': {
-			r_token.type = TK_CURLY_BRACKET_OPEN;
-			return OK;
-		}
-		case '}': {
-			r_token.type = TK_CURLY_BRACKET_CLOSE;
-			return OK;
-		}
-		case '[': {
-			r_token.type = TK_BRACKET_OPEN;
-			return OK;
-		}
-		case ']': {
-			r_token.type = TK_BRACKET_CLOSE;
-			return OK;
-		}
-		case '(': {
-			r_token.type = TK_PARENTHESIS_OPEN;
-			return OK;
-		}
-		case ')': {
-			r_token.type = TK_PARENTHESIS_CLOSE;
-			return OK;
-		}
-		case ',': {
-			r_token.type = TK_COMMA;
-			return OK;
-		}
-		case ':': {
-			r_token.type = TK_COLON;
-			return OK;
-		}
-		case '$': {
-			r_token.type = TK_INPUT;
-			int index = 0;
-			do {
-				if (!is_digit(expression[str_ofs])) {
-					_set_error("Expected number after '$'");
-					r_token.type = TK_ERROR;
-					return ERR_PARSE_ERROR;
-				}
-				index *= 10;
-				index += expression[str_ofs] - '0';
-				str_ofs++;
-
-			} while (is_digit(expression[str_ofs]));
-			return OK;
-		}
-		case '=': {
-			cchar = GET_CHAR();
-			if (cchar == '=') {
-				r_token.type = TK_OP_EQUAL;
-			}
-			else {
-				_set_error("Expected '='");
-				r_token.type = TK_ERROR;
-				return ERR_PARSE_ERROR;
-			}
-			return OK;
-		}
-		case '!': {
-			if (expression[str_ofs] == '=') {
-				r_token.type = TK_OP_NOT_EQUAL;
-				str_ofs++;
-			}
-			else {
-				r_token.type = TK_OP_NOT;
-			}
-			return OK;
-		}
-		case '>': {
-			if (expression[str_ofs] == '=') {
-				r_token.type = TK_OP_GREATER_EQUAL;
-				str_ofs++;
-			}
-			else if (expression[str_ofs] == '>') {
-				r_token.type = TK_OP_SHIFT_RIGHT;
-				str_ofs++;
-			}
-			else {
-				r_token.type = TK_OP_GREATER;
-			}
-			return OK;
-		}
-		case '<': {
-			if (expression[str_ofs] == '=') {
-				r_token.type = TK_OP_LESS_EQUAL;
-				str_ofs++;
-			}
-			else if (expression[str_ofs] == '<') {
-				r_token.type = TK_OP_SHIFT_LEFT;
-				str_ofs++;
-			}
-			else {
-				r_token.type = TK_OP_LESS;
-			}
-			return OK;
-		}
-		case '+': {
-			r_token.type = TK_OP_ADD;
-			return OK;
-		}
-		case '-': {
-			r_token.type = TK_OP_SUB;
-			return OK;
-		}
-		case '/': {
-			r_token.type = TK_OP_DIV;
-			return OK;
-		}
-		case '*': {
-			if (expression[str_ofs] == '*') {
-				r_token.type = TK_OP_POW;
-				str_ofs++;
-			}
-			else {
-				r_token.type = TK_OP_MUL;
-			}
-			return OK;
-		}
-		case '%': {
-			r_token.type = TK_OP_MOD;
-			return OK;
-		}
-		case '&': {
-			if (expression[str_ofs] == '&') {
-				r_token.type = TK_OP_AND;
-				str_ofs++;
-			}
-			else {
-				r_token.type = TK_OP_BIT_AND;
-			}
-			return OK;
-		}
-		case '|': {
-			if (expression[str_ofs] == '|') {
-				r_token.type = TK_OP_OR;
-				str_ofs++;
-			}
-			else {
-				r_token.type = TK_OP_BIT_OR;
-			}
-			return OK;
-		}
-		case '^': {
-			r_token.type = TK_OP_BIT_XOR;
-
-			return OK;
-		}
-		case '~': {
-			r_token.type = TK_OP_BIT_INVERT;
-
-			return OK;
-		}
-		case '\'':
-		case '"': {
-			String str;
-			char32_t prev = 0;
-			while (true) {
-				char32_t ch = GET_CHAR();
-
-				if (ch == 0) {
-					_set_error("Unterminated String");
-					r_token.type = TK_ERROR;
-					return ERR_PARSE_ERROR;
-				}
-				else if (ch == cchar) {
-					// cchar contain a corresponding quote symbol
-					break;
-				}
-				else if (ch == '\\') {
-					// escaped characters...
-
-					char32_t next = GET_CHAR();
-					if (next == 0) {
-						_set_error("Unterminated String");
-						r_token.type = TK_ERROR;
-						return ERR_PARSE_ERROR;
-					}
-					char32_t res = 0;
-
-					switch (next) {
-					case 'b':
-						res = 8;
-						break;
-					case 't':
-						res = 9;
-						break;
-					case 'n':
-						res = 10;
-						break;
-					case 'f':
-						res = 12;
-						break;
-					case 'r':
-						res = 13;
-						break;
-					case 'U':
-					case 'u': {
-						// Hexadecimal sequence.
-						int hex_len = (next == 'U') ? 6 : 4;
-						for (int j = 0; j < hex_len; j++) {
-							char32_t c = GET_CHAR();
-
-							if (c == 0) {
-								_set_error("Unterminated String");
-								r_token.type = TK_ERROR;
-								return ERR_PARSE_ERROR;
-							}
-							if (!is_hex_digit(c)) {
-								_set_error("Malformed hex constant in string");
-								r_token.type = TK_ERROR;
-								return ERR_PARSE_ERROR;
-							}
-							char32_t v;
-							if (is_digit(c)) {
-								v = c - '0';
-							}
-							else if (c >= 'a' && c <= 'f') {
-								v = c - 'a';
-								v += 10;
-							}
-							else if (c >= 'A' && c <= 'F') {
-								v = c - 'A';
-								v += 10;
-							}
-							else {
-								ERR_PRINT("Bug parsing hex constant.");
-								v = 0;
-							}
-
-							res <<= 4;
-							res |= v;
-						}
-
-					} break;
-					default: {
-						res = next;
-					} break;
-					}
-
-					// Parse UTF-16 pair.
-					if ((res & 0xfffffc00) == 0xd800) {
-						if (prev == 0) {
-							prev = res;
-							continue;
-						}
-						else {
-							_set_error(
-								"Invalid UTF-16 sequence in string, unpaired lead surrogate");
-							r_token.type = TK_ERROR;
-							return ERR_PARSE_ERROR;
-						}
-					}
-					else if ((res & 0xfffffc00) == 0xdc00) {
-						if (prev == 0) {
-							_set_error(
-								"Invalid UTF-16 sequence in string, unpaired trail surrogate");
-							r_token.type = TK_ERROR;
-							return ERR_PARSE_ERROR;
-						}
-						else {
-							res = (prev << 10UL) + res - ((0xd800 << 10UL) + 0xdc00 - 0x10000);
-							prev = 0;
-						}
-					}
-					if (prev != 0) {
-						_set_error("Invalid UTF-16 sequence in string, unpaired lead surrogate");
-						r_token.type = TK_ERROR;
-						return ERR_PARSE_ERROR;
-					}
-					str += res;
-				}
-				else {
-					if (prev != 0) {
-						_set_error("Invalid UTF-16 sequence in string, unpaired lead surrogate");
-						r_token.type = TK_ERROR;
-						return ERR_PARSE_ERROR;
-					}
-					str += ch;
-				}
-			}
-			if (prev != 0) {
-				_set_error("Invalid UTF-16 sequence in string, unpaired lead surrogate");
-				r_token.type = TK_ERROR;
-				return ERR_PARSE_ERROR;
-			}
-
-			r_token.type = TK_CONSTANT;
-			return OK;
-
-		} break;
-		default: {
-			if (cchar <= 32) {
-				break;
-			}
-
-			char32_t next_char = (str_ofs >= expression.length()) ? 0 : expression[str_ofs];
-			if (is_digit(cchar) || (cchar == '.' && is_digit(next_char))) {
-				// a number
-
-				String num;
-#define READING_SIGN 0
-#define READING_INT 1
-#define READING_HEX 2
-#define READING_BIN 3
-#define READING_DEC 4
-#define READING_EXP 5
-#define READING_DONE 6
-				int reading = READING_INT;
-
-				char32_t c = cchar;
-				bool exp_sign = false;
-				bool exp_beg = false;
-				bool bin_beg = false;
-				bool hex_beg = false;
-				bool is_float = false;
-				bool is_first_char = true;
-
-				while (true) {
-					switch (reading) {
-					case READING_INT: {
-						if (is_digit(c)) {
-							if (is_first_char && c == '0') {
-								if (next_char == 'b' || next_char == 'B') {
-									reading = READING_BIN;
-								}
-								else if (next_char == 'x' || next_char == 'X') {
-									reading = READING_HEX;
-								}
-							}
-						}
-						else if (c == '.') {
-							reading = READING_DEC;
-							is_float = true;
-						}
-						else if (c == 'e' || c == 'E') {
-							reading = READING_EXP;
-							is_float = true;
-						}
-						else {
-							reading = READING_DONE;
-						}
-
-					} break;
-					case READING_BIN: {
-						if (bin_beg && !is_binary_digit(c)) {
-							reading = READING_DONE;
-						}
-						else if (c == 'b' || c == 'B') {
-							bin_beg = true;
-						}
-
-					} break;
-					case READING_HEX: {
-						if (hex_beg && !is_hex_digit(c)) {
-							reading = READING_DONE;
-						}
-						else if (c == 'x' || c == 'X') {
-							hex_beg = true;
-						}
-
-					} break;
-					case READING_DEC: {
-						if (is_digit(c)) {
-						}
-						else if (c == 'e' || c == 'E') {
-							reading = READING_EXP;
-						}
-						else {
-							reading = READING_DONE;
-						}
-
-					} break;
-					case READING_EXP: {
-						if (is_digit(c)) {
-							exp_beg = true;
-
-						}
-						else if ((c == '-' || c == '+') && !exp_sign && !exp_beg) {
-							exp_sign = true;
-
-						}
-						else {
-							reading = READING_DONE;
-						}
-					} break;
-					}
-
-					if (reading == READING_DONE) {
-						break;
-					}
-					num += c;
-					c = GET_CHAR();
-					is_first_char = false;
-				}
-
-				if (c != 0) {
-					str_ofs--;
-				}
-
-				r_token.type = TK_CONSTANT;
-#undef READING_SIGN
-#undef READING_INT
-#undef READING_HEX
-#undef READING_BIN
-#undef READING_DEC
-#undef READING_EXP
-#undef READING_DONE
-				return OK;
-
-			}
-			else if (is_unicode_identifier_start(cchar)) {
-				String id = String::chr(cchar);
-				cchar = GET_CHAR();
-
-				while (is_unicode_identifier_continue(cchar)) {
-					id += cchar;
-					cchar = GET_CHAR();
-				}
-
-				str_ofs--; // go back one
-
-				if (id == "in") {
-					r_token.type = TK_OP_IN;
-				}
-				else if (id == "null") {
-					r_token.type = TK_CONSTANT;
-				}
-				else if (id == "true") {
-					r_token.type = TK_CONSTANT;
-				}
-				else if (id == "false") {
-					r_token.type = TK_CONSTANT;
-				}
-				else if (id == "PI") {
-					r_token.type = TK_CONSTANT;
-				}
-				else if (id == "TAU") {
-					r_token.type = TK_CONSTANT;
-				}
-				else if (id == "INF") {
-					r_token.type = TK_CONSTANT;
-				}
-				else if (id == "NAN") {
-					r_token.type = TK_CONSTANT;
-				}
-				else if (id == "not") {
-					r_token.type = TK_OP_NOT;
-				}
-				else if (id == "or") {
-					r_token.type = TK_OP_OR;
-				}
-				else if (id == "and") {
-					r_token.type = TK_OP_AND;
-				}
-				else if (id == "self") {
-					r_token.type = TK_SELF;
-				}
-				else {
-					r_token.type = TK_IDENTIFIER;
-				}
-				return OK;
-
-			}
-			else if (cchar == '.') {
-				// Handled down there as we support '.[0-9]' as numbers above
-				r_token.type = TK_PERIOD;
-				return OK;
-
-			}
-			else {
-				_set_error("Unexpected character.");
-				r_token.type = TK_ERROR;
-				return ERR_PARSE_ERROR;
-			}
-		}
-		}
-#undef GET_CHAR
-	}
-
-	r_token.type = TK_ERROR;
-	return ERR_PARSE_ERROR;
-}
-
-const char* Expression::token_name[TK_MAX] = {"CURLY BRACKET OPEN", "CURLY BRACKET CLOSE",
-	"BRACKET OPEN", "BRACKET CLOSE", "PARENTHESIS OPEN", "PARENTHESIS CLOSE", "IDENTIFIER",
-	"BUILTIN FUNC", "SELF", "CONSTANT", "BASIC TYPE", "COLON", "COMMA", "PERIOD", "OP IN",
-	"OP EQUAL", "OP NOT EQUAL", "OP LESS", "OP LESS EQUAL", "OP GREATER", "OP GREATER EQUAL",
-	"OP AND", "OP OR", "OP NOT", "OP ADD", "OP SUB", "OP MUL", "OP DIV", "OP MOD", "OP POW",
-	"OP SHIFT LEFT", "OP SHIFT RIGHT", "OP BIT AND", "OP BIT OR", "OP BIT XOR", "OP BIT INVERT",
-	"OP INPUT", "EOF", "ERROR"};
-
 bool Expression::_compile_expression()
 {
 	if (!expression_dirty) {
@@ -24642,260 +24137,11 @@ bool ConfigFile::has_section(String const&) const {}
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-const char* JSON::tk_name[TK_MAX] = {
-	"'{'",
-	"'}'",
-	"'['",
-	"']'",
-	"identifier",
-	"string",
-	"number",
-	"':'",
-	"','",
-	"EOF",
-};
-
 void JSON::_add_indent(String& r_result, const String& p_indent, int p_size)
 {
 	for (int i = 0; i < p_size; i++) {
 		r_result += p_indent;
 	}
-}
-
-Error JSON::_get_token(
-	const char32_t* p_str, int& r_index, int p_len, Token& r_token, int& r_line, String& r_err_str)
-{
-	while (p_len > 0) {
-		switch (p_str[r_index]) {
-		case '\n': {
-			r_line++;
-			r_index++;
-			break;
-		}
-		case 0: {
-			r_token.type = TK_EOF;
-			return OK;
-		} break;
-		case '{': {
-			r_token.type = TK_CURLY_BRACKET_OPEN;
-			r_index++;
-			return OK;
-		}
-		case '}': {
-			r_token.type = TK_CURLY_BRACKET_CLOSE;
-			r_index++;
-			return OK;
-		}
-		case '[': {
-			r_token.type = TK_BRACKET_OPEN;
-			r_index++;
-			return OK;
-		}
-		case ']': {
-			r_token.type = TK_BRACKET_CLOSE;
-			r_index++;
-			return OK;
-		}
-		case ':': {
-			r_token.type = TK_COLON;
-			r_index++;
-			return OK;
-		}
-		case ',': {
-			r_token.type = TK_COMMA;
-			r_index++;
-			return OK;
-		}
-		case '"': {
-			r_index++;
-			String str;
-			while (true) {
-				if (p_str[r_index] == 0) {
-					r_err_str = "Unterminated string";
-					return ERR_PARSE_ERROR;
-				}
-				else if (p_str[r_index] == '"') {
-					r_index++;
-					break;
-				}
-				else if (p_str[r_index] == '\\') {
-					// escaped characters...
-					r_index++;
-					char32_t next = p_str[r_index];
-					if (next == 0) {
-						r_err_str = "Unterminated string";
-						return ERR_PARSE_ERROR;
-					}
-					char32_t res = 0;
-
-					switch (next) {
-					case 'b':
-						res = 8;
-						break;
-					case 't':
-						res = 9;
-						break;
-					case 'n':
-						res = 10;
-						break;
-					case 'f':
-						res = 12;
-						break;
-					case 'r':
-						res = 13;
-						break;
-					case 'u': {
-						// hex number
-						for (int j = 0; j < 4; j++) {
-							char32_t c = p_str[r_index + j + 1];
-							if (c == 0) {
-								r_err_str = "Unterminated string";
-								return ERR_PARSE_ERROR;
-							}
-							if (!is_hex_digit(c)) {
-								r_err_str = "Malformed hex constant in string";
-								return ERR_PARSE_ERROR;
-							}
-							char32_t v;
-							if (is_digit(c)) {
-								v = c - '0';
-							}
-							else if (c >= 'a' && c <= 'f') {
-								v = c - 'a';
-								v += 10;
-							}
-							else if (c >= 'A' && c <= 'F') {
-								v = c - 'A';
-								v += 10;
-							}
-							else {
-								ERR_PRINT("Bug parsing hex constant.");
-								v = 0;
-							}
-
-							res <<= 4;
-							res |= v;
-						}
-						r_index += 4; // will add at the end anyway
-
-						if ((res & 0xfffffc00) == 0xd800) {
-							if (p_str[r_index + 1] != '\\' || p_str[r_index + 2] != 'u') {
-								r_err_str =
-									"Invalid UTF-16 sequence in string, unpaired lead surrogate";
-								return ERR_PARSE_ERROR;
-							}
-							r_index += 2;
-							char32_t trail = 0;
-							for (int j = 0; j < 4; j++) {
-								char32_t c = p_str[r_index + j + 1];
-								if (c == 0) {
-									r_err_str = "Unterminated string";
-									return ERR_PARSE_ERROR;
-								}
-								if (!is_hex_digit(c)) {
-									r_err_str = "Malformed hex constant in string";
-									return ERR_PARSE_ERROR;
-								}
-								char32_t v;
-								if (is_digit(c)) {
-									v = c - '0';
-								}
-								else if (c >= 'a' && c <= 'f') {
-									v = c - 'a';
-									v += 10;
-								}
-								else if (c >= 'A' && c <= 'F') {
-									v = c - 'A';
-									v += 10;
-								}
-								else {
-									ERR_PRINT("Bug parsing hex constant.");
-									v = 0;
-								}
-
-								trail <<= 4;
-								trail |= v;
-							}
-							if ((trail & 0xfffffc00) == 0xdc00) {
-								res = (res << 10UL) + trail - ((0xd800 << 10UL) + 0xdc00 - 0x10000);
-								r_index += 4; // will add at the end anyway
-							}
-							else {
-								r_err_str =
-									"Invalid UTF-16 sequence in string, unpaired lead surrogate";
-								return ERR_PARSE_ERROR;
-							}
-						}
-						else if ((res & 0xfffffc00) == 0xdc00) {
-							r_err_str =
-								"Invalid UTF-16 sequence in string, unpaired trail surrogate";
-							return ERR_PARSE_ERROR;
-						}
-
-					} break;
-					case '"':
-					case '\\':
-					case '/': {
-						res = next;
-					} break;
-					default: {
-						r_err_str = "Invalid escape sequence";
-						return ERR_PARSE_ERROR;
-					}
-					}
-
-					str += res;
-
-				}
-				else {
-					if (p_str[r_index] == '\n') {
-						r_line++;
-					}
-					str += p_str[r_index];
-				}
-				r_index++;
-			}
-
-			r_token.type = TK_STRING;
-			return OK;
-
-		} break;
-		default: {
-			if (p_str[r_index] <= 32) {
-				r_index++;
-				break;
-			}
-
-			if (p_str[r_index] == '-' || is_digit(p_str[r_index])) {
-				// a number
-				const char32_t* rptr;
-				double number = String::to_float(&p_str[r_index], &rptr);
-				r_index += (rptr - &p_str[r_index]);
-				r_token.type = TK_NUMBER;
-				return OK;
-
-			}
-			else if (is_ascii_alphabet_char(p_str[r_index])) {
-				String id;
-
-				while (is_ascii_alphabet_char(p_str[r_index])) {
-					id += p_str[r_index];
-					r_index++;
-				}
-
-				r_token.type = TK_IDENTIFIER;
-				return OK;
-			}
-			else {
-				r_err_str = "Unexpected character";
-				return ERR_PARSE_ERROR;
-			}
-		}
-		}
-	}
-
-	r_err_str = "Unknown error getting token";
-	return ERR_PARSE_ERROR;
 }
 
 String JSON::get_parsed_text() const { return text; }
@@ -28741,7 +27987,7 @@ void PackedData::add_path(const String& p_pkg_path, const String& p_path, uint64
 {
 	ERR_FAIL_NULL(data);
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
-	PathMD5 pmd5(simplified_path.md5_buffer());
+	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
 
 	bool exists = data->files.has(pmd5);
 
@@ -28798,7 +28044,7 @@ void PackedData::remove_path(const String& p_path)
 {
 	ERR_FAIL_NULL(data);
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
-	PathMD5 pmd5(simplified_path.md5_buffer());
+	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
 	if (!data->files.has(pmd5)) {
 		return;
 	}
@@ -28836,8 +28082,8 @@ uint8_t* PackedData::get_file_hash(const String& p_path)
 {
 	ERR_FAIL_NULL_V(data, nullptr);
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
-	PathMD5 pmd5(simplified_path.md5_buffer());
-	HashMap<PathMD5, PackedFile, PathMD5>::Iterator E = data->files.find(pmd5);
+	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
+	HashMap<PathMD5, PackedFile>::Iterator E = data->files.find(pmd5);
 	if (!E) {
 		return nullptr;
 	}
@@ -28849,8 +28095,8 @@ Vector<PackedData::PackedFile> PackedData::get_delta_patches(const String& p_pat
 {
 	ERR_FAIL_NULL_V(data, Vector<PackedFile>());
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
-	PathMD5 pmd5(simplified_path.md5_buffer());
-	HashMap<PathMD5, Vector<PackedFile>, PathMD5>::ConstIterator E =
+	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
+	HashMap<PathMD5, Vector<PackedFile>>::ConstIterator E =
 		data->delta_patches.find(pmd5);
 	if (!E) {
 		return Vector<PackedFile>();
@@ -28865,8 +28111,8 @@ bool PackedData::has_delta_patches(const String& p_path)
 		return false;
 	}
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
-	PathMD5 pmd5(simplified_path.md5_buffer());
-	HashMap<PathMD5, Vector<PackedFile>, PathMD5>::ConstIterator E =
+	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
+	HashMap<PathMD5, Vector<PackedFile>>::ConstIterator E =
 		data->delta_patches.find(pmd5);
 	if (!E) {
 		return false;
@@ -55580,12 +54826,12 @@ void Translation::get_message_list(List<String>* r_messages) const
 	}
 
 	for (const KeyValue<MessageKey, Vector<String>>& E : translation_map) {
-		if (E.key.msgctxt.is_empty()) {
-			r_messages->push_back(E.key.msgid);
+		if (E.key.first.is_empty()) {
+			r_messages->push_back(E.key.second);
 		}
 		else {
 			// Separated by the EOT character. Compatible with the MO file format.
-			r_messages->push_back(vformat("%s\x04%s", E.key.msgctxt, E.key.msgid));
+			r_messages->push_back(vformat("%s\x04%s", E.key.first, E.key.second));
 		}
 	}
 }
@@ -71682,25 +70928,10 @@ uint64_t EditorFileSystemDirectory::get_file_import_modified_time(int p_idx) con
 	return files[p_idx]->import_modified_time;
 }
 
-String EditorFileSystemDirectory::get_file_script_class_name(int p_idx) const
-{
-	return files[p_idx]->class_info.name;
-}
-
-String EditorFileSystemDirectory::get_file_script_class_extends(int p_idx) const
-{
-	return files[p_idx]->class_info.extends;
-}
-
-String EditorFileSystemDirectory::get_file_script_class_icon_path(int p_idx) const
-{
-	return files[p_idx]->class_info.icon_path;
-}
-
-String EditorFileSystemDirectory::get_file_icon_path(int p_idx) const
-{
-	return files[p_idx]->class_info.icon_path;
-}
+String EditorFileSystemDirectory::get_file_script_class_name(int) const { return String(); }
+String EditorFileSystemDirectory::get_file_script_class_extends(int) const { return String(); }
+String EditorFileSystemDirectory::get_file_script_class_icon_path(int) const { return String(); }
+String EditorFileSystemDirectory::get_file_icon_path(int) const { return String(); }
 
 String EditorFileSystemDirectory::get_file_type(int p_idx) const
 {
@@ -71881,8 +71112,9 @@ int EditorFileSystem::_scan_new_dir(ScannedDirectory* p_dir, Ref<DirAccess>& da)
 
 	da->list_dir_end();
 
-	dirs.sort_custom<FileNoCaseComparator>();
-	files.sort_custom<FileNoCaseComparator>();
+	auto fn_cmp = [](const String& p_a, const String& p_b) { return p_a.filenocasecmp_to(p_b) < 0; };
+	dirs.sort_custom<decltype(fn_cmp)>(fn_cmp);
+	files.sort_custom<decltype(fn_cmp)>(fn_cmp);
 
 	int nb_files_total_scan = 0;
 
@@ -71937,14 +71169,7 @@ void EditorFileSystem::_delete_internal_files(const String& p_file)
 int EditorFileSystem::_insert_actions_delete_files_directory(EditorFileSystemDirectory* p_dir)
 {
 	int nb_files = 0;
-	for (EditorFileSystemDirectory::FileInfo* fi : p_dir->files) {
-		ItemAction ia;
-		ia.action = ItemAction::ACTION_FILE_REMOVE;
-		ia.dir = p_dir;
-		ia.file = fi->file;
-		scan_actions.push_back(ia);
-		nb_files++;
-	}
+	nb_files += p_dir->files.size();
 
 	for (EditorFileSystemDirectory* sub_dir : p_dir->subdirs) {
 		nb_files += _insert_actions_delete_files_directory(sub_dir);
@@ -71956,18 +71181,9 @@ int EditorFileSystem::_insert_actions_delete_files_directory(EditorFileSystemDir
 String EditorFileSystem::_get_file_by_class_name(EditorFileSystemDirectory* p_dir,
 	const String& p_class_name, EditorFileSystemDirectory::FileInfo*& r_file_info)
 {
-	for (EditorFileSystemDirectory::FileInfo* fi : p_dir->files) {
-		if (fi->class_info.name == p_class_name) {
-			r_file_info = fi;
-			return p_dir->get_path().path_join(fi->file);
-		}
-	}
-
-	for (EditorFileSystemDirectory* sub_dir : p_dir->subdirs) {
-		String file = _get_file_by_class_name(sub_dir, p_class_name, r_file_info);
-		if (!file.is_empty()) {
-			return file;
-		}
+	if (p_class_name.is_empty() && !p_dir->files.is_empty()) {
+		r_file_info = p_dir->files[0];
+		return p_dir->get_path().path_join(r_file_info->file);
 	}
 	r_file_info = nullptr;
 	return "";
@@ -72018,9 +71234,7 @@ void EditorFileSystem::_save_filesystem_cache(
 		cache_string.append(itos(file_info->import_modified_time));
 		cache_string.append(itos(file_info->import_valid));
 		cache_string.append(file_info->import_group_file);
-		cache_string.append(String("<>").join({file_info->class_info.name,
-			file_info->class_info.extends, file_info->class_info.icon_path,
-			itos(file_info->class_info.is_abstract), itos(file_info->class_info.is_tool),
+		cache_string.append(String("<>").join({String(), String(), String(), "0", "0",
 			file_info->import_md5, String("<*>").join(file_info->import_dest_paths)}));
 		cache_string.append(String("<>").join(file_info->deps));
 
@@ -72695,7 +71909,7 @@ struct FileInfo {
 	uint64_t modified_time = 0;
 
 	bool operator<(const FileInfo &p_fi) const {
-		return FileNoCaseComparator()(name, p_fi.name);
+		return name.filenocasecmp_to(p_fi.name) < 0;
 	}
 };
 
@@ -72703,7 +71917,7 @@ void sort_file_info_list(List<FileInfo> &r_file_list, FileSortOption p_file_sort
 
 void sort_file_info_list(List<FileInfo> &r_file_list, FileSortOption p_file_sort_option) {
 	auto type_cmp = [](const FileInfo &p_a, const FileInfo &p_b) {
-		return FileNoCaseComparator()(p_a.name.get_extension() + p_a.type + p_a.name.get_basename(), p_b.name.get_extension() + p_b.type + p_b.name.get_basename());
+		return (p_a.name.get_extension() + p_a.type + p_a.name.get_basename()).filenocasecmp_to(p_b.name.get_extension() + p_b.type + p_b.name.get_basename()) < 0;
 	};
 	auto time_cmp = [](const FileInfo &p_a, const FileInfo &p_b) {
 		return p_a.modified_time > p_b.modified_time;
@@ -72740,27 +71954,6 @@ void sort_file_info_list(List<FileInfo> &r_file_list, FileSortOption p_file_sort
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
-
-void EditorSceneFormatImporter::get_import_options(
-	const String& p_path, List<ResourceImporter::ImportOption>* r_options)
-{
-	current_option_list = r_options;
-	current_option_list = nullptr;
-}
-
-void EditorScenePostImportPlugin::get_internal_import_options(
-	InternalImportCategory p_category, List<ResourceImporter::ImportOption>* r_options)
-{
-	current_option_list = r_options;
-	current_option_list = nullptr;
-}
-
-void EditorScenePostImportPlugin::get_import_options(
-	const String& p_path, List<ResourceImporter::ImportOption>* r_options)
-{
-	current_option_list = r_options;
-	current_option_list = nullptr;
-}
 
 const String ResourceImporterScene::material_extension[3] = {".tres", ".res", ".material"};
 
@@ -72996,11 +72189,6 @@ void ResourceImporterScene::get_scene_importer_extensions(List<String>* p_extens
 	for (Ref<EditorSceneFormatImporter> importer_elem : scene_importers) {
 		importer_elem->get_extensions(p_extensions);
 	}
-}
-
-void ResourceImporterScene::get_import_options(
-	const String& p_path, List<ResourceImporter::ImportOption>* r_options, int p_preset) const
-{
 }
 
 void EditorSceneFormatImporter::get_extensions(List<String>* r_extensions) const
@@ -73769,14 +72957,6 @@ void ResourceImporterTexture::save_to_ctex_format(Ref<FileAccess> f, const Ref<I
 {
 }
 
-void ResourceImporterTexture::get_import_options(
-	const String& p_path, List<ResourceImporter::ImportOption>* r_options, int p_preset) const
-{
-	(void)p_path;
-	(void)r_options;
-	(void)p_preset;
-}
-
 String ResourceImporterTexture::get_import_settings_string() const { return String(); }
 
 #endif // defined(TOOLS_ENABLED)
@@ -73843,14 +73023,6 @@ struct Lightmapper::RDState
 		float area_texture_rect[4] = {};
 
 		bool operator<(const Light& p_light) const { return type < p_light.type; }
-	};
-
-	struct LightMetadata
-	{
-		String name;
-		uint32_t type = LIGHT_TYPE_DIRECTIONAL;
-
-		bool operator<(const LightMetadata& p_light) const { return type < p_light.type; }
 	};
 
 	struct Vertex
@@ -73974,7 +73146,6 @@ struct Lightmapper::RDState
 	Vector<MeshInstance> mesh_instances;
 
 	Vector<Light> lights;
-	Vector<LightMetadata> light_metadata;
 
 	int area_light_atlas_mipmap_count = 0;
 	Vector2i area_light_atlas_size;
@@ -73991,14 +73162,6 @@ struct Lightmapper::RDState
 			return cell_index <
 				   p_triangle_sort
 					   .cell_index; // sorting by triangle index in this case makes no sense
-		}
-	};
-
-	template <int T> struct TriangleSortAxis
-	{
-		bool operator()(const TriangleSort& p_a, const TriangleSort& p_b) const
-		{
-			return p_a.triangle_aabb.get_center()[T] < p_b.triangle_aabb.get_center()[T];
 		}
 	};
 
@@ -74118,10 +73281,6 @@ void Lightmapper::add_directional_light(const String& p_name, bool p_static,
 	l.shadow_blur = p_shadow_blur;
 	rd_state->lights.push_back(l);
 
-	RDState::LightMetadata md;
-	md.name = p_name;
-	md.type = LIGHT_TYPE_DIRECTIONAL;
-	rd_state->light_metadata.push_back(md);
 }
 
 void Lightmapper::add_omni_light(const String& p_name, bool p_static, const Vector3& p_position,
@@ -74145,10 +73304,6 @@ void Lightmapper::add_omni_light(const String& p_name, bool p_static, const Vect
 	l.shadow_blur = p_shadow_blur;
 	rd_state->lights.push_back(l);
 
-	RDState::LightMetadata md;
-	md.name = p_name;
-	md.type = LIGHT_TYPE_OMNI;
-	rd_state->light_metadata.push_back(md);
 }
 
 void Lightmapper::add_spot_light(const String& p_name, bool p_static, const Vector3& p_position,
@@ -74178,10 +73333,6 @@ void Lightmapper::add_spot_light(const String& p_name, bool p_static, const Vect
 	l.shadow_blur = p_shadow_blur;
 	rd_state->lights.push_back(l);
 
-	RDState::LightMetadata md;
-	md.name = p_name;
-	md.type = LIGHT_TYPE_SPOT;
-	rd_state->light_metadata.push_back(md);
 }
 
 void Lightmapper::add_area_light(const String& p_name, bool p_static, const Vector3& p_position,
@@ -74229,10 +73380,6 @@ void Lightmapper::add_area_light(const String& p_name, bool p_static, const Vect
 	l.cos_spot_angle = p_max_mipmap;
 	rd_state->lights.push_back(l);
 
-	RDState::LightMetadata md;
-	md.name = p_name;
-	md.type = LIGHT_TYPE_AREA;
-	rd_state->light_metadata.push_back(md);
 }
 
 void Lightmapper::add_area_light_atlas(
@@ -74308,9 +73455,6 @@ void Lightmapper::RDState::_sort_triangle_clusters(uint32_t p_cluster_size, uint
 	}
 
 	// Compute AABB for all triangles in the range.
-	SortArray<TriangleSort, TriangleSortAxis<0>> triangle_sorter_x;
-	SortArray<TriangleSort, TriangleSortAxis<1>> triangle_sorter_y;
-	SortArray<TriangleSort, TriangleSortAxis<2>> triangle_sorter_z;
 	AABB cluster_aabb = p_triangle_sort[p_index_start].triangle_aabb;
 	for (uint32_t i = 1; i < p_count; i++) {
 		cluster_aabb.merge_with(p_triangle_sort[p_index_start + i].triangle_aabb);
@@ -74318,20 +73462,12 @@ void Lightmapper::RDState::_sort_triangle_clusters(uint32_t p_cluster_size, uint
 
 	if (p_count > p_cluster_size) {
 		int longest_axis_index = cluster_aabb.get_longest_axis_index();
-		switch (longest_axis_index) {
-		case 0:
-			triangle_sorter_x.sort(&p_triangle_sort[p_index_start], p_count);
-			break;
-		case 1:
-			triangle_sorter_y.sort(&p_triangle_sort[p_index_start], p_count);
-			break;
-		case 2:
-			triangle_sorter_z.sort(&p_triangle_sort[p_index_start], p_count);
-			break;
-		default:
-			DEV_ASSERT(false && "Invalid axis returned by AABB.");
-			break;
-		}
+		DEV_ASSERT(longest_axis_index >= 0 && longest_axis_index < 3 && "Invalid axis returned by AABB.");
+		auto axis_cmp = [longest_axis_index](const TriangleSort& p_a, const TriangleSort& p_b) {
+			return p_a.triangle_aabb.get_center()[longest_axis_index] < p_b.triangle_aabb.get_center()[longest_axis_index];
+		};
+		SortArray<TriangleSort, decltype(axis_cmp)> triangle_sorter{axis_cmp};
+		triangle_sorter.sort(&p_triangle_sort[p_index_start], p_count);
 
 		uint32_t left_cluster_count = Math::next_power_of_2(p_count / 2);
 		left_cluster_count = MAX(left_cluster_count, p_cluster_size);
@@ -74786,7 +73922,6 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 	/*****************************/
 
 	lights.sort();
-	light_metadata.sort();
 
 	Vector<Vector2i> seam_buffer_vec;
 	seam_buffer_vec.resize(seams.size() * 2);

@@ -10816,7 +10816,7 @@ Error DisplayServerWindows::_create_rendering_context_window(DisplayServerEnums:
 #endif
 #ifdef D3D12_ENABLED
 	if (p_rendering_driver == "d3d12") {
-		wpd.d3d12.window = wd.hWnd;
+		wpd.d3d12 = wd.hWnd;
 	}
 #endif
 
@@ -13857,13 +13857,13 @@ Error GLManagerNative_Windows::_create_context(GLWindow &win, GLDisplay &gl_disp
 		return ERR_CANT_CREATE;
 	}
 
-	gl_display.hRC = gd_wglCreateContext(win.hDC);
-	if (!gl_display.hRC) // Are We Able To Get A Rendering Context?
+	gl_display = gd_wglCreateContext(win.hDC);
+	if (!gl_display) // Are We Able To Get A Rendering Context?
 	{
 		return ERR_CANT_CREATE; // Return FALSE
 	}
 
-	if (!gd_wglMakeCurrent(win.hDC, gl_display.hRC)) {
+	if (!gd_wglMakeCurrent(win.hDC, gl_display)) {
 		ERR_PRINT("Could not attach OpenGL context to newly created window: " + gl_format_error_message(GetLastError()));
 	}
 
@@ -13881,15 +13881,15 @@ Error GLManagerNative_Windows::_create_context(GLWindow &win, GLDisplay &gl_disp
 
 	if (wglCreateContextAttribsARB == nullptr) //OpenGL 3.0 is not supported
 	{
-		gd_wglDeleteContext(gl_display.hRC);
-		gl_display.hRC = nullptr;
+		gd_wglDeleteContext(gl_display);
+		gl_display = nullptr;
 		return ERR_CANT_CREATE;
 	}
 
 	HGLRC new_hRC = wglCreateContextAttribsARB(win.hDC, nullptr, attribs);
 	if (!new_hRC) {
-		gd_wglDeleteContext(gl_display.hRC);
-		gl_display.hRC = nullptr;
+		gd_wglDeleteContext(gl_display);
+		gl_display = nullptr;
 		return ERR_CANT_CREATE;
 	}
 
@@ -13897,14 +13897,14 @@ Error GLManagerNative_Windows::_create_context(GLWindow &win, GLDisplay &gl_disp
 		ERR_PRINT("Could not detach OpenGL context from newly created window: " + gl_format_error_message(GetLastError()));
 	}
 
-	gd_wglDeleteContext(gl_display.hRC);
-	gl_display.hRC = new_hRC;
+	gd_wglDeleteContext(gl_display);
+	gl_display = new_hRC;
 
-	if (!gd_wglMakeCurrent(win.hDC, gl_display.hRC)) // Try to activate the rendering context.
+	if (!gd_wglMakeCurrent(win.hDC, gl_display)) // Try to activate the rendering context.
 	{
 		ERR_PRINT("Could not attach OpenGL context to newly created window with replaced OpenGL context: " + gl_format_error_message(GetLastError()));
-		gd_wglDeleteContext(gl_display.hRC);
-		gl_display.hRC = nullptr;
+		gd_wglDeleteContext(gl_display);
+		gl_display = nullptr;
 		return ERR_CANT_CREATE;
 	}
 
@@ -13981,7 +13981,7 @@ void GLManagerNative_Windows::window_make_current(DisplayServerEnums::WindowID p
 	}
 
 	const GLDisplay &disp = get_display(win.gldisplay_id);
-	if (!gd_wglMakeCurrent(win.hDC, disp.hRC)) {
+	if (!gd_wglMakeCurrent(win.hDC, disp)) {
 		ERR_PRINT("Could not switch OpenGL context to other window: " + gl_format_error_message(GetLastError()));
 	}
 
@@ -14026,7 +14026,7 @@ HDC GLManagerNative_Windows::get_hdc(DisplayServerEnums::WindowID p_window_id) {
 HGLRC GLManagerNative_Windows::get_hglrc(DisplayServerEnums::WindowID p_window_id) {
 	const GLWindow &win = get_window(p_window_id);
 	const GLDisplay &disp = get_display(win.gldisplay_id);
-	return disp.hRC;
+	return disp;
 }
 
 GLManagerNative_Windows::GLManagerNative_Windows() {

@@ -2793,28 +2793,12 @@ class PluralRules;
 class Translation : public Resource
 {
 public:
-	struct MessageKey
-	{
-		String msgctxt;
-		String msgid;
-
-		// Required to use this struct as a key in HashMap.
-		static uint32_t hash(const MessageKey& p_key)
-		{
-			uint32_t h = hash_murmur3_one_32(HashMapHasherDefault::hash(p_key.msgctxt));
-			return hash_fmix32(hash_murmur3_one_32(HashMapHasherDefault::hash(p_key.msgid), h));
-		}
-
-		bool operator==(const MessageKey& p_key) const
-		{
-			return msgctxt == p_key.msgctxt && msgid == p_key.msgid;
-		}
-	};
+	using MessageKey = Pair<String, String>;
 
 private:
 	String locale = "en";
 
-	HashMap<MessageKey, Vector<String>, MessageKey> translation_map;
+	HashMap<MessageKey, Vector<String>> translation_map;
 
 	// Compressed perfect-hash lookup tables (populated by `generate()`).
 	// `hash_table[hash(0, text)]` produces a `bucket_table` index or 0xFFFFFFFF if not found.

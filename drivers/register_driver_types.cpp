@@ -12392,12 +12392,12 @@ int OS_Unix::_wait_for_pid_completion(const pid_t p_pid, int* r_status, int p_op
 
 bool OS_Unix::_check_pid_is_running(const pid_t p_pid, int* r_status)
 {
-	const ProcessInfo* pi = process_map->getptr(p_pid);
+	ProcessInfo* pi = process_map->getptr(p_pid);
 
-	if (pi && !pi->is_running) {
+	if (pi && !pi->first) {
 		// Can return cached value.
 		if (r_status) {
-			*r_status = pi->exit_code;
+			*r_status = pi->second;
 		}
 		return false;
 	}
@@ -12419,8 +12419,8 @@ bool OS_Unix::_check_pid_is_running(const pid_t p_pid, int* r_status)
 	status = WIFEXITED(status) ? WEXITSTATUS(status) : status;
 
 	if (pi) {
-		pi->is_running = false;
-		pi->exit_code = status;
+		pi->first = false;
+		pi->second = status;
 	}
 
 	if (r_status) {
@@ -12543,7 +12543,7 @@ Error OS_Unix::create_process(const String& p_path, const List<String>& p_argume
 		raise(SIGKILL);
 	}
 
-	ProcessInfo pi;
+	ProcessInfo pi(true, -1);
 	process_map_mutex.lock();
 	process_map->insert(pid, pi);
 	process_map_mutex.unlock();
@@ -15809,15 +15809,7 @@ public:
 private:
 	static const uint32_t MAX_UNIFORM_POOL_ELEMENT = 65535;
 
-	struct DescriptorSetPoolKey
-	{
-		uint16_t uniform_type[RDC::UNIFORM_TYPE_MAX] = {};
-
-		bool operator<(const DescriptorSetPoolKey& p_other) const
-		{
-			return memcmp(uniform_type, p_other.uniform_type, sizeof(uniform_type)) < 0;
-		}
-	};
+	using DescriptorSetPoolKey = std::array<uint16_t, RDC::UNIFORM_TYPE_MAX>;
 
 	using DescriptorSetPools = RBMap<DescriptorSetPoolKey, HashMap<VkDescriptorPool, uint32_t>>;
 	DescriptorSetPools descriptor_set_pools;
@@ -19376,8 +19368,8 @@ RDD::VertexFormatID RenderingDeviceDriverVulkan::vertex_format_create(
 		const RDC::VertexAttributeBinding& binding = E.value;
 		VkVertexInputBindingDescription vk_binding = {};
 		vk_binding.binding = E.key;
-		vk_binding.stride = binding.stride;
-		vk_binding.inputRate = binding.frequency == RDC::VERTEX_FREQUENCY_INSTANCE
+		vk_binding.stride = binding.first;
+		vk_binding.inputRate = binding.second == RDC::VERTEX_FREQUENCY_INSTANCE
 								   ? VK_VERTEX_INPUT_RATE_INSTANCE
 								   : VK_VERTEX_INPUT_RATE_VERTEX;
 		vf_info->vk_bindings.push_back(vk_binding);
@@ -21368,104 +21360,104 @@ VkDescriptorPool RenderingDeviceDriverVulkan::_descriptor_set_pool_create(
 	uint32_t vk_sizes_count = 0;
 	{
 		VkDescriptorPoolSize* curr_vk_size = vk_sizes;
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_SAMPLER]) {
+		if (p_key[RDC::UNIFORM_TYPE_SAMPLER]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_SAMPLER;
 			curr_vk_size->descriptorCount =
-				p_key.uniform_type[RDC::UNIFORM_TYPE_SAMPLER] * max_descriptor_sets_per_pool;
+				p_key[RDC::UNIFORM_TYPE_SAMPLER] * max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
 		}
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE]) {
+		if (p_key[RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-			curr_vk_size->descriptorCount = p_key.uniform_type[RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE] *
+			curr_vk_size->descriptorCount = p_key[RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE] *
 											max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
 		}
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_TEXTURE]) {
+		if (p_key[RDC::UNIFORM_TYPE_TEXTURE]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 			curr_vk_size->descriptorCount =
-				p_key.uniform_type[RDC::UNIFORM_TYPE_TEXTURE] * max_descriptor_sets_per_pool;
+				p_key[RDC::UNIFORM_TYPE_TEXTURE] * max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
 		}
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_IMAGE]) {
+		if (p_key[RDC::UNIFORM_TYPE_IMAGE]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 			curr_vk_size->descriptorCount =
-				p_key.uniform_type[RDC::UNIFORM_TYPE_IMAGE] * max_descriptor_sets_per_pool;
+				p_key[RDC::UNIFORM_TYPE_IMAGE] * max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
 		}
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_TEXTURE_BUFFER] ||
-			p_key.uniform_type[RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE_BUFFER]) {
+		if (p_key[RDC::UNIFORM_TYPE_TEXTURE_BUFFER] ||
+			p_key[RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE_BUFFER]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
 			curr_vk_size->descriptorCount =
-				(p_key.uniform_type[RDC::UNIFORM_TYPE_TEXTURE_BUFFER] +
-					p_key.uniform_type[RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE_BUFFER]) *
+				(p_key[RDC::UNIFORM_TYPE_TEXTURE_BUFFER] +
+					p_key[RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE_BUFFER]) *
 				max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
 		}
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_IMAGE_BUFFER]) {
+		if (p_key[RDC::UNIFORM_TYPE_IMAGE_BUFFER]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
 			curr_vk_size->descriptorCount =
-				p_key.uniform_type[RDC::UNIFORM_TYPE_IMAGE_BUFFER] * max_descriptor_sets_per_pool;
+				p_key[RDC::UNIFORM_TYPE_IMAGE_BUFFER] * max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
 		}
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_UNIFORM_BUFFER]) {
+		if (p_key[RDC::UNIFORM_TYPE_UNIFORM_BUFFER]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
 			curr_vk_size->descriptorCount =
-				p_key.uniform_type[RDC::UNIFORM_TYPE_UNIFORM_BUFFER] * max_descriptor_sets_per_pool;
+				p_key[RDC::UNIFORM_TYPE_UNIFORM_BUFFER] * max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
 		}
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_UNIFORM_BUFFER_DYNAMIC]) {
+		if (p_key[RDC::UNIFORM_TYPE_UNIFORM_BUFFER_DYNAMIC]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 			curr_vk_size->descriptorCount =
-				p_key.uniform_type[RDC::UNIFORM_TYPE_UNIFORM_BUFFER_DYNAMIC] *
+				p_key[RDC::UNIFORM_TYPE_UNIFORM_BUFFER_DYNAMIC] *
 				max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
 		}
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_STORAGE_BUFFER]) {
+		if (p_key[RDC::UNIFORM_TYPE_STORAGE_BUFFER]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 			curr_vk_size->descriptorCount =
-				p_key.uniform_type[RDC::UNIFORM_TYPE_STORAGE_BUFFER] * max_descriptor_sets_per_pool;
+				p_key[RDC::UNIFORM_TYPE_STORAGE_BUFFER] * max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
 		}
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_STORAGE_BUFFER_DYNAMIC]) {
+		if (p_key[RDC::UNIFORM_TYPE_STORAGE_BUFFER_DYNAMIC]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC;
 			curr_vk_size->descriptorCount =
-				p_key.uniform_type[RDC::UNIFORM_TYPE_STORAGE_BUFFER_DYNAMIC] *
+				p_key[RDC::UNIFORM_TYPE_STORAGE_BUFFER_DYNAMIC] *
 				max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
 		}
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_INPUT_ATTACHMENT]) {
+		if (p_key[RDC::UNIFORM_TYPE_INPUT_ATTACHMENT]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
 			curr_vk_size->descriptorCount =
-				p_key.uniform_type[RDC::UNIFORM_TYPE_INPUT_ATTACHMENT] * max_descriptor_sets_per_pool;
+				p_key[RDC::UNIFORM_TYPE_INPUT_ATTACHMENT] * max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
 		}
-		if (p_key.uniform_type[RDC::UNIFORM_TYPE_ACCELERATION_STRUCTURE]) {
+		if (p_key[RDC::UNIFORM_TYPE_ACCELERATION_STRUCTURE]) {
 			*curr_vk_size = {};
 			curr_vk_size->type = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
 			curr_vk_size->descriptorCount =
-				p_key.uniform_type[RDC::UNIFORM_TYPE_ACCELERATION_STRUCTURE] *
+				p_key[RDC::UNIFORM_TYPE_ACCELERATION_STRUCTURE] *
 				max_descriptor_sets_per_pool;
 			curr_vk_size++;
 			vk_sizes_count++;
@@ -21526,7 +21518,7 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 	if (!linear_descriptor_pools_enabled) {
 		p_linear_pool_index = -1;
 	}
-	DescriptorSetPoolKey pool_key;
+	DescriptorSetPoolKey pool_key = {};
 
 	// We first gather dynamic arrays in a local array because TightLocalVector's
 	// growth is not efficient when the number of elements is unknown.
@@ -21788,11 +21780,11 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 			writes_amount++;
 		}
 
-		ERR_FAIL_COND_V_MSG(pool_key.uniform_type[uniform.type] == MAX_UNIFORM_POOL_ELEMENT,
+		ERR_FAIL_COND_V_MSG(pool_key[uniform.type] == MAX_UNIFORM_POOL_ELEMENT,
 			UniformSetID(),
 			"Uniform set reached the limit of bindings for the same type (" +
 				itos(MAX_UNIFORM_POOL_ELEMENT) + ").");
-		pool_key.uniform_type[uniform.type] += num_descriptors;
+		pool_key[uniform.type] += num_descriptors;
 	}
 
 	bool linear_pool = p_linear_pool_index >= 0;
@@ -33009,12 +33001,12 @@ void Utilities::finalize()
 		uint32_t leaked_data_size = 0;
 		for (const KeyValue<GLuint, ResourceAllocation>& E : texture_allocs_cache) {
 #ifdef DEV_ENABLED
-			ERR_PRINT(E.value.name + ": leaked " + itos(E.value.size) + " bytes.");
+			ERR_PRINT(E.value.second + ": leaked " + itos(E.value.first) + " bytes.");
 #else
-			ERR_PRINT("Texture with GL ID of " + itos(E.key) + ": leaked " + itos(E.value.size) +
+			ERR_PRINT("Texture with GL ID of " + itos(E.key) + ": leaked " + itos(E.value.first) +
 					  " bytes.");
 #endif
-			leaked_data_size += E.value.size;
+			leaked_data_size += E.value.first;
 		}
 		if (leaked_data_size < texture_mem_cache) {
 			ERR_PRINT("Texture cache is not empty. There may be an additional texture leak of " +
@@ -33026,12 +33018,12 @@ void Utilities::finalize()
 		uint32_t leaked_data_size = 0;
 		for (const KeyValue<GLuint, ResourceAllocation>& E : render_buffer_allocs_cache) {
 #ifdef DEV_ENABLED
-			ERR_PRINT(E.value.name + ": leaked " + itos(E.value.size) + " bytes.");
+			ERR_PRINT(E.value.second + ": leaked " + itos(E.value.first) + " bytes.");
 #else
 			ERR_PRINT("Render buffer with GL ID of " + itos(E.key) + ": leaked " +
-					  itos(E.value.size) + " bytes.");
+					  itos(E.value.first) + " bytes.");
 #endif
-			leaked_data_size += E.value.size;
+			leaked_data_size += E.value.first;
 		}
 		if (leaked_data_size < render_buffer_mem_cache) {
 			ERR_PRINT("Render buffer cache is not empty. There may be an additional render buffer "
@@ -33045,12 +33037,12 @@ void Utilities::finalize()
 
 		for (const KeyValue<GLuint, ResourceAllocation>& E : buffer_allocs_cache) {
 #ifdef DEV_ENABLED
-			ERR_PRINT(E.value.name + ": leaked " + itos(E.value.size) + " bytes.");
+			ERR_PRINT(E.value.second + ": leaked " + itos(E.value.first) + " bytes.");
 #else
-			ERR_PRINT("Buffer with GL ID of " + itos(E.key) + ": leaked " + itos(E.value.size) +
+			ERR_PRINT("Buffer with GL ID of " + itos(E.key) + ": leaked " + itos(E.value.first) +
 					  " bytes.");
 #endif
-			leaked_data_size += E.value.size;
+			leaked_data_size += E.value.first;
 		}
 		if (leaked_data_size < buffer_mem_cache) {
 			ERR_PRINT("Buffer cache is not empty. There may be an additional buffer leak of " +

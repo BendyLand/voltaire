@@ -2708,7 +2708,7 @@ DisplayServerEnums::WindowID DisplayServerMacOS::_create_window(DisplayServerEnu
 #endif
 #ifdef METAL_ENABLED
 			if (rendering_driver == "metal") {
-				wpd.metal.layer = (__bridge CA::MetalLayer *)layer;
+				wpd.metal = (__bridge CA::MetalLayer *)layer;
 			}
 #endif
 			Error err = rendering_context->window_create(window_id_counter, &wpd);
@@ -7087,7 +7087,7 @@ void DisplayServerMacOSBase::_update_hdr_output(DisplayServerEnums::WindowID p_w
 
 	CGFloat max_potential_edr, max_edr;
 	window_get_edr_values(p_window, &max_potential_edr, &max_edr);
-	bool desired_hdr_enabled = p_hdr.requested && max_potential_edr > 1.0f;
+	bool desired_hdr_enabled = p_hdr.first && max_potential_edr > 1.0f;
 	bool current_hdr_enabled = rendering_context->window_get_hdr_output_enabled(p_window);
 	bool hdr_state_changed = false;
 	if (current_hdr_enabled != desired_hdr_enabled) {
@@ -7103,7 +7103,7 @@ void DisplayServerMacOSBase::_update_hdr_output(DisplayServerEnums::WindowID p_w
 		hdr_state_changed = true;
 	}
 
-	float new_max_luminance = p_hdr.is_auto_max_luminance() ? max_potential_edr * HARDWARE_REFERENCE_LUMINANCE_NITS : p_hdr.max_luminance;
+	float new_max_luminance = (p_hdr.second < 0.0f) ? max_potential_edr * HARDWARE_REFERENCE_LUMINANCE_NITS : p_hdr.second;
 	float current_max_luminance = rendering_context->window_get_hdr_output_max_luminance(p_window);
 	if (!Math::is_equal_approx(current_max_luminance, new_max_luminance)) {
 		rendering_context->window_set_hdr_output_max_luminance(p_window, new_max_luminance);
@@ -7166,7 +7166,7 @@ void DisplayServerMacOSBase::window_request_hdr_output(const bool p_enabled, Dis
 	}
 
 	HDROutput &hdr = _get_hdr_output(p_window);
-	hdr.requested = p_enabled;
+	hdr.first = p_enabled;
 	_update_hdr_output(p_window, hdr);
 }
 
@@ -7174,7 +7174,7 @@ bool DisplayServerMacOSBase::window_is_hdr_output_requested(DisplayServerEnums::
 	_THREAD_SAFE_METHOD_
 
 	ERR_FAIL_COND_V(!has_window(p_window), false);
-	return _get_hdr_output(p_window).requested;
+	return _get_hdr_output(p_window).first;
 }
 
 bool DisplayServerMacOSBase::window_is_hdr_output_enabled(DisplayServerEnums::WindowID p_window) const {
@@ -7220,10 +7220,10 @@ void DisplayServerMacOSBase::window_set_hdr_output_max_luminance(const float p_m
 	ERR_FAIL_COND(!has_window(p_window));
 	HDROutput &hdr = _get_hdr_output(p_window);
 
-	if (hdr.max_luminance == p_max_luminance) {
+	if (hdr.second == p_max_luminance) {
 		return;
 	}
-	hdr.max_luminance = p_max_luminance;
+	hdr.second = p_max_luminance;
 	_update_hdr_output(p_window, hdr);
 }
 
@@ -7231,7 +7231,7 @@ float DisplayServerMacOSBase::window_get_hdr_output_max_luminance(DisplayServerE
 	_THREAD_SAFE_METHOD_
 
 	ERR_FAIL_COND_V(!has_window(p_window), 0.0);
-	return _get_hdr_output(p_window).max_luminance;
+	return _get_hdr_output(p_window).second;
 }
 
 float DisplayServerMacOSBase::window_get_hdr_output_current_max_luminance(DisplayServerEnums::WindowID p_window) const {
@@ -7239,12 +7239,12 @@ float DisplayServerMacOSBase::window_get_hdr_output_current_max_luminance(Displa
 
 	ERR_FAIL_COND_V(!has_window(p_window), 0.0);
 	const HDROutput &hdr = _get_hdr_output(p_window);
-	if (hdr.is_auto_max_luminance()) {
+	if ((hdr.second < 0.0f)) {
 		CGFloat max_potential_edr;
 		window_get_edr_values(p_window, &max_potential_edr, nullptr);
 		return max_potential_edr * HARDWARE_REFERENCE_LUMINANCE_NITS;
 	}
-	return hdr.max_luminance;
+	return hdr.second;
 }
 
 float DisplayServerMacOSBase::window_get_output_max_linear_value(DisplayServerEnums::WindowID p_window) const {
@@ -11988,7 +11988,7 @@ DisplayServerMacOSEmbedded::DisplayServerMacOSEmbedded(const String &p_rendering
 #endif
 #ifdef METAL_ENABLED
 		if (rendering_driver == "metal") {
-			wpd.metal.layer = (__bridge CA::MetalLayer *)layer;
+			wpd.metal = (__bridge CA::MetalLayer *)layer;
 		}
 #endif
 		Error err = rendering_context->window_create(window_id_counter, &wpd);

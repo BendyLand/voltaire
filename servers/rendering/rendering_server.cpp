@@ -722,11 +722,6 @@ uint64_t Renderer::get_frame_profile_frame()
 	return data ? data->backend_frame_profile_frame : 0;
 }
 
-Vector<RenderingServerTypes::FrameProfileArea> Renderer::get_frame_profile()
-{
-	return data ? data->backend_frame_profile : Vector<RenderingServerTypes::FrameProfileArea>();
-}
-
 void Renderer::sdfgi_set_debug_probe_select(const Vector3& p_position, const Vector3& p_dir)
 {
 	if (RendererSceneCull::is_initialized()) {
@@ -17122,16 +17117,16 @@ PolygonID RendererCanvasRenderRD::request_polygon(
 
 	pb.vertex_format_id = vertex_id;
 
-	PolygonID id = RendererRD::polygon_buffers.last_id++;
+	PolygonID id = RendererRD::polygon_buffers.second++;
 
-	RendererRD::polygon_buffers.polygons[id] = pb;
+	RendererRD::polygon_buffers.first[id] = pb;
 
 	return id;
 }
 
 void RendererCanvasRenderRD::free_polygon(PolygonID p_polygon)
 {
-	RendererRD::PolygonBuffers* pb_ptr = RendererRD::polygon_buffers.polygons.getptr(p_polygon);
+	RendererRD::PolygonBuffers* pb_ptr = RendererRD::polygon_buffers.first.getptr(p_polygon);
 	ERR_FAIL_NULL(pb_ptr);
 
 	RendererRD::PolygonBuffers& pb = *pb_ptr;
@@ -17146,7 +17141,7 @@ void RendererCanvasRenderRD::free_polygon(PolygonID p_polygon)
 	RD::free_rid(pb.vertex_array);
 	RD::free_rid(pb.vertex_buffer);
 
-	RendererRD::polygon_buffers.polygons.erase(p_polygon);
+	RendererRD::polygon_buffers.first.erase(p_polygon);
 }
 
 static RDC::RenderPrimitive _primitive_type_to_render_primitive(RSE::PrimitiveType p_primitive)
@@ -19207,7 +19202,7 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 		const RCR::Item::CommandPolygon* polygon =
 			reinterpret_cast<const RCR::Item::CommandPolygon*>(p_batch->command);
 
-		RendererRD::PolygonBuffers* pb = RendererRD::polygon_buffers.polygons.getptr(polygon->polygon_id);
+		RendererRD::PolygonBuffers* pb = RendererRD::polygon_buffers.first.getptr(polygon->polygon_id);
 		ERR_FAIL_NULL(pb);
 
 		pipeline_key.vertex_format_id = pb->vertex_format_id;
@@ -19740,7 +19735,7 @@ void RendererCanvasRenderRD::initialize()
 	}
 
 	{
-		RendererRD::polygon_buffers.last_id = 1;
+		RendererRD::polygon_buffers.second = 1;
 	}
 
 	{ // default index buffer
@@ -33967,10 +33962,10 @@ RenderingDevice::VertexFormatID RenderingDevice::vertex_format_create(
 			bindings.insert(attr.binding, RDC::VertexAttributeBinding(attr.stride, attr.frequency));
 		}
 		else {
-			ERR_FAIL_COND_V_MSG(existing->stride != attr.stride, RDC::INVALID_ID,
+			ERR_FAIL_COND_V_MSG(existing->first != attr.stride, RDC::INVALID_ID,
 				vformat("Vertex attributes with binding (%d) have an inconsistent stride.",
 					attr.binding));
-			ERR_FAIL_COND_V_MSG(existing->frequency != attr.frequency, RDC::INVALID_ID,
+			ERR_FAIL_COND_V_MSG(existing->second != attr.frequency, RDC::INVALID_ID,
 				vformat("Vertex attributes with binding (%d) have an inconsistent frequency.",
 					attr.binding));
 		}
@@ -34454,77 +34449,6 @@ bool RenderingDevice::compute_pipeline_is_valid(RID p_pipeline)
 	MutexLock<Mutex> _thread_safe_method_lock(RenderingDevice::_thread_safe_mutex);
 
 	return data->compute_pipeline_owner.owns(p_pipeline);
-}
-
-Error RenderingDevice::_raytracing_pipeline_create_sbt_buffer(
-	RDD::RaytracingPipelineID p_raytracing_pipeline, uint32_t p_raygen_shader_count,
-	uint32_t p_miss_shader_count, Buffer& r_sbt_buffer)
-{
-	// Ray generation and miss shader group handles are placed next to each other in the same
-	// buffer.
-
-	uint32_t shader_group_handle_size =
-		data->driver->api_trait_get(RDD::API_TRAIT_SHADER_GROUP_HANDLE_SIZE);
-	uint32_t shader_group_handle_alignment =
-		data->driver->api_trait_get(RDD::API_TRAIT_SHADER_GROUP_HANDLE_ALIGNMENT);
-	uint32_t shader_group_base_alignment =
-		data->driver->api_trait_get(RDD::API_TRAIT_SHADER_GROUP_BASE_ALIGNMENT);
-
-	uint32_t shader_group_stride = STEPIFY(shader_group_handle_size, shader_group_handle_alignment);
-	uint32_t raygen_shader_group_stride = STEPIFY(shader_group_stride, shader_group_base_alignment);
-
-	// Make sure to reserve a full base-aligned slot for every raygen shader.
-	uint32_t raygen_sbt_size = p_raygen_shader_count * raygen_shader_group_stride;
-	uint32_t miss_sbt_offset = STEPIFY(raygen_sbt_size, shader_group_base_alignment);
-	// Reserve handle-aligned slots for miss shaders.
-	uint32_t miss_sbt_size = p_miss_shader_count * shader_group_stride;
-
-	r_sbt_buffer.size = miss_sbt_offset + miss_sbt_size;
-	r_sbt_buffer.driver_id = data->driver->buffer_create(r_sbt_buffer.size,
-		RDD::BUFFER_USAGE_TRANSFER_TO_BIT | RDD::BUFFER_USAGE_SHADER_BINDING_TABLE_BIT |
-			RDD::BUFFER_USAGE_DEVICE_ADDRESS_BIT,
-		RDD::MEMORY_ALLOCATION_TYPE_GPU, data->frames_drawn);
-	ERR_FAIL_COND_V(!r_sbt_buffer.driver_id, ERR_CANT_CREATE);
-
-	thread_local LocalVector<uint8_t> sbt_data;
-	sbt_data.resize(r_sbt_buffer.size);
-
-	thread_local LocalVector<uint32_t> raygen_shader_group_indices;
-	raygen_shader_group_indices.resize(p_raygen_shader_count);
-	for (uint32_t i = 0; i < p_raygen_shader_count; i++) {
-		raygen_shader_group_indices[i] = i;
-	}
-	bool success = data->driver->raytracing_pipeline_get_shader_group_handles(p_raytracing_pipeline,
-
-		0, VectorView<uint32_t>(raygen_shader_group_indices), sbt_data.ptr(),
-		raygen_shader_group_stride);
-	if (unlikely(!success)) {
-		data->driver->buffer_free(r_sbt_buffer.driver_id);
-		ERR_FAIL_V(ERR_CANT_CREATE);
-	}
-
-	thread_local LocalVector<uint32_t> miss_shader_group_indices;
-	miss_shader_group_indices.resize(p_miss_shader_count);
-	for (uint32_t i = 0; i < p_miss_shader_count; i++) {
-		miss_shader_group_indices[i] = i;
-	}
-	success = data->driver->raytracing_pipeline_get_shader_group_handles(p_raytracing_pipeline,
-		p_raygen_shader_count, VectorView<uint32_t>(miss_shader_group_indices),
-		sbt_data.ptr() + miss_sbt_offset, shader_group_stride);
-	if (unlikely(!success)) {
-		data->driver->buffer_free(r_sbt_buffer.driver_id);
-		ERR_FAIL_V(ERR_CANT_CREATE);
-	}
-
-	Error err = _buffer_initialize(&r_sbt_buffer, sbt_data);
-	if (unlikely(err != OK)) {
-		data->driver->buffer_free(r_sbt_buffer.driver_id);
-		ERR_FAIL_V(err);
-	}
-
-	data->buffer_memory.add(r_sbt_buffer.size);
-
-	return OK;
 }
 
 bool RenderingDevice::raytracing_pipeline_is_valid(RID p_pipeline)
@@ -40410,7 +40334,7 @@ Error RenderingShaderContainer::reflect_spirv(
 					} break;
 					case SPV_REFLECT_DESCRIPTOR_TYPE_UNIFORM_BUFFER: {
 						const uint64_t key =
-							ShaderRD::DynamicBuffer::encode(binding.set, binding.binding);
+							ShaderRD::encode_dynamic_buffer(binding.set, binding.binding);
 						if (dynamic_buffers.has(key)) {
 							uniform.type = RDC::UNIFORM_TYPE_UNIFORM_BUFFER_DYNAMIC;
 							reflection.has_dynamic_buffers = true;
@@ -40422,7 +40346,7 @@ Error RenderingShaderContainer::reflect_spirv(
 					} break;
 					case SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER: {
 						const uint64_t key =
-							ShaderRD::DynamicBuffer::encode(binding.set, binding.binding);
+							ShaderRD::encode_dynamic_buffer(binding.set, binding.binding);
 						if (dynamic_buffers.has(key)) {
 							uniform.type = RDC::UNIFORM_TYPE_STORAGE_BUFFER_DYNAMIC;
 							reflection.has_dynamic_buffers = true;
@@ -55974,11 +55898,11 @@ Error ShaderLanguage::_parse_shader_mode(
 							 : ShaderTypes::get_modes(RSE::ShaderMode(i));
 
 			for (const ModeInfo& info : modes) {
-				const String name = String(info.name);
+				const String name = String(info.first);
 
 				if (smode.begins_with(name)) {
-					if (!info.options.is_empty()) {
-						if (info.options.has(smode.substr(name.length() + 1))) {
+					if (!info.second.is_empty()) {
+						if (info.second.has(smode.substr(name.length() + 1))) {
 							found = true;
 
 							if (r_defined_modes.has(name)) {
@@ -56010,11 +55934,11 @@ Error ShaderLanguage::_parse_shader_mode(
 	}
 	else {
 		for (const ModeInfo& info : p_modes) {
-			const String name = String(info.name);
+			const String name = String(info.first);
 
 			if (smode.begins_with(name)) {
-				if (!info.options.is_empty()) {
-					if (info.options.has(smode.substr(name.length() + 1))) {
+				if (!info.second.is_empty()) {
+					if (info.second.has(smode.substr(name.length() + 1))) {
 						found = true;
 
 						if (r_defined_modes.has(name)) {
@@ -59794,37 +59718,37 @@ void ShaderTypes::initialize()
 	// spatial render modes
 	{
 		shader_modes[RSE::SHADER_SPATIAL].modes.push_back(
-			{PNAME("blend"), "mix", "add", "sub", "mul", "premul_alpha"});
+			{PNAME("blend"), {"mix", "add", "sub", "mul", "premul_alpha"}});
 		shader_modes[RSE::SHADER_SPATIAL].modes.push_back(
-			{PNAME("depth_draw"), "opaque", "always", "never"});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("depth_prepass_alpha")});
+			{PNAME("depth_draw"), {"opaque", "always", "never"}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("depth_prepass_alpha"), {}});
 		shader_modes[RSE::SHADER_SPATIAL].modes.push_back(
 			{PNAME("depth_test"), {"default", "disabled", "inverted"}});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("sss_mode_skin")});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("sss_mode_skin"), {}});
 		shader_modes[RSE::SHADER_SPATIAL].modes.push_back(
-			{PNAME("cull"), "back", "front", "disabled"});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("unshaded")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("wireframe")});
+			{PNAME("cull"), {"back", "front", "disabled"}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("unshaded"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("wireframe"), {}});
 		shader_modes[RSE::SHADER_SPATIAL].modes.push_back(
-			{PNAME("diffuse"), "lambert", "lambert_wrap", "burley", "toon"});
+			{PNAME("diffuse"), {"lambert", "lambert_wrap", "burley", "toon"}});
 		shader_modes[RSE::SHADER_SPATIAL].modes.push_back(
-			{PNAME("specular"), "schlick_ggx", "toon", "disabled"});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("skip_vertex_transform")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("world_vertex_coords")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("ensure_correct_normals")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("shadows_disabled")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("ambient_light_disabled")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("shadow_to_opacity")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("vertex_lighting")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("particle_trails")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("alpha_to_coverage")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("alpha_to_coverage_and_one")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("debug_shadow_splits")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("fog_disabled")});
-		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("specular_occlusion_disabled")});
-		shader_modes[RSE::SHADER_SPATIAL].stencil_modes.push_back({PNAME("read")});
-		shader_modes[RSE::SHADER_SPATIAL].stencil_modes.push_back({PNAME("write")});
-		shader_modes[RSE::SHADER_SPATIAL].stencil_modes.push_back({PNAME("write_depth_fail")});
+			{PNAME("specular"), {"schlick_ggx", "toon", "disabled"}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("skip_vertex_transform"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("world_vertex_coords"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("ensure_correct_normals"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("shadows_disabled"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("ambient_light_disabled"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("shadow_to_opacity"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("vertex_lighting"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("particle_trails"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("alpha_to_coverage"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("alpha_to_coverage_and_one"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("debug_shadow_splits"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("fog_disabled"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].modes.push_back({PNAME("specular_occlusion_disabled"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].stencil_modes.push_back({PNAME("read"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].stencil_modes.push_back({PNAME("write"), {}});
+		shader_modes[RSE::SHADER_SPATIAL].stencil_modes.push_back({PNAME("write_depth_fail"), {}});
 		shader_modes[RSE::SHADER_SPATIAL].stencil_modes.push_back(
 			{PNAME("compare"), {"always", "less", "equal", "less_or_equal", "greater", "not_equal",
 								   "greater_or_equal"}});
@@ -59993,12 +59917,12 @@ void ShaderTypes::initialize()
 
 	// canvasitem render modes
 	{
-		shader_modes[RSE::SHADER_CANVAS_ITEM].modes.push_back({PNAME("skip_vertex_transform")});
+		shader_modes[RSE::SHADER_CANVAS_ITEM].modes.push_back({PNAME("skip_vertex_transform"), {}});
 		shader_modes[RSE::SHADER_CANVAS_ITEM].modes.push_back(
-			{PNAME("blend"), "mix", "add", "sub", "mul", "premul_alpha", "disabled"});
-		shader_modes[RSE::SHADER_CANVAS_ITEM].modes.push_back({PNAME("unshaded")});
-		shader_modes[RSE::SHADER_CANVAS_ITEM].modes.push_back({PNAME("light_only")});
-		shader_modes[RSE::SHADER_CANVAS_ITEM].modes.push_back({PNAME("world_vertex_coords")});
+			{PNAME("blend"), {"mix", "add", "sub", "mul", "premul_alpha", "disabled"}});
+		shader_modes[RSE::SHADER_CANVAS_ITEM].modes.push_back({PNAME("unshaded"), {}});
+		shader_modes[RSE::SHADER_CANVAS_ITEM].modes.push_back({PNAME("light_only"), {}});
+		shader_modes[RSE::SHADER_CANVAS_ITEM].modes.push_back({PNAME("world_vertex_coords"), {}});
 	}
 
 	/************ PARTICLES **************************/
@@ -60162,10 +60086,10 @@ void ShaderTypes::initialize()
 
 	// particles render modes
 	{
-		shader_modes[RSE::SHADER_PARTICLES].modes.push_back({PNAME("collision_use_scale")});
-		shader_modes[RSE::SHADER_PARTICLES].modes.push_back({PNAME("disable_force")});
-		shader_modes[RSE::SHADER_PARTICLES].modes.push_back({PNAME("disable_velocity")});
-		shader_modes[RSE::SHADER_PARTICLES].modes.push_back({PNAME("keep_data")});
+		shader_modes[RSE::SHADER_PARTICLES].modes.push_back({PNAME("collision_use_scale"), {}});
+		shader_modes[RSE::SHADER_PARTICLES].modes.push_back({PNAME("disable_force"), {}});
+		shader_modes[RSE::SHADER_PARTICLES].modes.push_back({PNAME("disable_velocity"), {}});
+		shader_modes[RSE::SHADER_PARTICLES].modes.push_back({PNAME("keep_data"), {}});
 	}
 
 	/************ SKY **************************/
@@ -60248,10 +60172,10 @@ void ShaderTypes::initialize()
 
 	// sky render modes
 	{
-		shader_modes[RSE::SHADER_SKY].modes.push_back({PNAME("use_half_res_pass")});
-		shader_modes[RSE::SHADER_SKY].modes.push_back({PNAME("use_quarter_res_pass")});
-		shader_modes[RSE::SHADER_SKY].modes.push_back({PNAME("disable_fog")});
-		shader_modes[RSE::SHADER_SKY].modes.push_back({PNAME("use_debanding")});
+		shader_modes[RSE::SHADER_SKY].modes.push_back({PNAME("use_half_res_pass"), {}});
+		shader_modes[RSE::SHADER_SKY].modes.push_back({PNAME("use_quarter_res_pass"), {}});
+		shader_modes[RSE::SHADER_SKY].modes.push_back({PNAME("disable_fog"), {}});
+		shader_modes[RSE::SHADER_SKY].modes.push_back({PNAME("use_debanding"), {}});
 	}
 
 	/************ FOG **************************/
@@ -60315,7 +60239,7 @@ void ShaderTypes::initialize()
 	// Texture Blit Modes
 	{
 		shader_modes[RSE::SHADER_TEXTURE_BLIT].modes.push_back(
-			{PNAME("blend"), "mix", "add", "sub", "mul", "disabled"});
+			{PNAME("blend"), {"mix", "add", "sub", "mul", "disabled"}});
 	}
 
 	// Must be kept in sync with the Shader::Mode enum.
@@ -62951,7 +62875,7 @@ RID RendererRD::TextureStorage::RenderTarget::get_framebuffer()
 	// We can't resolve into our overridden buffer as it won't be marked as a resolve buffer.
 	// This is only applicable when OpenXR is used and 2D rendering is skipped.
 
-	if (msaa != RSE::VIEWPORT_MSAA_DISABLED && overridden.color.is_null()) {
+	if (msaa != RSE::VIEWPORT_MSAA_DISABLED && overridden_color.is_null()) {
 		// Render into our MSAA buffer and resolve into our color buffer.
 		return FramebufferCacheRD::get_cache_multiview(view_count, color_multisample, color);
 	}
@@ -62960,17 +62884,17 @@ RID RendererRD::TextureStorage::RenderTarget::get_framebuffer()
 		// texture chain. this is where our framebuffer cache comes in clutch..
 
 		return FramebufferCacheRD::get_cache_multiview(
-			view_count, overridden.color.is_valid() ? overridden.color : color);
+			view_count, overridden_color.is_valid() ? overridden_color : color);
 	}
 }
 
 void RendererRD::TextureStorage::_clear_render_target(RenderTarget* rt)
 {
 	// clear overrides, we assume these are freed by the object that created them
-	rt->overridden.color = RID();
-	rt->overridden.depth = RID();
-	rt->overridden.velocity = RID();
-	rt->overridden.cached_slices.clear(); // these are automatically freed when their parent
+	rt->overridden_color = RID();
+	rt->overridden_depth = RID();
+	rt->overridden_velocity = RID();
+	rt->overridden_cached_slices.clear(); // these are automatically freed when their parent
 										  // textures are freed so just clear
 
 	// free in reverse dependency order
@@ -63006,7 +62930,7 @@ void RendererRD::TextureStorage::_clear_render_target(RenderTarget* rt)
 
 void RendererRD::TextureStorage::_update_render_target(RenderTarget* rt)
 {
-	if (rt->overridden.color.is_valid()) {
+	if (rt->overridden_color.is_valid()) {
 		return;
 	}
 
@@ -63247,10 +63171,10 @@ void RendererRD::TextureStorage::render_target_set_override(RID p_render_target,
 	RenderTarget* rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL(rt);
 
-	rt->overridden.color = p_color_texture;
-	rt->overridden.depth = p_depth_texture;
-	rt->overridden.velocity = p_velocity_texture;
-	rt->overridden.velocity_depth = p_velocity_depth_texture;
+	rt->overridden_color = p_color_texture;
+	rt->overridden_depth = p_depth_texture;
+	rt->overridden_velocity = p_velocity_texture;
+	rt->overridden_velocity_depth = p_velocity_depth_texture;
 }
 
 RID RendererRD::TextureStorage::render_target_get_override_color(RID p_render_target)
@@ -63258,7 +63182,7 @@ RID RendererRD::TextureStorage::render_target_get_override_color(RID p_render_ta
 	RenderTarget* rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL_V(rt, RID());
 
-	return rt->overridden.color;
+	return rt->overridden_color;
 }
 
 RID RendererRD::TextureStorage::render_target_get_override_depth(RID p_render_target)
@@ -63266,7 +63190,7 @@ RID RendererRD::TextureStorage::render_target_get_override_depth(RID p_render_ta
 	RenderTarget* rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL_V(rt, RID());
 
-	return rt->overridden.depth;
+	return rt->overridden_depth;
 }
 
 RID RendererRD::TextureStorage::render_target_get_override_depth_slice(
@@ -63275,21 +63199,21 @@ RID RendererRD::TextureStorage::render_target_get_override_depth_slice(
 	RenderTarget* rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL_V(rt, RID());
 
-	if (rt->overridden.depth.is_null()) {
+	if (rt->overridden_depth.is_null()) {
 		return RID();
 	}
 	else if (rt->view_count == 1) {
-		return rt->overridden.depth;
+		return rt->overridden_depth;
 	}
 	else {
-		RenderTarget::RTOverridden::SliceKey key(rt->overridden.depth, p_layer);
+		RenderTarget::SliceKey key(rt->overridden_depth, p_layer);
 
-		if (!rt->overridden.cached_slices.has(key)) {
-			rt->overridden.cached_slices[key] = RD::texture_create_shared_from_slice(
-				RD::TextureView(), rt->overridden.depth, p_layer, 0);
+		if (!rt->overridden_cached_slices.has(key)) {
+			rt->overridden_cached_slices[key] = RD::texture_create_shared_from_slice(
+				RD::TextureView(), rt->overridden_depth, p_layer, 0);
 		}
 
-		return rt->overridden.cached_slices[key];
+		return rt->overridden_cached_slices[key];
 	}
 }
 
@@ -63298,7 +63222,7 @@ RID RendererRD::TextureStorage::render_target_get_override_velocity(RID p_render
 	RenderTarget* rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL_V(rt, RID());
 
-	return rt->overridden.velocity;
+	return rt->overridden_velocity;
 }
 
 RID RendererRD::TextureStorage::render_target_get_override_velocity_slice(
@@ -63307,21 +63231,21 @@ RID RendererRD::TextureStorage::render_target_get_override_velocity_slice(
 	RenderTarget* rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL_V(rt, RID());
 
-	if (rt->overridden.velocity.is_null()) {
+	if (rt->overridden_velocity.is_null()) {
 		return RID();
 	}
 	else if (rt->view_count == 1) {
-		return rt->overridden.velocity;
+		return rt->overridden_velocity;
 	}
 	else {
-		RenderTarget::RTOverridden::SliceKey key(rt->overridden.velocity, p_layer);
+		RenderTarget::SliceKey key(rt->overridden_velocity, p_layer);
 
-		if (!rt->overridden.cached_slices.has(key)) {
-			rt->overridden.cached_slices[key] = RD::texture_create_shared_from_slice(
-				RD::TextureView(), rt->overridden.velocity, p_layer, 0);
+		if (!rt->overridden_cached_slices.has(key)) {
+			rt->overridden_cached_slices[key] = RD::texture_create_shared_from_slice(
+				RD::TextureView(), rt->overridden_velocity, p_layer, 0);
 		}
 
-		return rt->overridden.cached_slices[key];
+		return rt->overridden_cached_slices[key];
 	}
 }
 
@@ -63330,7 +63254,7 @@ RID RendererRD::TextureStorage::render_target_get_override_velocity_depth(RID p_
 	RenderTarget* rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL_V(rt, RID());
 
-	return rt->overridden.velocity_depth;
+	return rt->overridden_velocity_depth;
 }
 
 void RendererRD::TextureStorage::render_target_set_render_region(
@@ -63525,8 +63449,8 @@ RID RendererRD::TextureStorage::render_target_get_rd_texture(RID p_render_target
 	RenderTarget* rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL_V(rt, RID());
 
-	if (rt->overridden.color.is_valid()) {
-		return rt->overridden.color;
+	if (rt->overridden_color.is_valid()) {
+		return rt->overridden_color;
 	}
 	else {
 		return rt->color;
@@ -72384,7 +72308,7 @@ void RenderSceneBuffersRD::clear_context(const String& p_context)
 
 	// Find all entries for our context, we don't want to free them yet or our loop fails.
 	for (KeyValue<NTKey, NamedTexture>& E : named_textures) {
-		if (E.key.context == p_context) {
+		if (E.key.first == p_context) {
 			to_free.push_back(E.key);
 		}
 	}
@@ -79957,7 +79881,7 @@ void SceneShaderForwardClustered::init(const String p_defines)
 
 		Vector<uint64_t> dynamic_buffers;
 		dynamic_buffers.push_back(
-			ShaderRD::DynamicBuffer::encode(RenderForwardClustered::RENDER_PASS_UNIFORM_SET, 2));
+			ShaderRD::encode_dynamic_buffer(RenderForwardClustered::RENDER_PASS_UNIFORM_SET, 2));
 		data->shader.initialize(
 			shader_versions, p_defines, Vector<RD::PipelineImmutableSampler>(), dynamic_buffers);
 

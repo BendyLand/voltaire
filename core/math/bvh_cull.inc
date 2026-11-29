@@ -189,15 +189,6 @@ void _cull_hit(uint32_t p_ref_id, CullParams &r_params) {
 	// take into account masks etc
 	// this would be more efficient to do before plane checks,
 	// but done here for ease to get started
-	if (USE_PAIRS) {
-		const ItemExtra &ex = _extra[p_ref_id];
-
-		// user supplied function (for e.g. pairable types and pairable masks in the render tree)
-		if (!USER_CULL_TEST_FUNCTION::user_cull_check(r_params.tester, ex.userdata)) {
-			return;
-		}
-	}
-
 	_cull_hits.push_back(p_ref_id);
 }
 

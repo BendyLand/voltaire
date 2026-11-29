@@ -476,10 +476,7 @@ String OS_AppleEmbedded::get_unique_id() {
 	return String::utf8([uuid UTF8String]);
 }
 
-struct _ModelInfo {
-	Vector<String> model;
-	String soc;
-};
+using _ModelInfo = Pair<Vector<String>, String>;
 
 static const _ModelInfo _models[] = {
 	{ { "iPhone1,1", "iPhone1,2", "iPod1,1" }, "Samsung S5L8900" },
@@ -525,9 +522,9 @@ String OS_AppleEmbedded::get_processor_name() {
 	if (data && data->apple_embedded) {
 		String model = data->apple_embedded->get_model();
 		for (unsigned int i = 0; i < std::size(_models); i++) {
-			for (const String &m : _models[i].model) {
+			for (const String &m : _models[i].first) {
 				if (model.contains(m)) {
-					return _models[i].soc;
+					return _models[i].second;
 				}
 			}
 		}
@@ -2293,7 +2290,7 @@ DisplayServerAppleEmbedded::DisplayServerAppleEmbedded(const String &p_rendering
 	if (rendering_driver == "metal") {
 		if (@available(iOS 14.0, *)) {
 			layer = [GDTAppDelegateService.viewController.godotView initializeRenderingForDriver:@"metal"];
-			wpd.metal.layer = (__bridge CA::MetalLayer *)layer;
+			wpd.metal = (__bridge CA::MetalLayer *)layer;
 			rendering_context = memnew(RenderingContextDriverMetal);
 		} else {
 			OS::alert("Metal is only supported on iOS 14.0 and later.");

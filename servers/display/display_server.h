@@ -9105,18 +9105,7 @@ public:
         VertexFrequency frequency = VERTEX_FREQUENCY_VERTEX;
     };
 
-    struct VertexAttributeBinding
-    {
-        uint32_t stride = 0;
-        VertexFrequency frequency = VERTEX_FREQUENCY_VERTEX;
-
-        VertexAttributeBinding() = default;
-
-        VertexAttributeBinding(uint32_t p_stride, VertexFrequency p_frequency)
-            : stride(p_stride), frequency(p_frequency)
-        {
-        }
-    };
+    using VertexAttributeBinding = Pair<uint32_t, VertexFrequency>;
 
     typedef HashMap<uint32_t, VertexAttributeBinding> VertexAttributeBindingsMap;
 
@@ -12214,21 +12203,6 @@ public:
 
 	using PipelineImmutableSampler = Uniform;
 
-	struct PipelineShader
-	{
-		RID shader;
-		Vector<RDC::PipelineSpecializationConstant> specialization_constants;
-
-		bool is_valid() const { return shader.is_valid(); }
-	};
-
-	struct HitGroup
-	{
-		PipelineShader closest_hit_shader;
-		PipelineShader any_hit_shader;
-		PipelineShader intersection_shader;
-	};
-
 	struct AccelerationStructureGeometry
 	{
 		uint32_t flags = 0;
@@ -12414,9 +12388,6 @@ public:
 						  Vector<RDC::PipelineSpecializationConstant>());
 	static bool compute_pipeline_is_valid(RID p_pipeline);
 
-	static RID raytracing_pipeline_create(Span<PipelineShader> p_raygen_shaders,
-		Span<PipelineShader> p_miss_shaders, Span<HitGroup> p_hit_groups,
-		uint32_t p_max_trace_recursion_depth);
 	static bool raytracing_pipeline_is_valid(RID p_pipeline);
 
 	// --- Raytracing & Acceleration Structures ---
@@ -13039,10 +13010,6 @@ private:
 		uint32_t miss_shader_count = 0;
 		uint32_t hit_group_count = 0;
 	};
-
-	static Error _raytracing_pipeline_create_sbt_buffer(
-		RDD::RaytracingPipelineID p_raytracing_pipeline, uint32_t p_raygen_shader_count,
-		uint32_t p_miss_shader_count, Buffer& r_sbt_buffer);
 
 	static uint32_t _get_swap_chain_desired_count();
 
@@ -13677,14 +13644,6 @@ struct MeshInfo {
 	uint32_t blend_shape_buffer_size = 0;
 	uint32_t lod_index_buffers_size = 0;
 	uint64_t vertex_count = 0;
-};
-
-/* STATUS INFORMATION */
-
-struct FrameProfileArea {
-	String name;
-	double gpu_msec;
-	double cpu_msec;
 };
 
 /* COMPOSITOR */
@@ -18017,7 +17976,6 @@ private:
 
 		RendererCompositor* backend_compositor = nullptr;
 		uint64_t backend_frame_profile_frame = 0;
-		Vector<RenderingServerTypes::FrameProfileArea> backend_frame_profile;
 		double backend_frame_setup_time = 0.0;
 		bool backend_print_gpu_profile = false;
 		HashMap<String, float> backend_print_gpu_profile_task_time;
@@ -19017,7 +18975,6 @@ public:
 	static String get_video_adapter_api_version();
 
 	static void set_frame_profiling_enabled(bool p_enable);
-	static Vector<RenderingServerTypes::FrameProfileArea> get_frame_profile();
 	static uint64_t get_frame_profile_frame();
 
 	static double get_frame_setup_time_cpu();
@@ -19368,13 +19325,10 @@ public:
 	String version_get_cache_file_relative_path(
 		RID p_version, int p_group, const String& p_api_name);
 
-	struct DynamicBuffer
+	static uint64_t encode_dynamic_buffer(uint32_t p_set_id, uint32_t p_binding)
 	{
-		static uint64_t encode(uint32_t p_set_id, uint32_t p_binding)
-		{
-			return uint64_t(p_set_id) << 32ul | uint64_t(p_binding);
-		}
-	};
+		return uint64_t(p_set_id) << 32ul | uint64_t(p_binding);
+	}
 
 	// Dynamic Buffers specifies Which buffers will be persistent/dynamic when used.
 	// See DynamicBuffer::encode. We need this argument because SPIR-V does not distinguish between
@@ -24074,34 +24028,15 @@ namespace RendererSceneCull
 
 	struct Instance;
 
-	struct PlaneSign
+	using PlaneSign = Vector3i;
+
+	_ALWAYS_INLINE_ static PlaneSign make_plane_sign(const Plane& p_plane)
 	{
-		_ALWAYS_INLINE_ PlaneSign() {}
-
-		_ALWAYS_INLINE_ PlaneSign(const Plane& p_plane)
-		{
-			if (p_plane.normal.x > 0) {
-				signs[0] = 0;
-			}
-			else {
-				signs[0] = 3;
-			}
-			if (p_plane.normal.y > 0) {
-				signs[1] = 1;
-			}
-			else {
-				signs[1] = 4;
-			}
-			if (p_plane.normal.z > 0) {
-				signs[2] = 2;
-			}
-			else {
-				signs[2] = 5;
-			}
-		}
-
-		uint32_t signs[3];
-	};
+		return PlaneSign(
+			p_plane.normal.x > 0 ? 0 : 3,
+			p_plane.normal.y > 0 ? 1 : 4,
+			p_plane.normal.z > 0 ? 2 : 5);
+	}
 
 	struct Frustum
 	{
@@ -24139,8 +24074,7 @@ namespace RendererSceneCull
 			planes_ptr = planes.ptrw();
 			plane_count = planes.size();
 			for (int i = 0; i < planes.size(); i++) {
-				PlaneSign ps(p_planes[i]);
-				plane_signs.push_back(ps);
+				plane_signs.push_back(make_plane_sign(p_planes[i]));
 			}
 
 			plane_signs_ptr = plane_signs.ptr();
@@ -24173,9 +24107,9 @@ namespace RendererSceneCull
 			// but the tradeoff vs performance is still very good.
 
 			for (uint32_t i = 0; i < p_frustum.plane_count; i++) {
-				Vector3 min(bounds[p_frustum.plane_signs_ptr[i].signs[0]],
-					bounds[p_frustum.plane_signs_ptr[i].signs[1]],
-					bounds[p_frustum.plane_signs_ptr[i].signs[2]]);
+				Vector3 min(bounds[p_frustum.plane_signs_ptr[i].x],
+					bounds[p_frustum.plane_signs_ptr[i].y],
+					bounds[p_frustum.plane_signs_ptr[i].z]);
 
 				if (p_frustum.planes_ptr[i].distance_to(min) >= 0.0) {
 					return false;
@@ -27532,72 +27466,7 @@ public:
 		String skip_function;
 	};
 
-	struct ModeInfo
-	{
-		String name;
-		Vector<String> options;
-
-		ModeInfo() {}
-
-		ModeInfo(const String& p_name) : name(p_name) {}
-
-		ModeInfo(const String& p_name, const String& p_arg1, const String& p_arg2)
-			: name(p_name)
-		{
-			options.push_back(p_arg1);
-			options.push_back(p_arg2);
-		}
-
-		ModeInfo(const String& p_name, const String& p_arg1, const String& p_arg2,
-			const String& p_arg3)
-			: name(p_name)
-		{
-			options.push_back(p_arg1);
-			options.push_back(p_arg2);
-			options.push_back(p_arg3);
-		}
-
-		ModeInfo(const String& p_name, const String& p_arg1, const String& p_arg2,
-			const String& p_arg3, const String& p_arg4)
-			: name(p_name)
-		{
-			options.push_back(p_arg1);
-			options.push_back(p_arg2);
-			options.push_back(p_arg3);
-			options.push_back(p_arg4);
-		}
-
-		ModeInfo(const String& p_name, const String& p_arg1, const String& p_arg2,
-			const String& p_arg3, const String& p_arg4, const String& p_arg5)
-			: name(p_name)
-		{
-			options.push_back(p_arg1);
-			options.push_back(p_arg2);
-			options.push_back(p_arg3);
-			options.push_back(p_arg4);
-			options.push_back(p_arg5);
-		}
-
-		ModeInfo(const String& p_name, const String& p_arg1, const String& p_arg2,
-			const String& p_arg3, const String& p_arg4, const String& p_arg5,
-			const String& p_arg6)
-			: name(p_name)
-		{
-			options.push_back(p_arg1);
-			options.push_back(p_arg2);
-			options.push_back(p_arg3);
-			options.push_back(p_arg4);
-			options.push_back(p_arg5);
-			options.push_back(p_arg6);
-		}
-
-		ModeInfo(const String& p_name, std::initializer_list<String> p_args) : name(p_name)
-		{
-			for (const String& arg : p_args) {
-				options.push_back(arg);
-			}
-		}
-	};
+	using ModeInfo = Pair<String, Vector<String>>;
 
 	struct FunctionInfo
 	{
@@ -34779,41 +34648,12 @@ public:
 		RID sdf_buffer_process[2];
 		RID sdf_buffer_process_uniform_sets[2];
 
-		struct RTOverridden
-		{
-			RID color;
-			RID depth;
-			RID velocity;
-			RID velocity_depth;
-			bool is_overridden = false;
-
-			struct SliceKey
-			{
-				RID texture;
-				uint32_t layer = 0;
-
-				SliceKey(RID p_texture = RID(), uint32_t p_layer = 0)
-					: texture(p_texture), layer(p_layer)
-				{
-				}
-
-				bool operator==(const SliceKey& p_key) const
-				{
-					return texture == p_key.texture && layer == p_key.layer;
-				}
-
-				uint32_t hash() const
-				{
-					uint32_t h = hash_murmur3_one_64(texture.get_id());
-					return hash_murmur3_one_32(layer, h);
-				}
-			};
-
-			HashMap<SliceKey, RID> cached_slices;
-		};
-
-		typedef RTOverridden Overridden;
-		Overridden overridden;
+		using SliceKey = Pair<RID, uint32_t>;
+		RID overridden_color;
+		RID overridden_depth;
+		RID overridden_velocity;
+		RID overridden_velocity_depth;
+		HashMap<SliceKey, RID> overridden_cached_slices;
 
 		uint32_t view_count = 1;
 		static inline Size2i velocity_target_size;
@@ -39231,31 +39071,7 @@ private:
 
 	// Named Textures
 
-	struct NTKey
-	{
-		String context;
-		String buffer_name;
-
-		bool operator==(const NTKey& p_val) const
-		{
-			return (context == p_val.context) && (buffer_name == p_val.buffer_name);
-		}
-
-		static uint32_t hash(const NTKey& p_val)
-		{
-			uint32_t h = p_val.context.hash();
-			h = hash_murmur3_one_32(p_val.buffer_name.hash(), h);
-			return hash_fmix32(h);
-		}
-
-		NTKey() {}
-
-		NTKey(const String& p_context, const String& p_texture_name)
-		{
-			context = p_context;
-			buffer_name = p_texture_name;
-		}
-	};
+	using NTKey = Pair<String, String>;
 
 	struct NTSliceKey
 	{
@@ -39310,7 +39126,7 @@ private:
 		Vector<Size2i> sizes;
 	};
 
-	mutable HashMap<NTKey, NamedTexture, NTKey> named_textures;
+	mutable HashMap<NTKey, NamedTexture> named_textures;
 	void update_sizes(NamedTexture& p_named_texture);
 	void free_named_texture(NamedTexture& p_named_texture);
 
@@ -45064,11 +44880,7 @@ static inline struct State
 
 } state;
 
-static inline struct
-{
-	HashMap<PolygonID, RendererRD::PolygonBuffers> polygons;
-	PolygonID last_id;
-} polygon_buffers;
+static inline Pair<HashMap<PolygonID, RendererRD::PolygonBuffers>, PolygonID> polygon_buffers;
 
 static inline struct
 {
@@ -48908,13 +48720,7 @@ private:
 
 	/* MISC */
 
-	struct ResourceAllocation
-	{
-#ifdef DEV_ENABLED
-		String name;
-#endif
-		uint32_t size = 0;
-	};
+	using ResourceAllocation = Pair<uint32_t, String>;
 
 	static inline HashMap<GLuint, ResourceAllocation> buffer_allocs_cache;
 	static inline HashMap<GLuint, ResourceAllocation> render_buffer_allocs_cache;
@@ -48947,13 +48753,13 @@ public:
 #ifdef DEV_ENABLED
 		ERR_FAIL_COND_MSG(buffer_allocs_cache.has(p_id), "trying to allocate buffer with name " +
 															 p_name + " but ID already used by " +
-															 buffer_allocs_cache[p_id].name);
+															 buffer_allocs_cache[p_id].second);
 #endif
 
 		ResourceAllocation resource_allocation;
-		resource_allocation.size = p_size;
+		resource_allocation.first = p_size;
 #ifdef DEV_ENABLED
-		resource_allocation.name = p_name + ": " + itos((uint64_t)p_id);
+		resource_allocation.second = p_name + ": " + itos((uint64_t)p_id);
 #endif
 		buffer_allocs_cache[p_id] = resource_allocation;
 	}
@@ -48962,7 +48768,7 @@ public:
 	{
 		ERR_FAIL_COND(!buffer_allocs_cache.has(p_id));
 		glDeleteBuffers(1, &p_id);
-		buffer_mem_cache -= buffer_allocs_cache[p_id].size;
+		buffer_mem_cache -= buffer_allocs_cache[p_id].first;
 		buffer_allocs_cache.erase(p_id);
 	}
 
@@ -48973,12 +48779,12 @@ public:
 #ifdef DEV_ENABLED
 		ERR_FAIL_COND_MSG(render_buffer_allocs_cache.has(p_id),
 			"trying to allocate render buffer with name " + p_name + " but ID already used by " +
-				render_buffer_allocs_cache[p_id].name);
+				render_buffer_allocs_cache[p_id].second);
 #endif
 		ResourceAllocation resource_allocation;
-		resource_allocation.size = p_size;
+		resource_allocation.first = p_size;
 #ifdef DEV_ENABLED
-		resource_allocation.name = p_name + ": " + itos((uint64_t)p_id);
+		resource_allocation.second = p_name + ": " + itos((uint64_t)p_id);
 #endif
 		render_buffer_allocs_cache[p_id] = resource_allocation;
 	}
@@ -48987,7 +48793,7 @@ public:
 	{
 		ERR_FAIL_COND(!render_buffer_allocs_cache.has(p_id));
 		glDeleteRenderbuffers(1, &p_id);
-		render_buffer_mem_cache -= render_buffer_allocs_cache[p_id].size;
+		render_buffer_mem_cache -= render_buffer_allocs_cache[p_id].first;
 		render_buffer_allocs_cache.erase(p_id);
 	}
 
@@ -49000,12 +48806,12 @@ public:
 #ifdef DEV_ENABLED
 		ERR_FAIL_COND_MSG(texture_allocs_cache.has(p_id), "trying to allocate texture with name " +
 															  p_name + " but ID already used by " +
-															  texture_allocs_cache[p_id].name);
+															  texture_allocs_cache[p_id].second);
 #endif
 		ResourceAllocation resource_allocation;
-		resource_allocation.size = p_size;
+		resource_allocation.first = p_size;
 #ifdef DEV_ENABLED
-		resource_allocation.name = p_name + ": " + itos((uint64_t)p_id);
+		resource_allocation.second = p_name + ": " + itos((uint64_t)p_id);
 #endif
 		texture_allocs_cache[p_id] = resource_allocation;
 	}
@@ -49014,16 +48820,16 @@ public:
 	{
 		ERR_FAIL_COND(!texture_allocs_cache.has(p_id));
 		glDeleteTextures(1, &p_id);
-		texture_mem_cache -= texture_allocs_cache[p_id].size;
+		texture_mem_cache -= texture_allocs_cache[p_id].first;
 		texture_allocs_cache.erase(p_id);
 	}
 
 	_FORCE_INLINE_ static void texture_resize_data(GLuint p_id, uint32_t p_size)
 	{
 		ERR_FAIL_COND(!texture_allocs_cache.has(p_id));
-		texture_mem_cache -= texture_allocs_cache[p_id].size;
+		texture_mem_cache -= texture_allocs_cache[p_id].first;
 		texture_mem_cache += p_size;
-		texture_allocs_cache[p_id].size = p_size;
+		texture_allocs_cache[p_id].first = p_size;
 	}
 
 	/* INSTANCES */
@@ -51476,27 +51282,7 @@ struct LightInstance
 
 /* REFLECTION PROBE */
 
-struct ReflectionProbe
-{
-	RSE::ReflectionProbeUpdateMode update_mode = RSE::REFLECTION_PROBE_UPDATE_ONCE;
-	float intensity = 1.0;
-	float blend_distance = 1.0;
-	RSE::ReflectionProbeAmbientMode ambient_mode = RSE::REFLECTION_PROBE_AMBIENT_ENVIRONMENT;
-	Color ambient_color;
-	float ambient_color_energy = 1.0;
-	float max_distance = 0;
-	Vector3 size = Vector3(20, 20, 20);
-	Vector3 origin_offset;
-	bool interior = false;
-	bool box_projection = false;
-	bool enable_shadows = false;
-	uint32_t cull_mask = (1 << 20) - 1;
-	uint32_t reflection_mask = (1 << 20) - 1;
-	float mesh_lod_threshold = 0.01;
-	float baked_exposure = 1.0;
-
-	Dependency dependency;
-};
+using ReflectionProbe = RendererRD::LightStorage::ReflectionProbe;
 
 /* REFLECTION ATLAS */
 
@@ -54020,10 +53806,7 @@ public:
 		uint32_t root_param_idx = UINT32_MAX; // Root descriptor only.
 	};
 
-	struct ReflectionSpecializationDataD3D12
-	{
-		uint64_t stages_bit_offsets[D3D12_BITCODE_OFFSETS_NUM_STAGES] = {};
-	};
+	using ReflectionSpecializationDataD3D12 = std::array<uint64_t, D3D12_BITCODE_OFFSETS_NUM_STAGES>;
 
 protected:
 	struct ReflectionDataD3D12
@@ -54268,11 +54051,7 @@ private:
 	/******************/
 
 	struct ResourceInfo {
-		struct States {
-			// As many subresources as mipmaps * layers; planes (for depth-stencil) are tracked together.
-			TightLocalVector<D3D12_RESOURCE_STATES> subresource_states; // Used only if not a view.
-			uint32_t last_batch_with_uav_barrier = 0;
-		};
+		using States = Pair<TightLocalVector<D3D12_RESOURCE_STATES>, uint32_t>;
 
 		ID3D12Resource *resource = nullptr; // Non-null even if not owned.
 		Microsoft::WRL::ComPtr<ID3D12Resource> owner_resource;
@@ -55035,9 +54814,7 @@ public:
 	virtual bool is_debug_utils_enabled() const override;
 
 	// Platform-specific data for the Windows embedded in this driver.
-	struct WindowPlatformData {
-		HWND window;
-	};
+	using WindowPlatformData = HWND;
 
 	// D3D12-only methods.
 	struct Surface {
@@ -55171,21 +54948,7 @@ using ::UniformSet;
 
 using RDM = ::RenderingDeviceDriverMetal;
 
-struct ResourceUsageEntry {
-	StageResourceUsage usage = ResourceUnused;
-	uint32_t unused = 0;
-
-	ResourceUsageEntry() {}
-	ResourceUsageEntry(StageResourceUsage p_usage) :
-			usage(p_usage) {}
-};
-
-} // namespace MTL3
-
-template <>
-inline constexpr bool is_zero_constructible_v<MTL3::ResourceUsageEntry> = true;
-
-namespace MTL3 {
+using ResourceUsageEntry = Pair<StageResourceUsage, uint32_t>;
 
 /*! Track the cumulative usage for a resource during a render or compute pass */
 typedef HashMap<MTL::Resource *, ResourceUsageEntry> ResourceToStageUsage;
@@ -55221,14 +54984,7 @@ struct API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) ResourceTracker {
 };
 
 struct BindingCache {
-	struct BufferBinding {
-		MTL::Buffer *buffer = nullptr;
-		NS::UInteger offset = 0;
-
-		bool operator!=(const BufferBinding &p_other) const {
-			return buffer != p_other.buffer || offset != p_other.offset;
-		}
-	};
+	using BufferBinding = Pair<MTL::Buffer *, NS::UInteger>;
 
 	LocalVector<MTL::Texture *> textures;
 	LocalVector<MTL::SamplerState *> samplers;
@@ -55295,10 +55051,7 @@ public:
 		bool changed = false;
 		for (NS::UInteger i = 0; i < p_range.length; ++i) {
 			BufferBinding &binding = *buffers_ptr;
-			BufferBinding new_binding = {
-				.buffer = p_values[i],
-				.offset = p_offsets[i],
-			};
+			BufferBinding new_binding(p_values[i], p_offsets[i]);
 			if (binding != new_binding) {
 				binding = new_binding;
 				changed = true;
@@ -55312,10 +55065,7 @@ public:
 		uint32_t required = p_index + 1;
 		ensure_size(buffers, required);
 		BufferBinding &binding = buffers.ptr()[p_index];
-		BufferBinding new_binding = {
-			.buffer = p_buffer,
-			.offset = p_offset,
-		};
+		BufferBinding new_binding(p_buffer, p_offset);
 		if (binding != new_binding) {
 			binding = new_binding;
 			return true;
@@ -55882,7 +55632,14 @@ struct API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) MetalFeatures {
 	}
 };
 
-struct MetalLimits {
+class API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) MetalDeviceProperties {
+private:
+	void init_features(MTL::Device *p_device);
+	void init_limits(MTL::Device *p_device);
+	void init_os_props();
+
+public:
+	MetalFeatures features;
 	uint64_t maxImageArrayLayers;
 	uint64_t maxFramebufferHeight;
 	uint64_t maxFramebufferWidth;
@@ -55920,17 +55677,6 @@ struct MetalLimits {
 	uint32_t maxSubgroupSize; /**< The maximum number of threads in a SIMD-group. */
 	uint32_t subgroupSupportedShaderStages;
 	uint32_t subgroupSupportedOperations; /**< The subgroup operations supported by the device. */
-};
-
-class API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) MetalDeviceProperties {
-private:
-	void init_features(MTL::Device *p_device);
-	void init_limits(MTL::Device *p_device);
-	void init_os_props();
-
-public:
-	MetalFeatures features;
-	MetalLimits limits;
 
 	// maj * 10000 + min * 100 + patch
 	uint32_t os_version;
@@ -56075,12 +55821,7 @@ enum class MTLFormatType {
 
 using Extent2D = Pair<uint32_t, uint32_t>;
 
-struct ComponentMapping {
-	RDC::TextureSwizzle r = RDC::TEXTURE_SWIZZLE_IDENTITY;
-	RDC::TextureSwizzle g = RDC::TEXTURE_SWIZZLE_IDENTITY;
-	RDC::TextureSwizzle b = RDC::TEXTURE_SWIZZLE_IDENTITY;
-	RDC::TextureSwizzle a = RDC::TEXTURE_SWIZZLE_IDENTITY;
-};
+using ComponentMapping = std::array<RDC::TextureSwizzle, 4>;
 
 /** Describes the properties of a DataFormat, including the corresponding Metal pixel and vertex format. */
 struct DataFormatDesc {
@@ -56094,7 +55835,7 @@ struct DataFormatDesc {
 	Extent2D blockTexelSize;
 	uint32_t bytesPerBlock;
 	MTLFormatType formatType;
-	ComponentMapping componentMapping;
+	ComponentMapping componentMapping = { RDC::TEXTURE_SWIZZLE_IDENTITY, RDC::TEXTURE_SWIZZLE_IDENTITY, RDC::TEXTURE_SWIZZLE_IDENTITY, RDC::TEXTURE_SWIZZLE_IDENTITY };
 	const char *name;
 	bool hasReportedSubstitution;
 
@@ -56107,10 +55848,10 @@ struct DataFormatDesc {
 	inline bool vertexIsSupportedOrSubstitutable() const { return vertexIsSupported() || (mtlVertexFormatSubstitute != MTL::VertexFormatInvalid); }
 
 	bool needsSwizzle() const {
-		return (componentMapping.r != RDC::TEXTURE_SWIZZLE_IDENTITY ||
-				componentMapping.g != RDC::TEXTURE_SWIZZLE_IDENTITY ||
-				componentMapping.b != RDC::TEXTURE_SWIZZLE_IDENTITY ||
-				componentMapping.a != RDC::TEXTURE_SWIZZLE_IDENTITY);
+		return (componentMapping[0] != RDC::TEXTURE_SWIZZLE_IDENTITY ||
+				componentMapping[1] != RDC::TEXTURE_SWIZZLE_IDENTITY ||
+				componentMapping[2] != RDC::TEXTURE_SWIZZLE_IDENTITY ||
+				componentMapping[3] != RDC::TEXTURE_SWIZZLE_IDENTITY);
 	}
 };
 
@@ -57581,17 +57322,10 @@ struct MetalDeviceProfile {
 	bool use_argument_buffers = false;
 	bool simdPermute = false;
 
-	struct MinimumRequirements {
-		GPU gpu = GPU::Apple1;
-		uint32_t msl_version = 0;
-
-		bool operator>(const MinimumRequirements &p_other) const {
-			return gpu > p_other.gpu || msl_version > p_other.msl_version;
-		}
-	};
+	using MinimumRequirements = Pair<GPU, uint32_t>;
 
 	MinimumRequirements get_minimum_requirements() const {
-		return { gpu, msl_version };
+		return MinimumRequirements(gpu, msl_version);
 	}
 
 	static const MetalDeviceProfile *get_profile(Platform p_platform, GPU p_gpu, MinOsVersion p_min_os_version);
@@ -58354,12 +58088,7 @@ class API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) RenderingDeviceDriverMet
 		Error wait(uint32_t p_timeout_ms);
 	};
 
-	struct Semaphore {
-		NS::SharedPtr<MTL::Event> event;
-		uint64_t value = 0;
-		Semaphore(NS::SharedPtr<MTL::Event> p_event) :
-				event(p_event) {}
-	};
+	using Semaphore = Pair<NS::SharedPtr<MTL::Event>, uint64_t>;
 
 	Vector<MDCommandBuffer *> command_buffers;
 
@@ -58448,9 +58177,7 @@ public:
 #pragma mark - Metal-specific methods
 
 	// Platform-specific data for the Windows embedded in this driver.
-	struct WindowPlatformData {
-		CA::MetalLayer *layer;
-	};
+	using WindowPlatformData = CA::MetalLayer *;
 
 	class API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) Surface {
 	protected:
@@ -58860,11 +58587,7 @@ public:
 	OS_Unix(const OS_Unix&) = delete;
 	OS_Unix& operator=(const OS_Unix&) = delete;
 
-	struct ProcessInfo
-	{
-		mutable bool is_running = true;
-		mutable int exit_code = -1;
-	};
+	using ProcessInfo = Pair<bool, int>;
 
 private:
 	static inline HashMap<ProcessID, ProcessInfo>* process_map = nullptr;
@@ -60134,14 +59857,7 @@ class DisplayServerMacOSBase : public DisplayServerDriver {
 	constexpr static CGFloat HARDWARE_REFERENCE_LUMINANCE_NITS = 100.0f;
 
 public:
-	struct HDROutput {
-		static constexpr float AUTO_MAX_LUMINANCE = -1.0f;
-
-		bool requested = false;
-		float max_luminance = AUTO_MAX_LUMINANCE;
-
-		bool is_auto_max_luminance() const { return max_luminance < 0.0f; }
-	};
+	using HDROutput = Pair<bool, float>;
 
 protected:
 	_THREAD_SAFE_CLASS_
@@ -60455,7 +60171,7 @@ public:
 		bool extend_to_title = false;
 		bool hide_from_capture = false;
 
-		HDROutput hdr_output;
+		HDROutput hdr_output = HDROutput(false, -1.0f);
 
 		Rect2i parent_safe_rect;
 	};
@@ -61059,7 +60775,7 @@ class DisplayServerMacOSEmbedded : public DisplayServerMacOSBase {
 
 	String rendering_driver;
 
-	HDROutput hdr_output;
+	HDROutput hdr_output = HDROutput(false, -1.0f);
 
 	HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window) override;
 	const HDROutput &_get_hdr_output(DisplayServerEnums::WindowID p_window) const override;
@@ -61071,16 +60787,6 @@ class DisplayServerMacOSEmbedded : public DisplayServerMacOSBase {
 	Size2i _source_to_render_size(const Size2i &p_source_size) const;
 
 	void _mouse_apply_mode(DisplayServerEnums::MouseMode p_prev_mode, DisplayServerEnums::MouseMode p_new_mode) override;
-
-	struct Joy {
-		String name;
-		uint64_t timestamp = 0;
-
-		Joy() = default;
-		Joy(const String &p_name) :
-				name(p_name) {}
-	};
-	HashMap<int, Joy> joysticks;
 
 public:
 	static void register_embedded_driver();
@@ -67315,22 +67021,21 @@ namespace WindowsUtils
 
 #include <windows.h>
 
-class WinRTWindowData;
+struct WinRTWindowData;
 
-class WinRTUtils {
-public:
-	static bool try_show_onecore_emoji_picker();
+namespace WinRTUtils {
+bool try_show_onecore_emoji_picker();
 
-	static bool create_queue();
-	static void destroy_queue();
+bool create_queue();
+void destroy_queue();
 
-	static Vector<String> get_preferred_locales();
+Vector<String> get_preferred_locales();
 
-	static WinRTWindowData *create_wd(HWND p_window, const Callable &p_color_cb, int64_t p_window_id);
-	static bool window_has_display_info(const WinRTWindowData *p_data);
-	static void window_get_advanced_color_info(const WinRTWindowData *p_data, bool &r_hdr_supported, float &r_min_luminance, float &r_max_luminance, float &r_max_average_luminance, float &r_sdr_white_level);
-	static void destroy_wd(WinRTWindowData *p_data);
-};
+WinRTWindowData *create_wd(HWND p_window, const Callable &p_color_cb, int64_t p_window_id);
+bool window_has_display_info(const WinRTWindowData *p_data);
+void window_get_advanced_color_info(const WinRTWindowData *p_data, bool &r_hdr_supported, float &r_min_luminance, float &r_max_luminance, float &r_max_average_luminance, float &r_sdr_white_level);
+void destroy_wd(WinRTWindowData *p_data);
+} // namespace WinRTUtils
 
 #if defined(WINDOWS_ENABLED)
 #include "core/os/os.h"
@@ -67380,10 +67085,7 @@ private:
 		int gldisplay_id = 0;
 	};
 
-	struct GLDisplay {
-		// windows specific
-		HGLRC hRC;
-	};
+	using GLDisplay = HGLRC;
 
 	RBMap<DisplayServerEnums::WindowID, GLWindow> _windows;
 	LocalVector<GLDisplay> _displays;
@@ -67561,7 +67263,7 @@ typedef struct {
 
 class DropTargetWindows;
 class NativeMenuWindows;
-class WinRTWindowData;
+struct WinRTWindowData;
 
 #ifndef WDA_EXCLUDEFROMCAPTURE
 #define WDA_EXCLUDEFROMCAPTURE 0x00000011

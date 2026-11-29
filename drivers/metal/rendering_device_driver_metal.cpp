@@ -792,10 +792,10 @@ RDD::VertexFormatID RenderingDeviceDriverMetal::vertex_format_create(Span<Vertex
 	for (const VertexAttributeBindingsMap::KV &kv : p_vertex_bindings) {
 		uint32_t idx = get_metal_buffer_index_for_vertex_attribute_binding(kv.key);
 		MTL::VertexBufferLayoutDescriptor *ld = desc->layouts()->object(idx);
-		if (kv.value.stride != 0) {
-			ld->setStepFunction(kv.value.frequency == VERTEX_FREQUENCY_VERTEX ? MTL::VertexStepFunctionPerVertex : MTL::VertexStepFunctionPerInstance);
+		if (kv.value.first != 0) {
+			ld->setStepFunction(kv.value.second == VERTEX_FREQUENCY_VERTEX ? MTL::VertexStepFunctionPerVertex : MTL::VertexStepFunctionPerInstance);
 			ld->setStepRate(1);
-			ld->setStride(kv.value.stride);
+			ld->setStride(kv.value.first);
 		} else {
 			ld->setStepFunction(MTL::VertexStepFunctionConstant);
 			ld->setStepRate(0);
@@ -2556,7 +2556,7 @@ uint64_t RenderingDeviceDriverMetal::get_lazily_memory_used() {
 
 uint64_t RenderingDeviceDriverMetal::limit_get(Limit p_limit) {
 	const MetalDeviceProperties &props = (*device_properties);
-	const MetalLimits &limits = props.limits;
+	const MetalDeviceProperties &limits = props;
 	uint64_t safe_unbounded = ((uint64_t)1 << 30);
 #if defined(DEV_ENABLED)
 #define UNKNOWN(NAME) \
@@ -2871,7 +2871,7 @@ Error RenderingDeviceDriverMetal::_initialize(uint32_t p_device_index, uint32_t 
 	device_properties = memnew(MetalDeviceProperties(device));
 	pixel_formats = memnew(PixelFormats(device, device_properties->features));
 	device_profile = device_profile_from_properties(device_properties);
-	resource_cache = std::make_unique<MDResourceCache>(device, *pixel_formats, device_properties->limits.maxPerStageBufferCount);
+	resource_cache = std::make_unique<MDResourceCache>(device, *pixel_formats, device_properties->maxPerStageBufferCount);
 	shader_container_format = memnew(RenderingShaderContainerFormat(RenderingShaderContainerFormat::BACKEND_METAL, &device_profile));
 
 	_check_capabilities();
@@ -2886,7 +2886,7 @@ Error RenderingDeviceDriverMetal::_initialize(uint32_t p_device_index, uint32_t 
 
 	if (device_properties->features.layeredRendering) {
 		multiview_capabilities.is_supported = true;
-		multiview_capabilities.max_view_count = device_properties->limits.maxViewports;
+		multiview_capabilities.max_view_count = device_properties->maxViewports;
 		// NOTE: I'm not sure what the limit is as I don't see it referenced anywhere
 		multiview_capabilities.max_instance_count = UINT32_MAX;
 
@@ -3171,158 +3171,158 @@ void MetalDeviceProperties::init_limits(MTL::Device *p_device) {
 	// FST: https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
 
 	// FST: Maximum number of layers per 1D texture array, 2D texture array, or 3D texture.
-	limits.maxImageArrayLayers = 2048;
+	maxImageArrayLayers = 2048;
 	if (p_device->supportsFamily(MTL::GPUFamilyApple3)) {
 		// FST: Maximum 2D texture width and height.
-		limits.maxFramebufferWidth = 16384;
-		limits.maxFramebufferHeight = 16384;
-		limits.maxViewportDimensionX = 16384;
-		limits.maxViewportDimensionY = 16384;
+		maxFramebufferWidth = 16384;
+		maxFramebufferHeight = 16384;
+		maxViewportDimensionX = 16384;
+		maxViewportDimensionY = 16384;
 		// FST: Maximum 1D texture width.
-		limits.maxImageDimension1D = 16384;
+		maxImageDimension1D = 16384;
 		// FST: Maximum 2D texture width and height.
-		limits.maxImageDimension2D = 16384;
+		maxImageDimension2D = 16384;
 		// FST: Maximum cube map texture width and height.
-		limits.maxImageDimensionCube = 16384;
+		maxImageDimensionCube = 16384;
 	} else {
 		// FST: Maximum 2D texture width and height.
-		limits.maxFramebufferWidth = 8192;
-		limits.maxFramebufferHeight = 8192;
-		limits.maxViewportDimensionX = 8192;
-		limits.maxViewportDimensionY = 8192;
+		maxFramebufferWidth = 8192;
+		maxFramebufferHeight = 8192;
+		maxViewportDimensionX = 8192;
+		maxViewportDimensionY = 8192;
 		// FST: Maximum 1D texture width.
-		limits.maxImageDimension1D = 8192;
+		maxImageDimension1D = 8192;
 		// FST: Maximum 2D texture width and height.
-		limits.maxImageDimension2D = 8192;
+		maxImageDimension2D = 8192;
 		// FST: Maximum cube map texture width and height.
-		limits.maxImageDimensionCube = 8192;
+		maxImageDimensionCube = 8192;
 	}
 	// FST: Maximum 3D texture width, height, and depth.
-	limits.maxImageDimension3D = 2048;
+	maxImageDimension3D = 2048;
 
-	limits.maxThreadsPerThreadGroup = p_device->maxThreadsPerThreadgroup();
-	// No effective limits.
-	limits.maxComputeWorkGroupCount = { std::numeric_limits<uint32_t>::max(), std::numeric_limits<uint32_t>::max(), std::numeric_limits<uint32_t>::max() };
+	maxThreadsPerThreadGroup = p_device->maxThreadsPerThreadgroup();
+	// No effective 
+	maxComputeWorkGroupCount = { std::numeric_limits<uint32_t>::max(), std::numeric_limits<uint32_t>::max(), std::numeric_limits<uint32_t>::max() };
 	// https://github.com/KhronosGroup/MoltenVK/blob/568cc3acc0e2299931fdaecaaa1fc3ec5b4af281/MoltenVK/MoltenVK/GPUObjects/MVKDevice.h#L85
-	limits.maxBoundDescriptorSets = SPIRV_CROSS_NAMESPACE::kMaxArgumentBuffers;
+	maxBoundDescriptorSets = SPIRV_CROSS_NAMESPACE::kMaxArgumentBuffers;
 	// FST: Maximum number of color render targets per render pass descriptor.
-	limits.maxColorAttachments = 8;
+	maxColorAttachments = 8;
 
 	// Maximum number of textures the device can access, per stage, from an argument buffer.
 	if (p_device->supportsFamily(MTL::GPUFamilyApple6)) {
-		limits.maxTexturesPerArgumentBuffer = 1'000'000;
+		maxTexturesPerArgumentBuffer = 1'000'000;
 	} else if (p_device->supportsFamily(MTL::GPUFamilyApple4)) {
-		limits.maxTexturesPerArgumentBuffer = 96;
+		maxTexturesPerArgumentBuffer = 96;
 	} else {
-		limits.maxTexturesPerArgumentBuffer = 31;
+		maxTexturesPerArgumentBuffer = 31;
 	}
 
 	// Maximum number of samplers the device can access, per stage, from an argument buffer.
 	if (p_device->supportsFamily(MTL::GPUFamilyApple6)) {
-		limits.maxSamplersPerArgumentBuffer = 1024;
+		maxSamplersPerArgumentBuffer = 1024;
 	} else {
-		limits.maxSamplersPerArgumentBuffer = 16;
+		maxSamplersPerArgumentBuffer = 16;
 	}
 
 	// Maximum number of buffers the device can access, per stage, from an argument buffer.
 	if (p_device->supportsFamily(MTL::GPUFamilyApple6)) {
-		limits.maxBuffersPerArgumentBuffer = std::numeric_limits<uint64_t>::max();
+		maxBuffersPerArgumentBuffer = std::numeric_limits<uint64_t>::max();
 	} else if (p_device->supportsFamily(MTL::GPUFamilyApple4)) {
-		limits.maxBuffersPerArgumentBuffer = 96;
+		maxBuffersPerArgumentBuffer = 96;
 	} else {
-		limits.maxBuffersPerArgumentBuffer = 31;
+		maxBuffersPerArgumentBuffer = 31;
 	}
 
-	limits.minSubgroupSize = limits.maxSubgroupSize = 1;
+	minSubgroupSize = maxSubgroupSize = 1;
 	// These values were taken from MoltenVK.
 	if (features.simdPermute) {
-		limits.minSubgroupSize = 4;
-		limits.maxSubgroupSize = 32;
+		minSubgroupSize = 4;
+		maxSubgroupSize = 32;
 	} else if (features.quadPermute) {
-		limits.minSubgroupSize = limits.maxSubgroupSize = 4;
+		minSubgroupSize = maxSubgroupSize = 4;
 	}
 
-	limits.subgroupSupportedShaderStages.set_flag(RDD::ShaderStage::SHADER_STAGE_COMPUTE_BIT);
+	subgroupSupportedShaderStages.set_flag(RDD::ShaderStage::SHADER_STAGE_COMPUTE_BIT);
 	if (features.tessellationShader) {
-		limits.subgroupSupportedShaderStages.set_flag(RDD::ShaderStage::SHADER_STAGE_TESSELATION_CONTROL_BIT);
+		subgroupSupportedShaderStages.set_flag(RDD::ShaderStage::SHADER_STAGE_TESSELATION_CONTROL_BIT);
 	}
-	limits.subgroupSupportedShaderStages.set_flag(RDD::ShaderStage::SHADER_STAGE_FRAGMENT_BIT);
+	subgroupSupportedShaderStages.set_flag(RDD::ShaderStage::SHADER_STAGE_FRAGMENT_BIT);
 
-	limits.subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_BASIC_BIT);
+	subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_BASIC_BIT);
 	if (features.simdPermute || features.quadPermute) {
-		limits.subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_VOTE_BIT);
-		limits.subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_BALLOT_BIT);
-		limits.subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_SHUFFLE_BIT);
-		limits.subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_SHUFFLE_RELATIVE_BIT);
+		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_VOTE_BIT);
+		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_BALLOT_BIT);
+		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_SHUFFLE_BIT);
+		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_SHUFFLE_RELATIVE_BIT);
 	}
 
 	if (features.simdReduction) {
-		limits.subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_ARITHMETIC_BIT);
+		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_ARITHMETIC_BIT);
 	}
 
 	if (features.quadPermute) {
-		limits.subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_QUAD_BIT);
+		subgroupSupportedOperations.set_flag(RDD::SubgroupOperations::SUBGROUP_QUAD_BIT);
 	}
 
-	limits.maxBufferLength = p_device->maxBufferLength();
+	maxBufferLength = p_device->maxBufferLength();
 
 	// FST: Maximum size of vertex descriptor layout stride.
-	limits.maxVertexDescriptorLayoutStride = std::numeric_limits<uint64_t>::max();
+	maxVertexDescriptorLayoutStride = std::numeric_limits<uint64_t>::max();
 
 	// Maximum number of viewports.
 	if (p_device->supportsFamily(MTL::GPUFamilyApple5)) {
-		limits.maxViewports = 16;
+		maxViewports = 16;
 	} else {
-		limits.maxViewports = 1;
+		maxViewports = 1;
 	}
 
-	limits.maxPerStageBufferCount = 31;
-	limits.maxPerStageSamplerCount = 16;
+	maxPerStageBufferCount = 31;
+	maxPerStageSamplerCount = 16;
 	if (p_device->supportsFamily(MTL::GPUFamilyApple6)) {
-		limits.maxPerStageTextureCount = 128;
+		maxPerStageTextureCount = 128;
 	} else if (p_device->supportsFamily(MTL::GPUFamilyApple4)) {
-		limits.maxPerStageTextureCount = 96;
+		maxPerStageTextureCount = 96;
 	} else {
-		limits.maxPerStageTextureCount = 31;
+		maxPerStageTextureCount = 31;
 	}
 
-	limits.maxVertexInputAttributes = 31;
-	limits.maxVertexInputBindings = 31;
-	limits.maxVertexInputBindingStride = (2 * KIBI);
-	limits.maxShaderVaryings = 31; // Accurate on Apple4 and above. See: https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
+	maxVertexInputAttributes = 31;
+	maxVertexInputBindings = 31;
+	maxVertexInputBindingStride = (2 * KIBI);
+	maxShaderVaryings = 31; // Accurate on Apple4 and above. See: https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
 
 	if (p_device->supportsFamily(MTL::GPUFamilyApple4)) {
-		limits.maxThreadGroupMemoryAllocation = 32768;
+		maxThreadGroupMemoryAllocation = 32768;
 	} else if (p_device->supportsFamily(MTL::GPUFamilyApple3)) {
-		limits.maxThreadGroupMemoryAllocation = 16384;
+		maxThreadGroupMemoryAllocation = 16384;
 	} else {
-		limits.maxThreadGroupMemoryAllocation = 16352;
+		maxThreadGroupMemoryAllocation = 16352;
 	}
 
 #if TARGET_OS_IOS && !TARGET_OS_MACCATALYST
-	limits.minUniformBufferOffsetAlignment = 64;
+	minUniformBufferOffsetAlignment = 64;
 #endif
 
 #if TARGET_OS_OSX
 	// This is Apple Silicon specific.
-	limits.minUniformBufferOffsetAlignment = 16;
+	minUniformBufferOffsetAlignment = 16;
 #endif
 
-	limits.maxDrawIndexedIndexValue = std::numeric_limits<uint32_t>::max() - 1;
+	maxDrawIndexedIndexValue = std::numeric_limits<uint32_t>::max() - 1;
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
 	if (__builtin_available(macOS 14.0, iOS 17.0, tvOS 17.0, *)) {
-		limits.temporalScalerInputContentMinScale = MTLFX::TemporalScalerDescriptor::supportedInputContentMinScale(p_device);
-		limits.temporalScalerInputContentMaxScale = MTLFX::TemporalScalerDescriptor::supportedInputContentMaxScale(p_device);
+		temporalScalerInputContentMinScale = MTLFX::TemporalScalerDescriptor::supportedInputContentMinScale(p_device);
+		temporalScalerInputContentMaxScale = MTLFX::TemporalScalerDescriptor::supportedInputContentMaxScale(p_device);
 	} else {
 		// Defaults taken from macOS 14+
-		limits.temporalScalerInputContentMinScale = 1.0;
-		limits.temporalScalerInputContentMaxScale = 3.0;
+		temporalScalerInputContentMinScale = 1.0;
+		temporalScalerInputContentMaxScale = 3.0;
 	}
 #else
 	// Defaults taken from macOS 14+
-	limits.temporalScalerInputContentMinScale = 1.0;
-	limits.temporalScalerInputContentMaxScale = 3.0;
+	temporalScalerInputContentMinScale = 1.0;
+	temporalScalerInputContentMaxScale = 3.0;
 #endif
 }
 
@@ -5501,9 +5501,9 @@ RenderingContextDriver::SurfaceID RenderingContextDriverMetal::surface_create(co
 	const WindowPlatformData *wpd = (const WindowPlatformData *)(p_platform_data);
 	Surface *surface;
 	if (String v = OS::get_environment("GODOT_MTL_OFF_SCREEN"); v == U"1") {
-		surface = memnew(SurfaceOffscreen(wpd->layer, metal_device));
+		surface = memnew(SurfaceOffscreen(*wpd, metal_device));
 	} else {
-		surface = memnew(SurfaceLayer(wpd->layer, metal_device));
+		surface = memnew(SurfaceLayer(*wpd, metal_device));
 	}
 
 	return SurfaceID(surface);
@@ -5828,7 +5828,7 @@ MetalDeviceProfile::MinimumRequirements RenderingShaderContainerMetal::inspect_s
 	// 32-bit atomics (R32ui/R32i) require Apple6+ and MSL 3.1+.
 	// 64-bit atomics (Rg32ui/Rg32i) require Apple8+ and MSL 3.1+.
 
-	MetalDeviceProfile::MinimumRequirements reqs;
+	MetalDeviceProfile::MinimumRequirements reqs(MetalDeviceProfile::GPU::Apple1, 0);
 
 	for (const ReflectShaderStage &stage : p_shader.shader_stages) {
 		Span<uint32_t> spirv = stage.spirv();
@@ -5876,17 +5876,17 @@ MetalDeviceProfile::MinimumRequirements RenderingShaderContainerMetal::inspect_s
 			switch (binding.image.image_format) {
 				case SpvImageFormatR32ui:
 				case SpvImageFormatR32i:
-					if (reqs.gpu < MetalDeviceProfile::GPU::Apple6) {
-						reqs.gpu = MetalDeviceProfile::GPU::Apple6;
+					if (reqs.first < MetalDeviceProfile::GPU::Apple6) {
+						reqs.first = MetalDeviceProfile::GPU::Apple6;
 					}
-					reqs.msl_version = MAX(reqs.msl_version, MSL_VERSION_31);
+					reqs.second = MAX(reqs.second, MSL_VERSION_31);
 					break;
 				case SpvImageFormatRg32ui:
 				case SpvImageFormatRg32i:
-					if (reqs.gpu < MetalDeviceProfile::GPU::Apple8) {
-						reqs.gpu = MetalDeviceProfile::GPU::Apple8;
+					if (reqs.first < MetalDeviceProfile::GPU::Apple8) {
+						reqs.first = MetalDeviceProfile::GPU::Apple8;
 					}
-					reqs.msl_version = MAX(reqs.msl_version, MSL_VERSION_31);
+					reqs.second = MAX(reqs.second, MSL_VERSION_31);
 					break;
 				default:
 					break;
@@ -5913,14 +5913,14 @@ bool RenderingShaderContainerMetal::_set_code_from_spirv(const ReflectShader &p_
 		// layout. Return an empty baked shader so the runtime recompiles for the actual device.
 		MetalDeviceProfile::MinimumRequirements reqs = inspect_spirv(p_shader);
 		MetalDeviceProfile::MinimumRequirements target = device_profile->get_minimum_requirements();
-		if (reqs > target) {
+		if (reqs.first > target.first || reqs.second > target.second) {
 			uint32_t req_maj, req_min, tgt_maj, tgt_min;
-			parse_msl_version(reqs.msl_version, req_maj, req_min);
-			parse_msl_version(target.msl_version, tgt_maj, tgt_min);
+			parse_msl_version(reqs.second, req_maj, req_min);
+			parse_msl_version(target.second, tgt_maj, tgt_min);
 			WARN_PRINT(vformat("Shader '%s' requires Apple%d / MSL %d.%d but target is Apple%d / MSL %d.%d. Shader will be compiled at runtime on the device.",
 					String(shader_name.ptr()),
-					static_cast<uint32_t>(reqs.gpu) - 1000, req_maj, req_min,
-					static_cast<uint32_t>(target.gpu) - 1000, tgt_maj, tgt_min));
+					static_cast<uint32_t>(reqs.first) - 1000, req_maj, req_min,
+					static_cast<uint32_t>(target.first) - 1000, tgt_maj, tgt_min));
 			mtl_reflection_data.mark_invalid();
 			return true;
 		}
@@ -6575,7 +6575,7 @@ void RenderingDeviceDriverMetal::fence_free(FenceID p_fence) {
 
 RDD::SemaphoreID RenderingDeviceDriverMetal::semaphore_create() {
 	if (use_barriers) {
-		Semaphore *sem = memnew(Semaphore(NS::TransferPtr(device->newEvent())));
+		Semaphore *sem = memnew(Semaphore(NS::TransferPtr(device->newEvent()), 0));
 		return SemaphoreID(sem);
 	}
 	return SemaphoreID(1);
@@ -6623,7 +6623,7 @@ Error RenderingDeviceDriverMetal::_execute_and_present_barriers(CommandQueueID p
 #endif
 		for (uint32_t i = 0; i < p_wait_sem.size(); i++) {
 			Semaphore *sem = (Semaphore *)p_wait_sem[i].id;
-			cb->encodeWait(sem->event.get(), sem->value);
+			cb->encodeWait(sem->first.get(), sem->second);
 		}
 		cb->commit();
 	}
@@ -6686,8 +6686,8 @@ Error RenderingDeviceDriverMetal::_execute_and_present_barriers(CommandQueueID p
 		MTL::CommandBuffer *cb = device_queue->commandBuffer();
 		for (uint32_t i = 0; i < p_cmd_sem.size(); i++) {
 			Semaphore *sem = (Semaphore *)p_cmd_sem[i].id;
-			sem->value++;
-			cb->encodeSignalEvent(sem->event.get(), sem->value);
+			sem->second++;
+			cb->encodeSignalEvent(sem->first.get(), sem->second);
 		}
 		cb->commit();
 	}
@@ -7645,11 +7645,11 @@ void ResourceTracker::merge_from(const ::ResourceUsageMap &p_from) {
 		auto should_add_resource = [this, usage = keyval.key](MTL::Resource *res) -> bool {
 			ResourceUsageEntry *existing = _previous.getptr(res);
 			if (existing == nullptr) {
-				_previous.insert(res, usage);
+				_previous.insert(res, ResourceUsageEntry(usage, 0));
 				return true;
 			}
-			if (existing->usage != usage) {
-				existing->usage |= usage;
+			if (existing->first != usage) {
+				existing->first |= usage;
 				return true;
 			}
 			return false;
@@ -7733,14 +7733,13 @@ void ResourceTracker::encode(MTL::ComputeCommandEncoder *p_enc) {
 void ResourceTracker::reset() {
 	// Keep the keys for now, as they are likely to be used repeatedly.
 	for (KeyValue<MTL::Resource *, ResourceUsageEntry> &v : _previous) {
-		if (v.value.usage == ResourceUnused) {
-			v.value.unused++;
-			if (v.value.unused >= RESOURCE_UNUSED_CLEANUP_COUNT) {
+		if (v.value.first == ResourceUnused) {
+			v.value.second++;
+			if (v.value.second >= RESOURCE_UNUSED_CLEANUP_COUNT) {
 				_scratch.push_back(v.key);
 			}
 		} else {
-			v.value = ResourceUnused;
-			v.value.unused = 0;
+			v.value = ResourceUsageEntry(ResourceUnused, 0);
 		}
 	}
 

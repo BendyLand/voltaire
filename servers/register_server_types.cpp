@@ -2010,28 +2010,7 @@ private:
 		bool hold_previous = false;
 	};
 
-	struct TransitionKey
-	{
-		uint32_t from_clip;
-		uint32_t to_clip;
-
-		bool operator==(const TransitionKey& p_key) const
-		{
-			return from_clip == p_key.from_clip && to_clip == p_key.to_clip;
-		}
-
-		TransitionKey(uint32_t p_from_clip = 0, uint32_t p_to_clip = 0)
-		{
-			from_clip = p_from_clip;
-			to_clip = p_to_clip;
-		}
-
-		_FORCE_INLINE_ uint32_t hash() const
-		{
-			uint32_t h = hash_murmur3_one_32(from_clip);
-			return hash_murmur3_one_32(to_clip, h);
-		}
-	};
+	using TransitionKey = Pair<uint32_t, uint32_t>;
 
 	Mode mode = MODE_CLIPS;
 
@@ -2393,8 +2372,8 @@ PackedInt32Array AudioStreamInteractive::get_transition_list() const
 	PackedInt32Array ret;
 
 	for (const KeyValue<TransitionKey, Transition>& K : transition_map) {
-		ret.push_back(K.key.from_clip);
-		ret.push_back(K.key.to_clip);
+		ret.push_back(K.key.first);
+		ret.push_back(K.key.second);
 	}
 	return ret;
 }
@@ -10144,30 +10123,13 @@ struct RendererSceneOcclusionCull::HZBuffer::CameraRayThreadData
 
 namespace
 {
-struct InstanceID
-{
-	RID scenario;
-	RID instance;
-
-	static uint32_t hash(const InstanceID& p_ins)
-	{
-		uint32_t h = hash_murmur3_one_64(p_ins.scenario.get_id());
-		return hash_fmix32(hash_murmur3_one_64(p_ins.instance.get_id(), h));
-	}
-	bool operator==(const InstanceID& rhs) const
-	{
-		return instance == rhs.instance && rhs.scenario == scenario;
-	}
-
-	InstanceID() {}
-	InstanceID(RID s, RID i) : scenario(s), instance(i) {}
-};
+using InstanceID = Pair<RID, RID>;
 
 struct Occluder
 {
 	PackedVector3Array vertices;
 	PackedInt32Array indices;
-	HashSet<InstanceID, InstanceID> users;
+	HashSet<InstanceID> users;
 };
 
 struct OccluderInstance
@@ -10403,8 +10365,8 @@ void RaycastOcclusionCull::occluder_set_mesh(
 	occluder->indices = p_indices;
 
 	for (const InstanceID& E : occluder->users) {
-		RID scenario_rid = E.scenario;
-		RID instance_rid = E.instance;
+		RID scenario_rid = E.first;
+		RID instance_rid = E.second;
 		ERR_CONTINUE(!data->scenarios.has(scenario_rid));
 		Scenario& scenario = data->scenarios[scenario_rid];
 		ERR_CONTINUE(!scenario.instances.has(instance_rid));
@@ -10740,29 +10702,25 @@ static float blerp(float c00, float c10, float c01, float c11, float tx, float t
 
 struct LightmapRaycaster::EmbreeState
 {
-	struct AlphaTextureData
+	using AlphaTextureData = Pair<Vector<uint8_t>, Vector2i>;
+
+	static uint8_t sample_alpha(const AlphaTextureData& p_tex, float u, float v)
 	{
-		Vector<uint8_t> data;
-		Vector2i size;
+		float x = u * p_tex.second.x;
+		float y = v * p_tex.second.y;
+		int xi = (int)x;
+		int yi = (int)y;
 
-		uint8_t sample(float u, float v) const
-		{
-			float x = u * size.x;
-			float y = v * size.y;
-			int xi = (int)x;
-			int yi = (int)y;
+		uint8_t texels[4];
 
-			uint8_t texels[4];
-
-			for (int i = 0; i < 4; ++i) {
-				int sample_x = CLAMP(xi + i % 2, 0, size.x - 1);
-				int sample_y = CLAMP(yi + i / 2, 0, size.y - 1);
-				texels[i] = data[sample_y * size.x + sample_x];
-			}
-
-			return Math::round(blerp(texels[0], texels[1], texels[2], texels[3], x - xi, y - yi));
+		for (int i = 0; i < 4; ++i) {
+			int sample_x = CLAMP(xi + i % 2, 0, p_tex.second.x - 1);
+			int sample_y = CLAMP(yi + i / 2, 0, p_tex.second.y - 1);
+			texels[i] = p_tex.first[sample_y * p_tex.second.x + sample_x];
 		}
-	};
+
+		return Math::round(blerp(texels[0], texels[1], texels[2], texels[3], x - xi, y - yi));
+	}
 
 	RTCDevice embree_device = nullptr;
 	RTCScene embree_scene = nullptr;
@@ -10787,7 +10745,7 @@ struct LightmapRaycaster::EmbreeState
 		if (scene->alpha_textures.has(geomID)) {
 			const AlphaTextureData& alpha_texture = scene->alpha_textures[geomID];
 
-			if (alpha_texture.sample(hit->u, hit->v) < 128) {
+			if (sample_alpha(alpha_texture, hit->u, hit->v) < 128) {
 				p_args->valid[0] = 0;
 				return;
 			}
@@ -10825,9 +10783,7 @@ void LightmapRaycaster::intersect(Vector<Ray>& r_rays)
 void LightmapRaycaster::set_mesh_alpha_texture(Ref<Image> p_alpha_texture, unsigned int p_id)
 {
 	if (p_alpha_texture.is_valid() && p_alpha_texture->get_size() != Vector2i()) {
-		EmbreeState::AlphaTextureData tex;
-		tex.size = p_alpha_texture->get_size();
-		tex.data = p_alpha_texture->get_data();
+		EmbreeState::AlphaTextureData tex(p_alpha_texture->get_data(), p_alpha_texture->get_size());
 		embree_state->alpha_textures.insert(p_id, tex);
 	}
 }
@@ -19737,56 +19693,39 @@ static_assert(JoltBroadPhaseLayer::COUNT <= 8, "Maximum number of broadphase lay
 
 namespace {
 
-template <uint8_t TSize = JoltBroadPhaseLayer::COUNT>
-class JoltBroadPhaseMatrix {
-	typedef JPH::BroadPhaseLayer LayerType;
-	typedef LayerType::Type UnderlyingType;
-
-public:
-	JoltBroadPhaseMatrix() {
-		using namespace JoltBroadPhaseLayer;
-
-		allow_collision(BODY_STATIC, BODY_DYNAMIC);
-		allow_collision(BODY_STATIC, AREA_DETECTABLE);
-		allow_collision(BODY_STATIC, AREA_UNDETECTABLE);
-		allow_collision(BODY_STATIC_BIG, BODY_DYNAMIC);
-		allow_collision(BODY_STATIC_BIG, AREA_DETECTABLE);
-		allow_collision(BODY_STATIC_BIG, AREA_UNDETECTABLE);
-		allow_collision(BODY_DYNAMIC, BODY_STATIC);
-		allow_collision(BODY_DYNAMIC, BODY_STATIC_BIG);
-		allow_collision(BODY_DYNAMIC, BODY_DYNAMIC);
-		allow_collision(BODY_DYNAMIC, AREA_DETECTABLE);
-		allow_collision(BODY_DYNAMIC, AREA_UNDETECTABLE);
-		allow_collision(AREA_DETECTABLE, BODY_DYNAMIC);
-		allow_collision(AREA_DETECTABLE, BODY_STATIC);
-		allow_collision(AREA_DETECTABLE, BODY_STATIC_BIG);
-		allow_collision(AREA_DETECTABLE, AREA_DETECTABLE);
-		allow_collision(AREA_DETECTABLE, AREA_UNDETECTABLE);
-		allow_collision(AREA_UNDETECTABLE, BODY_DYNAMIC);
-		allow_collision(AREA_UNDETECTABLE, BODY_STATIC);
-		allow_collision(AREA_UNDETECTABLE, BODY_STATIC_BIG);
-		allow_collision(AREA_UNDETECTABLE, AREA_DETECTABLE);
-	}
-
-	void allow_collision(UnderlyingType p_layer1, UnderlyingType p_layer2) {
-		masks[p_layer1] |= uint8_t(1U << p_layer2);
-	}
-
-	void allow_collision(LayerType p_layer1, LayerType p_layer2) {
-		allow_collision((UnderlyingType)p_layer1, (UnderlyingType)p_layer2);
-	}
-
-	bool should_collide(UnderlyingType p_layer1, UnderlyingType p_layer2) const {
-		return (masks[p_layer1] & uint8_t(1U << p_layer2)) != 0;
-	}
-
-	bool should_collide(LayerType p_layer1, LayerType p_layer2) const {
-		return should_collide((UnderlyingType)p_layer1, (UnderlyingType)p_layer2);
-	}
-
-private:
-	uint8_t masks[TSize] = {};
-};
+inline bool jolt_broad_phase_should_collide(JPH::BroadPhaseLayer p_layer1, JPH::BroadPhaseLayer p_layer2) {
+	using namespace JoltBroadPhaseLayer;
+	const auto l1 = (JPH::BroadPhaseLayer::Type)p_layer1;
+	const auto l2 = (JPH::BroadPhaseLayer::Type)p_layer2;
+	static const std::array<uint8_t, COUNT> masks = []() {
+		std::array<uint8_t, COUNT> m = {};
+		auto allow = [&](JPH::BroadPhaseLayer a, JPH::BroadPhaseLayer b) {
+			m[(JPH::BroadPhaseLayer::Type)a] |= uint8_t(1U << (JPH::BroadPhaseLayer::Type)b);
+		};
+		allow(BODY_STATIC, BODY_DYNAMIC);
+		allow(BODY_STATIC, AREA_DETECTABLE);
+		allow(BODY_STATIC, AREA_UNDETECTABLE);
+		allow(BODY_STATIC_BIG, BODY_DYNAMIC);
+		allow(BODY_STATIC_BIG, AREA_DETECTABLE);
+		allow(BODY_STATIC_BIG, AREA_UNDETECTABLE);
+		allow(BODY_DYNAMIC, BODY_STATIC);
+		allow(BODY_DYNAMIC, BODY_STATIC_BIG);
+		allow(BODY_DYNAMIC, BODY_DYNAMIC);
+		allow(BODY_DYNAMIC, AREA_DETECTABLE);
+		allow(BODY_DYNAMIC, AREA_UNDETECTABLE);
+		allow(AREA_DETECTABLE, BODY_DYNAMIC);
+		allow(AREA_DETECTABLE, BODY_STATIC);
+		allow(AREA_DETECTABLE, BODY_STATIC_BIG);
+		allow(AREA_DETECTABLE, AREA_DETECTABLE);
+		allow(AREA_DETECTABLE, AREA_UNDETECTABLE);
+		allow(AREA_UNDETECTABLE, BODY_DYNAMIC);
+		allow(AREA_UNDETECTABLE, BODY_STATIC);
+		allow(AREA_UNDETECTABLE, BODY_STATIC_BIG);
+		allow(AREA_UNDETECTABLE, AREA_DETECTABLE);
+		return m;
+	}();
+	return (masks[l1] & uint8_t(1U << l2)) != 0;
+}
 
 constexpr JPH::ObjectLayer encode_layers(JPH::BroadPhaseLayer p_broad_phase_layer, JPH::ObjectLayer p_object_layer) {
 	const uint16_t upper_bits = uint16_t((uint8_t)p_broad_phase_layer << 13U);
@@ -19867,13 +19806,11 @@ bool JoltLayers::ShouldCollide(JPH::ObjectLayer p_encoded_layer1, JPH::ObjectLay
 }
 
 bool JoltLayers::ShouldCollide(JPH::ObjectLayer p_encoded_layer1, JPH::BroadPhaseLayer p_broad_phase_layer2) const {
-	static const JoltBroadPhaseMatrix matrix;
-
 	JPH::BroadPhaseLayer broad_phase_layer1 = JoltBroadPhaseLayer::BODY_STATIC;
 	JPH::ObjectLayer object_layer1 = 0;
 	decode_layers(p_encoded_layer1, broad_phase_layer1, object_layer1);
 
-	return matrix.should_collide(broad_phase_layer1, p_broad_phase_layer2);
+	return jolt_broad_phase_should_collide(broad_phase_layer1, p_broad_phase_layer2);
 }
 
 JPH::ObjectLayer JoltLayers::_allocate_object_layer(uint64_t p_collision) {

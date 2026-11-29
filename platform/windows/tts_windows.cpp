@@ -276,9 +276,7 @@ using namespace winrt::Windows::UI::ViewManagement::Core;
 
 DispatcherQueueController controller{ nullptr };
 
-class WinRTWindowData {
-	friend class WinRTUtils;
-
+struct WinRTWindowData {
 	int64_t id = 0;
 	bool has_disp_info = false;
 	DisplayInformation disp_info{ nullptr };

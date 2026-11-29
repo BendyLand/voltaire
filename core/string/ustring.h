@@ -3003,14 +3003,6 @@ struct NaturalNoCaseComparator
 	}
 };
 
-struct FileNoCaseComparator
-{
-	bool operator()(const String& p_a, const String& p_b) const
-	{
-		return p_a.filenocasecmp_to(p_b) < 0;
-	}
-};
-
 /* end of namespace */
 
 // Tool translate (TTR and variants) for the editor UI,

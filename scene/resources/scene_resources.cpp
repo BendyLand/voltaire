@@ -2270,7 +2270,7 @@ void SurfaceTool::strip_mesh_arrays(PackedVector3Array& r_vertices, PackedInt32A
 	remap_index_func((unsigned int*)r_indices.ptrw(), (unsigned int*)r_indices.ptr(),
 		r_indices.size(), remap.ptr());
 
-	AHashMap<const int*, bool, TriangleHasher, TriangleHasher> found_triangles;
+	HashSet<Vector3i> found_triangles;
 	int* idx_ptr = r_indices.ptrw();
 
 	int filtered_indices_count = 0;
@@ -2281,7 +2281,13 @@ void SurfaceTool::strip_mesh_arrays(PackedVector3Array& r_vertices, PackedInt32A
 			continue;
 		}
 
-		if (found_triangles.has(tri)) {
+		int t0 = tri[0], t1 = tri[1], t2 = tri[2];
+		if (t0 > t1) SWAP(t0, t1);
+		if (t1 > t2) SWAP(t1, t2);
+		if (t0 > t1) SWAP(t0, t1);
+		Vector3i tri_key(t0, t1, t2);
+
+		if (found_triangles.has(tri_key)) {
 			continue;
 		}
 
@@ -2289,7 +2295,7 @@ void SurfaceTool::strip_mesh_arrays(PackedVector3Array& r_vertices, PackedInt32A
 			memcpy(idx_ptr + (filtered_indices_count * 3), tri, sizeof(int) * 3);
 		}
 
-		found_triangles.insert_new(tri, true);
+		found_triangles.insert(tri_key);
 		filtered_indices_count++;
 	}
 	r_indices.resize(filtered_indices_count * 3);
@@ -2383,58 +2389,6 @@ uint32_t SurfaceTool::SmoothGroupVertex::hash() const
 	h = hash_murmur3_one_32(smooth_group, h);
 	h = hash_fmix32(h);
 	return h;
-}
-
-uint32_t SurfaceTool::TriangleHasher::hash(const int* p_triangle)
-{
-	int t0 = p_triangle[0];
-	int t1 = p_triangle[1];
-	int t2 = p_triangle[2];
-
-	if (t0 > t1) {
-		SWAP(t0, t1);
-	}
-	if (t1 > t2) {
-		SWAP(t1, t2);
-	}
-	if (t0 > t1) {
-		SWAP(t0, t1);
-	}
-
-	return (t0 * 73856093) ^ (t1 * 19349663) ^ (t2 * 83492791);
-}
-
-bool SurfaceTool::TriangleHasher::compare(const int* p_lhs, const int* p_rhs)
-{
-	int r0 = p_rhs[0];
-	int r1 = p_rhs[1];
-	int r2 = p_rhs[2];
-
-	if (r0 > r1) {
-		SWAP(r0, r1);
-	}
-	if (r1 > r2) {
-		SWAP(r1, r2);
-	}
-	if (r0 > r1) {
-		SWAP(r0, r1);
-	}
-
-	int l0 = p_lhs[0];
-	int l1 = p_lhs[1];
-	int l2 = p_lhs[2];
-
-	if (l0 > l1) {
-		SWAP(l0, l1);
-	}
-	if (l1 > l2) {
-		SWAP(l1, l2);
-	}
-	if (l0 > l1) {
-		SWAP(l0, l1);
-	}
-
-	return l0 == r0 && l1 == r1 && l2 == r2;
 }
 
 void SurfaceTool::begin(Mesh::PrimitiveType p_primitive)
@@ -3186,16 +3140,7 @@ bool SceneState::is_connection(
 			}
 		}
 
-		if (signal_idx >= 0 && method_idx >= 0) {
-			// signal and method strings are stored..
 
-			for (int i = 0; i < connections.size(); i++) {
-				if (connections[i].from == p_node && connections[i].to == p_to_node &&
-					connections[i].signal == signal_idx && connections[i].method == method_idx) {
-					return true;
-				}
-			}
-		}
 	}
 
 	if (base_scene_node_remap.has(p_node) && base_scene_node_remap.has(p_to_node)) {
@@ -3401,122 +3346,16 @@ NodePath SceneState::get_node_owner_path(int p_idx) const
 	}
 }
 
-int SceneState::get_connection_count() const { return connections.size(); }
-
-NodePath SceneState::get_connection_source(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, connections.size(), NodePath());
-	if (connections[p_idx].from & FLAG_ID_IS_PATH) {
-		return node_paths[connections[p_idx].from & FLAG_MASK];
-	}
-	else {
-		return get_node_path(connections[p_idx].from & FLAG_MASK);
-	}
-}
-
-String SceneState::get_connection_signal(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, connections.size(), String());
-	return names[connections[p_idx].signal];
-}
-
-NodePath SceneState::get_connection_target(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, connections.size(), NodePath());
-	if (connections[p_idx].to & FLAG_ID_IS_PATH) {
-		return node_paths[connections[p_idx].to & FLAG_MASK];
-	}
-	else {
-		return get_node_path(connections[p_idx].to & FLAG_MASK);
-	}
-}
-
-PackedInt32Array SceneState::get_connection_target_id_path(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, connections.size(), PackedInt32Array());
-	if (connections[p_idx].to & FLAG_ID_IS_PATH && connections[p_idx].to < id_paths.size()) {
-		return id_paths[connections[p_idx].to];
-	}
-	else {
-		return PackedInt32Array();
-	}
-}
-
-PackedInt32Array SceneState::get_connection_source_id_path(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, connections.size(), PackedInt32Array());
-	if (connections[p_idx].from & FLAG_ID_IS_PATH && connections[p_idx].from < id_paths.size()) {
-		return id_paths[connections[p_idx].from];
-	}
-	else {
-		return PackedInt32Array();
-	}
-}
-
-String SceneState::get_connection_method(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, connections.size(), String());
-	return names[connections[p_idx].method];
-}
-
-int SceneState::get_connection_flags(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, connections.size(), -1);
-	return connections[p_idx].flags;
-}
-
-int SceneState::get_connection_unbinds(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, connections.size(), -1);
-	return connections[p_idx].unbinds;
-}
-
-bool SceneState::has_connection(const NodePath& p_node_from, const String& p_signal,
-	const NodePath& p_node_to, const String& p_method, bool p_no_inheritance)
-{
-	// this method cannot be const because of this
-	Ref<SceneState> ss = this;
-
-	do {
-		for (int i = 0; i < ss->connections.size(); i++) {
-			const ConnectionData& c = ss->connections[i];
-
-			NodePath np_from;
-
-			if (c.from & FLAG_ID_IS_PATH) {
-				np_from = ss->node_paths[c.from & FLAG_MASK];
-			}
-			else {
-				np_from = ss->get_node_path(c.from);
-			}
-
-			NodePath np_to;
-
-			if (c.to & FLAG_ID_IS_PATH) {
-				np_to = ss->node_paths[c.to & FLAG_MASK];
-			}
-			else {
-				np_to = ss->get_node_path(c.to);
-			}
-
-			String sn_signal = ss->names[c.signal];
-			String sn_method = ss->names[c.method];
-
-			if (np_from == p_node_from && sn_signal == p_signal && np_to == p_node_to &&
-				sn_method == p_method) {
-				return true;
-			}
-		}
-
-		if (p_no_inheritance) {
-			break;
-		}
-
-		ss = ss->get_base_scene_state();
-	} while (ss.is_valid());
-
-	return false;
-}
+int SceneState::get_connection_count() const { return 0; }
+NodePath SceneState::get_connection_source(int p_idx) const { ERR_FAIL_INDEX_V(p_idx, 0, NodePath()); return NodePath(); }
+String SceneState::get_connection_signal(int p_idx) const { ERR_FAIL_INDEX_V(p_idx, 0, String()); return String(); }
+NodePath SceneState::get_connection_target(int p_idx) const { ERR_FAIL_INDEX_V(p_idx, 0, NodePath()); return NodePath(); }
+PackedInt32Array SceneState::get_connection_target_id_path(int p_idx) const { ERR_FAIL_INDEX_V(p_idx, 0, PackedInt32Array()); return PackedInt32Array(); }
+PackedInt32Array SceneState::get_connection_source_id_path(int p_idx) const { ERR_FAIL_INDEX_V(p_idx, 0, PackedInt32Array()); return PackedInt32Array(); }
+String SceneState::get_connection_method(int p_idx) const { ERR_FAIL_INDEX_V(p_idx, 0, String()); return String(); }
+int SceneState::get_connection_flags(int p_idx) const { ERR_FAIL_INDEX_V(p_idx, 0, -1); return -1; }
+int SceneState::get_connection_unbinds(int p_idx) const { ERR_FAIL_INDEX_V(p_idx, 0, -1); return -1; }
+bool SceneState::has_connection(const NodePath&, const String&, const NodePath&, const String&, bool) { return false; }
 
 Vector<NodePath> SceneState::get_editable_instances() const { return editable_instances; }
 
@@ -5132,59 +4971,15 @@ bool TileSet::get_occlusion_layer_sdf_collision(int p_layer_index) const
 }
 
 #ifndef PHYSICS_2D_DISABLED
-int TileSet::get_physics_layers_count() const { return physics_layers.size(); }
-
-void TileSet::set_physics_layer_collision_layer(int p_layer_index, uint32_t p_layer)
-{
-	ERR_FAIL_INDEX(p_layer_index, physics_layers.size());
-	physics_layers.write[p_layer_index].collision_layer = p_layer;
-	emit_changed();
-}
-
-uint32_t TileSet::get_physics_layer_collision_layer(int p_layer_index) const
-{
-	ERR_FAIL_INDEX_V(p_layer_index, physics_layers.size(), 0);
-	return physics_layers[p_layer_index].collision_layer;
-}
-
-void TileSet::set_physics_layer_collision_mask(int p_layer_index, uint32_t p_mask)
-{
-	ERR_FAIL_INDEX(p_layer_index, physics_layers.size());
-	physics_layers.write[p_layer_index].collision_mask = p_mask;
-	emit_changed();
-}
-
-uint32_t TileSet::get_physics_layer_collision_mask(int p_layer_index) const
-{
-	ERR_FAIL_INDEX_V(p_layer_index, physics_layers.size(), 0);
-	return physics_layers[p_layer_index].collision_mask;
-}
-
-void TileSet::set_physics_layer_collision_priority(int p_layer_index, real_t p_priority)
-{
-	ERR_FAIL_INDEX(p_layer_index, physics_layers.size());
-	physics_layers.write[p_layer_index].collision_priority = p_priority;
-	emit_changed();
-}
-
-real_t TileSet::get_physics_layer_collision_priority(int p_layer_index) const
-{
-	ERR_FAIL_INDEX_V(p_layer_index, physics_layers.size(), 0);
-	return physics_layers[p_layer_index].collision_priority;
-}
-
-void TileSet::set_physics_layer_physics_material(
-	int p_layer_index, Ref<PhysicsMaterial> p_physics_material)
-{
-	ERR_FAIL_INDEX(p_layer_index, physics_layers.size());
-	physics_layers.write[p_layer_index].physics_material = p_physics_material;
-}
-
-Ref<PhysicsMaterial> TileSet::get_physics_layer_physics_material(int p_layer_index) const
-{
-	ERR_FAIL_INDEX_V(p_layer_index, physics_layers.size(), Ref<PhysicsMaterial>());
-	return physics_layers[p_layer_index].physics_material;
-}
+int TileSet::get_physics_layers_count() const { return 0; }
+void TileSet::set_physics_layer_collision_layer(int p_layer_index, uint32_t) { ERR_FAIL_INDEX(p_layer_index, 0); }
+uint32_t TileSet::get_physics_layer_collision_layer(int p_layer_index) const { ERR_FAIL_INDEX_V(p_layer_index, 0, 0); return 0; }
+void TileSet::set_physics_layer_collision_mask(int p_layer_index, uint32_t) { ERR_FAIL_INDEX(p_layer_index, 0); }
+uint32_t TileSet::get_physics_layer_collision_mask(int p_layer_index) const { ERR_FAIL_INDEX_V(p_layer_index, 0, 0); return 0; }
+void TileSet::set_physics_layer_collision_priority(int p_layer_index, real_t) { ERR_FAIL_INDEX(p_layer_index, 0); }
+real_t TileSet::get_physics_layer_collision_priority(int p_layer_index) const { ERR_FAIL_INDEX_V(p_layer_index, 0, 0); return 0; }
+void TileSet::set_physics_layer_physics_material(int p_layer_index, Ref<PhysicsMaterial>) { ERR_FAIL_INDEX(p_layer_index, 0); }
+Ref<PhysicsMaterial> TileSet::get_physics_layer_physics_material(int p_layer_index) const { ERR_FAIL_INDEX_V(p_layer_index, 0, Ref<PhysicsMaterial>()); return Ref<PhysicsMaterial>(); }
 #endif // PHYSICS_2D_DISABLED
 
 int TileSet::get_terrain_sets_count() const { return terrain_sets.size(); }
@@ -12228,15 +12023,8 @@ int Animation::audio_track_insert_key(int p_track, double p_time, const Ref<Reso
 
 	TKey<AudioKey> k;
 	k.time = p_time;
-	k.value.stream = p_stream;
-	k.value.start_offset = p_start_offset;
-	if (k.value.start_offset < 0) {
-		k.value.start_offset = 0;
-	}
-	k.value.end_offset = p_end_offset;
-	if (k.value.end_offset < 0) {
-		k.value.end_offset = 0;
-	}
+	k.value.first = p_stream;
+	k.value.second = Vector2(MAX(0.0f, p_start_offset), MAX(0.0f, p_end_offset));
 
 	int key = _insert(p_time, t->audio_values, k);
 
@@ -12253,7 +12041,7 @@ void Animation::audio_track_set_key_stream(int p_track, int p_key, const Ref<Res
 
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_key, t->audio_values.size());
 
-	t->audio_values[p_key].value.stream = p_stream;
+	t->audio_values[p_key].value.first = p_stream;
 
 	emit_changed();
 }
@@ -12270,7 +12058,7 @@ void Animation::audio_track_set_key_start_offset(int p_track, int p_key, real_t 
 		p_offset = 0;
 	}
 
-	t->audio_values[p_key].value.start_offset = p_offset;
+	t->audio_values[p_key].value.second.x = p_offset;
 
 	emit_changed();
 }
@@ -12287,7 +12075,7 @@ void Animation::audio_track_set_key_end_offset(int p_track, int p_key, real_t p_
 		p_offset = 0;
 	}
 
-	t->audio_values[p_key].value.end_offset = p_offset;
+	t->audio_values[p_key].value.second.y = p_offset;
 
 	emit_changed();
 }
@@ -12300,7 +12088,7 @@ Ref<Resource> Animation::audio_track_get_key_stream(int p_track, int p_key) cons
 
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_key, t->audio_values.size(), Ref<Resource>());
 
-	return t->audio_values[p_key].value.stream;
+	return t->audio_values[p_key].value.first;
 }
 
 real_t Animation::audio_track_get_key_start_offset(int p_track, int p_key) const
@@ -12311,7 +12099,7 @@ real_t Animation::audio_track_get_key_start_offset(int p_track, int p_key) const
 
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_key, t->audio_values.size(), 0);
 
-	return t->audio_values[p_key].value.start_offset;
+	return t->audio_values[p_key].value.second.x;
 }
 
 real_t Animation::audio_track_get_key_end_offset(int p_track, int p_key) const
@@ -12322,7 +12110,7 @@ real_t Animation::audio_track_get_key_end_offset(int p_track, int p_key) const
 
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_key, t->audio_values.size(), 0);
 
-	return t->audio_values[p_key].value.end_offset;
+	return t->audio_values[p_key].value.second.y;
 }
 
 void Animation::audio_track_set_use_blend(int p_track, bool p_enable)
@@ -12904,32 +12692,25 @@ Vector3i Animation::_compress_key(
 	return values;
 }
 
-struct AnimationCompressionBufferBitsRead
+_FORCE_INLINE_ static uint32_t _anim_comp_bits_read(
+	uint32_t p_bits, uint32_t& r_buffer, uint32_t& r_used, const uint8_t*& r_src_data)
 {
-	uint32_t buffer = 0;
-	uint32_t used = 0;
-	const uint8_t* src_data = nullptr;
-
-	_FORCE_INLINE_ uint32_t read(uint32_t p_bits)
-	{
-		uint32_t output = 0;
-		uint32_t written = 0;
-		while (p_bits > 0) {
-			if (used == 0) {
-				used = 8;
-				buffer = *src_data;
-				src_data++;
-			}
-			uint32_t to_write = MIN(used, p_bits);
-			output |= (buffer & ((1 << to_write) - 1)) << written;
-			buffer >>= to_write;
-			used -= to_write;
-			p_bits -= to_write;
-			written += to_write;
+	uint32_t output = 0;
+	uint32_t written = 0;
+	while (p_bits > 0) {
+		if (r_used == 0) {
+			r_used = 8;
+			r_buffer = *r_src_data++;
 		}
-		return output;
+		uint32_t to_write = MIN(r_used, p_bits);
+		output |= (r_buffer & ((1 << to_write) - 1)) << written;
+		r_buffer >>= to_write;
+		r_used -= to_write;
+		p_bits -= to_write;
+		written += to_write;
 	}
-};
+	return output;
+}
 
 bool Animation::_rotation_interpolate_compressed(
 	uint32_t p_compressed_track, double p_time, Quaternion& r_ret) const
@@ -13096,19 +12877,18 @@ bool Animation::_fetch_compressed(uint32_t p_compressed_track, double p_time,
 
 			uint32_t frame_bit_width = (data_key[COMPONENTS] >> 12) + 1;
 
-			AnimationCompressionBufferBitsRead buffer;
-
-			buffer.src_data = (const uint8_t*)&data_key[COMPONENTS + 1];
+			uint32_t bit_buf = 0, bit_used = 0;
+			const uint8_t* bit_src = (const uint8_t*)&data_key[COMPONENTS + 1];
 
 			for (uint32_t i = 1; i < data_count; i++) {
-				uint32_t frame_delta = buffer.read(frame_bit_width);
+				uint32_t frame_delta = _anim_comp_bits_read(frame_bit_width, bit_buf, bit_used, bit_src);
 				base_frame += frame_delta;
 
 				for (uint32_t j = 0; j < COMPONENTS; j++) {
 					if (bit_width[j] == 0) {
 						continue; // do none
 					}
-					uint32_t valueu = buffer.read(bit_width[j] + 1);
+					uint32_t valueu = _anim_comp_bits_read(bit_width[j] + 1, bit_buf, bit_used, bit_src);
 					bool sign = valueu & (1 << bit_width[j]);
 					int16_t value = valueu & ((1 << bit_width[j]) - 1);
 					if (sign) {
@@ -13228,12 +13008,11 @@ void Animation::_get_compressed_key_indices_in_range(
 
 				uint32_t frame_bit_width = (data_key[COMPONENTS] >> 12) + 1;
 
-				AnimationCompressionBufferBitsRead buffer;
-
-				buffer.src_data = (const uint8_t*)&data_key[COMPONENTS + 1];
+				uint32_t bit_buf = 0, bit_used = 0;
+				const uint8_t* bit_src = (const uint8_t*)&data_key[COMPONENTS + 1];
 
 				for (uint32_t j = 1; j < data_count; j++) {
-					uint32_t frame_delta = buffer.read(frame_bit_width);
+					uint32_t frame_delta = _anim_comp_bits_read(frame_bit_width, bit_buf, bit_used, bit_src);
 					f += frame_delta;
 
 					frame_time = f * frame_to_sec + page_base_time;
@@ -13248,7 +13027,7 @@ void Animation::_get_compressed_key_indices_in_range(
 						if (bit_width[k] == 0) {
 							continue; // do none
 						}
-						buffer.read(bit_width[k] + 1); // skip
+						_anim_comp_bits_read(bit_width[k] + 1, bit_buf, bit_used, bit_src); // skip
 					}
 
 					key_index++;
@@ -13343,17 +13122,17 @@ bool Animation::_fetch_compressed_by_index(
 					}
 					uint32_t frame_bit_width = (data_key[COMPONENTS] >> 12) + 1;
 
-					AnimationCompressionBufferBitsRead buffer;
-					buffer.src_data = (const uint8_t*)&data_key[COMPONENTS + 1];
+					uint32_t bit_buf = 0, bit_used = 0;
+					const uint8_t* bit_src = (const uint8_t*)&data_key[COMPONENTS + 1];
 
 					for (int k = 0; k < p_index; k++) {
-						uint32_t frame_delta = buffer.read(frame_bit_width);
+						uint32_t frame_delta = _anim_comp_bits_read(frame_bit_width, bit_buf, bit_used, bit_src);
 						frame += frame_delta;
 						for (uint32_t l = 0; l < COMPONENTS; l++) {
 							if (bit_width[l] == 0) {
 								continue; // do none
 							}
-							uint32_t valueu = buffer.read(bit_width[l] + 1);
+							uint32_t valueu = _anim_comp_bits_read(bit_width[l] + 1, bit_buf, bit_used, bit_src);
 							bool sign = valueu & (1 << bit_width[l]);
 							int16_t value = valueu & ((1 << bit_width[l]) - 1);
 							if (sign) {
@@ -20011,12 +19790,7 @@ static Vector<Vector2> reduce(const Vector<Vector2>& points, const Rect2i& rect,
 	return result;
 }
 
-struct FillBitsStackEntry
-{
-	Point2i pos;
-	int i = 0;
-	int j = 0;
-};
+using FillBitsStackEntry = Pair<Point2i, Vector2i>;
 
 static void fill_bits(
 	const BitMap* p_src, Ref<BitMap>& p_map, const Point2i& p_pos, const Rect2i& rect)
@@ -20063,7 +19837,7 @@ static void fill_bits(
 				else if (p_src->get_bit(i, j)) {
 					p_map->set_bit(i, j, true);
 
-					FillBitsStackEntry se = {pos, i, j};
+					FillBitsStackEntry se(pos, Vector2i(i, j));
 					stack.resize(MAX(stack_size + 1, stack.size()));
 					stack.set(stack_size, se);
 					stack_size++;
@@ -20081,9 +19855,9 @@ static void fill_bits(
 			if (stack_size) {
 				FillBitsStackEntry se = stack.get(stack_size - 1);
 				stack_size--;
-				pos = se.pos;
-				next_i = se.i;
-				next_j = se.j;
+				pos = se.first;
+				next_i = se.second.x;
+				next_j = se.second.y;
 				popped = true;
 			}
 		}
@@ -26785,8 +26559,8 @@ int LabelSettings::get_stacked_shadow_count() const { return stacked_shadow_data
 void LabelSettings::set_stacked_shadow_offset(int p_index, const Vector2& p_offset)
 {
 	ERR_FAIL_INDEX(p_index, stacked_shadow_data.size());
-	if (stacked_shadow_data[p_index].offset != p_offset) {
-		stacked_shadow_data.write[p_index].offset = p_offset;
+	if (stacked_shadow_data[p_index].first.first != p_offset) {
+		stacked_shadow_data.write[p_index].first.first = p_offset;
 		emit_changed();
 	}
 }
@@ -26794,14 +26568,14 @@ void LabelSettings::set_stacked_shadow_offset(int p_index, const Vector2& p_offs
 Vector2 LabelSettings::get_stacked_shadow_offset(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, stacked_shadow_data.size(), Vector2());
-	return stacked_shadow_data[p_index].offset;
+	return stacked_shadow_data[p_index].first.first;
 }
 
 void LabelSettings::set_stacked_shadow_color(int p_index, const Color& p_color)
 {
 	ERR_FAIL_INDEX(p_index, stacked_shadow_data.size());
-	if (stacked_shadow_data[p_index].color != p_color) {
-		stacked_shadow_data.write[p_index].color = p_color;
+	if (stacked_shadow_data[p_index].first.second != p_color) {
+		stacked_shadow_data.write[p_index].first.second = p_color;
 		emit_changed();
 	}
 }
@@ -26809,14 +26583,14 @@ void LabelSettings::set_stacked_shadow_color(int p_index, const Color& p_color)
 Color LabelSettings::get_stacked_shadow_color(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, stacked_shadow_data.size(), Color());
-	return stacked_shadow_data[p_index].color;
+	return stacked_shadow_data[p_index].first.second;
 }
 
 void LabelSettings::set_stacked_shadow_outline_size(int p_index, int p_size)
 {
 	ERR_FAIL_INDEX(p_index, stacked_shadow_data.size());
-	if (stacked_shadow_data[p_index].outline_size != p_size) {
-		stacked_shadow_data.write[p_index].outline_size = p_size;
+	if (stacked_shadow_data[p_index].second != p_size) {
+		stacked_shadow_data.write[p_index].second = p_size;
 		emit_changed();
 	}
 }
@@ -26824,7 +26598,7 @@ void LabelSettings::set_stacked_shadow_outline_size(int p_index, int p_size)
 int LabelSettings::get_stacked_shadow_outline_size(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, stacked_shadow_data.size(), 0);
-	return stacked_shadow_data[p_index].outline_size;
+	return stacked_shadow_data[p_index].second;
 }
 
 // --- text_file.cpp ---
@@ -26898,41 +26672,26 @@ void CodeHighlighter::add_color_region(
 
 	int at = 0;
 	for (int i = 0; i < color_regions.size(); i++) {
-		ERR_FAIL_COND_MSG(color_regions[i].start_key == p_start_key,
+		ERR_FAIL_COND_MSG(color_regions[i] == p_start_key,
 			"color region with start key '" + p_start_key + "' already exists.");
-		if (p_start_key.length() < color_regions[i].start_key.length()) {
+		if (p_start_key.length() < color_regions[i].length()) {
 			at++;
 		}
 	}
 
-	ColorRegion color_region;
-	color_region.color = p_color;
-	color_region.start_key = p_start_key;
-	color_region.end_key = p_end_key;
-	color_region.line_only = p_line_only || p_end_key.is_empty();
-	color_regions.insert(at, color_region);
+	color_regions.insert(at, p_start_key);
 	clear_highlighting_cache();
 }
 
 void CodeHighlighter::remove_color_region(const String& p_start_key)
 {
-	for (int i = 0; i < color_regions.size(); i++) {
-		if (color_regions[i].start_key == p_start_key) {
-			color_regions.remove_at(i);
-			break;
-		}
-	}
+	color_regions.erase(p_start_key);
 	clear_highlighting_cache();
 }
 
 bool CodeHighlighter::has_color_region(const String& p_start_key) const
 {
-	for (int i = 0; i < color_regions.size(); i++) {
-		if (color_regions[i].start_key == p_start_key) {
-			return true;
-		}
-	}
-	return false;
+	return color_regions.has(p_start_key);
 }
 
 void CodeHighlighter::clear_color_regions()

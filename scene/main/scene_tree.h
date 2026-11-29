@@ -1368,19 +1368,6 @@ class SceneState : public RefCounted
 
 	Vector<NodeData> nodes;
 
-	struct ConnectionData
-	{
-		int from = 0;
-		int to = 0;
-		int signal = 0;
-		int method = 0;
-		int flags = 0;
-		int unbinds = 0;
-		Vector<int> binds;
-	};
-
-	Vector<ConnectionData> connections;
-
 	String path;
 
 	uint64_t last_modified_time = 0;
@@ -1588,20 +1575,12 @@ private:
 
 	Ref<FileAccess> f;
 
-	struct ExtResource
-	{
-		Ref<ResourceLoader::LoadToken> load_token;
-		String path;
-		String type;
-	};
-
 	bool is_scene = false;
 	int format_version;
 	String res_type;
 
 	bool ignore_resource_parsing = false;
 
-	HashMap<String, ExtResource> ext_resources;
 	HashMap<String, Ref<Resource>> int_resources;
 
 	int resources_total = 0;
@@ -1879,14 +1858,7 @@ public:
 #endif // TOOLS_ENABLED
 	};
 
-	struct AudioKey
-	{
-		Ref<Resource> stream;
-		real_t start_offset = 0.0; // Offset from start.
-		real_t end_offset = 0.0;   // Offset from end, if 0 then full length or infinite.
-
-		AudioKey() = default;
-	};
+	using AudioKey = Pair<Ref<Resource>, Vector2>;
 
 	struct Track
 	{
@@ -2457,12 +2429,7 @@ public:
 	/* ---- Data ---- */
 	using AnimationLibraryData = Pair<String, Ref<AnimationLibrary>>;
 
-	struct AnimationData
-	{
-		Ref<Animation> animation;
-		String animation_library;
-		uint64_t last_update = 0;
-	};
+	using AnimationData = Pair<Ref<Animation>, String>;
 
 	struct PlaybackInfo
 	{
@@ -3709,28 +3676,9 @@ private:
 	bool playback_started = false;
 	LocalVector<Blend> playback_blend;
 
-	struct BlendKey
-	{
-		String from;
-		String to;
+	using BlendKey = Pair<String, String>;
 
-		static uint32_t hash(const BlendKey& p_key)
-		{
-			return hash_one_uint64((uint64_t(p_key.from.hash()) << 32) | uint32_t(p_key.to.hash()));
-		}
-
-		bool operator==(const BlendKey& bk) const { return from == bk.from && to == bk.to; }
-
-		bool operator<(const BlendKey& bk) const
-		{
-			if (from == bk.from) {
-				return to < bk.to;
-			}
-			return from < bk.from;
-		}
-	};
-
-	HashMap<BlendKey, double, BlendKey> blend_times;
+	HashMap<BlendKey, double> blend_times;
 
 	List<String> playback_queue;
 	bool end_reached = false;
@@ -7128,28 +7076,14 @@ public:
 	};
 
 private:
-	struct DrawEdge
+	using DrawEdge = Pair<Vector3, Vector3>;
+	static DrawEdge make_draw_edge(Vector3 a, Vector3 b)
 	{
-		Vector3 a;
-		Vector3 b;
-
-		static uint32_t hash(const DrawEdge& p_edge)
-		{
-			uint32_t h = hash_murmur3_one_32(HashMapHasherDefault::hash(p_edge.a));
-			return hash_murmur3_one_32(HashMapHasherDefault::hash(p_edge.b), h);
+		if (a < b) {
+			SWAP(a, b);
 		}
-
-		bool operator==(const DrawEdge& p_edge) const { return (a == p_edge.a && b == p_edge.b); }
-
-		DrawEdge(const Vector3& p_a = Vector3(), const Vector3& p_b = Vector3())
-		{
-			a = p_a;
-			b = p_b;
-			if (a < b) {
-				SWAP(a, b);
-			}
-		}
-	};
+		return DrawEdge(a, b);
+	}
 
 	ShapeType shape_type = SHAPE_BOX;
 	RID shape;
@@ -7880,12 +7814,6 @@ private:
 			vertex = p_vertex.vertex;
 			smooth_group = p_vertex.smooth_group;
 		}
-	};
-
-	struct TriangleHasher
-	{
-		static _FORCE_INLINE_ uint32_t hash(const int* p_triangle);
-		static _FORCE_INLINE_ bool compare(const int* p_lhs, const int* p_rhs);
 	};
 
 	bool begun = false;
@@ -10107,32 +10035,6 @@ class GodotBody2D final : public GodotCollisionObject2D
 
 	List<Pair<GodotConstraint2D*, int>> constraint_list;
 
-	struct AreaCMP
-	{
-		GodotArea2D* area = nullptr;
-		int refCount = 0;
-
-		_FORCE_INLINE_ bool operator==(const AreaCMP& p_cmp) const
-		{
-			return area->get_self() == p_cmp.area->get_self();
-		}
-
-		_FORCE_INLINE_ bool operator<(const AreaCMP& p_cmp) const
-		{
-			return area->get_priority() < p_cmp.area->get_priority();
-		}
-
-		_FORCE_INLINE_ AreaCMP() {}
-
-		_FORCE_INLINE_ AreaCMP(GodotArea2D* p_area)
-		{
-			area = p_area;
-			refCount = 1;
-		}
-	};
-
-	Vector<AreaCMP> areas;
-
 	struct Contact
 	{
 		Vector2 local_pos;
@@ -10165,28 +10067,6 @@ public:
 		const Vector2& p_impulse);
 
 	PhysicsDirectBodyState2D* get_direct_state();
-
-	_FORCE_INLINE_ void add_area(GodotArea2D* p_area)
-	{
-		int index = areas.find(AreaCMP(p_area));
-		if (index > -1) {
-			areas.write[index].refCount += 1;
-		}
-		else {
-			areas.ordered_insert(AreaCMP(p_area));
-		}
-	}
-
-	_FORCE_INLINE_ void remove_area(GodotArea2D* p_area)
-	{
-		int index = areas.find(AreaCMP(p_area));
-		if (index > -1) {
-			areas.write[index].refCount -= 1;
-			if (areas[index].refCount < 1) {
-				areas.remove_at(index);
-			}
-		}
-	}
 
 	_FORCE_INLINE_ void set_max_contacts_reported(int p_size)
 	{
@@ -11034,18 +10914,7 @@ struct BVHHandle {
 
 // helper class to make iterative versions of recursive functions
 
-template <typename T>
-class BVH_DummyTestFunction {
-public:
-	static bool user_collision_check(T *p_a, T *p_b) {
-		return true;
-	}
-	static bool user_cull_check(T *p_a, T *p_b) {
-		return true;
-	}
-};
-
-template <typename T, int NUM_TREES, int MAX_CHILDREN, int MAX_ITEMS, typename USER_PAIR_TEST_FUNCTION = BVH_DummyTestFunction<T>, typename USER_CULL_TEST_FUNCTION = BVH_DummyTestFunction<T>, bool USE_PAIRS = false, typename BOUNDS = AABB, typename POINT = Vector3>
+template <typename T, int NUM_TREES, int MAX_CHILDREN, int MAX_ITEMS, bool USE_PAIRS = false, typename BOUNDS = AABB, typename POINT = Vector3>
 class BVH_Tree {
 	friend class BVH;
 
@@ -11188,7 +11057,7 @@ private:
 	void node_remove_item(uint32_t p_ref_id, uint32_t p_tree_id, BVHABB_CLASS *r_old_aabb = nullptr) {
 		// get the reference
 		ItemRef &ref = _refs[p_ref_id];
-		uint32_t owner_node_id = ref.tnode_id;
+		uint32_t owner_node_id = ref.first;
 
 		// debug draw special
 		// This may not be needed
@@ -11203,7 +11072,7 @@ private:
 
 		// if the aabb is not determining the corner size, then there is no need to refit!
 		// (optimization, as merging AABBs takes a lot of time)
-		const BVHABB_CLASS &old_aabb = leaf.get_aabb(ref.item_id);
+		const BVHABB_CLASS &old_aabb = leaf.get_aabb(ref.second);
 
 		// shrink a little to prevent using corner aabbs
 		// in order to miss the corners first we shrink by node_expansion
@@ -11224,15 +11093,15 @@ private:
 			*r_old_aabb = old_aabb;
 		}
 
-		leaf.remove_item_unordered(ref.item_id);
+		leaf.remove_item_unordered(ref.second);
 
 		if (leaf.num_items) {
 			// the swapped item has to have its reference changed to, to point to the new item id
-			uint32_t swapped_ref_id = leaf.get_item_ref_id(ref.item_id);
+			uint32_t swapped_ref_id = leaf.get_item_ref_id(ref.second);
 
 			ItemRef &swapped_ref = _refs[swapped_ref_id];
 
-			swapped_ref.item_id = ref.item_id;
+			swapped_ref.second = ref.second;
 
 			// only have to refit if it is an edge item
 			// This is a VERY EXPENSIVE STEP
@@ -11259,15 +11128,15 @@ private:
 			// else if no parent, it is the root node. Do not delete
 		}
 
-		ref.tnode_id = BVHCommon::INVALID;
-		ref.item_id = BVHCommon::INVALID; // unset
+		ref.first = BVHCommon::INVALID;
+		ref.second = BVHCommon::INVALID; // unset
 	}
 
 	// returns true if needs refit of PARENT tree only, the node itself AABB is calculated
 	// within this routine
 	bool _node_add_item(uint32_t p_node_id, uint32_t p_ref_id, const BVHABB_CLASS &p_aabb) {
 		ItemRef &ref = _refs[p_ref_id];
-		ref.tnode_id = p_node_id;
+		ref.first = p_node_id;
 
 		TNode &node = _nodes[p_node_id];
 		BVH_ASSERT(node.is_leaf());
@@ -11295,14 +11164,14 @@ private:
 			node.aabb = expanded;
 		}
 
-		ref.item_id = leaf.request_item();
-		BVH_ASSERT(ref.item_id != BVHCommon::INVALID);
+		ref.second = leaf.request_item();
+		BVH_ASSERT(ref.second != BVHCommon::INVALID);
 
 		// set the aabb of the new item
-		leaf.get_aabb(ref.item_id) = p_aabb;
+		leaf.get_aabb(ref.second) = p_aabb;
 
 		// back reference on the item back to the item reference
-		leaf.get_item_ref_id(ref.item_id) = p_ref_id;
+		leaf.get_item_ref_id(ref.second) = p_ref_id;
 
 		return needs_refit;
 	}
@@ -11336,10 +11205,10 @@ private:
 
 #include <climits> // INT_MAX
 
-#define BVHTREE_CLASS BVH_Tree<T, NUM_TREES, 2, MAX_ITEMS, USER_PAIR_TEST_FUNCTION, USER_CULL_TEST_FUNCTION, USE_PAIRS, BOUNDS, POINT>
-#define BVH_LOCKED_FUNCTION BVHLockedFunction _lock_guard(&_mutex, BVH_THREAD_SAFE &&_thread_safe);
+#define BVHTREE_CLASS BVH_Tree<T, NUM_TREES, 2, MAX_ITEMS, USE_PAIRS, BOUNDS, POINT>
+#define BVH_LOCKED_FUNCTION THREADING_NAMESPACE::unique_lock<Mutex> _lock_guard(_mutex, THREADING_NAMESPACE::defer_lock); if (BVH_THREAD_SAFE && _thread_safe) { _lock_guard.lock(); }
 
-template <typename T, int NUM_TREES = 1, bool USE_PAIRS = false, int MAX_ITEMS = 32, typename USER_PAIR_TEST_FUNCTION = BVH_DummyTestFunction<T>, typename USER_CULL_TEST_FUNCTION = BVH_DummyTestFunction<T>, typename BOUNDS = AABB, typename POINT = Vector3, bool BVH_THREAD_SAFE = true>
+template <typename T, int NUM_TREES = 1, bool USE_PAIRS = false, int MAX_ITEMS = 32, typename BOUNDS = AABB, typename POINT = Vector3, bool BVH_THREAD_SAFE = true>
 class BVH_Manager {
 public:
 	// note we are using uint32_t instead of BVHHandle, losing type safety, but this
@@ -11837,7 +11706,7 @@ private:
 
 			// Checking tree_ids and tree_collision_masks
 			if (exa.are_item_trees_compatible(exb)) {
-				bool pair_allowed = USER_PAIR_TEST_FUNCTION::user_pair_check(exa.userdata, exb.userdata);
+				bool pair_allowed = exa.userdata->interacts_with(exb.userdata);
 
 				// the masks must still be compatible to pair
 				// i.e. if there is a hit between the two and they intersect, then they should stay paired
@@ -11880,7 +11749,7 @@ private:
 		const typename BVHTREE_CLASS::ItemExtra &exb = _get_extra(p_hb);
 
 		// user collision callback
-		if (!USER_PAIR_TEST_FUNCTION::user_pair_check(exa.userdata, exb.userdata)) {
+		if (!exa.userdata->interacts_with(exb.userdata)) {
 			return;
 		}
 
@@ -12052,29 +11921,6 @@ private:
 	LocalVector<BVHHandle> changed_items;
 	uint32_t _tick = 1; // Start from 1 so items with 0 indicate never updated.
 
-	class BVHLockedFunction {
-	public:
-		BVHLockedFunction(Mutex *p_mutex, bool p_thread_safe) {
-			// will be compiled out if not set in template
-			if (p_thread_safe) {
-				_mutex = p_mutex;
-				_mutex->lock();
-
-			} else {
-				_mutex = nullptr;
-			}
-		}
-		~BVHLockedFunction() {
-			// will be compiled out if not set in template
-			if (_mutex) {
-				_mutex->unlock();
-			}
-		}
-
-	private:
-		Mutex *_mutex = nullptr;
-	};
-
 	Mutex _mutex;
 
 	// local toggle for turning on and off thread safety in project settings
@@ -12099,19 +11945,6 @@ public:
 	typedef void (*UnpairCallback)(GodotCollisionObject2D* A, int p_subindex_A, GodotCollisionObject2D* B, int p_subindex_B, void* p_data, void* p_userdata);
 
 private:
-	template <typename T>
-	struct UserTestFunction
-	{
-		static bool user_pair_check(const T* p_a, const T* p_b)
-		{
-			return p_a->interacts_with(p_b);
-		}
-		static bool user_cull_check(const T* p_a, const T* p_b)
-		{
-			return true;
-		}
-	};
-
 	enum Tree
 	{
 		TREE_STATIC = 0,
@@ -12124,7 +11957,7 @@ private:
 		TREE_FLAG_DYNAMIC = 1 << TREE_DYNAMIC,
 	};
 
-	BVH_Manager<GodotCollisionObject2D, 2, true, 128, UserTestFunction<GodotCollisionObject2D>, UserTestFunction<GodotCollisionObject2D>, Rect2, Vector2> bvh;
+	BVH_Manager<GodotCollisionObject2D, 2, true, 128, Rect2, Vector2> bvh;
 
 	static void* _pair_callback(void*, uint32_t, GodotCollisionObject2D*, int, uint32_t, GodotCollisionObject2D*, int);
 	static void _unpair_callback(void*, uint32_t, GodotCollisionObject2D*, int, uint32_t, GodotCollisionObject2D*, int, void*);
@@ -15862,19 +15695,6 @@ private:
 	Ref<ArrayMesh> tile_lines_mesh;
 	Ref<ArrayMesh> tile_filled_mesh;
 	mutable bool tile_meshes_dirty = true;
-
-#ifndef PHYSICS_2D_DISABLED
-	// Physics
-	struct PhysicsLayer
-	{
-		uint32_t collision_layer = 1;
-		uint32_t collision_mask = 1;
-		real_t collision_priority = 1.0;
-		Ref<PhysicsMaterial> physics_material;
-	};
-
-	Vector<PhysicsLayer> physics_layers;
-#endif // PHYSICS_2D_DISABLED
 
 	// Terrains
 	using Terrain = Pair<String, Color>;
@@ -20631,46 +20451,6 @@ private:
 	mutable Ref<TriangleMesh> triangle_mesh;
 	RID mesh;
 
-	struct SurfaceData
-	{
-		PackedVector3Array mesh_vertices;
-		PackedVector3Array mesh_normals;
-		PackedFloat32Array mesh_tangents;
-		PackedColorArray mesh_colors;
-		PackedVector2Array mesh_uvs;
-		PackedInt32Array indices;
-		int offset = 0;
-		float z_shift = 0.0;
-		RID material;
-	};
-
-	struct SurfaceKey
-	{
-		uint64_t texture_id;
-		int32_t priority;
-		int32_t outline_size;
-
-		bool operator==(const SurfaceKey& p_b) const
-		{
-			return (texture_id == p_b.texture_id) && (priority == p_b.priority) &&
-				   (outline_size == p_b.outline_size);
-		}
-
-		SurfaceKey(uint64_t p_texture_id, int p_priority, int p_outline_size)
-		{
-			texture_id = p_texture_id;
-			priority = p_priority;
-			outline_size = p_outline_size;
-		}
-
-		_FORCE_INLINE_ uint32_t hash() const
-		{
-			return hash_murmur3_buffer(this, sizeof(SurfaceKey));
-		}
-	};
-
-	HashMap<SurfaceKey, SurfaceData> surfaces;
-
 	HorizontalAlignment horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER;
 	VerticalAlignment vertical_alignment = VERTICAL_ALIGNMENT_CENTER;
 	String text;
@@ -23118,11 +22898,7 @@ struct CollisionState3D {
 		Transform3D xform;
 		Node *owner_node = nullptr;
 
-		struct ShapeBase {
-			RID debug_shape;
-			Ref<Shape3D> shape;
-			int index = 0;
-		};
+		using ShapeBase = Pair<RID, Pair<Ref<Shape3D>, int>>;
 
 		Vector<ShapeBase> shapes;
 		bool disabled = false;
@@ -23237,12 +23013,7 @@ class PhysicalBoneSimulator3D;
 class VehicleWheel3D : public Node3D {
 	friend class PhysicsBody3D;
 
-	struct WheelXform {
-		Vector3 up;
-		Vector3 right;
-		Vector3 origin;
-		real_t steering = 0.0f;
-	};
+	using WheelXform = Pair<Pair<Vector3, Vector3>, Pair<Vector3, real_t>>;
 
 	real_t fti_curr_rotation = 0.0f;
 	real_t fti_curr_rotation_delta = 0.0f;
@@ -23849,18 +23620,7 @@ class PhysicsBody3D;
 class PhysicalBoneSimulator3D : public SkeletonModifier3D {
 	bool simulating = false;
 
-	struct SimulatedBone {
-		int parent = -1;
-		Vector<int> child_bones;
-		Transform3D global_pose;
-		PhysicsBody3D *physical_bone = nullptr;
-		PhysicsBody3D *cache_parent_physical_bone = nullptr;
-	};
 
-	LocalVector<SimulatedBone> bones;
-
-	PhysicsBody3D *_get_physical_bone_parent(int p_bone);
-	void _reset_physical_bones_state();
 
 protected:
 	virtual void _set_active(bool p_active) override;
@@ -25830,8 +25590,9 @@ public:
 class Button;
 class ButtonGroup;
 
-struct ButtonBehavior
+class Button : public Control
 {
+public:
 	enum ActionMode
 	{
 		ACTION_MODE_BUTTON_PRESS,
@@ -25846,51 +25607,6 @@ struct ButtonBehavior
 		DRAW_DISABLED,
 		DRAW_HOVER_PRESSED,
 	};
-
-	uint32_t button_mask = 0;
-	int click_margin = 0;
-	int touch_index = -1;
-	ActionMode action_mode = ACTION_MODE_BUTTON_RELEASE;
-
-	bool toggle_mode = false;
-	bool shortcut_in_tooltip = true;
-	bool was_mouse_pressed = false;
-	bool keep_pressed_outside = false;
-	bool shortcut_feedback = true;
-	bool in_shortcut_feedback = false;
-
-	bool pressed = false;
-	bool hovering = false;
-	bool press_attempt = false;
-	bool pressing_inside = false;
-	bool pressed_down_with_focus = false;
-	bool disabled = false;
-
-	Ref<Shortcut> shortcut;
-	Ref<ButtonGroup> button_group;
-
-	bool is_disabled() const { return disabled; }
-	bool is_pressing() const { return press_attempt; }
-	bool is_pressed() const { return toggle_mode ? pressed : press_attempt; }
-	bool is_hovered() const { return hovering; }
-
-	DrawMode get_draw_mode() const;
-};
-
-class Button : public Control
-{
-public:
-	using ActionMode = ButtonBehavior::ActionMode;
-	using DrawMode = ButtonBehavior::DrawMode;
-
-	static constexpr ActionMode ACTION_MODE_BUTTON_PRESS = ButtonBehavior::ACTION_MODE_BUTTON_PRESS;
-	static constexpr ActionMode ACTION_MODE_BUTTON_RELEASE = ButtonBehavior::ACTION_MODE_BUTTON_RELEASE;
-
-	static constexpr DrawMode DRAW_NORMAL = ButtonBehavior::DRAW_NORMAL;
-	static constexpr DrawMode DRAW_PRESSED = ButtonBehavior::DRAW_PRESSED;
-	static constexpr DrawMode DRAW_HOVER = ButtonBehavior::DRAW_HOVER;
-	static constexpr DrawMode DRAW_DISABLED = ButtonBehavior::DRAW_DISABLED;
-	static constexpr DrawMode DRAW_HOVER_PRESSED = ButtonBehavior::DRAW_HOVER_PRESSED;
 
 	enum Style
 	{
@@ -25920,7 +25636,27 @@ public:
 		STRETCH_KEEP_ASPECT_COVERED,
 	};
 
-	ButtonBehavior behavior;
+	uint32_t button_mask = 0;
+	int click_margin = 0;
+	int touch_index = -1;
+	ActionMode action_mode = ACTION_MODE_BUTTON_RELEASE;
+
+	bool toggle_mode = false;
+	bool shortcut_in_tooltip = true;
+	bool was_mouse_pressed = false;
+	bool keep_pressed_outside = false;
+	bool shortcut_feedback = true;
+	bool in_shortcut_feedback = false;
+
+	bool button_pressed = false;
+	bool hovering = false;
+	bool press_attempt = false;
+	bool pressing_inside = false;
+	bool pressed_down_with_focus = false;
+	bool disabled = false;
+
+	Ref<Shortcut> shortcut;
+	Ref<ButtonGroup> button_group;
 	Ref<Texture2D> tex_normal;
 	Ref<Texture2D> tex_pressed;
 	Ref<Texture2D> tex_hover;
@@ -26046,39 +25782,39 @@ public:
 	Style get_style() const { return style; }
 	void set_style(Style p_style);
 
-	DrawMode get_draw_mode() const { return behavior.get_draw_mode(); }
-	bool is_pressed() const { return behavior.is_pressed(); }
-	bool is_pressing() const { return behavior.is_pressing(); }
-	bool is_hovered() const { return behavior.is_hovered(); }
-	bool is_disabled() const { return behavior.is_disabled(); }
-	bool is_radio() const { return behavior.button_group.is_valid(); }
+	DrawMode get_draw_mode() const;
+	bool is_pressed() const { return toggle_mode ? button_pressed : press_attempt; }
+	bool is_pressing() const { return press_attempt; }
+	bool is_hovered() const { return hovering; }
+	bool is_disabled() const { return disabled; }
+	bool is_radio() const { return button_group.is_valid(); }
 
 	void set_pressed(bool p_pressed);
 	void set_pressed_no_signal(bool p_pressed);
 	void set_toggle_mode(bool p_on);
-	bool is_toggle_mode() const { return behavior.toggle_mode; }
+	bool is_toggle_mode() const { return toggle_mode; }
 	void set_disabled(bool p_disabled);
 
 	void set_shortcut_in_tooltip(bool p_on);
-	bool is_shortcut_in_tooltip_enabled() const { return behavior.shortcut_in_tooltip; }
+	bool is_shortcut_in_tooltip_enabled() const { return shortcut_in_tooltip; }
 
-	void set_action_mode(ActionMode p_mode) { behavior.action_mode = p_mode; }
-	ActionMode get_action_mode() const { return behavior.action_mode; }
+	void set_action_mode(ActionMode p_mode) { action_mode = p_mode; }
+	ActionMode get_action_mode() const { return action_mode; }
 
-	void set_keep_pressed_outside(bool p_on) { behavior.keep_pressed_outside = p_on; }
-	bool is_keep_pressed_outside() const { return behavior.keep_pressed_outside; }
+	void set_keep_pressed_outside(bool p_on) { keep_pressed_outside = p_on; }
+	bool is_keep_pressed_outside() const { return keep_pressed_outside; }
 
-	void set_shortcut_feedback(bool p_enable) { behavior.shortcut_feedback = p_enable; }
-	bool is_shortcut_feedback() const { return behavior.shortcut_feedback; }
+	void set_shortcut_feedback(bool p_enable) { shortcut_feedback = p_enable; }
+	bool is_shortcut_feedback() const { return shortcut_feedback; }
 
-	void set_button_mask(uint32_t p_mask) { behavior.button_mask = p_mask; }
-	uint32_t get_button_mask() const { return behavior.button_mask; }
+	void set_button_mask(uint32_t p_mask) { button_mask = p_mask; }
+	uint32_t get_button_mask() const { return button_mask; }
 
 	void set_shortcut(const Ref<Shortcut>& p_shortcut);
-	Ref<Shortcut> get_shortcut() const { return behavior.shortcut; }
+	Ref<Shortcut> get_shortcut() const { return shortcut; }
 
 	void set_button_group(const Ref<ButtonGroup>& p_group);
-	Ref<ButtonGroup> get_button_group() const { return behavior.button_group; }
+	Ref<ButtonGroup> get_button_group() const { return button_group; }
 
 	virtual void pressed();
 	virtual void toggled(bool p_pressed);
@@ -28643,12 +28379,7 @@ class LabelSettings : public Resource
 public:
 	using StackedOutlineData = Pair<int32_t, Color>;
 
-	struct StackedShadowData
-	{
-		Vector2 offset = Vector2(1, 1);
-		Color color;
-		int32_t outline_size = 0;
-	};
+	using StackedShadowData = Pair<Pair<Vector2, Color>, int32_t>;
 
 private:
 	real_t line_spacing = 3;
@@ -31369,17 +31100,6 @@ class EditorFileSystemDirectory
 		Vector<String> deps;
 		bool verified = false; // used for checking changes
 
-		// This is for script resources only.
-		struct ScriptClassInfo
-		{
-			String name;
-			String extends;
-			String icon_path;
-			bool is_abstract = false;
-			bool is_tool = false;
-		};
-
-		ScriptClassInfo class_info;
 	};
 
 	Vector<FileInfo*> files;
@@ -31422,26 +31142,6 @@ class EditorFileSystem : public Node
 {
 	_THREAD_SAFE_CLASS_
 
-	struct ItemAction
-	{
-		enum Action
-		{
-			ACTION_NONE,
-			ACTION_DIR_ADD,
-			ACTION_DIR_REMOVE,
-			ACTION_FILE_ADD,
-			ACTION_FILE_REMOVE,
-			ACTION_FILE_TEST_REIMPORT,
-			ACTION_FILE_RELOAD
-		};
-
-		Action action = ACTION_NONE;
-		EditorFileSystemDirectory* dir = nullptr;
-		String file;
-		EditorFileSystemDirectory* new_dir = nullptr;
-		EditorFileSystemDirectory::FileInfo* new_file = nullptr;
-	};
-
 	struct ScannedDirectory
 	{
 		String name;
@@ -31480,25 +31180,6 @@ class EditorFileSystem : public Node
 
 	EditorFileSystemDirectory* filesystem = nullptr;
 
-	using ScriptClassInfo = EditorFileSystemDirectory::FileInfo::ScriptClassInfo;
-
-	/* Used for reading the filesystem cache file */
-	struct FileCache
-	{
-		String type;
-		String resource_script_class;
-		ResourceUID::ID uid = ResourceUID::INVALID_ID;
-		uint64_t modification_time = 0;
-		uint64_t import_modification_time = 0;
-		String import_md5;
-		Vector<String> import_dest_paths;
-		Vector<String> deps;
-		bool import_valid = false;
-		String import_group_file;
-		ScriptClassInfo class_info;
-	};
-
-	HashMap<String, FileCache> file_cache;
 	HashSet<String> dep_update_list;
 
 
@@ -31522,7 +31203,6 @@ class EditorFileSystem : public Node
 	SafeFlag scanning_changes_done;
 
 	List<String> sources_changed;
-	List<ItemAction> scan_actions;
 
 	bool _is_test_for_reimport_needed(const String& p_path, uint64_t p_last_modification_time,
 		uint64_t p_modification_time, uint64_t p_last_import_modification_time,
@@ -32570,12 +32250,7 @@ private:
 	bool sel_double_click = false;
 	bool sel_drag_attempt = false;
 
-	struct TextOperation
-	{
-		int caret_column = 0;
-		float scroll_offset = 0.0;
-		String text;
-	};
+	using TextOperation = Pair<Pair<int, float>, String>;
 
 	List<TextOperation> undo_stack;
 	List<TextOperation>::Element* undo_stack_pos = nullptr;
@@ -33054,17 +32729,9 @@ class TextEdit;
 class CodeHighlighter : public Resource
 {
 private:
-	struct ColorRegion
-	{
-		Color color;
-		String start_key;
-		String end_key;
-		bool line_only = false;
-	};
-
 	TextEdit* text_edit = nullptr;
 
-	Vector<ColorRegion> color_regions;
+	Vector<String> color_regions;
 	HashMap<int, int> color_region_cache;
 
 	Color font_color;
@@ -35355,16 +35022,7 @@ private:
 	void _find_button_at_pos(
 		const Point2& p_pos, TreeItem*& r_item, int& r_column, int& r_index, int& r_section) const;
 
-	struct FindColumnButtonResult
-	{
-		int column_index = -1;
-		int button_index = -1;
-		int column_width = -1;
-		int column_offset = -1;
-		int pos_x = -1;
-	};
-
-	FindColumnButtonResult _find_column_and_button_at_pos(
+	int _find_column_and_button_at_pos(
 		int p_x, const TreeItem* p_item, int p_x_ofs, int p_x_limit) const;
 
 	float drag_speed = 0.0;
@@ -35577,7 +35235,6 @@ class Material;
 
 class EditorSceneFormatImporter final : public RefCounted
 {
-	List<ResourceImporter::ImportOption>* current_option_list = nullptr;
 	bool is_fbx = false;
 
 public:
@@ -35595,8 +35252,6 @@ public:
 	explicit EditorSceneFormatImporter(bool p_is_fbx = false) : is_fbx(p_is_fbx) {}
 
 	void get_extensions(List<String>* r_extensions) const;
-	void get_import_options(
-		const String& p_path, List<ResourceImporter::ImportOption>* r_options);
 };
 
 class EditorScenePostImportPlugin : public RefCounted
@@ -35613,18 +35268,6 @@ public:
 		INTERNAL_IMPORT_CATEGORY_SKELETON_3D_NODE,
 		INTERNAL_IMPORT_CATEGORY_MAX
 	};
-
-private:
-	List<ResourceImporter::ImportOption>* current_option_list = nullptr;
-
-protected:
-
-public:
-	virtual void get_internal_import_options(
-		InternalImportCategory p_category, List<ResourceImporter::ImportOption>* r_options);
-
-	virtual void get_import_options(
-		const String& p_path, List<ResourceImporter::ImportOption>* r_options);
 };
 
 class ResourceImporterScene : public ResourceImporter
@@ -35762,11 +35405,7 @@ public:
 		INTERNAL_IMPORT_CATEGORY_MAX = EditorScenePostImportPlugin::INTERNAL_IMPORT_CATEGORY_MAX
 	};
 
-	void get_internal_import_options(
-		InternalImportCategory p_category, List<ImportOption>* r_options) const;
 
-	virtual void get_import_options(
-		const String& p_path, List<ImportOption>* r_options, int p_preset = 0) const override;
 
 	// Import scenes *after* everything else (such as textures).
 	virtual int get_import_order() const override { return ResourceImporter::IMPORT_ORDER_SCENE; }
@@ -36164,8 +35803,7 @@ public:
 	virtual int get_preset_count() const override;
 	virtual String get_preset_name(int p_idx) const override;
 
-	virtual void get_import_options(
-		const String& p_path, List<ImportOption>* r_options, int p_preset = 0) const override;
+
 	virtual String get_option_group_file() const override;
 
 	virtual bool can_import_threaded() const override { return true; }
