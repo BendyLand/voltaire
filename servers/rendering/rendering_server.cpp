@@ -9652,10 +9652,10 @@ void RendererCompositorStorage::compositor_set_compositor_effects(
 	Compositor* compositor = compositor_owner.get_or_null(p_compositor);
 	ERR_FAIL_NULL(compositor);
 
-	compositor->compositor_effects.clear();
+	compositor->clear();
 	for (const RID& effect : p_effects) {
 		if (is_compositor_effect(effect)) {
-			compositor->compositor_effects.push_back(effect);
+			compositor->push_back(effect);
 		}
 	}
 }
@@ -9669,7 +9669,7 @@ Vector<RID> RendererCompositorStorage::compositor_get_compositor_effects(
 	if (p_enabled_only || p_callback_type != RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_ANY) {
 		Vector<RID> effects;
 
-		for (RID rid : compositor->compositor_effects) {
+		for (RID rid : *compositor) {
 			if ((!p_enabled_only || compositor_effect_get_enabled(rid)) &&
 				(p_callback_type == RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_ANY ||
 					compositor_effect_get_callback_type(rid) == p_callback_type)) {
@@ -9680,7 +9680,7 @@ Vector<RID> RendererCompositorStorage::compositor_get_compositor_effects(
 		return effects;
 	}
 	else {
-		return compositor->compositor_effects;
+		return *compositor;
 	}
 }
 
@@ -14940,7 +14940,7 @@ bool RenderingLightCuller::add_light_camera_planes_directional(LightCullPlanes &
 	uint32_t lookup = 0;
 	r_cull_planes.num_cull_planes = 0;
 
-	const Plane *const cull_frustum_planes = p_cull_frustum.frustum_planes;
+	const Plane *const cull_frustum_planes = p_cull_frustum.first;
 
 	// Directional light, we will use dot against the light direction to determine back facing planes.
 	for (int n = 0; n < 6; n++) {
@@ -14980,7 +14980,7 @@ bool RenderingLightCuller::add_light_camera_planes_directional(LightCullPlanes &
 	int n_edges = data.LUT_entry_sizes[lookup] - 1;
 #endif
 
-	const Vector3 *const frustum_points = p_cull_frustum.frustum_points;
+	const Vector3 *const frustum_points = p_cull_frustum.second;
 
 	for (int e = 0; e < n_edges; e++) {
 		int i0 = entry[e];
@@ -15031,7 +15031,7 @@ bool RenderingLightCuller::_add_light_camera_planes(LightCullPlanes &r_cull_plan
 		return true;
 	}
 
-	const Plane *const cull_frustum_planes = p_cull_frustum.frustum_planes;
+	const Plane *const cull_frustum_planes = p_cull_frustum.first;
 
 	switch (p_light_source.type) {
 		case LightSource::ST_SPOTLIGHT:
@@ -15162,7 +15162,7 @@ bool RenderingLightCuller::_add_light_camera_planes(LightCullPlanes &r_cull_plan
 	uint8_t *entry = &data.LUT_entries[lookup][0];
 	int n_edges = data.LUT_entry_sizes[lookup] - 1;
 
-	const Vector3 *const frustum_points = p_cull_frustum.frustum_points;
+	const Vector3 *const frustum_points = p_cull_frustum.second;
 
 	const Vector3 &pt2 = p_light_source.pos;
 
@@ -31485,10 +31485,8 @@ Error RenderingDevice::_buffer_update(
 		region.dst_offset = submit_from + p_offset;
 		region.size = block_write_amount;
 
-		RDG::RecordedBufferCopy buffer_copy;
-		buffer_copy.source =
-			data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].driver_id;
-		buffer_copy.region = region;
+		RDG::RecordedBufferCopy buffer_copy(
+			data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].driver_id, region);
 		command_buffer_copies_vector.push_back(buffer_copy);
 
 		data->upload_staging_buffers.blocks.write[data->upload_staging_buffers.current]
@@ -32697,15 +32695,15 @@ void RenderingDevice::_texture_copy_shared(
 				get_data_vector.push_back(get_data_region);
 
 				RDG::RecordedBufferToTextureCopy update_copy;
-				update_copy.from_buffer = shared_buffer;
-				update_copy.region.buffer_offset = get_data_region.buffer_offset;
-				update_copy.region.row_pitch = get_data_region.row_pitch;
-				update_copy.region.texture_subresource.aspect = RDD ::TEXTURE_ASPECT_COLOR;
-				update_copy.region.texture_subresource.layer = texture_subresource.layer;
-				update_copy.region.texture_subresource.mipmap = texture_subresource.mipmap;
-				update_copy.region.texture_region_size.x = get_data_region.texture_region_size.x;
-				update_copy.region.texture_region_size.y = get_data_region.texture_region_size.y;
-				update_copy.region.texture_region_size.z = get_data_region.texture_region_size.z;
+				update_copy.first = shared_buffer;
+				update_copy.second.buffer_offset = get_data_region.buffer_offset;
+				update_copy.second.row_pitch = get_data_region.row_pitch;
+				update_copy.second.texture_subresource.aspect = RDD ::TEXTURE_ASPECT_COLOR;
+				update_copy.second.texture_subresource.layer = texture_subresource.layer;
+				update_copy.second.texture_subresource.mipmap = texture_subresource.mipmap;
+				update_copy.second.texture_region_size.x = get_data_region.texture_region_size.x;
+				update_copy.second.texture_region_size.y = get_data_region.texture_region_size.y;
+				update_copy.second.texture_region_size.z = get_data_region.texture_region_size.z;
 				update_vector.push_back(update_copy);
 
 				buffer_size = get_data_region.buffer_offset + copyable_layout.size;
@@ -37443,11 +37441,10 @@ Error RenderingDevice::texture_update(
 					copy_region.texture_offset = Vector3i(x, y, z);
 					copy_region.texture_region_size = Vector3i(region_logic_w, region_logic_h, 1);
 
-					RDG::RecordedBufferToTextureCopy buffer_to_texture_copy;
-					buffer_to_texture_copy.from_buffer =
+					RDG::RecordedBufferToTextureCopy buffer_to_texture_copy(
 						data->upload_staging_buffers.blocks[data->upload_staging_buffers.current]
-							.driver_id;
-					buffer_to_texture_copy.region = copy_region;
+							.driver_id,
+						copy_region);
 					command_buffer_to_texture_copies_vector.push_back(buffer_to_texture_copy);
 
 					data->upload_staging_buffers.blocks.write[data->upload_staging_buffers.current]
@@ -41807,19 +41804,19 @@ void RenderingDeviceGraph::_get_draw_list_render_pass_and_framebuffer(
 			load_ops, p_draw_list_command->trackers_count);
 		VectorView<RDD::AttachmentStoreOp> store_ops_view(
 			store_ops, p_draw_list_command->trackers_count);
-		storage.render_pass = render_pass_creation_function(driver, load_ops_view, store_ops_view,
+		storage.second = render_pass_creation_function(driver, load_ops_view, store_ops_view,
 			framebuffer_cache->render_pass_creation_user_data);
-		ERR_FAIL_COND(!storage.render_pass);
+		ERR_FAIL_COND(!storage.second);
 
-		storage.framebuffer = driver->framebuffer_create(storage.render_pass,
+		storage.first = driver->framebuffer_create(storage.second,
 			framebuffer_cache->textures, framebuffer_cache->width, framebuffer_cache->height);
-		ERR_FAIL_COND(!storage.framebuffer);
+		ERR_FAIL_COND(!storage.first);
 
 		it = framebuffer_cache->storage_map.insert(key, storage);
 	}
 
-	r_render_pass = it->value.render_pass;
-	r_framebuffer = it->value.framebuffer;
+	r_render_pass = it->value.second;
+	r_framebuffer = it->value.first;
 }
 
 #if PRINT_DRAW_LIST_STATS
@@ -42098,8 +42095,8 @@ void RenderingDeviceGraph::_run_render_commands(int32_t p_level,
 			const RecordedBufferCopy* command_buffer_copies =
 				buffer_update_command->buffer_copies();
 			for (uint32_t j = 0; j < buffer_update_command->buffer_copies_count; j++) {
-				driver->command_copy_buffer(r_command_buffer, command_buffer_copies[j].source,
-					buffer_update_command->destination, command_buffer_copies[j].region);
+				driver->command_copy_buffer(r_command_buffer, command_buffer_copies[j].first,
+					buffer_update_command->destination, command_buffer_copies[j].second);
 			}
 		} break;
 		case RecordedCommand::TYPE_DRIVER_CALLBACK: {
@@ -42247,9 +42244,9 @@ void RenderingDeviceGraph::_run_render_commands(int32_t p_level,
 				texture_update_command->buffer_to_texture_copies();
 			for (uint32_t j = 0; j < texture_update_command->buffer_to_texture_copies_count; j++) {
 				driver->command_copy_buffer_to_texture(r_command_buffer,
-					command_buffer_to_texture_copies[j].from_buffer,
+					command_buffer_to_texture_copies[j].first,
 					texture_update_command->to_texture, RDD::TEXTURE_LAYOUT_COPY_DST_OPTIMAL,
-					command_buffer_to_texture_copies[j].region);
+					command_buffer_to_texture_copies[j].second);
 			}
 		} break;
 		case RecordedCommand::TYPE_CAPTURE_TIMESTAMP: {
@@ -43780,8 +43777,8 @@ void RenderingDeviceGraph::framebuffer_cache_free(RDD* p_driver, FramebufferCach
 	}
 
 	for (KeyValue<uint64_t, FramebufferStorage>& E : p_cache->storage_map) {
-		p_driver->framebuffer_free(E.value.framebuffer);
-		p_driver->render_pass_free(E.value.render_pass);
+		p_driver->framebuffer_free(E.value.first);
+		p_driver->render_pass_free(E.value.second);
 	}
 
 	memdelete(p_cache);
@@ -45145,15 +45142,13 @@ ShaderLanguage::Token ShaderLanguage::_get_token()
 				}
 				incp.push_back(0); // Zero end it.
 				String include_path(incp.ptr());
-				include_positions.write[include_positions.size() - 1].line = tk_line;
+				include_positions.write[include_positions.size() - 1].second = tk_line;
 
 				String marker = ">>" + include_path;
 				if (!include_markers_handled.has(marker)) {
 					include_markers_handled.insert(marker);
 
-					FilePosition fp;
-					fp.file = include_path;
-					fp.line = 0;
+					FilePosition fp(include_path, 0);
 					tk_line = 0;
 					include_positions.push_back(fp);
 				}
@@ -45181,7 +45176,7 @@ ShaderLanguage::Token ShaderLanguage::_get_token()
 					include_positions.resize(include_positions.size() - 1); // Pop back.
 				}
 
-				tk_line = include_positions[include_positions.size() - 1].line - 1; // Restore line.
+				tk_line = include_positions[include_positions.size() - 1].second - 1; // Restore line.
 
 			}
 			else {
@@ -45454,7 +45449,7 @@ ShaderLanguage::Token ShaderLanguage::_get_token()
 bool ShaderLanguage::_lookup_next(Token& r_tk)
 {
 	TkPos pre_pos = _get_tkpos();
-	int line = pre_pos.tk_line;
+	int line = pre_pos.second;
 	_get_token();
 	Token tk = _get_token();
 	_set_tkpos(pre_pos);
@@ -49519,7 +49514,7 @@ bool ShaderLanguage::_get_completable_identifier(
 {
 	identifier = String();
 
-	TkPos pos = {0, 0};
+	TkPos pos(0, 0);
 
 	Token tk = _get_token();
 
@@ -58098,8 +58093,8 @@ Error ShaderCompiler::compile(RSE::ShaderMode p_mode, const String& p_code,
 		String file;
 		int line;
 		if (include_positions.size() > 1) {
-			file = include_positions[include_positions.size() - 1].file;
-			line = include_positions[include_positions.size() - 1].line;
+			file = include_positions[include_positions.size() - 1].first;
+			line = include_positions[include_positions.size() - 1].second;
 		}
 		else {
 			file = p_path;
@@ -58851,9 +58846,7 @@ void ShaderPreprocessor::process_include(Tokenizer* p_tokenizer)
 	int prev_condition_depth = state->condition_depth;
 	state->condition_depth = 0;
 
-	FilePosition fp;
-	fp.file = state->current_filename;
-	fp.line = line + 1;
+	FilePosition fp(state->current_filename, line + 1);
 	state->include_positions.push_back(fp);
 
 	String result;
@@ -59358,9 +59351,7 @@ void ShaderPreprocessor::set_error(const String& p_error, int p_line)
 {
 	if (state->error.is_empty()) {
 		state->error = p_error;
-		FilePosition fp;
-		fp.file = state->current_filename;
-		fp.line = p_line + 1;
+		FilePosition fp(state->current_filename, p_line + 1);
 		state->include_positions.push_back(fp);
 	}
 }
@@ -67479,9 +67470,7 @@ void RendererRD::LightStorage::lightmap_set_shadowmask_mode(
 
 RID RendererRD::LightStorage::lightmap_instance_create(RID p_lightmap)
 {
-	LightmapInstance li;
-	li.lightmap = p_lightmap;
-	return lightmap_instance_owner.make_rid(li);
+	return lightmap_instance_owner.make_rid(LightmapInstance(p_lightmap, Transform3D()));
 }
 
 void RendererRD::LightStorage::lightmap_instance_free(RID p_lightmap)
@@ -67494,7 +67483,7 @@ void RendererRD::LightStorage::lightmap_instance_set_transform(
 {
 	LightmapInstance* li = lightmap_instance_owner.get_or_null(p_lightmap);
 	ERR_FAIL_NULL(li);
-	li->transform = p_transform;
+	li->second = p_transform;
 }
 
 RID RendererRD::LightStorage::shadow_atlas_create()
@@ -72892,8 +72881,8 @@ void RenderSceneDataRD::update_ubo(RID p_uniform_buffer, RSE::ViewportDebugDraw 
 	memset(&ubo_data, 0, sizeof(UBODATA));
 
 	// just for easy access..
-	UBO& ubo = ubo_data.ubo;
-	UBO& prev_ubo = ubo_data.prev_ubo;
+	UBO& ubo = ubo_data.first;
+	UBO& prev_ubo = ubo_data.second;
 
 	Projection correction;
 	correction.set_depth_correction(flip_y);

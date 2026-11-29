@@ -99,43 +99,23 @@ void refit_downward(uint32_t p_node_id) {
 
 // go down to the leaves, then refit upward
 void refit_branch(uint32_t p_node_id) {
-	// our function parameters to keep on a stack
-	struct RefitParams {
-		uint32_t node_id;
-	};
+	BVH_IterativeInfo<uint32_t> ii;
+	ii.stack = (uint32_t *)alloca(ii.get_alloca_stacksize());
+	*ii.get_first() = p_node_id;
 
-	// most of the iterative functionality is contained in this helper class
-	BVH_IterativeInfo<RefitParams> ii;
-
-	// alloca must allocate the stack from this function, it cannot be allocated in the
-	// helper class
-	ii.stack = (RefitParams *)alloca(ii.get_alloca_stacksize());
-
-	// seed the stack
-	ii.get_first()->node_id = p_node_id;
-
-	RefitParams rp;
-
-	// while there are still more nodes on the stack
+	uint32_t rp;
 	while (ii.pop(rp)) {
-		TNode &tnode = _nodes[rp.node_id];
-
-		// do children first
+		TNode &tnode = _nodes[rp];
 		if (!tnode.is_leaf()) {
 			for (int n = 0; n < tnode.num_children; n++) {
-				uint32_t child_id = tnode.children[n];
-
-				// add to the stack
-				RefitParams *child = ii.request();
-				child->node_id = child_id;
+				*ii.request() = tnode.children[n];
 			}
 		} else {
-			// leaf .. only refit upward if dirty
 			TLeaf &leaf = _node_get_leaf(tnode);
 			if (leaf.is_dirty()) {
 				leaf.set_dirty(false);
-				refit_upward(rp.node_id);
+				refit_upward(rp);
 			}
 		}
-	} // while more nodes to pop
+	}
 }

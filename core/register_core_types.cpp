@@ -2415,12 +2415,12 @@ Vector2 Input::get_joy_touchpad_finger_position(int p_device, int p_finger, int 
 	}
 
 	uint16_t index = p_finger | (p_touchpad << 8);
-	const TouchpadFingerInfo* finger_info = touch->finger_info.getptr(index);
+	const TouchpadFingerInfo* finger_info = touch->second.getptr(index);
 	if (finger_info == nullptr) {
 		return Vector2(-1, -1);
 	}
 
-	return finger_info->position;
+	return finger_info->first;
 }
 
 float Input::get_joy_touchpad_finger_pressure(int p_device, int p_finger, int p_touchpad)
@@ -2435,12 +2435,12 @@ float Input::get_joy_touchpad_finger_pressure(int p_device, int p_finger, int p_
 	}
 
 	uint16_t index = p_finger | (p_touchpad << 8);
-	const TouchpadFingerInfo* finger_info = touch->finger_info.getptr(index);
+	const TouchpadFingerInfo* finger_info = touch->second.getptr(index);
 	if (finger_info == nullptr) {
 		return -1.0f;
 	}
 
-	return finger_info->pressure;
+	return finger_info->second;
 }
 
 Vector<uint32_t> Input::get_joy_touchpad_fingers(int p_device, int p_touchpad)
@@ -2455,7 +2455,7 @@ Vector<uint32_t> Input::get_joy_touchpad_fingers(int p_device, int p_touchpad)
 	}
 
 	Vector<uint32_t> result;
-	for (const KeyValue<uint16_t, TouchpadFingerInfo>& index : touch->finger_info) {
+	for (const KeyValue<uint16_t, TouchpadFingerInfo>& index : touch->second) {
 		int touchpad = index.key >> 8;
 		if (touchpad == p_touchpad) {
 			result.append(index.key & 0xFF);
@@ -2474,7 +2474,7 @@ int Input::get_joy_num_touchpads(int p_device)
 	if (touch == nullptr) {
 		return 0;
 	}
-	return touch->num_touchpads;
+	return touch->first;
 }
 
 void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulated)
@@ -3633,10 +3633,10 @@ void Input::joy_touchpad(int p_device, int p_touchpad, int p_finger, const Vecto
 	TouchpadInfo& touch = data->joy_touch[p_device];
 	uint16_t index = p_finger | (p_touchpad << 8);
 	if (p_pressed) {
-		touch.finger_info[index] = TouchpadFingerInfo{p_position, p_pressure};
+		touch.second[index] = TouchpadFingerInfo(p_position, p_pressure);
 	}
 	else {
-		touch.finger_info.erase(index);
+		touch.second.erase(index);
 	}
 }
 
@@ -3709,7 +3709,7 @@ void Input::_update_joypad_features(int p_device)
 		motion.last_timestamp = OS::get_ticks_msec();
 	}
 	if (feat->get_joy_num_touchpads() > 0) {
-		data->joy_touch[p_device].num_touchpads = feat->get_joy_num_touchpads();
+		data->joy_touch[p_device].first = feat->get_joy_num_touchpads();
 	}
 #endif
 }
@@ -13572,11 +13572,7 @@ struct _AtlasWorkRect {
 	_FORCE_INLINE_ bool operator<(const _AtlasWorkRect &p_r) const { return s.width > p_r.s.width; }
 };
 
-struct _AtlasWorkRectResult {
-	Vector<_AtlasWorkRect> result;
-	int max_w = 0;
-	int max_h = 0;
-};
+using _AtlasWorkRectResult = Pair<Vector<_AtlasWorkRect>, Size2i>;
 
 void Geometry2D::make_atlas(const Vector<Size2i> &p_rects, Vector<Point2i> &r_result, Size2i &r_size) {
 	// Super simple, almost brute force scanline stacking fitter.
@@ -13658,11 +13654,7 @@ void Geometry2D::make_atlas(const Vector<Size2i> &p_rects, Vector<Point2i> &r_re
 			}
 		}
 
-		_AtlasWorkRectResult result;
-		result.result = wrects;
-		result.max_h = max_h;
-		result.max_w = max_w;
-		results.push_back(result);
+		results.push_back(_AtlasWorkRectResult(wrects, Size2i(max_w, max_h)));
 	}
 
 	// Find the result with the best aspect ratio.
@@ -13671,8 +13663,8 @@ void Geometry2D::make_atlas(const Vector<Size2i> &p_rects, Vector<Point2i> &r_re
 	real_t best_aspect = 1e20;
 
 	for (int i = 0; i < results.size(); i++) {
-		real_t h = Math::next_power_of_2((uint32_t)results[i].max_h);
-		real_t w = Math::next_power_of_2((uint32_t)results[i].max_w);
+		real_t h = Math::next_power_of_2((uint32_t)results[i].second.height);
+		real_t w = Math::next_power_of_2((uint32_t)results[i].second.width);
 		real_t aspect = h > w ? h / w : w / h;
 		if (aspect < best_aspect) {
 			best = i;
@@ -13683,10 +13675,10 @@ void Geometry2D::make_atlas(const Vector<Size2i> &p_rects, Vector<Point2i> &r_re
 	r_result.resize(p_rects.size());
 
 	for (int i = 0; i < p_rects.size(); i++) {
-		r_result.write[results[best].result[i].idx] = results[best].result[i].p;
+		r_result.write[results[best].first[i].idx] = results[best].first[i].p;
 	}
 
-	r_size = Size2(results[best].max_w, results[best].max_h);
+	r_size = Size2(results[best].second.width, results[best].second.height);
 }
 
 Vector<Vector<Point2>> Geometry2D::_polypaths_do_operation(PolyBooleanOperation p_op, const Vector<Point2> &p_polypath_a, const Vector<Point2> &p_polypath_b, bool p_is_a_open) {
@@ -18993,7 +18985,7 @@ Color Color::named(const String &p_name) {
 	if (idx == -1) {
 		ERR_FAIL_V_MSG(Color(), "Invalid color name: " + p_name + ".");
 	}
-	return named_colors[idx].color;
+	return named_colors[idx].second;
 }
 
 Color Color::named(const String &p_name, const Color &p_default) {
@@ -19001,7 +18993,7 @@ Color Color::named(const String &p_name, const Color &p_default) {
 	if (idx == -1) {
 		return p_default;
 	}
-	return named_colors[idx].color;
+	return named_colors[idx].second;
 }
 
 int Color::find_named_color(const String &p_name) {
@@ -19014,7 +19006,7 @@ int Color::find_named_color(const String &p_name) {
 	if (unlikely(named_colors_hashmap.is_empty())) {
 		const int named_color_count = get_named_color_count();
 		for (int i = 0; i < named_color_count; i++) {
-			named_colors_hashmap[String(named_colors[i].name).remove_char('_')] = i;
+			named_colors_hashmap[String(named_colors[i].first).remove_char('_')] = i;
 		}
 	}
 
@@ -19032,12 +19024,12 @@ int Color::get_named_color_count() {
 
 String Color::get_named_color_name(int p_idx) {
 	ERR_FAIL_INDEX_V(p_idx, get_named_color_count(), "");
-	return named_colors[p_idx].name;
+	return named_colors[p_idx].first;
 }
 
 Color Color::get_named_color(int p_idx) {
 	ERR_FAIL_INDEX_V(p_idx, get_named_color_count(), Color());
-	return named_colors[p_idx].color;
+	return named_colors[p_idx].second;
 }
 
 // For a version that errors on invalid values instead of returning
@@ -26084,15 +26076,11 @@ void XMLParser::_parse_opening_xml_element()
 					next_char();
 				}
 
-				Attribute attr;
-				attr.name =
-					String::utf8(attributeNameBegin, (int)(attributeNameEnd - attributeNameBegin));
-
 				String s = String::utf8(
 					attributeValueBegin, (int)(attributeValueEnd - attributeValueBegin));
-
-				attr.value = s.xml_unescape();
-				attributes.push_back(attr);
+				attributes.push_back(Attribute(
+					String::utf8(attributeNameBegin, (int)(attributeNameEnd - attributeNameBegin)),
+					s.xml_unescape()));
 			}
 			else {
 				// tag is closed directly
@@ -26204,19 +26192,19 @@ int XMLParser::get_attribute_count() const { return attributes.size(); }
 String XMLParser::get_attribute_name(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, attributes.size(), "");
-	return attributes[p_idx].name;
+	return attributes[p_idx].first;
 }
 
 String XMLParser::get_attribute_value(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, attributes.size(), "");
-	return attributes[p_idx].value;
+	return attributes[p_idx].second;
 }
 
 bool XMLParser::has_attribute(const String& p_name) const
 {
 	for (int i = 0; i < attributes.size(); i++) {
-		if (attributes[i].name == p_name) {
+		if (attributes[i].first == p_name) {
 			return true;
 		}
 	}
@@ -26228,7 +26216,7 @@ String XMLParser::get_named_attribute_value(const String& p_name) const
 {
 	int idx = -1;
 	for (int i = 0; i < attributes.size(); i++) {
-		if (attributes[i].name == p_name) {
+		if (attributes[i].first == p_name) {
 			idx = i;
 			break;
 		}
@@ -26236,14 +26224,14 @@ String XMLParser::get_named_attribute_value(const String& p_name) const
 
 	ERR_FAIL_COND_V_MSG(idx < 0, "", vformat("Attribute not found: '%s'.", p_name));
 
-	return attributes[idx].value;
+	return attributes[idx].second;
 }
 
 String XMLParser::get_named_attribute_value_safe(const String& p_name) const
 {
 	int idx = -1;
 	for (int i = 0; i < attributes.size(); i++) {
-		if (attributes[i].name == p_name) {
+		if (attributes[i].first == p_name) {
 			idx = i;
 			break;
 		}
@@ -26252,7 +26240,7 @@ String XMLParser::get_named_attribute_value_safe(const String& p_name) const
 	if (idx < 0) {
 		return "";
 	}
-	return attributes[idx].value;
+	return attributes[idx].second;
 }
 
 bool XMLParser::is_empty() const { return node_empty; }
@@ -28010,25 +27998,23 @@ Error FileAccessCompressed::open_after_magic(Ref<FileAccess> p_base)
 	uint64_t acc_ofs = f->get_position() + bc * 4;
 	uint32_t max_bs = 0;
 	for (uint32_t i = 0; i < bc; i++) {
-		ReadBlock rb;
-		rb.offset = acc_ofs;
-		rb.csize = f->get_32();
-		acc_ofs += rb.csize;
-		max_bs = MAX(max_bs, rb.csize);
-		read_blocks.push_back(rb);
+		uint32_t csize = f->get_32();
+		read_blocks.push_back(ReadBlock(csize, acc_ofs));
+		acc_ofs += csize;
+		max_bs = MAX(max_bs, csize);
 	}
 
 	comp_buffer.resize(max_bs);
 	buffer.resize(block_size);
 	read_ptr = buffer.ptrw();
-	f->get_buffer(comp_buffer.ptrw(), read_blocks[0].csize);
+	f->get_buffer(comp_buffer.ptrw(), read_blocks[0].first);
 	at_end = false;
 	read_eof = false;
 	read_block_count = bc;
 	read_block_size = read_blocks.size() == 1 ? read_total : block_size;
 
 	const int64_t ret = Compression::decompress(
-		buffer.ptrw(), read_block_size, comp_buffer.ptr(), read_blocks[0].csize, cmode);
+		buffer.ptrw(), read_block_size, comp_buffer.ptr(), read_blocks[0].first, cmode);
 	read_block = 0;
 	read_pos = 0;
 
@@ -28168,11 +28154,11 @@ void FileAccessCompressed::seek(uint64_t p_position)
 			uint32_t block_idx = p_position / block_size;
 			if (block_idx != read_block) {
 				read_block = block_idx;
-				f->seek(read_blocks[read_block].offset);
-				f->get_buffer(comp_buffer.ptrw(), read_blocks[read_block].csize);
+				f->seek(read_blocks[read_block].second);
+				f->get_buffer(comp_buffer.ptrw(), read_blocks[read_block].first);
 				const int64_t ret = Compression::decompress(buffer.ptrw(),
 					read_blocks.size() == 1 ? read_total : block_size, comp_buffer.ptr(),
-					read_blocks[read_block].csize, cmode);
+					read_blocks[read_block].first, cmode);
 				ERR_FAIL_COND_MSG(ret == -1, "Compressed file is corrupt.");
 				read_block_size =
 					read_block == read_block_count - 1 ? read_total % block_size : block_size;
@@ -28269,10 +28255,10 @@ uint64_t FileAccessCompressed::get_buffer(uint8_t* p_dst, uint64_t p_length) con
 		}
 
 		// Read the next block of compressed data.
-		f->get_buffer(comp_buffer.ptrw(), read_blocks[read_block].csize);
+		f->get_buffer(comp_buffer.ptrw(), read_blocks[read_block].first);
 		const int64_t ret = Compression::decompress(buffer.ptrw(),
 			read_blocks.size() == 1 ? read_total : block_size, comp_buffer.ptr(),
-			read_blocks[read_block].csize, cmode);
+			read_blocks[read_block].first, cmode);
 		ERR_FAIL_COND_V_MSG(ret == -1, -1, "Compressed file is corrupt.");
 		read_block_size = read_block == read_block_count - 1 ? read_total % block_size : block_size;
 		read_pos = 0;
@@ -29488,11 +29474,6 @@ DirAccessPack::DirAccessPack()
 
 extern "C" {
 
-struct ZipData
-{
-	Ref<FileAccess> f;
-};
-
 static void* godot_open(voidpf p_opaque, const char* p_fname, int p_mode)
 {
 	if (p_mode & ZLIB_FILEFUNC_MODE_WRITE) {
@@ -29502,15 +29483,13 @@ static void* godot_open(voidpf p_opaque, const char* p_fname, int p_mode)
 	Ref<FileAccess> f = FileAccess::open(String::utf8(p_fname), FileAccess::READ);
 	ERR_FAIL_COND_V(f.is_null(), nullptr);
 
-	ZipData* zd = memnew(ZipData);
-	zd->f = f;
-	return zd;
+	f->reference();
+	return f.ptr();
 }
 
 static uLong godot_read(voidpf p_opaque, voidpf p_stream, void* r_buf, uLong p_size)
 {
-	ZipData* zd = (ZipData*)p_stream;
-	zd->f->get_buffer((uint8_t*)r_buf, p_size);
+	((FileAccess*)p_stream)->get_buffer((uint8_t*)r_buf, p_size);
 	return p_size;
 }
 
@@ -29521,41 +29500,41 @@ static uLong godot_write(voidpf p_opaque, voidpf p_stream, const void* p_buf, uL
 
 static long godot_tell(voidpf p_opaque, voidpf p_stream)
 {
-	ZipData* zd = (ZipData*)p_stream;
-	return zd->f->get_position();
+	return ((FileAccess*)p_stream)->get_position();
 }
 
 static long godot_seek(voidpf p_opaque, voidpf p_stream, uLong p_offset, int p_origin)
 {
-	ZipData* zd = (ZipData*)p_stream;
+	FileAccess* fa = (FileAccess*)p_stream;
 
 	uint64_t pos = p_offset;
 	switch (p_origin) {
 	case ZLIB_FILEFUNC_SEEK_CUR:
-		pos = zd->f->get_position() + p_offset;
+		pos = fa->get_position() + p_offset;
 		break;
 	case ZLIB_FILEFUNC_SEEK_END:
-		pos = zd->f->get_length() + p_offset;
+		pos = fa->get_length() + p_offset;
 		break;
 	default:
 		break;
 	}
 
-	zd->f->seek(pos);
+	fa->seek(pos);
 	return 0;
 }
 
 static int godot_close(voidpf p_opaque, voidpf p_stream)
 {
-	ZipData* zd = (ZipData*)p_stream;
-	memdelete(zd);
+	FileAccess* fa = (FileAccess*)p_stream;
+	if (fa && fa->unreference()) {
+		memdelete(fa);
+	}
 	return 0;
 }
 
 static int godot_testerror(voidpf p_opaque, voidpf p_stream)
 {
-	ZipData* zd = (ZipData*)p_stream;
-	return zd->f->get_error() != OK ? 1 : 0;
+	return ((FileAccess*)p_stream)->get_error() != OK ? 1 : 0;
 }
 
 static voidpf godot_alloc(voidpf p_opaque, uInt p_items, uInt p_size)
@@ -29611,10 +29590,10 @@ unzFile ZipArchive::get_file_handle(const String& p_file)
 	io.alloc_mem = godot_alloc;
 	io.free_mem = godot_free;
 
-	unzFile pkg = unzOpen2(data->packages[file.package].filename.utf8().get_data(), &io);
+	unzFile pkg = unzOpen2(data->packages[file.first].utf8().get_data(), &io);
 	ERR_FAIL_NULL_V_MSG(
-		pkg, nullptr, vformat("Cannot open file '%s'.", data->packages[file.package].filename));
-	int unz_err = unzGoToFilePos(pkg, &file.file_pos);
+		pkg, nullptr, vformat("Cannot open file '%s'.", data->packages[file.first]));
+	int unz_err = unzGoToFilePos(pkg, &file.second);
 	if (unz_err != UNZ_OK || unzOpenCurrentFile(pkg) != UNZ_OK) {
 		unzClose(pkg);
 		ERR_FAIL_V(nullptr);
@@ -29660,9 +29639,7 @@ bool ZipArchive::try_open_pack(const String& p_path, bool p_replace_files, uint6
 	int err = unzGetGlobalInfo64(zfile, &gi);
 	ERR_FAIL_COND_V(err != UNZ_OK, false);
 
-	Package pkg;
-	pkg.filename = p_path;
-	data->packages.push_back(pkg);
+	data->packages.push_back(p_path);
 	int pkg_num = data->packages.size() - 1;
 
 	for (uint64_t i = 0; i < gi.number_entry; i++) {
@@ -29674,8 +29651,8 @@ bool ZipArchive::try_open_pack(const String& p_path, bool p_replace_files, uint6
 		ERR_CONTINUE(err != UNZ_OK);
 
 		File f;
-		f.package = pkg_num;
-		unzGetFilePos(zfile, &f.file_pos);
+		f.first = pkg_num;
+		unzGetFilePos(zfile, &f.second);
 
 		String fname = String("res://") + String::utf8(filename_inzip);
 		data->files[fname] = f;
@@ -34275,43 +34252,6 @@ Ref<Resource> ResourceLoader::_load_complete_inner(LoadToken& p_load_token, Erro
 		*r_error = load_task_ptr->error;
 	}
 
-	if (resource.is_valid()) {
-		if (load_task_ptr->parent_task) {
-			if (!load_task_ptr->connections_propagated) {
-				// A task awaiting another => Let the awaiter accumulate the resource changed
-				// connections.
-				DEV_ASSERT(load_task_ptr->parent_task != load_task_ptr);
-				for (const ThreadLoadTask::ResourceChangedConnection& rcc :
-					load_task_ptr->resource_changed_connections) {
-					load_task_ptr->parent_task->resource_changed_connections.push_back(rcc);
-				}
-				load_task_ptr->connections_propagated = true;
-			}
-		}
-		else {
-			p_thread_load_lock.temp_unlock();
-
-			// A leaf task being awaited => Propagate the resource changed connections.
-			if (Thread::is_main_thread()) {
-				// On the main thread it's safe to migrate the connections to the standard signal
-				// mechanism.
-				for (const ThreadLoadTask::ResourceChangedConnection& rcc :
-					load_task_ptr->resource_changed_connections) {
-				}
-			}
-			else {
-				// On non-main threads, we have to queue and call it done when processed.
-				if (!load_task_ptr->resource_changed_connections.is_empty()) {
-					for (const ThreadLoadTask::ResourceChangedConnection& rcc :
-						load_task_ptr->resource_changed_connections) {
-					}
-				}
-			}
-
-			p_thread_load_lock.temp_relock();
-		}
-	}
-
 	return resource;
 }
 
@@ -36365,14 +36305,14 @@ Error ResourceLoaderBinary::load()
 		String id;
 
 		if (!main) {
-			path = internal_resources[i].path;
+			path = internal_resources[i].first;
 
 			if (path.begins_with("local://")) {
 				path = path.replace_first("local://", "");
 				id = path;
 				path = res_path + "::" + path;
 
-				internal_resources.write[i].path = path; // Update path.
+				internal_resources.write[i].first = path; // Update path.
 			}
 
 			if (cache_mode == ResourceFormatLoader::CACHE_MODE_REUSE && ResourceCache::has(path)) {
@@ -36392,7 +36332,7 @@ Error ResourceLoaderBinary::load()
 			}
 		}
 
-		uint64_t offset = internal_resources[i].offset;
+		uint64_t offset = internal_resources[i].second;
 
 		f->seek(offset);
 
@@ -36520,7 +36460,7 @@ void ResourceLoaderBinary::get_classes_used(Ref<FileAccess> p_file, HashSet<Stri
 	}
 
 	for (const IntResource& res : internal_resources) {
-		p_file->seek(res.offset);
+		p_file->seek(res.second);
 		String t = get_unicode_string();
 		if (!p_file->get_error() && t != String()) {
 			p_classes->insert(t);
@@ -36696,10 +36636,9 @@ void ResourceLoaderBinary::open(Ref<FileAccess> p_file, bool p_no_resources, boo
 	uint32_t int_resources_size = f->get_32();
 
 	for (uint32_t i = 0; i < int_resources_size; i++) {
-		IntResource ir;
-		ir.path = get_unicode_string();
-		ir.offset = f->get_64();
-		internal_resources.push_back(ir);
+		String ir_path = get_unicode_string();
+		uint64_t ir_offset = f->get_64();
+		internal_resources.push_back(IntResource(ir_path, ir_offset));
 	}
 
 	print_bl("int resources: " + itos(int_resources_size));
@@ -37308,12 +37247,11 @@ Error ResourceFormatSaverBinaryInstance::save(
 		f->store_32(0); // reserved
 	}
 
-	List<ResourceData> resources;
+	List<String> resources;
 
 	{
 		for (const Ref<Resource>& E : saved_resources) {
-			ResourceData& rd = resources.push_back(ResourceData())->get();
-			rd.type = _resource_get_class(E);
+			resources.push_back(_resource_get_class(E));
 		}
 	}
 
@@ -37391,14 +37329,10 @@ Error ResourceFormatSaverBinaryInstance::save(
 	Vector<uint64_t> ofs_table;
 
 	// now actually save the resources
-	for (const ResourceData& rd : resources) {
+	for (const String& rd_type : resources) {
 		ofs_table.push_back(f->get_position());
-		save_unicode_string(f, rd.type);
-		f->store_32(uint32_t(rd.properties.size()));
-
-		for (const Property& p : rd.properties) {
-			f->store_32(uint32_t(p.name_idx));
-		}
+		save_unicode_string(f, rd_type);
+		f->store_32(0);
 	}
 
 	for (int i = 0; i < ofs_table.size(); i++) {
@@ -76022,15 +75956,6 @@ void uninitialize_betsy_module(ModuleInitializationLevel p_level) {
 void image_compress_cvtt(Image *p_image, Image::UsedChannels p_channels, Image::BPTCFormat p_bptc_format);
 void image_decompress_cvtt(Image *p_image);
 
-struct CVTTCompressionJobParams
-{
-	bool is_hdr = false;
-	bool is_signed = false;
-	int bytes_per_pixel = 0;
-	cvtt::BC7EncodingPlan bc7_plan;
-	cvtt::Options options;
-};
-
 struct CVTTCompressionRowTask
 {
 	Vector<uint8_t> in_mm;
@@ -76042,14 +75967,18 @@ struct CVTTCompressionRowTask
 
 struct CVTTCompressionJobQueue
 {
-	CVTTCompressionJobParams job_params;
+	bool is_hdr = false;
+	bool is_signed = false;
+	int bytes_per_pixel = 0;
+	cvtt::BC7EncodingPlan bc7_plan;
+	cvtt::Options options;
 	const CVTTCompressionRowTask* job_tasks = nullptr;
 	uint32_t num_tasks = 0;
 	SafeNumeric<uint32_t> current_task;
 };
 
 static void _digest_row_task(
-	const CVTTCompressionJobParams& p_job_params, const CVTTCompressionRowTask& p_row_task)
+	const CVTTCompressionJobQueue& p_job_params, const CVTTCompressionRowTask& p_row_task)
 {
 	const uint8_t* in_bytes = p_row_task.in_mm.ptr();
 	uint8_t* out_bytes = p_row_task.out_mm_bytes;
@@ -76197,11 +76126,11 @@ void image_compress_cvtt(
 	int64_t dst_ofs = 0;
 
 	CVTTCompressionJobQueue job_queue;
-	job_queue.job_params.is_hdr = is_hdr;
-	job_queue.job_params.is_signed = is_signed;
-	job_queue.job_params.options = options;
-	job_queue.job_params.bytes_per_pixel = is_hdr ? 6 : 4;
-	cvtt::Kernels::ConfigureBC7EncodingPlanFromQuality(job_queue.job_params.bc7_plan, 5);
+	job_queue.is_hdr = is_hdr;
+	job_queue.is_signed = is_signed;
+	job_queue.options = options;
+	job_queue.bytes_per_pixel = is_hdr ? 6 : 4;
+	cvtt::Kernels::ConfigureBC7EncodingPlanFromQuality(job_queue.bc7_plan, 5);
 
 	// Amdahl's law (Wikipedia)
 	// If a program needs 20 hours to complete using a single thread, but a one-hour portion of the

@@ -1302,10 +1302,7 @@ public:
 		TabletToolData data;
 	};
 
-	struct OfferState
-	{
-		HashSet<String> mime_types;
-	};
+	using OfferState = HashSet<String>;
 
 	struct TouchPoint
 	{
@@ -2478,11 +2475,7 @@ class DisplayServerWayland : public DisplayServerDriver
 		String title;
 	};
 
-	struct CustomCursor
-	{
-		Ref<Resource> resource;
-		Point2i hotspot;
-	};
+	using CustomCursor = Pair<Ref<Resource>, Point2i>;
 
 	enum class SuspendState
 	{
@@ -4459,7 +4452,7 @@ void DisplayServerWayland::cursor_set_custom_image(const Ref<Resource>& p_cursor
 			custom_cursors.find(p_shape);
 
 		if (cursor_c) {
-			if (cursor_c->value.resource == p_cursor && cursor_c->value.hotspot == p_hotspot) {
+			if (cursor_c->value.first == p_cursor && cursor_c->value.second == p_hotspot) {
 				wayland_thread.cursor_set_shape(p_shape);
 				return;
 			}
@@ -4471,10 +4464,7 @@ void DisplayServerWayland::cursor_set_custom_image(const Ref<Resource>& p_cursor
 		Ref<Image> image = _get_cursor_image_from_resource(p_cursor, p_hotspot);
 		ERR_FAIL_COND(image.is_null());
 
-		CustomCursor& cursor = custom_cursors[p_shape];
-
-		cursor.resource = p_cursor;
-		cursor.hotspot = p_hotspot;
+		custom_cursors[p_shape] = CustomCursor(p_cursor, p_hotspot);
 
 		wayland_thread.cursor_shape_set_custom_image(p_shape, image, p_hotspot);
 
@@ -8602,7 +8592,7 @@ void WaylandThread::_wl_data_offer_on_offer(
 	ERR_FAIL_NULL(os);
 
 	if (os) {
-		os->mime_types.insert(String::utf8(mime_type));
+		os->insert(String::utf8(mime_type));
 	}
 }
 
@@ -9024,7 +9014,7 @@ void WaylandThread::_wp_primary_selection_offer_on_offer(void* data,
 	ERR_FAIL_NULL(os);
 
 	if (os) {
-		os->mime_types.insert(String::utf8(mime_type));
+		os->insert(String::utf8(mime_type));
 	}
 }
 
@@ -11820,7 +11810,7 @@ bool WaylandThread::selection_has_mime(const String& p_mime) const
 		return false;
 	}
 
-	return os->mime_types.has(p_mime);
+	return os->has(p_mime);
 }
 
 Vector<uint8_t> WaylandThread::selection_get_mime(const String& p_mime) const
@@ -11839,7 +11829,7 @@ Vector<uint8_t> WaylandThread::selection_get_mime(const String& p_mime) const
 		OfferState* os = wl_data_offer_get_offer_state(ss->wl_data_offer_selection);
 		ERR_FAIL_NULL_V(os, Vector<uint8_t>());
 
-		if (os->mime_types.has(p_mime)) {
+		if (os->has(p_mime)) {
 			// All righty, we're offering this type. Let's just return the data as is.
 			return ss->selection_data;
 		}
@@ -11865,7 +11855,7 @@ bool WaylandThread::primary_has_mime(const String& p_mime) const
 		return false;
 	}
 
-	return os->mime_types.has(p_mime);
+	return os->has(p_mime);
 }
 
 Vector<uint8_t> WaylandThread::primary_get_mime(const String& p_mime) const
@@ -11884,7 +11874,7 @@ Vector<uint8_t> WaylandThread::primary_get_mime(const String& p_mime) const
 		OfferState* os = wp_primary_selection_offer_get_offer_state(ss->wp_primary_selection_offer);
 		ERR_FAIL_NULL_V(os, Vector<uint8_t>());
 
-		if (os->mime_types.has(p_mime)) {
+		if (os->has(p_mime)) {
 			// All righty, we're offering this type. Let's just return the data as is.
 			return ss->primary_data;
 		}
@@ -19474,11 +19464,7 @@ class DisplayServerX11 : public DisplayServerDriver
 	static Bool _predicate_clipboard_incr(Display* display, XEvent* event, XPointer arg);
 	static Bool _predicate_clipboard_save_targets(Display* display, XEvent* event, XPointer arg);
 
-	struct EmbeddedProcessData
-	{
-		Window process_window = 0;
-		bool visible = true;
-	};
+	using EmbeddedProcessData = Pair<Window, bool>;
 
 	HashMap<ProcessID, EmbeddedProcessData*> embedded_processes;
 
@@ -29217,8 +29203,8 @@ Error DisplayServerX11::embed_process(DisplayServerEnums::WindowID p_window, Pro
 		}
 		DEBUG_LOG_X11("Process %ld window found: %lu \n", p_pid, process_window);
 		ep = memnew(EmbeddedProcessData);
-		ep->process_window = process_window;
-		ep->visible = true;
+		ep->first = process_window;
+		ep->second = true;
 		XSetTransientForHint(x11_display, process_window, wd.x11_window);
 		_set_window_taskbar_pager_enabled(process_window, false);
 		embedded_processes.insert(p_pid, ep);
@@ -29303,39 +29289,39 @@ Error DisplayServerX11::embed_process(DisplayServerEnums::WindowID p_window, Pro
 		}
 
 		if (p_visible) {
-			Rect2i current_process_window_rect = _get_window_rect(ep->process_window);
+			Rect2i current_process_window_rect = _get_window_rect(ep->first);
 			if (current_process_window_rect != desired_rect) {
 				DEBUG_LOG_X11(
 					"Embedding XMoveResizeWindow process %ld, window %lu to %d, %d, %d, %d \n",
 					p_pid, wd.x11_window, desired_rect.position.x, desired_rect.position.y,
 					desired_rect.size.x, desired_rect.size.y);
-				XMoveResizeWindow(x11_display, ep->process_window, desired_rect.position.x,
+				XMoveResizeWindow(x11_display, ep->first, desired_rect.position.x,
 					desired_rect.position.y, desired_rect.size.x, desired_rect.size.y);
 			}
 		}
 	}
 
-	if (ep->visible != p_visible) {
+	if (ep->second != p_visible) {
 		if (p_visible) {
-			XMapWindow(x11_display, ep->process_window);
+			XMapWindow(x11_display, ep->first);
 		}
 		else {
-			XUnmapWindow(x11_display, ep->process_window);
+			XUnmapWindow(x11_display, ep->first);
 		}
-		ep->visible = p_visible;
+		ep->second = p_visible;
 	}
 
 	if (p_grab_focus && p_visible) {
 		Window focused_window = 0;
 		int revert_to = 0;
 		XGetInputFocus(x11_display, &focused_window, &revert_to);
-		if (focused_window != ep->process_window) {
+		if (focused_window != ep->first) {
 			// Be sure that the window is visible to prevent BadMatch error when calling
 			// XSetInputFocus on a not viewable window.
 			XWindowAttributes attr;
-			if (XGetWindowAttributes(x11_display, ep->process_window, &attr) &&
+			if (XGetWindowAttributes(x11_display, ep->first, &attr) &&
 				attr.map_state == IsViewable) {
-				XSetInputFocus(x11_display, ep->process_window, RevertToParent, CurrentTime);
+				XSetInputFocus(x11_display, ep->first, RevertToParent, CurrentTime);
 			}
 		}
 	}
@@ -29363,17 +29349,17 @@ Error DisplayServerX11::request_close_embedded_process(ProcessID p_pid)
 
 	// Check if the window is still valid.
 	XWindowAttributes attr;
-	if (XGetWindowAttributes(x11_display, ep->process_window, &attr)) {
+	if (XGetWindowAttributes(x11_display, ep->first, &attr)) {
 		// Send the message to gracefully close the window.
 		XEvent ev;
 		memset(&ev, 0, sizeof(ev));
 		ev.xclient.type = ClientMessage;
-		ev.xclient.window = ep->process_window;
+		ev.xclient.window = ep->first;
 		ev.xclient.message_type = XInternAtom(x11_display, "WM_PROTOCOLS", True);
 		ev.xclient.format = 32;
 		ev.xclient.data.l[0] = XInternAtom(x11_display, "WM_DELETE_WINDOW", False);
 		ev.xclient.data.l[1] = CurrentTime;
-		XSendEvent(x11_display, ep->process_window, False, NoEventMask, &ev);
+		XSendEvent(x11_display, ep->first, False, NoEventMask, &ev);
 	}
 
 	// Suppress any pending bad window errors.

@@ -693,19 +693,10 @@ private:
 		bool use_sub_threads : 1;
 		bool started_load : 1;
 		bool finished_load : 1;
-		bool connections_propagated : 1;
-
-		struct ResourceChangedConnection
-		{
-			Resource* source = nullptr;
-			uint32_t flags = 0;
-		};
-
-		LocalVector<ResourceChangedConnection> resource_changed_connections;
 
 		ThreadLoadTask()
 			: awaited(false), need_wait(true), in_progress_check(false), use_sub_threads(false),
-			  started_load(false), finished_load(false), connections_propagated(false)
+			  started_load(false), finished_load(false)
 		{
 		}
 	};
@@ -1530,11 +1521,7 @@ class ResourceLoaderBinary
 	float* progress = nullptr;
 	Vector<ExtResource> external_resources;
 
-	struct IntResource
-	{
-		String path;
-		uint64_t offset;
-	};
+	using IntResource = Pair<String, uint64_t>;
 
 	Vector<IntResource> internal_resources;
 	HashMap<String, Ref<Resource>> internal_index_cache;
@@ -1620,16 +1607,7 @@ class ResourceFormatSaverBinaryInstance
 	HashMap<Ref<Resource>, int> external_resources;
 	List<Ref<Resource>> saved_resources;
 
-	struct Property
-	{
-		int name_idx;
-	};
 
-	struct ResourceData
-	{
-		String type;
-		List<Property> properties;
-	};
 
 	static void _pad_buffer(Ref<FileAccess> r_file, int p_bytes);
 	static void save_unicode_string(
@@ -2294,11 +2272,7 @@ private:
 	NodeType node_type = NODE_NONE;
 	uint64_t node_offset = 0;
 
-	struct Attribute
-	{
-		String name;
-		String value;
-	};
+	using Attribute = Pair<String, String>;
 
 	Vector<Attribute> attributes;
 
@@ -3202,11 +3176,7 @@ class FileAccessCompressed final : public FileAccess
 	mutable bool read_eof = false;
 	mutable bool at_end = false;
 
-	struct ReadBlock
-	{
-		uint32_t csize;
-		uint64_t offset;
-	};
+	using ReadBlock = Pair<uint32_t, uint64_t>;
 
 	mutable Vector<uint8_t> comp_buffer;
 	uint8_t* read_ptr = nullptr;
@@ -3687,18 +3657,10 @@ Ref<DirAccess> PackedData::try_open_directory(const String& p_path)
 
 namespace ZipArchive
 {
-	struct File
-	{
-		int package = -1;
-		unz_file_pos file_pos;
-	};
-	struct Package
-	{
-		String filename;
-	};
+	using File = Pair<int, unz_file_pos>;
 	struct Data
 	{
-		Vector<Package> packages;
+		Vector<String> packages;
 		HashMap<String, File> files;
 	};
 

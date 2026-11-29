@@ -7132,10 +7132,7 @@ class PagedArrayPool {
 	SpinLock spin_lock;
 
 public:
-	struct PageInfo {
-		T *page = nullptr;
-		uint32_t page_id = 0;
-	};
+	using PageInfo = Pair<T *, uint32_t>;
 
 	PageInfo alloc_page() {
 		spin_lock.lock();
@@ -7273,8 +7270,8 @@ public:
 			}
 
 			typename PagedArrayPool<T>::PageInfo page_info = page_pool->alloc_page();
-			page_data[page_count] = page_info.page;
-			page_ids[page_count] = page_info.page_id;
+			page_data[page_count] = page_info.first;
+			page_ids[page_count] = page_info.second;
 		}
 
 		// place the new value

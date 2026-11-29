@@ -15401,7 +15401,7 @@ class RenderingDeviceDriverVulkan : public RenderingDeviceDriver
 	struct CommandQueue;
 	struct SwapChain;
 	struct CommandBufferInfo;
-	struct RenderPassInfo;
+	using RenderPassInfo = Pair<VkRenderPass, bool>;
 	struct Framebuffer;
 
 	struct Queue
@@ -15643,11 +15643,7 @@ public:
 		VectorView<AccelerationStructureBarrier> p_acceleration_structure_barriers) final;
 
 private:
-	struct Fence
-	{
-		VkFence vk_fence = VK_NULL_HANDLE;
-		CommandQueue* queue_signaled_from = nullptr;
-	};
+	using Fence = Pair<VkFence, CommandQueue*>;
 
 public:
 	virtual FenceID fence_create() override final;
@@ -15940,11 +15936,7 @@ public:
 private:
 	// ----- SUBPASS -----
 
-	struct RenderPassInfo
-	{
-		VkRenderPass vk_render_pass = VK_NULL_HANDLE;
-		bool uses_fragment_density_map = false;
-	};
+
 
 public:
 	virtual RenderPassID render_pass_create(VectorView<Attachment> p_attachments,
@@ -19663,35 +19655,35 @@ RDD::FenceID RenderingDeviceDriverVulkan::fence_create()
 		vformat("Couldn't create Vulkan fence (VkResult error %d).", err));
 
 	Fence* fence = memnew(Fence);
-	fence->vk_fence = vk_fence;
-	fence->queue_signaled_from = nullptr;
+	fence->first = vk_fence;
+	fence->second = nullptr;
 	return FenceID(fence);
 }
 
 Error RenderingDeviceDriverVulkan::fence_wait(FenceID p_fence)
 {
 	Fence* fence = (Fence*)(p_fence.id);
-	VkResult fence_status = vkGetFenceStatus(vk_device, fence->vk_fence);
+	VkResult fence_status = vkGetFenceStatus(vk_device, fence->first);
 	if (fence_status == VK_NOT_READY) {
-		VkResult err = vkWaitForFences(vk_device, 1, &fence->vk_fence, VK_TRUE, UINT64_MAX);
+		VkResult err = vkWaitForFences(vk_device, 1, &fence->first, VK_TRUE, UINT64_MAX);
 		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
 			vformat("Couldn't wait for Vulkan fence (VkResult error %d).", err));
 	}
 
-	VkResult err = vkResetFences(vk_device, 1, &fence->vk_fence);
+	VkResult err = vkResetFences(vk_device, 1, &fence->first);
 	ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
 		vformat("Couldn't reset Vulkan fence (VkResult error %d).", err));
 
-	if (fence->queue_signaled_from != nullptr) {
+	if (fence->second != nullptr) {
 		// Release all semaphores that the command queue associated to the fence waited on the last
 		// time it was submitted.
 		LocalVector<Pair<Fence*, uint32_t>>& pairs =
-			fence->queue_signaled_from->image_semaphores_for_fences;
+			fence->second->image_semaphores_for_fences;
 		uint32_t i = 0;
 		while (i < pairs.size()) {
 			if (pairs[i].first == fence) {
-				_release_image_semaphore(fence->queue_signaled_from, pairs[i].second, true);
-				fence->queue_signaled_from->free_image_semaphores.push_back(pairs[i].second);
+				_release_image_semaphore(fence->second, pairs[i].second, true);
+				fence->second->free_image_semaphores.push_back(pairs[i].second);
 				pairs.remove_at(i);
 			}
 			else {
@@ -19699,7 +19691,7 @@ Error RenderingDeviceDriverVulkan::fence_wait(FenceID p_fence)
 			}
 		}
 
-		fence->queue_signaled_from = nullptr;
+		fence->second = nullptr;
 	}
 
 	return OK;
@@ -19708,7 +19700,7 @@ Error RenderingDeviceDriverVulkan::fence_wait(FenceID p_fence)
 void RenderingDeviceDriverVulkan::fence_free(FenceID p_fence)
 {
 	Fence* fence = (Fence*)(p_fence.id);
-	vkDestroyFence(vk_device, fence->vk_fence, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_FENCE));
+	vkDestroyFence(vk_device, fence->first, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_FENCE));
 	memdelete(fence);
 }
 
@@ -19785,7 +19777,7 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 	CommandQueue* command_queue = (CommandQueue*)(p_cmd_queue.id);
 	Queue& device_queue = queue_families[command_queue->queue_family][command_queue->queue_index];
 	Fence* fence = (Fence*)(p_cmd_fence.id);
-	VkFence vk_fence = (fence != nullptr) ? fence->vk_fence : VK_NULL_HANDLE;
+	VkFence vk_fence = (fence != nullptr) ? fence->first : VK_NULL_HANDLE;
 
 	thread_local LocalVector<VkSemaphore> wait_semaphores;
 	thread_local LocalVector<VkPipelineStageFlags> wait_semaphores_stages;
@@ -19872,7 +19864,7 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 			vformat("Couldn't submit to Vulkan queue (VkResult error %d).", err));
 
 		if (fence != nullptr && !command_queue->pending_semaphores_for_fence.is_empty()) {
-			fence->queue_signaled_from = command_queue;
+			fence->second = command_queue;
 
 			// Indicate to the fence that it should release the semaphores that were waited on this
 			// submission the next time the fence is waited on.
@@ -20102,7 +20094,7 @@ bool RenderingDeviceDriverVulkan::command_buffer_begin_secondary(CommandBufferID
 
 	VkCommandBufferInheritanceInfo inheritance_info = {};
 	inheritance_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO;
-	inheritance_info.renderPass = render_pass->vk_render_pass;
+	inheritance_info.renderPass = render_pass->first;
 	inheritance_info.subpass = p_subpass;
 	inheritance_info.framebuffer = framebuffer->vk_framebuffer;
 
@@ -20701,7 +20693,8 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(
 
 	RenderPassInfo* render_pass_info =
 		VersatileResource::allocate<RenderPassInfo>(resources_allocator);
-	render_pass_info->vk_render_pass = vk_render_pass;
+	render_pass_info->first = vk_render_pass;
+	render_pass_info->second = false;
 
 	DEV_ASSERT(swap_chain->render_pass.id == 0);
 	swap_chain->render_pass = RenderPassID(render_pass_info);
@@ -20986,7 +20979,7 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::framebuffer_create(RenderPassID 
 
 	VkFramebufferCreateInfo framebuffer_create_info = {};
 	framebuffer_create_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-	framebuffer_create_info.renderPass = render_pass->vk_render_pass;
+	framebuffer_create_info.renderPass = render_pass->first;
 	framebuffer_create_info.attachmentCount = p_attachments.size();
 	framebuffer_create_info.pAttachments = vk_img_views;
 	framebuffer_create_info.width = p_width;
@@ -22585,15 +22578,15 @@ RDD::RenderPassID RenderingDeviceDriverVulkan::render_pass_create(
 		vformat("Couldn't create Vulkan render pass (VkResult error %d).", res));
 
 	RenderPassInfo* render_pass = VersatileResource::allocate<RenderPassInfo>(resources_allocator);
-	render_pass->vk_render_pass = vk_render_pass;
-	render_pass->uses_fragment_density_map = uses_fragment_density_map;
+	render_pass->first = vk_render_pass;
+	render_pass->second = uses_fragment_density_map;
 	return RenderPassID(render_pass);
 }
 
 void RenderingDeviceDriverVulkan::render_pass_free(RenderPassID p_render_pass)
 {
 	RenderPassInfo* render_pass = (RenderPassInfo*)(p_render_pass.id);
-	vkDestroyRenderPass(vk_device, render_pass->vk_render_pass,
+	vkDestroyRenderPass(vk_device, render_pass->first,
 		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_RENDER_PASS));
 	VersatileResource::free<RenderPassInfo>(resources_allocator, render_pass);
 }
@@ -22611,7 +22604,7 @@ void RenderingDeviceDriverVulkan::command_begin_render_pass(CommandBufferID p_cm
 	ERR_FAIL_NULL(command_buffer);
 	ERR_FAIL_COND(command_buffer->vk_command_buffer == VK_NULL_HANDLE);
 	ERR_FAIL_NULL(render_pass);
-	ERR_FAIL_COND(render_pass->vk_render_pass == VK_NULL_HANDLE);
+	ERR_FAIL_COND(render_pass->first == VK_NULL_HANDLE);
 	ERR_FAIL_NULL(framebuffer);
 	ERR_FAIL_COND(framebuffer->vk_framebuffer == VK_NULL_HANDLE);
 
@@ -22644,7 +22637,7 @@ void RenderingDeviceDriverVulkan::command_begin_render_pass(CommandBufferID p_cm
 
 	VkRenderPassBeginInfo render_pass_begin = {};
 	render_pass_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-	render_pass_begin.renderPass = render_pass->vk_render_pass;
+	render_pass_begin.renderPass = render_pass->first;
 	render_pass_begin.framebuffer = framebuffer->vk_framebuffer;
 
 	render_pass_begin.renderArea.offset.x = p_rect.position.x;
@@ -22669,7 +22662,7 @@ void RenderingDeviceDriverVulkan::command_end_render_pass(CommandBufferID p_cmd_
 	DEV_ASSERT(command_buffer->active_render_pass != nullptr && "A render pass must be active.");
 
 	if (device_functions_EndRenderPass2KHR != nullptr && fdm_capabilities.offset_supported &&
-		command_buffer->active_render_pass->uses_fragment_density_map) {
+		command_buffer->active_render_pass->second) {
 		LocalVector<VkOffset2D> fragment_density_offsets;
 		if (VulkanHooks::is_bound()) {
 			VulkanHooks::get_fragment_density_offsets(
@@ -23405,7 +23398,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 	pipeline_create_info.pColorBlendState = &color_blend_state_create_info;
 	pipeline_create_info.pDynamicState = &dynamic_state_create_info;
 	pipeline_create_info.layout = shader_info->vk_pipeline_layout;
-	pipeline_create_info.renderPass = render_pass->vk_render_pass;
+	pipeline_create_info.renderPass = render_pass->first;
 	pipeline_create_info.subpass = p_render_subpass;
 
 #if RECORD_PIPELINE_STATISTICS
@@ -30541,7 +30534,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 								GLES3::LightStorage::get_lightmap_instance(
 									inst->lightmap_instance);
 							GLES3::Lightmap* lm =
-								GLES3::LightStorage::get_lightmap(li->lightmap);
+								GLES3::LightStorage::get_lightmap(li->first);
 
 							if (lm->uses_spherical_harmonics) {
 								spec_constants |= SceneShaderGLES3::USE_SH_LIGHTMAP;
@@ -30584,7 +30577,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 							GLES3::LightStorage::get_lightmap_instance(
 								inst->lightmap_instance);
 						GLES3::Lightmap* lm =
-							GLES3::LightStorage::get_lightmap(li->lightmap);
+							GLES3::LightStorage::get_lightmap(li->first);
 
 						if (lm->shadowmask_mode != RSE::SHADOWMASK_MODE_NONE) {
 							spec_constants |= SceneShaderGLES3::USE_LIGHTMAP;
@@ -30740,7 +30733,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 								GLES3::LightStorage::get_lightmap_instance(
 									inst->lightmap_instance);
 							GLES3::Lightmap* lm =
-								GLES3::LightStorage::get_lightmap(li->lightmap);
+								GLES3::LightStorage::get_lightmap(li->first);
 
 							GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
 								SceneShaderGLES3::LIGHTMAP_SLICE, inst->lightmap_slice_index,
@@ -30826,7 +30819,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 							GLES3::LightStorage::get_lightmap_instance(
 								inst->lightmap_instance);
 						GLES3::Lightmap* lm =
-							GLES3::LightStorage::get_lightmap(li->lightmap);
+							GLES3::LightStorage::get_lightmap(li->first);
 
 						GLuint tex = GLES3::TextureStorage::texture_get_texid(lm->light_texture);
 						glActiveTexture(GL_TEXTURE0 + GLES3::Config::max_texture_image_units - 4);
@@ -30865,7 +30858,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 
 						if (lm->uses_spherical_harmonics) {
 							Basis to_lm =
-								li->transform.basis.inverse() * p_render_data->cam_transform.basis;
+								li->second.basis.inverse() * p_render_data->cam_transform.basis;
 							to_lm = to_lm.inverse().transposed();
 							GLfloat matrix[9] = {
 								(GLfloat)to_lm.rows[0][0],
@@ -34859,9 +34852,7 @@ void GLES3::LightStorage::lightmap_set_shadowmask_mode(RID p_lightmap, RSE::Shad
 
 RID GLES3::LightStorage::lightmap_instance_create(RID p_lightmap)
 {
-	LightmapInstance li;
-	li.lightmap = p_lightmap;
-	return lightmap_instance_owner.make_rid(li);
+	return lightmap_instance_owner.make_rid(LightmapInstance(p_lightmap, Transform3D()));
 }
 
 void GLES3::LightStorage::lightmap_instance_free(RID p_lightmap)
@@ -34874,7 +34865,7 @@ void GLES3::LightStorage::lightmap_instance_set_transform(
 {
 	LightmapInstance* li = lightmap_instance_owner.get_or_null(p_lightmap);
 	ERR_FAIL_NULL(li);
-	li->transform = p_transform;
+	li->second = p_transform;
 }
 
 /* SHADOW ATLAS API */

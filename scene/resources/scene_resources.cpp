@@ -1981,19 +1981,10 @@ class MeshDataTool : public RefCounted
 
 	Vector<Vertex> vertices;
 
-	struct Edge
-	{
-		int vertex[2] = {};
-		Vector<int> faces;
-	};
-
+	using Edge = Pair<Vector2i, Vector<int>>;
 	Vector<Edge> edges;
 
-	struct Face
-	{
-		int v[3] = {};
-		int edges[3] = {};
-	};
+	using Face = Pair<Vector3i, Vector3i>;
 
 	Vector<Face> faces;
 
@@ -2195,35 +2186,35 @@ int MeshDataTool::get_edge_vertex(int p_edge, int p_vertex) const
 {
 	ERR_FAIL_INDEX_V(p_edge, edges.size(), -1);
 	ERR_FAIL_INDEX_V(p_vertex, 2, -1);
-	return edges[p_edge].vertex[p_vertex];
+	return edges[p_edge].first[p_vertex];
 }
 
 Vector<int> MeshDataTool::get_edge_faces(int p_edge) const
 {
 	ERR_FAIL_INDEX_V(p_edge, edges.size(), Vector<int>());
-	return edges[p_edge].faces;
+	return edges[p_edge].second;
 }
 
 int MeshDataTool::get_face_vertex(int p_face, int p_vertex) const
 {
 	ERR_FAIL_INDEX_V(p_face, faces.size(), -1);
 	ERR_FAIL_INDEX_V(p_vertex, 3, -1);
-	return faces[p_face].v[p_vertex];
+	return faces[p_face].first[p_vertex];
 }
 
 int MeshDataTool::get_face_edge(int p_face, int p_vertex) const
 {
 	ERR_FAIL_INDEX_V(p_face, faces.size(), -1);
 	ERR_FAIL_INDEX_V(p_vertex, 3, -1);
-	return faces[p_face].edges[p_vertex];
+	return faces[p_face].second[p_vertex];
 }
 
 Vector3 MeshDataTool::get_face_normal(int p_face) const
 {
 	ERR_FAIL_INDEX_V(p_face, faces.size(), Vector3());
-	Vector3 v0 = vertices[faces[p_face].v[0]].vertex;
-	Vector3 v1 = vertices[faces[p_face].v[1]].vertex;
-	Vector3 v2 = vertices[faces[p_face].v[2]].vertex;
+	Vector3 v0 = vertices[faces[p_face].first[0]].vertex;
+	Vector3 v1 = vertices[faces[p_face].first[1]].vertex;
+	Vector3 v2 = vertices[faces[p_face].first[2]].vertex;
 
 	return Plane(v0, v1, v2).normal;
 }
@@ -3371,7 +3362,7 @@ String SceneState::get_node_property_name(int p_idx, int p_prop) const
 {
 	ERR_FAIL_INDEX_V(p_idx, nodes.size(), String());
 	ERR_FAIL_INDEX_V(p_prop, nodes[p_idx].properties.size(), String());
-	return names[nodes[p_idx].properties[p_prop].name & FLAG_PROP_NAME_MASK];
+	return names[nodes[p_idx].properties[p_prop] & FLAG_PROP_NAME_MASK];
 }
 
 Vector<String> SceneState::get_node_deferred_nodepath_properties(int p_idx) const
@@ -3382,7 +3373,7 @@ Vector<String> SceneState::get_node_deferred_nodepath_properties(int p_idx) cons
 	if (p_idx < nodes.size()) {
 		// Find in built-in nodes.
 		for (int i = 0; i < nodes[p_idx].properties.size(); i++) {
-			uint32_t idx = nodes[p_idx].properties[i].name;
+			uint32_t idx = nodes[p_idx].properties[i];
 			if (idx & FLAG_PATH_PROPERTY_IS_NODE) {
 				ret.push_back(names[idx & FLAG_PROP_NAME_MASK]);
 			}
@@ -8965,19 +8956,19 @@ Ref<NavigationPolygon> TileData::get_navigation_polygon(
 {
 	ERR_FAIL_INDEX_V(p_layer_id, navigation.size(), Ref<NavigationPolygon>());
 
-	const NavigationLayerTileData& layer_tile_data = navigation[p_layer_id];
+	NavigationLayerTileData& layer_tile_data = navigation.write[p_layer_id];
 
 	int key = int(p_flip_h) | int(p_flip_v) << 1 | int(p_transpose) << 2;
 	if (key == 0) {
-		return layer_tile_data.navigation_polygon;
+		return layer_tile_data.first;
 	}
 
-	if (layer_tile_data.navigation_polygon.is_null()) {
+	if (layer_tile_data.first.is_null()) {
 		return Ref<NavigationPolygon>();
 	}
 
 	HashMap<int, Ref<NavigationPolygon>>::Iterator I =
-		layer_tile_data.transformed_navigation_polygon.find(key);
+		layer_tile_data.second.find(key);
 	if (!I) {
 		Ref<NavigationPolygon> transformed_polygon;
 		transformed_polygon.instantiate();
@@ -8988,7 +8979,7 @@ Ref<NavigationPolygon> TileData::get_navigation_polygon(
 		// - If there are polygons provided, preserve for polygons, don't preserve for vertices (so
 		// the vertex order is unchanged and polygons don't need reindexing).
 
-		Vector<Vector<int>> new_polygons = layer_tile_data.navigation_polygon->get_polygons();
+		Vector<Vector<int>> new_polygons = layer_tile_data.first->get_polygons();
 		if ((p_flip_h != p_flip_v) != p_transpose) {
 			for (Vector<int>& polygon : new_polygons) {
 				polygon.reverse();
@@ -8996,10 +8987,10 @@ Ref<NavigationPolygon> TileData::get_navigation_polygon(
 		}
 
 		PackedVector2Array new_points =
-			get_transformed_vertices(layer_tile_data.navigation_polygon->get_vertices(), p_flip_h,
+			get_transformed_vertices(layer_tile_data.first->get_vertices(), p_flip_h,
 				p_flip_v, p_transpose, new_polygons.is_empty());
 
-		const Vector<Vector<Vector2>> outlines = layer_tile_data.navigation_polygon->get_outlines();
+		const Vector<Vector<Vector2>> outlines = layer_tile_data.first->get_outlines();
 		int outline_count = outlines.size();
 
 		Vector<Vector<Vector2>> new_outlines;
@@ -9012,7 +9003,7 @@ Ref<NavigationPolygon> TileData::get_navigation_polygon(
 
 		transformed_polygon->set_data(new_points, new_polygons, new_outlines);
 
-		layer_tile_data.transformed_navigation_polygon[key] = transformed_polygon;
+		layer_tile_data.second[key] = transformed_polygon;
 		return transformed_polygon;
 	}
 	else {
@@ -15351,14 +15342,14 @@ Vector<int> ImporterMesh::get_surface_lod_indices(int p_surface, int p_lod) cons
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), Vector<int>());
 	ERR_FAIL_INDEX_V(p_lod, surfaces[p_surface].lods.size(), Vector<int>());
 
-	return surfaces[p_surface].lods[p_lod].indices;
+	return surfaces[p_surface].lods[p_lod].first;
 }
 
 float ImporterMesh::get_surface_lod_size(int p_surface, int p_lod) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), 0);
 	ERR_FAIL_INDEX_V(p_lod, surfaces[p_surface].lods.size(), 0);
-	return surfaces[p_surface].lods[p_lod].distance;
+	return surfaces[p_surface].lods[p_lod].second;
 }
 
 uint64_t ImporterMesh::get_surface_format(int p_surface) const

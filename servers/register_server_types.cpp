@@ -23737,8 +23737,7 @@ int PhysicsDirectSpaceState2D::intersect_point(
 			continue;
 		}
 
-		r_results[cc].rid = col_obj->get_self();
-		r_results[cc].shape = shape_idx;
+		r_results[cc] = PS2DT::ShapeResult(col_obj->get_self(), shape_idx);
 
 		cc++;
 	}
@@ -23834,56 +23833,7 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 	return true;
 }
 
-struct _RestCallbackData2D
-{
-	const GodotCollisionObject2D* object = nullptr;
-	const GodotCollisionObject2D* best_object = nullptr;
-	int local_shape = 0;
-	int best_local_shape = 0;
-	int shape = 0;
-	int best_shape = 0;
-	Vector2 best_contact;
-	Vector2 best_normal;
-	real_t best_len = 0.0;
-	Vector2 valid_dir;
-	real_t valid_depth = 0.0;
-	real_t min_allowed_depth = 0.0;
-};
 
-static void _rest_cbk_result(const Vector2& p_point_A, const Vector2& p_point_B, void* p_userdata)
-{
-	_RestCallbackData2D* rd = static_cast<_RestCallbackData2D*>(p_userdata);
-
-	Vector2 contact_rel = p_point_B - p_point_A;
-	real_t len = contact_rel.length();
-
-	if (len < rd->min_allowed_depth) {
-		return;
-	}
-
-	if (len <= rd->best_len) {
-		return;
-	}
-
-	Vector2 normal = contact_rel / len;
-
-	if (rd->valid_dir != Vector2()) {
-		if (len > rd->valid_depth) {
-			return;
-		}
-
-		if (rd->valid_dir.dot(normal) > -CMP_EPSILON) {
-			return;
-		}
-	}
-
-	rd->best_len = len;
-	rd->best_contact = p_point_B;
-	rd->best_normal = normal;
-	rd->best_object = rd->object;
-	rd->best_shape = rd->shape;
-	rd->best_local_shape = rd->local_shape;
-}
 
 int GodotSpace2D::_cull_aabb_for_body(GodotBody2D* p_body, const Rect2& p_aabb)
 {
@@ -25549,8 +25499,7 @@ void GodotShape2D::set_concave_polygon(const Vector<Vector2>& p_segments)
 			pointmap[b] = idx_b;
 		}
 
-		concave_segments.write[i].points[0] = idx_a;
-		concave_segments.write[i].points[1] = idx_b;
+		concave_segments.write[i] = Vector2i(idx_a, idx_b);
 
 		Rect2 s_aabb(a, Size2());
 		s_aabb.expand_to(b);
@@ -26015,8 +25964,8 @@ bool GodotShape2D::intersect_segment(
 				else {
 					if (bvh2.left < 0) {
 						const ConcaveSegment& s = segmentptr[bvh2.right];
-						Vector2 a = pointptr[s.points[0]];
-						Vector2 b = pointptr[s.points[1]];
+						Vector2 a = pointptr[s[0]];
+						Vector2 b = pointptr[s[1]];
 
 						Vector2 res;
 
@@ -26197,8 +26146,8 @@ void GodotShape2D::cull(
 			else {
 				if (bvh2.left < 0) {
 					const ConcaveSegment& s = segmentptr[bvh2.right];
-					Vector2 a = pointptr[s.points[0]];
-					Vector2 b = pointptr[s.points[1]];
+					Vector2 a = pointptr[s[0]];
+					Vector2 b = pointptr[s[1]];
 
 					GodotShape2D ss(a, b, (b - a).orthogonal().normalized());
 
@@ -29061,8 +29010,6 @@ class NavMeshGenerator3D final
 	static Mutex baking_navmesh_mutex;
 	static Mutex generator_task_mutex;
 
-	static RWLock generator_parsers_rwlock;
-
 	static bool use_threads;
 	static bool baking_use_multiple_threads;
 	static bool baking_use_high_priority_threads;
@@ -29159,7 +29106,6 @@ public:
 
 Mutex NavMeshGenerator3D::baking_navmesh_mutex;
 Mutex NavMeshGenerator3D::generator_task_mutex;
-RWLock NavMeshGenerator3D::generator_parsers_rwlock;
 bool NavMeshGenerator3D::use_threads = true;
 bool NavMeshGenerator3D::baking_use_multiple_threads = true;
 bool NavMeshGenerator3D::baking_use_high_priority_threads = true;
@@ -30515,7 +30461,7 @@ void AudioServer::_mix_step()
 	// This is legacy code from 3.x that allows video players and other audio sources that do not
 	// implement AudioStreamPlayback to output audio.
 	for (CallbackItem* ci : data->mix_callback_list) {
-		ci->callback(ci->userdata);
+		ci->first(ci->second);
 	}
 
 	// Main mixing loop for audio streams.
@@ -31396,7 +31342,7 @@ String AudioServer::get_driver_name() { return AudioDriverManager::get_active_dr
 void AudioServer::notify_listener_changed()
 {
 	for (CallbackItem* ci : data->listener_changed_callback_list) {
-		ci->callback(ci->userdata);
+		ci->first(ci->second);
 	}
 }
 
@@ -31487,16 +31433,14 @@ double AudioServer::get_time_since_last_mix()
 
 void AudioServer::add_update_callback(AudioCallback p_callback, void* p_userdata)
 {
-	CallbackItem* ci = new CallbackItem();
-	ci->callback = p_callback;
-	ci->userdata = p_userdata;
+	CallbackItem* ci = new CallbackItem(p_callback, p_userdata);
 	data->update_callback_list.insert(ci);
 }
 
 void AudioServer::remove_update_callback(AudioCallback p_callback, void* p_userdata)
 {
 	for (CallbackItem* ci : data->update_callback_list) {
-		if (ci->callback == p_callback && ci->userdata == p_userdata) {
+		if (ci->first == p_callback && ci->second == p_userdata) {
 			data->update_callback_list.erase(ci, [](CallbackItem* c) { delete c; });
 		}
 	}
@@ -31504,16 +31448,14 @@ void AudioServer::remove_update_callback(AudioCallback p_callback, void* p_userd
 
 void AudioServer::add_mix_callback(AudioCallback p_callback, void* p_userdata)
 {
-	CallbackItem* ci = new CallbackItem();
-	ci->callback = p_callback;
-	ci->userdata = p_userdata;
+	CallbackItem* ci = new CallbackItem(p_callback, p_userdata);
 	data->mix_callback_list.insert(ci);
 }
 
 void AudioServer::remove_mix_callback(AudioCallback p_callback, void* p_userdata)
 {
 	for (CallbackItem* ci : data->mix_callback_list) {
-		if (ci->callback == p_callback && ci->userdata == p_userdata) {
+		if (ci->first == p_callback && ci->second == p_userdata) {
 			data->mix_callback_list.erase(ci, [](CallbackItem* c) { delete c; });
 		}
 	}
@@ -31521,16 +31463,14 @@ void AudioServer::remove_mix_callback(AudioCallback p_callback, void* p_userdata
 
 void AudioServer::add_listener_changed_callback(AudioCallback p_callback, void* p_userdata)
 {
-	CallbackItem* ci = new CallbackItem();
-	ci->callback = p_callback;
-	ci->userdata = p_userdata;
+	CallbackItem* ci = new CallbackItem(p_callback, p_userdata);
 	data->listener_changed_callback_list.insert(ci);
 }
 
 void AudioServer::remove_listener_changed_callback(AudioCallback p_callback, void* p_userdata)
 {
 	for (CallbackItem* ci : data->listener_changed_callback_list) {
-		if (ci->callback == p_callback && ci->userdata == p_userdata) {
+		if (ci->first == p_callback && ci->second == p_userdata) {
 			data->listener_changed_callback_list.erase(ci, [](CallbackItem* c) { delete c; });
 		}
 	}
@@ -33619,7 +33559,7 @@ void AudioStreamPolyphonic::add_stream(int p_index, Ref<AudioStream> p_stream, f
 		p_index = audio_stream_pool.size();
 	}
 	ERR_FAIL_COND(p_index > audio_stream_pool.size());
-	PoolEntry entry{ p_stream, p_weight };
+	PoolEntry entry(p_stream, p_weight);
 	audio_stream_pool.insert(p_index, entry);
 }
 
@@ -33644,28 +33584,35 @@ void AudioStreamPolyphonic::remove_stream(int p_index)
 void AudioStreamPolyphonic::set_stream(int p_index, Ref<AudioStream> p_stream)
 {
 	ERR_FAIL_INDEX(p_index, audio_stream_pool.size());
-	audio_stream_pool.write[p_index].stream = p_stream;
+	audio_stream_pool.write[p_index].first = p_stream;
 }
 
 Ref<AudioStream> AudioStreamPolyphonic::get_stream(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, audio_stream_pool.size(), nullptr);
-	return audio_stream_pool[p_index].stream;
+	return audio_stream_pool[p_index].first;
 }
 
 void AudioStreamPolyphonic::set_stream_probability_weight(int p_index, float p_weight)
 {
 	ERR_FAIL_INDEX(p_index, audio_stream_pool.size());
-	audio_stream_pool.write[p_index].weight = p_weight;
+	audio_stream_pool.write[p_index].second = p_weight;
 }
 
 float AudioStreamPolyphonic::get_stream_probability_weight(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, audio_stream_pool.size(), 0);
-	return audio_stream_pool[p_index].weight;
+	return audio_stream_pool[p_index].second;
 }
 
-void AudioStreamPolyphonic::set_streams_count(int p_count) { audio_stream_pool.resize(p_count); }
+void AudioStreamPolyphonic::set_streams_count(int p_count)
+{
+	int prev = audio_stream_pool.size();
+	audio_stream_pool.resize(p_count);
+	for (int i = prev; i < p_count; i++) {
+		audio_stream_pool.write[i].second = 1.0f;
+	}
+}
 
 int AudioStreamPolyphonic::get_streams_count() const { return audio_stream_pool.size(); }
 
@@ -33723,9 +33670,9 @@ Ref<AudioStreamPlayback> AudioStreamPolyphonic::instance_playback_random()
 	double total_weight = 0;
 	Vector<PoolEntry> local_pool;
 	for (const PoolEntry& entry : audio_stream_pool) {
-		if (entry.stream.is_valid() && entry.weight > 0) {
+		if (entry.first.is_valid() && entry.second > 0) {
 			local_pool.push_back(entry);
-			total_weight += entry.weight;
+			total_weight += entry.second;
 		}
 	}
 	if (local_pool.is_empty()) {
@@ -33734,18 +33681,18 @@ Ref<AudioStreamPlayback> AudioStreamPolyphonic::instance_playback_random()
 	double chosen_cumulative_weight = Math::random(0.0, total_weight);
 	double cumulative_weight = 0;
 	for (PoolEntry& entry : local_pool) {
-		cumulative_weight += entry.weight;
+		cumulative_weight += entry.second;
 		if (cumulative_weight > chosen_cumulative_weight) {
-			playback->randomizer_playback = entry.stream->instantiate_playback();
-			last_playback = entry.stream;
+			playback->randomizer_playback = entry.first->instantiate_playback();
+			last_playback = entry.first;
 			break;
 		}
 	}
 	if (playback->randomizer_playback.is_null()) {
 		// This indicates a floating point error. Take the last element.
-		last_playback = local_pool[local_pool.size() - 1].stream;
+		last_playback = local_pool[local_pool.size() - 1].first;
 		playback->randomizer_playback =
-			local_pool.write[local_pool.size() - 1].stream->instantiate_playback();
+			local_pool.write[local_pool.size() - 1].first->instantiate_playback();
 	}
 	return playback;
 }
@@ -33757,12 +33704,12 @@ Ref<AudioStreamPlayback> AudioStreamPolyphonic::instance_playback_no_repeats()
 	double total_weight = 0;
 	Vector<PoolEntry> local_pool;
 	for (const PoolEntry& entry : audio_stream_pool) {
-		if (entry.stream == last_playback) {
+		if (entry.first == last_playback) {
 			continue;
 		}
-		if (entry.stream.is_valid() && entry.weight > 0) {
+		if (entry.first.is_valid() && entry.second > 0) {
 			local_pool.push_back(entry);
-			total_weight += entry.weight;
+			total_weight += entry.second;
 		}
 	}
 	if (local_pool.is_empty()) {
@@ -33779,18 +33726,18 @@ Ref<AudioStreamPlayback> AudioStreamPolyphonic::instance_playback_no_repeats()
 	double chosen_cumulative_weight = Math::random(0.0, total_weight);
 	double cumulative_weight = 0;
 	for (PoolEntry& entry : local_pool) {
-		cumulative_weight += entry.weight;
+		cumulative_weight += entry.second;
 		if (cumulative_weight > chosen_cumulative_weight) {
-			last_playback = entry.stream;
-			playback->randomizer_playback = entry.stream->instantiate_playback();
+			last_playback = entry.first;
+			playback->randomizer_playback = entry.first->instantiate_playback();
 			break;
 		}
 	}
 	if (playback->randomizer_playback.is_null()) {
 		// This indicates a floating point error. Take the last element.
-		last_playback = local_pool[local_pool.size() - 1].stream;
+		last_playback = local_pool[local_pool.size() - 1].first;
 		playback->randomizer_playback =
-			local_pool.write[local_pool.size() - 1].stream->instantiate_playback();
+			local_pool.write[local_pool.size() - 1].first->instantiate_playback();
 	}
 	return playback;
 }
@@ -33805,14 +33752,14 @@ Ref<AudioStreamPlayback> AudioStreamPolyphonic::instance_playback_sequential()
 
 	Vector<Ref<AudioStream>> local_pool;
 	for (const PoolEntry& entry : audio_stream_pool) {
-		if (entry.stream.is_null()) {
+		if (entry.first.is_null()) {
 			continue;
 		}
-		if (local_pool.has(entry.stream)) {
+		if (local_pool.has(entry.first)) {
 			WARN_PRINT("Duplicate stream in sequential playback pool");
 			continue;
 		}
-		local_pool.push_back(entry.stream);
+		local_pool.push_back(entry.first);
 	}
 	if (local_pool.is_empty()) {
 		return playback;
@@ -33874,7 +33821,7 @@ bool AudioStreamPolyphonic::is_monophonic() const
 {
 	if (mode == MODE_RANDOMIZER) {
 		for (const PoolEntry& entry : audio_stream_pool) {
-			if (entry.stream.is_valid() && entry.stream->is_monophonic()) {
+			if (entry.first.is_valid() && entry.first->is_monophonic()) {
 				return true;
 			}
 		}
@@ -54196,56 +54143,7 @@ class TextServerAdvanced final : public TextServer
 	bool _shape_substr(ShapedTextDataAdvanced* p_new_sd, const ShapedTextDataAdvanced* p_sd,
 		int64_t p_start, int64_t p_length) const;
 
-	struct FontPriorityList
-	{
-		friend class TextServerAdvanced;
 
-		const int PRIORITY_SKIP = 100; // Font already used.
-		const int PRIORITY_MAX = 2;
-		int current_priority = 0;
-		uint32_t current_index = 0;
-		uint32_t font_count = 0;
-		String language;
-		String script_code;
-		bool color = false;
-		LocalVector<Pair<RID, int>> unprocessed_fonts;
-		LocalVector<RID> fonts;
-		const TextServerAdvanced* text_server;
-
-		_FORCE_INLINE_ uint32_t size() const { return font_count; }
-
-		RID operator[](uint32_t p_index)
-		{
-			if (p_index < fonts.size()) {
-				return fonts[p_index];
-			}
-			while (current_priority < PRIORITY_MAX || current_index < font_count) {
-				if (current_index >= font_count) {
-					current_priority++;
-					current_index = 0;
-				}
-				const RID& font = unprocessed_fonts[current_index].first;
-				int& priority = unprocessed_fonts[current_index].second;
-				if (priority < 0) {
-					priority = 0;
-				}
-				if (priority == current_priority) {
-					unprocessed_fonts[current_index].second = PRIORITY_SKIP;
-					fonts.push_back(font);
-					if (p_index < fonts.size()) {
-						return fonts[p_index];
-					}
-				}
-				current_index++;
-			}
-			return RID();
-		}
-	};
-
-	void _shape_run(ShapedTextDataAdvanced* p_sd, int64_t p_start, int64_t p_end,
-		const String& p_language, hb_script_t p_script, hb_direction_t p_direction,
-		FontPriorityList& p_fonts, int64_t p_span, int64_t p_fb_index, int64_t p_prev_start,
-		int64_t p_prev_end, RID p_prev_font);
 	Glyph _shape_single_glyph(ShapedTextDataAdvanced* p_sd, char32_t p_char, hb_script_t p_script,
 		hb_direction_t p_direction, const RID& p_font, int64_t p_font_size);
 	_FORCE_INLINE_ RID _find_sys_font_for_text(const RID& p_fdef, const String& p_script_code,
@@ -61365,12 +61263,10 @@ void uninitialize_text_server_adv_module(ModuleInitializationLevel p_level)
 
 Mutex NavMeshGenerator2D::baking_navmesh_mutex;
 Mutex NavMeshGenerator2D::generator_task_mutex;
-RWLock NavMeshGenerator2D::generator_parsers_rwlock;
 bool NavMeshGenerator2D::use_threads = true;
 bool NavMeshGenerator2D::baking_use_multiple_threads = true;
 bool NavMeshGenerator2D::baking_use_high_priority_threads = true;
 HashSet<Ref<NavigationPolygon>> NavMeshGenerator2D::baking_navmeshes;
-LocalVector<NavMeshGeometryParser2D*> NavMeshGenerator2D::generator_parsers;
 
 void NavMeshGenerator2D::initialize()
 {
@@ -61404,12 +61300,7 @@ void NavMeshGenerator2D::generator_thread_bake(void* p_arg)
 	generator_task->status = NavMeshGeneratorTask2D::TaskStatus::BAKING_FINISHED;
 }
 
-void NavMeshGenerator2D::set_generator_parsers(
-	const LocalVector<NavMeshGeometryParser2D*>& p_parsers)
-{
-	RWLockWrite write_lock(generator_parsers_rwlock);
-	generator_parsers = p_parsers;
-}
+
 
 static void generator_recursive_process_polytree_items(
 	List<TPPLPoly>& p_tppl_in_polygon, const Clipper2Lib::PolyPathD* p_polypath_item)
@@ -63824,13 +63715,7 @@ void GridMap::_octant_clean_up(const OctantKey& p_key)
 	_debug_clear_octants();
 #endif // DEBUG_ENABLED
 
-	// Erase multimeshes.
 
-	for (int i = 0; i < g.multimesh_instances.size(); i++) {
-		Renderer::free_rid(g.multimesh_instances[i].instance);
-		Renderer::free_rid(g.multimesh_instances[i].multimesh);
-	}
-	g.multimesh_instances.clear();
 }
 
 void GridMap::_notification(int p_what)
@@ -63928,13 +63813,7 @@ void GridMap::_update_visibility()
 		return;
 	}
 
-	for (KeyValue<OctantKey, Octant*>& e : octant_map) {
-		Octant* octant = e.value;
-		for (int i = 0; i < octant->multimesh_instances.size(); i++) {
-			const Octant::MultimeshInstance& mi = octant->multimesh_instances[i];
-			Renderer::instance_set_visible(mi.instance, is_visible_in_tree());
-		}
-	}
+
 
 	for (int i = 0; i < baked_meshes.size(); i++) {
 		Renderer::instance_set_visible(baked_meshes[i], is_visible_in_tree());
@@ -67305,7 +67184,7 @@ XrUuid OpenXRUtil::xruuid_from_string(const String& p_uuid)
 	return new_uuid;
 }
 
-void OpenXRUtil::XrMatrix4x4f_CreateProjection(XrMatrix4x4f* result, const float tanAngleLeft,
+void OpenXRUtil::XrMatrix4x4f_CreateProjection(float* result, const float tanAngleLeft,
 	const float tanAngleRight, const float tanAngleUp, const float tanAngleDown,
 	const float nearZ, const float farZ)
 {
@@ -67319,52 +67198,52 @@ void OpenXRUtil::XrMatrix4x4f_CreateProjection(XrMatrix4x4f* result, const float
 
 	if (farZ <= nearZ) {
 		// place the far plane at infinity
-		result->m[0] = 2.0f / tanAngleWidth;
-		result->m[4] = 0.0f;
-		result->m[8] = (tanAngleRight + tanAngleLeft) / tanAngleWidth;
-		result->m[12] = 0.0f;
+		result[0] = 2.0f / tanAngleWidth;
+		result[4] = 0.0f;
+		result[8] = (tanAngleRight + tanAngleLeft) / tanAngleWidth;
+		result[12] = 0.0f;
 
-		result->m[1] = 0.0f;
-		result->m[5] = 2.0f / tanAngleHeight;
-		result->m[9] = (tanAngleUp + tanAngleDown) / tanAngleHeight;
-		result->m[13] = 0.0f;
+		result[1] = 0.0f;
+		result[5] = 2.0f / tanAngleHeight;
+		result[9] = (tanAngleUp + tanAngleDown) / tanAngleHeight;
+		result[13] = 0.0f;
 
-		result->m[2] = 0.0f;
-		result->m[6] = 0.0f;
-		result->m[10] = -1.0f;
-		result->m[14] = -(nearZ + offsetZ);
+		result[2] = 0.0f;
+		result[6] = 0.0f;
+		result[10] = -1.0f;
+		result[14] = -(nearZ + offsetZ);
 
-		result->m[3] = 0.0f;
-		result->m[7] = 0.0f;
-		result->m[11] = -1.0f;
-		result->m[15] = 0.0f;
+		result[3] = 0.0f;
+		result[7] = 0.0f;
+		result[11] = -1.0f;
+		result[15] = 0.0f;
 	}
 	else {
 		// normal projection
-		result->m[0] = 2.0f / tanAngleWidth;
-		result->m[4] = 0.0f;
-		result->m[8] = (tanAngleRight + tanAngleLeft) / tanAngleWidth;
-		result->m[12] = 0.0f;
+		result[0] = 2.0f / tanAngleWidth;
+		result[4] = 0.0f;
+		result[8] = (tanAngleRight + tanAngleLeft) / tanAngleWidth;
+		result[12] = 0.0f;
 
-		result->m[1] = 0.0f;
-		result->m[5] = 2.0f / tanAngleHeight;
-		result->m[9] = (tanAngleUp + tanAngleDown) / tanAngleHeight;
-		result->m[13] = 0.0f;
+		result[1] = 0.0f;
+		result[5] = 2.0f / tanAngleHeight;
+		result[9] = (tanAngleUp + tanAngleDown) / tanAngleHeight;
+		result[13] = 0.0f;
 
-		result->m[2] = 0.0f;
-		result->m[6] = 0.0f;
-		result->m[10] = -(farZ + offsetZ) / (farZ - nearZ);
-		result->m[14] = -(farZ * (nearZ + offsetZ)) / (farZ - nearZ);
+		result[2] = 0.0f;
+		result[6] = 0.0f;
+		result[10] = -(farZ + offsetZ) / (farZ - nearZ);
+		result[14] = -(farZ * (nearZ + offsetZ)) / (farZ - nearZ);
 
-		result->m[3] = 0.0f;
-		result->m[7] = 0.0f;
-		result->m[11] = -1.0f;
-		result->m[15] = 0.0f;
+		result[3] = 0.0f;
+		result[7] = 0.0f;
+		result[11] = -1.0f;
+		result[15] = 0.0f;
 	}
 }
 
 void OpenXRUtil::XrMatrix4x4f_CreateProjectionFov(
-	XrMatrix4x4f* result, const XrFovf fov, const float nearZ, const float farZ)
+	float* result, const XrFovf fov, const float nearZ, const float farZ)
 {
 	const float tanLeft = Math::tan(fov.angleLeft);
 	const float tanRight = Math::tan(fov.angleRight);
@@ -70449,12 +70328,12 @@ void OpenXRVulkanExtension::get_usable_depth_formats(Vector<int64_t>& p_usable_s
 bool OpenXRVulkanExtension::create_projection_fov(
 	const XrFovf p_fov, double p_z_near, double p_z_far, Projection& r_camera_matrix)
 {
-	OpenXRUtil::XrMatrix4x4f matrix;
-	OpenXRUtil::XrMatrix4x4f_CreateProjectionFov(&matrix, p_fov, (float)p_z_near, (float)p_z_far);
+	float matrix[16];
+	OpenXRUtil::XrMatrix4x4f_CreateProjectionFov(matrix, p_fov, (float)p_z_near, (float)p_z_far);
 
 	for (int j = 0; j < 4; j++) {
 		for (int i = 0; i < 4; i++) {
-			r_camera_matrix.columns[j][i] = matrix.m[j * 4 + i];
+			r_camera_matrix.columns[j][i] = matrix[j * 4 + i];
 		}
 	}
 

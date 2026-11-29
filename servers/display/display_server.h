@@ -3135,11 +3135,7 @@ private:
 		AudioFrame lookahead[LOOKAHEAD_BUFFER_SIZE];
 	};
 
-	struct CallbackItem
-	{
-		AudioCallback callback;
-		void* userdata = nullptr;
-	};
+	using CallbackItem = Pair<AudioCallback, void*>;
 
 	struct Data
 	{
@@ -3828,11 +3824,7 @@ public:
 private:
 	friend class AudioStreamPlaybackPolyphonic;
 
-	struct PoolEntry
-	{
-		Ref<AudioStream> stream;
-		float weight = 1.0f;
-	};
+	using PoolEntry = Pair<Ref<AudioStream>, float>;
 
 	Mode mode = MODE_POLYPHONIC;
 
@@ -11380,8 +11372,8 @@ public:
 		_FORCE_INLINE_ const uint8_t* data() const { return reinterpret_cast<const uint8_t*>(&this[1]); }
 	};
 
-	struct RecordedBufferCopy;
-	struct RecordedBufferToTextureCopy;
+	using RecordedBufferCopy = Pair<RDD::BufferID, RDD::BufferCopyRegion>;
+	using RecordedBufferToTextureCopy = Pair<RDD::BufferID, RDD::BufferTextureCopyRegion>;
 
 	struct RecordedCommand
 	{
@@ -11490,17 +11482,7 @@ public:
 		_FORCE_INLINE_ const RecordedBufferToTextureCopy* buffer_to_texture_copies() const { return reinterpret_cast<const RecordedBufferToTextureCopy*>(&this[1]); }
 	};
 
-	struct RecordedBufferCopy
-	{
-		RDD::BufferID source;
-		RDD::BufferCopyRegion region;
-	};
 
-	struct RecordedBufferToTextureCopy
-	{
-		RDD::BufferID from_buffer;
-		RDD::BufferTextureCopyRegion region;
-	};
 
 	enum ResourceUsage
 	{
@@ -11588,11 +11570,7 @@ public:
 		VectorView<RDD::AttachmentLoadOp> p_load_ops,
 		VectorView<RDD::AttachmentStoreOp> p_store_ops, void* p_user_data);
 
-	struct FramebufferStorage
-	{
-		RDD::FramebufferID framebuffer;
-		RDD::RenderPassID render_pass;
-	};
+	using FramebufferStorage = Pair<RDD::FramebufferID, RDD::RenderPassID>;
 
 	struct FramebufferCache
 	{
@@ -14269,11 +14247,7 @@ namespace RendererCompositorStorage
 	inline RID_Owner<CompositorEffect, true> compositor_effects_owner;
 
 	// Compositor
-	struct Compositor
-	{
-		// Compositor effects
-		Vector<RID> compositor_effects;
-	};
+	using Compositor = Vector<RID>;
 
 	inline RID_Owner<Compositor, true> compositor_owner;
 	void initialize();
@@ -17095,10 +17069,78 @@ struct RendererLightmap
 	Dependency dependency;
 };
 
-struct RendererLightmapInstance
+using RendererLightmapInstance = Pair<RID, Transform3D>;
+
+template <typename GLHandleT = uint32_t>
+struct RendererShadowAtlasT
 {
-	RID lightmap;
-	Transform3D transform;
+	struct Quadrant
+	{
+		uint32_t subdivision = 0;
+
+		struct Shadow
+		{
+			RID owner;
+			bool owner_is_omni = false;
+			uint64_t version = 0;
+			uint64_t fog_version = 0;
+			uint64_t alloc_tick = 0;
+		};
+
+		Vector<Shadow> shadows;
+		LocalVector<GLHandleT> textures;
+		LocalVector<GLHandleT> fbos;
+	} quadrants[4];
+
+	int size_order[4] = {0, 1, 2, 3};
+	uint32_t smallest_subdiv = 0;
+	int size = 0;
+	bool use_16_bits = true;
+	RID depth;
+	RID fb;
+	GLHandleT debug_texture = 0;
+	GLHandleT debug_fbo = 0;
+	HashMap<RID, uint32_t> shadow_owners;
+};
+
+struct RendererCanvasLightUniform
+{
+	float matrix[8];
+	float shadow_matrix[8];
+	float color[4];
+
+	uint8_t shadow_color[4];
+	uint32_t flags;
+	float shadow_pixel_size;
+	float height;
+
+	float position[2];
+	float shadow_z_far_inv;
+	float shadow_y_ofs;
+
+	float atlas_rect[4];
+};
+
+template <typename GLHandleT = uint32_t>
+struct RendererSkeletonT
+{
+	bool use_2d = false;
+	int size = 0;
+	int height = 0;
+	LocalVector<float> data;
+	RID buffer;
+
+	bool dirty = false;
+	RendererSkeletonT* dirty_list = nullptr;
+	Transform2D base_transform_2d;
+
+	RID uniform_set_3d;
+	RID uniform_set_mi;
+	GLHandleT transforms_texture = 0;
+
+	uint64_t version = 1;
+
+	Dependency dependency;
 };
 
 struct RendererReflectionProbeInstance
@@ -20125,10 +20167,7 @@ namespace Delaunay3D
 		ACCEL_GRID_SIZE = 16,
 		QUANTIZATION_MAX = 1 << 16 // A power of two smaller than the 23 bit significand of a float.
 	};
-	struct GridPos {
-		Vector3i pos;
-		List<Simplex *>::Element *E = nullptr;
-	};
+	using GridPos = Pair<Vector3i, List<Simplex *>::Element *>;
 
 	struct Simplex {
 		uint32_t points[4];
@@ -20269,9 +20308,7 @@ namespace Delaunay3D
 		return false;
 	}
 
-	struct OutputSimplex {
-		uint32_t points[4];
-	};
+	using OutputSimplex = Vector4i;
 
 	inline Vector<OutputSimplex> tetrahedralize(const Vector<Vector3> &p_points) {
 		uint32_t point_count = p_points.size();
@@ -20324,10 +20361,7 @@ namespace Delaunay3D
 			for (uint32_t i = 0; i < ACCEL_GRID_SIZE; i++) {
 				for (uint32_t j = 0; j < ACCEL_GRID_SIZE; j++) {
 					for (uint32_t k = 0; k < ACCEL_GRID_SIZE; k++) {
-						GridPos gp;
-						gp.E = acceleration_grid[i][j][k].push_back(root);
-						gp.pos = Vector3i(i, j, k);
-						root->grid_positions.push_back(gp);
+						root->grid_positions.push_back(GridPos(Vector3i(i, j, k), acceleration_grid[i][j][k].push_back(root)));
 					}
 				}
 			}
@@ -20383,8 +20417,8 @@ namespace Delaunay3D
 					simplex_list.erase(simplex->SE);
 
 					for (const GridPos &gp : simplex->grid_positions) {
-						Vector3i p = gp.pos;
-						acceleration_grid[p.x][p.y][p.z].erase(gp.E);
+						Vector3i p = gp.first;
+						acceleration_grid[p.x][p.y][p.z].erase(gp.second);
 					}
 					memdelete(simplex);
 				}
@@ -20414,10 +20448,7 @@ namespace Delaunay3D
 					for (int32_t x = from.x; x <= to.x; x++) {
 						for (int32_t y = from.y; y <= to.y; y++) {
 							for (int32_t z = from.z; z <= to.z; z++) {
-								GridPos gp;
-								gp.pos = Vector3(x, y, z);
-								gp.E = acceleration_grid[x][y][z].push_back(new_simplex);
-								new_simplex->grid_positions.push_back(gp);
+								new_simplex->grid_positions.push_back(GridPos(Vector3i(x, y, z), acceleration_grid[x][y][z].push_back(new_simplex)));
 							}
 						}
 					}
@@ -20447,10 +20478,7 @@ namespace Delaunay3D
 				continue;
 			}
 
-			ret_simplicesw[simplices_written].points[0] = simplex->points[0];
-			ret_simplicesw[simplices_written].points[1] = simplex->points[1];
-			ret_simplicesw[simplices_written].points[2] = simplex->points[2];
-			ret_simplicesw[simplices_written].points[3] = simplex->points[3];
+			ret_simplicesw[simplices_written] = Vector4i(simplex->points[0], simplex->points[1], simplex->points[2], simplex->points[3]);
 			simplices_written++;
 			memdelete(simplex);
 		}
@@ -20991,10 +21019,10 @@ inline Vector<int32_t> tetrahedralize_delaunay(const Vector<Vector3> &p_points) 
 	tetrahedrons.resize(4 * tetr.size());
 	int32_t *ptr = tetrahedrons.ptrw();
 	for (int i = 0; i < tetr.size(); i++) {
-		*ptr++ = tetr[i].points[0];
-		*ptr++ = tetr[i].points[1];
-		*ptr++ = tetr[i].points[2];
-		*ptr++ = tetr[i].points[3];
+		*ptr++ = tetr[i][0];
+		*ptr++ = tetr[i][1];
+		*ptr++ = tetr[i][2];
+		*ptr++ = tetr[i][3];
 	}
 	return tetrahedrons;
 }
@@ -25564,12 +25592,7 @@ private:
 	};
 
 	// Directional lights have separate cull frustums for each cascade, so this struct is needed to specify which one to use for each cull step.
-	struct CullFrustumData {
-		// Functions expect this to store a frustum, so it must be ALWAYS at least Plane[6]. Undefined behavior otherwise.
-		const Plane *frustum_planes = nullptr;
-		// Functions expect this to store frustum corners, so it must be ALWAYS at least Vector3[8]. UB otherwise.
-		const Vector3 *frustum_points = nullptr;
-	};
+	using CullFrustumData = Pair<const Plane *, const Vector3 *>;
 
 	// Same order as godot.
 	enum PlaneOrder {
@@ -26712,11 +26735,7 @@ public:
 class ShaderLanguage
 {
 public:
-	struct TkPos
-	{
-		int char_idx;
-		int tk_line;
-	};
+	using TkPos = Pair<int, int>;
 
 	enum TokenType
 	{
@@ -27642,11 +27661,7 @@ public:
 
 	typedef DataType (*GlobalShaderUniformGetTypeFunc)(const String& p_name);
 
-	struct FilePosition
-	{
-		String file;
-		int line = 0;
-	};
+	using FilePosition = Pair<String, int>;
 
 private:
 	struct KeyWord
@@ -27737,18 +27752,12 @@ private:
 	VaryingFunctionNames varying_function_names;
 	uint32_t base_varying_index = 0;
 
-	TkPos _get_tkpos()
-	{
-		TkPos tkp;
-		tkp.char_idx = char_idx;
-		tkp.tk_line = tk_line;
-		return tkp;
-	}
+	TkPos _get_tkpos() { return TkPos(char_idx, tk_line); }
 
 	void _set_tkpos(TkPos p_pos)
 	{
-		char_idx = p_pos.char_idx;
-		tk_line = p_pos.tk_line;
+		char_idx = p_pos.first;
+		tk_line = p_pos.second;
 	}
 
 	void _set_error(const String& p_str)
@@ -27760,7 +27769,7 @@ private:
 		error_line = tk_line;
 		error_set = true;
 		error_str = p_str;
-		include_positions.write[include_positions.size() - 1].line = tk_line;
+		include_positions.write[include_positions.size() - 1].second = tk_line;
 	}
 
 	void _set_expected_error(const String& p_what)
@@ -34630,20 +34639,30 @@ using RDummy = RasterizerDummy;
 #include "core/string/ustring.h"
 #include "main/splash.gen.h"
 
+template <bool SortByWidth>
+struct RendererAtlasSortItemT
+{
+	RID texture;
+	Point2i pos;
+	Size2i size;
+	Size2i pixel_size;
+
+	bool operator<(const RendererAtlasSortItemT& p_item) const
+	{
+		if constexpr (SortByWidth) {
+			return size.width > p_item.size.width;
+		} else {
+			return size.height > p_item.size.height;
+		}
+	}
+};
+
 namespace RendererRD
 {
 
 struct TextureAtlasRD
 {
-	struct SortItem
-	{
-		RID texture;
-		Vector2i pos;
-		Size2i size;
-		Vector2i pixel_size;
-
-		bool operator<(const SortItem& p_item) const { return size.width > p_item.size.width; }
-	};
+	using SortItem = RendererAtlasSortItemT<true>;
 
 	struct MipMap
 	{
@@ -36050,6 +36069,14 @@ public:
 #include "core/math/vector2.h"
 #include "core/string/ustring.h"
 
+template <typename CacheT, uint32_t HashTableSize = 16381>
+struct RenderHashCacheDataT
+{
+	PagedAllocator<CacheT> cache_allocator;
+	CacheT* hash_table[HashTableSize] = {};
+	uint32_t cache_instances_used = 0;
+};
+
 namespace FramebufferCacheRD
 {
 
@@ -36069,12 +36096,7 @@ namespace FramebufferCacheRD
         HASH_TABLE_SIZE = 16381 // Prime
     };
 
-    struct Data
-    {
-        PagedAllocator<Cache> cache_allocator;
-        Cache* hash_table[HASH_TABLE_SIZE] = {};
-        uint32_t cache_instances_used = 0;
-    };
+    using Data = RenderHashCacheDataT<Cache, HASH_TABLE_SIZE>;
 
     inline Data* data = nullptr;
 
@@ -36355,12 +36377,7 @@ namespace UniformSetCacheRD
 		HASH_TABLE_SIZE = 16381 // Prime
 	};
 
-	struct Data
-	{
-		PagedAllocator<Cache> cache_allocator;
-		Cache* hash_table[HASH_TABLE_SIZE] = {};
-		uint32_t cache_instances_used = 0;
-	};
+	using Data = RenderHashCacheDataT<Cache, HASH_TABLE_SIZE>;
 
 	inline Data* data = nullptr;
 
@@ -40054,35 +40071,7 @@ public:
 	using LightmapInstance = RendererLightmapInstance;
 
 
-	struct ShadowAtlas
-	{
-		struct Quadrant
-		{
-			uint32_t subdivision = 0;
-
-			struct Shadow
-			{
-				RID owner;
-				uint64_t version = 0;
-				uint64_t fog_version = 0;
-				uint64_t alloc_tick = 0;
-
-				Shadow() {}
-			};
-
-			Vector<Shadow> shadows;
-
-			Quadrant() {}
-		} quadrants[4];
-
-		int size_order[4] = {0, 1, 2, 3};
-		uint32_t smallest_subdiv = 0;
-		int size = 0;
-		bool use_16_bits = true;
-		RID depth;
-		RID fb;
-		HashMap<RID, uint32_t> shadow_owners;
-	};
+	using ShadowAtlas = RendererShadowAtlasT<uint32_t>;
 
 	struct ShadowCubemap
 	{
@@ -40879,7 +40868,7 @@ public:
 	_FORCE_INLINE_ static Transform3D lightmap_instance_get_transform(RID p_lightmap_instance)
 	{
 		LightmapInstance* li = lightmap_instance_owner.get_or_null(p_lightmap_instance);
-		return li ? li->transform : Transform3D();
+		return li ? li->second : Transform3D();
 	}
 
 	/* Shadow Atlas API */
@@ -41135,11 +41124,7 @@ private:
 		float pass_alpha_multiplier;
 	};
 
-	struct UBODATA
-	{
-		UBO ubo;
-		UBO prev_ubo;
-	};
+	using UBODATA = Pair<UBO, UBO>;
 };
 
 class RenderDataRD
@@ -44808,23 +44793,7 @@ typedef uint64_t PolygonID;
 namespace RendererRD
 {
 
-struct LightUniform
-{
-	float matrix[8];		// light to texture coordinate matrix
-	float shadow_matrix[8]; // light to shadow coordinate matrix
-	float color[4];
-
-	uint8_t shadow_color[4];
-	uint32_t flags; // index to light texture
-	float shadow_pixel_size;
-	float height;
-
-	float position[2];
-	float shadow_z_far_inv;
-	float shadow_y_ofs;
-
-	float atlas_rect[4];
-};
+using LightUniform = RendererCanvasLightUniform;
 
 struct ShaderSpecialization
 {
@@ -45792,24 +45761,7 @@ private:
 	static inline RID skeleton_shader_pipeline[SKELETON_SHADER_MODE_MAX];
 	static inline RID skeleton_shader_default_uniform_set;
 
-	struct Skeleton
-	{
-		bool use_2d = false;
-		int size = 0;
-		LocalVector<float> data;
-		RID buffer;
-
-		bool dirty = false;
-		Skeleton* dirty_list = nullptr;
-		Transform2D base_transform_2d;
-
-		RID uniform_set_3d;
-		RID uniform_set_mi;
-
-		uint64_t version = 1;
-
-		Dependency dependency;
-	};
+	using Skeleton = RendererSkeletonT<uint32_t>;
 
 	static inline RID_Owner<Skeleton, true> skeleton_owner;
 
@@ -47666,16 +47618,11 @@ String get_handle_as_hex_string(void* p_handle);
 String string_from_xruuid(const XrUuid& xr_uuid);
 XrUuid xruuid_from_string(const String& p_uuid);
 
-struct XrMatrix4x4f
-{
-	float m[16];
-};
-
-void XrMatrix4x4f_CreateProjection(XrMatrix4x4f* result, const float tanAngleLeft,
+void XrMatrix4x4f_CreateProjection(float* result, const float tanAngleLeft,
 	const float tanAngleRight, const float tanAngleUp, const float tanAngleDown,
 	const float nearZ, const float farZ);
 void XrMatrix4x4f_CreateProjectionFov(
-	XrMatrix4x4f* result, const XrFovf fov, const float nearZ, const float farZ);
+	float* result, const XrFovf fov, const float nearZ, const float farZ);
 } // namespace OpenXRUtil
 
 ///////////////////////////////////////////////////////////////////////////
@@ -49728,15 +49675,7 @@ struct TextureAtlas
 		Rect2 uv_rect;
 	};
 
-	struct SortItem
-	{
-		RID texture;
-		Size2i pixel_size;
-		Size2i size;
-		Point2i pos;
-
-		bool operator<(const SortItem& p_item) const { return size.height > p_item.size.height; }
-	};
+	using SortItem = RendererAtlasSortItemT<false>;
 
 	HashMap<RID, Texture> textures;
 	GLuint texture = 0;
@@ -50719,23 +50658,7 @@ struct MultiMesh
 	Dependency dependency;
 };
 
-struct Skeleton
-{
-	bool use_2d = false;
-	int size = 0;
-	int height = 0;
-	LocalVector<float> data;
-
-	bool dirty = false;
-	Skeleton* dirty_list = nullptr;
-	Transform2D base_transform_2d;
-
-	GLuint transforms_texture = 0;
-
-	uint64_t version = 1;
-
-	Dependency dependency;
-};
+using Skeleton = RendererSkeletonT<GLuint>;
 
 class MeshStorage final
 {
@@ -51282,23 +51205,7 @@ struct Data
 	uint32_t max_instance_buffer_size = 16384 * 128;
 };
 
-struct LightUniform
-{
-	float matrix[8];		// light to texture coordinate matrix
-	float shadow_matrix[8]; // light to shadow coordinate matrix
-	float color[4];
-
-	uint8_t shadow_color[4];
-	uint32_t flags; // index to light texture
-	float shadow_pixel_size;
-	float height;
-
-	float position[2];
-	float shadow_z_far_inv;
-	float shadow_y_ofs;
-
-	float atlas_rect[4];
-};
+using LightUniform = RendererCanvasLightUniform;
 
 struct InstanceData
 {
@@ -51774,40 +51681,7 @@ public:
 		SHADOW_INVALID = 0xFFFFFFFF
 	};
 
-	struct ShadowAtlas
-	{
-		struct Quadrant
-		{
-			uint32_t subdivision = 0;
-
-			struct Shadow
-			{
-				RID owner;
-				bool owner_is_omni = false;
-				uint64_t version = 0;
-				uint64_t alloc_tick = 0;
-
-				Shadow() {}
-			};
-
-			Vector<Shadow> shadows;
-			LocalVector<GLuint> textures;
-			LocalVector<GLuint> fbos;
-
-			Quadrant() {}
-		} quadrants[4];
-
-		int size_order[4] = {0, 1, 2, 3};
-		uint32_t smallest_subdiv = 0;
-
-		int size = 0;
-		bool use_16_bits = true;
-
-		GLuint debug_texture = 0;
-		GLuint debug_fbo = 0;
-
-		HashMap<RID, uint32_t> shadow_owners;
-	};
+	using ShadowAtlas = RendererShadowAtlasT<GLuint>;
 
 	/* Static Storage State */
 	static inline RID_Owner<Light, true> light_owner;

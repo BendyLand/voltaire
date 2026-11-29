@@ -39,10 +39,7 @@
 
 #include "core/math/vector2.h"
 
-struct NamedColor {
-	const char *name;
-	Color color;
-};
+using NamedColor = Pair<const char *, Color>;
 
 // NOTE: This data is duplicated in the file:
 // modules/mono/glue/GodotSharp/GodotSharp/Core/Colors.cs

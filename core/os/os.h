@@ -1966,17 +1966,8 @@ public:
 		}
 	};
 
-	struct TouchpadFingerInfo
-	{
-		Vector2 position;
-		float pressure;
-	};
-
-	struct TouchpadInfo
-	{
-		int num_touchpads = 0;
-		HashMap<uint16_t, TouchpadFingerInfo> finger_info;
-	};
+	using TouchpadFingerInfo = Pair<Vector2, float>;
+	using TouchpadInfo = Pair<int, HashMap<uint16_t, TouchpadFingerInfo>>;
 
 	struct VelocityTrack
 	{

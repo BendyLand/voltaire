@@ -38,10 +38,7 @@
 static constexpr char hex_char_table_upper[16] = { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F' };
 static constexpr char hex_char_table_lower[16] = { '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f' };
 
-struct CharRange {
-	char32_t start;
-	char32_t end;
-};
+using CharRange = std::pair<char32_t, char32_t>;
 
 extern const CharRange xid_start[];
 extern const int xid_start_size;
@@ -60,9 +57,9 @@ extern const int unicode_letter_size;
 	int middle = (low + high) / 2; \
 \
 	while (low <= high) { \
-		if (p_char < m_array[middle].start) { \
+		if (p_char < m_array[middle].first) { \
 			high = middle - 1; \
-		} else if (p_char > m_array[middle].end) { \
+		} else if (p_char > m_array[middle].second) { \
 			low = middle + 1; \
 		} else { \
 			return true; \

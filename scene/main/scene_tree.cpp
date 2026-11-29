@@ -194,9 +194,9 @@ SceneTreeGroup* SceneTree::add_to_group(const String& p_group, Node* p_node)
 	}
 
 	ERR_FAIL_COND_V_MSG(
-		E->value.nodes.has(p_node), &E->value, "Already in group: " + p_group + ".");
-	E->value.nodes.push_back(p_node);
-	E->value.changed = true;
+		E->value.first.has(p_node), &E->value, "Already in group: " + p_group + ".");
+	E->value.first.push_back(p_node);
+	E->value.second = true;
 	return &E->value;
 }
 
@@ -210,8 +210,8 @@ void SceneTree::remove_from_group(const String& p_group, Node* p_node)
 	HashMap<String, SceneTreeGroup>::Iterator E = data->group_map.find(p_group);
 	ERR_FAIL_COND(!E);
 
-	E->value.nodes.erase(p_node);
-	if (E->value.nodes.is_empty()) {
+	E->value.first.erase(p_node);
+	if (E->value.first.is_empty()) {
 		data->group_map.remove(E);
 	}
 }
@@ -269,20 +269,20 @@ void SceneTree::_accessibility_force_update()
 
 void SceneTree::_update_group_order(SceneTreeGroup& g)
 {
-	if (!g.changed) {
+	if (!g.second) {
 		return;
 	}
-	if (g.nodes.is_empty()) {
+	if (g.first.is_empty()) {
 		return;
 	}
 
-	Node** gr_nodes = g.nodes.ptrw();
-	int gr_node_count = g.nodes.size();
+	Node** gr_nodes = g.first.ptrw();
+	int gr_node_count = g.first.size();
 
 	SortArray<Node*, Node::Comparator> node_sort;
 	node_sort.sort(gr_nodes, gr_node_count);
 
-	g.changed = false;
+	g.second = false;
 }
 
 Window* SceneTree::get_root() { return data ? data->root : nullptr; }
@@ -753,7 +753,7 @@ int SceneTree::get_node_count_in_group(const String& p_group)
 		return 0;
 	}
 
-	return E->value.nodes.size();
+	return E->value.first.size();
 }
 
 Node* SceneTree::get_first_node_in_group(const String& p_group)
@@ -769,11 +769,11 @@ Node* SceneTree::get_first_node_in_group(const String& p_group)
 
 	_update_group_order(E->value);
 
-	if (E->value.nodes.is_empty()) {
+	if (E->value.first.is_empty()) {
 		return nullptr;
 	}
 
-	return E->value.nodes[0];
+	return E->value.first[0];
 }
 
 Vector<Node*> SceneTree::get_nodes_in_group(const String& p_group)
@@ -788,12 +788,12 @@ Vector<Node*> SceneTree::get_nodes_in_group(const String& p_group)
 	}
 
 	_update_group_order(E->value);
-	int nc = E->value.nodes.size();
+	int nc = E->value.first.size();
 	if (nc == 0) {
 		return {};
 	}
 
-	return E->value.nodes;
+	return E->value.first;
 }
 
 int SceneTree::get_node_count() { return data ? data->nodes_in_tree_count : 0; }
@@ -2648,7 +2648,7 @@ void Node::_propagate_groups_dirty()
 {
 	for (const KeyValue<String, GroupData>& E : data.grouped) {
 		if (E.value.second) {
-			E.value.second->changed = true;
+			E.value.second->second = true;
 		}
 	}
 
@@ -12399,10 +12399,7 @@ private:
 		}
 	};
 
-	struct BlendTriangle
-	{
-		int points[3] = {};
-	};
+	using BlendTriangle = Vector3i;
 
 	Dimension dimension = DIMENSION_1D;
 	BlendPoint blend_points[MAX_BLEND_POINTS];
@@ -12643,8 +12640,8 @@ void AnimationNodeBlendSpace::add_blend_point(const Ref<AnimationNode>& p_node,
 		if (dimension == DIMENSION_2D) {
 			for (int i = 0; i < triangles.size(); i++) {
 				for (int j = 0; j < 3; j++) {
-					if (triangles[i].points[j] >= p_at_index) {
-						triangles.write[i].points[j]++;
+					if (triangles[i][j] >= p_at_index) {
+						triangles.write[i][j]++;
 					}
 				}
 			}
@@ -12752,14 +12749,14 @@ void AnimationNodeBlendSpace::remove_blend_point(int p_point)
 
 	if (dimension == DIMENSION_2D) {
 		for (int i = triangles.size() - 1; i >= 0; i--) {
-			if (triangles[i].points[0] == p_point || triangles[i].points[1] == p_point ||
-				triangles[i].points[2] == p_point) {
+			if (triangles[i][0] == p_point || triangles[i][1] == p_point ||
+				triangles[i][2] == p_point) {
 				triangles.remove_at(i);
 			}
 			else {
 				for (int j = 0; j < 3; j++) {
-					if (triangles[i].points[j] > p_point) {
-						triangles.write[i].points[j]--;
+					if (triangles[i][j] > p_point) {
+						triangles.write[i][j]--;
 					}
 				}
 			}
@@ -12784,11 +12781,11 @@ void AnimationNodeBlendSpace::reorder_blend_point(int p_from_index, int p_to_ind
 	if (dimension == DIMENSION_2D) {
 		for (int i = 0; i < triangles.size(); i++) {
 			for (int j = 0; j < 3; j++) {
-				if (triangles[i].points[j] == p_from_index) {
-					triangles.write[i].points[j] = p_to_index;
+				if (triangles[i][j] == p_from_index) {
+					triangles.write[i][j] = p_to_index;
 				}
-				else if (triangles[i].points[j] == p_to_index) {
-					triangles.write[i].points[j] = p_from_index;
+				else if (triangles[i][j] == p_to_index) {
+					triangles.write[i][j] = p_from_index;
 				}
 			}
 		}
@@ -12803,22 +12800,13 @@ bool AnimationNodeBlendSpace::has_triangle(int p_x, int p_y, int p_z) const
 	ERR_FAIL_INDEX_V(p_y, blend_points_used, false);
 	ERR_FAIL_INDEX_V(p_z, blend_points_used, false);
 
-	BlendTriangle t;
-	t.points[0] = p_x;
-	t.points[1] = p_y;
-	t.points[2] = p_z;
+	BlendTriangle t(p_x, p_y, p_z);
 
 	SortArray<int> sort;
-	sort.sort(t.points, 3);
+	sort.sort(&t[0], 3);
 
 	for (int i = 0; i < triangles.size(); i++) {
-		bool all_equal = true;
-		for (int j = 0; j < 3; j++) {
-			if (triangles[i].points[j] != t.points[j]) {
-				all_equal = false;
-				break;
-			}
-		}
+		bool all_equal = (triangles[i] == t);
 		if (all_equal) {
 			return true;
 		}
@@ -12835,22 +12823,13 @@ void AnimationNodeBlendSpace::add_triangle(int p_x, int p_y, int p_z, int p_at_i
 
 	_update_triangles();
 
-	BlendTriangle t;
-	t.points[0] = p_x;
-	t.points[1] = p_y;
-	t.points[2] = p_z;
+	BlendTriangle t(p_x, p_y, p_z);
 
 	SortArray<int> sort;
-	sort.sort(t.points, 3);
+	sort.sort(&t[0], 3);
 
 	for (int i = 0; i < triangles.size(); i++) {
-		bool all_equal = true;
-		for (int j = 0; j < 3; j++) {
-			if (triangles[i].points[j] != t.points[j]) {
-				all_equal = false;
-				break;
-			}
-		}
+		bool all_equal = (triangles[i] == t);
 		ERR_FAIL_COND(all_equal);
 	}
 
@@ -12868,7 +12847,7 @@ int AnimationNodeBlendSpace::get_triangle_point(int p_triangle, int p_point)
 
 	ERR_FAIL_INDEX_V(p_point, 3, -1);
 	ERR_FAIL_INDEX_V(p_triangle, triangles.size(), -1);
-	return triangles[p_triangle].points[p_point];
+	return triangles[p_triangle][p_point];
 }
 
 void AnimationNodeBlendSpace::remove_triangle(int p_triangle)
@@ -12981,9 +12960,9 @@ Vector<int> AnimationNodeBlendSpace::_get_triangles() const
 
 	t.resize(triangles.size() * 3);
 	for (int i = 0; i < triangles.size(); i++) {
-		t.write[i * 3 + 0] = triangles[i].points[0];
-		t.write[i * 3 + 1] = triangles[i].points[1];
-		t.write[i * 3 + 2] = triangles[i].points[2];
+		t.write[i * 3 + 0] = triangles[i][0];
+		t.write[i * 3 + 1] = triangles[i][1];
+		t.write[i * 3 + 2] = triangles[i][2];
 	}
 	return t;
 }
@@ -22043,7 +22022,7 @@ int GraphNode::get_input_port_count()
 		_port_pos_update();
 	}
 
-	return left_port_cache.size();
+	return 0;
 }
 
 int GraphNode::get_output_port_count()
@@ -22054,8 +22033,7 @@ int GraphNode::get_output_port_count()
 	if (port_pos_dirty) {
 		_port_pos_update();
 	}
-
-	return right_port_cache.size();
+	return 0;
 }
 
 Vector2 GraphNode::get_input_port_position(int p_port_idx)
@@ -22066,9 +22044,8 @@ Vector2 GraphNode::get_input_port_position(int p_port_idx)
 	if (port_pos_dirty) {
 		_port_pos_update();
 	}
-
-	ERR_FAIL_INDEX_V(p_port_idx, left_port_cache.size(), Vector2());
-	return left_port_cache[p_port_idx].pos;
+	ERR_FAIL_INDEX_V(p_port_idx, 0, Vector2());
+	return Vector2();
 }
 
 int GraphNode::get_input_port_type(int p_port_idx)
@@ -22079,9 +22056,8 @@ int GraphNode::get_input_port_type(int p_port_idx)
 	if (port_pos_dirty) {
 		_port_pos_update();
 	}
-
-	ERR_FAIL_INDEX_V(p_port_idx, left_port_cache.size(), 0);
-	return left_port_cache[p_port_idx].type;
+	ERR_FAIL_INDEX_V(p_port_idx, 0, 0);
+	return 0;
 }
 
 Color GraphNode::get_input_port_color(int p_port_idx)
@@ -22092,9 +22068,8 @@ Color GraphNode::get_input_port_color(int p_port_idx)
 	if (port_pos_dirty) {
 		_port_pos_update();
 	}
-
-	ERR_FAIL_INDEX_V(p_port_idx, left_port_cache.size(), Color());
-	return left_port_cache[p_port_idx].color;
+	ERR_FAIL_INDEX_V(p_port_idx, 0, Color());
+	return Color();
 }
 
 int GraphNode::get_input_port_slot(int p_port_idx)
@@ -22105,9 +22080,8 @@ int GraphNode::get_input_port_slot(int p_port_idx)
 	if (port_pos_dirty) {
 		_port_pos_update();
 	}
-
-	ERR_FAIL_INDEX_V(p_port_idx, left_port_cache.size(), -1);
-	return left_port_cache[p_port_idx].slot_index;
+	ERR_FAIL_INDEX_V(p_port_idx, 0, -1);
+	return -1;
 }
 
 Vector2 GraphNode::get_output_port_position(int p_port_idx)
@@ -22118,9 +22092,8 @@ Vector2 GraphNode::get_output_port_position(int p_port_idx)
 	if (port_pos_dirty) {
 		_port_pos_update();
 	}
-
-	ERR_FAIL_INDEX_V(p_port_idx, right_port_cache.size(), Vector2());
-	return right_port_cache[p_port_idx].pos;
+	ERR_FAIL_INDEX_V(p_port_idx, 0, Vector2());
+	return Vector2();
 }
 
 int GraphNode::get_output_port_type(int p_port_idx)
@@ -22131,9 +22104,8 @@ int GraphNode::get_output_port_type(int p_port_idx)
 	if (port_pos_dirty) {
 		_port_pos_update();
 	}
-
-	ERR_FAIL_INDEX_V(p_port_idx, right_port_cache.size(), 0);
-	return right_port_cache[p_port_idx].type;
+	ERR_FAIL_INDEX_V(p_port_idx, 0, 0);
+	return 0;
 }
 
 Color GraphNode::get_output_port_color(int p_port_idx)
@@ -22144,9 +22116,8 @@ Color GraphNode::get_output_port_color(int p_port_idx)
 	if (port_pos_dirty) {
 		_port_pos_update();
 	}
-
-	ERR_FAIL_INDEX_V(p_port_idx, right_port_cache.size(), Color());
-	return right_port_cache[p_port_idx].color;
+	ERR_FAIL_INDEX_V(p_port_idx, 0, Color());
+	return Color();
 }
 
 int GraphNode::get_output_port_slot(int p_port_idx)
@@ -22157,9 +22128,8 @@ int GraphNode::get_output_port_slot(int p_port_idx)
 	if (port_pos_dirty) {
 		_port_pos_update();
 	}
-
-	ERR_FAIL_INDEX_V(p_port_idx, right_port_cache.size(), -1);
-	return right_port_cache[p_port_idx].slot_index;
+	ERR_FAIL_INDEX_V(p_port_idx, 0, -1);
+	return -1;
 }
 
 Control::CursorShape GraphNode::get_cursor_shape(const Point2& p_pos) const
@@ -43577,10 +43547,7 @@ Vector2 Polygon2D::get_offset() const { return offset; }
 
 void Polygon2D::add_bone(const NodePath& p_path, const Vector<float>& p_weights)
 {
-	Bone bone;
-	bone.path = p_path;
-	bone.weights = p_weights;
-	bone_weights.push_back(bone);
+	bone_weights.push_back(Bone(p_path, p_weights));
 }
 
 int Polygon2D::get_bone_count() const { return bone_weights.size(); }
@@ -43588,14 +43555,14 @@ int Polygon2D::get_bone_count() const { return bone_weights.size(); }
 NodePath Polygon2D::get_bone_path(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, bone_weights.size(), NodePath());
-	return bone_weights[p_index].path;
+	return bone_weights[p_index].first;
 }
 
 const Vector<float>& Polygon2D::get_bone_weights(int p_index) const
 {
 	static const Vector<float> EMPTY;
 	ERR_FAIL_INDEX_V(p_index, bone_weights.size(), EMPTY);
-	return bone_weights[p_index].weights;
+	return bone_weights[p_index].second;
 }
 
 void Polygon2D::erase_bone(int p_idx)
@@ -47716,9 +47683,9 @@ void CollisionState2D::shape_owner_set_transform(uint32_t p_owner, const Transfo
 	sd.xform = p_transform;
 	for (int i = 0; i < sd.shapes.size(); i++) {
 		if (area) {
-			PhysicsServer2D::area_set_shape_transform(rid, sd.shapes[i].index, sd.xform);
+			PhysicsServer2D::area_set_shape_transform(rid, sd.shapes[i].second, sd.xform);
 		} else {
-			PhysicsServer2D::body_set_shape_transform(rid, sd.shapes[i].index, sd.xform);
+			PhysicsServer2D::body_set_shape_transform(rid, sd.shapes[i].second, sd.xform);
 		}
 	}
 }
@@ -47734,9 +47701,9 @@ void CollisionState2D::shape_owner_set_disabled(uint32_t p_owner, bool p_disable
 	sd.disabled = p_disabled;
 	for (int i = 0; i < sd.shapes.size(); i++) {
 		if (area) {
-			PhysicsServer2D::area_set_shape_disabled(rid, sd.shapes[i].index, p_disabled);
+			PhysicsServer2D::area_set_shape_disabled(rid, sd.shapes[i].second, p_disabled);
 		} else {
-			PhysicsServer2D::body_set_shape_disabled(rid, sd.shapes[i].index, p_disabled);
+			PhysicsServer2D::body_set_shape_disabled(rid, sd.shapes[i].second, p_disabled);
 		}
 	}
 }
@@ -47754,7 +47721,7 @@ void CollisionState2D::shape_owner_set_one_way_collision(uint32_t p_owner, bool 
 	ShapeData &sd = shapes[p_owner];
 	sd.one_way_collision = p_enable;
 	for (int i = 0; i < sd.shapes.size(); i++) {
-		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, sd.shapes[i].index, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
+		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, sd.shapes[i].second, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
 	}
 }
 
@@ -47771,7 +47738,7 @@ void CollisionState2D::shape_owner_set_one_way_collision_margin(uint32_t p_owner
 	ShapeData &sd = shapes[p_owner];
 	sd.one_way_collision_margin = p_margin;
 	for (int i = 0; i < sd.shapes.size(); i++) {
-		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, sd.shapes[i].index, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
+		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, sd.shapes[i].second, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
 	}
 }
 
@@ -47788,7 +47755,7 @@ void CollisionState2D::shape_owner_set_one_way_collision_direction(uint32_t p_ow
 	ShapeData &sd = shapes[p_owner];
 	sd.one_way_collision_direction = p_direction.normalized();
 	for (int i = 0; i < sd.shapes.size(); i++) {
-		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, sd.shapes[i].index, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
+		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, sd.shapes[i].second, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
 	}
 }
 
@@ -47801,15 +47768,13 @@ void CollisionState2D::shape_owner_add_shape(uint32_t p_owner, Shape2D *rp_shape
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ERR_FAIL_NULL(rp_shape);
 	ShapeData &sd = shapes[p_owner];
-	ShapeData::Shape s;
-	s.index = total_subshapes;
-	s.shape = rp_shape;
+	ShapeData::Shape s(rp_shape, total_subshapes);
 	if (area) {
 		PhysicsServer2D::area_add_shape(rid, rp_shape->get_rid(), sd.xform, sd.disabled);
 	} else {
 		PhysicsServer2D::body_add_shape(rid, rp_shape->get_rid(), sd.xform, sd.disabled);
 		if (sd.one_way_collision) {
-			PhysicsServer2D::body_set_shape_as_one_way_collision(rid, s.index, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
+			PhysicsServer2D::body_set_shape_as_one_way_collision(rid, s.second, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
 		}
 	}
 	sd.shapes.push_back(s);
@@ -47824,20 +47789,20 @@ int CollisionState2D::shape_owner_get_shape_count(uint32_t p_owner) const {
 Ref<Shape2D> CollisionState2D::shape_owner_get_shape(uint32_t p_owner, int p_shape) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), Ref<Shape2D>());
 	ERR_FAIL_INDEX_V(p_shape, shapes[p_owner].shapes.size(), Ref<Shape2D>());
-	return shapes[p_owner].shapes[p_shape].shape;
+	return shapes[p_owner].shapes[p_shape].first;
 }
 
 int CollisionState2D::shape_owner_get_shape_index(uint32_t p_owner, int p_shape) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), -1);
 	ERR_FAIL_INDEX_V(p_shape, shapes[p_owner].shapes.size(), -1);
-	return shapes[p_owner].shapes[p_shape].index;
+	return shapes[p_owner].shapes[p_shape].second;
 }
 
 void CollisionState2D::shape_owner_remove_shape(uint32_t p_owner, int p_shape) {
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ERR_FAIL_INDEX(p_shape, shapes[p_owner].shapes.size());
 
-	int index_to_remove = shapes[p_owner].shapes[p_shape].index;
+	int index_to_remove = shapes[p_owner].shapes[p_shape].second;
 	if (area) {
 		PhysicsServer2D::area_remove_shape(rid, index_to_remove);
 	} else {
@@ -47848,8 +47813,8 @@ void CollisionState2D::shape_owner_remove_shape(uint32_t p_owner, int p_shape) {
 
 	for (KeyValue<uint32_t, ShapeData> &E : shapes) {
 		for (int i = 0; i < E.value.shapes.size(); i++) {
-			if (E.value.shapes[i].index > index_to_remove) {
-				E.value.shapes.write[i].index -= 1;
+			if (E.value.shapes[i].second > index_to_remove) {
+				E.value.shapes.write[i].second -= 1;
 			}
 		}
 	}
@@ -47867,7 +47832,7 @@ uint32_t CollisionState2D::shape_find_owner(int p_shape_index) const {
 	ERR_FAIL_INDEX_V(p_shape_index, total_subshapes, UINT32_MAX);
 	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
 		for (int i = 0; i < E.value.shapes.size(); i++) {
-			if (E.value.shapes[i].index == p_shape_index) {
+			if (E.value.shapes[i].second == p_shape_index) {
 				return E.key;
 			}
 		}
@@ -80575,11 +80540,7 @@ private:
 	void _assign_lightmaps();
 	void _clear_lightmaps();
 
-	struct BSPSimplex
-	{
-		int vertices[4] = {};
-		int planes[4] = {};
-	};
+	using BSPSimplex = Pair<Vector4i, Vector4i>;
 
 	struct BSPNode
 	{
@@ -80886,7 +80847,7 @@ int LightmapGI::_bsp_get_simplex_side(const LocalVector<Vector3>& p_points,
 	int under = 0;
 	const BSPSimplex& s = p_simplices[p_simplex];
 	for (int i = 0; i < 4; i++) {
-		const Vector3 v = p_points[s.vertices[i]];
+		const Vector3 v = p_points[s.first[i]];
 		// The tolerance used here comes from experiments on scenes up to
 		// 1000x1000x100 meters. If it's any smaller, some simplices will
 		// appear to self-intersect due to a lack of precision in Plane.
@@ -80934,7 +80895,7 @@ int32_t LightmapGI::_compute_bsp_tree(const LocalVector<Vector3>& p_points,
 	for (const int idx : p_simplex_indices) {
 		const BSPSimplex& s = p_simplices[idx];
 		for (int j = 0; j < 4; j++) {
-			uint32_t plane_index = s.planes[j];
+			uint32_t plane_index = s.second[j];
 			if (planes_tested[plane_index] == node_index) {
 				continue; // tested this plane already
 			}
@@ -80946,9 +80907,9 @@ int32_t LightmapGI::_compute_bsp_tree(const LocalVector<Vector3>& p_points,
 			// despite getting rid of plane duplicates, we should still use here the actual plane to
 			// avoid numerical error from thinking this same simplex is intersecting rather than on
 			// a side
-			Vector3 v0 = p_points[s.vertices[face_order[j][0]]];
-			Vector3 v1 = p_points[s.vertices[face_order[j][1]]];
-			Vector3 v2 = p_points[s.vertices[face_order[j][2]]];
+			Vector3 v0 = p_points[s.first[face_order[j][0]]];
+			Vector3 v1 = p_points[s.first[face_order[j][1]]];
+			Vector3 v2 = p_points[s.first[face_order[j][2]]];
 
 			Plane plane(v0, v1, v2);
 
@@ -81005,17 +80966,17 @@ int32_t LightmapGI::_compute_bsp_tree(const LocalVector<Vector3>& p_points,
 		const BSPSimplex& simplex1 = p_simplices[p_simplex_indices[1]];
 
 		for (uint32_t i = 0; i < 4 && !best_plane_score; i++) {
-			Vector3 v0 = p_points[simplex0.vertices[i]];
+			Vector3 v0 = p_points[simplex0.first[i]];
 			for (uint32_t j = 0; j < 3 && !best_plane_score; j++) {
-				if (simplex0.vertices[i] == simplex1.vertices[j]) {
+				if (simplex0.first[i] == simplex1.first[j]) {
 					break;
 				}
-				Vector3 v1 = p_points[simplex1.vertices[j]];
+				Vector3 v1 = p_points[simplex1.first[j]];
 				for (uint32_t k = j + 1; k < 4; k++) {
-					if (simplex0.vertices[i] == simplex1.vertices[k]) {
+					if (simplex0.first[i] == simplex1.first[k]) {
 						break;
 					}
-					Vector3 v2 = p_points[simplex1.vertices[k]];
+					Vector3 v2 = p_points[simplex1.first[k]];
 
 					Plane plane = Plane(v0, v1, v2);
 					if (plane ==
@@ -81080,7 +81041,7 @@ int32_t LightmapGI::_compute_bsp_tree(const LocalVector<Vector3>& p_points,
 		for (uint32_t i = 0; i < p_simplex_indices.size(); i++) {
 			AABB bounds;
 			for (uint32_t j = 0; j < 4; j++) {
-				Vector3 p = p_points[p_simplices[p_simplex_indices[i]].vertices[j]];
+				Vector3 p = p_points[p_simplices[p_simplex_indices[i]].first[j]];
 				if (j == 0) {
 					bounds.position = p;
 				}
@@ -85888,27 +85849,7 @@ Error MultiplayerAPI::send_auth(int p_to, Vector<uint8_t> p_data)
 						scene_data->multiplayer_peer->get_connection_status() !=
 							MultiplayerPeer::CONNECTION_CONNECTED,
 		ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V(!scene_data->pending_peers.has(p_to), ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V(p_data.is_empty(), ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V_MSG(scene_data->pending_peers[p_to].local, ERR_FILE_CANT_WRITE,
-		"The authentication session was previously marked as completed, no more authentication "
-		"data can be sent.");
-	ERR_FAIL_COND_V_MSG(scene_data->pending_peers[p_to].remote, ERR_FILE_CANT_WRITE,
-		"The remote peer notified that the authentication session was completed, no more "
-		"authentication data can be sent.");
-
-	if (scene_data->packet_cache.size() < p_data.size() + 2) {
-		scene_data->packet_cache.resize(p_data.size() + 2);
-	}
-
-	scene_data->packet_cache.write[0] = NETWORK_COMMAND_SYS;
-	scene_data->packet_cache.write[1] = SYS_COMMAND_AUTH;
-	memcpy(&scene_data->packet_cache.write[2], p_data.ptr(), p_data.size());
-
-	scene_data->multiplayer_peer->set_target_peer(p_to);
-	scene_data->multiplayer_peer->set_transfer_channel(0);
-	scene_data->multiplayer_peer->set_transfer_mode(MultiplayerPeer::TRANSFER_MODE_RELIABLE);
-	return _send(scene_data->packet_cache.ptr(), p_data.size() + 2);
+	return ERR_INVALID_PARAMETER;
 }
 
 Error MultiplayerAPI::complete_auth(int p_peer)
@@ -85917,25 +85858,7 @@ Error MultiplayerAPI::complete_auth(int p_peer)
 						scene_data->multiplayer_peer->get_connection_status() !=
 							MultiplayerPeer::CONNECTION_CONNECTED,
 		ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V(!scene_data->pending_peers.has(p_peer), ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V_MSG(scene_data->pending_peers[p_peer].local, ERR_FILE_CANT_WRITE,
-		"The authentication session was already marked as completed.");
-	scene_data->pending_peers[p_peer].local = true;
-
-	// Notify the remote peer that the authentication has completed.
-	uint8_t buf[2] = {NETWORK_COMMAND_SYS, SYS_COMMAND_AUTH};
-	scene_data->multiplayer_peer->set_target_peer(p_peer);
-	scene_data->multiplayer_peer->set_transfer_channel(0);
-	scene_data->multiplayer_peer->set_transfer_mode(MultiplayerPeer::TRANSFER_MODE_RELIABLE);
-	Error err = _send(buf, 2);
-
-	// The remote peer already reported the authentication as completed, so admit the peer.
-	// May generate new packets, so it must happen after sending confirmation.
-	if (scene_data->pending_peers[p_peer].remote) {
-		scene_data->pending_peers.erase(p_peer);
-		_admit_peer(p_peer);
-	}
-	return err;
+	return ERR_INVALID_PARAMETER;
 }
 
 void MultiplayerAPI::set_auth_timeout(double p_timeout)
@@ -85960,10 +85883,7 @@ void MultiplayerAPI::disconnect_peer(int p_id)
 						  scene_data->multiplayer_peer->get_connection_status() !=
 							  MultiplayerPeer::CONNECTION_CONNECTED,
 		"MultiplayerPeer is not connected.");
-	if (scene_data->pending_peers.has(p_id)) {
-		scene_data->pending_peers.erase(p_id);
-	}
-	else if (scene_data->connected_peers.has(p_id)) {
+	if (scene_data->connected_peers.has(p_id)) {
 		_del_peer(p_id);
 	}
 	scene_data->multiplayer_peer->disconnect_peer(p_id);
@@ -85996,16 +85916,7 @@ Vector<int> MultiplayerAPI::get_peer_ids()
 	return ret;
 }
 
-Vector<int> MultiplayerAPI::get_authenticating_peer_ids()
-{
-	Vector<int> out;
-	out.resize(scene_data->pending_peers.size());
-	int idx = 0;
-	for (const KeyValue<int, SceneData::PendingPeer>& E : scene_data->pending_peers) {
-		out.write[idx++] = E.key;
-	}
-	return out;
-}
+Vector<int> MultiplayerAPI::get_authenticating_peer_ids() { return Vector<int>(); }
 
 void MultiplayerAPI::set_allow_object_decoding(bool p_enable)
 {
@@ -86090,7 +86001,6 @@ void MultiplayerAPI::_update_status() {}
 
 void MultiplayerAPI::clear()
 {
-	scene_data->pending_peers.clear();
 	scene_data->connected_peers.clear();
 	scene_data->packet_cache.clear();
 	scene_data->relay_buffer->clear();

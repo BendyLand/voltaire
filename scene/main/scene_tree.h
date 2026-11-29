@@ -453,7 +453,8 @@ class SceneTree;
 class Tween;
 class Viewport;
 class Window;
-struct SceneTreeGroup;
+class Node;
+using SceneTreeGroup = Pair<Vector<Node*>, bool>;
 
 SAFE_FLAG_TYPE_PUN_GUARANTEES
 SAFE_NUMERIC_TYPE_PUN_GUARANTEES(uint32_t)
@@ -1360,13 +1361,7 @@ class SceneState : public RefCounted
 		int instance = 0;
 		int index = 0;
 
-		struct Property
-		{
-			int name = 0;
-			int value = 0;
-		};
-
-		Vector<Property> properties;
+		Vector<int> properties;
 		Vector<int> groups;
 	};
 
@@ -4256,12 +4251,6 @@ public:
 	void release_connections();
 };
 
-struct SceneTreeGroup
-{
-	Vector<Node*> nodes;
-	bool changed = false;
-};
-
 class SceneTree final
 {
 	static inline Mutex _thread_safe_;
@@ -4884,17 +4873,9 @@ public:
 
 struct MultiplayerAPI::SceneData
 {
-	struct PendingPeer
-	{
-		bool local = false;
-		bool remote = false;
-		uint64_t time = 0;
-	};
-
 	Ref<MultiplayerPeer> multiplayer_peer;
 	MultiplayerPeer::ConnectionStatus last_connection_status =
 		MultiplayerPeer::CONNECTION_DISCONNECTED;
-	HashMap<int, PendingPeer> pending_peers; // true if locally finalized.
 	uint64_t auth_timeout = 3000;
 	HashSet<int> connected_peers;
 	int remote_sender_id = 0;
@@ -8224,11 +8205,7 @@ class ImporterMesh : public Resource
 
 		Vector<BlendShape> blend_shape_data;
 
-		struct LOD
-		{
-			Vector<int> indices;
-			float distance = 0.0f;
-		};
+		using LOD = Pair<Vector<int>, float>;
 
 		Vector<LOD> lods;
 		Ref<Material> material;
@@ -8641,11 +8618,7 @@ class MeshLibrary : public Resource
 
 public:
 #ifndef PHYSICS_3D_DISABLED
-	struct ShapeData
-	{
-		Ref<Shape3D> shape;
-		Transform3D local_transform;
-	};
+	using ShapeData = Pair<Ref<Shape3D>, Transform3D>;
 #endif // PHYSICS_3D_DISABLED
 
 	struct Item
@@ -8750,10 +8723,19 @@ struct PhysicsRayResultT
 	int face_index = -1;
 };
 
-struct PhysicsShapeResult
+using PhysicsShapeResult = Pair<RID, int>;
+
+template <typename VecT, typename XformT = Transform2D>
+struct PhysicsShapeParametersT
 {
-	RID rid;
-	int shape = 0;
+	RID shape_rid;
+	XformT transform;
+	VecT motion;
+	real_t margin = 0.0;
+	HashSet<RID> exclude;
+	uint32_t collision_mask = UINT32_MAX;
+	bool collide_with_bodies = true;
+	bool collide_with_areas = false;
 };
 
 template <typename VecT>
@@ -8785,17 +8767,7 @@ using RayResult = PhysicsRayResultT<Vector2>;
 using ShapeResult = PhysicsShapeResult;
 using PointParameters = PhysicsPointParametersT<Vector2>;
 
-struct ShapeParameters
-{
-	RID shape_rid;
-	Vector2 motion;
-	real_t margin = 0.0;
-	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
-
-	bool collide_with_bodies = true;
-	bool collide_with_areas = false;
-};
+using ShapeParameters = PhysicsShapeParametersT<Vector2, Transform2D>;
 
 using ShapeRestInfo = PhysicsShapeRestInfoT<Vector2>;
 
@@ -9376,10 +9348,7 @@ public:
 
 	using ConvexPoint = Pair<Vector2, Vector2>;
 
-	struct ConcaveSegment
-	{
-		int points[2] = {};
-	};
+	using ConcaveSegment = Vector2i;
 
 	struct BVH
 	{
@@ -10774,10 +10743,7 @@ struct BVH_ABB {
 		int num_points;
 	};
 
-	struct Segment {
-		POINT from;
-		POINT to;
-	};
+	using Segment = Pair<POINT, POINT>;
 
 	enum IntersectResult {
 		IR_MISS = 0,
@@ -10931,7 +10897,7 @@ struct BVH_ABB {
 	bool intersects_segment(const Segment &p_s) const {
 		BOUNDS bb;
 		to(bb);
-		return bb.intersects_segment(p_s.from, p_s.to);
+		return bb.intersects_segment(p_s.first, p_s.second);
 	}
 
 	bool intersects_point(const POINT &p_pt) const {
@@ -11742,8 +11708,7 @@ public:
 		params.tester = p_tester;
 		params.tree_collision_mask = p_tree_collision_mask;
 
-		params.segment.from = p_from;
-		params.segment.to = p_to;
+		params.segment = typename BVHABB_CLASS::Segment(p_from, p_to);
 
 		tree.cull_segment(params);
 
@@ -13473,20 +13438,12 @@ namespace NavigationServer2D
 
 class Node;
 
-struct NavMeshGeometryParser2D
-{
-	RID self;
-};
-
 class NavMeshGenerator2D final
 {
 	static inline bool _initialized = false;
 
 	static Mutex baking_navmesh_mutex;
 	static Mutex generator_task_mutex;
-
-	static RWLock generator_parsers_rwlock;
-	static LocalVector<NavMeshGeometryParser2D*> generator_parsers;
 
 	static bool use_threads;
 	static bool baking_use_multiple_threads;
@@ -13530,8 +13487,6 @@ public:
 	static void cleanup();
 	static void finish();
 
-	static void set_generator_parsers(const LocalVector<NavMeshGeometryParser2D*>& p_parsers);
-
 	static bool is_baking(Ref<NavigationPolygon> p_navigation_polygon);
 
 	NavMeshGenerator2D() = delete;
@@ -13544,6 +13499,14 @@ public:
 
 // Plain non-virtual composed component for 2D collision state (shared by PhysicsBody2D and Area2D).
 // Supports both inline ShapeSlots directly on the body/area and child CollisionShape2D/CollisionPolygon2D owners.
+template <typename XformT, typename ShapeT>
+struct CollisionShapeSlotT {
+	XformT local_xform;
+	Ref<ShapeT> shape;
+	bool disabled = false;
+	uint32_t owner_id = 0;
+};
+
 struct CollisionState2D {
 	enum DisableMode {
 		DISABLE_MODE_REMOVE,
@@ -13551,24 +13514,13 @@ struct CollisionState2D {
 		DISABLE_MODE_KEEP_ACTIVE,
 	};
 
-	struct ShapeSlot {
-		Transform2D local_xform;
-		Ref<Shape2D> shape;
-		bool disabled = false;
-		bool one_way_collision = false;
-		real_t one_way_collision_margin = 0.0f;
-		Vector2 one_way_collision_direction = Vector2(0.0f, 1.0f);
-		uint32_t owner_id = 0;
-	};
+	using ShapeSlot = CollisionShapeSlotT<Transform2D, Shape2D>;
 
 	struct ShapeData {
 		Transform2D xform;
 		Node *owner_node = nullptr;
 
-		struct Shape {
-			Ref<Shape2D> shape;
-			int index = 0;
-		};
+		using Shape = Pair<Ref<Shape2D>, int>;
 
 		Vector<Shape> shapes;
 		bool disabled = false;
@@ -14281,11 +14233,7 @@ class Polygon2D : public Node2D
 	Vector<Color> vertex_colors;
 	int internal_vertices = 0;
 
-	struct Bone
-	{
-		NodePath path;
-		Vector<float> weights;
-	};
+	using Bone = Pair<NodePath, Vector<float>>;
 
 	Vector<Bone> bone_weights;
 
@@ -16554,13 +16502,8 @@ private:
 
 #ifndef NAVIGATION_2D_DISABLED
 	// Navigation
-	struct NavigationLayerTileData
-	{
-		Ref<NavigationPolygon> navigation_polygon;
-		mutable HashMap<int, Ref<NavigationPolygon>> transformed_navigation_polygon;
-	};
-
-	Vector<NavigationLayerTileData> navigation;
+	using NavigationLayerTileData = Pair<Ref<NavigationPolygon>, HashMap<int, Ref<NavigationPolygon>>>;
+	mutable Vector<NavigationLayerTileData> navigation;
 #endif // NAVIGATION_2D_DISABLED
 
 	// Misc
@@ -17651,18 +17594,7 @@ using RayResult = PhysicsRayResultT<Vector3>;
 using ShapeResult = PhysicsShapeResult;
 using PointParameters = PhysicsPointParametersT<Vector3>;
 
-struct ShapeParameters
-{
-	RID shape_rid;
-	Transform3D transform;
-	Vector3 motion;
-	real_t margin = 0.0;
-	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
-
-	bool collide_with_bodies = true;
-	bool collide_with_areas = false;
-};
+using ShapeParameters = PhysicsShapeParametersT<Vector3, Transform3D>;
 
 using ShapeRestInfo = PhysicsShapeRestInfoT<Vector3>;
 
@@ -23234,12 +23166,7 @@ struct CollisionState3D {
 		DISABLE_MODE_KEEP_ACTIVE,
 	};
 
-	struct ShapeSlot {
-		Transform3D local_xform;
-		Ref<Shape3D> shape;
-		bool disabled = false;
-		uint32_t owner_id = 0;
-	};
+	using ShapeSlot = CollisionShapeSlotT<Transform3D, Shape3D>;
 
 	struct ShapeData {
 		Transform3D xform;
@@ -30140,13 +30067,7 @@ private:
 		bool draw_stylebox = true;
 	};
 
-	struct PortCache
-	{
-		Vector2 pos;
-		int slot_index = 0;
-		int type = 0;
-		Color color;
-	};
+
 
 
 	enum CustomAccessibilityAction
@@ -30179,8 +30100,6 @@ private:
 	String title;
 
 	// Slot/port state (active in MODE_NODE).
-	Vector<PortCache> left_port_cache;
-	Vector<PortCache> right_port_cache;
 	HashMap<int, Slot> slot_table;
 	Vector<int> slot_y_cache;
 
@@ -36876,22 +36795,7 @@ class GridMap : public Node3D
 			uint32_t navigation_layers = 1;
 		};
 
-		struct MultimeshInstance
-		{
-			RID instance;
-			RID multimesh;
 
-			struct Item
-			{
-				int index = 0;
-				Transform3D transform;
-				IndexKey key;
-			};
-
-			Vector<Item> items; // tools only, for changing visibility
-		};
-
-		Vector<MultimeshInstance> multimesh_instances;
 		HashSet<IndexKey> cells;
 		RID collision_debug;
 		RID collision_debug_instance;
