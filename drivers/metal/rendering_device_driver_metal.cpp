@@ -834,10 +834,9 @@ void RenderingDeviceDriverMetal::command_pipeline_barrier(
 		uint32_t p_dst_stages,
 		VectorView<MemoryAccessBarrier> p_memory_barriers,
 		VectorView<BufferBarrier> p_buffer_barriers,
-		VectorView<TextureBarrier> p_texture_barriers,
-		VectorView<AccelerationStructureBarrier> p_acceleration_structure_barriers) {
+		VectorView<TextureBarrier> p_texture_barriers) {
 	MDCommandBufferBase *obj = (MDCommandBufferBase *)(p_cmd_buffer.id);
-	obj->pipeline_barrier(p_src_stages, p_dst_stages, p_memory_barriers, p_buffer_barriers, p_texture_barriers, p_acceleration_structure_barriers);
+	obj->pipeline_barrier(p_src_stages, p_dst_stages, p_memory_barriers, p_buffer_barriers, p_texture_barriers);
 }
 
 #pragma mark - Queues
@@ -2653,7 +2652,7 @@ const RDD::FragmentDensityMapCapabilities &RenderingDeviceDriverMetal::get_fragm
 }
 
 String RenderingDeviceDriverMetal::get_api_version() const {
-	return vformat("%d.%d", capabilities.version_major, capabilities.version_minor);
+	return vformat("%d.%d", capabilities.second.first, capabilities.second.second);
 }
 
 String RenderingDeviceDriverMetal::get_pipeline_cache_uuid() const {
@@ -2731,8 +2730,8 @@ void RenderingDeviceDriverMetal::_untrack_resource(MTL::Resource *p_resource) {
 }
 
 void RenderingDeviceDriverMetal::_check_capabilities() {
-	capabilities.device_family = DEVICE_METAL;
-	parse_msl_version(device_properties->features.msl_target_version, capabilities.version_major, capabilities.version_minor);
+	capabilities.first = DEVICE_METAL;
+	parse_msl_version(device_properties->features.msl_target_version, capabilities.second.first, capabilities.second.second);
 }
 
 API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0))
@@ -2814,14 +2813,14 @@ Error RenderingDeviceDriverMetal::_initialize(uint32_t p_device_index, uint32_t 
 	pipeline_cache_id = "metal-driver-" + get_api_version();
 
 	if (device_properties->features.layeredRendering) {
-		multiview_capabilities.is_supported = true;
-		multiview_capabilities.max_view_count = device_properties->maxViewports;
+		multiview_capabilities.first.first = true;
+		multiview_capabilities.second.first = device_properties->maxViewports;
 		// NOTE: I'm not sure what the limit is as I don't see it referenced anywhere
-		multiview_capabilities.max_instance_count = UINT32_MAX;
+		multiview_capabilities.second.second = UINT32_MAX;
 
 		print_verbose("- Metal multiview supported:");
-		print_verbose("  max view count: " + itos(multiview_capabilities.max_view_count));
-		print_verbose("  max instances: " + itos(multiview_capabilities.max_instance_count));
+		print_verbose("  max view count: " + itos(multiview_capabilities.second.first));
+		print_verbose("  max instances: " + itos(multiview_capabilities.second.second));
 	} else {
 		print_verbose("- Metal multiview not supported");
 	}
@@ -6814,8 +6813,7 @@ void MDCommandBuffer::pipeline_barrier(uint32_t p_src_stages,
 		uint32_t p_dst_stages,
 		VectorView<RDD::MemoryAccessBarrier> p_memory_barriers,
 		VectorView<RDD::BufferBarrier> p_buffer_barriers,
-		VectorView<RDD::TextureBarrier> p_texture_barriers,
-		VectorView<RDD::AccelerationStructureBarrier> p_acceleration_structure_barriers) {
+		VectorView<RDD::TextureBarrier> p_texture_barriers) {
 	MTL::Stages after_stages = convert_src_pipeline_stages_to_metal(p_src_stages);
 	if (after_stages == 0) {
 		return;

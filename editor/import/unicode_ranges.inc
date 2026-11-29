@@ -37,11 +37,8 @@
 // Unicode Character Blocks
 // Source: https://www.unicode.org/Public/17.0.0/ucd/Blocks.txt
 
-struct UniRange {
-	int32_t start;
-	int32_t end;
-	String name;
-};
+#include <tuple>
+using UniRange = std::tuple<int32_t, int32_t, String>;
 
 static UniRange unicode_ranges[] = {
 	{ 0x0000, 0x007F, U"Basic Latin" },

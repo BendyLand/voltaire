@@ -3098,7 +3098,7 @@ void RasterizerDummy::base_update_dependency(RID p_base, DependencyTracker* p_in
 {
 	if (owns_mesh(p_base)) {
 		DummyMesh* mesh = get_mesh(p_base);
-		p_instance->update_dependency(&mesh->dependency);
+		p_instance->update_dependency(&mesh->second.second);
 	}
 }
 
@@ -3459,7 +3459,7 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item* 
 			// We have two choices now, if user has drawn something, we must assume users wants to
 			// draw the "mask", so compute the size based on this. If nothing has been drawn, we
 			// just take it over and draw it ourselves.
-			if (ci->canvas_group->fit_empty &&
+			if (ci->canvas_group->first.second &&
 				(ci->commands == nullptr ||
 					(ci->commands->next == nullptr &&
 						ci->commands->type == RendererCanvasCull::Item::Command::TYPE_RECT &&
@@ -3473,7 +3473,7 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item* 
 					rect_accum.size = Size2(1, 1);
 				}
 
-				rect_accum = rect_accum.grow(ci->canvas_group->fit_margin);
+				rect_accum = rect_accum.grow(ci->canvas_group->second.first);
 
 				// draw it?
 				RCR::Item::CommandRect* crect =
@@ -3486,7 +3486,7 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item* 
 
 				// the global rect is used to do the copying, so update it
 				p_global_rect =
-					rect_accum.grow(ci->canvas_group->clear_margin); // grow again by clear margin
+					rect_accum.grow(ci->canvas_group->second.second.second); // grow again by clear margin
 				p_global_rect.position += p_clip_rect.position;
 			}
 			else {
@@ -3494,7 +3494,7 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item* 
 
 				p_global_rect = p_global_rect.merge(rect_accum); // must use both rects for this
 				p_global_rect =
-					p_global_rect.grow(ci->canvas_group->clear_margin); // grow by clear margin
+					p_global_rect.grow(ci->canvas_group->second.second.second); // grow by clear margin
 
 				p_global_rect.position += p_clip_rect.position;
 			}
@@ -3750,7 +3750,7 @@ void RendererCanvasCull::_cull_canvas_item(Item* p_canvas_item, const Transform2
 		else {
 			RCR::Item* canvas_group_from = nullptr;
 			bool use_canvas_group = ci->canvas_group != nullptr &&
-									(ci->canvas_group->fit_empty || ci->commands != nullptr);
+									(ci->canvas_group->first.second || ci->commands != nullptr);
 			if (use_canvas_group) {
 				int zidx = p_z - RSE::CANVAS_ITEM_Z_MIN;
 				canvas_group_from = r_z_last_list[zidx];
@@ -3764,7 +3764,7 @@ void RendererCanvasCull::_cull_canvas_item(Item* p_canvas_item, const Transform2
 	else {
 		RCR::Item* canvas_group_from = nullptr;
 		bool use_canvas_group =
-			ci->canvas_group != nullptr && (ci->canvas_group->fit_empty || ci->commands != nullptr);
+			ci->canvas_group != nullptr && (ci->canvas_group->first.second || ci->commands != nullptr);
 		if (use_canvas_group) {
 			int zidx = p_z - RSE::CANVAS_ITEM_Z_MIN;
 			canvas_group_from = r_z_last_list[zidx];
@@ -5458,11 +5458,11 @@ void RendererCanvasCull::canvas_item_set_canvas_group_mode(RID p_item, RSE::Canv
 		if (canvas_item->canvas_group == nullptr) {
 			canvas_item->canvas_group = memnew(RCR::Item::CanvasGroup);
 		}
-		canvas_item->canvas_group->mode = p_mode;
-		canvas_item->canvas_group->fit_empty = p_fit_empty;
-		canvas_item->canvas_group->fit_margin = p_fit_margin;
-		canvas_item->canvas_group->blur_mipmaps = p_blur_mipmaps;
-		canvas_item->canvas_group->clear_margin = p_clear_margin;
+		canvas_item->canvas_group->first.first = p_mode;
+		canvas_item->canvas_group->first.second = p_fit_empty;
+		canvas_item->canvas_group->second.first = p_fit_margin;
+		canvas_item->canvas_group->second.second.first = p_blur_mipmaps;
+		canvas_item->canvas_group->second.second.second = p_clear_margin;
 	}
 }
 
@@ -6437,7 +6437,7 @@ void RendererViewport::_draw_viewport(Viewport* p_viewport)
 
 	for (int i = 0; i < RSE::VIEWPORT_RENDER_INFO_TYPE_MAX; i++) {
 		for (int j = 0; j < RSE::VIEWPORT_RENDER_INFO_MAX; j++) {
-			p_viewport->render_info.info[i][j] = 0;
+			p_viewport->render_info[i][j] = 0;
 		}
 	}
 
@@ -7590,7 +7590,7 @@ int RendererViewport::viewport_get_render_info(
 		return 0; // there should be a lock here..
 	}
 
-	return viewport->render_info.info[p_type][p_info];
+	return viewport->render_info[p_type][p_info];
 }
 
 void RendererViewport::viewport_set_debug_draw(RID p_viewport, RSE::ViewportDebugDraw p_draw)
@@ -9203,7 +9203,7 @@ void RCR::Item::clear()
 		uint32_t cbc = MIN((current_block + 1), (uint32_t)blocks.size());
 		CommandBlock* blockptr = blocks.ptrw();
 		for (uint32_t i = 0; i < cbc; i++) {
-			blockptr[i].usage = 0;
+			blockptr[i].first = 0;
 		}
 	}
 
@@ -9610,7 +9610,7 @@ RID RendererCompositorStorage::compositor_effect_allocate()
 
 void RendererCompositorStorage::compositor_effect_initialize(RID p_rid)
 {
-	compositor_effects_owner.initialize_rid(p_rid, CompositorEffect());
+	compositor_effects_owner.initialize_rid(p_rid, CompositorEffect(true, {}));
 }
 
 bool RendererCompositorStorage::compositor_effect_get_enabled(RID p_effect)
@@ -9618,7 +9618,7 @@ bool RendererCompositorStorage::compositor_effect_get_enabled(RID p_effect)
 	CompositorEffect* effect = compositor_effects_owner.get_or_null(p_effect);
 	ERR_FAIL_NULL_V(effect, false);
 
-	return effect->is_enabled;
+	return effect->first;
 }
 
 RSE::CompositorEffectCallbackType RendererCompositorStorage::compositor_effect_get_callback_type(
@@ -9627,7 +9627,7 @@ RSE::CompositorEffectCallbackType RendererCompositorStorage::compositor_effect_g
 	CompositorEffect* effect = compositor_effects_owner.get_or_null(p_effect);
 	ERR_FAIL_NULL_V(effect, RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_MAX);
 
-	return effect->callback_type;
+	return effect->second.first;
 }
 
 RID RendererCompositorStorage::compositor_allocate() { return compositor_owner.allocate_rid(); }
@@ -10942,31 +10942,22 @@ void RendererMeshStorage::_multimesh_add_to_interpolation_lists(
 {
 	if (!r_mmi.on_interpolate_update_list) {
 		r_mmi.on_interpolate_update_list = true;
-		_interpolation_data.multimesh_interpolate_update_list.push_back(p_multimesh);
+		_interpolation_data.first.push_back(p_multimesh);
 	}
 
 	if (!r_mmi.on_transform_update_list) {
 		r_mmi.on_transform_update_list = true;
-		_interpolation_data.multimesh_transform_update_list_curr->push_back(p_multimesh);
+		_interpolation_data.second.first[_interpolation_data.second.second].push_back(p_multimesh);
 	}
-}
-
-void InterpolationData::notify_free_multimesh(RID p_rid)
-{
-	// If the instance was on any of the lists, remove.
-	multimesh_interpolate_update_list.erase_multiple_unordered(p_rid);
-	multimesh_transform_update_lists[0].erase_multiple_unordered(p_rid);
-	multimesh_transform_update_lists[1].erase_multiple_unordered(p_rid);
 }
 
 void RendererMeshStorage::update_interpolation_tick(bool p_process)
 {
 	// Detect any that were on the previous transform list that are no longer active,
 	// we should remove them from the interpolate list.
-
-	for (unsigned int n = 0; n < _interpolation_data.multimesh_transform_update_list_prev->size();
-		 n++) {
-		const RID& rid = (*_interpolation_data.multimesh_transform_update_list_prev)[n];
+	LocalVector<RID>& prev_list = _interpolation_data.second.first[1 - _interpolation_data.second.second];
+	for (unsigned int n = 0; n < prev_list.size(); n++) {
+		const RID& rid = prev_list[n];
 
 		bool active = true;
 
@@ -10993,14 +10984,14 @@ void RendererMeshStorage::update_interpolation_tick(bool p_process)
 		}
 
 		if (!active) {
-			_interpolation_data.multimesh_interpolate_update_list.erase(rid);
+			_interpolation_data.first.erase(rid);
 		}
 	}
 
+	LocalVector<RID>& curr_list = _interpolation_data.second.first[_interpolation_data.second.second];
 	if (p_process) {
-		for (unsigned int i = 0;
-			 i < _interpolation_data.multimesh_transform_update_list_curr->size(); i++) {
-			const RID& rid = (*_interpolation_data.multimesh_transform_update_list_curr)[i];
+		for (unsigned int i = 0; i < curr_list.size(); i++) {
+			const RID& rid = curr_list[i];
 
 			MultiMeshInterpolator* mmi = _multimesh_get_interpolator(rid);
 			if (mmi) {
@@ -11015,11 +11006,8 @@ void RendererMeshStorage::update_interpolation_tick(bool p_process)
 
 	// We maintain a mirror list for the transform updates, so we can detect when an instance
 	// is no longer being transformed, and remove it from the interpolate list.
-	SWAP(_interpolation_data.multimesh_transform_update_list_curr,
-		_interpolation_data.multimesh_transform_update_list_prev);
-
-	// Prepare for the next iteration.
-	_interpolation_data.multimesh_transform_update_list_curr->clear();
+	_interpolation_data.second.second ^= 1;
+	_interpolation_data.second.first[_interpolation_data.second.second].clear();
 }
 
 void RendererMeshStorage::update_interpolation_frame(bool p_process)
@@ -11028,9 +11016,8 @@ void RendererMeshStorage::update_interpolation_frame(bool p_process)
 		// Only need 32 bits for interpolation, don't use real_t.
 		float f = Engine::get_physics_interpolation_fraction();
 
-		for (unsigned int c = 0; c < _interpolation_data.multimesh_interpolate_update_list.size();
-			 c++) {
-			const RID& rid = _interpolation_data.multimesh_interpolate_update_list[c];
+		for (unsigned int c = 0; c < _interpolation_data.first.size(); c++) {
+			const RID& rid = _interpolation_data.first[c];
 
 			// We could use the TransformInterpolator here to slerp transforms, but that might be
 			// too expensive, so just using a Basis lerp for now.
@@ -13097,61 +13084,83 @@ void RendererSceneCull::_update_instance(Instance* p_instance)
 	// move instance and repair
 	data->pair_pass++;
 
-	PairInstances pair;
-
-	pair.instance = p_instance;
-	pair.pair_allocator = &data->pair_allocator;
-	pair.pair_pass = data->pair_pass;
-	pair.pair_mask = 0;
+	PagedAllocator<InstancePair>* pair_allocator = &data->pair_allocator;
+	SelfList<InstancePair>::List pairs_found;
+	DynamicBVH* pair_bvh = nullptr;
+	DynamicBVH* pair_bvh2 = nullptr;
+	uint64_t pair_pass = data->pair_pass;
+	uint32_t pair_mask = 0;
 
 	if ((1 << p_instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) {
-		pair.pair_mask |= 1 << RSE::INSTANCE_LIGHT;
-		pair.pair_mask |= 1 << RSE::INSTANCE_VOXEL_GI;
-		pair.pair_mask |= 1 << RSE::INSTANCE_LIGHTMAP;
+		pair_mask |= (1 << RSE::INSTANCE_LIGHT) | (1 << RSE::INSTANCE_VOXEL_GI) | (1 << RSE::INSTANCE_LIGHTMAP);
 		if (p_instance->base_type == RSE::INSTANCE_PARTICLES) {
-			pair.pair_mask |= 1 << RSE::INSTANCE_PARTICLES_COLLISION;
+			pair_mask |= 1 << RSE::INSTANCE_PARTICLES_COLLISION;
 		}
-
-		pair.pair_mask |= data->geometry_instance_pair_mask;
-
-		pair.bvh2 = &p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES];
+		pair_mask |= data->geometry_instance_pair_mask;
+		pair_bvh2 = &p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES];
 	}
 	else if (p_instance->base_type == RSE::INSTANCE_LIGHT) {
-		pair.pair_mask |= RSE::INSTANCE_GEOMETRY_MASK;
-		pair.bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
-
+		pair_mask |= RSE::INSTANCE_GEOMETRY_MASK;
+		pair_bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
 		RSE::LightBakeMode bake_mode = RendererLightStorage::light_get_bake_mode(p_instance->base);
 		if (bake_mode == RSE::LIGHT_BAKE_STATIC || bake_mode == RSE::LIGHT_BAKE_DYNAMIC) {
-			pair.pair_mask |= (1 << RSE::INSTANCE_VOXEL_GI);
-			pair.bvh2 = &p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES];
+			pair_mask |= (1 << RSE::INSTANCE_VOXEL_GI);
+			pair_bvh2 = &p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES];
 		}
 	}
-	else if (p_instance->base_type == RSE::INSTANCE_LIGHTMAP) {
-		pair.pair_mask = RSE::INSTANCE_GEOMETRY_MASK;
-		pair.bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
-	}
-	else if (data->geometry_instance_pair_mask & (1 << RSE::INSTANCE_REFLECTION_PROBE) &&
-			   (p_instance->base_type == RSE::INSTANCE_REFLECTION_PROBE)) {
-		pair.pair_mask = RSE::INSTANCE_GEOMETRY_MASK;
-		pair.bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
-	}
-	else if (data->geometry_instance_pair_mask & (1 << RSE::INSTANCE_DECAL) &&
-			   (p_instance->base_type == RSE::INSTANCE_DECAL)) {
-		pair.pair_mask = RSE::INSTANCE_GEOMETRY_MASK;
-		pair.bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
+	else if (p_instance->base_type == RSE::INSTANCE_LIGHTMAP ||
+			 ((data->geometry_instance_pair_mask & (1 << RSE::INSTANCE_REFLECTION_PROBE)) && p_instance->base_type == RSE::INSTANCE_REFLECTION_PROBE) ||
+			 ((data->geometry_instance_pair_mask & (1 << RSE::INSTANCE_DECAL)) && p_instance->base_type == RSE::INSTANCE_DECAL)) {
+		pair_mask = RSE::INSTANCE_GEOMETRY_MASK;
+		pair_bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
 	}
 	else if (p_instance->base_type == RSE::INSTANCE_PARTICLES_COLLISION) {
-		pair.pair_mask = (1 << RSE::INSTANCE_PARTICLES);
-		pair.bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
+		pair_mask = (1 << RSE::INSTANCE_PARTICLES);
+		pair_bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
 	}
 	else if (p_instance->base_type == RSE::INSTANCE_VOXEL_GI) {
-		// lights and geometries
-		pair.pair_mask = RSE::INSTANCE_GEOMETRY_MASK | (1 << RSE::INSTANCE_LIGHT);
-		pair.bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
-		pair.bvh2 = &p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES];
+		pair_mask = RSE::INSTANCE_GEOMETRY_MASK | (1 << RSE::INSTANCE_LIGHT);
+		pair_bvh = &p_instance->scenario->indexers[Scenario::INDEXER_GEOMETRY];
+		pair_bvh2 = &p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES];
 	}
 
-	pair.pair();
+	auto pair_cb = [&](void* p_data) -> bool {
+		Instance* other = (Instance*)p_data;
+		if (p_instance != other && p_instance->transformed_aabb.intersects(other->transformed_aabb) && (pair_mask & (1 << other->base_type))) {
+			other->pair_check = pair_pass;
+			InstancePair* ip = pair_allocator->alloc();
+			ip->a = p_instance;
+			ip->b = other;
+			pairs_found.add(&ip->list_a);
+		}
+		return false;
+	};
+	if (pair_bvh) {
+		pair_bvh->aabb_query(p_instance->transformed_aabb, pair_cb);
+	}
+	if (pair_bvh2) {
+		pair_bvh2->aabb_query(p_instance->transformed_aabb, pair_cb);
+	}
+	while (p_instance->pairs.first()) {
+		InstancePair* ip = p_instance->pairs.first()->self();
+		Instance* other_instance = p_instance == ip->a ? ip->b : ip->a;
+		if (other_instance->pair_check != pair_pass) {
+			_instance_unpair(p_instance, other_instance);
+		}
+		else {
+			other_instance->pair_check = 0;
+		}
+		pair_allocator->free(ip);
+	}
+	while (pairs_found.first()) {
+		InstancePair* ip = pairs_found.first()->self();
+		pairs_found.remove(pairs_found.first());
+		if (ip->b->pair_check == pair_pass) {
+			_instance_pair(p_instance, ip->b);
+		}
+		ip->a->pairs.add(&ip->list_a);
+		ip->b->pairs.add(&ip->list_b);
+	}
 
 	p_instance->prev_transformed_aabb = p_instance->transformed_aabb;
 }
@@ -13966,53 +13975,6 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 	}
 
 	return animated_material_found;
-}
-
-void RendererSceneCull::_visibility_cull(
-	const VisibilityCullData& cull_data, uint64_t p_from, uint64_t p_to)
-{
-	Scenario* scenario = cull_data.scenario;
-	for (unsigned int i = p_from; i < p_to; i++) {
-		InstanceVisibilityData& vd = scenario->instance_visibility[i];
-		InstanceData& idata = scenario->instance_data[vd.array_index];
-
-		if (idata.parent_array_index >= 0) {
-			uint32_t parent_flags = scenario->instance_data[idata.parent_array_index].flags;
-
-			if ((parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN) ||
-				!(parent_flags & (InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE |
-									 InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN))) {
-				idata.flags |= InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN;
-				idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE;
-				idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN;
-				continue;
-			}
-		}
-
-		int range_check =
-			_visibility_range_check<true>(vd, cull_data.camera_position, cull_data.viewport_mask);
-
-		if (range_check == -1) {
-			idata.flags |= InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN;
-			idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE;
-			idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN;
-		}
-		else if (range_check == 1) {
-			idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN;
-			idata.flags |= InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE;
-			idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN;
-		}
-		else {
-			idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN;
-			idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE;
-			if (range_check == 2) {
-				idata.flags |= InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN;
-			}
-			else {
-				idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN;
-			}
-		}
-	}
 }
 
 template <bool p_fade_check>
@@ -16625,15 +16587,15 @@ void FramebufferCacheRD::_invalidate(Cache* p_cache)
 	else {
 		// At beginning of table
 		uint32_t table_idx = p_cache->hash % HASH_TABLE_SIZE;
-		data->hash_table[table_idx] = p_cache->next;
+		data->second.first[table_idx] = p_cache->next;
 	}
 
 	if (p_cache->next) {
 		p_cache->next->prev = p_cache->prev;
 	}
 
-	data->cache_allocator.free(p_cache);
-	data->cache_instances_used--;
+	data->first.free(p_cache);
+	data->second.second--;
 }
 
 void FramebufferCacheRD::_framebuffer_invalidation_callback(void* p_userdata)
@@ -16652,8 +16614,8 @@ void FramebufferCacheRD::finalize()
 	if (!data) {
 		return;
 	}
-	if (data->cache_instances_used > 0) {
-		ERR_PRINT("At exit: " + itos(data->cache_instances_used) +
+	if (data->second.second > 0) {
+		ERR_PRINT("At exit: " + itos(data->second.second) +
 				  " framebuffer cache instance(s) still in use.");
 	}
 	memdelete(data);
@@ -16780,15 +16742,15 @@ void UniformSetCacheRD::_invalidate(Cache* p_cache)
 	else {
 		// At beginning of table
 		uint32_t table_idx = p_cache->hash % HASH_TABLE_SIZE;
-		data->hash_table[table_idx] = p_cache->next;
+		data->second.first[table_idx] = p_cache->next;
 	}
 
 	if (p_cache->next) {
 		p_cache->next->prev = p_cache->prev;
 	}
 
-	data->cache_allocator.free(p_cache);
-	data->cache_instances_used--;
+	data->first.free(p_cache);
+	data->second.second--;
 }
 
 void UniformSetCacheRD::_uniform_set_invalidation_callback(void* p_userdata)
@@ -16807,8 +16769,8 @@ void UniformSetCacheRD::finalize()
 	if (!data) {
 		return;
 	}
-	if (data->cache_instances_used > 0) {
-		ERR_PRINT("At exit: " + itos(data->cache_instances_used) +
+	if (data->second.second > 0) {
+		ERR_PRINT("At exit: " + itos(data->second.second) +
 				  " uniform set cache instance(s) still in use.");
 	}
 	memdelete(data);
@@ -17622,12 +17584,12 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 					p_light_list, r_sdf_used, false, r_render_info);
 				item_count = 0;
 
-				if (ci->canvas_group_owner->canvas_group->mode !=
+				if (ci->canvas_group_owner->canvas_group->first.first !=
 					RSE::CANVAS_GROUP_MODE_TRANSPARENT) {
 					Rect2i group_rect = ci->canvas_group_owner->global_rect_cache;
 					RendererRD::TextureStorage::render_target_copy_to_back_buffer(
 						p_to_render_target, group_rect, false);
-					if (ci->canvas_group_owner->canvas_group->mode ==
+					if (ci->canvas_group_owner->canvas_group->first.first ==
 						RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
 						ci->canvas_group_owner->use_canvas_group = false;
 						items[item_count++] = ci->canvas_group_owner;
@@ -17647,7 +17609,7 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 		}
 
 		if (canvas_group_owner == nullptr && ci->canvas_group != nullptr &&
-			ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
+			ci->canvas_group->first.first != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
 			skip_item = true;
 		}
 
@@ -17661,7 +17623,7 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 				p_light_list, r_sdf_used, true, r_render_info);
 			item_count = 0;
 
-			if (ci->canvas_group->blur_mipmaps) {
+			if (ci->canvas_group->second.second.first) {
 				RendererRD::TextureStorage::render_target_gen_back_buffer_mipmaps(
 					p_to_render_target, ci->global_rect_cache);
 			}
@@ -18227,12 +18189,12 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 				ci->material_owner == nullptr ? ci->material : ci->material_owner->material;
 
 			if (ci->use_canvas_group) {
-				if (ci->canvas_group->mode == RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
+				if (ci->canvas_group->first.first == RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
 					material = default_clip_children_material;
 				}
 				else {
 					if (material.is_null()) {
-						if (ci->canvas_group->mode == RSE::CANVAS_GROUP_MODE_CLIP_ONLY) {
+						if (ci->canvas_group->first.first == RSE::CANVAS_GROUP_MODE_CLIP_ONLY) {
 							material = default_clip_children_material;
 						}
 						else {
@@ -19190,13 +19152,13 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 		RD::draw_list_draw(p_draw_list, true, p_batch->instance_count);
 
 		if (r_render_info) {
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME] +=
 				p_batch->instance_count;
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] +=
 				2 * p_batch->instance_count;
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
 		}
 	} break;
@@ -19224,12 +19186,12 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 
 		RD::draw_list_draw(p_draw_list, pb->indices.is_valid());
 		if (r_render_info) {
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME]++;
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] +=
 				_indices_to_primitives(polygon->primitive, pb->primitive_count);
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
 		}
 	} break;
@@ -19261,14 +19223,14 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 			const RSE::PrimitiveType rs_primitive[5] = {RSE::PRIMITIVE_POINTS,
 				RSE::PRIMITIVE_POINTS, RSE::PRIMITIVE_LINES, RSE::PRIMITIVE_TRIANGLES,
 				RSE::PRIMITIVE_TRIANGLES};
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME] += instance_count;
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] +=
 				_indices_to_primitives(
 					rs_primitive[p_batch->primitive_points], p_batch->primitive_points) *
 				instance_count;
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
 		}
 	} break;
@@ -19359,14 +19321,14 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 			RD::draw_list_draw(p_draw_list, index_array.is_valid(), p_batch->mesh_instance_count);
 
 			if (r_render_info) {
-				r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+				(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 								   [RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME]++;
-				r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+				(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 								   [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] +=
 					_indices_to_primitives(primitive,
 						RendererRD::MeshStorage::mesh_surface_get_vertices_drawn_count(surface)) *
 					p_batch->mesh_instance_count;
-				r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+				(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 								   [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
 			}
 		}
@@ -22767,12 +22729,12 @@ int Fog::_get_fog_process_variant(int p_idx)
 
 RID Fog::fog_volume_allocate() { return fog_volume_owner.allocate_rid(); }
 
-void Fog::fog_volume_initialize(RID p_rid) { fog_volume_owner.initialize_rid(p_rid, FogVolume()); }
+void Fog::fog_volume_initialize(RID p_rid) { fog_volume_owner.initialize_rid(p_rid, FogVolume({RID(), Vector3(2, 2, 2)}, {RSE::FOG_VOLUME_SHAPE_BOX, Dependency()})); }
 
 void Fog::fog_volume_free(RID p_rid)
 {
 	FogVolume* fog_volume = fog_volume_owner.get_or_null(p_rid);
-	fog_volume->dependency.deleted_notify(p_rid);
+	fog_volume->second.second.deleted_notify(p_rid);
 	fog_volume_owner.free(p_rid);
 }
 
@@ -22781,7 +22743,7 @@ Dependency* Fog::fog_volume_get_dependency(RID p_fog_volume)
 	FogVolume* fog_volume = fog_volume_owner.get_or_null(p_fog_volume);
 	ERR_FAIL_NULL_V(fog_volume, nullptr);
 
-	return &fog_volume->dependency;
+	return &fog_volume->second.second;
 }
 
 void Fog::fog_volume_set_shape(RID p_fog_volume, RSE::FogVolumeShape p_shape)
@@ -22789,12 +22751,12 @@ void Fog::fog_volume_set_shape(RID p_fog_volume, RSE::FogVolumeShape p_shape)
 	FogVolume* fog_volume = fog_volume_owner.get_or_null(p_fog_volume);
 	ERR_FAIL_NULL(fog_volume);
 
-	if (p_shape == fog_volume->shape) {
+	if (p_shape == fog_volume->second.first) {
 		return;
 	}
 
-	fog_volume->shape = p_shape;
-	fog_volume->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	fog_volume->second.first = p_shape;
+	fog_volume->second.second.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 void Fog::fog_volume_set_size(RID p_fog_volume, const Vector3& p_size)
@@ -22802,15 +22764,15 @@ void Fog::fog_volume_set_size(RID p_fog_volume, const Vector3& p_size)
 	FogVolume* fog_volume = fog_volume_owner.get_or_null(p_fog_volume);
 	ERR_FAIL_NULL(fog_volume);
 
-	fog_volume->size = p_size;
-	fog_volume->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	fog_volume->first.second = p_size;
+	fog_volume->second.second.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 void Fog::fog_volume_set_material(RID p_fog_volume, RID p_material)
 {
 	FogVolume* fog_volume = fog_volume_owner.get_or_null(p_fog_volume);
 	ERR_FAIL_NULL(fog_volume);
-	fog_volume->material = p_material;
+	fog_volume->first.first = p_material;
 }
 
 RID Fog::fog_volume_get_material(RID p_fog_volume)
@@ -22818,7 +22780,7 @@ RID Fog::fog_volume_get_material(RID p_fog_volume)
 	FogVolume* fog_volume = fog_volume_owner.get_or_null(p_fog_volume);
 	ERR_FAIL_NULL_V(fog_volume, RID());
 
-	return fog_volume->material;
+	return fog_volume->first.first;
 }
 
 RSE::FogVolumeShape Fog::fog_volume_get_shape(RID p_fog_volume)
@@ -22826,7 +22788,7 @@ RSE::FogVolumeShape Fog::fog_volume_get_shape(RID p_fog_volume)
 	FogVolume* fog_volume = fog_volume_owner.get_or_null(p_fog_volume);
 	ERR_FAIL_NULL_V(fog_volume, RSE::FOG_VOLUME_SHAPE_BOX);
 
-	return fog_volume->shape;
+	return fog_volume->second.first;
 }
 
 AABB Fog::fog_volume_get_aabb(RID p_fog_volume)
@@ -22834,14 +22796,14 @@ AABB Fog::fog_volume_get_aabb(RID p_fog_volume)
 	FogVolume* fog_volume = fog_volume_owner.get_or_null(p_fog_volume);
 	ERR_FAIL_NULL_V(fog_volume, AABB());
 
-	switch (fog_volume->shape) {
+	switch (fog_volume->second.first) {
 	case RSE::FOG_VOLUME_SHAPE_ELLIPSOID:
 	case RSE::FOG_VOLUME_SHAPE_CONE:
 	case RSE::FOG_VOLUME_SHAPE_CYLINDER:
 	case RSE::FOG_VOLUME_SHAPE_BOX: {
 		AABB aabb;
-		aabb.position = -fog_volume->size / 2;
-		aabb.size = fog_volume->size;
+		aabb.position = -fog_volume->first.second / 2;
+		aabb.size = fog_volume->first.second;
 		return aabb;
 	}
 	default: {
@@ -22855,7 +22817,7 @@ Vector3 Fog::fog_volume_get_size(RID p_fog_volume)
 {
 	const FogVolume* fog_volume = fog_volume_owner.get_or_null(p_fog_volume);
 	ERR_FAIL_NULL_V(fog_volume, Vector3());
-	return fog_volume->size;
+	return fog_volume->first.second;
 }
 
 RendererRD::MaterialStorage::ShaderData* Fog::_create_fog_shader_func()
@@ -24206,31 +24168,27 @@ void SSEffects::ssil_set_quality(RSE::EnvironmentSSILQuality p_quality, bool p_h
 }
 
 void SSEffects::ssil_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
-	SSRenderBuffers& p_ssil_buffers, const SSILSettings& p_settings)
+	SSRenderBuffers& p_ssil_buffers, const Size2i& p_full_screen_size)
 {
 	ERR_FAIL_NULL(data);
 
-	if (p_ssil_buffers.half_size != data->ssil_half_size) {
+	if (p_ssil_buffers.first != data->ssil_half_size) {
 		p_render_buffers->clear_context(RB_SCOPE_SSIL);
 	}
 
-	p_ssil_buffers.half_size = data->ssil_half_size;
-	if (p_ssil_buffers.half_size) {
-		p_ssil_buffers.buffer_width = (p_settings.full_screen_size.x + 3) / 4;
-		p_ssil_buffers.buffer_height = (p_settings.full_screen_size.y + 3) / 4;
-		p_ssil_buffers.half_buffer_width = (p_settings.full_screen_size.x + 7) / 8;
-		p_ssil_buffers.half_buffer_height = (p_settings.full_screen_size.y + 7) / 8;
+	p_ssil_buffers.first = data->ssil_half_size;
+	if (p_ssil_buffers.first) {
+		p_ssil_buffers.second.first = Size2i((p_full_screen_size.x + 3) / 4, (p_full_screen_size.y + 3) / 4);
+		p_ssil_buffers.second.second = Size2i((p_full_screen_size.x + 7) / 8, (p_full_screen_size.y + 7) / 8);
 	}
 	else {
-		p_ssil_buffers.buffer_width = (p_settings.full_screen_size.x + 1) / 2;
-		p_ssil_buffers.buffer_height = (p_settings.full_screen_size.y + 1) / 2;
-		p_ssil_buffers.half_buffer_width = (p_settings.full_screen_size.x + 3) / 4;
-		p_ssil_buffers.half_buffer_height = (p_settings.full_screen_size.y + 3) / 4;
+		p_ssil_buffers.second.first = Size2i((p_full_screen_size.x + 1) / 2, (p_full_screen_size.y + 1) / 2);
+		p_ssil_buffers.second.second = Size2i((p_full_screen_size.x + 3) / 4, (p_full_screen_size.y + 3) / 4);
 	}
 
 	uint32_t view_count = p_render_buffers->get_view_count();
-	Size2i full_size = Size2i(p_ssil_buffers.buffer_width, p_ssil_buffers.buffer_height);
-	Size2i half_size = Size2i(p_ssil_buffers.half_buffer_width, p_ssil_buffers.half_buffer_height);
+	Size2i full_size = p_ssil_buffers.second.first;
+	Size2i half_size = p_ssil_buffers.second.second;
 
 	// We create our intermediate and final results as render buffers.
 	// These are automatically cached and cleaned up when our viewport resizes
@@ -24282,31 +24240,27 @@ void SSEffects::ssao_set_quality(RSE::EnvironmentSSAOQuality p_quality, bool p_h
 }
 
 void SSEffects::ssao_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
-	SSRenderBuffers& p_ssao_buffers, const SSAOSettings& p_settings)
+	SSRenderBuffers& p_ssao_buffers, const Size2i& p_full_screen_size)
 {
 	ERR_FAIL_NULL(data);
 
-	if (p_ssao_buffers.half_size != data->ssao_half_size) {
+	if (p_ssao_buffers.first != data->ssao_half_size) {
 		p_render_buffers->clear_context(RB_SCOPE_SSAO);
 	}
 
-	p_ssao_buffers.half_size = data->ssao_half_size;
+	p_ssao_buffers.first = data->ssao_half_size;
 	if (data->ssao_half_size) {
-		p_ssao_buffers.buffer_width = (p_settings.full_screen_size.x + 3) / 4;
-		p_ssao_buffers.buffer_height = (p_settings.full_screen_size.y + 3) / 4;
-		p_ssao_buffers.half_buffer_width = (p_settings.full_screen_size.x + 7) / 8;
-		p_ssao_buffers.half_buffer_height = (p_settings.full_screen_size.y + 7) / 8;
+		p_ssao_buffers.second.first = Size2i((p_full_screen_size.x + 3) / 4, (p_full_screen_size.y + 3) / 4);
+		p_ssao_buffers.second.second = Size2i((p_full_screen_size.x + 7) / 8, (p_full_screen_size.y + 7) / 8);
 	}
 	else {
-		p_ssao_buffers.buffer_width = (p_settings.full_screen_size.x + 1) / 2;
-		p_ssao_buffers.buffer_height = (p_settings.full_screen_size.y + 1) / 2;
-		p_ssao_buffers.half_buffer_width = (p_settings.full_screen_size.x + 3) / 4;
-		p_ssao_buffers.half_buffer_height = (p_settings.full_screen_size.y + 3) / 4;
+		p_ssao_buffers.second.first = Size2i((p_full_screen_size.x + 1) / 2, (p_full_screen_size.y + 1) / 2);
+		p_ssao_buffers.second.second = Size2i((p_full_screen_size.x + 3) / 4, (p_full_screen_size.y + 3) / 4);
 	}
 
 	uint32_t view_count = p_render_buffers->get_view_count();
-	Size2i full_size = Size2i(p_ssao_buffers.buffer_width, p_ssao_buffers.buffer_height);
-	Size2i half_size = Size2i(p_ssao_buffers.half_buffer_width, p_ssao_buffers.half_buffer_height);
+	Size2i full_size = p_ssao_buffers.second.first;
+	Size2i half_size = p_ssao_buffers.second.second;
 
 	// As we're not clearing these, and render buffers will return the cached texture if it already
 	// exists, we don't first check has_texture here
@@ -24420,31 +24374,18 @@ void SSEffects::screen_space_reflection(Ref<RenderSceneBuffersRD> p_render_buffe
 
 void SSEffects::screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_render_buffers,
 	SSRenderBuffers& p_ssil_buffers, uint32_t p_view, RID p_normal_buffer,
-	const Projection& p_projection, const Projection& p_last_projection,
-	const SSILSettings& p_settings)
+	const Projection& p_projection, const Projection& p_last_projection)
 {
 }
 
 void SSEffects::generate_ssao(Ref<RenderSceneBuffersRD> p_render_buffers,
 	SSRenderBuffers& p_ssao_buffers, uint32_t p_view, RID p_normal_buffer,
-	const Projection& p_projection, const SSAOSettings& p_settings)
+	const Projection& p_projection)
 {
 }
 
 void SSEffects::downsample_depth(
 	Ref<RenderSceneBuffersRD> p_render_buffers, uint32_t p_view, const Projection& p_projection)
-{
-}
-
-void SSEffects::gather_ssil(RD::ComputeListID p_compute_list, const RID* p_ssil_slices,
-	const RID* p_edges_slices, const SSILSettings& p_settings, bool p_adaptive_base_pass,
-	RID p_gather_uniform_set, RID p_importance_map_uniform_set, RID p_projection_uniform_set)
-{
-}
-
-void SSEffects::gather_ssao(RD::ComputeListID p_compute_list, const RID* p_ao_slices,
-	const SSAOSettings& p_settings, bool p_adaptive_base_pass, RID p_gather_uniform_set,
-	RID p_importance_map_uniform_set)
 {
 }
 
@@ -25287,7 +25228,7 @@ void MFXSpatialEffect::process(Ref<RenderSceneBuffersRD> p_render_buffers, RID p
 
 	CallbackArgs* userdata = args_allocator.alloc(this,
 		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_src)),
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_dst)), *ctx);
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_dst)), ctx);
 	RD::CallbackResource res[2] = {
 		RD::CallbackResource(p_src, Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
 		RD::CallbackResource(p_dst, Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE))};
@@ -25305,20 +25246,17 @@ MFXSpatialContext* MFXSpatialEffect::create_context(CreateParams p_params) const
 
 	NS::SharedPtr<MTLFX::SpatialScalerDescriptor> desc =
 		NS::TransferPtr(MTLFX::SpatialScalerDescriptor::alloc()->init());
-	desc->setInputWidth((NS::UInteger)p_params.input_size.width);
-	desc->setInputHeight((NS::UInteger)p_params.input_size.height);
+	desc->setInputWidth((NS::UInteger)p_params.first.first.width);
+	desc->setInputHeight((NS::UInteger)p_params.first.first.height);
 
-	desc->setOutputWidth((NS::UInteger)p_params.output_size.width);
-	desc->setOutputHeight((NS::UInteger)p_params.output_size.height);
+	desc->setOutputWidth((NS::UInteger)p_params.first.second.width);
+	desc->setOutputHeight((NS::UInteger)p_params.first.second.height);
 
-	desc->setColorTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.input_format));
-	desc->setOutputTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.output_format));
+	desc->setColorTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second.first));
+	desc->setOutputTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second.second));
 	desc->setColorProcessingMode(MTLFX::SpatialScalerColorProcessingModeLinear);
 
-	MFXSpatialContext* context = memnew(MFXSpatialContext);
-	context->scaler = desc->newSpatialScaler(dev);
-
-	return context;
+	return desc->newSpatialScaler(dev);
 }
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
@@ -25340,26 +25278,25 @@ MFXTemporalContext* MFXTemporalEffect::create_context(CreateParams p_params) con
 
 	NS::SharedPtr<MTLFX::TemporalScalerDescriptor> desc =
 		NS::TransferPtr(MTLFX::TemporalScalerDescriptor::alloc()->init());
-	desc->setInputWidth((NS::UInteger)p_params.input_size.width);
-	desc->setInputHeight((NS::UInteger)p_params.input_size.height);
+	desc->setInputWidth((NS::UInteger)p_params.first.first.first.width);
+	desc->setInputHeight((NS::UInteger)p_params.first.first.first.height);
 
-	desc->setOutputWidth((NS::UInteger)p_params.output_size.width);
-	desc->setOutputHeight((NS::UInteger)p_params.output_size.height);
+	desc->setOutputWidth((NS::UInteger)p_params.first.first.second.width);
+	desc->setOutputHeight((NS::UInteger)p_params.first.first.second.height);
 
-	desc->setColorTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.input_format));
-	desc->setDepthTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.depth_format));
-	desc->setMotionTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.motion_format));
+	desc->setColorTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[0]));
+	desc->setDepthTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[1]));
+	desc->setMotionTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[2]));
 	desc->setAutoExposureEnabled(false);
 
-	desc->setOutputTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.output_format));
+	desc->setOutputTextureFormat((MTL::PixelFormat)pf.getMTLPixelFormat(p_params.second[4]));
 
-	MFXTemporalContext* context = memnew(MFXTemporalContext);
-	context->scaler = desc->newTemporalScaler(dev);
-	context->scaler->setMotionVectorScaleX(p_params.motion_vector_scale.x);
-	context->scaler->setMotionVectorScaleY(p_params.motion_vector_scale.y);
-	context->scaler->setDepthReversed(true);
+	MFXTemporalContext* scaler = desc->newTemporalScaler(dev);
+	scaler->setMotionVectorScaleX(p_params.first.second.x);
+	scaler->setMotionVectorScaleY(p_params.first.second.y);
+	scaler->setDepthReversed(true);
 
-	return context;
+	return scaler;
 }
 
 void MFXTemporalEffect::process(
@@ -25374,7 +25311,7 @@ void MFXTemporalEffect::process(
 				  RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_params.exposure))
 			: RDD::TextureID(),
 		p_params.jitter_offset,
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_params.dst)), *p_ctx,
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_params.dst)), p_ctx,
 		p_params.reset);
 	RD::CallbackResource res[3] = {
 		RD::CallbackResource(p_params.src, Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
@@ -28690,7 +28627,7 @@ void ShaderRD::set_shader_cache_save_debug(bool p_enable) { shader_cache_save_de
 Vector<RDC::ShaderStageSPIRVData> ShaderRD::compile_stages(
 	const Vector<String>& p_stage_sources, const Vector<uint64_t>& p_dynamic_buffers)
 {
-	RDC::ShaderStageSPIRVData stage;
+	RDC::ShaderStageSPIRVData stage = {RDC::SHADER_STAGE_MAX, {}};
 	Vector<RDC::ShaderStageSPIRVData> stages;
 	String error;
 	RDC::ShaderStage compilation_failed_stage = RDC::SHADER_STAGE_MAX;
@@ -28700,11 +28637,11 @@ Vector<RDC::ShaderStageSPIRVData> ShaderRD::compile_stages(
 			continue;
 		}
 
-		stage.spirv = RD::shader_compile_spirv_from_source(
+		stage.second.first = RD::shader_compile_spirv_from_source(
 			RDC::ShaderStage(i), p_stage_sources[i], RDC::SHADER_LANGUAGE_GLSL, &error);
-		stage.dynamic_buffers = p_dynamic_buffers;
-		stage.shader_stage = RDC::ShaderStage(i);
-		if (!stage.spirv.is_empty()) {
+		stage.second.second = p_dynamic_buffers;
+		stage.first = RDC::ShaderStage(i);
+		if (!stage.second.first.is_empty()) {
 			stages.push_back(stage);
 
 		}
@@ -31360,7 +31297,7 @@ Error RenderingDevice::_texture_initialize(RID p_texture, uint32_t p_layer,
 				tb.subresources.layer_count = 1;
 				data->driver->command_pipeline_barrier(transfer_worker->command_buffer,
 					RDD::PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, RDD::PIPELINE_STAGE_COPY_BIT, {}, {},
-					tb, {});
+					tb);
 			}
 		}
 
@@ -32476,10 +32413,10 @@ RDD::RenderPassID RenderingDevice::_render_pass_create(RenderingDeviceDriver* p_
 
 		// This only works with multiview!
 		ERR_FAIL_COND_V_MSG(
-			!capabilities.is_supported, RDD::RenderPassID(), "Multiview not supported");
+			!capabilities.first.first, RDD::RenderPassID(), "Multiview not supported");
 
 		// Make sure we limit this to the number of views we support.
-		ERR_FAIL_COND_V_MSG(p_view_count > capabilities.max_view_count, RDD::RenderPassID(),
+		ERR_FAIL_COND_V_MSG(p_view_count > capabilities.second.first, RDD::RenderPassID(),
 			"Hardware does not support requested number of views for Multiview render pass");
 	}
 
@@ -35134,7 +35071,7 @@ void RenderingDevice::_submit_transfer_barriers(RDD::CommandBufferID p_draw_comm
 	if (!data->transfer_worker_pool_texture_barriers.is_empty()) {
 		data->driver->command_pipeline_barrier(p_draw_command_buffer, RDD::PIPELINE_STAGE_COPY_BIT,
 			RDD::PIPELINE_STAGE_ALL_COMMANDS_BIT, {}, {},
-			data->transfer_worker_pool_texture_barriers, {});
+			data->transfer_worker_pool_texture_barriers);
 		data->transfer_worker_pool_texture_barriers.clear();
 	}
 }
@@ -36095,7 +36032,7 @@ bool RenderingDevice::has_feature(const RDC::Features p_feature)
 	case RDC::SUPPORTS_MULTIVIEW: {
 		const RDD::MultiviewCapabilities& multiview_capabilities =
 			data->driver->get_multiview_capabilities();
-		return multiview_capabilities.is_supported && multiview_capabilities.max_view_count > 1;
+		return multiview_capabilities.first.first && multiview_capabilities.second.first > 1;
 	}
 	case RDC::SUPPORTS_ATTACHMENT_VRS: {
 		const RDD::FragmentShadingRateCapabilities& fsr_capabilities =
@@ -38792,8 +38729,7 @@ Error RDShaderFile::parse_versions_from_text(const String& p_text, const String 
 		/* STEP 2, Compile the versions, add to shader file */
 
 		for (const KeyValue<String, String>& E : version_texts) {
-			Ref<RDShaderSPIRV> bytecode;
-			bytecode.instantiate();
+			RDShaderSPIRV bytecode;
 
 			for (int i = 0; i < RDC::SHADER_STAGE_MAX; i++) {
 				String code = stage_code[i];
@@ -38806,7 +38742,7 @@ Error RDShaderFile::parse_versions_from_text(const String& p_text, const String 
 				Vector<uint8_t> spirv = compile_glslang_shader(RDC::ShaderStage(i),
 					ShaderIncludeDB::parse_include_files(code),
 					RDC::SHADER_LANGUAGE_VULKAN_VERSION_1_1, RDC::SHADER_SPIRV_VERSION_1_4, &error);
-				bytecode->set_stage_bytecode(RDC::ShaderStage(i), spirv);
+				bytecode.first[i] = spirv;
 #else
 				error = "Shader compilation is not supported because glslang was not enabled.";
 #endif
@@ -38818,7 +38754,7 @@ Error RDShaderFile::parse_versions_from_text(const String& p_text, const String 
 					}
 					errors_found = true;
 				}
-				bytecode->set_stage_compile_error(RDC::ShaderStage(i), error);
+				bytecode.second[i] = error;
 			}
 
 			set_bytecode(bytecode, E.key);
@@ -39351,10 +39287,10 @@ Error RenderingShaderContainer::reflect_spirv(
 
 	bool pipeline_type_detected = false;
 	for (uint32_t i = 0; i < spirv_size; i++) {
-		RDC::ShaderStage stage = p_spirv[i].shader_stage;
+		RDC::ShaderStage stage = p_spirv[i].first;
 		RDC::ShaderStage stage_flag = (RDC::ShaderStage)(1 << stage);
 		r_refl[i].shader_stage = stage;
-		r_refl[i]._spirv_data = p_spirv[i].spirv;
+		r_refl[i]._spirv_data = p_spirv[i].second.first;
 
 		RDC::PipelineType pipeline_type = {};
 		switch (stage) {
@@ -39388,7 +39324,7 @@ Error RenderingShaderContainer::reflect_spirv(
 			pipeline_type_detected = true;
 		}
 
-		const Vector<uint64_t>& dynamic_buffers = p_spirv[i].dynamic_buffers;
+		const Vector<uint64_t>& dynamic_buffers = p_spirv[i].second.second;
 
 		if (stage == RDC::SHADER_STAGE_COMPUTE) {
 			ERR_FAIL_COND_V_MSG(spirv_size != 1, FAILED,
@@ -39411,12 +39347,12 @@ Error RenderingShaderContainer::reflect_spirv(
 
 		{
 			SpvReflectShaderModule& module = *r_refl.ptr()[i]._module;
-			const uint8_t* spirv = p_spirv[i].spirv.ptr();
+			const uint8_t* spirv = p_spirv[i].second.first.ptr();
 			SpvReflectResult result = spvReflectCreateShaderModule2(
-				SPV_REFLECT_MODULE_FLAG_NO_COPY, p_spirv[i].spirv.size(), spirv, &module);
+				SPV_REFLECT_MODULE_FLAG_NO_COPY, p_spirv[i].second.first.size(), spirv, &module);
 			ERR_FAIL_COND_V_MSG(result != SPV_REFLECT_RESULT_SUCCESS, FAILED,
 				"Reflection of SPIR-V shader stage '" +
-					String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+					String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 					"' failed parsing shader.");
 
 			for (uint32_t j = 0; j < module.capability_count; j++) {
@@ -39435,7 +39371,7 @@ Error RenderingShaderContainer::reflect_spirv(
 			result = spvReflectEnumerateDescriptorBindings(&module, &binding_count, nullptr);
 			ERR_FAIL_COND_V_MSG(result != SPV_REFLECT_RESULT_SUCCESS, FAILED,
 				"Reflection of SPIR-V shader stage '" +
-					String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+					String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 					"' failed enumerating descriptor bindings.");
 
 			if (binding_count > 0) {
@@ -39448,7 +39384,7 @@ Error RenderingShaderContainer::reflect_spirv(
 
 				ERR_FAIL_COND_V_MSG(result != SPV_REFLECT_RESULT_SUCCESS, FAILED,
 					"Reflection of SPIR-V shader stage '" +
-						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 						"' failed getting descriptor bindings.");
 
 				for (uint32_t j = 0; j < binding_count; j++) {
@@ -39654,7 +39590,7 @@ Error RenderingShaderContainer::reflect_spirv(
 				result = spvReflectEnumerateSpecializationConstants(&module, &sc_count, nullptr);
 				ERR_FAIL_COND_V_MSG(result != SPV_REFLECT_RESULT_SUCCESS, FAILED,
 					"Reflection of SPIR-V shader stage '" +
-						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 						"' failed enumerating specialization constants.");
 
 				if (sc_count) {
@@ -39665,7 +39601,7 @@ Error RenderingShaderContainer::reflect_spirv(
 						&module, &sc_count, spec_constants.ptrw());
 					ERR_FAIL_COND_V_MSG(result != SPV_REFLECT_RESULT_SUCCESS, FAILED,
 						"Reflection of SPIR-V shader stage '" +
-							String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+							String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 							"' failed obtaining specialization constants.");
 
 					for (uint32_t j = 0; j < sc_count; j++) {
@@ -39679,7 +39615,7 @@ Error RenderingShaderContainer::reflect_spirv(
 								vformat("Reflection of SPIR-V shader stage '%s' failed because the "
 										"specialization constant #%d's default value is not 4 "
 										"bytes long (%d) and is currently not supported.",
-									RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage],
+									RDC::SHADER_STAGE_NAMES[p_spirv[i].first],
 									spc->constant_id, spc->default_value_size));
 						}
 
@@ -39704,7 +39640,7 @@ Error RenderingShaderContainer::reflect_spirv(
 								FAILED, vformat("Reflection of SPIR-V shader stage '%s' failed "
 												"because the specialization constant #%d does not "
 												"use a known operation (%d).",
-											RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage],
+											RDC::SHADER_STAGE_NAMES[p_spirv[i].first],
 											spc->constant_id, spc->type_description->op));
 							break;
 						}
@@ -39748,7 +39684,7 @@ Error RenderingShaderContainer::reflect_spirv(
 				result = spvReflectEnumerateInputVariables(&module, &iv_count, nullptr);
 				ERR_FAIL_COND_V_MSG(result != SPV_REFLECT_RESULT_SUCCESS, FAILED,
 					"Reflection of SPIR-V shader stage '" +
-						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 						"' failed enumerating input variables.");
 
 				if (iv_count) {
@@ -39759,7 +39695,7 @@ Error RenderingShaderContainer::reflect_spirv(
 						spvReflectEnumerateInputVariables(&module, &iv_count, input_vars.ptrw());
 					ERR_FAIL_COND_V_MSG(result != SPV_REFLECT_RESULT_SUCCESS, FAILED,
 						"Reflection of SPIR-V shader stage '" +
-							String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+							String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 							"' failed obtaining input variables.");
 
 					for (const SpvReflectInterfaceVariable* v : input_vars) {
@@ -39783,7 +39719,7 @@ Error RenderingShaderContainer::reflect_spirv(
 				result = spvReflectEnumerateOutputVariables(&module, &ov_count, nullptr);
 				ERR_FAIL_COND_V_MSG(result != SPV_REFLECT_RESULT_SUCCESS, FAILED,
 					"Reflection of SPIR-V shader stage '" +
-						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 						"' failed enumerating output variables.");
 
 				if (ov_count) {
@@ -39794,7 +39730,7 @@ Error RenderingShaderContainer::reflect_spirv(
 						spvReflectEnumerateOutputVariables(&module, &ov_count, output_vars.ptrw());
 					ERR_FAIL_COND_V_MSG(result != SPV_REFLECT_RESULT_SUCCESS, FAILED,
 						"Reflection of SPIR-V shader stage '" +
-							String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+							String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 							"' failed obtaining output variables.");
 
 					for (const SpvReflectInterfaceVariable* refvar : output_vars) {
@@ -39812,13 +39748,13 @@ Error RenderingShaderContainer::reflect_spirv(
 			result = spvReflectEnumeratePushConstantBlocks(&module, &pc_count, nullptr);
 			ERR_FAIL_COND_V_MSG(result != SPV_REFLECT_RESULT_SUCCESS, FAILED,
 				"Reflection of SPIR-V shader stage '" +
-					String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+					String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 					"' failed enumerating push constants.");
 
 			if (pc_count) {
 				ERR_FAIL_COND_V_MSG(pc_count > 1, FAILED,
 					"Reflection of SPIR-V shader stage '" +
-						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 						"': Only one push constant is supported, which should be the same across "
 						"shader stages.");
 
@@ -39828,7 +39764,7 @@ Error RenderingShaderContainer::reflect_spirv(
 					spvReflectEnumeratePushConstantBlocks(&module, &pc_count, pconstants.ptrw());
 				ERR_FAIL_COND_V_MSG(result != SPV_REFLECT_RESULT_SUCCESS, FAILED,
 					"Reflection of SPIR-V shader stage '" +
-						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 						"' failed obtaining push constants.");
 #if 0
 				if (pconstants[0] == nullptr) {
@@ -39841,7 +39777,7 @@ Error RenderingShaderContainer::reflect_spirv(
 										reflection.push_constant_size != pconstants[0]->size,
 					FAILED,
 					"Reflection of SPIR-V shader stage '" +
-						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].shader_stage]) +
+						String(RDC::SHADER_STAGE_NAMES[p_spirv[i].first]) +
 						"': Push constant block must be the same across shader stages.");
 
 				reflection.push_constant_size = pconstants[0]->size;
@@ -41020,10 +40956,10 @@ void RenderingDeviceGraph::_run_secondary_command_buffer_task(
 	const SecondaryCommandBuffer* p_secondary)
 {
 	driver->command_buffer_begin_secondary(
-		p_secondary->command_buffer, p_secondary->render_pass, 0, p_secondary->framebuffer);
-	_run_draw_list_command(p_secondary->command_buffer, p_secondary->instruction_data.ptr(),
-		p_secondary->instruction_data.size());
-	driver->command_buffer_end(p_secondary->command_buffer);
+		p_secondary->second.first.first, p_secondary->second.second.first, 0, p_secondary->second.second.second);
+	_run_draw_list_command(p_secondary->second.first.first, p_secondary->first.ptr(),
+		p_secondary->first.size());
+	driver->command_buffer_end(p_secondary->second.first.first);
 }
 
 void RenderingDeviceGraph::_run_render_commands(int32_t p_level,
@@ -41377,8 +41313,8 @@ void RenderingDeviceGraph::finalize()
 
 	for (Frame& f : frames) {
 		for (SecondaryCommandBuffer& secondary : f.first) {
-			if (secondary.command_pool.id != 0) {
-				driver->command_pool_free(secondary.command_pool);
+			if (secondary.second.first.second.id != 0) {
+				driver->command_pool_free(secondary.second.first.second);
 			}
 		}
 	}
@@ -41393,7 +41329,6 @@ void RenderingDeviceGraph::begin()
 	command_normalization_barriers.clear();
 	command_transition_barriers.clear();
 	command_buffer_barriers.clear();
-	command_acceleration_structure_barriers.clear();
 	command_label_chars.clear();
 	command_label_colors.clear();
 	command_label_offsets.clear();
@@ -42605,29 +42540,6 @@ void RenderingDeviceGraph::_add_buffer_barrier_to_command(RDD::BufferID p_buffer
 }
 #endif
 
-void RenderingDeviceGraph::_add_acceleration_structure_barrier_to_command(
-	RDD::AccelerationStructureID p_acceleration_structure_id, uint32_t p_src_access,
-	uint32_t p_dst_access, LocalVector<RDD::AccelerationStructureBarrier>& r_barrier_vector,
-	int32_t& r_barrier_index, int32_t& r_barrier_count)
-{
-	if (!driver_honors_barriers) {
-		return;
-	}
-
-	if (r_barrier_index < 0) {
-		r_barrier_index = r_barrier_vector.size();
-	}
-
-	RDD::AccelerationStructureBarrier accel_barrier;
-	accel_barrier.acceleration_structure = p_acceleration_structure_id;
-	accel_barrier.src_access = p_src_access;
-	accel_barrier.dst_access = p_dst_access;
-	accel_barrier.offset = 0;
-	accel_barrier.size = RDD::BUFFER_WHOLE_SIZE;
-	r_barrier_vector.push_back(accel_barrier);
-	r_barrier_count++;
-}
-
 void RenderingDeviceGraph::_add_command_to_graph(ResourceTracker** p_resource_trackers,
 	ResourceUsage* p_resource_usages, uint32_t p_resource_count, int32_t p_command_index,
 	RecordedCommand* r_command)
@@ -42942,12 +42854,6 @@ void RenderingDeviceGraph::_add_command_to_graph(ResourceTracker** p_resource_tr
 			else if (resource_tracker->acceleration_structure_driver_id.id != 0) {
 				// Make sure the acceleration structure has been built before accessing it from
 				// raytracing shaders.
-				_add_acceleration_structure_barrier_to_command(
-					resource_tracker->acceleration_structure_driver_id,
-					resource_tracker->usage_access, new_usage_access,
-					command_acceleration_structure_barriers,
-					r_command->acceleration_structure_barrier_index,
-					r_command->acceleration_structure_barrier_count);
 				r_command->memory_barrier.first =
 					r_command->memory_barrier.first | resource_tracker->usage_access;
 				r_command->memory_barrier.second =
@@ -43201,13 +43107,6 @@ void RenderingDeviceGraph::_group_barriers_for_render_commands(
 		}
 #endif
 
-		// Gather acceleration structure barriers.
-		for (int32_t j = 0; j < command->acceleration_structure_barrier_count; j++) {
-			const RDD::AccelerationStructureBarrier& recorded_barrier =
-				command_acceleration_structure_barriers
-					[command->acceleration_structure_barrier_index + j];
-			barrier_group_acceleration_structure_barriers.push_back(recorded_barrier);
-		}
 	}
 
 	if (p_full_memory_barrier) {
@@ -43228,10 +43127,7 @@ void RenderingDeviceGraph::_group_barriers_for_render_commands(
 #else
 	const bool are_buffer_barriers_empty = true;
 #endif
-	const bool are_acceleration_structure_barriers_empty =
-		barrier_group_acceleration_structure_barriers.is_empty();
-	if (is_memory_barrier_empty && are_texture_barriers_empty && are_buffer_barriers_empty &&
-		are_acceleration_structure_barriers_empty) {
+	if (is_memory_barrier_empty && are_texture_barriers_empty && are_buffer_barriers_empty) {
 		// Commands don't require synchronization.
 		return;
 	}
@@ -43249,22 +43145,15 @@ void RenderingDeviceGraph::_group_barriers_for_render_commands(
 #else
 	const VectorView<RDD::BufferBarrier> buffer_barriers = VectorView<RDD::BufferBarrier>();
 #endif
-	const VectorView<RDD::AccelerationStructureBarrier> acceleration_structure_barriers =
-		!are_acceleration_structure_barriers_empty
-			? barrier_group_acceleration_structure_barriers
-			: VectorView<RDD::AccelerationStructureBarrier>();
-
 	driver->command_pipeline_barrier(p_command_buffer, barrier_group_src_stages,
-		barrier_group_dst_stages, memory_barriers, buffer_barriers, texture_barriers,
-		acceleration_structure_barriers);
+		barrier_group_dst_stages, memory_barriers, buffer_barriers, texture_barriers);
 
 	bool separate_texture_barriers = !barrier_group_normalization_barriers.is_empty() &&
 									 !barrier_group_transition_barriers.is_empty();
 	if (separate_texture_barriers) {
 		driver->command_pipeline_barrier(p_command_buffer, barrier_group_src_stages,
 			barrier_group_dst_stages, VectorView<RDD::MemoryAccessBarrier>(),
-			VectorView<RDD::BufferBarrier>(), barrier_group_transition_barriers,
-			VectorView<RDD::AccelerationStructureBarrier>());
+			VectorView<RDD::BufferBarrier>(), barrier_group_transition_barriers);
 	}
 }
 
@@ -43288,11 +43177,11 @@ void RenderingDeviceGraph::initialize(RDD* p_driver,
 			frames[i].second = 0;
 
 			for (uint32_t j = 0; j < p_secondary_command_buffers_per_frame; j++) {
-				frames[i].first[j].command_pool = driver->command_pool_create(
+				frames[i].first[j].second.first.second = driver->command_pool_create(
 					p_secondary_command_queue_family, RDD::COMMAND_BUFFER_TYPE_SECONDARY);
-				frames[i].first[j].command_buffer =
+				frames[i].first[j].second.first.first =
 					driver->command_buffer_create(
-						frames[i].first[j].command_pool);
+						frames[i].first[j].second.first.second);
 			}
 		}
 	}
@@ -43522,124 +43411,121 @@ const uint32_t KCF_DATATYPE =
 const uint32_t KCF_SAMPLER_DATATYPE = CF_FUNC_DECL_PARAM_TYPE | CF_UNIFORM_TYPE;
 
 const ShaderLanguage::KeyWord ShaderLanguage::keyword_list[] = {
-	{TK_TRUE, "true", CF_BLOCK | CF_IF_DECL | CF_BOOLEAN, {}, {}},
-	{TK_FALSE, "false", CF_BLOCK | CF_IF_DECL | CF_BOOLEAN, {}, {}},
+	{TK_TRUE, "true"},
+	{TK_FALSE, "false"},
 
 	// data types
 
-	{TK_TYPE_VOID, "void", CF_GLOBAL_SPACE, {}, {}}, {TK_TYPE_BOOL, "bool", KCF_DATATYPE, {}, {}},
-	{TK_TYPE_BVEC2, "bvec2", KCF_DATATYPE, {}, {}}, {TK_TYPE_BVEC3, "bvec3", KCF_DATATYPE, {}, {}},
-	{TK_TYPE_BVEC4, "bvec4", KCF_DATATYPE, {}, {}}, {TK_TYPE_INT, "int", KCF_DATATYPE, {}, {}},
-	{TK_TYPE_IVEC2, "ivec2", KCF_DATATYPE, {}, {}}, {TK_TYPE_IVEC3, "ivec3", KCF_DATATYPE, {}, {}},
-	{TK_TYPE_IVEC4, "ivec4", KCF_DATATYPE, {}, {}}, {TK_TYPE_UINT, "uint", KCF_DATATYPE, {}, {}},
-	{TK_TYPE_UVEC2, "uvec2", KCF_DATATYPE, {}, {}}, {TK_TYPE_UVEC3, "uvec3", KCF_DATATYPE, {}, {}},
-	{TK_TYPE_UVEC4, "uvec4", KCF_DATATYPE, {}, {}},
-	{TK_TYPE_FLOAT, "float", KCF_DATATYPE | CF_VARYING_TYPE, {}, {}},
-	{TK_TYPE_VEC2, "vec2", KCF_DATATYPE | CF_VARYING_TYPE, {}, {}},
-	{TK_TYPE_VEC3, "vec3", KCF_DATATYPE | CF_VARYING_TYPE, {}, {}},
-	{TK_TYPE_VEC4, "vec4", KCF_DATATYPE | CF_VARYING_TYPE, {}, {}},
-	{TK_TYPE_MAT2, "mat2", KCF_DATATYPE | CF_VARYING_TYPE, {}, {}},
-	{TK_TYPE_MAT3, "mat3", KCF_DATATYPE | CF_VARYING_TYPE, {}, {}},
-	{TK_TYPE_MAT4, "mat4", KCF_DATATYPE | CF_VARYING_TYPE, {}, {}},
-	{TK_TYPE_SAMPLER2D, "sampler2D", KCF_SAMPLER_DATATYPE, {}, {}},
-	{TK_TYPE_ISAMPLER2D, "isampler2D", KCF_SAMPLER_DATATYPE, {}, {}},
-	{TK_TYPE_USAMPLER2D, "usampler2D", KCF_SAMPLER_DATATYPE, {}, {}},
-	{TK_TYPE_SAMPLER2DARRAY, "sampler2DArray", KCF_SAMPLER_DATATYPE, {}, {}},
-	{TK_TYPE_ISAMPLER2DARRAY, "isampler2DArray", KCF_SAMPLER_DATATYPE, {}, {}},
-	{TK_TYPE_USAMPLER2DARRAY, "usampler2DArray", KCF_SAMPLER_DATATYPE, {}, {}},
-	{TK_TYPE_SAMPLER3D, "sampler3D", KCF_SAMPLER_DATATYPE, {}, {}},
-	{TK_TYPE_ISAMPLER3D, "isampler3D", KCF_SAMPLER_DATATYPE, {}, {}},
-	{TK_TYPE_USAMPLER3D, "usampler3D", KCF_SAMPLER_DATATYPE, {}, {}},
-	{TK_TYPE_SAMPLERCUBE, "samplerCube", KCF_SAMPLER_DATATYPE, {}, {}},
-	{TK_TYPE_SAMPLERCUBEARRAY, "samplerCubeArray", KCF_SAMPLER_DATATYPE, {}, {}},
-	{TK_TYPE_SAMPLEREXT, "samplerExternalOES", KCF_SAMPLER_DATATYPE, {}, {}},
+	{TK_TYPE_VOID, "void"}, {TK_TYPE_BOOL, "bool"},
+	{TK_TYPE_BVEC2, "bvec2"}, {TK_TYPE_BVEC3, "bvec3"},
+	{TK_TYPE_BVEC4, "bvec4"}, {TK_TYPE_INT, "int"},
+	{TK_TYPE_IVEC2, "ivec2"}, {TK_TYPE_IVEC3, "ivec3"},
+	{TK_TYPE_IVEC4, "ivec4"}, {TK_TYPE_UINT, "uint"},
+	{TK_TYPE_UVEC2, "uvec2"}, {TK_TYPE_UVEC3, "uvec3"},
+	{TK_TYPE_UVEC4, "uvec4"},
+	{TK_TYPE_FLOAT, "float"},
+	{TK_TYPE_VEC2, "vec2"},
+	{TK_TYPE_VEC3, "vec3"},
+	{TK_TYPE_VEC4, "vec4"},
+	{TK_TYPE_MAT2, "mat2"},
+	{TK_TYPE_MAT3, "mat3"},
+	{TK_TYPE_MAT4, "mat4"},
+	{TK_TYPE_SAMPLER2D, "sampler2D"},
+	{TK_TYPE_ISAMPLER2D, "isampler2D"},
+	{TK_TYPE_USAMPLER2D, "usampler2D"},
+	{TK_TYPE_SAMPLER2DARRAY, "sampler2DArray"},
+	{TK_TYPE_ISAMPLER2DARRAY, "isampler2DArray"},
+	{TK_TYPE_USAMPLER2DARRAY, "usampler2DArray"},
+	{TK_TYPE_SAMPLER3D, "sampler3D"},
+	{TK_TYPE_ISAMPLER3D, "isampler3D"},
+	{TK_TYPE_USAMPLER3D, "usampler3D"},
+	{TK_TYPE_SAMPLERCUBE, "samplerCube"},
+	{TK_TYPE_SAMPLERCUBEARRAY, "samplerCubeArray"},
+	{TK_TYPE_SAMPLEREXT, "samplerExternalOES"},
 
 	// interpolation qualifiers
 
-	{TK_INTERPOLATION_FLAT, "flat", CF_INTERPOLATION_QUALIFIER, {}, {}},
-	{TK_INTERPOLATION_SMOOTH, "smooth", CF_INTERPOLATION_QUALIFIER, {}, {}},
+	{TK_INTERPOLATION_FLAT, "flat"},
+	{TK_INTERPOLATION_SMOOTH, "smooth"},
 
 	// precision modifiers
 
-	{TK_PRECISION_LOW, "lowp", CF_BLOCK | CF_PRECISION_MODIFIER, {}, {}},
-	{TK_PRECISION_MID, "mediump", CF_BLOCK | CF_PRECISION_MODIFIER, {}, {}},
-	{TK_PRECISION_HIGH, "highp", CF_BLOCK | CF_PRECISION_MODIFIER, {}, {}},
+	{TK_PRECISION_LOW, "lowp"},
+	{TK_PRECISION_MID, "mediump"},
+	{TK_PRECISION_HIGH, "highp"},
 
 	// global space keywords
 
-	{TK_UNIFORM, "uniform", CF_GLOBAL_SPACE | CF_UNIFORM_KEYWORD, {}, {}},
-	{TK_UNIFORM_GROUP, "group_uniforms", CF_GLOBAL_SPACE, {}, {}},
-	{TK_VARYING, "varying", CF_GLOBAL_SPACE, {"particles", "sky", "fog"}, {}},
-	{TK_CONST, "const", CF_BLOCK | CF_GLOBAL_SPACE | CF_CONST_KEYWORD, {}, {}},
-	{TK_STRUCT, "struct", CF_GLOBAL_SPACE, {}, {}},
-	{TK_SHADER_TYPE, "shader_type", CF_SHADER_TYPE, {}, {}},
-	{TK_RENDER_MODE, "render_mode", CF_GLOBAL_SPACE, {}, {}},
-	{TK_STENCIL_MODE, "stencil_mode", CF_GLOBAL_SPACE, {}, {}},
+	{TK_UNIFORM, "uniform"},
+	{TK_UNIFORM_GROUP, "group_uniforms"},
+	{TK_VARYING, "varying"},
+	{TK_CONST, "const"},
+	{TK_STRUCT, "struct"},
+	{TK_SHADER_TYPE, "shader_type"},
+	{TK_RENDER_MODE, "render_mode"},
+	{TK_STENCIL_MODE, "stencil_mode"},
 
 	// uniform qualifiers
 
-	{TK_INSTANCE, "instance", CF_GLOBAL_SPACE | CF_UNIFORM_QUALIFIER, {}, {}},
-	{TK_GLOBAL, "global", CF_GLOBAL_SPACE | CF_UNIFORM_QUALIFIER, {}, {}},
+	{TK_INSTANCE, "instance"},
+	{TK_GLOBAL, "global"},
 
 	// block keywords
 
-	{TK_CF_IF, "if", CF_BLOCK, {}, {}}, {TK_CF_ELSE,
-	"else", CF_BLOCK, {}, {}},
-	{TK_CF_FOR, "for", CF_BLOCK, {}, {}}, {TK_CF_WHILE, "while", CF_BLOCK, {}, {}},
-	{TK_CF_DO, "do", CF_BLOCK, {}, {}}, {TK_CF_SWITCH, "switch", CF_BLOCK, {}, {}},
-	{TK_CF_CASE, "case", CF_BLOCK, {}, {}}, {TK_CF_DEFAULT, "default", CF_BLOCK, {}, {}},
-	{TK_CF_BREAK, "break", CF_BLOCK, {}, {}}, {TK_CF_CONTINUE, "continue", CF_BLOCK, {}, {}},
-	{TK_CF_RETURN, "return", CF_BLOCK, {}, {}},
-	{TK_CF_DISCARD, "discard", CF_BLOCK, {"particles", "sky", "fog"}, {"vertex"}},
+	{TK_CF_IF, "if"}, {TK_CF_ELSE, "else"},
+	{TK_CF_FOR, "for"}, {TK_CF_WHILE, "while"},
+	{TK_CF_DO, "do"}, {TK_CF_SWITCH, "switch"},
+	{TK_CF_CASE, "case"}, {TK_CF_DEFAULT, "default"},
+	{TK_CF_BREAK, "break"}, {TK_CF_CONTINUE, "continue"},
+	{TK_CF_RETURN, "return"},
+	{TK_CF_DISCARD, "discard"},
 
 	// function specifier keywords
 
-	{TK_ARG_IN, "in", CF_FUNC_DECL_PARAM_SPEC, {}, {}},
-	{TK_ARG_OUT, "out", CF_FUNC_DECL_PARAM_SPEC, {}, {}},
-	{TK_ARG_INOUT, "inout", CF_FUNC_DECL_PARAM_SPEC, {}, {}},
+	{TK_ARG_IN, "in"},
+	{TK_ARG_OUT, "out"},
+	{TK_ARG_INOUT, "inout"},
 
 	// hints
 
-	{TK_HINT_SOURCE_COLOR, "source_color", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_COLOR_CONVERSION_DISABLED, "color_conversion_disabled", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_RANGE, "hint_range", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_ENUM, "hint_enum", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_INSTANCE_INDEX, "instance_index", CF_UNSPECIFIED, {}, {}},
+	{TK_HINT_SOURCE_COLOR, "source_color"},
+	{TK_HINT_COLOR_CONVERSION_DISABLED, "color_conversion_disabled"},
+	{TK_HINT_RANGE, "hint_range"},
+	{TK_HINT_ENUM, "hint_enum"},
+	{TK_HINT_INSTANCE_INDEX, "instance_index"},
 
 	// sampler hints
 
-	{TK_HINT_NORMAL_TEXTURE, "hint_normal", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_DEFAULT_WHITE_TEXTURE, "hint_default_white", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_DEFAULT_BLACK_TEXTURE, "hint_default_black", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_DEFAULT_TRANSPARENT_TEXTURE, "hint_default_transparent", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_ANISOTROPY_TEXTURE, "hint_anisotropy", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_ROUGHNESS_R, "hint_roughness_r", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_ROUGHNESS_G, "hint_roughness_g", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_ROUGHNESS_B, "hint_roughness_b", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_ROUGHNESS_A, "hint_roughness_a", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_ROUGHNESS_NORMAL_TEXTURE, "hint_roughness_normal", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_ROUGHNESS_GRAY, "hint_roughness_gray", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_SCREEN_TEXTURE, "hint_screen_texture", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_NORMAL_ROUGHNESS_TEXTURE, "hint_normal_roughness_texture", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_DEPTH_TEXTURE, "hint_depth_texture", CF_UNSPECIFIED, {}, {}},
+	{TK_HINT_NORMAL_TEXTURE, "hint_normal"},
+	{TK_HINT_DEFAULT_WHITE_TEXTURE, "hint_default_white"},
+	{TK_HINT_DEFAULT_BLACK_TEXTURE, "hint_default_black"},
+	{TK_HINT_DEFAULT_TRANSPARENT_TEXTURE, "hint_default_transparent"},
+	{TK_HINT_ANISOTROPY_TEXTURE, "hint_anisotropy"},
+	{TK_HINT_ROUGHNESS_R, "hint_roughness_r"},
+	{TK_HINT_ROUGHNESS_G, "hint_roughness_g"},
+	{TK_HINT_ROUGHNESS_B, "hint_roughness_b"},
+	{TK_HINT_ROUGHNESS_A, "hint_roughness_a"},
+	{TK_HINT_ROUGHNESS_NORMAL_TEXTURE, "hint_roughness_normal"},
+	{TK_HINT_ROUGHNESS_GRAY, "hint_roughness_gray"},
+	{TK_HINT_SCREEN_TEXTURE, "hint_screen_texture"},
+	{TK_HINT_NORMAL_ROUGHNESS_TEXTURE, "hint_normal_roughness_texture"},
+	{TK_HINT_DEPTH_TEXTURE, "hint_depth_texture"},
 
-	{TK_HINT_BLIT_SOURCE0, "hint_blit_source0", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_BLIT_SOURCE1, "hint_blit_source1", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_BLIT_SOURCE2, "hint_blit_source2", CF_UNSPECIFIED, {}, {}},
-	{TK_HINT_BLIT_SOURCE3, "hint_blit_source3", CF_UNSPECIFIED, {}, {}},
+	{TK_HINT_BLIT_SOURCE0, "hint_blit_source0"},
+	{TK_HINT_BLIT_SOURCE1, "hint_blit_source1"},
+	{TK_HINT_BLIT_SOURCE2, "hint_blit_source2"},
+	{TK_HINT_BLIT_SOURCE3, "hint_blit_source3"},
 
-	{TK_FILTER_NEAREST, "filter_nearest", CF_UNSPECIFIED, {}, {}},
-	{TK_FILTER_LINEAR, "filter_linear", CF_UNSPECIFIED, {}, {}},
-	{TK_FILTER_NEAREST_MIPMAP, "filter_nearest_mipmap", CF_UNSPECIFIED, {}, {}},
-	{TK_FILTER_LINEAR_MIPMAP, "filter_linear_mipmap", CF_UNSPECIFIED, {}, {}},
-	{TK_FILTER_NEAREST_MIPMAP_ANISOTROPIC, "filter_nearest_mipmap_anisotropic", CF_UNSPECIFIED, {},
-		{}},
-	{TK_FILTER_LINEAR_MIPMAP_ANISOTROPIC, "filter_linear_mipmap_anisotropic", CF_UNSPECIFIED, {},
-		{}},
-	{TK_REPEAT_ENABLE, "repeat_enable", CF_UNSPECIFIED, {}, {}},
-	{TK_REPEAT_DISABLE, "repeat_disable", CF_UNSPECIFIED, {}, {}},
+	{TK_FILTER_NEAREST, "filter_nearest"},
+	{TK_FILTER_LINEAR, "filter_linear"},
+	{TK_FILTER_NEAREST_MIPMAP, "filter_nearest_mipmap"},
+	{TK_FILTER_LINEAR_MIPMAP, "filter_linear_mipmap"},
+	{TK_FILTER_NEAREST_MIPMAP_ANISOTROPIC, "filter_nearest_mipmap_anisotropic"},
+	{TK_FILTER_LINEAR_MIPMAP_ANISOTROPIC, "filter_linear_mipmap_anisotropic"},
+	{TK_REPEAT_ENABLE, "repeat_enable"},
+	{TK_REPEAT_DISABLE, "repeat_disable"},
 
-	{TK_ERROR, nullptr, CF_UNSPECIFIED, {}, {}}};
+	{TK_ERROR, nullptr}};
 
 ShaderLanguage::Token ShaderLanguage::_get_token()
 {
@@ -44189,9 +44075,9 @@ ShaderLanguage::Token ShaderLanguage::_get_token()
 				// should be converted to a static map
 				int idx = 0;
 
-				while (keyword_list[idx].text) {
-					if (str == keyword_list[idx].text) {
-						return _make_token(keyword_list[idx].token);
+				while (keyword_list[idx].second) {
+					if (str == keyword_list[idx].second) {
+						return _make_token(keyword_list[idx].first);
 					}
 					idx++;
 				}
@@ -44657,12 +44543,12 @@ bool ShaderLanguage::_find_identifier(const BlockNode* p_block, bool p_allow_rea
 			for (const KeyValue<String, FunctionInfo>& E :
 				ShaderTypes::get_functions(RSE::ShaderMode(i))) {
 				if ((current_function == E.key || E.key == "global" || E.key == "constants") &&
-					E.value.built_ins.has(p_identifier)) {
+					E.value.first.first.has(p_identifier)) {
 					if (r_data_type) {
-						*r_data_type = E.value.built_ins[p_identifier].type;
+						*r_data_type = E.value.first.first[p_identifier].first.first;
 					}
 					if (r_is_const) {
-						*r_is_const = E.value.built_ins[p_identifier].constant;
+						*r_is_const = E.value.first.first[p_identifier].first.second;
 					}
 					if (r_type) {
 						*r_type = IDENTIFIER_BUILTIN_VAR;
@@ -44673,15 +44559,15 @@ bool ShaderLanguage::_find_identifier(const BlockNode* p_block, bool p_allow_rea
 		}
 	}
 	else {
-		if (p_function_info.built_ins.has(p_identifier)) {
+		if (p_function_info.first.first.has(p_identifier)) {
 			if (r_data_type) {
-				*r_data_type = p_function_info.built_ins[p_identifier].type;
+				*r_data_type = p_function_info.first.first[p_identifier].first.first;
 			}
 			if (r_is_const) {
-				*r_is_const = p_function_info.built_ins[p_identifier].constant;
+				*r_is_const = p_function_info.first.first[p_identifier].first.second;
 			}
 			if (r_constant_values) {
-				*r_constant_values = p_function_info.built_ins[p_identifier].values;
+				*r_constant_values = p_function_info.first.first[p_identifier].second;
 			}
 			if (r_type) {
 				*r_type = IDENTIFIER_BUILTIN_VAR;
@@ -44690,9 +44576,9 @@ bool ShaderLanguage::_find_identifier(const BlockNode* p_block, bool p_allow_rea
 		}
 	}
 
-	if (p_function_info.stage_functions.has(p_identifier)) {
+	if (p_function_info.first.second.has(p_identifier)) {
 		if (r_data_type) {
-			*r_data_type = p_function_info.stage_functions[p_identifier].second.first;
+			*r_data_type = p_function_info.first.second[p_identifier].second.first;
 		}
 		if (r_is_const) {
 			*r_is_const = true;
@@ -47194,7 +47080,7 @@ const ShaderLanguage::BuiltinFuncOutArgs ShaderLanguage::builtin_func_out_args[]
 	{"usubBorrow", {2, -1}}, {"ldexp", {1, -1}}, {"frexp", {1, -1}}, {nullptr, {0, -1}}};
 
 const ShaderLanguage::BuiltinFuncConstArgs ShaderLanguage::builtin_func_const_args[] = {
-	{"textureGather", 2, 0, 3}, {nullptr, 0, 0, 0}};
+	{"textureGather", {2, 0, 3}}, {nullptr, {0, 0, 0}}};
 
 const char* const ShaderLanguage::frag_only_func_defs[] = {"dFdx",
 	"dFdxCoarse", "dFdxFine", "dFdy", "dFdyCoarse", "dFdyFine", "fwidth",
@@ -47228,9 +47114,9 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 	if (stages) {
 		// Stage functions can be used in custom functions as well, that why need to check them all.
 		for (const KeyValue<String, FunctionInfo>& E : *stages) {
-			if (E.value.stage_functions.has(name)) {
+			if (E.value.first.second.has(name)) {
 				// Stage-based function.
-				const StageFunctionInfo& sf = E.value.stage_functions[name];
+				const StageFunctionInfo& sf = E.value.first.second[name];
 				if (argcount != sf.first.size()) {
 					_set_error(vformat(RTR("Invalid number of arguments when calling stage "
 										   "function '%s', which expects %d argument(s)."),
@@ -47341,15 +47227,15 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 				if (!fail) {
 					{
 						int constarg_idx = 0;
-						while (builtin_func_const_args[constarg_idx].name) {
-							if (String(name) == builtin_func_const_args[constarg_idx].name) {
-								int arg = builtin_func_const_args[constarg_idx].arg + 1;
+						while (builtin_func_const_args[constarg_idx].first) {
+							if (String(name) == builtin_func_const_args[constarg_idx].first) {
+								int arg = builtin_func_const_args[constarg_idx].second[0] + 1;
 								if (p_func->arguments.size() <= arg) {
 									break;
 								}
 
-								int min = builtin_func_const_args[constarg_idx].min;
-								int max = builtin_func_const_args[constarg_idx].max;
+								int min = builtin_func_const_args[constarg_idx].second[1];
+								int max = builtin_func_const_args[constarg_idx].second[2];
 
 								bool error = false;
 								Vector<Scalar> values = _get_node_values(
@@ -47377,10 +47263,10 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 
 					// Make sure it's not an out argument used in the wrong way.
 					int outarg_idx = 0;
-					while (builtin_func_out_args[outarg_idx].name) {
-						if (String(name) == builtin_func_out_args[outarg_idx].name) {
-							for (int arg = 0; arg < BuiltinFuncOutArgs::MAX_ARGS; arg++) {
-								int arg_idx = builtin_func_out_args[outarg_idx].arguments[arg];
+					while (builtin_func_out_args[outarg_idx].first) {
+						if (String(name) == builtin_func_out_args[outarg_idx].first) {
+							for (int arg = 0; arg < BUILTIN_FUNC_OUT_MAX_ARGS; arg++) {
+								int arg_idx = builtin_func_out_args[outarg_idx].second[arg];
 								if (arg_idx == -1) {
 									break;
 								}
@@ -47432,10 +47318,10 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 															"out"));
 													return false;
 												}
-												if (p_function_info.built_ins.has(varname)) {
+												if (p_function_info.first.first.has(varname)) {
 													BuiltInInfo info =
-														p_function_info.built_ins[varname];
-													if (info.constant) {
+														p_function_info.first.first[varname];
+													if (info.first.second) {
 														fail = true;
 													}
 												}
@@ -47488,7 +47374,7 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 									bool valid = false;
 									while (b) {
 										if (b->variables.has(var_name) ||
-											p_function_info.built_ins.has(var_name)) {
+											p_function_info.first.first.has(var_name)) {
 											valid = true;
 											break;
 										}
@@ -48145,8 +48031,8 @@ void ShaderLanguage::get_keyword_list(List<String>* r_keywords)
 
 	int idx = 0;
 
-	while (keyword_list[idx].text) {
-		kws.insert(keyword_list[idx].text);
+	while (keyword_list[idx].second) {
+		kws.insert(keyword_list[idx].second);
 		idx++;
 	}
 
@@ -48536,8 +48422,8 @@ bool ShaderLanguage::_validate_assign(
 			return _validate_varying_assign(shader->varyings[var->name], r_message);
 		}
 
-		if (!(p_function_info.built_ins.has(var->name) &&
-				p_function_info.built_ins[var->name].constant)) {
+		if (!(p_function_info.first.first.has(var->name) &&
+				p_function_info.first.first[var->name].first.second)) {
 			return true;
 		}
 	}
@@ -49348,7 +49234,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 
 						if (is_supported_frag_only_funcs && stages) {
 							for (const KeyValue<String, FunctionInfo>& E : *stages) {
-								if (E.value.stage_functions.has(name)) {
+								if (E.value.first.second.has(name)) {
 									// Register usage of the restricted stage function.
 									calls_info[current_function].uses_restricted_items.push_back(
 										Pair<String, CallInfo::Item>(
@@ -49534,10 +49420,10 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 											else if (shader->uniforms.has(varname)) {
 												error = true;
 											}
-											else if (p_function_info.built_ins.has(varname)) {
+											else if (p_function_info.first.first.has(varname)) {
 												BuiltInInfo info =
-													p_function_info.built_ins[varname];
-												if (info.constant) {
+													p_function_info.first.first[varname];
+												if (info.first.second) {
 													error = true;
 												}
 											}
@@ -49599,7 +49485,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 												return nullptr;
 											}
 										}
-										else if (p_function_info.built_ins.has(varname)) {
+										else if (p_function_info.first.first.has(varname)) {
 											if (is_custom_func && varname == SNAME("RADIANCE")) {
 												_set_error(
 													RTR("Unable to pass RADIANCE texture sampler "
@@ -51346,11 +51232,11 @@ Error ShaderLanguage::_parse_block(BlockNode* p_block, const FunctionInfo& p_fun
 
 					if (tk.type == TK_BRACKET_OPEN) {
 						Error error = _parse_array_size(p_block, p_function_info, false,
-							&decl.size_expression, &array_size, &unknown_size);
+							&decl.second.first, &array_size, &unknown_size);
 						if (error != OK) {
 							return error;
 						}
-						decl.size = array_size;
+						decl.first.second = array_size;
 
 						fixed_array_size = true;
 						tk = _get_token();
@@ -51371,7 +51257,7 @@ Error ShaderLanguage::_parse_block(BlockNode* p_block, const FunctionInfo& p_fun
 						return ERR_PARSE_ERROR;
 					}
 				}
-				decl.name = name;
+				decl.first.first = name;
 
 #ifdef DEBUG_ENABLED
 				if (check_warnings && HAS_WARNING(ShaderWarning::UNUSED_LOCAL_VARIABLE_FLAG) &&
@@ -51409,12 +51295,12 @@ Error ShaderLanguage::_parse_block(BlockNode* p_block, const FunctionInfo& p_fun
 
 				if (tk.type == TK_BRACKET_OPEN) {
 					Error error = _parse_array_size(p_block, p_function_info, false,
-						&decl.size_expression, &var.array_size, &unknown_size);
+						&decl.second.first, &var.array_size, &unknown_size);
 					if (error != OK) {
 						return error;
 					}
 
-					decl.size = var.array_size;
+					decl.first.second = var.array_size;
 					array_size = var.array_size;
 
 					tk = _get_token();
@@ -51441,7 +51327,7 @@ Error ShaderLanguage::_parse_block(BlockNode* p_block, const FunctionInfo& p_fun
 							}
 							else {
 								if (unknown_size) {
-									decl.size = n->get_array_size();
+									decl.first.second = n->get_array_size();
 									var.array_size = n->get_array_size();
 								}
 
@@ -51451,8 +51337,8 @@ Error ShaderLanguage::_parse_block(BlockNode* p_block, const FunctionInfo& p_fun
 									return ERR_PARSE_ERROR;
 								}
 
-								decl.single_expression = true;
-								decl.initializer.push_back(n);
+								decl.second.second.second = true;
+								decl.second.second.first.push_back(n);
 							}
 
 							tk = _get_token();
@@ -51593,15 +51479,15 @@ Error ShaderLanguage::_parse_block(BlockNode* p_block, const FunctionInfo& p_fun
 
 									tk = _get_token();
 									if (tk.type == TK_COMMA) {
-										decl.initializer.push_back(n);
+										decl.second.second.first.push_back(n);
 										continue;
 									}
 									else if (!curly && tk.type == TK_PARENTHESIS_CLOSE) {
-										decl.initializer.push_back(n);
+										decl.second.second.first.push_back(n);
 										break;
 									}
 									else if (curly && tk.type == TK_CURLY_BRACKET_CLOSE) {
-										decl.initializer.push_back(n);
+										decl.second.second.first.push_back(n);
 										break;
 									}
 									else {
@@ -51615,13 +51501,13 @@ Error ShaderLanguage::_parse_block(BlockNode* p_block, const FunctionInfo& p_fun
 									}
 								}
 								if (unknown_size) {
-									decl.size = decl.initializer.size();
-									var.array_size = decl.initializer.size();
+									decl.first.second = decl.second.second.first.size();
+									var.array_size = decl.second.second.first.size();
 								}
-								else if (decl.initializer.size() != var.array_size) {
+								else if (decl.second.second.first.size() != var.array_size) {
 									_set_error(vformat(RTR("Array size mismatch. Expected %d "
 														   "elements (found %d)."),
-										var.array_size, decl.initializer.size()));
+										var.array_size, decl.second.second.first.size()));
 									return ERR_PARSE_ERROR;
 								}
 								tk = _get_token();
@@ -51675,7 +51561,7 @@ Error ShaderLanguage::_parse_block(BlockNode* p_block, const FunctionInfo& p_fun
 						return ERR_PARSE_ERROR;
 					}
 
-					decl.initializer.push_back(n);
+					decl.second.second.first.push_back(n);
 					tk = _get_token();
 				}
 				else {
@@ -52168,7 +52054,7 @@ Error ShaderLanguage::_parse_block(BlockNode* p_block, const FunctionInfo& p_fun
 				return ERR_BUG;
 			}
 
-			if (b->parent_function && p_function_info.main_function) {
+			if (b->parent_function && p_function_info.second.second) {
 				_set_error(vformat(RTR("Using '%s' in the '%s' processor function is incorrect."),
 					"return", b->parent_function->name));
 				return ERR_PARSE_ERROR;
@@ -53925,8 +53811,8 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 							bool full_def = false;
 
 							VariableDeclarationNode::Declaration decl;
-							decl.name = name;
-							decl.size = constant.array_size;
+							decl.first.first = name;
+							decl.first.second = constant.array_size;
 
 							tk = _get_token();
 
@@ -54060,15 +53946,15 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 
 									tk = _get_token();
 									if (tk.type == TK_COMMA) {
-										decl.initializer.push_back(n);
+										decl.second.second.first.push_back(n);
 										continue;
 									}
 									else if (!curly && tk.type == TK_PARENTHESIS_CLOSE) {
-										decl.initializer.push_back(n);
+										decl.second.second.first.push_back(n);
 										break;
 									}
 									else if (curly && tk.type == TK_CURLY_BRACKET_CLOSE) {
-										decl.initializer.push_back(n);
+										decl.second.second.first.push_back(n);
 										break;
 
 									}
@@ -54083,13 +53969,13 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 									}
 								}
 								if (unknown_size) {
-									decl.size = decl.initializer.size();
-									constant.array_size = decl.initializer.size();
+									decl.first.second = decl.second.second.first.size();
+									constant.array_size = decl.second.second.first.size();
 								}
-								else if (decl.initializer.size() != constant.array_size) {
+								else if (decl.second.second.first.size() != constant.array_size) {
 									_set_error(vformat(RTR("Array size mismatch. Expected %d "
 														   "elements (found %d)."),
-										constant.array_size, decl.initializer.size()));
+										constant.array_size, decl.second.second.first.size()));
 									return ERR_PARSE_ERROR;
 								}
 							}
@@ -54222,15 +54108,15 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 			}
 
 			if (p_functions.has("global")) { // Adds global variables: 'TIME'
-				for (const KeyValue<String, BuiltInInfo>& E : p_functions["global"].built_ins) {
-					builtins.built_ins.insert(E.key, E.value);
+				for (const KeyValue<String, BuiltInInfo>& E : p_functions["global"].first.first) {
+					builtins.first.first.insert(E.key, E.value);
 				}
 			}
 
 			if (p_functions.has("constants")) { // Adds global constants: 'PI', 'TAU', 'E'
 				for (const KeyValue<String, BuiltInInfo>& E :
-					p_functions["constants"].built_ins) {
-					builtins.built_ins.insert(E.key, E.value);
+					p_functions["constants"].first.first) {
+					builtins.first.first.insert(E.key, E.value);
 				}
 			}
 
@@ -54258,7 +54144,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 			func_node->return_array_size = array_size;
 
 			if (p_functions.has(name)) {
-				func_node->can_discard = p_functions[name].can_discard;
+				func_node->can_discard = p_functions[name].second.first;
 			}
 			else {
 				func_node->can_discard = is_discard_supported; // Allow use it for custom functions
@@ -54666,7 +54552,7 @@ bool ShaderLanguage::has_builtin(
 	}
 
 	for (const KeyValue<String, ShaderLanguage::FunctionInfo>& E : p_functions) {
-		if (E.value.built_ins.has(p_name)) {
+		if (E.value.first.first.has(p_name)) {
 			return true;
 		}
 	}
@@ -54946,10 +54832,10 @@ String ShaderLanguage::get_shader_type(const String& p_code)
 bool ShaderLanguage::is_builtin_func_out_parameter(const String& p_name, int p_param)
 {
 	int i = 0;
-	while (builtin_func_out_args[i].name) {
-		if (p_name == builtin_func_out_args[i].name) {
-			for (int j = 0; j < BuiltinFuncOutArgs::MAX_ARGS; j++) {
-				int arg = builtin_func_out_args[i].arguments[j];
+	while (builtin_func_out_args[i].first) {
+		if (p_name == builtin_func_out_args[i].first) {
+			for (int j = 0; j < BUILTIN_FUNC_OUT_MAX_ARGS; j++) {
+				int arg = builtin_func_out_args[i].second[j];
 				if (arg == p_param) {
 					return true;
 				}
@@ -55924,32 +55810,32 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		}
 		declaration += " ";
 		for (int i = 0; i < vdnode->declarations.size(); i++) {
-			bool is_array = vdnode->declarations[i].size > 0;
+			bool is_array = vdnode->declarations[i].first.second > 0;
 			if (i > 0) {
 				declaration += ",";
 			}
-			declaration += _mkid(vdnode->declarations[i].name);
+			declaration += _mkid(vdnode->declarations[i].first.first);
 			if (is_array) {
 				declaration += "[";
-				if (vdnode->declarations[i].size_expression != nullptr) {
-					declaration += _dump_node_code(vdnode->declarations[i].size_expression, p_level,
+				if (vdnode->declarations[i].second.first != nullptr) {
+					declaration += _dump_node_code(vdnode->declarations[i].second.first, p_level,
 						r_gen_code, p_actions, p_default_actions, p_assigning);
 				}
 				else {
-					declaration += itos(vdnode->declarations[i].size);
+					declaration += itos(vdnode->declarations[i].first.second);
 				}
 				declaration += "]";
 			}
 
-			if (!is_array || vdnode->declarations[i].single_expression) {
-				if (!vdnode->declarations[i].initializer.is_empty()) {
+			if (!is_array || vdnode->declarations[i].second.second.second) {
+				if (!vdnode->declarations[i].second.second.first.is_empty()) {
 					declaration += "=";
-					declaration += _dump_node_code(vdnode->declarations[i].initializer[0], p_level,
+					declaration += _dump_node_code(vdnode->declarations[i].second.second.first[0], p_level,
 						r_gen_code, p_actions, p_default_actions, p_assigning);
 				}
 			}
 			else {
-				int size = vdnode->declarations[i].initializer.size();
+				int size = vdnode->declarations[i].second.second.first.size();
 				if (size > 0) {
 					declaration += "=";
 					if (vdnode->datatype == SL::TYPE_STRUCT) {
@@ -55966,7 +55852,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 						if (j > 0) {
 							declaration += ",";
 						}
-						declaration += _dump_node_code(vdnode->declarations[i].initializer[j],
+						declaration += _dump_node_code(vdnode->declarations[i].second.second.first[j],
 							p_level, r_gen_code, p_actions, p_default_actions, p_assigning);
 					}
 					declaration += ")";
@@ -56280,7 +56166,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 				else {
 					code += "";
 				}
-				code += _dump_node_code(cnode->array_declarations[0].initializer[i], p_level,
+				code += _dump_node_code(cnode->array_declarations[0].second.second.first[i], p_level,
 					r_gen_code, p_actions, p_default_actions, p_assigning);
 			}
 			code += ")";
@@ -58243,13 +58129,13 @@ const List<String>& ShaderTypes::get_types_list() { return shader_types_list; }
 
 static ShaderLanguage::BuiltInInfo constt(ShaderLanguage::DataType p_type)
 {
-	return ShaderLanguage::BuiltInInfo(p_type, true);
+	return ShaderLanguage::BuiltInInfo({p_type, true}, Vector<ShaderLanguage::Scalar>());
 }
 
 static ShaderLanguage::BuiltInInfo constvt(
 	ShaderLanguage::DataType p_type, const Vector<ShaderLanguage::Scalar>& p_values)
 {
-	return ShaderLanguage::BuiltInInfo(p_type, true, p_values);
+	return ShaderLanguage::BuiltInInfo({p_type, true}, p_values);
 }
 
 void ShaderTypes::initialize()
@@ -58265,297 +58151,297 @@ void ShaderTypes::initialize()
 	ShaderLanguage::Scalar e_scalar;
 	e_scalar.real = Math::E;
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["global"].built_ins["TIME"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["global"].first.first["TIME"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["global"].built_ins["EXPOSURE"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["global"].first.first["EXPOSURE"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["global"].built_ins["IN_SHADOW_PASS"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["global"].first.first["IN_SHADOW_PASS"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].built_ins["PI"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].first.first["PI"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {pi_scalar});
-	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].built_ins["TAU"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].first.first["TAU"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {tau_scalar});
-	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].built_ins["E"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].first.first["E"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {e_scalar});
-	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].built_ins["OUTPUT_IS_SRGB"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].first.first["OUTPUT_IS_SRGB"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].built_ins["CLIP_SPACE_FAR"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].first.first["CLIP_SPACE_FAR"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].built_ins["IS_MULTIVIEW"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["constants"].first.first["IS_MULTIVIEW"] =
 		constt(ShaderLanguage::TYPE_BOOL);
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["VERTEX"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["NORMAL"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["TANGENT"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["BINORMAL"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["POSITION"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["UV"] =
-		ShaderLanguage::TYPE_VEC2;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["UV2"] =
-		ShaderLanguage::TYPE_VEC2;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["COLOR"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["POINT_SIZE"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["Z_CLIP_SCALE"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["INSTANCE_ID"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["VERTEX"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["NORMAL"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["TANGENT"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["BINORMAL"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["POSITION"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["UV"] =
+		{{ShaderLanguage::TYPE_VEC2, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["UV2"] =
+		{{ShaderLanguage::TYPE_VEC2, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["COLOR"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["POINT_SIZE"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["Z_CLIP_SCALE"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["INSTANCE_ID"] =
 		constt(ShaderLanguage::TYPE_INT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["INSTANCE_CUSTOM"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["INSTANCE_CUSTOM"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["VERTEX_ID"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["VERTEX_ID"] =
 		constt(ShaderLanguage::TYPE_INT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["ROUGHNESS"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["BONE_INDICES"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["ROUGHNESS"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["BONE_INDICES"] =
 		constt(ShaderLanguage::TYPE_UVEC4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["BONE_WEIGHTS"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["BONE_WEIGHTS"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["CUSTOM0"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["CUSTOM0"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["CUSTOM1"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["CUSTOM1"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["CUSTOM2"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["CUSTOM2"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["CUSTOM3"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["CUSTOM3"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].can_discard = false;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].main_function = true;
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].second.first = false;
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].second.second = true;
 
 	// builtins
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["MODEL_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["MODEL_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["MODEL_NORMAL_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["MODEL_NORMAL_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["VIEW_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["VIEW_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["INV_VIEW_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["INV_VIEW_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["PROJECTION_MATRIX"] =
-		ShaderLanguage::TYPE_MAT4;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["INV_PROJECTION_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["PROJECTION_MATRIX"] =
+		{{ShaderLanguage::TYPE_MAT4, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["INV_PROJECTION_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["MODELVIEW_MATRIX"] =
-		ShaderLanguage::TYPE_MAT4;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["MODELVIEW_NORMAL_MATRIX"] =
-		ShaderLanguage::TYPE_MAT3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["VIEWPORT_SIZE"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["MODELVIEW_MATRIX"] =
+		{{ShaderLanguage::TYPE_MAT4, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["MODELVIEW_NORMAL_MATRIX"] =
+		{{ShaderLanguage::TYPE_MAT3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["VIEWPORT_SIZE"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["MAIN_CAM_INV_VIEW_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["MAIN_CAM_INV_VIEW_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["NODE_POSITION_WORLD"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["NODE_POSITION_WORLD"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["CAMERA_POSITION_WORLD"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["CAMERA_POSITION_WORLD"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["CAMERA_DIRECTION_WORLD"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["CAMERA_DIRECTION_WORLD"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["CAMERA_VISIBLE_LAYERS"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["CAMERA_VISIBLE_LAYERS"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["NODE_POSITION_VIEW"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["NODE_POSITION_VIEW"] =
 		constt(ShaderLanguage::TYPE_VEC3);
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["VIEW_INDEX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["VIEW_INDEX"] =
 		constt(ShaderLanguage::TYPE_INT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["VIEW_MONO_LEFT"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["VIEW_MONO_LEFT"] =
 		constt(ShaderLanguage::TYPE_INT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["VIEW_RIGHT"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["VIEW_RIGHT"] =
 		constt(ShaderLanguage::TYPE_INT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].built_ins["EYE_OFFSET"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["vertex"].first.first["EYE_OFFSET"] =
 		constt(ShaderLanguage::TYPE_VEC3);
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["VERTEX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["VERTEX"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["LIGHT_VERTEX"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["FRAGCOORD"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["LIGHT_VERTEX"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["FRAGCOORD"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["FRONT_FACING"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["FRONT_FACING"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["NORMAL"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["TANGENT"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["BINORMAL"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["VIEW"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["NORMAL"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["TANGENT"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["BINORMAL"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["VIEW"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["NORMAL_MAP"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["NORMAL_MAP_DEPTH"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["BENT_NORMAL_MAP"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["UV"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["NORMAL_MAP"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["NORMAL_MAP_DEPTH"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["BENT_NORMAL_MAP"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["UV"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["UV2"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["UV2"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["COLOR"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["COLOR"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["ALBEDO"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["PREMUL_ALPHA_FACTOR"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["ALPHA"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["METALLIC"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["SPECULAR"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["ROUGHNESS"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["RIM"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["RIM_TINT"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["CLEARCOAT"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["CLEARCOAT_ROUGHNESS"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["ANISOTROPY"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["ANISOTROPY_FLOW"] =
-		ShaderLanguage::TYPE_VEC2;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["SSS_STRENGTH"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["SSS_TRANSMITTANCE_COLOR"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["SSS_TRANSMITTANCE_DEPTH"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["SSS_TRANSMITTANCE_BOOST"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["BACKLIGHT"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["AO"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["AO_LIGHT_AFFECT"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["EMISSION"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["DEPTH"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["SCREEN_UV"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["ALBEDO"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["PREMUL_ALPHA_FACTOR"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["ALPHA"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["METALLIC"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["SPECULAR"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["ROUGHNESS"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["RIM"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["RIM_TINT"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["CLEARCOAT"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["CLEARCOAT_ROUGHNESS"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["ANISOTROPY"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["ANISOTROPY_FLOW"] =
+		{{ShaderLanguage::TYPE_VEC2, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["SSS_STRENGTH"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["SSS_TRANSMITTANCE_COLOR"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["SSS_TRANSMITTANCE_DEPTH"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["SSS_TRANSMITTANCE_BOOST"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["BACKLIGHT"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["AO"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["AO_LIGHT_AFFECT"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["EMISSION"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["DEPTH"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["SCREEN_UV"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["POINT_COORD"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["POINT_COORD"] =
 		constt(ShaderLanguage::TYPE_VEC2);
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["NODE_POSITION_WORLD"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["NODE_POSITION_WORLD"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["CAMERA_POSITION_WORLD"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["CAMERA_POSITION_WORLD"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["CAMERA_DIRECTION_WORLD"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["CAMERA_DIRECTION_WORLD"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["CAMERA_VISIBLE_LAYERS"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["CAMERA_VISIBLE_LAYERS"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["NODE_POSITION_VIEW"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["NODE_POSITION_VIEW"] =
 		constt(ShaderLanguage::TYPE_VEC3);
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["VIEW_INDEX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["VIEW_INDEX"] =
 		constt(ShaderLanguage::TYPE_INT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["VIEW_MONO_LEFT"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["VIEW_MONO_LEFT"] =
 		constt(ShaderLanguage::TYPE_INT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["VIEW_RIGHT"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["VIEW_RIGHT"] =
 		constt(ShaderLanguage::TYPE_INT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["EYE_OFFSET"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["EYE_OFFSET"] =
 		constt(ShaderLanguage::TYPE_VEC3);
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["MODEL_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["MODEL_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["MODEL_NORMAL_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["MODEL_NORMAL_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["VIEW_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["VIEW_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["INV_VIEW_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["INV_VIEW_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["PROJECTION_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["PROJECTION_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["INV_PROJECTION_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["INV_PROJECTION_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["VIEWPORT_SIZE"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["VIEWPORT_SIZE"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["FOG"] =
-		ShaderLanguage::TYPE_VEC4; // TODO consider adding to light shader
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["RADIANCE"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["IRRADIANCE"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].can_discard = true;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].main_function = true;
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["FOG"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}}; // TODO consider adding to light shader
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["RADIANCE"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["IRRADIANCE"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].second.first = true;
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].second.second = true;
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["ALPHA_SCISSOR_THRESHOLD"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["ALPHA_HASH_SCALE"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["ALPHA_ANTIALIASING_EDGE"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].built_ins["ALPHA_TEXTURE_COORDINATE"] =
-		ShaderLanguage::TYPE_VEC2;
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["ALPHA_SCISSOR_THRESHOLD"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["ALPHA_HASH_SCALE"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["ALPHA_ANTIALIASING_EDGE"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["fragment"].first.first["ALPHA_TEXTURE_COORDINATE"] =
+		{{ShaderLanguage::TYPE_VEC2, false}, {}};
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["MODEL_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["MODEL_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["VIEW_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["VIEW_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["INV_VIEW_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["INV_VIEW_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["PROJECTION_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["PROJECTION_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["INV_PROJECTION_MATRIX"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["INV_PROJECTION_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["VIEWPORT_SIZE"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["VIEWPORT_SIZE"] =
 		constt(ShaderLanguage::TYPE_VEC2);
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["FRAGCOORD"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["FRAGCOORD"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["NORMAL"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["NORMAL"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["UV"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["UV"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["UV2"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["UV2"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["VIEW"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["VIEW"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["SPECULAR_AMOUNT"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["SPECULAR_AMOUNT"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["LIGHT"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["LIGHT"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["LIGHT_COLOR"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["LIGHT_COLOR"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["LIGHT_IS_DIRECTIONAL"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["LIGHT_IS_DIRECTIONAL"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["LIGHT_IS_AREA"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["LIGHT_IS_AREA"] =
 		constt(ShaderLanguage::TYPE_BOOL);
 	shader_modes[RSE::SHADER_SPATIAL]
 		.functions["light"]
-		.built_ins["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = constt(ShaderLanguage::TYPE_VEC3);
+		.first.first["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = constt(ShaderLanguage::TYPE_VEC3);
 	shader_modes[RSE::SHADER_SPATIAL]
 		.functions["light"]
-		.built_ins["LIGHT_AREA_SPECULAR_MULTIPLIER"] = constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["ATTENUATION"] =
+		.first.first["LIGHT_AREA_SPECULAR_MULTIPLIER"] = constt(ShaderLanguage::TYPE_VEC3);
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["ATTENUATION"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["ALBEDO"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["ALBEDO"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["BACKLIGHT"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["BACKLIGHT"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["METALLIC"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["METALLIC"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["ROUGHNESS"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["ROUGHNESS"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["DIFFUSE_LIGHT"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["SPECULAR_LIGHT"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["ALPHA"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].built_ins["SCREEN_UV"] =
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["DIFFUSE_LIGHT"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["SPECULAR_LIGHT"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["ALPHA"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].first.first["SCREEN_UV"] =
 		constt(ShaderLanguage::TYPE_VEC2);
 
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].can_discard = true;
-	shader_modes[RSE::SHADER_SPATIAL].functions["light"].main_function = true;
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].second.first = true;
+	shader_modes[RSE::SHADER_SPATIAL].functions["light"].second.second = true;
 
 	// spatial render modes
 	{
@@ -58598,88 +58484,88 @@ void ShaderTypes::initialize()
 
 	/************ CANVAS ITEM **************************/
 
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["global"].built_ins["TIME"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["global"].first.first["TIME"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["constants"].built_ins["PI"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["constants"].first.first["PI"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {pi_scalar});
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["constants"].built_ins["TAU"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["constants"].first.first["TAU"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {tau_scalar});
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["constants"].built_ins["E"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["constants"].first.first["E"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {e_scalar});
 
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["VERTEX"] =
-		ShaderLanguage::TYPE_VEC2;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["UV"] =
-		ShaderLanguage::TYPE_VEC2;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["COLOR"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["POINT_SIZE"] =
-		ShaderLanguage::TYPE_FLOAT;
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["VERTEX"] =
+		{{ShaderLanguage::TYPE_VEC2, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["UV"] =
+		{{ShaderLanguage::TYPE_VEC2, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["COLOR"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["POINT_SIZE"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
 
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["MODEL_MATRIX"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["MODEL_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["CANVAS_MATRIX"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["CANVAS_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["SCREEN_MATRIX"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["SCREEN_MATRIX"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["INSTANCE_CUSTOM"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["INSTANCE_CUSTOM"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["INSTANCE_ID"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["INSTANCE_ID"] =
 		constt(ShaderLanguage::TYPE_INT);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["VERTEX_ID"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["VERTEX_ID"] =
 		constt(ShaderLanguage::TYPE_INT);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["AT_LIGHT_PASS"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["AT_LIGHT_PASS"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["TEXTURE_PIXEL_SIZE"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["TEXTURE_PIXEL_SIZE"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["CUSTOM0"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["CUSTOM0"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].built_ins["CUSTOM1"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].first.first["CUSTOM1"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].can_discard = false;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].main_function = true;
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].second.first = false;
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["vertex"].second.second = true;
 
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["VERTEX"] =
-		ShaderLanguage::TYPE_VEC2;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["SHADOW_VERTEX"] =
-		ShaderLanguage::TYPE_VEC2;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["LIGHT_VERTEX"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["FRAGCOORD"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["VERTEX"] =
+		{{ShaderLanguage::TYPE_VEC2, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["SHADOW_VERTEX"] =
+		{{ShaderLanguage::TYPE_VEC2, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["LIGHT_VERTEX"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["FRAGCOORD"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["NORMAL"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["NORMAL_MAP"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["NORMAL_MAP_DEPTH"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["UV"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["NORMAL"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["NORMAL_MAP"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["NORMAL_MAP_DEPTH"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["UV"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["COLOR"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["TEXTURE"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["COLOR"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["TEXTURE"] =
 		constt(ShaderLanguage::TYPE_SAMPLER2D);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["TEXTURE_PIXEL_SIZE"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["TEXTURE_PIXEL_SIZE"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["NORMAL_TEXTURE"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["NORMAL_TEXTURE"] =
 		constt(ShaderLanguage::TYPE_SAMPLER2D);
 	shader_modes[RSE::SHADER_CANVAS_ITEM]
 		.functions["fragment"]
-		.built_ins["SPECULAR_SHININESS_TEXTURE"] = constt(ShaderLanguage::TYPE_SAMPLER2D);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["SPECULAR_SHININESS"] =
+		.first.first["SPECULAR_SHININESS_TEXTURE"] = constt(ShaderLanguage::TYPE_SAMPLER2D);
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["SPECULAR_SHININESS"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["SCREEN_UV"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["SCREEN_UV"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["REGION_RECT"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["REGION_RECT"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["SCREEN_PIXEL_SIZE"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["SCREEN_PIXEL_SIZE"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["POINT_COORD"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["POINT_COORD"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].built_ins["AT_LIGHT_PASS"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.first["AT_LIGHT_PASS"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].can_discard = true;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].main_function = true;
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].second.first = true;
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].second.second = true;
 
 	{
 		ShaderLanguage::StageFunctionInfo func;
@@ -58687,23 +58573,23 @@ void ShaderTypes::initialize()
 		func.first.push_back(
 			Pair<String, ShaderLanguage::DataType>("sdf_pos", ShaderLanguage::TYPE_VEC2));
 		func.second.first = ShaderLanguage::TYPE_FLOAT; // whether it could emit
-		shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].stage_functions["texture_sdf"] =
+		shader_modes[RSE::SHADER_CANVAS_ITEM].functions["fragment"].first.second["texture_sdf"] =
 			func;
-		shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].stage_functions["texture_sdf"] =
+		shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.second["texture_sdf"] =
 			func;
 		func.second.first = ShaderLanguage::TYPE_VEC2; // whether it could emit
 		shader_modes[RSE::SHADER_CANVAS_ITEM]
 			.functions["fragment"]
-			.stage_functions["sdf_to_screen_uv"] = func;
+			.first.second["sdf_to_screen_uv"] = func;
 		shader_modes[RSE::SHADER_CANVAS_ITEM]
 			.functions["light"]
-			.stage_functions["sdf_to_screen_uv"] = func;
+			.first.second["sdf_to_screen_uv"] = func;
 		shader_modes[RSE::SHADER_CANVAS_ITEM]
 			.functions["fragment"]
-			.stage_functions["texture_sdf_normal"] = func;
+			.first.second["texture_sdf_normal"] = func;
 		shader_modes[RSE::SHADER_CANVAS_ITEM]
 			.functions["light"]
-			.stage_functions["texture_sdf_normal"] = func;
+			.first.second["texture_sdf_normal"] = func;
 	}
 
 	{
@@ -58714,48 +58600,48 @@ void ShaderTypes::initialize()
 		func.second.first = ShaderLanguage::TYPE_VEC2; // whether it could emit
 		shader_modes[RSE::SHADER_CANVAS_ITEM]
 			.functions["fragment"]
-			.stage_functions["screen_uv_to_sdf"] = func;
+			.first.second["screen_uv_to_sdf"] = func;
 		shader_modes[RSE::SHADER_CANVAS_ITEM]
 			.functions["light"]
-			.stage_functions["screen_uv_to_sdf"] = func;
+			.first.second["screen_uv_to_sdf"] = func;
 	}
 
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["FRAGCOORD"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["FRAGCOORD"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["NORMAL"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["NORMAL"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["COLOR"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["COLOR"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["UV"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["UV"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["SPECULAR_SHININESS"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["SPECULAR_SHININESS"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["LIGHT_COLOR"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["LIGHT_COLOR"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["LIGHT_POSITION"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["LIGHT_POSITION"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["LIGHT_DIRECTION"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["LIGHT_DIRECTION"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["LIGHT_ENERGY"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["LIGHT_ENERGY"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["LIGHT_IS_DIRECTIONAL"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["LIGHT_IS_DIRECTIONAL"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["LIGHT_VERTEX"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["LIGHT_VERTEX"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["LIGHT"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["SHADOW_MODULATE"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["SCREEN_UV"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["LIGHT"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["SHADOW_MODULATE"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["SCREEN_UV"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["TEXTURE"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["TEXTURE"] =
 		constt(ShaderLanguage::TYPE_SAMPLER2D);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["TEXTURE_PIXEL_SIZE"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["TEXTURE_PIXEL_SIZE"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].built_ins["POINT_COORD"] =
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].first.first["POINT_COORD"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].can_discard = true;
-	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].main_function = true;
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].second.first = true;
+	shader_modes[RSE::SHADER_CANVAS_ITEM].functions["light"].second.second = true;
 
 	// canvasitem render modes
 	{
@@ -58769,142 +58655,142 @@ void ShaderTypes::initialize()
 
 	/************ PARTICLES **************************/
 
-	shader_modes[RSE::SHADER_PARTICLES].functions["global"].built_ins["TIME"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["global"].first.first["TIME"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["constants"].built_ins["PI"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["constants"].first.first["PI"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {pi_scalar});
-	shader_modes[RSE::SHADER_PARTICLES].functions["constants"].built_ins["TAU"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["constants"].first.first["TAU"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {tau_scalar});
-	shader_modes[RSE::SHADER_PARTICLES].functions["constants"].built_ins["E"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["constants"].first.first["E"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {e_scalar});
 
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["COLOR"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["VELOCITY"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["MASS"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["ACTIVE"] =
-		ShaderLanguage::TYPE_BOOL;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["CUSTOM"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["USERDATA1"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["USERDATA2"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["USERDATA3"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["USERDATA4"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["USERDATA5"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["USERDATA6"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["TRANSFORM"] =
-		ShaderLanguage::TYPE_MAT4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["LIFETIME"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["COLOR"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["VELOCITY"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["MASS"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["ACTIVE"] =
+		{{ShaderLanguage::TYPE_BOOL, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["CUSTOM"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["USERDATA1"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["USERDATA2"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["USERDATA3"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["USERDATA4"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["USERDATA5"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["USERDATA6"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["TRANSFORM"] =
+		{{ShaderLanguage::TYPE_MAT4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["LIFETIME"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["DELTA"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["DELTA"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["NUMBER"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["NUMBER"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["INDEX"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["INDEX"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["EMISSION_TRANSFORM"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["EMISSION_TRANSFORM"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["EMITTER_VELOCITY"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["EMITTER_VELOCITY"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["INTERPOLATE_TO_END"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["INTERPOLATE_TO_END"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["RANDOM_SEED"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["RANDOM_SEED"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["FLAG_EMIT_POSITION"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["FLAG_EMIT_POSITION"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["FLAG_EMIT_ROT_SCALE"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["FLAG_EMIT_ROT_SCALE"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["FLAG_EMIT_VELOCITY"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["FLAG_EMIT_VELOCITY"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["FLAG_EMIT_COLOR"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["FLAG_EMIT_COLOR"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["FLAG_EMIT_CUSTOM"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["FLAG_EMIT_CUSTOM"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["RESTART_POSITION"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["RESTART_POSITION"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["RESTART_ROT_SCALE"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["RESTART_ROT_SCALE"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["RESTART_VELOCITY"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["RESTART_VELOCITY"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["RESTART_COLOR"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["RESTART_COLOR"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["RESTART_CUSTOM"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["RESTART_CUSTOM"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].built_ins["AMOUNT_RATIO"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.first["AMOUNT_RATIO"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["start"].main_function = true;
+	shader_modes[RSE::SHADER_PARTICLES].functions["start"].second.second = true;
 
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["COLOR"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["VELOCITY"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["MASS"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["ACTIVE"] =
-		ShaderLanguage::TYPE_BOOL;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["RESTART"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["COLOR"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["VELOCITY"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["MASS"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["ACTIVE"] =
+		{{ShaderLanguage::TYPE_BOOL, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["RESTART"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["CUSTOM"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["USERDATA1"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["USERDATA2"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["USERDATA3"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["USERDATA4"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["USERDATA5"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["USERDATA6"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["TRANSFORM"] =
-		ShaderLanguage::TYPE_MAT4;
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["LIFETIME"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["CUSTOM"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["USERDATA1"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["USERDATA2"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["USERDATA3"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["USERDATA4"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["USERDATA5"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["USERDATA6"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["TRANSFORM"] =
+		{{ShaderLanguage::TYPE_MAT4, false}, {}};
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["LIFETIME"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["DELTA"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["DELTA"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["NUMBER"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["NUMBER"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["INDEX"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["INDEX"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["EMISSION_TRANSFORM"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["EMISSION_TRANSFORM"] =
 		constt(ShaderLanguage::TYPE_MAT4);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["EMITTER_VELOCITY"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["EMITTER_VELOCITY"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["INTERPOLATE_TO_END"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["INTERPOLATE_TO_END"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["RANDOM_SEED"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["RANDOM_SEED"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["FLAG_EMIT_POSITION"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["FLAG_EMIT_POSITION"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["FLAG_EMIT_ROT_SCALE"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["FLAG_EMIT_ROT_SCALE"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["FLAG_EMIT_VELOCITY"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["FLAG_EMIT_VELOCITY"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["FLAG_EMIT_COLOR"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["FLAG_EMIT_COLOR"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["FLAG_EMIT_CUSTOM"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["FLAG_EMIT_CUSTOM"] =
 		constt(ShaderLanguage::TYPE_UINT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["COLLIDED"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["COLLIDED"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["COLLISION_NORMAL"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["COLLISION_NORMAL"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["COLLISION_DEPTH"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["COLLISION_DEPTH"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["ATTRACTOR_FORCE"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["ATTRACTOR_FORCE"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].built_ins["AMOUNT_RATIO"] =
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].first.first["AMOUNT_RATIO"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_PARTICLES].functions["process"].main_function = true;
+	shader_modes[RSE::SHADER_PARTICLES].functions["process"].second.second = true;
 
 	{
 		ShaderLanguage::StageFunctionInfo emit_vertex_func;
@@ -58919,11 +58805,11 @@ void ShaderTypes::initialize()
 		emit_vertex_func.first.push_back(
 			Pair<String, ShaderLanguage::DataType>("flags", ShaderLanguage::TYPE_UINT));
 		emit_vertex_func.second.first = ShaderLanguage::TYPE_BOOL; // whether it could emit
-		shader_modes[RSE::SHADER_PARTICLES].functions["start"].stage_functions["emit_subparticle"] =
+		shader_modes[RSE::SHADER_PARTICLES].functions["start"].first.second["emit_subparticle"] =
 			emit_vertex_func;
 		shader_modes[RSE::SHADER_PARTICLES]
 			.functions["process"]
-			.stage_functions["emit_subparticle"] = emit_vertex_func;
+			.first.second["emit_subparticle"] = emit_vertex_func;
 	}
 
 	// particles render modes
@@ -58936,81 +58822,81 @@ void ShaderTypes::initialize()
 
 	/************ SKY **************************/
 
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["TIME"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["TIME"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SKY].functions["constants"].built_ins["PI"] =
+	shader_modes[RSE::SHADER_SKY].functions["constants"].first.first["PI"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {pi_scalar});
-	shader_modes[RSE::SHADER_SKY].functions["constants"].built_ins["TAU"] =
+	shader_modes[RSE::SHADER_SKY].functions["constants"].first.first["TAU"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {tau_scalar});
-	shader_modes[RSE::SHADER_SKY].functions["constants"].built_ins["E"] =
+	shader_modes[RSE::SHADER_SKY].functions["constants"].first.first["E"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {e_scalar});
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["POSITION"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["POSITION"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["RADIANCE"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["RADIANCE"] =
 		constt(ShaderLanguage::TYPE_SAMPLERCUBE);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["AT_HALF_RES_PASS"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["AT_HALF_RES_PASS"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["AT_QUARTER_RES_PASS"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["AT_QUARTER_RES_PASS"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["AT_CUBEMAP_PASS"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["AT_CUBEMAP_PASS"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT0_ENABLED"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT0_ENABLED"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT0_DIRECTION"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT0_DIRECTION"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT0_ENERGY"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT0_ENERGY"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT0_COLOR"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT0_COLOR"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT0_SIZE"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT0_SIZE"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT1_ENABLED"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT1_ENABLED"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT1_DIRECTION"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT1_DIRECTION"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT1_ENERGY"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT1_ENERGY"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT1_COLOR"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT1_COLOR"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT1_SIZE"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT1_SIZE"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT2_ENABLED"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT2_ENABLED"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT2_DIRECTION"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT2_DIRECTION"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT2_ENERGY"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT2_ENERGY"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT2_COLOR"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT2_COLOR"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT2_SIZE"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT2_SIZE"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT3_ENABLED"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT3_ENABLED"] =
 		constt(ShaderLanguage::TYPE_BOOL);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT3_DIRECTION"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT3_DIRECTION"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT3_ENERGY"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT3_ENERGY"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT3_COLOR"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT3_COLOR"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SKY].functions["global"].built_ins["LIGHT3_SIZE"] =
+	shader_modes[RSE::SHADER_SKY].functions["global"].first.first["LIGHT3_SIZE"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
 
-	shader_modes[RSE::SHADER_SKY].functions["sky"].built_ins["COLOR"] = ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_SKY].functions["sky"].built_ins["ALPHA"] = ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_SKY].functions["sky"].built_ins["EYEDIR"] =
+	shader_modes[RSE::SHADER_SKY].functions["sky"].first.first["COLOR"] = {{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_SKY].functions["sky"].first.first["ALPHA"] = {{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_SKY].functions["sky"].first.first["EYEDIR"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_SKY].functions["sky"].built_ins["SCREEN_UV"] =
+	shader_modes[RSE::SHADER_SKY].functions["sky"].first.first["SCREEN_UV"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_SKY].functions["sky"].built_ins["FRAGCOORD"] =
+	shader_modes[RSE::SHADER_SKY].functions["sky"].first.first["FRAGCOORD"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SKY].functions["sky"].built_ins["SKY_COORDS"] =
+	shader_modes[RSE::SHADER_SKY].functions["sky"].first.first["SKY_COORDS"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_SKY].functions["sky"].built_ins["HALF_RES_COLOR"] =
+	shader_modes[RSE::SHADER_SKY].functions["sky"].first.first["HALF_RES_COLOR"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SKY].functions["sky"].built_ins["QUARTER_RES_COLOR"] =
+	shader_modes[RSE::SHADER_SKY].functions["sky"].first.first["QUARTER_RES_COLOR"] =
 		constt(ShaderLanguage::TYPE_VEC4);
-	shader_modes[RSE::SHADER_SKY].functions["sky"].built_ins["FOG"] = ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_SKY].functions["sky"].main_function = true;
+	shader_modes[RSE::SHADER_SKY].functions["sky"].first.first["FOG"] = {{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_SKY].functions["sky"].second.second = true;
 
 	// sky render modes
 	{
@@ -59022,61 +58908,61 @@ void ShaderTypes::initialize()
 
 	/************ FOG **************************/
 
-	shader_modes[RSE::SHADER_FOG].functions["global"].built_ins["TIME"] =
+	shader_modes[RSE::SHADER_FOG].functions["global"].first.first["TIME"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_FOG].functions["constants"].built_ins["PI"] =
+	shader_modes[RSE::SHADER_FOG].functions["constants"].first.first["PI"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {pi_scalar});
-	shader_modes[RSE::SHADER_FOG].functions["constants"].built_ins["TAU"] =
+	shader_modes[RSE::SHADER_FOG].functions["constants"].first.first["TAU"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {tau_scalar});
-	shader_modes[RSE::SHADER_FOG].functions["constants"].built_ins["E"] =
+	shader_modes[RSE::SHADER_FOG].functions["constants"].first.first["E"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {e_scalar});
 
-	shader_modes[RSE::SHADER_FOG].functions["fog"].built_ins["WORLD_POSITION"] =
+	shader_modes[RSE::SHADER_FOG].functions["fog"].first.first["WORLD_POSITION"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_FOG].functions["fog"].built_ins["OBJECT_POSITION"] =
+	shader_modes[RSE::SHADER_FOG].functions["fog"].first.first["OBJECT_POSITION"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_FOG].functions["fog"].built_ins["UVW"] =
+	shader_modes[RSE::SHADER_FOG].functions["fog"].first.first["UVW"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_FOG].functions["fog"].built_ins["SIZE"] =
+	shader_modes[RSE::SHADER_FOG].functions["fog"].first.first["SIZE"] =
 		constt(ShaderLanguage::TYPE_VEC3);
-	shader_modes[RSE::SHADER_FOG].functions["fog"].built_ins["SDF"] =
+	shader_modes[RSE::SHADER_FOG].functions["fog"].first.first["SDF"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_FOG].functions["fog"].built_ins["ALBEDO"] = ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_FOG].functions["fog"].built_ins["DENSITY"] =
-		ShaderLanguage::TYPE_FLOAT;
-	shader_modes[RSE::SHADER_FOG].functions["fog"].built_ins["EMISSION"] =
-		ShaderLanguage::TYPE_VEC3;
-	shader_modes[RSE::SHADER_FOG].functions["fog"].main_function = true;
+	shader_modes[RSE::SHADER_FOG].functions["fog"].first.first["ALBEDO"] = {{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_FOG].functions["fog"].first.first["DENSITY"] =
+		{{ShaderLanguage::TYPE_FLOAT, false}, {}};
+	shader_modes[RSE::SHADER_FOG].functions["fog"].first.first["EMISSION"] =
+		{{ShaderLanguage::TYPE_VEC3, false}, {}};
+	shader_modes[RSE::SHADER_FOG].functions["fog"].second.second = true;
 
 	/************ TEXTURE_BLIT **************************/
 
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["global"].built_ins["TIME"] =
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["global"].first.first["TIME"] =
 		constt(ShaderLanguage::TYPE_FLOAT);
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["constants"].built_ins["PI"] =
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["constants"].first.first["PI"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {pi_scalar});
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["constants"].built_ins["TAU"] =
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["constants"].first.first["TAU"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {tau_scalar});
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["constants"].built_ins["E"] =
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["constants"].first.first["E"] =
 		constvt(ShaderLanguage::TYPE_FLOAT, {e_scalar});
 
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].built_ins["FRAGCOORD"] =
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].first.first["FRAGCOORD"] =
 		constt(ShaderLanguage::TYPE_VEC4);
 
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].built_ins["UV"] =
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].first.first["UV"] =
 		constt(ShaderLanguage::TYPE_VEC2);
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].built_ins["MODULATE"] =
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].first.first["MODULATE"] =
 		constt(ShaderLanguage::TYPE_VEC4);
 
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].built_ins["COLOR0"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].built_ins["COLOR1"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].built_ins["COLOR2"] =
-		ShaderLanguage::TYPE_VEC4;
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].built_ins["COLOR3"] =
-		ShaderLanguage::TYPE_VEC4;
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].first.first["COLOR0"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].first.first["COLOR1"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].first.first["COLOR2"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].first.first["COLOR3"] =
+		{{ShaderLanguage::TYPE_VEC4, false}, {}};
 
-	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].main_function = true;
+	shader_modes[RSE::SHADER_TEXTURE_BLIT].functions["blit"].second.second = true;
 
 	// Texture Blit Modes
 	{
@@ -61471,15 +61357,16 @@ void RendererRD::TextureStorage::texture_remove_from_decal_atlas(
 RID RendererRD::TextureStorage::decal_instance_create(RID p_decal)
 {
 	DecalInstance di;
-	di.decal = p_decal;
-	di.forward_id = ForwardIDStorage::allocate_forward_id(FORWARD_ID_TYPE_DECAL);
+	di.first.first = p_decal;
+	di.second.second.first = ForwardIDStorage::allocate_forward_id(FORWARD_ID_TYPE_DECAL);
+	di.second.second.second = 0xFFFFFFFF;
 	return decal_instance_owner.make_rid(di);
 }
 
 void RendererRD::TextureStorage::decal_instance_free(RID p_decal_instance)
 {
 	DecalInstance* di = decal_instance_owner.get_or_null(p_decal_instance);
-	ForwardIDStorage::free_forward_id(FORWARD_ID_TYPE_DECAL, di->forward_id);
+	ForwardIDStorage::free_forward_id(FORWARD_ID_TYPE_DECAL, di->second.second.first);
 	decal_instance_owner.free(p_decal_instance);
 }
 
@@ -61488,7 +61375,7 @@ void RendererRD::TextureStorage::decal_instance_set_transform(
 {
 	DecalInstance* di = decal_instance_owner.get_or_null(p_decal_instance);
 	ERR_FAIL_NULL(di);
-	di->transform = p_transform;
+	di->first.second = p_transform;
 }
 
 void RendererRD::TextureStorage::decal_instance_set_sorting_offset(
@@ -61496,7 +61383,7 @@ void RendererRD::TextureStorage::decal_instance_set_sorting_offset(
 {
 	DecalInstance* di = decal_instance_owner.get_or_null(p_decal_instance);
 	ERR_FAIL_NULL(di);
-	di->sorting_offset = p_sorting_offset;
+	di->second.first = p_sorting_offset;
 }
 
 void RendererRD::TextureStorage::free_decal_data()
@@ -61546,9 +61433,9 @@ void RendererRD::TextureStorage::update_decal_buffer(
 		if (!decal_instance) {
 			continue;
 		}
-		Decal* decal = decal_owner.get_or_null(decal_instance->decal);
+		Decal* decal = decal_owner.get_or_null(decal_instance->first.first);
 
-		Transform3D xform = decal_instance->transform;
+		Transform3D xform = decal_instance->first.second;
 
 		real_t distance = p_camera_xform.origin.distance_to(xform.origin);
 
@@ -61565,7 +61452,7 @@ void RendererRD::TextureStorage::update_decal_buffer(
 
 		decal_sort[decal_count].instance = decal_instance;
 		decal_sort[decal_count].base = decal;
-		decal_sort[decal_count].depth = distance - decal_instance->sorting_offset;
+		decal_sort[decal_count].depth = distance - decal_instance->second.first;
 		decal_count++;
 	}
 
@@ -61580,16 +61467,16 @@ void RendererRD::TextureStorage::update_decal_buffer(
 		Decal* decal = decal_sort[i].base;
 
 		if (using_forward_ids) {
-			ForwardIDStorage::map_forward_id(FORWARD_ID_TYPE_DECAL, decal_instance->forward_id, i,
+			ForwardIDStorage::map_forward_id(FORWARD_ID_TYPE_DECAL, decal_instance->second.second.first, i,
 				RendererCompositor::get_frame_number());
 		}
 
-		decal_instance->cull_mask = decal->cull_mask;
+		decal_instance->second.second.second = decal->cull_mask;
 
 		float fade = 1.0;
 
 		if (decal->distance_fade) {
-			const real_t distance = decal_sort[i].depth + decal_instance->sorting_offset;
+			const real_t distance = decal_sort[i].depth + decal_instance->second.first;
 			const float fade_begin = decal->distance_fade_begin;
 			const float fade_length = decal->distance_fade_length;
 
@@ -61608,7 +61495,7 @@ void RendererRD::TextureStorage::update_decal_buffer(
 		Transform3D scale_xform;
 		scale_xform.basis.scale(decal_extents);
 
-		Transform3D xform = decal_instance->transform;
+		Transform3D xform = decal_instance->first.second;
 
 		Transform3D camera_inverse_xform = p_camera_xform.affine_inverse();
 
@@ -62876,7 +62763,7 @@ uint32_t RendererRD::TextureStorage::decal_instance_get_forward_id(RID p_decal_i
 {
 	DecalInstance* di = decal_instance_owner.get_or_null(p_decal_instance);
 	ERR_FAIL_NULL_V(di, 0);
-	return di->forward_id;
+	return di->second.second.first;
 }
 
 struct LocalTextureToRDFormat
@@ -68171,7 +68058,7 @@ void MeshStorage::_multimesh_initialize(RID p_rid)
 void MeshStorage::_multimesh_free(RID p_rid)
 {
 	// Remove from interpolator.
-	RendererMeshStorage::_interpolation_data.notify_free_multimesh(p_rid);
+	interpolation_data_notify_free_multimesh(RendererMeshStorage::_interpolation_data, p_rid);
 	_update_dirty_multimeshes();
 	_multimesh_allocate_data(p_rid, 0, RSE::MULTIMESH_TRANSFORM_2D);
 	MultiMesh* multimesh = multimesh_owner.get_or_null(p_rid);
@@ -70779,13 +70666,13 @@ RenderSceneBuffersRD::~RenderSceneBuffersRD()
 
 void RenderSceneBuffersRD::update_sizes(NamedTexture& p_named_texture)
 {
-	ERR_FAIL_COND(p_named_texture.texture.is_null());
+	ERR_FAIL_COND(p_named_texture.second.first.is_null());
 
-	p_named_texture.sizes.resize(p_named_texture.format.mipmaps);
+	p_named_texture.second.second.second.resize(p_named_texture.first.first.mipmaps);
 
-	Size2i mipmap_size = Size2i(p_named_texture.format.width, p_named_texture.format.height);
-	for (uint32_t mipmap = 0; mipmap < p_named_texture.format.mipmaps; mipmap++) {
-		p_named_texture.sizes.ptrw()[mipmap] = mipmap_size;
+	Size2i mipmap_size = Size2i(p_named_texture.first.first.width, p_named_texture.first.first.height);
+	for (uint32_t mipmap = 0; mipmap < p_named_texture.first.first.mipmaps; mipmap++) {
+		p_named_texture.second.second.second.ptrw()[mipmap] = mipmap_size;
 
 		mipmap_size = Size2i(mipmap_size.width >> 1, mipmap_size.height >> 1).maxi(1);
 	}
@@ -70793,11 +70680,11 @@ void RenderSceneBuffersRD::update_sizes(NamedTexture& p_named_texture)
 
 void RenderSceneBuffersRD::free_named_texture(NamedTexture& p_named_texture)
 {
-	if (p_named_texture.texture.is_valid()) {
-		RD::free_rid(p_named_texture.texture);
+	if (p_named_texture.second.first.is_valid()) {
+		RD::free_rid(p_named_texture.second.first);
 	}
-	p_named_texture.texture = RID();
-	p_named_texture.slices.clear(); // slices should be freed automatically as dependents...
+	p_named_texture.second.first = RID();
+	p_named_texture.second.second.first.clear(); // slices should be freed automatically as dependents...
 }
 
 void RenderSceneBuffersRD::update_samplers()
@@ -70846,7 +70733,7 @@ void RenderSceneBuffersRD::cleanup()
 
 #ifdef METAL_ENABLED
 	if (mfx_spatial_context) {
-		memdelete(mfx_spatial_context);
+		mfx_spatial_context->release();
 		mfx_spatial_context = nullptr;
 	}
 #endif
@@ -70988,12 +70875,8 @@ void RenderSceneBuffersRD::ensure_mfx(RendererRD::MFXSpatialEffect* p_effect)
 	RD::TextureFormat tf = RD::texture_get_format(dest);
 	RD::DataFormat output_format = tf.format;
 
-	RendererRD::MFXSpatialEffect::CreateParams params = {
-		.input_size = internal_size,
-		.output_size = target_size,
-		.input_format = get_base_data_format(),
-		.output_format = output_format,
-	};
+	RendererRD::MFXSpatialEffect::CreateParams params(
+		{internal_size, target_size}, {get_base_data_format(), output_format});
 
 	mfx_spatial_context = p_effect->create_context(params);
 }
@@ -71036,33 +70919,6 @@ RID RenderSceneBuffersRD::create_texture(const String& p_context,
 	return create_texture_from_format(p_context, p_texture_name, tf, RD::TextureView(), p_unique);
 }
 
-RID RenderSceneBuffersRD::_create_texture_from_format(const String& p_context,
-	const String& p_texture_name, const Ref<RDTextureFormat>& p_texture_format,
-	const Ref<RDTextureView>& p_view, bool p_unique)
-{
-	ERR_FAIL_COND_V(p_texture_format.is_null(), RID());
-
-	RD::TextureView texture_view;
-	if (p_view.is_valid()) { // only use when supplied, else default.
-		texture_view = p_view->base;
-	}
-
-	return create_texture_from_format(
-		p_context, p_texture_name, p_texture_format->base, texture_view, p_unique);
-}
-
-RID RenderSceneBuffersRD::_create_texture_view(const String& p_context,
-	const String& p_texture_name, const String& p_view_name,
-	const Ref<RDTextureView> p_view)
-{
-	RD::TextureView texture_view;
-	if (p_view.is_valid()) { // only use when supplied, else default.
-		texture_view = p_view->base;
-	}
-
-	return create_texture_view(p_context, p_texture_name, p_view_name, texture_view);
-}
-
 RID RenderSceneBuffersRD::get_texture(
 	const String& p_context, const String& p_texture_name) const
 {
@@ -71070,31 +70926,7 @@ RID RenderSceneBuffersRD::get_texture(
 
 	ERR_FAIL_COND_V(!named_textures.has(key), RID());
 
-	return named_textures[key].texture;
-}
-
-Ref<RDTextureFormat> RenderSceneBuffersRD::_get_texture_format(
-	const String& p_context, const String& p_texture_name) const
-{
-	Ref<RDTextureFormat> tf;
-	tf.instantiate();
-
-	tf->base = get_texture_format(p_context, p_texture_name);
-
-	return tf;
-}
-
-RID RenderSceneBuffersRD::_get_texture_slice_view(const String& p_context,
-	const String& p_texture_name, const uint32_t p_layer, const uint32_t p_mipmap,
-	const uint32_t p_layers, const uint32_t p_mipmaps, const Ref<RDTextureView> p_view)
-{
-	RD::TextureView texture_view;
-	if (p_view.is_valid()) {
-		texture_view = p_view->base;
-	}
-
-	return get_texture_slice_view(
-		p_context, p_texture_name, p_layer, p_mipmap, p_layers, p_mipmaps, texture_view);
+	return named_textures[key].second.first;
 }
 
 const RDC::TextureFormat RenderSceneBuffersRD::get_texture_format(
@@ -71104,7 +70936,7 @@ const RDC::TextureFormat RenderSceneBuffersRD::get_texture_format(
 
 	ERR_FAIL_COND_V(!named_textures.has(key), RDC::TextureFormat());
 
-	return named_textures[key].format;
+	return named_textures[key].first.first;
 }
 
 RID RenderSceneBuffersRD::get_texture_slice_view(const String& p_context,
@@ -71130,13 +70962,13 @@ Size2i RenderSceneBuffersRD::get_texture_slice_size(
 	// check if this is a known texture
 	ERR_FAIL_COND_V(!named_textures.has(key), Size2i());
 	NamedTexture& named_texture = named_textures[key];
-	ERR_FAIL_COND_V(named_texture.texture.is_null(), Size2i());
+	ERR_FAIL_COND_V(named_texture.second.first.is_null(), Size2i());
 
 	// check if we're in bounds
-	ERR_FAIL_UNSIGNED_INDEX_V(p_mipmap, named_texture.format.mipmaps, Size2i());
+	ERR_FAIL_UNSIGNED_INDEX_V(p_mipmap, named_texture.first.first.mipmaps, Size2i());
 
 	// return our size
-	return named_texture.sizes[p_mipmap];
+	return named_texture.second.second.second[p_mipmap];
 }
 
 void RenderSceneBuffersRD::clear_context(const String& p_context)
@@ -72268,17 +72100,13 @@ bool RenderForwardClustered::RenderBufferDataForwardClustered::ensure_mfx_tempor
 	RendererRD::MFXTemporalEffect* p_effect)
 {
 	if (mfx_temporal_context == nullptr) {
-		RendererRD::MFXTemporalEffect::CreateParams params;
-		params.input_size = render_buffers->get_internal_size();
-		params.output_size = render_buffers->get_target_size();
-		params.input_format = render_buffers->get_base_data_format();
-		params.depth_format =
-			render_buffers->get_depth_format(false, false, render_buffers->get_can_be_storage());
-		params.motion_format = render_buffers->get_velocity_format();
-		params.reactive_format =
-			render_buffers->get_base_data_format(); // Reactive is derived from input.
-		params.output_format = render_buffers->get_base_data_format();
-		params.motion_vector_scale = render_buffers->get_internal_size();
+		RendererRD::MFXTemporalEffect::CreateParams params(
+			{{render_buffers->get_internal_size(), render_buffers->get_target_size()}, render_buffers->get_internal_size()},
+			{render_buffers->get_base_data_format(),
+				render_buffers->get_depth_format(false, false, render_buffers->get_can_be_storage()),
+				render_buffers->get_velocity_format(),
+				render_buffers->get_base_data_format(),
+				render_buffers->get_base_data_format()});
 		mfx_temporal_context = p_effect->create_context(params);
 		return true;
 	}
@@ -72309,7 +72137,7 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::free_data()
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
 	if (mfx_temporal_context) {
-		memdelete(mfx_temporal_context);
+		mfx_temporal_context->release();
 		mfx_temporal_context = nullptr;
 	}
 #endif
@@ -73374,13 +73202,11 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list,
 				if (p_render_data->render_info) {
 					indices = _indices_to_primitives_srv(surf->primitive, indices);
 					if (p_render_list == RENDER_LIST_OPAQUE) { // opaque
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += indices;
 					}
 					else if (p_render_list == RENDER_LIST_SECONDARY) { // shadow
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += indices;
 					}
 				}
@@ -73394,13 +73220,11 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list,
 					to_draw = _indices_to_primitives_srv(surf->primitive, to_draw);
 					to_draw *= inst->instance_count;
 					if (p_render_list == RENDER_LIST_OPAQUE) { // opaque
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += to_draw;
 					}
 					else if (p_render_list == RENDER_LIST_SECONDARY) { // shadow
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += to_draw;
 					}
 				}
@@ -73781,20 +73605,11 @@ void RenderForwardClustered::_process_ssao(Ref<RenderSceneBuffersRD> p_render_bu
 
 	RENDER_TIMESTAMP("Process SSAO");
 
-	RendererRD::SSEffects::SSAOSettings settings;
-	settings.radius = RendererSceneRender::environment_get_ssao_radius(p_environment);
-	settings.intensity = RendererSceneRender::environment_get_ssao_intensity(p_environment);
-	settings.power = RendererSceneRender::environment_get_ssao_power(p_environment);
-	settings.detail = RendererSceneRender::environment_get_ssao_detail(p_environment);
-	settings.horizon = RendererSceneRender::environment_get_ssao_horizon(p_environment);
-	settings.sharpness = RendererSceneRender::environment_get_ssao_sharpness(p_environment);
-	settings.full_screen_size = p_render_buffers->get_internal_size();
-
-	RendererRD::SSEffects::ssao_allocate_buffers(p_render_buffers, rb_data->ss_effects_data_ssao, settings);
+	RendererRD::SSEffects::ssao_allocate_buffers(p_render_buffers, rb_data->ss_effects_data_ssao, p_render_buffers->get_internal_size());
 
 	for (uint32_t v = 0; v < p_render_buffers->get_view_count(); v++) {
 		RendererRD::SSEffects::generate_ssao(p_render_buffers, rb_data->ss_effects_data_ssao, v,
-			p_normal_buffers[v], p_projections[v], settings);
+			p_normal_buffers[v], p_projections[v]);
 	}
 }
 
@@ -73812,15 +73627,7 @@ void RenderForwardClustered::_process_ssil(Ref<RenderSceneBuffersRD> p_render_bu
 
 	RENDER_TIMESTAMP("Process SSIL");
 
-	RendererRD::SSEffects::SSILSettings settings;
-	settings.radius = RendererSceneRender::environment_get_ssil_radius(p_environment);
-	settings.intensity = RendererSceneRender::environment_get_ssil_intensity(p_environment);
-	settings.sharpness = RendererSceneRender::environment_get_ssil_sharpness(p_environment);
-	settings.normal_rejection =
-		RendererSceneRender::environment_get_ssil_normal_rejection(p_environment);
-	settings.full_screen_size = p_render_buffers->get_internal_size();
-
-	RendererRD::SSEffects::ssil_allocate_buffers(p_render_buffers, rb_data->ss_effects_data_ssil, settings);
+	RendererRD::SSEffects::ssil_allocate_buffers(p_render_buffers, rb_data->ss_effects_data_ssil, p_render_buffers->get_internal_size());
 
 	Transform3D transform = p_transform;
 	transform.set_origin(Vector3(0.0, 0.0, 0.0));
@@ -73835,7 +73642,7 @@ void RenderForwardClustered::_process_ssil(Ref<RenderSceneBuffersRD> p_render_bu
 			Projection(transform) * projection.inverse();
 
 		RendererRD::SSEffects::screen_space_indirect_lighting(p_render_buffers, rb_data->ss_effects_data_ssil,
-			v, p_normal_buffers[v], p_projections[v], last_frame_projection, settings);
+			v, p_normal_buffers[v], p_projections[v], last_frame_projection);
 
 		rb_data->ss_effects_data_ssil_last_frame_projections[v] = projection;
 	}
@@ -74374,7 +74181,7 @@ void RenderForwardClustered::_render_scene(
 
 	int* render_info =
 		p_render_data->render_info
-			? p_render_data->render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
+			? (*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
 			: (int*)nullptr;
 	_fill_instance_data(RENDER_LIST_OPAQUE, render_info);
 	_fill_instance_data(RENDER_LIST_MOTION, render_info);
@@ -75458,7 +75265,7 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer,
 		data->render_list[RENDER_LIST_SECONDARY].elements.size() - render_list_from;
 	data->render_list[RENDER_LIST_SECONDARY].sort_by_key_range(render_list_from, render_list_size);
 	_fill_instance_data(RENDER_LIST_SECONDARY,
-		p_render_info ? p_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW] : (int*)nullptr,
+		p_render_info ? (*p_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW] : (int*)nullptr,
 		render_list_from, render_list_size, false);
 
 	{
@@ -80194,9 +80001,9 @@ void RenderForwardMobile::_render_shadow_append(RID p_framebuffer,
 	SceneState::ShadowPass shadow_pass;
 
 	if (p_render_info) {
-		p_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
+		(*p_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
 						   [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME] = p_instances.size();
-		p_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
+		(*p_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
 						   [RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME] = p_instances.size();
 	}
 
@@ -80877,13 +80684,11 @@ scene_data->screen_mesh_lod_threshold, indices);
 				if (p_render_data->render_info) {
 					indices = _indices_to_primitives_srv(surf->primitive, indices);
 					if (p_render_list == RENDER_LIST_OPAQUE) { // opaque
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += indices;
 					}
 					else if (p_render_list == RENDER_LIST_SECONDARY) { // shadow
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += indices;
 					}
 				}
@@ -80897,13 +80702,11 @@ scene_data->screen_mesh_lod_threshold, indices);
 					to_draw = _indices_to_primitives_srv(surf->primitive, to_draw);
 					to_draw *= inst->instance_count;
 					if (p_render_list == RENDER_LIST_OPAQUE) { // opaque
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += to_draw;
 					}
 					else if (p_render_list == RENDER_LIST_SECONDARY) { // shadow
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += to_draw;
 					}
 				}

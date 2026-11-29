@@ -654,7 +654,7 @@ void SceneTree::_process_groups_thread(uint32_t p_index, bool p_physics)
 	if (!data) {
 		return;
 	}
-	Node::current_process_thread_group = data->local_process_group_cache[p_index]->owner;
+	Node::current_process_thread_group = data->local_process_group_cache[p_index]->second.second.first;
 	_process_group(data->local_process_group_cache[p_index], p_physics);
 	Node::current_process_thread_group = nullptr;
 }
@@ -668,9 +668,9 @@ void SceneTree::_remove_process_group(Node* p_node)
 	}
 	ProcessGroup* pg = (ProcessGroup*)p_node->data.process_group;
 	ERR_FAIL_NULL(pg);
-	ERR_FAIL_COND(pg->removed);
-	pg->removed = true;
-	pg->owner = nullptr;
+	ERR_FAIL_COND(pg->second.first[2]);
+	pg->second.first[2] = true;
+	pg->second.second.first = nullptr;
 	p_node->data.process_group = nullptr;
 	data->process_groups_dirty = true;
 }
@@ -683,9 +683,7 @@ void SceneTree::_add_process_group(Node* p_node)
 	}
 	ERR_FAIL_NULL(p_node);
 
-	ProcessGroup* pg = memnew(ProcessGroup);
-
-	pg->owner = p_node;
+	ProcessGroup* pg = memnew(ProcessGroup({{}, {}}, {{true, true, false}, {p_node, 0}}));
 	p_node->data.process_group = pg;
 
 	data->process_groups.push_back(pg);
@@ -704,12 +702,12 @@ void SceneTree::_remove_node_from_process_group(Node* p_node, Node* p_owner)
 	ERR_FAIL_NULL(pg);
 
 	if (p_node->is_processing() || p_node->is_processing_internal()) {
-		bool found = pg->nodes.erase(p_node);
+		bool found = pg->first.first.erase(p_node);
 		ERR_FAIL_COND(!found);
 	}
 
 	if (p_node->is_physics_processing() || p_node->is_physics_processing_internal()) {
-		bool found = pg->physics_nodes.erase(p_node);
+		bool found = pg->first.second.erase(p_node);
 		ERR_FAIL_COND(!found);
 	}
 }
@@ -725,13 +723,13 @@ void SceneTree::_add_node_to_process_group(Node* p_node, Node* p_owner)
 	ERR_FAIL_NULL(pg);
 
 	if (p_node->is_processing() || p_node->is_processing_internal()) {
-		pg->nodes.push_back(p_node);
-		pg->node_order_dirty = true;
+		pg->first.first.push_back(p_node);
+		pg->second.first[0] = true;
 	}
 
 	if (p_node->is_physics_processing() || p_node->is_physics_processing_internal()) {
-		pg->physics_nodes.push_back(p_node);
-		pg->physics_node_order_dirty = true;
+		pg->first.second.push_back(p_node);
+		pg->second.first[1] = true;
 	}
 }
 
@@ -4416,50 +4414,6 @@ void ResourcePreloader::add_resource(String const&, Ref<Resource> const&) {}
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
-
-class ShaderGlobalsOverride : public Node {
-
-	String *_remap(const String &p_name) const;
-
-	bool active = false;
-	mutable HashMap<String, String> param_remaps;
-
-	void _activate();
-
-protected:
-	void _notification(int p_what);
-
-public:
-	PackedStringArray get_configuration_warnings() const override;
-};
-
-String* ShaderGlobalsOverride::_remap(const String& p_name) const
-{
-	String* r = param_remaps.getptr(p_name);
-	if (!r) {
-		// not cached, do caching
-		String p = p_name;
-		if (p.begins_with("params/")) {
-			String q = p.replace_first("params/", "");
-			param_remaps[p] = q;
-			r = param_remaps.getptr(p);
-		}
-	}
-
-	return r;
-}
-
-PackedStringArray ShaderGlobalsOverride::get_configuration_warnings() const
-{
-	PackedStringArray warnings = Node::get_configuration_warnings();
-
-	if (!active) {
-		warnings.push_back(RTR("ShaderGlobalsOverride is not active because another node of the "
-							   "same type is in the scene."));
-	}
-
-	return warnings;
-}
 
 #include "servers/display/display_server.h"
 
@@ -15066,65 +15020,6 @@ AnimationMixer::AnimationMixer() { root_node = NodePath(".."); }
 
 AnimationMixer::~AnimationMixer() {}
 
-void AnimatedValuesBackup::set_data(
-	const AHashMap<Animation::TrackCacheID, AnimationMixer::TrackCache*, HashHasher>& p_data)
-{
-	clear_data();
-
-	for (const KeyValue<Animation::TrackCacheID, AnimationMixer::TrackCache*>& E : p_data) {
-		AnimationMixer::TrackCache* track = get_cache_copy(E.value);
-		if (!track) {
-			continue; // Some types of tracks do not get a copy and must be ignored.
-		}
-
-		data.insert(E.key, track);
-	}
-}
-
-AHashMap<Animation::TrackCacheID, AnimationMixer::TrackCache*, HashHasher>
-AnimatedValuesBackup::get_data() const
-{
-	AHashMap<Animation::TrackCacheID, AnimationMixer::TrackCache*, HashHasher> ret;
-	for (const KeyValue<Animation::TrackCacheID, AnimationMixer::TrackCache*>& E : data) {
-		AnimationMixer::TrackCache* track = get_cache_copy(E.value);
-		ERR_CONTINUE(
-			!track); // Backup shouldn't contain tracks that cannot be copied, this is a mistake.
-
-		ret.insert(E.key, track);
-	}
-	return ret;
-}
-
-void AnimatedValuesBackup::clear_data()
-{
-	for (KeyValue<Animation::TrackCacheID, AnimationMixer::TrackCache*>& K : data) {
-		memdelete(K.value);
-	}
-	data.clear();
-}
-
-AnimationMixer::TrackCache* AnimatedValuesBackup::get_cache_copy(
-	AnimationMixer::TrackCache* p_cache) const
-{
-	switch (p_cache->type) {
-	case Animation::TYPE_BEZIER:
-	case Animation::TYPE_VALUE:
-	case Animation::TYPE_POSITION_3D:
-	case Animation::TYPE_ROTATION_3D:
-	case Animation::TYPE_SCALE_3D:
-	case Animation::TYPE_BLEND_SHAPE:
-	case Animation::TYPE_AUDIO: {
-		return memnew(AnimationMixer::TrackCache(*p_cache));
-	}
-
-	case Animation::TYPE_METHOD:
-	case Animation::TYPE_ANIMATION: {
-		// Nothing to do here.
-	} break;
-	}
-	return nullptr;
-}
-
 void AnimationMixer::_animation_set_cache_update() {}
 
 void AnimationMixer::_remove_animation(const String& p_name) {}
@@ -15221,17 +15116,17 @@ void AnimationPlayer::_notification(int p_what)
 	}
 }
 
-void AnimationPlayer::_process_playback_data(PlaybackData& cd, double p_delta, float p_blend,
-	bool p_seeked, bool p_internal_seeked, bool p_started, bool p_is_current)
+void AnimationPlayer::_process_playback_data(double p_delta, float p_blend,
+	bool p_seeked, bool p_internal_seeked, bool p_started)
 {
-	double speed = speed_scale * cd.speed_scale;
+	double speed = speed_scale * pb_speed_scale;
 	bool backwards = std::signbit(speed); // Negative zero means playing backwards too.
 	double delta = p_started ? 0 : p_delta * speed;
-	double next_pos = cd.pos + delta;
+	double next_pos = pb_pos + delta;
 
-	double start = cd.get_start_time();
-	double end = cd.get_end_time();
-	AnimationData* p_from = &animation_set[cd.animation_name];
+	double start = _pb_get_start_time();
+	double end = _pb_get_end_time();
+	AnimationData* p_from = &animation_set[pb_animation_name];
 
 	Animation::LoopedFlag looped_flag = Animation::LOOPED_FLAG_NONE;
 
@@ -15243,17 +15138,17 @@ void AnimationPlayer::_process_playback_data(PlaybackData& cd, double p_delta, f
 		else if (Animation::is_greater_approx(next_pos, end)) {
 			next_pos = end;
 		}
-		delta = next_pos - cd.pos; // Fix delta (after determination of backwards because negative
+		delta = next_pos - pb_pos; // Fix delta (after determination of backwards because negative
 								   // zero is lost here).
 	} break;
 
 	case Animation::LOOP_LINEAR: {
 		if (Animation::is_less_approx(next_pos, start) &&
-			Animation::is_greater_or_equal_approx(cd.pos, start)) {
+			Animation::is_greater_or_equal_approx(pb_pos, start)) {
 			looped_flag = Animation::LOOPED_FLAG_START;
 		}
 		if (Animation::is_greater_approx(next_pos, end) &&
-			Animation::is_less_or_equal_approx(cd.pos, end)) {
+			Animation::is_less_or_equal_approx(pb_pos, end)) {
 			looped_flag = Animation::LOOPED_FLAG_END;
 		}
 		next_pos = Math::fposmod(next_pos - start, end - start) + start;
@@ -15261,13 +15156,13 @@ void AnimationPlayer::_process_playback_data(PlaybackData& cd, double p_delta, f
 
 	case Animation::LOOP_PINGPONG: {
 		if (Animation::is_less_approx(next_pos, start) &&
-			Animation::is_greater_or_equal_approx(cd.pos, start)) {
-			cd.speed_scale *= -1.0;
+			Animation::is_greater_or_equal_approx(pb_pos, start)) {
+			pb_speed_scale *= -1.0;
 			looped_flag = Animation::LOOPED_FLAG_START;
 		}
 		if (Animation::is_greater_approx(next_pos, end) &&
-			Animation::is_less_or_equal_approx(cd.pos, end)) {
-			cd.speed_scale *= -1.0;
+			Animation::is_less_or_equal_approx(pb_pos, end)) {
+			pb_speed_scale *= -1.0;
 			looped_flag = Animation::LOOPED_FLAG_END;
 		}
 		next_pos = Math::pingpong(next_pos - start, end - start) + start;
@@ -15277,11 +15172,11 @@ void AnimationPlayer::_process_playback_data(PlaybackData& cd, double p_delta, f
 		break;
 	}
 
-	double prev_pos = cd.pos; // The animation may be changed during process, so it is safer that
+	double prev_pos = pb_pos; // The animation may be changed during process, so it is safer that
 							  // the state is changed before process.
 
 	// End detection.
-	if (p_is_current) {
+	{
 		if (p_from->first->get_loop_mode() == Animation::LOOP_NONE) {
 			if (!backwards && Animation::is_less_or_equal_approx(prev_pos, end) &&
 				Math::is_equal_approx(next_pos, end)) {
@@ -15304,7 +15199,7 @@ void AnimationPlayer::_process_playback_data(PlaybackData& cd, double p_delta, f
 		}
 	}
 
-	cd.pos = next_pos;
+	pb_pos = next_pos;
 
 	PlaybackInfo pi;
 	if (p_started) {
@@ -15330,7 +15225,7 @@ void AnimationPlayer::_process_playback_data(PlaybackData& cd, double p_delta, f
 	pi.is_external_seeking = !p_internal_seeked && !p_started;
 	pi.looped_flag = looped_flag;
 	pi.weight = p_blend;
-	make_animation_instance(cd.animation_name, pi);
+	make_animation_instance(pb_animation_name, pi);
 }
 
 float AnimationPlayer::get_current_blend_amount()
@@ -15349,7 +15244,7 @@ void AnimationPlayer::_blend_playback_data(double p_delta, bool p_started)
 	}
 
 	_process_playback_data(
-		playback_current, p_delta, 1.0f, seeked, internal_seeked, p_started, true);
+		p_delta, 1.0f, seeked, internal_seeked, p_started);
 
 	if (end_reached && end_notify) {
 		finished_anim = playback_assigned;
@@ -15442,12 +15337,12 @@ void AnimationPlayer::play_section_with_markers(const String& p_name,
 	if (!p_start_marker.is_empty() && Animation::is_less_approx(start_time, 0)) {
 		WARN_PRINT_ED(vformat("Negative time start marker: %s is invalid in the section, so the "
 							  "start of the animation: %s is used instead.",
-			p_start_marker, playback_current.animation_name));
+			p_start_marker, pb_animation_name));
 	}
 	if (!p_end_marker.is_empty() && Animation::is_less_approx(end_time, 0)) {
 		WARN_PRINT_ED(vformat("Negative time end marker: %s is invalid in the section, so the end "
 							  "of the animation: %s is used instead.",
-			p_end_marker, playback_current.animation_name));
+			p_end_marker, pb_animation_name));
 	}
 
 	play_section(name, start_time, end_time, p_custom_blend, p_custom_scale, p_from_end);
@@ -15483,7 +15378,7 @@ float AnimationPlayer::get_playing_speed() const
 	if (!playing) {
 		return 0;
 	}
-	return speed_scale * playback_current.speed_scale;
+	return speed_scale * pb_speed_scale;
 }
 
 void AnimationPlayer::seek_internal(
@@ -15493,26 +15388,26 @@ void AnimationPlayer::seek_internal(
 		return;
 	}
 
-	bool is_backward = Animation::is_less_approx(p_time, playback_current.pos);
+	bool is_backward = Animation::is_less_approx(p_time, pb_pos);
 
 	_check_immediately_after_start();
 
-	playback_current.pos = p_time;
-	if (!playback_current.is_enabled) {
+	pb_pos = p_time;
+	if (!pb_is_enabled) {
 		if (!playback_assigned.is_empty()) {
 			AnimationData* ad = animation_set.getptr(playback_assigned);
 			ERR_FAIL_NULL_MSG(ad, vformat("Animation not found: %s.", playback_assigned));
-			playback_current.is_enabled = true;
-			playback_current.animation_name = playback_assigned;
-			playback_current.animation_length = ad->first->get_length();
+			pb_is_enabled = true;
+			pb_animation_name = playback_assigned;
+			pb_animation_length = ad->first->get_length();
 		}
-		if (!playback_current.is_enabled) {
+		if (!pb_is_enabled) {
 			return; // There is no animation.
 		}
 	}
 
-	double start = playback_current.get_start_time();
-	double end = playback_current.get_end_time();
+	double start = _pb_get_start_time();
+	double end = _pb_get_end_time();
 
 	// Clamp the seek position.
 	p_time = CLAMP(p_time, start, end);
@@ -15547,94 +15442,94 @@ void AnimationPlayer::_check_immediately_after_start()
 	}
 }
 
-bool AnimationPlayer::is_valid() const { return playback_current.is_enabled; }
+bool AnimationPlayer::is_valid() const { return pb_is_enabled; }
 
 double AnimationPlayer::get_current_animation_position() const
 {
 	ERR_FAIL_COND_V_MSG(
-		!playback_current.is_enabled, 0, "AnimationPlayer has no current animation.");
-	return playback_current.pos;
+		!pb_is_enabled, 0, "AnimationPlayer has no current animation.");
+	return pb_pos;
 }
 
 double AnimationPlayer::get_current_animation_length() const
 {
 	ERR_FAIL_COND_V_MSG(
-		!playback_current.is_enabled, 0, "AnimationPlayer has no current animation.");
-	return playback_current.animation_length;
+		!pb_is_enabled, 0, "AnimationPlayer has no current animation.");
+	return pb_animation_length;
 }
 
 void AnimationPlayer::set_section_with_markers(
 	const String& p_start_marker, const String& p_end_marker)
 {
-	ERR_FAIL_COND_MSG(!playback_current.is_enabled, "AnimationPlayer has no current animation.");
+	ERR_FAIL_COND_MSG(!pb_is_enabled, "AnimationPlayer has no current animation.");
 	ERR_FAIL_COND_MSG(p_start_marker == p_end_marker && !p_start_marker.is_empty(),
 		vformat("Start marker and end marker cannot be the same marker: %s.", p_start_marker));
 	ERR_FAIL_COND_MSG(
 		!p_start_marker.is_empty() &&
-			!animation_set[playback_current.animation_name].first->has_marker(p_start_marker),
+			!animation_set[pb_animation_name].first->has_marker(p_start_marker),
 		vformat("Marker %s not found in animation: %s.", p_start_marker,
-			playback_current.animation_name));
+			pb_animation_name));
 	ERR_FAIL_COND_MSG(
 		!p_end_marker.is_empty() &&
-			!animation_set[playback_current.animation_name].first->has_marker(p_end_marker),
+			!animation_set[pb_animation_name].first->has_marker(p_end_marker),
 		vformat("Marker %s not found in animation: %s.", p_end_marker,
-			playback_current.animation_name));
+			pb_animation_name));
 	double start_time =
-		!p_start_marker.is_empty() ? animation_set[playback_current.animation_name].first->get_marker_time(
+		!p_start_marker.is_empty() ? animation_set[pb_animation_name].first->get_marker_time(
 							 p_start_marker)
 					   : -1;
 	double end_time =
-		!p_end_marker.is_empty() ? animation_set[playback_current.animation_name].first->get_marker_time(
+		!p_end_marker.is_empty() ? animation_set[pb_animation_name].first->get_marker_time(
 						   p_end_marker)
 					 : -1;
 	if (!p_start_marker.is_empty() && Animation::is_less_approx(start_time, 0)) {
 		WARN_PRINT_ONCE_ED(vformat("Marker %s time must be positive in animation: %s.",
-			p_start_marker, playback_current.animation_name));
+			p_start_marker, pb_animation_name));
 	}
 	if (!p_end_marker.is_empty() && Animation::is_less_approx(end_time, 0)) {
 		WARN_PRINT_ONCE_ED(vformat("Marker %s time must be positive in animation: %s.",
-			p_end_marker, playback_current.animation_name));
+			p_end_marker, pb_animation_name));
 	}
 	set_section(start_time, end_time);
 }
 
 void AnimationPlayer::set_section(double p_start_time, double p_end_time)
 {
-	ERR_FAIL_COND_MSG(!playback_current.is_enabled, "AnimationPlayer has no current animation.");
+	ERR_FAIL_COND_MSG(!pb_is_enabled, "AnimationPlayer has no current animation.");
 	ERR_FAIL_COND_MSG(Animation::is_greater_or_equal_approx(p_start_time, 0) &&
 						  Animation::is_greater_or_equal_approx(p_end_time, 0) &&
 						  Animation::is_greater_or_equal_approx(p_start_time, p_end_time),
 		vformat("Start time %f is greater than end time %f.", p_start_time, p_end_time));
-	playback_current.start_time = p_start_time;
-	playback_current.end_time = p_end_time;
-	playback_current.pos = CLAMP(
-		playback_current.pos, playback_current.get_start_time(), playback_current.get_end_time());
+	pb_start_time = p_start_time;
+	pb_end_time = p_end_time;
+	pb_pos = CLAMP(
+		pb_pos, _pb_get_start_time(), _pb_get_end_time());
 }
 
 void AnimationPlayer::reset_section()
 {
-	playback_current.start_time = -1;
-	playback_current.end_time = -1;
+	pb_start_time = -1;
+	pb_end_time = -1;
 }
 
 double AnimationPlayer::get_section_start_time() const
 {
-	ERR_FAIL_COND_V_MSG(!playback_current.is_enabled, playback_current.start_time,
+	ERR_FAIL_COND_V_MSG(!pb_is_enabled, pb_start_time,
 		"AnimationPlayer has no current animation.");
-	return playback_current.get_start_time();
+	return _pb_get_start_time();
 }
 
 double AnimationPlayer::get_section_end_time() const
 {
-	ERR_FAIL_COND_V_MSG(!playback_current.is_enabled, playback_current.end_time,
+	ERR_FAIL_COND_V_MSG(!pb_is_enabled, pb_end_time,
 		"AnimationPlayer has no current animation.");
-	return playback_current.get_end_time();
+	return _pb_get_end_time();
 }
 
 bool AnimationPlayer::has_section() const
 {
-	return Animation::is_greater_or_equal_approx(playback_current.start_time, 0) ||
-		   Animation::is_greater_or_equal_approx(playback_current.end_time, 0);
+	return Animation::is_greater_or_equal_approx(pb_start_time, 0) ||
+		   Animation::is_greater_or_equal_approx(pb_end_time, 0);
 }
 
 void AnimationPlayer::set_autoplay(const String& p_name)
@@ -15665,9 +15560,9 @@ bool AnimationPlayer::is_clear_cache_on_stop_enabled() const { return clear_cach
 void AnimationPlayer::_animation_changed(const String& p_name)
 {
 	AnimationMixer::_animation_changed(p_name);
-	if (playback_current.is_enabled && playback_current.animation_name == p_name &&
+	if (pb_is_enabled && pb_animation_name == p_name &&
 		animation_set.has(p_name)) {
-		playback_current.animation_length = animation_set[p_name].first->get_length();
+		pb_animation_length = animation_set[p_name].first->get_length();
 	}
 }
 
@@ -17825,56 +17720,57 @@ void PopupTracker::configure_window(Window* p_window)
 	p_window->set_flag(Window::FLAG_POPUP_WM_HINT, true);
 }
 
-void PopupTracker::initialize_visible_parents(Window* p_window)
+void PopupTracker::initialize_visible_parents(State& r_state, Window* p_window)
 {
 	if (p_window->is_embedded()) {
-		visible_parents.clear();
+		r_state.first.clear();
 
 		Window* parent_window = p_window;
 		while (parent_window) {
 			parent_window = parent_window->get_parent_visible_window();
 			if (parent_window) {
-				visible_parents.push_back(parent_window);
+				r_state.first.push_back(parent_window);
 			}
 		}
 	}
 }
 
-void PopupTracker::deinitialize_visible_parents(Window* p_window)
+void PopupTracker::deinitialize_visible_parents(State& r_state, Window* p_window)
 {
-	visible_parents.clear();
+	(void)p_window;
+	r_state.first.clear();
 }
 
-void PopupTracker::post_popup()
+void PopupTracker::post_popup(State& r_state)
 {
-	popped_up = true;
+	r_state.second.first = true;
 }
 
-bool PopupTracker::handle_cancel_input(const Window* p_window, const InputEvent& p_event)
+bool PopupTracker::handle_cancel_input(State& r_state, const Window* p_window, const InputEvent& p_event)
 {
 	if (p_window->get_flag(Window::FLAG_POPUP) &&
 		p_event.is_action_pressed(SNAME("ui_cancel"), false, true)) {
-		hide_reason = HIDE_REASON_CANCELED; // ESC pressed, mark as canceled unconditionally.
+		r_state.second.second = HIDE_REASON_CANCELED;
 		return true;
 	}
 	return false;
 }
 
-bool PopupTracker::handle_parent_focused(const Window* p_window)
+bool PopupTracker::handle_parent_focused(State& r_state, const Window* p_window)
 {
-	if (popped_up && p_window->get_flag(Window::FLAG_POPUP)) {
-		if (hide_reason == HIDE_REASON_NONE) {
-			hide_reason = HIDE_REASON_UNFOCUSED;
+	if (r_state.second.first && p_window->get_flag(Window::FLAG_POPUP)) {
+		if (r_state.second.second == HIDE_REASON_NONE) {
+			r_state.second.second = HIDE_REASON_UNFOCUSED;
 		}
 		return true;
 	}
 	return false;
 }
 
-void PopupTracker::close_pressed(Window* p_window)
+void PopupTracker::close_pressed(State& r_state, Window* p_window)
 {
-	popped_up = false;
-	deinitialize_visible_parents(p_window);
+	r_state.second.first = false;
+	deinitialize_visible_parents(r_state, p_window);
 	p_window->hide();
 }
 
@@ -17985,7 +17881,7 @@ void Popup::_input_from_window(const InputEvent& p_event)
 		}
 	}
 
-	if (tracker.handle_cancel_input(this, p_event)) {
+	if (PopupTracker::handle_cancel_input(tracker, this, p_event)) {
 		_close_pressed();
 	}
 	Window::_input_from_window(p_event);
@@ -17993,7 +17889,7 @@ void Popup::_input_from_window(const InputEvent& p_event)
 
 void Popup::_parent_focused()
 {
-	if (tracker.handle_parent_focused(this)) {
+	if (PopupTracker::handle_parent_focused(tracker, this)) {
 		_close_pressed();
 	}
 }
@@ -18001,7 +17897,7 @@ void Popup::_parent_focused()
 void Popup::_post_popup()
 {
 	Window::_post_popup();
-	tracker.post_popup();
+	PopupTracker::post_popup(tracker);
 }
 
 Rect2i Popup::_popup_adjust_rect() const
@@ -18073,12 +17969,12 @@ void Popup::_notification(int p_what)
 	switch (p_what) {
 	case NOTIFICATION_VISIBILITY_CHANGED: {
 		if (is_visible()) {
-			tracker.hide_reason = HIDE_REASON_NONE;
-			tracker.initialize_visible_parents(this);
+			tracker.second.second = HIDE_REASON_NONE;
+			PopupTracker::initialize_visible_parents(tracker, this);
 		}
 		else {
-			tracker.deinitialize_visible_parents(this);
-			tracker.popped_up = false;
+			PopupTracker::deinitialize_visible_parents(tracker, this);
+			tracker.second.first = false;
 		}
 
 		if (is_panel && panel) {
@@ -18142,7 +18038,7 @@ void Popup::_notification(int p_what)
 	} break;
 
 	case NOTIFICATION_EXIT_TREE: {
-		tracker.deinitialize_visible_parents(this);
+		PopupTracker::deinitialize_visible_parents(tracker, this);
 	} break;
 	}
 }
@@ -18151,7 +18047,7 @@ void Popup::_update_child_rects() const {}
 
 void Popup::_close_pressed()
 {
-	tracker.close_pressed(this);
+	PopupTracker::close_pressed(tracker, this);
 }
 
 Size2 Popup::_get_contents_minimum_size() const { return Size2(); }
@@ -18182,7 +18078,7 @@ PackedStringArray Popup::get_configuration_warnings() const
 
 Popup::Popup(bool p_panel)
 {
-	tracker.configure_window(this);
+	PopupTracker::configure_window(this);
 	if (p_panel) {
 		set_panel_enabled(true);
 	}
@@ -18449,7 +18345,7 @@ void PopupMenu::_input_from_window(const InputEvent& p_event)
 		WARN_PRINT_ONCE(
 			"PopupMenu has received an invalid InputEvent. Consider filtering out invalid events.");
 	}
-	if (tracker.handle_cancel_input(this, p_event)) {
+	if (PopupTracker::handle_cancel_input(tracker, this, p_event)) {
 		_close_pressed();
 	}
 	Window::_input_from_window(p_event);
@@ -18559,7 +18455,7 @@ void PopupMenu::_close_pressed()
 				"Invalid active_submenu_index index %d in _close_pressed.", active_submenu_index));
 		items[active_submenu_index].submenu->_close_pressed();
 	}
-	tracker.close_pressed(this);
+	PopupTracker::close_pressed(tracker, this);
 }
 
 void PopupMenu::_update_shadow_offsets() const
@@ -19078,7 +18974,7 @@ void PopupMenu::set_item_icon(int p_idx, const Ref<Texture2D>& p_icon) {}
 
 PopupMenu::PopupMenu()
 {
-	tracker.configure_window(this);
+	PopupTracker::configure_window(this);
 }
 
 PopupMenu::~PopupMenu() { unbind_global_menu(); }
@@ -19088,16 +18984,16 @@ void PopupMenu::_notification(int p_what)
 	switch (p_what) {
 	case NOTIFICATION_VISIBILITY_CHANGED: {
 		if (is_visible()) {
-			tracker.hide_reason = HIDE_REASON_NONE;
-			tracker.initialize_visible_parents(this);
+			tracker.second.second = HIDE_REASON_NONE;
+			PopupTracker::initialize_visible_parents(tracker, this);
 		}
 		else {
-			tracker.deinitialize_visible_parents(this);
-			tracker.popped_up = false;
+			PopupTracker::deinitialize_visible_parents(tracker, this);
+			tracker.second.first = false;
 		}
 	} break;
 	case NOTIFICATION_EXIT_TREE: {
-		tracker.deinitialize_visible_parents(this);
+		PopupTracker::deinitialize_visible_parents(tracker, this);
 	} break;
 	}
 }
@@ -19105,7 +19001,7 @@ void PopupMenu::_notification(int p_what)
 void PopupMenu::_post_popup()
 {
 	Window::_post_popup();
-	tracker.post_popup();
+	PopupTracker::post_popup(tracker);
 }
 
 void PopupMenu::_shape_item(int) const {}
@@ -19124,7 +19020,7 @@ void PopupMenu::_pre_popup(const Size2i& p_size) {}
 
 void PopupMenu::_parent_focused()
 {
-	if (tracker.handle_parent_focused(this)) {
+	if (PopupTracker::handle_parent_focused(tracker, this)) {
 		_close_pressed();
 	}
 }
@@ -24632,7 +24528,7 @@ int Label::get_line_height(int p_line) const
 	else if (total_line_count > 0) {
 		int h = font_h;
 		for (const Paragraph& para : paragraphs) {
-			for (const RID& line_rid : para.lines_rid) {
+			for (const RID& line_rid : para.second.second.second) {
 				h = MAX(h, TS->shaped_text_get_size(line_rid).y);
 			}
 		}
@@ -24665,19 +24561,19 @@ void Label::_update_visible() const
 
 	int line_index = 0;
 	for (const Paragraph& para : paragraphs) {
-		if (line_index + para.lines_rid.size() <= lines_skipped) {
-			line_index += para.lines_rid.size();
+		if (line_index + para.second.second.second.size() <= lines_skipped) {
+			line_index += para.second.second.second.size();
 		}
 		else {
 			int start = (line_index < lines_skipped) ? lines_skipped - line_index : 0;
-			int end = (line_index + para.lines_rid.size() < last_line) ? para.lines_rid.size()
+			int end = (line_index + para.second.second.second.size() < last_line) ? para.second.second.second.size()
 																	   : last_line - line_index;
 			if (end <= 0) {
 				break;
 			}
 			for (int i = start; i < end; i++) {
-				double asc = TS->shaped_text_get_ascent(para.lines_rid[i]);
-				double dsc = TS->shaped_text_get_descent(para.lines_rid[i]);
+				double asc = TS->shaped_text_get_ascent(para.second.second.second[i]);
+				double dsc = TS->shaped_text_get_descent(para.second.second.second[i]);
 				if (asc + dsc < font_h) {
 					double diff = font_h - (asc + dsc);
 					asc += diff / 2;
@@ -24686,7 +24582,7 @@ void Label::_update_visible() const
 				minsize.height += asc + dsc + line_spacing;
 			}
 			minsize.height += paragraph_spacing;
-			line_index += para.lines_rid.size();
+			line_index += para.second.second.second.size();
 		}
 	}
 
@@ -24748,7 +24644,7 @@ void Label::_ensure_shaped() const
 	}
 	else {
 		for (const Paragraph& para : paragraphs) {
-			if (para.lines_dirty || para.dirty) {
+			if (para.first.first.first || para.first.first.second) {
 				_shape();
 				return;
 			}
@@ -24764,11 +24660,11 @@ RID Label::get_line_rid(int p_line) const
 
 	int line_index = 0;
 	for (const Paragraph& para : paragraphs) {
-		if (line_index + para.lines_rid.size() <= p_line) {
-			line_index += para.lines_rid.size();
+		if (line_index + para.second.second.second.size() <= p_line) {
+			line_index += para.second.second.second.size();
 		}
 		else {
-			return para.lines_rid[p_line - line_index];
+			return para.second.second.second[p_line - line_index];
 		}
 	}
 
@@ -24784,8 +24680,8 @@ Rect2 Label::get_line_rect(int p_line) const
 	int line_index = 0;
 	for (int p = 0; p < paragraphs.size(); p++) {
 		const Paragraph& para = paragraphs[p];
-		if (line_index + para.lines_rid.size() <= p_line) {
-			line_index += para.lines_rid.size();
+		if (line_index + para.second.second.second.size() <= p_line) {
+			line_index += para.second.second.second.size();
 		}
 		else {
 			return _get_line_rect(p, p_line - line_index);
@@ -24799,7 +24695,7 @@ Rect2 Label::_get_line_rect(int p_para, int p_line) const
 {
 	// Returns a rect providing the line's horizontal offset and total size. To determine the
 	// vertical offset, use r_offset and r_line_spacing from get_layout_data.
-	bool rtl = TS->shaped_text_get_inferred_direction(paragraphs[p_para].text_rid) ==
+	bool rtl = TS->shaped_text_get_inferred_direction(paragraphs[p_para].second.second.first) ==
 			   TextServer::DIRECTION_RTL;
 	bool rtl_layout = is_layout_rtl();
 	Ref<StyleBox> style = tc_normal_style;
@@ -24808,7 +24704,7 @@ Rect2 Label::_get_line_rect(int p_para, int p_line) const
 	int font_size = settings.is_valid() ? settings->get_font_size() : tc_font_size;
 	int font_h = font->get_height(font_size);
 	Size2 size = get_size();
-	RID rid = paragraphs[p_para].lines_rid[p_line];
+	RID rid = paragraphs[p_para].second.second.second[p_line];
 	Size2 line_size = TS->shaped_text_get_size(rid);
 	double asc = TS->shaped_text_get_ascent(rid);
 	double dsc = TS->shaped_text_get_descent(rid);
@@ -24872,14 +24768,14 @@ int Label::get_layout_data(Vector2& r_offset, int& r_last_line, int& r_line_spac
 	// Get number of lines to fit to the height.
 	int line_index = 0;
 	for (const Paragraph& para : paragraphs) {
-		if (line_index + para.lines_rid.size() <= lines_skipped) {
-			line_index += para.lines_rid.size();
+		if (line_index + para.second.second.second.size() <= lines_skipped) {
+			line_index += para.second.second.second.size();
 		}
 		else {
 			int start = (line_index < lines_skipped) ? lines_skipped - line_index : 0;
-			for (int i = start; i < para.lines_rid.size(); i++) {
-				double asc = TS->shaped_text_get_ascent(para.lines_rid[i]);
-				double dsc = TS->shaped_text_get_descent(para.lines_rid[i]);
+			for (int i = start; i < para.second.second.second.size(); i++) {
+				double asc = TS->shaped_text_get_ascent(para.second.second.second[i]);
+				double dsc = TS->shaped_text_get_descent(para.second.second.second[i]);
 				if (asc + dsc < font_h) {
 					double diff = font_h - (asc + dsc);
 					asc += diff / 2;
@@ -24893,7 +24789,7 @@ int Label::get_layout_data(Vector2& r_offset, int& r_last_line, int& r_line_spac
 				lines_visible++;
 			}
 			total_h += paragraph_spacing;
-			line_index += para.lines_rid.size();
+			line_index += para.second.second.second.size();
 		}
 	}
 
@@ -24908,30 +24804,30 @@ int Label::get_layout_data(Vector2& r_offset, int& r_last_line, int& r_line_spac
 	total_h = 0;
 	line_index = 0;
 	for (const Paragraph& para : paragraphs) {
-		if (line_index + para.lines_rid.size() <= lines_skipped) {
-			line_index += para.lines_rid.size();
+		if (line_index + para.second.second.second.size() <= lines_skipped) {
+			line_index += para.second.second.second.size();
 		}
 		else {
 			int start = (line_index < lines_skipped) ? lines_skipped - line_index : 0;
-			int end = (line_index + para.lines_rid.size() < r_last_line) ? para.lines_rid.size()
+			int end = (line_index + para.second.second.second.size() < r_last_line) ? para.second.second.second.size()
 																		 : r_last_line - line_index;
 			if (end <= 0) {
 				break;
 			}
 			for (int i = start; i < end; i++) {
-				double asc = TS->shaped_text_get_ascent(para.lines_rid[i]);
-				double dsc = TS->shaped_text_get_descent(para.lines_rid[i]);
+				double asc = TS->shaped_text_get_ascent(para.second.second.second[i]);
+				double dsc = TS->shaped_text_get_descent(para.second.second.second[i]);
 				if (asc + dsc < font_h) {
 					double diff = font_h - (asc + dsc);
 					asc += diff / 2;
 					dsc += diff - (diff / 2);
 				}
 				total_h += asc + dsc + line_spacing;
-				total_glyphs += TS->shaped_text_get_glyph_count(para.lines_rid[i]) +
-								TS->shaped_text_get_ellipsis_glyph_count(para.lines_rid[i]);
+				total_glyphs += TS->shaped_text_get_glyph_count(para.second.second.second[i]) +
+								TS->shaped_text_get_ellipsis_glyph_count(para.second.second.second[i]);
 			}
 			total_h += paragraph_spacing;
-			line_index += para.lines_rid.size();
+			line_index += para.second.second.second.size();
 		}
 	}
 	total_h += style->get_margin(SIDE_TOP) + style->get_margin(SIDE_BOTTOM);
@@ -24995,8 +24891,8 @@ PackedStringArray Label::get_configuration_warnings() const
 		_ensure_shaped();
 
 		for (const Paragraph& para : paragraphs) {
-			const Glyph* glyph = TS->shaped_text_get_glyphs(para.text_rid);
-			int64_t glyph_count = TS->shaped_text_get_glyph_count(para.text_rid);
+			const Glyph* glyph = TS->shaped_text_get_glyphs(para.second.second.first);
+			int64_t glyph_count = TS->shaped_text_get_glyph_count(para.second.second.first);
 			for (int64_t i = 0; i < glyph_count; i++) {
 				if (glyph[i].font_rid == RID() && glyph[i].index != 0) {
 					warnings.push_back(RTR("The current font does not support rendering one or "
@@ -25075,18 +24971,18 @@ Rect2 Label::get_character_bounds(int p_pos) const
 	int line_index = 0;
 	for (int p = 0; p < paragraphs.size(); p++) {
 		const Paragraph& para = paragraphs[p];
-		if (line_index + para.lines_rid.size() <= lines_skipped) {
-			line_index += para.lines_rid.size();
+		if (line_index + para.second.second.second.size() <= lines_skipped) {
+			line_index += para.second.second.second.size();
 		}
 		else {
 			int start = (line_index < lines_skipped) ? lines_skipped - line_index : 0;
-			int end = (line_index + para.lines_rid.size() < last_line) ? para.lines_rid.size()
+			int end = (line_index + para.second.second.second.size() < last_line) ? para.second.second.second.size()
 																	   : last_line - line_index;
 			if (end <= 0) {
 				break;
 			}
 			for (int i = start; i < end; i++) {
-				RID line_rid = para.lines_rid[i];
+				RID line_rid = para.second.second.second[i];
 				Rect2 line_rect = _get_line_rect(p, i);
 				ofs.x = line_rect.position.x;
 
@@ -25099,8 +24995,8 @@ Rect2 Label::get_character_bounds(int p_pos) const
 						((glyphs[j].index != 0) ||
 							((glyphs[j].flags & TextServer::GRAPHEME_IS_SPACE) ==
 								TextServer::GRAPHEME_IS_SPACE))) {
-						if (p_pos >= glyphs[j].start + para.start &&
-							p_pos < glyphs[j].end + para.start) {
+						if (p_pos >= glyphs[j].start + para.first.second &&
+							p_pos < glyphs[j].end + para.first.second) {
 							float advance = 0.f;
 							for (int k = 0; k < glyphs[j].count; k++) {
 								advance += glyphs[j + k].advance;
@@ -25123,7 +25019,7 @@ Rect2 Label::get_character_bounds(int p_pos) const
 				ofs.y += asc + dsc + line_spacing;
 			}
 			ofs.y += paragraph_spacing;
-			line_index += para.lines_rid.size();
+			line_index += para.second.second.second.size();
 		}
 	}
 	return Rect2();
@@ -25205,14 +25101,14 @@ int Label::get_visible_line_count() const
 
 	int line_index = 0;
 	for (const Paragraph& para : paragraphs) {
-		if (line_index + para.lines_rid.size() <= lines_skipped) {
-			line_index += para.lines_rid.size();
+		if (line_index + para.second.second.second.size() <= lines_skipped) {
+			line_index += para.second.second.second.size();
 		}
 		else {
 			int start = (line_index < lines_skipped) ? lines_skipped - line_index : 0;
-			for (int i = start; i < para.lines_rid.size(); i++) {
-				double asc = TS->shaped_text_get_ascent(para.lines_rid[i]);
-				double dsc = TS->shaped_text_get_descent(para.lines_rid[i]);
+			for (int i = start; i < para.second.second.second.size(); i++) {
+				double asc = TS->shaped_text_get_ascent(para.second.second.second[i]);
+				double dsc = TS->shaped_text_get_descent(para.second.second.second[i]);
 				if (asc + dsc < font_h) {
 					double diff = font_h - (asc + dsc);
 					asc += diff / 2;
@@ -25226,7 +25122,7 @@ int Label::get_visible_line_count() const
 				lines_visible++;
 			}
 			total_h += paragraph_spacing;
-			line_index += para.lines_rid.size();
+			line_index += para.second.second.second.size();
 		}
 	}
 
@@ -25286,11 +25182,11 @@ int Label::get_total_character_count() const { return xl_text.length(); }
 Label::~Label()
 {
 	for (Paragraph& para : paragraphs) {
-		for (const RID& line_rid : para.lines_rid) {
+		for (const RID& line_rid : para.second.second.second) {
 			TS->free_rid(line_rid);
 		}
-		para.lines_rid.clear();
-		TS->free_rid(para.text_rid);
+		para.second.second.second.clear();
+		TS->free_rid(para.second.second.first);
 	}
 	paragraphs.clear();
 }
@@ -25960,13 +25856,13 @@ Vector2 LineEdit::get_caret_pixel_pos()
 		caret = TS->shaped_text_get_carets(text_rid, caret_column);
 	}
 
-	if ((caret.l_caret != Rect2() && (caret.l_dir == TextServer::DIRECTION_AUTO ||
-										 caret.l_dir == (TextServer::Direction)input_direction)) ||
-		(caret.t_caret == Rect2())) {
-		ret.x = x_ofs + caret.l_caret.position.x + scroll_offset;
+	if ((caret.first.first != Rect2() && (caret.second.first == TextServer::DIRECTION_AUTO ||
+										 caret.second.first == (TextServer::Direction)input_direction)) ||
+		(caret.first.second == Rect2())) {
+		ret.x = x_ofs + caret.first.first.position.x + scroll_offset;
 	}
 	else {
-		ret.x = x_ofs + caret.t_caret.position.x + scroll_offset;
+		ret.x = x_ofs + caret.first.second.position.x + scroll_offset;
 	}
 
 	// Get position of the end of caret.
@@ -25978,14 +25874,14 @@ Vector2 LineEdit::get_caret_pixel_pos()
 		else {
 			caret = TS->shaped_text_get_carets(text_rid, caret_column + ime_text.size());
 		}
-		if ((caret.l_caret != Rect2() &&
-				(caret.l_dir == TextServer::DIRECTION_AUTO ||
-					caret.l_dir == (TextServer::Direction)input_direction)) ||
-			(caret.t_caret == Rect2())) {
-			ret.y = x_ofs + caret.l_caret.position.x + scroll_offset;
+		if ((caret.first.first != Rect2() &&
+				(caret.second.first == TextServer::DIRECTION_AUTO ||
+					caret.second.first == (TextServer::Direction)input_direction)) ||
+			(caret.first.second == Rect2())) {
+			ret.y = x_ofs + caret.first.first.position.x + scroll_offset;
 		}
 		else {
-			ret.y = x_ofs + caret.t_caret.position.x + scroll_offset;
+			ret.y = x_ofs + caret.first.second.position.x + scroll_offset;
 		}
 	}
 	else {
@@ -27558,102 +27454,9 @@ VirtualJoystick::VisibilityMode VirtualJoystick::get_visibility_mode() const { r
 #include "core/version_generated.gen.h"
 #include "servers/display/display_server.h"
 
-class CharFXTransform : public RefCounted
-{
-public:
-	Transform2D transform;
-	Vector2i range;
-	bool visibility = true;
-	bool outline = false;
-	Point2 offset;
-	Color color;
-	double elapsed_time = 0.0f;
-	uint32_t glyph_index = 0;
-	uint16_t glyph_flags = 0;
-	uint8_t glyph_count = 0;
-	int32_t relative_index = 0;
-	RID font;
+RichTextLabel::FXData::FXData(ItemType p_type) { (void)p_type; }
 
-	CharFXTransform();
-	~CharFXTransform() = default;
-
-	void set_transform(const Transform2D& p_transform) { transform = p_transform; }
-
-	const Transform2D& get_transform() { return transform; }
-
-	Vector2i get_range() { return range; }
-
-	void set_range(const Vector2i& p_range) { range = p_range; }
-
-	double get_elapsed_time() { return elapsed_time; }
-
-	void set_elapsed_time(double p_elapsed_time) { elapsed_time = p_elapsed_time; }
-
-	bool is_visible() { return visibility; }
-
-	void set_visibility(bool p_visibility) { visibility = p_visibility; }
-
-	bool is_outline() { return outline; }
-
-	void set_outline(bool p_outline) { outline = p_outline; }
-
-	Point2 get_offset() { return offset; }
-
-	void set_offset(Point2 p_offset) { offset = p_offset; }
-
-	Color get_color() { return color; }
-
-	void set_color(Color p_color) { color = p_color; }
-
-	uint32_t get_glyph_index() const { return glyph_index; }
-
-	void set_glyph_index(uint32_t p_glyph_index) { glyph_index = p_glyph_index; }
-
-	uint16_t get_glyph_flags() const { return glyph_flags; }
-
-	void set_glyph_flags(uint16_t p_glyph_flags) { glyph_flags = p_glyph_flags; }
-
-	uint8_t get_glyph_count() const { return glyph_count; }
-
-	void set_glyph_count(uint8_t p_glyph_count) { glyph_count = p_glyph_count; }
-
-	int32_t get_relative_index() const { return relative_index; }
-
-	void set_relative_index(int32_t p_relative_index) { relative_index = p_relative_index; }
-
-	RID get_font() const { return font; }
-
-	void set_font(RID p_font) { font = p_font; }
-};
-
-class RichTextEffect : public Resource
-{
-public:
-	bool _process_effect_impl(Ref<class CharFXTransform> p_cfx);
-
-	RichTextEffect();
-};
-
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-
-#ifdef MODULE_REGEX_ENABLED
-#endif
-
-RichTextLabel::ImageData::~ImageData() = default;
-
-RichTextLabel::FXData::FXData(ItemType p_type)
-{
-	if (p_type == ITEM_CUSTOMFX) {
-		char_fx_transform.instantiate();
-	}
-}
-
-RichTextLabel::FXData::~FXData()
-{
-	char_fx_transform.unref();
-	custom_effect.unref();
-}
+RichTextLabel::FXData::~FXData() = default;
 
 void RichTextLabel::Item::_clear_children()
 { // Only ever called on main or a paragraph (Line).
@@ -27671,10 +27474,10 @@ RichTextLabel::Item::Item(ItemType p_type) : type(p_type)
 		frame = memnew(FrameData);
 	} break;
 	case ITEM_IMAGE: {
-		image = memnew(ImageData);
+		image = memnew(ImageData({{Ref<Texture2D>(), String()}, {{INLINE_ALIGNMENT_CENTER, false}, {IMAGE_UNIT_PIXEL, IMAGE_UNIT_PIXEL}}}, {{Rect2(), {Size2(), Size2()}}, {Color(), String()}}));
 	} break;
 	case ITEM_TABLE: {
-		table = memnew(TableData);
+		table = memnew(TableData({{}, {{}, {}}}, {String(), {{-1, 0, 0, 0}, INLINE_ALIGNMENT_TOP}}));
 	} break;
 	case ITEM_SHAKE:
 	case ITEM_WAVE:
@@ -27902,7 +27705,7 @@ RichTextLabel::Item* RichTextLabel::_get_item_at_pos(
 			}
 		} break;
 		case ITEM_TABLE: {
-			offset += it->table->char_count;
+			offset += it->table->second.second.first[3];
 		} break;
 		default:
 			break;
@@ -28017,15 +27820,15 @@ int RichTextLabel::_get_line_max_width(Item* p_frame, int p_line) const
 		TableData& table = *it->table;
 
 		// Subtract the table's width recorded in text_buf.
-		max_width -= table.total_width;
+		max_width -= table.second.second.first[1];
 
 		// Recalculate the maximum width of the table.
-		const int col_count = table.columns.size();
+		const int col_count = table.first.first.size();
 		max_width += tc_table_h_separation * col_count;
 
 		// The columns in the nested table have already been calculated in _shape_line().
-		for (TableData::Column& C : table.columns) {
-			max_width += C.max_width;
+		for (TableColumn& C : table.first.first) {
+			max_width += C.second[2];
 		}
 	}
 
@@ -28038,23 +27841,23 @@ Size2 RichTextLabel::_get_item_image_final_size(
 	Item* p_img, float p_orig_width, float p_base_font_size)
 {
 	ImageData& img = *p_img->image;
-	Size2 new_size(img.rq_size);
+	Size2 new_size(img.second.first.second.second);
 	Item* font_size_it = _find_font_size(p_img);
 
-	if (img.width_unit == IMAGE_UNIT_PERCENT) {
-		new_size.width = p_orig_width * img.rq_size.width / 100.f;
+	if (img.first.second.second.first == IMAGE_UNIT_PERCENT) {
+		new_size.width = p_orig_width * img.second.first.second.second.width / 100.f;
 	}
-	else if (img.width_unit == IMAGE_UNIT_EM) {
+	else if (img.first.second.second.first == IMAGE_UNIT_EM) {
 		new_size.width =
-			(font_size_it ? font_size_it->font_size : p_base_font_size) * img.rq_size.width;
+			(font_size_it ? font_size_it->font_size : p_base_font_size) * img.second.first.second.second.width;
 	}
 
-	if (img.height_unit == IMAGE_UNIT_PERCENT) {
-		new_size.height = p_orig_width * img.rq_size.height / 100.f;
+	if (img.first.second.second.second == IMAGE_UNIT_PERCENT) {
+		new_size.height = p_orig_width * img.second.first.second.second.height / 100.f;
 	}
-	else if (img.height_unit == IMAGE_UNIT_EM) {
+	else if (img.first.second.second.second == IMAGE_UNIT_EM) {
 		new_size.height =
-			(font_size_it ? font_size_it->font_size : p_base_font_size) * img.rq_size.height;
+			(font_size_it ? font_size_it->font_size : p_base_font_size) * img.second.first.second.second.height;
 	}
 	return new_size;
 }
@@ -28062,30 +27865,30 @@ Size2 RichTextLabel::_get_item_image_final_size(
 void RichTextLabel::_update_table_column_width(Item* p_table, int p_available_width)
 {
 	TableData& tbl = *p_table->table;
-	const int col_count = tbl.columns.size();
+	const int col_count = tbl.first.first.size();
 
 	LocalVector<bool> columns_will_stretch;
 	columns_will_stretch.resize(col_count);
 
 	int total_ratio = 0; // The total ratio of the columns that will stretch.
-	tbl.total_width = 0;
+	tbl.second.second.first[1] = 0;
 	float remaining_width = 0; // The available width of the columns that will stretch.
 
 	for (int i = 0; i < col_count; i++) {
-		TableData::Column& C = tbl.columns[i];
-		tbl.total_width += C.min_width;
-		C.width = C.min_width;
-		if (C.max_width > C.min_width) {
-			C.expand = true; // Like a hack.
+		TableColumn& C = tbl.first.first[i];
+		tbl.second.second.first[1] += C.second[1];
+		C.second[3] = C.second[1];
+		if (C.second[2] > C.second[1]) {
+			C.first.second.first = true; // Like a hack.
 		}
-		columns_will_stretch[i] = C.expand;
+		columns_will_stretch[i] = C.first.second.first;
 		if (columns_will_stretch[i]) {
-			remaining_width += C.min_width;
-			total_ratio += C.expand_ratio;
+			remaining_width += C.second[1];
+			total_ratio += C.second[0];
 		}
 	}
 
-	int diff = p_available_width - tbl.total_width;
+	int diff = p_available_width - tbl.second.second.first[1];
 	if (diff < 0) {
 		diff = 0; // Avoid negative stretch space.
 	}
@@ -28101,57 +27904,57 @@ void RichTextLabel::_update_table_column_width(Item* p_table, int p_available_wi
 			if (!columns_will_stretch[i]) {
 				continue;
 			}
-			TableData::Column& C = tbl.columns[i];
+			TableColumn& C = tbl.first.first[i];
 
-			float final_pixel_size = remaining_width * C.expand_ratio / total_ratio;
+			float final_pixel_size = remaining_width * C.second[0] / total_ratio;
 			error += Math::fract(final_pixel_size);
 
-			if (C.shrink && final_pixel_size > C.max_width) {
+			if (C.first.second.second && final_pixel_size > C.second[2]) {
 				columns_will_stretch[i] = false;
-				total_ratio -= C.expand_ratio;
+				total_ratio -= C.second[0];
 				table_need_fit = true;
-				remaining_width -= C.max_width;
-				C.width = C.max_width;
+				remaining_width -= C.second[2];
+				C.second[3] = C.second[2];
 				break;
 			}
 
-			if (final_pixel_size < C.min_width) {
+			if (final_pixel_size < C.second[1]) {
 				// If available stretching area is too small for widget,
 				// then remove it from stretching area.
 				columns_will_stretch[i] = false;
-				total_ratio -= C.expand_ratio;
+				total_ratio -= C.second[0];
 				table_need_fit = true;
-				remaining_width -= C.min_width;
-				C.width = C.min_width;
+				remaining_width -= C.second[1];
+				C.second[3] = C.second[1];
 				break;
 			}
 
-			C.width = final_pixel_size;
+			C.second[3] = final_pixel_size;
 			// Dump accumulated error if one pixel or more.
 			if (error >= 1) {
-				C.width += 1;
+				C.second[3] += 1;
 				error -= 1;
 			}
 		}
 	}
 
 	// Recalculate total width.
-	tbl.total_width = tc_table_h_separation * col_count;
-	for (TableData::Column& C : tbl.columns) {
-		tbl.total_width += C.width;
+	tbl.second.second.first[1] = tc_table_h_separation * col_count;
+	for (TableColumn& C : tbl.first.first) {
+		tbl.second.second.first[1] += C.second[3];
 	}
 }
 
 void RichTextLabel::_update_table_size(Item* p_table)
 {
 	TableData& tbl = *p_table->table;
-	const int col_count = tbl.columns.size();
+	const int col_count = tbl.first.first.size();
 
 	// Update line width and get total height.
 	int idx = 0;
-	tbl.total_height = 0;
-	tbl.rows.clear();
-	tbl.rows_baseline.clear();
+	tbl.second.second.first[2] = 0;
+	tbl.first.second.first.clear();
+	tbl.first.second.second.clear();
 
 	Vector2 offset =
 		Vector2(tc_table_h_separation * 0.5, tc_table_v_separation * 0.5).floor();
@@ -28173,7 +27976,7 @@ void RichTextLabel::_update_table_size(Item* p_table)
 			Line& line = frame.lines[i];
 			MutexLock sub_lock(line.text_buf->get_mutex());
 			line.text_buf->set_width(
-				tbl.columns[column].width - Math::ceil(frame_padding_space + line.indent));
+				tbl.first.first[column].second[3] - Math::ceil(frame_padding_space + line.indent));
 			line.offset.y = prev_h;
 
 			float h = line.text_buf->get_size().y +
@@ -28198,17 +28001,17 @@ void RichTextLabel::_update_table_size(Item* p_table)
 		}
 
 		offset -= frame.padding.position;
-		offset.x += tbl.columns[column].width + tc_table_h_separation;
+		offset.x += tbl.first.first[column].second[3] + tc_table_h_separation;
 
 		row_height = MAX(yofs + frame.padding.position.y + frame.padding.size.y, row_height);
 		// Add row height after last column of the row or last cell of the table.
 		if (column == col_count - 1 || E->next() == nullptr) {
 			offset.x = Math::floor(tc_table_h_separation * 0.5);
 			row_height += tc_table_v_separation;
-			tbl.rows.push_back(row_height);
-			tbl.rows_baseline.push_back(tbl.total_height + row_baseline +
+			tbl.first.second.first.push_back(row_height);
+			tbl.first.second.second.push_back(tbl.second.second.first[2] + row_baseline +
 										Math::floor(tc_table_v_separation * 0.5));
-			tbl.total_height += row_height;
+			tbl.second.second.first[2] += row_height;
 			offset.y += row_height;
 			row_height = 0.0;
 			prev = E->next();
@@ -28369,7 +28172,7 @@ PackedStringArray RichTextLabel::get_accessibility_configuration_warnings() cons
 	Item* it = main;
 	while (it) {
 		if (it->type == ITEM_IMAGE) {
-			if (it->image && it->image->alt_text.strip_edges().is_empty()) {
+			if (it->image && it->image->first.first.second.strip_edges().is_empty()) {
 				warnings.push_back(RTR("Image alternative text must not be empty."));
 			}
 		}
@@ -29104,7 +28907,7 @@ int RichTextLabel::get_current_table_column() const
 {
 	ERR_FAIL_COND_V(current->type != ITEM_TABLE, -1);
 
-	return current->subitems.size() % current->table->columns.size();
+	return current->subitems.size() % current->table->first.first.size();
 }
 
 int RichTextLabel::get_tab_size() const { return tab_size; }
@@ -30100,14 +29903,6 @@ void RichTextLabel::_push_font_bind_compat_79053(const Ref<Font>& p_font, int p_
 }
 
 #endif // DISABLE_DEPRECATED
-
-// --- rich_text_effect.cpp ---
-
-CharFXTransform::CharFXTransform() {}
-
-RichTextEffect::RichTextEffect() {}
-
-bool RichTextEffect::_process_effect_impl(Ref<CharFXTransform> p_cfx) { return false; }
 
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
@@ -33485,17 +33280,17 @@ int TextEdit::get_gutter_count() const { return gutters.size(); }
 void TextEdit::set_gutter_name(int p_gutter, const String& p_name)
 {
 	ERR_FAIL_INDEX(p_gutter, gutters.size());
-	gutters.write[p_gutter].name = p_name;
+	gutters.write[p_gutter].first.second = p_name;
 }
 
 void TextEdit::add_gutter(int p_at)
 {
 	ERR_FAIL_COND(p_at < -1 || p_at > gutters.size());
 	if (p_at < 0 || p_at > gutters.size()) {
-		gutters.push_back(GutterInfo());
+		gutters.push_back(_make_default_gutter_info());
 	}
 	else {
-		gutters.insert(p_at, GutterInfo());
+		gutters.insert(p_at, _make_default_gutter_info());
 	}
 	text.add_gutter(p_at);
 	_update_gutter_width();
@@ -33505,29 +33300,29 @@ void TextEdit::add_gutter(int p_at)
 String TextEdit::get_gutter_name(int p_gutter) const
 {
 	ERR_FAIL_INDEX_V(p_gutter, gutters.size(), "");
-	return gutters[p_gutter].name;
+	return gutters[p_gutter].first.second;
 }
 
 TextEdit::GutterType TextEdit::get_gutter_type(int p_gutter) const
 {
 	ERR_FAIL_INDEX_V(p_gutter, gutters.size(), GUTTER_TYPE_STRING);
-	return gutters[p_gutter].type;
+	return gutters[p_gutter].first.first;
 }
 
 void TextEdit::set_gutter_width(int p_gutter, int p_width)
 {
 	ERR_FAIL_INDEX(p_gutter, gutters.size());
-	if (gutters[p_gutter].width == p_width) {
+	if (gutters[p_gutter].second.first == p_width) {
 		return;
 	}
-	gutters.write[p_gutter].width = p_width;
+	gutters.write[p_gutter].second.first = p_width;
 	_update_gutter_width();
 }
 
 int TextEdit::get_gutter_width(int p_gutter) const
 {
 	ERR_FAIL_INDEX_V(p_gutter, gutters.size(), -1);
-	return gutters[p_gutter].width;
+	return gutters[p_gutter].second.first;
 }
 
 int TextEdit::get_total_gutter_width() const { return gutters_width + gutter_padding; }
@@ -33535,35 +33330,35 @@ int TextEdit::get_total_gutter_width() const { return gutters_width + gutter_pad
 void TextEdit::set_gutter_draw(int p_gutter, bool p_draw)
 {
 	ERR_FAIL_INDEX(p_gutter, gutters.size());
-	if (gutters[p_gutter].draw == p_draw) {
+	if (gutters[p_gutter].second.second[0] == p_draw) {
 		return;
 	}
-	gutters.write[p_gutter].draw = p_draw;
+	gutters.write[p_gutter].second.second[0] = p_draw;
 	_update_gutter_width();
 }
 
 bool TextEdit::is_gutter_drawn(int p_gutter) const
 {
 	ERR_FAIL_INDEX_V(p_gutter, gutters.size(), false);
-	return gutters[p_gutter].draw;
+	return gutters[p_gutter].second.second[0];
 }
 
 bool TextEdit::is_gutter_clickable(int p_gutter) const
 {
 	ERR_FAIL_INDEX_V(p_gutter, gutters.size(), false);
-	return gutters[p_gutter].clickable;
+	return gutters[p_gutter].second.second[1];
 }
 
 void TextEdit::set_gutter_overwritable(int p_gutter, bool p_overwritable)
 {
 	ERR_FAIL_INDEX(p_gutter, gutters.size());
-	gutters.write[p_gutter].overwritable = p_overwritable;
+	gutters.write[p_gutter].second.second[2] = p_overwritable;
 }
 
 bool TextEdit::is_gutter_overwritable(int p_gutter) const
 {
 	ERR_FAIL_INDEX_V(p_gutter, gutters.size(), false);
-	return gutters[p_gutter].overwritable;
+	return gutters[p_gutter].second.second[2];
 }
 
 String TextEdit::get_line_gutter_text(int p_line, int p_gutter) const
@@ -33907,14 +33702,14 @@ int TextEdit::_get_column_x_offset_for_line(int p_char, int p_line, int p_column
 	const float wrap_indent = _get_wrap_indent_offset(p_line, wrap_index, rtl);
 
 	CaretInfo ts_caret = TS->shaped_text_get_carets(text_rid, p_column);
-	if ((ts_caret.l_caret != Rect2() &&
-			(ts_caret.l_dir == TextServer::DIRECTION_AUTO ||
-				ts_caret.l_dir == (TextServer::Direction)input_direction)) ||
-		(ts_caret.t_caret == Rect2())) {
-		return ts_caret.l_caret.position.x + (rtl ? -wrap_indent : wrap_indent);
+	if ((ts_caret.first.first != Rect2() &&
+			(ts_caret.second.first == TextServer::DIRECTION_AUTO ||
+				ts_caret.second.first == (TextServer::Direction)input_direction)) ||
+		(ts_caret.first.second == Rect2())) {
+		return ts_caret.first.first.position.x + (rtl ? -wrap_indent : wrap_indent);
 	}
 	else {
-		return ts_caret.t_caret.position.x + (rtl ? -wrap_indent : wrap_indent);
+		return ts_caret.first.second.position.x + (rtl ? -wrap_indent : wrap_indent);
 	}
 }
 
@@ -34312,15 +34107,15 @@ Vector2i TextEdit::_get_hovered_gutter(const Point2& p_mouse_pos) const
 		return Vector2i(-1, -1);
 	}
 	for (int i = 0; i < gutters.size(); i++) {
-		if (!gutters[i].draw || gutters[i].width <= 0) {
+		if (!gutters[i].second.second[0] || gutters[i].second.first <= 0) {
 			continue;
 		}
 
-		if (p_mouse_pos.x >= left_margin && p_mouse_pos.x < left_margin + gutters[i].width) {
+		if (p_mouse_pos.x >= left_margin && p_mouse_pos.x < left_margin + gutters[i].second.first) {
 			return Vector2i(i, hovered_row);
 		}
 
-		left_margin += gutters[i].width;
+		left_margin += gutters[i].second.first;
 	}
 	return Vector2i(-1, -1);
 }
@@ -34539,13 +34334,13 @@ void TextEdit::_set_hiding_enabled(bool p_enabled) { hiding_enabled = p_enabled;
 void TextEdit::set_gutter_type(int p_gutter, GutterType p_type)
 {
 	ERR_FAIL_INDEX(p_gutter, gutters.size());
-	gutters.write[p_gutter].type = p_type;
+	gutters.write[p_gutter].first.first = p_type;
 }
 
 void TextEdit::set_gutter_clickable(int p_gutter, bool p_clickable)
 {
 	ERR_FAIL_INDEX(p_gutter, gutters.size());
-	gutters.write[p_gutter].clickable = p_clickable;
+	gutters.write[p_gutter].second.second[1] = p_clickable;
 }
 
 void TextEdit::set_draw_control_chars(bool p_enabled)
@@ -44845,7 +44640,7 @@ void PhysicsBody2D::_apply_server_body_mode() {
 		} break;
 		case MODE_RIGID:
 		case MODE_PHYSICAL_BONE: {
-			if (mode == MODE_PHYSICAL_BONE && !bone_state.internal_simulate_physics) {
+			if (mode == MODE_PHYSICAL_BONE && !pbs_internal_simulate_physics) {
 				collision_state.set_body_mode(this, PS2DE::BODY_MODE_STATIC);
 				break;
 			}
@@ -44905,7 +44700,7 @@ void PhysicsBody2D::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_READY: {
 			if (mode == MODE_PHYSICAL_BONE) {
-				if (bone_state.simulate_physics) {
+				if (pbs_simulate_physics) {
 					_start_bone_physics_simulation();
 				} else {
 					_stop_bone_physics_simulation();
@@ -44915,11 +44710,11 @@ void PhysicsBody2D::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
 			if (mode == MODE_PHYSICAL_BONE) {
-				if (bone_state.follow_bone_when_simulating) {
+				if (pbs_follow_bone_when_simulating) {
 					_position_at_bone2d();
 				}
-				if (bone_state.child_joint && bone_state.auto_configure_joint) {
-					bone_state.child_joint->set_global_position(get_global_position());
+				if (pbs_child_joint && pbs_auto_configure_joint) {
+					pbs_child_joint->set_global_position(get_global_position());
 				}
 			}
 		} break;
@@ -44962,10 +44757,11 @@ bool PhysicsBody2D::move_and_collide(const PS2DT::MotionParameters &p_parameters
 	return colliding;
 }
 
-bool PhysicsBody2D::test_move(const Transform2D &p_from, const Vector2 &p_motion, const Ref<KinematicCollision2D> &r_collision, real_t p_margin, bool p_recovery_as_collision) {
+bool PhysicsBody2D::test_move(const Transform2D &p_from, const Vector2 &p_motion, PS2DT::MotionResult *r_result, real_t p_margin, bool p_recovery_as_collision) {
+	(void)p_from;
 	ERR_FAIL_COND_V(!is_inside_tree(), false);
 	PS2DT::MotionResult temp_result;
-	PS2DT::MotionResult *r = r_collision.is_valid() ? &r_collision->result : &temp_result;
+	PS2DT::MotionResult *r = r_result ? r_result : &temp_result;
 	PS2DT::MotionParameters parameters;
 	parameters.motion = p_motion;
 	parameters.margin = p_margin;
@@ -45181,61 +44977,61 @@ bool PhysicsBody2D::move_and_slide() {
 	if (Math::is_zero_approx(delta)) {
 		return false;
 	}
-	character.previous_position = get_global_transform().columns[2];
-	character.motion_results.clear();
-	character.on_floor = false;
-	character.on_wall = false;
-	character.on_ceiling = false;
-	character.last_motion = Vector2();
+	cm_previous_position = get_global_transform().columns[2];
+	cm_motion_results.clear();
+	cm_on_floor = false;
+	cm_on_wall = false;
+	cm_on_ceiling = false;
+	cm_last_motion = Vector2();
 
-	Vector2 motion = character.velocity * delta;
-	for (int slide = 0; slide < character.max_slides && !motion.is_zero_approx(); slide++) {
+	Vector2 motion = cm_velocity * delta;
+	for (int slide = 0; slide < cm_max_slides && !motion.is_zero_approx(); slide++) {
 		PS2DT::MotionParameters params;
 		params.motion = motion;
-		params.margin = character.margin;
+		params.margin = cm_margin;
 		PS2DT::MotionResult res;
 		if (!move_and_collide(params, res, false, false)) {
-			character.last_motion = motion;
+			cm_last_motion = motion;
 			break;
 		}
-		character.motion_results.push_back(res);
-		character.last_motion = res.travel;
-		if (character.motion_mode == MOTION_MODE_GROUNDED && !character.up_direction.is_zero_approx()) {
-			real_t angle = Math::acos(CLAMP(res.collision_normal.dot(character.up_direction), -1.0f, 1.0f));
-			if (angle <= character.floor_max_angle + 0.01f) {
-				character.on_floor = true;
-				character.floor_normal = res.collision_normal;
-			} else if (Math::acos(CLAMP(res.collision_normal.dot(-character.up_direction), -1.0f, 1.0f)) <= character.floor_max_angle + 0.01f) {
-				character.on_ceiling = true;
+		cm_motion_results.push_back(res);
+		cm_last_motion = res.travel;
+		if (cm_motion_mode == MOTION_MODE_GROUNDED && !cm_up_direction.is_zero_approx()) {
+			real_t angle = Math::acos(CLAMP(res.collision_normal.dot(cm_up_direction), -1.0f, 1.0f));
+			if (angle <= cm_floor_max_angle + 0.01f) {
+				cm_on_floor = true;
+				cm_floor_normal = res.collision_normal;
+			} else if (Math::acos(CLAMP(res.collision_normal.dot(-cm_up_direction), -1.0f, 1.0f)) <= cm_floor_max_angle + 0.01f) {
+				cm_on_ceiling = true;
 			} else {
-				character.on_wall = true;
-				character.wall_normal = res.collision_normal;
+				cm_on_wall = true;
+				cm_wall_normal = res.collision_normal;
 			}
 		}
 		motion = res.remainder.slide(res.collision_normal);
-		character.velocity = character.velocity.slide(res.collision_normal);
+		cm_velocity = cm_velocity.slide(res.collision_normal);
 	}
-	character.real_velocity = (get_global_transform().columns[2] - character.previous_position) / delta;
-	return !character.motion_results.is_empty();
+	cm_real_velocity = (get_global_transform().columns[2] - cm_previous_position) / delta;
+	return !cm_motion_results.is_empty();
 }
 
 void PhysicsBody2D::apply_floor_snap() {
-	if (character.on_floor || character.up_direction.is_zero_approx()) {
+	if (cm_on_floor || cm_up_direction.is_zero_approx()) {
 		return;
 	}
-	real_t len = MAX(character.floor_snap_length, character.margin);
+	real_t len = MAX(cm_floor_snap_length, cm_margin);
 	PS2DT::MotionParameters params;
-	params.motion = -character.up_direction * len;
-	params.margin = character.margin;
+	params.motion = -cm_up_direction * len;
+	params.margin = cm_margin;
 	params.recovery_as_collision = true;
 	PS2DT::MotionResult res;
 	if (move_and_collide(params, res, true, false)) {
-		real_t angle = Math::acos(CLAMP(res.collision_normal.dot(character.up_direction), -1.0f, 1.0f));
-		if (angle <= character.floor_max_angle + 0.01f) {
-			character.on_floor = true;
-			character.floor_normal = res.collision_normal;
+		real_t angle = Math::acos(CLAMP(res.collision_normal.dot(cm_up_direction), -1.0f, 1.0f));
+		if (angle <= cm_floor_max_angle + 0.01f) {
+			cm_on_floor = true;
+			cm_floor_normal = res.collision_normal;
 			Transform2D gt = get_global_transform();
-			gt.columns[2] += character.up_direction * character.up_direction.dot(res.travel);
+			gt.columns[2] += cm_up_direction * cm_up_direction.dot(res.travel);
 			set_global_transform(gt);
 		}
 	}
@@ -45243,55 +45039,55 @@ void PhysicsBody2D::apply_floor_snap() {
 
 void PhysicsBody2D::set_up_direction(const Vector2 &p_up_direction) {
 	ERR_FAIL_COND_MSG(p_up_direction == Vector2(), "up_direction can't be equal to Vector2.ZERO.");
-	character.up_direction = p_up_direction.normalized();
+	cm_up_direction = p_up_direction.normalized();
 }
 
 real_t PhysicsBody2D::get_floor_angle(const Vector2 &p_up_direction) const {
 	ERR_FAIL_COND_V(p_up_direction == Vector2(), 0);
-	return Math::acos(character.floor_normal.dot(p_up_direction));
+	return Math::acos(cm_floor_normal.dot(p_up_direction));
 }
 
 PS2DT::MotionResult PhysicsBody2D::get_slide_collision(int p_bounce) const {
-	ERR_FAIL_INDEX_V(p_bounce, character.motion_results.size(), PS2DT::MotionResult());
-	return character.motion_results[p_bounce];
+	ERR_FAIL_INDEX_V(p_bounce, cm_motion_results.size(), PS2DT::MotionResult());
+	return cm_motion_results[p_bounce];
 }
 
 void PhysicsBody2D::set_max_slides(int p_max_slides) {
 	ERR_FAIL_COND(p_max_slides < 1);
-	character.max_slides = p_max_slides;
+	cm_max_slides = p_max_slides;
 }
 
 void PhysicsBody2D::set_floor_snap_length(real_t p_len) {
 	ERR_FAIL_COND(p_len < 0);
-	character.floor_snap_length = p_len;
+	cm_floor_snap_length = p_len;
 }
 
 // PhysicalBoneState2D API.
 
 void PhysicsBody2D::_position_at_bone2d() {
-	if (bone_state.parent_skeleton) {
-		Bone2D *bone_to_use = bone_state.parent_skeleton->get_bone(bone_state.bone2d_index);
+	if (pbs_parent_skeleton) {
+		Bone2D *bone_to_use = pbs_parent_skeleton->get_bone(pbs_bone2d_index);
 		ERR_FAIL_NULL(bone_to_use);
 		set_global_transform(bone_to_use->get_global_transform());
 	}
 }
 
 void PhysicsBody2D::_start_bone_physics_simulation() {
-	if (bone_state.internal_simulate_physics) {
+	if (pbs_internal_simulate_physics) {
 		return;
 	}
 	_position_at_bone2d();
 	PhysicsServer2D::body_set_collision_layer(get_rid(), get_collision_layer());
 	PhysicsServer2D::body_set_collision_mask(get_rid(), get_collision_mask());
 	PhysicsServer2D::body_set_collision_priority(get_rid(), get_collision_priority());
-	bone_state.internal_simulate_physics = true;
+	pbs_internal_simulate_physics = true;
 	_apply_server_body_mode();
 	set_physics_process_internal(true);
 }
 
 void PhysicsBody2D::_stop_bone_physics_simulation() {
-	if (bone_state.internal_simulate_physics) {
-		bone_state.internal_simulate_physics = false;
+	if (pbs_internal_simulate_physics) {
+		pbs_internal_simulate_physics = false;
 		_position_at_bone2d();
 		set_physics_process_internal(false);
 		PhysicsServer2D::body_set_collision_layer(get_rid(), 0);
@@ -45302,15 +45098,15 @@ void PhysicsBody2D::_stop_bone_physics_simulation() {
 }
 
 void PhysicsBody2D::set_auto_configure_joint(bool p_auto_configure) {
-	bone_state.auto_configure_joint = p_auto_configure;
+	pbs_auto_configure_joint = p_auto_configure;
 }
 
 void PhysicsBody2D::set_simulate_physics(bool p_simulate) {
-	if (bone_state.simulate_physics == p_simulate) {
+	if (pbs_simulate_physics == p_simulate) {
 		return;
 	}
-	bone_state.simulate_physics = p_simulate;
-	if (bone_state.simulate_physics) {
+	pbs_simulate_physics = p_simulate;
+	if (pbs_simulate_physics) {
 		_start_bone_physics_simulation();
 	} else {
 		_stop_bone_physics_simulation();
@@ -45318,8 +45114,8 @@ void PhysicsBody2D::set_simulate_physics(bool p_simulate) {
 }
 
 void PhysicsBody2D::set_follow_bone_when_simulating(bool p_follow) {
-	bone_state.follow_bone_when_simulating = p_follow;
-	if (bone_state.internal_simulate_physics) {
+	pbs_follow_bone_when_simulating = p_follow;
+	if (pbs_internal_simulate_physics) {
 		_stop_bone_physics_simulation();
 		_start_bone_physics_simulation();
 	}
@@ -45341,30 +45137,6 @@ PackedStringArray PhysicsBody2D::get_configuration_warnings() const {
 	}
 	return warnings;
 }
-
-#include "servers/display/display_server.h"
-
-Vector2 KinematicCollision2D::get_position() const { return result.collision_point; }
-
-Vector2 KinematicCollision2D::get_normal() const { return result.collision_normal; }
-
-Vector2 KinematicCollision2D::get_travel() const { return result.travel; }
-
-Vector2 KinematicCollision2D::get_remainder() const { return result.remainder; }
-
-real_t KinematicCollision2D::get_angle(const Vector2& p_up_direction) const
-{
-	ERR_FAIL_COND_V(p_up_direction == Vector2(), 0);
-	return result.get_angle(p_up_direction);
-}
-
-real_t KinematicCollision2D::get_depth() const { return result.collision_depth; }
-
-RID KinematicCollision2D::get_collider_rid() const { return result.collider; }
-
-int KinematicCollision2D::get_collider_shape_index() const { return result.collider_shape; }
-
-Vector2 KinematicCollision2D::get_collider_velocity() const { return result.collider_velocity; }
 
 #include "servers/display/display_server.h"
 
@@ -67277,12 +67049,12 @@ void VehicleWheel3D::_notification(int p_what) {
 				m_chassisConnectionPointCS = local_xform.origin;
 				m_wheelDirectionCS = -local_xform.basis.get_column(Vector3::AXIS_Y).normalized();
 				m_wheelAxleCS = local_xform.basis.get_column(Vector3::AXIS_X).normalized();
-				body->vehicle.wheels.push_back(this);
+				body->vr_wheels.push_back(this);
 			}
 		} break;
 		case NOTIFICATION_UNPARENTED: {
 			if (body) {
-				body->vehicle.wheels.erase(this);
+				body->vr_wheels.erase(this);
 				body = nullptr;
 			}
 		} break;
@@ -67310,16 +67082,16 @@ PhysicsBody3D::PhysicsBody3D(BodyMode p_mode) :
 	set_notify_transform(true);
 	if (mode == MODE_VEHICLE) {
 		mass = 40.0f;
-		vehicle.exclude.insert(get_rid());
+		vr_exclude.insert(get_rid());
 	} else if (mode == MODE_PHYSICAL_BONE) {
-		bone_state.joint = PhysicsServer3D::joint_create();
+		pbs_joint = PhysicsServer3D::joint_create();
 	}
 	_apply_server_body_mode();
 }
 
 PhysicsBody3D::~PhysicsBody3D() {
-	if (bone_state.joint.is_valid() && PhysicsServer3D::is_initialized()) {
-		PhysicsServer3D::free_rid(bone_state.joint);
+	if (pbs_joint.is_valid() && PhysicsServer3D::is_initialized()) {
+		PhysicsServer3D::free_rid(pbs_joint);
 	}
 	collision_state.free_rid();
 }
@@ -67330,9 +67102,9 @@ void PhysicsBody3D::set_body_mode(BodyMode p_mode) {
 	}
 	mode = p_mode;
 	if (mode == MODE_VEHICLE) {
-		vehicle.exclude.insert(get_rid());
-	} else if (mode == MODE_PHYSICAL_BONE && !bone_state.joint.is_valid()) {
-		bone_state.joint = PhysicsServer3D::joint_create();
+		vr_exclude.insert(get_rid());
+	} else if (mode == MODE_PHYSICAL_BONE && !pbs_joint.is_valid()) {
+		pbs_joint = PhysicsServer3D::joint_create();
 	}
 	_apply_server_body_mode();
 	update_configuration_warnings();
@@ -67350,7 +67122,7 @@ void PhysicsBody3D::_apply_server_body_mode() {
 		case MODE_RIGID:
 		case MODE_VEHICLE:
 		case MODE_PHYSICAL_BONE: {
-			if (mode == MODE_PHYSICAL_BONE && !bone_state.internal_simulate_physics) {
+			if (mode == MODE_PHYSICAL_BONE && !pbs_internal_simulate_physics) {
 				collision_state.set_body_mode(this, PS3DE::BODY_MODE_STATIC);
 				break;
 			}
@@ -67401,8 +67173,8 @@ void PhysicsBody3D::_notification(int p_what) {
 				real_t f = Engine::get_physics_interpolation_fraction();
 				Transform3D xform;
 				Transform3D inv_vehicle_xform = get_global_transform_interpolated().affine_inverse();
-				for (int i = 0; i < vehicle.wheels.size(); i++) {
-					VehicleWheel3D &w = *vehicle.wheels[i];
+				for (int i = 0; i < vr_wheels.size(); i++) {
+					VehicleWheel3D &w = *vr_wheels[i];
 					w.fti_update_world_xform(xform, f);
 					w.set_transform(inv_vehicle_xform * xform);
 				}
@@ -67411,8 +67183,8 @@ void PhysicsBody3D::_notification(int p_what) {
 		case NOTIFICATION_RESET_PHYSICS_INTERPOLATION: {
 			if (mode == MODE_VEHICLE) {
 				_update_vehicle_process_mode();
-				for (int i = 0; i < vehicle.wheels.size(); i++) {
-					vehicle.wheels[i]->fti_reset_queued = true;
+				for (int i = 0; i < vr_wheels.size(); i++) {
+					vr_wheels[i]->fti_reset_queued = true;
 				}
 			}
 		} break;
@@ -67428,8 +67200,8 @@ void PhysicsBody3D::_physics_interpolated_changed() {
 
 void PhysicsBody3D::fti_pump_xform() {
 	if (mode == MODE_VEHICLE) {
-		for (int i = 0; i < vehicle.wheels.size(); i++) {
-			vehicle.wheels[i]->fti_pump();
+		for (int i = 0; i < vr_wheels.size(); i++) {
+			vr_wheels[i]->fti_pump();
 		}
 	}
 	Node3D::fti_pump_xform();
@@ -67479,7 +67251,7 @@ bool PhysicsBody3D::move_and_collide(const PS3DT::MotionParameters &p_parameters
 
 		if (colliding) {
 			precision += motion_length * (r_result.collision_unsafe_fraction - r_result.collision_safe_fraction);
-			if (r_result.collisions[0].depth > p_parameters.margin + precision) {
+			if (r_result.collisions[0].first.second > p_parameters.margin + precision) {
 				p_cancel_sliding = false;
 			}
 		}
@@ -67514,16 +67286,11 @@ bool PhysicsBody3D::move_and_collide(const PS3DT::MotionParameters &p_parameters
 	return colliding;
 }
 
-bool PhysicsBody3D::test_move(const Transform3D &p_from, const Vector3 &p_motion, const Ref<KinematicCollision3D> &r_collision, real_t p_margin, bool p_recovery_as_collision, int p_max_collisions) {
+bool PhysicsBody3D::test_move(const Transform3D &p_from, const Vector3 &p_motion, PS3DT::MotionResult *r_result, real_t p_margin, bool p_recovery_as_collision, int p_max_collisions) {
 	ERR_FAIL_COND_V(!is_inside_tree(), false);
 
-	PS3DT::MotionResult *r = nullptr;
 	PS3DT::MotionResult temp_result;
-	if (r_collision.is_valid()) {
-		r = &r_collision->result;
-	} else {
-		r = &temp_result;
-	}
+	PS3DT::MotionResult *r = r_result ? r_result : &temp_result;
 
 	PS3DT::MotionParameters parameters(p_from, p_motion, p_margin);
 	parameters.recovery_as_collision = p_recovery_as_collision;
@@ -67619,7 +67386,7 @@ real_t PhysicsBody3D::get_inverse_mass() const {
 
 Vector3 PhysicsBody3D::get_linear_velocity() const {
 	if (mode == MODE_CHARACTER) {
-		return character.real_velocity;
+		return cm_real_velocity;
 	}
 	if (mode == MODE_STATIC) {
 		return constant_linear_velocity;
@@ -67713,44 +67480,44 @@ Vector3 PhysicsBody3D::get_constant_torque() const {
 
 void PhysicsBody3D::_set_collision_direction(const PS3DT::MotionResult &p_result, uint8_t &r_state, uint8_t p_apply_state) {
 	r_state = 0;
-	if (character.motion_mode == MOTION_MODE_GROUNDED && character.up_direction != Vector3()) {
+	if (cm_motion_mode == MOTION_MODE_GROUNDED && cm_up_direction != Vector3()) {
 		for (int i = p_result.collision_count - 1; i >= 0; i--) {
-			const PS3DT::MotionCollision &col = p_result.collisions[i];
-			real_t floor_angle = Math::acos(col.normal.dot(character.up_direction));
-			if (floor_angle <= character.floor_max_angle + 0.01f) {
-				r_state |= CharacterMover3D::FLOOR_BIT;
-				if (p_apply_state & CharacterMover3D::FLOOR_BIT) {
-					character.floor_normal = col.normal;
+			const Vector3 &col_normal = p_result.collisions[i].first.first[1];
+			real_t floor_angle = Math::acos(col_normal.dot(cm_up_direction));
+			if (floor_angle <= cm_floor_max_angle + 0.01f) {
+				r_state |= CM_FLOOR_BIT;
+				if (p_apply_state & CM_FLOOR_BIT) {
+					cm_floor_normal = col_normal;
 				}
-			} else if (floor_angle >= (Math::PI - character.floor_max_angle - 0.01f)) {
-				r_state |= CharacterMover3D::CEILING_BIT;
-				if (p_apply_state & CharacterMover3D::CEILING_BIT) {
-					character.ceiling_normal = col.normal;
+			} else if (floor_angle >= (Math::PI - cm_floor_max_angle - 0.01f)) {
+				r_state |= CM_CEILING_BIT;
+				if (p_apply_state & CM_CEILING_BIT) {
+					cm_ceiling_normal = col_normal;
 				}
 			} else {
-				r_state |= CharacterMover3D::WALL_BIT;
-				if (p_apply_state & CharacterMover3D::WALL_BIT) {
-					character.wall_normal = col.normal;
+				r_state |= CM_WALL_BIT;
+				if (p_apply_state & CM_WALL_BIT) {
+					cm_wall_normal = col_normal;
 				}
 			}
 		}
 	} else {
 		if (p_result.collision_count > 0) {
-			r_state |= CharacterMover3D::WALL_BIT;
-			if (p_apply_state & CharacterMover3D::WALL_BIT) {
-				character.wall_normal = p_result.collisions[0].normal;
+			r_state |= CM_WALL_BIT;
+			if (p_apply_state & CM_WALL_BIT) {
+				cm_wall_normal = p_result.collisions[0].first.first[1];
 			}
 		}
 	}
 }
 
 void PhysicsBody3D::apply_floor_snap() {
-	if (character.flags & CharacterMover3D::FLOOR_BIT) {
+	if (cm_flags & CM_FLOOR_BIT) {
 		return;
 	}
 
-	real_t length = MAX(character.floor_snap_length, character.margin);
-	PS3DT::MotionParameters parameters(get_global_transform(), -character.up_direction * length, character.margin);
+	real_t length = MAX(cm_floor_snap_length, cm_margin);
+	PS3DT::MotionParameters parameters(get_global_transform(), -cm_up_direction * length, cm_margin);
 	parameters.max_collisions = 4;
 	parameters.recovery_as_collision = true;
 	parameters.collide_separation_ray = true;
@@ -67758,11 +67525,11 @@ void PhysicsBody3D::apply_floor_snap() {
 	PS3DT::MotionResult result;
 	if (move_and_collide(parameters, result, true, false)) {
 		uint8_t result_state = 0;
-		_set_collision_direction(result, result_state, CharacterMover3D::FLOOR_BIT);
+		_set_collision_direction(result, result_state, CM_FLOOR_BIT);
 
-		if (result_state & CharacterMover3D::FLOOR_BIT) {
-			if (result.travel.length() > character.margin) {
-				result.travel = character.up_direction * character.up_direction.dot(result.travel);
+		if (result_state & CM_FLOOR_BIT) {
+			if (result.travel.length() > cm_margin) {
+				result.travel = cm_up_direction * cm_up_direction.dot(result.travel);
 			} else {
 				result.travel = Vector3();
 			}
@@ -67773,19 +67540,19 @@ void PhysicsBody3D::apply_floor_snap() {
 }
 
 void PhysicsBody3D::_snap_on_floor(bool p_was_on_floor, bool p_vel_dir_facing_up) {
-	if ((character.flags & CharacterMover3D::FLOOR_BIT) || !p_was_on_floor || p_vel_dir_facing_up) {
+	if ((cm_flags & CM_FLOOR_BIT) || !p_was_on_floor || p_vel_dir_facing_up) {
 		return;
 	}
 	apply_floor_snap();
 }
 
 bool PhysicsBody3D::_on_floor_if_snapped(bool p_was_on_floor, bool p_vel_dir_facing_up) {
-	if (character.up_direction == Vector3() || (character.flags & CharacterMover3D::FLOOR_BIT) || !p_was_on_floor || p_vel_dir_facing_up) {
+	if (cm_up_direction == Vector3() || (cm_flags & CM_FLOOR_BIT) || !p_was_on_floor || p_vel_dir_facing_up) {
 		return false;
 	}
 
-	real_t length = MAX(character.floor_snap_length, character.margin);
-	PS3DT::MotionParameters parameters(get_global_transform(), -character.up_direction * length, character.margin);
+	real_t length = MAX(cm_floor_snap_length, cm_margin);
+	PS3DT::MotionParameters parameters(get_global_transform(), -cm_up_direction * length, cm_margin);
 	parameters.max_collisions = 4;
 	parameters.recovery_as_collision = true;
 	parameters.collide_separation_ray = true;
@@ -67794,7 +67561,7 @@ bool PhysicsBody3D::_on_floor_if_snapped(bool p_was_on_floor, bool p_vel_dir_fac
 	if (move_and_collide(parameters, result, true, false)) {
 		uint8_t result_state = 0;
 		_set_collision_direction(result, result_state, 0);
-		return (result_state & CharacterMover3D::FLOOR_BIT) != 0;
+		return (result_state & CM_FLOOR_BIT) != 0;
 	}
 	return false;
 }
@@ -67806,72 +67573,72 @@ bool PhysicsBody3D::move_and_slide() {
 	}
 
 	Transform3D gt = get_global_transform();
-	character.previous_position = gt.origin;
+	cm_previous_position = gt.origin;
 
-	bool was_on_floor = (character.flags & CharacterMover3D::FLOOR_BIT) != 0;
-	character.flags = 0;
-	character.motion_results.clear();
-	character.last_motion = Vector3();
+	bool was_on_floor = (cm_flags & CM_FLOOR_BIT) != 0;
+	cm_flags = 0;
+	cm_motion_results.clear();
+	cm_last_motion = Vector3();
 
-	Vector3 motion = character.velocity * delta;
-	for (int iteration = 0; iteration < character.max_slides; ++iteration) {
-		PS3DT::MotionParameters parameters(get_global_transform(), motion, character.margin);
+	Vector3 motion = cm_velocity * delta;
+	for (int iteration = 0; iteration < cm_max_slides; ++iteration) {
+		PS3DT::MotionParameters parameters(get_global_transform(), motion, cm_margin);
 		parameters.max_collisions = 6;
 		parameters.recovery_as_collision = true;
 
 		PS3DT::MotionResult result;
 		bool collided = move_and_collide(parameters, result, false, false);
-		character.last_motion = result.travel;
+		cm_last_motion = result.travel;
 
 		if (collided) {
-			character.motion_results.push_back(result);
+			cm_motion_results.push_back(result);
 			uint8_t step_flags = 0;
 			_set_collision_direction(result, step_flags);
-			character.flags |= step_flags;
+			cm_flags |= step_flags;
 
 			if (result.remainder.is_zero_approx()) {
 				break;
 			}
-			const Vector3 &hit_normal = result.collisions[0].normal;
+			const Vector3 &hit_normal = result.collisions[0].first.first[1];
 			motion = result.remainder.slide(hit_normal);
-			character.velocity = character.velocity.slide(hit_normal);
+			cm_velocity = cm_velocity.slide(hit_normal);
 		} else {
 			break;
 		}
 	}
 
-	if (character.motion_mode == MOTION_MODE_GROUNDED) {
-		bool vel_dir_facing_up = character.velocity.dot(character.up_direction) > 0;
+	if (cm_motion_mode == MOTION_MODE_GROUNDED) {
+		bool vel_dir_facing_up = cm_velocity.dot(cm_up_direction) > 0;
 		_snap_on_floor(was_on_floor, vel_dir_facing_up);
 	}
 
-	character.real_velocity = (get_global_transform().origin - character.previous_position) / delta;
-	return !character.motion_results.is_empty();
+	cm_real_velocity = (get_global_transform().origin - cm_previous_position) / delta;
+	return !cm_motion_results.is_empty();
 }
 
 void PhysicsBody3D::set_up_direction(const Vector3 &p_up_direction) {
 	ERR_FAIL_COND_MSG(p_up_direction == Vector3(), "up_direction can't be equal to Vector3.ZERO, consider using Floating motion mode instead.");
-	character.up_direction = p_up_direction.normalized();
+	cm_up_direction = p_up_direction.normalized();
 }
 
 real_t PhysicsBody3D::get_floor_angle(const Vector3 &p_up_direction) const {
 	ERR_FAIL_COND_V(p_up_direction == Vector3(), 0.0f);
-	return Math::acos(character.floor_normal.dot(p_up_direction));
+	return Math::acos(cm_floor_normal.dot(p_up_direction));
 }
 
 PS3DT::MotionResult PhysicsBody3D::get_slide_collision(int p_bounce) const {
-	ERR_FAIL_INDEX_V(p_bounce, character.motion_results.size(), PS3DT::MotionResult());
-	return character.motion_results[p_bounce];
+	ERR_FAIL_INDEX_V(p_bounce, cm_motion_results.size(), PS3DT::MotionResult());
+	return cm_motion_results[p_bounce];
 }
 
 void PhysicsBody3D::set_max_slides(int p_max_slides) {
 	ERR_FAIL_COND(p_max_slides < 1);
-	character.max_slides = p_max_slides;
+	cm_max_slides = p_max_slides;
 }
 
 void PhysicsBody3D::set_floor_snap_length(real_t p_floor_snap_length) {
 	ERR_FAIL_COND(p_floor_snap_length < 0);
-	character.floor_snap_length = p_floor_snap_length;
+	cm_floor_snap_length = p_floor_snap_length;
 }
 
 // VehicleRig3D
@@ -67886,7 +67653,7 @@ void PhysicsBody3D::_update_wheel_transform(VehicleWheel3D &wheel, PhysicsDirect
 }
 
 void PhysicsBody3D::_update_wheel(int p_idx, PhysicsDirectBodyState3D *s) {
-	VehicleWheel3D &wheel = *vehicle.wheels[p_idx];
+	VehicleWheel3D &wheel = *vr_wheels[p_idx];
 	_update_wheel_transform(wheel, s);
 
 	Vector3 up = -wheel.rc_wheelDirectionWS;
@@ -67914,8 +67681,8 @@ void PhysicsBody3D::_update_wheel(int p_idx, PhysicsDirectBodyState3D *s) {
 }
 
 void PhysicsBody3D::_update_vehicle_suspension(PhysicsDirectBodyState3D *s) {
-	for (int w_it = 0; w_it < vehicle.wheels.size(); w_it++) {
-		VehicleWheel3D &wheel_info = *vehicle.wheels[w_it];
+	for (int w_it = 0; w_it < vr_wheels.size(); w_it++) {
+		VehicleWheel3D &wheel_info = *vr_wheels[w_it];
 		if (wheel_info.rc_isInContact) {
 			real_t length_diff = wheel_info.m_suspensionRestLength - wheel_info.rc_suspensionLength;
 			real_t force = wheel_info.m_suspensionStiffness * length_diff * wheel_info.m_clippedInvContactDotSuspension;
@@ -67973,39 +67740,39 @@ real_t PhysicsBody3D::_calc_rolling_friction(PhysicsDirectBodyState3D *s, Physic
 }
 
 void PhysicsBody3D::_update_vehicle_friction(PhysicsDirectBodyState3D *s) {
-	int numWheel = vehicle.wheels.size();
+	int numWheel = vr_wheels.size();
 	if (!numWheel) {
 		return;
 	}
 
-	vehicle.forward_ws.resize(numWheel);
-	vehicle.axle.resize(numWheel);
-	vehicle.forward_impulse.resize(numWheel);
-	vehicle.side_impulse.resize(numWheel);
+	vr_forward_ws.resize(numWheel);
+	vr_axle.resize(numWheel);
+	vr_forward_impulse.resize(numWheel);
+	vr_side_impulse.resize(numWheel);
 
 	for (int i = 0; i < numWheel; i++) {
-		vehicle.side_impulse.write[i] = 0.0f;
-		vehicle.forward_impulse.write[i] = 0.0f;
+		vr_side_impulse.write[i] = 0.0f;
+		vr_forward_impulse.write[i] = 0.0f;
 
-		VehicleWheel3D &wheelInfo = *vehicle.wheels[i];
+		VehicleWheel3D &wheelInfo = *vr_wheels[i];
 		if (wheelInfo.rc_isInContact) {
 			Basis wheelBasis0 = wheelInfo.m_worldTransform.basis;
-			vehicle.axle.write[i] = wheelBasis0.get_column(Vector3::AXIS_X);
+			vr_axle.write[i] = wheelBasis0.get_column(Vector3::AXIS_X);
 			const Vector3 &surfNormalWS = wheelInfo.rc_contactNormalWS;
-			real_t proj = vehicle.axle[i].dot(surfNormalWS);
-			vehicle.axle.write[i] = (vehicle.axle[i] - surfNormalWS * proj).normalized();
-			vehicle.forward_ws.write[i] = surfNormalWS.cross(vehicle.axle[i]).normalized();
+			real_t proj = vr_axle[i].dot(surfNormalWS);
+			vr_axle.write[i] = (vr_axle[i] - surfNormalWS * proj).normalized();
+			vr_forward_ws.write[i] = surfNormalWS.cross(vr_axle[i]).normalized();
 
 			_resolve_single_bilateral(s, wheelInfo.rc_contactPointWS,
 					wheelInfo.rc_groundObject,
-					wheelInfo.rc_contactPointWS, vehicle.axle[i], vehicle.side_impulse.write[i],
+					wheelInfo.rc_contactPointWS, vr_axle[i], vr_side_impulse.write[i],
 					wheelInfo.m_rollInfluence);
 		}
 	}
 
 	bool sliding = false;
 	for (int wheel = 0; wheel < numWheel; wheel++) {
-		VehicleWheel3D &wheelInfo = *vehicle.wheels[wheel];
+		VehicleWheel3D &wheelInfo = *vr_wheels[wheel];
 		real_t rollingFriction = 0.0f;
 		if (wheelInfo.rc_isInContact) {
 			if (wheelInfo.m_engineForce != 0.0f) {
@@ -68013,20 +67780,20 @@ void PhysicsBody3D::_update_vehicle_friction(PhysicsDirectBodyState3D *s) {
 			} else {
 				real_t maxImpulse = wheelInfo.m_brake ? wheelInfo.m_brake : 0.0f;
 				rollingFriction = _calc_rolling_friction(s, wheelInfo.rc_groundObject,
-						wheelInfo.rc_contactPointWS, vehicle.forward_ws[wheel], maxImpulse);
+						wheelInfo.rc_contactPointWS, vr_forward_ws[wheel], maxImpulse);
 			}
 		}
 
-		vehicle.forward_impulse.write[wheel] = 0.0f;
+		vr_forward_impulse.write[wheel] = 0.0f;
 		wheelInfo.m_skidInfo = 1.0f;
 
 		if (wheelInfo.rc_isInContact) {
 			real_t maximp = wheelInfo.m_wheelsSuspensionForce * s->get_step() * wheelInfo.m_frictionSlip;
 			real_t maximpSquared = maximp * maximp;
-			vehicle.forward_impulse.write[wheel] = rollingFriction;
+			vr_forward_impulse.write[wheel] = rollingFriction;
 
-			real_t x = vehicle.forward_impulse[wheel] * 0.5f;
-			real_t y = vehicle.side_impulse[wheel];
+			real_t x = vr_forward_impulse[wheel] * 0.5f;
+			real_t y = vr_side_impulse[wheel];
 			real_t impulseSquared = x * x + y * y;
 			if (impulseSquared > maximpSquared) {
 				sliding = true;
@@ -68037,21 +67804,21 @@ void PhysicsBody3D::_update_vehicle_friction(PhysicsDirectBodyState3D *s) {
 
 	if (sliding) {
 		for (int wheel = 0; wheel < numWheel; wheel++) {
-			if (vehicle.side_impulse[wheel] != 0.0f && vehicle.wheels[wheel]->m_skidInfo < 1.0f) {
-				vehicle.forward_impulse.write[wheel] *= vehicle.wheels[wheel]->m_skidInfo;
-				vehicle.side_impulse.write[wheel] *= vehicle.wheels[wheel]->m_skidInfo;
+			if (vr_side_impulse[wheel] != 0.0f && vr_wheels[wheel]->m_skidInfo < 1.0f) {
+				vr_forward_impulse.write[wheel] *= vr_wheels[wheel]->m_skidInfo;
+				vr_side_impulse.write[wheel] *= vr_wheels[wheel]->m_skidInfo;
 			}
 		}
 	}
 
 	for (int wheel = 0; wheel < numWheel; wheel++) {
-		VehicleWheel3D &wheelInfo = *vehicle.wheels[wheel];
+		VehicleWheel3D &wheelInfo = *vr_wheels[wheel];
 		Vector3 rel_pos = wheelInfo.rc_contactPointWS - s->get_transform().origin;
-		if (vehicle.forward_impulse[wheel] != 0.0f) {
-			s->apply_impulse(vehicle.forward_ws[wheel] * vehicle.forward_impulse[wheel], rel_pos);
+		if (vr_forward_impulse[wheel] != 0.0f) {
+			s->apply_impulse(vr_forward_ws[wheel] * vr_forward_impulse[wheel], rel_pos);
 		}
-		if (vehicle.side_impulse[wheel] != 0.0f) {
-			Vector3 sideImp = vehicle.axle[wheel] * vehicle.side_impulse[wheel];
+		if (vr_side_impulse[wheel] != 0.0f) {
+			Vector3 sideImp = vr_axle[wheel] * vr_side_impulse[wheel];
 			Vector3 vChassisWorldUp = s->get_transform().basis.transposed()[1];
 			rel_pos -= vChassisWorldUp * (vChassisWorldUp.dot(rel_pos) * (1.0f - wheelInfo.m_rollInfluence));
 			s->apply_impulse(sideImp, rel_pos);
@@ -68060,7 +67827,7 @@ void PhysicsBody3D::_update_vehicle_friction(PhysicsDirectBodyState3D *s) {
 }
 
 real_t PhysicsBody3D::_vehicle_ray_cast(int p_idx, PhysicsDirectBodyState3D *s) {
-	VehicleWheel3D &wheel = *vehicle.wheels[p_idx];
+	VehicleWheel3D &wheel = *vr_wheels[p_idx];
 	_update_wheel_transform(wheel, s);
 
 	real_t raylen = wheel.m_suspensionRestLength + wheel.m_wheelRadius;
@@ -68073,7 +67840,7 @@ real_t PhysicsBody3D::_vehicle_ray_cast(int p_idx, PhysicsDirectBodyState3D *s) 
 		PS3DT::RayParameters ray_params;
 		ray_params.from = source;
 		ray_params.to = source + rayvector;
-		ray_params.exclude = vehicle.exclude;
+		ray_params.exclude = vr_exclude;
 		ray_params.collision_mask = collision_state.collision_mask;
 
 		PS3DT::RayResult rr;
@@ -68104,21 +67871,21 @@ void PhysicsBody3D::_step_vehicle(PhysicsDirectBodyState3D *p_state) {
 	real_t step = p_state->get_step();
 	bool use_fti = is_physics_interpolated_and_enabled();
 
-	for (int i = 0; i < vehicle.wheels.size(); i++) {
+	for (int i = 0; i < vr_wheels.size(); i++) {
 		_update_wheel(i, p_state);
 	}
 
-	for (int i = 0; i < vehicle.wheels.size(); i++) {
+	for (int i = 0; i < vr_wheels.size(); i++) {
 		_vehicle_ray_cast(i, p_state);
 		if (!use_fti) {
-			vehicle.wheels[i]->set_transform(p_state->get_transform().inverse() * vehicle.wheels[i]->m_worldTransform);
+			vr_wheels[i]->set_transform(p_state->get_transform().inverse() * vr_wheels[i]->m_worldTransform);
 		}
 	}
 
 	_update_vehicle_suspension(p_state);
 
-	for (int i = 0; i < vehicle.wheels.size(); i++) {
-		VehicleWheel3D &wheel = *vehicle.wheels[i];
+	for (int i = 0; i < vr_wheels.size(); i++) {
+		VehicleWheel3D &wheel = *vr_wheels[i];
 		real_t suspensionForce = MIN(wheel.m_wheelsSuspensionForce, wheel.m_maxSuspensionForce);
 		Vector3 impulse = wheel.rc_contactNormalWS * suspensionForce * step;
 		Vector3 relative_position = wheel.rc_contactPointWS - p_state->get_transform().origin;
@@ -68127,8 +67894,8 @@ void PhysicsBody3D::_step_vehicle(PhysicsDirectBodyState3D *p_state) {
 
 	_update_vehicle_friction(p_state);
 
-	for (int i = 0; i < vehicle.wheels.size(); i++) {
-		VehicleWheel3D &wheel = *vehicle.wheels[i];
+	for (int i = 0; i < vr_wheels.size(); i++) {
+		VehicleWheel3D &wheel = *vr_wheels[i];
 		Vector3 relpos = wheel.rc_hardPointWS - p_state->get_transform().origin;
 		Vector3 vel = p_state->get_linear_velocity() + p_state->get_angular_velocity().cross(relpos);
 
@@ -68155,26 +67922,26 @@ void PhysicsBody3D::_step_vehicle(PhysicsDirectBodyState3D *p_state) {
 }
 
 void PhysicsBody3D::set_engine_force(real_t p_engine_force) {
-	vehicle.engine_force = p_engine_force;
-	for (int i = 0; i < vehicle.wheels.size(); i++) {
-		if (vehicle.wheels[i]->engine_traction) {
-			vehicle.wheels[i]->m_engineForce = p_engine_force;
+	vr_engine_force = p_engine_force;
+	for (int i = 0; i < vr_wheels.size(); i++) {
+		if (vr_wheels[i]->engine_traction) {
+			vr_wheels[i]->m_engineForce = p_engine_force;
 		}
 	}
 }
 
 void PhysicsBody3D::set_brake(real_t p_brake) {
-	vehicle.brake = p_brake;
-	for (int i = 0; i < vehicle.wheels.size(); i++) {
-		vehicle.wheels[i]->m_brake = p_brake;
+	vr_brake = p_brake;
+	for (int i = 0; i < vr_wheels.size(); i++) {
+		vr_wheels[i]->m_brake = p_brake;
 	}
 }
 
 void PhysicsBody3D::set_steering(real_t p_steering) {
-	vehicle.steering = p_steering;
-	for (int i = 0; i < vehicle.wheels.size(); i++) {
-		if (vehicle.wheels[i]->steers) {
-			vehicle.wheels[i]->m_steering = p_steering;
+	vr_steering = p_steering;
+	for (int i = 0; i < vr_wheels.size(); i++) {
+		if (vr_wheels[i]->steers) {
+			vr_wheels[i]->m_steering = p_steering;
 		}
 	}
 }
@@ -68186,23 +67953,23 @@ PhysicalBoneSimulator3D *PhysicsBody3D::get_simulator() const {
 }
 
 void PhysicsBody3D::set_body_offset(const Transform3D &p_offset) {
-	bone_state.body_offset = p_offset;
-	bone_state.body_offset_inverse = p_offset.affine_inverse();
+	pbs_body_offset = p_offset;
+	pbs_body_offset_inverse = p_offset.affine_inverse();
 	if (get_simulator()) {
-		bone_state.joint_offset.origin = bone_state.body_offset_inverse.origin;
+		pbs_joint_offset.origin = pbs_body_offset_inverse.origin;
 	}
 }
 
 void PhysicsBody3D::set_simulate_physics(bool p_simulate) {
-	if (bone_state.simulate_physics == p_simulate) {
+	if (pbs_simulate_physics == p_simulate) {
 		return;
 	}
-	bone_state.simulate_physics = p_simulate;
+	pbs_simulate_physics = p_simulate;
 	reset_physics_simulation_state();
 }
 
 void PhysicsBody3D::reset_physics_simulation_state() {
-	if (bone_state.simulate_physics) {
+	if (pbs_simulate_physics) {
 		_start_bone_physics_simulation();
 	} else {
 		_stop_bone_physics_simulation();
@@ -68210,32 +67977,32 @@ void PhysicsBody3D::reset_physics_simulation_state() {
 }
 
 void PhysicsBody3D::_start_bone_physics_simulation() {
-	if (bone_state.internal_simulate_physics) {
+	if (pbs_internal_simulate_physics) {
 		return;
 	}
-	bone_state.internal_simulate_physics = true;
+	pbs_internal_simulate_physics = true;
 	_apply_server_body_mode();
 }
 
 void PhysicsBody3D::_stop_bone_physics_simulation() {
-	if (!bone_state.internal_simulate_physics) {
+	if (!pbs_internal_simulate_physics) {
 		return;
 	}
-	bone_state.internal_simulate_physics = false;
+	pbs_internal_simulate_physics = false;
 	_apply_server_body_mode();
 }
 
 #ifdef TOOLS_ENABLED
 Transform3D PhysicsBody3D::get_global_gizmo_transform() const {
-	if (mode == MODE_PHYSICAL_BONE && bone_state.gizmo_move_joint) {
-		return get_global_transform() * bone_state.joint_offset;
+	if (mode == MODE_PHYSICAL_BONE && pbs_gizmo_move_joint) {
+		return get_global_transform() * pbs_joint_offset;
 	}
 	return Node3D::get_global_gizmo_transform();
 }
 
 Transform3D PhysicsBody3D::get_local_gizmo_transform() const {
-	if (mode == MODE_PHYSICAL_BONE && bone_state.gizmo_move_joint) {
-		return get_transform() * bone_state.joint_offset;
+	if (mode == MODE_PHYSICAL_BONE && pbs_gizmo_move_joint) {
+		return get_transform() * pbs_joint_offset;
 	}
 	return Node3D::get_local_gizmo_transform();
 }
@@ -68263,51 +68030,6 @@ PackedStringArray PhysicsBody3D::get_configuration_warnings() const {
 }
 
 #include "servers/display/display_server.h"
-
-Vector3 KinematicCollision3D::get_travel() const { return result.travel; }
-
-Vector3 KinematicCollision3D::get_remainder() const { return result.remainder; }
-
-int KinematicCollision3D::get_collision_count() const { return result.collision_count; }
-
-real_t KinematicCollision3D::get_depth() const { return result.collision_depth; }
-
-Vector3 KinematicCollision3D::get_position(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, Vector3());
-	return result.collisions[p_collision_index].position;
-}
-
-Vector3 KinematicCollision3D::get_normal(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, Vector3());
-	return result.collisions[p_collision_index].normal;
-}
-
-real_t KinematicCollision3D::get_angle(int p_collision_index, const Vector3& p_up_direction) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, 0.0);
-	ERR_FAIL_COND_V(p_up_direction == Vector3(), 0);
-	return result.collisions[p_collision_index].get_angle(p_up_direction);
-}
-
-RID KinematicCollision3D::get_collider_rid(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, RID());
-	return result.collisions[p_collision_index].collider;
-}
-
-int KinematicCollision3D::get_collider_shape_index(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, 0);
-	return result.collisions[p_collision_index].collider_shape;
-}
-
-Vector3 KinematicCollision3D::get_collider_velocity(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, Vector3());
-	return result.collisions[p_collision_index].collider_velocity;
-}
 
 #include "servers/display/display_server.h"
 

@@ -12391,11 +12391,7 @@ class JoltContactListener3D final : public JPH::ContactListener, public JPH::Sof
 
 	typedef LocalVector<Contact> Contacts;
 
-	struct Manifold {
-		Contacts contacts1;
-		Contacts contacts2;
-		float depth = 0.0f;
-	};
+	using Manifold = Pair<Pair<Contacts, Contacts>, float>;
 
 	HashMap<JPH::SubShapeIDPair, Manifold, ShapePairHasher> manifolds_by_shape_pair;
 	HashSet<JPH::SubShapeIDPair, ShapePairHasher> area_overlaps;
@@ -12869,17 +12865,6 @@ RID JoltPhysicsServer3D::shape_create(PS3DE::ShapeType p_shape)
 	default:
 		return RID();
 	}
-}
-
-bool JoltPhysicsServer3D::_body_test_motion(RID p_body, PhysicsTestMotionParameters3D* rp_parameters,
-	const Ref<PhysicsTestMotionResult3D>& p_result)
-{
-	PS3DT::MotionResult* result_ptr = nullptr;
-	if (p_result.is_valid()) {
-		result_ptr = p_result->get_result_ptr();
-	}
-
-	return body_test_motion(p_body, rp_parameters->get_parameters(), result_ptr);
 }
 
 RID JoltPhysicsServer3D::world_boundary_shape_create()
@@ -19995,15 +19980,15 @@ bool JoltContactListener3D::_try_add_contacts(const JPH::Body &p_jolt_body1, con
 		return manifolds_by_shape_pair[shape_pair];
 	}();
 
-	if (unlikely(!manifold.contacts1.is_empty())) {
+	if (unlikely(!manifold.first.first.is_empty())) {
 		return false;
 	}
 
 	const JPH::uint contact_count = p_manifold.mRelativeContactPointsOn1.size();
 
-	manifold.contacts1.reserve((uint32_t)contact_count);
-	manifold.contacts2.reserve((uint32_t)contact_count);
-	manifold.depth = p_manifold.mPenetrationDepth;
+	manifold.first.first.reserve((uint32_t)contact_count);
+	manifold.first.second.reserve((uint32_t)contact_count);
+	manifold.second = p_manifold.mPenetrationDepth;
 
 	JPH::CollisionEstimationResult collision;
 	const JPH::Vec3 friction_impulse1 = contact_count > 0 ? (collision.mTangent1 * collision.mFrictionImpulse1) / contact_count : JPH::Vec3::sZero();
@@ -20029,7 +20014,7 @@ bool JoltContactListener3D::_try_add_contacts(const JPH::Body &p_jolt_body1, con
 		contact1.velocity_self = to_godot(velocity1);
 		contact1.velocity_other = to_godot(velocity2);
 		contact1.impulse = to_godot(-combined_impulse);
-		manifold.contacts1.push_back(contact1);
+		manifold.first.first.push_back(contact1);
 
 		Contact contact2;
 		contact2.point_self = to_godot(world_point2);
@@ -20038,7 +20023,7 @@ bool JoltContactListener3D::_try_add_contacts(const JPH::Body &p_jolt_body1, con
 		contact2.velocity_self = to_godot(velocity2);
 		contact2.velocity_other = to_godot(velocity1);
 		contact2.impulse = to_godot(combined_impulse);
-		manifold.contacts2.push_back(contact2);
+		manifold.first.second.push_back(contact2);
 	}
 
 	return true;
@@ -20259,16 +20244,16 @@ void JoltContactListener3D::_flush_contacts() {
 		const int shape_index1 = body1->find_shape_index(shape_pair.GetSubShapeID1());
 		const int shape_index2 = body2->find_shape_index(shape_pair.GetSubShapeID2());
 
-		for (const Contact &contact : manifold.contacts1) {
-			body1->add_contact(body2, manifold.depth, shape_index1, shape_index2, contact.normal, contact.point_self, contact.point_other, contact.velocity_self, contact.velocity_other, contact.impulse);
+		for (const Contact &contact : manifold.first.first) {
+			body1->add_contact(body2, manifold.second, shape_index1, shape_index2, contact.normal, contact.point_self, contact.point_other, contact.velocity_self, contact.velocity_other, contact.impulse);
 		}
 
-		for (const Contact &contact : manifold.contacts2) {
-			body2->add_contact(body1, manifold.depth, shape_index2, shape_index1, contact.normal, contact.point_self, contact.point_other, contact.velocity_self, contact.velocity_other, contact.impulse);
+		for (const Contact &contact : manifold.first.second) {
+			body2->add_contact(body1, manifold.second, shape_index2, shape_index1, contact.normal, contact.point_self, contact.point_other, contact.velocity_self, contact.velocity_other, contact.impulse);
 		}
 
-		manifold.contacts1.clear();
-		manifold.contacts2.clear();
+		manifold.first.first.clear();
+		manifold.first.second.clear();
 	}
 }
 
@@ -23048,18 +23033,6 @@ void GodotPhysicsServer2D::body_set_pickable(RID p_body, bool p_pickable)
 	GodotBody2D* body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL(body);
 	body->set_pickable(p_pickable);
-}
-
-bool GodotPhysicsServer2D::_body_test_motion(RID p_body,
-	PhysicsTestMotionParameters2D* rp_parameters,
-	const Ref<PhysicsTestMotionResult2D>& p_result)
-{
-	PS2DT::MotionResult* result_ptr = nullptr;
-	if (p_result.is_valid()) {
-		result_ptr = p_result->get_result_ptr();
-	}
-
-	return body_test_motion(p_body, rp_parameters->get_parameters(), result_ptr);
 }
 
 bool GodotPhysicsServer2D::body_test_motion(
@@ -28931,36 +28904,6 @@ public:
 		BAKE_STATE_MAX,
 	};
 
-private:
-	struct NavMeshGeneratorTask3D
-	{
-		enum TaskStatus
-		{
-			BAKING_STARTED,
-			BAKING_FINISHED,
-			BAKING_FAILED,
-			CALLBACK_DISPATCHED,
-			CALLBACK_FAILED,
-		};
-
-		Ref<NavigationMesh> navigation_mesh;
-		Ref<NavigationMeshSourceGeometryData3D> source_geometry_data;
-		NavMeshGeneratorTask3D::TaskStatus status =
-			NavMeshGeneratorTask3D::TaskStatus::BAKING_STARTED;
-
-		NavMeshBakeState bake_state = NavMeshBakeState::BAKE_STATE_NONE;
-	};
-
-	static void generator_thread_bake(void* p_arg);
-
-	static HashMap<Ref<NavigationMesh>, NavMeshGeneratorTask3D*> baking_navmeshes;
-
-	static void generator_parse_geometry_node(const Ref<NavigationMesh>& p_navigation_mesh,
-		Ref<NavigationMeshSourceGeometryData3D> p_source_geometry_data, Node* p_node,
-		bool p_recurse_children);
-	static void generator_parse_source_geometry_data(const Ref<NavigationMesh>& p_navigation_mesh,
-		Ref<NavigationMeshSourceGeometryData3D> p_source_geometry_data, Node* p_root_node);
-	static void generator_bake_from_source_geometry_data(NavMeshGeneratorTask3D* p_generator_task);
 
 public:
 	static void initialize();
@@ -29007,26 +28950,6 @@ Mutex NavMeshGenerator3D::generator_task_mutex;
 bool NavMeshGenerator3D::use_threads = true;
 bool NavMeshGenerator3D::baking_use_multiple_threads = true;
 bool NavMeshGenerator3D::baking_use_high_priority_threads = true;
-HashMap<Ref<NavigationMesh>, NavMeshGenerator3D::NavMeshGeneratorTask3D*>
-	NavMeshGenerator3D::baking_navmeshes;
-
-static const char*
-	_navmesh_bake_state_msgs[(size_t)NavMeshGenerator3D::NavMeshBakeState::BAKE_STATE_MAX] = {
-		"",
-		"Setting up configuration...",
-		"Calculating grid size...",
-		"Creating heightfield...",
-		"Marking walkable triangles...",
-		"Constructing compact heightfield...",
-		"Eroding walkable area...",
-		"Sample partitioning...",
-		"Creating contours...",
-		"Creating polymesh...",
-		"Converting to native navigation mesh...",
-		"Baking cleanup...",
-		"Baking finished.",
-};
-
 void NavMeshGenerator3D::initialize()
 {
 	_initialized = true;
@@ -29045,358 +28968,12 @@ void NavMeshGenerator3D::finish() { cleanup(); }
 
 bool NavMeshGenerator3D::is_baking(Ref<NavigationMesh> p_navigation_mesh)
 {
-	MutexLock baking_navmesh_lock(baking_navmesh_mutex);
-	return baking_navmeshes.has(p_navigation_mesh);
+	return false;
 }
 
 String NavMeshGenerator3D::get_baking_state_msg(Ref<NavigationMesh> p_navigation_mesh)
 {
-	String bake_state_msg;
-	MutexLock baking_navmesh_lock(baking_navmesh_mutex);
-	if (baking_navmeshes.has(p_navigation_mesh)) {
-		bake_state_msg = _navmesh_bake_state_msgs[baking_navmeshes[p_navigation_mesh]->bake_state];
-	}
-	else {
-		bake_state_msg = _navmesh_bake_state_msgs[NavMeshBakeState::BAKE_STATE_NONE];
-	}
-	return bake_state_msg;
-}
-
-void NavMeshGenerator3D::generator_thread_bake(void* p_arg)
-{
-	NavMeshGeneratorTask3D* generator_task = static_cast<NavMeshGeneratorTask3D*>(p_arg);
-
-	generator_bake_from_source_geometry_data(generator_task);
-
-	generator_task->status = NavMeshGeneratorTask3D::TaskStatus::BAKING_FINISHED;
-}
-
-void NavMeshGenerator3D::generator_bake_from_source_geometry_data(
-	NavMeshGeneratorTask3D* p_generator_task)
-{
-	Ref<NavigationMesh> p_navigation_mesh = p_generator_task->navigation_mesh;
-	const Ref<NavigationMeshSourceGeometryData3D>& p_source_geometry_data =
-		p_generator_task->source_geometry_data;
-
-	if (p_navigation_mesh.is_null() || p_source_geometry_data.is_null()) {
-		return;
-	}
-
-	Vector<float> source_geometry_vertices;
-	Vector<int> source_geometry_indices;
-	Vector<NavigationMeshSourceGeometryData3D::ProjectedObstruction> projected_obstructions;
-
-	p_source_geometry_data->get_data(
-		source_geometry_vertices, source_geometry_indices, projected_obstructions);
-
-	if (source_geometry_vertices.size() < 3 || source_geometry_indices.size() < 3) {
-		return;
-	}
-
-	rcHeightfield* hf = nullptr;
-	rcCompactHeightfield* chf = nullptr;
-	rcContourSet* cset = nullptr;
-	rcPolyMesh* poly_mesh = nullptr;
-	rcPolyMeshDetail* detail_mesh = nullptr;
-	rcContext ctx;
-
-	p_generator_task->bake_state = NavMeshBakeState::BAKE_STATE_CONFIGURATION;
-
-	const float* verts = source_geometry_vertices.ptr();
-	const int nverts = source_geometry_vertices.size() / 3;
-	const int* tris = source_geometry_indices.ptr();
-	const int ntris = source_geometry_indices.size() / 3;
-
-	float bmin[3], bmax[3];
-	rcCalcBounds(verts, nverts, bmin, bmax);
-
-	rcConfig cfg;
-	memset(&cfg, 0, sizeof(cfg));
-
-	cfg.cs = p_navigation_mesh->get_cell_size();
-	cfg.ch = p_navigation_mesh->get_cell_height();
-	if (p_navigation_mesh->get_border_size() > 0.0) {
-		cfg.borderSize = (int)Math::ceil(p_navigation_mesh->get_border_size() / cfg.cs);
-	}
-	cfg.walkableSlopeAngle = p_navigation_mesh->get_agent_max_slope();
-	cfg.walkableHeight = (int)Math::ceil(p_navigation_mesh->get_agent_height() / cfg.ch);
-	cfg.walkableClimb = (int)Math::floor(p_navigation_mesh->get_agent_max_climb() / cfg.ch);
-	cfg.walkableRadius = (int)Math::ceil(p_navigation_mesh->get_agent_radius() / cfg.cs);
-	cfg.maxEdgeLen =
-		(int)(p_navigation_mesh->get_edge_max_length() / p_navigation_mesh->get_cell_size());
-	cfg.maxSimplificationError = p_navigation_mesh->get_edge_max_error();
-	cfg.minRegionArea =
-		(int)(p_navigation_mesh->get_region_min_size() * p_navigation_mesh->get_region_min_size());
-	cfg.mergeRegionArea = (int)(p_navigation_mesh->get_region_merge_size() *
-								p_navigation_mesh->get_region_merge_size());
-	cfg.maxVertsPerPoly = (int)p_navigation_mesh->get_vertices_per_polygon();
-	cfg.detailSampleDist = MAX(
-		p_navigation_mesh->get_cell_size() * p_navigation_mesh->get_detail_sample_distance(), 0.1f);
-	cfg.detailSampleMaxError =
-		p_navigation_mesh->get_cell_height() * p_navigation_mesh->get_detail_sample_max_error();
-
-	if (p_navigation_mesh->get_border_size() > 0.0 &&
-		!Math::is_zero_approx(
-			Math::fmod(p_navigation_mesh->get_border_size(), p_navigation_mesh->get_cell_size()))) {
-		WARN_PRINT("Property border_size is ceiled to cell_size voxel units and loses precision.");
-	}
-	if (!Math::is_equal_approx(
-			(float)cfg.walkableHeight * cfg.ch, p_navigation_mesh->get_agent_height())) {
-		WARN_PRINT(
-			"Property agent_height is ceiled to cell_height voxel units and loses precision.");
-	}
-	if (!Math::is_equal_approx(
-			(float)cfg.walkableClimb * cfg.ch, p_navigation_mesh->get_agent_max_climb())) {
-		WARN_PRINT(
-			"Property agent_max_climb is floored to cell_height voxel units and loses precision.");
-	}
-	if (!Math::is_equal_approx(
-			(float)cfg.walkableRadius * cfg.cs, p_navigation_mesh->get_agent_radius())) {
-		WARN_PRINT("Property agent_radius is ceiled to cell_size voxel units and loses precision.");
-	}
-	if (!Math::is_equal_approx(
-			(float)cfg.maxEdgeLen * cfg.cs, p_navigation_mesh->get_edge_max_length())) {
-		WARN_PRINT(
-			"Property edge_max_length is rounded to cell_size voxel units and loses precision.");
-	}
-	if (!Math::is_equal_approx((float)cfg.minRegionArea,
-			p_navigation_mesh->get_region_min_size() * p_navigation_mesh->get_region_min_size())) {
-		WARN_PRINT("Property region_min_size is converted to int and loses precision.");
-	}
-	if (!Math::is_equal_approx(
-			(float)cfg.mergeRegionArea, p_navigation_mesh->get_region_merge_size() *
-											p_navigation_mesh->get_region_merge_size())) {
-		WARN_PRINT("Property region_merge_size is converted to int and loses precision.");
-	}
-	if (!Math::is_equal_approx(
-			(float)cfg.maxVertsPerPoly, p_navigation_mesh->get_vertices_per_polygon())) {
-		WARN_PRINT("Property vertices_per_polygon is converted to int and loses precision.");
-	}
-	if (p_navigation_mesh->get_cell_size() * p_navigation_mesh->get_detail_sample_distance() <
-		0.1f) {
-		WARN_PRINT("Property detail_sample_distance is clamped to 0.1 world units as the resulting "
-				   "value from multiplying with cell_size is too low.");
-	}
-
-	cfg.bmin[0] = bmin[0];
-	cfg.bmin[1] = bmin[1];
-	cfg.bmin[2] = bmin[2];
-	cfg.bmax[0] = bmax[0];
-	cfg.bmax[1] = bmax[1];
-	cfg.bmax[2] = bmax[2];
-
-	AABB baking_aabb = p_navigation_mesh->get_filter_baking_aabb();
-	if (baking_aabb.has_volume()) {
-		Vector3 baking_aabb_offset = p_navigation_mesh->get_filter_baking_aabb_offset();
-		cfg.bmin[0] = baking_aabb.position[0] + baking_aabb_offset.x;
-		cfg.bmin[1] = baking_aabb.position[1] + baking_aabb_offset.y;
-		cfg.bmin[2] = baking_aabb.position[2] + baking_aabb_offset.z;
-		cfg.bmax[0] = cfg.bmin[0] + baking_aabb.size[0];
-		cfg.bmax[1] = cfg.bmin[1] + baking_aabb.size[1];
-		cfg.bmax[2] = cfg.bmin[2] + baking_aabb.size[2];
-	}
-
-	p_generator_task->bake_state = NavMeshBakeState::BAKE_STATE_CALC_GRID_SIZE;
-	rcCalcGridSize(cfg.bmin, cfg.bmax, cfg.cs, &cfg.width, &cfg.height);
-
-	if ((cfg.width * cfg.height) > 30000000) {
-		ERR_FAIL_MSG("Baking interrupted."
-					 "\nNavigationMesh baking process would likely crash the engine."
-					 "\nSource geometry is suspiciously big for the current Cell Size and Cell "
-					 "Height in the NavMesh Resource bake settings."
-					 "\nIf baking does not crash the engine or fail, the resulting NavigationMesh "
-					 "will create serious pathfinding performance issues."
-					 "\nIt is advised to increase Cell Size and/or Cell Height in the NavMesh "
-					 "Resource bake settings or reduce the size / scale of the source geometry."
-					 "\nIf you would like to try baking anyway, disable the "
-					 "'navigation/baking/use_crash_prevention_checks' project setting.");
-		return;
-	}
-
-	p_generator_task->bake_state = NavMeshBakeState::BAKE_STATE_CREATE_HEIGHTFIELD;
-	hf = rcAllocHeightfield();
-
-	ERR_FAIL_NULL(hf);
-	ERR_FAIL_COND(
-		!rcCreateHeightfield(&ctx, *hf, cfg.width, cfg.height, cfg.bmin, cfg.bmax, cfg.cs, cfg.ch));
-
-	p_generator_task->bake_state = NavMeshBakeState::BAKE_STATE_MARK_WALKABLE_TRIANGLES;
-	{
-		Vector<unsigned char> tri_areas;
-		tri_areas.resize(ntris);
-
-		ERR_FAIL_COND(tri_areas.is_empty());
-
-		memset(tri_areas.ptrw(), 0, ntris * sizeof(unsigned char));
-		rcMarkWalkableTriangles(
-			&ctx, cfg.walkableSlopeAngle, verts, nverts, tris, ntris, tri_areas.ptrw());
-
-		ERR_FAIL_COND(!rcRasterizeTriangles(
-			&ctx, verts, nverts, tris, tri_areas.ptr(), ntris, *hf, cfg.walkableClimb));
-	}
-
-	if (p_navigation_mesh->get_filter_low_hanging_obstacles()) {
-		rcFilterLowHangingWalkableObstacles(&ctx, cfg.walkableClimb, *hf);
-	}
-	if (p_navigation_mesh->get_filter_ledge_spans()) {
-		rcFilterLedgeSpans(&ctx, cfg.walkableHeight, cfg.walkableClimb, *hf);
-	}
-	if (p_navigation_mesh->get_filter_walkable_low_height_spans()) {
-		rcFilterWalkableLowHeightSpans(&ctx, cfg.walkableHeight, *hf);
-	}
-
-	p_generator_task->bake_state =
-		NavMeshBakeState::BAKE_STATE_CONSTRUCT_COMPACT_HEIGHTFIELD;
-
-	chf = rcAllocCompactHeightfield();
-
-	ERR_FAIL_NULL(chf);
-	ERR_FAIL_COND(
-		!rcBuildCompactHeightfield(&ctx, cfg.walkableHeight, cfg.walkableClimb, *hf, *chf));
-
-	rcFreeHeightField(hf);
-	hf = nullptr;
-
-	if (!projected_obstructions.is_empty()) {
-		for (const NavigationMeshSourceGeometryData3D::ProjectedObstruction& projected_obstruction :
-			projected_obstructions) {
-			if (projected_obstruction.first.second) {
-				continue;
-			}
-			if (projected_obstruction.first.first.is_empty() ||
-				projected_obstruction.first.first.size() % 3 != 0) {
-				continue;
-			}
-
-			const float* projected_obstruction_verts = projected_obstruction.first.first.ptr();
-			const int projected_obstruction_nverts = projected_obstruction.first.first.size() / 3;
-
-			rcMarkConvexPolyArea(&ctx, projected_obstruction_verts, projected_obstruction_nverts,
-				projected_obstruction.second.first,
-				projected_obstruction.second.first + projected_obstruction.second.second, RC_NULL_AREA, *chf);
-		}
-	}
-
-	p_generator_task->bake_state = NavMeshBakeState::BAKE_STATE_ERODE_WALKABLE_AREA;
-
-	ERR_FAIL_COND(!rcErodeWalkableArea(&ctx, cfg.walkableRadius, *chf));
-
-	if (!projected_obstructions.is_empty()) {
-		for (const NavigationMeshSourceGeometryData3D::ProjectedObstruction& projected_obstruction :
-			projected_obstructions) {
-			if (!projected_obstruction.first.second) {
-				continue;
-			}
-			if (projected_obstruction.first.first.is_empty() ||
-				projected_obstruction.first.first.size() % 3 != 0) {
-				continue;
-			}
-
-			const float* projected_obstruction_verts = projected_obstruction.first.first.ptr();
-			const int projected_obstruction_nverts = projected_obstruction.first.first.size() / 3;
-
-			rcMarkConvexPolyArea(&ctx, projected_obstruction_verts, projected_obstruction_nverts,
-				projected_obstruction.second.first,
-				projected_obstruction.second.first + projected_obstruction.second.second, RC_NULL_AREA, *chf);
-		}
-	}
-
-	p_generator_task->bake_state = NavMeshBakeState::BAKE_STATE_SAMPLE_PARTITIONING;
-
-	if (p_navigation_mesh->get_sample_partition_type() ==
-		NavigationMesh::SAMPLE_PARTITION_WATERSHED) {
-		ERR_FAIL_COND(!rcBuildDistanceField(&ctx, *chf));
-		ERR_FAIL_COND(
-			!rcBuildRegions(&ctx, *chf, cfg.borderSize, cfg.minRegionArea, cfg.mergeRegionArea));
-	}
-	else if (p_navigation_mesh->get_sample_partition_type() ==
-			   NavigationMesh::SAMPLE_PARTITION_MONOTONE) {
-		ERR_FAIL_COND(!rcBuildRegionsMonotone(
-			&ctx, *chf, cfg.borderSize, cfg.minRegionArea, cfg.mergeRegionArea));
-	}
-	else {
-		ERR_FAIL_COND(!rcBuildLayerRegions(&ctx, *chf, cfg.borderSize, cfg.minRegionArea));
-	}
-
-	p_generator_task->bake_state = NavMeshBakeState::BAKE_STATE_CREATING_CONTOURS;
-
-	cset = rcAllocContourSet();
-
-	ERR_FAIL_NULL(cset);
-	ERR_FAIL_COND(!rcBuildContours(&ctx, *chf, cfg.maxSimplificationError, cfg.maxEdgeLen, *cset));
-
-	p_generator_task->bake_state = NavMeshBakeState::BAKE_STATE_CREATING_POLYMESH;
-
-	poly_mesh = rcAllocPolyMesh();
-	ERR_FAIL_NULL(poly_mesh);
-	ERR_FAIL_COND(!rcBuildPolyMesh(&ctx, *cset, cfg.maxVertsPerPoly, *poly_mesh));
-
-	detail_mesh = rcAllocPolyMeshDetail();
-	ERR_FAIL_NULL(detail_mesh);
-	ERR_FAIL_COND(!rcBuildPolyMeshDetail(
-		&ctx, *poly_mesh, *chf, cfg.detailSampleDist, cfg.detailSampleMaxError, *detail_mesh));
-
-	rcFreeCompactHeightfield(chf);
-	chf = nullptr;
-	rcFreeContourSet(cset);
-	cset = nullptr;
-
-	p_generator_task->bake_state =
-		NavMeshBakeState::BAKE_STATE_CONVERTING_NATIVE_NAVMESH;
-
-	Vector<Vector3> nav_vertices;
-	Vector<Vector<int>> nav_polygons;
-
-	HashMap<Vector3, int> recast_vertex_to_native_index;
-	LocalVector<int> recast_index_to_native_index;
-	recast_index_to_native_index.resize(detail_mesh->nverts);
-
-	for (int i = 0; i < detail_mesh->nverts; i++) {
-		const float* v = &detail_mesh->verts[i * 3];
-		const Vector3 vertex = Vector3(v[0], v[1], v[2]);
-		int* existing_index_ptr = recast_vertex_to_native_index.getptr(vertex);
-		if (!existing_index_ptr) {
-			int new_index = recast_vertex_to_native_index.size();
-			recast_index_to_native_index[i] = new_index;
-			recast_vertex_to_native_index[vertex] = new_index;
-			nav_vertices.push_back(vertex);
-		}
-		else {
-			recast_index_to_native_index[i] = *existing_index_ptr;
-		}
-	}
-
-	for (int i = 0; i < detail_mesh->nmeshes; i++) {
-		const unsigned int* detail_mesh_m = &detail_mesh->meshes[i * 4];
-		const unsigned int detail_mesh_bverts = detail_mesh_m[0];
-		const unsigned int detail_mesh_m_btris = detail_mesh_m[2];
-		const unsigned int detail_mesh_ntris = detail_mesh_m[3];
-		const unsigned char* detail_mesh_tris = &detail_mesh->tris[detail_mesh_m_btris * 4];
-		for (unsigned int j = 0; j < detail_mesh_ntris; j++) {
-			Vector<int> nav_indices;
-			nav_indices.resize(3);
-			int index1 = ((int)(detail_mesh_bverts + detail_mesh_tris[j * 4 + 0]));
-			int index2 = ((int)(detail_mesh_bverts + detail_mesh_tris[j * 4 + 2]));
-			int index3 = ((int)(detail_mesh_bverts + detail_mesh_tris[j * 4 + 1]));
-
-			nav_indices.write[0] = recast_index_to_native_index[index1];
-			nav_indices.write[1] = recast_index_to_native_index[index2];
-			nav_indices.write[2] = recast_index_to_native_index[index3];
-
-			nav_polygons.push_back(nav_indices);
-		}
-	}
-
-	p_navigation_mesh->set_data(nav_vertices, nav_polygons);
-
-	p_generator_task->bake_state = NavMeshBakeState::BAKE_STATE_BAKE_CLEANUP;
-
-	rcFreePolyMesh(poly_mesh);
-	poly_mesh = nullptr;
-	rcFreePolyMeshDetail(detail_mesh);
-	detail_mesh = nullptr;
-
-	p_generator_task->bake_state = NavMeshBakeState::BAKE_STATE_BAKE_FINISHED;
+	return String();
 }
 
 void NavMeshGenerator3D::sync() {}
@@ -30435,27 +30012,27 @@ void AudioServer::_mix_step()
 
 		// Mix to any active buses.
 		for (int idx = 0; idx < MAX_BUSES_PER_PLAYBACK; idx++) {
-			if (!bus_details.bus_active[idx]) {
+			if (!bus_details.first[idx]) {
 				continue;
 			}
 			// This is the AudioServer-internal index of the bus we're mixing to in this step of the
 			// loop. Not to be confused with `idx` which is an index into
 			// `AudioStreamPlaybackBusDetails` member var arrays.
-			int bus_idx = thread_find_bus_index(bus_details.bus[idx]);
+			int bus_idx = thread_find_bus_index(bus_details.second.first[idx]);
 
 			// It's important to know whether or not this bus was active in the previous mix step of
 			// this stream. If it was, we need to perform volume interpolation to avoid pops.
 			int prev_bus_idx = -1;
 			for (int search_idx = 0; search_idx < MAX_BUSES_PER_PLAYBACK; search_idx++) {
-				if (!playback->prev_bus_details->bus_active[search_idx]) {
+				if (!playback->prev_bus_details->first[search_idx]) {
 					continue;
 				}
 				// If the Strings of the buses match, we've found the previous bus index. This
-				// indicates that this playback mixed to `prev_bus_details->bus[prev_bus_index]` in
+				// indicates that this playback mixed to `prev_bus_details->second.first[prev_bus_index]` in
 				// the previous mix step, which gives us a way to look up the playback's previous
 				// volume.
-				if (playback->prev_bus_details->bus[search_idx].hash() ==
-					bus_details.bus[idx].hash()) {
+				if (playback->prev_bus_details->second.first[search_idx].hash() ==
+					bus_details.second.first[idx].hash()) {
 					prev_bus_idx = search_idx;
 					break;
 				}
@@ -30471,9 +30048,9 @@ void AudioServer::_mix_step()
 				// TODO: This `fading_out` check could be replaced with with an exponential fadeout
 				// of the samples from the lookahead buffer for more punchy results.
 				if (fading_out) {
-					bus_details.volume[idx][channel_idx] = AudioFrame(0, 0);
+					bus_details.second.second[idx][channel_idx] = AudioFrame(0, 0);
 				}
-				AudioFrame channel_vol = bus_details.volume[idx][channel_idx];
+				AudioFrame channel_vol = bus_details.second.second[idx][channel_idx];
 
 				// If this bus was not active in the previous mix step, we want to start playback at
 				// the full volume to avoid crushing transients.
@@ -30483,7 +30060,7 @@ void AudioServer::_mix_step()
 				// `prev_channel_volume` accordingly.
 				if (prev_bus_idx != -1) {
 					prev_channel_vol =
-						playback->prev_bus_details->volume[prev_bus_idx][channel_idx];
+						playback->prev_bus_details->second.second[prev_bus_idx][channel_idx];
 				}
 				_mix_step_for_channel(channel_buf, buf, prev_channel_vol, channel_vol,
 					playback->attenuation_filter_cutoff_hz.get(), playback->highshelf_gain.get(),
@@ -30495,14 +30072,14 @@ void AudioServer::_mix_step()
 		// Now go through and fade-out any buses that were being played to previously that we missed
 		// by going through current data.
 		for (int idx = 0; idx < MAX_BUSES_PER_PLAYBACK; idx++) {
-			if (!playback->prev_bus_details->bus_active[idx]) {
+			if (!playback->prev_bus_details->first[idx]) {
 				continue;
 			}
-			int bus_idx = thread_find_bus_index(playback->prev_bus_details->bus[idx]);
+			int bus_idx = thread_find_bus_index(playback->prev_bus_details->second.first[idx]);
 
 			int current_bus_idx = -1;
 			for (int search_idx = 0; search_idx < MAX_BUSES_PER_PLAYBACK; search_idx++) {
-				if (bus_details.bus[search_idx] == playback->prev_bus_details->bus[idx]) {
+				if (bus_details.second.first[search_idx] == playback->prev_bus_details->second.first[idx]) {
 					current_bus_idx = search_idx;
 				}
 			}
@@ -30514,7 +30091,7 @@ void AudioServer::_mix_step()
 
 			for (int channel_idx = 0; channel_idx < data->channel_count; channel_idx++) {
 				AudioFrame* channel_buf = thread_get_channel_mix_buffer(bus_idx, channel_idx);
-				AudioFrame prev_channel_vol = playback->prev_bus_details->volume[idx][channel_idx];
+				AudioFrame prev_channel_vol = playback->prev_bus_details->second.second[idx][channel_idx];
 				// Fade out to silence. This could be replaced with an exponential fadeout of the
 				// samples from the lookahead buffer for more punchy results.
 				_mix_step_for_channel(channel_buf, buf, prev_channel_vol, AudioFrame(0, 0),
@@ -30526,14 +30103,14 @@ void AudioServer::_mix_step()
 
 		// Copy the bus details we mixed with to the previous bus details to maintain volume ramps.
 		for (int i = 0; i < MAX_BUSES_PER_PLAYBACK; i++) {
-			playback->prev_bus_details->bus_active[i] = bus_details.bus_active[i];
+			playback->prev_bus_details->first[i] = bus_details.first[i];
 		}
 		for (int i = 0; i < MAX_BUSES_PER_PLAYBACK; i++) {
-			playback->prev_bus_details->bus[i] = bus_details.bus[i];
+			playback->prev_bus_details->second.first[i] = bus_details.second.first[i];
 		}
 		for (int i = 0; i < MAX_BUSES_PER_PLAYBACK; i++) {
 			for (int j = 0; j < MAX_CHANNELS_PER_BUS; j++) {
-				playback->prev_bus_details->volume[i][j] = bus_details.volume[i][j];
+				playback->prev_bus_details->second.second[i][j] = bus_details.second.second[i][j];
 			}
 		}
 
@@ -30982,10 +30559,10 @@ void AudioServer::start_playback_stream(Ref<AudioStreamPlayback> p_playback,
 			ERR_FAIL();
 		}
 
-		new_bus_details->bus_active[idx] = true;
-		new_bus_details->bus[idx] = pair.key;
+		new_bus_details->first[idx] = true;
+		new_bus_details->second.first[idx] = pair.key;
 		for (int channel_idx = 0; channel_idx < MAX_CHANNELS_PER_BUS; channel_idx++) {
-			new_bus_details->volume[idx][channel_idx] = pair.value[channel_idx];
+			new_bus_details->second.second[idx][channel_idx] = pair.value[channel_idx];
 		}
 		idx++;
 	}
@@ -30996,8 +30573,8 @@ void AudioServer::start_playback_stream(Ref<AudioStreamPlayback> p_playback,
 	playback_node->highshelf_gain.set(p_highshelf_gain);
 	playback_node->attenuation_filter_cutoff_hz.set(p_attenuation_cutoff_hz);
 
-	memset(playback_node->prev_bus_details->volume, 0,
-		sizeof(playback_node->prev_bus_details->volume));
+	memset(playback_node->prev_bus_details->second.second.data(), 0,
+		sizeof(playback_node->prev_bus_details->second.second));
 
 	for (AudioFrame& frame : playback_node->lookahead) {
 		frame = AudioFrame(0, 0);
@@ -31084,10 +30661,10 @@ void AudioServer::set_playback_bus_volumes_linear(Ref<AudioStreamPlayback> p_pla
 			ERR_FAIL();
 		}
 
-		new_bus_details->bus_active[idx] = true;
-		new_bus_details->bus[idx] = pair.key;
+		new_bus_details->first[idx] = true;
+		new_bus_details->second.first[idx] = pair.key;
 		for (int channel_idx = 0; channel_idx < MAX_CHANNELS_PER_BUS; channel_idx++) {
-			new_bus_details->volume[idx][channel_idx] = pair.value[channel_idx];
+			new_bus_details->second.second[idx][channel_idx] = pair.value[channel_idx];
 		}
 		idx++;
 	}
@@ -31112,8 +30689,8 @@ void AudioServer::set_playback_all_bus_volumes_linear(
 		return;
 	}
 	for (int bus_idx = 0; bus_idx < MAX_BUSES_PER_PLAYBACK; bus_idx++) {
-		if (playback_node->bus_details.load()->bus_active[bus_idx]) {
-			map[playback_node->bus_details.load()->bus[bus_idx]] = p_volumes;
+		if (playback_node->bus_details.load()->first[bus_idx]) {
+			map[playback_node->bus_details.load()->second.first[bus_idx]] = p_volumes;
 		}
 	}
 
@@ -31374,29 +30951,6 @@ void AudioServer::remove_listener_changed_callback(AudioCallback p_callback, voi
 	}
 }
 
-Ref<AudioBusLayout> AudioServer::generate_bus_layout()
-{
-	Ref<AudioBusLayout> state;
-	state.instantiate();
-
-	state->buses.resize(data->buses.size());
-
-	for (int i = 0; i < data->buses.size(); i++) {
-		state->buses.write[i].name = data->buses[i]->name;
-		state->buses.write[i].send = data->buses[i]->send;
-		state->buses.write[i].mute = data->buses[i]->mute;
-		state->buses.write[i].solo = data->buses[i]->solo;
-		state->buses.write[i].bypass = data->buses[i]->bypass;
-		state->buses.write[i].volume_db = data->buses[i]->volume_db;
-		for (int j = 0; j < data->buses[i]->effects.size(); j++) {
-			state->buses.write[i].effects.push_back(AudioBusLayout::Bus::Effect(
-				data->buses[i]->effects[j].effect, data->buses[i]->effects[j].enabled));
-		}
-	}
-
-	return state;
-}
-
 PackedStringArray AudioServer::get_output_device_list()
 {
 	return AudioDriverManager::get_active_driver()->get_output_device_list();
@@ -31602,12 +31156,6 @@ void AudioServer::finalize()
 	data = nullptr;
 }
 
-AudioBusLayout::AudioBusLayout()
-{
-	buses.resize(1);
-	buses.write[0].name = SceneString(Master);
-}
-
 void AudioServer::_update_bus_effects(int) {}
 
 void AudioServer::set_bus_volume_db(int, float) {}
@@ -31804,42 +31352,42 @@ void AudioFilterSW::prepare_coefficients(Coeffs *p_coeffs) {
 
 	switch (mode) {
 		case LOWPASS: {
-			p_coeffs->b0 = (1.0 - cos_v) / 2.0;
-			p_coeffs->b1 = 1.0 - cos_v;
-			p_coeffs->b2 = (1.0 - cos_v) / 2.0;
-			p_coeffs->a1 = -2.0 * cos_v;
-			p_coeffs->a2 = 1.0 - alpha;
+			(*p_coeffs)[2] = (1.0 - cos_v) / 2.0;
+			(*p_coeffs)[3] = 1.0 - cos_v;
+			(*p_coeffs)[4] = (1.0 - cos_v) / 2.0;
+			(*p_coeffs)[0] = -2.0 * cos_v;
+			(*p_coeffs)[1] = 1.0 - alpha;
 		} break;
 
 		case HIGHPASS: {
-			p_coeffs->b0 = (1.0 + cos_v) / 2.0;
-			p_coeffs->b1 = -(1.0 + cos_v);
-			p_coeffs->b2 = (1.0 + cos_v) / 2.0;
-			p_coeffs->a1 = -2.0 * cos_v;
-			p_coeffs->a2 = 1.0 - alpha;
+			(*p_coeffs)[2] = (1.0 + cos_v) / 2.0;
+			(*p_coeffs)[3] = -(1.0 + cos_v);
+			(*p_coeffs)[4] = (1.0 + cos_v) / 2.0;
+			(*p_coeffs)[0] = -2.0 * cos_v;
+			(*p_coeffs)[1] = 1.0 - alpha;
 		} break;
 
 		case BANDPASS: {
-			p_coeffs->b0 = alpha * std::sqrt(Q + 1);
-			p_coeffs->b1 = 0.0;
-			p_coeffs->b2 = -alpha * std::sqrt(Q + 1);
-			p_coeffs->a1 = -2.0 * cos_v;
-			p_coeffs->a2 = 1.0 - alpha;
+			(*p_coeffs)[2] = alpha * std::sqrt(Q + 1);
+			(*p_coeffs)[3] = 0.0;
+			(*p_coeffs)[4] = -alpha * std::sqrt(Q + 1);
+			(*p_coeffs)[0] = -2.0 * cos_v;
+			(*p_coeffs)[1] = 1.0 - alpha;
 		} break;
 
 		case NOTCH: {
-			p_coeffs->b0 = 1.0;
-			p_coeffs->b1 = -2.0 * cos_v;
-			p_coeffs->b2 = 1.0;
-			p_coeffs->a1 = -2.0 * cos_v;
-			p_coeffs->a2 = 1.0 - alpha;
+			(*p_coeffs)[2] = 1.0;
+			(*p_coeffs)[3] = -2.0 * cos_v;
+			(*p_coeffs)[4] = 1.0;
+			(*p_coeffs)[0] = -2.0 * cos_v;
+			(*p_coeffs)[1] = 1.0 - alpha;
 		} break;
 		case PEAK: {
-			p_coeffs->b0 = (1.0 + alpha * tmpgain);
-			p_coeffs->b1 = (-2.0 * cos_v);
-			p_coeffs->b2 = (1.0 - alpha * tmpgain);
-			p_coeffs->a1 = -2 * cos_v;
-			p_coeffs->a2 = (1 - alpha / tmpgain);
+			(*p_coeffs)[2] = (1.0 + alpha * tmpgain);
+			(*p_coeffs)[3] = (-2.0 * cos_v);
+			(*p_coeffs)[4] = (1.0 - alpha * tmpgain);
+			(*p_coeffs)[0] = -2 * cos_v;
+			(*p_coeffs)[1] = (1 - alpha / tmpgain);
 		} break;
 		case BANDLIMIT: {
 			//this one is extra tricky
@@ -31850,11 +31398,11 @@ void AudioFilterSW::prepare_coefficients(Coeffs *p_coeffs) {
 			alpha = Math::sin(omega) * Math::sinh(Math::log((double)2) / 2 * bandwidth * omega / Math::sin(omega));
 			a0 = 1 + alpha;
 
-			p_coeffs->b0 = alpha;
-			p_coeffs->b1 = 0;
-			p_coeffs->b2 = -alpha;
-			p_coeffs->a1 = -2 * Math::cos(omega);
-			p_coeffs->a2 = 1 - alpha;
+			(*p_coeffs)[2] = alpha;
+			(*p_coeffs)[3] = 0;
+			(*p_coeffs)[4] = -alpha;
+			(*p_coeffs)[0] = -2 * Math::cos(omega);
+			(*p_coeffs)[1] = 1 - alpha;
 
 		} break;
 		case LOWSHELF: {
@@ -31865,11 +31413,11 @@ void AudioFilterSW::prepare_coefficients(Coeffs *p_coeffs) {
 			double beta = Math::sqrt(tmpgain) / tmpq;
 
 			a0 = (tmpgain + 1.0) + (tmpgain - 1.0) * cos_v + beta * sin_v;
-			p_coeffs->b0 = tmpgain * ((tmpgain + 1.0) - (tmpgain - 1.0) * cos_v + beta * sin_v);
-			p_coeffs->b1 = 2.0 * tmpgain * ((tmpgain - 1.0) - (tmpgain + 1.0) * cos_v);
-			p_coeffs->b2 = tmpgain * ((tmpgain + 1.0) - (tmpgain - 1.0) * cos_v - beta * sin_v);
-			p_coeffs->a1 = -2.0 * ((tmpgain - 1.0) + (tmpgain + 1.0) * cos_v);
-			p_coeffs->a2 = ((tmpgain + 1.0) + (tmpgain - 1.0) * cos_v - beta * sin_v);
+			(*p_coeffs)[2] = tmpgain * ((tmpgain + 1.0) - (tmpgain - 1.0) * cos_v + beta * sin_v);
+			(*p_coeffs)[3] = 2.0 * tmpgain * ((tmpgain - 1.0) - (tmpgain + 1.0) * cos_v);
+			(*p_coeffs)[4] = tmpgain * ((tmpgain + 1.0) - (tmpgain - 1.0) * cos_v - beta * sin_v);
+			(*p_coeffs)[0] = -2.0 * ((tmpgain - 1.0) + (tmpgain + 1.0) * cos_v);
+			(*p_coeffs)[1] = ((tmpgain + 1.0) + (tmpgain - 1.0) * cos_v - beta * sin_v);
 
 		} break;
 		case HIGHSHELF: {
@@ -31880,20 +31428,20 @@ void AudioFilterSW::prepare_coefficients(Coeffs *p_coeffs) {
 			double beta = Math::sqrt(tmpgain) / tmpq;
 
 			a0 = (tmpgain + 1.0) - (tmpgain - 1.0) * cos_v + beta * sin_v;
-			p_coeffs->b0 = tmpgain * ((tmpgain + 1.0) + (tmpgain - 1.0) * cos_v + beta * sin_v);
-			p_coeffs->b1 = -2.0 * tmpgain * ((tmpgain - 1.0) + (tmpgain + 1.0) * cos_v);
-			p_coeffs->b2 = tmpgain * ((tmpgain + 1.0) + (tmpgain - 1.0) * cos_v - beta * sin_v);
-			p_coeffs->a1 = 2.0 * ((tmpgain - 1.0) - (tmpgain + 1.0) * cos_v);
-			p_coeffs->a2 = ((tmpgain + 1.0) - (tmpgain - 1.0) * cos_v - beta * sin_v);
+			(*p_coeffs)[2] = tmpgain * ((tmpgain + 1.0) + (tmpgain - 1.0) * cos_v + beta * sin_v);
+			(*p_coeffs)[3] = -2.0 * tmpgain * ((tmpgain - 1.0) + (tmpgain + 1.0) * cos_v);
+			(*p_coeffs)[4] = tmpgain * ((tmpgain + 1.0) + (tmpgain - 1.0) * cos_v - beta * sin_v);
+			(*p_coeffs)[0] = 2.0 * ((tmpgain - 1.0) - (tmpgain + 1.0) * cos_v);
+			(*p_coeffs)[1] = ((tmpgain + 1.0) - (tmpgain - 1.0) * cos_v - beta * sin_v);
 
 		} break;
 	}
 
-	p_coeffs->b0 /= a0;
-	p_coeffs->b1 /= a0;
-	p_coeffs->b2 /= a0;
-	p_coeffs->a1 /= 0.0 - a0;
-	p_coeffs->a2 /= 0.0 - a0;
+	(*p_coeffs)[2] /= a0;
+	(*p_coeffs)[3] /= a0;
+	(*p_coeffs)[4] /= a0;
+	(*p_coeffs)[0] /= 0.0 - a0;
+	(*p_coeffs)[1] /= 0.0 - a0;
 }
 
 void AudioFilterSW::set_stages(int p_stages) {
@@ -31905,21 +31453,21 @@ void AudioFilterSW::set_stages(int p_stages) {
 float AudioFilterSW::get_response(float p_freq, Coeffs *p_coeffs) {
 	float freq = p_freq / sampling_rate * Math::TAU;
 
-	float cx = p_coeffs->b0, cy = 0.0;
+	float cx = (*p_coeffs)[2], cy = 0.0;
 
-	cx += std::cos(freq) * p_coeffs->b1;
-	cy -= std::sin(freq) * p_coeffs->b1;
-	cx += std::cos(2 * freq) * p_coeffs->b2;
-	cy -= std::sin(2 * freq) * p_coeffs->b2;
+	cx += std::cos(freq) * (*p_coeffs)[3];
+	cy -= std::sin(freq) * (*p_coeffs)[3];
+	cx += std::cos(2 * freq) * (*p_coeffs)[4];
+	cy -= std::sin(2 * freq) * (*p_coeffs)[4];
 
 	float H = cx * cx + cy * cy;
 	cx = 1.0;
 	cy = 0.0;
 
-	cx -= std::cos(freq) * p_coeffs->a1;
-	cy += std::sin(freq) * p_coeffs->a1;
-	cx -= std::cos(2 * freq) * p_coeffs->a2;
-	cy += std::sin(2 * freq) * p_coeffs->a2;
+	cx -= std::cos(freq) * (*p_coeffs)[0];
+	cy += std::sin(freq) * (*p_coeffs)[0];
+	cx -= std::cos(2 * freq) * (*p_coeffs)[1];
+	cy += std::sin(2 * freq) * (*p_coeffs)[1];
 
 	H = H / (cx * cx + cy * cy);
 	return H;
@@ -31944,11 +31492,11 @@ void AudioFilterSW::Processor::update_coeffs(int p_interp_buffer_len) {
 	if (p_interp_buffer_len) { //interpolate
 		Coeffs old_coeffs = coeffs;
 		filter->prepare_coefficients(&coeffs);
-		incr_coeffs.a1 = (coeffs.a1 - old_coeffs.a1) / p_interp_buffer_len;
-		incr_coeffs.a2 = (coeffs.a2 - old_coeffs.a2) / p_interp_buffer_len;
-		incr_coeffs.b0 = (coeffs.b0 - old_coeffs.b0) / p_interp_buffer_len;
-		incr_coeffs.b1 = (coeffs.b1 - old_coeffs.b1) / p_interp_buffer_len;
-		incr_coeffs.b2 = (coeffs.b2 - old_coeffs.b2) / p_interp_buffer_len;
+		incr_coeffs[0] = (coeffs[0] - old_coeffs[0]) / p_interp_buffer_len;
+		incr_coeffs[1] = (coeffs[1] - old_coeffs[1]) / p_interp_buffer_len;
+		incr_coeffs[2] = (coeffs[2] - old_coeffs[2]) / p_interp_buffer_len;
+		incr_coeffs[3] = (coeffs[3] - old_coeffs[3]) / p_interp_buffer_len;
+		incr_coeffs[4] = (coeffs[4] - old_coeffs[4]) / p_interp_buffer_len;
 		coeffs = old_coeffs;
 	} else {
 		filter->prepare_coefficients(&coeffs);
@@ -36161,8 +35709,8 @@ CaretInfo TextServer::shaped_text_get_carets(const RID& p_shaped, int64_t p_posi
 	real_t off = 0.0f;
 	real_t obj_off = -1.0f;
 	CaretInfo caret;
-	caret.l_dir = DIRECTION_AUTO;
-	caret.t_dir = DIRECTION_AUTO;
+	caret.second.first = DIRECTION_AUTO;
+	caret.second.second = DIRECTION_AUTO;
 
 	int v_size = shaped_text_get_glyph_count(p_shaped);
 	const Glyph* glyphs = shaped_text_get_glyphs(p_shaped);
@@ -36194,12 +35742,12 @@ CaretInfo TextServer::shaped_text_get_carets(const RID& p_shaped, int64_t p_posi
 					cr.position.y = -ascent;
 					cr.position.x = off;
 					if ((glyphs[i].flags & GRAPHEME_IS_RTL) == GRAPHEME_IS_RTL) {
-						caret.t_dir = DIRECTION_RTL;
+						caret.second.second = DIRECTION_RTL;
 						cr.position.x += advance;
 						cr.size.x = -char_adv;
 					}
 					else {
-						caret.t_dir = DIRECTION_LTR;
+						caret.second.second = DIRECTION_LTR;
 						cr.size.x = char_adv;
 					}
 				}
@@ -36213,16 +35761,16 @@ CaretInfo TextServer::shaped_text_get_carets(const RID& p_shaped, int64_t p_posi
 					cr.position.x = -ascent;
 					cr.position.y = off;
 					if ((glyphs[i].flags & GRAPHEME_IS_RTL) == GRAPHEME_IS_RTL) {
-						caret.t_dir = DIRECTION_RTL;
+						caret.second.second = DIRECTION_RTL;
 						cr.position.y += advance;
 						cr.size.y = -char_adv;
 					}
 					else {
-						caret.t_dir = DIRECTION_LTR;
+						caret.second.second = DIRECTION_LTR;
 						cr.size.y = char_adv;
 					}
 				}
-				caret.t_caret = cr;
+				caret.first.second = cr;
 			}
 			// Caret after grapheme (bottom / right).
 			if (p_position == glyphs[i].end &&
@@ -36244,12 +35792,12 @@ CaretInfo TextServer::shaped_text_get_carets(const RID& p_shaped, int64_t p_posi
 					}
 					cr.position.x = off;
 					if ((glyphs[i].flags & GRAPHEME_IS_RTL) != GRAPHEME_IS_RTL) {
-						caret.l_dir = DIRECTION_LTR;
+						caret.second.first = DIRECTION_LTR;
 						cr.position.x += advance;
 						cr.size.x = -char_adv;
 					}
 					else {
-						caret.l_dir = DIRECTION_RTL;
+						caret.second.first = DIRECTION_RTL;
 						cr.size.x = char_adv;
 					}
 				}
@@ -36265,18 +35813,18 @@ CaretInfo TextServer::shaped_text_get_carets(const RID& p_shaped, int64_t p_posi
 					}
 					cr.position.y = off;
 					if ((glyphs[i].flags & GRAPHEME_IS_RTL) != GRAPHEME_IS_RTL) {
-						caret.l_dir = DIRECTION_LTR;
+						caret.second.first = DIRECTION_LTR;
 						cr.position.y += advance;
 						cr.size.y = -char_adv;
 					}
 					else {
-						caret.l_dir = DIRECTION_RTL;
+						caret.second.first = DIRECTION_RTL;
 						cr.position.x += advance;
 						cr.size.y = char_adv;
 					}
 				}
 				cr.position.x += MAX(0.0, obj_off); // Prevent split caret when on an inline object.
-				caret.l_caret = cr;
+				caret.first.first = cr;
 			}
 			// Caret inside grapheme (middle).
 			if (p_position > glyphs[i].start && p_position < glyphs[i].end &&
@@ -36311,8 +35859,8 @@ CaretInfo TextServer::shaped_text_get_carets(const RID& p_shaped, int64_t p_posi
 						cr.size.y = char_adv;
 					}
 				}
-				caret.t_caret = cr;
-				caret.l_caret = cr;
+				caret.first.second = cr;
+				caret.first.first = cr;
 			}
 		}
 		off += glyphs[i].advance * glyphs[i].repeat;
@@ -42178,21 +41726,6 @@ PhysicsDirectSpaceState2D* PhysicsDirectBodyState2D::get_space_state() { return 
 
 #include "core/version_generated.gen.h"
 
-Vector<real_t> PhysicsDirectSpaceState2D::_cast_motion(
-	PhysicsShapeQueryParameters2D* rp_shape_query)
-{
-	real_t closest_safe = 1.0f, closest_unsafe = 1.0f;
-	bool res = cast_motion(rp_shape_query->get_parameters(), closest_safe, closest_unsafe);
-	if (!res) {
-		return Vector<real_t>();
-	}
-	Vector<real_t> ret;
-	ret.resize(2);
-	ret.write[0] = closest_safe;
-	ret.write[1] = closest_unsafe;
-	return ret;
-}
-
 #ifndef MODULE_GODOT_PHYSICS_2D_ENABLED
 
 PhysicsDirectSpaceState2D::PhysicsDirectSpaceState2D(GodotSpace2D* p_space) : space(p_space) {}
@@ -42244,59 +41777,6 @@ bool PhysicsDirectSpaceState2D::rest_info(
 #include "servers/display/display_server.h"
 
 #include "servers/display/display_server.h"
-
-Ref<Resource> PhysicsShapeQueryParameters2D::get_shape() const { return shape_ref; }
-
-void PhysicsShapeQueryParameters2D::set_shape(const Ref<Resource>& p_shape_ref)
-{
-	ERR_FAIL_COND(p_shape_ref.is_null());
-	shape_ref = p_shape_ref;
-	parameters.shape_rid = p_shape_ref->get_rid();
-}
-
-void PhysicsShapeQueryParameters2D::set_shape_rid(const RID& p_shape)
-{
-	if (parameters.shape_rid != p_shape) {
-		shape_ref = Ref<Resource>();
-		parameters.shape_rid = p_shape;
-	}
-}
-
-#include "servers/display/display_server.h"
-
-Vector2 PhysicsTestMotionResult2D::get_travel() const { return result.travel; }
-
-Vector2 PhysicsTestMotionResult2D::get_remainder() const { return result.remainder; }
-
-Vector2 PhysicsTestMotionResult2D::get_collision_point() const { return result.collision_point; }
-
-Vector2 PhysicsTestMotionResult2D::get_collision_normal() const { return result.collision_normal; }
-
-Vector2 PhysicsTestMotionResult2D::get_collider_velocity() const
-{
-	return result.collider_velocity;
-}
-
-RID PhysicsTestMotionResult2D::get_collider_rid() const { return result.collider; }
-
-int PhysicsTestMotionResult2D::get_collider_shape() const { return result.collider_shape; }
-
-int PhysicsTestMotionResult2D::get_collision_local_shape() const
-{
-	return result.collision_local_shape;
-}
-
-real_t PhysicsTestMotionResult2D::get_collision_depth() const { return result.collision_depth; }
-
-real_t PhysicsTestMotionResult2D::get_collision_safe_fraction() const
-{
-	return result.collision_safe_fraction;
-}
-
-real_t PhysicsTestMotionResult2D::get_collision_unsafe_fraction() const
-{
-	return result.collision_unsafe_fraction;
-}
 
 #include "servers/display/display_server.h"
 
@@ -43749,21 +43229,6 @@ PhysicsDirectSpaceState3D* PhysicsDirectBodyState3D::get_space_state() { return 
 
 #include "core/version_generated.gen.h"
 
-Vector<real_t> PhysicsDirectSpaceState3D::_cast_motion(
-	PhysicsShapeQueryParameters3D* rp_shape_query)
-{
-	real_t closest_safe = 1.0f, closest_unsafe = 1.0f;
-	bool res = cast_motion(rp_shape_query->get_parameters(), closest_safe, closest_unsafe);
-	if (!res) {
-		return Vector<real_t>();
-	}
-	Vector<real_t> ret;
-	ret.resize(2);
-	ret.write[0] = closest_safe;
-	ret.write[1] = closest_unsafe;
-	return ret;
-}
-
 #ifndef MODULE_JOLT_PHYSICS_ENABLED
 
 PhysicsDirectSpaceState3D::PhysicsDirectSpaceState3D(JoltSpace3D* p_space) : space(p_space) {}
@@ -43825,83 +43290,6 @@ bool PhysicsDirectSpaceState3D::body_test_motion(const JoltBody3D& p_body,
 #endif // !MODULE_JOLT_PHYSICS_ENABLED
 
 #include "servers/display/display_server.h"
-
-Ref<Resource> PhysicsShapeQueryParameters3D::get_shape() const { return shape_ref; }
-
-void PhysicsShapeQueryParameters3D::set_shape(const Ref<Resource>& p_shape_ref)
-{
-	ERR_FAIL_COND(p_shape_ref.is_null());
-	shape_ref = p_shape_ref;
-	parameters.shape_rid = p_shape_ref->get_rid();
-}
-
-void PhysicsShapeQueryParameters3D::set_shape_rid(const RID& p_shape)
-{
-	if (parameters.shape_rid != p_shape) {
-		shape_ref = Ref<Resource>();
-		parameters.shape_rid = p_shape;
-	}
-}
-
-#include "servers/display/display_server.h"
-
-Vector3 PhysicsTestMotionResult3D::get_travel() const { return result.travel; }
-
-Vector3 PhysicsTestMotionResult3D::get_remainder() const { return result.remainder; }
-
-real_t PhysicsTestMotionResult3D::get_collision_safe_fraction() const
-{
-	return result.collision_safe_fraction;
-}
-
-real_t PhysicsTestMotionResult3D::get_collision_unsafe_fraction() const
-{
-	return result.collision_unsafe_fraction;
-}
-
-int PhysicsTestMotionResult3D::get_collision_count() const { return result.collision_count; }
-
-Vector3 PhysicsTestMotionResult3D::get_collision_point(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, Vector3());
-	return result.collisions[p_collision_index].position;
-}
-
-Vector3 PhysicsTestMotionResult3D::get_collision_normal(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, Vector3());
-	return result.collisions[p_collision_index].normal;
-}
-
-Vector3 PhysicsTestMotionResult3D::get_collider_velocity(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, Vector3());
-	return result.collisions[p_collision_index].collider_velocity;
-}
-
-RID PhysicsTestMotionResult3D::get_collider_rid(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, RID());
-	return result.collisions[p_collision_index].collider;
-}
-
-int PhysicsTestMotionResult3D::get_collider_shape(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, 0);
-	return result.collisions[p_collision_index].collider_shape;
-}
-
-int PhysicsTestMotionResult3D::get_collision_local_shape(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, 0);
-	return result.collisions[p_collision_index].local_shape;
-}
-
-real_t PhysicsTestMotionResult3D::get_collision_depth(int p_collision_index) const
-{
-	ERR_FAIL_INDEX_V(p_collision_index, result.collision_count, 0.0);
-	return result.collisions[p_collision_index].depth;
-}
 
 #if !defined(NAVIGATION_2D_DISABLED)
 #include "servers/display/display_server.h"
@@ -45898,36 +45286,36 @@ Vector2 XRTracker::get_input_vector2(const String& p_action_name) const
 
 void XRTracker::set_body_flags(uint32_t p_body_flags)
 {
-	_ensure_body_data()->body_flags = p_body_flags;
+	_ensure_body_data()->first = p_body_flags;
 }
 
 uint32_t XRTracker::get_body_flags() const
 {
-	return body_data ? body_data->body_flags : 0;
+	return body_data ? body_data->first : 0;
 }
 
 void XRTracker::set_joint_flags(Joint p_joint, uint32_t p_flags)
 {
 	ERR_FAIL_INDEX(p_joint, JOINT_MAX);
-	_ensure_body_data()->joint_flags[p_joint] = p_flags;
+	_ensure_body_data()->second.first[p_joint] = p_flags;
 }
 
 uint32_t XRTracker::get_joint_flags(Joint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, JOINT_MAX, uint32_t());
-	return body_data ? body_data->joint_flags[p_joint] : 0;
+	return body_data ? body_data->second.first[p_joint] : 0;
 }
 
 void XRTracker::set_joint_transform(Joint p_joint, const Transform3D& p_transform)
 {
 	ERR_FAIL_INDEX(p_joint, JOINT_MAX);
-	_ensure_body_data()->joint_transforms[p_joint] = p_transform;
+	_ensure_body_data()->second.second[p_joint] = p_transform;
 }
 
 Transform3D XRTracker::get_joint_transform(Joint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, JOINT_MAX, Transform3D());
-	return body_data ? body_data->joint_transforms[p_joint] : Transform3D();
+	return body_data ? body_data->second.second[p_joint] : Transform3D();
 }
 
 void XRTracker::set_hand_tracking_source(HandTrackingSource p_source)
@@ -46773,13 +46161,7 @@ enum DDSType {
 	DDST_ARRAY = 0x80,
 };
 
-struct DDSFormatInfo {
-	const char *name = nullptr;
-	bool compressed = false;
-	uint32_t divisor = 0;
-	uint32_t block_size = 0;
-	Image::Format format = Image::Format::FORMAT_BPTC_RGBA;
-};
+using DDSFormatInfo = std::tuple<const char *, bool, uint32_t, uint32_t, Image::Format>;
 
 static const DDSFormatInfo dds_format_info[DDS_MAX] = {
 	{ "DXT1/BC1", true, 4, 8, Image::FORMAT_DXT1 },
@@ -46941,22 +46323,22 @@ static Ref<Image> _dds_load_layer(Ref<FileAccess> p_file, DDSFormat p_dds_format
 	uint32_t w = p_width;
 	uint32_t h = p_height;
 
-	if (info.compressed) {
+	if (std::get<1>(info)) {
 		// BC compressed.
-		w += w % info.divisor;
-		h += h % info.divisor;
+		w += w % std::get<2>(info);
+		h += h % std::get<2>(info);
 		if (w != p_width) {
 			WARN_PRINT(vformat("%s: DDS width '%d' is not divisible by %d. This is not allowed as "
 							   "per the DDS specification, attempting to load anyway.",
-				p_file->get_path(), p_width, info.divisor));
+				p_file->get_path(), p_width, std::get<2>(info)));
 		}
 		if (h != p_height) {
 			WARN_PRINT(vformat("%s: DDS height '%d' is not divisible by %d. This is not allowed as "
 							   "per the DDS specification, attempting to load anyway.",
-				p_file->get_path(), p_height, info.divisor));
+				p_file->get_path(), p_height, std::get<2>(info)));
 		}
 
-		uint32_t size = MAX(1u, (w + 3) / 4) * MAX(1u, (h + 3) / 4) * info.block_size;
+		uint32_t size = MAX(1u, (w + 3) / 4) * MAX(1u, (h + 3) / 4) * std::get<3>(info);
 
 		if (p_flags & DDSD_LINEARSIZE) {
 			ERR_FAIL_COND_V_MSG(size != p_pitch, Ref<Resource>(),
@@ -46973,7 +46355,7 @@ static Ref<Image> _dds_load_layer(Ref<FileAccess> p_file, DDSFormat p_dds_format
 			w = MAX(1u, w >> 1);
 			h = MAX(1u, h >> 1);
 
-			uint32_t bsize = MAX(1u, (w + 3) / 4) * MAX(1u, (h + 3) / 4) * info.block_size;
+			uint32_t bsize = MAX(1u, (w + 3) / 4) * MAX(1u, (h + 3) / 4) * std::get<3>(info);
 			size += bsize;
 		}
 
@@ -46984,12 +46366,12 @@ static Ref<Image> _dds_load_layer(Ref<FileAccess> p_file, DDSFormat p_dds_format
 	}
 	else {
 		// Generic uncompressed.
-		uint32_t size = p_width * p_height * info.block_size;
+		uint32_t size = p_width * p_height * std::get<3>(info);
 
 		for (uint32_t i = 1; i < p_mipmaps; i++) {
 			w = MAX(1u, w >> 1);
 			h = MAX(1u, h >> 1);
-			size += w * h * info.block_size;
+			size += w * h * std::get<3>(info);
 		}
 
 		// Calculate the space these formats will take up after decoding.
@@ -47207,7 +46589,7 @@ static Ref<Image> _dds_load_layer(Ref<FileAccess> p_file, DDSFormat p_dds_format
 		}
 	}
 
-	return memnew(Image(p_width, p_height, p_mipmaps > 1, info.format, r_src_data));
+	return memnew(Image(p_width, p_height, p_mipmaps > 1, std::get<4>(info), r_src_data));
 }
 
 static Vector<Ref<Image>> _dds_load_images(Ref<FileAccess> p_f, DDSFormat p_dds_format,
@@ -47966,10 +47348,10 @@ Vector<uint8_t> save_dds_buffer(const Ref<Image> &p_img) {
 	uint32_t depth = 1; // Default depth for 2D textures
 
 	uint32_t pitch;
-	if (info.compressed) {
-		pitch = ((MAX(info.divisor, width) + info.divisor - 1) / info.divisor) * ((MAX(info.divisor, height) + info.divisor - 1) / info.divisor) * info.block_size;
+	if (std::get<1>(info)) {
+		pitch = ((MAX(std::get<2>(info), width) + std::get<2>(info) - 1) / std::get<2>(info)) * ((MAX(std::get<2>(info), height) + std::get<2>(info) - 1) / std::get<2>(info)) * std::get<3>(info);
 	} else {
-		pitch = width * info.block_size;
+		pitch = width * std::get<3>(info);
 	}
 
 	stream_buffer->put_u32(pitch);
@@ -48040,7 +47422,7 @@ Vector<uint8_t> save_dds_buffer(const Ref<Image> &p_img) {
 		stream_buffer->put_u32(0); // A Bitmask
 	}
 
-	uint32_t caps1 = info.compressed ? DDSD_LINEARSIZE : DDSD_PITCH;
+	uint32_t caps1 = std::get<1>(info) ? DDSD_LINEARSIZE : DDSD_PITCH;
 	stream_buffer->put_u32(caps1);
 
 	stream_buffer->put_u32(0); // Caps2
@@ -48063,12 +47445,12 @@ Vector<uint8_t> save_dds_buffer(const Ref<Image> &p_img) {
 		uint32_t mip_height = MAX(1u, height >> mip_i);
 
 		uint32_t expected_size = 0;
-		if (info.compressed) {
-			uint32_t blocks_x = (mip_width + info.divisor - 1) / info.divisor;
-			uint32_t blocks_y = (mip_height + info.divisor - 1) / info.divisor;
-			expected_size = blocks_x * blocks_y * info.block_size;
+		if (std::get<1>(info)) {
+			uint32_t blocks_x = (mip_width + std::get<2>(info) - 1) / std::get<2>(info);
+			uint32_t blocks_y = (mip_height + std::get<2>(info) - 1) / std::get<2>(info);
+			expected_size = blocks_x * blocks_y * std::get<3>(info);
 		} else {
-			expected_size = mip_width * mip_height * info.block_size;
+			expected_size = mip_width * mip_height * std::get<3>(info);
 		}
 
 		if (needs_pixeldata_swap) {
@@ -54770,25 +54152,10 @@ public:
 #include <ft2build.h>
 #include <thorvg.h>
 
-struct GL_State {
-	bool ready = false;
-	float x = 0;
-	float y = 0;
-	float w = 0;
-	float h = 0;
-	CharString xml_code;
-	tvg::Matrix m;
-};
-
+using GL_State = Pair<Pair<bool, std::array<float, 4>>, Pair<CharString, tvg::Matrix>>;
 using TVG_NodeCache = Pair<uint64_t, uint64_t>;
-
 using TVG_DocumentCache = Pair<Pair<String, Pair<double, double>>, HashMap<int64_t, Vector<TVG_NodeCache>>>;
-
-struct TVG_State {
-	Mutex mutex;
-	HashMap<uint32_t, GL_State> glyph_map;
-	HashMap<FT_Byte *, TVG_DocumentCache> document_map;
-};
+using TVG_State = Pair<Mutex, Pair<HashMap<uint32_t, GL_State>, HashMap<FT_Byte *, TVG_DocumentCache>>>;
 
 FT_Error tvg_svg_in_ot_init(FT_Pointer *p_state);
 void tvg_svg_in_ot_free(FT_Pointer *p_state);
@@ -60640,13 +60007,13 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 	if (!state) {
 		ERR_FAIL_V_MSG(FT_Err_Invalid_SVG_Document, "SVG in OT state not initialized.");
 	}
-	MutexLock lock(state->mutex);
+	MutexLock lock(state->first);
 
 	FT_SVG_Document document = (FT_SVG_Document)p_slot->other;
 	FT_Size_Metrics metrics = document->metrics;
 
-	GL_State &gl_state = state->glyph_map[p_slot->glyph_index];
-	if (!gl_state.ready) {
+	GL_State &gl_state = state->second.first[p_slot->glyph_index];
+	if (!gl_state.first.first) {
 		Ref<XMLParser> parser;
 		parser.instantiate();
 		parser->_open_buffer((const uint8_t *)document->svg_document, document->svg_document_length);
@@ -60656,7 +60023,7 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 		double embox_x = document->units_per_EM;
 		double embox_y = document->units_per_EM;
 
-		TVG_DocumentCache &cache = state->document_map[document->svg_document];
+		TVG_DocumentCache &cache = state->second.second[document->svg_document];
 
 		if (!cache.first.first.is_empty()) {
 			// If we have a cached document, that means we have already parsed it.
@@ -60739,9 +60106,9 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 		}
 
 		tvg::Picture *picture = tvg::Picture::gen();
-		gl_state.xml_code = xml_body.utf8();
+		gl_state.second.first = xml_body.utf8();
 
-		tvg::Result result = picture->load(gl_state.xml_code.get_data(), gl_state.xml_code.length(), "svg+xml", nullptr, false);
+		tvg::Result result = picture->load(gl_state.second.first.get_data(), gl_state.second.first.length(), "svg+xml", nullptr, false);
 		if (result != tvg::Result::Success) {
 			tvg::Paint::rel(picture);
 			ERR_FAIL_V_MSG(FT_Err_Invalid_SVG_Document, "Failed to load SVG document (glyph metrics).");
@@ -60764,15 +60131,15 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 		double x_svg_to_out = (double)metrics.x_ppem / embox_x / scale;
 		double y_svg_to_out = (double)metrics.y_ppem / embox_y / scale;
 
-		gl_state.m.e11 = (double)document->transform.xx / (1 << 16);
-		gl_state.m.e12 = -(double)document->transform.xy / (1 << 16);
-		gl_state.m.e21 = -(double)document->transform.yx / (1 << 16);
-		gl_state.m.e22 = (double)document->transform.yy / (1 << 16);
-		gl_state.m.e13 = (double)document->delta.x / 64 * embox_x / metrics.x_ppem * scale;
-		gl_state.m.e23 = -(double)document->delta.y / 64 * embox_y / metrics.y_ppem * scale;
-		gl_state.m.e31 = 0;
-		gl_state.m.e32 = 0;
-		gl_state.m.e33 = 1;
+		gl_state.second.second.e11 = (double)document->transform.xx / (1 << 16);
+		gl_state.second.second.e12 = -(double)document->transform.xy / (1 << 16);
+		gl_state.second.second.e21 = -(double)document->transform.yx / (1 << 16);
+		gl_state.second.second.e22 = (double)document->transform.yy / (1 << 16);
+		gl_state.second.second.e13 = (double)document->delta.x / 64 * embox_x / metrics.x_ppem * scale;
+		gl_state.second.second.e23 = -(double)document->delta.y / 64 * embox_y / metrics.y_ppem * scale;
+		gl_state.second.second.e31 = 0;
+		gl_state.second.second.e32 = 0;
+		gl_state.second.second.e33 = 1;
 
 		result = picture->size(embox_x * aspect_x * x_svg_to_out, embox_y * aspect_y * y_svg_to_out);
 		if (result != tvg::Result::Success) {
@@ -60780,38 +60147,38 @@ FT_Error tvg_svg_in_ot_preset_slot(FT_GlyphSlot p_slot, FT_Bool p_cache, FT_Poin
 			ERR_FAIL_V_MSG(FT_Err_Invalid_SVG_Document, "Failed to resize SVG document.");
 		}
 
-		result = picture->transform(gl_state.m);
+		result = picture->transform(gl_state.second.second);
 		if (result != tvg::Result::Success) {
 			tvg::Paint::rel(picture);
 			ERR_FAIL_V_MSG(FT_Err_Invalid_SVG_Document, "Failed to apply transform to SVG document.");
 		}
 
-		picture->size(&gl_state.w, &gl_state.h);
+		picture->size(&gl_state.first.second[2], &gl_state.first.second[3]);
 
-		gl_state.x = (double(p_slot->metrics.horiAdvance) / 64.0 - gl_state.w) / 2.0;
-		gl_state.y = -Math::ceil(gl_state.h * yoff);
+		gl_state.first.second[0] = (double(p_slot->metrics.horiAdvance) / 64.0 - gl_state.first.second[2]) / 2.0;
+		gl_state.first.second[1] = -Math::ceil(gl_state.first.second[3] * yoff);
 
 		tvg::Paint::rel(picture);
 
-		gl_state.ready = true;
+		gl_state.first.first = true;
 	}
 
-	p_slot->bitmap_left = (FT_Int)gl_state.x;
-	p_slot->bitmap_top = (FT_Int)-gl_state.y;
+	p_slot->bitmap_left = (FT_Int)gl_state.first.second[0];
+	p_slot->bitmap_top = (FT_Int)-gl_state.first.second[1];
 
-	double tmpd = Math::ceil(gl_state.h);
+	double tmpd = Math::ceil(gl_state.first.second[3]);
 	p_slot->bitmap.rows = (unsigned int)tmpd;
-	tmpd = Math::ceil(gl_state.w);
+	tmpd = Math::ceil(gl_state.first.second[2]);
 	p_slot->bitmap.width = (unsigned int)tmpd;
 	p_slot->bitmap.pitch = (int)p_slot->bitmap.width * 4;
 
 	p_slot->bitmap.pixel_mode = FT_PIXEL_MODE_BGRA;
 
-	float metrics_width = (float)gl_state.w;
-	float metrics_height = (float)gl_state.h;
+	float metrics_width = (float)gl_state.first.second[2];
+	float metrics_height = (float)gl_state.first.second[3];
 
-	float horiBearingX = (float)gl_state.x;
-	float horiBearingY = (float)-gl_state.y;
+	float horiBearingX = (float)gl_state.first.second[0];
+	float horiBearingY = (float)-gl_state.first.second[1];
 
 	float vertBearingX = p_slot->metrics.horiBearingX / 64.0f - p_slot->metrics.horiAdvance / 64.0f / 2;
 	float vertBearingY = (p_slot->metrics.vertAdvance / 64.0f - p_slot->metrics.height / 64.0f) / 2;
@@ -60838,27 +60205,27 @@ FT_Error tvg_svg_in_ot_render(FT_GlyphSlot p_slot, FT_Pointer *p_state) {
 	if (!state) {
 		ERR_FAIL_V_MSG(FT_Err_Invalid_SVG_Document, "SVG in OT state not initialized.");
 	}
-	MutexLock lock(state->mutex);
+	MutexLock lock(state->first);
 
-	if (!state->glyph_map.has(p_slot->glyph_index)) {
+	if (!state->second.first.has(p_slot->glyph_index)) {
 		ERR_FAIL_V_MSG(FT_Err_Invalid_SVG_Document, "SVG glyph not loaded.");
 	}
 
-	GL_State &gl_state = state->glyph_map[p_slot->glyph_index];
-	ERR_FAIL_COND_V_MSG(!gl_state.ready, FT_Err_Invalid_SVG_Document, "SVG glyph not ready.");
+	GL_State &gl_state = state->second.first[p_slot->glyph_index];
+	ERR_FAIL_COND_V_MSG(!gl_state.first.first, FT_Err_Invalid_SVG_Document, "SVG glyph not ready.");
 
 	tvg::Picture *picture = tvg::Picture::gen();
-	tvg::Result res = picture->load(gl_state.xml_code.get_data(), gl_state.xml_code.length(), "svg+xml", nullptr, false);
+	tvg::Result res = picture->load(gl_state.second.first.get_data(), gl_state.second.first.length(), "svg+xml", nullptr, false);
 	if (res != tvg::Result::Success) {
 		tvg::Paint::rel(picture);
 		ERR_FAIL_V_MSG(FT_Err_Invalid_SVG_Document, "Failed to load SVG document (glyph rendering).");
 	}
-	res = picture->size(gl_state.w, gl_state.h);
+	res = picture->size(gl_state.first.second[2], gl_state.first.second[3]);
 	if (res != tvg::Result::Success) {
 		tvg::Paint::rel(picture);
 		ERR_FAIL_V_MSG(FT_Err_Invalid_SVG_Document, "Failed to resize SVG document.");
 	}
-	res = picture->transform(gl_state.m);
+	res = picture->transform(gl_state.second.second);
 	if (res != tvg::Result::Success) {
 		tvg::Paint::rel(picture);
 		ERR_FAIL_V_MSG(FT_Err_Invalid_SVG_Document, "Failed to apply transform to SVG document.");
@@ -60883,7 +60250,7 @@ FT_Error tvg_svg_in_ot_render(FT_GlyphSlot p_slot, FT_Pointer *p_state) {
 		ERR_FAIL_V_MSG(FT_Err_Invalid_Outline, "Failed to sync SVG canvas.");
 	}
 
-	state->glyph_map.erase(p_slot->glyph_index);
+	state->second.first.erase(p_slot->glyph_index);
 
 	p_slot->bitmap.pixel_mode = FT_PIXEL_MODE_BGRA;
 	p_slot->bitmap.num_grays = 256;
@@ -63724,32 +63091,9 @@ private:
 
 	void _load_action_map();
 
-	struct Action
-	{						// An action we've registered with OpenXR
-		String action_name; // Name of our action as presented to Godot (can be altered from the
-							// action map)
-		OpenXRAction::ActionType action_type; // The action type of this action
-		RID action_rid;						  // RID of the action registered with our OpenXR API
-	};
-
-	struct ActionSet
-	{							 // An action set we've registered with OpenXR
-		String action_set_name;	 // Name of our action set
-		bool is_active;			 // If true this action set is active and we will sync it
-		Vector<Action*> actions; // List of actions in this action set
-		RID action_set_rid;		 // RID of the action registered with our OpenXR API
-	};
-
-	struct Tracker
-	{							 // A tracker we've registered with OpenXR
-		String tracker_name;	 // Name of our tracker (can be altered from the action map)
-		Vector<Action*> actions; // Actions related to this tracker
-		Ref<XRTracker>
-			controller_tracker;	 // Our positional tracker object that holds our tracker state
-		RID tracker_rid;		 // RID of the tracker registered with our OpenXR API
-		RID interaction_profile; // RID of the interaction profile bound to this tracker (can be
-								 // null)
-	};
+	using Action = Pair<String, Pair<OpenXRAction::ActionType, RID>>;
+	using ActionSet = Pair<Pair<String, bool>, Pair<Vector<Action*>, RID>>;
+	using Tracker = Pair<Pair<String, Vector<Action*>>, Pair<Ref<XRTracker>, Pair<RID, RID>>>;
 
 	Vector<ActionSet*> action_sets;
 	Vector<RID> interaction_profiles;
@@ -64615,18 +63959,18 @@ bool OpenXRAPI::interaction_profile_supports_io_path(
 	ERR_FAIL_NULL_V_MSG(
 		io_path, false, "OpenXR: Unsupported io path " + String(p_ip_path) + String(p_io_path));
 
-	if (io_path->openxr_extension_names == "") {
+	if (io_path->first[3] == "") {
 		// no extension needed, core io paths are always "supported", they just won't be used if not
 		// really supported
 		return true;
 	}
 
-	if (!is_any_extension_enabled(io_path->openxr_extension_names)) {
+	if (!is_any_extension_enabled(io_path->first[3])) {
 		// It is very likely we have io paths for which the extension is not available so don't
 		// flood the logs with unnecessary spam.
 		print_verbose("OpenXR: IO path " + String(p_ip_path) + String(p_io_path) +
 					  " requires extension " +
-					  io_path->openxr_extension_names.replace(",", " or "));
+					  io_path->first[3].replace(",", " or "));
 		return false;
 	}
 
@@ -65473,7 +64817,7 @@ RID OpenXRAPI::get_tracker_rid(XrPath p_path)
 {
 	for (const RID& tracker_rid : data->tracker_owner.get_owned_list()) {
 		Tracker* tracker = data->tracker_owner.get_or_null(tracker_rid);
-		if (tracker && tracker->toplevel_path == p_path) {
+		if (tracker && tracker->second.first == p_path) {
 			return tracker_rid;
 		}
 	}
@@ -65485,7 +64829,7 @@ RID OpenXRAPI::find_tracker(const String& p_name)
 {
 	for (const RID& tracker_rid : data->tracker_owner.get_owned_list()) {
 		Tracker* tracker = data->tracker_owner.get_or_null(tracker_rid);
-		if (tracker && tracker->name == p_name) {
+		if (tracker && tracker->first == p_name) {
 			return tracker_rid;
 		}
 	}
@@ -65498,12 +64842,12 @@ RID OpenXRAPI::tracker_create(const String& p_name)
 	ERR_FAIL_COND_V(data->instance == XR_NULL_HANDLE, RID());
 
 	Tracker new_tracker;
-	new_tracker.name = p_name;
-	new_tracker.toplevel_path = XR_NULL_PATH;
-	new_tracker.active_profile_rid = RID();
+	new_tracker.first = p_name;
+	new_tracker.second.first = XR_NULL_PATH;
+	new_tracker.second.second = RID();
 
-	new_tracker.toplevel_path = get_xr_path(p_name);
-	ERR_FAIL_COND_V(new_tracker.toplevel_path == XR_NULL_PATH, RID());
+	new_tracker.second.first = get_xr_path(p_name);
+	ERR_FAIL_COND_V(new_tracker.second.first == XR_NULL_PATH, RID());
 
 	return data->tracker_owner.make_rid(new_tracker);
 }
@@ -65517,7 +64861,7 @@ String OpenXRAPI::tracker_get_name(RID p_tracker)
 	Tracker* tracker = data->tracker_owner.get_or_null(p_tracker);
 	ERR_FAIL_NULL_V(tracker, String());
 
-	return tracker->name;
+	return tracker->first;
 }
 
 void OpenXRAPI::tracker_check_profile(RID p_tracker, XrSession p_session)
@@ -65529,7 +64873,7 @@ void OpenXRAPI::tracker_check_profile(RID p_tracker, XrSession p_session)
 	Tracker* tracker = data->tracker_owner.get_or_null(p_tracker);
 	ERR_FAIL_NULL(tracker);
 
-	if (tracker->toplevel_path == XR_NULL_PATH) {
+	if (tracker->second.first == XR_NULL_PATH) {
 		// no path, how was this even created?
 		return;
 	}
@@ -65541,20 +64885,20 @@ void OpenXRAPI::tracker_check_profile(RID p_tracker, XrSession p_session)
 	};
 
 	XrResult result =
-		xrGetCurrentInteractionProfile(p_session, tracker->toplevel_path, &profile_state);
+		xrGetCurrentInteractionProfile(p_session, tracker->second.first, &profile_state);
 	if (XR_FAILED(result)) {
-		// print_line("OpenXR: Failed to get interaction profile for", itos(tracker->toplevel_path),
+		// print_line("OpenXR: Failed to get interaction profile for", itos(tracker->second.first),
 		// 	"[", get_error_string(result), "]");
 		return;
 	}
 
 	XrPath new_profile = profile_state.interactionProfile;
-	XrPath was_profile = get_interaction_profile_path(tracker->active_profile_rid);
+	XrPath was_profile = get_interaction_profile_path(tracker->second.second);
 	if (was_profile != new_profile) {
-		tracker->active_profile_rid = get_interaction_profile_rid(new_profile);
+		tracker->second.second = get_interaction_profile_rid(new_profile);
 
 		if (data->xr_interface) {
-			data->xr_interface->tracker_profile_changed(p_tracker, tracker->active_profile_rid);
+			data->xr_interface->tracker_profile_changed(p_tracker, tracker->second.second);
 		}
 	}
 }
@@ -65575,8 +64919,8 @@ RID OpenXRAPI::action_set_create(
 	ERR_FAIL_COND_V(data->instance == XR_NULL_HANDLE, RID());
 	ActionSet action_set;
 
-	action_set.name = p_name;
-	action_set.is_attached = false;
+	action_set.first = p_name;
+	action_set.second.first = false;
 
 	// create our action set...
 	XrActionSetCreateInfo action_set_info = {
@@ -65591,14 +64935,14 @@ RID OpenXRAPI::action_set_create(
 	copy_string_to_char_buffer(p_localized_name, action_set_info.localizedActionSetName,
 		XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE);
 
-	XrResult result = xrCreateActionSet(data->instance, &action_set_info, &action_set.handle);
+	XrResult result = xrCreateActionSet(data->instance, &action_set_info, &action_set.second.second);
 	if (XR_FAILED(result)) {
 		// print_line(
 		// 	"OpenXR: failed to create action set ", p_name, "! [", get_error_string(result), "]");
 		return RID();
 	}
 
-	set_object_name(XR_OBJECT_TYPE_ACTION_SET, uint64_t(action_set.handle), p_name);
+	set_object_name(XR_OBJECT_TYPE_ACTION_SET, uint64_t(action_set.second.second), p_name);
 
 	return data->action_set_owner.make_rid(action_set);
 }
@@ -65607,7 +64951,7 @@ RID OpenXRAPI::find_action_set(const String& p_name)
 {
 	for (const RID& action_set_rid : data->action_set_owner.get_owned_list()) {
 		ActionSet* action_set = data->action_set_owner.get_or_null(action_set_rid);
-		if (action_set && action_set->name == p_name) {
+		if (action_set && action_set->first == p_name) {
 			return action_set_rid;
 		}
 	}
@@ -65624,7 +64968,7 @@ String OpenXRAPI::action_set_get_name(RID p_action_set)
 	ActionSet* action_set = data->action_set_owner.get_or_null(p_action_set);
 	ERR_FAIL_NULL_V(action_set, String());
 
-	return action_set->name;
+	return action_set->first;
 }
 
 XrActionSet OpenXRAPI::action_set_get_handle(RID p_action_set)
@@ -65636,7 +64980,7 @@ XrActionSet OpenXRAPI::action_set_get_handle(RID p_action_set)
 	ActionSet* action_set = data->action_set_owner.get_or_null(p_action_set);
 	ERR_FAIL_NULL_V(action_set, XR_NULL_HANDLE);
 
-	return action_set->handle;
+	return action_set->second.second;
 }
 
 bool OpenXRAPI::attach_action_sets(const Vector<RID>& p_action_sets)
@@ -65649,11 +64993,11 @@ bool OpenXRAPI::attach_action_sets(const Vector<RID>& p_action_sets)
 		ActionSet* action_set = data->action_set_owner.get_or_null(p_action_sets[i]);
 		ERR_FAIL_NULL_V(action_set, false);
 
-		if (action_set->is_attached) {
+		if (action_set->second.first) {
 			return false;
 		}
 
-		action_handles.set(i, action_set->handle);
+		action_handles.set(i, action_set->second.second);
 	}
 
 	// So according to the docs, once we attach our action set to our session it becomes read only..
@@ -65674,21 +65018,21 @@ bool OpenXRAPI::attach_action_sets(const Vector<RID>& p_action_sets)
 	for (int i = 0; i < p_action_sets.size(); i++) {
 		ActionSet* action_set = data->action_set_owner.get_or_null(p_action_sets[i]);
 		ERR_FAIL_NULL_V(action_set, false);
-		action_set->is_attached = true;
+		action_set->second.first = true;
 	}
 
 	/* For debugging:
-	print_verbose("Attached set " + action_set->name);
+	print_verbose("Attached set " + action_set->first);
 	List<RID> action_rids;
 	action_owner.get_owned_list(&action_rids);
 	for (int i = 0; i < action_rids.size(); i++) {
 		Action * action = action_owner.get_or_null(action_rids[i]);
-		if (action && action->action_set_rid == p_action_set) {
-			print_verbose(" - Action " + action->name + ": " +
-	OpenXRUtil::get_action_type_name(action->action_type)); for (int j = 0; j <
-	action->trackers.size(); j++) { Tracker * tracker =
-	tracker_owner.get_or_null(action->trackers[j].first); if (tracker) { print_verbose("    -
-	" + tracker->name);
+		if (action && action->first.first == p_action_set) {
+			print_verbose(" - Action " + action->first.second + ": " +
+	OpenXRUtil::get_action_type_name(action->second.first)); for (int j = 0; j <
+	action->second.second.first.size(); j++) { Tracker * tracker =
+	tracker_owner.get_or_null(action->second.second.first[j].first); if (tracker) { print_verbose("    -
+	" + tracker->first);
 				}
 			}
 		}
@@ -65703,8 +65047,8 @@ void OpenXRAPI::action_set_free(RID p_action_set)
 	ActionSet* action_set = data->action_set_owner.get_or_null(p_action_set);
 	ERR_FAIL_NULL(action_set);
 
-	if (action_set->handle != XR_NULL_HANDLE) {
-		xrDestroyActionSet(action_set->handle);
+	if (action_set->second.second != XR_NULL_HANDLE) {
+		xrDestroyActionSet(action_set->second.second);
 	}
 
 	data->action_set_owner.free(p_action_set);
@@ -65714,7 +65058,7 @@ RID OpenXRAPI::get_action_rid(XrAction p_action)
 {
 	for (const RID& action_rid : data->action_owner.get_owned_list()) {
 		Action* action = data->action_owner.get_or_null(action_rid);
-		if (action && action->handle == p_action) {
+		if (action && action->second.second.second == p_action) {
 			return action_rid;
 		}
 	}
@@ -65726,8 +65070,8 @@ RID OpenXRAPI::find_action(const String& p_name, const RID& p_action_set)
 {
 	for (const RID& action_rid : data->action_owner.get_owned_list()) {
 		Action* action = data->action_owner.get_or_null(action_rid);
-		if (action && action->name == p_name &&
-			(p_action_set.is_null() || action->action_set_rid == p_action_set)) {
+		if (action && action->first.second == p_name &&
+			(p_action_set.is_null() || action->first.first == p_action_set)) {
 			return action_rid;
 		}
 	}
@@ -65741,28 +65085,28 @@ RID OpenXRAPI::action_create(RID p_action_set, const String& p_name, const Strin
 	ERR_FAIL_COND_V(data->instance == XR_NULL_HANDLE, RID());
 
 	Action action;
-	action.name = p_name;
+	action.first.second = p_name;
 
 	ActionSet* action_set = data->action_set_owner.get_or_null(p_action_set);
 	ERR_FAIL_NULL_V(action_set, RID());
-	ERR_FAIL_COND_V(action_set->handle == XR_NULL_HANDLE, RID());
-	action.action_set_rid = p_action_set;
+	ERR_FAIL_COND_V(action_set->second.second == XR_NULL_HANDLE, RID());
+	action.first.first = p_action_set;
 
 	switch (p_action_type) {
 	case OpenXRAction::OPENXR_ACTION_BOOL:
-		action.action_type = XR_ACTION_TYPE_BOOLEAN_INPUT;
+		action.second.first = XR_ACTION_TYPE_BOOLEAN_INPUT;
 		break;
 	case OpenXRAction::OPENXR_ACTION_FLOAT:
-		action.action_type = XR_ACTION_TYPE_FLOAT_INPUT;
+		action.second.first = XR_ACTION_TYPE_FLOAT_INPUT;
 		break;
 	case OpenXRAction::OPENXR_ACTION_VECTOR2:
-		action.action_type = XR_ACTION_TYPE_VECTOR2F_INPUT;
+		action.second.first = XR_ACTION_TYPE_VECTOR2F_INPUT;
 		break;
 	case OpenXRAction::OPENXR_ACTION_POSE:
-		action.action_type = XR_ACTION_TYPE_POSE_INPUT;
+		action.second.first = XR_ACTION_TYPE_POSE_INPUT;
 		break;
 	case OpenXRAction::OPENXR_ACTION_HAPTIC:
-		action.action_type = XR_ACTION_TYPE_VIBRATION_OUTPUT;
+		action.second.first = XR_ACTION_TYPE_VIBRATION_OUTPUT;
 		break;
 	default:
 		ERR_FAIL_V(RID());
@@ -65772,11 +65116,11 @@ RID OpenXRAPI::action_create(RID p_action_set, const String& p_name, const Strin
 	Vector<XrPath> toplevel_paths;
 	for (int i = 0; i < p_trackers.size(); i++) {
 		Tracker* tracker = data->tracker_owner.get_or_null(p_trackers[i]);
-		if (tracker != nullptr && tracker->toplevel_path != XR_NULL_PATH) {
+		if (tracker != nullptr && tracker->second.first != XR_NULL_PATH) {
 			ActionTracker action_tracker = {p_trackers[i], {XR_NULL_HANDLE, false}};
-			action.trackers.push_back(action_tracker);
+			action.second.second.first.push_back(action_tracker);
 
-			toplevel_paths.push_back(tracker->toplevel_path);
+			toplevel_paths.push_back(tracker->second.first);
 		}
 	}
 
@@ -65784,7 +65128,7 @@ RID OpenXRAPI::action_create(RID p_action_set, const String& p_name, const Strin
 		XR_TYPE_ACTION_CREATE_INFO,		 // type
 		nullptr,						 // next
 		"",								 // actionName
-		action.action_type,				 // actionType
+		action.second.first,				 // actionType
 		uint32_t(toplevel_paths.size()), // countSubactionPaths
 		toplevel_paths.ptr(),			 // subactionPaths
 		""								 // localizedActionName
@@ -65794,14 +65138,14 @@ RID OpenXRAPI::action_create(RID p_action_set, const String& p_name, const Strin
 	copy_string_to_char_buffer(
 		p_localized_name, action_info.localizedActionName, XR_MAX_LOCALIZED_ACTION_NAME_SIZE);
 
-	XrResult result = xrCreateAction(action_set->handle, &action_info, &action.handle);
+	XrResult result = xrCreateAction(action_set->second.second, &action_info, &action.second.second.second);
 	if (XR_FAILED(result)) {
 		// print_line(
 		// 	"OpenXR: failed to create action ", p_name, "! [", get_error_string(result), "]");
 		return RID();
 	}
 
-	set_object_name(XR_OBJECT_TYPE_ACTION, uint64_t(action.handle), p_name);
+	set_object_name(XR_OBJECT_TYPE_ACTION, uint64_t(action.second.second.second), p_name);
 
 	return data->action_owner.make_rid(action);
 }
@@ -65815,7 +65159,7 @@ String OpenXRAPI::action_get_name(RID p_action)
 	Action* action = data->action_owner.get_or_null(p_action);
 	ERR_FAIL_NULL_V(action, String());
 
-	return action->name;
+	return action->first.second;
 }
 
 XrAction OpenXRAPI::action_get_handle(RID p_action)
@@ -65827,7 +65171,7 @@ XrAction OpenXRAPI::action_get_handle(RID p_action)
 	Action* action = data->action_owner.get_or_null(p_action);
 	ERR_FAIL_NULL_V(action, XR_NULL_HANDLE);
 
-	return action->handle;
+	return action->second.second.second;
 }
 
 void OpenXRAPI::action_free(RID p_action)
@@ -65835,8 +65179,8 @@ void OpenXRAPI::action_free(RID p_action)
 	Action* action = data->action_owner.get_or_null(p_action);
 	ERR_FAIL_NULL(action);
 
-	if (action->handle != XR_NULL_HANDLE) {
-		xrDestroyAction(action->handle);
+	if (action->second.second.second != XR_NULL_HANDLE) {
+		xrDestroyAction(action->second.second.second);
 	}
 
 	data->action_owner.free(p_action);
@@ -65846,7 +65190,7 @@ RID OpenXRAPI::get_interaction_profile_rid(XrPath p_path)
 {
 	for (const RID& ip_rid : data->interaction_profile_owner.get_owned_list()) {
 		InteractionProfile* ip = data->interaction_profile_owner.get_or_null(ip_rid);
-		if (ip && ip->path == p_path) {
+		if (ip && ip->second.first == p_path) {
 			return ip_rid;
 		}
 	}
@@ -65863,7 +65207,7 @@ XrPath OpenXRAPI::get_interaction_profile_path(RID p_interaction_profile)
 	InteractionProfile* ip = data->interaction_profile_owner.get_or_null(p_interaction_profile);
 	ERR_FAIL_NULL_V(ip, XR_NULL_PATH);
 
-	return ip->path;
+	return ip->second.first;
 }
 
 RID OpenXRAPI::interaction_profile_create(const String& p_name)
@@ -65876,22 +65220,22 @@ RID OpenXRAPI::interaction_profile_create(const String& p_name)
 
 	InteractionProfile new_interaction_profile;
 
-	new_interaction_profile.internal_name = get_interaction_profile_internal_name(p_name);
+	new_interaction_profile.first.second = get_interaction_profile_internal_name(p_name);
 
 	XrResult result = xrStringToPath(
-		data->instance, new_interaction_profile.internal_name.get_data(), &new_interaction_profile.path);
+		data->instance, new_interaction_profile.first.second.get_data(), &new_interaction_profile.second.first);
 	if (XR_FAILED(result)) {
 		// print_line("OpenXR: failed to get path for ", p_name, "! [", get_error_string(result),
 		// "]");
 		return RID();
 	}
 
-	RID existing_ip = get_interaction_profile_rid(new_interaction_profile.path);
+	RID existing_ip = get_interaction_profile_rid(new_interaction_profile.second.first);
 	if (existing_ip.is_valid()) {
 		return existing_ip;
 	}
 
-	new_interaction_profile.name = p_name;
+	new_interaction_profile.first.first = p_name;
 	return data->interaction_profile_owner.make_rid(new_interaction_profile);
 }
 
@@ -65904,7 +65248,7 @@ String OpenXRAPI::interaction_profile_get_name(RID p_interaction_profile)
 	InteractionProfile* ip = data->interaction_profile_owner.get_or_null(p_interaction_profile);
 	ERR_FAIL_NULL_V(ip, String());
 
-	return ip->name;
+	return ip->first.first;
 }
 
 void OpenXRAPI::interaction_profile_clear_bindings(RID p_interaction_profile)
@@ -65912,7 +65256,7 @@ void OpenXRAPI::interaction_profile_clear_bindings(RID p_interaction_profile)
 	InteractionProfile* ip = data->interaction_profile_owner.get_or_null(p_interaction_profile);
 	ERR_FAIL_NULL(ip);
 
-	ip->bindings.clear();
+	ip->second.second.first.clear();
 }
 
 CharString OpenXRAPI::get_interaction_profile_internal_name(
@@ -66014,28 +65358,28 @@ int OpenXRAPI::interaction_profile_add_binding(
 	InteractionProfile* ip = data->interaction_profile_owner.get_or_null(p_interaction_profile);
 	ERR_FAIL_NULL_V(ip, -1);
 
-	if (!interaction_profile_supports_io_path(ip->name, p_path)) {
+	if (!interaction_profile_supports_io_path(ip->first.first, p_path)) {
 		return -1;
 	}
 
 	XrActionSuggestedBinding binding;
 
 	Action* action = data->action_owner.get_or_null(p_action);
-	ERR_FAIL_COND_V(action == nullptr || action->handle == XR_NULL_HANDLE, -1);
+	ERR_FAIL_COND_V(action == nullptr || action->second.second.second == XR_NULL_HANDLE, -1);
 
-	binding.action = action->handle;
+	binding.action = action->second.second.second;
 
 	XrResult result = xrStringToPath(data->instance,
-		check_profile_path(ip->internal_name, p_path.utf8().get_data()), &binding.binding);
+		check_profile_path(ip->first.second, p_path.utf8().get_data()), &binding.binding);
 	if (XR_FAILED(result)) {
 		// print_line("OpenXR: failed to get path for ", p_path, "! [", get_error_string(result),
 		// "]");
 		return -1;
 	}
 
-	ip->bindings.push_back(binding);
+	ip->second.second.first.push_back(binding);
 
-	return ip->bindings.size() - 1;
+	return ip->second.second.first.size() - 1;
 }
 
 bool OpenXRAPI::interaction_profile_add_modifier(
@@ -66046,7 +65390,7 @@ bool OpenXRAPI::interaction_profile_add_modifier(
 
 	if (!p_modifier.is_empty()) {
 		// Add it to our stack.
-		ip->modifiers.push_back(p_modifier);
+		ip->second.second.second.push_back(p_modifier);
 	}
 
 	return true;
@@ -66064,8 +65408,8 @@ bool OpenXRAPI::interaction_profile_suggest_bindings(RID p_interaction_profile)
 	// Note, extensions should only add binding modifiers if they are supported, else this may fail.
 	XrBindingModificationsKHR binding_modifiers;
 	Vector<const XrBindingModificationBaseHeaderKHR*> modifiers;
-	if (!ip->modifiers.is_empty()) {
-		for (const PackedByteArray& modifier : ip->modifiers) {
+	if (!ip->second.second.second.is_empty()) {
+		for (const PackedByteArray& modifier : ip->second.second.second) {
 			const XrBindingModificationBaseHeaderKHR* ptr =
 				(const XrBindingModificationBaseHeaderKHR*)modifier.ptr();
 			modifiers.push_back(ptr);
@@ -66081,32 +65425,32 @@ bool OpenXRAPI::interaction_profile_suggest_bindings(RID p_interaction_profile)
 	const XrInteractionProfileSuggestedBinding suggested_bindings = {
 		XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING, // type
 		next,										   // next
-		ip->path,									   // interactionProfile
-		uint32_t(ip->bindings.size()),				   // countSuggestedBindings
-		ip->bindings.ptr()							   // suggestedBindings
+		ip->second.first,									   // interactionProfile
+		uint32_t(ip->second.second.first.size()),				   // countSuggestedBindings
+		ip->second.second.first.ptr()							   // suggestedBindings
 	};
 
 	XrResult result = xrSuggestInteractionProfileBindings(data->instance, &suggested_bindings);
 	if (result == XR_ERROR_PATH_UNSUPPORTED) {
 		// this is fine, not all runtimes support all devices.
 		print_verbose(
-			"OpenXR Interaction profile " + ip->name + " is not supported on this runtime");
+			"OpenXR Interaction profile " + ip->first.first + " is not supported on this runtime");
 	}
 	else if (XR_FAILED(result)) {
-		// print_line("OpenXR: failed to suggest bindings for ", ip->name, "! [",
+		// print_line("OpenXR: failed to suggest bindings for ", ip->first.first, "! [",
 		// get_error_string(result), "]");
 		// reporting is enough...
 	}
 
 	/* For debugging:
-	print_verbose("Suggested bindings for " + ip->name);
-	for (int i = 0; i < ip->bindings.size(); i++) {
+	print_verbose("Suggested bindings for " + ip->first.first);
+	for (int i = 0; i < ip->second.second.first.size(); i++) {
 		uint32_t strlen;
 		char path[XR_MAX_PATH_LENGTH];
 
-		String action_name = action_get_name(get_action_rid(ip->bindings[i].action));
+		String action_name = action_get_name(get_action_rid(ip->second.second.first[i].action));
 
-		XrResult result = xrPathToString(instance, ip->bindings[i].binding, XR_MAX_PATH_LENGTH,
+		XrResult result = xrPathToString(instance, ip->second.second.first[i].binding, XR_MAX_PATH_LENGTH,
 	&strlen, path); if (XR_FAILED(result)) { print_line("OpenXR: failed to retrieve bindings for ",
 	action_name, "! [", get_error_string(result), "]");
 		}
@@ -66122,8 +65466,8 @@ void OpenXRAPI::interaction_profile_free(RID p_interaction_profile)
 	InteractionProfile* ip = data->interaction_profile_owner.get_or_null(p_interaction_profile);
 	ERR_FAIL_NULL(ip);
 
-	ip->bindings.clear();
-	ip->modifiers.clear();
+	ip->second.second.first.clear();
+	ip->second.second.second.clear();
 
 	data->interaction_profile_owner.free(p_interaction_profile);
 }
@@ -66140,13 +65484,13 @@ bool OpenXRAPI::get_action_bool(RID p_action, RID p_tracker)
 		return false;
 	}
 
-	ERR_FAIL_COND_V(action->action_type != XR_ACTION_TYPE_BOOLEAN_INPUT, false);
+	ERR_FAIL_COND_V(action->second.first != XR_ACTION_TYPE_BOOLEAN_INPUT, false);
 
 	XrActionStateGetInfo get_info = {
 		XR_TYPE_ACTION_STATE_GET_INFO, // type
 		nullptr,					   // next
-		action->handle,				   // action
-		tracker->toplevel_path		   // subactionPath
+		action->second.second.second,				   // action
+		tracker->second.first		   // subactionPath
 	};
 
 	XrActionStateBoolean result_state;
@@ -66173,13 +65517,13 @@ float OpenXRAPI::get_action_float(RID p_action, RID p_tracker)
 		return 0.0;
 	}
 
-	ERR_FAIL_COND_V(action->action_type != XR_ACTION_TYPE_FLOAT_INPUT, 0.0);
+	ERR_FAIL_COND_V(action->second.first != XR_ACTION_TYPE_FLOAT_INPUT, 0.0);
 
 	XrActionStateGetInfo get_info = {
 		XR_TYPE_ACTION_STATE_GET_INFO, // type
 		nullptr,					   // next
-		action->handle,				   // action
-		tracker->toplevel_path		   // subactionPath
+		action->second.second.second,				   // action
+		tracker->second.first		   // subactionPath
 	};
 
 	XrActionStateFloat result_state;
@@ -66205,13 +65549,13 @@ Vector2 OpenXRAPI::get_action_vector2(RID p_action, RID p_tracker)
 		return Vector2();
 	}
 
-	ERR_FAIL_COND_V(action->action_type != XR_ACTION_TYPE_VECTOR2F_INPUT, Vector2());
+	ERR_FAIL_COND_V(action->second.first != XR_ACTION_TYPE_VECTOR2F_INPUT, Vector2());
 
 	XrActionStateGetInfo get_info = {
 		XR_TYPE_ACTION_STATE_GET_INFO, // type
 		nullptr,					   // next
-		action->handle,				   // action
-		tracker->toplevel_path		   // subactionPath
+		action->second.second.second,				   // action
+		tracker->second.first		   // subactionPath
 	};
 
 	XrActionStateVector2f result_state;
@@ -66240,15 +65584,15 @@ XRPose::TrackingConfidence OpenXRAPI::get_action_pose(RID p_action, RID p_tracke
 	}
 
 	ERR_FAIL_COND_V(
-		action->action_type != XR_ACTION_TYPE_POSE_INPUT, XRPose::XR_TRACKING_CONFIDENCE_NONE);
+		action->second.first != XR_ACTION_TYPE_POSE_INPUT, XRPose::XR_TRACKING_CONFIDENCE_NONE);
 
-	// print_verbose("Checking " + action->name + " => " + tracker->name + " (" +
-	// itos(tracker->toplevel_path) + ")");
+	// print_verbose("Checking " + action->first.second + " => " + tracker->first + " (" +
+	// itos(tracker->second.first) + ")");
 
 	uint64_t index = 0xFFFFFFFF;
-	uint64_t size = uint64_t(action->trackers.size());
+	uint64_t size = uint64_t(action->second.second.first.size());
 	for (uint64_t i = 0; i < size && index == 0xFFFFFFFF; i++) {
-		if (action->trackers[i].first == p_tracker) {
+		if (action->second.second.first[i].first == p_tracker) {
 			index = i;
 		}
 	}
@@ -66263,14 +65607,14 @@ XRPose::TrackingConfidence OpenXRAPI::get_action_pose(RID p_action, RID p_tracke
 		return XRPose::XR_TRACKING_CONFIDENCE_NONE;
 	}
 
-	if (action->trackers[index].second.first == XR_NULL_HANDLE) {
+	if (action->second.second.first[index].second.first == XR_NULL_HANDLE) {
 		// if this is a pose we need to define spaces
 
 		XrActionSpaceCreateInfo action_space_info = {
 			XR_TYPE_ACTION_SPACE_CREATE_INFO, // type
 			nullptr,						  // next
-			action->handle,					  // action
-			tracker->toplevel_path,			  // subactionPath
+			action->second.second.second,					  // action
+			tracker->second.first,			  // subactionPath
 			{
 				{0.0, 0.0, 0.0, 1.0}, // orientation
 				{0.0, 0.0, 0.0}		  // position
@@ -66284,7 +65628,7 @@ XRPose::TrackingConfidence OpenXRAPI::get_action_pose(RID p_action, RID p_tracke
 			return XRPose::XR_TRACKING_CONFIDENCE_NONE;
 		}
 
-		action->trackers.ptrw()[index].second.first = space;
+		action->second.second.first.ptrw()[index].second.first = space;
 	}
 
 	XrSpaceVelocity velocity = {
@@ -66306,7 +65650,7 @@ XRPose::TrackingConfidence OpenXRAPI::get_action_pose(RID p_action, RID p_tracke
 	};
 
 	XrResult result =
-		xrLocateSpace(action->trackers[index].second.first, data->play_space, display_time, &location);
+		xrLocateSpace(action->second.second.first[index].second.first, data->play_space, display_time, &location);
 	if (XR_FAILED(result)) {
 		// print_line("OpenXR: failed to locate space! [", get_error_string(result), "]");
 		return XRPose::XR_TRACKING_CONFIDENCE_NONE;
@@ -66331,13 +65675,13 @@ bool OpenXRAPI::trigger_haptic_pulse(
 		return false;
 	}
 
-	ERR_FAIL_COND_V(action->action_type != XR_ACTION_TYPE_VIBRATION_OUTPUT, false);
+	ERR_FAIL_COND_V(action->second.first != XR_ACTION_TYPE_VIBRATION_OUTPUT, false);
 
 	XrHapticActionInfo action_info = {
 		XR_TYPE_HAPTIC_ACTION_INFO, // type
 		nullptr,					// next
-		action->handle,				// action
-		tracker->toplevel_path		// subactionPath
+		action->second.second.second,				// action
+		tracker->second.first		// subactionPath
 	};
 
 	XrHapticVibration vibration = {
@@ -66840,16 +66184,16 @@ OpenXRInterface::ActionSet* OpenXRInterface::create_action_set(
 
 	// find if it already exists
 	for (int i = 0; i < action_sets.size(); i++) {
-		if (action_sets[i]->action_set_name == p_action_set_name) {
+		if (action_sets[i]->first.first == p_action_set_name) {
 			// already exists in this set
 			return nullptr;
 		}
 	}
 
 	ActionSet* action_set = memnew(ActionSet);
-	action_set->action_set_name = p_action_set_name;
-	action_set->is_active = true;
-	action_set->action_set_rid =
+	action_set->first.first = p_action_set_name;
+	action_set->first.second = true;
+	action_set->second.second =
 		OpenXRAPI::action_set_create(p_action_set_name, p_localized_name, p_priority);
 	action_sets.push_back(action_set);
 
@@ -66865,9 +66209,9 @@ void OpenXRInterface::free_action_sets()
 
 		free_actions(action_set);
 
-		OpenXRAPI::action_set_free(action_set->action_set_rid);
+		OpenXRAPI::action_set_free(action_set->second.second);
 
-		memfree(action_set);
+		memdelete(action_set);
 	}
 	action_sets.clear();
 }
@@ -66878,8 +66222,8 @@ OpenXRInterface::Action* OpenXRInterface::create_action(ActionSet* p_action_set,
 {
 	ERR_FAIL_COND_V(!OpenXRAPI::is_allocated(), nullptr);
 
-	for (int i = 0; i < p_action_set->actions.size(); i++) {
-		if (p_action_set->actions[i]->action_name == p_action_name) {
+	for (int i = 0; i < p_action_set->second.first.size(); i++) {
+		if (p_action_set->second.first[i]->first == p_action_name) {
 			// already exists in this set
 			return nullptr;
 		}
@@ -66887,7 +66231,7 @@ OpenXRInterface::Action* OpenXRInterface::create_action(ActionSet* p_action_set,
 
 	Vector<RID> tracker_rids;
 	for (int i = 0; i < p_trackers.size(); i++) {
-		tracker_rids.push_back(p_trackers[i]->tracker_rid);
+		tracker_rids.push_back(p_trackers[i]->second.second.first);
 	}
 
 	Action* action = memnew(Action);
@@ -66897,32 +66241,32 @@ OpenXRInterface::Action* OpenXRInterface::create_action(ActionSet* p_action_set,
 		// tracker. NOTE need to decide on whether we should keep the naming convention or rename it
 		// on Godots side
 		if (p_action_name == "default_pose") {
-			action->action_name = "default";
+			action->first = "default";
 		}
 		else if (p_action_name == "aim_pose") {
-			action->action_name = "aim";
+			action->first = "aim";
 		}
 		else if (p_action_name == "grip_pose") {
-			action->action_name = "grip";
+			action->first = "grip";
 		}
 		else {
-			action->action_name = p_action_name;
+			action->first = p_action_name;
 		}
 	}
 	else {
-		action->action_name = p_action_name;
+		action->first = p_action_name;
 	}
 
-	action->action_type = p_action_type;
-	action->action_rid = OpenXRAPI::action_create(
-		p_action_set->action_set_rid, p_action_name, p_localized_name, p_action_type, tracker_rids);
-	p_action_set->actions.push_back(action);
+	action->second.first = p_action_type;
+	action->second.second = OpenXRAPI::action_create(
+		p_action_set->second.second, p_action_name, p_localized_name, p_action_type, tracker_rids);
+	p_action_set->second.first.push_back(action);
 
 	// we link our actions back to our trackers so we know which actions to check when we're
 	// processing our trackers
 	for (int i = 0; i < p_trackers.size(); i++) {
-		if (!p_trackers[i]->actions.has(action)) {
-			p_trackers[i]->actions.push_back(action);
+		if (!p_trackers[i]->first.second.has(action)) {
+			p_trackers[i]->first.second.push_back(action);
 		}
 	}
 
@@ -66934,9 +66278,9 @@ OpenXRInterface::Action* OpenXRInterface::find_action(const String& p_action_nam
 	// We just find the first action by this name
 
 	for (int i = 0; i < action_sets.size(); i++) {
-		for (int j = 0; j < action_sets[i]->actions.size(); j++) {
-			if (action_sets[i]->actions[j]->action_name == p_action_name) {
-				return action_sets[i]->actions[j];
+		for (int j = 0; j < action_sets[i]->second.first.size(); j++) {
+			if (action_sets[i]->second.first[j]->first == p_action_name) {
+				return action_sets[i]->second.first[j];
 			}
 		}
 	}
@@ -66949,14 +66293,14 @@ void OpenXRInterface::free_actions(ActionSet* p_action_set)
 {
 	ERR_FAIL_COND(!OpenXRAPI::is_allocated());
 
-	for (int i = 0; i < p_action_set->actions.size(); i++) {
-		Action* action = p_action_set->actions[i];
+	for (int i = 0; i < p_action_set->second.first.size(); i++) {
+		Action* action = p_action_set->second.first[i];
 
-		OpenXRAPI::action_free(action->action_rid);
+		OpenXRAPI::action_free(action->second.second);
 
 		memdelete(action);
 	}
-	p_action_set->actions.clear();
+	p_action_set->second.first.clear();
 }
 
 OpenXRInterface::Tracker* OpenXRInterface::find_tracker(const String& p_tracker_name, bool p_create)
@@ -66967,7 +66311,7 @@ OpenXRInterface::Tracker* OpenXRInterface::find_tracker(const String& p_tracker_
 	Tracker* tracker = nullptr;
 	for (int i = 0; i < trackers.size(); i++) {
 		tracker = trackers[i];
-		if (tracker->tracker_name == p_tracker_name) {
+		if (tracker->first.first == p_tracker_name) {
 			return tracker;
 		}
 	}
@@ -67008,10 +66352,10 @@ OpenXRInterface::Tracker* OpenXRInterface::find_tracker(const String& p_tracker_
 
 	// create a new entry
 	tracker = memnew(Tracker);
-	tracker->tracker_name = p_tracker_name;
-	tracker->tracker_rid = tracker_rid;
-	tracker->controller_tracker = controller_tracker;
-	tracker->interaction_profile = RID();
+	tracker->first.first = p_tracker_name;
+	tracker->second.second.first = tracker_rid;
+	tracker->second.first = controller_tracker;
+	tracker->second.second.second = RID();
 	trackers.push_back(tracker);
 
 	return tracker;
@@ -67021,24 +66365,24 @@ void OpenXRInterface::tracker_profile_changed(RID p_tracker, RID p_interaction_p
 {
 	Tracker* tracker = nullptr;
 	for (int i = 0; i < trackers.size() && tracker == nullptr; i++) {
-		if (trackers[i]->tracker_rid == p_tracker) {
+		if (trackers[i]->second.second.first == p_tracker) {
 			tracker = trackers[i];
 		}
 	}
 	ERR_FAIL_NULL(tracker);
 
-	tracker->interaction_profile = p_interaction_profile;
+	tracker->second.second.second = p_interaction_profile;
 
 	if (p_interaction_profile.is_null()) {
-		print_verbose("OpenXR: Interaction profile for " + tracker->tracker_name + " changed to " +
+		print_verbose("OpenXR: Interaction profile for " + tracker->first.first + " changed to " +
 					  INTERACTION_PROFILE_NONE);
-		tracker->controller_tracker->set_tracker_profile(INTERACTION_PROFILE_NONE);
+		tracker->second.first->set_tracker_profile(INTERACTION_PROFILE_NONE);
 	}
 	else {
 		String name = OpenXRAPI::interaction_profile_get_name(p_interaction_profile);
 		print_verbose(
-			"OpenXR: Interaction profile for " + tracker->tracker_name + " changed to " + name);
-		tracker->controller_tracker->set_tracker_profile(name);
+			"OpenXR: Interaction profile for " + tracker->first.first + " changed to " + name);
+		tracker->second.first->set_tracker_profile(name);
 	}
 }
 
@@ -67067,7 +66411,7 @@ void OpenXRInterface::trigger_haptic_pulse(const String& p_action_name,
 	XrDuration duration = XrDuration(p_duration_sec * 1000000000.0); // seconds -> nanoseconds
 
 	OpenXRAPI::trigger_haptic_pulse(
-		action->action_rid, tracker->tracker_rid, p_frequency, p_amplitude, duration);
+		action->second.second, tracker->second.second.first, p_frequency, p_amplitude, duration);
 }
 
 void OpenXRInterface::free_trackers()
@@ -67078,9 +66422,9 @@ void OpenXRInterface::free_trackers()
 	for (int i = 0; i < trackers.size(); i++) {
 		Tracker* tracker = trackers[i];
 
-		OpenXRAPI::tracker_free(tracker->tracker_rid);
-		XRServer::remove_tracker(tracker->controller_tracker);
-		tracker->controller_tracker.unref();
+		OpenXRAPI::tracker_free(tracker->second.second.first);
+		XRServer::remove_tracker(tracker->second.first);
+		tracker->second.first.unref();
 
 		memdelete(tracker);
 	}
@@ -67294,8 +66638,8 @@ bool OpenXRInterface::is_eye_gaze_interaction_supported()
 bool OpenXRInterface::is_action_set_active(const String& p_action_set) const
 {
 	for (ActionSet* action_set : action_sets) {
-		if (action_set->action_set_name == p_action_set) {
-			return action_set->is_active;
+		if (action_set->first.first == p_action_set) {
+			return action_set->first.second;
 		}
 	}
 
@@ -67306,8 +66650,8 @@ bool OpenXRInterface::is_action_set_active(const String& p_action_set) const
 void OpenXRInterface::set_action_set_active(const String& p_action_set, bool p_active)
 {
 	for (ActionSet* action_set : action_sets) {
-		if (action_set->action_set_name == p_action_set) {
-			action_set->is_active = p_active;
+		if (action_set->first.first == p_action_set) {
+			action_set->first.second = p_active;
 			return;
 		}
 	}
@@ -68486,8 +67830,8 @@ void OpenXRInteractionProfileMetadata::register_io_path(const String& p_interact
 			ERR_FAIL_COND_MSG(interaction_profile.has_io_path(p_openxr_path),
 				p_interaction_profile + " already has io path " + p_openxr_path + " registered!");
 
-			IOPath new_io_path = {p_display_name, p_toplevel_path, p_openxr_path,
-				p_openxr_extension_names, p_action_type};
+			IOPath new_io_path = {{p_display_name, p_toplevel_path, p_openxr_path,
+				p_openxr_extension_names}, p_action_type};
 
 			interaction_profile.io_paths.push_back(new_io_path);
 		}
@@ -68566,7 +67910,7 @@ bool OpenXRInteractionProfileMetadata::InteractionProfile::has_io_path(
 	const String& p_io_path) const
 {
 	for (int i = 0; i < io_paths.size(); i++) {
-		if (io_paths[i].openxr_path == p_io_path) {
+		if (io_paths[i].first[2] == p_io_path) {
 			return true;
 		}
 	}
@@ -68578,7 +67922,7 @@ const OpenXRInteractionProfileMetadata::IOPath*
 OpenXRInteractionProfileMetadata::InteractionProfile::get_io_path(const String& p_io_path) const
 {
 	for (int i = 0; i < io_paths.size(); i++) {
-		if (io_paths[i].openxr_path == p_io_path) {
+		if (io_paths[i].first[2] == p_io_path) {
 			return &io_paths[i];
 		}
 	}

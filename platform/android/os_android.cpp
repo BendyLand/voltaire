@@ -4930,11 +4930,11 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_dispatchTouchEvent(JN
 		jfloat p[6];
 		env->GetFloatArrayRegion(position, i * 6, 6, p);
 		AndroidInputHandler::TouchPos tp;
-		tp.id = (int)p[0];
-		tp.pos = Point2(p[1], p[2]);
-		tp.pressure = p[3];
-		tp.tilt = Vector2(p[4], p[5]);
-		tp.double_tap = p_double_tap;
+		tp.first.first = (int)p[0];
+		tp.first.second = Point2(p[1], p[2]);
+		tp.second.first = p[3];
+		tp.second.second.first = Vector2(p[4], p[5]);
+		tp.second.second.second = p_double_tap;
 		points.push_back(tp);
 	}
 
@@ -8365,11 +8365,11 @@ void AndroidInputHandler::_parse_all_touch(bool p_pressed, bool p_canceled) {
 		for (int i = 0; i < touch.size(); i++) {
 			Ref<InputEventScreenTouch> ev;
 			ev.instantiate();
-			ev->set_index(touch[i].id);
+			ev->set_index(touch[i].first.first);
 			ev->set_pressed(p_pressed);
 			ev->set_canceled(p_canceled);
-			ev->set_position(touch[i].pos);
-			ev->set_double_tap(touch[i].double_tap);
+			ev->set_position(touch[i].first.second);
+			ev->set_double_tap(touch[i].second.second.second);
 			Input::parse_input_event(ev);
 		}
 	}
@@ -8389,11 +8389,11 @@ void AndroidInputHandler::process_touch_event(int p_event, int p_pointer, const 
 
 			touch.resize(p_points.size());
 			for (int i = 0; i < p_points.size(); i++) {
-				touch.write[i].id = p_points[i].id;
-				touch.write[i].pos = p_points[i].pos;
-				touch.write[i].pressure = p_points[i].pressure;
-				touch.write[i].tilt = p_points[i].tilt;
-				touch.write[i].double_tap = p_points[i].double_tap;
+				touch.write[i].first.first = p_points[i].first.first;
+				touch.write[i].first.second = p_points[i].first.second;
+				touch.write[i].second.first = p_points[i].second.first;
+				touch.write[i].second.second.first = p_points[i].second.second.first;
+				touch.write[i].second.second.second = p_points[i].second.second.second;
 			}
 
 			//send touch
@@ -8408,7 +8408,7 @@ void AndroidInputHandler::process_touch_event(int p_event, int p_pointer, const 
 			for (int i = 0; i < touch.size(); i++) {
 				int idx = -1;
 				for (int j = 0; j < p_points.size(); j++) {
-					if (touch[i].id == p_points[j].id) {
+					if (touch[i].first.first == p_points[j].first.first) {
 						idx = j;
 						break;
 					}
@@ -8416,20 +8416,20 @@ void AndroidInputHandler::process_touch_event(int p_event, int p_pointer, const 
 
 				ERR_CONTINUE(idx == -1);
 
-				if (touch[i].pos == p_points[idx].pos) {
+				if (touch[i].first.second == p_points[idx].first.second) {
 					continue; // Don't move unnecessarily.
 				}
 
 				Ref<InputEventScreenDrag> ev;
 				ev.instantiate();
-				ev->set_index(touch[i].id);
-				ev->set_position(p_points[idx].pos);
-				ev->set_relative(p_points[idx].pos - touch[i].pos);
+				ev->set_index(touch[i].first.first);
+				ev->set_position(p_points[idx].first.second);
+				ev->set_relative(p_points[idx].first.second - touch[i].first.second);
 				ev->set_relative_screen_position(ev->get_relative());
-				ev->set_pressure(p_points[idx].pressure);
-				ev->set_tilt(p_points[idx].tilt);
+				ev->set_pressure(p_points[idx].second.first);
+				ev->set_tilt(p_points[idx].second.second.first);
 				Input::parse_input_event(ev);
-				touch.write[i].pos = p_points[idx].pos;
+				touch.write[i].first.second = p_points[idx].first.second;
 			}
 
 		} break;
@@ -8441,16 +8441,16 @@ void AndroidInputHandler::process_touch_event(int p_event, int p_pointer, const 
 		} break;
 		case AMOTION_EVENT_ACTION_POINTER_DOWN: { // add touch
 			for (int i = 0; i < p_points.size(); i++) {
-				if (p_points[i].id == p_pointer) {
+				if (p_points[i].first.first == p_pointer) {
 					TouchPos tp = p_points[i];
 					touch.push_back(tp);
 
 					Ref<InputEventScreenTouch> ev;
 					ev.instantiate();
 
-					ev->set_index(tp.id);
+					ev->set_index(tp.first.first);
 					ev->set_pressed(true);
-					ev->set_position(tp.pos);
+					ev->set_position(tp.first.second);
 					Input::parse_input_event(ev);
 
 					break;
@@ -8459,12 +8459,12 @@ void AndroidInputHandler::process_touch_event(int p_event, int p_pointer, const 
 		} break;
 		case AMOTION_EVENT_ACTION_POINTER_UP: { // remove touch
 			for (int i = 0; i < touch.size(); i++) {
-				if (touch[i].id == p_pointer) {
+				if (touch[i].first.first == p_pointer) {
 					Ref<InputEventScreenTouch> ev;
 					ev.instantiate();
-					ev->set_index(touch[i].id);
+					ev->set_index(touch[i].first.first);
 					ev->set_pressed(false);
-					ev->set_position(touch[i].pos);
+					ev->set_position(touch[i].first.second);
 					Input::parse_input_event(ev);
 					touch.remove_at(i);
 

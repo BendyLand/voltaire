@@ -1342,18 +1342,7 @@ class SceneState : public RefCounted
 		NAME_MASK = (1 << NAME_INDEX_BITS) - 1,
 	};
 
-	struct NodeData
-	{
-		int parent = 0;
-		int owner = 0;
-		int type = 0;
-		int name = 0;
-		int instance = 0;
-		int index = 0;
-
-		Vector<int> properties;
-		Vector<int> groups;
-	};
+	using NodeData = Pair<std::array<int, 6>, Pair<Vector<int>, Vector<int>>>;
 
 
 	Vector<NodeData> nodes;
@@ -2333,11 +2322,9 @@ public:
 	AnimationLibrary();
 };
 
-class AnimatedValuesBackup;
 
 class AnimationMixer : public Node
 {
-	friend AnimatedValuesBackup;
 #ifdef TOOLS_ENABLED
 	bool editing = false;
 	bool dummy = false;
@@ -2612,13 +2599,9 @@ void make_animation_instance(const String& p_name, const PlaybackInfo& p_playbac
 	void set_reset_on_save_enabled(bool p_enabled);
 	bool is_reset_on_save_enabled() const;
 	bool can_apply_reset() const;
-	Ref<AnimatedValuesBackup> make_backup();
-	void restore(const Ref<AnimatedValuesBackup>& p_backup);
 	void reset();
 
 #ifdef TOOLS_ENABLED
-	Ref<AnimatedValuesBackup> apply_reset(bool p_user_initiated = false);
-
 	void set_editing(bool p_editing);
 	bool is_editing() const;
 
@@ -2628,22 +2611,6 @@ void make_animation_instance(const String& p_name, const PlaybackInfo& p_playbac
 
 	AnimationMixer();
 	~AnimationMixer();
-};
-
-class AnimatedValuesBackup : public RefCounted
-{
-	AHashMap<Animation::TrackCacheID, AnimationMixer::TrackCache*, HashHasher> data;
-
-public:
-	void set_data(
-		const AHashMap<Animation::TrackCacheID, AnimationMixer::TrackCache*, HashHasher>& p_data);
-	AHashMap<Animation::TrackCacheID, AnimationMixer::TrackCache*, HashHasher> get_data() const;
-
-	void clear_data();
-
-	AnimationMixer::TrackCache* get_cache_copy(AnimationMixer::TrackCache* p_cache) const;
-
-	~AnimatedValuesBackup() { clear_data(); }
 };
 
 /**
@@ -3569,36 +3536,31 @@ private:
 	Tween::TransitionType auto_capture_transition_type = Tween::TRANS_LINEAR;
 	Tween::EaseType auto_capture_ease_type = Tween::EASE_IN;
 
-	struct PlaybackData
+	bool pb_is_enabled = false;
+	String pb_animation_name;
+	double pb_animation_length = 0.0;
+	double pb_pos = 0.0;
+	float pb_speed_scale = 1.0f;
+	double pb_start_time = 0.0;
+	double pb_end_time = 0.0;
+
+	double _pb_get_start_time() const
 	{
-		bool is_enabled = false;
-		String animation_name;
-		double animation_length = 0.0;
-		double pos = 0.0;
-		float speed_scale = 1.0;
-		double start_time = 0.0;
-		double end_time = 0.0;
-
-		double get_start_time() const
-		{
-			if (is_enabled && (Animation::is_less_approx(start_time, 0) ||
-								  Animation::is_greater_approx(start_time, animation_length))) {
-				return 0;
-			}
-			return start_time;
+		if (pb_is_enabled && (Animation::is_less_approx(pb_start_time, 0) ||
+								 Animation::is_greater_approx(pb_start_time, pb_animation_length))) {
+			return 0;
 		}
+		return pb_start_time;
+	}
 
-		double get_end_time() const
-		{
-			if (is_enabled && (Animation::is_less_approx(end_time, 0) ||
-								  Animation::is_greater_approx(end_time, animation_length))) {
-				return animation_length;
-			}
-			return end_time;
+	double _pb_get_end_time() const
+	{
+		if (pb_is_enabled && (Animation::is_less_approx(pb_end_time, 0) ||
+								 Animation::is_greater_approx(pb_end_time, pb_animation_length))) {
+			return pb_animation_length;
 		}
-	};
-
-	PlaybackData playback_current;
+		return pb_end_time;
+	}
 	String playback_assigned;
 	bool playback_seeked = false;
 	bool playback_internal_seeked = false;
@@ -3622,8 +3584,8 @@ private:
 	void _capture(const String& p_name, bool p_from_end = false, double p_duration = -1.0,
 		Tween::TransitionType p_trans_type = Tween::TRANS_LINEAR,
 		Tween::EaseType p_ease_type = Tween::EASE_IN);
-	void _process_playback_data(PlaybackData& cd, double p_delta, float p_blend, bool p_seeked,
-		bool p_internal_seeked, bool p_started, bool p_is_current = false);
+	void _process_playback_data(double p_delta, float p_blend, bool p_seeked,
+		bool p_internal_seeked, bool p_started);
 	void _blend_playback_data(double p_delta, bool p_started);
 	void _stop_internal(bool p_reset, bool p_keep_state);
 	void _check_immediately_after_start();
@@ -4112,16 +4074,7 @@ class SceneTree final
 public:
 	typedef void (*IdleCallback)();
 
-	struct ProcessGroup
-	{
-		Vector<Node*> nodes;
-		Vector<Node*> physics_nodes;
-		bool node_order_dirty = true;
-		bool physics_node_order_dirty = true;
-		bool removed = false;
-		Node* owner = nullptr;
-		uint64_t last_pass = 0;
-	};
+	using ProcessGroup = Pair<Pair<Vector<Node*>, Vector<Node*>>, Pair<std::array<bool, 3>, Pair<Node*, uint64_t>>>;
 
 
 
@@ -4135,7 +4088,7 @@ public:
 		LocalVector<ProcessGroup*> local_process_group_cache;
 		uint64_t process_last_pass = 1;
 
-		ProcessGroup default_process_group;
+		ProcessGroup default_process_group = {{{}, {}}, {{true, true, false}, {nullptr, 0}}};
 
 		bool node_threading_disabled = false;
 
@@ -8477,52 +8430,11 @@ template <typename T> class TypedArray;
 class Resource;
 template <typename T> class Ref;
 
-class PhysicsShapeQueryParameters2D : public RefCounted
-{
-	PS2DT::ShapeParameters parameters;
-
-	Ref<Resource> shape_ref;
-
-protected:
-
-public:
-	const PS2DT::ShapeParameters& get_parameters() const { return parameters; }
-
-	void set_shape(const Ref<Resource>& p_shape_ref);
-	Ref<Resource> get_shape() const;
-
-	void set_shape_rid(const RID& p_shape);
-
-	RID get_shape_rid() const { return parameters.shape_rid; }
-
-	void set_motion(const Vector2& p_motion) { parameters.motion = p_motion; }
-
-	const Vector2& get_motion() const { return parameters.motion; }
-
-	void set_margin(real_t p_margin) { parameters.margin = p_margin; }
-
-	real_t get_margin() const { return parameters.margin; }
-
-	void set_collision_mask(uint32_t p_mask) { parameters.collision_mask = p_mask; }
-
-	uint32_t get_collision_mask() const { return parameters.collision_mask; }
-
-	void set_collide_with_bodies(bool p_enable) { parameters.collide_with_bodies = p_enable; }
-
-	bool is_collide_with_bodies_enabled() const { return parameters.collide_with_bodies; }
-
-	void set_collide_with_areas(bool p_enable) { parameters.collide_with_areas = p_enable; }
-
-	bool is_collide_with_areas_enabled() const { return parameters.collide_with_areas; }
-};
-
 class GodotSpace2D;
 
 class PhysicsDirectSpaceState2D final
 {
 	GodotSpace2D* space = nullptr;
-
-	Vector<real_t> _cast_motion(PhysicsShapeQueryParameters2D* rp_shape_query);
 
 public:
 	PhysicsDirectSpaceState2D() = default;
@@ -8775,71 +8687,11 @@ enum ProcessInfo {
 
 #include "core/io/ip.h"
 
-class PhysicsTestMotionParameters2D : public RefCounted
-{
-	PS2DT::MotionParameters parameters;
-
-protected:
-
-public:
-	const PS2DT::MotionParameters& get_parameters() const { return parameters; }
-
-	const Vector2& get_motion() const { return parameters.motion; }
-
-	void set_motion(const Vector2& p_motion) { parameters.motion = p_motion; }
-
-	real_t get_margin() const { return parameters.margin; }
-
-	void set_margin(real_t p_margin) { parameters.margin = p_margin; }
-
-	bool is_collide_separation_ray_enabled() const { return parameters.collide_separation_ray; }
-
-	void set_collide_separation_ray_enabled(bool p_enabled)
-	{
-		parameters.collide_separation_ray = p_enabled;
-	}
-
-	bool is_recovery_as_collision_enabled() const { return parameters.recovery_as_collision; }
-
-	void set_recovery_as_collision_enabled(bool p_enabled)
-	{
-		parameters.recovery_as_collision = p_enabled;
-	}
-};
-
-#include "core/io/ip.h"
-
-class PhysicsTestMotionResult2D : public RefCounted
-{
-	PS2DT::MotionResult result;
-
-protected:
-
-public:
-	PS2DT::MotionResult* get_result_ptr() { return &result; }
-
-	Vector2 get_travel() const;
-	Vector2 get_remainder() const;
-
-	Vector2 get_collision_point() const;
-	Vector2 get_collision_normal() const;
-	Vector2 get_collider_velocity() const;
-	RID get_collider_rid() const;
-	int get_collider_shape() const;
-	int get_collision_local_shape() const;
-	real_t get_collision_depth() const;
-	real_t get_collision_safe_fraction() const;
-	real_t get_collision_unsafe_fraction() const;
-};
-
 class GodotPhysicsServer2D;
 class PhysicsDirectSpaceState2D;
 template <typename T> class TypedArray;
 
 template <typename T> class Ref;
-
-class PhysicsTestMotionParameters2D;
-class PhysicsTestMotionResult2D;
 
 namespace PhysicsServer2D
 {
@@ -12148,8 +12000,6 @@ public:
 
 	void body_set_pickable(RID p_body, bool p_pickable);
 
-	bool _body_test_motion(RID p_body, PhysicsTestMotionParameters2D* rp_parameters,
-		const Ref<PhysicsTestMotionResult2D>& p_result = Ref<PhysicsTestMotionResult2D>());
 	bool body_test_motion(RID p_body, const PS2DT::MotionParameters& p_parameters,
 		PS2DT::MotionResult* r_result = nullptr);
 
@@ -13308,25 +13158,6 @@ public:
 
 class PhysicsBody2D;
 
-class KinematicCollision2D : public RefCounted
-{
-	friend class PhysicsBody2D;
-	PS2DT::MotionResult result;
-
-protected:
-
-public:
-	Vector2 get_position() const;
-	Vector2 get_normal() const;
-	Vector2 get_travel() const;
-	Vector2 get_remainder() const;
-	real_t get_angle(const Vector2& p_up_direction = Vector2(0.0, -1.0)) const;
-	real_t get_depth() const;
-	RID get_collider_rid() const;
-	int get_collider_shape_index() const;
-	Vector2 get_collider_velocity() const;
-};
-
 class Joint2D;
 class Skeleton2D;
 
@@ -13374,58 +13205,10 @@ public:
 
 	using DisableMode = CollisionState2D::DisableMode;
 
-	// Plain composed character mover state (for MODE_CHARACTER).
-	struct CharacterMover2D {
-		real_t margin = 0.08f;
-		MotionMode motion_mode = MOTION_MODE_GROUNDED;
-		PlatformOnLeave platform_on_leave = PLATFORM_ON_LEAVE_ADD_VELOCITY;
-
-		bool floor_constant_speed = false;
-		bool floor_stop_on_slope = true;
-		bool floor_block_on_wall = true;
-		bool slide_on_ceiling = true;
-		int max_slides = 4;
-		int platform_layer = 0;
-		real_t floor_max_angle = Math::deg_to_rad((real_t)45.0);
-		real_t floor_snap_length = 1.0f;
-		real_t wall_min_slide_angle = Math::deg_to_rad((real_t)15.0);
-		Vector2 up_direction = Vector2(0.0f, -1.0f);
-		uint32_t platform_floor_layers = UINT32_MAX;
-		uint32_t platform_wall_layers = 0;
-		Vector2 velocity;
-
-		Vector2 floor_normal;
-		Vector2 platform_velocity;
-		Vector2 wall_normal;
-		Vector2 last_motion;
-		Vector2 previous_position;
-		Vector2 real_velocity;
-
-		RID platform_rid;
-		bool on_floor = false;
-		bool on_ceiling = false;
-		bool on_wall = false;
-
-		Vector<PS2DT::MotionResult> motion_results;
-		Vector<Ref<KinematicCollision2D>> slide_colliders;
-	};
-
-	// Plain composed physical bone attachment state (for MODE_PHYSICAL_BONE).
-	struct PhysicalBoneState2D {
-		Skeleton2D *parent_skeleton = nullptr;
-		int bone2d_index = -1;
-		NodePath bone2d_nodepath;
-		bool follow_bone_when_simulating = false;
-		Joint2D *child_joint = nullptr;
-		bool auto_configure_joint = true;
-		bool simulate_physics = false;
-		bool internal_simulate_physics = false;
-	};
 
 private:
 	BodyMode mode = MODE_STATIC;
 	CollisionState2D collision_state;
-	Ref<KinematicCollision2D> motion_cache;
 
 	// Static / Animatable properties.
 	Vector2 constant_linear_velocity;
@@ -13459,8 +13242,43 @@ private:
 	bool custom_integrator = false;
 	CCDMode ccd_mode = CCD_MODE_DISABLED;
 
-	CharacterMover2D character;
-	PhysicalBoneState2D bone_state;
+	// CharacterMover2D flattened fields.
+	real_t cm_margin = 0.08f;
+	MotionMode cm_motion_mode = MOTION_MODE_GROUNDED;
+	PlatformOnLeave cm_platform_on_leave = PLATFORM_ON_LEAVE_ADD_VELOCITY;
+	bool cm_floor_constant_speed = false;
+	bool cm_floor_stop_on_slope = true;
+	bool cm_floor_block_on_wall = true;
+	bool cm_slide_on_ceiling = true;
+	int cm_max_slides = 4;
+	int cm_platform_layer = 0;
+	real_t cm_floor_max_angle = Math::deg_to_rad((real_t)45.0);
+	real_t cm_floor_snap_length = 1.0f;
+	real_t cm_wall_min_slide_angle = Math::deg_to_rad((real_t)15.0);
+	Vector2 cm_up_direction = Vector2(0.0f, -1.0f);
+	uint32_t cm_platform_floor_layers = UINT32_MAX;
+	uint32_t cm_platform_wall_layers = 0;
+	Vector2 cm_velocity;
+	Vector2 cm_floor_normal;
+	Vector2 cm_platform_velocity;
+	Vector2 cm_wall_normal;
+	Vector2 cm_last_motion;
+	Vector2 cm_previous_position;
+	Vector2 cm_real_velocity;
+	RID cm_platform_rid;
+	bool cm_on_floor = false;
+	bool cm_on_ceiling = false;
+	bool cm_on_wall = false;
+	Vector<PS2DT::MotionResult> cm_motion_results;
+	// PhysicalBoneState2D flattened fields.
+	Skeleton2D *pbs_parent_skeleton = nullptr;
+	int pbs_bone2d_index = -1;
+	NodePath pbs_bone2d_nodepath;
+	bool pbs_follow_bone_when_simulating = false;
+	Joint2D *pbs_child_joint = nullptr;
+	bool pbs_auto_configure_joint = true;
+	bool pbs_simulate_physics = false;
+	bool pbs_internal_simulate_physics = false;
 
 	void _apply_server_body_mode();
 	void _reload_physics_characteristics();
@@ -13518,7 +13336,7 @@ public:
 
 	// Common PhysicsBody2D motion & exceptions.
 	bool move_and_collide(const PS2DT::MotionParameters &p_parameters, PS2DT::MotionResult &r_result, bool p_test_only = false, bool p_cancel_sliding = true);
-	bool test_move(const Transform2D &p_from, const Vector2 &p_motion, const Ref<KinematicCollision2D> &r_collision = Ref<KinematicCollision2D>(), real_t p_margin = 0.08f, bool p_recovery_as_collision = false);
+	bool test_move(const Transform2D &p_from, const Vector2 &p_motion, PS2DT::MotionResult *r_result = nullptr, real_t p_margin = 0.08f, bool p_recovery_as_collision = false);
 	Vector2 get_gravity() const;
 	void add_collision_exception_with(Node *rp_node);
 	void remove_collision_exception_with(Node *rp_node);
@@ -13594,59 +13412,55 @@ public:
 	real_t get_constant_torque() const;
 
 	// CharacterMover2D API.
-	CharacterMover2D &get_character_mover() { return character; }
-	const CharacterMover2D &get_character_mover() const { return character; }
 	bool move_and_slide();
 	void apply_floor_snap();
-	const Vector2 &get_velocity() const { return character.velocity; }
-	void set_velocity(const Vector2 &p_velocity) { character.velocity = p_velocity; }
-	const Vector2 &get_up_direction() const { return character.up_direction; }
+	const Vector2 &get_velocity() const { return cm_velocity; }
+	void set_velocity(const Vector2 &p_velocity) { cm_velocity = p_velocity; }
+	const Vector2 &get_up_direction() const { return cm_up_direction; }
 	void set_up_direction(const Vector2 &p_up_direction);
-	bool is_on_floor() const { return character.on_floor; }
-	bool is_on_floor_only() const { return character.on_floor && !character.on_wall && !character.on_ceiling; }
-	bool is_on_wall() const { return character.on_wall; }
-	bool is_on_wall_only() const { return character.on_wall && !character.on_floor && !character.on_ceiling; }
-	bool is_on_ceiling() const { return character.on_ceiling; }
-	bool is_on_ceiling_only() const { return character.on_ceiling && !character.on_floor && !character.on_wall; }
-	const Vector2 &get_last_motion() const { return character.last_motion; }
-	Vector2 get_position_delta() const { return get_global_transform().columns[2] - character.previous_position; }
-	const Vector2 &get_floor_normal() const { return character.floor_normal; }
-	const Vector2 &get_wall_normal() const { return character.wall_normal; }
-	const Vector2 &get_real_velocity() const { return character.real_velocity; }
+	bool is_on_floor() const { return cm_on_floor; }
+	bool is_on_floor_only() const { return cm_on_floor && !cm_on_wall && !cm_on_ceiling; }
+	bool is_on_wall() const { return cm_on_wall; }
+	bool is_on_wall_only() const { return cm_on_wall && !cm_on_floor && !cm_on_ceiling; }
+	bool is_on_ceiling() const { return cm_on_ceiling; }
+	bool is_on_ceiling_only() const { return cm_on_ceiling && !cm_on_floor && !cm_on_wall; }
+	const Vector2 &get_last_motion() const { return cm_last_motion; }
+	Vector2 get_position_delta() const { return get_global_transform().columns[2] - cm_previous_position; }
+	const Vector2 &get_floor_normal() const { return cm_floor_normal; }
+	const Vector2 &get_wall_normal() const { return cm_wall_normal; }
+	const Vector2 &get_real_velocity() const { return cm_real_velocity; }
 	real_t get_floor_angle(const Vector2 &p_up_direction = Vector2(0.0f, -1.0f)) const;
-	const Vector2 &get_platform_velocity() const { return character.platform_velocity; }
-	int get_slide_collision_count() const { return character.motion_results.size(); }
+	const Vector2 &get_platform_velocity() const { return cm_platform_velocity; }
+	int get_slide_collision_count() const { return cm_motion_results.size(); }
 	PS2DT::MotionResult get_slide_collision(int p_bounce) const;
-	void set_safe_margin(real_t p_margin) { character.margin = p_margin; }
-	real_t get_safe_margin() const { return character.margin; }
-	void set_motion_mode(MotionMode p_mode) { character.motion_mode = p_mode; }
-	MotionMode get_motion_mode() const { return character.motion_mode; }
-	void set_platform_on_leave(PlatformOnLeave p_on_leave) { character.platform_on_leave = p_on_leave; }
-	PlatformOnLeave get_platform_on_leave() const { return character.platform_on_leave; }
+	void set_safe_margin(real_t p_margin) { cm_margin = p_margin; }
+	real_t get_safe_margin() const { return cm_margin; }
+	void set_motion_mode(MotionMode p_mode) { cm_motion_mode = p_mode; }
+	MotionMode get_motion_mode() const { return cm_motion_mode; }
+	void set_platform_on_leave(PlatformOnLeave p_on_leave) { cm_platform_on_leave = p_on_leave; }
+	PlatformOnLeave get_platform_on_leave() const { return cm_platform_on_leave; }
 	void set_max_slides(int p_max_slides);
-	int get_max_slides() const { return character.max_slides; }
-	void set_floor_max_angle(real_t p_radians) { character.floor_max_angle = p_radians; }
-	real_t get_floor_max_angle() const { return character.floor_max_angle; }
+	int get_max_slides() const { return cm_max_slides; }
+	void set_floor_max_angle(real_t p_radians) { cm_floor_max_angle = p_radians; }
+	real_t get_floor_max_angle() const { return cm_floor_max_angle; }
 	void set_floor_snap_length(real_t p_len);
-	real_t get_floor_snap_length() const { return character.floor_snap_length; }
-	void set_wall_min_slide_angle(real_t p_radians) { character.wall_min_slide_angle = p_radians; }
-	real_t get_wall_min_slide_angle() const { return character.wall_min_slide_angle; }
+	real_t get_floor_snap_length() const { return cm_floor_snap_length; }
+	void set_wall_min_slide_angle(real_t p_radians) { cm_wall_min_slide_angle = p_radians; }
+	real_t get_wall_min_slide_angle() const { return cm_wall_min_slide_angle; }
 
 	// PhysicalBoneState2D API.
-	PhysicalBoneState2D &get_physical_bone_state() { return bone_state; }
-	const PhysicalBoneState2D &get_physical_bone_state() const { return bone_state; }
-	Joint2D *get_joint() const { return bone_state.child_joint; }
-	bool get_auto_configure_joint() const { return bone_state.auto_configure_joint; }
+	Joint2D *get_joint() const { return pbs_child_joint; }
+	bool get_auto_configure_joint() const { return pbs_auto_configure_joint; }
 	void set_auto_configure_joint(bool p_auto_configure);
 	void set_simulate_physics(bool p_simulate);
-	bool get_simulate_physics() const { return bone_state.simulate_physics; }
-	bool is_simulating_physics() const { return bone_state.internal_simulate_physics; }
-	void set_bone2d_nodepath(const NodePath &p_nodepath) { bone_state.bone2d_nodepath = p_nodepath; }
-	NodePath get_bone2d_nodepath() const { return bone_state.bone2d_nodepath; }
-	void set_bone2d_index(int p_bone_idx) { bone_state.bone2d_index = p_bone_idx; }
-	int get_bone2d_index() const { return bone_state.bone2d_index; }
+	bool get_simulate_physics() const { return pbs_simulate_physics; }
+	bool is_simulating_physics() const { return pbs_internal_simulate_physics; }
+	void set_bone2d_nodepath(const NodePath &p_nodepath) { pbs_bone2d_nodepath = p_nodepath; }
+	NodePath get_bone2d_nodepath() const { return pbs_bone2d_nodepath; }
+	void set_bone2d_index(int p_bone_idx) { pbs_bone2d_index = p_bone_idx; }
+	int get_bone2d_index() const { return pbs_bone2d_index; }
 	void set_follow_bone_when_simulating(bool p_follow);
-	bool get_follow_bone_when_simulating() const { return bone_state.follow_bone_when_simulating; }
+	bool get_follow_bone_when_simulating() const { return pbs_follow_bone_when_simulating; }
 
 	virtual PackedStringArray get_configuration_warnings() const override;
 };
@@ -14219,7 +14033,6 @@ class Bone2D : public Node2D
 {
 	friend class Skeleton2D;
 #ifdef TOOLS_ENABLED
-	friend class AnimatedValuesBackup;
 #endif
 
 	Bone2D* parent_bone = nullptr;
@@ -14278,7 +14091,6 @@ class Skeleton2D : public Node2D
 {
 	friend class Bone2D;
 #ifdef TOOLS_ENABLED
-	friend class AnimatedValuesBackup;
 #endif
 
 	struct Bone
@@ -17034,22 +16846,7 @@ struct MotionParameters
 	}
 };
 
-struct MotionCollision
-{
-	Vector3 position;
-	Vector3 normal;
-	Vector3 collider_velocity;
-	Vector3 collider_angular_velocity;
-	real_t depth = 0.0;
-	int local_shape = 0;
-	RID collider;
-	int collider_shape = 0;
-
-	real_t get_angle(Vector3 p_up_direction) const
-	{
-		return Math::acos(normal.dot(p_up_direction));
-	}
-};
+using MotionCollision = Pair<Pair<std::array<Vector3, 4>, real_t>, Pair<RID, Pair<int, int>>>;
 
 struct MotionResult
 {
@@ -17081,57 +16878,12 @@ struct MotionResult
 
 class Resource;
 
-class PhysicsShapeQueryParameters3D : public RefCounted
-{
-	PS3DT::ShapeParameters parameters;
-
-	Ref<Resource> shape_ref;
-
-protected:
-
-public:
-	const PS3DT::ShapeParameters& get_parameters() const { return parameters; }
-
-	void set_shape(const Ref<Resource>& p_shape_ref);
-	Ref<Resource> get_shape() const;
-
-	void set_shape_rid(const RID& p_shape);
-
-	RID get_shape_rid() const { return parameters.shape_rid; }
-
-	void set_transform(const Transform3D& p_transform) { parameters.transform = p_transform; }
-
-	const Transform3D& get_transform() const { return parameters.transform; }
-
-	void set_motion(const Vector3& p_motion) { parameters.motion = p_motion; }
-
-	const Vector3& get_motion() const { return parameters.motion; }
-
-	void set_margin(real_t p_margin) { parameters.margin = p_margin; }
-
-	real_t get_margin() const { return parameters.margin; }
-
-	void set_collision_mask(uint32_t p_mask) { parameters.collision_mask = p_mask; }
-
-	uint32_t get_collision_mask() const { return parameters.collision_mask; }
-
-	void set_collide_with_bodies(bool p_enable) { parameters.collide_with_bodies = p_enable; }
-
-	bool is_collide_with_bodies_enabled() const { return parameters.collide_with_bodies; }
-
-	void set_collide_with_areas(bool p_enable) { parameters.collide_with_areas = p_enable; }
-
-	bool is_collide_with_areas_enabled() const { return parameters.collide_with_areas; }
-};
-
 class JoltBody3D;
 class JoltSpace3D;
 
 class PhysicsDirectSpaceState3D final
 {
 	JoltSpace3D* space = nullptr;
-
-	Vector<real_t> _cast_motion(PhysicsShapeQueryParameters3D* rp_shape_query);
 
 public:
 	PhysicsDirectSpaceState3D() = default;
@@ -17531,79 +17283,11 @@ public:
 
 #include "core/io/ip.h"
 
-class PhysicsTestMotionParameters3D : public RefCounted
-{
-	PS3DT::MotionParameters parameters;
-
-public:
-	const PS3DT::MotionParameters& get_parameters() const { return parameters; }
-
-	const Transform3D& get_from() const { return parameters.from; }
-
-	void set_from(const Transform3D& p_from) { parameters.from = p_from; }
-
-	const Vector3& get_motion() const { return parameters.motion; }
-
-	void set_motion(const Vector3& p_motion) { parameters.motion = p_motion; }
-
-	real_t get_margin() const { return parameters.margin; }
-
-	void set_margin(real_t p_margin) { parameters.margin = p_margin; }
-
-	int get_max_collisions() const { return parameters.max_collisions; }
-
-	void set_max_collisions(int p_max_collisions) { parameters.max_collisions = p_max_collisions; }
-
-	bool is_collide_separation_ray_enabled() const { return parameters.collide_separation_ray; }
-
-	void set_collide_separation_ray_enabled(bool p_enabled)
-	{
-		parameters.collide_separation_ray = p_enabled;
-	}
-
-	bool is_recovery_as_collision_enabled() const { return parameters.recovery_as_collision; }
-
-	void set_recovery_as_collision_enabled(bool p_enabled)
-	{
-		parameters.recovery_as_collision = p_enabled;
-	}
-};
-
-#include "core/io/ip.h"
-
-class PhysicsTestMotionResult3D : public RefCounted
-{
-	PS3DT::MotionResult result;
-
-protected:
-
-public:
-	PS3DT::MotionResult* get_result_ptr() { return &result; }
-
-	Vector3 get_travel() const;
-	Vector3 get_remainder() const;
-	real_t get_collision_safe_fraction() const;
-	real_t get_collision_unsafe_fraction() const;
-
-	int get_collision_count() const;
-
-	Vector3 get_collision_point(int p_collision_index = 0) const;
-	Vector3 get_collision_normal(int p_collision_index = 0) const;
-	Vector3 get_collider_velocity(int p_collision_index = 0) const;
-	RID get_collider_rid(int p_collision_index = 0) const;
-	int get_collider_shape(int p_collision_index = 0) const;
-	int get_collision_local_shape(int p_collision_index = 0) const;
-	real_t get_collision_depth(int p_collision_index = 0) const;
-};
-
 class JoltPhysicsServer3D;
 class PhysicsDirectSpaceState3D;
 template <typename T> class TypedArray;
 
 template <typename T> class Ref;
-
-class PhysicsTestMotionParameters3D;
-class PhysicsTestMotionResult3D;
 
 namespace PhysicsServer3D
 {
@@ -18054,8 +17738,6 @@ public:
 
 	void body_set_ray_pickable(RID p_body, bool p_enable);
 
-	bool _body_test_motion(RID p_body, PhysicsTestMotionParameters3D* rp_parameters,
-		const Ref<PhysicsTestMotionResult3D>& p_result = Ref<PhysicsTestMotionResult3D>());
 	bool body_test_motion(RID p_body, const PS3DT::MotionParameters& p_parameters,
 		PS3DT::MotionResult* r_result = nullptr);
 
@@ -22591,27 +22273,6 @@ struct CollisionState3D {
 	bool has_any_shapes() const { return !shapes.is_empty(); }
 };
 
-class KinematicCollision3D : public RefCounted
-{
-	friend class PhysicsBody3D;
-	PS3DT::MotionResult result;
-
-protected:
-
-public:
-	Vector3 get_travel() const;
-	Vector3 get_remainder() const;
-	int get_collision_count() const;
-	real_t get_depth() const;
-	Vector3 get_position(int p_collision_index = 0) const;
-	Vector3 get_normal(int p_collision_index = 0) const;
-	real_t get_angle(
-		int p_collision_index = 0, const Vector3& p_up_direction = Vector3(0.0, 1.0, 0.0)) const;
-	RID get_collider_rid(int p_collision_index = 0) const;
-	int get_collider_shape_index(int p_collision_index = 0) const;
-	Vector3 get_collider_velocity(int p_collision_index = 0) const;
-};
-
 class PhysicsBody3D;
 class PhysicalBoneSimulator3D;
 
@@ -22799,110 +22460,16 @@ public:
 
 	using DisableMode = CollisionState3D::DisableMode;
 
-	// Plain composed character mover state (for MODE_CHARACTER).
-	struct CharacterMover3D {
-		enum FloorFlagBits : uint8_t {
-			FLOOR_BIT = 1,
-			WALL_BIT = 2,
-			CEILING_BIT = 4,
-			ALL_BITS = 7,
-		};
-
-		real_t margin = 0.001f;
-		MotionMode motion_mode = MOTION_MODE_GROUNDED;
-		PlatformOnLeave platform_on_leave = PLATFORM_ON_LEAVE_ADD_VELOCITY;
-
-		uint8_t flags = 0;
-		bool floor_constant_speed = false;
-		bool floor_stop_on_slope = true;
-		bool floor_block_on_wall = true;
-		bool slide_on_ceiling = true;
-		int max_slides = 6;
-		int platform_layer = 0;
-		RID platform_rid;
-		uint32_t platform_floor_layers = UINT32_MAX;
-		uint32_t platform_wall_layers = 0;
-		real_t floor_snap_length = 0.1f;
-		real_t floor_max_angle = Math::deg_to_rad((real_t)45.0);
-		real_t wall_min_slide_angle = Math::deg_to_rad((real_t)15.0);
-		Vector3 up_direction = Vector3(0.0f, 1.0f, 0.0f);
-		Vector3 velocity;
-		Vector3 floor_normal;
-		Vector3 wall_normal;
-		Vector3 ceiling_normal;
-		Vector3 last_motion;
-		Vector3 platform_velocity;
-		Vector3 platform_angular_velocity;
-		Vector3 platform_ceiling_velocity;
-		Vector3 previous_position;
-		Vector3 real_velocity;
-
-		Vector<PS3DT::MotionResult> motion_results;
-		Vector<Ref<KinematicCollision3D>> slide_colliders;
-	};
-
-	// Plain composed vehicle rig state (for MODE_VEHICLE).
-	struct VehicleRig3D {
-		real_t engine_force = 0.0f;
-		real_t brake = 0.0f;
-		real_t pitch_control = 0.0f;
-		real_t steering = 0.0f;
-		real_t speed_km_hour = 0.0f;
-		HashSet<RID> exclude;
-		Vector<Vector3> forward_ws;
-		Vector<Vector3> axle;
-		Vector<real_t> forward_impulse;
-		Vector<real_t> side_impulse;
-		Vector<VehicleWheel3D *> wheels;
-	};
-
-	// Plain value-type joint configuration & bone attachment state (for MODE_PHYSICAL_BONE).
-	struct PhysicalBoneState3D {
-		// Pin / Cone / Hinge shared parameters.
-		real_t bias = 0.3f;
-		real_t damping = 1.0f;
-		real_t impulse_clamp = 0.0f;
-		real_t swing_span = Math::PI * 0.25f;
-		real_t twist_span = Math::PI;
-		real_t softness = 0.8f;
-		real_t relaxation = 1.0f;
-
-		// Hinge / Slider limits.
-		bool angular_limit_enabled = false;
-		real_t angular_limit_upper = Math::PI * 0.5f;
-		real_t angular_limit_lower = -Math::PI * 0.5f;
-		real_t angular_limit_bias = 0.3f;
-		real_t angular_limit_softness = 0.9f;
-		real_t angular_limit_relaxation = 1.0f;
-		real_t angular_limit_restitution = 0.7f;
-		real_t angular_limit_damping = 1.0f;
-
-		real_t linear_limit_upper = 1.0f;
-		real_t linear_limit_lower = -1.0f;
-		real_t linear_limit_softness = 1.0f;
-		real_t linear_limit_restitution = 0.7f;
-		real_t linear_limit_damping = 1.0f;
-
-		BoneJointType joint_type = BONE_JOINT_NONE;
-		Transform3D joint_offset;
-		RID joint;
-		Transform3D body_offset;
-		Transform3D body_offset_inverse;
-		bool simulate_physics = false;
-		bool internal_simulate_physics = false;
-		int bone_id = -1;
-		String bone_name;
-		real_t bounce = 0.0f;
-		real_t friction = 1.0f;
-#ifdef TOOLS_ENABLED
-		bool gizmo_move_joint = false;
-#endif
+	enum FloorFlagBits : uint8_t {
+		CM_FLOOR_BIT = 1,
+		CM_WALL_BIT = 2,
+		CM_CEILING_BIT = 4,
+		CM_ALL_BITS = 7,
 	};
 
 private:
 	BodyMode mode = MODE_STATIC;
 	CollisionState3D collision_state;
-	Ref<KinematicCollision3D> motion_cache;
 	uint16_t locked_axis = 0;
 
 	// Static / Animatable properties.
@@ -22939,16 +22506,89 @@ private:
 	bool custom_integrator = false;
 	bool contact_monitor = false;
 
-	CharacterMover3D character;
-	VehicleRig3D vehicle;
-	PhysicalBoneState3D bone_state;
+	// CharacterMover3D flattened fields.
+	real_t cm_margin = 0.001f;
+	MotionMode cm_motion_mode = MOTION_MODE_GROUNDED;
+	PlatformOnLeave cm_platform_on_leave = PLATFORM_ON_LEAVE_ADD_VELOCITY;
+	uint8_t cm_flags = 0;
+	bool cm_floor_constant_speed = false;
+	bool cm_floor_stop_on_slope = true;
+	bool cm_floor_block_on_wall = true;
+	bool cm_slide_on_ceiling = true;
+	int cm_max_slides = 6;
+	int cm_platform_layer = 0;
+	RID cm_platform_rid;
+	uint32_t cm_platform_floor_layers = UINT32_MAX;
+	uint32_t cm_platform_wall_layers = 0;
+	real_t cm_floor_snap_length = 0.1f;
+	real_t cm_floor_max_angle = Math::deg_to_rad((real_t)45.0);
+	real_t cm_wall_min_slide_angle = Math::deg_to_rad((real_t)15.0);
+	Vector3 cm_up_direction = Vector3(0.0f, 1.0f, 0.0f);
+	Vector3 cm_velocity;
+	Vector3 cm_floor_normal;
+	Vector3 cm_wall_normal;
+	Vector3 cm_ceiling_normal;
+	Vector3 cm_last_motion;
+	Vector3 cm_platform_velocity;
+	Vector3 cm_platform_angular_velocity;
+	Vector3 cm_platform_ceiling_velocity;
+	Vector3 cm_previous_position;
+	Vector3 cm_real_velocity;
+	Vector<PS3DT::MotionResult> cm_motion_results;
+	// VehicleRig3D flattened fields.
+	real_t vr_engine_force = 0.0f;
+	real_t vr_brake = 0.0f;
+	real_t vr_pitch_control = 0.0f;
+	real_t vr_steering = 0.0f;
+	real_t vr_speed_km_hour = 0.0f;
+	HashSet<RID> vr_exclude;
+	Vector<Vector3> vr_forward_ws;
+	Vector<Vector3> vr_axle;
+	Vector<real_t> vr_forward_impulse;
+	Vector<real_t> vr_side_impulse;
+	Vector<VehicleWheel3D *> vr_wheels;
+	// PhysicalBoneState3D flattened fields.
+	real_t pbs_bias = 0.3f;
+	real_t pbs_damping = 1.0f;
+	real_t pbs_impulse_clamp = 0.0f;
+	real_t pbs_swing_span = Math::PI * 0.25f;
+	real_t pbs_twist_span = Math::PI;
+	real_t pbs_softness = 0.8f;
+	real_t pbs_relaxation = 1.0f;
+	bool pbs_angular_limit_enabled = false;
+	real_t pbs_angular_limit_upper = Math::PI * 0.5f;
+	real_t pbs_angular_limit_lower = -Math::PI * 0.5f;
+	real_t pbs_angular_limit_bias = 0.3f;
+	real_t pbs_angular_limit_softness = 0.9f;
+	real_t pbs_angular_limit_relaxation = 1.0f;
+	real_t pbs_angular_limit_restitution = 0.7f;
+	real_t pbs_angular_limit_damping = 1.0f;
+	real_t pbs_linear_limit_upper = 1.0f;
+	real_t pbs_linear_limit_lower = -1.0f;
+	real_t pbs_linear_limit_softness = 1.0f;
+	real_t pbs_linear_limit_restitution = 0.7f;
+	real_t pbs_linear_limit_damping = 1.0f;
+	BoneJointType pbs_joint_type = BONE_JOINT_NONE;
+	Transform3D pbs_joint_offset;
+	RID pbs_joint;
+	Transform3D pbs_body_offset;
+	Transform3D pbs_body_offset_inverse;
+	bool pbs_simulate_physics = false;
+	bool pbs_internal_simulate_physics = false;
+	int pbs_bone_id = -1;
+	String pbs_bone_name;
+	real_t pbs_bounce = 0.0f;
+	real_t pbs_friction = 1.0f;
+#ifdef TOOLS_ENABLED
+	bool pbs_gizmo_move_joint = false;
+#endif
 
 	void _apply_server_body_mode();
 	void _update_kinematic_motion();
 	void _body_state_changed(PhysicsDirectBodyState3D *p_state);
 
 	// Character helpers.
-	void _set_collision_direction(const PS3DT::MotionResult &p_result, uint8_t &r_state, uint8_t p_apply_state = CharacterMover3D::ALL_BITS);
+	void _set_collision_direction(const PS3DT::MotionResult &p_result, uint8_t &r_state, uint8_t p_apply_state = CM_ALL_BITS);
 	bool _on_floor_if_snapped(bool p_was_on_floor, bool p_vel_dir_facing_up);
 	void _snap_on_floor(bool p_was_on_floor, bool p_vel_dir_facing_up);
 
@@ -23018,7 +22658,7 @@ public:
 
 	// Common PhysicsBody3D motion, locks & exceptions.
 	bool move_and_collide(const PS3DT::MotionParameters &p_parameters, PS3DT::MotionResult &r_result, bool p_test_only = false, bool p_cancel_sliding = true);
-	bool test_move(const Transform3D &p_from, const Vector3 &p_motion, const Ref<KinematicCollision3D> &r_collision = Ref<KinematicCollision3D>(), real_t p_margin = 0.001f, bool p_recovery_as_collision = false, int p_max_collisions = 1);
+	bool test_move(const Transform3D &p_from, const Vector3 &p_motion, PS3DT::MotionResult *r_result = nullptr, real_t p_margin = 0.001f, bool p_recovery_as_collision = false, int p_max_collisions = 1);
 	Vector3 get_gravity() const;
 
 	void set_axis_lock(PS3DE::BodyAxis p_axis, bool p_lock);
@@ -23105,93 +22745,87 @@ public:
 	Vector3 get_constant_torque() const;
 
 	// CharacterMover3D API.
-	CharacterMover3D &get_character_mover() { return character; }
-	const CharacterMover3D &get_character_mover() const { return character; }
 	bool move_and_slide();
 	void apply_floor_snap();
-	const Vector3 &get_velocity() const { return character.velocity; }
-	void set_velocity(const Vector3 &p_velocity) { character.velocity = p_velocity; }
-	const Vector3 &get_up_direction() const { return character.up_direction; }
+	const Vector3 &get_velocity() const { return cm_velocity; }
+	void set_velocity(const Vector3 &p_velocity) { cm_velocity = p_velocity; }
+	const Vector3 &get_up_direction() const { return cm_up_direction; }
 	void set_up_direction(const Vector3 &p_up_direction);
-	bool is_on_floor() const { return (character.flags & CharacterMover3D::FLOOR_BIT) != 0; }
-	bool is_on_floor_only() const { return character.flags == CharacterMover3D::FLOOR_BIT; }
-	bool is_on_wall() const { return (character.flags & CharacterMover3D::WALL_BIT) != 0; }
-	bool is_on_wall_only() const { return character.flags == CharacterMover3D::WALL_BIT; }
-	bool is_on_ceiling() const { return (character.flags & CharacterMover3D::CEILING_BIT) != 0; }
-	bool is_on_ceiling_only() const { return character.flags == CharacterMover3D::CEILING_BIT; }
-	const Vector3 &get_last_motion() const { return character.last_motion; }
-	Vector3 get_position_delta() const { return get_global_transform().origin - character.previous_position; }
-	const Vector3 &get_floor_normal() const { return character.floor_normal; }
-	const Vector3 &get_wall_normal() const { return character.wall_normal; }
-	const Vector3 &get_real_velocity() const { return character.real_velocity; }
+	bool is_on_floor() const { return (cm_flags & CM_FLOOR_BIT) != 0; }
+	bool is_on_floor_only() const { return cm_flags == CM_FLOOR_BIT; }
+	bool is_on_wall() const { return (cm_flags & CM_WALL_BIT) != 0; }
+	bool is_on_wall_only() const { return cm_flags == CM_WALL_BIT; }
+	bool is_on_ceiling() const { return (cm_flags & CM_CEILING_BIT) != 0; }
+	bool is_on_ceiling_only() const { return cm_flags == CM_CEILING_BIT; }
+	const Vector3 &get_last_motion() const { return cm_last_motion; }
+	Vector3 get_position_delta() const { return get_global_transform().origin - cm_previous_position; }
+	const Vector3 &get_floor_normal() const { return cm_floor_normal; }
+	const Vector3 &get_wall_normal() const { return cm_wall_normal; }
+	const Vector3 &get_real_velocity() const { return cm_real_velocity; }
 	real_t get_floor_angle(const Vector3 &p_up_direction = Vector3(0.0f, 1.0f, 0.0f)) const;
-	const Vector3 &get_platform_velocity() const { return character.platform_velocity; }
-	const Vector3 &get_platform_angular_velocity() const { return character.platform_angular_velocity; }
-	int get_slide_collision_count() const { return character.motion_results.size(); }
+	const Vector3 &get_platform_velocity() const { return cm_platform_velocity; }
+	const Vector3 &get_platform_angular_velocity() const { return cm_platform_angular_velocity; }
+	int get_slide_collision_count() const { return cm_motion_results.size(); }
 	PS3DT::MotionResult get_slide_collision(int p_bounce) const;
-	void set_safe_margin(real_t p_margin) { character.margin = p_margin; }
-	real_t get_safe_margin() const { return character.margin; }
-	bool is_floor_stop_on_slope_enabled() const { return character.floor_stop_on_slope; }
-	void set_floor_stop_on_slope_enabled(bool p_enabled) { character.floor_stop_on_slope = p_enabled; }
-	bool is_floor_constant_speed_enabled() const { return character.floor_constant_speed; }
-	void set_floor_constant_speed_enabled(bool p_enabled) { character.floor_constant_speed = p_enabled; }
-	bool is_floor_block_on_wall_enabled() const { return character.floor_block_on_wall; }
-	void set_floor_block_on_wall_enabled(bool p_enabled) { character.floor_block_on_wall = p_enabled; }
-	bool is_slide_on_ceiling_enabled() const { return character.slide_on_ceiling; }
-	void set_slide_on_ceiling_enabled(bool p_enabled) { character.slide_on_ceiling = p_enabled; }
-	int get_max_slides() const { return character.max_slides; }
+	void set_safe_margin(real_t p_margin) { cm_margin = p_margin; }
+	real_t get_safe_margin() const { return cm_margin; }
+	bool is_floor_stop_on_slope_enabled() const { return cm_floor_stop_on_slope; }
+	void set_floor_stop_on_slope_enabled(bool p_enabled) { cm_floor_stop_on_slope = p_enabled; }
+	bool is_floor_constant_speed_enabled() const { return cm_floor_constant_speed; }
+	void set_floor_constant_speed_enabled(bool p_enabled) { cm_floor_constant_speed = p_enabled; }
+	bool is_floor_block_on_wall_enabled() const { return cm_floor_block_on_wall; }
+	void set_floor_block_on_wall_enabled(bool p_enabled) { cm_floor_block_on_wall = p_enabled; }
+	bool is_slide_on_ceiling_enabled() const { return cm_slide_on_ceiling; }
+	void set_slide_on_ceiling_enabled(bool p_enabled) { cm_slide_on_ceiling = p_enabled; }
+	int get_max_slides() const { return cm_max_slides; }
 	void set_max_slides(int p_max_slides);
-	real_t get_floor_max_angle() const { return character.floor_max_angle; }
-	void set_floor_max_angle(real_t p_radians) { character.floor_max_angle = p_radians; }
-	real_t get_floor_snap_length() const { return character.floor_snap_length; }
+	real_t get_floor_max_angle() const { return cm_floor_max_angle; }
+	void set_floor_max_angle(real_t p_radians) { cm_floor_max_angle = p_radians; }
+	real_t get_floor_snap_length() const { return cm_floor_snap_length; }
 	void set_floor_snap_length(real_t p_floor_snap_length);
-	real_t get_wall_min_slide_angle() const { return character.wall_min_slide_angle; }
-	void set_wall_min_slide_angle(real_t p_radians) { character.wall_min_slide_angle = p_radians; }
-	uint32_t get_platform_floor_layers() const { return character.platform_floor_layers; }
-	void set_platform_floor_layers(uint32_t p_exclude_layer) { character.platform_floor_layers = p_exclude_layer; }
-	uint32_t get_platform_wall_layers() const { return character.platform_wall_layers; }
-	void set_platform_wall_layers(uint32_t p_exclude_layer) { character.platform_wall_layers = p_exclude_layer; }
-	void set_motion_mode(MotionMode p_mode) { character.motion_mode = p_mode; }
-	MotionMode get_motion_mode() const { return character.motion_mode; }
-	void set_platform_on_leave(PlatformOnLeave p_on_leave) { character.platform_on_leave = p_on_leave; }
-	PlatformOnLeave get_platform_on_leave() const { return character.platform_on_leave; }
+	real_t get_wall_min_slide_angle() const { return cm_wall_min_slide_angle; }
+	void set_wall_min_slide_angle(real_t p_radians) { cm_wall_min_slide_angle = p_radians; }
+	uint32_t get_platform_floor_layers() const { return cm_platform_floor_layers; }
+	void set_platform_floor_layers(uint32_t p_exclude_layer) { cm_platform_floor_layers = p_exclude_layer; }
+	uint32_t get_platform_wall_layers() const { return cm_platform_wall_layers; }
+	void set_platform_wall_layers(uint32_t p_exclude_layer) { cm_platform_wall_layers = p_exclude_layer; }
+	void set_motion_mode(MotionMode p_mode) { cm_motion_mode = p_mode; }
+	MotionMode get_motion_mode() const { return cm_motion_mode; }
+	void set_platform_on_leave(PlatformOnLeave p_on_leave) { cm_platform_on_leave = p_on_leave; }
+	PlatformOnLeave get_platform_on_leave() const { return cm_platform_on_leave; }
 
 	// VehicleRig3D API.
-	VehicleRig3D &get_vehicle_rig() { return vehicle; }
-	const VehicleRig3D &get_vehicle_rig() const { return vehicle; }
 	void set_engine_force(real_t p_engine_force);
-	real_t get_engine_force() const { return vehicle.engine_force; }
+	real_t get_engine_force() const { return vr_engine_force; }
 	void set_brake(real_t p_brake);
-	real_t get_brake() const { return vehicle.brake; }
+	real_t get_brake() const { return vr_brake; }
 	void set_steering(real_t p_steering);
-	real_t get_steering() const { return vehicle.steering; }
+	real_t get_steering() const { return vr_steering; }
 
 	// PhysicalBoneState3D API.
-	PhysicalBoneState3D &get_physical_bone_state() { return bone_state; }
-	const PhysicalBoneState3D &get_physical_bone_state() const { return bone_state; }
 	PhysicalBoneSimulator3D *get_simulator() const;
-	int get_bone_id() const { return bone_state.bone_id; }
-	RID get_joint_rid() const { return bone_state.joint; }
-	void set_bone_joint_type(BoneJointType p_joint_type) { bone_state.joint_type = p_joint_type; }
-	BoneJointType get_bone_joint_type() const { return bone_state.joint_type; }
-	void set_joint_offset(const Transform3D &p_offset) { bone_state.joint_offset = p_offset; }
-	const Transform3D &get_joint_offset() const { return bone_state.joint_offset; }
-	Vector3 get_joint_rotation() const { return bone_state.joint_offset.basis.get_euler_normalized(); }
+	int get_bone_id() const { return pbs_bone_id; }
+	RID get_joint_rid() const { return pbs_joint; }
+	void set_bone_joint_type(BoneJointType p_joint_type) { pbs_joint_type = p_joint_type; }
+	BoneJointType get_bone_joint_type() const { return pbs_joint_type; }
+	void set_joint_offset(const Transform3D &p_offset) { pbs_joint_offset = p_offset; }
+	const Transform3D &get_joint_offset() const { return pbs_joint_offset; }
+	Vector3 get_joint_rotation() const { return pbs_joint_offset.basis.get_euler_normalized(); }
 	void set_body_offset(const Transform3D &p_offset);
-	const Transform3D &get_body_offset() const { return bone_state.body_offset; }
+	const Transform3D &get_body_offset() const { return pbs_body_offset; }
 	void set_simulate_physics(bool p_simulate);
-	bool get_simulate_physics() const { return bone_state.simulate_physics; }
-	bool is_simulating_physics() const { return bone_state.internal_simulate_physics; }
-	void set_bone_name(const String &p_name) { bone_state.bone_name = p_name; }
-	const String &get_bone_name() const { return bone_state.bone_name; }
-	void set_friction(real_t p_friction) { bone_state.friction = p_friction; }
-	real_t get_friction() const { return bone_state.friction; }
-	void set_bounce(real_t p_bounce) { bone_state.bounce = p_bounce; }
-	real_t get_bounce() const { return bone_state.bounce; }
+	bool get_simulate_physics() const { return pbs_simulate_physics; }
+	bool is_simulating_physics() const { return pbs_internal_simulate_physics; }
+	void set_bone_name(const String &p_name) { pbs_bone_name = p_name; }
+	const String &get_bone_name() const { return pbs_bone_name; }
+	void set_friction(real_t p_friction) { pbs_friction = p_friction; }
+	real_t get_friction() const { return pbs_friction; }
+	void set_bounce(real_t p_bounce) { pbs_bounce = p_bounce; }
+	real_t get_bounce() const { return pbs_bounce; }
 	void reset_physics_simulation_state();
 
 #ifdef TOOLS_ENABLED
-	void _set_gizmo_move_joint(bool p_move_joint) { bone_state.gizmo_move_joint = p_move_joint; }
+	void _set_gizmo_move_joint(bool p_move_joint) { pbs_gizmo_move_joint = p_move_joint; }
 	virtual Transform3D get_global_gizmo_transform() const override;
 	virtual Transform3D get_local_gizmo_transform() const override;
 #endif
@@ -25496,29 +25130,26 @@ public:
 
 class Panel;
 
-struct PopupTracker
+namespace PopupTracker
 {
 	enum HideReason
 	{
 		HIDE_REASON_NONE,
-		HIDE_REASON_CANCELED,  // E.g., because of rupture of UI flow (app unfocused). Includes
-							   // closed programmatically.
-		HIDE_REASON_UNFOCUSED, // E.g., user clicked outside.
+		HIDE_REASON_CANCELED,
+		HIDE_REASON_UNFOCUSED,
 	};
 
-	LocalVector<Window*> visible_parents;
-	bool popped_up = false;
-	HideReason hide_reason = HIDE_REASON_NONE;
+	using State = Pair<LocalVector<Window*>, Pair<bool, HideReason>>;
 
 	void configure_window(Window* p_window);
-	void initialize_visible_parents(Window* p_window);
-	void deinitialize_visible_parents(Window* p_window);
-	void post_popup();
-	bool handle_cancel_input(const Window* p_window, const InputEvent& p_event);
-	bool handle_parent_focused(const Window* p_window);
-	void close_pressed(Window* p_window);
-	static Rect2i adjust_popup_rect(const Window* p_window);
-};
+	void initialize_visible_parents(State& r_state, Window* p_window);
+	void deinitialize_visible_parents(State& r_state, Window* p_window);
+	void post_popup(State& r_state);
+	bool handle_cancel_input(State& r_state, const Window* p_window, const InputEvent& p_event);
+	bool handle_parent_focused(State& r_state, const Window* p_window);
+	void close_pressed(State& r_state, Window* p_window);
+	Rect2i adjust_popup_rect(const Window* p_window);
+} // namespace PopupTracker
 
 class Popup : public Window
 {
@@ -25529,7 +25160,7 @@ public:
 	static constexpr HideReason HIDE_REASON_UNFOCUSED = PopupTracker::HIDE_REASON_UNFOCUSED;
 
 private:
-	PopupTracker tracker;
+	PopupTracker::State tracker = {{}, {false, HIDE_REASON_NONE}};
 	bool is_panel = false;
 	Panel* panel = nullptr;
 	bool close_on_accept = false;
@@ -25552,7 +25183,7 @@ protected:
 	void _notification(int p_what);
 
 public:
-	HideReason get_hide_reason() const { return tracker.hide_reason; }
+	HideReason get_hide_reason() const { return tracker.second.second; }
 
 	void set_panel_enabled(bool p_enabled);
 	bool is_panel_enabled() const { return is_panel; }
@@ -27111,7 +26742,7 @@ public:
 	static constexpr HideReason HIDE_REASON_UNFOCUSED = PopupTracker::HIDE_REASON_UNFOCUSED;
 
 private:
-	PopupTracker tracker;
+	PopupTracker::State tracker = {{}, {false, HIDE_REASON_NONE}};
 
 	static HashMap<NativeMenu::SystemMenus, PopupMenu*> system_menus;
 
@@ -27372,7 +27003,7 @@ public:
 
 	virtual RID get_focused_accessibility_element() const override;
 
-	HideReason get_hide_reason() const { return tracker.hide_reason; }
+	HideReason get_hide_reason() const { return tracker.second.second; }
 
 	void _parent_focused();
 
@@ -28058,16 +27689,7 @@ private:
 	mutable Size2 minsize;
 	bool uppercase = false;
 
-	struct Paragraph
-	{
-		bool lines_dirty = true;
-		bool dirty = true;
-		int start = 0;
-
-		String text;
-		RID text_rid;
-		Vector<RID> lines_rid;
-	};
+	using Paragraph = Pair<Pair<Pair<bool, bool>, int>, Pair<String, Pair<RID, Vector<RID>>>>;
 
 	mutable bool dirty = true;
 	mutable bool font_dirty = true;
@@ -30352,18 +29974,6 @@ public:
 
 #include "core/io/ip.h"
 
-class ColorPalette : public Resource
-{
-private:
-	PackedColorArray colors;
-
-protected:
-
-public:
-	void set_colors(const PackedColorArray& p_colors);
-	PackedColorArray get_colors() const;
-};
-
 #include "core/io/ip.h"
 
 #ifdef TOOLS_ENABLED
@@ -30807,9 +30417,6 @@ class ScrollBar;
 class Texture2D;
 class Timer;
 
-class CharFXTransform;
-class RichTextEffect;
-
 class RichTextLabel : public Control
 {
 	enum RTLDrawStep
@@ -30985,48 +30592,9 @@ private:
 	};
 
 
-	struct ImageData
-	{
-		Ref<Texture2D> image;
-		String alt_text;
-		InlineAlignment inline_align = INLINE_ALIGNMENT_CENTER;
-		bool pad = false;
-		ImageUnit width_unit = IMAGE_UNIT_PIXEL;
-		ImageUnit height_unit = IMAGE_UNIT_PIXEL;
-		Rect2 region;
-		Size2 size;
-		Size2 rq_size;
-		Color color;
-		String tooltip;
-
-		~ImageData();
-	};
-
-
-	struct TableData
-	{
-		struct Column
-		{
-			String name;
-			bool expand = false;
-			bool shrink = true;
-			int expand_ratio = 0;
-			int min_width = 0;
-			int max_width = 0;
-			int width = 0;
-		};
-
-		LocalVector<Column> columns;
-		LocalVector<float> rows;
-		LocalVector<float> rows_baseline;
-		String name;
-
-		int align_to_row = -1;
-		int total_width = 0;
-		int total_height = 0;
-		int char_count = 0;
-		InlineAlignment inline_align = INLINE_ALIGNMENT_TOP;
-	};
+	using ImageData = Pair<Pair<Pair<Ref<Texture2D>, String>, Pair<Pair<InlineAlignment, bool>, Pair<ImageUnit, ImageUnit>>>, Pair<Pair<Rect2, Pair<Size2, Size2>>, Pair<Color, String>>>;
+	using TableColumn = Pair<Pair<String, Pair<bool, bool>>, std::array<int, 4>>;
+	using TableData = Pair<Pair<LocalVector<TableColumn>, Pair<LocalVector<float>, LocalVector<float>>>, Pair<String, Pair<std::array<int, 4>, InlineAlignment>>>;
 
 	struct FXData
 	{
@@ -31047,9 +30615,6 @@ private:
 		float speed = 1.0f;
 		Color color = Color(1.0, 1.0, 1.0, 0.25);
 		float ease = -2.0f;
-
-		Ref<CharFXTransform> char_fx_transform;
-		Ref<RichTextEffect> custom_effect;
 
 		explicit FXData(ItemType p_type);
 		~FXData();
@@ -31346,8 +30911,6 @@ private:
 	int _get_wrap_width(const Rect2& p_text_rect) const;
 
 	void _maximum_size_changed();
-
-	Ref<RichTextEffect> _get_custom_effect_by_code(String p_bbcode_identifier);
 
 	void _invalidate_fonts();
 
@@ -32396,15 +31959,8 @@ public:
 	};
 
 private:
-	struct GutterInfo
-	{
-		GutterType type = GutterType::GUTTER_TYPE_STRING;
-		String name = "";
-		int width = 24;
-		bool draw = true;
-		bool clickable = false;
-		bool overwritable = false;
-	};
+	using GutterInfo = Pair<Pair<GutterType, String>, Pair<int, std::array<bool, 3>>>;
+	static GutterInfo _make_default_gutter_info() { return GutterInfo({GutterType::GUTTER_TYPE_STRING, String()}, {24, {true, false, false}}); }
 
 	class Text
 	{

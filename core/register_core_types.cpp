@@ -4352,9 +4352,7 @@ void InputMap::add_action(const String& p_action, float p_deadzone)
 	ERR_FAIL_NULL(data);
 	ERR_FAIL_COND_MSG(data->input_map.has(p_action),
 		vformat("InputMap already has action \"%s\".", String(p_action)));
-	data->input_map[p_action] = Action();
-	data->input_map[p_action].id = data->last_id;
-	data->input_map[p_action].deadzone = p_deadzone;
+	data->input_map[p_action] = Action({data->last_id, p_deadzone}, List<InputEvent>());
 	data->last_id++;
 }
 
@@ -4373,11 +4371,11 @@ List<InputEvent>::Element* InputMap::_find_event(Action& p_action, const InputEv
 	ERR_FAIL_COND_V(p_event.is_null(), nullptr);
 
 	int i = 0;
-	for (List<InputEvent>::Element* E = p_action.inputs.front(); E; E = E->next()) {
+	for (List<InputEvent>::Element* E = p_action.second.front(); E; E = E->next()) {
 		int device = E->get().get_device();
 		if (device == ALL_DEVICES || device == p_event.get_device()) {
 			if (E->get().action_match(
-					p_event, p_exact_match, p_action.deadzone, r_pressed, r_strength,
+					p_event, p_exact_match, p_action.first.second, r_pressed, r_strength,
 					r_raw_strength)) {
 				if (r_event_index) {
 					*r_event_index = i;
@@ -4407,7 +4405,7 @@ float InputMap::action_get_deadzone(const String& p_action)
 	ERR_FAIL_NULL_V(data, 0.0f);
 	ERR_FAIL_COND_V_MSG(!data->input_map.has(p_action), 0.0f, suggest_actions(p_action));
 
-	return data->input_map[p_action].deadzone;
+	return data->input_map[p_action].first.second;
 }
 
 void InputMap::action_set_deadzone(const String& p_action, float p_deadzone)
@@ -4415,7 +4413,7 @@ void InputMap::action_set_deadzone(const String& p_action, float p_deadzone)
 	ERR_FAIL_NULL(data);
 	ERR_FAIL_COND_MSG(!data->input_map.has(p_action), suggest_actions(p_action));
 
-	data->input_map[p_action].deadzone = p_deadzone;
+	data->input_map[p_action].first.second = p_deadzone;
 }
 
 void InputMap::action_add_event(const String& p_action, const InputEvent& p_event)
@@ -4444,7 +4442,7 @@ void InputMap::action_add_event(const String& p_action, const InputEvent& p_even
 		}
 	}
 
-	data->input_map[p_action].inputs.push_back(ev);
+	data->input_map[p_action].second.push_back(ev);
 }
 
 bool InputMap::action_has_event(const String& p_action, const InputEvent& p_event)
@@ -4461,7 +4459,7 @@ void InputMap::action_erase_event(const String& p_action, const InputEvent& p_ev
 
 	List<InputEvent>::Element* E = _find_event(data->input_map[p_action], p_event, true);
 	if (E) {
-		data->input_map[p_action].inputs.erase(E);
+		data->input_map[p_action].second.erase(E);
 
 		if (Input::is_action_pressed(p_action)) {
 			Input::action_release(p_action);
@@ -4478,7 +4476,7 @@ void InputMap::action_erase_events(const String& p_action)
 		Input::action_release(p_action);
 	}
 
-	data->input_map[p_action].inputs.clear();
+	data->input_map[p_action].second.clear();
 }
 
 const List<InputEvent>* InputMap::action_get_events(const String& p_action)
@@ -4489,7 +4487,7 @@ const List<InputEvent>* InputMap::action_get_events(const String& p_action)
 		return nullptr;
 	}
 
-	return &E->value.inputs;
+	return &E->value.second;
 }
 
 bool InputMap::event_is_action(
@@ -4538,7 +4536,7 @@ bool InputMap::event_get_action_status(const InputEvent& p_event, const String& 
 
 	const Action& action = E->value;
 	int i = 0;
-	for (const InputEvent& e : action.inputs) {
+	for (const InputEvent& e : action.second) {
 		if (e.is_null()) {
 			i++;
 			continue;
@@ -4549,7 +4547,7 @@ bool InputMap::event_get_action_status(const InputEvent& p_event, const String& 
 		float raw_strength = 0.0f;
 
 		if (e.action_match(
-				p_event, p_exact_match, action.deadzone, &pressed, &strength, &raw_strength)) {
+				p_event, p_exact_match, action.first.second, &pressed, &strength, &raw_strength)) {
 			if (r_pressed) {
 				*r_pressed = pressed;
 			}
@@ -8086,7 +8084,7 @@ void Thread::callback(
 {
 	Thread::caller_id = p_caller_id;
 	if (platform_functions.set_priority) {
-		platform_functions.set_priority(p_settings.priority);
+		platform_functions.set_priority(p_settings);
 	}
 	if (platform_functions.init) {
 		platform_functions.init();
@@ -31534,16 +31532,16 @@ Vector<RemoteFilesystemClient::FileCache> RemoteFilesystemClient::_load_cache_fi
 			break;
 		}
 		FileCache fc;
-		fc.path = fields[0];
-		fc.server_modified_time = fields[1].to_int();
-		fc.modified_time = fields[2].to_int();
+		fc.first = fields[0];
+		fc.second.first = fields[1].to_int();
+		fc.second.second = fields[2].to_int();
 
-		String full_path = file_path.path_join(fc.path);
+		String full_path = file_path.path_join(fc.first);
 		if (!FileAccess::exists(full_path)) {
 			continue; // File is gone.
 		}
 
-		if (FileAccess::get_modified_time(full_path) != fc.modified_time) {
+		if (FileAccess::get_modified_time(full_path) != fc.second.second) {
 			DirAccess::remove_absolute(full_path); // Take the chance to remove this file and assume we no longer have it.
 			continue;
 		}
@@ -31591,7 +31589,7 @@ Error RemoteFilesystemClient::_store_cache_file(const Vector<FileCache> &p_cache
 	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_FILE_CANT_OPEN, vformat("Unable to open the remote cache file for writing: '%s'.", full_path));
 	f->store_line(itos(FILESYSTEM_CACHE_VERSION));
 	for (int i = 0; i < p_cache.size(); i++) {
-		String l = p_cache[i].path + "::" + itos(p_cache[i].server_modified_time) + "::" + itos(p_cache[i].modified_time);
+		String l = p_cache[i].first + "::" + itos(p_cache[i].second.first) + "::" + itos(p_cache[i].second.second);
 		f->store_line(l);
 	}
 	return OK;
@@ -31686,9 +31684,9 @@ Error RemoteFilesystemClient::_synchronize_with_server(const String &p_host, int
 	if (file_cache.size()) {
 		StringBuilder sbuild;
 		for (int64_t i = 0; i < file_cache.size(); i++) {
-			sbuild.append(file_cache[i].path);
+			sbuild.append(file_cache[i].first);
 			sbuild.append("::");
-			sbuild.append(itos(file_cache[i].server_modified_time));
+			sbuild.append(itos(file_cache[i].second.first));
 			sbuild.append("\n");
 		}
 		String s = sbuild.as_string();
@@ -31723,8 +31721,8 @@ Error RemoteFilesystemClient::_synchronize_with_server(const String &p_host, int
 		ERR_FAIL_COND_V_MSG(tcp_client->get_status() != StreamPeerSocket::STATUS_CONNECTED, ERR_CONNECTION_ERROR, "Remote filesystem server disconnected while waiting for file info.");
 
 		FileCache fc;
-		fc.path = file;
-		fc.server_modified_time = server_modified_time;
+		fc.first = file;
+		fc.second.first = server_modified_time;
 		temp_file_cache.push_back(fc);
 
 		files_processed.insert(file);
@@ -31737,9 +31735,9 @@ Error RemoteFilesystemClient::_synchronize_with_server(const String &p_host, int
 
 	bool server_disconnected = false;
 	for (uint32_t i = 0; i < file_count; i++) {
-		String file = temp_file_cache[i].path;
+		String file = temp_file_cache[i].first;
 
-		if (temp_file_cache[i].server_modified_time == 0 || server_disconnected) {
+		if (temp_file_cache[i].second.first == 0 || server_disconnected) {
 			// File was removed, or server disconnected before transferring it. Since it's no longer valid, remove anyway.
 			_remove_file(file);
 			continue;
@@ -31772,7 +31770,7 @@ Error RemoteFilesystemClient::_synchronize_with_server(const String &p_host, int
 			continue;
 		}
 		FileCache fc = temp_file_cache[i];
-		fc.modified_time = modified_time;
+		fc.second.second = modified_time;
 		new_file_cache.push_back(fc);
 	}
 
@@ -31783,7 +31781,7 @@ Error RemoteFilesystemClient::_synchronize_with_server(const String &p_host, int
 	// These need to be re-saved in the new list (new_file_cache).
 
 	for (int i = 0; i < file_cache.size(); i++) {
-		if (files_processed.has(file_cache[i].path)) {
+		if (files_processed.has(file_cache[i].first)) {
 			continue; // This was either added or removed, so skip.
 		}
 		new_file_cache.push_back(file_cache[i]);
@@ -34588,16 +34586,6 @@ void ResourceUID::finalize()
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-void MissingResource::set_original_class(const String& p_class) { original_class = p_class; }
-
-String MissingResource::get_original_class() const { return original_class; }
-
-void MissingResource::set_recording_properties(bool p_enable) { recording_properties = p_enable; }
-
-bool MissingResource::is_recording_properties() const { return recording_properties; }
-
-String MissingResource::get_save_class() const { return original_class; }
-
 // image_loader.cpp
 
 /* Copyright (c) 2026-present Bland Logic LLC.                            */
@@ -35394,8 +35382,6 @@ Error ResourceLoaderBinary::load()
 		Ref<Resource> res;
 		Resource* r = nullptr;
 
-		Ref<MissingResource> missing_resource;
-
 		if (main) {
 			res = ResourceLoader::get_resource_ref_override(local_path);
 			r = res.ptr();
@@ -35447,10 +35433,6 @@ Error ResourceLoaderBinary::load()
 			}
 
 			bool set_valid = true;
-		}
-
-		if (missing_resource.is_valid()) {
-			missing_resource->set_recording_properties(false);
 		}
 
 		if (progress) {
@@ -36217,10 +36199,7 @@ int ResourceFormatSaverBinaryInstance::get_string_index(const String& p_string)
 
 static String _resource_get_class(Ref<Resource> p_resource)
 {
-	Ref<MissingResource> missing_resource = p_resource;
-	if (missing_resource.is_valid()) {
-		return missing_resource->get_original_class();
-	}
+	(void)p_resource;
 	return String();
 }
 
@@ -36585,7 +36564,7 @@ Error ResourceFormatImporter::_get_path_and_type(
 				print_verbose(vformat("No natively supported texture format found for %s, using "
 									  "decompressable format %s.",
 					p_path, decomp_path));
-				r_path_and_type.path = decomp_path;
+				r_path_and_type.first.first.first = decomp_path;
 			}
 
 			return OK;
@@ -36601,21 +36580,21 @@ Error ResourceFormatImporter::_get_path_and_type(
 		print_verbose(vformat(
 			"No natively supported texture format found for %s, using decompressable format %s.",
 			p_path, decomp_path));
-		r_path_and_type.path = decomp_path;
+		r_path_and_type.first.first.first = decomp_path;
 		return OK;
 	}
 
-	if (r_path_and_type.type.is_empty()) {
+	if (r_path_and_type.first.first.second.is_empty()) {
 		return ERR_FILE_CORRUPT;
 	}
-	if (r_path_and_type.path.is_empty()) {
+	if (r_path_and_type.first.first.first.is_empty()) {
 		// Some importers may not write files to the .godot folder, so the path can be empty.
-		if (r_path_and_type.importer.is_empty()) {
+		if (r_path_and_type.first.second.first.is_empty()) {
 			return ERR_FILE_CORRUPT;
 		}
 
 		// It's only invalid if the extension for the importer is not empty.
-		Ref<ResourceImporter> importer = get_importer_by_name(r_path_and_type.importer);
+		Ref<ResourceImporter> importer = get_importer_by_name(r_path_and_type.first.second.first);
 		if (importer.is_null() || !importer->get_save_extension().is_empty()) {
 			return ERR_FILE_CORRUPT;
 		}
@@ -36643,7 +36622,7 @@ Ref<Resource> ResourceFormatImporter::load(const String& p_path, const String& p
 Ref<Resource> ResourceFormatImporter::load_internal(const String& p_path, Error* r_error,
 	bool p_use_sub_threads, float* r_progress, CacheMode p_cache_mode, bool p_silence_errors)
 {
-	PathAndType pat;
+	PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 	Error err = _get_path_and_type(p_path, pat, true);
 
 	if (err != OK) {
@@ -36657,13 +36636,13 @@ Ref<Resource> ResourceFormatImporter::load_internal(const String& p_path, Error*
 	if (p_silence_errors) {
 		// Note: Some importers do not create files in the .godot folder, so we need to check if the
 		// path is empty.
-		if (!pat.path.is_empty() && !FileAccess::exists(pat.path)) {
+		if (!pat.first.first.first.is_empty() && !FileAccess::exists(pat.first.first.first)) {
 			return Ref<Resource>();
 		}
 	}
 
 	Ref<Resource> res = ResourceLoader::_load(
-		pat.path, p_path, pat.type, p_cache_mode, r_error, p_use_sub_threads, r_progress);
+		pat.first.first.first, p_path, pat.first.first.second, p_cache_mode, r_error, p_use_sub_threads, r_progress);
 
 	return res;
 }
@@ -36731,11 +36710,11 @@ Error ResourceFormatImporter::get_import_order_threads_and_importer(
 	Ref<ResourceImporter> importer;
 
 	if (FileAccess::exists(p_path + ".import")) {
-		PathAndType pat;
+		PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 		Error err = _get_path_and_type(p_path, pat, false);
 
 		if (err == OK) {
-			importer = get_importer_by_name(pat.importer);
+			importer = get_importer_by_name(pat.first.second.first);
 		}
 	}
 	else {
@@ -36758,11 +36737,11 @@ int ResourceFormatImporter::get_import_order(const String& p_path)
 	Ref<ResourceImporter> importer;
 
 	if (FileAccess::exists(p_path + ".import")) {
-		PathAndType pat;
+		PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 		Error err = _get_path_and_type(p_path, pat, false);
 
 		if (err == OK) {
-			importer = get_importer_by_name(pat.importer);
+			importer = get_importer_by_name(pat.first.second.first);
 		}
 	}
 	else {
@@ -36790,66 +36769,66 @@ bool ResourceFormatImporter::handles_type(const String& p_type)
 
 String ResourceFormatImporter::get_internal_resource_path(const String& p_path)
 {
-	PathAndType pat;
+	PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 	Error err = _get_path_and_type(p_path, pat, false);
 
 	if (err != OK) {
 		return String();
 	}
 
-	return pat.path;
+	return pat.first.first.first;
 }
 
 String ResourceFormatImporter::get_import_group_file(const String& p_path)
 {
 	bool valid = true;
-	PathAndType pat;
+	PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 	_get_path_and_type(p_path, pat, false, &valid);
-	return valid ? pat.group_file : String();
+	return valid ? pat.first.second.second : String();
 }
 
 bool ResourceFormatImporter::is_import_valid(const String& p_path)
 {
 	bool valid = true;
-	PathAndType pat;
+	PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 	_get_path_and_type(p_path, pat, false, &valid);
 	return valid;
 }
 
 String ResourceFormatImporter::get_resource_type(const String& p_path)
 {
-	PathAndType pat;
+	PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 	Error err = _get_path_and_type(p_path, pat, false);
 
 	if (err != OK) {
 		return "";
 	}
 
-	return pat.type;
+	return pat.first.first.second;
 }
 
 String ResourceFormatImporter::get_resource_script_class(const String& p_path)
 {
-	PathAndType pat;
+	PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 	Error err = _get_path_and_type(p_path, pat, false);
 
 	if (err != OK) {
 		return String();
 	}
 
-	return ResourceLoader::get_resource_script_class(pat.path);
+	return ResourceLoader::get_resource_script_class(pat.first.first.first);
 }
 
 ResourceUID::ID ResourceFormatImporter::get_resource_uid(const String& p_path)
 {
-	PathAndType pat;
+	PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 	Error err = _get_path_and_type(p_path, pat, false);
 
 	if (err != OK) {
 		return ResourceUID::INVALID_ID;
 	}
 
-	return pat.uid;
+	return pat.second;
 }
 
 bool ResourceFormatImporter::has_custom_uid_support() { return true; }
@@ -36857,13 +36836,13 @@ bool ResourceFormatImporter::has_custom_uid_support() { return true; }
 Error ResourceFormatImporter::get_resource_import_info(const String& p_path, String& r_type,
 	ResourceUID::ID& r_uid, String& r_import_group_file)
 {
-	PathAndType pat;
+	PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 	Error err = _get_path_and_type(p_path, pat, false);
 
 	if (err == OK) {
-		r_type = pat.type;
-		r_uid = pat.uid;
-		r_import_group_file = pat.group_file;
+		r_type = pat.first.first.second;
+		r_uid = pat.second;
+		r_import_group_file = pat.first.second.second;
 	}
 	else {
 		r_type = "";
@@ -36876,27 +36855,27 @@ Error ResourceFormatImporter::get_resource_import_info(const String& p_path, Str
 
 void ResourceFormatImporter::get_classes_used(const String& p_path, HashSet<String>* r_classes)
 {
-	PathAndType pat;
+	PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 	Error err = _get_path_and_type(p_path, pat, false);
 
 	if (err != OK) {
 		return;
 	}
 
-	ResourceLoader::get_classes_used(pat.path, r_classes);
+	ResourceLoader::get_classes_used(pat.first.first.first, r_classes);
 }
 
 void ResourceFormatImporter::get_dependencies(
 	const String& p_path, List<String>* p_dependencies, bool p_add_types)
 {
-	PathAndType pat;
+	PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 	Error err = _get_path_and_type(p_path, pat, false);
 
 	if (err != OK) {
 		return;
 	}
 
-	ResourceLoader::get_dependencies(pat.path, p_dependencies, p_add_types);
+	ResourceLoader::get_dependencies(pat.first.first.first, p_dependencies, p_add_types);
 }
 
 void ResourceFormatImporter::get_build_dependencies(
@@ -36988,7 +36967,7 @@ String ResourceFormatImporter::get_import_base_path(const String& p_for_file)
 bool ResourceFormatImporter::are_import_settings_valid(const String& p_path)
 {
 	bool valid = true;
-	PathAndType pat;
+	PathAndType pat = {{{{}, {}}, {{}, {}}}, ResourceUID::INVALID_ID};
 	_get_path_and_type(p_path, pat, false, &valid);
 
 	if (!valid) {
@@ -59327,13 +59306,14 @@ Vector<Ref<FuzzySearchMatch>> FuzzySearch::search_all(
 #include "main/splash.gen.h"
 #include <cstdint>
 
-struct MainFrameTime {
-	double process_step; // delta time to advance during process()
-	int physics_steps; // number of times to iterate the physics engine
-	double interpolation_fraction; // fraction through the current physics tick
-
-	void clamp_process_step(double min_process_step, double max_process_step);
-};
+using MainFrameTime = Pair<Pair<double, int>, double>;
+static inline void main_frame_time_clamp_process_step(MainFrameTime& r_ft, double min_process_step, double max_process_step) {
+	if (r_ft.first.first < min_process_step) {
+		r_ft.first.first = min_process_step;
+	} else if (r_ft.first.first > max_process_step) {
+		r_ft.first.first = max_process_step;
+	}
+}
 
 class MainTimerSync {
 	int64_t smooth_delta(int64_t p_delta);
@@ -59763,14 +59743,7 @@ namespace EditorUI
 		bool tree_hovered = false;
 	};
 
-	struct FileEntry
-	{
-		String name;
-		String full_path;
-		bool is_dir = false;
-		Rect2 row_rect;
-		bool hovered = false;
-	};
+	using FileEntry = Pair<Pair<String, String>, Pair<bool, Pair<Rect2, bool>>>;
 
 	using ColorSwatch = Pair<Pair<Color, Rect2>, bool>;
 
@@ -60075,17 +60048,10 @@ typedef SteamAPIInitResult (*SteamAPI_InitFlatFunction)(char *r_err_msg);
 // https://partner.steamgames.com/doc/api/steam_api#SteamAPI_Shutdown
 typedef void (*SteamAPI_ShutdownFunction)();
 
-class SteamTracker {
-	void *steam_library_handle = nullptr;
-	SteamAPI_InitFunction steam_init_function = nullptr;
-	SteamAPI_InitFlatFunction steam_init_flat_function = nullptr;
-	SteamAPI_ShutdownFunction steam_shutdown_function = nullptr;
-	bool steam_initialized = false;
-
-public:
-	SteamTracker();
-	~SteamTracker();
-};
+namespace SteamTracker {
+	void init();
+	void shutdown();
+} // namespace SteamTracker
 
 #endif // STEAMAPI_ENABLED
 
@@ -60111,9 +60077,6 @@ public:
 
 // Singletons
 
-#if defined(STEAMAPI_ENABLED)
-static SteamTracker* steam_tracker = nullptr;
-#endif
 // We error out if setup2() doesn't turn this true
 static bool _start_success = false;
 
@@ -62764,7 +62727,7 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 
 #if defined(STEAMAPI_ENABLED)
 	if (editor || project_manager) {
-		steam_tracker = memnew(SteamTracker);
+		SteamTracker::init();
 	}
 #endif
 
@@ -62816,7 +62779,7 @@ error:
 	OS::benchmark_end_measure("Startup", "Main::Setup");
 
 #if defined(STEAMAPI_ENABLED)
-	memdelete(steam_tracker);
+	SteamTracker::shutdown();
 #endif
 
 	OS::finalize_core();
@@ -63924,11 +63887,11 @@ bool Main::iteration()
 	const double time_scale = Engine::get_effective_time_scale();
 
 	MainFrameTime advance = main_timer_sync.advance(physics_step, physics_ticks_per_second);
-	double process_step = advance.process_step;
+	double process_step = advance.first.first;
 	double scaled_step = process_step * time_scale;
 
 	Engine::_process_step = process_step;
-	Engine::_physics_interpolation_fraction = advance.interpolation_fraction;
+	Engine::_physics_interpolation_fraction = advance.second;
 
 	uint64_t physics_process_ticks = 0;
 	uint64_t process_ticks = 0;
@@ -63941,9 +63904,9 @@ bool Main::iteration()
 	last_ticks = ticks;
 
 	const int max_physics_steps = Engine::get_user_max_physics_steps_per_frame();
-	if (fixed_fps == -1 && advance.physics_steps > max_physics_steps) {
-		process_step -= (advance.physics_steps - max_physics_steps) * physics_step;
-		advance.physics_steps = max_physics_steps;
+	if (fixed_fps == -1 && advance.first.second > max_physics_steps) {
+		process_step -= (advance.first.second - max_physics_steps) * physics_step;
+		advance.first.second = max_physics_steps;
 	}
 
 	bool exit = false;
@@ -64213,7 +64176,7 @@ void Main::cleanup(bool p_force)
 	}
 
 #if defined(STEAMAPI_ENABLED)
-	memdelete(steam_tracker);
+	SteamTracker::shutdown();
 #endif
 
 	unregister_core_driver_types();
@@ -64243,13 +64206,7 @@ void Main::setup_boot_logo() {}
 #include "core/string/string.h"
 #endif
 
-void MainFrameTime::clamp_process_step(double min_process_step, double max_process_step) {
-	if (process_step < min_process_step) {
-		process_step = min_process_step;
-	} else if (process_step > max_process_step) {
-		process_step = max_process_step;
-	}
-}
+
 
 /////////////////////////////////
 
@@ -64552,11 +64509,11 @@ int MainTimerSync::get_average_physics_steps(double &p_min, double &p_max) {
 MainFrameTime MainTimerSync::advance_core(double p_physics_step, int p_physics_ticks_per_second, double p_process_step) {
 	MainFrameTime ret;
 
-	ret.process_step = p_process_step;
+	ret.first.first = p_process_step;
 
 	// simple determination of number of physics iteration
-	time_accum += ret.process_step;
-	ret.physics_steps = std::floor(time_accum * p_physics_ticks_per_second);
+	time_accum += ret.first.first;
+	ret.first.second = std::floor(time_accum * p_physics_ticks_per_second);
 
 	int min_typical_steps = typical_physics_steps[0];
 	int max_typical_steps = min_typical_steps + 1;
@@ -64588,35 +64545,35 @@ MainFrameTime MainTimerSync::advance_core(double p_physics_step, int p_physics_t
 #endif
 
 	// try to keep it consistent with previous iterations
-	if (ret.physics_steps < min_typical_steps) {
+	if (ret.first.second < min_typical_steps) {
 		const int max_possible_steps = std::floor((time_accum)*p_physics_ticks_per_second + get_physics_jitter_fix());
 		if (max_possible_steps < min_typical_steps) {
-			ret.physics_steps = max_possible_steps;
+			ret.first.second = max_possible_steps;
 			update_typical = true;
 		} else {
-			ret.physics_steps = min_typical_steps;
+			ret.first.second = min_typical_steps;
 		}
-	} else if (ret.physics_steps > max_typical_steps) {
+	} else if (ret.first.second > max_typical_steps) {
 		const int min_possible_steps = std::floor((time_accum)*p_physics_ticks_per_second - get_physics_jitter_fix());
 		if (min_possible_steps > max_typical_steps) {
-			ret.physics_steps = min_possible_steps;
+			ret.first.second = min_possible_steps;
 			update_typical = true;
 		} else {
-			ret.physics_steps = max_typical_steps;
+			ret.first.second = max_typical_steps;
 		}
 	}
 
-	if (ret.physics_steps < 0) {
-		ret.physics_steps = 0;
+	if (ret.first.second < 0) {
+		ret.first.second = 0;
 	}
 
-	time_accum -= ret.physics_steps * p_physics_step;
+	time_accum -= ret.first.second * p_physics_step;
 
 	// keep track of accumulated step counts
 	for (int i = CONTROL_STEPS - 2; i >= 0; --i) {
-		accumulated_physics_steps[i + 1] = accumulated_physics_steps[i] + ret.physics_steps;
+		accumulated_physics_steps[i + 1] = accumulated_physics_steps[i] + ret.first.second;
 	}
-	accumulated_physics_steps[0] = ret.physics_steps;
+	accumulated_physics_steps[0] = ret.first.second;
 
 	if (update_typical) {
 		for (int i = CONTROL_STEPS - 1; i >= 0; --i) {
@@ -64645,36 +64602,36 @@ MainFrameTime MainTimerSync::advance_checked(double p_physics_step, int p_physic
 
 	MainFrameTime ret = advance_core(p_physics_step, p_physics_ticks_per_second, p_process_step);
 
-	// we will do some clamping on ret.process_step and need to sync those changes to time_accum,
+	// we will do some clamping on ret.first.first and need to sync those changes to time_accum,
 	// that's easiest if we just remember their fixed difference now
-	const double process_minus_accum = ret.process_step - time_accum;
+	const double process_minus_accum = ret.first.first - time_accum;
 
-	// first, least important clamping: keep ret.process_step consistent with typical_physics_steps.
+	// first, least important clamping: keep ret.first.first consistent with typical_physics_steps.
 	// this smoothes out the process steps and culls small but quick variations.
 	{
 		double min_average_physics_steps, max_average_physics_steps;
 		int consistent_steps = get_average_physics_steps(min_average_physics_steps, max_average_physics_steps);
 		if (consistent_steps > 3) {
-			ret.clamp_process_step(min_average_physics_steps * p_physics_step, max_average_physics_steps * p_physics_step);
+			main_frame_time_clamp_process_step(ret, min_average_physics_steps * p_physics_step, max_average_physics_steps * p_physics_step);
 		}
 	}
 
 	// second clamping: keep abs(time_deficit) < jitter_fix * frame_slise
 	double max_clock_deviation = get_physics_jitter_fix() * p_physics_step;
-	ret.clamp_process_step(p_process_step - max_clock_deviation, p_process_step + max_clock_deviation);
+	main_frame_time_clamp_process_step(ret, p_process_step - max_clock_deviation, p_process_step + max_clock_deviation);
 
 	// last clamping: make sure time_accum is between 0 and p_physics_step for consistency between physics and process
-	ret.clamp_process_step(process_minus_accum, process_minus_accum + p_physics_step);
+	main_frame_time_clamp_process_step(ret, process_minus_accum, process_minus_accum + p_physics_step);
 
 	// all the operations above may have turned ret.p_process_step negative or zero, keep a minimal value
-	if (ret.process_step < min_output_step) {
-		ret.process_step = min_output_step;
+	if (ret.first.first < min_output_step) {
+		ret.first.first = min_output_step;
 	}
 
 	// restore time_accum
-	time_accum = ret.process_step - process_minus_accum;
+	time_accum = ret.first.first - process_minus_accum;
 
-	// forcing ret.process_step to be positive may trigger a violation of the
+	// forcing ret.first.first to be positive may trigger a violation of the
 	// promise that time_accum is between 0 and p_physics_step
 #ifdef DEBUG_ENABLED
 	if (time_accum < -1E-7) {
@@ -64685,7 +64642,7 @@ MainFrameTime MainTimerSync::advance_checked(double p_physics_step, int p_physic
 	if (time_accum > p_physics_step) {
 		const int extra_physics_steps = std::floor(time_accum * p_physics_ticks_per_second);
 		time_accum -= extra_physics_steps * p_physics_step;
-		ret.physics_steps += extra_physics_steps;
+		ret.first.second += extra_physics_steps;
 	}
 
 #ifdef DEBUG_ENABLED
@@ -64698,11 +64655,11 @@ MainFrameTime MainTimerSync::advance_checked(double p_physics_step, int p_physic
 #endif
 
 	// track deficit
-	time_deficit = p_process_step - ret.process_step;
+	time_deficit = p_process_step - ret.first.first;
 
 	// p_physics_step is 1.0 / iterations_per_sec
 	// i.e. the time in seconds taken by a physics tick
-	ret.interpolation_fraction = time_accum / p_physics_step;
+	ret.second = time_accum / p_physics_step;
 
 	return ret;
 }
@@ -65225,7 +65182,16 @@ int Performance::_get_node_count() { return 0; }
 
 // https://partner.steamgames.com/doc/sdk/api#initialization_and_shutdown
 
-SteamTracker::SteamTracker() {
+namespace SteamTracker {
+static void *steam_library_handle = nullptr;
+static SteamAPI_InitFunction steam_init_function = nullptr;
+static SteamAPI_InitFlatFunction steam_init_flat_function = nullptr;
+static SteamAPI_ShutdownFunction steam_shutdown_function = nullptr;
+static bool steam_initialized = false;
+static bool steam_active = false;
+
+void init() {
+	steam_active = true;
 	String path;
 	if (OS::has_feature("linuxbsd")) {
 		path = OS::get_executable_path().get_base_dir().path_join("libsteam_api.so");
@@ -65289,14 +65255,24 @@ SteamTracker::SteamTracker() {
 	}
 }
 
-SteamTracker::~SteamTracker() {
+void shutdown() {
+	if (!steam_active) {
+		return;
+	}
 	if (steam_shutdown_function && steam_initialized) {
 		steam_shutdown_function();
 	}
 	if (steam_library_handle) {
 		OS::close_dynamic_library(steam_library_handle);
 	}
+	steam_library_handle = nullptr;
+	steam_init_function = nullptr;
+	steam_init_flat_function = nullptr;
+	steam_shutdown_function = nullptr;
+	steam_initialized = false;
+	steam_active = false;
 }
+} // namespace SteamTracker
 
 #endif // STEAMAPI_ENABLED
 
@@ -65470,10 +65446,10 @@ void EditorUI::scan_project_files()
 	while (!item.is_empty()) {
 		if (item != "." && item != ".." && !item.begins_with(".")) {
 			FileEntry fe;
-			fe.name = item;
-			fe.full_path = data->project_path.path_join(item);
-			fe.is_dir = da->current_is_dir();
-			if (fe.is_dir) {
+			fe.first.first = item;
+			fe.first.second = data->project_path.path_join(item);
+			fe.second.first = da->current_is_dir();
+			if (fe.second.first) {
 				dirs.push_back(fe);
 			}
 			else {
@@ -65883,9 +65859,9 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			}
 		}
 		for (uint32_t i = 0; i < data->files.size(); i++) {
-			bool h = data->files[i].row_rect.has_point(data->ui.mouse_pos);
-			if (data->files[i].hovered != h) {
-				data->files[i].hovered = h;
+			bool h = data->files[i].second.second.first.has_point(data->ui.mouse_pos);
+			if (data->files[i].second.second.second != h) {
+				data->files[i].second.second.second = h;
 				changed = true;
 			}
 		}
@@ -66043,15 +66019,15 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 
 			// FileSystem rows
 			for (uint32_t i = 0; i < data->files.size(); i++) {
-				if (data->files[i].row_rect.has_point(data->ui.mouse_pos)) {
+				if (data->files[i].second.second.first.has_point(data->ui.mouse_pos)) {
 					data->selected_file_idx = (int)i;
-					if (!data->files[i].is_dir) {
-						open_text_file(data->files[i].full_path);
+					if (!data->files[i].second.first) {
+						open_text_file(data->files[i].first.second);
 						_switch_view_script();
-						add_log("Opened res://" + data->files[i].name);
+						add_log("Opened res://" + data->files[i].first.first);
 					}
 					else {
-						add_log("Folder: res://" + data->files[i].name + "/");
+						add_log("Folder: res://" + data->files[i].first.first + "/");
 					}
 					data->ui.needs_redraw = true;
 					return;
@@ -66449,7 +66425,7 @@ void EditorUI::process_and_draw()
 		data->entities[i].tree_row_rect = Rect2();
 	}
 	for (uint32_t i = 0; i < data->files.size(); i++) {
-		data->files[i].row_rect = Rect2();
+		data->files[i].second.second.first = Rect2();
 	}
 	data->dock_buttons.clear_rects();
 	data->inspector_buttons.clear_rects();
@@ -66602,20 +66578,20 @@ void EditorUI::process_and_draw()
 				}
 				FileEntry& fe = data->files[i];
 				Rect2 frect(fs_rect.position.x + 6.0f, fy, fs_rect.size.x - 12.0f, 24.0f);
-				fe.row_rect = frect;
+				fe.second.second.first = frect;
 				const bool fsel = ((int)i == data->selected_file_idx) ||
-								  (!fe.is_dir && fe.full_path == data->open_file_path);
-				if (fsel || fe.hovered) {
+								  (!fe.second.first && fe.first.second == data->open_file_path);
+				if (fsel || fe.second.second.second) {
 					Renderer::canvas_item_add_rect(ci, frect,
 						fsel ? Color(0.17f, 0.26f, 0.35f, 1.0f) : Color(0.15f, 0.19f, 0.24f, 1.0f));
 				}
 				if (font.is_valid() && fs_rect.size.x > 28.0f) {
-					String disp = fe.is_dir ? ("[DIR] " + fe.name) : fe.name;
+					String disp = fe.second.first ? ("[DIR] " + fe.first.first) : fe.first.first;
 					font->draw_string(ci,
 						Point2(fs_rect.position.x + 12.0f,
 							UIDraw::centered_baseline_y(font, frect, 12)),
 						disp, HORIZONTAL_ALIGNMENT_LEFT, fs_rect.size.x - 24.0f, 12,
-						fe.is_dir ? col_accent : col_text);
+						fe.second.first ? col_accent : col_text);
 				}
 				fy += 25.0f;
 			}
@@ -71612,67 +71588,6 @@ void EditorPaths::initialize()
 
 #include "core/templates/list.h"
 
-enum class FileSortOption {
-	FILE_SORT_NAME = 0,
-	FILE_SORT_NAME_REVERSE = 1,
-	FILE_SORT_TYPE = 2,
-	FILE_SORT_TYPE_REVERSE = 3,
-	FILE_SORT_MODIFIED_TIME = 4,
-	FILE_SORT_MODIFIED_TIME_REVERSE = 5,
-	FILE_SORT_MAX = 6,
-};
-
-struct FileInfo {
-	String name;
-	String path;
-	String icon_path;
-	String type;
-	Vector<String> sources;
-	bool import_broken = false;
-	uint64_t modified_time = 0;
-
-	bool operator<(const FileInfo &p_fi) const {
-		return name.filenocasecmp_to(p_fi.name) < 0;
-	}
-};
-
-void sort_file_info_list(List<FileInfo> &r_file_list, FileSortOption p_file_sort_option);
-
-void sort_file_info_list(List<FileInfo> &r_file_list, FileSortOption p_file_sort_option) {
-	auto type_cmp = [](const FileInfo &p_a, const FileInfo &p_b) {
-		return (p_a.name.get_extension() + p_a.type + p_a.name.get_basename()).filenocasecmp_to(p_b.name.get_extension() + p_b.type + p_b.name.get_basename()) < 0;
-	};
-	auto time_cmp = [](const FileInfo &p_a, const FileInfo &p_b) {
-		return p_a.modified_time > p_b.modified_time;
-	};
-	switch (p_file_sort_option) {
-		case FileSortOption::FILE_SORT_TYPE:
-			r_file_list.sort_custom<decltype(type_cmp)>(type_cmp);
-			break;
-		case FileSortOption::FILE_SORT_TYPE_REVERSE:
-			r_file_list.sort_custom<decltype(type_cmp)>(type_cmp);
-			r_file_list.reverse();
-			break;
-		case FileSortOption::FILE_SORT_MODIFIED_TIME:
-			r_file_list.sort_custom<decltype(time_cmp)>(time_cmp);
-			break;
-		case FileSortOption::FILE_SORT_MODIFIED_TIME_REVERSE:
-			r_file_list.sort_custom<decltype(time_cmp)>(time_cmp);
-			r_file_list.reverse();
-			break;
-		case FileSortOption::FILE_SORT_NAME_REVERSE:
-			r_file_list.sort();
-			r_file_list.reverse();
-			break;
-		case FileSortOption::FILE_SORT_NAME:
-			r_file_list.sort();
-			break;
-		default:
-			ERR_FAIL_MSG("Invalid file sort option.");
-			break;
-	}
-}
-
 #if defined(TOOLS_ENABLED)
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
@@ -72698,12 +72613,7 @@ class RDShaderFile;
 struct Lightmapper::RDState
 {
 
-	struct MeshInstance
-	{
-		MeshData data;
-		int slice = 0;
-		Vector2i offset;
-	};
+	using MeshInstance = Pair<MeshData, Pair<int, Vector2i>>;
 
 	struct Light
 	{
@@ -72942,7 +72852,7 @@ void Lightmapper::add_mesh(const MeshData& p_mesh)
 	ERR_FAIL_COND(p_mesh.albedo_on_uv2->get_height() != p_mesh.emission_on_uv2->get_height());
 	ERR_FAIL_COND(p_mesh.points.is_empty());
 	RDState::MeshInstance mi;
-	mi.data = p_mesh;
+	mi.first = p_mesh;
 	rd_state->mesh_instances.push_back(mi);
 }
 
@@ -73187,7 +73097,7 @@ Lightmapper::BakeError Lightmapper::RDState::_blit_meshes_into_atlas(int p_max_t
 
 	for (int m_i = 0; m_i < mesh_instances.size(); m_i++) {
 		MeshInstance& mi = mesh_instances.write[m_i];
-		Size2i s = Size2i(mi.data.albedo_on_uv2->get_width(), mi.data.albedo_on_uv2->get_height());
+		Size2i s = Size2i(mi.first.albedo_on_uv2->get_width(), mi.first.albedo_on_uv2->get_height());
 		sizes.push_back(s);
 		atlas_size =
 			atlas_size.max(s + Size2i(2, 2).maxi(p_denoiser_range) * p_supersampling_factor);
@@ -73308,13 +73218,13 @@ Lightmapper::BakeError Lightmapper::RDState::_blit_meshes_into_atlas(int p_max_t
 
 	for (int m_i = 0; m_i < mesh_instances.size(); m_i++) {
 		MeshInstance& mi = mesh_instances.write[m_i];
-		mi.offset.x = best_atlas_offsets[m_i].x;
-		mi.offset.y = best_atlas_offsets[m_i].y;
-		mi.slice = best_atlas_offsets[m_i].z;
-		albedo_images.write[mi.slice]->blit_rect(mi.data.albedo_on_uv2,
-			Rect2i(Vector2i(), mi.data.albedo_on_uv2->get_size()), mi.offset);
-		emission_images.write[mi.slice]->blit_rect(mi.data.emission_on_uv2,
-			Rect2(Vector2i(), mi.data.emission_on_uv2->get_size()), mi.offset);
+		mi.second.second.x = best_atlas_offsets[m_i].x;
+		mi.second.second.y = best_atlas_offsets[m_i].y;
+		mi.second.first = best_atlas_offsets[m_i].z;
+		albedo_images.write[mi.second.first]->blit_rect(mi.first.albedo_on_uv2,
+			Rect2i(Vector2i(), mi.first.albedo_on_uv2->get_size()), mi.second.second);
+		emission_images.write[mi.second.first]->blit_rect(mi.first.emission_on_uv2,
+			Rect2(Vector2i(), mi.first.emission_on_uv2->get_size()), mi.second.second);
 	}
 
 	return BAKE_OK;
@@ -73359,24 +73269,24 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 		MeshInstance& mi = mesh_instances.write[m_i];
 
 		Vector2 uv_scale =
-			Vector2(mi.data.albedo_on_uv2->get_width(), mi.data.albedo_on_uv2->get_height()) /
+			Vector2(mi.first.albedo_on_uv2->get_width(), mi.first.albedo_on_uv2->get_height()) /
 			Vector2(atlas_size);
-		Vector2 uv_offset = Vector2(mi.offset) / Vector2(atlas_size);
+		Vector2 uv_offset = Vector2(mi.second.second) / Vector2(atlas_size);
 		if (m_i == 0) {
-			bounds.position = mi.data.points[0];
+			bounds.position = mi.first.points[0];
 		}
 
-		for (int i = 0; i < mi.data.points.size(); i += 3) {
-			Vector3 vtxs[3] = {mi.data.points[i + 0], mi.data.points[i + 1], mi.data.points[i + 2]};
-			Vector2 uvs[3] = {mi.data.uv2[i + 0] * uv_scale + uv_offset,
-				mi.data.uv2[i + 1] * uv_scale + uv_offset,
-				mi.data.uv2[i + 2] * uv_scale + uv_offset};
+		for (int i = 0; i < mi.first.points.size(); i += 3) {
+			Vector3 vtxs[3] = {mi.first.points[i + 0], mi.first.points[i + 1], mi.first.points[i + 2]};
+			Vector2 uvs[3] = {mi.first.uv2[i + 0] * uv_scale + uv_offset,
+				mi.first.uv2[i + 1] * uv_scale + uv_offset,
+				mi.first.uv2[i + 2] * uv_scale + uv_offset};
 			Vector3 normal[3] = {
-				mi.data.normal[i + 0], mi.data.normal[i + 1], mi.data.normal[i + 2]};
+				mi.first.normal[i + 0], mi.first.normal[i + 1], mi.first.normal[i + 2]};
 
 			AABB taabb;
 			Triangle t;
-			t.slice = mi.slice;
+			t.slice = mi.second.first;
 			for (int k = 0; k < 3; k++) {
 				bounds.expand_to(vtxs[k]);
 
@@ -73441,9 +73351,9 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 						continue; // bad geometry
 					}
 
-					Seam seam = {{edge_indices, euv2->indices}, uint32_t(mi.slice)};
+					Seam seam = {{edge_indices, euv2->indices}, uint32_t(mi.second.first)};
 					seams.push_back(seam);
-					slice_seam_count.write[mi.slice]++;
+					slice_seam_count.write[mi.second.first]++;
 					euv2->seam_found = true;
 				}
 			}
@@ -73457,7 +73367,7 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 
 			t.cull_mode = RSE::CULL_MODE_BACK;
 
-			RID material = mi.data.material[i];
+			RID material = mi.first.material[i];
 			if (material.is_valid()) {
 				t.cull_mode = RendererRD::MaterialStorage::material_get_cull_mode(material);
 			}
@@ -73843,9 +73753,9 @@ Rect2 Lightmapper::get_bake_mesh_uv_scale(int p_index) const
 	Rect2 uv_ofs;
 	Vector2 atlas_size = Vector2(
 		rd_state->lightmap_textures[0]->get_width(), rd_state->lightmap_textures[0]->get_height());
-	uv_ofs.position = Vector2(rd_state->mesh_instances[p_index].offset) / atlas_size;
-	uv_ofs.size = Vector2(rd_state->mesh_instances[p_index].data.albedo_on_uv2->get_width(),
-					  rd_state->mesh_instances[p_index].data.albedo_on_uv2->get_height()) /
+	uv_ofs.position = Vector2(rd_state->mesh_instances[p_index].second.second) / atlas_size;
+	uv_ofs.size = Vector2(rd_state->mesh_instances[p_index].first.albedo_on_uv2->get_width(),
+					  rd_state->mesh_instances[p_index].first.albedo_on_uv2->get_height()) /
 				  atlas_size;
 	return uv_ofs;
 }

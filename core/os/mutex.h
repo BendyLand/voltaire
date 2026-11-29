@@ -162,10 +162,7 @@ public:
 		PRIORITY_HIGH
 	};
 
-	struct Settings {
-		Priority priority;
-		Settings() { priority = PRIORITY_NORMAL; }
-	};
+	using Settings = Priority;
 
 #ifndef PLATFORM_THREAD_OVERRIDE
 	struct PlatformFunctions {
@@ -244,7 +241,7 @@ public:
 
 	static Error set_name(const String &p_name);
 
-	ID start(Thread::Callback p_callback, void *p_user, const Settings &p_settings = Settings());
+	ID start(Thread::Callback p_callback, void *p_user, const Settings &p_settings = PRIORITY_NORMAL);
 	bool is_started() const { return id != UNASSIGNED_ID; }
 	void wait_to_finish();
 
@@ -263,7 +260,7 @@ public:
 
 	static Error set_name(const String &p_name);
 
-	ID start(Thread::Callback p_callback, void *p_user, const Settings &p_settings = Settings());
+	ID start(Thread::Callback p_callback, void *p_user, const Settings &p_settings = PRIORITY_NORMAL);
 	bool is_started() const;
 	void wait_to_finish();
 
@@ -281,7 +278,7 @@ public:
 
 	static Error set_name(const String &p_name) { return ERR_UNAVAILABLE; }
 
-	void start(Thread::Callback p_callback, void *p_user, const Settings &p_settings = Settings()) {}
+	void start(Thread::Callback p_callback, void *p_user, const Settings &p_settings = PRIORITY_NORMAL) {}
 	bool is_started() const { return false; }
 	void wait_to_finish() {}
 #endif

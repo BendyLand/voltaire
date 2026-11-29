@@ -2722,13 +2722,7 @@ public:
 
 class AudioFilterSW {
 public:
-	struct Coeffs {
-		double a1 = 0.0;
-		double a2 = 0.0;
-		double b0 = 0.0;
-		double b1 = 0.0;
-		double b2 = 0.0;
-	};
+	using Coeffs = std::array<double, 5>;
 
 	enum Mode {
 		BANDPASS,
@@ -2788,7 +2782,7 @@ public:
 
 void AudioFilterSW::Processor::process_one(float &p_sample) {
 	float pre = p_sample;
-	p_sample = (p_sample * coeffs.b0 + hb1 * coeffs.b1 + hb2 * coeffs.b2 + ha1 * coeffs.a1 + ha2 * coeffs.a2);
+	p_sample = (p_sample * coeffs[2] + hb1 * coeffs[3] + hb2 * coeffs[4] + ha1 * coeffs[0] + ha2 * coeffs[1]);
 	ha2 = ha1;
 	hb2 = hb1;
 	hb1 = pre;
@@ -2797,17 +2791,17 @@ void AudioFilterSW::Processor::process_one(float &p_sample) {
 
 void AudioFilterSW::Processor::process_one_interp(float &p_sample) {
 	float pre = p_sample;
-	p_sample = (p_sample * coeffs.b0 + hb1 * coeffs.b1 + hb2 * coeffs.b2 + ha1 * coeffs.a1 + ha2 * coeffs.a2);
+	p_sample = (p_sample * coeffs[2] + hb1 * coeffs[3] + hb2 * coeffs[4] + ha1 * coeffs[0] + ha2 * coeffs[1]);
 	ha2 = ha1;
 	hb2 = hb1;
 	hb1 = pre;
 	ha1 = p_sample;
 
-	coeffs.b0 += incr_coeffs.b0;
-	coeffs.b1 += incr_coeffs.b1;
-	coeffs.b2 += incr_coeffs.b2;
-	coeffs.a1 += incr_coeffs.a1;
-	coeffs.a2 += incr_coeffs.a2;
+	coeffs[2] += incr_coeffs[2];
+	coeffs[3] += incr_coeffs[3];
+	coeffs[4] += incr_coeffs[4];
+	coeffs[0] += incr_coeffs[0];
+	coeffs[1] += incr_coeffs[1];
 }
 
 #include "core/os/mutex.h"
@@ -3010,7 +3004,6 @@ void set_active_driver(AudioDriver* p_driver);
 _FORCE_INLINE_ AudioDriver* get_dummy_driver() { return &dummy_driver; }
 } // namespace AudioDriverManager
 
-class AudioBusLayout;
 
 class AudioServer final
 {
@@ -3083,12 +3076,7 @@ private:
 		int index_cache = 0;
 	};
 
-	struct AudioStreamPlaybackBusDetails
-	{
-		bool bus_active[MAX_BUSES_PER_PLAYBACK] = {};
-		String bus[MAX_BUSES_PER_PLAYBACK];
-		AudioFrame volume[MAX_BUSES_PER_PLAYBACK][MAX_CHANNELS_PER_BUS];
-	};
+	using AudioStreamPlaybackBusDetails = Pair<std::array<bool, MAX_BUSES_PER_PLAYBACK>, Pair<std::array<String, MAX_BUSES_PER_PLAYBACK>, std::array<std::array<AudioFrame, MAX_CHANNELS_PER_BUS>, MAX_BUSES_PER_PLAYBACK>>>;
 
 	struct AudioStreamPlaybackListNode
 	{
@@ -3344,9 +3332,6 @@ public:
 	static void add_mix_callback(AudioCallback p_callback, void* p_userdata);
 	static void remove_mix_callback(AudioCallback p_callback, void* p_userdata);
 
-	static void set_bus_layout(const Ref<AudioBusLayout>& p_bus_layout);
-	static Ref<AudioBusLayout> generate_bus_layout();
-
 	static PackedStringArray get_output_device_list();
 	static String get_output_device();
 	static void set_output_device(const String& p_name);
@@ -3391,31 +3376,6 @@ public:
 	~AudioServer() = delete;
 };
 
-class AudioBusLayout : public Resource
-{
-	friend class AudioServer;
-
-	struct Bus
-	{
-		String name;
-		bool solo = false;
-		bool mute = false;
-		bool bypass = false;
-
-		using Effect = Pair<Ref<AudioEffect>, bool>;
-
-		Vector<Effect> effects;
-
-		float volume_db = 0.0f;
-		String send;
-
-		Bus() {}
-	};
-	Vector<Bus> buses;
-
-public:
-	AudioBusLayout();
-};
 
 #include "core/os/mutex.h"
 #include "core/os/memory.h"
@@ -3974,25 +3934,17 @@ class AudioStreamWAV;
 
 class AudioStreamPlaybackWAV : public AudioStreamPlaybackResampled
 {
-	struct IMA_ADPCM_State
-	{
-		int16_t step_index = 0;
-		int32_t predictor = 0;
-		/* values at loop point */
-		int16_t loop_step_index = 0;
-		int32_t loop_predictor = 0;
-		int32_t last_nibble = 0;
-		int32_t loop_pos = 0;
-		int32_t window_ofs = 0;
-	} ima_adpcm[2];
-
-	struct QOA_State
-	{
-		qoa_desc desc = {};
-		uint64_t data_ofs = 0;
-		uint32_t frame_len = 0;
-		TightLocalVector<int16_t> dec;
-	} qoa;
+	int16_t ima_step_index[2] = {};
+	int32_t ima_predictor[2] = {};
+	int16_t ima_loop_step_index[2] = {};
+	int32_t ima_loop_predictor[2] = {};
+	int32_t ima_last_nibble[2] = {};
+	int32_t ima_loop_pos[2] = {};
+	int32_t ima_window_ofs[2] = {};
+	qoa_desc qoa_desc_val = {};
+	uint64_t qoa_data_ofs = 0;
+	uint32_t qoa_frame_len = 0;
+	TightLocalVector<int16_t> qoa_dec;
 
 	int64_t offset = 0;
 	int8_t sign = 1;
@@ -4002,7 +3954,7 @@ class AudioStreamPlaybackWAV : public AudioStreamPlaybackResampled
 
 	template <typename Depth, bool is_stereo, bool is_ima_adpcm, bool is_qoa>
 	void decode_samples(const Depth* p_src, AudioFrame* p_dst, int64_t& p_offset,
-		int8_t& p_increment, uint32_t p_amount, IMA_ADPCM_State* p_ima_adpcm, QOA_State* p_qoa);
+		int8_t& p_increment, uint32_t p_amount);
 
 	bool _is_sample = false;
 	Ref<AudioSamplePlayback> sample_playback;
@@ -5973,7 +5925,6 @@ public:
 template <typename T> class TypedArray;
 
 struct Glyph;
-struct CaretInfo;
 
 #define OT_TAG(m_c1, m_c2, m_c3, m_c4)                                                             \
 	((int32_t)((((uint32_t)(m_c1)&0xff) << 24) | (((uint32_t)(m_c2)&0xff) << 16) |                 \
@@ -6006,6 +5957,7 @@ public:
 		DIRECTION_RTL,
 		DIRECTION_INHERITED,
 	};
+	using CaretInfo = Pair<Pair<Rect2, Rect2>, Pair<Direction, Direction>>;
 
 	enum Orientation
 	{
@@ -6998,13 +6950,7 @@ struct Glyph
 	bool operator>(const Glyph& p_a) const;
 };
 
-struct CaretInfo
-{
-	Rect2 l_caret;
-	Rect2 t_caret;
-	TextServer::Direction l_dir;
-	TextServer::Direction t_dir;
-};
+using CaretInfo = TextServer::CaretInfo;
 
 namespace TextServerManager
 {
@@ -9167,12 +9113,7 @@ public:
         SHADER_SPIRV_VERSION_1_6 = (1 << 16) | (6 << 8),
     };
 
-    struct ShaderStageSPIRVData
-    {
-        ShaderStage shader_stage = SHADER_STAGE_MAX;
-        Vector<uint8_t> spirv;
-        Vector<uint64_t> dynamic_buffers;
-    };
+    using ShaderStageSPIRVData = Pair<ShaderStage, Pair<Vector<uint8_t>, Vector<uint64_t>>>;
 
     /*********************/
     /**** UNIFORM SET ****/
@@ -10233,19 +10174,9 @@ public:
 		TextureSubresourceRange subresources;
 	};
 
-	struct AccelerationStructureBarrier
-	{
-		AccelerationStructureID acceleration_structure;
-		uint32_t src_access;
-		uint32_t dst_access;
-		uint64_t offset = 0;
-		uint64_t size = 0;
-	};
-
 	virtual void command_pipeline_barrier(CommandBufferID p_cmd_buffer, uint32_t p_src_stages,
 		uint32_t p_dst_stages, VectorView<MemoryAccessBarrier> p_memory_barriers,
-		VectorView<BufferBarrier> p_buffer_barriers, VectorView<TextureBarrier> p_texture_barriers,
-		VectorView<AccelerationStructureBarrier> p_acceleration_structure_barriers)
+		VectorView<BufferBarrier> p_buffer_barriers, VectorView<TextureBarrier> p_texture_barriers)
 	{
 	}
 
@@ -10640,14 +10571,7 @@ public:
 		OBJECT_TYPE_RAYTRACING_PIPELINE,
 	};
 
-	struct MultiviewCapabilities
-	{
-		bool is_supported = false;
-		bool geometry_shader_is_supported = false;
-		bool tessellation_shader_is_supported = false;
-		uint32_t max_view_count = 0;
-		uint32_t max_instance_count = 0;
-	};
+	using MultiviewCapabilities = Pair<Pair<bool, Pair<bool, bool>>, Pair<uint32_t, uint32_t>>;
 
 	struct FragmentShadingRateCapabilities
 	{
@@ -10706,12 +10630,7 @@ public:
 		DEVICE_METAL,
 	};
 
-	struct Capabilities
-	{
-		DeviceFamily device_family = DEVICE_UNKNOWN;
-		uint32_t version_major = 1;
-		uint32_t version_minor = 0;
-	};
+	using Capabilities = Pair<DeviceFamily, Pair<uint32_t, uint32_t>>;
 
 	virtual void set_object_name(ObjectType p_type, ID p_driver_id, const String& p_name) = 0;
 	virtual uint64_t get_resource_native_handle(RDC::DriverResource p_type, ID p_driver_id) = 0;
@@ -11252,8 +11171,6 @@ public:
 		int32_t buffer_barrier_index = -1;
 		int32_t buffer_barrier_count = 0;
 #endif
-		int32_t acceleration_structure_barrier_index = -1;
-		int32_t acceleration_structure_barrier_count = 0;
 		int32_t label_index = -1;
 		uint32_t previous_stages = 0;
 		uint32_t next_stages = 0;
@@ -11505,7 +11422,6 @@ private:
 #if USE_BUFFER_BARRIERS
 	LocalVector<RDD::BufferBarrier> barrier_group_buffer_barriers;
 #endif
-	LocalVector<RDD::AccelerationStructureBarrier> barrier_group_acceleration_structure_barriers;
 
 	void _clear_barrier_group()
 	{
@@ -11518,17 +11434,9 @@ private:
 #if USE_BUFFER_BARRIERS
 		barrier_group_buffer_barriers.clear();
 #endif
-		barrier_group_acceleration_structure_barriers.clear();
 	}
 
-	struct SecondaryCommandBuffer
-	{
-		LocalVector<uint8_t> instruction_data;
-		RDD::CommandBufferID command_buffer;
-		RDD::CommandPoolID command_pool;
-		RDD::RenderPassID render_pass;
-		RDD::FramebufferID framebuffer;
-	};
+	using SecondaryCommandBuffer = Pair<LocalVector<uint8_t>, Pair<Pair<RDD::CommandBufferID, RDD::CommandPoolID>, Pair<RDD::RenderPassID, RDD::FramebufferID>>>;
 
 	using Frame = Pair<TightLocalVector<SecondaryCommandBuffer>, uint32_t>;
 
@@ -11541,7 +11449,6 @@ private:
 	LocalVector<RDD::TextureBarrier> command_normalization_barriers;
 	LocalVector<RDD::TextureBarrier> command_transition_barriers;
 	LocalVector<RDD::BufferBarrier> command_buffer_barriers;
-	LocalVector<RDD::AccelerationStructureBarrier> command_acceleration_structure_barriers;
 	LocalVector<char> command_label_chars;
 	LocalVector<Color> command_label_colors;
 	LocalVector<uint32_t> command_label_offsets;
@@ -11602,12 +11509,6 @@ private:
 		uint32_t p_dst_access, int32_t& r_barrier_index,
 		int32_t& r_barrier_count);
 #endif
-	void _add_acceleration_structure_barrier_to_command(
-		RDD::AccelerationStructureID p_acceleration_structure_id,
-		uint32_t p_src_access,
-		uint32_t p_dst_access,
-		LocalVector<RDD::AccelerationStructureBarrier>& r_barrier_vector, int32_t& r_barrier_index,
-		int32_t& r_barrier_count);
 	void _run_compute_list_command(RDD::CommandBufferID p_command_buffer,
 		const uint8_t* p_instruction_data, uint32_t p_instruction_data_size);
 	void _get_draw_list_render_pass_and_framebuffer(
@@ -11749,9 +11650,6 @@ public:
 
 using RDG = RenderingDeviceGraph;
 
-class RDTextureFormat;
-class RDTextureView;
-class RDShaderSPIRV;
 
 class RenderingDevice final
 {
@@ -13065,127 +12963,33 @@ namespace Utils
 		return base.m_sub.m_member;                                                                \
 	}
 
-class RDTextureFormat : public RefCounted
-{
-	friend class RenderingDevice;
-	friend class RenderSceneBuffersRD;
-
-	RDC::TextureFormat base;
-
-public:
-	RD_SETGET(RDC::DataFormat, format)
-	RD_SETGET(uint32_t, width)
-	RD_SETGET(uint32_t, height)
-	RD_SETGET(uint32_t, depth)
-	RD_SETGET(uint32_t, array_layers)
-	RD_SETGET(uint32_t, mipmaps)
-	RD_SETGET(RDC::TextureType, texture_type)
-	RD_SETGET(RDC::TextureSamples, samples)
-	RD_SETGET(uint32_t, usage_bits)
-	RD_SETGET(bool, is_resolve_buffer)
-	RD_SETGET(bool, is_discardable)
-
-	void add_shareable_format(RDC::DataFormat p_format)
-	{
-		base.shareable_formats.push_back(p_format);
-	}
-
-	void remove_shareable_format(RDC::DataFormat p_format)
-	{
-		base.shareable_formats.erase(p_format);
-	}
-
-protected:
-};
-
-class RDTextureView : public RefCounted
-{
-	friend class RenderingDevice;
-	friend class RenderSceneBuffersRD;
-
-	RD::TextureView base;
-
-public:
-	RD_SETGET(RDC::DataFormat, format_override)
-	RD_SETGET(RDC::TextureSwizzle, swizzle_r)
-	RD_SETGET(RDC::TextureSwizzle, swizzle_g)
-	RD_SETGET(RDC::TextureSwizzle, swizzle_b)
-	RD_SETGET(RDC::TextureSwizzle, swizzle_a)
-protected:
-};
-
-class RDShaderSPIRV : public Resource
-{
-	Vector<uint8_t> bytecode[RDC::SHADER_STAGE_MAX];
-	String compile_error[RDC::SHADER_STAGE_MAX];
-
-public:
-	void set_stage_bytecode(RDC::ShaderStage p_stage, const Vector<uint8_t>& p_bytecode)
-	{
-		ERR_FAIL_INDEX(p_stage, RDC::SHADER_STAGE_MAX);
-		bytecode[p_stage] = p_bytecode;
-	}
-
-	Vector<uint8_t> get_stage_bytecode(RDC::ShaderStage p_stage) const
-	{
-		ERR_FAIL_INDEX_V(p_stage, RDC::SHADER_STAGE_MAX, Vector<uint8_t>());
-		return bytecode[p_stage];
-	}
-
-	Vector<RDC::ShaderStageSPIRVData> get_stages() const
-	{
-		Vector<RDC::ShaderStageSPIRVData> stages;
-		for (int i = 0; i < RDC::SHADER_STAGE_MAX; i++) {
-			if (bytecode[i].size()) {
-				RDC::ShaderStageSPIRVData stage;
-				stage.shader_stage = RDC::ShaderStage(i);
-				stage.spirv = bytecode[i];
-				stages.push_back(stage);
-			}
-		}
-		return stages;
-	}
-
-	void set_stage_compile_error(RDC::ShaderStage p_stage, const String& p_compile_error)
-	{
-		ERR_FAIL_INDEX(p_stage, RDC::SHADER_STAGE_MAX);
-		compile_error[p_stage] = p_compile_error;
-	}
-
-	String get_stage_compile_error(RDC::ShaderStage p_stage) const
-	{
-		ERR_FAIL_INDEX_V(p_stage, RDC::SHADER_STAGE_MAX, String());
-		return compile_error[p_stage];
-	}
-
-protected:
-};
+using RDShaderSPIRV = Pair<std::array<Vector<uint8_t>, RDC::SHADER_STAGE_MAX>, std::array<String, RDC::SHADER_STAGE_MAX>>;
 
 class RDShaderFile : public Resource
 {
-	HashMap<String, Ref<RDShaderSPIRV>> versions;
+	HashMap<String, RDShaderSPIRV> versions;
 	String base_error;
 
 public:
 	void set_bytecode(
-		const Ref<RDShaderSPIRV>& p_bytecode, const String& p_version = String())
+		const RDShaderSPIRV& p_bytecode, const String& p_version = String())
 	{
-		ERR_FAIL_COND(p_bytecode.is_null());
 		versions[p_version] = p_bytecode;
 		emit_changed();
-	}
-
-	Ref<RDShaderSPIRV> get_spirv(const String& p_version = String()) const
-	{
-		ERR_FAIL_COND_V(!versions.has(p_version), Ref<RDShaderSPIRV>());
-		return versions[p_version];
 	}
 
 	Vector<RDC::ShaderStageSPIRVData> get_spirv_stages(
 		const String& p_version = String()) const
 	{
 		ERR_FAIL_COND_V(!versions.has(p_version), Vector<RDC::ShaderStageSPIRVData>());
-		return versions[p_version]->get_stages();
+		const RDShaderSPIRV& bc = versions[p_version];
+		Vector<RDC::ShaderStageSPIRVData> stages;
+		for (int i = 0; i < RDC::SHADER_STAGE_MAX; i++) {
+			if (bc.first[i].size()) {
+				stages.push_back(RDC::ShaderStageSPIRVData(RDC::ShaderStage(i), {bc.first[i], Vector<uint64_t>()}));
+			}
+		}
+		return stages;
 	}
 
 	void set_base_error(const String& p_error)
@@ -13202,13 +13006,12 @@ public:
 			ERR_PRINT("Error parsing shader '" + p_file + "':\n\n" + base_error);
 		}
 		else {
-			for (KeyValue<String, Ref<RDShaderSPIRV>>& E : versions) {
+			for (const KeyValue<String, RDShaderSPIRV>& E : versions) {
 				for (int i = 0; i < RDC::SHADER_STAGE_MAX; i++) {
-					String error = E.value->get_stage_compile_error(RDC::ShaderStage(i));
+					const String& error = E.value.second[i];
 					if (!error.is_empty()) {
 						static const char* stage_str[RDC::SHADER_STAGE_MAX] = {"vertex", "fragment",
 							"tesselation_control", "tesselation_evaluation", "compute"};
-
 						print_error("Error parsing shader '" + p_file + "', version '" +
 									String(E.key) + "', stage '" + stage_str[i] + "':\n\n" + error);
 					}
@@ -13381,9 +13184,7 @@ inline Rect2 get_splash_stretched_screen_rect(const Size2 &p_image_size, const S
 
 /* RENDERING METHOD */
 
-struct RenderInfo {
-	int info[RSE::VIEWPORT_RENDER_INFO_TYPE_MAX][RSE::VIEWPORT_RENDER_INFO_MAX] = {};
-};
+using RenderInfo = std::array<int[RSE::VIEWPORT_RENDER_INFO_MAX], RSE::VIEWPORT_RENDER_INFO_TYPE_MAX>;
 
 } // namespace RenderingServerTypes
 #include "core/io/ip.h"
@@ -13831,13 +13632,7 @@ namespace RendererCompositorStorage
 	inline int num_compositor_effects_with_motion_vectors = 0;
 
 	// Compositor effect
-	struct CompositorEffect
-	{
-		bool is_enabled = true;
-		RSE::CompositorEffectCallbackType callback_type;
-
-		uint32_t flags = {};
-	};
+	using CompositorEffect = Pair<bool, Pair<RSE::CompositorEffectCallbackType, uint32_t>>;
 
 	inline RID_Owner<CompositorEffect, true> compositor_effects_owner;
 
@@ -16120,16 +15915,13 @@ namespace RendererMaterialStorage
 #include "core/io/ip.h"
 #include "core/string/ustring.h"
 
-struct InterpolationData
+using InterpolationData = Pair<LocalVector<RID>, Pair<std::array<LocalVector<RID>, 2>, uint32_t>>;
+inline void interpolation_data_notify_free_multimesh(InterpolationData& r_data, RID p_rid)
 {
-    void notify_free_multimesh(RID p_rid);
-    LocalVector<RID> multimesh_interpolate_update_list;
-    LocalVector<RID> multimesh_transform_update_lists[2];
-    LocalVector<RID>* multimesh_transform_update_list_curr =
-        &multimesh_transform_update_lists[0];
-    LocalVector<RID>* multimesh_transform_update_list_prev =
-        &multimesh_transform_update_lists[1];
-};
+	r_data.first.erase_multiple_unordered(p_rid);
+	r_data.second.first[0].erase_multiple_unordered(p_rid);
+	r_data.second.first[1].erase_multiple_unordered(p_rid);
+}
 
 namespace RendererMeshStorage
 {
@@ -23020,12 +22812,7 @@ protected:
 	HashMap<String, InputValue> inputs;
 
 private:
-	struct BodyData
-	{
-		uint32_t body_flags = 0;
-		uint32_t joint_flags[JOINT_MAX] = {};
-		Transform3D joint_transforms[JOINT_MAX];
-	};
+	using BodyData = Pair<uint32_t, Pair<std::array<uint32_t, JOINT_MAX>, std::array<Transform3D, JOINT_MAX>>>;
 
 	struct HandData
 	{
@@ -24423,70 +24210,6 @@ public:
 		}
 	}
 
-	struct PairInstances
-	{
-		Instance* instance = nullptr;
-		PagedAllocator<InstancePair>* pair_allocator = nullptr;
-		SelfList<InstancePair>::List pairs_found;
-		DynamicBVH* bvh = nullptr;
-		DynamicBVH* bvh2 = nullptr; // some may need to cull in two
-		uint32_t pair_mask;
-		uint64_t pair_pass;
-
-		_FORCE_INLINE_ bool operator()(void* p_data)
-		{
-			Instance* p_instance = (Instance*)p_data;
-
-			if (instance != p_instance &&
-				instance->transformed_aabb.intersects(p_instance->transformed_aabb) &&
-				(pair_mask & (1 << p_instance->base_type))) {
-				// test is more coarse in indexer
-				p_instance->pair_check = pair_pass;
-				InstancePair* pair = pair_allocator->alloc();
-				pair->a = instance;
-				pair->b = p_instance;
-				pairs_found.add(&pair->list_a);
-			}
-			return false;
-		}
-
-		void pair()
-		{
-			if (bvh) {
-				bvh->aabb_query(instance->transformed_aabb, *this);
-			}
-			if (bvh2) {
-				bvh2->aabb_query(instance->transformed_aabb, *this);
-			}
-			while (instance->pairs.first()) {
-				InstancePair* pair = instance->pairs.first()->self();
-				Instance* other_instance = instance == pair->a ? pair->b : pair->a;
-				if (other_instance->pair_check != pair_pass) {
-					// unpaired
-					_instance_unpair(instance, other_instance);
-				}
-				else {
-					// kept
-					other_instance->pair_check = 0; // if kept, then put pair check to zero, so we
-													// can distinguish with the newly added ones
-				}
-
-				pair_allocator->free(pair);
-			}
-			while (pairs_found.first()) {
-				InstancePair* pair = pairs_found.first()->self();
-				pairs_found.remove(pairs_found.first());
-
-				if (pair->b->pair_check == pair_pass) {
-					// paired
-					_instance_pair(instance, pair->b);
-				}
-				pair->a->pairs.add(&pair->list_a);
-				pair->b->pairs.add(&pair->list_b);
-			}
-		}
-	};
-
 	struct InstanceCullResult
 	{
 		PagedArray<RenderGeometryInstance*> geometry_instances;
@@ -24689,17 +24412,6 @@ public:
 		Frustum frustum;
 	};
 
-	struct VisibilityCullData
-	{
-		uint64_t viewport_mask;
-		Scenario* scenario = nullptr;
-		Vector3 camera_position;
-		uint32_t cull_offset;
-		uint32_t cull_count;
-	};
-
-	void _visibility_cull_threaded(uint32_t p_thread, VisibilityCullData* cull_data);
-	void _visibility_cull(const VisibilityCullData& cull_data, uint64_t p_from, uint64_t p_to);
 	template <bool p_fade_check>
 	_FORCE_INLINE_ int _visibility_range_check(
 		InstanceVisibilityData& r_vis_data, const Vector3& p_camera_pos, uint64_t p_viewport_mask);
@@ -25323,16 +25035,8 @@ namespace RCR // RendererCanvasRender
 
 struct Item
 {
-	struct CommandBlock
-	{
-		enum
-		{
-			MAX_SIZE = 4096
-		};
-
-		uint32_t usage;
-		uint8_t* memory = nullptr;
-	};
+	static constexpr size_t COMMAND_BLOCK_MAX_SIZE = 4096;
+	using CommandBlock = Pair<uint32_t, uint8_t*>;
 
 	struct Command
 	{
@@ -25414,14 +25118,7 @@ struct Item
 	bool interpolated : 1;
 	bool use_identity_transform : 1;
 
-	struct CanvasGroup
-	{
-		RSE::CanvasGroupMode mode;
-		bool fit_empty;
-		float fit_margin;
-		bool blur_mipmaps;
-		float clear_margin;
-	};
+	using CanvasGroup = Pair<Pair<RSE::CanvasGroupMode, bool>, Pair<float, Pair<bool, float>>>;
 
 	CanvasGroup* canvas_group = nullptr;
 	bool use_canvas_group = false;
@@ -25479,25 +25176,23 @@ struct Item
 		else {
 			while (true) {
 				if (unlikely(current_block == (uint32_t)blocks.size())) {
-					CommandBlock cb;
-					cb.memory = (uint8_t*)memalloc(CommandBlock::MAX_SIZE);
-					cb.usage = 0;
+					CommandBlock cb(0, (uint8_t*)memalloc(COMMAND_BLOCK_MAX_SIZE));
 					blocks.push_back(cb);
 				}
 
 				CommandBlock* c = &blocks.write[current_block];
-				size_t space_left = CommandBlock::MAX_SIZE - c->usage;
+				size_t space_left = COMMAND_BLOCK_MAX_SIZE - c->first;
 				if (space_left < sizeof(Command)) {
 					current_block++;
 					continue;
 				}
 
-				void* memory = c->memory + c->usage;
+				void* memory = c->second + c->first;
 				command = memnew_placement(memory, Command(p_type));
 				command->next = nullptr;
 				last_command->next = command;
 				last_command = command;
-				c->usage += sizeof(Command);
+				c->first += sizeof(Command);
 				break;
 			}
 		}
@@ -25544,7 +25239,7 @@ struct Item
 	{
 		clear();
 		for (int i = 0; i < blocks.size(); i++) {
-			memfree(blocks[i].memory);
+			memfree(blocks[i].second);
 		}
 	}
 };
@@ -26595,14 +26290,7 @@ public:
 			BLOCK_TYPE_DEFAULT,
 		};
 
-		struct Declaration
-		{
-			String name;
-			uint32_t size = 0U;
-			Node* size_expression = nullptr;
-			Vector<Node*> initializer;
-			bool single_expression = false;
-		};
+		using Declaration = Pair<Pair<String, uint32_t>, Pair<Node*, Pair<Vector<Node*>, bool>>>;
 
 		struct Variable
 		{
@@ -27035,32 +26723,13 @@ public:
 
 	static SafeNumeric<int> instance_counter;
 
-	struct BuiltInInfo
-	{
-		DataType type = TYPE_VOID;
-		bool constant = false;
-		Vector<Scalar> values;
-
-		BuiltInInfo() {}
-
-		BuiltInInfo(DataType p_type, bool p_constant = false, const Vector<Scalar>& p_values = {})
-			: type(p_type), constant(p_constant), values(p_values)
-		{
-		}
-	};
+	using BuiltInInfo = Pair<Pair<DataType, bool>, Vector<Scalar>>;
 
 	using StageFunctionInfo = Pair<Vector<Pair<String, DataType>>, Pair<DataType, String>>;
 
 	using ModeInfo = Pair<String, Vector<String>>;
 
-	struct FunctionInfo
-	{
-		HashMap<String, BuiltInInfo> built_ins;
-		HashMap<String, StageFunctionInfo> stage_functions;
-
-		bool can_discard = false;
-		bool main_function = false;
-	};
+	using FunctionInfo = Pair<Pair<HashMap<String, BuiltInInfo>, HashMap<String, StageFunctionInfo>>, Pair<bool, bool>>;
 
 	static bool has_builtin(const HashMap<String, ShaderLanguage::FunctionInfo>& p_functions,
 		const String& p_name, bool p_check_global_funcs = false);
@@ -27070,14 +26739,7 @@ public:
 	using FilePosition = Pair<String, int>;
 
 private:
-	struct KeyWord
-	{
-		TokenType token;
-		const char* text;
-		uint32_t flags;
-		const Vector<String> excluded_shader_types;
-		const Vector<String> excluded_functions;
-	};
+	using KeyWord = Pair<TokenType, const char*>;
 
 	static const KeyWord keyword_list[];
 
@@ -27264,25 +26926,9 @@ private:
 		bool high_end;
 	};
 
-	struct BuiltinFuncOutArgs
-	{ // arguments used as out in built in functions
-
-		enum
-		{
-			MAX_ARGS = 2
-		};
-
-		const char* name;
-		const int arguments[MAX_ARGS];
-	};
-
-	struct BuiltinFuncConstArgs
-	{
-		const char* name;
-		int arg;
-		int min;
-		int max;
-	};
+	static constexpr int BUILTIN_FUNC_OUT_MAX_ARGS = 2;
+	using BuiltinFuncOutArgs = Pair<const char*, std::array<int, BUILTIN_FUNC_OUT_MAX_ARGS>>;
+	using BuiltinFuncConstArgs = Pair<const char*, std::array<int, 3>>;
 
 	CompletionType completion_type;
 	ShaderNode::Uniform::Hint current_uniform_hint = ShaderNode::Uniform::HINT_NONE;
@@ -31882,14 +31528,7 @@ class RasterizerDummy final
 {
 public:
 	using DummyShaderUniforms = HashMap<String, ShaderLanguage::ShaderNode::Uniform>;
-	struct DummyMesh
-	{
-		Vector<RenderingServerTypes::SurfaceData> surfaces;
-		int blend_shape_count = 0;
-		RSE::BlendShapeMode blend_shape_mode = RSE::BLEND_SHAPE_MODE_NORMALIZED;
-		PackedFloat32Array blend_shape_values;
-		Dependency dependency;
-	};
+	using DummyMesh = Pair<Pair<Vector<RenderingServerTypes::SurfaceData>, Pair<int, RSE::BlendShapeMode>>, Pair<PackedFloat32Array, Dependency>>;
 	struct DummyTexture
 	{
 		String path;
@@ -32501,7 +32140,9 @@ public:
 	static RID mesh_allocate() { return _get_data()->mesh_owner.allocate_rid(); }
 	static void mesh_initialize(RID p_rid)
 	{
-		_get_data()->mesh_owner.initialize_rid(p_rid, DummyMesh());
+		DummyMesh dm;
+		dm.first.second.second = RSE::BLEND_SHAPE_MODE_NORMALIZED;
+		_get_data()->mesh_owner.initialize_rid(p_rid, dm);
 	}
 	static void mesh_free(RID p_rid)
 	{
@@ -32515,7 +32156,7 @@ public:
 	{
 		DummyMesh* m = _get_data()->mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL(m);
-		m->blend_shape_count = p_blend_shape_count;
+		m->first.second.first = p_blend_shape_count;
 	}
 
 	static bool mesh_needs_instance(RID p_mesh, bool p_has_skeleton) { return false; }
@@ -32524,28 +32165,28 @@ public:
 	{
 		DummyMesh* m = _get_data()->mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL(m);
-		m->surfaces.push_back(p_surface);
+		m->first.first.push_back(p_surface);
 	}
 
 	static int mesh_get_blend_shape_count(RID p_mesh)
 	{
 		DummyMesh* m = _get_data()->mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL_V(m, 0);
-		return m->blend_shape_count;
+		return m->first.second.first;
 	}
 
 	static void mesh_set_blend_shape_mode(RID p_mesh, RSE::BlendShapeMode p_mode)
 	{
 		DummyMesh* m = _get_data()->mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL(m);
-		m->blend_shape_mode = p_mode;
+		m->first.second.second = p_mode;
 	}
 
 	static RSE::BlendShapeMode mesh_get_blend_shape_mode(RID p_mesh)
 	{
 		DummyMesh* m = _get_data()->mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL_V(m, RSE::BLEND_SHAPE_MODE_NORMALIZED);
-		return m->blend_shape_mode;
+		return m->first.second.second;
 	}
 
 	static void mesh_surface_update_vertex_region(
@@ -32569,24 +32210,24 @@ public:
 	{
 		DummyMesh* m = _get_data()->mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL(m);
-		ERR_FAIL_INDEX(p_surface, m->surfaces.size());
-		m->surfaces.write[p_surface].material = p_material;
+		ERR_FAIL_INDEX(p_surface, m->first.first.size());
+		m->first.first.write[p_surface].material = p_material;
 	}
 
 	static RID mesh_surface_get_material(RID p_mesh, int p_surface)
 	{
 		DummyMesh* m = _get_data()->mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL_V(m, RID());
-		ERR_FAIL_INDEX_V(p_surface, m->surfaces.size(), RID());
-		return m->surfaces[p_surface].material;
+		ERR_FAIL_INDEX_V(p_surface, m->first.first.size(), RID());
+		return m->first.first[p_surface].material;
 	}
 
 	static RenderingServerTypes::SurfaceData mesh_get_surface(RID p_mesh, int p_surface)
 	{
 		DummyMesh* m = _get_data()->mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL_V(m, RenderingServerTypes::SurfaceData());
-		ERR_FAIL_INDEX_V(p_surface, m->surfaces.size(), RenderingServerTypes::SurfaceData());
-		return m->surfaces[p_surface];
+		ERR_FAIL_INDEX_V(p_surface, m->first.first.size(), RenderingServerTypes::SurfaceData());
+		return m->first.first[p_surface];
 	}
 
 	static RID mesh_surface_get_vertex_buffer_rd_rid(RID p_mesh, int p_surface) { return RID(); }
@@ -32598,7 +32239,7 @@ public:
 	{
 		DummyMesh* m = _get_data()->mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL_V(m, 0);
-		return m->surfaces.size();
+		return m->first.first.size();
 	}
 
 	static void mesh_set_custom_aabb(RID p_mesh, const AABB& p_aabb) {}
@@ -32613,15 +32254,15 @@ public:
 	{
 		DummyMesh* m = _get_data()->mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL(m);
-		m->surfaces.clear();
+		m->first.first.clear();
 	}
 
 	static void mesh_surface_remove(RID p_mesh, int p_surface)
 	{
 		DummyMesh* m = _get_data()->mesh_owner.get_or_null(p_mesh);
 		ERR_FAIL_NULL(m);
-		ERR_FAIL_INDEX(p_surface, m->surfaces.size());
-		m->surfaces.remove_at(p_surface);
+		ERR_FAIL_INDEX(p_surface, m->first.first.size());
+		m->first.first.remove_at(p_surface);
 	}
 
 	static void mesh_debug_usage(List<RenderingServerTypes::MeshInfo>* r_info) {}
@@ -34273,14 +33914,7 @@ public:
 		float normal_fade = 0.0;
 	};
 
-	struct DecalInstance
-	{
-		RID decal;
-		Transform3D transform;
-		float sorting_offset = 0.0;
-		uint32_t forward_id = 0;
-		uint32_t cull_mask = 0xFFFFFFFF;
-	};
+	using DecalInstance = Pair<Pair<RID, Transform3D>, Pair<float, Pair<uint32_t, uint32_t>>>;
 
 
 	struct DecalData
@@ -35365,14 +34999,6 @@ public:
 #include "core/math/vector2.h"
 #include "core/string/ustring.h"
 
-template <typename CacheT, uint32_t HashTableSize = 16381>
-struct RenderHashCacheDataT
-{
-	PagedAllocator<CacheT> cache_allocator;
-	CacheT* hash_table[HashTableSize] = {};
-	uint32_t cache_instances_used = 0;
-};
-
 namespace FramebufferCacheRD
 {
 
@@ -35392,7 +35018,7 @@ namespace FramebufferCacheRD
         HASH_TABLE_SIZE = 16381 // Prime
     };
 
-    using Data = RenderHashCacheDataT<Cache, HASH_TABLE_SIZE>;
+    using Data = Pair<PagedAllocator<Cache>, Pair<std::array<Cache*, HASH_TABLE_SIZE>, uint32_t>>;
 
     inline Data* data = nullptr;
 
@@ -35513,7 +35139,7 @@ namespace FramebufferCacheRD
 
         ERR_FAIL_COND_V(rid.is_null(), rid);
 
-        Cache* c = data->cache_allocator.alloc();
+        Cache* c = data->first.alloc();
         c->views = p_views;
         c->cache = rid;
         c->hash = p_hash;
@@ -35526,16 +35152,16 @@ namespace FramebufferCacheRD
             c->passes[i] = p_passes[i];
         }
         c->prev = nullptr;
-        c->next = data->hash_table[p_table_idx];
-        if (data->hash_table[p_table_idx]) {
-            data->hash_table[p_table_idx]->prev = c;
+        c->next = data->second.first[p_table_idx];
+        if (data->second.first[p_table_idx]) {
+            data->second.first[p_table_idx]->prev = c;
         }
-        data->hash_table[p_table_idx] = c;
+        data->second.first[p_table_idx] = c;
 
         RD::framebuffer_set_invalidation_callback(
             rid, _framebuffer_invalidation_callback, c);
 
-        data->cache_instances_used++;
+        data->second.second++;
 
         return rid;
     }
@@ -35552,7 +35178,7 @@ namespace FramebufferCacheRD
 
         uint32_t table_idx = h % HASH_TABLE_SIZE;
         {
-            const Cache* c = data->hash_table[table_idx];
+            const Cache* c = data->second.first[table_idx];
 
             while (c) {
                 if (c->hash == h && c->passes.is_empty() && c->textures.size() == sizeof...(Args) &&
@@ -35580,7 +35206,7 @@ namespace FramebufferCacheRD
 
         uint32_t table_idx = h % HASH_TABLE_SIZE;
         {
-            const Cache* c = data->hash_table[table_idx];
+            const Cache* c = data->second.first[table_idx];
 
             while (c) {
                 if (c->hash == h && c->passes.is_empty() && c->textures.size() == sizeof...(Args) &&
@@ -35615,7 +35241,7 @@ namespace FramebufferCacheRD
 
         uint32_t table_idx = h % HASH_TABLE_SIZE;
         {
-            const Cache* c = data->hash_table[table_idx];
+            const Cache* c = data->second.first[table_idx];
 
             while (c) {
                 if (c->hash == h && c->views == p_views &&
@@ -35673,7 +35299,7 @@ namespace UniformSetCacheRD
 		HASH_TABLE_SIZE = 16381 // Prime
 	};
 
-	using Data = RenderHashCacheDataT<Cache, HASH_TABLE_SIZE>;
+	using Data = Pair<PagedAllocator<Cache>, Pair<std::array<Cache*, HASH_TABLE_SIZE>, uint32_t>>;
 
 	inline Data* data = nullptr;
 
@@ -35752,7 +35378,7 @@ namespace UniformSetCacheRD
 		RID rid = RD::uniform_set_create(p_uniforms, p_shader, p_set);
 		ERR_FAIL_COND_V(rid.is_null(), rid);
 
-		Cache* c = data->cache_allocator.alloc();
+		Cache* c = data->first.alloc();
 		c->hash = p_hash;
 		c->set = p_set;
 		c->shader = p_shader;
@@ -35762,15 +35388,15 @@ namespace UniformSetCacheRD
 			c->uniforms[i] = p_uniforms[i];
 		}
 		c->prev = nullptr;
-		c->next = data->hash_table[p_table_idx];
-		if (data->hash_table[p_table_idx]) {
-			data->hash_table[p_table_idx]->prev = c;
+		c->next = data->second.first[p_table_idx];
+		if (data->second.first[p_table_idx]) {
+			data->second.first[p_table_idx]->prev = c;
 		}
-		data->hash_table[p_table_idx] = c;
+		data->second.first[p_table_idx] = c;
 
 		RD::uniform_set_set_invalidation_callback(rid, _uniform_set_invalidation_callback, c);
 
-		data->cache_instances_used++;
+		data->second.second++;
 
 		return rid;
 	}
@@ -35785,7 +35411,7 @@ namespace UniformSetCacheRD
 
 		uint32_t table_idx = h % HASH_TABLE_SIZE;
 		{
-			const Cache* c = data->hash_table[table_idx];
+			const Cache* c = data->second.first[table_idx];
 
 			while (c) {
 				if (c->hash == h && c->set == p_set && c->shader == p_shader &&
@@ -35816,7 +35442,7 @@ namespace UniformSetCacheRD
 
 		uint32_t table_idx = h % HASH_TABLE_SIZE;
 		{
-			const Cache* c = data->hash_table[table_idx];
+			const Cache* c = data->second.first[table_idx];
 
 			while (c) {
 				if (c->hash == h && c->set == p_set && c->shader == p_shader &&
@@ -36922,15 +36548,7 @@ public:
 
 	/* FOG VOLUMES */
 
-	struct FogVolume
-	{
-		RID material;
-		Vector3 size = Vector3(2, 2, 2);
-
-		RSE::FogVolumeShape shape = RSE::FOG_VOLUME_SHAPE_BOX;
-
-		Dependency dependency;
-	};
+	using FogVolume = Pair<Pair<RID, Vector3>, Pair<RSE::FogVolumeShape, Dependency>>;
 
 	using FogVolumeInstance = Pair<Pair<RID, Transform3D>, bool>;
 
@@ -37905,53 +37523,23 @@ namespace SSEffects
 	void ssil_set_quality(RSE::EnvironmentSSILQuality p_quality, bool p_half_size,
 		float p_adaptive_target, int p_blur_passes, float p_fadeout_from, float p_fadeout_to);
 
-	struct SSRenderBuffers
-	{
-		bool half_size = false;
-		int buffer_width;
-		int buffer_height;
-		int half_buffer_width;
-		int half_buffer_height;
-	};
-
-	struct SSILSettings
-	{
-		float radius = 1.0;
-		float intensity = 2.0;
-		float sharpness = 0.98;
-		float normal_rejection = 1.0;
-
-		Size2i full_screen_size;
-	};
+	using SSRenderBuffers = Pair<bool, Pair<Size2i, Size2i>>;
 
 	void ssil_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
-		SSRenderBuffers& p_ssil_buffers, const SSILSettings& p_settings);
+		SSRenderBuffers& p_ssil_buffers, const Size2i& p_full_screen_size);
 	void screen_space_indirect_lighting(Ref<RenderSceneBuffersRD> p_render_buffers,
 		SSRenderBuffers& p_ssil_buffers, uint32_t p_view, RID p_normal_buffer,
-		const Projection& p_projection, const Projection& p_last_projection,
-		const SSILSettings& p_settings);
+		const Projection& p_projection, const Projection& p_last_projection);
 
 	/* SSAO */
 	void ssao_set_quality(RSE::EnvironmentSSAOQuality p_quality, bool p_half_size,
 		float p_adaptive_target, int p_blur_passes, float p_fadeout_from, float p_fadeout_to);
 
-	struct SSAOSettings
-	{
-		float radius = 1.0;
-		float intensity = 2.0;
-		float power = 1.5;
-		float detail = 0.5;
-		float horizon = 0.06;
-		float sharpness = 0.98;
-
-		Size2i full_screen_size;
-	};
-
 	void ssao_allocate_buffers(Ref<RenderSceneBuffersRD> p_render_buffers,
-		SSRenderBuffers& p_ssao_buffers, const SSAOSettings& p_settings);
+		SSRenderBuffers& p_ssao_buffers, const Size2i& p_full_screen_size);
 	void generate_ssao(Ref<RenderSceneBuffersRD> p_render_buffers,
 		SSRenderBuffers& p_ssao_buffers, uint32_t p_view, RID p_normal_buffer,
-		const Projection& p_projection, const SSAOSettings& p_settings);
+		const Projection& p_projection);
 
 	/* Screen Space Reflection */
 	void ssr_set_half_size(bool p_half_size);
@@ -38006,9 +37594,6 @@ namespace SSEffects
 		SSIL_MAX
 	};
 
-	void gather_ssil(RD::ComputeListID p_compute_list, const RID* p_ssil_slices,
-		const RID* p_edges_slices, const SSILSettings& p_settings, bool p_adaptive_base_pass,
-		RID p_gather_uniform_set, RID p_importance_map_uniform_set, RID p_projection_uniform_set);
 
 	/* SSAO */
 
@@ -38029,9 +37614,6 @@ namespace SSEffects
 		SSAO_MAX
 	};
 
-	void gather_ssao(RD::ComputeListID p_compute_list, const RID* p_ao_slices,
-		const SSAOSettings& p_settings, bool p_adaptive_base_pass, RID p_gather_uniform_set,
-		RID p_importance_map_uniform_set);
 
 	/* Screen Space Reflection */
 
@@ -38380,20 +37962,7 @@ private:
 
 #ifdef METAL_ENABLED
 
-template <typename ScalerT>
-struct MFXScalerContextT
-{
-	ScalerT* scaler = nullptr;
-	MFXScalerContextT() = default;
-	~MFXScalerContextT()
-	{
-		if (scaler) {
-			scaler->release();
-		}
-	}
-};
-
-using MFXSpatialContext = MFXScalerContextT<MTLFX::SpatialScalerBase>;
+using MFXSpatialContext = MTLFX::SpatialScalerBase;
 
 class MFXSpatialEffect final : public SpatialUpscaler
 {
@@ -38405,8 +37974,8 @@ class MFXSpatialEffect final : public SpatialUpscaler
 		RDD::TextureID dst;
 
 		CallbackArgs(MFXSpatialEffect* p_owner, RDD::TextureID p_src, RDD::TextureID p_dst,
-			const MFXSpatialContext& p_ctx)
-			: owner(p_owner), scaler(p_ctx.scaler), src(p_src), dst(p_dst)
+			MFXSpatialContext* p_ctx)
+			: owner(p_owner), scaler(p_ctx), src(p_src), dst(p_dst)
 		{
 		}
 
@@ -38426,13 +37995,7 @@ public:
 	virtual void ensure_context(Ref<RenderSceneBuffersRD> p_render_buffers) override;
 	virtual void process(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_src, RID p_dst) override;
 
-	struct CreateParams
-	{
-		Vector2i input_size;
-		Vector2i output_size;
-		RDD::DataFormat input_format;
-		RDD::DataFormat output_format;
-	};
+	using CreateParams = Pair<Pair<Vector2i, Vector2i>, Pair<RDD::DataFormat, RDD::DataFormat>>;
 
 	MFXSpatialContext* create_context(CreateParams p_params) const;
 
@@ -38442,7 +38005,7 @@ public:
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
 
-using MFXTemporalContext = MFXScalerContextT<MTLFX::TemporalScalerBase>;
+using MFXTemporalContext = MTLFX::TemporalScalerBase;
 
 class MFXTemporalEffect final
 {
@@ -38460,8 +38023,8 @@ class MFXTemporalEffect final
 
 		CallbackArgs(MFXTemporalEffect* p_owner, RDD::TextureID p_src, RDD::TextureID p_depth,
 			RDD::TextureID p_motion, RDD::TextureID p_exposure, Vector2 p_jitter_offset,
-			RDD::TextureID p_dst, const MFXTemporalContext& p_ctx, bool p_reset)
-			: owner(p_owner), scaler(p_ctx.scaler), src(p_src), depth(p_depth), motion(p_motion),
+			RDD::TextureID p_dst, MFXTemporalContext* p_ctx, bool p_reset)
+			: owner(p_owner), scaler(p_ctx), src(p_src), depth(p_depth), motion(p_motion),
 			  exposure(p_exposure), jitter_offset(p_jitter_offset), dst(p_dst), reset(p_reset)
 		{
 		}
@@ -38482,17 +38045,7 @@ public:
 	MFXTemporalEffect();
 	~MFXTemporalEffect();
 
-	struct CreateParams
-	{
-		Vector2i input_size;
-		Vector2i output_size;
-		RDD::DataFormat input_format;
-		RDD::DataFormat depth_format;
-		RDD::DataFormat motion_format;
-		RDD::DataFormat reactive_format;
-		RDD::DataFormat output_format;
-		Vector2 motion_vector_scale;
-	};
+	using CreateParams = Pair<Pair<Pair<Vector2i, Vector2i>, Vector2>, std::array<RDD::DataFormat, 5>>;
 
 	MFXTemporalContext* create_context(CreateParams p_params) const;
 
@@ -38618,17 +38171,7 @@ private:
 		}
 	};
 
-	struct NamedTexture
-	{
-		// Cache the data used to create our texture
-		RDC::TextureFormat format;
-		bool is_unique; // If marked as unique, we return it into our pool
-
-		// Our texture objects, slices are lazy (i.e. only created when requested).
-		RID texture;
-		mutable HashMap<NTSliceKey, RID, NTSliceKey> slices;
-		Vector<Size2i> sizes;
-	};
+	using NamedTexture = Pair<Pair<RDC::TextureFormat, bool>, Pair<RID, Pair<HashMap<NTSliceKey, RID, NTSliceKey>, Vector<Size2i>>>>;
 
 	mutable HashMap<NTKey, NamedTexture> named_textures;
 	void update_sizes(NamedTexture& p_named_texture);
@@ -38916,16 +38459,6 @@ public:
 	static uint32_t get_vrs_usage_bits();
 
 private:
-	RID _create_texture_from_format(const String& p_context, const String& p_texture_name,
-		const Ref<RDTextureFormat>& p_texture_format,
-		const Ref<RDTextureView>& p_view = Ref<RDTextureView>(), bool p_unique = true);
-	RID _create_texture_view(const String& p_context, const String& p_texture_name,
-		const String& p_view_name, const Ref<RDTextureView> p_view = Ref<RDTextureView>());
-	Ref<RDTextureFormat> _get_texture_format(
-		const String& p_context, const String& p_texture_name) const;
-	RID _get_texture_slice_view(const String& p_context, const String& p_texture_name,
-		const uint32_t p_layer, const uint32_t p_mipmap, const uint32_t p_layers = 1,
-		const uint32_t p_mipmaps = 1, const Ref<RDTextureView> p_view = Ref<RDTextureView>());
 
 	// For color and depth as exposed to extensions:
 	// - we need separately named functions to access the layer,
@@ -46551,14 +46084,7 @@ namespace OpenXRInteractionProfileMetadata
 
 	using TopLevelPath = std::array<String, 3>;
 
-	struct IOPath
-	{
-		String display_name;
-		String top_level_path;
-		String openxr_path;
-		String openxr_extension_names;
-		OpenXRAction::ActionType action_type;
-	};
+	using IOPath = Pair<std::array<String, 4>, OpenXRAction::ActionType>;
 
 	struct InteractionProfile
 	{
@@ -46971,46 +46497,15 @@ private:
 	static void destroy_session();
 
 	// action map
-	struct Tracker
-	{				 // Trackers represent tracked physical objects such as controllers, pucks, etc.
-		String name; // Name for this tracker (i.e. "/user/hand/left")
-		XrPath toplevel_path;	// OpenXR XrPath for this tracker
-		RID active_profile_rid; // RID of the active profile for this tracker
-	};
+	using Tracker = Pair<String, Pair<XrPath, RID>>;
 	static RID get_tracker_rid(XrPath p_path);
 
-	struct ActionSet
-	{						// Action sets define a set of actions that can be enabled together
-		String name;		// Name for this action set (i.e. "godot_action_set")
-		bool is_attached;	// If true our action set has been attached to the session and can no
-							// longer be modified
-		XrActionSet handle; // OpenXR handle for this action set
-	};
-
+	using ActionSet = Pair<String, Pair<bool, XrActionSet>>;
 	using ActionTracker = Pair<RID, Pair<XrSpace, bool>>;
-
-	struct Action
-	{									// Actions define the inputs and outputs in OpenXR
-		RID action_set_rid;				// RID of the action set this action belongs to
-		String name;					// Name for this action (i.e. "aim_pose")
-		XrActionType action_type;		// Type of action (bool, float, etc.)
-		Vector<ActionTracker> trackers; // The trackers this action can be used with
-		XrAction handle;				// OpenXR handle for this action
-	};
+	using Action = Pair<Pair<RID, String>, Pair<XrActionType, Pair<Vector<ActionTracker>, XrAction>>>;
 	static RID get_action_rid(XrAction p_action);
 
-	struct InteractionProfile
-	{ // Interaction profiles define suggested bindings between the physical inputs on controller
-	  // types and our actions
-		String name; // Name of the interaction profile (i.e.
-					 // "/interaction_profiles/valve/index_controller")
-		CharString
-			internal_name; // Internal name of the interaction profile (translated if required)
-		XrPath path;	   // OpenXR path for this profile
-		Vector<XrActionSuggestedBinding> bindings; // OpenXR action bindings
-		Vector<PackedByteArray>
-			modifiers; // Array of modifiers we'll add into XrBindingModificationsKHR
-	};
+	using InteractionProfile = Pair<Pair<String, CharString>, Pair<XrPath, Pair<Vector<XrActionSuggestedBinding>, Vector<PackedByteArray>>>>;
 	static RID get_interaction_profile_rid(XrPath p_path);
 	static XrPath get_interaction_profile_path(RID p_interaction_profile);
 
@@ -48802,18 +48297,9 @@ struct Texture
 	}
 };
 
-struct TextureAtlas
-{
-	using Texture = Pair<int, Rect2>;
-
-	using SortItem = RendererAtlasSortItemT<false>;
-
-	HashMap<RID, Texture> textures;
-	GLuint texture = 0;
-	GLuint framebuffer = 0;
-	Size2i size;
-	bool dirty = false;
-};
+using TextureAtlasEntry = Pair<int, Rect2>;
+using TextureAtlasSortItem = RendererAtlasSortItemT<false>;
+using TextureAtlas = Pair<HashMap<RID, TextureAtlasEntry>, Pair<Pair<GLuint, GLuint>, Pair<Size2i, bool>>>;
 
 
 class TextureStorage final
@@ -49653,13 +49139,7 @@ struct Mesh
 
 		Wireframe* wireframe = nullptr;
 
-		struct LOD
-		{
-			float edge_length = 0.0;
-			uint32_t index_count = 0;
-			uint32_t index_buffer_size = 0;
-			GLuint index_buffer = 0;
-		};
+		using LOD = Pair<Pair<float, uint32_t>, Pair<uint32_t, GLuint>>;
 
 		LOD* lods = nullptr;
 		uint32_t lod_count = 0;
@@ -49972,7 +49452,7 @@ public:
 		r_index_count = s->index_count;
 
 		for (uint32_t i = 0; i < s->lod_count; i++) {
-			float screen_size = s->lods[i].edge_length * p_model_scale / p_distance_threshold;
+			float screen_size = s->lods[i].first.first * p_model_scale / p_distance_threshold;
 			if (screen_size > p_mesh_lod_threshold) {
 				break;
 			}
@@ -49982,7 +49462,7 @@ public:
 			return 0;
 		}
 		else {
-			r_index_count = s->lods[current_lod].index_count;
+			r_index_count = s->lods[current_lod].first.second;
 			return current_lod + 1;
 		}
 	}
@@ -49995,7 +49475,7 @@ public:
 			return s->index_buffer;
 		}
 		else {
-			return s->lods[p_lod - 1].index_buffer;
+			return s->lods[p_lod - 1].second.second;
 		}
 	}
 
@@ -50402,14 +49882,7 @@ struct Batch
 	bool lights_disabled = false;
 };
 
-struct DataBuffer
-{
-	Vector<GLuint> instance_buffers;
-	GLuint light_ubo = 0;
-	GLuint state_ubo = 0;
-	uint64_t last_frame_used = -3;
-	GLsync fence = GLsync();
-};
+using DataBuffer = Pair<Pair<Vector<GLuint>, Pair<GLuint, GLuint>>, Pair<uint64_t, GLsync>>;
 
 struct State
 {
@@ -50752,13 +50225,7 @@ struct ReflectionAtlas
 	int mipmap_size[8];
 	GLuint depth = 0;
 
-	struct Reflection
-	{
-		RID owner;
-		GLuint color = 0;
-		GLuint radiance = 0;
-		GLuint fbos[7];
-	};
+	using Reflection = Pair<Pair<RID, Pair<GLuint, GLuint>>, std::array<GLuint, 7>>;
 
 	Vector<Reflection> reflections;
 
@@ -53213,7 +52680,7 @@ namespace RenderingDXIL
 {
 	uint32_t patch_specialization_constant(
 		RenderingDeviceCommons::PipelineSpecializationConstantType p_type, const void* p_value,
-		const uint64_t (&p_stages_bit_offsets)[D3D12_BITCODE_OFFSETS_NUM_STAGES],
+		const uint64_t* p_stages_bit_offsets,
 		HashMap<RenderingDeviceCommons::ShaderStage, Vector<uint8_t>>& r_stages_bytecodes,
 		bool p_is_first_patch);
 
@@ -53409,7 +52876,7 @@ class RenderingDeviceDriverD3D12 : public RenderingDeviceDriver {
 	uint64_t device_limits_max_samplers_across_all_stages = 0;
 	uint64_t device_limits_max_uavs_across_all_stages = 0;
 	uint64_t device_limits_timestamp_frequency = 0;
-	RDD::Capabilities device_capabilities;
+	RDD::Capabilities device_capabilities = {DEVICE_UNKNOWN, {1, 0}};
 	uint32_t feature_level = 0; // Major * 10 + minor.
 	uint32_t subgroup_size = 0;
 	bool subgroup_wave_ops_supported = false;
@@ -53520,11 +52987,9 @@ private:
 		ID3D12Resource *dx_resource = nullptr;
 		uint8_t subres_mask_qwords = 0;
 		uint8_t planes = 0;
-		struct Group {
-			D3D12_RESOURCE_STATES states = {};
-			static_assert(MAX_SUBRESOURCES % 64 == 0);
-			uint64_t subres_mask[MAX_SUBRESOURCES / 64] = {};
-		} groups[MAX_GROUPS];
+		D3D12_RESOURCE_STATES group_states[MAX_GROUPS] = {};
+		static_assert(MAX_SUBRESOURCES % 64 == 0);
+		uint64_t group_subres_mask[MAX_GROUPS][MAX_SUBRESOURCES / 64] = {};
 		uint8_t groups_count = 0;
 		static const D3D12_RESOURCE_STATES DELETED_GROUP = D3D12_RESOURCE_STATES(0xFFFFFFFFU);
 	};
@@ -53653,8 +53118,7 @@ public:
 			uint32_t p_dst_stages,
 			VectorView<RDD::MemoryAccessBarrier> p_memory_barriers,
 			VectorView<RDD::BufferBarrier> p_buffer_barriers,
-			VectorView<RDD::TextureBarrier> p_texture_barriers,
-			VectorView<AccelerationStructureBarrier> p_acceleration_structure_barriers) override final;
+			VectorView<RDD::TextureBarrier> p_texture_barriers) override final;
 
 private:
 	/****************/
@@ -53710,17 +53174,10 @@ public:
 private:
 	// Belongs to RENDERING-SUBPASS, but needed here.
 	struct FramebufferInfo;
-	struct RenderPassInfo;
+	using RenderPassInfo = Pair<Pair<TightLocalVector<Attachment>, TightLocalVector<Subpass>>, Pair<uint32_t, uint32_t>>;
 	using RenderPassAspectLayout = Pair<TextureLayout, TextureLayout>;
 	using RenderPassAttachmentLayout = std::array<RenderPassAspectLayout, TEXTURE_ASPECT_MAX>;
-
-	struct DynParams {
-		D3D12_PRIMITIVE_TOPOLOGY primitive_topology = {};
-		Color blend_constant;
-		float depth_bounds_min = 0.0f;
-		float depth_bounds_max = 1.0f;
-		uint32_t stencil_reference = 0;
-	};
+	using DynParams = Pair<Pair<D3D12_PRIMITIVE_TOPOLOGY, Color>, Pair<Pair<float, float>, uint32_t>>;
 
 	// Leveraging knowledge of actual usage and D3D12 specifics (namely, command lists from the same allocator
 	// can't be freely begun and ended), an allocator per list works better.
@@ -53740,7 +53197,7 @@ private:
 		uint32_t nir_graphics_runtime_data_root_param_idx = UINT32_MAX;
 		uint32_t nir_compute_runtime_data_root_param_idx = UINT32_MAX;
 
-		DynParams dyn_params;
+		DynParams dyn_params = { { {}, Color() }, { { 0.0f, 1.0f }, 0 } };
 		bool pending_dyn_params = true;
 
 		uint32_t graphics_root_signature_crc = 0;
@@ -53881,11 +53338,7 @@ private:
 
 		TightLocalVector<UniformSet> sets;
 
-		struct SpecializationConstant {
-			uint32_t constant_id = UINT32_MAX;
-			uint32_t int_value = UINT32_MAX;
-			uint64_t stages_bit_offsets[D3D12_BITCODE_OFFSETS_NUM_STAGES] = {};
-		};
+		using SpecializationConstant = Pair<Pair<uint32_t, uint32_t>, std::array<uint64_t, D3D12_BITCODE_OFFSETS_NUM_STAGES>>;
 
 		TightLocalVector<SpecializationConstant> specialization_constants;
 		uint32_t spirv_specialization_constants_ids_mask = 0;
@@ -53914,18 +53367,9 @@ public:
 	/*********************/
 
 private:
-	struct UniformSetInfo {
-		DescriptorHeap::Allocation resource_descriptor_heap_alloc;
-		SamplerDescriptorHeapAllocation *sampler_descriptor_heap_alloc = nullptr;
-
-		using DynamicBuffer = Pair<const BufferInfo *, uint32_t>;
-
-		TightLocalVector<DynamicBuffer> dynamic_buffers;
-
-		using StateRequirement = Pair<Pair<ResourceInfo *, bool>, Pair<D3D12_RESOURCE_STATES, uint64_t>>;
-
-		TightLocalVector<StateRequirement> resource_states;
-	};
+	using USIDynamicBuffer = Pair<const BufferInfo *, uint32_t>;
+	using USIStateRequirement = Pair<Pair<ResourceInfo *, bool>, Pair<D3D12_RESOURCE_STATES, uint64_t>>;
+	using UniformSetInfo = Pair<Pair<DescriptorHeap::Allocation, SamplerDescriptorHeapAllocation *>, Pair<TightLocalVector<USIDynamicBuffer>, TightLocalVector<USIStateRequirement>>>;
 
 public:
 	virtual UniformSetID uniform_set_create(VectorView<BoundUniform> p_uniforms, ShaderID p_shader, uint32_t p_set_index, int p_linear_pool_index) override final;
@@ -53983,13 +53427,6 @@ public:
 
 	// ----- SUBPASS -----
 
-private:
-	struct RenderPassInfo {
-		TightLocalVector<Attachment> attachments;
-		TightLocalVector<Subpass> subpasses;
-		uint32_t view_count = 0;
-		uint32_t max_supported_sample_count = 0;
-	};
 
 public:
 	virtual RenderPassID render_pass_create(VectorView<Attachment> p_attachments, VectorView<Subpass> p_subpasses, VectorView<SubpassDependency> p_subpass_dependencies, uint32_t p_view_count, AttachmentReference p_fragment_density_map_attachment) override final;
@@ -54790,8 +54227,7 @@ public:
 			uint32_t p_dst_stages,
 			VectorView<RDD::MemoryAccessBarrier> p_memory_barriers,
 			VectorView<RDD::BufferBarrier> p_buffer_barriers,
-			VectorView<RDD::TextureBarrier> p_texture_barriers,
-			VectorView<RDD::AccelerationStructureBarrier> p_acceleration_structure_barriers) override;
+			VectorView<RDD::TextureBarrier> p_texture_barriers) override;
 
 #pragma mark - Debugging
 
@@ -56295,8 +55731,7 @@ public:
 			uint32_t p_dst_stages,
 			VectorView<RDD::MemoryAccessBarrier> p_memory_barriers,
 			VectorView<RDD::BufferBarrier> p_buffer_barriers,
-			VectorView<RDD::TextureBarrier> p_texture_barriers,
-			VectorView<RDD::AccelerationStructureBarrier> p_acceleration_structure_barriers) = 0;
+			VectorView<RDD::TextureBarrier> p_texture_barriers) = 0;
 
 #pragma mark - Debugging
 
@@ -56988,7 +56423,7 @@ protected:
 	PixelFormats *pixel_formats = nullptr;
 	std::unique_ptr<MDResourceCache> resource_cache;
 
-	RDD::Capabilities capabilities;
+	RDD::Capabilities capabilities = {DEVICE_UNKNOWN, {1, 0}};
 	RDD::MultiviewCapabilities multiview_capabilities;
 	RDD::FragmentShadingRateCapabilities fsr_capabilities;
 	RDD::FragmentDensityMapCapabilities fdm_capabilities;
@@ -57167,8 +56602,7 @@ public:
 			uint32_t p_dst_stages,
 			VectorView<MemoryAccessBarrier> p_memory_barriers,
 			VectorView<BufferBarrier> p_buffer_barriers,
-			VectorView<TextureBarrier> p_texture_barriers,
-			VectorView<AccelerationStructureBarrier> p_acceleration_structure_barriers) override final;
+			VectorView<TextureBarrier> p_texture_barriers) override final;
 
 #pragma mark - Fences
 
@@ -64959,13 +64393,7 @@ KeyLocation godot_location_from_android_code(unsigned int p_code);
 // - Its functions must only call thread-safe methods.
 class AndroidInputHandler {
 public:
-	struct TouchPos {
-		int id = 0;
-		Point2 pos;
-		float pressure = 0;
-		Vector2 tilt;
-		bool double_tap = false;
-	};
+	using TouchPos = Pair<Pair<int, Point2>, Pair<float, Pair<Vector2, bool>>>;
 
 
 	enum {
@@ -66668,13 +66096,7 @@ class DisplayServerWindows : public DisplayServerDriver {
 		KEY_EVENT_BUFFER_SIZE = 512
 	};
 
-	struct KeyEvent {
-		DisplayServerEnums::WindowID window_id;
-		bool alt, shift, control, meta, altgr;
-		UINT uMsg;
-		WPARAM wParam;
-		LPARAM lParam;
-	};
+	using KeyEvent = Pair<Pair<DisplayServerEnums::WindowID, Pair<bool, Pair<bool, Pair<bool, Pair<bool, bool>>>>>, Pair<UINT, Pair<WPARAM, LPARAM>>>;
 
 	DisplayServerEnums::WindowID window_mouseover_id = DisplayServerEnums::INVALID_WINDOW_ID;
 
@@ -66970,13 +66392,7 @@ class DisplayServerWindows : public DisplayServerDriver {
 
 	void initialize_tts() const;
 
-	struct ScreenHdrData {
-		bool hdr_supported = false;
-		float min_luminance = 0.0f;
-		float max_luminance = 0.0f;
-		float max_average_luminance = 0.0f;
-		float sdr_white_level = 0.0f;
-	};
+	using ScreenHdrData = Pair<bool, Pair<Pair<float, float>, Pair<float, float>>>;
 	AHashMap<int, ScreenHdrData> hdr_output_cache;
 
 	ScreenHdrData _get_screen_hdr_data(DisplayServerEnums::WindowID p_window, bool p_include_sdr_white_level) const;

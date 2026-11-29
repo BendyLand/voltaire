@@ -15400,16 +15400,10 @@ class RenderingDeviceDriverVulkan : public RenderingDeviceDriver
 {
 	struct CommandQueue;
 	struct SwapChain;
-	struct CommandBufferInfo;
 	using RenderPassInfo = Pair<VkRenderPass, bool>;
-	struct Framebuffer;
-
-	struct Queue
-	{
-		VkQueue queue = VK_NULL_HANDLE;
-		uint32_t virtual_count = 0;
-		BinaryMutex submit_mutex;
-	};
+	using Framebuffer = Pair<Pair<VkFramebuffer, uint32_t>, Pair<VkImage, Pair<VkImageSubresourceRange, bool>>>;
+	using CommandBufferInfo = Pair<VkCommandBuffer, Pair<Framebuffer*, RenderPassInfo*>>;
+	using Queue = Pair<Pair<VkQueue, uint32_t>, BinaryMutex>;
 
 	uint32_t subgroup_capabilities_size = 0;
 	uint32_t subgroup_capabilities_min_size = 0;
@@ -15476,7 +15470,7 @@ class RenderingDeviceDriverVulkan : public RenderingDeviceDriver
 	HashSet<CharString> enabled_device_extension_names;
 	TightLocalVector<TightLocalVector<Queue>> queue_families;
 	TightLocalVector<VkQueueFamilyProperties> queue_family_properties;
-	RDD::Capabilities device_capabilities;
+	RDD::Capabilities device_capabilities = {DEVICE_UNKNOWN, {1, 0}};
 	MultiviewCapabilities multiview_capabilities;
 	FragmentShadingRateCapabilities fsr_capabilities;
 	FragmentDensityMapCapabilities fdm_capabilities;
@@ -15634,8 +15628,7 @@ public:
 	virtual void command_pipeline_barrier(CommandBufferID p_cmd_buffer,
 		uint32_t p_dst_stages,
 		VectorView<MemoryAccessBarrier> p_memory_barriers,
-		VectorView<BufferBarrier> p_buffer_barriers, VectorView<TextureBarrier> p_texture_barriers,
-		VectorView<AccelerationStructureBarrier> p_acceleration_structure_barriers) final;
+		VectorView<BufferBarrier> p_buffer_barriers, VectorView<TextureBarrier> p_texture_barriers) final;
 
 private:
 	using Fence = Pair<VkFence, CommandQueue*>;
@@ -15682,13 +15675,6 @@ public:
 	virtual bool command_pool_reset(CommandPoolID p_cmd_pool) override final;
 	virtual void command_pool_free(CommandPoolID p_cmd_pool) override final;
 
-private:
-	struct CommandBufferInfo
-	{
-		VkCommandBuffer vk_command_buffer = VK_NULL_HANDLE;
-		Framebuffer* active_framebuffer = nullptr;
-		RenderPassInfo* active_render_pass = nullptr;
-	};
 
 public:
 	virtual CommandBufferID command_buffer_create(CommandPoolID p_cmd_pool) override final;
@@ -15740,20 +15726,6 @@ public:
 	virtual void swap_chain_set_max_fps(SwapChainID p_swap_chain, int p_max_fps) override final;
 	virtual void swap_chain_free(SwapChainID p_swap_chain) override final;
 
-private:
-	struct Framebuffer
-	{
-		VkFramebuffer vk_framebuffer = VK_NULL_HANDLE;
-
-		// Only filled in if the framebuffer uses a fragment density map with offsets. Unused
-		// otherwise.
-		uint32_t fragment_density_map_offsets_layers = 0;
-
-		// Only filled in by a framebuffer created by a swap chain. Unused otherwise.
-		VkImage swap_chain_image = VK_NULL_HANDLE;
-		VkImageSubresourceRange swap_chain_image_subresource_range = {};
-		bool swap_chain_acquired = false;
-	};
 
 public:
 	virtual FramebufferID framebuffer_create(RenderPassID p_render_pass,
@@ -15817,14 +15789,7 @@ private:
 	// uniform sets.
 	bool immutable_samplers_enabled = true;
 
-	struct UniformSetInfo
-	{
-		VkDescriptorSet vk_descriptor_set = VK_NULL_HANDLE;
-		VkDescriptorPool vk_descriptor_pool = VK_NULL_HANDLE;
-		VkDescriptorPool vk_linear_descriptor_pool = VK_NULL_HANDLE;
-		DescriptorSetPools::Iterator pool_sets_it;
-		TightLocalVector<const BufferInfo*, uint32_t> dynamic_buffers;
-	};
+	using UniformSetInfo = Pair<Pair<VkDescriptorSet, Pair<VkDescriptorPool, VkDescriptorPool>>, Pair<DescriptorSetPools::Iterator, TightLocalVector<const BufferInfo*, uint32_t>>>;
 
 	bool adreno_5xx_empty_descriptor_set_layout_workaround = false;
 
@@ -16969,9 +16934,9 @@ static uint32_t _align_up(uint32_t size, uint32_t alignment)
 Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 {
 	// Fill device family and version.
-	device_capabilities.device_family = DEVICE_VULKAN;
-	device_capabilities.version_major = VK_API_VERSION_MAJOR(physical_device_properties.apiVersion);
-	device_capabilities.version_minor = VK_API_VERSION_MINOR(physical_device_properties.apiVersion);
+	device_capabilities.first = DEVICE_VULKAN;
+	device_capabilities.second.first = VK_API_VERSION_MAJOR(physical_device_properties.apiVersion);
+	device_capabilities.second.second = VK_API_VERSION_MINOR(physical_device_properties.apiVersion);
 
 	// Cache extension availability we query often.
 	framebuffer_depth_resolve =
@@ -17174,10 +17139,10 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 		_choose_vrs_capabilities();
 
 		if (enabled_device_extension_names.has(VK_KHR_MULTIVIEW_EXTENSION_NAME)) {
-			multiview_capabilities.is_supported = multiview_features.multiview;
-			multiview_capabilities.geometry_shader_is_supported =
+			multiview_capabilities.first.first = multiview_features.multiview;
+			multiview_capabilities.first.second.first =
 				multiview_features.multiviewGeometryShader;
-			multiview_capabilities.tessellation_shader_is_supported =
+			multiview_capabilities.first.second.second =
 				multiview_features.multiviewTessellationShader;
 		}
 
@@ -17248,7 +17213,7 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 			}
 		}
 
-		if (multiview_capabilities.is_supported) {
+		if (multiview_capabilities.first.first) {
 			multiview_properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_PROPERTIES;
 			multiview_properties.pNext = next_properties;
 			next_properties = &multiview_properties;
@@ -17393,14 +17358,14 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 			print_verbose("- Vulkan Fragment Density Map Offset not supported");
 		}
 
-		if (multiview_capabilities.is_supported) {
-			multiview_capabilities.max_view_count = multiview_properties.maxMultiviewViewCount;
-			multiview_capabilities.max_instance_count =
+		if (multiview_capabilities.first.first) {
+			multiview_capabilities.second.first = multiview_properties.maxMultiviewViewCount;
+			multiview_capabilities.second.second =
 				multiview_properties.maxMultiviewInstanceIndex;
 
 			print_verbose("- Vulkan multiview supported:");
-			print_verbose("  max view count: " + itos(multiview_capabilities.max_view_count));
-			print_verbose("  max instances: " + itos(multiview_capabilities.max_instance_count));
+			print_verbose("  max view count: " + itos(multiview_capabilities.second.first));
+			print_verbose("  max instances: " + itos(multiview_capabilities.second.second));
 		}
 		else {
 			print_verbose("- Vulkan multiview not supported");
@@ -17654,11 +17619,11 @@ Error RenderingDeviceDriverVulkan::_initialize_device(
 			storage_buffer_capabilities_storage_push_constant_16_is_supported;
 		vulkan_1_1_features.storageInputOutput16 =
 			storage_buffer_capabilities_storage_input_output_16;
-		vulkan_1_1_features.multiview = multiview_capabilities.is_supported;
+		vulkan_1_1_features.multiview = multiview_capabilities.first.first;
 		vulkan_1_1_features.multiviewGeometryShader =
-			multiview_capabilities.geometry_shader_is_supported;
+			multiview_capabilities.first.second.first;
 		vulkan_1_1_features.multiviewTessellationShader =
-			multiview_capabilities.tessellation_shader_is_supported;
+			multiview_capabilities.first.second.second;
 		vulkan_1_1_features.variablePointersStorageBuffer = 0;
 		vulkan_1_1_features.variablePointers = 0;
 		vulkan_1_1_features.protectedMemory = 0;
@@ -17684,11 +17649,11 @@ Error RenderingDeviceDriverVulkan::_initialize_device(
 		if (enable_1_1_features) {
 			multiview_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES;
 			multiview_features.pNext = create_info_next;
-			multiview_features.multiview = multiview_capabilities.is_supported;
+			multiview_features.multiview = multiview_capabilities.first.first;
 			multiview_features.multiviewGeometryShader =
-				multiview_capabilities.geometry_shader_is_supported;
+				multiview_capabilities.first.second.first;
 			multiview_features.multiviewTessellationShader =
-				multiview_capabilities.tessellation_shader_is_supported;
+				multiview_capabilities.first.second.second;
 			create_info_next = &multiview_features;
 		}
 	}
@@ -17716,7 +17681,7 @@ Error RenderingDeviceDriverVulkan::_initialize_device(
 
 	for (uint32_t i = 0; i < queue_families.size(); i++) {
 		for (uint32_t j = 0; j < queue_families[i].size(); j++) {
-			vkGetDeviceQueue(vk_device, i, j, &queue_families[i][j].queue);
+			vkGetDeviceQueue(vk_device, i, j, &queue_families[i][j].first.first);
 		}
 	}
 
@@ -19407,8 +19372,7 @@ static VkPipelineStageFlags _remove_pipeline_stage_shader_bits(VkPipelineStageFl
 void RenderingDeviceDriverVulkan::command_pipeline_barrier(CommandBufferID p_cmd_buffer,
 	uint32_t p_dst_stages,
 	VectorView<MemoryAccessBarrier> p_memory_barriers, VectorView<BufferBarrier> p_buffer_barriers,
-	VectorView<TextureBarrier> p_texture_barriers,
-	VectorView<AccelerationStructureBarrier> p_acceleration_structure_barriers)
+	VectorView<TextureBarrier> p_texture_barriers)
 {
 	VkMemoryBarrier* vk_memory_barriers = ALLOCA_ARRAY(VkMemoryBarrier, p_memory_barriers.size());
 	for (uint32_t i = 0; i < p_memory_barriers.size(); i++) {
@@ -19470,13 +19434,11 @@ void RenderingDeviceDriverVulkan::command_pipeline_barrier(CommandBufferID p_cmd
 
 	VkPipelineStageFlags src_stage_flags = _rd_to_vk_pipeline_stages(p_dst_stages);
 	VkPipelineStageFlags dst_stage_flags = _rd_to_vk_pipeline_stages(p_dst_stages);
-	DEV_ASSERT(p_acceleration_structure_barriers.is_empty());
 
 #if PRINT_NATIVE_COMMANDS
 	print_line(
-		vformat("vkCmdPipelineBarrier MEMORY %d BUFFER %d TEXTURE %d ACCELERATION STRUCTURE %d",
-			p_memory_barriers.size(), p_buffer_barriers.size(), p_texture_barriers.size(),
-			p_acceleration_structure_barriers.size()));
+		vformat("vkCmdPipelineBarrier MEMORY %d BUFFER %d TEXTURE %d",
+			p_memory_barriers.size(), p_buffer_barriers.size(), p_texture_barriers.size()));
 	for (uint32_t i = 0; i < p_memory_barriers.size(); i++) {
 		print_line(vformat("  VkMemoryBarrier #%d src 0x%uX dst 0x%uX", i,
 			vk_memory_barriers[i].srcAccessMask, vk_memory_barriers[i].dstAccessMask));
@@ -19502,7 +19464,7 @@ void RenderingDeviceDriverVulkan::command_pipeline_barrier(CommandBufferID p_cmd
 #endif
 
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdPipelineBarrier(command_buffer->vk_command_buffer, src_stage_flags, dst_stage_flags, 0,
+	vkCmdPipelineBarrier(command_buffer->first, src_stage_flags, dst_stage_flags, 0,
 		p_memory_barriers.size(), vk_memory_barriers, p_buffer_barriers.size(), vk_buffer_barriers,
 		p_texture_barriers.size(), vk_image_barriers);
 
@@ -19599,9 +19561,9 @@ RDD::CommandQueueID RenderingDeviceDriverVulkan::command_queue_create(
 	uint32_t picked_queue_index = UINT_MAX;
 	uint32_t picked_virtual_count = UINT_MAX;
 	for (uint32_t i = 0; i < queue_family.size(); i++) {
-		if (queue_family[i].virtual_count < picked_virtual_count) {
+		if (queue_family[i].first.second < picked_virtual_count) {
 			picked_queue_index = i;
-			picked_virtual_count = queue_family[i].virtual_count;
+			picked_virtual_count = queue_family[i].first.second;
 		}
 	}
 
@@ -19620,7 +19582,7 @@ RDD::CommandQueueID RenderingDeviceDriverVulkan::command_queue_create(
 	CommandQueue* command_queue = memnew(CommandQueue);
 	command_queue->queue_family = family_index;
 	command_queue->queue_index = picked_queue_index;
-	queue_family[picked_queue_index].virtual_count++;
+	queue_family[picked_queue_index].first.second++;
 
 	// If is was identified as the main queue and a hook is active, indicate it as such to the hook.
 	if (p_identify_as_main_queue && VulkanHooks::is_bound()) {
@@ -19690,7 +19652,7 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 		for (uint32_t i = 0; i < p_cmd_buffers.size(); i++) {
 			const CommandBufferInfo* command_buffer =
 				(const CommandBufferInfo*)(p_cmd_buffers[i].id);
-			command_buffers.push_back(command_buffer->vk_command_buffer);
+			command_buffers.push_back(command_buffer->first);
 		}
 
 		for (uint32_t i = 0; i < p_cmd_semaphores.size(); i++) {
@@ -19714,9 +19676,9 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 		submit_info.signalSemaphoreCount = signal_semaphores.size();
 		submit_info.pSignalSemaphores = signal_semaphores.ptr();
 
-		device_queue.submit_mutex.lock();
-		err = vkQueueSubmit(device_queue.queue, 1, &submit_info, vk_fence);
-		device_queue.submit_mutex.unlock();
+		device_queue.second.lock();
+		err = vkQueueSubmit(device_queue.first.first, 1, &submit_info, vk_fence);
+		device_queue.second.unlock();
 
 		if (err == VK_ERROR_DEVICE_LOST) {
 			print_lost_device_info();
@@ -19772,21 +19734,21 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 		present_info.pImageIndices = image_indices.ptr();
 		present_info.pResults = results.ptr();
 
-		device_queue.submit_mutex.lock();
+		device_queue.second.lock();
 #if defined(SWAPPY_FRAME_PACING_ENABLED)
 		if (swappy_frame_pacer_enable) {
-			err = SwappyVk_queuePresent(device_queue.queue, &present_info);
+			err = SwappyVk_queuePresent(device_queue.first.first, &present_info);
 		}
 		else {
 			printf("[VK] QueuePresentKHR called for window %d\n", (int)p_window);
-			err = device_functions_QueuePresentKHR(device_queue.queue, &present_info);
+			err = device_functions_QueuePresentKHR(device_queue.first.first, &present_info);
 			printf("[VK] QueuePresentKHR result = %d\n", (int)err);
 		}
 #else
-		err = device_functions_QueuePresentKHR(device_queue.queue, &present_info);
+		err = device_functions_QueuePresentKHR(device_queue.first.first, &present_info);
 #endif
 
-		device_queue.submit_mutex.unlock();
+		device_queue.second.unlock();
 
 		// Set the index to an invalid value. If any of the swap chains returned out of date,
 		// indicate it should be resized the next time it's acquired.
@@ -19846,8 +19808,8 @@ void RenderingDeviceDriverVulkan::command_queue_free(CommandQueueID p_cmd_queue)
 
 	// Decrease the virtual queue count.
 	DEV_ASSERT(command_queue->queue_index < queue_family.size());
-	DEV_ASSERT(queue_family[command_queue->queue_index].virtual_count > 0);
-	queue_family[command_queue->queue_index].virtual_count--;
+	DEV_ASSERT(queue_family[command_queue->queue_index].first.second > 0);
+	queue_family[command_queue->queue_index].first.second--;
 
 	// Destroy the virtual queue structure.
 	memdelete(command_queue);
@@ -19929,7 +19891,7 @@ RDD::CommandBufferID RenderingDeviceDriverVulkan::command_buffer_create(CommandP
 
 	CommandBufferInfo* command_buffer =
 		VersatileResource::allocate<CommandBufferInfo>(resources_allocator);
-	command_buffer->vk_command_buffer = vk_command_buffer;
+	command_buffer->first = vk_command_buffer;
 	command_pool->second.push_back(command_buffer);
 	return CommandBufferID(command_buffer);
 }
@@ -19942,7 +19904,7 @@ bool RenderingDeviceDriverVulkan::command_buffer_begin(CommandBufferID p_cmd_buf
 	cmd_buf_begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
 	cmd_buf_begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 
-	VkResult err = vkBeginCommandBuffer(command_buffer->vk_command_buffer, &cmd_buf_begin_info);
+	VkResult err = vkBeginCommandBuffer(command_buffer->first, &cmd_buf_begin_info);
 	ERR_FAIL_COND_V_MSG(
 		err, false, vformat("Couldn't begin Vulkan command buffer (VkResult error %d).", err));
 
@@ -19960,7 +19922,7 @@ bool RenderingDeviceDriverVulkan::command_buffer_begin_secondary(CommandBufferID
 	inheritance_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_INFO;
 	inheritance_info.renderPass = render_pass->first;
 	inheritance_info.subpass = p_subpass;
-	inheritance_info.framebuffer = framebuffer->vk_framebuffer;
+	inheritance_info.framebuffer = framebuffer->first.first;
 
 	VkCommandBufferBeginInfo cmd_buf_begin_info = {};
 	cmd_buf_begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -19968,7 +19930,7 @@ bool RenderingDeviceDriverVulkan::command_buffer_begin_secondary(CommandBufferID
 							   VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT;
 	cmd_buf_begin_info.pInheritanceInfo = &inheritance_info;
 
-	VkResult err = vkBeginCommandBuffer(command_buffer->vk_command_buffer, &cmd_buf_begin_info);
+	VkResult err = vkBeginCommandBuffer(command_buffer->first, &cmd_buf_begin_info);
 	ERR_FAIL_COND_V_MSG(
 		err, false, vformat("Couldn't begin Vulkan command buffer (VkResult error %d).", err));
 
@@ -19978,7 +19940,7 @@ bool RenderingDeviceDriverVulkan::command_buffer_begin_secondary(CommandBufferID
 void RenderingDeviceDriverVulkan::command_buffer_end(CommandBufferID p_cmd_buffer)
 {
 	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
-	vkEndCommandBuffer(command_buffer->vk_command_buffer);
+	vkEndCommandBuffer(command_buffer->first);
 }
 
 void RenderingDeviceDriverVulkan::command_buffer_execute_secondary(
@@ -19990,10 +19952,10 @@ void RenderingDeviceDriverVulkan::command_buffer_execute_secondary(
 	for (uint32_t i = 0; i < p_secondary_cmd_buffers.size(); i++) {
 		CommandBufferInfo* secondary_command_buffer =
 			(CommandBufferInfo*)(p_secondary_cmd_buffers[i].id);
-		secondary_command_buffers[i] = secondary_command_buffer->vk_command_buffer;
+		secondary_command_buffers[i] = secondary_command_buffer->first;
 	}
 
-	vkCmdExecuteCommands(command_buffer->vk_command_buffer, p_secondary_cmd_buffers.size(),
+	vkCmdExecuteCommands(command_buffer->first, p_secondary_cmd_buffers.size(),
 		secondary_command_buffers.ptr());
 }
 
@@ -20569,9 +20531,9 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(
 				err));
 
 		Framebuffer* framebuffer = memnew(Framebuffer);
-		framebuffer->vk_framebuffer = vk_framebuffer;
-		framebuffer->swap_chain_image = swap_chain->images[i];
-		framebuffer->swap_chain_image_subresource_range = view_create_info.subresourceRange;
+		framebuffer->first.first = vk_framebuffer;
+		framebuffer->second.first = swap_chain->images[i];
+		framebuffer->second.second.first = view_create_info.subresourceRange;
 		swap_chain->framebuffers.push_back(RDD::FramebufferID(framebuffer));
 	}
 
@@ -20669,7 +20631,7 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(
 	// Return the corresponding framebuffer to the new current image.
 	FramebufferID framebuffer_id = swap_chain->framebuffers[swap_chain->image_index];
 	Framebuffer* framebuffer = (Framebuffer*)(framebuffer_id.id);
-	framebuffer->swap_chain_acquired = true;
+	framebuffer->second.second.second = true;
 	return framebuffer_id;
 }
 
@@ -20853,15 +20815,15 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::framebuffer_create(RenderPassID 
 #endif
 
 	Framebuffer* framebuffer = memnew(Framebuffer);
-	framebuffer->vk_framebuffer = vk_framebuffer;
-	framebuffer->fragment_density_map_offsets_layers = fragment_density_map_offsets_layers;
+	framebuffer->first.first = vk_framebuffer;
+	framebuffer->first.second = fragment_density_map_offsets_layers;
 	return FramebufferID(framebuffer);
 }
 
 void RenderingDeviceDriverVulkan::framebuffer_free(FramebufferID p_framebuffer)
 {
 	Framebuffer* framebuffer = (Framebuffer*)(p_framebuffer.id);
-	vkDestroyFramebuffer(vk_device, framebuffer->vk_framebuffer,
+	vkDestroyFramebuffer(vk_device, framebuffer->first.first,
 		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_FRAMEBUFFER));
 	memdelete(framebuffer);
 }
@@ -21702,17 +21664,17 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 	// Bookkeep.
 
 	UniformSetInfo* usi = VersatileResource::allocate<UniformSetInfo>(resources_allocator);
-	usi->vk_descriptor_set = vk_descriptor_set;
+	usi->first.first = vk_descriptor_set;
 	if (p_linear_pool_index >= 0) {
-		usi->vk_linear_descriptor_pool = descriptor_set_allocate_info.descriptorPool;
+		usi->first.second.second = descriptor_set_allocate_info.descriptorPool;
 	}
 	else {
-		usi->vk_descriptor_pool = descriptor_set_allocate_info.descriptorPool;
+		usi->first.second.first = descriptor_set_allocate_info.descriptorPool;
 	}
-	usi->pool_sets_it = pool_sets_it;
-	usi->dynamic_buffers.resize(num_dynamic_buffers);
+	usi->second.first = pool_sets_it;
+	usi->second.second.resize(num_dynamic_buffers);
 	for (uint32_t i = 0u; i < num_dynamic_buffers; ++i) {
-		usi->dynamic_buffers[i] = dynamic_buffers[i];
+		usi->second.second[i] = dynamic_buffers[i];
 	}
 
 	return UniformSetID(usi);
@@ -21722,17 +21684,17 @@ void RenderingDeviceDriverVulkan::uniform_set_free(UniformSetID p_uniform_set)
 {
 	UniformSetInfo* usi = (UniformSetInfo*)p_uniform_set.id;
 
-	if (usi->vk_linear_descriptor_pool) {
+	if (usi->first.second.second) {
 		// Nothing to do. All sets are freed at once using vkResetDescriptorPool.
 		//
 		// We can NOT decrease the reference count (i.e. call _descriptor_set_pool_unreference())
 		// because the pool is linear (i.e. the freed set can't be recycled) and further calls to
-		// _descriptor_set_pool_find_or_create() need usi->pool_sets_it->value to stay so that we
+		// _descriptor_set_pool_find_or_create() need usi->second.first->value to stay so that we
 		// can tell if the pool has ran out of space and we need to create a new pool.
 	}
 	else {
-		vkFreeDescriptorSets(vk_device, usi->vk_descriptor_pool, 1, &usi->vk_descriptor_set);
-		_descriptor_set_pool_unreference(usi->pool_sets_it, usi->vk_descriptor_pool, -1);
+		vkFreeDescriptorSets(vk_device, usi->first.second.first, 1, &usi->first.first);
+		_descriptor_set_pool_unreference(usi->second.first, usi->first.second.first, -1);
 	}
 
 	VersatileResource::free(resources_allocator, usi);
@@ -21753,15 +21715,15 @@ uint32_t RenderingDeviceDriverVulkan::uniform_sets_get_dynamic_offsets(
 	for (uint32_t i = 0; i < p_set_count; i++) {
 		const UniformSetInfo* usi = (const UniformSetInfo*)p_uniform_sets[i].id;
 		// At this point this assert should already have been validated.
-		DEV_ASSERT(curr_dynamic_offset + usi->dynamic_buffers.size() <= MAX_DYNAMIC_BUFFERS);
+		DEV_ASSERT(curr_dynamic_offset + usi->second.second.size() <= MAX_DYNAMIC_BUFFERS);
 
-		for (const BufferInfo* dynamic_buffer : usi->dynamic_buffers) {
+		for (const BufferInfo* dynamic_buffer : usi->second.second) {
 			DEV_ASSERT(dynamic_buffer->frame_idx < 16u);
 			mask = Utils::set_flag(mask, (dynamic_buffer->frame_idx << shift));
 			shift += 4u;
 		}
 #ifdef DEV_ENABLED
-		curr_dynamic_offset += usi->dynamic_buffers.size();
+		curr_dynamic_offset += usi->second.second.size();
 #endif
 	}
 
@@ -21857,7 +21819,7 @@ void RenderingDeviceDriverVulkan::command_clear_buffer(
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* buf_info = (const BufferInfo*)p_buffer.id;
-	vkCmdFillBuffer(command_buffer->vk_command_buffer, buf_info->vk_buffer, p_offset, p_size, 0);
+	vkCmdFillBuffer(command_buffer->first, buf_info->vk_buffer, p_offset, p_size, 0);
 }
 
 void RenderingDeviceDriverVulkan::command_copy_buffer(CommandBufferID p_cmd_buffer,
@@ -21866,7 +21828,7 @@ void RenderingDeviceDriverVulkan::command_copy_buffer(CommandBufferID p_cmd_buff
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* src_buf_info = (const BufferInfo*)p_src_buffer.id;
 	const BufferInfo* dst_buf_info = (const BufferInfo*)p_dst_buffer.id;
-	vkCmdCopyBuffer(command_buffer->vk_command_buffer, src_buf_info->vk_buffer,
+	vkCmdCopyBuffer(command_buffer->first, src_buf_info->vk_buffer,
 		dst_buf_info->vk_buffer, p_regions.size(), (const VkBufferCopy*)p_regions.ptr());
 }
 
@@ -21894,7 +21856,7 @@ void RenderingDeviceDriverVulkan::command_copy_texture(CommandBufferID p_cmd_buf
 	}
 #endif
 
-	vkCmdCopyImage(command_buffer->vk_command_buffer, src_tex_info->vk_view_create_info.image,
+	vkCmdCopyImage(command_buffer->first, src_tex_info->vk_view_create_info.image,
 		RD_TO_VK_LAYOUT[p_src_texture_layout], dst_tex_info->vk_view_create_info.image,
 		RD_TO_VK_LAYOUT[p_dst_texture_layout], p_regions.size(), vk_copy_regions);
 }
@@ -21932,7 +21894,7 @@ void RenderingDeviceDriverVulkan::command_resolve_texture(CommandBufferID p_cmd_
 	}
 #endif
 
-	vkCmdResolveImage(command_buffer->vk_command_buffer, src_tex_info->vk_view_create_info.image,
+	vkCmdResolveImage(command_buffer->first, src_tex_info->vk_view_create_info.image,
 		RD_TO_VK_LAYOUT[p_src_texture_layout], dst_tex_info->vk_view_create_info.image,
 		RD_TO_VK_LAYOUT[p_dst_texture_layout], 1, &vk_resolve);
 }
@@ -21955,7 +21917,7 @@ void RenderingDeviceDriverVulkan::command_clear_color_texture(CommandBufferID p_
 				  "command_clear_color_texture. Use a clear store action pass instead.");
 	}
 #endif
-	vkCmdClearColorImage(command_buffer->vk_command_buffer, tex_info->vk_view_create_info.image,
+	vkCmdClearColorImage(command_buffer->first, tex_info->vk_view_create_info.image,
 		RD_TO_VK_LAYOUT[p_texture_layout], &vk_color, 1, &vk_subresources);
 }
 
@@ -21978,7 +21940,7 @@ void RenderingDeviceDriverVulkan::command_clear_depth_stencil_texture(CommandBuf
 				  "command_clear_depth_stencil_texture. Use a clear store action pass instead.");
 	}
 #endif
-	vkCmdClearDepthStencilImage(command_buffer->vk_command_buffer,
+	vkCmdClearDepthStencilImage(command_buffer->first,
 		tex_info->vk_view_create_info.image, RD_TO_VK_LAYOUT[p_texture_layout], &vk_depth_stencil,
 		1, &vk_subresources);
 }
@@ -22013,7 +21975,7 @@ void RenderingDeviceDriverVulkan::command_copy_buffer_to_texture(CommandBufferID
 				  "command_copy_buffer_to_texture.");
 	}
 #endif
-	vkCmdCopyBufferToImage(command_buffer->vk_command_buffer, buf_info->vk_buffer,
+	vkCmdCopyBufferToImage(command_buffer->first, buf_info->vk_buffer,
 		tex_info->vk_view_create_info.image, RD_TO_VK_LAYOUT[p_dst_texture_layout],
 		p_regions.size(), vk_copy_regions);
 }
@@ -22043,7 +22005,7 @@ void RenderingDeviceDriverVulkan::command_copy_texture_to_buffer(CommandBufferID
 				  "command_copy_texture_to_buffer.");
 	}
 #endif
-	vkCmdCopyImageToBuffer(command_buffer->vk_command_buffer, tex_info->vk_view_create_info.image,
+	vkCmdCopyImageToBuffer(command_buffer->first, tex_info->vk_view_create_info.image,
 		RD_TO_VK_LAYOUT[p_src_texture_layout], buf_info->vk_buffer, p_regions.size(),
 		vk_copy_regions);
 }
@@ -22059,7 +22021,7 @@ void RenderingDeviceDriverVulkan::command_bind_push_constants(CommandBufferID p_
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
-	vkCmdPushConstants(command_buffer->vk_command_buffer, shader_info->vk_pipeline_layout,
+	vkCmdPushConstants(command_buffer->first, shader_info->vk_pipeline_layout,
 		shader_info->vk_push_constant_stages, p_dst_first_index * sizeof(uint32_t),
 		p_data.size() * sizeof(uint32_t), p_data.ptr());
 }
@@ -22439,43 +22401,43 @@ void RenderingDeviceDriverVulkan::command_begin_render_pass(CommandBufferID p_cm
 	Framebuffer* framebuffer = (Framebuffer*)(p_framebuffer.id);
 
 	ERR_FAIL_NULL(command_buffer);
-	ERR_FAIL_COND(command_buffer->vk_command_buffer == VK_NULL_HANDLE);
+	ERR_FAIL_COND(command_buffer->first == VK_NULL_HANDLE);
 	ERR_FAIL_NULL(render_pass);
 	ERR_FAIL_COND(render_pass->first == VK_NULL_HANDLE);
 	ERR_FAIL_NULL(framebuffer);
-	ERR_FAIL_COND(framebuffer->vk_framebuffer == VK_NULL_HANDLE);
+	ERR_FAIL_COND(framebuffer->first.first == VK_NULL_HANDLE);
 
 	if (p_rect.size.x <= 0 || p_rect.size.y <= 0) {
 		return;
 	}
 
-	if (framebuffer->swap_chain_acquired) {
-		if (framebuffer->swap_chain_image != VK_NULL_HANDLE) {
+	if (framebuffer->second.second.second) {
+		if (framebuffer->second.first != VK_NULL_HANDLE) {
 			VkImageMemoryBarrier image_barrier = {};
 			image_barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
 			image_barrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
 			image_barrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 			image_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			image_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-			image_barrier.image = framebuffer->swap_chain_image;
-			image_barrier.subresourceRange = framebuffer->swap_chain_image_subresource_range;
+			image_barrier.image = framebuffer->second.first;
+			image_barrier.subresourceRange = framebuffer->second.second.first;
 			if (image_barrier.subresourceRange.aspectMask == 0) {
 				image_barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
 				image_barrier.subresourceRange.levelCount = 1;
 				image_barrier.subresourceRange.layerCount = 1;
 			}
-			vkCmdPipelineBarrier(command_buffer->vk_command_buffer,
+			vkCmdPipelineBarrier(command_buffer->first,
 				VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
 				VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, nullptr, 0, nullptr, 1,
 				&image_barrier);
 		}
-		framebuffer->swap_chain_acquired = false;
+		framebuffer->second.second.second = false;
 	}
 
 	VkRenderPassBeginInfo render_pass_begin = {};
 	render_pass_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
 	render_pass_begin.renderPass = render_pass->first;
-	render_pass_begin.framebuffer = framebuffer->vk_framebuffer;
+	render_pass_begin.framebuffer = framebuffer->first.first;
 
 	render_pass_begin.renderArea.offset.x = p_rect.position.x;
 	render_pass_begin.renderArea.offset.y = p_rect.position.y;
@@ -22486,7 +22448,7 @@ void RenderingDeviceDriverVulkan::command_begin_render_pass(CommandBufferID p_cm
 	render_pass_begin.pClearValues =
 		(p_clear_values.size() > 0) ? (const VkClearValue*)p_clear_values.ptr() : nullptr;
 
-	vkCmdBeginRenderPass(command_buffer->vk_command_buffer, &render_pass_begin,
+	vkCmdBeginRenderPass(command_buffer->first, &render_pass_begin,
 		(p_cmd_buffer_type == COMMAND_BUFFER_TYPE_SECONDARY)
 			? VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS
 			: VK_SUBPASS_CONTENTS_INLINE);
@@ -22495,11 +22457,11 @@ void RenderingDeviceDriverVulkan::command_begin_render_pass(CommandBufferID p_cm
 void RenderingDeviceDriverVulkan::command_end_render_pass(CommandBufferID p_cmd_buffer)
 {
 	CommandBufferInfo* command_buffer = (CommandBufferInfo*)(p_cmd_buffer.id);
-	DEV_ASSERT(command_buffer->active_framebuffer != nullptr && "A framebuffer must be active.");
-	DEV_ASSERT(command_buffer->active_render_pass != nullptr && "A render pass must be active.");
+	DEV_ASSERT(command_buffer->second.first != nullptr && "A framebuffer must be active.");
+	DEV_ASSERT(command_buffer->second.second != nullptr && "A render pass must be active.");
 
 	if (device_functions_EndRenderPass2KHR != nullptr && fdm_capabilities.offset_supported &&
-		command_buffer->active_render_pass->second) {
+		command_buffer->second.second->second) {
 		LocalVector<VkOffset2D> fragment_density_offsets;
 		if (VulkanHooks::is_bound()) {
 			VulkanHooks::get_fragment_density_offsets(
@@ -22516,20 +22478,20 @@ void RenderingDeviceDriverVulkan::command_end_render_pass(CommandBufferID p_cmd_
 			subpass_end_info.pNext = &offset_info;
 
 			device_functions_EndRenderPass2KHR(
-				command_buffer->vk_command_buffer, &subpass_end_info);
+				command_buffer->first, &subpass_end_info);
 		}
 		else {
-			vkCmdEndRenderPass(command_buffer->vk_command_buffer);
+			vkCmdEndRenderPass(command_buffer->first);
 		}
 	}
 	else {
-		if (command_buffer->active_render_pass == nullptr) {
+		if (command_buffer->second.second == nullptr) {
 	        return;
 	    }
-		vkCmdEndRenderPass(command_buffer->vk_command_buffer);
+		vkCmdEndRenderPass(command_buffer->first);
 	}
-	command_buffer->active_render_pass = nullptr;
-	command_buffer->active_framebuffer = nullptr;
+	command_buffer->second.second = nullptr;
+	command_buffer->second.first = nullptr;
 
 #if PRINT_NATIVE_COMMANDS
 	print_line("vkCmdEndRenderPass");
@@ -22543,7 +22505,7 @@ void RenderingDeviceDriverVulkan::command_next_render_subpass(
 	VkSubpassContents vk_subpass_contents = p_cmd_buffer_type == COMMAND_BUFFER_TYPE_PRIMARY
 												? VK_SUBPASS_CONTENTS_INLINE
 												: VK_SUBPASS_CONTENTS_SECONDARY_COMMAND_BUFFERS;
-	vkCmdNextSubpass(command_buffer->vk_command_buffer, vk_subpass_contents);
+	vkCmdNextSubpass(command_buffer->first, vk_subpass_contents);
 }
 
 void RenderingDeviceDriverVulkan::command_render_set_viewport(
@@ -22560,7 +22522,7 @@ void RenderingDeviceDriverVulkan::command_render_set_viewport(
 		vk_viewports[i].minDepth = 0.0f;
 		vk_viewports[i].maxDepth = 1.0f;
 	}
-	vkCmdSetViewport(command_buffer->vk_command_buffer, 0, p_viewports.size(), vk_viewports);
+	vkCmdSetViewport(command_buffer->first, 0, p_viewports.size(), vk_viewports);
 }
 
 void RenderingDeviceDriverVulkan::command_render_set_scissor(
@@ -22568,7 +22530,7 @@ void RenderingDeviceDriverVulkan::command_render_set_scissor(
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	vkCmdSetScissor(
-		command_buffer->vk_command_buffer, 0, p_scissors.size(), (VkRect2D*)p_scissors.ptr());
+		command_buffer->first, 0, p_scissors.size(), (VkRect2D*)p_scissors.ptr());
 }
 
 void RenderingDeviceDriverVulkan::command_render_clear_attachments(CommandBufferID p_cmd_buffer,
@@ -22595,7 +22557,7 @@ void RenderingDeviceDriverVulkan::command_render_clear_attachments(CommandBuffer
 		vk_rects[i].layerCount = 1;
 	}
 
-	vkCmdClearAttachments(command_buffer->vk_command_buffer, p_attachment_clears.size(), vk_clears,
+	vkCmdClearAttachments(command_buffer->first, p_attachment_clears.size(), vk_clears,
 		p_rects.size(), vk_rects);
 }
 
@@ -22603,7 +22565,7 @@ void RenderingDeviceDriverVulkan::command_bind_render_pipeline(
 	CommandBufferID p_cmd_buffer, PipelineID p_pipeline)
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdBindPipeline(command_buffer->vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+	vkCmdBindPipeline(command_buffer->first, VK_PIPELINE_BIND_POINT_GRAPHICS,
 		(VkPipeline)p_pipeline.id);
 }
 
@@ -22626,23 +22588,23 @@ void RenderingDeviceDriverVulkan::command_bind_render_uniform_sets(CommandBuffer
 	for (uint32_t i = 0; i < p_set_count; i++) {
 		const UniformSetInfo* usi = (const UniformSetInfo*)p_uniform_sets[i].id;
 
-		sets[i] = usi->vk_descriptor_set;
+		sets[i] = usi->first.first;
 
 		// At this point this assert should already have been validated.
-		DEV_ASSERT(curr_dynamic_offset + usi->dynamic_buffers.size() <= MAX_DYNAMIC_BUFFERS);
+		DEV_ASSERT(curr_dynamic_offset + usi->second.second.size() <= MAX_DYNAMIC_BUFFERS);
 
-		const uint32_t dynamic_offset_count = usi->dynamic_buffers.size();
+		const uint32_t dynamic_offset_count = usi->second.second.size();
 		for (uint32_t j = 0u; j < dynamic_offset_count; ++j) {
 			const uint32_t frame_idx = (p_dynamic_offsets >> shift) & 0xFu;
 			shift += 4u;
 			dynamic_offsets[curr_dynamic_offset++] =
-				uint32_t(frame_idx * usi->dynamic_buffers[j]->size);
+				uint32_t(frame_idx * usi->second.second[j]->size);
 		}
 	}
 
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
-	vkCmdBindDescriptorSets(command_buffer->vk_command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+	vkCmdBindDescriptorSets(command_buffer->first, VK_PIPELINE_BIND_POINT_GRAPHICS,
 		shader_info->vk_pipeline_layout, p_first_set_index, p_set_count, &sets[0],
 		curr_dynamic_offset, dynamic_offsets);
 }
@@ -22652,7 +22614,7 @@ void RenderingDeviceDriverVulkan::command_render_draw(CommandBufferID p_cmd_buff
 	uint32_t p_first_instance)
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdDraw(command_buffer->vk_command_buffer, p_vertex_count, p_instance_count, p_base_vertex,
+	vkCmdDraw(command_buffer->first, p_vertex_count, p_instance_count, p_base_vertex,
 		p_first_instance);
 }
 
@@ -22661,7 +22623,7 @@ void RenderingDeviceDriverVulkan::command_render_draw_indexed(CommandBufferID p_
 	int32_t p_vertex_offset, uint32_t p_first_instance)
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdDrawIndexed(command_buffer->vk_command_buffer, p_index_count, p_instance_count,
+	vkCmdDrawIndexed(command_buffer->first, p_index_count, p_instance_count,
 		p_first_index, p_vertex_offset, p_first_instance);
 }
 
@@ -22671,7 +22633,7 @@ void RenderingDeviceDriverVulkan::command_render_draw_indexed_indirect(CommandBu
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* buf_info = (const BufferInfo*)p_indirect_buffer.id;
 	vkCmdDrawIndexedIndirect(
-		command_buffer->vk_command_buffer, buf_info->vk_buffer, p_offset, p_draw_count, p_stride);
+		command_buffer->first, buf_info->vk_buffer, p_offset, p_draw_count, p_stride);
 }
 
 void RenderingDeviceDriverVulkan::command_render_draw_indexed_indirect_count(
@@ -22682,7 +22644,7 @@ void RenderingDeviceDriverVulkan::command_render_draw_indexed_indirect_count(
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* indirect_buf_info = (const BufferInfo*)p_indirect_buffer.id;
 	const BufferInfo* count_buf_info = (const BufferInfo*)p_count_buffer.id;
-	vkCmdDrawIndexedIndirectCount(command_buffer->vk_command_buffer, indirect_buf_info->vk_buffer,
+	vkCmdDrawIndexedIndirectCount(command_buffer->first, indirect_buf_info->vk_buffer,
 		p_offset, count_buf_info->vk_buffer, p_count_buffer_offset, p_max_draw_count, p_stride);
 }
 
@@ -22692,7 +22654,7 @@ void RenderingDeviceDriverVulkan::command_render_draw_indirect(CommandBufferID p
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* buf_info = (const BufferInfo*)p_indirect_buffer.id;
 	vkCmdDrawIndirect(
-		command_buffer->vk_command_buffer, buf_info->vk_buffer, p_offset, p_draw_count, p_stride);
+		command_buffer->first, buf_info->vk_buffer, p_offset, p_draw_count, p_stride);
 }
 
 void RenderingDeviceDriverVulkan::command_render_draw_indirect_count(CommandBufferID p_cmd_buffer,
@@ -22702,7 +22664,7 @@ void RenderingDeviceDriverVulkan::command_render_draw_indirect_count(CommandBuff
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* indirect_buf_info = (const BufferInfo*)p_indirect_buffer.id;
 	const BufferInfo* count_buf_info = (const BufferInfo*)p_count_buffer.id;
-	vkCmdDrawIndirectCount(command_buffer->vk_command_buffer, indirect_buf_info->vk_buffer,
+	vkCmdDrawIndirectCount(command_buffer->first, indirect_buf_info->vk_buffer,
 		p_offset, count_buf_info->vk_buffer, p_count_buffer_offset, p_max_draw_count, p_stride);
 }
 
@@ -22725,7 +22687,7 @@ void RenderingDeviceDriverVulkan::command_render_bind_vertex_buffers(CommandBuff
 		vk_offsets[i] = offset;
 	}
 	vkCmdBindVertexBuffers(
-		command_buffer->vk_command_buffer, 0, p_binding_count, vk_buffers, vk_offsets);
+		command_buffer->first, 0, p_binding_count, vk_buffers, vk_offsets);
 }
 
 void RenderingDeviceDriverVulkan::command_render_bind_index_buffer(
@@ -22733,7 +22695,7 @@ void RenderingDeviceDriverVulkan::command_render_bind_index_buffer(
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* buf_info = (const BufferInfo*)p_buffer.id;
-	vkCmdBindIndexBuffer(command_buffer->vk_command_buffer, buf_info->vk_buffer, p_offset,
+	vkCmdBindIndexBuffer(command_buffer->first, buf_info->vk_buffer, p_offset,
 		p_format == RDC::INDEX_BUFFER_FORMAT_UINT16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
 }
 
@@ -22741,14 +22703,14 @@ void RenderingDeviceDriverVulkan::command_render_set_blend_constants(
 	CommandBufferID p_cmd_buffer, const Color& p_constants)
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdSetBlendConstants(command_buffer->vk_command_buffer, p_constants.as_float4_buffer());
+	vkCmdSetBlendConstants(command_buffer->first, p_constants.as_float4_buffer());
 }
 
 void RenderingDeviceDriverVulkan::command_render_set_line_width(
 	CommandBufferID p_cmd_buffer, float p_width)
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdSetLineWidth(command_buffer->vk_command_buffer, p_width);
+	vkCmdSetLineWidth(command_buffer->first, p_width);
 }
 
 static const VkPrimitiveTopology RD_TO_VK_PRIMITIVE[RDC::RENDER_PRIMITIVE_MAX] = {
@@ -23310,7 +23272,7 @@ void RenderingDeviceDriverVulkan::command_bind_compute_pipeline(
 	CommandBufferID p_cmd_buffer, PipelineID p_pipeline)
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdBindPipeline(command_buffer->vk_command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE,
+	vkCmdBindPipeline(command_buffer->first, VK_PIPELINE_BIND_POINT_COMPUTE,
 		(VkPipeline)p_pipeline.id);
 }
 
@@ -23333,23 +23295,23 @@ void RenderingDeviceDriverVulkan::command_bind_compute_uniform_sets(CommandBuffe
 	for (uint32_t i = 0; i < p_set_count; i++) {
 		const UniformSetInfo* usi = (const UniformSetInfo*)p_uniform_sets[i].id;
 
-		sets[i] = usi->vk_descriptor_set;
+		sets[i] = usi->first.first;
 
 		// At this point this assert should already have been validated.
-		DEV_ASSERT(curr_dynamic_offset + usi->dynamic_buffers.size() <= MAX_DYNAMIC_BUFFERS);
+		DEV_ASSERT(curr_dynamic_offset + usi->second.second.size() <= MAX_DYNAMIC_BUFFERS);
 
-		const uint32_t dynamic_offset_count = usi->dynamic_buffers.size();
+		const uint32_t dynamic_offset_count = usi->second.second.size();
 		for (uint32_t j = 0u; j < dynamic_offset_count; ++j) {
 			const uint32_t frame_idx = (p_dynamic_offsets >> shift) & 0xFu;
 			shift += 4u;
 			dynamic_offsets[curr_dynamic_offset++] =
-				uint32_t(frame_idx * usi->dynamic_buffers[j]->size);
+				uint32_t(frame_idx * usi->second.second[j]->size);
 		}
 	}
 
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
-	vkCmdBindDescriptorSets(command_buffer->vk_command_buffer, VK_PIPELINE_BIND_POINT_COMPUTE,
+	vkCmdBindDescriptorSets(command_buffer->first, VK_PIPELINE_BIND_POINT_COMPUTE,
 		shader_info->vk_pipeline_layout, p_first_set_index, p_set_count, &sets[0],
 		curr_dynamic_offset, dynamic_offsets);
 }
@@ -23358,7 +23320,7 @@ void RenderingDeviceDriverVulkan::command_compute_dispatch(
 	CommandBufferID p_cmd_buffer, uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups)
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdDispatch(command_buffer->vk_command_buffer, p_x_groups, p_y_groups, p_z_groups);
+	vkCmdDispatch(command_buffer->first, p_x_groups, p_y_groups, p_z_groups);
 }
 
 void RenderingDeviceDriverVulkan::command_compute_dispatch_indirect(
@@ -23366,7 +23328,7 @@ void RenderingDeviceDriverVulkan::command_compute_dispatch_indirect(
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* buf_info = (const BufferInfo*)p_indirect_buffer.id;
-	vkCmdDispatchIndirect(command_buffer->vk_command_buffer, buf_info->vk_buffer, p_offset);
+	vkCmdDispatchIndirect(command_buffer->first, buf_info->vk_buffer, p_offset);
 }
 
 RDD::PipelineID RenderingDeviceDriverVulkan::compute_pipeline_create(
@@ -23482,14 +23444,14 @@ void RenderingDeviceDriverVulkan::command_timestamp_query_pool_reset(
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	vkCmdResetQueryPool(
-		command_buffer->vk_command_buffer, (VkQueryPool)p_pool_id.id, 0, p_query_count);
+		command_buffer->first, (VkQueryPool)p_pool_id.id, 0, p_query_count);
 }
 
 void RenderingDeviceDriverVulkan::command_timestamp_write(
 	CommandBufferID p_cmd_buffer, QueryPoolID p_pool_id, uint32_t p_index)
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
-	vkCmdWriteTimestamp(command_buffer->vk_command_buffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+	vkCmdWriteTimestamp(command_buffer->first, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
 		(VkQueryPool)p_pool_id.id, p_index);
 }
 
@@ -23509,7 +23471,7 @@ void RenderingDeviceDriverVulkan::command_begin_label(
 			marker.color[1] = p_color[1];
 			marker.color[2] = p_color[2];
 			marker.color[3] = p_color[3];
-			functions.CmdDebugMarkerBeginEXT(command_buffer->vk_command_buffer, &marker);
+			functions.CmdDebugMarkerBeginEXT(command_buffer->first, &marker);
 		}
 		return;
 	}
@@ -23521,7 +23483,7 @@ void RenderingDeviceDriverVulkan::command_begin_label(
 	label.color[1] = p_color[1];
 	label.color[2] = p_color[2];
 	label.color[3] = p_color[3];
-	functions.CmdBeginDebugUtilsLabelEXT(command_buffer->vk_command_buffer, &label);
+	functions.CmdBeginDebugUtilsLabelEXT(command_buffer->first, &label);
 }
 
 void RenderingDeviceDriverVulkan::command_end_label(CommandBufferID p_cmd_buffer)
@@ -23531,11 +23493,11 @@ void RenderingDeviceDriverVulkan::command_end_label(CommandBufferID p_cmd_buffer
 	if (!functions.CmdEndDebugUtilsLabelEXT) {
 		if (functions.CmdDebugMarkerEndEXT) {
 			// Debug marker extensions.
-			functions.CmdDebugMarkerEndEXT(command_buffer->vk_command_buffer);
+			functions.CmdDebugMarkerEndEXT(command_buffer->first);
 		}
 		return;
 	}
-	functions.CmdEndDebugUtilsLabelEXT(command_buffer->vk_command_buffer);
+	functions.CmdEndDebugUtilsLabelEXT(command_buffer->first);
 }
 
 void RenderingDeviceDriverVulkan::command_insert_breadcrumb(
@@ -23571,16 +23533,16 @@ void RenderingDeviceDriverVulkan::command_insert_breadcrumb(
 			VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT |
 			VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_HOST_READ_BIT | VK_ACCESS_HOST_WRITE_BIT;
 
-		vkCmdPipelineBarrier(command_buffer->vk_command_buffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+		vkCmdPipelineBarrier(command_buffer->first, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
 			VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1u, &memoryBarrier, 0u, nullptr, 0u, nullptr);
 	}
 
 	// We write to a circular buffer. If you're getting barrier sync errors here,
 	// increase the value of BREADCRUMB_BUFFER_ENTRIES.
-	vkCmdFillBuffer(command_buffer->vk_command_buffer,
+	vkCmdFillBuffer(command_buffer->first,
 		((BufferInfo*)breadcrumb_buffer.id)->vk_buffer, breadcrumb_offset, sizeof(uint32_t),
 		breadcrumb_id++);
-	vkCmdFillBuffer(command_buffer->vk_command_buffer,
+	vkCmdFillBuffer(command_buffer->first,
 		((BufferInfo*)breadcrumb_buffer.id)->vk_buffer, breadcrumb_offset + sizeof(uint32_t),
 		sizeof(uint32_t), p_data);
 	breadcrumb_offset += sizeof(uint32_t) * 2u;
@@ -23878,7 +23840,7 @@ void RenderingDeviceDriverVulkan::set_object_name(
 	} break;
 	case OBJECT_TYPE_UNIFORM_SET: {
 		const UniformSetInfo* usi = (const UniformSetInfo*)p_driver_id.id;
-		_set_object_name(VK_OBJECT_TYPE_DESCRIPTOR_SET, (uint64_t)usi->vk_descriptor_set, p_name);
+		_set_object_name(VK_OBJECT_TYPE_DESCRIPTOR_SET, (uint64_t)usi->first.first, p_name);
 	} break;
 	case OBJECT_TYPE_PIPELINE: {
 		_set_object_name(VK_OBJECT_TYPE_PIPELINE, (uint64_t)p_driver_id.id, p_name);
@@ -23910,7 +23872,7 @@ uint64_t RenderingDeviceDriverVulkan::get_resource_native_handle(
 	}
 	case RDC::DRIVER_RESOURCE_COMMAND_QUEUE: {
 		const CommandQueue* queue_info = (const CommandQueue*)p_driver_id.id;
-		return (uint64_t)queue_families[queue_info->queue_family][queue_info->queue_index].queue;
+		return (uint64_t)queue_families[queue_info->queue_family][queue_info->queue_index].first.first;
 	}
 	case RDC::DRIVER_RESOURCE_QUEUE_FAMILY: {
 		return uint32_t(p_driver_id.id) - 1;
@@ -27413,13 +27375,11 @@ void RasterizerSceneGLES3::_fill_render_list(RenderListType p_render_list,
 				if (p_render_data->render_info) {
 					indices = _indices_to_primitives(surf->primitive, indices);
 					if (p_render_list == RENDER_LIST_OPAQUE) { // opaque
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += indices;
 					}
 					else if (p_render_list == RENDER_LIST_SECONDARY) { // shadow
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += indices;
 					}
 				}
@@ -27434,13 +27394,11 @@ void RasterizerSceneGLES3::_fill_render_list(RenderListType p_render_list,
 					to_draw = _indices_to_primitives(surf->primitive, to_draw);
 					to_draw *= inst->instance_count > 0 ? inst->instance_count : 1;
 					if (p_render_list == RENDER_LIST_OPAQUE) { // opaque
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += to_draw;
 					}
 					else if (p_render_list == RENDER_LIST_SECONDARY) { // shadow
-						p_render_data->render_info
-							->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
+						(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW]
 								  [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] += to_draw;
 					}
 				}
@@ -29498,7 +29456,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 		// Don't count elements during depth pre-pass or motion vector pass to match the RD
 		// renderers.
 		if (p_render_data->render_info) {
-			p_render_data->render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
+			(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
 											[RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME] +=
 				p_to_element - p_from_element;
 		}
@@ -30415,8 +30373,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 				// Don't count draw calls during depth pre-pass or motion vector pass to match the
 				// RD renderers.
 				if (p_render_data->render_info) {
-					p_render_data->render_info
-						->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
+					(*p_render_data->render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE]
 							  [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
 				}
 			}
@@ -33573,22 +33530,22 @@ void GLES3::LightStorage::reflection_atlas_set_size(
 		// clear and invalidate everything
 		for (int i = 0; i < ra->reflections.size(); i++) {
 			for (int j = 0; j < 7; j++) {
-				if (ra->reflections[i].fbos[j] != 0) {
-					glDeleteFramebuffers(1, &ra->reflections[i].fbos[j]);
-					ra->reflections.write[i].fbos[j] = 0;
+				if (ra->reflections[i].second[j] != 0) {
+					glDeleteFramebuffers(1, &ra->reflections[i].second[j]);
+					ra->reflections.write[i].second[j] = 0;
 				}
 			}
 
-			GLES3::Utilities::texture_free_data(ra->reflections[i].color);
-			ra->reflections.write[i].color = 0;
+			GLES3::Utilities::texture_free_data(ra->reflections[i].first.second.first);
+			ra->reflections.write[i].first.second.first = 0;
 
-			GLES3::Utilities::texture_free_data(ra->reflections[i].radiance);
-			ra->reflections.write[i].radiance = 0;
+			GLES3::Utilities::texture_free_data(ra->reflections[i].first.second.second);
+			ra->reflections.write[i].first.second.second = 0;
 
-			if (ra->reflections[i].owner.is_null()) {
+			if (ra->reflections[i].first.first.is_null()) {
 				continue;
 			}
-			reflection_probe_release_atlas_index(ra->reflections[i].owner);
+			reflection_probe_release_atlas_index(ra->reflections[i].first.first);
 			// rp->atlasindex clear
 		}
 
@@ -33653,7 +33610,7 @@ void GLES3::LightStorage::reflection_probe_release_atlas_index(RID p_instance)
 	ERR_FAIL_NULL(atlas);
 
 	ERR_FAIL_INDEX(rpi->atlas_index, atlas->reflections.size());
-	atlas->reflections.write[rpi->atlas_index].owner = RID();
+	atlas->reflections.write[rpi->atlas_index].first.first = RID();
 
 	if (rpi->rendering) {
 		// We were cancelled mid rendering, trigger refresh.
@@ -33747,7 +33704,7 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 			GLuint color = 0;
 			glGenTextures(1, &color);
 			glBindTexture(GL_TEXTURE_CUBE_MAP, color);
-			atlas->reflections.write[i].color = color;
+			atlas->reflections.write[i].first.second.first = color;
 
 #ifdef GL_API_ENABLED
 			if (RasterizerUtilGLES3::is_gles_over_gl()) {
@@ -33788,7 +33745,7 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 			GLuint radiance = 0;
 			glGenTextures(1, &radiance);
 			glBindTexture(GL_TEXTURE_CUBE_MAP, radiance);
-			atlas->reflections.write[i].radiance = radiance;
+			atlas->reflections.write[i].first.second.second = radiance;
 
 #ifdef GL_API_ENABLED
 			if (RasterizerUtilGLES3::is_gles_over_gl()) {
@@ -33837,7 +33794,7 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 							   GLES3::TextureStorage::get_framebuffer_error(status));
 				}
 
-				atlas->reflections.write[i].fbos[side] = fbo;
+				atlas->reflections.write[i].second[side] = fbo;
 			}
 
 			// Create an extra framebuffer for building our radiance
@@ -33846,7 +33803,7 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 				glGenFramebuffers(1, &fbo);
 				glBindFramebuffer(GL_FRAMEBUFFER, fbo);
 
-				atlas->reflections.write[i].fbos[6] = fbo;
+				atlas->reflections.write[i].second[6] = fbo;
 			}
 		}
 
@@ -33859,7 +33816,7 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 
 	if (rpi->atlas_index == -1) {
 		for (int i = 0; i < atlas->reflections.size(); i++) {
-			if (atlas->reflections[i].owner.is_null()) {
+			if (atlas->reflections[i].first.first.is_null()) {
 				rpi->atlas_index = i;
 				break;
 			}
@@ -33871,7 +33828,7 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 
 			for (int i = 0; i < atlas->reflections.size(); i++) {
 				ReflectionProbeInstance* rpi2 =
-					reflection_probe_instance_owner.get_or_null(atlas->reflections[i].owner);
+					reflection_probe_instance_owner.get_or_null(atlas->reflections[i].first.first);
 				if (rpi2->last_pass < pass_min) {
 					pass_min = rpi2->last_pass;
 					rpi->atlas_index = i;
@@ -33881,7 +33838,7 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 	}
 
 	if (rpi->atlas_index != -1) { // should we fail if this is still -1 ?
-		atlas->reflections.write[rpi->atlas_index].owner = p_instance;
+		atlas->reflections.write[rpi->atlas_index].first.first = p_instance;
 	}
 
 	rpi->atlas = p_reflection_atlas;
@@ -33929,8 +33886,8 @@ bool GLES3::LightStorage::reflection_probe_instance_postprocess_step(RID p_insta
 		for (int m = 0; m < atlas->mipmap_count; m++) {
 			const GLES3::ReflectionAtlas::Reflection& reflection =
 				atlas->reflections[rpi->atlas_index];
-			GLES3::Effects::filter_radiance(reflection.color, reflection.radiance,
-				reflection.fbos[6], atlas->size, atlas->mipmap_count, m);
+			GLES3::Effects::filter_radiance(reflection.first.second.first, reflection.first.second.second,
+				reflection.second[6], atlas->size, atlas->mipmap_count, m);
 		}
 
 		rpi->rendering = false;
@@ -33939,8 +33896,8 @@ bool GLES3::LightStorage::reflection_probe_instance_postprocess_step(RID p_insta
 	}
 	else {
 		const GLES3::ReflectionAtlas::Reflection& reflection = atlas->reflections[rpi->atlas_index];
-		GLES3::Effects::filter_radiance(reflection.color, reflection.radiance,
-			reflection.fbos[6], atlas->size, atlas->mipmap_count, rpi->processing_layer);
+		GLES3::Effects::filter_radiance(reflection.first.second.first, reflection.first.second.second,
+			reflection.second[6], atlas->size, atlas->mipmap_count, rpi->processing_layer);
 
 		rpi->processing_layer++;
 		if (rpi->processing_layer == atlas->mipmap_count) {
@@ -33962,7 +33919,7 @@ GLuint GLES3::LightStorage::reflection_probe_instance_get_texture(RID p_instance
 	ERR_FAIL_NULL_V(atlas, 0);
 	ERR_FAIL_COND_V(rpi->atlas_index < 0, 0);
 
-	return atlas->reflections[rpi->atlas_index].radiance;
+	return atlas->reflections[rpi->atlas_index].first.second.second;
 }
 
 GLuint GLES3::LightStorage::reflection_probe_instance_get_framebuffer(RID p_instance, int p_index)
@@ -33975,7 +33932,7 @@ GLuint GLES3::LightStorage::reflection_probe_instance_get_framebuffer(RID p_inst
 	ERR_FAIL_NULL_V(atlas, 0);
 	ERR_FAIL_COND_V(rpi->atlas_index < 0, 0);
 
-	return atlas->reflections[rpi->atlas_index].fbos[p_index];
+	return atlas->reflections[rpi->atlas_index].second[p_index];
 }
 
 /* LIGHTMAP CAPTURE */
@@ -37327,17 +37284,17 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 			s->lod_count = new_surface.lods.size();
 
 			for (int i = 0; i < new_surface.lods.size(); i++) {
-				glGenBuffers(1, &s->lods[i].index_buffer);
-				glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s->lods[i].index_buffer);
+				glGenBuffers(1, &s->lods[i].second.second);
+				glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s->lods[i].second.second);
 				GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER,
-					s->lods[i].index_buffer, new_surface.lods[i].second.size(),
+					s->lods[i].second.second, new_surface.lods[i].second.size(),
 					new_surface.lods[i].second.ptr(), GL_STATIC_DRAW,
 					"Mesh index buffer LOD[" + itos(i) + "]");
 				glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); // unbind
-				s->lods[i].edge_length = new_surface.lods[i].first;
-				s->lods[i].index_count =
+				s->lods[i].first.first = new_surface.lods[i].first;
+				s->lods[i].first.second =
 					new_surface.lods[i].second.size() / (is_index_16 ? 2 : 4);
-				s->lods[i].index_buffer_size = new_surface.lods[i].second.size();
+				s->lods[i].second.first = new_surface.lods[i].second.size();
 			}
 		}
 	}
@@ -37564,9 +37521,9 @@ void MeshStorage::_mesh_surface_clear(Mesh* mesh, int p_surface)
 
 	if (s.lod_count) {
 		for (uint32_t j = 0; j < s.lod_count; j++) {
-			if (s.lods[j].index_buffer != 0) {
-				GLES3::Utilities::buffer_free_data(s.lods[j].index_buffer);
-				s.lods[j].index_buffer = 0;
+			if (s.lods[j].second.second != 0) {
+				GLES3::Utilities::buffer_free_data(s.lods[j].second.second);
+				s.lods[j].second.second = 0;
 			}
 		}
 		memdelete_arr(s.lods);
@@ -37745,9 +37702,9 @@ RenderingServerTypes::SurfaceData MeshStorage::mesh_get_surface(RID p_mesh, int 
 	sd.aabb = s.aabb;
 	for (uint32_t i = 0; i < s.lod_count; i++) {
 		RenderingServerTypes::SurfaceData::LOD lod;
-		lod.first = s.lods[i].edge_length;
+		lod.first = s.lods[i].first.first;
 		lod.second = Utilities::buffer_get_data(
-			GL_ELEMENT_ARRAY_BUFFER, s.lods[i].index_buffer, s.lods[i].index_buffer_size);
+			GL_ELEMENT_ARRAY_BUFFER, s.lods[i].second.second, s.lods[i].second.first);
 		sd.lods.push_back(lod);
 	}
 
@@ -38821,7 +38778,7 @@ void MeshStorage::multimesh_allocate_data(
 void MeshStorage::_multimesh_free(RID p_rid)
 {
 	// Remove from interpolator.
-	_interpolation_data.notify_free_multimesh(p_rid);
+	interpolation_data_notify_free_multimesh(_interpolation_data, p_rid);
 	_update_dirty_multimeshes();
 	multimesh_allocate_data(p_rid, 0, RSE::MULTIMESH_TRANSFORM_2D);
 	MultiMesh* multimesh = multimesh_owner.get_or_null(p_rid);
@@ -43721,76 +43678,76 @@ void GLES3::TextureStorage::texture_bind(RID p_texture, uint32_t p_texture_no)
 
 void GLES3::TextureStorage::texture_add_to_texture_atlas(RID p_texture)
 {
-	if (!texture_atlas.textures.has(p_texture)) {
-		TextureAtlas::Texture t;
+	if (!texture_atlas.first.has(p_texture)) {
+		TextureAtlasEntry t;
 		t.first = 1;
-		texture_atlas.textures[p_texture] = t;
-		texture_atlas.dirty = true;
+		texture_atlas.first[p_texture] = t;
+		texture_atlas.second.second.second = true;
 	}
 	else {
-		TextureAtlas::Texture* t = texture_atlas.textures.getptr(p_texture);
+		TextureAtlasEntry* t = texture_atlas.first.getptr(p_texture);
 		t->first++;
 	}
 }
 
 void GLES3::TextureStorage::texture_remove_from_texture_atlas(RID p_texture)
 {
-	TextureAtlas::Texture* t = texture_atlas.textures.getptr(p_texture);
+	TextureAtlasEntry* t = texture_atlas.first.getptr(p_texture);
 	ERR_FAIL_NULL(t);
 	t->first--;
 	if (t->first == 0) {
-		texture_atlas.textures.erase(p_texture);
+		texture_atlas.first.erase(p_texture);
 		// Do not mark it dirty, there is no need to since it remains working.
 	}
 }
 
 void GLES3::TextureStorage::texture_atlas_mark_dirty_on_texture(RID p_texture)
 {
-	if (texture_atlas.textures.has(p_texture)) {
-		texture_atlas.dirty = true; // Mark it dirty since it was most likely modified.
+	if (texture_atlas.first.has(p_texture)) {
+		texture_atlas.second.second.second = true; // Mark it dirty since it was most likely modified.
 	}
 }
 
 void GLES3::TextureStorage::texture_atlas_remove_texture(RID p_texture)
 {
-	if (texture_atlas.textures.has(p_texture)) {
-		texture_atlas.textures.erase(p_texture);
+	if (texture_atlas.first.has(p_texture)) {
+		texture_atlas.first.erase(p_texture);
 		// There is not much a point of making it dirty, texture can be removed next time the atlas
 		// is updated.
 	}
 }
 
-GLuint GLES3::TextureStorage::texture_atlas_get_texture() { return texture_atlas.texture; }
+GLuint GLES3::TextureStorage::texture_atlas_get_texture() { return texture_atlas.second.first.first; }
 
 void GLES3::TextureStorage::update_texture_atlas()
 {
 	ERR_FAIL_COND(!Effects::is_initialized());
 
-	if (!texture_atlas.dirty) {
+	if (!texture_atlas.second.second.second) {
 		return; // nothing to do
 	}
 
-	texture_atlas.dirty = false;
+	texture_atlas.second.second.second = false;
 
-	if (texture_atlas.texture != 0) {
-		GLES3::Utilities::texture_free_data(texture_atlas.texture);
-		texture_atlas.texture = 0;
-		glDeleteFramebuffers(1, &texture_atlas.framebuffer);
-		texture_atlas.framebuffer = 0;
+	if (texture_atlas.second.first.first != 0) {
+		GLES3::Utilities::texture_free_data(texture_atlas.second.first.first);
+		texture_atlas.second.first.first = 0;
+		glDeleteFramebuffers(1, &texture_atlas.second.first.second);
+		texture_atlas.second.first.second = 0;
 	}
 
 	const int border = 2;
 
-	if (texture_atlas.textures.size()) {
+	if (texture_atlas.first.size()) {
 		// generate atlas
-		Vector<TextureAtlas::SortItem> itemsv;
-		itemsv.resize(texture_atlas.textures.size());
+		Vector<TextureAtlasSortItem> itemsv;
+		itemsv.resize(texture_atlas.first.size());
 		uint32_t base_size = 8;
 
 		int idx = 0;
 
-		for (const KeyValue<RID, TextureAtlas::Texture>& E : texture_atlas.textures) {
-			TextureAtlas::SortItem& si = itemsv.write[idx];
+		for (const KeyValue<RID, TextureAtlasEntry>& E : texture_atlas.first) {
+			TextureAtlasSortItem& si = itemsv.write[idx];
 
 			Texture* src_tex = get_texture(E.key);
 
@@ -43811,7 +43768,7 @@ void GLES3::TextureStorage::update_texture_atlas()
 
 		// attempt to create atlas
 		int item_count = itemsv.size();
-		TextureAtlas::SortItem* items = itemsv.ptrw();
+		TextureAtlasSortItem* items = itemsv.ptrw();
 
 	int atlas_height = 0;
 
@@ -43826,7 +43783,7 @@ void GLES3::TextureStorage::update_texture_atlas()
 
 			for (int i = 0; i < item_count; i++) {
 				// best fit
-				TextureAtlas::SortItem& si = items[i];
+				TextureAtlasSortItem& si = items[i];
 				int best_idx = -1;
 				int best_height = 0x7FFFFFFF;
 				for (uint32_t j = 0; j <= base_size - si.size.width; j++) {
@@ -43868,32 +43825,32 @@ void GLES3::TextureStorage::update_texture_atlas()
 			base_size *= 2;
 		}
 
-		texture_atlas.size.width = base_size * border;
-		texture_atlas.size.height = Math::nearest_power_of_2_templated(atlas_height * border);
+		texture_atlas.second.second.first.width = base_size * border;
+		texture_atlas.second.second.first.height = Math::nearest_power_of_2_templated(atlas_height * border);
 
 		for (int i = 0; i < item_count; i++) {
-			TextureAtlas::Texture* t = texture_atlas.textures.getptr(items[i].texture);
+			TextureAtlasEntry* t = texture_atlas.first.getptr(items[i].texture);
 			t->second.position = items[i].pos * border + Vector2i(border / 2, border / 2);
 			t->second.size = items[i].pixel_size;
 
-			t->second.position /= Size2(texture_atlas.size);
-			t->second.size /= Size2(texture_atlas.size);
+			t->second.position /= Size2(texture_atlas.second.second.first);
+			t->second.size /= Size2(texture_atlas.second.second.first);
 		}
 	}
 	else {
-		texture_atlas.size.width = 4;
-		texture_atlas.size.height = 4;
+		texture_atlas.second.second.first.width = 4;
+		texture_atlas.second.second.first.height = 4;
 	}
 
 	{ // Atlas Texture initialize.
 		// TODO validate texture atlas size with maximum texture size
-		glGenTextures(1, &texture_atlas.texture);
+		glGenTextures(1, &texture_atlas.second.first.first);
 		glActiveTexture(GL_TEXTURE0);
-		glBindTexture(GL_TEXTURE_2D, texture_atlas.texture);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture_atlas.size.width,
-			texture_atlas.size.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-		GLES3::Utilities::texture_allocated_data(texture_atlas.texture,
-			texture_atlas.size.width * texture_atlas.size.height * 4, "Texture atlas");
+		glBindTexture(GL_TEXTURE_2D, texture_atlas.second.first.first);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture_atlas.second.second.first.width,
+			texture_atlas.second.second.first.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+		GLES3::Utilities::texture_allocated_data(texture_atlas.second.first.first,
+			texture_atlas.second.second.first.width * texture_atlas.second.second.first.height * 4, "Texture atlas");
 
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -43902,22 +43859,22 @@ void GLES3::TextureStorage::update_texture_atlas()
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1);
 
-		glGenFramebuffers(1, &texture_atlas.framebuffer);
-		glBindFramebuffer(GL_FRAMEBUFFER, texture_atlas.framebuffer);
+		glGenFramebuffers(1, &texture_atlas.second.first.second);
+		glBindFramebuffer(GL_FRAMEBUFFER, texture_atlas.second.first.second);
 		glFramebufferTexture2D(
-			GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_atlas.texture, 0);
+			GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture_atlas.second.first.first, 0);
 
 		GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 
 		if (status != GL_FRAMEBUFFER_COMPLETE) {
-			glDeleteFramebuffers(1, &texture_atlas.framebuffer);
-			texture_atlas.framebuffer = 0;
-			GLES3::Utilities::texture_free_data(texture_atlas.texture);
-			texture_atlas.texture = 0;
+			glDeleteFramebuffers(1, &texture_atlas.second.first.second);
+			texture_atlas.second.first.second = 0;
+			GLES3::Utilities::texture_free_data(texture_atlas.second.first.first);
+			texture_atlas.second.first.first = 0;
 			WARN_PRINT("Could not create texture atlas, status: " + get_framebuffer_error(status));
 			return;
 		}
-		glViewport(0, 0, texture_atlas.size.width, texture_atlas.size.height);
+		glViewport(0, 0, texture_atlas.second.second.first.width, texture_atlas.second.second.first.height);
 		glClearColor(0.0, 0.0, 0.0, 0.0);
 		glClear(GL_COLOR_BUFFER_BIT);
 		glBindTexture(GL_TEXTURE_2D, 0);
@@ -43925,9 +43882,9 @@ void GLES3::TextureStorage::update_texture_atlas()
 
 	glDisable(GL_BLEND);
 
-	if (texture_atlas.textures.size()) {
-		for (const KeyValue<RID, TextureAtlas::Texture>& E : texture_atlas.textures) {
-			TextureAtlas::Texture* t = texture_atlas.textures.getptr(E.key);
+	if (texture_atlas.first.size()) {
+		for (const KeyValue<RID, TextureAtlasEntry>& E : texture_atlas.first) {
+			TextureAtlasEntry* t = texture_atlas.first.getptr(E.key);
 			Texture* src_tex = get_texture(E.key);
 			glActiveTexture(GL_TEXTURE0);
 			glBindTexture(GL_TEXTURE_2D, src_tex->tex_id);
@@ -45524,11 +45481,11 @@ void GLES3::TextureStorage::initialize()
 			pixel_data[i * 4 + 3] = 255;
 		}
 
-		glGenTextures(1, &texture_atlas.texture);
-		glBindTexture(GL_TEXTURE_2D, texture_atlas.texture);
+		glGenTextures(1, &texture_atlas.second.first.first);
+		glBindTexture(GL_TEXTURE_2D, texture_atlas.second.first.first);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixel_data);
 		GLES3::Utilities::texture_allocated_data(
-			texture_atlas.texture, 4 * 4 * 4, "Texture atlas (Default)");
+			texture_atlas.second.first.first, 4 * 4 * 4, "Texture atlas (Default)");
 	}
 
 	glBindTexture(GL_TEXTURE_2D, 0);
@@ -45580,13 +45537,13 @@ void GLES3::TextureStorage::finalize()
 			default_gl_textures[i] = RID();
 		}
 	}
-	if (texture_atlas.texture != 0) {
-		GLES3::Utilities::texture_free_data(texture_atlas.texture);
-		texture_atlas.texture = 0;
+	if (texture_atlas.second.first.first != 0) {
+		GLES3::Utilities::texture_free_data(texture_atlas.second.first.first);
+		texture_atlas.second.first.first = 0;
 	}
-	if (texture_atlas.framebuffer != 0) {
-		glDeleteFramebuffers(1, &texture_atlas.framebuffer);
-		texture_atlas.framebuffer = 0;
+	if (texture_atlas.second.first.second != 0) {
+		glDeleteFramebuffers(1, &texture_atlas.second.first.second);
+		texture_atlas.second.first.second = 0;
 	}
 	if (sdf_shader_version.is_valid()) {
 		sdf_shader.version_free(sdf_shader_version);
@@ -45742,27 +45699,25 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 	// Clear out any state that may have been left from the 3D pass.
 	reset_canvas();
 
-	if (state.canvas_instance_data_buffers[state.current_data_buffer_index].fence != GLsync()) {
+	if (state.canvas_instance_data_buffers[state.current_data_buffer_index].second.second != GLsync()) {
 		GLint syncStatus;
-		glGetSynciv(state.canvas_instance_data_buffers[state.current_data_buffer_index].fence,
+		glGetSynciv(state.canvas_instance_data_buffers[state.current_data_buffer_index].second.second,
 			GL_SYNC_STATUS, 1, nullptr, &syncStatus);
 		if (syncStatus == GL_UNSIGNALED) {
 			// If older than 2 frames, wait for sync OpenGL can have up to 3 frames in flight, any
 			// more and we need to sync anyway.
-			if (state.canvas_instance_data_buffers[state.current_data_buffer_index]
-					.last_frame_used < RendererCompositor::get_frame_number() - 2) {
+			if (state.canvas_instance_data_buffers[state.current_data_buffer_index].second.first < RendererCompositor::get_frame_number() - 2) {
 #ifndef WEB_ENABLED
 				// On web, we do nothing as the glSubBufferData will force a sync anyway and WebGL
 				// does not like waiting.
 				glClientWaitSync(
-					state.canvas_instance_data_buffers[state.current_data_buffer_index].fence, 0,
+					state.canvas_instance_data_buffers[state.current_data_buffer_index].second.second, 0,
 					100000000); // wait for up to 100ms
 #endif
-				state.canvas_instance_data_buffers[state.current_data_buffer_index]
-					.last_frame_used = RendererCompositor::get_frame_number();
+				state.canvas_instance_data_buffers[state.current_data_buffer_index].second.first = RendererCompositor::get_frame_number();
 				glDeleteSync(
-					state.canvas_instance_data_buffers[state.current_data_buffer_index].fence);
-				state.canvas_instance_data_buffers[state.current_data_buffer_index].fence =
+					state.canvas_instance_data_buffers[state.current_data_buffer_index].second.second);
+				state.canvas_instance_data_buffers[state.current_data_buffer_index].second.second =
 					GLsync();
 			}
 			else {
@@ -45773,10 +45728,10 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 		}
 		else {
 			// Already finished all rendering commands, we can use it.
-			state.canvas_instance_data_buffers[state.current_data_buffer_index].last_frame_used =
+			state.canvas_instance_data_buffers[state.current_data_buffer_index].second.first =
 				RendererCompositor::get_frame_number();
-			glDeleteSync(state.canvas_instance_data_buffers[state.current_data_buffer_index].fence);
-			state.canvas_instance_data_buffers[state.current_data_buffer_index].fence = GLsync();
+			glDeleteSync(state.canvas_instance_data_buffers[state.current_data_buffer_index].second.second);
+			state.canvas_instance_data_buffers[state.current_data_buffer_index].second.second = GLsync();
 		}
 	}
 
@@ -45952,7 +45907,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 
 	if (light_count > 0) {
 		glBindBufferBase(GL_UNIFORM_BUFFER, LIGHT_UNIFORM_LOCATION,
-			state.canvas_instance_data_buffers[state.current_data_buffer_index].light_ubo);
+			state.canvas_instance_data_buffers[state.current_data_buffer_index].first.second.first);
 
 #ifdef WEB_ENABLED
 		glBufferSubData(
@@ -46041,7 +45996,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 		state_buffer.tex_to_sdf = 1.0 / ((canvas_scale.x + canvas_scale.y) * 0.5);
 
 		glBindBufferBase(GL_UNIFORM_BUFFER, BASE_UNIFORM_LOCATION,
-			state.canvas_instance_data_buffers[state.current_data_buffer_index].state_ubo);
+			state.canvas_instance_data_buffers[state.current_data_buffer_index].first.second.second);
 		glBufferData(GL_UNIFORM_BUFFER, sizeof(StateBuffer), &state_buffer, GL_STREAM_DRAW);
 
 		GLuint global_buffer = GLES3::MaterialStorage::global_shader_parameters_get_uniform_buffer();
@@ -46146,12 +46101,12 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 					material_screen_texture_mipmaps_cached);
 				item_count = 0;
 
-				if (ci->canvas_group_owner->canvas_group->mode !=
+				if (ci->canvas_group_owner->canvas_group->first.first !=
 					RSE::CANVAS_GROUP_MODE_TRANSPARENT) {
 					Rect2i group_rect = ci->canvas_group_owner->global_rect_cache;
 					GLES3::TextureStorage::render_target_copy_to_back_buffer(
 						p_to_render_target, group_rect, false);
-					if (ci->canvas_group_owner->canvas_group->mode ==
+					if (ci->canvas_group_owner->canvas_group->first.first ==
 						RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
 						ci->canvas_group_owner->use_canvas_group = false;
 						items[item_count++] = ci->canvas_group_owner;
@@ -46171,7 +46126,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 		}
 
 		if (canvas_group_owner == nullptr && ci->canvas_group != nullptr &&
-			ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
+			ci->canvas_group->first.first != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
 			skip_item = true;
 		}
 
@@ -46184,7 +46139,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 				r_sdf_used, true, r_render_info, material_screen_texture_mipmaps_cached);
 			item_count = 0;
 
-			if (ci->canvas_group->blur_mipmaps) {
+			if (ci->canvas_group->second.second.first) {
 				GLES3::TextureStorage::render_target_gen_back_buffer_mipmaps(
 					p_to_render_target, ci->global_rect_cache);
 			}
@@ -46256,7 +46211,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 		Renderer::redraw_request();
 	}
 
-	state.canvas_instance_data_buffers[state.current_data_buffer_index].fence =
+	state.canvas_instance_data_buffers[state.current_data_buffer_index].second.second =
 		glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 
 	// Clear out state used in 2D pass
@@ -46303,12 +46258,12 @@ void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_cou
 
 		RID material = ci->material_owner == nullptr ? ci->material : ci->material_owner->material;
 		if (ci->use_canvas_group) {
-			if (ci->canvas_group->mode == RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
+			if (ci->canvas_group->first.first == RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
 				material = default_clip_children_material;
 			}
 			else {
 				if (material.is_null()) {
-					if (ci->canvas_group->mode == RSE::CANVAS_GROUP_MODE_CLIP_ONLY) {
+					if (ci->canvas_group->first.first == RSE::CANVAS_GROUP_MODE_CLIP_ONLY) {
 						material = default_clip_children_material;
 					}
 					else {
@@ -46375,8 +46330,7 @@ void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_cou
 
 	// Copy over all data needed for rendering.
 	glBindBuffer(
-		GL_ARRAY_BUFFER, state.canvas_instance_data_buffers[state.current_data_buffer_index]
-							 .instance_buffers[state.current_instance_buffer_index]);
+		GL_ARRAY_BUFFER, state.canvas_instance_data_buffers[state.current_data_buffer_index].first.first[state.current_instance_buffer_index]);
 #ifdef WEB_ENABLED
 	glBufferSubData(GL_ARRAY_BUFFER, state.last_item_index * sizeof(InstanceData),
 		sizeof(InstanceData) * index, state.instance_data_array);
@@ -47154,8 +47108,7 @@ void RasterizerCanvasGLES3::_render_batch(
 	case RCR::Item::Command::TYPE_NINEPATCH: {
 		glBindVertexArray(data.indexed_quad_array);
 		glBindBuffer(GL_ARRAY_BUFFER,
-			state.canvas_instance_data_buffers[state.current_data_buffer_index]
-				.instance_buffers[state.canvas_instance_batches[p_index].instance_buffer_index]);
+			state.canvas_instance_data_buffers[state.current_data_buffer_index].first.first[state.canvas_instance_batches[p_index].instance_buffer_index]);
 		uint32_t range_start = state.canvas_instance_batches[p_index].start * sizeof(GLES3::InstanceData);
 		_enable_attributes(range_start, false);
 
@@ -47164,13 +47117,13 @@ void RasterizerCanvasGLES3::_render_batch(
 		glBindVertexArray(0);
 
 		if (r_render_info) {
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME] +=
 				state.canvas_instance_batches[p_index].instance_count;
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] +=
 				2 * state.canvas_instance_batches[p_index].instance_count;
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
 		}
 
@@ -47185,8 +47138,7 @@ void RasterizerCanvasGLES3::_render_batch(
 
 		glBindVertexArray(pb->vertex_array);
 		glBindBuffer(GL_ARRAY_BUFFER,
-			state.canvas_instance_data_buffers[state.current_data_buffer_index]
-				.instance_buffers[state.canvas_instance_batches[p_index].instance_buffer_index]);
+			state.canvas_instance_data_buffers[state.current_data_buffer_index].first.first[state.canvas_instance_batches[p_index].instance_buffer_index]);
 
 		uint32_t range_start = state.canvas_instance_batches[p_index].start * sizeof(GLES3::InstanceData);
 		_enable_attributes(range_start, false);
@@ -47210,12 +47162,12 @@ void RasterizerCanvasGLES3::_render_batch(
 		}
 
 		if (r_render_info) {
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME]++;
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] +=
 				_indices_to_primitives(polygon->primitive, pb->count);
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
 		}
 	} break;
@@ -47223,8 +47175,7 @@ void RasterizerCanvasGLES3::_render_batch(
 	case RCR::Item::Command::TYPE_PRIMITIVE: {
 		glBindVertexArray(data.canvas_quad_array);
 		glBindBuffer(GL_ARRAY_BUFFER,
-			state.canvas_instance_data_buffers[state.current_data_buffer_index]
-				.instance_buffers[state.canvas_instance_batches[p_index].instance_buffer_index]);
+			state.canvas_instance_data_buffers[state.current_data_buffer_index].first.first[state.canvas_instance_batches[p_index].instance_buffer_index]);
 		uint32_t range_start = state.canvas_instance_batches[p_index].start * sizeof(GLES3::InstanceData);
 		_enable_attributes(range_start, true);
 
@@ -47240,15 +47191,15 @@ void RasterizerCanvasGLES3::_render_batch(
 			const RSE::PrimitiveType rs_primitive[5] = {RSE::PRIMITIVE_POINTS,
 				RSE::PRIMITIVE_POINTS, RSE::PRIMITIVE_LINES, RSE::PRIMITIVE_TRIANGLES,
 				RSE::PRIMITIVE_TRIANGLES};
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME] += instance_count;
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] +=
 				_indices_to_primitives(
 					rs_primitive[state.canvas_instance_batches[p_index].primitive_points],
 					state.canvas_instance_batches[p_index].primitive_points) *
 				instance_count;
-			r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
 		}
 
@@ -47359,7 +47310,7 @@ void RasterizerCanvasGLES3::_render_batch(
 			bool use_index_buffer = false;
 			glBindVertexArray(vertex_array_gl);
 			glBindBuffer(GL_ARRAY_BUFFER,
-				state.canvas_instance_data_buffers[state.current_data_buffer_index].instance_buffers
+				state.canvas_instance_data_buffers[state.current_data_buffer_index].first.first
 					[state.canvas_instance_batches[p_index].instance_buffer_index]);
 
 			uint32_t range_start =
@@ -47427,12 +47378,12 @@ void RasterizerCanvasGLES3::_render_batch(
 			}
 			if (r_render_info) {
 				// Meshes, Particles, and MultiMesh are always just one object with one draw call.
-				r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+				(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 								   [RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME]++;
-				r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+				(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 								   [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] +=
 					_indices_to_primitives(primitive, vertex_count) * instance_count;
-				r_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
+				(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 								   [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
 			}
 		}
@@ -47454,8 +47405,7 @@ void RasterizerCanvasGLES3::_add_to_batch(uint32_t& r_index, bool& r_batch_broke
 		// Copy over all data needed for rendering right away
 		// then go back to recording item commands.
 		glBindBuffer(
-			GL_ARRAY_BUFFER, state.canvas_instance_data_buffers[state.current_data_buffer_index]
-								 .instance_buffers[state.current_instance_buffer_index]);
+			GL_ARRAY_BUFFER, state.canvas_instance_data_buffers[state.current_data_buffer_index].first.first[state.current_instance_buffer_index]);
 #ifdef WEB_ENABLED
 		glBufferSubData(GL_ARRAY_BUFFER, state.last_item_index * sizeof(InstanceData),
 			sizeof(InstanceData) * r_index, state.instance_data_array);
@@ -48656,10 +48606,10 @@ void RasterizerCanvasGLES3::_allocate_instance_data_buffer()
 
 	state.current_data_buffer_index = (state.current_data_buffer_index + 1);
 	GLES3::DataBuffer db;
-	db.instance_buffers.push_back(new_buffers[0]);
-	db.light_ubo = new_buffers[1];
-	db.state_ubo = new_buffers[2];
-	db.last_frame_used = RendererCompositor::get_frame_number();
+	db.first.first.push_back(new_buffers[0]);
+	db.first.second.first = new_buffers[1];
+	db.first.second.second = new_buffers[2];
+	db.second.first = RendererCompositor::get_frame_number();
 	state.canvas_instance_data_buffers.insert(state.current_data_buffer_index, db);
 	state.current_data_buffer_index =
 		state.current_data_buffer_index % state.canvas_instance_data_buffers.size();
@@ -48672,8 +48622,7 @@ void RasterizerCanvasGLES3::_allocate_instance_buffer()
 	state.current_instance_buffer_index++;
 
 	if (int(state.current_instance_buffer_index) <
-		state.canvas_instance_data_buffers[state.current_data_buffer_index]
-			.instance_buffers.size()) {
+		state.canvas_instance_data_buffers[state.current_data_buffer_index].first.first.size()) {
 		// We already allocated another buffer in a previous frame, so we can just use it.
 		return;
 	}
@@ -48685,11 +48634,10 @@ void RasterizerCanvasGLES3::_allocate_instance_buffer()
 	GLES3::Utilities::buffer_allocate_data(GL_ARRAY_BUFFER, new_buffer,
 		data.max_instance_buffer_size, nullptr, GL_STREAM_DRAW,
 		"Batch UBO[" + itos(state.current_data_buffer_index) + "][" +
-			itos(state.canvas_instance_data_buffers[state.current_data_buffer_index]
-					 .instance_buffers.size()) +
+			itos(state.canvas_instance_data_buffers[state.current_data_buffer_index].first.first.size()) +
 			"]");
 
-	state.canvas_instance_data_buffers[state.current_data_buffer_index].instance_buffers.push_back(
+	state.canvas_instance_data_buffers[state.current_data_buffer_index].first.first.push_back(
 		new_buffer);
 
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -48832,11 +48780,11 @@ void RasterizerCanvasGLES3::initialize()
 		GLES3::Utilities::buffer_allocate_data(GL_UNIFORM_BUFFER, new_buffers[2],
 			sizeof(StateBuffer), nullptr, GL_STREAM_DRAW, "2D state UBO[0]");
 		GLES3::DataBuffer db;
-		db.instance_buffers.push_back(new_buffers[0]);
-		db.light_ubo = new_buffers[1];
-		db.state_ubo = new_buffers[2];
-		db.last_frame_used = 0;
-		db.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+		db.first.first.push_back(new_buffers[0]);
+		db.first.second.first = new_buffers[1];
+		db.first.second.second = new_buffers[2];
+		db.second.first = 0;
+		db.second.second = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 		state.canvas_instance_data_buffers[i] = db;
 	}
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -48961,20 +48909,20 @@ void RasterizerCanvasGLES3::finalize()
 	}
 
 	for (uint32_t i = 0; i < state.canvas_instance_data_buffers.size(); i++) {
-		if (state.canvas_instance_data_buffers[i].fence != GLsync()) {
-			glDeleteSync(state.canvas_instance_data_buffers[i].fence);
+		if (state.canvas_instance_data_buffers[i].second.second != GLsync()) {
+			glDeleteSync(state.canvas_instance_data_buffers[i].second.second);
 		}
-		for (int j = 0; j < state.canvas_instance_data_buffers[i].instance_buffers.size(); j++) {
-			if (state.canvas_instance_data_buffers[i].instance_buffers[j]) {
+		for (int j = 0; j < state.canvas_instance_data_buffers[i].first.first.size(); j++) {
+			if (state.canvas_instance_data_buffers[i].first.first[j]) {
 				GLES3::Utilities::buffer_free_data(
-					state.canvas_instance_data_buffers[i].instance_buffers[j]);
+					state.canvas_instance_data_buffers[i].first.first[j]);
 			}
 		}
-		if (state.canvas_instance_data_buffers[i].light_ubo) {
-			GLES3::Utilities::buffer_free_data(state.canvas_instance_data_buffers[i].light_ubo);
+		if (state.canvas_instance_data_buffers[i].first.second.first) {
+			GLES3::Utilities::buffer_free_data(state.canvas_instance_data_buffers[i].first.second.first);
 		}
-		if (state.canvas_instance_data_buffers[i].state_ubo) {
-			GLES3::Utilities::buffer_free_data(state.canvas_instance_data_buffers[i].state_ubo);
+		if (state.canvas_instance_data_buffers[i].first.second.second) {
+			GLES3::Utilities::buffer_free_data(state.canvas_instance_data_buffers[i].first.second.second);
 		}
 	}
 }

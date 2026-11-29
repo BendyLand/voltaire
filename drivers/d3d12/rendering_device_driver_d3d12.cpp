@@ -602,11 +602,11 @@ void RenderingDeviceDriverD3D12::_resource_transition_batch(CommandBufferInfo *p
 			uint8_t curr_group_idx = 0;
 			bool same_transition_scheduled = false;
 			for (curr_group_idx = 0; curr_group_idx < br.groups_count; curr_group_idx++) {
-				if (unlikely(br.groups[curr_group_idx].states == BarrierRequest::DELETED_GROUP)) {
+				if (unlikely(br.group_states[curr_group_idx] == BarrierRequest::DELETED_GROUP)) {
 					continue;
 				}
-				if ((br.groups[curr_group_idx].subres_mask[subres_qword] & subres_mask_piece)) {
-					uint32_t state_mask = br.groups[curr_group_idx].states;
+				if ((br.group_subres_mask[curr_group_idx][subres_qword] & subres_mask_piece)) {
+					uint32_t state_mask = br.group_states[curr_group_idx];
 					same_transition_scheduled = (state_mask & (uint32_t)p_new_state) == (uint32_t)p_new_state;
 					break;
 				}
@@ -615,17 +615,17 @@ void RenderingDeviceDriverD3D12::_resource_transition_batch(CommandBufferInfo *p
 				bool subres_already_there = curr_group_idx != br.groups_count;
 				D3D12_RESOURCE_STATES final_states = {};
 				if (subres_already_there) {
-					final_states = br.groups[curr_group_idx].states;
+					final_states = br.group_states[curr_group_idx];
 					final_states |= p_new_state;
 					bool subres_alone = true;
 					for (uint8_t i = 0; i < br.subres_mask_qwords; i++) {
 						if (i == subres_qword) {
-							if (br.groups[curr_group_idx].subres_mask[i] != subres_mask_piece) {
+							if (br.group_subres_mask[curr_group_idx][i] != subres_mask_piece) {
 								subres_alone = false;
 								break;
 							}
 						} else {
-							if (br.groups[curr_group_idx].subres_mask[i] != 0) {
+							if (br.group_subres_mask[curr_group_idx][i] != 0) {
 								subres_alone = false;
 								break;
 							}
@@ -638,12 +638,12 @@ void RenderingDeviceDriverD3D12::_resource_transition_batch(CommandBufferInfo *p
 							if (unlikely(i == curr_group_idx)) {
 								continue;
 							}
-							if (unlikely(br.groups[i].states == BarrierRequest::DELETED_GROUP)) {
+							if (unlikely(br.group_states[i] == BarrierRequest::DELETED_GROUP)) {
 								continue;
 							}
 							// There's another group with the final states; relocate to it.
-							if (br.groups[i].states == final_states) {
-								br.groups[curr_group_idx].subres_mask[subres_qword] &= ~subres_mask_piece;
+							if (br.group_states[i] == final_states) {
+								br.group_subres_mask[curr_group_idx][subres_qword] &= ~subres_mask_piece;
 								relocated = true;
 								break;
 							}
@@ -653,15 +653,15 @@ void RenderingDeviceDriverD3D12::_resource_transition_batch(CommandBufferInfo *p
 							if (curr_group_idx == br.groups_count - 1) {
 								br.groups_count--;
 							} else {
-								br.groups[curr_group_idx].states = BarrierRequest::DELETED_GROUP;
+								br.group_states[curr_group_idx] = BarrierRequest::DELETED_GROUP;
 							}
 						} else {
 							// Its current group, where it's alone, can extend its states.
-							br.groups[curr_group_idx].states = final_states;
+							br.group_states[curr_group_idx] = final_states;
 						}
 					} else {
 						// Already there, but not by itself and the state mask is different, so it now belongs to a different group.
-						br.groups[curr_group_idx].subres_mask[subres_qword] &= ~subres_mask_piece;
+						br.group_subres_mask[curr_group_idx][subres_qword] &= ~subres_mask_piece;
 						subres_already_there = false;
 					}
 				} else {
@@ -673,11 +673,11 @@ void RenderingDeviceDriverD3D12::_resource_transition_batch(CommandBufferInfo *p
 						if (unlikely(i == curr_group_idx)) {
 							continue;
 						}
-						if (unlikely(br.groups[i].states == BarrierRequest::DELETED_GROUP)) {
+						if (unlikely(br.group_states[i] == BarrierRequest::DELETED_GROUP)) {
 							continue;
 						}
-						if (br.groups[i].states == final_states) {
-							br.groups[i].subres_mask[subres_qword] |= subres_mask_piece;
+						if (br.group_states[i] == final_states) {
+							br.group_subres_mask[i][subres_qword] |= subres_mask_piece;
 							subres_already_there = true;
 							break;
 						}
@@ -692,19 +692,19 @@ void RenderingDeviceDriverD3D12::_resource_transition_batch(CommandBufferInfo *p
 						} else {
 							// Let's try to take over a deleted one.
 							for (; group_to_fill < br.groups_count; group_to_fill++) {
-								if (unlikely(br.groups[group_to_fill].states == BarrierRequest::DELETED_GROUP)) {
+								if (unlikely(br.group_states[group_to_fill] == BarrierRequest::DELETED_GROUP)) {
 									break;
 								}
 							}
 							CRASH_COND(group_to_fill == br.groups_count);
 						}
 
-						br.groups[group_to_fill].states = final_states;
+						br.group_states[group_to_fill] = final_states;
 						for (uint8_t i = 0; i < br.subres_mask_qwords; i++) {
 							if (unlikely(i == subres_qword)) {
-								br.groups[group_to_fill].subres_mask[i] = subres_mask_piece;
+								br.group_subres_mask[group_to_fill][i] = subres_mask_piece;
 							} else {
-								br.groups[group_to_fill].subres_mask[i] = 0;
+								br.group_subres_mask[group_to_fill][i] = 0;
 							}
 						}
 					}
@@ -716,12 +716,12 @@ void RenderingDeviceDriverD3D12::_resource_transition_batch(CommandBufferInfo *p
 			br.subres_mask_qwords = STEPIFY(p_resource->states_ptr->first.size(), 64) / 64;
 			CRASH_COND(p_resource->states_ptr->first.size() > BarrierRequest::MAX_SUBRESOURCES);
 			br.planes = p_num_planes;
-			br.groups[0].states = p_new_state;
+			br.group_states[0] = p_new_state;
 			for (uint8_t i = 0; i < br.subres_mask_qwords; i++) {
 				if (unlikely(i == subres_qword)) {
-					br.groups[0].subres_mask[i] = subres_mask_piece;
+					br.group_subres_mask[0][i] = subres_mask_piece;
 				} else {
-					br.groups[0].subres_mask[i] = 0;
+					br.group_subres_mask[0][i] = 0;
 				}
 			}
 			br.groups_count = 1;
@@ -749,7 +749,7 @@ void RenderingDeviceDriverD3D12::_resource_transitions_flush(CommandBufferInfo *
 
 				uint8_t subres_mask_full_qwords = num_subresources / 64;
 				for (uint32_t i = 0; i < subres_mask_full_qwords; i++) {
-					if (br.groups[0].subres_mask[i] != UINT64_MAX) {
+					if (br.group_subres_mask[0][i] != UINT64_MAX) {
 						may_do_single_barrier = false;
 						break;
 					}
@@ -761,7 +761,7 @@ void RenderingDeviceDriverD3D12::_resource_transitions_flush(CommandBufferInfo *
 						for (uint8_t i = 0; i < num_subresources % 64; i++) {
 							mask_tail_qword |= ((uint64_t)1 << i);
 						}
-						if ((br.groups[0].subres_mask[subres_mask_full_qwords] & mask_tail_qword) != mask_tail_qword) {
+						if ((br.group_subres_mask[0][subres_mask_full_qwords] & mask_tail_qword) != mask_tail_qword) {
 							may_do_single_barrier = false;
 						}
 					}
@@ -795,13 +795,13 @@ void RenderingDeviceDriverD3D12::_resource_transitions_flush(CommandBufferInfo *
 						res_states->second = p_command_buffer->res_barriers_batch;
 					}
 
-					if (res_states->first[0] != br.groups[0].states) {
-						p_command_buffer->res_barriers[p_command_buffer->res_barriers_count] = CD3DX12_RESOURCE_BARRIER::Transition(br.dx_resource, res_states->first[0], br.groups[0].states, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+					if (res_states->first[0] != br.group_states[0]) {
+						p_command_buffer->res_barriers[p_command_buffer->res_barriers_count] = CD3DX12_RESOURCE_BARRIER::Transition(br.dx_resource, res_states->first[0], br.group_states[0], D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 						p_command_buffer->res_barriers_count++;
 					}
 
 					for (uint32_t i = 0; i < num_subresources; i++) {
-						res_states->first[i] = br.groups[0].states;
+						res_states->first[i] = br.group_states[0];
 					}
 				}
 			}
@@ -809,9 +809,10 @@ void RenderingDeviceDriverD3D12::_resource_transitions_flush(CommandBufferInfo *
 
 		if (!may_do_single_barrier) {
 			for (uint8_t i = 0; i < br.groups_count; i++) {
-				const BarrierRequest::Group &g = E.value.groups[i];
+				const D3D12_RESOURCE_STATES g_states = br.group_states[i];
+				const uint64_t *g_subres_mask = br.group_subres_mask[i];
 
-				if (unlikely(g.states == BarrierRequest::DELETED_GROUP)) {
+				if (unlikely(g_states == BarrierRequest::DELETED_GROUP)) {
 					continue;
 				}
 
@@ -820,12 +821,12 @@ void RenderingDeviceDriverD3D12::_resource_transitions_flush(CommandBufferInfo *
 					uint64_t subres_mask_piece = ((uint64_t)1 << (subresource % 64));
 					uint8_t subres_qword = subresource / 64;
 
-					if (likely(g.subres_mask[subres_qword] == 0)) {
+					if (likely(g_subres_mask[subres_qword] == 0)) {
 						subresource += 64;
 						continue;
 					}
 
-					if (likely(!(g.subres_mask[subres_qword] & subres_mask_piece))) {
+					if (likely(!(g_subres_mask[subres_qword] & subres_mask_piece))) {
 						subresource++;
 						continue;
 					}
@@ -846,14 +847,14 @@ void RenderingDeviceDriverD3D12::_resource_transitions_flush(CommandBufferInfo *
 						res_states->second = p_command_buffer->res_barriers_batch;
 					}
 
-					if (*curr_state != g.states) {
+					if (*curr_state != g_states) {
 						for (uint8_t k = 0; k < br.planes; k++) {
-							p_command_buffer->res_barriers[p_command_buffer->res_barriers_count] = CD3DX12_RESOURCE_BARRIER::Transition(br.dx_resource, *curr_state, g.states, subresource + k * num_subresources);
+							p_command_buffer->res_barriers[p_command_buffer->res_barriers_count] = CD3DX12_RESOURCE_BARRIER::Transition(br.dx_resource, *curr_state, g_states, subresource + k * num_subresources);
 							p_command_buffer->res_barriers_count++;
 						}
 					}
 
-					*curr_state = g.states;
+					*curr_state = g_states;
 
 					subresource++;
 				} while (subresource < num_subresources);
@@ -2285,8 +2286,7 @@ void RenderingDeviceDriverD3D12::command_pipeline_barrier(CommandBufferID p_cmd_
 		uint32_t p_dst_stages,
 		VectorView<RDD::MemoryAccessBarrier> p_memory_barriers,
 		VectorView<RDD::BufferBarrier> p_buffer_barriers,
-		VectorView<RDD::TextureBarrier> p_texture_barriers,
-		VectorView<AccelerationStructureBarrier> p_acceleration_structure_barriers) {
+		VectorView<RDD::TextureBarrier> p_texture_barriers) {
 	if (!barrier_capabilities_enhanced_barriers_supported) {
 		// Enhanced barriers are a requirement for this function.
 		return;
@@ -3156,7 +3156,7 @@ RDD::FramebufferID RenderingDeviceDriverD3D12::_framebuffer_create(RenderPassID 
 	}
 
 	uint32_t vrs_index = UINT32_MAX;
-	for (const Subpass &E : pass_info->subpasses) {
+	for (const Subpass &E : pass_info->first.second) {
 		if (E.fragment_shading_rate_reference.attachment != AttachmentReference::UNUSED) {
 			vrs_index = E.fragment_shading_rate_reference.attachment;
 		}
@@ -3254,9 +3254,9 @@ bool RenderingDeviceDriverD3D12::_shader_apply_specialization_constants(
 			continue;
 		}
 		for (const ShaderInfo::SpecializationConstant &sc : p_shader_info->specialization_constants) {
-			if (psc.constant_id == sc.constant_id) {
-				if (psc.int_value != sc.int_value) {
-					stages_re_sign_mask |= RenderingDXIL::patch_specialization_constant(psc.type, &psc.int_value, sc.stages_bit_offsets, r_final_stages_bytecode, false);
+			if (psc.constant_id == sc.first.first) {
+				if (psc.int_value != sc.first.second) {
+					stages_re_sign_mask |= RenderingDXIL::patch_specialization_constant(psc.type, &psc.int_value, sc.second.data(), r_final_stages_bytecode, false);
 				}
 				break;
 			}
@@ -3320,9 +3320,9 @@ RDD::ShaderID RenderingDeviceDriverD3D12::shader_create_from_container(const Ref
 		ShaderInfo::SpecializationConstant &sc = shader_info_in.specialization_constants[i];
 		const ShaderSpecializationConstant &src_sc = shader_refl.specialization_constants[i];
 		const RenderingShaderContainerD3D12::ReflectionSpecializationDataD3D12 &src_sc_d3d12 = shader_refl_d3d12.reflection_specialization_data_d3d12[i];
-		sc.constant_id = src_sc.constant_id;
-		sc.int_value = src_sc.int_value;
-		memcpy(sc.stages_bit_offsets, src_sc_d3d12.data(), sizeof(sc.stages_bit_offsets));
+		sc.first.first = src_sc.constant_id;
+		sc.first.second = src_sc.int_value;
+		memcpy(sc.second.data(), src_sc_d3d12.data(), sizeof(sc.second));
 	}
 
 	Vector<uint8_t> decompressed_code;
@@ -3389,12 +3389,12 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 
 	// We first gather dynamic arrays in a local array because TightLocalVector's
 	// growth is not efficient when the number of elements is unknown.
-	UniformSetInfo::DynamicBuffer dynamic_buffers[MAX_DYNAMIC_BUFFERS];
+	USIDynamicBuffer dynamic_buffers[MAX_DYNAMIC_BUFFERS];
 	uint32_t num_dynamic_buffers = 0u;
 
 	// Allocate range for resource descriptors.
 	if (uniform_set.resource_descriptor_count > 0) {
-		Error err = resource_descriptor_heap.allocate(uniform_set.resource_descriptor_count, uniform_set_info->resource_descriptor_heap_alloc);
+		Error err = resource_descriptor_heap.allocate(uniform_set.resource_descriptor_count, uniform_set_info->first.first);
 		if (unlikely(err != OK)) {
 			VersatileResource::free(resources_allocator, uniform_set_info);
 
@@ -3431,15 +3431,15 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 
 		RBMap<uint32_t, SamplerDescriptorHeapAllocation>::Iterator find_result = sampler_descriptor_heap_allocations.find(sampler_key);
 		if (find_result != sampler_descriptor_heap_allocations.end()) {
-			uniform_set_info->sampler_descriptor_heap_alloc = &find_result->value;
-			++uniform_set_info->sampler_descriptor_heap_alloc->use_count;
+			uniform_set_info->first.second = &find_result->value;
+			++uniform_set_info->first.second->use_count;
 		} else {
-			uniform_set_info->sampler_descriptor_heap_alloc = &sampler_descriptor_heap_allocations.insert(sampler_key, SamplerDescriptorHeapAllocation())->get();
-			uniform_set_info->sampler_descriptor_heap_alloc->key = sampler_key;
+			uniform_set_info->first.second = &sampler_descriptor_heap_allocations.insert(sampler_key, SamplerDescriptorHeapAllocation())->get();
+			uniform_set_info->first.second->key = sampler_key;
 
-			Error err = sampler_descriptor_heap.allocate(uniform_set.sampler_descriptor_count, *uniform_set_info->sampler_descriptor_heap_alloc);
+			Error err = sampler_descriptor_heap.allocate(uniform_set.sampler_descriptor_count, *uniform_set_info->first.second);
 			if (unlikely(err != OK)) {
-				resource_descriptor_heap.free(uniform_set_info->resource_descriptor_heap_alloc);
+				resource_descriptor_heap.free(uniform_set_info->first.first);
 				VersatileResource::free(resources_allocator, uniform_set_info);
 
 				ERR_FAIL_COND_V_MSG(err == ERR_OUT_OF_MEMORY, UniformSetID(), "Cannot create uniform set because there's not enough room in the SAMPLERS descriptors heap.\n"
@@ -3464,7 +3464,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 				if (create_samplers) {
 					for (uint32_t j = 0; j < uniform.ids.size(); j++) {
 						const D3D12_SAMPLER_DESC &sampler_desc = samplers[uniform.ids[j].id];
-						device->CreateSampler(&sampler_desc, get_cpu_handle(uniform_set_info->sampler_descriptor_heap_alloc->cpu_handle, binding.sampler_descriptor_offset + j, sampler_descriptor_heap.increment_size));
+						device->CreateSampler(&sampler_desc, get_cpu_handle(uniform_set_info->first.second->cpu_handle, binding.sampler_descriptor_offset + j, sampler_descriptor_heap.increment_size));
 					}
 				}
 			} break;
@@ -3472,11 +3472,11 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 				for (uint32_t j = 0; j < uniform.ids.size(); j += 2) {
 					if (create_samplers) {
 						const D3D12_SAMPLER_DESC &sampler_desc = samplers[uniform.ids[j].id];
-						device->CreateSampler(&sampler_desc, get_cpu_handle(uniform_set_info->sampler_descriptor_heap_alloc->cpu_handle, binding.sampler_descriptor_offset + (j / 2), sampler_descriptor_heap.increment_size));
+						device->CreateSampler(&sampler_desc, get_cpu_handle(uniform_set_info->first.second->cpu_handle, binding.sampler_descriptor_offset + (j / 2), sampler_descriptor_heap.increment_size));
 					}
 
 					TextureInfo *texture_info = (TextureInfo *)uniform.ids[j + 1].id;
-					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->resource_descriptor_heap_alloc.cpu_handle, binding.resource_descriptor_offset + (j / 2), resource_descriptor_heap.increment_size));
+					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, binding.resource_descriptor_offset + (j / 2), resource_descriptor_heap.increment_size));
 
 					NeededState &ns = resource_states[texture_info];
 					ns.first.second |= ((uint64_t)1 << i);
@@ -3486,7 +3486,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 			case UNIFORM_TYPE_TEXTURE: {
 				for (uint32_t j = 0; j < uniform.ids.size(); j++) {
 					TextureInfo *texture_info = (TextureInfo *)uniform.ids[j].id;
-					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->resource_descriptor_heap_alloc.cpu_handle, binding.resource_descriptor_offset + j, resource_descriptor_heap.increment_size));
+					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, binding.resource_descriptor_offset + j, resource_descriptor_heap.increment_size));
 
 					NeededState &ns = resource_states[texture_info];
 					ns.first.second |= ((uint64_t)1 << i);
@@ -3496,7 +3496,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 			case UNIFORM_TYPE_IMAGE: {
 				for (uint32_t j = 0; j < uniform.ids.size(); j++) {
 					TextureInfo *texture_info = (TextureInfo *)uniform.ids[j].id;
-					device->CreateUnorderedAccessView(texture_info->resource, nullptr, &texture_info->uav_desc, get_cpu_handle(uniform_set_info->resource_descriptor_heap_alloc.cpu_handle, binding.resource_descriptor_offset + j, resource_descriptor_heap.increment_size));
+					device->CreateUnorderedAccessView(texture_info->resource, nullptr, &texture_info->uav_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, binding.resource_descriptor_offset + j, resource_descriptor_heap.increment_size));
 
 					NeededState &ns = resource_states[texture_info];
 					ns.first.second |= ((uint64_t)1 << i);
@@ -3522,14 +3522,14 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 					cbv_desc.BufferLocation = buf_info->gpu_virtual_address;
 					cbv_desc.SizeInBytes = STEPIFY(buf_info->size, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
 
-					device->CreateConstantBufferView(&cbv_desc, get_cpu_handle(uniform_set_info->resource_descriptor_heap_alloc.cpu_handle, binding.resource_descriptor_offset, resource_descriptor_heap.increment_size));
+					device->CreateConstantBufferView(&cbv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, binding.resource_descriptor_offset, resource_descriptor_heap.increment_size));
 				} else {
 					ERR_FAIL_COND_V_MSG(!buf_info->is_dynamic(), UniformSetID(),
 							"Sent a buffer without BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT but binding (" + itos(uniform.binding) + "), set (" + itos(p_set_index) + ") is UNIFORM_TYPE_UNIFORM_BUFFER_DYNAMIC instead of UNIFORM_TYPE_UNIFORM_BUFFER.");
 					ERR_FAIL_COND_V_MSG(num_dynamic_buffers >= MAX_DYNAMIC_BUFFERS, UniformSetID(),
 							"Uniform set exceeded the limit of dynamic/persistent buffers. (" + itos(MAX_DYNAMIC_BUFFERS) + ").");
 
-					UniformSetInfo::DynamicBuffer &dynamic_buffer = dynamic_buffers[num_dynamic_buffers++];
+					USIDynamicBuffer &dynamic_buffer = dynamic_buffers[num_dynamic_buffers++];
 					dynamic_buffer.first = (const BufferInfo *)buf_info;
 					dynamic_buffer.second = i;
 				}
@@ -3557,7 +3557,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 						uav_desc.Buffer.StructureByteStride = 0;
 						uav_desc.Buffer.CounterOffsetInBytes = 0;
 						uav_desc.Buffer.Flags = D3D12_BUFFER_UAV_FLAG_RAW;
-						device->CreateUnorderedAccessView(buf_info->resource, nullptr, &uav_desc, get_cpu_handle(uniform_set_info->resource_descriptor_heap_alloc.cpu_handle, binding.resource_descriptor_offset, resource_descriptor_heap.increment_size));
+						device->CreateUnorderedAccessView(buf_info->resource, nullptr, &uav_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, binding.resource_descriptor_offset, resource_descriptor_heap.increment_size));
 					} else {
 						D3D12_SHADER_RESOURCE_VIEW_DESC srv_desc = {};
 						srv_desc.Format = DXGI_FORMAT_R32_TYPELESS;
@@ -3567,7 +3567,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 						srv_desc.Buffer.NumElements = (buf_info->size + 3u) / 4u;
 						srv_desc.Buffer.StructureByteStride = 0;
 						srv_desc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
-						device->CreateShaderResourceView(buf_info->resource, &srv_desc, get_cpu_handle(uniform_set_info->resource_descriptor_heap_alloc.cpu_handle, binding.resource_descriptor_offset, resource_descriptor_heap.increment_size));
+						device->CreateShaderResourceView(buf_info->resource, &srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, binding.resource_descriptor_offset, resource_descriptor_heap.increment_size));
 					}
 
 				} else {
@@ -3576,7 +3576,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 					ERR_FAIL_COND_V_MSG(num_dynamic_buffers >= MAX_DYNAMIC_BUFFERS, UniformSetID(),
 							"Uniform set exceeded the limit of dynamic/persistent buffers. (" + itos(MAX_DYNAMIC_BUFFERS) + ").");
 
-					UniformSetInfo::DynamicBuffer &dynamic_buffer = dynamic_buffers[num_dynamic_buffers++];
+					USIDynamicBuffer &dynamic_buffer = dynamic_buffers[num_dynamic_buffers++];
 					dynamic_buffer.first = (const BufferInfo *)buf_info;
 					dynamic_buffer.second = i;
 				}
@@ -3590,7 +3590,7 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 				for (uint32_t j = 0; j < uniform.ids.size(); j++) {
 					TextureInfo *texture_info = (TextureInfo *)uniform.ids[j].id;
 
-					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->resource_descriptor_heap_alloc.cpu_handle, binding.resource_descriptor_offset + j, resource_descriptor_heap.increment_size));
+					device->CreateShaderResourceView(texture_info->resource, &texture_info->srv_desc, get_cpu_handle(uniform_set_info->first.first.cpu_handle, binding.resource_descriptor_offset + j, resource_descriptor_heap.increment_size));
 
 					NeededState &ns = resource_states[texture_info];
 					ns.first.second |= ((uint64_t)1 << i);
@@ -3603,20 +3603,20 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 		}
 	}
 
-	uniform_set_info->dynamic_buffers.resize(num_dynamic_buffers);
+	uniform_set_info->second.first.resize(num_dynamic_buffers);
 	for (size_t i = 0u; i < num_dynamic_buffers; ++i) {
-		uniform_set_info->dynamic_buffers[i] = dynamic_buffers[i];
+		uniform_set_info->second.first[i] = dynamic_buffers[i];
 	}
 
 	{
-		uniform_set_info->resource_states.reserve(resource_states.size());
+		uniform_set_info->second.second.reserve(resource_states.size());
 		for (const KeyValue<ResourceInfo *, NeededState> &E : resource_states) {
-			UniformSetInfo::StateRequirement sr;
+			USIStateRequirement sr;
 			sr.first.first = E.key;
 			sr.first.second = E.value.first.first;
 			sr.second.first = E.value.second;
 			sr.second.second = E.value.first.second;
-			uniform_set_info->resource_states.push_back(sr);
+			uniform_set_info->second.second.push_back(sr);
 		}
 	}
 
@@ -3626,12 +3626,12 @@ RDD::UniformSetID RenderingDeviceDriverD3D12::uniform_set_create(VectorView<Boun
 void RenderingDeviceDriverD3D12::uniform_set_free(UniformSetID p_uniform_set) {
 	UniformSetInfo *uniform_set_info = (UniformSetInfo *)p_uniform_set.id;
 
-	resource_descriptor_heap.free(uniform_set_info->resource_descriptor_heap_alloc);
+	resource_descriptor_heap.free(uniform_set_info->first.first);
 
-	if (uniform_set_info->sampler_descriptor_heap_alloc != nullptr) {
-		if ((--uniform_set_info->sampler_descriptor_heap_alloc->use_count) == 0) {
-			sampler_descriptor_heap.free(*uniform_set_info->sampler_descriptor_heap_alloc);
-			sampler_descriptor_heap_allocations.erase(uniform_set_info->sampler_descriptor_heap_alloc->key);
+	if (uniform_set_info->first.second != nullptr) {
+		if ((--uniform_set_info->first.second->use_count) == 0) {
+			sampler_descriptor_heap.free(*uniform_set_info->first.second);
+			sampler_descriptor_heap_allocations.erase(uniform_set_info->first.second->key);
 		}
 	}
 
@@ -3648,15 +3648,15 @@ uint32_t RenderingDeviceDriverD3D12::uniform_sets_get_dynamic_offsets(VectorView
 	for (uint32_t i = 0; i < p_set_count; i++) {
 		const UniformSetInfo *usi = (const UniformSetInfo *)p_uniform_sets[i].id;
 		// At this point this assert should already have been validated.
-		DEV_ASSERT(curr_dynamic_offset + usi->dynamic_buffers.size() <= MAX_DYNAMIC_BUFFERS);
+		DEV_ASSERT(curr_dynamic_offset + usi->second.first.size() <= MAX_DYNAMIC_BUFFERS);
 
-		for (const UniformSetInfo::DynamicBuffer &dynamic_buffer : usi->dynamic_buffers) {
+		for (const USIDynamicBuffer &dynamic_buffer : usi->second.first) {
 			DEV_ASSERT(dynamic_buffer.first->frame_idx < 16u);
 			mask |= dynamic_buffer.first->frame_idx << shift;
 			shift += 4u;
 		}
 #ifdef DEV_ENABLED
-		curr_dynamic_offset += usi->dynamic_buffers.size();
+		curr_dynamic_offset += usi->second.first.size();
 #endif
 	}
 
@@ -3675,7 +3675,7 @@ void RenderingDeviceDriverD3D12::command_uniform_set_prepare_for_use(CommandBuff
 	const ShaderInfo *shader_info_in = (const ShaderInfo *)p_shader.id;
 	const ShaderInfo::UniformSet &shader_set = shader_info_in->sets[p_set_index];
 
-	for (const UniformSetInfo::StateRequirement &sr : uniform_set_info->resource_states) {
+	for (const USIStateRequirement &sr : uniform_set_info->second.second) {
 #ifdef DEV_ENABLED
 		{
 			uint32_t stages = 0;
@@ -4251,17 +4251,17 @@ RDD::RenderPassID RenderingDeviceDriverD3D12::render_pass_create(VectorView<Atta
 	// Pre-bookkeep.
 	RenderPassInfo *pass_info = VersatileResource::allocate<RenderPassInfo>(resources_allocator);
 
-	pass_info->attachments.resize(p_attachments.size());
+	pass_info->first.first.resize(p_attachments.size());
 	for (uint32_t i = 0; i < p_attachments.size(); i++) {
-		pass_info->attachments[i] = p_attachments[i];
+		pass_info->first.first[i] = p_attachments[i];
 	}
 
-	pass_info->subpasses.resize(p_subpasses.size());
+	pass_info->first.second.resize(p_subpasses.size());
 	for (uint32_t i = 0; i < p_subpasses.size(); i++) {
-		pass_info->subpasses[i] = p_subpasses[i];
+		pass_info->first.second[i] = p_subpasses[i];
 	}
 
-	pass_info->view_count = p_view_count;
+	pass_info->second.first = p_view_count;
 
 	DXGI_FORMAT *formats = ALLOCA_ARRAY(DXGI_FORMAT, p_attachments.size());
 	for (uint32_t i = 0; i < p_attachments.size(); i++) {
@@ -4272,7 +4272,7 @@ RDD::RenderPassID RenderingDeviceDriverD3D12::render_pass_create(VectorView<Atta
 			formats[i] = format.general_format;
 		}
 	}
-	pass_info->max_supported_sample_count = _find_max_common_supported_sample_count(VectorView(formats, p_attachments.size()));
+	pass_info->second.second = _find_max_common_supported_sample_count(VectorView(formats, p_attachments.size()));
 
 	return RenderPassID(pass_info);
 }
@@ -4340,10 +4340,10 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 			cmd_buf_info->rp_region_rect.right == fb_info->size.x &&
 			cmd_buf_info->rp_region_rect.bottom == fb_info->size.y);
 
-	cmd_buf_info->rp_attachment_layouts.resize(pass_info->attachments.size());
+	cmd_buf_info->rp_attachment_layouts.resize(pass_info->first.first.size());
 
-	for (uint32_t i = 0; i < pass_info->attachments.size(); i++) {
-		const Attachment &attachment = pass_info->attachments[i];
+	for (uint32_t i = 0; i < pass_info->first.first.size(); i++) {
+		const Attachment &attachment = pass_info->first.first[i];
 
 		for (RenderPassAspectLayout &aspect_layout : cmd_buf_info->rp_attachment_layouts[i]) {
 			aspect_layout.first = attachment.initial_layout;
@@ -4369,10 +4369,10 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 	cmd_buf_info->rp_pass_info = pass_info;
 	command_next_render_subpass(p_cmd_buffer, p_cmd_buffer_type);
 
-	AttachmentClear *clears = ALLOCA_ARRAY(AttachmentClear, pass_info->attachments.size());
+	AttachmentClear *clears = ALLOCA_ARRAY(AttachmentClear, pass_info->first.first.size());
 	uint32_t num_clears = 0;
 
-	for (uint32_t i = 0; i < pass_info->attachments.size(); i++) {
+	for (uint32_t i = 0; i < pass_info->first.first.size(); i++) {
 		TextureInfo *tex_info = (TextureInfo *)fb_info->attachments[i].id;
 		if (!tex_info) {
 			continue;
@@ -4380,15 +4380,15 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 
 		AttachmentClear clear;
 		if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) {
-			if (pass_info->attachments[i].load_op == ATTACHMENT_LOAD_OP_CLEAR) {
+			if (pass_info->first.first[i].load_op == ATTACHMENT_LOAD_OP_CLEAR) {
 				clear.aspect.set_flag(TEXTURE_ASPECT_COLOR_BIT);
 				clear.color_attachment = i;
 			}
 		} else if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) {
-			if (pass_info->attachments[i].load_op == ATTACHMENT_LOAD_OP_CLEAR) {
+			if (pass_info->first.first[i].load_op == ATTACHMENT_LOAD_OP_CLEAR) {
 				clear.aspect.set_flag(TEXTURE_ASPECT_DEPTH_BIT);
 			}
-			if (pass_info->attachments[i].stencil_load_op == ATTACHMENT_LOAD_OP_CLEAR) {
+			if (pass_info->first.first[i].stencil_load_op == ATTACHMENT_LOAD_OP_CLEAR) {
 				clear.aspect.set_flag(TEXTURE_ASPECT_STENCIL_BIT);
 			}
 		}
@@ -4485,7 +4485,7 @@ void RenderingDeviceDriverD3D12::_render_pass_enhanced_barriers_flush(CommandBuf
 	}
 
 	if (!texture_barriers.is_empty()) {
-		command_pipeline_barrier(p_cmd_buffer, src_stages, dst_stages, VectorView<MemoryAccessBarrier>(), VectorView<BufferBarrier>(), texture_barriers, VectorView<AccelerationStructureBarrier>());
+		command_pipeline_barrier(p_cmd_buffer, src_stages, dst_stages, VectorView<MemoryAccessBarrier>(), VectorView<BufferBarrier>(), texture_barriers);
 	}
 }
 
@@ -4496,7 +4496,7 @@ void RenderingDeviceDriverD3D12::_end_render_pass(CommandBufferID p_cmd_buffer) 
 
 	const FramebufferInfo *fb_info = cmd_buf_info->rp_fb_info;
 	const RenderPassInfo *pass_info = cmd_buf_info->rp_pass_info;
-	const Subpass &subpass = pass_info->subpasses[cmd_buf_info->rp_current_subpass];
+	const Subpass &subpass = pass_info->first.second[cmd_buf_info->rp_current_subpass];
 
 	if (fb_info->is_screen) {
 		// Screen framebuffers must transition back to present state when the render pass is finished.
@@ -4507,13 +4507,7 @@ void RenderingDeviceDriverD3D12::_end_render_pass(CommandBufferID p_cmd_buffer) 
 		}
 	}
 
-	struct Resolve {
-		ID3D12Resource *src_res = nullptr;
-		uint32_t src_subres = 0;
-		ID3D12Resource *dst_res = nullptr;
-		uint32_t dst_subres = 0;
-		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-	};
+	using Resolve = Pair<Pair<ID3D12Resource *, uint32_t>, Pair<Pair<ID3D12Resource *, uint32_t>, DXGI_FORMAT>>;
 
 	thread_local LocalVector<Resolve> resolves;
 	resolves.clear();
@@ -4551,11 +4545,11 @@ void RenderingDeviceDriverD3D12::_end_render_pass(CommandBufferID p_cmd_buffer) 
 				}
 
 				Resolve resolve = {};
-				resolve.src_res = src_tex_info->resource;
-				resolve.src_subres = src_subresource;
-				resolve.dst_res = dst_tex_info->resource;
-				resolve.dst_subres = dst_subresource;
-				resolve.format = RD_TO_D3D12_FORMAT[src_tex_info->format].general_format;
+				resolve.first.first = src_tex_info->resource;
+				resolve.first.second = src_subresource;
+				resolve.second.first.first = dst_tex_info->resource;
+				resolve.second.first.second = dst_subresource;
+				resolve.second.second = RD_TO_D3D12_FORMAT[src_tex_info->format].general_format;
 				resolves.push_back(resolve);
 			}
 		}
@@ -4569,7 +4563,7 @@ void RenderingDeviceDriverD3D12::_end_render_pass(CommandBufferID p_cmd_buffer) 
 	}
 
 	for (const Resolve &resolve : resolves) {
-		cmd_buf_info->cmd_list->ResolveSubresource(resolve.dst_res, resolve.dst_subres, resolve.src_res, resolve.src_subres, resolve.format);
+		cmd_buf_info->cmd_list->ResolveSubresource(resolve.second.first.first, resolve.second.first.second, resolve.first.first, resolve.first.second, resolve.second.second);
 	}
 }
 
@@ -4606,8 +4600,8 @@ void RenderingDeviceDriverD3D12::command_end_render_pass(CommandBufferID p_cmd_b
 	};
 
 	if (!barrier_capabilities_enhanced_barriers_supported) {
-		for (uint32_t i = 0; i < pass_info->attachments.size(); i++) {
-			if (pass_info->attachments[i].store_op == ATTACHMENT_STORE_OP_DONT_CARE) {
+		for (uint32_t i = 0; i < pass_info->first.first.size(); i++) {
+			if (pass_info->first.first[i].store_op == ATTACHMENT_STORE_OP_DONT_CARE) {
 				TextureInfo *tex_info = (TextureInfo *)fb_info->attachments[i].id;
 				if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) {
 					_transition_subresources(tex_info, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -4622,8 +4616,8 @@ void RenderingDeviceDriverD3D12::command_end_render_pass(CommandBufferID p_cmd_b
 		_resource_transitions_flush(cmd_buf_info);
 	}
 
-	for (uint32_t i = 0; i < pass_info->attachments.size(); i++) {
-		const Attachment &attachment = pass_info->attachments[i];
+	for (uint32_t i = 0; i < pass_info->first.first.size(); i++) {
+		const Attachment &attachment = pass_info->first.first[i];
 
 		for (RenderPassAspectLayout &aspect_layout : cmd_buf_info->rp_attachment_layouts[i]) {
 			aspect_layout.second = attachment.final_layout;
@@ -4632,8 +4626,8 @@ void RenderingDeviceDriverD3D12::command_end_render_pass(CommandBufferID p_cmd_b
 
 	_render_pass_enhanced_barriers_flush(p_cmd_buffer);
 
-	for (uint32_t i = 0; i < pass_info->attachments.size(); i++) {
-		if (pass_info->attachments[i].store_op == ATTACHMENT_STORE_OP_DONT_CARE) {
+	for (uint32_t i = 0; i < pass_info->first.first.size(); i++) {
+		if (pass_info->first.first[i].store_op == ATTACHMENT_STORE_OP_DONT_CARE) {
 			const TextureInfo *tex_info = (const TextureInfo *)fb_info->attachments[i].id;
 			_discard_texture_subresources(tex_info, cmd_buf_info);
 		}
@@ -4654,7 +4648,7 @@ void RenderingDeviceDriverD3D12::command_next_render_subpass(CommandBufferID p_c
 
 	const FramebufferInfo *fb_info = cmd_buf_info->rp_fb_info;
 	const RenderPassInfo *pass_info = cmd_buf_info->rp_pass_info;
-	const Subpass &subpass = pass_info->subpasses[cmd_buf_info->rp_current_subpass];
+	const Subpass &subpass = pass_info->first.second[cmd_buf_info->rp_current_subpass];
 
 	for (uint32_t i = 0; i < subpass.input_references.size(); i++) {
 		const AttachmentReference &input_reference = subpass.input_references[i];
@@ -4758,7 +4752,7 @@ void RenderingDeviceDriverD3D12::command_render_clear_attachments(CommandBufferI
 			attachment = p_attachment_clears[i].color_attachment;
 			is_render_target = true;
 		} else {
-			attachment = pass_info->subpasses[cmd_buf_info->rp_current_subpass].depth_stencil_reference.attachment;
+			attachment = pass_info->first.second[cmd_buf_info->rp_current_subpass].depth_stencil_reference.attachment;
 		}
 
 		for (uint32_t j = 0; j < p_rects.size(); j++) {
@@ -4818,25 +4812,25 @@ void RenderingDeviceDriverD3D12::command_bind_render_pipeline(CommandBufferID p_
 		cmd_buf_info->graphics_root_signature_crc = shader_info_in->root_signature_crc;
 	}
 
-	if (cmd_buf_info->pending_dyn_params || (cmd_buf_info->dyn_params.primitive_topology != pipeline_info->second.second.primitive_topology)) {
-		cmd_buf_info->cmd_list->IASetPrimitiveTopology(pipeline_info->second.second.primitive_topology);
-		cmd_buf_info->dyn_params.primitive_topology = pipeline_info->second.second.primitive_topology;
+	if (cmd_buf_info->pending_dyn_params || (cmd_buf_info->dyn_params.first.first != pipeline_info->second.second.first.first)) {
+		cmd_buf_info->cmd_list->IASetPrimitiveTopology(pipeline_info->second.second.first.first);
+		cmd_buf_info->dyn_params.first.first = pipeline_info->second.second.first.first;
 	}
 
-	if (cmd_buf_info->pending_dyn_params || (cmd_buf_info->dyn_params.blend_constant != pipeline_info->second.second.blend_constant)) {
-		cmd_buf_info->cmd_list->OMSetBlendFactor(pipeline_info->second.second.blend_constant.as_float4_buffer());
-		cmd_buf_info->dyn_params.blend_constant = pipeline_info->second.second.blend_constant;
+	if (cmd_buf_info->pending_dyn_params || (cmd_buf_info->dyn_params.first.second != pipeline_info->second.second.first.second)) {
+		cmd_buf_info->cmd_list->OMSetBlendFactor(pipeline_info->second.second.first.second.as_float4_buffer());
+		cmd_buf_info->dyn_params.first.second = pipeline_info->second.second.first.second;
 	}
 
-	if (cmd_buf_info->pending_dyn_params || (cmd_buf_info->dyn_params.stencil_reference != pipeline_info->second.second.stencil_reference)) {
-		cmd_buf_info->cmd_list->OMSetStencilRef(pipeline_info->second.second.stencil_reference);
-		cmd_buf_info->dyn_params.stencil_reference = pipeline_info->second.second.stencil_reference;
+	if (cmd_buf_info->pending_dyn_params || (cmd_buf_info->dyn_params.second.second != pipeline_info->second.second.second.second)) {
+		cmd_buf_info->cmd_list->OMSetStencilRef(pipeline_info->second.second.second.second);
+		cmd_buf_info->dyn_params.second.second = pipeline_info->second.second.second.second;
 	}
 
-	if (misc_features_support_depth_bounds_supported && (cmd_buf_info->pending_dyn_params || (cmd_buf_info->dyn_params.depth_bounds_min != pipeline_info->second.second.depth_bounds_min) || (cmd_buf_info->dyn_params.depth_bounds_max != pipeline_info->second.second.depth_bounds_max))) {
-		cmd_buf_info->cmd_list_1->OMSetDepthBounds(pipeline_info->second.second.depth_bounds_min, pipeline_info->second.second.depth_bounds_max);
-		cmd_buf_info->dyn_params.depth_bounds_min = pipeline_info->second.second.depth_bounds_min;
-		cmd_buf_info->dyn_params.depth_bounds_max = pipeline_info->second.second.depth_bounds_max;
+	if (misc_features_support_depth_bounds_supported && (cmd_buf_info->pending_dyn_params || (cmd_buf_info->dyn_params.second.first.first != pipeline_info->second.second.second.first.first) || (cmd_buf_info->dyn_params.second.first.second != pipeline_info->second.second.second.first.second))) {
+		cmd_buf_info->cmd_list_1->OMSetDepthBounds(pipeline_info->second.second.second.first.first, pipeline_info->second.second.second.first.second);
+		cmd_buf_info->dyn_params.second.first.first = pipeline_info->second.second.second.first.first;
+		cmd_buf_info->dyn_params.second.first.second = pipeline_info->second.second.second.first.second;
 	}
 
 	cmd_buf_info->pending_dyn_params = false;
@@ -4853,7 +4847,7 @@ void RenderingDeviceDriverD3D12::command_bind_render_uniform_sets(CommandBufferI
 		UniformSetInfo *uniform_set_info = (UniformSetInfo *)p_uniform_sets[i].id;
 		const ShaderInfo::UniformSet &uniform_set_shader_info = shader_info_in->sets[p_first_set_index + i];
 
-		for (const UniformSetInfo::DynamicBuffer &dynamic_buffer : uniform_set_info->dynamic_buffers) {
+		for (const USIDynamicBuffer &dynamic_buffer : uniform_set_info->second.first) {
 			uint32_t frame_index = p_dynamic_offsets & 0xF;
 			p_dynamic_offsets >>= 4;
 
@@ -4877,10 +4871,10 @@ void RenderingDeviceDriverD3D12::command_bind_render_uniform_sets(CommandBufferI
 		}
 
 		if (uniform_set_shader_info.resource_root_param_idx != UINT_MAX) {
-			cmd_buf_info->cmd_list->SetGraphicsRootDescriptorTable(uniform_set_shader_info.resource_root_param_idx, uniform_set_info->resource_descriptor_heap_alloc.gpu_handle);
+			cmd_buf_info->cmd_list->SetGraphicsRootDescriptorTable(uniform_set_shader_info.resource_root_param_idx, uniform_set_info->first.first.gpu_handle);
 		}
 		if (uniform_set_shader_info.sampler_root_param_idx != UINT_MAX) {
-			cmd_buf_info->cmd_list->SetGraphicsRootDescriptorTable(uniform_set_shader_info.sampler_root_param_idx, uniform_set_info->sampler_descriptor_heap_alloc->gpu_handle);
+			cmd_buf_info->cmd_list->SetGraphicsRootDescriptorTable(uniform_set_shader_info.sampler_root_param_idx, uniform_set_info->first.second->gpu_handle);
 		}
 	}
 }
@@ -5138,11 +5132,11 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 
 	const RenderPassInfo *pass_info = (const RenderPassInfo *)p_render_pass.id;
 	const VertexFormatInfo *render_vf_info = nullptr;
-	DynParams render_dyn_params;
+	DynParams render_dyn_params = { { {}, Color() }, { { 0.0f, 1.0f }, 0 } };
 
 	// Attachments.
 	{
-		const Subpass &subpass = pass_info->subpasses[p_render_subpass];
+		const Subpass &subpass = pass_info->first.second[p_render_subpass];
 
 		for (uint32_t i = 0; i < ARRAY_SIZE((&pipeline_desc.RTVFormats)->RTFormats); i++) {
 			(&pipeline_desc.RTVFormats)->RTFormats[i] = DXGI_FORMAT_UNKNOWN;
@@ -5151,7 +5145,7 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 		for (uint32_t i = 0; i < subpass.color_references.size(); i++) {
 			const AttachmentReference &ref = subpass.color_references[i];
 			if (ref.attachment != AttachmentReference::UNUSED) {
-				const Attachment &attachment = pass_info->attachments[ref.attachment];
+				const Attachment &attachment = pass_info->first.first[ref.attachment];
 				DEV_ASSERT((&pipeline_desc.RTVFormats)->RTFormats[i] == DXGI_FORMAT_UNKNOWN);
 				(&pipeline_desc.RTVFormats)->RTFormats[i] = RD_TO_D3D12_FORMAT[attachment.format].general_format;
 			}
@@ -5159,7 +5153,7 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 		(&pipeline_desc.RTVFormats)->NumRenderTargets = p_color_attachments.size();
 
 		if (subpass.depth_stencil_reference.attachment != AttachmentReference::UNUSED) {
-			const Attachment &attachment = pass_info->attachments[subpass.depth_stencil_reference.attachment];
+			const Attachment &attachment = pass_info->first.first[subpass.depth_stencil_reference.attachment];
 			pipeline_desc.DSVFormat = RD_TO_D3D12_FORMAT[attachment.format].dsv_format;
 		} else {
 			pipeline_desc.DSVFormat = DXGI_FORMAT_UNKNOWN;
@@ -5180,9 +5174,9 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 	if (p_render_primitive == RENDER_PRIMITIVE_TESSELATION_PATCH) {
 		// Is there any way to get the true point count limit?
 		ERR_FAIL_COND_V(p_rasterization_state.patch_control_points < 1 || p_rasterization_state.patch_control_points > 32, PipelineID());
-		render_dyn_params.primitive_topology = (D3D12_PRIMITIVE_TOPOLOGY)((int)D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST + p_rasterization_state.patch_control_points);
+		render_dyn_params.first.first = (D3D12_PRIMITIVE_TOPOLOGY)((int)D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST + p_rasterization_state.patch_control_points);
 	} else {
-		render_dyn_params.primitive_topology = RD_PRIMITIVE_TO_D3D12_TOPOLOGY[p_render_primitive];
+		render_dyn_params.first.first = RD_PRIMITIVE_TO_D3D12_TOPOLOGY[p_render_primitive];
 	}
 	if (p_render_primitive == RENDER_PRIMITIVE_TRIANGLE_STRIPS_WITH_RESTART_INDEX) {
 		// TODO: This is right for 16-bit indices; for 32-bit there's a different enum value to set, but we don't know at this point.
@@ -5219,7 +5213,7 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 	ERR_FAIL_COND_V(p_multisample_state.enable_sample_shading, PipelineID()); // How one enables this in D3D12?
 	if ((&pipeline_desc.RTVFormats)->NumRenderTargets || pipeline_desc.DSVFormat != DXGI_FORMAT_UNKNOWN) {
 		uint32_t sample_count = MIN(
-				pass_info->max_supported_sample_count,
+				pass_info->second.second,
 				TEXTURE_SAMPLES_COUNT[p_multisample_state.sample_count]);
 		(&pipeline_desc.SampleDesc)->Count = sample_count;
 	} else {
@@ -5270,15 +5264,15 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 		(&pipeline_desc.DepthStencilState)->BackFace.StencilFunc = RD_TO_D3D12_COMPARE_OP[p_depth_stencil_state.back_op.compare];
 
 		if (misc_features_support_depth_bounds_supported) {
-			render_dyn_params.depth_bounds_min = p_depth_stencil_state.enable_depth_range ? p_depth_stencil_state.depth_range_min : 0.0f;
-			render_dyn_params.depth_bounds_max = p_depth_stencil_state.enable_depth_range ? p_depth_stencil_state.depth_range_max : 1.0f;
+			render_dyn_params.second.first.first = p_depth_stencil_state.enable_depth_range ? p_depth_stencil_state.depth_range_min : 0.0f;
+			render_dyn_params.second.first.second = p_depth_stencil_state.enable_depth_range ? p_depth_stencil_state.depth_range_max : 1.0f;
 		} else {
 			if (p_depth_stencil_state.enable_depth_range) {
 				WARN_PRINT_ONCE("Depth bounds test is not supported by the GPU driver.");
 			}
 		}
 
-		render_dyn_params.stencil_reference = p_depth_stencil_state.front_op.reference;
+		render_dyn_params.second.second = p_depth_stencil_state.front_op.reference;
 	}
 
 	// Blend states.
@@ -5325,13 +5319,13 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 		(&pipeline_desc.BlendState)->IndependentBlendEnable = !all_attachments_same_blend;
 	}
 
-	render_dyn_params.blend_constant = p_blend_state.blend_constant;
+	render_dyn_params.first.second = p_blend_state.blend_constant;
 
 	// Multiview
 	// We are using render target slices for each view.
 	const D3D12_VIEW_INSTANCE_LOCATION viewInstanceLocations[D3D12_MAX_VIEW_INSTANCE_COUNT] = { { 0, 0 }, { 0, 1 }, { 0, 2 }, { 0, 3 } };
-	if (pass_info->view_count > 1) {
-		(&pipeline_desc.ViewInstancingDesc)->ViewInstanceCount = pass_info->view_count;
+	if (pass_info->second.first > 1) {
+		(&pipeline_desc.ViewInstancingDesc)->ViewInstanceCount = pass_info->second.first;
 		(&pipeline_desc.ViewInstancingDesc)->Flags = D3D12_VIEW_INSTANCING_FLAG_NONE;
 		(&pipeline_desc.ViewInstancingDesc)->pViewInstanceLocations = viewInstanceLocations;
 	}
@@ -5415,7 +5409,7 @@ void RenderingDeviceDriverD3D12::command_bind_compute_uniform_sets(CommandBuffer
 		UniformSetInfo *uniform_set_info = (UniformSetInfo *)p_uniform_sets[i].id;
 		const ShaderInfo::UniformSet &uniform_set_shader_info = shader_info_in->sets[p_first_set_index + i];
 
-		for (const UniformSetInfo::DynamicBuffer &dynamic_buffer : uniform_set_info->dynamic_buffers) {
+		for (const USIDynamicBuffer &dynamic_buffer : uniform_set_info->second.first) {
 			uint32_t frame_index = p_dynamic_offsets & 0xF;
 			p_dynamic_offsets >>= 4;
 
@@ -5439,10 +5433,10 @@ void RenderingDeviceDriverD3D12::command_bind_compute_uniform_sets(CommandBuffer
 		}
 
 		if (uniform_set_shader_info.resource_root_param_idx != UINT_MAX) {
-			cmd_buf_info->cmd_list->SetComputeRootDescriptorTable(uniform_set_shader_info.resource_root_param_idx, uniform_set_info->resource_descriptor_heap_alloc.gpu_handle);
+			cmd_buf_info->cmd_list->SetComputeRootDescriptorTable(uniform_set_shader_info.resource_root_param_idx, uniform_set_info->first.first.gpu_handle);
 		}
 		if (uniform_set_shader_info.sampler_root_param_idx != UINT_MAX) {
-			cmd_buf_info->cmd_list->SetComputeRootDescriptorTable(uniform_set_shader_info.sampler_root_param_idx, uniform_set_info->sampler_descriptor_heap_alloc->gpu_handle);
+			cmd_buf_info->cmd_list->SetComputeRootDescriptorTable(uniform_set_shader_info.sampler_root_param_idx, uniform_set_info->first.second->gpu_handle);
 		}
 	}
 }
@@ -6057,17 +6051,17 @@ Error RenderingDeviceDriverD3D12::_check_capabilities() {
 	feature_level = feat_level_major * 10 + feat_level_minor;
 
 	// Fill device capabilities.
-	device_capabilities.device_family = DEVICE_DIRECTX;
-	device_capabilities.version_major = feature_level / 10;
-	device_capabilities.version_minor = feature_level % 10;
+	device_capabilities.first = DEVICE_DIRECTX;
+	device_capabilities.second.first = feature_level / 10;
+	device_capabilities.second.second = feature_level % 10;
 
 	// Assume not supported until proven otherwise.
-	multiview_capabilities.is_supported = false;
-	multiview_capabilities.geometry_shader_is_supported = false;
-	multiview_capabilities.tessellation_shader_is_supported = false;
-	multiview_capabilities.max_view_count = 0;
-	multiview_capabilities.max_instance_count = 0;
-	multiview_capabilities.is_supported = false;
+	multiview_capabilities.first.first = false;
+	multiview_capabilities.first.second.first = false;
+	multiview_capabilities.first.second.second = false;
+	multiview_capabilities.second.first = 0;
+	multiview_capabilities.second.second = 0;
+	multiview_capabilities.first.first = false;
 	subgroup_size = 0;
 	subgroup_wave_ops_supported = false;
 	shader_capabilities_shader_model = (D3D_SHADER_MODEL)0;
@@ -6134,11 +6128,11 @@ Error RenderingDeviceDriverD3D12::_check_capabilities() {
 		// https://docs.microsoft.com/en-us/windows/win32/api/d3d12/ne-d3d12-d3d12_view_instancing_tier
 		// https://microsoft.github.io/DirectX-Specs/d3d/ViewInstancing.html#sv_viewid
 		if (options3.ViewInstancingTier >= D3D12_VIEW_INSTANCING_TIER_1) {
-			multiview_capabilities.is_supported = true;
-			multiview_capabilities.geometry_shader_is_supported = options3.ViewInstancingTier >= D3D12_VIEW_INSTANCING_TIER_3;
-			multiview_capabilities.tessellation_shader_is_supported = options3.ViewInstancingTier >= D3D12_VIEW_INSTANCING_TIER_3;
-			multiview_capabilities.max_view_count = D3D12_MAX_VIEW_INSTANCE_COUNT;
-			multiview_capabilities.max_instance_count = UINT32_MAX;
+			multiview_capabilities.first.first = true;
+			multiview_capabilities.first.second.first = options3.ViewInstancingTier >= D3D12_VIEW_INSTANCING_TIER_3;
+			multiview_capabilities.first.second.second = options3.ViewInstancingTier >= D3D12_VIEW_INSTANCING_TIER_3;
+			multiview_capabilities.second.first = D3D12_MAX_VIEW_INSTANCE_COUNT;
+			multiview_capabilities.second.second = UINT32_MAX;
 		}
 	}
 
@@ -6190,10 +6184,10 @@ Error RenderingDeviceDriverD3D12::_check_capabilities() {
 		print_verbose("- D3D12 Variable Rate Shading not supported");
 	}
 
-	if (multiview_capabilities.is_supported) {
+	if (multiview_capabilities.first.first) {
 		print_verbose("- D3D12 multiview supported:");
-		print_verbose("  max view count: " + itos(multiview_capabilities.max_view_count));
-		//print_verbose("  max instances: " + itos(multiview_capabilities.max_instance_count)); // Hardcoded; not very useful at the moment.
+		print_verbose("  max view count: " + itos(multiview_capabilities.second.first));
+		//print_verbose("  max instances: " + itos(multiview_capabilities.second.second)); // Hardcoded; not very useful at the moment.
 	} else {
 		print_verbose("- D3D12 multiview not supported");
 	}
@@ -7037,7 +7031,7 @@ static D3D12_SHADER_VISIBILITY stages_to_d3d12_visibility(uint32_t p_stages_mask
 uint32_t RenderingDXIL::patch_specialization_constant(
 		RenderingDeviceCommons::PipelineSpecializationConstantType p_type,
 		const void *p_value,
-		const uint64_t (&p_stages_bit_offsets)[D3D12_BITCODE_OFFSETS_NUM_STAGES],
+		const uint64_t *p_stages_bit_offsets,
 		HashMap<RenderingDeviceCommons::ShaderStage, Vector<uint8_t>> &r_stages_bytecodes,
 		bool p_is_first_patch) {
 	int64_t patch_val = 0;

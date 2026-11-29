@@ -947,7 +947,7 @@ Thread::ID Thread::start(Thread::Callback p_callback, void *p_user, const Settin
 	pthread_attr_t attr;
 	pthread_attr_init(&attr);
 
-	switch (p_settings.priority) {
+	switch (p_settings) {
 		case PRIORITY_LOW:
 			pthread_attr_set_qos_class_np(&attr, QOS_CLASS_UTILITY, 0);
 			break;

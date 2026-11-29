@@ -958,16 +958,7 @@ class Image;
 class WaylandThread
 {
 public:
-	struct ColorProfile
-	{
-		uint32_t named_primary = WP_COLOR_MANAGER_V1_PRIMARIES_SRGB;
-		uint32_t named_transfer_function = WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22;
-
-		// The luminances the compositor recommends.
-		float target_min_luminance = 0;
-		float target_max_luminance = 0;
-		float reference_luminance = 0;
-	};
+	using ColorProfile = Pair<Pair<uint32_t, uint32_t>, Pair<float, Pair<float, float>>>;
 
 	// Unified message exchanged between engine and Wayland threads.
 	class Message final : public RefCounted
@@ -995,7 +986,7 @@ public:
 		String text;
 		Vector2i selection;
 		WaylandThread* wayland_thread = nullptr;
-		ColorProfile color_profile;
+		ColorProfile color_profile = {{WP_COLOR_MANAGER_V1_PRIMARIES_SRGB, WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22}, {0.0f, {0.0f, 0.0f}}};
 
 		explicit Message(Type p_type = TYPE_NONE) : type(p_type) {}
 	};
@@ -1431,15 +1422,7 @@ public:
 		Point2i hotspot;
 	};
 
-	struct ColorManagementState
-	{
-		// Compositor features.
-		uint32_t supported_render_intents = 0;
-		uint32_t supported_render_feature = 0;
-		uint32_t supported_transfer_function = 0;
-		uint32_t supported_primaries = 0;
-		bool supports_hdr = false;
-	};
+	using ColorManagementState = Pair<Pair<Pair<uint32_t, uint32_t>, Pair<uint32_t, uint32_t>>, bool>;
 
 	struct EmbeddingCompositorState
 	{
@@ -2448,7 +2431,7 @@ class DisplayServerWayland : public DisplayServerDriver
 		DisplayServerEnums::WindowMode mode = DisplayServerEnums::WINDOW_MODE_WINDOWED;
 
 		bool hdr_requested = false;
-		WaylandThread::ColorProfile color_profile;
+		WaylandThread::ColorProfile color_profile = {{WP_COLOR_MANAGER_V1_PRIMARIES_SRGB, WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22}, {0.0f, {0.0f, 0.0f}}};
 
 		String title;
 	};
@@ -4244,8 +4227,8 @@ void DisplayServerWayland::_window_update_hdr_state(WindowData& p_window)
 #if defined(RD_ENABLED)
 	if (rendering_context) {
 		DisplayServerEnums::WindowID window_id = p_window.id;
-		bool hdr_preferred = p_window.color_profile.target_max_luminance >
-							 p_window.color_profile.reference_luminance;
+		bool hdr_preferred = p_window.color_profile.second.second.first >
+							 p_window.color_profile.second.second.second;
 		bool hdr_desired = wayland_thread.supports_hdr() && hdr_preferred && p_window.hdr_requested;
 
 		if (rendering_context->window_get_hdr_output_enabled(window_id) != hdr_desired) {
@@ -4256,19 +4239,19 @@ void DisplayServerWayland::_window_update_hdr_state(WindowData& p_window)
 
 		if (hdr_desired) {
 			rendering_context->window_set_hdr_output_max_luminance(
-				window_id, p_window.color_profile.target_max_luminance);
+				window_id, p_window.color_profile.second.second.first);
 			rendering_context->window_set_hdr_output_reference_luminance(
-				window_id, p_window.color_profile.reference_luminance);
+				window_id, p_window.color_profile.second.second.second);
 			rendering_context->window_set_hdr_output_linear_luminance_scale(
-				window_id, p_window.color_profile.target_max_luminance);
+				window_id, p_window.color_profile.second.second.first);
 
-			p_window.color_profile.named_primary = WP_COLOR_MANAGER_V1_PRIMARIES_SRGB;
-			p_window.color_profile.named_transfer_function =
+			p_window.color_profile.first.first = WP_COLOR_MANAGER_V1_PRIMARIES_SRGB;
+			p_window.color_profile.first.second =
 				WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_EXT_LINEAR;
 		}
 		else {
-			p_window.color_profile.named_primary = WP_COLOR_MANAGER_V1_PRIMARIES_SRGB;
-			p_window.color_profile.named_transfer_function =
+			p_window.color_profile.first.first = WP_COLOR_MANAGER_V1_PRIMARIES_SRGB;
+			p_window.color_profile.first.second =
 				WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22;
 		}
 
@@ -8659,7 +8642,7 @@ void WaylandThread::_wp_color_manager_on_supported_intent(
 	ColorManagementState* cms = (ColorManagementState*)data;
 	ERR_FAIL_NULL(cms);
 
-	cms->supported_render_intents |= 1 << render_intent;
+	cms->first.first.first |= 1 << render_intent;
 }
 
 void WaylandThread::_wp_color_manager_on_supported_feature(
@@ -8668,7 +8651,7 @@ void WaylandThread::_wp_color_manager_on_supported_feature(
 	ColorManagementState* cms = (ColorManagementState*)data;
 	ERR_FAIL_NULL(cms);
 
-	cms->supported_render_feature |= 1 << feature;
+	cms->first.first.second |= 1 << feature;
 }
 
 void WaylandThread::_wp_color_manager_on_supported_tf_named(
@@ -8677,7 +8660,7 @@ void WaylandThread::_wp_color_manager_on_supported_tf_named(
 	ColorManagementState* cms = (ColorManagementState*)data;
 	ERR_FAIL_NULL(cms);
 
-	cms->supported_transfer_function |= 1 << tf;
+	cms->first.second.first |= 1 << tf;
 }
 
 void WaylandThread::_wp_color_manager_on_supported_primaries_named(
@@ -8686,7 +8669,7 @@ void WaylandThread::_wp_color_manager_on_supported_primaries_named(
 	ColorManagementState* cms = (ColorManagementState*)data;
 	ERR_FAIL_NULL(cms);
 
-	cms->supported_primaries |= 1 << primaries;
+	cms->first.second.second |= 1 << primaries;
 }
 
 void WaylandThread::_wp_color_manager_on_done(
@@ -8696,14 +8679,14 @@ void WaylandThread::_wp_color_manager_on_done(
 	ERR_FAIL_NULL(cms);
 
 	// We require parametric profiles until we can support reading ICC files.
-	if ((cms->supported_render_feature & (1 << WP_COLOR_MANAGER_V1_FEATURE_PARAMETRIC)) == 0) {
+	if ((cms->first.first.second & (1 << WP_COLOR_MANAGER_V1_FEATURE_PARAMETRIC)) == 0) {
 		return;
 	}
 
 	// We require the compositor to support extended linear sRGB.
 	// sRGB primaries support is assumed.
-	cms->supports_hdr =
-		cms->supported_transfer_function & (1 << WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_EXT_LINEAR);
+	cms->second =
+		cms->first.second.first & (1 << WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_EXT_LINEAR);
 }
 
 void WaylandThread::_wp_color_management_surface_feedback_on_preferred_changed(void* data,
@@ -8791,7 +8774,7 @@ void WaylandThread::_wp_image_description_info_on_primaries_named(void* data,
 	Message* msg = (Message*)data;
 	ERR_FAIL_NULL(msg);
 
-	msg->color_profile.named_primary = primaries;
+	msg->color_profile.first.first = primaries;
 }
 
 void WaylandThread::_wp_image_description_info_on_tf_power(
@@ -8805,7 +8788,7 @@ void WaylandThread::_wp_image_description_info_on_tf_named(
 	Message* msg = (Message*)data;
 	ERR_FAIL_NULL(msg);
 
-	msg->color_profile.named_transfer_function = tf;
+	msg->color_profile.first.second = tf;
 }
 
 void WaylandThread::_wp_image_description_info_on_luminances(void* data,
@@ -8815,7 +8798,7 @@ void WaylandThread::_wp_image_description_info_on_luminances(void* data,
 	Message* msg = (Message*)data;
 	ERR_FAIL_NULL(msg);
 
-	msg->color_profile.reference_luminance = reference_lum;
+	msg->color_profile.second.second.second = reference_lum;
 }
 
 void WaylandThread::_wp_image_description_info_on_target_primaries(void* data,
@@ -8832,8 +8815,8 @@ void WaylandThread::_wp_image_description_info_on_target_luminance(void* data,
 	ERR_FAIL_NULL(msg);
 
 	// The uint32 is multiplied by 10000 for precision.
-	msg->color_profile.target_min_luminance = static_cast<float>(min_lum) / 10000;
-	msg->color_profile.target_max_luminance = max_lum;
+	msg->color_profile.second.first = static_cast<float>(min_lum) / 10000;
+	msg->color_profile.second.second.first = max_lum;
 }
 
 void WaylandThread::_wp_image_description_info_on_target_max_cll(
@@ -11059,7 +11042,7 @@ void WaylandThread::window_set_color_profile(
 		return;
 	}
 
-	if (p_profile.named_transfer_function == WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22) {
+	if (p_profile.first.second == WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_GAMMA22) {
 		// This is largely a problem with some HDR monitors applying "glare compensation" or not.
 		// For monitors which do not apply glare compensation, it is correct to report gamma22 like
 		// we would on SDR. But there also exist monitors which apply glare compensation, on these
@@ -11074,13 +11057,13 @@ void WaylandThread::window_set_color_profile(
 
 	struct wp_image_description_creator_params_v1* builder =
 		wp_color_manager_v1_create_parametric_creator(registry.wp_color_manager);
-	wp_image_description_creator_params_v1_set_primaries_named(builder, p_profile.named_primary);
-	wp_image_description_creator_params_v1_set_tf_named(builder, p_profile.named_transfer_function);
+	wp_image_description_creator_params_v1_set_primaries_named(builder, p_profile.first.first);
+	wp_image_description_creator_params_v1_set_tf_named(builder, p_profile.first.second);
 
-	if ((cms->supported_render_feature & WP_COLOR_MANAGER_V1_FEATURE_SET_LUMINANCES) > 0) {
-		uint32_t min_luminance = static_cast<uint32_t>(p_profile.target_min_luminance * 10000);
+	if ((cms->first.first.second & WP_COLOR_MANAGER_V1_FEATURE_SET_LUMINANCES) > 0) {
+		uint32_t min_luminance = static_cast<uint32_t>(p_profile.second.first * 10000);
 		wp_image_description_creator_params_v1_set_luminances(
-			builder, min_luminance, p_profile.target_max_luminance, p_profile.reference_luminance);
+			builder, min_luminance, p_profile.second.second.first, p_profile.second.second.second);
 	}
 
 	struct wp_image_description_v1* image_desc =
@@ -11906,7 +11889,7 @@ bool WaylandThread::supports_hdr() const
 		return false;
 	}
 
-	return color_state->supports_hdr;
+	return color_state->second;
 }
 
 void WaylandThread::commit_surfaces()
@@ -19378,15 +19361,6 @@ class DisplayServerX11 : public DisplayServerDriver
 	bool xshaped_ext_ok = true;
 	bool xwayland = false;
 	bool kde5_embed_workaround = false; // Workaround embedded game visibility on KDE 5 (GH-102043).
-
-	struct Property
-	{
-		unsigned char* data;
-		int format, nitems;
-		Atom type;
-	};
-
-	static Property _read_property(Display* p_display, Window p_window, Atom p_property);
 
 	void _update_real_mouse_position(const WindowData& wd);
 	bool _window_maximize_check(
@@ -27775,36 +27749,6 @@ Key DisplayServerX11::keyboard_get_label_from_physical(Key p_keycode) const
 		return p_keycode;
 	}
 	return (Key)(key | modifiers);
-}
-
-DisplayServerX11::Property DisplayServerX11::_read_property(
-	Display* p_display, Window p_window, Atom p_property)
-{
-	Atom actual_type = None;
-	int actual_format = 0;
-	unsigned long nitems = 0;
-	unsigned long bytes_after = 0;
-	unsigned char* ret = nullptr;
-
-	// Keep trying to read the property until there are no bytes unread.
-	if (p_property != None) {
-		int read_bytes = 1024;
-		do {
-			if (ret != nullptr) {
-				XFree(ret);
-			}
-
-			XGetWindowProperty(p_display, p_window, p_property, 0, read_bytes, False,
-				AnyPropertyType, &actual_type, &actual_format, &nitems, &bytes_after, &ret);
-
-			read_bytes *= 2;
-
-		} while (bytes_after != 0);
-	}
-
-	Property p = {ret, actual_format, (int)nitems, actual_type};
-
-	return p;
 }
 
 static Atom pick_target_from_list(Display* p_display, const Atom* p_list, int p_count)

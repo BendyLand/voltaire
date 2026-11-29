@@ -328,12 +328,7 @@ class RemoteFilesystemClient
 protected:
 	String _get_cache_path() { return cache_path; }
 
-	struct FileCache
-	{
-		String path;					   // Local path (as in "folder/to/file.png")
-		uint64_t server_modified_time = 0; // MD5 checksum.
-		uint64_t modified_time = 0;
-	};
+	using FileCache = Pair<String, Pair<uint64_t, uint64_t>>;
 
 	virtual bool _is_configured() { return !cache_path.is_empty(); }
 
@@ -2358,12 +2353,7 @@ namespace InputMap
 	// Keep bigger deadzone for toggle actions (default `ui_*` actions, axis `pressed`) (GH-103360).
 	inline constexpr float DEFAULT_TOGGLE_DEADZONE = 0.5f;
 
-	struct Action
-	{
-		int id = 0;
-		float deadzone = DEFAULT_DEADZONE;
-		List<InputEvent> inputs;
-	};
+	using Action = Pair<Pair<int, float>, List<InputEvent>>;
 
 	struct Data
 	{

@@ -36,11 +36,8 @@
 // --- Inlined from platform/windows/lang_table.h ---
 #include <windef.h>
 
-struct _WinLocale {
-	const char *locale;
-	int main_lang;
-	int sublang;
-};
+#include <tuple>
+using _WinLocale = std::tuple<const char *, int, int>;
 
 static const _WinLocale _win_locales[] = {
 	{ "ar", LANG_ARABIC, SUBLANG_NEUTRAL },
@@ -2420,13 +2417,13 @@ String OS_Windows::get_locale() const {
 	int lang = PRIMARYLANGID(langid);
 	int sublang = SUBLANGID(langid);
 
-	while (wl->locale) {
-		if (wl->main_lang == lang && wl->sublang == SUBLANG_NEUTRAL) {
-			neutral = wl->locale;
+	while (std::get<0>(*wl)) {
+		if (std::get<1>(*wl) == lang && std::get<2>(*wl) == SUBLANG_NEUTRAL) {
+			neutral = std::get<0>(*wl);
 		}
 
-		if (lang == wl->main_lang && sublang == wl->sublang) {
-			return String(wl->locale).replace_char('-', '_');
+		if (lang == std::get<1>(*wl) && sublang == std::get<2>(*wl)) {
+			return String(std::get<0>(*wl)).replace_char('-', '_');
 		}
 
 		wl++;
@@ -6919,7 +6916,7 @@ DisplayServerWindows::ScreenHdrData DisplayServerWindows::_get_screen_hdr_data(D
 	ScreenHdrData data;
 	const WindowData &wd = windows[p_window];
 	if (WinRTUtils::window_has_display_info(wd.wrt_wd)) {
-		WinRTUtils::window_get_advanced_color_info(wd.wrt_wd, data.hdr_supported, data.min_luminance, data.max_luminance, data.max_average_luminance, data.sdr_white_level);
+		WinRTUtils::window_get_advanced_color_info(wd.wrt_wd, data.first, data.second.first.first, data.second.first.second, data.second.second.first, data.second.second.second);
 	} else {
 		int screen = window_get_current_screen(p_window);
 		HMONITOR monitor = _get_hmonitor_of_screen(screen);
@@ -6935,10 +6932,10 @@ DisplayServerWindows::ScreenHdrData DisplayServerWindows::_get_screen_hdr_data(D
 
 			DXGI_OUTPUT_DESC1 desc;
 			if (_get_monitor_desc(monitor, dxgi_factory, desc)) {
-				data.hdr_supported = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
-				data.min_luminance = desc.MinLuminance;
-				data.max_luminance = desc.MaxLuminance;
-				data.max_average_luminance = desc.MaxFullFrameLuminance;
+				data.first = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+				data.second.first.first = desc.MinLuminance;
+				data.second.first.second = desc.MaxLuminance;
+				data.second.second.first = desc.MaxFullFrameLuminance;
 			}
 		}
 #endif // D3D12_ENABLED
@@ -6954,7 +6951,7 @@ DisplayServerWindows::ScreenHdrData DisplayServerWindows::_get_screen_hdr_data(D
 				modes.resize(mode_count);
 
 				if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, paths.ptr(), &mode_count, modes.ptr(), nullptr) == ERROR_SUCCESS) {
-					data.sdr_white_level = _get_sdr_white_level_for_hmonitor(monitor, paths);
+					data.second.second.second = _get_sdr_white_level_for_hmonitor(monitor, paths);
 				}
 			}
 		}
@@ -6977,7 +6974,7 @@ void DisplayServerWindows::_update_hdr_output_for_window(DisplayServerEnums::Win
 #ifdef RD_ENABLED
 	if (rendering_context) {
 		bool current_hdr_enabled = rendering_context->window_get_hdr_output_enabled(p_window);
-		bool desired_hdr_enabled = p_window_data.hdr_output_requested && p_screen_data.hdr_supported;
+		bool desired_hdr_enabled = p_window_data.hdr_output_requested && p_screen_data.first;
 		bool hdr_state_changed = false;
 
 		if (current_hdr_enabled != desired_hdr_enabled) {
@@ -6988,10 +6985,10 @@ void DisplayServerWindows::_update_hdr_output_for_window(DisplayServerEnums::Win
 
 		// If auto reference luminance is enabled, update it based on the current SDR white level.
 		if (p_window_data.hdr_output_reference_luminance < 0.0f) {
-			if (p_screen_data.sdr_white_level > 0.0f) {
+			if (p_screen_data.second.second.second > 0.0f) {
 				float current_ref_luminance = rendering_context->window_get_hdr_output_reference_luminance(p_window);
-				if (!Math::is_equal_approx(current_ref_luminance, p_screen_data.sdr_white_level)) {
-					rendering_context->window_set_hdr_output_reference_luminance(p_window, p_screen_data.sdr_white_level);
+				if (!Math::is_equal_approx(current_ref_luminance, p_screen_data.second.second.second)) {
+					rendering_context->window_set_hdr_output_reference_luminance(p_window, p_screen_data.second.second.second);
 					hdr_state_changed = true;
 				}
 			}
@@ -7000,10 +6997,10 @@ void DisplayServerWindows::_update_hdr_output_for_window(DisplayServerEnums::Win
 
 		// If auto max luminance is enabled, update it based on the screen's max luminance.
 		if (p_window_data.hdr_output_max_luminance < 0.0f) {
-			if (p_screen_data.max_luminance > 0.0f) {
+			if (p_screen_data.second.first.second > 0.0f) {
 				float current_max_luminance = rendering_context->window_get_hdr_output_max_luminance(p_window);
-				if (!Math::is_equal_approx(current_max_luminance, p_screen_data.max_luminance)) {
-					rendering_context->window_set_hdr_output_max_luminance(p_window, p_screen_data.max_luminance);
+				if (!Math::is_equal_approx(current_max_luminance, p_screen_data.second.first.second)) {
+					rendering_context->window_set_hdr_output_max_luminance(p_window, p_screen_data.second.first.second);
 					hdr_state_changed = true;
 				}
 			}
@@ -8269,7 +8266,7 @@ bool DisplayServerWindows::window_is_hdr_output_supported(DisplayServerEnums::Wi
 
 	// The window supports HDR if the screen it is on supports HDR.
 	DisplayServerWindows::ScreenHdrData data = _get_screen_hdr_data(p_window, false);
-	return data.hdr_supported;
+	return data.first;
 }
 
 void DisplayServerWindows::window_request_hdr_output(const bool p_enable, DisplayServerEnums::WindowID p_window) {
@@ -9125,18 +9122,18 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 						ERR_BREAK(key_event_pos >= KEY_EVENT_BUFFER_SIZE);
 
 						KeyEvent ke;
-						ke.shift = false;
-						ke.altgr = mods.has_flag(WinKeyModifierMask::ALT_GR);
-						ke.alt = mods.has_flag(WinKeyModifierMask::ALT);
-						ke.control = mods.has_flag(WinKeyModifierMask::CTRL);
-						ke.meta = mods.has_flag(WinKeyModifierMask::META);
-						ke.uMsg = WM_KEYUP;
-						ke.window_id = window_id;
+						ke.first.second.second.first = false;
+						ke.first.second.second.second.second.second = mods.has_flag(WinKeyModifierMask::ALT_GR);
+						ke.first.second.first = mods.has_flag(WinKeyModifierMask::ALT);
+						ke.first.second.second.second.first = mods.has_flag(WinKeyModifierMask::CTRL);
+						ke.first.second.second.second.second.first = mods.has_flag(WinKeyModifierMask::META);
+						ke.second.first = WM_KEYUP;
+						ke.first.first = window_id;
 
-						ke.wParam = VK_SHIFT;
+						ke.second.second.first = VK_SHIFT;
 						// data.keyboard.MakeCode -> 0x2A - left shift, 0x36 - right shift.
 						// Bit 30 -> key was previously down, bit 31 -> key is being released.
-						ke.lParam = raw->data.keyboard.MakeCode << 16 | 1 << 30 | 1 << 31;
+						ke.second.second.second = raw->data.keyboard.MakeCode << 16 | 1 << 30 | 1 << 31;
 						key_event_buffer[key_event_pos++] = ke;
 					}
 				}
@@ -10110,23 +10107,23 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 			const uint32_t &mods = _get_mods();
 
 			KeyEvent ke;
-			ke.shift = mods.has_flag(WinKeyModifierMask::SHIFT);
-			ke.alt = mods.has_flag(WinKeyModifierMask::ALT);
-			ke.altgr = mods.has_flag(WinKeyModifierMask::ALT_GR);
-			ke.control = mods.has_flag(WinKeyModifierMask::CTRL);
-			ke.meta = mods.has_flag(WinKeyModifierMask::META);
-			ke.uMsg = uMsg;
-			ke.window_id = window_id;
+			ke.first.second.second.first = mods.has_flag(WinKeyModifierMask::SHIFT);
+			ke.first.second.first = mods.has_flag(WinKeyModifierMask::ALT);
+			ke.first.second.second.second.second.second = mods.has_flag(WinKeyModifierMask::ALT_GR);
+			ke.first.second.second.second.first = mods.has_flag(WinKeyModifierMask::CTRL);
+			ke.first.second.second.second.second.first = mods.has_flag(WinKeyModifierMask::META);
+			ke.second.first = uMsg;
+			ke.first.first = window_id;
 
-			if (ke.uMsg == WM_SYSKEYDOWN) {
-				ke.uMsg = WM_KEYDOWN;
+			if (ke.second.first == WM_SYSKEYDOWN) {
+				ke.second.first = WM_KEYDOWN;
 			}
-			if (ke.uMsg == WM_SYSKEYUP) {
-				ke.uMsg = WM_KEYUP;
+			if (ke.second.first == WM_SYSKEYUP) {
+				ke.second.first = WM_KEYUP;
 			}
 
-			ke.wParam = wParam;
-			ke.lParam = lParam;
+			ke.second.second.first = wParam;
+			ke.second.second.second = lParam;
 			key_event_buffer[key_event_pos++] = ke;
 
 		} break;
@@ -10280,12 +10277,12 @@ void DisplayServerWindows::_process_activate_event(DisplayServerEnums::WindowID 
 void DisplayServerWindows::_process_key_events() {
 	for (int i = 0; i < key_event_pos; i++) {
 		KeyEvent &ke = key_event_buffer[i];
-		switch (ke.uMsg) {
+		switch (ke.second.first) {
 			case WM_CHAR: {
 				// Extended keys should only be processed as WM_KEYDOWN message.
-				if (!KeyMappingWindows::is_extended_key(ke.wParam) && ((i == 0 && ke.uMsg == WM_CHAR) || (i > 0 && key_event_buffer[i - 1].uMsg == WM_CHAR))) {
+				if (!KeyMappingWindows::is_extended_key(ke.second.second.first) && ((i == 0 && ke.second.first == WM_CHAR) || (i > 0 && key_event_buffer[i - 1].second.first == WM_CHAR))) {
 					static char32_t prev_wc = 0;
-					char32_t unicode = ke.wParam;
+					char32_t unicode = ke.second.second.first;
 					if ((unicode & 0xfffffc00) == 0xd800) {
 						if (prev_wc != 0) {
 							ERR_PRINT("invalid utf16 surrogate input");
@@ -10305,17 +10302,17 @@ void DisplayServerWindows::_process_key_events() {
 					Ref<InputEventKey> k;
 					k.instantiate();
 
-					UINT vk = MapVirtualKey((ke.lParam >> 16) & 0xFF, MAPVK_VSC_TO_VK);
+					UINT vk = MapVirtualKey((ke.second.second.second >> 16) & 0xFF, MAPVK_VSC_TO_VK);
 					bool is_oem = (vk >= 0xB8) && (vk <= 0xE6);
 					Key keycode = KeyMappingWindows::get_keysym(vk);
 					Key key_label = keycode;
-					Key physical_keycode = KeyMappingWindows::get_scansym((ke.lParam >> 16) & 0xFF, ke.lParam & (1 << 24));
+					Key physical_keycode = KeyMappingWindows::get_scansym((ke.second.second.second >> 16) & 0xFF, ke.second.second.second & (1 << 24));
 
 					static BYTE keyboard_state[256];
 					memset(keyboard_state, 0, 256);
 					wchar_t chars[256] = {};
-					UINT extended_code = MapVirtualKey((ke.lParam >> 16) & 0xFF, MAPVK_VSC_TO_VK_EX);
-					if (!(ke.lParam & (1 << 24)) && ToUnicodeEx(extended_code, (ke.lParam >> 16) & 0xFF, keyboard_state, chars, 255, 4, GetKeyboardLayout(0)) > 0) {
+					UINT extended_code = MapVirtualKey((ke.second.second.second >> 16) & 0xFF, MAPVK_VSC_TO_VK_EX);
+					if (!(ke.second.second.second & (1 << 24)) && ToUnicodeEx(extended_code, (ke.second.second.second >> 16) & 0xFF, keyboard_state, chars, 255, 4, GetKeyboardLayout(0)) > 0) {
 						String keysym = String::utf16((char16_t *)chars, 255);
 						if (!keysym.is_empty()) {
 							char32_t unicode_value = keysym[0];
@@ -10327,25 +10324,25 @@ void DisplayServerWindows::_process_key_events() {
 						}
 					}
 
-					k->set_window_id(ke.window_id);
+					k->set_window_id(ke.first.first);
 					if (keycode != Key::SHIFT) {
-						k->set_shift_pressed(ke.shift);
+						k->set_shift_pressed(ke.first.second.second.first);
 					}
 					if (keycode != Key::ALT) {
-						k->set_alt_pressed(ke.alt);
+						k->set_alt_pressed(ke.first.second.first);
 					}
 					if (keycode != Key::CTRL) {
-						k->set_ctrl_pressed(ke.control);
+						k->set_ctrl_pressed(ke.first.second.second.second.first);
 					}
 					if (keycode != Key::META) {
-						k->set_meta_pressed(ke.meta);
+						k->set_meta_pressed(ke.first.second.second.second.second.first);
 					}
 					k->set_pressed(true);
 					k->set_keycode(keycode);
 					k->set_physical_keycode(physical_keycode);
 					k->set_key_label(key_label);
 					k->set_unicode(fix_unicode(unicode));
-					if (k->get_unicode() && ke.altgr && windows[ke.window_id].ime_active) {
+					if (k->get_unicode() && ke.first.second.second.second.second.second && windows[ke.first.first].ime_active) {
 						k->set_alt_pressed(false);
 						k->set_ctrl_pressed(false);
 					}
@@ -10360,24 +10357,24 @@ void DisplayServerWindows::_process_key_events() {
 				Ref<InputEventKey> k;
 				k.instantiate();
 
-				k->set_window_id(ke.window_id);
-				k->set_pressed(ke.uMsg == WM_KEYDOWN);
+				k->set_window_id(ke.first.first);
+				k->set_pressed(ke.second.first == WM_KEYDOWN);
 
-				bool is_oem = (ke.wParam >= 0xB8) && (ke.wParam <= 0xE6);
-				Key keycode = KeyMappingWindows::get_keysym(ke.wParam);
-				if ((ke.lParam & (1 << 24)) && (ke.wParam == VK_RETURN)) {
+				bool is_oem = (ke.second.second.first >= 0xB8) && (ke.second.second.first <= 0xE6);
+				Key keycode = KeyMappingWindows::get_keysym(ke.second.second.first);
+				if ((ke.second.second.second & (1 << 24)) && (ke.second.second.first == VK_RETURN)) {
 					// Special case for Numpad Enter key.
 					keycode = Key::KP_ENTER;
 				}
 				Key key_label = keycode;
-				Key physical_keycode = KeyMappingWindows::get_scansym((ke.lParam >> 16) & 0xFF, ke.lParam & (1 << 24));
-				KeyLocation location = KeyMappingWindows::get_location((ke.lParam >> 16) & 0xFF, ke.lParam & (1 << 24));
+				Key physical_keycode = KeyMappingWindows::get_scansym((ke.second.second.second >> 16) & 0xFF, ke.second.second.second & (1 << 24));
+				KeyLocation location = KeyMappingWindows::get_location((ke.second.second.second >> 16) & 0xFF, ke.second.second.second & (1 << 24));
 
 				static BYTE keyboard_state[256];
 				memset(keyboard_state, 0, 256);
 				wchar_t chars[256] = {};
-				UINT extended_code = MapVirtualKey((ke.lParam >> 16) & 0xFF, MAPVK_VSC_TO_VK_EX);
-				if (!(ke.lParam & (1 << 24)) && ToUnicodeEx(extended_code, (ke.lParam >> 16) & 0xFF, keyboard_state, chars, 255, 4, GetKeyboardLayout(0)) > 0) {
+				UINT extended_code = MapVirtualKey((ke.second.second.second >> 16) & 0xFF, MAPVK_VSC_TO_VK_EX);
+				if (!(ke.second.second.second & (1 << 24)) && ToUnicodeEx(extended_code, (ke.second.second.second >> 16) & 0xFF, keyboard_state, chars, 255, 4, GetKeyboardLayout(0)) > 0) {
 					String keysym = String::utf16((char16_t *)chars, 255);
 					if (!keysym.is_empty()) {
 						char32_t unicode_value = keysym[0];
@@ -10390,24 +10387,24 @@ void DisplayServerWindows::_process_key_events() {
 				}
 
 				if (keycode != Key::SHIFT) {
-					k->set_shift_pressed(ke.shift);
+					k->set_shift_pressed(ke.first.second.second.first);
 				}
 				if (keycode != Key::ALT) {
-					k->set_alt_pressed(ke.alt);
+					k->set_alt_pressed(ke.first.second.first);
 				}
 				if (keycode != Key::CTRL) {
-					k->set_ctrl_pressed(ke.control);
+					k->set_ctrl_pressed(ke.first.second.second.second.first);
 				}
 				if (keycode != Key::META) {
-					k->set_meta_pressed(ke.meta);
+					k->set_meta_pressed(ke.first.second.second.second.second.first);
 				}
 				k->set_keycode(keycode);
 				k->set_physical_keycode(physical_keycode);
 				k->set_location(location);
 				k->set_key_label(key_label);
 
-				if (i + 1 < key_event_pos && key_event_buffer[i + 1].uMsg == WM_CHAR) {
-					char32_t unicode = key_event_buffer[i + 1].wParam;
+				if (i + 1 < key_event_pos && key_event_buffer[i + 1].second.first == WM_CHAR) {
+					char32_t unicode = key_event_buffer[i + 1].second.second.first;
 					static char32_t prev_wck = 0;
 					if ((unicode & 0xfffffc00) == 0xd800) {
 						if (prev_wck != 0) {
@@ -10427,12 +10424,12 @@ void DisplayServerWindows::_process_key_events() {
 					}
 					k->set_unicode(fix_unicode(unicode));
 				}
-				if (k->get_unicode() && ke.altgr && windows[ke.window_id].ime_active) {
+				if (k->get_unicode() && ke.first.second.second.second.second.second && windows[ke.first.first].ime_active) {
 					k->set_alt_pressed(false);
 					k->set_ctrl_pressed(false);
 				}
 
-				k->set_echo((ke.uMsg == WM_KEYDOWN && (ke.lParam & (1 << 30))));
+				k->set_echo((ke.second.first == WM_KEYDOWN && (ke.second.second.second & (1 << 30))));
 
 				Input::parse_input_event(k);
 

@@ -3085,8 +3085,8 @@ bool SceneState::is_node_in_group(int p_node, const String& p_group) const
 
 	if (p_node < nodes.size()) {
 		const String* namep = names.ptr();
-		for (int i = 0; i < nodes[p_node].groups.size(); i++) {
-			if (namep[nodes[p_node].groups[i]] == p_group) {
+		for (int i = 0; i < nodes[p_node].second.second.size(); i++) {
+			if (namep[nodes[p_node].second.second[i]] == p_group) {
 				return true;
 			}
 		}
@@ -3137,37 +3137,37 @@ int SceneState::get_node_count() const { return nodes.size(); }
 String SceneState::get_node_type(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, nodes.size(), String());
-	if (nodes[p_idx].type == TYPE_INSTANTIATED) {
+	if (nodes[p_idx].first[2] == TYPE_INSTANTIATED) {
 		return String();
 	}
-	return names[nodes[p_idx].type];
+	return names[nodes[p_idx].first[2]];
 }
 
 String SceneState::get_node_name(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, nodes.size(), String());
-	return names[nodes[p_idx].name];
+	return names[nodes[p_idx].first[3]];
 }
 
 int SceneState::get_node_index(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, nodes.size(), -1);
-	return nodes[p_idx].index;
+	return nodes[p_idx].first[5];
 }
 
 bool SceneState::is_node_instance_placeholder(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, nodes.size(), false);
 
-	return nodes[p_idx].instance >= 0 && (nodes[p_idx].instance & FLAG_INSTANCE_IS_PLACEHOLDER);
+	return nodes[p_idx].first[4] >= 0 && (nodes[p_idx].first[4] & FLAG_INSTANCE_IS_PLACEHOLDER);
 }
 
 Vector<String> SceneState::get_node_groups(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, nodes.size(), Vector<String>());
 	Vector<String> groups;
-	for (int i = 0; i < nodes[p_idx].groups.size(); i++) {
-		groups.push_back(names[nodes[p_idx].groups[i]]);
+	for (int i = 0; i < nodes[p_idx].second.second.size(); i++) {
+		groups.push_back(names[nodes[p_idx].second.second[i]]);
 	}
 	return groups;
 }
@@ -3184,7 +3184,7 @@ NodePath SceneState::get_node_path(int p_idx, bool p_for_parent) const
 {
 	ERR_FAIL_INDEX_V(p_idx, nodes.size(), NodePath());
 
-	if (nodes[p_idx].parent < 0 || nodes[p_idx].parent == NO_PARENT_SAVED) {
+	if (nodes[p_idx].first[0] < 0 || nodes[p_idx].first[0] == NO_PARENT_SAVED) {
 		if (p_for_parent) {
 			return NodePath();
 		}
@@ -3197,21 +3197,21 @@ NodePath SceneState::get_node_path(int p_idx, bool p_for_parent) const
 	NodePath base_path;
 	int nidx = p_idx;
 	while (true) {
-		if (nodes[nidx].parent == NO_PARENT_SAVED || nodes[nidx].parent < 0) {
+		if (nodes[nidx].first[0] == NO_PARENT_SAVED || nodes[nidx].first[0] < 0) {
 			sub_path.insert(0, ".");
 			break;
 		}
 
 		if (!p_for_parent || p_idx != nidx) {
-			sub_path.insert(0, names[nodes[nidx].name]);
+			sub_path.insert(0, names[nodes[nidx].first[3]]);
 		}
 
-		if (nodes[nidx].parent & FLAG_ID_IS_PATH) {
-			base_path = node_paths[nodes[nidx].parent & FLAG_MASK];
+		if (nodes[nidx].first[0] & FLAG_ID_IS_PATH) {
+			base_path = node_paths[nodes[nidx].first[0] & FLAG_MASK];
 			break;
 		}
 		else {
-			nidx = nodes[nidx].parent & FLAG_MASK;
+			nidx = nodes[nidx].first[0] & FLAG_MASK;
 		}
 	}
 
@@ -3243,12 +3243,12 @@ PackedInt32Array SceneState::get_node_id_path(int p_idx) const
 
 PackedInt32Array SceneState::get_node_parent_id_path(int p_idx) const
 {
-	if (nodes[p_idx].parent < 0 || nodes[p_idx].parent == NO_PARENT_SAVED) {
+	if (nodes[p_idx].first[0] < 0 || nodes[p_idx].first[0] == NO_PARENT_SAVED) {
 		return PackedInt32Array();
 	}
 
-	if (nodes[p_idx].parent & FLAG_ID_IS_PATH) {
-		int id = nodes[p_idx].parent & FLAG_MASK;
+	if (nodes[p_idx].first[0] & FLAG_ID_IS_PATH) {
+		int id = nodes[p_idx].first[0] & FLAG_MASK;
 		if (id >= id_paths.size()) {
 			return PackedInt32Array();
 		}
@@ -3260,12 +3260,12 @@ PackedInt32Array SceneState::get_node_parent_id_path(int p_idx) const
 
 PackedInt32Array SceneState::get_node_owner_id_path(int p_idx) const
 {
-	if (nodes[p_idx].owner < 0) {
+	if (nodes[p_idx].first[1] < 0) {
 		return PackedInt32Array();
 	}
 
-	if (nodes[p_idx].owner & FLAG_ID_IS_PATH) {
-		int id = nodes[p_idx].owner & FLAG_MASK;
+	if (nodes[p_idx].first[1] & FLAG_ID_IS_PATH) {
+		int id = nodes[p_idx].first[1] & FLAG_MASK;
 		if (id >= id_paths.size()) {
 			return PackedInt32Array();
 		}
@@ -3278,14 +3278,14 @@ PackedInt32Array SceneState::get_node_owner_id_path(int p_idx) const
 int SceneState::get_node_property_count(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, nodes.size(), -1);
-	return nodes[p_idx].properties.size();
+	return nodes[p_idx].second.first.size();
 }
 
 String SceneState::get_node_property_name(int p_idx, int p_prop) const
 {
 	ERR_FAIL_INDEX_V(p_idx, nodes.size(), String());
-	ERR_FAIL_INDEX_V(p_prop, nodes[p_idx].properties.size(), String());
-	return names[nodes[p_idx].properties[p_prop] & FLAG_PROP_NAME_MASK];
+	ERR_FAIL_INDEX_V(p_prop, nodes[p_idx].second.first.size(), String());
+	return names[nodes[p_idx].second.first[p_prop] & FLAG_PROP_NAME_MASK];
 }
 
 Vector<String> SceneState::get_node_deferred_nodepath_properties(int p_idx) const
@@ -3295,8 +3295,8 @@ Vector<String> SceneState::get_node_deferred_nodepath_properties(int p_idx) cons
 
 	if (p_idx < nodes.size()) {
 		// Find in built-in nodes.
-		for (int i = 0; i < nodes[p_idx].properties.size(); i++) {
-			uint32_t idx = nodes[p_idx].properties[i];
+		for (int i = 0; i < nodes[p_idx].second.first.size(); i++) {
+			uint32_t idx = nodes[p_idx].second.first[i];
 			if (idx & FLAG_PATH_PROPERTY_IS_NODE) {
 				ret.push_back(names[idx & FLAG_PROP_NAME_MASK]);
 			}
@@ -3316,14 +3316,14 @@ Vector<String> SceneState::get_node_deferred_nodepath_properties(int p_idx) cons
 NodePath SceneState::get_node_owner_path(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, nodes.size(), NodePath());
-	if (nodes[p_idx].owner < 0 || nodes[p_idx].owner == NO_PARENT_SAVED) {
+	if (nodes[p_idx].first[1] < 0 || nodes[p_idx].first[1] == NO_PARENT_SAVED) {
 		return NodePath(); // root likely
 	}
-	if (nodes[p_idx].owner & FLAG_ID_IS_PATH) {
-		return node_paths[nodes[p_idx].owner & FLAG_MASK];
+	if (nodes[p_idx].first[1] & FLAG_ID_IS_PATH) {
+		return node_paths[nodes[p_idx].first[1] & FLAG_MASK];
 	}
 	else {
-		return get_node_path(nodes[p_idx].owner & FLAG_MASK);
+		return get_node_path(nodes[p_idx].first[1] & FLAG_MASK);
 	}
 }
 
@@ -3356,13 +3356,13 @@ int SceneState::add_node_path(const NodePath& p_path, const PackedInt32Array& p_
 int SceneState::add_node(int p_parent, int p_owner, int p_type, int p_name, int p_instance,
 	int p_index, int32_t p_unique_id)
 {
-	NodeData nd;
-	nd.parent = p_parent;
-	nd.owner = p_owner;
-	nd.type = p_type;
-	nd.name = p_name;
-	nd.instance = p_instance;
-	nd.index = p_index;
+	NodeData nd = {};
+	nd.first[0] = p_parent;
+	nd.first[1] = p_owner;
+	nd.first[2] = p_type;
+	nd.first[3] = p_name;
+	nd.first[4] = p_instance;
+	nd.first[5] = p_index;
 
 	nodes.push_back(nd);
 
@@ -3375,7 +3375,7 @@ void SceneState::add_node_group(int p_node, int p_group)
 {
 	ERR_FAIL_INDEX(p_node, nodes.size());
 	ERR_FAIL_INDEX(p_group, names.size());
-	nodes.write[p_node].groups.push_back(p_group);
+	nodes.write[p_node].second.second.push_back(p_group);
 }
 
 void SceneState::add_editable_instance(const NodePath& p_path)
@@ -3387,9 +3387,9 @@ bool SceneState::remove_group_references(const String& p_name)
 {
 	bool edited = false;
 	for (NodeData& node : nodes) {
-		for (const int& group : node.groups) {
+		for (const int& group : node.second.second) {
 			if (names[group] == p_name) {
-				node.groups.erase(group);
+				node.second.second.erase(group);
 				edited = true;
 				break;
 			}
@@ -3402,7 +3402,7 @@ bool SceneState::rename_group_references(const String& p_old_name, const String&
 {
 	bool edited = false;
 	for (const NodeData& node : nodes) {
-		for (const int& group : node.groups) {
+		for (const int& group : node.second.second) {
 			if (names[group] == p_old_name) {
 				names.write[group] = p_new_name;
 				edited = true;
@@ -3417,7 +3417,7 @@ HashSet<String> SceneState::get_all_groups()
 {
 	HashSet<String> ret;
 	for (const NodeData& node : nodes) {
-		for (const int& group : node.groups) {
+		for (const int& group : node.second.second) {
 			ret.insert(names[group]);
 		}
 	}
@@ -3856,13 +3856,13 @@ void AudioStreamPlaybackWAV::start(double p_from_pos)
 	if (base->format == AudioStreamWAV::FORMAT_IMA_ADPCM) {
 		// no seeking in IMA_ADPCM
 		for (int i = 0; i < 2; i++) {
-			ima_adpcm[i].step_index = 0;
-			ima_adpcm[i].predictor = 0;
-			ima_adpcm[i].loop_step_index = 0;
-			ima_adpcm[i].loop_predictor = 0;
-			ima_adpcm[i].last_nibble = -1;
-			ima_adpcm[i].loop_pos = 0x7FFFFFFF;
-			ima_adpcm[i].window_ofs = 0;
+			ima_step_index[i] = 0;
+			ima_predictor[i] = 0;
+			ima_loop_step_index[i] = 0;
+			ima_loop_predictor[i] = 0;
+			ima_last_nibble[i] = -1;
+			ima_loop_pos[i] = 0x7FFFFFFF;
+			ima_window_ofs[i] = 0;
 		}
 
 		offset = 0;
@@ -3906,8 +3906,7 @@ void AudioStreamPlaybackWAV::seek(double p_time)
 
 template <typename Depth, bool is_stereo, bool is_ima_adpcm, bool is_qoa>
 void AudioStreamPlaybackWAV::decode_samples(const Depth* p_src, AudioFrame* p_dst,
-	int64_t& p_offset, int8_t& p_increment, uint32_t p_amount, IMA_ADPCM_State* p_ima_adpcm,
-	QOA_State* p_qoa)
+	int64_t& p_offset, int8_t& p_increment, uint32_t p_amount)
 {
 	// this function will be compiled branchless by any decent compiler
 
@@ -3917,9 +3916,9 @@ void AudioStreamPlaybackWAV::decode_samples(const Depth* p_src, AudioFrame* p_ds
 		int64_t pos = p_offset << (is_stereo && !is_ima_adpcm && !is_qoa ? 1 : 0);
 
 		if (is_ima_adpcm) {
-			int64_t sample_pos = pos + p_ima_adpcm[0].window_ofs;
+			int64_t sample_pos = pos + ima_window_ofs[0];
 
-			while (sample_pos > p_ima_adpcm[0].last_nibble) {
+			while (sample_pos > ima_last_nibble[0]) {
 				static const int16_t _ima_adpcm_step_table[89] = {7, 8, 9, 10, 11, 12, 13, 14, 16,
 					17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
 					118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494,
@@ -3934,19 +3933,19 @@ void AudioStreamPlaybackWAV::decode_samples(const Depth* p_src, AudioFrame* p_ds
 				for (int i = 0; i < (is_stereo ? 2 : 1); i++) {
 					int16_t nibble, diff, step;
 
-					p_ima_adpcm[i].last_nibble++;
+					ima_last_nibble[i]++;
 
 					uint8_t nbb =
-						p_src[(p_ima_adpcm[i].last_nibble >> 1) * (is_stereo ? 2 : 1) + i];
-					nibble = (p_ima_adpcm[i].last_nibble & 1) ? (nbb >> 4) : (nbb & 0xF);
-					step = _ima_adpcm_step_table[p_ima_adpcm[i].step_index];
+						p_src[(ima_last_nibble[i] >> 1) * (is_stereo ? 2 : 1) + i];
+					nibble = (ima_last_nibble[i] & 1) ? (nbb >> 4) : (nbb & 0xF);
+					step = _ima_adpcm_step_table[ima_step_index[i]];
 
-					p_ima_adpcm[i].step_index += _ima_adpcm_index_table[nibble];
-					if (p_ima_adpcm[i].step_index < 0) {
-						p_ima_adpcm[i].step_index = 0;
+					ima_step_index[i] += _ima_adpcm_index_table[nibble];
+					if (ima_step_index[i] < 0) {
+						ima_step_index[i] = 0;
 					}
-					if (p_ima_adpcm[i].step_index > 88) {
-						p_ima_adpcm[i].step_index = 88;
+					if (ima_step_index[i] > 88) {
+						ima_step_index[i] = 88;
 					}
 
 					diff = step >> 3;
@@ -3963,46 +3962,46 @@ void AudioStreamPlaybackWAV::decode_samples(const Depth* p_src, AudioFrame* p_ds
 						diff = -diff;
 					}
 
-					p_ima_adpcm[i].predictor += diff;
-					if (p_ima_adpcm[i].predictor < -0x8000) {
-						p_ima_adpcm[i].predictor = -0x8000;
+					ima_predictor[i] += diff;
+					if (ima_predictor[i] < -0x8000) {
+						ima_predictor[i] = -0x8000;
 					}
-					else if (p_ima_adpcm[i].predictor > 0x7FFF) {
-						p_ima_adpcm[i].predictor = 0x7FFF;
+					else if (ima_predictor[i] > 0x7FFF) {
+						ima_predictor[i] = 0x7FFF;
 					}
 
 					/* store loop if there */
-					if (p_ima_adpcm[i].last_nibble == p_ima_adpcm[i].loop_pos) {
-						p_ima_adpcm[i].loop_step_index = p_ima_adpcm[i].step_index;
-						p_ima_adpcm[i].loop_predictor = p_ima_adpcm[i].predictor;
+					if (ima_last_nibble[i] == ima_loop_pos[i]) {
+						ima_loop_step_index[i] = ima_step_index[i];
+						ima_loop_predictor[i] = ima_predictor[i];
 					}
 
 					// printf("%i - %i - pred
-					// %i\n",int(p_ima_adpcm[i].last_nibble),int(nibble),int(p_ima_adpcm[i].predictor));
+					// %i\n",int(ima_last_nibble[i]),int(nibble),int(ima_predictor[i]));
 				}
 			}
 
-			final = p_ima_adpcm[0].predictor;
+			final = ima_predictor[0];
 			if (is_stereo) {
-				final_r = p_ima_adpcm[1].predictor;
+				final_r = ima_predictor[1];
 			}
 
 		}
 		else if (is_qoa) {
-			uint64_t new_data_ofs = 8 + pos / QOA_FRAME_LEN * p_qoa->frame_len;
+			uint64_t new_data_ofs = 8 + pos / QOA_FRAME_LEN * qoa_frame_len;
 
-			if (p_qoa->data_ofs != new_data_ofs) {
-				p_qoa->data_ofs = new_data_ofs;
-				const uint8_t* ofs_src = (uint8_t*)p_src + p_qoa->data_ofs;
+			if (qoa_data_ofs != new_data_ofs) {
+				qoa_data_ofs = new_data_ofs;
+				const uint8_t* ofs_src = (uint8_t*)p_src + qoa_data_ofs;
 				qoa_decode_frame(
-					ofs_src, p_qoa->frame_len, &p_qoa->desc, p_qoa->dec.ptr(), nullptr);
+					ofs_src, qoa_frame_len, &qoa_desc_val, qoa_dec.ptr(), nullptr);
 			}
 
 			uint32_t dec_idx = pos % QOA_FRAME_LEN << (is_stereo ? 1 : 0);
 
-			final = p_qoa->dec[dec_idx];
+			final = qoa_dec[dec_idx];
 			if (is_stereo) {
-				final_r = p_qoa->dec[dec_idx + 1];
+				final_r = qoa_dec[dec_idx + 1];
 			}
 
 		}
@@ -4053,7 +4052,7 @@ int AudioStreamPlaybackWAV::_mix_internal(AudioFrame* p_buffer, int p_frames)
 		len *= 2;
 		break;
 	case AudioStreamWAV::FORMAT_QOA:
-		len = qoa.desc.samples * qoa.desc.channels;
+		len = qoa_desc_val.samples * qoa_desc_val.channels;
 		break;
 	}
 
@@ -4087,8 +4086,8 @@ int AudioStreamPlaybackWAV::_mix_internal(AudioFrame* p_buffer, int p_frames)
 
 	if (format == AudioStreamWAV::FORMAT_IMA_ADPCM) {
 		if (loop_format != AudioStreamWAV::LOOP_DISABLED) {
-			ima_adpcm[0].loop_pos = loop_begin;
-			ima_adpcm[1].loop_pos = loop_begin;
+			ima_loop_pos[0] = loop_begin;
+			ima_loop_pos[1] = loop_begin;
 			loop_format = AudioStreamWAV::LOOP_FORWARD;
 		}
 	}
@@ -4139,9 +4138,9 @@ int AudioStreamPlaybackWAV::_mix_internal(AudioFrame* p_buffer, int p_frames)
 
 					if (format == AudioStreamWAV::FORMAT_IMA_ADPCM) {
 						for (int i = 0; i < 2; i++) {
-							ima_adpcm[i].step_index = ima_adpcm[i].loop_step_index;
-							ima_adpcm[i].predictor = ima_adpcm[i].loop_predictor;
-							ima_adpcm[i].last_nibble = loop_begin;
+							ima_step_index[i] = ima_loop_step_index[i];
+							ima_predictor[i] = ima_loop_predictor[i];
+							ima_last_nibble[i] = loop_begin;
 						}
 						offset = loop_begin;
 					}
@@ -4180,43 +4179,43 @@ int AudioStreamPlaybackWAV::_mix_internal(AudioFrame* p_buffer, int p_frames)
 		case AudioStreamWAV::FORMAT_8_BITS: {
 			if (is_stereo) {
 				decode_samples<int8_t, true, false, false>(
-					(int8_t*)data, dst_buff, offset, increment, target, ima_adpcm, &qoa);
+					(int8_t*)data, dst_buff, offset, increment, target);
 			}
 			else {
 				decode_samples<int8_t, false, false, false>(
-					(int8_t*)data, dst_buff, offset, increment, target, ima_adpcm, &qoa);
+					(int8_t*)data, dst_buff, offset, increment, target);
 			}
 		} break;
 		case AudioStreamWAV::FORMAT_16_BITS: {
 			if (is_stereo) {
 				decode_samples<int16_t, true, false, false>(
-					(int16_t*)data, dst_buff, offset, increment, target, ima_adpcm, &qoa);
+					(int16_t*)data, dst_buff, offset, increment, target);
 			}
 			else {
 				decode_samples<int16_t, false, false, false>(
-					(int16_t*)data, dst_buff, offset, increment, target, ima_adpcm, &qoa);
+					(int16_t*)data, dst_buff, offset, increment, target);
 			}
 
 		} break;
 		case AudioStreamWAV::FORMAT_IMA_ADPCM: {
 			if (is_stereo) {
 				decode_samples<int8_t, true, true, false>(
-					(int8_t*)data, dst_buff, offset, increment, target, ima_adpcm, &qoa);
+					(int8_t*)data, dst_buff, offset, increment, target);
 			}
 			else {
 				decode_samples<int8_t, false, true, false>(
-					(int8_t*)data, dst_buff, offset, increment, target, ima_adpcm, &qoa);
+					(int8_t*)data, dst_buff, offset, increment, target);
 			}
 
 		} break;
 		case AudioStreamWAV::FORMAT_QOA: {
 			if (is_stereo) {
 				decode_samples<uint8_t, true, false, true>(
-					(uint8_t*)data, dst_buff, offset, increment, target, ima_adpcm, &qoa);
+					(uint8_t*)data, dst_buff, offset, increment, target);
 			}
 			else {
 				decode_samples<uint8_t, false, false, true>(
-					(uint8_t*)data, dst_buff, offset, increment, target, ima_adpcm, &qoa);
+					(uint8_t*)data, dst_buff, offset, increment, target);
 			}
 		} break;
 		}
@@ -4418,12 +4417,12 @@ Ref<AudioStreamPlayback> AudioStreamWAV::instantiate_playback()
 	sample->base = Ref<AudioStreamWAV>(this);
 
 	if (format == AudioStreamWAV::FORMAT_QOA) {
-		uint32_t ffp = qoa_decode_header(data.ptr(), data.size(), &sample->qoa.desc);
+		uint32_t ffp = qoa_decode_header(data.ptr(), data.size(), &sample->qoa_desc_val);
 		ERR_FAIL_COND_V(ffp != 8, Ref<AudioStreamPlaybackWAV>());
-		sample->qoa.frame_len = qoa_max_frame_size(&sample->qoa.desc);
-		uint32_t samples_len = MIN(sample->qoa.desc.samples + 1, (uint32_t)QOA_FRAME_LEN);
-		uint32_t dec_len = sample->qoa.desc.channels * samples_len;
-		sample->qoa.dec.resize(dec_len);
+		sample->qoa_frame_len = qoa_max_frame_size(&sample->qoa_desc_val);
+		uint32_t samples_len = MIN(sample->qoa_desc_val.samples + 1, (uint32_t)QOA_FRAME_LEN);
+		uint32_t dec_len = sample->qoa_desc_val.channels * samples_len;
+		sample->qoa_dec.resize(dec_len);
 	}
 
 	return sample;
@@ -23217,10 +23216,6 @@ int Gradient::get_point_count() const { return points.size(); }
 // --- color_palette.cpp ---
 
 #include "servers/display/display_server.h"
-
-void ColorPalette::set_colors(const PackedColorArray& p_colors) { colors = p_colors; }
-
-PackedColorArray ColorPalette::get_colors() const { return colors; }
 
 #include "servers/display/display_server.h"
 

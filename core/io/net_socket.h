@@ -1623,23 +1623,6 @@ public:
 #define META_PROPERTY_MISSING_RESOURCES "metadata/_missing_resources"
 #define META_MISSING_RESOURCES "_missing_resources"
 
-class MissingResource : public Resource
-{
-	String original_class;
-	bool recording_properties = false;
-
-protected:
-
-public:
-	void set_original_class(const String& p_class);
-	String get_original_class() const;
-
-	void set_recording_properties(bool p_enable);
-	bool is_recording_properties() const;
-
-	virtual String get_save_class() const;
-};
-
 namespace PNGDriverCommon {
 
 // Attempt to load png from buffer (p_source, p_size) into p_image
@@ -1663,14 +1646,7 @@ public:
 	using CacheMode = ResourceFormatLoader::CacheMode;
 
 private:
-	struct PathAndType
-	{
-		String path;
-		String type;
-		String importer;
-		String group_file;
-		ResourceUID::ID uid = ResourceUID::INVALID_ID;
-	};
+	using PathAndType = Pair<Pair<Pair<String, String>, Pair<String, String>>, ResourceUID::ID>;
 
 	static Error _get_path_and_type(const String& p_path, PathAndType& r_path_and_type, bool p_load,
 		bool* r_valid = nullptr);
