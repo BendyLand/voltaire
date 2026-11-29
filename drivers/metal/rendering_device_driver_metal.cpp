@@ -547,8 +547,8 @@ void RenderingDeviceDriverMetal::texture_get_copyable_layout(TextureID p_texture
 
 	uint32_t sbw = 0, sbh = 0;
 	*r_layout = {};
-	r_layout->size = get_image_format_required_size(format, w, h, d, 1, &sbw, &sbh);
-	r_layout->row_pitch = r_layout->size / ((sbh / bh) * d);
+	r_layout->first = get_image_format_required_size(format, w, h, d, 1, &sbw, &sbh);
+	r_layout->second = r_layout->first / ((sbh / bh) * d);
 }
 
 Vector<uint8_t> RenderingDeviceDriverMetal::texture_get_data(TextureID p_texture, uint32_t p_layer) {
@@ -4267,20 +4267,20 @@ float PixelFormats::getBytesPerTexel(MTL::PixelFormat p_format) {
 
 size_t PixelFormats::getBytesPerRow(DataFormat p_format, uint32_t p_texels_per_row) {
 	DataFormatDesc &dfDesc = getDataFormatDesc(p_format);
-	return Math::division_round_up(p_texels_per_row, dfDesc.blockTexelSize.width) * dfDesc.bytesPerBlock;
+	return Math::division_round_up(p_texels_per_row, dfDesc.blockTexelSize.first) * dfDesc.bytesPerBlock;
 }
 
 size_t PixelFormats::getBytesPerRow(MTL::PixelFormat p_format, uint32_t p_texels_per_row) {
 	DataFormatDesc &dfDesc = getDataFormatDesc(p_format);
-	return Math::division_round_up(p_texels_per_row, dfDesc.blockTexelSize.width) * dfDesc.bytesPerBlock;
+	return Math::division_round_up(p_texels_per_row, dfDesc.blockTexelSize.first) * dfDesc.bytesPerBlock;
 }
 
 size_t PixelFormats::getBytesPerLayer(DataFormat p_format, size_t p_bytes_per_row, uint32_t p_texel_rows_per_layer) {
-	return Math::division_round_up(p_texel_rows_per_layer, getDataFormatDesc(p_format).blockTexelSize.height) * p_bytes_per_row;
+	return Math::division_round_up(p_texel_rows_per_layer, getDataFormatDesc(p_format).blockTexelSize.second) * p_bytes_per_row;
 }
 
 size_t PixelFormats::getBytesPerLayer(MTL::PixelFormat p_format, size_t p_bytes_per_row, uint32_t p_texel_rows_per_layer) {
-	return Math::division_round_up(p_texel_rows_per_layer, getDataFormatDesc(p_format).blockTexelSize.height) * p_bytes_per_row;
+	return Math::division_round_up(p_texel_rows_per_layer, getDataFormatDesc(p_format).blockTexelSize.second) * p_bytes_per_row;
 }
 
 bool PixelFormats::needsSwizzle(DataFormat p_format) {

@@ -25506,9 +25506,8 @@ void GodotShape2D::set_concave_polygon(const Vector<Vector2>& p_segments)
 		global_aabb.expand_to(a);
 		global_aabb.expand_to(b);
 
-		bvh_list.write[i].aabb = s_aabb;
-		bvh_list.write[i].left = -1;
-		bvh_list.write[i].right = i;
+		bvh_list.write[i].first = s_aabb;
+		bvh_list.write[i].second = Vector2i(-1, i);
 	}
 
 	concave_points.resize(pointmap.size());
@@ -25957,13 +25956,13 @@ bool GodotShape2D::intersect_segment(
 
 			switch (stack[level] >> VISITED_BIT_SHIFT) {
 			case TEST_AABB_BIT: {
-				bool valid = bvh2.aabb.intersects_segment(p_begin, p_end);
+				bool valid = bvh2.first.intersects_segment(p_begin, p_end);
 				if (!valid) {
 					stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 				}
 				else {
-					if (bvh2.left < 0) {
-						const ConcaveSegment& s = segmentptr[bvh2.right];
+					if (bvh2.second.x < 0) {
+						const ConcaveSegment& s = segmentptr[bvh2.second.y];
 						Vector2 a = pointptr[s[0]];
 						Vector2 b = pointptr[s[1]];
 
@@ -25989,13 +25988,13 @@ bool GodotShape2D::intersect_segment(
 				continue;
 			case VISIT_LEFT_BIT: {
 				stack[level] = (VISIT_RIGHT_BIT << VISITED_BIT_SHIFT) | node;
-				stack[level + 1] = bvh2.left | TEST_AABB_BIT;
+				stack[level + 1] = bvh2.second.x | TEST_AABB_BIT;
 				level++;
 			}
 				continue;
 			case VISIT_RIGHT_BIT: {
 				stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
-				stack[level + 1] = bvh2.right | TEST_AABB_BIT;
+				stack[level + 1] = bvh2.second.y | TEST_AABB_BIT;
 				level++;
 			}
 				continue;
@@ -26076,15 +26075,15 @@ int GodotShape2D::_generate_bvh(BVH* p_bvh, int p_len, int p_depth)
 		return concave_bvh.size() - 1;
 	}
 
-	Rect2 global_aabb = p_bvh[0].aabb;
+	Rect2 global_aabb = p_bvh[0].first;
 	for (int i = 1; i < p_len; i++) {
-		global_aabb = global_aabb.merge(p_bvh[i].aabb);
+		global_aabb = global_aabb.merge(p_bvh[i].first);
 	}
 
 	bool use_x = global_aabb.size.x > global_aabb.size.y;
 	auto bvh_cmp = [use_x](const BVH& a, const BVH& b) {
-		return use_x ? ((a.aabb.position.x + a.aabb.size.x * 0.5) < (b.aabb.position.x + b.aabb.size.x * 0.5))
-					 : ((a.aabb.position.y + a.aabb.size.y * 0.5) < (b.aabb.position.y + b.aabb.size.y * 0.5));
+		return use_x ? ((a.first.position.x + a.first.size.x * 0.5) < (b.first.position.x + b.first.size.x * 0.5))
+					 : ((a.first.position.y + a.first.size.y * 0.5) < (b.first.position.y + b.first.size.y * 0.5));
 	};
 	SortArray<BVH, decltype(bvh_cmp)> sort{ bvh_cmp };
 	sort.sort(p_bvh, p_len);
@@ -26092,14 +26091,13 @@ int GodotShape2D::_generate_bvh(BVH* p_bvh, int p_len, int p_depth)
 	int median = p_len / 2;
 
 	BVH node;
-	node.aabb = global_aabb;
+	node.first = global_aabb;
 	int node_idx = concave_bvh.size();
 	concave_bvh.push_back(node);
 
 	int l = _generate_bvh(p_bvh, median, p_depth + 1);
 	int r = _generate_bvh(&p_bvh[median], p_len - median, p_depth + 1);
-	concave_bvh.write[node_idx].left = l;
-	concave_bvh.write[node_idx].right = r;
+	concave_bvh.write[node_idx].second = Vector2i(l, r);
 
 	return node_idx;
 }
@@ -26139,13 +26137,13 @@ void GodotShape2D::cull(
 
 		switch (stack[level] >> VISITED_BIT_SHIFT) {
 		case TEST_AABB_BIT: {
-			bool valid = p_local_aabb.intersects(bvh2.aabb);
+			bool valid = p_local_aabb.intersects(bvh2.first);
 			if (!valid) {
 				stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 			}
 			else {
-				if (bvh2.left < 0) {
-					const ConcaveSegment& s = segmentptr[bvh2.right];
+				if (bvh2.second.x < 0) {
+					const ConcaveSegment& s = segmentptr[bvh2.second.y];
 					Vector2 a = pointptr[s[0]];
 					Vector2 b = pointptr[s[1]];
 
@@ -26164,13 +26162,13 @@ void GodotShape2D::cull(
 			continue;
 		case VISIT_LEFT_BIT: {
 			stack[level] = (VISIT_RIGHT_BIT << VISITED_BIT_SHIFT) | node;
-			stack[level + 1] = bvh2.left | TEST_AABB_BIT;
+			stack[level + 1] = bvh2.second.x | TEST_AABB_BIT;
 			level++;
 		}
 			continue;
 		case VISIT_RIGHT_BIT: {
 			stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
-			stack[level + 1] = bvh2.right | TEST_AABB_BIT;
+			stack[level + 1] = bvh2.second.y | TEST_AABB_BIT;
 			level++;
 		}
 			continue;
@@ -52993,14 +52991,14 @@ PackedStringArray RegExMatch::get_strings() const
 	int size = data.size();
 
 	for (int i = 0; i < size; i++) {
-		int start = data[i].start;
+		int start = data[i].first;
 
 		if (start == -1) {
 			result.append(String());
 			continue;
 		}
 
-		int length = data[i].end - start;
+		int length = data[i].second - start;
 
 		result.append(subject.substr(start, length));
 	}
@@ -53092,8 +53090,8 @@ Ref<RegExMatch> RegEx::search(const String& p_subject, int p_offset, int p_end) 
 	result->data.resize(size);
 
 	for (uint32_t i = 0; i < size; i++) {
-		result->data.write[i].start = ovector[i * 2];
-		result->data.write[i].end = ovector[i * 2 + 1];
+		result->data.write[i].first = ovector[i * 2];
+		result->data.write[i].second = ovector[i * 2 + 1];
 	}
 
 	pcre2_match_data_free_32(match);
@@ -53111,7 +53109,7 @@ Ref<RegExMatch> RegEx::search(const String& p_subject, int p_offset, int p_end) 
 
 	for (uint32_t i = 0; i < count; i++) {
 		char32_t id = table[i * entry_size];
-		if (result->data[id].start == -1) {
+		if (result->data[id].first == -1) {
 			continue;
 		}
 		String name = &table[i * entry_size + 1];
@@ -54157,11 +54155,7 @@ class TextServerAdvanced final : public TextServer
 
 	static hb_font_funcs_t* funcs;
 
-	struct bmp_font_t
-	{
-		TextServerAdvanced::FontForSizeAdvanced* face = nullptr;
-		bool unref = false; /* Whether to destroy bm_face when done. */
-	};
+	using bmp_font_t = Pair<TextServerAdvanced::FontForSizeAdvanced*, bool>;
 
 	static bmp_font_t* _bmp_font_create(
 		TextServerAdvanced::FontForSizeAdvanced* p_face, bool p_unref);
@@ -54997,8 +54991,8 @@ TextServerAdvanced::bmp_font_t* TextServerAdvanced::_bmp_font_create(
 		return nullptr;
 	}
 
-	bm_font->face = p_face;
-	bm_font->unref = p_unref;
+	bm_font->first = p_face;
+	bm_font->second = p_unref;
 
 	return bm_font;
 }
@@ -55014,12 +55008,12 @@ hb_bool_t TextServerAdvanced::_bmp_get_nominal_glyph(hb_font_t* p_font, void* p_
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
 
-	if (!bm_font->face) {
+	if (!bm_font->first) {
 		return false;
 	}
 
-	if (!bm_font->face->glyph_map.has(p_unicode)) {
-		if (bm_font->face->glyph_map.has(0xf000u + p_unicode)) {
+	if (!bm_font->first->glyph_map.has(p_unicode)) {
+		if (bm_font->first->glyph_map.has(0xf000u + p_unicode)) {
 			*r_glyph = 0xf000u + p_unicode;
 			return true;
 		}
@@ -55037,11 +55031,11 @@ hb_position_t TextServerAdvanced::_bmp_get_glyph_h_advance(
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
 
-	if (!bm_font->face) {
+	if (!bm_font->first) {
 		return 0;
 	}
 
-	HashMap<int32_t, FontGlyph>::Iterator E = bm_font->face->glyph_map.find(p_glyph);
+	HashMap<int32_t, FontGlyph>::Iterator E = bm_font->first->glyph_map.find(p_glyph);
 	if (!E) {
 		return 0;
 	}
@@ -55054,11 +55048,11 @@ hb_position_t TextServerAdvanced::_bmp_get_glyph_v_advance(
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
 
-	if (!bm_font->face) {
+	if (!bm_font->first) {
 		return 0;
 	}
 
-	HashMap<int32_t, FontGlyph>::Iterator E = bm_font->face->glyph_map.find(p_glyph);
+	HashMap<int32_t, FontGlyph>::Iterator E = bm_font->first->glyph_map.find(p_glyph);
 	if (!E) {
 		return 0;
 	}
@@ -55071,15 +55065,15 @@ hb_position_t TextServerAdvanced::_bmp_get_glyph_h_kerning(hb_font_t* p_font, vo
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
 
-	if (!bm_font->face) {
+	if (!bm_font->first) {
 		return 0;
 	}
 
-	if (!bm_font->face->kerning_map.has(Vector2i(p_left_glyph, p_right_glyph))) {
+	if (!bm_font->first->kerning_map.has(Vector2i(p_left_glyph, p_right_glyph))) {
 		return 0;
 	}
 
-	return bm_font->face->kerning_map[Vector2i(p_left_glyph, p_right_glyph)].x * 64;
+	return bm_font->first->kerning_map[Vector2i(p_left_glyph, p_right_glyph)].x * 64;
 }
 
 hb_bool_t TextServerAdvanced::_bmp_get_glyph_v_origin(hb_font_t* p_font, void* p_font_data,
@@ -55087,17 +55081,17 @@ hb_bool_t TextServerAdvanced::_bmp_get_glyph_v_origin(hb_font_t* p_font, void* p
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
 
-	if (!bm_font->face) {
+	if (!bm_font->first) {
 		return false;
 	}
 
-	HashMap<int32_t, FontGlyph>::Iterator E = bm_font->face->glyph_map.find(p_glyph);
+	HashMap<int32_t, FontGlyph>::Iterator E = bm_font->first->glyph_map.find(p_glyph);
 	if (!E) {
 		return false;
 	}
 
 	*r_x = E->value.advance.x * 32;
-	*r_y = -bm_font->face->ascent * 64;
+	*r_y = -bm_font->first->ascent * 64;
 
 	return true;
 }
@@ -55107,11 +55101,11 @@ hb_bool_t TextServerAdvanced::_bmp_get_glyph_extents(hb_font_t* p_font, void* p_
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
 
-	if (!bm_font->face) {
+	if (!bm_font->first) {
 		return false;
 	}
 
-	HashMap<int32_t, FontGlyph>::Iterator E = bm_font->face->glyph_map.find(p_glyph);
+	HashMap<int32_t, FontGlyph>::Iterator E = bm_font->first->glyph_map.find(p_glyph);
 	if (!E) {
 		return false;
 	}
@@ -55129,12 +55123,12 @@ hb_bool_t TextServerAdvanced::_bmp_get_font_h_extents(
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
 
-	if (!bm_font->face) {
+	if (!bm_font->first) {
 		return false;
 	}
 
-	r_metrics->ascender = bm_font->face->ascent;
-	r_metrics->descender = bm_font->face->descent;
+	r_metrics->ascender = bm_font->first->ascent;
+	r_metrics->descender = bm_font->first->descent;
 	r_metrics->line_gap = 0;
 
 	return true;
@@ -62015,137 +62009,6 @@ static void _generate_tangents_unindexed(float* p_tangents, size_t p_count,
 		sizeof(TangentVertex), 0);
 }
 
-void CSGShape3D::_build_surfaces_smoothed(CSGBrush* p_brush,
-	Vector<CSGShape3D::ShapeUpdateSurface>& r_surfaces, Vector<int>& r_face_count)
-{
-	Vector<Vector3> smooth_faces;
-	LocalVector<Vector3> smooth_vertex;
-	smooth_faces.resize(p_brush->faces.size());
-	smooth_vertex.resize(p_brush->faces.size() * 3);
-
-	Vector3* smooth_faces_ptrw = smooth_faces.ptrw();
-	int* face_count_ptrw = r_face_count.ptrw();
-
-	for (int i = 0; i < p_brush->faces.size(); i++) {
-		int mat = p_brush->faces[i].material;
-		ERR_CONTINUE(mat < -1 || mat >= r_face_count.size());
-		int idx = mat == -1 ? r_face_count.size() - 1 : mat;
-
-		Plane p(p_brush->faces[i].vertices[0], p_brush->faces[i].vertices[1],
-			p_brush->faces[i].vertices[2]);
-
-		smooth_faces_ptrw[i] = p.normal;
-		// Not sure if resize populates the LocalVector.
-		smooth_vertex[i * 3 + 0] = Vector3(p.normal);
-		smooth_vertex[i * 3 + 1] = Vector3(p.normal);
-		smooth_vertex[i * 3 + 2] = Vector3(p.normal);
-		// We could use a AHashMap Vector3, int to store the number of connections of each vertex
-		// position and end the loop earlier. But I'm not sure if the performance gains outweigh the
-		// cost.
-		face_count_ptrw[idx]++;
-	}
-
-	const Vector3* smooth_faces_ptr = smooth_faces.ptr();
-	const int smooth_faces_size = smooth_faces.size();
-
-	// We could add a `use_groups` property later to only apply autosmooth on smooth faces or
-	// respect smoothing groups in some way.
-	if (smoothing_angle > 0.1) {
-		float smooth_angle_rad = Math::cos(Math::deg_to_rad(smoothing_angle));
-		for (int i = 0; i < smooth_faces_size; i++) {
-			for (int k = 0; k < 3; k++) {
-				int curr_vert = i * 3 + k;
-				// Skip the other vertices of the face as they will never occupy the same position.
-				Vector3 vert_a = p_brush->faces[i].vertices[k];
-				for (int j = i + 1; j < smooth_faces_size; j++) {
-					// Compare the angles of faces instead of vertices.
-					if (smooth_faces_ptr[i].dot(smooth_faces_ptr[j]) > smooth_angle_rad) {
-						for (int h = 0; h < 3; h++) {
-							Vector3 vert_b = p_brush->faces[j].vertices[h];
-							if (vert_a == vert_b) {
-								int curr_j = j * 3 + h;
-								smooth_vertex[curr_vert] += smooth_faces_ptr[j];
-								smooth_vertex[curr_j] += smooth_faces_ptr[i];
-								// Skip the other 2 vertices as only one vertex of each face can
-								// connect with one vertex of other face.
-								break;
-							}
-						}
-					}
-				}
-				smooth_vertex[curr_vert].normalize();
-			}
-		}
-	}
-
-	// create arrays
-	for (int i = 0; i < r_surfaces.size(); i++) {
-		r_surfaces.write[i].vertices.resize(r_face_count[i] * 3);
-		r_surfaces.write[i].normals.resize(r_face_count[i] * 3);
-		r_surfaces.write[i].uvs.resize(r_face_count[i] * 3);
-		if (calculate_tangents) {
-			r_surfaces.write[i].tans.resize(r_face_count[i] * 3 * 4);
-		}
-		r_surfaces.write[i].last_added = 0;
-
-		if (i != r_surfaces.size() - 1) {
-			r_surfaces.write[i].material = p_brush->materials[i];
-		}
-
-		r_surfaces.write[i].verticesw = r_surfaces.write[i].vertices.ptrw();
-		r_surfaces.write[i].normalsw = r_surfaces.write[i].normals.ptrw();
-		r_surfaces.write[i].uvsw = r_surfaces.write[i].uvs.ptrw();
-		if (calculate_tangents) {
-			r_surfaces.write[i].tansw = r_surfaces.write[i].tans.ptrw();
-		}
-	}
-
-	// fill arrays
-	{
-		for (int i = 0; i < p_brush->faces.size(); i++) {
-			int order[3] = {0, 1, 2};
-
-			if (p_brush->faces[i].invert) {
-				SWAP(order[1], order[2]);
-			}
-
-			int mat = p_brush->faces[i].material;
-			ERR_CONTINUE(mat < -1 || mat >= r_face_count.size());
-			int idx = mat == -1 ? r_face_count.size() - 1 : mat;
-
-			int last = r_surfaces[idx].last_added;
-
-			int face_pos_i = i * 3;
-
-			for (int j = 0; j < 3; j++) {
-				Vector3 v = p_brush->faces[i].vertices[j];
-
-				Vector3 normal = smooth_vertex[face_pos_i + j];
-
-				if (p_brush->faces[i].invert) {
-					normal = -normal;
-				}
-
-				int k = last + order[j];
-				r_surfaces[idx].verticesw[k] = v;
-				r_surfaces[idx].uvsw[k] = p_brush->faces[i].uvs[j];
-				r_surfaces[idx].normalsw[k] = normal;
-
-				if (calculate_tangents) {
-					// zero out our tangents for now
-					k *= 4;
-					r_surfaces[idx].tansw[k++] = 0.0;
-					r_surfaces[idx].tansw[k++] = 0.0;
-					r_surfaces[idx].tansw[k++] = 0.0;
-					r_surfaces[idx].tansw[k++] = 0.0;
-				}
-			}
-
-			r_surfaces.write[idx].last_added += 3;
-		}
-	}
-}
-
 Ref<ArrayMesh> CSGShape3D::bake_static_mesh()
 {
 	Ref<ArrayMesh> baked_mesh;
@@ -63405,14 +63268,6 @@ bool GridMap::is_baking_navigation() { return bake_navigation; }
 void GridMap::set_navigation_map(RID p_navigation_map)
 {
 	map_override = p_navigation_map;
-	for (const KeyValue<OctantKey, Octant*>& E : octant_map) {
-		Octant& g = *octant_map[E.key];
-		for (KeyValue<IndexKey, Octant::NavigationCell>& F : g.navigation_cell_ids) {
-			if (F.value.region.is_valid()) {
-				NavigationServer3D::region_set_map(F.value.region, map_override);
-			}
-		}
-	}
 }
 
 RID GridMap::get_navigation_map() const
@@ -63686,19 +63541,6 @@ void GridMap::_octant_clean_up(const OctantKey& p_key)
 
 	PhysicsServer3D::free_rid(g.static_body);
 #endif // PHYSICS_3D_DISABLED
-
-#ifndef NAVIGATION_3D_DISABLED
-	// Erase navigation
-	for (const KeyValue<IndexKey, Octant::NavigationCell>& E : g.navigation_cell_ids) {
-		if (E.value.region.is_valid()) {
-			NavigationServer3D::free_rid(E.value.region);
-		}
-		if (E.value.navigation_mesh_debug_instance.is_valid()) {
-			Renderer::free_rid(E.value.navigation_mesh_debug_instance);
-		}
-	}
-	g.navigation_cell_ids.clear();
-#endif // NAVIGATION_3D_DISABLED
 
 #ifdef DEBUG_ENABLED
 	if (bake_navigation) {

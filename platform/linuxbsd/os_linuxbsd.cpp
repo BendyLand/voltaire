@@ -421,14 +421,7 @@ class WaylandEmbedder {
 	};
 
 	struct Client {
-		struct GlobalIdInfo {
-			uint32_t id = INVALID_ID;
-			List<uint32_t>::Element *history_elem = nullptr;
-
-			GlobalIdInfo() = default;
-			GlobalIdInfo(uint32_t p_id, List<uint32_t>::Element *p_history_elem) :
-					id(p_id), history_elem(p_history_elem) {}
-		};
+		using GlobalIdInfo = Pair<uint32_t, List<uint32_t>::Element *>;
 
 		WaylandEmbedder *embedder = nullptr;
 
@@ -461,7 +454,7 @@ class WaylandEmbedder {
 		uint32_t allocated_server_ids = INVALID_ID;
 		LocalVector<uint32_t> free_server_ids;
 
-		uint32_t get_global_id(uint32_t p_local_id) const { return global_ids.has(p_local_id) ? global_ids[p_local_id].id : INVALID_ID; }
+		uint32_t get_global_id(uint32_t p_local_id) const { return global_ids.has(p_local_id) ? global_ids[p_local_id].first : INVALID_ID; }
 
 		// TODO: Add a LocalObjectHandle version.
 		uint32_t get_local_id(uint32_t p_global_id) const { return local_ids.has(p_global_id) ? local_ids[p_global_id] : INVALID_ID; }
@@ -537,7 +530,7 @@ class WaylandEmbedder {
 		WaylandObject *get() { return is_valid() ? client->get_object(local_id) : nullptr; }
 		constexpr Client *get_client() const { return client; }
 		constexpr uint32_t get_local_id() const { return local_id; }
-		uint32_t get_global_id() const { return (is_valid() && client->global_ids.has(local_id)) ? client->global_ids[local_id].id : INVALID_ID; }
+		uint32_t get_global_id() const { return (is_valid() && client->global_ids.has(local_id)) ? client->global_ids[local_id].first : INVALID_ID; }
 	};
 
 	struct WaylandObjectData {
@@ -12577,9 +12570,9 @@ Error WaylandEmbedder::Client::bind_global_id(uint32_t p_global_id, uint32_t p_l
 	ERR_FAIL_COND_V(global_ids.has(p_local_id), ERR_ALREADY_EXISTS);
 
 	GlobalIdInfo gid_info;
-	gid_info.id = p_global_id;
+	gid_info.first = p_global_id;
 	DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Pushing g0x%x in the global id history", p_global_id));
-	gid_info.history_elem = global_id_history.push_back(p_global_id);
+	gid_info.second = global_id_history.push_back(p_global_id);
 	global_ids[p_local_id] = gid_info;
 
 	local_ids[p_global_id] = p_local_id;
@@ -12606,10 +12599,10 @@ Error WaylandEmbedder::Client::delete_object(uint32_t p_local_id) {
 
 	ERR_FAIL_COND_V(!global_ids.has(p_local_id), ERR_DOES_NOT_EXIST);
 	GlobalIdInfo gid_info = global_ids[p_local_id];
-	uint32_t global_id = gid_info.id;
+	uint32_t global_id = gid_info.first;
 
 	DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Erasing g0x%x from the global id history", global_id));
-	global_id_history.erase(gid_info.history_elem);
+	global_id_history.erase(gid_info.second);
 
 	if (global_instances.has(p_local_id)) {
 #ifdef WAYLAND_EMBED_VERBOSE_LOGS_ENABLED
@@ -12879,8 +12872,8 @@ WaylandEmbedder::WaylandObject *WaylandEmbedder::Client::new_global_instance(uin
 	// map to multiple local objects. In that case we need to mirror each event
 	// which passes a registry object as an argument for each instance.
 	GlobalIdInfo gid_info;
-	gid_info.id = p_global_id;
-	gid_info.history_elem = global_id_history.push_back(p_global_id);
+	gid_info.first = p_global_id;
+	gid_info.second = global_id_history.push_back(p_global_id);
 	global_ids[p_local_id] = gid_info;
 
 	// NOTE: Normally, for each client, there's a single local object per global

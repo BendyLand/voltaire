@@ -12184,7 +12184,7 @@ OS::TimeZoneInfo OS_Unix::get_time_zone_info()
 	strftime(name, 16, "%Z", &lt);
 	name[15] = 0;
 	OS::TimeZoneInfo ret;
-	ret.name = name;
+	ret.second = name;
 
 	char bias_buf[16];
 	strftime(bias_buf, 16, "%z", &lt);
@@ -12196,10 +12196,10 @@ OS::TimeZoneInfo OS_Unix::get_time_zone_info()
 	int hour = (int)bias / 100;
 	int minutes = bias % 100;
 	if (bias < 0) {
-		ret.bias = hour * 60 - minutes;
+		ret.first = hour * 60 - minutes;
 	}
 	else {
-		ret.bias = hour * 60 + minutes;
+		ret.first = hour * 60 + minutes;
 	}
 
 	return ret;
@@ -19145,8 +19145,8 @@ void RenderingDeviceDriverVulkan::texture_get_copyable_layout(
 
 	uint32_t sbw = 0, sbh = 0;
 	*r_layout = {};
-	r_layout->size = RDC::get_image_format_required_size(tex_info->rd_format, w, h, d, 1, &sbw, &sbh);
-	r_layout->row_pitch = r_layout->size / ((sbh / bh) * d);
+	r_layout->first = RDC::get_image_format_required_size(tex_info->rd_format, w, h, d, 1, &sbw, &sbh);
+	r_layout->second = r_layout->first / ((sbh / bh) * d);
 }
 
 Vector<uint8_t> RenderingDeviceDriverVulkan::texture_get_data(TextureID p_texture, uint32_t p_layer)
@@ -19500,10 +19500,10 @@ void RenderingDeviceDriverVulkan::command_pipeline_barrier(CommandBufferID p_cmd
 		vk_memory_barriers[i] = {};
 		vk_memory_barriers[i].sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
 		vk_memory_barriers[i].srcAccessMask =
-			_rd_to_vk_access_flags(p_memory_barriers[i].src_access) &
+			_rd_to_vk_access_flags(p_memory_barriers[i].first) &
 			~VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
 		vk_memory_barriers[i].dstAccessMask =
-			_rd_to_vk_access_flags(p_memory_barriers[i].dst_access) &
+			_rd_to_vk_access_flags(p_memory_barriers[i].second) &
 			~VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
 	}
 
@@ -26551,7 +26551,7 @@ void RasterizerSceneGLES3::GeometryInstanceGLES3::set_lightmap_capture(const Col
 			lightmap_sh = memnew(GeometryInstanceLightmapSH);
 		}
 
-		memcpy(lightmap_sh->sh, p_sh9, sizeof(Color) * 9);
+		memcpy(lightmap_sh->data(), p_sh9, sizeof(Color) * 9);
 	}
 	else {
 		if (lightmap_sh != nullptr) {
@@ -30884,7 +30884,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 							GLES3::MaterialStorage::shaders->scene_shader.version_get_uniform(
 								SceneShaderGLES3::LIGHTMAP_CAPTURES, shader->version,
 								instance_variant, spec_constants),
-							9, reinterpret_cast<const GLfloat*>(inst->lightmap_sh->sh));
+							9, reinterpret_cast<const GLfloat*>(inst->lightmap_sh->data()));
 					}
 					prev_inst = inst;
 				}
@@ -33234,7 +33234,7 @@ void Utilities::base_update_dependency(RID p_base, DependencyTracker* p_instance
 	}
 	else if (owns_visibility_notifier(p_base)) {
 		VisibilityNotifier* vn = get_visibility_notifier(p_base);
-		p_instance->update_dependency(&vn->dependency);
+		p_instance->update_dependency(&vn->second);
 	}
 }
 
@@ -33250,7 +33250,7 @@ void Utilities::visibility_notifier_initialize(RID p_notifier)
 void Utilities::visibility_notifier_free(RID p_notifier)
 {
 	VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
-	vn->dependency.deleted_notify(p_notifier);
+	vn->second.deleted_notify(p_notifier);
 	visibility_notifier_owner.free(p_notifier);
 }
 
@@ -33258,15 +33258,15 @@ void Utilities::visibility_notifier_set_aabb(RID p_notifier, const AABB& p_aabb)
 {
 	VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
 	ERR_FAIL_NULL(vn);
-	vn->aabb = p_aabb;
-	vn->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	vn->first = p_aabb;
+	vn->second.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 AABB Utilities::visibility_notifier_get_aabb(RID p_notifier)
 {
 	const VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
 	ERR_FAIL_NULL_V(vn, AABB());
-	return vn->aabb;
+	return vn->first;
 }
 
 void Utilities::visibility_notifier_call(RID p_notifier, bool p_enter, bool p_deferred)
@@ -35601,10 +35601,7 @@ _FORCE_INLINE_ static void _fill_std140_ubo_empty(
 	}
 }
 
-void ShaderData::get_instance_param_list(
-	List<InstanceShaderParam>* p_param_list) const
-{
-}
+
 
 void ShaderData::set_path_hint(const String& p_hint) { path = p_hint; }
 
@@ -36382,19 +36379,7 @@ RSE::CullMode GLES3::MaterialStorage::material_get_cull_mode(RID p_material)
 	return RSE::CULL_MODE_DISABLED;
 }
 
-void GLES3::MaterialStorage::material_get_instance_shader_parameters(
-	RID p_material, List<InstanceShaderParam>* r_parameters)
-{
-	GLES3::Material* material = material_owner.get_or_null(p_material);
-	ERR_FAIL_NULL(material);
-	if (material->shader && material->shader->data) {
-		material->shader->data->get_instance_param_list(r_parameters);
 
-		if (material->next_pass.is_valid()) {
-			material_get_instance_shader_parameters(material->next_pass, r_parameters);
-		}
-	}
-}
 
 void GLES3::MaterialStorage::material_update_dependency(RID p_material, DependencyTracker* p_instance)
 {
@@ -37998,14 +37983,14 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 				glGenBuffers(1, &s->lods[i].index_buffer);
 				glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s->lods[i].index_buffer);
 				GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER,
-					s->lods[i].index_buffer, new_surface.lods[i].index_data.size(),
-					new_surface.lods[i].index_data.ptr(), GL_STATIC_DRAW,
+					s->lods[i].index_buffer, new_surface.lods[i].second.size(),
+					new_surface.lods[i].second.ptr(), GL_STATIC_DRAW,
 					"Mesh index buffer LOD[" + itos(i) + "]");
 				glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); // unbind
-				s->lods[i].edge_length = new_surface.lods[i].edge_length;
+				s->lods[i].edge_length = new_surface.lods[i].first;
 				s->lods[i].index_count =
-					new_surface.lods[i].index_data.size() / (is_index_16 ? 2 : 4);
-				s->lods[i].index_buffer_size = new_surface.lods[i].index_data.size();
+					new_surface.lods[i].second.size() / (is_index_16 ? 2 : 4);
+				s->lods[i].index_buffer_size = new_surface.lods[i].second.size();
 			}
 		}
 	}
@@ -38413,8 +38398,8 @@ RenderingServerTypes::SurfaceData MeshStorage::mesh_get_surface(RID p_mesh, int 
 	sd.aabb = s.aabb;
 	for (uint32_t i = 0; i < s.lod_count; i++) {
 		RenderingServerTypes::SurfaceData::LOD lod;
-		lod.edge_length = s.lods[i].edge_length;
-		lod.index_data = Utilities::buffer_get_data(
+		lod.first = s.lods[i].edge_length;
+		lod.second = Utilities::buffer_get_data(
 			GL_ELEMENT_ARRAY_BUFFER, s.lods[i].index_buffer, s.lods[i].index_buffer_size);
 		sd.lods.push_back(lod);
 	}
@@ -44391,13 +44376,13 @@ void GLES3::TextureStorage::texture_add_to_texture_atlas(RID p_texture)
 {
 	if (!texture_atlas.textures.has(p_texture)) {
 		TextureAtlas::Texture t;
-		t.users = 1;
+		t.first = 1;
 		texture_atlas.textures[p_texture] = t;
 		texture_atlas.dirty = true;
 	}
 	else {
 		TextureAtlas::Texture* t = texture_atlas.textures.getptr(p_texture);
-		t->users++;
+		t->first++;
 	}
 }
 
@@ -44405,8 +44390,8 @@ void GLES3::TextureStorage::texture_remove_from_texture_atlas(RID p_texture)
 {
 	TextureAtlas::Texture* t = texture_atlas.textures.getptr(p_texture);
 	ERR_FAIL_NULL(t);
-	t->users--;
-	if (t->users == 0) {
+	t->first--;
+	if (t->first == 0) {
 		texture_atlas.textures.erase(p_texture);
 		// Do not mark it dirty, there is no need to since it remains working.
 	}
@@ -44541,11 +44526,11 @@ void GLES3::TextureStorage::update_texture_atlas()
 
 		for (int i = 0; i < item_count; i++) {
 			TextureAtlas::Texture* t = texture_atlas.textures.getptr(items[i].texture);
-			t->uv_rect.position = items[i].pos * border + Vector2i(border / 2, border / 2);
-			t->uv_rect.size = items[i].pixel_size;
+			t->second.position = items[i].pos * border + Vector2i(border / 2, border / 2);
+			t->second.size = items[i].pixel_size;
 
-			t->uv_rect.position /= Size2(texture_atlas.size);
-			t->uv_rect.size /= Size2(texture_atlas.size);
+			t->second.position /= Size2(texture_atlas.size);
+			t->second.size /= Size2(texture_atlas.size);
 		}
 	}
 	else {
@@ -44599,7 +44584,7 @@ void GLES3::TextureStorage::update_texture_atlas()
 			Texture* src_tex = get_texture(E.key);
 			glActiveTexture(GL_TEXTURE0);
 			glBindTexture(GL_TEXTURE_2D, src_tex->tex_id);
-			Effects::copy_to_rect(t->uv_rect);
+			Effects::copy_to_rect(t->second);
 		}
 	}
 	glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
@@ -49754,7 +49739,7 @@ void ShaderGLES3::_setup(const char* p_vertex_code, const char* p_fragment_code,
 	specialization_count = p_specialization_count;
 	specialization_default_mask = 0;
 	for (int i = 0; i < specialization_count; i++) {
-		if (specializations[i].default_value) {
+		if (specializations[i].second) {
 			specialization_default_mask |= (uint64_t(1) << uint64_t(i));
 		}
 	}
@@ -49806,7 +49791,7 @@ void ShaderGLES3::_build_variant_code(StringBuilder& builder, uint32_t p_variant
 
 	for (int i = 0; i < specialization_count; i++) {
 		if (p_specialization & (uint64_t(1) << uint64_t(i))) {
-			builder.append("#define " + String(specializations[i].name) + "\n");
+			builder.append("#define " + String(specializations[i].first) + "\n");
 		}
 	}
 	if (p_version->uniforms.size()) {
@@ -50134,11 +50119,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderGLES3::version_get_native_sou
 			_build_variant_code(
 				builder, i, version, STAGE_TYPE_VERTEX, specialization_default_mask);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Version::Stage stage;
-			stage.name = "vertex";
-			stage.code = builder.as_string();
+			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			stage.first = "vertex";
+			stage.second = builder.as_string();
 
-			source_code.versions.write[i].stages.push_back(stage);
+			source_code.versions.write[i].push_back(stage);
 		}
 
 		// fragment stage
@@ -50147,11 +50132,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderGLES3::version_get_native_sou
 			_build_variant_code(
 				builder, i, version, STAGE_TYPE_FRAGMENT, specialization_default_mask);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Version::Stage stage;
-			stage.name = "fragment";
-			stage.code = builder.as_string();
+			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			stage.first = "fragment";
+			stage.second = builder.as_string();
 
-			source_code.versions.write[i].stages.push_back(stage);
+			source_code.versions.write[i].push_back(stage);
 		}
 	}
 

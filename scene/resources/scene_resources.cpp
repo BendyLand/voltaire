@@ -2480,12 +2480,9 @@ void SurfaceTool::add_vertex(const Vector3& p_vertex)
 		}
 		else if (vtx.weights.size() > expected_vertices) {
 			// more than required, sort, cap and normalize.
-			Vector<WeightSort> weights;
+			Vector<Pair<float, int>> weights;
 			for (int i = 0; i < vtx.weights.size(); i++) {
-				WeightSort ws;
-				ws.index = vtx.bones[i];
-				ws.weight = vtx.weights[i];
-				weights.push_back(ws);
+				weights.push_back(Pair<float, int>(vtx.weights[i], vtx.bones[i]));
 			}
 
 			// sort
@@ -2495,7 +2492,7 @@ void SurfaceTool::add_vertex(const Vector3& p_vertex)
 			// renormalize
 			float total = 0.0;
 			for (int i = 0; i < expected_vertices; i++) {
-				total += weights[i].weight;
+				total += weights[i].first;
 			}
 
 			vtx.weights.resize(expected_vertices);
@@ -2503,12 +2500,12 @@ void SurfaceTool::add_vertex(const Vector3& p_vertex)
 
 			for (int i = 0; i < expected_vertices; i++) {
 				if (total > 0) {
-					vtx.weights.write[i] = weights[i].weight / total;
+					vtx.weights.write[i] = weights[i].first / total;
 				}
 				else {
 					vtx.weights.write[i] = 0;
 				}
-				vtx.bones.write[i] = weights[i].index;
+				vtx.bones.write[i] = weights[i].second;
 			}
 		}
 	}
@@ -17417,6 +17414,9 @@ AtlasTexture::AnimData* AtlasTexture::_ensure_anim()
 	if (!anim) {
 		anim = memnew(AnimData);
 		anim->frames.resize(MAX_FRAMES);
+		for (uint32_t i = 0; i < MAX_FRAMES; i++) {
+			anim->frames[i].second = 1.0f;
+		}
 		if (Renderer::is_initialized()) {
 			anim->proxy_ph = Renderer::texture_2d_placeholder_create();
 			anim->proxy = Renderer::texture_proxy_create(anim->proxy_ph);
@@ -17455,7 +17455,7 @@ void AtlasTexture::_update_proxy() const
 
 	int iter_max = anim->frame_count;
 	while (iter_max && !anim->pause) {
-		float frame_limit = anim->frames[anim->current_frame].duration * speed;
+		float frame_limit = anim->frames[anim->current_frame].second * speed;
 
 		if (anim->time > frame_limit) {
 			if (anim->speed_scale > 0.0f) {
@@ -17488,9 +17488,9 @@ void AtlasTexture::_update_proxy() const
 		iter_max--;
 	}
 
-	if (anim->proxy.is_valid() && anim->frames[anim->current_frame].texture.is_valid()) {
+	if (anim->proxy.is_valid() && anim->frames[anim->current_frame].first.is_valid()) {
 		Renderer::texture_proxy_update(
-			anim->proxy, anim->frames[anim->current_frame].texture->get_rid());
+			anim->proxy, anim->frames[anim->current_frame].first->get_rid());
 	}
 }
 
@@ -17542,7 +17542,7 @@ void AtlasTexture::set_frame_texture(int p_frame, const Ref<Texture2D>& p_textur
 	ERR_FAIL_INDEX(p_frame, MAX_FRAMES);
 	AnimData* ad = _ensure_anim();
 	RWLockWrite w(ad->rw_lock);
-	ad->frames[p_frame].texture = p_texture;
+	ad->frames[p_frame].first = p_texture;
 }
 
 Ref<Texture2D> AtlasTexture::get_frame_texture(int p_frame) const
@@ -17552,7 +17552,7 @@ Ref<Texture2D> AtlasTexture::get_frame_texture(int p_frame) const
 		return Ref<Texture2D>();
 	}
 	RWLockRead r(anim->rw_lock);
-	return anim->frames[p_frame].texture;
+	return anim->frames[p_frame].first;
 }
 
 void AtlasTexture::set_frame_duration(int p_frame, float p_duration)
@@ -17560,7 +17560,7 @@ void AtlasTexture::set_frame_duration(int p_frame, float p_duration)
 	ERR_FAIL_INDEX(p_frame, MAX_FRAMES);
 	AnimData* ad = _ensure_anim();
 	RWLockWrite w(ad->rw_lock);
-	ad->frames[p_frame].duration = p_duration;
+	ad->frames[p_frame].second = p_duration;
 }
 
 float AtlasTexture::get_frame_duration(int p_frame) const
@@ -17570,7 +17570,7 @@ float AtlasTexture::get_frame_duration(int p_frame) const
 		return 0;
 	}
 	RWLockRead r(anim->rw_lock);
-	return anim->frames[p_frame].duration;
+	return anim->frames[p_frame].second;
 }
 
 void AtlasTexture::set_speed_scale(float p_scale)
@@ -17587,10 +17587,10 @@ int AtlasTexture::get_width() const
 {
 	if (anim) {
 		RWLockRead r(anim->rw_lock);
-		if (anim->frames[anim->current_frame].texture.is_null()) {
+		if (anim->frames[anim->current_frame].first.is_null()) {
 			return 1;
 		}
-		return anim->frames[anim->current_frame].texture->get_width();
+		return anim->frames[anim->current_frame].first->get_width();
 	}
 
 	if (rounded_region.size.width == 0) {
@@ -17608,10 +17608,10 @@ int AtlasTexture::get_height() const
 {
 	if (anim) {
 		RWLockRead r(anim->rw_lock);
-		if (anim->frames[anim->current_frame].texture.is_null()) {
+		if (anim->frames[anim->current_frame].first.is_null()) {
 			return 1;
 		}
-		return anim->frames[anim->current_frame].texture->get_height();
+		return anim->frames[anim->current_frame].first->get_height();
 	}
 
 	if (rounded_region.size.height == 0) {
@@ -17643,10 +17643,10 @@ bool AtlasTexture::has_alpha() const
 {
 	if (anim) {
 		RWLockRead r(anim->rw_lock);
-		if (anim->frames[anim->current_frame].texture.is_null()) {
+		if (anim->frames[anim->current_frame].first.is_null()) {
 			return false;
 		}
-		return anim->frames[anim->current_frame].texture->has_alpha();
+		return anim->frames[anim->current_frame].first->has_alpha();
 	}
 
 	if (atlas.is_valid()) {
@@ -17813,8 +17813,8 @@ bool AtlasTexture::is_pixel_opaque(int p_x, int p_y) const
 {
 	if (anim) {
 		RWLockRead r(anim->rw_lock);
-		if (anim->frames[anim->current_frame].texture.is_valid()) {
-			return anim->frames[anim->current_frame].texture->is_pixel_opaque(p_x, p_y);
+		if (anim->frames[anim->current_frame].first.is_valid()) {
+			return anim->frames[anim->current_frame].first->is_pixel_opaque(p_x, p_y);
 		}
 		return true;
 	}
@@ -17841,10 +17841,10 @@ Ref<Image> AtlasTexture::get_image() const
 {
 	if (anim) {
 		RWLockRead r(anim->rw_lock);
-		if (anim->frames[anim->current_frame].texture.is_null()) {
+		if (anim->frames[anim->current_frame].first.is_null()) {
 			return Ref<Image>();
 		}
-		return anim->frames[anim->current_frame].texture->get_image();
+		return anim->frames[anim->current_frame].first->get_image();
 	}
 
 	if (atlas.is_null()) {
@@ -20790,8 +20790,8 @@ bool CompressedTexture2D::is_keeping_compressed_buffer() const
 void CompressedTexture2D::set_basisu_compressor_params(
 	int p_uastc_level, float p_rdo_quality_loss)
 {
-	basisu_params.uastc_level = p_uastc_level;
-	basisu_params.rdo_quality_loss = p_rdo_quality_loss;
+	basisu_params.first = p_uastc_level;
+	basisu_params.second = p_rdo_quality_loss;
 }
 
 Image::Format CompressedTexture2D::get_format() const { return format; }
@@ -29782,11 +29782,11 @@ void StandardMaterial3D::_update_shader()
 		MutexLock lock(shader_map_mutex);
 		ShaderData* v = shader_map.getptr(current_key);
 		if (v) {
-			v->users--;
-			if (v->users == 0) {
+			v->second--;
+			if (v->second == 0) {
 				// Deallocate shader which is no longer in use.
 				shader_rid = RID();
-				Renderer::free_rid(v->shader);
+				Renderer::free_rid(v->first);
 				shader_map.erase(current_key);
 			}
 		}
@@ -29795,8 +29795,8 @@ void StandardMaterial3D::_update_shader()
 
 		v = shader_map.getptr(mk);
 		if (v) {
-			shader_rid = v->shader;
-			v->users++;
+			shader_rid = v->first;
+			v->second++;
 
 			if (_get_material().is_valid()) {
 				Renderer::material_set_shader(_get_material(), shader_rid);
@@ -31264,14 +31264,14 @@ void fragment() {)";
 	}
 	else {
 		ShaderData shader_data;
-		shader_data.shader = new_shader;
+		shader_data.first = new_shader;
 		// ShaderData will be inserted with a users count of 0, but we
 		// increment unconditionally outside this if block, whilst still under lock.
 		v = &shader_map.insert(mk, shader_data)->value;
 	}
 
-	shader_rid = v->shader;
-	v->users++;
+	shader_rid = v->first;
+	v->second++;
 
 	if (_get_material().is_valid()) {
 		Renderer::material_set_shader(_get_material(), shader_rid);
@@ -31896,10 +31896,10 @@ StandardMaterial3D::~StandardMaterial3D()
 	{
 		MutexLock lock(shader_map_mutex);
 		if (shader_map.has(current_key)) {
-			shader_map[current_key].users--;
-			if (shader_map[current_key].users == 0) {
+			shader_map[current_key].second--;
+			if (shader_map[current_key].second == 0) {
 				// Deallocate shader which is no longer in use.
-				Renderer::free_rid(shader_map[current_key].shader);
+				Renderer::free_rid(shader_map[current_key].first);
 				shader_map.erase(current_key);
 			}
 		}
@@ -32126,10 +32126,10 @@ void CanvasItemMaterial::_update_shader()
 	}
 
 	if (shader_map.has(current_key)) {
-		shader_map[current_key].users--;
-		if (shader_map[current_key].users == 0) {
+		shader_map[current_key].second--;
+		if (shader_map[current_key].second == 0) {
 			// deallocate shader, as it's no longer in use
-			Renderer::free_rid(shader_map[current_key].shader);
+			Renderer::free_rid(shader_map[current_key].first);
 			shader_map.erase(current_key);
 		}
 	}
@@ -32137,8 +32137,8 @@ void CanvasItemMaterial::_update_shader()
 	current_key = mk;
 
 	if (shader_map.has(mk)) {
-		Renderer::material_set_shader(_get_material(), shader_map[mk].shader);
-		shader_map[mk].users++;
+		Renderer::material_set_shader(_get_material(), shader_map[mk].first);
+		shader_map[mk].second++;
 		return;
 	}
 
@@ -32209,14 +32209,14 @@ void CanvasItemMaterial::_update_shader()
 	}
 
 	ShaderData shader_data;
-	shader_data.shader = Renderer::shader_create();
-	shader_data.users = 1;
+	shader_data.first = Renderer::shader_create();
+	shader_data.second = 1;
 
-	Renderer::shader_set_code(shader_data.shader, code);
+	Renderer::shader_set_code(shader_data.first, code);
 
 	shader_map[mk] = shader_data;
 
-	Renderer::material_set_shader(_get_material(), shader_data.shader);
+	Renderer::material_set_shader(_get_material(), shader_data.first);
 }
 
 void CanvasItemMaterial::flush_changes()
@@ -32254,9 +32254,9 @@ void CanvasItemMaterial::set_texture_blit(bool p_enable)
 			element.remove_from_list();
 		}
 		if (shader_map.has(current_key)) {
-			shader_map[current_key].users--;
-			if (shader_map[current_key].users == 0) {
-				Renderer::free_rid(shader_map[current_key].shader);
+			shader_map[current_key].second--;
+			if (shader_map[current_key].second == 0) {
+				Renderer::free_rid(shader_map[current_key].first);
 				shader_map.erase(current_key);
 			}
 		}
@@ -32348,7 +32348,7 @@ RID CanvasItemMaterial::get_shader_rid() const
 		return blit_shader_cache[int(blend_mode)];
 	}
 	ERR_FAIL_COND_V(!shader_map.has(current_key), RID());
-	return shader_map[current_key].shader;
+	return shader_map[current_key].first;
 }
 
 Shader::Mode CanvasItemMaterial::get_shader_mode() const
@@ -32380,10 +32380,10 @@ CanvasItemMaterial::~CanvasItemMaterial()
 	ERR_FAIL_NULL(Renderer::data);
 
 	if (!texture_blit && shader_map.has(current_key)) {
-		shader_map[current_key].users--;
-		if (shader_map[current_key].users == 0) {
+		shader_map[current_key].second--;
+		if (shader_map[current_key].second == 0) {
 			// deallocate shader, as it's no longer in use
-			Renderer::free_rid(shader_map[current_key].shader);
+			Renderer::free_rid(shader_map[current_key].first);
 			shader_map.erase(current_key);
 		}
 
@@ -32890,10 +32890,10 @@ ParticleProcessMaterial::~ParticleProcessMaterial()
 	MutexLock lock(shader_map_mutex);
 
 	if (shader_map.has(current_key)) {
-		shader_map[current_key].users--;
-		if (shader_map[current_key].users == 0) {
+		shader_map[current_key].second--;
+		if (shader_map[current_key].second == 0) {
 			// deallocate shader, as it's no longer in use
-			Renderer::free_rid(shader_map[current_key].shader);
+			Renderer::free_rid(shader_map[current_key].first);
 			shader_map.erase(current_key);
 		}
 

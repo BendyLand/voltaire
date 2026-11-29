@@ -3043,7 +3043,6 @@ void RasterizerDummy::material_set_next_pass(RID p_material, RID p_next_pass)
 
 RSE::GlobalShaderParameterType RasterizerDummy::global_shader_parameter_get_type(const String& p_name) { return RSE::GLOBAL_VAR_TYPE_MAX; }
 void RasterizerDummy::global_shader_parameters_load_settings(bool p_load_uniforms) {}
-void RasterizerDummy::material_get_instance_shader_parameters(RID p_material, List<InstanceShaderParam>* r_parameters) {}
 
 RSE::InstanceType RasterizerDummy::get_base_type(RID p_rid)
 {
@@ -3275,7 +3274,7 @@ void RendererCanvasCull::_dependency_deleted(const RID& p_dependency, Dependency
 }
 
 void RendererCanvasCull::_render_canvas_item_tree(RID p_to_render_target,
-	Canvas::ChildItem* p_child_items, int p_child_item_count, const Transform2D& p_transform,
+	Item** p_child_items, int p_child_item_count, const Transform2D& p_transform,
 	const Rect2& p_clip_rect, const Color& p_modulate, RendererCanvasRender::Light* p_lights,
 	RendererCanvasRender::Light* p_directional_lights,
 	RSE::CanvasItemTextureFilter p_default_filter, RSE::CanvasItemTextureRepeat p_default_repeat,
@@ -3293,7 +3292,7 @@ void RendererCanvasCull::_render_canvas_item_tree(RID p_to_render_target,
 	memset(z_last_list, 0, z_range * sizeof(RCR::Item*));
 
 	for (int i = 0; i < p_child_item_count; i++) {
-		_cull_canvas_item(p_child_items[i].item, p_transform, p_clip_rect, Color(1, 1, 1, 1), 0,
+		_cull_canvas_item(p_child_items[i], p_transform, p_clip_rect, Color(1, 1, 1, 1), 0,
 			z_list, z_last_list, nullptr, nullptr, false, p_canvas_cull_mask, Point2(), 1, nullptr);
 	}
 
@@ -3809,12 +3808,13 @@ void RendererCanvasCull::render_canvas(RID p_render_target, Canvas* p_canvas,
 	snapping_2d_transforms_to_pixel = p_snap_2d_transforms_to_pixel;
 
 	if (p_canvas->children_order_dirty) {
-		p_canvas->child_items.sort();
+		auto cmp = [](const Item* a, const Item* b) { return a->index < b->index; };
+		p_canvas->child_items.sort_custom<decltype(cmp)>(cmp);
 		p_canvas->children_order_dirty = false;
 	}
 
 	int l = p_canvas->child_items.size();
-	Canvas::ChildItem* ci = p_canvas->child_items.ptrw();
+	Item** ci = p_canvas->child_items.ptrw();
 
 	_render_canvas_item_tree(p_render_target, ci, l, p_transform, p_clip_rect, p_canvas->modulate,
 		p_lights, p_directional_lights, p_default_filter, p_default_repeat,
@@ -3911,9 +3911,7 @@ void RendererCanvasCull::canvas_item_set_parent(RID p_item, RID p_parent)
 	if (p_parent.is_valid()) {
 		if (canvas_owner.owns(p_parent)) {
 			Canvas* canvas = canvas_owner.get_or_null(p_parent);
-			Canvas::ChildItem ci;
-			ci.item = canvas_item;
-			canvas->child_items.push_back(ci);
+			canvas->child_items.push_back(canvas_item);
 			canvas->children_order_dirty = true;
 		}
 		else if (canvas_item_owner.owns(p_parent)) {
@@ -14567,7 +14565,7 @@ void RendererSceneCull::initialize()
 			&data->geometry_instance_cull_page_pool);
 	}
 	for (uint32_t i = 0; i < SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE; i++) {
-		data->render_sdfgi_data[i].instances.set_page_pool(
+		data->render_sdfgi_data[i].second.set_page_pool(
 			&data->geometry_instance_cull_page_pool);
 	}
 	data->light_culler = memnew(RenderingLightCuller);
@@ -14585,7 +14583,7 @@ void RendererSceneCull::finalize()
 		data->render_shadow_data[i].instances.reset();
 	}
 	for (uint32_t i = 0; i < SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE; i++) {
-		data->render_sdfgi_data[i].instances.reset();
+		data->render_sdfgi_data[i].second.reset();
 	}
 
 	data->scene_cull_result.reset();
@@ -16164,7 +16162,7 @@ void RendererCompositorRD::blit_render_targets_to_screen(DisplayServerEnums::Win
             src_rect = Rect2(0.0f, 0.0f, (float)tex_w, (float)tex_h);
         }
 
-        RD::draw_list_bind_render_pipeline(draw_list, blit_pipelines.pipelines[mode]);
+        RD::draw_list_bind_render_pipeline(draw_list, blit_pipelines[mode]);
         RD::draw_list_bind_index_array(draw_list, blit->array);
         RD::draw_list_bind_uniform_set(draw_list, uniform_set, 0);
 
@@ -16396,7 +16394,7 @@ void RendererCompositorRD::set_boot_image_with_stretch(const Ref<Image>& p_image
 	RD::DrawListID draw_list =
 		RD::draw_list_begin_for_screen(DisplayServerEnums::MAIN_WINDOW_ID, clear_color);
 
-	RD::draw_list_bind_render_pipeline(draw_list, blit_pipelines.pipelines[BLIT_MODE_NORMAL_ALPHA]);
+	RD::draw_list_bind_render_pipeline(draw_list, blit_pipelines[BLIT_MODE_NORMAL_ALPHA]);
 	RD::draw_list_bind_index_array(draw_list, blit->array);
 	RD::draw_list_bind_uniform_set(draw_list, uset, 0);
 
@@ -16600,7 +16598,7 @@ RendererCompositorRD::BlitPipelines RendererCompositorRD::_get_blit_pipelines_fo
 
 	BlitPipelines pipelines;
 	for (int i = 0; i < BLIT_MODE_MAX; i++) {
-		pipelines.pipelines[i] = RD::render_pipeline_create(
+		pipelines[i] = RD::render_pipeline_create(
 			blit->shader.version_get_shader(blit->shader_version, i), format, RDC::INVALID_ID,
 			RDC::RENDER_PRIMITIVE_TRIANGLES, RDC::PipelineRasterizationState(),
 			RDC::PipelineMultisampleState(), RDC::PipelineDepthStencilState(),
@@ -17553,8 +17551,8 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 	bool backbuffer_cleared = false;
 
 	RenderTarget to_render_target;
-	to_render_target.render_target = p_to_render_target;
-	to_render_target.use_linear_colors = use_linear_colors;
+	to_render_target.first = p_to_render_target;
+	to_render_target.second = use_linear_colors;
 
 	while (ci) {
 		if (ci->has_copy_back_buffer && canvas_group_owner == nullptr) {
@@ -18295,34 +18293,34 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 
 	if (p_to_backbuffer) {
 		framebuffer = RendererRD::TextureStorage::render_target_get_rd_backbuffer_framebuffer(
-			p_to_render_target.render_target);
+			p_to_render_target.first);
 		fb_uniform_set = RendererRD::TextureStorage::render_target_get_backbuffer_uniform_set(
-			p_to_render_target.render_target);
+			p_to_render_target.first);
 	}
 	else {
 		framebuffer = RendererRD::TextureStorage::render_target_get_rd_framebuffer(
-			p_to_render_target.render_target);
+			p_to_render_target.first);
 		RendererRD::TextureStorage::render_target_set_msaa_needs_resolve(
-			p_to_render_target.render_target, false);
+			p_to_render_target.first, false);
 
 		if (RendererRD::TextureStorage::render_target_is_clear_requested(
-				p_to_render_target.render_target)) {
+				p_to_render_target.first)) {
 			clear = true;
 			clear_color = RendererRD::TextureStorage::render_target_get_clear_request_color(
-				p_to_render_target.render_target);
+				p_to_render_target.first);
 			if (RendererRD::TextureStorage::render_target_is_using_hdr(
-					p_to_render_target.render_target)) {
+					p_to_render_target.first)) {
 				clear_color = clear_color.srgb_to_linear();
 			}
 			RendererRD::TextureStorage::render_target_disable_clear_request(
-				p_to_render_target.render_target);
+				p_to_render_target.first);
 		}
 		fb_uniform_set = RendererRD::TextureStorage::render_target_get_framebuffer_uniform_set(
-			p_to_render_target.render_target);
+			p_to_render_target.first);
 	}
 
 	if (fb_uniform_set.is_null() || !RD::uniform_set_is_valid(fb_uniform_set)) {
-		fb_uniform_set = _create_base_uniform_set(p_to_render_target.render_target, p_to_backbuffer);
+		fb_uniform_set = _create_base_uniform_set(p_to_render_target.first, p_to_backbuffer);
 	}
 
 	RD::FramebufferFormatID fb_format = RD::framebuffer_get_format(framebuffer);
@@ -18366,7 +18364,7 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 				shader_data = material_data->shader_data;
 				RID uniform_set =
 					RendererRD::TextureStorage::render_target_is_using_hdr(
-						p_to_render_target.render_target)
+						p_to_render_target.first)
 						? material_data->uniform_set
 						: material_data->uniform_set_srgb;
 				if (uniform_set.is_valid() && RD::uniform_set_is_valid(uniform_set)) {
@@ -18405,7 +18403,7 @@ void RendererCanvasRenderRD::_record_item_commands(const RCR::Item* p_item, Rend
 	_update_transform_2d_to_mat2x3(base_transform, template_instance.world);
 
 	Color base_color = p_item->final_modulate;
-	bool use_linear_colors = p_render_target.use_linear_colors;
+	bool use_linear_colors = p_render_target.second;
 	template_instance.instance_uniforms_ofs =
 		static_cast<uint32_t>(p_item->instance_allocated_shader_uniforms_offset);
 
@@ -18913,17 +18911,17 @@ void RendererCanvasRenderRD::_record_item_commands(const RCR::Item* p_item, Rend
 
 				if (RendererRD::ParticlesStorage::particles_has_collision(particles) &&
 					RendererRD::TextureStorage::render_target_is_sdf_enabled(
-						p_render_target.render_target)) {
+						p_render_target.first)) {
 					// Pass collision information.
 					Transform2D xform = p_item->final_transform;
 
 					RID sdf_texture = RendererRD::TextureStorage::render_target_get_sdf_texture(
-						p_render_target.render_target);
+						p_render_target.first);
 
 					Rect2 to_screen;
 					{
 						Rect2 sdf_rect = RendererRD::TextureStorage::render_target_get_sdf_rect(
-							p_render_target.render_target);
+							p_render_target.first);
 
 						to_screen.size =
 							Vector2(1.0 / sdf_rect.size.width, 1.0 / sdf_rect.size.height);
@@ -20332,10 +20330,10 @@ RID SkyRD::Sky::get_textures(SkyTextureSetVersion p_version, RID p_default_shade
 		u.uniform_type = RDC::UNIFORM_TYPE_TEXTURE;
 		u.binding = 1; // half res
 		if (p_version >= SKY_TEXTURE_SET_OCTMAP) {
-			if (reflection.layers.size() && reflection.layers[0].mipmaps.size() >= 2 &&
-				reflection.layers[0].mipmaps[1].view.is_valid() &&
+			if (reflection.layers.size() && reflection.layers[0].size() >= 2 &&
+				reflection.layers[0][1].second.is_valid() &&
 				p_version != SKY_TEXTURE_SET_OCTMAP_HALF_RES) {
-				u.append_id(reflection.layers[0].mipmaps[1].view);
+				u.append_id(reflection.layers[0][1].second);
 			}
 			else {
 				u.append_id(RendererRD::TextureStorage::texture_rd_get_default(
@@ -20362,10 +20360,10 @@ RID SkyRD::Sky::get_textures(SkyTextureSetVersion p_version, RID p_default_shade
 		u.uniform_type = RDC::UNIFORM_TYPE_TEXTURE;
 		u.binding = 2; // quarter res
 		if (p_version >= SKY_TEXTURE_SET_OCTMAP) {
-			if (reflection.layers.size() && reflection.layers[0].mipmaps.size() >= 3 &&
-				reflection.layers[0].mipmaps[2].view.is_valid() &&
+			if (reflection.layers.size() && reflection.layers[0].size() >= 3 &&
+				reflection.layers[0][2].second.is_valid() &&
 				p_version != SKY_TEXTURE_SET_OCTMAP_QUARTER_RES) {
-				u.append_id(reflection.layers[0].mipmaps[2].view);
+				u.append_id(reflection.layers[0][2].second);
 			}
 			else {
 				u.append_id(RendererRD::TextureStorage::texture_rd_get_default(
@@ -24627,7 +24625,7 @@ static uint32_t ffx_usage_to_rd_usage_flags(uint32_t p_flags)
 static FfxErrorCode get_device_capabilities_rd(FfxFsr2Interface* p_backend_interface,
 	FfxDeviceCapabilities* p_out_device_capabilities, FfxDevice p_device)
 {
-	FSR2Effect::Device& effect_device = *reinterpret_cast<FSR2Effect::Device*>(p_device);
+	FSR2Effect& effect_device = *reinterpret_cast<FSR2Effect*>(p_device);
 
 	*p_out_device_capabilities = effect_device.capabilities;
 
@@ -24874,7 +24872,6 @@ FSR2Context::~FSR2Context() { ffxFsr2ContextDestroy(&fsr_context); }
 
 FSR2Effect::FSR2Effect()
 {
-	FfxDeviceCapabilities& capabilities = device.capabilities;
 	capabilities.minimumSupportedShaderModel = FFX_SHADER_MODEL_5_1;
 	capabilities.waveLaneCountMin = 32;
 	capabilities.waveLaneCountMax = 32;
@@ -24897,7 +24894,7 @@ FSR2Effect::FSR2Effect()
 	modes_with_fp16.push_back("\n#define FFX_HALF 1\n");
 
 	{
-		Pass& pass = device.passes[FFX_FSR2_PASS_DEPTH_CLIP];
+		Pass& pass = passes[FFX_FSR2_PASS_DEPTH_CLIP];
 		pass.shader = &shader_depth_clip;
 		pass.shader->initialize(modes_with_fp16, general_defines);
 		pass.shader_version = pass.shader->version_create();
@@ -24923,7 +24920,7 @@ FSR2Effect::FSR2Effect()
 	}
 
 	{
-		Pass& pass = device.passes[FFX_FSR2_PASS_RECONSTRUCT_PREVIOUS_DEPTH];
+		Pass& pass = passes[FFX_FSR2_PASS_RECONSTRUCT_PREVIOUS_DEPTH];
 		pass.shader = &shader_reconstruct_previous_depth;
 		pass.shader->initialize(modes_with_fp16, general_defines);
 		pass.shader_version = pass.shader->version_create();
@@ -24948,7 +24945,7 @@ FSR2Effect::FSR2Effect()
 	}
 
 	{
-		Pass& pass = device.passes[FFX_FSR2_PASS_LOCK];
+		Pass& pass = passes[FFX_FSR2_PASS_LOCK];
 		pass.shader = &shader_lock;
 		pass.shader->initialize(modes_with_fp16, general_defines);
 		pass.shader_version = pass.shader->version_create();
@@ -24973,7 +24970,7 @@ FSR2Effect::FSR2Effect()
 		// Workaround: Disable FP16 path for the accumulate pass on NVIDIA due to reduced occupancy
 		// and high VRAM throughput.
 		const bool fp16_path_supported = RD::get_device_vendor_name() != "NVIDIA";
-		Pass& pass = device.passes[FFX_FSR2_PASS_ACCUMULATE];
+		Pass& pass = passes[FFX_FSR2_PASS_ACCUMULATE];
 		pass.shader = &shader_accumulate;
 		pass.shader->initialize(accumulate_modes_with_fp16, general_defines);
 		pass.shader_version = pass.shader->version_create();
@@ -25000,13 +24997,13 @@ FSR2Effect::FSR2Effect()
 		pass.uniform_bindings = {FfxResourceBinding{18, 0, L"cbFSR2"}};
 
 		// Sharpen pass is a clone of the accumulate pass with the sharpening variant.
-		Pass& sharpen_pass = device.passes[FFX_FSR2_PASS_ACCUMULATE_SHARPEN];
+		Pass& sharpen_pass = passes[FFX_FSR2_PASS_ACCUMULATE_SHARPEN];
 		sharpen_pass = pass;
 		sharpen_pass.shader_variant = pass.shader_variant + 1;
 	}
 
 	{
-		Pass& pass = device.passes[FFX_FSR2_PASS_RCAS];
+		Pass& pass = passes[FFX_FSR2_PASS_RCAS];
 		pass.shader = &shader_rcas;
 		pass.shader->initialize(modes_single, general_defines);
 		pass.shader_version = pass.shader->version_create();
@@ -25021,7 +25018,7 @@ FSR2Effect::FSR2Effect()
 	}
 
 	{
-		Pass& pass = device.passes[FFX_FSR2_PASS_COMPUTE_LUMINANCE_PYRAMID];
+		Pass& pass = passes[FFX_FSR2_PASS_COMPUTE_LUMINANCE_PYRAMID];
 		pass.shader = &shader_compute_luminance_pyramid;
 		pass.shader->initialize(modes_single, general_defines);
 		pass.shader_version = pass.shader->version_create();
@@ -25038,7 +25035,7 @@ FSR2Effect::FSR2Effect()
 	}
 
 	{
-		Pass& pass = device.passes[FFX_FSR2_PASS_GENERATE_REACTIVE];
+		Pass& pass = passes[FFX_FSR2_PASS_GENERATE_REACTIVE];
 		pass.shader = &shader_autogen_reactive;
 		pass.shader->initialize(modes_with_fp16, general_defines);
 		pass.shader_version = pass.shader->version_create();
@@ -25054,7 +25051,7 @@ FSR2Effect::FSR2Effect()
 	}
 
 	{
-		Pass& pass = device.passes[FFX_FSR2_PASS_TCR_AUTOGENERATE];
+		Pass& pass = passes[FFX_FSR2_PASS_TCR_AUTOGENERATE];
 		pass.shader = &shader_tcr_autogen;
 		pass.shader->initialize(modes_with_fp16, general_defines);
 		pass.shader_version = pass.shader->version_create();
@@ -25087,22 +25084,22 @@ FSR2Effect::FSR2Effect()
 	state.min_lod = -1000.0f;
 	state.max_lod = 1000.0f;
 	state.anisotropy_max = 1.0;
-	device.point_clamp_sampler = RD::sampler_create(state);
-	ERR_FAIL_COND(device.point_clamp_sampler.is_null());
+	point_clamp_sampler = RD::sampler_create(state);
+	ERR_FAIL_COND(point_clamp_sampler.is_null());
 
 	state.mag_filter = RDC::SAMPLER_FILTER_LINEAR;
 	state.min_filter = RDC::SAMPLER_FILTER_LINEAR;
-	device.linear_clamp_sampler = RD::sampler_create(state);
-	ERR_FAIL_COND(device.linear_clamp_sampler.is_null());
+	linear_clamp_sampler = RD::sampler_create(state);
+	ERR_FAIL_COND(linear_clamp_sampler.is_null());
 }
 
 FSR2Effect::~FSR2Effect()
 {
-	RD::free_rid(device.point_clamp_sampler);
-	RD::free_rid(device.linear_clamp_sampler);
+	RD::free_rid(point_clamp_sampler);
+	RD::free_rid(linear_clamp_sampler);
 
 	for (uint32_t i = 0; i < FFX_FSR2_PASS_COUNT; i++) {
-		device.passes[i].shader->version_free(device.passes[i].shader_version);
+		passes[i].shader->version_free(passes[i].shader_version);
 	}
 }
 
@@ -25114,7 +25111,7 @@ FSR2Context* FSR2Effect::create_context(Size2i p_internal_size, Size2i p_target_
 	context->fsr_desc.maxRenderSize.height = p_internal_size.y;
 	context->fsr_desc.displaySize.width = p_target_size.x;
 	context->fsr_desc.displaySize.height = p_target_size.y;
-	context->fsr_desc.device = &device;
+	context->fsr_desc.device = this;
 
 	FfxFsr2Interface& functions = context->fsr_desc.callbacks;
 	functions.fpGetDeviceCapabilities = get_device_capabilities_rd;
@@ -25251,12 +25248,7 @@ void RendererRD::TAA::resolve(RID p_dest_framebuffer, RID p_current_color, RID p
 
 /* MetalFX Spatial Scaler */
 
-MFXSpatialContext::~MFXSpatialContext()
-{
-	if (scaler) {
-		scaler->release();
-	}
-}
+
 
 MFXSpatialEffect::MFXSpatialEffect() {}
 
@@ -25332,12 +25324,7 @@ MFXSpatialContext* MFXSpatialEffect::create_context(CreateParams p_params) const
 
 /* MetalFX Temporal Scaler */
 
-MFXTemporalContext::~MFXTemporalContext()
-{
-	if (scaler) {
-		scaler->release();
-	}
-}
+
 
 MFXTemporalEffect::MFXTemporalEffect() {}
 MFXTemporalEffect::~MFXTemporalEffect() {}
@@ -28110,11 +28097,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_VERTEX]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Version::Stage stage;
-			stage.name = "vertex";
-			stage.code = builder.as_string();
+			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			stage.first = "vertex";
+			stage.second = builder.as_string();
 
-			source_code.versions.write[i].stages.push_back(stage);
+			source_code.versions.write[i].push_back(stage);
 		}
 
 		if (pipeline_type == RDC::PIPELINE_TYPE_RASTERIZATION) {
@@ -28123,11 +28110,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_FRAGMENT]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Version::Stage stage;
-			stage.name = "fragment";
-			stage.code = builder.as_string();
+			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			stage.first = "fragment";
+			stage.second = builder.as_string();
 
-			source_code.versions.write[i].stages.push_back(stage);
+			source_code.versions.write[i].push_back(stage);
 		}
 
 		if (pipeline_type == RDC::PIPELINE_TYPE_COMPUTE) {
@@ -28136,11 +28123,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_COMPUTE]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Version::Stage stage;
-			stage.name = "compute";
-			stage.code = builder.as_string();
+			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			stage.first = "compute";
+			stage.second = builder.as_string();
 
-			source_code.versions.write[i].stages.push_back(stage);
+			source_code.versions.write[i].push_back(stage);
 		}
 
 		if (pipeline_type == RDC::PIPELINE_TYPE_RAYTRACING) {
@@ -28149,11 +28136,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_RAYGEN]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Version::Stage stage;
-			stage.name = "raygen";
-			stage.code = builder.as_string();
+			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			stage.first = "raygen";
+			stage.second = builder.as_string();
 
-			source_code.versions.write[i].stages.push_back(stage);
+			source_code.versions.write[i].push_back(stage);
 		}
 		if (pipeline_type == RDC::PIPELINE_TYPE_RAYTRACING) {
 			// Any hit stage.
@@ -28161,11 +28148,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_ANY_HIT]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Version::Stage stage;
-			stage.name = "any_hit";
-			stage.code = builder.as_string();
+			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			stage.first = "any_hit";
+			stage.second = builder.as_string();
 
-			source_code.versions.write[i].stages.push_back(stage);
+			source_code.versions.write[i].push_back(stage);
 		}
 		if (pipeline_type == RDC::PIPELINE_TYPE_RAYTRACING) {
 			// Closest hit stage.
@@ -28173,11 +28160,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_CLOSEST_HIT]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Version::Stage stage;
-			stage.name = "closest_hit";
-			stage.code = builder.as_string();
+			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			stage.first = "closest_hit";
+			stage.second = builder.as_string();
 
-			source_code.versions.write[i].stages.push_back(stage);
+			source_code.versions.write[i].push_back(stage);
 		}
 		if (pipeline_type == RDC::PIPELINE_TYPE_RAYTRACING) {
 			// Miss stage.
@@ -28185,11 +28172,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_MISS]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Version::Stage stage;
-			stage.name = "miss";
-			stage.code = builder.as_string();
+			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			stage.first = "miss";
+			stage.second = builder.as_string();
 
-			source_code.versions.write[i].stages.push_back(stage);
+			source_code.versions.write[i].push_back(stage);
 		}
 		if (pipeline_type == RDC::PIPELINE_TYPE_RAYTRACING) {
 			// Intersection stage.
@@ -28197,11 +28184,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_INTERSECTION]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Version::Stage stage;
-			stage.name = "intersection";
-			stage.code = builder.as_string();
+			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			stage.first = "intersection";
+			stage.second = builder.as_string();
 
-			source_code.versions.write[i].stages.push_back(stage);
+			source_code.versions.write[i].push_back(stage);
 		}
 	}
 
@@ -29105,10 +29092,7 @@ void RendererRD::MaterialStorage::ShaderData::set_default_texture_parameter(
 	}
 }
 
-void RendererRD::MaterialStorage::ShaderData::get_instance_param_list(
-	List<InstanceShaderParam>* p_param_list) const
-{
-}
+
 
 bool RendererRD::MaterialStorage::ShaderData::is_parameter_texture(const String& p_param) const
 {
@@ -30113,19 +30097,7 @@ RSE::CullMode RendererRD::MaterialStorage::material_get_cull_mode(RID p_material
 	return RSE::CULL_MODE_DISABLED;
 }
 
-void RendererRD::MaterialStorage::material_get_instance_shader_parameters(
-	RID p_material, List<InstanceShaderParam>* r_parameters)
-{
-	Material* material = material_owner.get_or_null(p_material);
-	ERR_FAIL_NULL(material);
-	if (material->shader && material->shader->data) {
-		material->shader->data->get_instance_param_list(r_parameters);
 
-		if (material->next_pass.is_valid()) {
-			material_get_instance_shader_parameters(material->next_pass, r_parameters);
-		}
-	}
-}
 
 void RendererRD::MaterialStorage::material_update_dependency(RID p_material, DependencyTracker* p_instance)
 {
@@ -32348,11 +32320,11 @@ Vector<uint8_t> RenderingDevice::texture_get_data(RID p_texture, uint32_t p_laye
 		data->driver->texture_get_copyable_layout(tex->driver_id, subres, &mip_layout);
 
 		uint32_t mip_offset = STEPIFY(buffer_size, mip_alignment);
-		buffer_size = mip_offset + mip_layout.size;
+		buffer_size = mip_offset + mip_layout.first;
 
 		RDD::BufferTextureCopyRegion& copy_region = copy_regions[i];
 		copy_region.buffer_offset = mip_offset;
-		copy_region.row_pitch = mip_layout.row_pitch;
+		copy_region.row_pitch = mip_layout.second;
 		copy_region.texture_subresource.aspect = aspect;
 		copy_region.texture_subresource.mipmap = i;
 		copy_region.texture_subresource.layer = p_layer;
@@ -32399,7 +32371,7 @@ Vector<uint8_t> RenderingDevice::texture_get_data(RID p_texture, uint32_t p_laye
 		uint32_t tight_row_pitch = tight_mip_size / row_count;
 
 		const uint8_t* rp = read_ptr + copy_regions[i].buffer_offset;
-		uint32_t row_pitch = mip_layouts[i].row_pitch;
+		uint32_t row_pitch = mip_layouts[i].second;
 
 		if (tight_row_pitch == row_pitch) {
 			memcpy(write_ptr, rp, tight_mip_size);
@@ -32685,7 +32657,7 @@ void RenderingDevice::_texture_copy_shared(
 
 				RDD::BufferTextureCopyRegion get_data_region;
 				get_data_region.buffer_offset = STEPIFY(buffer_size, transfer_alignment);
-				get_data_region.row_pitch = copyable_layout.row_pitch;
+				get_data_region.row_pitch = copyable_layout.second;
 				get_data_region.texture_subresource.aspect = RDD::TEXTURE_ASPECT_COLOR;
 				get_data_region.texture_subresource.layer = p_dst_texture->base_layer + i;
 				get_data_region.texture_subresource.mipmap = mipmap;
@@ -32706,7 +32678,7 @@ void RenderingDevice::_texture_copy_shared(
 				update_copy.second.texture_region_size.z = get_data_region.texture_region_size.z;
 				update_vector.push_back(update_copy);
 
-				buffer_size = get_data_region.buffer_offset + copyable_layout.size;
+				buffer_size = get_data_region.buffer_offset + copyable_layout.first;
 			}
 		}
 
@@ -42413,7 +42385,7 @@ void RenderingDeviceGraph::finalize()
 	}
 
 	for (Frame& f : frames) {
-		for (SecondaryCommandBuffer& secondary : f.secondary_command_buffers) {
+		for (SecondaryCommandBuffer& secondary : f.first) {
 			if (secondary.command_pool.id != 0) {
 				driver->command_pool_free(secondary.command_pool);
 			}
@@ -42443,7 +42415,7 @@ void RenderingDeviceGraph::begin()
 	command_synchronization_index = -1;
 	command_synchronization_pending = false;
 	command_label_index = -1;
-	frames[frame].secondary_command_buffers_used = 0;
+	frames[frame].second = 0;
 	draw_instruction_list.index = 0;
 	compute_instruction_list.index = 0;
 	raytracing_instruction_list.index = 0;
@@ -44162,10 +44134,10 @@ void RenderingDeviceGraph::_add_command_to_graph(ResourceTracker** p_resource_tr
 					r_command->buffer_barrier_index, r_command->buffer_barrier_count);
 #endif
 				// Memory barriers are pushed regardless of buffer barriers being used or not.
-				r_command->memory_barrier.src_access =
-					r_command->memory_barrier.src_access | resource_tracker->usage_access;
-				r_command->memory_barrier.dst_access =
-					r_command->memory_barrier.dst_access | new_usage_access;
+				r_command->memory_barrier.first =
+					r_command->memory_barrier.first | resource_tracker->usage_access;
+				r_command->memory_barrier.second =
+					r_command->memory_barrier.second | new_usage_access;
 			}
 			else if (resource_tracker->acceleration_structure_driver_id.id != 0) {
 				// Make sure the acceleration structure has been built before accessing it from
@@ -44176,10 +44148,10 @@ void RenderingDeviceGraph::_add_command_to_graph(ResourceTracker** p_resource_tr
 					command_acceleration_structure_barriers,
 					r_command->acceleration_structure_barrier_index,
 					r_command->acceleration_structure_barrier_count);
-				r_command->memory_barrier.src_access =
-					r_command->memory_barrier.src_access | resource_tracker->usage_access;
-				r_command->memory_barrier.dst_access =
-					r_command->memory_barrier.dst_access | new_usage_access;
+				r_command->memory_barrier.first =
+					r_command->memory_barrier.first | resource_tracker->usage_access;
+				r_command->memory_barrier.second =
+					r_command->memory_barrier.second | new_usage_access;
 			}
 			else {
 				DEV_ASSERT(
@@ -44394,10 +44366,10 @@ void RenderingDeviceGraph::_group_barriers_for_render_commands(
 		barrier_group_dst_stages = barrier_group_dst_stages | command->next_stages;
 
 		// Merge command's memory barrier bits with the barrier group.
-		barrier_group_memory_barrier.src_access =
-			barrier_group_memory_barrier.src_access | command->memory_barrier.src_access;
-		barrier_group_memory_barrier.dst_access =
-			barrier_group_memory_barrier.dst_access | command->memory_barrier.dst_access;
+		barrier_group_memory_barrier.first =
+			barrier_group_memory_barrier.first | command->memory_barrier.first;
+		barrier_group_memory_barrier.second =
+			barrier_group_memory_barrier.second | command->memory_barrier.second;
 
 		// Gather texture barriers.
 		for (int32_t j = 0; j < command->normalization_barrier_count; j++) {
@@ -44441,14 +44413,14 @@ void RenderingDeviceGraph::_group_barriers_for_render_commands(
 	if (p_full_memory_barrier) {
 		barrier_group_src_stages = RDD::PIPELINE_STAGE_ALL_COMMANDS_BIT;
 		barrier_group_dst_stages = RDD::PIPELINE_STAGE_ALL_COMMANDS_BIT;
-		barrier_group_memory_barrier.src_access =
+		barrier_group_memory_barrier.first =
 			RDD::BARRIER_ACCESS_MEMORY_READ_BIT | RDD::BARRIER_ACCESS_MEMORY_WRITE_BIT;
-		barrier_group_memory_barrier.dst_access =
+		barrier_group_memory_barrier.second =
 			RDD::BARRIER_ACCESS_MEMORY_READ_BIT | RDD::BARRIER_ACCESS_MEMORY_WRITE_BIT;
 	}
 
-	const bool is_memory_barrier_empty = (barrier_group_memory_barrier.src_access == 0) &&
-										 (barrier_group_memory_barrier.dst_access == 0);
+	const bool is_memory_barrier_empty = (barrier_group_memory_barrier.first == 0) &&
+										 (barrier_group_memory_barrier.second == 0);
 	const bool are_texture_barriers_empty = barrier_group_normalization_barriers.is_empty() &&
 											barrier_group_transition_barriers.is_empty();
 #if USE_BUFFER_BARRIERS
@@ -44512,15 +44484,15 @@ void RenderingDeviceGraph::initialize(RDD* p_driver,
 
 	if (p_secondary_command_buffers_per_frame > 0) {
 		for (uint32_t i = 0; i < p_frame_count; i++) {
-			frames[i].secondary_command_buffers.resize(p_secondary_command_buffers_per_frame);
-			frames[i].secondary_command_buffers_used = 0;
+			frames[i].first.resize(p_secondary_command_buffers_per_frame);
+			frames[i].second = 0;
 
 			for (uint32_t j = 0; j < p_secondary_command_buffers_per_frame; j++) {
-				frames[i].secondary_command_buffers[j].command_pool = driver->command_pool_create(
+				frames[i].first[j].command_pool = driver->command_pool_create(
 					p_secondary_command_queue_family, RDD::COMMAND_BUFFER_TYPE_SECONDARY);
-				frames[i].secondary_command_buffers[j].command_buffer =
+				frames[i].first[j].command_buffer =
 					driver->command_buffer_create(
-						frames[i].secondary_command_buffers[j].command_pool);
+						frames[i].first[j].command_pool);
 			}
 		}
 	}
@@ -45843,30 +45815,30 @@ void ShaderLanguage::_parse_used_identifier(
 	switch (p_type) {
 	case IdentifierType::IDENTIFIER_CONSTANT:
 		if (HAS_WARNING(ShaderWarning::UNUSED_CONSTANT_FLAG) && used_constants.has(p_identifier)) {
-			used_constants[p_identifier].used = true;
+			used_constants[p_identifier].second = true;
 		}
 		break;
 	case IdentifierType::IDENTIFIER_VARYING:
 		if (HAS_WARNING(ShaderWarning::UNUSED_VARYING_FLAG) && used_varyings.has(p_identifier)) {
 			if (shader->varyings[p_identifier].stage == ShaderNode::Varying::STAGE_UNKNOWN) {
-				used_varyings[p_identifier].used = true;
+				used_varyings[p_identifier].second = true;
 			}
 		}
 		break;
 	case IdentifierType::IDENTIFIER_UNIFORM:
 		if (HAS_WARNING(ShaderWarning::UNUSED_UNIFORM_FLAG) && used_uniforms.has(p_identifier)) {
-			used_uniforms[p_identifier].used = true;
+			used_uniforms[p_identifier].second = true;
 		}
 		break;
 	case IdentifierType::IDENTIFIER_FUNCTION:
 		if (HAS_WARNING(ShaderWarning::UNUSED_FUNCTION_FLAG) && used_functions.has(p_identifier)) {
-			used_functions[p_identifier].used = true;
+			used_functions[p_identifier].second = true;
 		}
 		break;
 	case IdentifierType::IDENTIFIER_LOCAL_VAR:
 		if (HAS_WARNING(ShaderWarning::UNUSED_LOCAL_VARIABLE_FLAG) &&
 			used_local_vars.has(p_function) && used_local_vars[p_function].has(p_identifier)) {
-			used_local_vars[p_function][p_identifier].used = true;
+			used_local_vars[p_function][p_identifier].second = true;
 		}
 		break;
 	default:
@@ -52473,7 +52445,7 @@ Error ShaderLanguage::_parse_block(BlockNode* p_block, const FunctionInfo& p_fun
 #ifdef DEBUG_ENABLED
 				if (check_warnings && HAS_WARNING(ShaderWarning::UNUSED_STRUCT_FLAG) &&
 					used_structs.has(struct_name)) {
-					used_structs[struct_name].used = true;
+					used_structs[struct_name].second = true;
 				}
 #endif // DEBUG_ENABLED
 			}
@@ -52627,7 +52599,7 @@ Error ShaderLanguage::_parse_block(BlockNode* p_block, const FunctionInfo& p_fun
 							used_local_vars.insert(func_name, HashMap<String, Usage>());
 						}
 
-						used_local_vars[func_name].insert(name, Usage(tk_line));
+						used_local_vars[func_name].insert(name, Usage(tk_line, false));
 					}
 				}
 #endif // DEBUG_ENABLED
@@ -53973,7 +53945,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 #ifdef DEBUG_ENABLED
 					if (check_warnings && HAS_WARNING(ShaderWarning::UNUSED_STRUCT_FLAG) &&
 						used_structs.has(struct_name)) {
-						used_structs[struct_name].used = true;
+						used_structs[struct_name].second = true;
 					}
 #endif // DEBUG_ENABLED
 					struct_dt = true;
@@ -54089,7 +54061,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 			shader->vstructs.push_back(st); // struct's order is important!
 #ifdef DEBUG_ENABLED
 			if (check_warnings && HAS_WARNING(ShaderWarning::UNUSED_STRUCT_FLAG)) {
-				used_structs.insert(st.first, Usage(tk_line));
+				used_structs.insert(st.first, Usage(tk_line, false));
 			}
 #endif // DEBUG_ENABLED
 		} break;
@@ -54911,7 +54883,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 				shader->uniforms[name] = uniform;
 #ifdef DEBUG_ENABLED
 				if (check_warnings && HAS_WARNING(ShaderWarning::UNUSED_UNIFORM_FLAG)) {
-					used_uniforms.insert(name, Usage(tk_line));
+					used_uniforms.insert(name, Usage(tk_line, false));
 				}
 #endif // DEBUG_ENABLED
 
@@ -54964,7 +54936,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 				shader->varyings[name] = varying;
 #ifdef DEBUG_ENABLED
 				if (check_warnings && HAS_WARNING(ShaderWarning::UNUSED_VARYING_FLAG)) {
-					used_varyings.insert(name, Usage(tk_line));
+					used_varyings.insert(name, Usage(tk_line, false));
 				}
 #endif // DEBUG_ENABLED
 			}
@@ -55403,7 +55375,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 					shader->vconstants.push_back(constant);
 #ifdef DEBUG_ENABLED
 					if (check_warnings && HAS_WARNING(ShaderWarning::UNUSED_CONSTANT_FLAG)) {
-						used_constants.insert(name, Usage(tk_line));
+						used_constants.insert(name, Usage(tk_line, false));
 					}
 #endif // DEBUG_ENABLED
 
@@ -55653,7 +55625,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 #ifdef DEBUG_ENABLED
 					if (check_warnings && HAS_WARNING(ShaderWarning::UNUSED_STRUCT_FLAG) &&
 						used_structs.has(param_struct_name)) {
-						used_structs[param_struct_name].used = true;
+						used_structs[param_struct_name].second = true;
 					}
 #endif // DEBUG_ENABLED
 				}
@@ -55814,7 +55786,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 #ifdef DEBUG_ENABLED
 			if (check_warnings && HAS_WARNING(ShaderWarning::UNUSED_FUNCTION_FLAG) &&
 				!p_functions.has(name)) {
-				used_functions.insert(name2, Usage(tk_line));
+				used_functions.insert(name2, Usage(tk_line, false));
 			}
 #endif // DEBUG_ENABLED
 
@@ -58185,7 +58157,7 @@ int ShaderPreprocessor::Tokenizer::get_index() const { return index; }
 void ShaderPreprocessor::Tokenizer::get_and_clear_generated(LocalVector<char32_t>* r_out)
 {
 	for (uint32_t i = 0; i < generated.size(); i++) {
-		r_out->push_back(generated[i].text);
+		r_out->push_back(generated[i].first);
 	}
 	generated.clear();
 }
@@ -58477,19 +58449,7 @@ ShaderPreprocessor::CommentRemover::CommentRemover(const String& p_code)
 	strings_open = 0;
 }
 
-// ShaderPreprocessor::Token
 
-ShaderPreprocessor::Token::Token()
-{
-	text = 0;
-	line = -1;
-}
-
-ShaderPreprocessor::Token::Token(char32_t p_text, int p_line)
-{
-	text = p_text;
-	line = p_line;
-}
 
 // ShaderPreprocessor
 
@@ -58526,7 +58486,7 @@ String ShaderPreprocessor::tokens_to_string(const LocalVector<Token>& p_tokens)
 {
 	LocalVector<char32_t> result;
 	for (const Token& token : p_tokens) {
-		result.push_back(token.text);
+		result.push_back(token.first);
 	}
 	return vector_to_string(result);
 }
@@ -58607,7 +58567,7 @@ void ShaderPreprocessor::process_define(Tokenizer* p_tokenizer)
 			args.push_back(name);
 
 			p_tokenizer->skip_whitespace();
-			char32_t next = p_tokenizer->get_token().text;
+			char32_t next = p_tokenizer->get_token().first;
 			if (next == ')') {
 				break;
 			}
@@ -59407,7 +59367,7 @@ Error ShaderPreprocessor::preprocess(State* p_state, const String& p_code, Strin
 	while (true) {
 		const Token& t = p_tokenizer.get_token();
 
-		if (t.text == 0) {
+		if (t.first == 0) {
 			break;
 		}
 
@@ -59417,11 +59377,11 @@ Error ShaderPreprocessor::preprocess(State* p_state, const String& p_code, Strin
 		if (state->disabled) {
 			// Preprocessor was disabled.
 			// Read the rest of the file into the output.
-			output.push_back(t.text);
+			output.push_back(t.first);
 			continue;
 		}
 
-		if (t.text == '#') {
+		if (t.first == '#') {
 			if (has_symbols_before_directive) {
 				set_error(RTR("Invalid symbols placed before directive."), p_tokenizer.get_line());
 				state->cyclic_include_hashes.erase(code_hash); // Remove this hash.
@@ -59430,15 +59390,15 @@ Error ShaderPreprocessor::preprocess(State* p_state, const String& p_code, Strin
 			process_directive(&p_tokenizer);
 		}
 		else {
-			if (is_char_end(t.text)) {
+			if (is_char_end(t.first)) {
 				expand_output_macros(last_size, p_tokenizer.get_line());
 				last_size = output.size();
 				has_symbols_before_directive = false;
 			}
-			else if (!is_char_space(t.text)) {
+			else if (!is_char_space(t.first)) {
 				has_symbols_before_directive = true;
 			}
-			output.push_back(t.text);
+			output.push_back(t.first);
 		}
 
 		if (!state->error.is_empty()) {
@@ -66619,12 +66579,12 @@ void RendererRD::LightStorage::_reflection_atlas_clear(ReflectionAtlas* p_reflec
 	p_reflection_atlas->depth_buffer = RID();
 
 	for (int i = 0; i < p_reflection_atlas->reflections.size(); i++) {
-		p_reflection_atlas->reflections.write[i].data.clear_reflection_data();
-		if (p_reflection_atlas->reflections[i].owner.is_null()) {
+		p_reflection_atlas->reflections.write[i].second.clear_reflection_data();
+		if (p_reflection_atlas->reflections[i].first.is_null()) {
 			continue;
 		}
 
-		reflection_probe_release_atlas_index(p_reflection_atlas->reflections[i].owner);
+		reflection_probe_release_atlas_index(p_reflection_atlas->reflections[i].first);
 	}
 
 	p_reflection_atlas->reflections.clear();
@@ -66717,7 +66677,7 @@ void RendererRD::LightStorage::reflection_probe_release_atlas_index(RID p_instan
 	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
 	ERR_FAIL_NULL(atlas);
 	ERR_FAIL_INDEX(rpi->atlas_index, atlas->reflections.size());
-	atlas->reflections.write[rpi->atlas_index].owner = RID();
+	atlas->reflections.write[rpi->atlas_index].first = RID();
 
 	// TODO investigate if this is enough? shouldn't we be freeing our textures and framebuffers?
 
@@ -66800,7 +66760,7 @@ bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
 		!atlas->update_always && update_always && atlas->reflection.is_valid();
 	const bool real_time_mipmaps_different =
 		update_always && atlas->reflection.is_valid() &&
-		atlas->reflections[0].data.layers[0].mipmaps.size() != required_real_time_mipmaps;
+		atlas->reflections[0].second.layers[0].size() != required_real_time_mipmaps;
 	if (switched_to_real_time || real_time_mipmaps_different) {
 		_reflection_atlas_clear(atlas);
 	}
@@ -66852,7 +66812,7 @@ bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
 		}
 		atlas->reflections.resize(atlas->count);
 		for (int i = 0; i < atlas->count; i++) {
-			atlas->reflections.write[i].data.update_reflection_data(atlas->reflection_texture_size,
+			atlas->reflections.write[i].second.update_reflection_data(atlas->reflection_texture_size,
 				mipmaps, false, atlas->reflection, i, update_always,
 				RendererSceneRenderRD::get_sky()->roughness_layers,
 				RendererSceneRenderRD::_render_buffers_get_preferred_color_format(),
@@ -66876,7 +66836,7 @@ bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
 
 	if (rpi->atlas_index == -1) {
 		for (int i = 0; i < atlas->reflections.size(); i++) {
-			if (atlas->reflections[i].owner.is_null()) {
+			if (atlas->reflections[i].first.is_null()) {
 				rpi->atlas_index = i;
 				break;
 			}
@@ -66889,7 +66849,7 @@ bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
 			for (int i = 0; i < atlas->reflections.size(); i++) {
 				ReflectionProbeInstance* rpi2 =
 
-					reflection_probe_instance_owner.get_or_null(atlas->reflections[i].owner);
+					reflection_probe_instance_owner.get_or_null(atlas->reflections[i].first);
 				if (rpi2->last_pass < pass_min) {
 					pass_min = rpi2->last_pass;
 					rpi->atlas_index = i;
@@ -66899,7 +66859,7 @@ bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
 	}
 
 	if (rpi->atlas_index != -1) { // should we fail if this is still -1 ?
-		atlas->reflections.write[rpi->atlas_index].owner = p_instance;
+		atlas->reflections.write[rpi->atlas_index].first = p_instance;
 	}
 
 	rpi->atlas = p_reflection_atlas;
@@ -66926,7 +66886,7 @@ bool RendererRD::LightStorage::reflection_probe_instance_end_render(
 
 	RD::draw_command_begin_label("Convert reflection probe to octahedral");
 	CopyEffects::copy_cubemap_to_octmap(atlas->color_buffer,
-		atlas->reflections.write[rpi->atlas_index].data.layers[0].mipmaps[0].framebuffer,
+		atlas->reflections.write[rpi->atlas_index].second.layers[0][0].first,
 		atlas->uv_border_size);
 	RD::draw_command_end_label();
 
@@ -66959,18 +66919,18 @@ bool RendererRD::LightStorage::reflection_probe_instance_postprocess_step(RID p_
 	if (RendererRD::LightStorage::reflection_probe_get_update_mode(rpi->probe) ==
 		RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
 		// Using real time reflections, all roughness is done in one step
-		atlas->reflections.write[rpi->atlas_index].data.create_reflection_fast_filter(false);
+		atlas->reflections.write[rpi->atlas_index].second.create_reflection_fast_filter(false);
 		rpi->rendering = false;
 		rpi->processing_layer = 1;
 		return true;
 	}
 
-	atlas->reflections.write[rpi->atlas_index].data.create_reflection_importance_sample(
+	atlas->reflections.write[rpi->atlas_index].second.create_reflection_importance_sample(
 		false, rpi->processing_layer, RendererSceneRenderRD::get_sky()->sky_ggx_samples_quality);
 
 	rpi->processing_layer++;
 	if (rpi->processing_layer ==
-		(int)atlas->reflections[rpi->atlas_index].data.layers[0].mipmaps.size()) {
+		(int)atlas->reflections[rpi->atlas_index].second.layers[0].size()) {
 		rpi->rendering = false;
 		rpi->processing_layer = 1;
 		return true;
@@ -68040,15 +68000,15 @@ RendererRD::LightStorage::ShadowCubemap* RendererRD::LightStorage::_get_shadow_c
 			tf.texture_type = RDC::TEXTURE_TYPE_CUBE;
 			tf.array_layers = 6;
 			tf.usage_bits = get_cubemap_depth_usage_bits();
-			sc.cubemap = RD::texture_create(tf, RDD::TextureView());
+			sc.first = RD::texture_create(tf, RDD::TextureView());
 		}
 
 		for (int i = 0; i < 6; i++) {
 			RID side_texture =
-				RD::texture_create_shared_from_slice(RD::TextureView(), sc.cubemap, i, 0);
+				RD::texture_create_shared_from_slice(RD::TextureView(), sc.first, i, 0);
 			Vector<RID> fbtex;
 			fbtex.push_back(side_texture);
-			sc.side_fb[i] = RD::framebuffer_create(fbtex);
+			sc.second[i] = RD::framebuffer_create(fbtex);
 		}
 
 		shadow_cubemaps[p_size] = sc;
@@ -68061,14 +68021,14 @@ RID RendererRD::LightStorage::get_cubemap(int p_size)
 {
 	ShadowCubemap* cubemap = _get_shadow_cubemap(p_size);
 
-	return cubemap->cubemap;
+	return cubemap->first;
 }
 
 RID RendererRD::LightStorage::get_cubemap_fb(int p_size, int p_pass)
 {
 	ShadowCubemap* cubemap = _get_shadow_cubemap(p_size);
 
-	return cubemap->side_fb[p_pass];
+	return cubemap->second[p_pass];
 }
 
 RDC::DataFormat RendererRD::LightStorage::get_cubemap_depth_format()
@@ -68104,8 +68064,8 @@ void RendererRD::LightStorage::finalize()
 	}
 
 	for (KeyValue<int, ShadowCubemap>& E : shadow_cubemaps) {
-		if (E.value.cubemap.is_valid()) {
-			RendererRD::LightStorage::free(E.value.cubemap);
+		if (E.value.first.is_valid()) {
+			RendererRD::LightStorage::free(E.value.first);
 		}
 	}
 	shadow_cubemaps.clear();
@@ -68381,11 +68341,11 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 			s->lod_count = new_surface.lods.size();
 
 			for (int i = 0; i < new_surface.lods.size(); i++) {
-				uint32_t indices = new_surface.lods[i].index_data.size() / (is_index_16 ? 2 : 4);
-				s->lods[i].index_buffer_size = new_surface.lods[i].index_data.size();
+				uint32_t indices = new_surface.lods[i].second.size() / (is_index_16 ? 2 : 4);
+				s->lods[i].index_buffer_size = new_surface.lods[i].second.size();
 				s->lods[i].index_array =
 					RD::index_array_create(s->lods[i].index_buffer, 0, indices);
-				s->lods[i].edge_length = new_surface.lods[i].edge_length;
+				s->lods[i].edge_length = new_surface.lods[i].first;
 				s->lods[i].index_count = indices;
 			}
 		}
@@ -68627,8 +68587,8 @@ RenderingServerTypes::SurfaceData MeshStorage::mesh_get_surface(RID p_mesh, int 
 	sd.uv_scale = s.uv_scale;
 	for (uint32_t i = 0; i < s.lod_count; i++) {
 		RenderingServerTypes::SurfaceData::LOD lod;
-		lod.edge_length = s.lods[i].edge_length;
-		lod.index_data = RD::buffer_get_data(s.lods[i].index_buffer);
+		lod.first = s.lods[i].edge_length;
+		lod.second = RD::buffer_get_data(s.lods[i].index_buffer);
 		sd.lods.push_back(lod);
 	}
 
@@ -73293,7 +73253,7 @@ void Utilities::base_update_dependency(RID p_base, DependencyTracker* p_instance
 	}
 	else if (owns_visibility_notifier(p_base)) {
 		VisibilityNotifier* vn = get_visibility_notifier(p_base);
-		p_instance->update_dependency(&vn->dependency);
+		p_instance->update_dependency(&vn->second);
 	}
 }
 
@@ -73307,7 +73267,7 @@ void Utilities::visibility_notifier_initialize(RID p_notifier)
 void Utilities::visibility_notifier_free(RID p_notifier)
 {
 	VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
-	vn->dependency.deleted_notify(p_notifier);
+	vn->second.deleted_notify(p_notifier);
 	visibility_notifier_owner.free(p_notifier);
 }
 
@@ -73315,15 +73275,15 @@ void Utilities::visibility_notifier_set_aabb(RID p_notifier, const AABB& p_aabb)
 {
 	VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
 	ERR_FAIL_NULL(vn);
-	vn->aabb = p_aabb;
-	vn->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
+	vn->first = p_aabb;
+	vn->second.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);
 }
 
 AABB Utilities::visibility_notifier_get_aabb(RID p_notifier)
 {
 	const VisibilityNotifier* vn = visibility_notifier_owner.get_or_null(p_notifier);
 	ERR_FAIL_NULL_V(vn, AABB());
-	return vn->aabb;
+	return vn->first;
 }
 
 void Utilities::capture_timestamps_begin() { RD::capture_timestamp("Frame Begin"); }
@@ -74541,14 +74501,14 @@ void RenderForwardClustered::_fill_render_list(RenderListType p_render_list,
 			}
 			else if (inst->lightmap_sh) {
 				if (lightmap_captures_used < data->scene_state.max_lightmap_captures) {
-					const Color* src_capture = inst->lightmap_sh->sh;
+					const Color* src_capture = inst->lightmap_sh->data();
 					LightmapCaptureData& lcd =
 						data->scene_state.lightmap_captures[lightmap_captures_used];
 					for (int j = 0; j < 9; j++) {
-						lcd.sh[j * 4 + 0] = src_capture[j].r;
-						lcd.sh[j * 4 + 1] = src_capture[j].g;
-						lcd.sh[j * 4 + 2] = src_capture[j].b;
-						lcd.sh[j * 4 + 3] = src_capture[j].a;
+						lcd[j * 4 + 0] = src_capture[j].r;
+						lcd[j * 4 + 1] = src_capture[j].g;
+						lcd[j * 4 + 2] = src_capture[j].b;
+						lcd[j * 4 + 3] = src_capture[j].a;
 					}
 					flags |= INSTANCE_DATA_FLAG_USE_LIGHTMAP_CAPTURE;
 					inst->gi_offset_cache = lightmap_captures_used;
@@ -74849,8 +74809,8 @@ void RenderForwardClustered::_update_sdfgi(RenderDataRD* p_render_data)
 					p_render_data->camera_attributes);
 		}
 		for (int i = 0; i < p_render_data->render_sdfgi_region_count; i++) {
-			sdfgi->render_region(rb, p_render_data->render_sdfgi_regions[i].region,
-				p_render_data->render_sdfgi_regions[i].instances, exposure_normalization);
+			sdfgi->render_region(rb, p_render_data->render_sdfgi_regions[i].first,
+				p_render_data->render_sdfgi_regions[i].second, exposure_normalization);
 		}
 		if (p_render_data->sdfgi_update_data->update_static) {
 			sdfgi->render_static_lights(p_render_data, rb,
@@ -79215,7 +79175,7 @@ void RenderForwardClustered::GeometryInstanceForwardClustered::set_lightmap_capt
 				RenderForwardClustered::data->geometry_instance_lightmap_sh.alloc();
 		}
 
-		memcpy(lightmap_sh->sh, p_sh9, sizeof(Color) * 9);
+		memcpy(lightmap_sh->data(), p_sh9, sizeof(Color) * 9);
 	}
 	else {
 		if (lightmap_sh != nullptr) {
@@ -80558,14 +80518,16 @@ void RenderForwardMobile::fill_push_constant_instance_indices(
 	p_instance_data->reflection_probes[0] = 0xFFFFFFFF;
 	p_instance_data->reflection_probes[1] = 0xFFFFFFFF;
 
-	ForwardIDByMapSort sorted_reflection_probes[MAX_RDL_CULL];
+	using ForwardIDByMap = Pair<uint8_t, RendererRD::ForwardID>;
+	ForwardIDByMap sorted_reflection_probes[MAX_RDL_CULL];
 	for (uint32_t i = 0; i < p_instance->reflection_probe_count; i++) {
-		sorted_reflection_probes[i].forward_id = p_instance->reflection_probes[i];
-		sorted_reflection_probes[i].map = allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE]
+		sorted_reflection_probes[i].second = p_instance->reflection_probes[i];
+		sorted_reflection_probes[i].first = allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE]
 											  .map[p_instance->reflection_probes[i]];
 	}
 
-	SortArray<ForwardIDByMapSort> sort_array;
+	auto map_desc = [](const ForwardIDByMap& a, const ForwardIDByMap& b) { return a.first > b.first; };
+	SortArray<ForwardIDByMap, decltype(map_desc)> sort_array{ map_desc };
 	sort_array.sort(sorted_reflection_probes, p_instance->reflection_probe_count);
 
 	idx = 0;
@@ -80574,11 +80536,11 @@ void RenderForwardMobile::fill_push_constant_instance_indices(
 		uint32_t shift = (idx & 0x3) << 3;
 		uint32_t mask = ~(0xFF << shift);
 		if (allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE]
-				.last_pass[sorted_reflection_probes[i].forward_id] == current_frame) {
+				.last_pass[sorted_reflection_probes[i].second] == current_frame) {
 			p_instance_data->reflection_probes[ofs] &= mask;
 			p_instance_data->reflection_probes[ofs] |=
 				uint32_t(allocators[RendererRD::FORWARD_ID_TYPE_REFLECTION_PROBE]
-							 .map[sorted_reflection_probes[i].forward_id])
+							 .map[sorted_reflection_probes[i].second])
 				<< shift;
 			idx++;
 		}
@@ -82112,14 +82074,14 @@ void RenderForwardMobile::_fill_render_list(RenderListType p_render_list,
 			}
 			else if (inst->lightmap_sh) {
 				if (lightmap_captures_used < data->scene_state.max_lightmap_captures) {
-					const Color* src_capture = inst->lightmap_sh->sh;
+					const Color* src_capture = inst->lightmap_sh->data();
 					LightmapCaptureData& lcd =
 						data->scene_state.lightmap_captures[lightmap_captures_used];
 					for (int j = 0; j < 9; j++) {
-						lcd.sh[j * 4 + 0] = src_capture[j].r;
-						lcd.sh[j * 4 + 1] = src_capture[j].g;
-						lcd.sh[j * 4 + 2] = src_capture[j].b;
-						lcd.sh[j * 4 + 3] = src_capture[j].a;
+						lcd[j * 4 + 0] = src_capture[j].r;
+						lcd[j * 4 + 1] = src_capture[j].g;
+						lcd[j * 4 + 2] = src_capture[j].b;
+						lcd[j * 4 + 3] = src_capture[j].a;
 					}
 					flags |= INSTANCE_DATA_FLAG_USE_LIGHTMAP_CAPTURE;
 					inst->gi_offset_cache = lightmap_captures_used;
@@ -82342,7 +82304,7 @@ void RenderForwardMobile::GeometryInstanceForwardMobile::set_lightmap_capture(co
 				RenderForwardMobile::data->geometry_instance_lightmap_sh.alloc();
 		}
 
-		memcpy(lightmap_sh->sh, p_sh9, sizeof(Color) * 9);
+		memcpy(lightmap_sh->data(), p_sh9, sizeof(Color) * 9);
 	}
 	else {
 		if (lightmap_sh != nullptr) {

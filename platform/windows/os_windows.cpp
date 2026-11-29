@@ -1093,16 +1093,16 @@ OS::TimeZoneInfo OS_Windows::get_time_zone_info() const {
 	// Daylight Bias needs to be added to the bias if DST is in effect, or else it will not properly update.
 	TimeZoneInfo ret;
 	if (is_daylight) {
-		ret.name = info.DaylightName;
-		ret.bias = info.Bias + info.DaylightBias;
+		ret.second = info.DaylightName;
+		ret.first = info.Bias + info.DaylightBias;
 	} else {
-		ret.name = info.StandardName;
-		ret.bias = info.Bias + info.StandardBias;
+		ret.second = info.StandardName;
+		ret.first = info.Bias + info.StandardBias;
 	}
 
 	// Bias value returned by GetTimeZoneInformation is inverted of what we expect
 	// For example, on GMT-3 GetTimeZoneInformation return a Bias of 180, so invert the value to get -180
-	ret.bias = -ret.bias;
+	ret.first = -ret.first;
 	return ret;
 }
 

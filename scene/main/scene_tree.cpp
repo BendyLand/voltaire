@@ -1046,27 +1046,6 @@ bool SceneTree::process(double p_time)
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
 
-#ifdef GODOT_SCENE_TREE_FTI_VERIFY
-// --- scene_tree_fti_tests.h ---
-#include <cstdint>
-
-class Node3D;
-class Node;
-struct Transform3D;
-
-class SceneTreeFTITests
-{
-	void debug_verify_failed(const Node3D* p_node, const Transform3D& p_test);
-
-public:
-	void update_dirty_nodes(Node* p_node, uint32_t p_current_half_frame,
-		float p_interpolation_fraction, bool p_active,
-		const Transform3D* p_parent_global_xform = nullptr, int p_depth = 0);
-	void frame_update(Node* p_root, uint32_t p_half_frame, float p_interpolation_fraction);
-
-	SceneTreeFTITests();
-};
-#endif
 
 #ifdef DEV_ENABLED
 
@@ -1091,12 +1070,6 @@ void SceneTreeFTI::finalize()
 	if (!data) {
 		return;
 	}
-#ifdef GODOT_SCENE_TREE_FTI_VERIFY
-	if (data->_tests) {
-		memfree(data->_tests);
-		data->_tests = nullptr;
-	}
-#endif
 	memdelete(data);
 	data = nullptr;
 }
@@ -1457,244 +1430,6 @@ void SceneTreeFTI::_reset_flags(Node*) {}
 
 #ifndef _3D_DISABLED
 
-#ifdef GODOT_SCENE_TREE_FTI_VERIFY
-#include "servers/display/display_server.h"
-
-void SceneTreeFTITests::debug_verify_failed(const Node3D* p_node_3d, const Transform3D& p_test)
-{
-	print_line("VERIFY FAILED\n");
-	print_line("test xform : " + String(p_test));
-
-	bool first = true;
-
-	while (p_node_3d) {
-		int32_t depth = MAX(p_node_3d->_get_scene_tree_depth(), 0);
-		String tabs;
-		for (int32_t n = 0; n < depth; n++) {
-			tabs += "\t";
-		}
-
-		bool interp_equal = p_node_3d->_get_cached_global_transform_interpolated() == p_test;
-		bool glob_equal = p_node_3d->get_global_transform() == p_test;
-
-		String sz = tabs + p_node_3d->get_description() + "\n";
-
-		if (first) {
-			sz += tabs + "... " + String(p_test) + "\n";
-		}
-
-		sz += tabs + (p_node_3d->data.fti_global_xform_interp_set ? "[I] " : "[i] ") +
-			  String(p_node_3d->_get_cached_global_transform_interpolated()) +
-			  (interp_equal ? " ***" : "") + "\n";
-		sz += tabs + "[g] " + String(p_node_3d->get_global_transform()) +
-			  (glob_equal ? " ***" : "");
-
-		print_line(sz);
-
-		p_node_3d = p_node_3d->get_parent_node_3d();
-		first = false;
-	}
-}
-
-void SceneTreeFTITests::update_dirty_nodes(Node* p_node, uint32_t p_current_half_frame,
-	float p_interpolation_fraction, bool p_active, const Transform3D* p_parent_global_xform,
-	int p_depth)
-{
-	if (!SceneTreeFTI::data) {
-		return;
-	}
-	SceneTreeFTI::Data& data = *SceneTreeFTI::data;
-
-	bool should_verify =
-		(data.traversal_mode == SceneTreeFTI::TM_DEBUG) && data.use_optimized_traversal_method;
-	bool set_state = !should_verify;
-
-	Node3D* s = dynamic_cast<Node3D*>(p_node);
-
-	if (s && !s->is_visible()) {
-		return;
-	}
-
-	if (!s) {
-		for (int n = 0; n < p_node->get_child_count(); n++) {
-			update_dirty_nodes(p_node->get_child(n), p_current_half_frame, p_interpolation_fraction,
-				p_active, nullptr, p_depth + 1);
-		}
-		return;
-	}
-
-	if (s->_test_dirty_bits(Node3D::DIRTY_GLOBAL_TRANSFORM)) {
-		_ALLOW_DISCARD_ s->get_global_transform();
-	}
-
-	if (!p_active) {
-		if (data.frame_start) {
-			if (s->data.fti_on_frame_xform_list || s->data.fti_frame_xform_force_update) {
-				p_active = true;
-			}
-		}
-		else {
-			if (s->_test_dirty_bits(Node3D::DIRTY_GLOBAL_INTERPOLATED_TRANSFORM)) {
-				p_active = true;
-			}
-		}
-	}
-
-	if (data.frame_start) {
-		s->data.fti_global_xform_interp_set = p_active;
-	}
-
-	if (p_active) {
-		Transform3D local_interp;
-		if (s->is_physics_interpolated()) {
-			if (s->data.fti_on_tick_xform_list) {
-				TransformInterpolator::interpolate_transform_3d(s->data.local_transform_prev,
-					s->get_transform(), local_interp, p_interpolation_fraction);
-			}
-			else {
-				local_interp = s->get_transform();
-			}
-		}
-		else {
-			local_interp = s->get_transform();
-		}
-
-		if (!s->is_set_as_top_level()) {
-			if (p_parent_global_xform) {
-				if (should_verify) {
-					Transform3D test = (*p_parent_global_xform) * local_interp;
-					if (s->data.disable_scale) {
-						test.basis.orthonormalize();
-					}
-					if (s->data.global_transform_interpolated != test) {
-						debug_verify_failed(s, test);
-						DEV_ASSERT(s->data.global_transform_interpolated == test);
-					}
-				}
-				else {
-					s->data.global_transform_interpolated =
-						s->data.fti_is_identity_xform ? (*p_parent_global_xform)
-													  : (*p_parent_global_xform) * local_interp;
-				}
-			}
-			else {
-				const Node3D* parent = s->get_parent_node_3d();
-
-				if (parent) {
-					const Transform3D& parent_glob = parent->data.fti_global_xform_interp_set
-														 ? parent->data.global_transform_interpolated
-														 : parent->get_global_transform();
-
-					if (should_verify) {
-						Transform3D test = parent_glob * local_interp;
-						if (s->data.disable_scale) {
-							test.basis.orthonormalize();
-						}
-						if (s->data.global_transform_interpolated != test) {
-							debug_verify_failed(s, test);
-							DEV_ASSERT(s->data.global_transform_interpolated == test);
-						}
-					}
-					else {
-						s->data.global_transform_interpolated = s->data.fti_is_identity_xform
-																	? parent_glob
-																	: parent_glob * local_interp;
-					}
-				}
-				else {
-					if (set_state) {
-						s->data.global_transform_interpolated = local_interp;
-					}
-				}
-			}
-		}
-		else {
-			if (set_state) {
-				s->data.global_transform_interpolated = local_interp;
-			}
-		}
-
-		if (set_state) {
-			if (s->data.disable_scale) {
-				s->data.global_transform_interpolated.basis.orthonormalize();
-			}
-
-			s->fti_update_servers_xform();
-
-			s->data.fti_frame_xform_force_update = false;
-		}
-
-		s->data.fti_processed = true;
-	} // if active.
-
-	if (set_state) {
-		s->_clear_dirty_bits(Node3D::DIRTY_GLOBAL_INTERPOLATED_TRANSFORM);
-	}
-
-	for (int n = 0; n < p_node->get_child_count(); n++) {
-		update_dirty_nodes(p_node->get_child(n), p_current_half_frame, p_interpolation_fraction,
-			p_active,
-			s->data.fti_global_xform_interp_set ? &s->data.global_transform_interpolated
-												: &s->data.global_transform,
-			p_depth + 1);
-	}
-}
-
-void SceneTreeFTITests::frame_update(
-	Node* p_root, uint32_t p_half_frame, float p_interpolation_fraction)
-{
-	if (!SceneTreeFTI::data) {
-		return;
-	}
-	SceneTreeFTI::Data& data = *SceneTreeFTI::data;
-
-	// For testing, use both methods.
-	// FIRST the entire tree, writing out state.
-	{
-		data.use_optimized_traversal_method = false;
-		update_dirty_nodes(p_root, p_half_frame, p_interpolation_fraction, false);
-	}
-
-	// SECOND the optimized depth lists only,
-	// no writing of state, and verifying results.
-	{
-		data.use_optimized_traversal_method = true;
-
-		SceneTreeFTI::_create_depth_lists();
-
-		for (uint32_t d = 0; d < SceneTreeFTI::Data::scene_tree_depth_limit; d++) {
-			const LocalVector<Node3D*>& list = data.dirty_node_depth_lists[d];
-
-			for (uint32_t n = 0; n < list.size(); n++) {
-				Node3D* s = list[n];
-
-				if (s->data.fti_processed) {
-					continue;
-				}
-
-				if (s->has_render_instance()) {
-					if (!s->_is_vi_visible()) {
-						continue;
-					}
-				}
-				else if (!s->is_visible_in_tree()) {
-					continue;
-				}
-
-				update_dirty_nodes(s, p_half_frame, p_interpolation_fraction, true);
-			}
-		}
-
-		SceneTreeFTI::_clear_depth_lists();
-	}
-}
-
-SceneTreeFTITests::SceneTreeFTITests()
-{
-	print_line("SceneTreeFTI : GODOT_SCENE_TREE_FTI_VERIFY defined");
-}
-
-#endif // def GODOT_SCENE_TREE_FTI_VERIFY
 
 #endif // ndef _3D_DISABLED
 
@@ -8292,20 +8027,6 @@ void Viewport::update_mouse_cursor_state()
 	}
 }
 
-template <> Camera3D* Viewport::CameraOverride<Camera3D>::get_overridden_camera() const {}
-
-template <> Camera2D* Viewport::CameraOverride<Camera2D>::get_overridden_camera() const {}
-
-template <> void Viewport::CameraOverride<Camera3D>::enable(Viewport*, Camera3D const*) {}
-
-template <> void Viewport::CameraOverride<Camera3D>::disable(Camera3D*) {}
-
-template <> void Viewport::CameraOverride<Camera2D>::set_overridden_camera(Camera2D const*) {}
-
-template <> void Viewport::CameraOverride<Camera2D>::enable(Viewport*, Camera2D const*) {}
-
-template <> void Viewport::CameraOverride<Camera2D>::disable(Camera2D*) {}
-
 void Viewport::set_canvas_cull_mask(uint32_t p_canvas_cull_mask)
 {
 	ERR_MAIN_THREAD_GUARD;
@@ -8365,13 +8086,6 @@ void Viewport::_audio_listener_2d_remove(AudioListener2D* p_audio_listener)
 
 void Viewport::_camera_2d_set(Camera2D* p_camera_2d)
 {
-#if DEBUG_ENABLED
-	if (is_camera_2d_override_enabled()) {
-		camera_2d_override.set_overridden_camera(p_camera_2d);
-		return;
-	}
-#endif // DEBUG_ENABLED
-
 	camera_2d = p_camera_2d;
 }
 
@@ -8405,36 +8119,24 @@ Camera2D* Viewport::get_camera_2d() const
 }
 
 #if DEBUG_ENABLED
-void Viewport::enable_camera_2d_override(bool p_enable)
-{
-	ERR_MAIN_THREAD_GUARD;
-
-	if (p_enable) {
-		camera_2d_override.enable(this, camera_2d);
-	}
-	else {
-		camera_2d_override.disable(camera_2d);
-	}
-}
+void Viewport::enable_camera_2d_override(bool p_enable) { ERR_MAIN_THREAD_GUARD; }
 
 bool Viewport::is_camera_2d_override_enabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return camera_2d_override.is_enabled();
+	return false;
 }
 
 Camera2D* Viewport::get_overridden_camera_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
-	ERR_FAIL_COND_V(!camera_2d_override.is_enabled(), nullptr);
-	return camera_2d_override.get_overridden_camera();
+	ERR_FAIL_V(nullptr);
 }
 
 Camera2D* Viewport::get_override_camera_2d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
-	ERR_FAIL_COND_V(!camera_2d_override.is_enabled(), nullptr);
-	return camera_2d_override.is_enabled() ? get_camera_2d() : nullptr;
+	ERR_FAIL_V(nullptr);
 }
 #endif // DEBUG_ENABLED
 
@@ -8563,36 +8265,24 @@ void Viewport::_camera_3d_make_next_current(Camera3D* p_exclude)
 }
 
 #if DEBUG_ENABLED
-void Viewport::enable_camera_3d_override(bool p_enable)
-{
-	ERR_MAIN_THREAD_GUARD;
-
-	if (p_enable) {
-		camera_3d_override.enable(this, camera_3d);
-	}
-	else {
-		camera_3d_override.disable(camera_3d);
-	}
-}
+void Viewport::enable_camera_3d_override(bool p_enable) { ERR_MAIN_THREAD_GUARD; }
 
 bool Viewport::is_camera_3d_override_enabled() const
 {
 	ERR_READ_THREAD_GUARD_V(false);
-	return camera_3d_override.is_enabled();
+	return false;
 }
 
 Camera3D* Viewport::get_overridden_camera_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
-	ERR_FAIL_COND_V(!camera_3d_override.is_enabled(), nullptr);
-	return camera_3d_override.get_overridden_camera();
+	ERR_FAIL_V(nullptr);
 }
 
 Camera3D* Viewport::get_override_camera_3d() const
 {
 	ERR_READ_THREAD_GUARD_V(nullptr);
-	ERR_FAIL_COND_V(!camera_3d_override.is_enabled(), nullptr);
-	return get_camera_3d();
+	ERR_FAIL_V(nullptr);
 }
 #endif // DEBUG_ENABLED
 
@@ -8876,17 +8566,6 @@ SubViewport::SubViewport()
 	Renderer::viewport_set_size(
 		get_viewport_rid(), get_size().width, get_size().height, get_view_count());
 }
-
-#if DEBUG_ENABLED
-template <class T> bool Viewport::CameraOverride<T>::is_enabled() const { return enabled; }
-
-// Explicit template instantiation to allow template definitions inside cpp file
-// and prevent instantiation using other than the desired camera types.
-template class Viewport::CameraOverride<Camera2D>;
-#ifndef _3D_DISABLED
-template class Viewport::CameraOverride<Camera3D>;
-#endif // _3D_DISABLED
-#endif // DEBUG_ENABLED
 
 void Viewport::_sub_window_grab_focus(Window* p_window) {}
 
@@ -11764,7 +11443,7 @@ void AnimationNode::make_invalid(
 	// preferred. If we were to implement it, we should add an option in the project settings'
 	// animation tab, like `enum PrintErrorMode: {NONE, LOOSE, STRICT}`.
 	InvalidInstance& invalid_instance = p_process_state.invalid_instances[p_instance.path];
-	invalid_instance.errors.push_back(p_reason);
+	invalid_instance.first.push_back(p_reason);
 }
 
 AnimationNode::NodeTimeInfo AnimationNode::blend_input(ProcessState& p_process_state,
@@ -12239,17 +11918,17 @@ void AnimationTree::_add_validation_error(
 	AnimationNode::InvalidInstance& invalid_instance = process_state.invalid_instances[p_path];
 
 	if (p_input_index == -1) {
-		if (invalid_instance.errors.find(p_error) == -1) {
-			invalid_instance.errors.push_back(p_error);
+		if (invalid_instance.first.find(p_error) == -1) {
+			invalid_instance.first.push_back(p_error);
 		}
 	}
 	else {
-		for (const AnimationNode::InvalidInstance::InputError& E : invalid_instance.input_errors) {
+		for (const AnimationNode::InputError& E : invalid_instance.second) {
 			if (E.first == p_input_index) {
 				return;
 			}
 		}
-		invalid_instance.input_errors.push_back({p_input_index, p_error});
+		invalid_instance.second.push_back({p_input_index, p_error});
 	}
 }
 
@@ -13373,7 +13052,7 @@ bool AnimationNodeBlendNode::add_input(const String& p_name)
 {
 	if (AnimationNode::add_input(p_name)) {
 		if (node_type == NODE_TRANSITION) {
-			input_data.push_back(InputData());
+			input_data.push_back(INPUT_RESET);
 		}
 		return true;
 	}
@@ -13399,37 +13078,37 @@ bool AnimationNodeBlendNode::set_input_name(int p_input, const String& p_name)
 void AnimationNodeBlendNode::set_input_as_auto_advance(int p_input, bool p_enable)
 {
 	ERR_FAIL_INDEX(p_input, (int)input_data.size());
-	input_data[p_input].auto_advance = p_enable;
+	if (p_enable) { input_data[p_input] |= INPUT_AUTO_ADVANCE; } else { input_data[p_input] &= ~INPUT_AUTO_ADVANCE; }
 }
 
 bool AnimationNodeBlendNode::is_input_set_as_auto_advance(int p_input) const
 {
 	ERR_FAIL_INDEX_V(p_input, (int)input_data.size(), false);
-	return input_data[p_input].auto_advance;
+	return (input_data[p_input] & INPUT_AUTO_ADVANCE) != 0;
 }
 
 void AnimationNodeBlendNode::set_input_break_loop_at_end(int p_input, bool p_enable)
 {
 	ERR_FAIL_INDEX(p_input, (int)input_data.size());
-	input_data[p_input].break_loop_at_end = p_enable;
+	if (p_enable) { input_data[p_input] |= INPUT_BREAK_LOOP; } else { input_data[p_input] &= ~INPUT_BREAK_LOOP; }
 }
 
 bool AnimationNodeBlendNode::is_input_loop_broken_at_end(int p_input) const
 {
 	ERR_FAIL_INDEX_V(p_input, (int)input_data.size(), false);
-	return input_data[p_input].break_loop_at_end;
+	return (input_data[p_input] & INPUT_BREAK_LOOP) != 0;
 }
 
 void AnimationNodeBlendNode::set_input_reset(int p_input, bool p_enable)
 {
 	ERR_FAIL_INDEX(p_input, (int)input_data.size());
-	input_data[p_input].reset = p_enable;
+	if (p_enable) { input_data[p_input] |= INPUT_RESET; } else { input_data[p_input] &= ~INPUT_RESET; }
 }
 
 bool AnimationNodeBlendNode::is_input_reset(int p_input) const
 {
 	ERR_FAIL_INDEX_V(p_input, (int)input_data.size(), true);
-	return input_data[p_input].reset;
+	return (input_data[p_input] & INPUT_RESET) != 0;
 }
 
 void AnimationNodeBlendNode::set_xfade_time(double p_fade) { xfade_time = p_fade; }
@@ -13569,22 +13248,6 @@ AnimationNodeBlendTree::ConnectionError AnimationNodeBlendTree::can_connect_node
 		}
 	}
 	return CONNECTION_OK;
-}
-
-void AnimationNodeBlendTree::get_node_connections(LocalVector<NodeConnection>* r_connections) const
-{
-	for (const KeyValue<String, Node>& E : nodes) {
-		for (uint32_t i = 0; i < E.value.connections.size(); i++) {
-			const String output = E.value.connections[i];
-			if (output != String()) {
-				NodeConnection nc;
-				nc.input_node = E.key;
-				nc.input_index = i;
-				nc.output_node = output;
-				r_connections->push_back(nc);
-			}
-		}
-	}
 }
 
 String AnimationNodeBlendTree::get_caption() const { return "BlendTree"; }
@@ -15347,15 +15010,15 @@ void AnimationMixer::_animation_changed(const String& p_name) { _clear_caches();
 void AnimationMixer::get_animation_library_list(LocalVector<String>* p_libraries) const
 {
 	for (const AnimationLibraryData& lib : animation_libraries) {
-		p_libraries->push_back(lib.name);
+		p_libraries->push_back(lib.first);
 	}
 }
 
 Ref<AnimationLibrary> AnimationMixer::get_animation_library(const String& p_name) const
 {
 	for (const AnimationLibraryData& lib : animation_libraries) {
-		if (lib.name == p_name) {
-			return lib.library;
+		if (lib.first == p_name) {
+			return lib.second;
 		}
 	}
 	ERR_FAIL_V(Ref<AnimationLibrary>());
@@ -15364,7 +15027,7 @@ Ref<AnimationLibrary> AnimationMixer::get_animation_library(const String& p_name
 bool AnimationMixer::has_animation_library(const String& p_name) const
 {
 	for (const AnimationLibraryData& lib : animation_libraries) {
-		if (lib.name == p_name) {
+		if (lib.first == p_name) {
 			return true;
 		}
 	}
@@ -21262,20 +20925,17 @@ float GraphEdit::_get_shader_line_width() { return lines_thickness * tc_base_sca
 
 void GraphEdit::add_valid_connection_type(int p_type, int p_with_type)
 {
-	ConnectionType ct(p_type, p_with_type);
-	valid_connection_types.insert(ct);
+	valid_connection_types.insert(_conn_type_key(p_type, p_with_type));
 }
 
 void GraphEdit::remove_valid_connection_type(int p_type, int p_with_type)
 {
-	ConnectionType ct(p_type, p_with_type);
-	valid_connection_types.erase(ct);
+	valid_connection_types.erase(_conn_type_key(p_type, p_with_type));
 }
 
 bool GraphEdit::is_valid_connection_type(int p_type, int p_with_type) const
 {
-	ConnectionType ct(p_type, p_with_type);
-	return valid_connection_types.has(ct);
+	return valid_connection_types.has(_conn_type_key(p_type, p_with_type));
 }
 
 bool GraphEdit::is_snapping_enabled() const { return snapping_enabled; }
@@ -33079,39 +32739,7 @@ Rect2i TextEdit::get_rect_at_line_column(int p_line, int p_column) const
 		return Rect2i();
 	}
 
-	if (line_drawing_cache.is_empty() || !line_drawing_cache.has(p_line)) {
-		// Line is not in the cache, which means it's outside of the viewing area.
-		return Rect2i(-1, -1, 0, 0);
-	}
-	LineDrawingCache cache_entry = line_drawing_cache[p_line];
-
-	int wrap_index = get_line_wrap_index_at_column(p_line, p_column);
-	if (wrap_index >= cache_entry.first_visible_chars.size()) {
-		// Line seems to be wrapped beyond the viewable area.
-		return Rect2i(-1, -1, 0, 0);
-	}
-
-	int first_visible_char = cache_entry.first_visible_chars[wrap_index];
-	int last_visible_char = cache_entry.last_visible_chars[wrap_index];
-	if (p_column < first_visible_char || p_column > last_visible_char) {
-		// Character is outside of the viewing area, no point calculating its position.
-		return Rect2i(-1, -1, 0, 0);
-	}
-
-	const float wrap_indent = _get_wrap_indent_offset(p_line, wrap_index, is_layout_rtl());
-
-	Point2i pos, size;
-	pos.y = cache_entry.y_offset + get_line_height() * wrap_index;
-	pos.x = get_total_gutter_width() + get_line_start_margin() + wrap_indent - get_h_scroll();
-
-	RID text_rid = text.get_line_data(p_line)->get_line_rid(wrap_index);
-	Vector2 col_bounds = TS->shaped_text_get_grapheme_bounds(text_rid, p_column);
-	pos.x += col_bounds.x;
-	size.x = col_bounds.y - col_bounds.x;
-
-	size.y = get_line_height();
-
-	return Rect2i(pos, size);
+	return Rect2i(-1, -1, 0, 0);
 }
 
 int TextEdit::get_line_start_margin() const
@@ -40928,58 +40556,6 @@ void GPUParticles2D::set_visibility_rect(const Rect2& p_visibility_rect) {}
 
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
-// --- line_builder.h ---
-#include "servers/display/display_server.h"
-
-class LineBuilder {
-public:
-	// TODO Move in a struct and reference it
-	// Input
-	Vector<Vector2> points;
-	Line2D::LineJointMode joint_mode = Line2D::LINE_JOINT_SHARP;
-	Line2D::LineCapMode begin_cap_mode = Line2D::LINE_CAP_NONE;
-	Line2D::LineCapMode end_cap_mode = Line2D::LINE_CAP_NONE;
-	bool closed = false;
-	float width = 10.0;
-	Curve *curve = nullptr;
-	Color default_color = Color(0.4, 0.5, 1);
-	Gradient *gradient = nullptr;
-	Line2D::LineTextureMode texture_mode = Line2D::LineTextureMode::LINE_TEXTURE_NONE;
-	float sharp_limit = 2.f;
-	int round_precision = 8;
-	float tile_aspect = 1.f; // w/h
-	// TODO offset_joints option (offers alternative implementation of round joints)
-
-	// TODO Move in a struct and reference it
-	// Output
-	Vector<Vector2> vertices;
-	Vector<Color> colors;
-	Vector<Vector2> uvs;
-	Vector<int> indices;
-
-	LineBuilder();
-
-	void build();
-
-private:
-	enum Orientation {
-		UP = 0,
-		DOWN = 1
-	};
-
-	// Triangle-strip methods
-	void strip_begin(Vector2 up, Vector2 down, Color color, float uvx);
-	void strip_new_quad(Vector2 up, Vector2 down, Color color, float uvx);
-	void strip_add_quad(Vector2 up, Vector2 down, Color color, float uvx);
-	void strip_add_tri(Vector2 up, Orientation orientation);
-	void strip_add_arc(Vector2 center, float angle_delta, Orientation orientation);
-
-	void new_arc(Vector2 center, Vector2 vbegin, float angle_delta, Color color, Rect2 uv_rect);
-
-private:
-	bool _interpolate_color = false;
-	int _last_index[2] = {}; // Index of last up and down vertices of the strip
-};
 #include "servers/display/display_server.h"
 
 Line2D::Line2D() {}
@@ -41073,570 +40649,6 @@ void Line2D::_draw() {}
 
 #include "servers/display/display_server.h"
 
-// Utility method.
-static inline Vector2 interpolate(const Rect2 &r, const Vector2 &v) {
-	return Vector2(
-			Math::lerp(r.position.x, r.position.x + r.get_size().x, v.x),
-			Math::lerp(r.position.y, r.position.y + r.get_size().y, v.y));
-}
-
-LineBuilder::LineBuilder() {
-}
-
-void LineBuilder::build() {
-	// Need at least 2 points to draw a line, so clear the output and return.
-	if (points.size() < 2) {
-		vertices.clear();
-		colors.clear();
-		indices.clear();
-		uvs.clear();
-		return;
-	}
-
-	ERR_FAIL_COND(tile_aspect <= 0.f);
-
-	const float hw = width / 2.f;
-	const float hw_sq = hw * hw;
-	const float sharp_limit_sq = sharp_limit * sharp_limit;
-	const int point_count = points.size();
-	const bool wrap_around = closed && point_count > 2;
-
-	_interpolate_color = gradient != nullptr;
-	const bool retrieve_curve = curve != nullptr;
-	const bool distance_required = _interpolate_color || retrieve_curve ||
-			texture_mode == Line2D::LINE_TEXTURE_TILE ||
-			texture_mode == Line2D::LINE_TEXTURE_STRETCH;
-
-	// Initial values
-
-	Vector2 pos0 = points[0];
-	Vector2 pos1 = points[1];
-	Vector2 f0 = (pos1 - pos0).normalized();
-	Vector2 u0 = f0.orthogonal();
-	Vector2 pos_up0 = pos0;
-	Vector2 pos_down0 = pos0;
-
-	Color color0;
-	Color color1;
-
-	float current_distance0 = 0.f;
-	float current_distance1 = 0.f;
-	float total_distance = 0.f;
-
-	float width_factor = 1.f;
-	float modified_hw = hw;
-	if (retrieve_curve) {
-		width_factor = curve->sample_baked(0.f);
-		modified_hw = hw * width_factor;
-	}
-
-	if (distance_required) {
-		// Calculate the total distance.
-		for (int i = 1; i < point_count; ++i) {
-			total_distance += points[i].distance_to(points[i - 1]);
-		}
-		if (wrap_around) {
-			total_distance += points[point_count - 1].distance_to(pos0);
-		} else {
-			// Adjust the total distance.
-			// The line's outer length may be a little higher due to the end caps.
-			if (begin_cap_mode == Line2D::LINE_CAP_BOX || begin_cap_mode == Line2D::LINE_CAP_ROUND) {
-				total_distance += modified_hw;
-			}
-			if (end_cap_mode == Line2D::LINE_CAP_BOX || end_cap_mode == Line2D::LINE_CAP_ROUND) {
-				if (retrieve_curve) {
-					total_distance += hw * curve->sample_baked(1.f);
-				} else {
-					total_distance += hw;
-				}
-			}
-		}
-	}
-
-	if (point_count < 2 || (distance_required && Math::is_zero_approx(total_distance))) {
-		// Zero-length line, nothing to build.
-		return;
-	}
-
-	if (_interpolate_color) {
-		color0 = gradient->get_color(0);
-	} else {
-		colors.push_back(default_color);
-	}
-
-	float uvx0 = 0.f;
-	float uvx1 = 0.f;
-
-	pos_up0 += u0 * modified_hw;
-	pos_down0 -= u0 * modified_hw;
-
-	// Begin cap
-	if (!wrap_around) {
-		if (begin_cap_mode == Line2D::LINE_CAP_BOX) {
-			// Push back first vertices a little bit.
-			pos_up0 -= f0 * modified_hw;
-			pos_down0 -= f0 * modified_hw;
-
-			current_distance0 += modified_hw;
-			current_distance1 = current_distance0;
-		} else if (begin_cap_mode == Line2D::LINE_CAP_ROUND) {
-			if (texture_mode == Line2D::LINE_TEXTURE_TILE) {
-				uvx0 = width_factor * 0.5f / tile_aspect;
-			} else if (texture_mode == Line2D::LINE_TEXTURE_STRETCH) {
-				uvx0 = width * width_factor / total_distance;
-			}
-			new_arc(pos0, pos_up0 - pos0, -Math::PI, color0, Rect2(0.f, 0.f, uvx0 * 2, 1.f));
-			current_distance0 += modified_hw;
-			current_distance1 = current_distance0;
-		}
-		strip_begin(pos_up0, pos_down0, color0, uvx0);
-	}
-
-	/*
-	 *  pos_up0 ------------- pos_up1 --------------------
-	 *     |                     |
-	 *   pos0 - - - - - - - - - pos1 - - - - - - - - - pos2
-	 *     |                     |
-	 * pos_down0 ------------ pos_down1 ------------------
-	 *
-	 *   i-1                     i                      i+1
-	 */
-
-	// http://labs.hyperandroid.com/tag/opengl-lines
-	// (not the same implementation but visuals help a lot)
-
-	// If the polyline wraps around, then draw two more segments with joints:
-	// The last one, which should normally end with an end cap, and the one that matches the end and the beginning.
-	int segments_count = wrap_around ? point_count : (point_count - 2);
-	// The wraparound case starts with a "fake walk" from the end of the polyline
-	// to its beginning, so that its first joint is correct, without drawing anything.
-	int first_point = wrap_around ? -1 : 1;
-
-	// If the line wraps around, these variables will be used for the final segment.
-	Vector2 first_pos_up, first_pos_down;
-	bool is_first_joint_sharp = false;
-
-	// For each additional segment
-	for (int i = first_point; i <= segments_count; ++i) {
-		pos1 = points[(i == -1) ? point_count - 1 : i % point_count]; // First point.
-		Vector2 pos2 = points[(i + 1) % point_count]; // Second point.
-
-		Vector2 f1 = (pos2 - pos1).normalized();
-		Vector2 u1 = f1.orthogonal();
-
-		// Determine joint orientation.
-		float dp = u0.dot(f1);
-		const Orientation orientation = (dp > 0.f ? UP : DOWN);
-
-		if (distance_required && i >= 1) {
-			current_distance1 += pos0.distance_to(pos1);
-		}
-		if (_interpolate_color) {
-			color1 = gradient->get_color_at_offset(current_distance1 / total_distance);
-		}
-		if (retrieve_curve) {
-			width_factor = curve->sample_baked(current_distance1 / total_distance);
-			modified_hw = hw * width_factor;
-		}
-
-		Vector2 inner_normal0 = u0 * modified_hw;
-		Vector2 inner_normal1 = u1 * modified_hw;
-		if (orientation == DOWN) {
-			inner_normal0 = -inner_normal0;
-			inner_normal1 = -inner_normal1;
-		}
-
-		/*
-		 * ---------------------------
-		 *                        /
-		 * 0                     /    1
-		 *                      /          /
-		 * --------------------x------    /
-		 *                    /          /    (here shown with orientation == DOWN)
-		 *                   /          /
-		 *                  /          /
-		 *                 /          /
-		 *                     2     /
-		 *                          /
-		 */
-
-		// Find inner intersection at the joint.
-		Vector2 corner_pos_in, corner_pos_out;
-		bool is_intersecting = Geometry2D::segment_intersects_segment(
-				pos0 + inner_normal0, pos1 + inner_normal0,
-				pos1 + inner_normal1, pos2 + inner_normal1,
-				&corner_pos_in);
-
-		if (is_intersecting) {
-			// Inner parts of the segments intersect.
-			corner_pos_out = 2.f * pos1 - corner_pos_in;
-		} else {
-			// No intersection, segments are too sharp or they overlap.
-			corner_pos_in = pos1 + inner_normal0;
-			corner_pos_out = pos1 - inner_normal0;
-		}
-
-		Vector2 corner_pos_up, corner_pos_down;
-		if (orientation == UP) {
-			corner_pos_up = corner_pos_in;
-			corner_pos_down = corner_pos_out;
-		} else {
-			corner_pos_up = corner_pos_out;
-			corner_pos_down = corner_pos_in;
-		}
-
-		Line2D::LineJointMode current_joint_mode = joint_mode;
-
-		Vector2 pos_up1, pos_down1;
-		if (is_intersecting) {
-			// Fallback on bevel if sharp angle is too high (because it would produce very long miters).
-			float width_factor_sq = width_factor * width_factor;
-			if (current_joint_mode == Line2D::LINE_JOINT_SHARP && corner_pos_out.distance_squared_to(pos1) / (hw_sq * width_factor_sq) > sharp_limit_sq) {
-				current_joint_mode = Line2D::LINE_JOINT_BEVEL;
-			}
-			if (current_joint_mode == Line2D::LINE_JOINT_SHARP) {
-				// In this case, we won't create joint geometry,
-				// The previous and next line quads will directly share an edge.
-				pos_up1 = corner_pos_up;
-				pos_down1 = corner_pos_down;
-			} else {
-				// Bevel or round
-				if (orientation == UP) {
-					pos_up1 = corner_pos_up;
-					pos_down1 = pos1 - u0 * modified_hw;
-				} else {
-					pos_up1 = pos1 + u0 * modified_hw;
-					pos_down1 = corner_pos_down;
-				}
-			}
-		} else {
-			// No intersection: fallback
-			if (current_joint_mode == Line2D::LINE_JOINT_SHARP) {
-				// There is no fallback implementation for LINE_JOINT_SHARP so switch to the LINE_JOINT_BEVEL.
-				current_joint_mode = Line2D::LINE_JOINT_BEVEL;
-			}
-			pos_up1 = corner_pos_up;
-			pos_down1 = corner_pos_down;
-		}
-
-		// Triangles are clockwise.
-		if (texture_mode == Line2D::LINE_TEXTURE_TILE) {
-			uvx1 = current_distance1 / (width * tile_aspect);
-		} else if (texture_mode == Line2D::LINE_TEXTURE_STRETCH) {
-			uvx1 = current_distance1 / total_distance;
-		}
-
-		// Swap vars for use in the next line.
-		color0 = color1;
-		u0 = u1;
-		f0 = f1;
-		pos0 = pos1;
-		if (is_intersecting) {
-			if (current_joint_mode == Line2D::LINE_JOINT_SHARP) {
-				pos_up0 = pos_up1;
-				pos_down0 = pos_down1;
-			} else {
-				if (orientation == UP) {
-					pos_up0 = corner_pos_up;
-					pos_down0 = pos1 - u1 * modified_hw;
-				} else {
-					pos_up0 = pos1 + u1 * modified_hw;
-					pos_down0 = corner_pos_down;
-				}
-			}
-		} else {
-			pos_up0 = pos1 + u1 * modified_hw;
-			pos_down0 = pos1 - u1 * modified_hw;
-		}
-
-		// End the "fake pass" in the closed line case before the drawing subroutine.
-		if (i == -1) {
-			continue;
-		}
-
-		// For wrap-around polylines, store some kind of start positions of the first joint for the final connection.
-		if (wrap_around && i == 0) {
-			Vector2 first_pos_center = (pos_up1 + pos_down1) / 2;
-			float lerp_factor = 1.0 / width_factor;
-			first_pos_up = first_pos_center.lerp(pos_up1, lerp_factor);
-			first_pos_down = first_pos_center.lerp(pos_down1, lerp_factor);
-			is_first_joint_sharp = current_joint_mode == Line2D::LINE_JOINT_SHARP;
-		}
-
-		// Add current line body quad.
-		if (wrap_around && retrieve_curve && !is_first_joint_sharp && i == segments_count) {
-			// If the width curve is not seamless, we might need to fetch the line's start points to use them for the final connection.
-			Vector2 first_pos_center = (first_pos_up + first_pos_down) / 2;
-			strip_add_quad(first_pos_center.lerp(first_pos_up, width_factor), first_pos_center.lerp(first_pos_down, width_factor), color1, uvx1);
-			return;
-		} else {
-			strip_add_quad(pos_up1, pos_down1, color1, uvx1);
-		}
-
-		// From this point, bu0 and bd0 concern the next segment.
-		// Add joint geometry.
-		if (current_joint_mode != Line2D::LINE_JOINT_SHARP) {
-			/* ________________ cbegin
-			 *               / \
-			 *              /   \
-			 * ____________/_ _ _\ cend
-			 *             |     |
-			 *             |     |
-			 *             |     |
-			 */
-
-			Vector2 cbegin, cend;
-			if (orientation == UP) {
-				cbegin = pos_down1;
-				cend = pos_down0;
-			} else {
-				cbegin = pos_up1;
-				cend = pos_up0;
-			}
-
-			if (current_joint_mode == Line2D::LINE_JOINT_BEVEL && !(wrap_around && i == segments_count)) {
-				strip_add_tri(cend, orientation);
-			} else if (current_joint_mode == Line2D::LINE_JOINT_ROUND && !(wrap_around && i == segments_count)) {
-				Vector2 vbegin = cbegin - pos1;
-				Vector2 vend = cend - pos1;
-				// We want to use vbegin.angle_to(vend) below, which evaluates to
-				// Math::atan2(vbegin.cross(vend), vbegin.dot(vend)) but we need to
-				// calculate this ourselves as we need to check if the cross product
-				// in that calculation ends up being -0.f and flip it if so, effectively
-				// flipping the resulting angle_delta to not return -PI but +PI instead
-				float cross_product = vbegin.cross(vend);
-				float dot_product = vbegin.dot(vend);
-				// Note that we're comparing against -0.f for clarity but 0.f would
-				// match as well, therefore we need the explicit signbit check too.
-				if (cross_product == -0.f && std::signbit(cross_product)) {
-					cross_product = 0.f;
-				}
-				float angle_delta = Math::atan2(cross_product, dot_product);
-				strip_add_arc(pos1, angle_delta, orientation);
-			}
-
-			if (!is_intersecting) {
-				// In this case the joint is too corrupted to be reused,
-				// start again the strip with fallback points
-				strip_begin(pos_up0, pos_down0, color1, uvx1);
-			}
-		}
-	}
-
-	// Draw the last (or only) segment, with its end cap logic.
-	if (!wrap_around) {
-		pos1 = points[point_count - 1];
-
-		if (distance_required) {
-			current_distance1 += pos0.distance_to(pos1);
-		}
-		if (_interpolate_color) {
-			color1 = gradient->get_color(gradient->get_point_count() - 1);
-		}
-		if (retrieve_curve) {
-			width_factor = curve->sample_baked(1.f);
-			modified_hw = hw * width_factor;
-		}
-
-		Vector2 pos_up1 = pos1 + u0 * modified_hw;
-		Vector2 pos_down1 = pos1 - u0 * modified_hw;
-
-		// Add extra distance for a box end cap.
-		if (end_cap_mode == Line2D::LINE_CAP_BOX) {
-			pos_up1 += f0 * modified_hw;
-			pos_down1 += f0 * modified_hw;
-
-			current_distance1 += modified_hw;
-		}
-
-		if (texture_mode == Line2D::LINE_TEXTURE_TILE) {
-			uvx1 = current_distance1 / (width * tile_aspect);
-		} else if (texture_mode == Line2D::LINE_TEXTURE_STRETCH) {
-			uvx1 = current_distance1 / total_distance;
-		}
-
-		strip_add_quad(pos_up1, pos_down1, color1, uvx1);
-
-		// Custom drawing for a round end cap.
-		if (end_cap_mode == Line2D::LINE_CAP_ROUND) {
-			// Note: color is not used in case we don't interpolate.
-			Color color = _interpolate_color ? gradient->get_color(gradient->get_point_count() - 1) : Color(0, 0, 0);
-			float dist = 0;
-			if (texture_mode == Line2D::LINE_TEXTURE_TILE) {
-				dist = width_factor / tile_aspect;
-			} else if (texture_mode == Line2D::LINE_TEXTURE_STRETCH) {
-				dist = width * width_factor / total_distance;
-			}
-			new_arc(pos1, pos_up1 - pos1, Math::PI, color, Rect2(uvx1 - 0.5f * dist, 0.f, dist, 1.f));
-		}
-	}
-}
-
-void LineBuilder::strip_begin(Vector2 up, Vector2 down, Color color, float uvx) {
-	int vi = vertices.size();
-
-	vertices.push_back(up);
-	vertices.push_back(down);
-
-	if (_interpolate_color) {
-		colors.push_back(color);
-		colors.push_back(color);
-	}
-
-	if (texture_mode != Line2D::LINE_TEXTURE_NONE) {
-		uvs.push_back(Vector2(uvx, 0.f));
-		uvs.push_back(Vector2(uvx, 1.f));
-	}
-
-	_last_index[UP] = vi;
-	_last_index[DOWN] = vi + 1;
-}
-
-void LineBuilder::strip_add_quad(Vector2 up, Vector2 down, Color color, float uvx) {
-	int vi = vertices.size();
-
-	vertices.push_back(up);
-	vertices.push_back(down);
-
-	if (_interpolate_color) {
-		colors.push_back(color);
-		colors.push_back(color);
-	}
-
-	if (texture_mode != Line2D::LINE_TEXTURE_NONE) {
-		uvs.push_back(Vector2(uvx, 0.f));
-		uvs.push_back(Vector2(uvx, 1.f));
-	}
-
-	indices.push_back(_last_index[UP]);
-	indices.push_back(vi + 1);
-	indices.push_back(_last_index[DOWN]);
-	indices.push_back(_last_index[UP]);
-	indices.push_back(vi);
-	indices.push_back(vi + 1);
-
-	_last_index[UP] = vi;
-	_last_index[DOWN] = vi + 1;
-}
-
-void LineBuilder::strip_add_tri(Vector2 up, Orientation orientation) {
-	int vi = vertices.size();
-
-	vertices.push_back(up);
-
-	if (_interpolate_color) {
-		colors.push_back(colors[colors.size() - 1]);
-	}
-
-	Orientation opposite_orientation = orientation == UP ? DOWN : UP;
-
-	if (texture_mode != Line2D::LINE_TEXTURE_NONE) {
-		// UVs are just one slice of the texture all along
-		// (otherwise we can't share the bottom vertex)
-		uvs.push_back(uvs[_last_index[opposite_orientation]]);
-	}
-
-	indices.push_back(_last_index[opposite_orientation]);
-	indices.push_back(vi);
-	indices.push_back(_last_index[orientation]);
-
-	_last_index[opposite_orientation] = vi;
-}
-
-void LineBuilder::strip_add_arc(Vector2 center, float angle_delta, Orientation orientation) {
-	// Take the two last vertices and extrude an arc made of triangles
-	// that all share one of the initial vertices
-
-	Orientation opposite_orientation = orientation == UP ? DOWN : UP;
-	Vector2 vbegin = vertices[_last_index[opposite_orientation]] - center;
-	float radius = vbegin.length();
-	float angle_step = Math::PI / static_cast<float>(round_precision);
-	float steps = Math::abs(angle_delta) / angle_step;
-
-	if (angle_delta < 0.f) {
-		angle_step = -angle_step;
-	}
-
-	float t = Vector2(1, 0).angle_to(vbegin);
-	float end_angle = t + angle_delta;
-	Vector2 rpos(0, 0);
-
-	// Arc vertices
-	for (int ti = 0; ti < steps; ++ti, t += angle_step) {
-		rpos = center + Vector2(Math::cos(t), Math::sin(t)) * radius;
-		strip_add_tri(rpos, orientation);
-	}
-
-	// Last arc vertex
-	rpos = center + Vector2(Math::cos(end_angle), Math::sin(end_angle)) * radius;
-	strip_add_tri(rpos, orientation);
-}
-
-void LineBuilder::new_arc(Vector2 center, Vector2 vbegin, float angle_delta, Color color, Rect2 uv_rect) {
-	// Make a standalone arc that doesn't use existing vertices,
-	// with undistorted UVs from within a square section
-
-	float radius = vbegin.length();
-	float angle_step = Math::PI / static_cast<float>(round_precision);
-	float steps = Math::abs(angle_delta) / angle_step;
-
-	if (angle_delta < 0.f) {
-		angle_step = -angle_step;
-	}
-
-	float t = Vector2(1, 0).angle_to(vbegin);
-	float end_angle = t + angle_delta;
-	Vector2 rpos(0, 0);
-	float tt_begin = -Math::PI / 2.0f;
-	float tt = tt_begin;
-
-	// Center vertice
-	int vi = vertices.size();
-	vertices.push_back(center);
-	if (_interpolate_color) {
-		colors.push_back(color);
-	}
-	if (texture_mode != Line2D::LINE_TEXTURE_NONE) {
-		uvs.push_back(interpolate(uv_rect, Vector2(0.5f, 0.5f)));
-	}
-
-	// Arc vertices
-	for (int ti = 0; ti < steps; ++ti, t += angle_step) {
-		Vector2 sc = Vector2(Math::cos(t), Math::sin(t));
-		rpos = center + sc * radius;
-
-		vertices.push_back(rpos);
-		if (_interpolate_color) {
-			colors.push_back(color);
-		}
-		if (texture_mode != Line2D::LINE_TEXTURE_NONE) {
-			Vector2 tsc = Vector2(Math::cos(tt), Math::sin(tt));
-			uvs.push_back(interpolate(uv_rect, 0.5f * (tsc + Vector2(1.f, 1.f))));
-			tt += angle_step;
-		}
-	}
-
-	// Last arc vertex
-	Vector2 sc = Vector2(Math::cos(end_angle), Math::sin(end_angle));
-	rpos = center + sc * radius;
-	vertices.push_back(rpos);
-	if (_interpolate_color) {
-		colors.push_back(color);
-	}
-	if (texture_mode != Line2D::LINE_TEXTURE_NONE) {
-		tt = tt_begin + angle_delta;
-		Vector2 tsc = Vector2(Math::cos(tt), Math::sin(tt));
-		uvs.push_back(interpolate(uv_rect, 0.5f * (tsc + Vector2(1.f, 1.f))));
-	}
-
-	// Make up triangles
-	int vi0 = vi;
-	for (int ti = 0; ti < steps; ++ti) {
-		indices.push_back(vi0);
-		indices.push_back(++vi);
-		indices.push_back(vi + 1);
-	}
-}
 
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
@@ -58104,25 +57116,6 @@ void ScrollContainer::ensure_control_visible(Control*) {}
 
 // --- split_container.cpp ---
 
-void SplitContainerMultiDragger::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_MOUSE_ENTER: {
-		if (!dragging && !Input::is_mouse_button_pressed(MouseButton::LEFT)) {
-			split_container->show_grabber_icon(dragger_index);
-		}
-	} break;
-
-	case NOTIFICATION_MOUSE_EXIT: {
-		if (!dragging && !Input::is_mouse_button_pressed(MouseButton::LEFT)) {
-			split_container->show_grabber_icon(-1);
-		}
-	} break;
-	}
-}
-
-SplitContainerMultiDragger::SplitContainerMultiDragger() { set_mouse_filter(MOUSE_FILTER_PASS); }
-
 String SplitContainerDragger::_get_accessibility_name() const { return RTR("Drag to resize"); }
 
 SplitContainerDragger::SplitContainerDragger() { set_focus_mode(FOCUS_ACCESSIBILITY); }
@@ -58532,11 +57525,6 @@ void SplitContainerDragger::set_touch_dragger_enabled(bool) {}
 void SplitContainer::clamp_split_offset(int) {}
 
 void SplitContainer::_add_valid_child(Control*) {}
-
-Control::CursorShape SplitContainerMultiDragger::get_cursor_shape(const Point2& p_pos) const
-{
-	return Control::CursorShape();
-}
 
 void SplitContainer::remove_child_notify(Node* p_child) {}
 
@@ -59404,15 +58392,6 @@ void TabBar::ensure_tab_visible(int) {}
 
 // --- tab_container.cpp ---
 
-TabContainer::CachedTab* TabContainer::get_pending_tab(int p_idx) const
-{
-	if (p_idx >= pending_tabs.size()) {
-		ERR_FAIL_COND_V(pending_tabs.resize(p_idx + 1) != OK, nullptr);
-	}
-	ERR_FAIL_INDEX_V(p_idx, pending_tabs.size(), nullptr);
-
-	return pending_tabs.ptrw() + p_idx;
-}
 
 int TabContainer::_get_tab_height() const
 {
@@ -79392,980 +78371,6 @@ Light3D::~Light3D()
 }
 
 #include "servers/display/display_server.h"
-// --- voxelizer.h ---
-#include "servers/display/display_server.h"
-
-class Image;
-
-class Voxelizer {
-public:
-	enum BakeResult {
-		BAKE_RESULT_OK,
-		BAKE_RESULT_INVALID_PARAMETER,
-		BAKE_RESULT_CANCELLED,
-	};
-
-	typedef bool (*BakeStepFunc)(int, int);
-
-private:
-	enum : uint32_t {
-		CHILD_EMPTY = 0xFFFFFFFF
-	};
-
-	struct Cell {
-		uint32_t children[8];
-		float albedo[3] = {}; //albedo in RGB24
-		float emission[3] = {}; //accumulated light in 16:16 fixed point (needs to be integer for moving lights fast)
-		float normal[3] = {};
-		float alpha = 0.0; //used for upsampling
-		uint16_t x = 0;
-		uint16_t y = 0;
-		uint16_t z = 0;
-		uint16_t level = 0;
-
-		Cell() {
-			for (int i = 0; i < 8; i++) {
-				children[i] = CHILD_EMPTY;
-			}
-		}
-	};
-
-	Vector<Cell> bake_cells;
-	int cell_subdiv = 0;
-
-	struct CellSort {
-		union {
-			uint64_t key = 0;
-			struct {
-				uint64_t z : 16;
-				uint64_t y : 16;
-				uint64_t x : 16;
-				uint64_t level : 16;
-			};
-		};
-
-		int32_t index = 0;
-
-		_FORCE_INLINE_ bool operator<(const CellSort &p_cell_sort) const {
-			return key < p_cell_sort.key;
-		}
-	};
-
-	using MaterialCache = Pair<Vector<Color>, Vector<Color>>;
-
-	HashMap<Ref<Material>, MaterialCache> material_cache;
-	float exposure_normalization = 1.0;
-	AABB original_bounds;
-	AABB po2_bounds;
-	int axis_cell_size[3] = {};
-
-	Transform3D to_cell_space;
-
-	int color_scan_cell_width = 4;
-	int bake_texture_size = 128;
-	float cell_size = 0.0;
-
-	int max_original_cells = 0;
-	int leaf_voxel_count = 0;
-
-	Vector<Color> _get_bake_texture(Ref<Image> p_image, const Color &p_color_mul, const Color &p_color_add);
-	MaterialCache _get_material_cache(Ref<Material> p_material);
-
-	void _plot_face(int p_idx, int p_level, int p_x, int p_y, int p_z, const Vector3 *p_vtx, const Vector3 *p_normal, const Vector2 *p_uv, const MaterialCache &p_material, const AABB &p_aabb);
-	void _fixup_plot(int p_idx, int p_level);
-	void _debug_mesh(int p_idx, int p_level, const AABB &p_aabb, Ref<MultiMesh> &p_multimesh, int &idx);
-
-	bool sorted = false;
-	void _sort();
-
-public:
-	void begin_bake(int p_subdiv, const AABB &p_bounds, float p_exposure_normalization);
-	int get_bake_steps(Ref<Mesh> &p_mesh) const;
-	BakeResult plot_mesh(const Transform3D &p_xform, Ref<Mesh> &p_mesh, const Vector<Ref<Material>> &p_materials, const Ref<Material> &p_override_material, BakeStepFunc p_bake_step_function);
-	void end_bake();
-
-	int get_voxel_gi_octree_depth() const;
-	Vector3i get_voxel_gi_octree_size() const;
-	int get_voxel_gi_cell_count() const;
-	Vector<uint8_t> get_voxel_gi_octree_cells() const;
-	Vector<uint8_t> get_voxel_gi_data_cells() const;
-	Vector<int> get_voxel_gi_level_cell_count() const;
-	BakeResult get_sdf_3d_image(Vector<uint8_t> &r_image, BakeStepFunc p_bake_step_function) const;
-
-	Ref<MultiMesh> create_debug_multimesh();
-
-	Transform3D get_to_cell_space_xform() const;
-	Voxelizer();
-};
-
-static _FORCE_INLINE_ void get_uv_and_normal(const Vector3& p_pos, const Vector3* p_vtx,
-	const Vector2* p_uv, const Vector3* p_normal, Vector2& r_uv, Vector3& r_normal)
-{
-	if (p_pos.is_equal_approx(p_vtx[0])) {
-		r_uv = p_uv[0];
-		r_normal = p_normal[0];
-		return;
-	}
-	if (p_pos.is_equal_approx(p_vtx[1])) {
-		r_uv = p_uv[1];
-		r_normal = p_normal[1];
-		return;
-	}
-	if (p_pos.is_equal_approx(p_vtx[2])) {
-		r_uv = p_uv[2];
-		r_normal = p_normal[2];
-		return;
-	}
-
-	Vector3 v0 = p_vtx[1] - p_vtx[0];
-	Vector3 v1 = p_vtx[2] - p_vtx[0];
-	Vector3 v2 = p_pos - p_vtx[0];
-
-	real_t d00 = v0.dot(v0);
-	real_t d01 = v0.dot(v1);
-	real_t d11 = v1.dot(v1);
-	real_t d20 = v2.dot(v0);
-	real_t d21 = v2.dot(v1);
-	real_t denom = (d00 * d11 - d01 * d01);
-	if (denom == 0) {
-		r_uv = p_uv[0];
-		r_normal = p_normal[0];
-		return;
-	}
-	real_t v = (d11 * d20 - d01 * d21) / denom;
-	real_t w = (d00 * d21 - d01 * d20) / denom;
-	real_t u = 1.0f - v - w;
-
-	r_uv = p_uv[0] * u + p_uv[1] * v + p_uv[2] * w;
-	r_normal = (p_normal[0] * u + p_normal[1] * v + p_normal[2] * w).normalized();
-}
-
-void Voxelizer::_plot_face(int p_idx, int p_level, int p_x, int p_y, int p_z, const Vector3* p_vtx,
-	const Vector3* p_normal, const Vector2* p_uv, const MaterialCache& p_material,
-	const AABB& p_aabb)
-{
-	if (p_level == cell_subdiv) {
-		// plot the face by guessing its albedo and emission value
-
-		// find best axis to map to, for scanning values
-		int closest_axis = 0;
-		real_t closest_dot = 0;
-
-		Plane plane = Plane(p_vtx[0], p_vtx[1], p_vtx[2]);
-		Vector3 normal = plane.normal;
-
-		for (int i = 0; i < 3; i++) {
-			Vector3 axis;
-			axis[i] = 1.0;
-			real_t dot = Math::abs(normal.dot(axis));
-			if (i == 0 || dot > closest_dot) {
-				closest_axis = i;
-				closest_dot = dot;
-			}
-		}
-
-		Vector3 axis;
-		axis[closest_axis] = 1.0;
-		Vector3 t1;
-		t1[(closest_axis + 1) % 3] = 1.0;
-		Vector3 t2;
-		t2[(closest_axis + 2) % 3] = 1.0;
-
-		t1 *= p_aabb.size[(closest_axis + 1) % 3] / real_t(color_scan_cell_width);
-		t2 *= p_aabb.size[(closest_axis + 2) % 3] / real_t(color_scan_cell_width);
-
-		Color albedo_accum;
-		Color emission_accum;
-		Vector3 normal_accum;
-
-		float alpha = 0.0;
-
-		// map to a grid average in the best axis for this face
-		for (int i = 0; i < color_scan_cell_width; i++) {
-			Vector3 ofs_i = real_t(i) * t1;
-
-			for (int j = 0; j < color_scan_cell_width; j++) {
-				Vector3 ofs_j = real_t(j) * t2;
-
-				Vector3 from = p_aabb.position + ofs_i + ofs_j;
-				Vector3 to = from + t1 + t2 + axis * p_aabb.size[closest_axis];
-				Vector3 half = (to - from) * 0.5;
-
-				// is in this cell?
-				if (!Geometry3D::triangle_box_overlap(from + half, half, p_vtx)) {
-					continue; // face does not span this cell
-				}
-
-				// go from -size to +size*2 to avoid skipping collisions
-				Vector3 ray_from = from + (t1 + t2) * 0.5 - axis * p_aabb.size[closest_axis];
-				Vector3 ray_to = ray_from + axis * p_aabb.size[closest_axis] * 2;
-
-				if (normal.dot(ray_from - ray_to) < 0) {
-					SWAP(ray_from, ray_to);
-				}
-
-				Vector3 intersection;
-
-				if (!plane.intersects_segment(ray_from, ray_to, &intersection)) {
-					if (Math::abs(plane.distance_to(ray_from)) <
-						Math::abs(plane.distance_to(ray_to))) {
-						intersection = plane.project(ray_from);
-					}
-					else {
-						intersection = plane.project(ray_to);
-					}
-				}
-
-				intersection =
-					Face3(p_vtx[0], p_vtx[1], p_vtx[2]).get_closest_point_to(intersection);
-
-				Vector2 uv;
-				Vector3 lnormal;
-				get_uv_and_normal(intersection, p_vtx, p_uv, p_normal, uv, lnormal);
-				if (lnormal == Vector3()) { // just in case normal is not provided
-					lnormal = normal;
-				}
-
-				int uv_x = CLAMP(int(Math::fposmod(uv.x, (real_t)1.0) * bake_texture_size), 0,
-					bake_texture_size - 1);
-				int uv_y = CLAMP(int(Math::fposmod(uv.y, (real_t)1.0) * bake_texture_size), 0,
-					bake_texture_size - 1);
-
-				int ofs = uv_y * bake_texture_size + uv_x;
-				albedo_accum.r += p_material.first[ofs].r;
-				albedo_accum.g += p_material.first[ofs].g;
-				albedo_accum.b += p_material.first[ofs].b;
-				albedo_accum.a += p_material.first[ofs].a;
-
-				emission_accum.r += p_material.second[ofs].r;
-				emission_accum.g += p_material.second[ofs].g;
-				emission_accum.b += p_material.second[ofs].b;
-
-				normal_accum += lnormal;
-
-				alpha += 1.0;
-			}
-		}
-
-		if (alpha == 0) {
-			// could not in any way get texture information.. so use closest point to center
-
-			Face3 f(p_vtx[0], p_vtx[1], p_vtx[2]);
-			Vector3 inters = f.get_closest_point_to(p_aabb.get_center());
-
-			Vector3 lnormal;
-			Vector2 uv;
-			get_uv_and_normal(inters, p_vtx, p_uv, p_normal, uv, normal);
-			if (lnormal == Vector3()) { // just in case normal is not provided
-				lnormal = normal;
-			}
-
-			int uv_x = CLAMP(
-				Math::fposmod(uv.x, (real_t)1.0) * bake_texture_size, 0, bake_texture_size - 1);
-			int uv_y = CLAMP(
-				Math::fposmod(uv.y, (real_t)1.0) * bake_texture_size, 0, bake_texture_size - 1);
-
-			int ofs = uv_y * bake_texture_size + uv_x;
-
-			alpha = 1.0 / (color_scan_cell_width * color_scan_cell_width);
-
-			albedo_accum.r = p_material.first[ofs].r * alpha;
-			albedo_accum.g = p_material.first[ofs].g * alpha;
-			albedo_accum.b = p_material.first[ofs].b * alpha;
-			albedo_accum.a = p_material.first[ofs].a * alpha;
-
-			emission_accum.r = p_material.second[ofs].r * alpha;
-			emission_accum.g = p_material.second[ofs].g * alpha;
-			emission_accum.b = p_material.second[ofs].b * alpha;
-
-			normal_accum = lnormal * alpha;
-
-		}
-		else {
-			float accdiv = 1.0 / (color_scan_cell_width * color_scan_cell_width);
-			alpha *= accdiv;
-
-			albedo_accum.r *= accdiv;
-			albedo_accum.g *= accdiv;
-			albedo_accum.b *= accdiv;
-			albedo_accum.a *= accdiv;
-
-			emission_accum.r *= accdiv;
-			emission_accum.g *= accdiv;
-			emission_accum.b *= accdiv;
-
-			normal_accum *= accdiv;
-		}
-
-		// put this temporarily here, corrected in a later step
-		bake_cells.write[p_idx].albedo[0] += albedo_accum.r;
-		bake_cells.write[p_idx].albedo[1] += albedo_accum.g;
-		bake_cells.write[p_idx].albedo[2] += albedo_accum.b;
-		bake_cells.write[p_idx].emission[0] += emission_accum.r;
-		bake_cells.write[p_idx].emission[1] += emission_accum.g;
-		bake_cells.write[p_idx].emission[2] += emission_accum.b;
-		bake_cells.write[p_idx].normal[0] += normal_accum.x;
-		bake_cells.write[p_idx].normal[1] += normal_accum.y;
-		bake_cells.write[p_idx].normal[2] += normal_accum.z;
-		bake_cells.write[p_idx].alpha += alpha;
-
-	}
-	else {
-		// go down
-
-		int half = (1 << cell_subdiv) >> (p_level + 1);
-		for (int i = 0; i < 8; i++) {
-			AABB aabb = p_aabb;
-			aabb.size *= 0.5;
-
-			int nx = p_x;
-			int ny = p_y;
-			int nz = p_z;
-
-			if (i & 1) {
-				aabb.position.x += aabb.size.x;
-				nx += half;
-			}
-			if (i & 2) {
-				aabb.position.y += aabb.size.y;
-				ny += half;
-			}
-			if (i & 4) {
-				aabb.position.z += aabb.size.z;
-				nz += half;
-			}
-			// make sure to not plot beyond limits
-			if (nx < 0 || nx >= axis_cell_size[0] || ny < 0 || ny >= axis_cell_size[1] || nz < 0 ||
-				nz >= axis_cell_size[2]) {
-				continue;
-			}
-
-			{
-				AABB test_aabb = aabb;
-				// test_aabb.grow_by(test_aabb.get_longest_axis_size()*0.05); //grow a bit to avoid
-				// numerical error in real-time
-				Vector3 qsize = test_aabb.size * 0.5; // quarter size, for fast aabb test
-
-				if (!Geometry3D::triangle_box_overlap(test_aabb.position + qsize, qsize, p_vtx)) {
-					// if (!Face3(p_vtx[0],p_vtx[1],p_vtx[2]).intersects_aabb2(aabb)) {
-					// does not fit in child, go on
-					continue;
-				}
-			}
-
-			if (bake_cells[p_idx].children[i] == CHILD_EMPTY) {
-				// sub cell must be created
-
-				uint32_t child_idx = bake_cells.size();
-				bake_cells.write[p_idx].children[i] = child_idx;
-				bake_cells.resize(bake_cells.size() + 1);
-				bake_cells.write[child_idx].level = p_level + 1;
-				bake_cells.write[child_idx].x = nx / half;
-				bake_cells.write[child_idx].y = ny / half;
-				bake_cells.write[child_idx].z = nz / half;
-			}
-
-			_plot_face(bake_cells[p_idx].children[i], p_level + 1, nx, ny, nz, p_vtx, p_normal,
-				p_uv, p_material, aabb);
-		}
-	}
-}
-
-Vector<Color> Voxelizer::_get_bake_texture(
-	Ref<Image> p_image, const Color& p_color_mul, const Color& p_color_add)
-{
-	Vector<Color> ret;
-
-	if (p_image.is_null() || p_image->is_empty()) {
-		ret.resize(bake_texture_size * bake_texture_size);
-		for (int i = 0; i < bake_texture_size * bake_texture_size; i++) {
-			ret.write[i] = p_color_add;
-		}
-
-		return ret;
-	}
-	if (p_image->is_compressed()) {
-		p_image->decompress();
-	}
-	p_image->convert(Image::FORMAT_RGBA8);
-	p_image->resize(bake_texture_size, bake_texture_size, Image::INTERPOLATE_CUBIC);
-
-	const uint8_t* r = p_image->get_data().ptr();
-	ret.resize(bake_texture_size * bake_texture_size);
-
-	for (int i = 0; i < bake_texture_size * bake_texture_size; i++) {
-		Color c;
-		Color src = Color(
-			r[i * 4 + 0] / 255.0, r[i * 4 + 1] / 255.0, r[i * 4 + 2] / 255.0, r[i * 4 + 3] / 255.0);
-		src = src.srgb_to_linear();
-
-		c.r = src.r * p_color_mul.r + p_color_add.r;
-		c.g = src.g * p_color_mul.g + p_color_add.g;
-		c.b = src.b * p_color_mul.b + p_color_add.b;
-		c.a = src.a;
-
-		ret.write[i] = c;
-	}
-
-	return ret;
-}
-
-Voxelizer::MaterialCache Voxelizer::_get_material_cache(Ref<Material> p_material)
-{
-	// This way of obtaining materials is inaccurate and also does not support some compressed
-	// formats very well.
-	Ref<StandardMaterial3D> mat = p_material;
-
-	Ref<Material> material = mat; // hack for now
-
-	if (material_cache.has(material)) {
-		return material_cache[material];
-	}
-
-	MaterialCache mc;
-
-	if (mat.is_valid()) {
-		Ref<Texture2D> albedo_tex = mat->get_texture(StandardMaterial3D::TEXTURE_ALBEDO);
-
-		Ref<Image> img_albedo;
-		if (albedo_tex.is_valid()) {
-			img_albedo = albedo_tex->get_image();
-			mc.first = _get_bake_texture(img_albedo, mat->get_albedo().srgb_to_linear(),
-				Color(0, 0, 0)); // albedo texture, color is multiplicative
-		}
-		else {
-			mc.first = _get_bake_texture(img_albedo, Color(1, 1, 1),
-				mat->get_albedo().srgb_to_linear()); // no albedo texture, color is additive
-		}
-		if (mat->get_feature(StandardMaterial3D::FEATURE_EMISSION)) {
-			Ref<Texture2D> emission_tex = mat->get_texture(StandardMaterial3D::TEXTURE_EMISSION);
-
-			Color emission_col = mat->get_emission().srgb_to_linear();
-			float emission_energy = mat->get_emission_energy_multiplier() * exposure_normalization;
-			if (GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/use_physical_light_units")) {
-				emission_energy *= mat->get_emission_intensity();
-			}
-
-			Ref<Image> img_emission;
-
-			if (emission_tex.is_valid()) {
-				img_emission = emission_tex->get_image();
-			}
-
-			if (mat->get_emission_operator() == StandardMaterial3D::EMISSION_OP_ADD) {
-				mc.second = _get_bake_texture(
-					img_emission, Color(1, 1, 1) * emission_energy, emission_col * emission_energy);
-			}
-			else {
-				mc.second =
-					_get_bake_texture(img_emission, emission_col * emission_energy, Color(0, 0, 0));
-			}
-		}
-		else {
-			Ref<Image> empty;
-			mc.second = _get_bake_texture(empty, Color(0, 0, 0), Color(0, 0, 0));
-		}
-
-	}
-	else {
-		Ref<Image> empty;
-
-		mc.first = _get_bake_texture(empty, Color(0, 0, 0), Color(1, 1, 1));
-		mc.second = _get_bake_texture(empty, Color(0, 0, 0), Color(0, 0, 0));
-	}
-
-	material_cache[p_material] = mc;
-	return mc;
-}
-
-void Voxelizer::_sort()
-{
-	// cells need to be sorted by level and coordinates
-	// it is important that level has more priority (for compute), and that Z has the least,
-	// given it may aid older implementations plot using GPU
-
-	Vector<CellSort> sorted_cells;
-	uint32_t cell_count = bake_cells.size();
-	sorted_cells.resize(cell_count);
-	{
-		CellSort* sort_cellsp = sorted_cells.ptrw();
-		const Cell* bake_cellsp = bake_cells.ptr();
-
-		for (uint32_t i = 0; i < cell_count; i++) {
-			sort_cellsp[i].x = bake_cellsp[i].x;
-			sort_cellsp[i].y = bake_cellsp[i].y;
-			sort_cellsp[i].z = bake_cellsp[i].z;
-			sort_cellsp[i].level = bake_cellsp[i].level;
-			sort_cellsp[i].index = i;
-		}
-	}
-
-	sorted_cells.sort();
-
-	// verify just in case, index 0 must be level 0
-	ERR_FAIL_COND(sorted_cells[0].level != 0);
-
-	Vector<Cell> new_bake_cells;
-	new_bake_cells.resize(cell_count);
-	Vector<uint32_t> reverse_map;
-
-	{
-		reverse_map.resize(cell_count);
-		const CellSort* sort_cellsp = sorted_cells.ptr();
-		uint32_t* reverse_mapp = reverse_map.ptrw();
-
-		for (uint32_t i = 0; i < cell_count; i++) {
-			reverse_mapp[sort_cellsp[i].index] = i;
-		}
-	}
-
-	{
-		const CellSort* sort_cellsp = sorted_cells.ptr();
-		const Cell* bake_cellsp = bake_cells.ptr();
-		const uint32_t* reverse_mapp = reverse_map.ptr();
-		Cell* new_bake_cellsp = new_bake_cells.ptrw();
-
-		for (uint32_t i = 0; i < cell_count; i++) {
-			// copy to new cell
-			new_bake_cellsp[i] = bake_cellsp[sort_cellsp[i].index];
-			// remap children
-			for (uint32_t j = 0; j < 8; j++) {
-				if (new_bake_cellsp[i].children[j] != CHILD_EMPTY) {
-					new_bake_cellsp[i].children[j] = reverse_mapp[new_bake_cellsp[i].children[j]];
-				}
-			}
-		}
-	}
-
-	bake_cells = new_bake_cells;
-	sorted = true;
-}
-
-void Voxelizer::_fixup_plot(int p_idx, int p_level)
-{
-	if (p_level == cell_subdiv) {
-		leaf_voxel_count++;
-		float alpha = bake_cells[p_idx].alpha;
-
-		bake_cells.write[p_idx].albedo[0] /= alpha;
-		bake_cells.write[p_idx].albedo[1] /= alpha;
-		bake_cells.write[p_idx].albedo[2] /= alpha;
-
-		// transfer emission to light
-		bake_cells.write[p_idx].emission[0] /= alpha;
-		bake_cells.write[p_idx].emission[1] /= alpha;
-		bake_cells.write[p_idx].emission[2] /= alpha;
-
-		bake_cells.write[p_idx].normal[0] /= alpha;
-		bake_cells.write[p_idx].normal[1] /= alpha;
-		bake_cells.write[p_idx].normal[2] /= alpha;
-
-		Vector3 n(
-			bake_cells[p_idx].normal[0], bake_cells[p_idx].normal[1], bake_cells[p_idx].normal[2]);
-		if (n.length() < 0.01f) {
-			// too much fight over normal, zero it
-			bake_cells.write[p_idx].normal[0] = 0;
-			bake_cells.write[p_idx].normal[1] = 0;
-			bake_cells.write[p_idx].normal[2] = 0;
-		}
-		else {
-			n.normalize();
-			bake_cells.write[p_idx].normal[0] = n.x;
-			bake_cells.write[p_idx].normal[1] = n.y;
-			bake_cells.write[p_idx].normal[2] = n.z;
-		}
-
-		bake_cells.write[p_idx].alpha = 1.0;
-
-		/*if (bake_light.size()) {
-			for(int i=0;i<6;i++) {
-			}
-		}*/
-
-	}
-	else {
-		// go down
-
-		bake_cells.write[p_idx].emission[0] = 0;
-		bake_cells.write[p_idx].emission[1] = 0;
-		bake_cells.write[p_idx].emission[2] = 0;
-		bake_cells.write[p_idx].normal[0] = 0;
-		bake_cells.write[p_idx].normal[1] = 0;
-		bake_cells.write[p_idx].normal[2] = 0;
-		bake_cells.write[p_idx].albedo[0] = 0;
-		bake_cells.write[p_idx].albedo[1] = 0;
-		bake_cells.write[p_idx].albedo[2] = 0;
-
-		float alpha_average = 0;
-
-		for (int i = 0; i < 8; i++) {
-			uint32_t child = bake_cells[p_idx].children[i];
-
-			if (child == CHILD_EMPTY) {
-				continue;
-			}
-
-			_fixup_plot(child, p_level + 1);
-			alpha_average += bake_cells[child].alpha;
-		}
-
-		bake_cells.write[p_idx].alpha = alpha_average / 8.0;
-	}
-}
-
-void Voxelizer::begin_bake(int p_subdiv, const AABB& p_bounds, float p_exposure_normalization)
-{
-	sorted = false;
-	original_bounds = p_bounds;
-	cell_subdiv = p_subdiv;
-	exposure_normalization = p_exposure_normalization;
-	bake_cells.resize(1);
-	material_cache.clear();
-
-	// find out the actual real bounds, power of 2, which gets the highest subdivision
-	po2_bounds = p_bounds;
-	int longest_axis = po2_bounds.get_longest_axis_index();
-	axis_cell_size[longest_axis] = 1 << cell_subdiv;
-	leaf_voxel_count = 0;
-
-	for (int i = 0; i < 3; i++) {
-		if (i == longest_axis) {
-			continue;
-		}
-
-		axis_cell_size[i] = axis_cell_size[longest_axis];
-		real_t axis_size = po2_bounds.size[longest_axis];
-
-		// shrink until fit subdiv
-		while (axis_size / 2.0 >= po2_bounds.size[i]) {
-			axis_size /= 2.0;
-			axis_cell_size[i] >>= 1;
-		}
-
-		po2_bounds.size[i] = po2_bounds.size[longest_axis];
-	}
-
-	Transform3D to_bounds;
-	to_bounds.basis.scale(Vector3(po2_bounds.size[longest_axis], po2_bounds.size[longest_axis],
-		po2_bounds.size[longest_axis]));
-	to_bounds.origin = po2_bounds.position;
-
-	Transform3D to_grid;
-	to_grid.basis.scale(Vector3(
-		axis_cell_size[longest_axis], axis_cell_size[longest_axis], axis_cell_size[longest_axis]));
-
-	to_cell_space = to_grid * to_bounds.affine_inverse();
-
-	cell_size = po2_bounds.size[longest_axis] / axis_cell_size[longest_axis];
-}
-
-void Voxelizer::end_bake()
-{
-	if (!sorted) {
-		_sort();
-	}
-	_fixup_plot(0, 0);
-}
-
-// create the data for rendering server
-
-int Voxelizer::get_voxel_gi_octree_depth() const { return cell_subdiv; }
-
-Vector3i Voxelizer::get_voxel_gi_octree_size() const
-{
-	return Vector3i(axis_cell_size[0], axis_cell_size[1], axis_cell_size[2]);
-}
-
-int Voxelizer::get_voxel_gi_cell_count() const { return bake_cells.size(); }
-
-Vector<uint8_t> Voxelizer::get_voxel_gi_octree_cells() const
-{
-	Vector<uint8_t> data;
-	data.resize((8 * 4) * bake_cells.size()); // 8 uint32t values
-	{
-		uint8_t* w = data.ptrw();
-		uint32_t* children_cells = (uint32_t*)w;
-		const Cell* cells = bake_cells.ptr();
-
-		uint32_t cell_count = bake_cells.size();
-
-		for (uint32_t i = 0; i < cell_count; i++) {
-			for (uint32_t j = 0; j < 8; j++) {
-				children_cells[i * 8 + j] = cells[i].children[j];
-			}
-		}
-	}
-
-	return data;
-}
-
-Vector<uint8_t> Voxelizer::get_voxel_gi_data_cells() const
-{
-	Vector<uint8_t> data;
-	data.resize((4 * 4) * bake_cells.size()); // 8 uint32t values
-	{
-		uint8_t* w = data.ptrw();
-		uint32_t* dataptr = (uint32_t*)w;
-		const Cell* cells = bake_cells.ptr();
-
-		uint32_t cell_count = bake_cells.size();
-
-		for (uint32_t i = 0; i < cell_count; i++) {
-			{ // position
-
-				uint32_t x = cells[i].x;
-				uint32_t y = cells[i].y;
-				uint32_t z = cells[i].z;
-
-				uint32_t position = x;
-				position |= y << 11;
-				position |= z << 21;
-
-				dataptr[i * 4 + 0] = position;
-			}
-
-			{ // albedo + alpha
-				uint32_t rgba = uint32_t(CLAMP(cells[i].alpha * 255.0, 0, 255)) << 24; // a
-				rgba |= uint32_t(CLAMP(cells[i].albedo[2] * 255.0, 0, 255)) << 16;	   // b
-				rgba |= uint32_t(CLAMP(cells[i].albedo[1] * 255.0, 0, 255)) << 8;	   // g
-				rgba |= uint32_t(CLAMP(cells[i].albedo[0] * 255.0, 0, 255));		   // r
-
-				dataptr[i * 4 + 1] = rgba;
-			}
-
-			{ // emission, as rgbe9995
-				Color emission =
-					Color(cells[i].emission[0], cells[i].emission[1], cells[i].emission[2]);
-				dataptr[i * 4 + 2] = emission.to_rgbe9995();
-			}
-
-			{ // normal
-
-				Vector3 n(
-					bake_cells[i].normal[0], bake_cells[i].normal[1], bake_cells[i].normal[2]);
-				n.normalize();
-
-				uint32_t normal = uint32_t(uint8_t(int8_t(CLAMP(n.x * 127.0, -128, 127))));
-				normal |= uint32_t(uint8_t(int8_t(CLAMP(n.y * 127.0, -128, 127)))) << 8;
-				normal |= uint32_t(uint8_t(int8_t(CLAMP(n.z * 127.0, -128, 127)))) << 16;
-
-				dataptr[i * 4 + 3] = normal;
-			}
-		}
-	}
-
-	return data;
-}
-
-Vector<int> Voxelizer::get_voxel_gi_level_cell_count() const
-{
-	uint32_t cell_count = bake_cells.size();
-	const Cell* cells = bake_cells.ptr();
-	Vector<int> level_count;
-	level_count.resize(cell_subdiv + 1); // remember, always x+1 levels for x subdivisions
-	{
-		int* w = level_count.ptrw();
-		for (int i = 0; i < cell_subdiv + 1; i++) {
-			w[i] = 0;
-		}
-
-		for (uint32_t i = 0; i < cell_count; i++) {
-			w[cells[i].level]++;
-		}
-	}
-
-	return level_count;
-}
-
-// euclidean distance computation based on:
-// https://prideout.net/blog/distance_fields/
-
-#define square(m_s) ((m_s) * (m_s))
-#define BIG_VAL 1e20
-
-/* dt of 1d function using squared distance */
-static void edt(float* f, int stride, int n)
-{
-	float* d = (float*)alloca(sizeof(float) * n + sizeof(int) * n + sizeof(float) * (n + 1));
-	int* v = reinterpret_cast<int*>(&(d[n]));
-	float* z = reinterpret_cast<float*>(&v[n]);
-
-	int k = 0;
-	v[0] = 0;
-	z[0] = -BIG_VAL;
-	z[1] = +BIG_VAL;
-	for (int q = 1; q <= n - 1; q++) {
-		float s =
-			((f[q * stride] + square(q)) - (f[v[k] * stride] + square(v[k]))) / (2 * q - 2 * v[k]);
-		while (s <= z[k]) {
-			k--;
-			s = ((f[q * stride] + square(q)) - (f[v[k] * stride] + square(v[k]))) /
-				(2 * q - 2 * v[k]);
-		}
-		k++;
-		v[k] = q;
-
-		z[k] = s;
-		z[k + 1] = +BIG_VAL;
-	}
-
-	k = 0;
-	for (int q = 0; q <= n - 1; q++) {
-		while (z[k + 1] < q) {
-			k++;
-		}
-		d[q] = square(q - v[k]) + f[v[k] * stride];
-	}
-
-	for (int i = 0; i < n; i++) {
-		f[i * stride] = d[i];
-	}
-}
-
-#undef square
-
-Voxelizer::BakeResult Voxelizer::get_sdf_3d_image(
-	Vector<uint8_t>& r_image, BakeStepFunc p_bake_step_function) const
-{
-	Vector3i octree_size = get_voxel_gi_octree_size();
-
-	uint32_t float_count = octree_size.x * octree_size.y * octree_size.z;
-	float* work_memory = memnew_arr(float, float_count);
-	for (uint32_t i = 0; i < float_count; i++) {
-		work_memory[i] = BIG_VAL;
-	}
-
-	uint32_t y_mult = octree_size.x;
-	uint32_t z_mult = y_mult * octree_size.y;
-
-	// plot solid cells
-	{
-		const Cell* cells = bake_cells.ptr();
-		uint32_t cell_count = bake_cells.size();
-
-		for (uint32_t i = 0; i < cell_count; i++) {
-			if (cells[i].level < cell_subdiv) {
-				continue; // do not care about this level
-			}
-
-			work_memory[cells[i].x + cells[i].y * y_mult + cells[i].z * z_mult] = 0;
-		}
-	}
-
-	// process in each direction
-
-	int bake_total = octree_size.x * 2 + octree_size.y, bake_current = 0;
-
-	// xy->z
-
-	for (int i = 0; i < octree_size.x; i++, bake_current++) {
-		if (p_bake_step_function) {
-			if (p_bake_step_function(bake_current, bake_total)) {
-				memdelete_arr(work_memory);
-				return BAKE_RESULT_CANCELLED;
-			}
-		}
-		for (int j = 0; j < octree_size.y; j++) {
-			edt(&work_memory[i + j * y_mult], z_mult, octree_size.z);
-		}
-	}
-
-	// xz->y
-
-	for (int i = 0; i < octree_size.x; i++, bake_current++) {
-		if (p_bake_step_function) {
-			if (p_bake_step_function(bake_current, bake_total)) {
-				memdelete_arr(work_memory);
-				return BAKE_RESULT_CANCELLED;
-			}
-		}
-		for (int j = 0; j < octree_size.z; j++) {
-			edt(&work_memory[i + j * z_mult], y_mult, octree_size.y);
-		}
-	}
-
-	// yz->x
-	for (int i = 0; i < octree_size.y; i++, bake_current++) {
-		if (p_bake_step_function) {
-			if (p_bake_step_function(bake_current, bake_total)) {
-				memdelete_arr(work_memory);
-				return BAKE_RESULT_CANCELLED;
-			}
-		}
-		for (int j = 0; j < octree_size.z; j++) {
-			edt(&work_memory[i * y_mult + j * z_mult], 1, octree_size.x);
-		}
-	}
-
-	r_image.resize(float_count);
-	{
-		uint8_t* w = r_image.ptrw();
-		for (uint32_t i = 0; i < float_count; i++) {
-			uint32_t d = uint32_t(Math::sqrt(work_memory[i]));
-			if (d == 0) {
-				w[i] = 0;
-			}
-			else {
-				w[i] = MIN(d, 254u) + 1;
-			}
-		}
-	}
-
-	memdelete_arr(work_memory);
-
-	return BAKE_RESULT_OK;
-}
-
-#undef BIG_VAL
-
-void Voxelizer::_debug_mesh(
-	int p_idx, int p_level, const AABB& p_aabb, Ref<MultiMesh>& p_multimesh, int& idx)
-{
-	if (p_level == cell_subdiv - 1) {
-		Vector3 center = p_aabb.get_center();
-		Transform3D xform;
-		xform.origin = center;
-		xform.basis.scale(p_aabb.size * 0.5);
-		p_multimesh->set_instance_transform(idx, xform);
-		Color col;
-		col = Color(
-			bake_cells[p_idx].albedo[0], bake_cells[p_idx].albedo[1], bake_cells[p_idx].albedo[2]);
-		// Color col = Color(bake_cells[p_idx].emission[0], bake_cells[p_idx].emission[1],
-		// bake_cells[p_idx].emission[2]);
-		p_multimesh->set_instance_color(idx, col);
-
-		idx++;
-
-	}
-	else {
-		for (int i = 0; i < 8; i++) {
-			uint32_t child = bake_cells[p_idx].children[i];
-
-			if (child == CHILD_EMPTY || child >= (uint32_t)max_original_cells) {
-				continue;
-			}
-
-			AABB aabb = p_aabb;
-			aabb.size *= 0.5;
-
-			if (i & 1) {
-				aabb.position.x += aabb.size.x;
-			}
-			if (i & 2) {
-				aabb.position.y += aabb.size.y;
-			}
-			if (i & 4) {
-				aabb.position.z += aabb.size.z;
-			}
-
-			_debug_mesh(bake_cells[p_idx].children[i], p_level + 1, aabb, p_multimesh, idx);
-		}
-	}
-}
-
-Transform3D Voxelizer::get_to_cell_space_xform() const { return to_cell_space; }
-
-Voxelizer::Voxelizer() {}
 
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"

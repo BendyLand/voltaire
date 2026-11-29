@@ -1691,8 +1691,6 @@ class ResourceFormatSaverTextInstance
 	bool bundle_resources = false;
 	bool skip_editor = false;
 
-	using NonPersistentKey = ResourceNonPersistentKey;
-
 	HashSet<Ref<Resource>> resource_set;
 	List<Ref<Resource>> saved_resources;
 	HashMap<Ref<Resource>, String> external_resources;
@@ -2457,16 +2455,7 @@ public:
 	};
 
 	/* ---- Data ---- */
-	struct AnimationLibraryData
-	{
-		String name;
-		Ref<AnimationLibrary> library;
-
-		bool operator<(const AnimationLibraryData& p_data) const
-		{
-			return name < p_data.name;
-		}
-	};
+	using AnimationLibraryData = Pair<String, Ref<AnimationLibrary>>;
 
 	struct AnimationData
 	{
@@ -2823,12 +2812,8 @@ public:
 		}
 	};
 
-	struct InvalidInstance
-	{
-		LocalVector<String> errors;
-		using InputError = Pair<int, String>;
-		LocalVector<InputError> input_errors;
-	};
+	using InputError = Pair<int, String>;
+	using InvalidInstance = Pair<LocalVector<String>, LocalVector<InputError>>;
 
 	// Temporary state for blending process which needs to be started in the AnimationTree, pass
 	// through the AnimationNodes, and then return to the AnimationTree.
@@ -3266,12 +3251,7 @@ public:
 		MIX_MODE_ADD,
 	};
 
-	struct InputData
-	{
-		bool auto_advance = false;
-		bool break_loop_at_end = false;
-		bool reset = true;
-	};
+	enum InputFlag : uint8_t { INPUT_AUTO_ADVANCE = 1, INPUT_BREAK_LOOP = 2, INPUT_RESET = 4 };
 
 	static LocalVector<String> (*get_editable_animation_list)();
 
@@ -3320,7 +3300,7 @@ private:
 	bool explicit_elapse = true;
 
 	// NODE_TRANSITION
-	LocalVector<InputData> input_data;
+	LocalVector<uint8_t> input_data;
 	String prev_xfading = "prev_xfading";
 	String prev_index = "prev_index";
 	String current_index = PNAME("current_index");
@@ -3496,16 +3476,8 @@ public:
 		const String& p_input_node, int p_input_index, const String& p_output_node);
 	void disconnect_node(const String& p_node, int p_input_index);
 
-	struct NodeConnection
-	{
-		String input_node;
-		int input_index = 0;
-		String output_node;
-	};
-
 	ConnectionError can_connect_node(
 		const String& p_input_node, int p_input_index, const String& p_output_node) const;
-	void get_node_connections(LocalVector<NodeConnection>* r_connections) const;
 
 	virtual String get_caption() const override;
 	virtual NodeTimeInfo _process(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
@@ -4097,7 +4069,6 @@ public:
 class Node3D;
 class Node;
 struct Transform3D;
-class SceneTreeFTITests;
 
 #ifdef DEV_ENABLED
 // Uncomment this to verify traversal method results.
@@ -4159,9 +4130,6 @@ public:
 		bool periodic_debug_log = false;
 		uint32_t debug_node_count = 0;
 		uint32_t debug_nodes_processed = 0;
-#ifdef GODOT_SCENE_TREE_FTI_VERIFY
-		SceneTreeFTITests* _tests = nullptr;
-#endif
 	};
 
 	inline static Data* data = nullptr;
@@ -7920,14 +7888,6 @@ private:
 		static _FORCE_INLINE_ bool compare(const int* p_lhs, const int* p_rhs);
 	};
 
-	struct WeightSort
-	{
-		int index = 0;
-		float weight = 0.0;
-
-		bool operator<(const WeightSort& p_right) const { return weight < p_right.weight; }
-	};
-
 	bool begun = false;
 	bool first = false;
 	Mesh::PrimitiveType primitive = Mesh::PRIMITIVE_LINES;
@@ -9350,11 +9310,7 @@ public:
 
 	using ConcaveSegment = Vector2i;
 
-	struct BVH
-	{
-		Rect2 aabb;
-		int left = 0, right = 0;
-	};
+	using BVH = Pair<Rect2, Vector2i>;
 
 private:
 	RID self;
@@ -9954,17 +9910,8 @@ class GodotArea2D final : public GodotCollisionObject2D
 		BodyKey(GodotArea2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape);
 	};
 
-	struct BodyState
-	{
-		int state = 0;
-
-		_FORCE_INLINE_ void inc() { state++; }
-
-		_FORCE_INLINE_ void dec() { state--; }
-	};
-
-	HashMap<BodyKey, BodyState, BodyKey> monitored_bodies;
-	HashMap<BodyKey, BodyState, BodyKey> monitored_areas;
+	HashMap<BodyKey, int, BodyKey> monitored_bodies;
+	HashMap<BodyKey, int, BodyKey> monitored_areas;
 
 	HashSet<GodotConstraint2D*> constraints;
 
@@ -10056,7 +10003,7 @@ void GodotArea2D::add_body_to_query(
 	GodotBody2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape)
 {
 	BodyKey bk(p_body, p_body_shape, p_area_shape);
-	monitored_bodies[bk].inc();
+	monitored_bodies[bk]++;
 	if (!monitor_query_list.in_list()) {
 		_queue_monitor_update();
 	}
@@ -10066,7 +10013,7 @@ void GodotArea2D::remove_body_from_query(
 	GodotBody2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape)
 {
 	BodyKey bk(p_body, p_body_shape, p_area_shape);
-	monitored_bodies[bk].dec();
+	monitored_bodies[bk]--;
 	if (get_space() && !monitor_query_list.in_list()) {
 		_queue_monitor_update();
 	}
@@ -10076,7 +10023,7 @@ void GodotArea2D::add_area_to_query(
 	GodotArea2D* p_area, uint32_t p_area_shape, uint32_t p_self_shape)
 {
 	BodyKey bk(p_area, p_area_shape, p_self_shape);
-	monitored_areas[bk].inc();
+	monitored_areas[bk]++;
 	if (!monitor_query_list.in_list()) {
 		_queue_monitor_update();
 	}
@@ -10086,7 +10033,7 @@ void GodotArea2D::remove_area_from_query(
 	GodotArea2D* p_area, uint32_t p_area_shape, uint32_t p_self_shape)
 {
 	BodyKey bk(p_area, p_area_shape, p_self_shape);
-	monitored_areas[bk].dec();
+	monitored_areas[bk]--;
 	if (get_space() && !monitor_query_list.in_list()) {
 		_queue_monitor_update();
 	}
@@ -11913,7 +11860,7 @@ private:
 
 		// remove from pairing list for every partner
 		for (unsigned int n = 0; n < p_from.extended_pairs.size(); n++) {
-			BVHHandle h_to = p_from.extended_pairs[n].handle;
+			BVHHandle h_to = p_from.extended_pairs[n].first;
 			if (_find_leavers_process_pair(p_from, abb_from, p_handle, h_to, p_full_check)) {
 				// we need to keep the counter n up to date if we deleted a pair
 				// as the number of items in p_from.extended_pairs will have decreased by 1
@@ -11980,7 +11927,7 @@ private:
 		// remove from pairing list for every partner.
 		// can't easily use a for loop here, because removing changes the size of the list
 		while (p_from.extended_pairs.size()) {
-			BVHHandle h_to = p_from.extended_pairs[0].handle;
+			BVHHandle h_to = p_from.extended_pairs[0].first;
 			_unpair(p_handle, h_to);
 		}
 	}
@@ -11992,18 +11939,18 @@ private:
 		// checking pair for every partner.
 		for (unsigned int n = 0; n < from.extended_pairs.size(); n++) {
 			typename BVHTREE_CLASS::ItemPairs::Link &pair = from.extended_pairs[n];
-			BVHHandle h_to = pair.handle;
-			void *new_pair_data = _recheck_pair(p_handle, h_to, pair.userdata);
+			BVHHandle h_to = pair.first;
+			void *new_pair_data = _recheck_pair(p_handle, h_to, pair.second);
 
-			if (new_pair_data != pair.userdata) {
-				pair.userdata = new_pair_data;
+			if (new_pair_data != pair.second) {
+				pair.second = new_pair_data;
 
 				// Update pair data for the second item.
 				typename BVHTREE_CLASS::ItemPairs &to = tree._pairs[h_to.id()];
 				for (unsigned int to_index = 0; to_index < to.extended_pairs.size(); to_index++) {
 					typename BVHTREE_CLASS::ItemPairs::Link &to_pair = to.extended_pairs[to_index];
-					if (to_pair.handle == p_handle) {
-						to_pair.userdata = new_pair_data;
+					if (to_pair.first == p_handle) {
+						to_pair.second = new_pair_data;
 						break;
 					}
 				}
@@ -17234,7 +17181,6 @@ public:
 
 class Node3D : public Node
 {
-	friend class SceneTreeFTITests;
 	friend struct RenderInstance3D;
 
 public:
@@ -21073,7 +21019,7 @@ public:
 			return Ref<Texture2D>();
 		}
 
-		return E->value.frames[p_idx].texture;
+		return E->value.frames[p_idx].first;
 	}
 
 	_FORCE_INLINE_ float get_frame_duration(const String& p_anim, int p_idx) const
@@ -21085,7 +21031,7 @@ public:
 			return 1.0;
 		}
 
-		return E->value.frames[p_idx].duration;
+		return E->value.frames[p_idx].second;
 	}
 
 	void clear(const String& p_anim);
@@ -25121,22 +25067,6 @@ public:
 	virtual bool is_sub_viewport() const { return false; }
 
 private:
-#if DEBUG_ENABLED
-	template <class T> class CameraOverride
-	{
-	private:
-		bool enabled = false;
-
-	public:
-		bool is_enabled() const;
-		void enable(Viewport* p_viewport, const T* p_current_camera);
-		void disable(T* p_current_camera);
-
-		void set_overridden_camera(const T* p_camera);
-		T* get_overridden_camera() const;
-	};
-#endif // DEBUG_ENABLED
-
 	// 2D audio, camera, and physics. (don't put World2D here because World2D is needed for Control
 	// nodes).
 	friend class AudioListener2D; // Needs _audio_listener_2d_set and _audio_listener_2d_remove
@@ -25150,7 +25080,6 @@ private:
 	Camera2D* camera_2d = nullptr;
 	void _camera_2d_set(Camera2D* p_camera_2d);
 #if DEBUG_ENABLED
-	CameraOverride<Camera2D> camera_2d_override;
 
 public:
 	void enable_camera_2d_override(bool p_enable);
@@ -25202,9 +25131,6 @@ private:
 
 	friend class Camera3D;
 	Camera3D* camera_3d = nullptr;
-#if DEBUG_ENABLED
-	CameraOverride<Camera3D> camera_3d_override;
-#endif // DEBUG_ENABLED
 	HashSet<Camera3D*> camera_3d_set;
 	void _camera_3d_transform_changed_notify();
 	void _camera_3d_set(Camera3D* p_camera);
@@ -27152,27 +27078,6 @@ public:
 class TextureRect;
 class SplitContainer;
 
-class SplitContainerMultiDragger : public Control
-{
-	bool dragging = false;
-	int drag_from = 0;
-	int start_drag_split_offset = 0;
-
-protected:
-	void _notification(int p_what);
-
-public:
-	int dragger_index = -1;
-	SplitContainer* split_container = nullptr;
-
-	virtual CursorShape get_cursor_shape(const Point2& p_pos = Point2i()) const override;
-
-	void update_position();
-	void stop_dragging();
-
-	SplitContainerMultiDragger();
-};
-
 class SplitContainerDragger : public Control
 {
 	friend class SplitContainer;
@@ -27207,7 +27112,6 @@ public:
 class SplitContainer : public Control
 {
 	friend class SplitContainerDragger;
-	friend class SplitContainerMultiDragger;
 
 public:
 	enum DraggerVisibility
@@ -27749,20 +27653,8 @@ private:
 		Ref<Font> tc_tab_font;
 		int tc_tab_font_size;
 
-	struct CachedTab
-	{
-		bool has_title = false;
-		String title;
-		Ref<Texture2D> icon;
-		bool disabled = false;
-		bool hidden = false;
-	};
-
 	static inline PropertyListHelper base_property_helper;
 	PropertyListHelper property_helper;
-
-	mutable Vector<CachedTab> pending_tabs;
-	CachedTab* get_pending_tab(int p_idx) const;
 
 	HashMap<Node*, RID> tab_panels;
 
@@ -30470,16 +30362,7 @@ public:
 	};
 
 private:
-	struct ConnectionType
-	{
-		uint64_t key = 0;
-
-		static uint32_t hash(const ConnectionType& p_conn) { return hash_one_uint64(p_conn.key); }
-
-		bool operator==(const ConnectionType& p_type) const { return key == p_type.key; }
-
-		ConnectionType(uint32_t a = 0, uint32_t b = 0) : key((uint64_t(b) << 32) | uint64_t(a)) {}
-	};
+	static uint64_t _conn_type_key(uint32_t a, uint32_t b) { return (uint64_t(b) << 32) | uint64_t(a); }
 
 	Label* zoom_label = nullptr;
 	Button* zoom_minus_button = nullptr;
@@ -30581,7 +30464,7 @@ private:
 
 	Ref<GraphEditArranger> arranger;
 
-	HashSet<ConnectionType, ConnectionType> valid_connection_types;
+	HashSet<uint64_t> valid_connection_types;
 	HashSet<int> valid_left_disconnect_types;
 	HashSet<int> valid_right_disconnect_types;
 
@@ -31651,27 +31534,6 @@ class EditorFileSystem : public Node
 	Vector<String> _get_dependencies(const String& p_path);
 
 
-	struct ScriptClassInfoUpdate
-	{
-		ScriptClassInfo class_info;
-		String type;
-		ScriptClassInfoUpdate() = default;
-
-		explicit ScriptClassInfoUpdate(const ScriptClassInfo& p_info) : class_info(p_info) {}
-
-		static ScriptClassInfoUpdate from_file_info(const EditorFileSystemDirectory::FileInfo* p_fi)
-		{
-			ScriptClassInfoUpdate update(p_fi->class_info);
-			update.type = p_fi->type;
-			return update;
-		}
-	};
-
-	Mutex update_script_mutex;
-	HashMap<String, ScriptClassInfoUpdate> update_script_paths;
-	HashSet<String> update_script_paths_documentation;
-	void _queue_update_script_class(
-		const String& p_path, const ScriptClassInfoUpdate& p_script_update);
 	void _process_removed_files(const HashSet<String>& p_processed_files);
 
 	Mutex update_scene_mutex;
@@ -33699,15 +33561,6 @@ private:
 		uint32_t p_search_flags, int p_from_column) const;
 
 	/* Mouse */
-	struct LineDrawingCache
-	{
-		int y_offset = 0;
-		Vector<int> first_visible_chars;
-		Vector<int> last_visible_chars;
-	};
-
-	HashMap<int, LineDrawingCache> line_drawing_cache;
-
 	int _get_char_pos_for_line(int p_px, int p_line, int p_wrap_index = 0) const;
 
 	/* Caret. */
@@ -36275,15 +36128,6 @@ private:
 
 	static inline Mutex mutex;
 
-	struct MakeInfo
-	{
-		int flags = 0;
-		String normal_path_for_roughness;
-		RSE::TextureDetectRoughnessChannel channel_for_roughness = RSE::TEXTURE_DETECT_ROUGHNESS_R;
-	};
-
-	static inline HashMap<String, MakeInfo> make_flags;
-
 	static void _texture_reimport_roughness(const Ref<CompressedTexture2D>& p_tex,
 		const String& p_normal_path, RSE::TextureDetectRoughnessChannel p_channel);
 	static void _texture_reimport_3d(const Ref<CompressedTexture2D>& p_tex);
@@ -36498,21 +36342,6 @@ private:
 	real_t path_u_distance = 1.0;
 	bool path_joined = false;
 
-	struct ShapeUpdateSurface
-	{
-		Vector<Vector3> vertices;
-		Vector<Vector3> normals;
-		Vector<Vector2> uvs;
-		Vector<float> tans;
-		Ref<Material> material;
-		int last_added = 0;
-
-		Vector3* verticesw = nullptr;
-		Vector3* normalsw = nullptr;
-		Vector2* uvsw = nullptr;
-		float* tansw = nullptr;
-	};
-
 #ifndef PHYSICS_3D_DISABLED
 	void _update_collision_faces();
 	bool _is_debug_collision_shape_visible();
@@ -36521,11 +36350,6 @@ private:
 	void _on_transform_changed();
 	Vector<Vector3> _get_brush_collision_faces();
 #endif // PHYSICS_3D_DISABLED
-
-	void _build_surfaces_smoothed(
-		CSGBrush* p_brush, Vector<ShapeUpdateSurface>& r_surfaces, Vector<int>& r_face_count);
-	void _build_surfaces_default(
-		CSGBrush* p_brush, Vector<ShapeUpdateSurface>& r_surfaces, Vector<int>& r_face_count);
 
 	CSGBrush* _create_brush_from_arrays(const Vector<Vector3>& p_vertices,
 		const Vector<Vector2>& p_uv, const Vector<bool>& p_smooth,
@@ -36787,15 +36611,6 @@ class GridMap : public Node3D
 	 */
 	struct Octant
 	{
-		struct NavigationCell
-		{
-			RID region;
-			Transform3D xform;
-			RID navigation_mesh_debug_instance;
-			uint32_t navigation_layers = 1;
-		};
-
-
 		HashSet<IndexKey> cells;
 		RID collision_debug;
 		RID collision_debug_instance;
@@ -36806,7 +36621,6 @@ class GridMap : public Node3D
 
 		bool dirty = false;
 		RID static_body;
-		HashMap<IndexKey, NavigationCell> navigation_cell_ids;
 	};
 
 	union OctantKey

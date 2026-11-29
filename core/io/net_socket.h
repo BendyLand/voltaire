@@ -1016,11 +1016,7 @@ public:
 		ALPHA_BLEND
 	};
 
-	struct BasisUniversalPackerParams
-	{
-		int uastc_level = 0;
-		float rdo_quality_loss = 0;
-	};
+	using BasisUniversalPackerParams = Pair<int, float>;
 
 	// External saver function pointers.
 
@@ -1575,17 +1571,6 @@ public:
 		const String& p_path, const HashMap<String, String>& p_map) override;
 };
 
-struct ResourceNonPersistentKey
-{ // for resource properties generated on the fly
-	Ref<Resource> base;
-	String property;
-
-	bool operator<(const ResourceNonPersistentKey& p_key) const
-	{
-		return base == p_key.base ? property < p_key.property : base < p_key.base;
-	}
-};
-
 class ResourceFormatSaverBinaryInstance
 {
 	String local_path;
@@ -1598,8 +1583,6 @@ class ResourceFormatSaverBinaryInstance
 	bool takeover_paths;
 	String magic;
 	HashSet<Ref<Resource>> resource_set;
-
-	using NonPersistentKey = ResourceNonPersistentKey;
 
 	HashMap<String, int> string_map;
 	Vector<String> strings;
@@ -1699,17 +1682,12 @@ private:
 		bool* r_valid = nullptr);
 
 
-	struct Data
-	{
-		Vector<Ref<ResourceImporter>> importers;
-	};
-
-	static inline Data* data = nullptr;
+	static inline Vector<Ref<ResourceImporter>>* importers = nullptr;
 
 public:
 	static void initialize();
 	static void finalize();
-	_FORCE_INLINE_ static bool is_initialized() { return data != nullptr; }
+	_FORCE_INLINE_ static bool is_initialized() { return importers != nullptr; }
 
 	static Ref<Resource> load(const String& p_path, const String& p_original_path = "",
 		Error* r_error = nullptr, bool p_use_sub_threads = false, float* r_progress = nullptr,
@@ -1750,8 +1728,8 @@ public:
 
 	static void remove_importer(const Ref<ResourceImporter>& p_importer)
 	{
-		if (data) {
-			data->importers.erase(p_importer);
+		if (importers) {
+			importers->erase(p_importer);
 		}
 	}
 

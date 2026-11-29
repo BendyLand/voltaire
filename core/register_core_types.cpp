@@ -35228,10 +35228,10 @@ void ResourceUID::add_id(ID p_id, const String& p_path)
 	MutexLock l(data->mutex);
 	ERR_FAIL_COND(data->unique_ids.has(p_id));
 	Cache c;
-	c.cs = p_path.utf8();
+	c.first = p_path.utf8();
 	data->unique_ids[p_id] = c;
 	if (data->use_reverse_cache) {
-		data->reverse_cache[c.cs] = p_id;
+		data->reverse_cache[c.first] = p_id;
 	}
 	data->changed = true;
 	// The cache was never loaded (probably does not exist), so assume that first ID initializes it.
@@ -35244,13 +35244,13 @@ void ResourceUID::set_id(ID p_id, const String& p_path)
 	ERR_FAIL_COND(!data->unique_ids.has(p_id));
 	CharString cs = p_path.utf8();
 	const char* update_ptr = cs.ptr();
-	const char* cached_ptr = data->unique_ids[p_id].cs.ptr();
+	const char* cached_ptr = data->unique_ids[p_id].first.ptr();
 	if (update_ptr == nullptr && cached_ptr == nullptr) {
 		return; // Both are empty strings.
 	}
 	if ((update_ptr == nullptr) != (cached_ptr == nullptr) || strcmp(update_ptr, cached_ptr) != 0) {
-		data->unique_ids[p_id].cs = cs;
-		data->unique_ids[p_id].saved_to_cache = false; // changed
+		data->unique_ids[p_id].first = cs;
+		data->unique_ids[p_id].second = false; // changed
 		if (data->use_reverse_cache) {
 			data->reverse_cache[cs] = p_id;
 		}
@@ -35282,7 +35282,7 @@ String ResourceUID::get_id_path(ID p_id)
 		}
 		return String();
 	}
-	const CharString& cs = cache->cs;
+	const CharString& cs = cache->first;
 	return String::utf8(cs.ptr());
 }
 
@@ -35300,7 +35300,7 @@ void ResourceUID::remove_id(ID p_id)
 	MutexLock l(data->mutex);
 	ERR_FAIL_COND(!data->unique_ids.has(p_id));
 	if (data->use_reverse_cache) {
-		data->reverse_cache.erase(data->unique_ids[p_id].cs);
+		data->reverse_cache.erase(data->unique_ids[p_id].first);
 	}
 	data->unique_ids.erase(p_id);
 }
@@ -35366,8 +35366,8 @@ Error ResourceUID::save_to_cache()
 
 	for (KeyValue<ID, Cache>& E : data->unique_ids) {
 		entries.push_back(
-			Pair<ID, String>(E.key, String::utf8(E.value.cs.ptr(), E.value.cs.length())));
-		E.value.saved_to_cache = true;
+			Pair<ID, String>(E.key, String::utf8(E.value.first.ptr(), E.value.first.length())));
+		E.value.second = true;
 		data->cache_entries++;
 	}
 
@@ -35398,16 +35398,16 @@ Error ResourceUID::load_from_cache(bool p_reset)
 		int64_t id = f->get_64();
 		int32_t len = f->get_32();
 		Cache c;
-		c.cs.resize_uninitialized(len + 1);
-		ERR_FAIL_COND_V(c.cs.size() != len + 1, ERR_FILE_CORRUPT); // Out of memory.
-		c.cs[len] = 0;
-		int32_t rl = f->get_buffer((uint8_t*)c.cs.ptrw(), len);
+		c.first.resize_uninitialized(len + 1);
+		ERR_FAIL_COND_V(c.first.size() != len + 1, ERR_FILE_CORRUPT); // Out of memory.
+		c.first[len] = 0;
+		int32_t rl = f->get_buffer((uint8_t*)c.first.ptrw(), len);
 		ERR_FAIL_COND_V(rl != len, ERR_FILE_CORRUPT);
 
-		c.saved_to_cache = true;
+		c.second = true;
 		data->unique_ids[id] = c;
 		if (data->use_reverse_cache) {
-			data->reverse_cache[c.cs] = id;
+			data->reverse_cache[c.first] = id;
 		}
 	}
 
@@ -35430,7 +35430,7 @@ Error ResourceUID::update_cache()
 
 	Ref<FileAccess> f;
 	for (KeyValue<ID, Cache>& E : data->unique_ids) {
-		if (!E.value.saved_to_cache) {
+		if (!E.value.second) {
 			if (f.is_null()) {
 				f = FileAccess::open(get_cache_file(), FileAccess::READ_WRITE); // Append.
 				if (f.is_null()) {
@@ -35439,10 +35439,10 @@ Error ResourceUID::update_cache()
 				f->seek_end();
 			}
 			f->store_64(uint64_t(E.key));
-			uint32_t s = E.value.cs.length();
+			uint32_t s = E.value.first.length();
 			f->store_32(s);
-			f->store_buffer((const uint8_t*)E.value.cs.ptr(), s);
-			E.value.saved_to_cache = true;
+			f->store_buffer((const uint8_t*)E.value.first.ptr(), s);
+			E.value.second = true;
 			data->cache_entries++;
 		}
 	}
@@ -37618,9 +37618,9 @@ void ResourceFormatImporter::get_recognized_extensions(List<String>* p_extension
 {
 	HashSet<String> found;
 
-	for (int i = 0; i < data->importers.size(); i++) {
+	for (int i = 0; i < (*importers).size(); i++) {
 		List<String> local_exts;
-		data->importers[i]->get_recognized_extensions(&local_exts);
+		(*importers)[i]->get_recognized_extensions(&local_exts);
 		for (const String& F : local_exts) {
 			if (!found.has(F)) {
 				p_extensions->push_back(F);
@@ -37640,14 +37640,14 @@ void ResourceFormatImporter::get_recognized_extensions_for_type(
 
 	HashSet<String> found;
 
-	for (int i = 0; i < data->importers.size(); i++) {
-		String res_type = data->importers[i]->get_resource_type();
+	for (int i = 0; i < (*importers).size(); i++) {
+		String res_type = (*importers)[i]->get_resource_type();
 		if (res_type.is_empty()) {
 			continue;
 		}
 
 		List<String> local_exts;
-		data->importers[i]->get_recognized_extensions(&local_exts);
+		(*importers)[i]->get_recognized_extensions(&local_exts);
 		for (const String& F : local_exts) {
 			if (!found.has(F)) {
 				p_extensions->push_back(F);
@@ -37724,8 +37724,8 @@ int ResourceFormatImporter::get_import_order(const String& p_path)
 
 bool ResourceFormatImporter::handles_type(const String& p_type)
 {
-	for (int i = 0; i < data->importers.size(); i++) {
-		String res_type = data->importers[i]->get_resource_type();
+	for (int i = 0; i < (*importers).size(); i++) {
+		String res_type = (*importers)[i]->get_resource_type();
 		if (res_type.is_empty()) {
 			continue;
 		}
@@ -37861,9 +37861,9 @@ void ResourceFormatImporter::get_build_dependencies(
 
 Ref<ResourceImporter> ResourceFormatImporter::get_importer_by_name(const String& p_name)
 {
-	for (int i = 0; i < data->importers.size(); i++) {
-		if (data->importers[i]->get_importer_name() == p_name) {
-			return data->importers[i];
+	for (int i = 0; i < (*importers).size(); i++) {
+		if ((*importers)[i]->get_importer_name() == p_name) {
+			return (*importers)[i];
 		}
 	}
 
@@ -37875,22 +37875,22 @@ void ResourceFormatImporter::add_importer(
 {
 	ERR_FAIL_COND(p_importer.is_null());
 	if (p_first_priority) {
-		data->importers.insert(0, p_importer);
+		(*importers).insert(0, p_importer);
 	}
 	else {
-		data->importers.push_back(p_importer);
+		(*importers).push_back(p_importer);
 	}
 }
 
 void ResourceFormatImporter::get_importers_for_file(
 	const String& p_file, List<Ref<ResourceImporter>>* r_importers)
 {
-	for (int i = 0; i < data->importers.size(); i++) {
+	for (int i = 0; i < (*importers).size(); i++) {
 		List<String> local_exts;
-		data->importers[i]->get_recognized_extensions(&local_exts);
+		(*importers)[i]->get_recognized_extensions(&local_exts);
 		for (const String& F : local_exts) {
 			if (p_file.right(F.length()).nocasecmp_to(F) == 0) {
-				r_importers->push_back(data->importers[i]);
+				r_importers->push_back((*importers)[i]);
 				break;
 			}
 		}
@@ -37899,8 +37899,8 @@ void ResourceFormatImporter::get_importers_for_file(
 
 void ResourceFormatImporter::get_importers(List<Ref<ResourceImporter>>* r_importers)
 {
-	for (int i = 0; i < data->importers.size(); i++) {
-		r_importers->push_back(data->importers[i]);
+	for (int i = 0; i < (*importers).size(); i++) {
+		r_importers->push_back((*importers)[i]);
 	}
 }
 
@@ -37909,14 +37909,14 @@ Ref<ResourceImporter> ResourceFormatImporter::get_importer_by_file(const String&
 	Ref<ResourceImporter> importer;
 	float priority = 0;
 
-	for (int i = 0; i < data->importers.size(); i++) {
+	for (int i = 0; i < (*importers).size(); i++) {
 		List<String> local_exts;
-		data->importers[i]->get_recognized_extensions(&local_exts);
+		(*importers)[i]->get_recognized_extensions(&local_exts);
 		for (const String& F : local_exts) {
 			if (p_file.right(F.length()).nocasecmp_to(F) == 0 &&
-				data->importers[i]->get_priority() > priority) {
-				importer = data->importers[i];
-				priority = data->importers[i]->get_priority();
+				(*importers)[i]->get_priority() > priority) {
+				importer = (*importers)[i];
+				priority = (*importers)[i]->get_priority();
 				break;
 			}
 		}
@@ -37946,7 +37946,7 @@ bool ResourceFormatImporter::are_import_settings_valid(const String& p_path)
 
 String ResourceFormatImporter::get_import_settings_hash()
 {
-	Vector<Ref<ResourceImporter>> sorted_importers = data->importers;
+	Vector<Ref<ResourceImporter>> sorted_importers = (*importers);
 
 	auto cmp = [](const Ref<ResourceImporter>& p_a, const Ref<ResourceImporter>& p_b) {
 		return p_a->get_importer_name() < p_b->get_importer_name();
@@ -37963,19 +37963,19 @@ String ResourceFormatImporter::get_import_settings_hash()
 
 void ResourceFormatImporter::initialize()
 {
-	if (data) {
+	if (importers) {
 		return;
 	}
-	data = memnew(Data);
+	importers = memnew(Vector<Ref<ResourceImporter>>);
 }
 
 void ResourceFormatImporter::finalize()
 {
-	if (!data) {
+	if (!importers) {
 		return;
 	}
-	memdelete(data);
-	data = nullptr;
+	memdelete(importers);
+	importers = nullptr;
 }
 
 void ResourceImporter::get_build_dependencies(const String& p_path, HashSet<String>* r_dependencies)
@@ -60548,15 +60548,6 @@ namespace Performance
 	void set_navigation_process_time(double p_pt);
 
 	uint64_t get_monitor_modification_time();
-	class MonitorCall
-	{
-		MonitorType _type = MONITOR_TYPE_QUANTITY;
-
-	public:
-		MonitorCall();
-
-		inline MonitorType get_monitor_type() const { return _type; }
-	};
 } // namespace Performance
 
 #include "main/splash.gen.h"
@@ -66258,8 +66249,6 @@ void Performance::finalize()
 	_monitor_modification_time = 0;
 	_initialized = false;
 }
-
-Performance::MonitorCall::MonitorCall() {}
 
 int Performance::_get_node_count() { return 0; }
 
@@ -72298,15 +72287,6 @@ Vector<String> EditorFileSystem::_get_dependencies(const String& p_path)
 	return ret;
 }
 
-void EditorFileSystem::_queue_update_script_class(
-	const String& p_path, const ScriptClassInfoUpdate& p_script_update)
-{
-	MutexLock update_script_lock(update_script_mutex);
-
-	update_script_paths.insert(p_path, p_script_update);
-	update_script_paths_documentation.insert(p_path);
-}
-
 void EditorFileSystem::_queue_update_scene_groups(const String& p_path)
 {
 	MutexLock update_scene_lock(update_scene_mutex);
@@ -73048,48 +73028,19 @@ void EditorSceneFormatImporter::get_extensions(List<String>* r_extensions) const
 #include "servers/display/display_server.h"
 
 void ResourceImporterTexture::_texture_reimport_roughness(const Ref<CompressedTexture2D>& p_tex,
-	const String& p_normal_path, RSE::TextureDetectRoughnessChannel p_channel)
+	const String&, RSE::TextureDetectRoughnessChannel)
 {
 	ERR_FAIL_COND(p_tex.is_null());
-
-	MutexLock lock(mutex);
-	String path = p_tex->get_path();
-
-	if (!make_flags.has(path)) {
-		make_flags[path] = MakeInfo();
-	}
-
-	make_flags[path].flags |= MAKE_ROUGHNESS_FLAG;
-	make_flags[path].channel_for_roughness = p_channel;
-	make_flags[path].normal_path_for_roughness = p_normal_path;
 }
 
 void ResourceImporterTexture::_texture_reimport_3d(const Ref<CompressedTexture2D>& p_tex)
 {
 	ERR_FAIL_COND(p_tex.is_null());
-
-	MutexLock lock(mutex);
-	String path = p_tex->get_path();
-
-	if (!make_flags.has(path)) {
-		make_flags[path] = MakeInfo();
-	}
-
-	make_flags[path].flags |= MAKE_3D_FLAG;
 }
 
 void ResourceImporterTexture::_texture_reimport_normal(const Ref<CompressedTexture2D>& p_tex)
 {
 	ERR_FAIL_COND(p_tex.is_null());
-
-	MutexLock lock(mutex);
-	String path = p_tex->get_path();
-
-	if (!make_flags.has(path)) {
-		make_flags[path] = MakeInfo();
-	}
-
-	make_flags[path].flags |= MAKE_NORMAL_FLAG;
 }
 
 void ResourceImporterTexture::set_mode(Mode p_mode)
@@ -73965,10 +73916,7 @@ struct Lightmapper::RDState
 		}
 	};
 
-	struct Probe
-	{
-		float position[4] = {};
-	};
+	using Probe = std::array<float, 4>;
 
 	Vector<Probe> probe_positions;
 
@@ -74297,12 +74245,7 @@ void Lightmapper::add_area_light_atlas(
 
 void Lightmapper::add_probe(const Vector3& p_position)
 {
-	RDState::Probe probe;
-	probe.position[0] = p_position.x;
-	probe.position[1] = p_position.y;
-	probe.position[2] = p_position.z;
-	probe.position[3] = 0;
-	rd_state->probe_positions.push_back(probe);
+	rd_state->probe_positions.push_back({p_position.x, p_position.y, p_position.z, 0.0f});
 }
 
 void Lightmapper::RDState::_plot_triangle_into_triangle_index_list(int p_size, const Vector3i& p_ofs,
@@ -74709,8 +74652,8 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 
 	// also consider probe positions for bounds
 	for (int i = 0; i < p_probe_positions.size(); i++) {
-		Vector3 pp(p_probe_positions[i].position[0], p_probe_positions[i].position[1],
-			p_probe_positions[i].position[2]);
+		Vector3 pp(p_probe_positions[i][0], p_probe_positions[i][1],
+			p_probe_positions[i][2]);
 		bounds.expand_to(pp);
 	}
 	bounds.grow_by(0.1); // grow a bit to avoid numerical error
@@ -74884,7 +74827,7 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 		seams_buffer = rd->storage_buffer_create(sb.size(), sb);
 
 		// Even when there are no probes, the buffer must exist.
-		static const Probe empty_probes[1];
+		static const Probe empty_probes[1] = {};
 		Span<uint8_t> pb =
 			(p_probe_positions.is_empty() ? Span(empty_probes) : p_probe_positions.span())
 				.reinterpret<uint8_t>();

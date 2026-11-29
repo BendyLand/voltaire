@@ -460,7 +460,7 @@ void TTSDriver::_speech_end(int p_msg_id) {
 void TTSDriver::_dispose_current(bool p_silent, bool p_canceled) {
 	if (media.get() != nullptr) {
 		for (const TrackData &T : tracks) {
-			T.track.CueEntered(T.token);
+			T.first.CueEntered(T.second);
 		}
 		tracks.clear();
 		media->MediaFailed(token_f);

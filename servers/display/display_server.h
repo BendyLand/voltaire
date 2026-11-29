@@ -10152,11 +10152,7 @@ public:
 		uint32_t layer_count = 0;
 	};
 
-	struct TextureCopyableLayout
-	{
-		uint64_t size = 0;
-		uint64_t row_pitch = 0;
-	};
+	using TextureCopyableLayout = Pair<uint64_t, uint64_t>;
 
 	virtual TextureID texture_create(const RDC::TextureFormat& p_format, const TextureView& p_view) = 0;
 	virtual TextureID texture_create_from_extension(uint64_t p_native_texture, RDC::TextureType p_type,
@@ -10248,11 +10244,7 @@ public:
 
 	// https://github.com/godotengine/godot/pull/110360 - "MemoryBarrier" conflicts with Windows
 	// header defines
-	struct MemoryAccessBarrier
-	{
-		uint32_t src_access = 0;
-		uint32_t dst_access = 0;
-	};
+	using MemoryAccessBarrier = Pair<uint32_t, uint32_t>;
 
 	struct BufferBarrier
 	{
@@ -11685,8 +11677,8 @@ private:
 	{
 		barrier_group_src_stages = 0;
 		barrier_group_dst_stages = 0;
-		barrier_group_memory_barrier.src_access = 0;
-		barrier_group_memory_barrier.dst_access = 0;
+		barrier_group_memory_barrier.first = 0;
+		barrier_group_memory_barrier.second = 0;
 		barrier_group_normalization_barriers.clear();
 		barrier_group_transition_barriers.clear();
 #if USE_BUFFER_BARRIERS
@@ -11704,11 +11696,7 @@ private:
 		RDD::FramebufferID framebuffer;
 	};
 
-	struct Frame
-	{
-		TightLocalVector<SecondaryCommandBuffer> secondary_command_buffers;
-		uint32_t secondary_command_buffers_used = 0;
-	};
+	using Frame = Pair<TightLocalVector<SecondaryCommandBuffer>, uint32_t>;
 
 	RDD* driver = nullptr;
 	RDC::DriverWorkarounds driver_workarounds;
@@ -13645,13 +13633,8 @@ struct TextureInfo {
 /* SHADER API */
 
 struct ShaderNativeSourceCode {
-	struct Version {
-		struct Stage {
-			String name;
-			String code;
-		};
-		Vector<Stage> stages;
-	};
+	using Stage = Pair<String, String>;
+	using Version = Vector<Stage>;
 	Vector<Version> versions;
 };
 
@@ -13669,10 +13652,7 @@ struct SurfaceData {
 	uint32_t index_count = 0;
 
 	AABB aabb;
-	struct LOD {
-		float edge_length = 0.0f;
-		Vector<uint8_t> index_data;
-	};
+	using LOD = Pair<float, Vector<uint8_t>>;
 	Vector<LOD> lods;
 	Vector<AABB> bone_aabbs;
 
@@ -15016,11 +14996,7 @@ public:
 		PagedArray<RenderGeometryInstance*> instances;
 	};
 
-	struct RenderSDFGIData
-	{
-		int region = 0;
-		PagedArray<RenderGeometryInstance*> instances;
-	};
+	using RenderSDFGIData = Pair<int, PagedArray<RenderGeometryInstance*>>;
 
 	struct RenderSDFGIUpdateData
 	{
@@ -16274,10 +16250,7 @@ namespace RendererLightStorage
 	}
 } // namespace RendererLightStorage
 
-struct InstanceShaderParam
-{
-	int index;
-};
+
 
 namespace MaterialStorage
 {
@@ -16322,8 +16295,7 @@ struct API
 	bool (*material_is_animated)(RID p_material) = nullptr;
 	bool (*material_casts_shadows)(RID p_material) = nullptr;
 	RSE::CullMode (*material_get_cull_mode)(RID p_material) = nullptr;
-	void (*material_get_instance_shader_parameters)(
-		RID p_material, List<InstanceShaderParam>* r_parameters) = nullptr;
+
 	void (*material_update_dependency)(RID p_material, DependencyTracker* p_instance) = nullptr;
 };
 
@@ -16370,7 +16342,6 @@ namespace RendererMaterialStorage
         api.material_is_animated = &StorageImpl::material_is_animated;
         api.material_casts_shadows = &StorageImpl::material_casts_shadows;
         api.material_get_cull_mode = &StorageImpl::material_get_cull_mode;
-        api.material_get_instance_shader_parameters = &StorageImpl::material_get_instance_shader_parameters;
         api.material_update_dependency = &StorageImpl::material_update_dependency;
     }
 
@@ -16521,11 +16492,7 @@ namespace RendererMaterialStorage
         return api.material_get_cull_mode(p_material);
     }
 
-    _FORCE_INLINE_ void material_get_instance_shader_parameters(
-        RID p_material, List<InstanceShaderParam>* r_parameters)
-    {
-        api.material_get_instance_shader_parameters(p_material, r_parameters);
-    }
+
 
     _FORCE_INLINE_ void material_update_dependency(RID p_material, DependencyTracker* p_instance)
     {
@@ -17202,11 +17169,7 @@ struct RendererParticlesCollisionInstance
 	bool active = false;
 };
 
-struct RendererVisibilityNotifier
-{
-	AABB aabb;
-	Dependency dependency;
-};
+using RendererVisibilityNotifier = Pair<AABB, Dependency>;
 
 template <typename ShaderT>
 struct PushConstantUbershaderT
@@ -24027,8 +23990,7 @@ private:
 	int32_t _location = -1;
 	HashMap<String, Item> _parameters;
 
-	void _init_param(
-		Item& r_item, const InstanceShaderParam& p_param) const;
+
 	void _invalidate_items();
 };
 
@@ -26337,23 +26299,13 @@ public:
 	{
 		HashSet<RID> viewports;
 
-		struct ChildItem
-		{
-			Item* item = nullptr;
-
-			bool operator<(const ChildItem& p_item) const
-			{
-				return item->index < p_item.item->index;
-			}
-		};
-
 		HashSet<RendererCanvasRender::Light*> lights;
 		HashSet<RendererCanvasRender::Light*> directional_lights;
 
 		HashSet<RendererCanvasRender::LightOccluderInstance*> occluders;
 
 		bool children_order_dirty;
-		Vector<ChildItem> child_items;
+		Vector<Item*> child_items;
 		Color modulate;
 		RID parent;
 		float parent_scale;
@@ -26361,7 +26313,7 @@ public:
 		int find_item(Item* p_item)
 		{
 			for (int i = 0; i < child_items.size(); i++) {
-				if (child_items[i].item == p_item) {
+				if (child_items[i] == p_item) {
 					return i;
 				}
 			}
@@ -26406,7 +26358,7 @@ public:
 		bool p_use_canvas_group, RCR::Item* r_canvas_group_from);
 
 private:
-	void _render_canvas_item_tree(RID p_to_render_target, Canvas::ChildItem* p_child_items,
+	void _render_canvas_item_tree(RID p_to_render_target, Item** p_child_items,
 		int p_child_item_count, const Transform2D& p_transform, const Rect2& p_clip_rect,
 		const Color& p_modulate, RendererCanvasRender::Light* p_lights,
 		RendererCanvasRender::Light* p_directional_lights,
@@ -27711,13 +27663,7 @@ private:
 	RBMap<String, CallInfo> calls_info;
 
 #ifdef DEBUG_ENABLED
-	struct Usage
-	{
-		int decl_line;
-		bool used = false;
-
-		Usage(int p_decl_line = -1) { decl_line = p_decl_line; }
-	};
+	using Usage = Pair<int, bool>;
 
 	HashMap<String, Usage> used_constants;
 	HashMap<String, Usage> used_varyings;
@@ -28619,11 +28565,7 @@ private:
 	};
 
 public:
-	struct ShaderData
-	{
-		RID shader;
-		int users = 0;
-	};
+	using ShaderData = Pair<RID, int>;
 
 private:
 	static HashMap<MaterialKey, ShaderData, MaterialKey> shader_map;
@@ -31368,11 +31310,7 @@ public:
 		MAX_FRAMES = 256
 	};
 
-	struct Frame
-	{
-		Ref<Texture2D> texture;
-		float duration = 1.0f;
-	};
+	using Frame = Pair<Ref<Texture2D>, float>;
 
 private:
 
@@ -32304,14 +32242,7 @@ public:
 	};
 
 private:
-	struct Token
-	{
-		char32_t text;
-		int line;
-
-		Token();
-		Token(char32_t p_text, int p_line);
-	};
+	using Token = Pair<char32_t, int>;
 
 	// The real preprocessor that understands basic shader and preprocessor language syntax.
 	class Tokenizer
@@ -33137,8 +33068,7 @@ public:
 
 	static RSE::CullMode material_get_cull_mode(RID p_material) { return RSE::CULL_MODE_DISABLED; }
 
-	static void material_get_instance_shader_parameters(
-		RID p_material, List<InstanceShaderParam>* r_parameters);
+
 
 	static void material_update_dependency(RID p_material, DependencyTracker* p_instance) {}
 
@@ -35658,8 +35588,7 @@ public:
 		virtual void set_path_hint(const String& p_hint);
 		virtual void set_default_texture_parameter(
 			const String& p_name, RID p_texture, int p_index);
-		virtual void get_instance_param_list(
-			List<InstanceShaderParam>* p_param_list) const;
+
 		virtual bool is_parameter_texture(const String& p_param) const;
 
 		virtual void set_code(const String& p_Code);
@@ -36027,8 +35956,7 @@ public:
 	static bool material_casts_shadows(RID p_material);
 	static RSE::CullMode material_get_cull_mode(RID p_material);
 
-	static void material_get_instance_shader_parameters(
-		RID p_material, List<InstanceShaderParam>* r_parameters);
+
 
 	static void material_update_dependency(RID p_material, DependencyTracker* p_instance);
 
@@ -36832,17 +36760,8 @@ public:
 
 	struct ReflectionData
 	{
-		struct Layer
-		{
-			struct Mipmap
-			{
-				RID framebuffer;
-				RID view;
-				Size2i size;
-			};
-
-			LocalVector<Mipmap> mipmaps;
-		};
+		using Mipmap = Pair<RID, RID>;
+		using Layer = LocalVector<Mipmap>;
 
 		RID radiance_base_octmap;
 		RID downsampled_radiance_octmap;
@@ -39053,13 +38972,10 @@ public:
 		Vector<FfxResourceBinding> uniform_bindings;
 	};
 
-	struct Device
-	{
-		Pass passes[FFX_FSR2_PASS_COUNT];
-		FfxDeviceCapabilities capabilities;
-		RID point_clamp_sampler;
-		RID linear_clamp_sampler;
-	};
+	Pass passes[FFX_FSR2_PASS_COUNT];
+	FfxDeviceCapabilities capabilities = {};
+	RID point_clamp_sampler;
+	RID linear_clamp_sampler;
 
 	struct Parameters
 	{
@@ -39097,7 +39013,6 @@ private:
 	ShaderRD shader_autogen_reactive{Fsr2AutogenReactivePassShaderRD()};
 	ShaderRD shader_tcr_autogen{Fsr2TcrAutogenPassShaderRD()};
 
-	Device device;
 };
 
 class TAA final
@@ -39121,12 +39036,20 @@ private:
 
 #ifdef METAL_ENABLED
 
-struct MFXSpatialContext
+template <typename ScalerT>
+struct MFXScalerContextT
 {
-	MTLFX::SpatialScalerBase* scaler = nullptr;
-	MFXSpatialContext() = default;
-	~MFXSpatialContext();
+	ScalerT* scaler = nullptr;
+	MFXScalerContextT() = default;
+	~MFXScalerContextT()
+	{
+		if (scaler) {
+			scaler->release();
+		}
+	}
 };
+
+using MFXSpatialContext = MFXScalerContextT<MTLFX::SpatialScalerBase>;
 
 class MFXSpatialEffect final : public SpatialUpscaler
 {
@@ -39175,12 +39098,7 @@ public:
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
 
-struct MFXTemporalContext
-{
-	MTLFX::TemporalScalerBase* scaler = nullptr;
-	MFXTemporalContext() = default;
-	~MFXTemporalContext();
-};
+using MFXTemporalContext = MFXScalerContextT<MTLFX::TemporalScalerBase>;
 
 class MFXTemporalEffect final
 {
@@ -40027,11 +39945,7 @@ public:
 		RID depth_buffer;
 		RID depth_fb;
 
-		struct Reflection
-		{
-			RID owner;
-			RendererRD::SkyRD::ReflectionData data;
-		};
+		using Reflection = Pair<RID, RendererRD::SkyRD::ReflectionData>;
 
 		Vector<Reflection> reflections;
 		Ref<RenderSceneBuffersRD> render_buffers;
@@ -40073,11 +39987,7 @@ public:
 
 	using ShadowAtlas = RendererShadowAtlasT<uint32_t>;
 
-	struct ShadowCubemap
-	{
-		RID cubemap;
-		RID side_fb[6];
-	};
+	using ShadowCubemap = Pair<RID, std::array<RID, 6>>;
 
 	/* Static Storage State */
 	static inline uint32_t max_cluster_elements = 512;
@@ -42131,11 +42041,7 @@ enum class MultiUmaBufferType : uint8_t
 template <uint32_t NUM_BUFFERS, uint32_t MAX_EXTRA_BUFFERS = UINT32_MAX>
 class MultiUmaBuffer
 {
-	struct BufferInfo
-	{
-		uint32_t size_bytes = 0;
-		MultiUmaBufferType type = MultiUmaBufferType::UNIFORM;
-	};
+	using BufferInfo = Pair<uint32_t, MultiUmaBufferType>;
 
 	LocalVector<RID> buffers;
 	uint32_t curr_idx = UINT32_MAX;
@@ -42155,19 +42061,19 @@ class MultiUmaBuffer
 		for (uint32_t i = 0u; i < NUM_BUFFERS; ++i) {
 			const BufferInfo& info = buffer_info[i];
 			RID buffer;
-			switch (info.type) {
+			switch (info.second) {
 			case MultiUmaBufferType::STORAGE:
 				buffer = RD::storage_buffer_create(
-					info.size_bytes, Vector<uint8_t>(), RD::BUFFER_CREATION_DYNAMIC_PERSISTENT_BIT);
+					info.first, Vector<uint8_t>(), RD::BUFFER_CREATION_DYNAMIC_PERSISTENT_BIT);
 				break;
 			case MultiUmaBufferType::VERTEX:
 				buffer = RD::vertex_buffer_create(
-					info.size_bytes, Vector<uint8_t>(), RD::BUFFER_CREATION_DYNAMIC_PERSISTENT_BIT);
+					info.first, Vector<uint8_t>(), RD::BUFFER_CREATION_DYNAMIC_PERSISTENT_BIT);
 				break;
 			case MultiUmaBufferType::UNIFORM:
 			default:
 				buffer = RD::uniform_buffer_create(
-					info.size_bytes, Vector<uint8_t>(), RD::BUFFER_CREATION_DYNAMIC_PERSISTENT_BIT);
+					info.first, Vector<uint8_t>(), RD::BUFFER_CREATION_DYNAMIC_PERSISTENT_BIT);
 				break;
 			}
 			buffers.push_back(buffer);
@@ -42182,6 +42088,9 @@ public:
 		  debug_name(p_debug_name)
 #endif
 	{
+		for (uint32_t i = 0u; i < NUM_BUFFERS; ++i) {
+			buffer_info[i] = BufferInfo(0u, MultiUmaBufferType::UNIFORM);
+		}
 	}
 
 #ifdef DEV_ENABLED
@@ -42247,8 +42156,8 @@ public:
 	void set_size(uint32_t p_idx, uint32_t p_size_bytes, MultiUmaBufferType p_type)
 	{
 		DEV_ASSERT(buffers.is_empty());
-		buffer_info[p_idx].size_bytes = p_size_bytes;
-		buffer_info[p_idx].type = p_type;
+		buffer_info[p_idx].first = p_size_bytes;
+		buffer_info[p_idx].second = p_type;
 		curr_idx = UINT32_MAX;
 		last_frame_mapped = UINT64_MAX;
 	}
@@ -42274,7 +42183,7 @@ public:
 		set_size(p_idx, p_size_bytes, MultiUmaBufferType::VERTEX);
 	}
 
-	uint32_t get_size(uint32_t p_idx) const { return buffer_info[p_idx].size_bytes; }
+	uint32_t get_size(uint32_t p_idx) const { return buffer_info[p_idx].first; }
 
 	// Gets the raw buffer. Use with care.
 	// If you call this function, make sure to have called prepare_for_upload() first.
@@ -42357,10 +42266,7 @@ struct ForwardUbershaderConstants
 	};
 };
 
-struct RendererGeometryInstanceLightmapSH
-{
-	Color sh[9];
-};
+using RendererGeometryInstanceLightmapSH = std::array<Color, 9>;
 
 using ForwardLTC = Pair<RID, RID>;
 
@@ -42372,10 +42278,7 @@ struct ForwardLightmapData
 	uint32_t flags;
 };
 
-struct ForwardLightmapCaptureData
-{
-	float sh[9 * 4];
-};
+using ForwardLightmapCaptureData = std::array<float, 9 * 4>;
 
 class SceneShaderForwardClustered final
 {
@@ -44620,14 +44523,6 @@ protected:
 	static void fill_push_constant_instance_indices(
 		SceneState::InstanceData* p_instance_data, const GeometryInstanceForwardMobile* p_instance);
 
-	struct ForwardIDByMapSort
-	{
-		uint8_t map;
-		RendererRD::ForwardID forward_id;
-
-		bool operator<(const ForwardIDByMapSort& p_sort) const { return map > p_sort.map; }
-	};
-
 public:
 
 	static RID reflection_probe_create_framebuffer(RID p_color, RID p_depth);
@@ -45337,23 +45232,7 @@ class RendererCanvasRenderRD : public RendererCanvasRender
 	// state.
 
 	/// A key used to uniquely identify a distinct BATCH_UNIFORM_SET
-	struct RIDSetKey
-	{
-		RendererRD::TextureState state;
-
-		RIDSetKey() {}
-
-		RIDSetKey(RendererRD::TextureState p_state) : state(p_state) {}
-
-		_ALWAYS_INLINE_ bool operator==(const RIDSetKey& p_val) const
-		{
-			return state == p_val.state;
-		}
-
-		_ALWAYS_INLINE_ bool operator!=(const RIDSetKey& p_val) const { return !(*this == p_val); }
-
-		_ALWAYS_INLINE_ uint32_t hash() const { return state.hash(); }
-	};
+	using RIDSetKey = RendererRD::TextureState;
 
 	static void _before_evict(RendererCanvasRenderRD::RIDSetKey& p_key, RID& p_rid);
 	static void _uniform_set_invalidation_callback(void* p_userdata);
@@ -45401,12 +45280,7 @@ class RendererCanvasRenderRD : public RendererCanvasRender
 	static inline double debug_redraw_time = 1.0;
 
 	// A structure to store cached render target information
-	struct RenderTarget
-	{
-		// Current render target for the canvas.
-		RID render_target;
-		bool use_linear_colors = false;
-	};
+	using RenderTarget = Pair<RID, bool>;
 
 	static inline RID _get_pipeline_specialization_or_ubershader(RendererRD::CanvasShaderData* p_shader_data,
 		RendererRD::PipelineKey& r_pipeline_key, RendererRD::PushConstant& r_push_constant, RID p_mesh_instance = RID(),
@@ -46966,10 +46840,7 @@ namespace RendererCompositorRD
 		uint32_t pad[2];
 	};
 
-	struct BlitPipelines
-	{
-		RID pipelines[BLIT_MODE_MAX];
-	};
+	using BlitPipelines = std::array<RID, BLIT_MODE_MAX>;
 
 	struct Blit
 	{
@@ -48307,11 +48178,7 @@ public:
 	using TexUnitPair = Pair<const char*, int>;
 	using UBOPair = Pair<const char*, int>;
 
-	struct Specialization
-	{
-		const char* name;
-		bool default_value = false;
-	};
+	using Specialization = Pair<const char*, bool>;
 
 	using Feedback = Pair<const char*, uint64_t>;
 
@@ -49669,11 +49536,7 @@ struct Texture
 
 struct TextureAtlas
 {
-	struct Texture
-	{
-		int users = 0;
-		Rect2 uv_rect;
-	};
+	using Texture = Pair<int, Rect2>;
 
 	using SortItem = RendererAtlasSortItemT<false>;
 
@@ -50186,7 +50049,6 @@ struct ShaderData
 
 	void set_path_hint(const String& p_hint);
 	void set_default_texture_parameter(const String& p_name, RID p_texture, int p_index);
-	void get_instance_param_list(List<InstanceShaderParam>* p_param_list) const;
 	bool is_parameter_texture(const String& p_param) const;
 
 	void set_code(const String& p_code);
@@ -50438,8 +50300,7 @@ public:
 	static bool material_casts_shadows(RID p_material);
 	static RSE::CullMode material_get_cull_mode(RID p_material);
 
-	static void material_get_instance_shader_parameters(
-		RID p_material, List<InstanceShaderParam>* r_parameters);
+
 
 	static void material_update_dependency(RID p_material, DependencyTracker* p_instance);
 
@@ -53285,16 +53146,7 @@ protected:
 	void _render_buffers_debug_draw(
 		Ref<RenderSceneBuffersGLES3> p_render_buffers, RID p_shadow_atlas, GLuint p_fbo);
 
-	/* Camera Attributes */
-
-	struct CameraAttributes
-	{
-		float exposure_multiplier = 1.0;
-		float exposure_normalization = 1.0;
-	};
-
 	bool use_physical_light_units = false;
-	mutable RID_Owner<CameraAttributes, true> camera_attributes_owner;
 
 	/* Environment */
 
@@ -54181,11 +54033,7 @@ protected:
 		uint32_t nir_runtime_data_root_param_idx = 0;
 	};
 
-	struct ContainerFooterD3D12
-	{
-		uint32_t root_signature_length = 0;
-		uint32_t root_signature_crc = 0;
-	};
+	using ContainerFooterD3D12 = Pair<uint32_t, uint32_t>;
 
 	void* lib_d3d12 = nullptr;
 	ReflectionDataD3D12 reflection_data_d3d12;
@@ -54559,10 +54407,7 @@ public:
 	/**** VERTEX ARRAY ****/
 	/**********************/
 private:
-	struct VertexFormatInfo {
-		TightLocalVector<D3D12_INPUT_ELEMENT_DESC> input_elem_descs;
-		TightLocalVector<UINT> vertex_buffer_strides;
-	};
+	using VertexFormatInfo = Pair<TightLocalVector<D3D12_INPUT_ELEMENT_DESC>, TightLocalVector<UINT>>;
 
 public:
 	virtual VertexFormatID vertex_format_create(Span<VertexAttribute> p_vertex_attribs, const VertexAttributeBindingsMap &p_vertex_bindings) override final;
@@ -54602,10 +54447,7 @@ private:
 	/**** SEMAPHORES ****/
 	/********************/
 
-	struct SemaphoreInfo {
-		Microsoft::WRL::ComPtr<ID3D12Fence> d3d_fence = nullptr;
-		UINT64 fence_value = 0;
-	};
+	using SemaphoreInfo = Pair<Microsoft::WRL::ComPtr<ID3D12Fence>, UINT64>;
 
 	virtual SemaphoreID semaphore_create() override;
 	virtual void semaphore_free(SemaphoreID p_semaphore) override;
@@ -54621,9 +54463,7 @@ private:
 private:
 	// ----- QUEUE -----
 
-	struct CommandQueueInfo {
-		Microsoft::WRL::ComPtr<ID3D12CommandQueue> d3d_queue;
-	};
+	using CommandQueueInfo = Microsoft::WRL::ComPtr<ID3D12CommandQueue>;
 
 public:
 	virtual CommandQueueID command_queue_create(CommandQueueFamilyID p_cmd_queue_family, bool p_identify_as_main_queue = false) override;
@@ -54651,10 +54491,7 @@ private:
 	// Belongs to RENDERING-SUBPASS, but needed here.
 	struct FramebufferInfo;
 	struct RenderPassInfo;
-	struct RenderPassAspectLayout {
-		TextureLayout cur_layout = TEXTURE_LAYOUT_UNDEFINED;
-		TextureLayout expected_layout = TEXTURE_LAYOUT_UNDEFINED;
-	};
+	using RenderPassAspectLayout = Pair<TextureLayout, TextureLayout>;
 	using RenderPassAttachmentLayout = std::array<RenderPassAspectLayout, TEXTURE_ASPECT_MAX>;
 
 	struct DynParams {
@@ -54861,10 +54698,7 @@ private:
 		DescriptorHeap::Allocation resource_descriptor_heap_alloc;
 		SamplerDescriptorHeapAllocation *sampler_descriptor_heap_alloc = nullptr;
 
-		struct DynamicBuffer {
-			const BufferInfo *info = nullptr;
-			uint32_t binding = UINT_MAX;
-		};
+		using DynamicBuffer = Pair<const BufferInfo *, uint32_t>;
 
 		TightLocalVector<DynamicBuffer> dynamic_buffers;
 
@@ -55093,10 +54927,7 @@ public:
 	/**** SUBMISSION ****/
 	/********************/
 private:
-	struct FrameInfo {
-		LocalVector<DescriptorHeap::Allocation> descriptor_allocations;
-		uint32_t descriptor_allocation_count = 0;
-	};
+	using FrameInfo = Pair<LocalVector<DescriptorHeap::Allocation>, uint32_t>;
 	TightLocalVector<FrameInfo> frames;
 	uint32_t frame_idx = 0;
 	uint32_t frames_drawn = 0;
@@ -56242,10 +56073,7 @@ enum class MTLFormatType {
 	Compressed, /**< A block-compressed color. */
 };
 
-struct Extent2D {
-	uint32_t width;
-	uint32_t height;
-};
+using Extent2D = Pair<uint32_t, uint32_t>;
 
 struct ComponentMapping {
 	RDC::TextureSwizzle r = RDC::TEXTURE_SWIZZLE_IDENTITY;
@@ -56270,7 +56098,7 @@ struct DataFormatDesc {
 	const char *name;
 	bool hasReportedSubstitution;
 
-	inline double bytesPerTexel() const { return (double)bytesPerBlock / (double)(blockTexelSize.width * blockTexelSize.height); }
+	inline double bytesPerTexel() const { return (double)bytesPerBlock / (double)(blockTexelSize.first * blockTexelSize.second); }
 
 	inline bool isSupported() const { return (mtlPixelFormat != MTL::PixelFormatInvalid || chromaSubsamplingPlaneCount > 1); }
 	inline bool isSupportedOrSubstitutable() const { return isSupported() || (mtlPixelFormatSubstitute != MTL::PixelFormatInvalid); }
@@ -60296,10 +60124,7 @@ class DisplayServerMacOSBase : public DisplayServerDriver {
 	id tts = nullptr;
 	IOPMAssertionID screen_keep_on_assertion = kIOPMNullAssertionID;
 
-	struct LayoutInfo {
-		String name;
-		String code;
-	};
+	using LayoutInfo = Pair<String, String>;
 	mutable Vector<LayoutInfo> kbd_layouts;
 	mutable int current_layout = 0;
 	mutable bool keyboard_layout_dirty = true;
@@ -60651,10 +60476,7 @@ private:
 #endif
 	String rendering_driver;
 
-	struct WarpEvent {
-		NSTimeInterval timestamp;
-		NSPoint delta;
-	};
+	using WarpEvent = Pair<NSTimeInterval, NSPoint>;
 	List<WarpEvent> warp_events;
 	NSTimeInterval last_warp = 0;
 	bool ignore_warp = false;
@@ -60687,10 +60509,7 @@ private:
 
 	HashMap<DisplayServerEnums::WindowID, WindowData> windows;
 
-	struct IndicatorData {
-		id delegate;
-		id item;
-	};
+	using IndicatorData = Pair<id, id>;
 
 	DisplayServerEnums::IndicatorID indicator_id_counter = 0;
 	HashMap<DisplayServerEnums::IndicatorID, IndicatorData> indicators;
@@ -60698,10 +60517,7 @@ private:
 	Callable help_search_callback;
 	Callable help_action_callback;
 
-	struct MenuCall {
-		Variant tag;
-		Callable callback;
-	};
+	using MenuCall = Pair<Variant, Callable>;
 	List<MenuCall> deferred_menu_calls;
 
 	DisplayServerEnums::WindowID _create_window(DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, const Rect2i &p_rect);
@@ -68592,10 +68408,7 @@ private:
 	int64_t id = -1;
 	Char16String string;
 	std::shared_ptr<MediaPlayer> media;
-	struct TrackData {
-		TimedMetadataTrack track;
-		winrt::event_token token{};
-	};
+	using TrackData = Pair<TimedMetadataTrack, winrt::event_token>;
 	Vector<TrackData> tracks;
 	winrt::event_token token_s{};
 	winrt::event_token token_f{};

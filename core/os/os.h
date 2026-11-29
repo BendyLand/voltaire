@@ -460,11 +460,7 @@ public:
 		bool dst;
 	};
 
-	struct TimeZoneInfo
-	{
-		int bias;
-		String name;
-	};
+	using TimeZoneInfo = Pair<int, String>;
 
 	struct GDExtensionData
 	{
@@ -3333,11 +3329,7 @@ public:
 
 class RegExMatch final : public RefCounted
 {
-	struct Range
-	{
-		int start = 0;
-		int end = 0;
-	};
+	using Range = Pair<int, int>;
 
 	String subject;
 	Vector<Range> data;

@@ -8933,11 +8933,7 @@ _ALWAYS_INLINE_ uint64_t gen_id() { return base_id.increment(); }
 
 template <typename T, bool THREAD_SAFE = false> class RID_Alloc
 {
-	struct Chunk
-	{
-		T data;
-		uint32_t validator;
-	};
+	using Chunk = Pair<T, uint32_t>;
 
 	Chunk** chunks = nullptr;
 	uint32_t** free_list_chunks = nullptr;
@@ -8981,7 +8977,7 @@ template <typename T, bool THREAD_SAFE = false> class RID_Alloc
 			// initialize
 			for (uint32_t i = 0; i < elements_in_chunk; i++) {
 				// Don't initialize chunk.
-				chunks[chunk_count][i].validator = 0xFFFFFFFF;
+				chunks[chunk_count][i].second = 0xFFFFFFFF;
 				free_list_chunks[chunk_count][i] = alloc_count + i;
 			}
 
@@ -9006,8 +9002,8 @@ template <typename T, bool THREAD_SAFE = false> class RID_Alloc
 		id <<= 32;
 		id |= free_index;
 
-		chunks[free_chunk][free_element].validator = validator;
-		chunks[free_chunk][free_element].validator |= 0x80000000; // mark uninitialized bit
+		chunks[free_chunk][free_element].second = validator;
+		chunks[free_chunk][free_element].second |= 0x80000000; // mark uninitialized bit
 
 		alloc_count++;
 
@@ -9078,24 +9074,24 @@ public:
 #ifdef TSAN_ENABLED
 			__tsan_release(&chunks[idx_chunk]);
 			__tsan_release(&chunks[idx_chunk][idx_element]);
-			__tsan_acquire(&c.validator); // We know not a race in practice.
+			__tsan_acquire(&c.second); // We know not a race in practice.
 #endif
 		}
 
 		if (unlikely(p_initialize)) {
-			if (unlikely(!(c.validator & 0x80000000))) {
+			if (unlikely(!(c.second & 0x80000000))) {
 				ERR_FAIL_V_MSG(nullptr, "Initializing already initialized RID");
 			}
 
-			if (unlikely((c.validator & 0x7FFFFFFF) != validator)) {
+			if (unlikely((c.second & 0x7FFFFFFF) != validator)) {
 				ERR_FAIL_V_MSG(nullptr, "Attempting to initialize the wrong RID");
 			}
 
-			c.validator &= 0x7FFFFFFF; // initialized
+			c.second &= 0x7FFFFFFF; // initialized
 
 		}
-		else if (unlikely(c.validator != validator)) {
-			if ((c.validator & 0x80000000) && c.validator != 0xFFFFFFFF) {
+		else if (unlikely(c.second != validator)) {
+			if ((c.second & 0x80000000) && c.second != 0xFFFFFFFF) {
 				ERR_FAIL_V_MSG(nullptr, "Attempting to use an uninitialized RID");
 			}
 			return nullptr;
@@ -9103,11 +9099,11 @@ public:
 
 		if constexpr (THREAD_SAFE) {
 #ifdef TSAN_ENABLED
-			__tsan_release(&c.validator);
+			__tsan_release(&c.second);
 #endif
 		}
 
-		T* ptr = &c.data;
+		T* ptr = &c.first;
 
 		return ptr;
 	}
@@ -9174,7 +9170,7 @@ public:
 
 		uint32_t validator = uint32_t(id >> 32);
 
-		bool owned = (chunks[idx_chunk][idx_element].validator & 0x7FFFFFFF) == validator;
+		bool owned = (chunks[idx_chunk][idx_element].second & 0x7FFFFFFF) == validator;
 
 		if constexpr (THREAD_SAFE) {
 			mutex.unlock();
@@ -9202,21 +9198,21 @@ public:
 		uint32_t idx_element = idx % elements_in_chunk;
 
 		uint32_t validator = uint32_t(id >> 32);
-		if (unlikely(chunks[idx_chunk][idx_element].validator & 0x80000000)) {
+		if (unlikely(chunks[idx_chunk][idx_element].second & 0x80000000)) {
 			if constexpr (THREAD_SAFE) {
 				mutex.unlock();
 			}
 			ERR_FAIL_MSG("Attempted to free an uninitialized or invalid RID");
 		}
-		else if (unlikely(chunks[idx_chunk][idx_element].validator != validator)) {
+		else if (unlikely(chunks[idx_chunk][idx_element].second != validator)) {
 			if constexpr (THREAD_SAFE) {
 				mutex.unlock();
 			}
 			ERR_FAIL();
 		}
 
-		chunks[idx_chunk][idx_element].data.~T();
-		chunks[idx_chunk][idx_element].validator = 0xFFFFFFFF; // go invalid
+		chunks[idx_chunk][idx_element].first.~T();
+		chunks[idx_chunk][idx_element].second = 0xFFFFFFFF; // go invalid
 
 		alloc_count--;
 		free_list_chunks[alloc_count / elements_in_chunk][alloc_count % elements_in_chunk] = idx;
@@ -9235,7 +9231,7 @@ public:
 			mutex.lock();
 		}
 		for (size_t i = 0; i < max_alloc; i++) {
-			uint64_t validator = chunks[i / elements_in_chunk][i % elements_in_chunk].validator;
+			uint64_t validator = chunks[i / elements_in_chunk][i % elements_in_chunk].second;
 			if (validator != 0xFFFFFFFF) {
 				owned.push_back(RID::from_uint64((validator << 32) | i));
 			}
@@ -9254,7 +9250,7 @@ public:
 		}
 		uint32_t idx = 0;
 		for (size_t i = 0; i < max_alloc; i++) {
-			uint64_t validator = chunks[i / elements_in_chunk][i % elements_in_chunk].validator;
+			uint64_t validator = chunks[i / elements_in_chunk][i % elements_in_chunk].second;
 			if (validator != 0xFFFFFFFF) {
 				p_rid_buffer[idx] = RID::from_uint64((validator << 32) | i);
 				idx++;
@@ -9289,12 +9285,12 @@ public:
 
 		if (alloc_count) {
 			for (size_t i = 0; i < max_alloc; i++) {
-				uint32_t validator = chunks[i / elements_in_chunk][i % elements_in_chunk].validator;
+				uint32_t validator = chunks[i / elements_in_chunk][i % elements_in_chunk].second;
 				if (validator & 0x80000000) {
 					continue; // uninitialized
 				}
 				if (validator != 0xFFFFFFFF) {
-					chunks[i / elements_in_chunk][i % elements_in_chunk].data.~T();
+					chunks[i / elements_in_chunk][i % elements_in_chunk].first.~T();
 				}
 			}
 		}
@@ -9407,11 +9403,7 @@ namespace ResourceUID
 	constexpr const inline ID INVALID_ID = -1;
 
 	String get_cache_file();
-	struct Cache
-	{
-		CharString cs;
-		bool saved_to_cache = false;
-	};
+	using Cache = Pair<CharString, bool>;
 
 	struct Data
 	{

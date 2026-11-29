@@ -3132,8 +3132,8 @@ void DisplayServerMacOS::menu_callback(id p_sender) {
 	if (value) {
 		if (value->callback.is_valid()) {
 			MenuCall mc;
-			mc.tag = value->meta;
-			mc.callback = value->callback;
+			mc.first = value->meta;
+			mc.second = value->callback;
 			deferred_menu_calls.push_back(mc);
 			// Do not run callback from here! If it is opening a new window or calling process_events, it will corrupt OS event queue and crash.
 		}
@@ -3813,10 +3813,10 @@ bool DisplayServerMacOS::update_mouse_wrap(WindowData &p_wd, NSPoint &r_delta, N
 		// Warp affects next event delta, subtract previous warp deltas.
 		List<WarpEvent>::Element *F = warp_events.front();
 		while (F) {
-			if (F->get().timestamp < p_timestamp) {
+			if (F->get().first < p_timestamp) {
 				List<DisplayServerMacOS::WarpEvent>::Element *E = F;
-				r_delta.x -= E->get().delta.x;
-				r_delta.y -= E->get().delta.y;
+				r_delta.x -= E->get().second.x;
+				r_delta.y -= E->get().second.y;
 				F = F->next();
 				warp_events.erase(E);
 			} else {
@@ -3850,8 +3850,8 @@ bool DisplayServerMacOS::update_mouse_wrap(WindowData &p_wd, NSPoint &r_delta, N
 		last_warp = [[NSProcessInfo processInfo] systemUptime];
 
 		DisplayServerMacOS::WarpEvent ev;
-		ev.timestamp = last_warp;
-		ev.delta = r_delta;
+		ev.first = last_warp;
+		ev.second = r_delta;
 		warp_events.push_back(ev);
 	}
 
@@ -5790,9 +5790,9 @@ void DisplayServerMacOS::_process_events(bool p_pump) {
 
 		Variant ret;
 		Callable::CallError ce;
-		const Variant *args[1] = { &call.tag };
+		const Variant *args[1] = { &call.first };
 
-		call.callback.callp(args, 1, ret, ce);
+		call.second.callp(args, 1, ret, ce);
 		if (ce.error != Callable::CallError::CALL_OK) {
 			ERR_PRINT(vformat("Failed to execute menu callback: %s.", Variant::get_callable_error_text(call.callback, args, 1, ce)));
 		}
@@ -5956,14 +5956,14 @@ DisplayServerEnums::IndicatorID DisplayServerMacOS::create_status_indicator(cons
 	IndicatorData idat;
 
 	NSStatusItem *item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSSquareStatusItemLength];
-	idat.item = item;
-	idat.delegate = [[GodotStatusItemDelegate alloc] init];
-	[idat.delegate setCallback:p_callback];
+	idat.second = item;
+	idat.first = [[GodotStatusItemDelegate alloc] init];
+	[idat.first setCallback:p_callback];
 
 	item.button.image = nsimg;
 	item.button.imagePosition = NSImageOnly;
 	item.button.imageScaling = NSImageScaleProportionallyUpOrDown;
-	item.button.target = idat.delegate;
+	item.button.target = idat.first;
 	item.button.action = @selector(click:);
 	[item.button sendActionOn:(NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown)];
 	item.button.toolTip = [NSString stringWithUTF8String:p_tooltip.utf8().get_data()];
@@ -5987,21 +5987,21 @@ void DisplayServerMacOS::status_indicator_set_icon(DisplayServerEnums::Indicator
 		nsimg = _convert_to_nsimg(img);
 	}
 
-	NSStatusItem *item = indicators[p_id].item;
+	NSStatusItem *item = indicators[p_id].second;
 	item.button.image = nsimg;
 }
 
 void DisplayServerMacOS::status_indicator_set_tooltip(DisplayServerEnums::IndicatorID p_id, const String &p_tooltip) {
 	ERR_FAIL_COND(!indicators.has(p_id));
 
-	NSStatusItem *item = indicators[p_id].item;
+	NSStatusItem *item = indicators[p_id].second;
 	item.button.toolTip = [NSString stringWithUTF8String:p_tooltip.utf8().get_data()];
 }
 
 void DisplayServerMacOS::status_indicator_set_menu(DisplayServerEnums::IndicatorID p_id, const RID &p_menu_rid) {
 	ERR_FAIL_COND(!indicators.has(p_id));
 
-	NSStatusItem *item = indicators[p_id].item;
+	NSStatusItem *item = indicators[p_id].second;
 	if (p_menu_rid.is_valid() && native_menu->has_menu(p_menu_rid)) {
 		NSMenu *menu = native_menu->get_native_menu_handle(p_menu_rid);
 		item.menu = menu;
@@ -6013,13 +6013,13 @@ void DisplayServerMacOS::status_indicator_set_menu(DisplayServerEnums::Indicator
 void DisplayServerMacOS::status_indicator_set_callback(DisplayServerEnums::IndicatorID p_id, const Callable &p_callback) {
 	ERR_FAIL_COND(!indicators.has(p_id));
 
-	[indicators[p_id].delegate setCallback:p_callback];
+	[indicators[p_id].first setCallback:p_callback];
 }
 
 Rect2 DisplayServerMacOS::status_indicator_get_rect(DisplayServerEnums::IndicatorID p_id) const {
 	ERR_FAIL_COND_V(!indicators.has(p_id), Rect2());
 
-	NSStatusItem *item = indicators[p_id].item;
+	NSStatusItem *item = indicators[p_id].second;
 	NSView *v = item.button;
 	const NSRect contentRect = [v frame];
 	const NSRect nsrect = [v.window convertRectToScreen:contentRect];
@@ -6043,7 +6043,7 @@ Rect2 DisplayServerMacOS::status_indicator_get_rect(DisplayServerEnums::Indicato
 void DisplayServerMacOS::delete_status_indicator(DisplayServerEnums::IndicatorID p_id) {
 	ERR_FAIL_COND(!indicators.has(p_id));
 
-	[[NSStatusBar systemStatusBar] removeStatusItem:indicators[p_id].item];
+	[[NSStatusBar systemStatusBar] removeStatusItem:indicators[p_id].second];
 	indicators.erase(p_id);
 }
 
@@ -6514,7 +6514,7 @@ DisplayServerMacOS::DisplayServerMacOS(const String &p_rendering_driver, Display
 DisplayServerMacOS::~DisplayServerMacOS() {
 	// Destroy all status indicators.
 	for (HashMap<DisplayServerEnums::IndicatorID, IndicatorData>::Iterator E = indicators.begin(); E; ++E) {
-		[[NSStatusBar systemStatusBar] removeStatusItem:E->value.item];
+		[[NSStatusBar systemStatusBar] removeStatusItem:E->value.second];
 	}
 
 	// Destroy native menu.
@@ -6808,10 +6808,10 @@ void DisplayServerMacOSBase::_update_keyboard_layouts() const {
 	for (NSUInteger i = 0; i < [list_ime count]; i++) {
 		LayoutInfo ly;
 		NSString *name = (__bridge NSString *)TISGetInputSourceProperty((__bridge TISInputSourceRef)[list_ime objectAtIndex:i], kTISPropertyLocalizedName);
-		ly.name.append_utf8([name UTF8String]);
+		ly.first.append_utf8([name UTF8String]);
 
 		NSArray *langs = (__bridge NSArray *)TISGetInputSourceProperty((__bridge TISInputSourceRef)[list_ime objectAtIndex:i], kTISPropertyInputSourceLanguages);
-		ly.code.append_utf8([(NSString *)[langs objectAtIndex:0] UTF8String]);
+		ly.second.append_utf8([(NSString *)[langs objectAtIndex:0] UTF8String]);
 		kbd_layouts.push_back(ly);
 
 		if ([name isEqualToString:cur_name]) {
@@ -6825,10 +6825,10 @@ void DisplayServerMacOSBase::_update_keyboard_layouts() const {
 	for (NSUInteger i = 0; i < [list_kbd count]; i++) {
 		LayoutInfo ly;
 		NSString *name = (__bridge NSString *)TISGetInputSourceProperty((__bridge TISInputSourceRef)[list_kbd objectAtIndex:i], kTISPropertyLocalizedName);
-		ly.name.append_utf8([name UTF8String]);
+		ly.first.append_utf8([name UTF8String]);
 
 		NSArray *langs = (__bridge NSArray *)TISGetInputSourceProperty((__bridge TISInputSourceRef)[list_kbd objectAtIndex:i], kTISPropertyInputSourceLanguages);
-		ly.code.append_utf8([(NSString *)[langs objectAtIndex:0] UTF8String]);
+		ly.second.append_utf8([(NSString *)[langs objectAtIndex:0] UTF8String]);
 		kbd_layouts.push_back(ly);
 
 		if ([name isEqualToString:cur_name]) {
@@ -6860,7 +6860,7 @@ void DisplayServerMacOSBase::keyboard_set_current_layout(int p_index) {
 
 	ERR_FAIL_INDEX(p_index, kbd_layouts.size());
 
-	NSString *cur_name = [NSString stringWithUTF8String:kbd_layouts[p_index].name.utf8().get_data()];
+	NSString *cur_name = [NSString stringWithUTF8String:kbd_layouts[p_index].first.utf8().get_data()];
 
 	NSDictionary *filter_kbd = @{ (NSString *)kTISPropertyInputSourceType : (NSString *)kTISTypeKeyboardLayout };
 	NSArray *list_kbd = (__bridge NSArray *)TISCreateInputSourceList((__bridge CFDictionaryRef)filter_kbd, false);
@@ -6897,7 +6897,7 @@ String DisplayServerMacOSBase::keyboard_get_layout_language(int p_index) const {
 	}
 
 	ERR_FAIL_INDEX_V(p_index, kbd_layouts.size(), "");
-	return kbd_layouts[p_index].code;
+	return kbd_layouts[p_index].second;
 }
 
 String DisplayServerMacOSBase::keyboard_get_layout_name(int p_index) const {
@@ -6906,7 +6906,7 @@ String DisplayServerMacOSBase::keyboard_get_layout_name(int p_index) const {
 	}
 
 	ERR_FAIL_INDEX_V(p_index, kbd_layouts.size(), "");
-	return kbd_layouts[p_index].name;
+	return kbd_layouts[p_index].first;
 }
 
 Key DisplayServerMacOSBase::keyboard_get_keycode_from_physical(Key p_keycode) const {
