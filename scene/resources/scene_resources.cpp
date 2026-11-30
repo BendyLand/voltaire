@@ -7267,7 +7267,7 @@ void TileSetAtlasSource::set_tile_set(const TileSet* p_tile_set)
 
 	// Set the TileSet on all TileData.
 	for (KeyValue<Vector2i, TileAlternativesData>& E_tile : tiles) {
-		for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*>& E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->set_tile_set(tile_set);
 		}
 	}
@@ -7279,7 +7279,7 @@ void TileSetAtlasSource::notify_tile_data_properties_should_change()
 {
 	// Set the TileSet on all TileData.
 	for (KeyValue<Vector2i, TileAlternativesData>& E_tile : tiles) {
-		for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*>& E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->notify_tile_data_properties_should_change();
 		}
 	}
@@ -7288,7 +7288,7 @@ void TileSetAtlasSource::notify_tile_data_properties_should_change()
 void TileSetAtlasSource::add_occlusion_layer(int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->add_occlusion_layer(p_to_pos);
 		}
 	}
@@ -7297,7 +7297,7 @@ void TileSetAtlasSource::add_occlusion_layer(int p_to_pos)
 void TileSetAtlasSource::move_occlusion_layer(int p_from_index, int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->move_occlusion_layer(p_from_index, p_to_pos);
 		}
 	}
@@ -7306,7 +7306,7 @@ void TileSetAtlasSource::move_occlusion_layer(int p_from_index, int p_to_pos)
 void TileSetAtlasSource::remove_occlusion_layer(int p_index)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->remove_occlusion_layer(p_index);
 		}
 	}
@@ -7316,7 +7316,7 @@ void TileSetAtlasSource::remove_occlusion_layer(int p_index)
 void TileSetAtlasSource::add_physics_layer(int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->add_physics_layer(p_to_pos);
 		}
 	}
@@ -7325,7 +7325,7 @@ void TileSetAtlasSource::add_physics_layer(int p_to_pos)
 void TileSetAtlasSource::move_physics_layer(int p_from_index, int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->move_physics_layer(p_from_index, p_to_pos);
 		}
 	}
@@ -7334,7 +7334,7 @@ void TileSetAtlasSource::move_physics_layer(int p_from_index, int p_to_pos)
 void TileSetAtlasSource::remove_physics_layer(int p_index)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->remove_physics_layer(p_index);
 		}
 	}
@@ -7344,7 +7344,7 @@ void TileSetAtlasSource::remove_physics_layer(int p_index)
 void TileSetAtlasSource::add_terrain_set(int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->add_terrain_set(p_to_pos);
 		}
 	}
@@ -7353,7 +7353,7 @@ void TileSetAtlasSource::add_terrain_set(int p_to_pos)
 void TileSetAtlasSource::move_terrain_set(int p_from_index, int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->move_terrain_set(p_from_index, p_to_pos);
 		}
 	}
@@ -7362,7 +7362,7 @@ void TileSetAtlasSource::move_terrain_set(int p_from_index, int p_to_pos)
 void TileSetAtlasSource::remove_terrain_set(int p_index)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->remove_terrain_set(p_index);
 		}
 	}
@@ -7371,7 +7371,7 @@ void TileSetAtlasSource::remove_terrain_set(int p_index)
 void TileSetAtlasSource::add_terrain(int p_terrain_set, int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->add_terrain(p_terrain_set, p_to_pos);
 		}
 	}
@@ -7380,7 +7380,7 @@ void TileSetAtlasSource::add_terrain(int p_terrain_set, int p_to_pos)
 void TileSetAtlasSource::move_terrain(int p_terrain_set, int p_from_index, int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->move_terrain(p_terrain_set, p_from_index, p_to_pos);
 		}
 	}
@@ -7389,7 +7389,7 @@ void TileSetAtlasSource::move_terrain(int p_terrain_set, int p_from_index, int p
 void TileSetAtlasSource::remove_terrain(int p_terrain_set, int p_index)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->remove_terrain(p_terrain_set, p_index);
 		}
 	}
@@ -7399,7 +7399,7 @@ void TileSetAtlasSource::remove_terrain(int p_terrain_set, int p_index)
 void TileSetAtlasSource::add_navigation_layer(int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->add_navigation_layer(p_to_pos);
 		}
 	}
@@ -7408,7 +7408,7 @@ void TileSetAtlasSource::add_navigation_layer(int p_to_pos)
 void TileSetAtlasSource::move_navigation_layer(int p_from_index, int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->move_navigation_layer(p_from_index, p_to_pos);
 		}
 	}
@@ -7417,7 +7417,7 @@ void TileSetAtlasSource::move_navigation_layer(int p_from_index, int p_to_pos)
 void TileSetAtlasSource::remove_navigation_layer(int p_index)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->remove_navigation_layer(p_index);
 		}
 	}
@@ -7427,7 +7427,7 @@ void TileSetAtlasSource::remove_navigation_layer(int p_index)
 void TileSetAtlasSource::add_custom_data_layer(int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->add_custom_data_layer(p_to_pos);
 		}
 	}
@@ -7436,7 +7436,7 @@ void TileSetAtlasSource::add_custom_data_layer(int p_to_pos)
 void TileSetAtlasSource::move_custom_data_layer(int p_from_index, int p_to_pos)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->move_custom_data_layer(p_from_index, p_to_pos);
 		}
 	}
@@ -7445,7 +7445,7 @@ void TileSetAtlasSource::move_custom_data_layer(int p_from_index, int p_to_pos)
 void TileSetAtlasSource::remove_custom_data_layer(int p_index)
 {
 	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : E_tile.value.alternatives) {
+		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
 			E_alternative.value->remove_custom_data_layer(p_index);
 		}
 	}
@@ -7456,7 +7456,7 @@ void TileSetAtlasSource::reset_state()
 	tile_set = nullptr;
 
 	for (KeyValue<Vector2i, TileAlternativesData>& E_tile : tiles) {
-		for (const KeyValue<int, TileData*>& E_tile_data : E_tile.value.alternatives) {
+		for (const KeyValue<int, TileData*>& E_tile_data : std::get<7>(E_tile.value)) {
 			memdelete(E_tile_data.value);
 		}
 	}
@@ -7557,7 +7557,7 @@ void TileSetAtlasSource::remove_tile(Vector2i p_atlas_coords)
 	_clear_coords_mapping_cache(p_atlas_coords);
 
 	// Free tile data.
-	for (const KeyValue<int, TileData*>& E_tile_data : tiles[p_atlas_coords].alternatives) {
+	for (const KeyValue<int, TileData*>& E_tile_data : std::get<7>(tiles[p_atlas_coords])) {
 		memdelete(E_tile_data.value);
 	}
 
@@ -7593,14 +7593,14 @@ void TileSetAtlasSource::set_tile_animation_columns(
 	ERR_FAIL_COND(p_frame_columns < 0);
 
 	TileAlternativesData& tad = tiles[p_atlas_coords];
-	bool room_for_tile = has_room_for_tile(p_atlas_coords, tad.size_in_atlas, p_frame_columns,
-		tad.animation_separation, tad.animation_frames_durations.size(), p_atlas_coords);
+	bool room_for_tile = has_room_for_tile(p_atlas_coords, std::get<0>(tad), p_frame_columns,
+		std::get<3>(tad), std::get<6>(tad).size(), p_atlas_coords);
 	ERR_FAIL_COND_MSG(!room_for_tile, "Cannot set animation columns count, tiles are already "
 									  "present in the space the tile would cover.");
 
 	_clear_coords_mapping_cache(p_atlas_coords);
 
-	tiles[p_atlas_coords].animation_columns = p_frame_columns;
+	std::get<2>(tiles[p_atlas_coords]) = p_frame_columns;
 
 	_create_coords_mapping_cache(p_atlas_coords);
 	_queue_update_padded_texture();
@@ -7612,7 +7612,7 @@ int TileSetAtlasSource::get_tile_animation_columns(const Vector2i p_atlas_coords
 {
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), 1,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	return tiles[p_atlas_coords].animation_columns;
+	return std::get<2>(tiles[p_atlas_coords]);
 }
 
 void TileSetAtlasSource::set_tile_animation_separation(
@@ -7623,14 +7623,14 @@ void TileSetAtlasSource::set_tile_animation_separation(
 	ERR_FAIL_COND(p_separation.x < 0 || p_separation.y < 0);
 
 	TileAlternativesData& tad = tiles[p_atlas_coords];
-	bool room_for_tile = has_room_for_tile(p_atlas_coords, tad.size_in_atlas, tad.animation_columns,
-		p_separation, tad.animation_frames_durations.size(), p_atlas_coords);
+	bool room_for_tile = has_room_for_tile(p_atlas_coords, std::get<0>(tad), std::get<2>(tad),
+		p_separation, std::get<6>(tad).size(), p_atlas_coords);
 	ERR_FAIL_COND_MSG(!room_for_tile, "Cannot set animation columns count, tiles are already "
 									  "present in the space the tile would cover.");
 
 	_clear_coords_mapping_cache(p_atlas_coords);
 
-	tiles[p_atlas_coords].animation_separation = p_separation;
+	std::get<3>(tiles[p_atlas_coords]) = p_separation;
 
 	_create_coords_mapping_cache(p_atlas_coords);
 	_queue_update_padded_texture();
@@ -7642,7 +7642,7 @@ Vector2i TileSetAtlasSource::get_tile_animation_separation(const Vector2i p_atla
 {
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), Vector2i(),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	return tiles[p_atlas_coords].animation_separation;
+	return std::get<3>(tiles[p_atlas_coords]);
 }
 
 void TileSetAtlasSource::set_tile_animation_speed(const Vector2i p_atlas_coords, real_t p_speed)
@@ -7651,7 +7651,7 @@ void TileSetAtlasSource::set_tile_animation_speed(const Vector2i p_atlas_coords,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 	ERR_FAIL_COND(p_speed <= 0);
 
-	tiles[p_atlas_coords].animation_speed = p_speed;
+	std::get<4>(tiles[p_atlas_coords]) = p_speed;
 
 	_try_emit_changed();
 }
@@ -7660,7 +7660,7 @@ real_t TileSetAtlasSource::get_tile_animation_speed(const Vector2i p_atlas_coord
 {
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), 1.0,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	return tiles[p_atlas_coords].animation_speed;
+	return std::get<4>(tiles[p_atlas_coords]);
 }
 
 void TileSetAtlasSource::set_tile_animation_mode(
@@ -7669,7 +7669,7 @@ void TileSetAtlasSource::set_tile_animation_mode(
 	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 
-	tiles[p_atlas_coords].animation_mode = p_mode;
+	std::get<5>(tiles[p_atlas_coords]) = p_mode;
 
 	_try_emit_changed();
 }
@@ -7680,14 +7680,14 @@ TileSetAtlasSource::TileAnimationMode TileSetAtlasSource::get_tile_animation_mod
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), TILE_ANIMATION_MODE_DEFAULT,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 
-	return tiles[p_atlas_coords].animation_mode;
+	return std::get<5>(tiles[p_atlas_coords]);
 }
 
 int TileSetAtlasSource::get_tile_animation_frames_count(const Vector2i p_atlas_coords) const
 {
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), 1,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	return tiles[p_atlas_coords].animation_frames_durations.size();
+	return std::get<6>(tiles[p_atlas_coords]).size();
 }
 
 void TileSetAtlasSource::set_tile_animation_frame_duration(
@@ -7695,10 +7695,10 @@ void TileSetAtlasSource::set_tile_animation_frame_duration(
 {
 	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	ERR_FAIL_INDEX(p_frame_index, (int)tiles[p_atlas_coords].animation_frames_durations.size());
+	ERR_FAIL_INDEX(p_frame_index, (int)std::get<6>(tiles[p_atlas_coords]).size());
 	ERR_FAIL_COND(p_duration <= 0.0);
 
-	tiles[p_atlas_coords].animation_frames_durations[p_frame_index] = p_duration;
+	std::get<6>(tiles[p_atlas_coords])[p_frame_index] = p_duration;
 
 	_try_emit_changed();
 }
@@ -7709,8 +7709,8 @@ real_t TileSetAtlasSource::get_tile_animation_frame_duration(
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), 1,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 	ERR_FAIL_INDEX_V(
-		p_frame_index, (int)tiles[p_atlas_coords].animation_frames_durations.size(), 0.0);
-	return tiles[p_atlas_coords].animation_frames_durations[p_frame_index];
+		p_frame_index, (int)std::get<6>(tiles[p_atlas_coords]).size(), 0.0);
+	return std::get<6>(tiles[p_atlas_coords])[p_frame_index];
 }
 
 real_t TileSetAtlasSource::get_tile_animation_total_duration(const Vector2i p_atlas_coords) const
@@ -7719,7 +7719,7 @@ real_t TileSetAtlasSource::get_tile_animation_total_duration(const Vector2i p_at
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 
 	real_t sum = 0.0;
-	for (const real_t& duration : tiles[p_atlas_coords].animation_frames_durations) {
+	for (const real_t& duration : std::get<6>(tiles[p_atlas_coords])) {
 		sum += duration;
 	}
 	return sum;
@@ -7730,7 +7730,7 @@ Vector2i TileSetAtlasSource::get_tile_size_in_atlas(Vector2i p_atlas_coords) con
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), Vector2i(-1, -1),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
 
-	return tiles[p_atlas_coords].size_in_atlas;
+	return std::get<0>(tiles[p_atlas_coords]);
 }
 
 int TileSetAtlasSource::get_tiles_count() const { return tiles_ids.size(); }
@@ -7780,8 +7780,8 @@ bool TileSetAtlasSource::has_room_for_tile(Vector2i p_atlas_coords, Vector2i p_s
 bool TileSetAtlasSource::has_tiles_outside_texture() const
 {
 	for (const KeyValue<Vector2i, TileSetAtlasSource::TileAlternativesData>& E : tiles) {
-		if (!has_room_for_tile(E.key, E.value.size_in_atlas, E.value.animation_columns,
-				E.value.animation_separation, E.value.animation_frames_durations.size(), E.key)) {
+		if (!has_room_for_tile(E.key, std::get<0>(E.value), std::get<2>(E.value),
+				std::get<3>(E.value), std::get<6>(E.value).size(), E.key)) {
 			return true;
 		}
 	}
@@ -7793,8 +7793,8 @@ Vector<Vector2i> TileSetAtlasSource::get_tiles_outside_texture() const
 	Vector<Vector2i> to_return;
 
 	for (const KeyValue<Vector2i, TileSetAtlasSource::TileAlternativesData>& E : tiles) {
-		if (!has_room_for_tile(E.key, E.value.size_in_atlas, E.value.animation_columns,
-				E.value.animation_separation, E.value.animation_frames_durations.size(), E.key)) {
+		if (!has_room_for_tile(E.key, std::get<0>(E.value), std::get<2>(E.value),
+				std::get<3>(E.value), std::get<6>(E.value).size(), E.key)) {
 			to_return.push_back(E.key);
 		}
 	}
@@ -7806,8 +7806,8 @@ void TileSetAtlasSource::clear_tiles_outside_texture()
 	LocalVector<Vector2i> to_remove;
 
 	for (const KeyValue<Vector2i, TileSetAtlasSource::TileAlternativesData>& E : tiles) {
-		if (!has_room_for_tile(E.key, E.value.size_in_atlas, E.value.animation_columns,
-				E.value.animation_separation, E.value.animation_frames_durations.size(), E.key)) {
+		if (!has_room_for_tile(E.key, std::get<0>(E.value), std::get<2>(E.value),
+				std::get<3>(E.value), std::get<6>(E.value).size(), E.key)) {
 			to_remove.push_back(E.key);
 		}
 	}
@@ -7839,14 +7839,14 @@ PackedVector2Array TileSetAtlasSource::get_tiles_to_be_removed_on_change(Ref<Tex
 
 	Vector<Vector2> output;
 	for (KeyValue<Vector2i, TileAlternativesData>& E : tiles) {
-		for (unsigned int frame = 0; frame < E.value.animation_frames_durations.size(); frame++) {
+		for (unsigned int frame = 0; frame < std::get<6>(E.value).size(); frame++) {
 			Vector2i frame_coords =
-				E.key + (E.value.size_in_atlas + E.value.animation_separation) *
-							((E.value.animation_columns > 0)
-									? Vector2i(frame % E.value.animation_columns,
-										  frame / E.value.animation_columns)
+				E.key + (std::get<0>(E.value) + std::get<3>(E.value)) *
+							((std::get<2>(E.value) > 0)
+									? Vector2i(frame % std::get<2>(E.value),
+										  frame / std::get<2>(E.value))
 									: Vector2i(frame, 0));
-			frame_coords += E.value.size_in_atlas;
+			frame_coords += std::get<0>(E.value);
 			if (frame_coords.x > new_grid_size.x || frame_coords.y > new_grid_size.y) {
 				output.push_back(E.key);
 				break;
@@ -7861,18 +7861,18 @@ Rect2i TileSetAtlasSource::get_tile_texture_region(Vector2i p_atlas_coords, int 
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), Rect2i(),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
 	ERR_FAIL_INDEX_V(
-		p_frame, (int)tiles[p_atlas_coords].animation_frames_durations.size(), Rect2i());
+		p_frame, (int)std::get<6>(tiles[p_atlas_coords]).size(), Rect2i());
 
 	const TileAlternativesData& tad = tiles[p_atlas_coords];
 
-	Vector2i size_in_atlas = tad.size_in_atlas;
+	Vector2i size_in_atlas = std::get<0>(tad);
 	Vector2 region_size =
 		texture_region_size * size_in_atlas + separation * (size_in_atlas - Vector2i(1, 1));
 
-	Vector2i frame_coords = p_atlas_coords + (size_in_atlas + tad.animation_separation) *
-												 ((tad.animation_columns > 0)
-														 ? Vector2i(p_frame % tad.animation_columns,
-															   p_frame / tad.animation_columns)
+	Vector2i frame_coords = p_atlas_coords + (size_in_atlas + std::get<3>(tad)) *
+												 ((std::get<2>(tad) > 0)
+														 ? Vector2i(p_frame % std::get<2>(tad),
+															   p_frame / std::get<2>(tad))
 														 : Vector2i(p_frame, 0));
 	Vector2 origin = margins + (frame_coords * (texture_region_size + separation));
 
@@ -7928,16 +7928,16 @@ Rect2i TileSetAtlasSource::get_runtime_tile_texture_region(
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), Rect2i(),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
 	ERR_FAIL_INDEX_V(
-		p_frame, (int)tiles[p_atlas_coords].animation_frames_durations.size(), Rect2i());
+		p_frame, (int)std::get<6>(tiles[p_atlas_coords]).size(), Rect2i());
 
 	Rect2i src_rect = get_tile_texture_region(p_atlas_coords, p_frame);
 	if (use_texture_padding) {
 		const TileAlternativesData& tad = tiles[p_atlas_coords];
 		Vector2i frame_coords =
 			p_atlas_coords +
-			(tad.size_in_atlas + tad.animation_separation) *
-				((tad.animation_columns > 0)
-						? Vector2i(p_frame % tad.animation_columns, p_frame / tad.animation_columns)
+			(std::get<0>(tad) + std::get<3>(tad)) *
+				((std::get<2>(tad) > 0)
+						? Vector2i(p_frame % std::get<2>(tad), p_frame / std::get<2>(tad))
 						: Vector2i(p_frame, 0));
 		Vector2i base_pos = frame_coords * (texture_region_size + Vector2i(2, 2)) + Vector2i(1, 1);
 
@@ -7959,14 +7959,14 @@ void TileSetAtlasSource::move_tile_in_atlas(
 	// Compute the actual new rect from arguments.
 	Vector2i new_atlas_coords =
 		(p_new_atlas_coords != INVALID_ATLAS_COORDS) ? p_new_atlas_coords : p_atlas_coords;
-	Vector2i new_size = (p_new_size != Vector2i(-1, -1)) ? p_new_size : tad.size_in_atlas;
+	Vector2i new_size = (p_new_size != Vector2i(-1, -1)) ? p_new_size : std::get<0>(tad);
 
-	if (new_atlas_coords == p_atlas_coords && new_size == tad.size_in_atlas) {
+	if (new_atlas_coords == p_atlas_coords && new_size == std::get<0>(tad)) {
 		return;
 	}
 
-	bool room_for_tile = has_room_for_tile(new_atlas_coords, new_size, tad.animation_columns,
-		tad.animation_separation, tad.animation_frames_durations.size(), p_atlas_coords);
+	bool room_for_tile = has_room_for_tile(new_atlas_coords, new_size, std::get<2>(tad),
+		std::get<3>(tad), std::get<6>(tad).size(), p_atlas_coords);
 	ERR_FAIL_COND_MSG(!room_for_tile,
 		vformat("Cannot move tile at position %s with size %s. Tile already present.",
 			new_atlas_coords, new_size));
@@ -7982,7 +7982,7 @@ void TileSetAtlasSource::move_tile_in_atlas(
 		tiles_ids.push_back(new_atlas_coords);
 		tiles_ids.sort();
 	}
-	tiles[new_atlas_coords].size_in_atlas = new_size;
+	std::get<0>(tiles[new_atlas_coords]) = new_size;
 
 	_create_coords_mapping_cache(new_atlas_coords);
 	_queue_update_padded_texture();
@@ -7995,17 +7995,17 @@ void TileSetAtlasSource::remove_alternative_tile(
 {
 	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
-	ERR_FAIL_COND_MSG(!tiles[p_atlas_coords].alternatives.has(p_alternative_tile),
+	ERR_FAIL_COND_MSG(!std::get<7>(tiles[p_atlas_coords]).has(p_alternative_tile),
 		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
 			p_alternative_tile, String(p_atlas_coords)));
 	p_alternative_tile = alternative_no_transform(p_alternative_tile);
 	ERR_FAIL_COND_MSG(p_alternative_tile == 0,
 		"Cannot remove the alternative with id 0, the base tile alternative cannot be removed.");
 
-	memdelete(tiles[p_atlas_coords].alternatives[p_alternative_tile]);
-	tiles[p_atlas_coords].alternatives.erase(p_alternative_tile);
-	tiles[p_atlas_coords].alternatives_ids.erase(p_alternative_tile);
-	tiles[p_atlas_coords].alternatives_ids.sort();
+	memdelete(std::get<7>(tiles[p_atlas_coords])[p_alternative_tile]);
+	std::get<7>(tiles[p_atlas_coords]).erase(p_alternative_tile);
+	std::get<8>(tiles[p_atlas_coords]).erase(p_alternative_tile);
+	std::get<8>(tiles[p_atlas_coords]).sort();
 
 	_try_emit_changed();
 }
@@ -8015,24 +8015,24 @@ void TileSetAtlasSource::set_alternative_tile_id(
 {
 	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
-	ERR_FAIL_COND_MSG(!tiles[p_atlas_coords].alternatives.has(p_alternative_tile),
+	ERR_FAIL_COND_MSG(!std::get<7>(tiles[p_atlas_coords]).has(p_alternative_tile),
 		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
 			p_alternative_tile, String(p_atlas_coords)));
 	p_alternative_tile = alternative_no_transform(p_alternative_tile);
 	ERR_FAIL_COND_MSG(p_alternative_tile == 0,
 		"Cannot change the alternative with id 0, the base tile alternative cannot be modified.");
 
-	ERR_FAIL_COND_MSG(tiles[p_atlas_coords].alternatives.has(p_new_id),
+	ERR_FAIL_COND_MSG(std::get<7>(tiles[p_atlas_coords]).has(p_new_id),
 		vformat("TileSetAtlasSource has already an alternative with id %d at %s.", p_new_id,
 			String(p_atlas_coords)));
 
-	tiles[p_atlas_coords].alternatives[p_new_id] =
-		tiles[p_atlas_coords].alternatives[p_alternative_tile];
-	tiles[p_atlas_coords].alternatives_ids.push_back(p_new_id);
+	std::get<7>(tiles[p_atlas_coords])[p_new_id] =
+		std::get<7>(tiles[p_atlas_coords])[p_alternative_tile];
+	std::get<8>(tiles[p_atlas_coords]).push_back(p_new_id);
 
-	tiles[p_atlas_coords].alternatives.erase(p_alternative_tile);
-	tiles[p_atlas_coords].alternatives_ids.erase(p_alternative_tile);
-	tiles[p_atlas_coords].alternatives_ids.sort();
+	std::get<7>(tiles[p_atlas_coords]).erase(p_alternative_tile);
+	std::get<8>(tiles[p_atlas_coords]).erase(p_alternative_tile);
+	std::get<8>(tiles[p_atlas_coords]).sort();
 
 	_try_emit_changed();
 }
@@ -8042,21 +8042,21 @@ bool TileSetAtlasSource::has_alternative_tile(
 {
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), false,
 		vformat("The TileSetAtlasSource atlas has no tile at %s.", String(p_atlas_coords)));
-	return tiles[p_atlas_coords].alternatives.has(alternative_no_transform(p_alternative_tile));
+	return std::get<7>(tiles[p_atlas_coords]).has(alternative_no_transform(p_alternative_tile));
 }
 
 int TileSetAtlasSource::get_next_alternative_tile_id(const Vector2i p_atlas_coords) const
 {
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), TileSetSource::INVALID_TILE_ALTERNATIVE,
 		vformat("The TileSetAtlasSource atlas has no tile at %s.", String(p_atlas_coords)));
-	return tiles[p_atlas_coords].next_alternative_id;
+	return std::get<9>(tiles[p_atlas_coords]);
 }
 
 int TileSetAtlasSource::get_alternative_tiles_count(const Vector2i p_atlas_coords) const
 {
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), -1,
 		vformat("The TileSetAtlasSource atlas has no tile at %s.", String(p_atlas_coords)));
-	return tiles[p_atlas_coords].alternatives_ids.size();
+	return std::get<8>(tiles[p_atlas_coords]).size();
 }
 
 int TileSetAtlasSource::get_alternative_tile_id(const Vector2i p_atlas_coords, int p_index) const
@@ -8064,10 +8064,10 @@ int TileSetAtlasSource::get_alternative_tile_id(const Vector2i p_atlas_coords, i
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), TileSetSource::INVALID_TILE_ALTERNATIVE,
 		vformat("The TileSetAtlasSource atlas has no tile at %s.", String(p_atlas_coords)));
 	p_index = alternative_no_transform(p_index);
-	ERR_FAIL_INDEX_V(p_index, tiles[p_atlas_coords].alternatives_ids.size(),
+	ERR_FAIL_INDEX_V(p_index, std::get<8>(tiles[p_atlas_coords]).size(),
 		TileSetSource::INVALID_TILE_ALTERNATIVE);
 
-	return tiles[p_atlas_coords].alternatives_ids[p_index];
+	return std::get<8>(tiles[p_atlas_coords])[p_index];
 }
 
 TileData* TileSetAtlasSource::get_tile_data(
@@ -8076,18 +8076,18 @@ TileData* TileSetAtlasSource::get_tile_data(
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), nullptr,
 		vformat("The TileSetAtlasSource atlas has no tile at %s.", String(p_atlas_coords)));
 	p_alternative_tile = alternative_no_transform(p_alternative_tile);
-	ERR_FAIL_COND_V_MSG(!tiles[p_atlas_coords].alternatives.has(p_alternative_tile), nullptr,
+	ERR_FAIL_COND_V_MSG(!std::get<7>(tiles[p_atlas_coords]).has(p_alternative_tile), nullptr,
 		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
 			p_alternative_tile, String(p_atlas_coords)));
 
-	return tiles[p_atlas_coords].alternatives[p_alternative_tile];
+	return std::get<7>(tiles[p_atlas_coords])[p_alternative_tile];
 }
 
 TileSetAtlasSource::~TileSetAtlasSource()
 {
 	// Free everything needed.
 	for (KeyValue<Vector2i, TileAlternativesData>& E_alternatives : tiles) {
-		for (KeyValue<int, TileData*>& E_tile_data : E_alternatives.value.alternatives) {
+		for (KeyValue<int, TileData*>& E_tile_data : std::get<7>(E_alternatives.value)) {
 			memdelete(E_tile_data.value);
 		}
 	}
@@ -8098,11 +8098,11 @@ TileData* TileSetAtlasSource::_get_atlas_tile_data(Vector2i p_atlas_coords, int 
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), nullptr,
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
 	p_alternative_tile = alternative_no_transform(p_alternative_tile);
-	ERR_FAIL_COND_V_MSG(!tiles[p_atlas_coords].alternatives.has(p_alternative_tile), nullptr,
+	ERR_FAIL_COND_V_MSG(!std::get<7>(tiles[p_atlas_coords]).has(p_alternative_tile), nullptr,
 		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
 			p_alternative_tile, String(p_atlas_coords)));
 
-	return tiles[p_atlas_coords].alternatives[p_alternative_tile];
+	return std::get<7>(tiles[p_atlas_coords])[p_alternative_tile];
 }
 
 const TileData* TileSetAtlasSource::_get_atlas_tile_data(
@@ -8110,11 +8110,11 @@ const TileData* TileSetAtlasSource::_get_atlas_tile_data(
 {
 	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), nullptr,
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
-	ERR_FAIL_COND_V_MSG(!tiles[p_atlas_coords].alternatives.has(p_alternative_tile), nullptr,
+	ERR_FAIL_COND_V_MSG(!std::get<7>(tiles[p_atlas_coords]).has(p_alternative_tile), nullptr,
 		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
 			p_alternative_tile, String(p_atlas_coords)));
 
-	return tiles[p_atlas_coords].alternatives[p_alternative_tile];
+	return std::get<7>(tiles[p_atlas_coords])[p_alternative_tile];
 }
 
 void TileSetAtlasSource::_compute_next_alternative_id(const Vector2i p_atlas_coords)
@@ -8122,9 +8122,9 @@ void TileSetAtlasSource::_compute_next_alternative_id(const Vector2i p_atlas_coo
 	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
 
-	while (tiles[p_atlas_coords].alternatives.has(tiles[p_atlas_coords].next_alternative_id)) {
-		tiles[p_atlas_coords].next_alternative_id =
-			(tiles[p_atlas_coords].next_alternative_id % 1073741823) + 1; // 2 ** 30
+	while (std::get<7>(tiles[p_atlas_coords]).has(std::get<9>(tiles[p_atlas_coords]))) {
+		std::get<9>(tiles[p_atlas_coords]) =
+			(std::get<9>(tiles[p_atlas_coords]) % 1073741823) + 1; // 2 ** 30
 	};
 }
 
@@ -8133,15 +8133,15 @@ void TileSetAtlasSource::_clear_coords_mapping_cache(Vector2i p_atlas_coords)
 	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 	TileAlternativesData& tad = tiles[p_atlas_coords];
-	for (int frame = 0; frame < (int)tad.animation_frames_durations.size(); frame++) {
+	for (int frame = 0; frame < (int)std::get<6>(tad).size(); frame++) {
 		Vector2i frame_coords =
 			p_atlas_coords +
-			(tad.size_in_atlas + tad.animation_separation) *
-				((tad.animation_columns > 0)
-						? Vector2i(frame % tad.animation_columns, frame / tad.animation_columns)
+			(std::get<0>(tad) + std::get<3>(tad)) *
+				((std::get<2>(tad) > 0)
+						? Vector2i(frame % std::get<2>(tad), frame / std::get<2>(tad))
 						: Vector2i(frame, 0));
-		for (int x = 0; x < tad.size_in_atlas.x; x++) {
-			for (int y = 0; y < tad.size_in_atlas.y; y++) {
+		for (int x = 0; x < std::get<0>(tad).x; x++) {
+			for (int y = 0; y < std::get<0>(tad).y; y++) {
 				Vector2i coords = frame_coords + Vector2i(x, y);
 				if (!_coords_mapping_cache.has(coords)) {
 					WARN_PRINT(vformat("TileSetAtlasSource has no cached tile at position %s, the "
@@ -8167,15 +8167,15 @@ void TileSetAtlasSource::_create_coords_mapping_cache(Vector2i p_atlas_coords)
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 
 	TileAlternativesData& tad = tiles[p_atlas_coords];
-	for (int frame = 0; frame < (int)tad.animation_frames_durations.size(); frame++) {
+	for (int frame = 0; frame < (int)std::get<6>(tad).size(); frame++) {
 		Vector2i frame_coords =
 			p_atlas_coords +
-			(tad.size_in_atlas + tad.animation_separation) *
-				((tad.animation_columns > 0)
-						? Vector2i(frame % tad.animation_columns, frame / tad.animation_columns)
+			(std::get<0>(tad) + std::get<3>(tad)) *
+				((std::get<2>(tad) > 0)
+						? Vector2i(frame % std::get<2>(tad), frame / std::get<2>(tad))
 						: Vector2i(frame, 0));
-		for (int x = 0; x < tad.size_in_atlas.x; x++) {
-			for (int y = 0; y < tad.size_in_atlas.y; y++) {
+		for (int x = 0; x < std::get<0>(tad).x; x++) {
+			for (int y = 0; y < std::get<0>(tad).y; y++) {
 				Vector2i coords = frame_coords + Vector2i(x, y);
 				if (_coords_mapping_cache.has(coords)) {
 					WARN_PRINT(vformat("The cache already has a tile for position %s, the position "
@@ -9053,7 +9053,7 @@ void SkeletonModification2D::_setup_modification(SkeletonModificationStack2D *p_
 			SkeletonModification2D *d = _get_ccdik();
 			if (d && stack->skeleton && stack->skeleton->is_inside_tree()) {
 				for (int i = 0; i < d->chain.size(); i++) {
-					_resolve_bone_2d(d->chain[i].bone2d_node, d->chain.write[i].bone_idx);
+					_resolve_bone_2d(std::get<1>(d->chain[i]), std::get<0>(d->chain.write[i]));
 				}
 			}
 		} break;
@@ -9061,7 +9061,7 @@ void SkeletonModification2D::_setup_modification(SkeletonModificationStack2D *p_
 			SkeletonModification2D *d = _get_fabrik();
 			if (d && stack->skeleton && stack->skeleton->is_inside_tree()) {
 				for (int i = 0; i < d->chain.size(); i++) {
-					_resolve_bone_2d(d->chain[i].bone2d_node, d->chain.write[i].bone_idx);
+					_resolve_bone_2d(std::get<1>(d->chain[i]), std::get<0>(d->chain.write[i]));
 				}
 			}
 		} break;
@@ -9069,12 +9069,12 @@ void SkeletonModification2D::_setup_modification(SkeletonModificationStack2D *p_
 			SkeletonModification2D *d = _get_jiggle();
 			if (d && stack->skeleton && stack->skeleton->is_inside_tree()) {
 				for (int i = 0; i < d->chain.size(); i++) {
-					Bone2D *bone_node = _resolve_bone_2d(d->chain[i].bone2d_node, d->chain.write[i].bone_idx);
+					Bone2D *bone_node = _resolve_bone_2d(std::get<1>(d->chain[i]), std::get<0>(d->chain.write[i]));
 					if (bone_node) {
 						Vector2 pos = bone_node->get_global_position();
-						d->chain.write[i].dynamic_position = pos;
-						d->chain.write[i].last_position = pos;
-						d->chain.write[i].last_noncollision_position = pos;
+						std::get<22>(d->chain.write[i]) = pos;
+						std::get<21>(d->chain.write[i]) = pos;
+						std::get<23>(d->chain.write[i]) = pos;
 					}
 				}
 			}
@@ -9090,7 +9090,7 @@ void SkeletonModification2D::_setup_modification(SkeletonModificationStack2D *p_
 			SkeletonModification2D *d = _get_physicalbones();
 			if (d && stack->skeleton && stack->skeleton->is_inside_tree()) {
 				for (int i = 0; i < d->chain.size(); i++) {
-					_resolve_bone_2d(d->chain[i].physical_bone_node, d->chain.write[i].bone_idx);
+					_resolve_bone_2d(std::get<2>(d->chain[i]), std::get<0>(d->chain.write[i]));
 				}
 			}
 		} break;
@@ -9126,11 +9126,11 @@ void SkeletonModification2D::_draw_editor_gizmo() {
 			const SkeletonModification2D *d = _get_ccdik();
 			if (d) {
 				for (int i = 0; i < d->chain.size(); i++) {
-					if (!d->chain[i].joint_draw_gizmo || d->chain[i].bone_idx < 0 || d->chain[i].bone_idx >= stack->skeleton->get_bone_count()) {
+					if (!std::get<9>(d->chain[i]) || std::get<0>(d->chain[i]) < 0 || std::get<0>(d->chain[i]) >= stack->skeleton->get_bone_count()) {
 						continue;
 					}
-					Bone2D *operation_bone = stack->skeleton->get_bone(d->chain[i].bone_idx);
-					editor_draw_angle_constraints(operation_bone, d->chain[i].constraint_angle_min, d->chain[i].constraint_angle_max, d->chain[i].enable_constraint, d->chain[i].constraint_in_localspace, d->chain[i].constraint_angle_invert);
+					Bone2D *operation_bone = stack->skeleton->get_bone(std::get<0>(d->chain[i]));
+					editor_draw_angle_constraints(operation_bone, std::get<5>(d->chain[i]), std::get<6>(d->chain[i]), std::get<4>(d->chain[i]), std::get<8>(d->chain[i]), std::get<7>(d->chain[i]));
 				}
 			}
 		} break;
@@ -9246,13 +9246,13 @@ void SkeletonModification2D::_execute_ccdik_joint(int p_joint_idx, Node2D *p_tar
 		return;
 	}
 	JointData &j = d->chain.write[p_joint_idx];
-	Bone2D *operation_bone = _resolve_bone_2d(j.bone2d_node, j.bone_idx);
+	Bone2D *operation_bone = _resolve_bone_2d(std::get<1>(j), std::get<0>(j));
 	if (!operation_bone) {
 		return;
 	}
 
 	Transform2D prev_global = operation_bone->get_global_transform();
-	if (j.rotate_from_joint) {
+	if (std::get<3>(j)) {
 		operation_bone->look_at(p_target->get_global_position());
 		operation_bone->set_rotation(operation_bone->get_rotation() - operation_bone->get_bone_angle());
 	} else {
@@ -9262,17 +9262,17 @@ void SkeletonModification2D::_execute_ccdik_joint(int p_joint_idx, Node2D *p_tar
 		operation_bone->set_global_rotation(operation_bone->get_global_rotation() + (target_angle - tip_angle));
 	}
 
-	if (j.enable_constraint) {
-		if (j.constraint_in_localspace) {
-			operation_bone->set_rotation(clamp_angle(operation_bone->get_rotation(), j.constraint_angle_min, j.constraint_angle_max, j.constraint_angle_invert));
+	if (std::get<4>(j)) {
+		if (std::get<8>(j)) {
+			operation_bone->set_rotation(clamp_angle(operation_bone->get_rotation(), std::get<5>(j), std::get<6>(j), std::get<7>(j)));
 		} else {
-			operation_bone->set_global_rotation(clamp_angle(operation_bone->get_global_rotation(), j.constraint_angle_min, j.constraint_angle_max, j.constraint_angle_invert));
+			operation_bone->set_global_rotation(clamp_angle(operation_bone->get_global_rotation(), std::get<5>(j), std::get<6>(j), std::get<7>(j)));
 		}
 	}
 
 	Transform2D solved_local = operation_bone->get_transform();
 	operation_bone->set_global_transform(prev_global.interpolate_with(operation_bone->get_global_transform(), stack->strength));
-	stack->skeleton->set_bone_local_pose_override(j.bone_idx, solved_local, stack->strength, false);
+	stack->skeleton->set_bone_local_pose_override(std::get<0>(j), solved_local, stack->strength, false);
 }
 
 void SkeletonModification2D::_execute_fabrik(float p_delta) {
@@ -9288,7 +9288,7 @@ void SkeletonModification2D::_execute_fabrik(float p_delta) {
 	const int chain_len = d->chain.size();
 	d->transform_chain.resize(chain_len);
 	for (int i = 0; i < chain_len; i++) {
-		Bone2D *b = _resolve_bone_2d(d->chain[i].bone2d_node, d->chain.write[i].bone_idx);
+		Bone2D *b = _resolve_bone_2d(std::get<1>(d->chain[i]), std::get<0>(d->chain.write[i]));
 		if (!b) {
 			return;
 		}
@@ -9298,7 +9298,7 @@ void SkeletonModification2D::_execute_fabrik(float p_delta) {
 	d->origin_global_pose = d->transform_chain[0];
 	d->target_global_pose = target->get_global_transform();
 
-	Bone2D *final_bone = stack->skeleton->get_bone(d->chain[chain_len - 1].bone_idx);
+	Bone2D *final_bone = stack->skeleton->get_bone(std::get<0>(d->chain[chain_len - 1]));
 	float final_length = final_bone->get_length();
 	float final_angle = d->transform_chain[chain_len - 1].get_rotation() + final_bone->get_bone_angle();
 	Vector2 final_tip = d->transform_chain[chain_len - 1].get_origin() + Vector2(Math::cos(final_angle), Math::sin(final_angle)) * final_length;
@@ -9313,29 +9313,29 @@ void SkeletonModification2D::_execute_fabrik(float p_delta) {
 	}
 
 	for (int i = 0; i < chain_len; i++) {
-		Bone2D *b = stack->skeleton->get_bone(d->chain[i].bone_idx);
+		Bone2D *b = stack->skeleton->get_bone(std::get<0>(d->chain[i]));
 		Transform2D prev_global = b->get_global_transform();
 		Transform2D next_global = d->transform_chain[i];
-		if (i == chain_len - 1 && d->chain[i].use_target_rotation) {
+		if (i == chain_len - 1 && std::get<11>(d->chain[i])) {
 			next_global.set_rotation(d->target_global_pose.get_rotation());
 		}
 		b->set_global_transform(prev_global.interpolate_with(next_global, stack->strength));
-		stack->skeleton->set_bone_local_pose_override(d->chain[i].bone_idx, b->get_transform(), stack->strength, false);
+		stack->skeleton->set_bone_local_pose_override(std::get<0>(d->chain[i]), b->get_transform(), stack->strength, false);
 	}
 }
 
 void SkeletonModification2D::_fabrik_chain_backwards() {
 	SkeletonModification2D *d = _get_fabrik();
 	const int last_idx = d->chain.size() - 1;
-	Bone2D *last_bone = stack->skeleton->get_bone(d->chain[last_idx].bone_idx);
+	Bone2D *last_bone = stack->skeleton->get_bone(std::get<0>(d->chain[last_idx]));
 	float last_angle = d->transform_chain[last_idx].get_rotation() + last_bone->get_bone_angle();
 	Vector2 dir = Vector2(Math::cos(last_angle), Math::sin(last_angle));
 	d->transform_chain.write[last_idx].set_origin(d->target_global_pose.get_origin() - dir * last_bone->get_length());
 
 	for (int i = last_idx; i >= 1; i--) {
 		Vector2 next_origin = d->transform_chain[i].get_origin();
-		Vector2 curr_origin = d->transform_chain[i - 1].get_origin() + d->chain[i - 1].magnet_position;
-		Bone2D *prev_bone = stack->skeleton->get_bone(d->chain[i - 1].bone_idx);
+		Vector2 curr_origin = d->transform_chain[i - 1].get_origin() + std::get<10>(d->chain[i - 1]);
+		Bone2D *prev_bone = stack->skeleton->get_bone(std::get<0>(d->chain[i - 1]));
 		Vector2 to_prev = (curr_origin - next_origin).normalized();
 		d->transform_chain.write[i - 1].set_origin(next_origin + to_prev * prev_bone->get_length());
 	}
@@ -9347,7 +9347,7 @@ void SkeletonModification2D::_fabrik_chain_forwards() {
 	const int chain_len = d->chain.size();
 
 	for (int i = 0; i < chain_len - 1; i++) {
-		Bone2D *curr_bone = stack->skeleton->get_bone(d->chain[i].bone_idx);
+		Bone2D *curr_bone = stack->skeleton->get_bone(std::get<0>(d->chain[i]));
 		Vector2 curr_origin = d->transform_chain[i].get_origin();
 		Vector2 next_origin = d->transform_chain[i + 1].get_origin();
 		float angle = curr_origin.angle_to_point(next_origin);
@@ -9355,7 +9355,7 @@ void SkeletonModification2D::_fabrik_chain_forwards() {
 		d->transform_chain.write[i + 1].set_origin(curr_origin + Vector2(Math::cos(angle), Math::sin(angle)) * curr_bone->get_length());
 	}
 
-	Bone2D *last_bone = stack->skeleton->get_bone(d->chain[chain_len - 1].bone_idx);
+	Bone2D *last_bone = stack->skeleton->get_bone(std::get<0>(d->chain[chain_len - 1]));
 	Vector2 last_origin = d->transform_chain[chain_len - 1].get_origin();
 	float target_angle = last_origin.angle_to_point(d->target_global_pose.get_origin());
 	d->transform_chain.write[chain_len - 1].set_rotation(target_angle - last_bone->get_bone_angle());
@@ -9381,29 +9381,29 @@ void SkeletonModification2D::_execute_jiggle_joint(int p_joint_idx, Node2D *p_ta
 		return;
 	}
 	JointData &j = d->chain.write[p_joint_idx];
-	Bone2D *operation_bone = _resolve_bone_2d(j.bone2d_node, j.bone_idx);
+	Bone2D *operation_bone = _resolve_bone_2d(std::get<1>(j), std::get<0>(j));
 	if (!operation_bone) {
 		return;
 	}
 
 	Vector2 target_pos = p_target->get_global_position();
-	float eff_mass = MAX(j.mass, CMP_EPSILON);
-	j.force = (target_pos - j.dynamic_position) * j.stiffness * p_delta;
-	if (j.use_gravity) {
-		j.force += j.gravity * p_delta;
+	float eff_mass = MAX(std::get<14>(j), CMP_EPSILON);
+	std::get<18>(j) = (target_pos - std::get<22>(j)) * std::get<13>(j) * p_delta;
+	if (std::get<16>(j)) {
+		std::get<18>(j) += std::get<17>(j) * p_delta;
 	}
-	j.acceleration = j.force / eff_mass;
-	j.velocity += j.acceleration * (1.0f - j.damping);
-	j.dynamic_position += j.velocity + j.force;
-	j.dynamic_position = j.dynamic_position - j.last_position + operation_bone->get_global_position();
-	j.last_position = operation_bone->get_global_position();
+	std::get<19>(j) = std::get<18>(j) / eff_mass;
+	std::get<20>(j) += std::get<19>(j) * (1.0f - std::get<15>(j));
+	std::get<22>(j) += std::get<20>(j) + std::get<18>(j);
+	std::get<22>(j) = std::get<22>(j) - std::get<21>(j) + operation_bone->get_global_position();
+	std::get<21>(j) = operation_bone->get_global_position();
 
 	Transform2D prev_global = operation_bone->get_global_transform();
-	operation_bone->look_at(j.dynamic_position);
+	operation_bone->look_at(std::get<22>(j));
 	operation_bone->set_rotation(operation_bone->get_rotation() - operation_bone->get_bone_angle());
 	Transform2D solved_local = operation_bone->get_transform();
 	operation_bone->set_global_transform(prev_global.interpolate_with(operation_bone->get_global_transform(), stack->strength));
-	stack->skeleton->set_bone_local_pose_override(j.bone_idx, solved_local, stack->strength, false);
+	stack->skeleton->set_bone_local_pose_override(std::get<0>(j), solved_local, stack->strength, false);
 }
 
 void SkeletonModification2D::_execute_twoboneik(float p_delta) {
@@ -9470,20 +9470,20 @@ void SkeletonModification2D::_execute_physicalbones(float p_delta) {
 	}
 	for (int i = 0; i < d->chain.size(); i++) {
 		JointData &j = d->chain.write[i];
-		if (!j.simulating) {
+		if (!std::get<24>(j)) {
 			continue;
 		}
-		Node2D *phys_node = _resolve_node_2d(j.physical_bone_node);
-		if (!phys_node || j.bone_idx < 0 || j.bone_idx >= stack->skeleton->get_bone_count()) {
+		Node2D *phys_node = _resolve_node_2d(std::get<2>(j));
+		if (!phys_node || std::get<0>(j) < 0 || std::get<0>(j) >= stack->skeleton->get_bone_count()) {
 			continue;
 		}
-		Bone2D *bone_node = stack->skeleton->get_bone(j.bone_idx);
+		Bone2D *bone_node = stack->skeleton->get_bone(std::get<0>(j));
 		if (!bone_node) {
 			continue;
 		}
 		Transform2D prev_global = bone_node->get_global_transform();
 		bone_node->set_global_transform(prev_global.interpolate_with(phys_node->get_global_transform(), stack->strength));
-		stack->skeleton->set_bone_local_pose_override(j.bone_idx, bone_node->get_transform(), stack->strength, false);
+		stack->skeleton->set_bone_local_pose_override(std::get<0>(j), bone_node->get_transform(), stack->strength, false);
 	}
 }
 
@@ -9660,16 +9660,20 @@ void SkeletonModification2D::set_ccdik_data_chain_length(int p_new_length) {
 	_ensure_mode(MODIFICATION_CCDIK);
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
+	int old_len = d->chain.size();
 	d->chain.resize(p_new_length);
+	for (int i = old_len; i < p_new_length; i++) {
+		d->chain.write[i] = make_joint_data();
+	}
 }
 
 void SkeletonModification2D::set_ccdik_joint_bone2d_node(int p_joint_idx, const NodePath &p_target_node) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	d->chain.write[p_joint_idx].bone2d_node = p_target_node;
+	std::get<1>(d->chain.write[p_joint_idx]) = p_target_node;
 	if (is_setup) {
-		_resolve_bone_2d(p_target_node, d->chain.write[p_joint_idx].bone_idx);
+		_resolve_bone_2d(p_target_node, std::get<0>(d->chain.write[p_joint_idx]));
 	}
 }
 
@@ -9677,18 +9681,18 @@ NodePath SkeletonModification2D::get_ccdik_joint_bone2d_node(int p_joint_idx) co
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, NodePath());
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), NodePath(), "CCDIK joint out of range!");
-	return d->chain[p_joint_idx].bone2d_node;
+	return std::get<1>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_bone_index(int p_joint_idx, int p_bone_idx) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	d->chain.write[p_joint_idx].bone_idx = p_bone_idx;
+	std::get<0>(d->chain.write[p_joint_idx]) = p_bone_idx;
 	if (is_setup && stack && stack->skeleton && p_bone_idx >= 0 && p_bone_idx < stack->skeleton->get_bone_count()) {
 		Bone2D *b = stack->skeleton->get_bone(p_bone_idx);
 		if (b) {
-			d->chain.write[p_joint_idx].bone2d_node = stack->skeleton->get_path_to(b);
+			std::get<1>(d->chain.write[p_joint_idx]) = stack->skeleton->get_path_to(b);
 		}
 	}
 }
@@ -9697,28 +9701,28 @@ int SkeletonModification2D::get_ccdik_joint_bone_index(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, -1);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), -1, "CCDIK joint out of range!");
-	return d->chain[p_joint_idx].bone_idx;
+	return std::get<0>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_rotate_from_joint(int p_joint_idx, bool p_rotate_from_joint) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	d->chain.write[p_joint_idx].rotate_from_joint = p_rotate_from_joint;
+	std::get<3>(d->chain.write[p_joint_idx]) = p_rotate_from_joint;
 }
 
 bool SkeletonModification2D::get_ccdik_joint_rotate_from_joint(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "CCDIK joint out of range!");
-	return d->chain[p_joint_idx].rotate_from_joint;
+	return std::get<3>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_enable_constraint(int p_joint_idx, bool p_constraint) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	d->chain.write[p_joint_idx].enable_constraint = p_constraint;
+	std::get<4>(d->chain.write[p_joint_idx]) = p_constraint;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -9730,14 +9734,14 @@ bool SkeletonModification2D::get_ccdik_joint_enable_constraint(int p_joint_idx) 
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "CCDIK joint out of range!");
-	return d->chain[p_joint_idx].enable_constraint;
+	return std::get<4>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_constraint_angle_min(int p_joint_idx, float p_angle_min) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	d->chain.write[p_joint_idx].constraint_angle_min = p_angle_min;
+	std::get<5>(d->chain.write[p_joint_idx]) = p_angle_min;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -9749,14 +9753,14 @@ float SkeletonModification2D::get_ccdik_joint_constraint_angle_min(int p_joint_i
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, 0.0f);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), 0.0f, "CCDIK joint out of range!");
-	return d->chain[p_joint_idx].constraint_angle_min;
+	return std::get<5>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_constraint_angle_max(int p_joint_idx, float p_angle_max) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	d->chain.write[p_joint_idx].constraint_angle_max = p_angle_max;
+	std::get<6>(d->chain.write[p_joint_idx]) = p_angle_max;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -9768,14 +9772,14 @@ float SkeletonModification2D::get_ccdik_joint_constraint_angle_max(int p_joint_i
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, 0.0f);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), 0.0f, "CCDIK joint out of range!");
-	return d->chain[p_joint_idx].constraint_angle_max;
+	return std::get<6>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_constraint_angle_invert(int p_joint_idx, bool p_invert) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	d->chain.write[p_joint_idx].constraint_angle_invert = p_invert;
+	std::get<7>(d->chain.write[p_joint_idx]) = p_invert;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -9787,14 +9791,14 @@ bool SkeletonModification2D::get_ccdik_joint_constraint_angle_invert(int p_joint
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "CCDIK joint out of range!");
-	return d->chain[p_joint_idx].constraint_angle_invert;
+	return std::get<7>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_constraint_in_localspace(int p_joint_idx, bool p_constraint_in_localspace) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	d->chain.write[p_joint_idx].constraint_in_localspace = p_constraint_in_localspace;
+	std::get<8>(d->chain.write[p_joint_idx]) = p_constraint_in_localspace;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -9806,14 +9810,14 @@ bool SkeletonModification2D::get_ccdik_joint_constraint_in_localspace(int p_join
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "CCDIK joint out of range!");
-	return d->chain[p_joint_idx].constraint_in_localspace;
+	return std::get<8>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_ccdik_joint_editor_draw_gizmo(int p_joint_idx, bool p_draw_gizmo) {
 	SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "CCDIK joint out of range!");
-	d->chain.write[p_joint_idx].joint_draw_gizmo = p_draw_gizmo;
+	std::get<9>(d->chain.write[p_joint_idx]) = p_draw_gizmo;
 #ifdef TOOLS_ENABLED
 	if (stack && is_setup) {
 		stack->set_editor_gizmos_dirty(true);
@@ -9825,7 +9829,7 @@ bool SkeletonModification2D::get_ccdik_joint_editor_draw_gizmo(int p_joint_idx) 
 	const SkeletonModification2D *d = _get_ccdik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "CCDIK joint out of range!");
-	return d->chain[p_joint_idx].joint_draw_gizmo;
+	return std::get<9>(d->chain[p_joint_idx]);
 }
 
 // --- FABRIK accessors ---
@@ -9840,16 +9844,20 @@ void SkeletonModification2D::set_fabrik_data_chain_length(int p_new_length) {
 	_ensure_mode(MODIFICATION_FABRIK);
 	SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL(d);
+	int old_len = d->chain.size();
 	d->chain.resize(p_new_length);
+	for (int i = old_len; i < p_new_length; i++) {
+		d->chain.write[i] = make_joint_data();
+	}
 }
 
 void SkeletonModification2D::set_fabrik_joint_bone2d_node(int p_joint_idx, const NodePath &p_target_node) {
 	SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "FABRIK joint out of range!");
-	d->chain.write[p_joint_idx].bone2d_node = p_target_node;
+	std::get<1>(d->chain.write[p_joint_idx]) = p_target_node;
 	if (is_setup) {
-		_resolve_bone_2d(p_target_node, d->chain.write[p_joint_idx].bone_idx);
+		_resolve_bone_2d(p_target_node, std::get<0>(d->chain.write[p_joint_idx]));
 	}
 }
 
@@ -9857,18 +9865,18 @@ NodePath SkeletonModification2D::get_fabrik_joint_bone2d_node(int p_joint_idx) c
 	const SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL_V(d, NodePath());
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), NodePath(), "FABRIK joint out of range!");
-	return d->chain[p_joint_idx].bone2d_node;
+	return std::get<1>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_fabrik_joint_bone_index(int p_joint_idx, int p_bone_idx) {
 	SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "FABRIK joint out of range!");
-	d->chain.write[p_joint_idx].bone_idx = p_bone_idx;
+	std::get<0>(d->chain.write[p_joint_idx]) = p_bone_idx;
 	if (is_setup && stack && stack->skeleton && p_bone_idx >= 0 && p_bone_idx < stack->skeleton->get_bone_count()) {
 		Bone2D *b = stack->skeleton->get_bone(p_bone_idx);
 		if (b) {
-			d->chain.write[p_joint_idx].bone2d_node = stack->skeleton->get_path_to(b);
+			std::get<1>(d->chain.write[p_joint_idx]) = stack->skeleton->get_path_to(b);
 		}
 	}
 }
@@ -9877,35 +9885,35 @@ int SkeletonModification2D::get_fabrik_joint_bone_index(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL_V(d, -1);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), -1, "FABRIK joint out of range!");
-	return d->chain[p_joint_idx].bone_idx;
+	return std::get<0>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_fabrik_joint_magnet_position(int p_joint_idx, Vector2 p_magnet_position) {
 	SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "FABRIK joint out of range!");
-	d->chain.write[p_joint_idx].magnet_position = p_magnet_position;
+	std::get<10>(d->chain.write[p_joint_idx]) = p_magnet_position;
 }
 
 Vector2 SkeletonModification2D::get_fabrik_joint_magnet_position(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL_V(d, Vector2());
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), Vector2(), "FABRIK joint out of range!");
-	return d->chain[p_joint_idx].magnet_position;
+	return std::get<10>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_fabrik_joint_use_target_rotation(int p_joint_idx, bool p_use_target_rotation) {
 	SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "FABRIK joint out of range!");
-	d->chain.write[p_joint_idx].use_target_rotation = p_use_target_rotation;
+	std::get<11>(d->chain.write[p_joint_idx]) = p_use_target_rotation;
 }
 
 bool SkeletonModification2D::get_fabrik_joint_use_target_rotation(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_fabrik();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), false, "FABRIK joint out of range!");
-	return d->chain[p_joint_idx].use_target_rotation;
+	return std::get<11>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_chain_tolerance(float p_tolerance) {
@@ -9942,12 +9950,12 @@ void SkeletonModification2D::_update_jiggle_joint_data() {
 		return;
 	}
 	for (int i = 0; i < d->chain.size(); i++) {
-		if (!d->chain[i].override_defaults) {
-			d->chain.write[i].stiffness = d->stiffness;
-			d->chain.write[i].mass = d->mass;
-			d->chain.write[i].damping = d->damping;
-			d->chain.write[i].use_gravity = d->use_gravity;
-			d->chain.write[i].gravity = d->gravity;
+		if (!std::get<12>(d->chain[i])) {
+			std::get<13>(d->chain.write[i]) = d->stiffness;
+			std::get<14>(d->chain.write[i]) = d->mass;
+			std::get<15>(d->chain.write[i]) = d->damping;
+			std::get<16>(d->chain.write[i]) = d->use_gravity;
+			std::get<17>(d->chain.write[i]) = d->gravity;
 		}
 	}
 }
@@ -9958,19 +9966,19 @@ void SkeletonModification2D::reset() {
 		return;
 	}
 	for (int i = 0; i < d->chain.size(); i++) {
-		const int b_idx = d->chain[i].bone_idx;
+		const int b_idx = std::get<0>(d->chain[i]);
 		if (b_idx < 0 || b_idx >= stack->skeleton->get_bone_count()) {
 			continue;
 		}
 		Bone2D *b = stack->skeleton->get_bone(b_idx);
 		if (b) {
 			Vector2 bone_pos = b->get_global_position();
-			d->chain.write[i].dynamic_position = bone_pos;
-			d->chain.write[i].last_position = bone_pos;
-			d->chain.write[i].last_noncollision_position = bone_pos;
-			d->chain.write[i].velocity = Vector2(0, 0);
-			d->chain.write[i].acceleration = Vector2(0, 0);
-			d->chain.write[i].force = Vector2(0, 0);
+			std::get<22>(d->chain.write[i]) = bone_pos;
+			std::get<21>(d->chain.write[i]) = bone_pos;
+			std::get<23>(d->chain.write[i]) = bone_pos;
+			std::get<20>(d->chain.write[i]) = Vector2(0, 0);
+			std::get<19>(d->chain.write[i]) = Vector2(0, 0);
+			std::get<18>(d->chain.write[i]) = Vector2(0, 0);
 		}
 	}
 }
@@ -10078,7 +10086,11 @@ void SkeletonModification2D::set_jiggle_data_chain_length(int p_new_length) {
 	_ensure_mode(MODIFICATION_JIGGLE);
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
+	int old_len = d->chain.size();
 	d->chain.resize(p_new_length);
+	for (int i = old_len; i < p_new_length; i++) {
+		d->chain.write[i] = make_joint_data();
+	}
 	_update_jiggle_joint_data();
 }
 
@@ -10086,9 +10098,9 @@ void SkeletonModification2D::set_jiggle_joint_bone2d_node(int p_joint_idx, const
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "Jiggle joint out of range!");
-	d->chain.write[p_joint_idx].bone2d_node = p_target_node;
+	std::get<1>(d->chain.write[p_joint_idx]) = p_target_node;
 	if (is_setup) {
-		_resolve_bone_2d(p_target_node, d->chain.write[p_joint_idx].bone_idx);
+		_resolve_bone_2d(p_target_node, std::get<0>(d->chain.write[p_joint_idx]));
 	}
 }
 
@@ -10096,18 +10108,18 @@ NodePath SkeletonModification2D::get_jiggle_joint_bone2d_node(int p_joint_idx) c
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, NodePath());
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), NodePath(), "Jiggle joint out of range!");
-	return d->chain[p_joint_idx].bone2d_node;
+	return std::get<1>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_bone_index(int p_joint_idx, int p_bone_idx) {
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "Jiggle joint out of range!");
-	d->chain.write[p_joint_idx].bone_idx = p_bone_idx;
+	std::get<0>(d->chain.write[p_joint_idx]) = p_bone_idx;
 	if (is_setup && stack && stack->skeleton && p_bone_idx >= 0 && p_bone_idx < stack->skeleton->get_bone_count()) {
 		Bone2D *b = stack->skeleton->get_bone(p_bone_idx);
 		if (b) {
-			d->chain.write[p_joint_idx].bone2d_node = stack->skeleton->get_path_to(b);
+			std::get<1>(d->chain.write[p_joint_idx]) = stack->skeleton->get_path_to(b);
 		}
 	}
 }
@@ -10116,14 +10128,14 @@ int SkeletonModification2D::get_jiggle_joint_bone_index(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, -1);
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), -1, "Jiggle joint out of range!");
-	return d->chain[p_joint_idx].bone_idx;
+	return std::get<0>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_override(int p_joint_idx, bool p_override) {
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	d->chain.write[p_joint_idx].override_defaults = p_override;
+	std::get<12>(d->chain.write[p_joint_idx]) = p_override;
 	_update_jiggle_joint_data();
 }
 
@@ -10131,7 +10143,7 @@ bool SkeletonModification2D::get_jiggle_joint_override(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), false);
-	return d->chain[p_joint_idx].override_defaults;
+	return std::get<12>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_stiffness(int p_joint_idx, float p_stiffness) {
@@ -10139,14 +10151,14 @@ void SkeletonModification2D::set_jiggle_joint_stiffness(int p_joint_idx, float p
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	d->chain.write[p_joint_idx].stiffness = p_stiffness;
+	std::get<13>(d->chain.write[p_joint_idx]) = p_stiffness;
 }
 
 float SkeletonModification2D::get_jiggle_joint_stiffness(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, -1.0f);
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), -1.0f);
-	return d->chain[p_joint_idx].stiffness;
+	return std::get<13>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_mass(int p_joint_idx, float p_mass) {
@@ -10154,14 +10166,14 @@ void SkeletonModification2D::set_jiggle_joint_mass(int p_joint_idx, float p_mass
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	d->chain.write[p_joint_idx].mass = p_mass;
+	std::get<14>(d->chain.write[p_joint_idx]) = p_mass;
 }
 
 float SkeletonModification2D::get_jiggle_joint_mass(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, -1.0f);
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), -1.0f);
-	return d->chain[p_joint_idx].mass;
+	return std::get<14>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_damping(int p_joint_idx, float p_damping) {
@@ -10170,42 +10182,42 @@ void SkeletonModification2D::set_jiggle_joint_damping(int p_joint_idx, float p_d
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	d->chain.write[p_joint_idx].damping = p_damping;
+	std::get<15>(d->chain.write[p_joint_idx]) = p_damping;
 }
 
 float SkeletonModification2D::get_jiggle_joint_damping(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, -1.0f);
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), -1.0f);
-	return d->chain[p_joint_idx].damping;
+	return std::get<15>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_use_gravity(int p_joint_idx, bool p_use_gravity) {
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	d->chain.write[p_joint_idx].use_gravity = p_use_gravity;
+	std::get<16>(d->chain.write[p_joint_idx]) = p_use_gravity;
 }
 
 bool SkeletonModification2D::get_jiggle_joint_use_gravity(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, false);
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), false);
-	return d->chain[p_joint_idx].use_gravity;
+	return std::get<16>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::set_jiggle_joint_gravity(int p_joint_idx, Vector2 p_gravity) {
 	SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX(p_joint_idx, d->chain.size());
-	d->chain.write[p_joint_idx].gravity = p_gravity;
+	std::get<17>(d->chain.write[p_joint_idx]) = p_gravity;
 }
 
 Vector2 SkeletonModification2D::get_jiggle_joint_gravity(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_jiggle();
 	ERR_FAIL_NULL_V(d, Vector2(0, 0));
 	ERR_FAIL_INDEX_V(p_joint_idx, d->chain.size(), Vector2(0, 0));
-	return d->chain[p_joint_idx].gravity;
+	return std::get<17>(d->chain[p_joint_idx]);
 }
 
 // --- TwoBoneIK accessors ---
@@ -10348,16 +10360,20 @@ void SkeletonModification2D::set_physical_bone_chain_length(int p_new_length) {
 	_ensure_mode(MODIFICATION_PHYSICALBONES);
 	SkeletonModification2D *d = _get_physicalbones();
 	ERR_FAIL_NULL(d);
+	int old_len = d->chain.size();
 	d->chain.resize(p_new_length);
+	for (int i = old_len; i < p_new_length; i++) {
+		d->chain.write[i] = make_joint_data();
+	}
 }
 
 void SkeletonModification2D::set_physical_bone_node(int p_joint_idx, const NodePath &p_nodepath) {
 	SkeletonModification2D *d = _get_physicalbones();
 	ERR_FAIL_NULL(d);
 	ERR_FAIL_INDEX_MSG(p_joint_idx, d->chain.size(), "Joint index out of range!");
-	d->chain.write[p_joint_idx].physical_bone_node = p_nodepath;
+	std::get<2>(d->chain.write[p_joint_idx]) = p_nodepath;
 	if (is_setup) {
-		_resolve_bone_2d(p_nodepath, d->chain.write[p_joint_idx].bone_idx);
+		_resolve_bone_2d(p_nodepath, std::get<0>(d->chain.write[p_joint_idx]));
 	}
 }
 
@@ -10365,7 +10381,7 @@ NodePath SkeletonModification2D::get_physical_bone_node(int p_joint_idx) const {
 	const SkeletonModification2D *d = _get_physicalbones();
 	ERR_FAIL_NULL_V(d, NodePath());
 	ERR_FAIL_INDEX_V_MSG(p_joint_idx, d->chain.size(), NodePath(), "Joint index out of range!");
-	return d->chain[p_joint_idx].physical_bone_node;
+	return std::get<2>(d->chain[p_joint_idx]);
 }
 
 void SkeletonModification2D::fetch_physical_bones() {
@@ -10380,9 +10396,9 @@ void SkeletonModification2D::fetch_physical_bones() {
 		if (!b) {
 			continue;
 		}
-		JointData jd;
-		jd.physical_bone_node = stack->skeleton->get_path_to(b);
-		jd.bone_idx = i;
+		JointData jd = make_joint_data();
+		std::get<2>(jd) = stack->skeleton->get_path_to(b);
+		std::get<0>(jd) = i;
 		d->chain.push_back(jd);
 	}
 }
@@ -10394,10 +10410,10 @@ void SkeletonModification2D::start_simulation(const Vector<String> &p_bones) {
 	d->simulation_active = true;
 	for (int i = 0; i < d->chain.size(); i++) {
 		if (p_bones.is_empty()) {
-			d->chain.write[i].simulating = true;
+			std::get<24>(d->chain.write[i]) = true;
 		} else {
-			Node2D *n = _resolve_node_2d(d->chain[i].physical_bone_node);
-			d->chain.write[i].simulating = (n && p_bones.has(n->get_name()));
+			Node2D *n = _resolve_node_2d(std::get<2>(d->chain[i]));
+			std::get<24>(d->chain.write[i]) = (n && p_bones.has(n->get_name()));
 		}
 	}
 }
@@ -10410,17 +10426,17 @@ void SkeletonModification2D::stop_simulation(const Vector<String> &p_bones) {
 	if (p_bones.is_empty()) {
 		d->simulation_active = false;
 		for (int i = 0; i < d->chain.size(); i++) {
-			d->chain.write[i].simulating = false;
+			std::get<24>(d->chain.write[i]) = false;
 		}
 		return;
 	}
 	bool any_active = false;
 	for (int i = 0; i < d->chain.size(); i++) {
-		Node2D *n = _resolve_node_2d(d->chain[i].physical_bone_node);
+		Node2D *n = _resolve_node_2d(std::get<2>(d->chain[i]));
 		if (n && p_bones.has(n->get_name())) {
-			d->chain.write[i].simulating = false;
+			std::get<24>(d->chain.write[i]) = false;
 		}
-		if (d->chain[i].simulating) {
+		if (std::get<24>(d->chain[i])) {
 			any_active = true;
 		}
 	}
@@ -15314,7 +15330,7 @@ bool MeshLibrary::_validate_index(int p_idx)
 void MeshLibrary::set_item_name(int p_item, const String& p_name)
 {
 	if (_validate_index(p_item)) {
-		item_map[p_item].name = p_name;
+		std::get<0>(item_map[p_item]) = p_name;
 		emit_changed();
 	}
 }
@@ -15322,7 +15338,7 @@ void MeshLibrary::set_item_name(int p_item, const String& p_name)
 void MeshLibrary::set_item_category(int p_item, const String& p_category)
 {
 	if (_validate_index(p_item)) {
-		item_map[p_item].category = p_category;
+		std::get<1>(item_map[p_item]) = p_category;
 		emit_changed();
 	}
 }
@@ -15330,7 +15346,7 @@ void MeshLibrary::set_item_category(int p_item, const String& p_category)
 void MeshLibrary::set_item_mesh(int p_item, const Ref<Mesh>& p_mesh)
 {
 	if (_validate_index(p_item)) {
-		item_map[p_item].mesh = p_mesh;
+		std::get<2>(item_map[p_item]) = p_mesh;
 		emit_changed();
 	}
 }
@@ -15338,7 +15354,7 @@ void MeshLibrary::set_item_mesh(int p_item, const Ref<Mesh>& p_mesh)
 void MeshLibrary::set_item_mesh_transform(int p_item, const Transform3D& p_transform)
 {
 	if (_validate_index(p_item)) {
-		item_map[p_item].mesh_transform = p_transform;
+		std::get<3>(item_map[p_item]) = p_transform;
 		emit_changed();
 	}
 }
@@ -15347,7 +15363,7 @@ void MeshLibrary::set_item_mesh_cast_shadow(
 	int p_item, RSE::ShadowCastingSetting p_shadow_casting_setting)
 {
 	if (_validate_index(p_item)) {
-		item_map[p_item].mesh_cast_shadow = p_shadow_casting_setting;
+		std::get<4>(item_map[p_item]) = p_shadow_casting_setting;
 		emit_changed();
 	}
 }
@@ -15355,7 +15371,7 @@ void MeshLibrary::set_item_mesh_cast_shadow(
 void MeshLibrary::set_item_navigation_mesh(int p_item, const Ref<NavigationMesh>& p_navigation_mesh)
 {
 	if (_validate_index(p_item)) {
-		item_map[p_item].navigation_mesh = p_navigation_mesh;
+		std::get<7>(item_map[p_item]) = p_navigation_mesh;
 		emit_changed();
 	}
 }
@@ -15363,7 +15379,7 @@ void MeshLibrary::set_item_navigation_mesh(int p_item, const Ref<NavigationMesh>
 void MeshLibrary::set_item_navigation_mesh_transform(int p_item, const Transform3D& p_transform)
 {
 	if (_validate_index(p_item)) {
-		item_map[p_item].navigation_mesh_transform = p_transform;
+		std::get<8>(item_map[p_item]) = p_transform;
 		emit_changed();
 	}
 }
@@ -15371,7 +15387,7 @@ void MeshLibrary::set_item_navigation_mesh_transform(int p_item, const Transform
 void MeshLibrary::set_item_navigation_layers(int p_item, uint32_t p_navigation_layers)
 {
 	if (_validate_index(p_item)) {
-		item_map[p_item].navigation_layers = p_navigation_layers;
+		std::get<9>(item_map[p_item]) = p_navigation_layers;
 		emit_changed();
 	}
 }
@@ -15379,7 +15395,7 @@ void MeshLibrary::set_item_navigation_layers(int p_item, uint32_t p_navigation_l
 void MeshLibrary::set_item_preview(int p_item, const Ref<Texture2D>& p_preview)
 {
 	if (_validate_index(p_item)) {
-		item_map[p_item].preview = p_preview;
+		std::get<6>(item_map[p_item]) = p_preview;
 		emit_changed();
 	}
 }
@@ -15388,35 +15404,35 @@ String MeshLibrary::get_item_name(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), "",
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return item_map[p_item].name;
+	return std::get<0>(item_map[p_item]);
 }
 
 String MeshLibrary::get_item_category(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), String(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return item_map[p_item].category;
+	return std::get<1>(item_map[p_item]);
 }
 
 Ref<Mesh> MeshLibrary::get_item_mesh(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Ref<Mesh>(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return item_map[p_item].mesh;
+	return std::get<2>(item_map[p_item]);
 }
 
 Transform3D MeshLibrary::get_item_mesh_transform(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Transform3D(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return item_map[p_item].mesh_transform;
+	return std::get<3>(item_map[p_item]);
 }
 
 RSE::ShadowCastingSetting MeshLibrary::get_item_mesh_cast_shadow(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), RSE::ShadowCastingSetting::SHADOW_CASTING_SETTING_ON,
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return item_map[p_item].mesh_cast_shadow;
+	return std::get<4>(item_map[p_item]);
 }
 
 #ifndef PHYSICS_3D_DISABLED
@@ -15424,7 +15440,7 @@ Vector<MeshLibrary::ShapeData> MeshLibrary::get_item_shapes(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Vector<ShapeData>(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return item_map[p_item].shapes;
+	return std::get<5>(item_map[p_item]);
 }
 #endif // PHYSICS_3D_DISABLED
 
@@ -15432,28 +15448,28 @@ Ref<NavigationMesh> MeshLibrary::get_item_navigation_mesh(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Ref<NavigationMesh>(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return item_map[p_item].navigation_mesh;
+	return std::get<7>(item_map[p_item]);
 }
 
 Transform3D MeshLibrary::get_item_navigation_mesh_transform(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Transform3D(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return item_map[p_item].navigation_mesh_transform;
+	return std::get<8>(item_map[p_item]);
 }
 
 uint32_t MeshLibrary::get_item_navigation_layers(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), 0,
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return item_map[p_item].navigation_layers;
+	return std::get<9>(item_map[p_item]);
 }
 
 Ref<Texture2D> MeshLibrary::get_item_preview(int p_item) const
 {
 	ERR_FAIL_COND_V_MSG(!item_map.has(p_item), Ref<Texture2D>(),
 		"Requested for nonexistent MeshLibrary item '" + itos(p_item) + "'.");
-	return item_map[p_item].preview;
+	return std::get<6>(item_map[p_item]);
 }
 
 bool MeshLibrary::has_item(int p_item) const { return item_map.has(p_item); }
@@ -15473,7 +15489,7 @@ Vector<int> MeshLibrary::get_item_list() const
 int MeshLibrary::find_item_by_name(const String& p_name) const
 {
 	for (const KeyValue<int, Item>& E : item_map) {
-		if (E.value.name == p_name) {
+		if (std::get<0>(E.value) == p_name) {
 			return E.key;
 		}
 	}
@@ -15492,7 +15508,7 @@ int MeshLibrary::get_last_unused_item_id() const
 
 void MeshLibrary::reset_state() { clear(); }
 
-void MeshLibrary::create_item(int) {}
+void MeshLibrary::create_item(int p_item) { item_map[p_item] = make_item(); }
 
 void MeshLibrary::clear() {}
 
@@ -16979,13 +16995,15 @@ AtlasTexture::AnimData* AtlasTexture::_ensure_anim()
 {
 	if (!anim) {
 		anim = memnew(AnimData);
-		anim->frames.resize(MAX_FRAMES);
+		std::get<4>(*anim) = 1;
+		std::get<8>(*anim) = 1.0f;
+		std::get<3>(*anim).resize(MAX_FRAMES);
 		for (uint32_t i = 0; i < MAX_FRAMES; i++) {
-			anim->frames[i].second = 1.0f;
+			std::get<3>(*anim)[i].second = 1.0f;
 		}
 		if (Renderer::is_initialized()) {
-			anim->proxy_ph = Renderer::texture_2d_placeholder_create();
-			anim->proxy = Renderer::texture_proxy_create(anim->proxy_ph);
+			std::get<1>(*anim) = Renderer::texture_2d_placeholder_create();
+			std::get<2>(*anim) = Renderer::texture_proxy_create(std::get<1>(*anim));
 		}
 	}
 	return anim;
@@ -16997,56 +17015,56 @@ void AtlasTexture::_update_proxy() const
 		return;
 	}
 
-	RWLockWrite w(anim->rw_lock);
+	RWLockWrite w(std::get<0>(*anim));
 
-	if (anim->proxy.is_null() && Renderer::is_initialized()) {
-		anim->proxy_ph = Renderer::texture_2d_placeholder_create();
-		anim->proxy = Renderer::texture_proxy_create(anim->proxy_ph);
+	if (std::get<2>(*anim).is_null() && Renderer::is_initialized()) {
+		std::get<1>(*anim) = Renderer::texture_2d_placeholder_create();
+		std::get<2>(*anim) = Renderer::texture_proxy_create(std::get<1>(*anim));
 	}
 
 	float delta;
-	if (anim->prev_ticks == 0) {
+	if (std::get<10>(*anim) == 0) {
 		delta = 0;
-		anim->prev_ticks = OS::get_ticks_usec();
+		std::get<10>(*anim) = OS::get_ticks_usec();
 	}
 	else {
 		uint64_t ticks = OS::get_ticks_usec();
-		delta = float(double(ticks - anim->prev_ticks) / 1000000.0);
-		anim->prev_ticks = ticks;
+		delta = float(double(ticks - std::get<10>(*anim)) / 1000000.0);
+		std::get<10>(*anim) = ticks;
 	}
 
-	anim->time += delta;
+	std::get<9>(*anim) += delta;
 
-	float speed = anim->speed_scale == 0 ? 0 : std::abs(1.0f / anim->speed_scale);
+	float speed = std::get<8>(*anim) == 0 ? 0 : std::abs(1.0f / std::get<8>(*anim));
 
-	int iter_max = anim->frame_count;
-	while (iter_max && !anim->pause) {
-		float frame_limit = anim->frames[anim->current_frame].second * speed;
+	int iter_max = std::get<4>(*anim);
+	while (iter_max && !std::get<6>(*anim)) {
+		float frame_limit = std::get<3>(*anim)[std::get<5>(*anim)].second * speed;
 
-		if (anim->time > frame_limit) {
-			if (anim->speed_scale > 0.0f) {
-				anim->current_frame++;
+		if (std::get<9>(*anim) > frame_limit) {
+			if (std::get<8>(*anim) > 0.0f) {
+				std::get<5>(*anim)++;
 			}
 			else {
-				anim->current_frame--;
+				std::get<5>(*anim)--;
 			}
-			if (anim->current_frame >= anim->frame_count) {
-				if (anim->one_shot) {
-					anim->current_frame = anim->frame_count - 1;
+			if (std::get<5>(*anim) >= std::get<4>(*anim)) {
+				if (std::get<7>(*anim)) {
+					std::get<5>(*anim) = std::get<4>(*anim) - 1;
 				}
 				else {
-					anim->current_frame = 0;
+					std::get<5>(*anim) = 0;
 				}
 			}
-			else if (anim->current_frame < 0) {
-				if (anim->one_shot) {
-					anim->current_frame = 0;
+			else if (std::get<5>(*anim) < 0) {
+				if (std::get<7>(*anim)) {
+					std::get<5>(*anim) = 0;
 				}
 				else {
-					anim->current_frame = anim->frame_count - 1;
+					std::get<5>(*anim) = std::get<4>(*anim) - 1;
 				}
 			}
-			anim->time -= frame_limit;
+			std::get<9>(*anim) -= frame_limit;
 		}
 		else {
 			break;
@@ -17054,9 +17072,9 @@ void AtlasTexture::_update_proxy() const
 		iter_max--;
 	}
 
-	if (anim->proxy.is_valid() && anim->frames[anim->current_frame].first.is_valid()) {
+	if (std::get<2>(*anim).is_valid() && std::get<3>(*anim)[std::get<5>(*anim)].first.is_valid()) {
 		Renderer::texture_proxy_update(
-			anim->proxy, anim->frames[anim->current_frame].first->get_rid());
+			std::get<2>(*anim), std::get<3>(*anim)[std::get<5>(*anim)].first->get_rid());
 	}
 }
 
@@ -17064,51 +17082,51 @@ void AtlasTexture::set_frames(int p_frames)
 {
 	ERR_FAIL_COND(p_frames < 1 || p_frames > MAX_FRAMES);
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(ad->rw_lock);
-	ad->frame_count = p_frames;
-	if (ad->current_frame >= ad->frame_count) {
-		ad->current_frame = ad->frame_count - 1;
+	RWLockWrite w(std::get<0>(*ad));
+	std::get<4>(*ad) = p_frames;
+	if (std::get<5>(*ad) >= std::get<4>(*ad)) {
+		std::get<5>(*ad) = std::get<4>(*ad) - 1;
 	}
 }
 
-int AtlasTexture::get_frames() const { return anim ? anim->frame_count : 0; }
+int AtlasTexture::get_frames() const { return anim ? std::get<4>(*anim) : 0; }
 
 void AtlasTexture::set_current_frame(int p_frame)
 {
 	AnimData* ad = _ensure_anim();
-	ERR_FAIL_COND(p_frame < 0 || p_frame >= ad->frame_count);
-	RWLockWrite w(ad->rw_lock);
-	ad->current_frame = p_frame;
-	ad->time = 0;
+	ERR_FAIL_COND(p_frame < 0 || p_frame >= std::get<4>(*ad));
+	RWLockWrite w(std::get<0>(*ad));
+	std::get<5>(*ad) = p_frame;
+	std::get<9>(*ad) = 0;
 }
 
-int AtlasTexture::get_current_frame() const { return anim ? anim->current_frame : 0; }
+int AtlasTexture::get_current_frame() const { return anim ? std::get<5>(*anim) : 0; }
 
 void AtlasTexture::set_pause(bool p_pause)
 {
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(ad->rw_lock);
-	ad->pause = p_pause;
+	RWLockWrite w(std::get<0>(*ad));
+	std::get<6>(*ad) = p_pause;
 }
 
-bool AtlasTexture::get_pause() const { return anim ? anim->pause : false; }
+bool AtlasTexture::get_pause() const { return anim ? std::get<6>(*anim) : false; }
 
 void AtlasTexture::set_one_shot(bool p_one_shot)
 {
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(ad->rw_lock);
-	ad->one_shot = p_one_shot;
+	RWLockWrite w(std::get<0>(*ad));
+	std::get<7>(*ad) = p_one_shot;
 }
 
-bool AtlasTexture::get_one_shot() const { return anim ? anim->one_shot : false; }
+bool AtlasTexture::get_one_shot() const { return anim ? std::get<7>(*anim) : false; }
 
 void AtlasTexture::set_frame_texture(int p_frame, const Ref<Texture2D>& p_texture)
 {
 	ERR_FAIL_COND(p_texture == this);
 	ERR_FAIL_INDEX(p_frame, MAX_FRAMES);
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(ad->rw_lock);
-	ad->frames[p_frame].first = p_texture;
+	RWLockWrite w(std::get<0>(*ad));
+	std::get<3>(*ad)[p_frame].first = p_texture;
 }
 
 Ref<Texture2D> AtlasTexture::get_frame_texture(int p_frame) const
@@ -17117,16 +17135,16 @@ Ref<Texture2D> AtlasTexture::get_frame_texture(int p_frame) const
 	if (!anim) {
 		return Ref<Texture2D>();
 	}
-	RWLockRead r(anim->rw_lock);
-	return anim->frames[p_frame].first;
+	RWLockRead r(std::get<0>(*anim));
+	return std::get<3>(*anim)[p_frame].first;
 }
 
 void AtlasTexture::set_frame_duration(int p_frame, float p_duration)
 {
 	ERR_FAIL_INDEX(p_frame, MAX_FRAMES);
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(ad->rw_lock);
-	ad->frames[p_frame].second = p_duration;
+	RWLockWrite w(std::get<0>(*ad));
+	std::get<3>(*ad)[p_frame].second = p_duration;
 }
 
 float AtlasTexture::get_frame_duration(int p_frame) const
@@ -17135,28 +17153,28 @@ float AtlasTexture::get_frame_duration(int p_frame) const
 	if (!anim) {
 		return 0;
 	}
-	RWLockRead r(anim->rw_lock);
-	return anim->frames[p_frame].second;
+	RWLockRead r(std::get<0>(*anim));
+	return std::get<3>(*anim)[p_frame].second;
 }
 
 void AtlasTexture::set_speed_scale(float p_scale)
 {
 	ERR_FAIL_COND(p_scale < -1000 || p_scale >= 1000);
 	AnimData* ad = _ensure_anim();
-	RWLockWrite w(ad->rw_lock);
-	ad->speed_scale = p_scale;
+	RWLockWrite w(std::get<0>(*ad));
+	std::get<8>(*ad) = p_scale;
 }
 
-float AtlasTexture::get_speed_scale() const { return anim ? anim->speed_scale : 1.0f; }
+float AtlasTexture::get_speed_scale() const { return anim ? std::get<8>(*anim) : 1.0f; }
 
 int AtlasTexture::get_width() const
 {
 	if (anim) {
-		RWLockRead r(anim->rw_lock);
-		if (anim->frames[anim->current_frame].first.is_null()) {
+		RWLockRead r(std::get<0>(*anim));
+		if (std::get<3>(*anim)[std::get<5>(*anim)].first.is_null()) {
 			return 1;
 		}
-		return anim->frames[anim->current_frame].first->get_width();
+		return std::get<3>(*anim)[std::get<5>(*anim)].first->get_width();
 	}
 
 	if (rounded_region.size.width == 0) {
@@ -17173,11 +17191,11 @@ int AtlasTexture::get_width() const
 int AtlasTexture::get_height() const
 {
 	if (anim) {
-		RWLockRead r(anim->rw_lock);
-		if (anim->frames[anim->current_frame].first.is_null()) {
+		RWLockRead r(std::get<0>(*anim));
+		if (std::get<3>(*anim)[std::get<5>(*anim)].first.is_null()) {
 			return 1;
 		}
-		return anim->frames[anim->current_frame].first->get_height();
+		return std::get<3>(*anim)[std::get<5>(*anim)].first->get_height();
 	}
 
 	if (rounded_region.size.height == 0) {
@@ -17195,7 +17213,7 @@ RID AtlasTexture::get_rid() const
 {
 	if (anim) {
 		_update_proxy();
-		return anim->proxy;
+		return std::get<2>(*anim);
 	}
 
 	if (atlas.is_valid()) {
@@ -17208,11 +17226,11 @@ RID AtlasTexture::get_rid() const
 bool AtlasTexture::has_alpha() const
 {
 	if (anim) {
-		RWLockRead r(anim->rw_lock);
-		if (anim->frames[anim->current_frame].first.is_null()) {
+		RWLockRead r(std::get<0>(*anim));
+		if (std::get<3>(*anim)[std::get<5>(*anim)].first.is_null()) {
 			return false;
 		}
-		return anim->frames[anim->current_frame].first->has_alpha();
+		return std::get<3>(*anim)[std::get<5>(*anim)].first->has_alpha();
 	}
 
 	if (atlas.is_valid()) {
@@ -17378,9 +17396,9 @@ bool AtlasTexture::get_rect_region(
 bool AtlasTexture::is_pixel_opaque(int p_x, int p_y) const
 {
 	if (anim) {
-		RWLockRead r(anim->rw_lock);
-		if (anim->frames[anim->current_frame].first.is_valid()) {
-			return anim->frames[anim->current_frame].first->is_pixel_opaque(p_x, p_y);
+		RWLockRead r(std::get<0>(*anim));
+		if (std::get<3>(*anim)[std::get<5>(*anim)].first.is_valid()) {
+			return std::get<3>(*anim)[std::get<5>(*anim)].first->is_pixel_opaque(p_x, p_y);
 		}
 		return true;
 	}
@@ -17406,11 +17424,11 @@ bool AtlasTexture::is_pixel_opaque(int p_x, int p_y) const
 Ref<Image> AtlasTexture::get_image() const
 {
 	if (anim) {
-		RWLockRead r(anim->rw_lock);
-		if (anim->frames[anim->current_frame].first.is_null()) {
+		RWLockRead r(std::get<0>(*anim));
+		if (std::get<3>(*anim)[std::get<5>(*anim)].first.is_null()) {
 			return Ref<Image>();
 		}
-		return anim->frames[anim->current_frame].first->get_image();
+		return std::get<3>(*anim)[std::get<5>(*anim)].first->get_image();
 	}
 
 	if (atlas.is_null()) {
@@ -17429,11 +17447,11 @@ AtlasTexture::~AtlasTexture()
 {
 	if (anim) {
 		if (Renderer::data) {
-			if (anim->proxy.is_valid()) {
-				Renderer::free_rid(anim->proxy);
+			if (std::get<2>(*anim).is_valid()) {
+				Renderer::free_rid(std::get<2>(*anim));
 			}
-			if (anim->proxy_ph.is_valid()) {
-				Renderer::free_rid(anim->proxy_ph);
+			if (std::get<1>(*anim).is_valid()) {
+				Renderer::free_rid(std::get<1>(*anim));
 			}
 		}
 		memdelete(anim);
@@ -17496,6 +17514,8 @@ ImageTexture::SVGData* ImageTexture::_ensure_svg_data()
 {
 	if (!svg_data) {
 		svg_data = memnew(SVGData);
+		std::get<1>(*svg_data) = 1.0f;
+		std::get<2>(*svg_data) = 1.0f;
 	}
 	return svg_data;
 }
@@ -17506,12 +17526,12 @@ void ImageTexture::_svg_remove_scale(double p_scale)
 		return;
 	}
 
-	RID* rid = svg_data->texture_cache.getptr(p_scale);
+	RID* rid = std::get<6>(*svg_data).getptr(p_scale);
 	if (rid) {
 		if (rid->is_valid()) {
 			Renderer::free_rid(*rid);
 		}
-		svg_data->texture_cache.erase(p_scale);
+		std::get<6>(*svg_data).erase(p_scale);
 	}
 }
 
@@ -17523,14 +17543,14 @@ RID ImageTexture::_svg_ensure_scale(double p_scale) const
 
 	uint32_t oversampling = CLAMP(p_scale, 0.1, 100.0) * 64;
 	if (oversampling == 64) {
-		if (svg_data->base_texture.is_null()) {
-			svg_data->base_texture = _svg_load_at_scale(p_scale, true);
+		if (std::get<5>(*svg_data).is_null()) {
+			std::get<5>(*svg_data) = _svg_load_at_scale(p_scale, true);
 		}
-		return svg_data->base_texture;
+		return std::get<5>(*svg_data);
 	}
 	double scale = double(oversampling) / 64.0;
 
-	RID* rid = svg_data->texture_cache.getptr(scale);
+	RID* rid = std::get<6>(*svg_data).getptr(scale);
 	if (rid) {
 		return *rid;
 	}
@@ -17541,7 +17561,7 @@ RID ImageTexture::_svg_ensure_scale(double p_scale) const
 	sl->first.insert(const_cast<ImageTexture*>(this));
 
 	RID new_rid = _svg_load_at_scale(scale, false);
-	svg_data->texture_cache[scale] = new_rid;
+	std::get<6>(*svg_data)[scale] = new_rid;
 	return new_rid;
 }
 
@@ -17555,42 +17575,42 @@ RID ImageTexture::_svg_load_at_scale(double p_scale, bool p_set_size) const
 	img.instantiate();
 #ifdef MODULE_SVG_ENABLED
 	const bool upsample = !Math::is_equal_approx(
-		Math::round(p_scale * svg_data->base_scale), p_scale * svg_data->base_scale);
+		Math::round(p_scale * std::get<1>(*svg_data)), p_scale * std::get<1>(*svg_data));
 
 	Error err = ImageLoader::create_image_from_string(
-		img, svg_data->source, p_scale * svg_data->base_scale, upsample, svg_data->cmap);
+		img, std::get<0>(*svg_data), p_scale * std::get<1>(*svg_data), upsample, std::get<7>(*svg_data));
 	if (err != OK) {
 		return RID();
 	}
 #else
-	img = Image::create_empty(Math::round(16 * p_scale * svg_data->base_scale),
-		Math::round(16 * p_scale * svg_data->base_scale), false, Image::FORMAT_RGBA8);
+	img = Image::create_empty(Math::round(16 * p_scale * std::get<1>(*svg_data)),
+		Math::round(16 * p_scale * std::get<1>(*svg_data)), false, Image::FORMAT_RGBA8);
 #endif
-	if (svg_data->saturation != 1.0f) {
-		img->adjust_bcs(1.0, 1.0, svg_data->saturation);
+	if (std::get<2>(*svg_data) != 1.0f) {
+		img->adjust_bcs(1.0, 1.0, std::get<2>(*svg_data));
 	}
 
-	if (svg_data->fix_alpha_border) {
+	if (std::get<3>(*svg_data)) {
 		img->fix_alpha_edges();
 	}
 
-	if (svg_data->premult_alpha) {
+	if (std::get<4>(*svg_data)) {
 		img->premultiply_alpha();
 	}
 
-	Size2 current_size = svg_data->size;
-	if (p_set_size || svg_data->size.is_zero_approx()) {
-		svg_data->size.x = img->get_width() / p_scale;
-		svg_data->base_size.x = svg_data->size.x;
+	Size2 current_size = std::get<9>(*svg_data);
+	if (p_set_size || std::get<9>(*svg_data).is_zero_approx()) {
+		std::get<9>(*svg_data).x = img->get_width() / p_scale;
+		std::get<8>(*svg_data).x = std::get<9>(*svg_data).x;
 		if (size_override.x != 0) {
-			svg_data->size.x = size_override.x;
+			std::get<9>(*svg_data).x = size_override.x;
 		}
-		svg_data->size.y = img->get_height() / p_scale;
-		svg_data->base_size.y = svg_data->size.y;
+		std::get<9>(*svg_data).y = img->get_height() / p_scale;
+		std::get<8>(*svg_data).y = std::get<9>(*svg_data).y;
 		if (size_override.y != 0) {
-			svg_data->size.y = size_override.y;
+			std::get<9>(*svg_data).y = size_override.y;
 		}
-		current_size = svg_data->size;
+		current_size = std::get<9>(*svg_data);
 	}
 	if (current_size.is_zero_approx()) {
 		current_size.x = img->get_width();
@@ -17607,16 +17627,16 @@ void ImageTexture::_svg_clear()
 	if (!svg_data) {
 		return;
 	}
-	for (KeyValue<double, RID>& tx : svg_data->texture_cache) {
+	for (KeyValue<double, RID>& tx : std::get<6>(*svg_data)) {
 		if (tx.value.is_valid()) {
 			Renderer::free_rid(tx.value);
 		}
 	}
-	svg_data->texture_cache.clear();
-	if (svg_data->base_texture.is_valid()) {
-		Renderer::free_rid(svg_data->base_texture);
+	std::get<6>(*svg_data).clear();
+	if (std::get<5>(*svg_data).is_valid()) {
+		Renderer::free_rid(std::get<5>(*svg_data));
 	}
-	svg_data->base_texture = RID();
+	std::get<5>(*svg_data) = RID();
 	alpha_cache.unref();
 }
 
@@ -17645,78 +17665,78 @@ void ImageTexture::_svg_update_texture()
 void ImageTexture::set_source(const String& p_source)
 {
 	SVGData* sd = _ensure_svg_data();
-	if (sd->source == p_source) {
+	if (std::get<0>(*sd) == p_source) {
 		return;
 	}
-	sd->source = p_source;
+	std::get<0>(*sd) = p_source;
 	_svg_update_texture();
 }
 
-String ImageTexture::get_source() const { return svg_data ? svg_data->source : String(); }
+String ImageTexture::get_source() const { return svg_data ? std::get<0>(*svg_data) : String(); }
 
 void ImageTexture::set_fix_alpha_border(bool p_enabled)
 {
 	SVGData* sd = _ensure_svg_data();
-	if (sd->fix_alpha_border == p_enabled) {
+	if (std::get<3>(*sd) == p_enabled) {
 		return;
 	}
-	sd->fix_alpha_border = p_enabled;
+	std::get<3>(*sd) = p_enabled;
 	_svg_update_texture();
 }
 
 bool ImageTexture::get_fix_alpha_border() const
 {
-	return svg_data ? svg_data->fix_alpha_border : false;
+	return svg_data ? std::get<3>(*svg_data) : false;
 }
 
 void ImageTexture::set_premult_alpha(bool p_enabled)
 {
 	SVGData* sd = _ensure_svg_data();
-	if (sd->premult_alpha == p_enabled) {
+	if (std::get<4>(*sd) == p_enabled) {
 		return;
 	}
-	sd->premult_alpha = p_enabled;
+	std::get<4>(*sd) = p_enabled;
 	_svg_update_texture();
 }
 
-bool ImageTexture::get_premult_alpha() const { return svg_data ? svg_data->premult_alpha : false; }
+bool ImageTexture::get_premult_alpha() const { return svg_data ? std::get<4>(*svg_data) : false; }
 
 void ImageTexture::set_base_scale(float p_scale)
 {
 	ERR_FAIL_COND(p_scale <= 0.0f);
 	SVGData* sd = _ensure_svg_data();
-	if (sd->base_scale == p_scale) {
+	if (std::get<1>(*sd) == p_scale) {
 		return;
 	}
-	sd->base_scale = p_scale;
+	std::get<1>(*sd) = p_scale;
 	_svg_update_texture();
 }
 
-float ImageTexture::get_base_scale() const { return svg_data ? svg_data->base_scale : 1.0f; }
+float ImageTexture::get_base_scale() const { return svg_data ? std::get<1>(*svg_data) : 1.0f; }
 
 void ImageTexture::set_saturation(float p_saturation)
 {
 	SVGData* sd = _ensure_svg_data();
-	if (sd->saturation == p_saturation) {
+	if (std::get<2>(*sd) == p_saturation) {
 		return;
 	}
-	sd->saturation = p_saturation;
+	std::get<2>(*sd) = p_saturation;
 	_svg_update_texture();
 }
 
-float ImageTexture::get_saturation() const { return svg_data ? svg_data->saturation : 1.0f; }
+float ImageTexture::get_saturation() const { return svg_data ? std::get<2>(*svg_data) : 1.0f; }
 
 void ImageTexture::set_color_map(const HashMap<Color, Color>& p_color_map)
 {
 	SVGData* sd = _ensure_svg_data();
-	sd->cmap = p_color_map;
+	std::get<7>(*sd) = p_color_map;
 	_svg_update_texture();
 }
 
 HashMap<Color, Color> ImageTexture::get_color_map() const
 {
 	if (svg_data) {
-		return HashMap<Color, Color>(svg_data->cmap);
+		return HashMap<Color, Color>(std::get<7>(*svg_data));
 	}
 	return HashMap<Color, Color>();
 }
@@ -17743,10 +17763,10 @@ Ref<ImageTexture> ImageTexture::create_from_string(const String& p_source, float
 	Ref<ImageTexture> image_texture;
 	image_texture.instantiate();
 	SVGData* sd = image_texture->_ensure_svg_data();
-	sd->source = p_source;
-	sd->base_scale = p_scale;
-	sd->saturation = p_saturation;
-	sd->cmap = p_color_map;
+	std::get<0>(*sd) = p_source;
+	std::get<1>(*sd) = p_scale;
+	std::get<2>(*sd) = p_saturation;
+	std::get<7>(*sd) = p_color_map;
 	image_texture->_svg_update_texture();
 	return image_texture;
 }
@@ -17800,7 +17820,7 @@ int ImageTexture::get_width() const
 {
 	if (svg_data) {
 		_svg_ensure_scale(1.0);
-		return svg_data->size.x;
+		return std::get<9>(*svg_data).x;
 	}
 	return w;
 }
@@ -17809,7 +17829,7 @@ int ImageTexture::get_height() const
 {
 	if (svg_data) {
 		_svg_ensure_scale(1.0);
-		return svg_data->size.y;
+		return std::get<9>(*svg_data).y;
 	}
 	return h;
 }
@@ -17853,7 +17873,7 @@ void ImageTexture::draw(
 	if (svg_data) {
 		RID rid = get_scaled_rid();
 		Renderer::canvas_item_add_texture_rect(
-			p_canvas_item, Rect2(p_pos, svg_data->size), rid, false, p_modulate, p_transpose);
+			p_canvas_item, Rect2(p_pos, std::get<9>(*svg_data)), rid, false, p_modulate, p_transpose);
 		return;
 	}
 
@@ -17940,8 +17960,8 @@ bool ImageTexture::is_pixel_opaque(int p_x, int p_y) const
 			return true;
 		}
 
-		int tw = svg_data ? int(svg_data->size.x) : w;
-		int th = svg_data ? int(svg_data->size.y) : h;
+		int tw = svg_data ? int(std::get<9>(*svg_data).x) : w;
+		int th = svg_data ? int(std::get<9>(*svg_data).y) : h;
 		if (tw == 0 || th == 0) {
 			return true;
 		}
@@ -17967,22 +17987,22 @@ void ImageTexture::set_size_override(const Size2i& p_size)
 		size_override = p_size;
 		if (size_override.x == 0 || size_override.y == 0) {
 			_svg_ensure_scale(1.0);
-			svg_data->size = svg_data->base_size;
+			std::get<9>(*svg_data) = std::get<8>(*svg_data);
 		}
 		if (size_override.x != 0) {
-			svg_data->size.x = size_override.x;
+			std::get<9>(*svg_data).x = size_override.x;
 		}
 		if (size_override.y != 0) {
-			svg_data->size.y = size_override.y;
+			std::get<9>(*svg_data).y = size_override.y;
 		}
-		for (KeyValue<double, RID>& tx : svg_data->texture_cache) {
+		for (KeyValue<double, RID>& tx : std::get<6>(*svg_data)) {
 			if (tx.value.is_valid()) {
-				Renderer::texture_set_size_override(tx.value, svg_data->size.x, svg_data->size.y);
+				Renderer::texture_set_size_override(tx.value, std::get<9>(*svg_data).x, std::get<9>(*svg_data).y);
 			}
 		}
-		if (svg_data->base_texture.is_valid()) {
+		if (std::get<5>(*svg_data).is_valid()) {
 			Renderer::texture_set_size_override(
-				svg_data->base_texture, svg_data->size.x, svg_data->size.y);
+				std::get<5>(*svg_data), std::get<9>(*svg_data).x, std::get<9>(*svg_data).y);
 		}
 		emit_changed();
 		return;
@@ -26383,38 +26403,6 @@ int LabelSettings::get_stacked_shadow_outline_size(int p_index) const
 	ERR_FAIL_INDEX_V(p_index, stacked_shadow_data.size(), 0);
 	return stacked_shadow_data[p_index].second;
 }
-
-// --- text_file.cpp ---
-
-class TextFile : public Resource
-{
-private:
-	String text;
-	String path;
-
-protected:
-	virtual bool editor_can_reload_from_file() override { return false; }
-
-public:
-	virtual bool has_text() const;
-	virtual String get_text() const;
-	virtual void set_text(const String& p_code);
-	virtual void reload_from_file() override;
-
-	void set_file_path(const String& p_path) { path = p_path; }
-
-	Error load_text(const String& p_path);
-};
-
-bool TextFile::has_text() const { return !text.is_empty(); }
-
-String TextFile::get_text() const { return text; }
-
-void TextFile::set_text(const String& p_code) { text = p_code; }
-
-void TextFile::reload_from_file() { load_text(path); }
-
-Error TextFile::load_text(String const&) {}
 
 // --- syntax_highlighter.cpp ---
 

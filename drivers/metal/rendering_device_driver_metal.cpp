@@ -1253,9 +1253,9 @@ RDD::ShaderID RenderingDeviceDriverMetal::shader_create_from_container(const Ref
 		shader = rs;
 	}
 
-	shader->push_constants.stages = refl.push_constant_stages;
-	shader->push_constants.size = refl.push_constant_size;
-	shader->push_constants.binding = mtl_reflection_data.push_constant_binding;
+	shader->push_constant_stages = refl.push_constant_stages;
+	shader->push_constant_size = refl.push_constant_size;
+	shader->push_constant_binding = mtl_reflection_data.push_constant_binding;
 	shader->dynamic_offset_layout = dynamic_offset_layout;
 
 	return RDD::ShaderID(shader);
@@ -2043,29 +2043,29 @@ RDD::PipelineID RenderingDeviceDriverMetal::render_pipeline_create(
 
 		if (stencil_enabled) {
 			pipeline->raster_stencil_enabled = true;
-			pipeline->raster_stencil_front_reference = p_depth_stencil_state.front_op.reference;
-			pipeline->raster_stencil_back_reference = p_depth_stencil_state.back_op.reference;
+			pipeline->raster_stencil_front_reference = std::get<6>(p_depth_stencil_state.front_op);
+			pipeline->raster_stencil_back_reference = std::get<6>(p_depth_stencil_state.back_op);
 
 			{
 				// Front.
 				NS::SharedPtr<MTL::StencilDescriptor> sd = NS::TransferPtr(MTL::StencilDescriptor::alloc()->init());
-				sd->setStencilFailureOperation(STENCIL_OPERATIONS[p_depth_stencil_state.front_op.fail]);
-				sd->setDepthStencilPassOperation(STENCIL_OPERATIONS[p_depth_stencil_state.front_op.pass]);
-				sd->setDepthFailureOperation(STENCIL_OPERATIONS[p_depth_stencil_state.front_op.depth_fail]);
-				sd->setStencilCompareFunction(COMPARE_OPERATORS[p_depth_stencil_state.front_op.compare]);
-				sd->setReadMask(p_depth_stencil_state.front_op.compare_mask);
-				sd->setWriteMask(p_depth_stencil_state.front_op.write_mask);
+				sd->setStencilFailureOperation(STENCIL_OPERATIONS[std::get<0>(p_depth_stencil_state.front_op)]);
+				sd->setDepthStencilPassOperation(STENCIL_OPERATIONS[std::get<1>(p_depth_stencil_state.front_op)]);
+				sd->setDepthFailureOperation(STENCIL_OPERATIONS[std::get<2>(p_depth_stencil_state.front_op)]);
+				sd->setStencilCompareFunction(COMPARE_OPERATORS[std::get<3>(p_depth_stencil_state.front_op)]);
+				sd->setReadMask(std::get<4>(p_depth_stencil_state.front_op));
+				sd->setWriteMask(std::get<5>(p_depth_stencil_state.front_op));
 				ds_desc->setFrontFaceStencil(sd.get());
 			}
 			{
 				// Back.
 				NS::SharedPtr<MTL::StencilDescriptor> sd = NS::TransferPtr(MTL::StencilDescriptor::alloc()->init());
-				sd->setStencilFailureOperation(STENCIL_OPERATIONS[p_depth_stencil_state.back_op.fail]);
-				sd->setDepthStencilPassOperation(STENCIL_OPERATIONS[p_depth_stencil_state.back_op.pass]);
-				sd->setDepthFailureOperation(STENCIL_OPERATIONS[p_depth_stencil_state.back_op.depth_fail]);
-				sd->setStencilCompareFunction(COMPARE_OPERATORS[p_depth_stencil_state.back_op.compare]);
-				sd->setReadMask(p_depth_stencil_state.back_op.compare_mask);
-				sd->setWriteMask(p_depth_stencil_state.back_op.write_mask);
+				sd->setStencilFailureOperation(STENCIL_OPERATIONS[std::get<0>(p_depth_stencil_state.back_op)]);
+				sd->setDepthStencilPassOperation(STENCIL_OPERATIONS[std::get<1>(p_depth_stencil_state.back_op)]);
+				sd->setDepthFailureOperation(STENCIL_OPERATIONS[std::get<2>(p_depth_stencil_state.back_op)]);
+				sd->setStencilCompareFunction(COMPARE_OPERATORS[std::get<3>(p_depth_stencil_state.back_op)]);
+				sd->setReadMask(std::get<4>(p_depth_stencil_state.back_op));
+				sd->setWriteMask(std::get<5>(p_depth_stencil_state.back_op));
 				ds_desc->setBackFaceStencil(sd.get());
 			}
 		}
@@ -3886,10 +3886,10 @@ void MDCommandBufferBase::encode_push_constant_data(RDD::ShaderID p_shader, Vect
 		case MDCommandBufferStateType::Render:
 		case MDCommandBufferStateType::Compute: {
 			MDShader *shader = (MDShader *)(p_shader.id);
-			if (shader->push_constants.binding == UINT32_MAX) {
+			if (shader->push_constant_binding == UINT32_MAX) {
 				return;
 			}
-			push_constant_binding = shader->push_constants.binding;
+			push_constant_binding = shader->push_constant_binding;
 			const void *ptr = p_data.ptr();
 			push_constant_data_len = p_data.size() * sizeof(uint32_t);
 			DEV_ASSERT(push_constant_data_len <= sizeof(push_constant_data));

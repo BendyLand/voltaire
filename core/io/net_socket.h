@@ -31,6 +31,9 @@
 
 #pragma once
 
+#include <array>
+#include <tuple>
+
 #include "core/io/ip.h"
 
 class NetSocket final : public RefCounted
@@ -3278,18 +3281,7 @@ class PackSource;
 
 namespace PackedData
 {
-	struct PackedFile
-	{
-		String pack;
-		uint64_t offset; // if offset is ZERO, the file was ERASED
-		uint64_t size;
-		uint8_t md5[16];
-		PackSource* src = nullptr;
-		bool encrypted;
-		bool bundle;
-		bool delta;
-		String salt;
-	};
+	using PackedFile = std::tuple<String, uint64_t, uint64_t, std::array<uint8_t, 16>, PackSource*, bool, bool, bool, String>;
 	struct PackedDir
 	{
 		PackedDir* parent = nullptr;
@@ -3471,10 +3463,10 @@ int64_t PackedData::get_size(const String& p_path)
 	if (!E) {
 		return -1; // File not found.
 	}
-	if (E->value.offset == 0) {
+	if (std::get<1>(E->value) == 0) {
 		return -1; // File was erased.
 	}
-	return E->value.size;
+	return std::get<2>(E->value);
 }
 
 Ref<FileAccess> PackedData::try_open_path(
@@ -3489,7 +3481,7 @@ Ref<FileAccess> PackedData::try_open_path(
 		return nullptr; // Not found.
 	}
 
-	return E->value.src->get_file(p_path, &E->value, p_decryption_key);
+	return std::get<4>(E->value)->get_file(p_path, &E->value, p_decryption_key);
 }
 
 bool PackedData::has_path(const String& p_path)

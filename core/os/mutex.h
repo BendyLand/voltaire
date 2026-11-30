@@ -164,15 +164,7 @@ public:
 
 	using Settings = Priority;
 
-#ifndef PLATFORM_THREAD_OVERRIDE
-	struct PlatformFunctions {
-		Error (*set_name)(const String &) = nullptr;
-		void (*set_priority)(Thread::Priority) = nullptr;
-		void (*init)() = nullptr;
-		void (*wrapper)(Thread::Callback, void *) = nullptr;
-		void (*term)() = nullptr;
-	};
-#endif
+
 
 #if defined(PLATFORM_THREAD_OVERRIDE)
 #if defined(__cpp_lib_hardware_interference_size)
@@ -209,7 +201,9 @@ private:
 
 	static void *thread_callback(void *p_data);
 #elif defined(THREADS_ENABLED)
-	static PlatformFunctions platform_functions;
+	static inline Error (*platform_set_name)(const String &) = nullptr;
+	static inline void (*platform_init)() = nullptr;
+	static inline void (*platform_term)() = nullptr;
 
 	ID id = UNASSIGNED_ID;
 
@@ -220,12 +214,14 @@ private:
 
 	static void callback(ID p_caller_id, const Settings &p_settings, Thread::Callback p_callback, void *p_userdata);
 #else
-	static PlatformFunctions platform_functions;
+	static inline Error (*platform_set_name)(const String &) = nullptr;
+	static inline void (*platform_init)() = nullptr;
+	static inline void (*platform_term)() = nullptr;
 #endif
 
 public:
 #ifndef PLATFORM_THREAD_OVERRIDE
-	static void _set_platform_functions(const PlatformFunctions &p_functions);
+	static void _set_platform_functions(Error (*p_set_name)(const String &) = nullptr, void (*p_init)() = nullptr, void (*p_term)() = nullptr);
 #endif
 
 #ifdef PLATFORM_THREAD_OVERRIDE

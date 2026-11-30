@@ -1068,16 +1068,9 @@ OS::DateTime OS_Windows::get_datetime(bool p_utc) const {
 		is_daylight = true;
 	}
 
-	DateTime dt;
-	dt.year = systemtime.wYear;
-	dt.month = Month(systemtime.wMonth);
-	dt.day = systemtime.wDay;
-	dt.weekday = Weekday(systemtime.wDayOfWeek);
-	dt.hour = systemtime.wHour;
-	dt.minute = systemtime.wMinute;
-	dt.second = systemtime.wSecond;
-	dt.dst = is_daylight;
-	return dt;
+	return DateTime(systemtime.wYear, Month(systemtime.wMonth), (uint8_t)systemtime.wDay,
+		Weekday(systemtime.wDayOfWeek), (uint8_t)systemtime.wHour, (uint8_t)systemtime.wMinute,
+		(uint8_t)systemtime.wSecond, is_daylight);
 }
 
 OS::TimeZoneInfo OS_Windows::get_time_zone_info() const {
@@ -3153,14 +3146,10 @@ Error WindowsUtils::copy_and_rename_pdb(const String &p_dll_path) {
 			}
 		}
 
-		struct CV_HEADER {
-			DWORD Signature;
-			DWORD Offset;
-		};
-
 		const DWORD nb10_magic = 0x3031424e; // "01BN" (little-endian)
 		struct CV_INFO_PDB20 {
-			CV_HEADER CvHeader; // CvHeader.Signature = "NB10"
+			DWORD CvHeaderSignature;
+			DWORD CvHeaderOffset;
 			DWORD Signature;
 			DWORD Age;
 			BYTE PdbFileName[1];
@@ -4282,24 +4271,24 @@ void DisplayServerWindows::_thread_fd_monitor(void *p_ud) {
 			if (fd->callback.is_valid()) {
 				MutexLock lock(ds->file_dialog_mutex);
 				FileDialogCallback cb;
-				cb.callback = fd->callback;
-				cb.status = true;
-				cb.files = file_names;
-				cb.index = index;
-				cb.options = options;
-				cb.opt_in_cb = fd->options_in_cb;
+				std::get<0>(cb) = fd->callback;
+				std::get<1>(cb) = true;
+				std::get<2>(cb) = file_names;
+				std::get<3>(cb) = index;
+				std::get<4>(cb) = options;
+				std::get<5>(cb) = fd->options_in_cb;
 				ds->pending_cbs.push_back(cb);
 			}
 		} else {
 			if (fd->callback.is_valid()) {
 				MutexLock lock(ds->file_dialog_mutex);
 				FileDialogCallback cb;
-				cb.callback = fd->callback;
-				cb.status = false;
-				cb.files = Vector<String>();
-				cb.index = index;
-				cb.options = options;
-				cb.opt_in_cb = fd->options_in_cb;
+				std::get<0>(cb) = fd->callback;
+				std::get<1>(cb) = false;
+				std::get<2>(cb) = Vector<String>();
+				std::get<3>(cb) = index;
+				std::get<4>(cb) = options;
+				std::get<5>(cb) = fd->options_in_cb;
 				ds->pending_cbs.push_back(cb);
 			}
 		}
@@ -4308,12 +4297,12 @@ void DisplayServerWindows::_thread_fd_monitor(void *p_ud) {
 		if (fd->callback.is_valid()) {
 			MutexLock lock(ds->file_dialog_mutex);
 			FileDialogCallback cb;
-			cb.callback = fd->callback;
-			cb.status = false;
-			cb.files = Vector<String>();
-			cb.index = 0;
-			cb.options = Dictionary();
-			cb.opt_in_cb = fd->options_in_cb;
+			std::get<0>(cb) = fd->callback;
+			std::get<1>(cb) = false;
+			std::get<2>(cb) = Vector<String>();
+			std::get<3>(cb) = 0;
+			std::get<4>(cb) = Dictionary();
+			std::get<5>(cb) = fd->options_in_cb;
 			ds->pending_cbs.push_back(cb);
 		}
 	}
@@ -4404,23 +4393,23 @@ void DisplayServerWindows::process_file_dialog_callbacks() {
 		FileDialogCallback cb = pending_cbs.front()->get();
 		pending_cbs.pop_front();
 
-		if (cb.opt_in_cb) {
+		if (std::get<5>(cb)) {
 			Variant ret;
 			Callable::CallError ce;
-			const Variant *args[4] = { &cb.status, &cb.files, &cb.index, &cb.options };
+			const Variant *args[4] = { &std::get<1>(cb), &std::get<2>(cb), &std::get<3>(cb), &std::get<4>(cb) };
 
-			cb.callback.callp(args, 4, ret, ce);
+			std::get<0>(cb).callp(args, 4, ret, ce);
 			if (ce.error != Callable::CallError::CALL_OK) {
-				ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(cb.callback, args, 4, ce)));
+				ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(std::get<0>(cb), args, 4, ce)));
 			}
 		} else {
 			Variant ret;
 			Callable::CallError ce;
-			const Variant *args[3] = { &cb.status, &cb.files, &cb.index };
+			const Variant *args[3] = { &std::get<1>(cb), &std::get<2>(cb), &std::get<3>(cb) };
 
-			cb.callback.callp(args, 3, ret, ce);
+			std::get<0>(cb).callp(args, 3, ret, ce);
 			if (ce.error != Callable::CallError::CALL_OK) {
-				ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(cb.callback, args, 3, ce)));
+				ERR_PRINT(vformat("Failed to execute file dialog callback: %s.", Variant::get_callable_error_text(std::get<0>(cb), args, 3, ce)));
 			}
 		}
 	}
@@ -4700,37 +4689,29 @@ bool DisplayServerWindows::clipboard_has_image() const {
 	return ((png_format && IsClipboardFormatAvailable(png_format)) || IsClipboardFormatAvailable(CF_DIB));
 }
 
-struct MonitorEnumData {
-	int count = 0;
-	int screen = 0;
-	HMONITOR monitor = nullptr;
-	Point2 pos;
-	Size2 size;
-	Rect2i rect;
-	Vector<DISPLAYCONFIG_PATH_INFO> paths;
-	Vector<DISPLAYCONFIG_MODE_INFO> modes;
-	float rate = 0.0f;
-	int dpi = 96;
-};
+using MonitorEnumData = std::tuple<int, int, HMONITOR, Point2, Size2, Rect2i, Vector<DISPLAYCONFIG_PATH_INFO>, Vector<DISPLAYCONFIG_MODE_INFO>, float, int>;
+static inline MonitorEnumData make_monitor_enum_data() {
+	return MonitorEnumData(0, 0, nullptr, Point2(), Size2(), Rect2i(), Vector<DISPLAYCONFIG_PATH_INFO>(), Vector<DISPLAYCONFIG_MODE_INFO>(), 0.0f, 96);
+}
 
 static BOOL CALLBACK _MonitorEnumProcPrim(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
 	if ((lprcMonitor->left == 0) && (lprcMonitor->top == 0)) {
-		data->screen = data->count;
+		std::get<1>(*data) = std::get<0>(*data);
 		return FALSE;
 	}
 
-	data->count++;
+	std::get<0>(*data)++;
 	return TRUE;
 }
 
 static BOOL CALLBACK _MonitorEnumProcScreen(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	if (data->monitor == hMonitor) {
-		data->screen = data->count;
+	if (std::get<2>(*data) == hMonitor) {
+		std::get<1>(*data) = std::get<0>(*data);
 	}
 
-	data->count++;
+	std::get<0>(*data)++;
 	return TRUE;
 }
 
@@ -4743,19 +4724,19 @@ static BOOL CALLBACK _MonitorEnumProcCount(HMONITOR hMonitor, HDC hdcMonitor, LP
 static BOOL CALLBACK _MonitorEnumProcMonitor(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
 
-	if (data->screen == data->count) {
-		data->monitor = hMonitor;
+	if (std::get<1>(*data) == std::get<0>(*data)) {
+		std::get<2>(*data) = hMonitor;
 		return FALSE;
 	}
 
-	data->count++;
+	std::get<0>(*data)++;
 	return TRUE;
 }
 
 static HMONITOR _get_hmonitor_of_screen(int p_screen) {
-	MonitorEnumData data; data.screen = p_screen;
+	MonitorEnumData data = make_monitor_enum_data(); std::get<1>(data) = p_screen;
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcMonitor, (LPARAM)&data);
-	return data.monitor;
+	return std::get<2>(data);
 }
 
 int DisplayServerWindows::get_screen_count() const {
@@ -4767,17 +4748,17 @@ int DisplayServerWindows::get_screen_count() const {
 }
 
 int DisplayServerWindows::get_primary_screen() const {
-	MonitorEnumData data;
+	MonitorEnumData data = make_monitor_enum_data();
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcPrim, (LPARAM)&data);
-	return data.screen;
+	return std::get<1>(data);
 }
 
 int DisplayServerWindows::get_keyboard_focus_screen() const {
 	HWND hwnd = GetForegroundWindow();
 	if (hwnd) {
-		MonitorEnumData data; data.monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+		MonitorEnumData data = make_monitor_enum_data(); std::get<2>(data) = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
 		EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcScreen, (LPARAM)&data);
-		return data.screen;
+		return std::get<1>(data);
 	} else {
 		return get_primary_screen();
 	}
@@ -4785,18 +4766,18 @@ int DisplayServerWindows::get_keyboard_focus_screen() const {
 
 static BOOL CALLBACK _MonitorEnumProcPos(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	if (data->count == data->screen) {
-		data->pos.x = lprcMonitor->left;
-		data->pos.y = lprcMonitor->top;
+	if (std::get<0>(*data) == std::get<1>(*data)) {
+		std::get<3>(*data).x = lprcMonitor->left;
+		std::get<3>(*data).y = lprcMonitor->top;
 	}
 
-	data->count++;
+	std::get<0>(*data)++;
 	return TRUE;
 }
 
 static BOOL CALLBACK _MonitorEnumProcOrigin(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	data->pos = data->pos.min(Point2(lprcMonitor->left, lprcMonitor->top));
+	std::get<3>(*data) = std::get<3>(*data).min(Point2(lprcMonitor->left, lprcMonitor->top));
 
 	return TRUE;
 }
@@ -4804,9 +4785,9 @@ static BOOL CALLBACK _MonitorEnumProcOrigin(HMONITOR hMonitor, HDC hdcMonitor, L
 Point2i DisplayServerWindows::_get_screens_origin() const {
 	_THREAD_SAFE_METHOD_
 
-	MonitorEnumData data;
+	MonitorEnumData data = make_monitor_enum_data();
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcOrigin, (LPARAM)&data);
-	return data.pos;
+	return std::get<3>(data);
 }
 
 Point2i DisplayServerWindows::screen_get_position(int p_screen) const {
@@ -4816,19 +4797,19 @@ Point2i DisplayServerWindows::screen_get_position(int p_screen) const {
 	int screen_count = get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, Point2i());
 
-	MonitorEnumData data; data.screen = p_screen;
+	MonitorEnumData data = make_monitor_enum_data(); std::get<1>(data) = p_screen;
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcPos, (LPARAM)&data);
-	return data.pos - _get_screens_origin();
+	return std::get<3>(data) - _get_screens_origin();
 }
 
 static BOOL CALLBACK _MonitorEnumProcSize(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	if (data->count == data->screen) {
-		data->size.x = lprcMonitor->right - lprcMonitor->left;
-		data->size.y = lprcMonitor->bottom - lprcMonitor->top;
+	if (std::get<0>(*data) == std::get<1>(*data)) {
+		std::get<4>(*data).x = lprcMonitor->right - lprcMonitor->left;
+		std::get<4>(*data).y = lprcMonitor->bottom - lprcMonitor->top;
 	}
 
-	data->count++;
+	std::get<0>(*data)++;
 	return TRUE;
 }
 
@@ -4839,39 +4820,39 @@ Size2i DisplayServerWindows::screen_get_size(int p_screen) const {
 	int screen_count = get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, Size2i());
 
-	MonitorEnumData data; data.screen = p_screen;
+	MonitorEnumData data = make_monitor_enum_data(); std::get<1>(data) = p_screen;
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcSize, (LPARAM)&data);
-	return data.size;
+	return std::get<4>(data);
 }
 
 static BOOL CALLBACK _MonitorEnumProcUsableSize(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	if (data->count == data->screen) {
+	if (std::get<0>(*data) == std::get<1>(*data)) {
 		MONITORINFO minfo;
 		memset(&minfo, 0, sizeof(MONITORINFO));
 		minfo.cbSize = sizeof(MONITORINFO);
 		GetMonitorInfoA(hMonitor, &minfo);
 
-		data->rect.position.x = minfo.rcWork.left;
-		data->rect.position.y = minfo.rcWork.top;
-		data->rect.size.x = minfo.rcWork.right - minfo.rcWork.left;
-		data->rect.size.y = minfo.rcWork.bottom - minfo.rcWork.top;
+		std::get<5>(*data).position.x = minfo.rcWork.left;
+		std::get<5>(*data).position.y = minfo.rcWork.top;
+		std::get<5>(*data).size.x = minfo.rcWork.right - minfo.rcWork.left;
+		std::get<5>(*data).size.y = minfo.rcWork.bottom - minfo.rcWork.top;
 	}
 
-	data->count++;
+	std::get<0>(*data)++;
 	return TRUE;
 }
 
 static BOOL CALLBACK _MonitorEnumProcRefreshRate(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
-	if (data->count == data->screen) {
+	if (std::get<0>(*data) == std::get<1>(*data)) {
 		MONITORINFOEXW minfo;
 		memset(&minfo, 0, sizeof(minfo));
 		minfo.cbSize = sizeof(minfo);
 		GetMonitorInfoW(hMonitor, &minfo);
 
 		bool found = false;
-		for (const DISPLAYCONFIG_PATH_INFO &path : data->paths) {
+		for (const DISPLAYCONFIG_PATH_INFO &path : std::get<6>(*data)) {
 			DISPLAYCONFIG_SOURCE_DEVICE_NAME source_name;
 			memset(&source_name, 0, sizeof(source_name));
 			source_name.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
@@ -4880,7 +4861,7 @@ static BOOL CALLBACK _MonitorEnumProcRefreshRate(HMONITOR hMonitor, HDC hdcMonit
 			source_name.header.id = path.sourceInfo.id;
 			if (DisplayConfigGetDeviceInfo(&source_name.header) == ERROR_SUCCESS) {
 				if (wcscmp(minfo.szDevice, source_name.viewGdiDeviceName) == 0 && path.targetInfo.refreshRate.Numerator != 0 && path.targetInfo.refreshRate.Denominator != 0) {
-					data->rate = (double)path.targetInfo.refreshRate.Numerator / (double)path.targetInfo.refreshRate.Denominator;
+					std::get<8>(*data) = (double)path.targetInfo.refreshRate.Numerator / (double)path.targetInfo.refreshRate.Denominator;
 					found = true;
 					break;
 				}
@@ -4892,11 +4873,11 @@ static BOOL CALLBACK _MonitorEnumProcRefreshRate(HMONITOR hMonitor, HDC hdcMonit
 			dm.dmSize = sizeof(dm);
 			EnumDisplaySettingsW(minfo.szDevice, ENUM_CURRENT_SETTINGS, &dm);
 
-			data->rate = dm.dmDisplayFrequency;
+			std::get<8>(*data) = dm.dmDisplayFrequency;
 		}
 	}
 
-	data->count++;
+	std::get<0>(*data)++;
 	return TRUE;
 }
 
@@ -4907,10 +4888,10 @@ Rect2i DisplayServerWindows::screen_get_usable_rect(int p_screen) const {
 	int screen_count = get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, Rect2i());
 
-	MonitorEnumData data; data.screen = p_screen;
+	MonitorEnumData data = make_monitor_enum_data(); std::get<1>(data) = p_screen;
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcUsableSize, (LPARAM)&data);
-	data.rect.position -= _get_screens_origin();
-	return data.rect;
+	std::get<5>(data).position -= _get_screens_origin();
+	return std::get<5>(data);
 }
 
 static int QueryDpiForMonitor(HMONITOR hmon) {
@@ -4945,10 +4926,10 @@ static int QueryDpiForMonitor(HMONITOR hmon) {
 static BOOL CALLBACK _MonitorEnumProcDpi(HMONITOR hMonitor, HDC hdcMonitor, LPRECT lprcMonitor, LPARAM dwData) {
 	MonitorEnumData *data = (MonitorEnumData *)dwData;
 
-	data->count++;
+	std::get<0>(*data)++;
 
-	if (data->count == data->screen) {
-		data->dpi = QueryDpiForMonitor(hMonitor);
+	if (std::get<0>(*data) == std::get<1>(*data)) {
+		std::get<9>(*data) = QueryDpiForMonitor(hMonitor);
 		return FALSE;
 	}
 	return TRUE;
@@ -4959,13 +4940,13 @@ int DisplayServerWindows::screen_get_dpi(int p_screen) const {
 
 	p_screen = _get_screen_index(p_screen);
 
-	MonitorEnumData data;
-	data.count = -1;
-	data.screen = p_screen;
+	MonitorEnumData data = make_monitor_enum_data();
+	std::get<0>(data) = -1;
+	std::get<1>(data) = p_screen;
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcDpi, (LPARAM)&data);
 
-	ERR_FAIL_COND_V_MSG(data.count < p_screen, 96, vformat("Screen index %d out of range [0, %d].", p_screen, data.count));
-	return data.dpi;
+	ERR_FAIL_COND_V_MSG(std::get<0>(data) < p_screen, 96, vformat("Screen index %d out of range [0, %d].", p_screen, std::get<0>(data)));
+	return std::get<9>(data);
 }
 
 Color DisplayServerWindows::screen_get_pixel(const Point2i &p_position) const {
@@ -5203,21 +5184,21 @@ float DisplayServerWindows::screen_get_refresh_rate(int p_screen) const {
 	int screen_count = get_screen_count();
 	ERR_FAIL_INDEX_V(p_screen, screen_count, SCREEN_REFRESH_RATE_FALLBACK);
 
-	MonitorEnumData data; data.screen = p_screen; data.rate = SCREEN_REFRESH_RATE_FALLBACK;
+	MonitorEnumData data = make_monitor_enum_data(); std::get<1>(data) = p_screen; std::get<8>(data) = SCREEN_REFRESH_RATE_FALLBACK;
 
 	uint32_t path_count = 0;
 	uint32_t mode_count = 0;
 	if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &path_count, &mode_count) == ERROR_SUCCESS) {
-		data.paths.resize(path_count);
-		data.modes.resize(mode_count);
-		if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, data.paths.ptrw(), &mode_count, data.modes.ptrw(), nullptr) != ERROR_SUCCESS) {
-			data.paths.clear();
-			data.modes.clear();
+		std::get<6>(data).resize(path_count);
+		std::get<7>(data).resize(mode_count);
+		if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &path_count, std::get<6>(data).ptrw(), &mode_count, std::get<7>(data).ptrw(), nullptr) != ERROR_SUCCESS) {
+			std::get<6>(data).clear();
+			std::get<7>(data).clear();
 		}
 	}
 
 	EnumDisplayMonitors(nullptr, nullptr, _MonitorEnumProcRefreshRate, (LPARAM)&data);
-	return data.rate;
+	return std::get<8>(data);
 }
 
 void DisplayServerWindows::screen_set_keep_on(bool p_enable) {
@@ -7347,6 +7328,23 @@ static INT_PTR CALLBACK input_text_dialog_proc(HWND hWnd, UINT code, WPARAM wPar
 	}
 }
 
+#pragma pack(push, 1)
+template <size_t ClassLen, size_t TitleLen>
+struct DlgItemTemplateEx {
+	DWORD helpID;
+	DWORD exStyle;
+	DWORD style;
+	short x;
+	short y;
+	short cx;
+	short cy;
+	DWORD id;
+	WCHAR windowClass[ClassLen];
+	WCHAR title[TitleLen];
+	WORD extraCount;
+};
+#pragma pack(pop)
+
 Error DisplayServerWindows::dialog_input_text(String p_title, String p_description, String p_partial, const Callable &p_callback) {
 #pragma pack(push, 1)
 
@@ -7377,49 +7375,14 @@ Error DisplayServerWindows::dialog_input_text(String p_title, String p_descripti
 		3, 0, 0, 20, 20, L"", L"#32770", L"", 8, FW_NORMAL, 0, DEFAULT_CHARSET, L"MS Shell Dlg"
 	};
 
-	const struct {
-		DWORD helpID;
-		DWORD exStyle;
-		DWORD style;
-		short x;
-		short y;
-		short cx;
-		short cy;
-		DWORD id;
-		WCHAR windowClass[7]; // must be "Button"
-		WCHAR title[3]; // must be "OK"
-		WORD extraCount;
-	} ok_button = {
+
+	const DlgItemTemplateEx<7, 3> ok_button = {
 		0, 0, WS_VISIBLE | BS_DEFPUSHBUTTON, 0, 0, 50, 14, 1, WC_BUTTONW, L"OK", 0
 	};
-	const struct {
-		DWORD helpID;
-		DWORD exStyle;
-		DWORD style;
-		short x;
-		short y;
-		short cx;
-		short cy;
-		DWORD id;
-		WCHAR windowClass[5]; // must be "Edit"
-		WCHAR title[1]; // must be 0
-		WORD extraCount;
-	} text_field = {
+	const DlgItemTemplateEx<5, 1> text_field = {
 		0, 0, WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 0, 0, 250, 14, 2, WC_EDITW, L"", 0
 	};
-	const struct {
-		DWORD helpID;
-		DWORD exStyle;
-		DWORD style;
-		short x;
-		short y;
-		short cx;
-		short cy;
-		DWORD id;
-		WCHAR windowClass[7]; // must be "Static"
-		WCHAR title[1]; // must be 0
-		WORD extraCount;
-	} static_text = {
+	const DlgItemTemplateEx<7, 1> static_text = {
 		0, 0, WS_VISIBLE, 0, 0, 250, 14, 3, WC_STATICW, L"", 0
 	};
 
@@ -16091,15 +16054,7 @@ void CrashHandler::initialize() {
 #include <imagehlp.h>
 #pragma pack(pop, before_imagehlp)
 
-struct CrashHandlerData {
-	int64_t index = 0;
-	backtrace_state *state = nullptr;
-	int64_t offset = 0;
-	int64_t base = 0;
-	uint64_t pc = 0;
-	HANDLE process = nullptr;
-	bool sym_ok = false;
-};
+using CrashHandlerData = std::tuple<int64_t, backtrace_state *, int64_t, int64_t, uint64_t, HANDLE, bool>;
 
 static void *load_all_modules_mingw(HANDLE process, std::vector<HMODULE> &module_handles) {
 	void *first_base = nullptr;
@@ -16120,15 +16075,15 @@ static void *load_all_modules_mingw(HANDLE process, std::vector<HMODULE> &module
 
 int symbol_callback(void *data, uintptr_t pc, const char *filename, int lineno, const char *function) {
 	CrashHandlerData *ch_data = reinterpret_cast<CrashHandlerData *>(data);
-	uint64_t offset = (uint64_t)ch_data->base;
+	uint64_t offset = (uint64_t)std::get<3>(*ch_data);
 	String mod_name = "main";
-	if (ch_data->sym_ok) {
+	if (std::get<6>(*ch_data)) {
 		IMAGEHLP_MODULE64 mod_info;
 		memset(&mod_info, 0, sizeof(IMAGEHLP_MODULE64));
 		mod_info.SizeOfStruct = sizeof(IMAGEHLP_MODULE64);
-		if (SymGetModuleInfo64(ch_data->process, ch_data->pc, &mod_info)) {
+		if (SymGetModuleInfo64(std::get<5>(*ch_data), std::get<4>(*ch_data), &mod_info)) {
 			offset = mod_info.BaseOfImage;
-			if (offset != (uint64_t)ch_data->base) {
+			if (offset != (uint64_t)std::get<3>(*ch_data)) {
 				if (mod_info.ImageName[0] != 0) {
 					mod_name = String((const char *)mod_info.ImageName).to_lower().get_file();
 				} else if (mod_info.ModuleName[0] != 0) {
@@ -16156,27 +16111,27 @@ int symbol_callback(void *data, uintptr_t pc, const char *filename, int lineno, 
 				free(demangled);
 			}
 		}
-		print_error(vformat("[%d] %x (%s+%x) - %s (%s:%d)", ch_data->index++, ch_data->pc, mod_name, ch_data->pc - offset, String::utf8(fname), String::utf8(filename), lineno));
-	} else if ((int64_t)ch_data->pc > 0) {
-		print_error(vformat("[%d] %x (%s+%x) - ???", ch_data->index++, ch_data->pc, mod_name, ch_data->pc - offset));
+		print_error(vformat("[%d] %x (%s+%x) - %s (%s:%d)", std::get<0>(*ch_data)++, std::get<4>(*ch_data), mod_name, std::get<4>(*ch_data) - offset, String::utf8(fname), String::utf8(filename), lineno));
+	} else if ((int64_t)std::get<4>(*ch_data) > 0) {
+		print_error(vformat("[%d] %x (%s+%x) - ???", std::get<0>(*ch_data)++, std::get<4>(*ch_data), mod_name, std::get<4>(*ch_data) - offset));
 	}
 	return 0;
 }
 
 void error_callback(void *data, const char *msg, int errnum) {
 	CrashHandlerData *ch_data = reinterpret_cast<CrashHandlerData *>(data);
-	if (ch_data->index == 0) {
+	if (std::get<0>(*ch_data) == 0) {
 		print_error(vformat("Error(%d): %s", errnum, String::utf8(msg)));
 	} else {
-		uint64_t offset = (uint64_t)ch_data->base;
+		uint64_t offset = (uint64_t)std::get<3>(*ch_data);
 		String mod_name = "main";
-		if (ch_data->sym_ok) {
+		if (std::get<6>(*ch_data)) {
 			IMAGEHLP_MODULE64 mod_info;
 			memset(&mod_info, 0, sizeof(IMAGEHLP_MODULE64));
 			mod_info.SizeOfStruct = sizeof(IMAGEHLP_MODULE64);
-			if (SymGetModuleInfo64(ch_data->process, ch_data->pc, &mod_info)) {
+			if (SymGetModuleInfo64(std::get<5>(*ch_data), std::get<4>(*ch_data), &mod_info)) {
 				offset = mod_info.BaseOfImage;
-				if (offset != (uint64_t)ch_data->base) {
+				if (offset != (uint64_t)std::get<3>(*ch_data)) {
 					if (mod_info.ImageName[0] != 0) {
 						mod_name = String((const char *)mod_info.ImageName).to_lower().get_file();
 					} else if (mod_info.ModuleName[0] != 0) {
@@ -16187,14 +16142,14 @@ void error_callback(void *data, const char *msg, int errnum) {
 				}
 			}
 		}
-		print_error(vformat("[%d] %x (%s+%x) - %s", ch_data->index++, ch_data->pc, mod_name, ch_data->pc - offset, String::utf8(msg)));
+		print_error(vformat("[%d] %x (%s+%x) - %s", std::get<0>(*ch_data)++, std::get<4>(*ch_data), mod_name, std::get<4>(*ch_data) - offset, String::utf8(msg)));
 	}
 }
 
 int trace_callback(void *data, uintptr_t pc) {
 	CrashHandlerData *ch_data = reinterpret_cast<CrashHandlerData *>(data);
-	ch_data->pc = (uint64_t)pc;
-	backtrace_pcinfo(ch_data->state, pc - ch_data->offset, &symbol_callback, &error_callback, data);
+	std::get<4>(*ch_data) = (uint64_t)pc;
+	backtrace_pcinfo(std::get<1>(*ch_data), pc - std::get<2>(*ch_data), &symbol_callback, &error_callback, data);
 	return 0;
 }
 
@@ -16267,23 +16222,23 @@ extern void CrashHandlerException(int signal) {
 	GetModuleInformation(GetCurrentProcess(), GetModuleHandle(nullptr), &mi, sizeof(mi));
 	int64_t image_mem_base = reinterpret_cast<int64_t>(mi.lpBaseOfDll);
 	int64_t image_file_base = get_image_base(exec_path);
-	data.offset = image_mem_base - image_file_base;
+	std::get<2>(data) = image_mem_base - image_file_base;
 
 	DWORD cbNeeded;
 	std::vector<HMODULE> module_handles(1);
 
-	data.process = GetCurrentProcess();
-	data.sym_ok = SymInitialize(data.process, nullptr, false);
+	std::get<5>(data) = GetCurrentProcess();
+	std::get<6>(data) = SymInitialize(std::get<5>(data), nullptr, false);
 
-	if (data.sym_ok) {
+	if (std::get<6>(data)) {
 		SymSetOptions(SymGetOptions() | SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_EXACT_SYMBOLS);
-		EnumProcessModules(data.process, &module_handles[0], module_handles.size() * sizeof(HMODULE), &cbNeeded);
+		EnumProcessModules(std::get<5>(data), &module_handles[0], module_handles.size() * sizeof(HMODULE), &cbNeeded);
 		module_handles.resize(cbNeeded / sizeof(HMODULE));
-		EnumProcessModules(data.process, &module_handles[0], module_handles.size() * sizeof(HMODULE), &cbNeeded);
-		data.base = (uint64_t)load_all_modules_mingw(data.process, module_handles);
+		EnumProcessModules(std::get<5>(data), &module_handles[0], module_handles.size() * sizeof(HMODULE), &cbNeeded);
+		std::get<3>(data) = (uint64_t)load_all_modules_mingw(std::get<5>(data), module_handles);
 	}
 
-	print_error(vformat("Load address: %x\n", (uint64_t)data.offset));
+	print_error(vformat("Load address: %x\n", (uint64_t)std::get<2>(data)));
 
 	if (FileAccess::exists(exec_path + ".debugsymbols")) {
 		exec_path = exec_path + ".debugsymbols";
@@ -16291,17 +16246,17 @@ extern void CrashHandlerException(int signal) {
 	exec_path = exec_path.replace_char('/', '\\');
 
 	CharString cs = exec_path.utf8(); // Note: should remain in scope during backtrace_simple call.
-	data.state = backtrace_create_state(cs.get_data(), 0, &error_callback, reinterpret_cast<void *>(&data));
-	if (data.state != nullptr) {
-		data.index = 1;
-		backtrace_simple(data.state, 1, &trace_callback, &error_callback, reinterpret_cast<void *>(&data));
+	std::get<1>(data) = backtrace_create_state(cs.get_data(), 0, &error_callback, reinterpret_cast<void *>(&data));
+	if (std::get<1>(data) != nullptr) {
+		std::get<0>(data) = 1;
+		backtrace_simple(std::get<1>(data), 1, &trace_callback, &error_callback, reinterpret_cast<void *>(&data));
 	}
 
 	print_error("-- END OF C++ BACKTRACE --");
 	print_error("================================================================");
 
-	if (data.sym_ok) {
-		SymCleanup(data.process);
+	if (std::get<6>(data)) {
+		SymCleanup(std::get<5>(data));
 	}
 
 	for (const Ref<ScriptBacktrace> &backtrace : ScriptServer::capture_script_backtraces(false)) {

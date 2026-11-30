@@ -31,7 +31,9 @@
 
 #pragma once
 
+#include <array>
 #include <cstdlib>
+#include <tuple>
 // --- Folded from core/config/engine.h ---
 #include "core/io/ip.h"
 #include "core/string/ustring.h"
@@ -443,17 +445,7 @@ public:
 		SYSTEM_DIR_RINGTONES,
 	};
 
-	struct DateTime
-	{
-		int64_t year;
-		Month month;
-		uint8_t day;
-		Weekday weekday;
-		uint8_t hour;
-		uint8_t minute;
-		uint8_t second;
-		bool dst;
-	};
+	using DateTime = std::tuple<int64_t, Month, uint8_t, Weekday, uint8_t, uint8_t, uint8_t, bool>;
 
 	using TimeZoneInfo = Pair<int, String>;
 
@@ -1888,13 +1880,7 @@ public:
 		uint64_t released_process_frame = UINT64_MAX;
 		bool exact = true;
 
-		struct DeviceState
-		{
-			bool pressed[MAX_EVENT] = {false};
-			float strength[MAX_EVENT] = {0.0};
-			float raw_strength[MAX_EVENT] = {0.0};
-			InputEventType event_type[MAX_EVENT] = {InputEventType::INVALID};
-		};
+		using DeviceState = std::tuple<std::array<bool, MAX_EVENT>, std::array<float, MAX_EVENT>, std::array<float, MAX_EVENT>, std::array<InputEventType, MAX_EVENT>>;
 
 		bool api_pressed = false;
 		float api_strength = 0.0;

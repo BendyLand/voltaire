@@ -2664,10 +2664,10 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 
 		// Update the action's per-device state.
 		ActionState::DeviceState& device_state = action_state.device_states[device_id];
-		device_state.pressed[event_index] = is_pressed;
-		device_state.strength[event_index] = dispatched_event.get_action_strength(E.key);
-		device_state.raw_strength[event_index] = dispatched_event.get_action_raw_strength(E.key);
-		device_state.event_type[event_index] = dispatched_event.type;
+		std::get<0>(device_state)[event_index] = is_pressed;
+		std::get<1>(device_state)[event_index] = dispatched_event.get_action_strength(E.key);
+		std::get<2>(device_state)[event_index] = dispatched_event.get_action_raw_strength(E.key);
+		std::get<3>(device_state)[event_index] = dispatched_event.type;
 
 		// Update the action's global state and cache.
 		if (!is_pressed) {
@@ -3369,9 +3369,9 @@ void Input::release_pressed_events()
 				for (const KeyValue<int, ActionState::DeviceState>& kv : E.value.device_states) {
 					const ActionState::DeviceState& device_state = kv.value;
 					for (int i = 0; i < max_event; i++) {
-						if (device_state.event_type[i] != InputEventType::JOY_MOTION &&
-							device_state.event_type[i] != InputEventType::JOY_BUTTON &&
-							device_state.strength[i] > 0.0f) {
+						if (std::get<3>(device_state)[i] != InputEventType::JOY_MOTION &&
+							std::get<3>(device_state)[i] != InputEventType::JOY_BUTTON &&
+							std::get<1>(device_state)[i] > 0.0f) {
 							is_only_joypad_pressed = false;
 							action_release(E.key);
 							break;
@@ -3636,11 +3636,11 @@ void Input::_update_action_cache(const String& p_action_name, ActionState& r_act
 	for (const KeyValue<int, ActionState::DeviceState>& kv : r_action_state.device_states) {
 		const ActionState::DeviceState& device_state = kv.value;
 		for (int i = 0; i < max_event; i++) {
-			r_action_state.cache_pressed = r_action_state.cache_pressed || device_state.pressed[i];
+			r_action_state.cache_pressed = r_action_state.cache_pressed || std::get<0>(device_state)[i];
 			r_action_state.cache_strength =
-				MAX(r_action_state.cache_strength, device_state.strength[i]);
+				MAX(r_action_state.cache_strength, std::get<1>(device_state)[i]);
 			r_action_state.cache_raw_strength =
-				MAX(r_action_state.cache_raw_strength, device_state.raw_strength[i]);
+				MAX(r_action_state.cache_raw_strength, std::get<2>(device_state)[i]);
 		}
 	}
 
@@ -8071,32 +8071,26 @@ thread_local Thread::ID Thread::caller_id = Thread::id_counter.increment();
 
 #endif
 
-Thread::PlatformFunctions Thread::platform_functions;
-
-void Thread::_set_platform_functions(const PlatformFunctions& p_functions)
+void Thread::_set_platform_functions(
+	Error (*p_set_name)(const String&), void (*p_init)(), void (*p_term)())
 {
-	platform_functions = p_functions;
+	platform_set_name = p_set_name;
+	platform_init = p_init;
+	platform_term = p_term;
 }
 
 #ifdef THREADS_ENABLED
 void Thread::callback(
 	ID p_caller_id, const Settings& p_settings, Callback p_callback, void* p_userdata)
 {
+	(void)p_settings;
 	Thread::caller_id = p_caller_id;
-	if (platform_functions.set_priority) {
-		platform_functions.set_priority(p_settings);
+	if (platform_init) {
+		platform_init();
 	}
-	if (platform_functions.init) {
-		platform_functions.init();
-	}
-	if (platform_functions.wrapper) {
-		platform_functions.wrapper(p_callback, p_userdata);
-	}
-	else {
-		p_callback(p_userdata);
-	}
-	if (platform_functions.term) {
-		platform_functions.term();
+	p_callback(p_userdata);
+	if (platform_term) {
+		platform_term();
 	}
 }
 
@@ -8142,8 +8136,8 @@ void Thread::release_main_thread()
 
 Error Thread::set_name(const String& p_name)
 {
-	if (platform_functions.set_name) {
-		return platform_functions.set_name(p_name);
+	if (platform_set_name) {
+		return platform_set_name(p_name);
 	}
 
 	return ERR_UNAVAILABLE;
@@ -8419,20 +8413,20 @@ String Time::get_datetime_string_from_system(bool p_utc, bool p_use_space)
 	const String format_string =
 		p_use_space ? "%04d-%02d-%02d %02d:%02d:%02d" : "%04d-%02d-%02dT%02d:%02d:%02d";
 	return vformat(
-		format_string, dt.year, (uint8_t)dt.month, dt.day, dt.hour, dt.minute, dt.second);
+		format_string, std::get<0>(dt), (uint8_t)std::get<1>(dt), std::get<2>(dt), std::get<4>(dt), std::get<5>(dt), std::get<6>(dt));
 }
 
 String Time::get_date_string_from_system(bool p_utc)
 {
 	OS::DateTime dt = OS::get_datetime(p_utc);
 	// Android is picky about the types passed to make Variant, so we need a cast.
-	return vformat("%04d-%02d-%02d", dt.year, (uint8_t)dt.month, dt.day);
+	return vformat("%04d-%02d-%02d", std::get<0>(dt), (uint8_t)std::get<1>(dt), std::get<2>(dt));
 }
 
 String Time::get_time_string_from_system(bool p_utc)
 {
 	OS::DateTime dt = OS::get_datetime(p_utc);
-	return vformat("%02d:%02d:%02d", dt.hour, dt.minute, dt.second);
+	return vformat("%02d:%02d:%02d", std::get<4>(dt), std::get<5>(dt), std::get<6>(dt));
 }
 
 double Time::get_unix_time_from_system() { return OS::get_unix_time(); }
@@ -26856,20 +26850,20 @@ Error FileAccessPatched::_apply_patch() const
 
 	for (int i = 0; i < delta_patches.size(); ++i) {
 		const PackedData::PackedFile& delta_patch = delta_patches[i];
-		ERR_FAIL_COND_V(delta_patch.bundle, FAILED);
+		ERR_FAIL_COND_V(std::get<6>(delta_patch), FAILED);
 
 		Error err = OK;
 
 		uint64_t total_usec_start = OS::get_ticks_usec();
 		uint64_t io_usec_start = OS::get_ticks_usec();
 
-		Ref<FileAccess> patch_file = FileAccess::open(delta_patch.pack, FileAccess::READ, &err);
+		Ref<FileAccess> patch_file = FileAccess::open(std::get<0>(delta_patch), FileAccess::READ, &err);
 		ERR_FAIL_COND_V(err != OK, err);
 
-		patch_file->seek(delta_patch.offset);
+		patch_file->seek(std::get<1>(delta_patch));
 		ERR_FAIL_COND_V(patch_file->get_error() != OK, patch_file->get_error());
 
-		Vector<uint8_t> patch_data = patch_file->get_buffer(delta_patch.size);
+		Vector<uint8_t> patch_data = patch_file->get_buffer(std::get<2>(delta_patch));
 		ERR_FAIL_COND_V(patch_data.is_empty(), ERR_FILE_CANT_READ);
 
 		uint64_t io_usec_end = OS::get_ticks_usec();
@@ -26889,7 +26883,7 @@ Error FileAccessPatched::_apply_patch() const
 
 		print_verbose(vformat(
 			U"Applied delta patch to \"%s\" from \"%s\" in %d μs (%d μs I/O, %d μs decoding).",
-			path, delta_patch.pack.get_file(), total_usec_end - total_usec_start,
+			path, std::get<0>(delta_patch).get_file(), total_usec_end - total_usec_start,
 			io_usec_end - io_usec_start, decode_usec_end - decode_usec_start));
 	}
 
@@ -27806,17 +27800,17 @@ void PackedData::add_path(const String& p_pkg_path, const String& p_path, uint64
 	bool exists = data->files.has(pmd5);
 
 	PackedFile pf;
-	pf.encrypted = p_encrypted;
-	pf.bundle = p_bundle;
-	pf.delta = p_delta;
-	pf.pack = p_pkg_path;
-	pf.salt = p_salt;
-	pf.offset = p_ofs;
-	pf.size = p_size;
+	std::get<5>(pf) = p_encrypted;
+	std::get<6>(pf) = p_bundle;
+	std::get<7>(pf) = p_delta;
+	std::get<0>(pf) = p_pkg_path;
+	std::get<8>(pf) = p_salt;
+	std::get<1>(pf) = p_ofs;
+	std::get<2>(pf) = p_size;
 	for (int i = 0; i < 16; i++) {
-		pf.md5[i] = p_md5[i];
+		std::get<3>(pf)[i] = p_md5[i];
 	}
-	pf.src = p_src;
+	std::get<4>(pf) = p_src;
 
 	if (p_delta) {
 		data->delta_patches[pmd5].push_back(pf);
@@ -27902,7 +27896,7 @@ uint8_t* PackedData::get_file_hash(const String& p_path)
 		return nullptr;
 	}
 
-	return E->value.md5;
+	return std::get<3>(E->value).data();
 }
 
 Vector<PackedData::PackedFile> PackedData::get_delta_patches(const String& p_path)
@@ -28237,7 +28231,7 @@ void FileAccessPack::seek(uint64_t p_position)
 {
 	ERR_FAIL_COND_MSG(f.is_null(), "File must be opened before use.");
 
-	if (p_position > pf.size) {
+	if (p_position > std::get<2>(pf)) {
 		eof = true;
 	}
 	else {
@@ -28248,11 +28242,11 @@ void FileAccessPack::seek(uint64_t p_position)
 	pos = p_position;
 }
 
-void FileAccessPack::seek_end(int64_t p_position) { seek(pf.size + p_position); }
+void FileAccessPack::seek_end(int64_t p_position) { seek(std::get<2>(pf) + p_position); }
 
 uint64_t FileAccessPack::get_position() const { return pos; }
 
-uint64_t FileAccessPack::get_length() const { return pf.size; }
+uint64_t FileAccessPack::get_length() const { return std::get<2>(pf); }
 
 bool FileAccessPack::eof_reached() const { return eof; }
 
@@ -28266,9 +28260,9 @@ uint64_t FileAccessPack::get_buffer(uint8_t* p_dst, uint64_t p_length) const
 	}
 
 	int64_t to_read = p_length;
-	if (to_read + pos > pf.size) {
+	if (to_read + pos > std::get<2>(pf)) {
 		eof = true;
-		to_read = (int64_t)pf.size - (int64_t)pos;
+		to_read = (int64_t)std::get<2>(pf) - (int64_t)pos;
 	}
 
 	pos += to_read;
@@ -28310,20 +28304,20 @@ FileAccessPack::FileAccessPack(const String& p_path, const PackedData::PackedFil
 {
 	path = p_path;
 	pf = p_file;
-	if (pf.bundle) {
+	if (std::get<6>(pf)) {
 		String simplified_path = p_path.simplify_path();
 		String path_to_load = simplified_path;
 #ifdef TOOLS_ENABLED
-		if (!pf.salt.is_empty()) {
+		if (!std::get<8>(pf).is_empty()) {
 			path_to_load =
-				pf.pack.get_base_dir().path_join((simplified_path + pf.salt).sha256_text());
+				std::get<0>(pf).get_base_dir().path_join((simplified_path + std::get<8>(pf)).sha256_text());
 		}
 		else {
-			path_to_load = pf.pack.get_base_dir().path_join(simplified_path.replace("res://", ""));
+			path_to_load = std::get<0>(pf).get_base_dir().path_join(simplified_path.replace("res://", ""));
 		}
 #else
-		if (!pf.salt.is_empty()) {
-			path_to_load = "res://" + (simplified_path + pf.salt).sha256_text();
+		if (!std::get<8>(pf).is_empty()) {
+			path_to_load = "res://" + (simplified_path + std::get<8>(pf)).sha256_text();
 		}
 #endif
 		Error err = OK;
@@ -28331,25 +28325,25 @@ FileAccessPack::FileAccessPack(const String& p_path, const PackedData::PackedFil
 		ERR_FAIL_COND_MSG(err != OK,
 			vformat(
 				R"(Can't open pack-referenced file "%s" from sparse pack "%s" due to error "%s".)",
-				simplified_path, pf.pack, error_names[err]));
+				simplified_path, std::get<0>(pf), error_names[err]));
 		off = 0; // For the sparse pack offset is always zero.
 	}
 	else {
 		Error err = OK;
-		f = FileAccess::open(pf.pack, FileAccess::READ, &err);
+		f = FileAccess::open(std::get<0>(pf), FileAccess::READ, &err);
 		ERR_FAIL_COND_MSG(err != OK,
 			vformat(R"(Can't open pack-referenced file "%s" from pack "%s" due to error "%s".)",
-				p_path, pf.pack, error_names[err]));
-		f->seek(pf.offset);
-		off = pf.offset;
+				p_path, std::get<0>(pf), error_names[err]));
+		f->seek(std::get<1>(pf));
+		off = std::get<1>(pf);
 	}
 
-	if (pf.encrypted) {
+	if (std::get<5>(pf)) {
 		Ref<FileAccessEncrypted> fae;
 		fae.instantiate();
 		ERR_FAIL_COND_MSG(fae.is_null(),
 			vformat(R"(Can't open encrypted pack-referenced file "%s" from pack "%s".)", p_path,
-				pf.pack));
+				std::get<0>(pf)));
 
 		Vector<uint8_t> key;
 		key.resize(32);
@@ -28358,7 +28352,7 @@ FileAccessPack::FileAccessPack(const String& p_path, const PackedData::PackedFil
 		ERR_FAIL_COND_MSG(err != OK,
 			vformat(
 				R"(Can't open encrypted pack-referenced file "%s" from pack "%s" due to error "%s".)",
-				p_path, pf.pack, error_names[err]));
+				p_path, std::get<0>(pf), error_names[err]));
 		f = fae;
 		off = 0;
 	}
@@ -34894,12 +34888,12 @@ String Resource::generate_scene_unique_id()
 	if (unique_id_gen.get_seed() == 0) {
 		OS::DateTime dt = OS::get_datetime();
 		uint32_t hash = hash_murmur3_one_32(OS::get_ticks_usec());
-		hash = hash_murmur3_one_32(dt.year, hash);
-		hash = hash_murmur3_one_32(dt.month, hash);
-		hash = hash_murmur3_one_32(dt.day, hash);
-		hash = hash_murmur3_one_32(dt.hour, hash);
-		hash = hash_murmur3_one_32(dt.minute, hash);
-		hash = hash_murmur3_one_32(dt.second, hash);
+		hash = hash_murmur3_one_32(std::get<0>(dt), hash);
+		hash = hash_murmur3_one_32(std::get<1>(dt), hash);
+		hash = hash_murmur3_one_32(std::get<2>(dt), hash);
+		hash = hash_murmur3_one_32(std::get<4>(dt), hash);
+		hash = hash_murmur3_one_32(std::get<5>(dt), hash);
+		hash = hash_murmur3_one_32(std::get<6>(dt), hash);
 		hash = hash_murmur3_one_32(Math::rand(), hash);
 		unique_id_gen.seed(hash);
 	}
@@ -59566,41 +59560,15 @@ struct UIContext
 	RID begin_draw() const;
 };
 
-struct UIButton
-{
-	String label;
-	Rect2 rect;
-	void (*on_click)() = nullptr;
-	bool (*is_enabled)() = nullptr;
-	bool hovered = false;
-	bool pressed = false;
-	bool primary = false;
-	bool active_tab = false;
-};
+using UIButton = std::tuple<String, Rect2, void (*)(), bool (*)(), bool, bool, bool, bool>;
+using UIButtonGroup = LocalVector<UIButton>;
 
-struct UIButtonGroup
-{
-	LocalVector<UIButton> items;
-
-	uint32_t size() const { return items.size(); }
-
-	bool is_empty() const { return items.is_empty(); }
-
-	void clear() { items.clear(); }
-
-	void clear_rects();
-
-	UIButton& operator[](uint32_t p_idx) { return items[p_idx]; }
-
-	const UIButton& operator[](uint32_t p_idx) const { return items[p_idx]; }
-
-	void add(const String& p_label, void (*p_on_click)(), bool (*p_is_enabled)() = nullptr,
-		bool p_primary = false, bool p_active_tab = false);
-
-	bool update_hover(Point2 p_mouse);
-	bool press(Point2 p_mouse);
-	void (*release(Point2 p_mouse))();
-};
+void ui_buttons_clear_rects(UIButtonGroup& r_group);
+void ui_buttons_add(UIButtonGroup& r_group, const String& p_label, void (*p_on_click)(),
+	bool (*p_is_enabled)() = nullptr, bool p_primary = false, bool p_active_tab = false);
+bool ui_buttons_update_hover(UIButtonGroup& r_group, Point2 p_mouse);
+bool ui_buttons_press(UIButtonGroup& r_group, Point2 p_mouse);
+void (*ui_buttons_release(UIButtonGroup& r_group, Point2 p_mouse))();
 
 struct UITextField
 {
@@ -59649,39 +59617,16 @@ struct UITextField
 		const Color& p_accent, const Color& p_border, float p_right_reserve = 0.0f) const;
 };
 
-struct UIScrollView
-{
-	Rect2 bounds;
-	float offset = 0.0f;
-	float max_scroll = 0.0f;
+using UIScrollView = std::tuple<Rect2, float, float>;
+void ui_scroll_update_metrics(UIScrollView& r_scroll, float p_content_h, float p_view_h);
+bool ui_scroll_handle_wheel(UIScrollView& r_scroll, MouseButton p_btn, float p_step);
+void ui_scroll_draw(const UIScrollView& p_scroll, RID p_ci, float p_track_x, float p_top_y,
+	float p_view_h, float p_content_h, const Color& p_accent = Color(0.0f, 0.75f, 0.95f, 1.0f));
 
-	void update_metrics(float p_content_h, float p_view_h);
-	bool handle_wheel(MouseButton p_btn, float p_step);
-	void draw_scrollbar(RID p_ci, float p_track_x, float p_top_y, float p_view_h, float p_content_h,
-		const Color& p_accent = Color(0.0f, 0.75f, 0.95f, 1.0f)) const;
-};
-
-struct UISplitLayout
-{
-	// Two-column main/sidebar split
-	Rect2 primary_rect;
-	Rect2 secondary_rect;
-	bool show_secondary = false;
-
-	// Three-column + optional bottom output workspace split
-	Rect2 left_rect;
-	Rect2 center_rect;
-	Rect2 right_rect;
-	Rect2 bottom_rect;
-	bool show_left = false;
-	bool show_right = false;
-	bool show_bottom = false;
-
-	void compute_sidebar_split(const Rect2& p_area, float p_min_width_for_sidebar,
-		float p_max_sidebar_w, float p_sidebar_ratio, float p_gap);
-
-	void compute_editor_workspace(const Rect2& p_area, float p_gap);
-};
+using UISplitLayout = std::tuple<Rect2, Rect2, bool, Rect2, Rect2, Rect2, Rect2, bool, bool, bool>;
+void ui_split_compute_sidebar(UISplitLayout& r_layout, const Rect2& p_area,
+	float p_min_width_for_sidebar, float p_max_sidebar_w, float p_sidebar_ratio, float p_gap);
+void ui_split_compute_workspace(UISplitLayout& r_layout, const Rect2& p_area, float p_gap);
 
 namespace UIDraw
 {
@@ -59730,18 +59675,12 @@ namespace EditorUI
 		FOCUS_PS_MAIN_SCENE,
 	};
 
-	struct SceneEntity
+	using SceneEntity = std::tuple<String, String, Vector2, Size2, Color, Vector2, Vector2, Rect2, bool>;
+	inline SceneEntity make_scene_entity()
 	{
-		String name;
-		String type = "Node2D";
-		Vector2 position;
-		Size2 size = Size2(96.0f, 64.0f);
-		Color color = Color(0.0f, 0.75f, 0.95f, 1.0f);
-		Vector2 runtime_pos;
-		Vector2 runtime_vel = Vector2(140.0f, 95.0f);
-		Rect2 tree_row_rect;
-		bool tree_hovered = false;
-	};
+		return SceneEntity(String(), "Node2D", Vector2(), Size2(96.0f, 64.0f),
+			Color(0.0f, 0.75f, 0.95f, 1.0f), Vector2(), Vector2(140.0f, 95.0f), Rect2(), false);
+	}
 
 	using FileEntry = Pair<Pair<String, String>, Pair<bool, Pair<Rect2, bool>>>;
 
@@ -59927,15 +59866,7 @@ namespace ProjectManager
 		FIELD_MODAL_SECONDARY,
 	};
 
-	struct ProjectEntry
-	{
-		String name;
-		String path;
-		bool favorite = false;
-		bool missing = false;
-		Rect2 card_rect;
-		bool hovered = false;
-	};
+	using ProjectEntry = std::tuple<String, String, bool, bool, Rect2, bool>;
 
 	struct Data
 	{
@@ -65486,15 +65417,15 @@ void EditorUI::load_scene()
 				}
 				Vector<String> parts = line.split("|");
 				if (parts.size() >= 9) {
-					SceneEntity ent;
-					ent.name = parts[0];
-					ent.type = parts[1];
-					ent.position = Vector2(parts[2].to_float(), parts[3].to_float());
-					ent.size =
+					SceneEntity ent = make_scene_entity();
+					std::get<0>(ent) = parts[0];
+					std::get<1>(ent) = parts[1];
+					std::get<2>(ent) = Vector2(parts[2].to_float(), parts[3].to_float());
+					std::get<3>(ent) =
 						Size2(MAX(16.0f, parts[4].to_float()), MAX(16.0f, parts[5].to_float()));
-					ent.color =
+					std::get<4>(ent) =
 						Color(parts[6].to_float(), parts[7].to_float(), parts[8].to_float(), 1.0f);
-					ent.runtime_vel = Vector2(130.0f + 25.0f * (data->entities.size() % 3),
+					std::get<6>(ent) = Vector2(130.0f + 25.0f * (data->entities.size() % 3),
 						95.0f + 20.0f * (data->entities.size() % 2));
 					data->entities.push_back(ent);
 				}
@@ -65503,30 +65434,30 @@ void EditorUI::load_scene()
 	}
 
 	if (data->entities.is_empty()) {
-		SceneEntity root;
-		root.name = "MainScene";
-		root.type = "Node2D";
-		root.position = Vector2(0.0f, 0.0f);
-		root.size = Size2(48.0f, 48.0f);
-		root.color = Color(0.55f, 0.65f, 0.78f, 1.0f);
+		SceneEntity root = make_scene_entity();
+		std::get<0>(root) = "MainScene";
+		std::get<1>(root) = "Node2D";
+		std::get<2>(root) = Vector2(0.0f, 0.0f);
+		std::get<3>(root) = Size2(48.0f, 48.0f);
+		std::get<4>(root) = Color(0.55f, 0.65f, 0.78f, 1.0f);
 		data->entities.push_back(root);
 
-		SceneEntity player;
-		player.name = "Player";
-		player.type = "Sprite2D";
-		player.position = Vector2(220.0f, 180.0f);
-		player.size = Size2(96.0f, 96.0f);
-		player.color = Color(0.0f, 0.75f, 0.95f, 1.0f);
-		player.runtime_vel = Vector2(170.0f, 125.0f);
+		SceneEntity player = make_scene_entity();
+		std::get<0>(player) = "Player";
+		std::get<1>(player) = "Sprite2D";
+		std::get<2>(player) = Vector2(220.0f, 180.0f);
+		std::get<3>(player) = Size2(96.0f, 96.0f);
+		std::get<4>(player) = Color(0.0f, 0.75f, 0.95f, 1.0f);
+		std::get<6>(player) = Vector2(170.0f, 125.0f);
 		data->entities.push_back(player);
 
-		SceneEntity platform;
-		platform.name = "GroundPlatform";
-		platform.type = "StaticBody2D";
-		platform.position = Vector2(160.0f, 380.0f);
-		platform.size = Size2(360.0f, 44.0f);
-		platform.color = Color(0.22f, 0.78f, 0.55f, 1.0f);
-		platform.runtime_vel = Vector2(-95.0f, 65.0f);
+		SceneEntity platform = make_scene_entity();
+		std::get<0>(platform) = "GroundPlatform";
+		std::get<1>(platform) = "StaticBody2D";
+		std::get<2>(platform) = Vector2(160.0f, 380.0f);
+		std::get<3>(platform) = Size2(360.0f, 44.0f);
+		std::get<4>(platform) = Color(0.22f, 0.78f, 0.55f, 1.0f);
+		std::get<6>(platform) = Vector2(-95.0f, 65.0f);
 		data->entities.push_back(platform);
 	}
 
@@ -65549,9 +65480,9 @@ void EditorUI::save_scene()
 	fa->store_line("# Voltaire Scene v1");
 	for (uint32_t i = 0; i < data->entities.size(); i++) {
 		const SceneEntity& e = data->entities[i];
-		fa->store_line(vformat("%s|%s|%.1f|%.1f|%.1f|%.1f|%.3f|%.3f|%.3f", e.name.replace("|", "_"),
-			e.type.replace("|", "_"), e.position.x, e.position.y, e.size.x, e.size.y, e.color.r,
-			e.color.g, e.color.b));
+		fa->store_line(vformat("%s|%s|%.1f|%.1f|%.1f|%.1f|%.3f|%.3f|%.3f", std::get<0>(e).replace("|", "_"),
+			std::get<1>(e).replace("|", "_"), std::get<2>(e).x, std::get<2>(e).y, std::get<3>(e).x, std::get<3>(e).y, std::get<4>(e).r,
+			std::get<4>(e).g, std::get<4>(e).b));
 	}
 	fa->close();
 	data->scene_dirty = false;
@@ -65629,59 +65560,59 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 
 	// Top toolbar buttons: [0]=< Project List, [1]=2D, [2]=3D, [3]=Script,
 	// [4]=Project, [5]=+ Add Node, [6]=Save, [7]=Play
-	data->top_buttons.add("< Project List", &EditorUI::_back_to_project_list);
-	data->top_buttons.add("2D", &EditorUI::_switch_view_2d, nullptr, false, true);
-	data->top_buttons.add("3D", &EditorUI::_switch_view_3d);
-	data->top_buttons.add("Script", &EditorUI::_switch_view_script);
-	data->top_buttons.add("Project", &EditorUI::_open_project_settings);
-	data->top_buttons.add("+ Add Node", &EditorUI::_add_node);
-	data->top_buttons.add("Save", &EditorUI::_save_all);
-	data->top_buttons.add("Play", &EditorUI::_toggle_play, nullptr, true);
+	ui_buttons_add(data->top_buttons, "< Project List", &EditorUI::_back_to_project_list);
+	ui_buttons_add(data->top_buttons, "2D", &EditorUI::_switch_view_2d, nullptr, false, true);
+	ui_buttons_add(data->top_buttons, "3D", &EditorUI::_switch_view_3d);
+	ui_buttons_add(data->top_buttons, "Script", &EditorUI::_switch_view_script);
+	ui_buttons_add(data->top_buttons, "Project", &EditorUI::_open_project_settings);
+	ui_buttons_add(data->top_buttons, "+ Add Node", &EditorUI::_add_node);
+	ui_buttons_add(data->top_buttons, "Save", &EditorUI::_save_all);
+	ui_buttons_add(data->top_buttons, "Play", &EditorUI::_toggle_play, nullptr, true);
 
 	// Dock & viewport utility buttons: [0]=+ Node, [1]=+ Script, [2]=Refresh, [3]=Reset View,
 	// [4]=Clear Output
-	data->dock_buttons.add("+ Node", &EditorUI::_add_node);
-	data->dock_buttons.add("+ Script", &EditorUI::_new_script_file);
-	data->dock_buttons.add("Refresh", &EditorUI::_refresh_files);
-	data->dock_buttons.add("Reset View", &EditorUI::_reset_camera_view);
-	data->dock_buttons.add("Clear", &EditorUI::_clear_output);
+	ui_buttons_add(data->dock_buttons, "+ Node", &EditorUI::_add_node);
+	ui_buttons_add(data->dock_buttons, "+ Script", &EditorUI::_new_script_file);
+	ui_buttons_add(data->dock_buttons, "Refresh", &EditorUI::_refresh_files);
+	ui_buttons_add(data->dock_buttons, "Reset View", &EditorUI::_reset_camera_view);
+	ui_buttons_add(data->dock_buttons, "Clear", &EditorUI::_clear_output);
 
 	// Inspector buttons: [0..7]=pos/size nudges, [8]=Duplicate, [9]=Delete Node
-	data->inspector_buttons.add(
+	ui_buttons_add(data->inspector_buttons, 
 		"-10", &EditorUI::_nudge_pos_x_neg, &EditorUI::_can_modify_selected_node);
-	data->inspector_buttons.add(
+	ui_buttons_add(data->inspector_buttons, 
 		"+10", &EditorUI::_nudge_pos_x_pos, &EditorUI::_can_modify_selected_node);
-	data->inspector_buttons.add(
+	ui_buttons_add(data->inspector_buttons, 
 		"-10", &EditorUI::_nudge_pos_y_neg, &EditorUI::_can_modify_selected_node);
-	data->inspector_buttons.add(
+	ui_buttons_add(data->inspector_buttons, 
 		"+10", &EditorUI::_nudge_pos_y_pos, &EditorUI::_can_modify_selected_node);
-	data->inspector_buttons.add(
+	ui_buttons_add(data->inspector_buttons, 
 		"-10", &EditorUI::_nudge_size_w_neg, &EditorUI::_can_modify_selected_node);
-	data->inspector_buttons.add(
+	ui_buttons_add(data->inspector_buttons, 
 		"+10", &EditorUI::_nudge_size_w_pos, &EditorUI::_can_modify_selected_node);
-	data->inspector_buttons.add(
+	ui_buttons_add(data->inspector_buttons, 
 		"-10", &EditorUI::_nudge_size_h_neg, &EditorUI::_can_modify_selected_node);
-	data->inspector_buttons.add(
+	ui_buttons_add(data->inspector_buttons, 
 		"+10", &EditorUI::_nudge_size_h_pos, &EditorUI::_can_modify_selected_node);
-	data->inspector_buttons.add(
+	ui_buttons_add(data->inspector_buttons, 
 		"Duplicate", &EditorUI::_duplicate_selected_node, &EditorUI::_can_delete_selected_node);
-	data->inspector_buttons.add(
+	ui_buttons_add(data->inspector_buttons, 
 		"Delete Node", &EditorUI::_delete_selected_node, &EditorUI::_can_delete_selected_node);
 		// Project Settings modal buttons:
 	// [0..1]=Width -/+, [2..3]=Height -/+, [4..5]=Physics Ticks -/+,
 	// [6]=VSync, [7]=Resizable, [8]=Borderless, [9]=Use 3D, [10]=Cancel, [11]=Save & Close
-	data->ps_buttons.add("-80", &EditorUI::_ps_width_dec);
-	data->ps_buttons.add("+80", &EditorUI::_ps_width_inc);
-	data->ps_buttons.add("-45", &EditorUI::_ps_height_dec);
-	data->ps_buttons.add("+45", &EditorUI::_ps_height_inc);
-	data->ps_buttons.add("-10", &EditorUI::_ps_ticks_dec);
-	data->ps_buttons.add("+10", &EditorUI::_ps_ticks_inc);
-	data->ps_buttons.add("VSync: ON", &EditorUI::_ps_toggle_vsync);
-	data->ps_buttons.add("Resizable: ON", &EditorUI::_ps_toggle_resizable);
-	data->ps_buttons.add("Borderless: OFF", &EditorUI::_ps_toggle_borderless);
-	data->ps_buttons.add("3D Mode: OFF", &EditorUI::_ps_toggle_use_3d);
-	data->ps_buttons.add("Cancel", &EditorUI::_close_project_settings);
-	data->ps_buttons.add("Save & Close", &EditorUI::_save_project_settings, nullptr, true);
+	ui_buttons_add(data->ps_buttons, "-80", &EditorUI::_ps_width_dec);
+	ui_buttons_add(data->ps_buttons, "+80", &EditorUI::_ps_width_inc);
+	ui_buttons_add(data->ps_buttons, "-45", &EditorUI::_ps_height_dec);
+	ui_buttons_add(data->ps_buttons, "+45", &EditorUI::_ps_height_inc);
+	ui_buttons_add(data->ps_buttons, "-10", &EditorUI::_ps_ticks_dec);
+	ui_buttons_add(data->ps_buttons, "+10", &EditorUI::_ps_ticks_inc);
+	ui_buttons_add(data->ps_buttons, "VSync: ON", &EditorUI::_ps_toggle_vsync);
+	ui_buttons_add(data->ps_buttons, "Resizable: ON", &EditorUI::_ps_toggle_resizable);
+	ui_buttons_add(data->ps_buttons, "Borderless: OFF", &EditorUI::_ps_toggle_borderless);
+	ui_buttons_add(data->ps_buttons, "3D Mode: OFF", &EditorUI::_ps_toggle_use_3d);
+	ui_buttons_add(data->ps_buttons, "Cancel", &EditorUI::_close_project_settings);
+	ui_buttons_add(data->ps_buttons, "Save & Close", &EditorUI::_save_project_settings, nullptr, true);
 
 	data->ps_name_field.placeholder = "Project Name";
 	data->ps_main_scene_field.placeholder = "res://main.vscn";
@@ -65708,9 +65639,9 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	data->swatches.push_back({{Color(0.68f, 0.48f, 0.96f, 1.0f), Rect2()}, false});
 
 	// Runtime preview toolbar buttons: [0]=Reset Sim, [1]=Open in Editor, [2]=Stop
-	data->runtime_buttons.add("Reset Sim", &EditorUI::_reset_simulation);
-	data->runtime_buttons.add("Open in Editor", &EditorUI::_stop_and_edit);
-	data->runtime_buttons.add("Stop", &EditorUI::_toggle_play, nullptr, true);
+	ui_buttons_add(data->runtime_buttons, "Reset Sim", &EditorUI::_reset_simulation);
+	ui_buttons_add(data->runtime_buttons, "Open in Editor", &EditorUI::_stop_and_edit);
+	ui_buttons_add(data->runtime_buttons, "Stop", &EditorUI::_toggle_play, nullptr, true);
 
 	load_scene();
 	scan_project_files();
@@ -65740,9 +65671,9 @@ void EditorUI::start_play()
 	data->playing = true;
 	data->play_time = 0.0;
 	for (uint32_t i = 0; i < data->entities.size(); i++) {
-		data->entities[i].runtime_pos = data->entities[i].position;
-		if (data->entities[i].runtime_vel.length_squared() < 1.0f) {
-			data->entities[i].runtime_vel = Vector2(140.0f, 100.0f);
+		std::get<5>(data->entities[i]) = std::get<2>(data->entities[i]);
+		if (std::get<6>(data->entities[i]).length_squared() < 1.0f) {
+			std::get<6>(data->entities[i]) = Vector2(140.0f, 100.0f);
 		}
 	}
 	if (DisplayServer::is_initialized()) {
@@ -65784,7 +65715,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 		Vector2 delta = data->ui.mouse_pos - prev_mouse;
 
 		if (data->playing) {
-			if (data->runtime_buttons.update_hover(data->ui.mouse_pos)) {
+			if (ui_buttons_update_hover(data->runtime_buttons, data->ui.mouse_pos)) {
 				data->ui.needs_redraw = true;
 			}
 			return;
@@ -65803,7 +65734,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 				}
 				return;
 			}
-			if (data->ps_buttons.update_hover(data->ui.mouse_pos)) {
+			if (ui_buttons_update_hover(data->ps_buttons, data->ui.mouse_pos)) {
 				data->ui.needs_redraw = true;
 			}
 			return;
@@ -65820,7 +65751,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			Vector2 vp_origin =
 				data->center_viewport_rect.position + Vector2(24.0f, 24.0f) + data->pan_2d;
 			SceneEntity& ent = data->entities[data->selected_entity_idx];
-			ent.position = (data->ui.mouse_pos - vp_origin - data->drag_node_offset).round();
+			std::get<2>(ent) = (data->ui.mouse_pos - vp_origin - data->drag_node_offset).round();
 			data->scene_dirty = true;
 			data->ui.needs_redraw = true;
 			return;
@@ -65840,9 +65771,9 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 		}
 
 		bool changed = false;
-		changed |= data->top_buttons.update_hover(data->ui.mouse_pos);
-		changed |= data->dock_buttons.update_hover(data->ui.mouse_pos);
-		changed |= data->inspector_buttons.update_hover(data->ui.mouse_pos);
+		changed |= ui_buttons_update_hover(data->top_buttons, data->ui.mouse_pos);
+		changed |= ui_buttons_update_hover(data->dock_buttons, data->ui.mouse_pos);
+		changed |= ui_buttons_update_hover(data->inspector_buttons, data->ui.mouse_pos);
 
 		for (uint32_t i = 0; i < data->swatches.size(); i++) {
 			bool h = data->swatches[i].first.second.has_point(data->ui.mouse_pos);
@@ -65852,9 +65783,9 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			}
 		}
 		for (uint32_t i = 0; i < data->entities.size(); i++) {
-			bool h = data->entities[i].tree_row_rect.has_point(data->ui.mouse_pos);
-			if (data->entities[i].tree_hovered != h) {
-				data->entities[i].tree_hovered = h;
+			bool h = std::get<7>(data->entities[i]).has_point(data->ui.mouse_pos);
+			if (std::get<8>(data->entities[i]) != h) {
+				std::get<8>(data->entities[i]) = h;
 				changed = true;
 			}
 		}
@@ -65881,7 +65812,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 				return;
 			}
 			if (is_pressed) {
-				if (data->ps_buttons.press(data->ui.mouse_pos)) {
+				if (ui_buttons_press(data->ps_buttons, data->ui.mouse_pos)) {
 					data->ui.needs_redraw = true;
 					return;
 				}
@@ -65907,7 +65838,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 				if (data->ps_main_scene_field.selecting) {
 					data->ps_main_scene_field.handle_mouse_button(p_event, data->ui.font, 13);
 				}
-				void (*to_call)() = data->ps_buttons.release(data->ui.mouse_pos);
+				void (*to_call)() = ui_buttons_release(data->ps_buttons, data->ui.mouse_pos);
 				data->ui.needs_redraw = true;
 				if (to_call) {
 					to_call();
@@ -65950,19 +65881,19 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 
 		if (data->playing) {
 			if (is_pressed) {
-				bool hit_btn = data->runtime_buttons.press(data->ui.mouse_pos);
+				bool hit_btn = ui_buttons_press(data->runtime_buttons, data->ui.mouse_pos);
 				// Clicking in the runtime arena gives moving entities an interactive bounce impulse
 				if (!hit_btn && data->center_viewport_rect.has_point(data->ui.mouse_pos)) {
 					for (uint32_t i = 1; i < data->entities.size(); i++) {
-						data->entities[i].runtime_vel =
-							Vector2(-data->entities[i].runtime_vel.y * 1.05f,
-								data->entities[i].runtime_vel.x * 1.05f);
+						std::get<6>(data->entities[i]) =
+							Vector2(-std::get<6>(data->entities[i]).y * 1.05f,
+								std::get<6>(data->entities[i]).x * 1.05f);
 					}
 				}
 				data->ui.needs_redraw = true;
 			}
 			else {
-				void (*to_call)() = data->runtime_buttons.release(data->ui.mouse_pos);
+				void (*to_call)() = ui_buttons_release(data->runtime_buttons, data->ui.mouse_pos);
 				data->ui.needs_redraw = true;
 				if (to_call) {
 					to_call();
@@ -65974,9 +65905,9 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 		// Editor Mode Left Click
 		if (is_pressed) {
 			bool hit_btn = false;
-			hit_btn |= data->top_buttons.press(data->ui.mouse_pos);
-			hit_btn |= data->dock_buttons.press(data->ui.mouse_pos);
-			hit_btn |= data->inspector_buttons.press(data->ui.mouse_pos);
+			hit_btn |= ui_buttons_press(data->top_buttons, data->ui.mouse_pos);
+			hit_btn |= ui_buttons_press(data->dock_buttons, data->ui.mouse_pos);
+			hit_btn |= ui_buttons_press(data->inspector_buttons, data->ui.mouse_pos);
 			if (hit_btn) {
 				data->ui.needs_redraw = true;
 				return;
@@ -65985,7 +65916,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			// Inspector node name box focus
 			if (data->inspector_name_field.has_point(data->ui.mouse_pos) &&
 				_can_modify_selected_node()) {
-				const String& nm = data->entities[data->selected_entity_idx].name;
+				const String& nm = std::get<0>(data->entities[data->selected_entity_idx]);
 				if (data->focus_field != FOCUS_NODE_NAME || data->inspector_name_field.text != nm) {
 					data->inspector_name_field.set_text(nm);
 				}
@@ -65999,7 +65930,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			if (_can_modify_selected_node()) {
 				for (uint32_t i = 0; i < data->swatches.size(); i++) {
 					if (data->swatches[i].first.second.has_point(data->ui.mouse_pos)) {
-						data->entities[data->selected_entity_idx].color = data->swatches[i].first.first;
+						std::get<4>(data->entities[data->selected_entity_idx]) = data->swatches[i].first.first;
 						data->scene_dirty = true;
 						data->ui.needs_redraw = true;
 						return;
@@ -66009,7 +65940,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 
 			// Scene Tree rows
 			for (uint32_t i = 0; i < data->entities.size(); i++) {
-				if (data->entities[i].tree_row_rect.has_point(data->ui.mouse_pos)) {
+				if (std::get<7>(data->entities[i]).has_point(data->ui.mouse_pos)) {
 					data->selected_entity_idx = (int)i;
 					data->focus_field = FOCUS_NONE;
 					data->ui.needs_redraw = true;
@@ -66056,7 +65987,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 					// Hit-test entities front-to-back (reverse order)
 					for (int i = (int)data->entities.size() - 1; i >= 1; i--) {
 						Rect2 world_r(
-							vp_origin + data->entities[i].position, data->entities[i].size);
+							vp_origin + std::get<2>(data->entities[i]), std::get<3>(data->entities[i]));
 						if (world_r.has_point(data->ui.mouse_pos)) {
 							data->selected_entity_idx = i;
 							data->dragging_node_2d = true;
@@ -66088,9 +66019,9 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			data->dragging_node_2d = false;
 			data->panning_viewport = false;
 
-			void (*c0)() = data->top_buttons.release(data->ui.mouse_pos);
-			void (*c1)() = data->dock_buttons.release(data->ui.mouse_pos);
-			void (*c2)() = data->inspector_buttons.release(data->ui.mouse_pos);
+			void (*c0)() = ui_buttons_release(data->top_buttons, data->ui.mouse_pos);
+			void (*c1)() = ui_buttons_release(data->dock_buttons, data->ui.mouse_pos);
+			void (*c2)() = ui_buttons_release(data->inspector_buttons, data->ui.mouse_pos);
 			void (*to_call)() = c2 ? c2 : (c1 ? c1 : c0);
 
 			data->ui.needs_redraw = true;
@@ -66147,7 +66078,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 
 		// Inspector Node Name editing via composed UITextField
 		if (data->focus_field == FOCUS_NODE_NAME && _can_modify_selected_node()) {
-			String& nm = data->entities[data->selected_entity_idx].name;
+			String& nm = std::get<0>(data->entities[data->selected_entity_idx]);
 			if (code == Key::ENTER || code == Key::KP_ENTER) {
 				if (nm.strip_edges().is_empty()) {
 					nm = "Node";
@@ -66223,22 +66154,22 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			float step = p_event.is_shift_pressed() ? 10.0f : 2.0f;
 			SceneEntity& ent = data->entities[data->selected_entity_idx];
 			if (code == Key::LEFT) {
-				ent.position.x -= step;
+				std::get<2>(ent).x -= step;
 				data->scene_dirty = true;
 				data->ui.needs_redraw = true;
 			}
 			else if (code == Key::RIGHT) {
-				ent.position.x += step;
+				std::get<2>(ent).x += step;
 				data->scene_dirty = true;
 				data->ui.needs_redraw = true;
 			}
 			else if (code == Key::UP) {
-				ent.position.y -= step;
+				std::get<2>(ent).y -= step;
 				data->scene_dirty = true;
 				data->ui.needs_redraw = true;
 			}
 			else if (code == Key::DOWN) {
-				ent.position.y += step;
+				std::get<2>(ent).y += step;
 				data->scene_dirty = true;
 				data->ui.needs_redraw = true;
 			}
@@ -66270,7 +66201,7 @@ void EditorUI::poll(double p_delta)
 		ProjectManager::initialize(RID(), win_size);
 		if (ProjectManager::data && !last_proj.is_empty()) {
 			for (uint32_t i = 0; i < ProjectManager::data->projects.size(); i++) {
-				if (ProjectManager::data->projects[i].path == last_proj) {
+				if (std::get<1>(ProjectManager::data->projects[i]) == last_proj) {
 					ProjectManager::data->selected_project_idx = (int)i;
 					ProjectManager::rebuild_filtered_list();
 					ProjectManager::data->ui.needs_redraw = true;
@@ -66298,22 +66229,22 @@ void EditorUI::poll(double p_delta)
 		const float arena_h = MAX(120.0f, data->center_viewport_rect.size.y - 32.0f);
 		for (uint32_t i = 1; i < data->entities.size(); i++) {
 			SceneEntity& e = data->entities[i];
-			e.runtime_pos += e.runtime_vel * (float)dt;
-			if (e.runtime_pos.x < 0.0f) {
-				e.runtime_pos.x = 0.0f;
-				e.runtime_vel.x = Math::abs(e.runtime_vel.x);
+			std::get<5>(e) += std::get<6>(e) * (float)dt;
+			if (std::get<5>(e).x < 0.0f) {
+				std::get<5>(e).x = 0.0f;
+				std::get<6>(e).x = Math::abs(std::get<6>(e).x);
 			}
-			else if (e.runtime_pos.x + e.size.x > arena_w) {
-				e.runtime_pos.x = MAX(0.0f, arena_w - e.size.x);
-				e.runtime_vel.x = -Math::abs(e.runtime_vel.x);
+			else if (std::get<5>(e).x + std::get<3>(e).x > arena_w) {
+				std::get<5>(e).x = MAX(0.0f, arena_w - std::get<3>(e).x);
+				std::get<6>(e).x = -Math::abs(std::get<6>(e).x);
 			}
-			if (e.runtime_pos.y < 0.0f) {
-				e.runtime_pos.y = 0.0f;
-				e.runtime_vel.y = Math::abs(e.runtime_vel.y);
+			if (std::get<5>(e).y < 0.0f) {
+				std::get<5>(e).y = 0.0f;
+				std::get<6>(e).y = Math::abs(std::get<6>(e).y);
 			}
-			else if (e.runtime_pos.y + e.size.y > arena_h) {
-				e.runtime_pos.y = MAX(0.0f, arena_h - e.size.y);
-				e.runtime_vel.y = -Math::abs(e.runtime_vel.y);
+			else if (std::get<5>(e).y + std::get<3>(e).y > arena_h) {
+				std::get<5>(e).y = MAX(0.0f, arena_h - std::get<3>(e).y);
+				std::get<6>(e).y = -Math::abs(std::get<6>(e).y);
 			}
 		}
 		data->ui.needs_redraw = true;
@@ -66369,13 +66300,13 @@ void EditorUI::process_and_draw()
 		float rx = W - pad - 10.0f;
 		for (int i = (int)data->runtime_buttons.size() - 1; i >= 0; i--) {
 			UIButton& rb = data->runtime_buttons[i];
-			if (rb.on_click == &EditorUI::_stop_and_edit && !data->launched_directly_to_play) {
-				rb.rect = Rect2();
+			if (std::get<2>(rb) == &EditorUI::_stop_and_edit && !data->launched_directly_to_play) {
+				std::get<1>(rb) = Rect2();
 				continue;
 			}
-			float bw = (rb.on_click == &EditorUI::_stop_and_edit) ? 124.0f : 96.0f;
+			float bw = (std::get<2>(rb) == &EditorUI::_stop_and_edit) ? 124.0f : 96.0f;
 			rx -= bw;
-			rb.rect = Rect2(rx, pad + (bar_h - 32.0f) * 0.5f, bw, 32.0f);
+			std::get<1>(rb) = Rect2(rx, pad + (bar_h - 32.0f) * 0.5f, bw, 32.0f);
 			UIDraw::draw_button(ci, font, rb, 13);
 			rx -= 8.0f;
 		}
@@ -66399,14 +66330,14 @@ void EditorUI::process_and_draw()
 		Vector2 arena_origin = data->center_viewport_rect.position + Vector2(16.0f, 16.0f);
 		for (uint32_t i = 1; i < data->entities.size(); i++) {
 			const SceneEntity& e = data->entities[i];
-			Rect2 r = Rect2(arena_origin + e.runtime_pos, e.size)
+			Rect2 r = Rect2(arena_origin + std::get<5>(e), std::get<3>(e))
 						  .intersection(data->center_viewport_rect);
 			if (r.size.x > 1.0f && r.size.y > 1.0f) {
-				Renderer::canvas_item_add_rect(ci, r, e.color);
+				Renderer::canvas_item_add_rect(ci, r, std::get<4>(e));
 				if (font.is_valid() && r.size.x > 24.0f && r.size.y >= 20.0f) {
 					font->draw_string(ci,
 						Point2(r.position.x + 6.0f, UIDraw::centered_baseline_y(font, r, 13)),
-						e.name, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 12.0f, 13,
+						std::get<0>(e), HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 12.0f, 13,
 						Color(0.06f, 0.08f, 0.10f, 1.0f));
 				}
 			}
@@ -66422,13 +66353,13 @@ void EditorUI::process_and_draw()
 
 	// EDITOR WORKSPACE MODE
 	for (uint32_t i = 0; i < data->entities.size(); i++) {
-		data->entities[i].tree_row_rect = Rect2();
+		std::get<7>(data->entities[i]) = Rect2();
 	}
 	for (uint32_t i = 0; i < data->files.size(); i++) {
 		data->files[i].second.second.first = Rect2();
 	}
-	data->dock_buttons.clear_rects();
-	data->inspector_buttons.clear_rects();
+	ui_buttons_clear_rects(data->dock_buttons);
+	ui_buttons_clear_rects(data->inspector_buttons);
 	for (uint32_t i = 0; i < data->swatches.size(); i++) {
 		data->swatches[i].first.second = Rect2();
 	}
@@ -66439,9 +66370,9 @@ void EditorUI::process_and_draw()
 	Rect2 top_rect(pad, pad, content_w, top_h);
 	UIDraw::draw_header_banner(ci, top_rect, col_header, col_accent, 4.0f);
 
-	data->top_buttons[1].active_tab = (data->view_mode == VIEW_2D);
-	data->top_buttons[2].active_tab = (data->view_mode == VIEW_3D);
-	data->top_buttons[3].active_tab = (data->view_mode == VIEW_SCRIPT);
+	std::get<7>(data->top_buttons[1]) = (data->view_mode == VIEW_2D);
+	std::get<7>(data->top_buttons[2]) = (data->view_mode == VIEW_3D);
+	std::get<7>(data->top_buttons[3]) = (data->view_mode == VIEW_SCRIPT);
 
 	const float tbtn_h = 32.0f;
 	const float tbtn_y = pad + (top_h - tbtn_h) * 0.5f;
@@ -66449,7 +66380,7 @@ void EditorUI::process_and_draw()
 	// Left '< Project List' button
 	float left_cur = pad + 10.0f;
 	const float back_w = MIN(118.0f, MAX(0.0f, content_w * 0.22f));
-	data->top_buttons[0].rect = Rect2(left_cur, tbtn_y, back_w, tbtn_h);
+	std::get<1>(data->top_buttons[0]) = Rect2(left_cur, tbtn_y, back_w, tbtn_h);
 	UIDraw::draw_button(ci, font, data->top_buttons[0], 13);
 	left_cur += back_w + 14.0f;
 
@@ -66460,12 +66391,12 @@ void EditorUI::process_and_draw()
 		float bw = right_widths[idx - 4];
 		if (right_cur - bw > left_cur + 40.0f) {
 			right_cur -= bw;
-			data->top_buttons[idx].rect = Rect2(right_cur, tbtn_y, bw, tbtn_h);
+			std::get<1>(data->top_buttons[idx]) = Rect2(right_cur, tbtn_y, bw, tbtn_h);
 			UIDraw::draw_button(ci, font, data->top_buttons[idx], 13);
 			right_cur -= 8.0f;
 		}
 		else {
-			data->top_buttons[idx].rect = Rect2();
+			std::get<1>(data->top_buttons[idx]) = Rect2();
 		}
 	}
 
@@ -66479,7 +66410,7 @@ void EditorUI::process_and_draw()
 	}
 	if (tabs_x + tabs_total <= right_cur) {
 		for (int t = 0; t < 3; t++) {
-			data->top_buttons[1 + t].rect =
+			std::get<1>(data->top_buttons[1 + t]) =
 				Rect2(tabs_x + t * (tab_w + tab_gap), tbtn_y, tab_w, tbtn_h);
 			UIDraw::draw_button(ci, font, data->top_buttons[1 + t], 13);
 		}
@@ -66487,7 +66418,7 @@ void EditorUI::process_and_draw()
 	else {
 		tabs_x = right_cur;
 		for (int t = 0; t < 3; t++) {
-			data->top_buttons[1 + t].rect = Rect2();
+			std::get<1>(data->top_buttons[1 + t]) = Rect2();
 		}
 	}
 
@@ -66509,14 +66440,14 @@ void EditorUI::process_and_draw()
 		return;
 	}
 
-	data->layout.compute_editor_workspace(Rect2(pad, body_y, content_w, avail_h), 10.0f);
-	const Rect2 left_r = data->layout.left_rect;
-	const Rect2 center_r = data->layout.center_rect;
-	const Rect2 right_r = data->layout.right_rect;
-	const Rect2 bottom_r = data->layout.bottom_rect;
+	ui_split_compute_workspace(data->layout, Rect2(pad, body_y, content_w, avail_h), 10.0f);
+	const Rect2 left_r = std::get<3>(data->layout);
+	const Rect2 center_r = std::get<4>(data->layout);
+	const Rect2 right_r = std::get<5>(data->layout);
+	const Rect2 bottom_r = std::get<6>(data->layout);
 
 	// 3. Left Column: SCENE Dock (top) + FILESYSTEM Dock (bottom)
-	if (data->layout.show_left && left_r.size.y > 40.0f) {
+	if (std::get<7>(data->layout) && left_r.size.y > 40.0f) {
 		const float split_gap = 10.0f;
 		const float scene_h = Math::floor((left_r.size.y - split_gap) * 0.52f);
 		const float fs_h = MAX(0.0f, left_r.size.y - scene_h - split_gap);
@@ -66525,7 +66456,7 @@ void EditorUI::process_and_draw()
 		Rect2 scene_rect(left_r.position.x, left_r.position.y, left_r.size.x, scene_h);
 		UIDraw::draw_dock_panel(
 			ci, font, scene_rect, "SCENE", col_dock, col_dock_hdr, col_subtext, 30.0f, 66.0f);
-		data->dock_buttons[0].rect = Rect2(scene_rect.position.x + scene_rect.size.x - 62.0f,
+		std::get<1>(data->dock_buttons[0]) = Rect2(scene_rect.position.x + scene_rect.size.x - 62.0f,
 			scene_rect.position.y + 4.0f, 56.0f, 22.0f);
 		UIDraw::draw_button(ci, font, data->dock_buttons[0], 11);
 
@@ -66538,17 +66469,17 @@ void EditorUI::process_and_draw()
 			SceneEntity& ent = data->entities[i];
 			const float indent = (i == 0) ? 8.0f : 22.0f;
 			Rect2 rrect(scene_rect.position.x + 6.0f, ry, scene_rect.size.x - 12.0f, row_h);
-			ent.tree_row_rect = rrect;
+			std::get<7>(ent) = rrect;
 
 			const bool is_sel = ((int)i == data->selected_entity_idx);
-			if (is_sel || ent.tree_hovered) {
+			if (is_sel || std::get<8>(ent)) {
 				Renderer::canvas_item_add_rect(ci, rrect,
 					is_sel ? Color(0.18f, 0.28f, 0.38f, 1.0f) : Color(0.16f, 0.20f, 0.26f, 1.0f));
 			}
 			Renderer::canvas_item_add_rect(
-				ci, Rect2(scene_rect.position.x + indent, ry + 7.0f, 10.0f, 12.0f), ent.color);
+				ci, Rect2(scene_rect.position.x + indent, ry + 7.0f, 10.0f, 12.0f), std::get<4>(ent));
 			if (font.is_valid() && scene_rect.size.x > indent + 28.0f) {
-				String row_lbl = ent.name + "  (" + ent.type + ")";
+				String row_lbl = std::get<0>(ent) + "  (" + std::get<1>(ent) + ")";
 				font->draw_string(ci,
 					Point2(scene_rect.position.x + indent + 16.0f,
 						UIDraw::centered_baseline_y(font, rrect, 12)),
@@ -66564,9 +66495,9 @@ void EditorUI::process_and_draw()
 			Rect2 fs_rect(left_r.position.x, fs_y, left_r.size.x, fs_h);
 			UIDraw::draw_dock_panel(ci, font, fs_rect, "FILESYSTEM", col_dock, col_dock_hdr,
 				col_subtext, 30.0f, 124.0f);
-			data->dock_buttons[1].rect =
+			std::get<1>(data->dock_buttons[1]) =
 				Rect2(fs_rect.position.x + fs_rect.size.x - 122.0f, fs_y + 4.0f, 58.0f, 22.0f);
-			data->dock_buttons[2].rect =
+			std::get<1>(data->dock_buttons[2]) =
 				Rect2(fs_rect.position.x + fs_rect.size.x - 60.0f, fs_y + 4.0f, 54.0f, 22.0f);
 			UIDraw::draw_button(ci, font, data->dock_buttons[1], 11);
 			UIDraw::draw_button(ci, font, data->dock_buttons[2], 11);
@@ -66644,26 +66575,26 @@ void EditorUI::process_and_draw()
 			// Draw 2D scene entities
 			for (uint32_t i = 1; i < data->entities.size(); i++) {
 				const SceneEntity& e = data->entities[i];
-				Rect2 world_r(origin + e.position, e.size);
+				Rect2 world_r(origin + std::get<2>(e), std::get<3>(e));
 				Rect2 clipped = world_r.intersection(vp);
 				if (clipped.size.x > 1.0f && clipped.size.y > 1.0f) {
 					const bool is_sel = ((int)i == data->selected_entity_idx);
-					UIDraw::draw_bordered_rect(ci, clipped, e.color,
+					UIDraw::draw_bordered_rect(ci, clipped, std::get<4>(e),
 						is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : Color(0.05f, 0.07f, 0.09f, 0.8f),
 						is_sel ? 2.0f : 1.0f);
 					if (font.is_valid() && clipped.size.x > 24.0f && clipped.size.y >= 18.0f) {
 						font->draw_string(ci,
 							Point2(clipped.position.x + 4.0f,
 								UIDraw::centered_baseline_y(font, clipped, 12)),
-							e.name, HORIZONTAL_ALIGNMENT_CENTER, clipped.size.x - 8.0f, 12,
+							std::get<0>(e), HORIZONTAL_ALIGNMENT_CENTER, clipped.size.x - 8.0f, 12,
 							Color(0.06f, 0.08f, 0.10f, 1.0f));
 					}
 				}
 			}
 
 			// Overlay badge & Reset View button
-			data->dock_buttons[3].label = "Reset View";
-			data->dock_buttons[3].rect =
+			std::get<0>(data->dock_buttons[3]) = "Reset View";
+			std::get<1>(data->dock_buttons[3]) =
 				Rect2(vp.position.x + vp.size.x - 92.0f, vp.position.y + 8.0f, 84.0f, 26.0f);
 			UIDraw::draw_button(ci, font, data->dock_buttons[3], 11);
 			if (font.is_valid() && vp.size.x > 160.0f) {
@@ -66705,10 +66636,10 @@ void EditorUI::process_and_draw()
 			// Project scene entities as 3D wireframe boxes
 			for (uint32_t i = 1; i < data->entities.size(); i++) {
 				const SceneEntity& e = data->entities[i];
-				const float cx = (e.position.x - 240.0f) / 80.0f;
-				const float cz = (e.position.y - 200.0f) / 80.0f;
-				const float hw = MAX(0.25f, e.size.x / 180.0f);
-				const float hh = MAX(0.25f, e.size.y / 120.0f);
+				const float cx = (std::get<2>(e).x - 240.0f) / 80.0f;
+				const float cz = (std::get<2>(e).y - 200.0f) / 80.0f;
+				const float hw = MAX(0.25f, std::get<3>(e).x / 180.0f);
+				const float hh = MAX(0.25f, std::get<3>(e).y / 120.0f);
 				Vector3 corners[8] = {
 					Vector3(cx - hw, 0.0f, cz - hw),
 					Vector3(cx + hw, 0.0f, cz - hw),
@@ -66731,7 +66662,7 @@ void EditorUI::process_and_draw()
 					const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
 						{6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
 					const bool is_sel = ((int)i == data->selected_entity_idx);
-					Color wire_col = is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : e.color;
+					Color wire_col = is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : std::get<4>(e);
 					for (int ed = 0; ed < 12; ed++) {
 						UIDraw::draw_clipped_line(ci, vp, pts[edges[ed][0]], pts[edges[ed][1]],
 							wire_col, is_sel ? 2.0f : 1.4f);
@@ -66739,8 +66670,8 @@ void EditorUI::process_and_draw()
 				}
 			}
 
-			data->dock_buttons[3].label = "Reset Orbit";
-			data->dock_buttons[3].rect =
+			std::get<0>(data->dock_buttons[3]) = "Reset Orbit";
+			std::get<1>(data->dock_buttons[3]) =
 				Rect2(vp.position.x + vp.size.x - 96.0f, vp.position.y + 8.0f, 88.0f, 26.0f);
 			UIDraw::draw_button(ci, font, data->dock_buttons[3], 11);
 			if (font.is_valid() && vp.size.x > 160.0f) {
@@ -66804,7 +66735,7 @@ void EditorUI::process_and_draw()
 	}
 
 	// 5. Right Column: INSPECTOR Dock
-	if (data->layout.show_right && right_r.size.y > 40.0f) {
+	if (std::get<8>(data->layout) && right_r.size.y > 40.0f) {
 		const float ix = right_r.position.x;
 		const float right_w = right_r.size.x;
 		const float main_h = right_r.size.y;
@@ -66818,11 +66749,11 @@ void EditorUI::process_and_draw()
 
 			if (font.is_valid()) {
 				font->draw_string(ci, Point2(ix + 10.0f, iy + 12.0f),
-					"Node Name (" + sel.type + "):", HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12,
+					"Node Name (" + std::get<1>(sel) + "):", HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12,
 					col_subtext);
 			}
 			iy += 18.0f;
-			data->inspector_name_field.text = sel.name;
+			data->inspector_name_field.text = std::get<0>(sel);
 			data->inspector_name_field.rect = Rect2(ix + 10.0f, iy, inner_w, 30.0f);
 			data->inspector_name_field.draw(ci, font, data->focus_field == FOCUS_NODE_NAME, 13,
 				col_vp_bg, col_accent, col_border);
@@ -66839,8 +66770,8 @@ void EditorUI::process_and_draw()
 				}
 				iy += 16.0f;
 				const float step_bw = 42.0f;
-				data->inspector_buttons[p_btn_neg].rect = Rect2(ix + 10.0f, iy, step_bw, 26.0f);
-				data->inspector_buttons[p_btn_pos].rect =
+				std::get<1>(data->inspector_buttons[p_btn_neg]) = Rect2(ix + 10.0f, iy, step_bw, 26.0f);
+				std::get<1>(data->inspector_buttons[p_btn_pos]) =
 					Rect2(ix + 10.0f + inner_w - step_bw, iy, step_bw, 26.0f);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[p_btn_neg], 12);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[p_btn_pos], 12);
@@ -66857,10 +66788,10 @@ void EditorUI::process_and_draw()
 				iy += 34.0f;
 			};
 
-			draw_prop_stepper("Position X", sel.position.x, 0, 1);
-			draw_prop_stepper("Position Y", sel.position.y, 2, 3);
-			draw_prop_stepper("Width", sel.size.x, 4, 5);
-			draw_prop_stepper("Height", sel.size.y, 6, 7);
+			draw_prop_stepper("Position X", std::get<2>(sel).x, 0, 1);
+			draw_prop_stepper("Position Y", std::get<2>(sel).y, 2, 3);
+			draw_prop_stepper("Width", std::get<3>(sel).x, 4, 5);
+			draw_prop_stepper("Height", std::get<3>(sel).y, 6, 7);
 
 			// Color Swatches
 			if (iy + 46.0f <= body_y + main_h - 48.0f) {
@@ -66875,7 +66806,7 @@ void EditorUI::process_and_draw()
 				for (uint32_t s = 0; s < data->swatches.size(); s++) {
 					Rect2 sr(ix + 10.0f + s * (sw_w + sw_gap), iy, sw_w, 24.0f);
 					data->swatches[s].first.second = sr;
-					bool match = sel.color.is_equal_approx(data->swatches[s].first.first);
+					bool match = std::get<4>(sel).is_equal_approx(data->swatches[s].first.first);
 					UIDraw::draw_bordered_rect(ci, sr, data->swatches[s].first.first,
 						match ? Color(1, 1, 1, 1)
 							  : (data->swatches[s].second ? col_accent : col_border),
@@ -66888,8 +66819,8 @@ void EditorUI::process_and_draw()
 			const float act_y = body_y + main_h - 38.0f;
 			if (act_y > iy) {
 				const float half_w = (inner_w - 8.0f) * 0.5f;
-				data->inspector_buttons[8].rect = Rect2(ix + 10.0f, act_y, half_w, 28.0f);
-				data->inspector_buttons[9].rect =
+				std::get<1>(data->inspector_buttons[8]) = Rect2(ix + 10.0f, act_y, half_w, 28.0f);
+				std::get<1>(data->inspector_buttons[9]) =
 					Rect2(ix + 10.0f + half_w + 8.0f, act_y, half_w, 28.0f);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[8], 12);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[9], 12);
@@ -66898,11 +66829,11 @@ void EditorUI::process_and_draw()
 	}
 
 	// 6. Bottom OUTPUT / CONSOLE Panel
-	if (data->layout.show_bottom) {
+	if (std::get<9>(data->layout)) {
 		UIDraw::draw_dock_panel(ci, font, bottom_r,
 			"OUTPUT   --   Shortcuts: Ctrl+S Save  |  F5 Play  |  Arrow Keys Nudge Node", col_dock,
 			col_dock_hdr, col_subtext, 26.0f, 80.0f);
-		data->dock_buttons[4].rect = Rect2(bottom_r.position.x + bottom_r.size.x - 64.0f,
+		std::get<1>(data->dock_buttons[4]) = Rect2(bottom_r.position.x + bottom_r.size.x - 64.0f,
 			bottom_r.position.y + 3.0f, 56.0f, 20.0f);
 		UIDraw::draw_button(ci, font, data->dock_buttons[4], 11);
 
@@ -66922,7 +66853,7 @@ void EditorUI::process_and_draw()
 	}
 
 	// 7. Project Settings Modal Overlay (edits project.vltr)
-	data->ps_buttons.clear_rects();
+	ui_buttons_clear_rects(data->ps_buttons);
 	data->ps_name_field.rect = Rect2();
 	data->ps_main_scene_field.rect = Rect2();
 
@@ -66977,9 +66908,9 @@ void EditorUI::process_and_draw()
 			const float bw = 48.0f;
 			const float val_w = 78.0f;
 			const float right_edge = inner_x + inner_w;
-			data->ps_buttons[p_inc].rect = Rect2(right_edge - bw, cy, bw, 28.0f);
+			std::get<1>(data->ps_buttons[p_inc]) = Rect2(right_edge - bw, cy, bw, 28.0f);
 			Rect2 vr(right_edge - bw - 6.0f - val_w, cy, val_w, 28.0f);
-			data->ps_buttons[p_dec].rect = Rect2(vr.position.x - 6.0f - bw, cy, bw, 28.0f);
+			std::get<1>(data->ps_buttons[p_dec]) = Rect2(vr.position.x - 6.0f - bw, cy, bw, 28.0f);
 
 			UIDraw::draw_button(ci, font, data->ps_buttons[p_dec], 12);
 			Renderer::canvas_item_add_rect(ci, vr, col_vp_bg);
@@ -66998,30 +66929,30 @@ void EditorUI::process_and_draw()
 
 		cy += 4.0f;
 		const uint32_t fl = data->ps_draft.header.flags;
-		data->ps_buttons[6].label = (fl & PROJECT_FLAG_VSYNC) ? "VSync: ON" : "VSync: OFF";
-		data->ps_buttons[7].label =
+		std::get<0>(data->ps_buttons[6]) = (fl & PROJECT_FLAG_VSYNC) ? "VSync: ON" : "VSync: OFF";
+		std::get<0>(data->ps_buttons[7]) =
 			(fl & PROJECT_FLAG_RESIZABLE) ? "Resizable: ON" : "Resizable: OFF";
-		data->ps_buttons[8].label =
+		std::get<0>(data->ps_buttons[8]) =
 			(fl & PROJECT_FLAG_BORDERLESS) ? "Borderless: ON" : "Borderless: OFF";
-		data->ps_buttons[9].label = (fl & PROJECT_FLAG_USE_3D) ? "3D Mode: ON" : "3D Mode: OFF";
+		std::get<0>(data->ps_buttons[9]) = (fl & PROJECT_FLAG_USE_3D) ? "3D Mode: ON" : "3D Mode: OFF";
 
 		const float half_w = (inner_w - 10.0f) * 0.5f;
-		data->ps_buttons[6].rect = Rect2(inner_x, cy, half_w, 30.0f);
-		data->ps_buttons[7].rect = Rect2(inner_x + half_w + 10.0f, cy, half_w, 30.0f);
+		std::get<1>(data->ps_buttons[6]) = Rect2(inner_x, cy, half_w, 30.0f);
+		std::get<1>(data->ps_buttons[7]) = Rect2(inner_x + half_w + 10.0f, cy, half_w, 30.0f);
 		UIDraw::draw_button(ci, font, data->ps_buttons[6], 12);
 		UIDraw::draw_button(ci, font, data->ps_buttons[7], 12);
 		cy += 38.0f;
 
-		data->ps_buttons[8].rect = Rect2(inner_x, cy, half_w, 30.0f);
-		data->ps_buttons[9].rect = Rect2(inner_x + half_w + 10.0f, cy, half_w, 30.0f);
+		std::get<1>(data->ps_buttons[8]) = Rect2(inner_x, cy, half_w, 30.0f);
+		std::get<1>(data->ps_buttons[9]) = Rect2(inner_x + half_w + 10.0f, cy, half_w, 30.0f);
 		UIDraw::draw_button(ci, font, data->ps_buttons[8], 12);
 		UIDraw::draw_button(ci, font, data->ps_buttons[9], 12);
 
 		// Footer Cancel & Save buttons
 		const float fy = my + mh - 44.0f;
-		data->ps_buttons[11].rect = Rect2(inner_x + inner_w - 122.0f, fy, 122.0f, 30.0f);
-		data->ps_buttons[10].rect =
-			Rect2(data->ps_buttons[11].rect.position.x - 94.0f, fy, 86.0f, 30.0f);
+		std::get<1>(data->ps_buttons[11]) = Rect2(inner_x + inner_w - 122.0f, fy, 122.0f, 30.0f);
+		std::get<1>(data->ps_buttons[10]) =
+			Rect2(std::get<1>(data->ps_buttons[11]).position.x - 94.0f, fy, 86.0f, 30.0f);
 		UIDraw::draw_button(ci, font, data->ps_buttons[10], 12);
 		UIDraw::draw_button(ci, font, data->ps_buttons[11], 12);
 	}
@@ -67076,18 +67007,18 @@ void EditorUI::_add_node()
 	if (!data) {
 		return;
 	}
-	SceneEntity ent;
-	ent.name = vformat("Sprite2D_%d", data->next_entity_serial++);
-	ent.type = "Sprite2D";
+	SceneEntity ent = make_scene_entity();
+	std::get<0>(ent) = vformat("Sprite2D_%d", data->next_entity_serial++);
+	std::get<1>(ent) = "Sprite2D";
 	float offset = 36.0f * ((data->entities.size() % 5));
-	ent.position = Vector2(140.0f + offset, 120.0f + offset);
-	ent.size = Size2(88.0f, 72.0f);
-	ent.color = data->swatches[data->entities.size() % data->swatches.size()].first.first;
-	ent.runtime_vel = Vector2(120.0f + offset, -110.0f);
+	std::get<2>(ent) = Vector2(140.0f + offset, 120.0f + offset);
+	std::get<3>(ent) = Size2(88.0f, 72.0f);
+	std::get<4>(ent) = data->swatches[data->entities.size() % data->swatches.size()].first.first;
+	std::get<6>(ent) = Vector2(120.0f + offset, -110.0f);
 	data->entities.push_back(ent);
 	data->selected_entity_idx = (int)data->entities.size() - 1;
 	data->scene_dirty = true;
-	add_log("Added node: " + ent.name);
+	add_log("Added node: " + std::get<0>(ent));
 }
 
 void EditorUI::_save_all()
@@ -67130,7 +67061,7 @@ void EditorUI::_reset_simulation()
 	}
 	data->play_time = 0.0;
 	for (uint32_t i = 0; i < data->entities.size(); i++) {
-		data->entities[i].runtime_pos = data->entities[i].position;
+		std::get<5>(data->entities[i]) = std::get<2>(data->entities[i]);
 	}
 	data->ui.needs_redraw = true;
 }
@@ -67194,12 +67125,12 @@ void EditorUI::_duplicate_selected_node()
 		return;
 	}
 	SceneEntity copy = data->entities[data->selected_entity_idx];
-	copy.name = vformat("%s_%d", copy.name, data->next_entity_serial++);
-	copy.position += Vector2(24.0f, 24.0f);
+	std::get<0>(copy) = vformat("%s_%d", std::get<0>(copy), data->next_entity_serial++);
+	std::get<2>(copy) += Vector2(24.0f, 24.0f);
 	data->entities.push_back(copy);
 	data->selected_entity_idx = (int)data->entities.size() - 1;
 	data->scene_dirty = true;
-	add_log("Duplicated node as " + copy.name);
+	add_log("Duplicated node as " + std::get<0>(copy));
 }
 
 void EditorUI::_delete_selected_node()
@@ -67207,7 +67138,7 @@ void EditorUI::_delete_selected_node()
 	if (!_can_delete_selected_node()) {
 		return;
 	}
-	String removed = data->entities[data->selected_entity_idx].name;
+	String removed = std::get<0>(data->entities[data->selected_entity_idx]);
 	data->entities.remove_at(data->selected_entity_idx);
 	data->selected_entity_idx = MIN(data->selected_entity_idx, (int)data->entities.size() - 1);
 	data->scene_dirty = true;
@@ -67217,7 +67148,7 @@ void EditorUI::_delete_selected_node()
 void EditorUI::_nudge_pos_x_neg()
 {
 	if (_can_modify_selected_node()) {
-		data->entities[data->selected_entity_idx].position.x -= 10.0f;
+		std::get<2>(data->entities[data->selected_entity_idx]).x -= 10.0f;
 		data->scene_dirty = true;
 		data->ui.needs_redraw = true;
 	}
@@ -67226,7 +67157,7 @@ void EditorUI::_nudge_pos_x_neg()
 void EditorUI::_nudge_pos_x_pos()
 {
 	if (_can_modify_selected_node()) {
-		data->entities[data->selected_entity_idx].position.x += 10.0f;
+		std::get<2>(data->entities[data->selected_entity_idx]).x += 10.0f;
 		data->scene_dirty = true;
 		data->ui.needs_redraw = true;
 	}
@@ -67235,7 +67166,7 @@ void EditorUI::_nudge_pos_x_pos()
 void EditorUI::_nudge_pos_y_neg()
 {
 	if (_can_modify_selected_node()) {
-		data->entities[data->selected_entity_idx].position.y -= 10.0f;
+		std::get<2>(data->entities[data->selected_entity_idx]).y -= 10.0f;
 		data->scene_dirty = true;
 		data->ui.needs_redraw = true;
 	}
@@ -67244,7 +67175,7 @@ void EditorUI::_nudge_pos_y_neg()
 void EditorUI::_nudge_pos_y_pos()
 {
 	if (_can_modify_selected_node()) {
-		data->entities[data->selected_entity_idx].position.y += 10.0f;
+		std::get<2>(data->entities[data->selected_entity_idx]).y += 10.0f;
 		data->scene_dirty = true;
 		data->ui.needs_redraw = true;
 	}
@@ -67254,7 +67185,7 @@ void EditorUI::_nudge_size_w_neg()
 {
 	if (_can_modify_selected_node()) {
 		SceneEntity& e = data->entities[data->selected_entity_idx];
-		e.size.x = MAX(16.0f, e.size.x - 10.0f);
+		std::get<3>(e).x = MAX(16.0f, std::get<3>(e).x - 10.0f);
 		data->scene_dirty = true;
 		data->ui.needs_redraw = true;
 	}
@@ -67263,7 +67194,7 @@ void EditorUI::_nudge_size_w_neg()
 void EditorUI::_nudge_size_w_pos()
 {
 	if (_can_modify_selected_node()) {
-		data->entities[data->selected_entity_idx].size.x += 10.0f;
+		std::get<3>(data->entities[data->selected_entity_idx]).x += 10.0f;
 		data->scene_dirty = true;
 		data->ui.needs_redraw = true;
 	}
@@ -67273,7 +67204,7 @@ void EditorUI::_nudge_size_h_neg()
 {
 	if (_can_modify_selected_node()) {
 		SceneEntity& e = data->entities[data->selected_entity_idx];
-		e.size.y = MAX(16.0f, e.size.y - 10.0f);
+		std::get<3>(e).y = MAX(16.0f, std::get<3>(e).y - 10.0f);
 		data->scene_dirty = true;
 		data->ui.needs_redraw = true;
 	}
@@ -67282,7 +67213,7 @@ void EditorUI::_nudge_size_h_neg()
 void EditorUI::_nudge_size_h_pos()
 {
 	if (_can_modify_selected_node()) {
-		data->entities[data->selected_entity_idx].size.y += 10.0f;
+		std::get<3>(data->entities[data->selected_entity_idx]).y += 10.0f;
 		data->scene_dirty = true;
 		data->ui.needs_redraw = true;
 	}
@@ -67867,136 +67798,136 @@ RID UIContext::begin_draw() const
 	return canvas_item_rid;
 }
 
-void UIButtonGroup::clear_rects()
+void ui_buttons_clear_rects(UIButtonGroup& r_group)
 {
-	for (uint32_t i = 0; i < items.size(); i++) {
-		items[i].rect = Rect2();
+	for (uint32_t i = 0; i < r_group.size(); i++) {
+		std::get<1>(r_group[i]) = Rect2();
 	}
 }
 
-void UIButtonGroup::add(const String& p_label, void (*p_on_click)(), bool (*p_is_enabled)(),
-	bool p_primary, bool p_active_tab)
+void ui_buttons_add(UIButtonGroup& r_group, const String& p_label, void (*p_on_click)(),
+	bool (*p_is_enabled)(), bool p_primary, bool p_active_tab)
 {
-	items.push_back(
-		{p_label, Rect2(), p_on_click, p_is_enabled, false, false, p_primary, p_active_tab});
+	r_group.push_back(
+		UIButton(p_label, Rect2(), p_on_click, p_is_enabled, false, false, p_primary, p_active_tab));
 }
 
-bool UIButtonGroup::update_hover(Point2 p_mouse)
+bool ui_buttons_update_hover(UIButtonGroup& r_group, Point2 p_mouse)
 {
 	bool changed = false;
-	for (uint32_t i = 0; i < items.size(); i++) {
-		bool h = items[i].rect.has_point(p_mouse);
-		if (items[i].hovered != h) {
-			items[i].hovered = h;
+	for (uint32_t i = 0; i < r_group.size(); i++) {
+		bool h = std::get<1>(r_group[i]).has_point(p_mouse);
+		if (std::get<4>(r_group[i]) != h) {
+			std::get<4>(r_group[i]) = h;
 			changed = true;
 		}
 	}
 	return changed;
 }
 
-bool UIButtonGroup::press(Point2 p_mouse)
+bool ui_buttons_press(UIButtonGroup& r_group, Point2 p_mouse)
 {
 	bool any = false;
-	for (uint32_t i = 0; i < items.size(); i++) {
-		UIButton& b = items[i];
-		b.hovered = b.rect.has_point(p_mouse);
-		const bool enabled = (b.is_enabled == nullptr) || b.is_enabled();
-		b.pressed = b.hovered && enabled;
-		any |= b.pressed;
+	for (uint32_t i = 0; i < r_group.size(); i++) {
+		UIButton& b = r_group[i];
+		std::get<4>(b) = std::get<1>(b).has_point(p_mouse);
+		const bool enabled = (std::get<3>(b) == nullptr) || std::get<3>(b)();
+		std::get<5>(b) = std::get<4>(b) && enabled;
+		any |= std::get<5>(b);
 	}
 	return any;
 }
 
-void (*UIButtonGroup::release(Point2 p_mouse))()
+void (*ui_buttons_release(UIButtonGroup& r_group, Point2 p_mouse))()
 {
 	void (*to_invoke)() = nullptr;
-	for (uint32_t i = 0; i < items.size(); i++) {
-		UIButton& b = items[i];
-		const bool was_pressed = b.pressed;
-		b.pressed = false;
-		b.hovered = b.rect.has_point(p_mouse);
-		const bool enabled = (b.is_enabled == nullptr) || b.is_enabled();
-		if (was_pressed && b.hovered && enabled && b.on_click) {
-			to_invoke = b.on_click;
+	for (uint32_t i = 0; i < r_group.size(); i++) {
+		UIButton& b = r_group[i];
+		const bool was_pressed = std::get<5>(b);
+		std::get<5>(b) = false;
+		std::get<4>(b) = std::get<1>(b).has_point(p_mouse);
+		const bool enabled = (std::get<3>(b) == nullptr) || std::get<3>(b)();
+		if (was_pressed && std::get<4>(b) && enabled && std::get<2>(b)) {
+			to_invoke = std::get<2>(b);
 		}
 	}
 	return to_invoke;
 }
 
-void UIScrollView::update_metrics(float p_content_h, float p_view_h)
+void ui_scroll_update_metrics(UIScrollView& r_scroll, float p_content_h, float p_view_h)
 {
-	max_scroll = MAX(0.0f, p_content_h - p_view_h);
-	offset = CLAMP(offset, 0.0f, max_scroll);
+	std::get<2>(r_scroll) = MAX(0.0f, p_content_h - p_view_h);
+	std::get<1>(r_scroll) = CLAMP(std::get<1>(r_scroll), 0.0f, std::get<2>(r_scroll));
 }
 
-bool UIScrollView::handle_wheel(MouseButton p_btn, float p_step)
+bool ui_scroll_handle_wheel(UIScrollView& r_scroll, MouseButton p_btn, float p_step)
 {
 	if (p_btn == MouseButton::WHEEL_UP) {
-		float next = MAX(0.0f, offset - p_step);
-		if (next != offset) {
-			offset = next;
+		float next = MAX(0.0f, std::get<1>(r_scroll) - p_step);
+		if (next != std::get<1>(r_scroll)) {
+			std::get<1>(r_scroll) = next;
 			return true;
 		}
 	}
 	else if (p_btn == MouseButton::WHEEL_DOWN) {
-		float next = MIN(max_scroll, offset + p_step);
-		if (next != offset) {
-			offset = next;
+		float next = MIN(std::get<2>(r_scroll), std::get<1>(r_scroll) + p_step);
+		if (next != std::get<1>(r_scroll)) {
+			std::get<1>(r_scroll) = next;
 			return true;
 		}
 	}
 	return false;
 }
 
-void UIScrollView::draw_scrollbar(RID p_ci, float p_track_x, float p_top_y, float p_view_h,
-	float p_content_h, const Color& p_accent) const
+void ui_scroll_draw(const UIScrollView& p_scroll, RID p_ci, float p_track_x, float p_top_y,
+	float p_view_h, float p_content_h, const Color& p_accent)
 {
-	if (max_scroll <= 0.0f || p_view_h <= 12.0f || p_content_h <= 0.0f) {
+	if (std::get<2>(p_scroll) <= 0.0f || p_view_h <= 12.0f || p_content_h <= 0.0f) {
 		return;
 	}
 	Renderer::canvas_item_add_rect(
 		p_ci, Rect2(p_track_x, p_top_y, 4.0f, p_view_h), Color(0.08f, 0.09f, 0.11f, 1.0f));
 	float thumb_h = MAX(20.0f, p_view_h * (p_view_h / p_content_h));
-	float thumb_y = p_top_y + (p_view_h - thumb_h) * (offset / max_scroll);
+	float thumb_y = p_top_y + (p_view_h - thumb_h) * (std::get<1>(p_scroll) / std::get<2>(p_scroll));
 	Renderer::canvas_item_add_rect(p_ci, Rect2(p_track_x, thumb_y, 4.0f, thumb_h), p_accent);
 }
 
-void UISplitLayout::compute_sidebar_split(const Rect2& p_area, float p_min_width_for_sidebar,
-	float p_max_sidebar_w, float p_sidebar_ratio, float p_gap)
+void ui_split_compute_sidebar(UISplitLayout& r_layout, const Rect2& p_area,
+	float p_min_width_for_sidebar, float p_max_sidebar_w, float p_sidebar_ratio, float p_gap)
 {
-	show_secondary = p_area.size.x >= p_min_width_for_sidebar;
-	const float gap = show_secondary ? p_gap : 0.0f;
+	std::get<2>(r_layout) = p_area.size.x >= p_min_width_for_sidebar;
+	const float gap = std::get<2>(r_layout) ? p_gap : 0.0f;
 	const float side_w =
-		show_secondary ? MIN(p_max_sidebar_w, p_area.size.x * p_sidebar_ratio) : 0.0f;
+		std::get<2>(r_layout) ? MIN(p_max_sidebar_w, p_area.size.x * p_sidebar_ratio) : 0.0f;
 	const float prim_w = MAX(0.0f, p_area.size.x - side_w - gap);
 
-	primary_rect = Rect2(p_area.position.x, p_area.position.y, prim_w, p_area.size.y);
-	secondary_rect = show_secondary ? Rect2(p_area.position.x + prim_w + gap, p_area.position.y,
-										  side_w, p_area.size.y)
-									: Rect2();
+	std::get<0>(r_layout) = Rect2(p_area.position.x, p_area.position.y, prim_w, p_area.size.y);
+	std::get<1>(r_layout) = std::get<2>(r_layout)
+		? Rect2(p_area.position.x + prim_w + gap, p_area.position.y, side_w, p_area.size.y)
+		: Rect2();
 }
 
-void UISplitLayout::compute_editor_workspace(const Rect2& p_area, float p_gap)
+void ui_split_compute_workspace(UISplitLayout& r_layout, const Rect2& p_area, float p_gap)
 {
-	show_bottom = p_area.size.y >= 240.0f;
-	const float bot_gap = show_bottom ? p_gap : 0.0f;
-	const float bot_h = show_bottom ? MIN(124.0f, p_area.size.y * 0.24f) : 0.0f;
+	std::get<9>(r_layout) = p_area.size.y >= 240.0f;
+	const float bot_gap = std::get<9>(r_layout) ? p_gap : 0.0f;
+	const float bot_h = std::get<9>(r_layout) ? MIN(124.0f, p_area.size.y * 0.24f) : 0.0f;
 	const float main_h = MAX(0.0f, p_area.size.y - bot_h - bot_gap);
 
-	show_left = p_area.size.x >= 620.0f;
-	show_right = p_area.size.x >= 820.0f;
+	std::get<7>(r_layout) = p_area.size.x >= 620.0f;
+	std::get<8>(r_layout) = p_area.size.x >= 820.0f;
 
-	const float left_w = show_left ? MIN(230.0f, p_area.size.x * 0.23f) : 0.0f;
-	const float right_w = show_right ? MIN(250.0f, p_area.size.x * 0.25f) : 0.0f;
-	const float center_x = p_area.position.x + (show_left ? left_w + p_gap : 0.0f);
-	const float center_w = MAX(0.0f, p_area.size.x - (show_left ? left_w + p_gap : 0.0f) -
-										 (show_right ? right_w + p_gap : 0.0f));
+	const float left_w = std::get<7>(r_layout) ? MIN(230.0f, p_area.size.x * 0.23f) : 0.0f;
+	const float right_w = std::get<8>(r_layout) ? MIN(250.0f, p_area.size.x * 0.25f) : 0.0f;
+	const float center_x = p_area.position.x + (std::get<7>(r_layout) ? left_w + p_gap : 0.0f);
+	const float center_w = MAX(0.0f, p_area.size.x - (std::get<7>(r_layout) ? left_w + p_gap : 0.0f) -
+										 (std::get<8>(r_layout) ? right_w + p_gap : 0.0f));
 
-	left_rect = show_left ? Rect2(p_area.position.x, p_area.position.y, left_w, main_h) : Rect2();
-	center_rect = Rect2(center_x, p_area.position.y, center_w, main_h);
-	right_rect = show_right ? Rect2(center_x + center_w + p_gap, p_area.position.y, right_w, main_h)
+	std::get<3>(r_layout) = std::get<7>(r_layout) ? Rect2(p_area.position.x, p_area.position.y, left_w, main_h) : Rect2();
+	std::get<4>(r_layout) = Rect2(center_x, p_area.position.y, center_w, main_h);
+	std::get<5>(r_layout) = std::get<8>(r_layout) ? Rect2(center_x + center_w + p_gap, p_area.position.y, right_w, main_h)
 							: Rect2();
-	bottom_rect = show_bottom ? Rect2(p_area.position.x, p_area.position.y + main_h + bot_gap,
+	std::get<6>(r_layout) = std::get<9>(r_layout) ? Rect2(p_area.position.x, p_area.position.y + main_h + bot_gap,
 									p_area.size.x, bot_h)
 							  : Rect2();
 }
@@ -68071,10 +68002,10 @@ void draw_dock_panel(RID p_ci, const Ref<Font>& p_font, const Rect2& p_rect, con
 
 void draw_button(RID p_ci, const Ref<Font>& p_font, const UIButton& p_btn, int p_font_size)
 {
-	if (p_btn.rect.size.x <= 2.0f || p_btn.rect.size.y <= 2.0f) {
+	if (std::get<1>(p_btn).size.x <= 2.0f || std::get<1>(p_btn).size.y <= 2.0f) {
 		return;
 	}
-	const bool enabled = (p_btn.is_enabled == nullptr) || p_btn.is_enabled();
+	const bool enabled = (std::get<3>(p_btn) == nullptr) || std::get<3>(p_btn)();
 
 	Color bg(0.19f, 0.23f, 0.29f, 1.0f);
 	Color accent(0.0f, 0.75f, 0.95f, 1.0f);
@@ -68085,11 +68016,11 @@ void draw_button(RID p_ci, const Ref<Font>& p_font, const UIButton& p_btn, int p
 		accent = Color(0.20f, 0.24f, 0.29f, 1.0f);
 		text_col = Color(0.45f, 0.49f, 0.55f, 1.0f);
 	}
-	else if (p_btn.primary) {
-		if (p_btn.pressed && p_btn.hovered) {
+	else if (std::get<6>(p_btn)) {
+		if (std::get<5>(p_btn) && std::get<4>(p_btn)) {
 			bg = Color(0.0f, 0.50f, 0.68f, 1.0f);
 		}
-		else if (p_btn.hovered) {
+		else if (std::get<4>(p_btn)) {
 			bg = Color(0.06f, 0.68f, 0.88f, 1.0f);
 		}
 		else {
@@ -68098,31 +68029,31 @@ void draw_button(RID p_ci, const Ref<Font>& p_font, const UIButton& p_btn, int p
 		accent = Color(0.45f, 0.92f, 1.0f, 1.0f);
 		text_col = Color(0.98f, 0.99f, 1.0f, 1.0f);
 	}
-	else if (p_btn.active_tab) {
-		bg = p_btn.hovered ? Color(0.24f, 0.34f, 0.44f, 1.0f) : Color(0.20f, 0.30f, 0.40f, 1.0f);
+	else if (std::get<7>(p_btn)) {
+		bg = std::get<4>(p_btn) ? Color(0.24f, 0.34f, 0.44f, 1.0f) : Color(0.20f, 0.30f, 0.40f, 1.0f);
 		accent = Color(0.0f, 0.85f, 1.0f, 1.0f);
 	}
 	else {
-		if (p_btn.pressed && p_btn.hovered) {
+		if (std::get<5>(p_btn) && std::get<4>(p_btn)) {
 			bg = Color(0.15f, 0.20f, 0.27f, 1.0f);
 		}
-		else if (p_btn.hovered) {
+		else if (std::get<4>(p_btn)) {
 			bg = Color(0.27f, 0.34f, 0.44f, 1.0f);
 		}
 	}
 
-	const float strip_h = p_btn.active_tab ? 3.0f : 2.0f;
-	Renderer::canvas_item_add_rect(p_ci, p_btn.rect, bg);
+	const float strip_h = std::get<7>(p_btn) ? 3.0f : 2.0f;
+	Renderer::canvas_item_add_rect(p_ci, std::get<1>(p_btn), bg);
 	Renderer::canvas_item_add_rect(p_ci,
-		Rect2(p_btn.rect.position.x, p_btn.rect.position.y + p_btn.rect.size.y - strip_h,
-			p_btn.rect.size.x, strip_h),
+		Rect2(std::get<1>(p_btn).position.x, std::get<1>(p_btn).position.y + std::get<1>(p_btn).size.y - strip_h,
+			std::get<1>(p_btn).size.x, strip_h),
 		accent);
 
-	if (p_font.is_valid() && p_btn.rect.size.x > 14.0f) {
+	if (p_font.is_valid() && std::get<1>(p_btn).size.x > 14.0f) {
 		const float pad_x = 6.0f;
-		const float avail_w = p_btn.rect.size.x - pad_x * 2.0f;
-		const float base_y = centered_baseline_y(p_font, p_btn.rect, p_font_size);
-		p_font->draw_string(p_ci, Point2(p_btn.rect.position.x + pad_x, base_y), p_btn.label,
+		const float avail_w = std::get<1>(p_btn).size.x - pad_x * 2.0f;
+		const float base_y = centered_baseline_y(p_font, std::get<1>(p_btn), p_font_size);
+		p_font->draw_string(p_ci, Point2(std::get<1>(p_btn).position.x + pad_x, base_y), std::get<0>(p_btn),
 			HORIZONTAL_ALIGNMENT_CENTER, avail_w, p_font_size, text_col);
 	}
 }
@@ -68434,7 +68365,7 @@ bool ProjectManager::_has_valid_selected_project()
 		data->selected_project_idx >= (int)data->projects.size()) {
 		return false;
 	}
-	return !data->projects[data->selected_project_idx].missing;
+	return !std::get<3>(data->projects[data->selected_project_idx]);
 }
 
 bool ProjectManager::_has_any_selected_project()
@@ -68464,16 +68395,16 @@ void ProjectManager::load_projects()
 			auto flush_section = [&]() {
 				if (!current_section.is_empty()) {
 					ProjectEntry entry;
-					entry.path = current_section.simplify_path();
-					entry.favorite = current_fav;
+					std::get<1>(entry) = current_section.simplify_path();
+					std::get<2>(entry) = current_fav;
 					VoltaireProjectFile proj_data;
-					if (_read_voltaire_project(entry.path, &proj_data)) {
-						entry.missing = false;
-						entry.name = String::utf8(proj_data.config.project_name);
+					if (_read_voltaire_project(std::get<1>(entry), &proj_data)) {
+						std::get<3>(entry) = false;
+						std::get<0>(entry) = String::utf8(proj_data.config.project_name);
 					}
 					else {
-						entry.missing = true;
-						entry.name = entry.path.get_file();
+						std::get<3>(entry) = true;
+						std::get<0>(entry) = std::get<1>(entry).get_file();
 					}
 					data->projects.push_back(entry);
 				}
@@ -68525,8 +68456,8 @@ void ProjectManager::save_projects()
 	}
 	for (uint32_t i = 0; i < data->projects.size(); i++) {
 		const ProjectEntry& p = data->projects[i];
-		fa->store_line("[" + p.path + "]");
-		fa->store_line(String("favorite=") + (p.favorite ? "true" : "false"));
+		fa->store_line("[" + std::get<1>(p) + "]");
+		fa->store_line(String("favorite=") + (std::get<2>(p) ? "true" : "false"));
 		fa->store_line("");
 	}
 }
@@ -68544,11 +68475,11 @@ void ProjectManager::rebuild_filtered_list()
 		const bool want_fav = (pass == 0);
 		for (uint32_t i = 0; i < data->projects.size(); i++) {
 			const ProjectEntry& p = data->projects[i];
-			if (p.favorite != want_fav) {
+			if (std::get<2>(p) != want_fav) {
 				continue;
 			}
 			if (!needle.is_empty()) {
-				if (!p.name.to_lower().contains(needle) && !p.path.to_lower().contains(needle)) {
+				if (!std::get<0>(p).to_lower().contains(needle) && !std::get<1>(p).to_lower().contains(needle)) {
 					continue;
 				}
 			}
@@ -68558,13 +68489,13 @@ void ProjectManager::rebuild_filtered_list()
 
 	// Update Favorite button label dynamically based on current selection
 	for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
-		if (data->sidebar_buttons[i].on_click == &ProjectManager::_toggle_favorite_selected) {
+		if (std::get<2>(data->sidebar_buttons[i]) == &ProjectManager::_toggle_favorite_selected) {
 			if (_has_any_selected_project() &&
-				data->projects[data->selected_project_idx].favorite) {
-				data->sidebar_buttons[i].label = "Unfavorite";
+				std::get<2>(data->projects[data->selected_project_idx])) {
+				std::get<0>(data->sidebar_buttons[i]) = "Unfavorite";
 			}
 			else {
-				data->sidebar_buttons[i].label = "Favorite";
+				std::get<0>(data->sidebar_buttons[i]) = "Favorite";
 			}
 		}
 	}
@@ -68583,23 +68514,23 @@ void ProjectManager::initialize(RID p_viewport_rid, Size2i p_size)
 	data->search_field.placeholder = "Filter projects by name or path...";
 
 	// Top toolbar buttons
-	data->buttons.add("+ New Project", &ProjectManager::_new_project, nullptr, true);
-	data->buttons.add("Import", &ProjectManager::_import_project);
-	data->buttons.add("Scan", &ProjectManager::_scan_projects);
-	data->buttons.add("Donate", &ProjectManager::_open_donate_page);
+	ui_buttons_add(data->buttons, "+ New Project", &ProjectManager::_new_project, nullptr, true);
+	ui_buttons_add(data->buttons, "Import", &ProjectManager::_import_project);
+	ui_buttons_add(data->buttons, "Scan", &ProjectManager::_scan_projects);
+	ui_buttons_add(data->buttons, "Donate", &ProjectManager::_open_donate_page);
 
 	// Right-hand project action sidebar buttons
-	data->sidebar_buttons.add("Edit", &ProjectManager::_edit_selected_project,
+	ui_buttons_add(data->sidebar_buttons, "Edit", &ProjectManager::_edit_selected_project,
 		&ProjectManager::_has_valid_selected_project, true);
-	data->sidebar_buttons.add("Run", &ProjectManager::_run_selected_project,
+	ui_buttons_add(data->sidebar_buttons, "Run", &ProjectManager::_run_selected_project,
 		&ProjectManager::_has_valid_selected_project);
-	data->sidebar_buttons.add("Open Folder", &ProjectManager::_open_selected_folder,
+	ui_buttons_add(data->sidebar_buttons, "Open Folder", &ProjectManager::_open_selected_folder,
 		&ProjectManager::_has_valid_selected_project);
-	data->sidebar_buttons.add("Favorite", &ProjectManager::_toggle_favorite_selected,
+	ui_buttons_add(data->sidebar_buttons, "Favorite", &ProjectManager::_toggle_favorite_selected,
 		&ProjectManager::_has_any_selected_project);
-	data->sidebar_buttons.add("Remove", &ProjectManager::_remove_selected_project,
+	ui_buttons_add(data->sidebar_buttons, "Remove", &ProjectManager::_remove_selected_project,
 		&ProjectManager::_has_any_selected_project);
-	data->sidebar_buttons.add("Quit", &ProjectManager::_quit_manager);
+	ui_buttons_add(data->sidebar_buttons, "Quit", &ProjectManager::_quit_manager);
 
 	load_projects();
 
@@ -68620,14 +68551,14 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 		bool changed = false;
 
 		if (data->modal_mode != MODAL_NONE) {
-			changed |= data->modal_buttons.update_hover(data->ui.mouse_pos);
+			changed |= ui_buttons_update_hover(data->modal_buttons, data->ui.mouse_pos);
 			changed |= data->modal_primary_field.handle_mouse_motion(p_event, data->ui.font, 14);
 			changed |= data->modal_secondary_field.handle_mouse_motion(p_event, data->ui.font, 14);
 		}
 		else {
 			changed |= data->search_field.handle_mouse_motion(p_event, data->ui.font, 14);
-			changed |= data->buttons.update_hover(data->ui.mouse_pos);
-			changed |= data->sidebar_buttons.update_hover(data->ui.mouse_pos);
+			changed |= ui_buttons_update_hover(data->buttons, data->ui.mouse_pos);
+			changed |= ui_buttons_update_hover(data->sidebar_buttons, data->ui.mouse_pos);
 
 			bool clear_h = !data->search_field.text.is_empty() &&
 						   data->clear_search_rect.has_point(data->ui.mouse_pos);
@@ -68637,10 +68568,10 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 			}
 
 			int new_hover_proj = -1;
-			if (data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
+			if (std::get<0>(data->list_scroll).has_point(data->ui.mouse_pos)) {
 				for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
 					int pidx = data->filtered_indices[i];
-					if (data->projects[pidx].card_rect.has_point(data->ui.mouse_pos)) {
+					if (std::get<4>(data->projects[pidx]).has_point(data->ui.mouse_pos)) {
 						new_hover_proj = pidx;
 						break;
 					}
@@ -68649,11 +68580,11 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 			if (data->hovered_project_idx != new_hover_proj) {
 				if (data->hovered_project_idx >= 0 &&
 					data->hovered_project_idx < (int)data->projects.size()) {
-					data->projects[data->hovered_project_idx].hovered = false;
+					std::get<5>(data->projects[data->hovered_project_idx]) = false;
 				}
 				data->hovered_project_idx = new_hover_proj;
 				if (new_hover_proj >= 0) {
-					data->projects[new_hover_proj].hovered = true;
+					std::get<5>(data->projects[new_hover_proj]) = true;
 				}
 				changed = true;
 			}
@@ -68671,8 +68602,8 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 		data->ui.mouse_pos = p_event.mouse_button.position;
 
 		if (is_pressed && data->modal_mode == MODAL_NONE &&
-			data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
-			if (data->list_scroll.handle_wheel(btn, 40.0f)) {
+			std::get<0>(data->list_scroll).has_point(data->ui.mouse_pos)) {
+			if (ui_scroll_handle_wheel(data->list_scroll, btn, 40.0f)) {
 				data->ui.needs_redraw = true;
 				return;
 			}
@@ -68684,7 +68615,7 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 
 		if (data->modal_mode != MODAL_NONE) {
 			if (is_pressed) {
-				bool hit_button = data->modal_buttons.press(data->ui.mouse_pos);
+				bool hit_button = ui_buttons_press(data->modal_buttons, data->ui.mouse_pos);
 				if (!hit_button) {
 					if (data->modal_primary_field.handle_mouse_button(p_event, data->ui.font, 14)) {
 						data->active_field = FIELD_MODAL_PRIMARY;
@@ -68704,7 +68635,7 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 			else {
 				data->modal_primary_field.handle_mouse_button(p_event, data->ui.font, 14);
 				data->modal_secondary_field.handle_mouse_button(p_event, data->ui.font, 14);
-				void (*to_invoke)() = data->modal_buttons.release(data->ui.mouse_pos);
+				void (*to_invoke)() = ui_buttons_release(data->modal_buttons, data->ui.mouse_pos);
 				data->ui.needs_redraw = true;
 				if (to_invoke) {
 					to_invoke();
@@ -68716,8 +68647,8 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 		// Normal (non-modal) left click press / release
 		if (is_pressed) {
 			bool hit_ui = false;
-			hit_ui |= data->buttons.press(data->ui.mouse_pos);
-			hit_ui |= data->sidebar_buttons.press(data->ui.mouse_pos);
+			hit_ui |= ui_buttons_press(data->buttons, data->ui.mouse_pos);
+			hit_ui |= ui_buttons_press(data->sidebar_buttons, data->ui.mouse_pos);
 
 			if (!data->search_field.text.is_empty() &&
 				data->clear_search_rect.has_point(data->ui.mouse_pos)) {
@@ -68738,18 +68669,18 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 				data->active_field = FIELD_NONE;
 			}
 
-			if (data->list_scroll.bounds.has_point(data->ui.mouse_pos)) {
+			if (std::get<0>(data->list_scroll).has_point(data->ui.mouse_pos)) {
 				for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
 					int pidx = data->filtered_indices[i];
-					if (data->projects[pidx].card_rect.has_point(data->ui.mouse_pos)) {
+					if (std::get<4>(data->projects[pidx]).has_point(data->ui.mouse_pos)) {
 						data->selected_project_idx = pidx;
 						rebuild_filtered_list();
 						const ProjectEntry& sel = data->projects[pidx];
-						data->status_text = sel.missing
-												? vformat("Selected missing project: %s", sel.path)
-												: vformat("Selected '%s' (%s)", sel.name, sel.path);
+						data->status_text = std::get<3>(sel)
+												? vformat("Selected missing project: %s", std::get<1>(sel))
+												: vformat("Selected '%s' (%s)", std::get<0>(sel), std::get<1>(sel));
 						data->ui.needs_redraw = true;
-						if (p_event.mouse_button.double_click && !sel.missing) {
+						if (p_event.mouse_button.double_click && !std::get<3>(sel)) {
 							_edit_selected_project();
 						}
 						return;
@@ -68761,8 +68692,8 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 		}
 		else {
 			data->search_field.handle_mouse_button(p_event, data->ui.font, 14);
-			void (*c0)() = data->buttons.release(data->ui.mouse_pos);
-			void (*c1)() = data->sidebar_buttons.release(data->ui.mouse_pos);
+			void (*c0)() = ui_buttons_release(data->buttons, data->ui.mouse_pos);
+			void (*c1)() = ui_buttons_release(data->sidebar_buttons, data->ui.mouse_pos);
 			void (*to_invoke)() = c1 ? c1 : c0;
 			data->ui.needs_redraw = true;
 			if (to_invoke) {
@@ -68833,7 +68764,7 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 		if (target_field) {
 			if (target_field->handle_key(p_event)) {
 				if (data->active_field == FIELD_SEARCH) {
-					data->list_scroll.offset = 0.0f;
+					std::get<1>(data->list_scroll) = 0.0f;
 					rebuild_filtered_list();
 				}
 				data->modal_error_text = String();
@@ -68966,7 +68897,7 @@ void ProjectManager::process_and_draw()
 
 	for (uint32_t i = 0; i < btn_count; i++) {
 		UIButton& btn = data->buttons[i];
-		btn.rect = Rect2(btn_x, btn_y, btn_w, btn_h);
+		std::get<1>(btn) = Rect2(btn_x, btn_y, btn_w, btn_h);
 		UIDraw::draw_button(ci, font, btn, 14);
 		btn_x += btn_w + btn_gap;
 	}
@@ -69008,16 +68939,16 @@ void ProjectManager::process_and_draw()
 	const float workspace_h = MAX(0.0f, H - y - pad - status_h - 10.0f);
 
 	for (uint32_t i = 0; i < data->projects.size(); i++) {
-		data->projects[i].card_rect = Rect2();
+		std::get<4>(data->projects[i]) = Rect2();
 	}
 
 	if (workspace_h > 0.0f) {
-		data->layout.compute_sidebar_split(
+		ui_split_compute_sidebar(data->layout, 
 			Rect2(pad, y, content_w, workspace_h), 420.0f, 180.0f, 0.28f, 14.0f);
-		const Rect2 list_rect = data->layout.primary_rect;
-		const Rect2 sidebar_rect = data->layout.secondary_rect;
+		const Rect2 list_rect = std::get<0>(data->layout);
+		const Rect2 sidebar_rect = std::get<1>(data->layout);
 
-		data->list_scroll.bounds = list_rect;
+		std::get<0>(data->list_scroll) = list_rect;
 		Renderer::canvas_item_add_rect(ci, list_rect, col_workspace);
 
 		// Project cards inside list_scroll.bounds
@@ -69030,7 +68961,7 @@ void ProjectManager::process_and_draw()
 		const float total_list_h =
 			vis_count > 0 ? vis_count * card_h + (vis_count - 1) * card_gap : 0.0f;
 
-		data->list_scroll.update_metrics(total_list_h, inner_h);
+		ui_scroll_update_metrics(data->list_scroll, total_list_h, inner_h);
 
 		if (vis_count == 0) {
 			if (font.is_valid() && card_w > 24.0f && inner_h > 30.0f) {
@@ -69049,7 +68980,7 @@ void ProjectManager::process_and_draw()
 			for (uint32_t i = 0; i < vis_count; i++) {
 				int pidx = data->filtered_indices[i];
 				ProjectEntry& proj = data->projects[pidx];
-				float cy = top_clip + i * (card_h + card_gap) - data->list_scroll.offset;
+				float cy = top_clip + i * (card_h + card_gap) - std::get<1>(data->list_scroll);
 				if (cy + card_h <= top_clip || cy >= bot_clip) {
 					continue;
 				}
@@ -69061,36 +68992,36 @@ void ProjectManager::process_and_draw()
 				}
 
 				Rect2 crect(pad + list_pad, draw_y, card_w, draw_h);
-				proj.card_rect = crect;
+				std::get<4>(proj) = crect;
 
 				const bool is_sel = (pidx == data->selected_project_idx);
-				Color cbg = is_sel ? col_card_selected : (proj.hovered ? col_card_hover : col_card);
+				Color cbg = is_sel ? col_card_selected : (std::get<5>(proj) ? col_card_hover : col_card);
 				Color strip_col =
-					proj.missing ? col_warn
+					std::get<3>(proj) ? col_warn
 								 : (is_sel ? col_accent
-										   : (proj.favorite ? Color(0.95f, 0.78f, 0.20f, 1.0f)
+										   : (std::get<2>(proj) ? Color(0.95f, 0.78f, 0.20f, 1.0f)
 															: Color(0.26f, 0.31f, 0.38f, 1.0f)));
 				UIDraw::draw_header_banner(ci, crect, cbg, strip_col, 4.0f);
 
 				if (font.is_valid() && draw_h >= 48.0f && card_w > 32.0f) {
-					String title = proj.favorite ? ("[★] " + proj.name) : proj.name;
-					if (proj.missing) {
+					String title = std::get<2>(proj) ? ("[★] " + std::get<0>(proj)) : std::get<0>(proj);
+					if (std::get<3>(proj)) {
 						title += "  [Missing]";
 					}
 					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + 27.0f), title,
 						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, 15,
-						proj.missing ? col_warn : col_text);
-					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + 50.0f), proj.path,
+						std::get<3>(proj) ? col_warn : col_text);
+					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + 50.0f), std::get<1>(proj),
 						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, 12, col_subtext);
 				}
 			}
 
-			data->list_scroll.draw_scrollbar(
+			ui_scroll_draw(data->list_scroll, 
 				ci, pad + list_rect.size.x - 8.0f, top_clip, inner_h, total_list_h, col_accent);
 		}
 
 		// Right Action Sidebar
-		if (data->layout.show_secondary) {
+		if (std::get<2>(data->layout)) {
 			const float sx = sidebar_rect.position.x;
 			const float sidebar_w = sidebar_rect.size.x;
 			Renderer::canvas_item_add_rect(ci, sidebar_rect, col_sidebar);
@@ -69114,17 +69045,17 @@ void ProjectManager::process_and_draw()
 					}
 				}
 				if (sy + sbtn_h <= y + workspace_h - 6.0f) {
-					sbtn.rect = Rect2(sx + 12.0f, sy, sbtn_w, sbtn_h);
+					std::get<1>(sbtn) = Rect2(sx + 12.0f, sy, sbtn_w, sbtn_h);
 					UIDraw::draw_button(ci, font, sbtn, 14);
 				}
 				else {
-					sbtn.rect = Rect2();
+					std::get<1>(sbtn) = Rect2();
 				}
 				sy += sbtn_h + sbtn_gap;
 			}
 		}
 		else {
-			data->sidebar_buttons.clear_rects();
+			ui_buttons_clear_rects(data->sidebar_buttons);
 		}
 	}
 
@@ -69242,7 +69173,7 @@ void ProjectManager::process_and_draw()
 		float mbtn_x = mx + mw - 18.0f - total_mbtns_w;
 		float mbtn_y = my + mh - 16.0f - mbtn_h;
 		for (uint32_t i = 0; i < data->modal_buttons.size(); i++) {
-			data->modal_buttons[i].rect = Rect2(mbtn_x, mbtn_y, mbtn_w, mbtn_h);
+			std::get<1>(data->modal_buttons[i]) = Rect2(mbtn_x, mbtn_y, mbtn_w, mbtn_h);
 			UIDraw::draw_button(ci, font, data->modal_buttons[i], 13);
 			mbtn_x += mbtn_w + mbtn_gap;
 		}
@@ -69271,9 +69202,9 @@ void ProjectManager::_new_project()
 	data->modal_error_text = String();
 	data->active_field = FIELD_MODAL_PRIMARY;
 	data->modal_buttons.clear();
-	data->modal_buttons.add("Cancel", &ProjectManager::_cancel_modal);
-	data->modal_buttons.add("Create", &ProjectManager::_confirm_modal);
-	data->modal_buttons.add(
+	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
+	ui_buttons_add(data->modal_buttons, "Create", &ProjectManager::_confirm_modal);
+	ui_buttons_add(data->modal_buttons, 
 		"Create & Edit", &ProjectManager::_confirm_modal_and_edit, nullptr, true);
 	data->ui.needs_redraw = true;
 }
@@ -69289,8 +69220,8 @@ void ProjectManager::_import_project()
 	data->modal_error_text = String();
 	data->active_field = FIELD_MODAL_PRIMARY;
 	data->modal_buttons.clear();
-	data->modal_buttons.add("Cancel", &ProjectManager::_cancel_modal);
-	data->modal_buttons.add("Import", &ProjectManager::_confirm_modal, nullptr, true);
+	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
+	ui_buttons_add(data->modal_buttons, "Import", &ProjectManager::_confirm_modal, nullptr, true);
 	data->ui.needs_redraw = true;
 }
 
@@ -69305,8 +69236,8 @@ void ProjectManager::_scan_projects()
 	data->modal_error_text = String();
 	data->active_field = FIELD_MODAL_PRIMARY;
 	data->modal_buttons.clear();
-	data->modal_buttons.add("Cancel", &ProjectManager::_cancel_modal);
-	data->modal_buttons.add("Scan Folder", &ProjectManager::_confirm_modal, nullptr, true);
+	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
+	ui_buttons_add(data->modal_buttons, "Scan Folder", &ProjectManager::_confirm_modal, nullptr, true);
 	data->ui.needs_redraw = true;
 }
 
@@ -69326,8 +69257,8 @@ void ProjectManager::_edit_selected_project()
 		return;
 	}
 	const ProjectEntry& proj = data->projects[data->selected_project_idx];
-	data->pending_open_path = proj.path;
-	data->pending_open_name = proj.name;
+	data->pending_open_path = std::get<1>(proj);
+	data->pending_open_name = std::get<0>(proj);
 	data->pending_open_play = false;
 }
 
@@ -69337,8 +69268,8 @@ void ProjectManager::_run_selected_project()
 		return;
 	}
 	const ProjectEntry& proj = data->projects[data->selected_project_idx];
-	data->pending_open_path = proj.path;
-	data->pending_open_name = proj.name;
+	data->pending_open_path = std::get<1>(proj);
+	data->pending_open_name = std::get<0>(proj);
 	data->pending_open_play = true;
 }
 
@@ -69348,9 +69279,9 @@ void ProjectManager::_open_selected_folder()
 		return;
 	}
 	const ProjectEntry& proj = data->projects[data->selected_project_idx];
-	Error err = OS::shell_show_in_file_manager(proj.path, true);
-	data->status_text = (err == OK) ? vformat("Opened folder: %s", proj.path)
-									: vformat("Could not open folder: %s", proj.path);
+	Error err = OS::shell_show_in_file_manager(std::get<1>(proj), true);
+	data->status_text = (err == OK) ? vformat("Opened folder: %s", std::get<1>(proj))
+									: vformat("Could not open folder: %s", std::get<1>(proj));
 	data->ui.needs_redraw = true;
 }
 
@@ -69360,18 +69291,18 @@ void ProjectManager::_toggle_favorite_selected()
 		return;
 	}
 	ProjectEntry& proj = data->projects[data->selected_project_idx];
-	proj.favorite = !proj.favorite;
-	String target_path = proj.path;
+	std::get<2>(proj) = !std::get<2>(proj);
+	String target_path = std::get<1>(proj);
 	save_projects();
 	rebuild_filtered_list();
 	for (uint32_t i = 0; i < data->projects.size(); i++) {
-		if (data->projects[i].path == target_path) {
+		if (std::get<1>(data->projects[i]) == target_path) {
 			data->selected_project_idx = (int)i;
 			break;
 		}
 	}
-	data->status_text = proj.favorite ? vformat("Pinned '%s' to favorites.", proj.name)
-									  : vformat("Unpinned '%s' from favorites.", proj.name);
+	data->status_text = std::get<2>(proj) ? vformat("Pinned '%s' to favorites.", std::get<0>(proj))
+									  : vformat("Unpinned '%s' from favorites.", std::get<0>(proj));
 	data->ui.needs_redraw = true;
 }
 
@@ -69380,7 +69311,7 @@ void ProjectManager::_remove_selected_project()
 	if (!_has_any_selected_project()) {
 		return;
 	}
-	String removed_name = data->projects[data->selected_project_idx].name;
+	String removed_name = std::get<0>(data->projects[data->selected_project_idx]);
 	data->projects.remove_at(data->selected_project_idx);
 	save_projects();
 	rebuild_filtered_list();
@@ -69431,29 +69362,29 @@ void ProjectManager::_confirm_modal()
 	auto register_project_dir = [&](const String& p_dir) -> int {
 		String clean = p_dir.simplify_path();
 		for (uint32_t i = 0; i < data->projects.size(); i++) {
-			if (data->projects[i].path == clean) {
+			if (std::get<1>(data->projects[i]) == clean) {
 				VoltaireProjectFile proj_data;
 				if (_read_voltaire_project(clean, &proj_data)) {
-					data->projects[i].missing = false;
-					data->projects[i].name = String::utf8(proj_data.config.project_name);
+					std::get<3>(data->projects[i]) = false;
+					std::get<0>(data->projects[i]) = String::utf8(proj_data.config.project_name);
 				}
 				else {
-					data->projects[i].missing = true;
-					data->projects[i].name = clean.get_file();
+					std::get<3>(data->projects[i]) = true;
+					std::get<0>(data->projects[i]) = clean.get_file();
 				}
 				return (int)i;
 			}
 		}
 		ProjectEntry entry;
-		entry.path = clean;
+		std::get<1>(entry) = clean;
 		VoltaireProjectFile proj_data;
-		if (_read_voltaire_project(entry.path, &proj_data)) {
-			entry.missing = false;
-			entry.name = String::utf8(proj_data.config.project_name);
+		if (_read_voltaire_project(std::get<1>(entry), &proj_data)) {
+			std::get<3>(entry) = false;
+			std::get<0>(entry) = String::utf8(proj_data.config.project_name);
 		}
 		else {
-			entry.missing = true;
-			entry.name = entry.path.get_file();
+			std::get<3>(entry) = true;
+			std::get<0>(entry) = std::get<1>(entry).get_file();
 		}
 		data->projects.push_back(entry);
 		return (int)data->projects.size() - 1;
@@ -69521,7 +69452,7 @@ void ProjectManager::_confirm_modal()
 		rebuild_filtered_list();
 		data->selected_project_idx = idx;
 		rebuild_filtered_list();
-		data->status_text = vformat("Imported project '%s'.", data->projects[idx].name);
+		data->status_text = vformat("Imported project '%s'.", std::get<0>(data->projects[idx]));
 		_cancel_modal();
 		return;
 	}
@@ -70501,7 +70432,7 @@ EditorFileSystem::ScannedDirectory* EditorFileSystem::first_scan_root_dir = null
 int EditorFileSystemDirectory::find_file_index(const String& p_file) const
 {
 	for (int i = 0; i < files.size(); i++) {
-		if (files[i]->file == p_file) {
+		if (std::get<0>(*(files[i])) == p_file) {
 			return i;
 		}
 	}
@@ -70540,7 +70471,7 @@ String EditorFileSystemDirectory::get_file(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, files.size(), "");
 
-	return files[p_idx]->file;
+	return std::get<0>(*(files[p_idx]));
 }
 
 String EditorFileSystemDirectory::get_path() const
@@ -70580,7 +70511,7 @@ String EditorFileSystemDirectory::get_file_path(int p_idx) const
 ResourceUID::ID EditorFileSystemDirectory::get_file_uid(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, files.size(), ResourceUID::INVALID_ID);
-	return files[p_idx]->uid;
+	return std::get<3>(*(files[p_idx]));
 }
 
 Vector<String> EditorFileSystemDirectory::get_file_deps(int p_idx) const
@@ -70588,8 +70519,8 @@ Vector<String> EditorFileSystemDirectory::get_file_deps(int p_idx) const
 	ERR_FAIL_INDEX_V(p_idx, files.size(), Vector<String>());
 	Vector<String> deps;
 
-	for (int i = 0; i < files[p_idx]->deps.size(); i++) {
-		String dep = files[p_idx]->deps[i];
+	for (int i = 0; i < std::get<10>(*(files[p_idx])).size(); i++) {
+		String dep = std::get<10>(*(files[p_idx]))[i];
 		int sep_idx = dep.find("::"); // may contain type information, unwanted
 		if (sep_idx != -1) {
 			dep = dep.substr(0, sep_idx);
@@ -70612,19 +70543,19 @@ Vector<String> EditorFileSystemDirectory::get_file_deps(int p_idx) const
 bool EditorFileSystemDirectory::get_file_import_is_valid(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, files.size(), false);
-	return files[p_idx]->import_valid;
+	return std::get<8>(*(files[p_idx]));
 }
 
 uint64_t EditorFileSystemDirectory::get_file_modified_time(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, files.size(), 0);
-	return files[p_idx]->modified_time;
+	return std::get<4>(*(files[p_idx]));
 }
 
 uint64_t EditorFileSystemDirectory::get_file_import_modified_time(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, files.size(), 0);
-	return files[p_idx]->import_modified_time;
+	return std::get<5>(*(files[p_idx]));
 }
 
 String EditorFileSystemDirectory::get_file_script_class_name(int) const { return String(); }
@@ -70635,13 +70566,13 @@ String EditorFileSystemDirectory::get_file_icon_path(int) const { return String(
 String EditorFileSystemDirectory::get_file_type(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, files.size(), "");
-	return files[p_idx]->type;
+	return std::get<1>(*(files[p_idx]));
 }
 
 String EditorFileSystemDirectory::get_file_resource_script_class(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, files.size(), "");
-	return files[p_idx]->resource_script_class;
+	return std::get<2>(*(files[p_idx]));
 }
 
 String EditorFileSystemDirectory::get_name() { return name; }
@@ -70882,7 +70813,7 @@ String EditorFileSystem::_get_file_by_class_name(EditorFileSystemDirectory* p_di
 {
 	if (p_class_name.is_empty() && !p_dir->files.is_empty()) {
 		r_file_info = p_dir->files[0];
-		return p_dir->get_path().path_join(r_file_info->file);
+		return p_dir->get_path().path_join(std::get<0>(*(r_file_info)));
 	}
 	r_file_info = nullptr;
 	return "";
@@ -70916,26 +70847,26 @@ void EditorFileSystem::_save_filesystem_cache(
 
 	for (int i = 0; i < p_dir->files.size(); i++) {
 		const EditorFileSystemDirectory::FileInfo* file_info = p_dir->files[i];
-		if (!file_info->import_group_file.is_empty()) {
-			group_file_cache.insert(file_info->import_group_file);
+		if (!std::get<9>(*(file_info)).is_empty()) {
+			group_file_cache.insert(std::get<9>(*(file_info)));
 		}
 
-		String type = file_info->type;
-		if (!file_info->resource_script_class.is_empty()) {
-			type += "/" + String(file_info->resource_script_class);
+		String type = std::get<1>(*(file_info));
+		if (!std::get<2>(*(file_info)).is_empty()) {
+			type += "/" + String(std::get<2>(*(file_info)));
 		}
 
 		PackedStringArray cache_string;
-		cache_string.append(file_info->file);
+		cache_string.append(std::get<0>(*(file_info)));
 		cache_string.append(type);
-		cache_string.append(itos(file_info->uid));
-		cache_string.append(itos(file_info->modified_time));
-		cache_string.append(itos(file_info->import_modified_time));
-		cache_string.append(itos(file_info->import_valid));
-		cache_string.append(file_info->import_group_file);
+		cache_string.append(itos(std::get<3>(*(file_info))));
+		cache_string.append(itos(std::get<4>(*(file_info))));
+		cache_string.append(itos(std::get<5>(*(file_info))));
+		cache_string.append(itos(std::get<8>(*(file_info))));
+		cache_string.append(std::get<9>(*(file_info)));
 		cache_string.append(String("<>").join({String(), String(), String(), "0", "0",
-			file_info->import_md5, String("<*>").join(file_info->import_dest_paths)}));
-		cache_string.append(String("<>").join(file_info->deps));
+			std::get<6>(*(file_info)), String("<*>").join(std::get<7>(*(file_info)))}));
+		cache_string.append(String("<>").join(std::get<10>(*(file_info))));
 
 		p_file->store_line(String("::").join(cache_string));
 	}
@@ -71029,13 +70960,13 @@ bool EditorFileSystem::_find_file(
 	int cpos = -1;
 	for (int i = 0; i < fs->files.size(); i++) {
 		if (is_case_sensitive) {
-			if (fs->files[i]->file == file) {
+			if (std::get<0>(*(fs->files[i])) == file) {
 				cpos = i;
 				break;
 			}
 		}
 		else {
-			if (fs->files[i]->file.to_lower() == file_lower) {
+			if (std::get<0>(*(fs->files[i])).to_lower() == file_lower) {
 				cpos = i;
 				break;
 			}
@@ -71062,7 +70993,7 @@ String EditorFileSystem::_impl_get_file_type(const String& p_file) const
 		return "";
 	}
 
-	return fs->files[cpos]->type;
+	return std::get<1>(*(fs->files[cpos]));
 }
 
 EditorFileSystemDirectory* EditorFileSystem::find_file(const String& p_file, int* r_index)
@@ -71102,7 +71033,7 @@ ResourceUID::ID EditorFileSystem::_impl_get_file_uid(const String& p_path) const
 	if (!directory) {
 		return ResourceUID::INVALID_ID;
 	}
-	return directory->files[file_idx]->uid;
+	return std::get<3>(*(directory->files[file_idx]));
 }
 
 EditorFileSystemDirectory* EditorFileSystem::get_filesystem_path(const String& p_path)
@@ -71230,11 +71161,11 @@ void EditorFileSystem::_find_group_files(EditorFileSystemDirectory* efd,
 	int fc = efd->files.size();
 	const EditorFileSystemDirectory::FileInfo* const* files = efd->files.ptr();
 	for (int i = 0; i < fc; i++) {
-		if (groups_to_reimport.has(files[i]->import_group_file)) {
-			if (!group_files.has(files[i]->import_group_file)) {
-				group_files[files[i]->import_group_file] = Vector<String>();
+		if (groups_to_reimport.has(std::get<9>(*(files[i])))) {
+			if (!group_files.has(std::get<9>(*(files[i])))) {
+				group_files[std::get<9>(*(files[i]))] = Vector<String>();
 			}
-			group_files[files[i]->import_group_file].push_back(efd->get_file_path(i));
+			group_files[std::get<9>(*(files[i]))].push_back(efd->get_file_path(i));
 		}
 	}
 
@@ -71300,8 +71231,8 @@ ResourceUID::ID EditorFileSystem::_resource_saver_get_resource_id_for_path(
 			return ResourceUID::INVALID_ID;
 		}
 	}
-	else if (fs->files[cpos]->uid != ResourceUID::INVALID_ID) {
-		return fs->files[cpos]->uid;
+	else if (std::get<3>(*(fs->files[cpos])) != ResourceUID::INVALID_ID) {
+		return std::get<3>(*(fs->files[cpos]));
 	}
 	else if (p_generate) {
 		return ResourceUID::create_id_for_path(

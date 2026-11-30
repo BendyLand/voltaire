@@ -624,8 +624,6 @@ void Renderer::finalize()
 	RendererSceneCull::finalize();
 	memdelete(viewport);
 	viewport = nullptr;
-	particles_storage = nullptr;
-	fog = nullptr;
 	canvas_render = nullptr;
 	RendererEnvironmentStorage::finalize();
 	RendererCompositorStorage::finalize();
@@ -2445,214 +2443,214 @@ void Renderer::decal_set_distance_fade(RID p_decal, bool p_enabled, float p_begi
 
 RID Renderer::particles_create()
 {
-	RID ret = Renderer::particles_storage->particles_allocate();
-	Renderer::particles_storage->particles_initialize(ret);
+	RID ret = RendererParticlesStorage::particles_allocate();
+	RendererParticlesStorage::particles_initialize(ret);
 	return ret;
 }
 
 void Renderer::particles_set_mode(RID p_particles, RSE::ParticlesMode p_mode)
 {
-	Renderer::particles_storage->particles_set_mode(p_particles, p_mode);
+	RendererParticlesStorage::particles_set_mode(p_particles, p_mode);
 }
 
 void Renderer::particles_set_draw_passes(RID p_particles, int p_count)
 {
-	Renderer::particles_storage->particles_set_draw_passes(p_particles, p_count);
+	RendererParticlesStorage::particles_set_draw_passes(p_particles, p_count);
 }
 
 void Renderer::particles_set_draw_pass_mesh(RID p_particles, int p_pass, RID p_mesh)
 {
-	Renderer::particles_storage->particles_set_draw_pass_mesh(p_particles, p_pass, p_mesh);
+	RendererParticlesStorage::particles_set_draw_pass_mesh(p_particles, p_pass, p_mesh);
 }
 
 void Renderer::particles_restart(RID p_particles)
 {
-	Renderer::particles_storage->particles_restart(p_particles);
+	RendererParticlesStorage::particles_restart(p_particles);
 }
 
 void Renderer::particles_set_emitting(RID p_particles, bool p_emitting)
 {
-	Renderer::particles_storage->particles_set_emitting(p_particles, p_emitting);
+	RendererParticlesStorage::particles_set_emitting(p_particles, p_emitting);
 }
 
 void Renderer::particles_set_seed(RID p_particles, uint32_t p_seed)
 {
-	Renderer::particles_storage->particles_set_seed(p_particles, p_seed);
+	RendererParticlesStorage::particles_set_seed(p_particles, p_seed);
 }
 
 void Renderer::particles_request_process_time(
 	RID p_particles, real_t p_time, real_t p_interpolation)
 {
-	Renderer::particles_storage->particles_request_process_time(p_particles, p_time, p_interpolation);
+	RendererParticlesStorage::particles_request_process_time(p_particles, p_time, p_interpolation);
 }
 
 void Renderer::particles_set_one_shot(RID p_particles, bool p_one_shot)
 {
-	Renderer::particles_storage->particles_set_one_shot(p_particles, p_one_shot);
+	RendererParticlesStorage::particles_set_one_shot(p_particles, p_one_shot);
 }
 
 void Renderer::particles_set_emission_transform(RID p_particles, const Transform3D& p_transform)
 {
-	Renderer::particles_storage->particles_set_emission_transform(p_particles, p_transform);
+	RendererParticlesStorage::particles_set_emission_transform(p_particles, p_transform);
 }
 
 void Renderer::particles_set_use_local_coordinates(RID p_particles, bool p_enable)
 {
-	Renderer::particles_storage->particles_set_use_local_coordinates(p_particles, p_enable);
+	RendererParticlesStorage::particles_set_use_local_coordinates(p_particles, p_enable);
 }
 
 AABB Renderer::particles_get_current_aabb(RID p_particles)
 {
-	return Renderer::particles_storage->particles_get_current_aabb(p_particles);
+	return RendererParticlesStorage::particles_get_current_aabb(p_particles);
 }
 
 void Renderer::particles_emit(RID p_particles, const Transform3D& p_transform,
 	const Vector3& p_velocity, const Color& p_color, const Color& p_custom, uint32_t p_emit_flags)
 {
-	Renderer::particles_storage->particles_emit(
+	RendererParticlesStorage::particles_emit(
 		p_particles, p_transform, p_velocity, p_color, p_custom, p_emit_flags);
 }
 
 void Renderer::particles_set_amount(RID p_particles, int p_amount)
 {
-	Renderer::particles_storage->particles_set_amount(p_particles, p_amount);
+	RendererParticlesStorage::particles_set_amount(p_particles, p_amount);
 }
 
 void Renderer::particles_set_amount_ratio(RID p_particles, float p_ratio)
 {
-	Renderer::particles_storage->particles_set_amount_ratio(p_particles, p_ratio);
+	RendererParticlesStorage::particles_set_amount_ratio(p_particles, p_ratio);
 }
 
 void Renderer::particles_set_lifetime(RID p_particles, double p_lifetime)
 {
-	Renderer::particles_storage->particles_set_lifetime(p_particles, p_lifetime);
+	RendererParticlesStorage::particles_set_lifetime(p_particles, p_lifetime);
 }
 
 void Renderer::particles_set_fixed_fps(RID p_particles, int p_fps)
 {
-	Renderer::particles_storage->particles_set_fixed_fps(p_particles, p_fps);
+	RendererParticlesStorage::particles_set_fixed_fps(p_particles, p_fps);
 }
 
 void Renderer::particles_set_fractional_delta(RID p_particles, bool p_enable)
 {
-	Renderer::particles_storage->particles_set_fractional_delta(p_particles, p_enable);
+	RendererParticlesStorage::particles_set_fractional_delta(p_particles, p_enable);
 }
 
 void Renderer::particles_set_interpolate(RID p_particles, bool p_enable)
 {
-	Renderer::particles_storage->particles_set_interpolate(p_particles, p_enable);
+	RendererParticlesStorage::particles_set_interpolate(p_particles, p_enable);
 }
 
 void Renderer::particles_set_pre_process_time(RID p_particles, double p_time)
 {
-	Renderer::particles_storage->particles_set_pre_process_time(p_particles, p_time);
+	RendererParticlesStorage::particles_set_pre_process_time(p_particles, p_time);
 }
 
 void Renderer::particles_set_explosiveness_ratio(RID p_particles, float p_ratio)
 {
-	Renderer::particles_storage->particles_set_explosiveness_ratio(p_particles, p_ratio);
+	RendererParticlesStorage::particles_set_explosiveness_ratio(p_particles, p_ratio);
 }
 
 void Renderer::particles_set_randomness_ratio(RID p_particles, float p_ratio)
 {
-	Renderer::particles_storage->particles_set_randomness_ratio(p_particles, p_ratio);
+	RendererParticlesStorage::particles_set_randomness_ratio(p_particles, p_ratio);
 }
 
 void Renderer::particles_set_draw_order(RID p_particles, RSE::ParticlesDrawOrder p_order)
 {
-	Renderer::particles_storage->particles_set_draw_order(p_particles, p_order);
+	RendererParticlesStorage::particles_set_draw_order(p_particles, p_order);
 }
 
 void Renderer::particles_set_speed_scale(RID p_particles, double p_scale)
 {
-	Renderer::particles_storage->particles_set_speed_scale(p_particles, p_scale);
+	RendererParticlesStorage::particles_set_speed_scale(p_particles, p_scale);
 }
 
 void Renderer::particles_set_collision_base_size(RID p_particles, float p_size)
 {
-	Renderer::particles_storage->particles_set_collision_base_size(p_particles, p_size);
+	RendererParticlesStorage::particles_set_collision_base_size(p_particles, p_size);
 }
 
 void Renderer::particles_set_transform_align_channel_filter(
 	RID p_particles, RSE::ParticlesTransformAlignCustomSrc p_channel)
 {
-	Renderer::particles_storage->particles_set_transform_align_channel_filter(p_particles, p_channel);
+	RendererParticlesStorage::particles_set_transform_align_channel_filter(p_particles, p_channel);
 }
 
 void Renderer::particles_set_interp_to_end(RID p_particles, float p_interp)
 {
-	Renderer::particles_storage->particles_set_interp_to_end(p_particles, p_interp);
+	RendererParticlesStorage::particles_set_interp_to_end(p_particles, p_interp);
 }
 
 void Renderer::particles_set_trails(RID p_particles, bool p_enable, float p_length_sec)
 {
-	Renderer::particles_storage->particles_set_trails(p_particles, p_enable, p_length_sec);
+	RendererParticlesStorage::particles_set_trails(p_particles, p_enable, p_length_sec);
 }
 
 void Renderer::particles_set_transform_align_axis(
 	RID p_particles, RSE::ParticlesTransformAlignAxis p_axis)
 {
-	Renderer::particles_storage->particles_set_transform_align_axis(p_particles, p_axis);
+	RendererParticlesStorage::particles_set_transform_align_axis(p_particles, p_axis);
 }
 
 RID Renderer::particles_collision_create()
 {
-	RID ret = Renderer::particles_storage->particles_collision_allocate();
-	Renderer::particles_storage->particles_collision_initialize(ret);
+	RID ret = RendererParticlesStorage::particles_collision_allocate();
+	RendererParticlesStorage::particles_collision_initialize(ret);
 	return ret;
 }
 
 void Renderer::particles_collision_set_collision_type(
 	RID p_particles_collision, RSE::ParticlesCollisionType p_type)
 {
-	Renderer::particles_storage->particles_collision_set_collision_type(p_particles_collision, p_type);
+	RendererParticlesStorage::particles_collision_set_collision_type(p_particles_collision, p_type);
 }
 
 void Renderer::particles_collision_height_field_update(RID p_particles_collision)
 {
-	Renderer::particles_storage->particles_collision_height_field_update(p_particles_collision);
+	RendererParticlesStorage::particles_collision_height_field_update(p_particles_collision);
 }
 
 void Renderer::particles_collision_set_cull_mask(RID p_particles_collision, uint32_t p_cull_mask)
 {
-	Renderer::particles_storage->particles_collision_set_cull_mask(p_particles_collision, p_cull_mask);
+	RendererParticlesStorage::particles_collision_set_cull_mask(p_particles_collision, p_cull_mask);
 }
 
 void Renderer::particles_collision_set_field_texture(RID p_particles_collision, RID p_texture)
 {
-	Renderer::particles_storage->particles_collision_set_field_texture(p_particles_collision, p_texture);
+	RendererParticlesStorage::particles_collision_set_field_texture(p_particles_collision, p_texture);
 }
 
 void Renderer::particles_collision_set_height_field_mask(RID p_particles_collision, uint32_t p_mask)
 {
-	Renderer::particles_storage->particles_collision_set_height_field_mask(p_particles_collision, p_mask);
+	RendererParticlesStorage::particles_collision_set_height_field_mask(p_particles_collision, p_mask);
 }
 
 void Renderer::particles_collision_set_attractor_strength(
 	RID p_particles_collision, real_t p_strength)
 {
-	Renderer::particles_storage->particles_collision_set_attractor_strength(
+	RendererParticlesStorage::particles_collision_set_attractor_strength(
 		p_particles_collision, p_strength);
 }
 
 void Renderer::particles_collision_set_attractor_attenuation(
 	RID p_particles_collision, real_t p_attenuation)
 {
-	Renderer::particles_storage->particles_collision_set_attractor_attenuation(
+	RendererParticlesStorage::particles_collision_set_attractor_attenuation(
 		p_particles_collision, p_attenuation);
 }
 
 void Renderer::particles_collision_set_sphere_radius(
 	RID p_particles_collision, real_t p_radius)
 {
-	Renderer::particles_storage->particles_collision_set_sphere_radius(
+	RendererParticlesStorage::particles_collision_set_sphere_radius(
 		p_particles_collision, p_radius);
 }
 
 void Renderer::particles_collision_set_box_extents(
 	RID p_particles_collision, const Vector3& p_extents)
 {
-	Renderer::particles_storage->particles_collision_set_box_extents(
+	RendererParticlesStorage::particles_collision_set_box_extents(
 		p_particles_collision, p_extents);
 }
 
@@ -2727,14 +2725,14 @@ void Renderer::light_area_set_texture(RID p_light, RID p_texture)
 
 RID Renderer::fog_volume_create()
 {
-	RID ret = Renderer::fog->fog_volume_allocate();
-	Renderer::fog->fog_volume_initialize(ret);
+	RID ret = RendererFog::fog_volume_allocate();
+	RendererFog::fog_volume_initialize(ret);
 	return ret;
 }
 
 void Renderer::fog_volume_set_shape(RID p_fog_volume, RSE::FogVolumeShape p_shape)
 {
-	Renderer::fog->fog_volume_set_shape(p_fog_volume, p_shape);
+	RendererFog::fog_volume_set_shape(p_fog_volume, p_shape);
 }
 
 RID Renderer::voxel_gi_create()
@@ -5247,7 +5245,7 @@ void RendererCanvasCull::canvas_item_add_particles(RID p_item, RID p_particles, 
 
 	// take the chance and request processing for them, at least once until they become visible
 	// again
-	Renderer::particles_storage->particles_request_process(p_particles);
+	RendererParticlesStorage::particles_request_process(p_particles);
 }
 
 void RendererCanvasCull::canvas_item_add_multimesh(RID p_item, RID p_mesh, RID p_texture)
@@ -9137,7 +9135,7 @@ const Rect2& RCR::Item::get_rect() const
 			const Item::CommandParticles* particles_cmd =
 				reinterpret_cast<const Item::CommandParticles*>(c);
 			if (particles_cmd->particles.is_valid()) {
-				AABB aabb = Renderer::particles_storage->particles_get_aabb(particles_cmd->particles);
+				AABB aabb = RendererParticlesStorage::particles_get_aabb(particles_cmd->particles);
 				r = Rect2(aabb.position.x, aabb.position.y, aabb.size.x, aabb.size.y);
 			}
 
@@ -9947,7 +9945,7 @@ RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::enviro
 	if (env->tone_mapper == RSE::ENV_TONE_MAPPER_LINEAR) {
 		// Linear has no tonemapping parameters
 	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_REINHARD) {
-		tonemap_parameters.white_squared = (white * white) / p_output_max_value;
+		tonemap_parameters.tonemapper_params[0] = (white * white) / p_output_max_value;
 	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_FILMIC) {
 		// These constants must match those in the shader code.
 		// exposure_bias: Input scale (color *= bias, white *= bias) to make the brightness consistent with other tonemappers
@@ -9961,7 +9959,7 @@ RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::enviro
 		const float E = 0.01f;
 		const float F = 0.30f;
 
-		tonemap_parameters.white_tonemapped = ((white * (A * white + C * B) + D * E) / (white * (A * white + B) + D * F)) - E / F;
+		tonemap_parameters.tonemapper_params[0] = ((white * (A * white + C * B) + D * E) / (white * (A * white + B) + D * F)) - E / F;
 	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_ACES) {
 		// These constants must match those in the shader code.
 		const float exposure_bias = 1.8f;
@@ -9973,7 +9971,7 @@ RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::enviro
 
 		white *= exposure_bias;
 		float white_tonemapped = (white * (white + A) - B) / (white * (C * white + D) + E);
-		tonemap_parameters.white_tonemapped = white_tonemapped;
+		tonemap_parameters.tonemapper_params[0] = white_tonemapped;
 	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_AGX) {
 		// Calculate allenwp tonemapping curve parameters on the CPU to improve shader performance.
 		// Source and details: https://allenwp.com/blog/2025/05/29/allenwp-tonemapping-curve/
@@ -9998,10 +9996,10 @@ RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::enviro
 		awp_w = awp_w / awp_shoulder_max;
 		awp_w = awp_w * awp_slope;
 
-		tonemap_parameters.awp_contrast = env->tonemap_agx_contrast;
-		tonemap_parameters.awp_toe_a = awp_toe_a;
-		tonemap_parameters.awp_slope = awp_slope;
-		tonemap_parameters.awp_w = awp_w;
+		tonemap_parameters.tonemapper_params[0] = env->tonemap_agx_contrast;
+		tonemap_parameters.tonemapper_params[1] = awp_toe_a;
+		tonemap_parameters.tonemapper_params[2] = awp_slope;
+		tonemap_parameters.tonemapper_params[3] = awp_w;
 	}
 
 	return tonemap_parameters;
@@ -11454,7 +11452,7 @@ void RendererSceneCull::_instance_pair(Instance* p_A, Instance* p_B)
 		InstanceBaseData* collision = B->base_data;
 
 		if ((collision->cull_mask & A->layer_mask)) {
-			Renderer::particles_storage->particles_add_collision(A->base, collision->instance);
+			RendererParticlesStorage::particles_add_collision(A->base, collision->instance);
 		}
 	}
 }
@@ -11599,7 +11597,7 @@ void RendererSceneCull::_instance_unpair(Instance* p_A, Instance* p_B)
 		InstanceBaseData* collision = B->base_data;
 
 		if ((collision->cull_mask & A->layer_mask)) {
-			Renderer::particles_storage->particles_remove_collision(A->base, collision->instance);
+			RendererParticlesStorage::particles_remove_collision(A->base, collision->instance);
 		}
 	}
 }
@@ -11966,8 +11964,8 @@ void RendererSceneCull::instance_set_base(RID p_instance, RID p_base)
 		case RSE::INSTANCE_PARTICLES_COLLISION: {
 			InstanceBaseData* collision = memnew(InstanceBaseData);
 			collision->instance =
-				Renderer::particles_storage->particles_collision_instance_create(p_base);
-			Renderer::particles_storage->particles_collision_instance_set_active(
+				RendererParticlesStorage::particles_collision_instance_create(p_base);
+			RendererParticlesStorage::particles_collision_instance_set_active(
 				collision->instance, instance->visible);
 			instance->base_data = collision;
 		} break;
@@ -12300,7 +12298,7 @@ void RendererSceneCull::instance_set_visible(RID p_instance, bool p_visible)
 
 	if (instance->base_type == RSE::INSTANCE_PARTICLES_COLLISION) {
 		InstanceBaseData* collision = instance->base_data;
-		Renderer::particles_storage->particles_collision_instance_set_active(
+		RendererParticlesStorage::particles_collision_instance_set_active(
 			collision->instance, p_visible);
 	}
 
@@ -12569,11 +12567,11 @@ void RendererSceneCull::instance_geometry_set_visibility_range(RID p_instance, f
 	if (instance->scenario && instance->visibility_index != -1) {
 		InstanceVisibilityData& vd =
 			instance->scenario->instance_visibility[instance->visibility_index];
-		vd.range_begin = instance->visibility_range_begin;
-		vd.range_end = instance->visibility_range_end;
-		vd.range_begin_margin = instance->visibility_range_begin_margin;
-		vd.range_end_margin = instance->visibility_range_end_margin;
-		vd.fade_mode = p_fade_mode;
+		std::get<5>(vd) = instance->visibility_range_begin;
+		std::get<6>(vd) = instance->visibility_range_end;
+		std::get<7>(vd) = instance->visibility_range_begin_margin;
+		std::get<8>(vd) = instance->visibility_range_end_margin;
+		std::get<2>(vd) = p_fade_mode;
 	}
 }
 
@@ -12659,15 +12657,15 @@ void RendererSceneCull::_update_instance_visibility_dependencies(Instance* p_ins
 		p_instance->visibility_index = -1;
 	}
 	else if (needs_visibility_cull && p_instance->visibility_index == -1) {
-		InstanceVisibilityData vd;
-		vd.instance = p_instance;
-		vd.range_begin = p_instance->visibility_range_begin;
-		vd.range_end = p_instance->visibility_range_end;
-		vd.range_begin_margin = p_instance->visibility_range_begin_margin;
-		vd.range_end_margin = p_instance->visibility_range_end_margin;
-		vd.position = p_instance->transformed_aabb.get_center();
-		vd.array_index = p_instance->array_index;
-		vd.fade_mode = p_instance->visibility_range_fade_mode;
+		InstanceVisibilityData vd = make_instance_visibility_data();
+		std::get<4>(vd) = p_instance;
+		std::get<5>(vd) = p_instance->visibility_range_begin;
+		std::get<6>(vd) = p_instance->visibility_range_end;
+		std::get<7>(vd) = p_instance->visibility_range_begin_margin;
+		std::get<8>(vd) = p_instance->visibility_range_end_margin;
+		std::get<3>(vd) = p_instance->transformed_aabb.get_center();
+		std::get<1>(vd) = p_instance->array_index;
+		std::get<2>(vd) = p_instance->visibility_range_fade_mode;
 
 		p_instance->scenario->instance_visibility.insert(
 			vd, p_instance->visibility_dependencies_depth);
@@ -12855,19 +12853,19 @@ void RendererSceneCull::_update_instance(Instance* p_instance)
 			voxel_gi->probe_instance, *instance_xform);
 	}
 	else if (p_instance->base_type == RSE::INSTANCE_PARTICLES) {
-		Renderer::particles_storage->particles_set_emission_transform(p_instance->base, *instance_xform);
+		RendererParticlesStorage::particles_set_emission_transform(p_instance->base, *instance_xform);
 	}
 	else if (p_instance->base_type == RSE::INSTANCE_PARTICLES_COLLISION) {
 		InstanceBaseData* collision = p_instance->base_data;
 
 		// remove materials no longer used and un-own them
-		if (Renderer::particles_storage->particles_collision_is_heightfield(p_instance->base)) {
+		if (RendererParticlesStorage::particles_collision_is_heightfield(p_instance->base)) {
 			data->heightfield_particle_colliders_update_list.insert(p_instance);
 		}
-		Renderer::particles_storage->particles_collision_instance_set_transform(
+		RendererParticlesStorage::particles_collision_instance_set_transform(
 			collision->instance, *instance_xform);
 		collision->cull_mask =
-			Renderer::particles_storage->particles_collision_get_cull_mask(p_instance->base);
+			RendererParticlesStorage::particles_collision_get_cull_mask(p_instance->base);
 	}
 	else if (p_instance->base_type == RSE::INSTANCE_FOG_VOLUME) {
 		InstanceBaseData* volume = p_instance->base_data;
@@ -13077,7 +13075,7 @@ void RendererSceneCull::_update_instance(Instance* p_instance)
 	}
 
 	if (p_instance->visibility_index != -1) {
-		p_instance->scenario->instance_visibility[p_instance->visibility_index].position =
+		std::get<3>(p_instance->scenario->instance_visibility[p_instance->visibility_index]) =
 			p_instance->transformed_aabb.get_center();
 	}
 
@@ -13198,8 +13196,8 @@ void RendererSceneCull::_unpair_instance(Instance* p_instance)
 			p_instance->scenario->instance_aabbs[swap_with_index];
 
 		if (swapped_instance->visibility_index != -1) {
-			swapped_instance->scenario->instance_visibility[swapped_instance->visibility_index]
-				.array_index = swapped_instance->array_index;
+			std::get<1>(swapped_instance->scenario->instance_visibility[swapped_instance->visibility_index]) =
+				swapped_instance->array_index;
 		}
 
 		for (Instance* E : swapped_instance->visibility_dependencies) {
@@ -13277,16 +13275,16 @@ void RendererSceneCull::_update_instance_aabb(Instance* p_instance)
 			new_aabb = *p_instance->custom_aabb;
 		}
 		else {
-			new_aabb = Renderer::particles_storage->particles_get_aabb(p_instance->base);
+			new_aabb = RendererParticlesStorage::particles_get_aabb(p_instance->base);
 		}
 
 	} break;
 	case RSE::INSTANCE_PARTICLES_COLLISION: {
-		new_aabb = Renderer::particles_storage->particles_collision_get_aabb(p_instance->base);
+		new_aabb = RendererParticlesStorage::particles_collision_get_aabb(p_instance->base);
 
 	} break;
 	case RSE::INSTANCE_FOG_VOLUME: {
-		new_aabb = Renderer::fog->fog_volume_get_aabb(p_instance->base);
+		new_aabb = RendererFog::fog_volume_get_aabb(p_instance->base);
 	} break;
 	case RSE::INSTANCE_VISIBLITY_NOTIFIER: {
 		new_aabb = RendererUtilities::visibility_notifier_get_aabb(p_instance->base);
@@ -13722,7 +13720,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 					Instance* instance = data->instance_shadow_cull_result[j];
 					const bool is_inactive_particle =
 						(instance->base_type == RSE::INSTANCE_PARTICLES) &&
-						Renderer::particles_storage->particles_is_inactive(instance->base);
+						RendererParticlesStorage::particles_is_inactive(instance->base);
 					if (!instance->visible ||
 						!((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) ||
 						!instance->base_data->can_cast_shadows ||
@@ -13800,7 +13798,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 					Instance* instance = data->instance_shadow_cull_result[j];
 					const bool is_inactive_particle =
 						(instance->base_type == RSE::INSTANCE_PARTICLES) &&
-						Renderer::particles_storage->particles_is_inactive(instance->base);
+						RendererParticlesStorage::particles_is_inactive(instance->base);
 					if (!instance->visible ||
 						!((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) ||
 						!instance->base_data->can_cast_shadows ||
@@ -13873,7 +13871,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 			Instance* instance = data->instance_shadow_cull_result[j];
 			const bool is_inactive_particle =
 				(instance->base_type == RSE::INSTANCE_PARTICLES) &&
-				Renderer::particles_storage->particles_is_inactive(instance->base);
+				RendererParticlesStorage::particles_is_inactive(instance->base);
 			if (!instance->visible || !((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) ||
 				!instance->base_data->can_cast_shadows ||
 				!(p_visible_layers & instance->layer_mask &
@@ -13944,7 +13942,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance* p_instance,
 			Instance* instance = data->instance_shadow_cull_result[j];
 			const bool is_inactive_particle =
 				(instance->base_type == RSE::INSTANCE_PARTICLES) &&
-				Renderer::particles_storage->particles_is_inactive(instance->base);
+				RendererParticlesStorage::particles_is_inactive(instance->base);
 			if (!instance->visible || !((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) ||
 				!instance->base_data->can_cast_shadows ||
 				!(p_visible_layers & instance->layer_mask &
@@ -13981,45 +13979,45 @@ template <bool p_fade_check>
 int RendererSceneCull::_visibility_range_check(
 	InstanceVisibilityData& r_vis_data, const Vector3& p_camera_pos, uint64_t p_viewport_mask)
 {
-	float dist = p_camera_pos.distance_to(r_vis_data.position);
-	const RSE::VisibilityRangeFadeMode& fade_mode = r_vis_data.fade_mode;
+	float dist = p_camera_pos.distance_to(std::get<3>(r_vis_data));
+	const RSE::VisibilityRangeFadeMode& fade_mode = std::get<2>(r_vis_data);
 
-	float begin_offset = -r_vis_data.range_begin_margin;
-	float end_offset = r_vis_data.range_end_margin;
+	float begin_offset = -std::get<7>(r_vis_data);
+	float end_offset = std::get<8>(r_vis_data);
 
 	if (fade_mode == RSE::VISIBILITY_RANGE_FADE_DISABLED &&
-		!(p_viewport_mask & r_vis_data.viewport_state)) {
+		!(p_viewport_mask & std::get<0>(r_vis_data))) {
 		begin_offset = -begin_offset;
 		end_offset = -end_offset;
 	}
 
-	if (r_vis_data.range_end > 0.0f && dist > r_vis_data.range_end + end_offset) {
-		r_vis_data.viewport_state &= ~p_viewport_mask;
+	if (std::get<6>(r_vis_data) > 0.0f && dist > std::get<6>(r_vis_data) + end_offset) {
+		std::get<0>(r_vis_data) &= ~p_viewport_mask;
 		return -1;
 	}
-	else if (r_vis_data.range_begin > 0.0f && dist < r_vis_data.range_begin + begin_offset) {
-		r_vis_data.viewport_state &= ~p_viewport_mask;
+	else if (std::get<5>(r_vis_data) > 0.0f && dist < std::get<5>(r_vis_data) + begin_offset) {
+		std::get<0>(r_vis_data) &= ~p_viewport_mask;
 		return 1;
 	}
 	else {
-		r_vis_data.viewport_state |= p_viewport_mask;
+		std::get<0>(r_vis_data) |= p_viewport_mask;
 		if (p_fade_check) {
 			if (fade_mode != RSE::VISIBILITY_RANGE_FADE_DISABLED) {
-				r_vis_data.children_fade_alpha = 1.0f;
-				if (r_vis_data.range_end > 0.0f && dist > r_vis_data.range_end - end_offset) {
+				std::get<9>(r_vis_data) = 1.0f;
+				if (std::get<6>(r_vis_data) > 0.0f && dist > std::get<6>(r_vis_data) - end_offset) {
 					if (fade_mode == RSE::VISIBILITY_RANGE_FADE_DEPENDENCIES) {
-						r_vis_data.children_fade_alpha =
-							MIN(1.0f, (dist - (r_vis_data.range_end - end_offset)) /
-										  (2.0f * r_vis_data.range_end_margin));
+						std::get<9>(r_vis_data) =
+							MIN(1.0f, (dist - (std::get<6>(r_vis_data) - end_offset)) /
+										  (2.0f * std::get<8>(r_vis_data)));
 					}
 					return 2;
 				}
-				else if (r_vis_data.range_begin > 0.0f &&
-						   dist < r_vis_data.range_begin - begin_offset) {
+				else if (std::get<5>(r_vis_data) > 0.0f &&
+						   dist < std::get<5>(r_vis_data) - begin_offset) {
 					if (fade_mode == RSE::VISIBILITY_RANGE_FADE_DEPENDENCIES) {
-						r_vis_data.children_fade_alpha =
-							MIN(1.0f, 1.0 - (dist - (r_vis_data.range_begin + begin_offset)) /
-												(2.0f * r_vis_data.range_begin_margin));
+						std::get<9>(r_vis_data) =
+							MIN(1.0f, 1.0 - (dist - (std::get<5>(r_vis_data) + begin_offset)) /
+												(2.0f * std::get<7>(r_vis_data)));
 					}
 					return 2;
 				}
@@ -14029,23 +14027,10 @@ int RendererSceneCull::_visibility_range_check(
 	}
 }
 
-bool RendererSceneCull::_visibility_parent_check(
-	const CullData& p_cull_data, const InstanceData& p_instance_data)
-{
-	if (p_instance_data.parent_array_index == -1) {
-		return true;
-	}
-	const uint32_t& parent_flags =
-		p_cull_data.scenario->instance_data[p_instance_data.parent_array_index].flags;
-	return ((parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK) ==
-			   InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE) ||
-		   (parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN);
-}
-
 void RendererSceneCull::_scene_particles_set_view_axis(
 	RID p_particles, const Vector3& p_axis, const Vector3& p_up_axis)
 {
-	Renderer::particles_storage->particles_set_view_axis(p_particles, p_axis, p_up_axis);
+	RendererParticlesStorage::particles_set_view_axis(p_particles, p_axis, p_up_axis);
 }
 
 RID RendererSceneCull::_render_get_environment(RID p_camera, RID p_scenario)
@@ -14206,30 +14191,30 @@ void RendererSceneCull::render_probes()
 					const InstanceBaseData::LightCache* cache = &caches[idx];
 
 					if (instance_caches[idx] != instance_light->instance ||
-						cache->has_shadow != RendererLightStorage::light_has_shadow(instance->base) ||
-						cache->type != RendererLightStorage::light_get_type(instance->base) ||
-						cache->transform != instance->transform ||
-						cache->color != RendererLightStorage::light_get_color(instance->base) ||
-						cache->energy != RendererLightStorage::light_get_param(
+						std::get<10>(*cache) != RendererLightStorage::light_has_shadow(instance->base) ||
+						std::get<0>(*cache) != RendererLightStorage::light_get_type(instance->base) ||
+						std::get<1>(*cache) != instance->transform ||
+						std::get<2>(*cache) != RendererLightStorage::light_get_color(instance->base) ||
+						std::get<3>(*cache) != RendererLightStorage::light_get_param(
 											 instance->base, RSE::LIGHT_PARAM_ENERGY) ||
-						cache->intensity != RendererLightStorage::light_get_param(
+						std::get<4>(*cache) != RendererLightStorage::light_get_param(
 												instance->base, RSE::LIGHT_PARAM_INTENSITY) ||
-						cache->bake_energy != RendererLightStorage::light_get_param(instance->base,
+						std::get<5>(*cache) != RendererLightStorage::light_get_param(instance->base,
 												  RSE::LIGHT_PARAM_INDIRECT_ENERGY) ||
-						cache->radius != RendererLightStorage::light_get_param(
+						std::get<6>(*cache) != RendererLightStorage::light_get_param(
 											 instance->base, RSE::LIGHT_PARAM_RANGE) ||
-						cache->attenuation != RendererLightStorage::light_get_param(
+						std::get<7>(*cache) != RendererLightStorage::light_get_param(
 												  instance->base, RSE::LIGHT_PARAM_ATTENUATION) ||
-						cache->spot_angle != RendererLightStorage::light_get_param(
+						std::get<8>(*cache) != RendererLightStorage::light_get_param(
 												 instance->base, RSE::LIGHT_PARAM_SPOT_ANGLE) ||
-						cache->spot_attenuation !=
+						std::get<9>(*cache) !=
 							RendererLightStorage::light_get_param(
 								instance->base, RSE::LIGHT_PARAM_SPOT_ATTENUATION) ||
-						cache->area_size !=
+						std::get<12>(*cache) !=
 							RendererLightStorage::light_area_get_size(instance->base) ||
-						cache->area_normalize_energy !=
+						std::get<13>(*cache) !=
 							RendererLightStorage::light_area_get_normalize_energy(instance->base) ||
-						cache->area_texture !=
+						std::get<14>(*cache) !=
 							RendererLightStorage::light_area_get_texture(instance->base)) {
 						cache_dirty = true;
 					}
@@ -14253,26 +14238,26 @@ void RendererSceneCull::render_probes()
 					const InstanceBaseData::LightCache* cache = &caches[idx];
 
 					if (instance_caches[idx] != instance_light->instance ||
-						cache->has_shadow != RendererLightStorage::light_has_shadow(instance->base) ||
-						cache->type != RendererLightStorage::light_get_type(instance->base) ||
-						cache->transform != instance->transform ||
-						cache->color != RendererLightStorage::light_get_color(instance->base) ||
-						cache->energy != RendererLightStorage::light_get_param(
+						std::get<10>(*cache) != RendererLightStorage::light_has_shadow(instance->base) ||
+						std::get<0>(*cache) != RendererLightStorage::light_get_type(instance->base) ||
+						std::get<1>(*cache) != instance->transform ||
+						std::get<2>(*cache) != RendererLightStorage::light_get_color(instance->base) ||
+						std::get<3>(*cache) != RendererLightStorage::light_get_param(
 											 instance->base, RSE::LIGHT_PARAM_ENERGY) ||
-						cache->intensity != RendererLightStorage::light_get_param(
+						std::get<4>(*cache) != RendererLightStorage::light_get_param(
 												instance->base, RSE::LIGHT_PARAM_INTENSITY) ||
-						cache->bake_energy != RendererLightStorage::light_get_param(instance->base,
+						std::get<5>(*cache) != RendererLightStorage::light_get_param(instance->base,
 												  RSE::LIGHT_PARAM_INDIRECT_ENERGY) ||
-						cache->radius != RendererLightStorage::light_get_param(
+						std::get<6>(*cache) != RendererLightStorage::light_get_param(
 											 instance->base, RSE::LIGHT_PARAM_RANGE) ||
-						cache->attenuation != RendererLightStorage::light_get_param(
+						std::get<7>(*cache) != RendererLightStorage::light_get_param(
 												  instance->base, RSE::LIGHT_PARAM_ATTENUATION) ||
-						cache->spot_angle != RendererLightStorage::light_get_param(
+						std::get<8>(*cache) != RendererLightStorage::light_get_param(
 												 instance->base, RSE::LIGHT_PARAM_SPOT_ANGLE) ||
-						cache->spot_attenuation !=
+						std::get<9>(*cache) !=
 							RendererLightStorage::light_get_param(
 								instance->base, RSE::LIGHT_PARAM_SPOT_ATTENUATION) ||
-						cache->sky_mode !=
+						std::get<11>(*cache) !=
 							RendererLightStorage::light_directional_get_sky_mode(instance->base)) {
 						cache_dirty = true;
 					}
@@ -14309,28 +14294,28 @@ void RendererSceneCull::render_probes()
 					InstanceBaseData::LightCache* cache = &caches[idx];
 
 					instance_caches[idx] = instance_light->instance;
-					cache->has_shadow = RendererLightStorage::light_has_shadow(instance->base);
-					cache->type = RendererLightStorage::light_get_type(instance->base);
-					cache->transform = instance->transform;
-					cache->color = RendererLightStorage::light_get_color(instance->base);
-					cache->energy = RendererLightStorage::light_get_param(
+					std::get<10>(*cache) = RendererLightStorage::light_has_shadow(instance->base);
+					std::get<0>(*cache) = RendererLightStorage::light_get_type(instance->base);
+					std::get<1>(*cache) = instance->transform;
+					std::get<2>(*cache) = RendererLightStorage::light_get_color(instance->base);
+					std::get<3>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_ENERGY);
-					cache->intensity = RendererLightStorage::light_get_param(
+					std::get<4>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_INTENSITY);
-					cache->bake_energy = RendererLightStorage::light_get_param(
+					std::get<5>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
-					cache->radius =
+					std::get<6>(*cache) =
 						RendererLightStorage::light_get_param(instance->base, RSE::LIGHT_PARAM_RANGE);
-					cache->attenuation = RendererLightStorage::light_get_param(
+					std::get<7>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_ATTENUATION);
-					cache->spot_angle = RendererLightStorage::light_get_param(
+					std::get<8>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_SPOT_ANGLE);
-					cache->spot_attenuation = RendererLightStorage::light_get_param(
+					std::get<9>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_SPOT_ATTENUATION);
-					cache->area_size = RendererLightStorage::light_area_get_size(instance->base);
-					cache->area_normalize_energy =
+					std::get<12>(*cache) = RendererLightStorage::light_area_get_size(instance->base);
+					std::get<13>(*cache) =
 						RendererLightStorage::light_area_get_normalize_energy(instance->base);
-					cache->area_texture =
+					std::get<14>(*cache) =
 						RendererLightStorage::light_area_get_texture(instance->base);
 					idx++;
 				}
@@ -14343,25 +14328,25 @@ void RendererSceneCull::render_probes()
 					InstanceBaseData::LightCache* cache = &caches[idx];
 
 					instance_caches[idx] = instance_light->instance;
-					cache->has_shadow = RendererLightStorage::light_has_shadow(instance->base);
-					cache->type = RendererLightStorage::light_get_type(instance->base);
-					cache->transform = instance->transform;
-					cache->color = RendererLightStorage::light_get_color(instance->base);
-					cache->energy = RendererLightStorage::light_get_param(
+					std::get<10>(*cache) = RendererLightStorage::light_has_shadow(instance->base);
+					std::get<0>(*cache) = RendererLightStorage::light_get_type(instance->base);
+					std::get<1>(*cache) = instance->transform;
+					std::get<2>(*cache) = RendererLightStorage::light_get_color(instance->base);
+					std::get<3>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_ENERGY);
-					cache->intensity = RendererLightStorage::light_get_param(
+					std::get<4>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_INTENSITY);
-					cache->bake_energy = RendererLightStorage::light_get_param(
+					std::get<5>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
-					cache->radius =
+					std::get<6>(*cache) =
 						RendererLightStorage::light_get_param(instance->base, RSE::LIGHT_PARAM_RANGE);
-					cache->attenuation = RendererLightStorage::light_get_param(
+					std::get<7>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_ATTENUATION);
-					cache->spot_angle = RendererLightStorage::light_get_param(
+					std::get<8>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_SPOT_ANGLE);
-					cache->spot_attenuation = RendererLightStorage::light_get_param(
+					std::get<9>(*cache) = RendererLightStorage::light_get_param(
 						instance->base, RSE::LIGHT_PARAM_SPOT_ATTENUATION);
-					cache->sky_mode =
+					std::get<11>(*cache) =
 						RendererLightStorage::light_directional_get_sky_mode(instance->base);
 
 					idx++;
@@ -14421,12 +14406,12 @@ void RendererSceneCull::render_particle_colliders()
 		Instance* hfpc = *data->heightfield_particle_colliders_update_list.begin();
 
 		if (hfpc->scenario && hfpc->base_type == RSE::INSTANCE_PARTICLES_COLLISION &&
-			Renderer::particles_storage->particles_collision_is_heightfield(hfpc->base)) {
+			RendererParticlesStorage::particles_collision_is_heightfield(hfpc->base)) {
 			// update heightfield
 			data->instance_cull_result.clear();
 			data->scene_cull_result.geometry_instances.clear();
 
-			const uint32_t hf_mask = Renderer::particles_storage->particles_collision_get_height_field_mask(hfpc->base);
+			const uint32_t hf_mask = RendererParticlesStorage::particles_collision_get_height_field_mask(hfpc->base);
 			auto cull_aabb = [hf_mask](void* p_data) {
 				Instance* inst = static_cast<Instance*>(p_data);
 				if (!hf_mask || (inst->layer_mask & hf_mask)) {
@@ -17059,15 +17044,15 @@ PolygonID RendererCanvasRenderRD::request_polygon(
 	ERR_FAIL_COND_V(vertex_id == RDC::INVALID_ID, 0);
 
 	RendererRD::PolygonBuffers pb;
-	pb.vertex_buffer = RD::vertex_buffer_create(polygon_buffer.size(), polygon_buffer);
+	std::get<1>(pb) = RD::vertex_buffer_create(polygon_buffer.size(), polygon_buffer);
 	for (int i = 0; i < descriptions.size(); i++) {
 		if (buffers[i] == RID()) { // if put in vertex, use as vertex
-			buffers.write[i] = pb.vertex_buffer;
+			buffers.write[i] = std::get<1>(pb);
 		}
 	}
 
-	pb.vertex_array = RD::vertex_array_create(p_points.size(), vertex_id, buffers);
-	pb.primitive_count = vertex_count;
+	std::get<2>(pb) = RD::vertex_array_create(p_points.size(), vertex_id, buffers);
+	std::get<5>(pb) = vertex_count;
 
 	if (p_indices.size()) {
 		// create indices, as indices were requested
@@ -17077,13 +17062,13 @@ PolygonID RendererCanvasRenderRD::request_polygon(
 			uint8_t* w = index_buffer.ptrw();
 			memcpy(w, p_indices.ptr(), sizeof(int32_t) * p_indices.size());
 		}
-		pb.index_buffer =
+		std::get<3>(pb) =
 			RD::index_buffer_create(p_count, RDC::INDEX_BUFFER_FORMAT_UINT32, index_buffer);
-		pb.indices = RD::index_array_create(pb.index_buffer, 0, p_count);
-		pb.primitive_count = p_count;
+		std::get<4>(pb) = RD::index_array_create(std::get<3>(pb), 0, p_count);
+		std::get<5>(pb) = p_count;
 	}
 
-	pb.vertex_format_id = vertex_id;
+	std::get<0>(pb) = vertex_id;
 
 	PolygonID id = RendererRD::polygon_buffers.second++;
 
@@ -17099,15 +17084,15 @@ void RendererCanvasRenderRD::free_polygon(PolygonID p_polygon)
 
 	RendererRD::PolygonBuffers& pb = *pb_ptr;
 
-	if (pb.indices.is_valid()) {
-		RD::free_rid(pb.indices);
+	if (std::get<4>(pb).is_valid()) {
+		RD::free_rid(std::get<4>(pb));
 	}
-	if (pb.index_buffer.is_valid()) {
-		RD::free_rid(pb.index_buffer);
+	if (std::get<3>(pb).is_valid()) {
+		RD::free_rid(std::get<3>(pb));
 	}
 
-	RD::free_rid(pb.vertex_array);
-	RD::free_rid(pb.vertex_buffer);
+	RD::free_rid(std::get<2>(pb));
+	RD::free_rid(std::get<1>(pb));
 
 	RendererRD::polygon_buffers.first.erase(p_polygon);
 }
@@ -17225,7 +17210,7 @@ RID RendererCanvasRenderRD::_create_base_uniform_set(RID p_to_render_target, boo
 		uniforms, SAMPLERS_BINDING_FIRST_INDEX);
 
 	RID uniform_set =
-		RD::uniform_set_create(uniforms, RendererRD::shader.default_version_rd_shader, BASE_UNIFORM_SET);
+		RD::uniform_set_create(uniforms, RendererRD::shader_default_version_rd_shader, BASE_UNIFORM_SET);
 	if (p_backbuffer) {
 		RendererRD::TextureStorage::render_target_set_backbuffer_uniform_set(
 			p_to_render_target, uniform_set);
@@ -17279,7 +17264,7 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 			RendererRD::state.light_uniforms[index].position[1] = -canvas_light_dir.y;
 
 			_update_transform_2d_to_mat2x4(
-				clight->shadow_directional_xform, RendererRD::state.light_uniforms[index].shadow_matrix);
+				std::get<4>(*clight), RendererRD::state.light_uniforms[index].shadow_matrix);
 
 			RendererRD::state.light_uniforms[index].height = l->height; // 0..1 here
 
@@ -17295,8 +17280,8 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 			if (RendererRD::state.shadow_fb.is_valid()) {
 				RendererRD::state.light_uniforms[index].shadow_pixel_size =
 					(1.0 / RendererRD::state.shadow_texture_size) * (1.0 + l->shadow_smooth);
-				RendererRD::state.light_uniforms[index].shadow_z_far_inv = 1.0 / clight->shadow_z_far;
-				RendererRD::state.light_uniforms[index].shadow_y_ofs = clight->shadow_y_offset;
+				RendererRD::state.light_uniforms[index].shadow_z_far_inv = 1.0 / std::get<2>(*clight);
+				RendererRD::state.light_uniforms[index].shadow_y_ofs = std::get<3>(*clight);
 			}
 			else {
 				RendererRD::state.light_uniforms[index].shadow_pixel_size = 1.0;
@@ -17306,7 +17291,7 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 
 			RendererRD::state.light_uniforms[index].flags = l->blend_mode << LIGHT_FLAGS_BLEND_SHIFT;
 			RendererRD::state.light_uniforms[index].flags |= l->shadow_filter << LIGHT_FLAGS_FILTER_SHIFT;
-			if (clight->shadow_enabled) {
+			if (std::get<1>(*clight)) {
 				RendererRD::state.light_uniforms[index].flags |= LIGHT_FLAGS_HAS_SHADOW;
 			}
 
@@ -17379,8 +17364,8 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 			if (RendererRD::state.shadow_fb.is_valid()) {
 				RendererRD::state.light_uniforms[index].shadow_pixel_size =
 					(1.0 / RendererRD::state.shadow_texture_size) * (1.0 + l->shadow_smooth);
-				RendererRD::state.light_uniforms[index].shadow_z_far_inv = 1.0 / clight->shadow_z_far;
-				RendererRD::state.light_uniforms[index].shadow_y_ofs = clight->shadow_y_offset;
+				RendererRD::state.light_uniforms[index].shadow_z_far_inv = 1.0 / std::get<2>(*clight);
+				RendererRD::state.light_uniforms[index].shadow_y_ofs = std::get<3>(*clight);
 			}
 			else {
 				RendererRD::state.light_uniforms[index].shadow_pixel_size = 1.0;
@@ -17390,13 +17375,13 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, RCR::It
 
 			RendererRD::state.light_uniforms[index].flags = l->blend_mode << LIGHT_FLAGS_BLEND_SHIFT;
 			RendererRD::state.light_uniforms[index].flags |= l->shadow_filter << LIGHT_FLAGS_FILTER_SHIFT;
-			if (clight->shadow_enabled) {
+			if (std::get<1>(*clight)) {
 				RendererRD::state.light_uniforms[index].flags |= LIGHT_FLAGS_HAS_SHADOW;
 			}
 
-			if (clight->texture.is_valid()) {
+			if (std::get<0>(*clight).is_valid()) {
 				Rect2 atlas_rect =
-					RendererRD::TextureStorage::decal_atlas_get_texture_rect(clight->texture);
+					RendererRD::TextureStorage::decal_atlas_get_texture_rect(std::get<0>(*clight));
 				RendererRD::state.light_uniforms[index].atlas_rect[0] = atlas_rect.position.x;
 				RendererRD::state.light_uniforms[index].atlas_rect[1] = atlas_rect.position.y;
 				RendererRD::state.light_uniforms[index].atlas_rect[2] = atlas_rect.size.width;
@@ -17719,19 +17704,19 @@ void RendererCanvasRenderRD::light_set_texture(RID p_rid, RID p_texture)
 {
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
 	ERR_FAIL_NULL(cl);
-	if (cl->texture == p_texture) {
+	if (std::get<0>(*cl) == p_texture) {
 		return;
 	}
 
 	ERR_FAIL_COND(p_texture.is_valid() && !RendererRD::TextureStorage::owns_texture(p_texture));
 
-	if (cl->texture.is_valid()) {
-		RendererRD::TextureStorage::texture_remove_from_decal_atlas(cl->texture);
+	if (std::get<0>(*cl).is_valid()) {
+		RendererRD::TextureStorage::texture_remove_from_decal_atlas(std::get<0>(*cl));
 	}
-	cl->texture = p_texture;
+	std::get<0>(*cl) = p_texture;
 
-	if (cl->texture.is_valid()) {
-		RendererRD::TextureStorage::texture_add_to_decal_atlas(cl->texture);
+	if (std::get<0>(*cl).is_valid()) {
+		RendererRD::TextureStorage::texture_add_to_decal_atlas(std::get<0>(*cl));
 	}
 }
 
@@ -17740,7 +17725,7 @@ void RendererCanvasRenderRD::light_set_use_shadow(RID p_rid, bool p_enable)
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
 	ERR_FAIL_NULL(cl);
 
-	cl->shadow_enabled = p_enable;
+	std::get<1>(*cl) = p_enable;
 }
 
 void RendererCanvasRenderRD::_update_shadow_atlas()
@@ -17783,10 +17768,10 @@ void RendererCanvasRenderRD::_update_shadow_atlas()
 RID RendererCanvasRenderRD::occluder_polygon_create()
 {
 	OccluderPolygon occluder;
-	occluder.line_point_count = 0;
-	occluder.sdf_point_count = 0;
-	occluder.sdf_index_count = 0;
-	occluder.cull_mode = RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED;
+	std::get<1>(occluder) = 0;
+	std::get<6>(occluder) = 0;
+	std::get<7>(occluder) = 0;
+	std::get<0>(occluder) = RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED;
 	return occluder_polygon_owner.make_rid(occluder);
 }
 
@@ -17819,22 +17804,22 @@ void RendererCanvasRenderRD::occluder_polygon_set_shape(
 		}
 	}
 
-	if ((oc->line_point_count != lines.size() || lines.is_empty()) && oc->vertex_array.is_valid()) {
-		RD::free_rid(oc->vertex_array);
-		RD::free_rid(oc->vertex_buffer);
-		RD::free_rid(oc->index_array);
-		RD::free_rid(oc->index_buffer);
+	if ((std::get<1>(*oc) != lines.size() || lines.is_empty()) && std::get<3>(*oc).is_valid()) {
+		RD::free_rid(std::get<3>(*oc));
+		RD::free_rid(std::get<2>(*oc));
+		RD::free_rid(std::get<5>(*oc));
+		RD::free_rid(std::get<4>(*oc));
 
-		oc->vertex_array = RID();
-		oc->vertex_buffer = RID();
-		oc->index_array = RID();
-		oc->index_buffer = RID();
+		std::get<3>(*oc) = RID();
+		std::get<2>(*oc) = RID();
+		std::get<5>(*oc) = RID();
+		std::get<4>(*oc) = RID();
 
-		oc->line_point_count = lines.size();
+		std::get<1>(*oc) = lines.size();
 	}
 
 	if (lines.size()) {
-		oc->line_point_count = lines.size();
+		std::get<1>(*oc) = lines.size();
 		Vector<uint8_t> geometry;
 		Vector<uint8_t> indices;
 		int lc = lines.size();
@@ -17881,16 +17866,16 @@ void RendererCanvasRenderRD::occluder_polygon_set_shape(
 
 		// if same buffer len is being set, just use buffer_update to avoid a pipeline flush
 
-		if (oc->vertex_array.is_null()) {
+		if (std::get<3>(*oc).is_null()) {
 			// create from scratch
 			// vertices
-			oc->vertex_buffer = RD::vertex_buffer_create(lc * 6 * sizeof(float), geometry);
+			std::get<2>(*oc) = RD::vertex_buffer_create(lc * 6 * sizeof(float), geometry);
 
 			Vector<RID> buffer;
-			buffer.push_back(oc->vertex_buffer);
-			oc->vertex_array =
+			buffer.push_back(std::get<2>(*oc));
+			std::get<3>(*oc) =
 				RD::vertex_array_create(4 * lc / 2, shadow_render_vertex_format, buffer);
-			oc->index_array = RD::index_array_create(oc->index_buffer, 0, 3 * lc);
+			std::get<5>(*oc) = RD::index_array_create(std::get<4>(*oc), 0, 3 * lc);
 		}
 	}
 
@@ -17901,7 +17886,7 @@ void RendererCanvasRenderRD::occluder_polygon_set_shape(
 	if (p_points.size()) {
 		if (p_closed) {
 			sdf_indices = Geometry2D::triangulate_polygon(p_points);
-			oc->sdf_is_lines = false;
+			std::get<12>(*oc) = false;
 		}
 		else {
 			int max = p_points.size();
@@ -17912,31 +17897,31 @@ void RendererCanvasRenderRD::occluder_polygon_set_shape(
 				iw[i * 2 + 0] = i;
 				iw[i * 2 + 1] = (i + 1) % max;
 			}
-			oc->sdf_is_lines = true;
+			std::get<12>(*oc) = true;
 		}
 	}
 
-	if (((oc->sdf_index_count != sdf_indices.size() && oc->sdf_point_count != p_points.size()) ||
+	if (((std::get<7>(*oc) != sdf_indices.size() && std::get<6>(*oc) != p_points.size()) ||
 			p_points.is_empty()) &&
-		oc->sdf_vertex_array.is_valid()) {
-		RD::free_rid(oc->sdf_vertex_array);
-		RD::free_rid(oc->sdf_vertex_buffer);
-		RD::free_rid(oc->sdf_index_array);
-		RD::free_rid(oc->sdf_index_buffer);
+		std::get<9>(*oc).is_valid()) {
+		RD::free_rid(std::get<9>(*oc));
+		RD::free_rid(std::get<8>(*oc));
+		RD::free_rid(std::get<11>(*oc));
+		RD::free_rid(std::get<10>(*oc));
 
-		oc->sdf_vertex_array = RID();
-		oc->sdf_vertex_buffer = RID();
-		oc->sdf_index_array = RID();
-		oc->sdf_index_buffer = RID();
+		std::get<9>(*oc) = RID();
+		std::get<8>(*oc) = RID();
+		std::get<11>(*oc) = RID();
+		std::get<10>(*oc) = RID();
 
-		oc->sdf_index_count = sdf_indices.size();
-		oc->sdf_point_count = p_points.size();
+		std::get<7>(*oc) = sdf_indices.size();
+		std::get<6>(*oc) = p_points.size();
 
-		oc->sdf_is_lines = false;
+		std::get<12>(*oc) = false;
 	}
 
 	if (sdf_indices.size()) {
-		if (oc->sdf_vertex_array.is_null()) {
+		if (std::get<9>(*oc).is_null()) {
 			// create from scratch
 			// vertices
 #ifdef REAL_T_IS_DOUBLE
@@ -17947,18 +17932,18 @@ void RendererCanvasRenderRD::occluder_polygon_set_shape(
 				float_points_ptr[i * 2] = p_points[i].x;
 				float_points_ptr[i * 2 + 1] = p_points[i].y;
 			}
-			oc->sdf_vertex_buffer = RD::vertex_buffer_create(
+			std::get<8>(*oc) = RD::vertex_buffer_create(
 				p_points.size() * 2 * sizeof(float), float_points.span().reinterpret<uint8_t>());
 #else
-			oc->sdf_vertex_buffer = RD::vertex_buffer_create(
+			std::get<8>(*oc) = RD::vertex_buffer_create(
 				p_points.size() * 2 * sizeof(float), p_points.span().reinterpret<uint8_t>());
 #endif
-			oc->sdf_index_array =
-				RD::index_array_create(oc->sdf_index_buffer, 0, sdf_indices.size());
+			std::get<11>(*oc) =
+				RD::index_array_create(std::get<10>(*oc), 0, sdf_indices.size());
 
 			Vector<RID> buffer;
-			buffer.push_back(oc->sdf_vertex_buffer);
-			oc->sdf_vertex_array =
+			buffer.push_back(std::get<8>(*oc));
+			std::get<9>(*oc) =
 				RD::vertex_array_create(p_points.size(), shadow_render_sdf_vertex_format, buffer);
 		}
 	}
@@ -17969,7 +17954,7 @@ void RendererCanvasRenderRD::occluder_polygon_set_cull_mode(
 {
 	OccluderPolygon* oc = occluder_polygon_owner.get_or_null(p_occluder);
 	ERR_FAIL_NULL(oc);
-	oc->cull_mode = p_mode;
+	std::get<0>(*oc) = p_mode;
 }
 
 void RendererRD::CanvasShaderData::_clear_vertex_input_mask_cache()
@@ -18042,13 +18027,13 @@ bool RendererRD::CanvasShaderData::casts_shadows() const { return false; }
 RenderingServerTypes::ShaderNativeSourceCode
 RendererRD::CanvasShaderData::get_native_source_code() const
 {
-	MutexLock lock(shader.mutex);
-	return shader.canvas_shader.version_get_native_source_code(version);
+	MutexLock lock(shader_mutex);
+	return shader_canvas_shader.version_get_native_source_code(version);
 }
 
 Pair<ShaderRD*, RID> RendererRD::CanvasShaderData::get_native_shader_and_version() const
 {
-	return {&shader.canvas_shader, version};
+	return {&shader_canvas_shader, version};
 }
 
 uint64_t RendererRD::CanvasShaderData::get_vertex_input_mask(
@@ -18072,8 +18057,8 @@ uint64_t RendererRD::CanvasShaderData::get_vertex_input_mask(
 bool RendererRD::CanvasShaderData::is_valid() const
 {
 	if (version.is_valid()) {
-		MutexLock lock(shader.mutex);
-		return shader.canvas_shader.version_is_valid(version);
+		MutexLock lock(shader_mutex);
+		return shader_canvas_shader.version_is_valid(version);
 	}
 	else {
 		return false;
@@ -18083,7 +18068,7 @@ bool RendererRD::CanvasShaderData::is_valid() const
 RendererRD::CanvasShaderData::CanvasShaderData()
 {
 	pipeline_hash_map.set_creation_object_and_function(this, &CanvasShaderData::_create_pipeline);
-	pipeline_hash_map.set_compilations(&shader.pipeline_compilations[0], &shader.mutex);
+	pipeline_hash_map.set_compilations(&shader_pipeline_compilations[0], &shader_mutex);
 }
 
 RendererRD::MaterialStorage::ShaderData* RendererCanvasRenderRD::_create_shader_func()
@@ -18160,8 +18145,8 @@ void RendererCanvasRenderRD::set_debug_redraw(bool p_enabled, double p_time, con
 
 uint32_t RendererCanvasRenderRD::get_pipeline_compilations(RSE::PipelineSource p_source)
 {
-	MutexLock lock(RendererRD::shader.mutex);
-	return RendererRD::shader.pipeline_compilations[p_source];
+	MutexLock lock(RendererRD::shader_mutex);
+	return RendererRD::shader_pipeline_compilations[p_source];
 }
 
 void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target, int p_item_count,
@@ -18319,7 +18304,7 @@ void RendererCanvasRenderRD::_render_batch_items(RenderTarget p_to_render_target
 			}
 		}
 
-		RendererRD::CanvasShaderData* shader_data = RendererRD::shader.default_version_data;
+		RendererRD::CanvasShaderData* shader_data = RendererRD::shader_default_version_data;
 		RendererRD::CanvasMaterialData* material_data = current_batch->material_data;
 		if (material_data) {
 			if (material_data->shader_data->version.is_valid() &&
@@ -19085,7 +19070,7 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 			uniform_ptrw[3] = RD::Uniform(RDC::UNIFORM_TYPE_SAMPLER, 3, p_batch->tex_info->sampler);
 
 			RID rid = RD::uniform_set_create(
-				RendererRD::state.batch_texture_uniforms, RendererRD::shader.default_version_rd_shader, BATCH_UNIFORM_SET);
+				RendererRD::state.batch_texture_uniforms, RendererRD::shader_default_version_rd_shader, BATCH_UNIFORM_SET);
 			ERR_FAIL_COND_MSG(rid.is_null(), "Failed to create uniform set for batch.");
 
 			const RIDCache::Pair* iter = rid_set_to_uniform_set.insert(key, rid);
@@ -19134,7 +19119,7 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 	case RCR::Item::Command::TYPE_NINEPATCH: {
 		RendererRD::PushConstant push_constant = p_batch->push_constant();
 
-		pipeline_key.vertex_format_id = RendererRD::shader.quad_vertex_format_id;
+		pipeline_key.vertex_format_id = RendererRD::shader_quad_vertex_format_id;
 		pipeline =
 			_get_pipeline_specialization_or_ubershader(p_shader_data, pipeline_key, push_constant);
 		RD::draw_list_bind_render_pipeline(p_draw_list, pipeline);
@@ -19147,8 +19132,8 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 		FixedVector<uint64_t, 1> vo = {
 			uint64_t(p_batch->start) * sizeof(RendererRD::InstanceData)};
 		RD::draw_list_bind_vertex_buffers_format(
-			p_draw_list, RendererRD::shader.quad_vertex_format_id, 1, vb, vo);
-		RD::draw_list_bind_index_array(p_draw_list, RendererRD::shader.quad_index_array);
+			p_draw_list, RendererRD::shader_quad_vertex_format_id, 1, vb, vo);
+		RD::draw_list_bind_index_array(p_draw_list, RendererRD::shader_quad_index_array);
 		RD::draw_list_draw(p_draw_list, true, p_batch->instance_count);
 
 		if (r_render_info) {
@@ -19173,24 +19158,24 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 		RendererRD::PolygonBuffers* pb = RendererRD::polygon_buffers.first.getptr(polygon->polygon_id);
 		ERR_FAIL_NULL(pb);
 
-		pipeline_key.vertex_format_id = pb->vertex_format_id;
+		pipeline_key.vertex_format_id = std::get<0>(*pb);
 		pipeline =
 			_get_pipeline_specialization_or_ubershader(p_shader_data, pipeline_key, push_constant);
 		RD::draw_list_bind_render_pipeline(p_draw_list, pipeline);
 
 		RD::draw_list_set_push_constant(p_draw_list, &push_constant, sizeof(push_constant));
-		RD::draw_list_bind_vertex_array(p_draw_list, pb->vertex_array);
-		if (pb->indices.is_valid()) {
-			RD::draw_list_bind_index_array(p_draw_list, pb->indices);
+		RD::draw_list_bind_vertex_array(p_draw_list, std::get<2>(*pb));
+		if (std::get<4>(*pb).is_valid()) {
+			RD::draw_list_bind_index_array(p_draw_list, std::get<4>(*pb));
 		}
 
-		RD::draw_list_draw(p_draw_list, pb->indices.is_valid());
+		RD::draw_list_draw(p_draw_list, std::get<4>(*pb).is_valid());
 		if (r_render_info) {
 			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME]++;
 			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME] +=
-				_indices_to_primitives(polygon->primitive, pb->primitive_count);
+				_indices_to_primitives(polygon->primitive, std::get<5>(*pb));
 			(*r_render_info)[RSE::VIEWPORT_RENDER_INFO_TYPE_CANVAS]
 							   [RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
 		}
@@ -19203,7 +19188,7 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 			reinterpret_cast<const RCR::Item::CommandPrimitive*>(p_batch->command);
 
 		RendererRD::PushConstant push_constant = p_batch->push_constant();
-		pipeline_key.vertex_format_id = RendererRD::shader.primitive_vertex_format_id;
+		pipeline_key.vertex_format_id = RendererRD::shader_primitive_vertex_format_id;
 		pipeline =
 			_get_pipeline_specialization_or_ubershader(p_shader_data, pipeline_key, push_constant);
 		RD::draw_list_bind_render_pipeline(p_draw_list, pipeline);
@@ -19213,7 +19198,7 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 		FixedVector<uint64_t, 1> vo = {
 			uint64_t(p_batch->start) * sizeof(RendererRD::InstanceData)};
 		RD::draw_list_bind_vertex_buffers_format(
-			p_draw_list, RendererRD::shader.primitive_vertex_format_id, 1, vb, vo);
+			p_draw_list, RendererRD::shader_primitive_vertex_format_id, 1, vb, vo);
 		RD::draw_list_bind_index_array(
 			p_draw_list, primitive_arrays_index_array[MIN(3u, primitive->point_count) - 1]);
 		uint32_t instance_count = p_batch->instance_count;
@@ -19257,7 +19242,7 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 			mesh = RendererRD::MeshStorage::_multimesh_get_mesh(multimesh);
 
 			RID uniform_set = RendererRD::MeshStorage::multimesh_get_2d_uniform_set(
-				multimesh, RendererRD::shader.default_version_rd_shader, TRANSFORMS_UNIFORM_SET);
+				multimesh, RendererRD::shader_default_version_rd_shader, TRANSFORMS_UNIFORM_SET);
 			RD::draw_list_bind_uniform_set(p_draw_list, uniform_set, TRANSFORMS_UNIFORM_SET);
 		}
 		else if (p_batch->command_type == RCR::Item::Command::TYPE_PARTICLES) {
@@ -19281,7 +19266,7 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 			}
 
 			RID uniform_set = RendererRD::ParticlesStorage::particles_get_instance_buffer_uniform_set(
-				pt->particles, RendererRD::shader.default_version_rd_shader, TRANSFORMS_UNIFORM_SET);
+				pt->particles, RendererRD::shader_default_version_rd_shader, TRANSFORMS_UNIFORM_SET);
 			RD::draw_list_bind_uniform_set(p_draw_list, uniform_set, TRANSFORMS_UNIFORM_SET);
 		}
 
@@ -19507,15 +19492,15 @@ void RendererCanvasRenderRD::initialize()
 							   "#define USE_ATTRIBUTES\n#define USE_POINT_SIZE\n"); // ATTRIBUTES_POINTS
 		}
 
-		RendererRD::shader.canvas_shader.initialize(variants, global_defines, {}, {});
+		RendererRD::shader_canvas_shader.initialize(variants, global_defines, {}, {});
 
-		RendererRD::shader.default_version_data = memnew(RendererRD::CanvasShaderData);
-		RendererRD::shader.default_version_data->version =
-			RendererRD::shader.canvas_shader.version_create();
-		RendererRD::shader.default_version_data->blend_mode =
+		RendererRD::shader_default_version_data = memnew(RendererRD::CanvasShaderData);
+		RendererRD::shader_default_version_data->version =
+			RendererRD::shader_canvas_shader.version_create();
+		RendererRD::shader_default_version_data->blend_mode =
 			RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX;
-		RendererRD::shader.default_version_rd_shader =
-			RendererRD::shader.default_version_data->get_shader(
+		RendererRD::shader_default_version_rd_shader =
+			RendererRD::shader_default_version_data->get_shader(
 				RendererRD::SHADER_VARIANT_QUAD, false);
 	}
 
@@ -19600,7 +19585,7 @@ void RendererCanvasRenderRD::initialize()
 		actions.global_buffer_array_variable = "global_shader_uniforms.data";
 		actions.instance_uniform_index_variable = "read_draw_data_instance_offset";
 
-		RendererRD::shader.compiler.initialize(actions);
+		RendererRD::shader_compiler.initialize(actions);
 	}
 
 	{ // shadow rendering
@@ -19719,10 +19704,10 @@ void RendererCanvasRenderRD::initialize()
 			p16[4] = 2;
 			p16[5] = 3;
 		}
-		RendererRD::shader.quad_index_buffer =
+		RendererRD::shader_quad_index_buffer =
 			RD::index_buffer_create(6, RDC::INDEX_BUFFER_FORMAT_UINT16, pv);
-		RendererRD::shader.quad_index_array =
-			RD::index_array_create(RendererRD::shader.quad_index_buffer, 0, 6);
+		RendererRD::shader_quad_index_array =
+			RD::index_array_create(RendererRD::shader_quad_index_buffer, 0, 6);
 	}
 
 	{
@@ -19776,22 +19761,22 @@ void RendererCanvasRenderRD::initialize()
 		vf.push_back(vd); // attrib_H
 
 		// RECT, NINEPATCH
-		RendererRD::shader.quad_vertex_format_id = RD::vertex_format_create(vf);
+		RendererRD::shader_quad_vertex_format_id = RD::vertex_format_create(vf);
 
 		// PRIMITIVE
 		vf.write[attrib_F_index].format = RDC::DATA_FORMAT_R32G32B32A32_UINT;
-		RendererRD::shader.primitive_vertex_format_id = RD::vertex_format_create(vf);
+		RendererRD::shader_primitive_vertex_format_id = RD::vertex_format_create(vf);
 	}
 
 	{ // primitive
 		primitive_arrays_index_array[0] =
-			RD::index_array_create(RendererRD::shader.quad_index_buffer, 0, 1);
+			RD::index_array_create(RendererRD::shader_quad_index_buffer, 0, 1);
 		primitive_arrays_index_array[1] =
-			RD::index_array_create(RendererRD::shader.quad_index_buffer, 0, 2);
+			RD::index_array_create(RendererRD::shader_quad_index_buffer, 0, 2);
 		primitive_arrays_index_array[2] =
-			RD::index_array_create(RendererRD::shader.quad_index_buffer, 0, 3);
+			RD::index_array_create(RendererRD::shader_quad_index_buffer, 0, 3);
 		primitive_arrays_index_array[3] =
-			RD::index_array_create(RendererRD::shader.quad_index_buffer, 0, 6);
+			RD::index_array_create(RendererRD::shader_quad_index_buffer, 0, 6);
 	}
 
 	{
@@ -19817,7 +19802,7 @@ void RendererCanvasRenderRD::initialize()
 		}
 
 		RendererRD::state.default_transforms_uniform_set = RD::uniform_set_create(
-			uniforms, RendererRD::shader.default_version_rd_shader, TRANSFORMS_UNIFORM_SET);
+			uniforms, RendererRD::shader_default_version_rd_shader, TRANSFORMS_UNIFORM_SET);
 	}
 
 	default_canvas_texture = RendererRD::TextureStorage::canvas_texture_allocate();
@@ -19954,11 +19939,11 @@ void RendererCanvasRenderRD::finalize()
 
 	// buffers
 	{
-		if (RendererRD::shader.quad_index_array.is_valid()) {
-			RD::free_rid(RendererRD::shader.quad_index_array);
+		if (RendererRD::shader_quad_index_array.is_valid()) {
+			RD::free_rid(RendererRD::shader_quad_index_array);
 		}
-		if (RendererRD::shader.quad_index_buffer.is_valid()) {
-			RD::free_rid(RendererRD::shader.quad_index_buffer);
+		if (RendererRD::shader_quad_index_buffer.is_valid()) {
+			RD::free_rid(RendererRD::shader_quad_index_buffer);
 		}
 		// primitives are erase by dependency
 	}
@@ -19985,9 +19970,9 @@ void RendererCanvasRenderRD::finalize()
 	}
 	// pipelines don't need freeing, they are all gone after shaders are gone
 
-	if (RendererRD::shader.default_version_data) {
-		memdelete(RendererRD::shader.default_version_data);
-		RendererRD::shader.default_version_data = nullptr;
+	if (RendererRD::shader_default_version_data) {
+		memdelete(RendererRD::shader_default_version_data);
+		RendererRD::shader_default_version_data = nullptr;
 	}
 }
 
@@ -20041,8 +20026,8 @@ RID RendererRD::CanvasShaderData::get_shader(
 {
 	if (version.is_valid()) {
 		uint32_t variant_index = p_shader_variant + (p_ubershader ? SHADER_VARIANT_MAX : 0);
-		MutexLock lock(shader.mutex);
-		return shader.canvas_shader.version_get_shader(version, variant_index);
+		MutexLock lock(shader_mutex);
+		return shader_canvas_shader.version_get_shader(version, variant_index);
 	}
 	else {
 		return RID();
@@ -20054,8 +20039,8 @@ RendererRD::CanvasShaderData::~CanvasShaderData()
 	pipeline_hash_map.clear_pipelines();
 
 	if (version.is_valid()) {
-		MutexLock lock(shader.mutex);
-		shader.canvas_shader.version_free(version);
+		MutexLock lock(shader_mutex);
+		shader_canvas_shader.version_free(version);
 	}
 }
 
@@ -20115,12 +20100,12 @@ void RendererRD::CanvasShaderData::set_code(const String& p_code)
 
 	actions.uniforms = &uniforms;
 
-	MutexLock lock(shader.mutex);
+	MutexLock lock(shader_mutex);
 
-	Error err = shader.compiler.compile(RSE::SHADER_CANVAS_ITEM, code, &actions, path, gen_code);
+	Error err = shader_compiler.compile(RSE::SHADER_CANVAS_ITEM, code, &actions, path, gen_code);
 	if (err != OK) {
 		if (version.is_valid()) {
-			shader.canvas_shader.version_free(version);
+			shader_canvas_shader.version_free(version);
 			version = RID();
 		}
 		ERR_FAIL_MSG("Shader compilation failed.");
@@ -20132,10 +20117,10 @@ void RendererRD::CanvasShaderData::set_code(const String& p_code)
 	pipeline_hash_map.clear_pipelines();
 
 	if (version.is_null()) {
-		version = shader.canvas_shader.version_create(false);
+		version = shader_canvas_shader.version_create(false);
 	}
 
-	shader.canvas_shader.version_set_code(version, gen_code.code, gen_code.uniforms,
+	shader_canvas_shader.version_set_code(version, gen_code.code, gen_code.uniforms,
 		gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX],
 		gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines);
 
@@ -22031,54 +22016,19 @@ void GI::SDFGI::pre_process_gi(const Transform3D& p_transform, RenderDataRD* p_r
 	for (uint32_t i = 0; i < cascades.size(); i++) {
 		SDFGI::Cascade& cascade = cascades[i];
 
-		SDFGILight lights[SDFGI::MAX_DYNAMIC_LIGHTS];
 		uint32_t idx = 0;
 		for (uint32_t j = 0;
-			 j < (uint32_t)p_render_data->sdfgi_update_data->directional_lights->size(); j++) {
+			 j < (uint32_t)std::get<4>(*(p_render_data->sdfgi_update_data))->size(); j++) {
 			if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
 				break;
 			}
-
-			RID light_instance = p_render_data->sdfgi_update_data->directional_lights->get(j);
+			RID light_instance = std::get<4>(*(p_render_data->sdfgi_update_data))->get(j);
 			ERR_CONTINUE(!RendererRD::LightStorage::owns_light_instance(light_instance));
-
 			RID light = RendererRD::LightStorage::light_instance_get_base_light(light_instance);
-			Transform3D light_transform =
-				RendererRD::LightStorage::light_instance_get_base_transform(light_instance);
-
 			if (RendererLightStorage::light_directional_get_sky_mode(light) ==
 				RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY) {
 				continue;
 			}
-
-			Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
-			dir.y *= y_mult;
-			dir.normalize();
-			lights[idx].direction[0] = dir.x;
-			lights[idx].direction[1] = dir.y;
-			lights[idx].direction[2] = dir.z;
-			Color color = RendererLightStorage::light_get_color(light);
-			color = color.srgb_to_linear();
-			lights[idx].color[0] = color.r;
-			lights[idx].color[1] = color.g;
-			lights[idx].color[2] = color.b;
-			lights[idx].type = RSE::LIGHT_DIRECTIONAL;
-			lights[idx].energy =
-				RendererLightStorage::light_get_param(light, RSE::LIGHT_PARAM_ENERGY) *
-				RendererLightStorage::light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
-			if (RendererSceneRenderRD::is_using_physical_light_units()) {
-				lights[idx].energy *=
-					RendererLightStorage::light_get_param(light, RSE::LIGHT_PARAM_INTENSITY);
-			}
-
-			if (p_render_data->camera_attributes.is_valid()) {
-				lights[idx].energy *=
-					RendererCameraAttributes::camera_attributes_get_exposure_normalization_factor(
-						p_render_data->camera_attributes);
-			}
-
-			lights[idx].has_shadow = RendererLightStorage::light_has_shadow(light);
-
 			idx++;
 		}
 
@@ -22088,117 +22038,22 @@ void GI::SDFGI::pre_process_gi(const Transform3D& p_transform, RenderDataRD* p_r
 			cascade.cell_size;
 		cascade_aabb.size = Vector3(1, 1, 1) * cascade_size * cascade.cell_size;
 
-		for (uint32_t j = 0; j < p_render_data->sdfgi_update_data->positional_light_count; j++) {
+		for (uint32_t j = 0; j < std::get<6>(*(p_render_data->sdfgi_update_data)); j++) {
 			if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
 				break;
 			}
-
-			RID light_instance = p_render_data->sdfgi_update_data->positional_light_instances[j];
+			RID light_instance = std::get<5>(*(p_render_data->sdfgi_update_data))[j];
 			ERR_CONTINUE(!RendererRD::LightStorage::owns_light_instance(light_instance));
-
 			RID light = RendererRD::LightStorage::light_instance_get_base_light(light_instance);
 			AABB light_aabb =
 				RendererRD::LightStorage::light_instance_get_base_aabb(light_instance);
-			Transform3D light_transform =
-				RendererRD::LightStorage::light_instance_get_base_transform(light_instance);
-
 			uint32_t max_sdfgi_cascade = RendererLightStorage::light_get_max_sdfgi_cascade(light);
 			if (i > max_sdfgi_cascade) {
 				continue;
 			}
-
 			if (!cascade_aabb.intersects(light_aabb)) {
 				continue;
 			}
-
-			Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
-			Vector2 area_size = RendererLightStorage::light_area_get_size(light);
-			// faster to not do this here
-			// dir.y *= y_mult;
-			// dir.normalize();
-			lights[idx].direction[0] = dir.x;
-			lights[idx].direction[1] = dir.y;
-			lights[idx].direction[2] = dir.z;
-			Vector3 pos = light_transform.origin;
-			pos.y *= y_mult;
-			lights[idx].position[0] = pos.x;
-			lights[idx].position[1] = pos.y;
-			lights[idx].position[2] = pos.z;
-			Color color = RendererLightStorage::light_get_color(light);
-			color = color.srgb_to_linear();
-			lights[idx].color[0] = color.r;
-			lights[idx].color[1] = color.g;
-			lights[idx].color[2] = color.b;
-			lights[idx].type = RendererLightStorage::light_get_type(light);
-
-			lights[idx].energy =
-				RendererLightStorage::light_get_param(light, RSE::LIGHT_PARAM_ENERGY) *
-				RendererLightStorage::light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
-			if (RendererSceneRenderRD::is_using_physical_light_units()) {
-				lights[idx].energy *=
-					RendererLightStorage::light_get_param(light, RSE::LIGHT_PARAM_INTENSITY);
-
-				// Convert from Luminous Power to Luminous Intensity
-				if (lights[idx].type == RSE::LIGHT_OMNI) {
-					lights[idx].energy *= 1.0 / (Math::PI * 4.0);
-				}
-				else if (lights[idx].type == RSE::LIGHT_SPOT) {
-					// Spot Lights are not physically accurate, Luminous Intensity should change in
-					// relation to the cone angle. We make this assumption to keep them easy to
-					// control.
-					lights[idx].energy *= 1.0 / Math::PI;
-				}
-			}
-
-			if (p_render_data->camera_attributes.is_valid()) {
-				lights[idx].energy *=
-					RendererCameraAttributes::camera_attributes_get_exposure_normalization_factor(
-						p_render_data->camera_attributes);
-			}
-
-			lights[idx].has_shadow = RendererLightStorage::light_has_shadow(light);
-			lights[idx].attenuation =
-				RendererLightStorage::light_get_param(light, RSE::LIGHT_PARAM_ATTENUATION);
-			lights[idx].radius =
-				RendererLightStorage::light_get_param(light, RSE::LIGHT_PARAM_RANGE);
-			lights[idx].cos_spot_angle = Math::cos(Math::deg_to_rad(
-				RendererLightStorage::light_get_param(light, RSE::LIGHT_PARAM_SPOT_ANGLE)));
-			lights[idx].inv_spot_attenuation = 1.0f / RendererLightStorage::light_get_param(
-														  light, RSE::LIGHT_PARAM_SPOT_ATTENUATION);
-
-			if (lights[idx].type == RSE::LIGHT_AREA) {
-				Vector3 area_vec_a = light_transform.basis.get_column(0).normalized() * area_size.x;
-				Vector3 area_vec_b = light_transform.basis.get_column(1).normalized() * area_size.y;
-				Rect2 proj_rect = RendererRD::TextureStorage::area_light_atlas_get_texture_rect(
-					RendererLightStorage::light_area_get_texture(light));
-				lights[idx].area_width[0] = area_vec_a.x;
-				lights[idx].area_width[1] = area_vec_a.y;
-				lights[idx].area_width[2] = area_vec_a.z;
-				lights[idx].area_height[0] = area_vec_b.x;
-				lights[idx].area_height[1] = area_vec_b.y;
-				lights[idx].area_height[2] = area_vec_b.z;
-				lights[idx].area_projector_rect[0] = proj_rect.position.x;
-				lights[idx].area_projector_rect[1] = proj_rect.position.y;
-				lights[idx].area_projector_rect[2] = proj_rect.size.x;
-				lights[idx].area_projector_rect[3] = proj_rect.size.y;
-
-				Size2i texture_size =
-					proj_rect.size * RendererRD::TextureStorage::area_light_atlas_get_size();
-				lights[idx].cos_spot_angle =
-					MIN(Math::floor(Math::log2(MAX(MIN(texture_size.x, texture_size.y), 1.0f))),
-						RendererRD::TextureStorage::area_light_atlas_get_mipmaps()) -
-					1.0f; // max mipmaps
-				lights[idx].inv_spot_attenuation =
-					1.0f / (lights[idx].radius + area_size.length() / 2.0f); // center range
-
-				if (RendererLightStorage::light_area_get_normalize_energy(light)) {
-					// normalization to make larger lights output same amount of light as smaller
-					// lights with same energy
-					float surface_area = area_size.x * area_size.y;
-					lights[idx].energy /= surface_area;
-				}
-			}
-
 			idx++;
 		}
 
@@ -22236,7 +22091,7 @@ void GI::VoxelGIInstance::debug(RD::DrawListID p_draw_list, RID p_framebuffer,
 	VoxelGIDebugPushConstant push_constant;
 	push_constant.alpha = p_alpha;
 	push_constant.dynamic_range = GI::voxel_gi_get_dynamic_range(probe);
-	push_constant.cell_offset = mipmaps[level].cell_offset;
+	push_constant.cell_offset = mipmaps[level].first;
 	push_constant.level = level;
 
 	push_constant.bounds[0] = octree_size.x >> level;
@@ -22282,7 +22137,7 @@ void GI::VoxelGIInstance::debug(RD::DrawListID p_draw_list, RID p_framebuffer,
 		cell_count = push_constant.bounds[0] * push_constant.bounds[1] * push_constant.bounds[2];
 	}
 	else {
-		cell_count = mipmaps[level].cell_count;
+		cell_count = mipmaps[level].second;
 	}
 
 	voxel_gi_debug_uniform_set =
@@ -25083,12 +24938,12 @@ void FSR2Effect::upscale(const Parameters& p_params)
 {
 	// TODO: Transparency & Composition mask is not implemented.
 	FfxFsr2DispatchDescription dispatch_desc = {};
-	RID color = p_params.color;
-	RID depth = p_params.depth;
-	RID velocity = p_params.velocity;
-	RID reactive = p_params.reactive;
-	RID exposure = p_params.exposure;
-	RID output = p_params.output;
+	RID color = std::get<2>(p_params);
+	RID depth = std::get<3>(p_params);
+	RID velocity = std::get<4>(p_params);
+	RID reactive = std::get<5>(p_params);
+	RID exposure = std::get<6>(p_params);
+	RID output = std::get<7>(p_params);
 	dispatch_desc.commandList = nullptr;
 	dispatch_desc.color = get_resource_rd(&color, L"color");
 	dispatch_desc.depth = get_resource_rd(&depth, L"depth");
@@ -25098,20 +24953,20 @@ void FSR2Effect::upscale(const Parameters& p_params)
 	dispatch_desc.transparencyAndComposition = {};
 	dispatch_desc.output = get_resource_rd(&output, L"output");
 	dispatch_desc.colorOpaqueOnly = {};
-	dispatch_desc.jitterOffset.x = p_params.jitter.x;
-	dispatch_desc.jitterOffset.y = p_params.jitter.y;
-	dispatch_desc.motionVectorScale.x = float(p_params.internal_size.width);
-	dispatch_desc.motionVectorScale.y = float(p_params.internal_size.height);
-	dispatch_desc.reset = p_params.reset_accumulation;
-	dispatch_desc.renderSize.width = p_params.internal_size.width;
-	dispatch_desc.renderSize.height = p_params.internal_size.height;
-	dispatch_desc.enableSharpening = (p_params.sharpness > 1e-6f);
-	dispatch_desc.sharpness = p_params.sharpness;
-	dispatch_desc.frameTimeDelta = p_params.delta_time;
+	dispatch_desc.jitterOffset.x = std::get<11>(p_params).x;
+	dispatch_desc.jitterOffset.y = std::get<11>(p_params).y;
+	dispatch_desc.motionVectorScale.x = float(std::get<1>(p_params).width);
+	dispatch_desc.motionVectorScale.y = float(std::get<1>(p_params).height);
+	dispatch_desc.reset = std::get<14>(p_params);
+	dispatch_desc.renderSize.width = std::get<1>(p_params).width;
+	dispatch_desc.renderSize.height = std::get<1>(p_params).height;
+	dispatch_desc.enableSharpening = (std::get<13>(p_params) > 1e-6f);
+	dispatch_desc.sharpness = std::get<13>(p_params);
+	dispatch_desc.frameTimeDelta = std::get<12>(p_params);
 	dispatch_desc.preExposure = 1.0f;
-	dispatch_desc.cameraNear = p_params.z_near;
-	dispatch_desc.cameraFar = p_params.z_far;
-	dispatch_desc.cameraFovAngleVertical = p_params.fovy;
+	dispatch_desc.cameraNear = std::get<8>(p_params);
+	dispatch_desc.cameraFar = std::get<9>(p_params);
+	dispatch_desc.cameraFovAngleVertical = std::get<10>(p_params);
 	dispatch_desc.viewSpaceToMetersFactor = 1.0f;
 	dispatch_desc.enableAutoReactive = false;
 	dispatch_desc.autoTcThreshold = 1.0f;
@@ -25120,9 +24975,9 @@ void FSR2Effect::upscale(const Parameters& p_params)
 	dispatch_desc.autoReactiveMax = 1.0f;
 
 	RendererRD::MaterialStorage::store_camera(
-		p_params.reprojection, dispatch_desc.reprojectionMatrix);
+		std::get<15>(p_params), dispatch_desc.reprojectionMatrix);
 
-	FfxErrorCode result = ffxFsr2ContextDispatch(&p_params.context->fsr_context, &dispatch_desc);
+	FfxErrorCode result = ffxFsr2ContextDispatch(&std::get<0>(p_params)->fsr_context, &dispatch_desc);
 	ERR_FAIL_COND(result != FFX_OK);
 }
 
@@ -25895,16 +25750,16 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(
 		RendererRD::BokehDOF::BokehBuffers buffers;
 
 		// Textures we use
-		buffers.base_texture_size = color_size;
-		buffers.secondary_texture = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 0);
-		buffers.half_texture[0] = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0, 0);
-		buffers.half_texture[1] = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 1);
+		std::get<0>(buffers) = color_size;
+		std::get<3>(buffers) = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 0);
+		std::get<4>(buffers)[0] = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_1, 0, 0);
+		std::get<4>(buffers)[1] = rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BLUR_0, 0, 1);
 
 		if (can_use_storage) {
 			for (uint32_t i = 0; i < rb->get_view_count(); i++) {
-				buffers.base_texture = use_upscaled_texture ? rb->get_upscaled_texture(i)
+				std::get<1>(buffers) = use_upscaled_texture ? rb->get_upscaled_texture(i)
 															: rb->get_internal_texture(i);
-				buffers.depth_texture = rb->get_depth_texture(i);
+				std::get<2>(buffers) = rb->get_depth_texture(i);
 
 				// In stereo p_render_data->z_near and p_render_data->z_far can be offset for our
 				// combined frustum.
@@ -25916,25 +25771,25 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(
 		}
 		else {
 			// Set framebuffers.
-			buffers.secondary_fb = rb->weight_buffers[1].second;
-			buffers.half_fb[0] = rb->weight_buffers[2].second;
-			buffers.half_fb[1] = rb->weight_buffers[3].second;
-			buffers.weight_texture[0] = rb->weight_buffers[0].first;
-			buffers.weight_texture[1] = rb->weight_buffers[1].first;
-			buffers.weight_texture[2] = rb->weight_buffers[2].first;
-			buffers.weight_texture[3] = rb->weight_buffers[3].first;
+			std::get<6>(buffers) = rb->weight_buffers[1].second;
+			std::get<7>(buffers)[0] = rb->weight_buffers[2].second;
+			std::get<7>(buffers)[1] = rb->weight_buffers[3].second;
+			std::get<9>(buffers)[0] = rb->weight_buffers[0].first;
+			std::get<9>(buffers)[1] = rb->weight_buffers[1].first;
+			std::get<9>(buffers)[2] = rb->weight_buffers[2].first;
+			std::get<9>(buffers)[3] = rb->weight_buffers[3].first;
 
 			// Set weight buffers.
-			buffers.base_weight_fb = rb->weight_buffers[0].second;
+			std::get<8>(buffers) = rb->weight_buffers[0].second;
 
 			for (uint32_t i = 0; i < rb->get_view_count(); i++) {
-				buffers.base_texture = use_upscaled_texture ? rb->get_upscaled_texture(i)
+				std::get<1>(buffers) = use_upscaled_texture ? rb->get_upscaled_texture(i)
 															: rb->get_internal_texture(i);
-				buffers.depth_texture =
+				std::get<2>(buffers) =
 					p_use_msaa ? rb->get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_BACK_DEPTH, i, 0)
 							   : rb->get_depth_texture(i);
-				buffers.base_fb = FramebufferCacheRD::get_cache(
-					buffers.base_texture); // TODO move this into bokeh_dof_raster, we can do this
+				std::get<5>(buffers) = FramebufferCacheRD::get_cache(
+					std::get<1>(buffers)); // TODO move this into bokeh_dof_raster, we can do this
 										   // internally
 
 				// In stereo p_render_data->z_near and p_render_data->z_far can be offset for our
@@ -54864,19 +54719,19 @@ uint32_t ShaderLanguage::get_warning_flags() const { return warning_flags; }
 Error ShaderLanguage::compile(const String& p_code, const ShaderCompileInfo& p_info)
 {
 	clear();
-	is_shader_inc = p_info.is_include;
+	is_shader_inc = std::get<6>(p_info);
 
 	code = p_code;
-	global_shader_uniform_get_type_func = p_info.global_shader_uniform_type_func;
+	global_shader_uniform_get_type_func = std::get<5>(p_info);
 
-	varying_function_names = p_info.varying_function_names;
-	base_varying_index = p_info.base_varying_index;
+	varying_function_names = std::get<3>(p_info);
+	base_varying_index = std::get<7>(p_info);
 
 	nodes = nullptr;
 
 	shader = alloc_node<ShaderNode>();
 	Error err = _parse_shader(
-		p_info.functions, p_info.render_modes, p_info.stencil_modes, p_info.shader_types);
+		std::get<0>(p_info), std::get<1>(p_info), std::get<2>(p_info), std::get<4>(p_info));
 
 #ifdef DEBUG_ENABLED
 	if (check_warnings) {
@@ -56696,13 +56551,13 @@ ShaderLanguage::DataType ShaderCompiler::_get_global_shader_uniform_type(const S
 Error ShaderCompiler::compile(RSE::ShaderMode p_mode, const String& p_code,
 	IdentifierActions* p_actions, const String& p_path, GeneratedCode& r_gen_code)
 {
-	SL::ShaderCompileInfo info;
-	info.functions = ShaderTypes::get_functions(p_mode);
-	info.render_modes = ShaderTypes::get_modes(p_mode);
-	info.stencil_modes = ShaderTypes::get_stencil_modes(p_mode);
-	info.shader_types = ShaderTypes::get_types();
-	info.global_shader_uniform_type_func = _get_global_shader_uniform_type;
-	info.base_varying_index = actions.base_varying_index;
+	SL::ShaderCompileInfo info = SL::make_shader_compile_info();
+	std::get<0>(info) = ShaderTypes::get_functions(p_mode);
+	std::get<1>(info) = ShaderTypes::get_modes(p_mode);
+	std::get<2>(info) = ShaderTypes::get_stencil_modes(p_mode);
+	std::get<4>(info) = ShaderTypes::get_types();
+	std::get<5>(info) = _get_global_shader_uniform_type;
+	std::get<7>(info) = actions.base_varying_index;
 
 	Error err = parser.compile(p_code, info);
 
@@ -60195,9 +60050,9 @@ void RendererRD::TextureStorage::texture_rd_initialize(
 	RDC::TextureFormat tf = RD::texture_get_format(p_rd_texture);
 	ERR_FAIL_COND(!(tf.usage_bits & RDC::TEXTURE_USAGE_SAMPLING_BIT));
 
-	TextureFromRDFormat imfmt;
+	TextureFromRDFormat imfmt = make_texture_from_rd_format();
 	_texture_format_from_rd(tf.format, imfmt);
-	ERR_FAIL_COND(imfmt.image_format == Image::FORMAT_MAX);
+	ERR_FAIL_COND(std::get<2>(imfmt) == Image::FORMAT_MAX);
 
 	Texture texture;
 
@@ -60229,22 +60084,22 @@ void RendererRD::TextureStorage::texture_rd_initialize(
 	texture.depth = tf.depth;
 	texture.layers = tf.array_layers;
 	texture.mipmaps = tf.mipmaps;
-	texture.format = imfmt.image_format;
+	texture.format = std::get<2>(imfmt);
 	texture.validated_format = texture.format; // ??
 
 	RD::TextureView rd_view;
-	rd_view.format_override = imfmt.rd_format == tf.format ? RDC::DATA_FORMAT_MAX : imfmt.rd_format;
-	rd_view.swizzle_r = imfmt.swizzle_r;
-	rd_view.swizzle_g = imfmt.swizzle_g;
-	rd_view.swizzle_b = imfmt.swizzle_b;
-	rd_view.swizzle_a = imfmt.swizzle_a;
+	rd_view.format_override = std::get<0>(imfmt) == tf.format ? RDC::DATA_FORMAT_MAX : std::get<0>(imfmt);
+	rd_view.swizzle_r = std::get<3>(imfmt);
+	rd_view.swizzle_g = std::get<4>(imfmt);
+	rd_view.swizzle_b = std::get<5>(imfmt);
+	rd_view.swizzle_a = std::get<6>(imfmt);
 
 	texture.rd_type = tf.texture_type;
-	texture.rd_format = imfmt.rd_format;
-	texture.rd_format_srgb = imfmt.rd_format_srgb;
+	texture.rd_format = std::get<0>(imfmt);
+	texture.rd_format_srgb = std::get<1>(imfmt);
 	texture.rd_view = rd_view;
 
-	if (imfmt.rd_format_srgb != RDC::DATA_FORMAT_MAX) {
+	if (std::get<1>(imfmt) != RDC::DATA_FORMAT_MAX) {
 		// Allow creating a shared sRGB texture even if users didn't explicitly add them.
 		RD::_texture_ensure_shareable_format(p_rd_texture, texture.rd_format);
 		RD::_texture_ensure_shareable_format(p_rd_texture, texture.rd_format_srgb);
@@ -60252,11 +60107,11 @@ void RendererRD::TextureStorage::texture_rd_initialize(
 
 	// We create a shared texture here even if our view matches, so we don't obtain ownership.
 	texture.rd_texture = RD::texture_create_shared(rd_view, p_rd_texture);
-	if (imfmt.rd_format_srgb != RDC::DATA_FORMAT_MAX) {
+	if (std::get<1>(imfmt) != RDC::DATA_FORMAT_MAX) {
 		// The texture supports sRGB override, create it for 3D usage.
 		rd_view.format_override =
-			imfmt.rd_format_srgb == tf.format ? RDC::DATA_FORMAT_MAX : imfmt.rd_format_srgb;
-		texture.rd_format_srgb = imfmt.rd_format_srgb;
+			std::get<1>(imfmt) == tf.format ? RDC::DATA_FORMAT_MAX : std::get<1>(imfmt);
+		texture.rd_format_srgb = std::get<1>(imfmt);
 		texture.rd_texture_srgb = RD::texture_create_shared(rd_view, p_rd_texture);
 	}
 
@@ -60302,484 +60157,484 @@ void RendererRD::TextureStorage::_texture_format_from_rd(
 {
 	switch (p_rd_format) {
 	case RDC::DATA_FORMAT_R8_UNORM: {
-		r_format.image_format = Image::FORMAT_L8;
-		r_format.rd_format = RDC::DATA_FORMAT_R8_UNORM;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_L8;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R8_UNORM;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // luminance
 	case RDC::DATA_FORMAT_R8G8_UNORM: {
-		r_format.image_format = Image::FORMAT_LA8;
-		r_format.rd_format = RDC::DATA_FORMAT_R8G8_UNORM;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_G;
+		std::get<2>(r_format) = Image::FORMAT_LA8;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8_UNORM;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_G;
 	} break; // luminance-alpha
 	/* already maps to L8/LA8
 	case RD::DATA_FORMAT_R8_UNORM: {
-		r_format.image_format = Image::FORMAT_R8;
-		r_format.rd_format = RD::DATA_FORMAT_R8_UNORM;
-		r_format.swizzle_r = RD::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RD::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RD::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RD::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_R8;
+		std::get<0>(r_format) = RD::DATA_FORMAT_R8_UNORM;
+		std::get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RD::DATA_FORMAT_R8G8_UNORM: {
-		r_format.image_format = Image::FORMAT_RG8;
-		r_format.rd_format = RD::DATA_FORMAT_R8G8_UNORM;
-		r_format.swizzle_r = RD::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RD::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RD::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RD::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RG8;
+		std::get<0>(r_format) = RD::DATA_FORMAT_R8G8_UNORM;
+		std::get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RD::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
 	} break;
 	*/
 	case RDC::DATA_FORMAT_R8G8B8_UNORM:
 	case RDC::DATA_FORMAT_R8G8B8_SRGB: {
-		r_format.image_format = Image::FORMAT_RGB8;
-		r_format.rd_format = RDC::DATA_FORMAT_R8G8B8_UNORM;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_R8G8B8_SRGB;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RGB8;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8_UNORM;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8_SRGB;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break;
 	case RDC::DATA_FORMAT_R8G8B8A8_UNORM:
 	case RDC::DATA_FORMAT_R8G8B8A8_SRGB: {
-		r_format.image_format = Image::FORMAT_RGBA8;
-		r_format.rd_format = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_RGBA8;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_B8G8R8A8_UNORM:
 	case RDC::DATA_FORMAT_B8G8R8A8_SRGB: {
-		r_format.image_format = Image::FORMAT_RGBA8;
-		r_format.rd_format = RDC::DATA_FORMAT_B8G8R8A8_UNORM;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_B8G8R8A8_SRGB;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_RGBA8;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_B8G8R8A8_UNORM;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_B8G8R8A8_SRGB;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_B4G4R4A4_UNORM_PACK16: {
-		r_format.image_format = Image::FORMAT_RGBA4444;
-		r_format.rd_format = RDC::DATA_FORMAT_B4G4R4A4_UNORM_PACK16;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_B; // needs swizzle
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_RGBA4444;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_B4G4R4A4_UNORM_PACK16;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_B; // needs swizzle
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_B5G6R5_UNORM_PACK16: {
-		r_format.image_format = Image::FORMAT_RGB565;
-		r_format.rd_format = RDC::DATA_FORMAT_B5G6R5_UNORM_PACK16;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_RGB565;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_B5G6R5_UNORM_PACK16;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_R32_SFLOAT: {
-		r_format.image_format = Image::FORMAT_RF;
-		r_format.rd_format = RDC::DATA_FORMAT_R32_SFLOAT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RF;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R32_SFLOAT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // float
 	case RDC::DATA_FORMAT_R32G32_SFLOAT: {
-		r_format.image_format = Image::FORMAT_RGF;
-		r_format.rd_format = RDC::DATA_FORMAT_R32G32_SFLOAT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RGF;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R32G32_SFLOAT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R32G32B32_SFLOAT: {
-		r_format.image_format = Image::FORMAT_RGBF;
-		r_format.rd_format = RDC::DATA_FORMAT_R32G32B32_SFLOAT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RGBF;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R32G32B32_SFLOAT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R32G32B32A32_SFLOAT: {
-		r_format.image_format = Image::FORMAT_RGBAF;
-		r_format.rd_format = RDC::DATA_FORMAT_R32G32B32A32_SFLOAT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_RGBAF;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R32G32B32A32_SFLOAT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 
 	} break;
 	case RDC::DATA_FORMAT_R16_SFLOAT: {
-		r_format.image_format = Image::FORMAT_RH;
-		r_format.rd_format = RDC::DATA_FORMAT_R16_SFLOAT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RH;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16_SFLOAT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break; // half float
 	case RDC::DATA_FORMAT_R16G16_SFLOAT: {
-		r_format.image_format = Image::FORMAT_RGH;
-		r_format.rd_format = RDC::DATA_FORMAT_R16G16_SFLOAT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RGH;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16_SFLOAT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16_SFLOAT: {
-		r_format.image_format = Image::FORMAT_RGBH;
-		r_format.rd_format = RDC::DATA_FORMAT_R16G16B16_SFLOAT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RGBH;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16_SFLOAT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16A16_SFLOAT: {
-		r_format.image_format = Image::FORMAT_RGBAH;
-		r_format.rd_format = RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_RGBAH;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 
 	} break;
 	case RDC::DATA_FORMAT_E5B9G9R9_UFLOAT_PACK32: {
-		r_format.image_format = Image::FORMAT_RGBE9995;
-		r_format.rd_format = RDC::DATA_FORMAT_E5B9G9R9_UFLOAT_PACK32;
+		std::get<2>(r_format) = Image::FORMAT_RGBE9995;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_E5B9G9R9_UFLOAT_PACK32;
 		// TODO: Need to make a function in Image to swap bits for this.
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_IDENTITY;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_IDENTITY;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_IDENTITY;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_IDENTITY;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_IDENTITY;
 	} break;
 	case RDC::DATA_FORMAT_BC1_RGB_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_BC1_RGB_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_DXT1;
-		r_format.rd_format = RDC::DATA_FORMAT_BC1_RGB_UNORM_BLOCK;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_BC1_RGB_SRGB_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_DXT1;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_BC1_RGB_UNORM_BLOCK;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_BC1_RGB_SRGB_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break; // s3tc bc1
 	case RDC::DATA_FORMAT_BC2_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_BC2_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_DXT3;
-		r_format.rd_format = RDC::DATA_FORMAT_BC2_UNORM_BLOCK;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_BC2_SRGB_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_DXT3;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_BC2_UNORM_BLOCK;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_BC2_SRGB_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 
 	} break; // bc2
 	case RDC::DATA_FORMAT_BC3_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_BC3_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_DXT5;
-		r_format.rd_format = RDC::DATA_FORMAT_BC3_UNORM_BLOCK;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_BC3_SRGB_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_DXT5;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_BC3_UNORM_BLOCK;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_BC3_SRGB_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break; // bc3
 	case RDC::DATA_FORMAT_BC4_UNORM_BLOCK: {
-		r_format.image_format = Image::FORMAT_RGTC_R;
-		r_format.rd_format = RDC::DATA_FORMAT_BC4_UNORM_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RGTC_R;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_BC4_UNORM_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break;
 	case RDC::DATA_FORMAT_BC5_UNORM_BLOCK: {
-		r_format.image_format = Image::FORMAT_RGTC_RG;
-		r_format.rd_format = RDC::DATA_FORMAT_BC5_UNORM_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RGTC_RG;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_BC5_UNORM_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break;
 	case RDC::DATA_FORMAT_BC7_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_BC7_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_BPTC_RGBA;
-		r_format.rd_format = RDC::DATA_FORMAT_BC7_UNORM_BLOCK;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_BC7_SRGB_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_BPTC_RGBA;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_BC7_UNORM_BLOCK;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_BC7_SRGB_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 
 	} break; // btpc bc7
 	case RDC::DATA_FORMAT_BC6H_SFLOAT_BLOCK: {
-		r_format.image_format = Image::FORMAT_BPTC_RGBF;
-		r_format.rd_format = RDC::DATA_FORMAT_BC6H_SFLOAT_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_BPTC_RGBF;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_BC6H_SFLOAT_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // float bc6h
 	case RDC::DATA_FORMAT_BC6H_UFLOAT_BLOCK: {
-		r_format.image_format = Image::FORMAT_BPTC_RGBFU;
-		r_format.rd_format = RDC::DATA_FORMAT_BC6H_UFLOAT_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_BPTC_RGBFU;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_BC6H_UFLOAT_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // unsigned float bc6hu
 	case RDC::DATA_FORMAT_EAC_R11_UNORM_BLOCK: {
-		r_format.image_format = Image::FORMAT_ETC2_R11;
-		r_format.rd_format = RDC::DATA_FORMAT_EAC_R11_UNORM_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_ETC2_R11;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11_UNORM_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break; // etc2
 	case RDC::DATA_FORMAT_EAC_R11_SNORM_BLOCK: {
-		r_format.image_format = Image::FORMAT_ETC2_R11S;
-		r_format.rd_format = RDC::DATA_FORMAT_EAC_R11_SNORM_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_ETC2_R11S;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11_SNORM_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // signed: {} break; NOT srgb.
 	case RDC::DATA_FORMAT_EAC_R11G11_UNORM_BLOCK: {
-		r_format.image_format = Image::FORMAT_ETC2_RG11;
-		r_format.rd_format = RDC::DATA_FORMAT_EAC_R11G11_UNORM_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_ETC2_RG11;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11G11_UNORM_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_EAC_R11G11_SNORM_BLOCK: {
-		r_format.image_format = Image::FORMAT_ETC2_RG11S;
-		r_format.rd_format = RDC::DATA_FORMAT_EAC_R11G11_SNORM_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_ETC2_RG11S;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_EAC_R11G11_SNORM_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_ETC2_R8G8B8_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_ETC2_RGB8;
-		r_format.rd_format = RDC::DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_ETC2_R8G8B8_SRGB_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_ETC2_RGB8;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8_UNORM_BLOCK;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8_SRGB_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 
 	} break;
 	case RDC::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_ETC2_RGBA8;
-		r_format.rd_format = RDC::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_ETC2_RGBA8;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK:
 	case RDC::DATA_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_ETC2_RGB8A1;
-		r_format.rd_format = RDC::DATA_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_ETC2_RGB8A1;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A1_UNORM_BLOCK;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_ETC2_R8G8B8A1_SRGB_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	/* already maps to FORMAT_ETC2_RGBA8
 	case RD::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK:
 	case RD::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_ETC2_RA_AS_RG;
-		r_format.rd_format = RD::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
-		r_format.rd_format_srgb = RD::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK;
-		r_format.swizzle_r = RD::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RD::TEXTURE_SWIZZLE_A;
-		r_format.swizzle_b = RD::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RD::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_ETC2_RA_AS_RG;
+		std::get<0>(r_format) = RD::DATA_FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK;
+		std::get<1>(r_format) = RD::DATA_FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK;
+		std::get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RD::TEXTURE_SWIZZLE_A;
+		std::get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
 	} break;*/
 	/* already maps to FORMAT_DXT5
 	case RD::DATA_FORMAT_BC3_UNORM_BLOCK:
 	case RD::DATA_FORMAT_BC3_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_DXT5_RA_AS_RG;
-		r_format.rd_format = RD::DATA_FORMAT_BC3_UNORM_BLOCK;
-		r_format.rd_format_srgb = RD::DATA_FORMAT_BC3_SRGB_BLOCK;
-		r_format.swizzle_r = RD::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RD::TEXTURE_SWIZZLE_A;
-		r_format.swizzle_b = RD::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RD::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_DXT5_RA_AS_RG;
+		std::get<0>(r_format) = RD::DATA_FORMAT_BC3_UNORM_BLOCK;
+		std::get<1>(r_format) = RD::DATA_FORMAT_BC3_SRGB_BLOCK;
+		std::get<3>(r_format) = RD::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RD::TEXTURE_SWIZZLE_A;
+		std::get<5>(r_format) = RD::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RD::TEXTURE_SWIZZLE_ONE;
 	} break;
 	*/
 	case RDC::DATA_FORMAT_ASTC_4x4_UNORM_BLOCK: {
 		// Q: Do we do as we do below, just create the sRGB variant?
-		r_format.image_format = Image::FORMAT_ASTC_4x4;
-		r_format.rd_format = RDC::DATA_FORMAT_ASTC_4x4_UNORM_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_ASTC_4x4;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_UNORM_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ASTC_4x4_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_ASTC_4x4;
-		r_format.rd_format = RDC::DATA_FORMAT_ASTC_4x4_UNORM_BLOCK;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_ASTC_4x4_SRGB_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_ASTC_4x4;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_UNORM_BLOCK;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_SRGB_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 
 	} break;
 	case RDC::DATA_FORMAT_ASTC_4x4_SFLOAT_BLOCK: {
-		r_format.image_format = Image::FORMAT_ASTC_4x4_HDR;
-		r_format.rd_format = RDC::DATA_FORMAT_ASTC_4x4_SFLOAT_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_ASTC_4x4_HDR;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_4x4_SFLOAT_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break; // astc 4x4
 	case RDC::DATA_FORMAT_ASTC_6x6_UNORM_BLOCK: {
-		r_format.image_format = Image::FORMAT_ASTC_6x6;
-		r_format.rd_format = RDC::DATA_FORMAT_ASTC_6x6_UNORM_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_ASTC_6x6;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_UNORM_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ASTC_6x6_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_ASTC_6x6;
-		r_format.rd_format = RDC::DATA_FORMAT_ASTC_6x6_UNORM_BLOCK;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_ASTC_6x6_SRGB_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_ASTC_6x6;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_UNORM_BLOCK;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_SRGB_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ASTC_6x6_SFLOAT_BLOCK: {
-		r_format.image_format = Image::FORMAT_ASTC_6x6_HDR;
-		r_format.rd_format = RDC::DATA_FORMAT_ASTC_6x6_SFLOAT_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_ASTC_6x6_HDR;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_6x6_SFLOAT_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break; // astc 8x8
 	case RDC::DATA_FORMAT_ASTC_8x8_UNORM_BLOCK: {
 		// Q: Do we do as we do below, just create the sRGB variant?
-		r_format.image_format = Image::FORMAT_ASTC_8x8;
-		r_format.rd_format = RDC::DATA_FORMAT_ASTC_8x8_UNORM_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_ASTC_8x8;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_UNORM_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ASTC_8x8_SRGB_BLOCK: {
-		r_format.image_format = Image::FORMAT_ASTC_8x8;
-		r_format.rd_format = RDC::DATA_FORMAT_ASTC_8x8_UNORM_BLOCK;
-		r_format.rd_format_srgb = RDC::DATA_FORMAT_ASTC_8x8_SRGB_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_ASTC_8x8;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_UNORM_BLOCK;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_SRGB_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_ASTC_8x8_SFLOAT_BLOCK: {
-		r_format.image_format = Image::FORMAT_ASTC_8x8_HDR;
-		r_format.rd_format = RDC::DATA_FORMAT_ASTC_8x8_SFLOAT_BLOCK;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_ASTC_8x8_HDR;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_ASTC_8x8_SFLOAT_BLOCK;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break; // astc 8x8
 	case RDC::DATA_FORMAT_D16_UNORM: {
-		r_format.image_format = Image::FORMAT_R16;
-		r_format.rd_format = RDC::DATA_FORMAT_D16_UNORM;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_R16;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_D16_UNORM;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_D32_SFLOAT: {
-		r_format.image_format = Image::FORMAT_RF;
-		r_format.rd_format = RDC::DATA_FORMAT_D32_SFLOAT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RF;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_D32_SFLOAT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16_UNORM: {
-		r_format.image_format = Image::FORMAT_R16;
-		r_format.rd_format = RDC::DATA_FORMAT_R16_UNORM;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_R16;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16_UNORM;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // unorm16
 	case RDC::DATA_FORMAT_R16G16_UNORM: {
-		r_format.image_format = Image::FORMAT_RG16;
-		r_format.rd_format = RDC::DATA_FORMAT_R16G16_UNORM;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RG16;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16_UNORM;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16_UNORM: {
-		r_format.image_format = Image::FORMAT_RGB16;
-		r_format.rd_format = RDC::DATA_FORMAT_R16G16B16_UNORM;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RGB16;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16_UNORM;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16A16_UNORM: {
-		r_format.image_format = Image::FORMAT_RGBA16;
-		r_format.rd_format = RDC::DATA_FORMAT_R16G16B16A16_UNORM;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_RGBA16;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16A16_UNORM;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case RDC::DATA_FORMAT_R16_UINT: {
-		r_format.image_format = Image::FORMAT_R16I;
-		r_format.rd_format = RDC::DATA_FORMAT_R16_UINT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_R16I;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16_UINT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break; // uint16
 	case RDC::DATA_FORMAT_R16G16_UINT: {
-		r_format.image_format = Image::FORMAT_RG16I;
-		r_format.rd_format = RDC::DATA_FORMAT_R16G16_UINT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RG16I;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16_UINT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16_UINT: {
-		r_format.image_format = Image::FORMAT_RGB16I;
-		r_format.rd_format = RDC::DATA_FORMAT_R16G16B16_UINT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<2>(r_format) = Image::FORMAT_RGB16I;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16_UINT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case RDC::DATA_FORMAT_R16G16B16A16_UINT: {
-		r_format.image_format = Image::FORMAT_RGBA16I;
-		r_format.rd_format = RDC::DATA_FORMAT_R16G16B16A16_UINT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<2>(r_format) = Image::FORMAT_RGBA16I;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16A16_UINT;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<6>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 
 	default: {
@@ -62766,15 +62621,11 @@ uint32_t RendererRD::TextureStorage::decal_instance_get_forward_id(RID p_decal_i
 	return di->second.second.first;
 }
 
-struct LocalTextureToRDFormat
+using LocalTextureToRDFormat = std::tuple<RDC::DataFormat, RDC::DataFormat, RDC::TextureSwizzle, RDC::TextureSwizzle, RDC::TextureSwizzle, RDC::TextureSwizzle>;
+static LocalTextureToRDFormat make_local_texture_to_rd_format()
 {
-	RDC::DataFormat format = RDC::DATA_FORMAT_MAX;
-	RDC::DataFormat format_srgb = RDC::DATA_FORMAT_MAX;
-	RDC::TextureSwizzle swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-	RDC::TextureSwizzle swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-	RDC::TextureSwizzle swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-	RDC::TextureSwizzle swizzle_a = RDC::TEXTURE_SWIZZLE_A;
-};
+	return LocalTextureToRDFormat(RDC::DATA_FORMAT_MAX, RDC::DATA_FORMAT_MAX, RDC::TEXTURE_SWIZZLE_R, RDC::TEXTURE_SWIZZLE_G, RDC::TEXTURE_SWIZZLE_B, RDC::TEXTURE_SWIZZLE_A);
+}
 
 static Ref<Image> _map_image_to_rd_format(
 	const Ref<Image>& p_image, LocalTextureToRDFormat& r_format)
@@ -62782,88 +62633,88 @@ static Ref<Image> _map_image_to_rd_format(
 	Ref<Image> image = p_image;
 	switch (p_image->get_format()) {
 	case Image::FORMAT_L8: {
-		r_format.format = RDC::DATA_FORMAT_R8_UNORM;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R8_UNORM;
+		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_LA8: {
-		r_format.format = RDC::DATA_FORMAT_R8G8_UNORM;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_G;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8_UNORM;
+		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_G;
 	} break;
 	case Image::FORMAT_R8: {
-		r_format.format = RDC::DATA_FORMAT_R8_UNORM;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R8_UNORM;
+		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_RG8: {
-		r_format.format = RDC::DATA_FORMAT_R8G8_UNORM;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8_UNORM;
+		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_RGB8: {
 		image = Ref<Image>(memnew(Image(p_image->get_width(), p_image->get_height(),
 			p_image->has_mipmaps(), p_image->get_format(), p_image->get_data())));
 		image->convert(Image::FORMAT_RGBA8);
-		r_format.format = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
-		r_format.format_srgb = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
+		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_RGBA8: {
-		r_format.format = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
-		r_format.format_srgb = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
 	} break;
 	case Image::FORMAT_RGBA4444: {
-		r_format.format = RDC::DATA_FORMAT_B4G4R4A4_UNORM_PACK16;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_B4G4R4A4_UNORM_PACK16;
+		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case Image::FORMAT_RGB565: {
-		r_format.format = RDC::DATA_FORMAT_B5G6R5_UNORM_PACK16;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_B;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_B5G6R5_UNORM_PACK16;
+		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_B;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case Image::FORMAT_RF: {
-		r_format.format = RDC::DATA_FORMAT_R32_SFLOAT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R32_SFLOAT;
+		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_RGF: {
-		r_format.format = RDC::DATA_FORMAT_R32G32_SFLOAT;
-		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
-		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
-		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
-		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R32G32_SFLOAT;
+		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
+		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
+		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_RGBAF: {
-		r_format.format = RDC::DATA_FORMAT_R32G32B32A32_SFLOAT;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R32G32B32A32_SFLOAT;
 	} break;
 	case Image::FORMAT_RGBAH: {
-		r_format.format = RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
 	} break;
 	default: {
 		image = Ref<Image>(memnew(Image(p_image->get_width(), p_image->get_height(),
 			p_image->has_mipmaps(), p_image->get_format(), p_image->get_data())));
 		image->convert(Image::FORMAT_RGBA8);
-		r_format.format = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
-		r_format.format_srgb = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
+		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
+		std::get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
 	} break;
 	}
 	return image;
@@ -62873,7 +62724,7 @@ void RendererRD::TextureStorage::texture_2d_initialize(RID p_texture, const Ref<
 {
 	ERR_FAIL_COND(p_image.is_null() || p_image->is_empty());
 
-	LocalTextureToRDFormat ret_format;
+	LocalTextureToRDFormat ret_format = make_local_texture_to_rd_format();
 	Ref<Image> image = _map_image_to_rd_format(p_image, ret_format);
 
 	Texture texture;
@@ -62889,8 +62740,8 @@ void RendererRD::TextureStorage::texture_2d_initialize(RID p_texture, const Ref<
 	texture.validated_format = image->get_format();
 	texture.image = p_image;
 	texture.rd_type = RDC::TEXTURE_TYPE_2D;
-	texture.rd_format = ret_format.format;
-	texture.rd_format_srgb = ret_format.format_srgb;
+	texture.rd_format = std::get<0>(ret_format);
+	texture.rd_format_srgb = std::get<1>(ret_format);
 
 	RDC::TextureFormat tf;
 	tf.format = texture.rd_format;
@@ -62909,10 +62760,10 @@ void RendererRD::TextureStorage::texture_2d_initialize(RID p_texture, const Ref<
 	}
 
 	RD::TextureView rd_view;
-	rd_view.swizzle_r = ret_format.swizzle_r;
-	rd_view.swizzle_g = ret_format.swizzle_g;
-	rd_view.swizzle_b = ret_format.swizzle_b;
-	rd_view.swizzle_a = ret_format.swizzle_a;
+	rd_view.swizzle_r = std::get<2>(ret_format);
+	rd_view.swizzle_g = std::get<3>(ret_format);
+	rd_view.swizzle_b = std::get<4>(ret_format);
+	rd_view.swizzle_a = std::get<5>(ret_format);
 
 	Vector<Vector<uint8_t>> data_slices;
 	data_slices.push_back(image->get_data());
@@ -63519,7 +63370,7 @@ void RendererRD::TextureStorage::texture_2d_update(
 	tex->image_cache_2d.unref();
 	tex->image = p_image;
 
-	LocalTextureToRDFormat f;
+	LocalTextureToRDFormat f = make_local_texture_to_rd_format();
 	Ref<Image> validated = _map_image_to_rd_format(p_image, f);
 	RD::texture_update(tex->rd_texture, p_layer, validated->get_data());
 }
@@ -64206,14 +64057,14 @@ void RendererRD::LightStorage::light_instance_set_shadow_transform(RID p_light_i
 
 	ERR_FAIL_INDEX(p_pass, 6);
 
-	light_instance->shadow_transform[p_pass].camera = p_projection;
-	light_instance->shadow_transform[p_pass].transform = p_transform;
-	light_instance->shadow_transform[p_pass].farplane = p_far;
-	light_instance->shadow_transform[p_pass].split = p_split;
-	light_instance->shadow_transform[p_pass].bias_scale = p_bias_scale;
-	light_instance->shadow_transform[p_pass].range_begin = p_range_begin;
-	light_instance->shadow_transform[p_pass].shadow_texel_size = p_shadow_texel_size;
-	light_instance->shadow_transform[p_pass].uv_scale = p_uv_scale;
+	std::get<0>(light_instance->shadow_transform[p_pass]) = p_projection;
+	std::get<1>(light_instance->shadow_transform[p_pass]) = p_transform;
+	std::get<2>(light_instance->shadow_transform[p_pass]) = p_far;
+	std::get<3>(light_instance->shadow_transform[p_pass]) = p_split;
+	std::get<4>(light_instance->shadow_transform[p_pass]) = p_bias_scale;
+	std::get<6>(light_instance->shadow_transform[p_pass]) = p_range_begin;
+	std::get<5>(light_instance->shadow_transform[p_pass]) = p_shadow_texel_size;
+	std::get<8>(light_instance->shadow_transform[p_pass]) = p_uv_scale;
 }
 
 void RendererRD::LightStorage::light_instance_mark_visible(RID p_light_instance)
@@ -64398,11 +64249,11 @@ void RendererRD::LightStorage::update_light_buffers(RenderDataRD* p_render_data,
 				light_data.blend_splits = (smode != RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL) &&
 										  light->directional_blend_splits;
 				for (int j = 0; j < 4; j++) {
-					Rect2 atlas_rect = light_instance->shadow_transform[j].atlas_rect;
+					Rect2 atlas_rect = std::get<7>(light_instance->shadow_transform[j]);
 					Projection correction;
 					correction.set_depth_correction(false, true, false);
-					Projection matrix = correction * light_instance->shadow_transform[j].camera;
-					float split = light_instance->shadow_transform[MIN(limit, j)].split;
+					Projection matrix = correction * std::get<0>(light_instance->shadow_transform[j]);
+					float split = std::get<3>(light_instance->shadow_transform[MIN(limit, j)]);
 
 					Projection bias;
 					bias.set_light_bias();
@@ -64410,27 +64261,27 @@ void RendererRD::LightStorage::update_light_buffers(RenderDataRD* p_render_data,
 					rectm.set_light_atlas_rect(atlas_rect);
 
 					Transform3D modelview =
-						(inverse_transform * light_instance->shadow_transform[j].transform)
+						(inverse_transform * std::get<1>(light_instance->shadow_transform[j]))
 							.inverse();
 
 					Projection shadow_mtx = rectm * bias * matrix * modelview;
 					light_data.shadow_split_offsets[j] = split;
-					float bias_scale = light_instance->shadow_transform[j].bias_scale *
+					float bias_scale = std::get<4>(light_instance->shadow_transform[j]) *
 									   light_data.soft_shadow_scale;
 					light_data.shadow_bias[j] =
 						light->param[RSE::LIGHT_PARAM_SHADOW_BIAS] / 100.0 * bias_scale;
 					light_data.shadow_normal_bias[j] =
 						light->param[RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS] *
-						light_instance->shadow_transform[j].shadow_texel_size;
+						std::get<5>(light_instance->shadow_transform[j]);
 					light_data.shadow_transmittance_bias[j] =
 						light->param[RSE::LIGHT_PARAM_TRANSMITTANCE_BIAS] / 100.0 * bias_scale;
-					light_data.shadow_z_range[j] = light_instance->shadow_transform[j].farplane;
+					light_data.shadow_z_range[j] = std::get<2>(light_instance->shadow_transform[j]);
 					light_data.shadow_range_begin[j] =
-						light_instance->shadow_transform[j].range_begin;
+						std::get<6>(light_instance->shadow_transform[j]);
 					RendererRD::MaterialStorage::store_camera(
 						shadow_mtx, light_data.shadow_matrices[j]);
 
-					Vector2 uv_scale = light_instance->shadow_transform[j].uv_scale;
+					Vector2 uv_scale = std::get<8>(light_instance->shadow_transform[j]);
 					uv_scale *= atlas_rect.size; // adapt to atlas size
 					switch (j) {
 					case 0: {
@@ -64853,7 +64704,7 @@ void RendererRD::LightStorage::update_light_buffers(RenderDataRD* p_render_data,
 
 				Projection correction;
 				correction.set_depth_correction(false, true, false);
-				Projection cm = correction * light_instance->shadow_transform[0].camera;
+				Projection cm = correction * std::get<0>(light_instance->shadow_transform[0]);
 				Projection shadow_mtx = bias * cm * modelview;
 				RendererRD::MaterialStorage::store_camera(shadow_mtx, light_data.shadow_matrix);
 
@@ -65276,10 +65127,10 @@ int RendererRD::LightStorage::reflection_atlas_get_size(RID p_ref_atlas)
 
 RID RendererRD::LightStorage::reflection_probe_instance_create(RID p_probe)
 {
-	ReflectionProbeInstance rpi;
-	rpi.probe = p_probe;
-	rpi.processing_layer = 1;
-	rpi.forward_id = ForwardIDStorage::allocate_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE);
+	ReflectionProbeInstance rpi = make_reflection_probe_instance();
+	std::get<0>(rpi) = p_probe;
+	std::get<5>(rpi) = 1;
+	std::get<8>(rpi) = ForwardIDStorage::allocate_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE);
 
 	return reflection_probe_instance_owner.make_rid(rpi);
 }
@@ -65287,7 +65138,7 @@ RID RendererRD::LightStorage::reflection_probe_instance_create(RID p_probe)
 void RendererRD::LightStorage::reflection_probe_instance_free(RID p_instance)
 {
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-	ForwardIDStorage::free_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE, rpi->forward_id);
+	ForwardIDStorage::free_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE, std::get<8>(*rpi));
 	reflection_probe_release_atlas_index(p_instance);
 	reflection_probe_instance_owner.free(p_instance);
 }
@@ -65298,8 +65149,8 @@ void RendererRD::LightStorage::reflection_probe_instance_set_transform(
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(rpi);
 
-	rpi->transform = p_transform;
-	rpi->dirty = true;
+	std::get<9>(*rpi) = p_transform;
+	std::get<3>(*rpi) = true;
 }
 
 bool RendererRD::LightStorage::reflection_probe_has_atlas_index(RID p_instance)
@@ -65307,11 +65158,11 @@ bool RendererRD::LightStorage::reflection_probe_has_atlas_index(RID p_instance)
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	if (rpi->atlas.is_null()) {
+	if (std::get<2>(*rpi).is_null()) {
 		return false;
 	}
 
-	return rpi->atlas_index >= 0;
+	return std::get<1>(*rpi) >= 0;
 }
 
 void RendererRD::LightStorage::reflection_probe_release_atlas_index(RID p_instance)
@@ -65319,25 +65170,25 @@ void RendererRD::LightStorage::reflection_probe_release_atlas_index(RID p_instan
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(rpi);
 
-	if (rpi->atlas.is_null()) {
+	if (std::get<2>(*rpi).is_null()) {
 		return; // nothing to release
 	}
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
 	ERR_FAIL_NULL(atlas);
-	ERR_FAIL_INDEX(rpi->atlas_index, atlas->reflections.size());
-	atlas->reflections.write[rpi->atlas_index].first = RID();
+	ERR_FAIL_INDEX(std::get<1>(*rpi), atlas->reflections.size());
+	atlas->reflections.write[std::get<1>(*rpi)].first = RID();
 
 	// TODO investigate if this is enough? shouldn't we be freeing our textures and framebuffers?
 
-	if (rpi->rendering) {
+	if (std::get<4>(*rpi)) {
 		// We were cancelled mid rendering, trigger refresh.
-		rpi->rendering = false;
-		rpi->dirty = true;
-		rpi->processing_layer = 1;
+		std::get<4>(*rpi) = false;
+		std::get<3>(*rpi) = true;
+		std::get<5>(*rpi) = 1;
 	}
 
-	rpi->atlas_index = -1;
-	rpi->atlas = RID();
+	std::get<1>(*rpi) = -1;
+	std::get<2>(*rpi) = RID();
 }
 
 bool RendererRD::LightStorage::reflection_probe_instance_needs_redraw(RID p_instance)
@@ -65345,20 +65196,20 @@ bool RendererRD::LightStorage::reflection_probe_instance_needs_redraw(RID p_inst
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	if (rpi->rendering) {
+	if (std::get<4>(*rpi)) {
 		return false;
 	}
 
-	if (rpi->dirty) {
+	if (std::get<3>(*rpi)) {
 		return true;
 	}
 
-	if (RendererRD::LightStorage::reflection_probe_get_update_mode(rpi->probe) ==
+	if (RendererRD::LightStorage::reflection_probe_get_update_mode(std::get<0>(*rpi)) ==
 		RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
 		return true;
 	}
 
-	return rpi->atlas_index == -1;
+	return std::get<1>(*rpi) == -1;
 }
 
 bool RendererRD::LightStorage::reflection_probe_instance_has_reflection(RID p_instance)
@@ -65366,7 +65217,7 @@ bool RendererRD::LightStorage::reflection_probe_instance_has_reflection(RID p_in
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	return rpi->atlas.is_valid();
+	return std::get<2>(*rpi).is_valid();
 }
 
 bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
@@ -65391,7 +65242,7 @@ bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
 	RD::draw_command_begin_label("Reflection Probe Render");
 
 	const bool update_always = RendererRD::LightStorage::reflection_probe_get_update_mode(
-								   rpi->probe) == RSE::REFLECTION_PROBE_UPDATE_ALWAYS;
+								   std::get<0>(*rpi)) == RSE::REFLECTION_PROBE_UPDATE_ALWAYS;
 	if (update_always && atlas->reflection.is_valid() && atlas->size != 256) {
 		WARN_PRINT("ReflectionProbes set to UPDATE_ALWAYS must have an atlas size of 256. Please "
 				   "update the atlas size in the ProjectSettings.");
@@ -65482,15 +65333,15 @@ bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
 		atlas->update_always = update_always;
 	}
 
-	if (rpi->atlas_index == -1) {
+	if (std::get<1>(*rpi) == -1) {
 		for (int i = 0; i < atlas->reflections.size(); i++) {
 			if (atlas->reflections[i].first.is_null()) {
-				rpi->atlas_index = i;
+				std::get<1>(*rpi) = i;
 				break;
 			}
 		}
 		// find the one used last
-		if (rpi->atlas_index == -1) {
+		if (std::get<1>(*rpi) == -1) {
 			// everything is in use, find the one least used via LRU
 			uint64_t pass_min = 0;
 
@@ -65498,22 +65349,22 @@ bool RendererRD::LightStorage::reflection_probe_instance_begin_render(
 				ReflectionProbeInstance* rpi2 =
 
 					reflection_probe_instance_owner.get_or_null(atlas->reflections[i].first);
-				if (rpi2->last_pass < pass_min) {
-					pass_min = rpi2->last_pass;
-					rpi->atlas_index = i;
+				if (std::get<6>(*rpi2) < pass_min) {
+					pass_min = std::get<6>(*rpi2);
+					std::get<1>(*rpi) = i;
 				}
 			}
 		}
 	}
 
-	if (rpi->atlas_index != -1) { // should we fail if this is still -1 ?
-		atlas->reflections.write[rpi->atlas_index].first = p_instance;
+	if (std::get<1>(*rpi) != -1) { // should we fail if this is still -1 ?
+		atlas->reflections.write[std::get<1>(*rpi)].first = p_instance;
 	}
 
-	rpi->atlas = p_reflection_atlas;
-	rpi->rendering = true;
-	rpi->dirty = false;
-	rpi->processing_layer = 1;
+	std::get<2>(*rpi) = p_reflection_atlas;
+	std::get<4>(*rpi) = true;
+	std::get<3>(*rpi) = false;
+	std::get<5>(*rpi) = 1;
 
 	RD::draw_command_end_label();
 
@@ -65534,7 +65385,7 @@ bool RendererRD::LightStorage::reflection_probe_instance_end_render(
 
 	RD::draw_command_begin_label("Convert reflection probe to octahedral");
 	CopyEffects::copy_cubemap_to_octmap(atlas->color_buffer,
-		atlas->reflections.write[rpi->atlas_index].second.layers[0][0].first,
+		atlas->reflections.write[std::get<1>(*rpi)].second.layers[0][0].first,
 		atlas->uv_border_size);
 	RD::draw_command_end_label();
 
@@ -65554,33 +65405,33 @@ bool RendererRD::LightStorage::reflection_probe_instance_postprocess_step(RID p_
 {
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
-	ERR_FAIL_COND_V(!rpi->rendering, false);
+	ERR_FAIL_COND_V(!std::get<4>(*rpi), false);
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
-	if (!atlas || rpi->atlas_index == -1) {
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
+	if (!atlas || std::get<1>(*rpi) == -1) {
 		// Does not belong to an atlas anymore, cancel (was removed from atlas or atlas changed
 		// while rendering).
-		rpi->rendering = false;
+		std::get<4>(*rpi) = false;
 		return false;
 	}
 
-	if (RendererRD::LightStorage::reflection_probe_get_update_mode(rpi->probe) ==
+	if (RendererRD::LightStorage::reflection_probe_get_update_mode(std::get<0>(*rpi)) ==
 		RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
 		// Using real time reflections, all roughness is done in one step
-		atlas->reflections.write[rpi->atlas_index].second.create_reflection_fast_filter(false);
-		rpi->rendering = false;
-		rpi->processing_layer = 1;
+		atlas->reflections.write[std::get<1>(*rpi)].second.create_reflection_fast_filter(false);
+		std::get<4>(*rpi) = false;
+		std::get<5>(*rpi) = 1;
 		return true;
 	}
 
-	atlas->reflections.write[rpi->atlas_index].second.create_reflection_importance_sample(
-		false, rpi->processing_layer, RendererSceneRenderRD::get_sky()->sky_ggx_samples_quality);
+	atlas->reflections.write[std::get<1>(*rpi)].second.create_reflection_importance_sample(
+		false, std::get<5>(*rpi), RendererSceneRenderRD::get_sky()->sky_ggx_samples_quality);
 
-	rpi->processing_layer++;
-	if (rpi->processing_layer ==
-		(int)atlas->reflections[rpi->atlas_index].second.layers[0].size()) {
-		rpi->rendering = false;
-		rpi->processing_layer = 1;
+	std::get<5>(*rpi)++;
+	if (std::get<5>(*rpi) ==
+		(int)atlas->reflections[std::get<1>(*rpi)].second.layers[0].size()) {
+		std::get<4>(*rpi) = false;
+		std::get<5>(*rpi) = 1;
 		return true;
 	}
 
@@ -65592,7 +65443,7 @@ uint32_t RendererRD::LightStorage::reflection_probe_instance_get_resolution(RID 
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, 0);
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
 	ERR_FAIL_NULL_V(atlas, 0);
 	return atlas->size;
 }
@@ -65603,9 +65454,9 @@ RID RendererRD::LightStorage::reflection_probe_instance_get_framebuffer(RID p_in
 	ERR_FAIL_NULL_V(rpi, RID());
 	ERR_FAIL_INDEX_V(p_index, 6, RID());
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
 	ERR_FAIL_NULL_V(atlas, RID());
-	ERR_FAIL_COND_V_MSG(rpi->atlas_index < 0, RID(),
+	ERR_FAIL_COND_V_MSG(std::get<1>(*rpi) < 0, RID(),
 		"Reflection probe atlas index invalid. Maximum amount of reflection probes in use (" +
 			itos(atlas->count) +
 			") may have been exceeded, reflections will not display properly. Consider increasing "
@@ -65622,7 +65473,7 @@ RID RendererRD::LightStorage::reflection_probe_instance_get_depth_framebuffer(
 	ERR_FAIL_NULL_V(rpi, RID());
 	ERR_FAIL_INDEX_V(p_index, 6, RID());
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
 	ERR_FAIL_NULL_V(atlas, RID());
 	return atlas->depth_fb;
 }
@@ -65631,7 +65482,7 @@ ClusterBuilderRD* RendererRD::LightStorage::reflection_probe_instance_get_cluste
 	RID p_instance, ClusterBuilderSharedDataRD* p_cluster_builder_shared)
 {
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-	ReflectionAtlas* ra = reflection_atlas_owner.get_or_null(rpi->atlas);
+	ReflectionAtlas* ra = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
 	if (!ra) {
 		ERR_PRINT("reflection probe has no reflection atlas! Bug?");
 		return nullptr;
@@ -65689,7 +65540,7 @@ void RendererRD::LightStorage::update_reflection_probe_buffer(RenderDataRD* p_re
 		if (!rpi) {
 			continue;
 		}
-		ReflectionProbe* probe = reflection_probe_owner.get_or_null(rpi->probe);
+		ReflectionProbe* probe = reflection_probe_owner.get_or_null(std::get<0>(*rpi));
 		Vector3 extents = probe->size / 2;
 		float probe_size = extents.length();
 
@@ -65707,25 +65558,25 @@ void RendererRD::LightStorage::update_reflection_probe_buffer(RenderDataRD* p_re
 	for (uint32_t i = 0; i < reflection_count; i++) {
 		ReflectionProbeInstance* rpi = reflection_sort[i].instance;
 
-		rpi->last_pass = RendererCompositor::get_frame_number();
+		std::get<6>(*rpi) = RendererCompositor::get_frame_number();
 
 		if (using_forward_ids) {
 			ForwardIDStorage::map_forward_id(
-				FORWARD_ID_TYPE_REFLECTION_PROBE, rpi->forward_id, i, rpi->last_pass);
+				FORWARD_ID_TYPE_REFLECTION_PROBE, std::get<8>(*rpi), i, std::get<6>(*rpi));
 		}
 
-		ReflectionProbe* probe = reflection_probe_owner.get_or_null(rpi->probe);
+		ReflectionProbe* probe = reflection_probe_owner.get_or_null(std::get<0>(*rpi));
 
 		ReflectionData& reflection_ubo = reflections[i];
 
 		Vector3 extents = probe->size / 2;
 
-		rpi->cull_mask = probe->reflection_mask;
+		std::get<7>(*rpi) = probe->reflection_mask;
 
 		reflection_ubo.box_extents[0] = extents.x;
 		reflection_ubo.box_extents[1] = extents.y;
 		reflection_ubo.box_extents[2] = extents.z;
-		reflection_ubo.index = rpi->atlas_index;
+		reflection_ubo.index = std::get<1>(*rpi);
 
 		Vector3 origin_offset = probe->origin_offset;
 
@@ -65755,7 +65606,7 @@ void RendererRD::LightStorage::update_reflection_probe_buffer(RenderDataRD* p_re
 		reflection_ubo.ambient[1] = ambient_linear.g * interior_ambient_energy;
 		reflection_ubo.ambient[2] = ambient_linear.b * interior_ambient_energy;
 
-		Transform3D transform = rpi->transform;
+		Transform3D transform = std::get<9>(*rpi);
 		Transform3D proj = (p_camera_inverse_transform * transform).inverse();
 		MaterialStorage::store_transform(proj, reflection_ubo.local_matrix);
 
@@ -67533,21 +67384,21 @@ void MeshStorage::mesh_debug_usage(List<RenderingServerTypes::MeshInfo>* r_info)
 			continue;
 		}
 		RenderingServerTypes::MeshInfo mesh_info;
-		mesh_info.mesh = mesh_rid;
-		mesh_info.path = mesh->path;
+		std::get<0>(mesh_info) = mesh_rid;
+		std::get<1>(mesh_info) = mesh->path;
 
 		for (uint32_t surface_index = 0; surface_index < mesh->surface_count; surface_index++) {
 			MeshStorage::Mesh::Surface* surface = mesh->surfaces[surface_index];
 
-			mesh_info.vertex_buffer_size += surface->vertex_buffer_size;
-			mesh_info.attribute_buffer_size += surface->attribute_buffer_size;
-			mesh_info.skin_buffer_size += surface->skin_buffer_size;
-			mesh_info.index_buffer_size += surface->index_buffer_size;
-			mesh_info.blend_shape_buffer_size += surface->blend_shape_buffer_size;
-			mesh_info.vertex_count += surface->vertex_count;
+			std::get<2>(mesh_info) += surface->vertex_buffer_size;
+			std::get<3>(mesh_info) += surface->attribute_buffer_size;
+			std::get<4>(mesh_info) += surface->skin_buffer_size;
+			std::get<5>(mesh_info) += surface->index_buffer_size;
+			std::get<6>(mesh_info) += surface->blend_shape_buffer_size;
+			std::get<8>(mesh_info) += surface->vertex_count;
 
 			for (uint32_t lod_index = 0; lod_index < surface->lod_count; lod_index++) {
-				mesh_info.lod_index_buffers_size += surface->lods[lod_index].index_buffer_size;
+				std::get<7>(mesh_info) += surface->lods[lod_index].index_buffer_size;
 			}
 		}
 
@@ -73396,11 +73247,11 @@ void RenderForwardClustered::_update_sdfgi(RenderDataRD* p_render_data)
 			sdfgi->render_region(rb, p_render_data->render_sdfgi_regions[i].first,
 				p_render_data->render_sdfgi_regions[i].second, exposure_normalization);
 		}
-		if (p_render_data->sdfgi_update_data->update_static) {
+		if (std::get<0>(*(p_render_data->sdfgi_update_data))) {
 			sdfgi->render_static_lights(p_render_data, rb,
-				p_render_data->sdfgi_update_data->static_cascade_count,
-				p_render_data->sdfgi_update_data->static_cascade_indices,
-				p_render_data->sdfgi_update_data->static_positional_lights);
+				std::get<1>(*(p_render_data->sdfgi_update_data)),
+				std::get<2>(*(p_render_data->sdfgi_update_data)),
+				std::get<3>(*(p_render_data->sdfgi_update_data)));
 		}
 	}
 }
@@ -73507,41 +73358,41 @@ void RenderForwardClustered::_update_volumetric_fog(Ref<RenderSceneBuffersRD> p_
 		Ref<RendererRD::Fog::VolumetricFog> fog = p_render_buffers->get_custom_data(RB_SCOPE_FOG);
 
 		RendererRD::Fog::VolumetricFogSettings settings;
-		settings.rb_size = size;
-		settings.time = RendererSceneRenderRD::data->time;
-		settings.is_using_radiance_octmap_array =
+		std::get<0>(settings) = size;
+		std::get<1>(settings) = RendererSceneRenderRD::data->time;
+		std::get<2>(settings) =
 			RendererSceneRenderRD::is_using_radiance_octmap_array();
-		settings.max_cluster_elements =
+		std::get<3>(settings) =
 			RendererRD::LightStorage::get_max_cluster_elements();
-		settings.volumetric_fog_filter_active =
+		std::get<4>(settings) =
 			RendererSceneRenderRD::get_volumetric_fog_filter_active();
 
-		settings.shadow_sampler = data->shadow_sampler;
-		settings.shadow_atlas_depth =
+		std::get<5>(settings) = data->shadow_sampler;
+		std::get<7>(settings) =
 			RendererRD::LightStorage::owns_shadow_atlas(p_shadow_atlas)
 				? RendererRD::LightStorage::shadow_atlas_get_texture(
 					  p_shadow_atlas)
 				: RID();
-		settings.voxel_gi_buffer = rbgi->get_voxel_gi_buffer();
-		settings.omni_light_buffer =
+		std::get<6>(settings) = rbgi->get_voxel_gi_buffer();
+		std::get<8>(settings) =
 			RendererRD::LightStorage::get_omni_light_buffer();
-		settings.spot_light_buffer =
+		std::get<9>(settings) =
 			RendererRD::LightStorage::get_spot_light_buffer();
-		settings.area_light_buffer =
+		std::get<10>(settings) =
 			RendererRD::LightStorage::get_area_light_buffer();
-		settings.area_light_atlas =
+		std::get<11>(settings) =
 			RendererRD::TextureStorage::area_light_atlas_get_texture();
-		settings.directional_shadow_depth =
+		std::get<12>(settings) =
 			RendererRD::LightStorage::directional_shadow_get_texture();
-		settings.directional_light_buffer =
+		std::get<13>(settings) =
 			RendererRD::LightStorage::get_directional_light_buffer();
 
-		settings.vfog = fog;
-		settings.cluster_builder = rb_data->cluster_builder;
-		settings.rbgi = rbgi;
-		settings.sdfgi = sdfgi;
-		settings.env = p_environment;
-		settings.sky = &RendererSceneRenderRD::data->sky;
+		std::get<14>(settings) = fog;
+		std::get<15>(settings) = rb_data->cluster_builder;
+		std::get<17>(settings) = rbgi;
+		std::get<16>(settings) = sdfgi;
+		std::get<18>(settings) = p_environment;
+		std::get<19>(settings) = &RendererSceneRenderRD::data->sky;
 
 		RendererRD::Fog::volumetric_fog_update(settings, p_cam_projection,
 			p_cam_transform, p_prev_cam_inv_transform, p_shadow_atlas, p_directional_light_count,
@@ -74829,21 +74680,21 @@ void RenderForwardClustered::_render_scene(
 				Vector2 jitter =
 					p_render_data->scene_data->taa_jitter * Vector2(rb->get_internal_size()) * 0.5f;
 				RendererRD::FSR2Effect::Parameters params;
-				params.context = rb_data->get_fsr2_context();
-				params.internal_size = rb->get_internal_size();
-				params.sharpness = CLAMP(1.0f - (rb->get_fsr_sharpness() / 2.0f), 0.0f, 1.0f);
-				params.color = rb->get_internal_texture(v);
-				params.depth = rb->get_depth_texture(v);
-				params.velocity = rb->get_velocity_buffer(false, v);
-				params.reactive = rb->get_internal_texture_reactive(v);
-				params.exposure = exposure;
-				params.output = rb->get_upscaled_texture(v);
-				params.z_near = p_render_data->scene_data->z_near;
-				params.z_far = p_render_data->scene_data->z_far;
-				params.fovy = fovy;
-				params.jitter = jitter;
-				params.delta_time = float(RendererSceneRenderRD::data->time_step);
-				params.reset_accumulation =
+				std::get<0>(params) = rb_data->get_fsr2_context();
+				std::get<1>(params) = rb->get_internal_size();
+				std::get<13>(params) = CLAMP(1.0f - (rb->get_fsr_sharpness() / 2.0f), 0.0f, 1.0f);
+				std::get<2>(params) = rb->get_internal_texture(v);
+				std::get<3>(params) = rb->get_depth_texture(v);
+				std::get<4>(params) = rb->get_velocity_buffer(false, v);
+				std::get<5>(params) = rb->get_internal_texture_reactive(v);
+				std::get<6>(params) = exposure;
+				std::get<7>(params) = rb->get_upscaled_texture(v);
+				std::get<8>(params) = p_render_data->scene_data->z_near;
+				std::get<9>(params) = p_render_data->scene_data->z_far;
+				std::get<10>(params) = fovy;
+				std::get<11>(params) = jitter;
+				std::get<12>(params) = float(RendererSceneRenderRD::data->time_step);
+				std::get<14>(params) =
 					false; // FIXME: The engine does not provide a way to reset the accumulation.
 
 				Projection correction;
@@ -74853,7 +74704,7 @@ void RenderForwardClustered::_render_scene(
 				const Projection& cur_proj = p_render_data->scene_data->cam_projection;
 				const Transform3D& prev_transform = p_render_data->scene_data->prev_cam_transform;
 				const Transform3D& cur_transform = p_render_data->scene_data->cam_transform;
-				params.reprojection = (correction * prev_proj) * prev_transform.affine_inverse() *
+				std::get<15>(params) = (correction * prev_proj) * prev_transform.affine_inverse() *
 									  cur_transform * (correction * cur_proj).inverse();
 
 				data->fsr2_effect->upscale(params);
@@ -75279,20 +75130,20 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer,
 			flip_cull = !flip_cull;
 		}
 
-		shadow_pass.element_from = render_list_from;
-		shadow_pass.element_count = render_list_size;
-		shadow_pass.flip_cull = flip_cull;
-		shadow_pass.pass_mode = pass_mode;
+		std::get<0>(shadow_pass) = render_list_from;
+		std::get<1>(shadow_pass) = render_list_size;
+		std::get<9>(shadow_pass) = flip_cull;
+		std::get<2>(shadow_pass) = pass_mode;
 
-		shadow_pass.rp_uniform_set = RID(); // will be filled later when instance buffer is complete
-		shadow_pass.screen_mesh_lod_threshold = scene_data.screen_mesh_lod_threshold;
-		shadow_pass.lod_distance_multiplier = scene_data.lod_distance_multiplier;
+		std::get<3>(shadow_pass) = RID(); // will be filled later when instance buffer is complete
+		std::get<5>(shadow_pass) = scene_data.screen_mesh_lod_threshold;
+		std::get<4>(shadow_pass) = scene_data.lod_distance_multiplier;
 
-		shadow_pass.framebuffer = p_framebuffer;
-		shadow_pass.clear_depth = p_begin || p_clear_region;
-		shadow_pass.rect = p_rect;
+		std::get<6>(shadow_pass) = p_framebuffer;
+		std::get<8>(shadow_pass) = p_begin || p_clear_region;
+		std::get<7>(shadow_pass) = p_rect;
 
-		shadow_pass.uniform_buffer_index = uniform_buffer_index;
+		std::get<10>(shadow_pass) = uniform_buffer_index;
 
 		data->scene_state.shadow_passes.push_back(shadow_pass);
 	}
@@ -75311,9 +75162,9 @@ void RenderForwardClustered::_render_shadow_process()
 		// render passes need to be configured after instance buffer is done, since they need the
 		// latest version
 		SceneState::ShadowPass& shadow_pass = data->scene_state.shadow_passes[i];
-		shadow_pass.rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_SECONDARY, nullptr,
+		std::get<3>(shadow_pass) = _setup_render_pass_uniform_set(RENDER_LIST_SECONDARY, nullptr,
 			false, RID(), RendererRD::MaterialStorage::samplers_rd_get_default(),
-			shadow_pass.uniform_buffer_index, false);
+			std::get<10>(shadow_pass), false);
 	}
 
 	RD::draw_command_end_label();
@@ -75325,14 +75176,14 @@ void RenderForwardClustered::_render_shadow_end()
 
 	for (SceneState::ShadowPass& shadow_pass : data->scene_state.shadow_passes) {
 		RenderListParameters render_list_parameters(
-			data->render_list[RENDER_LIST_SECONDARY].elements.ptr() + shadow_pass.element_from,
-			data->render_list[RENDER_LIST_SECONDARY].element_info.ptr() + shadow_pass.element_from,
-			shadow_pass.element_count, shadow_pass.flip_cull, shadow_pass.pass_mode, 0, true, false,
-			shadow_pass.rp_uniform_set, false, Vector2(), shadow_pass.lod_distance_multiplier,
-			shadow_pass.screen_mesh_lod_threshold, 1, shadow_pass.element_from);
-		_render_list_with_draw_list(&render_list_parameters, shadow_pass.framebuffer,
-			shadow_pass.clear_depth ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(),
-			0.0f, 0, shadow_pass.rect);
+			data->render_list[RENDER_LIST_SECONDARY].elements.ptr() + std::get<0>(shadow_pass),
+			data->render_list[RENDER_LIST_SECONDARY].element_info.ptr() + std::get<0>(shadow_pass),
+			std::get<1>(shadow_pass), std::get<9>(shadow_pass), std::get<2>(shadow_pass), 0, true, false,
+			std::get<3>(shadow_pass), false, Vector2(), std::get<4>(shadow_pass),
+			std::get<5>(shadow_pass), 1, std::get<0>(shadow_pass));
+		_render_list_with_draw_list(&render_list_parameters, std::get<6>(shadow_pass),
+			std::get<8>(shadow_pass) ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(),
+			0.0f, 0, std::get<7>(shadow_pass));
 	}
 
 	RD::draw_command_end_label();
@@ -78191,27 +78042,27 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
 
 		uint32_t stencil_mask = 255;
 
-		RDC::PipelineDepthStencilState::StencilOperationState op;
-		op.fail = RDC::STENCIL_OP_KEEP;
-		op.pass = RDC::STENCIL_OP_KEEP;
-		op.depth_fail = RDC::STENCIL_OP_KEEP;
-		op.compare = stencil_compare_rd_table[stencil_compare];
-		op.compare_mask = 0;
-		op.write_mask = 0;
-		op.reference = stencil_reference;
+		RDC::PipelineDepthStencilState::StencilOperationState op = RDC::PipelineDepthStencilState::make_stencil_op_state();
+		std::get<0>(op) = RDC::STENCIL_OP_KEEP;
+		std::get<1>(op) = RDC::STENCIL_OP_KEEP;
+		std::get<2>(op) = RDC::STENCIL_OP_KEEP;
+		std::get<3>(op) = stencil_compare_rd_table[stencil_compare];
+		std::get<4>(op) = 0;
+		std::get<5>(op) = 0;
+		std::get<6>(op) = stencil_reference;
 
 		if (stencil_flags & STENCIL_FLAG_READ) {
-			op.compare_mask = stencil_mask;
+			std::get<4>(op) = stencil_mask;
 		}
 
 		if (stencil_flags & STENCIL_FLAG_WRITE) {
-			op.pass = RDC::STENCIL_OP_REPLACE;
-			op.write_mask = stencil_mask;
+			std::get<1>(op) = RDC::STENCIL_OP_REPLACE;
+			std::get<5>(op) = stencil_mask;
 		}
 
 		if (stencil_flags & STENCIL_FLAG_WRITE_DEPTH_FAIL) {
-			op.depth_fail = RDC::STENCIL_OP_REPLACE;
-			op.write_mask = stencil_mask;
+			std::get<2>(op) = RDC::STENCIL_OP_REPLACE;
+			std::get<5>(op) = stencil_mask;
 		}
 
 		depth_stencil_state.front_op = op;
@@ -80057,18 +79908,18 @@ void RenderForwardMobile::_render_shadow_append(RID p_framebuffer,
 			flip_cull = !flip_cull;
 		}
 
-		shadow_pass.element_from = render_list_from;
-		shadow_pass.element_count = render_list_size;
-		shadow_pass.flip_cull = flip_cull;
-		shadow_pass.pass_mode = pass_mode;
+		std::get<0>(shadow_pass) = render_list_from;
+		std::get<1>(shadow_pass) = render_list_size;
+		std::get<9>(shadow_pass) = flip_cull;
+		std::get<2>(shadow_pass) = pass_mode;
 
-		shadow_pass.rp_uniform_set = RID(); // will be filled later when instance buffer is complete
-		shadow_pass.screen_mesh_lod_threshold = scene_data.screen_mesh_lod_threshold;
-		shadow_pass.lod_distance_multiplier = scene_data.lod_distance_multiplier;
+		std::get<3>(shadow_pass) = RID(); // will be filled later when instance buffer is complete
+		std::get<5>(shadow_pass) = scene_data.screen_mesh_lod_threshold;
+		std::get<4>(shadow_pass) = scene_data.lod_distance_multiplier;
 
-		shadow_pass.framebuffer = p_framebuffer;
-		shadow_pass.clear_depth = p_begin || p_clear_region;
-		shadow_pass.rect = p_rect;
+		std::get<6>(shadow_pass) = p_framebuffer;
+		std::get<8>(shadow_pass) = p_begin || p_clear_region;
+		std::get<7>(shadow_pass) = p_rect;
 
 		data->scene_state.shadow_passes.push_back(shadow_pass);
 	}
@@ -80087,7 +79938,7 @@ void RenderForwardMobile::_render_shadow_process()
 		// render passes need to be configured after instance buffer is done, since they need the
 		// latest version
 		SceneState::ShadowPass& shadow_pass = data->scene_state.shadow_passes[i];
-		shadow_pass.rp_uniform_set = _setup_render_pass_uniform_set(RENDER_LIST_SECONDARY, nullptr,
+		std::get<3>(shadow_pass) = _setup_render_pass_uniform_set(RENDER_LIST_SECONDARY, nullptr,
 			false, RID(), RendererRD::MaterialStorage::samplers_rd_get_default(),
 			false, data->scene_state.shadow_passes.size() - 1u - i);
 	}
@@ -80101,15 +79952,15 @@ void RenderForwardMobile::_render_shadow_end()
 
 	for (SceneState::ShadowPass& shadow_pass : data->scene_state.shadow_passes) {
 		RenderListParameters render_list_parameters(
-			data->render_list[RENDER_LIST_SECONDARY].elements.ptr() + shadow_pass.element_from,
-			data->render_list[RENDER_LIST_SECONDARY].element_info.ptr() + shadow_pass.element_from,
-			shadow_pass.element_count, shadow_pass.flip_cull, shadow_pass.pass_mode,
-			shadow_pass.rp_uniform_set, SceneShaderForwardMobile::data->default_specialization, false, Vector2(),
-			shadow_pass.lod_distance_multiplier, shadow_pass.screen_mesh_lod_threshold, 1,
-			shadow_pass.element_from);
-		_render_list_with_draw_list(&render_list_parameters, shadow_pass.framebuffer,
-			shadow_pass.clear_depth ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(),
-			0.0f, 0, shadow_pass.rect);
+			data->render_list[RENDER_LIST_SECONDARY].elements.ptr() + std::get<0>(shadow_pass),
+			data->render_list[RENDER_LIST_SECONDARY].element_info.ptr() + std::get<0>(shadow_pass),
+			std::get<1>(shadow_pass), std::get<9>(shadow_pass), std::get<2>(shadow_pass),
+			std::get<3>(shadow_pass), SceneShaderForwardMobile::data->default_specialization, false, Vector2(),
+			std::get<4>(shadow_pass), std::get<5>(shadow_pass), 1,
+			std::get<0>(shadow_pass));
+		_render_list_with_draw_list(&render_list_parameters, std::get<6>(shadow_pass),
+			std::get<8>(shadow_pass) ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(),
+			0.0f, 0, std::get<7>(shadow_pass));
 	}
 
 	RD::draw_command_end_label();
@@ -82003,27 +81854,27 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 
 		uint32_t stencil_mask = 255;
 
-		RDC::PipelineDepthStencilState::StencilOperationState op;
-		op.fail = RDC::STENCIL_OP_KEEP;
-		op.pass = RDC::STENCIL_OP_KEEP;
-		op.depth_fail = RDC::STENCIL_OP_KEEP;
-		op.compare = stencil_compare_rd_table[stencil_compare];
-		op.compare_mask = 0;
-		op.write_mask = 0;
-		op.reference = stencil_reference;
+		RDC::PipelineDepthStencilState::StencilOperationState op = RDC::PipelineDepthStencilState::make_stencil_op_state();
+		std::get<0>(op) = RDC::STENCIL_OP_KEEP;
+		std::get<1>(op) = RDC::STENCIL_OP_KEEP;
+		std::get<2>(op) = RDC::STENCIL_OP_KEEP;
+		std::get<3>(op) = stencil_compare_rd_table[stencil_compare];
+		std::get<4>(op) = 0;
+		std::get<5>(op) = 0;
+		std::get<6>(op) = stencil_reference;
 
 		if (stencil_flags & STENCIL_FLAG_READ) {
-			op.compare_mask = stencil_mask;
+			std::get<4>(op) = stencil_mask;
 		}
 
 		if (stencil_flags & STENCIL_FLAG_WRITE) {
-			op.pass = RDC::STENCIL_OP_REPLACE;
-			op.write_mask = stencil_mask;
+			std::get<1>(op) = RDC::STENCIL_OP_REPLACE;
+			std::get<5>(op) = stencil_mask;
 		}
 
 		if (stencil_flags & STENCIL_FLAG_WRITE_DEPTH_FAIL) {
-			op.depth_fail = RDC::STENCIL_OP_REPLACE;
-			op.write_mask = stencil_mask;
+			std::get<2>(op) = RDC::STENCIL_OP_REPLACE;
+			std::get<5>(op) = stencil_mask;
 		}
 
 		depth_stencil_state.front_op = op;

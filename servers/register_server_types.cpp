@@ -8618,11 +8618,11 @@ BufferDecoder::BufferDecoder(CameraFeed* p_camera_feed, Mode p_mode) :
 	if (!camera_feed || mode == MODE_NONE) {
 		return;
 	}
-	width = camera_feed->get_format().width;
-	height = camera_feed->get_format().height;
+	width = std::get<0>(camera_feed->get_format());
+	height = std::get<1>(camera_feed->get_format());
 	image.instantiate();
 
-	switch (camera_feed->get_format().pixel_format) {
+	switch (std::get<5>(camera_feed->get_format())) {
 	case V4L2_PIX_FMT_YYUV:
 		component_indexes[0] = 0; component_indexes[1] = 1; component_indexes[2] = 2; component_indexes[3] = 3;
 		break;
@@ -8821,12 +8821,12 @@ void CameraFeed::PlatformData::_add_format(v4l2_fmtdesc p_description, v4l2_frms
 	int p_frame_numerator, int p_frame_denominator)
 {
 	FeedFormat feed_format;
-	feed_format.width = p_size.width;
-	feed_format.height = p_size.height;
-	feed_format.format = String((char*)p_description.description);
-	feed_format.frame_numerator = p_frame_numerator;
-	feed_format.frame_denominator = p_frame_denominator;
-	feed_format.pixel_format = p_description.pixelformat;
+	std::get<0>(feed_format) = p_size.width;
+	std::get<1>(feed_format) = p_size.height;
+	std::get<2>(feed_format) = String((char*)p_description.description);
+	std::get<3>(feed_format) = p_frame_numerator;
+	std::get<4>(feed_format) = p_frame_denominator;
+	std::get<5>(feed_format) = p_description.pixelformat;
 	print_verbose(vformat("%s %dx%d@%d/%dfps", (char*)p_description.description, p_size.width,
 		p_size.height, p_frame_denominator, p_frame_numerator));
 	owner->formats.push_back(feed_format);
@@ -9199,10 +9199,10 @@ void CameraFeed::PlatformData::_add_formats() {
 					format == AIMAGE_FORMAT_RGBA_8888 ||
 					format == AIMAGE_FORMAT_RGB_888) {
 				CameraFeed::FeedFormat feed_format;
-				feed_format.width = owner->formats.data.i32[f + 1];
-				feed_format.height = owner->formats.data.i32[f + 2];
-				feed_format.format = GetFormatName(format);
-				feed_format.pixel_format = format;
+				std::get<0>(feed_format) = owner->formats.data.i32[f + 1];
+				std::get<1>(feed_format) = owner->formats.data.i32[f + 2];
+				std::get<2>(feed_format) = GetFormatName(format);
+				std::get<5>(feed_format) = format;
 				this->formats.append(feed_format);
 			}
 		}
@@ -9241,7 +9241,7 @@ bool CameraFeed::PlatformData::activate() {
 
 	// Create image reader
 	const FeedFormat &feed_format = owner->formats[owner->selected_format];
-	media_status_t m_status = AImageReader_new(feed_format.width, feed_format.height, feed_format.pixel_format, 1, &reader);
+	media_status_t m_status = AImageReader_new(std::get<0>(feed_format), std::get<1>(feed_format), std::get<5>(feed_format), 1, &reader);
 	if (m_status != AMEDIA_OK) {
 		print_error(vformat("Camera %s: Failed to create image reader (status: %d)", camera_id, m_status));
 		owner->deactivate_feed();
@@ -9430,10 +9430,10 @@ void CameraFeed::PlatformData::onImage(void *context, AImageReader *p_reader) {
 	int len = 0;
 	int32_t pixel_stride, row_stride;
 	FeedFormat format = feed->get_format();
-	int width = format.width;
-	int height = format.height;
+	int width = std::get<0>(format);
+	int height = std::get<1>(format);
 
-	switch (format.pixel_format) {
+	switch (std::get<5>(format)) {
 		case AIMAGE_FORMAT_YUV_420_888: {
 			int32_t y_row_stride;
 			AImage_getPlaneRowStride(image, 0, &y_row_stride);
@@ -10111,15 +10111,11 @@ using InstanceID = Pair<RID, RID>;
 
 using Occluder = Pair<Pair<PackedVector3Array, PackedInt32Array>, HashSet<InstanceID>>;
 
-struct OccluderInstance
+using OccluderInstance = std::tuple<RID, LocalVector<uint32_t>, LocalVector<float>, Transform3D, bool, bool>;
+static OccluderInstance make_occluder_instance()
 {
-	RID occluder;
-	LocalVector<uint32_t> indices;
-	LocalVector<float> xformed_vertices;
-	Transform3D xform;
-	bool enabled = true;
-	bool removed = false;
-};
+	return OccluderInstance(RID(), LocalVector<uint32_t>(), LocalVector<float>(), Transform3D(), true, false);
+}
 
 struct Scenario
 {
@@ -10390,26 +10386,26 @@ void RaycastOcclusionCull::scenario_set_instance(
 	Scenario& scenario = data->scenarios[p_scenario];
 
 	if (!scenario.instances.has(p_instance)) {
-		scenario.instances[p_instance] = OccluderInstance();
+		scenario.instances[p_instance] = make_occluder_instance();
 	}
 
 	OccluderInstance& instance = scenario.instances[p_instance];
 
 	bool changed = false;
 
-	if (instance.removed) {
-		instance.removed = false;
+	if (std::get<5>(instance)) {
+		std::get<5>(instance) = false;
 		scenario.removed_instances.erase(p_instance);
 		changed = true;
 	}
 
-	if (instance.occluder != p_occluder) {
-		Occluder* old_occluder = data->occluder_owner.get_or_null(instance.occluder);
+	if (std::get<0>(instance) != p_occluder) {
+		Occluder* old_occluder = data->occluder_owner.get_or_null(std::get<0>(instance));
 		if (old_occluder) {
 			old_occluder->second.erase(InstanceID(p_scenario, p_instance));
 		}
 
-		instance.occluder = p_occluder;
+		std::get<0>(instance) = p_occluder;
 
 		if (p_occluder.is_valid()) {
 			Occluder* occluder = data->occluder_owner.get_or_null(p_occluder);
@@ -10419,13 +10415,13 @@ void RaycastOcclusionCull::scenario_set_instance(
 		changed = true;
 	}
 
-	if (instance.xform != p_xform) {
-		scenario.instances[p_instance].xform = p_xform;
+	if (std::get<3>(instance) != p_xform) {
+		std::get<3>(scenario.instances[p_instance]) = p_xform;
 		changed = true;
 	}
 
-	if (instance.enabled != p_enabled) {
-		instance.enabled = p_enabled;
+	if (std::get<4>(instance) != p_enabled) {
+		std::get<4>(instance) = p_enabled;
 		scenario.dirty = true;
 	}
 
@@ -10445,14 +10441,14 @@ void RaycastOcclusionCull::scenario_remove_instance(RID p_scenario, RID p_instan
 	if (scenario.instances.has(p_instance)) {
 		OccluderInstance& instance = scenario.instances[p_instance];
 
-		if (!instance.removed) {
-			Occluder* occluder = data->occluder_owner.get_or_null(instance.occluder);
+		if (!std::get<5>(instance)) {
+			Occluder* occluder = data->occluder_owner.get_or_null(std::get<0>(instance));
 			if (occluder) {
 				occluder->second.erase(InstanceID(p_scenario, p_instance));
 			}
 
 			scenario.removed_instances.push_back(p_instance);
-			instance.removed = true;
+			std::get<5>(instance) = true;
 		}
 	}
 }
@@ -20928,13 +20924,13 @@ bool PhysicsDirectSpaceState3D::collide_shape(const PS3DT::ShapeParameters &p_pa
 
 	JoltPhysicsServer3D *physics_server = PhysicsServer3D::get_driver();
 	ERR_FAIL_NULL_V(physics_server, false);
-	JoltShape3D *shape = physics_server->get_shape(p_parameters.shape_rid);
+	JoltShape3D *shape = physics_server->get_shape(std::get<0>(p_parameters));
 	ERR_FAIL_NULL_V(shape, false);
 
 	const JPH::ShapeRefC jolt_shape = shape->try_build();
 	ERR_FAIL_NULL_V(jolt_shape, false);
 
-	Transform3D transform = p_parameters.transform;
+	Transform3D transform = std::get<1>(p_parameters);
 	JOLT_ENSURE_SCALE_NOT_ZERO(transform, "collide_shape was passed an invalid transform.");
 
 	Vector3 scale;
@@ -20946,11 +20942,11 @@ bool PhysicsDirectSpaceState3D::collide_shape(const PS3DT::ShapeParameters &p_pa
 
 	JPH::CollideShapeSettings settings;
 	settings.mCollectFacesMode = JPH::ECollectFacesMode::CollectFaces;
-	settings.mMaxSeparationDistance = (float)p_parameters.margin;
+	settings.mMaxSeparationDistance = (float)std::get<3>(p_parameters);
 
 	const Vector3 &base_offset = transform_com.origin;
 
-	const JoltQueryFilter3D query_filter(*this, p_parameters.collision_mask, p_parameters.collide_with_bodies, p_parameters.collide_with_areas, p_parameters.exclude);
+	const JoltQueryFilter3D query_filter(*this, std::get<5>(p_parameters), std::get<6>(p_parameters), std::get<7>(p_parameters), std::get<4>(p_parameters));
 	JoltQueryCollector<JPH::CollideShapeCollector, JoltQueryMode::ANY_MULTI, 32> collector(p_result_max);
 	_collide_shape_queries(space, jolt_shape, to_jolt(scale), to_jolt_r(transform_com), settings, to_jolt_r(base_offset), collector, query_filter, query_filter, query_filter);
 
@@ -20966,7 +20962,7 @@ bool PhysicsDirectSpaceState3D::collide_shape(const PS3DT::ShapeParameters &p_pa
 		const JPH::CollideShapeResult &hit = collector.get_hit(i);
 
 		const Vector3 penetration_axis = to_godot(hit.mPenetrationAxis.Normalized());
-		const Vector3 margin_offset = penetration_axis * (float)p_parameters.margin;
+		const Vector3 margin_offset = penetration_axis * (float)std::get<3>(p_parameters);
 
 		JPH::ContactPoints contact_points1;
 		JPH::ContactPoints contact_points2;
@@ -23582,7 +23578,7 @@ int PhysicsDirectSpaceState2D::intersect_point(
 	}
 
 	Rect2 aabb;
-	aabb.position = p_parameters.position - Vector2(0.00001, 0.00001);
+	aabb.position = std::get<0>(p_parameters) - Vector2(0.00001, 0.00001);
 	aabb.size = Vector2(0.00002, 0.00002);
 
 	int amount = space->broadphase->cull_aabb(aabb, space->intersection_query_results,
@@ -23591,18 +23587,18 @@ int PhysicsDirectSpaceState2D::intersect_point(
 	int cc = 0;
 
 	for (int i = 0; i < amount; i++) {
-		if (!_can_collide_with(space->intersection_query_results[i], p_parameters.collision_mask,
-				p_parameters.collide_with_bodies, p_parameters.collide_with_areas)) {
+		if (!_can_collide_with(space->intersection_query_results[i], std::get<2>(p_parameters),
+				std::get<3>(p_parameters), std::get<4>(p_parameters))) {
 			continue;
 		}
 
-		if (p_parameters.exclude.has(space->intersection_query_results[i]->get_self())) {
+		if (std::get<1>(p_parameters).has(space->intersection_query_results[i]->get_self())) {
 			continue;
 		}
 
 		const GodotCollisionObject2D* col_obj = space->intersection_query_results[i];
 
-		if (p_parameters.pick_point && !col_obj->is_pickable()) {
+		if (std::get<5>(p_parameters) && !col_obj->is_pickable()) {
 			continue;
 		}
 
@@ -23612,7 +23608,7 @@ int PhysicsDirectSpaceState2D::intersect_point(
 
 		Vector2 local_point = (col_obj->get_transform() * col_obj->get_shape_transform(shape_idx))
 								  .affine_inverse()
-								  .xform(p_parameters.position);
+								  .xform(std::get<0>(p_parameters));
 
 		if (!shape->contains_point(local_point)) {
 			continue;
@@ -23637,8 +23633,8 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 
 	Vector2 begin, end;
 	Vector2 normal;
-	begin = p_parameters.from;
-	end = p_parameters.to;
+	begin = std::get<0>(p_parameters);
+	end = std::get<1>(p_parameters);
 	normal = (end - begin).normalized();
 
 	int amount = space->broadphase->cull_segment(begin, end, space->intersection_query_results,
@@ -23651,12 +23647,12 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 	real_t min_d = 1e10;
 
 	for (int i = 0; i < amount; i++) {
-		if (!_can_collide_with(space->intersection_query_results[i], p_parameters.collision_mask,
-				p_parameters.collide_with_bodies, p_parameters.collide_with_areas)) {
+		if (!_can_collide_with(space->intersection_query_results[i], std::get<3>(p_parameters),
+				std::get<4>(p_parameters), std::get<5>(p_parameters))) {
 			continue;
 		}
 
-		if (p_parameters.exclude.has(space->intersection_query_results[i]->get_self())) {
+		if (std::get<2>(p_parameters).has(space->intersection_query_results[i]->get_self())) {
 			continue;
 		}
 
@@ -23674,7 +23670,7 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 		Vector2 shape_point, shape_normal;
 
 		if (shape->contains_point(local_from)) {
-			if (p_parameters.hit_from_inside) {
+			if (std::get<6>(p_parameters)) {
 				min_d = 0;
 				res_point = begin;
 				res_normal = Vector2();
@@ -23710,10 +23706,10 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 	}
 	ERR_FAIL_NULL_V(res_obj, false);
 
-	r_result.normal = res_normal;
-	r_result.position = res_point;
-	r_result.rid = res_obj->get_self();
-	r_result.shape = res_shape;
+	std::get<1>(r_result) = res_normal;
+	std::get<0>(r_result) = res_point;
+	std::get<2>(r_result) = res_obj->get_self();
+	std::get<3>(r_result) = res_shape;
 
 	return true;
 }
@@ -24310,14 +24306,14 @@ GodotStep2D::~GodotStep2D() {}
 
 void GodotCollisionObject2D::add_shape(GodotShape2D *p_shape, const Transform2D &p_transform, bool p_disabled) {
 	Shape s;
-	s.shape = p_shape;
-	s.xform = p_transform;
-	s.xform_inv = s.xform.affine_inverse();
-	s.bpid = 0; //needs update
-	s.disabled = p_disabled;
-	s.one_way_collision = false;
-	s.one_way_collision_margin = 0;
-	s.one_way_collision_direction = Vector2(0, 1);
+	std::get<4>(s) = p_shape;
+	std::get<0>(s) = p_transform;
+	std::get<1>(s) = std::get<0>(s).affine_inverse();
+	std::get<2>(s) = 0; //needs update
+	std::get<5>(s) = p_disabled;
+	std::get<6>(s) = false;
+	std::get<7>(s) = 0;
+	std::get<8>(s) = Vector2(0, 1);
 	shapes.push_back(s);
 	p_shape->add_owner(this);
 
@@ -24330,8 +24326,8 @@ void GodotCollisionObject2D::add_shape(GodotShape2D *p_shape, const Transform2D 
 
 void GodotCollisionObject2D::set_shape(int p_index, GodotShape2D *p_shape) {
 	ERR_FAIL_INDEX(p_index, shapes.size());
-	shapes[p_index].shape->remove_owner(this);
-	shapes.write[p_index].shape = p_shape;
+	std::get<4>(shapes[p_index])->remove_owner(this);
+	std::get<4>(shapes.write[p_index]) = p_shape;
 
 	p_shape->add_owner(this);
 
@@ -24345,8 +24341,8 @@ void GodotCollisionObject2D::set_shape(int p_index, GodotShape2D *p_shape) {
 void GodotCollisionObject2D::set_shape_transform(int p_index, const Transform2D &p_transform) {
 	ERR_FAIL_INDEX(p_index, shapes.size());
 
-	shapes.write[p_index].xform = p_transform;
-	shapes.write[p_index].xform_inv = p_transform.affine_inverse();
+	std::get<0>(shapes.write[p_index]) = p_transform;
+	std::get<1>(shapes.write[p_index]) = p_transform.affine_inverse();
 
 	if (!pending_shape_update_list.in_list()) {
 		if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
@@ -24359,25 +24355,25 @@ void GodotCollisionObject2D::set_shape_disabled(int p_idx, bool p_disabled) {
 	ERR_FAIL_INDEX(p_idx, shapes.size());
 
 	GodotCollisionObject2D::Shape &shape = shapes.write[p_idx];
-	if (shape.disabled == p_disabled) {
+	if (std::get<5>(shape) == p_disabled) {
 		return;
 	}
 
-	shape.disabled = p_disabled;
+	std::get<5>(shape) = p_disabled;
 
 	if (!space) {
 		return;
 	}
 
-	if (p_disabled && shape.bpid != 0) {
-		space->get_broadphase()->remove(shape.bpid);
-		shape.bpid = 0;
+	if (p_disabled && std::get<2>(shape) != 0) {
+		space->get_broadphase()->remove(std::get<2>(shape));
+		std::get<2>(shape) = 0;
 		if (!pending_shape_update_list.in_list()) {
 			if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
 				server->pending_shape_update_list.add(&pending_shape_update_list);
 			}
 		}
-	} else if (!p_disabled && shape.bpid == 0) {
+	} else if (!p_disabled && std::get<2>(shape) == 0) {
 		if (!pending_shape_update_list.in_list()) {
 			if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
 				server->pending_shape_update_list.add(&pending_shape_update_list);
@@ -24389,7 +24385,7 @@ void GodotCollisionObject2D::set_shape_disabled(int p_idx, bool p_disabled) {
 void GodotCollisionObject2D::remove_shape(GodotShape2D *p_shape) {
 	//remove a shape, all the times it appears
 	for (int i = 0; i < shapes.size(); i++) {
-		if (shapes[i].shape == p_shape) {
+		if (std::get<4>(shapes[i]) == p_shape) {
 			remove_shape(i);
 			i--;
 		}
@@ -24400,14 +24396,14 @@ void GodotCollisionObject2D::remove_shape(int p_index) {
 	//remove anything from shape to be erased to end, so subindices don't change
 	ERR_FAIL_INDEX(p_index, shapes.size());
 	for (int i = p_index; i < shapes.size(); i++) {
-		if (shapes[i].bpid == 0) {
+		if (std::get<2>(shapes[i]) == 0) {
 			continue;
 		}
 		//should never get here with a null owner
-		space->get_broadphase()->remove(shapes[i].bpid);
-		shapes.write[i].bpid = 0;
+		space->get_broadphase()->remove(std::get<2>(shapes[i]));
+		std::get<2>(shapes.write[i]) = 0;
 	}
-	shapes[p_index].shape->remove_owner(this);
+	std::get<4>(shapes[p_index])->remove_owner(this);
 	shapes.remove_at(p_index);
 
 	if (!pending_shape_update_list.in_list()) {
@@ -24428,8 +24424,8 @@ void GodotCollisionObject2D::_set_static(bool p_static) {
 	}
 	for (int i = 0; i < get_shape_count(); i++) {
 		const Shape &s = shapes[i];
-		if (s.bpid > 0) {
-			space->get_broadphase()->set_static(s.bpid, _static);
+		if (std::get<2>(s) > 0) {
+			space->get_broadphase()->set_static(std::get<2>(s), _static);
 		}
 	}
 }
@@ -24437,9 +24433,9 @@ void GodotCollisionObject2D::_set_static(bool p_static) {
 void GodotCollisionObject2D::_unregister_shapes() {
 	for (int i = 0; i < shapes.size(); i++) {
 		Shape &s = shapes.write[i];
-		if (s.bpid > 0) {
-			space->get_broadphase()->remove(s.bpid);
-			s.bpid = 0;
+		if (std::get<2>(s) > 0) {
+			space->get_broadphase()->remove(std::get<2>(s));
+			std::get<2>(s) = 0;
 		}
 	}
 }
@@ -24451,23 +24447,23 @@ void GodotCollisionObject2D::_update_shapes() {
 
 	for (int i = 0; i < shapes.size(); i++) {
 		Shape &s = shapes.write[i];
-		if (s.disabled) {
+		if (std::get<5>(s)) {
 			continue;
 		}
 
 		//not quite correct, should compute the next matrix..
-		Rect2 shape_aabb = s.shape->get_aabb();
-		Transform2D xform = transform * s.xform;
+		Rect2 shape_aabb = std::get<4>(s)->get_aabb();
+		Transform2D xform = transform * std::get<0>(s);
 		shape_aabb = xform.xform(shape_aabb);
-		shape_aabb.grow_by((s.aabb_cache.size.x + s.aabb_cache.size.y) * 0.5 * 0.05);
-		s.aabb_cache = shape_aabb;
+		shape_aabb.grow_by((std::get<3>(s).size.x + std::get<3>(s).size.y) * 0.5 * 0.05);
+		std::get<3>(s) = shape_aabb;
 
-		if (s.bpid == 0) {
-			s.bpid = space->get_broadphase()->create(this, i, shape_aabb, _static);
-			space->get_broadphase()->set_static(s.bpid, _static);
+		if (std::get<2>(s) == 0) {
+			std::get<2>(s) = space->get_broadphase()->create(this, i, shape_aabb, _static);
+			space->get_broadphase()->set_static(std::get<2>(s), _static);
 		}
 
-		space->get_broadphase()->move(s.bpid, shape_aabb);
+		space->get_broadphase()->move(std::get<2>(s), shape_aabb);
 	}
 }
 
@@ -24478,23 +24474,23 @@ void GodotCollisionObject2D::_update_shapes_with_motion(const Vector2 &p_motion)
 
 	for (int i = 0; i < shapes.size(); i++) {
 		Shape &s = shapes.write[i];
-		if (s.disabled) {
+		if (std::get<5>(s)) {
 			continue;
 		}
 
 		//not quite correct, should compute the next matrix..
-		Rect2 shape_aabb = s.shape->get_aabb();
-		Transform2D xform = transform * s.xform;
+		Rect2 shape_aabb = std::get<4>(s)->get_aabb();
+		Transform2D xform = transform * std::get<0>(s);
 		shape_aabb = xform.xform(shape_aabb);
 		shape_aabb = shape_aabb.merge(Rect2(shape_aabb.position + p_motion, shape_aabb.size)); //use motion
-		s.aabb_cache = shape_aabb;
+		std::get<3>(s) = shape_aabb;
 
-		if (s.bpid == 0) {
-			s.bpid = space->get_broadphase()->create(this, i, shape_aabb, _static);
-			space->get_broadphase()->set_static(s.bpid, _static);
+		if (std::get<2>(s) == 0) {
+			std::get<2>(s) = space->get_broadphase()->create(this, i, shape_aabb, _static);
+			space->get_broadphase()->set_static(std::get<2>(s), _static);
 		}
 
-		space->get_broadphase()->move(s.bpid, shape_aabb);
+		space->get_broadphase()->move(std::get<2>(s), shape_aabb);
 	}
 }
 
@@ -24507,9 +24503,9 @@ void GodotCollisionObject2D::_set_space(GodotSpace2D *p_space) {
 
 		for (int i = 0; i < shapes.size(); i++) {
 			Shape &s = shapes.write[i];
-			if (s.bpid) {
-				old_space->get_broadphase()->remove(s.bpid);
-				s.bpid = 0;
+			if (std::get<2>(s)) {
+				old_space->get_broadphase()->remove(std::get<2>(s));
+				std::get<2>(s) = 0;
 			}
 		}
 	}
@@ -25099,57 +25095,57 @@ int PhysicsDirectBodyState2D::get_contact_count() const { return body->contact_c
 Vector2 PhysicsDirectBodyState2D::get_contact_local_position(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return body->contacts[p_contact_idx].local_pos;
+	return std::get<0>(body->contacts[p_contact_idx]);
 }
 
 Vector2 PhysicsDirectBodyState2D::get_contact_local_normal(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return body->contacts[p_contact_idx].local_normal;
+	return std::get<1>(body->contacts[p_contact_idx]);
 }
 
 int PhysicsDirectBodyState2D::get_contact_local_shape(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, -1);
-	return body->contacts[p_contact_idx].local_shape;
+	return std::get<4>(body->contacts[p_contact_idx]);
 }
 
 Vector2 PhysicsDirectBodyState2D::get_contact_local_velocity_at_position(
 	int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return body->contacts[p_contact_idx].local_velocity_at_pos;
+	return std::get<2>(body->contacts[p_contact_idx]);
 }
 
 RID PhysicsDirectBodyState2D::get_contact_collider(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, RID());
-	return body->contacts[p_contact_idx].collider;
+	return std::get<7>(body->contacts[p_contact_idx]);
 }
 
 Vector2 PhysicsDirectBodyState2D::get_contact_collider_position(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return body->contacts[p_contact_idx].collider_pos;
+	return std::get<5>(body->contacts[p_contact_idx]);
 }
 
 int PhysicsDirectBodyState2D::get_contact_collider_shape(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, 0);
-	return body->contacts[p_contact_idx].collider_shape;
+	return std::get<6>(body->contacts[p_contact_idx]);
 }
 
 Vector2 PhysicsDirectBodyState2D::get_contact_collider_velocity_at_position(
 	int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return body->contacts[p_contact_idx].collider_velocity_at_pos;
+	return std::get<8>(body->contacts[p_contact_idx]);
 }
 
 Vector2 PhysicsDirectBodyState2D::get_contact_impulse(int p_contact_idx) const
 {
 	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return body->contacts[p_contact_idx].impulse;
+	return std::get<9>(body->contacts[p_contact_idx]);
 }
 
 PhysicsDirectSpaceState2D* PhysicsDirectBodyState2D::get_space_state()
@@ -27695,22 +27691,22 @@ void GodotConstraint2D::_contact_added_callback(const Vector2 &p_point_A, const 
 	ERR_FAIL_COND(new_index >= (MAX_CONTACTS + 1));
 
 	Contact contact;
-	contact.local_A = local_A;
-	contact.local_B = local_B;
-	contact.normal = (p_point_A - p_point_B).normalized();
-	contact.used = true;
+	std::get<2>(contact) = local_A;
+	std::get<3>(contact) = local_B;
+	std::get<1>(contact) = (p_point_A - p_point_B).normalized();
+	std::get<14>(contact) = true;
 
 	// Attempt to determine if the contact will be reused.
 	real_t recycle_radius_2 = space->get_contact_recycle_radius() * space->get_contact_recycle_radius();
 
 	for (int i = 0; i < contact_count; i++) {
 		Contact &c = contacts[i];
-		if (c.local_A.distance_squared_to(local_A) < (recycle_radius_2) &&
-				c.local_B.distance_squared_to(local_B) < (recycle_radius_2)) {
-			contact.acc_normal_impulse = c.acc_normal_impulse;
-			contact.acc_tangent_impulse = c.acc_tangent_impulse;
-			contact.acc_bias_impulse = c.acc_bias_impulse;
-			contact.acc_bias_impulse_center_of_mass = c.acc_bias_impulse_center_of_mass;
+		if (std::get<2>(c).distance_squared_to(local_A) < (recycle_radius_2) &&
+				std::get<3>(c).distance_squared_to(local_B) < (recycle_radius_2)) {
+			std::get<5>(contact) = std::get<5>(c);
+			std::get<6>(contact) = std::get<6>(c);
+			std::get<7>(contact) = std::get<7>(c);
+			std::get<8>(contact) = std::get<8>(c);
 			c = contact;
 			return;
 		}
@@ -27727,20 +27723,20 @@ void GodotConstraint2D::_contact_added_callback(const Vector2 &p_point_A, const 
 
 		// Start with depth for new contact.
 		{
-			Vector2 global_A = transform_A.basis_xform(contact.local_A);
-			Vector2 global_B = transform_B.basis_xform(contact.local_B) + offset_B;
+			Vector2 global_A = transform_A.basis_xform(std::get<2>(contact));
+			Vector2 global_B = transform_B.basis_xform(std::get<3>(contact)) + offset_B;
 
 			Vector2 axis = global_A - global_B;
-			min_depth = axis.dot(contact.normal);
+			min_depth = axis.dot(std::get<1>(contact));
 		}
 
 		for (int i = 0; i < contact_count; i++) {
 			const Contact &c = contacts[i];
-			Vector2 global_A = transform_A.basis_xform(c.local_A);
-			Vector2 global_B = transform_B.basis_xform(c.local_B) + offset_B;
+			Vector2 global_A = transform_A.basis_xform(std::get<2>(c));
+			Vector2 global_B = transform_B.basis_xform(std::get<3>(c)) + offset_B;
 
 			Vector2 axis = global_A - global_B;
-			real_t depth = axis.dot(c.normal);
+			real_t depth = axis.dot(std::get<1>(c));
 
 			if (depth < min_depth) {
 				min_depth = depth;
@@ -27772,18 +27768,18 @@ void GodotConstraint2D::_validate_contacts() {
 		Contact &c = contacts[i];
 
 		bool erase = false;
-		if (!c.used) {
+		if (!std::get<14>(c)) {
 			// Was left behind in previous frame.
 			erase = true;
 		} else {
-			c.used = false;
+			std::get<14>(c) = false;
 
-			Vector2 global_A = transform_A.basis_xform(c.local_A);
-			Vector2 global_B = transform_B.basis_xform(c.local_B) + offset_B;
+			Vector2 global_A = transform_A.basis_xform(std::get<2>(c));
+			Vector2 global_B = transform_B.basis_xform(std::get<3>(c)) + offset_B;
 			Vector2 axis = global_A - global_B;
-			real_t depth = axis.dot(c.normal);
+			real_t depth = axis.dot(std::get<1>(c));
 
-			if (depth < -max_separation || (global_B + c.normal * depth - global_A).length_squared() > max_separation2) {
+			if (depth < -max_separation || (global_B + std::get<1>(c) * depth - global_A).length_squared() > max_separation2) {
 				erase = true;
 			}
 		}
@@ -27944,7 +27940,7 @@ bool GodotConstraint2D::_setup_pair(real_t p_step) {
 			bool valid = false;
 			for (int i = 0; i < contact_count; i++) {
 				Contact &c = contacts[i];
-				if (c.normal.dot(direction) > -CMP_EPSILON) { // Greater (normal inverted).
+				if (std::get<1>(c).dot(direction) > -CMP_EPSILON) { // Greater (normal inverted).
 					continue;
 				}
 				valid = true;
@@ -27963,7 +27959,7 @@ bool GodotConstraint2D::_setup_pair(real_t p_step) {
 			bool valid = false;
 			for (int i = 0; i < contact_count; i++) {
 				Contact &c = contacts[i];
-				if (c.normal.dot(direction) < CMP_EPSILON) { // Less (normal ok).
+				if (std::get<1>(c).dot(direction) < CMP_EPSILON) { // Less (normal ok).
 					continue;
 				}
 				valid = true;
@@ -28042,13 +28038,13 @@ bool GodotConstraint2D::_pre_solve_pair(real_t p_step) {
 
 	for (int i = 0; i < contact_count; i++) {
 		Contact &c = contacts[i];
-		c.active = false;
+		std::get<13>(c) = false;
 
-		Vector2 global_A = transform_A.basis_xform(c.local_A);
-		Vector2 global_B = transform_B.basis_xform(c.local_B) + offset_B;
+		Vector2 global_A = transform_A.basis_xform(std::get<2>(c));
+		Vector2 global_B = transform_B.basis_xform(std::get<3>(c)) + offset_B;
 
 		Vector2 axis = global_A - global_B;
-		real_t depth = axis.dot(c.normal);
+		real_t depth = axis.dot(std::get<1>(c));
 
 		if (depth <= 0.0) {
 			continue;
@@ -28061,29 +28057,29 @@ bool GodotConstraint2D::_pre_solve_pair(real_t p_step) {
 		}
 #endif
 
-		c.rA = global_A - A->get_center_of_mass();
-		c.rB = global_B - B->get_center_of_mass() - offset_B;
+		std::get<15>(c) = global_A - A->get_center_of_mass();
+		std::get<16>(c) = global_B - B->get_center_of_mass() - offset_B;
 
 		// Precompute normal mass, tangent mass, and bias.
-		real_t rnA = c.rA.dot(c.normal);
-		real_t rnB = c.rB.dot(c.normal);
+		real_t rnA = std::get<15>(c).dot(std::get<1>(c));
+		real_t rnB = std::get<16>(c).dot(std::get<1>(c));
 		real_t kNormal = inv_mass_A + inv_mass_B;
-		kNormal += inv_inertia_A * (c.rA.dot(c.rA) - rnA * rnA) + inv_inertia_B * (c.rB.dot(c.rB) - rnB * rnB);
-		c.mass_normal = 1.0f / kNormal;
+		kNormal += inv_inertia_A * (std::get<15>(c).dot(std::get<15>(c)) - rnA * rnA) + inv_inertia_B * (std::get<16>(c).dot(std::get<16>(c)) - rnB * rnB);
+		std::get<9>(c) = 1.0f / kNormal;
 
-		Vector2 tangent = c.normal.orthogonal();
-		real_t rtA = c.rA.dot(tangent);
-		real_t rtB = c.rB.dot(tangent);
+		Vector2 tangent = std::get<1>(c).orthogonal();
+		real_t rtA = std::get<15>(c).dot(tangent);
+		real_t rtB = std::get<16>(c).dot(tangent);
 		real_t kTangent = inv_mass_A + inv_mass_B;
-		kTangent += inv_inertia_A * (c.rA.dot(c.rA) - rtA * rtA) + inv_inertia_B * (c.rB.dot(c.rB) - rtB * rtB);
-		c.mass_tangent = 1.0f / kTangent;
+		kTangent += inv_inertia_A * (std::get<15>(c).dot(std::get<15>(c)) - rtA * rtA) + inv_inertia_B * (std::get<16>(c).dot(std::get<16>(c)) - rtB * rtB);
+		std::get<10>(c) = 1.0f / kTangent;
 
-		c.bias = -bias * inv_dt * MIN(0.0f, -depth + max_penetration);
-		c.depth = depth;
+		std::get<11>(c) = -bias * inv_dt * MIN(0.0f, -depth + max_penetration);
+		std::get<12>(c) = depth;
 
-		Vector2 P = c.acc_normal_impulse * c.normal + c.acc_tangent_impulse * tangent;
+		Vector2 P = std::get<5>(c) * std::get<1>(c) + std::get<6>(c) * tangent;
 
-		c.acc_impulse -= P;
+		std::get<4>(c) -= P;
 
 		if (report_contacts_only) {
 			collided = false;
@@ -28094,23 +28090,23 @@ bool GodotConstraint2D::_pre_solve_pair(real_t p_step) {
 		{
 			// Apply normal + friction impulse
 			if (collide_A) {
-				A->apply_impulse(-P, c.rA + A->get_center_of_mass());
+				A->apply_impulse(-P, std::get<15>(c) + A->get_center_of_mass());
 			}
 			if (collide_B) {
-				B->apply_impulse(P, c.rB + B->get_center_of_mass());
+				B->apply_impulse(P, std::get<16>(c) + B->get_center_of_mass());
 			}
 		}
 #endif
 
-		c.bounce = combine_bounce(A, B);
-		if (c.bounce) {
-			Vector2 crA(-A->get_prev_angular_velocity() * c.rA.y, A->get_prev_angular_velocity() * c.rA.x);
-			Vector2 crB(-B->get_prev_angular_velocity() * c.rB.y, B->get_prev_angular_velocity() * c.rB.x);
+		std::get<17>(c) = combine_bounce(A, B);
+		if (std::get<17>(c)) {
+			Vector2 crA(-A->get_prev_angular_velocity() * std::get<15>(c).y, A->get_prev_angular_velocity() * std::get<15>(c).x);
+			Vector2 crB(-B->get_prev_angular_velocity() * std::get<16>(c).y, B->get_prev_angular_velocity() * std::get<16>(c).x);
 			Vector2 dv = B->get_prev_linear_velocity() + crB - A->get_prev_linear_velocity() - crA;
-			c.bounce = c.bounce * dv.dot(c.normal);
+			std::get<17>(c) = std::get<17>(c) * dv.dot(std::get<1>(c));
 		}
 
-		c.active = true;
+		std::get<13>(c) = true;
 		do_process = true;
 	}
 
@@ -28133,50 +28129,50 @@ void GodotConstraint2D::_solve_pair(real_t p_step) {
 	for (int i = 0; i < contact_count; ++i) {
 		Contact &c = contacts[i];
 
-		if (!c.active) {
+		if (!std::get<13>(c)) {
 			continue;
 		}
 
 		// Relative velocity at contact
-		Vector2 crA(-A->get_angular_velocity() * c.rA.y, A->get_angular_velocity() * c.rA.x);
-		Vector2 crB(-B->get_angular_velocity() * c.rB.y, B->get_angular_velocity() * c.rB.x);
+		Vector2 crA(-A->get_angular_velocity() * std::get<15>(c).y, A->get_angular_velocity() * std::get<15>(c).x);
+		Vector2 crB(-B->get_angular_velocity() * std::get<16>(c).y, B->get_angular_velocity() * std::get<16>(c).x);
 		Vector2 dv = B->get_linear_velocity() + crB - A->get_linear_velocity() - crA;
 
-		Vector2 crbA(-A->get_biased_angular_velocity() * c.rA.y, A->get_biased_angular_velocity() * c.rA.x);
-		Vector2 crbB(-B->get_biased_angular_velocity() * c.rB.y, B->get_biased_angular_velocity() * c.rB.x);
+		Vector2 crbA(-A->get_biased_angular_velocity() * std::get<15>(c).y, A->get_biased_angular_velocity() * std::get<15>(c).x);
+		Vector2 crbB(-B->get_biased_angular_velocity() * std::get<16>(c).y, B->get_biased_angular_velocity() * std::get<16>(c).x);
 		Vector2 dbv = B->get_biased_linear_velocity() + crbB - A->get_biased_linear_velocity() - crbA;
 
-		real_t vn = dv.dot(c.normal);
-		real_t vbn = dbv.dot(c.normal);
+		real_t vn = dv.dot(std::get<1>(c));
+		real_t vbn = dbv.dot(std::get<1>(c));
 
-		Vector2 tangent = c.normal.orthogonal();
+		Vector2 tangent = std::get<1>(c).orthogonal();
 		real_t vt = dv.dot(tangent);
 
-		real_t jbn = (c.bias - vbn) * c.mass_normal;
-		real_t jbnOld = c.acc_bias_impulse;
-		c.acc_bias_impulse = MAX(jbnOld + jbn, 0.0f);
+		real_t jbn = (std::get<11>(c) - vbn) * std::get<9>(c);
+		real_t jbnOld = std::get<7>(c);
+		std::get<7>(c) = MAX(jbnOld + jbn, 0.0f);
 
-		Vector2 jb = c.normal * (c.acc_bias_impulse - jbnOld);
+		Vector2 jb = std::get<1>(c) * (std::get<7>(c) - jbnOld);
 
 		if (collide_A) {
-			A->apply_bias_impulse(-jb, c.rA + A->get_center_of_mass(), max_bias_av);
+			A->apply_bias_impulse(-jb, std::get<15>(c) + A->get_center_of_mass(), max_bias_av);
 		}
 		if (collide_B) {
-			B->apply_bias_impulse(jb, c.rB + B->get_center_of_mass(), max_bias_av);
+			B->apply_bias_impulse(jb, std::get<16>(c) + B->get_center_of_mass(), max_bias_av);
 		}
 
-		crbA = Vector2(-A->get_biased_angular_velocity() * c.rA.y, A->get_biased_angular_velocity() * c.rA.x);
-		crbB = Vector2(-B->get_biased_angular_velocity() * c.rB.y, B->get_biased_angular_velocity() * c.rB.x);
+		crbA = Vector2(-A->get_biased_angular_velocity() * std::get<15>(c).y, A->get_biased_angular_velocity() * std::get<15>(c).x);
+		crbB = Vector2(-B->get_biased_angular_velocity() * std::get<16>(c).y, B->get_biased_angular_velocity() * std::get<16>(c).x);
 		dbv = B->get_biased_linear_velocity() + crbB - A->get_biased_linear_velocity() - crbA;
 
-		vbn = dbv.dot(c.normal);
+		vbn = dbv.dot(std::get<1>(c));
 
-		if (Math::abs(-vbn + c.bias) > MIN_VELOCITY) {
-			real_t jbn_com = (-vbn + c.bias) / (inv_mass_A + inv_mass_B);
-			real_t jbnOld_com = c.acc_bias_impulse_center_of_mass;
-			c.acc_bias_impulse_center_of_mass = MAX(jbnOld_com + jbn_com, 0.0f);
+		if (Math::abs(-vbn + std::get<11>(c)) > MIN_VELOCITY) {
+			real_t jbn_com = (-vbn + std::get<11>(c)) / (inv_mass_A + inv_mass_B);
+			real_t jbnOld_com = std::get<8>(c);
+			std::get<8>(c) = MAX(jbnOld_com + jbn_com, 0.0f);
 
-			Vector2 jb_com = c.normal * (c.acc_bias_impulse_center_of_mass - jbnOld_com);
+			Vector2 jb_com = std::get<1>(c) * (std::get<8>(c) - jbnOld_com);
 
 			if (collide_A) {
 				A->apply_bias_impulse(-jb_com, A->get_center_of_mass(), 0.0f);
@@ -28186,26 +28182,26 @@ void GodotConstraint2D::_solve_pair(real_t p_step) {
 			}
 		}
 
-		real_t jn = -(c.bounce + vn) * c.mass_normal;
-		real_t jnOld = c.acc_normal_impulse;
-		c.acc_normal_impulse = MAX(jnOld + jn, 0.0f);
+		real_t jn = -(std::get<17>(c) + vn) * std::get<9>(c);
+		real_t jnOld = std::get<5>(c);
+		std::get<5>(c) = MAX(jnOld + jn, 0.0f);
 
 		real_t friction = combine_friction(A, B);
 
-		real_t jtMax = friction * c.acc_normal_impulse;
-		real_t jt = -vt * c.mass_tangent;
-		real_t jtOld = c.acc_tangent_impulse;
-		c.acc_tangent_impulse = CLAMP(jtOld + jt, -jtMax, jtMax);
+		real_t jtMax = friction * std::get<5>(c);
+		real_t jt = -vt * std::get<10>(c);
+		real_t jtOld = std::get<6>(c);
+		std::get<6>(c) = CLAMP(jtOld + jt, -jtMax, jtMax);
 
-		Vector2 j = c.normal * (c.acc_normal_impulse - jnOld) + tangent * (c.acc_tangent_impulse - jtOld);
+		Vector2 j = std::get<1>(c) * (std::get<5>(c) - jnOld) + tangent * (std::get<6>(c) - jtOld);
 
 		if (collide_A) {
-			A->apply_impulse(-j, c.rA + A->get_center_of_mass());
+			A->apply_impulse(-j, std::get<15>(c) + A->get_center_of_mass());
 		}
 		if (collide_B) {
-			B->apply_impulse(j, c.rB + B->get_center_of_mass());
+			B->apply_impulse(j, std::get<16>(c) + B->get_center_of_mass());
 		}
-		c.acc_impulse -= j;
+		std::get<4>(c) -= j;
 	}
 }
 
@@ -29849,11 +29845,11 @@ void AudioServer::_driver_process(int p_frames, int32_t* p_buffer)
 			int32_t* dest = &p_buffer[from_buf * (cs * 2) + (k * 2)];
 
 #ifdef DEBUG_ENABLED
-			if (!data->debug_mute && master->channels[k].active) {
+			if (!data->debug_mute && std::get<1>(master->channels[k])) {
 #else
-			if (master->channels[k].active) {
+			if (std::get<1>(master->channels[k])) {
 #endif // DEBUG_ENABLED
-				const AudioFrame* buf = master->channels[k].buffer.ptr();
+				const AudioFrame* buf = std::get<3>(master->channels[k]).ptr();
 
 				for (int j = 0; j < to_copy; j++) {
 					float l = CLAMP(buf[from + j].left, -1.0, 1.0);
@@ -29900,7 +29896,7 @@ void AudioServer::_mix_step()
 		Bus* bus = data->buses[i];
 		bus->index_cache = i; // might be moved around by editor, so..
 		for (int k = 0; k < bus->channels.size(); k++) {
-			bus->channels.write[k].used = false;
+			std::get<0>(bus->channels.write[k]) = false;
 		}
 
 		if (bus->solo) {
@@ -30137,9 +30133,9 @@ void AudioServer::_mix_step()
 		Bus* bus = data->buses[i];
 
 		for (int k = 0; k < bus->channels.size(); k++) {
-			if (bus->channels[k].active && !bus->channels[k].used) {
+			if (std::get<1>(bus->channels[k]) && !std::get<0>(bus->channels[k])) {
 				// Buffer was not used, but it's still active, so it must be cleaned.
-				AudioFrame* buf = bus->channels.write[k].buffer.ptrw();
+				AudioFrame* buf = std::get<3>(bus->channels.write[k]).ptrw();
 
 				for (uint32_t j = 0; j < data->buffer_size; j++) {
 					buf[j] = AudioFrame(0, 0);
@@ -30150,7 +30146,7 @@ void AudioServer::_mix_step()
 		// Process effects.
 		if (!bus->bypass) {
 			for (int j = 0; j < bus->effects.size(); j++) {
-				if (!bus->effects[j].enabled) {
+				if (!std::get<1>(bus->effects[j])) {
 					continue;
 				}
 
@@ -30159,25 +30155,25 @@ void AudioServer::_mix_step()
 #endif
 
 				for (int k = 0; k < bus->channels.size(); k++) {
-					if (!(bus->channels[k].active ||
-							bus->channels[k].effect_instances[j]->process_silence())) {
+					if (!(std::get<1>(bus->channels[k]) ||
+							std::get<4>(bus->channels[k])[j]->process_silence())) {
 						continue;
 					}
-					bus->channels.write[k].effect_instances.write[j]->process(
-						bus->channels[k].buffer.ptr(), data->temp_buffer.write[k].ptrw(), data->buffer_size);
+					std::get<4>(bus->channels.write[k]).write[j]->process(
+						std::get<3>(bus->channels[k]).ptr(), data->temp_buffer.write[k].ptrw(), data->buffer_size);
 				}
 
 				// Swap buffers, so internal buffer always has the right data.
 				for (int k = 0; k < bus->channels.size(); k++) {
-					if (!(data->buses[i]->channels[k].active ||
-							bus->channels[k].effect_instances[j]->process_silence())) {
+					if (!(std::get<1>(data->buses[i]->channels[k]) ||
+							std::get<4>(bus->channels[k])[j]->process_silence())) {
 						continue;
 					}
-					SWAP(bus->channels.write[k].buffer, data->temp_buffer.write[k]);
+					SWAP(std::get<3>(bus->channels.write[k]), data->temp_buffer.write[k]);
 				}
 
 #ifdef DEBUG_ENABLED
-				bus->effects.write[j].prof_time += OS::get_ticks_usec() - ticks;
+				std::get<2>(bus->effects.write[j]) += OS::get_ticks_usec() - ticks;
 #endif
 			}
 		}
@@ -30200,13 +30196,13 @@ void AudioServer::_mix_step()
 		}
 
 		for (int k = 0; k < bus->channels.size(); k++) {
-			if (!bus->channels[k].active) {
-				bus->channels.write[k].peak_volume =
+			if (!std::get<1>(bus->channels[k])) {
+				std::get<2>(bus->channels.write[k]) =
 					AudioFrame(AUDIO_MIN_PEAK_DB, AUDIO_MIN_PEAK_DB);
 				continue;
 			}
 
-			AudioFrame* buf = bus->channels.write[k].buffer.ptrw();
+			AudioFrame* buf = std::get<3>(bus->channels.write[k]).ptrw();
 
 			AudioFrame peak = AudioFrame(0, 0);
 
@@ -30237,19 +30233,19 @@ void AudioServer::_mix_step()
 				}
 			}
 
-			bus->channels.write[k].peak_volume =
+			std::get<2>(bus->channels.write[k]) =
 				AudioFrame(Math::linear_to_db(peak.left + AUDIO_PEAK_OFFSET),
 					Math::linear_to_db(peak.right + AUDIO_PEAK_OFFSET));
 
-			if (!bus->channels[k].used) {
+			if (!std::get<0>(bus->channels[k])) {
 				// See if any audio is contained, because channel was not used.
 
 				if (MAX(peak.right, peak.left) > Math::db_to_linear(data->channel_disable_threshold_db)) {
-					bus->channels.write[k].last_mix_with_audio = data->mix_frames;
+					std::get<5>(bus->channels.write[k]) = data->mix_frames;
 				}
-				else if (data->mix_frames - bus->channels[k].last_mix_with_audio >
+				else if (data->mix_frames - std::get<5>(bus->channels[k]) >
 						   data->channel_disable_frames) {
-					bus->channels.write[k].active = false;
+					std::get<1>(bus->channels.write[k]) = false;
 					continue; // went inactive, don't mix.
 				}
 			}
@@ -30364,12 +30360,12 @@ AudioFrame* AudioServer::thread_get_channel_mix_buffer(int p_bus, int p_buffer)
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), nullptr);
 	ERR_FAIL_INDEX_V(p_buffer, data->buses[p_bus]->channels.size(), nullptr);
 
-	AudioFrame* buf_data = data->buses.write[p_bus]->channels.write[p_buffer].buffer.ptrw();
+	AudioFrame* buf_data = std::get<3>(data->buses.write[p_bus]->channels.write[p_buffer]).ptrw();
 
-	if (!data->buses[p_bus]->channels[p_buffer].used) {
-		data->buses.write[p_bus]->channels.write[p_buffer].used = true;
-		data->buses.write[p_bus]->channels.write[p_buffer].active = true;
-		data->buses.write[p_bus]->channels.write[p_buffer].last_mix_with_audio = data->mix_frames;
+	if (!std::get<0>(data->buses[p_bus]->channels[p_buffer])) {
+		std::get<0>(data->buses.write[p_bus]->channels.write[p_buffer]) = true;
+		std::get<1>(data->buses.write[p_bus]->channels.write[p_buffer]) = true;
+		std::get<5>(data->buses.write[p_bus]->channels.write[p_buffer]) = data->mix_frames;
 		for (uint32_t i = 0; i < data->buffer_size; i++) {
 			buf_data[i] = AudioFrame(0, 0);
 		}
@@ -30477,7 +30473,7 @@ Ref<AudioEffectInstance> AudioServer::get_bus_effect_instance(
 	ERR_FAIL_INDEX_V(p_effect, data->buses[p_bus]->effects.size(), Ref<AudioEffectInstance>());
 	ERR_FAIL_INDEX_V(p_channel, data->buses[p_bus]->channels.size(), Ref<AudioEffectInstance>());
 
-	return data->buses[p_bus]->channels[p_channel].effect_instances[p_effect];
+	return std::get<4>(data->buses[p_bus]->channels[p_channel])[p_effect];
 }
 
 Ref<AudioEffect> AudioServer::get_bus_effect(int p_bus, int p_effect)
@@ -30485,14 +30481,14 @@ Ref<AudioEffect> AudioServer::get_bus_effect(int p_bus, int p_effect)
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), Ref<AudioEffect>());
 	ERR_FAIL_INDEX_V(p_effect, data->buses[p_bus]->effects.size(), Ref<AudioEffect>());
 
-	return data->buses[p_bus]->effects[p_effect].effect;
+	return std::get<0>(data->buses[p_bus]->effects[p_effect]);
 }
 
 bool AudioServer::is_bus_effect_enabled(int p_bus, int p_effect)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), false);
 	ERR_FAIL_INDEX_V(p_effect, data->buses[p_bus]->effects.size(), false);
-	return data->buses[p_bus]->effects[p_effect].enabled;
+	return std::get<1>(data->buses[p_bus]->effects[p_effect]);
 }
 
 float AudioServer::get_bus_peak_volume_left_db(int p_bus, int p_channel)
@@ -30500,7 +30496,7 @@ float AudioServer::get_bus_peak_volume_left_db(int p_bus, int p_channel)
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), 0);
 	ERR_FAIL_INDEX_V(p_channel, data->buses[p_bus]->channels.size(), 0);
 
-	return data->buses[p_bus]->channels[p_channel].peak_volume.left;
+	return std::get<2>(data->buses[p_bus]->channels[p_channel]).left;
 }
 
 float AudioServer::get_bus_peak_volume_right_db(int p_bus, int p_channel)
@@ -30508,7 +30504,7 @@ float AudioServer::get_bus_peak_volume_right_db(int p_bus, int p_channel)
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), 0);
 	ERR_FAIL_INDEX_V(p_channel, data->buses[p_bus]->channels.size(), 0);
 
-	return data->buses[p_bus]->channels[p_channel].peak_volume.right;
+	return std::get<2>(data->buses[p_bus]->channels[p_channel]).right;
 }
 
 bool AudioServer::is_bus_channel_active(int p_bus, int p_channel)
@@ -30516,7 +30512,7 @@ bool AudioServer::is_bus_channel_active(int p_bus, int p_channel)
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), false);
 	ERR_FAIL_INDEX_V(p_channel, data->buses[p_bus]->channels.size(), false);
 
-	return data->buses[p_bus]->channels[p_channel].active;
+	return std::get<1>(data->buses[p_bus]->channels[p_channel]);
 }
 
 void AudioServer::set_playback_speed_scale(float p_scale)
@@ -30832,9 +30828,13 @@ void AudioServer::init_channels_and_buffers()
 	}
 
 	for (int i = 0; i < data->buses.size(); i++) {
+		int prev_ch = data->buses[i]->channels.size();
 		data->buses[i]->channels.resize(data->channel_count);
+		for (int j = prev_ch; j < data->channel_count; j++) {
+			std::get<2>(data->buses.write[i]->channels.write[j]) = AudioFrame(AUDIO_MIN_PEAK_DB, AUDIO_MIN_PEAK_DB);
+		}
 		for (int j = 0; j < data->channel_count; j++) {
-			data->buses.write[i]->channels.write[j].buffer.resize(data->buffer_size);
+			std::get<3>(data->buses.write[i]->channels.write[j]).resize(data->buffer_size);
 		}
 		_update_bus_effects(i);
 	}
@@ -31830,17 +31830,7 @@ private:
 	static const float comb_tunings[MAX_COMBS];
 	static const float allpass_tunings[MAX_ALLPASS];
 
-	struct Comb {
-		int size = 0;
-		float *buffer = nullptr;
-		float feedback = 0;
-		float damp = 0; //lowpass
-		float damp_h = 0; //history
-		int pos = 0;
-		int extra_spread_frames = 0;
-
-		Comb() {}
-	};
+	using Comb = std::tuple<int, float *, float, float, float, int, int>;
 
 	using AllPass = Pair<Pair<int, float *>, Pair<int, int>>;
 
@@ -31929,15 +31919,11 @@ struct AudioEffectConfig
 		FFT_SIZE_MAX
 	};
 
-	struct ChorusVoice
+	using ChorusVoice = std::tuple<float, float, float, float, float, float>;
+	static ChorusVoice make_chorus_voice()
 	{
-		float delay = 12.0f;
-		float rate = 1.0f;
-		float depth = 0.0f;
-		float level = 0.0f;
-		float cutoff = MS_CUTOFF_MAX;
-		float pan = 0.0f;
-	};
+		return ChorusVoice(12.0f, 1.0f, 0.0f, 0.0f, MS_CUTOFF_MAX, 0.0f);
+	}
 
 	// Amplify / StereoEnhance
 	float volume_db = 0.0f;
@@ -31950,7 +31936,7 @@ struct AudioEffectConfig
 	bool buffer_initialized = false;
 
 	// Chorus
-	ChorusVoice voice[CHORUS_MAX_VOICES];
+	ChorusVoice voice[CHORUS_MAX_VOICES] = { make_chorus_voice(), make_chorus_voice(), make_chorus_voice(), make_chorus_voice() };
 	int voice_count = 2;
 	float chorus_wet = 0.5f;
 	float chorus_dry = 1.0f;
@@ -33748,15 +33734,15 @@ void AudioEffectState::_process_chorus_chunk(
 		const AudioEffectConfig::ChorusVoice& v = cfg->voice[vc];
 
 		double time_to_mix = (float)p_frame_count / mix_rate;
-		double cycles_to_mix = time_to_mix * v.rate;
+		double cycles_to_mix = time_to_mix * std::get<1>(v);
 
 		unsigned int local_rb_pos = buffer_pos;
 		AudioFrame* dst_buff = p_dst_frames;
 		AudioFrame* rb_buff = audio_buffer.ptrw();
 
-		double delay_msec = v.delay;
+		double delay_msec = std::get<0>(v);
 		unsigned int delay_frames = Math::fast_ftoi((delay_msec / 1000.0) * mix_rate);
-		float max_depth_frames = (v.depth / 1000.0) * mix_rate;
+		float max_depth_frames = (std::get<2>(v) / 1000.0) * mix_rate;
 
 		uint64_t local_cycles = cycles[vc];
 		uint64_t increment = std::rint(
@@ -33767,21 +33753,21 @@ void AudioEffectState::_process_chorus_chunk(
 			delay_frames += 10;
 		}
 
-		if (v.cutoff == 0) {
+		if (std::get<4>(v) == 0) {
 			continue;
 		}
-		float auxlp = std::exp(-Math::TAU * v.cutoff / mix_rate);
+		float auxlp = std::exp(-Math::TAU * std::get<4>(v) / mix_rate);
 		float c1 = 1.0 - auxlp;
 		float c2 = auxlp;
 		AudioFrame h = filter_h[vc];
-		if (v.cutoff >= AudioEffectConfig::MS_CUTOFF_MAX) {
+		if (std::get<4>(v) >= AudioEffectConfig::MS_CUTOFF_MAX) {
 			c1 = 1.0;
 			c2 = 0.0;
 		}
 
-		AudioFrame vol_modifier = AudioFrame(cfg->chorus_wet, cfg->chorus_wet) * Math::db_to_linear(v.level);
-		vol_modifier.left *= CLAMP(1.0 - v.pan, 0, 1);
-		vol_modifier.right *= CLAMP(1.0 + v.pan, 0, 1);
+		AudioFrame vol_modifier = AudioFrame(cfg->chorus_wet, cfg->chorus_wet) * Math::db_to_linear(std::get<3>(v));
+		vol_modifier.left *= CLAMP(1.0 - std::get<5>(v), 0, 1);
+		vol_modifier.right *= CLAMP(1.0 + std::get<5>(v), 0, 1);
 
 		for (int i = 0; i < p_frame_count; i++) {
 			float phase = (float)(local_cycles & AudioEffectConfig::CYCLES_MASK) /
@@ -34837,16 +34823,16 @@ void AudioEffectConfig::set_eq_preset(EQ::Preset p_preset)
 AudioEffectConfig::AudioEffectConfig(AudioEffect::Type p_type)
 {
 	if (p_type == AudioEffect::EFFECT_CHORUS) {
-		voice[0].delay = 15.0f;
-		voice[1].delay = 20.0f;
-		voice[0].rate = 0.8f;
-		voice[1].rate = 1.2f;
-		voice[0].depth = 2.0f;
-		voice[1].depth = 3.0f;
-		voice[0].cutoff = 8000.0f;
-		voice[1].cutoff = 8000.0f;
-		voice[0].pan = -0.5f;
-		voice[1].pan = 0.5f;
+		std::get<0>(voice[0]) = 15.0f;
+		std::get<0>(voice[1]) = 20.0f;
+		std::get<1>(voice[0]) = 0.8f;
+		std::get<1>(voice[1]) = 1.2f;
+		std::get<2>(voice[0]) = 2.0f;
+		std::get<2>(voice[1]) = 3.0f;
+		std::get<4>(voice[0]) = 8000.0f;
+		std::get<4>(voice[1]) = 8000.0f;
+		std::get<5>(voice[0]) = -0.5f;
+		std::get<5>(voice[1]) = 0.5f;
 	}
 	else if (p_type == AudioEffect::EFFECT_EQ) {
 		eq.set_mix_rate(AudioServer::get_mix_rate());
@@ -35104,18 +35090,18 @@ void Reverb::process(float *p_src, float *p_dst, int p_frames) {
 	for (int i = 0; i < MAX_COMBS; i++) {
 		Comb &c = comb[i];
 
-		int size_limit = c.size - std::rint((float)c.extra_spread_frames * (1.0 - param_extra_spread));
+		int size_limit = std::get<0>(c) - std::rint((float)std::get<6>(c) * (1.0 - param_extra_spread));
 		for (int j = 0; j < p_frames; j++) {
-			if (c.pos >= size_limit) { //reset this now just in case
-				c.pos = 0;
+			if (std::get<5>(c) >= size_limit) { //reset this now just in case
+				std::get<5>(c) = 0;
 			}
 
-			float out = undenormalize(c.buffer[c.pos] * c.feedback);
-			out = out * (1.0 - c.damp) + c.damp_h * c.damp; //lowpass
-			c.damp_h = out;
-			c.buffer[c.pos] = input_buffer[j] + out;
+			float out = undenormalize(std::get<1>(c)[std::get<5>(c)] * std::get<2>(c));
+			out = out * (1.0 - std::get<3>(c)) + std::get<4>(c) * std::get<3>(c); //lowpass
+			std::get<4>(c) = out;
+			std::get<1>(c)[std::get<5>(c)] = input_buffer[j] + out;
 			p_dst[j] += out;
-			c.pos++;
+			std::get<5>(c)++;
 		}
 	}
 
@@ -35230,19 +35216,19 @@ void Reverb::configure_buffers() {
 	for (int i = 0; i < MAX_COMBS; i++) {
 		Comb &c = comb[i];
 
-		c.extra_spread_frames = std::rint(param_extra_spread_base * param_mix_rate);
+		std::get<6>(c) = std::rint(param_extra_spread_base * param_mix_rate);
 
-		int len = std::rint(comb_tunings[i] * param_mix_rate) + c.extra_spread_frames;
+		int len = std::rint(comb_tunings[i] * param_mix_rate) + std::get<6>(c);
 		if (len < 5) {
 			len = 5; //may this happen?
 		}
 
-		c.buffer = memnew_arr(float, len);
-		c.pos = 0;
+		std::get<1>(c) = memnew_arr(float, len);
+		std::get<5>(c) = 0;
 		for (int j = 0; j < len; j++) {
-			c.buffer[j] = 0;
+			std::get<1>(c)[j] = 0;
 		}
-		c.size = len;
+		std::get<0>(c) = len;
 	}
 
 	for (int i = 0; i < MAX_ALLPASS; i++) {
@@ -35279,17 +35265,17 @@ void Reverb::update_parameters() {
 
 	for (int i = 0; i < MAX_COMBS; i++) {
 		Comb &c = comb[i];
-		c.feedback = room_offset + param_room_size * room_scale;
-		if (c.feedback < room_offset) {
-			c.feedback = room_offset;
-		} else if (c.feedback > (room_offset + room_scale)) {
-			c.feedback = (room_offset + room_scale);
+		std::get<2>(c) = room_offset + param_room_size * room_scale;
+		if (std::get<2>(c) < room_offset) {
+			std::get<2>(c) = room_offset;
+		} else if (std::get<2>(c) > (room_offset + room_scale)) {
+			std::get<2>(c) = (room_offset + room_scale);
 		}
 
 		float auxdmp = param_damp / 2.0 + 0.5; //only half the range (0.5 .. 1.0 is enough)
 		auxdmp *= auxdmp;
 
-		c.damp = std::exp(-Math::TAU * auxdmp * 10000 / param_mix_rate); // 0 .. 10khz
+		std::get<3>(c) = std::exp(-Math::TAU * auxdmp * 10000 / param_mix_rate); // 0 .. 10khz
 	}
 }
 
@@ -35299,11 +35285,11 @@ void Reverb::clear_buffers() {
 	}
 
 	for (int i = 0; i < MAX_COMBS; i++) {
-		if (comb[i].buffer) {
-			memdelete_arr(comb[i].buffer);
+		if (std::get<1>(comb[i])) {
+			memdelete_arr(std::get<1>(comb[i]));
 		}
 
-		comb[i].buffer = nullptr;
+		std::get<1>(comb[i]) = nullptr;
 	}
 
 	for (int i = 0; i < MAX_ALLPASS; i++) {
@@ -45112,6 +45098,7 @@ XRTracker::HandData* XRTracker::_ensure_hand_data()
 {
 	if (!hand_data) {
 		hand_data = memnew(HandData);
+		std::get<0>(*hand_data) = HAND_TRACKING_SOURCE_UNKNOWN;
 	}
 	return hand_data;
 }
@@ -45232,8 +45219,8 @@ void XRTracker::set_input(const String& p_action_name, const Vector2& p_value)
 {
 	InputValue val;
 	val.type = InputValue::INPUT_VECTOR2;
-	val.vec2_val.x = p_value.x;
-	val.vec2_val.y = p_value.y;
+	val.vec2_val[0] = p_value.x;
+	val.vec2_val[1] = p_value.y;
 	inputs[p_action_name] = val;
 }
 
@@ -45279,7 +45266,7 @@ Vector2 XRTracker::get_input_vector2(const String& p_action_name) const
 {
 	const InputValue* val = inputs.getptr(p_action_name);
 	if (val && val->type == InputValue::INPUT_VECTOR2) {
-		return Vector2(val->vec2_val.x, val->vec2_val.y);
+		return Vector2(val->vec2_val[0], val->vec2_val[1]);
 	}
 	return Vector2();
 }
@@ -45320,72 +45307,72 @@ Transform3D XRTracker::get_joint_transform(Joint p_joint) const
 
 void XRTracker::set_hand_tracking_source(HandTrackingSource p_source)
 {
-	_ensure_hand_data()->hand_tracking_source = p_source;
+	std::get<0>(*(_ensure_hand_data())) = p_source;
 }
 
 XRTracker::HandTrackingSource XRTracker::get_hand_tracking_source() const
 {
-	return hand_data ? hand_data->hand_tracking_source : HAND_TRACKING_SOURCE_UNKNOWN;
+	return hand_data ? std::get<0>(*hand_data) : HAND_TRACKING_SOURCE_UNKNOWN;
 }
 
 void XRTracker::set_hand_joint_flags(HandJoint p_joint, uint32_t p_flags)
 {
 	ERR_FAIL_INDEX(p_joint, HAND_JOINT_MAX);
-	_ensure_hand_data()->hand_joint_flags[p_joint] = p_flags;
+	std::get<1>(*(_ensure_hand_data()))[p_joint] = p_flags;
 }
 
 uint32_t XRTracker::get_hand_joint_flags(HandJoint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, HAND_JOINT_MAX, uint32_t());
-	return hand_data ? hand_data->hand_joint_flags[p_joint] : 0;
+	return hand_data ? std::get<1>(*hand_data)[p_joint] : 0;
 }
 
 void XRTracker::set_hand_joint_transform(HandJoint p_joint, const Transform3D& p_transform)
 {
 	ERR_FAIL_INDEX(p_joint, HAND_JOINT_MAX);
-	_ensure_hand_data()->hand_joint_transforms[p_joint] = p_transform;
+	std::get<2>(*(_ensure_hand_data()))[p_joint] = p_transform;
 }
 
 Transform3D XRTracker::get_hand_joint_transform(HandJoint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, HAND_JOINT_MAX, Transform3D());
-	return hand_data ? hand_data->hand_joint_transforms[p_joint] : Transform3D();
+	return hand_data ? std::get<2>(*hand_data)[p_joint] : Transform3D();
 }
 
 void XRTracker::set_hand_joint_radius(HandJoint p_joint, float p_radius)
 {
 	ERR_FAIL_INDEX(p_joint, HAND_JOINT_MAX);
-	_ensure_hand_data()->hand_joint_radii[p_joint] = p_radius;
+	std::get<3>(*(_ensure_hand_data()))[p_joint] = p_radius;
 }
 
 float XRTracker::get_hand_joint_radius(HandJoint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, HAND_JOINT_MAX, 0.0f);
-	return hand_data ? hand_data->hand_joint_radii[p_joint] : 0.0f;
+	return hand_data ? std::get<3>(*hand_data)[p_joint] : 0.0f;
 }
 
 void XRTracker::set_hand_joint_linear_velocity(HandJoint p_joint, const Vector3& p_velocity)
 {
 	ERR_FAIL_INDEX(p_joint, HAND_JOINT_MAX);
-	_ensure_hand_data()->hand_joint_linear_velocities[p_joint] = p_velocity;
+	std::get<4>(*(_ensure_hand_data()))[p_joint] = p_velocity;
 }
 
 Vector3 XRTracker::get_hand_joint_linear_velocity(HandJoint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, HAND_JOINT_MAX, Vector3());
-	return hand_data ? hand_data->hand_joint_linear_velocities[p_joint] : Vector3();
+	return hand_data ? std::get<4>(*hand_data)[p_joint] : Vector3();
 }
 
 void XRTracker::set_hand_joint_angular_velocity(HandJoint p_joint, const Vector3& p_velocity)
 {
 	ERR_FAIL_INDEX(p_joint, HAND_JOINT_MAX);
-	_ensure_hand_data()->hand_joint_angular_velocities[p_joint] = p_velocity;
+	std::get<5>(*(_ensure_hand_data()))[p_joint] = p_velocity;
 }
 
 Vector3 XRTracker::get_hand_joint_angular_velocity(HandJoint p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_joint, HAND_JOINT_MAX, Vector3());
-	return hand_data ? hand_data->hand_joint_angular_velocities[p_joint] : Vector3();
+	return hand_data ? std::get<5>(*hand_data)[p_joint] : Vector3();
 }
 
 float XRTracker::get_blend_shape(BlendShapeEntry p_blend_shape) const
@@ -53251,15 +53238,11 @@ class TextServerAdvanced final : public TextServer
 	}
 
 
-	struct TextRun
+	using TextRun = std::tuple<Vector2i, Vector2i, RID, int, bool, int64_t>;
+	static TextRun make_text_run()
 	{
-		Vector2i range;
-		Vector2i gl_range;
-		RID font_rid;
-		int font_size = 0;
-		bool rtl = false;
-		int64_t span_index = -1;
-	};
+		return TextRun(Vector2i(), Vector2i(), RID(), 0, false, -1);
+	}
 
 	struct ShapedTextDataAdvanced
 	{
@@ -58178,7 +58161,7 @@ void TextServerAdvanced::_generate_runs(ShapedTextDataAdvanced* p_sd) const
 	int span_start = -1;
 	int span_end = -1;
 
-	TextRun run;
+	TextRun run = make_text_run();
 	for (int i = 0; i < sd_size; i += sd_gl[i].count) {
 		const Glyph& gl = sd_gl[i];
 		if (gl.start < 0 || gl.end < 0) {
@@ -58197,24 +58180,24 @@ void TextServerAdvanced::_generate_runs(ShapedTextDataAdvanced* p_sd) const
 				}
 			}
 		}
-		if (run.font_rid != gl.font_rid || run.font_size != gl.font_size ||
-			run.span_index != span || run.rtl != bool(gl.flags & GRAPHEME_IS_RTL)) {
-			if (run.span_index >= 0) {
+		if (std::get<2>(run) != gl.font_rid || std::get<3>(run) != gl.font_size ||
+			std::get<5>(run) != span || std::get<4>(run) != bool(gl.flags & GRAPHEME_IS_RTL)) {
+			if (std::get<5>(run) >= 0) {
 				p_sd->runs.push_back(run);
 			}
-			run.range = Vector2i(gl.start, gl.end);
-			run.gl_range = Vector2i(i, i);
-			run.font_rid = gl.font_rid;
-			run.font_size = gl.font_size;
-			run.rtl = bool(gl.flags & GRAPHEME_IS_RTL);
-			run.span_index = span;
+			std::get<0>(run) = Vector2i(gl.start, gl.end);
+			std::get<1>(run) = Vector2i(i, i);
+			std::get<2>(run) = gl.font_rid;
+			std::get<3>(run) = gl.font_size;
+			std::get<4>(run) = bool(gl.flags & GRAPHEME_IS_RTL);
+			std::get<5>(run) = span;
 		}
-		run.range.x = MIN(run.range.x, gl.start);
-		run.range.y = MAX(run.range.y, gl.end);
-		run.gl_range.x = MIN(run.gl_range.x, i);
-		run.gl_range.y = MAX(run.gl_range.y, i);
+		std::get<0>(run).x = MIN(std::get<0>(run).x, gl.start);
+		std::get<0>(run).y = MAX(std::get<0>(run).y, gl.end);
+		std::get<1>(run).x = MIN(std::get<1>(run).x, i);
+		std::get<1>(run).y = MAX(std::get<1>(run).y, i);
 	}
-	if (run.span_index >= 0) {
+	if (std::get<5>(run) >= 0) {
 		p_sd->runs.push_back(run);
 	}
 	p_sd->runs_dirty = false;
@@ -58246,8 +58229,8 @@ String TextServerAdvanced::_shaped_get_run_text(const RID& p_shaped, int64_t p_i
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), String());
-	return sd->text.substr(sd->runs[p_index].range.x - sd->start,
-		sd->runs[p_index].range.y - sd->runs[p_index].range.x);
+	return sd->text.substr(std::get<0>(sd->runs[p_index]).x - sd->start,
+		std::get<0>(sd->runs[p_index]).y - std::get<0>(sd->runs[p_index]).x);
 }
 
 Vector2i TextServerAdvanced::_shaped_get_run_range(const RID& p_shaped, int64_t p_index) const
@@ -58262,7 +58245,7 @@ Vector2i TextServerAdvanced::_shaped_get_run_range(const RID& p_shaped, int64_t 
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), Vector2i());
-	return sd->runs[p_index].range;
+	return std::get<0>(sd->runs[p_index]);
 }
 
 Vector2i TextServerAdvanced::_shaped_get_run_glyph_range(const RID& p_shaped, int64_t p_index) const
@@ -58277,7 +58260,7 @@ Vector2i TextServerAdvanced::_shaped_get_run_glyph_range(const RID& p_shaped, in
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), Vector2i());
-	return sd->runs[p_index].gl_range;
+	return std::get<1>(sd->runs[p_index]);
 }
 
 RID TextServerAdvanced::_shaped_get_run_font_rid(const RID& p_shaped, int64_t p_index) const
@@ -58292,7 +58275,7 @@ RID TextServerAdvanced::_shaped_get_run_font_rid(const RID& p_shaped, int64_t p_
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), RID());
-	return sd->runs[p_index].font_rid;
+	return std::get<2>(sd->runs[p_index]);
 }
 
 int TextServerAdvanced::_shaped_get_run_font_size(const RID& p_shaped, int64_t p_index) const
@@ -58307,7 +58290,7 @@ int TextServerAdvanced::_shaped_get_run_font_size(const RID& p_shaped, int64_t p
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), 0);
-	return sd->runs[p_index].font_size;
+	return std::get<3>(sd->runs[p_index]);
 }
 
 String TextServerAdvanced::_shaped_get_run_language(const RID& p_shaped, int64_t p_index) const
@@ -58323,7 +58306,7 @@ String TextServerAdvanced::_shaped_get_run_language(const RID& p_shaped, int64_t
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), String());
 
-	int span_idx = sd->runs[p_index].span_index;
+	int span_idx = std::get<5>(sd->runs[p_index]);
 	ShapedTextDataAdvanced* span_sd = sd;
 	if (sd->parent.is_valid()) {
 		span_sd = shaped_owner.get_or_null(sd->parent);
@@ -58346,7 +58329,7 @@ TextServer::Direction TextServerAdvanced::_shaped_get_run_direction(
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), TextServer::DIRECTION_LTR);
-	return sd->runs[p_index].rtl ? TextServer::DIRECTION_RTL : TextServer::DIRECTION_LTR;
+	return std::get<4>(sd->runs[p_index]) ? TextServer::DIRECTION_RTL : TextServer::DIRECTION_LTR;
 }
 
 String TextServerAdvanced::_shaped_get_text(const RID& p_shaped) const
@@ -60862,22 +60845,22 @@ static void _unpack_manifold(const manifold::Manifold& p_manifold,
 		size_t end = mesh.runIndex[run_i + 1];
 		for (size_t vert_i = begin; vert_i < end; vert_i += 3) {
 			CSGBrush::Face face;
-			face.material = material_id;
+			std::get<5>(face) = material_id;
 			int32_t first_property_index = mesh.triVerts[vert_i + order[0]];
-			face.smooth = mesh.vertProperties[first_property_index * mesh.numProp +
+			std::get<3>(face) = mesh.vertProperties[first_property_index * mesh.numProp +
 											  MANIFOLD_PROPERTY_SMOOTH_GROUP] > 0.5f;
-			face.invert = mesh.vertProperties[first_property_index * mesh.numProp +
+			std::get<4>(face) = mesh.vertProperties[first_property_index * mesh.numProp +
 											  MANIFOLD_PROPERTY_INVERT] > 0.5f;
 
 			for (int32_t tri_order_i = 0; tri_order_i < 3; tri_order_i++) {
 				int32_t property_i = mesh.triVerts[vert_i + order[tri_order_i]];
 				ERR_FAIL_COND_MSG(property_i * mesh.numProp >= mesh.vertProperties.size(),
 					"Invalid index into vertex properties");
-				face.vertices[tri_order_i] = Vector3(
+				std::get<0>(face)[tri_order_i] = Vector3(
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_POSITION_X],
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_POSITION_Y],
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_POSITION_Z]);
-				face.uvs[tri_order_i] = Vector2(
+				std::get<1>(face)[tri_order_i] = Vector2(
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_UV_X_0],
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_UV_Y_0]);
 			}
@@ -60963,7 +60946,7 @@ static void _pack_manifold(const CSGBrush* const p_mesh_merge, manifold::Manifol
 	HashMap<uint32_t, Vector<CSGBrush::Face>> faces_by_material;
 	for (int face_i = 0; face_i < p_mesh_merge->faces.size(); face_i++) {
 		const CSGBrush::Face& face = p_mesh_merge->faces[face_i];
-		faces_by_material[face.material].push_back(face);
+		faces_by_material[std::get<5>(face)].push_back(face);
 	}
 
 	manifold::MeshGL64 mesh;
@@ -60999,13 +60982,13 @@ static void _pack_manifold(const CSGBrush* const p_mesh_merge, manifold::Manifol
 				// Add the vertex properties.
 				// Use CSGBrush constants rather than push_back for clarity.
 				double* vert = &mesh.vertProperties[begin];
-				vert[MANIFOLD_PROPERTY_POSITION_X] = face.vertices[i].x;
-				vert[MANIFOLD_PROPERTY_POSITION_Y] = face.vertices[i].y;
-				vert[MANIFOLD_PROPERTY_POSITION_Z] = face.vertices[i].z;
-				vert[MANIFOLD_PROPERTY_UV_X_0] = face.uvs[i].x;
-				vert[MANIFOLD_PROPERTY_UV_Y_0] = face.uvs[i].y;
-				vert[MANIFOLD_PROPERTY_SMOOTH_GROUP] = face.smooth ? 1.0f : 0.0f;
-				vert[MANIFOLD_PROPERTY_INVERT] = face.invert ? 1.0f : 0.0f;
+				vert[MANIFOLD_PROPERTY_POSITION_X] = std::get<0>(face)[i].x;
+				vert[MANIFOLD_PROPERTY_POSITION_Y] = std::get<0>(face)[i].y;
+				vert[MANIFOLD_PROPERTY_POSITION_Z] = std::get<0>(face)[i].z;
+				vert[MANIFOLD_PROPERTY_UV_X_0] = std::get<1>(face)[i].x;
+				vert[MANIFOLD_PROPERTY_UV_Y_0] = std::get<1>(face)[i].y;
+				vert[MANIFOLD_PROPERTY_SMOOTH_GROUP] = std::get<3>(face) ? 1.0f : 0.0f;
+				vert[MANIFOLD_PROPERTY_INVERT] = std::get<4>(face) ? 1.0f : 0.0f;
 			}
 		}
 	}
@@ -61081,13 +61064,13 @@ Vector<Vector3> CSGShape3D::_get_brush_collision_faces()
 	for (int i = 0; i < n->faces.size(); i++) {
 		int order[3] = {0, 1, 2};
 
-		if (n->faces[i].invert) {
+		if (std::get<4>(n->faces[i])) {
 			SWAP(order[1], order[2]);
 		}
 
-		collision_faces_ptrw[i * 3 + 0] = n->faces[i].vertices[order[0]];
-		collision_faces_ptrw[i * 3 + 1] = n->faces[i].vertices[order[1]];
-		collision_faces_ptrw[i * 3 + 2] = n->faces[i].vertices[order[2]];
+		collision_faces_ptrw[i * 3 + 0] = std::get<0>(n->faces[i])[order[0]];
+		collision_faces_ptrw[i * 3 + 1] = std::get<0>(n->faces[i])[order[1]];
+		collision_faces_ptrw[i * 3 + 2] = std::get<0>(n->faces[i])[order[2]];
 	}
 
 	return collision_faces;
@@ -61180,9 +61163,9 @@ Vector<Vector3> CSGShape3D::get_brush_faces()
 	{
 		Vector3* w = faces.ptrw();
 		for (int i = 0; i < fc; i++) {
-			w[i * 3 + 0] = b->faces[i].vertices[0];
-			w[i * 3 + 1] = b->faces[i].vertices[1];
-			w[i * 3 + 2] = b->faces[i].vertices[2];
+			w[i * 3 + 0] = std::get<0>(b->faces[i])[0];
+			w[i * 3 + 1] = std::get<0>(b->faces[i])[1];
+			w[i * 3 + 2] = std::get<0>(b->faces[i])[2];
 		}
 	}
 
@@ -62094,26 +62077,26 @@ void CSGBrush::build_from_faces(const Vector<Vector3> &p_vertices, const Vector<
 
 	for (int i = 0; i < faces.size(); i++) {
 		Face &f = faces.write[i];
-		f.vertices[0] = rv[i * 3 + 0];
-		f.vertices[1] = rv[i * 3 + 1];
-		f.vertices[2] = rv[i * 3 + 2];
+		std::get<0>(f)[0] = rv[i * 3 + 0];
+		std::get<0>(f)[1] = rv[i * 3 + 1];
+		std::get<0>(f)[2] = rv[i * 3 + 2];
 
 		if (uvc == vc) {
-			f.uvs[0] = ruv[i * 3 + 0];
-			f.uvs[1] = ruv[i * 3 + 1];
-			f.uvs[2] = ruv[i * 3 + 2];
+			std::get<1>(f)[0] = ruv[i * 3 + 0];
+			std::get<1>(f)[1] = ruv[i * 3 + 1];
+			std::get<1>(f)[2] = ruv[i * 3 + 2];
 		}
 
 		if (sc == vc / 3) {
-			f.smooth = rs[i];
+			std::get<3>(f) = rs[i];
 		} else {
-			f.smooth = false;
+			std::get<3>(f) = false;
 		}
 
 		if (ic == vc / 3) {
-			f.invert = ri[i];
+			std::get<4>(f) = ri[i];
 		} else {
-			f.invert = false;
+			std::get<4>(f) = false;
 		}
 
 		if (mc == vc / 3) {
@@ -62122,14 +62105,14 @@ void CSGBrush::build_from_faces(const Vector<Vector3> &p_vertices, const Vector<
 				HashMap<Ref<Material>, int>::ConstIterator E = material_map.find(mat);
 
 				if (E) {
-					f.material = E->value;
+					std::get<5>(f) = E->value;
 				} else {
-					f.material = material_map.size();
-					material_map[mat] = f.material;
+					std::get<5>(f) = material_map.size();
+					material_map[mat] = std::get<5>(f);
 				}
 
 			} else {
-				f.material = -1;
+				std::get<5>(f) = -1;
 			}
 		}
 	}
@@ -62148,7 +62131,7 @@ void CSGBrush::copy_from(const CSGBrush &p_brush, const Transform3D &p_xform) {
 
 	for (int i = 0; i < faces.size(); i++) {
 		for (int j = 0; j < 3; j++) {
-			faces.write[i].vertices[j] = p_xform.xform(p_brush.faces[i].vertices[j]);
+			std::get<0>(faces.write[i])[j] = p_xform.xform(std::get<0>(p_brush.faces[i])[j]);
 		}
 	}
 

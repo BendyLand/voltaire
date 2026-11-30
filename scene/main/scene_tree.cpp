@@ -3021,27 +3021,23 @@ void Node::_update_children_cache_impl() const
 	data.children_cache_dirty = false;
 }
 
-template <bool p_include_internal> Iterable<Node::ChildrenIterator> Node::iterate_children() const
+template <bool p_include_internal> Span<Node*> Node::iterate_children() const
 {
-	// The thread guard is omitted for performance reasons.
-	// ERR_THREAD_GUARD_V(Iterable<ChildrenIterator>(nullptr, nullptr));
-
 	_update_children_cache();
 	const uint32_t size = data.children_cache.size();
-	// Might be null, but then size and internal counts are also 0.
 	Node** ptr = data.children_cache.ptr();
 
 	if constexpr (p_include_internal) {
-		return Iterable(ChildrenIterator(ptr), ChildrenIterator(ptr + size));
+		return Span<Node*>(ptr, size);
 	}
 	else {
-		return Iterable(ChildrenIterator(ptr + data.internal_children_front_count_cache),
-			ChildrenIterator(ptr + size - data.internal_children_back_count_cache));
+		return Span<Node*>(ptr + data.internal_children_front_count_cache,
+			size - data.internal_children_front_count_cache - data.internal_children_back_count_cache);
 	}
 }
 
-template Iterable<Node::ChildrenIterator> Node::iterate_children<true>() const;
-template Iterable<Node::ChildrenIterator> Node::iterate_children<false>() const;
+template Span<Node*> Node::iterate_children<true>() const;
+template Span<Node*> Node::iterate_children<false>() const;
 
 int Node::get_child_count(bool p_include_internal) const
 {
@@ -10953,10 +10949,10 @@ void ThemeDB::bind_class_item(Theme::DataType p_data_type, const String& p_class
 		vformat("Failed to bind theme item '%s' in class '%s': already bound", p_prop_name,
 			p_class_name));
 	ThemeItemBind bind;
-	bind.data_type = p_data_type;
-	bind.class_name = p_class_name;
-	bind.item_name = p_item_name;
-	bind.setter = p_setter;
+	std::get<0>(bind) = p_data_type;
+	std::get<1>(bind) = p_class_name;
+	std::get<2>(bind) = p_item_name;
+	std::get<5>(bind) = p_setter;
 	data->theme_item_binds[p_class_name][p_prop_name] = bind;
 	data->theme_item_binds_list[p_class_name].push_back(bind);
 }
@@ -10972,12 +10968,12 @@ void ThemeDB::bind_class_external_item(Theme::DataType p_data_type, const String
 		vformat("Failed to bind theme item '%s' in class '%s': already bound", p_prop_name,
 			p_class_name));
 	ThemeItemBind bind;
-	bind.data_type = p_data_type;
-	bind.class_name = p_class_name;
-	bind.item_name = p_item_name;
-	bind.type_name = p_type_name;
-	bind.external = true;
-	bind.setter = p_setter;
+	std::get<0>(bind) = p_data_type;
+	std::get<1>(bind) = p_class_name;
+	std::get<2>(bind) = p_item_name;
+	std::get<3>(bind) = p_type_name;
+	std::get<4>(bind) = true;
+	std::get<5>(bind) = p_setter;
 	data->theme_item_binds[p_class_name][p_prop_name] = bind;
 	data->theme_item_binds_list[p_class_name].push_back(bind);
 }
@@ -11001,14 +10997,14 @@ void ThemeDB::get_class_items(const String& p_class_name, List<ThemeItemBind>* r
 			data->theme_item_binds_list.find(theme_type);
 		if (E) {
 			for (const ThemeItemBind& F : E->value) {
-				if (p_filter_type != Theme::DATA_TYPE_MAX && F.data_type != p_filter_type) {
+				if (p_filter_type != Theme::DATA_TYPE_MAX && std::get<0>(F) != p_filter_type) {
 					continue;
 				}
-				if (inherited_props.has(F.item_name)) {
+				if (inherited_props.has(std::get<2>(F))) {
 					continue;
 				}
-				if (F.external || F.class_name != p_class_name) {
-					inherited_props.insert(F.item_name);
+				if (std::get<4>(F) || std::get<1>(F) != p_class_name) {
+					inherited_props.insert(std::get<2>(F));
 					if (!p_include_inherited) {
 						continue;
 					}
@@ -11024,7 +11020,7 @@ void ThemeDB::_sort_theme_items()
 	if (!data) {
 		return;
 	}
-	auto sort_by_type = [](const ThemeDB::ThemeItemBind& l, const ThemeDB::ThemeItemBind& r) { return l.data_type < r.data_type; };
+	auto sort_by_type = [](const ThemeDB::ThemeItemBind& l, const ThemeDB::ThemeItemBind& r) { return std::get<0>(l) < std::get<0>(r); };
 	for (KeyValue<String, List<ThemeDB::ThemeItemBind>>& E : data->theme_item_binds_list) {
 		E.value.sort_custom<decltype(sort_by_type)>(sort_by_type);
 	}
@@ -11375,8 +11371,8 @@ void AnimationNode::blend_animation(ProcessState& p_process_state,
 	AnimationNodeInstance& p_instance, const String& p_animation,
 	AnimationMixer::PlaybackInfo& p_playback_info)
 {
-	p_playback_info.track_weights = &p_instance.track_weights;
-	p_process_state.tree->make_animation_instance(p_animation, p_playback_info);
+	std::get<8>(p_playback_info) = &p_instance.track_weights;
+	std::get<0>(p_process_state)->make_animation_instance(p_animation, p_playback_info);
 }
 
 void AnimationNode::add_validation_error(const AnimationTree* p_tree, const String& p_path,
@@ -11388,16 +11384,16 @@ void AnimationNode::add_validation_error(const AnimationTree* p_tree, const Stri
 void AnimationNode::make_invalid(
 	ProcessState& p_process_state, AnimationNodeInstance& p_instance, const String& p_reason)
 {
-	p_process_state.valid = false;
+	std::get<4>(p_process_state) = false;
 
 	// TODO:
 	// Currently, if the AnimationTree stops due to an error as valid state at runtime, there is no
 	// way for the user to be aware of the error. I assume we should output an error when there is a
-	// change in p_process_state.valid between frames. Caching invalid_instance and checking the
+	// change in std::get<4>(p_process_state) between frames. Caching invalid_instance and checking the
 	// difference every frame is accurate, but it is somewhat costly and therefore likely not
 	// preferred. If we were to implement it, we should add an option in the project settings'
 	// animation tab, like `enum PrintErrorMode: {NONE, LOOSE, STRICT}`.
-	InvalidInstance& invalid_instance = p_process_state.invalid_instances[p_instance.path];
+	InvalidInstance& invalid_instance = std::get<5>(p_process_state)[p_instance.path];
 	invalid_instance.first.push_back(p_reason);
 }
 
@@ -11427,7 +11423,7 @@ AnimationNode::NodeTimeInfo AnimationNode::blend_input(ProcessState& p_process_s
 
 #ifdef ENABLE_ACTIVITY_TRACKING
 	LocalVector<AnimationNodeInstance::Activity>& input_activity = p_instance.input_activity;
-	input_activity[p_input].first = p_process_state.last_pass;
+	input_activity[p_input].first = std::get<6>(p_process_state);
 	input_activity[p_input].second = activity;
 #endif
 
@@ -11479,7 +11475,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_blend_node(ProcessState& p_process_s
 					continue;
 				}
 
-				blendw[i] = blendr[i] * p_playback_info.weight;
+				blendw[i] = blendr[i] * std::get<7>(p_playback_info);
 				if (!Math::is_zero_approx(blendw[i])) {
 					any_valid = true;
 				}
@@ -11494,7 +11490,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_blend_node(ProcessState& p_process_s
 					continue;
 				}
 
-				blendw[i] = blendr[i] * p_playback_info.weight;
+				blendw[i] = blendr[i] * std::get<7>(p_playback_info);
 				if (!Math::is_zero_approx(blendw[i])) {
 					any_valid = true;
 				}
@@ -11506,7 +11502,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_blend_node(ProcessState& p_process_s
 
 			for (int i = 0; i < blend_count; i++) {
 				if (blendw[i] == 1.0) {
-					blendw[i] = blendr[i] * p_playback_info.weight; // Filtered, blend.
+					blendw[i] = blendr[i] * std::get<7>(p_playback_info); // Filtered, blend.
 				}
 				else {
 					blendw[i] = blendr[i]; // Not filtered, do not blend.
@@ -11523,7 +11519,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_blend_node(ProcessState& p_process_s
 	else {
 		for (int i = 0; i < blend_count; i++) {
 			// Regular blend.
-			blendw[i] = blendr[i] * p_playback_info.weight;
+			blendw[i] = blendr[i] * std::get<7>(p_playback_info);
 			if (!Math::is_zero_approx(blendw[i])) {
 				any_valid = true;
 			}
@@ -11541,8 +11537,8 @@ AnimationNode::NodeTimeInfo AnimationNode::_blend_node(ProcessState& p_process_s
 
 	// This process, which depends on p_sync is needed to process sync correctly in the case of
 	// that a synced AnimationNode exists under an un-synced AnimationNode.
-	if (!p_playback_info.seeked && !p_sync && !any_valid) {
-		p_playback_info.delta = 0.0;
+	if (!std::get<4>(p_playback_info) && !p_sync && !any_valid) {
+		std::get<1>(p_playback_info) = 0.0;
 	}
 	p_other.blended = any_valid;
 	return p_other.resource->_pre_process(p_process_state, p_other, p_playback_info, p_test_only);
@@ -11646,7 +11642,7 @@ bool AnimationNode::is_deletable() const { return closable; }
 bool AnimationNode::is_process_testing() const
 {
 	ERR_FAIL_NULL_V(tls_process_state, false);
-	return tls_process_state->is_testing;
+	return std::get<3>(*(tls_process_state));
 }
 
 bool AnimationNode::is_path_filtered(const NodePath& p_path) const { return filter.has(p_path); }
@@ -11655,7 +11651,7 @@ void AnimationNode::_update_filter_cache(
 	const ProcessState& p_process_state, const AnimationNodeInstance& p_instance)
 {
 	bool filters_dirty = p_instance.filters_version != filters_version;
-	if (!p_process_state.track_map_updated && !filters_dirty) {
+	if (!std::get<2>(p_process_state) && !filters_dirty) {
 		return; // Cache is valid.
 	}
 
@@ -11665,7 +11661,7 @@ void AnimationNode::_update_filter_cache(
 	}
 
 	for (const NodePath& path : filter) {
-		if (const int* p = p_process_state.track_map->getptr(path)) {
+		if (const int* p = std::get<1>(p_process_state)->getptr(path)) {
 			p_instance.filtered_track_indices_cache.push_back(*p);
 		}
 	}
@@ -11692,12 +11688,12 @@ void AnimationNode::blend_animation_ex(const String& p_animation, double p_time,
 	ERR_FAIL_NULL(current_instance);
 
 	AnimationMixer::PlaybackInfo info;
-	info.time = p_time;
-	info.delta = p_delta;
-	info.seeked = p_seeked;
-	info.is_external_seeking = p_is_external_seeking;
-	info.weight = p_blend;
-	info.looped_flag = p_looped_flag;
+	std::get<0>(info) = p_time;
+	std::get<1>(info) = p_delta;
+	std::get<4>(info) = p_seeked;
+	std::get<5>(info) = p_is_external_seeking;
+	std::get<7>(info) = p_blend;
+	std::get<6>(info) = p_looped_flag;
 
 	blend_animation(*tls_process_state, *current_instance, p_animation, info);
 }
@@ -11716,10 +11712,10 @@ double AnimationNode::blend_node_ex(const String& p_sub_path, const Ref<Animatio
 			String(p_sub_path)));
 
 	AnimationMixer::PlaybackInfo info;
-	info.time = p_time;
-	info.seeked = p_seek;
-	info.is_external_seeking = p_is_external_seeking;
-	info.weight = p_blend;
+	std::get<0>(info) = p_time;
+	std::get<4>(info) = p_seek;
+	std::get<5>(info) = p_is_external_seeking;
+	std::get<7>(info) = p_blend;
 
 	NodeTimeInfo nti = blend_node(
 		*tls_process_state, *current_instance, other_instance, info, p_filter, p_sync, p_test_only);
@@ -11734,10 +11730,10 @@ double AnimationNode::blend_input_ex(int p_input, double p_time, bool p_seek,
 	ERR_FAIL_NULL_V(current_instance, 0.0);
 
 	AnimationMixer::PlaybackInfo info;
-	info.time = p_time;
-	info.seeked = p_seek;
-	info.is_external_seeking = p_is_external_seeking;
-	info.weight = p_blend;
+	std::get<0>(info) = p_time;
+	std::get<4>(info) = p_seek;
+	std::get<5>(info) = p_is_external_seeking;
+	std::get<7>(info) = p_blend;
 
 	NodeTimeInfo nti = blend_input(
 		*tls_process_state, *current_instance, p_input, info, p_filter, p_sync, p_test_only);
@@ -11788,13 +11784,13 @@ bool AnimationTree::_blend_pre_process(
 
 		// Init process state.
 		process_state = AnimationNode::ProcessState();
-		process_state.tree = this;
-		process_state.valid = true;
-		process_state.invalid_instances.clear();
-		process_state.last_pass = process_pass;
-		process_state.track_map = &p_track_map;
-		process_state.track_map_updated = track_map_version != last_track_map_version;
-		process_state.is_testing = false;
+		std::get<0>(process_state) = this;
+		std::get<4>(process_state) = true;
+		std::get<5>(process_state).clear();
+		std::get<6>(process_state) = process_pass;
+		std::get<1>(process_state) = &p_track_map;
+		std::get<2>(process_state) = track_map_version != last_track_map_version;
+		std::get<3>(process_state) = false;
 
 		last_track_map_version = track_map_version;
 
@@ -11811,15 +11807,15 @@ bool AnimationTree::_blend_pre_process(
 	// Process.
 	{
 		PlaybackInfo pi;
-		pi.delta = p_delta;
+		std::get<1>(pi) = p_delta;
 
 		if (started) {
 			started = false;
 			// If started, seek.
-			pi.seeked = true;
+			std::get<4>(pi) = true;
 		}
 		else {
-			pi.seeked = false;
+			std::get<4>(pi) = false;
 		}
 
 		AnimationNode::tls_process_state = &process_state;
@@ -11827,7 +11823,7 @@ bool AnimationTree::_blend_pre_process(
 		AnimationNode::tls_process_state = nullptr;
 	}
 
-	if (!process_state.valid) {
+	if (!std::get<4>(process_state)) {
 		return false; // State is not valid, abort process.
 	}
 
@@ -11850,12 +11846,12 @@ NodePath AnimationTree::get_advance_expression_base_node() const
 	return advance_expression_base_node;
 }
 
-bool AnimationTree::is_state_invalid() const { return !process_state.valid; }
+bool AnimationTree::is_state_invalid() const { return !std::get<4>(process_state); }
 
 const AHashMap<String, AnimationNode::InvalidInstance>&
 AnimationTree::get_invalid_instances() const
 {
-	return process_state.invalid_instances;
+	return std::get<5>(process_state);
 }
 
 PackedStringArray AnimationTree::get_configuration_warnings() const
@@ -11870,7 +11866,7 @@ PackedStringArray AnimationTree::get_configuration_warnings() const
 void AnimationTree::_add_validation_error(
 	const String& p_path, const String& p_error, int p_input_index) const
 {
-	AnimationNode::InvalidInstance& invalid_instance = process_state.invalid_instances[p_path];
+	AnimationNode::InvalidInstance& invalid_instance = const_cast<AHashMap<String, AnimationNode::InvalidInstance>&>(std::get<5>(process_state))[p_path];
 
 	if (p_input_index == -1) {
 		if (invalid_instance.first.find(p_error) == -1) {
@@ -12835,7 +12831,7 @@ AnimationNode::NodeTimeInfo AnimationNodeBlendNode::_process(ProcessState& p_pro
 {
 	if (node_type == NODE_OUTPUT) {
 		AnimationMixer::PlaybackInfo pi = p_playback_info;
-		pi.weight = 1.0;
+		std::get<7>(pi) = 1.0;
 		return blend_input(p_process_state, p_instance, 0, pi, FILTER_IGNORE, true, p_test_only);
 	}
 	return AnimationNode::NodeTimeInfo();
@@ -13203,7 +13199,7 @@ AnimationNode::NodeTimeInfo AnimationNodeBlendTree::_process(ProcessState& p_pro
 		NodeTimeInfo());
 
 	AnimationMixer::PlaybackInfo pi = p_playback_info;
-	pi.weight = 1.0;
+	std::get<7>(pi) = 1.0;
 
 	AnimationNodeInstance& output_instance =
 		p_instance.get_child_instance_by_path(SceneString(output));
@@ -13707,7 +13703,7 @@ void AnimationNodeStateMachinePlayback::_set_current(AnimationNode::ProcessState
 		return;
 	}
 
-	AnimationTree* tree = p_process_state.tree;
+	AnimationTree* tree = std::get<0>(p_process_state);
 	Ref<AnimationNodeStateMachine> anodesm = p_state_machine->find_node_by_path(current);
 	if (anodesm.is_null()) {
 		group_start_transition = Ref<AnimationNodeStateMachineTransition>();
@@ -13885,7 +13881,7 @@ void AnimationNodeStateMachinePlayback::_clear_fading(AnimationNode::ProcessStat
 	AnimationNodeStateMachine* p_state_machine, const String& p_state)
 {
 	if (!p_state.is_empty() && !_is_grouped_state_machine(p_state_machine->get_node(p_state))) {
-		_signal_state_change(p_process_state.tree, p_state, false);
+		_signal_state_change(std::get<0>(p_process_state), p_state, false);
 	}
 	fading_from = String();
 	fadeing_from_nti = AnimationNode::NodeTimeInfo();
@@ -13953,12 +13949,12 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 	AnimationNodeStateMachine* p_state_machine, const AnimationMixer::PlaybackInfo p_playback_info,
 	bool p_test_only)
 {
-	AnimationTree* tree = p_process_state.tree;
+	AnimationTree* tree = std::get<0>(p_process_state);
 
-	double p_time = p_playback_info.time;
-	double p_delta = p_playback_info.delta;
-	bool p_seek = p_playback_info.seeked;
-	bool p_is_external_seeking = p_playback_info.is_external_seeking;
+	double p_time = std::get<0>(p_playback_info);
+	double p_delta = std::get<1>(p_playback_info);
+	bool p_seek = std::get<4>(p_playback_info);
+	bool p_is_external_seeking = std::get<5>(p_playback_info);
 
 	// Check seek to 0 (means reset) by parent AnimationNode.
 	if (Math::is_zero_approx(p_time) && p_seek && !p_is_external_seeking) {
@@ -14063,10 +14059,10 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 		fadeing_from_nti = AnimationNode::NodeTimeInfo();
 		fading_pos = 0;
 		// Init current length.
-		pi.time = 0;
-		pi.seeked = true;
-		pi.is_external_seeking = false;
-		pi.weight = 0;
+		std::get<0>(pi) = 0;
+		std::get<4>(pi) = true;
+		std::get<5>(pi) = false;
+		std::get<7>(pi) = 0;
 		AnimationNodeInstance* other_instance =
 			p_instance.get_child_instance_by_path_or_null(current);
 		current_nti = p_state_machine->blend_node(p_process_state, p_instance, other_instance, pi,
@@ -14120,11 +14116,11 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 
 	// Main process.
 	pi = p_playback_info;
-	pi.weight = fade_blend;
+	std::get<7>(pi) = fade_blend;
 	if (reset_request) {
 		reset_request = false;
-		pi.time = 0;
-		pi.seeked = true;
+		std::get<0>(pi) = 0;
+		std::get<4>(pi) = true;
 	}
 	AnimationNodeInstance* other_instance = p_instance.get_child_instance_by_path_or_null(current);
 	current_nti = p_state_machine->blend_node(p_process_state, p_instance, other_instance, pi,
@@ -14144,11 +14140,11 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 		}
 
 		pi = p_playback_info;
-		pi.weight = fade_blend_inv;
+		std::get<7>(pi) = fade_blend_inv;
 		if (_reset_request_for_fading_from) {
 			_reset_request_for_fading_from = false;
-			pi.time = 0;
-			pi.seeked = true;
+			std::get<0>(pi) = 0;
+			std::get<4>(pi) = true;
 		}
 		AnimationNodeInstance* fading_from_instance =
 			p_instance.get_child_instance_by_path_or_null(fading_from);
@@ -14200,12 +14196,12 @@ bool AnimationNodeStateMachinePlayback::_transition_to_next_recursive(
 		return false;
 	}
 	AnimationMixer::PlaybackInfo pi;
-	pi.delta = p_delta;
+	std::get<1>(pi) = p_delta;
 	if (reset_request) {
-		pi.time = 0;
-		pi.seeked = true;
-		pi.is_external_seeking = false;
-		pi.weight = 0;
+		std::get<0>(pi) = 0;
+		std::get<4>(pi) = true;
+		std::get<5>(pi) = false;
+		std::get<7>(pi) = 0;
 		AnimationNodeInstance* other_instance =
 			p_instance.get_child_instance_by_path_or_null(current);
 		p_state_machine->blend_node(p_process_state, p_instance, other_instance, pi,
@@ -14223,10 +14219,10 @@ bool AnimationNodeStateMachinePlayback::_transition_to_next_recursive(
 	reset_request = false;
 	fadeing_from_nti = current_nti;
 	AnimationNodeInstance* other_instance = p_instance.get_child_instance_by_path_or_null(current);
-	pi.time = 0;
-	pi.is_external_seeking = false;
-	pi.weight = 0;
-	pi.seeked = false;
+	std::get<0>(pi) = 0;
+	std::get<5>(pi) = false;
+	std::get<7>(pi) = 0;
+	std::get<4>(pi) = false;
 	current_nti = p_state_machine->blend_node(
 		p_process_state, p_instance, other_instance, pi, AnimationNode::FILTER_IGNORE, true, true);
 	return false;
@@ -14852,12 +14848,12 @@ void AnimationMixer::_blend_calc_total_weight()
 {
 	for (const AnimationInstance& ai : animation_instances) {
 		const Ref<Animation>& a = ai.first;
-		real_t weight = ai.second.weight;
+		real_t weight = std::get<7>(ai.second);
 		if (Math::is_zero_approx(weight)) {
 			continue;
 		}
-		Span<real_t> track_weights = ai.second.track_weights != nullptr
-										 ? *ai.second.track_weights
+		Span<real_t> track_weights = std::get<8>(ai.second) != nullptr
+										 ? *std::get<8>(ai.second)
 										 : Span<real_t>();
 
 		LocalVector<TrackCache*>* t_cache = animation_track_num_to_track_cache.getptr(a);
@@ -15203,28 +15199,28 @@ void AnimationPlayer::_process_playback_data(double p_delta, float p_blend,
 
 	PlaybackInfo pi;
 	if (p_started) {
-		pi.time = prev_pos;
-		pi.delta = 0;
-		pi.start = start;
-		pi.end = end;
-		pi.seeked = true;
+		std::get<0>(pi) = prev_pos;
+		std::get<1>(pi) = 0;
+		std::get<2>(pi) = start;
+		std::get<3>(pi) = end;
+		std::get<4>(pi) = true;
 	}
 	else {
-		pi.time = next_pos;
-		pi.delta = delta;
-		pi.start = start;
-		pi.end = end;
-		pi.seeked = p_seeked;
+		std::get<0>(pi) = next_pos;
+		std::get<1>(pi) = delta;
+		std::get<2>(pi) = start;
+		std::get<3>(pi) = end;
+		std::get<4>(pi) = p_seeked;
 	}
-	if (Math::is_zero_approx(pi.delta) && backwards) {
-		pi.delta = -0.0; // Sign is needed to handle converted Continuous track from Discrete track
+	if (Math::is_zero_approx(std::get<1>(pi)) && backwards) {
+		std::get<1>(pi) = -0.0; // Sign is needed to handle converted Continuous track from Discrete track
 						 // correctly.
 	}
 	// Immediately after playback, discrete keys should be retrieved with EXACT mode since behind
 	// keys must be ignored at that time.
-	pi.is_external_seeking = !p_internal_seeked && !p_started;
-	pi.looped_flag = looped_flag;
-	pi.weight = p_blend;
+	std::get<5>(pi) = !p_internal_seeked && !p_started;
+	std::get<6>(pi) = looped_flag;
+	std::get<7>(pi) = p_blend;
 	make_animation_instance(pb_animation_name, pi);
 }
 
@@ -20012,7 +20008,6 @@ void GraphEdit::_zoom_callback(float p_zoom_factor, Vector2 p_origin, const Inpu
 void GraphEdit::set_panning_scheme(PanningScheme p_scheme)
 {
 	panning_scheme = p_scheme;
-	panner->set_control_scheme((ViewPanner::ControlScheme)p_scheme);
 }
 
 GraphEdit::PanningScheme GraphEdit::get_panning_scheme() const { return panning_scheme; }
@@ -20030,7 +20025,6 @@ void GraphEdit::set_zoom_step(float p_zoom_step)
 	}
 
 	zoom_step = p_zoom_step;
-	panner->set_scroll_zoom_factor(zoom_step);
 }
 
 float GraphEdit::get_zoom_step() const { return zoom_step; }
@@ -20166,8 +20160,6 @@ bool GraphEdit::is_connection_lines_antialiased() const { return lines_antialias
 
 Control* GraphEdit::get_menu_hbox() { return menu_hbox; }
 
-Ref<ViewPanner> GraphEdit::get_panner() { return panner; }
-
 void GraphEdit::set_warped_panning(bool p_warped)
 {
 	warped_panning = p_warped;
@@ -20175,7 +20167,7 @@ void GraphEdit::set_warped_panning(bool p_warped)
 	update_warped_panning();
 }
 
-void GraphEdit::update_warped_panning() { panner->setup_warped_panning(this, warped_panning); }
+void GraphEdit::update_warped_panning() {}
 
 void GraphEdit::arrange_nodes() {}
 
@@ -20245,65 +20237,6 @@ Error GraphEdit::_connect_node_bind_compat_97449(
 void GraphEdit::_bind_compatibility_methods() {}
 
 #endif // DISABLE_DEPRECATED
-
-// --- view_panner.cpp ---
-
-void ViewPanner::release_pan_key()
-{
-	pan_key_pressed = false;
-	if (drag_type == DragType::DRAG_TYPE_PAN) {
-		drag_type = DragType::DRAG_TYPE_NONE;
-	}
-}
-
-void ViewPanner::set_control_scheme(ControlScheme p_scheme) { control_scheme = p_scheme; }
-
-void ViewPanner::set_enable_rmb(bool p_enable) { enable_rmb = p_enable; }
-
-void ViewPanner::set_pan_shortcut(Ref<Shortcut> p_shortcut)
-{
-	pan_view_shortcut = p_shortcut;
-	pan_key_pressed = false;
-}
-
-void ViewPanner::set_simple_panning_enabled(bool p_enabled) { simple_panning_enabled = p_enabled; }
-
-void ViewPanner::set_scroll_speed(int p_scroll_speed)
-{
-	ERR_FAIL_COND(p_scroll_speed <= 0);
-	scroll_speed = p_scroll_speed;
-}
-
-void ViewPanner::set_scroll_zoom_factor(float p_scroll_zoom_factor)
-{
-	ERR_FAIL_COND(p_scroll_zoom_factor <= 1.0);
-	scroll_zoom_factor = p_scroll_zoom_factor;
-}
-
-void ViewPanner::set_pan_axis(PanAxis p_pan_axis) { pan_axis = p_pan_axis; }
-
-void ViewPanner::set_zoom_style(ZoomStyle p_zoom_style) { zoom_style = p_zoom_style; }
-
-void ViewPanner::setup(ControlScheme p_scheme, Ref<Shortcut> p_shortcut, bool p_simple_panning)
-{
-	set_control_scheme(p_scheme);
-	set_pan_shortcut(p_shortcut);
-	set_simple_panning_enabled(p_simple_panning);
-}
-
-void ViewPanner::setup_warped_panning(Node* p_owner, bool p_allowed)
-{
-	warped_panning_owner = p_allowed ? p_owner : nullptr;
-}
-
-bool ViewPanner::is_panning() const
-{
-	return (drag_type == DragType::DRAG_TYPE_PAN) || pan_key_pressed;
-}
-
-void ViewPanner::set_force_drag(bool p_force) { force_drag = p_force; }
-
-bool ViewPanner::gui_input(const InputEvent&, Rect2) { return false; }
 
 // --- graph_node.cpp ---
 
@@ -20512,8 +20445,8 @@ void GraphNode::draw_port(int p_slot_index, Point2i p_pos, bool p_left, const Co
 	if (mode != MODE_NODE) {
 		return;
 	}
-	Slot slot = slot_table[p_slot_index];
-	Ref<Texture2D> port_icon = p_left ? slot.custom_port_icon_left : slot.custom_port_icon_right;
+	Slot slot = slot_table.has(p_slot_index) ? slot_table[p_slot_index] : make_slot();
+	Ref<Texture2D> port_icon = p_left ? std::get<3>(slot) : std::get<7>(slot);
 
 	if (port_icon.is_null()) {
 		port_icon = tc_port;
@@ -20540,16 +20473,16 @@ void GraphNode::set_slot(int p_slot_index, bool p_enable_left, int p_type_left,
 		return;
 	}
 
-	Slot s;
-	s.enable_left = p_enable_left;
-	s.type_left = p_type_left;
-	s.color_left = p_color_left;
-	s.custom_port_icon_left = p_custom_left;
-	s.enable_right = p_enable_right;
-	s.type_right = p_type_right;
-	s.color_right = p_color_right;
-	s.custom_port_icon_right = p_custom_right;
-	s.draw_stylebox = p_draw_stylebox;
+	Slot s = make_slot();
+	std::get<0>(s) = p_enable_left;
+	std::get<1>(s) = p_type_left;
+	std::get<2>(s) = p_color_left;
+	std::get<3>(s) = p_custom_left;
+	std::get<4>(s) = p_enable_right;
+	std::get<5>(s) = p_type_right;
+	std::get<6>(s) = p_color_right;
+	std::get<7>(s) = p_custom_right;
+	std::get<8>(s) = p_draw_stylebox;
 	slot_table[p_slot_index] = s;
 	port_pos_dirty = true;
 	queue_redraw();
@@ -20574,14 +20507,15 @@ bool GraphNode::is_slot_enabled_left(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return false;
 	}
-	return slot_table[p_slot_index].enable_left;
+	return std::get<0>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_enabled_left(int p_slot_index, bool p_enable)
 {
 	ERR_FAIL_COND_MSG(
 		p_slot_index < 0, vformat("Cannot set enable_left for the slot (%d).", p_slot_index));
-	slot_table[p_slot_index].enable_left = p_enable;
+	if (!slot_table.has(p_slot_index)) { slot_table[p_slot_index] = make_slot(); }
+	std::get<0>(slot_table[p_slot_index]) = p_enable;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -20589,7 +20523,7 @@ void GraphNode::set_slot_enabled_left(int p_slot_index, bool p_enable)
 void GraphNode::set_slot_type_left(int p_slot_index, int p_type)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	slot_table[p_slot_index].type_left = p_type;
+	std::get<1>(slot_table[p_slot_index]) = p_type;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -20599,13 +20533,13 @@ int GraphNode::get_slot_type_left(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return 0;
 	}
-	return slot_table[p_slot_index].type_left;
+	return std::get<1>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_color_left(int p_slot_index, const Color& p_color)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	slot_table[p_slot_index].color_left = p_color;
+	std::get<2>(slot_table[p_slot_index]) = p_color;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -20615,13 +20549,13 @@ Color GraphNode::get_slot_color_left(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return Color(1, 1, 1, 1);
 	}
-	return slot_table[p_slot_index].color_left;
+	return std::get<2>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_custom_icon_left(int p_slot_index, const Ref<Texture2D>& p_custom_icon)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	slot_table[p_slot_index].custom_port_icon_left = p_custom_icon;
+	std::get<3>(slot_table[p_slot_index]) = p_custom_icon;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -20631,7 +20565,7 @@ Ref<Texture2D> GraphNode::get_slot_custom_icon_left(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return Ref<Texture2D>();
 	}
-	return slot_table[p_slot_index].custom_port_icon_left;
+	return std::get<3>(slot_table[p_slot_index]);
 }
 
 bool GraphNode::is_slot_enabled_right(int p_slot_index) const
@@ -20639,14 +20573,15 @@ bool GraphNode::is_slot_enabled_right(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return false;
 	}
-	return slot_table[p_slot_index].enable_right;
+	return std::get<4>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_enabled_right(int p_slot_index, bool p_enable)
 {
 	ERR_FAIL_COND_MSG(
 		p_slot_index < 0, vformat("Cannot set enable_right for the slot (%d).", p_slot_index));
-	slot_table[p_slot_index].enable_right = p_enable;
+	if (!slot_table.has(p_slot_index)) { slot_table[p_slot_index] = make_slot(); }
+	std::get<4>(slot_table[p_slot_index]) = p_enable;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -20654,7 +20589,7 @@ void GraphNode::set_slot_enabled_right(int p_slot_index, bool p_enable)
 void GraphNode::set_slot_type_right(int p_slot_index, int p_type)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	slot_table[p_slot_index].type_right = p_type;
+	std::get<5>(slot_table[p_slot_index]) = p_type;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -20664,13 +20599,13 @@ int GraphNode::get_slot_type_right(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return 0;
 	}
-	return slot_table[p_slot_index].type_right;
+	return std::get<5>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_color_right(int p_slot_index, const Color& p_color)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	slot_table[p_slot_index].color_right = p_color;
+	std::get<6>(slot_table[p_slot_index]) = p_color;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -20680,13 +20615,13 @@ Color GraphNode::get_slot_color_right(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return Color(1, 1, 1, 1);
 	}
-	return slot_table[p_slot_index].color_right;
+	return std::get<6>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_custom_icon_right(int p_slot_index, const Ref<Texture2D>& p_custom_icon)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	slot_table[p_slot_index].custom_port_icon_right = p_custom_icon;
+	std::get<7>(slot_table[p_slot_index]) = p_custom_icon;
 	port_pos_dirty = true;
 	queue_redraw();
 }
@@ -20696,7 +20631,7 @@ Ref<Texture2D> GraphNode::get_slot_custom_icon_right(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return Ref<Texture2D>();
 	}
-	return slot_table[p_slot_index].custom_port_icon_right;
+	return std::get<7>(slot_table[p_slot_index]);
 }
 
 bool GraphNode::is_slot_draw_stylebox(int p_slot_index) const
@@ -20704,13 +20639,13 @@ bool GraphNode::is_slot_draw_stylebox(int p_slot_index) const
 	if (!slot_table.has(p_slot_index)) {
 		return false;
 	}
-	return slot_table[p_slot_index].draw_stylebox;
+	return std::get<8>(slot_table[p_slot_index]);
 }
 
 void GraphNode::set_slot_draw_stylebox(int p_slot_index, bool p_enable)
 {
 	ERR_FAIL_COND(!slot_table.has(p_slot_index));
-	slot_table[p_slot_index].draw_stylebox = p_enable;
+	std::get<8>(slot_table[p_slot_index]) = p_enable;
 	queue_redraw();
 }
 
@@ -22755,7 +22690,7 @@ int Tree::_get_title_button_height() const
 	int h = 0;
 	if (show_column_titles) {
 		for (int i = 0; i < columns.size(); i++) {
-			h = MAX(h, columns[i].text_buf->get_size().y +
+			h = MAX(h, std::get<9>(columns[i])->get_size().y +
 						   tc_title_button->get_minimum_size().height);
 		}
 	}
@@ -23110,21 +23045,21 @@ bool Tree::is_column_expanding(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), false);
 
-	return columns[p_column].expand;
+	return std::get<3>(columns[p_column]);
 }
 
 int Tree::get_column_expand_ratio(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), 1);
 
-	return columns[p_column].expand_ratio;
+	return std::get<2>(columns[p_column]);
 }
 
 bool Tree::is_column_clipping_content(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), false);
 
-	return columns[p_column].clip_content;
+	return std::get<4>(columns[p_column]);
 }
 
 TreeItem* Tree::get_selected() const { return selected_item; }
@@ -23190,23 +23125,23 @@ int Tree::get_column_minimum_width(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), -1);
 
-	if (columns[p_column].cached_minimum_width_dirty) {
+	if (std::get<13>(columns[p_column])) {
 		// Use the custom minimum width.
-		int min_width = columns[p_column].custom_min_width;
+		int min_width = std::get<1>(columns[p_column]);
 
 		// Check if the visible title of the column is wider.
 		if (show_column_titles) {
 			const float padding = tc_title_button->get_margin(SIDE_LEFT) +
 								  tc_title_button->get_margin(SIDE_RIGHT);
 			min_width = MAX(tc_font
-									->get_string_size(columns[p_column].xl_title,
+									->get_string_size(std::get<7>(columns[p_column]),
 										HORIZONTAL_ALIGNMENT_LEFT, -1, tc_font_size)
 									.width +
 								padding,
 				min_width);
 		}
 
-		if (root && !columns[p_column].clip_content) {
+		if (root && !std::get<4>(columns[p_column])) {
 			int depth = 1;
 
 			TreeItem* last = nullptr;
@@ -23241,11 +23176,11 @@ int Tree::get_column_minimum_width(int p_column) const
 			}
 		}
 
-		columns.get(p_column).cached_minimum_width = min_width;
-		columns.get(p_column).cached_minimum_width_dirty = false;
+		std::get<12>(const_cast<Vector<ColumnInfo>&>(columns).write[p_column]) = min_width;
+		std::get<13>(const_cast<Vector<ColumnInfo>&>(columns).write[p_column]) = false;
 	}
 
-	return columns[p_column].cached_minimum_width;
+	return std::get<12>(columns[p_column]);
 }
 
 int Tree::get_column_width(int p_column) const
@@ -23254,19 +23189,19 @@ int Tree::get_column_width(int p_column) const
 
 	int column_width = get_column_minimum_width(p_column);
 
-	if (columns[p_column].expand) {
+	if (std::get<3>(columns[p_column])) {
 		int expand_area = _get_content_rect().size.width;
 		int expanding_total = 0;
 
 		for (int i = 0; i < columns.size(); i++) {
 			expand_area -= get_column_minimum_width(i);
-			if (columns[i].expand) {
-				expanding_total += columns[i].expand_ratio;
+			if (std::get<3>(columns[i])) {
+				expanding_total += std::get<2>(columns[i]);
 			}
 		}
 
 		if (expand_area >= expanding_total && expanding_total > 0) {
-			column_width += expand_area * columns[p_column].expand_ratio / expanding_total;
+			column_width += expand_area * std::get<2>(columns[p_column]) / expanding_total;
 		}
 	}
 
@@ -23524,37 +23459,37 @@ bool Tree::are_column_titles_visible() const { return show_column_titles; }
 String Tree::get_column_title(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), "");
-	return columns[p_column].title;
+	return std::get<6>(columns[p_column]);
 }
 
 void Tree::set_column_title_tooltip_text(int p_column, const String& p_tooltip)
 {
 	ERR_FAIL_INDEX(p_column, columns.size());
-	columns.write[p_column].title_tooltip = p_tooltip;
+	std::get<5>(columns.write[p_column]) = p_tooltip;
 }
 
 String Tree::get_column_title_tooltip_text(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), "");
-	return columns[p_column].title_tooltip;
+	return std::get<5>(columns[p_column]);
 }
 
 HorizontalAlignment Tree::get_column_title_alignment(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), HorizontalAlignment::HORIZONTAL_ALIGNMENT_CENTER);
-	return columns[p_column].title_alignment;
+	return std::get<8>(columns[p_column]);
 }
 
 Control::TextDirection Tree::get_column_title_direction(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), TEXT_DIRECTION_INHERITED);
-	return columns[p_column].text_direction;
+	return std::get<11>(columns[p_column]);
 }
 
 String Tree::get_column_title_language(int p_column) const
 {
 	ERR_FAIL_INDEX_V(p_column, columns.size(), "");
-	return columns[p_column].language;
+	return std::get<10>(columns[p_column]);
 }
 
 Point2 Tree::get_scroll() const
@@ -27454,9 +27389,7 @@ VirtualJoystick::VisibilityMode VirtualJoystick::get_visibility_mode() const { r
 #include "core/version_generated.gen.h"
 #include "servers/display/display_server.h"
 
-RichTextLabel::FXData::FXData(ItemType p_type) { (void)p_type; }
 
-RichTextLabel::FXData::~FXData() = default;
 
 void RichTextLabel::Item::_clear_children()
 { // Only ever called on main or a paragraph (Line).
@@ -27485,7 +27418,7 @@ RichTextLabel::Item::Item(ItemType p_type) : type(p_type)
 	case ITEM_RAINBOW:
 	case ITEM_PULSE:
 	case ITEM_CUSTOMFX: {
-		fx = memnew(FXData(p_type));
+		fx = memnew(FXData(make_fx_data()));
 	} break;
 	case ITEM_FONT_SIZE: {
 		font_size = 16;
@@ -28118,13 +28051,13 @@ void RichTextLabel::_update_fx(RichTextLabel::Item* p_frame, double p_delta_time
 		}
 
 		FXData& ifx = *it->fx;
-		ifx.elapsed_time += p_delta_time;
+		std::get<0>(ifx) += p_delta_time;
 
 		if (it->type == ITEM_SHAKE) {
-			bool cycle = (ifx.elapsed_time > (1.0f / ifx.rate));
+			bool cycle = (std::get<0>(ifx) > (1.0f / std::get<3>(ifx)));
 			if (cycle) {
-				ifx.elapsed_time -= (1.0f / ifx.rate);
-				ifx.reroll_random();
+				std::get<0>(ifx) -= (1.0f / std::get<3>(ifx));
+				_fx_reroll_random(ifx);
 			}
 		}
 
@@ -31277,7 +31210,7 @@ void TextEdit::begin_complex_operation()
 	_push_current_op();
 	if (complex_operation_count == 0) {
 		next_operation_is_complex = true;
-		current_op.start_carets = carets;
+		std::get<0>(current_op) = carets;
 	}
 	complex_operation_count++;
 }
@@ -31296,19 +31229,19 @@ void TextEdit::end_complex_operation()
 		return;
 	}
 
-	undo_stack.back()->get().end_carets = carets;
-	if (undo_stack.back()->get().chain_forward) {
-		undo_stack.back()->get().chain_forward = false;
+	std::get<1>(undo_stack.back()->get()) = carets;
+	if (std::get<10>(undo_stack.back()->get())) {
+		std::get<10>(undo_stack.back()->get()) = false;
 		return;
 	}
 
-	undo_stack.back()->get().chain_backward = true;
+	std::get<11>(undo_stack.back()->get()) = true;
 }
 
 bool TextEdit::has_undo() const
 {
 	if (undo_stack_pos == nullptr) {
-		int pending = current_op.type == TextOperation::TYPE_NONE ? 0 : 1;
+		int pending = std::get<2>(current_op) == TEXT_OP_NONE ? 0 : 1;
 		return undo_stack.size() + pending > 0;
 	}
 	return undo_stack_pos != undo_stack.front();
@@ -31349,8 +31282,8 @@ void TextEdit::undo()
 	TextOperation op = undo_stack_pos->get();
 	_do_text_op(op, true);
 
-	current_op.version = op.prev_version;
-	if (undo_stack_pos->get().chain_backward) {
+	std::get<9>(current_op) = std::get<8>(op);
+	if (std::get<11>(undo_stack_pos->get())) {
 		// This was part of a complex operation, undo until the chain forward at the start of the
 		// complex operation.
 		while (true) {
@@ -31358,26 +31291,26 @@ void TextEdit::undo()
 			undo_stack_pos = undo_stack_pos->prev();
 			op = undo_stack_pos->get();
 			_do_text_op(op, true);
-			current_op.version = op.prev_version;
-			if (undo_stack_pos->get().chain_forward) {
+			std::get<9>(current_op) = std::get<8>(op);
+			if (std::get<10>(undo_stack_pos->get())) {
 				break;
 			}
 		}
 	}
 
 	_update_scrollbars();
-	bool dirty_carets = get_caret_count() != undo_stack_pos->get().start_carets.size();
+	bool dirty_carets = get_caret_count() != std::get<0>(undo_stack_pos->get()).size();
 	if (!dirty_carets) {
 		for (int i = 0; i < get_caret_count(); i++) {
-			if (carets[i].line != undo_stack_pos->get().start_carets[i].line ||
-				carets[i].column != undo_stack_pos->get().start_carets[i].column) {
+			if (carets[i].line != std::get<0>(undo_stack_pos->get())[i].line ||
+				carets[i].column != std::get<0>(undo_stack_pos->get())[i].column) {
 				dirty_carets = true;
 				break;
 			}
 		}
 	}
 
-	carets = undo_stack_pos->get().start_carets;
+	carets = std::get<0>(undo_stack_pos->get());
 
 	_unhide_carets();
 
@@ -31408,8 +31341,8 @@ void TextEdit::redo()
 
 	TextOperation op = undo_stack_pos->get();
 	_do_text_op(op, false);
-	current_op.version = op.version;
-	if (undo_stack_pos->get().chain_forward) {
+	std::get<9>(current_op) = std::get<9>(op);
+	if (std::get<10>(undo_stack_pos->get())) {
 		// This was part of a complex operation, redo until the chain backward at the end of the
 		// complex operation.
 		while (true) {
@@ -31417,26 +31350,26 @@ void TextEdit::redo()
 			undo_stack_pos = undo_stack_pos->next();
 			op = undo_stack_pos->get();
 			_do_text_op(op, false);
-			current_op.version = op.version;
-			if (undo_stack_pos->get().chain_backward) {
+			std::get<9>(current_op) = std::get<9>(op);
+			if (std::get<11>(undo_stack_pos->get())) {
 				break;
 			}
 		}
 	}
 
 	_update_scrollbars();
-	bool dirty_carets = get_caret_count() != undo_stack_pos->get().end_carets.size();
+	bool dirty_carets = get_caret_count() != std::get<1>(undo_stack_pos->get()).size();
 	if (!dirty_carets) {
 		for (int i = 0; i < get_caret_count(); i++) {
-			if (carets[i].line != undo_stack_pos->get().end_carets[i].line ||
-				carets[i].column != undo_stack_pos->get().end_carets[i].column) {
+			if (carets[i].line != std::get<1>(undo_stack_pos->get())[i].line ||
+				carets[i].column != std::get<1>(undo_stack_pos->get())[i].column) {
 				dirty_carets = true;
 				break;
 			}
 		}
 	}
 
-	carets = undo_stack_pos->get().end_carets;
+	carets = std::get<1>(undo_stack_pos->get());
 	undo_stack_pos = undo_stack_pos->next();
 
 	_unhide_carets();
@@ -31452,20 +31385,20 @@ void TextEdit::redo()
 void TextEdit::clear_undo_history()
 {
 	saved_version = 0;
-	current_op.type = TextOperation::TYPE_NONE;
+	std::get<2>(current_op) = TEXT_OP_NONE;
 	undo_stack_pos = nullptr;
 	undo_stack.clear();
 }
 
 bool TextEdit::is_insert_text_operation() const
 {
-	return (current_op.type == TextOperation::TYPE_INSERT ||
+	return (std::get<2>(current_op) == TEXT_OP_INSERT ||
 			current_action == EditAction::ACTION_TYPING);
 }
 
 void TextEdit::tag_saved_version() { saved_version = get_version(); }
 
-uint32_t TextEdit::get_version() const { return current_op.version; }
+uint32_t TextEdit::get_version() const { return std::get<9>(current_op); }
 
 uint32_t TextEdit::get_saved_version() const { return saved_version; }
 
@@ -33556,19 +33489,19 @@ void TextEdit::_push_current_op()
 		start_action(EditAction::ACTION_NONE);
 		return;
 	}
-	if (current_op.type == TextOperation::TYPE_NONE) {
+	if (std::get<2>(current_op) == TEXT_OP_NONE) {
 		return; // Nothing to do.
 	}
 
 	if (next_operation_is_complex) {
-		current_op.chain_forward = true;
+		std::get<10>(current_op) = true;
 		next_operation_is_complex = false;
 	}
 
 	undo_stack.push_back(current_op);
-	current_op.type = TextOperation::TYPE_NONE;
-	current_op.text = "";
-	current_op.chain_forward = false;
+	std::get<2>(current_op) = TEXT_OP_NONE;
+	std::get<7>(current_op) = "";
+	std::get<10>(current_op) = false;
 
 	if (undo_stack.size() > undo_stack_max_size) {
 		undo_stack.pop_front();
@@ -33577,9 +33510,9 @@ void TextEdit::_push_current_op()
 
 void TextEdit::_do_text_op(const TextOperation& p_op, bool p_reverse)
 {
-	ERR_FAIL_COND(p_op.type == TextOperation::TYPE_NONE);
+	ERR_FAIL_COND(std::get<2>(p_op) == TEXT_OP_NONE);
 
-	bool insert = p_op.type == TextOperation::TYPE_INSERT;
+	bool insert = std::get<2>(p_op) == TEXT_OP_INSERT;
 	if (p_reverse) {
 		insert = !insert;
 	}
@@ -33587,12 +33520,12 @@ void TextEdit::_do_text_op(const TextOperation& p_op, bool p_reverse)
 	if (insert) {
 		int check_line;
 		int check_column;
-		_base_insert_text(p_op.from_line, p_op.from_column, p_op.text, check_line, check_column);
-		ERR_FAIL_COND(check_line != p_op.to_line);	   // BUG.
-		ERR_FAIL_COND(check_column != p_op.to_column); // BUG.
+		_base_insert_text(std::get<3>(p_op), std::get<4>(p_op), std::get<7>(p_op), check_line, check_column);
+		ERR_FAIL_COND(check_line != std::get<5>(p_op));	   // BUG.
+		ERR_FAIL_COND(check_column != std::get<6>(p_op)); // BUG.
 	}
 	else {
-		_base_remove_text(p_op.from_line, p_op.from_column, p_op.to_line, p_op.to_column);
+		_base_remove_text(std::get<3>(p_op), std::get<4>(p_op), std::get<5>(p_op), std::get<6>(p_op));
 	}
 }
 
@@ -37698,25 +37631,7 @@ private:
 	bool emitting = false;
 	bool active = false;
 
-	struct Particle
-	{
-		Transform2D transform;
-		Color color;
-		real_t custom[4] = {};
-		real_t rotation = 0.0;
-		Vector2 velocity;
-		bool active = false;
-		real_t angle_rand = 0.0;
-		real_t scale_rand = 0.0;
-		real_t hue_rot_rand = 0.0;
-		real_t anim_offset_rand = 0.0;
-		Color start_color_rand;
-		double time = 0.0;
-		double lifetime = 0.0;
-		Color base_color;
-
-		uint32_t seed = 0;
-	};
+	using Particle = std::tuple<Transform2D, Color, std::array<real_t, 4>, real_t, Vector2, bool, real_t, real_t, real_t, real_t, Color, double, double, Color, uint32_t>;
 
 	double time = 0.0;
 	double frame_remainder = 0.0;
@@ -38153,7 +38068,7 @@ void CPUParticles2D::set_amount(int p_amount)
 		Particle* w = particles.ptrw();
 
 		for (int i = 0; i < p_amount; i++) {
-			w[i].active = false;
+			std::get<5>(w[i]) = false;
 		}
 	}
 
@@ -38250,7 +38165,7 @@ void CPUParticles2D::restart(bool p_keep_seed)
 		Particle* w = particles.ptrw();
 
 		for (int i = 0; i < pc; i++) {
-			w[i].active = false;
+			std::get<5>(w[i]) = false;
 		}
 	}
 	if (!p_keep_seed && !use_fixed_seed) {
@@ -38569,7 +38484,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 	for (int i = 0; i < pcount; i++) {
 		Particle& p = parray[i];
 
-		if (!emitting && !p.active) {
+		if (!emitting && !std::get<5>(p)) {
 			continue;
 		}
 
@@ -38623,7 +38538,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 			}
 		}
 
-		if (p.time * (1.0 - explosiveness_ratio) > p.lifetime) {
+		if (std::get<11>(p) * (1.0 - explosiveness_ratio) > std::get<12>(p)) {
 			restart = true;
 		}
 
@@ -38631,10 +38546,10 @@ void CPUParticles2D::_particles_process(double p_delta)
 
 		if (restart) {
 			if (!emitting) {
-				p.active = false;
+				std::get<5>(p) = false;
 				continue;
 			}
-			p.active = true;
+			std::get<5>(p) = true;
 
 			/*real_t tex_linear_velocity = 0;
 			if (curve_parameters[PARAM_INITIAL_LINEAR_VELOCITY].is_valid()) {
@@ -38651,41 +38566,41 @@ void CPUParticles2D::_particles_process(double p_delta)
 				tex_anim_offset = curve_parameters[PARAM_ANGLE]->sample(tv);
 			}
 
-			p.seed = seed + uint32_t(i) + i + cycle;
-			rng->set_seed(p.seed);
+			std::get<14>(p) = seed + uint32_t(i) + i + cycle;
+			rng->set_seed(std::get<14>(p));
 
-			p.angle_rand = rng->randf();
-			p.scale_rand = rng->randf();
-			p.hue_rot_rand = rng->randf();
-			p.anim_offset_rand = rng->randf();
+			std::get<6>(p) = rng->randf();
+			std::get<7>(p) = rng->randf();
+			std::get<8>(p) = rng->randf();
+			std::get<9>(p) = rng->randf();
 
 			if (color_initial_ramp.is_valid()) {
-				p.start_color_rand = color_initial_ramp->get_color_at_offset(rng->randf());
+				std::get<10>(p) = color_initial_ramp->get_color_at_offset(rng->randf());
 			}
 			else {
-				p.start_color_rand = Color(1, 1, 1, 1);
+				std::get<10>(p) = Color(1, 1, 1, 1);
 			}
 
 			real_t angle1_rad =
 				direction.angle() + Math::deg_to_rad((rng->randf() * 2.0 - 1.0) * spread);
 			Vector2 rot = Vector2(Math::cos(angle1_rad), Math::sin(angle1_rad));
-			p.velocity = rot * Math::lerp(parameters_min[PARAM_INITIAL_LINEAR_VELOCITY],
+			std::get<4>(p) = rot * Math::lerp(parameters_min[PARAM_INITIAL_LINEAR_VELOCITY],
 								   parameters_max[PARAM_INITIAL_LINEAR_VELOCITY], rng->randf());
 
 			real_t base_angle = tex_angle * Math::lerp(parameters_min[PARAM_ANGLE],
-												parameters_max[PARAM_ANGLE], p.angle_rand);
-			p.rotation = Math::deg_to_rad(base_angle);
+												parameters_max[PARAM_ANGLE], std::get<6>(p));
+			std::get<3>(p) = Math::deg_to_rad(base_angle);
 
-			p.custom[0] = 0.0; // unused
-			p.custom[1] = 0.0; // phase [0..1]
-			p.custom[2] =
+			std::get<2>(p)[0] = 0.0; // unused
+			std::get<2>(p)[1] = 0.0; // phase [0..1]
+			std::get<2>(p)[2] =
 				tex_anim_offset * Math::lerp(parameters_min[PARAM_ANIM_OFFSET],
-									  parameters_max[PARAM_ANIM_OFFSET], p.anim_offset_rand);
-			p.custom[3] = (1.0 - rng->randf() * lifetime_randomness);
-			p.transform = Transform2D();
-			p.time = 0;
-			p.lifetime = lifetime * p.custom[3];
-			p.base_color = Color(1, 1, 1, 1);
+									  parameters_max[PARAM_ANIM_OFFSET], std::get<9>(p));
+			std::get<2>(p)[3] = (1.0 - rng->randf() * lifetime_randomness);
+			std::get<0>(p) = Transform2D();
+			std::get<11>(p) = 0;
+			std::get<12>(p) = lifetime * std::get<2>(p)[3];
+			std::get<13>(p) = Color(1, 1, 1, 1);
 
 			switch (emission_shape) {
 			case EMISSION_SHAPE_POINT: {
@@ -38694,15 +38609,15 @@ void CPUParticles2D::_particles_process(double p_delta)
 			case EMISSION_SHAPE_SPHERE: {
 				real_t t = Math::TAU * rng->randf();
 				real_t radius = emission_sphere_radius * rng->randf();
-				p.transform[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
+				std::get<0>(p)[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
 			} break;
 			case EMISSION_SHAPE_SPHERE_SURFACE: {
 				real_t s = rng->randf(), t = Math::TAU * rng->randf();
 				real_t radius = emission_sphere_radius * Math::sqrt(1.0 - s * s);
-				p.transform[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
+				std::get<0>(p)[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
 			} break;
 			case EMISSION_SHAPE_RECTANGLE: {
-				p.transform[2] = Vector2(rng->randf() * 2.0 - 1.0, rng->randf() * 2.0 - 1.0) *
+				std::get<0>(p)[2] = Vector2(rng->randf() * 2.0 - 1.0, rng->randf() * 2.0 - 1.0) *
 								 emission_rect_extents;
 			} break;
 			case EMISSION_SHAPE_POINTS:
@@ -38714,7 +38629,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 
 				int random_idx = Math::rand() % pc;
 
-				p.transform[2] = emission_points.get(random_idx);
+				std::get<0>(p)[2] = emission_points.get(random_idx);
 
 				if (emission_shape == EMISSION_SHAPE_DIRECTED_POINTS &&
 					emission_normals.size() == pc) {
@@ -38722,11 +38637,11 @@ void CPUParticles2D::_particles_process(double p_delta)
 					Transform2D m2;
 					m2.columns[0] = normal;
 					m2.columns[1] = normal.orthogonal();
-					p.velocity = m2.basis_xform(p.velocity);
+					std::get<4>(p) = m2.basis_xform(std::get<4>(p));
 				}
 
 				if (emission_colors.size() == pc) {
-					p.base_color = emission_colors.get(random_idx);
+					std::get<13>(p) = emission_colors.get(random_idx);
 				}
 			} break;
 			case EMISSION_SHAPE_RING: {
@@ -38734,7 +38649,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 				real_t outer_sq = emission_ring_radius * emission_ring_radius;
 				real_t inner_sq = emission_ring_inner_radius * emission_ring_inner_radius;
 				real_t radius = Math::sqrt(Math::randf() * (outer_sq - inner_sq) + inner_sq);
-				p.transform[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
+				std::get<0>(p)[2] = Vector2(Math::cos(t), Math::sin(t)) * radius;
 			} break;
 			case EMISSION_SHAPE_MAX: { // Max value for validity check.
 				break;
@@ -38742,23 +38657,23 @@ void CPUParticles2D::_particles_process(double p_delta)
 			}
 
 			if (!local_coords) {
-				p.velocity = velocity_xform.xform(p.velocity);
-				p.transform = emission_xform * p.transform;
+				std::get<4>(p) = velocity_xform.xform(std::get<4>(p));
+				std::get<0>(p) = emission_xform * std::get<0>(p);
 			}
 
 		}
-		else if (!p.active) {
+		else if (!std::get<5>(p)) {
 			continue;
 		}
-		else if (p.time >= p.lifetime) {
-			p.active = false;
+		else if (std::get<11>(p) >= std::get<12>(p)) {
+			std::get<5>(p) = false;
 			tv = 1.0;
 		}
 		else {
-			uint32_t _seed = p.seed;
-			p.time += local_delta;
-			p.custom[1] = p.time / lifetime;
-			tv = p.time / p.lifetime;
+			uint32_t _seed = std::get<14>(p);
+			std::get<11>(p) += local_delta;
+			std::get<2>(p)[1] = std::get<11>(p) / lifetime;
+			tv = std::get<11>(p) / std::get<12>(p);
 
 			real_t tex_linear_velocity = 1.0;
 			if (curve_parameters[PARAM_INITIAL_LINEAR_VELOCITY].is_valid()) {
@@ -38810,11 +38725,11 @@ void CPUParticles2D::_particles_process(double p_delta)
 			}
 
 			Vector2 force = gravity;
-			Vector2 pos = p.transform[2];
+			Vector2 pos = std::get<0>(p)[2];
 
 			// apply linear acceleration
-			force += p.velocity.length() > 0.0f
-						 ? p.velocity.normalized() * tex_linear_accel *
+			force += std::get<4>(p).length() > 0.0f
+						 ? std::get<4>(p).normalized() * tex_linear_accel *
 							   Math::lerp(parameters_min[PARAM_LINEAR_ACCEL],
 								   parameters_max[PARAM_LINEAR_ACCEL], rand_from_seed(_seed))
 						 : Vector2();
@@ -38836,7 +38751,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 													  rand_from_seed(_seed)))
 					: Vector2();
 			// apply attractor forces
-			p.velocity += force * local_delta;
+			std::get<4>(p) += force * local_delta;
 			// orbit velocity
 			real_t orbit_amount = tex_orbit_velocity *
 								  Math::lerp(parameters_min[PARAM_ORBIT_VELOCITY],
@@ -38846,35 +38761,35 @@ void CPUParticles2D::_particles_process(double p_delta)
 				// Not sure why the ParticleProcessMaterial code uses a clockwise rotation matrix,
 				// but we use -ang here to reproduce its behavior.
 				Transform2D rot = Transform2D(-ang, Vector2());
-				p.transform[2] -= diff;
-				p.transform[2] += rot.basis_xform(diff);
+				std::get<0>(p)[2] -= diff;
+				std::get<0>(p)[2] += rot.basis_xform(diff);
 			}
 			if (curve_parameters[PARAM_INITIAL_LINEAR_VELOCITY].is_valid()) {
-				p.velocity = p.velocity.normalized() * tex_linear_velocity;
+				std::get<4>(p) = std::get<4>(p).normalized() * tex_linear_velocity;
 			}
 
 			if (parameters_max[PARAM_DAMPING] + tex_damping > 0.0) {
-				real_t v = p.velocity.length();
+				real_t v = std::get<4>(p).length();
 				real_t damp =
 					tex_damping * Math::lerp(parameters_min[PARAM_DAMPING],
 									  parameters_max[PARAM_DAMPING], rand_from_seed(_seed));
 				v -= damp * local_delta;
 				if (v < 0.0) {
-					p.velocity = Vector2();
+					std::get<4>(p) = Vector2();
 				}
 				else {
-					p.velocity = p.velocity.normalized() * v;
+					std::get<4>(p) = std::get<4>(p).normalized() * v;
 				}
 			}
 			real_t base_angle = (tex_angle)*Math::lerp(
-				parameters_min[PARAM_ANGLE], parameters_max[PARAM_ANGLE], p.angle_rand);
-			base_angle += p.custom[1] * lifetime * tex_angular_velocity *
+				parameters_min[PARAM_ANGLE], parameters_max[PARAM_ANGLE], std::get<6>(p));
+			base_angle += std::get<2>(p)[1] * lifetime * tex_angular_velocity *
 						  Math::lerp(parameters_min[PARAM_ANGULAR_VELOCITY],
 							  parameters_max[PARAM_ANGULAR_VELOCITY], rand_from_seed(_seed));
-			p.rotation = Math::deg_to_rad(base_angle); // angle
-			p.custom[2] =
+			std::get<3>(p) = Math::deg_to_rad(base_angle); // angle
+			std::get<2>(p)[2] =
 				tex_anim_offset * Math::lerp(parameters_min[PARAM_ANIM_OFFSET],
-									  parameters_max[PARAM_ANIM_OFFSET], p.anim_offset_rand) +
+									  parameters_max[PARAM_ANIM_OFFSET], std::get<9>(p)) +
 				tv * tex_anim_speed *
 					Math::lerp(parameters_min[PARAM_ANIM_SPEED], parameters_max[PARAM_ANIM_SPEED],
 						rand_from_seed(_seed));
@@ -38912,7 +38827,7 @@ void CPUParticles2D::_particles_process(double p_delta)
 
 		real_t hue_rot_angle = (tex_hue_variation)*Math::TAU *
 							   Math::lerp(parameters_min[PARAM_HUE_VARIATION],
-								   parameters_max[PARAM_HUE_VARIATION], p.hue_rot_rand);
+								   parameters_max[PARAM_HUE_VARIATION], std::get<8>(p));
 		real_t hue_rot_c = Math::cos(hue_rot_angle);
 		real_t hue_rot_s = Math::sin(hue_rot_angle);
 
@@ -38928,45 +38843,45 @@ void CPUParticles2D::_particles_process(double p_delta)
 		}
 
 		if (color_ramp.is_valid()) {
-			p.color = color_ramp->get_color_at_offset(tv) * color;
+			std::get<1>(p) = color_ramp->get_color_at_offset(tv) * color;
 		}
 		else {
-			p.color = color;
+			std::get<1>(p) = color;
 		}
 
-		Vector3 color_rgb = hue_rot_mat.xform_inv(Vector3(p.color.r, p.color.g, p.color.b));
-		p.color.r = color_rgb.x;
-		p.color.g = color_rgb.y;
-		p.color.b = color_rgb.z;
+		Vector3 color_rgb = hue_rot_mat.xform_inv(Vector3(std::get<1>(p).r, std::get<1>(p).g, std::get<1>(p).b));
+		std::get<1>(p).r = color_rgb.x;
+		std::get<1>(p).g = color_rgb.y;
+		std::get<1>(p).b = color_rgb.z;
 
-		p.color *= p.base_color * p.start_color_rand;
+		std::get<1>(p) *= std::get<13>(p) * std::get<10>(p);
 
 		if (particle_flags[PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY]) {
-			if (p.velocity.length() > 0.0f) {
-				p.transform.columns[1] = p.velocity;
+			if (std::get<4>(p).length() > 0.0f) {
+				std::get<0>(p).columns[1] = std::get<4>(p);
 			}
 
-			p.transform.columns[1] = p.transform.columns[1].normalized();
-			p.transform.columns[0] = p.transform.columns[1].orthogonal();
+			std::get<0>(p).columns[1] = std::get<0>(p).columns[1].normalized();
+			std::get<0>(p).columns[0] = std::get<0>(p).columns[1].orthogonal();
 		}
 		else {
-			p.transform.columns[0] = Vector2(Math::cos(p.rotation), -Math::sin(p.rotation));
-			p.transform.columns[1] = Vector2(Math::sin(p.rotation), Math::cos(p.rotation));
+			std::get<0>(p).columns[0] = Vector2(Math::cos(std::get<3>(p)), -Math::sin(std::get<3>(p)));
+			std::get<0>(p).columns[1] = Vector2(Math::sin(std::get<3>(p)), Math::cos(std::get<3>(p)));
 		}
 
 		// scale by scale
 		Vector2 base_scale = tex_scale * Math::lerp(parameters_min[PARAM_SCALE],
-											 parameters_max[PARAM_SCALE], p.scale_rand);
+											 parameters_max[PARAM_SCALE], std::get<7>(p));
 		if (base_scale.x < 0.00001) {
 			base_scale.x = 0.00001;
 		}
 		if (base_scale.y < 0.00001) {
 			base_scale.y = 0.00001;
 		}
-		p.transform.columns[0] *= base_scale.x;
-		p.transform.columns[1] *= base_scale.y;
+		std::get<0>(p).columns[0] *= base_scale.x;
+		std::get<0>(p).columns[1] *= base_scale.y;
 
-		p.transform[2] += p.velocity * local_delta;
+		std::get<0>(p)[2] += std::get<4>(p) * local_delta;
 
 		should_be_active = true;
 	}
@@ -38996,7 +38911,7 @@ void CPUParticles2D::_update_particle_data_buffer()
 			order[i] = i;
 		}
 		if (draw_order == DRAW_ORDER_LIFETIME) {
-			auto life_cmp = [r](int p_a, int p_b) { return r[p_a].time > r[p_b].time; };
+			auto life_cmp = [r](int p_a, int p_b) { return std::get<11>(r[p_a]) > std::get<11>(r[p_b]); };
 			SortArray<int, decltype(life_cmp)> sorter{ life_cmp };
 			sorter.sort(order, pc);
 		}
@@ -39005,13 +38920,13 @@ void CPUParticles2D::_update_particle_data_buffer()
 	for (int i = 0; i < pc; i++) {
 		int idx = order ? order[i] : i;
 
-		Transform2D t = r[idx].transform;
+		Transform2D t = std::get<0>(r[idx]);
 
 		if (!local_coords) {
 			t = inv_emission_transform * t;
 		}
 
-		if (r[idx].active) {
+		if (std::get<5>(r[idx])) {
 			ptr[0] = t.columns[0][0];
 			ptr[1] = t.columns[1][0];
 			ptr[2] = 0;
@@ -39026,17 +38941,17 @@ void CPUParticles2D::_update_particle_data_buffer()
 			memset(ptr, 0, sizeof(float) * 8);
 		}
 
-		Color c = r[idx].color;
+		Color c = std::get<1>(r[idx]);
 
 		ptr[8] = c.r;
 		ptr[9] = c.g;
 		ptr[10] = c.b;
 		ptr[11] = c.a;
 
-		ptr[12] = r[idx].custom[0];
-		ptr[13] = r[idx].custom[1];
-		ptr[14] = r[idx].custom[2];
-		ptr[15] = r[idx].custom[3];
+		ptr[12] = std::get<2>(r[idx])[0];
+		ptr[13] = std::get<2>(r[idx])[1];
+		ptr[14] = std::get<2>(r[idx])[2];
+		ptr[15] = std::get<2>(r[idx])[3];
 
 		ptr += 16;
 	}
@@ -44727,31 +44642,31 @@ bool PhysicsBody2D::move_and_collide(const PS2DT::MotionParameters &p_parameters
 	bool colliding = PhysicsServer2D::body_test_motion(get_rid(), p_parameters, &r_result);
 
 	if (p_cancel_sliding) {
-		real_t motion_length = p_parameters.motion.length();
+		real_t motion_length = std::get<0>(p_parameters).length();
 		real_t precision = 0.001f;
 		if (colliding) {
-			precision += motion_length * (r_result.collision_unsafe_fraction - r_result.collision_safe_fraction);
-			if (r_result.collision_depth > p_parameters.margin + precision) {
+			precision += motion_length * (std::get<7>(r_result) - std::get<6>(r_result));
+			if (std::get<5>(r_result) > std::get<1>(p_parameters) + precision) {
 				p_cancel_sliding = false;
 			}
 		}
 		if (p_cancel_sliding) {
 			Vector2 motion_normal;
 			if (motion_length > CMP_EPSILON) {
-				motion_normal = p_parameters.motion / motion_length;
+				motion_normal = std::get<0>(p_parameters) / motion_length;
 			}
-			real_t projected_length = r_result.travel.dot(motion_normal);
-			Vector2 recovery = r_result.travel - motion_normal * projected_length;
-			if (recovery.length() < p_parameters.margin + precision) {
-				r_result.travel = motion_normal * projected_length;
-				r_result.remainder = p_parameters.motion - r_result.travel;
+			real_t projected_length = std::get<0>(r_result).dot(motion_normal);
+			Vector2 recovery = std::get<0>(r_result) - motion_normal * projected_length;
+			if (recovery.length() < std::get<1>(p_parameters) + precision) {
+				std::get<0>(r_result) = motion_normal * projected_length;
+				std::get<1>(r_result) = std::get<0>(p_parameters) - std::get<0>(r_result);
 			}
 		}
 	}
 
 	if (!p_test_only) {
 		Transform2D gt = get_global_transform();
-		gt.columns[2] += r_result.travel;
+		gt.columns[2] += std::get<0>(r_result);
 		set_global_transform(gt);
 	}
 	return colliding;
@@ -44762,10 +44677,10 @@ bool PhysicsBody2D::test_move(const Transform2D &p_from, const Vector2 &p_motion
 	ERR_FAIL_COND_V(!is_inside_tree(), false);
 	PS2DT::MotionResult temp_result;
 	PS2DT::MotionResult *r = r_result ? r_result : &temp_result;
-	PS2DT::MotionParameters parameters;
-	parameters.motion = p_motion;
-	parameters.margin = p_margin;
-	parameters.recovery_as_collision = p_recovery_as_collision;
+	PS2DT::MotionParameters parameters = PS2DT::make_motion_params();
+	std::get<0>(parameters) = p_motion;
+	std::get<1>(parameters) = p_margin;
+	std::get<4>(parameters) = p_recovery_as_collision;
 	return PhysicsServer2D::body_test_motion(get_rid(), parameters, r);
 }
 
@@ -44986,30 +44901,30 @@ bool PhysicsBody2D::move_and_slide() {
 
 	Vector2 motion = cm_velocity * delta;
 	for (int slide = 0; slide < cm_max_slides && !motion.is_zero_approx(); slide++) {
-		PS2DT::MotionParameters params;
-		params.motion = motion;
-		params.margin = cm_margin;
+		PS2DT::MotionParameters params = PS2DT::make_motion_params();
+		std::get<0>(params) = motion;
+		std::get<1>(params) = cm_margin;
 		PS2DT::MotionResult res;
 		if (!move_and_collide(params, res, false, false)) {
 			cm_last_motion = motion;
 			break;
 		}
 		cm_motion_results.push_back(res);
-		cm_last_motion = res.travel;
+		cm_last_motion = std::get<0>(res);
 		if (cm_motion_mode == MOTION_MODE_GROUNDED && !cm_up_direction.is_zero_approx()) {
-			real_t angle = Math::acos(CLAMP(res.collision_normal.dot(cm_up_direction), -1.0f, 1.0f));
+			real_t angle = Math::acos(CLAMP(std::get<3>(res).dot(cm_up_direction), -1.0f, 1.0f));
 			if (angle <= cm_floor_max_angle + 0.01f) {
 				cm_on_floor = true;
-				cm_floor_normal = res.collision_normal;
-			} else if (Math::acos(CLAMP(res.collision_normal.dot(-cm_up_direction), -1.0f, 1.0f)) <= cm_floor_max_angle + 0.01f) {
+				cm_floor_normal = std::get<3>(res);
+			} else if (Math::acos(CLAMP(std::get<3>(res).dot(-cm_up_direction), -1.0f, 1.0f)) <= cm_floor_max_angle + 0.01f) {
 				cm_on_ceiling = true;
 			} else {
 				cm_on_wall = true;
-				cm_wall_normal = res.collision_normal;
+				cm_wall_normal = std::get<3>(res);
 			}
 		}
-		motion = res.remainder.slide(res.collision_normal);
-		cm_velocity = cm_velocity.slide(res.collision_normal);
+		motion = std::get<1>(res).slide(std::get<3>(res));
+		cm_velocity = cm_velocity.slide(std::get<3>(res));
 	}
 	cm_real_velocity = (get_global_transform().columns[2] - cm_previous_position) / delta;
 	return !cm_motion_results.is_empty();
@@ -45020,18 +44935,18 @@ void PhysicsBody2D::apply_floor_snap() {
 		return;
 	}
 	real_t len = MAX(cm_floor_snap_length, cm_margin);
-	PS2DT::MotionParameters params;
-	params.motion = -cm_up_direction * len;
-	params.margin = cm_margin;
-	params.recovery_as_collision = true;
+	PS2DT::MotionParameters params = PS2DT::make_motion_params();
+	std::get<0>(params) = -cm_up_direction * len;
+	std::get<1>(params) = cm_margin;
+	std::get<4>(params) = true;
 	PS2DT::MotionResult res;
 	if (move_and_collide(params, res, true, false)) {
-		real_t angle = Math::acos(CLAMP(res.collision_normal.dot(cm_up_direction), -1.0f, 1.0f));
+		real_t angle = Math::acos(CLAMP(std::get<3>(res).dot(cm_up_direction), -1.0f, 1.0f));
 		if (angle <= cm_floor_max_angle + 0.01f) {
 			cm_on_floor = true;
-			cm_floor_normal = res.collision_normal;
+			cm_floor_normal = std::get<3>(res);
 			Transform2D gt = get_global_transform();
-			gt.columns[2] += cm_up_direction * cm_up_direction.dot(res.travel);
+			gt.columns[2] += cm_up_direction * cm_up_direction.dot(std::get<0>(res));
 			set_global_transform(gt);
 		}
 	}
@@ -45422,8 +45337,7 @@ void CollisionState2D::clear_inline_shapes() {
 
 uint32_t CollisionState2D::create_shape_owner(Node *p_owner) {
 	uint32_t id = next_owner_id++;
-	ShapeData sd;
-	sd.owner_node = p_owner;
+	ShapeData sd = make_shape_data(p_owner);
 	shapes[id] = sd;
 	return id;
 }
@@ -45451,37 +45365,37 @@ PackedInt32Array CollisionState2D::get_shape_owners_array() const {
 void CollisionState2D::shape_owner_set_transform(uint32_t p_owner, const Transform2D &p_transform) {
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ShapeData &sd = shapes[p_owner];
-	sd.xform = p_transform;
-	for (int i = 0; i < sd.shapes.size(); i++) {
+	std::get<0>(sd) = p_transform;
+	for (int i = 0; i < std::get<2>(sd).size(); i++) {
 		if (area) {
-			PhysicsServer2D::area_set_shape_transform(rid, sd.shapes[i].second, sd.xform);
+			PhysicsServer2D::area_set_shape_transform(rid, std::get<2>(sd)[i].second, std::get<0>(sd));
 		} else {
-			PhysicsServer2D::body_set_shape_transform(rid, sd.shapes[i].second, sd.xform);
+			PhysicsServer2D::body_set_shape_transform(rid, std::get<2>(sd)[i].second, std::get<0>(sd));
 		}
 	}
 }
 
 Transform2D CollisionState2D::shape_owner_get_transform(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), Transform2D());
-	return shapes[p_owner].xform;
+	return std::get<0>(shapes[p_owner]);
 }
 
 void CollisionState2D::shape_owner_set_disabled(uint32_t p_owner, bool p_disabled) {
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ShapeData &sd = shapes[p_owner];
-	sd.disabled = p_disabled;
-	for (int i = 0; i < sd.shapes.size(); i++) {
+	std::get<3>(sd) = p_disabled;
+	for (int i = 0; i < std::get<2>(sd).size(); i++) {
 		if (area) {
-			PhysicsServer2D::area_set_shape_disabled(rid, sd.shapes[i].second, p_disabled);
+			PhysicsServer2D::area_set_shape_disabled(rid, std::get<2>(sd)[i].second, p_disabled);
 		} else {
-			PhysicsServer2D::body_set_shape_disabled(rid, sd.shapes[i].second, p_disabled);
+			PhysicsServer2D::body_set_shape_disabled(rid, std::get<2>(sd)[i].second, p_disabled);
 		}
 	}
 }
 
 bool CollisionState2D::is_shape_owner_disabled(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), false);
-	return shapes[p_owner].disabled;
+	return std::get<3>(shapes[p_owner]);
 }
 
 void CollisionState2D::shape_owner_set_one_way_collision(uint32_t p_owner, bool p_enable) {
@@ -45490,15 +45404,15 @@ void CollisionState2D::shape_owner_set_one_way_collision(uint32_t p_owner, bool 
 	}
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ShapeData &sd = shapes[p_owner];
-	sd.one_way_collision = p_enable;
-	for (int i = 0; i < sd.shapes.size(); i++) {
-		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, sd.shapes[i].second, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
+	std::get<4>(sd) = p_enable;
+	for (int i = 0; i < std::get<2>(sd).size(); i++) {
+		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, std::get<2>(sd)[i].second, std::get<4>(sd), std::get<5>(sd), std::get<6>(sd));
 	}
 }
 
 bool CollisionState2D::is_shape_owner_one_way_collision_enabled(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), false);
-	return shapes[p_owner].one_way_collision;
+	return std::get<4>(shapes[p_owner]);
 }
 
 void CollisionState2D::shape_owner_set_one_way_collision_margin(uint32_t p_owner, real_t p_margin) {
@@ -45507,15 +45421,15 @@ void CollisionState2D::shape_owner_set_one_way_collision_margin(uint32_t p_owner
 	}
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ShapeData &sd = shapes[p_owner];
-	sd.one_way_collision_margin = p_margin;
-	for (int i = 0; i < sd.shapes.size(); i++) {
-		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, sd.shapes[i].second, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
+	std::get<5>(sd) = p_margin;
+	for (int i = 0; i < std::get<2>(sd).size(); i++) {
+		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, std::get<2>(sd)[i].second, std::get<4>(sd), std::get<5>(sd), std::get<6>(sd));
 	}
 }
 
 real_t CollisionState2D::get_shape_owner_one_way_collision_margin(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), 0);
-	return shapes[p_owner].one_way_collision_margin;
+	return std::get<5>(shapes[p_owner]);
 }
 
 void CollisionState2D::shape_owner_set_one_way_collision_direction(uint32_t p_owner, const Vector2 &p_direction) {
@@ -45524,68 +45438,68 @@ void CollisionState2D::shape_owner_set_one_way_collision_direction(uint32_t p_ow
 	}
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ShapeData &sd = shapes[p_owner];
-	sd.one_way_collision_direction = p_direction.normalized();
-	for (int i = 0; i < sd.shapes.size(); i++) {
-		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, sd.shapes[i].second, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
+	std::get<6>(sd) = p_direction.normalized();
+	for (int i = 0; i < std::get<2>(sd).size(); i++) {
+		PhysicsServer2D::body_set_shape_as_one_way_collision(rid, std::get<2>(sd)[i].second, std::get<4>(sd), std::get<5>(sd), std::get<6>(sd));
 	}
 }
 
 Vector2 CollisionState2D::get_shape_owner_one_way_collision_direction(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), Vector2());
-	return shapes[p_owner].one_way_collision_direction;
+	return std::get<6>(shapes[p_owner]);
 }
 
 void CollisionState2D::shape_owner_add_shape(uint32_t p_owner, Shape2D *rp_shape) {
 	ERR_FAIL_COND(!shapes.has(p_owner));
 	ERR_FAIL_NULL(rp_shape);
 	ShapeData &sd = shapes[p_owner];
-	ShapeData::Shape s(rp_shape, total_subshapes);
+	ShapeEntry s(rp_shape, total_subshapes);
 	if (area) {
-		PhysicsServer2D::area_add_shape(rid, rp_shape->get_rid(), sd.xform, sd.disabled);
+		PhysicsServer2D::area_add_shape(rid, rp_shape->get_rid(), std::get<0>(sd), std::get<3>(sd));
 	} else {
-		PhysicsServer2D::body_add_shape(rid, rp_shape->get_rid(), sd.xform, sd.disabled);
-		if (sd.one_way_collision) {
-			PhysicsServer2D::body_set_shape_as_one_way_collision(rid, s.second, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
+		PhysicsServer2D::body_add_shape(rid, rp_shape->get_rid(), std::get<0>(sd), std::get<3>(sd));
+		if (std::get<4>(sd)) {
+			PhysicsServer2D::body_set_shape_as_one_way_collision(rid, s.second, std::get<4>(sd), std::get<5>(sd), std::get<6>(sd));
 		}
 	}
-	sd.shapes.push_back(s);
+	std::get<2>(sd).push_back(s);
 	total_subshapes++;
 }
 
 int CollisionState2D::shape_owner_get_shape_count(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), 0);
-	return shapes[p_owner].shapes.size();
+	return std::get<2>(shapes[p_owner]).size();
 }
 
 Ref<Shape2D> CollisionState2D::shape_owner_get_shape(uint32_t p_owner, int p_shape) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), Ref<Shape2D>());
-	ERR_FAIL_INDEX_V(p_shape, shapes[p_owner].shapes.size(), Ref<Shape2D>());
-	return shapes[p_owner].shapes[p_shape].first;
+	ERR_FAIL_INDEX_V(p_shape, std::get<2>(shapes[p_owner]).size(), Ref<Shape2D>());
+	return std::get<2>(shapes[p_owner])[p_shape].first;
 }
 
 int CollisionState2D::shape_owner_get_shape_index(uint32_t p_owner, int p_shape) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), -1);
-	ERR_FAIL_INDEX_V(p_shape, shapes[p_owner].shapes.size(), -1);
-	return shapes[p_owner].shapes[p_shape].second;
+	ERR_FAIL_INDEX_V(p_shape, std::get<2>(shapes[p_owner]).size(), -1);
+	return std::get<2>(shapes[p_owner])[p_shape].second;
 }
 
 void CollisionState2D::shape_owner_remove_shape(uint32_t p_owner, int p_shape) {
 	ERR_FAIL_COND(!shapes.has(p_owner));
-	ERR_FAIL_INDEX(p_shape, shapes[p_owner].shapes.size());
+	ERR_FAIL_INDEX(p_shape, std::get<2>(shapes[p_owner]).size());
 
-	int index_to_remove = shapes[p_owner].shapes[p_shape].second;
+	int index_to_remove = std::get<2>(shapes[p_owner])[p_shape].second;
 	if (area) {
 		PhysicsServer2D::area_remove_shape(rid, index_to_remove);
 	} else {
 		PhysicsServer2D::body_remove_shape(rid, index_to_remove);
 	}
 
-	shapes[p_owner].shapes.remove_at(p_shape);
+	std::get<2>(shapes[p_owner]).remove_at(p_shape);
 
 	for (KeyValue<uint32_t, ShapeData> &E : shapes) {
-		for (int i = 0; i < E.value.shapes.size(); i++) {
-			if (E.value.shapes[i].second > index_to_remove) {
-				E.value.shapes.write[i].second -= 1;
+		for (int i = 0; i < std::get<2>(E.value).size(); i++) {
+			if (std::get<2>(E.value)[i].second > index_to_remove) {
+				std::get<2>(E.value).write[i].second -= 1;
 			}
 		}
 	}
@@ -45602,8 +45516,8 @@ void CollisionState2D::shape_owner_clear_shapes(uint32_t p_owner) {
 uint32_t CollisionState2D::shape_find_owner(int p_shape_index) const {
 	ERR_FAIL_INDEX_V(p_shape_index, total_subshapes, UINT32_MAX);
 	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
-		for (int i = 0; i < E.value.shapes.size(); i++) {
-			if (E.value.shapes[i].second == p_shape_index) {
+		for (int i = 0; i < std::get<2>(E.value).size(); i++) {
+			if (std::get<2>(E.value)[i].second == p_shape_index) {
 				return E.key;
 			}
 		}
@@ -46511,25 +46425,25 @@ bool ShapeCast2D::is_colliding() const { return collided; }
 RID ShapeCast2D::get_collider_rid(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), RID(), "No collider RID found.");
-	return result[p_idx].rid;
+	return std::get<2>(result[p_idx]);
 }
 
 int ShapeCast2D::get_collider_shape(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), -1, "No collider shape found.");
-	return result[p_idx].shape;
+	return std::get<3>(result[p_idx]);
 }
 
 Vector2 ShapeCast2D::get_collision_point(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), Vector2(), "No collision point found.");
-	return result[p_idx].point;
+	return std::get<0>(result[p_idx]);
 }
 
 Vector2 ShapeCast2D::get_collision_normal(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), Vector2(), "No collision normal found.");
-	return result[p_idx].normal;
+	return std::get<1>(result[p_idx]);
 }
 
 real_t ShapeCast2D::get_closest_collision_safe_fraction() const { return collision_safe_fraction; }
@@ -49954,9 +49868,7 @@ class PolygonPathFinder : public Resource {
 	using Point = Pair<Pair<Vector2, HashSet<int>>, Pair<Pair<float, float>, int>>;
 
 	union Edge {
-		struct {
-			int32_t points[2];
-		};
+		int32_t points[2];
 		uint64_t key = 0;
 
 		_FORCE_INLINE_ bool operator==(const Edge &p_edge) const {
@@ -53781,17 +53693,17 @@ void MenuBar::unbind_global_menu()
 	Vector<PopupMenu*> popups = _get_popups();
 	for (int i = menu_cache.size() - 1; i >= 0; i--) {
 		if (!popups[i]->is_system_menu()) {
-			if (menu_cache[i].submenu_rid.is_valid()) {
+			if (std::get<5>(menu_cache[i]).is_valid()) {
 				int item_idx =
-					NativeMenu::find_item_index_with_submenu(main_menu, menu_cache[i].submenu_rid);
+					NativeMenu::find_item_index_with_submenu(main_menu, std::get<5>(menu_cache[i]));
 				if (item_idx >= 0) {
 					NativeMenu::remove_item(main_menu, item_idx);
 				}
 			}
 			popups[i]->unbind_global_menu();
-			menu_cache.write[i].submenu_rid = RID();
+			std::get<5>(menu_cache.write[i]) = RID();
 		}
-		menu_cache.write[i].sysmenu_id = NativeMenu::INVALID_MENU_ID;
+		std::get<6>(menu_cache.write[i]) = NativeMenu::INVALID_MENU_ID;
 	}
 
 	global_menu_tag = String();
@@ -53807,10 +53719,10 @@ int MenuBar::_get_index_at_point(const Point2& p_point) const
 	}
 
 	for (int i = 0; i < menu_cache.size(); i++) {
-		if (menu_cache[i].hidden) {
+		if (std::get<3>(menu_cache[i])) {
 			continue;
 		}
-		Size2 size = menu_cache[i].text_buf->get_size() + style->get_minimum_size();
+		Size2 size = std::get<2>(menu_cache[i])->get_size() + style->get_minimum_size();
 		if (point.x > offset && point.x < offset + size.x) {
 			if (point.y > 0 && point.y < size.y) {
 				return i;
@@ -53829,14 +53741,14 @@ Rect2 MenuBar::_get_menu_item_rect(int p_index) const
 
 	int offset = 0;
 	for (int i = 0; i < p_index; i++) {
-		if (menu_cache[i].hidden) {
+		if (std::get<3>(menu_cache[i])) {
 			continue;
 		}
-		Size2 size = menu_cache[i].text_buf->get_size() + style->get_minimum_size();
+		Size2 size = std::get<2>(menu_cache[i])->get_size() + style->get_minimum_size();
 		offset += size.x + tc_h_separation;
 	}
 
-	Size2 size = menu_cache[p_index].text_buf->get_size() + style->get_minimum_size();
+	Size2 size = std::get<2>(menu_cache[p_index])->get_size() + style->get_minimum_size();
 	if (is_layout_rtl()) {
 		return Rect2(Point2(get_size().x - offset - size.x, 0), size);
 	}
@@ -53854,7 +53766,7 @@ void MenuBar::_draw_menu_item(int p_index)
 	bool pressed = (active_menu == p_index);
 	bool rtl = is_layout_rtl();
 
-	if (menu_cache[p_index].hidden) {
+	if (std::get<3>(menu_cache[p_index])) {
 		return;
 	}
 
@@ -53862,7 +53774,7 @@ void MenuBar::_draw_menu_item(int p_index)
 	Ref<StyleBox> style;
 	Rect2 item_rect = _get_menu_item_rect(p_index);
 
-	if (menu_cache[p_index].disabled) {
+	if (std::get<4>(menu_cache[p_index])) {
 		if (rtl && has_theme_stylebox(SNAME("disabled_mirrored"))) {
 			style = tc_disabled_mirrored;
 		}
@@ -53942,9 +53854,9 @@ void MenuBar::_draw_menu_item(int p_index)
 	Color font_outline_color = tc_font_outline_color;
 	int outline_size = tc_outline_size;
 	if (outline_size > 0 && font_outline_color.a > 0) {
-		menu_cache[p_index].text_buf->draw_outline(ci, text_ofs, outline_size, font_outline_color);
+		std::get<2>(menu_cache[p_index])->draw_outline(ci, text_ofs, outline_size, font_outline_color);
 	}
-	menu_cache[p_index].text_buf->draw(ci, text_ofs, color);
+	std::get<2>(menu_cache[p_index])->draw(ci, text_ofs, color);
 }
 
 int MenuBar::get_menu_idx_from_control(PopupMenu* p_child) const
@@ -54013,10 +53925,10 @@ Size2 MenuBar::get_minimum_size() const
 
 	Vector2 size;
 	for (int i = 0; i < menu_cache.size(); i++) {
-		if (menu_cache[i].hidden) {
+		if (std::get<3>(menu_cache[i])) {
 			continue;
 		}
-		Size2 sz = menu_cache[i].text_buf->get_size() + style->get_minimum_size();
+		Size2 sz = std::get<2>(menu_cache[i])->get_size() + style->get_minimum_size();
 		size.y = MAX(size.y, sz.y);
 		size.x += sz.x;
 	}
@@ -54031,23 +53943,23 @@ int MenuBar::get_menu_count() const { return menu_cache.size(); }
 String MenuBar::get_menu_title(int p_menu) const
 {
 	ERR_FAIL_INDEX_V(p_menu, menu_cache.size(), String());
-	return menu_cache[p_menu].name;
+	return std::get<0>(menu_cache[p_menu]);
 }
 
 String MenuBar::get_menu_tooltip(int p_menu) const
 {
 	ERR_FAIL_INDEX_V(p_menu, menu_cache.size(), String());
-	return menu_cache[p_menu].tooltip;
+	return std::get<1>(menu_cache[p_menu]);
 }
 
 void MenuBar::set_menu_disabled(int p_menu, bool p_disabled)
 {
 	ERR_FAIL_INDEX(p_menu, menu_cache.size());
-	menu_cache.write[p_menu].disabled = p_disabled;
-	if (!global_menu_tag.is_empty() && menu_cache[p_menu].submenu_rid.is_valid()) {
+	std::get<4>(menu_cache.write[p_menu]) = p_disabled;
+	if (!global_menu_tag.is_empty() && std::get<5>(menu_cache[p_menu]).is_valid()) {
 		RID main_menu = NativeMenu::get_system_menu(NativeMenu::MAIN_MENU_ID);
 		int item_idx =
-			NativeMenu::find_item_index_with_submenu(main_menu, menu_cache[p_menu].submenu_rid);
+			NativeMenu::find_item_index_with_submenu(main_menu, std::get<5>(menu_cache[p_menu]));
 		if (item_idx >= 0) {
 			NativeMenu::set_item_disabled(main_menu, item_idx, p_disabled);
 		}
@@ -54057,13 +53969,13 @@ void MenuBar::set_menu_disabled(int p_menu, bool p_disabled)
 bool MenuBar::is_menu_disabled(int p_menu) const
 {
 	ERR_FAIL_INDEX_V(p_menu, menu_cache.size(), false);
-	return menu_cache[p_menu].disabled;
+	return std::get<4>(menu_cache[p_menu]);
 }
 
 bool MenuBar::is_menu_hidden(int p_menu) const
 {
 	ERR_FAIL_INDEX_V(p_menu, menu_cache.size(), false);
-	return menu_cache[p_menu].hidden;
+	return std::get<3>(menu_cache[p_menu]);
 }
 
 PopupMenu* MenuBar::get_menu_popup(int p_idx) const
@@ -54081,7 +53993,7 @@ String MenuBar::get_tooltip(const Point2& p_pos) const
 {
 	int index = _get_index_at_point(p_pos);
 	if (index >= 0 && index < menu_cache.size()) {
-		return menu_cache[index].tooltip;
+		return std::get<1>(menu_cache[index]);
 	}
 	else {
 		return String();
@@ -62645,90 +62557,24 @@ public:
 	};
 
 
-	struct SpringBone3DJointSetting
+	using SpringBone3DJointSetting = std::tuple<String, int, RotationAxis, Vector3, float, float, float, float, Vector3>;
+	static inline SpringBone3DJointSetting make_joint_setting()
 	{
-		String bone_name;
-		int bone = -1;
-
-		RotationAxis rotation_axis = ROTATION_AXIS_ALL;
-		Vector3 rotation_axis_vector = Vector3(1, 0, 0);
-
-		Vector3 get_rotation_axis_vector() const
-		{
-			Vector3 ret;
-			switch (rotation_axis) {
-			case ROTATION_AXIS_X:
-				ret = Vector3(1, 0, 0);
-				break;
-			case ROTATION_AXIS_Y:
-				ret = Vector3(0, 1, 0);
-				break;
-			case ROTATION_AXIS_Z:
-				ret = Vector3(0, 0, 1);
-				break;
-			case ROTATION_AXIS_ALL:
-				ret = Vector3(0, 0, 0);
-				break;
-			case ROTATION_AXIS_CUSTOM:
-				ret = rotation_axis_vector;
-				break;
-			}
-			return ret;
+		return SpringBone3DJointSetting(String(), -1, ROTATION_AXIS_ALL, Vector3(1, 0, 0), 0.1f, 1.0f, 0.0f, 0.0f, Vector3(0, -1, 0));
+	}
+	static inline Vector3 _joint_get_rotation_axis_vector(const SpringBone3DJointSetting& p_j)
+	{
+		switch (std::get<2>(p_j)) {
+		case ROTATION_AXIS_X: return Vector3(1, 0, 0);
+		case ROTATION_AXIS_Y: return Vector3(0, 1, 0);
+		case ROTATION_AXIS_Z: return Vector3(0, 0, 1);
+		case ROTATION_AXIS_ALL: return Vector3(0, 0, 0);
+		case ROTATION_AXIS_CUSTOM: return std::get<3>(p_j);
 		}
+		return Vector3();
+	}
 
-		float radius = 0.1;
-		float stiffness = 1.0;
-		float drag = 0.0;
-		float gravity = 0.0;
-		Vector3 gravity_direction = Vector3(0, -1, 0);
-
-	};
-
-	struct SpringBone3DSetting
-	{
-		bool joints_dirty = false;
-
-		String root_bone_name;
-		int root_bone = -1;
-
-		String end_bone_name;
-		int end_bone = -1;
-
-		// To make virtual end joint.
-		bool extend_end_bone = false;
-		BoneDirection end_bone_direction = BONE_DIRECTION_FROM_PARENT;
-		float end_bone_length = 0.0;
-
-		CenterFrom center_from = CENTER_FROM_WORLD_ORIGIN;
-		NodePath center_node;
-		String center_bone_name;
-		int center_bone = -1;
-
-		// Cache into joints.
-		bool individual_config = false;
-		float radius = 0.02;
-		Ref<Curve> radius_damping_curve;
-		float stiffness = 1.0;
-		Ref<Curve> stiffness_damping_curve;
-		float drag = 0.4;
-		Ref<Curve> drag_damping_curve;
-		float gravity = 0.0;
-		Ref<Curve> gravity_damping_curve;
-		Vector3 gravity_direction = Vector3(0, -1, 0);
-		RotationAxis rotation_axis = ROTATION_AXIS_ALL;
-		Vector3 rotation_axis_vector = Vector3(1, 0, 0);
-		LocalVector<SpringBone3DJointSetting*> joints;
-
-		// Cache into collisions.
-		bool enable_all_child_collisions = true;
-		LocalVector<NodePath> collisions;
-		LocalVector<NodePath> exclude_collisions;
-
-		// To process.
-		bool simulation_dirty = false;
-		Transform3D cached_center;
-		Transform3D cached_inverted_center;
-	};
+	using SpringBone3DSetting = std::tuple<bool, String, int, String, int, bool, BoneDirection, float, CenterFrom, NodePath, String, int, bool, float, Ref<Curve>, float, Ref<Curve>, float, Ref<Curve>, float, Ref<Curve>, Vector3, RotationAxis, Vector3, LocalVector<SpringBone3DJointSetting*>, bool, LocalVector<NodePath>, LocalVector<NodePath>, bool, Transform3D, Transform3D>;
 
 protected:
 	LocalVector<SpringBone3DSetting*> settings;
@@ -63160,37 +63006,37 @@ void SpringBoneSimulator3D::_notification(int p_what)
 String SpringBoneSimulator3D::get_root_bone_name(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return settings[p_index]->root_bone_name;
+	return std::get<1>(*(settings[p_index]));
 }
 
 int SpringBoneSimulator3D::get_root_bone(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return settings[p_index]->root_bone;
+	return std::get<2>(*(settings[p_index]));
 }
 
 String SpringBoneSimulator3D::get_end_bone_name(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return settings[p_index]->end_bone_name;
+	return std::get<3>(*(settings[p_index]));
 }
 
 int SpringBoneSimulator3D::get_end_bone(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return settings[p_index]->end_bone;
+	return std::get<4>(*(settings[p_index]));
 }
 
 bool SpringBoneSimulator3D::is_end_bone_extended(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return settings[p_index]->extend_end_bone;
+	return std::get<5>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_end_bone_direction(int p_index, BoneDirection p_bone_direction)
 {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index]->end_bone_direction = p_bone_direction;
+	std::get<6>(*(settings[p_index])) = p_bone_direction;
 #ifdef TOOLS_ENABLED
 	_make_gizmo_dirty();
 #endif // TOOLS_ENABLED
@@ -63203,14 +63049,14 @@ void SpringBoneSimulator3D::set_end_bone_direction(int p_index, BoneDirection p_
 SkeletonModifier3D::BoneDirection SpringBoneSimulator3D::get_end_bone_direction(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), BONE_DIRECTION_FROM_PARENT);
-	return settings[p_index]->end_bone_direction;
+	return std::get<6>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_end_bone_length(int p_index, float p_length)
 {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	float old = settings[p_index]->end_bone_length;
-	settings[p_index]->end_bone_length = p_length;
+	float old = std::get<7>(*(settings[p_index]));
+	std::get<7>(*(settings[p_index])) = p_length;
 #ifdef TOOLS_ENABLED
 	_make_gizmo_dirty();
 #endif // TOOLS_ENABLED
@@ -63223,31 +63069,31 @@ void SpringBoneSimulator3D::set_end_bone_length(int p_index, float p_length)
 float SpringBoneSimulator3D::get_end_bone_length(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return settings[p_index]->end_bone_length;
+	return std::get<7>(*(settings[p_index]));
 }
 
 SpringBoneSimulator3D::CenterFrom SpringBoneSimulator3D::get_center_from(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), CENTER_FROM_WORLD_ORIGIN);
-	return settings[p_index]->center_from;
+	return std::get<8>(*(settings[p_index]));
 }
 
 NodePath SpringBoneSimulator3D::get_center_node(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	return settings[p_index]->center_node;
+	return std::get<9>(*(settings[p_index]));
 }
 
 String SpringBoneSimulator3D::get_center_bone_name(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return settings[p_index]->center_bone_name;
+	return std::get<10>(*(settings[p_index]));
 }
 
 int SpringBoneSimulator3D::get_center_bone(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return settings[p_index]->center_bone;
+	return std::get<11>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_radius(int p_index, float p_radius)
@@ -63256,20 +63102,20 @@ void SpringBoneSimulator3D::set_radius(int p_index, float p_radius)
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	settings[p_index]->radius = p_radius;
+	std::get<13>(*(settings[p_index])) = p_radius;
 	_make_joints_dirty(p_index);
 }
 
 float SpringBoneSimulator3D::get_radius(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return settings[p_index]->radius;
+	return std::get<13>(*(settings[p_index]));
 }
 
 Ref<Curve> SpringBoneSimulator3D::get_radius_damping_curve(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return settings[p_index]->radius_damping_curve;
+	return std::get<14>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_stiffness(int p_index, float p_stiffness)
@@ -63278,20 +63124,20 @@ void SpringBoneSimulator3D::set_stiffness(int p_index, float p_stiffness)
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	settings[p_index]->stiffness = p_stiffness;
+	std::get<15>(*(settings[p_index])) = p_stiffness;
 	_make_joints_dirty(p_index);
 }
 
 float SpringBoneSimulator3D::get_stiffness(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return settings[p_index]->stiffness;
+	return std::get<15>(*(settings[p_index]));
 }
 
 Ref<Curve> SpringBoneSimulator3D::get_stiffness_damping_curve(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return settings[p_index]->stiffness_damping_curve;
+	return std::get<16>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_drag(int p_index, float p_drag)
@@ -63300,20 +63146,20 @@ void SpringBoneSimulator3D::set_drag(int p_index, float p_drag)
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	settings[p_index]->drag = p_drag;
+	std::get<17>(*(settings[p_index])) = p_drag;
 	_make_joints_dirty(p_index);
 }
 
 float SpringBoneSimulator3D::get_drag(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return settings[p_index]->drag;
+	return std::get<17>(*(settings[p_index]));
 }
 
 Ref<Curve> SpringBoneSimulator3D::get_drag_damping_curve(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return settings[p_index]->drag_damping_curve;
+	return std::get<18>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_gravity(int p_index, float p_gravity)
@@ -63322,20 +63168,20 @@ void SpringBoneSimulator3D::set_gravity(int p_index, float p_gravity)
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	settings[p_index]->gravity = p_gravity;
+	std::get<19>(*(settings[p_index])) = p_gravity;
 	_make_joints_dirty(p_index);
 }
 
 float SpringBoneSimulator3D::get_gravity(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return settings[p_index]->gravity;
+	return std::get<19>(*(settings[p_index]));
 }
 
 Ref<Curve> SpringBoneSimulator3D::get_gravity_damping_curve(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return settings[p_index]->gravity_damping_curve;
+	return std::get<20>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_gravity_direction(int p_index, const Vector3& p_gravity_direction)
@@ -63345,29 +63191,29 @@ void SpringBoneSimulator3D::set_gravity_direction(int p_index, const Vector3& p_
 	if (is_config_individual(p_index)) {
 		return; // Joint config is individual mode.
 	}
-	settings[p_index]->gravity_direction = p_gravity_direction;
+	std::get<21>(*(settings[p_index])) = p_gravity_direction;
 	_make_joints_dirty(p_index);
 }
 
 Vector3 SpringBoneSimulator3D::get_gravity_direction(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3(0, -1, 0));
-	return settings[p_index]->gravity_direction;
+	return std::get<21>(*(settings[p_index]));
 }
 
 SkeletonModifier3D::RotationAxis SpringBoneSimulator3D::get_rotation_axis(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), ROTATION_AXIS_ALL);
-	return settings[p_index]->rotation_axis;
+	return std::get<22>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_rotation_axis_vector(int p_index, const Vector3& p_vector)
 {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	if (is_config_individual(p_index) || settings[p_index]->rotation_axis != ROTATION_AXIS_CUSTOM) {
+	if (is_config_individual(p_index) || std::get<22>(*(settings[p_index])) != ROTATION_AXIS_CUSTOM) {
 		return; // Joint config is individual mode.
 	}
-	settings[p_index]->rotation_axis_vector = p_vector;
+	std::get<23>(*(settings[p_index])) = p_vector;
 	_make_joints_dirty(p_index);
 }
 
@@ -63375,7 +63221,7 @@ Vector3 SpringBoneSimulator3D::get_rotation_axis_vector(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3());
 	Vector3 ret;
-	switch (settings[p_index]->rotation_axis) {
+	switch (std::get<22>(*(settings[p_index]))) {
 	case ROTATION_AXIS_X:
 		ret = Vector3(1, 0, 0);
 		break;
@@ -63389,7 +63235,7 @@ Vector3 SpringBoneSimulator3D::get_rotation_axis_vector(int p_index) const
 		ret = Vector3(0, 0, 0);
 		break;
 	case ROTATION_AXIS_CUSTOM:
-		ret = settings[p_index]->rotation_axis_vector;
+		ret = std::get<23>(*(settings[p_index]));
 		break;
 	}
 	return ret;
@@ -63404,23 +63250,23 @@ void SpringBoneSimulator3D::clear_settings() { set_setting_count(0); }
 bool SpringBoneSimulator3D::is_config_individual(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return settings[p_index]->individual_config;
+	return std::get<12>(*(settings[p_index]));
 }
 
 String SpringBoneSimulator3D::get_joint_bone_name(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), String());
-	return joints[p_joint]->bone_name;
+	return std::get<0>(*(joints[p_joint]));
 }
 
 int SpringBoneSimulator3D::get_joint_bone(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), -1);
-	return joints[p_joint]->bone;
+	return std::get<1>(*(joints[p_joint]));
 }
 
 void SpringBoneSimulator3D::set_joint_radius(int p_index, int p_joint, float p_radius)
@@ -63429,9 +63275,9 @@ void SpringBoneSimulator3D::set_joint_radius(int p_index, int p_joint, float p_r
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
-	joints[p_joint]->radius = p_radius;
+	std::get<4>(*(joints[p_joint])) = p_radius;
 #ifdef TOOLS_ENABLED
 	_make_gizmo_dirty();
 #endif // TOOLS_ENABLED
@@ -63440,9 +63286,9 @@ void SpringBoneSimulator3D::set_joint_radius(int p_index, int p_joint, float p_r
 float SpringBoneSimulator3D::get_joint_radius(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
-	return joints[p_joint]->radius;
+	return std::get<4>(*(joints[p_joint]));
 }
 
 void SpringBoneSimulator3D::set_joint_stiffness(int p_index, int p_joint, float p_stiffness)
@@ -63451,17 +63297,17 @@ void SpringBoneSimulator3D::set_joint_stiffness(int p_index, int p_joint, float 
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
-	joints[p_joint]->stiffness = p_stiffness;
+	std::get<5>(*(joints[p_joint])) = p_stiffness;
 }
 
 float SpringBoneSimulator3D::get_joint_stiffness(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
-	return joints[p_joint]->stiffness;
+	return std::get<5>(*(joints[p_joint]));
 }
 
 void SpringBoneSimulator3D::set_joint_drag(int p_index, int p_joint, float p_drag)
@@ -63470,17 +63316,17 @@ void SpringBoneSimulator3D::set_joint_drag(int p_index, int p_joint, float p_dra
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
-	joints[p_joint]->drag = p_drag;
+	std::get<6>(*(joints[p_joint])) = p_drag;
 }
 
 float SpringBoneSimulator3D::get_joint_drag(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
-	return joints[p_joint]->drag;
+	return std::get<6>(*(joints[p_joint]));
 }
 
 void SpringBoneSimulator3D::set_joint_gravity(int p_index, int p_joint, float p_gravity)
@@ -63489,17 +63335,17 @@ void SpringBoneSimulator3D::set_joint_gravity(int p_index, int p_joint, float p_
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
-	joints[p_joint]->gravity = p_gravity;
+	std::get<7>(*(joints[p_joint])) = p_gravity;
 }
 
 float SpringBoneSimulator3D::get_joint_gravity(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0);
-	return joints[p_joint]->gravity;
+	return std::get<7>(*(joints[p_joint]));
 }
 
 void SpringBoneSimulator3D::set_joint_gravity_direction(
@@ -63510,47 +63356,47 @@ void SpringBoneSimulator3D::set_joint_gravity_direction(
 	if (!is_config_individual(p_index)) {
 		return; // Joints are read-only.
 	}
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
-	joints[p_joint]->gravity_direction = p_gravity_direction;
+	std::get<8>(*(joints[p_joint])) = p_gravity_direction;
 }
 
 Vector3 SpringBoneSimulator3D::get_joint_gravity_direction(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3(0, -1, 0));
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), Vector3(0, -1, 0));
-	return joints[p_joint]->gravity_direction;
+	return std::get<8>(*(joints[p_joint]));
 }
 
 SkeletonModifier3D::RotationAxis SpringBoneSimulator3D::get_joint_rotation_axis(
 	int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), ROTATION_AXIS_ALL);
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), ROTATION_AXIS_ALL);
-	return joints[p_joint]->rotation_axis;
+	return std::get<2>(*(joints[p_joint]));
 }
 
 Vector3 SpringBoneSimulator3D::get_joint_rotation_axis_vector(int p_index, int p_joint) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3());
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), Vector3());
-	return joints[p_joint]->get_rotation_axis_vector();
+	return _joint_get_rotation_axis_vector(*joints[p_joint]);
 }
 
 int SpringBoneSimulator3D::get_joint_count(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<SpringBone3DJointSetting*>& joints = settings[p_index]->joints;
+	const LocalVector<SpringBone3DJointSetting*>& joints = std::get<24>(*(settings[p_index]));
 	return joints.size();
 }
 
 bool SpringBoneSimulator3D::are_all_child_collisions_enabled(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return settings[p_index]->enable_all_child_collisions;
+	return std::get<25>(*(settings[p_index]));
 }
 
 void SpringBoneSimulator3D::set_exclude_collision_path(
@@ -63560,7 +63406,7 @@ void SpringBoneSimulator3D::set_exclude_collision_path(
 	if (!are_all_child_collisions_enabled(p_index)) {
 		return; // Exclude collision list is disabled.
 	}
-	LocalVector<NodePath>& setting_exclude_collisions = settings[p_index]->exclude_collisions;
+	LocalVector<NodePath>& setting_exclude_collisions = std::get<27>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_collision, (int)setting_exclude_collisions.size());
 	setting_exclude_collisions[p_collision] = NodePath(); // Reset first.
 	if (is_inside_tree()) {
@@ -63582,7 +63428,7 @@ void SpringBoneSimulator3D::set_exclude_collision_path(
 NodePath SpringBoneSimulator3D::get_exclude_collision_path(int p_index, int p_collision) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	const LocalVector<NodePath>& setting_exclude_collisions = settings[p_index]->exclude_collisions;
+	const LocalVector<NodePath>& setting_exclude_collisions = std::get<27>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_collision, (int)setting_exclude_collisions.size(), NodePath());
 	return setting_exclude_collisions[p_collision];
 }
@@ -63590,7 +63436,7 @@ NodePath SpringBoneSimulator3D::get_exclude_collision_path(int p_index, int p_co
 int SpringBoneSimulator3D::get_exclude_collision_count(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<NodePath>& setting_exclude_collisions = settings[p_index]->exclude_collisions;
+	const LocalVector<NodePath>& setting_exclude_collisions = std::get<27>(*(settings[p_index]));
 	return setting_exclude_collisions.size();
 }
 
@@ -63610,7 +63456,7 @@ void SpringBoneSimulator3D::set_collision_path(
 	if (are_all_child_collisions_enabled(p_index)) {
 		return; // Collision list is disabled.
 	}
-	LocalVector<NodePath>& setting_collisions = settings[p_index]->collisions;
+	LocalVector<NodePath>& setting_collisions = std::get<26>(*(settings[p_index]));
 	ERR_FAIL_INDEX(p_collision, (int)setting_collisions.size());
 	setting_collisions[p_collision] = NodePath(); // Reset first.
 	if (is_inside_tree()) {
@@ -63632,7 +63478,7 @@ void SpringBoneSimulator3D::set_collision_path(
 NodePath SpringBoneSimulator3D::get_collision_path(int p_index, int p_collision) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	const LocalVector<NodePath>& setting_collisions = settings[p_index]->collisions;
+	const LocalVector<NodePath>& setting_collisions = std::get<26>(*(settings[p_index]));
 	ERR_FAIL_INDEX_V(p_collision, (int)setting_collisions.size(), NodePath());
 	return setting_collisions[p_collision];
 }
@@ -63640,7 +63486,7 @@ NodePath SpringBoneSimulator3D::get_collision_path(int p_index, int p_collision)
 int SpringBoneSimulator3D::get_collision_count(int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	const LocalVector<NodePath>& setting_collisions = settings[p_index]->collisions;
+	const LocalVector<NodePath>& setting_collisions = std::get<26>(*(settings[p_index]));
 	return setting_collisions.size();
 }
 
@@ -63661,7 +63507,7 @@ void SpringBoneSimulator3D::set_mutable_bone_axes(bool p_enabled)
 {
 	mutable_bone_axes = p_enabled;
 	for (SpringBone3DSetting* setting : settings) {
-		setting->simulation_dirty = true;
+		std::get<28>(*(setting)) = true;
 	}
 }
 
@@ -63715,15 +63561,7 @@ public:
 		SOLVER_JACOBIAN,
 	};
 
-	struct IKModifier3DSolverInfo {
-		Quaternion current_lpose;
-		Quaternion current_lrest;
-		Quaternion current_gpose;
-		Quaternion current_grest;
-		Vector3 current_vector; // Global so needs xform_inv by gpose or grest in the process.
-		Vector3 forward_vector; // Local.
-		float length = 0.0f;
-	};
+	using IKModifier3DSolverInfo = std::tuple<Quaternion, Quaternion, Quaternion, Quaternion, Vector3, Vector3, float>;
 
 	using JointSetting = Pair<RotationAxis, Vector3>;
 	static Vector3 _js_get_rotation_axis_vector(const JointSetting &p_js);
@@ -63994,7 +63832,7 @@ PackedStringArray BoneConstraint3D::get_configuration_warnings() const {
 	PackedStringArray warnings = SkeletonModifier3D::get_configuration_warnings();
 	if (constraint_type == CONSTRAINT_AIM) {
 		for (uint32_t i = 0; i < settings.size(); i++) {
-			if (settings[i].use_euler && get_axis_from_bone_axis(settings[i].forward_axis) == settings[i].primary_rotation_axis) {
+			if (std::get<10>(settings[i]) && get_axis_from_bone_axis(std::get<9>(settings[i])) == std::get<11>(settings[i])) {
 				warnings.push_back(vformat(RTR("Forward axis and primary rotation axis must not be parallel in setting %s."), itos(i)));
 			}
 		}
@@ -64004,7 +63842,11 @@ PackedStringArray BoneConstraint3D::get_configuration_warnings() const {
 
 void BoneConstraint3D::set_setting_count(int p_count) {
 	ERR_FAIL_COND(p_count < 0);
+	uint32_t old_size = settings.size();
 	settings.resize(p_count);
+	for (uint32_t i = old_size; i < (uint32_t)p_count; i++) {
+		settings[i] = make_constraint_setting();
+	}
 	_make_velocity_joints_dirty();
 	_make_all_twist_joints_dirty();
 }
@@ -64028,17 +63870,17 @@ void BoneConstraint3D::_validate_bone_names() {
 		target_bone = sk->find_bone(target_bone_name);
 	}
 	for (uint32_t i = 0; i < settings.size(); i++) {
-		if (!settings[i].apply_bone_name.is_empty()) {
-			settings[i].apply_bone = sk->find_bone(settings[i].apply_bone_name);
+		if (!std::get<1>(settings[i]).is_empty()) {
+			std::get<2>(settings[i]) = sk->find_bone(std::get<1>(settings[i]));
 		}
-		if (!settings[i].reference_bone_name.is_empty()) {
-			settings[i].reference_bone = sk->find_bone(settings[i].reference_bone_name);
+		if (!std::get<4>(settings[i]).is_empty()) {
+			std::get<5>(settings[i]) = sk->find_bone(std::get<4>(settings[i]));
 		}
-		if (!settings[i].root_bone.first.is_empty()) {
-			settings[i].root_bone.second = sk->find_bone(settings[i].root_bone.first);
+		if (!std::get<24>(settings[i]).first.is_empty()) {
+			std::get<24>(settings[i]).second = sk->find_bone(std::get<24>(settings[i]).first);
 		}
-		if (!settings[i].end_bone.first.is_empty()) {
-			settings[i].end_bone.second = sk->find_bone(settings[i].end_bone.first);
+		if (!std::get<25>(settings[i]).first.is_empty()) {
+			std::get<25>(settings[i]).second = sk->find_bone(std::get<25>(settings[i]).first);
 		}
 	}
 	_make_velocity_joints_dirty();
@@ -64047,393 +63889,393 @@ void BoneConstraint3D::_validate_bone_names() {
 
 void BoneConstraint3D::set_amount(int p_index, float p_amount) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].amount = p_amount;
+	std::get<0>(settings[p_index]) = p_amount;
 }
 
 float BoneConstraint3D::get_amount(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return settings[p_index].amount;
+	return std::get<0>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_apply_bone_name(int p_index, const String &p_name) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].apply_bone_name = p_name;
+	std::get<1>(settings[p_index]) = p_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		settings[p_index].apply_bone = sk->find_bone(p_name);
+		std::get<2>(settings[p_index]) = sk->find_bone(p_name);
 	}
 }
 
 String BoneConstraint3D::get_apply_bone_name(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return settings[p_index].apply_bone_name;
+	return std::get<1>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_apply_bone(int p_index, int p_bone) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].apply_bone = p_bone;
+	std::get<2>(settings[p_index]) = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		settings[p_index].apply_bone_name = sk->get_bone_name(p_bone);
+		std::get<1>(settings[p_index]) = sk->get_bone_name(p_bone);
 	}
 }
 
 int BoneConstraint3D::get_apply_bone(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return settings[p_index].apply_bone;
+	return std::get<2>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_type(int p_index, ReferenceType p_type) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].reference_type = p_type;
+	std::get<3>(settings[p_index]) = p_type;
 }
 
 BoneConstraint3D::ReferenceType BoneConstraint3D::get_reference_type(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), REFERENCE_TYPE_BONE);
-	return settings[p_index].reference_type;
+	return std::get<3>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_bone_name(int p_index, const String &p_name) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].reference_bone_name = p_name;
+	std::get<4>(settings[p_index]) = p_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		settings[p_index].reference_bone = sk->find_bone(p_name);
+		std::get<5>(settings[p_index]) = sk->find_bone(p_name);
 	}
 }
 
 String BoneConstraint3D::get_reference_bone_name(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return settings[p_index].reference_bone_name;
+	return std::get<4>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_bone(int p_index, int p_bone) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].reference_bone = p_bone;
+	std::get<5>(settings[p_index]) = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		settings[p_index].reference_bone_name = sk->get_bone_name(p_bone);
+		std::get<4>(settings[p_index]) = sk->get_bone_name(p_bone);
 	}
 }
 
 int BoneConstraint3D::get_reference_bone(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return settings[p_index].reference_bone;
+	return std::get<5>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_node(int p_index, const NodePath &p_node) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].reference_node = p_node;
+	std::get<6>(settings[p_index]) = p_node;
 }
 
 NodePath BoneConstraint3D::get_reference_node(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), NodePath());
-	return settings[p_index].reference_node;
+	return std::get<6>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_relative(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].relative = p_enabled;
+	std::get<7>(settings[p_index]) = p_enabled;
 }
 
 bool BoneConstraint3D::is_relative(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return settings[p_index].is_relative_effective(constraint_type);
+	return _cs_is_relative_effective(settings[p_index], constraint_type);
 }
 
 void BoneConstraint3D::set_additive(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].additive = p_enabled;
+	std::get<8>(settings[p_index]) = p_enabled;
 }
 
 bool BoneConstraint3D::is_additive(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return settings[p_index].additive;
+	return std::get<8>(settings[p_index]);
 }
 
 // Aim properties.
 
 void BoneConstraint3D::set_forward_axis(int p_index, BoneAxis p_axis) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].forward_axis = p_axis;
+	std::get<9>(settings[p_index]) = p_axis;
 	update_configuration_warnings();
 }
 
 SkeletonModifier3D::BoneAxis BoneConstraint3D::get_forward_axis(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), BONE_AXIS_PLUS_Y);
-	return settings[p_index].forward_axis;
+	return std::get<9>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_use_euler(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].use_euler = p_enabled;
+	std::get<10>(settings[p_index]) = p_enabled;
 	update_configuration_warnings();
 }
 
 bool BoneConstraint3D::is_using_euler(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return settings[p_index].use_euler;
+	return std::get<10>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_primary_rotation_axis(int p_index, Vector3::Axis p_axis) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].primary_rotation_axis = p_axis;
+	std::get<11>(settings[p_index]) = p_axis;
 	update_configuration_warnings();
 }
 
 Vector3::Axis BoneConstraint3D::get_primary_rotation_axis(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3::AXIS_X);
-	return settings[p_index].primary_rotation_axis;
+	return std::get<11>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_use_secondary_rotation(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].use_secondary_rotation = p_enabled;
+	std::get<12>(settings[p_index]) = p_enabled;
 }
 
 bool BoneConstraint3D::is_using_secondary_rotation(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return settings[p_index].use_secondary_rotation;
+	return std::get<12>(settings[p_index]);
 }
 
 // Convert Transform properties.
 
 void BoneConstraint3D::set_apply_transform_mode(int p_index, TransformMode p_transform_mode) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].apply_transform_mode = p_transform_mode;
+	std::get<13>(settings[p_index]) = p_transform_mode;
 }
 
 BoneConstraint3D::TransformMode BoneConstraint3D::get_apply_transform_mode(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), TRANSFORM_MODE_POSITION);
-	return settings[p_index].apply_transform_mode;
+	return std::get<13>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_apply_axis(int p_index, Vector3::Axis p_axis) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].apply_axis = p_axis;
+	std::get<14>(settings[p_index]) = p_axis;
 }
 
 Vector3::Axis BoneConstraint3D::get_apply_axis(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3::AXIS_X);
-	return settings[p_index].apply_axis;
+	return std::get<14>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_apply_range_min(int p_index, float p_range_min) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].apply_range_min = p_range_min;
+	std::get<15>(settings[p_index]) = p_range_min;
 }
 
 float BoneConstraint3D::get_apply_range_min(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return settings[p_index].apply_range_min;
+	return std::get<15>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_apply_range_max(int p_index, float p_range_max) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].apply_range_max = p_range_max;
+	std::get<16>(settings[p_index]) = p_range_max;
 }
 
 float BoneConstraint3D::get_apply_range_max(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return settings[p_index].apply_range_max;
+	return std::get<16>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_transform_mode(int p_index, TransformMode p_transform_mode) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].reference_transform_mode = p_transform_mode;
+	std::get<17>(settings[p_index]) = p_transform_mode;
 }
 
 BoneConstraint3D::TransformMode BoneConstraint3D::get_reference_transform_mode(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), TRANSFORM_MODE_POSITION);
-	return settings[p_index].reference_transform_mode;
+	return std::get<17>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_axis(int p_index, Vector3::Axis p_axis) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].reference_axis = p_axis;
+	std::get<18>(settings[p_index]) = p_axis;
 }
 
 Vector3::Axis BoneConstraint3D::get_reference_axis(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Vector3::AXIS_X);
-	return settings[p_index].reference_axis;
+	return std::get<18>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_range_min(int p_index, float p_range_min) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].reference_range_min = p_range_min;
+	std::get<19>(settings[p_index]) = p_range_min;
 }
 
 float BoneConstraint3D::get_reference_range_min(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return settings[p_index].reference_range_min;
+	return std::get<19>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_reference_range_max(int p_index, float p_range_max) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].reference_range_max = p_range_max;
+	std::get<20>(settings[p_index]) = p_range_max;
 }
 
 float BoneConstraint3D::get_reference_range_max(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return settings[p_index].reference_range_max;
+	return std::get<20>(settings[p_index]);
 }
 
 // Copy Transform properties.
 
 void BoneConstraint3D::set_copy_flags(int p_index, uint32_t p_copy_flags) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].copy_flags = p_copy_flags;
+	std::get<21>(settings[p_index]) = p_copy_flags;
 }
 
 uint32_t BoneConstraint3D::get_copy_flags(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return settings[p_index].copy_flags;
+	return std::get<21>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_copy_position(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		settings[p_index].copy_flags |= TRANSFORM_FLAG_POSITION;
+		std::get<21>(settings[p_index]) |= TRANSFORM_FLAG_POSITION;
 	} else {
-		settings[p_index].copy_flags &= ~TRANSFORM_FLAG_POSITION;
+		std::get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_POSITION;
 	}
 }
 
 bool BoneConstraint3D::is_position_copying(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (settings[p_index].copy_flags & TRANSFORM_FLAG_POSITION) != 0;
+	return (std::get<21>(settings[p_index]) & TRANSFORM_FLAG_POSITION) != 0;
 }
 
 void BoneConstraint3D::set_copy_rotation(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		settings[p_index].copy_flags |= TRANSFORM_FLAG_ROTATION;
+		std::get<21>(settings[p_index]) |= TRANSFORM_FLAG_ROTATION;
 	} else {
-		settings[p_index].copy_flags &= ~TRANSFORM_FLAG_ROTATION;
+		std::get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_ROTATION;
 	}
 }
 
 bool BoneConstraint3D::is_rotation_copying(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (settings[p_index].copy_flags & TRANSFORM_FLAG_ROTATION) != 0;
+	return (std::get<21>(settings[p_index]) & TRANSFORM_FLAG_ROTATION) != 0;
 }
 
 void BoneConstraint3D::set_copy_scale(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		settings[p_index].copy_flags |= TRANSFORM_FLAG_SCALE;
+		std::get<21>(settings[p_index]) |= TRANSFORM_FLAG_SCALE;
 	} else {
-		settings[p_index].copy_flags &= ~TRANSFORM_FLAG_SCALE;
+		std::get<21>(settings[p_index]) &= ~TRANSFORM_FLAG_SCALE;
 	}
 }
 
 bool BoneConstraint3D::is_scale_copying(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (settings[p_index].copy_flags & TRANSFORM_FLAG_SCALE) != 0;
+	return (std::get<21>(settings[p_index]) & TRANSFORM_FLAG_SCALE) != 0;
 }
 
 void BoneConstraint3D::set_axis_flags(int p_index, uint32_t p_axis_flags) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].axis_flags = p_axis_flags;
+	std::get<22>(settings[p_index]) = p_axis_flags;
 }
 
 uint32_t BoneConstraint3D::get_axis_flags(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return settings[p_index].axis_flags;
+	return std::get<22>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_axis_x_enabled(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		settings[p_index].axis_flags |= AXIS_FLAG_X;
+		std::get<22>(settings[p_index]) |= AXIS_FLAG_X;
 	} else {
-		settings[p_index].axis_flags &= ~AXIS_FLAG_X;
+		std::get<22>(settings[p_index]) &= ~AXIS_FLAG_X;
 	}
 }
 
 bool BoneConstraint3D::is_axis_x_enabled(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (settings[p_index].axis_flags & AXIS_FLAG_X) != 0;
+	return (std::get<22>(settings[p_index]) & AXIS_FLAG_X) != 0;
 }
 
 void BoneConstraint3D::set_axis_y_enabled(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		settings[p_index].axis_flags |= AXIS_FLAG_Y;
+		std::get<22>(settings[p_index]) |= AXIS_FLAG_Y;
 	} else {
-		settings[p_index].axis_flags &= ~AXIS_FLAG_Y;
+		std::get<22>(settings[p_index]) &= ~AXIS_FLAG_Y;
 	}
 }
 
 bool BoneConstraint3D::is_axis_y_enabled(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (settings[p_index].axis_flags & AXIS_FLAG_Y) != 0;
+	return (std::get<22>(settings[p_index]) & AXIS_FLAG_Y) != 0;
 }
 
 void BoneConstraint3D::set_axis_z_enabled(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		settings[p_index].axis_flags |= AXIS_FLAG_Z;
+		std::get<22>(settings[p_index]) |= AXIS_FLAG_Z;
 	} else {
-		settings[p_index].axis_flags &= ~AXIS_FLAG_Z;
+		std::get<22>(settings[p_index]) &= ~AXIS_FLAG_Z;
 	}
 }
 
 bool BoneConstraint3D::is_axis_z_enabled(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (settings[p_index].axis_flags & AXIS_FLAG_Z) != 0;
+	return (std::get<22>(settings[p_index]) & AXIS_FLAG_Z) != 0;
 }
 
 void BoneConstraint3D::set_invert_flags(int p_index, uint32_t p_axis_flags) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].invert_flags = p_axis_flags;
+	std::get<23>(settings[p_index]) = p_axis_flags;
 }
 
 uint32_t BoneConstraint3D::get_invert_flags(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return settings[p_index].invert_flags;
+	return std::get<23>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_axis_x_inverted(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		settings[p_index].invert_flags |= AXIS_FLAG_X;
+		std::get<23>(settings[p_index]) |= AXIS_FLAG_X;
 	} else {
-		settings[p_index].invert_flags &= ~AXIS_FLAG_X;
+		std::get<23>(settings[p_index]) &= ~AXIS_FLAG_X;
 	}
 }
 
 bool BoneConstraint3D::is_axis_x_inverted(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (settings[p_index].invert_flags & AXIS_FLAG_X) != 0;
+	return (std::get<23>(settings[p_index]) & AXIS_FLAG_X) != 0;
 }
 
 void BoneConstraint3D::set_axis_y_inverted(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		settings[p_index].invert_flags |= AXIS_FLAG_Y;
+		std::get<23>(settings[p_index]) |= AXIS_FLAG_Y;
 	} else {
-		settings[p_index].invert_flags &= ~AXIS_FLAG_Y;
+		std::get<23>(settings[p_index]) &= ~AXIS_FLAG_Y;
 	}
 }
 
 bool BoneConstraint3D::is_axis_y_inverted(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (settings[p_index].invert_flags & AXIS_FLAG_Y) != 0;
+	return (std::get<23>(settings[p_index]) & AXIS_FLAG_Y) != 0;
 }
 
 void BoneConstraint3D::set_axis_z_inverted(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	if (p_enabled) {
-		settings[p_index].invert_flags |= AXIS_FLAG_Z;
+		std::get<23>(settings[p_index]) |= AXIS_FLAG_Z;
 	} else {
-		settings[p_index].invert_flags &= ~AXIS_FLAG_Z;
+		std::get<23>(settings[p_index]) &= ~AXIS_FLAG_Z;
 	}
 }
 
 bool BoneConstraint3D::is_axis_z_inverted(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return (settings[p_index].invert_flags & AXIS_FLAG_Z) != 0;
+	return (std::get<23>(settings[p_index]) & AXIS_FLAG_Z) != 0;
 }
 
 // --- BoneTarget properties ---
@@ -64466,10 +64308,10 @@ int BoneConstraint3D::get_bone() const {
 
 void BoneConstraint3D::set_root_bone_name(int p_index, const String &p_bone_name) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].root_bone.first = p_bone_name;
+	std::get<24>(settings[p_index]).first = p_bone_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		settings[p_index].root_bone.second = sk->find_bone(p_bone_name);
+		std::get<24>(settings[p_index]).second = sk->find_bone(p_bone_name);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
@@ -64477,15 +64319,15 @@ void BoneConstraint3D::set_root_bone_name(int p_index, const String &p_bone_name
 
 String BoneConstraint3D::get_root_bone_name(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return settings[p_index].root_bone.first;
+	return std::get<24>(settings[p_index]).first;
 }
 
 void BoneConstraint3D::set_root_bone(int p_index, int p_bone) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].root_bone.second = p_bone;
+	std::get<24>(settings[p_index]).second = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		settings[p_index].root_bone.first = sk->get_bone_name(p_bone);
+		std::get<24>(settings[p_index]).first = sk->get_bone_name(p_bone);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
@@ -64493,15 +64335,15 @@ void BoneConstraint3D::set_root_bone(int p_index, int p_bone) {
 
 int BoneConstraint3D::get_root_bone(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return settings[p_index].root_bone.second;
+	return std::get<24>(settings[p_index]).second;
 }
 
 void BoneConstraint3D::set_end_bone_name(int p_index, const String &p_bone_name) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].end_bone.first = p_bone_name;
+	std::get<25>(settings[p_index]).first = p_bone_name;
 	Skeleton3D *sk = get_skeleton();
 	if (sk) {
-		settings[p_index].end_bone.second = sk->find_bone(p_bone_name);
+		std::get<25>(settings[p_index]).second = sk->find_bone(p_bone_name);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
@@ -64509,15 +64351,15 @@ void BoneConstraint3D::set_end_bone_name(int p_index, const String &p_bone_name)
 
 String BoneConstraint3D::get_end_bone_name(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	return settings[p_index].end_bone.first;
+	return std::get<25>(settings[p_index]).first;
 }
 
 void BoneConstraint3D::set_end_bone(int p_index, int p_bone) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].end_bone.second = p_bone;
+	std::get<25>(settings[p_index]).second = p_bone;
 	Skeleton3D *sk = get_skeleton();
 	if (sk && p_bone >= 0 && p_bone < sk->get_bone_count()) {
-		settings[p_index].end_bone.first = sk->get_bone_name(p_bone);
+		std::get<25>(settings[p_index]).first = sk->get_bone_name(p_bone);
 	}
 	_make_velocity_joints_dirty();
 	_make_twist_joints_dirty(p_index);
@@ -64525,7 +64367,7 @@ void BoneConstraint3D::set_end_bone(int p_index, int p_bone) {
 
 int BoneConstraint3D::get_end_bone(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	return settings[p_index].end_bone.second;
+	return std::get<25>(settings[p_index]).second;
 }
 
 // --- LimitAngularVelocity properties & helpers ---
@@ -64600,8 +64442,8 @@ void BoneConstraint3D::_update_velocity_joints() {
 	}
 
 	for (uint32_t i = 0; i < settings.size(); i++) {
-		int root = settings[i].root_bone.second;
-		int end = settings[i].end_bone.second;
+		int root = std::get<24>(settings[i]).second;
+		int end = std::get<25>(settings[i]).second;
 		if (root < 0 || end < 0 || root >= sk->get_bone_count() || end >= sk->get_bone_count()) {
 			continue;
 		}
@@ -64658,103 +64500,103 @@ bool BoneConstraint3D::are_bone_axes_mutable() const {
 
 void BoneConstraint3D::set_extend_end_bone(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].extend_end_bone = p_enabled;
+	std::get<31>(settings[p_index]) = p_enabled;
 	_make_twist_joints_dirty(p_index);
 }
 
 bool BoneConstraint3D::is_end_bone_extended(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), false);
-	return settings[p_index].extend_end_bone;
+	return std::get<31>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_end_bone_direction(int p_index, BoneDirection p_bone_direction) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].end_bone_direction = p_bone_direction;
+	std::get<32>(settings[p_index]) = p_bone_direction;
 	_make_twist_joints_dirty(p_index);
 }
 
 SkeletonModifier3D::BoneDirection BoneConstraint3D::get_end_bone_direction(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), BONE_DIRECTION_FROM_PARENT);
-	return settings[p_index].end_bone_direction;
+	return std::get<32>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_twist_from_rest(int p_index, bool p_enabled) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].twist_from_rest = p_enabled;
+	std::get<28>(settings[p_index]) = p_enabled;
 }
 
 bool BoneConstraint3D::is_twist_from_rest(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), true);
-	return settings[p_index].twist_from_rest;
+	return std::get<28>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_twist_from(int p_index, const Quaternion &p_from) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].twist_from = p_from;
+	std::get<29>(settings[p_index]) = p_from;
 }
 
 Quaternion BoneConstraint3D::get_twist_from(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Quaternion());
-	return settings[p_index].twist_from;
+	return std::get<29>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_disperse_mode(int p_index, DisperseMode p_disperse_mode) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].disperse_mode = p_disperse_mode;
+	std::get<27>(settings[p_index]) = p_disperse_mode;
 	_make_twist_joints_dirty(p_index);
 }
 
 BoneConstraint3D::DisperseMode BoneConstraint3D::get_disperse_mode(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), DISPERSE_MODE_EVEN);
-	return settings[p_index].disperse_mode;
+	return std::get<27>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_weight_position(int p_index, float p_position) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].weight_position = p_position;
+	std::get<33>(settings[p_index]) = p_position;
 	_make_twist_joints_dirty(p_index);
 }
 
 float BoneConstraint3D::get_weight_position(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	return settings[p_index].weight_position;
+	return std::get<33>(settings[p_index]);
 }
 
 void BoneConstraint3D::set_damping_curve(int p_index, const Ref<Curve> &p_damping_curve) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	settings[p_index].damping_curve = p_damping_curve;
+	std::get<34>(settings[p_index]) = p_damping_curve;
 	_update_twist_curve(p_index);
 }
 
 Ref<Curve> BoneConstraint3D::get_damping_curve(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), Ref<Curve>());
-	return settings[p_index].damping_curve;
+	return std::get<34>(settings[p_index]);
 }
 
 String BoneConstraint3D::get_joint_bone_name(int p_index, int p_joint) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), String());
-	const LocalVector<DisperseJointSetting> &joints = settings[p_index].joints;
+	const LocalVector<DisperseJointSetting> &joints = std::get<30>(settings[p_index]);
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), String());
 	return joints[p_joint].first.first;
 }
 
 int BoneConstraint3D::get_joint_bone(int p_index, int p_joint) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), -1);
-	const LocalVector<DisperseJointSetting> &joints = settings[p_index].joints;
+	const LocalVector<DisperseJointSetting> &joints = std::get<30>(settings[p_index]);
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), -1);
 	return joints[p_joint].first.second;
 }
 
 void BoneConstraint3D::set_joint_twist_amount(int p_index, int p_joint, float p_amount) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
-	LocalVector<DisperseJointSetting> &joints = settings[p_index].joints;
+	LocalVector<DisperseJointSetting> &joints = std::get<30>(settings[p_index]);
 	ERR_FAIL_INDEX(p_joint, (int)joints.size());
 	joints[p_joint].second.first.first = p_amount;
 }
 
 float BoneConstraint3D::get_joint_twist_amount(int p_index, int p_joint) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0.0f);
-	const LocalVector<DisperseJointSetting> &joints = settings[p_index].joints;
+	const LocalVector<DisperseJointSetting> &joints = std::get<30>(settings[p_index]);
 	ERR_FAIL_INDEX_V(p_joint, (int)joints.size(), 0.0f);
 	return (float)joints[p_joint].second.first.first;
 }
@@ -64762,17 +64604,17 @@ float BoneConstraint3D::get_joint_twist_amount(int p_index, int p_joint) const {
 void BoneConstraint3D::set_joint_count(int p_index, int p_count) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	ERR_FAIL_COND(p_count < 0);
-	uint32_t old_size = settings[p_index].joints.size();
-	settings[p_index].joints.resize(p_count);
+	uint32_t old_size = std::get<30>(settings[p_index]).size();
+	std::get<30>(settings[p_index]).resize(p_count);
 	for (uint32_t i = old_size; i < (uint32_t)p_count; i++) {
-		settings[p_index].joints[i].first.second = -1;
-		settings[p_index].joints[i].second.first = {1.0, 1.0};
+		std::get<30>(settings[p_index])[i].first.second = -1;
+		std::get<30>(settings[p_index])[i].second.first = {1.0, 1.0};
 	}
 }
 
 int BoneConstraint3D::get_joint_count(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)settings.size(), 0);
-	return (int)settings[p_index].joints.size();
+	return (int)std::get<30>(settings[p_index]).size();
 }
 
 void BoneConstraint3D::_make_all_twist_joints_dirty() {
@@ -64783,16 +64625,16 @@ void BoneConstraint3D::_make_all_twist_joints_dirty() {
 
 void BoneConstraint3D::_make_twist_joints_dirty(int p_index) {
 	if (p_index >= 0 && p_index < (int)settings.size()) {
-		settings[p_index].joints_dirty = true;
+		std::get<26>(settings[p_index]) = true;
 	}
 }
 
 void BoneConstraint3D::_update_twist_curve(int p_index) {
-	Ref<Curve> curve = settings[p_index].damping_curve;
+	Ref<Curve> curve = std::get<34>(settings[p_index]);
 	if (curve.is_null()) {
 		return;
 	}
-	LocalVector<DisperseJointSetting> &joints = settings[p_index].joints;
+	LocalVector<DisperseJointSetting> &joints = std::get<30>(settings[p_index]);
 	float unit = (int)joints.size() > 1 ? (1.0f / float((int)joints.size() - 1)) : 0.0f;
 	for (uint32_t i = 0; i < joints.size(); i++) {
 		joints[i].second.first.first = curve->sample(i * unit);
@@ -64801,21 +64643,21 @@ void BoneConstraint3D::_update_twist_curve(int p_index) {
 
 void BoneConstraint3D::_update_twist_joints(int p_index) {
 	ConstraintSetting &s = settings[p_index];
-	s.joints_dirty = false;
+	std::get<26>(s) = false;
 
 	Skeleton3D *sk = get_skeleton();
 	if (!sk) {
 		return;
 	}
 
-	int root = s.root_bone.second;
-	int end = s.end_bone.second;
+	int root = std::get<24>(s).second;
+	int end = std::get<25>(s).second;
 	if (root < 0 || end < 0 || root >= sk->get_bone_count() || end >= sk->get_bone_count()) {
-		s.joints.clear();
+		std::get<30>(s).clear();
 		return;
 	}
 	if (root != end && !sk->is_bone_parent_of(end, root)) {
-		s.joints.clear();
+		std::get<30>(s).clear();
 		return;
 	}
 
@@ -64831,7 +64673,7 @@ void BoneConstraint3D::_update_twist_joints(int p_index) {
 
 	// If not extending end bone, the end bone itself is the reference bone and not twisted as an intermediate joint.
 	int ref_bone = end;
-	if (s.extend_end_bone) {
+	if (std::get<31>(s)) {
 		Vector<int> children = sk->get_bone_children(end);
 		if (children.size() == 1) {
 			ref_bone = children[0];
@@ -64840,48 +64682,48 @@ void BoneConstraint3D::_update_twist_joints(int p_index) {
 		chain_bones.remove_at(0);
 	}
 
-	s.reference_bone = ref_bone;
-	s.reference_bone_name = (ref_bone >= 0 && ref_bone < sk->get_bone_count()) ? sk->get_bone_name(ref_bone) : String();
+	std::get<5>(s) = ref_bone;
+	std::get<4>(s) = (ref_bone >= 0 && ref_bone < sk->get_bone_count()) ? sk->get_bone_name(ref_bone) : String();
 
-	LocalVector<DisperseJointSetting> old_joints = std::move(s.joints);
-	s.joints.resize(chain_bones.size());
+	LocalVector<DisperseJointSetting> old_joints = std::move(std::get<30>(s));
+	std::get<30>(s).resize(chain_bones.size());
 
 	for (int i = 0; i < chain_bones.size(); i++) {
 		int b = chain_bones[chain_bones.size() - 1 - i];
-		s.joints[i].first.second = b;
-		s.joints[i].first.first = sk->get_bone_name(b);
+		std::get<30>(s)[i].first.second = b;
+		std::get<30>(s)[i].first.first = sk->get_bone_name(b);
 		if ((uint32_t)i < old_joints.size()) {
-			s.joints[i].second.first.first = old_joints[i].second.first.first;
+			std::get<30>(s)[i].second.first.first = old_joints[i].second.first.first;
 		} else {
-			s.joints[i].second.first.first = float(i + 1) / float(chain_bones.size());
+			std::get<30>(s)[i].second.first.first = float(i + 1) / float(chain_bones.size());
 		}
 	}
 
-	const uint32_t j_count = s.joints.size();
+	const uint32_t j_count = std::get<30>(s).size();
 	if (j_count == 0) {
 		return;
 	}
 
-	if (s.disperse_mode == DISPERSE_MODE_EVEN) {
+	if (std::get<27>(s) == DISPERSE_MODE_EVEN) {
 		for (uint32_t i = 0; i < j_count; i++) {
-			s.joints[i].second.first.second = double(i + 1) / double(j_count + (s.extend_end_bone ? 0 : 1));
+			std::get<30>(s)[i].second.first.second = double(i + 1) / double(j_count + (std::get<31>(s) ? 0 : 1));
 		}
-	} else if (s.disperse_mode == DISPERSE_MODE_WEIGHTED) {
+	} else if (std::get<27>(s) == DISPERSE_MODE_WEIGHTED) {
 		double total_len = 0.0;
 		LocalVector<double> accum;
 		accum.resize(j_count);
 		for (uint32_t i = 0; i < j_count; i++) {
-			double seg = (i + 1 < j_count) ? (double)sk->get_bone_rest(s.joints[i + 1].first.second).origin.length() : (double)sk->get_bone_rest(ref_bone).origin.length();
-			accum[i] = total_len + seg * s.weight_position;
+			double seg = (i + 1 < j_count) ? (double)sk->get_bone_rest(std::get<30>(s)[i + 1].first.second).origin.length() : (double)sk->get_bone_rest(ref_bone).origin.length();
+			accum[i] = total_len + seg * std::get<33>(s);
 			total_len += seg;
 		}
 		for (uint32_t i = 0; i < j_count; i++) {
-			s.joints[i].second.first.second = total_len > CMP_EPSILON ? CLAMP(accum[i] / total_len, 0.0, 1.0) : double(i + 1) / double(j_count);
+			std::get<30>(s)[i].second.first.second = total_len > CMP_EPSILON ? CLAMP(accum[i] / total_len, 0.0, 1.0) : double(i + 1) / double(j_count);
 		}
 	} else {
 		_update_twist_curve(p_index);
 		for (uint32_t i = 0; i < j_count; i++) {
-			s.joints[i].second.first.second = s.joints[i].second.first.first;
+			std::get<30>(s)[i].second.first.second = std::get<30>(s)[i].second.first.first;
 		}
 	}
 }
@@ -64911,46 +64753,46 @@ void BoneConstraint3D::_process_modification(double p_delta) {
 
 	for (uint32_t i = 0; i < settings.size(); i++) {
 		const ConstraintSetting &s = settings[i];
-		if (s.apply_bone < 0 || s.apply_bone >= sk->get_bone_count() || Math::is_zero_approx(s.amount)) {
+		if (std::get<2>(s) < 0 || std::get<2>(s) >= sk->get_bone_count() || Math::is_zero_approx(std::get<0>(s))) {
 			continue;
 		}
 
-		if (s.reference_type == REFERENCE_TYPE_BONE) {
-			if (s.reference_bone < 0 || s.reference_bone >= sk->get_bone_count()) {
+		if (std::get<3>(s) == REFERENCE_TYPE_BONE) {
+			if (std::get<5>(s) < 0 || std::get<5>(s) >= sk->get_bone_count()) {
 				continue;
 			}
 			if (constraint_type == CONSTRAINT_AIM) {
-				if (s.apply_bone == s.reference_bone) {
+				if (std::get<2>(s) == std::get<5>(s)) {
 					continue;
 				}
-				Vector3 ref_origin = sk->get_bone_global_pose(s.reference_bone).origin;
-				_process_aim(i, sk, s.apply_bone, ref_origin, s.amount);
+				Vector3 ref_origin = sk->get_bone_global_pose(std::get<5>(s)).origin;
+				_process_aim(i, sk, std::get<2>(s), ref_origin, std::get<0>(s));
 			} else {
-				Transform3D dest = sk->get_bone_pose(s.reference_bone);
-				if (s.is_relative_effective(constraint_type)) {
-					Vector3 scl_rel = dest.basis.get_scale() / sk->get_bone_rest(s.reference_bone).basis.get_scale();
-					dest.basis = sk->get_bone_rest(s.reference_bone).basis.get_rotation_quaternion().inverse() * dest.basis.get_rotation_quaternion();
+				Transform3D dest = sk->get_bone_pose(std::get<5>(s));
+				if (_cs_is_relative_effective(s, constraint_type)) {
+					Vector3 scl_rel = dest.basis.get_scale() / sk->get_bone_rest(std::get<5>(s)).basis.get_scale();
+					dest.basis = sk->get_bone_rest(std::get<5>(s)).basis.get_rotation_quaternion().inverse() * dest.basis.get_rotation_quaternion();
 					dest.basis.scale_local(scl_rel);
-					dest.origin = dest.origin - sk->get_bone_rest(s.reference_bone).origin;
+					dest.origin = dest.origin - sk->get_bone_rest(std::get<5>(s)).origin;
 				}
 				if (constraint_type == CONSTRAINT_CONVERT_TRANSFORM) {
-					_process_convert(i, sk, s.apply_bone, dest, s.amount);
+					_process_convert(i, sk, std::get<2>(s), dest, std::get<0>(s));
 				} else {
-					_process_copy(i, sk, s.apply_bone, dest, s.amount);
+					_process_copy(i, sk, std::get<2>(s), dest, std::get<0>(s));
 				}
 			}
 		} else {
-			Node3D *ref_node = dynamic_cast<Node3D *>(get_node_or_null(s.reference_node));
+			Node3D *ref_node = dynamic_cast<Node3D *>(get_node_or_null(std::get<6>(s)));
 			if (!ref_node) {
 				continue;
 			}
 			Transform3D ref_local = skel_inv * ref_node->get_global_transform_interpolated();
 			if (constraint_type == CONSTRAINT_AIM) {
-				_process_aim(i, sk, s.apply_bone, ref_local.origin, s.amount);
+				_process_aim(i, sk, std::get<2>(s), ref_local.origin, std::get<0>(s));
 			} else if (constraint_type == CONSTRAINT_CONVERT_TRANSFORM) {
-				_process_convert(i, sk, s.apply_bone, ref_local, s.amount);
+				_process_convert(i, sk, std::get<2>(s), ref_local, std::get<0>(s));
 			} else {
-				_process_copy(i, sk, s.apply_bone, ref_local, s.amount);
+				_process_copy(i, sk, std::get<2>(s), ref_local, std::get<0>(s));
 			}
 		}
 	}
@@ -65000,50 +64842,50 @@ void BoneConstraint3D::_process_limit_angular_velocity(Skeleton3D *p_skeleton, d
 
 void BoneConstraint3D::_process_twist_disperser(Skeleton3D *p_skeleton) {
 	for (uint32_t i = 0; i < settings.size(); i++) {
-		if (settings[i].joints_dirty) {
+		if (std::get<26>(settings[i])) {
 			_update_twist_joints((int)i);
 		}
 		ConstraintSetting &s = settings[i];
-		if (s.joints.is_empty() || s.reference_bone < 0 || s.reference_bone >= p_skeleton->get_bone_count()) {
+		if (std::get<30>(s).is_empty() || std::get<5>(s) < 0 || std::get<5>(s) >= p_skeleton->get_bone_count()) {
 			continue;
 		}
 
-		Vector3 ref_axis = IKModifier3D::get_bone_axis(p_skeleton, s.end_bone.second, s.end_bone_direction, mutable_bone_axes);
+		Vector3 ref_axis = IKModifier3D::get_bone_axis(p_skeleton, std::get<25>(s).second, std::get<32>(s), mutable_bone_axes);
 		if (ref_axis.is_zero_approx()) {
 			continue;
 		}
 		ref_axis.normalize();
 
-		Quaternion base_rot = s.twist_from_rest ? p_skeleton->get_bone_rest(s.reference_bone).basis.get_rotation_quaternion() : s.twist_from;
-		Quaternion ref_delta = base_rot.inverse() * p_skeleton->get_bone_pose_rotation(s.reference_bone);
+		Quaternion base_rot = std::get<28>(s) ? p_skeleton->get_bone_rest(std::get<5>(s)).basis.get_rotation_quaternion() : std::get<29>(s);
+		Quaternion ref_delta = base_rot.inverse() * p_skeleton->get_bone_pose_rotation(std::get<5>(s));
 		double total_twist = get_roll_angle(ref_delta, ref_axis);
 
-		for (uint32_t j = 0; j < s.joints.size(); j++) {
-			int b = s.joints[j].first.second;
+		for (uint32_t j = 0; j < std::get<30>(s).size(); j++) {
+			int b = std::get<30>(s)[j].first.second;
 			if (b < 0 || b >= p_skeleton->get_bone_count()) {
 				continue;
 			}
-			int next_b = (j + 1 < s.joints.size()) ? s.joints[j + 1].first.second : s.reference_bone;
+			int next_b = (j + 1 < std::get<30>(s).size()) ? std::get<30>(s)[j + 1].first.second : std::get<5>(s);
 			Vector3 joint_axis = (next_b != b) ? (mutable_bone_axes ? p_skeleton->get_bone_pose_position(next_b) : p_skeleton->get_bone_rest(next_b).origin) : ref_axis;
 			if (joint_axis.is_zero_approx()) {
 				joint_axis = ref_axis;
 			} else {
 				joint_axis.normalize();
 			}
-			s.joints[j].second.second = joint_axis;
+			std::get<30>(s)[j].second.second = joint_axis;
 
-			double prev_amount = j > 0 ? s.joints[j - 1].second.first.second : 0.0;
-			double delta_twist = total_twist * ((s.disperse_mode == DISPERSE_MODE_CUSTOM ? s.joints[j].second.first.first : s.joints[j].second.first.second) - prev_amount);
+			double prev_amount = j > 0 ? std::get<30>(s)[j - 1].second.first.second : 0.0;
+			double delta_twist = total_twist * ((std::get<27>(s) == DISPERSE_MODE_CUSTOM ? std::get<30>(s)[j].second.first.first : std::get<30>(s)[j].second.first.second) - prev_amount);
 			Quaternion swing = get_swing(p_skeleton->get_bone_pose_rotation(b), joint_axis);
 			Quaternion twist_rot(joint_axis, real_t(delta_twist));
 			p_skeleton->set_bone_pose_rotation(b, swing * twist_rot);
 		}
 
-		if (!s.extend_end_bone && s.reference_bone == s.end_bone.second) {
-			double last_amount = s.disperse_mode == DISPERSE_MODE_CUSTOM ? s.joints[s.joints.size() - 1].second.first.first : s.joints[s.joints.size() - 1].second.first.second;
+		if (!std::get<31>(s) && std::get<5>(s) == std::get<25>(s).second) {
+			double last_amount = std::get<27>(s) == DISPERSE_MODE_CUSTOM ? std::get<30>(s)[std::get<30>(s).size() - 1].second.first.first : std::get<30>(s)[std::get<30>(s).size() - 1].second.first.second;
 			double remaining_twist = total_twist * (1.0 - last_amount);
-			Quaternion end_swing = get_swing(p_skeleton->get_bone_pose_rotation(s.end_bone.second), ref_axis);
-			p_skeleton->set_bone_pose_rotation(s.end_bone.second, end_swing * Quaternion(ref_axis, real_t(remaining_twist)));
+			Quaternion end_swing = get_swing(p_skeleton->get_bone_pose_rotation(std::get<25>(s).second), ref_axis);
+			p_skeleton->set_bone_pose_rotation(std::get<25>(s).second, end_swing * Quaternion(ref_axis, real_t(remaining_twist)));
 		}
 	}
 }
@@ -65051,7 +64893,7 @@ void BoneConstraint3D::_process_twist_disperser(Skeleton3D *p_skeleton) {
 void BoneConstraint3D::_process_aim(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Vector3 &p_target, float p_amount) {
 	const ConstraintSetting &setting = settings[p_index];
 
-	Transform3D src_bone_rest = setting.relative ? p_skeleton->get_bone_pose(p_apply_bone) : p_skeleton->get_bone_rest(p_apply_bone);
+	Transform3D src_bone_rest = std::get<7>(setting) ? p_skeleton->get_bone_pose(p_apply_bone) : p_skeleton->get_bone_rest(p_apply_bone);
 	Transform3D bone_rest_space;
 	int parent_bone = p_skeleton->get_bone_parent(p_apply_bone);
 	if (parent_bone < 0) {
@@ -65067,16 +64909,16 @@ void BoneConstraint3D::_process_aim(int p_index, Skeleton3D *p_skeleton, int p_a
 	forward_vector.normalize();
 
 	Quaternion destination;
-	if (setting.use_euler) {
-		Vector3 current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, setting.forward_axis).normalized();
-		Vector2 src_vec2 = LookAtModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(forward_vector), setting.primary_rotation_axis).normalized();
-		Vector2 dst_vec2 = LookAtModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(current_vector), setting.primary_rotation_axis).normalized();
+	if (std::get<10>(setting)) {
+		Vector3 current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, std::get<9>(setting)).normalized();
+		Vector2 src_vec2 = LookAtModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(forward_vector), std::get<11>(setting)).normalized();
+		Vector2 dst_vec2 = LookAtModifier3D::get_projection_vector(src_bone_rest.basis.xform_inv(current_vector), std::get<11>(setting)).normalized();
 		real_t calculated_angle = src_vec2.angle_to(dst_vec2);
-		Transform3D primary_result = src_bone_rest.rotated_local(get_vector_from_axis(setting.primary_rotation_axis), calculated_angle);
+		Transform3D primary_result = src_bone_rest.rotated_local(get_vector_from_axis(std::get<11>(setting)), calculated_angle);
 		Transform3D current_result = primary_result;
-		if (setting.use_secondary_rotation) {
-			Vector3::Axis secondary_rotation_axis = LookAtModifier3D::get_secondary_rotation_axis(setting.forward_axis, setting.primary_rotation_axis);
-			current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(primary_result.basis, setting.forward_axis).normalized();
+		if (std::get<12>(setting)) {
+			Vector3::Axis secondary_rotation_axis = LookAtModifier3D::get_secondary_rotation_axis(std::get<9>(setting), std::get<11>(setting));
+			current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(primary_result.basis, std::get<9>(setting)).normalized();
 			src_vec2 = LookAtModifier3D::get_projection_vector(primary_result.basis.xform_inv(forward_vector), secondary_rotation_axis).normalized();
 			dst_vec2 = LookAtModifier3D::get_projection_vector(primary_result.basis.xform_inv(current_vector), secondary_rotation_axis).normalized();
 			calculated_angle = src_vec2.angle_to(dst_vec2);
@@ -65084,7 +64926,7 @@ void BoneConstraint3D::_process_aim(int p_index, Skeleton3D *p_skeleton, int p_a
 		}
 		destination = current_result.basis.get_rotation_quaternion();
 	} else {
-		Vector3 current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, setting.forward_axis).normalized();
+		Vector3 current_vector = LookAtModifier3D::get_basis_vector_from_bone_axis(src_bone_rest.basis, std::get<9>(setting)).normalized();
 		destination = Quaternion(current_vector, forward_vector) * src_bone_rest.basis.get_rotation_quaternion();
 	}
 
@@ -65093,18 +64935,18 @@ void BoneConstraint3D::_process_aim(int p_index, Skeleton3D *p_skeleton, int p_a
 
 void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Transform3D &p_destination, float p_amount) {
 	const ConstraintSetting &setting = settings[p_index];
-	bool rel = setting.is_relative_effective(constraint_type);
+	bool rel = _cs_is_relative_effective(setting, constraint_type);
 
 	Transform3D destination = p_destination;
 	double point = 0.0;
-	int axis = (int)setting.reference_axis;
-	switch (setting.reference_transform_mode) {
+	int axis = (int)std::get<18>(setting);
+	switch (std::get<17>(setting)) {
 		case TRANSFORM_MODE_POSITION: {
 			point = destination.origin[axis];
 		} break;
 		case TRANSFORM_MODE_ROTATION: {
 			Quaternion tgt_rot = destination.basis.get_rotation_quaternion();
-			point = get_roll_angle(tgt_rot, get_vector_from_axis(setting.reference_axis));
+			point = get_roll_angle(tgt_rot, get_vector_from_axis(std::get<18>(setting)));
 		} break;
 		case TRANSFORM_MODE_SCALE: {
 			point = destination.basis.get_scale()[axis];
@@ -65112,17 +64954,17 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 	}
 
 	destination = p_skeleton->get_bone_pose(p_apply_bone);
-	if (Math::is_equal_approx(setting.reference_range_min, setting.reference_range_max)) {
-		point = point <= (double)setting.reference_range_min ? 0 : 1;
+	if (Math::is_equal_approx(std::get<19>(setting), std::get<20>(setting))) {
+		point = point <= (double)std::get<19>(setting) ? 0 : 1;
 	} else {
-		point = Math::inverse_lerp((double)setting.reference_range_min, (double)setting.reference_range_max, point);
+		point = Math::inverse_lerp((double)std::get<19>(setting), (double)std::get<20>(setting), point);
 	}
-	point = Math::lerp((double)setting.apply_range_min, (double)setting.apply_range_max, CLAMP(point, 0, 1));
-	axis = (int)setting.apply_axis;
+	point = Math::lerp((double)std::get<15>(setting), (double)std::get<16>(setting), CLAMP(point, 0, 1));
+	axis = (int)std::get<14>(setting);
 
-	switch (setting.apply_transform_mode) {
+	switch (std::get<13>(setting)) {
 		case TRANSFORM_MODE_POSITION: {
-			if (setting.additive) {
+			if (std::get<8>(setting)) {
 				point = p_skeleton->get_bone_pose(p_apply_bone).origin[axis] + point;
 			} else if (rel) {
 				point = p_skeleton->get_bone_rest(p_apply_bone).origin[axis] + point;
@@ -65130,13 +64972,13 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 			destination.origin[axis] = point;
 		} break;
 		case TRANSFORM_MODE_ROTATION: {
-			Vector3 rot_axis = get_vector_from_axis(setting.apply_axis);
+			Vector3 rot_axis = get_vector_from_axis(std::get<14>(setting));
 			Vector3 dest_scl = destination.basis.get_scale();
 			if (influence < 1.0 || p_amount < 1.0) {
 				point = CLAMP(point, CMP_EPSILON - Math::PI, Math::PI - CMP_EPSILON);
 			}
 			Quaternion rot(rot_axis, point);
-			if (setting.additive) {
+			if (std::get<8>(setting)) {
 				destination.basis = p_skeleton->get_bone_pose(p_apply_bone).basis.get_rotation_quaternion() * rot;
 			} else if (rel) {
 				destination.basis = p_skeleton->get_bone_rest(p_apply_bone).basis.get_rotation_quaternion() * rot;
@@ -65147,7 +64989,7 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 		} break;
 		case TRANSFORM_MODE_SCALE: {
 			Vector3 dest_scl = p_skeleton->get_bone_pose(p_apply_bone).basis.get_scale();
-			if (setting.additive) {
+			if (std::get<8>(setting)) {
 				dest_scl[axis] = dest_scl[axis] * point;
 			} else if (rel) {
 				dest_scl = p_skeleton->get_bone_rest(p_apply_bone).basis.get_scale();
@@ -65160,7 +65002,7 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 	}
 
 	destination = p_skeleton->get_bone_pose(p_apply_bone).interpolate_with(destination, p_amount);
-	switch (setting.apply_transform_mode) {
+	switch (std::get<13>(setting)) {
 		case TRANSFORM_MODE_POSITION:
 			p_skeleton->set_bone_pose_position(p_apply_bone, destination.origin);
 			break;
@@ -65175,22 +65017,22 @@ void BoneConstraint3D::_process_convert(int p_index, Skeleton3D *p_skeleton, int
 
 void BoneConstraint3D::_process_copy(int p_index, Skeleton3D *p_skeleton, int p_apply_bone, const Transform3D &p_destination, float p_amount) {
 	const ConstraintSetting &setting = settings[p_index];
-	bool rel = setting.is_relative_effective(constraint_type);
+	bool rel = _cs_is_relative_effective(setting, constraint_type);
 	Transform3D cur_pose = p_skeleton->get_bone_pose(p_apply_bone);
 	Transform3D rest_pose = p_skeleton->get_bone_rest(p_apply_bone);
 	Transform3D target = cur_pose;
 
-	if (setting.copy_flags & TRANSFORM_FLAG_POSITION) {
+	if (std::get<21>(setting) & TRANSFORM_FLAG_POSITION) {
 		Vector3 pos = p_destination.origin;
 		for (int a = 0; a < 3; a++) {
-			if (!(setting.axis_flags & (1 << a))) {
+			if (!(std::get<22>(setting) & (1 << a))) {
 				pos[a] = 0.0f;
 				continue;
 			}
-			if (setting.invert_flags & (1 << a)) {
+			if (std::get<23>(setting) & (1 << a)) {
 				pos[a] = -pos[a];
 			}
-			if (setting.additive) {
+			if (std::get<8>(setting)) {
 				target.origin[a] = cur_pose.origin[a] + pos[a];
 			} else if (rel) {
 				target.origin[a] = rest_pose.origin[a] + pos[a];
@@ -65201,19 +65043,19 @@ void BoneConstraint3D::_process_copy(int p_index, Skeleton3D *p_skeleton, int p_
 		p_skeleton->set_bone_pose_position(p_apply_bone, cur_pose.origin.lerp(target.origin, p_amount));
 	}
 
-	if (setting.copy_flags & TRANSFORM_FLAG_ROTATION) {
+	if (std::get<21>(setting) & TRANSFORM_FLAG_ROTATION) {
 		Vector3 euler = p_destination.basis.get_euler();
 		for (int a = 0; a < 3; a++) {
-			if (!(setting.axis_flags & (1 << a))) {
+			if (!(std::get<22>(setting) & (1 << a))) {
 				euler[a] = 0.0f;
-			} else if (setting.invert_flags & (1 << a)) {
+			} else if (std::get<23>(setting) & (1 << a)) {
 				euler[a] = -euler[a];
 			}
 		}
 		Quaternion rot = Quaternion::from_euler(euler);
 		Quaternion base_rot = cur_pose.basis.get_rotation_quaternion();
 		Quaternion dst_rot = rot;
-		if (setting.additive) {
+		if (std::get<8>(setting)) {
 			dst_rot = base_rot * rot;
 		} else if (rel) {
 			dst_rot = rest_pose.basis.get_rotation_quaternion() * rot;
@@ -65221,20 +65063,20 @@ void BoneConstraint3D::_process_copy(int p_index, Skeleton3D *p_skeleton, int p_
 		p_skeleton->set_bone_pose_rotation(p_apply_bone, base_rot.slerp(dst_rot, p_amount));
 	}
 
-	if (setting.copy_flags & TRANSFORM_FLAG_SCALE) {
+	if (std::get<21>(setting) & TRANSFORM_FLAG_SCALE) {
 		Vector3 scl = p_destination.basis.get_scale();
 		Vector3 cur_scl = cur_pose.basis.get_scale();
 		Vector3 rest_scl = rest_pose.basis.get_scale();
 		Vector3 dst_scl = cur_scl;
 		for (int a = 0; a < 3; a++) {
-			if (!(setting.axis_flags & (1 << a))) {
+			if (!(std::get<22>(setting) & (1 << a))) {
 				continue;
 			}
 			real_t v = scl[a];
-			if ((setting.invert_flags & (1 << a)) && !Math::is_zero_approx(v)) {
+			if ((std::get<23>(setting) & (1 << a)) && !Math::is_zero_approx(v)) {
 				v = 1.0f / v;
 			}
-			if (setting.additive) {
+			if (std::get<8>(setting)) {
 				dst_scl[a] = cur_scl[a] * v;
 			} else if (rel) {
 				dst_scl[a] = rest_scl[a] * v;
@@ -65342,10 +65184,10 @@ void IKModifier3D::ChainSetting::update_chain_coordinate_bw(Skeleton3D *p_skelet
 	if (HEAD >= 0 && HEAD < (int)solver_info_list.size()) {
 		IKModifier3DSolverInfo *solver_info = solver_info_list[HEAD];
 		if (solver_info) {
-			Vector3 old_head_to_tail = solver_info->current_vector;
+			Vector3 old_head_to_tail = std::get<4>(*(solver_info));
 			Vector3 new_head_to_tail = (result - chain[HEAD]).normalized();
 			if (Math::is_equal_approx((double)old_head_to_tail.dot(new_head_to_tail), -1.0)) {
-				chain[TAIL] = chain[HEAD] + old_head_to_tail * solver_info->length;
+				chain[TAIL] = chain[HEAD] + old_head_to_tail * std::get<6>(*(solver_info));
 				return;
 			}
 		}
@@ -65364,10 +65206,10 @@ void IKModifier3D::ChainSetting::update_chain_coordinate_fw(Skeleton3D *p_skelet
 	if (TAIL >= 0 && TAIL < (int)solver_info_list.size()) {
 		IKModifier3DSolverInfo *solver_info = solver_info_list[HEAD];
 		if (solver_info) {
-			Vector3 old_head_to_tail = solver_info->current_vector;
+			Vector3 old_head_to_tail = std::get<4>(*(solver_info));
 			Vector3 new_head_to_tail = (chain[TAIL] - result).normalized();
 			if (Math::is_equal_approx((double)old_head_to_tail.dot(new_head_to_tail), -1.0)) {
-				chain[HEAD] = chain[TAIL] - old_head_to_tail * solver_info->length;
+				chain[HEAD] = chain[TAIL] - old_head_to_tail * std::get<6>(*(solver_info));
 				return;
 			}
 		}
@@ -65382,7 +65224,7 @@ void IKModifier3D::ChainSetting::cache_current_vector(Skeleton3D *p_skeleton, in
 	if (cur_head >= 0 && cur_head < (int)solver_info_list.size()) {
 		IKModifier3DSolverInfo *solver_info = solver_info_list[cur_head];
 		if (solver_info) {
-			solver_info->current_vector = (chain[cur_tail] - chain[cur_head]).normalized();
+			std::get<4>(*(solver_info)) = (chain[cur_tail] - chain[cur_head]).normalized();
 		}
 	}
 	cur_head = p_index;
@@ -65390,7 +65232,7 @@ void IKModifier3D::ChainSetting::cache_current_vector(Skeleton3D *p_skeleton, in
 	if (cur_tail < (int)chain.size() && cur_head < (int)solver_info_list.size()) {
 		IKModifier3DSolverInfo *solver_info = solver_info_list[cur_head];
 		if (solver_info) {
-			solver_info->current_vector = (chain[cur_tail] - chain[cur_head]).normalized();
+			std::get<4>(*(solver_info)) = (chain[cur_tail] - chain[cur_head]).normalized();
 		}
 	}
 }
@@ -65406,7 +65248,7 @@ void IKModifier3D::ChainSetting::cache_current_vectors(Skeleton3D *p_skeleton) {
 		if (!solver_info) {
 			continue;
 		}
-		solver_info->current_vector = (chain[TAIL] - chain[HEAD]).normalized();
+		std::get<4>(*(solver_info)) = (chain[TAIL] - chain[HEAD]).normalized();
 	}
 }
 
@@ -65424,12 +65266,12 @@ void IKModifier3D::ChainSetting::init_current_joint_rotations(Skeleton3D *p_skel
 		if (!solver_info) {
 			continue;
 		}
-		solver_info->current_lrest = p_skeleton->get_bone_pose(joints[i].second).basis.get_rotation_quaternion();
-		solver_info->current_grest = parent_gpose * solver_info->current_lrest;
-		solver_info->current_grest.normalize();
-		solver_info->current_lpose = solver_info->current_lrest;
-		solver_info->current_gpose = solver_info->current_grest;
-		parent_gpose = solver_info->current_gpose;
+		std::get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[i].second).basis.get_rotation_quaternion();
+		std::get<3>(*(solver_info)) = parent_gpose * std::get<1>(*(solver_info));
+		std::get<3>(*(solver_info)).normalize();
+		std::get<0>(*(solver_info)) = std::get<1>(*(solver_info));
+		std::get<2>(*(solver_info)) = std::get<3>(*(solver_info));
+		parent_gpose = std::get<2>(*(solver_info));
 	}
 	cache_current_vectors(p_skeleton);
 }
@@ -65448,24 +65290,24 @@ void IKModifier3D::ChainSetting::cache_iterate_joint_rotations(Skeleton3D *p_ske
 		if (!solver_info) {
 			continue;
 		}
-		solver_info->current_lrest = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
-		solver_info->current_grest = parent_gpose * solver_info->current_lrest;
-		solver_info->current_grest.normalize();
-		Vector3 from = solver_info->forward_vector;
-		Vector3 to = solver_info->current_grest.xform_inv(solver_info->current_vector).normalized();
-		Quaternion prev = solver_info->current_lpose;
+		std::get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
+		std::get<3>(*(solver_info)) = parent_gpose * std::get<1>(*(solver_info));
+		std::get<3>(*(solver_info)).normalize();
+		Vector3 from = std::get<5>(*(solver_info));
+		Vector3 to = std::get<3>(*(solver_info)).xform_inv(std::get<4>(*(solver_info))).normalized();
+		Quaternion prev = std::get<0>(*(solver_info));
 		if (joint_settings[HEAD].first == ROTATION_AXIS_ALL) {
-			solver_info->current_lpose = solver_info->current_lrest * get_swing(Quaternion(from, to), from);
+			std::get<0>(*(solver_info)) = std::get<1>(*(solver_info)) * get_swing(Quaternion(from, to), from);
 		} else {
-			solver_info->current_lpose = solver_info->current_lrest * get_from_to_rotation_by_axis(from, to, IKModifier3D::_js_get_rotation_axis_vector(joint_settings[HEAD]).normalized());
+			std::get<0>(*(solver_info)) = std::get<1>(*(solver_info)) * get_from_to_rotation_by_axis(from, to, IKModifier3D::_js_get_rotation_axis_vector(joint_settings[HEAD]).normalized());
 		}
-		double diff = prev.angle_to(solver_info->current_lpose);
+		double diff = prev.angle_to(std::get<0>(*(solver_info)));
 		if (!Math::is_zero_approx(diff)) {
-			solver_info->current_lpose = prev.slerp(solver_info->current_lpose, MIN(1.0, p_angular_delta_limit / diff));
+			std::get<0>(*(solver_info)) = prev.slerp(std::get<0>(*(solver_info)), MIN(1.0, p_angular_delta_limit / diff));
 		}
-		solver_info->current_gpose = parent_gpose * solver_info->current_lpose;
-		solver_info->current_gpose.normalize();
-		parent_gpose = solver_info->current_gpose;
+		std::get<2>(*(solver_info)) = parent_gpose * std::get<0>(*(solver_info));
+		std::get<2>(*(solver_info)).normalize();
+		parent_gpose = std::get<2>(*(solver_info));
 	}
 
 	if (chain.is_empty()) {
@@ -65479,7 +65321,7 @@ void IKModifier3D::ChainSetting::cache_iterate_joint_rotations(Skeleton3D *p_ske
 		if (!solver_info || TAIL >= (int)chain.size()) {
 			continue;
 		}
-		chain[TAIL] = chain[HEAD] + solver_info->current_gpose.xform(solver_info->forward_vector) * solver_info->length;
+		chain[TAIL] = chain[HEAD] + std::get<2>(*(solver_info)).xform(std::get<5>(*(solver_info))) * std::get<6>(*(solver_info));
 	}
 	cache_current_vectors(p_skeleton);
 }
@@ -65498,8 +65340,8 @@ void IKModifier3D::ChainSetting::init_iterate_joints(Skeleton3D *p_skeleton, boo
 			if (!solver_info_list[i]) {
 				solver_info_list[i] = memnew(IKModifier3DSolverInfo);
 			}
-			solver_info_list[i]->forward_vector = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
-			solver_info_list[i]->length = end_bone_length;
+			std::get<5>(*(solver_info_list[i])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
+			std::get<6>(*(solver_info_list[i])) = end_bone_length;
 			chain.push_back(p_skeleton->get_bone_global_pose(joints[i].second).xform(axis * end_bone_length));
 		} else if (!last) {
 			Vector3 axis = p_skeleton->get_bone_rest(joints[i + 1].second).origin;
@@ -65509,8 +65351,8 @@ void IKModifier3D::ChainSetting::init_iterate_joints(Skeleton3D *p_skeleton, boo
 			if (!solver_info_list[i]) {
 				solver_info_list[i] = memnew(IKModifier3DSolverInfo);
 			}
-			solver_info_list[i]->forward_vector = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
-			solver_info_list[i]->length = axis.length();
+			std::get<5>(*(solver_info_list[i])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(joint_settings[i]), axis.normalized());
+			std::get<6>(*(solver_info_list[i])) = axis.length();
 		}
 	}
 	init_current_joint_rotations(p_skeleton);
@@ -65566,20 +65408,20 @@ void IKModifier3D::ChainSetting::cache_spline_joint_rotations(Skeleton3D *p_skel
 			if (!solver_info) {
 				continue;
 			}
-			solver_info->current_lrest = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
-			solver_info->current_grest = parent_gpose * solver_info->current_lrest;
-			solver_info->current_grest.normalize();
-			Vector3 from = solver_info->forward_vector;
-			Vector3 to = solver_info->current_grest.xform_inv(solver_info->current_vector).normalized();
+			std::get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
+			std::get<3>(*(solver_info)) = parent_gpose * std::get<1>(*(solver_info));
+			std::get<3>(*(solver_info)).normalize();
+			Vector3 from = std::get<5>(*(solver_info));
+			Vector3 to = std::get<3>(*(solver_info)).xform_inv(std::get<4>(*(solver_info))).normalized();
 
 			Basis b = get_swing(Quaternion(from, to), from);
 			b.rotate_local(from, twists[HEAD] - parent_twist);
 			parent_twist = twists[HEAD];
-			solver_info->current_lpose = solver_info->current_lrest * b.get_rotation_quaternion();
+			std::get<0>(*(solver_info)) = std::get<1>(*(solver_info)) * b.get_rotation_quaternion();
 
-			solver_info->current_gpose = parent_gpose * solver_info->current_lpose;
-			solver_info->current_gpose.normalize();
-			parent_gpose = solver_info->current_gpose;
+			std::get<2>(*(solver_info)) = parent_gpose * std::get<0>(*(solver_info));
+			std::get<2>(*(solver_info)).normalize();
+			parent_gpose = std::get<2>(*(solver_info));
 		}
 	} else {
 		for (uint32_t i = 0; i < joints.size(); i++) {
@@ -65588,17 +65430,17 @@ void IKModifier3D::ChainSetting::cache_spline_joint_rotations(Skeleton3D *p_skel
 			if (!solver_info) {
 				continue;
 			}
-			solver_info->current_lrest = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
-			solver_info->current_grest = parent_gpose * solver_info->current_lrest;
-			solver_info->current_grest.normalize();
-			Vector3 from = solver_info->forward_vector;
-			Vector3 to = solver_info->current_grest.xform_inv(solver_info->current_vector).normalized();
+			std::get<1>(*(solver_info)) = p_skeleton->get_bone_pose(joints[HEAD].second).basis.get_rotation_quaternion();
+			std::get<3>(*(solver_info)) = parent_gpose * std::get<1>(*(solver_info));
+			std::get<3>(*(solver_info)).normalize();
+			Vector3 from = std::get<5>(*(solver_info));
+			Vector3 to = std::get<3>(*(solver_info)).xform_inv(std::get<4>(*(solver_info))).normalized();
 
-			solver_info->current_lpose = solver_info->current_lrest * get_swing(Quaternion(from, to), from);
+			std::get<0>(*(solver_info)) = std::get<1>(*(solver_info)) * get_swing(Quaternion(from, to), from);
 
-			solver_info->current_gpose = parent_gpose * solver_info->current_lpose;
-			solver_info->current_gpose.normalize();
-			parent_gpose = solver_info->current_gpose;
+			std::get<2>(*(solver_info)) = parent_gpose * std::get<0>(*(solver_info));
+			std::get<2>(*(solver_info)).normalize();
+			parent_gpose = std::get<2>(*(solver_info));
 		}
 	}
 	cache_current_vectors(p_skeleton);
@@ -65608,8 +65450,8 @@ void IKModifier3D::ChainSetting::cache_two_bone_vectors(Skeleton3D *p_skeleton) 
 	if (!is_two_bone_valid()) {
 		return;
 	}
-	root_joint_solver_info->current_vector = (mid_pos - root_pos).normalized();
-	mid_joint_solver_info->current_vector = (end_pos - mid_pos).normalized();
+	std::get<4>(*(root_joint_solver_info)) = (mid_pos - root_pos).normalized();
+	std::get<4>(*(mid_joint_solver_info)) = (end_pos - mid_pos).normalized();
 }
 
 void IKModifier3D::ChainSetting::init_two_bone_joint_rotations(Skeleton3D *p_skeleton) {
@@ -65622,19 +65464,19 @@ void IKModifier3D::ChainSetting::init_two_bone_joint_rotations(Skeleton3D *p_ske
 	if (parent >= 0) {
 		parent_gpose = p_skeleton->get_bone_global_pose(parent).basis.get_rotation_quaternion();
 	}
-	root_joint_solver_info->current_lrest = p_skeleton->get_bone_pose(root_bone.second).basis.get_rotation_quaternion();
-	root_joint_solver_info->current_grest = parent_gpose * root_joint_solver_info->current_lrest;
-	root_joint_solver_info->current_grest.normalize();
-	root_joint_solver_info->current_lpose = root_joint_solver_info->current_lrest;
-	root_joint_solver_info->current_gpose = root_joint_solver_info->current_grest;
-	parent_gpose = root_joint_solver_info->current_gpose;
+	std::get<1>(*(root_joint_solver_info)) = p_skeleton->get_bone_pose(root_bone.second).basis.get_rotation_quaternion();
+	std::get<3>(*(root_joint_solver_info)) = parent_gpose * std::get<1>(*(root_joint_solver_info));
+	std::get<3>(*(root_joint_solver_info)).normalize();
+	std::get<0>(*(root_joint_solver_info)) = std::get<1>(*(root_joint_solver_info));
+	std::get<2>(*(root_joint_solver_info)) = std::get<3>(*(root_joint_solver_info));
+	parent_gpose = std::get<2>(*(root_joint_solver_info));
 
-	mid_joint_solver_info->current_lrest = p_skeleton->get_bone_global_pose(root_bone.second).basis.get_rotation_quaternion().inverse() *
+	std::get<1>(*(mid_joint_solver_info)) = p_skeleton->get_bone_global_pose(root_bone.second).basis.get_rotation_quaternion().inverse() *
 			p_skeleton->get_bone_global_pose(middle_bone.second).basis.get_rotation_quaternion();
-	mid_joint_solver_info->current_grest = parent_gpose * mid_joint_solver_info->current_lrest;
-	mid_joint_solver_info->current_grest.normalize();
-	mid_joint_solver_info->current_lpose = mid_joint_solver_info->current_lrest;
-	mid_joint_solver_info->current_gpose = mid_joint_solver_info->current_grest;
+	std::get<3>(*(mid_joint_solver_info)) = parent_gpose * std::get<1>(*(mid_joint_solver_info));
+	std::get<3>(*(mid_joint_solver_info)).normalize();
+	std::get<0>(*(mid_joint_solver_info)) = std::get<1>(*(mid_joint_solver_info));
+	std::get<2>(*(mid_joint_solver_info)) = std::get<3>(*(mid_joint_solver_info));
 
 	cache_two_bone_vectors(p_skeleton);
 }
@@ -65650,29 +65492,29 @@ void IKModifier3D::ChainSetting::cache_two_bone_joint_rotations(Skeleton3D *p_sk
 		parent_gpose = p_skeleton->get_bone_global_pose(parent).basis.get_rotation_quaternion();
 	}
 
-	root_joint_solver_info->current_lrest = p_skeleton->get_bone_pose(root_bone.second).basis.get_rotation_quaternion();
-	root_joint_solver_info->current_grest = parent_gpose * root_joint_solver_info->current_lrest;
-	root_joint_solver_info->current_grest.normalize();
+	std::get<1>(*(root_joint_solver_info)) = p_skeleton->get_bone_pose(root_bone.second).basis.get_rotation_quaternion();
+	std::get<3>(*(root_joint_solver_info)) = parent_gpose * std::get<1>(*(root_joint_solver_info));
+	std::get<3>(*(root_joint_solver_info)).normalize();
 
-	Vector3 from = root_joint_solver_info->forward_vector;
-	Vector3 to = root_joint_solver_info->current_grest.xform_inv(root_joint_solver_info->current_vector).normalized();
-	root_joint_solver_info->current_lpose = root_joint_solver_info->current_lrest * get_swing(Quaternion(from, to), from);
+	Vector3 from = std::get<5>(*(root_joint_solver_info));
+	Vector3 to = std::get<3>(*(root_joint_solver_info)).xform_inv(std::get<4>(*(root_joint_solver_info))).normalized();
+	std::get<0>(*(root_joint_solver_info)) = std::get<1>(*(root_joint_solver_info)) * get_swing(Quaternion(from, to), from);
 
-	root_joint_solver_info->current_gpose = parent_gpose * root_joint_solver_info->current_lpose;
-	root_joint_solver_info->current_gpose.normalize();
-	Quaternion root_gpose = root_joint_solver_info->current_gpose;
+	std::get<2>(*(root_joint_solver_info)) = parent_gpose * std::get<0>(*(root_joint_solver_info));
+	std::get<2>(*(root_joint_solver_info)).normalize();
+	Quaternion root_gpose = std::get<2>(*(root_joint_solver_info));
 
-	mid_joint_solver_info->current_lrest = p_skeleton->get_bone_global_pose(root_bone.second).basis.get_rotation_quaternion().inverse() *
+	std::get<1>(*(mid_joint_solver_info)) = p_skeleton->get_bone_global_pose(root_bone.second).basis.get_rotation_quaternion().inverse() *
 			p_skeleton->get_bone_global_pose(middle_bone.second).basis.get_rotation_quaternion();
-	mid_joint_solver_info->current_grest = root_gpose * mid_joint_solver_info->current_lrest;
-	mid_joint_solver_info->current_grest.normalize();
+	std::get<3>(*(mid_joint_solver_info)) = root_gpose * std::get<1>(*(mid_joint_solver_info));
+	std::get<3>(*(mid_joint_solver_info)).normalize();
 
-	from = mid_joint_solver_info->forward_vector;
-	to = mid_joint_solver_info->current_grest.xform_inv(mid_joint_solver_info->current_vector).normalized();
-	mid_joint_solver_info->current_lpose = mid_joint_solver_info->current_lrest * get_swing(Quaternion(from, to), from);
+	from = std::get<5>(*(mid_joint_solver_info));
+	to = std::get<3>(*(mid_joint_solver_info)).xform_inv(std::get<4>(*(mid_joint_solver_info))).normalized();
+	std::get<0>(*(mid_joint_solver_info)) = std::get<1>(*(mid_joint_solver_info)) * get_swing(Quaternion(from, to), from);
 
-	mid_joint_solver_info->current_gpose = root_gpose * mid_joint_solver_info->current_lpose;
-	mid_joint_solver_info->current_gpose.normalize();
+	std::get<2>(*(mid_joint_solver_info)) = root_gpose * std::get<0>(*(mid_joint_solver_info));
+	std::get<2>(*(mid_joint_solver_info)).normalize();
 
 	bool is_pole_defined = pole_direction != SECONDARY_DIRECTION_NONE &&
 			(pole_direction != SECONDARY_DIRECTION_CUSTOM || !pole_direction_vector.is_zero_approx());
@@ -65681,8 +65523,8 @@ void IKModifier3D::ChainSetting::cache_two_bone_joint_rotations(Skeleton3D *p_sk
 		if (pole_dir.is_zero_approx()) {
 			return;
 		}
-		Vector3 a = mid_joint_solver_info->current_vector.normalized();
-		Vector3 k = mid_joint_solver_info->current_gpose.xform(get_pole_direction_vector()).normalized();
+		Vector3 a = std::get<4>(*(mid_joint_solver_info)).normalized();
+		Vector3 k = std::get<2>(*(mid_joint_solver_info)).xform(get_pole_direction_vector()).normalized();
 		Vector3 n = pole_dir.cross((mid_pos - root_pos).normalized()).normalized();
 
 		if (a.is_zero_approx() || k.is_zero_approx() || n.is_zero_approx() || Math::is_zero_approx(n.dot(k))) {
@@ -65708,17 +65550,17 @@ void IKModifier3D::ChainSetting::cache_two_bone_joint_rotations(Skeleton3D *p_sk
 		double s2 = pole_proj.is_zero_approx() ? Math::abs(t2) : k2p.dot(pole_proj);
 
 		double t = s1 >= s2 ? t1 : t2;
-		Quaternion root_roll_rot(root_joint_solver_info->forward_vector, t);
-		Quaternion mid_roll_rot(mid_joint_solver_info->forward_vector, t);
+		Quaternion root_roll_rot(std::get<5>(*(root_joint_solver_info)), t);
+		Quaternion mid_roll_rot(std::get<5>(*(mid_joint_solver_info)), t);
 
-		root_joint_solver_info->current_lpose = root_joint_solver_info->current_lpose * root_roll_rot;
-		root_joint_solver_info->current_gpose = parent_gpose * root_joint_solver_info->current_lpose;
-		root_joint_solver_info->current_gpose.normalize();
-		root_gpose = root_joint_solver_info->current_gpose;
+		std::get<0>(*(root_joint_solver_info)) = std::get<0>(*(root_joint_solver_info)) * root_roll_rot;
+		std::get<2>(*(root_joint_solver_info)) = parent_gpose * std::get<0>(*(root_joint_solver_info));
+		std::get<2>(*(root_joint_solver_info)).normalize();
+		root_gpose = std::get<2>(*(root_joint_solver_info));
 
-		mid_joint_solver_info->current_lpose = root_roll_rot.inverse() * mid_joint_solver_info->current_lpose * mid_roll_rot;
-		mid_joint_solver_info->current_gpose = root_gpose * mid_joint_solver_info->current_lpose;
-		mid_joint_solver_info->current_gpose.normalize();
+		std::get<0>(*(mid_joint_solver_info)) = root_roll_rot.inverse() * std::get<0>(*(mid_joint_solver_info)) * mid_roll_rot;
+		std::get<2>(*(mid_joint_solver_info)) = root_gpose * std::get<0>(*(mid_joint_solver_info));
+		std::get<2>(*(mid_joint_solver_info)).normalize();
 	}
 }
 
@@ -66219,7 +66061,7 @@ Vector3 IKModifier3D::get_bone_vector(int p_index, int p_joint) const {
 	if (!infos[p_joint]) {
 		return Vector3();
 	}
-	return infos[p_joint]->forward_vector * infos[p_joint]->length;
+	return std::get<5>(*(infos[p_joint])) * std::get<6>(*(infos[p_joint]));
 }
 #endif // TOOLS_ENABLED
 
@@ -66435,8 +66277,8 @@ void IKModifier3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
 					continue;
 				}
 				setting->solver_info_list[i] = memnew(IKModifier3DSolverInfo);
-				setting->solver_info_list[i]->forward_vector = axis.normalized();
-				setting->solver_info_list[i]->length = setting->end_bone_length;
+				std::get<5>(*(setting->solver_info_list[i])) = axis.normalized();
+				std::get<6>(*(setting->solver_info_list[i])) = setting->end_bone_length;
 				setting->chain.push_back(p_skeleton->get_bone_global_pose(setting->joints[i].second).xform(axis * setting->end_bone_length));
 			} else if (!last) {
 				Vector3 axis = p_skeleton->get_bone_rest(setting->joints[i + 1].second).origin;
@@ -66445,11 +66287,11 @@ void IKModifier3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
 					continue;
 				}
 				setting->solver_info_list[i] = memnew(IKModifier3DSolverInfo);
-				setting->solver_info_list[i]->forward_vector = axis.normalized();
-				setting->solver_info_list[i]->length = axis.length();
+				std::get<5>(*(setting->solver_info_list[i])) = axis.normalized();
+				std::get<6>(*(setting->solver_info_list[i])) = axis.length();
 			}
 			if (setting->solver_info_list[i]) {
-				accum += setting->solver_info_list[i]->length;
+				accum += std::get<6>(*(setting->solver_info_list[i]));
 			}
 			setting->chain_length_accum[i] = accum;
 		}
@@ -66512,8 +66354,8 @@ void IKModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
 		global_rest_origin = orig;
 		if (!axis.is_zero_approx()) {
 			setting->mid_pos = p_skeleton->get_bone_global_pose(setting->middle_bone.second).origin;
-			setting->mid_joint_solver_info->forward_vector = p_skeleton->get_bone_global_rest(setting->middle_bone.second).basis.get_rotation_quaternion().xform_inv(axis).normalized();
-			setting->mid_joint_solver_info->length = axis.length();
+			std::get<5>(*(setting->mid_joint_solver_info)) = p_skeleton->get_bone_global_rest(setting->middle_bone.second).basis.get_rotation_quaternion().xform_inv(axis).normalized();
+			std::get<6>(*(setting->mid_joint_solver_info)) = axis.length();
 		} else {
 			_clear_joints(p_index);
 			return;
@@ -66523,15 +66365,15 @@ void IKModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
 		axis = global_rest_origin - orig;
 		if (!axis.is_zero_approx()) {
 			setting->root_pos = p_skeleton->get_bone_global_pose(setting->root_bone.second).origin;
-			setting->root_joint_solver_info->forward_vector = p_skeleton->get_bone_global_rest(setting->root_bone.second).basis.get_rotation_quaternion().xform_inv(axis).normalized();
-			setting->root_joint_solver_info->length = axis.length();
+			std::get<5>(*(setting->root_joint_solver_info)) = p_skeleton->get_bone_global_rest(setting->root_bone.second).basis.get_rotation_quaternion().xform_inv(axis).normalized();
+			std::get<6>(*(setting->root_joint_solver_info)) = axis.length();
 		} else {
 			_clear_joints(p_index);
 			return;
 		}
 
 		setting->init_two_bone_joint_rotations(p_skeleton);
-		double total_length = setting->root_joint_solver_info->length + setting->mid_joint_solver_info->length;
+		double total_length = std::get<6>(*(setting->root_joint_solver_info)) + std::get<6>(*(setting->mid_joint_solver_info));
 		setting->cached_length_sq = total_length * total_length;
 		return;
 	}
@@ -66550,21 +66392,21 @@ void IKModifier3D::_update_bone_axis(Skeleton3D *p_skeleton, int p_index) {
 			continue;
 		}
 		if (use_rot_axis) {
-			solver_info_list[j]->forward_vector = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[j]), axis.normalized());
+			std::get<5>(*(solver_info_list[j])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[j]), axis.normalized());
 		} else {
-			solver_info_list[j]->forward_vector = axis.normalized();
+			std::get<5>(*(solver_info_list[j])) = axis.normalized();
 		}
-		solver_info_list[j]->length = axis.length();
+		std::get<6>(*(solver_info_list[j])) = axis.length();
 	}
 	if (setting->extend_end_bone && len >= 0 && solver_info_list[len]) {
 		Vector3 axis = IKModifier3D::get_bone_axis(p_skeleton, setting->end_bone.second, setting->end_bone_direction, mutable_bone_axes);
 		if (!axis.is_zero_approx()) {
 			if (use_rot_axis) {
-				solver_info_list[len]->forward_vector = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[len]), axis.normalized());
+				std::get<5>(*(solver_info_list[len])) = snap_vector_to_plane(IKModifier3D::_js_get_rotation_axis_vector(setting->joint_settings[len]), axis.normalized());
 			} else {
-				solver_info_list[len]->forward_vector = axis.normalized();
+				std::get<5>(*(solver_info_list[len])) = axis.normalized();
 			}
-			solver_info_list[len]->length = setting->end_bone_length;
+			std::get<6>(*(solver_info_list[len])) = setting->end_bone_length;
 		}
 	}
 }
@@ -66651,10 +66493,10 @@ void IKModifier3D::_process_iterate_joints(double p_delta, Skeleton3D *p_skeleto
 
 	for (uint32_t i = 0; i < p_setting->solver_info_list.size(); i++) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(solver_info->length)) {
+		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
 			continue;
 		}
-		p_skeleton->set_bone_pose_rotation(p_setting->joints[i].second, solver_info->current_lpose);
+		p_skeleton->set_bone_pose_rotation(p_setting->joints[i].second, std::get<0>(*(solver_info)));
 	}
 
 	p_setting->simulated = true;
@@ -66667,7 +66509,7 @@ void IKModifier3D::_solve_ccd_iteration(Skeleton3D *p_skeleton, ChainSetting *p_
 	for (int ancestor = joint_size - 1; ancestor >= 0; ancestor--) {
 		for (int i = ancestor; i < joint_size; i++) {
 			IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-			if (!solver_info || Math::is_zero_approx(solver_info->length)) {
+			if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
 				continue;
 			}
 			int HEAD = i;
@@ -66688,7 +66530,7 @@ void IKModifier3D::_solve_ccd_iteration(Skeleton3D *p_skeleton, ChainSetting *p_
 			p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, current_head + to_rot.xform(to_tail));
 
 			if (p_setting->joint_settings[HEAD].first != ROTATION_AXIS_ALL) {
-				p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], solver_info->current_grest, p_setting->chain[TAIL] - p_setting->chain[HEAD]));
+				p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], std::get<3>(*(solver_info)), p_setting->chain[TAIL] - p_setting->chain[HEAD]));
 			}
 		}
 	}
@@ -66701,7 +66543,7 @@ void IKModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting 
 	bool first = true;
 	for (int i = joint_size - 1; i >= 0; i--) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(solver_info->length)) {
+		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
 			continue;
 		}
 		int HEAD = i;
@@ -66712,10 +66554,10 @@ void IKModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting 
 			first = false;
 		}
 
-		p_setting->update_chain_coordinate_bw(p_skeleton, HEAD, limit_length(p_setting->chain[TAIL], p_setting->chain[HEAD], solver_info->length));
+		p_setting->update_chain_coordinate_bw(p_skeleton, HEAD, limit_length(p_setting->chain[TAIL], p_setting->chain[HEAD], std::get<6>(*(solver_info))));
 
 		if (p_setting->joint_settings[HEAD].first != ROTATION_AXIS_ALL) {
-			p_setting->update_chain_coordinate_bw(p_skeleton, HEAD, p_setting->chain[TAIL] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], solver_info->current_grest, p_setting->chain[HEAD] - p_setting->chain[TAIL]));
+			p_setting->update_chain_coordinate_bw(p_skeleton, HEAD, p_setting->chain[TAIL] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], std::get<3>(*(solver_info)), p_setting->chain[HEAD] - p_setting->chain[TAIL]));
 		}
 	}
 
@@ -66723,7 +66565,7 @@ void IKModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting 
 	first = true;
 	for (int i = 0; i < joint_size; i++) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(solver_info->length)) {
+		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
 			continue;
 		}
 		int HEAD = i;
@@ -66734,10 +66576,10 @@ void IKModifier3D::_solve_fabrik_iteration(Skeleton3D *p_skeleton, ChainSetting 
 			first = false;
 		}
 
-		p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[TAIL], solver_info->length));
+		p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[TAIL], std::get<6>(*(solver_info))));
 
 		if (p_setting->joint_settings[HEAD].first != ROTATION_AXIS_ALL) {
-			p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], solver_info->current_grest, p_setting->chain[TAIL] - p_setting->chain[HEAD]));
+			p_setting->update_chain_coordinate_fw(p_skeleton, TAIL, p_setting->chain[HEAD] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[HEAD], std::get<3>(*(solver_info)), p_setting->chain[TAIL] - p_setting->chain[HEAD]));
 		}
 	}
 }
@@ -66748,7 +66590,7 @@ void IKModifier3D::_solve_jacobian_iteration(Skeleton3D *p_skeleton, ChainSettin
 
 	for (int i = 0; i < joint_size; i++) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(solver_info->length)) {
+		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
 			continue;
 		}
 		int HEAD = i;
@@ -66772,7 +66614,7 @@ void IKModifier3D::_solve_jacobian_iteration(Skeleton3D *p_skeleton, ChainSettin
 
 			int k = j - 1;
 			if (p_setting->joint_settings[k].first != ROTATION_AXIS_ALL) {
-				p_setting->update_chain_coordinate_fw(p_skeleton, j, p_setting->chain[k] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[k], solver_info->current_grest, p_setting->chain[j] - p_setting->chain[k]));
+				p_setting->update_chain_coordinate_fw(p_skeleton, j, p_setting->chain[k] + IKModifier3D::_js_get_projected_rotation(p_setting->joint_settings[k], std::get<3>(*(solver_info)), p_setting->chain[j] - p_setting->chain[k]));
 			}
 		}
 	}
@@ -66817,10 +66659,10 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 				break;
 			}
 			IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-			if (!solver_info || Math::is_zero_approx(solver_info->length)) {
+			if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
 				continue;
 			}
-			fade_in_denom += solver_info->length;
+			fade_in_denom += std::get<6>(*(solver_info));
 		}
 	}
 
@@ -66836,7 +66678,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 
 	for (uint32_t i = 0; i < p_setting->solver_info_list.size(); i++) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(solver_info->length)) {
+		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
 			continue;
 		}
 		uint32_t HEAD = i;
@@ -66844,7 +66686,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 		bool is_fitting_first = HEAD == chain_path_start;
 
 		if (ended > 0) {
-			p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[HEAD] + end_vector, solver_info->length));
+			p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[HEAD] + end_vector, std::get<6>(*(solver_info))));
 			if (p_setting->tilt_enabled) {
 				if (p_setting->tilt_fade_out < 0) {
 					p_setting->twists[HEAD] = 0.0;
@@ -66854,7 +66696,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 					if (ended == 1) {
 						end_to_end_length = p_setting->chain[TAIL].distance_to(end_point);
 					} else {
-						end_to_end_length += solver_info->length;
+						end_to_end_length += std::get<6>(*(solver_info));
 					}
 					double fade_out_dumping = CLAMP(end_to_end_length / fade_out_denom, 0.0, 1.0);
 					p_setting->twists[HEAD] = Math::lerp(ended == 1 ? Math::lerp((double)tilts[last_nearest], (double)tilts[last_nearest_next], last_interpolate) : (double)tilts[point_last], 0.0, fade_out_dumping);
@@ -66865,7 +66707,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 		} else if (point_count == 1 || HEAD <= chain_path_start) {
 			bool update_coordinate = !is_fitting_first || point_count == 1;
 			if (update_coordinate) {
-				p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[HEAD] + start_vector, solver_info->length));
+				p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_setting->chain[HEAD] + start_vector, std::get<6>(*(solver_info))));
 			}
 			if (p_setting->tilt_enabled) {
 				if (p_setting->tilt_fade_in < 0) {
@@ -66882,7 +66724,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 			}
 		}
 
-		double lsq = solver_info->length * solver_info->length;
+		double lsq = std::get<6>(*(solver_info)) * std::get<6>(*(solver_info));
 		Vector3 head_in_chain_space = p_curve_space.xform_inv(p_setting->chain[HEAD]);
 		double interpolate = 0.0;
 		uint32_t nearest = p_setting->find_nearest_point(head_in_chain_space, lsq, points, p_curve->is_closed(), last_nearest, &interpolate);
@@ -66894,7 +66736,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 				Vector3 chain_end = (p_setting->chain[HEAD] - p_setting->chain[HEAD - 1]).normalized();
 				Vector3 path_end = (p_curve_space.xform(points[point_last]) - p_setting->chain[HEAD]).normalized();
 				double rest_path_length = path_length - Math::lerp((double)dists[last_nearest], (double)dists[last_nearest_next], last_interpolate);
-				interpolate = CLAMP(rest_path_length / solver_info->length, 0.0, 1.0);
+				interpolate = CLAMP(rest_path_length / std::get<6>(*(solver_info)), 0.0, 1.0);
 				end_vector = chain_end.lerp(path_end, interpolate);
 
 				int denom_end = p_setting->tilt_fade_out > 0 ? CLAMP((int)joint_last - p_setting->tilt_fade_out, 0, (int)last_nearest) : -1;
@@ -66905,10 +66747,10 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 							break;
 						}
 						IKModifier3DSolverInfo *end_solver_info = p_setting->solver_info_list[e];
-						if (!end_solver_info || Math::is_zero_approx(end_solver_info->length)) {
+						if (!end_solver_info || Math::is_zero_approx(std::get<6>(*(end_solver_info)))) {
 							continue;
 						}
-						fade_out_denom += end_solver_info->length;
+						fade_out_denom += std::get<6>(*(end_solver_info));
 					}
 				}
 				ended = 1;
@@ -66917,7 +66759,7 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 			}
 		}
 		uint32_t nearest_next = p_curve->is_closed() ? Math::posmod(nearest + 1, point_count) : CLAMP(nearest, (uint32_t)0, point_last);
-		p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_curve_space.xform(points[nearest].lerp(points[nearest_next], interpolate)), solver_info->length));
+		p_setting->update_chain_coordinate(p_skeleton, TAIL, limit_length(p_setting->chain[HEAD], p_curve_space.xform(points[nearest].lerp(points[nearest_next], interpolate)), std::get<6>(*(solver_info))));
 		if (!is_fitting_first) {
 			p_setting->twists[HEAD] = Math::lerp((double)tilts[last_nearest], (double)tilts[last_nearest_next], last_interpolate);
 		}
@@ -66930,10 +66772,10 @@ void IKModifier3D::_process_spline_joints(double p_delta, Skeleton3D *p_skeleton
 
 	for (uint32_t i = 0; i < p_setting->solver_info_list.size(); i++) {
 		IKModifier3DSolverInfo *solver_info = p_setting->solver_info_list[i];
-		if (!solver_info || Math::is_zero_approx(solver_info->length)) {
+		if (!solver_info || Math::is_zero_approx(std::get<6>(*(solver_info)))) {
 			continue;
 		}
-		p_skeleton->set_bone_pose_rotation(p_setting->joints[i].second, solver_info->current_lpose);
+		p_skeleton->set_bone_pose_rotation(p_setting->joints[i].second, std::get<0>(*(solver_info)));
 	}
 }
 
@@ -66948,10 +66790,10 @@ void IKModifier3D::_process_two_bone_joints(double p_delta, Skeleton3D *p_skelet
 	double rd_len_sq = root_to_destination.length_squared();
 	if (rd_len_sq >= p_setting->cached_length_sq) {
 		Vector3 rd_nrm = root_to_destination.normalized();
-		p_setting->mid_pos = p_setting->root_pos + rd_nrm * p_setting->root_joint_solver_info->length;
-		p_setting->end_pos = p_setting->mid_pos + rd_nrm * p_setting->mid_joint_solver_info->length;
+		p_setting->mid_pos = p_setting->root_pos + rd_nrm * std::get<6>(*(p_setting->root_joint_solver_info));
+		p_setting->end_pos = p_setting->mid_pos + rd_nrm * std::get<6>(*(p_setting->mid_joint_solver_info));
 	} else {
-		double sub = p_setting->root_joint_solver_info->length - p_setting->mid_joint_solver_info->length;
+		double sub = std::get<6>(*(p_setting->root_joint_solver_info)) - std::get<6>(*(p_setting->mid_joint_solver_info));
 		if (rd_len_sq < sub * sub) {
 			Vector3 push_nrm = (destination - p_setting->root_pos).normalized();
 			destination = p_setting->root_pos + push_nrm * Math::abs(sub);
@@ -66963,8 +66805,8 @@ void IKModifier3D::_process_two_bone_joints(double p_delta, Skeleton3D *p_skelet
 		Vector3 u = root_to_destination.normalized();
 		Vector3 pole_vec = get_projected_normal(p_setting->root_pos, p_setting->end_pos, p_pole_destination);
 
-		double r_root = p_setting->root_joint_solver_info->length;
-		double r_mid = p_setting->mid_joint_solver_info->length;
+		double r_root = std::get<6>(*(p_setting->root_joint_solver_info));
+		double r_mid = std::get<6>(*(p_setting->mid_joint_solver_info));
 
 		double a = (l_chain * l_chain + r_root * r_root - r_mid * r_mid) / (2.0 * l_chain);
 		double h2 = MAX(0.0, r_root * r_root - a * a);
@@ -66979,8 +66821,8 @@ void IKModifier3D::_process_two_bone_joints(double p_delta, Skeleton3D *p_skelet
 	p_setting->cache_two_bone_vectors(p_skeleton);
 	p_setting->cache_two_bone_joint_rotations(p_skeleton, p_pole_destination);
 
-	p_skeleton->set_bone_pose_rotation(p_setting->root_bone.second, p_setting->root_joint_solver_info->current_lpose);
-	p_skeleton->set_bone_pose_rotation(p_setting->middle_bone.second, get_local_pose_rotation(p_skeleton, p_setting->middle_bone.second, p_setting->mid_joint_solver_info->current_gpose));
+	p_skeleton->set_bone_pose_rotation(p_setting->root_bone.second, std::get<0>(*(p_setting->root_joint_solver_info)));
+	p_skeleton->set_bone_pose_rotation(p_setting->middle_bone.second, get_local_pose_rotation(p_skeleton, p_setting->middle_bone.second, std::get<2>(*(p_setting->mid_joint_solver_info))));
 }
 
 #if !defined(_3D_DISABLED)
@@ -67246,12 +67088,12 @@ bool PhysicsBody3D::move_and_collide(const PS3DT::MotionParameters &p_parameters
 	bool colliding = PhysicsServer3D::body_test_motion(get_rid(), p_parameters, &r_result);
 
 	if (p_cancel_sliding) {
-		real_t motion_length = p_parameters.motion.length();
+		real_t motion_length = std::get<1>(p_parameters).length();
 		real_t precision = 0.001f;
 
 		if (colliding) {
-			precision += motion_length * (r_result.collision_unsafe_fraction - r_result.collision_safe_fraction);
-			if (r_result.collisions[0].first.second > p_parameters.margin + precision) {
+			precision += motion_length * (std::get<4>(r_result) - std::get<3>(r_result));
+			if (std::get<5>(r_result)[0].first.second > std::get<2>(p_parameters) + precision) {
 				p_cancel_sliding = false;
 			}
 		}
@@ -67259,27 +67101,27 @@ bool PhysicsBody3D::move_and_collide(const PS3DT::MotionParameters &p_parameters
 		if (p_cancel_sliding) {
 			Vector3 motion_normal;
 			if (motion_length > CMP_EPSILON) {
-				motion_normal = p_parameters.motion / motion_length;
+				motion_normal = std::get<1>(p_parameters) / motion_length;
 			}
 
-			real_t projected_length = r_result.travel.dot(motion_normal);
-			Vector3 recovery = r_result.travel - motion_normal * projected_length;
-			if (recovery.length() < p_parameters.margin + precision) {
-				r_result.travel = motion_normal * projected_length;
-				r_result.remainder = p_parameters.motion - r_result.travel;
+			real_t projected_length = std::get<0>(r_result).dot(motion_normal);
+			Vector3 recovery = std::get<0>(r_result) - motion_normal * projected_length;
+			if (recovery.length() < std::get<2>(p_parameters) + precision) {
+				std::get<0>(r_result) = motion_normal * projected_length;
+				std::get<1>(r_result) = std::get<1>(p_parameters) - std::get<0>(r_result);
 			}
 		}
 	}
 
 	for (int i = 0; i < 3; i++) {
 		if (locked_axis & (1 << i)) {
-			r_result.travel[i] = 0;
+			std::get<0>(r_result)[i] = 0;
 		}
 	}
 
 	if (!p_test_only) {
-		Transform3D gt = p_parameters.from;
-		gt.origin += r_result.travel;
+		Transform3D gt = std::get<0>(p_parameters);
+		gt.origin += std::get<0>(r_result);
 		set_global_transform(gt);
 	}
 
@@ -67292,9 +67134,9 @@ bool PhysicsBody3D::test_move(const Transform3D &p_from, const Vector3 &p_motion
 	PS3DT::MotionResult temp_result;
 	PS3DT::MotionResult *r = r_result ? r_result : &temp_result;
 
-	PS3DT::MotionParameters parameters(p_from, p_motion, p_margin);
-	parameters.recovery_as_collision = p_recovery_as_collision;
-	parameters.max_collisions = p_max_collisions;
+	PS3DT::MotionParameters parameters = PS3DT::make_motion_params(p_from, p_motion, p_margin);
+	std::get<6>(parameters) = p_recovery_as_collision;
+	std::get<3>(parameters) = p_max_collisions;
 
 	return PhysicsServer3D::body_test_motion(get_rid(), parameters, r);
 }
@@ -67481,8 +67323,8 @@ Vector3 PhysicsBody3D::get_constant_torque() const {
 void PhysicsBody3D::_set_collision_direction(const PS3DT::MotionResult &p_result, uint8_t &r_state, uint8_t p_apply_state) {
 	r_state = 0;
 	if (cm_motion_mode == MOTION_MODE_GROUNDED && cm_up_direction != Vector3()) {
-		for (int i = p_result.collision_count - 1; i >= 0; i--) {
-			const Vector3 &col_normal = p_result.collisions[i].first.first[1];
+		for (int i = std::get<6>(p_result) - 1; i >= 0; i--) {
+			const Vector3 &col_normal = std::get<5>(p_result)[i].first.first[1];
 			real_t floor_angle = Math::acos(col_normal.dot(cm_up_direction));
 			if (floor_angle <= cm_floor_max_angle + 0.01f) {
 				r_state |= CM_FLOOR_BIT;
@@ -67502,10 +67344,10 @@ void PhysicsBody3D::_set_collision_direction(const PS3DT::MotionResult &p_result
 			}
 		}
 	} else {
-		if (p_result.collision_count > 0) {
+		if (std::get<6>(p_result) > 0) {
 			r_state |= CM_WALL_BIT;
 			if (p_apply_state & CM_WALL_BIT) {
-				cm_wall_normal = p_result.collisions[0].first.first[1];
+				cm_wall_normal = std::get<5>(p_result)[0].first.first[1];
 			}
 		}
 	}
@@ -67517,10 +67359,10 @@ void PhysicsBody3D::apply_floor_snap() {
 	}
 
 	real_t length = MAX(cm_floor_snap_length, cm_margin);
-	PS3DT::MotionParameters parameters(get_global_transform(), -cm_up_direction * length, cm_margin);
-	parameters.max_collisions = 4;
-	parameters.recovery_as_collision = true;
-	parameters.collide_separation_ray = true;
+	PS3DT::MotionParameters parameters = PS3DT::make_motion_params(get_global_transform(), -cm_up_direction * length, cm_margin);
+	std::get<3>(parameters) = 4;
+	std::get<6>(parameters) = true;
+	std::get<4>(parameters) = true;
 
 	PS3DT::MotionResult result;
 	if (move_and_collide(parameters, result, true, false)) {
@@ -67528,13 +67370,13 @@ void PhysicsBody3D::apply_floor_snap() {
 		_set_collision_direction(result, result_state, CM_FLOOR_BIT);
 
 		if (result_state & CM_FLOOR_BIT) {
-			if (result.travel.length() > cm_margin) {
-				result.travel = cm_up_direction * cm_up_direction.dot(result.travel);
+			if (std::get<0>(result).length() > cm_margin) {
+				std::get<0>(result) = cm_up_direction * cm_up_direction.dot(std::get<0>(result));
 			} else {
-				result.travel = Vector3();
+				std::get<0>(result) = Vector3();
 			}
-			parameters.from.origin += result.travel;
-			set_global_transform(parameters.from);
+			std::get<0>(parameters).origin += std::get<0>(result);
+			set_global_transform(std::get<0>(parameters));
 		}
 	}
 }
@@ -67552,10 +67394,10 @@ bool PhysicsBody3D::_on_floor_if_snapped(bool p_was_on_floor, bool p_vel_dir_fac
 	}
 
 	real_t length = MAX(cm_floor_snap_length, cm_margin);
-	PS3DT::MotionParameters parameters(get_global_transform(), -cm_up_direction * length, cm_margin);
-	parameters.max_collisions = 4;
-	parameters.recovery_as_collision = true;
-	parameters.collide_separation_ray = true;
+	PS3DT::MotionParameters parameters = PS3DT::make_motion_params(get_global_transform(), -cm_up_direction * length, cm_margin);
+	std::get<3>(parameters) = 4;
+	std::get<6>(parameters) = true;
+	std::get<4>(parameters) = true;
 
 	PS3DT::MotionResult result;
 	if (move_and_collide(parameters, result, true, false)) {
@@ -67582,13 +67424,13 @@ bool PhysicsBody3D::move_and_slide() {
 
 	Vector3 motion = cm_velocity * delta;
 	for (int iteration = 0; iteration < cm_max_slides; ++iteration) {
-		PS3DT::MotionParameters parameters(get_global_transform(), motion, cm_margin);
-		parameters.max_collisions = 6;
-		parameters.recovery_as_collision = true;
+		PS3DT::MotionParameters parameters = PS3DT::make_motion_params(get_global_transform(), motion, cm_margin);
+		std::get<3>(parameters) = 6;
+		std::get<6>(parameters) = true;
 
 		PS3DT::MotionResult result;
 		bool collided = move_and_collide(parameters, result, false, false);
-		cm_last_motion = result.travel;
+		cm_last_motion = std::get<0>(result);
 
 		if (collided) {
 			cm_motion_results.push_back(result);
@@ -67596,11 +67438,11 @@ bool PhysicsBody3D::move_and_slide() {
 			_set_collision_direction(result, step_flags);
 			cm_flags |= step_flags;
 
-			if (result.remainder.is_zero_approx()) {
+			if (std::get<1>(result).is_zero_approx()) {
 				break;
 			}
-			const Vector3 &hit_normal = result.collisions[0].first.first[1];
-			motion = result.remainder.slide(hit_normal);
+			const Vector3 &hit_normal = std::get<5>(result)[0].first.first[1];
+			motion = std::get<1>(result).slide(hit_normal);
 			cm_velocity = cm_velocity.slide(hit_normal);
 		} else {
 			break;
@@ -67837,21 +67679,21 @@ real_t PhysicsBody3D::_vehicle_ray_cast(int p_idx, PhysicsDirectBodyState3D *s) 
 
 	PhysicsDirectSpaceState3D *ss = s->get_space_state();
 	if (ss) {
-		PS3DT::RayParameters ray_params;
-		ray_params.from = source;
-		ray_params.to = source + rayvector;
-		ray_params.exclude = vr_exclude;
-		ray_params.collision_mask = collision_state.collision_mask;
+		PS3DT::RayParameters ray_params = make_physics_ray_params<Vector3>();
+		std::get<0>(ray_params) = source;
+		std::get<1>(ray_params) = source + rayvector;
+		std::get<2>(ray_params) = vr_exclude;
+		std::get<3>(ray_params) = collision_state.collision_mask;
 
-		PS3DT::RayResult rr;
+		PS3DT::RayResult rr = make_physics_ray_result<Vector3>();
 		if (ss->intersect_ray(ray_params, rr)) {
-			real_t param = source.distance_to(rr.position) / raylen;
-			wheel.rc_contactNormalWS = rr.normal;
+			real_t param = source.distance_to(std::get<0>(rr)) / raylen;
+			wheel.rc_contactNormalWS = std::get<1>(rr);
 			wheel.rc_isInContact = true;
 			wheel.rc_groundObject = nullptr;
 			real_t hit_dist = param * raylen;
 			wheel.rc_suspensionLength = CLAMP(hit_dist - wheel.m_wheelRadius, wheel.m_suspensionRestLength - wheel.m_maxSuspensionTravel, wheel.m_suspensionRestLength + wheel.m_maxSuspensionTravel);
-			wheel.rc_contactPointWS = rr.position;
+			wheel.rc_contactPointWS = std::get<0>(rr);
 			wheel._update(s);
 			return hit_dist;
 		}
@@ -69527,25 +69369,25 @@ bool ShapeCast3D::is_colliding() const { return collided; }
 RID ShapeCast3D::get_collider_rid(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), RID(), "No collider RID found.");
-	return result[p_idx].rid;
+	return std::get<2>(result[p_idx]);
 }
 
 int ShapeCast3D::get_collider_shape(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), -1, "No collider shape found.");
-	return result[p_idx].shape;
+	return std::get<3>(result[p_idx]);
 }
 
 Vector3 ShapeCast3D::get_collision_point(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), Vector3(), "No collision point found.");
-	return result[p_idx].point;
+	return std::get<0>(result[p_idx]);
 }
 
 Vector3 ShapeCast3D::get_collision_normal(int p_idx) const
 {
 	ERR_FAIL_INDEX_V_MSG(p_idx, result.size(), Vector3(), "No collision normal found.");
-	return result[p_idx].normal;
+	return std::get<1>(result[p_idx]);
 }
 
 real_t ShapeCast3D::get_closest_collision_safe_fraction() const { return collision_safe_fraction; }
@@ -69579,15 +69421,15 @@ void ShapeCast3D::_update_shapecast_state()
 
 	Transform3D gt = get_global_transform();
 
-	PS3DT::ShapeParameters params;
-	params.shape_rid = shape_rid;
-	params.transform = gt;
-	params.motion = gt.basis.xform(target_position);
-	params.margin = margin;
-	params.exclude = exclude;
-	params.collision_mask = collision_mask;
-	params.collide_with_bodies = collide_with_bodies;
-	params.collide_with_areas = collide_with_areas;
+	PS3DT::ShapeParameters params = make_physics_shape_params<Vector3, Transform3D>();
+	std::get<0>(params) = shape_rid;
+	std::get<1>(params) = gt;
+	std::get<2>(params) = gt.basis.xform(target_position);
+	std::get<3>(params) = margin;
+	std::get<4>(params) = exclude;
+	std::get<5>(params) = collision_mask;
+	std::get<6>(params) = collide_with_bodies;
+	std::get<7>(params) = collide_with_areas;
 
 	collision_safe_fraction = 0.0;
 	collision_unsafe_fraction = 0.0;
@@ -69598,13 +69440,13 @@ void ShapeCast3D::_update_shapecast_state()
 			// Move shape transform to the point of impact,
 			// so we can collect contact info at that point.
 			gt.set_origin(
-				gt.get_origin() + params.motion * (collision_unsafe_fraction + CMP_EPSILON));
-			params.transform = gt;
+				gt.get_origin() + std::get<2>(params) * (collision_unsafe_fraction + CMP_EPSILON));
+			std::get<1>(params) = gt;
 		}
 	}
 	// Regardless of whether the shape is stuck or it's moved along
 	// the motion vector, we'll only consider static collisions from now on.
-	params.motion = Vector3();
+	std::get<2>(params) = Vector3();
 
 	bool intersected = true;
 	while (intersected && result.size() < max_results) {
@@ -69612,7 +69454,7 @@ void ShapeCast3D::_update_shapecast_state()
 		intersected = dss->rest_info(params, &info);
 		if (intersected) {
 			result.push_back(info);
-			params.exclude.insert(info.rid);
+			std::get<4>(params).insert(std::get<2>(info));
 		}
 	}
 	collided = !result.is_empty();
@@ -74356,24 +74198,7 @@ private:
 	bool emitting = false;
 	bool active = false;
 
-	struct Particle
-	{
-		Transform3D transform;
-		Color color;
-		real_t custom[4] = {};
-		Vector3 velocity;
-		bool active = false;
-		real_t angle_rand = 0.0;
-		real_t scale_rand = 0.0;
-		real_t hue_rot_rand = 0.0;
-		real_t anim_offset_rand = 0.0;
-		Color start_color_rand;
-		double time = 0.0;
-		double lifetime = 0.0;
-		Color base_color;
-
-		uint32_t seed = 0;
-	};
+	using Particle = std::tuple<Transform3D, Color, std::array<real_t, 4>, Vector3, bool, real_t, real_t, real_t, real_t, Color, double, double, Color, uint32_t>;
 
 	double time = 0.0;
 	double frame_remainder = 0.0;
@@ -74820,8 +74645,8 @@ void CPUParticles3D::set_amount(int p_amount)
 		Particle* w = particles.ptrw();
 
 		for (int i = 0; i < p_amount; i++) {
-			w[i].active = false;
-			w[i].custom[3] = 1.0; // Make sure w component isn't garbage data and doesn't break
+			std::get<4>(w[i]) = false;
+			std::get<2>(w[i])[3] = 1.0; // Make sure w component isn't garbage data and doesn't break
 								  // shaders with CUSTOM.y/Custom.w
 		}
 	}
@@ -74906,7 +74731,7 @@ void CPUParticles3D::restart(bool p_keep_seed)
 		Particle* w = particles.ptrw();
 
 		for (int i = 0; i < pc; i++) {
-			w[i].active = false;
+			std::get<4>(w[i]) = false;
 		}
 	}
 	if (!p_keep_seed && !use_fixed_seed) {
@@ -75209,7 +75034,7 @@ void CPUParticles3D::_update_particle_data_buffer()
 			order[i] = i;
 		}
 		if (draw_order == DRAW_ORDER_LIFETIME) {
-			auto life_cmp = [r](int p_a, int p_b) { return r[p_a].time > r[p_b].time; };
+			auto life_cmp = [r](int p_a, int p_b) { return std::get<10>(r[p_a]) > std::get<10>(r[p_b]); };
 			SortArray<int, decltype(life_cmp)> sorter{ life_cmp };
 			sorter.sort(order, pc);
 		}
@@ -75228,7 +75053,7 @@ void CPUParticles3D::_update_particle_data_buffer()
 					dir = dir.normalized();
 				}
 
-				auto axis_cmp = [r, dir](int p_a, int p_b) { return dir.dot(r[p_a].transform.origin) < dir.dot(r[p_b].transform.origin); };
+				auto axis_cmp = [r, dir](int p_a, int p_b) { return dir.dot(std::get<0>(r[p_a]).origin) < dir.dot(std::get<0>(r[p_b]).origin); };
 				SortArray<int, decltype(axis_cmp)> sorter{ axis_cmp };
 				sorter.sort(order, pc);
 			}
@@ -75238,13 +75063,13 @@ void CPUParticles3D::_update_particle_data_buffer()
 	for (int i = 0; i < pc; i++) {
 		int idx = order ? order[i] : i;
 
-		Transform3D t = r[idx].transform;
+		Transform3D t = std::get<0>(r[idx]);
 
 		if (!local_coords) {
 			t = inv_emission_transform * t;
 		}
 
-		if (r[idx].active) {
+		if (std::get<4>(r[idx])) {
 			ptr[0] = t.basis.rows[0][0];
 			ptr[1] = t.basis.rows[0][1];
 			ptr[2] = t.basis.rows[0][2];
@@ -75262,17 +75087,17 @@ void CPUParticles3D::_update_particle_data_buffer()
 			memset(ptr, 0, sizeof(float) * 12);
 		}
 
-		Color c = r[idx].color;
+		Color c = std::get<1>(r[idx]);
 
 		ptr[12] = c.r;
 		ptr[13] = c.g;
 		ptr[14] = c.b;
 		ptr[15] = c.a;
 
-		ptr[16] = r[idx].custom[0];
-		ptr[17] = r[idx].custom[1];
-		ptr[18] = r[idx].custom[2];
-		ptr[19] = r[idx].custom[3];
+		ptr[16] = std::get<2>(r[idx])[0];
+		ptr[17] = std::get<2>(r[idx])[1];
+		ptr[18] = std::get<2>(r[idx])[2];
+		ptr[19] = std::get<2>(r[idx])[3];
 
 		ptr += 20;
 	}
@@ -75339,9 +75164,9 @@ void CPUParticles3D::_notification(int p_what)
 			float* ptr = w;
 
 			for (int i = 0; i < pc; i++) {
-				Transform3D t = inv_emission_transform * r[i].transform;
+				Transform3D t = inv_emission_transform * std::get<0>(r[i]);
 
-				if (r[i].active) {
+				if (std::get<4>(r[i])) {
 					ptr[0] = t.basis.rows[0][0];
 					ptr[1] = t.basis.rows[0][1];
 					ptr[2] = t.basis.rows[0][2];
@@ -77675,15 +77500,6 @@ LightmapProbe::LightmapProbe() {
 
 #include "core/version_generated.gen.h"
 
-Ref<LightmapDenoiser> (*LightmapDenoiser::create_function)() = nullptr;
-
-Ref<LightmapDenoiser> LightmapDenoiser::create()
-{
-	if (create_function) {
-		return Ref<LightmapDenoiser>(create_function());
-	}
-	return Ref<LightmapDenoiser>();
-}
 
 #if !defined(MODULE_RAYCAST_ENABLED) || !defined(TOOLS_ENABLED)
 

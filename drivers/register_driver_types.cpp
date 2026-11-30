@@ -11214,7 +11214,7 @@ static Error set_name(const String &p_name) {
 void init_thread_win() {
 	w10_SetThreadDescription = (SetThreadDescriptionPtr)(void *)GetProcAddress(LoadLibraryW(L"kernel32.dll"), "SetThreadDescription");
 
-	Thread::_set_platform_functions({ set_name });
+	Thread::_set_platform_functions(set_name);
 }
 
 #endif // WINDOWS_ENABLED
@@ -12159,18 +12159,9 @@ OS::DateTime OS_Unix::get_datetime(bool p_utc)
 	else {
 		localtime_r(&t, &lt);
 	}
-	OS::DateTime ret;
-	ret.year = 1900 + lt.tm_year;
-	// Index starting at 1 to match OS_Unix::get_date
-	//   and Windows SYSTEMTIME and tm_mon follows the typical structure
-	//   of 0-11, noted here: http://www.cplusplus.com/reference/ctime/tm/
-	ret.month = (Month)(lt.tm_mon + 1);
-	ret.day = lt.tm_mday;
-	ret.weekday = (Weekday)lt.tm_wday;
-	ret.hour = lt.tm_hour;
-	ret.minute = lt.tm_min;
-	ret.second = lt.tm_sec;
-	ret.dst = lt.tm_isdst;
+	OS::DateTime ret(1900 + lt.tm_year, (Month)(lt.tm_mon + 1), (uint8_t)lt.tm_mday,
+		(Weekday)lt.tm_wday, (uint8_t)lt.tm_hour, (uint8_t)lt.tm_min, (uint8_t)lt.tm_sec,
+		(bool)lt.tm_isdst);
 
 	return ret;
 }
@@ -15367,7 +15358,7 @@ static Error _unix_thread_set_name(const String &p_name) {
 }
 
 void init_thread_posix() {
-	Thread::_set_platform_functions({ .set_name = _unix_thread_set_name });
+	Thread::_set_platform_functions(_unix_thread_set_name);
 }
 
 #endif // PLATFORM_THREAD_OVERRIDE && __APPLE__
@@ -22905,25 +22896,25 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 		p_depth_stencil_state.enable_depth_range;
 	depth_stencil_state_create_info.stencilTestEnable = p_depth_stencil_state.enable_stencil;
 
-	depth_stencil_state_create_info.front.failOp = (VkStencilOp)p_depth_stencil_state.front_op.fail;
-	depth_stencil_state_create_info.front.passOp = (VkStencilOp)p_depth_stencil_state.front_op.pass;
+	depth_stencil_state_create_info.front.failOp = (VkStencilOp)std::get<0>(p_depth_stencil_state.front_op);
+	depth_stencil_state_create_info.front.passOp = (VkStencilOp)std::get<1>(p_depth_stencil_state.front_op);
 	depth_stencil_state_create_info.front.depthFailOp =
-		(VkStencilOp)p_depth_stencil_state.front_op.depth_fail;
+		(VkStencilOp)std::get<2>(p_depth_stencil_state.front_op);
 	depth_stencil_state_create_info.front.compareOp =
-		(VkCompareOp)p_depth_stencil_state.front_op.compare;
-	depth_stencil_state_create_info.front.compareMask = p_depth_stencil_state.front_op.compare_mask;
-	depth_stencil_state_create_info.front.writeMask = p_depth_stencil_state.front_op.write_mask;
-	depth_stencil_state_create_info.front.reference = p_depth_stencil_state.front_op.reference;
+		(VkCompareOp)std::get<3>(p_depth_stencil_state.front_op);
+	depth_stencil_state_create_info.front.compareMask = std::get<4>(p_depth_stencil_state.front_op);
+	depth_stencil_state_create_info.front.writeMask = std::get<5>(p_depth_stencil_state.front_op);
+	depth_stencil_state_create_info.front.reference = std::get<6>(p_depth_stencil_state.front_op);
 
-	depth_stencil_state_create_info.back.failOp = (VkStencilOp)p_depth_stencil_state.back_op.fail;
-	depth_stencil_state_create_info.back.passOp = (VkStencilOp)p_depth_stencil_state.back_op.pass;
+	depth_stencil_state_create_info.back.failOp = (VkStencilOp)std::get<0>(p_depth_stencil_state.back_op);
+	depth_stencil_state_create_info.back.passOp = (VkStencilOp)std::get<1>(p_depth_stencil_state.back_op);
 	depth_stencil_state_create_info.back.depthFailOp =
-		(VkStencilOp)p_depth_stencil_state.back_op.depth_fail;
+		(VkStencilOp)std::get<2>(p_depth_stencil_state.back_op);
 	depth_stencil_state_create_info.back.compareOp =
-		(VkCompareOp)p_depth_stencil_state.back_op.compare;
-	depth_stencil_state_create_info.back.compareMask = p_depth_stencil_state.back_op.compare_mask;
-	depth_stencil_state_create_info.back.writeMask = p_depth_stencil_state.back_op.write_mask;
-	depth_stencil_state_create_info.back.reference = p_depth_stencil_state.back_op.reference;
+		(VkCompareOp)std::get<3>(p_depth_stencil_state.back_op);
+	depth_stencil_state_create_info.back.compareMask = std::get<4>(p_depth_stencil_state.back_op);
+	depth_stencil_state_create_info.back.writeMask = std::get<5>(p_depth_stencil_state.back_op);
+	depth_stencil_state_create_info.back.reference = std::get<6>(p_depth_stencil_state.back_op);
 
 	depth_stencil_state_create_info.minDepthBounds = p_depth_stencil_state.depth_range_min;
 	depth_stencil_state_create_info.maxDepthBounds = p_depth_stencil_state.depth_range_max;
@@ -26728,48 +26719,48 @@ void RasterizerSceneGLES3::_draw_sky(RID p_env, const Projection& p_projection,
 	sky_transform.invert();
 	sky_transform = sky_transform * p_transform.basis;
 
-	bool success = GLES3::MaterialStorage::shaders->sky_shader.version_bind_shader(
+	bool success = std::get<1>(*GLES3::MaterialStorage::shaders).version_bind_shader(
 		shader_data->version, SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
 	if (!success) {
 		return;
 	}
 
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::ORIENTATION,
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::ORIENTATION,
 		sky_transform, shader_data->version, SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::PROJECTION,
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::PROJECTION,
 		camera.columns[2][0], camera.columns[0][0], camera.columns[2][1], camera.columns[1][1],
 		shader_data->version, SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::POSITION,
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::POSITION,
 		p_transform.origin, shader_data->version, SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::TIME, time,
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::TIME, time,
 		shader_data->version, SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 		SkyShaderGLES3::SKY_ENERGY_MULTIPLIER, p_sky_energy_multiplier, shader_data->version,
 		SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 		SkyShaderGLES3::LUMINANCE_MULTIPLIER, p_luminance_multiplier, shader_data->version,
 		SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
 
 	Color fog_color = environment_get_fog_light_color(p_env).srgb_to_linear() *
 					  environment_get_fog_light_energy(p_env);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::FOG_ENABLED,
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::FOG_ENABLED,
 		environment_get_fog_enabled(p_env), shader_data->version, SkyShaderGLES3::MODE_BACKGROUND,
 		spec_constants);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 		SkyShaderGLES3::FOG_AERIAL_PERSPECTIVE, environment_get_fog_aerial_perspective(p_env),
 		shader_data->version, SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::FOG_LIGHT_COLOR,
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::FOG_LIGHT_COLOR,
 		fog_color, shader_data->version, SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::FOG_SUN_SCATTER,
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::FOG_SUN_SCATTER,
 		environment_get_fog_sun_scatter(p_env), shader_data->version,
 		SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::FOG_DENSITY,
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::FOG_DENSITY,
 		environment_get_fog_density(p_env), shader_data->version, SkyShaderGLES3::MODE_BACKGROUND,
 		spec_constants);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::FOG_SKY_AFFECT,
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::FOG_SKY_AFFECT,
 		environment_get_fog_sky_affect(p_env), shader_data->version,
 		SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
-	GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 		SkyShaderGLES3::DIRECTIONAL_LIGHT_COUNT, sky_globals_directional_light_count,
 		shader_data->version, SkyShaderGLES3::MODE_BACKGROUND, spec_constants);
 
@@ -26822,45 +26813,45 @@ void RasterizerSceneGLES3::_update_sky_radiance(RID p_env, const Projection& p_p
 		correction.set_depth_correction(false, true, false);
 		cm = correction * cm;
 
-		bool success = GLES3::MaterialStorage::shaders->sky_shader.version_bind_shader(
+		bool success = std::get<1>(*GLES3::MaterialStorage::shaders).version_bind_shader(
 			shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
 		if (!success) {
 			return;
 		}
 
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::POSITION,
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::POSITION,
 			p_transform.origin, shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 			SkyShaderGLES3::TIME, time, shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::PROJECTION,
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::PROJECTION,
 			cm.columns[2][0], cm.columns[0][0], cm.columns[2][1], cm.columns[1][1],
 			shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 			SkyShaderGLES3::SKY_ENERGY_MULTIPLIER, p_sky_energy_multiplier, shader_data->version,
 			SkyShaderGLES3::MODE_CUBEMAP);
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 			SkyShaderGLES3::LUMINANCE_MULTIPLIER, 1.0, shader_data->version,
 			SkyShaderGLES3::MODE_CUBEMAP);
 
 		Color fog_color = environment_get_fog_light_color(p_env).srgb_to_linear() *
 						  environment_get_fog_light_energy(p_env);
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::FOG_ENABLED,
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::FOG_ENABLED,
 			environment_get_fog_enabled(p_env), shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 			SkyShaderGLES3::FOG_AERIAL_PERSPECTIVE, environment_get_fog_aerial_perspective(p_env),
 			shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 			SkyShaderGLES3::FOG_LIGHT_COLOR, fog_color, shader_data->version,
 			SkyShaderGLES3::MODE_CUBEMAP);
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 			SkyShaderGLES3::FOG_SUN_SCATTER, environment_get_fog_sun_scatter(p_env),
 			shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(SkyShaderGLES3::FOG_DENSITY,
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(SkyShaderGLES3::FOG_DENSITY,
 			environment_get_fog_density(p_env), shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 			SkyShaderGLES3::FOG_SKY_AFFECT, environment_get_fog_sky_affect(p_env),
 			shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
-		GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+		std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 			SkyShaderGLES3::DIRECTIONAL_LIGHT_COUNT, sky_globals_directional_light_count,
 			shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
 
@@ -26875,7 +26866,7 @@ void RasterizerSceneGLES3::_update_sky_radiance(RID p_env, const Projection& p_p
 
 		for (int i = 0; i < 6; i++) {
 			Basis local_view = Basis::looking_at(view_normals[i], view_up[i]);
-			GLES3::MaterialStorage::shaders->sky_shader.version_set_uniform(
+			std::get<1>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 				SkyShaderGLES3::ORIENTATION, local_view, shader_data->version,
 				SkyShaderGLES3::MODE_CUBEMAP);
 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
@@ -27808,11 +27799,11 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3* p_render_data, b
 					uint32_t((shadow_mode != RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL) &&
 							 GLES3::LightStorage::light_directional_get_blend_splits(base));
 				for (int j = 0; j < 4; j++) {
-					Rect2 atlas_rect = li->shadow_transform[j].atlas_rect;
+					Rect2 atlas_rect = std::get<7>(li->shadow_transform[j]);
 					Projection correction;
 					correction.set_depth_correction(false, true, false);
-					Projection matrix = correction * li->shadow_transform[j].camera;
-					float split = li->shadow_transform[MIN(limit, j)].split;
+					Projection matrix = correction * std::get<0>(li->shadow_transform[j]);
+					float split = std::get<3>(li->shadow_transform[MIN(limit, j)]);
 
 					Projection bias;
 					bias.set_light_bias();
@@ -27820,7 +27811,7 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3* p_render_data, b
 					rectm.set_light_atlas_rect(atlas_rect);
 
 					Transform3D modelview =
-						(inverse_transform * li->shadow_transform[j].transform).inverse();
+						(inverse_transform * std::get<1>(li->shadow_transform[j])).inverse();
 
 					shadow_data.direction[0] = light_data.direction[0];
 					shadow_data.direction[1] = light_data.direction[1];
@@ -27830,7 +27821,7 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3* p_render_data, b
 					shadow_data.shadow_split_offsets[j] = split;
 					shadow_data.shadow_normal_bias[j] =
 						GLES3::LightStorage::light_get_param(base, RSE::LIGHT_PARAM_SHADOW_NORMAL_BIAS) *
-						li->shadow_transform[j].shadow_texel_size;
+						std::get<5>(li->shadow_transform[j]);
 					GLES3::MaterialStorage::store_camera(
 						shadow_mtx, shadow_data.shadow_matrices[j]);
 				}
@@ -28152,7 +28143,7 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3* p_render_data, b
 
 				Projection correction;
 				correction.set_depth_correction(false, true, false);
-				Projection cm = correction * li->shadow_transform[0].camera;
+				Projection cm = correction * std::get<0>(li->shadow_transform[0]);
 				Projection shadow_mtx = bias * cm * modelview;
 				GLES3::MaterialStorage::store_camera(shadow_mtx, shadow_data.shadow_matrix);
 			}
@@ -29967,7 +29958,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 
 			if (prev_shader != shader || prev_variant != instance_variant ||
 				spec_constants != prev_spec_constants) {
-				bool success = GLES3::MaterialStorage::shaders->scene_shader.version_bind_shader(
+				bool success = std::get<2>(*GLES3::MaterialStorage::shaders).version_bind_shader(
 					shader->version, instance_variant, spec_constants);
 				if (!success) {
 					break;
@@ -29982,7 +29973,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 					opaque_prepass_threshold = 0.1;
 				}
 
-				GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+				std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 					SceneShaderGLES3::OPAQUE_PREPASS_THRESHOLD, opaque_prepass_threshold,
 					shader->version, instance_variant, spec_constants);
 			}
@@ -30000,10 +29991,10 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 							SceneShaderGLES3::Uniforms uniform_name =
 								is_omni ? SceneShaderGLES3::OMNI_LIGHT_INDEX
 										: SceneShaderGLES3::SPOT_LIGHT_INDEX;
-							GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+							std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 								uniform_name, uint32_t(light_id), shader->version, instance_variant,
 								spec_constants);
-							GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+							std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 								SceneShaderGLES3::POSITIONAL_SHADOW_INDEX, uint32_t(shadow_id),
 								shader->version, instance_variant, spec_constants);
 
@@ -30023,7 +30014,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 					else {
 						uint32_t shadow_id = MAX_DIRECTIONAL_LIGHTS - 1 -
 											 (pass - int32_t(inst->light_passes.size()));
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::DIRECTIONAL_SHADOW_INDEX, shadow_id, shader->version,
 							instance_variant, spec_constants);
 
@@ -30040,26 +30031,26 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 							GLES3::Lightmap* lm =
 								GLES3::LightStorage::get_lightmap(li->first);
 
-							GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+							std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 								SceneShaderGLES3::LIGHTMAP_SLICE, inst->lightmap_slice_index,
 								shader->version, instance_variant, spec_constants);
 
 							Vector4 uv_scale(inst->lightmap_uv_scale.position.x,
 								inst->lightmap_uv_scale.position.y, inst->lightmap_uv_scale.size.x,
 								inst->lightmap_uv_scale.size.y);
-							GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+							std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 								SceneShaderGLES3::LIGHTMAP_UV_SCALE, uv_scale, shader->version,
 								instance_variant, spec_constants);
 
 							if (lightmap_bicubic_upscale) {
 								Vector2 light_texture_size(
 									lm->light_texture_size.x, lm->light_texture_size.y);
-								GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+								std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 									SceneShaderGLES3::LIGHTMAP_TEXTURE_SIZE, light_texture_size,
 									shader->version, instance_variant, spec_constants);
 							}
 
-							GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+							std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 								SceneShaderGLES3::LIGHTMAP_SHADOWMASK_MODE,
 								(uint32_t)lm->shadowmask_mode, shader->version, instance_variant,
 								spec_constants);
@@ -30085,19 +30076,19 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 						prev_spec_constants != spec_constants) &&
 					pass == 0) {
 					// Rebind the light indices.
-					GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+					std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 						SceneShaderGLES3::OMNI_LIGHT_COUNT, inst->omni_light_gl_cache.size(),
 						shader->version, instance_variant, spec_constants);
-					GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+					std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 						SceneShaderGLES3::SPOT_LIGHT_COUNT, inst->spot_light_gl_cache.size(),
 						shader->version, instance_variant, spec_constants);
-					GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+					std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 						SceneShaderGLES3::AREA_LIGHT_COUNT, inst->area_light_gl_cache.size(),
 						shader->version, instance_variant, spec_constants);
 
 					if (inst->omni_light_gl_cache.size()) {
 						glUniform1uiv(
-							GLES3::MaterialStorage::shaders->scene_shader.version_get_uniform(
+							std::get<2>(*GLES3::MaterialStorage::shaders).version_get_uniform(
 								SceneShaderGLES3::OMNI_LIGHT_INDICES, shader->version,
 								instance_variant, spec_constants),
 							inst->omni_light_gl_cache.size(), inst->omni_light_gl_cache.ptr());
@@ -30105,7 +30096,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 
 					if (inst->spot_light_gl_cache.size()) {
 						glUniform1uiv(
-							GLES3::MaterialStorage::shaders->scene_shader.version_get_uniform(
+							std::get<2>(*GLES3::MaterialStorage::shaders).version_get_uniform(
 								SceneShaderGLES3::SPOT_LIGHT_INDICES, shader->version,
 								instance_variant, spec_constants),
 							inst->spot_light_gl_cache.size(), inst->spot_light_gl_cache.ptr());
@@ -30113,7 +30104,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 
 					if (inst->area_light_gl_cache.size()) {
 						glUniform1uiv(
-							GLES3::MaterialStorage::shaders->scene_shader.version_get_uniform(
+							std::get<2>(*GLES3::MaterialStorage::shaders).version_get_uniform(
 								SceneShaderGLES3::AREA_LIGHT_INDICES, shader->version,
 								instance_variant, spec_constants),
 							inst->area_light_gl_cache.size(), inst->area_light_gl_cache.ptr());
@@ -30130,21 +30121,21 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 						glActiveTexture(GL_TEXTURE0 + GLES3::Config::max_texture_image_units - 4);
 						glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
 
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::LIGHTMAP_SLICE, inst->lightmap_slice_index,
 							shader->version, instance_variant, spec_constants);
 
 						Vector4 uv_scale(inst->lightmap_uv_scale.position.x,
 							inst->lightmap_uv_scale.position.y, inst->lightmap_uv_scale.size.x,
 							inst->lightmap_uv_scale.size.y);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::LIGHTMAP_UV_SCALE, uv_scale, shader->version,
 							instance_variant, spec_constants);
 
 						if (lightmap_bicubic_upscale) {
 							Vector2 light_texture_size(
 								lm->light_texture_size.x, lm->light_texture_size.y);
-							GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+							std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 								SceneShaderGLES3::LIGHTMAP_TEXTURE_SIZE, light_texture_size,
 								shader->version, instance_variant, spec_constants);
 						}
@@ -30156,7 +30147,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 									p_render_data->camera_attributes);
 							exposure_normalization = enf / lm->baked_exposure;
 						}
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::LIGHTMAP_EXPOSURE_NORMALIZATION,
 							exposure_normalization, shader->version, instance_variant,
 							spec_constants);
@@ -30177,7 +30168,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 								(GLfloat)to_lm.rows[2][2],
 							};
 							glUniformMatrix3fv(
-								GLES3::MaterialStorage::shaders->scene_shader.version_get_uniform(
+								std::get<2>(*GLES3::MaterialStorage::shaders).version_get_uniform(
 									SceneShaderGLES3::LIGHTMAP_NORMAL_XFORM, shader->version,
 									instance_variant, spec_constants),
 								1, GL_FALSE, matrix);
@@ -30186,7 +30177,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 					}
 					else if (inst->lightmap_sh) {
 						glUniform4fv(
-							GLES3::MaterialStorage::shaders->scene_shader.version_get_uniform(
+							std::get<2>(*GLES3::MaterialStorage::shaders).version_get_uniform(
 								SceneShaderGLES3::LIGHTMAP_CAPTURES, shader->version,
 								instance_variant, spec_constants),
 							9, reinterpret_cast<const GLfloat*>(inst->lightmap_sh->data()));
@@ -30210,33 +30201,33 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 						GLES3::ReflectionProbe* probe =
 							GLES3::LightStorage::get_reflection_probe(probe_rid);
 
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE1_USE_BOX_PROJECT, probe->box_projection,
 							shader->version, instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE1_BOX_EXTENTS, probe->size * 0.5,
 							shader->version, instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE1_BOX_OFFSET, probe->origin_offset,
 							shader->version, instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE1_EXTERIOR, !probe->interior, shader->version,
 							instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE1_INTENSITY, probe->intensity,
 							shader->version, instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE1_AMBIENT_MODE, int(probe->ambient_mode),
 							shader->version, instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE1_AMBIENT_COLOR,
 							probe->ambient_color * probe->ambient_color_energy, shader->version,
 							instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE1_LOCAL_MATRIX,
 							inst->reflection_probes_local_transform_cache[0], shader->version,
 							instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE1_BLEND_DISTANCE, probe->blend_distance,
 							shader->version, instance_variant, spec_constants);
 
@@ -30253,33 +30244,33 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 						GLES3::ReflectionProbe* probe =
 							GLES3::LightStorage::get_reflection_probe(probe_rid);
 
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE2_USE_BOX_PROJECT, probe->box_projection,
 							shader->version, instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE2_BOX_EXTENTS, probe->size * 0.5,
 							shader->version, instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE2_BOX_OFFSET, probe->origin_offset,
 							shader->version, instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE2_EXTERIOR, !probe->interior, shader->version,
 							instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE2_INTENSITY, probe->intensity,
 							shader->version, instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE2_AMBIENT_MODE, int(probe->ambient_mode),
 							shader->version, instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE2_AMBIENT_COLOR,
 							probe->ambient_color * probe->ambient_color_energy, shader->version,
 							instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE2_LOCAL_MATRIX,
 							inst->reflection_probes_local_transform_cache[1], shader->version,
 							instance_variant, spec_constants);
-						GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+						std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 							SceneShaderGLES3::REFPROBE2_BLEND_DISTANCE, probe->blend_distance,
 							shader->version, instance_variant, spec_constants);
 
@@ -30299,56 +30290,56 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters* p_params,
 					inst->is_prev_transform_stored = true;
 				}
 
-				GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+				std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 					SceneShaderGLES3::PREV_WORLD_TRANSFORM, inst->prev_transform, shader->version,
 					instance_variant, spec_constants);
 				inst->prev_transform = world_transform;
 			}
 
-			GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+			std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 				SceneShaderGLES3::WORLD_TRANSFORM, world_transform, shader->version,
 				instance_variant, spec_constants);
 			{
 				GLES3::Mesh::Surface* s = reinterpret_cast<GLES3::Mesh::Surface*>(surf->surface);
 				if (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) {
-					GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+					std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 						SceneShaderGLES3::COMPRESSED_AABB_POSITION, s->aabb.position,
 						shader->version, instance_variant, spec_constants);
-					GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+					std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 						SceneShaderGLES3::COMPRESSED_AABB_SIZE, s->aabb.size, shader->version,
 						instance_variant, spec_constants);
-					GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+					std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 						SceneShaderGLES3::UV_SCALE, s->uv_scale, shader->version, instance_variant,
 						spec_constants);
 				}
 				else {
-					GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+					std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 						SceneShaderGLES3::COMPRESSED_AABB_POSITION, Vector3(0.0, 0.0, 0.0),
 						shader->version, instance_variant, spec_constants);
-					GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+					std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 						SceneShaderGLES3::COMPRESSED_AABB_SIZE, Vector3(1.0, 1.0, 1.0),
 						shader->version, instance_variant, spec_constants);
-					GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+					std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 						SceneShaderGLES3::UV_SCALE, Vector4(0.0, 0.0, 0.0, 0.0), shader->version,
 						instance_variant, spec_constants);
 				}
 			}
 
-			GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+			std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 				SceneShaderGLES3::MODEL_FLAGS, inst->flags_cache, shader->version, instance_variant,
 				spec_constants);
-			GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+			std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 				SceneShaderGLES3::INSTANCE_OFFSET, uint32_t(inst->shader_uniforms_offset),
 				shader->version, instance_variant, spec_constants);
 
 			if (p_pass_mode == PASS_MODE_MATERIAL) {
-				GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+				std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 					SceneShaderGLES3::UV_OFFSET, p_params->uv_offset, shader->version,
 					instance_variant, spec_constants);
 			}
 			else if (p_pass_mode == PASS_MODE_COLOR ||
 					   p_pass_mode == PASS_MODE_COLOR_TRANSPARENT) {
-				GLES3::MaterialStorage::shaders->scene_shader.version_set_uniform(
+				std::get<2>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 					SceneShaderGLES3::LAYER_MASK, inst->layer_mask, shader->version,
 					instance_variant, spec_constants);
 			}
@@ -30990,10 +30981,10 @@ RasterizerSceneGLES3::RasterizerSceneGLES3(GLES3::TextureStorage* p_texture_stor
         if (!GLES3::Config::specular_occlusion) {
             global_defines += "\n#define SPECULAR_OCCLUSION_DISABLED\n";
         }
-        GLES3::MaterialStorage::shaders->scene_shader.initialize(global_defines);
+        std::get<2>(*GLES3::MaterialStorage::shaders).initialize(global_defines);
         scene_globals_shader_default_version =
-            GLES3::MaterialStorage::shaders->scene_shader.version_create();
-        GLES3::MaterialStorage::shaders->scene_shader.version_bind_shader(
+            std::get<2>(*GLES3::MaterialStorage::shaders).version_create();
+        std::get<2>(*GLES3::MaterialStorage::shaders).version_bind_shader(
             scene_globals_shader_default_version, SceneShaderGLES3::MODE_COLOR);
     }
 
@@ -31054,9 +31045,9 @@ void fragment() {
             "#define MAX_GLOBAL_SHADER_UNIFORMS 256\n"; // TODO: this is arbitrary for now
         global_defines += "\n#define MAX_DIRECTIONAL_LIGHT_DATA_STRUCTS " +
                           itos(sky_globals_max_directional_lights) + "\n";
-        GLES3::MaterialStorage::shaders->sky_shader.initialize(global_defines);
+        std::get<1>(*GLES3::MaterialStorage::shaders).initialize(global_defines);
         sky_globals_shader_default_version =
-            GLES3::MaterialStorage::shaders->sky_shader.version_create();
+            std::get<1>(*GLES3::MaterialStorage::shaders).version_create();
     }
 
     {
@@ -31165,7 +31156,7 @@ RasterizerSceneGLES3::~RasterizerSceneGLES3()
 	memdelete_arr(scene_state.directional_shadows);
 
 	// Scene Shader
-	GLES3::MaterialStorage::shaders->scene_shader.version_free(
+	std::get<2>(*GLES3::MaterialStorage::shaders).version_free(
 		scene_globals_shader_default_version);
 	GLES3::MaterialStorage::material_free(scene_globals_default_material);
 	GLES3::MaterialStorage::shader_free(scene_globals_default_shader);
@@ -31175,7 +31166,7 @@ RasterizerSceneGLES3::~RasterizerSceneGLES3()
 	GLES3::MaterialStorage::shader_free(scene_globals_overdraw_shader);
 
 	// Sky Shader
-	GLES3::MaterialStorage::shaders->sky_shader.version_free(sky_globals_shader_default_version);
+	std::get<1>(*GLES3::MaterialStorage::shaders).version_free(sky_globals_shader_default_version);
 	GLES3::MaterialStorage::material_free(sky_globals_default_material);
 	GLES3::MaterialStorage::shader_free(sky_globals_default_shader);
 	GLES3::MaterialStorage::material_free(sky_globals_fog_material);
@@ -33228,14 +33219,14 @@ void GLES3::LightStorage::light_instance_set_shadow_transform(RID p_light_instan
 
 	ERR_FAIL_INDEX(p_pass, 6);
 
-	light_instance->shadow_transform[p_pass].camera = p_projection;
-	light_instance->shadow_transform[p_pass].transform = p_transform;
-	light_instance->shadow_transform[p_pass].farplane = p_far;
-	light_instance->shadow_transform[p_pass].split = p_split;
-	light_instance->shadow_transform[p_pass].bias_scale = p_bias_scale;
-	light_instance->shadow_transform[p_pass].range_begin = p_range_begin;
-	light_instance->shadow_transform[p_pass].shadow_texel_size = p_shadow_texel_size;
-	light_instance->shadow_transform[p_pass].uv_scale = p_uv_scale;
+	std::get<0>(light_instance->shadow_transform[p_pass]) = p_projection;
+	std::get<1>(light_instance->shadow_transform[p_pass]) = p_transform;
+	std::get<2>(light_instance->shadow_transform[p_pass]) = p_far;
+	std::get<3>(light_instance->shadow_transform[p_pass]) = p_split;
+	std::get<4>(light_instance->shadow_transform[p_pass]) = p_bias_scale;
+	std::get<6>(light_instance->shadow_transform[p_pass]) = p_range_begin;
+	std::get<5>(light_instance->shadow_transform[p_pass]) = p_shadow_texel_size;
+	std::get<8>(light_instance->shadow_transform[p_pass]) = p_uv_scale;
 }
 
 void GLES3::LightStorage::light_instance_mark_visible(RID p_light_instance)
@@ -33564,8 +33555,8 @@ void GLES3::LightStorage::reflection_atlas_set_size(
 
 RID GLES3::LightStorage::reflection_probe_instance_create(RID p_probe)
 {
-	ReflectionProbeInstance rpi;
-	rpi.probe = p_probe;
+	ReflectionProbeInstance rpi = make_reflection_probe_instance();
+	std::get<0>(rpi) = p_probe;
 
 	return reflection_probe_instance_owner.make_rid(rpi);
 }
@@ -33582,8 +33573,8 @@ void GLES3::LightStorage::reflection_probe_instance_set_transform(
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(rpi);
 
-	rpi->transform = p_transform;
-	rpi->dirty = true;
+	std::get<9>(*rpi) = p_transform;
+	std::get<3>(*rpi) = true;
 }
 
 bool GLES3::LightStorage::reflection_probe_has_atlas_index(RID p_instance)
@@ -33591,11 +33582,11 @@ bool GLES3::LightStorage::reflection_probe_has_atlas_index(RID p_instance)
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	if (rpi->atlas.is_null()) {
+	if (std::get<2>(*rpi).is_null()) {
 		return false;
 	}
 
-	return rpi->atlas_index >= 0;
+	return std::get<1>(*rpi) >= 0;
 }
 
 void GLES3::LightStorage::reflection_probe_release_atlas_index(RID p_instance)
@@ -33603,24 +33594,24 @@ void GLES3::LightStorage::reflection_probe_release_atlas_index(RID p_instance)
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL(rpi);
 
-	if (rpi->atlas.is_null()) {
+	if (std::get<2>(*rpi).is_null()) {
 		return; // nothing to release
 	}
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
 	ERR_FAIL_NULL(atlas);
 
-	ERR_FAIL_INDEX(rpi->atlas_index, atlas->reflections.size());
-	atlas->reflections.write[rpi->atlas_index].first.first = RID();
+	ERR_FAIL_INDEX(std::get<1>(*rpi), atlas->reflections.size());
+	atlas->reflections.write[std::get<1>(*rpi)].first.first = RID();
 
-	if (rpi->rendering) {
+	if (std::get<4>(*rpi)) {
 		// We were cancelled mid rendering, trigger refresh.
-		rpi->rendering = false;
-		rpi->dirty = true;
-		rpi->processing_layer = 0;
+		std::get<4>(*rpi) = false;
+		std::get<3>(*rpi) = true;
+		std::get<5>(*rpi) = 0;
 	}
 
-	rpi->atlas_index = -1;
-	rpi->atlas = RID();
+	std::get<1>(*rpi) = -1;
+	std::get<2>(*rpi) = RID();
 }
 
 bool GLES3::LightStorage::reflection_probe_instance_needs_redraw(RID p_instance)
@@ -33628,19 +33619,19 @@ bool GLES3::LightStorage::reflection_probe_instance_needs_redraw(RID p_instance)
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	if (rpi->rendering) {
+	if (std::get<4>(*rpi)) {
 		return false;
 	}
 
-	if (rpi->dirty) {
+	if (std::get<3>(*rpi)) {
 		return true;
 	}
 
-	if (reflection_probe_get_update_mode(rpi->probe) == RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
+	if (reflection_probe_get_update_mode(std::get<0>(*rpi)) == RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
 		return true;
 	}
 
-	return rpi->atlas_index == -1;
+	return std::get<1>(*rpi) == -1;
 }
 
 bool GLES3::LightStorage::reflection_probe_instance_has_reflection(RID p_instance)
@@ -33648,7 +33639,7 @@ bool GLES3::LightStorage::reflection_probe_instance_has_reflection(RID p_instanc
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
 
-	return rpi->atlas.is_valid();
+	return std::get<2>(*rpi).is_valid();
 }
 
 bool GLES3::LightStorage::reflection_probe_instance_begin_render(
@@ -33814,37 +33805,37 @@ bool GLES3::LightStorage::reflection_probe_instance_begin_render(
 
 	// Then we find a free slot for our reflection probe
 
-	if (rpi->atlas_index == -1) {
+	if (std::get<1>(*rpi) == -1) {
 		for (int i = 0; i < atlas->reflections.size(); i++) {
 			if (atlas->reflections[i].first.first.is_null()) {
-				rpi->atlas_index = i;
+				std::get<1>(*rpi) = i;
 				break;
 			}
 		}
 		// find the one used last
-		if (rpi->atlas_index == -1) {
+		if (std::get<1>(*rpi) == -1) {
 			// everything is in use, find the one least used via LRU
 			uint64_t pass_min = 0;
 
 			for (int i = 0; i < atlas->reflections.size(); i++) {
 				ReflectionProbeInstance* rpi2 =
 					reflection_probe_instance_owner.get_or_null(atlas->reflections[i].first.first);
-				if (rpi2->last_pass < pass_min) {
-					pass_min = rpi2->last_pass;
-					rpi->atlas_index = i;
+				if (std::get<6>(*rpi2) < pass_min) {
+					pass_min = std::get<6>(*rpi2);
+					std::get<1>(*rpi) = i;
 				}
 			}
 		}
 	}
 
-	if (rpi->atlas_index != -1) { // should we fail if this is still -1 ?
-		atlas->reflections.write[rpi->atlas_index].first.first = p_instance;
+	if (std::get<1>(*rpi) != -1) { // should we fail if this is still -1 ?
+		atlas->reflections.write[std::get<1>(*rpi)].first.first = p_instance;
 	}
 
-	rpi->atlas = p_reflection_atlas;
-	rpi->rendering = true;
-	rpi->dirty = false;
-	rpi->processing_layer = 0;
+	std::get<2>(*rpi) = p_reflection_atlas;
+	std::get<4>(*rpi) = true;
+	std::get<3>(*rpi) = false;
+	std::get<5>(*rpi) = 0;
 
 	return true;
 }
@@ -33868,41 +33859,41 @@ bool GLES3::LightStorage::reflection_probe_instance_postprocess_step(RID p_insta
 {
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, false);
-	ERR_FAIL_COND_V(!rpi->rendering, false);
-	ERR_FAIL_COND_V(rpi->atlas.is_null(), false);
+	ERR_FAIL_COND_V(!std::get<4>(*rpi), false);
+	ERR_FAIL_COND_V(std::get<2>(*rpi).is_null(), false);
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
-	if (!atlas || rpi->atlas_index == -1) {
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
+	if (!atlas || std::get<1>(*rpi) == -1) {
 		// does not belong to an atlas anymore, cancel (was removed from atlas or atlas changed
 		// while rendering)
-		rpi->rendering = false;
-		rpi->processing_layer = 0;
+		std::get<4>(*rpi) = false;
+		std::get<5>(*rpi) = 0;
 		return false;
 	}
 
-	if (GLES3::LightStorage::reflection_probe_get_update_mode(rpi->probe) ==
+	if (GLES3::LightStorage::reflection_probe_get_update_mode(std::get<0>(*rpi)) ==
 		RSE::REFLECTION_PROBE_UPDATE_ALWAYS) {
 		// Using real time reflections, all roughness is done in one step
 		for (int m = 0; m < atlas->mipmap_count; m++) {
 			const GLES3::ReflectionAtlas::Reflection& reflection =
-				atlas->reflections[rpi->atlas_index];
+				atlas->reflections[std::get<1>(*rpi)];
 			GLES3::Effects::filter_radiance(reflection.first.second.first, reflection.first.second.second,
 				reflection.second[6], atlas->size, atlas->mipmap_count, m);
 		}
 
-		rpi->rendering = false;
-		rpi->processing_layer = 0;
+		std::get<4>(*rpi) = false;
+		std::get<5>(*rpi) = 0;
 		return true;
 	}
 	else {
-		const GLES3::ReflectionAtlas::Reflection& reflection = atlas->reflections[rpi->atlas_index];
+		const GLES3::ReflectionAtlas::Reflection& reflection = atlas->reflections[std::get<1>(*rpi)];
 		GLES3::Effects::filter_radiance(reflection.first.second.first, reflection.first.second.second,
-			reflection.second[6], atlas->size, atlas->mipmap_count, rpi->processing_layer);
+			reflection.second[6], atlas->size, atlas->mipmap_count, std::get<5>(*rpi));
 
-		rpi->processing_layer++;
-		if (rpi->processing_layer == atlas->mipmap_count) {
-			rpi->rendering = false;
-			rpi->processing_layer = 0;
+		std::get<5>(*rpi)++;
+		if (std::get<5>(*rpi) == atlas->mipmap_count) {
+			std::get<4>(*rpi) = false;
+			std::get<5>(*rpi) = 0;
 			return true;
 		}
 	}
@@ -33915,11 +33906,11 @@ GLuint GLES3::LightStorage::reflection_probe_instance_get_texture(RID p_instance
 	ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 	ERR_FAIL_NULL_V(rpi, 0);
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
 	ERR_FAIL_NULL_V(atlas, 0);
-	ERR_FAIL_COND_V(rpi->atlas_index < 0, 0);
+	ERR_FAIL_COND_V(std::get<1>(*rpi) < 0, 0);
 
-	return atlas->reflections[rpi->atlas_index].first.second.second;
+	return atlas->reflections[std::get<1>(*rpi)].first.second.second;
 }
 
 GLuint GLES3::LightStorage::reflection_probe_instance_get_framebuffer(RID p_instance, int p_index)
@@ -33928,11 +33919,11 @@ GLuint GLES3::LightStorage::reflection_probe_instance_get_framebuffer(RID p_inst
 	ERR_FAIL_NULL_V(rpi, 0);
 	ERR_FAIL_INDEX_V(p_index, 6, 0);
 
-	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(rpi->atlas);
+	ReflectionAtlas* atlas = reflection_atlas_owner.get_or_null(std::get<2>(*rpi));
 	ERR_FAIL_NULL_V(atlas, 0);
-	ERR_FAIL_COND_V(rpi->atlas_index < 0, 0);
+	ERR_FAIL_COND_V(std::get<1>(*rpi) < 0, 0);
 
-	return atlas->reflections[rpi->atlas_index].second[p_index];
+	return atlas->reflections[std::get<1>(*rpi)].second[p_index];
 }
 
 /* LIGHTMAP CAPTURE */
@@ -35755,12 +35746,12 @@ void ShaderData::_set_code_canvas(const String& p_code)
 	actions.usage_flag_pointers["CUSTOM1"] = &uses_custom1;
 
 	actions.uniforms = &uniforms;
-	Error err = MaterialStorage::shaders->compiler_canvas.compile(
+	Error err = std::get<5>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_CANVAS_ITEM, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
 
 	if (version.is_null()) {
-		version = MaterialStorage::shaders->canvas_shader.version_create();
+		version = std::get<0>(*MaterialStorage::shaders).version_create();
 	}
 
 	blend_mode = BlendMode(blend_modei);
@@ -35788,12 +35779,12 @@ void ShaderData::_set_code_canvas(const String& p_code)
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
 		get_texture_uniform_data(gen_code.texture_uniforms);
 
-	MaterialStorage::shaders->canvas_shader.version_set_code(version, gen_code.code,
+	std::get<0>(*MaterialStorage::shaders).version_set_code(version, gen_code.code,
 		gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX],
 		gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines,
 		texture_uniform_data);
 	ERR_FAIL_COND(
-		!MaterialStorage::shaders->canvas_shader.version_is_valid(version));
+		!std::get<0>(*MaterialStorage::shaders).version_is_valid(version));
 
 	vertex_input_mask =
 		RSE::ARRAY_FORMAT_VERTEX | RSE::ARRAY_FORMAT_COLOR | RSE::ARRAY_FORMAT_TEX_UV;
@@ -35898,12 +35889,12 @@ void ShaderData::_set_code_sky(const String& p_code)
 
 	actions.uniforms = &uniforms;
 
-	Error err = MaterialStorage::shaders->compiler_sky.compile(
+	Error err = std::get<8>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_SKY, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
 
 	if (version.is_null()) {
-		version = MaterialStorage::shaders->sky_shader.version_create();
+		version = std::get<1>(*MaterialStorage::shaders).version_create();
 	}
 
 #if 0
@@ -35927,11 +35918,11 @@ void ShaderData::_set_code_sky(const String& p_code)
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
 		get_texture_uniform_data(gen_code.texture_uniforms);
 
-	MaterialStorage::shaders->sky_shader.version_set_code(version, gen_code.code,
+	std::get<1>(*MaterialStorage::shaders).version_set_code(version, gen_code.code,
 		gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX],
 		gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines,
 		texture_uniform_data);
-	ERR_FAIL_COND(!MaterialStorage::shaders->sky_shader.version_is_valid(version));
+	ERR_FAIL_COND(!std::get<1>(*MaterialStorage::shaders).version_is_valid(version));
 
 	ubo_size = gen_code.uniform_total_size;
 	ubo_offsets = gen_code.uniform_offsets;
@@ -36110,12 +36101,12 @@ void ShaderData::_set_code_scene(const String& p_code)
 
 	actions.uniforms = &uniforms;
 
-	Error err = MaterialStorage::shaders->compiler_scene.compile(
+	Error err = std::get<6>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_SPATIAL, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
 
 	if (version.is_null()) {
-		version = MaterialStorage::shaders->scene_shader.version_create();
+		version = std::get<2>(*MaterialStorage::shaders).version_create();
 	}
 
 	blend_mode = BlendMode(blend_modei);
@@ -36199,12 +36190,12 @@ void ShaderData::_set_code_scene(const String& p_code)
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
 		get_texture_uniform_data(gen_code.texture_uniforms);
 
-	MaterialStorage::shaders->scene_shader.version_set_code(version, gen_code.code,
+	std::get<2>(*MaterialStorage::shaders).version_set_code(version, gen_code.code,
 		gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX],
 		gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines,
 		texture_uniform_data);
 	ERR_FAIL_COND(
-		!MaterialStorage::shaders->scene_shader.version_is_valid(version));
+		!std::get<2>(*MaterialStorage::shaders).version_is_valid(version));
 
 	ubo_size = gen_code.uniform_total_size;
 	ubo_offsets = gen_code.uniform_offsets;
@@ -36255,13 +36246,13 @@ void ShaderData::_set_code_particles(const String& p_code)
 
 	actions.uniforms = &uniforms;
 
-	Error err = MaterialStorage::shaders->compiler_particles.compile(
+	Error err = std::get<7>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_PARTICLES, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
 
 	if (version.is_null()) {
 		version =
-			MaterialStorage::shaders->particles_process_shader.version_create();
+			std::get<3>(*MaterialStorage::shaders).version_create();
 	}
 
 	for (uint32_t i = 0; i < PARTICLES_MAX_USERDATAS; i++) {
@@ -36273,12 +36264,12 @@ void ShaderData::_set_code_particles(const String& p_code)
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
 		get_texture_uniform_data(gen_code.texture_uniforms);
 
-	MaterialStorage::shaders->particles_process_shader.version_set_code(version,
+	std::get<3>(*MaterialStorage::shaders).version_set_code(version,
 		gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX],
 		gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines,
 		texture_uniform_data);
 	ERR_FAIL_COND(
-		!MaterialStorage::shaders->particles_process_shader.version_is_valid(
+		!std::get<3>(*MaterialStorage::shaders).version_is_valid(
 			version));
 
 	ubo_size = gen_code.uniform_total_size;
@@ -36317,12 +36308,12 @@ void ShaderData::_set_code_tex_blit(const String& p_code)
 		Pair<int*, int>(&blend_modei, BLEND_MODE_DISABLED);
 
 	actions.uniforms = &uniforms;
-	Error err = MaterialStorage::shaders->compiler_tex_blit.compile(
+	Error err = std::get<9>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_TEXTURE_BLIT, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
 
 	if (version.is_null()) {
-		version = MaterialStorage::shaders->tex_blit_shader.version_create();
+		version = std::get<4>(*MaterialStorage::shaders).version_create();
 	}
 
 	blend_mode = BlendMode(blend_modei);
@@ -36348,12 +36339,12 @@ void ShaderData::_set_code_tex_blit(const String& p_code)
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data =
 		get_texture_uniform_data(gen_code.texture_uniforms);
 
-	MaterialStorage::shaders->tex_blit_shader.version_set_code(version,
+	std::get<4>(*MaterialStorage::shaders).version_set_code(version,
 		gen_code.code, gen_code.uniforms, gen_code.stage_globals[ShaderCompiler::STAGE_VERTEX],
 		gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT], gen_code.defines,
 		texture_uniform_data);
 	ERR_FAIL_COND(
-		!MaterialStorage::shaders->tex_blit_shader.version_is_valid(version));
+		!std::get<4>(*MaterialStorage::shaders).version_is_valid(version));
 
 	ubo_size = gen_code.uniform_total_size;
 	ubo_offsets = gen_code.uniform_offsets;
@@ -36409,15 +36400,15 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderData::get_native_source_code(
 {
 	switch (mode) {
 	case RSE::SHADER_CANVAS_ITEM:
-		return MaterialStorage::shaders->canvas_shader.version_get_native_source_code(version);
+		return std::get<0>(*MaterialStorage::shaders).version_get_native_source_code(version);
 	case RSE::SHADER_SKY:
-		return MaterialStorage::shaders->sky_shader.version_get_native_source_code(version);
+		return std::get<1>(*MaterialStorage::shaders).version_get_native_source_code(version);
 	case RSE::SHADER_SPATIAL:
-		return MaterialStorage::shaders->scene_shader.version_get_native_source_code(version);
+		return std::get<2>(*MaterialStorage::shaders).version_get_native_source_code(version);
 	case RSE::SHADER_PARTICLES:
-		return MaterialStorage::shaders->particles_process_shader.version_get_native_source_code(version);
+		return std::get<3>(*MaterialStorage::shaders).version_get_native_source_code(version);
 	case RSE::SHADER_TEXTURE_BLIT:
-		return MaterialStorage::shaders->tex_blit_shader.version_get_native_source_code(version);
+		return std::get<4>(*MaterialStorage::shaders).version_get_native_source_code(version);
 	default:
 		return RenderingServerTypes::ShaderNativeSourceCode();
 	}
@@ -36430,19 +36421,19 @@ ShaderData::~ShaderData()
 	}
 	switch (mode) {
 	case RSE::SHADER_CANVAS_ITEM:
-		MaterialStorage::shaders->canvas_shader.version_free(version);
+		std::get<0>(*MaterialStorage::shaders).version_free(version);
 		break;
 	case RSE::SHADER_SKY:
-		MaterialStorage::shaders->sky_shader.version_free(version);
+		std::get<1>(*MaterialStorage::shaders).version_free(version);
 		break;
 	case RSE::SHADER_SPATIAL:
-		MaterialStorage::shaders->scene_shader.version_free(version);
+		std::get<2>(*MaterialStorage::shaders).version_free(version);
 		break;
 	case RSE::SHADER_PARTICLES:
-		MaterialStorage::shaders->particles_process_shader.version_free(version);
+		std::get<3>(*MaterialStorage::shaders).version_free(version);
 		break;
 	case RSE::SHADER_TEXTURE_BLIT:
-		MaterialStorage::shaders->tex_blit_shader.version_free(version);
+		std::get<4>(*MaterialStorage::shaders).version_free(version);
 		break;
 	default:
 		break;
@@ -36617,7 +36608,7 @@ void GLES3::MaterialStorage::initialize()
 		actions.global_buffer_array_variable = "global_shader_uniforms";
 		actions.instance_uniform_index_variable = "read_draw_data_instance_offset";
 
-		shaders->compiler_canvas.initialize(actions);
+		std::get<5>(*shaders).initialize(actions);
 	}
 
 	{
@@ -36810,7 +36801,7 @@ void GLES3::MaterialStorage::initialize()
 		actions.global_buffer_array_variable = "global_shader_uniforms";
 		actions.instance_uniform_index_variable = "instance_offset";
 
-		shaders->compiler_scene.initialize(actions);
+		std::get<6>(*shaders).initialize(actions);
 	}
 
 	{
@@ -36872,7 +36863,7 @@ void GLES3::MaterialStorage::initialize()
 
 		actions.global_buffer_array_variable = "global_shader_uniforms";
 
-		shaders->compiler_particles.initialize(actions);
+		std::get<7>(*shaders).initialize(actions);
 	}
 
 	{
@@ -36931,7 +36922,7 @@ void GLES3::MaterialStorage::initialize()
 
 		actions.global_buffer_array_variable = "global_shader_uniforms";
 
-		shaders->compiler_sky.initialize(actions);
+		std::get<8>(*shaders).initialize(actions);
 	}
 
 	{
@@ -36953,7 +36944,7 @@ void GLES3::MaterialStorage::initialize()
 		actions.renames["COLOR2"] = "color2";
 		actions.renames["COLOR3"] = "color3";
 
-		shaders->compiler_tex_blit.initialize(actions);
+		std::get<9>(*shaders).initialize(actions);
 	}
 }
 
@@ -37953,8 +37944,8 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 	int skin_stride = 0;
 
 	for (int i = 0; i < RSE::ARRAY_INDEX; i++) {
-		attribs[i].enabled = false;
-		attribs[i].integer = false;
+		std::get<0>(attribs[i]) = false;
+		std::get<1>(attribs[i]) = false;
 		if (!(s->format & (1ULL << i))) {
 			continue;
 		}
@@ -37962,38 +37953,38 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 		if ((p_input_mask & (1ULL << i))) {
 			// Only enable if it matches input mask.
 			// Iterate over all anyway, so we can calculate stride.
-			attribs[i].enabled = true;
+			std::get<0>(attribs[i]) = true;
 		}
 
 		switch (i) {
 		case RSE::ARRAY_VERTEX: {
-			attribs[i].offset = 0;
-			attribs[i].type = GL_FLOAT;
-			attribs[i].normalized = GL_FALSE;
+			std::get<6>(attribs[i]) = 0;
+			std::get<3>(attribs[i]) = GL_FLOAT;
+			std::get<4>(attribs[i]) = GL_FALSE;
 			if (s->format & RSE::ARRAY_FLAG_USE_2D_VERTICES) {
-				attribs[i].size = 2;
-				position_stride = attribs[i].size * sizeof(float);
+				std::get<2>(attribs[i]) = 2;
+				position_stride = std::get<2>(attribs[i]) * sizeof(float);
 			}
 			else {
 				if (!mis && (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES)) {
-					attribs[i].size = 4;
-					position_stride = attribs[i].size * sizeof(uint16_t);
-					attribs[i].type = GL_UNSIGNED_SHORT;
-					attribs[i].normalized = GL_TRUE;
+					std::get<2>(attribs[i]) = 4;
+					position_stride = std::get<2>(attribs[i]) * sizeof(uint16_t);
+					std::get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
+					std::get<4>(attribs[i]) = GL_TRUE;
 				}
 				else {
-					attribs[i].size = 3;
-					position_stride = attribs[i].size * sizeof(float);
+					std::get<2>(attribs[i]) = 3;
+					position_stride = std::get<2>(attribs[i]) * sizeof(float);
 				}
 			}
 		} break;
 		case RSE::ARRAY_NORMAL: {
 			if (!mis && (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES)) {
-				attribs[i].size = 2;
-				normal_tangent_stride += 2 * attribs[i].size;
+				std::get<2>(attribs[i]) = 2;
+				normal_tangent_stride += 2 * std::get<2>(attribs[i]);
 			}
 			else {
-				attribs[i].size = 4;
+				std::get<2>(attribs[i]) = 4;
 				// A small trick here: if we are uncompressed and we have normals, but no tangents.
 				// We need the shader to think there are 4 components to "axis_tangent_attrib". So
 				// we give a size of 4, but a stride based on only having 2 elements.
@@ -38008,62 +37999,62 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 			if (mis) {
 				// Transform feedback has interleave all or no attributes. It can't mix
 				// interleaving.
-				attribs[i].offset = position_stride;
+				std::get<6>(attribs[i]) = position_stride;
 				normal_tangent_stride += position_stride;
 				position_stride = normal_tangent_stride;
 			}
 			else {
-				attribs[i].offset = position_stride * s->vertex_count;
+				std::get<6>(attribs[i]) = position_stride * s->vertex_count;
 			}
-			attribs[i].type = (mis ? GL_FLOAT : GL_UNSIGNED_SHORT);
-			attribs[i].normalized = GL_TRUE;
+			std::get<3>(attribs[i]) = (mis ? GL_FLOAT : GL_UNSIGNED_SHORT);
+			std::get<4>(attribs[i]) = GL_TRUE;
 		} break;
 		case RSE::ARRAY_TANGENT: {
 			// We never use the tangent attribute. It is always packed in ARRAY_NORMAL, or
 			// ARRAY_VERTEX.
-			attribs[i].enabled = false;
-			attribs[i].integer = false;
+			std::get<0>(attribs[i]) = false;
+			std::get<1>(attribs[i]) = false;
 		} break;
 		case RSE::ARRAY_COLOR: {
-			attribs[i].offset = attributes_stride;
-			attribs[i].size = 4;
-			attribs[i].type = GL_UNSIGNED_BYTE;
+			std::get<6>(attribs[i]) = attributes_stride;
+			std::get<2>(attribs[i]) = 4;
+			std::get<3>(attribs[i]) = GL_UNSIGNED_BYTE;
 			attributes_stride += 4;
-			attribs[i].normalized = GL_TRUE;
+			std::get<4>(attribs[i]) = GL_TRUE;
 		} break;
 		case RSE::ARRAY_TEX_UV: {
-			attribs[i].offset = attributes_stride;
-			attribs[i].size = 2;
+			std::get<6>(attribs[i]) = attributes_stride;
+			std::get<2>(attribs[i]) = 2;
 			if (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) {
-				attribs[i].type = GL_UNSIGNED_SHORT;
+				std::get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
 				attributes_stride += 2 * sizeof(uint16_t);
-				attribs[i].normalized = GL_TRUE;
+				std::get<4>(attribs[i]) = GL_TRUE;
 			}
 			else {
-				attribs[i].type = GL_FLOAT;
+				std::get<3>(attribs[i]) = GL_FLOAT;
 				attributes_stride += 2 * sizeof(float);
-				attribs[i].normalized = GL_FALSE;
+				std::get<4>(attribs[i]) = GL_FALSE;
 			}
 		} break;
 		case RSE::ARRAY_TEX_UV2: {
-			attribs[i].offset = attributes_stride;
-			attribs[i].size = 2;
+			std::get<6>(attribs[i]) = attributes_stride;
+			std::get<2>(attribs[i]) = 2;
 			if (s->format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) {
-				attribs[i].type = GL_UNSIGNED_SHORT;
+				std::get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
 				attributes_stride += 2 * sizeof(uint16_t);
-				attribs[i].normalized = GL_TRUE;
+				std::get<4>(attribs[i]) = GL_TRUE;
 			}
 			else {
-				attribs[i].type = GL_FLOAT;
+				std::get<3>(attribs[i]) = GL_FLOAT;
 				attributes_stride += 2 * sizeof(float);
-				attribs[i].normalized = GL_FALSE;
+				std::get<4>(attribs[i]) = GL_FALSE;
 			}
 		} break;
 		case RSE::ARRAY_CUSTOM0:
 		case RSE::ARRAY_CUSTOM1:
 		case RSE::ARRAY_CUSTOM2:
 		case RSE::ARRAY_CUSTOM3: {
-			attribs[i].offset = attributes_stride;
+			std::get<6>(attribs[i]) = attributes_stride;
 
 			int idx = i - RSE::ARRAY_CUSTOM0;
 			uint32_t fmt_shift[RSE::ARRAY_CUSTOM_COUNT] = {RSE::ARRAY_FORMAT_CUSTOM0_SHIFT,
@@ -38075,25 +38066,25 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 				GL_HALF_FLOAT, GL_FLOAT, GL_FLOAT, GL_FLOAT, GL_FLOAT};
 			GLboolean norm[RSE::ARRAY_CUSTOM_MAX] = {
 				GL_TRUE, GL_TRUE, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE};
-			attribs[i].type = gl_type[fmt];
+			std::get<3>(attribs[i]) = gl_type[fmt];
 			attributes_stride += fmtsize[fmt];
-			attribs[i].size = fmtsize[fmt] / sizeof(float);
-			attribs[i].normalized = norm[fmt];
+			std::get<2>(attribs[i]) = fmtsize[fmt] / sizeof(float);
+			std::get<4>(attribs[i]) = norm[fmt];
 		} break;
 		case RSE::ARRAY_BONES: {
-			attribs[i].offset = skin_stride;
-			attribs[i].size = 4;
-			attribs[i].type = GL_UNSIGNED_SHORT;
+			std::get<6>(attribs[i]) = skin_stride;
+			std::get<2>(attribs[i]) = 4;
+			std::get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
 			skin_stride += 4 * sizeof(uint16_t);
-			attribs[i].normalized = GL_FALSE;
-			attribs[i].integer = true;
+			std::get<4>(attribs[i]) = GL_FALSE;
+			std::get<1>(attribs[i]) = true;
 		} break;
 		case RSE::ARRAY_WEIGHTS: {
-			attribs[i].offset = skin_stride;
-			attribs[i].size = 4;
-			attribs[i].type = GL_UNSIGNED_SHORT;
+			std::get<6>(attribs[i]) = skin_stride;
+			std::get<2>(attribs[i]) = 4;
+			std::get<3>(attribs[i]) = GL_UNSIGNED_SHORT;
 			skin_stride += 4 * sizeof(uint16_t);
-			attribs[i].normalized = GL_TRUE;
+			std::get<4>(attribs[i]) = GL_TRUE;
 		} break;
 		}
 	}
@@ -38102,12 +38093,12 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 	glBindVertexArray(v.vertex_array);
 
 	for (int i = 0; i < RSE::ARRAY_INDEX; i++) {
-		if (!attribs[i].enabled) {
+		if (!std::get<0>(attribs[i])) {
 			glDisableVertexAttribArray(i);
 			continue;
 		}
 		if (i <= RSE::ARRAY_TANGENT) {
-			attribs[i].stride = (i == RSE::ARRAY_VERTEX) ? position_stride : normal_tangent_stride;
+			std::get<5>(attribs[i]) = (i == RSE::ARRAY_VERTEX) ? position_stride : normal_tangent_stride;
 			if (mis) {
 				glBindBuffer(GL_ARRAY_BUFFER, mis->vertex_buffers[p_current_vertex_buffer]);
 			}
@@ -38116,21 +38107,21 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 			}
 		}
 		else if (i <= RSE::ARRAY_CUSTOM3) {
-			attribs[i].stride = attributes_stride;
+			std::get<5>(attribs[i]) = attributes_stride;
 			glBindBuffer(GL_ARRAY_BUFFER, s->attribute_buffer);
 		}
 		else {
-			attribs[i].stride = skin_stride;
+			std::get<5>(attribs[i]) = skin_stride;
 			glBindBuffer(GL_ARRAY_BUFFER, s->skin_buffer);
 		}
 
-		if (attribs[i].integer) {
-			glVertexAttribIPointer(i, attribs[i].size, attribs[i].type, attribs[i].stride,
-				CAST_INT_TO_UCHAR_PTR(attribs[i].offset));
+		if (std::get<1>(attribs[i])) {
+			glVertexAttribIPointer(i, std::get<2>(attribs[i]), std::get<3>(attribs[i]), std::get<5>(attribs[i]),
+				CAST_INT_TO_UCHAR_PTR(std::get<6>(attribs[i])));
 		}
 		else {
-			glVertexAttribPointer(i, attribs[i].size, attribs[i].type, attribs[i].normalized,
-				attribs[i].stride, CAST_INT_TO_UCHAR_PTR(attribs[i].offset));
+			glVertexAttribPointer(i, std::get<2>(attribs[i]), std::get<3>(attribs[i]), std::get<4>(attribs[i]),
+				std::get<5>(attribs[i]), CAST_INT_TO_UCHAR_PTR(std::get<6>(attribs[i])));
 		}
 		glEnableVertexAttribArray(i);
 	}
@@ -38144,8 +38135,8 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 				glBindBuffer(GL_ARRAY_BUFFER, s->vertex_buffer);
 			}
 
-			glVertexAttribPointer(i + 16, attribs[i].size, attribs[i].type, attribs[i].normalized,
-				attribs[i].stride, CAST_INT_TO_UCHAR_PTR(attribs[i].offset));
+			glVertexAttribPointer(i + 16, std::get<2>(attribs[i]), std::get<3>(attribs[i]), std::get<4>(attribs[i]),
+				std::get<5>(attribs[i]), CAST_INT_TO_UCHAR_PTR(std::get<6>(attribs[i])));
 			glEnableVertexAttribArray(i + 16);
 		}
 	}
@@ -39898,7 +39889,7 @@ void ParticlesStorage::initialize()
 		String global_defines;
 		global_defines +=
 			"#define MAX_GLOBAL_SHADER_UNIFORMS 256\n"; // TODO: this is arbitrary for now
-		MaterialStorage::shaders->particles_process_shader.initialize(global_defines, 1);
+		std::get<3>(*MaterialStorage::shaders).initialize(global_defines, 1);
 	}
 	{
 		// default material and shader for particles shader
@@ -40699,20 +40690,20 @@ void ParticlesStorage::_particles_process(Particles* p_particles, double p_delta
 		version = m->shader_data->version;
 	}
 
-	bool success = MaterialStorage::shaders->particles_process_shader.version_bind_shader(
+	bool success = std::get<3>(*MaterialStorage::shaders).version_bind_shader(
 		version, variant, specialization);
 	if (!success) {
 		return;
 	}
 
-	MaterialStorage::shaders->particles_process_shader.version_set_uniform(
+	std::get<3>(*MaterialStorage::shaders).version_set_uniform(
 		ParticlesShaderGLES3::LIFETIME, p_particles->lifetime, version, variant, specialization);
-	MaterialStorage::shaders->particles_process_shader.version_set_uniform(
+	std::get<3>(*MaterialStorage::shaders).version_set_uniform(
 		ParticlesShaderGLES3::CLEAR, p_particles->clear, version, variant, specialization);
-	MaterialStorage::shaders->particles_process_shader.version_set_uniform(
+	std::get<3>(*MaterialStorage::shaders).version_set_uniform(
 		ParticlesShaderGLES3::TOTAL_PARTICLES, uint32_t(p_particles->amount), version, variant,
 		specialization);
-	MaterialStorage::shaders->particles_process_shader.version_set_uniform(
+	std::get<3>(*MaterialStorage::shaders).version_set_uniform(
 		ParticlesShaderGLES3::USE_FRACTIONAL_DELTA, p_particles->fractional_delta, version, variant,
 		specialization);
 
@@ -41645,7 +41636,7 @@ void GLES3::TextureStorage::_tex_blit_shader_initialize()
 		String global_defines;
 		global_defines +=
 			"#define MAX_GLOBAL_SHADER_UNIFORMS 256\n"; // TODO: this is arbitrary for now
-		MaterialStorage::shaders->tex_blit_shader.initialize(global_defines, 1);
+		std::get<4>(*MaterialStorage::shaders).initialize(global_defines, 1);
 	}
 
 	{
@@ -44264,10 +44255,10 @@ void GLES3::TextureStorage::_clear_render_target(RenderTarget* rt)
 	// Dispose of the cached fbo's and the allocated textures
 	for (KeyValue<uint32_t, RenderTarget::RenderTarget::FBOCacheEntry>& E :
 		rt->overridden_fbo_cache) {
-		glDeleteTextures(E.value.allocated_textures.size(), E.value.allocated_textures.ptr());
+		glDeleteTextures(std::get<5>(E.value).size(), std::get<5>(E.value).ptr());
 		// Don't delete the current FBO, we'll do that a couple lines down.
-		if (E.value.fbo != rt->fbo) {
-			glDeleteFramebuffers(1, &E.value.fbo);
+		if (std::get<0>(E.value) != rt->fbo) {
+			glDeleteFramebuffers(1, &std::get<0>(E.value));
 		}
 	}
 	rt->overridden_fbo_cache.clear();
@@ -44470,11 +44461,11 @@ void GLES3::TextureStorage::render_target_set_override(RID p_render_target, RID 
 
 	RBMap<uint32_t, RenderTarget::RenderTarget::FBOCacheEntry>::Element* cache;
 	if ((cache = rt->overridden_fbo_cache.find(hash_key)) != nullptr) {
-		rt->fbo = cache->get().fbo;
-		rt->color = cache->get().color;
-		rt->depth = cache->get().depth;
-		rt->depth_has_stencil = cache->get().depth_has_stencil;
-		rt->size = cache->get().size;
+		rt->fbo = std::get<0>(cache->get());
+		rt->color = std::get<1>(cache->get());
+		rt->depth = std::get<2>(cache->get());
+		rt->depth_has_stencil = std::get<3>(cache->get());
+		rt->size = std::get<4>(cache->get());
 		rt->texture = p_color_texture;
 		create_new_color_fbo = false;
 	}
@@ -44504,16 +44495,16 @@ void GLES3::TextureStorage::render_target_set_override(RID p_render_target, RID 
 		_update_render_target_color(rt);
 
 		RenderTarget::RenderTarget::FBOCacheEntry new_entry;
-		new_entry.fbo = rt->fbo;
-		new_entry.color = rt->color;
-		new_entry.depth = rt->depth;
-		new_entry.size = rt->size;
+		std::get<0>(new_entry) = rt->fbo;
+		std::get<1>(new_entry) = rt->color;
+		std::get<2>(new_entry) = rt->depth;
+		std::get<4>(new_entry) = rt->size;
 		// Keep track of any textures we had to allocate because they weren't overridden.
 		if (p_color_texture.is_null()) {
-			new_entry.allocated_textures.push_back(rt->color);
+			std::get<5>(new_entry).push_back(rt->color);
 		}
 		if (p_depth_texture.is_null()) {
-			new_entry.allocated_textures.push_back(rt->depth);
+			std::get<5>(new_entry).push_back(rt->depth);
 		}
 		rt->overridden_fbo_cache.insert(hash_key, new_entry);
 	}
@@ -45763,7 +45754,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 			state.light_uniforms[index].position[1] = -canvas_light_dir.y;
 
 			_update_transform_2d_to_mat2x4(
-				clight->shadow_directional_xform, state.light_uniforms[index].shadow_matrix);
+				std::get<4>(*clight), state.light_uniforms[index].shadow_matrix);
 
 			state.light_uniforms[index].height = l->height; // 0..1 here
 
@@ -45779,8 +45770,8 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 			if (state.shadow_fb != 0) {
 				state.light_uniforms[index].shadow_pixel_size =
 					(1.0 / state.shadow_texture_size) * (1.0 + l->shadow_smooth);
-				state.light_uniforms[index].shadow_z_far_inv = 1.0 / clight->shadow_z_far;
-				state.light_uniforms[index].shadow_y_ofs = clight->shadow_y_offset;
+				state.light_uniforms[index].shadow_z_far_inv = 1.0 / std::get<2>(*clight);
+				state.light_uniforms[index].shadow_y_ofs = std::get<3>(*clight);
 			}
 			else {
 				state.light_uniforms[index].shadow_pixel_size = 1.0;
@@ -45791,7 +45782,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 			state.light_uniforms[index].flags = l->blend_mode << LIGHT_FLAGS_BLEND_SHIFT;
 			state.light_uniforms[index].flags |= l->shadow_filter << LIGHT_FLAGS_FILTER_SHIFT;
 
-			if (clight->shadow_enabled) {
+			if (std::get<1>(*clight)) {
 				state.light_uniforms[index].flags |= LIGHT_FLAGS_HAS_SHADOW;
 			}
 
@@ -45863,8 +45854,8 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 			if (state.shadow_fb != 0) {
 				state.light_uniforms[index].shadow_pixel_size =
 					(1.0 / state.shadow_texture_size) * (1.0 + l->shadow_smooth);
-				state.light_uniforms[index].shadow_z_far_inv = 1.0 / clight->shadow_z_far;
-				state.light_uniforms[index].shadow_y_ofs = clight->shadow_y_offset;
+				state.light_uniforms[index].shadow_z_far_inv = 1.0 / std::get<2>(*clight);
+				state.light_uniforms[index].shadow_y_ofs = std::get<3>(*clight);
 			}
 			else {
 				state.light_uniforms[index].shadow_pixel_size = 1.0;
@@ -45875,14 +45866,14 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, RCR::Ite
 			state.light_uniforms[index].flags = l->blend_mode << LIGHT_FLAGS_BLEND_SHIFT;
 			state.light_uniforms[index].flags |= l->shadow_filter << LIGHT_FLAGS_FILTER_SHIFT;
 
-			if (clight->shadow_enabled) {
+			if (std::get<1>(*clight)) {
 				state.light_uniforms[index].flags |= LIGHT_FLAGS_HAS_SHADOW;
 			}
 
-			if (clight->texture.is_valid()) {
+			if (std::get<0>(*clight).is_valid()) {
 				Rect2 atlas_rect =
 					GLES3::TextureStorage::texture_atlas_get_texture_rect(
-						clight->texture);
+						std::get<0>(*clight));
 				state.light_uniforms[index].atlas_rect[0] = atlas_rect.position.x;
 				state.light_uniforms[index].atlas_rect[1] = atlas_rect.position.y;
 				state.light_uniforms[index].atlas_rect[2] = atlas_rect.size.width;
@@ -46388,16 +46379,16 @@ void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_cou
 			}
 		}
 
-		bool success = GLES3::MaterialStorage::shaders->canvas_shader.version_bind_shader(
+		bool success = std::get<0>(*GLES3::MaterialStorage::shaders).version_bind_shader(
 			shader_version, variant, specialization);
 		if (!success) {
 			continue;
 		}
 
 		// Bind per-batch uniforms.
-		GLES3::MaterialStorage::shaders->canvas_shader.version_set_uniform(CanvasShaderGLES3::BATCH_FLAGS,
+		std::get<0>(*GLES3::MaterialStorage::shaders).version_set_uniform(CanvasShaderGLES3::BATCH_FLAGS,
 			state.canvas_instance_batches[i].flags, shader_version, variant, specialization);
-		GLES3::MaterialStorage::shaders->canvas_shader.version_set_uniform(
+		std::get<0>(*GLES3::MaterialStorage::shaders).version_set_uniform(
 			CanvasShaderGLES3::SPECULAR_SHININESS_IN,
 			state.canvas_instance_batches[i].specular_shininess, shader_version, variant,
 			specialization);
@@ -47479,19 +47470,19 @@ void RasterizerCanvasGLES3::light_set_texture(RID p_rid, RID p_texture)
 {
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
 	ERR_FAIL_NULL(cl);
-	if (cl->texture == p_texture) {
+	if (std::get<0>(*cl) == p_texture) {
 		return;
 	}
 
 	ERR_FAIL_COND(p_texture.is_valid() && !GLES3::TextureStorage::owns_texture(p_texture));
 
-	if (cl->texture.is_valid()) {
-		GLES3::TextureStorage::texture_remove_from_texture_atlas(cl->texture);
+	if (std::get<0>(*cl).is_valid()) {
+		GLES3::TextureStorage::texture_remove_from_texture_atlas(std::get<0>(*cl));
 	}
-	cl->texture = p_texture;
+	std::get<0>(*cl) = p_texture;
 
-	if (cl->texture.is_valid()) {
-		GLES3::TextureStorage::texture_add_to_texture_atlas(cl->texture);
+	if (std::get<0>(*cl).is_valid()) {
+		GLES3::TextureStorage::texture_add_to_texture_atlas(std::get<0>(*cl));
 	}
 }
 
@@ -47500,7 +47491,7 @@ void RasterizerCanvasGLES3::light_set_use_shadow(RID p_rid, bool p_enable)
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
 	ERR_FAIL_NULL(cl);
 
-	cl->shadow_enabled = p_enable;
+	std::get<1>(*cl) = p_enable;
 }
 
 void RasterizerCanvasGLES3::light_update_shadow(RID p_rid, int p_shadow_index,
@@ -47508,12 +47499,12 @@ void RasterizerCanvasGLES3::light_update_shadow(RID p_rid, int p_shadow_index,
 	LightOccluderInstance* p_occluders, const Rect2& p_light_rect)
 {
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
-	ERR_FAIL_COND(!cl->shadow_enabled);
+	ERR_FAIL_COND(!std::get<1>(*cl));
 
 	_update_shadow_atlas();
 
-	cl->shadow_z_far = p_far;
-	cl->shadow_y_offset = float(p_shadow_index * 2 + 1) / float(data.max_lights_per_render * 2);
+	std::get<2>(*cl) = p_far;
+	std::get<3>(*cl) = float(p_shadow_index * 2 + 1) / float(data.max_lights_per_render * 2);
 
 	glBindFramebuffer(GL_FRAMEBUFFER, state.shadow_fb);
 	glViewport(0, p_shadow_index * 2, state.shadow_texture_size, 2);
@@ -47595,7 +47586,7 @@ void RasterizerCanvasGLES3::light_update_shadow(RID p_rid, int p_shadow_index,
 		while (instance) {
 			OccluderPolygon* co = occluder_polygon_owner.get_or_null(instance->occluder);
 
-			if (!co || co->vertex_array == 0 || !(p_light_mask & instance->light_mask)) {
+			if (!co || std::get<3>(*co) == 0 || !(p_light_mask & instance->light_mask)) {
 				instance = instance->next;
 				continue;
 			}
@@ -47608,8 +47599,8 @@ void RasterizerCanvasGLES3::light_update_shadow(RID p_rid, int p_shadow_index,
 				modelview.columns[0][1], modelview.columns[1][1], 0, modelview.columns[2][1],
 				shadow_render_shader_version, variant);
 
-			if (co->cull_mode != cull_mode) {
-				if (co->cull_mode == RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED) {
+			if (std::get<0>(*co) != cull_mode) {
+				if (std::get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED) {
 					glDisable(GL_CULL_FACE);
 				}
 				else {
@@ -47617,15 +47608,15 @@ void RasterizerCanvasGLES3::light_update_shadow(RID p_rid, int p_shadow_index,
 						// Last time was disabled, so enable and set proper face.
 						glEnable(GL_CULL_FACE);
 					}
-					glCullFace(co->cull_mode == RSE::CANVAS_OCCLUDER_POLYGON_CULL_CLOCKWISE
+					glCullFace(std::get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_CLOCKWISE
 								   ? GL_FRONT
 								   : GL_BACK);
 				}
-				cull_mode = co->cull_mode;
+				cull_mode = std::get<0>(*co);
 			}
 
-			glBindVertexArray(co->vertex_array);
-			glDrawElements(GL_TRIANGLES, 3 * co->line_point_count, GL_UNSIGNED_SHORT, nullptr);
+			glBindVertexArray(std::get<3>(*co));
+			glDrawElements(GL_TRIANGLES, 3 * std::get<1>(*co), GL_UNSIGNED_SHORT, nullptr);
 
 			instance = instance->next;
 		}
@@ -47643,7 +47634,7 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 	const Rect2& p_clip_rect, LightOccluderInstance* p_occluders)
 {
 	CanvasLight* cl = canvas_light_owner.get_or_null(p_rid);
-	ERR_FAIL_COND(!cl->shadow_enabled);
+	ERR_FAIL_COND(!std::get<1>(*cl));
 
 	_update_shadow_atlas();
 
@@ -47659,8 +47650,8 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 	float half_size =
 		p_clip_rect.size.length() * 0.5; // shadow length, must keep this no matter the angle
 
-	cl->shadow_z_far = distance;
-	cl->shadow_y_offset = float(p_shadow_index * 2 + 1) / float(data.max_lights_per_render * 2);
+	std::get<2>(*cl) = distance;
+	std::get<3>(*cl) = float(p_shadow_index * 2 + 1) / float(data.max_lights_per_render * 2);
 
 	Transform2D to_light_xform;
 
@@ -47715,7 +47706,7 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 	while (instance) {
 		OccluderPolygon* co = occluder_polygon_owner.get_or_null(instance->occluder);
 
-		if (!co || co->vertex_array == 0 || !(p_light_mask & instance->light_mask)) {
+		if (!co || std::get<3>(*co) == 0 || !(p_light_mask & instance->light_mask)) {
 			instance = instance->next;
 			continue;
 		}
@@ -47728,8 +47719,8 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 			modelview.columns[0][1], modelview.columns[1][1], 0, modelview.columns[2][1],
 			shadow_render_shader_version, variant);
 
-		if (co->cull_mode != cull_mode) {
-			if (co->cull_mode == RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED) {
+		if (std::get<0>(*co) != cull_mode) {
+			if (std::get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED) {
 				glDisable(GL_CULL_FACE);
 			}
 			else {
@@ -47737,14 +47728,14 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 					// Last time was disabled, so enable and set proper face.
 					glEnable(GL_CULL_FACE);
 				}
-				glCullFace(co->cull_mode == RSE::CANVAS_OCCLUDER_POLYGON_CULL_CLOCKWISE ? GL_FRONT
+				glCullFace(std::get<0>(*co) == RSE::CANVAS_OCCLUDER_POLYGON_CULL_CLOCKWISE ? GL_FRONT
 																						: GL_BACK);
 			}
-			cull_mode = co->cull_mode;
+			cull_mode = std::get<0>(*co);
 		}
 
-		glBindVertexArray(co->vertex_array);
-		glDrawElements(GL_TRIANGLES, 3 * co->line_point_count, GL_UNSIGNED_SHORT, nullptr);
+		glBindVertexArray(std::get<3>(*co));
+		glDrawElements(GL_TRIANGLES, 3 * std::get<1>(*co), GL_UNSIGNED_SHORT, nullptr);
 
 		instance = instance->next;
 	}
@@ -47753,7 +47744,7 @@ void RasterizerCanvasGLES3::light_update_directional_shadow(RID p_rid, int p_sha
 	to_shadow.columns[0].x = 1.0 / -(half_size * 2.0);
 	to_shadow.columns[2].x = 0.5;
 
-	cl->shadow_directional_xform = to_shadow * to_light_xform;
+	std::get<4>(*cl) = to_shadow * to_light_xform;
 
 	glBindVertexArray(0);
 	glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
@@ -47863,7 +47854,7 @@ void RasterizerCanvasGLES3::render_sdf(RID p_render_target, LightOccluderInstanc
 	while (instance) {
 		OccluderPolygon* oc = occluder_polygon_owner.get_or_null(instance->occluder);
 
-		if (!oc || oc->sdf_vertex_array == 0 || !instance->sdf_collision) {
+		if (!oc || std::get<9>(*oc) == 0 || !instance->sdf_collision) {
 			instance = instance->next;
 			continue;
 		}
@@ -47876,8 +47867,8 @@ void RasterizerCanvasGLES3::render_sdf(RID p_render_target, LightOccluderInstanc
 			modelview.columns[0][1], modelview.columns[1][1], 0, modelview.columns[2][1],
 			shadow_render_shader_version, variant);
 
-		glBindVertexArray(oc->sdf_vertex_array);
-		glDrawElements(oc->sdf_is_lines ? GL_LINES : GL_TRIANGLES, oc->sdf_index_count,
+		glBindVertexArray(std::get<9>(*oc));
+		glDrawElements(std::get<12>(*oc) ? GL_LINES : GL_TRIANGLES, std::get<7>(*oc),
 			GL_UNSIGNED_INT, nullptr);
 
 		instance = instance->next;
@@ -47924,14 +47915,14 @@ void RasterizerCanvasGLES3::occluder_polygon_set_shape(
 		}
 	}
 
-	if (oc->line_point_count != lines.size() && oc->vertex_array != 0) {
-		glDeleteVertexArrays(1, &oc->vertex_array);
-		GLES3::Utilities::buffer_free_data(oc->vertex_buffer);
-		GLES3::Utilities::buffer_free_data(oc->index_buffer);
+	if (std::get<1>(*oc) != lines.size() && std::get<3>(*oc) != 0) {
+		glDeleteVertexArrays(1, &std::get<3>(*oc));
+		GLES3::Utilities::buffer_free_data(std::get<2>(*oc));
+		GLES3::Utilities::buffer_free_data(std::get<4>(*oc));
 
-		oc->vertex_array = 0;
-		oc->vertex_buffer = 0;
-		oc->index_buffer = 0;
+		std::get<3>(*oc) = 0;
+		std::get<2>(*oc) = 0;
+		std::get<4>(*oc) = 0;
 	}
 
 	if (lines.size()) {
@@ -47979,14 +47970,14 @@ void RasterizerCanvasGLES3::occluder_polygon_set_shape(
 			}
 		}
 
-		if (oc->vertex_array == 0) {
-			oc->line_point_count = lc;
-			glGenVertexArrays(1, &oc->vertex_array);
-			glBindVertexArray(oc->vertex_array);
-			glGenBuffers(1, &oc->vertex_buffer);
-			glBindBuffer(GL_ARRAY_BUFFER, oc->vertex_buffer);
+		if (std::get<3>(*oc) == 0) {
+			std::get<1>(*oc) = lc;
+			glGenVertexArrays(1, &std::get<3>(*oc));
+			glBindVertexArray(std::get<3>(*oc));
+			glGenBuffers(1, &std::get<2>(*oc));
+			glBindBuffer(GL_ARRAY_BUFFER, std::get<2>(*oc));
 
-			GLES3::Utilities::buffer_allocate_data(GL_ARRAY_BUFFER, oc->vertex_buffer,
+			GLES3::Utilities::buffer_allocate_data(GL_ARRAY_BUFFER, std::get<2>(*oc),
 				lc * 6 * sizeof(float), geometry.ptr(), GL_STATIC_DRAW,
 				"Occluder polygon vertex buffer");
 
@@ -47994,18 +47985,18 @@ void RasterizerCanvasGLES3::occluder_polygon_set_shape(
 			glVertexAttribPointer(
 				RSE::ARRAY_VERTEX, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
 
-			glGenBuffers(1, &oc->index_buffer);
-			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, oc->index_buffer);
-			GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER, oc->index_buffer,
+			glGenBuffers(1, &std::get<4>(*oc));
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, std::get<4>(*oc));
+			GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER, std::get<4>(*oc),
 				3 * lc * sizeof(uint16_t), indices.ptr(), GL_STATIC_DRAW,
 				"Occluder polygon index buffer");
 
 			glBindVertexArray(0);
 		}
 		else {
-			glBindBuffer(GL_ARRAY_BUFFER, oc->vertex_buffer);
+			glBindBuffer(GL_ARRAY_BUFFER, std::get<2>(*oc));
 			glBufferData(GL_ARRAY_BUFFER, lc * 6 * sizeof(float), geometry.ptr(), GL_STATIC_DRAW);
-			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, oc->index_buffer);
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, std::get<4>(*oc));
 			glBufferData(
 				GL_ELEMENT_ARRAY_BUFFER, 3 * lc * sizeof(uint16_t), indices.ptr(), GL_STATIC_DRAW);
 			glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -48020,7 +48011,7 @@ void RasterizerCanvasGLES3::occluder_polygon_set_shape(
 	if (p_points.size()) {
 		if (p_closed) {
 			sdf_indices = Geometry2D::triangulate_polygon(p_points);
-			oc->sdf_is_lines = false;
+			std::get<12>(*oc) = false;
 		}
 		else {
 			int max = p_points.size();
@@ -48031,54 +48022,54 @@ void RasterizerCanvasGLES3::occluder_polygon_set_shape(
 				iw[i * 2 + 0] = i;
 				iw[i * 2 + 1] = (i + 1) % max;
 			}
-			oc->sdf_is_lines = true;
+			std::get<12>(*oc) = true;
 		}
 	}
 
-	if (oc->sdf_index_count != sdf_indices.size() && oc->sdf_point_count != p_points.size() &&
-		oc->sdf_vertex_array != 0) {
-		glDeleteVertexArrays(1, &oc->sdf_vertex_array);
-		GLES3::Utilities::buffer_free_data(oc->sdf_vertex_buffer);
-		GLES3::Utilities::buffer_free_data(oc->sdf_index_buffer);
+	if (std::get<7>(*oc) != sdf_indices.size() && std::get<6>(*oc) != p_points.size() &&
+		std::get<9>(*oc) != 0) {
+		glDeleteVertexArrays(1, &std::get<9>(*oc));
+		GLES3::Utilities::buffer_free_data(std::get<8>(*oc));
+		GLES3::Utilities::buffer_free_data(std::get<10>(*oc));
 
-		oc->sdf_vertex_array = 0;
-		oc->sdf_vertex_buffer = 0;
-		oc->sdf_index_buffer = 0;
+		std::get<9>(*oc) = 0;
+		std::get<8>(*oc) = 0;
+		std::get<10>(*oc) = 0;
 
-		oc->sdf_index_count = sdf_indices.size();
-		oc->sdf_point_count = p_points.size();
+		std::get<7>(*oc) = sdf_indices.size();
+		std::get<6>(*oc) = p_points.size();
 	}
 
 	if (sdf_indices.size()) {
-		if (oc->sdf_vertex_array == 0) {
-			oc->sdf_index_count = sdf_indices.size();
-			oc->sdf_point_count = p_points.size();
-			glGenVertexArrays(1, &oc->sdf_vertex_array);
-			glBindVertexArray(oc->sdf_vertex_array);
-			glGenBuffers(1, &oc->sdf_vertex_buffer);
-			glBindBuffer(GL_ARRAY_BUFFER, oc->sdf_vertex_buffer);
+		if (std::get<9>(*oc) == 0) {
+			std::get<7>(*oc) = sdf_indices.size();
+			std::get<6>(*oc) = p_points.size();
+			glGenVertexArrays(1, &std::get<9>(*oc));
+			glBindVertexArray(std::get<9>(*oc));
+			glGenBuffers(1, &std::get<8>(*oc));
+			glBindBuffer(GL_ARRAY_BUFFER, std::get<8>(*oc));
 
-			GLES3::Utilities::buffer_allocate_data(GL_ARRAY_BUFFER, oc->sdf_vertex_buffer,
-				oc->sdf_point_count * 2 * sizeof(float), p_points.ptr(), GL_STATIC_DRAW,
+			GLES3::Utilities::buffer_allocate_data(GL_ARRAY_BUFFER, std::get<8>(*oc),
+				std::get<6>(*oc) * 2 * sizeof(float), p_points.ptr(), GL_STATIC_DRAW,
 				"Occluder polygon SDF vertex buffer");
 
 			glEnableVertexAttribArray(RSE::ARRAY_VERTEX);
 			glVertexAttribPointer(
 				RSE::ARRAY_VERTEX, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
 
-			glGenBuffers(1, &oc->sdf_index_buffer);
-			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, oc->sdf_index_buffer);
-			GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER, oc->sdf_index_buffer,
-				oc->sdf_index_count * sizeof(uint32_t), sdf_indices.ptr(), GL_STATIC_DRAW,
+			glGenBuffers(1, &std::get<10>(*oc));
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, std::get<10>(*oc));
+			GLES3::Utilities::buffer_allocate_data(GL_ELEMENT_ARRAY_BUFFER, std::get<10>(*oc),
+				std::get<7>(*oc) * sizeof(uint32_t), sdf_indices.ptr(), GL_STATIC_DRAW,
 				"Occluder polygon SDF index buffer");
 
 			glBindVertexArray(0);
 		}
 		else {
-			glBindBuffer(GL_ARRAY_BUFFER, oc->sdf_vertex_buffer);
+			glBindBuffer(GL_ARRAY_BUFFER, std::get<8>(*oc));
 			glBufferData(GL_ARRAY_BUFFER, p_points.size() * 2 * sizeof(float), p_points.ptr(),
 				GL_STATIC_DRAW);
-			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, oc->sdf_index_buffer);
+			glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, std::get<10>(*oc));
 			glBufferData(GL_ELEMENT_ARRAY_BUFFER, sdf_indices.size() * sizeof(uint32_t),
 				sdf_indices.ptr(), GL_STATIC_DRAW);
 			glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -48092,7 +48083,7 @@ void RasterizerCanvasGLES3::occluder_polygon_set_cull_mode(
 {
 	OccluderPolygon* oc = occluder_polygon_owner.get_or_null(p_occluder);
 	ERR_FAIL_NULL(oc);
-	oc->cull_mode = p_mode;
+	std::get<0>(*oc) = p_mode;
 }
 
 void RasterizerCanvasGLES3::set_shadow_texture_size(int p_size)
@@ -48808,9 +48799,9 @@ void RasterizerCanvasGLES3::initialize()
 	global_defines += "#define MAX_GLOBAL_SHADER_UNIFORMS 256\n"; // TODO: this is arbitrary for now
 	global_defines += "#define MAX_LIGHTS " + itos(data.max_lights_per_render) + "\n";
 
-	GLES3::MaterialStorage::shaders->canvas_shader.initialize(global_defines, 1);
+	std::get<0>(*GLES3::MaterialStorage::shaders).initialize(global_defines, 1);
 	data.canvas_shader_default_version =
-		GLES3::MaterialStorage::shaders->canvas_shader.version_create();
+		std::get<0>(*GLES3::MaterialStorage::shaders).version_create();
 
 	shadow_render_shader.initialize();
 	shadow_render_shader_version = shadow_render_shader.version_create();
@@ -48876,7 +48867,7 @@ void fragment() {
 
 void RasterizerCanvasGLES3::finalize()
 {
-	GLES3::MaterialStorage::shaders->canvas_shader.version_free(data.canvas_shader_default_version);
+	std::get<0>(*GLES3::MaterialStorage::shaders).version_free(data.canvas_shader_default_version);
 	shadow_render_shader.version_free(shadow_render_shader_version);
 	GLES3::MaterialStorage::material_free(default_canvas_group_material);
 	GLES3::MaterialStorage::shader_free(default_canvas_group_shader);

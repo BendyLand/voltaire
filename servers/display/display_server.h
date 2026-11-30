@@ -33,6 +33,7 @@
 #define SERVERS_DISPLAY_SERVER_H
 
 #include <array>
+#include <tuple>
 
 #include "core/os/os.h"
 #include "core/io/net_socket.h"
@@ -3046,29 +3047,12 @@ private:
 
 		bool soloed = false;
 
-		// Each channel is a stereo pair.
-		struct Channel
-		{
-			bool used = false;
-			bool active = false;
-			AudioFrame peak_volume = AudioFrame(AUDIO_MIN_PEAK_DB, AUDIO_MIN_PEAK_DB);
-			Vector<AudioFrame> buffer;
-			Vector<Ref<AudioEffectInstance>> effect_instances;
-			uint64_t last_mix_with_audio = 0;
-
-			Channel() {}
-		};
+		// Each channel is a stereo pair: (used, active, peak_volume, buffer, effect_instances, last_mix_with_audio).
+		using Channel = std::tuple<bool, bool, AudioFrame, Vector<AudioFrame>, Vector<Ref<AudioEffectInstance>>, uint64_t>;
 
 		Vector<Channel> channels;
 
-		struct Effect
-		{
-			Ref<AudioEffect> effect;
-			bool enabled = false;
-#ifdef DEBUG_ENABLED
-			uint64_t prof_time = 0;
-#endif
-		};
+		using Effect = std::tuple<Ref<AudioEffect>, bool, uint64_t>;
 
 		Vector<Effect> effects;
 		float volume_db = 0.0f;
@@ -8217,17 +8201,7 @@ class ThemeDB final
 public:
 	typedef std::function<void(Node*, const String&, const String&)> ThemeItemSetter;
 
-	struct ThemeItemBind
-	{
-		Theme::DataType data_type;
-		String class_name;
-		String item_name;
-		String type_name;
-		bool external = false;
-
-		ThemeItemSetter setter;
-
-	};
+	using ThemeItemBind = std::tuple<Theme::DataType, String, String, String, bool, ThemeItemSetter>;
 
 	struct Data
 	{
@@ -8391,25 +8365,24 @@ public:
 #include "core/io/ip.h"
 #include "core/math/vector2.h"
 
-class RendererFog
+namespace RendererFog
 {
-public:
 	/* FOG VOLUMES FUNCTION POINTERS */
-	inline static bool (*owns_fog_volume)(RID p_rid) = nullptr;
+	inline bool (*owns_fog_volume)(RID p_rid) = nullptr;
 
-	inline static RID (*fog_volume_allocate)() = nullptr;
-	inline static void (*fog_volume_initialize)(RID p_rid) = nullptr;
-	inline static void (*fog_volume_free)(RID p_rid) = nullptr;
+	inline RID (*fog_volume_allocate)() = nullptr;
+	inline void (*fog_volume_initialize)(RID p_rid) = nullptr;
+	inline void (*fog_volume_free)(RID p_rid) = nullptr;
 
-	inline static void (*fog_volume_set_shape)(RID p_fog_volume, RSE::FogVolumeShape p_shape) = nullptr;
-	inline static void (*fog_volume_set_size)(RID p_fog_volume, const Vector3 &p_size) = nullptr;
-	inline static void (*fog_volume_set_material)(RID p_fog_volume, RID p_material) = nullptr;
-	inline static AABB (*fog_volume_get_aabb)(RID p_fog_volume) = nullptr;
-	inline static RSE::FogVolumeShape (*fog_volume_get_shape)(RID p_fog_volume) = nullptr;
+	inline void (*fog_volume_set_shape)(RID p_fog_volume, RSE::FogVolumeShape p_shape) = nullptr;
+	inline void (*fog_volume_set_size)(RID p_fog_volume, const Vector3 &p_size) = nullptr;
+	inline void (*fog_volume_set_material)(RID p_fog_volume, RID p_material) = nullptr;
+	inline AABB (*fog_volume_get_aabb)(RID p_fog_volume) = nullptr;
+	inline RSE::FogVolumeShape (*fog_volume_get_shape)(RID p_fog_volume) = nullptr;
 
 	/* BIND TEMPLATE */
 	template <typename T>
-	static void bind()
+	inline void bind()
 	{
 		owns_fog_volume = T::owns_fog_volume;
 
@@ -8423,7 +8396,7 @@ public:
 		fog_volume_get_aabb = T::fog_volume_get_aabb;
 		fog_volume_get_shape = T::fog_volume_get_shape;
 	}
-};
+} // namespace RendererFog
 #include "core/io/ip.h"
 #include "core/math/vector2.h"
 
@@ -9326,19 +9299,14 @@ public:
         float depth_range_max = 0;
         bool enable_stencil = false;
 
-        struct StencilOperationState
+        using StencilOperationState = std::tuple<StencilOperation, StencilOperation, StencilOperation, CompareOperator, uint32_t, uint32_t, uint32_t>;
+        static StencilOperationState make_stencil_op_state()
         {
-            StencilOperation fail = STENCIL_OP_ZERO;
-            StencilOperation pass = STENCIL_OP_ZERO;
-            StencilOperation depth_fail = STENCIL_OP_ZERO;
-            CompareOperator compare = COMPARE_OP_ALWAYS;
-            uint32_t compare_mask = 0;
-            uint32_t write_mask = 0;
-            uint32_t reference = 0;
-        };
+            return StencilOperationState(STENCIL_OP_ZERO, STENCIL_OP_ZERO, STENCIL_OP_ZERO, COMPARE_OP_ALWAYS, 0, 0, 0);
+        }
 
-        StencilOperationState front_op;
-        StencilOperationState back_op;
+        StencilOperationState front_op = make_stencil_op_state();
+        StencilOperationState back_op = make_stencil_op_state();
     };
 
     struct PipelineColorBlendState
@@ -9756,17 +9724,17 @@ public:
 	// the various drivers, which report them in uint32_t. Casting to an
 	// enum value is dangerous in this case as we don't actually know what
 	// range the driver is reporting a value in.
-	struct Vendor
+	enum Vendor : uint32_t
 	{
-		constexpr static uint32_t VENDOR_UNKNOWN = 0x0;
-		constexpr static uint32_t VENDOR_AMD = 0x1002;
-		constexpr static uint32_t VENDOR_IMGTEC = 0x1010;
-		constexpr static uint32_t VENDOR_APPLE = 0x106B;
-		constexpr static uint32_t VENDOR_NVIDIA = 0x10DE;
-		constexpr static uint32_t VENDOR_ARM = 0x13B5;
-		constexpr static uint32_t VENDOR_MICROSOFT = 0x1414;
-		constexpr static uint32_t VENDOR_QUALCOMM = 0x5143;
-		constexpr static uint32_t VENDOR_INTEL = 0x8086;
+		VENDOR_UNKNOWN = 0x0,
+		VENDOR_AMD = 0x1002,
+		VENDOR_IMGTEC = 0x1010,
+		VENDOR_APPLE = 0x106B,
+		VENDOR_NVIDIA = 0x10DE,
+		VENDOR_ARM = 0x13B5,
+		VENDOR_MICROSOFT = 0x1414,
+		VENDOR_QUALCOMM = 0x5143,
+		VENDOR_INTEL = 0x8086,
 	};
 
 	enum DeviceType
@@ -13093,17 +13061,7 @@ struct SurfaceData {
 	RID material;
 };
 
-struct MeshInfo {
-	RID mesh;
-	String path;
-	uint32_t vertex_buffer_size = 0;
-	uint32_t attribute_buffer_size = 0;
-	uint32_t skin_buffer_size = 0;
-	uint32_t index_buffer_size = 0;
-	uint32_t blend_shape_buffer_size = 0;
-	uint32_t lod_index_buffers_size = 0;
-	uint64_t vertex_count = 0;
-};
+using MeshInfo = std::tuple<RID, String, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint64_t>;
 
 /* COMPOSITOR */
 
@@ -13337,7 +13295,6 @@ namespace RendererUtilities
 class RendererCanvasRender;
 class RendererSceneRender;
 
-class RendererFog;
 
 class RendererCompositor final
 {
@@ -13688,31 +13645,9 @@ namespace RendererCompositorStorage
 namespace RendererEnvironmentStorage
 {
 
-	union TonemapParameters
+	struct TonemapParameters
 	{
-		// Shader vec4:
-		float tonemapper_params[4];
-
-		// Reinhard:
-		struct
-		{
-			float white_squared;
-		};
-
-		// Filmic and ACES:
-		struct
-		{
-			float white_tonemapped;
-		};
-
-		// AgX:
-		struct
-		{
-			float awp_contrast;
-			float awp_toe_a;
-			float awp_slope;
-			float awp_w;
-		};
+		float tonemapper_params[4] = {};
 	};
 	inline bool _initialized = false;
 
@@ -14403,17 +14338,7 @@ public:
 
 	using RenderSDFGIData = Pair<int, PagedArray<RenderGeometryInstance*>>;
 
-	struct RenderSDFGIUpdateData
-	{
-		bool update_static = false;
-		uint32_t static_cascade_count;
-		uint32_t* static_cascade_indices = nullptr;
-		PagedArray<RID>* static_positional_lights;
-
-		const Vector<RID>* directional_lights;
-		const RID* positional_light_instances;
-		uint32_t positional_light_count;
-	};
+	using RenderSDFGIUpdateData = std::tuple<bool, uint32_t, uint32_t*, PagedArray<RID>*, const Vector<RID>*, const RID*, uint32_t>;
 
 	struct CameraData
 	{
@@ -14631,618 +14556,609 @@ void write_array_std140(const Vector<From>& p_values, To* p_write, int p_array_s
 	}
 }
 
-namespace LightStorage
+namespace RendererLightStorage
 {
 
-struct API
-{
 	/* Light API */
-	RID (*directional_light_allocate)() = nullptr;
-	void (*directional_light_initialize)(RID p_rid) = nullptr;
+	inline RID (*_fp_directional_light_allocate)() = nullptr;
+	inline void (*_fp_directional_light_initialize)(RID p_rid) = nullptr;
 
-	RID (*omni_light_allocate)() = nullptr;
-	void (*omni_light_initialize)(RID p_rid) = nullptr;
+	inline RID (*_fp_omni_light_allocate)() = nullptr;
+	inline void (*_fp_omni_light_initialize)(RID p_rid) = nullptr;
 
-	RID (*spot_light_allocate)() = nullptr;
-	void (*spot_light_initialize)(RID p_rid) = nullptr;
+	inline RID (*_fp_spot_light_allocate)() = nullptr;
+	inline void (*_fp_spot_light_initialize)(RID p_rid) = nullptr;
 
-	RID (*area_light_allocate)() = nullptr;
-	void (*area_light_initialize)(RID p_rid) = nullptr;
+	inline RID (*_fp_area_light_allocate)() = nullptr;
+	inline void (*_fp_area_light_initialize)(RID p_rid) = nullptr;
 
-	void (*light_free)(RID p_rid) = nullptr;
+	inline void (*_fp_light_free)(RID p_rid) = nullptr;
 
-	void (*light_set_color)(RID p_light, const Color& p_color) = nullptr;
-	void (*light_set_param)(RID p_light, RSE::LightParam p_param, float p_value) = nullptr;
-	void (*light_set_shadow)(RID p_light, bool p_enabled) = nullptr;
-	void (*light_set_projector)(RID p_light, RID p_texture) = nullptr;
-	void (*light_set_negative)(RID p_light, bool p_enable) = nullptr;
-	void (*light_set_cull_mask)(RID p_light, uint32_t p_mask) = nullptr;
-	void (*light_set_distance_fade)(
+	inline void (*_fp_light_set_color)(RID p_light, const Color& p_color) = nullptr;
+	inline void (*_fp_light_set_param)(RID p_light, RSE::LightParam p_param, float p_value) = nullptr;
+	inline void (*_fp_light_set_shadow)(RID p_light, bool p_enabled) = nullptr;
+	inline void (*_fp_light_set_projector)(RID p_light, RID p_texture) = nullptr;
+	inline void (*_fp_light_set_negative)(RID p_light, bool p_enable) = nullptr;
+	inline void (*_fp_light_set_cull_mask)(RID p_light, uint32_t p_mask) = nullptr;
+	inline void (*_fp_light_set_distance_fade)(
 		RID p_light, bool p_enabled, float p_begin, float p_shadow, float p_length) = nullptr;
-	void (*light_set_reverse_cull_face_mode)(RID p_light, bool p_enabled) = nullptr;
-	void (*light_set_shadow_caster_mask)(RID p_light, uint32_t p_caster_mask) = nullptr;
-	uint32_t (*light_get_shadow_caster_mask)(RID p_light) = nullptr;
-	void (*light_set_bake_mode)(RID p_light, RSE::LightBakeMode p_bake_mode) = nullptr;
-	void (*light_set_max_sdfgi_cascade)(RID p_light, uint32_t p_cascade) = nullptr;
+	inline void (*_fp_light_set_reverse_cull_face_mode)(RID p_light, bool p_enabled) = nullptr;
+	inline void (*_fp_light_set_shadow_caster_mask)(RID p_light, uint32_t p_caster_mask) = nullptr;
+	inline uint32_t (*_fp_light_get_shadow_caster_mask)(RID p_light) = nullptr;
+	inline void (*_fp_light_set_bake_mode)(RID p_light, RSE::LightBakeMode p_bake_mode) = nullptr;
+	inline void (*_fp_light_set_max_sdfgi_cascade)(RID p_light, uint32_t p_cascade) = nullptr;
 
-	void (*light_omni_set_shadow_mode)(RID p_light, RSE::LightOmniShadowMode p_mode) = nullptr;
+	inline void (*_fp_light_omni_set_shadow_mode)(RID p_light, RSE::LightOmniShadowMode p_mode) = nullptr;
 
-	void (*light_directional_set_shadow_mode)(
+	inline void (*_fp_light_directional_set_shadow_mode)(
 		RID p_light, RSE::LightDirectionalShadowMode p_mode) = nullptr;
-	void (*light_directional_set_blend_splits)(RID p_light, bool p_enable) = nullptr;
-	bool (*light_directional_get_blend_splits)(RID p_light) = nullptr;
-	void (*light_directional_set_sky_mode)(
+	inline void (*_fp_light_directional_set_blend_splits)(RID p_light, bool p_enable) = nullptr;
+	inline bool (*_fp_light_directional_get_blend_splits)(RID p_light) = nullptr;
+	inline void (*_fp_light_directional_set_sky_mode)(
 		RID p_light, RSE::LightDirectionalSkyMode p_mode) = nullptr;
-	RSE::LightDirectionalSkyMode (*light_directional_get_sky_mode)(RID p_light) = nullptr;
+	inline RSE::LightDirectionalSkyMode (*_fp_light_directional_get_sky_mode)(RID p_light) = nullptr;
 
-	RSE::LightDirectionalShadowMode (*light_directional_get_shadow_mode)(RID p_light) = nullptr;
-	RSE::LightOmniShadowMode (*light_omni_get_shadow_mode)(RID p_light) = nullptr;
+	inline RSE::LightDirectionalShadowMode (*_fp_light_directional_get_shadow_mode)(RID p_light) = nullptr;
+	inline RSE::LightOmniShadowMode (*_fp_light_omni_get_shadow_mode)(RID p_light) = nullptr;
 
-	void (*light_area_set_size)(RID p_light, const Vector2& p_size) = nullptr;
-	Vector2 (*light_area_get_size)(RID p_light) = nullptr;
-	void (*light_area_set_normalize_energy)(RID p_light, bool p_enabled) = nullptr;
-	bool (*light_area_get_normalize_energy)(RID p_light) = nullptr;
-	void (*light_area_set_texture)(RID p_light, RID p_texture) = nullptr;
-	RID (*light_area_get_texture)(RID p_light) = nullptr;
+	inline void (*_fp_light_area_set_size)(RID p_light, const Vector2& p_size) = nullptr;
+	inline Vector2 (*_fp_light_area_get_size)(RID p_light) = nullptr;
+	inline void (*_fp_light_area_set_normalize_energy)(RID p_light, bool p_enabled) = nullptr;
+	inline bool (*_fp_light_area_get_normalize_energy)(RID p_light) = nullptr;
+	inline void (*_fp_light_area_set_texture)(RID p_light, RID p_texture) = nullptr;
+	inline RID (*_fp_light_area_get_texture)(RID p_light) = nullptr;
 
-	bool (*light_has_shadow)(RID p_light) = nullptr;
-	bool (*light_has_projector)(RID p_light) = nullptr;
+	inline bool (*_fp_light_has_shadow)(RID p_light) = nullptr;
+	inline bool (*_fp_light_has_projector)(RID p_light) = nullptr;
 
-	RSE::LightType (*light_get_type)(RID p_light) = nullptr;
-	AABB (*light_get_aabb)(RID p_light) = nullptr;
-	float (*light_get_param)(RID p_light, RSE::LightParam p_param) = nullptr;
-	Color (*light_get_color)(RID p_light) = nullptr;
-	bool (*light_get_reverse_cull_face_mode)(RID p_light) = nullptr;
-	RSE::LightBakeMode (*light_get_bake_mode)(RID p_light) = nullptr;
-	uint32_t (*light_get_max_sdfgi_cascade)(RID p_light) = nullptr;
-	uint64_t (*light_get_version)(RID p_light) = nullptr;
-	uint32_t (*light_get_cull_mask)(RID p_light) = nullptr;
+	inline RSE::LightType (*_fp_light_get_type)(RID p_light) = nullptr;
+	inline AABB (*_fp_light_get_aabb)(RID p_light) = nullptr;
+	inline float (*_fp_light_get_param)(RID p_light, RSE::LightParam p_param) = nullptr;
+	inline Color (*_fp_light_get_color)(RID p_light) = nullptr;
+	inline bool (*_fp_light_get_reverse_cull_face_mode)(RID p_light) = nullptr;
+	inline RSE::LightBakeMode (*_fp_light_get_bake_mode)(RID p_light) = nullptr;
+	inline uint32_t (*_fp_light_get_max_sdfgi_cascade)(RID p_light) = nullptr;
+	inline uint64_t (*_fp_light_get_version)(RID p_light) = nullptr;
+	inline uint32_t (*_fp_light_get_cull_mask)(RID p_light) = nullptr;
 
 	/* Light Instance API */
-	RID (*light_instance_create)(RID p_light) = nullptr;
-	void (*light_instance_free)(RID p_light_instance) = nullptr;
-	void (*light_instance_set_transform)(
+	inline RID (*_fp_light_instance_create)(RID p_light) = nullptr;
+	inline void (*_fp_light_instance_free)(RID p_light_instance) = nullptr;
+	inline void (*_fp_light_instance_set_transform)(
 		RID p_light_instance, const Transform3D& p_transform) = nullptr;
-	void (*light_instance_set_aabb)(RID p_light_instance, const AABB& p_aabb) = nullptr;
-	void (*light_instance_set_shadow_transform)(RID p_light_instance,
+	inline void (*_fp_light_instance_set_aabb)(RID p_light_instance, const AABB& p_aabb) = nullptr;
+	inline void (*_fp_light_instance_set_shadow_transform)(RID p_light_instance,
 		const Projection& p_projection, const Transform3D& p_transform, float p_far, float p_split,
 		int p_pass, float p_shadow_texel_size, float p_bias_scale, float p_range_begin,
 		const Vector2& p_uv_scale) = nullptr;
-	void (*light_instance_mark_visible)(RID p_light_instance) = nullptr;
-	bool (*light_instance_is_shadow_visible_at_position)(
+	inline void (*_fp_light_instance_mark_visible)(RID p_light_instance) = nullptr;
+	inline bool (*_fp_light_instance_is_shadow_visible_at_position)(
 		RID p_light, const Vector3& p_position) = nullptr;
 
 	/* Probe API */
-	RID (*reflection_probe_allocate)() = nullptr;
-	void (*reflection_probe_initialize)(RID p_rid) = nullptr;
-	void (*reflection_probe_free)(RID p_rid) = nullptr;
+	inline RID (*_fp_reflection_probe_allocate)() = nullptr;
+	inline void (*_fp_reflection_probe_initialize)(RID p_rid) = nullptr;
+	inline void (*_fp_reflection_probe_free)(RID p_rid) = nullptr;
 
-	void (*reflection_probe_set_update_mode)(
+	inline void (*_fp_reflection_probe_set_update_mode)(
 		RID p_probe, RSE::ReflectionProbeUpdateMode p_mode) = nullptr;
-	void (*reflection_probe_set_resolution)(RID p_probe, int p_resolution) = nullptr;
-	void (*reflection_probe_set_intensity)(RID p_probe, float p_intensity) = nullptr;
-	void (*reflection_probe_set_blend_distance)(RID p_probe, float p_blend_distance) = nullptr;
-	void (*reflection_probe_set_ambient_mode)(
+	inline void (*_fp_reflection_probe_set_resolution)(RID p_probe, int p_resolution) = nullptr;
+	inline void (*_fp_reflection_probe_set_intensity)(RID p_probe, float p_intensity) = nullptr;
+	inline void (*_fp_reflection_probe_set_blend_distance)(RID p_probe, float p_blend_distance) = nullptr;
+	inline void (*_fp_reflection_probe_set_ambient_mode)(
 		RID p_probe, RSE::ReflectionProbeAmbientMode p_mode) = nullptr;
-	void (*reflection_probe_set_ambient_color)(RID p_probe, const Color& p_color) = nullptr;
-	void (*reflection_probe_set_ambient_energy)(RID p_probe, float p_energy) = nullptr;
-	void (*reflection_probe_set_max_distance)(RID p_probe, float p_distance) = nullptr;
-	void (*reflection_probe_set_size)(RID p_probe, const Vector3& p_size) = nullptr;
-	void (*reflection_probe_set_origin_offset)(RID p_probe, const Vector3& p_offset) = nullptr;
-	void (*reflection_probe_set_as_interior)(RID p_probe, bool p_enable) = nullptr;
-	void (*reflection_probe_set_enable_box_projection)(RID p_probe, bool p_enable) = nullptr;
-	void (*reflection_probe_set_enable_shadows)(RID p_probe, bool p_enable) = nullptr;
-	void (*reflection_probe_set_cull_mask)(RID p_probe, uint32_t p_layers) = nullptr;
-	void (*reflection_probe_set_reflection_mask)(RID p_probe, uint32_t p_layers) = nullptr;
-	void (*reflection_probe_set_mesh_lod_threshold)(RID p_probe, float p_ratio) = nullptr;
+	inline void (*_fp_reflection_probe_set_ambient_color)(RID p_probe, const Color& p_color) = nullptr;
+	inline void (*_fp_reflection_probe_set_ambient_energy)(RID p_probe, float p_energy) = nullptr;
+	inline void (*_fp_reflection_probe_set_max_distance)(RID p_probe, float p_distance) = nullptr;
+	inline void (*_fp_reflection_probe_set_size)(RID p_probe, const Vector3& p_size) = nullptr;
+	inline void (*_fp_reflection_probe_set_origin_offset)(RID p_probe, const Vector3& p_offset) = nullptr;
+	inline void (*_fp_reflection_probe_set_as_interior)(RID p_probe, bool p_enable) = nullptr;
+	inline void (*_fp_reflection_probe_set_enable_box_projection)(RID p_probe, bool p_enable) = nullptr;
+	inline void (*_fp_reflection_probe_set_enable_shadows)(RID p_probe, bool p_enable) = nullptr;
+	inline void (*_fp_reflection_probe_set_cull_mask)(RID p_probe, uint32_t p_layers) = nullptr;
+	inline void (*_fp_reflection_probe_set_reflection_mask)(RID p_probe, uint32_t p_layers) = nullptr;
+	inline void (*_fp_reflection_probe_set_mesh_lod_threshold)(RID p_probe, float p_ratio) = nullptr;
 
-	AABB (*reflection_probe_get_aabb)(RID p_probe) = nullptr;
-	RSE::ReflectionProbeUpdateMode (*reflection_probe_get_update_mode)(RID p_probe) = nullptr;
-	uint32_t (*reflection_probe_get_cull_mask)(RID p_probe) = nullptr;
-	uint32_t (*reflection_probe_get_reflection_mask)(RID p_probe) = nullptr;
-	Vector3 (*reflection_probe_get_size)(RID p_probe) = nullptr;
-	Vector3 (*reflection_probe_get_origin_offset)(RID p_probe) = nullptr;
-	float (*reflection_probe_get_origin_max_distance)(RID p_probe) = nullptr;
-	bool (*reflection_probe_renders_shadows)(RID p_probe) = nullptr;
-	float (*reflection_probe_get_mesh_lod_threshold)(RID p_probe) = nullptr;
+	inline AABB (*_fp_reflection_probe_get_aabb)(RID p_probe) = nullptr;
+	inline RSE::ReflectionProbeUpdateMode (*_fp_reflection_probe_get_update_mode)(RID p_probe) = nullptr;
+	inline uint32_t (*_fp_reflection_probe_get_cull_mask)(RID p_probe) = nullptr;
+	inline uint32_t (*_fp_reflection_probe_get_reflection_mask)(RID p_probe) = nullptr;
+	inline Vector3 (*_fp_reflection_probe_get_size)(RID p_probe) = nullptr;
+	inline Vector3 (*_fp_reflection_probe_get_origin_offset)(RID p_probe) = nullptr;
+	inline float (*_fp_reflection_probe_get_origin_max_distance)(RID p_probe) = nullptr;
+	inline bool (*_fp_reflection_probe_renders_shadows)(RID p_probe) = nullptr;
+	inline float (*_fp_reflection_probe_get_mesh_lod_threshold)(RID p_probe) = nullptr;
 
 	/* Reflection Atlas */
-	RID (*reflection_atlas_create)() = nullptr;
-	void (*reflection_atlas_free)(RID p_ref_atlas) = nullptr;
-	void (*reflection_atlas_set_size)(
+	inline RID (*_fp_reflection_atlas_create)() = nullptr;
+	inline void (*_fp_reflection_atlas_free)(RID p_ref_atlas) = nullptr;
+	inline void (*_fp_reflection_atlas_set_size)(
 		RID p_ref_atlas, int p_reflection_size, int p_reflection_count) = nullptr;
-	int (*reflection_atlas_get_size)(RID p_ref_atlas) = nullptr;
+	inline int (*_fp_reflection_atlas_get_size)(RID p_ref_atlas) = nullptr;
 
 	/* Reflection Probe Instance */
-	RID (*reflection_probe_instance_create)(RID p_probe) = nullptr;
-	void (*reflection_probe_instance_free)(RID p_instance) = nullptr;
-	void (*reflection_probe_instance_set_transform)(
+	inline RID (*_fp_reflection_probe_instance_create)(RID p_probe) = nullptr;
+	inline void (*_fp_reflection_probe_instance_free)(RID p_instance) = nullptr;
+	inline void (*_fp_reflection_probe_instance_set_transform)(
 		RID p_instance, const Transform3D& p_transform) = nullptr;
-	bool (*reflection_probe_has_atlas_index)(RID p_instance) = nullptr;
-	void (*reflection_probe_release_atlas_index)(RID p_instance) = nullptr;
-	bool (*reflection_probe_instance_needs_redraw)(RID p_instance) = nullptr;
-	bool (*reflection_probe_instance_has_reflection)(RID p_instance) = nullptr;
-	bool (*reflection_probe_instance_begin_render)(
+	inline bool (*_fp_reflection_probe_has_atlas_index)(RID p_instance) = nullptr;
+	inline void (*_fp_reflection_probe_release_atlas_index)(RID p_instance) = nullptr;
+	inline bool (*_fp_reflection_probe_instance_needs_redraw)(RID p_instance) = nullptr;
+	inline bool (*_fp_reflection_probe_instance_has_reflection)(RID p_instance) = nullptr;
+	inline bool (*_fp_reflection_probe_instance_begin_render)(
 		RID p_instance, RID p_reflection_atlas) = nullptr;
-	bool (*reflection_probe_instance_end_render)(RID p_instance, RID p_reflection_atlas) = nullptr;
-	Ref<RenderSceneBuffers> (*reflection_probe_atlas_get_render_buffers)(
+	inline bool (*_fp_reflection_probe_instance_end_render)(RID p_instance, RID p_reflection_atlas) = nullptr;
+	inline Ref<RenderSceneBuffers> (*_fp_reflection_probe_atlas_get_render_buffers)(
 		RID p_reflection_atlas) = nullptr;
-	bool (*reflection_probe_instance_postprocess_step)(RID p_instance) = nullptr;
+	inline bool (*_fp_reflection_probe_instance_postprocess_step)(RID p_instance) = nullptr;
 
 	/* Lightmap */
-	RID (*lightmap_allocate)() = nullptr;
-	void (*lightmap_initialize)(RID p_rid) = nullptr;
-	void (*lightmap_free)(RID p_rid) = nullptr;
+	inline RID (*_fp_lightmap_allocate)() = nullptr;
+	inline void (*_fp_lightmap_initialize)(RID p_rid) = nullptr;
+	inline void (*_fp_lightmap_free)(RID p_rid) = nullptr;
 
-	void (*lightmap_set_textures)(
+	inline void (*_fp_lightmap_set_textures)(
 		RID p_lightmap, RID p_light, bool p_uses_spherical_harmonics) = nullptr;
-	void (*lightmap_set_probe_bounds)(RID p_lightmap, const AABB& p_bounds) = nullptr;
-	void (*lightmap_set_probe_interior)(RID p_lightmap, bool p_interior) = nullptr;
-	void (*lightmap_set_probe_capture_data)(RID p_lightmap, const PackedVector3Array& p_points,
+	inline void (*_fp_lightmap_set_probe_bounds)(RID p_lightmap, const AABB& p_bounds) = nullptr;
+	inline void (*_fp_lightmap_set_probe_interior)(RID p_lightmap, bool p_interior) = nullptr;
+	inline void (*_fp_lightmap_set_probe_capture_data)(RID p_lightmap, const PackedVector3Array& p_points,
 		const PackedColorArray& p_point_sh, const PackedInt32Array& p_tetrahedra,
 		const PackedInt32Array& p_bsp_tree) = nullptr;
-	void (*lightmap_set_baked_exposure_normalization)(RID p_lightmap, float p_exposure) = nullptr;
-	PackedVector3Array (*lightmap_get_probe_capture_points)(RID p_lightmap) = nullptr;
-	PackedColorArray (*lightmap_get_probe_capture_sh)(RID p_lightmap) = nullptr;
-	PackedInt32Array (*lightmap_get_probe_capture_tetrahedra)(RID p_lightmap) = nullptr;
-	PackedInt32Array (*lightmap_get_probe_capture_bsp_tree)(RID p_lightmap) = nullptr;
-	AABB (*lightmap_get_aabb)(RID p_lightmap) = nullptr;
-	void (*lightmap_tap_sh_light)(RID p_lightmap, const Vector3& p_point, Color* r_sh) = nullptr;
-	bool (*lightmap_is_interior)(RID p_lightmap) = nullptr;
-	void (*lightmap_set_probe_capture_update_speed)(float p_speed) = nullptr;
-	float (*lightmap_get_probe_capture_update_speed)() = nullptr;
+	inline void (*_fp_lightmap_set_baked_exposure_normalization)(RID p_lightmap, float p_exposure) = nullptr;
+	inline PackedVector3Array (*_fp_lightmap_get_probe_capture_points)(RID p_lightmap) = nullptr;
+	inline PackedColorArray (*_fp_lightmap_get_probe_capture_sh)(RID p_lightmap) = nullptr;
+	inline PackedInt32Array (*_fp_lightmap_get_probe_capture_tetrahedra)(RID p_lightmap) = nullptr;
+	inline PackedInt32Array (*_fp_lightmap_get_probe_capture_bsp_tree)(RID p_lightmap) = nullptr;
+	inline AABB (*_fp_lightmap_get_aabb)(RID p_lightmap) = nullptr;
+	inline void (*_fp_lightmap_tap_sh_light)(RID p_lightmap, const Vector3& p_point, Color* r_sh) = nullptr;
+	inline bool (*_fp_lightmap_is_interior)(RID p_lightmap) = nullptr;
+	inline void (*_fp_lightmap_set_probe_capture_update_speed)(float p_speed) = nullptr;
+	inline float (*_fp_lightmap_get_probe_capture_update_speed)() = nullptr;
 
-	void (*lightmap_set_shadowmask_textures)(RID p_lightmap, RID p_shadow) = nullptr;
-	RSE::ShadowmaskMode (*lightmap_get_shadowmask_mode)(RID p_lightmap) = nullptr;
-	void (*lightmap_set_shadowmask_mode)(RID p_lightmap, RSE::ShadowmaskMode p_mode) = nullptr;
+	inline void (*_fp_lightmap_set_shadowmask_textures)(RID p_lightmap, RID p_shadow) = nullptr;
+	inline RSE::ShadowmaskMode (*_fp_lightmap_get_shadowmask_mode)(RID p_lightmap) = nullptr;
+	inline void (*_fp_lightmap_set_shadowmask_mode)(RID p_lightmap, RSE::ShadowmaskMode p_mode) = nullptr;
 
 	/* Lightmap Instance */
-	RID (*lightmap_instance_create)(RID p_lightmap) = nullptr;
-	void (*lightmap_instance_free)(RID p_lightmap) = nullptr;
-	void (*lightmap_instance_set_transform)(
+	inline RID (*_fp_lightmap_instance_create)(RID p_lightmap) = nullptr;
+	inline void (*_fp_lightmap_instance_free)(RID p_lightmap) = nullptr;
+	inline void (*_fp_lightmap_instance_set_transform)(
 		RID p_lightmap, const Transform3D& p_transform) = nullptr;
 
 	/* Shadow Atlas */
-	RID (*shadow_atlas_create)() = nullptr;
-	void (*shadow_atlas_free)(RID p_atlas) = nullptr;
-	void (*shadow_atlas_set_size)(RID p_atlas, int p_size, bool p_use_16_bits) = nullptr;
-	void (*shadow_atlas_set_quadrant_subdivision)(
+	inline RID (*_fp_shadow_atlas_create)() = nullptr;
+	inline void (*_fp_shadow_atlas_free)(RID p_atlas) = nullptr;
+	inline void (*_fp_shadow_atlas_set_size)(RID p_atlas, int p_size, bool p_use_16_bits) = nullptr;
+	inline void (*_fp_shadow_atlas_set_quadrant_subdivision)(
 		RID p_atlas, int p_quadrant, int p_subdivision) = nullptr;
-	bool (*shadow_atlas_update_light)(
+	inline bool (*_fp_shadow_atlas_update_light)(
 		RID p_atlas, RID p_light_instance, float p_coverage, uint64_t p_light_version) = nullptr;
-	void (*shadow_atlas_update)(RID p_atlas) = nullptr;
+	inline void (*_fp_shadow_atlas_update)(RID p_atlas) = nullptr;
 
-	void (*directional_shadow_atlas_set_size)(int p_size, bool p_16_bits) = nullptr;
-	int (*get_directional_light_shadow_size)(RID p_light_instance) = nullptr;
-	void (*set_directional_shadow_count)(int p_count) = nullptr;
-}; // struct API
-
-}; // namespace LightStorage
-
-namespace RendererLightStorage
-{
-	inline LightStorage::API api;
+	inline void (*_fp_directional_shadow_atlas_set_size)(int p_size, bool p_16_bits) = nullptr;
+	inline int (*_fp_get_directional_light_shadow_size)(RID p_light_instance) = nullptr;
+	inline void (*_fp_set_directional_shadow_count)(int p_count) = nullptr;
 
 	template <typename StorageImpl> inline void bind()
 	{
 		/* Light API */
-		api.directional_light_allocate = &StorageImpl::directional_light_allocate;
-		api.directional_light_initialize = &StorageImpl::directional_light_initialize;
-		api.omni_light_allocate = &StorageImpl::omni_light_allocate;
-		api.omni_light_initialize = &StorageImpl::omni_light_initialize;
-		api.spot_light_allocate = &StorageImpl::spot_light_allocate;
-		api.spot_light_initialize = &StorageImpl::spot_light_initialize;
-		api.area_light_allocate = &StorageImpl::area_light_allocate;
-		api.area_light_initialize = &StorageImpl::area_light_initialize;
-		api.light_free = &StorageImpl::light_free;
+		_fp_directional_light_allocate = &StorageImpl::directional_light_allocate;
+		_fp_directional_light_initialize = &StorageImpl::directional_light_initialize;
+		_fp_omni_light_allocate = &StorageImpl::omni_light_allocate;
+		_fp_omni_light_initialize = &StorageImpl::omni_light_initialize;
+		_fp_spot_light_allocate = &StorageImpl::spot_light_allocate;
+		_fp_spot_light_initialize = &StorageImpl::spot_light_initialize;
+		_fp_area_light_allocate = &StorageImpl::area_light_allocate;
+		_fp_area_light_initialize = &StorageImpl::area_light_initialize;
+		_fp_light_free = &StorageImpl::light_free;
 
-		api.light_set_color = &StorageImpl::light_set_color;
-		api.light_set_param = &StorageImpl::light_set_param;
-		api.light_set_shadow = &StorageImpl::light_set_shadow;
-		api.light_set_projector = &StorageImpl::light_set_projector;
-		api.light_set_negative = &StorageImpl::light_set_negative;
-		api.light_set_cull_mask = &StorageImpl::light_set_cull_mask;
-		api.light_set_distance_fade = &StorageImpl::light_set_distance_fade;
-		api.light_set_reverse_cull_face_mode = &StorageImpl::light_set_reverse_cull_face_mode;
-		api.light_set_shadow_caster_mask = &StorageImpl::light_set_shadow_caster_mask;
-		api.light_get_shadow_caster_mask = &StorageImpl::light_get_shadow_caster_mask;
-		api.light_set_bake_mode = &StorageImpl::light_set_bake_mode;
-		api.light_set_max_sdfgi_cascade = &StorageImpl::light_set_max_sdfgi_cascade;
+		_fp_light_set_color = &StorageImpl::light_set_color;
+		_fp_light_set_param = &StorageImpl::light_set_param;
+		_fp_light_set_shadow = &StorageImpl::light_set_shadow;
+		_fp_light_set_projector = &StorageImpl::light_set_projector;
+		_fp_light_set_negative = &StorageImpl::light_set_negative;
+		_fp_light_set_cull_mask = &StorageImpl::light_set_cull_mask;
+		_fp_light_set_distance_fade = &StorageImpl::light_set_distance_fade;
+		_fp_light_set_reverse_cull_face_mode = &StorageImpl::light_set_reverse_cull_face_mode;
+		_fp_light_set_shadow_caster_mask = &StorageImpl::light_set_shadow_caster_mask;
+		_fp_light_get_shadow_caster_mask = &StorageImpl::light_get_shadow_caster_mask;
+		_fp_light_set_bake_mode = &StorageImpl::light_set_bake_mode;
+		_fp_light_set_max_sdfgi_cascade = &StorageImpl::light_set_max_sdfgi_cascade;
 
-		api.light_omni_set_shadow_mode = &StorageImpl::light_omni_set_shadow_mode;
+		_fp_light_omni_set_shadow_mode = &StorageImpl::light_omni_set_shadow_mode;
 
-		api.light_directional_set_shadow_mode = &StorageImpl::light_directional_set_shadow_mode;
-		api.light_directional_set_blend_splits = &StorageImpl::light_directional_set_blend_splits;
-		api.light_directional_get_blend_splits = &StorageImpl::light_directional_get_blend_splits;
-		api.light_directional_set_sky_mode = &StorageImpl::light_directional_set_sky_mode;
-		api.light_directional_get_sky_mode = &StorageImpl::light_directional_get_sky_mode;
+		_fp_light_directional_set_shadow_mode = &StorageImpl::light_directional_set_shadow_mode;
+		_fp_light_directional_set_blend_splits = &StorageImpl::light_directional_set_blend_splits;
+		_fp_light_directional_get_blend_splits = &StorageImpl::light_directional_get_blend_splits;
+		_fp_light_directional_set_sky_mode = &StorageImpl::light_directional_set_sky_mode;
+		_fp_light_directional_get_sky_mode = &StorageImpl::light_directional_get_sky_mode;
 
-		api.light_directional_get_shadow_mode = &StorageImpl::light_directional_get_shadow_mode;
-		api.light_omni_get_shadow_mode = &StorageImpl::light_omni_get_shadow_mode;
+		_fp_light_directional_get_shadow_mode = &StorageImpl::light_directional_get_shadow_mode;
+		_fp_light_omni_get_shadow_mode = &StorageImpl::light_omni_get_shadow_mode;
 
-		api.light_area_set_size = &StorageImpl::light_area_set_size;
-		api.light_area_get_size = &StorageImpl::light_area_get_size;
-		api.light_area_set_normalize_energy = &StorageImpl::light_area_set_normalize_energy;
-		api.light_area_get_normalize_energy = &StorageImpl::light_area_get_normalize_energy;
-		api.light_area_set_texture = &StorageImpl::light_area_set_texture;
-		api.light_area_get_texture = &StorageImpl::light_area_get_texture;
+		_fp_light_area_set_size = &StorageImpl::light_area_set_size;
+		_fp_light_area_get_size = &StorageImpl::light_area_get_size;
+		_fp_light_area_set_normalize_energy = &StorageImpl::light_area_set_normalize_energy;
+		_fp_light_area_get_normalize_energy = &StorageImpl::light_area_get_normalize_energy;
+		_fp_light_area_set_texture = &StorageImpl::light_area_set_texture;
+		_fp_light_area_get_texture = &StorageImpl::light_area_get_texture;
 
-		api.light_has_shadow = &StorageImpl::light_has_shadow;
-		api.light_has_projector = &StorageImpl::light_has_projector;
+		_fp_light_has_shadow = &StorageImpl::light_has_shadow;
+		_fp_light_has_projector = &StorageImpl::light_has_projector;
 
-		api.light_get_type = &StorageImpl::light_get_type;
-		api.light_get_aabb = &StorageImpl::light_get_aabb;
-		api.light_get_param = &StorageImpl::light_get_param;
-		api.light_get_color = &StorageImpl::light_get_color;
-		api.light_get_reverse_cull_face_mode = &StorageImpl::light_get_reverse_cull_face_mode;
-		api.light_get_bake_mode = &StorageImpl::light_get_bake_mode;
-		api.light_get_max_sdfgi_cascade = &StorageImpl::light_get_max_sdfgi_cascade;
-		api.light_get_version = &StorageImpl::light_get_version;
-		api.light_get_cull_mask = &StorageImpl::light_get_cull_mask;
+		_fp_light_get_type = &StorageImpl::light_get_type;
+		_fp_light_get_aabb = &StorageImpl::light_get_aabb;
+		_fp_light_get_param = &StorageImpl::light_get_param;
+		_fp_light_get_color = &StorageImpl::light_get_color;
+		_fp_light_get_reverse_cull_face_mode = &StorageImpl::light_get_reverse_cull_face_mode;
+		_fp_light_get_bake_mode = &StorageImpl::light_get_bake_mode;
+		_fp_light_get_max_sdfgi_cascade = &StorageImpl::light_get_max_sdfgi_cascade;
+		_fp_light_get_version = &StorageImpl::light_get_version;
+		_fp_light_get_cull_mask = &StorageImpl::light_get_cull_mask;
 
 		/* Light Instance API */
-		api.light_instance_create = &StorageImpl::light_instance_create;
-		api.light_instance_free = &StorageImpl::light_instance_free;
-		api.light_instance_set_transform = &StorageImpl::light_instance_set_transform;
-		api.light_instance_set_aabb = &StorageImpl::light_instance_set_aabb;
-		api.light_instance_set_shadow_transform = &StorageImpl::light_instance_set_shadow_transform;
-		api.light_instance_mark_visible = &StorageImpl::light_instance_mark_visible;
-		api.light_instance_is_shadow_visible_at_position =
+		_fp_light_instance_create = &StorageImpl::light_instance_create;
+		_fp_light_instance_free = &StorageImpl::light_instance_free;
+		_fp_light_instance_set_transform = &StorageImpl::light_instance_set_transform;
+		_fp_light_instance_set_aabb = &StorageImpl::light_instance_set_aabb;
+		_fp_light_instance_set_shadow_transform = &StorageImpl::light_instance_set_shadow_transform;
+		_fp_light_instance_mark_visible = &StorageImpl::light_instance_mark_visible;
+		_fp_light_instance_is_shadow_visible_at_position =
 			&StorageImpl::light_instance_is_shadow_visible_at_position;
 
 		/* Probe API */
-		api.reflection_probe_allocate = &StorageImpl::reflection_probe_allocate;
-		api.reflection_probe_initialize = &StorageImpl::reflection_probe_initialize;
-		api.reflection_probe_free = &StorageImpl::reflection_probe_free;
+		_fp_reflection_probe_allocate = &StorageImpl::reflection_probe_allocate;
+		_fp_reflection_probe_initialize = &StorageImpl::reflection_probe_initialize;
+		_fp_reflection_probe_free = &StorageImpl::reflection_probe_free;
 
-		api.reflection_probe_set_update_mode = &StorageImpl::reflection_probe_set_update_mode;
-		api.reflection_probe_set_resolution = &StorageImpl::reflection_probe_set_resolution;
-		api.reflection_probe_set_intensity = &StorageImpl::reflection_probe_set_intensity;
-		api.reflection_probe_set_blend_distance = &StorageImpl::reflection_probe_set_blend_distance;
-		api.reflection_probe_set_ambient_mode = &StorageImpl::reflection_probe_set_ambient_mode;
-		api.reflection_probe_set_ambient_color = &StorageImpl::reflection_probe_set_ambient_color;
-		api.reflection_probe_set_ambient_energy = &StorageImpl::reflection_probe_set_ambient_energy;
-		api.reflection_probe_set_max_distance = &StorageImpl::reflection_probe_set_max_distance;
-		api.reflection_probe_set_size = &StorageImpl::reflection_probe_set_size;
-		api.reflection_probe_set_origin_offset = &StorageImpl::reflection_probe_set_origin_offset;
-		api.reflection_probe_set_as_interior = &StorageImpl::reflection_probe_set_as_interior;
-		api.reflection_probe_set_enable_box_projection =
+		_fp_reflection_probe_set_update_mode = &StorageImpl::reflection_probe_set_update_mode;
+		_fp_reflection_probe_set_resolution = &StorageImpl::reflection_probe_set_resolution;
+		_fp_reflection_probe_set_intensity = &StorageImpl::reflection_probe_set_intensity;
+		_fp_reflection_probe_set_blend_distance = &StorageImpl::reflection_probe_set_blend_distance;
+		_fp_reflection_probe_set_ambient_mode = &StorageImpl::reflection_probe_set_ambient_mode;
+		_fp_reflection_probe_set_ambient_color = &StorageImpl::reflection_probe_set_ambient_color;
+		_fp_reflection_probe_set_ambient_energy = &StorageImpl::reflection_probe_set_ambient_energy;
+		_fp_reflection_probe_set_max_distance = &StorageImpl::reflection_probe_set_max_distance;
+		_fp_reflection_probe_set_size = &StorageImpl::reflection_probe_set_size;
+		_fp_reflection_probe_set_origin_offset = &StorageImpl::reflection_probe_set_origin_offset;
+		_fp_reflection_probe_set_as_interior = &StorageImpl::reflection_probe_set_as_interior;
+		_fp_reflection_probe_set_enable_box_projection =
 			&StorageImpl::reflection_probe_set_enable_box_projection;
-		api.reflection_probe_set_enable_shadows = &StorageImpl::reflection_probe_set_enable_shadows;
-		api.reflection_probe_set_cull_mask = &StorageImpl::reflection_probe_set_cull_mask;
-		api.reflection_probe_set_reflection_mask =
+		_fp_reflection_probe_set_enable_shadows = &StorageImpl::reflection_probe_set_enable_shadows;
+		_fp_reflection_probe_set_cull_mask = &StorageImpl::reflection_probe_set_cull_mask;
+		_fp_reflection_probe_set_reflection_mask =
 			&StorageImpl::reflection_probe_set_reflection_mask;
-		api.reflection_probe_set_mesh_lod_threshold =
+		_fp_reflection_probe_set_mesh_lod_threshold =
 			&StorageImpl::reflection_probe_set_mesh_lod_threshold;
 
-		api.reflection_probe_get_aabb = &StorageImpl::reflection_probe_get_aabb;
-		api.reflection_probe_get_update_mode = &StorageImpl::reflection_probe_get_update_mode;
-		api.reflection_probe_get_cull_mask = &StorageImpl::reflection_probe_get_cull_mask;
-		api.reflection_probe_get_reflection_mask =
+		_fp_reflection_probe_get_aabb = &StorageImpl::reflection_probe_get_aabb;
+		_fp_reflection_probe_get_update_mode = &StorageImpl::reflection_probe_get_update_mode;
+		_fp_reflection_probe_get_cull_mask = &StorageImpl::reflection_probe_get_cull_mask;
+		_fp_reflection_probe_get_reflection_mask =
 			&StorageImpl::reflection_probe_get_reflection_mask;
-		api.reflection_probe_get_size = &StorageImpl::reflection_probe_get_size;
-		api.reflection_probe_get_origin_offset = &StorageImpl::reflection_probe_get_origin_offset;
-		api.reflection_probe_get_origin_max_distance =
+		_fp_reflection_probe_get_size = &StorageImpl::reflection_probe_get_size;
+		_fp_reflection_probe_get_origin_offset = &StorageImpl::reflection_probe_get_origin_offset;
+		_fp_reflection_probe_get_origin_max_distance =
 			&StorageImpl::reflection_probe_get_origin_max_distance;
-		api.reflection_probe_renders_shadows = &StorageImpl::reflection_probe_renders_shadows;
-		api.reflection_probe_get_mesh_lod_threshold =
+		_fp_reflection_probe_renders_shadows = &StorageImpl::reflection_probe_renders_shadows;
+		_fp_reflection_probe_get_mesh_lod_threshold =
 			&StorageImpl::reflection_probe_get_mesh_lod_threshold;
 
 		/* Reflection Atlas */
-		api.reflection_atlas_create = &StorageImpl::reflection_atlas_create;
-		api.reflection_atlas_free = &StorageImpl::reflection_atlas_free;
-		api.reflection_atlas_set_size = &StorageImpl::reflection_atlas_set_size;
-		api.reflection_atlas_get_size = &StorageImpl::reflection_atlas_get_size;
+		_fp_reflection_atlas_create = &StorageImpl::reflection_atlas_create;
+		_fp_reflection_atlas_free = &StorageImpl::reflection_atlas_free;
+		_fp_reflection_atlas_set_size = &StorageImpl::reflection_atlas_set_size;
+		_fp_reflection_atlas_get_size = &StorageImpl::reflection_atlas_get_size;
 
 		/* Reflection Probe Instance */
-		api.reflection_probe_instance_create = &StorageImpl::reflection_probe_instance_create;
-		api.reflection_probe_instance_free = &StorageImpl::reflection_probe_instance_free;
-		api.reflection_probe_instance_set_transform =
+		_fp_reflection_probe_instance_create = &StorageImpl::reflection_probe_instance_create;
+		_fp_reflection_probe_instance_free = &StorageImpl::reflection_probe_instance_free;
+		_fp_reflection_probe_instance_set_transform =
 			&StorageImpl::reflection_probe_instance_set_transform;
-		api.reflection_probe_has_atlas_index = &StorageImpl::reflection_probe_has_atlas_index;
-		api.reflection_probe_release_atlas_index =
+		_fp_reflection_probe_has_atlas_index = &StorageImpl::reflection_probe_has_atlas_index;
+		_fp_reflection_probe_release_atlas_index =
 			&StorageImpl::reflection_probe_release_atlas_index;
-		api.reflection_probe_instance_needs_redraw =
+		_fp_reflection_probe_instance_needs_redraw =
 			&StorageImpl::reflection_probe_instance_needs_redraw;
-		api.reflection_probe_instance_has_reflection =
+		_fp_reflection_probe_instance_has_reflection =
 			&StorageImpl::reflection_probe_instance_has_reflection;
-		api.reflection_probe_instance_begin_render =
+		_fp_reflection_probe_instance_begin_render =
 			&StorageImpl::reflection_probe_instance_begin_render;
-		api.reflection_probe_instance_end_render =
+		_fp_reflection_probe_instance_end_render =
 			&StorageImpl::reflection_probe_instance_end_render;
-		api.reflection_probe_atlas_get_render_buffers =
+		_fp_reflection_probe_atlas_get_render_buffers =
 			&StorageImpl::reflection_probe_atlas_get_render_buffers;
-		api.reflection_probe_instance_postprocess_step =
+		_fp_reflection_probe_instance_postprocess_step =
 			&StorageImpl::reflection_probe_instance_postprocess_step;
 
 		/* Lightmap */
-		api.lightmap_allocate = &StorageImpl::lightmap_allocate;
-		api.lightmap_initialize = &StorageImpl::lightmap_initialize;
-		api.lightmap_free = &StorageImpl::lightmap_free;
+		_fp_lightmap_allocate = &StorageImpl::lightmap_allocate;
+		_fp_lightmap_initialize = &StorageImpl::lightmap_initialize;
+		_fp_lightmap_free = &StorageImpl::lightmap_free;
 
-		api.lightmap_set_textures = &StorageImpl::lightmap_set_textures;
-		api.lightmap_set_probe_bounds = &StorageImpl::lightmap_set_probe_bounds;
-		api.lightmap_set_probe_interior = &StorageImpl::lightmap_set_probe_interior;
-		api.lightmap_set_probe_capture_data = &StorageImpl::lightmap_set_probe_capture_data;
-		api.lightmap_set_baked_exposure_normalization =
+		_fp_lightmap_set_textures = &StorageImpl::lightmap_set_textures;
+		_fp_lightmap_set_probe_bounds = &StorageImpl::lightmap_set_probe_bounds;
+		_fp_lightmap_set_probe_interior = &StorageImpl::lightmap_set_probe_interior;
+		_fp_lightmap_set_probe_capture_data = &StorageImpl::lightmap_set_probe_capture_data;
+		_fp_lightmap_set_baked_exposure_normalization =
 			&StorageImpl::lightmap_set_baked_exposure_normalization;
-		api.lightmap_get_probe_capture_points = &StorageImpl::lightmap_get_probe_capture_points;
-		api.lightmap_get_probe_capture_sh = &StorageImpl::lightmap_get_probe_capture_sh;
-		api.lightmap_get_probe_capture_tetrahedra =
+		_fp_lightmap_get_probe_capture_points = &StorageImpl::lightmap_get_probe_capture_points;
+		_fp_lightmap_get_probe_capture_sh = &StorageImpl::lightmap_get_probe_capture_sh;
+		_fp_lightmap_get_probe_capture_tetrahedra =
 			&StorageImpl::lightmap_get_probe_capture_tetrahedra;
-		api.lightmap_get_probe_capture_bsp_tree = &StorageImpl::lightmap_get_probe_capture_bsp_tree;
-		api.lightmap_get_aabb = &StorageImpl::lightmap_get_aabb;
-		api.lightmap_tap_sh_light = &StorageImpl::lightmap_tap_sh_light;
-		api.lightmap_is_interior = &StorageImpl::lightmap_is_interior;
-		api.lightmap_set_probe_capture_update_speed =
+		_fp_lightmap_get_probe_capture_bsp_tree = &StorageImpl::lightmap_get_probe_capture_bsp_tree;
+		_fp_lightmap_get_aabb = &StorageImpl::lightmap_get_aabb;
+		_fp_lightmap_tap_sh_light = &StorageImpl::lightmap_tap_sh_light;
+		_fp_lightmap_is_interior = &StorageImpl::lightmap_is_interior;
+		_fp_lightmap_set_probe_capture_update_speed =
 			&StorageImpl::lightmap_set_probe_capture_update_speed;
-		api.lightmap_get_probe_capture_update_speed =
+		_fp_lightmap_get_probe_capture_update_speed =
 			&StorageImpl::lightmap_get_probe_capture_update_speed;
 
-		api.lightmap_set_shadowmask_textures = &StorageImpl::lightmap_set_shadowmask_textures;
-		api.lightmap_get_shadowmask_mode = &StorageImpl::lightmap_get_shadowmask_mode;
-		api.lightmap_set_shadowmask_mode = &StorageImpl::lightmap_set_shadowmask_mode;
+		_fp_lightmap_set_shadowmask_textures = &StorageImpl::lightmap_set_shadowmask_textures;
+		_fp_lightmap_get_shadowmask_mode = &StorageImpl::lightmap_get_shadowmask_mode;
+		_fp_lightmap_set_shadowmask_mode = &StorageImpl::lightmap_set_shadowmask_mode;
 
 		/* Lightmap Instance */
-		api.lightmap_instance_create = &StorageImpl::lightmap_instance_create;
-		api.lightmap_instance_free = &StorageImpl::lightmap_instance_free;
-		api.lightmap_instance_set_transform = &StorageImpl::lightmap_instance_set_transform;
+		_fp_lightmap_instance_create = &StorageImpl::lightmap_instance_create;
+		_fp_lightmap_instance_free = &StorageImpl::lightmap_instance_free;
+		_fp_lightmap_instance_set_transform = &StorageImpl::lightmap_instance_set_transform;
 
 		/* Shadow Atlas */
-		api.shadow_atlas_create = &StorageImpl::shadow_atlas_create;
-		api.shadow_atlas_free = &StorageImpl::shadow_atlas_free;
-		api.shadow_atlas_set_size = &StorageImpl::shadow_atlas_set_size;
-		api.shadow_atlas_set_quadrant_subdivision =
+		_fp_shadow_atlas_create = &StorageImpl::shadow_atlas_create;
+		_fp_shadow_atlas_free = &StorageImpl::shadow_atlas_free;
+		_fp_shadow_atlas_set_size = &StorageImpl::shadow_atlas_set_size;
+		_fp_shadow_atlas_set_quadrant_subdivision =
 			&StorageImpl::shadow_atlas_set_quadrant_subdivision;
-		api.shadow_atlas_update_light = &StorageImpl::shadow_atlas_update_light;
-		api.shadow_atlas_update = &StorageImpl::shadow_atlas_update;
+		_fp_shadow_atlas_update_light = &StorageImpl::shadow_atlas_update_light;
+		_fp_shadow_atlas_update = &StorageImpl::shadow_atlas_update;
 
-		api.directional_shadow_atlas_set_size = &StorageImpl::directional_shadow_atlas_set_size;
-		api.get_directional_light_shadow_size = &StorageImpl::get_directional_light_shadow_size;
-		api.set_directional_shadow_count = &StorageImpl::set_directional_shadow_count;
+		_fp_directional_shadow_atlas_set_size = &StorageImpl::directional_shadow_atlas_set_size;
+		_fp_get_directional_light_shadow_size = &StorageImpl::get_directional_light_shadow_size;
+		_fp_set_directional_shadow_count = &StorageImpl::set_directional_shadow_count;
 	}
 
 	/* Light API */
 	_FORCE_INLINE_ RID directional_light_allocate()
 	{
-		return api.directional_light_allocate();
+		return _fp_directional_light_allocate();
 	}
 
 	_FORCE_INLINE_ void directional_light_initialize(RID p_rid)
 	{
-		api.directional_light_initialize(p_rid);
+		_fp_directional_light_initialize(p_rid);
 	}
 
-	_FORCE_INLINE_ RID omni_light_allocate() { return api.omni_light_allocate(); }
+	_FORCE_INLINE_ RID omni_light_allocate() { return _fp_omni_light_allocate(); }
 
 	_FORCE_INLINE_ void omni_light_initialize(RID p_rid)
 	{
-		api.omni_light_initialize(p_rid);
+		_fp_omni_light_initialize(p_rid);
 	}
 
-	_FORCE_INLINE_ RID spot_light_allocate() { return api.spot_light_allocate(); }
+	_FORCE_INLINE_ RID spot_light_allocate() { return _fp_spot_light_allocate(); }
 
 	_FORCE_INLINE_ void spot_light_initialize(RID p_rid)
 	{
-		api.spot_light_initialize(p_rid);
+		_fp_spot_light_initialize(p_rid);
 	}
 
-	_FORCE_INLINE_ RID area_light_allocate() { return api.area_light_allocate(); }
+	_FORCE_INLINE_ RID area_light_allocate() { return _fp_area_light_allocate(); }
 
 	_FORCE_INLINE_ void area_light_initialize(RID p_rid)
 	{
-		api.area_light_initialize(p_rid);
+		_fp_area_light_initialize(p_rid);
 	}
 
-	_FORCE_INLINE_ void light_free(RID p_rid) { api.light_free(p_rid); }
+	_FORCE_INLINE_ void light_free(RID p_rid) { _fp_light_free(p_rid); }
 
 	_FORCE_INLINE_ void light_set_color(RID p_light, const Color& p_color)
 	{
-		api.light_set_color(p_light, p_color);
+		_fp_light_set_color(p_light, p_color);
 	}
 
 	_FORCE_INLINE_ void light_set_param(RID p_light, RSE::LightParam p_param, float p_value)
 	{
-		api.light_set_param(p_light, p_param, p_value);
+		_fp_light_set_param(p_light, p_param, p_value);
 	}
 
 	_FORCE_INLINE_ void light_set_shadow(RID p_light, bool p_enabled)
 	{
-		api.light_set_shadow(p_light, p_enabled);
+		_fp_light_set_shadow(p_light, p_enabled);
 	}
 
 	_FORCE_INLINE_ void light_set_projector(RID p_light, RID p_texture)
 	{
-		api.light_set_projector(p_light, p_texture);
+		_fp_light_set_projector(p_light, p_texture);
 	}
 
 	_FORCE_INLINE_ void light_set_negative(RID p_light, bool p_enable)
 	{
-		api.light_set_negative(p_light, p_enable);
+		_fp_light_set_negative(p_light, p_enable);
 	}
 
 	_FORCE_INLINE_ void light_set_cull_mask(RID p_light, uint32_t p_mask)
 	{
-		api.light_set_cull_mask(p_light, p_mask);
+		_fp_light_set_cull_mask(p_light, p_mask);
 	}
 
 	_FORCE_INLINE_ void light_set_distance_fade(
 		RID p_light, bool p_enabled, float p_begin, float p_shadow, float p_length)
 	{
-		api.light_set_distance_fade(p_light, p_enabled, p_begin, p_shadow, p_length);
+		_fp_light_set_distance_fade(p_light, p_enabled, p_begin, p_shadow, p_length);
 	}
 
 	_FORCE_INLINE_ void light_set_reverse_cull_face_mode(RID p_light, bool p_enabled)
 	{
-		api.light_set_reverse_cull_face_mode(p_light, p_enabled);
+		_fp_light_set_reverse_cull_face_mode(p_light, p_enabled);
 	}
 
 	_FORCE_INLINE_ void light_set_shadow_caster_mask(RID p_light, uint32_t p_caster_mask)
 	{
-		api.light_set_shadow_caster_mask(p_light, p_caster_mask);
+		_fp_light_set_shadow_caster_mask(p_light, p_caster_mask);
 	}
 
 	_FORCE_INLINE_ uint32_t light_get_shadow_caster_mask(RID p_light)
 	{
-		return api.light_get_shadow_caster_mask(p_light);
+		return _fp_light_get_shadow_caster_mask(p_light);
 	}
 
 	_FORCE_INLINE_ void light_set_bake_mode(RID p_light, RSE::LightBakeMode p_bake_mode)
 	{
-		api.light_set_bake_mode(p_light, p_bake_mode);
+		_fp_light_set_bake_mode(p_light, p_bake_mode);
 	}
 
 	_FORCE_INLINE_ void light_set_max_sdfgi_cascade(RID p_light, uint32_t p_cascade)
 	{
-		api.light_set_max_sdfgi_cascade(p_light, p_cascade);
+		_fp_light_set_max_sdfgi_cascade(p_light, p_cascade);
 	}
 
 	_FORCE_INLINE_ void light_omni_set_shadow_mode(
 		RID p_light, RSE::LightOmniShadowMode p_mode)
 	{
-		api.light_omni_set_shadow_mode(p_light, p_mode);
+		_fp_light_omni_set_shadow_mode(p_light, p_mode);
 	}
 
 	_FORCE_INLINE_ void light_directional_set_shadow_mode(
 		RID p_light, RSE::LightDirectionalShadowMode p_mode)
 	{
-		api.light_directional_set_shadow_mode(p_light, p_mode);
+		_fp_light_directional_set_shadow_mode(p_light, p_mode);
 	}
 
 	_FORCE_INLINE_ void light_directional_set_blend_splits(RID p_light, bool p_enable)
 	{
-		api.light_directional_set_blend_splits(p_light, p_enable);
+		_fp_light_directional_set_blend_splits(p_light, p_enable);
 	}
 
 	_FORCE_INLINE_ bool light_directional_get_blend_splits(RID p_light)
 	{
-		return api.light_directional_get_blend_splits(p_light);
+		return _fp_light_directional_get_blend_splits(p_light);
 	}
 
 	_FORCE_INLINE_ void light_directional_set_sky_mode(
 		RID p_light, RSE::LightDirectionalSkyMode p_mode)
 	{
-		api.light_directional_set_sky_mode(p_light, p_mode);
+		_fp_light_directional_set_sky_mode(p_light, p_mode);
 	}
 
 	_FORCE_INLINE_ RSE::LightDirectionalSkyMode light_directional_get_sky_mode(RID p_light)
 	{
-		return api.light_directional_get_sky_mode(p_light);
+		return _fp_light_directional_get_sky_mode(p_light);
 	}
 
 	_FORCE_INLINE_ RSE::LightDirectionalShadowMode light_directional_get_shadow_mode(
 		RID p_light)
 	{
-		return api.light_directional_get_shadow_mode(p_light);
+		return _fp_light_directional_get_shadow_mode(p_light);
 	}
 
 	_FORCE_INLINE_ RSE::LightOmniShadowMode light_omni_get_shadow_mode(RID p_light)
 	{
-		return api.light_omni_get_shadow_mode(p_light);
+		return _fp_light_omni_get_shadow_mode(p_light);
 	}
 
 	_FORCE_INLINE_ void light_area_set_size(RID p_light, const Vector2& p_size)
 	{
-		api.light_area_set_size(p_light, p_size);
+		_fp_light_area_set_size(p_light, p_size);
 	}
 
 	_FORCE_INLINE_ Vector2 light_area_get_size(RID p_light)
 	{
-		return api.light_area_get_size(p_light);
+		return _fp_light_area_get_size(p_light);
 	}
 
 	_FORCE_INLINE_ void light_area_set_normalize_energy(RID p_light, bool p_enabled)
 	{
-		api.light_area_set_normalize_energy(p_light, p_enabled);
+		_fp_light_area_set_normalize_energy(p_light, p_enabled);
 	}
 
 	_FORCE_INLINE_ bool light_area_get_normalize_energy(RID p_light)
 	{
-		return api.light_area_get_normalize_energy(p_light);
+		return _fp_light_area_get_normalize_energy(p_light);
 	}
 
 	_FORCE_INLINE_ void light_area_set_texture(RID p_light, RID p_texture)
 	{
-		api.light_area_set_texture(p_light, p_texture);
+		_fp_light_area_set_texture(p_light, p_texture);
 	}
 
 	_FORCE_INLINE_ RID light_area_get_texture(RID p_light)
 	{
-		return api.light_area_get_texture(p_light);
+		return _fp_light_area_get_texture(p_light);
 	}
 
 	_FORCE_INLINE_ bool light_has_shadow(RID p_light)
 	{
-		return api.light_has_shadow(p_light);
+		return _fp_light_has_shadow(p_light);
 	}
 
 	_FORCE_INLINE_ bool light_has_projector(RID p_light)
 	{
-		return api.light_has_projector(p_light);
+		return _fp_light_has_projector(p_light);
 	}
 
 	_FORCE_INLINE_ RSE::LightType light_get_type(RID p_light)
 	{
-		return api.light_get_type(p_light);
+		return _fp_light_get_type(p_light);
 	}
 
-	_FORCE_INLINE_ AABB light_get_aabb(RID p_light) { return api.light_get_aabb(p_light); }
+	_FORCE_INLINE_ AABB light_get_aabb(RID p_light) { return _fp_light_get_aabb(p_light); }
 
 	_FORCE_INLINE_ float light_get_param(RID p_light, RSE::LightParam p_param)
 	{
-		return api.light_get_param(p_light, p_param);
+		return _fp_light_get_param(p_light, p_param);
 	}
 
 	_FORCE_INLINE_ Color light_get_color(RID p_light)
 	{
-		return api.light_get_color(p_light);
+		return _fp_light_get_color(p_light);
 	}
 
 	_FORCE_INLINE_ bool light_get_reverse_cull_face_mode(RID p_light)
 	{
-		return api.light_get_reverse_cull_face_mode(p_light);
+		return _fp_light_get_reverse_cull_face_mode(p_light);
 	}
 
 	_FORCE_INLINE_ RSE::LightBakeMode light_get_bake_mode(RID p_light)
 	{
-		return api.light_get_bake_mode(p_light);
+		return _fp_light_get_bake_mode(p_light);
 	}
 
 	_FORCE_INLINE_ uint32_t light_get_max_sdfgi_cascade(RID p_light)
 	{
-		return api.light_get_max_sdfgi_cascade(p_light);
+		return _fp_light_get_max_sdfgi_cascade(p_light);
 	}
 
 	_FORCE_INLINE_ uint64_t light_get_version(RID p_light)
 	{
-		return api.light_get_version(p_light);
+		return _fp_light_get_version(p_light);
 	}
 
 	_FORCE_INLINE_ uint32_t light_get_cull_mask(RID p_light)
 	{
-		return api.light_get_cull_mask(p_light);
+		return _fp_light_get_cull_mask(p_light);
 	}
 
 	/* Light Instance API */
 	_FORCE_INLINE_ RID light_instance_create(RID p_light)
 	{
-		return api.light_instance_create(p_light);
+		return _fp_light_instance_create(p_light);
 	}
 
 	_FORCE_INLINE_ void light_instance_free(RID p_light_instance)
 	{
-		api.light_instance_free(p_light_instance);
+		_fp_light_instance_free(p_light_instance);
 	}
 
 	_FORCE_INLINE_ void light_instance_set_transform(
 		RID p_light_instance, const Transform3D& p_transform)
 	{
-		api.light_instance_set_transform(p_light_instance, p_transform);
+		_fp_light_instance_set_transform(p_light_instance, p_transform);
 	}
 
 	_FORCE_INLINE_ void light_instance_set_aabb(RID p_light_instance, const AABB& p_aabb)
 	{
-		api.light_instance_set_aabb(p_light_instance, p_aabb);
+		_fp_light_instance_set_aabb(p_light_instance, p_aabb);
 	}
 
 	_FORCE_INLINE_ void light_instance_set_shadow_transform(RID p_light_instance,
@@ -15250,13 +15166,13 @@ namespace RendererLightStorage
 		int p_pass, float p_shadow_texel_size, float p_bias_scale = 1.0, float p_range_begin = 0,
 		const Vector2& p_uv_scale = Vector2())
 	{
-		api.light_instance_set_shadow_transform(p_light_instance, p_projection, p_transform, p_far,
+		_fp_light_instance_set_shadow_transform(p_light_instance, p_projection, p_transform, p_far,
 			p_split, p_pass, p_shadow_texel_size, p_bias_scale, p_range_begin, p_uv_scale);
 	}
 
 	_FORCE_INLINE_ void light_instance_mark_visible(RID p_light_instance)
 	{
-		api.light_instance_mark_visible(p_light_instance);
+		_fp_light_instance_mark_visible(p_light_instance);
 	}
 
 	_FORCE_INLINE_ bool light_instances_can_render_shadow_cube() { return true; }
@@ -15264,650 +15180,641 @@ namespace RendererLightStorage
 	_FORCE_INLINE_ bool light_instance_is_shadow_visible_at_position(
 		RID p_light, const Vector3& p_position)
 	{
-		return api.light_instance_is_shadow_visible_at_position(p_light, p_position);
+		return _fp_light_instance_is_shadow_visible_at_position(p_light, p_position);
 	}
 
 	/* Probe API */
 	_FORCE_INLINE_ RID reflection_probe_allocate()
 	{
-		return api.reflection_probe_allocate();
+		return _fp_reflection_probe_allocate();
 	}
 
 	_FORCE_INLINE_ void reflection_probe_initialize(RID p_rid)
 	{
-		api.reflection_probe_initialize(p_rid);
+		_fp_reflection_probe_initialize(p_rid);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_free(RID p_rid)
 	{
-		api.reflection_probe_free(p_rid);
+		_fp_reflection_probe_free(p_rid);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_update_mode(
 		RID p_probe, RSE::ReflectionProbeUpdateMode p_mode)
 	{
-		api.reflection_probe_set_update_mode(p_probe, p_mode);
+		_fp_reflection_probe_set_update_mode(p_probe, p_mode);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_resolution(RID p_probe, int p_resolution)
 	{
-		api.reflection_probe_set_resolution(p_probe, p_resolution);
+		_fp_reflection_probe_set_resolution(p_probe, p_resolution);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_intensity(RID p_probe, float p_intensity)
 	{
-		api.reflection_probe_set_intensity(p_probe, p_intensity);
+		_fp_reflection_probe_set_intensity(p_probe, p_intensity);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_blend_distance(
 		RID p_probe, float p_blend_distance)
 	{
-		api.reflection_probe_set_blend_distance(p_probe, p_blend_distance);
+		_fp_reflection_probe_set_blend_distance(p_probe, p_blend_distance);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_ambient_mode(
 		RID p_probe, RSE::ReflectionProbeAmbientMode p_mode)
 	{
-		api.reflection_probe_set_ambient_mode(p_probe, p_mode);
+		_fp_reflection_probe_set_ambient_mode(p_probe, p_mode);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_ambient_color(RID p_probe, const Color& p_color)
 	{
-		api.reflection_probe_set_ambient_color(p_probe, p_color);
+		_fp_reflection_probe_set_ambient_color(p_probe, p_color);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_ambient_energy(RID p_probe, float p_energy)
 	{
-		api.reflection_probe_set_ambient_energy(p_probe, p_energy);
+		_fp_reflection_probe_set_ambient_energy(p_probe, p_energy);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_max_distance(RID p_probe, float p_distance)
 	{
-		api.reflection_probe_set_max_distance(p_probe, p_distance);
+		_fp_reflection_probe_set_max_distance(p_probe, p_distance);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_size(RID p_probe, const Vector3& p_size)
 	{
-		api.reflection_probe_set_size(p_probe, p_size);
+		_fp_reflection_probe_set_size(p_probe, p_size);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_origin_offset(
 		RID p_probe, const Vector3& p_offset)
 	{
-		api.reflection_probe_set_origin_offset(p_probe, p_offset);
+		_fp_reflection_probe_set_origin_offset(p_probe, p_offset);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_as_interior(RID p_probe, bool p_enable)
 	{
-		api.reflection_probe_set_as_interior(p_probe, p_enable);
+		_fp_reflection_probe_set_as_interior(p_probe, p_enable);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_enable_box_projection(
 		RID p_probe, bool p_enable)
 	{
-		api.reflection_probe_set_enable_box_projection(p_probe, p_enable);
+		_fp_reflection_probe_set_enable_box_projection(p_probe, p_enable);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_enable_shadows(RID p_probe, bool p_enable)
 	{
-		api.reflection_probe_set_enable_shadows(p_probe, p_enable);
+		_fp_reflection_probe_set_enable_shadows(p_probe, p_enable);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_cull_mask(RID p_probe, uint32_t p_layers)
 	{
-		api.reflection_probe_set_cull_mask(p_probe, p_layers);
+		_fp_reflection_probe_set_cull_mask(p_probe, p_layers);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_reflection_mask(RID p_probe, uint32_t p_layers)
 	{
-		api.reflection_probe_set_reflection_mask(p_probe, p_layers);
+		_fp_reflection_probe_set_reflection_mask(p_probe, p_layers);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_set_mesh_lod_threshold(RID p_probe, float p_ratio)
 	{
-		api.reflection_probe_set_mesh_lod_threshold(p_probe, p_ratio);
+		_fp_reflection_probe_set_mesh_lod_threshold(p_probe, p_ratio);
 	}
 
 	_FORCE_INLINE_ AABB reflection_probe_get_aabb(RID p_probe)
 	{
-		return api.reflection_probe_get_aabb(p_probe);
+		return _fp_reflection_probe_get_aabb(p_probe);
 	}
 
 	_FORCE_INLINE_ RSE::ReflectionProbeUpdateMode reflection_probe_get_update_mode(
 		RID p_probe)
 	{
-		return api.reflection_probe_get_update_mode(p_probe);
+		return _fp_reflection_probe_get_update_mode(p_probe);
 	}
 
 	_FORCE_INLINE_ uint32_t reflection_probe_get_cull_mask(RID p_probe)
 	{
-		return api.reflection_probe_get_cull_mask(p_probe);
+		return _fp_reflection_probe_get_cull_mask(p_probe);
 	}
 
 	_FORCE_INLINE_ uint32_t reflection_probe_get_reflection_mask(RID p_probe)
 	{
-		return api.reflection_probe_get_reflection_mask(p_probe);
+		return _fp_reflection_probe_get_reflection_mask(p_probe);
 	}
 
 	_FORCE_INLINE_ Vector3 reflection_probe_get_size(RID p_probe)
 	{
-		return api.reflection_probe_get_size(p_probe);
+		return _fp_reflection_probe_get_size(p_probe);
 	}
 
 	_FORCE_INLINE_ Vector3 reflection_probe_get_origin_offset(RID p_probe)
 	{
-		return api.reflection_probe_get_origin_offset(p_probe);
+		return _fp_reflection_probe_get_origin_offset(p_probe);
 	}
 
 	_FORCE_INLINE_ float reflection_probe_get_origin_max_distance(RID p_probe)
 	{
-		return api.reflection_probe_get_origin_max_distance(p_probe);
+		return _fp_reflection_probe_get_origin_max_distance(p_probe);
 	}
 
 	_FORCE_INLINE_ bool reflection_probe_renders_shadows(RID p_probe)
 	{
-		return api.reflection_probe_renders_shadows(p_probe);
+		return _fp_reflection_probe_renders_shadows(p_probe);
 	}
 
 	_FORCE_INLINE_ float reflection_probe_get_mesh_lod_threshold(RID p_probe)
 	{
-		return api.reflection_probe_get_mesh_lod_threshold(p_probe);
+		return _fp_reflection_probe_get_mesh_lod_threshold(p_probe);
 	}
 
 	/* Reflection Atlas */
-	_FORCE_INLINE_ RID reflection_atlas_create() { return api.reflection_atlas_create(); }
+	_FORCE_INLINE_ RID reflection_atlas_create() { return _fp_reflection_atlas_create(); }
 
 	_FORCE_INLINE_ void reflection_atlas_free(RID p_ref_atlas)
 	{
-		api.reflection_atlas_free(p_ref_atlas);
+		_fp_reflection_atlas_free(p_ref_atlas);
 	}
 
 	_FORCE_INLINE_ void reflection_atlas_set_size(
 		RID p_ref_atlas, int p_reflection_size, int p_reflection_count)
 	{
-		api.reflection_atlas_set_size(p_ref_atlas, p_reflection_size, p_reflection_count);
+		_fp_reflection_atlas_set_size(p_ref_atlas, p_reflection_size, p_reflection_count);
 	}
 
 	_FORCE_INLINE_ int reflection_atlas_get_size(RID p_ref_atlas)
 	{
-		return api.reflection_atlas_get_size(p_ref_atlas);
+		return _fp_reflection_atlas_get_size(p_ref_atlas);
 	}
 
 	/* Reflection Probe Instance */
 	_FORCE_INLINE_ RID reflection_probe_instance_create(RID p_probe)
 	{
-		return api.reflection_probe_instance_create(p_probe);
+		return _fp_reflection_probe_instance_create(p_probe);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_instance_free(RID p_instance)
 	{
-		api.reflection_probe_instance_free(p_instance);
+		_fp_reflection_probe_instance_free(p_instance);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_instance_set_transform(
 		RID p_instance, const Transform3D& p_transform)
 	{
-		api.reflection_probe_instance_set_transform(p_instance, p_transform);
+		_fp_reflection_probe_instance_set_transform(p_instance, p_transform);
 	}
 
 	_FORCE_INLINE_ bool reflection_probe_has_atlas_index(RID p_instance)
 	{
-		return api.reflection_probe_has_atlas_index(p_instance);
+		return _fp_reflection_probe_has_atlas_index(p_instance);
 	}
 
 	_FORCE_INLINE_ void reflection_probe_release_atlas_index(RID p_instance)
 	{
-		api.reflection_probe_release_atlas_index(p_instance);
+		_fp_reflection_probe_release_atlas_index(p_instance);
 	}
 
 	_FORCE_INLINE_ bool reflection_probe_instance_needs_redraw(RID p_instance)
 	{
-		return api.reflection_probe_instance_needs_redraw(p_instance);
+		return _fp_reflection_probe_instance_needs_redraw(p_instance);
 	}
 
 	_FORCE_INLINE_ bool reflection_probe_instance_has_reflection(RID p_instance)
 	{
-		return api.reflection_probe_instance_has_reflection(p_instance);
+		return _fp_reflection_probe_instance_has_reflection(p_instance);
 	}
 
 	_FORCE_INLINE_ bool reflection_probe_instance_begin_render(
 		RID p_instance, RID p_reflection_atlas)
 	{
-		return api.reflection_probe_instance_begin_render(p_instance, p_reflection_atlas);
+		return _fp_reflection_probe_instance_begin_render(p_instance, p_reflection_atlas);
 	}
 
 	_FORCE_INLINE_ bool reflection_probe_instance_end_render(
 		RID p_instance, RID p_reflection_atlas)
 	{
-		return api.reflection_probe_instance_end_render(p_instance, p_reflection_atlas);
+		return _fp_reflection_probe_instance_end_render(p_instance, p_reflection_atlas);
 	}
 
 	_FORCE_INLINE_ Ref<RenderSceneBuffers> reflection_probe_atlas_get_render_buffers(
 		RID p_reflection_atlas)
 	{
-		return api.reflection_probe_atlas_get_render_buffers(p_reflection_atlas);
+		return _fp_reflection_probe_atlas_get_render_buffers(p_reflection_atlas);
 	}
 
 	_FORCE_INLINE_ bool reflection_probe_instance_postprocess_step(RID p_instance)
 	{
-		return api.reflection_probe_instance_postprocess_step(p_instance);
+		return _fp_reflection_probe_instance_postprocess_step(p_instance);
 	}
 
 	/* Lightmap */
-	_FORCE_INLINE_ RID lightmap_allocate() { return api.lightmap_allocate(); }
+	_FORCE_INLINE_ RID lightmap_allocate() { return _fp_lightmap_allocate(); }
 
-	_FORCE_INLINE_ void lightmap_initialize(RID p_rid) { api.lightmap_initialize(p_rid); }
+	_FORCE_INLINE_ void lightmap_initialize(RID p_rid) { _fp_lightmap_initialize(p_rid); }
 
-	_FORCE_INLINE_ void lightmap_free(RID p_rid) { api.lightmap_free(p_rid); }
+	_FORCE_INLINE_ void lightmap_free(RID p_rid) { _fp_lightmap_free(p_rid); }
 
 	_FORCE_INLINE_ void lightmap_set_textures(
 		RID p_lightmap, RID p_light, bool p_uses_spherical_harmonics)
 	{
-		api.lightmap_set_textures(p_lightmap, p_light, p_uses_spherical_harmonics);
+		_fp_lightmap_set_textures(p_lightmap, p_light, p_uses_spherical_harmonics);
 	}
 
 	_FORCE_INLINE_ void lightmap_set_probe_bounds(RID p_lightmap, const AABB& p_bounds)
 	{
-		api.lightmap_set_probe_bounds(p_lightmap, p_bounds);
+		_fp_lightmap_set_probe_bounds(p_lightmap, p_bounds);
 	}
 
 	_FORCE_INLINE_ void lightmap_set_probe_interior(RID p_lightmap, bool p_interior)
 	{
-		api.lightmap_set_probe_interior(p_lightmap, p_interior);
+		_fp_lightmap_set_probe_interior(p_lightmap, p_interior);
 	}
 
 	_FORCE_INLINE_ void lightmap_set_probe_capture_data(RID p_lightmap,
 		const PackedVector3Array& p_points, const PackedColorArray& p_point_sh,
 		const PackedInt32Array& p_tetrahedra, const PackedInt32Array& p_bsp_tree)
 	{
-		api.lightmap_set_probe_capture_data(
+		_fp_lightmap_set_probe_capture_data(
 			p_lightmap, p_points, p_point_sh, p_tetrahedra, p_bsp_tree);
 	}
 
 	_FORCE_INLINE_ void lightmap_set_baked_exposure_normalization(
 		RID p_lightmap, float p_exposure)
 	{
-		api.lightmap_set_baked_exposure_normalization(p_lightmap, p_exposure);
+		_fp_lightmap_set_baked_exposure_normalization(p_lightmap, p_exposure);
 	}
 
 	_FORCE_INLINE_ PackedVector3Array lightmap_get_probe_capture_points(RID p_lightmap)
 	{
-		return api.lightmap_get_probe_capture_points(p_lightmap);
+		return _fp_lightmap_get_probe_capture_points(p_lightmap);
 	}
 
 	_FORCE_INLINE_ PackedColorArray lightmap_get_probe_capture_sh(RID p_lightmap)
 	{
-		return api.lightmap_get_probe_capture_sh(p_lightmap);
+		return _fp_lightmap_get_probe_capture_sh(p_lightmap);
 	}
 
 	_FORCE_INLINE_ PackedInt32Array lightmap_get_probe_capture_tetrahedra(RID p_lightmap)
 	{
-		return api.lightmap_get_probe_capture_tetrahedra(p_lightmap);
+		return _fp_lightmap_get_probe_capture_tetrahedra(p_lightmap);
 	}
 
 	_FORCE_INLINE_ PackedInt32Array lightmap_get_probe_capture_bsp_tree(RID p_lightmap)
 	{
-		return api.lightmap_get_probe_capture_bsp_tree(p_lightmap);
+		return _fp_lightmap_get_probe_capture_bsp_tree(p_lightmap);
 	}
 
 	_FORCE_INLINE_ AABB lightmap_get_aabb(RID p_lightmap)
 	{
-		return api.lightmap_get_aabb(p_lightmap);
+		return _fp_lightmap_get_aabb(p_lightmap);
 	}
 
 	_FORCE_INLINE_ void lightmap_tap_sh_light(
 		RID p_lightmap, const Vector3& p_point, Color* r_sh)
 	{
-		api.lightmap_tap_sh_light(p_lightmap, p_point, r_sh);
+		_fp_lightmap_tap_sh_light(p_lightmap, p_point, r_sh);
 	}
 
 	_FORCE_INLINE_ bool lightmap_is_interior(RID p_lightmap)
 	{
-		return api.lightmap_is_interior(p_lightmap);
+		return _fp_lightmap_is_interior(p_lightmap);
 	}
 
 	_FORCE_INLINE_ void lightmap_set_probe_capture_update_speed(float p_speed)
 	{
-		api.lightmap_set_probe_capture_update_speed(p_speed);
+		_fp_lightmap_set_probe_capture_update_speed(p_speed);
 	}
 
 	_FORCE_INLINE_ float lightmap_get_probe_capture_update_speed()
 	{
-		return api.lightmap_get_probe_capture_update_speed();
+		return _fp_lightmap_get_probe_capture_update_speed();
 	}
 
 	_FORCE_INLINE_ void lightmap_set_shadowmask_textures(RID p_lightmap, RID p_shadow)
 	{
-		api.lightmap_set_shadowmask_textures(p_lightmap, p_shadow);
+		_fp_lightmap_set_shadowmask_textures(p_lightmap, p_shadow);
 	}
 
 	_FORCE_INLINE_ RSE::ShadowmaskMode lightmap_get_shadowmask_mode(RID p_lightmap)
 	{
-		return api.lightmap_get_shadowmask_mode(p_lightmap);
+		return _fp_lightmap_get_shadowmask_mode(p_lightmap);
 	}
 
 	_FORCE_INLINE_ void lightmap_set_shadowmask_mode(
 		RID p_lightmap, RSE::ShadowmaskMode p_mode)
 	{
-		api.lightmap_set_shadowmask_mode(p_lightmap, p_mode);
+		_fp_lightmap_set_shadowmask_mode(p_lightmap, p_mode);
 	}
 
 	/* Lightmap Instance */
 
 	_FORCE_INLINE_ RID lightmap_instance_create(RID p_lightmap)
 	{
-		return api.lightmap_instance_create(p_lightmap);
+		return _fp_lightmap_instance_create(p_lightmap);
 	}
 
 	_FORCE_INLINE_ void lightmap_instance_free(RID p_lightmap)
 	{
-		api.lightmap_instance_free(p_lightmap);
+		_fp_lightmap_instance_free(p_lightmap);
 	}
 
 	_FORCE_INLINE_ void lightmap_instance_set_transform(
 		RID p_lightmap, const Transform3D& p_transform)
 	{
-		api.lightmap_instance_set_transform(p_lightmap, p_transform);
+		_fp_lightmap_instance_set_transform(p_lightmap, p_transform);
 	}
 
 	/* Shadow Atlas */
-	_FORCE_INLINE_ RID shadow_atlas_create() { return api.shadow_atlas_create(); }
+	_FORCE_INLINE_ RID shadow_atlas_create() { return _fp_shadow_atlas_create(); }
 
-	_FORCE_INLINE_ void shadow_atlas_free(RID p_atlas) { api.shadow_atlas_free(p_atlas); }
+	_FORCE_INLINE_ void shadow_atlas_free(RID p_atlas) { _fp_shadow_atlas_free(p_atlas); }
 
 	_FORCE_INLINE_ void shadow_atlas_set_size(
 		RID p_atlas, int p_size, bool p_use_16_bits = true)
 	{
-		api.shadow_atlas_set_size(p_atlas, p_size, p_use_16_bits);
+		_fp_shadow_atlas_set_size(p_atlas, p_size, p_use_16_bits);
 	}
 
 	_FORCE_INLINE_ void shadow_atlas_set_quadrant_subdivision(
 		RID p_atlas, int p_quadrant, int p_subdivision)
 	{
-		api.shadow_atlas_set_quadrant_subdivision(p_atlas, p_quadrant, p_subdivision);
+		_fp_shadow_atlas_set_quadrant_subdivision(p_atlas, p_quadrant, p_subdivision);
 	}
 
 	_FORCE_INLINE_ bool shadow_atlas_update_light(
 		RID p_atlas, RID p_light_instance, float p_coverage, uint64_t p_light_version)
 	{
-		return api.shadow_atlas_update_light(
+		return _fp_shadow_atlas_update_light(
 			p_atlas, p_light_instance, p_coverage, p_light_version);
 	}
 
 	_FORCE_INLINE_ void shadow_atlas_update(RID p_atlas)
 	{
-		api.shadow_atlas_update(p_atlas);
+		_fp_shadow_atlas_update(p_atlas);
 	}
 
 	_FORCE_INLINE_ void directional_shadow_atlas_set_size(int p_size, bool p_16_bits = true)
 	{
-		api.directional_shadow_atlas_set_size(p_size, p_16_bits);
+		_fp_directional_shadow_atlas_set_size(p_size, p_16_bits);
 	}
 
 	_FORCE_INLINE_ int get_directional_light_shadow_size(RID p_light_instance)
 	{
-		return api.get_directional_light_shadow_size(p_light_instance);
+		return _fp_get_directional_light_shadow_size(p_light_instance);
 	}
 
 	_FORCE_INLINE_ void set_directional_shadow_count(int p_count)
 	{
-		api.set_directional_shadow_count(p_count);
+		_fp_set_directional_shadow_count(p_count);
 	}
 } // namespace RendererLightStorage
 
 
 
-namespace MaterialStorage
-{
-
-struct API
-{
-	/* GLOBAL SHADER UNIFORM API */
-	void (*global_shader_parameter_remove)(const String& p_name) = nullptr;
-	Vector<String> (*global_shader_parameter_get_list)() = nullptr;
-	RSE::GlobalShaderParameterType (*global_shader_parameter_get_type)(
-		const String& p_name) = nullptr;
-	void (*global_shader_parameters_load_settings)(bool p_load_textures) = nullptr;
-	void (*global_shader_parameters_clear)() = nullptr;
-	int32_t (*global_shader_parameters_instance_allocate)(RID p_instance) = nullptr;
-	void (*global_shader_parameters_instance_free)(RID p_instance) = nullptr;
-	void (*finalize)() = nullptr;
-
-	/* SHADER API */
-	RID (*shader_allocate)() = nullptr;
-	void (*shader_initialize)(RID p_rid, bool p_embedded) = nullptr;
-	void (*shader_free)(RID p_rid) = nullptr;
-	void (*shader_set_code)(RID p_shader, const String& p_code) = nullptr;
-	void (*shader_set_path_hint)(RID p_shader, const String& p_path) = nullptr;
-	String (*shader_get_code)(RID p_shader) = nullptr;
-	void (*shader_set_default_texture_parameter)(
-		RID p_shader, const String& p_name, RID p_texture, int p_index) = nullptr;
-	RID(*shader_get_default_texture_parameter)
-	(RID p_shader, const String& p_name, int p_index) = nullptr;
-	RenderingServerTypes::ShaderNativeSourceCode (*shader_get_native_source_code)(
-		RID p_shader) = nullptr;
-	void (*shader_embedded_set_lock)() = nullptr;
-	const HashSet<RID>& (*shader_embedded_set_get)() = nullptr;
-	void (*shader_embedded_set_unlock)() = nullptr;
-
-	/* MATERIAL API */
-	RID (*material_allocate)() = nullptr;
-	void (*material_initialize)(RID p_rid) = nullptr;
-	void (*material_free)(RID p_rid) = nullptr;
-	void (*material_set_render_priority)(RID p_material, int priority) = nullptr;
-	void (*material_set_shader)(RID p_shader_material, RID p_shader) = nullptr;
-	void (*material_set_next_pass)(RID p_material, RID p_next_material) = nullptr;
-	bool (*material_is_animated)(RID p_material) = nullptr;
-	bool (*material_casts_shadows)(RID p_material) = nullptr;
-	RSE::CullMode (*material_get_cull_mode)(RID p_material) = nullptr;
-
-	void (*material_update_dependency)(RID p_material, DependencyTracker* p_instance) = nullptr;
-};
-
-}; // namespace MaterialStorage
-
 namespace RendererMaterialStorage
 {
-    inline MaterialStorage::API api;
+
+	/* GLOBAL SHADER UNIFORM API */
+	inline void (*_fp_global_shader_parameter_remove)(const String& p_name) = nullptr;
+	inline Vector<String> (*_fp_global_shader_parameter_get_list)() = nullptr;
+	inline RSE::GlobalShaderParameterType (*_fp_global_shader_parameter_get_type)(
+		const String& p_name) = nullptr;
+	inline void (*_fp_global_shader_parameters_load_settings)(bool p_load_textures) = nullptr;
+	inline void (*_fp_global_shader_parameters_clear)() = nullptr;
+	inline int32_t (*_fp_global_shader_parameters_instance_allocate)(RID p_instance) = nullptr;
+	inline void (*_fp_global_shader_parameters_instance_free)(RID p_instance) = nullptr;
+	inline void (*_fp_finalize)() = nullptr;
+
+	/* SHADER API */
+	inline RID (*_fp_shader_allocate)() = nullptr;
+	inline void (*_fp_shader_initialize)(RID p_rid, bool p_embedded) = nullptr;
+	inline void (*_fp_shader_free)(RID p_rid) = nullptr;
+	inline void (*_fp_shader_set_code)(RID p_shader, const String& p_code) = nullptr;
+	inline void (*_fp_shader_set_path_hint)(RID p_shader, const String& p_path) = nullptr;
+	inline String (*_fp_shader_get_code)(RID p_shader) = nullptr;
+	inline void (*_fp_shader_set_default_texture_parameter)(
+		RID p_shader, const String& p_name, RID p_texture, int p_index) = nullptr;
+	inline RID(*_fp_shader_get_default_texture_parameter)
+	(RID p_shader, const String& p_name, int p_index) = nullptr;
+	inline RenderingServerTypes::ShaderNativeSourceCode (*_fp_shader_get_native_source_code)(
+		RID p_shader) = nullptr;
+	inline void (*_fp_shader_embedded_set_lock)() = nullptr;
+	inline const HashSet<RID>& (*_fp_shader_embedded_set_get)() = nullptr;
+	inline void (*_fp_shader_embedded_set_unlock)() = nullptr;
+
+	/* MATERIAL API */
+	inline RID (*_fp_material_allocate)() = nullptr;
+	inline void (*_fp_material_initialize)(RID p_rid) = nullptr;
+	inline void (*_fp_material_free)(RID p_rid) = nullptr;
+	inline void (*_fp_material_set_render_priority)(RID p_material, int priority) = nullptr;
+	inline void (*_fp_material_set_shader)(RID p_shader_material, RID p_shader) = nullptr;
+	inline void (*_fp_material_set_next_pass)(RID p_material, RID p_next_material) = nullptr;
+	inline bool (*_fp_material_is_animated)(RID p_material) = nullptr;
+	inline bool (*_fp_material_casts_shadows)(RID p_material) = nullptr;
+	inline RSE::CullMode (*_fp_material_get_cull_mode)(RID p_material) = nullptr;
+
+	inline void (*_fp_material_update_dependency)(RID p_material, DependencyTracker* p_instance) = nullptr;
 
     template <typename StorageImpl>
     inline void bind()
     {
         /* GLOBAL SHADER UNIFORM API */
-        api.global_shader_parameter_remove = &StorageImpl::global_shader_parameter_remove;
-        api.global_shader_parameter_get_list = &StorageImpl::global_shader_parameter_get_list;
-        api.global_shader_parameter_get_type = &StorageImpl::global_shader_parameter_get_type;
-        api.global_shader_parameters_load_settings = &StorageImpl::global_shader_parameters_load_settings;
-        api.global_shader_parameters_clear = &StorageImpl::global_shader_parameters_clear;
-        api.global_shader_parameters_instance_allocate = &StorageImpl::global_shader_parameters_instance_allocate;
-        api.global_shader_parameters_instance_free = &StorageImpl::global_shader_parameters_instance_free;
-        api.finalize = &StorageImpl::finalize;
+        _fp_global_shader_parameter_remove = &StorageImpl::global_shader_parameter_remove;
+        _fp_global_shader_parameter_get_list = &StorageImpl::global_shader_parameter_get_list;
+        _fp_global_shader_parameter_get_type = &StorageImpl::global_shader_parameter_get_type;
+        _fp_global_shader_parameters_load_settings = &StorageImpl::global_shader_parameters_load_settings;
+        _fp_global_shader_parameters_clear = &StorageImpl::global_shader_parameters_clear;
+        _fp_global_shader_parameters_instance_allocate = &StorageImpl::global_shader_parameters_instance_allocate;
+        _fp_global_shader_parameters_instance_free = &StorageImpl::global_shader_parameters_instance_free;
+        _fp_finalize = &StorageImpl::finalize;
 
         /* SHADER API */
-        api.shader_allocate = &StorageImpl::shader_allocate;
-        api.shader_initialize = &StorageImpl::shader_initialize;
-        api.shader_free = &StorageImpl::shader_free;
-        api.shader_set_code = &StorageImpl::shader_set_code;
-        api.shader_set_path_hint = &StorageImpl::shader_set_path_hint;
-        api.shader_get_code = &StorageImpl::shader_get_code;
-        api.shader_set_default_texture_parameter = &StorageImpl::shader_set_default_texture_parameter;
-        api.shader_get_default_texture_parameter = &StorageImpl::shader_get_default_texture_parameter;
-        api.shader_get_native_source_code = &StorageImpl::shader_get_native_source_code;
-        api.shader_embedded_set_lock = &StorageImpl::shader_embedded_set_lock;
-        api.shader_embedded_set_get = &StorageImpl::shader_embedded_set_get;
-        api.shader_embedded_set_unlock = &StorageImpl::shader_embedded_set_unlock;
+        _fp_shader_allocate = &StorageImpl::shader_allocate;
+        _fp_shader_initialize = &StorageImpl::shader_initialize;
+        _fp_shader_free = &StorageImpl::shader_free;
+        _fp_shader_set_code = &StorageImpl::shader_set_code;
+        _fp_shader_set_path_hint = &StorageImpl::shader_set_path_hint;
+        _fp_shader_get_code = &StorageImpl::shader_get_code;
+        _fp_shader_set_default_texture_parameter = &StorageImpl::shader_set_default_texture_parameter;
+        _fp_shader_get_default_texture_parameter = &StorageImpl::shader_get_default_texture_parameter;
+        _fp_shader_get_native_source_code = &StorageImpl::shader_get_native_source_code;
+        _fp_shader_embedded_set_lock = &StorageImpl::shader_embedded_set_lock;
+        _fp_shader_embedded_set_get = &StorageImpl::shader_embedded_set_get;
+        _fp_shader_embedded_set_unlock = &StorageImpl::shader_embedded_set_unlock;
 
         /* MATERIAL API */
-        api.material_allocate = &StorageImpl::material_allocate;
-        api.material_initialize = &StorageImpl::material_initialize;
-        api.material_free = &StorageImpl::material_free;
-        api.material_set_render_priority = &StorageImpl::material_set_render_priority;
-        api.material_set_shader = &StorageImpl::material_set_shader;
-        api.material_set_next_pass = &StorageImpl::material_set_next_pass;
-        api.material_is_animated = &StorageImpl::material_is_animated;
-        api.material_casts_shadows = &StorageImpl::material_casts_shadows;
-        api.material_get_cull_mode = &StorageImpl::material_get_cull_mode;
-        api.material_update_dependency = &StorageImpl::material_update_dependency;
+        _fp_material_allocate = &StorageImpl::material_allocate;
+        _fp_material_initialize = &StorageImpl::material_initialize;
+        _fp_material_free = &StorageImpl::material_free;
+        _fp_material_set_render_priority = &StorageImpl::material_set_render_priority;
+        _fp_material_set_shader = &StorageImpl::material_set_shader;
+        _fp_material_set_next_pass = &StorageImpl::material_set_next_pass;
+        _fp_material_is_animated = &StorageImpl::material_is_animated;
+        _fp_material_casts_shadows = &StorageImpl::material_casts_shadows;
+        _fp_material_get_cull_mode = &StorageImpl::material_get_cull_mode;
+        _fp_material_update_dependency = &StorageImpl::material_update_dependency;
     }
 
     /* GLOBAL SHADER UNIFORM API */
     _FORCE_INLINE_ void global_shader_parameter_remove(const String& p_name)
     {
-        api.global_shader_parameter_remove(p_name);
+        _fp_global_shader_parameter_remove(p_name);
     }
 
     _FORCE_INLINE_ Vector<String> global_shader_parameter_get_list()
     {
-        return api.global_shader_parameter_get_list();
+        return _fp_global_shader_parameter_get_list();
     }
 
     _FORCE_INLINE_ RSE::GlobalShaderParameterType global_shader_parameter_get_type(
         const String& p_name)
     {
-        return api.global_shader_parameter_get_type(p_name);
+        return _fp_global_shader_parameter_get_type(p_name);
     }
 
     _FORCE_INLINE_ void global_shader_parameters_load_settings(bool p_load_textures = true)
     {
-        api.global_shader_parameters_load_settings(p_load_textures);
+        _fp_global_shader_parameters_load_settings(p_load_textures);
     }
 
     _FORCE_INLINE_ void global_shader_parameters_clear()
     {
-        api.global_shader_parameters_clear();
+        _fp_global_shader_parameters_clear();
     }
 
     _FORCE_INLINE_ int32_t global_shader_parameters_instance_allocate(RID p_instance)
     {
-        return api.global_shader_parameters_instance_allocate(p_instance);
+        return _fp_global_shader_parameters_instance_allocate(p_instance);
     }
 
     _FORCE_INLINE_ void global_shader_parameters_instance_free(RID p_instance)
     {
-        api.global_shader_parameters_instance_free(p_instance);
+        _fp_global_shader_parameters_instance_free(p_instance);
     }
 
     /* SHADER API */
     _FORCE_INLINE_ RID shader_allocate()
     {
-        return api.shader_allocate();
+        return _fp_shader_allocate();
     }
 
     _FORCE_INLINE_ void shader_initialize(RID p_rid, bool p_embedded = true)
     {
-        api.shader_initialize(p_rid, p_embedded);
+        _fp_shader_initialize(p_rid, p_embedded);
     }
 
     _FORCE_INLINE_ void shader_free(RID p_rid)
     {
-        api.shader_free(p_rid);
+        _fp_shader_free(p_rid);
     }
 
     _FORCE_INLINE_ void shader_set_code(RID p_shader, const String& p_code)
     {
-        api.shader_set_code(p_shader, p_code);
+        _fp_shader_set_code(p_shader, p_code);
     }
 
     _FORCE_INLINE_ void shader_set_path_hint(RID p_shader, const String& p_path)
     {
-        api.shader_set_path_hint(p_shader, p_path);
+        _fp_shader_set_path_hint(p_shader, p_path);
     }
 
     _FORCE_INLINE_ String shader_get_code(RID p_shader)
     {
-        return api.shader_get_code(p_shader);
+        return _fp_shader_get_code(p_shader);
     }
 
     _FORCE_INLINE_ void shader_set_default_texture_parameter(
         RID p_shader, const String& p_name, RID p_texture, int p_index)
     {
-        api.shader_set_default_texture_parameter(p_shader, p_name, p_texture, p_index);
+        _fp_shader_set_default_texture_parameter(p_shader, p_name, p_texture, p_index);
     }
 
     _FORCE_INLINE_ RID shader_get_default_texture_parameter(
         RID p_shader, const String& p_name, int p_index)
     {
-        return api.shader_get_default_texture_parameter(p_shader, p_name, p_index);
+        return _fp_shader_get_default_texture_parameter(p_shader, p_name, p_index);
     }
 
     _FORCE_INLINE_ RenderingServerTypes::ShaderNativeSourceCode shader_get_native_source_code(
         RID p_shader)
     {
-        return api.shader_get_native_source_code(p_shader);
+        return _fp_shader_get_native_source_code(p_shader);
     }
 
     _FORCE_INLINE_ void shader_embedded_set_lock()
     {
-        api.shader_embedded_set_lock();
+        _fp_shader_embedded_set_lock();
     }
 
     _FORCE_INLINE_ const HashSet<RID>& shader_embedded_set_get()
     {
-        return api.shader_embedded_set_get();
+        return _fp_shader_embedded_set_get();
     }
 
     _FORCE_INLINE_ void shader_embedded_set_unlock()
     {
-        api.shader_embedded_set_unlock();
+        _fp_shader_embedded_set_unlock();
     }
 
     /* MATERIAL API */
     _FORCE_INLINE_ RID material_allocate()
     {
-        return api.material_allocate();
+        return _fp_material_allocate();
     }
 
     _FORCE_INLINE_ void material_initialize(RID p_rid)
     {
-        api.material_initialize(p_rid);
+        _fp_material_initialize(p_rid);
     }
 
     _FORCE_INLINE_ void material_free(RID p_rid)
     {
-        api.material_free(p_rid);
+        _fp_material_free(p_rid);
     }
 
     _FORCE_INLINE_ void material_set_render_priority(RID p_material, int priority)
     {
-        api.material_set_render_priority(p_material, priority);
+        _fp_material_set_render_priority(p_material, priority);
     }
 
     _FORCE_INLINE_ void material_set_shader(RID p_shader_material, RID p_shader)
     {
-        api.material_set_shader(p_shader_material, p_shader);
+        _fp_material_set_shader(p_shader_material, p_shader);
     }
 
     _FORCE_INLINE_ void material_set_next_pass(RID p_material, RID p_next_material)
     {
-        api.material_set_next_pass(p_material, p_next_material);
+        _fp_material_set_next_pass(p_material, p_next_material);
     }
 
     _FORCE_INLINE_ bool material_is_animated(RID p_material)
     {
-        return api.material_is_animated(p_material);
+        return _fp_material_is_animated(p_material);
     }
 
     _FORCE_INLINE_ bool material_casts_shadows(RID p_material)
     {
-        return api.material_casts_shadows(p_material);
+        return _fp_material_casts_shadows(p_material);
     }
 
     _FORCE_INLINE_ RSE::CullMode material_get_cull_mode(RID p_material)
     {
-        return api.material_get_cull_mode(p_material);
+        return _fp_material_get_cull_mode(p_material);
     }
 
 
 
     _FORCE_INLINE_ void material_update_dependency(RID p_material, DependencyTracker* p_instance)
     {
-        api.material_update_dependency(p_material, p_instance);
+        _fp_material_update_dependency(p_material, p_instance);
     }
 
     _FORCE_INLINE_ void finalize()
     {
-        if (api.finalize) {
-            api.finalize();
+        if (_fp_finalize) {
+            _fp_finalize();
         }
     }
 } // namespace RendererMaterialStorage
@@ -16137,125 +16044,124 @@ namespace RendererMeshStorage
 #include "core/math/vector2.h"
 #include "core/string/ustring.h"
 
-class RendererParticlesStorage
+namespace RendererParticlesStorage
 {
-public:
 	/* PARTICLES FUNCTION POINTERS */
-	inline static RID (*particles_allocate)() = nullptr;
-	inline static void (*particles_initialize)(RID p_rid) = nullptr;
-	inline static void (*particles_free)(RID p_rid) = nullptr;
+	inline RID (*particles_allocate)() = nullptr;
+	inline void (*particles_initialize)(RID p_rid) = nullptr;
+	inline void (*particles_free)(RID p_rid) = nullptr;
 
-	inline static void (*particles_set_mode)(RID p_particles, RSE::ParticlesMode p_mode) = nullptr;
+	inline void (*particles_set_mode)(RID p_particles, RSE::ParticlesMode p_mode) = nullptr;
 
-	inline static void (*particles_set_emitting)(RID p_particles, bool p_emitting) = nullptr;
-	inline static bool (*particles_get_emitting)(RID p_particles) = nullptr;
+	inline void (*particles_set_emitting)(RID p_particles, bool p_emitting) = nullptr;
+	inline bool (*particles_get_emitting)(RID p_particles) = nullptr;
 
-	inline static void (*particles_set_amount)(RID p_particles, int p_amount) = nullptr;
-	inline static void (*particles_set_amount_ratio)(RID p_particles, float p_amount_ratio) = nullptr;
-	inline static void (*particles_set_lifetime)(RID p_particles, double p_lifetime) = nullptr;
-	inline static void (*particles_set_one_shot)(RID p_particles, bool p_one_shot) = nullptr;
-	inline static void (*particles_set_pre_process_time)(RID p_particles, double p_time) = nullptr;
-	inline static void (*particles_request_process_time)(
+	inline void (*particles_set_amount)(RID p_particles, int p_amount) = nullptr;
+	inline void (*particles_set_amount_ratio)(RID p_particles, float p_amount_ratio) = nullptr;
+	inline void (*particles_set_lifetime)(RID p_particles, double p_lifetime) = nullptr;
+	inline void (*particles_set_one_shot)(RID p_particles, bool p_one_shot) = nullptr;
+	inline void (*particles_set_pre_process_time)(RID p_particles, double p_time) = nullptr;
+	inline void (*particles_request_process_time)(
 		RID p_particles, real_t p_request_process_time, real_t p_request_process_time_residual) = nullptr;
-	inline static void (*particles_set_explosiveness_ratio)(RID p_particles, real_t p_ratio) = nullptr;
-	inline static void (*particles_set_randomness_ratio)(RID p_particles, real_t p_ratio) = nullptr;
-	inline static void (*particles_set_custom_aabb)(RID p_particles, const AABB &p_aabb) = nullptr;
-	inline static void (*particles_set_speed_scale)(RID p_particles, double p_scale) = nullptr;
-	inline static void (*particles_set_use_local_coordinates)(RID p_particles, bool p_enable) = nullptr;
-	inline static void (*particles_set_process_material)(RID p_particles, RID p_material) = nullptr;
-	inline static RID (*particles_get_process_material)(RID p_particles) = nullptr;
-	inline static void (*particles_set_fixed_fps)(RID p_particles, int p_fps) = nullptr;
-	inline static void (*particles_set_interpolate)(RID p_particles, bool p_enable) = nullptr;
-	inline static void (*particles_set_fractional_delta)(RID p_particles, bool p_enable) = nullptr;
-	inline static void (*particles_set_collision_base_size)(RID p_particles, real_t p_size) = nullptr;
+	inline void (*particles_set_explosiveness_ratio)(RID p_particles, real_t p_ratio) = nullptr;
+	inline void (*particles_set_randomness_ratio)(RID p_particles, real_t p_ratio) = nullptr;
+	inline void (*particles_set_custom_aabb)(RID p_particles, const AABB &p_aabb) = nullptr;
+	inline void (*particles_set_speed_scale)(RID p_particles, double p_scale) = nullptr;
+	inline void (*particles_set_use_local_coordinates)(RID p_particles, bool p_enable) = nullptr;
+	inline void (*particles_set_process_material)(RID p_particles, RID p_material) = nullptr;
+	inline RID (*particles_get_process_material)(RID p_particles) = nullptr;
+	inline void (*particles_set_fixed_fps)(RID p_particles, int p_fps) = nullptr;
+	inline void (*particles_set_interpolate)(RID p_particles, bool p_enable) = nullptr;
+	inline void (*particles_set_fractional_delta)(RID p_particles, bool p_enable) = nullptr;
+	inline void (*particles_set_collision_base_size)(RID p_particles, real_t p_size) = nullptr;
 
-	inline static void (*particles_set_transform_align)(
+	inline void (*particles_set_transform_align)(
 		RID p_particles, RSE::ParticlesTransformAlign p_transform_align) = nullptr;
-	inline static void (*particles_set_transform_align_channel_filter)(
+	inline void (*particles_set_transform_align_channel_filter)(
 		RID p_particles, RSE::ParticlesTransformAlignCustomSrc p_channel_filter) = nullptr;
-	inline static void (*particles_set_transform_align_axis)(
+	inline void (*particles_set_transform_align_axis)(
 		RID p_particles, RSE::ParticlesTransformAlignAxis p_rotation_axis) = nullptr;
 
-	inline static void (*particles_set_seed)(RID p_particles, uint32_t p_seed) = nullptr;
+	inline void (*particles_set_seed)(RID p_particles, uint32_t p_seed) = nullptr;
 
-	inline static void (*particles_set_trails)(RID p_particles, bool p_enable, double p_length) = nullptr;
-	inline static void (*particles_set_trail_bind_poses)(
+	inline void (*particles_set_trails)(RID p_particles, bool p_enable, double p_length) = nullptr;
+	inline void (*particles_set_trail_bind_poses)(
 		RID p_particles, const Vector<Transform3D> &p_bind_poses) = nullptr;
 
-	inline static void (*particles_restart)(RID p_particles) = nullptr;
-	inline static void (*particles_emit)(
+	inline void (*particles_restart)(RID p_particles) = nullptr;
+	inline void (*particles_emit)(
 		RID p_particles, const Transform3D &p_transform, const Vector3 &p_velocity,
 		const Color &p_color, const Color &p_custom, uint32_t p_emit_flags) = nullptr;
-	inline static void (*particles_set_subemitter)(RID p_particles, RID p_subemitter_particles) = nullptr;
+	inline void (*particles_set_subemitter)(RID p_particles, RID p_subemitter_particles) = nullptr;
 
-	inline static bool (*particles_is_inactive)(RID p_particles) = nullptr;
+	inline bool (*particles_is_inactive)(RID p_particles) = nullptr;
 
-	inline static void (*particles_set_draw_order)(RID p_particles, RSE::ParticlesDrawOrder p_order) = nullptr;
+	inline void (*particles_set_draw_order)(RID p_particles, RSE::ParticlesDrawOrder p_order) = nullptr;
 
-	inline static void (*particles_set_draw_passes)(RID p_particles, int p_count) = nullptr;
-	inline static void (*particles_set_draw_pass_mesh)(RID p_particles, int p_pass, RID p_mesh) = nullptr;
+	inline void (*particles_set_draw_passes)(RID p_particles, int p_count) = nullptr;
+	inline void (*particles_set_draw_pass_mesh)(RID p_particles, int p_pass, RID p_mesh) = nullptr;
 
-	inline static void (*particles_request_process)(RID p_particles) = nullptr;
-	inline static AABB (*particles_get_current_aabb)(RID p_particles) = nullptr;
-	inline static AABB (*particles_get_aabb)(RID p_particles) = nullptr;
+	inline void (*particles_request_process)(RID p_particles) = nullptr;
+	inline AABB (*particles_get_current_aabb)(RID p_particles) = nullptr;
+	inline AABB (*particles_get_aabb)(RID p_particles) = nullptr;
 
-	inline static void (*particles_set_emission_transform)(
+	inline void (*particles_set_emission_transform)(
 		RID p_particles, const Transform3D &p_transform) = nullptr;
-	inline static void (*particles_set_emitter_velocity)(RID p_particles, const Vector3 &p_velocity) = nullptr;
-	inline static void (*particles_set_interp_to_end)(RID p_particles, float p_interp_to_end) = nullptr;
+	inline void (*particles_set_emitter_velocity)(RID p_particles, const Vector3 &p_velocity) = nullptr;
+	inline void (*particles_set_interp_to_end)(RID p_particles, float p_interp_to_end) = nullptr;
 
-	inline static int (*particles_get_draw_passes)(RID p_particles) = nullptr;
-	inline static RID (*particles_get_draw_pass_mesh)(RID p_particles, int p_pass) = nullptr;
+	inline int (*particles_get_draw_passes)(RID p_particles) = nullptr;
+	inline RID (*particles_get_draw_pass_mesh)(RID p_particles, int p_pass) = nullptr;
 
-	inline static void (*particles_set_view_axis)(
+	inline void (*particles_set_view_axis)(
 		RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis) = nullptr;
 
-	inline static void (*particles_add_collision)(RID p_particles, RID p_particles_collision_instance) = nullptr;
-	inline static void (*particles_remove_collision)(RID p_particles, RID p_particles_collision_instance) = nullptr;
+	inline void (*particles_add_collision)(RID p_particles, RID p_particles_collision_instance) = nullptr;
+	inline void (*particles_remove_collision)(RID p_particles, RID p_particles_collision_instance) = nullptr;
 
-	inline static void (*update_particles)() = nullptr;
+	inline void (*update_particles)() = nullptr;
 
 	/* PARTICLES COLLISION FUNCTION POINTERS */
-	inline static RID (*particles_collision_allocate)() = nullptr;
-	inline static void (*particles_collision_initialize)(RID p_rid) = nullptr;
-	inline static void (*particles_collision_free)(RID p_rid) = nullptr;
+	inline RID (*particles_collision_allocate)() = nullptr;
+	inline void (*particles_collision_initialize)(RID p_rid) = nullptr;
+	inline void (*particles_collision_free)(RID p_rid) = nullptr;
 
-	inline static void (*particles_collision_set_collision_type)(
+	inline void (*particles_collision_set_collision_type)(
 		RID p_particles_collision, RSE::ParticlesCollisionType p_type) = nullptr;
-	inline static void (*particles_collision_set_cull_mask)(
+	inline void (*particles_collision_set_cull_mask)(
 		RID p_particles_collision, uint32_t p_cull_mask) = nullptr;
-	inline static void (*particles_collision_set_sphere_radius)(
+	inline void (*particles_collision_set_sphere_radius)(
 		RID p_particles_collision, real_t p_radius) = nullptr;
-	inline static void (*particles_collision_set_box_extents)(
+	inline void (*particles_collision_set_box_extents)(
 		RID p_particles_collision, const Vector3 &p_extents) = nullptr;
-	inline static void (*particles_collision_set_attractor_strength)(
+	inline void (*particles_collision_set_attractor_strength)(
 		RID p_particles_collision, real_t p_strength) = nullptr;
-	inline static void (*particles_collision_set_attractor_directionality)(
+	inline void (*particles_collision_set_attractor_directionality)(
 		RID p_particles_collision, real_t p_directionality) = nullptr;
-	inline static void (*particles_collision_set_attractor_attenuation)(
+	inline void (*particles_collision_set_attractor_attenuation)(
 		RID p_particles_collision, real_t p_curve) = nullptr;
-	inline static void (*particles_collision_set_field_texture)(
+	inline void (*particles_collision_set_field_texture)(
 		RID p_particles_collision, RID p_texture) = nullptr;
-	inline static void (*particles_collision_height_field_update)(RID p_particles_collision) = nullptr;
-	inline static void (*particles_collision_set_height_field_resolution)(
+	inline void (*particles_collision_height_field_update)(RID p_particles_collision) = nullptr;
+	inline void (*particles_collision_set_height_field_resolution)(
 		RID p_particles_collision, RSE::ParticlesCollisionHeightfieldResolution p_resolution) = nullptr;
-	inline static AABB (*particles_collision_get_aabb)(RID p_particles_collision) = nullptr;
-	inline static bool (*particles_collision_is_heightfield)(RID p_particles_collision) = nullptr;
-	inline static uint32_t (*particles_collision_get_height_field_mask)(RID p_particles_collision) = nullptr;
-	inline static void (*particles_collision_set_height_field_mask)(
+	inline AABB (*particles_collision_get_aabb)(RID p_particles_collision) = nullptr;
+	inline bool (*particles_collision_is_heightfield)(RID p_particles_collision) = nullptr;
+	inline uint32_t (*particles_collision_get_height_field_mask)(RID p_particles_collision) = nullptr;
+	inline void (*particles_collision_set_height_field_mask)(
 		RID p_particles_collision, uint32_t p_heightfield_mask) = nullptr;
-	inline static uint32_t (*particles_collision_get_cull_mask)(RID p_particles_collision) = nullptr;
+	inline uint32_t (*particles_collision_get_cull_mask)(RID p_particles_collision) = nullptr;
 
-	inline static RID (*particles_collision_instance_create)(RID p_collision) = nullptr;
-	inline static void (*particles_collision_instance_free)(RID p_rid) = nullptr;
-	inline static void (*particles_collision_instance_set_transform)(
+	inline RID (*particles_collision_instance_create)(RID p_collision) = nullptr;
+	inline void (*particles_collision_instance_free)(RID p_rid) = nullptr;
+	inline void (*particles_collision_instance_set_transform)(
 		RID p_collision_instance, const Transform3D &p_transform) = nullptr;
-	inline static void (*particles_collision_instance_set_active)(
+	inline void (*particles_collision_instance_set_active)(
 		RID p_collision_instance, bool p_active) = nullptr;
 
 	/* BIND TEMPLATE */
 	template <typename T>
-	static void bind()
+	inline void bind()
 	{
 		particles_allocate = T::particles_allocate;
 		particles_initialize = T::particles_initialize;
@@ -16347,7 +16253,7 @@ public:
 		particles_collision_instance_set_transform = T::particles_collision_instance_set_transform;
 		particles_collision_instance_set_active = T::particles_collision_instance_set_active;
 	}
-};
+} // namespace RendererParticlesStorage
 #include "core/io/net_socket.h"
 #include "core/io/ip.h"
 #include "core/math/vector2.h"
@@ -16512,37 +16418,14 @@ struct RendererSkeletonT
 	Dependency dependency;
 };
 
-struct RendererReflectionProbeInstance
+using RendererReflectionProbeInstance = std::tuple<RID, int, RID, bool, bool, int, uint64_t, uint32_t, int32_t, Transform3D>;
+inline RendererReflectionProbeInstance make_reflection_probe_instance()
 {
-	RID probe;
-	int atlas_index = -1;
-	RID atlas;
-	bool dirty = true;
-	bool rendering = false;
-	int processing_layer = 0;
-	uint64_t last_pass = 0;
-	uint32_t cull_mask = 0;
-	int32_t forward_id = -1;
-	Transform3D transform;
-};
+	return RendererReflectionProbeInstance(RID(), -1, RID(), true, false, 0, 0, 0, -1, Transform3D());
+}
 
 template <typename HandleT>
-struct RendererCanvasOccluderPolygonT
-{
-	RSE::CanvasOccluderPolygonCullMode cull_mode = RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED;
-	int line_point_count = 0;
-	HandleT vertex_buffer = {};
-	HandleT vertex_array = {};
-	HandleT index_buffer = {};
-	HandleT index_array = {};
-	int sdf_point_count = 0;
-	int sdf_index_count = 0;
-	HandleT sdf_vertex_buffer = {};
-	HandleT sdf_vertex_array = {};
-	HandleT sdf_index_buffer = {};
-	HandleT sdf_index_array = {};
-	bool sdf_is_lines = false;
-};
+using RendererCanvasOccluderPolygonT = std::tuple<RSE::CanvasOccluderPolygonCullMode, int, HandleT, HandleT, HandleT, HandleT, int, int, HandleT, HandleT, HandleT, HandleT, bool>;
 
 template <typename TexHandleT>
 struct RendererParticlesCollisionT
@@ -16572,20 +16455,7 @@ template <typename ShaderT>
 using PushConstantUbershaderT = Pair<typename ShaderT::ShaderSpecialization, typename ShaderT::UbershaderConstants>;
 
 template <typename PassModeT>
-struct SceneShadowPassT
-{
-	uint32_t element_from;
-	uint32_t element_count;
-	PassModeT pass_mode;
-	RID rp_uniform_set;
-	float lod_distance_multiplier;
-	float screen_mesh_lod_threshold;
-	RID framebuffer;
-	Rect2i rect;
-	bool clear_depth;
-	bool flip_cull;
-	uint32_t uniform_buffer_index = 0;
-};
+using SceneShadowPassT = std::tuple<uint32_t, uint32_t, PassModeT, RID, float, float, RID, Rect2i, bool, bool, uint32_t>;
 
 template <typename ShaderDataT>
 struct SurfacePipelineDataT
@@ -16611,755 +16481,746 @@ struct InstanceSort
 	bool operator<(const InstanceSort& p_sort) const { return depth < p_sort.depth; }
 };
 
-namespace TextureStorage
+namespace RendererTextureStorage
 {
 
-struct API
-{
-	Color (*get_default_clear_color)() = nullptr;
+	inline Color (*_fp_get_default_clear_color)() = nullptr;
 	/* CANVAS TEXTURE API */
-	RID (*canvas_texture_allocate)() = nullptr;
-	void (*canvas_texture_initialize)(RID p_rid) = nullptr;
-	void (*canvas_texture_free)(RID p_rid) = nullptr;
+	inline RID (*_fp_canvas_texture_allocate)() = nullptr;
+	inline void (*_fp_canvas_texture_initialize)(RID p_rid) = nullptr;
+	inline void (*_fp_canvas_texture_free)(RID p_rid) = nullptr;
 
-	void (*canvas_texture_set_channel)(
+	inline void (*_fp_canvas_texture_set_channel)(
 		RID p_canvas_texture, RSE::CanvasTextureChannel p_channel, RID p_texture) = nullptr;
-	void (*canvas_texture_set_shading_parameters)(
+	inline void (*_fp_canvas_texture_set_shading_parameters)(
 		RID p_canvas_texture, const Color& p_base_color, float p_shininess) = nullptr;
-	void (*canvas_texture_set_texture_filter)(
+	inline void (*_fp_canvas_texture_set_texture_filter)(
 		RID p_canvas_texture, RSE::CanvasItemTextureFilter p_filter) = nullptr;
-	void (*canvas_texture_set_texture_repeat)(
+	inline void (*_fp_canvas_texture_set_texture_repeat)(
 		RID p_canvas_texture, RSE::CanvasItemTextureRepeat p_repeat) = nullptr;
-	void (*set_default_clear_color)(const Color& p_color) = nullptr;
+	inline void (*_fp_set_default_clear_color)(const Color& p_color) = nullptr;
 
 	/* TEXTURE 2D / GENERAL API */
-	RID (*texture_allocate)() = nullptr;
-	void (*texture_free)(RID p_rid) = nullptr;
+	inline RID (*_fp_texture_allocate)() = nullptr;
+	inline void (*_fp_texture_free)(RID p_rid) = nullptr;
 
-	void (*texture_2d_initialize)(RID p_texture, const Ref<Image>& p_image) = nullptr;
-	void (*texture_2d_update)(RID p_texture, const Ref<Image>& p_image, int p_layer) = nullptr;
-	Ref<Image> (*texture_2d_get)(RID p_texture) = nullptr;
-	Ref<Image> (*texture_2d_layer_get)(RID p_texture, int p_layer) = nullptr;
+	inline void (*_fp_texture_2d_initialize)(RID p_texture, const Ref<Image>& p_image) = nullptr;
+	inline void (*_fp_texture_2d_update)(RID p_texture, const Ref<Image>& p_image, int p_layer) = nullptr;
+	inline Ref<Image> (*_fp_texture_2d_get)(RID p_texture) = nullptr;
+	inline Ref<Image> (*_fp_texture_2d_layer_get)(RID p_texture, int p_layer) = nullptr;
 
-	void (*texture_2d_placeholder_initialize)(RID p_texture) = nullptr;
+	inline void (*_fp_texture_2d_placeholder_initialize)(RID p_texture) = nullptr;
 
-	void (*texture_2d_layered_initialize)(RID p_texture, const Vector<Ref<Image>>& p_layers,
+	inline void (*_fp_texture_2d_layered_initialize)(RID p_texture, const Vector<Ref<Image>>& p_layers,
 		RSE::TextureLayeredType p_layered_type) = nullptr;
-	void (*texture_2d_layered_placeholder_initialize)(
+	inline void (*_fp_texture_2d_layered_placeholder_initialize)(
 		RID p_texture, RSE::TextureLayeredType p_layered_type) = nullptr;
 
-	void (*texture_3d_initialize)(RID p_texture, Image::Format p_format, int p_width, int p_height,
+	inline void (*_fp_texture_3d_initialize)(RID p_texture, Image::Format p_format, int p_width, int p_height,
 		int p_depth, bool p_mipmaps, const Vector<Ref<Image>>& p_data) = nullptr;
-	void (*texture_3d_update)(RID p_texture, const Vector<Ref<Image>>& p_data) = nullptr;
-	Vector<Ref<Image>> (*texture_3d_get)(RID p_texture) = nullptr;
-	void (*texture_3d_placeholder_initialize)(RID p_texture) = nullptr;
+	inline void (*_fp_texture_3d_update)(RID p_texture, const Vector<Ref<Image>>& p_data) = nullptr;
+	inline Vector<Ref<Image>> (*_fp_texture_3d_get)(RID p_texture) = nullptr;
+	inline void (*_fp_texture_3d_placeholder_initialize)(RID p_texture) = nullptr;
 
-	void (*texture_proxy_initialize)(RID p_texture, RID p_base) = nullptr;
-	void (*texture_proxy_update)(RID p_proxy, RID p_base) = nullptr;
+	inline void (*_fp_texture_proxy_initialize)(RID p_texture, RID p_base) = nullptr;
+	inline void (*_fp_texture_proxy_update)(RID p_proxy, RID p_base) = nullptr;
 
-	void (*texture_drawable_initialize)(RID p_texture, int p_width, int p_height,
+	inline void (*_fp_texture_drawable_initialize)(RID p_texture, int p_width, int p_height,
 		RSE::TextureDrawableFormat p_format, const Color& p_color, bool p_has_mipmaps) = nullptr;
-	void (*texture_drawable_generate_mipmaps)(RID p_texture) = nullptr;
-	RID (*texture_drawable_get_default_material)() = nullptr;
+	inline void (*_fp_texture_drawable_generate_mipmaps)(RID p_texture) = nullptr;
+	inline RID (*_fp_texture_drawable_get_default_material)() = nullptr;
 
-	void (*texture_external_initialize)(
+	inline void (*_fp_texture_external_initialize)(
 		RID p_texture, int p_width, int p_height, uint64_t p_external_buffer) = nullptr;
-	void (*texture_external_update)(
+	inline void (*_fp_texture_external_update)(
 		RID p_texture, int p_width, int p_height, uint64_t p_external_buffer) = nullptr;
 
-	uint64_t (*texture_get_native_handle)(RID p_texture, bool p_srgb) = nullptr;
+	inline uint64_t (*_fp_texture_get_native_handle)(RID p_texture, bool p_srgb) = nullptr;
 
-	void (*texture_set_format)(RID p_texture, Image::Format p_format) = nullptr;
-	Image::Format (*texture_get_format)(RID p_texture) = nullptr;
+	inline void (*_fp_texture_set_format)(RID p_texture, Image::Format p_format) = nullptr;
+	inline Image::Format (*_fp_texture_get_format)(RID p_texture) = nullptr;
 
-	void (*texture_set_path)(RID p_texture, const String& p_path) = nullptr;
-	String (*texture_get_path)(RID p_texture) = nullptr;
-	void (*texture_set_size_override)(RID p_texture, int p_width, int p_height) = nullptr;
+	inline void (*_fp_texture_set_path)(RID p_texture, const String& p_path) = nullptr;
+	inline String (*_fp_texture_get_path)(RID p_texture) = nullptr;
+	inline void (*_fp_texture_set_size_override)(RID p_texture, int p_width, int p_height) = nullptr;
 
-	void (*texture_replace)(RID p_texture, RID p_by_texture) = nullptr;
-	void (*texture_set_force_redraw_if_visible)(RID p_texture, bool p_enable) = nullptr;
-	Size2 (*texture_size_with_proxy)(RID p_proxy) = nullptr;
+	inline void (*_fp_texture_replace)(RID p_texture, RID p_by_texture) = nullptr;
+	inline void (*_fp_texture_set_force_redraw_if_visible)(RID p_texture, bool p_enable) = nullptr;
+	inline Size2 (*_fp_texture_size_with_proxy)(RID p_proxy) = nullptr;
 
 	/* DECAL API */
-	RID (*decal_allocate)() = nullptr;
-	void (*decal_initialize)(RID p_rid) = nullptr;
-	void (*decal_free)(RID p_rid) = nullptr;
+	inline RID (*_fp_decal_allocate)() = nullptr;
+	inline void (*_fp_decal_initialize)(RID p_rid) = nullptr;
+	inline void (*_fp_decal_free)(RID p_rid) = nullptr;
 
-	void (*decal_set_size)(RID p_decal, const Vector3& p_size) = nullptr;
-	void (*decal_set_texture)(RID p_decal, RSE::DecalTexture p_type, RID p_texture) = nullptr;
-	void (*decal_set_emission_energy)(RID p_decal, float p_energy) = nullptr;
-	void (*decal_set_albedo_mix)(RID p_decal, float p_mix) = nullptr;
-	void (*decal_set_modulate)(RID p_decal, const Color& p_modulate) = nullptr;
-	void (*decal_set_cull_mask)(RID p_decal, uint32_t p_layers) = nullptr;
-	void (*decal_set_distance_fade)(
+	inline void (*_fp_decal_set_size)(RID p_decal, const Vector3& p_size) = nullptr;
+	inline void (*_fp_decal_set_texture)(RID p_decal, RSE::DecalTexture p_type, RID p_texture) = nullptr;
+	inline void (*_fp_decal_set_emission_energy)(RID p_decal, float p_energy) = nullptr;
+	inline void (*_fp_decal_set_albedo_mix)(RID p_decal, float p_mix) = nullptr;
+	inline void (*_fp_decal_set_modulate)(RID p_decal, const Color& p_modulate) = nullptr;
+	inline void (*_fp_decal_set_cull_mask)(RID p_decal, uint32_t p_layers) = nullptr;
+	inline void (*_fp_decal_set_distance_fade)(
 		RID p_decal, bool p_enabled, float p_begin, float p_length) = nullptr;
-	void (*decal_set_fade)(RID p_decal, float p_above, float p_below) = nullptr;
-	void (*decal_set_normal_fade)(RID p_decal, float p_fade) = nullptr;
+	inline void (*_fp_decal_set_fade)(RID p_decal, float p_above, float p_below) = nullptr;
+	inline void (*_fp_decal_set_normal_fade)(RID p_decal, float p_fade) = nullptr;
 
-	AABB (*decal_get_aabb)(RID p_decal) = nullptr;
-	uint32_t (*decal_get_cull_mask)(RID p_decal) = nullptr;
+	inline AABB (*_fp_decal_get_aabb)(RID p_decal) = nullptr;
+	inline uint32_t (*_fp_decal_get_cull_mask)(RID p_decal) = nullptr;
 
-	RID (*decal_instance_create)(RID p_decal) = nullptr;
-	void (*decal_instance_free)(RID p_decal_instance) = nullptr;
-	void (*decal_instance_set_transform)(
+	inline RID (*_fp_decal_instance_create)(RID p_decal) = nullptr;
+	inline void (*_fp_decal_instance_free)(RID p_decal_instance) = nullptr;
+	inline void (*_fp_decal_instance_set_transform)(
 		RID p_decal_instance, const Transform3D& p_transform) = nullptr;
-	void (*decal_instance_set_sorting_offset)(
+	inline void (*_fp_decal_instance_set_sorting_offset)(
 		RID p_decal_instance, float p_sorting_offset) = nullptr;
 
 	/* RENDER TARGET API */
-	RID (*render_target_create)() = nullptr;
-	void (*render_target_free)(RID p_render_target) = nullptr;
+	inline RID (*_fp_render_target_create)() = nullptr;
+	inline void (*_fp_render_target_free)(RID p_render_target) = nullptr;
 
-	void (*render_target_set_position)(RID p_render_target, int p_x, int p_y) = nullptr;
-	Point2i (*render_target_get_position)(RID p_render_target) = nullptr;
+	inline void (*_fp_render_target_set_position)(RID p_render_target, int p_x, int p_y) = nullptr;
+	inline Point2i (*_fp_render_target_get_position)(RID p_render_target) = nullptr;
 
-	void (*render_target_set_size)(
+	inline void (*_fp_render_target_set_size)(
 		RID p_render_target, int p_width, int p_height, uint32_t p_view_count) = nullptr;
-	Size2i (*render_target_get_size)(RID p_render_target) = nullptr;
+	inline Size2i (*_fp_render_target_get_size)(RID p_render_target) = nullptr;
 
-	void (*render_target_set_transparent)(RID p_render_target, bool p_is_transparent) = nullptr;
-	void (*render_target_set_direct_to_screen)(
+	inline void (*_fp_render_target_set_transparent)(RID p_render_target, bool p_is_transparent) = nullptr;
+	inline void (*_fp_render_target_set_direct_to_screen)(
 		RID p_render_target, bool p_direct_to_screen) = nullptr;
 
-	RID (*render_target_get_texture)(RID p_render_target) = nullptr;
+	inline RID (*_fp_render_target_get_texture)(RID p_render_target) = nullptr;
 
-	void (*render_target_set_msaa)(RID p_render_target, RSE::ViewportMSAA p_msaa) = nullptr;
-	RSE::ViewportMSAA (*render_target_get_msaa)(RID p_render_target) = nullptr;
-	bool (*render_target_get_msaa_needs_resolve)(RID p_render_target) = nullptr;
-	void (*render_target_do_msaa_resolve)(RID p_render_target) = nullptr;
+	inline void (*_fp_render_target_set_msaa)(RID p_render_target, RSE::ViewportMSAA p_msaa) = nullptr;
+	inline RSE::ViewportMSAA (*_fp_render_target_get_msaa)(RID p_render_target) = nullptr;
+	inline bool (*_fp_render_target_get_msaa_needs_resolve)(RID p_render_target) = nullptr;
+	inline void (*_fp_render_target_do_msaa_resolve)(RID p_render_target) = nullptr;
 
-	void (*render_target_set_use_hdr)(RID p_render_target, bool p_use_hdr) = nullptr;
-	bool (*render_target_is_using_hdr)(RID p_render_target) = nullptr;
+	inline void (*_fp_render_target_set_use_hdr)(RID p_render_target, bool p_use_hdr) = nullptr;
+	inline bool (*_fp_render_target_is_using_hdr)(RID p_render_target) = nullptr;
 
-	void (*render_target_set_use_debanding)(RID p_render_target, bool p_use_debanding) = nullptr;
+	inline void (*_fp_render_target_set_use_debanding)(RID p_render_target, bool p_use_debanding) = nullptr;
 
-	void (*render_target_set_vrs_mode)(RID p_render_target, RSE::ViewportVRSMode p_mode) = nullptr;
-	void (*render_target_set_vrs_update_mode)(
+	inline void (*_fp_render_target_set_vrs_mode)(RID p_render_target, RSE::ViewportVRSMode p_mode) = nullptr;
+	inline void (*_fp_render_target_set_vrs_update_mode)(
 		RID p_render_target, RSE::ViewportVRSUpdateMode p_mode) = nullptr;
-	void (*render_target_set_vrs_texture)(RID p_render_target, RID p_texture) = nullptr;
+	inline void (*_fp_render_target_set_vrs_texture)(RID p_render_target, RID p_texture) = nullptr;
 
-	void (*render_target_request_clear)(RID p_render_target, const Color& p_clear_color) = nullptr;
-	bool (*render_target_is_clear_requested)(RID p_render_target) = nullptr;
-	Color (*render_target_get_clear_request_color)(RID p_render_target) = nullptr;
-	void (*render_target_do_clear_request)(RID p_render_target) = nullptr;
+	inline void (*_fp_render_target_request_clear)(RID p_render_target, const Color& p_clear_color) = nullptr;
+	inline bool (*_fp_render_target_is_clear_requested)(RID p_render_target) = nullptr;
+	inline Color (*_fp_render_target_get_clear_request_color)(RID p_render_target) = nullptr;
+	inline void (*_fp_render_target_do_clear_request)(RID p_render_target) = nullptr;
 
-	void (*render_target_set_sdf_size_and_scale)(RID p_render_target,
+	inline void (*_fp_render_target_set_sdf_size_and_scale)(RID p_render_target,
 		RSE::ViewportSDFOversize p_size, RSE::ViewportSDFScale p_scale) = nullptr;
-	Rect2i (*render_target_get_sdf_rect)(RID p_render_target) = nullptr;
-	void (*render_target_mark_sdf_enabled)(RID p_render_target, bool p_enabled) = nullptr;
+	inline Rect2i (*_fp_render_target_get_sdf_rect)(RID p_render_target) = nullptr;
+	inline void (*_fp_render_target_mark_sdf_enabled)(RID p_render_target, bool p_enabled) = nullptr;
 
-	void (*render_target_set_override)(RID, RID, RID, RID, RID) = nullptr;
+	inline void (*_fp_render_target_set_override)(RID, RID, RID, RID, RID) = nullptr;
 
-	RID (*render_target_get_override_color)(RID p_render_target) = nullptr;
-	RID (*render_target_get_override_depth)(RID p_render_target) = nullptr;
-	RID (*render_target_get_override_velocity)(RID p_render_target) = nullptr;
-	RID (*render_target_get_override_velocity_depth)(RID p_render_target) = nullptr;
+	inline RID (*_fp_render_target_get_override_color)(RID p_render_target) = nullptr;
+	inline RID (*_fp_render_target_get_override_depth)(RID p_render_target) = nullptr;
+	inline RID (*_fp_render_target_get_override_velocity)(RID p_render_target) = nullptr;
+	inline RID (*_fp_render_target_get_override_velocity_depth)(RID p_render_target) = nullptr;
 
-	void (*render_target_set_render_region)(
+	inline void (*_fp_render_target_set_render_region)(
 		RID p_render_target, const Rect2i& p_render_region) = nullptr;
-	Rect2i (*render_target_get_render_region)(RID p_render_target) = nullptr;
+	inline Rect2i (*_fp_render_target_get_render_region)(RID p_render_target) = nullptr;
 
-	void (*render_target_set_velocity_target_size)(
+	inline void (*_fp_render_target_set_velocity_target_size)(
 		RID p_render_target, const Size2i& p_target_size) = nullptr;
-	Size2i (*render_target_get_velocity_target_size)(RID p_render_target) = nullptr;
+	inline Size2i (*_fp_render_target_get_velocity_target_size)(RID p_render_target) = nullptr;
 
-	bool (*render_target_was_used)(RID p_render_target) = nullptr;
-	void (*render_target_set_as_unused)(RID p_render_target) = nullptr;
-};
-
-}; // namespace TextureStorage
-
-namespace RendererTextureStorage
-{
-	inline TextureStorage::API api;
+	inline bool (*_fp_render_target_was_used)(RID p_render_target) = nullptr;
+	inline void (*_fp_render_target_set_as_unused)(RID p_render_target) = nullptr;
 
 	template <typename StorageImpl> inline void bind()
 	{
-		api.set_default_clear_color = &StorageImpl::set_default_clear_color;
-		api.get_default_clear_color = &StorageImpl::get_default_clear_color;
+		_fp_set_default_clear_color = &StorageImpl::set_default_clear_color;
+		_fp_get_default_clear_color = &StorageImpl::get_default_clear_color;
 		/* CANVAS TEXTURE API */
-		api.canvas_texture_allocate = &StorageImpl::canvas_texture_allocate;
-		api.canvas_texture_initialize = &StorageImpl::canvas_texture_initialize;
-		api.canvas_texture_free = &StorageImpl::canvas_texture_free;
-		api.canvas_texture_set_channel = &StorageImpl::canvas_texture_set_channel;
-		api.canvas_texture_set_shading_parameters =
+		_fp_canvas_texture_allocate = &StorageImpl::canvas_texture_allocate;
+		_fp_canvas_texture_initialize = &StorageImpl::canvas_texture_initialize;
+		_fp_canvas_texture_free = &StorageImpl::canvas_texture_free;
+		_fp_canvas_texture_set_channel = &StorageImpl::canvas_texture_set_channel;
+		_fp_canvas_texture_set_shading_parameters =
 			&StorageImpl::canvas_texture_set_shading_parameters;
-		api.canvas_texture_set_texture_filter = &StorageImpl::canvas_texture_set_texture_filter;
-		api.canvas_texture_set_texture_repeat = &StorageImpl::canvas_texture_set_texture_repeat;
+		_fp_canvas_texture_set_texture_filter = &StorageImpl::canvas_texture_set_texture_filter;
+		_fp_canvas_texture_set_texture_repeat = &StorageImpl::canvas_texture_set_texture_repeat;
 
 		/* TEXTURE 2D / GENERAL API */
-		api.texture_allocate = &StorageImpl::texture_allocate;
-		api.texture_free = &StorageImpl::texture_free;
-		api.texture_2d_initialize = &StorageImpl::texture_2d_initialize;
-		api.texture_2d_update = &StorageImpl::texture_2d_update;
-		api.texture_2d_get = &StorageImpl::texture_2d_get;
-		api.texture_2d_layer_get = &StorageImpl::texture_2d_layer_get;
-		api.texture_2d_placeholder_initialize = &StorageImpl::texture_2d_placeholder_initialize;
-		api.texture_2d_layered_initialize = &StorageImpl::texture_2d_layered_initialize;
-		api.texture_2d_layered_placeholder_initialize =
+		_fp_texture_allocate = &StorageImpl::texture_allocate;
+		_fp_texture_free = &StorageImpl::texture_free;
+		_fp_texture_2d_initialize = &StorageImpl::texture_2d_initialize;
+		_fp_texture_2d_update = &StorageImpl::texture_2d_update;
+		_fp_texture_2d_get = &StorageImpl::texture_2d_get;
+		_fp_texture_2d_layer_get = &StorageImpl::texture_2d_layer_get;
+		_fp_texture_2d_placeholder_initialize = &StorageImpl::texture_2d_placeholder_initialize;
+		_fp_texture_2d_layered_initialize = &StorageImpl::texture_2d_layered_initialize;
+		_fp_texture_2d_layered_placeholder_initialize =
 			&StorageImpl::texture_2d_layered_placeholder_initialize;
-		api.texture_3d_initialize = &StorageImpl::texture_3d_initialize;
-		api.texture_3d_update = &StorageImpl::texture_3d_update;
-		api.texture_3d_get = &StorageImpl::texture_3d_get;
-		api.texture_3d_placeholder_initialize = &StorageImpl::texture_3d_placeholder_initialize;
-		api.texture_proxy_initialize = &StorageImpl::texture_proxy_initialize;
-		api.texture_proxy_update = &StorageImpl::texture_proxy_update;
-		api.texture_drawable_initialize = &StorageImpl::texture_drawable_initialize;
-		api.texture_drawable_generate_mipmaps = &StorageImpl::texture_drawable_generate_mipmaps;
-		api.texture_drawable_get_default_material =
+		_fp_texture_3d_initialize = &StorageImpl::texture_3d_initialize;
+		_fp_texture_3d_update = &StorageImpl::texture_3d_update;
+		_fp_texture_3d_get = &StorageImpl::texture_3d_get;
+		_fp_texture_3d_placeholder_initialize = &StorageImpl::texture_3d_placeholder_initialize;
+		_fp_texture_proxy_initialize = &StorageImpl::texture_proxy_initialize;
+		_fp_texture_proxy_update = &StorageImpl::texture_proxy_update;
+		_fp_texture_drawable_initialize = &StorageImpl::texture_drawable_initialize;
+		_fp_texture_drawable_generate_mipmaps = &StorageImpl::texture_drawable_generate_mipmaps;
+		_fp_texture_drawable_get_default_material =
 			&StorageImpl::texture_drawable_get_default_material;
-		api.texture_external_initialize = &StorageImpl::texture_external_initialize;
-		api.texture_external_update = &StorageImpl::texture_external_update;
-		api.texture_get_native_handle = &StorageImpl::texture_get_native_handle;
-		api.texture_set_format = &StorageImpl::texture_set_format;
-		api.texture_get_format = &StorageImpl::texture_get_format;
-		api.texture_set_path = &StorageImpl::texture_set_path;
-		api.texture_get_path = &StorageImpl::texture_get_path;
-		api.texture_set_size_override = &StorageImpl::texture_set_size_override;
-		api.texture_replace = &StorageImpl::texture_replace;
-		api.texture_set_force_redraw_if_visible = &StorageImpl::texture_set_force_redraw_if_visible;
-		api.texture_size_with_proxy = &StorageImpl::texture_size_with_proxy;
+		_fp_texture_external_initialize = &StorageImpl::texture_external_initialize;
+		_fp_texture_external_update = &StorageImpl::texture_external_update;
+		_fp_texture_get_native_handle = &StorageImpl::texture_get_native_handle;
+		_fp_texture_set_format = &StorageImpl::texture_set_format;
+		_fp_texture_get_format = &StorageImpl::texture_get_format;
+		_fp_texture_set_path = &StorageImpl::texture_set_path;
+		_fp_texture_get_path = &StorageImpl::texture_get_path;
+		_fp_texture_set_size_override = &StorageImpl::texture_set_size_override;
+		_fp_texture_replace = &StorageImpl::texture_replace;
+		_fp_texture_set_force_redraw_if_visible = &StorageImpl::texture_set_force_redraw_if_visible;
+		_fp_texture_size_with_proxy = &StorageImpl::texture_size_with_proxy;
 
 		/* DECAL API */
-		api.decal_allocate = &StorageImpl::decal_allocate;
-		api.decal_initialize = &StorageImpl::decal_initialize;
-		api.decal_free = &StorageImpl::decal_free;
-		api.decal_set_size = &StorageImpl::decal_set_size;
-		api.decal_set_texture = &StorageImpl::decal_set_texture;
-		api.decal_set_emission_energy = &StorageImpl::decal_set_emission_energy;
-		api.decal_set_albedo_mix = &StorageImpl::decal_set_albedo_mix;
-		api.decal_set_modulate = &StorageImpl::decal_set_modulate;
-		api.decal_set_cull_mask = &StorageImpl::decal_set_cull_mask;
-		api.decal_set_distance_fade = &StorageImpl::decal_set_distance_fade;
-		api.decal_set_fade = &StorageImpl::decal_set_fade;
-		api.decal_set_normal_fade = &StorageImpl::decal_set_normal_fade;
-		api.decal_get_aabb = &StorageImpl::decal_get_aabb;
-		api.decal_get_cull_mask = &StorageImpl::decal_get_cull_mask;
-		api.decal_instance_create = &StorageImpl::decal_instance_create;
-		api.decal_instance_free = &StorageImpl::decal_instance_free;
-		api.decal_instance_set_transform = &StorageImpl::decal_instance_set_transform;
-		api.decal_instance_set_sorting_offset = &StorageImpl::decal_instance_set_sorting_offset;
+		_fp_decal_allocate = &StorageImpl::decal_allocate;
+		_fp_decal_initialize = &StorageImpl::decal_initialize;
+		_fp_decal_free = &StorageImpl::decal_free;
+		_fp_decal_set_size = &StorageImpl::decal_set_size;
+		_fp_decal_set_texture = &StorageImpl::decal_set_texture;
+		_fp_decal_set_emission_energy = &StorageImpl::decal_set_emission_energy;
+		_fp_decal_set_albedo_mix = &StorageImpl::decal_set_albedo_mix;
+		_fp_decal_set_modulate = &StorageImpl::decal_set_modulate;
+		_fp_decal_set_cull_mask = &StorageImpl::decal_set_cull_mask;
+		_fp_decal_set_distance_fade = &StorageImpl::decal_set_distance_fade;
+		_fp_decal_set_fade = &StorageImpl::decal_set_fade;
+		_fp_decal_set_normal_fade = &StorageImpl::decal_set_normal_fade;
+		_fp_decal_get_aabb = &StorageImpl::decal_get_aabb;
+		_fp_decal_get_cull_mask = &StorageImpl::decal_get_cull_mask;
+		_fp_decal_instance_create = &StorageImpl::decal_instance_create;
+		_fp_decal_instance_free = &StorageImpl::decal_instance_free;
+		_fp_decal_instance_set_transform = &StorageImpl::decal_instance_set_transform;
+		_fp_decal_instance_set_sorting_offset = &StorageImpl::decal_instance_set_sorting_offset;
 
 		/* RENDER TARGET API */
-		api.render_target_create = &StorageImpl::render_target_create;
-		api.render_target_free = &StorageImpl::render_target_free;
-		api.render_target_set_position = &StorageImpl::render_target_set_position;
-		api.render_target_get_position = &StorageImpl::render_target_get_position;
-		api.render_target_set_size = &StorageImpl::render_target_set_size;
-		api.render_target_get_size = &StorageImpl::render_target_get_size;
-		api.render_target_set_transparent = &StorageImpl::render_target_set_transparent;
-		api.render_target_set_direct_to_screen = &StorageImpl::render_target_set_direct_to_screen;
-		api.render_target_get_texture = &StorageImpl::render_target_get_texture;
-		api.render_target_set_msaa = &StorageImpl::render_target_set_msaa;
-		api.render_target_get_msaa = &StorageImpl::render_target_get_msaa;
-		api.render_target_get_msaa_needs_resolve =
+		_fp_render_target_create = &StorageImpl::render_target_create;
+		_fp_render_target_free = &StorageImpl::render_target_free;
+		_fp_render_target_set_position = &StorageImpl::render_target_set_position;
+		_fp_render_target_get_position = &StorageImpl::render_target_get_position;
+		_fp_render_target_set_size = &StorageImpl::render_target_set_size;
+		_fp_render_target_get_size = &StorageImpl::render_target_get_size;
+		_fp_render_target_set_transparent = &StorageImpl::render_target_set_transparent;
+		_fp_render_target_set_direct_to_screen = &StorageImpl::render_target_set_direct_to_screen;
+		_fp_render_target_get_texture = &StorageImpl::render_target_get_texture;
+		_fp_render_target_set_msaa = &StorageImpl::render_target_set_msaa;
+		_fp_render_target_get_msaa = &StorageImpl::render_target_get_msaa;
+		_fp_render_target_get_msaa_needs_resolve =
 			&StorageImpl::render_target_get_msaa_needs_resolve;
-		api.render_target_do_msaa_resolve = &StorageImpl::render_target_do_msaa_resolve;
-		api.render_target_set_use_hdr = &StorageImpl::render_target_set_use_hdr;
-		api.render_target_is_using_hdr = &StorageImpl::render_target_is_using_hdr;
-		api.render_target_set_use_debanding = &StorageImpl::render_target_set_use_debanding;
-		api.render_target_set_vrs_mode = &StorageImpl::render_target_set_vrs_mode;
-		api.render_target_set_vrs_update_mode = &StorageImpl::render_target_set_vrs_update_mode;
-		api.render_target_set_vrs_texture = &StorageImpl::render_target_set_vrs_texture;
-		api.render_target_request_clear = &StorageImpl::render_target_request_clear;
-		api.render_target_is_clear_requested = &StorageImpl::render_target_is_clear_requested;
-		api.render_target_get_clear_request_color =
+		_fp_render_target_do_msaa_resolve = &StorageImpl::render_target_do_msaa_resolve;
+		_fp_render_target_set_use_hdr = &StorageImpl::render_target_set_use_hdr;
+		_fp_render_target_is_using_hdr = &StorageImpl::render_target_is_using_hdr;
+		_fp_render_target_set_use_debanding = &StorageImpl::render_target_set_use_debanding;
+		_fp_render_target_set_vrs_mode = &StorageImpl::render_target_set_vrs_mode;
+		_fp_render_target_set_vrs_update_mode = &StorageImpl::render_target_set_vrs_update_mode;
+		_fp_render_target_set_vrs_texture = &StorageImpl::render_target_set_vrs_texture;
+		_fp_render_target_request_clear = &StorageImpl::render_target_request_clear;
+		_fp_render_target_is_clear_requested = &StorageImpl::render_target_is_clear_requested;
+		_fp_render_target_get_clear_request_color =
 			&StorageImpl::render_target_get_clear_request_color;
-		api.render_target_do_clear_request = &StorageImpl::render_target_do_clear_request;
-		api.render_target_set_sdf_size_and_scale =
+		_fp_render_target_do_clear_request = &StorageImpl::render_target_do_clear_request;
+		_fp_render_target_set_sdf_size_and_scale =
 			&StorageImpl::render_target_set_sdf_size_and_scale;
-		api.render_target_get_sdf_rect = &StorageImpl::render_target_get_sdf_rect;
-		api.render_target_mark_sdf_enabled = &StorageImpl::render_target_mark_sdf_enabled;
-		api.render_target_set_override = &StorageImpl::render_target_set_override;
-		api.render_target_get_override_color = &StorageImpl::render_target_get_override_color;
-		api.render_target_get_override_depth = &StorageImpl::render_target_get_override_depth;
-		api.render_target_get_override_velocity = &StorageImpl::render_target_get_override_velocity;
-		api.render_target_get_override_velocity_depth =
+		_fp_render_target_get_sdf_rect = &StorageImpl::render_target_get_sdf_rect;
+		_fp_render_target_mark_sdf_enabled = &StorageImpl::render_target_mark_sdf_enabled;
+		_fp_render_target_set_override = &StorageImpl::render_target_set_override;
+		_fp_render_target_get_override_color = &StorageImpl::render_target_get_override_color;
+		_fp_render_target_get_override_depth = &StorageImpl::render_target_get_override_depth;
+		_fp_render_target_get_override_velocity = &StorageImpl::render_target_get_override_velocity;
+		_fp_render_target_get_override_velocity_depth =
 			&StorageImpl::render_target_get_override_velocity_depth;
-		api.render_target_set_render_region = &StorageImpl::render_target_set_render_region;
-		api.render_target_get_render_region = &StorageImpl::render_target_get_render_region;
-		api.render_target_set_velocity_target_size =
+		_fp_render_target_set_render_region = &StorageImpl::render_target_set_render_region;
+		_fp_render_target_get_render_region = &StorageImpl::render_target_get_render_region;
+		_fp_render_target_set_velocity_target_size =
 			&StorageImpl::render_target_set_velocity_target_size;
-		api.render_target_get_velocity_target_size =
+		_fp_render_target_get_velocity_target_size =
 			&StorageImpl::render_target_get_velocity_target_size;
-		api.render_target_was_used = &StorageImpl::render_target_was_used;
-		api.render_target_set_as_unused = &StorageImpl::render_target_set_as_unused;
+		_fp_render_target_was_used = &StorageImpl::render_target_was_used;
+		_fp_render_target_set_as_unused = &StorageImpl::render_target_set_as_unused;
 	}
 
 	/* CANVAS TEXTURE API */
-	_FORCE_INLINE_ RID canvas_texture_allocate() { return api.canvas_texture_allocate(); }
+	_FORCE_INLINE_ RID canvas_texture_allocate() { return _fp_canvas_texture_allocate(); }
 
 	_FORCE_INLINE_ void canvas_texture_initialize(RID p_rid)
 	{
-		api.canvas_texture_initialize(p_rid);
+		_fp_canvas_texture_initialize(p_rid);
 	}
 
-	_FORCE_INLINE_ void canvas_texture_free(RID p_rid) { api.canvas_texture_free(p_rid); }
+	_FORCE_INLINE_ void canvas_texture_free(RID p_rid) { _fp_canvas_texture_free(p_rid); }
 
 	_FORCE_INLINE_ void canvas_texture_set_channel(
 		RID p_canvas_texture, RSE::CanvasTextureChannel p_channel, RID p_texture)
 	{
-		api.canvas_texture_set_channel(p_canvas_texture, p_channel, p_texture);
+		_fp_canvas_texture_set_channel(p_canvas_texture, p_channel, p_texture);
 	}
 
 	_FORCE_INLINE_ void canvas_texture_set_shading_parameters(
 		RID p_canvas_texture, const Color& p_base_color, float p_shininess)
 	{
-		api.canvas_texture_set_shading_parameters(p_canvas_texture, p_base_color, p_shininess);
+		_fp_canvas_texture_set_shading_parameters(p_canvas_texture, p_base_color, p_shininess);
 	}
 
 	_FORCE_INLINE_ void canvas_texture_set_texture_filter(
 		RID p_canvas_texture, RSE::CanvasItemTextureFilter p_filter)
 	{
-		api.canvas_texture_set_texture_filter(p_canvas_texture, p_filter);
+		_fp_canvas_texture_set_texture_filter(p_canvas_texture, p_filter);
 	}
 
 	_FORCE_INLINE_ void canvas_texture_set_texture_repeat(
 		RID p_canvas_texture, RSE::CanvasItemTextureRepeat p_repeat)
 	{
-		api.canvas_texture_set_texture_repeat(p_canvas_texture, p_repeat);
+		_fp_canvas_texture_set_texture_repeat(p_canvas_texture, p_repeat);
 	}
 
 	/* TEXTURE 2D / GENERAL API */
-	_FORCE_INLINE_ RID texture_allocate() { return api.texture_allocate(); }
+	_FORCE_INLINE_ RID texture_allocate() { return _fp_texture_allocate(); }
 
-	_FORCE_INLINE_ void texture_free(RID p_rid) { api.texture_free(p_rid); }
+	_FORCE_INLINE_ void texture_free(RID p_rid) { _fp_texture_free(p_rid); }
 
 	_FORCE_INLINE_ void texture_2d_initialize(RID p_texture, const Ref<Image>& p_image)
 	{
-		api.texture_2d_initialize(p_texture, p_image);
+		_fp_texture_2d_initialize(p_texture, p_image);
 	}
 
 	_FORCE_INLINE_ void texture_2d_update(
 		RID p_texture, const Ref<Image>& p_image, int p_layer)
 	{
-		api.texture_2d_update(p_texture, p_image, p_layer);
+		_fp_texture_2d_update(p_texture, p_image, p_layer);
 	}
 
 	_FORCE_INLINE_ Ref<Image> texture_2d_get(RID p_texture)
 	{
-		return api.texture_2d_get(p_texture);
+		return _fp_texture_2d_get(p_texture);
 	}
 
 	_FORCE_INLINE_ Ref<Image> texture_2d_layer_get(RID p_texture, int p_layer)
 	{
-		return api.texture_2d_layer_get(p_texture, p_layer);
+		return _fp_texture_2d_layer_get(p_texture, p_layer);
 	}
 
 	_FORCE_INLINE_ void texture_2d_placeholder_initialize(RID p_texture)
 	{
-		api.texture_2d_placeholder_initialize(p_texture);
+		_fp_texture_2d_placeholder_initialize(p_texture);
 	}
 
 	_FORCE_INLINE_ void texture_2d_layered_initialize(
 		RID p_texture, const Vector<Ref<Image>>& p_layers, RSE::TextureLayeredType p_layered_type)
 	{
-		api.texture_2d_layered_initialize(p_texture, p_layers, p_layered_type);
+		_fp_texture_2d_layered_initialize(p_texture, p_layers, p_layered_type);
 	}
 
 	_FORCE_INLINE_ void texture_2d_layered_placeholder_initialize(
 		RID p_texture, RSE::TextureLayeredType p_layered_type)
 	{
-		api.texture_2d_layered_placeholder_initialize(p_texture, p_layered_type);
+		_fp_texture_2d_layered_placeholder_initialize(p_texture, p_layered_type);
 	}
 
 	_FORCE_INLINE_ void texture_3d_initialize(RID p_texture, Image::Format p_format,
 		int p_width, int p_height, int p_depth, bool p_mipmaps, const Vector<Ref<Image>>& p_data)
 	{
-		api.texture_3d_initialize(
+		_fp_texture_3d_initialize(
 			p_texture, p_format, p_width, p_height, p_depth, p_mipmaps, p_data);
 	}
 
 	_FORCE_INLINE_ void texture_3d_update(RID p_texture, const Vector<Ref<Image>>& p_data)
 	{
-		api.texture_3d_update(p_texture, p_data);
+		_fp_texture_3d_update(p_texture, p_data);
 	}
 
 	_FORCE_INLINE_ Vector<Ref<Image>> texture_3d_get(RID p_texture)
 	{
-		return api.texture_3d_get(p_texture);
+		return _fp_texture_3d_get(p_texture);
 	}
 
 	_FORCE_INLINE_ void texture_3d_placeholder_initialize(RID p_texture)
 	{
-		api.texture_3d_placeholder_initialize(p_texture);
+		_fp_texture_3d_placeholder_initialize(p_texture);
 	}
 
 	_FORCE_INLINE_ void texture_proxy_initialize(RID p_texture, RID p_base)
 	{
-		api.texture_proxy_initialize(p_texture, p_base);
+		_fp_texture_proxy_initialize(p_texture, p_base);
 	}
 
 	_FORCE_INLINE_ void texture_proxy_update(RID p_proxy, RID p_base)
 	{
-		api.texture_proxy_update(p_proxy, p_base);
+		_fp_texture_proxy_update(p_proxy, p_base);
 	}
 
 	_FORCE_INLINE_ void texture_drawable_initialize(RID p_texture, int p_width, int p_height,
 		RSE::TextureDrawableFormat p_format, const Color& p_color, bool p_has_mipmaps)
 	{
-		api.texture_drawable_initialize(
+		_fp_texture_drawable_initialize(
 			p_texture, p_width, p_height, p_format, p_color, p_has_mipmaps);
 	}
 
 	_FORCE_INLINE_ void texture_drawable_generate_mipmaps(RID p_texture)
 	{
-		api.texture_drawable_generate_mipmaps(p_texture);
+		_fp_texture_drawable_generate_mipmaps(p_texture);
 	}
 
 	_FORCE_INLINE_ RID texture_drawable_get_default_material()
 	{
-		return api.texture_drawable_get_default_material();
+		return _fp_texture_drawable_get_default_material();
 	}
 
 	_FORCE_INLINE_ void texture_external_initialize(
 		RID p_texture, int p_width, int p_height, uint64_t p_external_buffer)
 	{
-		api.texture_external_initialize(p_texture, p_width, p_height, p_external_buffer);
+		_fp_texture_external_initialize(p_texture, p_width, p_height, p_external_buffer);
 	}
 
 	_FORCE_INLINE_ void texture_external_update(
 		RID p_texture, int p_width, int p_height, uint64_t p_external_buffer)
 	{
-		api.texture_external_update(p_texture, p_width, p_height, p_external_buffer);
+		_fp_texture_external_update(p_texture, p_width, p_height, p_external_buffer);
 	}
 
 	_FORCE_INLINE_ uint64_t texture_get_native_handle(RID p_texture, bool p_srgb)
 	{
-		return api.texture_get_native_handle(p_texture, p_srgb);
+		return _fp_texture_get_native_handle(p_texture, p_srgb);
 	}
 
 	_FORCE_INLINE_ void texture_set_format(RID p_texture, Image::Format p_format)
 	{
-		api.texture_set_format(p_texture, p_format);
+		_fp_texture_set_format(p_texture, p_format);
 	}
 
 	_FORCE_INLINE_ Image::Format texture_get_format(RID p_texture)
 	{
-		return api.texture_get_format(p_texture);
+		return _fp_texture_get_format(p_texture);
 	}
 
 	_FORCE_INLINE_ void texture_set_path(RID p_texture, const String& p_path)
 	{
-		api.texture_set_path(p_texture, p_path);
+		_fp_texture_set_path(p_texture, p_path);
 	}
 
 	_FORCE_INLINE_ String texture_get_path(RID p_texture)
 	{
-		return api.texture_get_path(p_texture);
+		return _fp_texture_get_path(p_texture);
 	}
 
 	_FORCE_INLINE_ void texture_set_size_override(RID p_texture, int p_width, int p_height)
 	{
-		api.texture_set_size_override(p_texture, p_width, p_height);
+		_fp_texture_set_size_override(p_texture, p_width, p_height);
 	}
 
 	_FORCE_INLINE_ void texture_replace(RID p_texture, RID p_by_texture)
 	{
-		api.texture_replace(p_texture, p_by_texture);
+		_fp_texture_replace(p_texture, p_by_texture);
 	}
 
 	_FORCE_INLINE_ void texture_set_force_redraw_if_visible(RID p_texture, bool p_enable)
 	{
-		api.texture_set_force_redraw_if_visible(p_texture, p_enable);
+		_fp_texture_set_force_redraw_if_visible(p_texture, p_enable);
 	}
 
 	_FORCE_INLINE_ Size2 texture_size_with_proxy(RID p_proxy)
 	{
-		return api.texture_size_with_proxy(p_proxy);
+		return _fp_texture_size_with_proxy(p_proxy);
 	}
 
 	/* DECAL API */
-	_FORCE_INLINE_ RID decal_allocate() { return api.decal_allocate(); }
+	_FORCE_INLINE_ RID decal_allocate() { return _fp_decal_allocate(); }
 
-	_FORCE_INLINE_ void decal_initialize(RID p_rid) { api.decal_initialize(p_rid); }
+	_FORCE_INLINE_ void decal_initialize(RID p_rid) { _fp_decal_initialize(p_rid); }
 
-	_FORCE_INLINE_ void decal_free(RID p_rid) { api.decal_free(p_rid); }
+	_FORCE_INLINE_ void decal_free(RID p_rid) { _fp_decal_free(p_rid); }
 
 	_FORCE_INLINE_ void decal_set_size(RID p_decal, const Vector3& p_size)
 	{
-		api.decal_set_size(p_decal, p_size);
+		_fp_decal_set_size(p_decal, p_size);
 	}
 
 	_FORCE_INLINE_ void decal_set_texture(
 		RID p_decal, RSE::DecalTexture p_type, RID p_texture)
 	{
-		api.decal_set_texture(p_decal, p_type, p_texture);
+		_fp_decal_set_texture(p_decal, p_type, p_texture);
 	}
 
 	_FORCE_INLINE_ void decal_set_emission_energy(RID p_decal, float p_energy)
 	{
-		api.decal_set_emission_energy(p_decal, p_energy);
+		_fp_decal_set_emission_energy(p_decal, p_energy);
 	}
 
 	_FORCE_INLINE_ void decal_set_albedo_mix(RID p_decal, float p_mix)
 	{
-		api.decal_set_albedo_mix(p_decal, p_mix);
+		_fp_decal_set_albedo_mix(p_decal, p_mix);
 	}
 
 	_FORCE_INLINE_ void decal_set_modulate(RID p_decal, const Color& p_modulate)
 	{
-		api.decal_set_modulate(p_decal, p_modulate);
+		_fp_decal_set_modulate(p_decal, p_modulate);
 	}
 
 	_FORCE_INLINE_ void decal_set_cull_mask(RID p_decal, uint32_t p_layers)
 	{
-		api.decal_set_cull_mask(p_decal, p_layers);
+		_fp_decal_set_cull_mask(p_decal, p_layers);
 	}
 
 	_FORCE_INLINE_ void decal_set_distance_fade(
 		RID p_decal, bool p_enabled, float p_begin, float p_length)
 	{
-		api.decal_set_distance_fade(p_decal, p_enabled, p_begin, p_length);
+		_fp_decal_set_distance_fade(p_decal, p_enabled, p_begin, p_length);
 	}
 
 	_FORCE_INLINE_ void decal_set_fade(RID p_decal, float p_above, float p_below)
 	{
-		api.decal_set_fade(p_decal, p_above, p_below);
+		_fp_decal_set_fade(p_decal, p_above, p_below);
 	}
 
 	_FORCE_INLINE_ void decal_set_normal_fade(RID p_decal, float p_fade)
 	{
-		api.decal_set_normal_fade(p_decal, p_fade);
+		_fp_decal_set_normal_fade(p_decal, p_fade);
 	}
 
-	_FORCE_INLINE_ AABB decal_get_aabb(RID p_decal) { return api.decal_get_aabb(p_decal); }
+	_FORCE_INLINE_ AABB decal_get_aabb(RID p_decal) { return _fp_decal_get_aabb(p_decal); }
 
 	_FORCE_INLINE_ uint32_t decal_get_cull_mask(RID p_decal)
 	{
-		return api.decal_get_cull_mask(p_decal);
+		return _fp_decal_get_cull_mask(p_decal);
 	}
 
 	_FORCE_INLINE_ RID decal_instance_create(RID p_decal)
 	{
-		return api.decal_instance_create(p_decal);
+		return _fp_decal_instance_create(p_decal);
 	}
 
 	_FORCE_INLINE_ void decal_instance_free(RID p_decal_instance)
 	{
-		api.decal_instance_free(p_decal_instance);
+		_fp_decal_instance_free(p_decal_instance);
 	}
 
 	_FORCE_INLINE_ void decal_instance_set_transform(
 		RID p_decal_instance, const Transform3D& p_transform)
 	{
-		api.decal_instance_set_transform(p_decal_instance, p_transform);
+		_fp_decal_instance_set_transform(p_decal_instance, p_transform);
 	}
 
 	_FORCE_INLINE_ void decal_instance_set_sorting_offset(
 		RID p_decal_instance, float p_sorting_offset)
 	{
-		api.decal_instance_set_sorting_offset(p_decal_instance, p_sorting_offset);
+		_fp_decal_instance_set_sorting_offset(p_decal_instance, p_sorting_offset);
 	}
 
 	/* RENDER TARGET API */
-	_FORCE_INLINE_ RID render_target_create() { return api.render_target_create(); }
+	_FORCE_INLINE_ RID render_target_create() { return _fp_render_target_create(); }
 
 	_FORCE_INLINE_ void render_target_free(RID p_render_target)
 	{
-		api.render_target_free(p_render_target);
+		_fp_render_target_free(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_set_position(RID p_render_target, int p_x, int p_y)
 	{
-		api.render_target_set_position(p_render_target, p_x, p_y);
+		_fp_render_target_set_position(p_render_target, p_x, p_y);
 	}
 
 	_FORCE_INLINE_ Point2i render_target_get_position(RID p_render_target)
 	{
-		return api.render_target_get_position(p_render_target);
+		return _fp_render_target_get_position(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_set_size(
 		RID p_render_target, int p_width, int p_height, uint32_t p_view_count)
 	{
-		api.render_target_set_size(p_render_target, p_width, p_height, p_view_count);
+		_fp_render_target_set_size(p_render_target, p_width, p_height, p_view_count);
 	}
 
 	_FORCE_INLINE_ Size2i render_target_get_size(RID p_render_target)
 	{
-		return api.render_target_get_size(p_render_target);
+		return _fp_render_target_get_size(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_set_transparent(
 		RID p_render_target, bool p_is_transparent)
 	{
-		api.render_target_set_transparent(p_render_target, p_is_transparent);
+		_fp_render_target_set_transparent(p_render_target, p_is_transparent);
 	}
 
 	_FORCE_INLINE_ void render_target_set_direct_to_screen(
 		RID p_render_target, bool p_direct_to_screen)
 	{
-		api.render_target_set_direct_to_screen(p_render_target, p_direct_to_screen);
+		_fp_render_target_set_direct_to_screen(p_render_target, p_direct_to_screen);
 	}
 
 	_FORCE_INLINE_ RID render_target_get_texture(RID p_render_target)
 	{
-		return api.render_target_get_texture(p_render_target);
+		return _fp_render_target_get_texture(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_set_msaa(RID p_render_target, RSE::ViewportMSAA p_msaa)
 	{
-		api.render_target_set_msaa(p_render_target, p_msaa);
+		_fp_render_target_set_msaa(p_render_target, p_msaa);
 	}
 
 	_FORCE_INLINE_ RSE::ViewportMSAA render_target_get_msaa(RID p_render_target)
 	{
-		return api.render_target_get_msaa(p_render_target);
+		return _fp_render_target_get_msaa(p_render_target);
 	}
 
 	_FORCE_INLINE_ bool render_target_get_msaa_needs_resolve(RID p_render_target)
 	{
-		return api.render_target_get_msaa_needs_resolve(p_render_target);
+		return _fp_render_target_get_msaa_needs_resolve(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_do_msaa_resolve(RID p_render_target)
 	{
-		api.render_target_do_msaa_resolve(p_render_target);
+		_fp_render_target_do_msaa_resolve(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_set_use_hdr(RID p_render_target, bool p_use_hdr)
 	{
-		api.render_target_set_use_hdr(p_render_target, p_use_hdr);
+		_fp_render_target_set_use_hdr(p_render_target, p_use_hdr);
 	}
 
 	_FORCE_INLINE_ bool render_target_is_using_hdr(RID p_render_target)
 	{
-		return api.render_target_is_using_hdr(p_render_target);
+		return _fp_render_target_is_using_hdr(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_set_use_debanding(
 		RID p_render_target, bool p_use_debanding)
 	{
-		api.render_target_set_use_debanding(p_render_target, p_use_debanding);
+		_fp_render_target_set_use_debanding(p_render_target, p_use_debanding);
 	}
 
 	_FORCE_INLINE_ void render_target_set_vrs_mode(
 		RID p_render_target, RSE::ViewportVRSMode p_mode)
 	{
-		api.render_target_set_vrs_mode(p_render_target, p_mode);
+		_fp_render_target_set_vrs_mode(p_render_target, p_mode);
 	}
 
 	_FORCE_INLINE_ void render_target_set_vrs_update_mode(
 		RID p_render_target, RSE::ViewportVRSUpdateMode p_mode)
 	{
-		api.render_target_set_vrs_update_mode(p_render_target, p_mode);
+		_fp_render_target_set_vrs_update_mode(p_render_target, p_mode);
 	}
 
 	_FORCE_INLINE_ void render_target_set_vrs_texture(RID p_render_target, RID p_texture)
 	{
-		api.render_target_set_vrs_texture(p_render_target, p_texture);
+		_fp_render_target_set_vrs_texture(p_render_target, p_texture);
 	}
 
 	_FORCE_INLINE_ void render_target_request_clear(
 		RID p_render_target, const Color& p_clear_color)
 	{
-		api.render_target_request_clear(p_render_target, p_clear_color);
+		_fp_render_target_request_clear(p_render_target, p_clear_color);
 	}
 
 	_FORCE_INLINE_ bool render_target_is_clear_requested(RID p_render_target)
 	{
-		return api.render_target_is_clear_requested(p_render_target);
+		return _fp_render_target_is_clear_requested(p_render_target);
 	}
 
 	_FORCE_INLINE_ Color render_target_get_clear_request_color(RID p_render_target)
 	{
-		return api.render_target_get_clear_request_color(p_render_target);
+		return _fp_render_target_get_clear_request_color(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_do_clear_request(RID p_render_target)
 	{
-		api.render_target_do_clear_request(p_render_target);
+		_fp_render_target_do_clear_request(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_set_sdf_size_and_scale(
 		RID p_render_target, RSE::ViewportSDFOversize p_size, RSE::ViewportSDFScale p_scale)
 	{
-		api.render_target_set_sdf_size_and_scale(p_render_target, p_size, p_scale);
+		_fp_render_target_set_sdf_size_and_scale(p_render_target, p_size, p_scale);
 	}
 
 	_FORCE_INLINE_ Rect2i render_target_get_sdf_rect(RID p_render_target)
 	{
-		return api.render_target_get_sdf_rect(p_render_target);
+		return _fp_render_target_get_sdf_rect(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_mark_sdf_enabled(RID p_render_target, bool p_enabled)
 	{
-		api.render_target_mark_sdf_enabled(p_render_target, p_enabled);
+		_fp_render_target_mark_sdf_enabled(p_render_target, p_enabled);
 	}
 
 	_FORCE_INLINE_ void render_target_set_override(RID p_render_target, RID p_color_texture,
 		RID p_depth_texture, RID p_velocity = RID(), RID p_velocity_depth = RID())
 	{
-		if (api.render_target_set_override) {
-			api.render_target_set_override(
+		if (_fp_render_target_set_override) {
+			_fp_render_target_set_override(
 				p_render_target, p_color_texture, p_depth_texture, p_velocity, p_velocity_depth);
 		}
 	}
 
 	_FORCE_INLINE_ RID render_target_get_override_color(RID p_render_target)
 	{
-		return api.render_target_get_override_color(p_render_target);
+		return _fp_render_target_get_override_color(p_render_target);
 	}
 
 	_FORCE_INLINE_ RID render_target_get_override_depth(RID p_render_target)
 	{
-		return api.render_target_get_override_depth(p_render_target);
+		return _fp_render_target_get_override_depth(p_render_target);
 	}
 
 	_FORCE_INLINE_ RID render_target_get_override_velocity(RID p_render_target)
 	{
-		return api.render_target_get_override_velocity(p_render_target);
+		return _fp_render_target_get_override_velocity(p_render_target);
 	}
 
 	_FORCE_INLINE_ RID render_target_get_override_velocity_depth(RID p_render_target)
 	{
-		return api.render_target_get_override_velocity_depth(p_render_target);
+		return _fp_render_target_get_override_velocity_depth(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_set_render_region(
 		RID p_render_target, const Rect2i& p_render_region)
 	{
-		api.render_target_set_render_region(p_render_target, p_render_region);
+		_fp_render_target_set_render_region(p_render_target, p_render_region);
 	}
 
 	_FORCE_INLINE_ Rect2i render_target_get_render_region(RID p_render_target)
 	{
-		return api.render_target_get_render_region(p_render_target);
+		return _fp_render_target_get_render_region(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_set_velocity_target_size(
 		RID p_render_target, const Size2i& p_target_size)
 	{
-		api.render_target_set_velocity_target_size(p_render_target, p_target_size);
+		_fp_render_target_set_velocity_target_size(p_render_target, p_target_size);
 	}
 
 	_FORCE_INLINE_ Size2i render_target_get_velocity_target_size(RID p_render_target)
 	{
-		return api.render_target_get_velocity_target_size(p_render_target);
+		return _fp_render_target_get_velocity_target_size(p_render_target);
 	}
 
 	_FORCE_INLINE_ bool render_target_was_used(RID p_render_target)
 	{
-		return api.render_target_was_used(p_render_target);
+		return _fp_render_target_was_used(p_render_target);
 	}
 
 	_FORCE_INLINE_ void render_target_set_as_unused(RID p_render_target)
 	{
-		api.render_target_set_as_unused(p_render_target);
+		_fp_render_target_set_as_unused(p_render_target);
 	}
 
 	_FORCE_INLINE_ void set_default_clear_color(const Color& p_color)
 	{
-		if (api.set_default_clear_color) {
-			api.set_default_clear_color(p_color);
+		if (_fp_set_default_clear_color) {
+			_fp_set_default_clear_color(p_color);
 		}
 	}
 
 	_FORCE_INLINE_ Color get_default_clear_color()
 	{
-		if (api.get_default_clear_color) {
-			return api.get_default_clear_color();
+		if (_fp_get_default_clear_color) {
+			return _fp_get_default_clear_color();
 		}
 		return Color();
 
@@ -17435,8 +17296,6 @@ public:
 	/* SUBSYSTEM & STORAGE POINTERS */
 	static inline bool threaded = false;
 
-	static inline RendererParticlesStorage* particles_storage = nullptr;
-	static inline RendererFog* fog = nullptr;
 	static inline RendererCanvasRender* canvas_render = nullptr;
 
 	static inline RendererCanvasCull* canvas = nullptr;
@@ -22790,11 +22649,7 @@ public:
 		{
 			bool bool_val;
 			float float_val;
-			struct
-			{
-				real_t x;
-				real_t y;
-			} vec2_val;
+			real_t vec2_val[2];
 		};
 
 		InputValue() : type(INPUT_NONE), vec2_val{0, 0} {}
@@ -22814,15 +22669,7 @@ protected:
 private:
 	using BodyData = Pair<uint32_t, Pair<std::array<uint32_t, JOINT_MAX>, std::array<Transform3D, JOINT_MAX>>>;
 
-	struct HandData
-	{
-		HandTrackingSource hand_tracking_source = HAND_TRACKING_SOURCE_UNKNOWN;
-		uint32_t hand_joint_flags[HAND_JOINT_MAX] = {};
-		Transform3D hand_joint_transforms[HAND_JOINT_MAX];
-		float hand_joint_radii[HAND_JOINT_MAX] = {};
-		Vector3 hand_joint_linear_velocities[HAND_JOINT_MAX];
-		Vector3 hand_joint_angular_velocities[HAND_JOINT_MAX];
-	};
+	using HandData = std::tuple<HandTrackingSource, std::array<uint32_t, HAND_JOINT_MAX>, std::array<Transform3D, HAND_JOINT_MAX>, std::array<float, HAND_JOINT_MAX>, std::array<Vector3, HAND_JOINT_MAX>, std::array<Vector3, HAND_JOINT_MAX>>;
 
 	BodyData* body_data = nullptr;
 	HandData* hand_data = nullptr;
@@ -23257,15 +23104,7 @@ private:
 	const String frame_changed_signal_name = "frame_changed";
 
 protected:
-	struct FeedFormat
-	{
-		int width = 0;
-		int height = 0;
-		String format;
-		int frame_numerator = 0;
-		int frame_denominator = 0;
-		uint32_t pixel_format = 0;
-	};
+	using FeedFormat = std::tuple<int, int, String, int, int, uint32_t>;
 
 	String name;		   // name of our camera feed
 	FeedDataType datatype; // type of texture data stored
@@ -23622,19 +23461,11 @@ namespace RendererSceneCull
 		uint64_t occlusion_timeout = 0;
 	};
 
-	struct InstanceVisibilityData
+	using InstanceVisibilityData = std::tuple<uint64_t, int32_t, RSE::VisibilityRangeFadeMode, Vector3, Instance*, float, float, float, float, float>;
+	inline InstanceVisibilityData make_instance_visibility_data()
 	{
-		uint64_t viewport_state = 0;
-		int32_t array_index = -1;
-		RSE::VisibilityRangeFadeMode fade_mode = RSE::VISIBILITY_RANGE_FADE_DISABLED;
-		Vector3 position;
-		Instance* instance = nullptr;
-		float range_begin = 0.0f;
-		float range_end = 0.0f;
-		float range_begin_margin = 0.0f;
-		float range_end_margin = 0.0f;
-		float children_fade_alpha = 1.0f;
-	};
+		return InstanceVisibilityData(0, -1, RSE::VISIBILITY_RANGE_FADE_DISABLED, Vector3(), nullptr, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+	}
 
 	void _instance_queue_update(
 		Instance* p_instance, bool p_update_aabb, bool p_update_dependencies = false);
@@ -23860,24 +23691,7 @@ public:
 
 	struct InstanceBaseData
 	{
-		struct LightCache
-		{
-			RSE::LightType type;
-			Transform3D transform;
-			Color color;
-			float energy;
-			float intensity;
-			float bake_energy;
-			float radius;
-			float attenuation;
-			float spot_angle;
-			float spot_attenuation;
-			bool has_shadow;
-			RSE::LightDirectionalSkyMode sky_mode;
-			Vector2 area_size;
-			bool area_normalize_energy;
-			RID area_texture;
-		};
+		using LightCache = std::tuple<RSE::LightType, Transform3D, Color, float, float, float, float, float, float, float, bool, RSE::LightDirectionalSkyMode, Vector2, bool, RID>;
 
 		// Shared fields across instance base types
 		Instance* owner = nullptr;
@@ -24132,9 +23946,9 @@ public:
 				}
 				if (instance->base_type == RSE::INSTANCE_PARTICLES) {
 					RID particle_material =
-						Renderer::particles_storage->particles_get_process_material(instance->base);
+						RendererParticlesStorage::particles_get_process_material(instance->base);
 					if (p_dependency == particle_material) {
-						Renderer::particles_storage->particles_set_process_material(
+						RendererParticlesStorage::particles_set_process_material(
 							instance->base, RID());
 					}
 				}
@@ -24204,9 +24018,9 @@ public:
 	};
 
 	_FORCE_INLINE_ void VisibilityArray::_update_idx(InstanceVisibilityData &r_element, uint64_t p_idx) {
-		r_element.instance->visibility_index = p_idx;
-		if (r_element.instance->scenario && r_element.instance->array_index != -1) {
-			r_element.instance->scenario->instance_data[r_element.instance->array_index].visibility_index = p_idx;
+		std::get<4>(r_element)->visibility_index = p_idx;
+		if (std::get<4>(r_element)->scenario && std::get<4>(r_element)->array_index != -1) {
+			std::get<4>(r_element)->scenario->instance_data[std::get<4>(r_element)->array_index].visibility_index = p_idx;
 		}
 	}
 
@@ -24416,26 +24230,8 @@ public:
 	_FORCE_INLINE_ int _visibility_range_check(
 		InstanceVisibilityData& r_vis_data, const Vector3& p_camera_pos, uint64_t p_viewport_mask);
 
-	struct CullData
-	{
-		Cull* cull = nullptr;
-		Scenario* scenario = nullptr;
-		RID shadow_atlas;
-		Transform3D cam_transform;
-		uint32_t visible_layers;
-		Instance* render_reflection_probe = nullptr;
-		const RendererSceneOcclusionCull::HZBuffer* occlusion_buffer;
-		const Projection* camera_matrix;
-		uint64_t visibility_viewport_mask;
-	};
-
-	void _scene_cull_threaded(uint32_t p_thread, CullData* cull_data);
-	void _scene_cull(
-		CullData& cull_data, InstanceCullResult& cull_result, uint64_t p_from, uint64_t p_to);
 	void _scene_particles_set_view_axis(
 		RID p_particles, const Vector3& p_axis, const Vector3& p_up_axis);
-	_FORCE_INLINE_ bool _visibility_parent_check(
-		const CullData& p_cull_data, const InstanceData& p_instance_data);
 
 	bool _render_reflection_probe_step(Instance* p_instance, int p_step);
 
@@ -27031,17 +26827,11 @@ public:
 	static String get_shader_type(const String& p_code);
 	static bool is_builtin_func_out_parameter(const String& p_name, int p_param);
 
-	struct ShaderCompileInfo
+	using ShaderCompileInfo = std::tuple<HashMap<String, FunctionInfo>, Vector<ModeInfo>, Vector<ModeInfo>, VaryingFunctionNames, HashSet<String>, GlobalShaderUniformGetTypeFunc, bool, uint32_t>;
+	static ShaderCompileInfo make_shader_compile_info()
 	{
-		HashMap<String, FunctionInfo> functions;
-		Vector<ModeInfo> render_modes;
-		Vector<ModeInfo> stencil_modes;
-		VaryingFunctionNames varying_function_names = {"fragment", "vertex", "light"};
-		HashSet<String> shader_types;
-		GlobalShaderUniformGetTypeFunc global_shader_uniform_type_func = nullptr;
-		bool is_include = false;
-		uint32_t base_varying_index = 0;
-	};
+		return ShaderCompileInfo(HashMap<String, FunctionInfo>(), Vector<ModeInfo>(), Vector<ModeInfo>(), VaryingFunctionNames{"fragment", "vertex", "light"}, HashSet<String>(), nullptr, false, 0);
+	}
 
 	Error compile(const String& p_code, const ShaderCompileInfo& p_info);
 
@@ -30220,19 +30010,7 @@ class BitMap;
 
 class ImageTexture final : public Texture2D
 {
-	struct SVGData
-	{
-		String source;
-		float base_scale = 1.0f;
-		float saturation = 1.0f;
-		bool fix_alpha_border = false;
-		bool premult_alpha = false;
-		mutable RID base_texture;
-		mutable HashMap<double, RID> texture_cache;
-		mutable HashMap<Color, Color> cmap;
-		mutable Size2 base_size;
-		mutable Size2 size;
-	};
+	using SVGData = std::tuple<String, float, float, bool, bool, RID, HashMap<double, RID>, HashMap<Color, Color>, Size2, Size2>;
 
 	using ScalingLevel = Pair<HashSet<ImageTexture*>, int32_t>;
 
@@ -30404,20 +30182,7 @@ public:
 
 private:
 
-	struct AnimData
-	{
-		RWLock rw_lock;
-		RID proxy_ph;
-		RID proxy;
-		LocalVector<Frame> frames;
-		int frame_count = 1;
-		int current_frame = 0;
-		bool pause = false;
-		bool one_shot = false;
-		float speed_scale = 1.0f;
-		float time = 0.0f;
-		uint64_t prev_ticks = 0;
-	};
+	using AnimData = std::tuple<RWLock, RID, RID, LocalVector<Frame>, int, int, bool, bool, float, float, uint64_t>;
 
 	Ref<Texture2D> atlas;
 	Rect2 region;		  // Only for property value.
@@ -31529,39 +31294,21 @@ class RasterizerDummy final
 public:
 	using DummyShaderUniforms = HashMap<String, ShaderLanguage::ShaderNode::Uniform>;
 	using DummyMesh = Pair<Pair<Vector<RenderingServerTypes::SurfaceData>, Pair<int, RSE::BlendShapeMode>>, Pair<PackedFloat32Array, Dependency>>;
-	struct DummyTexture
+	using DummyTexture = std::tuple<String, int, int, int, int, Image::Format, Ref<Image>>;
+	static DummyTexture make_dummy_texture()
 	{
-		String path;
-		int width = 0;
-		int height = 0;
-		int depth = 0;
-		int layers = 0;
-		Image::Format format = Image::FORMAT_L8;
-		Ref<Image> image;
-	};
-	struct DummyRenderTarget
+		return DummyTexture(String(), 0, 0, 0, 0, Image::FORMAT_L8, Ref<Image>());
+	}
+	using DummyRenderTarget = std::tuple<Point2i, Size2i, RID, bool, bool, bool, bool, Color, RSE::ViewportMSAA, bool>;
+	static DummyRenderTarget make_dummy_render_target()
 	{
-		Point2i position;
-		Size2i size;
-		RID texture;
-		bool direct_to_screen = false;
-		bool is_transparent = false;
-		bool was_used = false;
-		bool clear_requested = false;
-		Color clear_color;
-		RSE::ViewportMSAA msaa = RSE::VIEWPORT_MSAA_DISABLED;
-		bool use_hdr = false;
-	};
-	struct DummyCanvasTexture
+		return DummyRenderTarget(Point2i(), Size2i(), RID(), false, false, false, false, Color(), RSE::VIEWPORT_MSAA_DISABLED, false);
+	}
+	using DummyCanvasTexture = std::tuple<RID, RID, RID, Color, real_t, RSE::CanvasItemTextureFilter, RSE::CanvasItemTextureRepeat>;
+	static DummyCanvasTexture make_dummy_canvas_texture()
 	{
-		RID diffuse;
-		RID normal_map;
-		RID specular;
-		Color specular_color = Color(1, 1, 1, 1);
-		real_t shininess = 1.0;
-		RSE::CanvasItemTextureFilter filter = RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT;
-		RSE::CanvasItemTextureRepeat repeat = RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT;
-	};
+		return DummyCanvasTexture(RID(), RID(), RID(), Color(1, 1, 1, 1), 1.0, RSE::CANVAS_ITEM_TEXTURE_FILTER_DEFAULT, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DEFAULT);
+	}
 
 private:
 	struct Data
@@ -32603,7 +32350,7 @@ public:
 
 	static void canvas_texture_initialize(RID p_rid)
 	{
-		_get_data()->canvas_texture_owner.initialize_rid(p_rid, DummyCanvasTexture());
+		_get_data()->canvas_texture_owner.initialize_rid(p_rid, make_dummy_canvas_texture());
 	}
 
 	static void canvas_texture_free(RID p_rid)
@@ -32621,13 +32368,13 @@ public:
 		ERR_FAIL_NULL(ct);
 		switch (p_channel) {
 		case RSE::CANVAS_TEXTURE_CHANNEL_DIFFUSE:
-			ct->diffuse = p_texture;
+			std::get<0>(*ct) = p_texture;
 			break;
 		case RSE::CANVAS_TEXTURE_CHANNEL_NORMAL:
-			ct->normal_map = p_texture;
+			std::get<1>(*ct) = p_texture;
 			break;
 		case RSE::CANVAS_TEXTURE_CHANNEL_SPECULAR:
-			ct->specular = p_texture;
+			std::get<2>(*ct) = p_texture;
 			break;
 		}
 	}
@@ -32637,7 +32384,7 @@ public:
 	{
 		DummyCanvasTexture* ct = _get_data()->canvas_texture_owner.get_or_null(p_canvas_texture);
 		ERR_FAIL_NULL(ct);
-		ct->filter = p_filter;
+		std::get<5>(*ct) = p_filter;
 	}
 
 	static void canvas_texture_set_shading_parameters(
@@ -32645,8 +32392,8 @@ public:
 	{
 		DummyCanvasTexture* ct = _get_data()->canvas_texture_owner.get_or_null(p_canvas_texture);
 		ERR_FAIL_NULL(ct);
-		ct->specular_color = p_base_color;
-		ct->shininess = p_shininess;
+		std::get<3>(*ct) = p_base_color;
+		std::get<4>(*ct) = p_shininess;
 	}
 
 	static void canvas_texture_set_texture_filter(
@@ -32654,7 +32401,7 @@ public:
 	{
 		DummyCanvasTexture* ct = _get_data()->canvas_texture_owner.get_or_null(p_canvas_texture);
 		ERR_FAIL_NULL(ct);
-		ct->filter = p_filter;
+		std::get<5>(*ct) = p_filter;
 	}
 
 	static void canvas_texture_set_texture_repeat(
@@ -32662,7 +32409,7 @@ public:
 	{
 		DummyCanvasTexture* ct = _get_data()->canvas_texture_owner.get_or_null(p_canvas_texture);
 		ERR_FAIL_NULL(ct);
-		ct->repeat = p_repeat;
+		std::get<6>(*ct) = p_repeat;
 	}
 
 	/* TEXTURE 2D / GENERAL API */
@@ -32671,7 +32418,7 @@ public:
 
 	static void texture_initialize(RID p_rid)
 	{
-		_get_data()->texture_owner.initialize_rid(p_rid, DummyTexture());
+		_get_data()->texture_owner.initialize_rid(p_rid, make_dummy_texture());
 	}
 
 	static void texture_free(RID p_rid)
@@ -32691,12 +32438,12 @@ public:
 
 	static void texture_2d_initialize(RID p_texture, const Ref<Image>& p_image)
 	{
-		DummyTexture t;
+		DummyTexture t = make_dummy_texture();
 		if (p_image.is_valid()) {
-			t.image = p_image;
-			t.width = p_image->get_width();
-			t.height = p_image->get_height();
-			t.format = p_image->get_format();
+			std::get<6>(t) = p_image;
+			std::get<1>(t) = p_image->get_width();
+			std::get<2>(t) = p_image->get_height();
+			std::get<5>(t) = p_image->get_format();
 		}
 		_get_data()->texture_owner.initialize_rid(p_texture, t);
 	}
@@ -32705,14 +32452,14 @@ public:
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		t->image = p_image;
+		std::get<6>(*t) = p_image;
 	}
 
 	static Ref<Image> texture_2d_get(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, Ref<Image>());
-		return t->image;
+		return std::get<6>(*t);
 	}
 
 	static Ref<Image> texture_2d_layer_get(RID p_texture, int p_layer)
@@ -32725,13 +32472,13 @@ public:
 	static void texture_2d_layered_initialize(
 		RID p_texture, const Vector<Ref<Image>>& p_layers, RSE::TextureLayeredType p_layered_type)
 	{
-		DummyTexture t;
-		t.layers = p_layers.size();
+		DummyTexture t = make_dummy_texture();
+		std::get<4>(t) = p_layers.size();
 		if (!p_layers.is_empty() && p_layers[0].is_valid()) {
-			t.image = p_layers[0];
-			t.width = p_layers[0]->get_width();
-			t.height = p_layers[0]->get_height();
-			t.format = p_layers[0]->get_format();
+			std::get<6>(t) = p_layers[0];
+			std::get<1>(t) = p_layers[0]->get_width();
+			std::get<2>(t) = p_layers[0]->get_height();
+			std::get<5>(t) = p_layers[0]->get_format();
 		}
 		_get_data()->texture_owner.initialize_rid(p_texture, t);
 	}
@@ -32745,11 +32492,11 @@ public:
 	static void texture_3d_initialize(RID p_texture, Image::Format p_format, int p_width,
 		int p_height, int p_depth, bool p_mipmaps, const Vector<Ref<Image>>& p_data)
 	{
-		DummyTexture t;
-		t.width = p_width;
-		t.height = p_height;
-		t.depth = p_depth;
-		t.format = p_format;
+		DummyTexture t = make_dummy_texture();
+		std::get<1>(t) = p_width;
+		std::get<2>(t) = p_height;
+		std::get<3>(t) = p_depth;
+		std::get<5>(t) = p_format;
 		_get_data()->texture_owner.initialize_rid(p_texture, t);
 	}
 
@@ -32769,9 +32516,9 @@ public:
 	static void texture_drawable_initialize(RID p_texture, int p_width, int p_height,
 		RSE::TextureDrawableFormat p_format, const Color& p_color, bool p_has_mipmaps)
 	{
-		DummyTexture t;
-		t.width = p_width;
-		t.height = p_height;
+		DummyTexture t = make_dummy_texture();
+		std::get<1>(t) = p_width;
+		std::get<2>(t) = p_height;
 		_get_data()->texture_owner.initialize_rid(p_texture, t);
 	}
 
@@ -32782,9 +32529,9 @@ public:
 	static void texture_external_initialize(
 		RID p_texture, int p_width, int p_height, uint64_t p_external_buffer)
 	{
-		DummyTexture t;
-		t.width = p_width;
-		t.height = p_height;
+		DummyTexture t = make_dummy_texture();
+		std::get<1>(t) = p_width;
+		std::get<2>(t) = p_height;
 		_get_data()->texture_owner.initialize_rid(p_texture, t);
 	}
 
@@ -32799,84 +32546,84 @@ public:
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		t->format = p_format;
+		std::get<5>(*t) = p_format;
 	}
 
 	static Image::Format texture_get_format(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, Image::FORMAT_L8);
-		return t->format;
+		return std::get<5>(*t);
 	}
 
 	static void texture_set_width(RID p_texture, int p_width)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		t->width = p_width;
+		std::get<1>(*t) = p_width;
 	}
 
 	static int texture_get_width(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, 0);
-		return t->width;
+		return std::get<1>(*t);
 	}
 
 	static void texture_set_height(RID p_texture, int p_height)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		t->height = p_height;
+		std::get<2>(*t) = p_height;
 	}
 
 	static int texture_get_height(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, 0);
-		return t->height;
+		return std::get<2>(*t);
 	}
 
 	static void texture_set_depth(RID p_texture, int p_depth)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		t->depth = p_depth;
+		std::get<3>(*t) = p_depth;
 	}
 
 	static int texture_get_depth(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, 0);
-		return t->depth;
+		return std::get<3>(*t);
 	}
 
 	static void texture_set_layers(RID p_texture, int p_layers)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		t->layers = p_layers;
+		std::get<4>(*t) = p_layers;
 	}
 
 	static int texture_get_layers(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, 0);
-		return t->layers;
+		return std::get<4>(*t);
 	}
 
 	static void texture_set_path(RID p_texture, const String& p_path)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL(t);
-		t->path = p_path;
+		std::get<0>(*t) = p_path;
 	}
 
 	static String texture_get_path(RID p_texture)
 	{
 		DummyTexture* t = _get_data()->texture_owner.get_or_null(p_texture);
 		ERR_FAIL_NULL_V(t, String());
-		return t->path;
+		return std::get<0>(*t);
 	}
 
 	static void texture_set_size_override(RID p_texture, int p_width, int p_height) {}
@@ -32922,9 +32669,9 @@ public:
 	{
 		Data* d = _get_data();
 		RID rid = d->render_target_owner.allocate_rid();
-		DummyRenderTarget rt;
-		rt.texture = texture_allocate();
-		texture_initialize(rt.texture);
+		DummyRenderTarget rt = make_dummy_render_target();
+		std::get<2>(rt) = texture_allocate();
+		texture_initialize(std::get<2>(rt));
 		d->render_target_owner.initialize_rid(rid, rt);
 		return rid;
 	}
@@ -32936,8 +32683,8 @@ public:
 		}
 		DummyRenderTarget* rt = data->render_target_owner.get_or_null(p_render_target);
 		if (rt) {
-			if (rt->texture.is_valid()) {
-				texture_free(rt->texture);
+			if (std::get<2>(*rt).is_valid()) {
+				texture_free(std::get<2>(*rt));
 			}
 			data->render_target_owner.free(p_render_target);
 		}
@@ -32947,14 +32694,14 @@ public:
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		rt->position = Point2i(p_x, p_y);
+		std::get<0>(*rt) = Point2i(p_x, p_y);
 	}
 
 	static Point2i render_target_get_position(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, Point2i());
-		return rt->position;
+		return std::get<0>(*rt);
 	}
 
 	static void render_target_set_size(
@@ -32962,63 +32709,63 @@ public:
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		rt->size = Size2i(p_width, p_height);
+		std::get<1>(*rt) = Size2i(p_width, p_height);
 	}
 
 	static Size2i render_target_get_size(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, Size2i());
-		return rt->size;
+		return std::get<1>(*rt);
 	}
 
 	static void render_target_set_transparent(RID p_render_target, bool p_is_transparent)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		rt->is_transparent = p_is_transparent;
+		std::get<4>(*rt) = p_is_transparent;
 	}
 
 	static bool render_target_is_transparent(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, false);
-		return rt->is_transparent;
+		return std::get<4>(*rt);
 	}
 
 	static void render_target_set_direct_to_screen(RID p_render_target, bool p_direct_to_screen)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		rt->direct_to_screen = p_direct_to_screen;
+		std::get<3>(*rt) = p_direct_to_screen;
 	}
 
 	static bool render_target_is_direct_to_screen(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, false);
-		return rt->direct_to_screen;
+		return std::get<3>(*rt);
 	}
 
 	static RID render_target_get_texture(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, RID());
-		return rt->texture;
+		return std::get<2>(*rt);
 	}
 
 	static void render_target_set_msaa(RID p_render_target, RSE::ViewportMSAA p_msaa)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		rt->msaa = p_msaa;
+		std::get<8>(*rt) = p_msaa;
 	}
 
 	static RSE::ViewportMSAA render_target_get_msaa(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, RSE::VIEWPORT_MSAA_DISABLED);
-		return rt->msaa;
+		return std::get<8>(*rt);
 	}
 
 	static bool render_target_get_msaa_needs_resolve(RID p_render_target) { return false; }
@@ -33029,14 +32776,14 @@ public:
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		rt->use_hdr = p_use_hdr;
+		std::get<9>(*rt) = p_use_hdr;
 	}
 
 	static bool render_target_is_using_hdr(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, false);
-		return rt->use_hdr;
+		return std::get<9>(*rt);
 	}
 
 	static void render_target_set_use_debanding(RID p_render_target, bool p_use_debanding) {}
@@ -33054,29 +32801,29 @@ public:
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		rt->clear_requested = true;
-		rt->clear_color = p_clear_color;
+		std::get<6>(*rt) = true;
+		std::get<7>(*rt) = p_clear_color;
 	}
 
 	static bool render_target_is_clear_requested(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, false);
-		return rt->clear_requested;
+		return std::get<6>(*rt);
 	}
 
 	static Color render_target_get_clear_request_color(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, Color());
-		return rt->clear_color;
+		return std::get<7>(*rt);
 	}
 
 	static void render_target_do_clear_request(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		rt->clear_requested = false;
+		std::get<6>(*rt) = false;
 	}
 
 	static void render_target_set_sdf_size_and_scale(
@@ -33115,21 +32862,21 @@ public:
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL_V(rt, false);
-		return rt->was_used;
+		return std::get<5>(*rt);
 	}
 
 	static void render_target_set_as_unused(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		rt->was_used = false;
+		std::get<5>(*rt) = false;
 	}
 
 	static void render_target_set_as_current(RID p_render_target)
 	{
 		DummyRenderTarget* rt = _get_data()->render_target_owner.get_or_null(p_render_target);
 		ERR_FAIL_NULL(rt);
-		rt->was_used = true;
+		std::get<5>(*rt) = true;
 	}
 
 	static void set_default_clear_color(const Color& p_color)
@@ -33943,22 +33690,18 @@ public:
 		float lower_fade;
 	};
 
-	struct TextureFromRDFormat
+	using TextureFromRDFormat = std::tuple<RenderingDeviceCommons::DataFormat, RenderingDeviceCommons::DataFormat, Image::Format, RenderingDeviceCommons::TextureSwizzle, RenderingDeviceCommons::TextureSwizzle, RenderingDeviceCommons::TextureSwizzle, RenderingDeviceCommons::TextureSwizzle>;
+	static TextureFromRDFormat make_texture_from_rd_format()
 	{
-		RenderingDeviceCommons::DataFormat rd_format =
-			RenderingDeviceCommons::DATA_FORMAT_R8G8B8A8_UNORM;
-		RenderingDeviceCommons::DataFormat rd_format_srgb =
-			RenderingDeviceCommons::DATA_FORMAT_R8G8B8A8_SRGB;
-		Image::Format image_format = Image::FORMAT_RGBA8;
-		RenderingDeviceCommons::TextureSwizzle swizzle_r =
-			RenderingDeviceCommons::TEXTURE_SWIZZLE_IDENTITY;
-		RenderingDeviceCommons::TextureSwizzle swizzle_g =
-			RenderingDeviceCommons::TEXTURE_SWIZZLE_IDENTITY;
-		RenderingDeviceCommons::TextureSwizzle swizzle_b =
-			RenderingDeviceCommons::TEXTURE_SWIZZLE_IDENTITY;
-		RenderingDeviceCommons::TextureSwizzle swizzle_a =
-			RenderingDeviceCommons::TEXTURE_SWIZZLE_IDENTITY;
-	};
+		return TextureFromRDFormat(
+			RenderingDeviceCommons::DATA_FORMAT_R8G8B8A8_UNORM,
+			RenderingDeviceCommons::DATA_FORMAT_R8G8B8A8_SRGB,
+			Image::FORMAT_RGBA8,
+			RenderingDeviceCommons::TEXTURE_SWIZZLE_IDENTITY,
+			RenderingDeviceCommons::TEXTURE_SWIZZLE_IDENTITY,
+			RenderingDeviceCommons::TEXTURE_SWIZZLE_IDENTITY,
+			RenderingDeviceCommons::TEXTURE_SWIZZLE_IDENTITY);
+	}
 
 	static inline TextureAtlasRD area_light_atlas;
 	static inline TextureAtlasRD decal_atlas;
@@ -35960,16 +35703,7 @@ public:
 		RID texture;
 		RID write_buffer;
 
-		struct Mipmap
-		{
-			RID texture;
-			RID uniform_set;
-			RID second_bounce_uniform_set;
-			RID write_uniform_set;
-			uint32_t level;
-			uint32_t cell_offset;
-			uint32_t cell_count;
-		};
+		using Mipmap = Pair<uint32_t, uint32_t>;
 
 		Vector<Mipmap> mipmaps;
 
@@ -36077,22 +35811,6 @@ private:
 		PROBE_DEBUG_MAX
 	};
 
-	struct SDFGILight
-	{
-		float color[3];
-		float energy;
-		float direction[3];
-		uint32_t has_shadow;
-		float position[3];
-		float attenuation;
-		uint32_t type;
-		float cos_spot_angle;
-		float inv_spot_attenuation;
-		float radius;
-		float area_width[4];
-		float area_height[4];
-		float area_projector_rect[4];
-	};
 
 	enum
 	{
@@ -36642,30 +36360,7 @@ public:
 		~VolumetricFog();
 	};
 
-	struct VolumetricFogSettings
-	{
-		Vector2i rb_size;
-		double time;
-		bool is_using_radiance_octmap_array;
-		uint32_t max_cluster_elements;
-		bool volumetric_fog_filter_active;
-		RID shadow_sampler;
-		RID voxel_gi_buffer;
-		RID shadow_atlas_depth;
-		RID omni_light_buffer;
-		RID spot_light_buffer;
-		RID area_light_buffer;
-		RID area_light_atlas;
-		RID directional_shadow_depth;
-		RID directional_light_buffer;
-
-		Ref<VolumetricFog> vfog;
-		ClusterBuilderRD* cluster_builder;
-		Ref<GI::SDFGI> sdfgi;
-		Ref<GI::RenderBuffersGI> rbgi;
-		RID env;
-		SkyRD* sky;
-	};
+	using VolumetricFogSettings = std::tuple<Vector2i, double, bool, uint32_t, bool, RID, RID, RID, RID, RID, RID, RID, RID, RID, Ref<VolumetricFog>, ClusterBuilderRD*, Ref<GI::SDFGI>, Ref<GI::RenderBuffersGI>, RID, SkyRD*>;
 
 private:
 	static inline bool _initialized = false;
@@ -37135,24 +36830,7 @@ private:
 	PipelineCacheRD raster_pipelines[BOKEH_MAX];
 
 public:
-	struct BokehBuffers
-	{
-		// bokeh buffers
-
-		// textures
-		Size2i base_texture_size;
-		RID base_texture;
-		RID depth_texture;
-		RID secondary_texture;
-		RID half_texture[2];
-
-		// raster only
-		RID base_fb;
-		RID secondary_fb; // with weights
-		RID half_fb[2];	  // with weights
-		RID base_weight_fb;
-		RID weight_texture[4];
-	};
+	using BokehBuffers = std::tuple<Size2i, RID, RID, RID, std::array<RID, 2>, RID, RID, std::array<RID, 2>, RID, std::array<RID, 4>>;
 
 	BokehDOF(bool p_prefer_raster_effects);
 	~BokehDOF();
@@ -37903,25 +37581,7 @@ public:
 	RID point_clamp_sampler;
 	RID linear_clamp_sampler;
 
-	struct Parameters
-	{
-		FSR2Context* context;
-		Size2i internal_size;
-		RID color;
-		RID depth;
-		RID velocity;
-		RID reactive;
-		RID exposure;
-		RID output;
-		float z_near = 0.0f;
-		float z_far = 0.0f;
-		float fovy = 0.0f;
-		Vector2 jitter;
-		float delta_time = 0.0f;
-		float sharpness = 0.0f;
-		bool reset_accumulation = false;
-		Projection reprojection;
-	};
+	using Parameters = std::tuple<FSR2Context*, Size2i, RID, RID, RID, RID, RID, RID, float, float, float, Vector2, float, float, bool, Projection>;
 
 	FSR2Effect();
 	~FSR2Effect();
@@ -38649,18 +38309,7 @@ public:
 		Dependency dependency;
 	};
 
-	struct RendererShadowTransform
-	{
-		Projection camera;
-		Transform3D transform;
-		float farplane = 0.0;
-		float split = 0.0;
-		float bias_scale = 0.0;
-		float shadow_texel_size = 0.0;
-		float range_begin = 0.0;
-		Rect2 atlas_rect;
-		Vector2 uv_scale;
-	};
+	using RendererShadowTransform = std::tuple<Projection, Transform3D, float, float, float, float, float, Rect2, Vector2>;
 
 	struct LightInstance
 	{
@@ -39188,41 +38837,41 @@ public:
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].camera : Projection();
+		return li ? std::get<0>(li->shadow_transform[p_index]) : Projection();
 	}
 
 	_FORCE_INLINE_ static Transform3D light_instance_get_shadow_transform(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].transform : Transform3D();
+		return li ? std::get<1>(li->shadow_transform[p_index]) : Transform3D();
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_shadow_bias_scale(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].bias_scale : 0.0f;
+		return li ? std::get<4>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_shadow_range(RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].farplane : 0.0f;
+		return li ? std::get<2>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_shadow_range_begin(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].range_begin : 0.0f;
+		return li ? std::get<6>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static Vector2 light_instance_get_shadow_uv_scale(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].uv_scale : Vector2();
+		return li ? std::get<8>(li->shadow_transform[p_index]) : Vector2();
 	}
 
 	_FORCE_INLINE_ static void light_instance_set_directional_shadow_atlas_rect(
@@ -39230,7 +38879,7 @@ public:
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
 		if (li) {
-			li->shadow_transform[p_index].atlas_rect = p_atlas_rect;
+			std::get<7>(li->shadow_transform[p_index]) = p_atlas_rect;
 		}
 	}
 
@@ -39238,21 +38887,21 @@ public:
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].atlas_rect : Rect2();
+		return li ? std::get<7>(li->shadow_transform[p_index]) : Rect2();
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_directional_shadow_split(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].split : 0.0f;
+		return li ? std::get<3>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_directional_shadow_texel_size(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].shadow_texel_size : 0.0f;
+		return li ? std::get<5>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static void light_instance_set_render_pass(RID p_light_instance, uint64_t p_pass)
@@ -39442,13 +39091,13 @@ public:
 	_FORCE_INLINE_ static RID reflection_probe_instance_get_probe(RID p_instance)
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-		return rpi ? rpi->probe : RID();
+		return rpi ? std::get<0>(*rpi) : RID();
 	}
 
 	_FORCE_INLINE_ static ForwardID reflection_probe_instance_get_forward_id(RID p_instance)
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-		return rpi ? rpi->forward_id : 0;
+		return rpi ? std::get<8>(*rpi) : 0;
 	}
 
 	_FORCE_INLINE_ static void reflection_probe_instance_set_cull_mask(
@@ -39456,7 +39105,7 @@ public:
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 		if (rpi) {
-			rpi->cull_mask = p_render_pass;
+			std::get<7>(*rpi) = p_render_pass;
 		}
 	}
 
@@ -39465,26 +39114,26 @@ public:
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
 		if (rpi) {
-			rpi->last_pass = p_render_pass;
+			std::get<6>(*rpi) = p_render_pass;
 		}
 	}
 
 	_FORCE_INLINE_ static uint32_t reflection_probe_instance_get_render_pass(RID p_instance)
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-		return rpi ? rpi->last_pass : 0;
+		return rpi ? std::get<6>(*rpi) : 0;
 	}
 
 	_FORCE_INLINE_ static Transform3D reflection_probe_instance_get_transform(RID p_instance)
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-		return rpi ? rpi->transform : Transform3D();
+		return rpi ? std::get<9>(*rpi) : Transform3D();
 	}
 
 	_FORCE_INLINE_ static int reflection_probe_instance_get_atlas_index(RID p_instance)
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-		return rpi ? rpi->atlas_index : -1;
+		return rpi ? std::get<1>(*rpi) : -1;
 	}
 
 	static ClusterBuilderRD* reflection_probe_instance_get_cluster_builder(
@@ -41132,20 +40781,18 @@ public:
 
 	// Not an enum because these values are constants that are processed as numbers
 	// to arrive at a unique version for a particular shader.
-	struct ShaderVersion
+	enum ShaderVersion : uint16_t
 	{
-		constexpr static uint16_t SHADER_VERSION_DEPTH_PASS = 0;
-		constexpr static uint16_t SHADER_VERSION_DEPTH_PASS_DP = 1;
-		constexpr static uint16_t SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS = 2;
-		constexpr static uint16_t SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI =
-			3;
-		constexpr static uint16_t SHADER_VERSION_DEPTH_PASS_MULTIVIEW = 4;
-		constexpr static uint16_t SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_MULTIVIEW = 5;
-		constexpr static uint16_t
-			SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW = 6;
-		constexpr static uint16_t SHADER_VERSION_DEPTH_PASS_WITH_MATERIAL = 7;
-		constexpr static uint16_t SHADER_VERSION_DEPTH_PASS_WITH_SDF = 8;
-		constexpr static uint16_t SHADER_VERSION_COLOR_PASS = 9;
+		SHADER_VERSION_DEPTH_PASS = 0,
+		SHADER_VERSION_DEPTH_PASS_DP = 1,
+		SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS = 2,
+		SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI = 3,
+		SHADER_VERSION_DEPTH_PASS_MULTIVIEW = 4,
+		SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_MULTIVIEW = 5,
+		SHADER_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI_MULTIVIEW = 6,
+		SHADER_VERSION_DEPTH_PASS_WITH_MATERIAL = 7,
+		SHADER_VERSION_DEPTH_PASS_WITH_SDF = 8,
+		SHADER_VERSION_COLOR_PASS = 9,
 	};
 
 	enum ShaderColorPassFlags
@@ -43728,15 +43375,7 @@ struct InstanceData
 	uint32_t lights[4];
 };
 
-struct PolygonBuffers
-{
-	RD::VertexFormatID vertex_format_id;
-	RID vertex_buffer;
-	RID vertex_array;
-	RID index_buffer;
-	RID indices;
-	uint32_t primitive_count = 0;
-};
+using PolygonBuffers = std::tuple<RD::VertexFormatID, RID, RID, RID, RID, uint32_t>;
 
 struct PushConstant
 {
@@ -43902,31 +43541,20 @@ static inline struct State
 
 static inline Pair<HashMap<PolygonID, RendererRD::PolygonBuffers>, PolygonID> polygon_buffers;
 
-static inline struct
-{
-	// Data must be guaranteed to be erased before the rest on the destructor.
-	CanvasShaderData* default_version_data = nullptr;
-	ShaderRD canvas_shader{CanvasShaderRD()};
-	RID default_version_rd_shader;
-	RID quad_index_buffer;
-	RID quad_index_array;
-	RD::VertexFormatID quad_vertex_format_id;
-	RD::VertexFormatID primitive_vertex_format_id;
-	ShaderCompiler compiler;
-	uint32_t pipeline_compilations[RSE::PIPELINE_SOURCE_MAX] = {};
-	Mutex mutex;
-} shader;
+static inline CanvasShaderData* shader_default_version_data = nullptr;
+static inline ShaderRD shader_canvas_shader{CanvasShaderRD()};
+static inline RID shader_default_version_rd_shader;
+static inline RID shader_quad_index_buffer;
+static inline RID shader_quad_index_array;
+static inline RD::VertexFormatID shader_quad_vertex_format_id;
+static inline RD::VertexFormatID shader_primitive_vertex_format_id;
+static inline ShaderCompiler shader_compiler;
+static inline uint32_t shader_pipeline_compilations[RSE::PIPELINE_SOURCE_MAX] = {};
+static inline Mutex shader_mutex;
 
 };
 
-struct RendererCanvasLight
-{
-	RID texture;
-	bool shadow_enabled = false;
-	float shadow_z_far = 0.0f;
-	float shadow_y_offset = 0.0f;
-	Transform2D shadow_directional_xform;
-};
+using RendererCanvasLight = std::tuple<RID, bool, float, float, Transform2D>;
 
 class RendererCanvasRenderRD : public RendererCanvasRender
 {
@@ -48067,15 +47695,7 @@ struct RenderTarget
 	GLuint sdf_texture_process[2] = {0, 0};
 	GLuint sdf_texture_write_fb = 0;
 
-	struct FBOCacheEntry
-	{
-		GLuint fbo = 0;
-		GLuint color = 0;
-		GLuint depth = 0;
-		bool depth_has_stencil = false;
-		Size2i size;
-		LocalVector<GLuint> allocated_textures;
-	};
+	using FBOCacheEntry = std::tuple<GLuint, GLuint, GLuint, bool, Size2i, LocalVector<GLuint>>;
 
 	RID overridden_color;
 	RID overridden_depth;
@@ -48909,20 +48529,7 @@ private:
 	static inline HashSet<RID> dummy_embedded_set;
 
 public:
-	struct Shaders
-	{
-		CanvasShaderGLES3 canvas_shader;
-		SkyShaderGLES3 sky_shader;
-		SceneShaderGLES3 scene_shader;
-		ParticlesShaderGLES3 particles_process_shader;
-		TexBlitShaderGLES3 tex_blit_shader;
-
-		ShaderCompiler compiler_canvas;
-		ShaderCompiler compiler_scene;
-		ShaderCompiler compiler_particles;
-		ShaderCompiler compiler_sky;
-		ShaderCompiler compiler_tex_blit;
-	};
+	using Shaders = std::tuple<CanvasShaderGLES3, SkyShaderGLES3, SceneShaderGLES3, ParticlesShaderGLES3, TexBlitShaderGLES3, ShaderCompiler, ShaderCompiler, ShaderCompiler, ShaderCompiler, ShaderCompiler>;
 
 	static inline Shaders* shaders = nullptr;
 
@@ -49093,16 +48700,7 @@ struct Mesh
 {
 	struct Surface
 	{
-		struct Attrib
-		{
-			bool enabled;
-			bool integer;
-			GLint size;
-			GLenum type;
-			GLboolean normalized;
-			GLsizei stride;
-			uint32_t offset;
-		};
+		using Attrib = std::tuple<bool, bool, GLint, GLenum, GLboolean, GLsizei, uint32_t>;
 
 		RSE::PrimitiveType primitive = RSE::PRIMITIVE_POINTS;
 		uint64_t format = 0;
@@ -50570,41 +50168,41 @@ public:
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].camera : Projection();
+		return li ? std::get<0>(li->shadow_transform[p_index]) : Projection();
 	}
 
 	_FORCE_INLINE_ static Transform3D light_instance_get_shadow_transform(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].transform : Transform3D();
+		return li ? std::get<1>(li->shadow_transform[p_index]) : Transform3D();
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_shadow_bias_scale(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].bias_scale : 0.0f;
+		return li ? std::get<4>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_shadow_range(RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].farplane : 0.0f;
+		return li ? std::get<2>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_shadow_range_begin(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].range_begin : 0.0f;
+		return li ? std::get<6>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static Vector2 light_instance_get_shadow_uv_scale(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].uv_scale : Vector2();
+		return li ? std::get<8>(li->shadow_transform[p_index]) : Vector2();
 	}
 
 	_FORCE_INLINE_ static void light_instance_set_directional_shadow_atlas_rect(
@@ -50612,7 +50210,7 @@ public:
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
 		if (li) {
-			li->shadow_transform[p_index].atlas_rect = p_atlas_rect;
+			std::get<7>(li->shadow_transform[p_index]) = p_atlas_rect;
 		}
 	}
 
@@ -50620,21 +50218,21 @@ public:
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].atlas_rect : Rect2();
+		return li ? std::get<7>(li->shadow_transform[p_index]) : Rect2();
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_directional_shadow_split(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].split : 0.0f;
+		return li ? std::get<3>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static float light_instance_get_directional_shadow_texel_size(
 		RID p_light_instance, int p_index)
 	{
 		LightInstance* li = light_instance_owner.get_or_null(p_light_instance);
-		return li ? li->shadow_transform[p_index].shadow_texel_size : 0.0f;
+		return li ? std::get<5>(li->shadow_transform[p_index]) : 0.0f;
 	}
 
 	_FORCE_INLINE_ static void light_instance_set_render_pass(RID p_light_instance, uint64_t p_pass)
@@ -50776,19 +50374,19 @@ public:
 	_FORCE_INLINE_ static RID reflection_probe_instance_get_probe(RID p_instance)
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-		return rpi ? rpi->probe : RID();
+		return rpi ? std::get<0>(*rpi) : RID();
 	}
 
 	_FORCE_INLINE_ static RID reflection_probe_instance_get_atlas(RID p_instance)
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-		return rpi ? rpi->atlas : RID();
+		return rpi ? std::get<2>(*rpi) : RID();
 	}
 
 	static Transform3D reflection_probe_instance_get_transform(RID p_instance)
 	{
 		ReflectionProbeInstance* rpi = reflection_probe_instance_owner.get_or_null(p_instance);
-		return rpi ? rpi->transform : Transform3D();
+		return rpi ? std::get<9>(*rpi) : Transform3D();
 	}
 
 	static GLuint reflection_probe_instance_get_texture(RID p_instance);
@@ -52786,17 +52384,7 @@ protected:
 	virtual bool _set_code_from_spirv(const ReflectShader& p_shader) override;
 
 public:
-	struct ShaderReflectionD3D12
-	{
-		uint32_t spirv_specialization_constants_ids_mask = 0;
-		uint32_t dxil_push_constant_stages = 0;
-		uint32_t nir_runtime_data_root_param_idx = 0;
-		Vector<ReflectionBindingSetDataD3D12> reflection_binding_sets_d3d12;
-		Vector<Vector<ReflectionBindingDataD3D12>> reflection_binding_set_uniforms_d3d12;
-		Vector<ReflectionSpecializationDataD3D12> reflection_specialization_data_d3d12;
-		Vector<uint8_t> root_signature_bytes;
-		uint32_t root_signature_crc = 0;
-	};
+	using ShaderReflectionD3D12 = std::tuple<uint32_t, uint32_t, uint32_t, Vector<ReflectionBindingSetDataD3D12>, Vector<Vector<ReflectionBindingDataD3D12>>, Vector<ReflectionSpecializationDataD3D12>, Vector<uint8_t>, uint32_t>;
 
 	RenderingShaderContainerD3D12();
 	RenderingShaderContainerD3D12(void* p_lib_d3d12);
@@ -53317,16 +52905,7 @@ private:
 		uint32_t nir_runtime_data_root_param_idx = UINT32_MAX;
 		PipelineType pipeline_type = PIPELINE_TYPE_RASTERIZATION;
 
-		struct UniformBindingInfo {
-			uint32_t stages = 0; // Actual shader stages using the uniform (0 if totally optimized out).
-			ResourceClass res_class = RES_CLASS_INVALID;
-			UniformType type = UNIFORM_TYPE_MAX;
-			uint32_t length = UINT32_MAX;
-			bool writable = false;
-			uint32_t resource_descriptor_offset = UINT32_MAX;
-			uint32_t sampler_descriptor_offset = UINT32_MAX;
-			uint32_t root_param_idx = UINT32_MAX;
-		};
+		using UniformBindingInfo = std::tuple<uint32_t, ResourceClass, UniformType, uint32_t, bool, uint32_t, uint32_t, uint32_t>;
 
 		struct UniformSet {
 			TightLocalVector<UniformBindingInfo> bindings;
@@ -55915,11 +55494,9 @@ class API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0), visionos(2.0)) MDShader 
 public:
 	CharString name;
 	Vector<UniformSet> sets;
-	struct {
-		uint32_t stages = {};
-		uint32_t binding = UINT32_MAX;
-		uint32_t size = 0;
-	} push_constants;
+	uint32_t push_constant_stages = {};
+	uint32_t push_constant_binding = UINT32_MAX;
+	uint32_t push_constant_size = 0;
 	DynamicOffsetLayout dynamic_offset_layout;
 	bool uses_argument_buffers = true;
 
@@ -63841,17 +63418,11 @@ public:
 	OS_Android(const OS_Android&) = delete;
 	OS_Android& operator=(const OS_Android&) = delete;
 
-	struct FontInfo
+	using FontInfo = std::tuple<String, HashSet<String>, HashSet<String>, int, int, bool, int, String>;
+	static FontInfo make_font_info()
 	{
-		String font_name;
-		HashSet<String> lang;
-		HashSet<String> script;
-		int weight = 400;
-		int stretch = 100;
-		bool italic = false;
-		int priority = 0;
-		String filename;
-	};
+		return FontInfo(String(), HashSet<String>(), HashSet<String>(), 400, 100, false, 0, String());
+	}
 
 	struct Data
 	{
@@ -64402,14 +63973,11 @@ public:
 		JOY_EVENT_HAT = 2
 	};
 
-	struct JoypadEvent {
-		int device = 0;
-		int type = 0;
-		int index = 0; // Can be either JoyAxis or JoyButton.
-		bool pressed = false;
-		float value = 0;
-		uint32_t hat = HatMask::CENTER;
-	};
+	using JoypadEvent = std::tuple<int, int, int, bool, float, uint32_t>;
+	static JoypadEvent make_joypad_event()
+	{
+		return JoypadEvent(0, 0, 0, false, 0.0f, HatMask::CENTER);
+	}
 
 private:
 	bool alt_mem = false;
@@ -66303,14 +65871,7 @@ class DisplayServerWindows : public DisplayServerDriver {
 	Mutex file_dialog_mutex;
 	List<FileDialogData *> file_dialogs;
 	HashMap<HWND, FileDialogData *> file_dialog_wnd;
-	struct FileDialogCallback {
-		Callable callback;
-		Variant status;
-		Variant files;
-		Variant index;
-		Variant options;
-		bool opt_in_cb = false;
-	};
+	using FileDialogCallback = std::tuple<Callable, Variant, Variant, Variant, Variant, bool>;
 	List<FileDialogCallback> pending_cbs;
 	void process_file_dialog_callbacks();
 

@@ -34,7 +34,9 @@
 
 #include "servers/display/display_server.h"
 
+#include <array>
 #include <cstdlib>
+#include <tuple>
 #include "core/os/os.h"
 #include "core/io/ip.h"
 #include "core/io/ip.h"
@@ -245,20 +247,7 @@ private:
 #include "core/os/os.h"
 #include <utility>
 
-template <typename I>
-class Iterable {
-	I _begin;
-	I _end;
 
-public:
-	I begin() { return _begin; }
-	I end() { return _end; }
-
-	Iterable(I &&p_begin, I &&p_end) :
-			_begin(std::move(p_begin)), _end(std::move(p_end)) {}
-	Iterable(const I &p_begin, const I &p_end) :
-			_begin(p_begin), _end(p_end) {}
-};
 
 #ifndef MEM_UNIQUE_PTR_H
 #define MEM_UNIQUE_PTR_H
@@ -563,37 +552,7 @@ public:
 
 	void _update_process(bool p_enable, bool p_for_children);
 
-	struct ChildrenIterator
-	{
-		_FORCE_INLINE_ Node*& operator*() const { return *_ptr; }
 
-		_FORCE_INLINE_ Node** operator->() const { return _ptr; }
-
-		_FORCE_INLINE_ ChildrenIterator& operator++()
-		{
-			_ptr++;
-			return *this;
-		}
-
-		_FORCE_INLINE_ ChildrenIterator& operator--()
-		{
-			_ptr--;
-			return *this;
-		}
-
-		_FORCE_INLINE_ bool operator==(const ChildrenIterator& b) const { return _ptr == b._ptr; }
-
-		_FORCE_INLINE_ bool operator!=(const ChildrenIterator& b) const { return _ptr != b._ptr; }
-
-		ChildrenIterator(Node** p_ptr) { _ptr = p_ptr; }
-
-		ChildrenIterator() {}
-
-		ChildrenIterator(const ChildrenIterator& p_it) { _ptr = p_it._ptr; }
-
-	private:
-		Node** _ptr = nullptr;
-	};
 
 private:
 	using GroupData = Pair<bool, SceneTreeGroup*>;
@@ -932,7 +891,7 @@ public:
 	/// The caller is responsible to ensure:
 	/// - The thread has the rights to access the node (is_accessible_from_caller_thread() == true).
 	/// - No children are inserted, removed, or have their index changed during iteration.
-	template <bool p_include_internal = true> Iterable<ChildrenIterator> iterate_children() const;
+	template <bool p_include_internal = true> Span<Node*> iterate_children() const;
 
 	int get_child_count(bool p_include_internal = true) const;
 	Node* get_child(int p_index, bool p_include_internal = true) const;
@@ -2359,18 +2318,7 @@ public:
 
 	using AnimationData = Pair<Ref<Animation>, String>;
 
-	struct PlaybackInfo
-	{
-		double time = 0.0;
-		double delta = 0.0;
-		double start = 0.0;
-		double end = 0.0;
-		bool seeked = false;
-		bool is_external_seeking = false;
-		Animation::LoopedFlag looped_flag = Animation::LOOPED_FLAG_NONE;
-		real_t weight = 0.0;
-		LocalVector<real_t>* track_weights = nullptr;
-	};
+	using PlaybackInfo = std::tuple<double, double, double, double, bool, bool, Animation::LoopedFlag, real_t, LocalVector<real_t>*>;
 
 	using AnimationInstance = Pair<Ref<Animation>, PlaybackInfo>;
 
@@ -2692,17 +2640,7 @@ public:
 
 	// Temporary state for blending process which needs to be started in the AnimationTree, pass
 	// through the AnimationNodes, and then return to the AnimationTree.
-	struct ProcessState
-	{
-		AnimationTree* tree = nullptr;
-		const AHashMap<NodePath, int>*
-			track_map; // TODO: Is there a better way to manage filter/tracks?
-		bool track_map_updated = false;
-		bool is_testing = false;
-		bool valid = false;
-		mutable AHashMap<String, InvalidInstance> invalid_instances;
-		uint64_t last_pass = 0;
-	};
+	using ProcessState = std::tuple<AnimationTree*, const AHashMap<NodePath, int>*, bool, bool, bool, AHashMap<String, InvalidInstance>, uint64_t>;
 
 	// For performance ProcessState needs to be passed down,
 	// but the scripting api was already exposed before this optimization was made.
@@ -2748,7 +2686,7 @@ protected:
 	_FORCE_INLINE_ virtual double get_process_delta(AnimationNodeInstance& p_instance,
 		const AnimationMixer::PlaybackInfo& p_playback_info) const
 	{
-		return p_playback_info.delta;
+		return std::get<1>(p_playback_info);
 	}
 
 	virtual NodeTimeInfo _process(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
@@ -3201,7 +3139,7 @@ public:
 	_FORCE_INLINE_ virtual double get_process_delta(AnimationNodeInstance& p_instance,
 		const AnimationMixer::PlaybackInfo& p_playback_info) const override
 	{
-		return p_playback_info.delta;
+		return std::get<1>(p_playback_info);
 	}
 
 	virtual NodeTimeInfo _process(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
@@ -8230,21 +8168,11 @@ public:
 	using ShapeData = Pair<Ref<Shape3D>, Transform3D>;
 #endif // PHYSICS_3D_DISABLED
 
-	struct Item
+	using Item = std::tuple<String, String, Ref<Mesh>, Transform3D, RSE::ShadowCastingSetting, Vector<ShapeData>, Ref<Texture2D>, Ref<NavigationMesh>, Transform3D, uint32_t>;
+	static inline Item make_item()
 	{
-		String name;
-		String category;
-		Ref<Mesh> mesh;
-		Transform3D mesh_transform;
-		RSE::ShadowCastingSetting mesh_cast_shadow = RSE::SHADOW_CASTING_SETTING_ON;
-#ifndef PHYSICS_3D_DISABLED
-		Vector<ShapeData> shapes;
-#endif // PHYSICS_3D_DISABLED
-		Ref<Texture2D> preview;
-		Ref<NavigationMesh> navigation_mesh;
-		Transform3D navigation_mesh_transform;
-		uint32_t navigation_layers = 1;
-	};
+		return Item(String(), String(), Ref<Mesh>(), Transform3D(), RSE::SHADOW_CASTING_SETTING_ON, Vector<ShapeData>(), Ref<Texture2D>(), Ref<NavigationMesh>(), Transform3D(), 1);
+	}
 
 private:
 	RBMap<int, Item> item_map;
@@ -8309,64 +8237,41 @@ public:
 #include "core/math/vector2.h"
 
 template <typename VecT>
-struct PhysicsRayParametersT
+using PhysicsRayParametersT = std::tuple<VecT, VecT, HashSet<RID>, uint32_t, bool, bool, bool, bool, bool>;
+template <typename VecT>
+inline PhysicsRayParametersT<VecT> make_physics_ray_params()
 {
-	VecT from;
-	VecT to;
-	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
-	bool collide_with_bodies = true;
-	bool collide_with_areas = false;
-	bool hit_from_inside = false;
-	bool hit_back_faces = true;
-	bool pick_ray = false;
-};
+	return PhysicsRayParametersT<VecT>(VecT(), VecT(), HashSet<RID>(), UINT32_MAX, true, false, false, true, false);
+}
 
 template <typename VecT>
-struct PhysicsRayResultT
+using PhysicsRayResultT = std::tuple<VecT, VecT, RID, int, int>;
+template <typename VecT>
+inline PhysicsRayResultT<VecT> make_physics_ray_result()
 {
-	VecT position;
-	VecT normal;
-	RID rid;
-	int shape = 0;
-	int face_index = -1;
-};
+	return PhysicsRayResultT<VecT>(VecT(), VecT(), RID(), 0, -1);
+}
 
 using PhysicsShapeResult = Pair<RID, int>;
 
 template <typename VecT, typename XformT = Transform2D>
-struct PhysicsShapeParametersT
+using PhysicsShapeParametersT = std::tuple<RID, XformT, VecT, real_t, HashSet<RID>, uint32_t, bool, bool>;
+template <typename VecT, typename XformT = Transform2D>
+inline PhysicsShapeParametersT<VecT, XformT> make_physics_shape_params()
 {
-	RID shape_rid;
-	XformT transform;
-	VecT motion;
-	real_t margin = 0.0;
-	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
-	bool collide_with_bodies = true;
-	bool collide_with_areas = false;
-};
+	return PhysicsShapeParametersT<VecT, XformT>(RID(), XformT(), VecT(), 0.0, HashSet<RID>(), UINT32_MAX, true, false);
+}
 
 template <typename VecT>
-struct PhysicsPointParametersT
+using PhysicsPointParametersT = std::tuple<VecT, HashSet<RID>, uint32_t, bool, bool, bool>;
+template <typename VecT>
+inline PhysicsPointParametersT<VecT> make_physics_point_params()
 {
-	VecT position;
-	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
-	bool collide_with_bodies = true;
-	bool collide_with_areas = false;
-	bool pick_point = false;
-};
+	return PhysicsPointParametersT<VecT>(VecT(), HashSet<RID>(), UINT32_MAX, true, false, false);
+}
 
 template <typename VecT>
-struct PhysicsShapeRestInfoT
-{
-	VecT point;
-	VecT normal;
-	RID rid;
-	int shape = 0;
-	VecT linear_velocity;
-};
+using PhysicsShapeRestInfoT = std::tuple<VecT, VecT, RID, int, VecT>;
 
 namespace PhysicsServer2DTypes
 {
@@ -8375,42 +8280,16 @@ using RayParameters = PhysicsRayParametersT<Vector2>;
 using RayResult = PhysicsRayResultT<Vector2>;
 using ShapeResult = PhysicsShapeResult;
 using PointParameters = PhysicsPointParametersT<Vector2>;
-
 using ShapeParameters = PhysicsShapeParametersT<Vector2, Transform2D>;
-
 using ShapeRestInfo = PhysicsShapeRestInfoT<Vector2>;
 
-struct MotionParameters
+using MotionParameters = std::tuple<Vector2, real_t, bool, HashSet<RID>, bool>;
+inline MotionParameters make_motion_params(const Vector2& p_motion = Vector2(), real_t p_margin = 0.08, bool p_recovery = false)
 {
-	Vector2 motion;
-	real_t margin = 0.08;
-	bool collide_separation_ray = false;
-	HashSet<RID> exclude_bodies;
-	bool recovery_as_collision = false;
+	return MotionParameters(p_motion, p_margin, false, HashSet<RID>(), p_recovery);
+}
 
-	MotionParameters() {}
-};
-
-struct MotionResult
-{
-	Vector2 travel;
-	Vector2 remainder;
-
-	Vector2 collision_point;
-	Vector2 collision_normal;
-	Vector2 collider_velocity;
-	real_t collision_depth = 0.0;
-	real_t collision_safe_fraction = 0.0;
-	real_t collision_unsafe_fraction = 0.0;
-	int collision_local_shape = 0;
-	RID collider;
-	int collider_shape = 0;
-
-	real_t get_angle(Vector2 p_up_direction) const
-	{
-		return Math::acos(collision_normal.dot(p_up_direction));
-	}
-};
+using MotionResult = std::tuple<Vector2, Vector2, Vector2, Vector2, Vector2, real_t, real_t, real_t, int, RID, int>;
 
 #ifndef DISABLE_DEPRECATED
 // Graveyard.
@@ -9233,18 +9112,7 @@ private:
 	RID self;
 	bool pickable = true;
 
-	struct Shape
-	{
-		Transform2D xform;
-		Transform2D xform_inv;
-		uint32_t bpid = 0;
-		Rect2 aabb_cache; // for rayqueries
-		GodotShape2D* shape = nullptr;
-		bool disabled = false;
-		bool one_way_collision = false;
-		real_t one_way_collision_margin = 0.0;
-		Vector2 one_way_collision_direction = Vector2(0.0, 1.0);
-	};
+	using Shape = std::tuple<Transform2D, Transform2D, uint32_t, Rect2, GodotShape2D*, bool, bool, real_t, Vector2>;
 
 	Vector<Shape> shapes;
 	GodotSpace2D* space = nullptr;
@@ -9302,25 +9170,25 @@ public:
 	_FORCE_INLINE_ GodotShape2D* get_shape(int p_index) const
 	{
 		CRASH_BAD_INDEX(p_index, shapes.size());
-		return shapes[p_index].shape;
+		return std::get<4>(shapes[p_index]);
 	}
 
 	_FORCE_INLINE_ const Transform2D& get_shape_transform(int p_index) const
 	{
 		CRASH_BAD_INDEX(p_index, shapes.size());
-		return shapes[p_index].xform;
+		return std::get<0>(shapes[p_index]);
 	}
 
 	_FORCE_INLINE_ const Transform2D& get_shape_inv_transform(int p_index) const
 	{
 		CRASH_BAD_INDEX(p_index, shapes.size());
-		return shapes[p_index].xform_inv;
+		return std::get<1>(shapes[p_index]);
 	}
 
 	_FORCE_INLINE_ const Rect2& get_shape_aabb(int p_index) const
 	{
 		CRASH_BAD_INDEX(p_index, shapes.size());
-		return shapes[p_index].aabb_cache;
+		return std::get<3>(shapes[p_index]);
 	}
 
 	_FORCE_INLINE_ const Transform2D& get_transform() const { return transform; }
@@ -9334,34 +9202,34 @@ public:
 	_FORCE_INLINE_ bool is_shape_disabled(int p_idx) const
 	{
 		ERR_FAIL_INDEX_V(p_idx, shapes.size(), false);
-		return shapes[p_idx].disabled;
+		return std::get<5>(shapes[p_idx]);
 	}
 
 	_FORCE_INLINE_ void set_shape_as_one_way_collision(
 		int p_idx, bool p_one_way_collision, real_t p_margin, const Vector2& p_direction)
 	{
 		CRASH_BAD_INDEX(p_idx, shapes.size());
-		shapes.write[p_idx].one_way_collision = p_one_way_collision;
-		shapes.write[p_idx].one_way_collision_margin = p_margin;
-		shapes.write[p_idx].one_way_collision_direction = p_direction;
+		std::get<6>(shapes.write[p_idx]) = p_one_way_collision;
+		std::get<7>(shapes.write[p_idx]) = p_margin;
+		std::get<8>(shapes.write[p_idx]) = p_direction;
 	}
 
 	_FORCE_INLINE_ bool is_shape_set_as_one_way_collision(int p_idx) const
 	{
 		CRASH_BAD_INDEX(p_idx, shapes.size());
-		return shapes[p_idx].one_way_collision;
+		return std::get<6>(shapes[p_idx]);
 	}
 
 	_FORCE_INLINE_ real_t get_shape_one_way_collision_margin(int p_idx) const
 	{
 		CRASH_BAD_INDEX(p_idx, shapes.size());
-		return shapes[p_idx].one_way_collision_margin;
+		return std::get<7>(shapes[p_idx]);
 	}
 
 	Vector2 get_shape_one_way_collision_direction(int p_idx) const
 	{
 		CRASH_BAD_INDEX(p_idx, shapes.size());
-		return shapes[p_idx].one_way_collision_direction;
+		return std::get<8>(shapes[p_idx]);
 	}
 
 	void set_collision_mask(uint32_t p_mask)
@@ -9655,19 +9523,7 @@ class GodotBody2D final : public GodotCollisionObject2D
 
 	List<Pair<GodotConstraint2D*, int>> constraint_list;
 
-	struct Contact
-	{
-		Vector2 local_pos;
-		Vector2 local_normal;
-		Vector2 local_velocity_at_pos;
-		real_t depth = 0.0;
-		int local_shape = 0;
-		Vector2 collider_pos;
-		int collider_shape = 0;
-		RID collider;
-		Vector2 collider_velocity_at_pos;
-		Vector2 impulse;
-	};
+	using Contact = std::tuple<Vector2, Vector2, Vector2, real_t, int, Vector2, int, RID, Vector2, Vector2>;
 
 	Vector<Contact> contacts; // no contacts by default
 	int contact_count = 0;
@@ -9927,9 +9783,9 @@ _FORCE_INLINE_ void GodotBody2D::add_contact(const Vector2& p_local_pos, const V
 		real_t least_depth = 1e20;
 		int least_deep = -1;
 		for (int i = 0; i < c_max; i++) {
-			if (i == 0 || c[i].depth < least_depth) {
+			if (i == 0 || std::get<3>(c[i]) < least_depth) {
 				least_deep = i;
-				least_depth = c[i].depth;
+				least_depth = std::get<3>(c[i]);
 			}
 		}
 
@@ -9941,16 +9797,16 @@ _FORCE_INLINE_ void GodotBody2D::add_contact(const Vector2& p_local_pos, const V
 		}
 	}
 
-	c[idx].local_pos = p_local_pos;
-	c[idx].local_normal = p_local_normal;
-	c[idx].local_velocity_at_pos = p_local_velocity_at_pos;
-	c[idx].depth = p_depth;
-	c[idx].local_shape = p_local_shape;
-	c[idx].collider_pos = p_collider_pos;
-	c[idx].collider_shape = p_collider_shape;
-	c[idx].collider = p_collider;
-	c[idx].collider_velocity_at_pos = p_collider_velocity_at_pos;
-	c[idx].impulse = p_impulse;
+	std::get<0>(c[idx]) = p_local_pos;
+	std::get<1>(c[idx]) = p_local_normal;
+	std::get<2>(c[idx]) = p_local_velocity_at_pos;
+	std::get<3>(c[idx]) = p_depth;
+	std::get<4>(c[idx]) = p_local_shape;
+	std::get<5>(c[idx]) = p_collider_pos;
+	std::get<6>(c[idx]) = p_collider_shape;
+	std::get<7>(c[idx]) = p_collider;
+	std::get<8>(c[idx]) = p_collider_velocity_at_pos;
+	std::get<9>(c[idx]) = p_impulse;
 }
 
 class GodotConstraint2D final {
@@ -9981,23 +9837,7 @@ class GodotConstraint2D final {
 	bool collide_B = false;
 	GodotSpace2D *space = nullptr;
 
-	struct Contact {
-		Vector2 position;
-		Vector2 normal;
-		Vector2 local_A, local_B;
-		Vector2 acc_impulse;
-		real_t acc_normal_impulse = 0.0;
-		real_t acc_tangent_impulse = 0.0;
-		real_t acc_bias_impulse = 0.0;
-		real_t acc_bias_impulse_center_of_mass = 0.0;
-		real_t mass_normal = 0.0, mass_tangent = 0.0;
-		real_t bias = 0.0;
-		real_t depth = 0.0;
-		bool active = false;
-		bool used = false;
-		Vector2 rA, rB;
-		real_t bounce = 0.0;
-	};
+	using Contact = std::tuple<Vector2, Vector2, Vector2, Vector2, Vector2, real_t, real_t, real_t, real_t, real_t, real_t, real_t, real_t, bool, bool, Vector2, Vector2, real_t>;
 
 	Vector2 offset_B;
 	Vector2 sep_axis;
@@ -12879,18 +12719,11 @@ struct CollisionState2D {
 
 	using ShapeSlot = CollisionShapeSlotT<Transform2D, Shape2D>;
 
-	struct ShapeData {
-		Transform2D xform;
-		Node *owner_node = nullptr;
-
-		using Shape = Pair<Ref<Shape2D>, int>;
-
-		Vector<Shape> shapes;
-		bool disabled = false;
-		bool one_way_collision = false;
-		real_t one_way_collision_margin = 0.0f;
-		Vector2 one_way_collision_direction = Vector2(0.0f, 1.0f);
-	};
+	using ShapeEntry = Pair<Ref<Shape2D>, int>;
+	using ShapeData = std::tuple<Transform2D, Node*, Vector<ShapeEntry>, bool, bool, real_t, Vector2>;
+	static inline ShapeData make_shape_data(Node *p_owner = nullptr) {
+		return ShapeData(Transform2D(), p_owner, Vector<ShapeEntry>(), false, false, 0.0f, Vector2(0.0f, 1.0f));
+	}
 
 	RID rid;
 	bool area = false;
@@ -13755,33 +13588,10 @@ public:
 		MODIFICATION_STACKHOLDER,
 	};
 
-	struct JointData {
-		int bone_idx = -1;
-		NodePath bone2d_node;
-		NodePath physical_bone_node;
-		bool rotate_from_joint = false;
-		bool enable_constraint = false;
-		float constraint_angle_min = 0.0f;
-		float constraint_angle_max = float(Math::TAU);
-		bool constraint_angle_invert = false;
-		bool constraint_in_localspace = true;
-		bool joint_draw_gizmo = true;
-		Vector2 magnet_position;
-		bool use_target_rotation = false;
-		bool override_defaults = false;
-		float stiffness = 3.0f;
-		float mass = 0.75f;
-		float damping = 0.75f;
-		bool use_gravity = false;
-		Vector2 gravity = Vector2(0, 6.0f);
-		Vector2 force;
-		Vector2 acceleration;
-		Vector2 velocity;
-		Vector2 last_position;
-		Vector2 dynamic_position;
-		Vector2 last_noncollision_position;
-		bool simulating = false;
-	};
+	using JointData = std::tuple<int, NodePath, NodePath, bool, bool, float, float, bool, bool, bool, Vector2, bool, bool, float, float, float, bool, Vector2, Vector2, Vector2, Vector2, Vector2, Vector2, Vector2, bool>;
+	static inline JointData make_joint_data() {
+		return JointData(-1, NodePath(), NodePath(), false, false, 0.0f, float(Math::TAU), false, true, true, Vector2(), false, false, 3.0f, 0.75f, 0.75f, false, Vector2(0, 6.0f), Vector2(), Vector2(), Vector2(), Vector2(), Vector2(), Vector2(), false);
+	}
 
 private:
 	Type modification_type = MODIFICATION_NONE;
@@ -15556,23 +15366,11 @@ public:
 			TileSetAtlasSource::TRANSFORM_TRANSPOSE);
 
 private:
-	struct TileAlternativesData
+	using TileAlternativesData = std::tuple<Vector2i, Vector2i, int, Vector2i, real_t, TileSetAtlasSource::TileAnimationMode, LocalVector<real_t>, HashMap<int, TileData*>, Vector<int>, int>;
+	static inline TileAlternativesData make_tile_alternatives_data()
 	{
-		Vector2i size_in_atlas = Vector2i(1, 1);
-		Vector2i texture_offset;
-
-		// Animation
-		int animation_columns = 0;
-		Vector2i animation_separation;
-		real_t animation_speed = 1.0;
-		TileSetAtlasSource::TileAnimationMode animation_mode = TILE_ANIMATION_MODE_DEFAULT;
-		LocalVector<real_t> animation_frames_durations;
-
-		// Alternatives
-		HashMap<int, TileData*> alternatives;
-		Vector<int> alternatives_ids;
-		int next_alternative_id = 1;
-	};
+		return TileAlternativesData(Vector2i(1, 1), Vector2i(), 0, Vector2i(), 1.0, TILE_ANIMATION_MODE_DEFAULT, LocalVector<real_t>(), HashMap<int, TileData*>(), Vector<int>(), 1);
+	}
 
 	bool initializing = true;
 
@@ -16828,38 +16626,15 @@ using ShapeParameters = PhysicsShapeParametersT<Vector3, Transform3D>;
 
 using ShapeRestInfo = PhysicsShapeRestInfoT<Vector3>;
 
-struct MotionParameters
+using MotionParameters = std::tuple<Transform3D, Vector3, real_t, int, bool, HashSet<RID>, bool>;
+inline MotionParameters make_motion_params(const Transform3D& p_from = Transform3D(), const Vector3& p_motion = Vector3(), real_t p_margin = 0.001)
 {
-	Transform3D from;
-	Vector3 motion;
-	real_t margin = 0.001;
-	int max_collisions = 1;
-	bool collide_separation_ray = false;
-	HashSet<RID> exclude_bodies;
-	bool recovery_as_collision = false;
-
-	MotionParameters() {}
-
-	MotionParameters(const Transform3D& p_from, const Vector3& p_motion, real_t p_margin = 0.001)
-		: from(p_from), motion(p_motion), margin(p_margin)
-	{
-	}
-};
+	return MotionParameters(p_from, p_motion, p_margin, 1, false, HashSet<RID>(), false);
+}
 
 using MotionCollision = Pair<Pair<std::array<Vector3, 4>, real_t>, Pair<RID, Pair<int, int>>>;
-
-struct MotionResult
-{
-	Vector3 travel;
-	Vector3 remainder;
-	real_t collision_depth = 0.0;
-	real_t collision_safe_fraction = 0.0;
-	real_t collision_unsafe_fraction = 0.0;
-
-	static const int MAX_COLLISIONS = 32;
-	MotionCollision collisions[MAX_COLLISIONS];
-	int collision_count = 0;
-};
+inline constexpr int MOTION_MAX_COLLISIONS = 32;
+using MotionResult = std::tuple<Vector3, Vector3, real_t, real_t, real_t, std::array<MotionCollision, MOTION_MAX_COLLISIONS>, int>;
 
 #ifndef DISABLE_DEPRECATED
 // Graveyard.
@@ -20569,15 +20344,7 @@ public:
 
 class Image;
 
-class LightmapDenoiser : public RefCounted
-{
-protected:
-	static Ref<LightmapDenoiser> (*create_function)();
 
-public:
-	virtual Ref<Image> denoise_image(const Ref<Image>& p_image) = 0;
-	static Ref<LightmapDenoiser> create();
-};
 
 class LightmapRaycaster : public RefCounted
 {
@@ -21915,61 +21682,16 @@ public:
 
 	typedef Pair<int, Quaternion> BoneRot;
 
-	struct ConstraintSetting {
-		float amount = 1.0f;
-
-		String apply_bone_name;
-		int apply_bone = -1;
-
-		ReferenceType reference_type = REFERENCE_TYPE_BONE;
-		String reference_bone_name;
-		int reference_bone = -1;
-		NodePath reference_node;
-
-		bool relative = true;
-		bool additive = false;
-
-		// Aim settings.
-		BoneAxis forward_axis = BONE_AXIS_PLUS_Y;
-		bool use_euler = false;
-		Vector3::Axis primary_rotation_axis = Vector3::AXIS_X;
-		bool use_secondary_rotation = true;
-
-		// Convert Transform settings.
-		TransformMode apply_transform_mode = TRANSFORM_MODE_POSITION;
-		Vector3::Axis apply_axis = Vector3::AXIS_X;
-		float apply_range_min = 0.0f;
-		float apply_range_max = 0.0f;
-		TransformMode reference_transform_mode = TRANSFORM_MODE_POSITION;
-		Vector3::Axis reference_axis = Vector3::AXIS_X;
-		float reference_range_min = 0.0f;
-		float reference_range_max = 0.0f;
-
-		// Copy Transform settings.
-		uint32_t copy_flags = TRANSFORM_FLAG_ALL;
-		uint32_t axis_flags = AXIS_FLAG_ALL;
-		uint32_t invert_flags = 0;
-
-		// Chain & Twist Disperser settings (shared by LIMIT_ANGULAR_VELOCITY and TWIST_DISPERSER).
-		BoneJoint root_bone = {String(), -1};
-		BoneJoint end_bone = {String(), -1};
-		bool joints_dirty = false;
-		DisperseMode disperse_mode = DISPERSE_MODE_EVEN;
-		bool twist_from_rest = true;
-		Quaternion twist_from;
-		LocalVector<DisperseJointSetting> joints;
-		bool extend_end_bone = false;
-		BoneDirection end_bone_direction = BONE_DIRECTION_FROM_PARENT;
-		float weight_position = 0.5f;
-		Ref<Curve> damping_curve;
-
-		bool is_relative_effective(ConstraintType p_type) const {
-			if (p_type != CONSTRAINT_AIM && reference_type == REFERENCE_TYPE_NODE) {
-				return false;
-			}
-			return relative;
+	using ConstraintSetting = std::tuple<float, String, int, ReferenceType, String, int, NodePath, bool, bool, BoneAxis, bool, Vector3::Axis, bool, TransformMode, Vector3::Axis, float, float, TransformMode, Vector3::Axis, float, float, uint32_t, uint32_t, uint32_t, BoneJoint, BoneJoint, bool, DisperseMode, bool, Quaternion, LocalVector<DisperseJointSetting>, bool, BoneDirection, float, Ref<Curve>>;
+	static inline ConstraintSetting make_constraint_setting() {
+		return ConstraintSetting(1.0f, String(), -1, REFERENCE_TYPE_BONE, String(), -1, NodePath(), true, false, BONE_AXIS_PLUS_Y, false, Vector3::AXIS_X, true, TRANSFORM_MODE_POSITION, Vector3::AXIS_X, 0.0f, 0.0f, TRANSFORM_MODE_POSITION, Vector3::AXIS_X, 0.0f, 0.0f, TRANSFORM_FLAG_ALL, AXIS_FLAG_ALL, 0, BoneJoint(String(), -1), BoneJoint(String(), -1), false, DISPERSE_MODE_EVEN, true, Quaternion(), LocalVector<DisperseJointSetting>(), false, BONE_DIRECTION_FROM_PARENT, 0.5f, Ref<Curve>());
+	}
+	static inline bool _cs_is_relative_effective(const ConstraintSetting &p_s, ConstraintType p_type) {
+		if (p_type != CONSTRAINT_AIM && std::get<3>(p_s) == REFERENCE_TYPE_NODE) {
+			return false;
 		}
-	};
+		return std::get<7>(p_s);
+	}
 
 protected:
 	ConstraintType constraint_type = CONSTRAINT_COPY_TRANSFORM;
@@ -27184,25 +26906,13 @@ class MenuBar : public Control
 	String language;
 	TextDirection text_direction = TEXT_DIRECTION_AUTO;
 
-	struct Menu
+	using Menu = std::tuple<String, String, Ref<TextLine>, bool, bool, RID, NativeMenu::SystemMenus>;
+	static inline Menu make_menu(const String& p_name = String())
 	{
-		String name;
-		String tooltip;
-
-		Ref<TextLine> text_buf;
-		bool hidden = false;
-		bool disabled = false;
-		RID submenu_rid;
-		NativeMenu::SystemMenus sysmenu_id = NativeMenu::INVALID_MENU_ID;
-
-		Menu(const String& p_name)
-		{
-			name = p_name;
-			text_buf.instantiate();
-		}
-
-		Menu() { text_buf.instantiate(); }
-	};
+		Ref<TextLine> tb;
+		tb.instantiate();
+		return Menu(p_name, String(), tb, false, false, RID(), NativeMenu::INVALID_MENU_ID);
+	}
 
 	Vector<Menu> menu_cache;
 
@@ -28858,20 +28568,11 @@ public:
 	};
 
 private:
-	struct Slot
+	using Slot = std::tuple<bool, int, Color, Ref<Texture2D>, bool, int, Color, Ref<Texture2D>, bool>;
+	static inline Slot make_slot()
 	{
-		bool enable_left = false;
-		int type_left = 0;
-		Color color_left = Color(1, 1, 1, 1);
-		Ref<Texture2D> custom_port_icon_left;
-
-		bool enable_right = false;
-		int type_right = 0;
-		Color color_right = Color(1, 1, 1, 1);
-		Ref<Texture2D> custom_port_icon_right;
-
-		bool draw_stylebox = true;
-	};
+		return Slot(false, 0, Color(1, 1, 1, 1), Ref<Texture2D>(), false, 0, Color(1, 1, 1, 1), Ref<Texture2D>(), true);
+	}
 
 
 
@@ -29081,80 +28782,6 @@ class ScrollBar;
 class Shortcut;
 class SpinBox;
 
-class ViewPanner final : public RefCounted
-{
-public:
-	enum ControlScheme
-	{
-		SCROLL_ZOOMS,
-		SCROLL_PANS,
-	};
-
-	enum PanAxis
-	{
-		PAN_AXIS_BOTH,
-		PAN_AXIS_HORIZONTAL,
-		PAN_AXIS_VERTICAL,
-	};
-
-	enum DragType
-	{
-		DRAG_TYPE_NONE,
-		DRAG_TYPE_PAN,
-		DRAG_TYPE_ZOOM,
-	};
-
-	enum ZoomStyle
-	{
-		ZOOM_VERTICAL,
-		ZOOM_HORIZONTAL,
-	};
-
-private:
-	int scroll_speed = 32;
-	float scroll_zoom_factor = 1.1;
-	PanAxis pan_axis = PAN_AXIS_BOTH;
-
-	bool pan_key_pressed = false;
-	bool force_drag = false;
-
-	DragType drag_type = DragType::DRAG_TYPE_NONE;
-
-	ZoomStyle zoom_style = ZoomStyle::ZOOM_VERTICAL;
-
-	Vector2 drag_zoom_position;
-	float drag_zoom_sensitivity_factor = -0.01f;
-
-	bool enable_rmb = false;
-	bool simple_panning_enabled = false;
-
-	Ref<Shortcut> pan_view_shortcut;
-
-	ControlScheme control_scheme = SCROLL_ZOOMS;
-	Node* warped_panning_owner = nullptr;
-
-public:
-	void set_control_scheme(ControlScheme p_scheme);
-	void set_enable_rmb(bool p_enable);
-	void set_pan_shortcut(Ref<Shortcut> p_shortcut);
-	void set_simple_panning_enabled(bool p_enabled);
-	void set_scroll_speed(int p_scroll_speed);
-	void set_scroll_zoom_factor(float p_scroll_zoom_factor);
-	void set_pan_axis(PanAxis p_pan_axis);
-	void set_zoom_style(ZoomStyle p_zoom_style);
-
-	void setup(ControlScheme p_scheme, Ref<Shortcut> p_shortcut, bool p_simple_panning);
-	void setup_warped_panning(Node* p_owner, bool p_allowed);
-
-	bool is_panning() const;
-	void set_force_drag(bool p_force);
-
-	bool gui_input(const InputEvent& p_ev, Rect2 p_canvas_rect = Rect2());
-	void release_pan_key();
-
-	ViewPanner() = default;
-};
-
 class GraphEditMinimap : public Control
 {
 	friend class GraphEdit;
@@ -29222,7 +28849,6 @@ public:
 		friend class GraphEdit;
 	};
 
-	// Should be in sync with ControlScheme in ViewPanner.
 	enum PanningScheme
 	{
 		SCROLL_ZOOMS,
@@ -29252,7 +28878,6 @@ private:
 	ScrollBar* h_scrollbar = nullptr;
 	ScrollBar* v_scrollbar = nullptr;
 
-	Ref<ViewPanner> panner;
 	bool warped_panning = true;
 
 	bool show_menu = true;
@@ -29581,7 +29206,6 @@ public:
 	bool is_connection_lines_antialiased() const;
 
 	Control* get_menu_hbox();
-	Ref<ViewPanner> get_panner();
 	void set_warped_panning(bool p_warped);
 	void update_warped_panning();
 
@@ -30209,23 +29833,11 @@ class EditorFileSystemDirectory
 	EditorFileSystemDirectory* parent = nullptr;
 	Vector<EditorFileSystemDirectory*> subdirs;
 
-	struct FileInfo
+	using FileInfo = std::tuple<String, String, String, ResourceUID::ID, uint64_t, uint64_t, String, Vector<String>, bool, String, Vector<String>, bool>;
+	static inline FileInfo make_file_info()
 	{
-		String file;
-		String type;
-		String resource_script_class; // If any resource has script with a global class name,
-										  // its found here.
-		ResourceUID::ID uid = ResourceUID::INVALID_ID;
-		uint64_t modified_time = 0;
-		uint64_t import_modified_time = 0;
-		String import_md5;
-		Vector<String> import_dest_paths;
-		bool import_valid = false;
-		String import_group_file;
-		Vector<String> deps;
-		bool verified = false; // used for checking changes
-
-	};
+		return FileInfo(String(), String(), String(), ResourceUID::INVALID_ID, 0, 0, String(), Vector<String>(), false, String(), Vector<String>(), false);
+	}
 
 	Vector<FileInfo*> files;
 
@@ -30596,45 +30208,16 @@ private:
 	using TableColumn = Pair<Pair<String, Pair<bool, bool>>, std::array<int, 4>>;
 	using TableData = Pair<Pair<LocalVector<TableColumn>, Pair<LocalVector<float>, LocalVector<float>>>, Pair<String, Pair<std::array<int, 4>, InlineAlignment>>>;
 
-	struct FXData
+	using FXData = std::tuple<double, bool, int, float, uint64_t, uint64_t, Vector2, float, float, float, float, float, float, Color, float>;
+	static inline FXData make_fx_data()
 	{
-		double elapsed_time = 0.0;
-		bool connected = true;
-
-		int strength = 0;
-		float rate = 0.0f;
-		uint64_t _current_rng = 0;
-		uint64_t _previous_rng = 0;
-		Vector2 prev_off;
-
-		float frequency = 1.0f;
-		float amplitude = 1.0f;
-		float radius = 1.0f;
-		float saturation = 0.9f;
-		float value = 1.0f;
-		float speed = 1.0f;
-		Color color = Color(1.0, 1.0, 1.0, 0.25);
-		float ease = -2.0f;
-
-		explicit FXData(ItemType p_type);
-		~FXData();
-
-		void reroll_random()
-		{
-			_previous_rng = _current_rng;
-			_current_rng = Math::rand();
-		}
-
-		uint64_t offset_random(int p_index)
-		{
-			return (_current_rng >> (p_index % 64)) | (_current_rng << (64 - (p_index % 64)));
-		}
-
-		uint64_t offset_previous_random(int p_index)
-		{
-			return (_previous_rng >> (p_index % 64)) | (_previous_rng << (64 - (p_index % 64)));
-		}
-	};
+		return FXData(0.0, true, 0, 0.0f, 0, 0, Vector2(), 1.0f, 1.0f, 1.0f, 0.9f, 1.0f, 1.0f, Color(1.0, 1.0, 1.0, 0.25), -2.0f);
+	}
+	static inline void _fx_reroll_random(FXData& p_fx)
+	{
+		std::get<5>(p_fx) = std::get<4>(p_fx);
+		std::get<4>(p_fx) = Math::rand();
+	}
 
 	struct Item
 	{
@@ -32214,29 +31797,14 @@ private:
 	/* Versioning */
 	struct Caret;
 
-	struct TextOperation
+	enum TextOperationType
 	{
-		enum Type
-		{
-			TYPE_NONE,
-			TYPE_INSERT,
-			TYPE_REMOVE
-		};
-
-		Vector<Caret> start_carets;
-		Vector<Caret> end_carets;
-
-		Type type = TYPE_NONE;
-		int from_line = 0;
-		int from_column = 0;
-		int to_line = 0;
-		int to_column = 0;
-		String text;
-		uint32_t prev_version = 0;
-		uint32_t version = 0;
-		bool chain_forward = false;
-		bool chain_backward = false;
+		TEXT_OP_NONE,
+		TEXT_OP_INSERT,
+		TEXT_OP_REMOVE
 	};
+
+	using TextOperation = std::tuple<Vector<Caret>, Vector<Caret>, TextOperationType, int, int, int, int, String, uint32_t, uint32_t, bool, bool>;
 
 	bool undo_enabled = true;
 	int undo_stack_max_size = 50;
@@ -33842,26 +33410,13 @@ private:
 	int drop_mode_flags = 0;
 	static constexpr int COLUMN_NOT_FOUND = -100;
 
-	struct ColumnInfo
+	using ColumnInfo = std::tuple<RID, int, int, bool, bool, String, String, String, HorizontalAlignment, Ref<TextParagraph>, String, Control::TextDirection, int, bool>;
+	static inline ColumnInfo make_column_info()
 	{
-		mutable RID accessibility_col_element;
-		int custom_min_width = 0;
-		int expand_ratio = 1;
-		bool expand = true;
-		bool clip_content = false;
-		String title_tooltip;
-		String title;
-		String xl_title;
-		HorizontalAlignment title_alignment = HORIZONTAL_ALIGNMENT_CENTER;
-		Ref<TextParagraph> text_buf;
-		String language;
-		Control::TextDirection text_direction = Control::TEXT_DIRECTION_INHERITED;
-
-		mutable int cached_minimum_width = 0;
-		mutable bool cached_minimum_width_dirty = true;
-
-		ColumnInfo() { text_buf.instantiate(); }
-	};
+		Ref<TextParagraph> tb;
+		tb.instantiate();
+		return ColumnInfo(RID(), 0, 1, true, false, String(), String(), String(), HORIZONTAL_ALIGNMENT_CENTER, tb, String(), Control::TEXT_DIRECTION_INHERITED, 0, true);
+	}
 
 	bool show_column_titles = false;
 
@@ -34837,15 +34392,7 @@ class Node;
 
 struct CSGBrush
 {
-	struct Face
-	{
-		Vector3 vertices[3];
-		Vector2 uvs[3];
-		AABB aabb;
-		bool smooth = false;
-		bool invert = false;
-		int material = 0;
-	};
+	using Face = std::tuple<std::array<Vector3, 3>, std::array<Vector2, 3>, AABB, bool, bool, int>;
 
 	Vector<Face> faces;
 	Vector<Ref<Material>> materials;
@@ -34853,10 +34400,10 @@ struct CSGBrush
 	inline void _regen_face_aabbs()
 	{
 		for (int i = 0; i < faces.size(); i++) {
-			faces.write[i].aabb = AABB();
-			faces.write[i].aabb.position = faces[i].vertices[0];
-			faces.write[i].aabb.expand_to(faces[i].vertices[1]);
-			faces.write[i].aabb.expand_to(faces[i].vertices[2]);
+			std::get<2>(faces.write[i]) = AABB();
+			std::get<2>(faces.write[i]).position = std::get<0>(faces[i])[0];
+			std::get<2>(faces.write[i]).expand_to(std::get<0>(faces[i])[1]);
+			std::get<2>(faces.write[i]).expand_to(std::get<0>(faces[i])[2]);
 		}
 	}
 
