@@ -470,7 +470,6 @@ struct DisplayServerKeyEvent
 	int mod = 0;
 };
 
-class NativeMenu;
 class Texture2D;
 
 #undef CursorShape
@@ -1841,109 +1840,104 @@ public:
 	virtual ~NativeMenuDriver();
 };
 
-class NativeMenu final
+namespace NativeMenu
 {
-	friend class NativeMenuDriver;
-
-	static void _bind_driver(NativeMenuDriver* p_driver);
-	static void _unbind_driver(NativeMenuDriver* p_driver);
-
-public:
-	NativeMenu() = delete;
+	void _bind_driver(NativeMenuDriver* p_driver);
+	void _unbind_driver(NativeMenuDriver* p_driver);
 
 	using Feature = NativeMenuEnums::Feature;
 	using SystemMenus = NativeMenuEnums::SystemMenus;
 
-	static constexpr Feature FEATURE_GLOBAL_MENU = NativeMenuEnums::FEATURE_GLOBAL_MENU;
-	static constexpr Feature FEATURE_POPUP_MENU = NativeMenuEnums::FEATURE_POPUP_MENU;
-	static constexpr Feature FEATURE_OPEN_CLOSE_CALLBACK =
+	inline constexpr Feature FEATURE_GLOBAL_MENU = NativeMenuEnums::FEATURE_GLOBAL_MENU;
+	inline constexpr Feature FEATURE_POPUP_MENU = NativeMenuEnums::FEATURE_POPUP_MENU;
+	inline constexpr Feature FEATURE_OPEN_CLOSE_CALLBACK =
 		NativeMenuEnums::FEATURE_OPEN_CLOSE_CALLBACK;
-	static constexpr Feature FEATURE_HOVER_CALLBACK = NativeMenuEnums::FEATURE_HOVER_CALLBACK;
-	static constexpr Feature FEATURE_KEY_CALLBACK = NativeMenuEnums::FEATURE_KEY_CALLBACK;
+	inline constexpr Feature FEATURE_HOVER_CALLBACK = NativeMenuEnums::FEATURE_HOVER_CALLBACK;
+	inline constexpr Feature FEATURE_KEY_CALLBACK = NativeMenuEnums::FEATURE_KEY_CALLBACK;
 
-	static constexpr SystemMenus INVALID_MENU_ID = NativeMenuEnums::INVALID_MENU_ID;
-	static constexpr SystemMenus MAIN_MENU_ID = NativeMenuEnums::MAIN_MENU_ID;
-	static constexpr SystemMenus APPLICATION_MENU_ID = NativeMenuEnums::APPLICATION_MENU_ID;
-	static constexpr SystemMenus WINDOW_MENU_ID = NativeMenuEnums::WINDOW_MENU_ID;
-	static constexpr SystemMenus HELP_MENU_ID = NativeMenuEnums::HELP_MENU_ID;
-	static constexpr SystemMenus DOCK_MENU_ID = NativeMenuEnums::DOCK_MENU_ID;
+	inline constexpr SystemMenus INVALID_MENU_ID = NativeMenuEnums::INVALID_MENU_ID;
+	inline constexpr SystemMenus MAIN_MENU_ID = NativeMenuEnums::MAIN_MENU_ID;
+	inline constexpr SystemMenus APPLICATION_MENU_ID = NativeMenuEnums::APPLICATION_MENU_ID;
+	inline constexpr SystemMenus WINDOW_MENU_ID = NativeMenuEnums::WINDOW_MENU_ID;
+	inline constexpr SystemMenus HELP_MENU_ID = NativeMenuEnums::HELP_MENU_ID;
+	inline constexpr SystemMenus DOCK_MENU_ID = NativeMenuEnums::DOCK_MENU_ID;
 
-	static inline NativeMenuDriver* driver = nullptr;
+	inline NativeMenuDriver* driver = nullptr;
 
-	static void initialize();
-	static void finalize();
-	_FORCE_INLINE_ static bool is_initialized() { return driver != nullptr; }
-	_FORCE_INLINE_ static NativeMenuDriver* get_driver() { return driver; }
-	template <typename T> _FORCE_INLINE_ static T* driver_as()
+	void initialize();
+	void finalize();
+	_FORCE_INLINE_ bool is_initialized() { return driver != nullptr; }
+	_FORCE_INLINE_ NativeMenuDriver* get_driver() { return driver; }
+	template <typename T> _FORCE_INLINE_ T* driver_as()
 	{
 		return dynamic_cast<T*>(driver);
 	}
 
-	static bool has_feature(Feature p_feature);
+	bool has_feature(Feature p_feature);
 
-	static bool has_system_menu(SystemMenus p_menu_id);
-	static RID get_system_menu(SystemMenus p_menu_id);
-	static String get_system_menu_name(SystemMenus p_menu_id);
+	bool has_system_menu(SystemMenus p_menu_id);
+	RID get_system_menu(SystemMenus p_menu_id);
+	String get_system_menu_name(SystemMenus p_menu_id);
 
-	static String get_system_menu_text(SystemMenus p_menu_id);
-	static void set_system_menu_text(SystemMenus p_menu_id, const String& p_name);
+	String get_system_menu_text(SystemMenus p_menu_id);
+	void set_system_menu_text(SystemMenus p_menu_id, const String& p_name);
 
-	static RID create_menu();
-	static bool has_menu(const RID& p_rid);
-	static void free_menu(const RID& p_rid);
+	RID create_menu();
+	bool has_menu(const RID& p_rid);
+	void free_menu(const RID& p_rid);
 
-	static Size2 get_size(const RID& p_rid);
-	static void popup(const RID& p_rid, const Vector2i& p_position);
+	Size2 get_size(const RID& p_rid);
+	void popup(const RID& p_rid, const Vector2i& p_position);
 
-	static void set_interface_direction(const RID& p_rid, bool p_is_rtl);
+	void set_interface_direction(const RID& p_rid, bool p_is_rtl);
 
-	static void set_minimum_width(const RID& p_rid, float p_width);
-	static float get_minimum_width(const RID& p_rid);
+	void set_minimum_width(const RID& p_rid, float p_width);
+	float get_minimum_width(const RID& p_rid);
 
-	static bool is_opened(const RID& p_rid);
+	bool is_opened(const RID& p_rid);
 
-	static int add_separator(const RID& p_rid, int p_index = -1);
+	int add_separator(const RID& p_rid, int p_index = -1);
 
-	static int find_item_index_with_text(const RID& p_rid, const String& p_text);
-	static int find_item_index_with_submenu(const RID& p_rid, const RID& p_submenu_rid);
+	int find_item_index_with_text(const RID& p_rid, const String& p_text);
+	int find_item_index_with_submenu(const RID& p_rid, const RID& p_submenu_rid);
 
-	static bool is_item_checked(const RID& p_rid, int p_idx);
-	static bool is_item_indeterminate(const RID& p_rid, int p_idx);
-	static bool is_item_checkable(const RID& p_rid, int p_idx);
-	static bool is_item_radio_checkable(const RID& p_rid, int p_idx);
-	static String get_item_text(const RID& p_rid, int p_idx);
-	static RID get_item_submenu(const RID& p_rid, int p_idx);
-	static Key get_item_accelerator(const RID& p_rid, int p_idx);
-	static bool is_item_disabled(const RID& p_rid, int p_idx);
-	static bool is_item_hidden(const RID& p_rid, int p_idx);
-	static String get_item_tooltip(const RID& p_rid, int p_idx);
-	static int get_item_state(const RID& p_rid, int p_idx);
-	static int get_item_max_states(const RID& p_rid, int p_idx);
-	static Ref<Texture2D> get_item_icon(const RID& p_rid, int p_idx);
-	static int get_item_indentation_level(const RID& p_rid, int p_idx);
+	bool is_item_checked(const RID& p_rid, int p_idx);
+	bool is_item_indeterminate(const RID& p_rid, int p_idx);
+	bool is_item_checkable(const RID& p_rid, int p_idx);
+	bool is_item_radio_checkable(const RID& p_rid, int p_idx);
+	String get_item_text(const RID& p_rid, int p_idx);
+	RID get_item_submenu(const RID& p_rid, int p_idx);
+	Key get_item_accelerator(const RID& p_rid, int p_idx);
+	bool is_item_disabled(const RID& p_rid, int p_idx);
+	bool is_item_hidden(const RID& p_rid, int p_idx);
+	String get_item_tooltip(const RID& p_rid, int p_idx);
+	int get_item_state(const RID& p_rid, int p_idx);
+	int get_item_max_states(const RID& p_rid, int p_idx);
+	Ref<Texture2D> get_item_icon(const RID& p_rid, int p_idx);
+	int get_item_indentation_level(const RID& p_rid, int p_idx);
 
-	static void set_item_checked(const RID& p_rid, int p_idx, bool p_checked);
-	static void set_item_indeterminate(const RID& p_rid, int p_idx, bool p_indeterminate);
-	static void set_item_checkable(const RID& p_rid, int p_idx, bool p_checkable);
-	static void set_item_radio_checkable(const RID& p_rid, int p_idx, bool p_checkable);
-	static void set_item_text(const RID& p_rid, int p_idx, const String& p_text);
-	static void set_item_submenu(const RID& p_rid, int p_idx, const RID& p_submenu_rid);
-	static void set_item_accelerator(const RID& p_rid, int p_idx, Key p_keycode);
-	static void set_item_disabled(const RID& p_rid, int p_idx, bool p_disabled);
-	static void set_item_hidden(const RID& p_rid, int p_idx, bool p_hidden);
-	static void set_item_tooltip(const RID& p_rid, int p_idx, const String& p_tooltip);
-	static void set_item_state(const RID& p_rid, int p_idx, int p_state);
-	static void set_item_max_states(const RID& p_rid, int p_idx, int p_max_states);
-	static void set_item_icon(const RID& p_rid, int p_idx, const Ref<Texture2D>& p_icon);
-	static void set_item_indentation_level(const RID& p_rid, int p_idx, int p_level);
-	static int set_item_index(const RID& p_rid, int p_idx, int p_target_idx);
+	void set_item_checked(const RID& p_rid, int p_idx, bool p_checked);
+	void set_item_indeterminate(const RID& p_rid, int p_idx, bool p_indeterminate);
+	void set_item_checkable(const RID& p_rid, int p_idx, bool p_checkable);
+	void set_item_radio_checkable(const RID& p_rid, int p_idx, bool p_checkable);
+	void set_item_text(const RID& p_rid, int p_idx, const String& p_text);
+	void set_item_submenu(const RID& p_rid, int p_idx, const RID& p_submenu_rid);
+	void set_item_accelerator(const RID& p_rid, int p_idx, Key p_keycode);
+	void set_item_disabled(const RID& p_rid, int p_idx, bool p_disabled);
+	void set_item_hidden(const RID& p_rid, int p_idx, bool p_hidden);
+	void set_item_tooltip(const RID& p_rid, int p_idx, const String& p_tooltip);
+	void set_item_state(const RID& p_rid, int p_idx, int p_state);
+	void set_item_max_states(const RID& p_rid, int p_idx, int p_max_states);
+	void set_item_icon(const RID& p_rid, int p_idx, const Ref<Texture2D>& p_icon);
+	void set_item_indentation_level(const RID& p_rid, int p_idx, int p_level);
+	int set_item_index(const RID& p_rid, int p_idx, int p_target_idx);
 
-	static int get_item_count(const RID& p_rid);
-	static bool is_system_menu(const RID& p_rid);
+	int get_item_count(const RID& p_rid);
+	bool is_system_menu(const RID& p_rid);
 
-	static void remove_item(const RID& p_rid, int p_idx);
-	static void clear(const RID& p_rid);
-};
+	void remove_item(const RID& p_rid, int p_idx);
+	void clear(const RID& p_rid);
+} // namespace NativeMenu
 
 #include "core/io/ip.h"
 namespace AccessibilityServerEnums {
@@ -3038,27 +3032,9 @@ public:
 
 private:
 
-	struct Bus
-	{
-		String name;
-		bool solo = false;
-		bool mute = false;
-		bool bypass = false;
-
-		bool soloed = false;
-
-		// Each channel is a stereo pair: (used, active, peak_volume, buffer, effect_instances, last_mix_with_audio).
-		using Channel = std::tuple<bool, bool, AudioFrame, Vector<AudioFrame>, Vector<Ref<AudioEffectInstance>>, uint64_t>;
-
-		Vector<Channel> channels;
-
-		using Effect = std::tuple<Ref<AudioEffect>, bool, uint64_t>;
-
-		Vector<Effect> effects;
-		float volume_db = 0.0f;
-		String send;
-		int index_cache = 0;
-	};
+	using BusChannel = std::tuple<bool, bool, AudioFrame, Vector<AudioFrame>, Vector<Ref<AudioEffectInstance>>, uint64_t>;
+	using BusEffect = std::tuple<Ref<AudioEffect>, bool, uint64_t>;
+	using Bus = std::tuple<String, bool, bool, bool, bool, Vector<BusChannel>, Vector<BusEffect>, float, String, int>;
 
 	using AudioStreamPlaybackBusDetails = Pair<std::array<bool, MAX_BUSES_PER_PLAYBACK>, Pair<std::array<String, MAX_BUSES_PER_PLAYBACK>, std::array<std::array<AudioFrame, MAX_CHANNELS_PER_BUS>, MAX_BUSES_PER_PLAYBACK>>>;
 
@@ -4370,6 +4346,7 @@ class JavaObject;
 
 class JavaClass : public RefCounted
 {
+public:
 #ifdef ANDROID_ENABLED
 	enum ArgumentType
 	{
@@ -4393,16 +4370,7 @@ class JavaClass : public RefCounted
 
 	RBMap<String, Variant> constant_map;
 
-	struct MethodInfo
-	{
-		bool _public = false;
-		bool _static = false;
-		bool _constructor = false;
-		Vector<uint32_t> param_types;
-		Vector<String> param_sigs;
-		uint32_t return_type = 0;
-		jmethodID method;
-	};
+	using MethodInfo = std::tuple<bool, bool, bool, Vector<uint32_t>, Vector<String>, uint32_t, jmethodID>;
 
 	_FORCE_INLINE_ static void _convert_to_variant_type(
 		int p_sig, Variant::Type& r_type, float& likelihood)
@@ -4514,7 +4482,6 @@ class JavaClass : public RefCounted
 	bool _call_method(JavaObject* p_instance, const String& p_method, const Variant** p_args,
 		int p_argcount, Callable::CallError& r_error, Variant& ret);
 
-	friend class JavaClassWrapper;
 	friend class JavaObject;
 	String java_class_name;
 	String java_constructor_name;
@@ -4564,11 +4531,8 @@ public:
 #endif
 };
 
-class JavaClassWrapper final
+namespace JavaClassWrapper
 {
-	friend class JavaClass;
-
-public:
 	struct Data
 	{
 #ifdef ANDROID_ENABLED
@@ -4608,42 +4572,35 @@ public:
 		Ref<JavaObject> exception;
 	};
 
-	static inline Data* data = nullptr;
+	inline Data* data = nullptr;
 
-private:
 #ifdef ANDROID_ENABLED
-	static bool _is_proxy_class(JNIEnv* env, jclass p_class);
-	static bool _get_type_sig(JNIEnv* env, jobject obj, uint32_t& sig, String& strsig);
-	static bool _wrap_class_components(JNIEnv* p_env, const Ref<JavaClass>& p_java_class,
+	bool _is_proxy_class(JNIEnv* env, jclass p_class);
+	bool _get_type_sig(JNIEnv* env, jobject obj, uint32_t& sig, String& strsig);
+	bool _wrap_class_components(JNIEnv* p_env, const Ref<JavaClass>& p_java_class,
 		jclass p_class, bool p_allow_non_public_methods_access);
 #endif
 
-	static Ref<JavaClass> _wrap(
+	Ref<JavaClass> _wrap(
 		const String& p_class, bool p_allow_non_public_methods_access = false);
 
-public:
-	static void initialize();
-	static void finalize();
-	static _FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
+	void initialize();
+	void finalize();
+	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
 
-	static Ref<JavaClass> wrap(const String& p_class) { return _wrap(p_class, false); }
+	inline Ref<JavaClass> wrap(const String& p_class) { return _wrap(p_class, false); }
 
-	static Ref<JavaObject> get_exception() { return data ? data->exception : Ref<JavaObject>(); }
+	inline Ref<JavaObject> get_exception() { return data ? data->exception : Ref<JavaObject>(); }
 
 #ifdef ANDROID_ENABLED
-	static Ref<JavaClass> wrap_jclass(
+	Ref<JavaClass> wrap_jclass(
 		jclass p_class, bool p_allow_non_public_methods_access = false);
-	static Ref<JavaObject> create_sam_callback(
+	Ref<JavaObject> create_sam_callback(
 		const String& p_sam_interface, const Callable& p_callable);
-	static Ref<JavaObject> create_proxy(
+	Ref<JavaObject> create_proxy(
 		const Object* p_object, const PackedStringArray& p_interfaces);
 #endif
-
-	JavaClassWrapper() = delete;
-	JavaClassWrapper(const JavaClassWrapper&) = delete;
-	JavaClassWrapper& operator=(const JavaClassWrapper&) = delete;
-	~JavaClassWrapper() = delete;
-};
+} // namespace JavaClassWrapper
 
 enum ModuleInitializationLevel {
 	MODULE_INITIALIZATION_LEVEL_CORE = 0,
@@ -8196,27 +8153,23 @@ class StyleBox;
 class Texture2D;
 class ThemeContext;
 
-class ThemeDB final
+namespace ThemeDB
 {
-public:
 	typedef std::function<void(Node*, const String&, const String&)> ThemeItemSetter;
 
 	using ThemeItemBind = std::tuple<Theme::DataType, String, String, String, bool, ThemeItemSetter>;
 
 	struct Data
 	{
-		// Global Theme resources used by the default theme context.
 		Ref<Theme> default_theme;
 		Ref<Theme> project_theme;
 
-		// Universal default values, final fallback for every theme.
 		float fallback_base_scale = 1.0f;
 		Ref<Font> fallback_font;
 		int fallback_font_size = 16;
 		Ref<Texture2D> fallback_icon;
 		Ref<StyleBox> fallback_stylebox;
 
-		// Global theme contexts used to scope global Theme resources.
 		ThemeContext* default_theme_context = nullptr;
 		HashMap<Node*, ThemeContext*> theme_contexts;
 
@@ -8224,73 +8177,65 @@ public:
 		HashMap<String, List<ThemeItemBind>> theme_item_binds_list;
 	};
 
-	static inline Data* data = nullptr;
+	inline Data* data = nullptr;
 
-private:
-	static void _propagate_theme_context(Node* p_from_node, ThemeContext* p_context);
-	static void _init_default_theme_context();
-	static void _finalize_theme_contexts();
-	static void _sort_theme_items();
+	void _propagate_theme_context(Node* p_from_node, ThemeContext* p_context);
+	void _init_default_theme_context();
+	void _finalize_theme_contexts();
+	void _sort_theme_items();
 
-public:
-	ThemeDB() = delete;
+	void initialize();
+	void finalize();
+	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
 
-	static void initialize();
-	static void finalize();
-	_FORCE_INLINE_ static bool is_initialized() { return data != nullptr; }
+	void initialize_theme();
+	void initialize_theme_noproject();
+	void finalize_theme();
 
-	static void initialize_theme();
-	static void initialize_theme_noproject();
-	static void finalize_theme();
+	void set_default_theme(const Ref<Theme>& p_default);
+	Ref<Theme> get_default_theme();
 
-	// Global Theme resources.
-	static void set_default_theme(const Ref<Theme>& p_default);
-	static Ref<Theme> get_default_theme();
+	void set_project_theme(const Ref<Theme>& p_project_default);
+	Ref<Theme> get_project_theme();
 
-	static void set_project_theme(const Ref<Theme>& p_project_default);
-	static Ref<Theme> get_project_theme();
+	void set_fallback_base_scale(float p_base_scale);
+	float get_fallback_base_scale();
 
-	// Universal fallback values.
-	static void set_fallback_base_scale(float p_base_scale);
-	static float get_fallback_base_scale();
+	void set_fallback_font(const Ref<Font>& p_font);
+	Ref<Font> get_fallback_font();
 
-	static void set_fallback_font(const Ref<Font>& p_font);
-	static Ref<Font> get_fallback_font();
+	void set_fallback_font_size(int p_font_size);
+	int get_fallback_font_size();
 
-	static void set_fallback_font_size(int p_font_size);
-	static int get_fallback_font_size();
+	void set_fallback_icon(const Ref<Texture2D>& p_icon);
+	Ref<Texture2D> get_fallback_icon();
 
-	static void set_fallback_icon(const Ref<Texture2D>& p_icon);
-	static Ref<Texture2D> get_fallback_icon();
+	void set_fallback_stylebox(const Ref<StyleBox>& p_stylebox);
+	Ref<StyleBox> get_fallback_stylebox();
 
-	static void set_fallback_stylebox(const Ref<StyleBox>& p_stylebox);
-	static Ref<StyleBox> get_fallback_stylebox();
+	void get_native_type_dependencies(const String& p_base_type, Vector<String>& r_result);
 
-	static void get_native_type_dependencies(const String& p_base_type, Vector<String>& r_result);
+	ThemeContext* create_theme_context(Node* p_node, Vector<Ref<Theme>>& p_themes);
+	void destroy_theme_context(Node* p_node);
 
-	// Global theme contexts.
-	static ThemeContext* create_theme_context(Node* p_node, Vector<Ref<Theme>>& p_themes);
-	static void destroy_theme_context(Node* p_node);
+	ThemeContext* get_theme_context(Node* p_node);
+	ThemeContext* get_default_theme_context();
+	ThemeContext* get_nearest_theme_context(Node* p_for_node);
 
-	static ThemeContext* get_theme_context(Node* p_node);
-	static ThemeContext* get_default_theme_context();
-	static ThemeContext* get_nearest_theme_context(Node* p_for_node);
-
-	// Theme item binding.
-	static void bind_class_item(Theme::DataType p_data_type, const String& p_class_name,
+	void bind_class_item(Theme::DataType p_data_type, const String& p_class_name,
 		const String& p_prop_name, const String& p_item_name, ThemeItemSetter p_setter);
-	static void bind_class_external_item(Theme::DataType p_data_type, const String& p_class_name,
+	void bind_class_external_item(Theme::DataType p_data_type, const String& p_class_name,
 		const String& p_prop_name, const String& p_item_name, const String& p_type_name,
 		ThemeItemSetter p_setter);
-	static void update_class_instance_items(Node* p_instance);
+	void update_class_instance_items(Node* p_instance);
 
-	static void get_class_items(const String& p_class_name, List<ThemeItemBind>* r_list,
+	void get_class_items(const String& p_class_name, List<ThemeItemBind>* r_list,
 		bool p_include_inherited = false, Theme::DataType p_filter_type = Theme::DATA_TYPE_MAX);
-};
+} // namespace ThemeDB
 
 class ThemeContext
 {
-	friend class ThemeDB;
+public:
 
 	Node* node = nullptr;
 	ThemeContext* parent = nullptr;
@@ -9279,15 +9224,7 @@ public:
         uint32_t patch_control_points = 1;
     };
 
-    struct PipelineMultisampleState
-    {
-        TextureSamples sample_count = TEXTURE_SAMPLES_1;
-        bool enable_sample_shading = false;
-        float min_sample_shading = 0.0f;
-        Vector<uint32_t> sample_mask;
-        bool enable_alpha_to_coverage = false;
-        bool enable_alpha_to_one = false;
-    };
+    using PipelineMultisampleState = std::tuple<TextureSamples, bool, float, Vector<uint32_t>, bool, bool>;
 
     struct PipelineDepthStencilState
     {
@@ -10541,27 +10478,8 @@ public:
 
 	using MultiviewCapabilities = Pair<Pair<bool, Pair<bool, bool>>, Pair<uint32_t, uint32_t>>;
 
-	struct FragmentShadingRateCapabilities
-	{
-		Size2i min_texel_size;
-		Size2i max_texel_size;
-		Size2i max_fragment_size;
-		bool pipeline_supported = false;
-		bool primitive_supported = false;
-		bool attachment_supported = false;
-	};
-
-	struct FragmentDensityMapCapabilities
-	{
-		Size2i min_texel_size;
-		Size2i max_texel_size;
-		Size2i offset_granularity;
-		bool attachment_supported = false;
-		bool dynamic_attachment_supported = false;
-		bool non_subsampled_images_supported = false;
-		bool invocations_supported = false;
-		bool offset_supported = false;
-	};
+	using FragmentShadingRateCapabilities = std::tuple<Size2i, Size2i, Size2i, bool, bool, bool>;
+	using FragmentDensityMapCapabilities = std::tuple<Size2i, Size2i, Size2i, bool, bool, bool, bool, bool>;
 
 	enum ApiTrait
 	{
@@ -10998,7 +10916,8 @@ class RenderingDeviceGraph
 {
 public:
 	struct ResourceTracker;
-	struct FramebufferCache;
+	using FramebufferStorage = Pair<RDD::FramebufferID, RDD::RenderPassID>;
+	using FramebufferCache = std::tuple<uint32_t, uint32_t, LocalVector<RDD::TextureID>, LocalVector<ResourceTracker*>, HashMap<uint64_t, FramebufferStorage>, void*>;
 
 	struct ComputeListInstruction
 	{
@@ -11296,17 +11215,7 @@ public:
 		VectorView<RDD::AttachmentLoadOp> p_load_ops,
 		VectorView<RDD::AttachmentStoreOp> p_store_ops, void* p_user_data);
 
-	using FramebufferStorage = Pair<RDD::FramebufferID, RDD::RenderPassID>;
 
-	struct FramebufferCache
-	{
-		uint32_t width = 0;
-		uint32_t height = 0;
-		LocalVector<RDD::TextureID> textures;
-		LocalVector<ResourceTracker*> trackers;
-		HashMap<uint64_t, FramebufferStorage> storage_map;
-		void* render_pass_creation_user_data = nullptr;
-	};
 
 	using CommandBufferPool = Pair<Pair<RDD::CommandPoolID, uint32_t>, Pair<LocalVector<RDD::CommandBufferID>, LocalVector<RDD::SemaphoreID>>>;
 
@@ -12164,15 +12073,7 @@ private:
 
 	using StagingBufferBlock = Pair<Pair<RDD::BufferID, uint8_t*>, Pair<uint64_t, uint32_t>>;
 
-	struct StagingBuffers
-	{
-		Vector<StagingBufferBlock> blocks;
-		int current = 0;
-		uint32_t block_size = 0;
-		uint64_t max_size = 0;
-		uint32_t usage_bits = 0;
-		bool used = false;
-	};
+	using StagingBuffers = std::tuple<Vector<StagingBufferBlock>, int, uint32_t, uint64_t, uint32_t, bool>;
 
 	static Error _staging_buffer_allocate(StagingBuffers& p_staging_buffers, uint32_t p_amount,
 		uint32_t p_required_align, uint32_t& r_alloc_offset, uint32_t& r_alloc_size,
@@ -12189,6 +12090,10 @@ private:
 		RDG::ResourceTracker* draw_tracker = nullptr;
 		int32_t transfer_worker_index = -1;
 		uint64_t transfer_worker_operation = 0;
+		uint32_t max_index = 0;
+		uint32_t index_count = 0;
+		RDC::IndexBufferFormat format = RDC::INDEX_BUFFER_FORMAT_UINT16;
+		bool supports_restart_indices = false;
 	};
 
 	static Buffer* _get_buffer_from_owner(RID p_buffer);
@@ -12415,17 +12320,7 @@ private:
 
 	using FramebufferFormat = Pair<Pair<const RBMap<FramebufferFormatKey, FramebufferFormatID>::Element*, RDD::RenderPassID>, Pair<Vector<RDC::TextureSamples>, uint32_t>>;
 
-	struct Framebuffer
-	{
-		FramebufferFormatID format_id;
-		uint32_t storage_mask = 0;
-		Vector<RID> texture_ids;
-		InvalidationCallback invalidated_callback = nullptr;
-		void* invalidated_callback_userdata = nullptr;
-		RDG::FramebufferCache* framebuffer_cache = nullptr;
-		Size2 size;
-		uint32_t view_count;
-	};
+	using Framebuffer = std::tuple<FramebufferFormatID, uint32_t, Vector<RID>, InvalidationCallback, void*, RDG::FramebufferCache*, Size2, uint32_t>;
 
 	struct VertexDescriptionKey
 	{
@@ -12471,27 +12366,8 @@ private:
 
 	using VertexDescriptionCache = Pair<Pair<Vector<RDC::VertexAttribute>, RDC::VertexAttributeBindingsMap>, RDD::VertexFormatID>;
 
-	struct VertexArray
-	{
-		RID buffer;
-		VertexFormatID description;
-		int vertex_count = 0;
-		uint32_t max_instances_allowed = 0;
-		Vector<RDD::BufferID> buffers;
-		Vector<RDG::ResourceTracker*> draw_trackers;
-		Vector<uint64_t> offsets;
-		Vector<int32_t> transfer_worker_indices;
-		Vector<uint64_t> transfer_worker_operations;
-		HashSet<RID> untracked_buffers;
-	};
-
-	struct IndexBuffer : public Buffer
-	{
-		uint32_t max_index = 0;
-		uint32_t index_count = 0;
-		RDC::IndexBufferFormat format = RDC::INDEX_BUFFER_FORMAT_UINT16;
-		bool supports_restart_indices = false;
-	};
+	using VertexArray = std::tuple<RID, VertexFormatID, int, uint32_t, Vector<RDD::BufferID>, Vector<RDG::ResourceTracker*>, Vector<uint64_t>, Vector<int32_t>, Vector<uint64_t>, HashSet<RID>>;
+	using IndexBuffer = Buffer;
 
 	struct IndexArray
 	{
@@ -12543,61 +12419,18 @@ private:
 	static const uint32_t MAX_UNIFORM_SETS = 16;
 	static const uint32_t MAX_PUSH_CONSTANT_SIZE = 128;
 
-	struct UniformSet
-	{
-		uint32_t format = 0;
-		RID shader_id;
-		uint32_t shader_set = 0;
-		RDD::UniformSetID driver_id;
-
-		using AttachableTexture = Pair<uint32_t, RID>;
-		using SharedTexture = Pair<uint32_t, RID>;
-
-		LocalVector<AttachableTexture> attachable_textures;
-		Vector<RDG::ResourceTracker*> draw_trackers;
-		Vector<RDG::ResourceUsage> draw_trackers_usage;
-		HashMap<RID, RDG::ResourceUsage> untracked_usage;
-		LocalVector<SharedTexture> shared_textures_to_update;
-		LocalVector<RID> pending_clear_textures;
-		InvalidationCallback invalidated_callback = nullptr;
-		void* invalidated_callback_userdata = nullptr;
-	};
+	using AttachableTexture = Pair<uint32_t, RID>;
+	using SharedTexture = Pair<uint32_t, RID>;
+	using UniformSet = std::tuple<uint32_t, RID, uint32_t, RDD::UniformSetID, LocalVector<AttachableTexture>, Vector<RDG::ResourceTracker*>, Vector<RDG::ResourceUsage>, HashMap<RID, RDG::ResourceUsage>, LocalVector<SharedTexture>, LocalVector<RID>, InvalidationCallback, void*>;
 
 	static void _uniform_set_update_shared(UniformSet* p_uniform_set);
 
-	struct RenderPipeline
-	{
-#ifdef DEBUG_ENABLED
-		FramebufferFormatID val_framebuffer_format;
-		uint32_t val_render_pass = 0;
-		uint32_t val_dynamic_state = 0;
-		VertexFormatID val_vertex_format;
-		bool val_uses_restart_indices = false;
-		uint32_t val_primitive_minimum = 0;
-		uint32_t val_primitive_divisor = 0;
-#endif
-		RID shader;
-		RDD::ShaderID shader_driver_id;
-		uint32_t shader_layout_hash = 0;
-		Vector<uint32_t> set_formats;
-		RDD::PipelineID driver_id;
-		uint32_t stage_bits = 0;
-		uint32_t push_constant_size = 0;
-	};
+	using RenderPipeline = std::tuple<FramebufferFormatID, uint32_t, uint32_t, VertexFormatID, bool, uint32_t, uint32_t, RID, RDD::ShaderID, uint32_t, Vector<uint32_t>, RDD::PipelineID, uint32_t, uint32_t>;
 
 	static Vector<uint8_t> _load_pipeline_cache();
 	static void _save_pipeline_cache(void* p_data);
 
-	struct ComputePipeline
-	{
-		RID shader;
-		RDD::ShaderID shader_driver_id;
-		uint32_t shader_layout_hash = 0;
-		Vector<uint32_t> set_formats;
-		RDD::PipelineID driver_id;
-		uint32_t push_constant_size = 0;
-		uint32_t local_group_size[3] = {0, 0, 0};
-	};
+	using ComputePipeline = std::tuple<RID, RDD::ShaderID, uint32_t, Vector<uint32_t>, RDD::PipelineID, uint32_t, std::array<uint32_t, 3>>;
 
 	static uint32_t _get_swap_chain_desired_count();
 
@@ -13013,24 +12846,13 @@ namespace RenderingServerTypes {
 typedef void (*TextureDetectCallback)(void *);
 typedef void (*TextureDetectRoughnessCallback)(void *, const String &, RSE::TextureDetectRoughnessChannel);
 
-struct TextureInfo {
-	RID texture;
-	uint32_t width;
-	uint32_t height;
-	uint32_t depth;
-	Image::Format format;
-	int64_t bytes;
-	String path;
-	RSE::TextureType type;
-};
+using TextureInfo = std::tuple<RID, uint32_t, uint32_t, uint32_t, Image::Format, int64_t, String, RSE::TextureType>;
 
 /* SHADER API */
 
-struct ShaderNativeSourceCode {
-	using Stage = Pair<String, String>;
-	using Version = Vector<Stage>;
-	Vector<Version> versions;
-};
+using ShaderNativeSourceStage = Pair<String, String>;
+using ShaderNativeSourceVersion = Vector<ShaderNativeSourceStage>;
+using ShaderNativeSourceCode = Vector<ShaderNativeSourceVersion>;
 
 /* MESH API */
 
@@ -13296,43 +13118,38 @@ class RendererCanvasRender;
 class RendererSceneRender;
 
 
-class RendererCompositor final
+namespace RendererCompositor
 {
-private:
-    static inline bool xr_enabled = false;
+    inline bool xr_enabled = false;
+    inline bool back_end = false;
+    inline bool low_end = false;
 
-public:
-    static inline bool back_end = false;
-    static inline bool low_end = false;
+    Error create();
+    bool is_xr_enabled();
 
-    static Error create();
-    static bool is_xr_enabled();
+    _ALWAYS_INLINE_ bool is_low_end() { return low_end; }
 
-    _ALWAYS_INLINE_ static bool is_low_end() { return low_end; }
+    inline RendererCanvasRender* (*get_canvas)() = nullptr;
 
-    /* Static Function Pointer Dispatch Interface */
-
-    static inline RendererCanvasRender* (*get_canvas)() = nullptr;
-
-    static inline void (*set_boot_image_with_stretch)(
+    inline void (*set_boot_image_with_stretch)(
         const Ref<Image>&, const Color&, RSE::SplashStretchMode, bool) = nullptr;
-    static inline void (*initialize)() = nullptr;
-    static inline bool (*is_initialized)() = nullptr;
-    static inline void (*begin_frame)(double) = nullptr;
-    static inline void (*blit_render_targets_to_screen)(
+    inline void (*initialize)() = nullptr;
+    inline bool (*is_initialized)() = nullptr;
+    inline void (*begin_frame)(double) = nullptr;
+    inline void (*blit_render_targets_to_screen)(
         DisplayServerEnums::WindowID, const RenderingServerTypes::BlitToScreen*, int) = nullptr;
 
-    static inline bool (*is_opengl)() = nullptr;
-    static inline void (*gl_end_frame)(bool) = nullptr;
-    static inline void (*end_frame)(bool) = nullptr;
-    static inline void (*finalize)() = nullptr;
+    inline bool (*is_opengl)() = nullptr;
+    inline void (*gl_end_frame)(bool) = nullptr;
+    inline void (*end_frame)(bool) = nullptr;
+    inline void (*finalize)() = nullptr;
 
-    static inline uint64_t (*get_frame_number)() = nullptr;
-    static inline double (*get_frame_delta_time)() = nullptr;
-    static inline double (*get_total_time)() = nullptr;
-    static inline bool (*can_create_resources_async)() = nullptr;
+    inline uint64_t (*get_frame_number)() = nullptr;
+    inline double (*get_frame_delta_time)() = nullptr;
+    inline double (*get_total_time)() = nullptr;
+    inline bool (*can_create_resources_async)() = nullptr;
 
-    template <typename Backend> static void bind_compositor()
+    template <typename Backend> void bind_compositor()
     {
         Backend::bind_utilities();
         Backend::bind_texture_storage();
@@ -13359,14 +13176,9 @@ public:
         get_total_time = &Backend::get_total_time;
         can_create_resources_async = &Backend::can_create_resources_async;
     }
+} // namespace RendererCompositor
 
-    RendererCompositor() = delete;
-    RendererCompositor(const RendererCompositor&) = delete;
-    RendererCompositor& operator=(const RendererCompositor&) = delete;
-    ~RendererCompositor() = delete;
-};
-
-using RC = RendererCompositor;
+namespace RC = RendererCompositor;
 
 #include "core/io/ip.h"
 
@@ -13645,10 +13457,7 @@ namespace RendererCompositorStorage
 namespace RendererEnvironmentStorage
 {
 
-	struct TonemapParameters
-	{
-		float tonemapper_params[4] = {};
-	};
+	using TonemapParameters = std::array<float, 4>;
 	inline bool _initialized = false;
 
 	// Environment
@@ -16276,7 +16085,7 @@ struct SceneRenderList
 	void sort_by_key_range(uint32_t p_from, uint32_t p_size)
 	{
 		auto cmp = [](const ElemT* A, const ElemT* B) {
-			return (A->sort.sort_key2 == B->sort.sort_key2) ? (A->sort.sort_key1 < B->sort.sort_key1) : (A->sort.sort_key2 < B->sort.sort_key2);
+			return (A->sort.sort_keys[1] == B->sort.sort_keys[1]) ? (A->sort.sort_keys[0] < B->sort.sort_keys[0]) : (A->sort.sort_keys[1] < B->sort.sort_keys[1]);
 		};
 		SortArray<ElemT*, decltype(cmp)> sorter{ cmp };
 		sorter.sort(elements.ptr() + p_from, p_size);
@@ -16293,7 +16102,7 @@ struct SceneRenderList
 			if (a_stencil != b_stencil) {
 				return a_stencil < b_stencil;
 			}
-			return (A->sort.sort_key2 == B->sort.sort_key2) ? (A->sort.sort_key1 < B->sort.sort_key1) : (A->sort.sort_key2 < B->sort.sort_key2);
+			return (A->sort.sort_keys[1] == B->sort.sort_keys[1]) ? (A->sort.sort_keys[0] < B->sort.sort_keys[0]) : (A->sort.sort_keys[1] < B->sort.sort_keys[1]);
 		};
 		SortArray<T*, decltype(cmp)> sorter{ cmp };
 		sorter.sort(elements.ptr(), elements.size());
@@ -16346,26 +16155,43 @@ struct RendererLightmap
 
 using RendererLightmapInstance = Pair<RID, Transform3D>;
 
+struct RendererLight
+{
+	RSE::LightType type;
+	float param[RSE::LIGHT_PARAM_MAX];
+	Color color = Color(1, 1, 1, 1);
+	RID projector;
+	bool shadow = false;
+	bool negative = false;
+	bool reverse_cull = false;
+	RSE::LightBakeMode bake_mode = RSE::LIGHT_BAKE_DYNAMIC;
+	uint32_t max_sdfgi_cascade = 2;
+	uint32_t cull_mask = 0xFFFFFFFF;
+	uint32_t shadow_caster_mask = 0xFFFFFFFF;
+	bool distance_fade = false;
+	real_t distance_fade_begin = 40.0;
+	real_t distance_fade_shadow = 50.0;
+	real_t distance_fade_length = 10.0;
+	RSE::LightOmniShadowMode omni_shadow_mode = RSE::LIGHT_OMNI_SHADOW_DUAL_PARABOLOID;
+	RSE::LightDirectionalShadowMode directional_shadow_mode =
+		RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL;
+	bool directional_blend_splits = false;
+	RSE::LightDirectionalSkyMode directional_sky_mode =
+		RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY;
+	Vector2 area_size = Vector2(1, 1);
+	bool area_normalize_energy = true;
+	RID area_texture;
+	uint64_t version = 0;
+
+	Dependency dependency;
+};
+
 template <typename GLHandleT = uint32_t>
 struct RendererShadowAtlasT
 {
-	struct Quadrant
-	{
-		uint32_t subdivision = 0;
-
-		struct Shadow
-		{
-			RID owner;
-			bool owner_is_omni = false;
-			uint64_t version = 0;
-			uint64_t fog_version = 0;
-			uint64_t alloc_tick = 0;
-		};
-
-		Vector<Shadow> shadows;
-		LocalVector<GLHandleT> textures;
-		LocalVector<GLHandleT> fbos;
-	} quadrants[4];
+	using Shadow = std::tuple<RID, bool, uint64_t, uint64_t, uint64_t>;
+	using Quadrant = std::tuple<uint32_t, Vector<Shadow>, LocalVector<GLHandleT>, LocalVector<GLHandleT>>;
+	Quadrant quadrants[4];
 
 	int size_order[4] = {0, 1, 2, 3};
 	uint32_t smallest_subdiv = 0;
@@ -16458,18 +16284,7 @@ template <typename PassModeT>
 using SceneShadowPassT = std::tuple<uint32_t, uint32_t, PassModeT, RID, float, float, RID, Rect2i, bool, bool, uint32_t>;
 
 template <typename ShaderDataT>
-struct SurfacePipelineDataT
-{
-	void* mesh_surface = nullptr;
-	void* mesh_surface_shadow = nullptr;
-	ShaderDataT* shader = nullptr;
-	ShaderDataT* shader_shadow = nullptr;
-	bool instanced = false;
-	bool uses_opaque = false;
-	bool uses_transparent = false;
-	bool uses_depth = false;
-	bool can_use_lightmap = false;
-};
+using SurfacePipelineDataT = std::tuple<void*, void*, ShaderDataT*, ShaderDataT*, bool, bool, bool, bool, bool>;
 
 template <typename T, typename BaseT = T>
 struct InstanceSort
@@ -17269,7 +17084,6 @@ private:
 			INSTANCE_ROOMLESS_MASK = (1 << 20)
 		};
 
-		RendererCompositor* backend_compositor = nullptr;
 		uint64_t backend_frame_profile_frame = 0;
 		double backend_frame_setup_time = 0.0;
 		bool backend_print_gpu_profile = false;
@@ -18350,28 +18164,23 @@ public:
 
 class StringBuilder;
 
-struct ShaderStageChunk
+enum ShaderStageChunkType
 {
-	enum Type
-	{
-		TYPE_VERSION_DEFINES,
-		TYPE_MATERIAL_UNIFORMS,
-		TYPE_VERTEX_GLOBALS,
-		TYPE_FRAGMENT_GLOBALS,
-		TYPE_COMPUTE_GLOBALS,
-		TYPE_RAYGEN_GLOBALS,
-		TYPE_ANY_HIT_GLOBALS,
-		TYPE_CLOSEST_HIT_GLOBALS,
-		TYPE_MISS_GLOBALS,
-		TYPE_INTERSECTION_GLOBALS,
-		TYPE_CODE,
-		TYPE_TEXT
-	};
-
-	Type type;
-	String code;
-	CharString text;
+	SHADER_STAGE_CHUNK_VERSION_DEFINES,
+	SHADER_STAGE_CHUNK_MATERIAL_UNIFORMS,
+	SHADER_STAGE_CHUNK_VERTEX_GLOBALS,
+	SHADER_STAGE_CHUNK_FRAGMENT_GLOBALS,
+	SHADER_STAGE_CHUNK_COMPUTE_GLOBALS,
+	SHADER_STAGE_CHUNK_RAYGEN_GLOBALS,
+	SHADER_STAGE_CHUNK_ANY_HIT_GLOBALS,
+	SHADER_STAGE_CHUNK_CLOSEST_HIT_GLOBALS,
+	SHADER_STAGE_CHUNK_MISS_GLOBALS,
+	SHADER_STAGE_CHUNK_INTERSECTION_GLOBALS,
+	SHADER_STAGE_CHUNK_CODE,
+	SHADER_STAGE_CHUNK_TEXT
 };
+
+using ShaderStageChunk = std::tuple<ShaderStageChunkType, String, CharString>;
 
 class ShaderRD
 {
@@ -20235,17 +20044,11 @@ inline Vector<int32_t> tetrahedralize_delaunay(const Vector<Vector3> &p_points) 
 Vector<Face3> wrap_geometry(const Vector<Face3> &p_array, real_t *p_error = nullptr);
 
 struct MeshData {
-	struct Face {
-		Plane plane;
-		LocalVector<int> indices;
-	};
+	using Face = std::tuple<Plane, LocalVector<int>>;
 
 	LocalVector<Face> faces;
 
-	struct Edge {
-		int vertex_a, vertex_b;
-		int face_a, face_b;
-	};
+	using Edge = std::tuple<int, int, int, int>;
 
 	LocalVector<Edge> edges;
 
@@ -21857,7 +21660,7 @@ namespace RendererSceneOcclusionCull
 	public:
 		static const int TILE_SIZE = 4;
 		static const int TILE_RAYS = TILE_SIZE * TILE_SIZE;
-		struct CameraRayThreadData;
+		using CameraRayThreadData = std::tuple<int, float, float, Vector3, Vector3, Vector3, Vector3, Vector3, bool, Size2i>;
 
 	protected:
 		LocalVector<float> data;
@@ -24193,29 +23996,9 @@ public:
 
 	struct Cull
 	{
-		struct Shadow
-		{
-			RID light_instance;
-			uint32_t caster_mask;
-
-			struct Cascade
-			{
-				Frustum frustum;
-
-				Projection projection;
-				Transform3D transform;
-				real_t zfar;
-				real_t split;
-				real_t shadow_texel_size;
-				real_t bias_scale;
-				real_t range_begin;
-				Vector2 uv_scale;
-
-			} cascades[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES]; // max 4 cascades
-
-			uint32_t cascade_count;
-
-		} shadows[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS];
+		using ShadowCascade = std::tuple<Frustum, Projection, Transform3D, real_t, real_t, real_t, real_t, real_t, Vector2>;
+		using DirectionalShadow = std::tuple<RID, uint32_t, std::array<ShadowCascade, RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES>, uint32_t>;
+		DirectionalShadow shadows[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS];
 
 		uint32_t shadow_count;
 
@@ -25320,20 +25103,7 @@ public:
 	SelfList<Item>::List _item_update_list;
 
 
-	struct LightOccluderPolygon
-	{
-		bool active;
-		Rect2 aabb;
-		RSE::CanvasOccluderPolygonCullMode cull_mode;
-		RID occluder;
-		HashSet<RendererCanvasRender::LightOccluderInstance*> owners;
-
-		LightOccluderPolygon()
-		{
-			active = false;
-			cull_mode = RSE::CANVAS_OCCLUDER_POLYGON_CULL_DISABLED;
-		}
-	};
+	using LightOccluderPolygon = std::tuple<bool, Rect2, RSE::CanvasOccluderPolygonCullMode, RID, HashSet<RendererCanvasRender::LightOccluderInstance*>>;
 
 	RID_Owner<LightOccluderPolygon, true> canvas_light_occluder_polygon_owner;
 
@@ -26299,14 +26069,7 @@ public:
 			int array_size;
 		};
 
-		struct Function
-		{
-			String name;
-			String rname;
-			FunctionNode* function = nullptr;
-			HashSet<String> uses_function;
-			bool callable;
-		};
+		using Function = std::tuple<String, String, FunctionNode*, HashSet<String>, bool>;
 
 		using Struct = Pair<String, StructNode*>;
 
@@ -26868,36 +26631,13 @@ public:
 		STAGE_MAX
 	};
 
-	struct IdentifierActions
-	{
-		HashMap<String, Stage> entry_point_stages;
-
-		HashMap<String, Pair<int*, int>> render_mode_values;
-		HashMap<String, bool*> render_mode_flags;
-		HashMap<String, bool*> usage_flag_pointers;
-		HashMap<String, bool*> write_flag_pointers;
-		HashMap<String, Pair<int*, int>> stencil_mode_values;
-		int* stencil_reference = nullptr;
-
-		HashMap<String, ShaderLanguage::ShaderNode::Uniform>* uniforms = nullptr;
-	};
+	using IdentifierActions = std::tuple<HashMap<String, Stage>, HashMap<String, Pair<int*, int>>, HashMap<String, bool*>, HashMap<String, bool*>, HashMap<String, bool*>, HashMap<String, Pair<int*, int>>, int*, HashMap<String, ShaderLanguage::ShaderNode::Uniform>*>;
 
 	struct GeneratedCode
 	{
 		Vector<String> defines;
 
-		struct Texture
-		{
-			String name;
-			ShaderLanguage::DataType type = ShaderLanguage::DataType::TYPE_VOID;
-			ShaderLanguage::ShaderNode::Uniform::Hint hint =
-				ShaderLanguage::ShaderNode::Uniform::Hint::HINT_NONE;
-			bool use_color = false;
-			ShaderLanguage::TextureFilter filter = ShaderLanguage::TextureFilter::FILTER_DEFAULT;
-			ShaderLanguage::TextureRepeat repeat = ShaderLanguage::TextureRepeat::REPEAT_DEFAULT;
-			bool global = false;
-			int array_size = 0;
-		};
+		using Texture = std::tuple<String, ShaderLanguage::DataType, ShaderLanguage::ShaderNode::Uniform::Hint, bool, ShaderLanguage::TextureFilter, ShaderLanguage::TextureRepeat, bool, int>;
 
 		Vector<Texture> texture_uniforms;
 
@@ -27966,37 +27706,18 @@ public:
 	};
 
 private:
-	union MaterialKey
-	{
-		struct
-		{
-			uint32_t blend_mode : 4;
-			uint32_t light_mode : 4;
-			uint32_t particles_animation : 1;
-			uint32_t invalid_key : 1;
-		};
-
-		uint32_t key = 0;
-
-		static uint32_t hash(const MaterialKey& p_key) { return hash_murmur3_one_32(p_key.key); }
-
-		bool operator==(const MaterialKey& p_key) const { return key == p_key.key; }
-	};
+	using MaterialKey = uint32_t;
+	static constexpr MaterialKey INVALID_MATERIAL_KEY = 1u << 9;
 
 	using ShaderData = StandardMaterial3D::ShaderData;
 
-	static HashMap<MaterialKey, ShaderData, MaterialKey> shader_map;
+	static HashMap<MaterialKey, ShaderData> shader_map;
 
-	MaterialKey current_key;
+	MaterialKey current_key = INVALID_MATERIAL_KEY;
 
 	_FORCE_INLINE_ MaterialKey _compute_key() const
 	{
-		MaterialKey mk;
-		mk.key = 0;
-		mk.blend_mode = blend_mode;
-		mk.light_mode = light_mode;
-		mk.particles_animation = particles_animation;
-		return mk;
+		return uint32_t(blend_mode) | (uint32_t(light_mode) << 4) | (uint32_t(particles_animation ? 1 : 0) << 8);
 	}
 
 	static Mutex material_mutex;
@@ -28283,13 +28004,7 @@ public:
 
 class Curve3D : public Resource
 {
-	struct Point
-	{
-		Vector3 in;
-		Vector3 out;
-		Vector3 position;
-		real_t tilt = 0.0;
-	};
+	using Point = std::tuple<Vector3, Vector3, Vector3, real_t>;
 
 	static inline PropertyListHelper base_property_helper;
 	PropertyListHelper property_helper;
@@ -28955,13 +28670,42 @@ public:
 
 class CameraAttributes : public Resource
 {
+public:
+	enum Mode
+	{
+		MODE_BASE,
+		MODE_PRACTICAL,
+		MODE_PHYSICAL,
+	};
+
 private:
 	RID camera_attributes;
+	Mode mode = MODE_BASE;
+
+	bool dof_blur_far_enabled = false;
+	float dof_blur_far_distance = 10.0;
+	float dof_blur_far_transition = 5.0;
+
+	bool dof_blur_near_enabled = false;
+	float dof_blur_near_distance = 2.0;
+	float dof_blur_near_transition = 1.0;
+
+	float dof_blur_amount = 0.1;
+	void _update_dof_blur();
+
+	float exposure_aperture = 16.0;
+	float exposure_shutter_speed = 100.0;
+
+	float frustum_focal_length = 35.0;
+	float frustum_focus_distance = 10.0;
+	real_t frustum_near = 0.05;
+	real_t frustum_far = 4000.0;
+	real_t frustum_fov = 75.0;
+	void _update_frustum();
 
 protected:
-
 	float exposure_multiplier = 1.0;
-	float exposure_sensitivity = 100.0; // In ISO.
+	float exposure_sensitivity = 100.0;
 	void _update_exposure();
 
 	bool auto_exposure_enabled = false;
@@ -28970,12 +28714,12 @@ protected:
 	float auto_exposure_speed = 0.5;
 	float auto_exposure_scale = 0.4;
 
-	virtual void _update_auto_exposure() {}
+	virtual void _update_auto_exposure();
 
 public:
 	virtual RID get_rid() const override;
 
-	virtual float calculate_exposure_normalization() const { return 1.0; }
+	virtual float calculate_exposure_normalization() const;
 
 	void set_exposure_multiplier(float p_multiplier);
 	float get_exposure_multiplier() const;
@@ -28989,31 +28733,7 @@ public:
 	void set_auto_exposure_scale(float p_auto_exposure_scale);
 	float get_auto_exposure_scale() const;
 
-	CameraAttributes();
-	~CameraAttributes();
-};
-
-class CameraAttributesPractical : public CameraAttributes
-{
-private:
-	// DOF blur
-	bool dof_blur_far_enabled = false;
-	float dof_blur_far_distance = 10.0;
-	float dof_blur_far_transition = 5.0;
-
-	bool dof_blur_near_enabled = false;
-	float dof_blur_near_distance = 2.0;
-	float dof_blur_near_transition = 1.0;
-
-	float dof_blur_amount = 0.1;
-	void _update_dof_blur();
-
-	virtual void _update_auto_exposure() override;
-
-protected:
-
-public:
-	// DOF blur
+	// Practical
 	void set_dof_blur_far_enabled(bool p_enabled);
 	bool is_dof_blur_far_enabled() const;
 	void set_dof_blur_far_distance(float p_distance);
@@ -29035,50 +28755,19 @@ public:
 	void set_auto_exposure_max_sensitivity(float p_max);
 	float get_auto_exposure_max_sensitivity() const;
 
-	virtual float calculate_exposure_normalization() const override;
-
-	CameraAttributesPractical();
-	~CameraAttributesPractical();
-};
-
-class CameraAttributesPhysical : public CameraAttributes
-{
-private:
-	// Exposure
-	float exposure_aperture = 16.0;		  // In f-stops;
-	float exposure_shutter_speed = 100.0; // In 1 / seconds;
-
-	// Camera properties.
-	float frustum_focal_length = 35.0;	 // In millimeters.
-	float frustum_focus_distance = 10.0; // In Meters.
-	real_t frustum_near = 0.05;
-	real_t frustum_far = 4000.0;
-	real_t frustum_fov = 75.0;
-	void _update_frustum();
-
-	virtual void _update_auto_exposure() override;
-
-protected:
-
-public:
+	// Physical
 	void set_aperture(float p_aperture);
 	float get_aperture() const;
-
 	void set_shutter_speed(float p_shutter_speed);
 	float get_shutter_speed() const;
-
 	void set_focal_length(float p_focal_length);
 	float get_focal_length() const;
-
 	void set_focus_distance(float p_focus_distance);
 	float get_focus_distance() const;
-
 	void set_near(real_t p_near);
 	real_t get_near() const;
-
 	void set_far(real_t p_far);
 	real_t get_far() const;
-
 	real_t get_fov() const;
 
 	void set_auto_exposure_min_exposure_value(float p_min);
@@ -29086,11 +28775,12 @@ public:
 	void set_auto_exposure_max_exposure_value(float p_max);
 	float get_auto_exposure_max_exposure_value() const;
 
-	virtual float calculate_exposure_normalization() const override;
-
-	CameraAttributesPhysical();
-	~CameraAttributesPhysical();
+	CameraAttributes();
+	~CameraAttributes();
 };
+
+using CameraAttributesPractical = CameraAttributes;
+using CameraAttributesPhysical = CameraAttributes;
 
 #if !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
 #include "core/io/ip.h"
@@ -30608,14 +30298,6 @@ private:
 	{
 		uint32_t l;
 		uint8_t c[4];
-
-		struct
-		{
-			uint8_t r;
-			uint8_t g;
-			uint8_t b;
-			uint8_t a;
-		};
 	};
 
 	template <typename T> T _alpha_blend(T p_bg, T p_fg, int p_alpha) const
@@ -33453,20 +33135,7 @@ public:
 		TYPE_3D,
 	};
 
-	struct CanvasTextureInfo
-	{
-		RID diffuse;
-		RID normal;
-		RID specular;
-		RID sampler;
-		Size2i size;
-		Color specular_color;
-		float shininess = 0.0;
-		bool use_normal = false;
-		bool use_specular = false;
-
-		_FORCE_INLINE_ bool is_null() const { return diffuse.is_null(); }
-	};
+	using CanvasTextureInfo = std::tuple<RID, RID, RID, RID, Size2i, Color, float, bool, bool>;
 
 	enum DefaultRDTexture
 	{
@@ -34082,14 +33751,7 @@ struct RendererGlobalShaderUniformsT
 		BUFFER_DIRTY_REGION_SIZE = 1024
 	};
 
-	struct Variable
-	{
-		HashSet<RID> texture_materials;
-
-		RSE::GlobalShaderParameterType type;
-		int32_t buffer_index;
-		int32_t buffer_elements;
-	};
+	using Variable = std::tuple<HashSet<RID>, RSE::GlobalShaderParameterType, int32_t, int32_t>;
 
 	HashMap<String, Variable> variables;
 
@@ -37566,15 +37228,7 @@ public:
 class FSR2Effect final
 {
 public:
-	struct Pass
-	{
-		ShaderRD* shader;
-		RID shader_version;
-		uint32_t shader_variant = 0;
-		Vector<FfxResourceBinding> sampled_bindings;
-		Vector<FfxResourceBinding> storage_bindings;
-		Vector<FfxResourceBinding> uniform_bindings;
-	};
+	using Pass = std::tuple<ShaderRD*, RID, uint32_t, Vector<FfxResourceBinding>, Vector<FfxResourceBinding>, Vector<FfxResourceBinding>>;
 
 	Pass passes[FFX_FSR2_PASS_COUNT];
 	FfxDeviceCapabilities capabilities = {};
@@ -37709,16 +37363,7 @@ public:
 
 	MFXTemporalContext* create_context(CreateParams p_params) const;
 
-	struct Params
-	{
-		RID src;
-		RID depth;
-		RID motion;
-		RID exposure;
-		RID dst;
-		Vector2 jitter_offset;
-		bool reset = false;
-	};
+	using Params = std::tuple<RID, RID, RID, RID, RID, Vector2, bool>;
 
 	void process(MFXTemporalContext* p_ctx, Params p_params);
 };
@@ -38278,36 +37923,7 @@ public:
 		SHADOW_INVALID = 0xFFFFFFFF
 	};
 
-	struct Light
-	{
-		RSE::LightType type;
-		float param[RSE::LIGHT_PARAM_MAX];
-		Color color = Color(1, 1, 1, 1);
-		RID projector;
-		bool shadow = false;
-		bool negative = false;
-		bool reverse_cull = false;
-		RSE::LightBakeMode bake_mode = RSE::LIGHT_BAKE_DYNAMIC;
-		uint32_t max_sdfgi_cascade = 2;
-		uint32_t cull_mask = 0xFFFFFFFF;
-		uint32_t shadow_caster_mask = 0xFFFFFFFF;
-		bool distance_fade = false;
-		real_t distance_fade_begin = 40.0;
-		real_t distance_fade_shadow = 50.0;
-		real_t distance_fade_length = 10.0;
-		RSE::LightOmniShadowMode omni_shadow_mode = RSE::LIGHT_OMNI_SHADOW_DUAL_PARABOLOID;
-		RSE::LightDirectionalShadowMode directional_shadow_mode =
-			RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL;
-		bool directional_blend_splits = false;
-		RSE::LightDirectionalSkyMode directional_sky_mode =
-			RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY;
-		Vector2 area_size = Vector2(1, 1);
-		bool area_normalize_energy = true;
-		RID area_texture;
-		uint64_t version = 0;
-
-		Dependency dependency;
-	};
+	using Light = RendererLight;
 
 	using RendererShadowTransform = std::tuple<Projection, Transform3D, float, float, float, float, float, Rect2, Vector2>;
 
@@ -38539,7 +38155,7 @@ public:
 	static ForwardIDType _light_type_to_forward_id_type(RSE::LightType p_type);
 	static void _reflection_atlas_clear(ReflectionAtlas* p_reflection_atlas);
 	static void _update_shadow_atlas(ShadowAtlas* shadow_atlas);
-	static void _shadow_atlas_invalidate_shadow(ShadowAtlas::Quadrant::Shadow* p_shadow,
+	static void _shadow_atlas_invalidate_shadow(ShadowAtlas::Shadow* p_shadow,
 		RID p_atlas, ShadowAtlas* p_shadow_atlas, uint32_t p_quadrant, uint32_t p_shadow_idx);
 	static bool _shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, int* p_in_quadrants,
 		int p_quadrant_count, int p_current_subdiv, uint64_t p_tick, int& r_quadrant,
@@ -38794,20 +38410,20 @@ public:
 		uint32_t quadrant = (key >> QUADRANT_SHIFT) & 0x3;
 		uint32_t shadow = key & SHADOW_INDEX_MASK;
 		ERR_FAIL_COND_V(
-			shadow >= (uint32_t)shadow_atlas->quadrants[quadrant].shadows.size(), Rect2());
+			shadow >= (uint32_t)std::get<1>(shadow_atlas->quadrants[quadrant]).size(), Rect2());
 
 		uint32_t atlas_size = shadow_atlas->size;
 		uint32_t quadrant_size = atlas_size >> 1;
 		uint32_t x = (quadrant & 1) * quadrant_size;
 		uint32_t y = (quadrant >> 1) * quadrant_size;
 
-		uint32_t shadow_size = (quadrant_size / shadow_atlas->quadrants[quadrant].subdivision);
-		x += (shadow % shadow_atlas->quadrants[quadrant].subdivision) * shadow_size;
-		y += (shadow / shadow_atlas->quadrants[quadrant].subdivision) * shadow_size;
+		uint32_t shadow_size = (quadrant_size / std::get<0>(shadow_atlas->quadrants[quadrant]));
+		x += (shadow % std::get<0>(shadow_atlas->quadrants[quadrant])) * shadow_size;
+		y += (shadow / std::get<0>(shadow_atlas->quadrants[quadrant])) * shadow_size;
 
 		if (key & OMNI_LIGHT_FLAG) {
-			if (((shadow + 1) % shadow_atlas->quadrants[quadrant].subdivision) == 0) {
-				r_omni_offset.x = 1 - int(shadow_atlas->quadrants[quadrant].subdivision);
+			if (((shadow + 1) % std::get<0>(shadow_atlas->quadrants[quadrant])) == 0) {
+				r_omni_offset.x = 1 - int(std::get<0>(shadow_atlas->quadrants[quadrant]));
 				r_omni_offset.y = 1;
 			}
 			else {
@@ -38829,7 +38445,7 @@ public:
 		uint32_t key = shadow_atlas->shadow_owners[p_light_instance];
 		uint32_t quadrant = (key >> QUADRANT_SHIFT) & 0x3;
 		uint32_t quadrant_size = shadow_atlas->size >> 1;
-		uint32_t shadow_size = (quadrant_size / shadow_atlas->quadrants[quadrant].subdivision);
+		uint32_t shadow_size = (quadrant_size / std::get<0>(shadow_atlas->quadrants[quadrant]));
 		return float(1.0) / shadow_size;
 	}
 
@@ -39317,7 +38933,7 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		return atlas->quadrants[p_quadrant].shadows.size();
+		return std::get<1>(atlas->quadrants[p_quadrant]).size();
 	}
 
 	_FORCE_INLINE_ static uint32_t shadow_atlas_get_quadrant_subdivision(
@@ -39326,7 +38942,7 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		return atlas->quadrants[p_quadrant].subdivision;
+		return std::get<0>(atlas->quadrants[p_quadrant]);
 	}
 
 	_FORCE_INLINE_ static RID shadow_atlas_get_fb(RID p_atlas)
@@ -41678,11 +41294,7 @@ private:
 
 		union
 		{
-			struct
-			{
-				uint64_t sort_key1;
-				uint64_t sort_key2;
-			};
+			uint64_t sort_keys[2];
 
 			struct
 			{
@@ -42860,11 +42472,7 @@ protected:
 
 		union
 		{
-			struct
-			{
-				uint64_t sort_key1;
-				uint64_t sort_key2;
-			};
+			uint64_t sort_keys[2];
 
 			struct
 			{
@@ -43905,14 +43513,7 @@ private:
 			RID index_array;
 			uint32_t index_count = 0;
 
-			struct LOD
-			{
-				float edge_length = 0.0;
-				uint32_t index_count = 0;
-				RID index_buffer;
-				uint32_t index_buffer_size = 0;
-				RID index_array;
-			};
+			using LOD = std::tuple<float, uint32_t, RID, uint32_t, RID>;
 
 			LOD* lods = nullptr;
 			uint32_t lod_count = 0;
@@ -44262,7 +43863,7 @@ public:
 		int32_t current_lod = -1;
 		r_index_count = s->index_count;
 		for (uint32_t i = 0; i < s->lod_count; i++) {
-			float screen_size = s->lods[i].edge_length * p_model_scale / p_distance_threshold;
+			float screen_size = std::get<0>(s->lods[i]) * p_model_scale / p_distance_threshold;
 			if (screen_size > p_mesh_lod_threshold) {
 				break;
 			}
@@ -44272,7 +43873,7 @@ public:
 			return 0;
 		}
 		else {
-			r_index_count = s->lods[current_lod].index_count;
+			r_index_count = std::get<1>(s->lods[current_lod]);
 			return current_lod + 1;
 		}
 	}
@@ -44285,7 +43886,7 @@ public:
 			return s->index_array;
 		}
 		else {
-			return s->lods[p_lod - 1].index_array;
+			return std::get<4>(s->lods[p_lod - 1]);
 		}
 	}
 
@@ -49748,36 +49349,7 @@ namespace GLES3
 {
 
 
-struct Light
-{
-	RSE::LightType type;
-	float param[RSE::LIGHT_PARAM_MAX];
-	Color color = Color(1, 1, 1, 1);
-	RID projector;
-	bool shadow = false;
-	bool negative = false;
-	bool reverse_cull = false;
-	RSE::LightBakeMode bake_mode = RSE::LIGHT_BAKE_DYNAMIC;
-	uint32_t max_sdfgi_cascade = 2;
-	uint32_t cull_mask = 0xFFFFFFFF;
-	uint32_t shadow_caster_mask = 0xFFFFFFFF;
-	bool distance_fade = false;
-	real_t distance_fade_begin = 40.0;
-	real_t distance_fade_shadow = 50.0;
-	real_t distance_fade_length = 10.0;
-	RSE::LightOmniShadowMode omni_shadow_mode = RSE::LIGHT_OMNI_SHADOW_DUAL_PARABOLOID;
-	RSE::LightDirectionalShadowMode directional_shadow_mode =
-		RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL;
-	bool directional_blend_splits = false;
-	RSE::LightDirectionalSkyMode directional_sky_mode =
-		RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY;
-	Vector2 area_size = Vector2(1, 1);
-	bool area_normalize_energy = true;
-	RID area_texture;
-	uint64_t version = 0;
-
-	Dependency dependency;
-};
+using Light = RendererLight;
 
 struct LightInstance
 {
@@ -49873,7 +49445,7 @@ public:
 	static inline int directional_shadow_current_light = 0;
 
 	/* Internal static helpers */
-	static void _shadow_atlas_invalidate_shadow(ShadowAtlas::Quadrant::Shadow* p_shadow,
+	static void _shadow_atlas_invalidate_shadow(ShadowAtlas::Shadow* p_shadow,
 		RID p_atlas, ShadowAtlas* p_shadow_atlas, uint32_t p_quadrant, uint32_t p_shadow_idx);
 	static bool _shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, int* p_in_quadrants,
 		int p_quadrant_count, int p_current_subdiv, uint64_t p_tick, bool p_omni, int& r_quadrant,
@@ -50131,7 +49703,7 @@ public:
 		uint32_t quadrant = (key >> QUADRANT_SHIFT) & 0x3;
 		uint32_t shadow = key & SHADOW_INDEX_MASK;
 
-		ERR_FAIL_COND_V(shadow >= (uint32_t)shadow_atlas->quadrants[quadrant].shadows.size(), 0);
+		ERR_FAIL_COND_V(shadow >= (uint32_t)std::get<1>(shadow_atlas->quadrants[quadrant]).size(), 0);
 
 		return shadow_atlas_get_quadrant_shadow_texture(p_shadow_atlas, quadrant, shadow);
 	}
@@ -50159,7 +49731,7 @@ public:
 
 		uint32_t quadrant = (key >> QUADRANT_SHIFT) & 0x3;
 		uint32_t quadrant_size = shadow_atlas->size >> 1;
-		uint32_t shadow_size = (quadrant_size / shadow_atlas->quadrants[quadrant].subdivision);
+		uint32_t shadow_size = (quadrant_size / std::get<0>(shadow_atlas->quadrants[quadrant]));
 
 		return float(1.0) / shadow_size;
 	}
@@ -50530,7 +50102,7 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		return atlas->quadrants[p_quadrant].shadows.size();
+		return std::get<1>(atlas->quadrants[p_quadrant]).size();
 	}
 
 	_FORCE_INLINE_ static uint32_t shadow_atlas_get_quadrant_shadows_allocated(
@@ -50539,7 +50111,7 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		return atlas->quadrants[p_quadrant].textures.size();
+		return std::get<2>(atlas->quadrants[p_quadrant]).size();
 	}
 
 	_FORCE_INLINE_ static uint32_t shadow_atlas_get_quadrant_subdivision(
@@ -50548,7 +50120,7 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		return atlas->quadrants[p_quadrant].subdivision;
+		return std::get<0>(atlas->quadrants[p_quadrant]);
 	}
 
 	_FORCE_INLINE_ static GLuint shadow_atlas_get_quadrant_shadow_texture(
@@ -50557,8 +50129,8 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		ERR_FAIL_UNSIGNED_INDEX_V(p_shadow, atlas->quadrants[p_quadrant].textures.size(), 0);
-		return atlas->quadrants[p_quadrant].textures[p_shadow];
+		ERR_FAIL_UNSIGNED_INDEX_V(p_shadow, std::get<2>(atlas->quadrants[p_quadrant]).size(), 0);
+		return std::get<2>(atlas->quadrants[p_quadrant])[p_shadow];
 	}
 
 	_FORCE_INLINE_ static GLuint shadow_atlas_get_quadrant_shadow_fb(
@@ -50567,8 +50139,8 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		ERR_FAIL_UNSIGNED_INDEX_V(p_shadow, atlas->quadrants[p_quadrant].fbos.size(), 0);
-		return atlas->quadrants[p_quadrant].fbos[p_shadow];
+		ERR_FAIL_UNSIGNED_INDEX_V(p_shadow, std::get<3>(atlas->quadrants[p_quadrant]).size(), 0);
+		return std::get<3>(atlas->quadrants[p_quadrant])[p_shadow];
 	}
 
 	_FORCE_INLINE_ static int shadow_atlas_get_quadrant_shadow_size(
@@ -50577,7 +50149,7 @@ public:
 		ShadowAtlas* atlas = shadow_atlas_owner.get_or_null(p_atlas);
 		ERR_FAIL_NULL_V(atlas, 0);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, 0);
-		return (atlas->size >> 1) / atlas->quadrants[p_quadrant].subdivision;
+		return (atlas->size >> 1) / std::get<0>(atlas->quadrants[p_quadrant]);
 	}
 
 	_FORCE_INLINE_ static bool shadow_atlas_get_quadrant_shadow_is_omni(
@@ -50587,8 +50159,8 @@ public:
 		ERR_FAIL_NULL_V(atlas, false);
 		ERR_FAIL_UNSIGNED_INDEX_V(p_quadrant, 4, false);
 		ERR_FAIL_UNSIGNED_INDEX_V(
-			p_shadow, (uint32_t)atlas->quadrants[p_quadrant].shadows.size(), false);
-		return atlas->quadrants[p_quadrant].shadows[p_shadow].owner_is_omni;
+			p_shadow, (uint32_t)std::get<1>(atlas->quadrants[p_quadrant]).size(), false);
+		return std::get<1>(std::get<1>(atlas->quadrants[p_quadrant])[p_shadow]);
 	}
 
 	static void shadow_atlas_update(RID p_atlas);
@@ -50931,11 +50503,7 @@ private:
 
 		union
 		{
-			struct
-			{
-				uint64_t sort_key1;
-				uint64_t sort_key2;
-			};
+			uint64_t sort_keys[2];
 
 			struct
 			{
@@ -52485,9 +52053,12 @@ class RenderingDeviceDriverD3D12 : public RenderingDeviceDriver {
 
 	struct DescriptorHeap {
 		struct Allocation {
-			uint64_t virtual_alloc_handle = {}; // This is the handle value in "D3D12MA::VirtualAllocation".
+			uint64_t virtual_alloc_handle = {};
 			D3D12_CPU_DESCRIPTOR_HANDLE cpu_handle = {};
 			D3D12_GPU_DESCRIPTOR_HANDLE gpu_handle = {};
+			uint32_t heap_index = UINT_MAX;
+			uint32_t key = 0;
+			uint32_t use_count = 1;
 		};
 
 		Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap;
@@ -52505,9 +52076,7 @@ class RenderingDeviceDriverD3D12 : public RenderingDeviceDriver {
 
 	// Some IHVs do not allow creating descriptor heaps beyond a certain limit, so they must be pooled.
 	struct CPUDescriptorHeapPool {
-		struct Allocation : DescriptorHeap::Allocation {
-			uint32_t heap_index = UINT_MAX;
-		};
+		using Allocation = DescriptorHeap::Allocation;
 
 		BinaryMutex mutex;
 		LocalVector<DescriptorHeap> heaps;
@@ -52674,10 +52243,7 @@ public:
 private:
 	LocalVector<D3D12_SAMPLER_DESC> samplers;
 
-	struct SamplerDescriptorHeapAllocation : DescriptorHeap::Allocation {
-		uint32_t key = 0;
-		uint32_t use_count = 1;
-	};
+	using SamplerDescriptorHeapAllocation = DescriptorHeap::Allocation;
 
 	RBMap<uint32_t, SamplerDescriptorHeapAllocation> sampler_descriptor_heap_allocations;
 
@@ -52760,8 +52326,7 @@ public:
 	// ----- BUFFER -----
 
 private:
-	// Belongs to RENDERING-SUBPASS, but needed here.
-	struct FramebufferInfo;
+	using FramebufferInfo = std::tuple<bool, Size2i, TightLocalVector<uint32_t>, CPUDescriptorHeapPool::Allocation, CPUDescriptorHeapPool::Allocation, TightLocalVector<TextureID>, TextureID>;
 	using RenderPassInfo = Pair<Pair<TightLocalVector<Attachment>, TightLocalVector<Subpass>>, Pair<uint32_t, uint32_t>>;
 	using RenderPassAspectLayout = Pair<TextureLayout, TextureLayout>;
 	using RenderPassAttachmentLayout = std::array<RenderPassAspectLayout, TEXTURE_ASPECT_MAX>;
@@ -52857,17 +52422,7 @@ public:
 	/**** FRAMEBUFFER ****/
 	/*********************/
 private:
-	struct FramebufferInfo {
-		bool is_screen = false;
-		Size2i size;
 
-		TightLocalVector<uint32_t> attachments_handle_inds; // RTV heap index for color; DSV heap index for DSV.
-		CPUDescriptorHeapPool::Allocation rtv_alloc;
-		CPUDescriptorHeapPool::Allocation dsv_alloc; // Used only for depth-stencil attachments.
-
-		TightLocalVector<TextureID> attachments; // Color and depth-stencil. Used if not screen.
-		TextureID vrs_attachment;
-	};
 
 	D3D12_RENDER_TARGET_VIEW_DESC _make_rtv_for_texture(const TextureInfo *p_texture_info, uint32_t p_mipmap_offset, uint32_t p_layer_offset, uint32_t p_layers, bool p_add_bases = true);
 	D3D12_UNORDERED_ACCESS_VIEW_DESC _make_ranged_uav_for_texture(const TextureInfo *p_texture_info, uint32_t p_mipmap_offset, uint32_t p_layer_offset, uint32_t p_layers, bool p_add_bases = true);
@@ -55747,29 +55302,10 @@ struct MetalDeviceProfile {
 private:
 	static Mutex profiles_lock; ///< Mutex to protect access to the profiles map.
 
-	struct ProfileKey {
-		friend struct HashMapHasherDefaultImpl<ProfileKey>;
-		union {
-			struct {
-				uint32_t min_os_version;
-				uint16_t platform;
-				uint16_t gpu;
-			};
-			uint64_t value = 0;
-		};
-
-		ProfileKey() = default;
-		ProfileKey(MinOsVersion p_min_os_version, Platform p_platform, GPU p_gpu) :
-				min_os_version(p_min_os_version), platform((uint16_t)p_platform), gpu((uint16_t)p_gpu) {}
-
-		_FORCE_INLINE_ uint32_t hash() const {
-			return hash_one_uint64(value);
-		}
-
-		bool operator==(const ProfileKey &p_other) const {
-			return value == p_other.value;
-		}
-	};
+	using ProfileKey = uint64_t;
+	static _FORCE_INLINE_ ProfileKey make_profile_key(MinOsVersion p_min_os_version, Platform p_platform, GPU p_gpu) {
+		return uint64_t(uint32_t(p_min_os_version)) | (uint64_t(uint16_t(p_platform)) << 32) | (uint64_t(uint16_t(p_gpu)) << 48);
+	}
 
 	static HashMap<ProfileKey, MetalDeviceProfile> profiles;
 };
@@ -57630,14 +57166,8 @@ void _on_midi_message(
 	int p_device_index, int p_status, const PackedByteArray& p_data, int p_data_len);
 } // namespace MIDIDriverWebMidi
 
-class OS_Web final
+namespace OS_Web
 {
-public:
-	OS_Web() = delete;
-	~OS_Web() = delete;
-	OS_Web(const OS_Web&) = delete;
-	OS_Web& operator=(const OS_Web&) = delete;
-
 	struct Data
 	{
 		List<AudioDriverWeb*> audio_drivers;
@@ -57647,71 +57177,68 @@ public:
 		bool pwa_is_waiting = false;
 	};
 
-	static inline Data* data = nullptr;
+	inline Data* data = nullptr;
 
-private:
-	WASM_EXPORT static void main_loop_callback();
+	WASM_EXPORT void main_loop_callback();
+	WASM_EXPORT void file_access_close_callback(const String& p_file, int p_flags);
+	WASM_EXPORT void dir_access_remove_callback(const String& p_file);
+	WASM_EXPORT void fs_sync_callback();
+	WASM_EXPORT void update_pwa_state_callback();
 
-	WASM_EXPORT static void file_access_close_callback(const String& p_file, int p_flags);
-	WASM_EXPORT static void dir_access_remove_callback(const String& p_file);
-	WASM_EXPORT static void fs_sync_callback();
-	WASM_EXPORT static void update_pwa_state_callback();
+	void initialize_core();
+	void initialize();
+	void finalize();
+	void finalize_core();
+	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
 
-public:
-	static void initialize_core();
-	static void initialize();
-	static void finalize();
-	static void finalize_core();
-	static _FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
+	void delete_main_loop();
+	bool _check_internal_feature_support(const String& p_feature);
 
-	static void delete_main_loop();
-	static bool _check_internal_feature_support(const String& p_feature);
+	inline bool pwa_needs_update() { return data && data->pwa_is_waiting; }
+	Error pwa_update();
+	void force_fs_sync();
 
-	static bool pwa_needs_update() { return data && data->pwa_is_waiting; }
-	static Error pwa_update();
-	static void force_fs_sync();
+	void initialize_joypads();
 
-	static void initialize_joypads();
+	bool main_loop_iterate();
 
-	static bool main_loop_iterate();
-
-	static Error execute(const String& p_path, const List<String>& p_arguments,
+	Error execute(const String& p_path, const List<String>& p_arguments,
 		String* r_pipe = nullptr, int* r_exitcode = nullptr, bool read_stderr = false,
 		Mutex* p_pipe_mutex = nullptr, bool p_open_console = false);
-	static Dictionary execute_with_pipe(
+	Dictionary execute_with_pipe(
 		const String& p_path, const List<String>& p_arguments, bool p_blocking = true);
-	static Error create_process(const String& p_path, const List<String>& p_arguments,
+	Error create_process(const String& p_path, const List<String>& p_arguments,
 		OS::ProcessID* r_child_id = nullptr, bool p_open_console = false);
-	static Error kill(const OS::ProcessID& p_pid);
-	static int get_process_id();
-	static bool is_process_running(const OS::ProcessID& p_pid);
-	static int get_process_exit_code(const OS::ProcessID& p_pid);
-	static int get_processor_count();
-	static String get_unique_id();
-	static int get_default_thread_pool_size();
+	Error kill(const OS::ProcessID& p_pid);
+	int get_process_id();
+	bool is_process_running(const OS::ProcessID& p_pid);
+	int get_process_exit_code(const OS::ProcessID& p_pid);
+	int get_processor_count();
+	String get_unique_id();
+	int get_default_thread_pool_size();
 
-	static String get_executable_path();
-	static Error shell_open(const String& p_uri);
-	static String get_name();
+	String get_executable_path();
+	Error shell_open(const String& p_uri);
+	String get_name();
 
-	static void add_frame_delay(bool p_can_draw, bool p_wake_for_events);
+	void add_frame_delay(bool p_can_draw, bool p_wake_for_events);
 
-	static void vibrate_handheld(int p_duration_ms, float p_amplitude = -1.0);
+	void vibrate_handheld(int p_duration_ms, float p_amplitude = -1.0);
 
-	static String get_cache_path();
-	static String get_config_path();
-	static String get_data_path();
-	static String get_user_data_dir(const String& p_user_dir);
+	String get_cache_path();
+	String get_config_path();
+	String get_data_path();
+	String get_user_data_dir(const String& p_user_dir);
 
-	static bool is_userfs_persistent();
+	bool is_userfs_persistent();
 
-	static void alert(const String& p_alert, const String& p_title = "ALERT!");
+	void alert(const String& p_alert, const String& p_title = "ALERT!");
 
-	static Error open_dynamic_library(
+	Error open_dynamic_library(
 		const String& p_path, void*& p_library_handle, GDExtensionData* p_data = nullptr);
 
-	static void resume_audio();
-};
+	void resume_audio();
+} // namespace OS_Web
 
 #include "core/os/os.h"
 
@@ -59101,7 +58628,6 @@ GODOT_CLANG_WARNING_POP
 @class CAContext;
 @class CALayer;
 class InputEvent;
-class NativeMenu;
 
 #ifdef GLES3_ENABLED
 class GLManagerEmbedded;
@@ -59646,14 +59172,8 @@ public:
 
 class JoypadSDL;
 
-class OS_AppleEmbedded final
+namespace OS_AppleEmbedded
 {
-public:
-	OS_AppleEmbedded() = delete;
-	~OS_AppleEmbedded() = delete;
-	OS_AppleEmbedded(const OS_AppleEmbedded&) = delete;
-	OS_AppleEmbedded& operator=(const OS_AppleEmbedded&) = delete;
-
 	struct Data
 	{
 		AudioDriverCoreAudio audio_driver;
@@ -59665,90 +59185,72 @@ public:
 		String remote_fs_dir;
 	};
 
-	static inline Data* data = nullptr;
+	inline Data* data = nullptr;
+	extern HashMap<String, void*> dynamic_symbol_lookup_table;
 
-private:
-	static HashMap<String, void*> dynamic_symbol_lookup_table;
-	friend void register_dynamic_symbol(char* name, void* address);
+	CGFloat _weight_to_ct(int p_weight);
+	CGFloat _stretch_to_ct(int p_stretch);
+	String _get_default_fontname(const String& p_font_name);
+	_FORCE_INLINE_ String get_framework_executable(const String& p_path);
+	void deinitialize_modules();
 
-	static CGFloat _weight_to_ct(int p_weight);
-	static CGFloat _stretch_to_ct(int p_stretch);
-	static String _get_default_fontname(const String& p_font_name);
+	void setup();
+	void initialize_core();
+	void initialize();
+	void initialize_joypads();
+	void delete_main_loop();
+	void finalize();
+	void finalize_core();
+	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
 
-	static _FORCE_INLINE_ String get_framework_executable(const String& p_path);
+	void initialize_modules();
+	bool iterate();
+	void start();
+	void alert(const String& p_alert, const String& p_title = "ALERT!");
 
-	static void deinitialize_modules();
-
-public:
-	static void setup();
-	static void initialize_core();
-	static void initialize();
-	static void initialize_joypads();
-	static void delete_main_loop();
-	static void finalize();
-	static void finalize_core();
-	static _FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
-
-	static void initialize_modules();
-
-	static bool iterate();
-
-	static void start();
-
-	static void alert(const String& p_alert, const String& p_title = "ALERT!");
-
-	static Vector<String> get_system_fonts();
-	static Vector<String> get_system_font_path_for_text(const String& p_font_name,
+	Vector<String> get_system_fonts();
+	Vector<String> get_system_font_path_for_text(const String& p_font_name,
 		const String& p_text, const String& p_locale = String(), const String& p_script = String(),
 		int p_weight = 400, int p_stretch = 100, bool p_italic = false);
-	static String get_system_font_path(
+	String get_system_font_path(
 		const String& p_font_name, int p_weight = 400, int p_stretch = 100, bool p_italic = false);
 
-	static Error open_dynamic_library(
+	Error open_dynamic_library(
 		const String& p_path, void*& p_library_handle, GDExtensionData* p_data = nullptr);
-	static Error close_dynamic_library(void* p_library_handle);
-	static Error get_dynamic_library_symbol_handle(void* p_library_handle, const String& p_name,
+	Error close_dynamic_library(void* p_library_handle);
+	Error get_dynamic_library_symbol_handle(void* p_library_handle, const String& p_name,
 		void*& p_symbol_handle, bool p_optional = false);
 
-	static String get_distribution_name();
-	static String get_version();
-	static String get_model_name();
-
-	static Error shell_open(const String& p_uri);
-
-	static String get_user_data_dir(const String& p_user_dir);
-
-	static String get_cache_path();
-	static String get_temp_path();
-	static String get_resource_dir();
-	static String get_bundle_resource_dir();
-
-	static String get_locale();
-	static Vector<String> get_preferred_locales();
-
-	static String get_unique_id();
-	static String get_processor_name();
-
-	static void vibrate_handheld(int p_duration_ms = 500, float p_amplitude = -1.0);
-
-	static bool _check_internal_feature_support(const String& p_feature);
-
-	static Error setup_remote_filesystem(const String& p_server_host, int p_port,
+	String get_distribution_name();
+	String get_version();
+	String get_model_name();
+	Error shell_open(const String& p_uri);
+	String get_user_data_dir(const String& p_user_dir);
+	String get_cache_path();
+	String get_temp_path();
+	String get_resource_dir();
+	String get_bundle_resource_dir();
+	String get_locale();
+	Vector<String> get_preferred_locales();
+	String get_unique_id();
+	String get_processor_name();
+	void vibrate_handheld(int p_duration_ms = 500, float p_amplitude = -1.0);
+	bool _check_internal_feature_support(const String& p_feature);
+	Error setup_remote_filesystem(const String& p_server_host, int p_port,
 		const String& p_password, String& r_project_path);
 
-	static void on_focus_out();
-	static void on_focus_in();
+	void on_focus_out();
+	void on_focus_in();
+	void on_enter_background();
+	void on_exit_background();
 
-	static void on_enter_background();
-	static void on_exit_background();
-
-	static Rect2 calculate_boot_screen_rect(
+	Rect2 calculate_boot_screen_rect(
 		const Size2& p_window_size, const Size2& p_imgrect_size);
 
-	static bool request_permission(const String& p_name);
-	static Vector<String> get_granted_permissions();
+	bool request_permission(const String& p_name);
+	Vector<String> get_granted_permissions();
 
-	static String get_platform_string(OS::PlatformString p_platform_string)
+	inline String get_platform_string(OS::PlatformString p_platform_string)
 	{
 		switch (p_platform_string) {
 		case OS::PlatformString::PLATFORM_STRING_FILE_MANAGER_OPEN:
@@ -59759,7 +59261,7 @@ public:
 			return String();
 		}
 	}
-};
+} // namespace OS_AppleEmbedded
 
 #import <UIKit/UIKit.h>
 
@@ -61912,15 +61414,7 @@ private:
 		String& r_response_filter);
 
 
-	struct FileDialogData
-	{
-		Vector<String> filter_names;
-		HashMap<String, String> option_ids;
-		DisplayServerEnums::WindowID prev_focus = DisplayServerEnums::INVALID_WINDOW_ID;
-		String filter;
-		String path;
-		bool opt_in_cb = false;
-	};
+	using FileDialogData = std::tuple<Vector<String>, HashMap<String, String>, DisplayServerEnums::WindowID, String, String, bool>;
 
 	Mutex file_dialog_mutex;
 	Vector<FileDialogData> file_dialogs;
@@ -63410,16 +62904,10 @@ class GodotIOJavaWrapper;
 
 struct ANativeWindow;
 
-class OS_Android final
+namespace OS_Android
 {
-public:
-	OS_Android() = delete;
-	~OS_Android() = delete;
-	OS_Android(const OS_Android&) = delete;
-	OS_Android& operator=(const OS_Android&) = delete;
-
 	using FontInfo = std::tuple<String, HashSet<String>, HashSet<String>, int, int, bool, int, String>;
-	static FontInfo make_font_info()
+	inline FontInfo make_font_info()
 	{
 		return FontInfo(String(), HashSet<String>(), HashSet<String>(), 400, 100, false, 0, String());
 	}
@@ -63453,123 +62941,121 @@ public:
 		GodotIOJavaWrapper* godot_io_java = nullptr;
 	};
 
-	static inline Data* data = nullptr;
+	inline Data* data = nullptr;
 
-	static const char* ANDROID_EXEC_PATH;
-	static const int DEFAULT_WINDOW_WIDTH = 800;
-	static const int DEFAULT_WINDOW_HEIGHT = 600;
+	extern const char* ANDROID_EXEC_PATH;
+	inline constexpr int DEFAULT_WINDOW_WIDTH = 800;
+	inline constexpr int DEFAULT_WINDOW_HEIGHT = 600;
 
-private:
-	static void _load_system_font_config();
-	static String get_system_property(const char* key);
-	static String get_dynamic_libraries_path();
-	static bool copy_dynamic_library(const String& p_library_path, const String& p_target_dir,
+	void _load_system_font_config();
+	String get_system_property(const char* key);
+	String get_dynamic_libraries_path();
+	bool copy_dynamic_library(const String& p_library_path, const String& p_target_dir,
 		String* r_copy_path = nullptr);
 
 #ifdef TOOLS_ENABLED
-	static void _on_main_screen_changed(const String& p_screen_name);
-	static void _on_distraction_free_mode_changed(bool p_enable);
+	void _on_main_screen_changed(const String& p_screen_name);
+	void _on_distraction_free_mode_changed(bool p_enable);
 #endif
 
-public:
-	static void setup(GodotJavaWrapper* p_godot_java, GodotIOJavaWrapper* p_godot_io_java,
+	void setup(GodotJavaWrapper* p_godot_java, GodotIOJavaWrapper* p_godot_io_java,
 		bool p_use_apk_expansion);
-	static _FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
+	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
 
 #ifdef TOOLS_ENABLED
-	static Error sign_apk(const String& p_input_path, const String& p_output_path,
+	Error sign_apk(const String& p_input_path, const String& p_output_path,
 		const String& p_keystore_path, const String& p_keystore_user,
 		const String& p_keystore_password);
-	static Error verify_apk(const String& p_apk_path);
+	Error verify_apk(const String& p_apk_path);
 #endif
 
-	static void initialize_core();
-	static void initialize();
-	static void initialize_joypads();
-	static void delete_main_loop();
-	static void finalize();
-	static void finalize_core();
+	void initialize_core();
+	void initialize();
+	void initialize_joypads();
+	void delete_main_loop();
+	void finalize();
+	void finalize_core();
 
-	static GodotJavaWrapper* get_godot_java();
-	static GodotIOJavaWrapper* get_godot_io_java();
+	GodotJavaWrapper* get_godot_java();
+	GodotIOJavaWrapper* get_godot_io_java();
 
-	static bool request_permission(const String& p_name);
-	static bool request_permissions();
-	static Vector<String> get_granted_permissions();
+	bool request_permission(const String& p_name);
+	bool request_permissions();
+	Vector<String> get_granted_permissions();
 
-	static void alert(const String& p_alert, const String& p_title = "ALERT!");
+	void alert(const String& p_alert, const String& p_title = "ALERT!");
 
-	static Error open_dynamic_library(
+	Error open_dynamic_library(
 		const String& p_path, void*& p_library_handle, GDExtensionData* p_data = nullptr);
 
-	static String get_name();
-	static String get_distribution_name();
-	static String get_version();
-	static String get_version_alias();
+	String get_name();
+	String get_distribution_name();
+	String get_version();
+	String get_version_alias();
 
-	static void main_loop_begin();
-	static bool main_loop_iterate(bool* r_should_swap_buffers = nullptr);
-	static void main_loop_end();
-	static void main_loop_focusout();
-	static void main_loop_focusin();
+	void main_loop_begin();
+	bool main_loop_iterate(bool* r_should_swap_buffers = nullptr);
+	void main_loop_end();
+	void main_loop_focusout();
+	void main_loop_focusin();
 
-	static void set_display_size(const Size2i& p_size);
-	static Size2i get_display_size();
+	void set_display_size(const Size2i& p_size);
+	Size2i get_display_size();
 
-	static void set_opengl_extensions(const char* p_gl_extensions);
+	void set_opengl_extensions(const char* p_gl_extensions);
 
-	static void set_native_window(ANativeWindow* p_native_window);
-	static ANativeWindow* get_native_window();
+	void set_native_window(ANativeWindow* p_native_window);
+	ANativeWindow* get_native_window();
 
-	static Error shell_open(const String& p_uri);
+	Error shell_open(const String& p_uri);
 
-	static Vector<String> get_system_fonts();
-	static String get_system_font_path(
+	Vector<String> get_system_fonts();
+	String get_system_font_path(
 		const String& p_font_name, int p_weight = 400, int p_stretch = 100, bool p_italic = false);
-	static Vector<String> get_system_font_path_for_text(const String& p_font_name,
+	Vector<String> get_system_font_path_for_text(const String& p_font_name,
 		const String& p_text, const String& p_locale = String(), const String& p_script = String(),
 		int p_weight = 400, int p_stretch = 100, bool p_italic = false);
-	static String get_executable_path();
-	static String get_user_data_dir(const String& p_user_dir);
-	static String get_data_path();
-	static String get_cache_path();
-	static String get_temp_path();
-	static String get_resource_dir();
-	static String get_locale();
-	static String get_model_name();
-	static String get_processor_name();
+	String get_executable_path();
+	String get_user_data_dir(const String& p_user_dir);
+	String get_data_path();
+	String get_cache_path();
+	String get_temp_path();
+	String get_resource_dir();
+	String get_locale();
+	String get_model_name();
+	String get_processor_name();
 
-	static String get_unique_id();
+	String get_unique_id();
 
-	static String get_system_dir(OS::SystemDir p_dir, bool p_shared_storage = true);
+	String get_system_dir(OS::SystemDir p_dir, bool p_shared_storage = true);
 
-	static Error move_to_trash(const String& p_path);
+	Error move_to_trash(const String& p_path);
 
-	static void vibrate_handheld(int p_duration_ms, float p_amplitude = -1.0);
+	void vibrate_handheld(int p_duration_ms, float p_amplitude = -1.0);
 
-	static String get_config_path();
+	String get_config_path();
 
-	static Error execute(const String& p_path, const List<String>& p_arguments,
+	Error execute(const String& p_path, const List<String>& p_arguments,
 		String* r_pipe = nullptr, int* r_exitcode = nullptr, bool read_stderr = false,
 		Mutex* p_pipe_mutex = nullptr, bool p_open_console = false);
-	static Error create_process(const String& p_path, const List<String>& p_arguments,
+	Error create_process(const String& p_path, const List<String>& p_arguments,
 		OS::ProcessID* r_child_id = nullptr, bool p_open_console = false);
-	static Error create_instance(
+	Error create_instance(
 		const List<String>& p_arguments, OS::ProcessID* r_child_id = nullptr);
-	static Error kill(const OS::ProcessID& p_pid);
-	static String get_system_ca_certificates();
+	Error kill(const OS::ProcessID& p_pid);
+	String get_system_ca_certificates();
 
-	static Error setup_remote_filesystem(const String& p_server_host, int p_port,
+	Error setup_remote_filesystem(const String& p_server_host, int p_port,
 		const String& p_password, String& r_project_path);
 
-	static void benchmark_begin_measure(const String& p_context, const String& p_what);
-	static void benchmark_end_measure(const String& p_context, const String& p_what);
-	static void benchmark_dump();
+	void benchmark_begin_measure(const String& p_context, const String& p_what);
+	void benchmark_end_measure(const String& p_context, const String& p_what);
+	void benchmark_dump();
 
-	static void load_platform_gdextensions();
+	void load_platform_gdextensions();
 
-	static bool _check_internal_feature_support(const String& p_feature);
-};
+	bool _check_internal_feature_support(const String& p_feature);
+} // namespace OS_Android
 
 #include <jni.h>
 
@@ -65421,15 +64907,7 @@ typedef int(APIENTRY *PFNWGLGETSWAPINTERVALEXTPROC)(void);
 class GLManagerNative_Windows {
 private:
 	// any data specific to the window
-	struct GLWindow {
-		bool use_vsync = false;
-
-		// windows specific
-		HDC hDC;
-		HWND hwnd;
-
-		int gldisplay_id = 0;
-	};
+	using GLWindow = std::tuple<bool, HDC, HWND, int>;
 
 	using GLDisplay = HGLRC;
 
@@ -65443,7 +64921,7 @@ private:
 	GLWindow &get_window(unsigned int id) { return _windows[id]; }
 	const GLWindow &get_window(unsigned int id) const { return _windows[id]; }
 
-	const GLDisplay &get_current_display() const { return _displays[_current_window->gldisplay_id]; }
+	const GLDisplay &get_current_display() const { return _displays[std::get<3>(*_current_window)]; }
 	const GLDisplay &get_display(unsigned int id) { return _displays[id]; }
 
 	bool direct_render;
@@ -66263,12 +65741,7 @@ class NativeMenuWindows : public NativeMenuDriver {
 		HBITMAP bmp = nullptr;
 	};
 
-	struct MenuData {
-		HMENU menu = nullptr;
-
-		Callable close_cb;
-		bool is_rtl = false;
-	};
+	using MenuData = std::tuple<HMENU, Callable, bool>;
 
 	mutable RID_PtrOwner<MenuData> menus;
 	HashMap<HMENU, RID> menu_lookup;

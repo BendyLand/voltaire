@@ -2681,12 +2681,12 @@ bool JavaClass::_call_method(JavaObject *p_instance, const String &p_method, con
 
 	MethodInfo *method = nullptr;
 	for (MethodInfo &E : M->value) {
-		if (!p_instance && !E._static && !E._constructor) {
+		if (!p_instance && !std::get<1>(E) && !std::get<2>(E)) {
 			r_error.error = Callable::CallError::CALL_ERROR_INSTANCE_IS_NULL;
 			continue;
 		}
 
-		int pc = E.param_types.size();
+		int pc = std::get<3>(E).size();
 		if (p_argcount < pc) {
 			r_error.error = Callable::CallError::CALL_ERROR_TOO_FEW_ARGUMENTS;
 			r_error.expected = pc;
@@ -2697,7 +2697,7 @@ bool JavaClass::_call_method(JavaObject *p_instance, const String &p_method, con
 			r_error.expected = pc;
 			continue;
 		}
-		uint32_t *ptypes = E.param_types.ptrw();
+		uint32_t *ptypes = std::get<3>(E).ptrw();
 		bool valid = true;
 
 		for (int i = 0; i < pc; i++) {
@@ -3384,15 +3384,15 @@ TypedArray<Dictionary> JavaClass::get_java_method_list() const {
 		for (const MethodInfo &mi : item.value) {
 			Dictionary method;
 
-			method["name"] = mi._constructor ? java_constructor_name : String(item.key);
-			method["id"] = (uint64_t)mi.method;
+			method["name"] = std::get<2>(mi) ? java_constructor_name : String(item.key);
+			method["id"] = (uint64_t)std::get<6>(mi);
 			method["default_args"] = Array();
-			method["flags"] = METHOD_FLAGS_DEFAULT & (mi._static || mi._constructor ? METHOD_FLAG_STATIC : METHOD_FLAG_NORMAL);
+			method["flags"] = METHOD_FLAGS_DEFAULT & (std::get<1>(mi) || std::get<2>(mi) ? METHOD_FLAG_STATIC : METHOD_FLAG_NORMAL);
 
 			{
 				Array a;
 
-				for (uint32_t argtype : mi.param_types) {
+				for (uint32_t argtype : std::get<3>(mi)) {
 					Dictionary d;
 
 					Variant::Type t = Variant::NIL;
@@ -3416,7 +3416,7 @@ TypedArray<Dictionary> JavaClass::get_java_method_list() const {
 			{
 				Dictionary d;
 
-				if (mi._constructor) {
+				if (std::get<2>(mi)) {
 					d["type"] = Variant::OBJECT;
 					d["hint"] = PROPERTY_HINT_RESOURCE_TYPE;
 					d["hint_string"] = "JavaObject";
@@ -4143,9 +4143,9 @@ bool JavaClassWrapper::_wrap_class_components(JNIEnv *p_env, const Ref<JavaClass
 		}
 
 		JavaClass::MethodInfo mi;
-		mi._public = is_public;
-		mi._static = (mods & 0x8) != 0;
-		mi._constructor = is_constructor;
+		std::get<0>(mi) = is_public;
+		std::get<1>(mi) = (mods & 0x8) != 0;
+		std::get<2>(mi) = is_constructor;
 		bool valid = true;
 		String signature = "(";
 
@@ -4159,8 +4159,8 @@ bool JavaClassWrapper::_wrap_class_components(JNIEnv *p_env, const Ref<JavaClass
 				break;
 			}
 			signature += strsig;
-			mi.param_types.push_back(sig);
-			mi.param_sigs.push_back(strsig);
+			std::get<3>(mi).push_back(sig);
+			std::get<4>(mi).push_back(strsig);
 			p_env->DeleteLocalRef(obj2);
 		}
 
@@ -4175,7 +4175,7 @@ bool JavaClassWrapper::_wrap_class_components(JNIEnv *p_env, const Ref<JavaClass
 
 		if (is_constructor) {
 			signature += "V";
-			mi.return_type = JavaClass::ARG_TYPE_CLASS;
+			std::get<5>(mi) = JavaClass::ARG_TYPE_CLASS;
 		} else {
 			jobject return_type = (jobject)p_env->CallObjectMethod(obj, data->Method_getReturnType);
 
@@ -4190,7 +4190,7 @@ bool JavaClassWrapper::_wrap_class_components(JNIEnv *p_env, const Ref<JavaClass
 			}
 
 			signature += strsig;
-			mi.return_type = sig;
+			std::get<5>(mi) = sig;
 
 			p_env->DeleteLocalRef(return_type);
 		}
@@ -4201,11 +4201,11 @@ bool JavaClassWrapper::_wrap_class_components(JNIEnv *p_env, const Ref<JavaClass
 			float new_likeliness = 0;
 			float existing_likeliness = 0;
 
-			if (E->get().param_types.size() != mi.param_types.size()) {
+			if (std::get<3>(E->get()).size() != std::get<3>(mi).size()) {
 				continue;
 			}
 			bool this_valid = true;
-			for (int j = 0; j < E->get().param_types.size(); j++) {
+			for (int j = 0; j < std::get<3>(E->get()).size(); j++) {
 				Variant::Type _new;
 				float new_l;
 				Variant::Type existing;

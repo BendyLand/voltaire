@@ -2528,14 +2528,14 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 		if (data->event_dispatch_function && data->emulate_touch_from_mouse && !p_is_emulated &&
 			(dispatched_event.mouse_motion.button_mask & (uint32_t)MouseButtonMask::LEFT) != 0) {
 			InputEvent drag_event = InputEvent::make_screen_drag();
-			drag_event.screen_drag.position = position;
-			drag_event.screen_drag.relative = relative;
-			drag_event.screen_drag.screen_relative = screen_relative;
-			drag_event.screen_drag.tilt = dispatched_event.mouse_motion.tilt;
-			drag_event.screen_drag.pen_inverted = dispatched_event.mouse_motion.pen_inverted;
-			drag_event.screen_drag.pressure = dispatched_event.mouse_motion.pressure;
-			drag_event.screen_drag.velocity = get_last_mouse_velocity();
-			drag_event.screen_drag.screen_velocity = get_last_mouse_screen_velocity();
+			drag_event.screen_drag.first.first.second = position;
+			drag_event.screen_drag.first.second.first = relative;
+			drag_event.screen_drag.first.second.second = screen_relative;
+			drag_event.screen_drag.second.second.first = dispatched_event.mouse_motion.tilt;
+			drag_event.screen_drag.second.second.second.second = dispatched_event.mouse_motion.pen_inverted;
+			drag_event.screen_drag.second.second.second.first = dispatched_event.mouse_motion.pressure;
+			drag_event.screen_drag.second.first.first = get_last_mouse_velocity();
+			drag_event.screen_drag.second.first.second = get_last_mouse_screen_velocity();
 			drag_event.device = InputEvent::DEVICE_ID_EMULATION;
 
 			_THREAD_SAFE_UNLOCK_
@@ -2592,27 +2592,27 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 	} break;
 
 	case InputEventType::SCREEN_DRAG: {
-		VelocityTrack& track = data->touch_velocity_track[dispatched_event.screen_drag.index];
+		VelocityTrack& track = data->touch_velocity_track[dispatched_event.screen_drag.first.first.first];
 		track.update(
-			dispatched_event.screen_drag.relative, dispatched_event.screen_drag.screen_relative);
-		dispatched_event.screen_drag.velocity = track.velocity;
-		dispatched_event.screen_drag.screen_velocity = track.screen_velocity;
+			dispatched_event.screen_drag.first.second.first, dispatched_event.screen_drag.first.second.second);
+		dispatched_event.screen_drag.second.first.first = track.velocity;
+		dispatched_event.screen_drag.second.first.second = track.screen_velocity;
 
 		if (data->emulate_mouse_from_touch &&
-			dispatched_event.screen_drag.index == data->mouse_from_touch_index) {
+			dispatched_event.screen_drag.first.first.first == data->mouse_from_touch_index) {
 			InputEvent motion_event = InputEvent::make_mouse_motion();
 			motion_event.device = InputEvent::DEVICE_ID_EMULATION;
-			motion_event.mouse_motion.tilt = dispatched_event.screen_drag.tilt;
-			motion_event.mouse_motion.pen_inverted = dispatched_event.screen_drag.pen_inverted;
-			motion_event.mouse_motion.pressure = dispatched_event.screen_drag.pressure;
-			motion_event.mouse_motion.position = dispatched_event.screen_drag.position;
-			motion_event.mouse_motion.global_position = dispatched_event.screen_drag.position;
-			motion_event.mouse_motion.relative = dispatched_event.screen_drag.relative;
+			motion_event.mouse_motion.tilt = dispatched_event.screen_drag.second.second.first;
+			motion_event.mouse_motion.pen_inverted = dispatched_event.screen_drag.second.second.second.second;
+			motion_event.mouse_motion.pressure = dispatched_event.screen_drag.second.second.second.first;
+			motion_event.mouse_motion.position = dispatched_event.screen_drag.first.first.second;
+			motion_event.mouse_motion.global_position = dispatched_event.screen_drag.first.first.second;
+			motion_event.mouse_motion.relative = dispatched_event.screen_drag.first.second.first;
 			motion_event.mouse_motion.screen_relative =
-				dispatched_event.screen_drag.screen_relative;
-			motion_event.mouse_motion.velocity = dispatched_event.screen_drag.velocity;
+				dispatched_event.screen_drag.first.second.second;
+			motion_event.mouse_motion.velocity = dispatched_event.screen_drag.second.first.first;
 			motion_event.mouse_motion.screen_velocity =
-				dispatched_event.screen_drag.screen_velocity;
+				dispatched_event.screen_drag.second.first.second;
 			motion_event.mouse_motion.button_mask = data->mouse_button_mask;
 			motion_event.window_id = dispatched_event.window_id;
 
@@ -2768,13 +2768,13 @@ Vector3 Input::get_joy_accelerometer(int p_device)
 	}
 
 	float joy_acceleration_data[3];
-	motion->gamepad_motion->GetProcessedAcceleration(
+	std::get<5>(*motion)->GetProcessedAcceleration(
 		joy_acceleration_data[0], joy_acceleration_data[1], joy_acceleration_data[2]);
 	Vector3 joy_acceleration(
 		joy_acceleration_data[0], joy_acceleration_data[1], joy_acceleration_data[2]);
 
 	float joy_gravity_data[3];
-	motion->gamepad_motion->GetGravity(
+	std::get<5>(*motion)->GetGravity(
 		joy_gravity_data[0], joy_gravity_data[1], joy_gravity_data[2]);
 	Vector3 joy_gravity(joy_gravity_data[0], joy_gravity_data[1], joy_gravity_data[2]);
 
@@ -2798,7 +2798,7 @@ Vector3 Input::get_joy_gravity(int p_device)
 	}
 
 	float joy_gravity_data[3];
-	motion->gamepad_motion->GetGravity(
+	std::get<5>(*motion)->GetGravity(
 		joy_gravity_data[0], joy_gravity_data[1], joy_gravity_data[2]);
 	Vector3 joy_gravity(joy_gravity_data[0], joy_gravity_data[1], joy_gravity_data[2]);
 
@@ -2822,7 +2822,7 @@ Vector3 Input::get_joy_gyroscope(int p_device)
 	}
 
 	float joy_gyro_data[3];
-	motion->gamepad_motion->GetCalibratedGyro(joy_gyro_data[0], joy_gyro_data[1], joy_gyro_data[2]);
+	std::get<5>(*motion)->GetCalibratedGyro(joy_gyro_data[0], joy_gyro_data[1], joy_gyro_data[2]);
 	Vector3 joy_gyro(joy_gyro_data[0], joy_gyro_data[1], joy_gyro_data[2]);
 
 	return joy_gyro * M_PI / 180.0;
@@ -2845,7 +2845,7 @@ void Input::set_joy_motion_sensors_enabled(int p_device, bool p_enable)
 #ifdef SDL_ENABLED
 	static_cast<JoypadSDL::Joypad*>(joypad->features)->set_joy_motion_sensors_enabled(p_enable);
 #endif
-	motion->sensors_enabled = p_enable;
+	std::get<0>(*motion) = p_enable;
 }
 
 bool Input::is_joy_motion_sensors_enabled(int p_device)
@@ -2855,7 +2855,7 @@ bool Input::is_joy_motion_sensors_enabled(int p_device)
 	}
 	_THREAD_SAFE_METHOD_
 	const MotionInfo* motion = data->joy_motion.getptr(p_device);
-	return motion != nullptr && motion->sensors_enabled;
+	return motion != nullptr && std::get<0>(*motion);
 }
 
 bool Input::has_joy_motion_sensors(int p_device)
@@ -2877,7 +2877,7 @@ float Input::get_joy_motion_sensors_rate(int p_device)
 	if (motion == nullptr) {
 		return 0.0f;
 	}
-	return motion->sensor_data_rate;
+	return std::get<3>(*motion);
 }
 
 void Input::start_joy_motion_sensors_calibration(int p_device)
@@ -2891,14 +2891,14 @@ void Input::start_joy_motion_sensors_calibration(int p_device)
 		return;
 	}
 
-	ERR_FAIL_COND_MSG(!motion->sensors_enabled, "Motion sensors are not enabled on the joypad.");
-	ERR_FAIL_COND_MSG(motion->calibrating, "Calibration already in progress.");
+	ERR_FAIL_COND_MSG(!std::get<0>(*motion), "Motion sensors are not enabled on the joypad.");
+	ERR_FAIL_COND_MSG(std::get<1>(*motion), "Calibration already in progress.");
 
-	motion->gamepad_motion->ResetContinuousCalibration();
-	motion->gamepad_motion->StartContinuousCalibration();
+	std::get<5>(*motion)->ResetContinuousCalibration();
+	std::get<5>(*motion)->StartContinuousCalibration();
 
-	motion->calibrating = true;
-	motion->calibrated = false;
+	std::get<1>(*motion) = true;
+	std::get<2>(*motion) = false;
 }
 
 void Input::stop_joy_motion_sensors_calibration(int p_device)
@@ -2912,13 +2912,13 @@ void Input::stop_joy_motion_sensors_calibration(int p_device)
 		return;
 	}
 
-	ERR_FAIL_COND_MSG(!motion->sensors_enabled, "Motion sensors are not enabled on the joypad.");
-	ERR_FAIL_COND_MSG(!motion->calibrating, "Calibration hasn't been started.");
+	ERR_FAIL_COND_MSG(!std::get<0>(*motion), "Motion sensors are not enabled on the joypad.");
+	ERR_FAIL_COND_MSG(!std::get<1>(*motion), "Calibration hasn't been started.");
 
-	motion->gamepad_motion->PauseContinuousCalibration();
+	std::get<5>(*motion)->PauseContinuousCalibration();
 
-	motion->calibrating = false;
-	motion->calibrated = true;
+	std::get<1>(*motion) = false;
+	std::get<2>(*motion) = true;
 }
 
 void Input::clear_joy_motion_sensors_calibration(int p_device)
@@ -2935,7 +2935,7 @@ void Input::clear_joy_motion_sensors_calibration(int p_device)
 	// Calibration might be in progress and the developer or the user might want to reset it,
 	// so no need to stop the calibration.
 
-	motion->gamepad_motion->ResetContinuousCalibration();
+	std::get<5>(*motion)->ResetContinuousCalibration();
 }
 
 bool Input::is_joy_motion_sensors_calibrating(int p_device)
@@ -2948,7 +2948,7 @@ bool Input::is_joy_motion_sensors_calibrating(int p_device)
 	if (motion == nullptr) {
 		return false;
 	}
-	return motion->calibrating;
+	return std::get<1>(*motion);
 }
 
 bool Input::is_joy_motion_sensors_calibrated(int p_device)
@@ -2961,7 +2961,7 @@ bool Input::is_joy_motion_sensors_calibrated(int p_device)
 	if (motion == nullptr) {
 		return false;
 	}
-	return motion->calibrated;
+	return std::get<2>(*motion);
 }
 
 void Input::set_joy_motion_sensors_rate(int p_device, float p_rate)
@@ -2975,7 +2975,7 @@ void Input::set_joy_motion_sensors_rate(int p_device, float p_rate)
 		return;
 	}
 
-	motion->sensor_data_rate = p_rate;
+	std::get<3>(*motion) = p_rate;
 }
 
 void Input::start_joy_vibration(
@@ -3583,9 +3583,9 @@ void Input::joy_motion_sensors(
 	Vector3 gyro_degrees = p_gyroscope * 180.0 / M_PI;
 	Vector3 accel_g = -p_accelerometer / STANDARD_GRAVITY;
 	uint64_t new_timestamp = OS::get_ticks_msec();
-	float delta_time = (new_timestamp - motion->last_timestamp) / 1000.0f;
-	motion->last_timestamp = new_timestamp;
-	motion->gamepad_motion->ProcessMotion(gyro_degrees.x, gyro_degrees.y, gyro_degrees.z, accel_g.x,
+	float delta_time = (new_timestamp - std::get<4>(*motion)) / 1000.0f;
+	std::get<4>(*motion) = new_timestamp;
+	std::get<5>(*motion)->ProcessMotion(gyro_degrees.x, gyro_degrees.y, gyro_degrees.z, accel_g.x,
 		accel_g.y, accel_g.z, delta_time);
 }
 
@@ -3671,13 +3671,13 @@ void Input::_update_joypad_features(int p_device)
 	if (feat->has_joy_motion_sensors()) {
 		MotionInfo& motion = data->joy_motion[p_device];
 
-		if (!motion.gamepad_motion) {
-			motion.gamepad_motion = new GamepadMotion();
+		if (!std::get<5>(motion)) {
+			std::get<5>(motion) = new GamepadMotion();
 		}
 		else {
-			motion.gamepad_motion->Reset();
+			std::get<5>(motion)->Reset();
 		}
-		motion.last_timestamp = OS::get_ticks_msec();
+		std::get<4>(motion) = OS::get_ticks_msec();
 	}
 	if (feat->get_joy_num_touchpads() > 0) {
 		data->joy_touch[p_device].first = feat->get_joy_num_touchpads();
@@ -3691,16 +3691,16 @@ Input::JoyEvent Input::_get_mapped_button_event(
 	JoyEvent event = {{TYPE_MAX, -1}, 0.f};
 
 	for (int i = 0; i < p_mapping.second.size(); i++) {
-		const JoyBinding binding = p_mapping.second[i];
-		if (binding.inputType == TYPE_BUTTON && binding.input.button == p_button) {
-			event.first.first = binding.outputType;
-			switch (binding.outputType) {
+		const JoyBinding& binding = p_mapping.second[i];
+		if (std::get<0>(binding) == TYPE_BUTTON && (JoyButton)std::get<1>(binding) == p_button) {
+			event.first.first = std::get<5>(binding);
+			switch (std::get<5>(binding)) {
 			case TYPE_BUTTON:
-				event.first.second = (int)binding.output.button;
+				event.first.second = std::get<6>(binding);
 				return event;
 			case TYPE_AXIS:
-				event.first.second = (int)binding.output.axis.axis;
-				switch (binding.output.axis.range) {
+				event.first.second = std::get<6>(binding);
+				switch (std::get<7>(binding)) {
 				case POSITIVE_HALF_AXIS:
 					event.second = 1;
 					break;
@@ -3708,8 +3708,6 @@ Input::JoyEvent Input::_get_mapped_button_event(
 					event.second = -1;
 					break;
 				case FULL_AXIS:
-					// It doesn't make sense for a button to map to a full axis,
-					// but keeping as a default for a trigger with a positive half-axis.
 					event.second = 1;
 					break;
 				}
@@ -3728,18 +3726,19 @@ Input::JoyEvent Input::_get_mapped_axis_event(
 	JoyEvent event = {{TYPE_MAX, -1}, 0.f};
 
 	for (int i = 0; i < p_mapping.second.size(); i++) {
-		const JoyBinding binding = p_mapping.second[i];
-		if (binding.inputType == TYPE_AXIS && binding.input.axis.axis == p_axis) {
+		const JoyBinding& binding = p_mapping.second[i];
+		if (std::get<0>(binding) == TYPE_AXIS && (JoyAxis)std::get<1>(binding) == p_axis) {
 			float value = p_value;
-			if (binding.input.axis.invert) {
+			if (std::get<3>(binding)) {
 				value = -value;
 			}
-			if (binding.input.axis.range == FULL_AXIS ||
-				(binding.input.axis.range == POSITIVE_HALF_AXIS && value >= 0) ||
-				(binding.input.axis.range == NEGATIVE_HALF_AXIS && value < 0)) {
-				event.first.first = binding.outputType;
+			JoyAxisRange in_range = std::get<2>(binding);
+			if (in_range == FULL_AXIS ||
+				(in_range == POSITIVE_HALF_AXIS && value >= 0) ||
+				(in_range == NEGATIVE_HALF_AXIS && value < 0)) {
+				event.first.first = std::get<5>(binding);
 				float shifted_positive_value = 0;
-				switch (binding.input.axis.range) {
+				switch (in_range) {
 				case POSITIVE_HALF_AXIS:
 					shifted_positive_value = value;
 					break;
@@ -3750,10 +3749,10 @@ Input::JoyEvent Input::_get_mapped_axis_event(
 					shifted_positive_value = (value + 1) / 2;
 					break;
 				}
-				switch (binding.outputType) {
+				switch (std::get<5>(binding)) {
 				case TYPE_BUTTON:
-					event.first.second = (int)binding.output.button;
-					switch (binding.input.axis.range) {
+					event.first.second = std::get<6>(binding);
+					switch (in_range) {
 					case POSITIVE_HALF_AXIS:
 						event.second = shifted_positive_value;
 						break;
@@ -3761,18 +3760,16 @@ Input::JoyEvent Input::_get_mapped_axis_event(
 						event.second = 1 - shifted_positive_value;
 						break;
 					case FULL_AXIS:
-						// It doesn't make sense for a full axis to map to a button,
-						// but keeping as a default for a trigger with a positive half-axis.
 						event.second = (shifted_positive_value * 2) - 1;
 						break;
 					}
 					return event;
 				case TYPE_AXIS:
-					event.first.second = (int)binding.output.axis.axis;
+					event.first.second = std::get<6>(binding);
 					event.second = value;
-					r_range = binding.output.axis.range;
-					if (binding.output.axis.range != binding.input.axis.range) {
-						switch (binding.output.axis.range) {
+					r_range = std::get<7>(binding);
+					if (std::get<7>(binding) != in_range) {
+						switch (std::get<7>(binding)) {
 						case POSITIVE_HALF_AXIS:
 							event.second = shifted_positive_value;
 							break;
@@ -3798,10 +3795,10 @@ void Input::_get_mapped_hat_events(
 	const JoyDeviceMapping& p_mapping, HatDir p_hat, JoyEvent r_events[(size_t)HatDir::MAX])
 {
 	for (int i = 0; i < p_mapping.second.size(); i++) {
-		const JoyBinding binding = p_mapping.second[i];
-		if (binding.inputType == TYPE_HAT && binding.input.hat.hat == p_hat) {
+		const JoyBinding& binding = p_mapping.second[i];
+		if (std::get<0>(binding) == TYPE_HAT && (HatDir)std::get<1>(binding) == p_hat) {
 			HatDir hat_direction;
-			switch (binding.input.hat.hat_mask) {
+			switch (std::get<4>(binding)) {
 			case HatMask::UP:
 				hat_direction = HatDir::UP;
 				break;
@@ -3819,14 +3816,14 @@ void Input::_get_mapped_hat_events(
 				continue;
 			}
 
-			r_events[(size_t)hat_direction].first.first = binding.outputType;
-			switch (binding.outputType) {
+			r_events[(size_t)hat_direction].first.first = std::get<5>(binding);
+			switch (std::get<5>(binding)) {
 			case TYPE_BUTTON:
-				r_events[(size_t)hat_direction].first.second = (int)binding.output.button;
+				r_events[(size_t)hat_direction].first.second = std::get<6>(binding);
 				break;
 			case TYPE_AXIS:
-				r_events[(size_t)hat_direction].first.second = (int)binding.output.axis.axis;
-				switch (binding.output.axis.range) {
+				r_events[(size_t)hat_direction].first.second = std::get<6>(binding);
+				switch (std::get<7>(binding)) {
 				case POSITIVE_HALF_AXIS:
 					r_events[(size_t)hat_direction].second = 1;
 					break;
@@ -3834,8 +3831,6 @@ void Input::_get_mapped_hat_events(
 					r_events[(size_t)hat_direction].second = -1;
 					break;
 				case FULL_AXIS:
-					// It doesn't make sense for a hat direction to map to a full axis,
-					// but keeping as a default for a trigger with a positive half-axis.
 					r_events[(size_t)hat_direction].second = 1;
 					break;
 				}
@@ -3938,34 +3933,34 @@ void Input::parse_mapping(const String& p_mapping)
 			vformat("Output string \"%s\" matched both button and axis in mapping:\n%s", output,
 				p_mapping));
 
-		JoyBinding binding;
+		JoyBinding binding = {TYPE_MAX, 0, FULL_AXIS, false, HatMask::CENTER, TYPE_MAX, 0, FULL_AXIS};
 		if (output_button != JoyButton::INVALID) {
-			binding.outputType = TYPE_BUTTON;
-			binding.output.button = output_button;
+			std::get<5>(binding) = TYPE_BUTTON;
+			std::get<6>(binding) = (int)output_button;
 		}
 		else if (output_axis != JoyAxis::INVALID) {
-			binding.outputType = TYPE_AXIS;
-			binding.output.axis.axis = output_axis;
-			binding.output.axis.range = output_range;
+			std::get<5>(binding) = TYPE_AXIS;
+			std::get<6>(binding) = (int)output_axis;
+			std::get<7>(binding) = output_range;
 		}
 
 		switch (input[0]) {
 		case 'b':
-			binding.inputType = TYPE_BUTTON;
-			binding.input.button = (JoyButton)input.substr(1).to_int();
+			std::get<0>(binding) = TYPE_BUTTON;
+			std::get<1>(binding) = input.substr(1).to_int();
 			break;
 		case 'a':
-			binding.inputType = TYPE_AXIS;
-			binding.input.axis.axis = (JoyAxis)input.substr(1).to_int();
-			binding.input.axis.range = input_range;
-			binding.input.axis.invert = invert_axis;
+			std::get<0>(binding) = TYPE_AXIS;
+			std::get<1>(binding) = input.substr(1).to_int();
+			std::get<2>(binding) = input_range;
+			std::get<3>(binding) = invert_axis;
 			break;
 		case 'h':
 			ERR_CONTINUE_MSG(input.length() != 4 || input[2] != '.',
 				vformat("Invalid had input \"%s\" in mapping:\n%s", input, p_mapping));
-			binding.inputType = TYPE_HAT;
-			binding.input.hat.hat = (HatDir)input.substr(1, 1).to_int();
-			binding.input.hat.hat_mask = static_cast<HatMask>(input.substr(3).to_int());
+			std::get<0>(binding) = TYPE_HAT;
+			std::get<1>(binding) = input.substr(1, 1).to_int();
+			std::get<4>(binding) = static_cast<HatMask>(input.substr(3).to_int());
 			break;
 		default:
 			ERR_CONTINUE_MSG(true,
@@ -4212,8 +4207,8 @@ void Input::finalize()
 		return;
 	}
 	for (KeyValue<int, MotionInfo>& E : data->joy_motion) {
-		delete E.value.gamepad_motion;
-		E.value.gamepad_motion = nullptr;
+		delete std::get<5>(E.value);
+		std::get<5>(E.value) = nullptr;
 	}
 	memdelete(data);
 	data = nullptr;
@@ -5919,7 +5914,7 @@ InputEvent InputEvent::make_midi()
 {
 	InputEvent ie;
 	ie.type = InputEventType::MIDI;
-	ie.midi = MIDIData{};
+	ie.midi = MIDIData{{{0, MIDIMessage::NONE}, {0, 0}}, {{0, 0}, {0, 0}}};
 	return ie;
 }
 
@@ -6452,9 +6447,9 @@ InputEvent InputEvent::xformed_by(const Transform2D& p_xform, const Vector2& p_l
 		ev.touch.first.second = p_xform.xform(touch.first.second + p_local_ofs);
 		break;
 	case InputEventType::SCREEN_DRAG:
-		ev.screen_drag.position = p_xform.xform(screen_drag.position + p_local_ofs);
-		ev.screen_drag.relative = p_xform.basis_xform(screen_drag.relative);
-		ev.screen_drag.velocity = p_xform.basis_xform(screen_drag.velocity);
+		ev.screen_drag.first.first.second = p_xform.xform(screen_drag.first.first.second + p_local_ofs);
+		ev.screen_drag.first.second.first = p_xform.basis_xform(screen_drag.first.second.first);
+		ev.screen_drag.second.first.first = p_xform.basis_xform(screen_drag.second.first.first);
 		break;
 	case InputEventType::MAGNIFY_GESTURE:
 	case InputEventType::PAN_GESTURE:
@@ -6489,14 +6484,14 @@ bool InputEvent::accumulate(const InputEvent& p_event)
 	}
 
 	if (type == InputEventType::SCREEN_DRAG) {
-		if (screen_drag.index != p_event.screen_drag.index) {
+		if (screen_drag.first.first.first != p_event.screen_drag.first.first.first) {
 			return false;
 		}
-		screen_drag.position = p_event.screen_drag.position;
-		screen_drag.velocity = p_event.screen_drag.velocity;
-		screen_drag.screen_velocity = p_event.screen_drag.screen_velocity;
-		screen_drag.relative += p_event.screen_drag.relative;
-		screen_drag.screen_relative += p_event.screen_drag.screen_relative;
+		screen_drag.first.first.second = p_event.screen_drag.first.first.second;
+		screen_drag.second.first.first = p_event.screen_drag.second.first.first;
+		screen_drag.second.first.second = p_event.screen_drag.second.first.second;
+		screen_drag.first.second.first += p_event.screen_drag.first.second.first;
+		screen_drag.first.second.second += p_event.screen_drag.first.second.second;
 		return true;
 	}
 
@@ -6591,7 +6586,7 @@ String InputEvent::as_text() const
 	case InputEventType::SCREEN_DRAG:
 		return vformat(
 			RTR("Screen dragged with %s touch points at position (%s) with velocity of (%s)"),
-			itos(screen_drag.index), String(screen_drag.position), String(screen_drag.velocity));
+			itos(screen_drag.first.first.first), String(screen_drag.first.first.second), String(screen_drag.second.first.first));
 
 	case InputEventType::ACTION: {
 		const List<InputEvent>* events = InputMap::action_get_events(action_name);
@@ -6615,8 +6610,8 @@ String InputEvent::as_text() const
 			String(gesture.first.second));
 
 	case InputEventType::MIDI:
-		return vformat(RTR("MIDI Input on Channel=%s Message=%s"), itos(midi.channel),
-			itos((int64_t)midi.message));
+		return vformat(RTR("MIDI Input on Channel=%s Message=%s"), itos(midi.first.first.first),
+			itos((int64_t)midi.first.first.second));
 
 	case InputEventType::SHORTCUT:
 		ERR_FAIL_NULL_V(shortcut, "None");
@@ -7931,30 +7926,30 @@ void MIDIDriver::send_event(
 
 	InputEvent event = InputEvent::make_midi();
 	event.device = p_device_index;
-	event.midi.channel = Parser::channel(p_status);
-	event.midi.message = msg;
+	event.midi.first.first.first = Parser::channel(p_status);
+	event.midi.first.first.second = msg;
 	switch (msg) {
 	case MIDIMessage::NOTE_OFF:
 	case MIDIMessage::NOTE_ON:
-		event.midi.pitch = p_data[0];
-		event.midi.velocity = p_data[1];
+		event.midi.first.second.first = p_data[0];
+		event.midi.first.second.second = p_data[1];
 		break;
 	case MIDIMessage::AFTERTOUCH:
-		event.midi.pitch = p_data[0];
-		event.midi.pressure = p_data[1];
+		event.midi.first.second.first = p_data[0];
+		event.midi.second.first.second = p_data[1];
 		break;
 	case MIDIMessage::CONTROL_CHANGE:
-		event.midi.controller_number = p_data[0];
-		event.midi.controller_value = p_data[1];
+		event.midi.second.second.first = p_data[0];
+		event.midi.second.second.second = p_data[1];
 		break;
 	case MIDIMessage::PROGRAM_CHANGE:
-		event.midi.instrument = p_data[0];
+		event.midi.second.first.first = p_data[0];
 		break;
 	case MIDIMessage::CHANNEL_PRESSURE:
-		event.midi.pressure = p_data[0];
+		event.midi.second.first.second = p_data[0];
 		break;
 	case MIDIMessage::PITCH_BEND:
-		event.midi.pitch = (p_data[1] << 7) | p_data[0];
+		event.midi.first.second.first = (p_data[1] << 7) | p_data[0];
 		break;
 	// QUARTER_FRAME, SONG_POSITION_POINTER, and SONG_SELECT not yet implemented.
 	default:
@@ -9513,7 +9508,7 @@ void Geometry3D::MeshData::optimize_vertices() {
 	HashMap<int, int> vtx_remap;
 
 	for (MeshData::Face &face : faces) {
-		for (int &index : face.indices) {
+		for (int &index : std::get<1>(face)) {
 			if (!vtx_remap.has(index)) {
 				int ni = vtx_remap.size();
 				vtx_remap[index] = ni;
@@ -9523,8 +9518,8 @@ void Geometry3D::MeshData::optimize_vertices() {
 	}
 
 	for (MeshData::Edge &edge : edges) {
-		int a = edge.vertex_a;
-		int b = edge.vertex_b;
+		int a = std::get<0>(edge);
+		int b = std::get<1>(edge);
 
 		if (!vtx_remap.has(a)) {
 			int ni = vtx_remap.size();
@@ -9535,8 +9530,8 @@ void Geometry3D::MeshData::optimize_vertices() {
 			vtx_remap[b] = ni;
 		}
 
-		edge.vertex_a = vtx_remap[a];
-		edge.vertex_b = vtx_remap[b];
+		std::get<0>(edge) = vtx_remap[a];
+		std::get<1>(edge) = vtx_remap[b];
 	}
 
 	LocalVector<Vector3> new_vertices;
@@ -10040,26 +10035,26 @@ Geometry3D::MeshData Geometry3D::build_convex_mesh(const Vector<Plane> &p_planes
 				mesh.vertices.push_back(vertex);
 			}
 
-			face.indices.push_back(idx);
+			std::get<1>(face).push_back(idx);
 		}
-		face.plane = p;
+		std::get<0>(face) = p;
 		mesh.faces.push_back(face);
 
 		// Add edge.
 
-		for (uint32_t j = 0; j < face.indices.size(); j++) {
-			int a = face.indices[j];
-			int b = face.indices[(j + 1) % face.indices.size()];
+		for (uint32_t j = 0; j < std::get<1>(face).size(); j++) {
+			int a = std::get<1>(face)[j];
+			int b = std::get<1>(face)[(j + 1) % std::get<1>(face).size()];
 
 			bool found = false;
 			int found_idx = -1;
 			for (uint32_t k = 0; k < mesh.edges.size(); k++) {
-				if (mesh.edges[k].vertex_a == a && mesh.edges[k].vertex_b == b) {
+				if (std::get<0>(mesh.edges[k]) == a && std::get<1>(mesh.edges[k]) == b) {
 					found = true;
 					found_idx = k;
 					break;
 				}
-				if (mesh.edges[k].vertex_b == a && mesh.edges[k].vertex_a == b) {
+				if (std::get<1>(mesh.edges[k]) == a && std::get<0>(mesh.edges[k]) == b) {
 					found = true;
 					found_idx = k;
 					break;
@@ -10067,14 +10062,14 @@ Geometry3D::MeshData Geometry3D::build_convex_mesh(const Vector<Plane> &p_planes
 			}
 
 			if (found) {
-				mesh.edges[found_idx].face_b = j;
+				std::get<3>(mesh.edges[found_idx]) = j;
 				continue;
 			}
 			MeshData::Edge edge;
-			edge.vertex_a = a;
-			edge.vertex_b = b;
-			edge.face_a = j;
-			edge.face_b = -1;
+			std::get<0>(edge) = a;
+			std::get<1>(edge) = b;
+			std::get<2>(edge) = j;
+			std::get<3>(edge) = -1;
 			mesh.edges.push_back(edge);
 		}
 	}
@@ -15570,10 +15565,10 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 		uint32_t b = (&ch.edges[i])->get_target_vertex();
 		if (a < b) { // Copy only the "canonical" edge. For the reverse edge, this will be false.
 			ERR_BREAK(edges_copied >= (uint32_t)r_mesh.edges.size());
-			r_mesh.edges[edges_copied].vertex_a = a;
-			r_mesh.edges[edges_copied].vertex_b = b;
-			r_mesh.edges[edges_copied].face_a = edge_faces[i];
-			r_mesh.edges[edges_copied].face_b = -1;
+			std::get<0>(r_mesh.edges[edges_copied]) = a;
+			std::get<1>(r_mesh.edges[edges_copied]) = b;
+			std::get<2>(r_mesh.edges[edges_copied]) = edge_faces[i];
+			std::get<3>(r_mesh.edges[edges_copied]) = -1;
 
 			uint64_t key = a;
 			key <<= 32;
@@ -15589,7 +15584,7 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 			if (!index_ptr) {
 				ERR_PRINT("Invalid edge");
 			} else {
-				r_mesh.edges[*index_ptr].face_b = edge_faces[i];
+				std::get<3>(r_mesh.edges[*index_ptr]) = edge_faces[i];
 			}
 		}
 	}
@@ -15605,23 +15600,23 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 		Geometry3D::MeshData::Face &face = r_mesh.faces[i];
 
 		do {
-			face.indices.push_back(e->get_target_vertex());
+			std::get<1>(face).push_back(e->get_target_vertex());
 
 			e = e->get_next_edge_of_face();
 		} while (e != e_start);
 
 		// reverse indices: Godot wants clockwise, but this is counter-clockwise
-		if (face.indices.size() > 2) {
+		if (std::get<1>(face).size() > 2) {
 			// reverse all but the first index.
-			int *indices = face.indices.ptr();
-			for (uint32_t c = 0; c < (face.indices.size() - 1) / 2; c++) {
-				SWAP(indices[c + 1], indices[face.indices.size() - 1 - c]);
+			int *indices = std::get<1>(face).ptr();
+			for (uint32_t c = 0; c < (std::get<1>(face).size() - 1) / 2; c++) {
+				SWAP(indices[c + 1], indices[std::get<1>(face).size() - 1 - c]);
 			}
 		}
 
 		// compute normal
-		if (face.indices.size() >= 3) {
-			face.plane = Plane(r_mesh.vertices[face.indices[0]], r_mesh.vertices[face.indices[1]], r_mesh.vertices[face.indices[2]]);
+		if (std::get<1>(face).size() >= 3) {
+			std::get<0>(face) = Plane(r_mesh.vertices[std::get<1>(face)[0]], r_mesh.vertices[std::get<1>(face)[1]], r_mesh.vertices[std::get<1>(face)[2]]);
 		} else {
 			WARN_PRINT("Too few vertices per face.");
 		}
@@ -15938,10 +15933,10 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 
 	for (const Face &E : faces) {
 		Geometry3D::MeshData::Face f;
-		f.plane = E.plane;
+		std::get<0>(f) = E.plane;
 
 		for (int i = 0; i < 3; i++) {
-			f.indices.push_back(E.vertices[i]);
+			std::get<1>(f).push_back(E.vertices[i]);
 		}
 
 		List<Geometry3D::MeshData::Face>::Element *F = ret_faces.push_back(f);
@@ -15969,9 +15964,9 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 	for (List<Geometry3D::MeshData::Face>::Element *E = ret_faces.front(); E; E = E->next()) {
 		Geometry3D::MeshData::Face &f = E->get();
 
-		for (uint32_t i = 0; i < f.indices.size(); i++) {
-			int a = E->get().indices[i];
-			int b = E->get().indices[(i + 1) % f.indices.size()];
+		for (uint32_t i = 0; i < std::get<1>(f).size(); i++) {
+			int a = std::get<1>(E->get())[i];
+			int b = std::get<1>(E->get())[(i + 1) % std::get<1>(f).size()];
 			Edge e(a, b);
 
 			HashMap<Edge, RetFaceConnect, Edge>::Iterator F = ret_edges.find(e);
@@ -15981,22 +15976,22 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 			ERR_CONTINUE(O == E);
 			ERR_CONTINUE(O == nullptr);
 
-			if (O->get().plane.is_equal_approx(f.plane)) {
+			if (std::get<0>(O->get()).is_equal_approx(std::get<0>(f))) {
 				//merge and delete edge and contiguous face, while repointing edges (uuugh!)
-				int o_index_size = O->get().indices.size();
+				int o_index_size = std::get<1>(O->get()).size();
 
 				for (int j = 0; j < o_index_size; j++) {
 					//search a
-					if (O->get().indices[j] == a) {
+					if (std::get<1>(O->get())[j] == a) {
 						//append the rest
 						for (int k = 0; k < o_index_size; k++) {
-							int idx = O->get().indices[(k + j) % o_index_size];
-							int idxn = O->get().indices[(k + j + 1) % o_index_size];
+							int idx = std::get<1>(O->get())[(k + j) % o_index_size];
+							int idxn = std::get<1>(O->get())[(k + j + 1) % o_index_size];
 							if (idx == b && idxn == a) { //already have b!
 								break;
 							}
 							if (idx != a) {
-								f.indices.insert(i + 1, idx);
+								std::get<1>(f).insert(i + 1, idx);
 								i++;
 							}
 							Edge e2(idx, idxn);
@@ -16047,12 +16042,12 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 	idx = 0;
 	for (const KeyValue<Edge, RetFaceConnect> &E : ret_edges) {
 		Geometry3D::MeshData::Edge e;
-		e.vertex_a = E.key.vertices[0];
-		e.vertex_b = E.key.vertices[1];
+		std::get<0>(e) = E.key.vertices[0];
+		std::get<1>(e) = E.key.vertices[1];
 		ERR_CONTINUE(!face_indices.has(E.value.first));
 		ERR_CONTINUE(!face_indices.has(E.value.second));
-		e.face_a = face_indices[E.value.first];
-		e.face_b = face_indices[E.value.second];
+		std::get<2>(e) = face_indices[E.value.first];
+		std::get<3>(e) = face_indices[E.value.second];
 		r_mesh.edges[idx++] = e;
 	}
 
@@ -32472,15 +32467,23 @@ Error UDPServer::poll()
 			}
 			return FAILED;
 		}
-		Peer p;
-		p.ip = ip;
-		p.port = port;
-		List<Peer>::Element* E = peers.find(p);
+		List<Peer>::Element* E = nullptr;
+		for (List<Peer>::Element* it = peers.front(); it; it = it->next()) {
+			if (std::get<1>(it->get()) == ip && std::get<2>(it->get()) == port) {
+				E = it;
+				break;
+			}
+		}
 		if (!E) {
-			E = pending.find(p);
+			for (List<Peer>::Element* it = pending.front(); it; it = it->next()) {
+				if (std::get<1>(it->get()) == ip && std::get<2>(it->get()) == port) {
+					E = it;
+					break;
+				}
+			}
 		}
 		if (E) {
-			E->get().peer->store_packet(ip, port, recv_buffer, read);
+			std::get<0>(E->get())->store_packet(ip, port, recv_buffer, read);
 		}
 		else {
 			if (pending.size() >= max_pending_connections) {
@@ -32488,13 +32491,10 @@ Error UDPServer::poll()
 				continue;
 			}
 			// It's a new peer, add it to the pending list.
-			Peer peer;
-			peer.ip = ip;
-			peer.port = port;
 			Ref<PacketPeerUDP> peer_ref = memnew(PacketPeerUDP);
-			peer.peer = peer_ref.ptr();
-			peer.peer->connect_shared_socket(_sock, ip, port, this);
-			peer.peer->store_packet(ip, port, recv_buffer, read);
+			Peer peer(peer_ref.ptr(), ip, port);
+			std::get<0>(peer)->connect_shared_socket(_sock, ip, port, this);
+			std::get<0>(peer)->store_packet(ip, port, recv_buffer, read);
 			pending.push_back(peer);
 
 			// FIXME: peer.peer is intentionally leaked such that it can destruct
@@ -32576,7 +32576,7 @@ void UDPServer::set_max_pending_connections(int p_max)
 		if (!E) {
 			break;
 		}
-		memdelete(E->get().peer);
+		memdelete(std::get<0>(E->get()));
 		pending.erase(E);
 	}
 }
@@ -32593,17 +32593,16 @@ Ref<PacketPeerUDP> UDPServer::take_connection()
 	Peer peer = pending.front()->get();
 	pending.pop_front();
 	peers.push_back(peer);
-	return peer.peer;
+	return std::get<0>(peer);
 }
 
 void UDPServer::remove_peer(IPAddress p_ip, int p_port)
 {
-	Peer peer;
-	peer.ip = p_ip;
-	peer.port = p_port;
-	List<Peer>::Element* E = peers.find(peer);
-	if (E) {
-		peers.erase(E);
+	for (List<Peer>::Element* E = peers.front(); E; E = E->next()) {
+		if (std::get<1>(E->get()) == p_ip && std::get<2>(E->get()) == p_port) {
+			peers.erase(E);
+			break;
+		}
 	}
 }
 
@@ -32614,14 +32613,14 @@ void UDPServer::stop()
 	}
 	List<Peer>::Element* E = peers.front();
 	while (E) {
-		E->get().peer->disconnect_shared_socket();
+		std::get<0>(E->get())->disconnect_shared_socket();
 		// Don't delete peer; it's intentionally weakly owned.
 		E = E->next();
 	}
 	E = pending.front();
 	while (E) {
-		E->get().peer->disconnect_shared_socket();
-		memdelete(E->get().peer);
+		std::get<0>(E->get())->disconnect_shared_socket();
+		memdelete(std::get<0>(E->get()));
 		E = E->next();
 	}
 	peers.clear();
@@ -36378,7 +36377,7 @@ Error ResourceFormatSaverBinaryInstance::save(
 	return OK;
 }
 
-Error ResourceFormatSaverBinaryInstance::set_uid(const String& p_path, ResourceUID::ID p_uid)
+Error ResourceFormatSaverBinary::_set_uid_instance(const String& p_path, ResourceUID::ID p_uid)
 {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
 	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_CANT_OPEN, vformat("Cannot open file '%s'.", p_path));
@@ -36508,9 +36507,9 @@ Error ResourceFormatSaverBinary::save(
 
 Error ResourceFormatSaverBinary::set_uid(const String& p_path, ResourceUID::ID p_uid)
 {
-	String local_path = ProjectSettings::localize_path(p_path);
-	ResourceFormatSaverBinaryInstance saver;
-	return saver.set_uid(local_path, p_uid);
+	String local_path_str = ProjectSettings::localize_path(p_path);
+	ResourceFormatSaverBinary saver;
+	return saver._set_uid_instance(local_path_str, p_uid);
 }
 
 bool ResourceFormatSaverBinary::recognize(const Ref<Resource>& p_resource) const
@@ -72637,25 +72636,7 @@ struct Lightmapper::RDState
 	Vector<Probe> probe_positions;
 
 
-	struct EdgeUV2
-	{
-		Vector2 a;
-		Vector2 b;
-		Vector2i indices;
-
-		bool operator==(const EdgeUV2& p_uv2) const { return a == p_uv2.a && b == p_uv2.b; }
-
-		bool seam_found = false;
-
-		EdgeUV2(Vector2 p_a, Vector2 p_b, Vector2i p_indices)
-		{
-			a = p_a;
-			b = p_b;
-			indices = p_indices;
-		}
-
-		EdgeUV2() {}
-	};
+	using EdgeUV2 = std::tuple<Vector2, Vector2, Vector2i, bool>;
 
 	using Seam = Pair<Pair<Vector2i, Vector2i>, uint32_t>;
 
@@ -72777,11 +72758,11 @@ Lightmapper::~Lightmapper()
 
 void Lightmapper::add_mesh(const MeshData& p_mesh)
 {
-	ERR_FAIL_COND(p_mesh.albedo_on_uv2.is_null() || p_mesh.albedo_on_uv2->is_empty());
-	ERR_FAIL_COND(p_mesh.emission_on_uv2.is_null() || p_mesh.emission_on_uv2->is_empty());
-	ERR_FAIL_COND(p_mesh.albedo_on_uv2->get_width() != p_mesh.emission_on_uv2->get_width());
-	ERR_FAIL_COND(p_mesh.albedo_on_uv2->get_height() != p_mesh.emission_on_uv2->get_height());
-	ERR_FAIL_COND(p_mesh.points.is_empty());
+	ERR_FAIL_COND(std::get<4>(p_mesh).is_null() || std::get<4>(p_mesh)->is_empty());
+	ERR_FAIL_COND(std::get<5>(p_mesh).is_null() || std::get<5>(p_mesh)->is_empty());
+	ERR_FAIL_COND(std::get<4>(p_mesh)->get_width() != std::get<5>(p_mesh)->get_width());
+	ERR_FAIL_COND(std::get<4>(p_mesh)->get_height() != std::get<5>(p_mesh)->get_height());
+	ERR_FAIL_COND(std::get<0>(p_mesh).is_empty());
 	RDState::MeshInstance mi;
 	mi.first = p_mesh;
 	rd_state->mesh_instances.push_back(mi);
@@ -73028,7 +73009,7 @@ Lightmapper::BakeError Lightmapper::RDState::_blit_meshes_into_atlas(int p_max_t
 
 	for (int m_i = 0; m_i < mesh_instances.size(); m_i++) {
 		MeshInstance& mi = mesh_instances.write[m_i];
-		Size2i s = Size2i(mi.first.albedo_on_uv2->get_width(), mi.first.albedo_on_uv2->get_height());
+		Size2i s = Size2i(std::get<4>(mi.first)->get_width(), std::get<4>(mi.first)->get_height());
 		sizes.push_back(s);
 		atlas_size =
 			atlas_size.max(s + Size2i(2, 2).maxi(p_denoiser_range) * p_supersampling_factor);
@@ -73152,10 +73133,10 @@ Lightmapper::BakeError Lightmapper::RDState::_blit_meshes_into_atlas(int p_max_t
 		mi.second.second.x = best_atlas_offsets[m_i].x;
 		mi.second.second.y = best_atlas_offsets[m_i].y;
 		mi.second.first = best_atlas_offsets[m_i].z;
-		albedo_images.write[mi.second.first]->blit_rect(mi.first.albedo_on_uv2,
-			Rect2i(Vector2i(), mi.first.albedo_on_uv2->get_size()), mi.second.second);
-		emission_images.write[mi.second.first]->blit_rect(mi.first.emission_on_uv2,
-			Rect2(Vector2i(), mi.first.emission_on_uv2->get_size()), mi.second.second);
+		albedo_images.write[mi.second.first]->blit_rect(std::get<4>(mi.first),
+			Rect2i(Vector2i(), std::get<4>(mi.first)->get_size()), mi.second.second);
+		emission_images.write[mi.second.first]->blit_rect(std::get<5>(mi.first),
+			Rect2(Vector2i(), std::get<5>(mi.first)->get_size()), mi.second.second);
 	}
 
 	return BAKE_OK;
@@ -73200,20 +73181,20 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 		MeshInstance& mi = mesh_instances.write[m_i];
 
 		Vector2 uv_scale =
-			Vector2(mi.first.albedo_on_uv2->get_width(), mi.first.albedo_on_uv2->get_height()) /
+			Vector2(std::get<4>(mi.first)->get_width(), std::get<4>(mi.first)->get_height()) /
 			Vector2(atlas_size);
 		Vector2 uv_offset = Vector2(mi.second.second) / Vector2(atlas_size);
 		if (m_i == 0) {
-			bounds.position = mi.first.points[0];
+			bounds.position = std::get<0>(mi.first)[0];
 		}
 
-		for (int i = 0; i < mi.first.points.size(); i += 3) {
-			Vector3 vtxs[3] = {mi.first.points[i + 0], mi.first.points[i + 1], mi.first.points[i + 2]};
-			Vector2 uvs[3] = {mi.first.uv2[i + 0] * uv_scale + uv_offset,
-				mi.first.uv2[i + 1] * uv_scale + uv_offset,
-				mi.first.uv2[i + 2] * uv_scale + uv_offset};
+		for (int i = 0; i < std::get<0>(mi.first).size(); i += 3) {
+			Vector3 vtxs[3] = {std::get<0>(mi.first)[i + 0], std::get<0>(mi.first)[i + 1], std::get<0>(mi.first)[i + 2]};
+			Vector2 uvs[3] = {std::get<1>(mi.first)[i + 0] * uv_scale + uv_offset,
+				std::get<1>(mi.first)[i + 1] * uv_scale + uv_offset,
+				std::get<1>(mi.first)[i + 2] * uv_scale + uv_offset};
 			Vector3 normal[3] = {
-				mi.first.normal[i + 0], mi.first.normal[i + 1], mi.first.normal[i + 2]};
+				std::get<2>(mi.first)[i + 0], std::get<2>(mi.first)[i + 1], std::get<2>(mi.first)[i + 2]};
 
 			AABB taabb;
 			Triangle t;
@@ -73257,7 +73238,7 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 
 				Edge edge(vtxs[k], vtxs[n], normal[k], normal[n]);
 				Vector2i edge_indices(t.indices[k], t.indices[n]);
-				EdgeUV2 uv2(uvs[k], uvs[n], edge_indices);
+				EdgeUV2 uv2(uvs[k], uvs[n], edge_indices, false);
 
 				if (edge.b == edge.a) {
 					continue; // degenerate, somehow
@@ -73265,8 +73246,8 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 				if (edge.b < edge.a) {
 					SWAP(edge.a, edge.b);
 					SWAP(edge.na, edge.nb);
-					SWAP(uv2.a, uv2.b);
-					SWAP(uv2.indices.x, uv2.indices.y);
+					SWAP(std::get<0>(uv2), std::get<1>(uv2));
+					SWAP(std::get<2>(uv2).x, std::get<2>(uv2).y);
 					SWAP(edge_indices.x, edge_indices.y);
 				}
 
@@ -73275,17 +73256,17 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 					edges[edge] = uv2;
 				}
 				else {
-					if (*euv2 == uv2) {
+					if (std::get<0>(*euv2) == std::get<0>(uv2) && std::get<1>(*euv2) == std::get<1>(uv2)) {
 						continue; // seam shared UV space, no need to blend
 					}
-					if (euv2->seam_found) {
+					if (std::get<3>(*euv2)) {
 						continue; // bad geometry
 					}
 
-					Seam seam = {{edge_indices, euv2->indices}, uint32_t(mi.second.first)};
+					Seam seam = {{edge_indices, std::get<2>(*euv2)}, uint32_t(mi.second.first)};
 					seams.push_back(seam);
 					slice_seam_count.write[mi.second.first]++;
-					euv2->seam_found = true;
+					std::get<3>(*euv2) = true;
 				}
 			}
 
@@ -73298,7 +73279,7 @@ void Lightmapper::RDState::_create_acceleration_structures(RenderingDevice* rd, 
 
 			t.cull_mode = RSE::CULL_MODE_BACK;
 
-			RID material = mi.first.material[i];
+			RID material = std::get<3>(mi.first)[i];
 			if (material.is_valid()) {
 				t.cull_mode = RendererRD::MaterialStorage::material_get_cull_mode(material);
 			}
@@ -73685,8 +73666,8 @@ Rect2 Lightmapper::get_bake_mesh_uv_scale(int p_index) const
 	Vector2 atlas_size = Vector2(
 		rd_state->lightmap_textures[0]->get_width(), rd_state->lightmap_textures[0]->get_height());
 	uv_ofs.position = Vector2(rd_state->mesh_instances[p_index].second.second) / atlas_size;
-	uv_ofs.size = Vector2(rd_state->mesh_instances[p_index].first.albedo_on_uv2->get_width(),
-					  rd_state->mesh_instances[p_index].first.albedo_on_uv2->get_height()) /
+	uv_ofs.size = Vector2(std::get<4>(rd_state->mesh_instances[p_index].first)->get_width(),
+					  std::get<4>(rd_state->mesh_instances[p_index].first)->get_height()) /
 				  atlas_size;
 	return uv_ofs;
 }

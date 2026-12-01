@@ -813,10 +813,10 @@ void ArrayMesh::_recompute_aabb()
 
 	for (int i = 0; i < surfaces.size(); i++) {
 		if (i == 0) {
-			aabb = surfaces[i].aabb;
+			aabb = std::get<5>(surfaces[i]);
 		}
 		else {
-			aabb.merge_with(surfaces[i].aabb);
+			aabb.merge_with(std::get<5>(surfaces[i]));
 		}
 	}
 }
@@ -895,34 +895,34 @@ ArrayMesh::BlendShapeMode ArrayMesh::get_blend_shape_mode() const { return blend
 int ArrayMesh::surface_get_array_len(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), -1);
-	return surfaces[p_idx].array_length;
+	return std::get<1>(surfaces[p_idx]);
 }
 
 int ArrayMesh::surface_get_array_index_len(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), -1);
-	return surfaces[p_idx].index_array_length;
+	return std::get<2>(surfaces[p_idx]);
 }
 
 uint32_t ArrayMesh::surface_get_format(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), 0);
-	return surfaces[p_idx].format;
+	return std::get<0>(surfaces[p_idx]);
 }
 
 ArrayMesh::PrimitiveType ArrayMesh::surface_get_primitive_type(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), PRIMITIVE_LINES);
-	return surfaces[p_idx].primitive;
+	return std::get<3>(surfaces[p_idx]);
 }
 
 void ArrayMesh::surface_set_material(int p_idx, const Ref<Material>& p_material)
 {
 	ERR_FAIL_INDEX(p_idx, surfaces.size());
-	if (surfaces[p_idx].material == p_material) {
+	if (std::get<6>(surfaces[p_idx]) == p_material) {
 		return;
 	}
-	surfaces.write[p_idx].material = p_material;
+	std::get<6>(surfaces.write[p_idx]) = p_material;
 	Renderer::mesh_surface_set_material(
 		mesh, p_idx, p_material.is_null() ? RID() : p_material->get_rid());
 
@@ -932,7 +932,7 @@ void ArrayMesh::surface_set_material(int p_idx, const Ref<Material>& p_material)
 int ArrayMesh::surface_find_by_name(const String& p_name) const
 {
 	for (int i = 0; i < surfaces.size(); i++) {
-		if (surfaces[i].name == p_name) {
+		if (std::get<4>(surfaces[i]) == p_name) {
 			return i;
 		}
 	}
@@ -943,14 +943,14 @@ void ArrayMesh::surface_set_name(int p_idx, const String& p_name)
 {
 	ERR_FAIL_INDEX(p_idx, surfaces.size());
 
-	surfaces.write[p_idx].name = p_name;
+	std::get<4>(surfaces.write[p_idx]) = p_name;
 	emit_changed();
 }
 
 String ArrayMesh::surface_get_name(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), String());
-	return surfaces[p_idx].name;
+	return std::get<4>(surfaces[p_idx]);
 }
 
 void ArrayMesh::surface_update_vertex_region(
@@ -980,7 +980,7 @@ void ArrayMesh::surface_update_skin_region(
 void ArrayMesh::surface_set_custom_aabb(int p_idx, const AABB& p_aabb)
 {
 	ERR_FAIL_INDEX(p_idx, surfaces.size());
-	surfaces.write[p_idx].aabb = p_aabb;
+	std::get<5>(surfaces.write[p_idx]) = p_aabb;
 	// set custom aabb too?
 	emit_changed();
 }
@@ -988,7 +988,7 @@ void ArrayMesh::surface_set_custom_aabb(int p_idx, const AABB& p_aabb)
 Ref<Material> ArrayMesh::surface_get_material(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), Ref<Material>());
-	return surfaces[p_idx].material;
+	return std::get<6>(surfaces[p_idx]);
 }
 
 RID ArrayMesh::get_rid() const
@@ -1152,8 +1152,8 @@ void ArrayMesh::reload_from_file() {}
 void ImmediateMesh::surface_begin(PrimitiveType p_primitive, const Ref<Material>& p_material)
 {
 	ERR_FAIL_COND_MSG(surface_active, "Already creating a new surface.");
-	active_surface_data.primitive = p_primitive;
-	active_surface_data.material = p_material;
+	std::get<0>(active_surface_data) = p_primitive;
+	std::get<1>(active_surface_data) = p_material;
 	surface_active = true;
 }
 
@@ -1232,7 +1232,7 @@ void ImmediateMesh::surface_set_uv2(const Vector2& p_uv2)
 void ImmediateMesh::surface_add_vertex(const Vector3& p_vertex)
 {
 	ERR_FAIL_COND_MSG(!surface_active, "Not creating any surface. Use surface_begin() to do it.");
-	ERR_FAIL_COND_MSG(vertices.size() && active_surface_data.vertex_2d,
+	ERR_FAIL_COND_MSG(vertices.size() && std::get<2>(active_surface_data),
 		"Can't mix 2D and 3D vertices in a surface.");
 
 	if (uses_colors) {
@@ -1256,7 +1256,7 @@ void ImmediateMesh::surface_add_vertex(const Vector3& p_vertex)
 void ImmediateMesh::surface_add_vertex_2d(const Vector2& p_vertex)
 {
 	ERR_FAIL_COND_MSG(!surface_active, "Not creating any surface. Use surface_begin() to do it.");
-	ERR_FAIL_COND_MSG(vertices.size() && !active_surface_data.vertex_2d,
+	ERR_FAIL_COND_MSG(vertices.size() && !std::get<2>(active_surface_data),
 		"Can't mix 2D and 3D vertices in a surface.");
 
 	if (uses_colors) {
@@ -1277,7 +1277,7 @@ void ImmediateMesh::surface_add_vertex_2d(const Vector2& p_vertex)
 	Vector3 v(p_vertex.x, p_vertex.y, 0);
 	vertices.push_back(v);
 
-	active_surface_data.vertex_2d = true;
+	std::get<2>(active_surface_data) = true;
 }
 
 void ImmediateMesh::surface_end()
@@ -1288,7 +1288,7 @@ void ImmediateMesh::surface_end()
 	uint64_t format = ARRAY_FORMAT_VERTEX | ARRAY_FLAG_FORMAT_CURRENT_VERSION;
 
 	uint32_t vertex_stride = 0;
-	if (active_surface_data.vertex_2d) {
+	if (std::get<2>(active_surface_data)) {
 		format |= ARRAY_FLAG_USE_2D_VERTICES;
 		vertex_stride = sizeof(float) * 2;
 	}
@@ -1320,7 +1320,7 @@ void ImmediateMesh::surface_end()
 				float* vtx = (float*)&surface_vertex_ptr[i * vertex_stride];
 				vtx[0] = vertices[i].x;
 				vtx[1] = vertices[i].y;
-				if (!active_surface_data.vertex_2d) {
+				if (!std::get<2>(active_surface_data)) {
 					vtx[2] = vertices[i].z;
 				}
 				if (i == 0) {
@@ -1421,7 +1421,7 @@ void ImmediateMesh::surface_end()
 
 	RenderingServerTypes::SurfaceData sd;
 
-	sd.primitive = RSE::PrimitiveType(active_surface_data.primitive);
+	sd.primitive = RSE::PrimitiveType(std::get<0>(active_surface_data));
 	sd.format = format;
 	sd.vertex_data = surface_vertex_create_cache;
 	if (uses_colors || uses_uvs || uses_uv2s) {
@@ -1429,16 +1429,16 @@ void ImmediateMesh::surface_end()
 	}
 	sd.vertex_count = vertices.size();
 	sd.aabb = aabb;
-	if (active_surface_data.material.is_valid()) {
-		sd.material = active_surface_data.material->get_rid();
+	if (std::get<1>(active_surface_data).is_valid()) {
+		sd.material = std::get<1>(active_surface_data)->get_rid();
 	}
 
 	Renderer::mesh_add_surface(mesh, sd);
 
-	active_surface_data.aabb = aabb;
+	std::get<5>(active_surface_data) = aabb;
 
-	active_surface_data.format = format;
-	active_surface_data.array_len = vertices.size();
+	std::get<4>(active_surface_data) = format;
+	std::get<3>(active_surface_data) = vertices.size();
 
 	surfaces.push_back(active_surface_data);
 
@@ -1455,7 +1455,7 @@ void ImmediateMesh::surface_end()
 	uses_uvs = false;
 	uses_uv2s = false;
 
-	active_surface_data.vertex_2d = false;
+	std::get<2>(active_surface_data) = false;
 
 	surface_active = false;
 
@@ -1487,7 +1487,7 @@ int ImmediateMesh::get_surface_count() const { return surfaces.size(); }
 int ImmediateMesh::surface_get_array_len(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, int(surfaces.size()), -1);
-	return surfaces[p_idx].array_len;
+	return std::get<3>(surfaces[p_idx]);
 }
 
 int ImmediateMesh::surface_get_array_index_len(int p_idx) const { return 0; }
@@ -1495,19 +1495,19 @@ int ImmediateMesh::surface_get_array_index_len(int p_idx) const { return 0; }
 uint32_t ImmediateMesh::surface_get_format(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, int(surfaces.size()), 0);
-	return surfaces[p_idx].format;
+	return std::get<4>(surfaces[p_idx]);
 }
 
 Mesh::PrimitiveType ImmediateMesh::surface_get_primitive_type(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, int(surfaces.size()), PRIMITIVE_MAX);
-	return surfaces[p_idx].primitive;
+	return std::get<0>(surfaces[p_idx]);
 }
 
 void ImmediateMesh::surface_set_material(int p_idx, const Ref<Material>& p_material)
 {
 	ERR_FAIL_INDEX(p_idx, int(surfaces.size()));
-	surfaces[p_idx].material = p_material;
+	std::get<1>(surfaces[p_idx]) = p_material;
 	RID mat;
 	if (p_material.is_valid()) {
 		mat = p_material->get_rid();
@@ -1518,7 +1518,7 @@ void ImmediateMesh::surface_set_material(int p_idx, const Ref<Material>& p_mater
 Ref<Material> ImmediateMesh::surface_get_material(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, int(surfaces.size()), Ref<Material>());
-	return surfaces[p_idx].material;
+	return std::get<1>(surfaces[p_idx]);
 }
 
 int ImmediateMesh::get_blend_shape_count() const { return 0; }
@@ -1532,10 +1532,10 @@ AABB ImmediateMesh::get_aabb() const
 	AABB aabb;
 	for (uint32_t i = 0; i < surfaces.size(); i++) {
 		if (i == 0) {
-			aabb = surfaces[i].aabb;
+			aabb = std::get<5>(surfaces[i]);
 		}
 		else {
-			aabb = aabb.merge(surfaces[i].aabb);
+			aabb = aabb.merge(std::get<5>(surfaces[i]));
 		}
 	}
 	return aabb;
@@ -1965,19 +1965,7 @@ class MeshDataTool : public RefCounted
 {
 	uint64_t format = 0;
 
-	struct Vertex
-	{
-		Vector3 vertex;
-		Color color;
-		Vector3 normal; // normal, binormal, tangent
-		Plane tangent;
-		Vector2 uv;
-		Vector2 uv2;
-		Vector<int> bones;
-		Vector<float> weights;
-		Vector<int> edges;
-		Vector<int> faces;
-	};
+	using Vertex = std::tuple<Vector3, Color, Vector3, Plane, Vector2, Vector2, Vector<int>, Vector<float>, Vector<int>, Vector<int>>;
 
 	Vector<Vertex> vertices;
 
@@ -2068,118 +2056,118 @@ int MeshDataTool::get_face_count() const { return faces.size(); }
 Vector3 MeshDataTool::get_vertex(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector3());
-	return vertices[p_idx].vertex;
+	return std::get<0>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex(int p_idx, const Vector3& p_vertex)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	vertices.write[p_idx].vertex = p_vertex;
+	std::get<0>(vertices.write[p_idx]) = p_vertex;
 }
 
 Vector3 MeshDataTool::get_vertex_normal(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector3());
-	return vertices[p_idx].normal;
+	return std::get<2>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_normal(int p_idx, const Vector3& p_normal)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	vertices.write[p_idx].normal = p_normal;
+	std::get<2>(vertices.write[p_idx]) = p_normal;
 	format |= Mesh::ARRAY_FORMAT_NORMAL;
 }
 
 Plane MeshDataTool::get_vertex_tangent(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Plane());
-	return vertices[p_idx].tangent;
+	return std::get<3>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_tangent(int p_idx, const Plane& p_tangent)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	vertices.write[p_idx].tangent = p_tangent;
+	std::get<3>(vertices.write[p_idx]) = p_tangent;
 	format |= Mesh::ARRAY_FORMAT_TANGENT;
 }
 
 Vector2 MeshDataTool::get_vertex_uv(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector2());
-	return vertices[p_idx].uv;
+	return std::get<4>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_uv(int p_idx, const Vector2& p_uv)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	vertices.write[p_idx].uv = p_uv;
+	std::get<4>(vertices.write[p_idx]) = p_uv;
 	format |= Mesh::ARRAY_FORMAT_TEX_UV;
 }
 
 Vector2 MeshDataTool::get_vertex_uv2(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector2());
-	return vertices[p_idx].uv2;
+	return std::get<5>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_uv2(int p_idx, const Vector2& p_uv2)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	vertices.write[p_idx].uv2 = p_uv2;
+	std::get<5>(vertices.write[p_idx]) = p_uv2;
 	format |= Mesh::ARRAY_FORMAT_TEX_UV2;
 }
 
 Color MeshDataTool::get_vertex_color(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Color());
-	return vertices[p_idx].color;
+	return std::get<1>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_color(int p_idx, const Color& p_color)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
-	vertices.write[p_idx].color = p_color;
+	std::get<1>(vertices.write[p_idx]) = p_color;
 	format |= Mesh::ARRAY_FORMAT_COLOR;
 }
 
 Vector<int> MeshDataTool::get_vertex_bones(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
-	return vertices[p_idx].bones;
+	return std::get<6>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_bones(int p_idx, const Vector<int>& p_bones)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
 	ERR_FAIL_COND(p_bones.size() != 4);
-	vertices.write[p_idx].bones = p_bones;
+	std::get<6>(vertices.write[p_idx]) = p_bones;
 	format |= Mesh::ARRAY_FORMAT_BONES;
 }
 
 Vector<float> MeshDataTool::get_vertex_weights(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<float>());
-	return vertices[p_idx].weights;
+	return std::get<7>(vertices[p_idx]);
 }
 
 void MeshDataTool::set_vertex_weights(int p_idx, const Vector<float>& p_weights)
 {
 	ERR_FAIL_INDEX(p_idx, vertices.size());
 	ERR_FAIL_COND(p_weights.size() != 4);
-	vertices.write[p_idx].weights = p_weights;
+	std::get<7>(vertices.write[p_idx]) = p_weights;
 	format |= Mesh::ARRAY_FORMAT_WEIGHTS;
 }
 
 Vector<int> MeshDataTool::get_vertex_edges(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
-	return vertices[p_idx].edges;
+	return std::get<8>(vertices[p_idx]);
 }
 
 Vector<int> MeshDataTool::get_vertex_faces(int p_idx) const
 {
 	ERR_FAIL_INDEX_V(p_idx, vertices.size(), Vector<int>());
-	return vertices[p_idx].faces;
+	return std::get<9>(vertices[p_idx]);
 }
 
 int MeshDataTool::get_edge_vertex(int p_edge, int p_vertex) const
@@ -2212,9 +2200,9 @@ int MeshDataTool::get_face_edge(int p_face, int p_vertex) const
 Vector3 MeshDataTool::get_face_normal(int p_face) const
 {
 	ERR_FAIL_INDEX_V(p_face, faces.size(), Vector3());
-	Vector3 v0 = vertices[faces[p_face].first[0]].vertex;
-	Vector3 v1 = vertices[faces[p_face].first[1]].vertex;
-	Vector3 v2 = vertices[faces[p_face].first[2]].vertex;
+	Vector3 v0 = std::get<0>(vertices[faces[p_face].first[0]]);
+	Vector3 v1 = std::get<0>(vertices[faces[p_face].first[1]]);
+	Vector3 v2 = std::get<0>(vertices[faces[p_face].first[2]]);
 
 	return Plane(v0, v1, v2).normal;
 }
@@ -4536,10 +4524,10 @@ Vector<int> TileMapPattern::_get_tile_data() const
 		uint8_t* ptr = (uint8_t*)&w[idx];
 		encode_uint16((int16_t)(E.key.x), &ptr[0]);
 		encode_uint16((int16_t)(E.key.y), &ptr[2]);
-		encode_uint16(E.value.source_id, &ptr[4]);
-		encode_uint16(E.value.coord_x, &ptr[6]);
-		encode_uint16(E.value.coord_y, &ptr[8]);
-		encode_uint16(E.value.alternative_tile, &ptr[10]);
+		encode_uint16(E.value._i16[0], &ptr[4]);
+		encode_uint16(E.value._i16[1], &ptr[6]);
+		encode_uint16(E.value._i16[2], &ptr[8]);
+		encode_uint16(E.value._i16[3], &ptr[10]);
 		idx += 3;
 	}
 
@@ -4578,7 +4566,7 @@ int TileMapPattern::get_cell_source_id(const Vector2i& p_coords) const
 {
 	ERR_FAIL_COND_V(!pattern.has(p_coords), TileSet::INVALID_SOURCE);
 
-	return pattern[p_coords].source_id;
+	return pattern[p_coords]._i16[0];
 }
 
 Vector2i TileMapPattern::get_cell_atlas_coords(const Vector2i& p_coords) const
@@ -4592,7 +4580,7 @@ int TileMapPattern::get_cell_alternative_tile(const Vector2i& p_coords) const
 {
 	ERR_FAIL_COND_V(!pattern.has(p_coords), TileSetSource::INVALID_TILE_ALTERNATIVE);
 
-	return pattern[p_coords].alternative_tile;
+	return pattern[p_coords]._i16[3];
 }
 
 Size2i TileMapPattern::get_size() const { return size; }
@@ -4790,9 +4778,9 @@ void TileSet::_update_terrains_cache()
 						int terrain_set = tile_data->get_terrain_set();
 						if (terrain_set >= 0) {
 							TileMapCell cell;
-							cell.source_id = kv.key;
+							cell._i16[0] = kv.key;
 							cell.set_atlas_coords(tile_id);
-							cell.alternative_tile = alternative_id;
+							cell._i16[3] = alternative_id;
 
 							TileSet::TerrainsPattern terrains_pattern =
 								tile_data->get_terrains_pattern();
@@ -4825,9 +4813,9 @@ void TileSet::_update_terrains_cache()
 			TileSet::TerrainsPattern empty_pattern(this, i);
 
 			TileMapCell empty_cell;
-			empty_cell.source_id = TileSet::INVALID_SOURCE;
+			empty_cell._i16[0] = TileSet::INVALID_SOURCE;
 			empty_cell.set_atlas_coords(TileSetSource::INVALID_ATLAS_COORDS);
-			empty_cell.alternative_tile = TileSetSource::INVALID_TILE_ALTERNATIVE;
+			empty_cell._i16[3] = TileSetSource::INVALID_TILE_ALTERNATIVE;
 			per_terrain_pattern_tiles[i][empty_pattern].insert(empty_cell);
 		}
 		terrains_cache_dirty = false;
@@ -5260,12 +5248,12 @@ TileMapCell TileSet::get_random_tile_from_terrains_pattern(
 	double sum = 0.0;
 	RBSet<TileMapCell> set(per_terrain_pattern_tiles[p_terrain_set][p_terrain_tile_pattern]);
 	for (const TileMapCell& E : set) {
-		if (E.source_id >= 0) {
-			Ref<TileSetSource> source = sources[E.source_id];
+		if (E._i16[0] >= 0) {
+			Ref<TileSetSource> source = sources[E._i16[0]];
 			Ref<TileSetAtlasSource> atlas_source = source;
 			if (atlas_source.is_valid()) {
 				TileData* tile_data =
-					atlas_source->get_tile_data(E.get_atlas_coords(), E.alternative_tile);
+					atlas_source->get_tile_data(E.get_atlas_coords(), E._i16[3]);
 				sum += tile_data->get_probability();
 			}
 			else {
@@ -5283,13 +5271,13 @@ TileMapCell TileSet::get_random_tile_from_terrains_pattern(
 
 	// Pick the tile.
 	for (const TileMapCell& E : set) {
-		if (E.source_id >= 0) {
-			Ref<TileSetSource> source = sources[E.source_id];
+		if (E._i16[0] >= 0) {
+			Ref<TileSetSource> source = sources[E._i16[0]];
 
 			Ref<TileSetAtlasSource> atlas_source = source;
 			if (atlas_source.is_valid()) {
 				TileData* tile_data =
-					atlas_source->get_tile_data(E.get_atlas_coords(), E.alternative_tile);
+					atlas_source->get_tile_data(E.get_atlas_coords(), E._i16[3]);
 				count += tile_data->get_probability();
 			}
 			else {
@@ -15061,59 +15049,59 @@ int ImporterMesh::get_surface_count() const { return surfaces.size(); }
 Mesh::PrimitiveType ImporterMesh::get_surface_primitive_type(int p_surface)
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), Mesh::PRIMITIVE_MAX);
-	return surfaces[p_surface].primitive;
+	return std::get<0>(surfaces[p_surface]);
 }
 
 String ImporterMesh::get_surface_name(int p_surface) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), String());
-	return surfaces[p_surface].name;
+	return std::get<4>(surfaces[p_surface]);
 }
 
 void ImporterMesh::set_surface_name(int p_surface, const String& p_name)
 {
 	ERR_FAIL_INDEX(p_surface, surfaces.size());
-	surfaces.write[p_surface].name = p_name;
+	std::get<4>(surfaces.write[p_surface]) = p_name;
 	mesh.unref();
 }
 
 int ImporterMesh::get_surface_lod_count(int p_surface) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), 0);
-	return surfaces[p_surface].lods.size();
+	return std::get<2>(surfaces[p_surface]).size();
 }
 
 Vector<int> ImporterMesh::get_surface_lod_indices(int p_surface, int p_lod) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), Vector<int>());
-	ERR_FAIL_INDEX_V(p_lod, surfaces[p_surface].lods.size(), Vector<int>());
+	ERR_FAIL_INDEX_V(p_lod, std::get<2>(surfaces[p_surface]).size(), Vector<int>());
 
-	return surfaces[p_surface].lods[p_lod].first;
+	return std::get<2>(surfaces[p_surface])[p_lod].first;
 }
 
 float ImporterMesh::get_surface_lod_size(int p_surface, int p_lod) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), 0);
-	ERR_FAIL_INDEX_V(p_lod, surfaces[p_surface].lods.size(), 0);
-	return surfaces[p_surface].lods[p_lod].second;
+	ERR_FAIL_INDEX_V(p_lod, std::get<2>(surfaces[p_surface]).size(), 0);
+	return std::get<2>(surfaces[p_surface])[p_lod].second;
 }
 
 uint64_t ImporterMesh::get_surface_format(int p_surface) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), 0);
-	return surfaces[p_surface].flags;
+	return std::get<5>(surfaces[p_surface]);
 }
 
 Ref<Material> ImporterMesh::get_surface_material(int p_surface) const
 {
 	ERR_FAIL_INDEX_V(p_surface, surfaces.size(), Ref<Material>());
-	return surfaces[p_surface].material;
+	return std::get<3>(surfaces[p_surface]);
 }
 
 void ImporterMesh::set_surface_material(int p_surface, const Ref<Material>& p_material)
 {
 	ERR_FAIL_INDEX(p_surface, surfaces.size());
-	surfaces.write[p_surface].material = p_material;
+	std::get<3>(surfaces.write[p_surface]) = p_material;
 	mesh.unref();
 }
 
@@ -22135,10 +22123,7 @@ int Curve3D::get_point_count() const { return points.size(); }
 void Curve3D::_add_point(
 	const Vector3& p_position, const Vector3& p_in, const Vector3& p_out, int p_atpos)
 {
-	Point n;
-	n.position = p_position;
-	n.in = p_in;
-	n.out = p_out;
+	Point n(p_in, p_out, p_position, 0.0f);
 	if ((uint32_t)p_atpos < points.size()) {
 		points.insert(p_atpos, n);
 	}
@@ -22153,56 +22138,56 @@ void Curve3D::set_point_position(int p_index, const Vector3& p_position)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, points.size());
 
-	points[p_index].position = p_position;
+	std::get<2>(points[p_index]) = p_position;
 	mark_dirty();
 }
 
 Vector3 Curve3D::get_point_position(int p_index) const
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, points.size(), Vector3());
-	return points[p_index].position;
+	return std::get<2>(points[p_index]);
 }
 
 void Curve3D::set_point_tilt(int p_index, real_t p_tilt)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, points.size());
 
-	points[p_index].tilt = p_tilt;
+	std::get<3>(points[p_index]) = p_tilt;
 	mark_dirty();
 }
 
 real_t Curve3D::get_point_tilt(int p_index) const
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, points.size(), 0);
-	return points[p_index].tilt;
+	return std::get<3>(points[p_index]);
 }
 
 void Curve3D::set_point_in(int p_index, const Vector3& p_in)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, points.size());
 
-	points[p_index].in = p_in;
+	std::get<0>(points[p_index]) = p_in;
 	mark_dirty();
 }
 
 Vector3 Curve3D::get_point_in(int p_index) const
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, points.size(), Vector3());
-	return points[p_index].in;
+	return std::get<0>(points[p_index]);
 }
 
 void Curve3D::set_point_out(int p_index, const Vector3& p_out)
 {
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_index, points.size());
 
-	points[p_index].out = p_out;
+	std::get<1>(points[p_index]) = p_out;
 	mark_dirty();
 }
 
 Vector3 Curve3D::get_point_out(int p_index) const
 {
 	ERR_FAIL_UNSIGNED_INDEX_V((uint32_t)p_index, points.size(), Vector3());
-	return points[p_index].out;
+	return std::get<1>(points[p_index]);
 }
 
 void Curve3D::_remove_point(int p_index)
@@ -22219,26 +22204,26 @@ Vector3 Curve3D::sample(int p_index, real_t p_offset) const
 
 	if (p_index >= pc - 1) {
 		if (!closed) {
-			return points[pc - 1].position;
+			return std::get<2>(points[pc - 1]);
 		}
 		else {
 			p_index = pc - 1;
 		}
 	}
 	else if (p_index < 0) {
-		return points[0].position;
+		return std::get<2>(points[0]);
 	}
 
-	Vector3 p0 = points[p_index].position;
-	Vector3 p1 = p0 + points[p_index].out;
+	Vector3 p0 = std::get<2>(points[p_index]);
+	Vector3 p1 = p0 + std::get<1>(points[p_index]);
 	Vector3 p3, p2;
 	if (!closed || p_index < pc - 1) {
-		p3 = points[p_index + 1].position;
-		p2 = p3 + points[p_index + 1].in;
+		p3 = std::get<2>(points[p_index + 1]);
+		p2 = p3 + std::get<0>(points[p_index + 1]);
 	}
 	else {
-		p3 = points[0].position;
-		p2 = p3 + points[0].in;
+		p3 = std::get<2>(points[0]);
+		p2 = p3 + std::get<0>(points[0]);
 	}
 
 	return p0.bezier_interpolate(p1, p2, p3, p_offset);
@@ -22367,9 +22352,9 @@ void Curve3D::_bake() const
 #endif
 
 		baked_point_cache.resize(1);
-		baked_point_cache.set(0, points[0].position);
+		baked_point_cache.set(0, std::get<2>(points[0]));
 		baked_tilt_cache.resize(1);
-		baked_tilt_cache.set(0, points[0].tilt);
+		baked_tilt_cache.set(0, std::get<3>(points[0]));
 		baked_dist_cache.resize(1);
 		baked_dist_cache.set(0, 0.0);
 		baked_forward_vector_cache.resize(1);
@@ -22417,10 +22402,10 @@ void Curve3D::_bake() const
 		Vector3* bfw = baked_forward_vector_cache.ptrw();
 
 		// Collect positions and sample tilts and tangents for each baked points.
-		bpw[0] = points[0].position;
-		bfw[0] = _calculate_tangent(points[0].position, points[0].position + points[0].out,
-			points[1].position + points[1].in, points[1].position, 0.0);
-		btw[0] = points[0].tilt;
+		bpw[0] = std::get<2>(points[0]);
+		bfw[0] = _calculate_tangent(std::get<2>(points[0]), std::get<2>(points[0]) + std::get<1>(points[0]),
+			std::get<2>(points[1]) + std::get<0>(points[1]), std::get<2>(points[1]), 0.0);
+		btw[0] = std::get<3>(points[0]);
 		int pidx = 0;
 
 		for (int i = 0; i < num_intervals; i++) {
@@ -22428,33 +22413,33 @@ void Curve3D::_bake() const
 				pidx++;
 				bpw[pidx] = E.value;
 				if (!closed || i < num_intervals - 1) {
-					bfw[pidx] = _calculate_tangent(points[i].position,
-						points[i].position + points[i].out,
-						points[i + 1].position + points[i + 1].in, points[i + 1].position, E.key);
-					btw[pidx] = Math::lerp(points[i].tilt, points[i + 1].tilt, E.key);
+					bfw[pidx] = _calculate_tangent(std::get<2>(points[i]),
+						std::get<2>(points[i]) + std::get<1>(points[i]),
+						std::get<2>(points[i + 1]) + std::get<0>(points[i + 1]), std::get<2>(points[i + 1]), E.key);
+					btw[pidx] = Math::lerp(std::get<3>(points[i]), std::get<3>(points[i + 1]), E.key);
 				}
 				else {
 					bfw[pidx] =
-						_calculate_tangent(points[i].position, points[i].position + points[i].out,
-							points[0].position + points[0].in, points[0].position, E.key);
-					btw[pidx] = Math::lerp(points[i].tilt, points[0].tilt, E.key);
+						_calculate_tangent(std::get<2>(points[i]), std::get<2>(points[i]) + std::get<1>(points[i]),
+							std::get<2>(points[0]) + std::get<0>(points[0]), std::get<2>(points[0]), E.key);
+					btw[pidx] = Math::lerp(std::get<3>(points[i]), std::get<3>(points[0]), E.key);
 				}
 			}
 
 			pidx++;
 			if (!closed || i < num_intervals - 1) {
-				bpw[pidx] = points[i + 1].position;
+				bpw[pidx] = std::get<2>(points[i + 1]);
 				bfw[pidx] =
-					_calculate_tangent(points[i].position, points[i].position + points[i].out,
-						points[i + 1].position + points[i + 1].in, points[i + 1].position, 1.0);
-				btw[pidx] = points[i + 1].tilt;
+					_calculate_tangent(std::get<2>(points[i]), std::get<2>(points[i]) + std::get<1>(points[i]),
+						std::get<2>(points[i + 1]) + std::get<0>(points[i + 1]), std::get<2>(points[i + 1]), 1.0);
+				btw[pidx] = std::get<3>(points[i + 1]);
 			}
 			else {
-				bpw[pidx] = points[0].position;
+				bpw[pidx] = std::get<2>(points[0]);
 				bfw[pidx] =
-					_calculate_tangent(points[i].position, points[i].position + points[i].out,
-						points[0].position + points[0].in, points[0].position, 1.0);
-				btw[pidx] = points[0].tilt;
+					_calculate_tangent(std::get<2>(points[i]), std::get<2>(points[i]) + std::get<1>(points[i]),
+						std::get<2>(points[0]) + std::get<0>(points[0]), std::get<2>(points[0]), 1.0);
+				btw[pidx] = std::get<3>(points[0]);
 			}
 		}
 
@@ -22704,7 +22689,7 @@ Basis Curve3D::get_point_baked_posture(int p_index, bool p_apply_tilt) const
 	}
 
 	// Applying tilt.
-	const real_t tilt = points[p_index].tilt;
+	const real_t tilt = std::get<3>(points[p_index]);
 	Vector3 tangent = -frame.get_column(2);
 	const Basis twist(tangent, tilt);
 
@@ -22968,12 +22953,12 @@ PackedVector3Array Curve3D::tessellate(int p_max_stages, real_t p_tolerance) con
 	int pc = 1;
 	for (int i = 0; i < num_intervals; i++) {
 		if (!closed || i < num_intervals - 1) {
-			_bake_segment3d(midpoints.write[i], 0, 1, points[i].position, points[i].out,
-				points[i + 1].position, points[i + 1].in, 0, p_max_stages, p_tolerance);
+			_bake_segment3d(midpoints.write[i], 0, 1, std::get<2>(points[i]), std::get<1>(points[i]),
+				std::get<2>(points[i + 1]), std::get<0>(points[i + 1]), 0, p_max_stages, p_tolerance);
 		}
 		else {
-			_bake_segment3d(midpoints.write[i], 0, 1, points[i].position, points[i].out,
-				points[0].position, points[0].in, 0, p_max_stages, p_tolerance);
+			_bake_segment3d(midpoints.write[i], 0, 1, std::get<2>(points[i]), std::get<1>(points[i]),
+				std::get<2>(points[0]), std::get<0>(points[0]), 0, p_max_stages, p_tolerance);
 		}
 		pc++;
 		pc += midpoints[i].size();
@@ -22981,7 +22966,7 @@ PackedVector3Array Curve3D::tessellate(int p_max_stages, real_t p_tolerance) con
 
 	tess.resize(pc);
 	Vector3* bpw = tess.ptrw();
-	bpw[0] = points[0].position;
+	bpw[0] = std::get<2>(points[0]);
 	int pidx = 0;
 
 	for (int i = 0; i < num_intervals; i++) {
@@ -22992,10 +22977,10 @@ PackedVector3Array Curve3D::tessellate(int p_max_stages, real_t p_tolerance) con
 
 		pidx++;
 		if (!closed || i < num_intervals - 1) {
-			bpw[pidx] = points[i + 1].position;
+			bpw[pidx] = std::get<2>(points[i + 1]);
 		}
 		else {
-			bpw[pidx] = points[0].position;
+			bpw[pidx] = std::get<2>(points[0]);
 		}
 	}
 
@@ -23013,12 +22998,12 @@ Vector<RBMap<real_t, Vector3>> Curve3D::_tessellate_even_length(
 
 	for (int i = 0; i < num_intervals; i++) {
 		if (!closed || i < num_intervals - 1) {
-			_bake_segment3d_even_length(midpoints.write[i], 0, 1, points[i].position, points[i].out,
-				points[i + 1].position, points[i + 1].in, 0, p_max_stages, p_length);
+			_bake_segment3d_even_length(midpoints.write[i], 0, 1, std::get<2>(points[i]), std::get<1>(points[i]),
+				std::get<2>(points[i + 1]), std::get<0>(points[i + 1]), 0, p_max_stages, p_length);
 		}
 		else {
-			_bake_segment3d_even_length(midpoints.write[i], 0, 1, points[i].position, points[i].out,
-				points[0].position, points[0].in, 0, p_max_stages, p_length);
+			_bake_segment3d_even_length(midpoints.write[i], 0, 1, std::get<2>(points[i]), std::get<1>(points[i]),
+				std::get<2>(points[0]), std::get<0>(points[0]), 0, p_max_stages, p_length);
 		}
 	}
 	return midpoints;
@@ -23054,7 +23039,7 @@ PackedVector3Array Curve3D::tessellate_even_length(int p_max_stages, real_t p_le
 
 	tess.resize(pc);
 	Vector3* bpw = tess.ptrw();
-	bpw[0] = points[0].position;
+	bpw[0] = std::get<2>(points[0]);
 	int pidx = 0;
 
 	for (int i = 0; i < num_intervals; i++) {
@@ -23065,10 +23050,10 @@ PackedVector3Array Curve3D::tessellate_even_length(int p_max_stages, real_t p_le
 
 		pidx++;
 		if (!closed || i < num_intervals - 1) {
-			bpw[pidx] = points[i + 1].position;
+			bpw[pidx] = std::get<2>(points[i + 1]);
 		}
 		else {
-			bpw[pidx] = points[0].position;
+			bpw[pidx] = std::get<2>(points[0]);
 		}
 	}
 
@@ -31567,9 +31552,7 @@ void StandardMaterial3D::_check_material_rid() {}
 
 Mutex CanvasItemMaterial::material_mutex;
 SelfList<CanvasItemMaterial>::List CanvasItemMaterial::dirty_materials;
-HashMap<CanvasItemMaterial::MaterialKey, CanvasItemMaterial::ShaderData,
-	CanvasItemMaterial::MaterialKey>
-	CanvasItemMaterial::shader_map;
+HashMap<CanvasItemMaterial::MaterialKey, CanvasItemMaterial::ShaderData> CanvasItemMaterial::shader_map;
 Mutex CanvasItemMaterial::blit_shader_mutex;
 RID CanvasItemMaterial::blit_shader_cache[6];
 
@@ -31651,7 +31634,7 @@ void CanvasItemMaterial::_update_shader()
 	}
 
 	MaterialKey mk = _compute_key();
-	if (mk.key == current_key.key) {
+	if (mk == current_key) {
 		return; // no update required in the end
 	}
 
@@ -31790,8 +31773,7 @@ void CanvasItemMaterial::set_texture_blit(bool p_enable)
 				shader_map.erase(current_key);
 			}
 		}
-		current_key.key = 0;
-		current_key.invalid_key = 1;
+		current_key = INVALID_MATERIAL_KEY;
 	}
 
 	texture_blit = p_enable;
@@ -31890,7 +31872,7 @@ CanvasItemMaterial::CanvasItemMaterial(bool p_texture_blit)
 	: element(this), texture_blit(p_texture_blit)
 {
 	_set_material(Renderer::material_create());
-	current_key.invalid_key = 1;
+	current_key = INVALID_MATERIAL_KEY;
 	set_particles_anim_h_frames(1);
 	set_particles_anim_v_frames(1);
 	set_particles_anim_loop(false);
@@ -33668,194 +33650,186 @@ CameraAttributes::~CameraAttributes()
 	Renderer::free_rid(camera_attributes);
 }
 
-//////////////////////////////////////////////////////
-/* CameraAttributesPractical */
-
-bool CameraAttributesPractical::is_dof_blur_far_enabled() const { return dof_blur_far_enabled; }
-
-void CameraAttributesPractical::set_dof_blur_far_distance(float p_distance)
+float CameraAttributes::calculate_exposure_normalization() const
 {
+	if (mode == MODE_PRACTICAL) {
+		return exposure_sensitivity / 3072007.0;
+	}
+	if (mode == MODE_PHYSICAL) {
+		const float e = (exposure_aperture * exposure_aperture) * exposure_shutter_speed *
+						(100.0 / exposure_sensitivity);
+		return 1.0 / (e * 1.2);
+	}
+	return 1.0;
+}
+
+void CameraAttributes::_update_auto_exposure()
+{
+	if (mode == MODE_PRACTICAL) {
+		Renderer::camera_attributes_set_auto_exposure(get_rid(), auto_exposure_enabled,
+			auto_exposure_min * ((12.5 / 100.0) / exposure_sensitivity),
+			auto_exposure_max * ((12.5 / 100.0) / exposure_sensitivity),
+			auto_exposure_speed, auto_exposure_scale);
+		emit_changed();
+	} else if (mode == MODE_PHYSICAL) {
+		Renderer::camera_attributes_set_auto_exposure(get_rid(), auto_exposure_enabled,
+			std::pow(2.0, auto_exposure_min) * (12.5 / exposure_sensitivity),
+			std::pow(2.0, auto_exposure_max) * (12.5 / exposure_sensitivity),
+			auto_exposure_speed, auto_exposure_scale);
+		emit_changed();
+	}
+}
+
+bool CameraAttributes::is_dof_blur_far_enabled() const { return dof_blur_far_enabled; }
+
+void CameraAttributes::set_dof_blur_far_distance(float p_distance)
+{
+	mode = MODE_PRACTICAL;
 	dof_blur_far_distance = p_distance;
 	_update_dof_blur();
 }
 
-float CameraAttributesPractical::get_dof_blur_far_distance() const { return dof_blur_far_distance; }
+float CameraAttributes::get_dof_blur_far_distance() const { return dof_blur_far_distance; }
 
-void CameraAttributesPractical::set_dof_blur_far_transition(float p_distance)
+void CameraAttributes::set_dof_blur_far_transition(float p_distance)
 {
+	mode = MODE_PRACTICAL;
 	dof_blur_far_transition = p_distance;
 	_update_dof_blur();
 }
 
-float CameraAttributesPractical::get_dof_blur_far_transition() const
-{
-	return dof_blur_far_transition;
-}
+float CameraAttributes::get_dof_blur_far_transition() const { return dof_blur_far_transition; }
 
-bool CameraAttributesPractical::is_dof_blur_near_enabled() const { return dof_blur_near_enabled; }
+bool CameraAttributes::is_dof_blur_near_enabled() const { return dof_blur_near_enabled; }
 
-void CameraAttributesPractical::set_dof_blur_near_distance(float p_distance)
+void CameraAttributes::set_dof_blur_near_distance(float p_distance)
 {
+	mode = MODE_PRACTICAL;
 	dof_blur_near_distance = p_distance;
 	_update_dof_blur();
 }
 
-float CameraAttributesPractical::get_dof_blur_near_distance() const
-{
-	return dof_blur_near_distance;
-}
+float CameraAttributes::get_dof_blur_near_distance() const { return dof_blur_near_distance; }
 
-void CameraAttributesPractical::set_dof_blur_near_transition(float p_distance)
+void CameraAttributes::set_dof_blur_near_transition(float p_distance)
 {
+	mode = MODE_PRACTICAL;
 	dof_blur_near_transition = p_distance;
 	_update_dof_blur();
 }
 
-float CameraAttributesPractical::get_dof_blur_near_transition() const
-{
-	return dof_blur_near_transition;
-}
+float CameraAttributes::get_dof_blur_near_transition() const { return dof_blur_near_transition; }
 
-void CameraAttributesPractical::set_dof_blur_amount(float p_amount)
+void CameraAttributes::set_dof_blur_amount(float p_amount)
 {
+	mode = MODE_PRACTICAL;
 	dof_blur_amount = p_amount;
 	_update_dof_blur();
 }
 
-float CameraAttributesPractical::get_dof_blur_amount() const { return dof_blur_amount; }
+float CameraAttributes::get_dof_blur_amount() const { return dof_blur_amount; }
 
-void CameraAttributesPractical::_update_dof_blur()
+void CameraAttributes::_update_dof_blur()
 {
 	Renderer::camera_attributes_set_dof_blur(get_rid(), dof_blur_far_enabled,
 		dof_blur_far_distance, dof_blur_far_transition, dof_blur_near_enabled,
 		dof_blur_near_distance, dof_blur_near_transition, dof_blur_amount);
 }
 
-float CameraAttributesPractical::calculate_exposure_normalization() const
+void CameraAttributes::set_auto_exposure_min_sensitivity(float p_min)
 {
-	return exposure_sensitivity / 3072007.0; // Matches exposure normalization for default
-											 // CameraAttributesPhysical at ISO 100.
-}
-
-void CameraAttributesPractical::set_auto_exposure_min_sensitivity(float p_min)
-{
+	mode = MODE_PRACTICAL;
 	auto_exposure_min = p_min;
 	_update_auto_exposure();
 }
 
-float CameraAttributesPractical::get_auto_exposure_min_sensitivity() const
-{
-	return auto_exposure_min;
-}
+float CameraAttributes::get_auto_exposure_min_sensitivity() const { return auto_exposure_min; }
 
-void CameraAttributesPractical::set_auto_exposure_max_sensitivity(float p_max)
+void CameraAttributes::set_auto_exposure_max_sensitivity(float p_max)
 {
+	mode = MODE_PRACTICAL;
 	auto_exposure_max = p_max;
 	_update_auto_exposure();
 }
 
-float CameraAttributesPractical::get_auto_exposure_max_sensitivity() const
+float CameraAttributes::get_auto_exposure_max_sensitivity() const { return auto_exposure_max; }
+
+void CameraAttributes::set_aperture(float p_aperture)
 {
-	return auto_exposure_max;
-}
-
-void CameraAttributesPractical::_update_auto_exposure()
-{
-	Renderer::camera_attributes_set_auto_exposure(get_rid(), auto_exposure_enabled,
-		auto_exposure_min *
-			((12.5 / 100.0) / exposure_sensitivity), // Convert from Sensitivity to Luminance
-		auto_exposure_max *
-			((12.5 / 100.0) / exposure_sensitivity), // Convert from Sensitivity to Luminance
-		auto_exposure_speed, auto_exposure_scale);
-	emit_changed();
-}
-
-CameraAttributesPractical::~CameraAttributesPractical() {}
-
-//////////////////////////////////////////////////////
-/* CameraAttributesPhysical */
-
-void CameraAttributesPhysical::set_aperture(float p_aperture)
-{
+	mode = MODE_PHYSICAL;
 	exposure_aperture = p_aperture;
 	_update_exposure();
 	_update_frustum();
 }
 
-float CameraAttributesPhysical::get_aperture() const { return exposure_aperture; }
+float CameraAttributes::get_aperture() const { return exposure_aperture; }
 
-void CameraAttributesPhysical::set_shutter_speed(float p_shutter_speed)
+void CameraAttributes::set_shutter_speed(float p_shutter_speed)
 {
+	mode = MODE_PHYSICAL;
 	exposure_shutter_speed = p_shutter_speed;
 	_update_exposure();
 }
 
-float CameraAttributesPhysical::get_shutter_speed() const { return exposure_shutter_speed; }
+float CameraAttributes::get_shutter_speed() const { return exposure_shutter_speed; }
 
-void CameraAttributesPhysical::set_focal_length(float p_focal_length)
+void CameraAttributes::set_focal_length(float p_focal_length)
 {
+	mode = MODE_PHYSICAL;
 	frustum_focal_length = p_focal_length;
 	_update_frustum();
 	emit_changed();
 }
 
-float CameraAttributesPhysical::get_focal_length() const { return frustum_focal_length; }
+float CameraAttributes::get_focal_length() const { return frustum_focal_length; }
 
-void CameraAttributesPhysical::set_focus_distance(float p_focus_distance)
+void CameraAttributes::set_focus_distance(float p_focus_distance)
 {
+	mode = MODE_PHYSICAL;
 	frustum_focus_distance = p_focus_distance;
 	_update_frustum();
 }
 
-float CameraAttributesPhysical::get_focus_distance() const { return frustum_focus_distance; }
+float CameraAttributes::get_focus_distance() const { return frustum_focus_distance; }
 
-void CameraAttributesPhysical::set_near(real_t p_near)
+void CameraAttributes::set_near(real_t p_near)
 {
+	mode = MODE_PHYSICAL;
 	frustum_near = p_near;
 	_update_frustum();
 	emit_changed();
 }
 
-real_t CameraAttributesPhysical::get_near() const { return frustum_near; }
+real_t CameraAttributes::get_near() const { return frustum_near; }
 
-void CameraAttributesPhysical::set_far(real_t p_far)
+void CameraAttributes::set_far(real_t p_far)
 {
+	mode = MODE_PHYSICAL;
 	frustum_far = p_far;
 	_update_frustum();
 	emit_changed();
 }
 
-real_t CameraAttributesPhysical::get_far() const { return frustum_far; }
+real_t CameraAttributes::get_far() const { return frustum_far; }
 
-real_t CameraAttributesPhysical::get_fov() const { return frustum_fov; }
+real_t CameraAttributes::get_fov() const { return frustum_fov; }
 
-void CameraAttributesPhysical::_update_frustum()
+void CameraAttributes::_update_frustum()
 {
-	// https://en.wikipedia.org/wiki/Circle_of_confusion#Circle_of_confusion_diameter_limit_based_on_d/1500
-	Vector2i sensor_size =
-		Vector2i(36, 24); // Matches high-end DSLR, could be made variable if there is demand.
+	Vector2i sensor_size = Vector2i(36, 24);
 	float CoC = sensor_size.length() / 1500.0;
 
 	frustum_fov = Math::rad_to_deg(2 * std::atan(sensor_size.height / (2 * frustum_focal_length)));
 
-	// Based on https://en.wikipedia.org/wiki/Depth_of_field.
-	float u = MAX(frustum_focus_distance * 1000.0,
-		frustum_focal_length +
-			1.0); // Focus distance expressed in mm and clamped to at least 1 mm away from lens.
+	float u = MAX(frustum_focus_distance * 1000.0, frustum_focal_length + 1.0);
 	float hyperfocal_length =
 		frustum_focal_length +
 		((frustum_focal_length * frustum_focal_length) / (exposure_aperture * CoC));
 
-	// This computes the start and end of the depth of field. Anything between these two points has
-	// a Circle of Confusino so small that it is not picked up by the camera sensors. To be properly
-	// physically-based, we would run the DoF shader at all depths. To be efficient, we are only
-	// running it where the CoC will be visible, this introduces some value shifts in the near field
-	// that we have to compensate for below.
 	float depth_near =
-		((hyperfocal_length * u) / (hyperfocal_length + (u - frustum_focal_length))) /
-		1000.0; // In meters.
-	float depth_far = ((hyperfocal_length * u) / (hyperfocal_length - (u - frustum_focal_length))) /
-					  1000.0; // In meters.
+		((hyperfocal_length * u) / (hyperfocal_length + (u - frustum_focal_length))) / 1000.0;
+	float depth_far =
+		((hyperfocal_length * u) / (hyperfocal_length - (u - frustum_focal_length))) / 1000.0;
 	float scale = (frustum_focal_length / (u - frustum_focal_length)) *
 				  (frustum_focal_length / exposure_aperture);
 
@@ -33863,59 +33837,31 @@ void CameraAttributesPhysical::_update_frustum()
 	bool use_near = depth_near > frustum_near;
 #ifdef DEBUG_ENABLED
 	if (OS::get_current_rendering_method() == "gl_compatibility") {
-		// Force disable DoF in editor builds to suppress warnings.
 		use_far = false;
 		use_near = false;
 	}
 #endif
-	Renderer::camera_attributes_set_dof_blur(get_rid(), use_far,
-		u / 1000.0, // Focus distance clampd to focal length expressed in meters.
-		-1.0,		// Negative to tell Bokeh effect to use physically-based scaling.
-		use_near, u / 1000.0, -1.0,
-		scale / 5.0); // Arbitrary scaling to get close to how much blur there should be.
+	Renderer::camera_attributes_set_dof_blur(
+		get_rid(), use_far, u / 1000.0, -1.0, use_near, u / 1000.0, -1.0, scale / 5.0);
 }
 
-float CameraAttributesPhysical::calculate_exposure_normalization() const
+void CameraAttributes::set_auto_exposure_min_exposure_value(float p_min)
 {
-	const float e = (exposure_aperture * exposure_aperture) * exposure_shutter_speed *
-					(100.0 / exposure_sensitivity);
-	return 1.0 / (e * 1.2);
-}
-
-void CameraAttributesPhysical::set_auto_exposure_min_exposure_value(float p_min)
-{
+	mode = MODE_PHYSICAL;
 	auto_exposure_min = p_min;
 	_update_auto_exposure();
 }
 
-float CameraAttributesPhysical::get_auto_exposure_min_exposure_value() const
-{
-	return auto_exposure_min;
-}
+float CameraAttributes::get_auto_exposure_min_exposure_value() const { return auto_exposure_min; }
 
-void CameraAttributesPhysical::set_auto_exposure_max_exposure_value(float p_max)
+void CameraAttributes::set_auto_exposure_max_exposure_value(float p_max)
 {
+	mode = MODE_PHYSICAL;
 	auto_exposure_max = p_max;
 	_update_auto_exposure();
 }
 
-float CameraAttributesPhysical::get_auto_exposure_max_exposure_value() const
-{
-	return auto_exposure_max;
-}
-
-void CameraAttributesPhysical::_update_auto_exposure()
-{
-	Renderer::camera_attributes_set_auto_exposure(get_rid(), auto_exposure_enabled,
-		std::pow(2.0, auto_exposure_min) *
-			(12.5 / exposure_sensitivity), // Convert from EV100 to Luminance
-		std::pow(2.0, auto_exposure_max) *
-			(12.5 / exposure_sensitivity), // Convert from EV100 to Luminance
-		auto_exposure_speed, auto_exposure_scale);
-	emit_changed();
-}
-
-CameraAttributesPhysical::~CameraAttributesPhysical() {}
+float CameraAttributes::get_auto_exposure_max_exposure_value() const { return auto_exposure_max; }
 
 // --- compositor.cpp ---
 

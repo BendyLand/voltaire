@@ -3179,46 +3179,46 @@ RDD::FramebufferID RenderingDeviceDriverD3D12::_framebuffer_create(RenderPassID 
 
 	// Bookkeep.
 	FramebufferInfo *fb_info = VersatileResource::allocate<FramebufferInfo>(resources_allocator);
-	fb_info->is_screen = p_is_screen;
+	std::get<0>(*fb_info) = p_is_screen;
 
-	fb_info->rtv_alloc = rtv_alloc;
-	fb_info->dsv_alloc = dsv_alloc;
+	std::get<3>(*fb_info) = rtv_alloc;
+	std::get<4>(*fb_info) = dsv_alloc;
 
-	fb_info->attachments_handle_inds.resize(p_attachments.size());
-	fb_info->attachments.reserve(num_color + num_depth_stencil);
+	std::get<2>(*fb_info).resize(p_attachments.size());
+	std::get<5>(*fb_info).reserve(num_color + num_depth_stencil);
 
 	uint32_t color_idx = 0;
 	uint32_t depth_stencil_idx = 0;
 	for (uint32_t i = 0; i < p_attachments.size(); i++) {
 		const TextureInfo *tex_info = (const TextureInfo *)p_attachments[i].id;
 
-		if (fb_info->size.x == 0) {
-			fb_info->size = Size2i(tex_info->desc.Width, tex_info->desc.Height);
+		if (std::get<1>(*fb_info).x == 0) {
+			std::get<1>(*fb_info) = Size2i(tex_info->desc.Width, tex_info->desc.Height);
 		}
 
 		if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) {
 			D3D12_RENDER_TARGET_VIEW_DESC rtv_desc = _make_rtv_for_texture(tex_info, 0, 0, UINT32_MAX);
-			device->CreateRenderTargetView(tex_info->resource, &rtv_desc, get_cpu_handle(fb_info->rtv_alloc.cpu_handle, color_idx, rtv_descriptor_heap_pool.increment_size));
+			device->CreateRenderTargetView(tex_info->resource, &rtv_desc, get_cpu_handle(std::get<3>(*fb_info).cpu_handle, color_idx, rtv_descriptor_heap_pool.increment_size));
 
-			fb_info->attachments_handle_inds[i] = color_idx;
-			fb_info->attachments.push_back(p_attachments[i]);
+			std::get<2>(*fb_info)[i] = color_idx;
+			std::get<5>(*fb_info).push_back(p_attachments[i]);
 			color_idx++;
 		} else if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) {
 			D3D12_DEPTH_STENCIL_VIEW_DESC dsv_desc = _make_dsv_for_texture(tex_info, 0, 0, UINT32_MAX);
-			device->CreateDepthStencilView(tex_info->resource, &dsv_desc, get_cpu_handle(fb_info->dsv_alloc.cpu_handle, depth_stencil_idx, dsv_descriptor_heap_pool.increment_size));
+			device->CreateDepthStencilView(tex_info->resource, &dsv_desc, get_cpu_handle(std::get<4>(*fb_info).cpu_handle, depth_stencil_idx, dsv_descriptor_heap_pool.increment_size));
 
-			fb_info->attachments_handle_inds[i] = depth_stencil_idx;
-			fb_info->attachments.push_back(p_attachments[i]);
+			std::get<2>(*fb_info)[i] = depth_stencil_idx;
+			std::get<5>(*fb_info).push_back(p_attachments[i]);
 			depth_stencil_idx++;
 		} else if (i == vrs_index) {
-			fb_info->vrs_attachment = p_attachments[i];
+			std::get<6>(*fb_info) = p_attachments[i];
 		} else {
 			DEV_ASSERT(false);
 		}
 	}
 
-	DEV_ASSERT(fb_info->attachments.size() == color_idx + depth_stencil_idx);
-	DEV_ASSERT((fb_info->vrs_attachment.id != 0) == (vrs_index != UINT32_MAX));
+	DEV_ASSERT(std::get<5>(*fb_info).size() == color_idx + depth_stencil_idx);
+	DEV_ASSERT((std::get<6>(*fb_info).id != 0) == (vrs_index != UINT32_MAX));
 
 	return FramebufferID(fb_info);
 }
@@ -3230,8 +3230,8 @@ RDD::FramebufferID RenderingDeviceDriverD3D12::framebuffer_create(RenderPassID p
 void RenderingDeviceDriverD3D12::framebuffer_free(FramebufferID p_framebuffer) {
 	FramebufferInfo *fb_info = (FramebufferInfo *)p_framebuffer.id;
 
-	rtv_descriptor_heap_pool.free(fb_info->rtv_alloc);
-	dsv_descriptor_heap_pool.free(fb_info->dsv_alloc);
+	rtv_descriptor_heap_pool.free(std::get<3>(*fb_info));
+	dsv_descriptor_heap_pool.free(std::get<4>(*fb_info));
 
 	VersatileResource::free(resources_allocator, fb_info);
 }
@@ -4310,10 +4310,10 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 		}
 	};
 
-	if (fb_info->is_screen || !barrier_capabilities_enhanced_barriers_supported) {
+	if (std::get<0>(*fb_info) || !barrier_capabilities_enhanced_barriers_supported) {
 		// Screen framebuffers must perform this transition even if enhanced barriers are supported.
-		for (uint32_t i = 0; i < fb_info->attachments.size(); i++) {
-			TextureInfo *tex_info = (TextureInfo *)fb_info->attachments[i].id;
+		for (uint32_t i = 0; i < std::get<5>(*fb_info).size(); i++) {
+			TextureInfo *tex_info = (TextureInfo *)std::get<5>(*fb_info)[i].id;
 			if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) {
 				_transition_subresources(tex_info, D3D12_RESOURCE_STATE_RENDER_TARGET);
 			} else if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) {
@@ -4322,8 +4322,8 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 				DEV_ASSERT(false);
 			}
 		}
-		if (fb_info->vrs_attachment) {
-			TextureInfo *tex_info = (TextureInfo *)fb_info->vrs_attachment.id;
+		if (std::get<6>(*fb_info)) {
+			TextureInfo *tex_info = (TextureInfo *)std::get<6>(*fb_info).id;
 			_transition_subresources(tex_info, D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE);
 		}
 
@@ -4337,8 +4337,8 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 			p_rect.position.y + p_rect.size.y);
 	cmd_buf_info->rp_region_is_all = (cmd_buf_info->rp_region_rect.left == 0 &&
 			cmd_buf_info->rp_region_rect.top == 0 &&
-			cmd_buf_info->rp_region_rect.right == fb_info->size.x &&
-			cmd_buf_info->rp_region_rect.bottom == fb_info->size.y);
+			cmd_buf_info->rp_region_rect.right == std::get<1>(*fb_info).x &&
+			cmd_buf_info->rp_region_rect.bottom == std::get<1>(*fb_info).y);
 
 	cmd_buf_info->rp_attachment_layouts.resize(pass_info->first.first.size());
 
@@ -4351,12 +4351,12 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 		}
 
 		if (attachment.load_op == ATTACHMENT_LOAD_OP_DONT_CARE) {
-			const TextureInfo *tex_info = (const TextureInfo *)fb_info->attachments[i].id;
+			const TextureInfo *tex_info = (const TextureInfo *)std::get<5>(*fb_info)[i].id;
 			_discard_texture_subresources(tex_info, cmd_buf_info);
 		}
 	}
 
-	if (fb_info->vrs_attachment && fsr_capabilities.attachment_supported) {
+	if (std::get<6>(*fb_info) && std::get<5>(fsr_capabilities)) {
 		static const D3D12_SHADING_RATE_COMBINER COMBINERS[D3D12_RS_SET_SHADING_RATE_COMBINER_COUNT] = {
 			D3D12_SHADING_RATE_COMBINER_PASSTHROUGH,
 			D3D12_SHADING_RATE_COMBINER_OVERRIDE,
@@ -4373,7 +4373,7 @@ void RenderingDeviceDriverD3D12::command_begin_render_pass(CommandBufferID p_cmd
 	uint32_t num_clears = 0;
 
 	for (uint32_t i = 0; i < pass_info->first.first.size(); i++) {
-		TextureInfo *tex_info = (TextureInfo *)fb_info->attachments[i].id;
+		TextureInfo *tex_info = (TextureInfo *)std::get<5>(*fb_info)[i].id;
 		if (!tex_info) {
 			continue;
 		}
@@ -4456,7 +4456,7 @@ void RenderingDeviceDriverD3D12::_render_pass_enhanced_barriers_flush(CommandBuf
 
 	for (uint32_t i = 0; i < cmd_buf_info->rp_attachment_layouts.size(); i++) {
 		RenderPassAttachmentLayout &attachment_layout = cmd_buf_info->rp_attachment_layouts[i];
-		TextureID tex = cmd_buf_info->rp_fb_info->attachments[i];
+		TextureID tex = std::get<5>(*(cmd_buf_info->rp_fb_info))[i];
 		TextureInfo *tex_info = (TextureInfo *)tex.id;
 
 		for (uint32_t j = 0; j < TEXTURE_ASPECT_MAX; j++) {
@@ -4498,10 +4498,10 @@ void RenderingDeviceDriverD3D12::_end_render_pass(CommandBufferID p_cmd_buffer) 
 	const RenderPassInfo *pass_info = cmd_buf_info->rp_pass_info;
 	const Subpass &subpass = pass_info->first.second[cmd_buf_info->rp_current_subpass];
 
-	if (fb_info->is_screen) {
+	if (std::get<0>(*fb_info)) {
 		// Screen framebuffers must transition back to present state when the render pass is finished.
-		for (uint32_t i = 0; i < fb_info->attachments.size(); i++) {
-			TextureInfo *src_tex_info = (TextureInfo *)(fb_info->attachments[i].id);
+		for (uint32_t i = 0; i < std::get<5>(*fb_info).size(); i++) {
+			TextureInfo *src_tex_info = (TextureInfo *)(std::get<5>(*fb_info)[i].id);
 			uint32_t src_subresource = D3D12CalcSubresource(src_tex_info->base_mip, src_tex_info->base_layer, 0, src_tex_info->desc.MipLevels, src_tex_info->desc.ArraySize());
 			_resource_transition_batch(cmd_buf_info, src_tex_info, src_subresource, 1, D3D12_RESOURCE_STATE_PRESENT);
 		}
@@ -4516,12 +4516,12 @@ void RenderingDeviceDriverD3D12::_end_render_pass(CommandBufferID p_cmd_buffer) 
 		uint32_t color_index = subpass.color_references[i].attachment;
 		uint32_t resolve_index = subpass.resolve_references[i].attachment;
 		DEV_ASSERT((color_index == AttachmentReference::UNUSED) == (resolve_index == AttachmentReference::UNUSED));
-		if (color_index == AttachmentReference::UNUSED || !fb_info->attachments[color_index]) {
+		if (color_index == AttachmentReference::UNUSED || !std::get<5>(*fb_info)[color_index]) {
 			continue;
 		}
 
-		TextureInfo *src_tex_info = (TextureInfo *)fb_info->attachments[color_index].id;
-		TextureInfo *dst_tex_info = (TextureInfo *)fb_info->attachments[resolve_index].id;
+		TextureInfo *src_tex_info = (TextureInfo *)std::get<5>(*fb_info)[color_index].id;
+		TextureInfo *dst_tex_info = (TextureInfo *)std::get<5>(*fb_info)[resolve_index].id;
 
 		DEV_ASSERT(src_tex_info->mipmaps == dst_tex_info->mipmaps && src_tex_info->layers == dst_tex_info->layers);
 
@@ -4576,7 +4576,7 @@ void RenderingDeviceDriverD3D12::command_end_render_pass(CommandBufferID p_cmd_b
 	const FramebufferInfo *fb_info = cmd_buf_info->rp_fb_info;
 	const RenderPassInfo *pass_info = cmd_buf_info->rp_pass_info;
 
-	if (fb_info->vrs_attachment && fsr_capabilities.attachment_supported) {
+	if (std::get<6>(*fb_info) && std::get<5>(fsr_capabilities)) {
 		cmd_buf_info->cmd_list_5->RSSetShadingRateImage(nullptr);
 	}
 
@@ -4602,7 +4602,7 @@ void RenderingDeviceDriverD3D12::command_end_render_pass(CommandBufferID p_cmd_b
 	if (!barrier_capabilities_enhanced_barriers_supported) {
 		for (uint32_t i = 0; i < pass_info->first.first.size(); i++) {
 			if (pass_info->first.first[i].store_op == ATTACHMENT_STORE_OP_DONT_CARE) {
-				TextureInfo *tex_info = (TextureInfo *)fb_info->attachments[i].id;
+				TextureInfo *tex_info = (TextureInfo *)std::get<5>(*fb_info)[i].id;
 				if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)) {
 					_transition_subresources(tex_info, D3D12_RESOURCE_STATE_RENDER_TARGET);
 				} else if ((tex_info->desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL)) {
@@ -4628,7 +4628,7 @@ void RenderingDeviceDriverD3D12::command_end_render_pass(CommandBufferID p_cmd_b
 
 	for (uint32_t i = 0; i < pass_info->first.first.size(); i++) {
 		if (pass_info->first.first[i].store_op == ATTACHMENT_STORE_OP_DONT_CARE) {
-			const TextureInfo *tex_info = (const TextureInfo *)fb_info->attachments[i].id;
+			const TextureInfo *tex_info = (const TextureInfo *)std::get<5>(*fb_info)[i].id;
 			_discard_texture_subresources(tex_info, cmd_buf_info);
 		}
 	}
@@ -4673,8 +4673,8 @@ void RenderingDeviceDriverD3D12::command_next_render_subpass(CommandBufferID p_c
 		if (attachment == AttachmentReference::UNUSED) {
 			rtv_handles[i] = null_rtv_alloc.cpu_handle;
 		} else {
-			uint32_t rt_index = fb_info->attachments_handle_inds[attachment];
-			rtv_handles[i] = get_cpu_handle(fb_info->rtv_alloc.cpu_handle, rt_index, rtv_descriptor_heap_pool.increment_size);
+			uint32_t rt_index = std::get<2>(*fb_info)[attachment];
+			rtv_handles[i] = get_cpu_handle(std::get<3>(*fb_info).cpu_handle, rt_index, rtv_descriptor_heap_pool.increment_size);
 
 			cmd_buf_info->rp_attachment_layouts[attachment][TEXTURE_ASPECT_COLOR].second = color_reference.layout;
 		}
@@ -4683,8 +4683,8 @@ void RenderingDeviceDriverD3D12::command_next_render_subpass(CommandBufferID p_c
 	D3D12_CPU_DESCRIPTOR_HANDLE dsv_handle = {};
 	{
 		if (subpass.depth_stencil_reference.attachment != AttachmentReference::UNUSED) {
-			uint32_t ds_index = fb_info->attachments_handle_inds[subpass.depth_stencil_reference.attachment];
-			dsv_handle = get_cpu_handle(fb_info->dsv_alloc.cpu_handle, ds_index, dsv_descriptor_heap_pool.increment_size);
+			uint32_t ds_index = std::get<2>(*fb_info)[subpass.depth_stencil_reference.attachment];
+			dsv_handle = get_cpu_handle(std::get<4>(*fb_info).cpu_handle, ds_index, dsv_descriptor_heap_pool.increment_size);
 
 			RenderPassAttachmentLayout &attachment_layout = cmd_buf_info->rp_attachment_layouts[subpass.depth_stencil_reference.attachment];
 			attachment_layout[TEXTURE_ASPECT_DEPTH].second = subpass.depth_stencil_reference.layout;
@@ -4764,14 +4764,14 @@ void RenderingDeviceDriverD3D12::command_render_clear_attachments(CommandBufferI
 			const D3D12_RECT *rect_ptr = cmd_buf_info->rp_region_is_all ? nullptr : &rect;
 
 			if (is_render_target) {
-				uint32_t color_idx = fb_info->attachments_handle_inds[attachment];
+				uint32_t color_idx = std::get<2>(*fb_info)[attachment];
 				cmd_buf_info->cmd_list->ClearRenderTargetView(
-						get_cpu_handle(fb_info->rtv_alloc.cpu_handle, color_idx, rtv_descriptor_heap_pool.increment_size),
+						get_cpu_handle(std::get<3>(*fb_info).cpu_handle, color_idx, rtv_descriptor_heap_pool.increment_size),
 						p_attachment_clears[i].value.color.as_float4_buffer(),
 						rect_ptr ? 1 : 0,
 						rect_ptr);
 			} else {
-				uint32_t depth_stencil_idx = fb_info->attachments_handle_inds[attachment];
+				uint32_t depth_stencil_idx = std::get<2>(*fb_info)[attachment];
 				D3D12_CLEAR_FLAGS flags = {};
 				if (p_attachment_clears[i].aspect.has_flag(TEXTURE_ASPECT_DEPTH_BIT)) {
 					flags |= D3D12_CLEAR_FLAG_DEPTH;
@@ -4780,7 +4780,7 @@ void RenderingDeviceDriverD3D12::command_render_clear_attachments(CommandBufferI
 					flags |= D3D12_CLEAR_FLAG_STENCIL;
 				}
 				cmd_buf_info->cmd_list->ClearDepthStencilView(
-						get_cpu_handle(fb_info->dsv_alloc.cpu_handle, depth_stencil_idx, dsv_descriptor_heap_pool.increment_size),
+						get_cpu_handle(std::get<4>(*fb_info).cpu_handle, depth_stencil_idx, dsv_descriptor_heap_pool.increment_size),
 						flags,
 						p_attachment_clears[i].value.depth,
 						p_attachment_clears[i].value.stencil,
@@ -5203,18 +5203,18 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 	}
 	(&pipeline_desc.RasterizerState)->ForcedSampleCount = 0;
 	(&pipeline_desc.RasterizerState)->ConservativeRaster = D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
-	(&pipeline_desc.RasterizerState)->MultisampleEnable = TEXTURE_SAMPLES_COUNT[p_multisample_state.sample_count] != 1;
+	(&pipeline_desc.RasterizerState)->MultisampleEnable = TEXTURE_SAMPLES_COUNT[std::get<0>(p_multisample_state)] != 1;
 	(&pipeline_desc.RasterizerState)->AntialiasedLineEnable = true;
 
 	// In D3D12, there's no line width.
 	ERR_FAIL_COND_V(!Math::is_equal_approx(p_rasterization_state.line_width, 1.0f), PipelineID());
 
 	// Multisample.
-	ERR_FAIL_COND_V(p_multisample_state.enable_sample_shading, PipelineID()); // How one enables this in D3D12?
+	ERR_FAIL_COND_V(std::get<1>(p_multisample_state), PipelineID()); // How one enables this in D3D12?
 	if ((&pipeline_desc.RTVFormats)->NumRenderTargets || pipeline_desc.DSVFormat != DXGI_FORMAT_UNKNOWN) {
 		uint32_t sample_count = MIN(
 				pass_info->second.second,
-				TEXTURE_SAMPLES_COUNT[p_multisample_state.sample_count]);
+				TEXTURE_SAMPLES_COUNT[std::get<0>(p_multisample_state)]);
 		(&pipeline_desc.SampleDesc)->Count = sample_count;
 	} else {
 		(&pipeline_desc.SampleDesc)->Count = 1;
@@ -5224,12 +5224,12 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 	} else {
 		(&pipeline_desc.SampleDesc)->Quality = 0;
 	}
-	if (p_multisample_state.sample_mask.size()) {
-		for (int i = 1; i < p_multisample_state.sample_mask.size(); i++) {
+	if (std::get<3>(p_multisample_state).size()) {
+		for (int i = 1; i < std::get<3>(p_multisample_state).size(); i++) {
 			// In D3D12 there's a single sample mask for every pixel.
-			ERR_FAIL_COND_V(p_multisample_state.sample_mask[i] != p_multisample_state.sample_mask[0], PipelineID());
+			ERR_FAIL_COND_V(std::get<3>(p_multisample_state)[i] != std::get<3>(p_multisample_state)[0], PipelineID());
 		}
-		pipeline_desc.SampleMask = p_multisample_state.sample_mask[0];
+		pipeline_desc.SampleMask = std::get<3>(p_multisample_state)[0];
 	} else {
 		pipeline_desc.SampleMask = 0xffffffff;
 	}
@@ -5276,7 +5276,7 @@ RDD::PipelineID RenderingDeviceDriverD3D12::render_pipeline_create(
 	}
 
 	// Blend states.
-	(&pipeline_desc.BlendState)->AlphaToCoverageEnable = p_multisample_state.enable_alpha_to_coverage;
+	(&pipeline_desc.BlendState)->AlphaToCoverageEnable = std::get<4>(p_multisample_state);
 	{
 		bool all_attachments_same_blend = true;
 		for (int i = 0; i < p_blend_state.attachments.size(); i++) {
@@ -6146,12 +6146,12 @@ Error RenderingDeviceDriverD3D12::_check_capabilities() {
 	res = device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS6, &options6, sizeof(options6));
 	if (SUCCEEDED(res)) {
 		if (options6.VariableShadingRateTier >= D3D12_VARIABLE_SHADING_RATE_TIER_1) {
-			fsr_capabilities.pipeline_supported = true;
+			std::get<3>(fsr_capabilities) = true;
 			if (options6.VariableShadingRateTier >= D3D12_VARIABLE_SHADING_RATE_TIER_2) {
-				fsr_capabilities.primitive_supported = true;
-				fsr_capabilities.attachment_supported = true;
-				fsr_capabilities.min_texel_size = Size2i(options6.ShadingRateImageTileSize, options6.ShadingRateImageTileSize);
-				fsr_capabilities.max_texel_size = Size2i(8, 8);
+				std::get<4>(fsr_capabilities) = true;
+				std::get<5>(fsr_capabilities) = true;
+				std::get<0>(fsr_capabilities) = Size2i(options6.ShadingRateImageTileSize, options6.ShadingRateImageTileSize);
+				std::get<1>(fsr_capabilities) = Size2i(8, 8);
 			}
 		}
 	}
@@ -6169,16 +6169,16 @@ Error RenderingDeviceDriverD3D12::_check_capabilities() {
 		sampler_capabilities_aniso_filter_with_point_mip_supported = options19.AnisoFilterWithPointMipSupported;
 	}
 
-	if (fsr_capabilities.pipeline_supported || fsr_capabilities.primitive_supported || fsr_capabilities.attachment_supported) {
+	if (std::get<3>(fsr_capabilities) || std::get<4>(fsr_capabilities) || std::get<5>(fsr_capabilities)) {
 		print_verbose("- D3D12 Variable Rate Shading supported:");
-		if (fsr_capabilities.pipeline_supported) {
+		if (std::get<3>(fsr_capabilities)) {
 			print_verbose("  Draw call");
 		}
-		if (fsr_capabilities.primitive_supported) {
+		if (std::get<4>(fsr_capabilities)) {
 			print_verbose("  Primitive");
 		}
-		if (fsr_capabilities.attachment_supported) {
-			print_verbose(String("  Screen-space image (tile size: ") + itos(fsr_capabilities.min_texel_size.x) + ")");
+		if (std::get<5>(fsr_capabilities)) {
+			print_verbose(String("  Screen-space image (tile size: ") + itos(std::get<0>(fsr_capabilities).x) + ")");
 		}
 	} else {
 		print_verbose("- D3D12 Variable Rate Shading not supported");

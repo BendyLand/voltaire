@@ -66,41 +66,20 @@ class AccessibilityServerAccessKit : public AccessibilityServerDriver
 {
 	static AccessibilityServerDriver* create_func(Error& r_error);
 
-	struct AccessibilityElement
-	{
-
-		DisplayServerEnums::WindowID window_id = DisplayServerEnums::INVALID_WINDOW_ID;
-		RID parent;
-		LocalVector<RID> children;
-		Vector3i run;
-		String name;
-		String name_extra_info;
-		int64_t flags = 0;
-
-		accesskit_role role = ACCESSKIT_ROLE_UNKNOWN;
-		accesskit_node* node = nullptr;
-	};
+	using AccessibilityElement = std::tuple<DisplayServerEnums::WindowID, RID, LocalVector<RID>, Vector3i, String, String, int64_t, accesskit_role, accesskit_node*>;
 
 	mutable RID_PtrOwner<AccessibilityElement> rid_owner{65536, 1048576};
 
-	struct WindowData
-	{
-		// Adapter.
 #ifdef WINDOWS_ENABLED
-		accesskit_windows_subclassing_adapter* adapter = nullptr;
+	using WindowAdapterPtr = accesskit_windows_subclassing_adapter*;
+#elif defined(MACOS_ENABLED)
+	using WindowAdapterPtr = accesskit_macos_subclassing_adapter*;
+#elif defined(LINUXBSD_ENABLED)
+	using WindowAdapterPtr = accesskit_unix_adapter*;
+#else
+	using WindowAdapterPtr = void*;
 #endif
-#ifdef MACOS_ENABLED
-		accesskit_macos_subclassing_adapter* adapter = nullptr;
-#endif
-#ifdef LINUXBSD_ENABLED
-		accesskit_unix_adapter* adapter = nullptr;
-#endif
-
-		RID root_id;
-		bool initial_update_completed = false;
-		HashSet<RID> update;
-		bool activated = false;
-	};
+	using WindowData = std::tuple<WindowAdapterPtr, RID, bool, HashSet<RID>, bool>;
 
 	RID focus;
 
@@ -294,30 +273,30 @@ bool AccessibilityServerAccessKit::window_create(
 	WindowData& wd = windows[p_window_id];
 
 	AccessibilityElement* ae = memnew(AccessibilityElement);
-	ae->role = ACCESSKIT_ROLE_WINDOW;
-	ae->window_id = p_window_id;
-	wd.root_id = rid_owner.make_rid(ae);
+	std::get<7>(*ae) = ACCESSKIT_ROLE_WINDOW;
+	std::get<0>(*ae) = p_window_id;
+	std::get<1>(wd) = rid_owner.make_rid(ae);
 
 #ifdef WINDOWS_ENABLED
-	wd.adapter = accesskit_windows_subclassing_adapter_new(static_cast<HWND>(p_handle),
+	std::get<0>(wd) = accesskit_windows_subclassing_adapter_new(static_cast<HWND>(p_handle),
 		&_accessibility_initial_tree_update_callback, (void*)(size_t)p_window_id,
 		&_accessibility_action_callback, (void*)(size_t)p_window_id);
 #endif
 #ifdef MACOS_ENABLED
-	wd.adapter = accesskit_macos_subclassing_adapter_for_window(p_handle,
+	std::get<0>(wd) = accesskit_macos_subclassing_adapter_for_window(p_handle,
 		&_accessibility_initial_tree_update_callback, (void*)(size_t)p_window_id,
 		&_accessibility_action_callback, (void*)(size_t)p_window_id);
 #endif
 #ifdef LINUXBSD_ENABLED
-	wd.adapter = accesskit_unix_adapter_new(&_accessibility_initial_tree_update_callback,
+	std::get<0>(wd) = accesskit_unix_adapter_new(&_accessibility_initial_tree_update_callback,
 		(void*)(size_t)p_window_id, &_accessibility_action_callback, (void*)(size_t)p_window_id,
 		&_accessibility_deactivation_callback, (void*)(size_t)p_window_id);
 #endif
 	print_verbose(vformat("Accessibility: window %d adapter created.", p_window_id));
 
-	if (wd.adapter == nullptr) {
+	if (std::get<0>(wd) == nullptr) {
 		memdelete(ae);
-		rid_owner.free(wd.root_id);
+		rid_owner.free(std::get<1>(wd));
 		windows.erase(p_window_id);
 
 		return false;
@@ -337,15 +316,15 @@ void AccessibilityServerAccessKit::window_destroy(DisplayServerEnums::WindowID p
 	print_verbose(vformat("Accessibility: window %d adapter destroyed.", p_window_id));
 
 #ifdef WINDOWS_ENABLED
-	accesskit_windows_subclassing_adapter_free(wd->adapter);
+	accesskit_windows_subclassing_adapter_free(std::get<0>(*wd));
 #endif
 #ifdef MACOS_ENABLED
-	accesskit_macos_subclassing_adapter_free(wd->adapter);
+	accesskit_macos_subclassing_adapter_free(std::get<0>(*wd));
 #endif
 #ifdef LINUXBSD_ENABLED
-	accesskit_unix_adapter_free(wd->adapter);
+	accesskit_unix_adapter_free(std::get<0>(*wd));
 #endif
-	free_element(wd->root_id);
+	free_element(std::get<1>(*wd));
 
 	windows.erase(p_window_id);
 }
@@ -364,13 +343,13 @@ void AccessibilityServerAccessKit::_accessibility_deactivation_callback(void* p_
 
 	if (self->focus.is_valid()) {
 		AccessibilityElement* ae = self->rid_owner.get_or_null(self->focus);
-		if (ae && ae->window_id == window_id) {
+		if (ae && std::get<0>(*ae) == window_id) {
 			self->focus = RID();
 		}
 	}
 
-	wd->activated = false;
-	wd->update.clear();
+	std::get<4>(*wd) = false;
+	std::get<3>(*wd).clear();
 }
 
 void AccessibilityServerAccessKit::_accessibility_action_callback(
@@ -403,7 +382,7 @@ accesskit_tree_update* AccessibilityServerAccessKit::_accessibility_initial_tree
 	accesskit_node_set_label(win_node, "Godot Engine");
 	accesskit_node_set_busy(win_node);
 
-	accesskit_node_id win_id = (accesskit_node_id)wd->root_id.get_id();
+	accesskit_node_id win_id = (accesskit_node_id)std::get<1>(*wd).get_id();
 
 	accesskit_tree_update* tree_update = accesskit_tree_update_with_capacity_and_focus(1, win_id);
 
@@ -412,7 +391,7 @@ accesskit_tree_update* AccessibilityServerAccessKit::_accessibility_initial_tree
 
 	print_verbose(vformat("Accessibility: window %d adapter activated.", window_id));
 
-	wd->activated = true;
+	std::get<4>(*wd) = true;
 
 	return tree_update;
 }
@@ -428,7 +407,7 @@ void AccessibilityServerAccessKit::window_activation_completed(
 	print_verbose(
 		vformat("Accessibility: window %d adapter initial update completed.", p_window_id));
 
-	wd->initial_update_completed = true;
+	std::get<2>(*wd) = true;
 }
 
 void AccessibilityServerAccessKit::window_deactivation_completed(
@@ -445,7 +424,7 @@ void AccessibilityServerAccessKit::window_deactivation_completed(
 	LocalVector<RID> to_delete;
 	for (const RID& rid : rid_owner.get_owned_list()) {
 		AccessibilityElement* ae = rid_owner.get_or_null(rid);
-		if (rid != wd->root_id && ae && ae->window_id == p_window_id) {
+		if (rid != std::get<1>(*wd) && ae && std::get<0>(*ae) == p_window_id) {
 			ERR_PRINT(vformat("Accessibility/BUG: Accessibility element %d was not deleted on "
 							  "window %d adapter deactivation.",
 				rid.get_id(), p_window_id));
@@ -456,15 +435,15 @@ void AccessibilityServerAccessKit::window_deactivation_completed(
 		_free_recursive(wd, rid);
 	}
 #endif
-	wd->initial_update_completed = false;
+	std::get<2>(*wd) = false;
 }
 
 RID AccessibilityServerAccessKit::create_element(
 	DisplayServerEnums::WindowID p_window_id, AccessibilityServerEnums::AccessibilityRole p_role)
 {
 	AccessibilityElement* ae = memnew(AccessibilityElement);
-	ae->role = _accessibility_role(p_role);
-	ae->window_id = p_window_id;
+	std::get<7>(*ae) = _accessibility_role(p_role);
+	std::get<0>(*ae) = p_window_id;
 	RID rid = rid_owner.make_rid(ae);
 
 	return rid;
@@ -476,22 +455,22 @@ RID AccessibilityServerAccessKit::create_sub_element(
 	AccessibilityElement* parent_ae = rid_owner.get_or_null(p_parent_rid);
 	ERR_FAIL_NULL_V(parent_ae, RID());
 
-	WindowData* wd = windows.getptr(parent_ae->window_id);
+	WindowData* wd = windows.getptr(std::get<0>(*parent_ae));
 	ERR_FAIL_NULL_V(wd, RID());
 
 	AccessibilityElement* ae = memnew(AccessibilityElement);
-	ae->role = _accessibility_role(p_role);
-	ae->window_id = parent_ae->window_id;
-	ae->parent = p_parent_rid;
-	ae->node = accesskit_node_new(ae->role);
+	std::get<7>(*ae) = _accessibility_role(p_role);
+	std::get<0>(*ae) = std::get<0>(*parent_ae);
+	std::get<1>(*ae) = p_parent_rid;
+	std::get<8>(*ae) = accesskit_node_new(std::get<7>(*ae));
 	RID rid = rid_owner.make_rid(ae);
 	if (p_insert_pos == -1) {
-		parent_ae->children.push_back(rid);
+		std::get<2>(*parent_ae).push_back(rid);
 	}
 	else {
-		parent_ae->children.insert(p_insert_pos, rid);
+		std::get<2>(*parent_ae).insert(p_insert_pos, rid);
 	}
-	wd->update.insert(rid);
+	std::get<3>(*wd).insert(rid);
 
 	return rid;
 }
@@ -502,22 +481,22 @@ RID AccessibilityServerAccessKit::create_sub_text_edit_elements(const RID& p_par
 	AccessibilityElement* parent_ae = rid_owner.get_or_null(p_parent_rid);
 	ERR_FAIL_NULL_V(parent_ae, RID());
 
-	WindowData* wd = windows.getptr(parent_ae->window_id);
+	WindowData* wd = windows.getptr(std::get<0>(*parent_ae));
 	ERR_FAIL_NULL_V(wd, RID());
 
 	AccessibilityElement* root_ae = memnew(AccessibilityElement);
-	root_ae->role = ACCESSKIT_ROLE_GENERIC_CONTAINER;
-	root_ae->window_id = parent_ae->window_id;
-	root_ae->parent = p_parent_rid;
-	root_ae->node = accesskit_node_new(root_ae->role);
+	std::get<7>(*root_ae) = ACCESSKIT_ROLE_GENERIC_CONTAINER;
+	std::get<0>(*root_ae) = std::get<0>(*parent_ae);
+	std::get<1>(*root_ae) = p_parent_rid;
+	std::get<8>(*root_ae) = accesskit_node_new(std::get<7>(*root_ae));
 	RID root_rid = rid_owner.make_rid(root_ae);
 	if (p_insert_pos == -1) {
-		parent_ae->children.push_back(root_rid);
+		std::get<2>(*parent_ae).push_back(root_rid);
 	}
 	else {
-		parent_ae->children.insert(p_insert_pos, root_rid);
+		std::get<2>(*parent_ae).insert(p_insert_pos, root_rid);
 	}
-	wd->update.insert(root_rid);
+	std::get<3>(*wd).insert(root_rid);
 
 	float text_width = 0;
 	float text_height = p_min_height;
@@ -541,7 +520,7 @@ RID AccessibilityServerAccessKit::create_sub_text_edit_elements(const RID& p_par
 	root_rect.y0 = 0;
 	root_rect.x1 = text_width;
 	root_rect.y1 = MAX(p_min_height, text_height);
-	accesskit_node_set_bounds(root_ae->node, root_rect);
+	accesskit_node_set_bounds(std::get<8>(*root_ae), root_rect);
 
 	// Create text element for each run.
 	Vector<AccessibilityElement*> text_elements;
@@ -611,11 +590,11 @@ RID AccessibilityServerAccessKit::create_sub_text_edit_elements(const RID& p_par
 			const Vector2i& cur_range = subrun_ranges[rr];
 
 			AccessibilityElement* ae = memnew(AccessibilityElement);
-			ae->role = ACCESSKIT_ROLE_TEXT_RUN;
-			ae->window_id = parent_ae->window_id;
-			ae->parent = root_rid;
-			ae->run = Vector3i(cur_range.x, cur_range.y, i);
-			ae->node = accesskit_node_new(ae->role);
+			std::get<7>(*ae) = ACCESSKIT_ROLE_TEXT_RUN;
+			std::get<0>(*ae) = std::get<0>(*parent_ae);
+			std::get<1>(*ae) = root_rid;
+			std::get<3>(*ae) = Vector3i(cur_range.x, cur_range.y, i);
+			std::get<8>(*ae) = accesskit_node_new(std::get<7>(*ae));
 
 			text_elements.push_back(ae);
 
@@ -628,10 +607,10 @@ RID AccessibilityServerAccessKit::create_sub_text_edit_elements(const RID& p_par
 			Vector<uint8_t> char_lengths;
 			CharString text = sub_t.utf8(&char_lengths);
 
-			accesskit_node_set_value(ae->node, text.ptr());
-			accesskit_node_set_character_lengths(ae->node, char_lengths.size(), char_lengths.ptr());
+			accesskit_node_set_value(std::get<8>(*ae), text.ptr());
+			accesskit_node_set_character_lengths(std::get<8>(*ae), char_lengths.size(), char_lengths.ptr());
 
-			accesskit_node_set_word_starts(ae->node, word_starts.size(), word_starts.ptr());
+			accesskit_node_set_word_starts(std::get<8>(*ae), word_starts.size(), word_starts.ptr());
 
 			// Char widths and positions.
 			Vector<float> char_positions;
@@ -645,7 +624,7 @@ RID AccessibilityServerAccessKit::create_sub_text_edit_elements(const RID& p_par
 
 			float size_x = 0.0;
 			for (int j = gl_range.x; j <= gl_range.y; j += gl[j].count) {
-				if (gl[j].start >= ae->run.y || gl[j].start < ae->run.x) {
+				if (gl[j].start >= std::get<3>(*ae).y || gl[j].start < std::get<3>(*ae).x) {
 					continue;
 				}
 
@@ -657,7 +636,7 @@ RID AccessibilityServerAccessKit::create_sub_text_edit_elements(const RID& p_par
 				float adv_per_char = advance / (float)chars;
 
 				for (int k = 0; k < chars; k++) {
-					int index = gl[j].start + k - ae->run.x;
+					int index = gl[j].start + k - std::get<3>(*ae).x;
 					ERR_CONTINUE(index < 0 || index >= sub_t.length());
 					positions_ptr[index] = size_x + adv_per_char * k;
 					widths_ptr[index] = adv_per_char;
@@ -668,34 +647,34 @@ RID AccessibilityServerAccessKit::create_sub_text_edit_elements(const RID& p_par
 			widths_ptr[sub_t.length() - 1] = 1.0;
 
 			accesskit_node_set_character_positions(
-				ae->node, char_positions.size(), char_positions.ptr());
-			accesskit_node_set_character_widths(ae->node, char_widths.size(), char_widths.ptr());
+				std::get<8>(*ae), char_positions.size(), char_positions.ptr());
+			accesskit_node_set_character_widths(std::get<8>(*ae), char_widths.size(), char_widths.ptr());
 
 			RID font_rid = TS->shaped_get_run_font_rid(p_shaped_text, i);
 			if (font_rid != RID()) {
 				CharString font_name = TS->font_get_name(font_rid).utf8();
 				if (font_name.length() > 0) {
-					accesskit_node_set_font_family(ae->node, font_name.ptr());
+					accesskit_node_set_font_family(std::get<8>(*ae), font_name.ptr());
 				}
 				if ((TS->font_get_style(font_rid) & (TextServer::FONT_ITALIC)) != 0) {
-					accesskit_node_set_italic(ae->node);
+					accesskit_node_set_italic(std::get<8>(*ae));
 				}
-				accesskit_node_set_font_weight(ae->node, TS->font_get_weight(font_rid));
+				accesskit_node_set_font_weight(std::get<8>(*ae), TS->font_get_weight(font_rid));
 			}
-			accesskit_node_set_font_size(ae->node, TS->shaped_get_run_font_size(p_shaped_text, i));
+			accesskit_node_set_font_size(std::get<8>(*ae), TS->shaped_get_run_font_size(p_shaped_text, i));
 			CharString language = TS->shaped_get_run_language(p_shaped_text, i).utf8();
 			if (language.length() > 0) {
-				accesskit_node_set_language(ae->node, language.ptr());
+				accesskit_node_set_language(std::get<8>(*ae), language.ptr());
 			}
-			accesskit_node_set_text_direction(ae->node, ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT);
+			accesskit_node_set_text_direction(std::get<8>(*ae), ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT);
 
 			accesskit_rect rect;
 			rect.x0 = run_off_x;
 			rect.y0 = 0;
 			rect.x1 = run_off_x + size_x;
 			rect.y1 = text_height;
-			accesskit_node_set_bounds(ae->node, rect);
-			accesskit_node_add_action(ae->node, ACCESSKIT_ACTION_SCROLL_INTO_VIEW);
+			accesskit_node_set_bounds(std::get<8>(*ae), rect);
+			accesskit_node_add_action(std::get<8>(*ae), ACCESSKIT_ACTION_SCROLL_INTO_VIEW);
 
 			run_off_x += size_x;
 		}
@@ -703,16 +682,16 @@ RID AccessibilityServerAccessKit::create_sub_text_edit_elements(const RID& p_par
 	if (!p_is_last_line || text_elements.is_empty()) {
 		// Add "\n" at the end.
 		AccessibilityElement* ae = memnew(AccessibilityElement);
-		ae->role = ACCESSKIT_ROLE_TEXT_RUN;
-		ae->window_id = parent_ae->window_id;
-		ae->parent = root_rid;
-		ae->run = Vector3i(full_range.y, full_range.y, run_count);
-		ae->node = accesskit_node_new(ae->role);
+		std::get<7>(*ae) = ACCESSKIT_ROLE_TEXT_RUN;
+		std::get<0>(*ae) = std::get<0>(*parent_ae);
+		std::get<1>(*ae) = root_rid;
+		std::get<3>(*ae) = Vector3i(full_range.y, full_range.y, run_count);
+		std::get<8>(*ae) = accesskit_node_new(std::get<7>(*ae));
 
 		text_elements.push_back(ae);
 
 		if (!p_is_last_line) {
-			accesskit_node_set_value(ae->node, "\n");
+			accesskit_node_set_value(std::get<8>(*ae), "\n");
 
 			Vector<uint8_t> char_lengths;
 			Vector<float> char_positions;
@@ -721,39 +700,39 @@ RID AccessibilityServerAccessKit::create_sub_text_edit_elements(const RID& p_par
 			char_positions.push_back(0.0);
 			char_widths.push_back(1.0);
 
-			accesskit_node_set_character_lengths(ae->node, char_lengths.size(), char_lengths.ptr());
+			accesskit_node_set_character_lengths(std::get<8>(*ae), char_lengths.size(), char_lengths.ptr());
 			accesskit_node_set_character_positions(
-				ae->node, char_positions.size(), char_positions.ptr());
-			accesskit_node_set_character_widths(ae->node, char_widths.size(), char_widths.ptr());
+				std::get<8>(*ae), char_positions.size(), char_positions.ptr());
+			accesskit_node_set_character_widths(std::get<8>(*ae), char_widths.size(), char_widths.ptr());
 		}
 		else {
-			accesskit_node_set_value(ae->node, "");
+			accesskit_node_set_value(std::get<8>(*ae), "");
 		}
-		accesskit_node_set_text_direction(ae->node, ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT);
+		accesskit_node_set_text_direction(std::get<8>(*ae), ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT);
 
 		accesskit_rect rect;
 		rect.x0 = run_off_x;
 		rect.y0 = 0;
 		rect.x1 = run_off_x + 1;
 		rect.y1 = text_height;
-		accesskit_node_set_bounds(ae->node, rect);
+		accesskit_node_set_bounds(std::get<8>(*ae), rect);
 	}
 
 	// Sort runs in logical order.
-	auto run_cmp = [](const AccessibilityElement* l, const AccessibilityElement* r) { return l->run.x < r->run.x; };
+	auto run_cmp = [](const AccessibilityElement* l, const AccessibilityElement* r) { return std::get<3>(*l).x < std::get<3>(*r).x; };
 	text_elements.sort_custom<decltype(run_cmp)>(run_cmp);
 	for (int i = 0; i < text_elements.size(); i++) {
 		RID rid = rid_owner.make_rid(text_elements[i]);
-		root_ae->children.push_back(rid);
-		wd->update.insert(rid);
+		std::get<2>(*root_ae).push_back(rid);
+		std::get<3>(*wd).insert(rid);
 
 		// Link adjacent TextRuns on the same line.
 		if (i > 0) {
-			RID prev_rid = root_ae->children[i - 1];
+			RID prev_rid = std::get<2>(*root_ae)[i - 1];
 			AccessibilityElement* prev_ae = rid_owner.get_or_null(prev_rid);
 			accesskit_node_set_previous_on_line(
-				text_elements[i]->node, (accesskit_node_id)prev_rid.get_id());
-			accesskit_node_set_next_on_line(prev_ae->node, (accesskit_node_id)rid.get_id());
+				std::get<8>(*(text_elements[i])), (accesskit_node_id)prev_rid.get_id());
+			accesskit_node_set_next_on_line(std::get<8>(*prev_ae), (accesskit_node_id)rid.get_id());
 		}
 	}
 
@@ -767,15 +746,15 @@ bool AccessibilityServerAccessKit::has_element(const RID& p_id) const
 
 void AccessibilityServerAccessKit::_free_recursive(WindowData* p_wd, const RID& p_id)
 {
-	if (p_wd && p_wd->update.has(p_id)) {
-		p_wd->update.erase(p_id);
+	if (p_wd && std::get<3>(*p_wd).has(p_id)) {
+		std::get<3>(*p_wd).erase(p_id);
 	}
 	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
-	for (const RID& rid : ae->children) {
+	for (const RID& rid : std::get<2>(*ae)) {
 		_free_recursive(p_wd, rid);
 	}
-	if (ae->node) {
-		accesskit_node_free(ae->node);
+	if (std::get<8>(*ae)) {
+		accesskit_node_free(std::get<8>(*ae));
 	}
 	memdelete(ae);
 	rid_owner.free(p_id);
@@ -788,10 +767,10 @@ void AccessibilityServerAccessKit::free_element(const RID& p_id)
 
 	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
 	if (ae) {
-		WindowData* wd = windows.getptr(ae->window_id);
-		AccessibilityElement* parent_ae = rid_owner.get_or_null(ae->parent);
+		WindowData* wd = windows.getptr(std::get<0>(*ae));
+		AccessibilityElement* parent_ae = rid_owner.get_or_null(std::get<1>(*ae));
 		if (parent_ae) {
-			parent_ae->children.erase(p_id);
+			std::get<2>(*parent_ae).erase(p_id);
 		}
 		_free_recursive(wd, p_id);
 	}
@@ -815,7 +794,7 @@ RID AccessibilityServerAccessKit::get_window_root(DisplayServerEnums::WindowID p
 	const WindowData* wd = windows.getptr(p_window_id);
 	ERR_FAIL_NULL_V(wd, RID());
 
-	return wd->root_id;
+	return std::get<1>(*wd);
 }
 
 accesskit_tree_update* AccessibilityServerAccessKit::_accessibility_build_tree_update(
@@ -833,26 +812,26 @@ accesskit_tree_update* AccessibilityServerAccessKit::_accessibility_build_tree_u
 	self->in_accessibility_update = false;
 
 	AccessibilityElement* focus_ae = self->rid_owner.get_or_null(self->focus);
-	uint32_t update_size = wd.update.size();
+	uint32_t update_size = std::get<3>(wd).size();
 
-	accesskit_node_id ac_focus = (accesskit_node_id)wd.root_id.get_id();
-	if (focus_ae && focus_ae->window_id == window_id) {
+	accesskit_node_id ac_focus = (accesskit_node_id)std::get<1>(wd).get_id();
+	if (focus_ae && std::get<0>(*focus_ae) == window_id) {
 		ac_focus = (accesskit_node_id)self->focus.get_id();
 	}
 	accesskit_tree_update* tree_update =
 		(update_size > 0) ? accesskit_tree_update_with_capacity_and_focus(update_size, ac_focus)
 						  : accesskit_tree_update_with_focus(ac_focus);
-	for (const RID& rid : wd.update) {
+	for (const RID& rid : std::get<3>(wd)) {
 		AccessibilityElement* ae = self->rid_owner.get_or_null(rid);
-		if (ae && ae->node) {
-			for (const RID& child_rid : ae->children) {
-				accesskit_node_push_child(ae->node, (accesskit_node_id)child_rid.get_id());
+		if (ae && std::get<8>(*ae)) {
+			for (const RID& child_rid : std::get<2>(*ae)) {
+				accesskit_node_push_child(std::get<8>(*ae), (accesskit_node_id)child_rid.get_id());
 			}
-			accesskit_tree_update_push_node(tree_update, (accesskit_node_id)rid.get_id(), ae->node);
-			ae->node = nullptr;
+			accesskit_tree_update_push_node(tree_update, (accesskit_node_id)rid.get_id(), std::get<8>(*ae));
+			std::get<8>(*ae) = nullptr;
 		}
 	}
-	wd.update.clear();
+	std::get<3>(wd).clear();
 
 	return tree_update;
 }
@@ -860,18 +839,18 @@ accesskit_tree_update* AccessibilityServerAccessKit::_accessibility_build_tree_u
 _FORCE_INLINE_ void AccessibilityServerAccessKit::_ensure_node(
 	const RID& p_id, AccessibilityElement* p_ae)
 {
-	if (unlikely(!p_ae->node)) {
-		WindowData* wd = windows.getptr(p_ae->window_id);
+	if (unlikely(!std::get<8>(*p_ae))) {
+		WindowData* wd = windows.getptr(std::get<0>(*p_ae));
 		ERR_FAIL_NULL(wd);
 
-		wd->update.insert(p_id);
-		p_ae->node = accesskit_node_new(p_ae->role);
+		std::get<3>(*wd).insert(p_id);
+		std::get<8>(*p_ae) = accesskit_node_new(std::get<7>(*p_ae));
 
 		// Re-apply stored name if any, so nodes recreated by _ensure_node
 		// retain their label even if the caller doesn't re-set all properties.
-		String full_name = (p_ae->name + " " + p_ae->name_extra_info).strip_edges();
+		String full_name = (std::get<4>(*p_ae) + " " + std::get<5>(*p_ae)).strip_edges();
 		if (!full_name.is_empty()) {
-			accesskit_node_set_label(p_ae->node, full_name.utf8().ptr());
+			accesskit_node_set_label(std::get<8>(*p_ae), full_name.utf8().ptr());
 		}
 	}
 }
@@ -888,7 +867,7 @@ void AccessibilityServerAccessKit::set_window_rect(
 		p_rect_out.position.y + p_rect_out.size.height};
 	accesskit_rect inner_bounds = {p_rect_in.position.x, p_rect_in.position.y,
 		p_rect_in.position.x + p_rect_in.size.width, p_rect_in.position.y + p_rect_in.size.height};
-	accesskit_unix_adapter_set_root_window_bounds(wd->adapter, outer_bounds, inner_bounds);
+	accesskit_unix_adapter_set_root_window_bounds(std::get<0>(*wd), outer_bounds, inner_bounds);
 #endif
 }
 
@@ -899,11 +878,11 @@ void AccessibilityServerAccessKit::set_window_focused(
 	ERR_FAIL_NULL(wd);
 
 #ifdef LINUXBSD_ENABLED
-	accesskit_unix_adapter_update_window_focus_state(wd->adapter, p_focused);
+	accesskit_unix_adapter_update_window_focus_state(std::get<0>(*wd), p_focused);
 #endif
 #ifdef MACOS_ENABLED
 	accesskit_macos_queued_events* events =
-		accesskit_macos_subclassing_adapter_update_view_focus_state(wd->adapter, p_focused);
+		accesskit_macos_subclassing_adapter_update_view_focus_state(std::get<0>(*wd), p_focused);
 	if (events != nullptr) {
 		accesskit_macos_queued_events_raise(events);
 	}
@@ -919,13 +898,13 @@ void AccessibilityServerAccessKit::update_set_role(
 
 	AccessibilityElement* ae = rid_owner.get_or_null(p_id);
 	ERR_FAIL_NULL(ae);
-	if (ae->role == _accessibility_role(p_role)) {
+	if (std::get<7>(*ae) == _accessibility_role(p_role)) {
 		return;
 	}
-	ae->role = _accessibility_role(p_role);
+	std::get<7>(*ae) = _accessibility_role(p_role);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_role(ae->node, ae->role);
+	accesskit_node_set_role(std::get<8>(*ae), std::get<7>(*ae));
 }
 
 void AccessibilityServerAccessKit::update_set_name(const RID& p_id, const String& p_name)
@@ -937,13 +916,13 @@ void AccessibilityServerAccessKit::update_set_name(const RID& p_id, const String
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	ae->name = p_name;
-	String full_name = (ae->name + " " + ae->name_extra_info).strip_edges();
+	std::get<4>(*ae) = p_name;
+	String full_name = (std::get<4>(*ae) + " " + std::get<5>(*ae)).strip_edges();
 	if (!full_name.is_empty()) {
-		accesskit_node_set_label(ae->node, full_name.utf8().ptr());
+		accesskit_node_set_label(std::get<8>(*ae), full_name.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_label(ae->node);
+		accesskit_node_clear_label(std::get<8>(*ae));
 	}
 }
 
@@ -957,10 +936,10 @@ void AccessibilityServerAccessKit::update_set_braille_label(const RID& p_id, con
 	_ensure_node(p_id, ae);
 
 	if (!p_name.is_empty()) {
-		accesskit_node_set_braille_label(ae->node, p_name.utf8().ptr());
+		accesskit_node_set_braille_label(std::get<8>(*ae), p_name.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_braille_label(ae->node);
+		accesskit_node_clear_braille_label(std::get<8>(*ae));
 	}
 }
 
@@ -975,10 +954,10 @@ void AccessibilityServerAccessKit::update_set_braille_role_description(
 	_ensure_node(p_id, ae);
 
 	if (!p_description.is_empty()) {
-		accesskit_node_set_braille_role_description(ae->node, p_description.utf8().ptr());
+		accesskit_node_set_braille_role_description(std::get<8>(*ae), p_description.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_braille_role_description(ae->node);
+		accesskit_node_clear_braille_role_description(std::get<8>(*ae));
 	}
 }
 
@@ -992,13 +971,13 @@ void AccessibilityServerAccessKit::update_set_extra_info(
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	ae->name_extra_info = p_name_extra_info;
-	String full_name = (ae->name + " " + ae->name_extra_info).strip_edges();
+	std::get<5>(*ae) = p_name_extra_info;
+	String full_name = (std::get<4>(*ae) + " " + std::get<5>(*ae)).strip_edges();
 	if (!full_name.is_empty()) {
-		accesskit_node_set_label(ae->node, full_name.utf8().ptr());
+		accesskit_node_set_label(std::get<8>(*ae), full_name.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_label(ae->node);
+		accesskit_node_clear_label(std::get<8>(*ae));
 	}
 }
 
@@ -1013,10 +992,10 @@ void AccessibilityServerAccessKit::update_set_description(
 	_ensure_node(p_id, ae);
 
 	if (!p_description.is_empty()) {
-		accesskit_node_set_description(ae->node, p_description.utf8().ptr());
+		accesskit_node_set_description(std::get<8>(*ae), p_description.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_description(ae->node);
+		accesskit_node_clear_description(std::get<8>(*ae));
 	}
 }
 
@@ -1031,12 +1010,12 @@ void AccessibilityServerAccessKit::update_set_value(const RID& p_id, const Strin
 
 	if (!p_value.is_empty()) {
 		Vector<uint8_t> ch_length;
-		accesskit_node_set_value(ae->node, p_value.utf8(&ch_length).ptr());
-		accesskit_node_set_character_lengths(ae->node, ch_length.size(), ch_length.ptr());
+		accesskit_node_set_value(std::get<8>(*ae), p_value.utf8(&ch_length).ptr());
+		accesskit_node_set_character_lengths(std::get<8>(*ae), ch_length.size(), ch_length.ptr());
 	}
 	else {
-		accesskit_node_clear_value(ae->node);
-		accesskit_node_clear_character_lengths(ae->node);
+		accesskit_node_clear_value(std::get<8>(*ae));
+		accesskit_node_clear_character_lengths(std::get<8>(*ae));
 	}
 }
 
@@ -1050,10 +1029,10 @@ void AccessibilityServerAccessKit::update_set_tooltip(const RID& p_id, const Str
 	_ensure_node(p_id, ae);
 
 	if (!p_tooltip.is_empty()) {
-		accesskit_node_set_tooltip(ae->node, p_tooltip.utf8().ptr());
+		accesskit_node_set_tooltip(std::get<8>(*ae), p_tooltip.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_tooltip(ae->node);
+		accesskit_node_clear_tooltip(std::get<8>(*ae));
 	}
 }
 
@@ -1071,7 +1050,7 @@ void AccessibilityServerAccessKit::update_set_bounds(const RID& p_id, const Rect
 	rect.y0 = p_rect.position.y;
 	rect.x1 = p_rect.position.x + p_rect.size.x;
 	rect.y1 = p_rect.position.y + p_rect.size.y;
-	accesskit_node_set_bounds(ae->node, rect);
+	accesskit_node_set_bounds(std::get<8>(*ae), rect);
 }
 
 void AccessibilityServerAccessKit::update_set_transform(
@@ -1087,7 +1066,7 @@ void AccessibilityServerAccessKit::update_set_transform(
 	accesskit_affine transform = {p_transform.columns[0][0], p_transform.columns[0][1],
 		p_transform.columns[1][0], p_transform.columns[1][1], p_transform.columns[2][0],
 		p_transform.columns[2][1]};
-	accesskit_node_set_transform(ae->node, transform);
+	accesskit_node_set_transform(std::get<8>(*ae), transform);
 }
 
 void AccessibilityServerAccessKit::update_add_child(const RID& p_id, const RID& p_child_id)
@@ -1099,10 +1078,10 @@ void AccessibilityServerAccessKit::update_add_child(const RID& p_id, const RID& 
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_child_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_push_child(ae->node, (accesskit_node_id)p_child_id.get_id());
+	accesskit_node_push_child(std::get<8>(*ae), (accesskit_node_id)p_child_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_add_related_controls(
@@ -1115,10 +1094,10 @@ void AccessibilityServerAccessKit::update_add_related_controls(
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_push_controlled(ae->node, (accesskit_node_id)p_related_id.get_id());
+	accesskit_node_push_controlled(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_add_related_details(
@@ -1131,10 +1110,10 @@ void AccessibilityServerAccessKit::update_add_related_details(
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_push_detail(ae->node, (accesskit_node_id)p_related_id.get_id());
+	accesskit_node_push_detail(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_add_related_described_by(
@@ -1147,10 +1126,10 @@ void AccessibilityServerAccessKit::update_add_related_described_by(
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_push_described_by(ae->node, (accesskit_node_id)p_related_id.get_id());
+	accesskit_node_push_described_by(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_add_related_flow_to(
@@ -1163,10 +1142,10 @@ void AccessibilityServerAccessKit::update_add_related_flow_to(
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_push_flow_to(ae->node, (accesskit_node_id)p_related_id.get_id());
+	accesskit_node_push_flow_to(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_add_related_labeled_by(
@@ -1179,10 +1158,10 @@ void AccessibilityServerAccessKit::update_add_related_labeled_by(
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_push_labelled_by(ae->node, (accesskit_node_id)p_related_id.get_id());
+	accesskit_node_push_labelled_by(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_add_related_radio_group(
@@ -1195,10 +1174,10 @@ void AccessibilityServerAccessKit::update_add_related_radio_group(
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_related_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_push_to_radio_group(ae->node, (accesskit_node_id)p_related_id.get_id());
+	accesskit_node_push_to_radio_group(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_set_active_descendant(
@@ -1211,10 +1190,10 @@ void AccessibilityServerAccessKit::update_set_active_descendant(
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_other_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_active_descendant(ae->node, (accesskit_node_id)p_other_id.get_id());
+	accesskit_node_set_active_descendant(std::get<8>(*ae), (accesskit_node_id)p_other_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_set_next_on_line(const RID& p_id, const RID& p_other_id)
@@ -1226,10 +1205,10 @@ void AccessibilityServerAccessKit::update_set_next_on_line(const RID& p_id, cons
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_other_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_next_on_line(ae->node, (accesskit_node_id)p_other_id.get_id());
+	accesskit_node_set_next_on_line(std::get<8>(*ae), (accesskit_node_id)p_other_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_set_previous_on_line(
@@ -1242,10 +1221,10 @@ void AccessibilityServerAccessKit::update_set_previous_on_line(
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_other_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_previous_on_line(ae->node, (accesskit_node_id)p_other_id.get_id());
+	accesskit_node_set_previous_on_line(std::get<8>(*ae), (accesskit_node_id)p_other_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_set_member_of(const RID& p_id, const RID& p_group_id)
@@ -1257,10 +1236,10 @@ void AccessibilityServerAccessKit::update_set_member_of(const RID& p_id, const R
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_group_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_member_of(ae->node, (accesskit_node_id)p_group_id.get_id());
+	accesskit_node_set_member_of(std::get<8>(*ae), (accesskit_node_id)p_group_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_set_in_page_link_target(
@@ -1273,10 +1252,10 @@ void AccessibilityServerAccessKit::update_set_in_page_link_target(
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_other_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_in_page_link_target(ae->node, (accesskit_node_id)p_other_id.get_id());
+	accesskit_node_set_in_page_link_target(std::get<8>(*ae), (accesskit_node_id)p_other_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_set_error_message(const RID& p_id, const RID& p_other_id)
@@ -1288,10 +1267,10 @@ void AccessibilityServerAccessKit::update_set_error_message(const RID& p_id, con
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* other_ae = rid_owner.get_or_null(p_other_id);
 	ERR_FAIL_NULL(other_ae);
-	ERR_FAIL_COND(other_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*other_ae) != std::get<0>(*ae));
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_error_message(ae->node, (accesskit_node_id)p_other_id.get_id());
+	accesskit_node_set_error_message(std::get<8>(*ae), (accesskit_node_id)p_other_id.get_id());
 }
 
 void AccessibilityServerAccessKit::update_set_live(
@@ -1306,13 +1285,13 @@ void AccessibilityServerAccessKit::update_set_live(
 
 	switch (p_live) {
 	case AccessibilityServerEnums::AccessibilityLiveMode::LIVE_OFF: {
-		accesskit_node_set_live(ae->node, ACCESSKIT_LIVE_OFF);
+		accesskit_node_set_live(std::get<8>(*ae), ACCESSKIT_LIVE_OFF);
 	} break;
 	case AccessibilityServerEnums::AccessibilityLiveMode::LIVE_POLITE: {
-		accesskit_node_set_live(ae->node, ACCESSKIT_LIVE_POLITE);
+		accesskit_node_set_live(std::get<8>(*ae), ACCESSKIT_LIVE_POLITE);
 	} break;
 	case AccessibilityServerEnums::AccessibilityLiveMode::LIVE_ASSERTIVE: {
-		accesskit_node_set_live(ae->node, ACCESSKIT_LIVE_ASSERTIVE);
+		accesskit_node_set_live(std::get<8>(*ae), ACCESSKIT_LIVE_ASSERTIVE);
 	} break;
 	}
 }
@@ -1330,13 +1309,13 @@ void AccessibilityServerAccessKit::update_add_custom_action(
 	if (!p_action_description.is_empty()) {
 		accesskit_custom_action* ca = accesskit_custom_action_new(p_action_id);
 		accesskit_custom_action_set_description(ca, p_action_description.utf8().ptr());
-		accesskit_node_push_custom_action(ae->node, ca);
+		accesskit_node_push_custom_action(std::get<8>(*ae), ca);
 	}
 	else {
 		String cs_name = vformat("Custom Action %d", p_action_id);
 		accesskit_custom_action* ca = accesskit_custom_action_new(p_action_id);
 		accesskit_custom_action_set_description(ca, cs_name.utf8().ptr());
-		accesskit_node_push_custom_action(ae->node, ca);
+		accesskit_node_push_custom_action(std::get<8>(*ae), ca);
 	}
 }
 
@@ -1349,7 +1328,7 @@ void AccessibilityServerAccessKit::update_set_table_row_count(const RID& p_id, i
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_row_count(ae->node, p_count);
+	accesskit_node_set_row_count(std::get<8>(*ae), p_count);
 }
 
 void AccessibilityServerAccessKit::update_set_table_column_count(const RID& p_id, int p_count)
@@ -1361,7 +1340,7 @@ void AccessibilityServerAccessKit::update_set_table_column_count(const RID& p_id
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_column_count(ae->node, p_count);
+	accesskit_node_set_column_count(std::get<8>(*ae), p_count);
 }
 
 void AccessibilityServerAccessKit::update_set_table_row_index(const RID& p_id, int p_index)
@@ -1373,7 +1352,7 @@ void AccessibilityServerAccessKit::update_set_table_row_index(const RID& p_id, i
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_row_index(ae->node, p_index);
+	accesskit_node_set_row_index(std::get<8>(*ae), p_index);
 }
 
 void AccessibilityServerAccessKit::update_set_table_column_index(const RID& p_id, int p_index)
@@ -1385,7 +1364,7 @@ void AccessibilityServerAccessKit::update_set_table_column_index(const RID& p_id
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_column_index(ae->node, p_index);
+	accesskit_node_set_column_index(std::get<8>(*ae), p_index);
 }
 
 void AccessibilityServerAccessKit::update_set_table_cell_position(
@@ -1398,8 +1377,8 @@ void AccessibilityServerAccessKit::update_set_table_cell_position(
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_row_index(ae->node, p_row_index);
-	accesskit_node_set_column_index(ae->node, p_column_index);
+	accesskit_node_set_row_index(std::get<8>(*ae), p_row_index);
+	accesskit_node_set_column_index(std::get<8>(*ae), p_column_index);
 }
 
 void AccessibilityServerAccessKit::update_set_table_cell_span(
@@ -1412,8 +1391,8 @@ void AccessibilityServerAccessKit::update_set_table_cell_span(
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_row_span(ae->node, p_row_span);
-	accesskit_node_set_column_span(ae->node, p_column_span);
+	accesskit_node_set_row_span(std::get<8>(*ae), p_row_span);
+	accesskit_node_set_column_span(std::get<8>(*ae), p_column_span);
 }
 
 void AccessibilityServerAccessKit::update_set_list_item_count(const RID& p_id, int p_size)
@@ -1425,7 +1404,7 @@ void AccessibilityServerAccessKit::update_set_list_item_count(const RID& p_id, i
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_size_of_set(ae->node, p_size);
+	accesskit_node_set_size_of_set(std::get<8>(*ae), p_size);
 }
 
 void AccessibilityServerAccessKit::update_set_list_item_index(const RID& p_id, int p_index)
@@ -1437,7 +1416,7 @@ void AccessibilityServerAccessKit::update_set_list_item_index(const RID& p_id, i
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_position_in_set(ae->node, p_index);
+	accesskit_node_set_position_in_set(std::get<8>(*ae), p_index);
 }
 
 void AccessibilityServerAccessKit::update_set_list_item_level(const RID& p_id, int p_level)
@@ -1449,7 +1428,7 @@ void AccessibilityServerAccessKit::update_set_list_item_level(const RID& p_id, i
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_level(ae->node, p_level);
+	accesskit_node_set_level(std::get<8>(*ae), p_level);
 }
 
 void AccessibilityServerAccessKit::update_set_list_item_selected(const RID& p_id, bool p_selected)
@@ -1461,7 +1440,7 @@ void AccessibilityServerAccessKit::update_set_list_item_selected(const RID& p_id
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_selected(ae->node, p_selected);
+	accesskit_node_set_selected(std::get<8>(*ae), p_selected);
 }
 
 void AccessibilityServerAccessKit::update_set_list_item_expanded(const RID& p_id, bool p_expanded)
@@ -1473,7 +1452,7 @@ void AccessibilityServerAccessKit::update_set_list_item_expanded(const RID& p_id
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_expanded(ae->node, p_expanded);
+	accesskit_node_set_expanded(std::get<8>(*ae), p_expanded);
 }
 
 void AccessibilityServerAccessKit::update_set_popup_type(
@@ -1488,16 +1467,16 @@ void AccessibilityServerAccessKit::update_set_popup_type(
 
 	switch (p_popup) {
 	case AccessibilityServerEnums::AccessibilityPopupType::POPUP_MENU: {
-		accesskit_node_set_has_popup(ae->node, ACCESSKIT_HAS_POPUP_MENU);
+		accesskit_node_set_has_popup(std::get<8>(*ae), ACCESSKIT_HAS_POPUP_MENU);
 	} break;
 	case AccessibilityServerEnums::AccessibilityPopupType::POPUP_LIST: {
-		accesskit_node_set_has_popup(ae->node, ACCESSKIT_HAS_POPUP_LISTBOX);
+		accesskit_node_set_has_popup(std::get<8>(*ae), ACCESSKIT_HAS_POPUP_LISTBOX);
 	} break;
 	case AccessibilityServerEnums::AccessibilityPopupType::POPUP_TREE: {
-		accesskit_node_set_has_popup(ae->node, ACCESSKIT_HAS_POPUP_TREE);
+		accesskit_node_set_has_popup(std::get<8>(*ae), ACCESSKIT_HAS_POPUP_TREE);
 	} break;
 	case AccessibilityServerEnums::AccessibilityPopupType::POPUP_DIALOG: {
-		accesskit_node_set_has_popup(ae->node, ACCESSKIT_HAS_POPUP_DIALOG);
+		accesskit_node_set_has_popup(std::get<8>(*ae), ACCESSKIT_HAS_POPUP_DIALOG);
 	} break;
 	}
 }
@@ -1512,10 +1491,10 @@ void AccessibilityServerAccessKit::update_set_checked(const RID& p_id, bool p_ch
 	_ensure_node(p_id, ae);
 
 	if (p_checekd) {
-		accesskit_node_set_toggled(ae->node, ACCESSKIT_TOGGLED_TRUE);
+		accesskit_node_set_toggled(std::get<8>(*ae), ACCESSKIT_TOGGLED_TRUE);
 	}
 	else {
-		accesskit_node_set_toggled(ae->node, ACCESSKIT_TOGGLED_FALSE);
+		accesskit_node_set_toggled(std::get<8>(*ae), ACCESSKIT_TOGGLED_FALSE);
 	}
 }
 
@@ -1528,7 +1507,7 @@ void AccessibilityServerAccessKit::update_set_num_value(const RID& p_id, double 
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_numeric_value(ae->node, p_position);
+	accesskit_node_set_numeric_value(std::get<8>(*ae), p_position);
 }
 
 void AccessibilityServerAccessKit::update_set_num_range(const RID& p_id, double p_min, double p_max)
@@ -1540,8 +1519,8 @@ void AccessibilityServerAccessKit::update_set_num_range(const RID& p_id, double 
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_min_numeric_value(ae->node, p_min);
-	accesskit_node_set_max_numeric_value(ae->node, p_max);
+	accesskit_node_set_min_numeric_value(std::get<8>(*ae), p_min);
+	accesskit_node_set_max_numeric_value(std::get<8>(*ae), p_max);
 }
 
 void AccessibilityServerAccessKit::update_set_num_step(const RID& p_id, double p_step)
@@ -1553,7 +1532,7 @@ void AccessibilityServerAccessKit::update_set_num_step(const RID& p_id, double p
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_numeric_value_step(ae->node, p_step);
+	accesskit_node_set_numeric_value_step(std::get<8>(*ae), p_step);
 }
 
 void AccessibilityServerAccessKit::update_set_num_jump(const RID& p_id, double p_jump)
@@ -1565,7 +1544,7 @@ void AccessibilityServerAccessKit::update_set_num_jump(const RID& p_id, double p
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_numeric_value_jump(ae->node, p_jump);
+	accesskit_node_set_numeric_value_jump(std::get<8>(*ae), p_jump);
 }
 
 void AccessibilityServerAccessKit::update_set_scroll_x(const RID& p_id, double p_position)
@@ -1577,7 +1556,7 @@ void AccessibilityServerAccessKit::update_set_scroll_x(const RID& p_id, double p
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_scroll_x(ae->node, p_position);
+	accesskit_node_set_scroll_x(std::get<8>(*ae), p_position);
 }
 
 void AccessibilityServerAccessKit::update_set_scroll_x_range(
@@ -1590,8 +1569,8 @@ void AccessibilityServerAccessKit::update_set_scroll_x_range(
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_scroll_x_min(ae->node, p_min);
-	accesskit_node_set_scroll_x_max(ae->node, p_max);
+	accesskit_node_set_scroll_x_min(std::get<8>(*ae), p_min);
+	accesskit_node_set_scroll_x_max(std::get<8>(*ae), p_max);
 }
 
 void AccessibilityServerAccessKit::update_set_scroll_y(const RID& p_id, double p_position)
@@ -1603,7 +1582,7 @@ void AccessibilityServerAccessKit::update_set_scroll_y(const RID& p_id, double p
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_scroll_y(ae->node, p_position);
+	accesskit_node_set_scroll_y(std::get<8>(*ae), p_position);
 }
 
 void AccessibilityServerAccessKit::update_set_scroll_y_range(
@@ -1616,8 +1595,8 @@ void AccessibilityServerAccessKit::update_set_scroll_y_range(
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_scroll_y_min(ae->node, p_min);
-	accesskit_node_set_scroll_y_max(ae->node, p_max);
+	accesskit_node_set_scroll_y_min(std::get<8>(*ae), p_min);
+	accesskit_node_set_scroll_y_max(std::get<8>(*ae), p_max);
 }
 
 void AccessibilityServerAccessKit::update_set_text_decorations(
@@ -1637,22 +1616,22 @@ void AccessibilityServerAccessKit::update_set_text_decorations(
 	color.alpha = p_color.get_a8();
 
 	if (p_underline) {
-		accesskit_node_set_underline(ae->node, {ACCESSKIT_TEXT_DECORATION_STYLE_SOLID, color});
+		accesskit_node_set_underline(std::get<8>(*ae), {ACCESSKIT_TEXT_DECORATION_STYLE_SOLID, color});
 	}
 	else {
-		accesskit_node_clear_underline(ae->node);
+		accesskit_node_clear_underline(std::get<8>(*ae));
 	}
 	if (p_overline) {
-		accesskit_node_set_overline(ae->node, {ACCESSKIT_TEXT_DECORATION_STYLE_SOLID, color});
+		accesskit_node_set_overline(std::get<8>(*ae), {ACCESSKIT_TEXT_DECORATION_STYLE_SOLID, color});
 	}
 	else {
-		accesskit_node_clear_overline(ae->node);
+		accesskit_node_clear_overline(std::get<8>(*ae));
 	}
 	if (p_strikethrough) {
-		accesskit_node_set_strikethrough(ae->node, {ACCESSKIT_TEXT_DECORATION_STYLE_SOLID, color});
+		accesskit_node_set_strikethrough(std::get<8>(*ae), {ACCESSKIT_TEXT_DECORATION_STYLE_SOLID, color});
 	}
 	else {
-		accesskit_node_clear_strikethrough(ae->node);
+		accesskit_node_clear_strikethrough(std::get<8>(*ae));
 	}
 }
 
@@ -1668,16 +1647,16 @@ void AccessibilityServerAccessKit::update_set_text_align(
 
 	switch (p_align) {
 	case HORIZONTAL_ALIGNMENT_LEFT: {
-		accesskit_node_set_text_align(ae->node, ACCESSKIT_TEXT_ALIGN_LEFT);
+		accesskit_node_set_text_align(std::get<8>(*ae), ACCESSKIT_TEXT_ALIGN_LEFT);
 	} break;
 	case HORIZONTAL_ALIGNMENT_CENTER: {
-		accesskit_node_set_text_align(ae->node, ACCESSKIT_TEXT_ALIGN_RIGHT);
+		accesskit_node_set_text_align(std::get<8>(*ae), ACCESSKIT_TEXT_ALIGN_RIGHT);
 	} break;
 	case HORIZONTAL_ALIGNMENT_RIGHT: {
-		accesskit_node_set_text_align(ae->node, ACCESSKIT_TEXT_ALIGN_CENTER);
+		accesskit_node_set_text_align(std::get<8>(*ae), ACCESSKIT_TEXT_ALIGN_CENTER);
 	} break;
 	case HORIZONTAL_ALIGNMENT_FILL: {
-		accesskit_node_set_text_align(ae->node, ACCESSKIT_TEXT_ALIGN_JUSTIFY);
+		accesskit_node_set_text_align(std::get<8>(*ae), ACCESSKIT_TEXT_ALIGN_JUSTIFY);
 	} break;
 	}
 }
@@ -1692,31 +1671,31 @@ void AccessibilityServerAccessKit::update_set_text_selection(const RID& p_id,
 	ERR_FAIL_NULL(ae);
 	AccessibilityElement* start_ae = rid_owner.get_or_null(p_text_start_id);
 	ERR_FAIL_NULL(start_ae);
-	ERR_FAIL_COND(start_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*start_ae) != std::get<0>(*ae));
 	AccessibilityElement* end_ae = rid_owner.get_or_null(p_text_end_id);
 	ERR_FAIL_NULL(end_ae);
-	ERR_FAIL_COND(end_ae->window_id != ae->window_id);
+	ERR_FAIL_COND(std::get<0>(*end_ae) != std::get<0>(*ae));
 
 	int start_pos = p_start_char;
 	int end_pos = p_end_char;
 	RID start_rid;
 	RID end_rid;
-	for (const RID& rid : start_ae->children) {
+	for (const RID& rid : std::get<2>(*start_ae)) {
 		const AccessibilityElement* child_ae = rid_owner.get_or_null(rid);
-		if (child_ae && child_ae->role == ACCESSKIT_ROLE_TEXT_RUN) {
-			if (p_start_char >= child_ae->run.x && p_start_char <= child_ae->run.y) {
+		if (child_ae && std::get<7>(*child_ae) == ACCESSKIT_ROLE_TEXT_RUN) {
+			if (p_start_char >= std::get<3>(*child_ae).x && p_start_char <= std::get<3>(*child_ae).y) {
 				start_rid = rid;
-				start_pos = p_start_char - child_ae->run.x;
+				start_pos = p_start_char - std::get<3>(*child_ae).x;
 				break;
 			}
 		}
 	}
-	for (const RID& rid : end_ae->children) {
+	for (const RID& rid : std::get<2>(*end_ae)) {
 		const AccessibilityElement* child_ae = rid_owner.get_or_null(rid);
-		if (child_ae && child_ae->role == ACCESSKIT_ROLE_TEXT_RUN) {
-			if (p_end_char >= child_ae->run.x && p_end_char <= child_ae->run.y) {
+		if (child_ae && std::get<7>(*child_ae) == ACCESSKIT_ROLE_TEXT_RUN) {
+			if (p_end_char >= std::get<3>(*child_ae).x && p_end_char <= std::get<3>(*child_ae).y) {
 				end_rid = rid;
-				end_pos = p_end_char - child_ae->run.x;
+				end_pos = p_end_char - std::get<3>(*child_ae).x;
 				break;
 			}
 		}
@@ -1729,7 +1708,7 @@ void AccessibilityServerAccessKit::update_set_text_selection(const RID& p_id,
 	sel.anchor.character_index = start_pos;
 	sel.focus.node = (accesskit_node_id)end_rid.get_id();
 	sel.focus.character_index = end_pos;
-	accesskit_node_set_text_selection(ae->node, sel);
+	accesskit_node_set_text_selection(std::get<8>(*ae), sel);
 }
 
 void AccessibilityServerAccessKit::update_set_flag(
@@ -1743,90 +1722,90 @@ void AccessibilityServerAccessKit::update_set_flag(
 	_ensure_node(p_id, ae);
 
 	if (p_value) {
-		ae->flags |= (1ULL << (uint64_t)p_flag);
+		std::get<6>(*ae) |= (1ULL << (uint64_t)p_flag);
 	}
 	else {
-		ae->flags &= ~(1ULL << (uint64_t)p_flag);
+		std::get<6>(*ae) &= ~(1ULL << (uint64_t)p_flag);
 	}
 	switch (p_flag) {
 	case AccessibilityServerEnums::AccessibilityFlags::FLAG_HIDDEN: {
 		if (p_value) {
-			accesskit_node_set_hidden(ae->node);
+			accesskit_node_set_hidden(std::get<8>(*ae));
 		}
 		else {
-			accesskit_node_clear_hidden(ae->node);
+			accesskit_node_clear_hidden(std::get<8>(*ae));
 		}
 	} break;
 	case AccessibilityServerEnums::AccessibilityFlags::FLAG_MULTISELECTABLE: {
 		if (p_value) {
-			accesskit_node_set_multiselectable(ae->node);
+			accesskit_node_set_multiselectable(std::get<8>(*ae));
 		}
 		else {
-			accesskit_node_clear_multiselectable(ae->node);
+			accesskit_node_clear_multiselectable(std::get<8>(*ae));
 		}
 	} break;
 	case AccessibilityServerEnums::AccessibilityFlags::FLAG_REQUIRED: {
 		if (p_value) {
-			accesskit_node_set_required(ae->node);
+			accesskit_node_set_required(std::get<8>(*ae));
 		}
 		else {
-			accesskit_node_clear_required(ae->node);
+			accesskit_node_clear_required(std::get<8>(*ae));
 		}
 	} break;
 	case AccessibilityServerEnums::AccessibilityFlags::FLAG_VISITED: {
 		if (p_value) {
-			accesskit_node_set_visited(ae->node);
+			accesskit_node_set_visited(std::get<8>(*ae));
 		}
 		else {
-			accesskit_node_clear_visited(ae->node);
+			accesskit_node_clear_visited(std::get<8>(*ae));
 		}
 	} break;
 	case AccessibilityServerEnums::AccessibilityFlags::FLAG_BUSY: {
 		if (p_value) {
-			accesskit_node_set_busy(ae->node);
+			accesskit_node_set_busy(std::get<8>(*ae));
 		}
 		else {
-			accesskit_node_clear_busy(ae->node);
+			accesskit_node_clear_busy(std::get<8>(*ae));
 		}
 	} break;
 	case AccessibilityServerEnums::AccessibilityFlags::FLAG_MODAL: {
 		if (p_value) {
-			accesskit_node_set_modal(ae->node);
+			accesskit_node_set_modal(std::get<8>(*ae));
 		}
 		else {
-			accesskit_node_clear_modal(ae->node);
+			accesskit_node_clear_modal(std::get<8>(*ae));
 		}
 	} break;
 	case AccessibilityServerEnums::AccessibilityFlags::FLAG_TOUCH_PASSTHROUGH: {
 		if (p_value) {
-			accesskit_node_set_touch_transparent(ae->node);
+			accesskit_node_set_touch_transparent(std::get<8>(*ae));
 		}
 		else {
-			accesskit_node_clear_touch_transparent(ae->node);
+			accesskit_node_clear_touch_transparent(std::get<8>(*ae));
 		}
 	} break;
 	case AccessibilityServerEnums::AccessibilityFlags::FLAG_READONLY: {
 		if (p_value) {
-			accesskit_node_set_read_only(ae->node);
+			accesskit_node_set_read_only(std::get<8>(*ae));
 		}
 		else {
-			accesskit_node_clear_read_only(ae->node);
+			accesskit_node_clear_read_only(std::get<8>(*ae));
 		}
 	} break;
 	case AccessibilityServerEnums::AccessibilityFlags::FLAG_DISABLED: {
 		if (p_value) {
-			accesskit_node_set_disabled(ae->node);
+			accesskit_node_set_disabled(std::get<8>(*ae));
 		}
 		else {
-			accesskit_node_clear_disabled(ae->node);
+			accesskit_node_clear_disabled(std::get<8>(*ae));
 		}
 	} break;
 	case AccessibilityServerEnums::AccessibilityFlags::FLAG_CLIPS_CHILDREN: {
 		if (p_value) {
-			accesskit_node_set_clips_children(ae->node);
+			accesskit_node_set_clips_children(std::get<8>(*ae));
 		}
 		else {
-			accesskit_node_clear_clips_children(ae->node);
+			accesskit_node_clear_clips_children(std::get<8>(*ae));
 		}
 	} break;
 	}
@@ -1842,10 +1821,10 @@ void AccessibilityServerAccessKit::update_set_classname(const RID& p_id, const S
 	_ensure_node(p_id, ae);
 
 	if (!p_classname.is_empty()) {
-		accesskit_node_set_class_name(ae->node, p_classname.utf8().ptr());
+		accesskit_node_set_class_name(std::get<8>(*ae), p_classname.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_class_name(ae->node);
+		accesskit_node_clear_class_name(std::get<8>(*ae));
 	}
 }
 
@@ -1860,10 +1839,10 @@ void AccessibilityServerAccessKit::update_set_placeholder(
 	_ensure_node(p_id, ae);
 
 	if (!p_placeholder.is_empty()) {
-		accesskit_node_set_placeholder(ae->node, p_placeholder.utf8().ptr());
+		accesskit_node_set_placeholder(std::get<8>(*ae), p_placeholder.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_placeholder(ae->node);
+		accesskit_node_clear_placeholder(std::get<8>(*ae));
 	}
 }
 
@@ -1876,7 +1855,7 @@ void AccessibilityServerAccessKit::update_set_language(const RID& p_id, const St
 	ERR_FAIL_NULL(ae);
 	_ensure_node(p_id, ae);
 
-	accesskit_node_set_language(ae->node, p_language.utf8().ptr());
+	accesskit_node_set_language(std::get<8>(*ae), p_language.utf8().ptr());
 }
 
 void AccessibilityServerAccessKit::update_set_text_orientation(const RID& p_id, bool p_vertical)
@@ -1889,10 +1868,10 @@ void AccessibilityServerAccessKit::update_set_text_orientation(const RID& p_id, 
 	_ensure_node(p_id, ae);
 
 	if (p_vertical) {
-		accesskit_node_set_text_direction(ae->node, ACCESSKIT_TEXT_DIRECTION_TOP_TO_BOTTOM);
+		accesskit_node_set_text_direction(std::get<8>(*ae), ACCESSKIT_TEXT_DIRECTION_TOP_TO_BOTTOM);
 	}
 	else {
-		accesskit_node_set_text_direction(ae->node, ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT);
+		accesskit_node_set_text_direction(std::get<8>(*ae), ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT);
 	}
 }
 
@@ -1906,10 +1885,10 @@ void AccessibilityServerAccessKit::update_set_list_orientation(const RID& p_id, 
 	_ensure_node(p_id, ae);
 
 	if (p_vertical) {
-		accesskit_node_set_orientation(ae->node, ACCESSKIT_ORIENTATION_VERTICAL);
+		accesskit_node_set_orientation(std::get<8>(*ae), ACCESSKIT_ORIENTATION_VERTICAL);
 	}
 	else {
-		accesskit_node_set_orientation(ae->node, ACCESSKIT_ORIENTATION_HORIZONTAL);
+		accesskit_node_set_orientation(std::get<8>(*ae), ACCESSKIT_ORIENTATION_HORIZONTAL);
 	}
 }
 
@@ -1923,10 +1902,10 @@ void AccessibilityServerAccessKit::update_set_shortcut(const RID& p_id, const St
 	_ensure_node(p_id, ae);
 
 	if (!p_shortcut.is_empty()) {
-		accesskit_node_set_keyboard_shortcut(ae->node, p_shortcut.utf8().ptr());
+		accesskit_node_set_keyboard_shortcut(std::get<8>(*ae), p_shortcut.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_keyboard_shortcut(ae->node);
+		accesskit_node_clear_keyboard_shortcut(std::get<8>(*ae));
 	}
 }
 
@@ -1940,10 +1919,10 @@ void AccessibilityServerAccessKit::update_set_url(const RID& p_id, const String&
 	_ensure_node(p_id, ae);
 
 	if (!p_url.is_empty()) {
-		accesskit_node_set_url(ae->node, p_url.utf8().ptr());
+		accesskit_node_set_url(std::get<8>(*ae), p_url.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_url(ae->node);
+		accesskit_node_clear_url(std::get<8>(*ae));
 	}
 }
 
@@ -1958,10 +1937,10 @@ void AccessibilityServerAccessKit::update_set_role_description(
 	_ensure_node(p_id, ae);
 
 	if (!p_description.is_empty()) {
-		accesskit_node_set_role_description(ae->node, p_description.utf8().ptr());
+		accesskit_node_set_role_description(std::get<8>(*ae), p_description.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_role_description(ae->node);
+		accesskit_node_clear_role_description(std::get<8>(*ae));
 	}
 }
 
@@ -1976,10 +1955,10 @@ void AccessibilityServerAccessKit::update_set_state_description(
 	_ensure_node(p_id, ae);
 
 	if (!p_description.is_empty()) {
-		accesskit_node_set_state_description(ae->node, p_description.utf8().ptr());
+		accesskit_node_set_state_description(std::get<8>(*ae), p_description.utf8().ptr());
 	}
 	else {
-		accesskit_node_clear_state_description(ae->node);
+		accesskit_node_clear_state_description(std::get<8>(*ae));
 	}
 }
 
@@ -1998,7 +1977,7 @@ void AccessibilityServerAccessKit::update_set_color_value(const RID& p_id, const
 	color.green = p_color.get_g8();
 	color.alpha = p_color.get_a8();
 
-	accesskit_node_set_color_value(ae->node, color);
+	accesskit_node_set_color_value(std::get<8>(*ae), color);
 }
 
 void AccessibilityServerAccessKit::update_set_background_color(
@@ -2017,7 +1996,7 @@ void AccessibilityServerAccessKit::update_set_background_color(
 	color.green = p_color.get_g8();
 	color.alpha = p_color.get_a8();
 
-	accesskit_node_set_background_color(ae->node, color);
+	accesskit_node_set_background_color(std::get<8>(*ae), color);
 }
 
 void AccessibilityServerAccessKit::update_set_foreground_color(
@@ -2036,7 +2015,7 @@ void AccessibilityServerAccessKit::update_set_foreground_color(
 	color.green = p_color.get_g8();
 	color.alpha = p_color.get_a8();
 
-	accesskit_node_set_foreground_color(ae->node, color);
+	accesskit_node_set_foreground_color(std::get<8>(*ae), color);
 }
 
 AccessibilityServerDriver* AccessibilityServerAccessKit::create_func(Error& r_error)
@@ -15724,17 +15703,7 @@ public:
 	virtual void framebuffer_free(FramebufferID p_framebuffer) override final;
 
 private:
-	struct ShaderInfo
-	{
-		String name;
-		VkShaderStageFlags vk_push_constant_stages = 0;
-		TightLocalVector<VkPipelineShaderStageCreateInfo> vk_stages_create_info;
-		TightLocalVector<VkDescriptorSetLayout> vk_descriptor_set_layouts;
-		TightLocalVector<respv::Shader> respv_stage_shaders;
-		TightLocalVector<Vector<uint8_t>> spirv_stage_bytes;
-		TightLocalVector<uint64_t> original_stage_size;
-		VkPipelineLayout vk_pipeline_layout = VK_NULL_HANDLE;
-	};
+	using ShaderInfo = std::tuple<String, VkShaderStageFlags, TightLocalVector<VkPipelineShaderStageCreateInfo>, TightLocalVector<VkDescriptorSetLayout>, TightLocalVector<respv::Shader>, TightLocalVector<Vector<uint8_t>>, TightLocalVector<uint64_t>, VkPipelineLayout>;
 
 public:
 	virtual ShaderID shader_create_from_container(
@@ -17108,21 +17077,21 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 		}
 
 		if (enabled_device_extension_names.has(VK_KHR_FRAGMENT_SHADING_RATE_EXTENSION_NAME)) {
-			fsr_capabilities.pipeline_supported = fsr_features.pipelineFragmentShadingRate;
-			fsr_capabilities.primitive_supported = fsr_features.primitiveFragmentShadingRate;
-			fsr_capabilities.attachment_supported = fsr_features.attachmentFragmentShadingRate;
+			std::get<3>(fsr_capabilities) = fsr_features.pipelineFragmentShadingRate;
+			std::get<4>(fsr_capabilities) = fsr_features.primitiveFragmentShadingRate;
+			std::get<5>(fsr_capabilities) = fsr_features.attachmentFragmentShadingRate;
 		}
 
 		if (enabled_device_extension_names.has(VK_EXT_FRAGMENT_DENSITY_MAP_EXTENSION_NAME)) {
-			fdm_capabilities.attachment_supported = fdm_features.fragmentDensityMap;
-			fdm_capabilities.dynamic_attachment_supported = fdm_features.fragmentDensityMapDynamic;
-			fdm_capabilities.non_subsampled_images_supported =
+			std::get<3>(fdm_capabilities) = fdm_features.fragmentDensityMap;
+			std::get<4>(fdm_capabilities) = fdm_features.fragmentDensityMapDynamic;
+			std::get<5>(fdm_capabilities) =
 				fdm_features.fragmentDensityMapNonSubsampledImages;
 		}
 
 		if (enabled_device_extension_names.has(
 				VK_QCOM_FRAGMENT_DENSITY_MAP_OFFSET_EXTENSION_NAME)) {
-			fdm_capabilities.offset_supported = fdmo_features_qcom.fragmentDensityMapOffset;
+			std::get<7>(fdm_capabilities) = fdmo_features_qcom.fragmentDensityMapOffset;
 		}
 
 		// Multiple VRS techniques can't co-exist during the existence of one device, so we must
@@ -17210,21 +17179,21 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 			next_properties = &multiview_properties;
 		}
 
-		if (fsr_capabilities.attachment_supported) {
+		if (std::get<5>(fsr_capabilities)) {
 			fsr_properties.sType =
 				VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_PROPERTIES_KHR;
 			fsr_properties.pNext = next_properties;
 			next_properties = &fsr_properties;
 		}
 
-		if (fdm_capabilities.attachment_supported) {
+		if (std::get<3>(fdm_capabilities)) {
 			fdm_properties.sType =
 				VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_PROPERTIES_EXT;
 			fdm_properties.pNext = next_properties;
 			next_properties = &fdm_properties;
 		}
 
-		if (fdm_capabilities.offset_supported) {
+		if (std::get<7>(fdm_capabilities)) {
 			fdmo_properties.sType =
 				VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_OFFSET_PROPERTIES_QCOM;
 			fdmo_properties.pNext = next_properties;
@@ -17268,38 +17237,38 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 			subgroup_capabilities_max_size = subgroup_size_control_properties.maxSubgroupSize;
 		}
 
-		if (fsr_capabilities.pipeline_supported || fsr_capabilities.primitive_supported ||
-			fsr_capabilities.attachment_supported) {
+		if (std::get<3>(fsr_capabilities) || std::get<4>(fsr_capabilities) ||
+			std::get<5>(fsr_capabilities)) {
 			print_verbose("- Vulkan Fragment Shading Rate supported:");
-			if (fsr_capabilities.pipeline_supported) {
+			if (std::get<3>(fsr_capabilities)) {
 				print_verbose("  Pipeline fragment shading rate");
 			}
-			if (fsr_capabilities.primitive_supported) {
+			if (std::get<4>(fsr_capabilities)) {
 				print_verbose("  Primitive fragment shading rate");
 			}
-			if (fsr_capabilities.attachment_supported) {
+			if (std::get<5>(fsr_capabilities)) {
 				// TODO: Expose these somehow to the end user.
-				fsr_capabilities.min_texel_size.x =
+				std::get<0>(fsr_capabilities).x =
 					fsr_properties.minFragmentShadingRateAttachmentTexelSize.width;
-				fsr_capabilities.min_texel_size.y =
+				std::get<0>(fsr_capabilities).y =
 					fsr_properties.minFragmentShadingRateAttachmentTexelSize.height;
-				fsr_capabilities.max_texel_size.x =
+				std::get<1>(fsr_capabilities).x =
 					fsr_properties.maxFragmentShadingRateAttachmentTexelSize.width;
-				fsr_capabilities.max_texel_size.y =
+				std::get<1>(fsr_capabilities).y =
 					fsr_properties.maxFragmentShadingRateAttachmentTexelSize.height;
-				fsr_capabilities.max_fragment_size.x =
+				std::get<2>(fsr_capabilities).x =
 					fsr_properties.maxFragmentSize.width; // either 4 or 8
-				fsr_capabilities.max_fragment_size.y =
+				std::get<2>(fsr_capabilities).y =
 					fsr_properties.maxFragmentSize.height; // generally the same as width
 
 				print_verbose(
 					String("  Attachment fragment shading rate") + String(", min texel size: (") +
-					itos(fsr_capabilities.min_texel_size.x) + String(", ") +
-					itos(fsr_capabilities.min_texel_size.y) + String(")") +
-					String(", max texel size: (") + itos(fsr_capabilities.max_texel_size.x) +
-					String(", ") + itos(fsr_capabilities.max_texel_size.y) + String(")") +
-					String(", max fragment size: (") + itos(fsr_capabilities.max_fragment_size.x) +
-					String(", ") + itos(fsr_capabilities.max_fragment_size.y) + String(")"));
+					itos(std::get<0>(fsr_capabilities).x) + String(", ") +
+					itos(std::get<0>(fsr_capabilities).y) + String(")") +
+					String(", max texel size: (") + itos(std::get<1>(fsr_capabilities).x) +
+					String(", ") + itos(std::get<1>(fsr_capabilities).y) + String(")") +
+					String(", max fragment size: (") + itos(std::get<2>(fsr_capabilities).x) +
+					String(", ") + itos(std::get<2>(fsr_capabilities).y) + String(")"));
 			}
 
 		}
@@ -17307,26 +17276,26 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 			print_verbose("- Vulkan Variable Rate Shading not supported");
 		}
 
-		if (fdm_capabilities.attachment_supported ||
-			fdm_capabilities.dynamic_attachment_supported ||
-			fdm_capabilities.non_subsampled_images_supported) {
-			fdm_capabilities.min_texel_size.x = fdm_properties.minFragmentDensityTexelSize.width;
-			fdm_capabilities.min_texel_size.y = fdm_properties.minFragmentDensityTexelSize.height;
-			fdm_capabilities.max_texel_size.x = fdm_properties.maxFragmentDensityTexelSize.width;
-			fdm_capabilities.max_texel_size.y = fdm_properties.maxFragmentDensityTexelSize.height;
-			fdm_capabilities.invocations_supported = fdm_properties.fragmentDensityInvocations;
+		if (std::get<3>(fdm_capabilities) ||
+			std::get<4>(fdm_capabilities) ||
+			std::get<5>(fdm_capabilities)) {
+			std::get<0>(fdm_capabilities).x = fdm_properties.minFragmentDensityTexelSize.width;
+			std::get<0>(fdm_capabilities).y = fdm_properties.minFragmentDensityTexelSize.height;
+			std::get<1>(fdm_capabilities).x = fdm_properties.maxFragmentDensityTexelSize.width;
+			std::get<1>(fdm_capabilities).y = fdm_properties.maxFragmentDensityTexelSize.height;
+			std::get<6>(fdm_capabilities) = fdm_properties.fragmentDensityInvocations;
 
 			print_verbose(String("- Vulkan Fragment Density Map supported") +
-						  String(", min texel size: (") + itos(fdm_capabilities.min_texel_size.x) +
-						  String(", ") + itos(fdm_capabilities.min_texel_size.y) + String(")") +
-						  String(", max texel size: (") + itos(fdm_capabilities.max_texel_size.x) +
-						  String(", ") + itos(fdm_capabilities.max_texel_size.y) + String(")"));
+						  String(", min texel size: (") + itos(std::get<0>(fdm_capabilities).x) +
+						  String(", ") + itos(std::get<0>(fdm_capabilities).y) + String(")") +
+						  String(", max texel size: (") + itos(std::get<1>(fdm_capabilities).x) +
+						  String(", ") + itos(std::get<1>(fdm_capabilities).y) + String(")"));
 
-			if (fdm_capabilities.dynamic_attachment_supported) {
+			if (std::get<4>(fdm_capabilities)) {
 				print_verbose("  - dynamic fragment density map supported");
 			}
 
-			if (fdm_capabilities.non_subsampled_images_supported) {
+			if (std::get<5>(fdm_capabilities)) {
 				print_verbose("  - non-subsampled images supported");
 			}
 		}
@@ -17334,16 +17303,16 @@ Error RenderingDeviceDriverVulkan::_check_device_capabilities()
 			print_verbose("- Vulkan Fragment Density Map not supported");
 		}
 
-		if (fdm_capabilities.offset_supported) {
+		if (std::get<7>(fdm_capabilities)) {
 			print_verbose("- Vulkan Fragment Density Map Offset supported");
 
-			fdm_capabilities.offset_granularity.x =
+			std::get<2>(fdm_capabilities).x =
 				fdmo_properties.fragmentDensityOffsetGranularity.width;
-			fdm_capabilities.offset_granularity.y =
+			std::get<2>(fdm_capabilities).y =
 				fdmo_properties.fragmentDensityOffsetGranularity.height;
 
 			print_verbose(vformat("  Offset granularity: (%d, %d)",
-				fdm_capabilities.offset_granularity.x, fdm_capabilities.offset_granularity.y));
+				std::get<2>(fdm_capabilities).x, std::get<2>(fdm_capabilities).y));
 		}
 		else if (use_fdm_offsets) {
 			print_verbose("- Vulkan Fragment Density Map Offset not supported");
@@ -17416,14 +17385,14 @@ void RenderingDeviceDriverVulkan::_choose_vrs_capabilities()
 {
 	bool prefer_fdm_on_qualcomm =
 		physical_device_properties.vendorID == RenderingContextDriver::Vendor::VENDOR_QUALCOMM;
-	if (fdm_capabilities.attachment_supported &&
-		(!fsr_capabilities.attachment_supported || prefer_fdm_on_qualcomm)) {
+	if (std::get<3>(fdm_capabilities) &&
+		(!std::get<5>(fsr_capabilities) || prefer_fdm_on_qualcomm)) {
 		// If available, we prefer using fragment density maps on Qualcomm as they adjust tile
 		// distribution when using this technique. Performance as a result is higher than when using
 		// fragment shading rate.
 		fsr_capabilities = FragmentShadingRateCapabilities();
 	}
-	else if (fsr_capabilities.attachment_supported) {
+	else if (std::get<5>(fsr_capabilities)) {
 		// Disable any possibility of fragment density maps being used.
 		fdm_capabilities = FragmentDensityMapCapabilities();
 	}
@@ -17504,30 +17473,30 @@ Error RenderingDeviceDriverVulkan::_initialize_device(
 	}
 
 	VkPhysicalDeviceFragmentShadingRateFeaturesKHR fsr_features = {};
-	if (fsr_capabilities.pipeline_supported || fsr_capabilities.primitive_supported ||
-		fsr_capabilities.attachment_supported) {
+	if (std::get<3>(fsr_capabilities) || std::get<4>(fsr_capabilities) ||
+		std::get<5>(fsr_capabilities)) {
 		fsr_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR;
 		fsr_features.pNext = create_info_next;
-		fsr_features.pipelineFragmentShadingRate = fsr_capabilities.pipeline_supported;
-		fsr_features.primitiveFragmentShadingRate = fsr_capabilities.primitive_supported;
-		fsr_features.attachmentFragmentShadingRate = fsr_capabilities.attachment_supported;
+		fsr_features.pipelineFragmentShadingRate = std::get<3>(fsr_capabilities);
+		fsr_features.primitiveFragmentShadingRate = std::get<4>(fsr_capabilities);
+		fsr_features.attachmentFragmentShadingRate = std::get<5>(fsr_capabilities);
 		create_info_next = &fsr_features;
 	}
 
 	VkPhysicalDeviceFragmentDensityMapFeaturesEXT fdm_features = {};
-	if (fdm_capabilities.attachment_supported || fdm_capabilities.dynamic_attachment_supported ||
-		fdm_capabilities.non_subsampled_images_supported) {
+	if (std::get<3>(fdm_capabilities) || std::get<4>(fdm_capabilities) ||
+		std::get<5>(fdm_capabilities)) {
 		fdm_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_FEATURES_EXT;
 		fdm_features.pNext = create_info_next;
-		fdm_features.fragmentDensityMap = fdm_capabilities.attachment_supported;
-		fdm_features.fragmentDensityMapDynamic = fdm_capabilities.dynamic_attachment_supported;
+		fdm_features.fragmentDensityMap = std::get<3>(fdm_capabilities);
+		fdm_features.fragmentDensityMapDynamic = std::get<4>(fdm_capabilities);
 		fdm_features.fragmentDensityMapNonSubsampledImages =
-			fdm_capabilities.non_subsampled_images_supported;
+			std::get<5>(fdm_capabilities);
 		create_info_next = &fdm_features;
 	}
 
 	VkPhysicalDeviceFragmentDensityMapOffsetFeaturesQCOM fdm_offset_features = {};
-	if (fdm_capabilities.offset_supported) {
+	if (std::get<7>(fdm_capabilities)) {
 		fdm_offset_features.sType =
 			VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_DENSITY_MAP_OFFSET_FEATURES_QCOM;
 		fdm_offset_features.pNext = create_info_next;
@@ -18581,14 +18550,14 @@ RDD::TextureID RenderingDeviceDriverVulkan::texture_create(
 
 	bool use_subsampled_images =
 		VulkanHooks::is_bound() && VulkanHooks::use_subsampled_images();
-	if (fdm_capabilities.attachment_supported && use_subsampled_images && p_format.is_subsampled &&
+	if (std::get<3>(fdm_capabilities) && use_subsampled_images && p_format.is_subsampled &&
 		(p_format.usage_bits &
 			(RDC::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RDC::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
 				RDC::TEXTURE_USAGE_INPUT_ATTACHMENT_BIT | RDC::TEXTURE_USAGE_DEPTH_RESOLVE_ATTACHMENT_BIT))) {
 		create_info.flags = Utils::set_flag(create_info.flags, VK_IMAGE_CREATE_SUBSAMPLED_BIT_EXT);
 	}
 
-	if (fdm_capabilities.offset_supported &&
+	if (std::get<7>(fdm_capabilities) &&
 		(p_format.usage_bits &
 			(RDC::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | RDC::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
 				RDC::TEXTURE_USAGE_INPUT_ATTACHMENT_BIT | RDC::TEXTURE_USAGE_DEPTH_RESOLVE_ATTACHMENT_BIT |
@@ -20838,11 +20807,11 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 {
 	RDC::ShaderReflection shader_refl = p_shader_container->get_shader_reflection();
 	ShaderInfo shader_info;
-	shader_info.name = p_shader_container->shader_name.get_data();
+	std::get<0>(shader_info) = p_shader_container->shader_name.get_data();
 
 	for (uint32_t i = 0; i < RDC::SHADER_STAGE_MAX; i++) {
 		if ((shader_refl.push_constant_stages & ((RDC::ShaderStage)(1 << i))) != 0) {
-			shader_info.vk_push_constant_stages = Utils::set_flag(shader_info.vk_push_constant_stages, RD_STAGE_TO_VK_SHADER_STAGE_BITS[i]);
+			std::get<1>(shader_info) = Utils::set_flag(std::get<1>(shader_info), RD_STAGE_TO_VK_SHADER_STAGE_BITS[i]);
 		}
 	}
 
@@ -20937,15 +20906,15 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 		(RESPV_ENABLED == 1) && !shader_container_format.get_debug_info_enabled();
 	const bool store_respv = use_respv && !shader_refl.specialization_constants.is_empty();
 	const int64_t stage_count = shader_refl.stages_vector.size();
-	shader_info.vk_stages_create_info.reserve(stage_count);
-	shader_info.original_stage_size.reserve(stage_count);
+	std::get<2>(shader_info).reserve(stage_count);
+	std::get<6>(shader_info).reserve(stage_count);
 
 #if RECORD_PIPELINE_STATISTICS
-	shader_info.spirv_stage_bytes.reserve(stage_count);
+	std::get<5>(shader_info).reserve(stage_count);
 #endif
 
 	if (store_respv) {
-		shader_info.respv_stage_shaders.reserve(stage_count);
+		std::get<4>(shader_info).reserve(stage_count);
 	}
 
 	for (int i = 0; i < stage_count; i++) {
@@ -20988,7 +20957,7 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 			memcpy(decoded_spirv.ptrw(), smolv_input, decoded_spirv.size());
 		}
 
-		shader_info.original_stage_size.push_back(decoded_spirv.size());
+		std::get<6>(shader_info).push_back(decoded_spirv.size());
 
 		if (use_respv) {
 			const bool inline_data =
@@ -20999,11 +20968,11 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 				print_line("re-spirv failed to parse the shader, skipping optimization.");
 #endif
 				if (store_respv) {
-					shader_info.respv_stage_shaders.push_back(respv::Shader());
+					std::get<4>(shader_info).push_back(respv::Shader());
 				}
 			}
 			else if (store_respv) {
-				shader_info.respv_stage_shaders.push_back(respv_shader);
+				std::get<4>(shader_info).push_back(respv_shader);
 			}
 			else {
 				std::vector<uint8_t> respv_optimized_data;
@@ -21025,7 +20994,7 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 		}
 
 #if RECORD_PIPELINE_STATISTICS
-		shader_info.spirv_stage_bytes.push_back(decoded_spirv);
+		std::get<5>(shader_info).push_back(decoded_spirv);
 #endif
 
 		VkShaderModuleCreateInfo shader_module_create_info = {};
@@ -21046,7 +21015,7 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 		create_info.stage = RD_STAGE_TO_VK_SHADER_STAGE_BITS[shader_refl.stages_vector[i]];
 		create_info.module = vk_module;
 		create_info.pName = "main";
-		shader_info.vk_stages_create_info.push_back(create_info);
+		std::get<2>(shader_info).push_back(create_info);
 	}
 
 	// Descriptor sets.
@@ -21082,7 +21051,7 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 				break;
 			}
 
-			shader_info.vk_descriptor_set_layouts.push_back(layout);
+			std::get<3>(shader_info).push_back(layout);
 		}
 	}
 
@@ -21090,13 +21059,13 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 		// Pipeline layout.
 		VkPipelineLayoutCreateInfo pipeline_layout_create_info = {};
 		pipeline_layout_create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-		pipeline_layout_create_info.setLayoutCount = shader_info.vk_descriptor_set_layouts.size();
-		pipeline_layout_create_info.pSetLayouts = shader_info.vk_descriptor_set_layouts.ptr();
+		pipeline_layout_create_info.setLayoutCount = std::get<3>(shader_info).size();
+		pipeline_layout_create_info.pSetLayouts = std::get<3>(shader_info).ptr();
 
 		if (shader_refl.push_constant_size > 0) {
 			VkPushConstantRange* push_constant_range = ALLOCA_SINGLE(VkPushConstantRange);
 			*push_constant_range = {};
-			push_constant_range->stageFlags = shader_info.vk_push_constant_stages;
+			push_constant_range->stageFlags = std::get<1>(shader_info);
 			push_constant_range->size = shader_refl.push_constant_size;
 			pipeline_layout_create_info.pushConstantRangeCount = 1;
 			pipeline_layout_create_info.pPushConstantRanges = push_constant_range;
@@ -21104,7 +21073,7 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 
 		res = vkCreatePipelineLayout(vk_device, &pipeline_layout_create_info,
 			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE_LAYOUT),
-			&shader_info.vk_pipeline_layout);
+			&std::get<7>(shader_info));
 		if (res != VK_SUCCESS) {
 			error_text =
 				vformat("Couldn't create Vulkan pipeline layout (VkResult error %d).", res);
@@ -21113,12 +21082,12 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 
 	if (!error_text.is_empty()) {
 		// Clean up if failed.
-		for (uint32_t i = 0; i < shader_info.vk_stages_create_info.size(); i++) {
-			vkDestroyShaderModule(vk_device, shader_info.vk_stages_create_info[i].module,
+		for (uint32_t i = 0; i < std::get<2>(shader_info).size(); i++) {
+			vkDestroyShaderModule(vk_device, std::get<2>(shader_info)[i].module,
 				VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SHADER_MODULE));
 		}
-		for (uint32_t i = 0; i < shader_info.vk_descriptor_set_layouts.size(); i++) {
-			vkDestroyDescriptorSetLayout(vk_device, shader_info.vk_descriptor_set_layouts[i],
+		for (uint32_t i = 0; i < std::get<3>(shader_info).size(); i++) {
+			vkDestroyDescriptorSetLayout(vk_device, std::get<3>(shader_info)[i],
 				VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT));
 		}
 
@@ -21135,12 +21104,12 @@ void RenderingDeviceDriverVulkan::shader_free(ShaderID p_shader)
 {
 	ShaderInfo* shader_info = (ShaderInfo*)p_shader.id;
 
-	for (uint32_t i = 0; i < shader_info->vk_descriptor_set_layouts.size(); i++) {
-		vkDestroyDescriptorSetLayout(vk_device, shader_info->vk_descriptor_set_layouts[i],
+	for (uint32_t i = 0; i < std::get<3>(*shader_info).size(); i++) {
+		vkDestroyDescriptorSetLayout(vk_device, std::get<3>(*shader_info)[i],
 			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT));
 	}
 
-	vkDestroyPipelineLayout(vk_device, shader_info->vk_pipeline_layout,
+	vkDestroyPipelineLayout(vk_device, std::get<7>(*shader_info),
 		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE_LAYOUT));
 
 	shader_destroy_modules(p_shader);
@@ -21152,14 +21121,14 @@ void RenderingDeviceDriverVulkan::shader_destroy_modules(ShaderID p_shader)
 {
 	ShaderInfo* si = (ShaderInfo*)p_shader.id;
 
-	for (uint32_t i = 0; i < si->vk_stages_create_info.size(); i++) {
-		if (si->vk_stages_create_info[i].module) {
-			vkDestroyShaderModule(vk_device, si->vk_stages_create_info[i].module,
+	for (uint32_t i = 0; i < std::get<2>(*si).size(); i++) {
+		if (std::get<2>(*si)[i].module) {
+			vkDestroyShaderModule(vk_device, std::get<2>(*si)[i].module,
 				VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SHADER_MODULE));
-			si->vk_stages_create_info[i].module = VK_NULL_HANDLE;
+			std::get<2>(*si)[i].module = VK_NULL_HANDLE;
 		}
 	}
-	si->vk_stages_create_info.clear();
+	std::get<2>(*si).clear();
 }
 
 VkDescriptorPool RenderingDeviceDriverVulkan::_descriptor_set_pool_create(
@@ -21604,7 +21573,7 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 	descriptor_set_allocate_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 	descriptor_set_allocate_info.descriptorSetCount = 1;
 	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
-	descriptor_set_allocate_info.pSetLayouts = &shader_info->vk_descriptor_set_layouts[p_set_index];
+	descriptor_set_allocate_info.pSetLayouts = &std::get<3>(*shader_info)[p_set_index];
 
 	VkDescriptorSet vk_descriptor_set = VK_NULL_HANDLE;
 	for (KeyValue<VkDescriptorPool, uint32_t>& E : pool_sets_it->value) {
@@ -22012,8 +21981,8 @@ void RenderingDeviceDriverVulkan::command_bind_push_constants(CommandBufferID p_
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
-	vkCmdPushConstants(command_buffer->first, shader_info->vk_pipeline_layout,
-		shader_info->vk_push_constant_stages, p_dst_first_index * sizeof(uint32_t),
+	vkCmdPushConstants(command_buffer->first, std::get<7>(*shader_info),
+		std::get<1>(*shader_info), p_dst_first_index * sizeof(uint32_t),
 		p_data.size() * sizeof(uint32_t), p_data.ptr());
 }
 
@@ -22239,7 +22208,7 @@ RDD::RenderPassID RenderingDeviceDriverVulkan::render_pass_create(
 		vk_subpasses[i].pPreserveAttachments = p_subpasses[i].preserve_attachments.ptr();
 
 		// Fragment shading rate.
-		if (fsr_capabilities.attachment_supported &&
+		if (std::get<5>(fsr_capabilities) &&
 			p_subpasses[i].fragment_shading_rate_reference.attachment !=
 				AttachmentReference::UNUSED) {
 			VkAttachmentReference2KHR* vk_subpass_fsr_attachment =
@@ -22347,7 +22316,7 @@ RDD::RenderPassID RenderingDeviceDriverVulkan::render_pass_create(
 
 	// Fragment density map.
 	bool uses_fragment_density_map =
-		fdm_capabilities.attachment_supported &&
+		std::get<3>(fdm_capabilities) &&
 		p_fragment_density_map_attachment.attachment != AttachmentReference::UNUSED;
 	if (uses_fragment_density_map) {
 		VkRenderPassFragmentDensityMapCreateInfoEXT* vk_fdm_info =
@@ -22451,12 +22420,12 @@ void RenderingDeviceDriverVulkan::command_end_render_pass(CommandBufferID p_cmd_
 	DEV_ASSERT(command_buffer->second.first != nullptr && "A framebuffer must be active.");
 	DEV_ASSERT(command_buffer->second.second != nullptr && "A render pass must be active.");
 
-	if (device_functions_EndRenderPass2KHR != nullptr && fdm_capabilities.offset_supported &&
+	if (device_functions_EndRenderPass2KHR != nullptr && std::get<7>(fdm_capabilities) &&
 		command_buffer->second.second->second) {
 		LocalVector<VkOffset2D> fragment_density_offsets;
 		if (VulkanHooks::is_bound()) {
 			VulkanHooks::get_fragment_density_offsets(
-				fragment_density_offsets, fdm_capabilities.offset_granularity);
+				fragment_density_offsets, std::get<2>(fdm_capabilities));
 		}
 		if (fragment_density_offsets.size() > 0) {
 			VkSubpassFragmentDensityMapOffsetEndInfoQCOM offset_info = {};
@@ -22596,7 +22565,7 @@ void RenderingDeviceDriverVulkan::command_bind_render_uniform_sets(CommandBuffer
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
 	vkCmdBindDescriptorSets(command_buffer->first, VK_PIPELINE_BIND_POINT_GRAPHICS,
-		shader_info->vk_pipeline_layout, p_first_set_index, p_set_count, &sets[0],
+		std::get<7>(*shader_info), p_first_set_index, p_set_count, &sets[0],
 		curr_dynamic_offset, dynamic_offsets);
 }
 
@@ -22869,19 +22838,19 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 	VkPipelineMultisampleStateCreateInfo multisample_state_create_info = {};
 	multisample_state_create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
 	multisample_state_create_info.rasterizationSamples =
-		_ensure_supported_sample_count(p_multisample_state.sample_count);
-	multisample_state_create_info.sampleShadingEnable = p_multisample_state.enable_sample_shading;
-	multisample_state_create_info.minSampleShading = p_multisample_state.min_sample_shading;
-	if (p_multisample_state.sample_mask.size()) {
+		_ensure_supported_sample_count(std::get<0>(p_multisample_state));
+	multisample_state_create_info.sampleShadingEnable = std::get<1>(p_multisample_state);
+	multisample_state_create_info.minSampleShading = std::get<2>(p_multisample_state);
+	if (std::get<3>(p_multisample_state).size()) {
 		static_assert(ARRAYS_COMPATIBLE(uint32_t, VkSampleMask));
-		multisample_state_create_info.pSampleMask = p_multisample_state.sample_mask.ptr();
+		multisample_state_create_info.pSampleMask = std::get<3>(p_multisample_state).ptr();
 	}
 	else {
 		multisample_state_create_info.pSampleMask = nullptr;
 	}
 	multisample_state_create_info.alphaToCoverageEnable =
-		p_multisample_state.enable_alpha_to_coverage;
-	multisample_state_create_info.alphaToOneEnable = p_multisample_state.enable_alpha_to_one;
+		std::get<4>(p_multisample_state);
+	multisample_state_create_info.alphaToOneEnable = std::get<5>(p_multisample_state);
 
 	// Depth stencil.
 
@@ -23020,7 +22989,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 
 	void* graphics_pipeline_nextptr = nullptr;
 
-	if (fsr_capabilities.attachment_supported) {
+	if (std::get<5>(fsr_capabilities)) {
 		// Fragment shading rate.
 		// If FSR is used, this defines how the different FSR types are combined.
 		// combinerOps[0] decides how we use the output of pipeline and primitive (drawcall) FSR.
@@ -23050,13 +23019,13 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 
 	pipeline_create_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
 	pipeline_create_info.pNext = graphics_pipeline_nextptr;
-	pipeline_create_info.stageCount = shader_info->vk_stages_create_info.size();
+	pipeline_create_info.stageCount = std::get<2>(*shader_info).size();
 
 	ERR_FAIL_COND_V_MSG(pipeline_create_info.stageCount == 0, PipelineID(),
 		"Can't create Vulkan pipeline without shader module. Make sure shader modules are "
 		"destroyed only after all associated pipelines are created.");
 	VkPipelineShaderStageCreateInfo* vk_pipeline_stages =
-		ALLOCA_ARRAY(VkPipelineShaderStageCreateInfo, shader_info->vk_stages_create_info.size());
+		ALLOCA_ARRAY(VkPipelineShaderStageCreateInfo, std::get<2>(*shader_info).size());
 
 	thread_local std::vector<uint8_t> respv_optimized_data;
 	thread_local LocalVector<respv::SpecConstant> respv_spec_constants;
@@ -23066,7 +23035,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 #if RECORD_PIPELINE_STATISTICS
 	thread_local LocalVector<uint64_t> respv_run_time;
 	thread_local LocalVector<uint64_t> respv_size;
-	uint32_t stage_count = shader_info->vk_stages_create_info.size();
+	uint32_t stage_count = std::get<2>(*shader_info).size();
 	respv_run_time.clear();
 	respv_size.clear();
 	respv_run_time.resize_initialized(stage_count);
@@ -23076,13 +23045,13 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 	respv_shader_modules.clear();
 	specialization_entries.clear();
 
-	for (uint32_t i = 0; i < shader_info->vk_stages_create_info.size(); i++) {
-		vk_pipeline_stages[i] = shader_info->vk_stages_create_info[i];
+	for (uint32_t i = 0; i < std::get<2>(*shader_info).size(); i++) {
+		vk_pipeline_stages[i] = std::get<2>(*shader_info)[i];
 
 		if (p_specialization_constants.size()) {
 			bool use_pipeline_spec_constants = true;
-			if ((i < shader_info->respv_stage_shaders.size()) &&
-				!shader_info->respv_stage_shaders[i].empty()) {
+			if ((i < std::get<4>(*shader_info).size()) &&
+				!std::get<4>(*shader_info)[i].empty()) {
 #if RECORD_PIPELINE_STATISTICS
 				uint64_t respv_start_time = OS::get_ticks_usec();
 #endif
@@ -23098,7 +23067,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 #if RESPV_DONT_REMOVE_DEAD_CODE
 				respv_options.removeDeadCode = false;
 #endif
-				if (respv::Optimizer::run(shader_info->respv_stage_shaders[i],
+				if (respv::Optimizer::run(std::get<4>(*shader_info)[i],
 						respv_spec_constants.ptr(), respv_spec_constants.size(),
 						respv_optimized_data, respv_options)) {
 #if RESPV_VERBOSE
@@ -23114,7 +23083,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 
 					print_line(vformat("re-spirv transformed the shader from %d bytes to %d bytes "
 									   "with constants %s (%d).",
-						shader_info->respv_stage_shaders[i].inlinedSpirvWords.size() *
+						std::get<4>(*shader_info)[i].inlinedSpirvWords.size() *
 							sizeof(uint32_t),
 						respv_optimized_data.size(), spec_constants, p_shader.id));
 #endif
@@ -23187,7 +23156,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 	pipeline_create_info.pDepthStencilState = &depth_stencil_state_create_info;
 	pipeline_create_info.pColorBlendState = &color_blend_state_create_info;
 	pipeline_create_info.pDynamicState = &dynamic_state_create_info;
-	pipeline_create_info.layout = shader_info->vk_pipeline_layout;
+	pipeline_create_info.layout = std::get<7>(*shader_info);
 	pipeline_create_info.renderPass = render_pass->first;
 	pipeline_create_info.subpass = p_render_subpass;
 
@@ -23214,14 +23183,14 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 		MutexLock lock(pipeline_statistics_file_access_mutex);
 		uint64_t pipeline_creation_time =
 			OS::get_ticks_usec() - pipeline_start_time;
-		for (uint32_t i = 0; i < shader_info->vk_stages_create_info.size(); i++) {
-			PackedStringArray csv_array = {shader_info->name,
-				String::num_uint64(hash_murmur3_buffer(shader_info->spirv_stage_bytes[i].ptr(),
-					shader_info->spirv_stage_bytes[i].size())),
+		for (uint32_t i = 0; i < std::get<2>(*shader_info).size(); i++) {
+			PackedStringArray csv_array = {std::get<0>(*shader_info),
+				String::num_uint64(hash_murmur3_buffer(std::get<5>(*shader_info)[i].ptr(),
+					std::get<5>(*shader_info)[i].size())),
 				String::num_uint64(i), String::num_uint64(respv_size[i] > 0),
-				String::num_uint64(shader_info->original_stage_size[i]),
+				String::num_uint64(std::get<6>(*shader_info)[i]),
 				String::num_uint64(
-					respv_size[i] > 0 ? respv_size[i] : shader_info->spirv_stage_bytes[i].size()),
+					respv_size[i] > 0 ? respv_size[i] : std::get<5>(*shader_info)[i].size()),
 				String::num_uint64(respv_run_time[i] + pipeline_creation_time)};
 
 			pipeline_statistics_file_access->store_csv_line(csv_array);
@@ -23303,7 +23272,7 @@ void RenderingDeviceDriverVulkan::command_bind_compute_uniform_sets(CommandBuffe
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
 	vkCmdBindDescriptorSets(command_buffer->first, VK_PIPELINE_BIND_POINT_COMPUTE,
-		shader_info->vk_pipeline_layout, p_first_set_index, p_set_count, &sets[0],
+		std::get<7>(*shader_info), p_first_set_index, p_set_count, &sets[0],
 		curr_dynamic_offset, dynamic_offsets);
 }
 
@@ -23329,8 +23298,8 @@ RDD::PipelineID RenderingDeviceDriverVulkan::compute_pipeline_create(
 
 	VkComputePipelineCreateInfo pipeline_create_info = {};
 	pipeline_create_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-	pipeline_create_info.stage = shader_info->vk_stages_create_info[0];
-	pipeline_create_info.layout = shader_info->vk_pipeline_layout;
+	pipeline_create_info.stage = std::get<2>(*shader_info)[0];
+	pipeline_create_info.layout = std::get<7>(*shader_info);
 
 	if (p_specialization_constants.size()) {
 		VkSpecializationMapEntry* specialization_map_entries =
@@ -23822,11 +23791,11 @@ void RenderingDeviceDriverVulkan::set_object_name(
 	} break;
 	case OBJECT_TYPE_SHADER: {
 		const ShaderInfo* shader_info = (const ShaderInfo*)p_driver_id.id;
-		for (uint32_t i = 0; i < shader_info->vk_descriptor_set_layouts.size(); i++) {
+		for (uint32_t i = 0; i < std::get<3>(*shader_info).size(); i++) {
 			_set_object_name(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT,
-				(uint64_t)shader_info->vk_descriptor_set_layouts[i], p_name);
+				(uint64_t)std::get<3>(*shader_info)[i], p_name);
 		}
-		_set_object_name(VK_OBJECT_TYPE_PIPELINE_LAYOUT, (uint64_t)shader_info->vk_pipeline_layout,
+		_set_object_name(VK_OBJECT_TYPE_PIPELINE_LAYOUT, (uint64_t)std::get<7>(*shader_info),
 			p_name + " Pipeline Layout");
 	} break;
 	case OBJECT_TYPE_UNIFORM_SET: {
@@ -26028,8 +25997,8 @@ void RasterizerSceneGLES3::_geometry_instance_add_surface_with_material(
 
 	// sortkey
 
-	sdcache->sort.sort_key1 = 0;
-	sdcache->sort.sort_key2 = 0;
+	sdcache->sort.sort_keys[0] = 0;
+	sdcache->sort.sort_keys[1] = 0;
 
 	sdcache->sort.surface_index = p_surface;
 	sdcache->sort.material_id_low = p_material_id & 0x0000FFFF;
@@ -28632,10 +28601,10 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers>& p_render_
 		tonemap_ubo.tonemapper = int32_t(environment_get_tone_mapper(render_data.environment));
 		RendererEnvironmentStorage::TonemapParameters params =
 			environment_get_tonemap_parameters(render_data.environment, false, 1.0f);
-		tonemap_ubo.tonemapper_params[0] = params.tonemapper_params[0];
-		tonemap_ubo.tonemapper_params[1] = params.tonemapper_params[1];
-		tonemap_ubo.tonemapper_params[2] = params.tonemapper_params[2];
-		tonemap_ubo.tonemapper_params[3] = params.tonemapper_params[3];
+		tonemap_ubo.tonemapper_params[0] = params[0];
+		tonemap_ubo.tonemapper_params[1] = params[1];
+		tonemap_ubo.tonemapper_params[2] = params[2];
+		tonemap_ubo.tonemapper_params[3] = params[3];
 		tonemap_ubo.brightness = environment_get_adjustments_brightness(render_data.environment);
 		tonemap_ubo.contrast = environment_get_adjustments_contrast(render_data.environment);
 		tonemap_ubo.saturation = environment_get_adjustments_saturation(render_data.environment);
@@ -33184,7 +33153,7 @@ void GLES3::LightStorage::light_instance_free(RID p_light_instance)
 		uint32_t q = (key >> QUADRANT_SHIFT) & 0x3;
 		uint32_t s = key & SHADOW_INDEX_MASK;
 
-		shadow_atlas->quadrants[q].shadows.write[s].owner = RID();
+		std::get<0>(std::get<1>(shadow_atlas->quadrants[q]).write[s]) = RID();
 
 		shadow_atlas->shadow_owners.erase(p_light_instance);
 	}
@@ -34189,16 +34158,16 @@ void GLES3::LightStorage::shadow_atlas_set_size(RID p_atlas, int p_size, bool p_
 
 	for (uint32_t i = 0; i < 4; i++) {
 		// Clear all subdivisions and free shadows.
-		for (uint32_t j = 0; j < shadow_atlas->quadrants[i].textures.size(); j++) {
-			glDeleteTextures(1, &shadow_atlas->quadrants[i].textures[j]);
-			glDeleteFramebuffers(1, &shadow_atlas->quadrants[i].fbos[j]);
+		for (uint32_t j = 0; j < std::get<2>(shadow_atlas->quadrants[i]).size(); j++) {
+			glDeleteTextures(1, &std::get<2>(shadow_atlas->quadrants[i])[j]);
+			glDeleteFramebuffers(1, &std::get<3>(shadow_atlas->quadrants[i])[j]);
 		}
-		shadow_atlas->quadrants[i].textures.clear();
-		shadow_atlas->quadrants[i].fbos.clear();
+		std::get<2>(shadow_atlas->quadrants[i]).clear();
+		std::get<3>(shadow_atlas->quadrants[i]).clear();
 
-		shadow_atlas->quadrants[i].shadows.clear();
-		shadow_atlas->quadrants[i].shadows.resize(
-			shadow_atlas->quadrants[i].subdivision * shadow_atlas->quadrants[i].subdivision);
+		std::get<1>(shadow_atlas->quadrants[i]).clear();
+		std::get<1>(shadow_atlas->quadrants[i]).resize(
+			std::get<0>(shadow_atlas->quadrants[i]) * std::get<0>(shadow_atlas->quadrants[i]));
 	}
 
 	// Erase shadow atlas reference from lights.
@@ -34238,41 +34207,41 @@ void GLES3::LightStorage::shadow_atlas_set_quadrant_subdivision(
 
 	subdiv = int(Math::sqrt((float)subdiv));
 
-	if (shadow_atlas->quadrants[p_quadrant].subdivision == subdiv) {
+	if (std::get<0>(shadow_atlas->quadrants[p_quadrant]) == subdiv) {
 		return;
 	}
 
 	// Erase all data from quadrant.
-	for (int i = 0; i < shadow_atlas->quadrants[p_quadrant].shadows.size(); i++) {
-		if (shadow_atlas->quadrants[p_quadrant].shadows[i].owner.is_valid()) {
-			shadow_atlas->shadow_owners.erase(shadow_atlas->quadrants[p_quadrant].shadows[i].owner);
+	for (int i = 0; i < std::get<1>(shadow_atlas->quadrants[p_quadrant]).size(); i++) {
+		if (std::get<0>(std::get<1>(shadow_atlas->quadrants[p_quadrant])[i]).is_valid()) {
+			shadow_atlas->shadow_owners.erase(std::get<0>(std::get<1>(shadow_atlas->quadrants[p_quadrant])[i]));
 			LightInstance* li = light_instance_owner.get_or_null(
-				shadow_atlas->quadrants[p_quadrant].shadows[i].owner);
+				std::get<0>(std::get<1>(shadow_atlas->quadrants[p_quadrant])[i]));
 			ERR_CONTINUE(!li);
 			li->shadow_atlases.erase(p_atlas);
 		}
 	}
 
-	for (uint32_t j = 0; j < shadow_atlas->quadrants[p_quadrant].textures.size(); j++) {
-		glDeleteTextures(1, &shadow_atlas->quadrants[p_quadrant].textures[j]);
-		glDeleteFramebuffers(1, &shadow_atlas->quadrants[p_quadrant].fbos[j]);
+	for (uint32_t j = 0; j < std::get<2>(shadow_atlas->quadrants[p_quadrant]).size(); j++) {
+		glDeleteTextures(1, &std::get<2>(shadow_atlas->quadrants[p_quadrant])[j]);
+		glDeleteFramebuffers(1, &std::get<3>(shadow_atlas->quadrants[p_quadrant])[j]);
 	}
 
-	shadow_atlas->quadrants[p_quadrant].textures.clear();
-	shadow_atlas->quadrants[p_quadrant].fbos.clear();
+	std::get<2>(shadow_atlas->quadrants[p_quadrant]).clear();
+	std::get<3>(shadow_atlas->quadrants[p_quadrant]).clear();
 
-	shadow_atlas->quadrants[p_quadrant].shadows.clear();
-	shadow_atlas->quadrants[p_quadrant].shadows.resize(subdiv * subdiv);
-	shadow_atlas->quadrants[p_quadrant].subdivision = subdiv;
+	std::get<1>(shadow_atlas->quadrants[p_quadrant]).clear();
+	std::get<1>(shadow_atlas->quadrants[p_quadrant]).resize(subdiv * subdiv);
+	std::get<0>(shadow_atlas->quadrants[p_quadrant]) = subdiv;
 
 	// Cache the smallest subdiv (for faster allocation in light update).
 
 	shadow_atlas->smallest_subdiv = 1 << 30;
 
 	for (int i = 0; i < 4; i++) {
-		if (shadow_atlas->quadrants[i].subdivision) {
+		if (std::get<0>(shadow_atlas->quadrants[i])) {
 			shadow_atlas->smallest_subdiv =
-				MIN(shadow_atlas->smallest_subdiv, shadow_atlas->quadrants[i].subdivision);
+				MIN(shadow_atlas->smallest_subdiv, std::get<0>(shadow_atlas->quadrants[i]));
 		}
 	}
 
@@ -34287,8 +34256,8 @@ void GLES3::LightStorage::shadow_atlas_set_quadrant_subdivision(
 		swaps = 0;
 
 		for (int i = 0; i < 3; i++) {
-			if (shadow_atlas->quadrants[shadow_atlas->size_order[i]].subdivision <
-				shadow_atlas->quadrants[shadow_atlas->size_order[i + 1]].subdivision) {
+			if (std::get<0>(shadow_atlas->quadrants[shadow_atlas->size_order[i]]) <
+				std::get<0>(shadow_atlas->quadrants[shadow_atlas->size_order[i + 1]])) {
 				SWAP(shadow_atlas->size_order[i], shadow_atlas->size_order[i + 1]);
 				swaps++;
 			}
@@ -34321,7 +34290,7 @@ bool GLES3::LightStorage::shadow_atlas_update_light(
 	// Find the quadrants this fits into, and the best possible size it can fit into.
 	for (int i = 0; i < 4; i++) {
 		int q = shadow_atlas->size_order[i];
-		int sd = shadow_atlas->quadrants[q].subdivision;
+		int sd = std::get<0>(shadow_atlas->quadrants[q]);
 		if (sd == 0) {
 			continue; // Unused.
 		}
@@ -34359,20 +34328,20 @@ bool GLES3::LightStorage::shadow_atlas_update_light(
 
 		// Only re-allocate if a better option is available, and enough time has passed.
 		should_realloc =
-			shadow_atlas->quadrants[old_quadrant].subdivision != (uint32_t)best_subdiv &&
-			(tick - shadow_atlas->quadrants[old_quadrant].shadows[old_shadow].alloc_tick >
+			std::get<0>(shadow_atlas->quadrants[old_quadrant]) != (uint32_t)best_subdiv &&
+			(tick - std::get<4>(std::get<1>(shadow_atlas->quadrants[old_quadrant])[old_shadow]) >
 				shadow_atlas_realloc_tolerance_msec);
 		should_redraw =
-			shadow_atlas->quadrants[old_quadrant].shadows[old_shadow].version != p_light_version;
+			std::get<2>(std::get<1>(shadow_atlas->quadrants[old_quadrant])[old_shadow]) != p_light_version;
 
 		if (!should_realloc) {
-			shadow_atlas->quadrants[old_quadrant].shadows.write[old_shadow].version =
+			std::get<2>(std::get<1>(shadow_atlas->quadrants[old_quadrant]).write[old_shadow]) =
 				p_light_version;
 			// Already existing, see if it should redraw or it's just OK.
 			return should_redraw;
 		}
 
-		old_subdivision = shadow_atlas->quadrants[old_quadrant].subdivision;
+		old_subdivision = std::get<0>(shadow_atlas->quadrants[old_quadrant]);
 	}
 
 	bool is_omni = li->light_type == RSE::LIGHT_OMNI;
@@ -34387,21 +34356,21 @@ bool GLES3::LightStorage::shadow_atlas_update_light(
 	// Or for existing shadows that found a better atlas.
 	if (found_shadow) {
 		if (old_quadrant != SHADOW_INVALID) {
-			shadow_atlas->quadrants[old_quadrant].shadows.write[old_shadow].version = 0;
-			shadow_atlas->quadrants[old_quadrant].shadows.write[old_shadow].owner = RID();
+			std::get<2>(std::get<1>(shadow_atlas->quadrants[old_quadrant]).write[old_shadow]) = 0;
+			std::get<0>(std::get<1>(shadow_atlas->quadrants[old_quadrant]).write[old_shadow]) = RID();
 		}
 
 		uint32_t new_key = new_quadrant << QUADRANT_SHIFT;
 		new_key |= new_shadow;
 
-		ShadowAtlas::Quadrant::Shadow* sh =
-			&shadow_atlas->quadrants[new_quadrant].shadows.write[new_shadow];
+		ShadowAtlas::Shadow* sh =
+			&std::get<1>(shadow_atlas->quadrants[new_quadrant]).write[new_shadow];
 		_shadow_atlas_invalidate_shadow(sh, p_atlas, shadow_atlas, new_quadrant, new_shadow);
 
-		sh->owner = p_light_instance;
-		sh->owner_is_omni = is_omni;
-		sh->alloc_tick = tick;
-		sh->version = p_light_version;
+		std::get<0>(*sh) = p_light_instance;
+		std::get<1>(*sh) = is_omni;
+		std::get<4>(*sh) = tick;
+		std::get<2>(*sh) = p_light_version;
 
 		li->shadow_atlases.insert(p_atlas);
 
@@ -34421,16 +34390,16 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 	for (int i = p_quadrant_count - 1; i >= 0; i--) {
 		int qidx = p_in_quadrants[i];
 
-		if (shadow_atlas->quadrants[qidx].subdivision == (uint32_t)p_current_subdiv) {
+		if (std::get<0>(shadow_atlas->quadrants[qidx]) == (uint32_t)p_current_subdiv) {
 			return false;
 		}
 
 		// Look for an empty space.
-		int sc = shadow_atlas->quadrants[qidx].shadows.size();
-		const ShadowAtlas::Quadrant::Shadow* sarr = shadow_atlas->quadrants[qidx].shadows.ptr();
+		int sc = std::get<1>(shadow_atlas->quadrants[qidx]).size();
+		const ShadowAtlas::Shadow* sarr = std::get<1>(shadow_atlas->quadrants[qidx]).ptr();
 
 		// We have a free space in this quadrant, allocate a texture and use it.
-		if (sc > (int)shadow_atlas->quadrants[qidx].textures.size()) {
+		if (sc > (int)std::get<2>(shadow_atlas->quadrants[qidx]).size()) {
 			GLuint fbo_id = 0;
 			glGenFramebuffers(1, &fbo_id);
 			glBindFramebuffer(GL_FRAMEBUFFER, fbo_id);
@@ -34439,7 +34408,7 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 			glGenTextures(1, &texture_id);
 			glActiveTexture(GL_TEXTURE0);
 
-			int size = (shadow_atlas->size >> 1) / shadow_atlas->quadrants[qidx].subdivision;
+			int size = (shadow_atlas->size >> 1) / std::get<0>(shadow_atlas->quadrants[qidx]);
 
 			GLenum format = shadow_atlas->use_16_bits ? GL_DEPTH_COMPONENT16 : GL_DEPTH_COMPONENT24;
 			GLenum type = shadow_atlas->use_16_bits ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT;
@@ -34496,10 +34465,10 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 			glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
 
 			r_quadrant = qidx;
-			r_shadow = shadow_atlas->quadrants[qidx].textures.size();
+			r_shadow = std::get<2>(shadow_atlas->quadrants[qidx]).size();
 
-			shadow_atlas->quadrants[qidx].textures.push_back(texture_id);
-			shadow_atlas->quadrants[qidx].fbos.push_back(fbo_id);
+			std::get<2>(shadow_atlas->quadrants[qidx]).push_back(texture_id);
+			std::get<3>(shadow_atlas->quadrants[qidx]).push_back(fbo_id);
 
 			return true;
 		}
@@ -34509,12 +34478,12 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 			0; // Pass of the existing one, try to use the least recently used one (LRU fashion).
 
 		for (int j = 0; j < sc; j++) {
-			if (sarr[j].owner_is_omni != is_omni) {
+			if (std::get<1>(sarr[j]) != is_omni) {
 				// Existing light instance type doesn't match new light instance type skip.
 				continue;
 			}
 
-			LightInstance* sli = light_instance_owner.get_or_null(sarr[j].owner);
+			LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(sarr[j]));
 			if (!sli) {
 				// Found a released light instance.
 				found_used_idx = j;
@@ -34523,7 +34492,7 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 
 			if (sli->last_scene_pass != RasterizerSceneGLES3::get_scene_pass()) {
 				// Was just allocated, don't kill it so soon, wait a bit.
-				if (p_tick - sarr[j].alloc_tick < shadow_atlas_realloc_tolerance_msec) {
+				if (p_tick - std::get<4>(sarr[j]) < shadow_atlas_realloc_tolerance_msec) {
 					continue;
 				}
 
@@ -34545,15 +34514,15 @@ bool GLES3::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atlas, i
 	return false;
 }
 
-void GLES3::LightStorage::_shadow_atlas_invalidate_shadow(ShadowAtlas::Quadrant::Shadow* p_shadow,
+void GLES3::LightStorage::_shadow_atlas_invalidate_shadow(ShadowAtlas::Shadow* p_shadow,
 	RID p_atlas, ShadowAtlas* p_shadow_atlas, uint32_t p_quadrant, uint32_t p_shadow_idx)
 {
-	if (p_shadow->owner.is_valid()) {
-		LightInstance* sli = light_instance_owner.get_or_null(p_shadow->owner);
+	if (std::get<0>(*p_shadow).is_valid()) {
+		LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(*p_shadow));
 
-		p_shadow_atlas->shadow_owners.erase(p_shadow->owner);
-		p_shadow->version = 0;
-		p_shadow->owner = RID();
+		p_shadow_atlas->shadow_owners.erase(std::get<0>(*p_shadow));
+		std::get<2>(*p_shadow) = 0;
+		std::get<0>(*p_shadow) = RID();
 		sli->shadow_atlases.erase(p_atlas);
 	}
 }
@@ -35036,7 +35005,7 @@ MaterialData::~MaterialData()
 			GlobalShaderUniforms::Variable* v =
 				MaterialStorage::global_shader_uniforms.variables.getptr(E.key);
 			if (v) {
-				v->texture_materials.erase(self);
+				std::get<0>(*v).erase(self);
 			}
 		}
 		// unregister material from those using global textures
@@ -35194,8 +35163,8 @@ void GLES3::MaterialStorage::global_shader_parameter_remove(const String& p_name
 	}
 	GlobalShaderUniforms::Variable& gv = global_shader_uniforms.variables[p_name];
 
-	if (gv.buffer_index >= 0) {
-		global_shader_uniforms.buffer_usage[gv.buffer_index] = 0;
+	if (std::get<2>(gv) >= 0) {
+		global_shader_uniforms.buffer_usage[std::get<2>(gv)] = 0;
 		global_shader_uniforms.must_update_buffer_materials = true;
 	}
 	else {
@@ -35229,7 +35198,7 @@ RSE::GlobalShaderParameterType GLES3::MaterialStorage::global_shader_parameter_g
 		return RSE::GLOBAL_VAR_TYPE_MAX;
 	}
 
-	return global_shader_uniforms.variables[p_name].type;
+	return std::get<1>(global_shader_uniforms.variables[p_name]);
 }
 
 RSE::GlobalShaderParameterType GLES3::MaterialStorage::global_shader_parameter_get_type(
@@ -35691,11 +35660,11 @@ LocalVector<ShaderGLES3::TextureUniformData> get_texture_uniform_data(
 {
 	LocalVector<ShaderGLES3::TextureUniformData> texture_uniform_data;
 	for (int i = 0; i < texture_uniforms.size(); i++) {
-		int num_textures = texture_uniforms[i].array_size;
+		int num_textures = std::get<7>(texture_uniforms[i]);
 		if (num_textures == 0) {
 			num_textures = 1;
 		}
-		texture_uniform_data.push_back({texture_uniforms[i].name, num_textures});
+		texture_uniform_data.push_back({std::get<0>(texture_uniforms[i]), num_textures});
 	}
 	return texture_uniform_data;
 }
@@ -35726,26 +35695,26 @@ void ShaderData::_set_code_canvas(const String& p_code)
 	int blend_modei = BLEND_MODE_MIX;
 
 	ShaderCompiler::IdentifierActions actions;
-	actions.entry_point_stages["vertex"] = ShaderCompiler::STAGE_VERTEX;
-	actions.entry_point_stages["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
-	actions.entry_point_stages["light"] = ShaderCompiler::STAGE_FRAGMENT;
+	std::get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
+	std::get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
+	std::get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
 
-	actions.render_mode_values["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
-	actions.render_mode_values["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
-	actions.render_mode_values["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
-	actions.render_mode_values["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
-	actions.render_mode_values["blend_premul_alpha"] =
+	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
+	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
+	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
+	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
+	std::get<1>(actions)["blend_premul_alpha"] =
 		Pair<int*, int>(&blend_modei, BLEND_MODE_PMALPHA);
-	actions.render_mode_values["blend_disabled"] =
+	std::get<1>(actions)["blend_disabled"] =
 		Pair<int*, int>(&blend_modei, BLEND_MODE_DISABLED);
 
-	actions.usage_flag_pointers["texture_sdf"] = &uses_sdf;
-	actions.usage_flag_pointers["texture_sdf_normal"] = &uses_sdf;
-	actions.usage_flag_pointers["TIME"] = &uses_time;
-	actions.usage_flag_pointers["CUSTOM0"] = &uses_custom0;
-	actions.usage_flag_pointers["CUSTOM1"] = &uses_custom1;
+	std::get<3>(actions)["texture_sdf"] = &uses_sdf;
+	std::get<3>(actions)["texture_sdf_normal"] = &uses_sdf;
+	std::get<3>(actions)["TIME"] = &uses_time;
+	std::get<3>(actions)["CUSTOM0"] = &uses_custom0;
+	std::get<3>(actions)["CUSTOM1"] = &uses_custom1;
 
-	actions.uniforms = &uniforms;
+	std::get<7>(actions) = &uniforms;
 	Error err = std::get<5>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_CANVAS_ITEM, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
@@ -35816,7 +35785,7 @@ static void bind_uniforms_generic(const Vector<RID>& p_textures,
 			texture_uniforms[texture_uniform_index];
 		if (texture) {
 			glActiveTexture(GL_TEXTURE0 + texture_offset + ti);
-			GLenum target = target_from_type[texture_uniform.type];
+			GLenum target = target_from_type[std::get<1>(texture_uniform)];
 			if (target == _GL_TEXTURE_EXTERNAL_OES && !GLES3::Config::external_texture_supported) {
 				target = GL_TEXTURE_2D;
 			}
@@ -35825,11 +35794,11 @@ static void bind_uniforms_generic(const Vector<RID>& p_textures,
 				texture->render_target->used_in_frame = true;
 			}
 
-			texture->gl_set_filter(filter_mapping[int(texture_uniform.filter)]);
-			texture->gl_set_repeat(repeat_mapping[int(texture_uniform.repeat)]);
+			texture->gl_set_filter(filter_mapping[int(std::get<4>(texture_uniform))]);
+			texture->gl_set_repeat(repeat_mapping[int(std::get<5>(texture_uniform))]);
 		}
 		texture_uniform_count++;
-		if (texture_uniform_count >= texture_uniform.array_size) {
+		if (texture_uniform_count >= std::get<7>(texture_uniform)) {
 			texture_uniform_index++;
 			texture_uniform_count = 0;
 		}
@@ -35858,36 +35827,36 @@ void ShaderData::_set_code_sky(const String& p_code)
 	ShaderCompiler::GeneratedCode gen_code;
 
 	ShaderCompiler::IdentifierActions actions;
-	actions.entry_point_stages["sky"
+	std::get<0>(actions)["sky"
 ] = ShaderCompiler::STAGE_FRAGMENT;
 
-	actions.render_mode_flags["use_half_res_pass"] = &uses_half_res;
-	actions.render_mode_flags["use_quarter_res_pass"] = &uses_quarter_res;
+	std::get<2>(actions)["use_half_res_pass"] = &uses_half_res;
+	std::get<2>(actions)["use_quarter_res_pass"] = &uses_quarter_res;
 
-	actions.usage_flag_pointers["TIME"] = &uses_time;
-	actions.usage_flag_pointers["POSITION"] = &uses_position;
-	actions.usage_flag_pointers["LIGHT0_ENABLED"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT0_ENERGY"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT0_DIRECTION"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT0_COLOR"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT0_SIZE"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT1_ENABLED"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT1_ENERGY"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT1_DIRECTION"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT1_COLOR"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT1_SIZE"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT2_ENABLED"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT2_ENERGY"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT2_DIRECTION"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT2_COLOR"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT2_SIZE"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT3_ENABLED"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT3_ENERGY"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT3_DIRECTION"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT3_COLOR"] = &uses_light;
-	actions.usage_flag_pointers["LIGHT3_SIZE"] = &uses_light;
+	std::get<3>(actions)["TIME"] = &uses_time;
+	std::get<3>(actions)["POSITION"] = &uses_position;
+	std::get<3>(actions)["LIGHT0_ENABLED"] = &uses_light;
+	std::get<3>(actions)["LIGHT0_ENERGY"] = &uses_light;
+	std::get<3>(actions)["LIGHT0_DIRECTION"] = &uses_light;
+	std::get<3>(actions)["LIGHT0_COLOR"] = &uses_light;
+	std::get<3>(actions)["LIGHT0_SIZE"] = &uses_light;
+	std::get<3>(actions)["LIGHT1_ENABLED"] = &uses_light;
+	std::get<3>(actions)["LIGHT1_ENERGY"] = &uses_light;
+	std::get<3>(actions)["LIGHT1_DIRECTION"] = &uses_light;
+	std::get<3>(actions)["LIGHT1_COLOR"] = &uses_light;
+	std::get<3>(actions)["LIGHT1_SIZE"] = &uses_light;
+	std::get<3>(actions)["LIGHT2_ENABLED"] = &uses_light;
+	std::get<3>(actions)["LIGHT2_ENERGY"] = &uses_light;
+	std::get<3>(actions)["LIGHT2_DIRECTION"] = &uses_light;
+	std::get<3>(actions)["LIGHT2_COLOR"] = &uses_light;
+	std::get<3>(actions)["LIGHT2_SIZE"] = &uses_light;
+	std::get<3>(actions)["LIGHT3_ENABLED"] = &uses_light;
+	std::get<3>(actions)["LIGHT3_ENERGY"] = &uses_light;
+	std::get<3>(actions)["LIGHT3_DIRECTION"] = &uses_light;
+	std::get<3>(actions)["LIGHT3_COLOR"] = &uses_light;
+	std::get<3>(actions)["LIGHT3_SIZE"] = &uses_light;
 
-	actions.uniforms = &uniforms;
+	std::get<7>(actions) = &uniforms;
 
 	Error err = std::get<8>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_SKY, code, &actions, path, gen_code);
@@ -35999,107 +35968,107 @@ void ShaderData::_set_code_scene(const String& p_code)
 	int stencil_referencei = -1;
 
 	ShaderCompiler::IdentifierActions actions;
-	actions.entry_point_stages["vertex"] = ShaderCompiler::STAGE_VERTEX;
-	actions.entry_point_stages["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
-	actions.entry_point_stages["light"] = ShaderCompiler::STAGE_FRAGMENT;
+	std::get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
+	std::get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
+	std::get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
 
-	actions.render_mode_values["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
-	actions.render_mode_values["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
-	actions.render_mode_values["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
-	actions.render_mode_values["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
-	actions.render_mode_values["blend_premul_alpha"] =
+	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
+	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
+	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
+	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
+	std::get<1>(actions)["blend_premul_alpha"] =
 		Pair<int*, int>(&blend_modei, BLEND_MODE_PREMULT_ALPHA);
 
-	actions.render_mode_values["alpha_to_coverage"] =
+	std::get<1>(actions)["alpha_to_coverage"] =
 		Pair<int*, int>(&alpha_antialiasing_modei, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE);
-	actions.render_mode_values["alpha_to_coverage_and_one"] =
+	std::get<1>(actions)["alpha_to_coverage_and_one"] =
 		Pair<int*, int>(&alpha_antialiasing_modei, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE);
 
-	actions.render_mode_values["depth_draw_never"] =
+	std::get<1>(actions)["depth_draw_never"] =
 		Pair<int*, int>(&depth_drawi, DEPTH_DRAW_DISABLED);
-	actions.render_mode_values["depth_draw_opaque"] =
+	std::get<1>(actions)["depth_draw_opaque"] =
 		Pair<int*, int>(&depth_drawi, DEPTH_DRAW_OPAQUE);
-	actions.render_mode_values["depth_draw_always"] =
+	std::get<1>(actions)["depth_draw_always"] =
 		Pair<int*, int>(&depth_drawi, DEPTH_DRAW_ALWAYS);
 
-	actions.render_mode_values["depth_test_disabled"] = Pair<int*, int>(&depth_test_disabledi, 1);
-	actions.render_mode_values["depth_test_inverted"] = Pair<int*, int>(&depth_test_invertedi, 1);
+	std::get<1>(actions)["depth_test_disabled"] = Pair<int*, int>(&depth_test_disabledi, 1);
+	std::get<1>(actions)["depth_test_inverted"] = Pair<int*, int>(&depth_test_invertedi, 1);
 
-	actions.render_mode_values["cull_disabled"] =
+	std::get<1>(actions)["cull_disabled"] =
 		Pair<int*, int>(&cull_modei, RSE::CULL_MODE_DISABLED);
-	actions.render_mode_values["cull_front"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_FRONT);
-	actions.render_mode_values["cull_back"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_BACK);
+	std::get<1>(actions)["cull_front"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_FRONT);
+	std::get<1>(actions)["cull_back"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_BACK);
 
-	actions.render_mode_flags["unshaded"] = &unshaded;
-	actions.render_mode_flags["wireframe"] = &wireframe;
-	actions.render_mode_flags["particle_trails"] = &uses_particle_trails;
-	actions.render_mode_flags["world_vertex_coords"] = &uses_world_coordinates;
+	std::get<2>(actions)["unshaded"] = &unshaded;
+	std::get<2>(actions)["wireframe"] = &wireframe;
+	std::get<2>(actions)["particle_trails"] = &uses_particle_trails;
+	std::get<2>(actions)["world_vertex_coords"] = &uses_world_coordinates;
 
-	actions.usage_flag_pointers["ALPHA"] = &uses_alpha;
-	actions.usage_flag_pointers["ALPHA_SCISSOR_THRESHOLD"] = &uses_alpha;
+	std::get<3>(actions)["ALPHA"] = &uses_alpha;
+	std::get<3>(actions)["ALPHA_SCISSOR_THRESHOLD"] = &uses_alpha;
 	// Use alpha clip pipeline for alpha hash/dither.
 	// This prevents sorting issues inherent to alpha blending and allows such materials to cast
 	// shadows.
-	actions.usage_flag_pointers["ALPHA_HASH_SCALE"] = &uses_alpha;
-	actions.render_mode_flags["depth_prepass_alpha"] = &uses_depth_prepass_alpha;
+	std::get<3>(actions)["ALPHA_HASH_SCALE"] = &uses_alpha;
+	std::get<2>(actions)["depth_prepass_alpha"] = &uses_depth_prepass_alpha;
 
-	actions.usage_flag_pointers["SSS_STRENGTH"] = &uses_sss;
-	actions.usage_flag_pointers["SSS_TRANSMITTANCE_DEPTH"] = &uses_transmittance;
+	std::get<3>(actions)["SSS_STRENGTH"] = &uses_sss;
+	std::get<3>(actions)["SSS_TRANSMITTANCE_DEPTH"] = &uses_transmittance;
 
-	actions.usage_flag_pointers["DISCARD"] = &uses_discard;
-	actions.usage_flag_pointers["TIME"] = &uses_time;
-	actions.usage_flag_pointers["ROUGHNESS"] = &uses_roughness;
-	actions.usage_flag_pointers["NORMAL"] = &uses_normal;
-	actions.usage_flag_pointers["NORMAL_MAP"] = &uses_normal;
-	actions.usage_flag_pointers["BENT_NORMAL_MAP"] = &uses_bent_normal_texture;
+	std::get<3>(actions)["DISCARD"] = &uses_discard;
+	std::get<3>(actions)["TIME"] = &uses_time;
+	std::get<3>(actions)["ROUGHNESS"] = &uses_roughness;
+	std::get<3>(actions)["NORMAL"] = &uses_normal;
+	std::get<3>(actions)["NORMAL_MAP"] = &uses_normal;
+	std::get<3>(actions)["BENT_NORMAL_MAP"] = &uses_bent_normal_texture;
 
-	actions.usage_flag_pointers["POINT_SIZE"] = &uses_point_size;
-	actions.usage_flag_pointers["POINT_COORD"] = &uses_point_size;
+	std::get<3>(actions)["POINT_SIZE"] = &uses_point_size;
+	std::get<3>(actions)["POINT_COORD"] = &uses_point_size;
 
-	actions.write_flag_pointers["MODELVIEW_MATRIX"] = &writes_modelview_or_projection;
-	actions.write_flag_pointers["PROJECTION_MATRIX"] = &writes_modelview_or_projection;
-	actions.write_flag_pointers["VERTEX"] = &uses_vertex;
-	actions.write_flag_pointers["POSITION"] = &uses_position;
-	actions.write_flag_pointers["TANGENT"] = &writes_tangent;
-	actions.write_flag_pointers["BINORMAL"] = &writes_tangent;
+	std::get<4>(actions)["MODELVIEW_MATRIX"] = &writes_modelview_or_projection;
+	std::get<4>(actions)["PROJECTION_MATRIX"] = &writes_modelview_or_projection;
+	std::get<4>(actions)["VERTEX"] = &uses_vertex;
+	std::get<4>(actions)["POSITION"] = &uses_position;
+	std::get<4>(actions)["TANGENT"] = &writes_tangent;
+	std::get<4>(actions)["BINORMAL"] = &writes_tangent;
 
-	actions.usage_flag_pointers["TANGENT"] = &uses_tangent;
-	actions.usage_flag_pointers["BINORMAL"] = &uses_tangent;
-	actions.usage_flag_pointers["ANISOTROPY"] = &uses_tangent;
-	actions.usage_flag_pointers["ANISOTROPY_FLOW"] = &uses_tangent;
-	actions.usage_flag_pointers["COLOR"] = &uses_color;
-	actions.usage_flag_pointers["UV"] = &uses_uv;
-	actions.usage_flag_pointers["UV2"] = &uses_uv2;
-	actions.usage_flag_pointers["CUSTOM0"] = &uses_custom0;
-	actions.usage_flag_pointers["CUSTOM1"] = &uses_custom1;
-	actions.usage_flag_pointers["CUSTOM2"] = &uses_custom2;
-	actions.usage_flag_pointers["CUSTOM3"] = &uses_custom3;
-	actions.usage_flag_pointers["BONE_INDICES"] = &uses_bones;
-	actions.usage_flag_pointers["BONE_WEIGHTS"] = &uses_weights;
+	std::get<3>(actions)["TANGENT"] = &uses_tangent;
+	std::get<3>(actions)["BINORMAL"] = &uses_tangent;
+	std::get<3>(actions)["ANISOTROPY"] = &uses_tangent;
+	std::get<3>(actions)["ANISOTROPY_FLOW"] = &uses_tangent;
+	std::get<3>(actions)["COLOR"] = &uses_color;
+	std::get<3>(actions)["UV"] = &uses_uv;
+	std::get<3>(actions)["UV2"] = &uses_uv2;
+	std::get<3>(actions)["CUSTOM0"] = &uses_custom0;
+	std::get<3>(actions)["CUSTOM1"] = &uses_custom1;
+	std::get<3>(actions)["CUSTOM2"] = &uses_custom2;
+	std::get<3>(actions)["CUSTOM3"] = &uses_custom3;
+	std::get<3>(actions)["BONE_INDICES"] = &uses_bones;
+	std::get<3>(actions)["BONE_WEIGHTS"] = &uses_weights;
 
-	actions.stencil_mode_values["read"] = Pair<int*, int>(&stencil_readi, STENCIL_FLAG_READ);
-	actions.stencil_mode_values["write"] = Pair<int*, int>(&stencil_writei, STENCIL_FLAG_WRITE);
-	actions.stencil_mode_values["write_depth_fail"] =
+	std::get<5>(actions)["read"] = Pair<int*, int>(&stencil_readi, STENCIL_FLAG_READ);
+	std::get<5>(actions)["write"] = Pair<int*, int>(&stencil_writei, STENCIL_FLAG_WRITE);
+	std::get<5>(actions)["write_depth_fail"] =
 		Pair<int*, int>(&stencil_write_depth_faili, STENCIL_FLAG_WRITE_DEPTH_FAIL);
 
-	actions.stencil_mode_values["compare_less"] =
+	std::get<5>(actions)["compare_less"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_LESS);
-	actions.stencil_mode_values["compare_equal"] =
+	std::get<5>(actions)["compare_equal"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_EQUAL);
-	actions.stencil_mode_values["compare_less_or_equal"] =
+	std::get<5>(actions)["compare_less_or_equal"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_LESS_OR_EQUAL);
-	actions.stencil_mode_values["compare_greater"] =
+	std::get<5>(actions)["compare_greater"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_GREATER);
-	actions.stencil_mode_values["compare_not_equal"] =
+	std::get<5>(actions)["compare_not_equal"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_NOT_EQUAL);
-	actions.stencil_mode_values["compare_greater_or_equal"] =
+	std::get<5>(actions)["compare_greater_or_equal"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_GREATER_OR_EQUAL);
-	actions.stencil_mode_values["compare_always"] =
+	std::get<5>(actions)["compare_always"] =
 		Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_ALWAYS);
 
-	actions.stencil_reference = &stencil_referencei;
+	std::get<6>(actions) = &stencil_referencei;
 
-	actions.uniforms = &uniforms;
+	std::get<7>(actions) = &uniforms;
 
 	Error err = std::get<6>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_SPATIAL, code, &actions, path, gen_code);
@@ -36233,18 +36202,18 @@ void ShaderData::_set_code_particles(const String& p_code)
 	ShaderCompiler::GeneratedCode gen_code;
 
 	ShaderCompiler::IdentifierActions actions;
-	actions.entry_point_stages["start"] = ShaderCompiler::STAGE_VERTEX;
-	actions.entry_point_stages["process"] = ShaderCompiler::STAGE_VERTEX;
+	std::get<0>(actions)["start"] = ShaderCompiler::STAGE_VERTEX;
+	std::get<0>(actions)["process"] = ShaderCompiler::STAGE_VERTEX;
 
-	actions.usage_flag_pointers["COLLIDED"] = &uses_collision;
+	std::get<3>(actions)["COLLIDED"] = &uses_collision;
 
 	userdata_count = 0;
 	for (uint32_t i = 0; i < PARTICLES_MAX_USERDATAS; i++) {
 		userdatas_used[i] = false;
-		actions.usage_flag_pointers["USERDATA" + itos(i + 1)] = &userdatas_used[i];
+		std::get<3>(actions)["USERDATA" + itos(i + 1)] = &userdatas_used[i];
 	}
 
-	actions.uniforms = &uniforms;
+	std::get<7>(actions) = &uniforms;
 
 	Error err = std::get<7>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_PARTICLES, code, &actions, path, gen_code);
@@ -36298,16 +36267,16 @@ void ShaderData::_set_code_tex_blit(const String& p_code)
 	int blend_modei = BLEND_MODE_MIX;
 
 	ShaderCompiler::IdentifierActions actions;
-	actions.entry_point_stages["blit"] = ShaderCompiler::STAGE_FRAGMENT;
+	std::get<0>(actions)["blit"] = ShaderCompiler::STAGE_FRAGMENT;
 
-	actions.render_mode_values["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
-	actions.render_mode_values["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
-	actions.render_mode_values["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
-	actions.render_mode_values["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
-	actions.render_mode_values["blend_disabled"] =
+	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_modei, BLEND_MODE_ADD);
+	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MIX);
+	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_modei, BLEND_MODE_SUB);
+	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_modei, BLEND_MODE_MUL);
+	std::get<1>(actions)["blend_disabled"] =
 		Pair<int*, int>(&blend_modei, BLEND_MODE_DISABLED);
 
-	actions.uniforms = &uniforms;
+	std::get<7>(actions) = &uniforms;
 	Error err = std::get<9>(*MaterialStorage::shaders).compile(
 		RSE::SHADER_TEXTURE_BLIT, code, &actions, path, gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
@@ -43268,24 +43237,24 @@ void GLES3::TextureStorage::texture_debug_usage(List<RenderingServerTypes::Textu
 			continue;
 		}
 		RenderingServerTypes::TextureInfo tinfo;
-		tinfo.path = t->path;
-		tinfo.format = t->format;
-		tinfo.width = t->alloc_width;
-		tinfo.height = t->alloc_height;
-		tinfo.bytes = t->total_data_size;
-		tinfo.type = static_cast<RSE::TextureType>(t->type);
+		std::get<6>(tinfo) = t->path;
+		std::get<4>(tinfo) = t->format;
+		std::get<1>(tinfo) = t->alloc_width;
+		std::get<2>(tinfo) = t->alloc_height;
+		std::get<5>(tinfo) = t->total_data_size;
+		std::get<7>(tinfo) = static_cast<RSE::TextureType>(t->type);
 
 		switch (t->type) {
 		case Texture::TYPE_3D:
-			tinfo.depth = t->depth;
+			std::get<3>(tinfo) = t->depth;
 			break;
 
 		case Texture::TYPE_LAYERED:
-			tinfo.depth = t->layers;
+			std::get<3>(tinfo) = t->layers;
 			break;
 
 		default:
-			tinfo.depth = 0;
+			std::get<3>(tinfo) = 0;
 			break;
 		}
 
@@ -48950,10 +48919,10 @@ void ShaderGLES3::_add_stage(const char* p_code, StageType p_stage_type)
 		if (l.begins_with("#GLOBALS")) {
 			switch (p_stage_type) {
 			case STAGE_TYPE_VERTEX:
-				chunk.type = ShaderStageChunk::TYPE_VERTEX_GLOBALS;
+				std::get<0>(chunk) = SHADER_STAGE_CHUNK_VERTEX_GLOBALS;
 				break;
 			case STAGE_TYPE_FRAGMENT:
-				chunk.type = ShaderStageChunk::TYPE_FRAGMENT_GLOBALS;
+				std::get<0>(chunk) = SHADER_STAGE_CHUNK_FRAGMENT_GLOBALS;
 				break;
 			default: {
 			}
@@ -48962,13 +48931,13 @@ void ShaderGLES3::_add_stage(const char* p_code, StageType p_stage_type)
 			push_chunk = true;
 		}
 		else if (l.begins_with("#MATERIAL_UNIFORMS")) {
-			chunk.type = ShaderStageChunk::TYPE_MATERIAL_UNIFORMS;
+			std::get<0>(chunk) = SHADER_STAGE_CHUNK_MATERIAL_UNIFORMS;
 			push_chunk = true;
 		}
 		else if (l.begins_with("#CODE")) {
-			chunk.type = ShaderStageChunk::TYPE_CODE;
+			std::get<0>(chunk) = SHADER_STAGE_CHUNK_CODE;
 			push_chunk = true;
-			chunk.code =
+			std::get<1>(chunk) =
 				l.replace_first("#CODE", String()).remove_char(':').strip_edges().to_upper();
 		}
 		else {
@@ -48978,8 +48947,8 @@ void ShaderGLES3::_add_stage(const char* p_code, StageType p_stage_type)
 		if (push_chunk) {
 			if (text != String()) {
 				ShaderStageChunk text_chunk;
-				text_chunk.type = ShaderStageChunk::TYPE_TEXT;
-				text_chunk.text = text.utf8();
+				std::get<0>(text_chunk) = SHADER_STAGE_CHUNK_TEXT;
+				std::get<2>(text_chunk) = text.utf8();
 				stage_templates[p_stage_type].push_back(text_chunk);
 				text = String();
 			}
@@ -48988,8 +48957,8 @@ void ShaderGLES3::_add_stage(const char* p_code, StageType p_stage_type)
 
 		if (text != String()) {
 			ShaderStageChunk text_chunk;
-			text_chunk.type = ShaderStageChunk::TYPE_TEXT;
-			text_chunk.text = text.utf8();
+			std::get<0>(text_chunk) = SHADER_STAGE_CHUNK_TEXT;
+			std::get<2>(text_chunk) = text.utf8();
 			stage_templates[p_stage_type].push_back(text_chunk);
 			text = String();
 		}
@@ -49136,25 +49105,25 @@ void ShaderGLES3::_build_variant_code(StringBuilder& builder, uint32_t p_variant
 	const StageTemplate& stage_template = stage_templates[p_stage_type];
 	for (uint32_t i = 0; i < stage_template.size(); i++) {
 		const ShaderStageChunk& chunk = stage_template[i];
-		switch (chunk.type) {
-		case ShaderStageChunk::TYPE_MATERIAL_UNIFORMS: {
+		switch (std::get<0>(chunk)) {
+		case SHADER_STAGE_CHUNK_MATERIAL_UNIFORMS: {
 			builder.append(String::utf8(
 				p_version->uniforms.get_data())); // uniforms (same for vertex and fragment)
 		} break;
-		case ShaderStageChunk::TYPE_VERTEX_GLOBALS: {
+		case SHADER_STAGE_CHUNK_VERTEX_GLOBALS: {
 			builder.append(String::utf8(p_version->vertex_globals.get_data())); // vertex globals
 		} break;
-		case ShaderStageChunk::TYPE_FRAGMENT_GLOBALS: {
+		case SHADER_STAGE_CHUNK_FRAGMENT_GLOBALS: {
 			builder.append(
 				String::utf8(p_version->fragment_globals.get_data())); // fragment globals
 		} break;
-		case ShaderStageChunk::TYPE_CODE: {
-			if (p_version->code_sections.has(chunk.code)) {
-				builder.append(String::utf8(p_version->code_sections[chunk.code].get_data()));
+		case SHADER_STAGE_CHUNK_CODE: {
+			if (p_version->code_sections.has(std::get<1>(chunk))) {
+				builder.append(String::utf8(p_version->code_sections[std::get<1>(chunk)].get_data()));
 			}
 		} break;
-		case ShaderStageChunk::TYPE_TEXT: {
-			builder.append(String::utf8(chunk.text.get_data()));
+		case SHADER_STAGE_CHUNK_TEXT: {
+			builder.append(String::utf8(std::get<2>(chunk).get_data()));
 		} break;
 		}
 	}
@@ -49395,9 +49364,9 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderGLES3::version_get_native_sou
 	RenderingServerTypes::ShaderNativeSourceCode source_code;
 	ERR_FAIL_NULL_V(version, source_code);
 
-	source_code.versions.resize(variant_count);
+	source_code.resize(variant_count);
 
-	for (int i = 0; i < source_code.versions.size(); i++) {
+	for (int i = 0; i < source_code.size(); i++) {
 		// vertex stage
 
 		{
@@ -49405,11 +49374,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderGLES3::version_get_native_sou
 			_build_variant_code(
 				builder, i, version, STAGE_TYPE_VERTEX, specialization_default_mask);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			RenderingServerTypes::ShaderNativeSourceStage stage;
 			stage.first = "vertex";
 			stage.second = builder.as_string();
 
-			source_code.versions.write[i].push_back(stage);
+			source_code.write[i].push_back(stage);
 		}
 
 		// fragment stage
@@ -49418,11 +49387,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderGLES3::version_get_native_sou
 			_build_variant_code(
 				builder, i, version, STAGE_TYPE_FRAGMENT, specialization_default_mask);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			RenderingServerTypes::ShaderNativeSourceStage stage;
 			stage.first = "fragment";
 			stage.second = builder.as_string();
 
-			source_code.versions.write[i].push_back(stage);
+			source_code.write[i].push_back(stage);
 		}
 	}
 

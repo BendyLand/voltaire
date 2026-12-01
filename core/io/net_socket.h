@@ -649,16 +649,16 @@ private:
 	static bool create_missing_resources_if_class_unavailable;
 	static HashMap<String, Vector<String>> translation_remaps;
 
+public:
 	static String _path_remap(const String& p_path, bool* r_translation_remapped = nullptr);
-	friend class Resource;
-
-	static SelfList<Resource>::List remapped_list;
-
-	friend class ResourceFormatImporter;
-
 	static Ref<Resource> _load(const String& p_path, const String& p_original_path,
 		const String& p_type_hint, CacheMode p_cache_mode, Error* r_error, bool p_use_sub_threads,
 		float* r_progress);
+
+private:
+	friend class Resource;
+
+	static SelfList<Resource>::List remapped_list;
 
 	static ResourceLoadedCallback _loaded_callback;
 
@@ -1330,12 +1330,8 @@ public:
 #include "core/string/ustring.h"
 #include "core/templates/list.h"
 
-class ImageLoader;
-
 class ImageFormatLoader final : public RefCounted
 {
-	friend class ImageLoader;
-
 public:
 	enum LoaderFlags
 	{
@@ -1363,35 +1359,34 @@ public:
 	bool recognize(const String& p_extension) const;
 };
 
-class ImageLoader
+namespace ImageLoader
 {
-public:
-	static inline Vector<Ref<ImageFormatLoader>> loader;
-	static HashMap<Color, Color> svg_forced_color_map;
+	inline Vector<Ref<ImageFormatLoader>> loader;
+	extern HashMap<Color, Color> svg_forced_color_map;
 
-	static void _svg_replace_color_property(
+	void _svg_replace_color_property(
 		const HashMap<Color, Color>& p_color_map, const String& p_prefix, String& r_string);
-	static Ref<Image> load_mem_svg(const uint8_t* p_svg, int p_size, float p_scale);
-	static void set_forced_color_map(const HashMap<Color, Color>& p_color_map);
-	static Error create_image_from_utf8_buffer(
+	Ref<Image> load_mem_svg(const uint8_t* p_svg, int p_size, float p_scale);
+	void set_forced_color_map(const HashMap<Color, Color>& p_color_map);
+	Error create_image_from_utf8_buffer(
 		Ref<Image> p_image, const uint8_t* p_buffer, int p_buffer_size, float p_scale, bool p_upsample);
-	static Error create_image_from_utf8_buffer(
+	Error create_image_from_utf8_buffer(
 		Ref<Image> p_image, const PackedByteArray& p_buffer, float p_scale, bool p_upsample);
-	static Error create_image_from_string(Ref<Image> p_image, String p_string, float p_scale,
+	Error create_image_from_string(Ref<Image> p_image, String p_string, float p_scale,
 		bool p_upsample, const HashMap<Color, Color>& p_color_map = HashMap<Color, Color>());
 
-	static Error load_image(const String& p_file, Ref<Image> p_image,
+	Error load_image(const String& p_file, Ref<Image> p_image,
 		Ref<FileAccess> p_custom = Ref<FileAccess>(),
 		uint32_t p_flags = ImageFormatLoader::FLAG_NONE,
 		float p_scale = 1.0);
-	static void get_recognized_extensions(List<String>* p_extensions);
-	static Ref<ImageFormatLoader> recognize(const String& p_extension);
+	void get_recognized_extensions(List<String>* p_extensions);
+	Ref<ImageFormatLoader> recognize(const String& p_extension);
 
-	static void add_image_format_loader(Ref<ImageFormatLoader> p_loader);
-	static void remove_image_format_loader(Ref<ImageFormatLoader> p_loader);
+	void add_image_format_loader(Ref<ImageFormatLoader> p_loader);
+	void remove_image_format_loader(Ref<ImageFormatLoader> p_loader);
 
-	static void cleanup();
-};
+	void cleanup();
+} // namespace ImageLoader
 
 class ResourceFormatSaver : public RefCounted
 {
@@ -1568,16 +1563,16 @@ public:
 		const String& p_path, const HashMap<String, String>& p_map) override;
 };
 
-class ResourceFormatSaverBinaryInstance
+class ResourceFormatSaverBinary : public ResourceFormatSaver
 {
 	String local_path;
 	String path;
 
-	bool relative_paths;
-	bool bundle_resources;
-	bool skip_editor;
-	bool big_endian;
-	bool takeover_paths;
+	bool relative_paths = false;
+	bool bundle_resources = false;
+	bool skip_editor = false;
+	bool big_endian = false;
+	bool takeover_paths = false;
 	String magic;
 	HashSet<Ref<Resource>> resource_set;
 
@@ -1586,8 +1581,6 @@ class ResourceFormatSaverBinaryInstance
 
 	HashMap<Ref<Resource>, int> external_resources;
 	List<Ref<Resource>> saved_resources;
-
-
 
 	static void _pad_buffer(Ref<FileAccess> r_file, int p_bytes);
 	static void save_unicode_string(
@@ -1607,12 +1600,8 @@ public:
 	};
 
 	Error save(const String& p_path, const Ref<Resource>& p_resource, uint32_t p_flags = 0);
-	Error set_uid(const String& p_path, ResourceUID::ID p_uid);
-};
+	Error _set_uid_instance(const String& p_path, ResourceUID::ID p_uid);
 
-class ResourceFormatSaverBinary : public ResourceFormatSaver
-{
-public:
 	virtual Error save(
 		const Ref<Resource>& p_resource, const String& p_path, uint32_t p_flags = 0) override;
 	virtual Error set_uid(const String& p_path, ResourceUID::ID p_uid) override;
@@ -1622,6 +1611,8 @@ public:
 
 	ResourceFormatSaverBinary() = default;
 };
+
+using ResourceFormatSaverBinaryInstance = ResourceFormatSaverBinary;
 
 #define META_PROPERTY_MISSING_RESOURCES "metadata/_missing_resources"
 #define META_MISSING_RESOURCES "_missing_resources"
@@ -1637,92 +1628,81 @@ Error image_to_png(const Ref<Image> &p_image, Vector<uint8_t> &p_buffer);
 } // namespace PNGDriverCommon
 
 class ResourceImporter;
-class ResourceFormatImporter;
 
 typedef Ref<Resource> (*ResourceFormatImporterLoadOnStartup)(
 	const String& p_path, Error* r_error, bool p_use_sub_threads, float* r_progress,
 	ResourceFormatLoader::CacheMode p_cache_mode);
 
-class ResourceFormatImporter final
+namespace ResourceFormatImporter
 {
-public:
 	using CacheMode = ResourceFormatLoader::CacheMode;
-
-private:
 	using PathAndType = Pair<Pair<Pair<String, String>, Pair<String, String>>, ResourceUID::ID>;
 
-	static Error _get_path_and_type(const String& p_path, PathAndType& r_path_and_type, bool p_load,
+	Error _get_path_and_type(const String& p_path, PathAndType& r_path_and_type, bool p_load,
 		bool* r_valid = nullptr);
 
+	inline Vector<Ref<ResourceImporter>>* importers = nullptr;
 
-	static inline Vector<Ref<ResourceImporter>>* importers = nullptr;
+	void initialize();
+	void finalize();
+	_FORCE_INLINE_ bool is_initialized() { return importers != nullptr; }
 
-public:
-	static void initialize();
-	static void finalize();
-	_FORCE_INLINE_ static bool is_initialized() { return importers != nullptr; }
-
-	static Ref<Resource> load(const String& p_path, const String& p_original_path = "",
+	Ref<Resource> load(const String& p_path, const String& p_original_path = "",
 		Error* r_error = nullptr, bool p_use_sub_threads = false, float* r_progress = nullptr,
 		CacheMode p_cache_mode = ResourceFormatLoader::CACHE_MODE_REUSE);
-	static Ref<Resource> load_internal(const String& p_path, Error* r_error, bool p_use_sub_threads,
+	Ref<Resource> load_internal(const String& p_path, Error* r_error, bool p_use_sub_threads,
 		float* r_progress, CacheMode p_cache_mode, bool p_silence_errors);
-	static void get_recognized_extensions(List<String>* p_extensions);
-	static void get_recognized_extensions_for_type(
+	void get_recognized_extensions(List<String>* p_extensions);
+	void get_recognized_extensions_for_type(
 		const String& p_type, List<String>* p_extensions);
-	static bool recognize_path(
+	bool recognize_path(
 		const String& p_path, const String& p_for_type = String());
-	static bool handles_type(const String& p_type);
-	static String get_resource_type(const String& p_path);
-	static String get_resource_script_class(const String& p_path);
-	static ResourceUID::ID get_resource_uid(const String& p_path);
-	static bool has_custom_uid_support();
-	static bool is_import_valid(const String& p_path);
-	static void get_dependencies(
+	bool handles_type(const String& p_type);
+	String get_resource_type(const String& p_path);
+	String get_resource_script_class(const String& p_path);
+	ResourceUID::ID get_resource_uid(const String& p_path);
+	bool has_custom_uid_support();
+	bool is_import_valid(const String& p_path);
+	void get_dependencies(
 		const String& p_path, List<String>* p_dependencies, bool p_add_types = false);
 
-	static bool is_imported(const String& p_path) { return recognize_path(p_path); }
+	inline bool is_imported(const String& p_path) { return recognize_path(p_path); }
 
-	static String get_import_group_file(const String& p_path);
-	static void get_classes_used(const String& p_path, HashSet<String>* r_classes);
-	static bool exists(const String& p_path);
+	String get_import_group_file(const String& p_path);
+	void get_classes_used(const String& p_path, HashSet<String>* r_classes);
+	bool exists(const String& p_path);
 
-	static void get_build_dependencies(const String& p_path, HashSet<String>* r_dependencies);
+	void get_build_dependencies(const String& p_path, HashSet<String>* r_dependencies);
 
-	static int get_import_order(const String& p_path);
+	int get_import_order(const String& p_path);
 
-	static Error get_import_order_threads_and_importer(
+	Error get_import_order_threads_and_importer(
 		const String& p_path, int& r_order, bool& r_can_threads, String& r_importer);
 
-	static String get_internal_resource_path(const String& p_path);
-	static void get_internal_resource_path_list(const String& p_path, List<String>* r_paths);
+	String get_internal_resource_path(const String& p_path);
+	void get_internal_resource_path_list(const String& p_path, List<String>* r_paths);
 
-	static void add_importer(const Ref<ResourceImporter>& p_importer, bool p_first_priority = false);
+	void add_importer(const Ref<ResourceImporter>& p_importer, bool p_first_priority = false);
 
-	static void remove_importer(const Ref<ResourceImporter>& p_importer)
+	inline void remove_importer(const Ref<ResourceImporter>& p_importer)
 	{
 		if (importers) {
 			importers->erase(p_importer);
 		}
 	}
 
-	static Ref<ResourceImporter> get_importer_by_name(const String& p_name);
-	static Ref<ResourceImporter> get_importer_by_file(const String& p_file);
-	static void get_importers_for_file(const String& p_file, List<Ref<ResourceImporter>>* r_importers);
-	static void get_importers(List<Ref<ResourceImporter>>* r_importers);
+	Ref<ResourceImporter> get_importer_by_name(const String& p_name);
+	Ref<ResourceImporter> get_importer_by_file(const String& p_file);
+	void get_importers_for_file(const String& p_file, List<Ref<ResourceImporter>>* r_importers);
+	void get_importers(List<Ref<ResourceImporter>>* r_importers);
 
-	static bool are_import_settings_valid(const String& p_path);
-	static String get_import_settings_hash();
+	bool are_import_settings_valid(const String& p_path);
+	String get_import_settings_hash();
 
-	static String get_import_base_path(const String& p_for_file);
-	static Error get_resource_import_info(const String& p_path, String& r_type, ResourceUID::ID& r_uid,
+	String get_import_base_path(const String& p_for_file);
+	Error get_resource_import_info(const String& p_path, String& r_type, ResourceUID::ID& r_uid,
 		String& r_import_group_file);
-
-	ResourceFormatImporter() = delete;
-	ResourceFormatImporter(const ResourceFormatImporter&) = delete;
-	ResourceFormatImporter& operator=(const ResourceFormatImporter&) = delete;
-	~ResourceFormatImporter() = delete;
-};
+} // namespace ResourceFormatImporter
 
 
 class ResourceImporter : public RefCounted

@@ -12301,13 +12301,13 @@ void NativeMenuWindows::_menu_activate(HMENU p_menu, int p_index) const {
 	if (menu_lookup.has(p_menu)) {
 		MenuData *md = menus.get_or_null(menu_lookup[p_menu]);
 		if (md) {
-			int count = GetMenuItemCount(md->menu);
+			int count = GetMenuItemCount(std::get<0>(*md));
 			if (p_index >= 0 && p_index < count) {
 				MENUITEMINFOW item;
 				ZeroMemory(&item, sizeof(item));
 				item.cbSize = sizeof(item);
 				item.fMask = MIIM_STATE | MIIM_DATA;
-				if (GetMenuItemInfoW(md->menu, p_index, true, &item)) {
+				if (GetMenuItemInfoW(std::get<0>(*md), p_index, true, &item)) {
 					MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 					if (item_data) {
 						if (item_data->callback.is_valid()) {
@@ -12350,17 +12350,17 @@ RID NativeMenuWindows::get_system_menu(SystemMenus p_menu_id) const {
 
 RID NativeMenuWindows::create_menu() {
 	MenuData *md = memnew(MenuData);
-	md->menu = CreatePopupMenu();
+	std::get<0>(*md) = CreatePopupMenu();
 
 	MENUINFO menu_info;
 	ZeroMemory(&menu_info, sizeof(menu_info));
 	menu_info.cbSize = sizeof(menu_info);
 	menu_info.fMask = MIM_STYLE;
 	menu_info.dwStyle = MNS_NOTIFYBYPOS;
-	SetMenuInfo(md->menu, &menu_info);
+	SetMenuInfo(std::get<0>(*md), &menu_info);
 
 	RID rid = menus.make_rid(md);
-	menu_lookup[md->menu] = rid;
+	menu_lookup[std::get<0>(*md)] = rid;
 	return rid;
 }
 
@@ -12372,9 +12372,9 @@ void NativeMenuWindows::free_menu(const RID &p_rid) {
 	MenuData *md = menus.get_or_null(p_rid);
 	if (md) {
 		clear(p_rid);
-		DestroyMenu(md->menu);
+		DestroyMenu(std::get<0>(*md));
 		menus.free(p_rid);
-		menu_lookup.erase(md->menu);
+		menu_lookup.erase(std::get<0>(*md));
 		memdelete(md);
 	}
 }
@@ -12384,10 +12384,10 @@ Size2 NativeMenuWindows::get_size(const RID &p_rid) const {
 	ERR_FAIL_NULL_V(md, Size2());
 
 	Size2 size;
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	for (int i = 0; i < count; i++) {
 		RECT rect;
-		if (GetMenuItemRect(nullptr, md->menu, i, &rect)) {
+		if (GetMenuItemRect(nullptr, std::get<0>(*md), i, &rect)) {
 			size.x = MAX(size.x, rect.right - rect.left);
 			size.y += rect.bottom - rect.top;
 		}
@@ -12401,18 +12401,18 @@ void NativeMenuWindows::popup(const RID &p_rid, const Vector2i &p_position) {
 
 	HWND hwnd = (HWND)DisplayServer::window_get_native_handle(DisplayServerEnums::WINDOW_HANDLE, DisplayServerEnums::MAIN_WINDOW_ID);
 	UINT flags = TPM_HORIZONTAL | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_LEFTBUTTON | TPM_VERPOSANIMATION;
-	if (md->is_rtl) {
+	if (std::get<2>(*md)) {
 		flags |= TPM_LAYOUTRTL;
 	}
 	SetForegroundWindow(hwnd);
-	TrackPopupMenuEx(md->menu, flags, p_position.x, p_position.y, hwnd, nullptr);
+	TrackPopupMenuEx(std::get<0>(*md), flags, p_position.x, p_position.y, hwnd, nullptr);
 
-	if (md->close_cb.is_valid()) {
+	if (std::get<1>(*md).is_valid()) {
 		Variant ret;
 		Callable::CallError ce;
-		md->close_cb.callp(nullptr, 0, ret, ce);
+		std::get<1>(*md).callp(nullptr, 0, ret, ce);
 		if (ce.error != Callable::CallError::CALL_OK) {
-			ERR_PRINT(vformat("Failed to execute popup close callback: %s.", Variant::get_callable_error_text(md->close_cb, nullptr, 0, ce)));
+			ERR_PRINT(vformat("Failed to execute popup close callback: %s.", Variant::get_callable_error_text(std::get<1>(*md), nullptr, 0, ce)));
 		}
 	}
 
@@ -12423,10 +12423,10 @@ void NativeMenuWindows::set_interface_direction(const RID &p_rid, bool p_is_rtl)
 	MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
 
-	if (md->is_rtl == p_is_rtl) {
+	if (std::get<2>(*md) == p_is_rtl) {
 		return;
 	}
-	md->is_rtl = p_is_rtl;
+	std::get<2>(*md) = p_is_rtl;
 }
 
 void NativeMenuWindows::set_popup_open_callback(const RID &p_rid, const Callable &p_callback) {
@@ -12442,14 +12442,14 @@ void NativeMenuWindows::set_popup_close_callback(const RID &p_rid, const Callabl
 	MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
 
-	md->close_cb = p_callback;
+	std::get<1>(*md) = p_callback;
 }
 
 Callable NativeMenuWindows::get_popup_close_callback(const RID &p_rid) const {
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, Callable());
 
-	return md->close_cb;
+	return std::get<1>(*md);
 }
 
 void NativeMenuWindows::set_minimum_width(const RID &p_rid, float p_width) {
@@ -12471,12 +12471,12 @@ int NativeMenuWindows::add_submenu_item(const RID &p_rid, const String &p_label,
 	MenuData *md_sub = menus.get_or_null(p_submenu_rid);
 	ERR_FAIL_NULL_V(md, -1);
 	ERR_FAIL_NULL_V(md_sub, -1);
-	ERR_FAIL_COND_V_MSG(md->menu == md_sub->menu, -1, "Can't set submenu to self!");
+	ERR_FAIL_COND_V_MSG(std::get<0>(*md) == std::get<0>(*md_sub), -1, "Can't set submenu to self!");
 
 	if (p_index == -1) {
-		p_index = GetMenuItemCount(md->menu);
+		p_index = GetMenuItemCount(std::get<0>(*md));
 	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(md->menu));
+		p_index = CLAMP(p_index, 0, GetMenuItemCount(std::get<0>(*md)));
 	}
 
 	MenuItemData *item_data = memnew(MenuItemData);
@@ -12491,11 +12491,11 @@ int NativeMenuWindows::add_submenu_item(const RID &p_rid, const String &p_label,
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA | MIIM_SUBMENU;
 	item.fType = MFT_STRING;
-	item.hSubMenu = md_sub->menu;
+	item.hSubMenu = std::get<0>(*md_sub);
 	item.dwItemData = (ULONG_PTR)item_data;
 	item.dwTypeData = (LPWSTR)label.get_data();
 
-	if (!InsertMenuItemW(md->menu, p_index, true, &item)) {
+	if (!InsertMenuItemW(std::get<0>(*md), p_index, true, &item)) {
 		memdelete(item_data);
 		return -1;
 	}
@@ -12507,9 +12507,9 @@ int NativeMenuWindows::add_item(const RID &p_rid, const String &p_label, const C
 	ERR_FAIL_NULL_V(md, -1);
 
 	if (p_index == -1) {
-		p_index = GetMenuItemCount(md->menu);
+		p_index = GetMenuItemCount(std::get<0>(*md));
 	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(md->menu));
+		p_index = CLAMP(p_index, 0, GetMenuItemCount(std::get<0>(*md)));
 	}
 
 	MenuItemData *item_data = memnew(MenuItemData);
@@ -12528,7 +12528,7 @@ int NativeMenuWindows::add_item(const RID &p_rid, const String &p_label, const C
 	item.dwItemData = (ULONG_PTR)item_data;
 	item.dwTypeData = (LPWSTR)label.get_data();
 
-	if (!InsertMenuItemW(md->menu, p_index, true, &item)) {
+	if (!InsertMenuItemW(std::get<0>(*md), p_index, true, &item)) {
 		memdelete(item_data);
 		return -1;
 	}
@@ -12540,9 +12540,9 @@ int NativeMenuWindows::add_check_item(const RID &p_rid, const String &p_label, c
 	ERR_FAIL_NULL_V(md, -1);
 
 	if (p_index == -1) {
-		p_index = GetMenuItemCount(md->menu);
+		p_index = GetMenuItemCount(std::get<0>(*md));
 	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(md->menu));
+		p_index = CLAMP(p_index, 0, GetMenuItemCount(std::get<0>(*md)));
 	}
 
 	MenuItemData *item_data = memnew(MenuItemData);
@@ -12561,7 +12561,7 @@ int NativeMenuWindows::add_check_item(const RID &p_rid, const String &p_label, c
 	item.dwItemData = (ULONG_PTR)item_data;
 	item.dwTypeData = (LPWSTR)label.get_data();
 
-	if (!InsertMenuItemW(md->menu, p_index, true, &item)) {
+	if (!InsertMenuItemW(std::get<0>(*md), p_index, true, &item)) {
 		memdelete(item_data);
 		return -1;
 	}
@@ -12573,9 +12573,9 @@ int NativeMenuWindows::add_icon_item(const RID &p_rid, const Ref<Texture2D> &p_i
 	ERR_FAIL_NULL_V(md, -1);
 
 	if (p_index == -1) {
-		p_index = GetMenuItemCount(md->menu);
+		p_index = GetMenuItemCount(std::get<0>(*md));
 	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(md->menu));
+		p_index = CLAMP(p_index, 0, GetMenuItemCount(std::get<0>(*md)));
 	}
 
 	MenuItemData *item_data = memnew(MenuItemData);
@@ -12603,7 +12603,7 @@ int NativeMenuWindows::add_icon_item(const RID &p_rid, const Ref<Texture2D> &p_i
 	item.dwTypeData = (LPWSTR)label.get_data();
 	item.hbmpItem = item_data->bmp;
 
-	if (!InsertMenuItemW(md->menu, p_index, true, &item)) {
+	if (!InsertMenuItemW(std::get<0>(*md), p_index, true, &item)) {
 		memdelete(item_data);
 		return -1;
 	}
@@ -12615,9 +12615,9 @@ int NativeMenuWindows::add_icon_check_item(const RID &p_rid, const Ref<Texture2D
 	ERR_FAIL_NULL_V(md, -1);
 
 	if (p_index == -1) {
-		p_index = GetMenuItemCount(md->menu);
+		p_index = GetMenuItemCount(std::get<0>(*md));
 	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(md->menu));
+		p_index = CLAMP(p_index, 0, GetMenuItemCount(std::get<0>(*md)));
 	}
 
 	MenuItemData *item_data = memnew(MenuItemData);
@@ -12645,7 +12645,7 @@ int NativeMenuWindows::add_icon_check_item(const RID &p_rid, const Ref<Texture2D
 	item.dwTypeData = (LPWSTR)label.get_data();
 	item.hbmpItem = item_data->bmp;
 
-	if (!InsertMenuItemW(md->menu, p_index, true, &item)) {
+	if (!InsertMenuItemW(std::get<0>(*md), p_index, true, &item)) {
 		memdelete(item_data);
 		return -1;
 	}
@@ -12657,9 +12657,9 @@ int NativeMenuWindows::add_radio_check_item(const RID &p_rid, const String &p_la
 	ERR_FAIL_NULL_V(md, -1);
 
 	if (p_index == -1) {
-		p_index = GetMenuItemCount(md->menu);
+		p_index = GetMenuItemCount(std::get<0>(*md));
 	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(md->menu));
+		p_index = CLAMP(p_index, 0, GetMenuItemCount(std::get<0>(*md)));
 	}
 
 	MenuItemData *item_data = memnew(MenuItemData);
@@ -12678,7 +12678,7 @@ int NativeMenuWindows::add_radio_check_item(const RID &p_rid, const String &p_la
 	item.dwItemData = (ULONG_PTR)item_data;
 	item.dwTypeData = (LPWSTR)label.get_data();
 
-	if (!InsertMenuItemW(md->menu, p_index, true, &item)) {
+	if (!InsertMenuItemW(std::get<0>(*md), p_index, true, &item)) {
 		memdelete(item_data);
 		return -1;
 	}
@@ -12690,9 +12690,9 @@ int NativeMenuWindows::add_icon_radio_check_item(const RID &p_rid, const Ref<Tex
 	ERR_FAIL_NULL_V(md, -1);
 
 	if (p_index == -1) {
-		p_index = GetMenuItemCount(md->menu);
+		p_index = GetMenuItemCount(std::get<0>(*md));
 	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(md->menu));
+		p_index = CLAMP(p_index, 0, GetMenuItemCount(std::get<0>(*md)));
 	}
 
 	MenuItemData *item_data = memnew(MenuItemData);
@@ -12720,7 +12720,7 @@ int NativeMenuWindows::add_icon_radio_check_item(const RID &p_rid, const Ref<Tex
 	item.dwTypeData = (LPWSTR)label.get_data();
 	item.hbmpItem = item_data->bmp;
 
-	if (!InsertMenuItemW(md->menu, p_index, true, &item)) {
+	if (!InsertMenuItemW(std::get<0>(*md), p_index, true, &item)) {
 		memdelete(item_data);
 		return -1;
 	}
@@ -12732,9 +12732,9 @@ int NativeMenuWindows::add_multistate_item(const RID &p_rid, const String &p_lab
 	ERR_FAIL_NULL_V(md, -1);
 
 	if (p_index == -1) {
-		p_index = GetMenuItemCount(md->menu);
+		p_index = GetMenuItemCount(std::get<0>(*md));
 	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(md->menu));
+		p_index = CLAMP(p_index, 0, GetMenuItemCount(std::get<0>(*md)));
 	}
 
 	MenuItemData *item_data = memnew(MenuItemData);
@@ -12753,7 +12753,7 @@ int NativeMenuWindows::add_multistate_item(const RID &p_rid, const String &p_lab
 	item.dwItemData = (ULONG_PTR)item_data;
 	item.dwTypeData = (LPWSTR)label.get_data();
 
-	if (!InsertMenuItemW(md->menu, p_index, true, &item)) {
+	if (!InsertMenuItemW(std::get<0>(*md), p_index, true, &item)) {
 		memdelete(item_data);
 		return -1;
 	}
@@ -12765,9 +12765,9 @@ int NativeMenuWindows::add_separator(const RID &p_rid, int p_index) {
 	ERR_FAIL_NULL_V(md, -1);
 
 	if (p_index == -1) {
-		p_index = GetMenuItemCount(md->menu);
+		p_index = GetMenuItemCount(std::get<0>(*md));
 	} else {
-		p_index = CLAMP(p_index, 0, GetMenuItemCount(md->menu));
+		p_index = CLAMP(p_index, 0, GetMenuItemCount(std::get<0>(*md)));
 	}
 
 	MenuItemData *item_data = memnew(MenuItemData);
@@ -12782,7 +12782,7 @@ int NativeMenuWindows::add_separator(const RID &p_rid, int p_index) {
 	item.fType = MFT_SEPARATOR;
 	item.dwItemData = (ULONG_PTR)item_data;
 
-	if (!InsertMenuItemW(md->menu, p_index, true, &item)) {
+	if (!InsertMenuItemW(std::get<0>(*md), p_index, true, &item)) {
 		memdelete(item_data);
 		return -1;
 	}
@@ -12794,18 +12794,18 @@ int NativeMenuWindows::find_item_index_with_text(const RID &p_rid, const String 
 	ERR_FAIL_NULL_V(md, -1);
 
 	MENUITEMINFOW item;
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	for (int i = 0; i < count; i++) {
 		ZeroMemory(&item, sizeof(item));
 		item.cbSize = sizeof(item);
 		item.fMask = MIIM_STRING;
 		item.dwTypeData = nullptr;
-		if (GetMenuItemInfoW(md->menu, i, true, &item)) {
+		if (GetMenuItemInfoW(std::get<0>(*md), i, true, &item)) {
 			item.cch++;
 			Char16String str;
 			str.resize_uninitialized(item.cch);
 			item.dwTypeData = (LPWSTR)str.ptrw();
-			if (GetMenuItemInfoW(md->menu, i, true, &item)) {
+			if (GetMenuItemInfoW(std::get<0>(*md), i, true, &item)) {
 				if (String::utf16((const char16_t *)str.get_data()) == p_text) {
 					return i;
 				}
@@ -12820,12 +12820,12 @@ int NativeMenuWindows::find_item_index_with_tag(const RID &p_rid, const Variant 
 	ERR_FAIL_NULL_V(md, -1);
 
 	MENUITEMINFOW item;
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	for (int i = 0; i < count; i++) {
 		ZeroMemory(&item, sizeof(item));
 		item.cbSize = sizeof(item);
 		item.fMask = MIIM_DATA;
-		if (GetMenuItemInfoW(md->menu, i, true, &item)) {
+		if (GetMenuItemInfoW(std::get<0>(*md), i, true, &item)) {
 			MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 			if (item_data) {
 				if (item_data->meta == p_tag) {
@@ -12841,14 +12841,14 @@ bool NativeMenuWindows::is_item_checked(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, false);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, false);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, false);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_STATE | MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->checked;
@@ -12861,14 +12861,14 @@ bool NativeMenuWindows::is_item_checkable(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, false);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, false);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, false);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->checkable_type == CHECKABLE_TYPE_CHECK_BOX;
@@ -12881,14 +12881,14 @@ bool NativeMenuWindows::is_item_radio_checkable(const RID &p_rid, int p_idx) con
 	ERR_FAIL_COND_V(p_idx < 0, false);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, false);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, false);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->checkable_type == CHECKABLE_TYPE_RADIO_BUTTON;
@@ -12901,14 +12901,14 @@ Callable NativeMenuWindows::get_item_callback(const RID &p_rid, int p_idx) const
 	ERR_FAIL_COND_V(p_idx < 0, Callable());
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, Callable());
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, Callable());
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->callback;
@@ -12926,14 +12926,14 @@ Variant NativeMenuWindows::get_item_tag(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, Variant());
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, Variant());
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, Variant());
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->meta;
@@ -12946,7 +12946,7 @@ String NativeMenuWindows::get_item_text(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, String());
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, String());
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, String());
 
 	MENUITEMINFOW item;
@@ -12954,12 +12954,12 @@ String NativeMenuWindows::get_item_text(const RID &p_rid, int p_idx) const {
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_STRING;
 	item.dwTypeData = nullptr;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		item.cch++;
 		Char16String str;
 		str.resize_uninitialized(item.cch);
 		item.dwTypeData = (LPWSTR)str.ptrw();
-		if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+		if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 			return String::utf16((const char16_t *)str.get_data());
 		}
 	}
@@ -12970,14 +12970,14 @@ RID NativeMenuWindows::get_item_submenu(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, RID());
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, RID());
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, RID());
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_SUBMENU;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		if (menu_lookup.has(item.hSubMenu)) {
 			return menu_lookup[item.hSubMenu];
 		}
@@ -12994,14 +12994,14 @@ bool NativeMenuWindows::is_item_disabled(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, false);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, false);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, false);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_STATE;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		return (item.fState & MFS_DISABLED) == MFS_DISABLED;
 	}
 	return false;
@@ -13021,14 +13021,14 @@ int NativeMenuWindows::get_item_state(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, -1);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, -1);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, -1);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->state;
@@ -13041,14 +13041,14 @@ int NativeMenuWindows::get_item_max_states(const RID &p_rid, int p_idx) const {
 	ERR_FAIL_COND_V(p_idx < 0, -1);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, -1);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, -1);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return item_data->max_states;
@@ -13061,14 +13061,14 @@ Ref<Texture2D> NativeMenuWindows::get_item_icon(const RID &p_rid, int p_idx) con
 	ERR_FAIL_COND_V(p_idx < 0, Ref<Texture2D>());
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, Ref<Texture2D>());
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, Ref<Texture2D>());
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			return ImageTexture::create_from_image(item_data->img);
@@ -13086,14 +13086,14 @@ void NativeMenuWindows::set_item_checked(const RID &p_rid, int p_idx, bool p_che
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_STATE | MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			item_data->checked = p_checked;
@@ -13103,7 +13103,7 @@ void NativeMenuWindows::set_item_checked(const RID &p_rid, int p_idx, bool p_che
 				item.fState &= ~MFS_CHECKED;
 			}
 		}
-		SetMenuItemInfoW(md->menu, p_idx, true, &item);
+		SetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item);
 	}
 }
 
@@ -13111,19 +13111,19 @@ void NativeMenuWindows::set_item_checkable(const RID &p_rid, int p_idx, bool p_c
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_FTYPE | MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			item.fType &= ~MFT_RADIOCHECK;
 			item_data->checkable_type = (p_checkable) ? CHECKABLE_TYPE_CHECK_BOX : CHECKABLE_TYPE_NONE;
-			SetMenuItemInfoW(md->menu, p_idx, true, &item);
+			SetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item);
 		}
 	}
 }
@@ -13132,14 +13132,14 @@ void NativeMenuWindows::set_item_radio_checkable(const RID &p_rid, int p_idx, bo
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_FTYPE | MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			if (p_checkable) {
@@ -13149,7 +13149,7 @@ void NativeMenuWindows::set_item_radio_checkable(const RID &p_rid, int p_idx, bo
 				item.fType &= ~MFT_RADIOCHECK;
 				item_data->checkable_type = CHECKABLE_TYPE_NONE;
 			}
-			SetMenuItemInfoW(md->menu, p_idx, true, &item);
+			SetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item);
 		}
 	}
 }
@@ -13158,14 +13158,14 @@ void NativeMenuWindows::set_item_callback(const RID &p_rid, int p_idx, const Cal
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			item_data->callback = p_callback;
@@ -13185,14 +13185,14 @@ void NativeMenuWindows::set_item_tag(const RID &p_rid, int p_idx, const Variant 
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			item_data->meta = p_tag;
@@ -13204,7 +13204,7 @@ void NativeMenuWindows::set_item_text(const RID &p_rid, int p_idx, const String 
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	Char16String label = p_text.utf16();
@@ -13212,9 +13212,9 @@ void NativeMenuWindows::set_item_text(const RID &p_rid, int p_idx, const String 
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_FTYPE | MIIM_STRING | MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		item.dwTypeData = (LPWSTR)label.get_data();
-		SetMenuItemInfoW(md->menu, p_idx, true, &item);
+		SetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item);
 	}
 }
 
@@ -13222,23 +13222,23 @@ void NativeMenuWindows::set_item_submenu(const RID &p_rid, int p_idx, const RID 
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_SUBMENU;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		if (p_submenu_rid.is_valid()) {
 			MenuData *md_sub = menus.get_or_null(p_submenu_rid);
 			ERR_FAIL_NULL(md_sub);
-			ERR_FAIL_COND_MSG(md->menu == md_sub->menu, "Can't set submenu to self!");
-			item.hSubMenu = md_sub->menu;
+			ERR_FAIL_COND_MSG(std::get<0>(*md) == std::get<0>(*md_sub), "Can't set submenu to self!");
+			item.hSubMenu = std::get<0>(*md_sub);
 		} else {
 			item.hSubMenu = nullptr;
 		}
-		SetMenuItemInfoW(md->menu, p_idx, true, &item);
+		SetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item);
 	}
 }
 
@@ -13250,20 +13250,20 @@ void NativeMenuWindows::set_item_disabled(const RID &p_rid, int p_idx, bool p_di
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_STATE;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		if (p_disabled) {
 			item.fState |= MFS_DISABLED;
 		} else {
 			item.fState &= ~MFS_DISABLED;
 		}
-		SetMenuItemInfoW(md->menu, p_idx, true, &item);
+		SetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item);
 	}
 }
 
@@ -13279,14 +13279,14 @@ void NativeMenuWindows::set_item_state(const RID &p_rid, int p_idx, int p_state)
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			item_data->state = p_state;
@@ -13298,14 +13298,14 @@ void NativeMenuWindows::set_item_max_states(const RID &p_rid, int p_idx, int p_m
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			item_data->max_states = p_max_states;
@@ -13317,14 +13317,14 @@ void NativeMenuWindows::set_item_icon(const RID &p_rid, int p_idx, const Ref<Tex
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA | MIIM_BITMAP;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			if (item_data->bmp) {
@@ -13342,7 +13342,7 @@ void NativeMenuWindows::set_item_icon(const RID &p_rid, int p_idx, const Ref<Tex
 				item_data->bmp = nullptr;
 			}
 			item.hbmpItem = item_data->bmp;
-			SetMenuItemInfoW(md->menu, p_idx, true, &item);
+			SetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item);
 		}
 	}
 }
@@ -13355,7 +13355,7 @@ int NativeMenuWindows::set_item_index(const RID &p_rid, int p_idx, int p_target_
 	ERR_FAIL_COND_V(p_idx < 0, -1);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, -1);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND_V(p_idx >= count, -1);
 	ERR_FAIL_INDEX_V(p_target_idx, count, -1);
 
@@ -13366,29 +13366,29 @@ int NativeMenuWindows::set_item_index(const RID &p_rid, int p_idx, int p_target_
 	item.fMask = MIIM_STRING;
 	item.dwTypeData = nullptr;
 	Char16String str;
-	if (!GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (!GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		return -1;
 	}
 	item.cch++;
 	str.resize_uninitialized(item.cch);
 	item.dwTypeData = (LPWSTR)str.ptrw();
-	if (!GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (!GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		return -1;
 	}
 
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_FTYPE | MIIM_DATA | MIIM_STRING | MIIM_STATE | MIIM_SUBMENU | MIIM_BITMAP;
-	if (!GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (!GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		return -1;
 	}
 
 	item.dwTypeData = (LPWSTR)str.get_data();
 
-	if (!RemoveMenu(md->menu, p_idx, MF_BYPOSITION)) {
+	if (!RemoveMenu(std::get<0>(*md), p_idx, MF_BYPOSITION)) {
 		return -1;
 	}
-	if (!InsertMenuItemW(md->menu, p_target_idx, true, &item)) {
+	if (!InsertMenuItemW(std::get<0>(*md), p_target_idx, true, &item)) {
 		// Delete item if failed to insert.
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
@@ -13407,7 +13407,7 @@ int NativeMenuWindows::get_item_count(const RID &p_rid) const {
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL_V(md, 0);
 
-	return GetMenuItemCount(md->menu);
+	return GetMenuItemCount(std::get<0>(*md));
 }
 
 bool NativeMenuWindows::is_system_menu(const RID &p_rid) const {
@@ -13418,14 +13418,14 @@ void NativeMenuWindows::remove_item(const RID &p_rid, int p_idx) {
 	ERR_FAIL_COND(p_idx < 0);
 	const MenuData *md = menus.get_or_null(p_rid);
 	ERR_FAIL_NULL(md);
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	ERR_FAIL_COND(p_idx >= count);
 
 	MENUITEMINFOW item;
 	ZeroMemory(&item, sizeof(item));
 	item.cbSize = sizeof(item);
 	item.fMask = MIIM_DATA;
-	if (GetMenuItemInfoW(md->menu, p_idx, true, &item)) {
+	if (GetMenuItemInfoW(std::get<0>(*md), p_idx, true, &item)) {
 		MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 		if (item_data) {
 			if (item_data->bmp) {
@@ -13434,7 +13434,7 @@ void NativeMenuWindows::remove_item(const RID &p_rid, int p_idx) {
 			memdelete(item_data);
 		}
 	}
-	RemoveMenu(md->menu, p_idx, MF_BYPOSITION);
+	RemoveMenu(std::get<0>(*md), p_idx, MF_BYPOSITION);
 }
 
 void NativeMenuWindows::clear(const RID &p_rid) {
@@ -13442,12 +13442,12 @@ void NativeMenuWindows::clear(const RID &p_rid) {
 	ERR_FAIL_NULL(md);
 
 	MENUITEMINFOW item;
-	int count = GetMenuItemCount(md->menu);
+	int count = GetMenuItemCount(std::get<0>(*md));
 	for (int i = 0; i < count; i++) {
 		ZeroMemory(&item, sizeof(item));
 		item.cbSize = sizeof(item);
 		item.fMask = MIIM_DATA;
-		if (GetMenuItemInfoW(md->menu, 0, true, &item)) {
+		if (GetMenuItemInfoW(std::get<0>(*md), 0, true, &item)) {
 			MenuItemData *item_data = (MenuItemData *)item.dwItemData;
 			if (item_data) {
 				if (item_data->bmp) {
@@ -13456,7 +13456,7 @@ void NativeMenuWindows::clear(const RID &p_rid) {
 				memdelete(item_data);
 			}
 		}
-		RemoveMenu(md->menu, 0, MF_BYPOSITION);
+		RemoveMenu(std::get<0>(*md), 0, MF_BYPOSITION);
 	}
 }
 
@@ -13789,7 +13789,7 @@ PFNWGLDELETECONTEXT gd_wglDeleteContext;
 PFNWGLGETPROCADDRESS gd_wglGetProcAddress;
 
 Error GLManagerNative_Windows::_create_context(GLWindow &win, GLDisplay &gl_display) {
-	Error err = _configure_pixel_format(win.hDC);
+	Error err = _configure_pixel_format(std::get<1>(win));
 	if (err != OK) {
 		return err;
 	}
@@ -13806,13 +13806,13 @@ Error GLManagerNative_Windows::_create_context(GLWindow &win, GLDisplay &gl_disp
 		return ERR_CANT_CREATE;
 	}
 
-	gl_display = gd_wglCreateContext(win.hDC);
+	gl_display = gd_wglCreateContext(std::get<1>(win));
 	if (!gl_display) // Are We Able To Get A Rendering Context?
 	{
 		return ERR_CANT_CREATE; // Return FALSE
 	}
 
-	if (!gd_wglMakeCurrent(win.hDC, gl_display)) {
+	if (!gd_wglMakeCurrent(std::get<1>(win), gl_display)) {
 		ERR_PRINT("Could not attach OpenGL context to newly created window: " + gl_format_error_message(GetLastError()));
 	}
 
@@ -13835,21 +13835,21 @@ Error GLManagerNative_Windows::_create_context(GLWindow &win, GLDisplay &gl_disp
 		return ERR_CANT_CREATE;
 	}
 
-	HGLRC new_hRC = wglCreateContextAttribsARB(win.hDC, nullptr, attribs);
+	HGLRC new_hRC = wglCreateContextAttribsARB(std::get<1>(win), nullptr, attribs);
 	if (!new_hRC) {
 		gd_wglDeleteContext(gl_display);
 		gl_display = nullptr;
 		return ERR_CANT_CREATE;
 	}
 
-	if (!gd_wglMakeCurrent(win.hDC, nullptr)) {
+	if (!gd_wglMakeCurrent(std::get<1>(win), nullptr)) {
 		ERR_PRINT("Could not detach OpenGL context from newly created window: " + gl_format_error_message(GetLastError()));
 	}
 
 	gd_wglDeleteContext(gl_display);
 	gl_display = new_hRC;
 
-	if (!gd_wglMakeCurrent(win.hDC, gl_display)) // Try to activate the rendering context.
+	if (!gd_wglMakeCurrent(std::get<1>(win), gl_display)) // Try to activate the rendering context.
 	{
 		ERR_PRINT("Could not attach OpenGL context to newly created window with replaced OpenGL context: " + gl_format_error_message(GetLastError()));
 		gd_wglDeleteContext(gl_display);
@@ -13877,12 +13877,12 @@ Error GLManagerNative_Windows::window_create(DisplayServerEnums::WindowID p_wind
 	}
 
 	GLWindow win;
-	win.hwnd = p_hwnd;
-	win.hDC = hDC;
+	std::get<2>(win) = p_hwnd;
+	std::get<1>(win) = hDC;
 
-	win.gldisplay_id = _find_or_create_display(win);
+	std::get<3>(win) = _find_or_create_display(win);
 
-	if (win.gldisplay_id == -1) {
+	if (std::get<3>(win) == -1) {
 		return FAILED;
 	}
 
@@ -13909,7 +13909,7 @@ void GLManagerNative_Windows::release_current() {
 		return;
 	}
 
-	if (!gd_wglMakeCurrent(_current_window->hDC, nullptr)) {
+	if (!gd_wglMakeCurrent(std::get<1>(*_current_window), nullptr)) {
 		ERR_PRINT("Could not detach OpenGL context from window marked current: " + gl_format_error_message(GetLastError()));
 	}
 
@@ -13929,8 +13929,8 @@ void GLManagerNative_Windows::window_make_current(DisplayServerEnums::WindowID p
 		return;
 	}
 
-	const GLDisplay &disp = get_display(win.gldisplay_id);
-	if (!gd_wglMakeCurrent(win.hDC, disp)) {
+	const GLDisplay &disp = get_display(std::get<3>(win));
+	if (!gd_wglMakeCurrent(std::get<1>(win), disp)) {
 		ERR_PRINT("Could not switch OpenGL context to other window: " + gl_format_error_message(GetLastError()));
 	}
 
@@ -13938,7 +13938,7 @@ void GLManagerNative_Windows::window_make_current(DisplayServerEnums::WindowID p
 }
 
 void GLManagerNative_Windows::swap_buffers() {
-	SwapBuffers(_current_window->hDC);
+	SwapBuffers(std::get<1>(*_current_window));
 }
 
 Error GLManagerNative_Windows::initialize() {
@@ -13954,7 +13954,7 @@ void GLManagerNative_Windows::set_use_vsync(DisplayServerEnums::WindowID p_windo
 	}
 
 	if (wglSwapIntervalEXT) {
-		win.use_vsync = p_use;
+		std::get<0>(win) = p_use;
 
 		if (!wglSwapIntervalEXT(p_use ? 1 : 0)) {
 			WARN_PRINT_ONCE("Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver.");
@@ -13965,16 +13965,16 @@ void GLManagerNative_Windows::set_use_vsync(DisplayServerEnums::WindowID p_windo
 }
 
 bool GLManagerNative_Windows::is_using_vsync(DisplayServerEnums::WindowID p_window_id) const {
-	return get_window(p_window_id).use_vsync;
+	return std::get<0>(get_window(p_window_id));
 }
 
 HDC GLManagerNative_Windows::get_hdc(DisplayServerEnums::WindowID p_window_id) {
-	return get_window(p_window_id).hDC;
+	return std::get<1>(get_window(p_window_id));
 }
 
 HGLRC GLManagerNative_Windows::get_hglrc(DisplayServerEnums::WindowID p_window_id) {
 	const GLWindow &win = get_window(p_window_id);
-	const GLDisplay &disp = get_display(win.gldisplay_id);
+	const GLDisplay &disp = get_display(std::get<3>(win));
 	return disp;
 }
 

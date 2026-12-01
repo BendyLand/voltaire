@@ -3001,7 +3001,7 @@ void RasterizerDummy::shader_set_code(RID p_shader, const String& p_code)
 		ERR_FAIL_MSG("Shader type " + mode_string + " not supported in Dummy renderer.");
 	}
 	ShaderCompiler::IdentifierActions actions;
-	actions.uniforms = shader;
+	std::get<7>(actions) = shader;
 	ShaderCompiler::GeneratedCode gen_code;
 	Error err = d->dummy_compiler->compile(new_mode, p_code, &actions, "", gen_code);
 	ERR_FAIL_COND_MSG(err != OK, "Shader compilation failed.");
@@ -5775,7 +5775,7 @@ void RendererCanvasCull::canvas_light_occluder_set_polygon(RID p_occluder, RID p
 		LightOccluderPolygon* occluder_poly =
 			canvas_light_occluder_polygon_owner.get_or_null(occluder->polygon);
 		if (occluder_poly) {
-			occluder_poly->owners.erase(occluder);
+			std::get<4>(*occluder_poly).erase(occluder);
 		}
 	}
 
@@ -5790,10 +5790,10 @@ void RendererCanvasCull::canvas_light_occluder_set_polygon(RID p_occluder, RID p
 			ERR_FAIL_NULL(occluder_poly);
 		}
 		else {
-			occluder_poly->owners.insert(occluder);
-			occluder->occluder = occluder_poly->occluder;
-			occluder->aabb_cache = occluder_poly->aabb;
-			occluder->cull_cache = occluder_poly->cull_mode;
+			std::get<4>(*occluder_poly).insert(occluder);
+			occluder->occluder = std::get<3>(*occluder_poly);
+			occluder->aabb_cache = std::get<1>(*occluder_poly);
+			occluder->cull_cache = std::get<2>(*occluder_poly);
 		}
 	}
 }
@@ -5873,7 +5873,7 @@ void RendererCanvasCull::canvas_occluder_polygon_initialize(RID p_rid)
 {
 	canvas_light_occluder_polygon_owner.initialize_rid(p_rid);
 	LightOccluderPolygon* occluder_poly = canvas_light_occluder_polygon_owner.get_or_null(p_rid);
-	occluder_poly->occluder = Renderer::canvas_render->occluder_polygon_create();
+	std::get<3>(*occluder_poly) = Renderer::canvas_render->occluder_polygon_create();
 }
 
 void RendererCanvasCull::canvas_occluder_polygon_set_shape(
@@ -5886,21 +5886,21 @@ void RendererCanvasCull::canvas_occluder_polygon_set_shape(
 	uint32_t pc = p_shape.size();
 	ERR_FAIL_COND(pc < 2);
 
-	occluder_poly->aabb = Rect2();
+	std::get<1>(*occluder_poly) = Rect2();
 	const Vector2* r = p_shape.ptr();
 	for (uint32_t i = 0; i < pc; i++) {
 		if (i == 0) {
-			occluder_poly->aabb.position = r[i];
+			std::get<1>(*occluder_poly).position = r[i];
 		}
 		else {
-			occluder_poly->aabb.expand_to(r[i]);
+			std::get<1>(*occluder_poly).expand_to(r[i]);
 		}
 	}
 
-	Renderer::canvas_render->occluder_polygon_set_shape(occluder_poly->occluder, p_shape, p_closed);
+	Renderer::canvas_render->occluder_polygon_set_shape(std::get<3>(*occluder_poly), p_shape, p_closed);
 
-	for (RendererCanvasRender::LightOccluderInstance* E : occluder_poly->owners) {
-		E->aabb_cache = occluder_poly->aabb;
+	for (RendererCanvasRender::LightOccluderInstance* E : std::get<4>(*occluder_poly)) {
+		E->aabb_cache = std::get<1>(*occluder_poly);
 	}
 }
 
@@ -5910,9 +5910,9 @@ void RendererCanvasCull::canvas_occluder_polygon_set_cull_mode(
 	LightOccluderPolygon* occluder_poly =
 		canvas_light_occluder_polygon_owner.get_or_null(p_occluder_polygon);
 	ERR_FAIL_NULL(occluder_poly);
-	occluder_poly->cull_mode = p_mode;
-	Renderer::canvas_render->occluder_polygon_set_cull_mode(occluder_poly->occluder, p_mode);
-	for (RendererCanvasRender::LightOccluderInstance* E : occluder_poly->owners) {
+	std::get<2>(*occluder_poly) = p_mode;
+	Renderer::canvas_render->occluder_polygon_set_cull_mode(std::get<3>(*occluder_poly), p_mode);
+	for (RendererCanvasRender::LightOccluderInstance* E : std::get<4>(*occluder_poly)) {
 		E->cull_cache = p_mode;
 	}
 }
@@ -9945,7 +9945,7 @@ RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::enviro
 	if (env->tone_mapper == RSE::ENV_TONE_MAPPER_LINEAR) {
 		// Linear has no tonemapping parameters
 	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_REINHARD) {
-		tonemap_parameters.tonemapper_params[0] = (white * white) / p_output_max_value;
+		tonemap_parameters[0] = (white * white) / p_output_max_value;
 	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_FILMIC) {
 		// These constants must match those in the shader code.
 		// exposure_bias: Input scale (color *= bias, white *= bias) to make the brightness consistent with other tonemappers
@@ -9959,7 +9959,7 @@ RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::enviro
 		const float E = 0.01f;
 		const float F = 0.30f;
 
-		tonemap_parameters.tonemapper_params[0] = ((white * (A * white + C * B) + D * E) / (white * (A * white + B) + D * F)) - E / F;
+		tonemap_parameters[0] = ((white * (A * white + C * B) + D * E) / (white * (A * white + B) + D * F)) - E / F;
 	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_ACES) {
 		// These constants must match those in the shader code.
 		const float exposure_bias = 1.8f;
@@ -9971,7 +9971,7 @@ RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::enviro
 
 		white *= exposure_bias;
 		float white_tonemapped = (white * (white + A) - B) / (white * (C * white + D) + E);
-		tonemap_parameters.tonemapper_params[0] = white_tonemapped;
+		tonemap_parameters[0] = white_tonemapped;
 	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_AGX) {
 		// Calculate allenwp tonemapping curve parameters on the CPU to improve shader performance.
 		// Source and details: https://allenwp.com/blog/2025/05/29/allenwp-tonemapping-curve/
@@ -9996,10 +9996,10 @@ RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::enviro
 		awp_w = awp_w / awp_shoulder_max;
 		awp_w = awp_w * awp_slope;
 
-		tonemap_parameters.tonemapper_params[0] = env->tonemap_agx_contrast;
-		tonemap_parameters.tonemapper_params[1] = awp_toe_a;
-		tonemap_parameters.tonemapper_params[2] = awp_slope;
-		tonemap_parameters.tonemapper_params[3] = awp_w;
+		tonemap_parameters[0] = env->tonemap_agx_contrast;
+		tonemap_parameters[1] = awp_toe_a;
+		tonemap_parameters[2] = awp_slope;
+		tonemap_parameters[3] = awp_w;
 	}
 
 	return tonemap_parameters;
@@ -13468,9 +13468,9 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 	bool overlap = RendererLightStorage::light_directional_get_blend_splits(p_instance->base);
 
 	data->cull.shadow_count = p_shadow_index + 1;
-	data->cull.shadows[p_shadow_index].cascade_count = splits;
-	data->cull.shadows[p_shadow_index].light_instance = light->instance;
-	data->cull.shadows[p_shadow_index].caster_mask =
+	std::get<3>(data->cull.shadows[p_shadow_index]) = splits;
+	std::get<0>(data->cull.shadows[p_shadow_index]) = light->instance;
+	std::get<1>(data->cull.shadows[p_shadow_index]) =
 		RendererLightStorage::light_get_shadow_caster_mask(p_instance->base);
 
 	for (int i = 0; i < splits; i++) {
@@ -13639,17 +13639,17 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 			ortho_transform.origin =
 				x_vec * (x_min_cam + half_x) + y_vec * (y_min_cam + half_y) + z_vec * z_max;
 
-			data->cull.shadows[p_shadow_index].cascades[i].frustum = Frustum(light_frustum_planes);
-			data->cull.shadows[p_shadow_index].cascades[i].projection = ortho_camera;
-			data->cull.shadows[p_shadow_index].cascades[i].transform = ortho_transform;
-			data->cull.shadows[p_shadow_index].cascades[i].zfar = z_max - z_min_cam;
-			data->cull.shadows[p_shadow_index].cascades[i].split = distances[i + 1];
-			data->cull.shadows[p_shadow_index].cascades[i].shadow_texel_size =
+			std::get<0>(std::get<2>(data->cull.shadows[p_shadow_index])[i]) = Frustum(light_frustum_planes);
+			std::get<1>(std::get<2>(data->cull.shadows[p_shadow_index])[i]) = ortho_camera;
+			std::get<2>(std::get<2>(data->cull.shadows[p_shadow_index])[i]) = ortho_transform;
+			std::get<3>(std::get<2>(data->cull.shadows[p_shadow_index])[i]) = z_max - z_min_cam;
+			std::get<4>(std::get<2>(data->cull.shadows[p_shadow_index])[i]) = distances[i + 1];
+			std::get<5>(std::get<2>(data->cull.shadows[p_shadow_index])[i]) =
 				radius * 2.0 / texture_size;
-			data->cull.shadows[p_shadow_index].cascades[i].bias_scale = (z_max - z_min_cam);
-			data->cull.shadows[p_shadow_index].cascades[i].range_begin =
+			std::get<6>(std::get<2>(data->cull.shadows[p_shadow_index])[i]) = (z_max - z_min_cam);
+			std::get<7>(std::get<2>(data->cull.shadows[p_shadow_index])[i]) =
 				z_max - z_vec.dot(p_cam_transform.origin);
-			data->cull.shadows[p_shadow_index].cascades[i].uv_scale = uv_scale;
+			std::get<8>(std::get<2>(data->cull.shadows[p_shadow_index])[i]) = uv_scale;
 		}
 	}
 }
@@ -16612,7 +16612,7 @@ RID PipelineCacheRD::_generate_version(RD::VertexFormatID p_vertex_format_id,
 	uint32_t p_bool_specializations)
 {
 	RDC::PipelineMultisampleState multisample_state_version = multisample_state;
-	multisample_state_version.sample_count =
+	std::get<0>(multisample_state_version) =
 		RD::framebuffer_format_get_texture_samples(p_framebuffer_format_id, p_render_pass);
 
 	bool wireframe = p_wireframe;
@@ -17997,7 +17997,7 @@ void RendererRD::CanvasShaderData::_create_pipeline(PipelineKey p_pipeline_key)
 	blend_state.attachments.push_back(attachment);
 
 	RDC::PipelineMultisampleState multisample_state;
-	multisample_state.sample_count =
+	std::get<0>(multisample_state) =
 		RD::framebuffer_format_get_texture_samples(p_pipeline_key.framebuffer_format_id, 0);
 
 	// Convert the specialization from the key to pipeline specialization constants.
@@ -19074,9 +19074,9 @@ void RendererCanvasRenderRD::_render_batch(RD::DrawListID p_draw_list,
 			ERR_FAIL_COND_MSG(rid.is_null(), "Failed to create uniform set for batch.");
 
 			const RIDCache::Pair* iter = rid_set_to_uniform_set.insert(key, rid);
-			uniform_set = &iter->data;
+			uniform_set = &iter->second;
 			RD::uniform_set_set_invalidation_callback(
-				rid, RendererCanvasRenderRD::_uniform_set_invalidation_callback, (void*)&iter->key);
+				rid, RendererCanvasRenderRD::_uniform_set_invalidation_callback, (void*)&iter->first);
 
 			// If this is a CanvasTexture, it must be tracked so that any changes to the diffuse,
 			// normal, or specular channels invalidate all associated uniform sets.
@@ -19434,34 +19434,34 @@ void RendererCanvasRenderRD::_prepare_batch_texture_info(
 		RendererRD::TextureStorage::canvas_texture_get_info(p_texture, p_state.texture_filter(),
 			p_state.texture_repeat(), p_state.linear_colors(), p_state.texture_is_data());
 	// something odd happened
-	if (info.is_null()) {
+	if (std::get<0>(info).is_null()) {
 		_prepare_batch_texture_info(default_canvas_texture, p_state, p_info);
 		return;
 	}
 
 	p_info->state = p_state;
-	p_info->diffuse = info.diffuse;
-	p_info->normal = info.normal;
-	p_info->specular = info.specular;
-	p_info->sampler = info.sampler;
+	p_info->diffuse = std::get<0>(info);
+	p_info->normal = std::get<1>(info);
+	p_info->specular = std::get<2>(info);
+	p_info->sampler = std::get<3>(info);
 
 	// cache values to be copied to instance data
-	if (info.specular_color.a < 0.999) {
+	if (std::get<5>(info).a < 0.999) {
 		p_info->flags |= BATCH_FLAGS_DEFAULT_SPECULAR_MAP_USED;
 	}
 
-	if (info.use_normal) {
+	if (std::get<7>(info)) {
 		p_info->flags |= BATCH_FLAGS_DEFAULT_NORMAL_MAP_USED;
 	}
 
-	uint8_t a = uint8_t(CLAMP(info.specular_color.a * 255.0, 0.0, 255.0));
-	uint8_t b = uint8_t(CLAMP(info.specular_color.b * 255.0, 0.0, 255.0));
-	uint8_t g = uint8_t(CLAMP(info.specular_color.g * 255.0, 0.0, 255.0));
-	uint8_t r = uint8_t(CLAMP(info.specular_color.r * 255.0, 0.0, 255.0));
+	uint8_t a = uint8_t(CLAMP(std::get<5>(info).a * 255.0, 0.0, 255.0));
+	uint8_t b = uint8_t(CLAMP(std::get<5>(info).b * 255.0, 0.0, 255.0));
+	uint8_t g = uint8_t(CLAMP(std::get<5>(info).g * 255.0, 0.0, 255.0));
+	uint8_t r = uint8_t(CLAMP(std::get<5>(info).r * 255.0, 0.0, 255.0));
 	p_info->specular_shininess =
 		uint32_t(a) << 24 | uint32_t(b) << 16 | uint32_t(g) << 8 | uint32_t(r);
 
-	p_info->texpixel_size = Vector2(1.0 / float(info.size.width), 1.0 / float(info.size.height));
+	p_info->texpixel_size = Vector2(1.0 / float(std::get<4>(info).width), 1.0 / float(std::get<4>(info).height));
 }
 
 void RendererCanvasRenderRD::initialize()
@@ -19811,10 +19811,10 @@ void RendererCanvasRenderRD::initialize()
 	RendererRD::TextureStorage::CanvasTextureInfo info =
 		RendererRD::TextureStorage::canvas_texture_get_info(
 			default_canvas_texture, default_filter, default_repeat, false, false);
-	default_texture_info.diffuse = info.diffuse;
-	default_texture_info.normal = info.normal;
-	default_texture_info.specular = info.specular;
-	default_texture_info.sampler = info.sampler;
+	default_texture_info.diffuse = std::get<0>(info);
+	default_texture_info.normal = std::get<1>(info);
+	default_texture_info.specular = std::get<2>(info);
+	default_texture_info.sampler = std::get<3>(info);
 
 	RendererRD::state.shadow_texture_size = 2048;
 
@@ -20081,24 +20081,24 @@ void RendererRD::CanvasShaderData::set_code(const String& p_code)
 	blend_mode = BLEND_MODE_MIX;
 
 	ShaderCompiler::IdentifierActions actions;
-	actions.entry_point_stages["vertex"] = ShaderCompiler::STAGE_VERTEX;
-	actions.entry_point_stages["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
-	actions.entry_point_stages["light"] = ShaderCompiler::STAGE_FRAGMENT;
+	std::get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
+	std::get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
+	std::get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
 
-	actions.render_mode_values["blend_add"] = Pair<int*, int>(&blend_mode, BLEND_MODE_ADD);
-	actions.render_mode_values["blend_mix"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MIX);
-	actions.render_mode_values["blend_sub"] = Pair<int*, int>(&blend_mode, BLEND_MODE_SUB);
-	actions.render_mode_values["blend_mul"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MUL);
-	actions.render_mode_values["blend_premul_alpha"] =
+	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_mode, BLEND_MODE_ADD);
+	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MIX);
+	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_mode, BLEND_MODE_SUB);
+	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MUL);
+	std::get<1>(actions)["blend_premul_alpha"] =
 		Pair<int*, int>(&blend_mode, BLEND_MODE_PREMULTIPLIED_ALPHA);
-	actions.render_mode_values["blend_disabled"] =
+	std::get<1>(actions)["blend_disabled"] =
 		Pair<int*, int>(&blend_mode, BLEND_MODE_DISABLED);
 
-	actions.usage_flag_pointers["texture_sdf"] = &uses_sdf;
-	actions.usage_flag_pointers["texture_sdf_normal"] = &uses_sdf;
-	actions.usage_flag_pointers["TIME"] = &uses_time;
+	std::get<3>(actions)["texture_sdf"] = &uses_sdf;
+	std::get<3>(actions)["texture_sdf_normal"] = &uses_sdf;
+	std::get<3>(actions)["TIME"] = &uses_time;
 
-	actions.uniforms = &uniforms;
+	std::get<7>(actions) = &uniforms;
 
 	MutexLock lock(shader_mutex);
 
@@ -24692,12 +24692,12 @@ FSR2Effect::FSR2Effect()
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_DEPTH_CLIP];
-		pass.shader = &shader_depth_clip;
-		pass.shader->initialize(modes_with_fp16, general_defines);
-		pass.shader_version = pass.shader->version_create();
-		pass.shader_variant = capabilities.fp16Supported ? 1 : 0;
+		std::get<0>(pass) = &shader_depth_clip;
+		std::get<0>(pass)->initialize(modes_with_fp16, general_defines);
+		std::get<1>(pass) = std::get<0>(pass)->version_create();
+		std::get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
 
-		pass.sampled_bindings = {
+		std::get<3>(pass) = {
 			FfxResourceBinding{0, 0, L"r_reconstructed_previous_nearest_depth"},
 			FfxResourceBinding{1, 0, L"r_dilated_motion_vectors"},
 			FfxResourceBinding{2, 0, L"r_dilatedDepth"},
@@ -24709,27 +24709,27 @@ FSR2Effect::FSR2Effect()
 			FfxResourceBinding{9, 0, L"r_input_depth"},
 			FfxResourceBinding{10, 0, L"r_input_exposure"}};
 
-		pass.storage_bindings = {// FSR2_BIND_UAV_DEPTH_CLIP (11) does not point to anything.
+		std::get<4>(pass) = {// FSR2_BIND_UAV_DEPTH_CLIP (11) does not point to anything.
 			FfxResourceBinding{12, 0, L"rw_dilated_reactive_masks"},
 			FfxResourceBinding{13, 0, L"rw_prepared_input_color"}};
 
-		pass.uniform_bindings = {FfxResourceBinding{14, 0, L"cbFSR2"}};
+		std::get<5>(pass) = {FfxResourceBinding{14, 0, L"cbFSR2"}};
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_RECONSTRUCT_PREVIOUS_DEPTH];
-		pass.shader = &shader_reconstruct_previous_depth;
-		pass.shader->initialize(modes_with_fp16, general_defines);
-		pass.shader_version = pass.shader->version_create();
-		pass.shader_variant = capabilities.fp16Supported ? 1 : 0;
+		std::get<0>(pass) = &shader_reconstruct_previous_depth;
+		std::get<0>(pass)->initialize(modes_with_fp16, general_defines);
+		std::get<1>(pass) = std::get<0>(pass)->version_create();
+		std::get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
 
-		pass.sampled_bindings = {FfxResourceBinding{0, 0, L"r_input_motion_vectors"},
+		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_motion_vectors"},
 			FfxResourceBinding{1, 0, L"r_input_depth"},
 			FfxResourceBinding{2, 0, L"r_input_color_jittered"},
 			FfxResourceBinding{3, 0, L"r_input_exposure"},
 			FfxResourceBinding{4, 0, L"r_luma_history"}};
 
-		pass.storage_bindings = {
+		std::get<4>(pass) = {
 			FfxResourceBinding{5, 0, L"rw_reconstructed_previous_nearest_depth"},
 			FfxResourceBinding{6, 0, L"rw_dilated_motion_vectors"},
 			FfxResourceBinding{7, 0, L"rw_dilatedDepth"},
@@ -24738,22 +24738,22 @@ FSR2Effect::FSR2Effect()
 			// FSR2_BIND_UAV_LUMA_INSTABILITY (10) does not point to anything.
 			FfxResourceBinding{11, 0, L"rw_lock_input_luma"}};
 
-		pass.uniform_bindings = {FfxResourceBinding{12, 0, L"cbFSR2"}};
+		std::get<5>(pass) = {FfxResourceBinding{12, 0, L"cbFSR2"}};
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_LOCK];
-		pass.shader = &shader_lock;
-		pass.shader->initialize(modes_with_fp16, general_defines);
-		pass.shader_version = pass.shader->version_create();
-		pass.shader_variant = capabilities.fp16Supported ? 1 : 0;
+		std::get<0>(pass) = &shader_lock;
+		std::get<0>(pass)->initialize(modes_with_fp16, general_defines);
+		std::get<1>(pass) = std::get<0>(pass)->version_create();
+		std::get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
 
-		pass.sampled_bindings = {FfxResourceBinding{0, 0, L"r_lock_input_luma"}};
+		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_lock_input_luma"}};
 
-		pass.storage_bindings = {FfxResourceBinding{1, 0, L"rw_new_locks"},
+		std::get<4>(pass) = {FfxResourceBinding{1, 0, L"rw_new_locks"},
 			FfxResourceBinding{2, 0, L"rw_reconstructed_previous_nearest_depth"}};
 
-		pass.uniform_bindings = {FfxResourceBinding{3, 0, L"cbFSR2"}};
+		std::get<5>(pass) = {FfxResourceBinding{3, 0, L"cbFSR2"}};
 	}
 
 	{
@@ -24768,12 +24768,12 @@ FSR2Effect::FSR2Effect()
 		// and high VRAM throughput.
 		const bool fp16_path_supported = RD::get_device_vendor_name() != "NVIDIA";
 		Pass& pass = passes[FFX_FSR2_PASS_ACCUMULATE];
-		pass.shader = &shader_accumulate;
-		pass.shader->initialize(accumulate_modes_with_fp16, general_defines);
-		pass.shader_version = pass.shader->version_create();
-		pass.shader_variant = capabilities.fp16Supported && fp16_path_supported ? 2 : 0;
+		std::get<0>(pass) = &shader_accumulate;
+		std::get<0>(pass)->initialize(accumulate_modes_with_fp16, general_defines);
+		std::get<1>(pass) = std::get<0>(pass)->version_create();
+		std::get<2>(pass) = capabilities.fp16Supported && fp16_path_supported ? 2 : 0;
 
-		pass.sampled_bindings = {FfxResourceBinding{0, 0, L"r_input_exposure"},
+		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_exposure"},
 			FfxResourceBinding{1, 0, L"r_dilated_reactive_masks"},
 			FfxResourceBinding{2, 0, L"r_input_motion_vectors"},
 			FfxResourceBinding{3, 0, L"r_internal_upscaled_color"},
@@ -24785,76 +24785,76 @@ FSR2Effect::FSR2Effect()
 			FfxResourceBinding{10, 0, L"r_imgMips"}, FfxResourceBinding{11, 0, L"r_auto_exposure"},
 			FfxResourceBinding{12, 0, L"r_luma_history"}};
 
-		pass.storage_bindings = {FfxResourceBinding{13, 0, L"rw_internal_upscaled_color"},
+		std::get<4>(pass) = {FfxResourceBinding{13, 0, L"rw_internal_upscaled_color"},
 			FfxResourceBinding{14, 0, L"rw_lock_status"},
 			FfxResourceBinding{15, 0, L"rw_upscaled_output"},
 			FfxResourceBinding{16, 0, L"rw_new_locks"},
 			FfxResourceBinding{17, 0, L"rw_luma_history"}};
 
-		pass.uniform_bindings = {FfxResourceBinding{18, 0, L"cbFSR2"}};
+		std::get<5>(pass) = {FfxResourceBinding{18, 0, L"cbFSR2"}};
 
 		// Sharpen pass is a clone of the accumulate pass with the sharpening variant.
 		Pass& sharpen_pass = passes[FFX_FSR2_PASS_ACCUMULATE_SHARPEN];
 		sharpen_pass = pass;
-		sharpen_pass.shader_variant = pass.shader_variant + 1;
+		std::get<2>(sharpen_pass) = std::get<2>(pass) + 1;
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_RCAS];
-		pass.shader = &shader_rcas;
-		pass.shader->initialize(modes_single, general_defines);
-		pass.shader_version = pass.shader->version_create();
+		std::get<0>(pass) = &shader_rcas;
+		std::get<0>(pass)->initialize(modes_single, general_defines);
+		std::get<1>(pass) = std::get<0>(pass)->version_create();
 
-		pass.sampled_bindings = {FfxResourceBinding{0, 0, L"r_input_exposure"},
+		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_exposure"},
 			FfxResourceBinding{1, 0, L"r_rcas_input"}};
 
-		pass.storage_bindings = {FfxResourceBinding{2, 0, L"rw_upscaled_output"}};
+		std::get<4>(pass) = {FfxResourceBinding{2, 0, L"rw_upscaled_output"}};
 
-		pass.uniform_bindings = {
+		std::get<5>(pass) = {
 			FfxResourceBinding{3, 0, L"cbFSR2"}, FfxResourceBinding{4, 0, L"cbRCAS"}};
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_COMPUTE_LUMINANCE_PYRAMID];
-		pass.shader = &shader_compute_luminance_pyramid;
-		pass.shader->initialize(modes_single, general_defines);
-		pass.shader_version = pass.shader->version_create();
+		std::get<0>(pass) = &shader_compute_luminance_pyramid;
+		std::get<0>(pass)->initialize(modes_single, general_defines);
+		std::get<1>(pass) = std::get<0>(pass)->version_create();
 
-		pass.sampled_bindings = {FfxResourceBinding{0, 0, L"r_input_color_jittered"}};
+		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_color_jittered"}};
 
-		pass.storage_bindings = {FfxResourceBinding{1, 0, L"rw_spd_global_atomic"},
+		std::get<4>(pass) = {FfxResourceBinding{1, 0, L"rw_spd_global_atomic"},
 			FfxResourceBinding{2, 0, L"rw_img_mip_shading_change"},
 			FfxResourceBinding{3, 0, L"rw_img_mip_5"},
 			FfxResourceBinding{4, 0, L"rw_auto_exposure"}};
 
-		pass.uniform_bindings = {
+		std::get<5>(pass) = {
 			FfxResourceBinding{5, 0, L"cbFSR2"}, FfxResourceBinding{6, 0, L"cbSPD"}};
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_GENERATE_REACTIVE];
-		pass.shader = &shader_autogen_reactive;
-		pass.shader->initialize(modes_with_fp16, general_defines);
-		pass.shader_version = pass.shader->version_create();
-		pass.shader_variant = capabilities.fp16Supported ? 1 : 0;
+		std::get<0>(pass) = &shader_autogen_reactive;
+		std::get<0>(pass)->initialize(modes_with_fp16, general_defines);
+		std::get<1>(pass) = std::get<0>(pass)->version_create();
+		std::get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
 
-		pass.sampled_bindings = {FfxResourceBinding{0, 0, L"r_input_opaque_only"},
+		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_opaque_only"},
 			FfxResourceBinding{1, 0, L"r_input_color_jittered"}};
 
-		pass.storage_bindings = {FfxResourceBinding{2, 0, L"rw_output_autoreactive"}};
+		std::get<4>(pass) = {FfxResourceBinding{2, 0, L"rw_output_autoreactive"}};
 
-		pass.uniform_bindings = {
+		std::get<5>(pass) = {
 			FfxResourceBinding{3, 0, L"cbGenerateReactive"}, FfxResourceBinding{4, 0, L"cbFSR2"}};
 	}
 
 	{
 		Pass& pass = passes[FFX_FSR2_PASS_TCR_AUTOGENERATE];
-		pass.shader = &shader_tcr_autogen;
-		pass.shader->initialize(modes_with_fp16, general_defines);
-		pass.shader_version = pass.shader->version_create();
-		pass.shader_variant = capabilities.fp16Supported ? 1 : 0;
+		std::get<0>(pass) = &shader_tcr_autogen;
+		std::get<0>(pass)->initialize(modes_with_fp16, general_defines);
+		std::get<1>(pass) = std::get<0>(pass)->version_create();
+		std::get<2>(pass) = capabilities.fp16Supported ? 1 : 0;
 
-		pass.sampled_bindings = {FfxResourceBinding{0, 0, L"r_input_opaque_only"},
+		std::get<3>(pass) = {FfxResourceBinding{0, 0, L"r_input_opaque_only"},
 			FfxResourceBinding{1, 0, L"r_input_color_jittered"},
 			FfxResourceBinding{2, 0, L"r_input_motion_vectors"},
 			FfxResourceBinding{3, 0, L"r_input_prev_color_pre_alpha"},
@@ -24863,12 +24863,12 @@ FSR2Effect::FSR2Effect()
 			FfxResourceBinding{6, 0, L"r_transparency_and_composition_mask"},
 			FfxResourceBinding{13, 0, L"r_input_depth"}};
 
-		pass.storage_bindings = {FfxResourceBinding{7, 0, L"rw_output_autoreactive"},
+		std::get<4>(pass) = {FfxResourceBinding{7, 0, L"rw_output_autoreactive"},
 			FfxResourceBinding{8, 0, L"rw_output_autocomposition"},
 			FfxResourceBinding{9, 0, L"rw_output_prev_color_pre_alpha"},
 			FfxResourceBinding{10, 0, L"rw_output_prev_color_post_alpha"}};
 
-		pass.uniform_bindings = {
+		std::get<5>(pass) = {
 			FfxResourceBinding{11, 0, L"cbFSR2"}, FfxResourceBinding{12, 0, L"cbGenerateReactive"}};
 	}
 
@@ -24896,7 +24896,7 @@ FSR2Effect::~FSR2Effect()
 	RD::free_rid(linear_clamp_sampler);
 
 	for (uint32_t i = 0; i < FFX_FSR2_PASS_COUNT; i++) {
-		passes[i].shader->version_free(passes[i].shader_version);
+		std::get<0>(passes[i])->version_free(std::get<1>(passes[i]));
 	}
 }
 
@@ -25158,20 +25158,20 @@ void MFXTemporalEffect::process(
 	RendererRD::MFXTemporalContext* p_ctx, RendererRD::MFXTemporalEffect::Params p_params)
 {
 	CallbackArgs* userdata = args_allocator.alloc(this,
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_params.src)),
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_params.depth)),
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_params.motion)),
-		p_params.exposure.is_valid()
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<0>(p_params))),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<1>(p_params))),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<2>(p_params))),
+		std::get<3>(p_params).is_valid()
 			? RDD::TextureID(
-				  RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_params.exposure))
+				  RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<3>(p_params)))
 			: RDD::TextureID(),
-		p_params.jitter_offset,
-		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, p_params.dst)), p_ctx,
-		p_params.reset);
+		std::get<5>(p_params),
+		RDD::TextureID(RD::get_driver_resource(RDC::DRIVER_RESOURCE_TEXTURE, std::get<4>(p_params))), p_ctx,
+		std::get<6>(p_params));
 	RD::CallbackResource res[3] = {
-		RD::CallbackResource(p_params.src, Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
-		RD::CallbackResource(p_params.depth, Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
-		RD::CallbackResource(p_params.dst, Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE)),
+		RD::CallbackResource(std::get<0>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
+		RD::CallbackResource(std::get<1>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_TEXTURE_SAMPLE)),
+		RD::CallbackResource(std::get<4>(p_params), Pair<RD::CallbackResourceType, RD::CallbackResourceUsage>(RD::CALLBACK_RESOURCE_TYPE_TEXTURE, RD::CALLBACK_RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE)),
 	};
 	RD::driver_callback_add((RDD::DriverCallback)MFXTemporalEffect::callback, userdata,
 		VectorView<RD::CallbackResource>(res, 3));
@@ -26061,10 +26061,10 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(
 			RendererEnvironmentStorage::TonemapParameters params =
 				RendererSceneRender::environment_get_tonemap_parameters(
 					p_render_data->environment, limit_agx_white, max_value);
-			tonemap.tonemapper_params[0] = params.tonemapper_params[0];
-			tonemap.tonemapper_params[1] = params.tonemapper_params[1];
-			tonemap.tonemapper_params[2] = params.tonemapper_params[2];
-			tonemap.tonemapper_params[3] = params.tonemapper_params[3];
+			tonemap.tonemapper_params[0] = params[0];
+			tonemap.tonemapper_params[1] = params[1];
+			tonemap.tonemapper_params[2] = params[2];
+			tonemap.tonemapper_params[3] = params[3];
 			tonemap.white =
 				RendererSceneRender::environment_get_white(p_render_data->environment, limit_agx_white, max_value);
 			tonemap.exposure = RendererSceneRender::environment_get_exposure(p_render_data->environment);
@@ -26305,10 +26305,10 @@ void RendererSceneRenderRD::_post_process_subpass(
 		tonemap.tonemap_mode = RendererSceneRender::environment_get_tone_mapper(p_render_data->environment);
 		RendererEnvironmentStorage::TonemapParameters params = RendererSceneRender::environment_get_tonemap_parameters(
 			p_render_data->environment, limit_agx_white, max_value);
-		tonemap.tonemapper_params[0] = params.tonemapper_params[0];
-		tonemap.tonemapper_params[1] = params.tonemapper_params[1];
-		tonemap.tonemapper_params[2] = params.tonemapper_params[2];
-		tonemap.tonemapper_params[3] = params.tonemapper_params[3];
+		tonemap.tonemapper_params[0] = params[0];
+		tonemap.tonemapper_params[1] = params[1];
+		tonemap.tonemapper_params[2] = params[2];
+		tonemap.tonemapper_params[3] = params[3];
 		tonemap.exposure = RendererSceneRender::environment_get_exposure(p_render_data->environment);
 		tonemap.white =
 			RendererSceneRender::environment_get_white(p_render_data->environment, limit_agx_white, max_value);
@@ -27479,34 +27479,34 @@ void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 		ShaderStageChunk chunk;
 
 		if (l.begins_with("#VERSION_DEFINES")) {
-			chunk.type = ShaderStageChunk::TYPE_VERSION_DEFINES;
+			std::get<0>(chunk) = SHADER_STAGE_CHUNK_VERSION_DEFINES;
 			push_chunk = true;
 		}
 		else if (l.begins_with("#GLOBALS")) {
 			switch (p_stage_type) {
 			case STAGE_TYPE_VERTEX:
-				chunk.type = ShaderStageChunk::TYPE_VERTEX_GLOBALS;
+				std::get<0>(chunk) = SHADER_STAGE_CHUNK_VERTEX_GLOBALS;
 				break;
 			case STAGE_TYPE_FRAGMENT:
-				chunk.type = ShaderStageChunk::TYPE_FRAGMENT_GLOBALS;
+				std::get<0>(chunk) = SHADER_STAGE_CHUNK_FRAGMENT_GLOBALS;
 				break;
 			case STAGE_TYPE_COMPUTE:
-				chunk.type = ShaderStageChunk::TYPE_COMPUTE_GLOBALS;
+				std::get<0>(chunk) = SHADER_STAGE_CHUNK_COMPUTE_GLOBALS;
 				break;
 			case STAGE_TYPE_RAYGEN:
-				chunk.type = ShaderStageChunk::TYPE_RAYGEN_GLOBALS;
+				std::get<0>(chunk) = SHADER_STAGE_CHUNK_RAYGEN_GLOBALS;
 				break;
 			case STAGE_TYPE_ANY_HIT:
-				chunk.type = ShaderStageChunk::TYPE_ANY_HIT_GLOBALS;
+				std::get<0>(chunk) = SHADER_STAGE_CHUNK_ANY_HIT_GLOBALS;
 				break;
 			case STAGE_TYPE_CLOSEST_HIT:
-				chunk.type = ShaderStageChunk::TYPE_CLOSEST_HIT_GLOBALS;
+				std::get<0>(chunk) = SHADER_STAGE_CHUNK_CLOSEST_HIT_GLOBALS;
 				break;
 			case STAGE_TYPE_MISS:
-				chunk.type = ShaderStageChunk::TYPE_MISS_GLOBALS;
+				std::get<0>(chunk) = SHADER_STAGE_CHUNK_MISS_GLOBALS;
 				break;
 			case STAGE_TYPE_INTERSECTION:
-				chunk.type = ShaderStageChunk::TYPE_INTERSECTION_GLOBALS;
+				std::get<0>(chunk) = SHADER_STAGE_CHUNK_INTERSECTION_GLOBALS;
 				break;
 			default: {
 			}
@@ -27515,13 +27515,13 @@ void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 			push_chunk = true;
 		}
 		else if (l.begins_with("#MATERIAL_UNIFORMS")) {
-			chunk.type = ShaderStageChunk::TYPE_MATERIAL_UNIFORMS;
+			std::get<0>(chunk) = SHADER_STAGE_CHUNK_MATERIAL_UNIFORMS;
 			push_chunk = true;
 		}
 		else if (l.begins_with("#CODE")) {
-			chunk.type = ShaderStageChunk::TYPE_CODE;
+			std::get<0>(chunk) = SHADER_STAGE_CHUNK_CODE;
 			push_chunk = true;
-			chunk.code =
+			std::get<1>(chunk) =
 				l.replace_first("#CODE", String()).remove_char(':').strip_edges().to_upper();
 		}
 		else if (l.begins_with("#include ")) {
@@ -27564,8 +27564,8 @@ void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 		if (push_chunk) {
 			if (!text.is_empty()) {
 				ShaderStageChunk text_chunk;
-				text_chunk.type = ShaderStageChunk::TYPE_TEXT;
-				text_chunk.text = text.utf8();
+				std::get<0>(text_chunk) = SHADER_STAGE_CHUNK_TEXT;
+				std::get<2>(text_chunk) = text.utf8();
 				stage_templates[p_stage_type].push_back(text_chunk);
 				text = String();
 			}
@@ -27575,8 +27575,8 @@ void ShaderRD::_add_stage(const char* p_code, StageType p_stage_type)
 
 	if (!text.is_empty()) {
 		ShaderStageChunk text_chunk;
-		text_chunk.type = ShaderStageChunk::TYPE_TEXT;
-		text_chunk.text = text.utf8();
+		std::get<0>(text_chunk) = SHADER_STAGE_CHUNK_TEXT;
+		std::get<2>(text_chunk) = text.utf8();
 		stage_templates[p_stage_type].push_back(text_chunk);
 		text = String();
 	}
@@ -27722,8 +27722,8 @@ void ShaderRD::_build_variant_code(StringBuilder& builder, uint32_t p_variant,
 	const Version* p_version, const StageTemplate& p_template)
 {
 	for (const ShaderStageChunk& chunk : p_template) {
-		switch (chunk.type) {
-		case ShaderStageChunk::TYPE_VERSION_DEFINES: {
+		switch (std::get<0>(chunk)) {
+		case SHADER_STAGE_CHUNK_VERSION_DEFINES: {
 			builder.append("\n"); // make sure defines begin at newline
 			builder.append(general_defines.get_data());
 			builder.append(variant_defines[p_variant].text.get_data());
@@ -27742,41 +27742,41 @@ void ShaderRD::_build_variant_code(StringBuilder& builder, uint32_t p_variant,
 			builder.append("#define samplerExternalOES sampler2D\n");
 			builder.append("#define textureExternalOES texture2D\n");
 		} break;
-		case ShaderStageChunk::TYPE_MATERIAL_UNIFORMS: {
+		case SHADER_STAGE_CHUNK_MATERIAL_UNIFORMS: {
 			builder.append(
 				p_version->uniforms.get_data()); // uniforms (same for vertex and fragment)
 		} break;
-		case ShaderStageChunk::TYPE_VERTEX_GLOBALS: {
+		case SHADER_STAGE_CHUNK_VERTEX_GLOBALS: {
 			builder.append(p_version->vertex_globals.get_data()); // vertex globals
 		} break;
-		case ShaderStageChunk::TYPE_FRAGMENT_GLOBALS: {
+		case SHADER_STAGE_CHUNK_FRAGMENT_GLOBALS: {
 			builder.append(p_version->fragment_globals.get_data()); // fragment globals
 		} break;
-		case ShaderStageChunk::TYPE_COMPUTE_GLOBALS: {
+		case SHADER_STAGE_CHUNK_COMPUTE_GLOBALS: {
 			builder.append(p_version->compute_globals.get_data()); // compute globals
 		} break;
-		case ShaderStageChunk::TYPE_RAYGEN_GLOBALS: {
+		case SHADER_STAGE_CHUNK_RAYGEN_GLOBALS: {
 			builder.append(p_version->raygen_globals.get_data()); // raygen globals
 		} break;
-		case ShaderStageChunk::TYPE_ANY_HIT_GLOBALS: {
+		case SHADER_STAGE_CHUNK_ANY_HIT_GLOBALS: {
 			builder.append(p_version->any_hit_globals.get_data()); // any_hit globals
 		} break;
-		case ShaderStageChunk::TYPE_CLOSEST_HIT_GLOBALS: {
+		case SHADER_STAGE_CHUNK_CLOSEST_HIT_GLOBALS: {
 			builder.append(p_version->closest_hit_globals.get_data()); // closest_hit globals
 		} break;
-		case ShaderStageChunk::TYPE_MISS_GLOBALS: {
+		case SHADER_STAGE_CHUNK_MISS_GLOBALS: {
 			builder.append(p_version->miss_globals.get_data()); // miss globals
 		} break;
-		case ShaderStageChunk::TYPE_INTERSECTION_GLOBALS: {
+		case SHADER_STAGE_CHUNK_INTERSECTION_GLOBALS: {
 			builder.append(p_version->intersection_globals.get_data()); // intersection globals
 		} break;
-		case ShaderStageChunk::TYPE_CODE: {
-			if (p_version->code_sections.has(chunk.code)) {
-				builder.append(p_version->code_sections[chunk.code].get_data());
+		case SHADER_STAGE_CHUNK_CODE: {
+			if (p_version->code_sections.has(std::get<1>(chunk))) {
+				builder.append(p_version->code_sections[std::get<1>(chunk)].get_data());
 			}
 		} break;
-		case ShaderStageChunk::TYPE_TEXT: {
-			builder.append(chunk.text.get_data());
+		case SHADER_STAGE_CHUNK_TEXT: {
+			builder.append(std::get<2>(chunk).get_data());
 		} break;
 		}
 	}
@@ -27881,20 +27881,20 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 
 	MutexLock lock(*version->mutex);
 
-	source_code.versions.resize(variant_defines.size());
+	source_code.resize(variant_defines.size());
 
-	for (int i = 0; i < source_code.versions.size(); i++) {
+	for (int i = 0; i < source_code.size(); i++) {
 		if (pipeline_type == RDC::PIPELINE_TYPE_RASTERIZATION) {
 			// Vertex stage.
 
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_VERTEX]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			RenderingServerTypes::ShaderNativeSourceStage stage;
 			stage.first = "vertex";
 			stage.second = builder.as_string();
 
-			source_code.versions.write[i].push_back(stage);
+			source_code.write[i].push_back(stage);
 		}
 
 		if (pipeline_type == RDC::PIPELINE_TYPE_RASTERIZATION) {
@@ -27903,11 +27903,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_FRAGMENT]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			RenderingServerTypes::ShaderNativeSourceStage stage;
 			stage.first = "fragment";
 			stage.second = builder.as_string();
 
-			source_code.versions.write[i].push_back(stage);
+			source_code.write[i].push_back(stage);
 		}
 
 		if (pipeline_type == RDC::PIPELINE_TYPE_COMPUTE) {
@@ -27916,11 +27916,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_COMPUTE]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			RenderingServerTypes::ShaderNativeSourceStage stage;
 			stage.first = "compute";
 			stage.second = builder.as_string();
 
-			source_code.versions.write[i].push_back(stage);
+			source_code.write[i].push_back(stage);
 		}
 
 		if (pipeline_type == RDC::PIPELINE_TYPE_RAYTRACING) {
@@ -27929,11 +27929,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_RAYGEN]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			RenderingServerTypes::ShaderNativeSourceStage stage;
 			stage.first = "raygen";
 			stage.second = builder.as_string();
 
-			source_code.versions.write[i].push_back(stage);
+			source_code.write[i].push_back(stage);
 		}
 		if (pipeline_type == RDC::PIPELINE_TYPE_RAYTRACING) {
 			// Any hit stage.
@@ -27941,11 +27941,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_ANY_HIT]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			RenderingServerTypes::ShaderNativeSourceStage stage;
 			stage.first = "any_hit";
 			stage.second = builder.as_string();
 
-			source_code.versions.write[i].push_back(stage);
+			source_code.write[i].push_back(stage);
 		}
 		if (pipeline_type == RDC::PIPELINE_TYPE_RAYTRACING) {
 			// Closest hit stage.
@@ -27953,11 +27953,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_CLOSEST_HIT]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			RenderingServerTypes::ShaderNativeSourceStage stage;
 			stage.first = "closest_hit";
 			stage.second = builder.as_string();
 
-			source_code.versions.write[i].push_back(stage);
+			source_code.write[i].push_back(stage);
 		}
 		if (pipeline_type == RDC::PIPELINE_TYPE_RAYTRACING) {
 			// Miss stage.
@@ -27965,11 +27965,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_MISS]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			RenderingServerTypes::ShaderNativeSourceStage stage;
 			stage.first = "miss";
 			stage.second = builder.as_string();
 
-			source_code.versions.write[i].push_back(stage);
+			source_code.write[i].push_back(stage);
 		}
 		if (pipeline_type == RDC::PIPELINE_TYPE_RAYTRACING) {
 			// Intersection stage.
@@ -27977,11 +27977,11 @@ RenderingServerTypes::ShaderNativeSourceCode ShaderRD::version_get_native_source
 			StringBuilder builder;
 			_build_variant_code(builder, i, version, stage_templates[STAGE_TYPE_INTERSECTION]);
 
-			RenderingServerTypes::ShaderNativeSourceCode::Stage stage;
+			RenderingServerTypes::ShaderNativeSourceStage stage;
 			stage.first = "intersection";
 			stage.second = builder.as_string();
 
-			source_code.versions.write[i].push_back(stage);
+			source_code.write[i].push_back(stage);
 		}
 	}
 
@@ -29000,7 +29000,7 @@ RendererRD::MaterialStorage::MaterialData::~MaterialData()
 			GlobalShaderUniforms::Variable* v =
 				MaterialStorage::global_shader_uniforms.variables.getptr(E.key);
 			if (v) {
-				v->texture_materials.erase(self);
+				std::get<0>(*v).erase(self);
 			}
 		}
 		// unregister material from those using global textures
@@ -29345,8 +29345,8 @@ void RendererRD::MaterialStorage::global_shader_parameter_remove(const String& p
 	}
 	const GlobalShaderUniforms::Variable& gv = global_shader_uniforms.variables[p_name];
 
-	if (gv.buffer_index >= 0) {
-		global_shader_uniforms.buffer_usage[gv.buffer_index] = 0;
+	if (std::get<2>(gv) >= 0) {
+		global_shader_uniforms.buffer_usage[std::get<2>(gv)] = 0;
 		global_shader_uniforms.must_update_buffer_materials = true;
 	}
 	else {
@@ -29379,7 +29379,7 @@ RSE::GlobalShaderParameterType RendererRD::MaterialStorage::global_shader_parame
 		return RSE::GLOBAL_VAR_TYPE_MAX;
 	}
 
-	return global_shader_uniforms.variables[p_name].type;
+	return std::get<1>(global_shader_uniforms.variables[p_name]);
 }
 
 RSE::GlobalShaderParameterType RendererRD::MaterialStorage::global_shader_parameter_get_type(
@@ -30048,10 +30048,10 @@ void RendererRD::MaterialStorage::ShaderData::set_code(const String& p_code)
 		}
 		ShaderCompiler::GeneratedCode gen_code;
 		ShaderCompiler::IdentifierActions actions;
-		actions.entry_point_stages["fog"] = ShaderCompiler::STAGE_COMPUTE;
+		std::get<0>(actions)["fog"] = ShaderCompiler::STAGE_COMPUTE;
 		uses_time = false;
-		actions.usage_flag_pointers["TIME"] = &uses_time;
-		actions.uniforms = &uniforms;
+		std::get<3>(actions)["TIME"] = &uses_time;
+		std::get<7>(actions) = &uniforms;
 		Error err = Fog::volumetric_fog_compiler.compile(RSE::SHADER_FOG, code, &actions, path, gen_code);
 		ERR_FAIL_COND_MSG(err != OK, "Fog shader compilation failed.");
 		if (version.is_null()) {
@@ -30424,8 +30424,8 @@ Error RenderingDevice::_insert_staging_block(StagingBuffers& p_staging_buffers)
 {
 	StagingBufferBlock block;
 
-	block.first.first = data->driver->buffer_create(p_staging_buffers.block_size,
-		p_staging_buffers.usage_bits, RDD::MEMORY_ALLOCATION_TYPE_CPU, data->frames_drawn);
+	block.first.first = data->driver->buffer_create(std::get<2>(p_staging_buffers),
+		std::get<4>(p_staging_buffers), RDD::MEMORY_ALLOCATION_TYPE_CPU, data->frames_drawn);
 	ERR_FAIL_COND_V(!block.first.first, ERR_CANT_CREATE);
 
 	block.second.first = 0;
@@ -30437,7 +30437,7 @@ Error RenderingDevice::_insert_staging_block(StagingBuffers& p_staging_buffers)
 		return ERR_CANT_CREATE;
 	}
 
-	p_staging_buffers.blocks.insert(p_staging_buffers.current, block);
+	std::get<0>(p_staging_buffers).insert(std::get<1>(p_staging_buffers), block);
 	return OK;
 }
 
@@ -30454,10 +30454,10 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 		r_alloc_offset = 0;
 
 		// See if we can use current block.
-		if (p_staging_buffers.blocks[p_staging_buffers.current].second.first == data->frames_drawn) {
+		if (std::get<0>(p_staging_buffers)[std::get<1>(p_staging_buffers)].second.first == data->frames_drawn) {
 			// We used this block this frame, let's see if there is still room.
 
-			uint32_t write_from = p_staging_buffers.blocks[p_staging_buffers.current].second.second;
+			uint32_t write_from = std::get<0>(p_staging_buffers)[std::get<1>(p_staging_buffers)].second.second;
 
 			{
 				uint32_t align_remainder = write_from % p_required_align;
@@ -30466,7 +30466,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 				}
 			}
 
-			int32_t available_bytes = int32_t(p_staging_buffers.block_size) - int32_t(write_from);
+			int32_t available_bytes = int32_t(std::get<2>(p_staging_buffers)) - int32_t(write_from);
 
 			if ((int32_t)p_amount < available_bytes) {
 				// All is good, we should be ok, all will fit.
@@ -30483,23 +30483,23 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 				// Can't fit it into this buffer.
 				// Will need to try next buffer.
 
-				p_staging_buffers.current =
-					(p_staging_buffers.current + 1) % p_staging_buffers.blocks.size();
+				std::get<1>(p_staging_buffers) =
+					(std::get<1>(p_staging_buffers) + 1) % std::get<0>(p_staging_buffers).size();
 
 				// Before doing anything, though, let's check that we didn't manage to fill all
 				// blocks. Possible in a single frame.
-				if (p_staging_buffers.blocks[p_staging_buffers.current].second.first ==
+				if (std::get<0>(p_staging_buffers)[std::get<1>(p_staging_buffers)].second.first ==
 					data->frames_drawn) {
 					// Guess we did.. ok, let's see if we can insert a new block.
-					if ((uint64_t)p_staging_buffers.blocks.size() * p_staging_buffers.block_size <
-						p_staging_buffers.max_size) {
+					if ((uint64_t)std::get<0>(p_staging_buffers).size() * std::get<2>(p_staging_buffers) <
+						std::get<3>(p_staging_buffers)) {
 						// We can, so we are safe.
 						Error err = _insert_staging_block(p_staging_buffers);
 						if (err) {
 							return err;
 						}
 						// Claim for this frame.
-						p_staging_buffers.blocks.write[p_staging_buffers.current].second.first =
+						std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.first =
 							data->frames_drawn;
 					}
 					else {
@@ -30519,18 +30519,18 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 			}
 
 		}
-		else if (p_staging_buffers.blocks[p_staging_buffers.current].second.first <=
+		else if (std::get<0>(p_staging_buffers)[std::get<1>(p_staging_buffers)].second.first <=
 				   data->frames_drawn - data->frames.size()) {
 			// This is an old block, which was already processed, let's reuse.
-			p_staging_buffers.blocks.write[p_staging_buffers.current].second.first =
+			std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.first =
 				data->frames_drawn;
-			p_staging_buffers.blocks.write[p_staging_buffers.current].second.second = 0;
+			std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.second = 0;
 		}
 		else {
 			// This block may still be in use, let's not touch it unless we have to, so.. can we
 			// create a new one?
-			if ((uint64_t)p_staging_buffers.blocks.size() * p_staging_buffers.block_size <
-				p_staging_buffers.max_size) {
+			if ((uint64_t)std::get<0>(p_staging_buffers).size() * std::get<2>(p_staging_buffers) <
+				std::get<3>(p_staging_buffers)) {
 				// We are still allowed to create a new block, so let's do that and insert it for
 				// current pos.
 				Error err = _insert_staging_block(p_staging_buffers);
@@ -30538,7 +30538,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 					return err;
 				}
 				// Claim for this frame.
-				p_staging_buffers.blocks.write[p_staging_buffers.current].second.first =
+				std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.first =
 					data->frames_drawn;
 			}
 			else {
@@ -30556,7 +30556,7 @@ Error RenderingDevice::_staging_buffer_allocate(StagingBuffers& p_staging_buffer
 		break;
 	}
 
-	p_staging_buffers.used = true;
+	std::get<5>(p_staging_buffers) = true;
 
 	return OK;
 }
@@ -30567,13 +30567,13 @@ void RenderingDevice::_staging_buffer_execute_required_action(
 	switch (p_required_action) {
 	case STAGING_REQUIRED_ACTION_FLUSH_AND_STALL_ALL: {
 		_flush_and_stall_for_all_frames();
-		p_staging_buffers.blocks.write[p_staging_buffers.current].second.first = data->frames_drawn;
-		p_staging_buffers.blocks.write[p_staging_buffers.current].second.second = 0;
+		std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.first = data->frames_drawn;
+		std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.second = 0;
 	} break;
 	case STAGING_REQUIRED_ACTION_STALL_PREVIOUS: {
 		_stall_for_previous_frames();
-		p_staging_buffers.blocks.write[p_staging_buffers.current].second.first = data->frames_drawn;
-		p_staging_buffers.blocks.write[p_staging_buffers.current].second.second = 0;
+		std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.first = data->frames_drawn;
+		std::get<0>(p_staging_buffers).write[std::get<1>(p_staging_buffers)].second.second = 0;
 	} break;
 	case STAGING_REQUIRED_ACTION_NONE: {
 		// Do nothing.
@@ -30615,7 +30615,7 @@ Error RenderingDevice::_buffer_update(
 		StagingRequiredAction required_action;
 
 		Error err = _staging_buffer_allocate(data->upload_staging_buffers,
-			MIN(to_submit, data->upload_staging_buffers.block_size), required_align,
+			MIN(to_submit, std::get<2>(data->upload_staging_buffers)), required_align,
 			block_write_offset, block_write_amount, required_action);
 		if (err) {
 			return err;
@@ -30634,7 +30634,7 @@ Error RenderingDevice::_buffer_update(
 
 		_staging_buffer_execute_required_action(data->upload_staging_buffers, required_action);
 
-		memcpy(data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].first.second +
+		memcpy(std::get<0>(data->upload_staging_buffers)[std::get<1>(data->upload_staging_buffers)].first.second +
 				   block_write_offset,
 			src_data + submit_from, block_write_amount);
 
@@ -30644,10 +30644,10 @@ Error RenderingDevice::_buffer_update(
 		region.size = block_write_amount;
 
 		RDG::RecordedBufferCopy buffer_copy(
-			data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].first.first, region);
+			std::get<0>(data->upload_staging_buffers)[std::get<1>(data->upload_staging_buffers)].first.first, region);
 		command_buffer_copies_vector.push_back(buffer_copy);
 
-		data->upload_staging_buffers.blocks.write[data->upload_staging_buffers.current].second.second = block_write_offset + block_write_amount;
+		std::get<0>(data->upload_staging_buffers).write[std::get<1>(data->upload_staging_buffers)].second.second = block_write_offset + block_write_amount;
 
 		to_submit -= block_write_amount;
 		submit_from += block_write_amount;
@@ -32689,10 +32689,10 @@ void RenderingDevice::_vrs_detect_method()
 		data->driver->get_fragment_shading_rate_capabilities();
 	const RDD::FragmentDensityMapCapabilities& fdm_capabilities =
 		data->driver->get_fragment_density_map_capabilities();
-	if (fsr_capabilities.attachment_supported) {
+	if (std::get<5>(fsr_capabilities)) {
 		data->vrs_method = VRS_METHOD_FRAGMENT_SHADING_RATE;
 	}
-	else if (fdm_capabilities.attachment_supported) {
+	else if (std::get<3>(fdm_capabilities)) {
 		data->vrs_method = VRS_METHOD_FRAGMENT_DENSITY_MAP;
 	}
 
@@ -32700,12 +32700,12 @@ void RenderingDevice::_vrs_detect_method()
 	case VRS_METHOD_FRAGMENT_SHADING_RATE:
 		data->vrs_format = RDC::DATA_FORMAT_R8_UINT;
 		data->vrs_texel_size = Vector2i(16, 16).clamp(
-			fsr_capabilities.min_texel_size, fsr_capabilities.max_texel_size);
+			std::get<0>(fsr_capabilities), std::get<1>(fsr_capabilities));
 		break;
 	case VRS_METHOD_FRAGMENT_DENSITY_MAP:
 		data->vrs_format = RDC::DATA_FORMAT_R8G8_UNORM;
 		data->vrs_texel_size = Vector2i(32, 32).clamp(
-			fdm_capabilities.min_texel_size, fdm_capabilities.max_texel_size);
+			std::get<0>(fdm_capabilities), std::get<1>(fdm_capabilities));
 		break;
 	default:
 		break;
@@ -32862,16 +32862,16 @@ RID RenderingDevice::framebuffer_create_empty(
 	MutexLock<Mutex> _thread_safe_method_lock(RenderingDevice::_thread_safe_mutex);
 
 	Framebuffer framebuffer;
-	framebuffer.format_id = framebuffer_format_create_empty(p_samples);
+	std::get<0>(framebuffer) = framebuffer_format_create_empty(p_samples);
 	ERR_FAIL_COND_V(
-		p_format_check != INVALID_FORMAT_ID && framebuffer.format_id != p_format_check, RID());
-	framebuffer.size = p_size;
-	framebuffer.view_count = 1;
+		p_format_check != INVALID_FORMAT_ID && std::get<0>(framebuffer) != p_format_check, RID());
+	std::get<6>(framebuffer) = p_size;
+	std::get<7>(framebuffer) = 1;
 
 	RDG::FramebufferCache* framebuffer_cache = RDG::framebuffer_cache_create();
-	framebuffer_cache->width = p_size.width;
-	framebuffer_cache->height = p_size.height;
-	framebuffer.framebuffer_cache = framebuffer_cache;
+	std::get<0>(*framebuffer_cache) = p_size.width;
+	std::get<1>(*framebuffer_cache) = p_size.height;
+	std::get<5>(framebuffer) = framebuffer_cache;
 
 	RID id = data->framebuffer_owner.make_rid(framebuffer);
 #ifdef DEV_ENABLED
@@ -32880,8 +32880,8 @@ RID RenderingDevice::framebuffer_create_empty(
 
 	// This relies on the fact that HashMap will not change the address of an object after it's been
 	// inserted into the container.
-	framebuffer_cache->render_pass_creation_user_data =
-		(void*)(&data->framebuffer_formats[framebuffer.format_id].first.first->key());
+	std::get<5>(*framebuffer_cache) =
+		(void*)(&data->framebuffer_formats[std::get<0>(framebuffer)].first.first->key());
 
 	return id;
 }
@@ -33002,17 +33002,17 @@ RID RenderingDevice::framebuffer_create_multipass(const Vector<RID>& p_texture_a
 		"The format used to check this framebuffer differs from the intended framebuffer format.");
 
 	Framebuffer framebuffer;
-	framebuffer.format_id = format_id;
-	framebuffer.texture_ids = p_texture_attachments;
-	framebuffer.size = size;
-	framebuffer.view_count = p_view_count;
+	std::get<0>(framebuffer) = format_id;
+	std::get<2>(framebuffer) = p_texture_attachments;
+	std::get<6>(framebuffer) = size;
+	std::get<7>(framebuffer) = p_view_count;
 
 	RDG::FramebufferCache* framebuffer_cache = RDG::framebuffer_cache_create();
-	framebuffer_cache->width = size.width;
-	framebuffer_cache->height = size.height;
-	framebuffer_cache->textures = textures;
-	framebuffer_cache->trackers = trackers;
-	framebuffer.framebuffer_cache = framebuffer_cache;
+	std::get<0>(*framebuffer_cache) = size.width;
+	std::get<1>(*framebuffer_cache) = size.height;
+	std::get<2>(*framebuffer_cache) = textures;
+	std::get<3>(*framebuffer_cache) = trackers;
+	std::get<5>(framebuffer) = framebuffer_cache;
 
 	RID id = data->framebuffer_owner.make_rid(framebuffer);
 #ifdef DEV_ENABLED
@@ -33027,8 +33027,8 @@ RID RenderingDevice::framebuffer_create_multipass(const Vector<RID>& p_texture_a
 
 	// This relies on the fact that HashMap will not change the address of an object after it's been
 	// inserted into the container.
-	framebuffer_cache->render_pass_creation_user_data =
-		(void*)(&data->framebuffer_formats[framebuffer.format_id].first.first->key());
+	std::get<5>(*framebuffer_cache) =
+		(void*)(&data->framebuffer_formats[std::get<0>(framebuffer)].first.first->key());
 
 	return id;
 }
@@ -33040,7 +33040,7 @@ RenderingDevice::FramebufferFormatID RenderingDevice::framebuffer_get_format(RID
 	Framebuffer* framebuffer = data->framebuffer_owner.get_or_null(p_framebuffer);
 	ERR_FAIL_NULL_V(framebuffer, RDC::INVALID_ID);
 
-	return framebuffer->format_id;
+	return std::get<0>(*framebuffer);
 }
 
 Size2 RenderingDevice::framebuffer_get_size(RID p_framebuffer)
@@ -33050,7 +33050,7 @@ Size2 RenderingDevice::framebuffer_get_size(RID p_framebuffer)
 	Framebuffer* framebuffer = data->framebuffer_owner.get_or_null(p_framebuffer);
 	ERR_FAIL_NULL_V(framebuffer, Size2(0, 0));
 
-	return framebuffer->size;
+	return std::get<6>(*framebuffer);
 }
 
 bool RenderingDevice::framebuffer_is_valid(RID p_framebuffer)
@@ -33068,8 +33068,8 @@ void RenderingDevice::framebuffer_set_invalidation_callback(
 	Framebuffer* framebuffer = data->framebuffer_owner.get_or_null(p_framebuffer);
 	ERR_FAIL_NULL(framebuffer);
 
-	framebuffer->invalidated_callback = p_callback;
-	framebuffer->invalidated_callback_userdata = p_userdata;
+	std::get<3>(*framebuffer) = p_callback;
+	std::get<4>(*framebuffer) = p_userdata;
 }
 
 RID RenderingDevice::sampler_create(const RDC::SamplerState& p_state)
@@ -33182,17 +33182,17 @@ RID RenderingDevice::vertex_array_create(uint32_t p_vertex_count, VertexFormatID
 	VertexArray vertex_array;
 
 	if (p_offsets.is_empty()) {
-		vertex_array.offsets.resize_initialized(p_src_buffers.size());
+		std::get<6>(vertex_array).resize_initialized(p_src_buffers.size());
 	}
 	else {
 		ERR_FAIL_COND_V(p_offsets.size() != p_src_buffers.size(), RID());
-		vertex_array.offsets = p_offsets;
+		std::get<6>(vertex_array) = p_offsets;
 	}
 
-	vertex_array.vertex_count = p_vertex_count;
-	vertex_array.description = p_vertex_format;
-	vertex_array.max_instances_allowed = 0xFFFFFFFF; // By default as many as you want.
-	vertex_array.buffers.resize(p_src_buffers.size());
+	std::get<2>(vertex_array) = p_vertex_count;
+	std::get<1>(vertex_array) = p_vertex_format;
+	std::get<3>(vertex_array) = 0xFFFFFFFF; // By default as many as you want.
+	std::get<4>(vertex_array).resize(p_src_buffers.size());
 
 	HashSet<RID> unique_buffers;
 	unique_buffers.reserve(p_src_buffers.size());
@@ -33235,12 +33235,12 @@ RID RenderingDevice::vertex_array_create(uint32_t p_vertex_count, VertexFormatID
 					++instances_allowed;
 				}
 
-				vertex_array.max_instances_allowed =
-					MIN(instances_allowed, vertex_array.max_instances_allowed);
+				std::get<3>(vertex_array) =
+					MIN(instances_allowed, std::get<3>(vertex_array));
 			}
 		}
 
-		vertex_array.buffers.write[atf.binding] = buffer->driver_id;
+		std::get<4>(vertex_array).write[atf.binding] = buffer->driver_id;
 
 		if (unique_buffers.has(buf)) {
 			// No need to add dependencies multiple times.
@@ -33250,15 +33250,15 @@ RID RenderingDevice::vertex_array_create(uint32_t p_vertex_count, VertexFormatID
 		unique_buffers.insert(buf);
 
 		if (buffer->draw_tracker != nullptr) {
-			vertex_array.draw_trackers.push_back(buffer->draw_tracker);
+			std::get<5>(vertex_array).push_back(buffer->draw_tracker);
 		}
 		else {
-			vertex_array.untracked_buffers.insert(buf);
+			std::get<9>(vertex_array).insert(buf);
 		}
 
 		if (buffer->transfer_worker_index >= 0) {
-			vertex_array.transfer_worker_indices.push_back(buffer->transfer_worker_index);
-			vertex_array.transfer_worker_operations.push_back(buffer->transfer_worker_operation);
+			std::get<7>(vertex_array).push_back(buffer->transfer_worker_index);
+			std::get<8>(vertex_array).push_back(buffer->transfer_worker_operation);
 		}
 	}
 
@@ -33404,9 +33404,9 @@ RID RenderingDevice::uniform_set_create(
 	}
 
 	UniformSet uniform_set;
-	uniform_set.format = set_format;
-	uniform_set.shader_id = p_shader;
-	uniform_set.shader_set = p_shader_set;
+	std::get<0>(uniform_set) = set_format;
+	std::get<1>(uniform_set) = p_shader;
+	std::get<2>(uniform_set) = p_shader_set;
 
 	LocalVector<RDD::BoundUniform> bound_uniforms;
 	bound_uniforms.resize(p_uniforms.size());
@@ -33451,12 +33451,12 @@ RID RenderingDevice::uniform_set_create(
 
 				_texture_make_mutable(texture, texture_rid);
 				if (texture->draw_tracker != nullptr) {
-					uniform_set.draw_trackers.push_back(texture->draw_tracker);
-					uniform_set.draw_trackers_usage.push_back(RDG::RESOURCE_USAGE_TEXTURE_SAMPLE);
+					std::get<5>(uniform_set).push_back(texture->draw_tracker);
+					std::get<6>(uniform_set).push_back(RDG::RESOURCE_USAGE_TEXTURE_SAMPLE);
 				}
 
 #ifdef DEBUG_ENABLED
-				uniform_set.attachable_textures.push_back(UniformSet::AttachableTexture(u.binding, texture_rid));
+				std::get<4>(uniform_set).push_back(AttachableTexture(u.binding, texture_rid));
 #endif
 			}
 		} break;
@@ -33472,12 +33472,12 @@ RID RenderingDevice::uniform_set_create(
 
 				_texture_make_mutable(texture, texture_rid);
 				if (texture->draw_tracker != nullptr) {
-					uniform_set.draw_trackers.push_back(texture->draw_tracker);
-					uniform_set.draw_trackers_usage.push_back(RDG::RESOURCE_USAGE_TEXTURE_SAMPLE);
+					std::get<5>(uniform_set).push_back(texture->draw_tracker);
+					std::get<6>(uniform_set).push_back(RDG::RESOURCE_USAGE_TEXTURE_SAMPLE);
 				}
 
 #ifdef DEBUG_ENABLED
-				uniform_set.attachable_textures.push_back(UniformSet::AttachableTexture(u.binding, texture_rid));
+				std::get<4>(uniform_set).push_back(AttachableTexture(u.binding, texture_rid));
 #endif
 			}
 		} break;
@@ -33493,8 +33493,8 @@ RID RenderingDevice::uniform_set_create(
 
 				_texture_make_mutable(texture, texture_rid);
 				if (texture->draw_tracker != nullptr) {
-					uniform_set.draw_trackers.push_back(texture->draw_tracker);
-					uniform_set.draw_trackers_usage.push_back(
+					std::get<5>(uniform_set).push_back(texture->draw_tracker);
+					std::get<6>(uniform_set).push_back(
 						RDG::RESOURCE_USAGE_STORAGE_IMAGE_READ_WRITE);
 				}
 			}
@@ -33540,8 +33540,8 @@ RID RenderingDevice::uniform_set_create(
 
 				_buffer_make_mutable(buffer, buffer_rid);
 				if (buffer->draw_tracker != nullptr) {
-					uniform_set.draw_trackers.push_back(buffer->draw_tracker);
-					uniform_set.draw_trackers_usage.push_back(
+					std::get<5>(uniform_set).push_back(buffer->draw_tracker);
+					std::get<6>(uniform_set).push_back(
 						RDG::RESOURCE_USAGE_UNIFORM_BUFFER_READ);
 				}
 			}
@@ -33558,8 +33558,8 @@ RID RenderingDevice::uniform_set_create(
 
 				_buffer_make_mutable(buffer, buffer_rid);
 				if (buffer->draw_tracker != nullptr) {
-					uniform_set.draw_trackers.push_back(buffer->draw_tracker);
-					uniform_set.draw_trackers_usage.push_back(
+					std::get<5>(uniform_set).push_back(buffer->draw_tracker);
+					std::get<6>(uniform_set).push_back(
 						RDG::RESOURCE_USAGE_STORAGE_BUFFER_READ_WRITE);
 				}
 			}
@@ -33572,9 +33572,9 @@ RID RenderingDevice::uniform_set_create(
 	}
 
 	int linear_pool_index = p_linear_pool ? 0 : -1;
-	uniform_set.driver_id = data->driver->uniform_set_create(
+	std::get<3>(uniform_set) = data->driver->uniform_set_create(
 		bound_uniforms, shader_driver_id, p_shader_set, linear_pool_index);
-	ERR_FAIL_COND_V(uniform_set.driver_id == RDD::UniformSetID(), RID());
+	ERR_FAIL_COND_V(std::get<3>(uniform_set) == RDD::UniformSetID(), RID());
 
 	MutexLock<Mutex> _thread_safe_method_lock(RenderingDevice::_thread_safe_mutex);
 	RID id = data->uniform_set_owner.make_rid(uniform_set);
@@ -33591,7 +33591,7 @@ RID RenderingDevice::uniform_set_create(
 
 void RenderingDevice::_uniform_set_update_shared(UniformSet* p_uniform_set)
 {
-	for (UniformSet::SharedTexture shared : p_uniform_set->shared_textures_to_update) {
+	for (SharedTexture shared : std::get<8>(*p_uniform_set)) {
 		Texture* texture = data->texture_owner.get_or_null(shared.second);
 		ERR_CONTINUE(texture == nullptr);
 		_texture_update_shared_fallback(shared.second, texture, shared.first);
@@ -33612,8 +33612,8 @@ void RenderingDevice::uniform_set_set_invalidation_callback(
 
 	UniformSet* us = data->uniform_set_owner.get_or_null(p_uniform_set);
 	ERR_FAIL_NULL(us);
-	us->invalidated_callback = p_callback;
-	us->invalidated_callback_userdata = p_userdata;
+	std::get<10>(*us) = p_callback;
+	std::get<11>(*us) = p_userdata;
 }
 
 bool RenderingDevice::uniform_sets_have_linear_pools()
@@ -33807,8 +33807,8 @@ void RenderingDevice::draw_list_bind_render_pipeline(DrawListID p_list, RID p_re
 	const RenderPipeline* pipeline = data->render_pipeline_owner.get_or_null(p_render_pipeline);
 	ERR_FAIL_NULL(pipeline);
 #ifdef DEBUG_ENABLED
-	ERR_FAIL_COND(pipeline->val_framebuffer_format != data->draw_list_framebuffer_format &&
-				  pipeline->val_render_pass != data->draw_list_current_subpass);
+	ERR_FAIL_COND(std::get<0>(*pipeline) != data->draw_list_framebuffer_format &&
+				  std::get<1>(*pipeline) != data->draw_list_current_subpass);
 #endif
 
 	if (p_render_pipeline == data->draw_list.st_pipeline) {
@@ -33817,20 +33817,20 @@ void RenderingDevice::draw_list_bind_render_pipeline(DrawListID p_list, RID p_re
 
 	data->draw_list.st_pipeline = p_render_pipeline;
 
-	data->draw_graph.add_draw_list_bind_pipeline(pipeline->driver_id, pipeline->stage_bits);
+	data->draw_graph.add_draw_list_bind_pipeline(std::get<11>(*pipeline), std::get<12>(*pipeline));
 
-	if (data->draw_list.st_pipeline_shader != pipeline->shader) {
+	if (data->draw_list.st_pipeline_shader != std::get<7>(*pipeline)) {
 		// Shader changed, so descriptor sets may become incompatible.
 
-		uint32_t pcount = pipeline->set_formats.size(); // Formats count in this pipeline.
+		uint32_t pcount = std::get<10>(*pipeline).size(); // Formats count in this pipeline.
 		data->draw_list.st_set_count = MAX(data->draw_list.st_set_count, pcount);
-		const uint32_t* pformats = pipeline->set_formats.ptr(); // Pipeline set formats.
+		const uint32_t* pformats = std::get<10>(*pipeline).ptr(); // Pipeline set formats.
 
 		uint32_t first_invalid_set = UINT32_MAX; // All valid by default.
-		if (pipeline->push_constant_size != data->draw_list.st_pipeline_push_constant_size) {
+		if (std::get<13>(*pipeline) != data->draw_list.st_pipeline_push_constant_size) {
 			// All sets must be invalidated as the pipeline layout is not compatible if the push
 			// constant range is different.
-			data->draw_list.st_pipeline_push_constant_size = pipeline->push_constant_size;
+			data->draw_list.st_pipeline_push_constant_size = std::get<13>(*pipeline);
 			first_invalid_set = 0;
 		}
 		else {
@@ -33848,14 +33848,14 @@ void RenderingDevice::draw_list_bind_render_pipeline(DrawListID p_list, RID p_re
 			} break;
 			case RDD::SHADER_CHANGE_INVALIDATION_ALL_OR_NONE_ACCORDING_TO_LAYOUT_HASH: {
 				if (data->draw_list.st_pipeline_shader_layout_hash !=
-					pipeline->shader_layout_hash) {
+					std::get<9>(*pipeline)) {
 					first_invalid_set = 0;
 				}
 			} break;
 			}
 		}
 
-		if (pipeline->push_constant_size) {
+		if (std::get<13>(*pipeline)) {
 #ifdef DEBUG_ENABLED
 			data->draw_list.val_pipeline_push_constant_supplied = false;
 #endif
@@ -33874,21 +33874,21 @@ void RenderingDevice::draw_list_bind_render_pipeline(DrawListID p_list, RID p_re
 
 		data->draw_list.st_set_count = pcount; // Update set count.
 
-		data->draw_list.st_pipeline_shader = pipeline->shader;
-		data->draw_list.st_pipeline_shader_driver_id = pipeline->shader_driver_id;
-		data->draw_list.st_pipeline_shader_layout_hash = pipeline->shader_layout_hash;
+		data->draw_list.st_pipeline_shader = std::get<7>(*pipeline);
+		data->draw_list.st_pipeline_shader_driver_id = std::get<8>(*pipeline);
+		data->draw_list.st_pipeline_shader_layout_hash = std::get<9>(*pipeline);
 	}
 
 #ifdef DEBUG_ENABLED
 	// Update render pass pipeline info.
 	data->draw_list.val_pipeline_active = true;
-	data->draw_list.val_pipeline_dynamic_state = pipeline->val_dynamic_state;
-	data->draw_list.val_pipeline_vertex_format = pipeline->val_vertex_format;
+	data->draw_list.val_pipeline_dynamic_state = std::get<2>(*pipeline);
+	data->draw_list.val_pipeline_vertex_format = std::get<3>(*pipeline);
 	data->draw_list.val_pipeline_uses_restart_indices =
-		pipeline->val_uses_restart_indices;
-	data->draw_list.val_pipeline_primitive_divisor = pipeline->val_primitive_divisor;
-	data->draw_list.val_pipeline_primitive_minimum = pipeline->val_primitive_minimum;
-	data->draw_list.val_pipeline_push_constant_size = pipeline->push_constant_size;
+		std::get<4>(*pipeline);
+	data->draw_list.val_pipeline_primitive_divisor = std::get<5>(*pipeline);
+	data->draw_list.val_pipeline_primitive_minimum = std::get<6>(*pipeline);
+	data->draw_list.val_pipeline_push_constant_size = std::get<13>(*pipeline);
 #endif
 }
 
@@ -33913,16 +33913,16 @@ void RenderingDevice::draw_list_bind_uniform_set(
 	data->draw_list.st_set_count = MAX(data->draw_list.st_set_count, p_index + 1);
 
 	data->draw_list.st_set_uniform_set_driver_id[p_index] =
-		uniform_set->driver_id;						   // Update set pointer.
+		std::get<3>(*uniform_set);						   // Update set pointer.
 	data->draw_list.st_set_bound[p_index] = false; // Needs rebind.
-	data->draw_list.st_set_uniform_set_format[p_index] = uniform_set->format;
+	data->draw_list.st_set_uniform_set_format[p_index] = std::get<0>(*uniform_set);
 	data->draw_list.st_set_uniform_set[p_index] = p_uniform_set;
 
 #ifdef DEBUG_ENABLED
 	{ // Validate that textures bound are not attached as framebuffer bindings.
-		uint32_t attachable_count = uniform_set->attachable_textures.size();
-		const UniformSet::AttachableTexture* attachable_ptr =
-			uniform_set->attachable_textures.ptr();
+		uint32_t attachable_count = std::get<4>(*uniform_set).size();
+		const AttachableTexture* attachable_ptr =
+			std::get<4>(*uniform_set).ptr();
 		uint32_t bound_count = data->draw_list_bound_textures.size();
 		const RID* bound_ptr = data->draw_list_bound_textures.ptr();
 		for (uint32_t i = 0; i < attachable_count; i++) {
@@ -34020,7 +34020,7 @@ void RenderingDevice::draw_list_draw(
 					data->uniform_set_owner.get_or_null(data->draw_list.st_set_uniform_set[i]);
 				const String us_info =
 					us ? vformat(
-							 "(%d):\n%s\n", i, _shader_uniform_debug(us->shader_id, us->shader_set))
+							 "(%d):\n%s\n", i, _shader_uniform_debug(std::get<1>(*us), std::get<2>(*us)))
 					   : vformat("(%d, which was just freed) ", i);
 				ERR_FAIL_MSG(vformat(
 					"Uniforms supplied for set %sare not the same format as required by the "
@@ -34074,7 +34074,7 @@ void RenderingDevice::draw_list_draw(
 			_uniform_set_update_shared(uniform_set);
 
 			data->draw_graph.add_draw_list_usages(
-				uniform_set->draw_trackers, uniform_set->draw_trackers_usage);
+				std::get<5>(*uniform_set), std::get<6>(*uniform_set));
 			data->draw_list.st_set_bound[i] = true;
 
 			// Batch contiguous descriptor sets in a single call.
@@ -34251,12 +34251,12 @@ void RenderingDevice::compute_list_bind_compute_pipeline(
 
 	data->compute_list.st_pipeline = p_compute_pipeline;
 
-	data->draw_graph.add_compute_list_bind_pipeline(pipeline->driver_id);
+	data->draw_graph.add_compute_list_bind_pipeline(std::get<4>(*pipeline));
 
-	if (data->compute_list.st_pipeline_shader != pipeline->shader) {
-		uint32_t pcount = pipeline->set_formats.size();
+	if (data->compute_list.st_pipeline_shader != std::get<0>(*pipeline)) {
+		uint32_t pcount = std::get<3>(*pipeline).size();
 		data->compute_list.st_set_count = MAX(data->compute_list.st_set_count, pcount);
-		const uint32_t* pformats = pipeline->set_formats.ptr();
+		const uint32_t* pformats = std::get<3>(*pipeline).ptr();
 
 		uint32_t first_invalid_set = UINT32_MAX;
 		switch (data->driver->api_trait_get(RDD::API_TRAIT_SHADER_CHANGE_INVALIDATION)) {
@@ -34273,7 +34273,7 @@ void RenderingDevice::compute_list_bind_compute_pipeline(
 		} break;
 		case RDD::SHADER_CHANGE_INVALIDATION_ALL_OR_NONE_ACCORDING_TO_LAYOUT_HASH: {
 			if (data->compute_list.st_pipeline_shader_layout_hash !=
-				pipeline->shader_layout_hash) {
+				std::get<2>(*pipeline)) {
 				first_invalid_set = 0;
 			}
 		} break;
@@ -34291,23 +34291,23 @@ void RenderingDevice::compute_list_bind_compute_pipeline(
 
 		data->compute_list.st_set_count = pcount;
 
-		if (pipeline->push_constant_size) {
+		if (std::get<5>(*pipeline)) {
 #ifdef DEBUG_ENABLED
 			data->compute_list.val_pipeline_push_constant_supplied = false;
 #endif
 		}
 
-		data->compute_list.st_pipeline_shader = pipeline->shader;
-		data->compute_list.st_pipeline_shader_driver_id = pipeline->shader_driver_id;
-		data->compute_list.st_pipeline_shader_layout_hash = pipeline->shader_layout_hash;
-		data->compute_list.st_local_group_size[0] = pipeline->local_group_size[0];
-		data->compute_list.st_local_group_size[1] = pipeline->local_group_size[1];
-		data->compute_list.st_local_group_size[2] = pipeline->local_group_size[2];
+		data->compute_list.st_pipeline_shader = std::get<0>(*pipeline);
+		data->compute_list.st_pipeline_shader_driver_id = std::get<1>(*pipeline);
+		data->compute_list.st_pipeline_shader_layout_hash = std::get<2>(*pipeline);
+		data->compute_list.st_local_group_size[0] = std::get<6>(*pipeline)[0];
+		data->compute_list.st_local_group_size[1] = std::get<6>(*pipeline)[1];
+		data->compute_list.st_local_group_size[2] = std::get<6>(*pipeline)[2];
 	}
 
 #ifdef DEBUG_ENABLED
 	data->compute_list.val_pipeline_active = true;
-	data->compute_list.val_pipeline_push_constant_size = pipeline->push_constant_size;
+	data->compute_list.val_pipeline_push_constant_size = std::get<5>(*pipeline);
 #endif
 }
 
@@ -34335,15 +34335,15 @@ void RenderingDevice::compute_list_bind_uniform_set(
 	}
 
 	data->compute_list.st_set_uniform_set_driver_id[p_index] =
-		uniform_set->driver_id;							  // Update set pointer.
+		std::get<3>(*uniform_set);							  // Update set pointer.
 	data->compute_list.st_set_bound[p_index] = false; // Needs rebind.
-	data->compute_list.st_set_uniform_set_format[p_index] = uniform_set->format;
+	data->compute_list.st_set_uniform_set_format[p_index] = std::get<0>(*uniform_set);
 	data->compute_list.st_set_uniform_set[p_index] = p_uniform_set;
 
 #if 0
 	{ // Validate that textures bound are not attached as framebuffer bindings.
-		uint32_t attachable_count = uniform_set->attachable_textures.size();
-		const RID *attachable_ptr = uniform_set->attachable_textures.ptr();
+		uint32_t attachable_count = std::get<4>(*uniform_set).size();
+		const RID *attachable_ptr = std::get<4>(*uniform_set).ptr();
 		uint32_t bound_count = draw_list_bound_textures.size();
 		const RID *bound_ptr = draw_list_bound_textures.ptr();
 		for (uint32_t i = 0; i < attachable_count; i++) {
@@ -34448,7 +34448,7 @@ void RenderingDevice::compute_list_dispatch(
 				UniformSet* us = data->uniform_set_owner.get_or_null(
 					data->compute_list.st_set_uniform_set[i]);
 				ERR_FAIL_MSG("Uniforms supplied for set (" + itos(i) + "):\n" +
-							 _shader_uniform_debug(us->shader_id, us->shader_set) +
+							 _shader_uniform_debug(std::get<1>(*us), std::get<2>(*us)) +
 							 "\nare not the same format as required by the pipeline shader. "
 							 "Pipeline shader requires the following bindings:\n" +
 							 _shader_uniform_debug(data->compute_list.st_pipeline_shader));
@@ -34530,7 +34530,7 @@ void RenderingDevice::compute_list_dispatch(
 			_uniform_set_update_shared(uniform_set);
 
 			data->draw_graph.add_compute_list_usages(
-				uniform_set->draw_trackers, uniform_set->draw_trackers_usage);
+				std::get<5>(*uniform_set), std::get<6>(*uniform_set));
 			data->compute_list.st_set_bound[i] = true;
 		}
 	}
@@ -34868,14 +34868,14 @@ void RenderingDevice::_check_transfer_worker_texture(Texture* p_texture)
 
 void RenderingDevice::_check_transfer_worker_vertex_array(VertexArray* p_vertex_array)
 {
-	if (!p_vertex_array->transfer_worker_indices.is_empty()) {
-		for (int i = 0; i < p_vertex_array->transfer_worker_indices.size(); i++) {
-			_check_transfer_worker_operation(p_vertex_array->transfer_worker_indices[i],
-				p_vertex_array->transfer_worker_operations[i]);
+	if (!std::get<7>(*p_vertex_array).is_empty()) {
+		for (int i = 0; i < std::get<7>(*p_vertex_array).size(); i++) {
+			_check_transfer_worker_operation(std::get<7>(*p_vertex_array)[i],
+				std::get<8>(*p_vertex_array)[i]);
 		}
 
-		p_vertex_array->transfer_worker_indices.clear();
-		p_vertex_array->transfer_worker_operations.clear();
+		std::get<7>(*p_vertex_array).clear();
+		std::get<8>(*p_vertex_array).clear();
 	}
 }
 
@@ -35060,14 +35060,14 @@ bool RenderingDevice::_buffer_make_mutable(Buffer* p_buffer, RID p_buffer_id)
 bool RenderingDevice::_vertex_array_make_mutable(
 	VertexArray* p_vertex_array, RID p_resource_id, RDG::ResourceTracker* p_resource_tracker)
 {
-	if (!p_vertex_array->untracked_buffers.has(p_resource_id)) {
+	if (!std::get<9>(*p_vertex_array).has(p_resource_id)) {
 		// Vertex array thinks the buffer is already tracked or does not use it.
 		return false;
 	}
 	else {
 		// Vertex array is aware of the buffer but it isn't being tracked.
-		p_vertex_array->draw_trackers.push_back(p_resource_tracker);
-		p_vertex_array->untracked_buffers.erase(p_resource_id);
+		std::get<5>(*p_vertex_array).push_back(p_resource_tracker);
+		std::get<9>(*p_vertex_array).erase(p_resource_id);
 		return true;
 	}
 }
@@ -35090,16 +35090,16 @@ bool RenderingDevice::_uniform_set_make_mutable(
 	UniformSet* p_uniform_set, RID p_resource_id, RDG::ResourceTracker* p_resource_tracker)
 {
 	HashMap<RID, RDG::ResourceUsage>::Iterator E =
-		p_uniform_set->untracked_usage.find(p_resource_id);
+		std::get<7>(*p_uniform_set).find(p_resource_id);
 	if (!E) {
 		// Uniform set thinks the resource is already tracked or does not use it.
 		return false;
 	}
 	else {
 		// Uniform set has seen the resource but hasn't added its tracker yet.
-		p_uniform_set->draw_trackers.push_back(p_resource_tracker);
-		p_uniform_set->draw_trackers_usage.push_back(E->value);
-		p_uniform_set->untracked_usage.remove(E);
+		std::get<5>(*p_uniform_set).push_back(p_resource_tracker);
+		std::get<6>(*p_uniform_set).push_back(E->value);
+		std::get<7>(*p_uniform_set).remove(E);
 		return true;
 	}
 }
@@ -35203,8 +35203,8 @@ void RenderingDevice::_free_internal(RID p_id)
 		Framebuffer* framebuffer = data->framebuffer_owner.get_or_null(p_id);
 		data->frames[data->frame].framebuffers_to_dispose_of.push_back(*framebuffer);
 
-		if (framebuffer->invalidated_callback != nullptr) {
-			framebuffer->invalidated_callback(framebuffer->invalidated_callback_userdata);
+		if (std::get<3>(*framebuffer) != nullptr) {
+			std::get<3>(*framebuffer)(std::get<4>(*framebuffer));
 		}
 
 		data->framebuffer_owner.free(p_id);
@@ -35272,8 +35272,8 @@ void RenderingDevice::_free_internal(RID p_id)
 		data->frames[data->frame].uniform_sets_to_dispose_of.push_back(*uniform_set);
 		data->uniform_set_owner.free(p_id);
 
-		if (uniform_set->invalidated_callback != nullptr) {
-			uniform_set->invalidated_callback(uniform_set->invalidated_callback_userdata);
+		if (std::get<10>(*uniform_set) != nullptr) {
+			std::get<10>(*uniform_set)(std::get<11>(*uniform_set));
 		}
 	}
 	else if (data->render_pipeline_owner.owns(p_id)) {
@@ -35342,15 +35342,15 @@ void RenderingDevice::set_resource_name(RID p_id, const String& p_name)
 	}
 	else if (data->uniform_set_owner.owns(p_id)) {
 		UniformSet* uniform_set = data->uniform_set_owner.get_or_null(p_id);
-		data->driver->set_object_name(RDD::OBJECT_TYPE_UNIFORM_SET, uniform_set->driver_id, p_name);
+		data->driver->set_object_name(RDD::OBJECT_TYPE_UNIFORM_SET, std::get<3>(*uniform_set), p_name);
 	}
 	else if (data->render_pipeline_owner.owns(p_id)) {
 		RenderPipeline* pipeline = data->render_pipeline_owner.get_or_null(p_id);
-		data->driver->set_object_name(RDD::OBJECT_TYPE_PIPELINE, pipeline->driver_id, p_name);
+		data->driver->set_object_name(RDD::OBJECT_TYPE_PIPELINE, std::get<11>(*pipeline), p_name);
 	}
 	else if (data->compute_pipeline_owner.owns(p_id)) {
 		ComputePipeline* pipeline = data->compute_pipeline_owner.get_or_null(p_id);
-		data->driver->set_object_name(RDD::OBJECT_TYPE_PIPELINE, pipeline->driver_id, p_name);
+		data->driver->set_object_name(RDD::OBJECT_TYPE_PIPELINE, std::get<4>(*pipeline), p_name);
 	}
 	else {
 		ERR_PRINT("Attempted to name invalid ID: " + itos(p_id.get_id()));
@@ -35441,7 +35441,7 @@ void RenderingDevice::_free_pending_resources(int p_frame)
 		RenderPipeline* pipeline =
 			&data->frames[p_frame].render_pipelines_to_dispose_of.front()->get();
 
-		data->driver->pipeline_free(pipeline->driver_id);
+		data->driver->pipeline_free(std::get<11>(*pipeline));
 
 		data->frames[p_frame].render_pipelines_to_dispose_of.pop_front();
 	}
@@ -35450,7 +35450,7 @@ void RenderingDevice::_free_pending_resources(int p_frame)
 		ComputePipeline* pipeline =
 			&data->frames[p_frame].compute_pipelines_to_dispose_of.front()->get();
 
-		data->driver->pipeline_free(pipeline->driver_id);
+		data->driver->pipeline_free(std::get<4>(*pipeline));
 
 		data->frames[p_frame].compute_pipelines_to_dispose_of.pop_front();
 	}
@@ -35459,7 +35459,7 @@ void RenderingDevice::_free_pending_resources(int p_frame)
 	while (data->frames[p_frame].uniform_sets_to_dispose_of.front()) {
 		UniformSet* uniform_set = &data->frames[p_frame].uniform_sets_to_dispose_of.front()->get();
 
-		data->driver->uniform_set_free(uniform_set->driver_id);
+		data->driver->uniform_set_free(std::get<3>(*uniform_set));
 
 		data->frames[p_frame].uniform_sets_to_dispose_of.pop_front();
 	}
@@ -35485,7 +35485,7 @@ void RenderingDevice::_free_pending_resources(int p_frame)
 	// Framebuffers.
 	while (data->frames[p_frame].framebuffers_to_dispose_of.front()) {
 		Framebuffer* framebuffer = &data->frames[p_frame].framebuffers_to_dispose_of.front()->get();
-		data->draw_graph.framebuffer_cache_free(data->driver, framebuffer->framebuffer_cache);
+		data->draw_graph.framebuffer_cache_free(data->driver, std::get<5>(*framebuffer));
 		data->frames[p_frame].framebuffers_to_dispose_of.pop_front();
 	}
 
@@ -35738,7 +35738,7 @@ uint64_t RenderingDevice::get_driver_resource(
 		UniformSet* uniform_set = data->uniform_set_owner.get_or_null(p_rid);
 		ERR_FAIL_NULL_V(uniform_set, 0);
 
-		driver_id = uniform_set->driver_id.id;
+		driver_id = std::get<3>(*uniform_set).id;
 	} break;
 	case RDC::DRIVER_RESOURCE_BUFFER: {
 		Buffer* buffer = nullptr;
@@ -35765,13 +35765,13 @@ uint64_t RenderingDevice::get_driver_resource(
 		ComputePipeline* compute_pipeline = data->compute_pipeline_owner.get_or_null(p_rid);
 		ERR_FAIL_NULL_V(compute_pipeline, 0);
 
-		driver_id = compute_pipeline->driver_id.id;
+		driver_id = std::get<4>(*compute_pipeline).id;
 	} break;
 	case RDC::DRIVER_RESOURCE_RENDER_PIPELINE: {
 		RenderPipeline* render_pipeline = data->render_pipeline_owner.get_or_null(p_rid);
 		ERR_FAIL_NULL_V(render_pipeline, 0);
 
-		driver_id = render_pipeline->driver_id.id;
+		driver_id = std::get<11>(*render_pipeline).id;
 	} break;
 	default: {
 		ERR_FAIL_V(0);
@@ -35894,7 +35894,7 @@ bool RenderingDevice::has_feature(const RDC::Features p_feature)
 			data->driver->get_fragment_shading_rate_capabilities();
 		const RDD::FragmentDensityMapCapabilities& fdm_capabilities =
 			data->driver->get_fragment_density_map_capabilities();
-		return fsr_capabilities.attachment_supported || fdm_capabilities.attachment_supported;
+		return std::get<5>(fsr_capabilities) || std::get<3>(fdm_capabilities);
 	}
 	default:
 		return data->driver->has_feature(p_feature);
@@ -36012,16 +36012,16 @@ void RenderingDevice::swap_buffers(bool p_present)
 	}
 	_free_pending_resources(data->frame);
 
-	if (data->upload_staging_buffers.used) {
-		data->upload_staging_buffers.current =
-			(data->upload_staging_buffers.current + 1) % data->upload_staging_buffers.blocks.size();
-		data->upload_staging_buffers.used = false;
+	if (std::get<5>(data->upload_staging_buffers)) {
+		std::get<1>(data->upload_staging_buffers) =
+			(std::get<1>(data->upload_staging_buffers) + 1) % std::get<0>(data->upload_staging_buffers).size();
+		std::get<5>(data->upload_staging_buffers) = false;
 	}
 
-	if (data->download_staging_buffers.used) {
-		data->download_staging_buffers.current = (data->download_staging_buffers.current + 1) %
-												 data->download_staging_buffers.blocks.size();
-		data->download_staging_buffers.used = false;
+	if (std::get<5>(data->download_staging_buffers)) {
+		std::get<1>(data->download_staging_buffers) = (std::get<1>(data->download_staging_buffers) + 1) %
+												 std::get<0>(data->download_staging_buffers).size();
+		std::get<5>(data->download_staging_buffers) = false;
 	}
 
 	data->draw_graph.begin();
@@ -36080,28 +36080,28 @@ RID RenderingDevice::render_pipeline_create(RID p_shader, FramebufferFormatID p_
 	ERR_FAIL_COND_V(!pipeline_id, RID());
 
 	RenderPipeline pipeline;
-	pipeline.driver_id = pipeline_id;
-	pipeline.shader = p_shader;
-	pipeline.shader_driver_id = shader->driver_id;
-	pipeline.shader_layout_hash = shader->layout_hash;
-	pipeline.set_formats = shader->set_formats;
-	pipeline.push_constant_size = shader->push_constant_size;
-	pipeline.stage_bits = shader->stage_bits;
+	std::get<11>(pipeline) = pipeline_id;
+	std::get<7>(pipeline) = p_shader;
+	std::get<8>(pipeline) = shader->driver_id;
+	std::get<9>(pipeline) = shader->layout_hash;
+	std::get<10>(pipeline) = shader->set_formats;
+	std::get<13>(pipeline) = shader->push_constant_size;
+	std::get<12>(pipeline) = shader->stage_bits;
 
 #ifdef DEBUG_ENABLED
-	pipeline.val_framebuffer_format = p_framebuffer_format;
-	pipeline.val_render_pass = p_for_render_pass;
-	pipeline.val_dynamic_state = p_dynamic_state_flags;
-	pipeline.val_vertex_format = p_vertex_format;
-	pipeline.val_uses_restart_indices =
+	std::get<0>(pipeline) = p_framebuffer_format;
+	std::get<1>(pipeline) = p_for_render_pass;
+	std::get<2>(pipeline) = p_dynamic_state_flags;
+	std::get<3>(pipeline) = p_vertex_format;
+	std::get<4>(pipeline) =
 		p_render_primitive == RDC::RENDER_PRIMITIVE_TRIANGLE_STRIPS_WITH_RESTART_INDEX;
 
 	static const uint32_t primitive_divisor[RDC::RENDER_PRIMITIVE_MAX] = {
 		1, 2, 1, 1, 1, 3, 1, 1, 1, 1, 1};
-	pipeline.val_primitive_divisor = primitive_divisor[p_render_primitive];
+	std::get<5>(pipeline) = primitive_divisor[p_render_primitive];
 	static const uint32_t primitive_minimum[RDC::RENDER_PRIMITIVE_MAX] = {
 		1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 1};
-	pipeline.val_primitive_minimum = primitive_minimum[p_render_primitive];
+	std::get<6>(pipeline) = primitive_minimum[p_render_primitive];
 #endif
 
 	RID id = data->render_pipeline_owner.make_rid(pipeline);
@@ -36276,7 +36276,7 @@ Error RenderingDevice::texture_update(
 						data->upload_staging_buffers, required_action);
 
 					uint8_t* write_ptr =
-						data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].first.second +
+						std::get<0>(data->upload_staging_buffers)[std::get<1>(data->upload_staging_buffers)].first.second +
 						alloc_offset;
 
 					ERR_FAIL_COND_V(region_w % block_w, ERR_BUG);
@@ -36298,11 +36298,11 @@ Error RenderingDevice::texture_update(
 					copy_region.texture_region_size = Vector3i(region_logic_w, region_logic_h, 1);
 
 					RDG::RecordedBufferToTextureCopy buffer_to_texture_copy(
-						data->upload_staging_buffers.blocks[data->upload_staging_buffers.current].first.first,
+						std::get<0>(data->upload_staging_buffers)[std::get<1>(data->upload_staging_buffers)].first.first,
 						copy_region);
 					command_buffer_to_texture_copies_vector.push_back(buffer_to_texture_copy);
 
-					data->upload_staging_buffers.blocks.write[data->upload_staging_buffers.current].second.second = alloc_offset + alloc_size;
+					std::get<0>(data->upload_staging_buffers).write[std::get<1>(data->upload_staging_buffers)].second.second = alloc_offset + alloc_size;
 				}
 			}
 		}
@@ -36399,17 +36399,17 @@ Error RenderingDevice::initialize(
 		frame_count, data->main_queue_family, 4);
 	data->draw_graph.begin();
 
-	data->upload_staging_buffers.block_size = 256 * 1024;
-	data->upload_staging_buffers.max_size = 128 * 1024 * 1024;
-	data->upload_staging_buffers.current = 0;
-	data->upload_staging_buffers.used = false;
-	data->upload_staging_buffers.usage_bits = RDD::BUFFER_USAGE_TRANSFER_FROM_BIT;
+	std::get<2>(data->upload_staging_buffers) = 256 * 1024;
+	std::get<3>(data->upload_staging_buffers) = 128 * 1024 * 1024;
+	std::get<1>(data->upload_staging_buffers) = 0;
+	std::get<5>(data->upload_staging_buffers) = false;
+	std::get<4>(data->upload_staging_buffers) = RDD::BUFFER_USAGE_TRANSFER_FROM_BIT;
 
-	data->download_staging_buffers.block_size = data->upload_staging_buffers.block_size;
-	data->download_staging_buffers.max_size = data->upload_staging_buffers.max_size;
-	data->download_staging_buffers.current = 0;
-	data->download_staging_buffers.used = false;
-	data->download_staging_buffers.usage_bits = RDD::BUFFER_USAGE_TRANSFER_TO_BIT;
+	std::get<2>(data->download_staging_buffers) = std::get<2>(data->upload_staging_buffers);
+	std::get<3>(data->download_staging_buffers) = std::get<3>(data->upload_staging_buffers);
+	std::get<1>(data->download_staging_buffers) = 0;
+	std::get<5>(data->download_staging_buffers) = false;
+	std::get<4>(data->download_staging_buffers) = RDD::BUFFER_USAGE_TRANSFER_TO_BIT;
 
 	data->texture_upload_region_size_px = 64;
 	data->texture_download_region_size_px = 64;
@@ -36508,14 +36508,14 @@ void RenderingDevice::finalize()
 
 	data->frames.clear();
 
-	for (int i = 0; i < data->upload_staging_buffers.blocks.size(); i++) {
-		data->driver->buffer_unmap(data->upload_staging_buffers.blocks[i].first.first);
-		data->driver->buffer_free(data->upload_staging_buffers.blocks[i].first.first);
+	for (int i = 0; i < std::get<0>(data->upload_staging_buffers).size(); i++) {
+		data->driver->buffer_unmap(std::get<0>(data->upload_staging_buffers)[i].first.first);
+		data->driver->buffer_free(std::get<0>(data->upload_staging_buffers)[i].first.first);
 	}
 
-	for (int i = 0; i < data->download_staging_buffers.blocks.size(); i++) {
-		data->driver->buffer_unmap(data->download_staging_buffers.blocks[i].first.first);
-		data->driver->buffer_free(data->download_staging_buffers.blocks[i].first.first);
+	for (int i = 0; i < std::get<0>(data->download_staging_buffers).size(); i++) {
+		data->driver->buffer_unmap(std::get<0>(data->download_staging_buffers)[i].first.first);
+		data->driver->buffer_free(std::get<0>(data->download_staging_buffers)[i].first.first);
 	}
 
 	while (data->vertex_formats.size()) {
@@ -36663,14 +36663,14 @@ RID RenderingDevice::compute_pipeline_create(
 	ERR_FAIL_COND_V(!pipeline_id, RID());
 
 	ComputePipeline pipeline;
-	pipeline.driver_id = pipeline_id;
-	pipeline.shader = p_shader;
-	pipeline.shader_driver_id = shader->driver_id;
-	pipeline.shader_layout_hash = shader->layout_hash;
-	pipeline.set_formats = shader->set_formats;
-	pipeline.push_constant_size = shader->push_constant_size;
+	std::get<4>(pipeline) = pipeline_id;
+	std::get<0>(pipeline) = p_shader;
+	std::get<1>(pipeline) = shader->driver_id;
+	std::get<2>(pipeline) = shader->layout_hash;
+	std::get<3>(pipeline) = shader->set_formats;
+	std::get<5>(pipeline) = shader->push_constant_size;
 	for (uint32_t i = 0; i < 3; i++) {
-		pipeline.local_group_size[i] = shader->compute_local_size[i];
+		std::get<6>(pipeline)[i] = shader->compute_local_size[i];
 	}
 
 	RID id = data->compute_pipeline_owner.make_rid(pipeline);
@@ -37010,17 +37010,17 @@ void RenderingDevice::draw_list_bind_vertex_array(DrawListID p_list, RID p_verte
 	data->draw_list.st_vertex_array = p_vertex_array;
 
 #ifdef DEBUG_ENABLED
-	data->draw_list.val_vertex_format = vertex_array->description;
-	data->draw_list.val_vertex_max_instances_allowed = vertex_array->max_instances_allowed;
+	data->draw_list.val_vertex_format = std::get<1>(*vertex_array);
+	data->draw_list.val_vertex_max_instances_allowed = std::get<3>(*vertex_array);
 #endif
-	data->draw_list.val_vertex_array_size = vertex_array->vertex_count;
+	data->draw_list.val_vertex_array_size = std::get<2>(*vertex_array);
 
 	data->draw_graph.add_draw_list_bind_vertex_buffers(
-		vertex_array->buffers, vertex_array->offsets);
+		std::get<4>(*vertex_array), std::get<6>(*vertex_array));
 
-	for (int i = 0; i < vertex_array->draw_trackers.size(); i++) {
+	for (int i = 0; i < std::get<5>(*vertex_array).size(); i++) {
 		data->draw_graph.add_draw_list_usage(
-			vertex_array->draw_trackers[i], RDG::RESOURCE_USAGE_VERTEX_BUFFER_READ);
+			std::get<5>(*vertex_array)[i], RDG::RESOURCE_USAGE_VERTEX_BUFFER_READ);
 	}
 }
 
@@ -37233,10 +37233,10 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer,
 	ERR_FAIL_NULL_V(framebuffer, RDC::INVALID_ID);
 
 	const FramebufferFormatKey* framebuffer_key;
-	framebuffer_key = &data->framebuffer_formats[framebuffer->format_id].first.first->key();
+	framebuffer_key = &data->framebuffer_formats[std::get<0>(*framebuffer)].first.first->key();
 
 	Point2i viewport_offset;
-	Point2i viewport_size = framebuffer->size;
+	Point2i viewport_size = std::get<6>(*framebuffer);
 
 	if (p_region != Rect2() &&
 		p_region != Rect2(Vector2(), viewport_size)) { // Check custom region.
@@ -37261,14 +37261,14 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer,
 	thread_local LocalVector<RDG::ResourceTracker*> resource_trackers;
 	thread_local LocalVector<RDG::ResourceUsage> resource_usages;
 	uint32_t stages = 0;
-	operations.resize(framebuffer->texture_ids.size());
-	clear_values.resize(framebuffer->texture_ids.size());
+	operations.resize(std::get<2>(*framebuffer).size());
+	clear_values.resize(std::get<2>(*framebuffer).size());
 	resource_trackers.clear();
 	resource_usages.clear();
 
 	uint32_t color_index = 0;
-	for (int i = 0; i < framebuffer->texture_ids.size(); i++) {
-		RID texture_rid = framebuffer->texture_ids[i];
+	for (int i = 0; i < std::get<2>(*framebuffer).size(); i++) {
+		RID texture_rid = std::get<2>(*framebuffer)[i];
 		Texture* texture = data->texture_owner.get_or_null(texture_rid);
 		if (texture == nullptr) {
 			operations[i] = RDG::ATTACHMENT_OPERATION_DEFAULT;
@@ -37330,26 +37330,26 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer,
 		clear_values[i] = clear_value;
 	}
 
-	data->draw_graph.add_draw_list_begin(framebuffer->framebuffer_cache,
+	data->draw_graph.add_draw_list_begin(std::get<5>(*framebuffer),
 		Rect2i(viewport_offset, viewport_size), operations, clear_values, stages, p_breadcrumb);
 	data->draw_graph.add_draw_list_usages(resource_trackers, resource_usages);
 
 	// Mark textures as bound.
 	data->draw_list_bound_textures.clear();
 
-	for (int i = 0; i < framebuffer->texture_ids.size(); i++) {
-		Texture* texture = data->texture_owner.get_or_null(framebuffer->texture_ids[i]);
+	for (int i = 0; i < std::get<2>(*framebuffer).size(); i++) {
+		Texture* texture = data->texture_owner.get_or_null(std::get<2>(*framebuffer)[i]);
 		if (texture == nullptr) {
 			continue;
 		}
 
 		texture->bound = true;
-		data->draw_list_bound_textures.push_back(framebuffer->texture_ids[i]);
+		data->draw_list_bound_textures.push_back(std::get<2>(*framebuffer)[i]);
 	}
 
 	_draw_list_start(Rect2i(viewport_offset, viewport_size));
 #ifdef DEBUG_ENABLED
-	data->draw_list_framebuffer_format = framebuffer->format_id;
+	data->draw_list_framebuffer_format = std::get<0>(*framebuffer);
 #endif
 	data->draw_list_current_subpass = 0;
 	data->draw_list_subpass_count = framebuffer_key->passes.size();
@@ -40572,22 +40572,22 @@ void RenderingDeviceGraph::_get_draw_list_render_pass_and_framebuffer(
 
 	// Check the storage map if the render pass and the framebuffer needs to be created.
 	FramebufferCache* framebuffer_cache = p_draw_list_command->framebuffer_cache;
-	HashMap<uint64_t, FramebufferStorage>::Iterator it = framebuffer_cache->storage_map.find(key);
-	if (it == framebuffer_cache->storage_map.end()) {
+	HashMap<uint64_t, FramebufferStorage>::Iterator it = std::get<4>(*framebuffer_cache).find(key);
+	if (it == std::get<4>(*framebuffer_cache).end()) {
 		FramebufferStorage storage;
 		VectorView<RDD::AttachmentLoadOp> load_ops_view(
 			load_ops, p_draw_list_command->trackers_count);
 		VectorView<RDD::AttachmentStoreOp> store_ops_view(
 			store_ops, p_draw_list_command->trackers_count);
 		storage.second = render_pass_creation_function(driver, load_ops_view, store_ops_view,
-			framebuffer_cache->render_pass_creation_user_data);
+			std::get<5>(*framebuffer_cache));
 		ERR_FAIL_COND(!storage.second);
 
 		storage.first = driver->framebuffer_create(storage.second,
-			framebuffer_cache->textures, framebuffer_cache->width, framebuffer_cache->height);
+			std::get<2>(*framebuffer_cache), std::get<0>(*framebuffer_cache), std::get<1>(*framebuffer_cache));
 		ERR_FAIL_COND(!storage.first);
 
-		it = framebuffer_cache->storage_map.insert(key, storage);
+		it = std::get<4>(*framebuffer_cache).insert(key, storage);
 	}
 
 	r_render_pass = it->value.second;
@@ -41746,7 +41746,7 @@ void RenderingDeviceGraph::add_draw_list_end()
 	int32_t command_index;
 	uint32_t clear_values_size =
 		sizeof(RDD::RenderPassClearValue) * draw_instruction_list.attachment_clear_values.size();
-	uint32_t trackers_count = framebuffer_cache != nullptr ? framebuffer_cache->trackers.size() : 0;
+	uint32_t trackers_count = framebuffer_cache != nullptr ? std::get<3>(*framebuffer_cache).size() : 0;
 	uint32_t trackers_and_ops_size = (sizeof(ResourceTracker*) + sizeof(RDD::AttachmentLoadOp) +
 										 sizeof(RDD::AttachmentStoreOp)) *
 									 trackers_count;
@@ -41777,7 +41777,7 @@ void RenderingDeviceGraph::add_draw_list_end()
 	RDD::AttachmentLoadOp* load_ops = command->load_ops();
 	RDD::AttachmentStoreOp* store_ops = command->store_ops();
 	for (uint32_t i = 0; i < command->trackers_count; i++) {
-		ResourceTracker* resource_tracker = framebuffer_cache->trackers[i];
+		ResourceTracker* resource_tracker = std::get<3>(*framebuffer_cache)[i];
 		if (resource_tracker != nullptr) {
 			if (i < command->clear_values_count && i < attachment_op_count &&
 				draw_instruction_list.attachment_operations[i] == ATTACHMENT_OPERATION_CLEAR) {
@@ -42338,7 +42338,7 @@ void RenderingDeviceGraph::framebuffer_cache_free(RDD* p_driver, FramebufferCach
 		return;
 	}
 
-	for (KeyValue<uint64_t, FramebufferStorage>& E : p_cache->storage_map) {
+	for (KeyValue<uint64_t, FramebufferStorage>& E : std::get<4>(*p_cache)) {
 		p_driver->framebuffer_free(E.value.first);
 		p_driver->render_pass_free(E.value.second);
 	}
@@ -44558,16 +44558,16 @@ bool ShaderLanguage::_find_identifier(const BlockNode* p_block, bool p_allow_rea
 	}
 
 	for (int i = 0; i < shader->vfunctions.size(); i++) {
-		if (!shader->vfunctions[i].callable) {
+		if (!std::get<4>(shader->vfunctions[i])) {
 			continue;
 		}
 
-		if (shader->vfunctions[i].name == p_identifier) {
+		if (std::get<0>(shader->vfunctions[i]) == p_identifier) {
 			if (r_data_type) {
-				*r_data_type = shader->vfunctions[i].function->return_type;
+				*r_data_type = std::get<2>(shader->vfunctions[i])->return_type;
 			}
 			if (r_array_size) {
-				*r_array_size = shader->vfunctions[i].function->return_array_size;
+				*r_array_size = std::get<2>(shader->vfunctions[i])->return_array_size;
 			}
 			if (r_type) {
 				*r_type = IDENTIFIER_FUNCTION;
@@ -47360,18 +47360,18 @@ bool ShaderLanguage::_validate_function_call(BlockNode* p_block,
 	Vector<OverloadErrorInfo> overload_errors;
 
 	for (int i = 0; i < shader->vfunctions.size(); i++) {
-		if (rname != shader->vfunctions[i].rname) {
+		if (rname != std::get<1>(shader->vfunctions[i])) {
 			continue;
 		}
 		exists = true;
 
-		if (!shader->vfunctions[i].callable) {
+		if (!std::get<4>(shader->vfunctions[i])) {
 			_set_error(
 				vformat(RTR("Function '%s' can't be called from source code."), String(name)));
 			return false;
 		}
 
-		FunctionNode* pfunc = shader->vfunctions[i].function;
+		FunctionNode* pfunc = std::get<2>(shader->vfunctions[i]);
 		arg_list.clear();
 		for (int j = 0; j < pfunc->func_arguments.size(); j++) {
 			if (j > 0) {
@@ -48317,10 +48317,10 @@ bool ShaderLanguage::_propagate_function_call_sampler_uniform_settings(const Str
 	ShaderNode::Uniform::Hint p_hint)
 {
 	for (int i = 0; i < shader->vfunctions.size(); i++) {
-		if (shader->vfunctions[i].name == p_name) {
-			ERR_FAIL_INDEX_V(p_argument, shader->vfunctions[i].function->func_arguments.size(), false);
+		if (std::get<0>(shader->vfunctions[i]) == p_name) {
+			ERR_FAIL_INDEX_V(p_argument, std::get<2>(shader->vfunctions[i])->func_arguments.size(), false);
 			FunctionNode::Argument* arg =
-				&shader->vfunctions[i].function->func_arguments.write[p_argument];
+				&std::get<2>(shader->vfunctions[i])->func_arguments.write[p_argument];
 			if (arg->tex_builtin_check) {
 				_set_error(vformat(RTR("Sampler argument %d of function '%s' called more than once "
 									   "using both built-ins and uniform textures, this is not "
@@ -48366,10 +48366,10 @@ bool ShaderLanguage::_propagate_function_call_sampler_builtin_reference(
 	const String& p_name, int p_argument, const String& p_builtin)
 {
 	for (int i = 0; i < shader->vfunctions.size(); i++) {
-		if (shader->vfunctions[i].name == p_name) {
-			ERR_FAIL_INDEX_V(p_argument, shader->vfunctions[i].function->func_arguments.size(), false);
+		if (std::get<0>(shader->vfunctions[i]) == p_name) {
+			ERR_FAIL_INDEX_V(p_argument, std::get<2>(shader->vfunctions[i])->func_arguments.size(), false);
 			FunctionNode::Argument* arg =
-				&shader->vfunctions[i].function->func_arguments.write[p_argument];
+				&std::get<2>(shader->vfunctions[i])->func_arguments.write[p_argument];
 			if (arg->tex_argument_check) {
 				_set_error(vformat(RTR("Sampler argument %d of function '%s' called more than once "
 									   "using both built-ins and uniform textures, this is not "
@@ -48996,9 +48996,9 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 					// Test if function was parsed first.
 					int function_index = -1;
 					for (int i = 0, max_valid_args = 0; i < shader->vfunctions.size(); i++) {
-						if (!shader->vfunctions[i].callable ||
-							shader->vfunctions[i].rname != rname ||
-							arg_count2 != shader->vfunctions[i].function->func_arguments.size()) {
+						if (!std::get<4>(shader->vfunctions[i]) ||
+							std::get<1>(shader->vfunctions[i]) != rname ||
+							arg_count2 != std::get<2>(shader->vfunctions[i])->func_arguments.size()) {
 							continue;
 						}
 
@@ -49008,7 +49008,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 						// Search for correct overload.
 						for (int j = 1; j < arg_count; j++) {
 							const FunctionNode::Argument& a =
-								shader->vfunctions[i].function->func_arguments[j - 1];
+								std::get<2>(shader->vfunctions[i])->func_arguments[j - 1];
 							Node* b = func->arguments[j];
 
 							if (a.type == b->get_datatype() &&
@@ -49042,7 +49042,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 
 						// Using the best match index for completion hint if the function not found.
 						if (valid_args > max_valid_args) {
-							name = shader->vfunctions[i].name;
+							name = std::get<0>(shader->vfunctions[i]);
 							funcname->name = name;
 							max_valid_args = valid_args;
 						}
@@ -49053,13 +49053,13 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 
 						// Add to current function as dependency.
 						for (int j = 0; j < shader->vfunctions.size(); j++) {
-							if (shader->vfunctions[j].name == current_function) {
-								shader->vfunctions.write[j].uses_function.insert(name);
+							if (std::get<0>(shader->vfunctions[j]) == current_function) {
+								std::get<3>(shader->vfunctions.write[j]).insert(name);
 								break;
 							}
 						}
 
-						name = shader->vfunctions[i].name;
+						name = std::get<0>(shader->vfunctions[i]);
 						funcname->name = name;
 
 						// See if texture arguments must connect.
@@ -49147,7 +49147,7 @@ ShaderLanguage::Node* ShaderLanguage::_parse_expression(BlockNode* p_block,
 						// connect texture arguments, so we can cache in the
 						// argument what type of filter and repeat to use
 
-						FunctionNode* call_function = shader->vfunctions[function_index].function;
+						FunctionNode* call_function = std::get<2>(shader->vfunctions[function_index]);
 						if (call_function) {
 							func->return_cache = call_function->get_datatype();
 							func->struct_name = call_function->get_datatype_name();
@@ -53976,7 +53976,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 			}
 
 			for (int i = 0; i < shader->vfunctions.size(); i++) {
-				if (!shader->vfunctions[i].callable && shader->vfunctions[i].name == name) {
+				if (!std::get<4>(shader->vfunctions[i]) && std::get<0>(shader->vfunctions[i]) == name) {
 					_set_redefinition_error(String(name));
 					return ERR_PARSE_ERROR;
 				}
@@ -53984,12 +53984,12 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 
 			ShaderNode::Function function;
 
-			function.callable = !p_functions.has(name);
-			function.name = name;
-			function.rname = name;
+			std::get<4>(function) = !p_functions.has(name);
+			std::get<0>(function) = name;
+			std::get<1>(function) = name;
 
 			FunctionNode* func_node = alloc_node(Node::NODE_TYPE_FUNCTION);
-			function.function = func_node;
+			std::get<2>(function) = func_node;
 
 			func_node->name = name;
 			func_node->rname = name;
@@ -54262,22 +54262,22 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 			// Searches for function index and check for the exact duplicate in overloads.
 			int function_index = 0;
 			for (int i = 0; i < shader->vfunctions.size(); i++) {
-				if (!shader->vfunctions[i].callable || shader->vfunctions[i].rname != name) {
+				if (!std::get<4>(shader->vfunctions[i]) || std::get<1>(shader->vfunctions[i]) != name) {
 					continue;
 				}
 
 				function_index++;
 
-				if (shader->vfunctions[i].function->func_arguments.size() !=
+				if (std::get<2>(shader->vfunctions[i])->func_arguments.size() !=
 					func_node->func_arguments.size()) {
 					continue;
 				}
 
 				bool is_same = true;
 
-				for (int j = 0; j < shader->vfunctions[i].function->func_arguments.size(); j++) {
+				for (int j = 0; j < std::get<2>(shader->vfunctions[i])->func_arguments.size(); j++) {
 					FunctionNode::Argument a = func_node->func_arguments[j];
-					FunctionNode::Argument b = shader->vfunctions[i].function->func_arguments[j];
+					FunctionNode::Argument b = std::get<2>(shader->vfunctions[i])->func_arguments[j];
 
 					if (a.type == b.type && a.array_size == b.array_size) {
 						if (a.type == TYPE_STRUCT) {
@@ -54305,7 +54305,7 @@ Error ShaderLanguage::_parse_shader(const HashMap<String, FunctionInfo>& p_funct
 			if (function_index > 0) {
 				name2 = vformat("%s@%s", name, itos(function_index + 1));
 
-				function.name = name2;
+				std::get<0>(function) = name2;
 				func_node->name = name2;
 			}
 
@@ -55080,7 +55080,7 @@ void ShaderCompiler::_dump_function_deps(const SL::ShaderNode* p_node, const Str
 	int fidx = -1;
 
 	for (int i = 0; i < p_node->vfunctions.size(); i++) {
-		if (p_node->vfunctions[i].name == p_for_func) {
+		if (std::get<0>(p_node->vfunctions[i]) == p_for_func) {
 			fidx = i;
 			break;
 		}
@@ -55090,7 +55090,7 @@ void ShaderCompiler::_dump_function_deps(const SL::ShaderNode* p_node, const Str
 
 	Vector<String> uses_functions;
 
-	for (const String& E : p_node->vfunctions[fidx].uses_function) {
+	for (const String& E : std::get<3>(p_node->vfunctions[fidx])) {
 		uses_functions.push_back(E);
 	}
 	uses_functions.sort(); // ensure order is deterministic so the
@@ -55106,8 +55106,8 @@ void ShaderCompiler::_dump_function_deps(const SL::ShaderNode* p_node, const Str
 		SL::FunctionNode* fnode = nullptr;
 
 		for (int i = 0; i < p_node->vfunctions.size(); i++) {
-			if (p_node->vfunctions[i].name == uses_functions[k]) {
-				fnode = p_node->vfunctions[i].function;
+			if (std::get<0>(p_node->vfunctions[i]) == uses_functions[k]) {
+				fnode = std::get<2>(p_node->vfunctions[i]);
 				break;
 			}
 		}
@@ -55255,12 +55255,12 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 				used_rmode_defines.insert(pnode->render_modes[i]);
 			}
 
-			if (p_actions.render_mode_flags.has(pnode->render_modes[i])) {
-				*p_actions.render_mode_flags[pnode->render_modes[i]] = true;
+			if (std::get<2>(p_actions).has(pnode->render_modes[i])) {
+				*std::get<2>(p_actions)[pnode->render_modes[i]] = true;
 			}
 
-			if (p_actions.render_mode_values.has(pnode->render_modes[i])) {
-				Pair<int*, int>& p = p_actions.render_mode_values[pnode->render_modes[i]];
+			if (std::get<1>(p_actions).has(pnode->render_modes[i])) {
+				Pair<int*, int>& p = std::get<1>(p_actions)[pnode->render_modes[i]];
 				*p.first = p.second;
 			}
 		}
@@ -55268,16 +55268,16 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		// Stencil modes.
 
 		for (int i = 0; i < pnode->stencil_modes.size(); i++) {
-			if (p_actions.stencil_mode_values.has(pnode->stencil_modes[i])) {
-				Pair<int*, int>& p = p_actions.stencil_mode_values[pnode->stencil_modes[i]];
+			if (std::get<5>(p_actions).has(pnode->stencil_modes[i])) {
+				Pair<int*, int>& p = std::get<5>(p_actions)[pnode->stencil_modes[i]];
 				*p.first = p.second;
 			}
 		}
 
 		// Stencil reference value.
 
-		if (p_actions.stencil_reference && pnode->stencil_reference != -1) {
-			*p_actions.stencil_reference = pnode->stencil_reference;
+		if (std::get<6>(p_actions) && pnode->stencil_reference != -1) {
+			*std::get<6>(p_actions) = pnode->stencil_reference;
 		}
 
 		// structs
@@ -55367,7 +55367,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 
 			if (uniform.scope == SL::ShaderNode::Uniform::SCOPE_INSTANCE) {
 				// insert, but don't generate any code.
-				p_actions.uniforms->insert(uniform_name, uniform);
+				std::get<7>(p_actions)->insert(uniform_name, uniform);
 				continue; // Instances are indexed directly, don't need index uniforms.
 			}
 
@@ -55416,15 +55416,15 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 				}
 
 				GeneratedCode::Texture texture;
-				texture.name = uniform_name;
-				texture.hint = uniform.hint;
-				texture.type = uniform.type;
-				texture.use_color = uniform.use_color;
-				texture.filter = uniform.filter;
-				texture.repeat = uniform.repeat;
-				texture.global = uniform.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_GLOBAL;
-				texture.array_size = uniform.array_size;
-				if (texture.global) {
+				std::get<0>(texture) = uniform_name;
+				std::get<2>(texture) = uniform.hint;
+				std::get<1>(texture) = uniform.type;
+				std::get<3>(texture) = uniform.use_color;
+				std::get<4>(texture) = uniform.filter;
+				std::get<5>(texture) = uniform.repeat;
+				std::get<6>(texture) = uniform.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_GLOBAL;
+				std::get<7>(texture) = uniform.array_size;
+				if (std::get<6>(texture)) {
 					r_gen_code.uses_global_textures = true;
 				}
 
@@ -55463,7 +55463,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 				}
 			}
 
-			p_actions.uniforms->insert(uniform_name, uniform);
+			std::get<7>(p_actions)->insert(uniform_name, uniform);
 		}
 
 		for (int i = 0; i < max_uniforms; i++) {
@@ -55588,7 +55588,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 
 		// code for functions
 		for (int i = 0; i < pnode->vfunctions.size(); i++) {
-			SL::FunctionNode* fnode = pnode->vfunctions[i].function;
+			SL::FunctionNode* fnode = std::get<2>(pnode->vfunctions[i]);
 			function = fnode;
 			current_func_name = fnode->name;
 			function_code[fnode->name] = _dump_node_code(
@@ -55601,14 +55601,14 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		HashSet<String> added_funcs_per_stage[STAGE_MAX];
 
 		for (int i = 0; i < pnode->vfunctions.size(); i++) {
-			SL::FunctionNode* fnode = pnode->vfunctions[i].function;
+			SL::FunctionNode* fnode = std::get<2>(pnode->vfunctions[i]);
 
 			function = fnode;
 
 			current_func_name = fnode->name;
 
-			if (p_actions.entry_point_stages.has(fnode->name)) {
-				Stage stage = p_actions.entry_point_stages[fnode->name];
+			if (std::get<0>(p_actions).has(fnode->name)) {
+				Stage stage = std::get<0>(p_actions)[fnode->name];
 				_dump_function_deps(pnode, fnode->name, function_code,
 					r_gen_code.stage_globals[stage], added_funcs_per_stage[stage]);
 				r_gen_code.code[fnode->name] = function_code[fnode->name];
@@ -55722,8 +55722,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		bool use_fragment_varying = false;
 
 		if (!vnode->is_local &&
-			!(p_actions.entry_point_stages.has(current_func_name) &&
-				p_actions.entry_point_stages[current_func_name] == STAGE_VERTEX)) {
+			!(std::get<0>(p_actions).has(current_func_name) &&
+				std::get<0>(p_actions)[current_func_name] == STAGE_VERTEX)) {
 			if (p_assigning) {
 				if (shader->varyings.has(vnode->name)) {
 					use_fragment_varying = true;
@@ -55736,8 +55736,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			}
 		}
 
-		if (p_assigning && p_actions.write_flag_pointers.has(vnode->name)) {
-			*p_actions.write_flag_pointers[vnode->name] = true;
+		if (p_assigning && std::get<4>(p_actions).has(vnode->name)) {
+			*std::get<4>(p_actions)[vnode->name] = true;
 		}
 
 		if (p_default_actions.usage_defines.has(vnode->name) &&
@@ -55750,9 +55750,9 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			used_name_defines.insert(vnode->name);
 		}
 
-		if (p_actions.usage_flag_pointers.has(vnode->name) &&
+		if (std::get<3>(p_actions).has(vnode->name) &&
 			!used_flag_pointers.has(vnode->name)) {
-			*p_actions.usage_flag_pointers[vnode->name] = true;
+			*std::get<3>(p_actions)[vnode->name] = true;
 			used_flag_pointers.insert(vnode->name);
 		}
 
@@ -55841,12 +55841,12 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		}
 
 		if (vnode->name == time_name) {
-			if (p_actions.entry_point_stages.has(current_func_name) &&
-				p_actions.entry_point_stages[current_func_name] == STAGE_VERTEX) {
+			if (std::get<0>(p_actions).has(current_func_name) &&
+				std::get<0>(p_actions)[current_func_name] == STAGE_VERTEX) {
 				r_gen_code.uses_vertex_time = true;
 			}
-			if (p_actions.entry_point_stages.has(current_func_name) &&
-				p_actions.entry_point_stages[current_func_name] == STAGE_FRAGMENT) {
+			if (std::get<0>(p_actions).has(current_func_name) &&
+				std::get<0>(p_actions)[current_func_name] == STAGE_FRAGMENT) {
 				r_gen_code.uses_fragment_time = true;
 			}
 		}
@@ -55879,8 +55879,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		bool use_fragment_varying = false;
 
 		if (!anode->is_local &&
-			!(p_actions.entry_point_stages.has(current_func_name) &&
-				p_actions.entry_point_stages[current_func_name] == STAGE_VERTEX)) {
+			!(std::get<0>(p_actions).has(current_func_name) &&
+				std::get<0>(p_actions)[current_func_name] == STAGE_VERTEX)) {
 			if (anode->assign_expression != nullptr && shader->varyings.has(anode->name)) {
 				use_fragment_varying = true;
 			}
@@ -55898,8 +55898,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			}
 		}
 
-		if (p_assigning && p_actions.write_flag_pointers.has(anode->name)) {
-			*p_actions.write_flag_pointers[anode->name] = true;
+		if (p_assigning && std::get<4>(p_actions).has(anode->name)) {
+			*std::get<4>(p_actions)[anode->name] = true;
 		}
 
 		if (p_default_actions.usage_defines.has(anode->name) &&
@@ -55912,9 +55912,9 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			used_name_defines.insert(anode->name);
 		}
 
-		if (p_actions.usage_flag_pointers.has(anode->name) &&
+		if (std::get<3>(p_actions).has(anode->name) &&
 			!used_flag_pointers.has(anode->name)) {
-			*p_actions.usage_flag_pointers[anode->name] = true;
+			*std::get<3>(p_actions)[anode->name] = true;
 			used_flag_pointers.insert(anode->name);
 		}
 
@@ -55986,12 +55986,12 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 		}
 
 		if (anode->name == time_name) {
-			if (p_actions.entry_point_stages.has(current_func_name) &&
-				p_actions.entry_point_stages[current_func_name] == STAGE_VERTEX) {
+			if (std::get<0>(p_actions).has(current_func_name) &&
+				std::get<0>(p_actions)[current_func_name] == STAGE_VERTEX) {
 				r_gen_code.uses_vertex_time = true;
 			}
-			if (p_actions.entry_point_stages.has(current_func_name) &&
-				p_actions.entry_point_stages[current_func_name] == STAGE_FRAGMENT) {
+			if (std::get<0>(p_actions).has(current_func_name) &&
+				std::get<0>(p_actions)[current_func_name] == STAGE_FRAGMENT) {
 				r_gen_code.uses_fragment_time = true;
 			}
 		}
@@ -56083,8 +56083,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 
 			if (!is_internal_func) {
 				for (int i = 0; i < shader->vfunctions.size(); i++) {
-					if (shader->vfunctions[i].name == vnode->name) {
-						func = shader->vfunctions[i].function;
+					if (std::get<0>(shader->vfunctions[i]) == vnode->name) {
+						func = std::get<2>(shader->vfunctions[i]);
 						break;
 					}
 				}
@@ -56104,9 +56104,9 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 				code += String(vnode->name);
 			}
 			else {
-				if (p_actions.usage_flag_pointers.has(vnode->name) &&
+				if (std::get<3>(p_actions).has(vnode->name) &&
 					!used_flag_pointers.has(vnode->name)) {
-					*p_actions.usage_flag_pointers[vnode->name] = true;
+					*std::get<3>(p_actions)[vnode->name] = true;
 					used_flag_pointers.insert(vnode->name);
 				}
 
@@ -56174,8 +56174,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 						} while (!done);
 					}
 
-					if (found && p_actions.write_flag_pointers.has(name)) {
-						*p_actions.write_flag_pointers[name] = true;
+					if (found && std::get<4>(p_actions).has(name)) {
+						*std::get<4>(p_actions)[name] = true;
 					}
 				}
 
@@ -56491,9 +56491,9 @@ String ShaderCompiler::_dump_node_code(const SL::Node* p_node, int p_level,
 			}
 		}
 		else if (cfnode->flow_op == SL::FLOW_OP_DISCARD) {
-			if (p_actions.usage_flag_pointers.has("DISCARD") &&
+			if (std::get<3>(p_actions).has("DISCARD") &&
 				!used_flag_pointers.has("DISCARD")) {
-				*p_actions.usage_flag_pointers["DISCARD"] = true;
+				*std::get<3>(p_actions)["DISCARD"] = true;
 				used_flag_pointers.insert("DISCARD");
 			}
 
@@ -59386,14 +59386,14 @@ RendererRD::TextureStorage::CanvasTextureInfo RendererRD::TextureStorage::canvas
 	}
 
 	CanvasTextureInfo res;
-	res.diffuse = ctc[0];
-	res.normal = ctc[1];
-	res.specular = ctc[2];
-	res.sampler = MaterialStorage::sampler_rd_get_default(filter, repeat);
-	res.size = ct->size_cache;
-	res.specular_color = ct->specular_color;
-	res.use_normal = ct->use_normal_cache;
-	res.use_specular = ct->use_specular_cache;
+	std::get<0>(res) = ctc[0];
+	std::get<1>(res) = ctc[1];
+	std::get<2>(res) = ctc[2];
+	std::get<3>(res) = MaterialStorage::sampler_rd_get_default(filter, repeat);
+	std::get<4>(res) = ct->size_cache;
+	std::get<5>(res) = ct->specular_color;
+	std::get<7>(res) = ct->use_normal_cache;
+	std::get<8>(res) = ct->use_specular_cache;
 
 	return res;
 }
@@ -60001,26 +60001,26 @@ void RendererRD::TextureStorage::texture_debug_usage(
 			continue;
 		}
 		RenderingServerTypes::TextureInfo tinfo;
-		tinfo.path = t->path;
-		tinfo.format = t->format;
-		tinfo.width = t->width;
-		tinfo.height = t->height;
-		tinfo.bytes = Image::get_image_data_size(t->width, t->height, t->format, t->mipmaps > 1);
-		tinfo.type = static_cast<RSE::TextureType>(t->type);
+		std::get<6>(tinfo) = t->path;
+		std::get<4>(tinfo) = t->format;
+		std::get<1>(tinfo) = t->width;
+		std::get<2>(tinfo) = t->height;
+		std::get<5>(tinfo) = Image::get_image_data_size(t->width, t->height, t->format, t->mipmaps > 1);
+		std::get<7>(tinfo) = static_cast<RSE::TextureType>(t->type);
 
 		switch (t->type) {
 		case TextureType::TYPE_3D:
-			tinfo.depth = t->depth;
-			tinfo.bytes *= t->depth;
+			std::get<3>(tinfo) = t->depth;
+			std::get<5>(tinfo) *= t->depth;
 			break;
 
 		case TextureType::TYPE_LAYERED:
-			tinfo.depth = t->layers;
-			tinfo.bytes *= t->layers;
+			std::get<3>(tinfo) = t->layers;
+			std::get<5>(tinfo) *= t->layers;
 			break;
 
 		default:
-			tinfo.depth = 0;
+			std::get<3>(tinfo) = 0;
 			break;
 		}
 
@@ -64013,11 +64013,11 @@ void RendererRD::LightStorage::light_instance_free(RID p_light)
 		uint32_t q = (key >> QUADRANT_SHIFT) & 0x3;
 		uint32_t s = key & SHADOW_INDEX_MASK;
 
-		shadow_atlas->quadrants[q].shadows.write[s].owner = RID();
+		std::get<0>(std::get<1>(shadow_atlas->quadrants[q]).write[s]) = RID();
 
 		if (key & OMNI_LIGHT_FLAG) {
 			// Omni lights use two atlas spots, make sure to clear the other as well
-			shadow_atlas->quadrants[q].shadows.write[s + 1].owner = RID();
+			std::get<0>(std::get<1>(shadow_atlas->quadrants[q]).write[s + 1]) = RID();
 		}
 
 		shadow_atlas->shadow_owners.erase(p_light);
@@ -65990,9 +65990,9 @@ void RendererRD::LightStorage::shadow_atlas_set_size(RID p_atlas, int p_size, bo
 	}
 	for (int i = 0; i < 4; i++) {
 		// clear subdivisions
-		shadow_atlas->quadrants[i].shadows.clear();
-		shadow_atlas->quadrants[i].shadows.resize(int64_t(
-			shadow_atlas->quadrants[i].subdivision * shadow_atlas->quadrants[i].subdivision));
+		std::get<1>(shadow_atlas->quadrants[i]).clear();
+		std::get<1>(shadow_atlas->quadrants[i]).resize(int64_t(
+			std::get<0>(shadow_atlas->quadrants[i]) * std::get<0>(shadow_atlas->quadrants[i])));
 	}
 
 	// erase shadow atlas reference from lights
@@ -66026,33 +66026,33 @@ void RendererRD::LightStorage::shadow_atlas_set_quadrant_subdivision(
 
 	// obtain the number that will be x*x
 
-	if (shadow_atlas->quadrants[p_quadrant].subdivision == subdiv) {
+	if (std::get<0>(shadow_atlas->quadrants[p_quadrant]) == subdiv) {
 		return;
 	}
 
 	// erase all data from quadrant
-	for (int i = 0; i < shadow_atlas->quadrants[p_quadrant].shadows.size(); i++) {
-		if (shadow_atlas->quadrants[p_quadrant].shadows[i].owner.is_valid()) {
-			shadow_atlas->shadow_owners.erase(shadow_atlas->quadrants[p_quadrant].shadows[i].owner);
+	for (int i = 0; i < std::get<1>(shadow_atlas->quadrants[p_quadrant]).size(); i++) {
+		if (std::get<0>(std::get<1>(shadow_atlas->quadrants[p_quadrant])[i]).is_valid()) {
+			shadow_atlas->shadow_owners.erase(std::get<0>(std::get<1>(shadow_atlas->quadrants[p_quadrant])[i]));
 			LightInstance* li = light_instance_owner.get_or_null(
-				shadow_atlas->quadrants[p_quadrant].shadows[i].owner);
+				std::get<0>(std::get<1>(shadow_atlas->quadrants[p_quadrant])[i]));
 			ERR_CONTINUE(!li);
 			li->shadow_atlases.erase(p_atlas);
 		}
 	}
 
-	shadow_atlas->quadrants[p_quadrant].shadows.clear();
-	shadow_atlas->quadrants[p_quadrant].shadows.resize(subdiv * subdiv);
-	shadow_atlas->quadrants[p_quadrant].subdivision = subdiv;
+	std::get<1>(shadow_atlas->quadrants[p_quadrant]).clear();
+	std::get<1>(shadow_atlas->quadrants[p_quadrant]).resize(subdiv * subdiv);
+	std::get<0>(shadow_atlas->quadrants[p_quadrant]) = subdiv;
 
 	// cache the smallest subdiv (for faster allocation in light update)
 
 	shadow_atlas->smallest_subdiv = 1 << 30;
 
 	for (int i = 0; i < 4; i++) {
-		if (shadow_atlas->quadrants[i].subdivision) {
+		if (std::get<0>(shadow_atlas->quadrants[i])) {
 			shadow_atlas->smallest_subdiv =
-				MIN(shadow_atlas->smallest_subdiv, shadow_atlas->quadrants[i].subdivision);
+				MIN(shadow_atlas->smallest_subdiv, std::get<0>(shadow_atlas->quadrants[i]));
 		}
 	}
 
@@ -66067,8 +66067,8 @@ void RendererRD::LightStorage::shadow_atlas_set_quadrant_subdivision(
 		swaps = 0;
 
 		for (int i = 0; i < 3; i++) {
-			if (shadow_atlas->quadrants[shadow_atlas->size_order[i]].subdivision <
-				shadow_atlas->quadrants[shadow_atlas->size_order[i + 1]].subdivision) {
+			if (std::get<0>(shadow_atlas->quadrants[shadow_atlas->size_order[i]]) <
+				std::get<0>(shadow_atlas->quadrants[shadow_atlas->size_order[i + 1]])) {
 				SWAP(shadow_atlas->size_order[i], shadow_atlas->size_order[i + 1]);
 				swaps++;
 			}
@@ -66083,13 +66083,13 @@ bool RendererRD::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atl
 	for (int i = p_quadrant_count - 1; i >= 0; i--) {
 		int qidx = p_in_quadrants[i];
 
-		if (shadow_atlas->quadrants[qidx].subdivision == (uint32_t)p_current_subdiv) {
+		if (std::get<0>(shadow_atlas->quadrants[qidx]) == (uint32_t)p_current_subdiv) {
 			return false;
 		}
 
 		// look for an empty space
-		int sc = shadow_atlas->quadrants[qidx].shadows.size();
-		const ShadowAtlas::Quadrant::Shadow* sarr = shadow_atlas->quadrants[qidx].shadows.ptr();
+		int sc = std::get<1>(shadow_atlas->quadrants[qidx]).size();
+		const ShadowAtlas::Shadow* sarr = std::get<1>(shadow_atlas->quadrants[qidx]).ptr();
 
 		int found_free_idx = -1; // found a free one
 		int found_used_idx = -1; // found existing one, must steal it
@@ -66097,17 +66097,17 @@ bool RendererRD::LightStorage::_shadow_atlas_find_shadow(ShadowAtlas* shadow_atl
 			0; // pass of the existing one, try to use the least recently used one (LRU fashion)
 
 		for (int j = 0; j < sc; j++) {
-			if (!sarr[j].owner.is_valid()) {
+			if (!std::get<0>(sarr[j]).is_valid()) {
 				found_free_idx = j;
 				break;
 			}
 
-			LightInstance* sli = light_instance_owner.get_or_null(sarr[j].owner);
+			LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(sarr[j]));
 			ERR_CONTINUE(!sli);
 
 			if (sli->last_scene_pass != RendererSceneRenderRD::get_scene_pass()) {
 				// was just allocated, don't kill it so soon, wait a bit..
-				if (p_tick - sarr[j].alloc_tick < shadow_atlas_realloc_tolerance_msec) {
+				if (p_tick - std::get<4>(sarr[j]) < shadow_atlas_realloc_tolerance_msec) {
 					continue;
 				}
 
@@ -66142,13 +66142,13 @@ bool RendererRD::LightStorage::_shadow_atlas_find_omni_shadows(ShadowAtlas* shad
 	for (int i = p_quadrant_count - 1; i >= 0; i--) {
 		int qidx = p_in_quadrants[i];
 
-		if (shadow_atlas->quadrants[qidx].subdivision == (uint32_t)p_current_subdiv) {
+		if (std::get<0>(shadow_atlas->quadrants[qidx]) == (uint32_t)p_current_subdiv) {
 			return false;
 		}
 
 		// look for an empty space
-		int sc = shadow_atlas->quadrants[qidx].shadows.size();
-		const ShadowAtlas::Quadrant::Shadow* sarr = shadow_atlas->quadrants[qidx].shadows.ptr();
+		int sc = std::get<1>(shadow_atlas->quadrants[qidx]).size();
+		const ShadowAtlas::Shadow* sarr = std::get<1>(shadow_atlas->quadrants[qidx]).ptr();
 
 		int found_idx = -1;
 		uint64_t min_pass =
@@ -66157,8 +66157,8 @@ bool RendererRD::LightStorage::_shadow_atlas_find_omni_shadows(ShadowAtlas* shad
 		for (int j = 0; j < sc - 1; j++) {
 			uint64_t pass = 0;
 
-			if (sarr[j].owner.is_valid()) {
-				LightInstance* sli = light_instance_owner.get_or_null(sarr[j].owner);
+			if (std::get<0>(sarr[j]).is_valid()) {
+				LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(sarr[j]));
 				ERR_CONTINUE(!sli);
 
 				if (sli->last_scene_pass == RendererSceneRenderRD::get_scene_pass()) {
@@ -66166,14 +66166,14 @@ bool RendererRD::LightStorage::_shadow_atlas_find_omni_shadows(ShadowAtlas* shad
 				}
 
 				// was just allocated, don't kill it so soon, wait a bit..
-				if (p_tick - sarr[j].alloc_tick < shadow_atlas_realloc_tolerance_msec) {
+				if (p_tick - std::get<4>(sarr[j]) < shadow_atlas_realloc_tolerance_msec) {
 					continue;
 				}
 				pass += sli->last_scene_pass;
 			}
 
-			if (sarr[j + 1].owner.is_valid()) {
-				LightInstance* sli = light_instance_owner.get_or_null(sarr[j + 1].owner);
+			if (std::get<0>(sarr[j + 1]).is_valid()) {
+				LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(sarr[j + 1]));
 				ERR_CONTINUE(!sli);
 
 				if (sli->last_scene_pass == RendererSceneRenderRD::get_scene_pass()) {
@@ -66181,7 +66181,7 @@ bool RendererRD::LightStorage::_shadow_atlas_find_omni_shadows(ShadowAtlas* shad
 				}
 
 				// was just allocated, don't kill it so soon, wait a bit..
-				if (p_tick - sarr[j + 1].alloc_tick < shadow_atlas_realloc_tolerance_msec) {
+				if (p_tick - std::get<4>(sarr[j + 1]) < shadow_atlas_realloc_tolerance_msec) {
 					continue;
 				}
 				pass += sli->last_scene_pass;
@@ -66236,7 +66236,7 @@ bool RendererRD::LightStorage::shadow_atlas_update_light(
 	// find the quadrants this fits into, and the best possible size it can fit into
 	for (int i = 0; i < 4; i++) {
 		int q = shadow_atlas->size_order[i];
-		int sd = shadow_atlas->quadrants[q].subdivision;
+		int sd = std::get<0>(shadow_atlas->quadrants[q]);
 		if (sd == 0) {
 			continue; // unused
 		}
@@ -66273,20 +66273,20 @@ bool RendererRD::LightStorage::shadow_atlas_update_light(
 		old_shadow = old_key & SHADOW_INDEX_MASK;
 
 		should_realloc =
-			shadow_atlas->quadrants[old_quadrant].subdivision != (uint32_t)best_subdiv &&
-			(tick - shadow_atlas->quadrants[old_quadrant].shadows[old_shadow].alloc_tick >
+			std::get<0>(shadow_atlas->quadrants[old_quadrant]) != (uint32_t)best_subdiv &&
+			(tick - std::get<4>(std::get<1>(shadow_atlas->quadrants[old_quadrant])[old_shadow]) >
 				shadow_atlas_realloc_tolerance_msec);
 		should_redraw =
-			shadow_atlas->quadrants[old_quadrant].shadows[old_shadow].version != p_light_version;
+			std::get<2>(std::get<1>(shadow_atlas->quadrants[old_quadrant])[old_shadow]) != p_light_version;
 
 		if (!should_realloc) {
-			shadow_atlas->quadrants[old_quadrant].shadows.write[old_shadow].version =
+			std::get<2>(std::get<1>(shadow_atlas->quadrants[old_quadrant]).write[old_shadow]) =
 				p_light_version;
 			// already existing, see if it should redraw or it's just OK
 			return should_redraw;
 		}
 
-		old_subdivision = shadow_atlas->quadrants[old_quadrant].subdivision;
+		old_subdivision = std::get<0>(shadow_atlas->quadrants[old_quadrant]);
 	}
 
 	bool is_omni = li->light_type == RSE::LIGHT_OMNI;
@@ -66305,38 +66305,38 @@ bool RendererRD::LightStorage::shadow_atlas_update_light(
 
 	if (found_shadow) {
 		if (old_quadrant != SHADOW_INVALID) {
-			shadow_atlas->quadrants[old_quadrant].shadows.write[old_shadow].version = 0;
-			shadow_atlas->quadrants[old_quadrant].shadows.write[old_shadow].owner = RID();
+			std::get<2>(std::get<1>(shadow_atlas->quadrants[old_quadrant]).write[old_shadow]) = 0;
+			std::get<0>(std::get<1>(shadow_atlas->quadrants[old_quadrant]).write[old_shadow]) = RID();
 
 			if (old_key & OMNI_LIGHT_FLAG) {
-				shadow_atlas->quadrants[old_quadrant].shadows.write[old_shadow + 1].version = 0;
-				shadow_atlas->quadrants[old_quadrant].shadows.write[old_shadow + 1].owner = RID();
+				std::get<2>(std::get<1>(shadow_atlas->quadrants[old_quadrant]).write[old_shadow + 1]) = 0;
+				std::get<0>(std::get<1>(shadow_atlas->quadrants[old_quadrant]).write[old_shadow + 1]) = RID();
 			}
 		}
 
 		uint32_t new_key = new_quadrant << QUADRANT_SHIFT;
 		new_key |= new_shadow;
 
-		ShadowAtlas::Quadrant::Shadow* sh =
-			&shadow_atlas->quadrants[new_quadrant].shadows.write[new_shadow];
+		ShadowAtlas::Shadow* sh =
+			&std::get<1>(shadow_atlas->quadrants[new_quadrant]).write[new_shadow];
 		_shadow_atlas_invalidate_shadow(sh, p_atlas, shadow_atlas, new_quadrant, new_shadow);
 
-		sh->owner = p_light_instance;
-		sh->alloc_tick = tick;
-		sh->version = p_light_version;
+		std::get<0>(*sh) = p_light_instance;
+		std::get<4>(*sh) = tick;
+		std::get<2>(*sh) = p_light_version;
 
 		if (is_omni) {
 			new_key |= OMNI_LIGHT_FLAG;
 
 			int new_omni_shadow = new_shadow + 1;
-			ShadowAtlas::Quadrant::Shadow* extra_sh =
-				&shadow_atlas->quadrants[new_quadrant].shadows.write[new_omni_shadow];
+			ShadowAtlas::Shadow* extra_sh =
+				&std::get<1>(shadow_atlas->quadrants[new_quadrant]).write[new_omni_shadow];
 			_shadow_atlas_invalidate_shadow(
 				extra_sh, p_atlas, shadow_atlas, new_quadrant, new_omni_shadow);
 
-			extra_sh->owner = p_light_instance;
-			extra_sh->alloc_tick = tick;
-			extra_sh->version = p_light_version;
+			std::get<0>(*extra_sh) = p_light_instance;
+			std::get<4>(*extra_sh) = tick;
+			std::get<2>(*extra_sh) = p_light_version;
 		}
 
 		li->shadow_atlases.insert(p_atlas);
@@ -66351,25 +66351,25 @@ bool RendererRD::LightStorage::shadow_atlas_update_light(
 }
 
 void RendererRD::LightStorage::_shadow_atlas_invalidate_shadow(
-	ShadowAtlas::Quadrant::Shadow* p_shadow, RID p_atlas, ShadowAtlas* p_shadow_atlas,
+	ShadowAtlas::Shadow* p_shadow, RID p_atlas, ShadowAtlas* p_shadow_atlas,
 	uint32_t p_quadrant, uint32_t p_shadow_idx)
 {
-	if (p_shadow->owner.is_valid()) {
-		LightInstance* sli = light_instance_owner.get_or_null(p_shadow->owner);
-		uint32_t old_key = p_shadow_atlas->shadow_owners[p_shadow->owner];
+	if (std::get<0>(*p_shadow).is_valid()) {
+		LightInstance* sli = light_instance_owner.get_or_null(std::get<0>(*p_shadow));
+		uint32_t old_key = p_shadow_atlas->shadow_owners[std::get<0>(*p_shadow)];
 
 		if (old_key & OMNI_LIGHT_FLAG) {
 			uint32_t s = old_key & SHADOW_INDEX_MASK;
 			uint32_t omni_shadow_idx = p_shadow_idx + (s == (uint32_t)p_shadow_idx ? 1 : -1);
-			ShadowAtlas::Quadrant::Shadow* omni_shadow =
-				&p_shadow_atlas->quadrants[p_quadrant].shadows.write[omni_shadow_idx];
-			omni_shadow->version = 0;
-			omni_shadow->owner = RID();
+			ShadowAtlas::Shadow* omni_shadow =
+				&std::get<1>(p_shadow_atlas->quadrants[p_quadrant]).write[omni_shadow_idx];
+			std::get<2>(*omni_shadow) = 0;
+			std::get<0>(*omni_shadow) = RID();
 		}
 
-		p_shadow_atlas->shadow_owners.erase(p_shadow->owner);
-		p_shadow->version = 0;
-		p_shadow->owner = RID();
+		p_shadow_atlas->shadow_owners.erase(std::get<0>(*p_shadow));
+		std::get<2>(*p_shadow) = 0;
+		std::get<0>(*p_shadow) = RID();
 		sli->shadow_atlases.erase(p_atlas);
 	}
 }
@@ -66841,11 +66841,11 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 
 			for (int i = 0; i < new_surface.lods.size(); i++) {
 				uint32_t indices = new_surface.lods[i].second.size() / (is_index_16 ? 2 : 4);
-				s->lods[i].index_buffer_size = new_surface.lods[i].second.size();
-				s->lods[i].index_array =
-					RD::index_array_create(s->lods[i].index_buffer, 0, indices);
-				s->lods[i].edge_length = new_surface.lods[i].first;
-				s->lods[i].index_count = indices;
+				std::get<3>(s->lods[i]) = new_surface.lods[i].second.size();
+				std::get<4>(s->lods[i]) =
+					RD::index_array_create(std::get<2>(s->lods[i]), 0, indices);
+				std::get<0>(s->lods[i]) = new_surface.lods[i].first;
+				std::get<1>(s->lods[i]) = indices;
 			}
 		}
 	}
@@ -66962,7 +66962,7 @@ void MeshStorage::_mesh_surface_clear(Mesh* p_mesh, int p_surface)
 
 	if (s.lod_count) {
 		for (uint32_t j = 0; j < s.lod_count; j++) {
-			RD::free_rid(s.lods[j].index_buffer);
+			RD::free_rid(std::get<2>(s.lods[j]));
 		}
 		memdelete_arr(s.lods);
 	}
@@ -67086,8 +67086,8 @@ RenderingServerTypes::SurfaceData MeshStorage::mesh_get_surface(RID p_mesh, int 
 	sd.uv_scale = s.uv_scale;
 	for (uint32_t i = 0; i < s.lod_count; i++) {
 		RenderingServerTypes::SurfaceData::LOD lod;
-		lod.first = s.lods[i].edge_length;
-		lod.second = RD::buffer_get_data(s.lods[i].index_buffer);
+		lod.first = std::get<0>(s.lods[i]);
+		lod.second = RD::buffer_get_data(std::get<2>(s.lods[i]));
 		sd.lods.push_back(lod);
 	}
 
@@ -67398,7 +67398,7 @@ void MeshStorage::mesh_debug_usage(List<RenderingServerTypes::MeshInfo>* r_info)
 			std::get<8>(mesh_info) += surface->vertex_count;
 
 			for (uint32_t lod_index = 0; lod_index < surface->lod_count; lod_index++) {
-				std::get<7>(mesh_info) += surface->lods[lod_index].index_buffer_size;
+				std::get<7>(mesh_info) += std::get<3>(surface->lods[lod_index]);
 			}
 		}
 
@@ -72773,8 +72773,8 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
 			instance_data.flags & INSTANCE_DATA_FLAG_MULTIMESH || inst->mesh_instance.is_valid();
 
 		if (prev_surface != nullptr && !cant_repeat &&
-			prev_surface->sort.sort_key1 == surface->sort.sort_key1 &&
-			prev_surface->sort.sort_key2 == surface->sort.sort_key2 &&
+			prev_surface->sort.sort_keys[0] == surface->sort.sort_keys[0] &&
+			prev_surface->sort.sort_keys[1] == surface->sort.sort_keys[1] &&
 			inst->mirror == prev_surface->owner->mirror &&
 			repeats < RenderElementInfo::MAX_REPEATS) {
 			// this element is the same as the previous one, count repeats to draw it using
@@ -72795,7 +72795,7 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
 
 		RenderElementInfo& element_info = rl->element_info[p_offset + i];
 
-		element_info.value = uint32_t(surface->sort.sort_key1 & 0xFFF);
+		element_info.value = uint32_t(surface->sort.sort_keys[0] & 0xFFF);
 
 		if (cant_repeat) {
 			prev_surface = nullptr;
@@ -74729,13 +74729,13 @@ void RenderForwardClustered::_render_scene(
 
 			for (uint32_t v = 0; v < rb->get_view_count(); v++) {
 				RendererRD::MFXTemporalEffect::Params params;
-				params.src = rb->get_internal_texture(v);
-				params.depth = rb->get_depth_texture(v);
-				params.motion = rb->get_velocity_buffer(false, v);
-				params.exposure = exposure;
-				params.dst = rb->get_upscaled_texture(v);
-				params.jitter_offset = jitter;
-				params.reset = reset;
+				std::get<0>(params) = rb->get_internal_texture(v);
+				std::get<1>(params) = rb->get_depth_texture(v);
+				std::get<2>(params) = rb->get_velocity_buffer(false, v);
+				std::get<3>(params) = exposure;
+				std::get<4>(params) = rb->get_upscaled_texture(v);
+				std::get<5>(params) = jitter;
+				std::get<6>(params) = reset;
 
 				data->mfx_temporal_effect->process(rb_data->get_mfx_temporal_context(), params);
 			}
@@ -76725,8 +76725,8 @@ void RenderForwardClustered::_geometry_instance_add_surface_with_material(
 
 	// sortkey
 
-	sdcache->sort.sort_key1 = 0;
-	sdcache->sort.sort_key2 = 0;
+	sdcache->sort.sort_keys[0] = 0;
+	sdcache->sort.sort_keys[1] = 0;
 
 	sdcache->sort.surface_index = p_surface;
 	sdcache->sort.material_id_hi = (p_material_id & 0xFF000000) >> 24;
@@ -77241,17 +77241,17 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 	// Set the attributes common to all pipelines.
 	SceneShaderForwardClustered::ShaderData::PipelineKey pipeline_key;
 	pipeline_key.cull_mode = RDC::POLYGON_CULL_DISABLED;
-	pipeline_key.primitive_type = RendererRD::MeshStorage::mesh_surface_get_primitive(p_surface.mesh_surface);
+	pipeline_key.primitive_type = RendererRD::MeshStorage::mesh_surface_get_primitive(std::get<0>(p_surface));
 	pipeline_key.wireframe = false;
 
 	// Grab the shader and surface used for most passes.
 	const uint32_t multiview_iterations = multiview_enabled ? 2 : 1;
 	const uint32_t lightmap_iterations =
-		p_global.use_lightmaps && p_surface.can_use_lightmap ? 2 : 1;
-	const uint32_t alpha_iterations = p_surface.uses_transparent ? 2 : 1;
+		p_global.use_lightmaps && std::get<8>(p_surface) ? 2 : 1;
+	const uint32_t alpha_iterations = std::get<6>(p_surface) ? 2 : 1;
 	for (uint32_t multiview = 0; multiview < multiview_iterations; multiview++) {
 		for (uint32_t lightmap = 0; lightmap < lightmap_iterations; lightmap++) {
-			for (uint32_t alpha = p_surface.uses_opaque ? 0 : 1; alpha < alpha_iterations;
+			for (uint32_t alpha = std::get<5>(p_surface) ? 0 : 1; alpha < alpha_iterations;
 				 alpha++) {
 				// Generate all the possible variants used during the color pass.
 				pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_COLOR_PASS;
@@ -77276,8 +77276,8 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 					pipeline_key.framebuffer_format_id =
 						_get_reflection_probe_color_framebuffer_format_for_pipeline(
 							octmap_use_storage);
-					_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface,
-						true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+					_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
+						true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 				}
 
 				// View count is assumed to be 2 as the configuration is dependent on the viewport.
@@ -77286,8 +77286,8 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 				pipeline_key.framebuffer_format_id = _get_color_framebuffer_format_for_pipeline(
 					buffers_color_format, buffers_can_be_storage,
 					RDC::TextureSamples(p_global.texture_samples), false, false, view_count);
-				_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true,
-					p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+				_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface), true,
+					std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
 				// Generate all the possible variants used during the advanced color passes.
 				const uint32_t separate_specular_iterations =
@@ -77320,15 +77320,15 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 								buffers_can_be_storage,
 								RDC::TextureSamples(p_global.texture_samples), separate_specular,
 								motion_vectors, view_count);
-						_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface,
-							true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+						_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
+							true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 					}
 				}
 			}
 		}
 	}
 
-	if (!p_surface.uses_depth) {
+	if (!std::get<7>(p_surface)) {
 		return;
 	}
 
@@ -77343,8 +77343,8 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 			SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS;
 		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(
 			buffers_can_be_storage, RDC::TextureSamples(p_global.texture_samples), true, false);
-		_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true,
-			p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface), true,
+			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	if (p_global.use_voxelgi) {
@@ -77353,8 +77353,8 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 			PIPELINE_VERSION_DEPTH_PASS_WITH_NORMAL_AND_ROUGHNESS_AND_VOXEL_GI;
 		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(
 			buffers_can_be_storage, RDC::TextureSamples(p_global.texture_samples), true, true);
-		_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true,
-			p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface), true,
+			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	if (p_global.use_sdfgi) {
@@ -77362,35 +77362,35 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 		pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_WITH_SDF;
 		pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(
 			buffers_can_be_storage, RDC::TextureSamples(p_global.texture_samples), false, false);
-		_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true,
-			p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface), true,
+			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
 		// Depth pass with SDFGI support for an empty framebuffer.
 		pipeline_key.framebuffer_format_id = RD::framebuffer_format_create_empty();
-		_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface, true,
-			p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface), true,
+			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	// The dedicated depth passes use a different version of the surface and the shader.
 	pipeline_key.primitive_type =
-		RendererRD::MeshStorage::mesh_surface_get_primitive(p_surface.mesh_surface_shadow);
+		RendererRD::MeshStorage::mesh_surface_get_primitive(std::get<1>(p_surface));
 	pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS;
 	pipeline_key.framebuffer_format_id = _get_depth_framebuffer_format_for_pipeline(
 		buffers_can_be_storage, RDC::TextureSamples(p_global.texture_samples), false, false);
-	_mesh_compile_pipeline_for_surface(p_surface.shader_shadow, p_surface.mesh_surface_shadow, true,
-		p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+	_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface), true,
+		std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
 	if (p_global.use_shadow_dual_paraboloid) {
 		pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_DP;
-		_mesh_compile_pipeline_for_surface(p_surface.shader_shadow, p_surface.mesh_surface_shadow,
-			true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
+			true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	if (p_global.use_shadow_cubemaps) {
 		pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS;
 		pipeline_key.framebuffer_format_id = _get_shadow_cubemap_framebuffer_format_for_pipeline();
-		_mesh_compile_pipeline_for_surface(p_surface.shader_shadow, p_surface.mesh_surface_shadow,
-			true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
+			true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	// Atlas shadowmaps (omni lights) can be in both 16-bit and 32-bit versions.
@@ -77401,13 +77401,13 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 		pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS;
 		pipeline_key.framebuffer_format_id =
 			_get_shadow_atlas_framebuffer_format_for_pipeline(use_16_bits);
-		_mesh_compile_pipeline_for_surface(p_surface.shader_shadow, p_surface.mesh_surface_shadow,
-			true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
+			true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
 		if (p_global.use_shadow_dual_paraboloid) {
 			pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS_DP;
-			_mesh_compile_pipeline_for_surface(p_surface.shader_shadow,
-				p_surface.mesh_surface_shadow, true, p_surface.instanced, p_source, pipeline_key,
+			_mesh_compile_pipeline_for_surface(std::get<3>(p_surface),
+				std::get<1>(p_surface), true, std::get<4>(p_surface), p_source, pipeline_key,
 				r_pipeline_pairs);
 		}
 	}
@@ -77418,8 +77418,8 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(
 		pipeline_key.version = SceneShaderForwardClustered::PIPELINE_VERSION_DEPTH_PASS;
 		pipeline_key.framebuffer_format_id =
 			_get_reflection_probe_depth_framebuffer_format_for_pipeline();
-		_mesh_compile_pipeline_for_surface(p_surface.shader_shadow, p_surface.mesh_surface_shadow,
-			true, p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
+			true, std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 }
 
@@ -77433,18 +77433,18 @@ void RenderForwardClustered::_mesh_generate_all_pipelines_for_surface_cache(
 	bool uses_fade = (multiplied_fade_alpha < FADE_ALPHA_PASS_THRESHOLD) ||
 					 p_surface_cache->owner->fade_near || p_surface_cache->owner->fade_far;
 	SurfacePipelineData surface;
-	surface.mesh_surface = p_surface_cache->surface;
-	surface.mesh_surface_shadow = p_surface_cache->surface_shadow;
-	surface.shader = p_surface_cache->shader;
-	surface.shader_shadow = p_surface_cache->shader_shadow;
-	surface.instanced = p_surface_cache->owner->mesh_instance.is_valid();
-	surface.uses_opaque = !uses_alpha_pass;
-	surface.uses_transparent = uses_alpha_pass || uses_fade;
-	surface.uses_depth =
+	std::get<0>(surface) = p_surface_cache->surface;
+	std::get<1>(surface) = p_surface_cache->surface_shadow;
+	std::get<2>(surface) = p_surface_cache->shader;
+	std::get<3>(surface) = p_surface_cache->shader_shadow;
+	std::get<4>(surface) = p_surface_cache->owner->mesh_instance.is_valid();
+	std::get<5>(surface) = !uses_alpha_pass;
+	std::get<6>(surface) = uses_alpha_pass || uses_fade;
+	std::get<7>(surface) =
 		(p_surface_cache->flags & (GeometryInstanceSurfaceDataCache::FLAG_PASS_DEPTH |
 									  GeometryInstanceSurfaceDataCache::FLAG_PASS_OPAQUE |
 									  GeometryInstanceSurfaceDataCache::FLAG_PASS_SHADOW)) != 0;
-	surface.can_use_lightmap =
+	std::get<8>(surface) =
 		p_surface_cache->owner->lightmap_instance.is_valid() || p_surface_cache->owner->lightmap_sh;
 	_mesh_compile_pipelines_for_surface(surface, p_global, RSE::PIPELINE_SOURCE_SURFACE);
 }
@@ -77670,17 +77670,17 @@ void RenderForwardClustered::mesh_generate_pipelines(RID p_mesh, bool p_backgrou
 		}
 
 		SurfacePipelineData surface;
-		surface.mesh_surface = mesh_surface;
-		surface.mesh_surface_shadow = mesh_surface_shadow;
-		surface.shader = shader;
-		surface.shader_shadow = shader_shadow;
-		surface.instanced = RendererRD::MeshStorage::mesh_needs_instance(p_mesh, true);
-		surface.uses_opaque = !material->shader_data->uses_alpha_pass();
-		surface.uses_transparent = material->shader_data->uses_alpha_pass();
-		surface.uses_depth =
-			surface.uses_opaque ||
-			(surface.uses_transparent && material->shader_data->uses_depth_in_alpha_pass());
-		surface.can_use_lightmap =
+		std::get<0>(surface) = mesh_surface;
+		std::get<1>(surface) = mesh_surface_shadow;
+		std::get<2>(surface) = shader;
+		std::get<3>(surface) = shader_shadow;
+		std::get<4>(surface) = RendererRD::MeshStorage::mesh_needs_instance(p_mesh, true);
+		std::get<5>(surface) = !material->shader_data->uses_alpha_pass();
+		std::get<6>(surface) = material->shader_data->uses_alpha_pass();
+		std::get<7>(surface) =
+			std::get<5>(surface) ||
+			(std::get<6>(surface) && material->shader_data->uses_depth_in_alpha_pass());
+		std::get<8>(surface) =
 			RendererRD::MeshStorage::mesh_surface_get_format(mesh_surface) & RSE::ARRAY_FORMAT_TEX_UV2;
 		_mesh_compile_pipelines_for_surface(
 			surface, data->global_pipeline_data_required, RSE::PIPELINE_SOURCE_MESH, &pipeline_pairs);
@@ -78097,18 +78097,18 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
 	raster_state.wireframe = wireframe || p_pipeline_key.wireframe;
 
 	RDC::PipelineMultisampleState multisample_state;
-	multisample_state.sample_count = RD::framebuffer_format_get_texture_samples(
+	std::get<0>(multisample_state) = RD::framebuffer_format_get_texture_samples(
 		p_pipeline_key.framebuffer_format_id, 0);
 
 	RDC::PipelineColorBlendState blend_state;
 	if (p_pipeline_key.version == PIPELINE_VERSION_COLOR_PASS) {
 		if (p_pipeline_key.color_pass_flags & PIPELINE_COLOR_PASS_FLAG_TRANSPARENT) {
 			if (alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE) {
-				multisample_state.enable_alpha_to_coverage = true;
+				std::get<4>(multisample_state) = true;
 			}
 			else if (alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE) {
-				multisample_state.enable_alpha_to_coverage = true;
-				multisample_state.enable_alpha_to_one = true;
+				std::get<4>(multisample_state) = true;
+				std::get<5>(multisample_state) = true;
 			}
 
 			blend_state = blend_state_color_blend;
@@ -80391,7 +80391,7 @@ void RenderForwardMobile::_fill_instance_data(
 		RenderElementInfo& element_info = rl->element_info[p_offset + i];
 
 		// Sets lod_index and uses_lightmap at once.
-		element_info.value = uint32_t(surface->sort.sort_key1 & 0x1FF);
+		element_info.value = uint32_t(surface->sort.sort_keys[0] & 0x1FF);
 	}
 
 	if (p_update_buffer && element_total > 0u) {
@@ -80962,8 +80962,8 @@ void RenderForwardMobile::_geometry_instance_add_surface_with_material(
 
 	// sortkey
 
-	sdcache->sort.sort_key1 = 0;
-	sdcache->sort.sort_key2 = 0;
+	sdcache->sort.sort_keys[0] = 0;
+	sdcache->sort.sort_keys[1] = 0;
 
 	sdcache->sort.surface_index = p_surface;
 	sdcache->sort.material_id_hi = (p_material_id & 0xFF000000) >> 24;
@@ -81423,7 +81423,7 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 	SceneShaderForwardMobile::ShaderData::PipelineKey pipeline_key;
 	pipeline_key.cull_mode = RDC::POLYGON_CULL_DISABLED;
 	pipeline_key.primitive_type =
-		RendererRD::MeshStorage::mesh_surface_get_primitive(p_surface.mesh_surface);
+		RendererRD::MeshStorage::mesh_surface_get_primitive(std::get<0>(p_surface));
 	pipeline_key.wireframe = false;
 
 	const bool multiview_enabled =
@@ -81452,14 +81452,14 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 						buffers_can_be_storage, RDC::TextureSamples(p_global.texture_samples),
 						RDC::TextureSamples(p_global.target_samples), use_vrs, use_post_pass,
 						use_hdr, 1);
-				_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface,
-					p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+				_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
+					std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
-				if (p_global.use_lightmaps && p_surface.can_use_lightmap) {
+				if (p_global.use_lightmaps && std::get<8>(p_surface)) {
 					pipeline_key.version =
 						SceneShaderForwardMobile::SHADER_VERSION_LIGHTMAP_COLOR_PASS;
-					_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface,
-						p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+					_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
+						std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 				}
 
 				if (multiview_enabled) {
@@ -81473,14 +81473,14 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 							buffers_can_be_storage, RDC::TextureSamples(p_global.texture_samples),
 							RDC::TextureSamples(p_global.target_samples), use_vrs, use_post_pass,
 							use_hdr, view_count);
-					_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface,
-						p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+					_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
+						std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
-					if (p_global.use_lightmaps && p_surface.can_use_lightmap) {
+					if (p_global.use_lightmaps && std::get<8>(p_surface)) {
 						pipeline_key.version =
 							SceneShaderForwardMobile::SHADER_VERSION_LIGHTMAP_COLOR_PASS_MULTIVIEW;
-						_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface,
-							p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+						_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
+							std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 					}
 				}
 			}
@@ -81491,19 +81491,19 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 		pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_COLOR_PASS;
 		pipeline_key.framebuffer_format_id =
 			_get_reflection_probe_color_framebuffer_format_for_pipeline_mobile(octmap_use_storage);
-		_mesh_compile_pipeline_for_surface(p_surface.shader, p_surface.mesh_surface,
-			p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(std::get<2>(p_surface), std::get<0>(p_surface),
+			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
-	if (!p_surface.uses_depth) {
+	if (!std::get<7>(p_surface)) {
 		return;
 	}
 
 	if (p_global.use_shadow_cubemaps) {
 		pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_SHADOW_PASS;
 		pipeline_key.framebuffer_format_id = _get_shadow_cubemap_framebuffer_format_for_pipeline_mobile();
-		_mesh_compile_pipeline_for_surface(p_surface.shader_shadow, p_surface.mesh_surface_shadow,
-			p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
+			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 	}
 
 	const uint32_t use_16_bits_start = p_global.use_32_bit_shadows ? 0 : 1;
@@ -81513,20 +81513,20 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 		pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_SHADOW_PASS;
 		pipeline_key.framebuffer_format_id =
 			_get_shadow_atlas_framebuffer_format_for_pipeline_mobile(use_16_bits);
-		_mesh_compile_pipeline_for_surface(p_surface.shader_shadow, p_surface.mesh_surface_shadow,
-			p_surface.instanced, p_source, pipeline_key, r_pipeline_pairs);
+		_mesh_compile_pipeline_for_surface(std::get<3>(p_surface), std::get<1>(p_surface),
+			std::get<4>(p_surface), p_source, pipeline_key, r_pipeline_pairs);
 
 		if (p_global.use_shadow_dual_paraboloid) {
 			pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_SHADOW_PASS_DP;
-			_mesh_compile_pipeline_for_surface(p_surface.shader_shadow,
-				p_surface.mesh_surface_shadow, p_surface.instanced, p_source, pipeline_key,
+			_mesh_compile_pipeline_for_surface(std::get<3>(p_surface),
+				std::get<1>(p_surface), std::get<4>(p_surface), p_source, pipeline_key,
 				r_pipeline_pairs);
 		}
 
 		if (multiview_enabled) {
 			pipeline_key.version = SceneShaderForwardMobile::SHADER_VERSION_SHADOW_PASS_MULTIVIEW;
-			_mesh_compile_pipeline_for_surface(p_surface.shader_shadow,
-				p_surface.mesh_surface_shadow, p_surface.instanced, p_source, pipeline_key,
+			_mesh_compile_pipeline_for_surface(std::get<3>(p_surface),
+				std::get<1>(p_surface), std::get<4>(p_surface), p_source, pipeline_key,
 				r_pipeline_pairs);
 		}
 	}
@@ -81538,18 +81538,18 @@ void RenderForwardMobile::_mesh_generate_all_pipelines_for_surface_cache(
 	bool uses_alpha_pass =
 		(p_surface_cache->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA) != 0;
 	SurfacePipelineData surface;
-	surface.mesh_surface = p_surface_cache->surface;
-	surface.mesh_surface_shadow = p_surface_cache->surface_shadow;
-	surface.shader = p_surface_cache->shader;
-	surface.shader_shadow = p_surface_cache->shader_shadow;
-	surface.instanced = p_surface_cache->owner->mesh_instance.is_valid();
-	surface.uses_opaque = !uses_alpha_pass;
-	surface.uses_transparent = uses_alpha_pass;
-	surface.uses_depth =
+	std::get<0>(surface) = p_surface_cache->surface;
+	std::get<1>(surface) = p_surface_cache->surface_shadow;
+	std::get<2>(surface) = p_surface_cache->shader;
+	std::get<3>(surface) = p_surface_cache->shader_shadow;
+	std::get<4>(surface) = p_surface_cache->owner->mesh_instance.is_valid();
+	std::get<5>(surface) = !uses_alpha_pass;
+	std::get<6>(surface) = uses_alpha_pass;
+	std::get<7>(surface) =
 		(p_surface_cache->flags & (GeometryInstanceSurfaceDataCache::FLAG_PASS_DEPTH |
 									  GeometryInstanceSurfaceDataCache::FLAG_PASS_OPAQUE |
 									  GeometryInstanceSurfaceDataCache::FLAG_PASS_SHADOW)) != 0;
-	surface.can_use_lightmap =
+	std::get<8>(surface) =
 		p_surface_cache->owner->lightmap_instance.is_valid() || p_surface_cache->owner->lightmap_sh;
 	_mesh_compile_pipelines_for_surface(surface, p_global, RSE::PIPELINE_SOURCE_SURFACE);
 }
@@ -81898,18 +81898,18 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 	raster_state.wireframe = wireframe || p_pipeline_key.wireframe;
 
 	RDC::PipelineMultisampleState multisample_state;
-	multisample_state.sample_count =
+	std::get<0>(multisample_state) =
 		RD::framebuffer_format_get_texture_samples(p_pipeline_key.framebuffer_format_id, 0);
 
 	RDC::PipelineColorBlendState blend_state;
 	if (uses_alpha || uses_blend_alpha) {
 		// These flags should only go through if we have some form of MSAA.
 		if (alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE) {
-			multisample_state.enable_alpha_to_coverage = true;
+			std::get<4>(multisample_state) = true;
 		}
 		else if (alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE) {
-			multisample_state.enable_alpha_to_coverage = true;
-			multisample_state.enable_alpha_to_one = true;
+			std::get<4>(multisample_state) = true;
+			std::get<5>(multisample_state) = true;
 		}
 
 		if (p_pipeline_key.version == SHADER_VERSION_COLOR_PASS ||

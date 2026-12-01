@@ -111,20 +111,7 @@ protected:
 		PACKET_BUFFER_SIZE = 65536
 	};
 
-	struct Peer
-	{
-		// Weakly owned in peers, strongly owned in pending.
-		// Peers are weakly owned such that it can self-destruct (and thus unregister itself)
-		// when the user no longer needs it.
-		PacketPeerUDP* peer;
-		IPAddress ip;
-		uint16_t port = 0;
-
-		bool operator==(const Peer& p_other) const
-		{
-			return (ip == p_other.ip && port == p_other.port);
-		}
-	};
+	using Peer = std::tuple<PacketPeerUDP*, IPAddress, uint16_t>;
 
 	uint8_t recv_buffer[PACKET_BUFFER_SIZE];
 

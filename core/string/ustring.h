@@ -1930,81 +1930,59 @@ public:
 
 	bool operator!=(const Vector<T>& p_arr) const { return span() != p_arr.span(); }
 
-	struct Iterator
+	template <bool IsConst>
+	struct IteratorT
 	{
-		_FORCE_INLINE_ T& operator*() const { return *elem_ptr; }
+		using ElemT = std::conditional_t<IsConst, const T, T>;
+		friend struct IteratorT<!IsConst>;
 
-		_FORCE_INLINE_ T* operator->() const { return elem_ptr; }
+		_FORCE_INLINE_ ElemT& operator*() const { return *elem_ptr; }
+		_FORCE_INLINE_ ElemT* operator->() const { return elem_ptr; }
 
-		_FORCE_INLINE_ Iterator& operator++()
+		_FORCE_INLINE_ IteratorT& operator++()
 		{
 			elem_ptr++;
 			return *this;
 		}
 
-		_FORCE_INLINE_ Iterator& operator--()
+		_FORCE_INLINE_ IteratorT& operator--()
 		{
 			elem_ptr--;
 			return *this;
 		}
 
-		_FORCE_INLINE_ bool operator==(const Iterator& p_other) const
+		_FORCE_INLINE_ bool operator==(const IteratorT& p_other) const { return elem_ptr == p_other.elem_ptr; }
+		_FORCE_INLINE_ bool operator!=(const IteratorT& p_other) const { return elem_ptr != p_other.elem_ptr; }
+
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator==(const IteratorT<OtherConst>& p_other) const
 		{
 			return elem_ptr == p_other.elem_ptr;
 		}
 
-		_FORCE_INLINE_ bool operator!=(const Iterator& p_other) const
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator!=(const IteratorT<OtherConst>& p_other) const
 		{
 			return elem_ptr != p_other.elem_ptr;
 		}
 
-		Iterator(T* p_ptr) { elem_ptr = p_ptr; }
-
-		Iterator() {}
-
-		Iterator(const Iterator& p_it) { elem_ptr = p_it.elem_ptr; }
-
-	private:
-		T* elem_ptr = nullptr;
-	};
-
-	struct ConstIterator
-	{
-		_FORCE_INLINE_ const T& operator*() const { return *elem_ptr; }
-
-		_FORCE_INLINE_ const T* operator->() const { return elem_ptr; }
-
-		_FORCE_INLINE_ ConstIterator& operator++()
+		IteratorT(ElemT* p_ptr) : elem_ptr(p_ptr) {}
+		IteratorT() {}
+		IteratorT(const IteratorT& p_it) : elem_ptr(p_it.elem_ptr) {}
+		IteratorT& operator=(const IteratorT& p_it)
 		{
-			elem_ptr++;
+			elem_ptr = p_it.elem_ptr;
 			return *this;
 		}
-
-		_FORCE_INLINE_ ConstIterator& operator--()
-		{
-			elem_ptr--;
-			return *this;
-		}
-
-		_FORCE_INLINE_ bool operator==(const ConstIterator& p_other) const
-		{
-			return elem_ptr == p_other.elem_ptr;
-		}
-
-		_FORCE_INLINE_ bool operator!=(const ConstIterator& p_other) const
-		{
-			return elem_ptr != p_other.elem_ptr;
-		}
-
-		ConstIterator(const T* p_ptr) { elem_ptr = p_ptr; }
-
-		ConstIterator() {}
-
-		ConstIterator(const ConstIterator& p_it) { elem_ptr = p_it.elem_ptr; }
+		template <bool WasConst, typename = std::enable_if_t<IsConst && !WasConst>>
+		IteratorT(const IteratorT<WasConst>& p_it) : elem_ptr(p_it.elem_ptr) {}
 
 	private:
-		const T* elem_ptr = nullptr;
+		ElemT* elem_ptr = nullptr;
 	};
+
+	using Iterator = IteratorT<false>;
+	using ConstIterator = IteratorT<true>;
 
 	_FORCE_INLINE_ Iterator begin() _LIFETIME_BOUND_ { return Iterator(ptrw()); }
 
@@ -3385,81 +3363,59 @@ public:
 		return data[p_index];
 	}
 
-	struct Iterator
+	template <bool IsConst>
+	struct IteratorT
 	{
-		_FORCE_INLINE_ T& operator*() const { return *elem_ptr; }
+		using ElemT = std::conditional_t<IsConst, const T, T>;
+		friend struct IteratorT<!IsConst>;
 
-		_FORCE_INLINE_ T* operator->() const { return elem_ptr; }
+		_FORCE_INLINE_ ElemT& operator*() const { return *elem_ptr; }
+		_FORCE_INLINE_ ElemT* operator->() const { return elem_ptr; }
 
-		_FORCE_INLINE_ Iterator& operator++()
+		_FORCE_INLINE_ IteratorT& operator++()
 		{
 			elem_ptr++;
 			return *this;
 		}
 
-		_FORCE_INLINE_ Iterator& operator--()
+		_FORCE_INLINE_ IteratorT& operator--()
 		{
 			elem_ptr--;
 			return *this;
 		}
 
-		_FORCE_INLINE_ bool operator==(const Iterator& p_other) const
+		_FORCE_INLINE_ bool operator==(const IteratorT& p_other) const { return elem_ptr == p_other.elem_ptr; }
+		_FORCE_INLINE_ bool operator!=(const IteratorT& p_other) const { return elem_ptr != p_other.elem_ptr; }
+
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator==(const IteratorT<OtherConst>& p_other) const
 		{
 			return elem_ptr == p_other.elem_ptr;
 		}
 
-		_FORCE_INLINE_ bool operator!=(const Iterator& p_other) const
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator!=(const IteratorT<OtherConst>& p_other) const
 		{
 			return elem_ptr != p_other.elem_ptr;
 		}
 
-		Iterator(T* p_ptr) { elem_ptr = p_ptr; }
-
-		Iterator() {}
-
-		Iterator(const Iterator& p_it) { elem_ptr = p_it.elem_ptr; }
-
-	private:
-		T* elem_ptr = nullptr;
-	};
-
-	struct ConstIterator
-	{
-		_FORCE_INLINE_ const T& operator*() const { return *elem_ptr; }
-
-		_FORCE_INLINE_ const T* operator->() const { return elem_ptr; }
-
-		_FORCE_INLINE_ ConstIterator& operator++()
+		IteratorT(ElemT* p_ptr) : elem_ptr(p_ptr) {}
+		IteratorT() {}
+		IteratorT(const IteratorT& p_it) : elem_ptr(p_it.elem_ptr) {}
+		IteratorT& operator=(const IteratorT& p_it)
 		{
-			elem_ptr++;
+			elem_ptr = p_it.elem_ptr;
 			return *this;
 		}
-
-		_FORCE_INLINE_ ConstIterator& operator--()
-		{
-			elem_ptr--;
-			return *this;
-		}
-
-		_FORCE_INLINE_ bool operator==(const ConstIterator& p_other) const
-		{
-			return elem_ptr == p_other.elem_ptr;
-		}
-
-		_FORCE_INLINE_ bool operator!=(const ConstIterator& p_other) const
-		{
-			return elem_ptr != p_other.elem_ptr;
-		}
-
-		ConstIterator(const T* p_ptr) { elem_ptr = p_ptr; }
-
-		ConstIterator() {}
-
-		ConstIterator(const ConstIterator& p_it) { elem_ptr = p_it.elem_ptr; }
+		template <bool WasConst, typename = std::enable_if_t<IsConst && !WasConst>>
+		IteratorT(const IteratorT<WasConst>& p_it) : elem_ptr(p_it.elem_ptr) {}
 
 	private:
-		const T* elem_ptr = nullptr;
+		ElemT* elem_ptr = nullptr;
 	};
+
+	using Iterator = IteratorT<false>;
+	using ConstIterator = IteratorT<true>;
 
 	_FORCE_INLINE_ Iterator begin() _LIFETIME_BOUND_ { return Iterator(data); }
 

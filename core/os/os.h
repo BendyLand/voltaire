@@ -1381,32 +1381,11 @@ struct InputEvent
 	using JoypadMotionData = Pair<JoyAxis, float>;
 	using TouchData = Pair<Pair<int, Vector2>, bool>;
 
-	struct ScreenDragData
-	{
-		int index = 0;
-		Vector2 position;
-		Vector2 relative;
-		Vector2 screen_relative;
-		Vector2 velocity;
-		Vector2 screen_velocity;
-		Vector2 tilt;
-		float pressure = 0.0f;
-		bool pen_inverted = false;
-	};
+	using ScreenDragData = Pair<Pair<Pair<int, Vector2>, Pair<Vector2, Vector2>>, Pair<Pair<Vector2, Vector2>, Pair<Vector2, Pair<float, bool>>>>;
 
 	using GestureData = Pair<Pair<Vector2, Vector2>, real_t>;
 
-	struct MIDIData
-	{
-		int channel = 0;
-		MIDIMessage message = MIDIMessage::NONE;
-		int pitch = 0;
-		int velocity = 0;
-		int instrument = 0;
-		int pressure = 0;
-		int controller_number = 0;
-		int controller_value = 0;
-	};
+	using MIDIData = Pair<Pair<Pair<int, MIDIMessage>, Pair<int, int>>, Pair<Pair<int, int>, Pair<int, int>>>;
 
 
 
@@ -1894,22 +1873,7 @@ public:
 
 	using VibrationInfo = Pair<Pair<float, float>, Pair<float, uint64_t>>;
 
-	struct MotionInfo
-	{
-		bool sensors_enabled : 1;
-		bool calibrating : 1;
-		bool calibrated : 1;
-		float sensor_data_rate = 0.0f;
-		uint64_t last_timestamp = 0;
-		GamepadMotion* gamepad_motion = nullptr;
-
-		MotionInfo()
-		{
-			sensors_enabled = false;
-			calibrating = false;
-			calibrated = false;
-		}
-	};
+	using MotionInfo = std::tuple<bool, bool, bool, float, uint64_t, GamepadMotion*>;
 
 	using TouchpadFingerInfo = Pair<Vector2, float>;
 	using TouchpadInfo = Pair<int, HashMap<uint16_t, TouchpadFingerInfo>>;
@@ -1963,43 +1927,7 @@ public:
 
 	using JoyEvent = Pair<Pair<int, int>, float>;
 
-	struct JoyBinding
-	{
-		JoyType inputType;
-
-		union
-		{
-			JoyButton button;
-
-			struct
-			{
-				JoyAxis axis;
-				JoyAxisRange range;
-				bool invert;
-			} axis;
-
-			struct
-			{
-				HatDir hat;
-				HatMask hat_mask;
-			} hat;
-
-		} input;
-
-		JoyType outputType;
-
-		union
-		{
-			JoyButton button;
-
-			struct
-			{
-				JoyAxis axis;
-				JoyAxisRange range;
-			} axis;
-
-		} output;
-	};
+	using JoyBinding = std::tuple<JoyType, int, JoyAxisRange, bool, HatMask, JoyType, int, JoyAxisRange>;
 
 	using JoyDeviceMapping = Pair<Pair<String, String>, Vector<JoyBinding>>;
 

@@ -11603,7 +11603,7 @@ AnimationNode::NodeTimeInfo AnimationNode::_process(ProcessState& p_process_stat
 {
 	double r_ret = 0.0;
 	NodeTimeInfo nti;
-	nti.delta = r_ret;
+	std::get<2>(nti) = r_ret;
 	return nti;
 }
 
@@ -11719,7 +11719,7 @@ double AnimationNode::blend_node_ex(const String& p_sub_path, const Ref<Animatio
 
 	NodeTimeInfo nti = blend_node(
 		*tls_process_state, *current_instance, other_instance, info, p_filter, p_sync, p_test_only);
-	return nti.length - nti.position;
+	return std::get<0>(nti) - std::get<1>(nti);
 }
 
 double AnimationNode::blend_input_ex(int p_input, double p_time, bool p_seek,
@@ -11737,7 +11737,7 @@ double AnimationNode::blend_input_ex(int p_input, double p_time, bool p_seek,
 
 	NodeTimeInfo nti = blend_input(
 		*tls_process_state, *current_instance, p_input, info, p_filter, p_sync, p_test_only);
-	return nti.length - nti.position;
+	return std::get<0>(nti) - std::get<1>(nti);
 }
 
 #ifdef TOOLS_ENABLED
@@ -13852,19 +13852,19 @@ Vector<String> AnimationNodeStateMachinePlayback::get_travel_path() const { retu
 
 float AnimationNodeStateMachinePlayback::get_current_play_pos() const
 {
-	return current_nti.position;
+	return std::get<1>(current_nti);
 }
 
-float AnimationNodeStateMachinePlayback::get_current_length() const { return current_nti.length; }
+float AnimationNodeStateMachinePlayback::get_current_length() const { return std::get<0>(current_nti); }
 
 float AnimationNodeStateMachinePlayback::get_fading_from_play_pos() const
 {
-	return fadeing_from_nti.position;
+	return std::get<1>(fadeing_from_nti);
 }
 
 float AnimationNodeStateMachinePlayback::get_fading_from_length() const
 {
-	return fadeing_from_nti.length;
+	return std::get<0>(fadeing_from_nti);
 }
 
 float AnimationNodeStateMachinePlayback::get_fading_time() const { return fading_time; }
@@ -14171,7 +14171,7 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 		// There is no next transition.
 		if (fading_from != String()) {
 			return Animation::is_greater_approx(
-					   current_nti.get_remain(), fadeing_from_nti.get_remain())
+					   AnimationNode::_nti_get_remain(current_nti), AnimationNode::_nti_get_remain(fadeing_from_nti))
 					   ? current_nti
 					   : fadeing_from_nti;
 		}
@@ -14179,7 +14179,7 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 	}
 
 	if (!is_end()) {
-		current_nti.is_infinity = true;
+		std::get<5>(current_nti) = true;
 	}
 
 	return current_nti;
@@ -31302,8 +31302,8 @@ void TextEdit::undo()
 	bool dirty_carets = get_caret_count() != std::get<0>(undo_stack_pos->get()).size();
 	if (!dirty_carets) {
 		for (int i = 0; i < get_caret_count(); i++) {
-			if (carets[i].line != std::get<0>(undo_stack_pos->get())[i].line ||
-				carets[i].column != std::get<0>(undo_stack_pos->get())[i].column) {
+			if (std::get<9>(carets[i]) != std::get<9>(std::get<0>(undo_stack_pos->get())[i]) ||
+				std::get<10>(carets[i]) != std::get<10>(std::get<0>(undo_stack_pos->get())[i])) {
 				dirty_carets = true;
 				break;
 			}
@@ -31361,8 +31361,8 @@ void TextEdit::redo()
 	bool dirty_carets = get_caret_count() != std::get<1>(undo_stack_pos->get()).size();
 	if (!dirty_carets) {
 		for (int i = 0; i < get_caret_count(); i++) {
-			if (carets[i].line != std::get<1>(undo_stack_pos->get())[i].line ||
-				carets[i].column != std::get<1>(undo_stack_pos->get())[i].column) {
+			if (std::get<9>(carets[i]) != std::get<9>(std::get<1>(undo_stack_pos->get())[i]) ||
+				std::get<10>(carets[i]) != std::get<10>(std::get<1>(undo_stack_pos->get())[i])) {
 				dirty_carets = true;
 				break;
 			}
@@ -31833,7 +31833,7 @@ void TextEdit::add_caret_at_carets(bool p_below)
 		const int caret_line = get_caret_line(i);
 		const int caret_column = get_caret_column(i);
 		bool is_selected =
-			has_selection(i) || carets[i].last_fit_x != carets[i].selection_origin_last_fit_x;
+			has_selection(i) || std::get<8>(carets[i]) != std::get<3>(carets[i]);
 		const int selection_origin_line = get_selection_origin_line(i);
 		const int selection_origin_column = get_selection_origin_column(i);
 		const int caret_wrap_index = get_caret_wrap_index(i);
@@ -31861,9 +31861,9 @@ void TextEdit::add_caret_at_carets(bool p_below)
 		// Copy the selection origin and last fit.
 		set_selection_origin_line(selection_origin_line, true, -1, new_caret_index);
 		set_selection_origin_column(selection_origin_column, new_caret_index);
-		carets.write[new_caret_index].last_fit_x = carets[i].last_fit_x;
-		carets.write[new_caret_index].selection_origin_last_fit_x =
-			carets[i].selection_origin_last_fit_x;
+		std::get<8>(carets.write[new_caret_index]) = std::get<8>(carets[i]);
+		std::get<3>(carets.write[new_caret_index]) =
+			std::get<3>(carets[i]);
 
 		// Move the caret up or down one visible line.
 		if (!p_below) {
@@ -31937,9 +31937,9 @@ void TextEdit::add_caret_at_carets(bool p_below)
 			select(get_selection_origin_line(new_caret_index),
 				get_selection_origin_column(new_caret_index), get_caret_line(new_caret_index),
 				get_caret_column(new_caret_index), new_caret_index);
-			carets.write[new_caret_index].last_fit_x = carets[i].last_fit_x;
-			carets.write[new_caret_index].selection_origin_last_fit_x =
-				carets[i].selection_origin_last_fit_x;
+			std::get<8>(carets.write[new_caret_index]) = std::get<8>(carets[i]);
+			std::get<3>(carets.write[new_caret_index]) =
+				std::get<3>(carets[i]);
 		}
 
 		bool check_edges = !has_selection(0) || !has_selection(new_caret_index);
@@ -32234,13 +32234,13 @@ bool TextEdit::multicaret_edit_ignore_caret(int p_caret) const
 bool TextEdit::is_caret_visible(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), false);
-	return carets[p_caret].visible;
+	return std::get<7>(carets[p_caret]);
 }
 
 Point2 TextEdit::get_caret_draw_pos(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), Point2(0, 0));
-	return carets[p_caret].draw_pos;
+	return std::get<6>(carets[p_caret]);
 }
 
 void TextEdit::set_caret_line(
@@ -32273,12 +32273,12 @@ void TextEdit::set_caret_line(
 		}
 	}
 	bool caret_moved = get_caret_line(p_caret) != p_line;
-	carets.write[p_caret].line = p_line;
+	std::get<9>(carets.write[p_caret]) = p_line;
 
 	int n_col;
 	if (p_wrap_index >= 0) {
 		// Keep caret in same visual x position it was at previously.
-		n_col = _get_char_pos_for_line(carets[p_caret].last_fit_x, p_line, p_wrap_index);
+		n_col = _get_char_pos_for_line(std::get<8>(carets[p_caret]), p_line, p_wrap_index);
 		if (n_col != 0 && get_line_wrapping_mode() != LineWrappingMode::LINE_WRAPPING_NONE &&
 			p_wrap_index < get_line_wrap_count(p_line)) {
 			// Offset by one to not go past the end of the wrapped line.
@@ -32292,7 +32292,7 @@ void TextEdit::set_caret_line(
 		n_col = MIN(get_caret_column(p_caret), get_line(p_line).length());
 	}
 	caret_moved = (caret_moved || get_caret_column(p_caret) != n_col);
-	carets.write[p_caret].column = n_col;
+	std::get<10>(carets.write[p_caret]) = n_col;
 
 	// Unselect if the caret moved to the selection origin.
 	if (p_wrap_index >= 0 && has_selection(p_caret) &&
@@ -32316,7 +32316,7 @@ void TextEdit::set_caret_line(
 int TextEdit::get_caret_line(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), 0);
-	return carets[p_caret].line;
+	return std::get<9>(carets[p_caret]);
 }
 
 void TextEdit::set_caret_column(int p_column, bool p_adjust_viewport, int p_caret)
@@ -32326,15 +32326,15 @@ void TextEdit::set_caret_column(int p_column, bool p_adjust_viewport, int p_care
 	p_column = CLAMP(p_column, 0, get_line(get_caret_line(p_caret)).length());
 
 	bool caret_moved = get_caret_column(p_caret) != p_column;
-	carets.write[p_caret].column = p_column;
+	std::get<10>(carets.write[p_caret]) = p_column;
 
-	carets.write[p_caret].last_fit_x = _get_column_x_offset_for_line(
+	std::get<8>(carets.write[p_caret]) = _get_column_x_offset_for_line(
 		get_caret_column(p_caret), get_caret_line(p_caret), get_caret_column(p_caret));
 
 	if (!has_selection(p_caret)) {
 		// Set the selection origin last fit x to be the same, so we can tell if there was a
 		// selection.
-		carets.write[p_caret].selection_origin_last_fit_x = carets[p_caret].last_fit_x;
+		std::get<3>(carets.write[p_caret]) = std::get<8>(carets[p_caret]);
 	}
 
 	// Unselect if the caret moved to the selection origin.
@@ -32356,7 +32356,7 @@ void TextEdit::set_caret_column(int p_column, bool p_adjust_viewport, int p_care
 int TextEdit::get_caret_column(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), 0);
-	return carets[p_caret].column;
+	return std::get<10>(carets[p_caret]);
 }
 
 int TextEdit::get_caret_wrap_index(int p_caret) const
@@ -32601,10 +32601,10 @@ bool TextEdit::has_selection(int p_caret) const
 {
 	ERR_FAIL_COND_V(p_caret >= carets.size() || p_caret < -1, false);
 	if (p_caret >= 0) {
-		return carets[p_caret].selection_active;
+		return std::get<0>(carets[p_caret]);
 	}
 	for (int i = 0; i < carets.size(); i++) {
-		if (carets[i].selection_active) {
+		if (std::get<0>(carets[i])) {
 			return true;
 		}
 	}
@@ -32715,13 +32715,13 @@ void TextEdit::set_selection_origin_line(
 	}
 
 	bool selection_moved = get_selection_origin_line(p_caret) != p_line;
-	carets.write[p_caret].selection_origin_line = p_line;
+	std::get<1>(carets.write[p_caret]) = p_line;
 
 	int n_col;
 	if (p_wrap_index >= 0) {
 		// Keep selection origin in same visual x position it was at previously.
 		n_col = _get_char_pos_for_line(
-			carets[p_caret].selection_origin_last_fit_x, p_line, p_wrap_index);
+			std::get<3>(carets[p_caret]), p_line, p_wrap_index);
 		if (n_col != 0 && get_line_wrapping_mode() != LineWrappingMode::LINE_WRAPPING_NONE &&
 			p_wrap_index < get_line_wrap_count(p_line)) {
 			// Offset by one to not go past the end of the wrapped line.
@@ -32735,7 +32735,7 @@ void TextEdit::set_selection_origin_line(
 		n_col = MIN(get_selection_origin_column(p_caret), get_line(p_line).length());
 	}
 	selection_moved = (selection_moved || get_selection_origin_column(p_caret) != n_col);
-	carets.write[p_caret].selection_origin_column = n_col;
+	std::get<2>(carets.write[p_caret]) = n_col;
 
 	// Unselect if the selection origin moved to the caret.
 	if (p_wrap_index >= 0 && has_selection(p_caret) &&
@@ -32760,9 +32760,9 @@ void TextEdit::set_selection_origin_column(int p_column, int p_caret)
 
 	bool selection_moved = get_selection_origin_column(p_caret) != p_column;
 
-	carets.write[p_caret].selection_origin_column = p_column;
+	std::get<2>(carets.write[p_caret]) = p_column;
 
-	carets.write[p_caret].selection_origin_last_fit_x =
+	std::get<3>(carets.write[p_caret]) =
 		_get_column_x_offset_for_line(get_selection_origin_column(p_caret),
 			get_selection_origin_line(p_caret), get_selection_origin_column(p_caret));
 
@@ -32774,8 +32774,8 @@ void TextEdit::set_selection_origin_column(int p_column, int p_caret)
 
 	if (get_selection_mode() == SELECTION_MODE_NONE ||
 		get_selection_mode() == SELECTION_MODE_SHIFT) {
-		carets.write[p_caret].selection_word_begin_column = p_column;
-		carets.write[p_caret].selection_word_end_column = p_column;
+		std::get<4>(carets.write[p_caret]) = p_column;
+		std::get<5>(carets.write[p_caret]) = p_column;
 	}
 
 	if (selection_moved && has_selection(p_caret)) {
@@ -32786,13 +32786,13 @@ void TextEdit::set_selection_origin_column(int p_column, int p_caret)
 int TextEdit::get_selection_origin_line(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
-	return carets[p_caret].selection_origin_line;
+	return std::get<1>(carets[p_caret]);
 }
 
 int TextEdit::get_selection_origin_column(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
-	return carets[p_caret].selection_origin_column;
+	return std::get<2>(carets[p_caret]);
 }
 
 int TextEdit::get_next_composite_character_column(int p_line, int p_column) const
@@ -32824,25 +32824,25 @@ int TextEdit::get_selection_from_line(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
 	if (!has_selection(p_caret)) {
-		return carets[p_caret].line;
+		return std::get<9>(carets[p_caret]);
 	}
-	return MIN(carets[p_caret].selection_origin_line, carets[p_caret].line);
+	return MIN(std::get<1>(carets[p_caret]), std::get<9>(carets[p_caret]));
 }
 
 int TextEdit::get_selection_from_column(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
 	if (!has_selection(p_caret)) {
-		return carets[p_caret].column;
+		return std::get<10>(carets[p_caret]);
 	}
-	if (carets[p_caret].selection_origin_line < carets[p_caret].line) {
-		return carets[p_caret].selection_origin_column;
+	if (std::get<1>(carets[p_caret]) < std::get<9>(carets[p_caret])) {
+		return std::get<2>(carets[p_caret]);
 	}
-	else if (carets[p_caret].selection_origin_line > carets[p_caret].line) {
-		return carets[p_caret].column;
+	else if (std::get<1>(carets[p_caret]) > std::get<9>(carets[p_caret])) {
+		return std::get<10>(carets[p_caret]);
 	}
 	else {
-		return MIN(carets[p_caret].selection_origin_column, carets[p_caret].column);
+		return MIN(std::get<2>(carets[p_caret]), std::get<10>(carets[p_caret]));
 	}
 }
 
@@ -32850,25 +32850,25 @@ int TextEdit::get_selection_to_line(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
 	if (!has_selection(p_caret)) {
-		return carets[p_caret].line;
+		return std::get<9>(carets[p_caret]);
 	}
-	return MAX(carets[p_caret].selection_origin_line, carets[p_caret].line);
+	return MAX(std::get<1>(carets[p_caret]), std::get<9>(carets[p_caret]));
 }
 
 int TextEdit::get_selection_to_column(int p_caret) const
 {
 	ERR_FAIL_INDEX_V(p_caret, carets.size(), -1);
 	if (!has_selection(p_caret)) {
-		return carets[p_caret].column;
+		return std::get<10>(carets[p_caret]);
 	}
-	if (carets[p_caret].selection_origin_line < carets[p_caret].line) {
-		return carets[p_caret].column;
+	if (std::get<1>(carets[p_caret]) < std::get<9>(carets[p_caret])) {
+		return std::get<10>(carets[p_caret]);
 	}
-	else if (carets[p_caret].selection_origin_line > carets[p_caret].line) {
-		return carets[p_caret].selection_origin_column;
+	else if (std::get<1>(carets[p_caret]) > std::get<9>(carets[p_caret])) {
+		return std::get<2>(carets[p_caret]);
 	}
 	else {
-		return MAX(carets[p_caret].selection_origin_column, carets[p_caret].column);
+		return MAX(std::get<2>(carets[p_caret]), std::get<10>(carets[p_caret]));
 	}
 }
 
@@ -32878,9 +32878,9 @@ bool TextEdit::is_caret_after_selection_origin(int p_caret) const
 	if (!has_selection(p_caret)) {
 		return true;
 	}
-	return carets[p_caret].line > carets[p_caret].selection_origin_line ||
-		   (carets[p_caret].line == carets[p_caret].selection_origin_line &&
-			   carets[p_caret].column >= carets[p_caret].selection_origin_column);
+	return std::get<9>(carets[p_caret]) > std::get<1>(carets[p_caret]) ||
+		   (std::get<9>(carets[p_caret]) == std::get<1>(carets[p_caret]) &&
+			   std::get<10>(carets[p_caret]) >= std::get<2>(carets[p_caret]));
 }
 
 void TextEdit::set_selection_handle_enabled(bool p_enabled)
@@ -33760,7 +33760,7 @@ void TextEdit::_pre_shift_selection(int p_caret)
 	// Prepare selection to start at current caret position.
 	set_selection_origin_line(get_caret_line(p_caret), true, -1, p_caret);
 	set_selection_origin_column(get_caret_column(p_caret), p_caret);
-	carets.write[p_caret].selection_active = true;
+	std::get<0>(carets.write[p_caret]) = true;
 }
 
 bool TextEdit::_selection_contains(
@@ -42476,12 +42476,12 @@ RBSet<TerrainConstraint> TileMapLayer::_get_terrain_constraints_from_painted_cel
 			overlapping_terrain_bits) {
 			TileData* neighbor_tile_data = nullptr;
 			TileMapCell neighbor_cell = get_cell(E_overlapping.key);
-			if (neighbor_cell.source_id != TileSet::INVALID_SOURCE) {
-				Ref<TileSetSource> source = tile_set->get_source(neighbor_cell.source_id);
+			if (neighbor_cell._i16[0] != TileSet::INVALID_SOURCE) {
+				Ref<TileSetSource> source = tile_set->get_source(neighbor_cell._i16[0]);
 				Ref<TileSetAtlasSource> atlas_source = source;
 				if (atlas_source.is_valid()) {
 					TileData* tile_data = atlas_source->get_tile_data(
-						neighbor_cell.get_atlas_coords(), neighbor_cell.alternative_tile);
+						neighbor_cell.get_atlas_coords(), neighbor_cell._i16[3]);
 					if (tile_data && tile_data->get_terrain_set() == p_terrain_set) {
 						neighbor_tile_data = tile_data;
 					}
@@ -42521,12 +42521,12 @@ RBSet<TerrainConstraint> TileMapLayer::_get_terrain_constraints_from_painted_cel
 	for (Vector2i E_coords : p_painted) {
 		TileData* tile_data = nullptr;
 		TileMapCell cell = get_cell(E_coords);
-		if (cell.source_id != TileSet::INVALID_SOURCE) {
-			Ref<TileSetSource> source = tile_set->get_source(cell.source_id);
+		if (cell._i16[0] != TileSet::INVALID_SOURCE) {
+			Ref<TileSetSource> source = tile_set->get_source(cell._i16[0]);
 			Ref<TileSetAtlasSource> atlas_source = source;
 			if (atlas_source.is_valid()) {
 				tile_data =
-					atlas_source->get_tile_data(cell.get_atlas_coords(), cell.alternative_tile);
+					atlas_source->get_tile_data(cell.get_atlas_coords(), cell._i16[3]);
 			}
 		}
 
@@ -42599,7 +42599,7 @@ void TileMapLayer::_internal_update(bool p_force_cleanup)
 		 cell_data_list_element; cell_data_list_element = cell_data_list_element->next()) {
 		CellData& cell_data = *cell_data_list_element->self();
 		// Select the cell from tile_map if it is invalid.
-		if (cell_data.cell.source_id == TileSet::INVALID_SOURCE) {
+		if (cell_data.cell._i16[0] == TileSet::INVALID_SOURCE) {
 			to_delete.push_back(cell_data.coords);
 		}
 	}
@@ -42740,12 +42740,12 @@ HashMap<Vector2i, TileSet::TerrainsPattern> TileMapLayer::terrain_fill_connect(
 			// Get the center bit of the cell.
 			TileData* tile_data = nullptr;
 			TileMapCell cell = get_cell(coords);
-			if (cell.source_id != TileSet::INVALID_SOURCE) {
-				Ref<TileSetSource> source = tile_set->get_source(cell.source_id);
+			if (cell._i16[0] != TileSet::INVALID_SOURCE) {
+				Ref<TileSetSource> source = tile_set->get_source(cell._i16[0]);
 				Ref<TileSetAtlasSource> atlas_source = source;
 				if (atlas_source.is_valid()) {
 					tile_data =
-						atlas_source->get_tile_data(cell.get_atlas_coords(), cell.alternative_tile);
+						atlas_source->get_tile_data(cell.get_atlas_coords(), cell._i16[3]);
 				}
 			}
 
@@ -43045,17 +43045,17 @@ void TileMapLayer::set_cell(const Vector2i& p_coords, int p_source_id,
 		E = tile_map_layer_data.insert(pk, new_cell_data);
 	}
 	else {
-		if (E->value.cell.source_id == source_id &&
+		if (E->value.cell._i16[0] == source_id &&
 			E->value.cell.get_atlas_coords() == atlas_coords &&
-			E->value.cell.alternative_tile == alternative_tile) {
+			E->value.cell._i16[3] == alternative_tile) {
 			return; // Nothing changed.
 		}
 	}
 
 	TileMapCell& c = E->value.cell;
-	c.source_id = source_id;
+	c._i16[0] = source_id;
 	c.set_atlas_coords(atlas_coords);
-	c.alternative_tile = alternative_tile;
+	c._i16[3] = alternative_tile;
 
 	// Make the given cell dirty.
 	if (!E->value.dirty_list_element.in_list()) {
@@ -43090,7 +43090,7 @@ int TileMapLayer::get_cell_source_id(const Vector2i& p_coords) const
 		return TileSet::INVALID_SOURCE;
 	}
 
-	return E->value.cell.source_id;
+	return E->value.cell._i16[0];
 }
 
 Vector2i TileMapLayer::get_cell_atlas_coords(const Vector2i& p_coords) const
@@ -43114,7 +43114,7 @@ int TileMapLayer::get_cell_alternative_tile(const Vector2i& p_coords) const
 		return TileSetSource::INVALID_TILE_ALTERNATIVE;
 	}
 
-	return E->value.cell.alternative_tile;
+	return E->value.cell._i16[3];
 }
 
 TileData* TileMapLayer::get_cell_tile_data(const Vector2i& p_coords) const
@@ -43142,7 +43142,7 @@ Rect2i TileMapLayer::get_used_rect() const
 		bool first = true;
 		for (const KeyValue<Vector2i, CellData>& E : tile_map_layer_data) {
 			const TileMapCell& c = E.value.cell;
-			if (c.source_id == TileSet::INVALID_SOURCE) {
+			if (c._i16[0] == TileSet::INVALID_SOURCE) {
 				continue;
 			}
 			if (first) {
@@ -43315,10 +43315,10 @@ Vector<uint8_t> TileMapLayer::get_tile_map_data_as_array() const
 		encode_uint16((int16_t)(E.key.y), &cell_data_ptr[2]);
 
 		// Store the tile identifiers.
-		encode_uint16(E.value.cell.source_id, &cell_data_ptr[4]);
-		encode_uint16(E.value.cell.coord_x, &cell_data_ptr[6]);
-		encode_uint16(E.value.cell.coord_y, &cell_data_ptr[8]);
-		encode_uint16(E.value.cell.alternative_tile, &cell_data_ptr[10]);
+		encode_uint16(E.value.cell._i16[0], &cell_data_ptr[4]);
+		encode_uint16(E.value.cell._i16[1], &cell_data_ptr[6]);
+		encode_uint16(E.value.cell._i16[2], &cell_data_ptr[8]);
+		encode_uint16(E.value.cell._i16[3], &cell_data_ptr[10]);
 
 		index += cell_data_struct_size;
 	}
@@ -43881,10 +43881,10 @@ Vector<int> TileMap::_get_tile_map_data_using_compatibility_format(int p_layer) 
 		uint8_t* ptr = (uint8_t*)&w[idx];
 		encode_uint16((int16_t)(E.key.x), &ptr[0]);
 		encode_uint16((int16_t)(E.key.y), &ptr[2]);
-		encode_uint16(E.value.cell.source_id, &ptr[4]);
-		encode_uint16(E.value.cell.coord_x, &ptr[6]);
-		encode_uint16(E.value.cell.coord_y, &ptr[8]);
-		encode_uint16(E.value.cell.alternative_tile, &ptr[10]);
+		encode_uint16(E.value.cell._i16[0], &ptr[4]);
+		encode_uint16(E.value.cell._i16[1], &ptr[6]);
+		encode_uint16(E.value.cell._i16[2], &ptr[8]);
+		encode_uint16(E.value.cell._i16[3], &ptr[10]);
 		idx += 3;
 	}
 
@@ -76771,12 +76771,6 @@ public:
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
 
-class LightmapProbe : public Node3D
-{
-public:
-	LightmapProbe();
-};
-
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
 
@@ -77492,9 +77486,6 @@ bool LightmapGIData::has_shadowmask_textures() { return false; }
 void LightmapGI::_clear_lightmaps() {}
 
 void LightmapGI::_assign_lightmaps() {}
-
-LightmapProbe::LightmapProbe() {
-}
 
 #include "servers/display/display_server.h"
 

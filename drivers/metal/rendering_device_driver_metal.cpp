@@ -2016,16 +2016,16 @@ RDD::PipelineID RenderingDeviceDriverMetal::render_pipeline_create(
 	}
 
 	// Multisample.
-	if (p_multisample_state.enable_sample_shading) {
+	if (std::get<1>(p_multisample_state)) {
 		WARN_PRINT("unsupported: multi-sample shading");
 	}
 
-	if (p_multisample_state.sample_count > TEXTURE_SAMPLES_1) {
-		pipeline->sample_count = (*device_properties).find_nearest_supported_sample_count(p_multisample_state.sample_count);
+	if (std::get<0>(p_multisample_state) > TEXTURE_SAMPLES_1) {
+		pipeline->sample_count = (*device_properties).find_nearest_supported_sample_count(std::get<0>(p_multisample_state));
 	}
 	desc->setRasterSampleCount(static_cast<NS::UInteger>(pipeline->sample_count));
-	desc->setAlphaToCoverageEnabled(p_multisample_state.enable_alpha_to_coverage);
-	desc->setAlphaToOneEnabled(p_multisample_state.enable_alpha_to_one);
+	desc->setAlphaToCoverageEnabled(std::get<4>(p_multisample_state));
+	desc->setAlphaToOneEnabled(std::get<5>(p_multisample_state));
 
 	// Depth buffer.
 	bool depth_enabled = p_depth_stencil_state.enable_depth_test && desc->depthAttachmentPixelFormat() != MTL::PixelFormatInvalid;
@@ -2862,7 +2862,7 @@ const MetalDeviceProfile *MetalDeviceProfile::get_profile(Platform p_platform, G
 
 	MutexLock lock(profiles_lock);
 
-	ProfileKey key(p_min_os_version, p_platform, p_gpu);
+	ProfileKey key = make_profile_key(p_min_os_version, p_platform, p_gpu);
 	if (MetalDeviceProfile *profile = profiles.getptr(key)) {
 		return profile;
 	}

@@ -397,18 +397,7 @@ class WaylandEmbedder {
 
 	struct WaylandObjectData;
 
-	struct WaylandObject {
-		const struct wl_interface *interface = nullptr;
-		int version = 0;
-
-		// Inert, awaiting confirmation from server.
-		bool destroyed = false;
-
-		// Other objects might depend on it and must not be destroyed.
-		bool shared = false;
-
-		WaylandObjectData *data = nullptr;
-	};
+	using WaylandObject = std::tuple<const struct wl_interface *, int, bool, bool, WaylandObjectData *>;
 
 	struct Client {
 		using GlobalIdInfo = Pair<uint32_t, List<uint32_t>::Element *>;
@@ -1180,60 +1169,20 @@ public:
 		CONFINED,
 	};
 
-	struct PointerData
+	using PointerData = std::tuple<Point2, uint32_t, Vector2, uint32_t, uint32_t, MouseButton, Point2, DisplayServerEnums::WindowID, DisplayServerEnums::WindowID, bool, uint32_t, uint32_t, uint32_t, Vector2, Vector2i, uint32_t>;
+	static PointerData make_pointer_data()
 	{
-		Point2 position;
-		uint32_t motion_time = 0;
+		return PointerData(Point2(), 0, Vector2(), 0, 0, MouseButton::NONE, Point2(),
+			DisplayServerEnums::INVALID_WINDOW_ID, DisplayServerEnums::INVALID_WINDOW_ID, false, 0, 0,
+			WL_POINTER_AXIS_SOURCE_WHEEL, Vector2(), Vector2i(), 1);
+	}
 
-		// Relative motion has its own optional event and so needs its own time.
-		Vector2 relative_motion;
-		uint32_t relative_motion_time = 0;
-
-		uint32_t pressed_button_mask = 0;
-
-		MouseButton last_button_pressed = MouseButton::NONE;
-		Point2 last_pressed_position;
-
-		DisplayServerEnums::WindowID pointed_id = DisplayServerEnums::INVALID_WINDOW_ID;
-		DisplayServerEnums::WindowID last_pointed_id = DisplayServerEnums::INVALID_WINDOW_ID;
-
-		// This is needed to check for a new double click every time.
-		bool double_click_begun = false;
-
-		uint32_t button_time = 0;
-		uint32_t button_serial = 0;
-
-		uint32_t scroll_type = WL_POINTER_AXIS_SOURCE_WHEEL;
-
-		// The amount "scrolled" in pixels, in each direction.
-		Vector2 scroll_vector;
-
-		// The amount of scroll "clicks" in each direction, in fractions of 120.
-		Vector2i discrete_scroll_vector_120;
-
-		uint32_t pinch_scale = 1;
-	};
-
-	struct TabletToolData
+	using TabletToolData = std::tuple<Point2, Vector2, uint32_t, uint32_t, MouseButton, Point2, bool, uint64_t, uint64_t, DisplayServerEnums::WindowID, DisplayServerEnums::WindowID, uint32_t>;
+	static TabletToolData make_tablet_tool_data()
 	{
-		Point2 position;
-		Vector2 tilt;
-		uint32_t pressure = 0;
-
-		uint32_t pressed_button_mask = 0;
-
-		MouseButton last_button_pressed = MouseButton::NONE;
-		Point2 last_pressed_position;
-
-		bool double_click_begun = false;
-
-		uint64_t button_time = 0;
-		uint64_t motion_time = 0;
-
-		DisplayServerEnums::WindowID proximal_id = DisplayServerEnums::INVALID_WINDOW_ID;
-		DisplayServerEnums::WindowID last_proximal_id = DisplayServerEnums::INVALID_WINDOW_ID;
-		uint32_t proximity_serial = 0;
-	};
+		return TabletToolData(Point2(), Vector2(), 0, 0, MouseButton::NONE, Point2(), false, 0, 0,
+			DisplayServerEnums::INVALID_WINDOW_ID, DisplayServerEnums::INVALID_WINDOW_ID, 0);
+	}
 
 	using TabletToolState = std::tuple<struct wl_seat*, bool, TabletToolData, TabletToolData>;
 
@@ -1286,8 +1235,8 @@ public:
 		// first set in `data_buffer` and then `data` is set with its contents on
 		// an input frame event. All methods should generally read from
 		// `pointer_data` and write to `data_buffer`.
-		PointerData pointer_data_buffer;
-		PointerData pointer_data;
+		PointerData pointer_data_buffer = make_pointer_data();
+		PointerData pointer_data = make_pointer_data();
 
 		// Keyboard.
 		struct wl_keyboard* wl_keyboard = nullptr;
@@ -7824,10 +7773,10 @@ void WaylandThread::_wl_pointer_on_enter(void* data, struct wl_pointer* wl_point
 	PointerData& pd = ss->pointer_data_buffer;
 
 	ss->pointer_enter_serial = serial;
-	pd.pointed_id = ws->id;
-	pd.last_pointed_id = ws->id;
-	pd.position.x = wl_fixed_to_double(surface_x);
-	pd.position.y = wl_fixed_to_double(surface_y);
+	std::get<7>(pd) = ws->id;
+	std::get<8>(pd) = ws->id;
+	std::get<0>(pd).x = wl_fixed_to_double(surface_x);
+	std::get<0>(pd).y = wl_fixed_to_double(surface_y);
 
 	seat_state_update_cursor(ss);
 
@@ -7850,14 +7799,14 @@ void WaylandThread::_wl_pointer_on_leave(
 
 	PointerData& pd = ss->pointer_data_buffer;
 
-	if (pd.pointed_id == DisplayServerEnums::INVALID_WINDOW_ID) {
+	if (std::get<7>(pd) == DisplayServerEnums::INVALID_WINDOW_ID) {
 		// We're probably on a decoration or some other third-party thing.
 		return;
 	}
 
-	DisplayServerEnums::WindowID id = pd.pointed_id;
+	DisplayServerEnums::WindowID id = std::get<7>(pd);
 
-	pd.pointed_id = DisplayServerEnums::INVALID_WINDOW_ID;
+	std::get<7>(pd) = DisplayServerEnums::INVALID_WINDOW_ID;
 
 	DEBUG_LOG_WAYLAND_THREAD(vformat("Pointer left window %d.", id));
 
@@ -7874,10 +7823,10 @@ void WaylandThread::_wl_pointer_on_motion(void* data, struct wl_pointer* wl_poin
 
 	PointerData& pd = ss->pointer_data_buffer;
 
-	pd.position.x = wl_fixed_to_double(surface_x);
-	pd.position.y = wl_fixed_to_double(surface_y);
+	std::get<0>(pd).x = wl_fixed_to_double(surface_x);
+	std::get<0>(pd).y = wl_fixed_to_double(surface_y);
 
-	pd.motion_time = time;
+	std::get<1>(pd) = time;
 
 	if (wl_pointer_get_version(wl_pointer) < WL_POINTER_FRAME_SINCE_VERSION) {
 		_wl_pointer_on_frame(data, wl_pointer);
@@ -7896,15 +7845,15 @@ void WaylandThread::_wl_pointer_on_axis(
 
 	switch (axis) {
 	case WL_POINTER_AXIS_VERTICAL_SCROLL: {
-		pd.scroll_vector.y = wl_fixed_to_double(value);
+		std::get<13>(pd).y = wl_fixed_to_double(value);
 	} break;
 
 	case WL_POINTER_AXIS_HORIZONTAL_SCROLL: {
-		pd.scroll_vector.x = wl_fixed_to_double(value);
+		std::get<13>(pd).x = wl_fixed_to_double(value);
 	} break;
 	}
 
-	pd.button_time = time;
+	std::get<10>(pd) = time;
 
 	if (wl_pointer_get_version(wl_pointer) < WL_POINTER_FRAME_SINCE_VERSION) {
 		_wl_pointer_on_frame(data, wl_pointer);
@@ -7917,7 +7866,7 @@ void WaylandThread::_wl_pointer_on_axis_source(
 	SeatState* ss = (SeatState*)data;
 	ERR_FAIL_NULL(ss);
 
-	ss->pointer_data_buffer.scroll_type = axis_source;
+	std::get<12>(ss->pointer_data_buffer) = axis_source;
 }
 
 void WaylandThread::_wl_pointer_on_axis_stop(
@@ -7940,11 +7889,11 @@ void WaylandThread::_wl_pointer_on_axis_discrete(
 	// assign it) as the spec guarantees only one event per axis type.
 
 	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
-		pd.discrete_scroll_vector_120.y = discrete * 120;
+		std::get<14>(pd).y = discrete * 120;
 	}
 
 	if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
-		pd.discrete_scroll_vector_120.x = discrete * 120;
+		std::get<14>(pd).x = discrete * 120;
 	}
 }
 
@@ -7958,11 +7907,11 @@ void WaylandThread::_wl_pointer_on_axis_value120(
 	PointerData& pd = ss->pointer_data_buffer;
 
 	if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) {
-		pd.discrete_scroll_vector_120.y += value120;
+		std::get<14>(pd).y += value120;
 	}
 
 	if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) {
-		pd.discrete_scroll_vector_120.x += value120;
+		std::get<14>(pd).x += value120;
 	}
 }
 
@@ -8301,11 +8250,11 @@ void WaylandThread::_wl_touch_on_frame(void* data, struct wl_touch* wl_touch)
 
 		if (tp.first.second != tp_old.first.second) {
 			InputEvent sd = InputEvent::make_screen_drag();
-			sd.screen_drag.index = id;
+			sd.screen_drag.first.first.first = id;
 			sd.window_id = tp.first.first;
-			sd.screen_drag.position = tp.first.second * scale;
-			sd.screen_drag.relative = (tp.first.second - tp_old.first.second) * scale;
-			sd.screen_drag.screen_relative = sd.screen_drag.relative;
+			sd.screen_drag.first.first.second = tp.first.second * scale;
+			sd.screen_drag.first.second.first = (tp.first.second - tp_old.first.second) * scale;
+			sd.screen_drag.first.second.second = sd.screen_drag.first.second.first;
 
 			Ref<Message> iev_msg = memnew(Message(Message::TYPE_INPUT_EVENT));
 			iev_msg->event = sd;
@@ -8779,10 +8728,10 @@ void WaylandThread::_wp_relative_pointer_on_relative_motion(void* data,
 
 	PointerData& pd = ss->pointer_data_buffer;
 
-	pd.relative_motion.x = wl_fixed_to_double(dx);
-	pd.relative_motion.y = wl_fixed_to_double(dy);
+	std::get<2>(pd).x = wl_fixed_to_double(dx);
+	std::get<2>(pd).y = wl_fixed_to_double(dy);
 
-	pd.relative_motion_time = uptime_lo;
+	std::get<3>(pd) = uptime_lo;
 }
 
 void WaylandThread::_wp_pointer_gesture_pinch_on_begin(void* data,
@@ -8813,19 +8762,19 @@ void WaylandThread::_wp_pointer_gesture_pinch_on_update(void* data,
 	WaylandThread* wayland_thread = ss->wayland_thread;
 	ERR_FAIL_NULL(wayland_thread);
 
-	WindowState* ws = wayland_thread->window_get_state(pd.pointed_id);
+	WindowState* ws = wayland_thread->window_get_state(std::get<7>(pd));
 	ERR_FAIL_NULL(ws);
 
 	double win_scale = window_state_get_scale_factor(ws);
 
 	if (ss->active_gesture == Gesture::MAGNIFY) {
 		InputEvent mg = InputEvent::make_magnify_gesture();
-		mg.window_id = ws ? ws->id : pd.pointed_id;
+		mg.window_id = ws ? ws->id : std::get<7>(pd);
 		mg.set_shift_pressed(ss->shift_pressed);
 		mg.set_ctrl_pressed(ss->ctrl_pressed);
 		mg.set_alt_pressed(ss->alt_pressed);
 		mg.set_meta_pressed(ss->meta_pressed);
-		mg.gesture.first.first = pd.position * win_scale;
+		mg.gesture.first.first = std::get<0>(pd) * win_scale;
 
 		wl_fixed_t scale_delta = scale - ss->old_pinch_scale;
 		mg.gesture.second = 1 + wl_fixed_to_double(scale_delta);
@@ -8834,12 +8783,12 @@ void WaylandThread::_wp_pointer_gesture_pinch_on_update(void* data,
 		magnify_msg->event = mg;
 
 		InputEvent pg = InputEvent::make_pan_gesture();
-		pg.window_id = ws ? ws->id : pd.pointed_id;
+		pg.window_id = ws ? ws->id : std::get<7>(pd);
 		pg.set_shift_pressed(ss->shift_pressed);
 		pg.set_ctrl_pressed(ss->ctrl_pressed);
 		pg.set_alt_pressed(ss->alt_pressed);
 		pg.set_meta_pressed(ss->meta_pressed);
-		pg.gesture.first.first = pd.position * win_scale;
+		pg.gesture.first.first = std::get<0>(pd) * win_scale;
 		pg.gesture.first.second = Vector2(wl_fixed_to_double(dx), wl_fixed_to_double(dy));
 
 		Ref<Message> pan_msg = memnew(Message(Message::TYPE_INPUT_EVENT));
@@ -8945,8 +8894,7 @@ void WaylandThread::_wp_tablet_seat_on_tool_added(
 	SeatState* ss = (SeatState*)data;
 	ERR_FAIL_NULL(ss);
 
-	TabletToolState* state = memnew(TabletToolState);
-	std::get<0>(*state) = ss->wl_seat;
+	TabletToolState* state = memnew(TabletToolState(ss->wl_seat, false, make_tablet_tool_data(), make_tablet_tool_data()));
 
 	wl_proxy_tag_godot((struct wl_proxy*)id);
 	zwp_tablet_tool_v2_add_listener(id, &wp_tablet_tool_listener, state);
@@ -9028,12 +8976,12 @@ void WaylandThread::_wp_tablet_tool_on_proximity_in(void* data,
 	TabletToolState* ts = wp_tablet_tool_get_state(wp_tablet_tool_v2);
 	ERR_FAIL_NULL(ts);
 
-	std::get<2>(*ts).proximity_serial = serial;
-	std::get<2>(*ts).proximal_id = ws->id;
-	std::get<2>(*ts).last_proximal_id = ws->id;
+	std::get<11>(std::get<2>(*ts)) = serial;
+	std::get<9>(std::get<2>(*ts)) = ws->id;
+	std::get<10>(std::get<2>(*ts)) = ws->id;
 
 	DEBUG_LOG_WAYLAND_THREAD(
-		vformat("Tablet tool entered window %d.", std::get<2>(*ts).proximal_id));
+		vformat("Tablet tool entered window %d.", std::get<9>(std::get<2>(*ts))));
 }
 
 void WaylandThread::_wp_tablet_tool_on_motion(
@@ -9046,8 +8994,8 @@ void WaylandThread::_wp_tablet_tool_on_motion(
 
 	TabletToolData& td = std::get<2>(*ts);
 
-	td.position.x = wl_fixed_to_double(x);
-	td.position.y = wl_fixed_to_double(y);
+	std::get<0>(td).x = wl_fixed_to_double(x);
+	std::get<0>(td).y = wl_fixed_to_double(y);
 }
 
 void WaylandThread::_wp_tablet_tool_on_pressure(
@@ -9056,7 +9004,7 @@ void WaylandThread::_wp_tablet_tool_on_pressure(
 	TabletToolState* ts = wp_tablet_tool_get_state(wp_tablet_tool_v2);
 	ERR_FAIL_NULL(ts);
 
-	std::get<2>(*ts).pressure = pressure;
+	std::get<2>(std::get<2>(*ts)) = pressure;
 }
 
 void WaylandThread::_wp_tablet_tool_on_distance(
@@ -9073,8 +9021,8 @@ void WaylandThread::_wp_tablet_tool_on_tilt(
 
 	TabletToolData& td = std::get<2>(*ts);
 
-	td.tilt.x = wl_fixed_to_double(tilt_x);
-	td.tilt.y = wl_fixed_to_double(tilt_y);
+	std::get<1>(td).x = wl_fixed_to_double(tilt_x);
+	std::get<1>(td).y = wl_fixed_to_double(tilt_y);
 }
 
 void WaylandThread::_wp_tablet_tool_on_rotation(
@@ -9788,11 +9736,11 @@ void WaylandThread::seat_state_warp_pointer(SeatState* p_ss, int p_x, int p_y)
 		return;
 	}
 
-	if (p_ss->pointer_data.pointed_id == DisplayServerEnums::INVALID_WINDOW_ID) {
+	if (std::get<7>(p_ss->pointer_data) == DisplayServerEnums::INVALID_WINDOW_ID) {
 		return;
 	}
 
-	struct wl_surface* surface = window_get_wl_surface(p_ss->pointer_data.pointed_id);
+	struct wl_surface* surface = window_get_wl_surface(std::get<7>(p_ss->pointer_data));
 	ERR_FAIL_NULL(surface);
 
 	wp_pointer_warp_v1_warp_pointer(registry.wp_pointer_warp, surface, p_ss->wl_pointer,
@@ -10333,12 +10281,12 @@ void WaylandThread::window_start_drag(DisplayServerEnums::WindowID p_window_id)
 	SeatState* ss = wl_seat_get_seat_state(wl_seat_current);
 
 	if (ss && ws.xdg_toplevel) {
-		xdg_toplevel_move(ws.xdg_toplevel, ss->wl_seat, ss->pointer_data.button_serial);
+		xdg_toplevel_move(ws.xdg_toplevel, ss->wl_seat, std::get<11>(ss->pointer_data));
 	}
 
 #ifdef LIBDECOR_ENABLED
 	if (ws.libdecor_frame) {
-		libdecor_frame_move(ws.libdecor_frame, ss->wl_seat, ss->pointer_data.button_serial);
+		libdecor_frame_move(ws.libdecor_frame, ss->wl_seat, std::get<11>(ss->pointer_data));
 	}
 #endif
 }
@@ -10380,7 +10328,7 @@ void WaylandThread::window_start_resize(
 		default:
 			break;
 		}
-		xdg_toplevel_resize(ws.xdg_toplevel, ss->wl_seat, ss->pointer_data.button_serial, edge);
+		xdg_toplevel_resize(ws.xdg_toplevel, ss->wl_seat, std::get<11>(ss->pointer_data), edge);
 	}
 
 #ifdef LIBDECOR_ENABLED
@@ -10414,7 +10362,7 @@ void WaylandThread::window_start_resize(
 		default:
 			break;
 		}
-		libdecor_frame_resize(ws.libdecor_frame, ss->wl_seat, ss->pointer_data.button_serial, edge);
+		libdecor_frame_resize(ws.libdecor_frame, ss->wl_seat, std::get<11>(ss->pointer_data), edge);
 	}
 #endif
 }
@@ -11034,8 +10982,8 @@ DisplayServerEnums::WindowID WaylandThread::pointer_get_pointed_window_id() cons
 				continue;
 			}
 
-			if (MAX(td.button_time, td.motion_time) >
-				MAX(std::get<3>(*max_ts).button_time, std::get<3>(*max_ts).motion_time)) {
+			if (MAX(std::get<7>(td), std::get<8>(td)) >
+				MAX(std::get<7>(std::get<3>(*max_ts)), std::get<8>(std::get<3>(*max_ts)))) {
 				max_ts = ts;
 			}
 		}
@@ -11043,15 +10991,15 @@ DisplayServerEnums::WindowID WaylandThread::pointer_get_pointed_window_id() cons
 		const PointerData& pd = ss->pointer_data;
 
 		Pair<uint32_t, DisplayServerEnums::WindowID> best;
-		best.first = MAX(pd.button_time, pd.motion_time);
-		best.second = pd.pointed_id;
+		best.first = MAX(std::get<10>(pd), std::get<1>(pd));
+		best.second = std::get<7>(pd);
 
 		if (max_ts) {
 			TabletToolData& td = std::get<3>(*max_ts);
 
 			Pair<uint32_t, DisplayServerEnums::WindowID> cur;
-			cur.first = MAX(td.button_time, td.motion_time);
-			cur.second = td.proximal_id;
+			cur.first = MAX(std::get<7>(td), std::get<8>(td));
+			cur.second = std::get<9>(td);
 
 			if (cur.first > best.first && window_exists(cur.second)) {
 				best = cur;
@@ -11092,8 +11040,8 @@ DisplayServerEnums::WindowID WaylandThread::pointer_get_last_pointed_window_id()
 				continue;
 			}
 
-			if (MAX(td.button_time, td.motion_time) >
-				MAX(std::get<3>(*max_ts).button_time, std::get<3>(*max_ts).motion_time)) {
+			if (MAX(std::get<7>(td), std::get<8>(td)) >
+				MAX(std::get<7>(std::get<3>(*max_ts)), std::get<8>(std::get<3>(*max_ts)))) {
 				max_ts = ts;
 			}
 		}
@@ -11102,12 +11050,12 @@ DisplayServerEnums::WindowID WaylandThread::pointer_get_last_pointed_window_id()
 
 		if (max_ts) {
 			TabletToolData& td = std::get<3>(*max_ts);
-			if (MAX(td.button_time, td.motion_time) > MAX(pd.button_time, pd.motion_time)) {
-				return td.last_proximal_id;
+			if (MAX(std::get<7>(td), std::get<8>(td)) > MAX(std::get<10>(pd), std::get<1>(pd))) {
+				return std::get<10>(td);
 			}
 		}
 
-		return ss->pointer_data.last_pointed_id;
+		return std::get<8>(ss->pointer_data);
 	}
 
 	return DisplayServerEnums::INVALID_WINDOW_ID;
@@ -11120,7 +11068,7 @@ void WaylandThread::pointer_set_constraint(PointerConstraint p_constraint)
 	SeatState* ss = wl_seat_get_seat_state(wl_seat_current);
 	ERR_FAIL_NULL(ss);
 
-	WindowState* ws = window_get_state(ss->pointer_data.pointed_id);
+	WindowState* ws = window_get_state(std::get<7>(ss->pointer_data));
 	if (ws) {
 		seat_state_unlock_pointer(ss);
 		if (pointer_constraint == PointerConstraint::LOCKED) {
@@ -11141,7 +11089,7 @@ void WaylandThread::pointer_set_hint(const Point2i& p_hint)
 		return;
 	}
 
-	WindowState* ws = window_get_state(ss->pointer_data.pointed_id);
+	WindowState* ws = window_get_state(std::get<7>(ss->pointer_data));
 	if (!ws) {
 		return;
 	}
@@ -11166,7 +11114,7 @@ void WaylandThread::pointer_warp(const Point2i& p_to)
 		return;
 	}
 
-	WindowState* ws = window_get_state(ss->pointer_data.pointed_id);
+	WindowState* ws = window_get_state(std::get<7>(ss->pointer_data));
 	if (!ws) {
 		return;
 	}
@@ -11223,7 +11171,7 @@ uint32_t WaylandThread::pointer_get_button_mask() const
 	SeatState* ss = wl_seat_get_seat_state(wl_seat_current);
 
 	if (ss) {
-		return ss->pointer_data.pressed_button_mask;
+		return std::get<4>(ss->pointer_data);
 	}
 
 	return uint32_t();
@@ -11668,7 +11616,7 @@ void WaylandThread::selection_set_text(const String& p_text)
 
 	// TODO: Implement a good way of getting the latest serial from the user.
 	wl_data_device_set_selection(ss->wl_data_device, ss->wl_data_source_selection,
-		MAX(ss->pointer_data.button_serial, ss->last_key_pressed_serial));
+		MAX(std::get<11>(ss->pointer_data), ss->last_key_pressed_serial));
 
 	// Wait for the message to get to the server before continuing, otherwise the
 	// clipboard update might come with a delay.
@@ -11804,7 +11752,7 @@ void WaylandThread::primary_set_text(const String& p_text)
 	// TODO: Implement a good way of getting the latest serial from the user.
 	zwp_primary_selection_device_v1_set_selection(ss->wp_primary_selection_device,
 		ss->wp_primary_selection_source,
-		MAX(ss->pointer_data.button_serial, ss->last_key_pressed_serial));
+		MAX(std::get<11>(ss->pointer_data), ss->last_key_pressed_serial));
 
 	// Wait for the message to get to the server before continuing, otherwise the
 	// clipboard update might come with a delay.
@@ -12341,7 +12289,7 @@ int WaylandEmbedder::wl_interface_get_destructor_opcode(const struct wl_interfac
 	return -1;
 }
 
-struct WaylandEmbedder::WaylandObject *WaylandEmbedder::get_object(uint32_t p_global_id) {
+WaylandEmbedder::WaylandObject *WaylandEmbedder::get_object(uint32_t p_global_id) {
 	if (p_global_id == 0) {
 		return nullptr;
 	}
@@ -12359,7 +12307,7 @@ struct WaylandEmbedder::WaylandObject *WaylandEmbedder::get_object(uint32_t p_gl
 #ifdef WAYLAND_EMBED_VERBOSE_LOGS_ENABLED
 		for (uint32_t id = 1; id < objects.reserved_size(); ++id) {
 			WaylandObject &object = objects[id];
-			DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat(" - g0x%x (#%d): %s version %d, data 0x%x", id, id, object.interface->name, object.version, (uintptr_t)object.data));
+			DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat(" - g0x%x (#%d): %s version %d, data 0x%x", id, id, std::get<0>(object)->name, std::get<1>(object), (uintptr_t)std::get<4>(object)));
 		}
 #endif // WAYLAND_EMBED_VERBOSE_LOGS_ENABLED
 
@@ -12386,15 +12334,15 @@ Error WaylandEmbedder::delete_object(uint32_t p_global_id) {
 	WaylandObject *object = get_object(p_global_id);
 	ERR_FAIL_NULL_V(object, ERR_DOES_NOT_EXIST);
 
-	if (object->shared) {
+	if (std::get<3>(*object)) {
 		ERR_FAIL_V_MSG(FAILED, vformat("Tried to delete shared object g0x%x.", p_global_id));
 	}
 
-	DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Deleting object %s g0x%x", object->interface ? object->interface->name : "UNKNOWN", p_global_id));
+	DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Deleting object %s g0x%x", std::get<0>(*object) ? std::get<0>(*object)->name : "UNKNOWN", p_global_id));
 
-	if (object->data) {
-		memdelete(object->data);
-		object->data = nullptr;
+	if (std::get<4>(*object)) {
+		memdelete(std::get<4>(*object));
+		std::get<4>(*object) = nullptr;
 	}
 
 	bool is_server = p_global_id & 0xff000000;
@@ -12430,7 +12378,7 @@ uint32_t WaylandEmbedder::Client::allocate_server_id() {
 	return new_id;
 }
 
-struct WaylandEmbedder::WaylandObject *WaylandEmbedder::Client::get_object(uint32_t p_local_id) {
+WaylandEmbedder::WaylandObject *WaylandEmbedder::Client::get_object(uint32_t p_local_id) {
 	if (p_local_id == INVALID_ID) {
 		return nullptr;
 	}
@@ -12470,7 +12418,7 @@ Error WaylandEmbedder::Client::delete_object(uint32_t p_local_id) {
 	if (fake_objects.has(p_local_id)) {
 #ifdef WAYLAND_EMBED_VERBOSE_LOGS_ENABLED
 		WaylandObject *object = &fake_objects[p_local_id];
-		DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Deleting fake object %s l0x%x", object->interface ? object->interface->name : "UNKNOWN", p_local_id));
+		DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Deleting fake object %s l0x%x", std::get<0>(*object) ? std::get<0>(*object)->name : "UNKNOWN", p_local_id));
 #endif
 
 		if (!(p_local_id & 0xff000000)) {
@@ -12493,7 +12441,7 @@ Error WaylandEmbedder::Client::delete_object(uint32_t p_local_id) {
 	if (global_instances.has(p_local_id)) {
 #ifdef WAYLAND_EMBED_VERBOSE_LOGS_ENABLED
 		WaylandObject *object = &global_instances[p_local_id];
-		DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Deleting global instance %s l0x%x", object->interface ? object->interface->name : "UNKNOWN", p_local_id));
+		DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Deleting global instance %s l0x%x", std::get<0>(*object) ? std::get<0>(*object)->name : "UNKNOWN", p_local_id));
 #endif
 
 		send_wl_display_delete_id(DISPLAY_ID, p_local_id);
@@ -12517,7 +12465,7 @@ Error WaylandEmbedder::Client::delete_object(uint32_t p_local_id) {
 	WaylandObject *object = embedder->get_object(global_id);
 	ERR_FAIL_NULL_V(object, ERR_DOES_NOT_EXIST);
 
-	ERR_FAIL_COND_V_MSG(object->shared, ERR_INVALID_PARAMETER, vformat("Tried to delete shared object g0x%x.", global_id));
+	ERR_FAIL_COND_V_MSG(std::get<3>(*object), ERR_INVALID_PARAMETER, vformat("Tried to delete shared object g0x%x.", global_id));
 
 	global_ids.erase(p_local_id);
 	local_ids.erase(global_id);
@@ -12610,7 +12558,7 @@ String WaylandEmbedder::stringify_message_body(ProxyDirection p_direction, const
 
 				String new_interface_name = "[ERROR]";
 
-				//uint32_t new_version = p_object->version;
+				//uint32_t new_version = std::get<1>(*p_object);
 
 				if (new_interface) {
 					new_interface_name = new_interface->name;
@@ -12692,7 +12640,7 @@ uint32_t WaylandEmbedder::Client::new_object(uint32_t p_local_id, const struct w
 	}
 
 	if (get_object(p_local_id) != nullptr) {
-		socket_error(socket, p_local_id, WL_DISPLAY_ERROR_IMPLEMENTATION, vformat("Tried to create %s l0x%x but it already exists as %s", p_interface->name, p_local_id, get_object(p_local_id)->interface->name));
+		socket_error(socket, p_local_id, WL_DISPLAY_ERROR_IMPLEMENTATION, vformat("Tried to create %s l0x%x but it already exists as %s", p_interface->name, p_local_id, std::get<0>(*(get_object(p_local_id)))->name));
 		ERR_FAIL_V(INVALID_ID);
 	}
 
@@ -12730,9 +12678,9 @@ WaylandEmbedder::WaylandObject *WaylandEmbedder::Client::new_fake_object(uint32_
 	}
 
 	WaylandObject &new_object = fake_objects[p_local_id];
-	new_object.interface = p_interface;
-	new_object.version = p_version;
-	new_object.data = p_data;
+	std::get<0>(new_object) = p_interface;
+	std::get<1>(new_object) = p_version;
+	std::get<4>(new_object) = p_data;
 
 	return &new_object;
 }
@@ -12749,9 +12697,9 @@ WaylandEmbedder::WaylandObject *WaylandEmbedder::Client::new_global_instance(uin
 	}
 
 	WaylandObject &new_object = global_instances[p_local_id];
-	new_object.interface = p_interface;
-	new_object.version = p_version;
-	new_object.data = p_data;
+	std::get<0>(new_object) = p_interface;
+	std::get<1>(new_object) = p_version;
+	std::get<4>(new_object) = p_data;
 
 	// FIXME: Track each instance properly. Global instances (the compatibility
 	// mechanism) are particular as they're the only case where a global ID might
@@ -12920,8 +12868,8 @@ void WaylandEmbedder::cleanup_socket(int p_socket) {
 	for (KeyValue<uint32_t, WaylandObject> &pair : client.fake_objects) {
 		WaylandObject &object = pair.value;
 
-		if (object.interface == &xdg_toplevel_interface) {
-			WaylandObjectData *data = (WaylandObjectData *)object.data;
+		if (std::get<0>(object) == &xdg_toplevel_interface) {
+			WaylandObjectData *data = (WaylandObjectData *)std::get<4>(object);
 			CRASH_COND(data == nullptr);
 
 			if (data->wl_subsurface_id != INVALID_ID) {
@@ -12933,7 +12881,7 @@ void WaylandEmbedder::cleanup_socket(int p_socket) {
 				continue;
 			}
 
-			WaylandObjectData *xdg_surf_data = (WaylandObjectData *)data->xdg_surface_handle.get()->data;
+			WaylandObjectData *xdg_surf_data = (WaylandObjectData *)std::get<4>(*data->xdg_surface_handle.get());
 			if (xdg_surf_data == nullptr) {
 				continue;
 			}
@@ -12942,7 +12890,7 @@ void WaylandEmbedder::cleanup_socket(int p_socket) {
 				continue;
 			}
 
-			WaylandObjectData *parent_data = (WaylandObjectData *)data->parent_handle.get()->data;
+			WaylandObjectData *parent_data = (WaylandObjectData *)std::get<4>(*data->parent_handle.get());
 			if (parent_data == nullptr) {
 				continue;
 			}
@@ -12951,7 +12899,7 @@ void WaylandEmbedder::cleanup_socket(int p_socket) {
 				continue;
 			}
 
-			WaylandObjectData *parent_xdg_surf_data = (WaylandObjectData *)parent_data->xdg_surface_handle.get()->data;
+			WaylandObjectData *parent_xdg_surf_data = (WaylandObjectData *)std::get<4>(*parent_data->xdg_surface_handle.get());
 			if (parent_xdg_surf_data == nullptr) {
 				continue;
 			}
@@ -12980,34 +12928,34 @@ void WaylandEmbedder::cleanup_socket(int p_socket) {
 			continue;
 		}
 
-		if (object->interface == nullptr) {
+		if (std::get<0>(*object) == nullptr) {
 			DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Skipping deletability check of object g0x%x as it's invalid.", global_id));
 			continue;
 		}
 
-		DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Checking deletability of %s#g0x%x version %s", object->interface->name, global_id, object->version));
+		DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Checking deletability of %s#g0x%x version %s", std::get<0>(*object)->name, global_id, std::get<1>(*object)));
 
-		if (object->shared) {
+		if (std::get<3>(*object)) {
 			DEBUG_LOG_WAYLAND_EMBED_VERBOSE("Shared, skipping.");
 			continue;
 		}
 
-		if (object->interface == &wl_callback_interface) {
+		if (std::get<0>(*object) == &wl_callback_interface) {
 			// Those things self-destruct.
 			DEBUG_LOG_WAYLAND_EMBED_VERBOSE("wl_callback self destructs.");
 			continue;
 		}
 
-		if (object->destroyed) {
+		if (std::get<2>(*object)) {
 			DEBUG_LOG_WAYLAND_EMBED_VERBOSE("Already destroyed, skipping.");
 			continue;
 		}
 
-		int destructor = wl_interface_get_destructor_opcode(object->interface, object->version);
+		int destructor = wl_interface_get_destructor_opcode(std::get<0>(*object), std::get<1>(*object));
 		if (destructor >= 0) {
-			DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Destroying %s#g0x%x", object->interface->name, global_id));
+			DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Destroying %s#g0x%x", std::get<0>(*object)->name, global_id));
 
-			if (object->interface == &wl_surface_interface) {
+			if (std::get<0>(*object) == &wl_surface_interface) {
 				for (uint32_t wl_seat_name : wl_seat_names) {
 					WaylandObjectData *global_seat_data = (WaylandObjectData *)std::get<6>(registry_globals[wl_seat_name]);
 					if (global_seat_data) {
@@ -13022,8 +12970,8 @@ void WaylandEmbedder::cleanup_socket(int p_socket) {
 				}
 			}
 
-			send_wayland_method(compositor_socket, global_id, *object->interface, destructor, {});
-			object->destroyed = true;
+			send_wayland_method(compositor_socket, global_id, *std::get<0>(*object), destructor, {});
+			std::get<2>(*object) = true;
 
 			if (global_id & 0xff000000) {
 				delete_object(global_id);
@@ -13031,8 +12979,8 @@ void WaylandEmbedder::cleanup_socket(int p_socket) {
 			}
 		}
 
-		if (object && !object->destroyed) {
-			ERR_PRINT(vformat("Unreferenced object %s g0x%x (leak!)", object->interface->name, global_id));
+		if (object && !std::get<2>(*object)) {
+			ERR_PRINT(vformat("Unreferenced object %s g0x%x (leak!)", std::get<0>(*object)->name, global_id));
 		}
 	}
 
@@ -13043,7 +12991,7 @@ void WaylandEmbedder::cleanup_socket(int p_socket) {
 	WaylandObject *eclient = main_client->get_object(eclient_id);
 
 	if (eclient) {
-		WaylandObjectData *eclient_data = (WaylandObjectData *)eclient->data;
+		WaylandObjectData *eclient_data = (WaylandObjectData *)std::get<4>(*eclient);
 		ERR_FAIL_NULL(eclient_data);
 
 		if (!eclient_data->disconnected) {
@@ -13300,9 +13248,9 @@ uint32_t WaylandEmbedder::new_object(const struct wl_interface *p_interface, int
 	DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("New object g0x%x %s", new_global_id, p_interface->name));
 
 	WaylandObject *new_object = get_object(new_global_id);
-	new_object->interface = p_interface;
-	new_object->version = p_version;
-	new_object->data = p_data;
+	std::get<0>(*new_object) = p_interface;
+	std::get<1>(*new_object) = p_version;
+	std::get<4>(*new_object) = p_data;
 
 	return new_global_id;
 }
@@ -13315,7 +13263,7 @@ WaylandEmbedder::WaylandObject *WaylandEmbedder::new_server_object(uint32_t p_gl
 	uint32_t stripped_id = p_global_id & ~(0xff000000);
 
 	ERR_FAIL_COND_V_MSG(stripped_id > server_objects.size(), nullptr, "Invalid new server id requested.");
-	ERR_FAIL_COND_V_MSG(get_object(p_global_id) && get_object(p_global_id)->interface, nullptr, vformat("Tried to create %s g0x%x but it already exists as %s.", p_interface->name, p_global_id, get_object(p_global_id)->interface->name));
+	ERR_FAIL_COND_V_MSG(get_object(p_global_id) && std::get<0>(*(get_object(p_global_id))), nullptr, vformat("Tried to create %s g0x%x but it already exists as %s.", p_interface->name, p_global_id, std::get<0>(*(get_object(p_global_id)))->name));
 
 	if (stripped_id == server_objects.size()) {
 		server_objects.resize(server_objects.size() + 1);
@@ -13324,9 +13272,9 @@ WaylandEmbedder::WaylandObject *WaylandEmbedder::new_server_object(uint32_t p_gl
 	DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("New server object %s g0x%x", p_interface->name, p_global_id));
 
 	WaylandObject *new_object = get_object(p_global_id);
-	new_object->interface = p_interface;
-	new_object->version = p_version;
-	new_object->data = p_data;
+	std::get<0>(*new_object) = p_interface;
+	std::get<1>(*new_object) = p_version;
+	std::get<4>(*new_object) = p_data;
 
 	return new_object;
 }
@@ -13335,8 +13283,8 @@ void WaylandEmbedder::sync() {
 	CRASH_COND_MSG(sync_callback_id, "Sync already in progress.");
 
 	sync_callback_id = allocate_global_id();
-	get_object(sync_callback_id)->interface = &wl_callback_interface;
-	get_object(sync_callback_id)->version = 1;
+	std::get<0>(*(get_object(sync_callback_id))) = &wl_callback_interface;
+	std::get<1>(*(get_object(sync_callback_id))) = 1;
 	send_wayland_method(compositor_socket, DISPLAY_ID, wl_display_interface, WL_DISPLAY_SYNC, { wl_arg_object(sync_callback_id) });
 
 	DEBUG_LOG_WAYLAND_EMBED_VERBOSE("Synchronizing");
@@ -13371,7 +13319,7 @@ uint32_t WaylandEmbedder::wl_registry_bind(uint32_t p_registry_id, uint32_t p_na
 		ERR_FAIL_COND_V(id == INVALID_ID, INVALID_ID);
 
 		std::get<5>(info)[p_version] = id;
-		get_object(id)->shared = true;
+		std::get<3>(*(get_object(id))) = true;
 	} else {
 		DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Binding global %s as g0x%x version %d", std::get<0>(info)->name, id, p_version));
 		id = new_object(std::get<0>(info), p_version);
@@ -13394,7 +13342,7 @@ uint32_t WaylandEmbedder::wl_registry_bind(uint32_t p_registry_id, uint32_t p_na
 }
 
 void WaylandEmbedder::seat_name_enter_surface(uint32_t p_seat_name, uint32_t p_wl_surface_id) {
-	WaylandObjectData *surf_data = (WaylandObjectData *)get_object(p_wl_surface_id)->data;
+	WaylandObjectData *surf_data = (WaylandObjectData *)std::get<4>(*(get_object(p_wl_surface_id)));
 	CRASH_COND(surf_data == nullptr);
 
 	Client *client = surf_data->client;
@@ -13413,7 +13361,7 @@ void WaylandEmbedder::seat_name_enter_surface(uint32_t p_seat_name, uint32_t p_w
 	ERR_FAIL_NULL(global_seat_data);
 
 	for (uint32_t local_seat_id : client->registry_globals_instances[p_seat_name]) {
-		WaylandObjectData *seat_data = (WaylandObjectData *)client->get_object(local_seat_id)->data;
+		WaylandObjectData *seat_data = (WaylandObjectData *)std::get<4>(*(client->get_object(local_seat_id)));
 		CRASH_COND(seat_data == nullptr);
 
 		uint32_t local_keyboard_id = client->get_local_id(seat_data->wl_keyboard_id);
@@ -13438,7 +13386,7 @@ void WaylandEmbedder::seat_name_enter_surface(uint32_t p_seat_name, uint32_t p_w
 }
 
 void WaylandEmbedder::seat_name_leave_surface(uint32_t p_seat_name, uint32_t p_wl_surface_id) {
-	WaylandObjectData *surf_data = (WaylandObjectData *)get_object(p_wl_surface_id)->data;
+	WaylandObjectData *surf_data = (WaylandObjectData *)std::get<4>(*(get_object(p_wl_surface_id)));
 	CRASH_COND(surf_data == nullptr);
 
 	Client *client = surf_data->client;
@@ -13454,7 +13402,7 @@ void WaylandEmbedder::seat_name_leave_surface(uint32_t p_seat_name, uint32_t p_w
 	DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("KB: Leaving surface g0x%x", p_wl_surface_id));
 
 	for (uint32_t local_seat_id : client->registry_globals_instances[p_seat_name]) {
-		WaylandObjectData *seat_data = (WaylandObjectData *)client->get_object(local_seat_id)->data;
+		WaylandObjectData *seat_data = (WaylandObjectData *)std::get<4>(*(client->get_object(local_seat_id)));
 		CRASH_COND(seat_data == nullptr);
 
 		uint32_t local_keyboard_id = client->get_local_id(seat_data->wl_keyboard_id);
@@ -13483,7 +13431,7 @@ int WaylandEmbedder::allocate_global_id() {
 #ifdef WAYLAND_EMBED_VERBOSE_LOGS_ENABLED
 		for (uint32_t i = 1; i < objects.reserved_size(); ++i) {
 			WaylandObject &object = objects[id];
-			DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat(" - g0x%x (#%d): %s version %d, data 0x%x", i, i, object.interface->name, object.version, (uintptr_t)object.data));
+			DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat(" - g0x%x (#%d): %s version %d, data 0x%x", i, i, std::get<0>(object)->name, std::get<1>(object), (uintptr_t)std::get<4>(object)));
 		}
 #endif // WAYLAND_EMBED_VERBOSE_LOGS_ENABLED
 
@@ -13497,18 +13445,18 @@ int WaylandEmbedder::allocate_global_id() {
 bool WaylandEmbedder::global_surface_is_window(uint32_t p_wl_surface_id) {
 	WaylandObject *surface_object = get_object(p_wl_surface_id);
 	ERR_FAIL_NULL_V(surface_object, false);
-	if (surface_object->interface != &wl_surface_interface || surface_object->data == nullptr) {
+	if (std::get<0>(*surface_object) != &wl_surface_interface || std::get<4>(*surface_object) == nullptr) {
 		return false;
 	}
 
-	WaylandObjectData *surface_data = (WaylandObjectData *)surface_object->data;
+	WaylandObjectData *surface_data = (WaylandObjectData *)std::get<4>(*surface_object);
 	if (!surface_data->role_object_handle.get()) {
 		return false;
 	}
 
 	WaylandObject *role_object = surface_data->role_object_handle.get();
 
-	return (role_object && role_object->interface == &xdg_toplevel_interface);
+	return (role_object && std::get<0>(*role_object) == &xdg_toplevel_interface);
 }
 
 bool WaylandEmbedder::handle_generic_msg(Client *client, const WaylandObject *p_object, const struct wl_message *message, const msg_info *info, uint32_t *buf, uint32_t instance_id) {
@@ -13559,7 +13507,7 @@ bool WaylandEmbedder::handle_generic_msg(Client *client, const WaylandObject *p_
 				uint32_t arg = body[buf_idx];
 
 				const struct wl_interface *new_interface = message->types[arg_idx];
-				uint32_t new_version = p_object->version;
+				uint32_t new_version = std::get<1>(*p_object);
 
 				if (!new_interface && last_str_len != 0) {
 					// When the protocol definition does not define an interface it reports a
@@ -13655,8 +13603,8 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 	uint32_t global_id = p_object.get_global_id();
 	uint32_t local_id = p_object.get_local_id();
 
-	ERR_FAIL_NULL_V(object->interface, MessageStatus::ERROR);
-	const struct wl_interface *interface = object->interface;
+	ERR_FAIL_NULL_V(std::get<0>(*object), MessageStatus::ERROR);
+	const struct wl_interface *interface = std::get<0>(*object);
 
 	ERR_FAIL_COND_V((int)p_opcode >= interface->method_count, MessageStatus::ERROR);
 	const struct wl_message message = interface->methods[p_opcode];
@@ -13677,7 +13625,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 		}
 	}
 
-	if (object->interface == &wl_display_interface && p_opcode == WL_DISPLAY_GET_REGISTRY) {
+	if (std::get<0>(*object) == &wl_display_interface && p_opcode == WL_DISPLAY_GET_REGISTRY) {
 		// The gist of this is that the registry is a global and the compositor can
 		// quite simply take for granted that a single client can access any global
 		// bound from any registry. Let's remove all doubts by using a single
@@ -13711,7 +13659,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 		return MessageStatus::HANDLED;
 	}
 
-	if (object->interface == &wl_registry_interface) {
+	if (std::get<0>(*object) == &wl_registry_interface) {
 		if (p_opcode == WL_REGISTRY_BIND) {
 			// [Request] wl_registry::bind(usun)
 			uint32_t global_name = body[0];
@@ -13764,7 +13712,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 				return MessageStatus::HANDLED;
 			}
 
-			if (!bind_obj->shared) {
+			if (!std::get<3>(*bind_obj)) {
 				client->bind_global_id(bind_gid, new_local_id);
 				instance = bind_obj;
 			} else {
@@ -13793,20 +13741,20 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 
 			if (std::get<0>(global_info) == &wl_seat_interface) {
 				WaylandObjectData *new_data = memnew(WaylandObjectData);
-				instance->data = new_data;
+				std::get<4>(*instance) = new_data;
 			}
 
 			return MessageStatus::HANDLED;
 		}
 	}
 
-	if (object->interface == &wl_compositor_interface && p_opcode == WL_COMPOSITOR_CREATE_SURFACE) {
+	if (std::get<0>(*object) == &wl_compositor_interface && p_opcode == WL_COMPOSITOR_CREATE_SURFACE) {
 		uint32_t new_local_id = body[0];
 
 		WaylandObjectData *data = memnew(WaylandObjectData);
 		data->client = client;
 
-		uint32_t new_global_id = client->new_object(new_local_id, &wl_surface_interface, object->version, data);
+		uint32_t new_global_id = client->new_object(new_local_id, &wl_surface_interface, std::get<1>(*object), data);
 		ERR_FAIL_COND_V(new_global_id == INVALID_ID, MessageStatus::HANDLED);
 
 		DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Keeping track of surface l0x%x g0x%x.", new_local_id, new_global_id));
@@ -13815,8 +13763,8 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 		return MessageStatus::HANDLED;
 	}
 
-	if (object->interface == &wl_surface_interface) {
-		WaylandObjectData *surface_data = (WaylandObjectData *)object->data;
+	if (std::get<0>(*object) == &wl_surface_interface) {
+		WaylandObjectData *surface_data = (WaylandObjectData *)std::get<4>(*object);
 		ERR_FAIL_NULL_V(surface_data, MessageStatus::ERROR);
 
 		if (p_opcode == WL_SURFACE_DESTROY) {
@@ -13835,12 +13783,12 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 		} else if (p_opcode == WL_SURFACE_COMMIT) {
 			if (surface_data->role_object_handle.is_valid()) {
 				WaylandObject *role_object = surface_data->role_object_handle.get();
-				if (role_object && role_object->interface) {
-					DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("!!!!! Committed surface g0x%x with role object %s id l0x%x", global_id, role_object->interface->name, surface_data->role_object_handle.get_local_id()));
+				if (role_object && std::get<0>(*role_object)) {
+					DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("!!!!! Committed surface g0x%x with role object %s id l0x%x", global_id, std::get<0>(*role_object)->name, surface_data->role_object_handle.get_local_id()));
 				}
 
-				if (role_object && role_object->interface == &xdg_toplevel_interface) {
-					WaylandObjectData *toplevel_data = (WaylandObjectData *)role_object->data;
+				if (role_object && std::get<0>(*role_object) == &xdg_toplevel_interface) {
+					WaylandObjectData *toplevel_data = (WaylandObjectData *)std::get<4>(*role_object);
 					ERR_FAIL_NULL_V(toplevel_data, MessageStatus::ERROR);
 					// xdg shell spec requires clients to first send data and then commit the
 					// surface.
@@ -13857,14 +13805,14 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 		}
 	}
 
-	if (object->interface == &wl_seat_interface) {
+	if (std::get<0>(*object) == &wl_seat_interface) {
 		uint32_t global_seat_name = registry_globals_names[global_id];
 
 		RegistryGlobalInfo &seat_global_info = registry_globals[global_seat_name];
 		WaylandObjectData *global_data = (WaylandObjectData *)std::get<6>(seat_global_info);
 		ERR_FAIL_NULL_V(global_data, MessageStatus::ERROR);
 
-		WaylandObjectData *instance_data = (WaylandObjectData *)object->data;
+		WaylandObjectData *instance_data = (WaylandObjectData *)std::get<4>(*object);
 		ERR_FAIL_NULL_V(instance_data, MessageStatus::ERROR);
 
 		if (p_opcode == WL_SEAT_GET_POINTER) {
@@ -13875,7 +13823,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 			WaylandObjectData *new_data = memnew(WaylandObjectData);
 			new_data->wl_seat_id = global_id;
 
-			uint32_t new_global_id = client->new_object(new_local_id, &wl_pointer_interface, object->version, new_data);
+			uint32_t new_global_id = client->new_object(new_local_id, &wl_pointer_interface, std::get<1>(*object), new_data);
 			ERR_FAIL_COND_V(new_global_id == INVALID_ID, MessageStatus::HANDLED);
 
 			instance_data->wl_pointer_id = new_global_id;
@@ -13893,7 +13841,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 			WaylandObjectData *new_data = memnew(WaylandObjectData);
 			new_data->wl_seat_id = global_id;
 
-			uint32_t new_global_id = client->new_object(new_local_id, &wl_keyboard_interface, object->version, new_data);
+			uint32_t new_global_id = client->new_object(new_local_id, &wl_keyboard_interface, std::get<1>(*object), new_data);
 			ERR_FAIL_COND_V(new_global_id == INVALID_ID, MessageStatus::HANDLED);
 
 			instance_data->wl_keyboard_id = new_global_id;
@@ -13911,7 +13859,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 			WaylandObjectData *new_data = memnew(WaylandObjectData);
 			new_data->wl_seat_id = global_id;
 
-			uint32_t new_global_id = client->new_object(new_local_id, &wl_touch_interface, object->version, new_data);
+			uint32_t new_global_id = client->new_object(new_local_id, &wl_touch_interface, std::get<1>(*object), new_data);
 			ERR_FAIL_COND_V(new_global_id == INVALID_ID, MessageStatus::HANDLED);
 
 			instance_data->wl_touch_id = new_global_id;
@@ -13922,10 +13870,10 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 		}
 	}
 
-	if (object->interface == &xdg_wm_base_interface) {
+	if (std::get<0>(*object) == &xdg_wm_base_interface) {
 		if (p_opcode == XDG_WM_BASE_CREATE_POSITIONER) {
 			uint32_t new_local_id = body[0];
-			uint32_t new_global_id = client->new_object(new_local_id, &xdg_positioner_interface, object->version, memnew(WaylandObjectData));
+			uint32_t new_global_id = client->new_object(new_local_id, &xdg_positioner_interface, std::get<1>(*object), memnew(WaylandObjectData));
 			ERR_FAIL_COND_V(new_global_id == INVALID_ID, MessageStatus::HANDLED);
 
 			send_wayland_method(compositor_socket, global_id, xdg_wm_base_interface, XDG_WM_BASE_CREATE_POSITIONER, { wl_arg_new_id(new_global_id) });
@@ -13945,10 +13893,10 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 			data->wl_surface_id = global_surface_id;
 
 			if (fake) {
-				client->new_fake_object(new_local_id, &xdg_surface_interface, object->version, data);
+				client->new_fake_object(new_local_id, &xdg_surface_interface, std::get<1>(*object), data);
 				DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Created fake xdg_surface l0x%x for surface l0x%x", new_local_id, surface_id));
 			} else {
-				uint32_t new_global_id = client->new_object(new_local_id, &xdg_surface_interface, object->version, data);
+				uint32_t new_global_id = client->new_object(new_local_id, &xdg_surface_interface, std::get<1>(*object), data);
 				ERR_FAIL_COND_V(new_global_id == INVALID_ID, MessageStatus::HANDLED);
 
 				DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Created real xdg_surface l0x%x g0x%x for surface l0x%x", new_local_id, new_global_id, surface_id));
@@ -13960,11 +13908,11 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 		}
 	}
 
-	if (object->interface == &xdg_surface_interface) {
-		WaylandObjectData *xdg_surf_data = (WaylandObjectData *)object->data;
+	if (std::get<0>(*object) == &xdg_surface_interface) {
+		WaylandObjectData *xdg_surf_data = (WaylandObjectData *)std::get<4>(*object);
 		ERR_FAIL_NULL_V(xdg_surf_data, MessageStatus::ERROR);
 
-		WaylandObjectData *surface_data = (WaylandObjectData *)get_object(xdg_surf_data->wl_surface_id)->data;
+		WaylandObjectData *surface_data = (WaylandObjectData *)std::get<4>(*(get_object(xdg_surf_data->wl_surface_id)));
 		ERR_FAIL_NULL_V(surface_data, MessageStatus::ERROR);
 
 		bool is_embedded = client->fake_objects.has(local_id);
@@ -13982,7 +13930,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 			popup_data->parent_handle = LocalObjectHandle(client, local_parent_id);
 
 			if (!is_embedded) {
-				uint32_t new_global_id = client->new_object(new_local_id, &xdg_popup_interface, object->version, popup_data);
+				uint32_t new_global_id = client->new_object(new_local_id, &xdg_popup_interface, std::get<1>(*object), popup_data);
 				ERR_FAIL_COND_V(new_global_id == INVALID_ID, MessageStatus::HANDLED);
 
 				uint32_t global_parent_id = client->get_global_id(local_parent_id);
@@ -13997,7 +13945,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 				WaylandObject copy = *object;
 				client->fake_objects.erase(local_id);
 
-				global_id = client->new_object(local_id, copy.interface, copy.version, copy.data);
+				global_id = client->new_object(local_id, std::get<0>(copy), std::get<1>(copy), std::get<4>(copy));
 				ERR_FAIL_COND_V(global_id == INVALID_ID, MessageStatus::HANDLED);
 				object = get_object(global_id);
 
@@ -14005,25 +13953,25 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 				send_wayland_method(compositor_socket, xdg_wm_base_id, xdg_wm_base_interface, XDG_WM_BASE_GET_XDG_SURFACE, { wl_arg_new_id(global_id), wl_arg_object(xdg_surf_data->wl_surface_id) });
 			}
 
-			uint32_t new_global_id = client->new_object(new_local_id, &xdg_popup_interface, object->version, popup_data);
+			uint32_t new_global_id = client->new_object(new_local_id, &xdg_popup_interface, std::get<1>(*object), popup_data);
 			ERR_FAIL_COND_V(new_global_id == INVALID_ID, MessageStatus::HANDLED);
 
 			uint32_t global_parent_id = INVALID_ID;
 			if (local_parent_id != INVALID_ID) {
-				WaylandObjectData *parent_xdg_surf_data = (WaylandObjectData *)client->get_object(local_parent_id)->data;
+				WaylandObjectData *parent_xdg_surf_data = (WaylandObjectData *)std::get<4>(*(client->get_object(local_parent_id)));
 				ERR_FAIL_NULL_V(parent_xdg_surf_data, MessageStatus::ERROR);
 
-				WaylandObjectData *parent_surface_data = (WaylandObjectData *)get_object(parent_xdg_surf_data->wl_surface_id)->data;
+				WaylandObjectData *parent_surface_data = (WaylandObjectData *)std::get<4>(*(get_object(parent_xdg_surf_data->wl_surface_id)));
 				ERR_FAIL_NULL_V(parent_surface_data, MessageStatus::ERROR);
 
 				WaylandObject *parent_role_obj = parent_surface_data->role_object_handle.get();
 				ERR_FAIL_NULL_V(parent_role_obj, MessageStatus::ERROR);
 
-				WaylandObjectData *pos_data = (WaylandObjectData *)client->get_object(local_positioner_id)->data;
+				WaylandObjectData *pos_data = (WaylandObjectData *)std::get<4>(*(client->get_object(local_positioner_id)));
 				ERR_FAIL_NULL_V(pos_data, MessageStatus::ERROR);
 
-				if (parent_role_obj->interface == &xdg_toplevel_interface) {
-					WaylandObjectData *parent_toplevel_data = (WaylandObjectData *)parent_role_obj->data;
+				if (std::get<0>(*parent_role_obj) == &xdg_toplevel_interface) {
+					WaylandObjectData *parent_toplevel_data = (WaylandObjectData *)std::get<4>(*parent_role_obj);
 					ERR_FAIL_NULL_V(parent_toplevel_data, MessageStatus::ERROR);
 
 					if (parent_toplevel_data->is_embedded()) {
@@ -14031,12 +13979,12 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 						// "redirect" the popup request on the parent window and adjust the
 						// positioner properly if needed.
 
-						WaylandObjectData *main_parent_toplevel_data = (WaylandObjectData *)parent_toplevel_data->parent_handle.get()->data;
+						WaylandObjectData *main_parent_toplevel_data = (WaylandObjectData *)std::get<4>(*parent_toplevel_data->parent_handle.get());
 						ERR_FAIL_NULL_V(main_parent_toplevel_data, MessageStatus::ERROR);
 
 						global_parent_id = main_parent_toplevel_data->xdg_surface_handle.get_global_id();
 
-						WaylandObjectData *subsurf_data = (WaylandObjectData *)get_object(parent_toplevel_data->wl_subsurface_id)->data;
+						WaylandObjectData *subsurf_data = (WaylandObjectData *)std::get<4>(*(get_object(parent_toplevel_data->wl_subsurface_id)));
 						ERR_FAIL_NULL_V(subsurf_data, MessageStatus::ERROR);
 
 						Point2i adj_pos = subsurf_data->position + pos_data->anchor_rect.position;
@@ -14063,12 +14011,12 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 			data->xdg_surface_handle = LocalObjectHandle(client, local_id);
 
 			if (is_embedded) {
-				client->new_fake_object(new_local_id, &xdg_toplevel_interface, object->version, data);
+				client->new_fake_object(new_local_id, &xdg_toplevel_interface, std::get<1>(*object), data);
 				client->embedded_window_id = new_local_id;
 
 				main_client->send_godot_embedded_client_window_embedded(client->embedded_client_id);
 			} else {
-				uint32_t new_global_id = client->new_object(new_local_id, &xdg_toplevel_interface, object->version, data);
+				uint32_t new_global_id = client->new_object(new_local_id, &xdg_toplevel_interface, std::get<1>(*object), data);
 				ERR_FAIL_COND_V(new_global_id == INVALID_ID, MessageStatus::HANDLED);
 
 				if (main_toplevel_id == 0) {
@@ -14083,8 +14031,8 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 		}
 	}
 
-	if (object->interface == &xdg_positioner_interface) {
-		WaylandObjectData *pos_data = (WaylandObjectData *)object->data;
+	if (std::get<0>(*object) == &xdg_positioner_interface) {
+		WaylandObjectData *pos_data = (WaylandObjectData *)std::get<4>(*object);
 		ERR_FAIL_NULL_V(pos_data, MessageStatus::ERROR);
 
 		if (p_opcode == XDG_POSITIONER_SET_ANCHOR_RECT) {
@@ -14096,14 +14044,14 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 		}
 	}
 
-	if (object->interface == &xdg_toplevel_interface && p_opcode == XDG_TOPLEVEL_DESTROY) {
+	if (std::get<0>(*object) == &xdg_toplevel_interface && p_opcode == XDG_TOPLEVEL_DESTROY) {
 		if (client->fake_objects.has(local_id)) {
-			WaylandObjectData *data = (WaylandObjectData *)object->data;
+			WaylandObjectData *data = (WaylandObjectData *)std::get<4>(*object);
 			ERR_FAIL_NULL_V(data, MessageStatus::ERROR);
 
 			WaylandObjectData *xdg_surf_data = nullptr;
 			if (data->xdg_surface_handle.is_valid()) {
-				xdg_surf_data = (WaylandObjectData *)data->xdg_surface_handle.get()->data;
+				xdg_surf_data = (WaylandObjectData *)std::get<4>(*data->xdg_surface_handle.get());
 				ERR_FAIL_NULL_V(xdg_surf_data, MessageStatus::ERROR);
 			}
 			ERR_FAIL_NULL_V(xdg_surf_data, MessageStatus::ERROR);
@@ -14112,12 +14060,12 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 			{
 				WaylandObjectData *parent_data = nullptr;
 				if (data->parent_handle.get()) {
-					parent_data = (WaylandObjectData *)data->parent_handle.get()->data;
+					parent_data = (WaylandObjectData *)std::get<4>(*data->parent_handle.get());
 					ERR_FAIL_NULL_V(parent_data, MessageStatus::ERROR);
 				}
 
 				if (parent_data && parent_data->xdg_surface_handle.get()) {
-					parent_xdg_surf_data = (WaylandObjectData *)parent_data->xdg_surface_handle.get()->data;
+					parent_xdg_surf_data = (WaylandObjectData *)std::get<4>(*parent_data->xdg_surface_handle.get());
 					ERR_FAIL_NULL_V(parent_xdg_surf_data, MessageStatus::ERROR);
 				}
 			}
@@ -14162,7 +14110,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 			WaylandObjectData *seat_data = memnew(WaylandObjectData);
 			seat_data->wl_seat_name = registry_globals_names[seat.get_global_id()];
 
-			uint32_t new_global_id = client->new_object(new_local_id, &zwp_tablet_seat_v2_interface, object->version, seat_data);
+			uint32_t new_global_id = client->new_object(new_local_id, &zwp_tablet_seat_v2_interface, std::get<1>(*object), seat_data);
 			ERR_FAIL_COND_V(new_global_id == INVALID_ID, MessageStatus::ERROR);
 
 			send_wayland_method(compositor_socket, global_id, zwp_tablet_manager_v2_interface, ZWP_TABLET_MANAGER_V2_GET_TABLET_SEAT, { wl_arg_new_id(new_global_id), wl_arg_object(seat.get_global_id()) });
@@ -14171,7 +14119,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 	}
 
 	if (interface == &godot_embedded_client_interface) {
-		WaylandObjectData *eclient_data = (WaylandObjectData *)object->data;
+		WaylandObjectData *eclient_data = (WaylandObjectData *)std::get<4>(*object);
 		ERR_FAIL_NULL_V(eclient_data, MessageStatus::ERROR);
 
 		Client *eclient = eclient_data->client;
@@ -14194,7 +14142,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 
 		ERR_FAIL_COND_V(eclient->embedded_window_id == 0, MessageStatus::ERROR);
 
-		WaylandObjectData *toplevel_data = (WaylandObjectData *)eclient->get_object(eclient->embedded_window_id)->data;
+		WaylandObjectData *toplevel_data = (WaylandObjectData *)std::get<4>(*(eclient->get_object(eclient->embedded_window_id)));
 		ERR_FAIL_NULL_V(toplevel_data, MessageStatus::ERROR);
 
 		if (p_opcode == GODOT_EMBEDDED_CLIENT_SET_EMBEDDED_WINDOW_RECT && toplevel_data->wl_subsurface_id != INVALID_ID) {
@@ -14203,7 +14151,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 			uint32_t width = body[2];
 			uint32_t height = body[3];
 
-			WaylandObjectData *subsurf_data = (WaylandObjectData *)get_object(toplevel_data->wl_subsurface_id)->data;
+			WaylandObjectData *subsurf_data = (WaylandObjectData *)std::get<4>(*(get_object(toplevel_data->wl_subsurface_id)));
 			ERR_FAIL_NULL_V(subsurf_data, MessageStatus::ERROR);
 
 			toplevel_data->size.width = width;
@@ -14241,12 +14189,12 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 				return MessageStatus::HANDLED;
 			}
 
-			WaylandObjectData *parent_toplevel_data = (WaylandObjectData *)client->get_object(main_client_parent_id)->data;
+			WaylandObjectData *parent_toplevel_data = (WaylandObjectData *)std::get<4>(*(client->get_object(main_client_parent_id)));
 			ERR_FAIL_NULL_V(parent_toplevel_data, MessageStatus::ERROR);
-			WaylandObjectData *parent_xdg_surf_data = (WaylandObjectData *)parent_toplevel_data->xdg_surface_handle.get()->data;
+			WaylandObjectData *parent_xdg_surf_data = (WaylandObjectData *)std::get<4>(*parent_toplevel_data->xdg_surface_handle.get());
 			ERR_FAIL_NULL_V(parent_xdg_surf_data, MessageStatus::ERROR);
 
-			WaylandObjectData *xdg_surf_data = (WaylandObjectData *)toplevel_data->xdg_surface_handle.get()->data;
+			WaylandObjectData *xdg_surf_data = (WaylandObjectData *)std::get<4>(*toplevel_data->xdg_surface_handle.get());
 			ERR_FAIL_NULL_V(xdg_surf_data, MessageStatus::ERROR);
 
 			if (toplevel_data->wl_subsurface_id != INVALID_ID) {
@@ -14255,9 +14203,9 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 
 			uint32_t new_sub_id = allocate_global_id();
 			WaylandObject *new_sub_object = get_object(new_sub_id);
-			new_sub_object->interface = &wl_subsurface_interface;
-			new_sub_object->data = memnew(WaylandObjectData);
-			new_sub_object->version = get_object(wl_subcompositor_id)->version;
+			std::get<0>(*new_sub_object) = &wl_subsurface_interface;
+			std::get<4>(*new_sub_object) = memnew(WaylandObjectData);
+			std::get<1>(*new_sub_object) = std::get<1>(*(get_object(wl_subcompositor_id)));
 
 			toplevel_data->wl_subsurface_id = new_sub_id;
 			toplevel_data->parent_handle = LocalObjectHandle(main_client, main_client_parent_id);
@@ -14270,7 +14218,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 
 			return MessageStatus::HANDLED;
 		} else if (p_opcode == GODOT_EMBEDDED_CLIENT_FOCUS_WINDOW) {
-			WaylandObjectData *xdg_surf_data = (WaylandObjectData *)toplevel_data->xdg_surface_handle.get()->data;
+			WaylandObjectData *xdg_surf_data = (WaylandObjectData *)std::get<4>(*toplevel_data->xdg_surface_handle.get());
 			ERR_FAIL_NULL_V(xdg_surf_data, MessageStatus::ERROR);
 
 			for (uint32_t wl_seat_name : wl_seat_names) {
@@ -14293,15 +14241,15 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 	// Server-allocated objects are a bit annoying to handle for us. Right now we
 	// use a heuristic. See: https://ppaalanen.blogspot.com/2014/07/wayland-protocol-design-object-lifespan.html
 	if (strcmp(message.name, "destroy") == 0 || strcmp(message.name, "release") == 0) {
-		if (object->shared) {
+		if (std::get<3>(*object)) {
 			// We must not delete shared objects.
 			client->delete_object(local_id);
 			return MessageStatus::HANDLED;
 		}
 
 		if (global_id != INVALID_ID) {
-			send_wayland_method(compositor_socket, global_id, *object->interface, p_opcode, {});
-			object->destroyed = true;
+			send_wayland_method(compositor_socket, global_id, *std::get<0>(*object), p_opcode, {});
+			std::get<2>(*object) = true;
 		}
 
 		if (local_id & 0xff000000) {
@@ -14334,8 +14282,8 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 	size_t body_len = msg_len - (WL_WORD_SIZE * 2);
 
 	if (debug_print_enabled) {
-		ERR_FAIL_NULL_V(global_object->interface, MessageStatus::ERROR);
-		const struct wl_interface *interface = global_object->interface;
+		ERR_FAIL_NULL_V(std::get<0>(*global_object), MessageStatus::ERROR);
+		const struct wl_interface *interface = std::get<0>(*global_object);
 
 		ERR_FAIL_COND_V((int)p_opcode >= interface->event_count, MessageStatus::ERROR);
 		const struct wl_message message = interface->events[p_opcode];
@@ -14352,7 +14300,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 	// old and getting deprecated, but I can't even get this code branch to hit
 	// probably because, at the time of writing, we only get the "main" display
 	// through the proxy.
-	if (global_object->interface == &wl_drm_interface) {
+	if (std::get<0>(*global_object) == &wl_drm_interface) {
 		// wl_drm can't ever be destroyed, so we need to track its state as it's going
 		// to be instanced at least few times.
 		uint32_t global_name = registry_globals_names[p_global_id];
@@ -14392,7 +14340,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		return MessageStatus::UNHANDLED;
 	}
 
-	if (global_object->interface == &wl_shm_interface) {
+	if (std::get<0>(*global_object) == &wl_shm_interface) {
 		uint32_t global_name = registry_globals_names[p_global_id];
 		WaylandObjectData *global_data = (WaylandObjectData *)std::get<6>(registry_globals[global_name]);
 		ERR_FAIL_NULL_V(global_data, MessageStatus::ERROR);
@@ -14409,7 +14357,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		// reasons, such as when certain events are directed to this proxy or when the
 		// destination client of a message disconnected in the meantime.
 
-		if (global_object->interface == &wl_display_interface) {
+		if (std::get<0>(*global_object) == &wl_display_interface) {
 			if (p_opcode == WL_DISPLAY_DELETE_ID) {
 				// [Event] wl_display::delete_id(u)
 				uint32_t global_delete_id = body[0];
@@ -14427,7 +14375,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 			}
 		}
 
-		if (global_object->interface == &wl_callback_interface && p_opcode == WL_CALLBACK_DONE) {
+		if (std::get<0>(*global_object) == &wl_callback_interface && p_opcode == WL_CALLBACK_DONE) {
 			if (sync_callback_id != INVALID_ID && p_global_id == sync_callback_id) {
 				sync_callback_id = 0;
 				DEBUG_LOG_WAYLAND_EMBED_VERBOSE("Sync response received");
@@ -14435,7 +14383,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 			}
 		}
 
-		if (global_object->interface == &wl_registry_interface) {
+		if (std::get<0>(*global_object) == &wl_registry_interface) {
 			if (p_opcode == WL_REGISTRY_GLOBAL) {
 				// [Event] wl_registry::global(usu).
 
@@ -14563,7 +14511,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 	WaylandObject *object = p_local_handle.get();
 	uint32_t local_id = p_local_handle.get_local_id();
 
-	if (global_object->interface == &wl_display_interface) {
+	if (std::get<0>(*global_object) == &wl_display_interface) {
 		if (p_opcode == WL_DISPLAY_DELETE_ID) {
 			// [Event] wl_display::delete_id(u)
 			uint32_t global_delete_id = body[0];
@@ -14586,8 +14534,8 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		return MessageStatus::UNHANDLED;
 	}
 
-	if (object->interface == &wl_keyboard_interface) {
-		WaylandObjectData *data = (WaylandObjectData *)object->data;
+	if (std::get<0>(*object) == &wl_keyboard_interface) {
+		WaylandObjectData *data = (WaylandObjectData *)std::get<4>(*object);
 		ERR_FAIL_NULL_V(data, MessageStatus::ERROR);
 
 		uint32_t global_seat_name = registry_globals_names[data->wl_seat_id];
@@ -14633,8 +14581,8 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		return MessageStatus::UNHANDLED;
 	}
 
-	if (object->interface == &wl_pointer_interface) {
-		WaylandObjectData *data = (WaylandObjectData *)object->data;
+	if (std::get<0>(*object) == &wl_pointer_interface) {
+		WaylandObjectData *data = (WaylandObjectData *)std::get<4>(*object);
 		ERR_FAIL_NULL_V(data, MessageStatus::ERROR);
 
 		uint32_t global_seat_name = registry_globals_names[data->wl_seat_id];
@@ -14642,7 +14590,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		WaylandObjectData *global_seat_data = (WaylandObjectData *)std::get<6>(global_seat_info);
 		ERR_FAIL_NULL_V(global_seat_data, MessageStatus::ERROR);
 
-		WaylandObjectData *seat_data = (WaylandObjectData *)object->data;
+		WaylandObjectData *seat_data = (WaylandObjectData *)std::get<4>(*object);
 		ERR_FAIL_NULL_V(seat_data, MessageStatus::ERROR);
 
 		if (p_opcode == WL_POINTER_BUTTON && global_seat_data->pointed_surface_id != INVALID_ID) {
@@ -14675,7 +14623,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		} else if (p_opcode == WL_POINTER_ENTER) {
 			// [Event] wl_pointer::enter(uoff).
 			uint32_t surface = body[1];
-			WaylandObjectData *surface_data = (WaylandObjectData *)get_object(surface)->data;
+			WaylandObjectData *surface_data = (WaylandObjectData *)std::get<4>(*(get_object(surface)));
 			ERR_FAIL_NULL_V(surface_data, MessageStatus::ERROR);
 
 			if (global_seat_data->pointed_surface_id != surface) {
@@ -14686,7 +14634,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		} else if (p_opcode == WL_POINTER_LEAVE) {
 			// [Event] wl_pointer::leave(uo).
 			uint32_t surface = body[1];
-			WaylandObjectData *surface_data = (WaylandObjectData *)get_object(surface)->data;
+			WaylandObjectData *surface_data = (WaylandObjectData *)std::get<4>(*(get_object(surface)));
 			ERR_FAIL_NULL_V(surface_data, MessageStatus::ERROR);
 
 			if (global_seat_data->pointed_surface_id == surface) {
@@ -14698,8 +14646,8 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		return MessageStatus::UNHANDLED;
 	}
 
-	if (object->interface == &wl_touch_interface) {
-		WaylandObjectData *data = (WaylandObjectData *)object->data;
+	if (std::get<0>(*object) == &wl_touch_interface) {
+		WaylandObjectData *data = (WaylandObjectData *)std::get<4>(*object);
 		ERR_FAIL_NULL_V(data, MessageStatus::ERROR);
 
 		uint32_t global_seat_name = registry_globals_names[data->wl_seat_id];
@@ -14707,7 +14655,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		WaylandObjectData *global_seat_data = (WaylandObjectData *)std::get<6>(global_seat_info);
 		ERR_FAIL_NULL_V(global_seat_data, MessageStatus::ERROR);
 
-		WaylandObjectData *seat_data = (WaylandObjectData *)object->data;
+		WaylandObjectData *seat_data = (WaylandObjectData *)std::get<4>(*object);
 		ERR_FAIL_NULL_V(seat_data, MessageStatus::ERROR);
 
 		if (p_opcode == WL_TOUCH_DOWN) {
@@ -14755,7 +14703,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		return MessageStatus::UNHANDLED;
 	}
 
-	if (object->interface == &xdg_popup_interface) {
+	if (std::get<0>(*object) == &xdg_popup_interface) {
 		if (p_opcode == XDG_POPUP_CONFIGURE) {
 			// [Event] xdg_popup::configure(iiii);
 			int32_t x = body[0];
@@ -14763,24 +14711,24 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 			int32_t width = body[2];
 			int32_t height = body[3];
 
-			WaylandObjectData *data = (WaylandObjectData *)object->data;
+			WaylandObjectData *data = (WaylandObjectData *)std::get<4>(*object);
 			ERR_FAIL_NULL_V(data, MessageStatus::ERROR);
 
-			WaylandObjectData *parent_xdg_surf_data = (WaylandObjectData *)data->parent_handle.get()->data;
+			WaylandObjectData *parent_xdg_surf_data = (WaylandObjectData *)std::get<4>(*data->parent_handle.get());
 			ERR_FAIL_NULL_V(parent_xdg_surf_data, MessageStatus::ERROR);
 
-			WaylandObjectData *parent_surface_data = (WaylandObjectData *)get_object(parent_xdg_surf_data->wl_surface_id)->data;
+			WaylandObjectData *parent_surface_data = (WaylandObjectData *)std::get<4>(*(get_object(parent_xdg_surf_data->wl_surface_id)));
 			ERR_FAIL_NULL_V(parent_surface_data, MessageStatus::ERROR);
 
 			WaylandObject *parent_role_obj = parent_surface_data->role_object_handle.get();
 			ERR_FAIL_NULL_V(parent_role_obj, MessageStatus::ERROR);
 
-			if (parent_role_obj->interface == &xdg_toplevel_interface) {
-				WaylandObjectData *parent_toplevel_data = (WaylandObjectData *)parent_role_obj->data;
+			if (std::get<0>(*parent_role_obj) == &xdg_toplevel_interface) {
+				WaylandObjectData *parent_toplevel_data = (WaylandObjectData *)std::get<4>(*parent_role_obj);
 				ERR_FAIL_NULL_V(parent_toplevel_data, MessageStatus::ERROR);
 
 				if (parent_toplevel_data->is_embedded()) {
-					WaylandObjectData *subsurf_data = (WaylandObjectData *)get_object(parent_toplevel_data->wl_subsurface_id)->data;
+					WaylandObjectData *subsurf_data = (WaylandObjectData *)std::get<4>(*(get_object(parent_toplevel_data->wl_subsurface_id)));
 					ERR_FAIL_NULL_V(subsurf_data, MessageStatus::ERROR);
 
 					// The coordinates passed will be shifted by the embedded window position,
@@ -14797,11 +14745,11 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		}
 	}
 
-	if (object->interface == &zwp_tablet_seat_v2_interface) {
+	if (std::get<0>(*object) == &zwp_tablet_seat_v2_interface) {
 		if (p_opcode == ZWP_TABLET_SEAT_V2_TABLET_ADDED) {
 			uint32_t new_id = body[0];
 
-			WaylandObjectData *seat_data = (WaylandObjectData *)object->data;
+			WaylandObjectData *seat_data = (WaylandObjectData *)std::get<4>(*object);
 			ERR_FAIL_NULL_V(seat_data, MessageStatus::ERROR);
 
 			seat_data->tablets.insert(new_id);
@@ -14811,7 +14759,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 
 			tablet_data->seat_id = p_global_id;
 
-			uint32_t new_local_id = client->new_server_object(new_id, &zwp_tablet_v2_interface, object->version, tablet_data);
+			uint32_t new_local_id = client->new_server_object(new_id, &zwp_tablet_v2_interface, std::get<1>(*object), tablet_data);
 
 			client->send_zwp_tablet_seat_v2_tablet_added(local_id, new_local_id);
 
@@ -14821,7 +14769,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		if (p_opcode == ZWP_TABLET_SEAT_V2_TOOL_ADDED) {
 			uint32_t new_id = body[0];
 
-			WaylandObjectData *seat_data = (WaylandObjectData *)object->data;
+			WaylandObjectData *seat_data = (WaylandObjectData *)std::get<4>(*object);
 			ERR_FAIL_NULL_V(seat_data, MessageStatus::ERROR);
 
 			WaylandObjectData *tool_data = memnew(WaylandObjectData);
@@ -14829,7 +14777,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 
 			tool_data->seat_id = p_global_id;
 
-			uint32_t new_local_id = client->new_server_object(new_id, &zwp_tablet_tool_v2_interface, object->version, tool_data);
+			uint32_t new_local_id = client->new_server_object(new_id, &zwp_tablet_tool_v2_interface, std::get<1>(*object), tool_data);
 
 			client->send_zwp_tablet_seat_v2_tool_added(local_id, new_local_id);
 
@@ -14837,15 +14785,15 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		}
 	}
 
-	if (object->interface == &zwp_tablet_v2_interface) {
+	if (std::get<0>(*object) == &zwp_tablet_v2_interface) {
 		if (p_opcode == ZWP_TABLET_V2_REMOVED) {
-			WaylandObjectData *tablet_data = (WaylandObjectData *)object->data;
+			WaylandObjectData *tablet_data = (WaylandObjectData *)std::get<4>(*object);
 			ERR_FAIL_NULL_V(tablet_data, MessageStatus::ERROR);
 
 			WaylandObject *seat_object = get_object(tablet_data->seat_id);
 			ERR_FAIL_NULL_V(seat_object, MessageStatus::ERROR);
 
-			WaylandObjectData *seat_data = (WaylandObjectData *)seat_object->data;
+			WaylandObjectData *seat_data = (WaylandObjectData *)std::get<4>(*seat_object);
 			ERR_FAIL_NULL_V(seat_data, MessageStatus::ERROR);
 
 			seat_data->tablets.erase(p_global_id);
@@ -14854,14 +14802,14 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_event(uint32_t p_global_i
 		}
 	}
 
-	if (object->interface == &zwp_tablet_tool_v2_interface) {
-		WaylandObjectData *tool_data = (WaylandObjectData *)object->data;
+	if (std::get<0>(*object) == &zwp_tablet_tool_v2_interface) {
+		WaylandObjectData *tool_data = (WaylandObjectData *)std::get<4>(*object);
 		ERR_FAIL_NULL_V(tool_data, MessageStatus::ERROR);
 
 		WaylandObject *seat_object = get_object(tool_data->seat_id);
 		ERR_FAIL_NULL_V(seat_object, MessageStatus::ERROR);
 
-		WaylandObjectData *seat_data = (WaylandObjectData *)seat_object->data;
+		WaylandObjectData *seat_data = (WaylandObjectData *)std::get<4>(*seat_object);
 		ERR_FAIL_NULL_V(seat_data, MessageStatus::ERROR);
 
 		if (p_opcode == ZWP_TABLET_TOOL_V2_PROXIMITY_IN) {
@@ -14982,7 +14930,7 @@ Error WaylandEmbedder::handle_msg_info(Client *client, const msg_info *info, uin
 	}
 
 	const struct wl_interface *interface = nullptr;
-	interface = object->interface;
+	interface = std::get<0>(*object);
 
 	if (interface == nullptr && std::get<0>(*info) & 0xff000000) {
 		// Regular clients have no confirmation about deleted server objects (why
@@ -15021,7 +14969,7 @@ Error WaylandEmbedder::handle_msg_info(Client *client, const msg_info *info, uin
 		DEBUG_LOG_WAYLAND_EMBED_VERBOSE(vformat("Remaining FDs: %d.", fd_queue.size()));
 	}
 
-	if (object->destroyed) {
+	if (std::get<2>(*object)) {
 		DEBUG_LOG_WAYLAND_EMBED_VERBOSE("Ignoring message for inert object.");
 
 		// Inert object.
@@ -15068,7 +15016,7 @@ Error WaylandEmbedder::handle_msg_info(Client *client, const msg_info *info, uin
 		// otherwise passthrough every bind request and then the compositor takes care
 		// of everything.
 		// See: https://lore.freedesktop.org/wayland-devel/20190326121421.06732fd2@eldfell.localdomain/
-		if (object->shared) {
+		if (std::get<3>(*object)) {
 			bool handled = false;
 
 			for (KeyValue<int, Client> &pair : clients) {
@@ -15192,7 +15140,7 @@ Error WaylandEmbedder::handle_msg_info(Client *client, const msg_info *info, uin
 					send_raw_message(client->socket, { { buf, std::get<1>(*info) } }, r_sent_fds);
 				}
 			} else {
-				WARN_PRINT_ONCE(vformat("[Wayland Embedder] Unexpected client-less event from %s#g0x%x. Object has probably leaked.", object->interface->name, global_id));
+				WARN_PRINT_ONCE(vformat("[Wayland Embedder] Unexpected client-less event from %s#g0x%x. Object has probably leaked.", std::get<0>(*object)->name, global_id));
 				handle_generic_msg(nullptr, object, message, info, buf);
 			}
 		}
@@ -15442,14 +15390,14 @@ Error WaylandEmbedder::init(bool debug) {
 		uint32_t display_id = new_object(&wl_display_interface);
 		CRASH_COND(display_id != DISPLAY_ID);
 
-		get_object(DISPLAY_ID)->shared = true;
+		std::get<3>(*(get_object(DISPLAY_ID))) = true;
 	}
 
 	{
 		uint32_t registry_id = new_object(&wl_registry_interface);
 		CRASH_COND(registry_id != REGISTRY_ID);
 
-		get_object(REGISTRY_ID)->shared = true;
+		std::get<3>(*(get_object(REGISTRY_ID))) = true;
 	}
 
 	send_wayland_method(compositor_socket, DISPLAY_ID, wl_display_interface, WL_DISPLAY_GET_REGISTRY, { wl_arg_new_id(REGISTRY_ID) });
@@ -19044,7 +18992,6 @@ int initialize_xrandr(int verbose);
 #undef CursorShape // Xlib macro conflicting with our type.
 
 struct InputEvent;
-class NativeMenu;
 
 #ifdef RD_ENABLED
 class RenderingDevice;
@@ -19604,18 +19551,7 @@ public:
 	};
 
 private:
-	// any data specific to the window
-	struct GLWindow
-	{
-		bool in_use = false;
-
-		// the external ID .. should match the GL window number .. unused I think
-		DisplayServerEnums::WindowID window_id = DisplayServerEnums::INVALID_WINDOW_ID;
-		int width = 0;
-		int height = 0;
-		::Window x11_window;
-		int gldisplay_id = 0;
-	};
+	using GLWindow = std::tuple<bool, DisplayServerEnums::WindowID, int, int, ::Window, int>;
 
 	struct GLDisplay
 	{
@@ -19644,7 +19580,7 @@ private:
 
 	const GLDisplay& get_current_display() const
 	{
-		return _displays[_current_window->gldisplay_id];
+		return _displays[std::get<5>(*_current_window)];
 	}
 
 	const GLDisplay& get_display(unsigned int id) { return _displays[id]; }
@@ -22813,7 +22749,7 @@ FreeDesktopPortalDesktop::~FreeDesktopPortalDesktop()
 		DBusError err;
 		for (FreeDesktopPortalDesktop::FileDialogData& fd : file_dialogs) {
 			dbus_error_init(&err);
-			dbus_bus_remove_match(monitor_connection, fd.filter.utf8().get_data(), &err);
+			dbus_bus_remove_match(monitor_connection, std::get<3>(fd).utf8().get_data(), &err);
 			dbus_error_free(&err);
 		}
 		dbus_error_init(&err);
@@ -30620,21 +30556,21 @@ Error GLManager_X11::window_create(DisplayServerEnums::WindowID p_window_id, ::W
 	}
 
 	GLWindow& win = _windows[p_window_id];
-	win.in_use = true;
-	win.window_id = p_window_id;
-	win.width = p_width;
-	win.height = p_height;
-	win.x11_window = p_window;
-	win.gldisplay_id = _find_or_create_display(p_display);
+	std::get<0>(win) = true;
+	std::get<1>(win) = p_window_id;
+	std::get<2>(win) = p_width;
+	std::get<3>(win) = p_height;
+	std::get<4>(win) = p_window;
+	std::get<5>(win) = _find_or_create_display(p_display);
 
-	if (win.gldisplay_id == -1) {
+	if (std::get<5>(win) == -1) {
 		return FAILED;
 	}
 
 	// the display could be invalid .. check NYI
-	GLDisplay& gl_display = _displays[win.gldisplay_id];
+	GLDisplay& gl_display = _displays[std::get<5>(win)];
 	::Display* x11_display = gl_display.x11_display;
-	::Window& x11_window = win.x11_window;
+	::Window& x11_window = std::get<4>(win);
 
 	if (!glXMakeCurrent(x11_display, x11_window, (::GLXContext)gl_display.glx_context)) {
 		ERR_PRINT("glXMakeCurrent failed");
@@ -30650,7 +30586,7 @@ void GLManager_X11::_internal_set_current_window(GLWindow* p_win)
 	_current_window = p_win;
 
 	// quick access to x info
-	_x_windisp_window = _current_window->x11_window;
+	_x_windisp_window = std::get<4>(*_current_window);
 	const GLDisplay& disp = get_current_display();
 	_x_windisp_display = disp.x11_display;
 }
@@ -30658,14 +30594,14 @@ void GLManager_X11::_internal_set_current_window(GLWindow* p_win)
 void GLManager_X11::window_resize(
 	DisplayServerEnums::WindowID p_window_id, int p_width, int p_height)
 {
-	get_window(p_window_id).width = p_width;
-	get_window(p_window_id).height = p_height;
+	std::get<2>(get_window(p_window_id)) = p_width;
+	std::get<3>(get_window(p_window_id)) = p_height;
 }
 
 void GLManager_X11::window_destroy(DisplayServerEnums::WindowID p_window_id)
 {
 	GLWindow& win = get_window(p_window_id);
-	win.in_use = false;
+	std::get<0>(win) = false;
 
 	if (_current_window == &win) {
 		_current_window = nullptr;
@@ -30693,7 +30629,7 @@ void GLManager_X11::window_make_current(DisplayServerEnums::WindowID p_window_id
 	}
 
 	GLWindow& win = _windows[p_window_id];
-	if (!win.in_use) {
+	if (!std::get<0>(win)) {
 		return;
 	}
 
@@ -30702,9 +30638,9 @@ void GLManager_X11::window_make_current(DisplayServerEnums::WindowID p_window_id
 		return;
 	}
 
-	const GLDisplay& disp = get_display(win.gldisplay_id);
+	const GLDisplay& disp = get_display(std::get<5>(win));
 
-	if (!glXMakeCurrent(disp.x11_display, win.x11_window, (::GLXContext)disp.glx_context)) {
+	if (!glXMakeCurrent(disp.x11_display, std::get<4>(win), (::GLXContext)disp.glx_context)) {
 		ERR_PRINT("glXMakeCurrent failed");
 	}
 
@@ -30716,7 +30652,7 @@ void GLManager_X11::swap_buffers()
 	if (!_current_window) {
 		return;
 	}
-	if (!_current_window->in_use) {
+	if (!std::get<0>(*_current_window)) {
 		WARN_PRINT("current window not in use!");
 		return;
 	}
@@ -30756,7 +30692,7 @@ void GLManager_X11::swap_buffers()
 	// On X11, when enabled, transparency is always active, so clear alpha manually.
 	if (OS::is_layered_allowed()) {
 		if (!DisplayServer::window_get_flag(
-				DisplayServerEnums::WINDOW_FLAG_TRANSPARENT, _current_window->window_id)) {
+				DisplayServerEnums::WINDOW_FLAG_TRANSPARENT, std::get<1>(*_current_window))) {
 			glColorMask(false, false, false, true);
 			glClearColor(0, 0, 0, 1);
 			glClear(GL_COLOR_BUFFER_BIT);
@@ -30819,7 +30755,7 @@ void* GLManager_X11::get_glx_context(DisplayServerEnums::WindowID p_window_id)
 	}
 
 	const GLWindow& win = _windows[p_window_id];
-	const GLDisplay& disp = get_display(win.gldisplay_id);
+	const GLDisplay& disp = get_display(std::get<5>(win));
 
 	return (void*)(::GLXContext)disp.glx_context;
 }
@@ -30831,7 +30767,7 @@ VisualID GLManager_X11::get_glx_visualid(DisplayServerEnums::WindowID p_window_i
 	}
 
 	const GLWindow& win = _windows[p_window_id];
-	const GLDisplay& disp = get_display(win.gldisplay_id);
+	const GLDisplay& disp = get_display(std::get<5>(win));
 
 	return disp.x_vi.visualid;
 }
@@ -30843,7 +30779,7 @@ void* GLManager_X11::get_glx_fbconfig(DisplayServerEnums::WindowID p_window_id)
 	}
 
 	const GLWindow& win = _windows[p_window_id];
-	const GLDisplay& disp = get_display(win.gldisplay_id);
+	const GLDisplay& disp = get_display(std::get<5>(win));
 
 	return disp.x_fbconfig;
 }

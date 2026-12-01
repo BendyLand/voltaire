@@ -5079,13 +5079,17 @@ public:
 
 	/** Iterator API **/
 
-	struct ConstIterator
+	template <bool IsConst>
+	struct IteratorT
 	{
-		_FORCE_INLINE_ const KeyValue<TKey, TValue>& operator*() const { return E->data; }
+		using ElemNodeT = std::conditional_t<IsConst, const HashMapElement<TKey, TValue>, HashMapElement<TKey, TValue>>;
+		using KVT = std::conditional_t<IsConst, const KeyValue<TKey, TValue>, KeyValue<TKey, TValue>>;
+		friend struct IteratorT<!IsConst>;
 
-		_FORCE_INLINE_ const KeyValue<TKey, TValue>* operator->() const { return &E->data; }
+		_FORCE_INLINE_ KVT& operator*() const { return E->data; }
+		_FORCE_INLINE_ KVT* operator->() const { return &E->data; }
 
-		_FORCE_INLINE_ ConstIterator& operator++()
+		_FORCE_INLINE_ IteratorT& operator++()
 		{
 			if (E) {
 				E = E->next;
@@ -5093,7 +5097,7 @@ public:
 			return *this;
 		}
 
-		_FORCE_INLINE_ ConstIterator& operator--()
+		_FORCE_INLINE_ IteratorT& operator--()
 		{
 			if (E) {
 				E = E->prev;
@@ -5101,74 +5105,35 @@ public:
 			return *this;
 		}
 
-		_FORCE_INLINE_ bool operator==(const ConstIterator& p_other) const
+		_FORCE_INLINE_ bool operator==(const IteratorT& p_other) const { return E == p_other.E; }
+		_FORCE_INLINE_ bool operator!=(const IteratorT& p_other) const { return E != p_other.E; }
+
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator==(const IteratorT<OtherConst>& p_other) const
 		{
 			return E == p_other.E;
 		}
 
-		_FORCE_INLINE_ bool operator!=(const ConstIterator& p_other) const
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator!=(const IteratorT<OtherConst>& p_other) const
 		{
 			return E != p_other.E;
 		}
 
 		_FORCE_INLINE_ explicit operator bool() const { return E != nullptr; }
-
-		_FORCE_INLINE_ ConstIterator(const HashMapElement<TKey, TValue>* p_element)
-		{
-			E = p_element;
-		}
-
-		_FORCE_INLINE_ ConstIterator() {}
-
-		_FORCE_INLINE_ ConstIterator(const ConstIterator& p_it) { E = p_it.E; }
-
-		_FORCE_INLINE_ void operator=(const ConstIterator& p_it) { E = p_it.E; }
+		_FORCE_INLINE_ IteratorT(ElemNodeT* p_element) : E(p_element) {}
+		_FORCE_INLINE_ IteratorT() {}
+		_FORCE_INLINE_ IteratorT(const IteratorT& p_it) : E(p_it.E) {}
+		_FORCE_INLINE_ void operator=(const IteratorT& p_it) { E = p_it.E; }
+		template <bool WasConst, typename = std::enable_if_t<IsConst && !WasConst>>
+		_FORCE_INLINE_ IteratorT(const IteratorT<WasConst>& p_it) : E(p_it.E) {}
 
 	private:
-		const HashMapElement<TKey, TValue>* E = nullptr;
+		ElemNodeT* E = nullptr;
 	};
 
-	struct Iterator
-	{
-		_FORCE_INLINE_ KeyValue<TKey, TValue>& operator*() const { return E->data; }
-
-		_FORCE_INLINE_ KeyValue<TKey, TValue>* operator->() const { return &E->data; }
-
-		_FORCE_INLINE_ Iterator& operator++()
-		{
-			if (E) {
-				E = E->next;
-			}
-			return *this;
-		}
-
-		_FORCE_INLINE_ Iterator& operator--()
-		{
-			if (E) {
-				E = E->prev;
-			}
-			return *this;
-		}
-
-		_FORCE_INLINE_ bool operator==(const Iterator& p_other) const { return E == p_other.E; }
-
-		_FORCE_INLINE_ bool operator!=(const Iterator& p_other) const { return E != p_other.E; }
-
-		_FORCE_INLINE_ explicit operator bool() const { return E != nullptr; }
-
-		_FORCE_INLINE_ Iterator(HashMapElement<TKey, TValue>* p_element) { E = p_element; }
-
-		_FORCE_INLINE_ Iterator() {}
-
-		_FORCE_INLINE_ Iterator(const Iterator& p_it) { E = p_it.E; }
-
-		_FORCE_INLINE_ void operator=(const Iterator& p_it) { E = p_it.E; }
-
-		operator ConstIterator() const { return ConstIterator(E); }
-
-	private:
-		HashMapElement<TKey, TValue>* E = nullptr;
-	};
+	using ConstIterator = IteratorT<true>;
+	using Iterator = IteratorT<false>;
 
 	_FORCE_INLINE_ Iterator begin() _LIFETIME_BOUND_ { return Iterator(_head_element); }
 
@@ -5388,16 +5353,7 @@ public:
 template <typename TKey, typename TData, typename Hasher = HashMapHasherDefault, typename Comparator = HashMapComparatorDefault<TKey>, void (*BeforeEvict)(TKey &, TData &) = nullptr>
 class _WARN_UNUSED_ LRUCache {
 public:
-	struct Pair {
-		TKey key;
-		TData data;
-
-		Pair() {}
-		Pair(const TKey &p_key, const TData &p_data) :
-				key(p_key),
-				data(p_data) {
-		}
-	};
+	using Pair = ::Pair<TKey, TData>;
 
 	typedef typename List<Pair>::Element *Element;
 
@@ -5414,7 +5370,7 @@ public:
 		if (e) {
 			VLTR_GCC_WARNING_PUSH_AND_IGNORE("-Waddress")
 			if constexpr (BeforeEvict != nullptr) {
-				BeforeEvict((*e)->get().key, (*e)->get().data);
+				BeforeEvict((*e)->get().first, (*e)->get().second);
 			}
 			VLTR_GCC_WARNING_POP
 			_list.erase(*e);
@@ -5426,10 +5382,10 @@ public:
 			Element d = _list.back();
 			VLTR_GCC_WARNING_PUSH_AND_IGNORE("-Waddress")
 			if constexpr (BeforeEvict != nullptr) {
-				BeforeEvict(d->get().key, d->get().data);
+				BeforeEvict(d->get().first, d->get().second);
 			}
 			VLTR_GCC_WARNING_POP
-			_map.erase(d->get().key);
+			_map.erase(d->get().first);
 			_list.pop_back();
 		}
 
@@ -5460,7 +5416,7 @@ public:
 		Element *e = _map.getptr(p_key);
 		CRASH_COND(!e);
 		_list.move_to_front(*e);
-		return (*e)->get().data;
+		return (*e)->get().second;
 	}
 
 	const TData *getptr(const TKey &p_key) {
@@ -5469,7 +5425,7 @@ public:
 			return nullptr;
 		} else {
 			_list.move_to_front(*e);
-			return &(*e)->get().data;
+			return &(*e)->get().second;
 		}
 	}
 
@@ -5483,10 +5439,10 @@ public:
 				Element d = _list.back();
 				VLTR_GCC_WARNING_PUSH_AND_IGNORE("-Waddress")
 				if constexpr (BeforeEvict != nullptr) {
-					BeforeEvict(d->get().key, d->get().data);
+					BeforeEvict(d->get().first, d->get().second);
 				}
 				VLTR_GCC_WARNING_POP
-				_map.erase(d->get().key);
+				_map.erase(d->get().first);
 				_list.pop_back();
 			}
 		}
@@ -5567,71 +5523,48 @@ public:
 
 	typedef KeyValue<K, V> ValueType;
 
-	struct Iterator {
+	template <bool IsConst>
+	struct IteratorT {
 		friend class RBMap<K, V, C, A>;
+		friend struct IteratorT<!IsConst>;
+		using ElemNodeT = std::conditional_t<IsConst, const Element, Element>;
+		using KVT = std::conditional_t<IsConst, const KeyValue<K, V>, KeyValue<K, V>>;
 
-		_FORCE_INLINE_ KeyValue<K, V> &operator*() const {
-			return E->key_value();
-		}
-		_FORCE_INLINE_ KeyValue<K, V> *operator->() const { return &E->key_value(); }
-		_FORCE_INLINE_ Iterator &operator++() {
+		_FORCE_INLINE_ KVT &operator*() const { return E->key_value(); }
+		_FORCE_INLINE_ KVT *operator->() const { return &E->key_value(); }
+		_FORCE_INLINE_ IteratorT &operator++() {
 			E = E->next();
 			return *this;
 		}
-		_FORCE_INLINE_ Iterator &operator--() {
+		_FORCE_INLINE_ IteratorT &operator--() {
 			E = E->prev();
 			return *this;
 		}
 
-		_FORCE_INLINE_ bool operator==(const Iterator &p_it) const { return E == p_it.E; }
-		_FORCE_INLINE_ bool operator!=(const Iterator &p_it) const { return E != p_it.E; }
-		explicit operator bool() const {
-			return E != nullptr;
-		}
+		_FORCE_INLINE_ bool operator==(const IteratorT &p_it) const { return E == p_it.E; }
+		_FORCE_INLINE_ bool operator!=(const IteratorT &p_it) const { return E != p_it.E; }
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator==(const IteratorT<OtherConst> &p_it) const { return E == p_it.E; }
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator!=(const IteratorT<OtherConst> &p_it) const { return E != p_it.E; }
+		explicit operator bool() const { return E != nullptr; }
 
-		Iterator &operator=(const Iterator &p_it) {
+		IteratorT &operator=(const IteratorT &p_it) {
 			E = p_it.E;
 			return *this;
 		}
-		Iterator(Element *p_element) { E = p_element; }
-		Iterator() {}
-		Iterator(const Iterator &p_it) { E = p_it.E; }
+		IteratorT(ElemNodeT *p_element) : E(p_element) {}
+		IteratorT() {}
+		IteratorT(const IteratorT &p_it) : E(p_it.E) {}
+		template <bool WasConst, typename = std::enable_if_t<IsConst && !WasConst>>
+		IteratorT(const IteratorT<WasConst> &p_it) : E(p_it.E) {}
 
 	private:
-		Element *E = nullptr;
+		ElemNodeT *E = nullptr;
 	};
 
-	struct ConstIterator {
-		_FORCE_INLINE_ const KeyValue<K, V> &operator*() const {
-			return E->key_value();
-		}
-		_FORCE_INLINE_ const KeyValue<K, V> *operator->() const { return &E->key_value(); }
-		_FORCE_INLINE_ ConstIterator &operator++() {
-			E = E->next();
-			return *this;
-		}
-		_FORCE_INLINE_ ConstIterator &operator--() {
-			E = E->prev();
-			return *this;
-		}
-
-		_FORCE_INLINE_ bool operator==(const ConstIterator &p_it) const { return E == p_it.E; }
-		_FORCE_INLINE_ bool operator!=(const ConstIterator &p_it) const { return E != p_it.E; }
-		explicit operator bool() const {
-			return E != nullptr;
-		}
-
-		ConstIterator &operator=(const ConstIterator &p_it) {
-			E = p_it.E;
-			return *this;
-		}
-		ConstIterator(const Element *p_element) { E = p_element; }
-		ConstIterator() {}
-		ConstIterator(const ConstIterator &p_it) { E = p_it.E; }
-
-	private:
-		const Element *E = nullptr;
-	};
+	using Iterator = IteratorT<false>;
+	using ConstIterator = IteratorT<true>;
 
 	_FORCE_INLINE_ Iterator begin() {
 		return Iterator(front());
@@ -8162,11 +8095,7 @@ public:
 	static_assert(EMPTY_HASH == 0, "EMPTY_HASH must always be 0 for the memcpy() optimization.");
 
 private:
-	struct Metadata
-	{
-		uint32_t hash;
-		uint32_t element_idx;
-	};
+	using Metadata = Pair<uint32_t, uint32_t>;
 
 	static_assert(sizeof(Metadata) == 8);
 
@@ -8220,14 +8149,14 @@ private:
 
 		uint32_t meta_idx = p_hash & _capacity_mask;
 		Metadata metadata = _metadata[meta_idx];
-		if (metadata.hash == p_hash &&
-			Comparator::compare(_elements[metadata.element_idx].key, p_key)) {
-			r_element_idx = metadata.element_idx;
+		if (metadata.first == p_hash &&
+			Comparator::compare(_elements[metadata.second].key, p_key)) {
+			r_element_idx = metadata.second;
 			r_meta_idx = meta_idx;
 			return true;
 		}
 
-		if (metadata.hash == EMPTY_HASH) {
+		if (metadata.first == EMPTY_HASH) {
 			return false;
 		}
 
@@ -8236,18 +8165,18 @@ private:
 		uint32_t distance = 1;
 		while (true) {
 			metadata = _metadata[meta_idx];
-			if (metadata.hash == p_hash &&
-				Comparator::compare(_elements[metadata.element_idx].key, p_key)) {
-				r_element_idx = metadata.element_idx;
+			if (metadata.first == p_hash &&
+				Comparator::compare(_elements[metadata.second].key, p_key)) {
+				r_element_idx = metadata.second;
 				r_meta_idx = meta_idx;
 				return true;
 			}
 
-			if (metadata.hash == EMPTY_HASH) {
+			if (metadata.first == EMPTY_HASH) {
 				return false;
 			}
 
-			if (distance > _get_probe_length(meta_idx, metadata.hash, _capacity_mask)) {
+			if (distance > _get_probe_length(meta_idx, metadata.first, _capacity_mask)) {
 				return false;
 			}
 
@@ -8260,19 +8189,19 @@ private:
 	{
 		uint32_t meta_idx = p_hash & _capacity_mask;
 
-		if (_metadata[meta_idx].hash == EMPTY_HASH) {
-			_metadata[meta_idx] = Metadata{p_hash, p_element_idx};
+		if (_metadata[meta_idx].first == EMPTY_HASH) {
+			_metadata[meta_idx] = Metadata(p_hash, p_element_idx);
 			return meta_idx;
 		}
 
 		uint32_t distance = 1;
 		meta_idx = (meta_idx + 1) & _capacity_mask;
 		Metadata metadata;
-		metadata.hash = p_hash;
-		metadata.element_idx = p_element_idx;
+		metadata.first = p_hash;
+		metadata.second = p_element_idx;
 
 		while (true) {
-			if (_metadata[meta_idx].hash == EMPTY_HASH) {
+			if (_metadata[meta_idx].first == EMPTY_HASH) {
 #ifdef DEV_ENABLED
 				if (unlikely(distance > 12)) {
 					WARN_PRINT("Excessive collision count, is the right hash function being used?");
@@ -8284,7 +8213,7 @@ private:
 
 			// Not an empty slot, let's check the probing length of the existing one.
 			uint32_t existing_probe_len =
-				_get_probe_length(meta_idx, _metadata[meta_idx].hash, _capacity_mask);
+				_get_probe_length(meta_idx, _metadata[meta_idx].first, _capacity_mask);
 			if (existing_probe_len < distance) {
 				SWAP(metadata, _metadata[meta_idx]);
 				distance = existing_probe_len;
@@ -8313,8 +8242,8 @@ private:
 		if (_size != 0) {
 			for (uint32_t i = 0; i < real_old_capacity; i++) {
 				Metadata metadata = old_map_data[i];
-				if (metadata.hash != EMPTY_HASH) {
-					_insert_metadata(metadata.hash, metadata.element_idx);
+				if (metadata.first != EMPTY_HASH) {
+					_insert_metadata(metadata.first, metadata.second);
 				}
 			}
 		}
@@ -8462,15 +8391,15 @@ public:
 
 		uint32_t next_meta_idx = (meta_idx + 1) & _capacity_mask;
 		while (
-			_metadata[next_meta_idx].hash != EMPTY_HASH &&
-			_get_probe_length(next_meta_idx, _metadata[next_meta_idx].hash, _capacity_mask) != 0) {
+			_metadata[next_meta_idx].first != EMPTY_HASH &&
+			_get_probe_length(next_meta_idx, _metadata[next_meta_idx].first, _capacity_mask) != 0) {
 			SWAP(_metadata[next_meta_idx], _metadata[meta_idx]);
 
 			meta_idx = next_meta_idx;
 			next_meta_idx = (next_meta_idx + 1) & _capacity_mask;
 		}
 
-		_metadata[meta_idx].hash = EMPTY_HASH;
+		_metadata[meta_idx].first = EMPTY_HASH;
 		_elements[element_idx].key.~TKey();
 		_elements[element_idx].value.~TValue();
 		_size--;
@@ -8481,7 +8410,7 @@ public:
 			uint32_t moved_element_idx = 0;
 			uint32_t moved_meta_idx = 0;
 			_lookup_idx(_elements[_size].key, moved_element_idx, moved_meta_idx);
-			_metadata[moved_meta_idx].element_idx = element_idx;
+			_metadata[moved_meta_idx].second = element_idx;
 		}
 
 		return true;
@@ -8504,15 +8433,15 @@ public:
 
 		uint32_t next_meta_idx = (meta_idx + 1) & _capacity_mask;
 		while (
-			_metadata[next_meta_idx].hash != EMPTY_HASH &&
-			_get_probe_length(next_meta_idx, _metadata[next_meta_idx].hash, _capacity_mask) != 0) {
+			_metadata[next_meta_idx].first != EMPTY_HASH &&
+			_get_probe_length(next_meta_idx, _metadata[next_meta_idx].first, _capacity_mask) != 0) {
 			SWAP(_metadata[next_meta_idx], _metadata[meta_idx]);
 
 			meta_idx = next_meta_idx;
 			next_meta_idx = (next_meta_idx + 1) & _capacity_mask;
 		}
 
-		_metadata[meta_idx].hash = EMPTY_HASH;
+		_metadata[meta_idx].first = EMPTY_HASH;
 
 		uint32_t hash = _hash(p_new_key);
 		_insert_metadata(hash, element_idx);
@@ -8542,19 +8471,22 @@ public:
 
 	/** Iterator API **/
 
-	struct ConstIterator
+	template <bool IsConst>
+	struct IteratorT
 	{
-		_FORCE_INLINE_ const MapKeyValue& operator*() const { return *pair; }
+		using KVT = std::conditional_t<IsConst, const MapKeyValue, MapKeyValue>;
+		friend struct IteratorT<!IsConst>;
 
-		_FORCE_INLINE_ const MapKeyValue* operator->() const { return pair; }
+		_FORCE_INLINE_ KVT& operator*() const { return *pair; }
+		_FORCE_INLINE_ KVT* operator->() const { return pair; }
 
-		_FORCE_INLINE_ ConstIterator& operator++()
+		_FORCE_INLINE_ IteratorT& operator++()
 		{
 			pair++;
 			return *this;
 		}
 
-		_FORCE_INLINE_ ConstIterator& operator--()
+		_FORCE_INLINE_ IteratorT& operator--()
 		{
 			pair--;
 			if (pair < begin) {
@@ -8563,40 +8495,41 @@ public:
 			return *this;
 		}
 
-		_FORCE_INLINE_ bool operator==(const ConstIterator& p_other) const
+		_FORCE_INLINE_ bool operator==(const IteratorT& p_other) const { return pair == p_other.pair; }
+		_FORCE_INLINE_ bool operator!=(const IteratorT& p_other) const { return pair != p_other.pair; }
+
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator==(const IteratorT<OtherConst>& p_other) const
 		{
 			return pair == p_other.pair;
 		}
 
-		_FORCE_INLINE_ bool operator!=(const ConstIterator& p_other) const
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator!=(const IteratorT<OtherConst>& p_other) const
 		{
 			return pair != p_other.pair;
 		}
 
 		_FORCE_INLINE_ explicit operator bool() const { return pair != end; }
 
-		_FORCE_INLINE_ ConstIterator(MapKeyValue* p_key, MapKeyValue* p_begin, MapKeyValue* p_end)
-		{
-			pair = p_key;
-			begin = p_begin;
-			end = p_end;
-		}
+		_FORCE_INLINE_ IteratorT(MapKeyValue* p_key, MapKeyValue* p_begin, MapKeyValue* p_end) :
+			pair(p_key), begin(p_begin), end(p_end) {}
 
-		_FORCE_INLINE_ ConstIterator() {}
+		_FORCE_INLINE_ IteratorT() {}
 
-		_FORCE_INLINE_ ConstIterator(const ConstIterator& p_it)
-		{
-			pair = p_it.pair;
-			begin = p_it.begin;
-			end = p_it.end;
-		}
+		_FORCE_INLINE_ IteratorT(const IteratorT& p_it) :
+			pair(p_it.pair), begin(p_it.begin), end(p_it.end) {}
 
-		_FORCE_INLINE_ void operator=(const ConstIterator& p_it)
+		_FORCE_INLINE_ void operator=(const IteratorT& p_it)
 		{
 			pair = p_it.pair;
 			begin = p_it.begin;
 			end = p_it.end;
 		}
+
+		template <bool WasConst, typename = std::enable_if_t<IsConst && !WasConst>>
+		_FORCE_INLINE_ IteratorT(const IteratorT<WasConst>& p_it) :
+			pair(p_it.pair), begin(p_it.begin), end(p_it.end) {}
 
 	private:
 		MapKeyValue* pair = nullptr;
@@ -8604,69 +8537,8 @@ public:
 		MapKeyValue* end = nullptr;
 	};
 
-	struct Iterator
-	{
-		_FORCE_INLINE_ MapKeyValue& operator*() const { return *pair; }
-
-		_FORCE_INLINE_ MapKeyValue* operator->() const { return pair; }
-
-		_FORCE_INLINE_ Iterator& operator++()
-		{
-			pair++;
-			return *this;
-		}
-
-		_FORCE_INLINE_ Iterator& operator--()
-		{
-			pair--;
-			if (pair < begin) {
-				pair = end;
-			}
-			return *this;
-		}
-
-		_FORCE_INLINE_ bool operator==(const Iterator& p_other) const
-		{
-			return pair == p_other.pair;
-		}
-
-		_FORCE_INLINE_ bool operator!=(const Iterator& p_other) const
-		{
-			return pair != p_other.pair;
-		}
-
-		_FORCE_INLINE_ explicit operator bool() const { return pair != end; }
-
-		_FORCE_INLINE_ Iterator(MapKeyValue* p_key, MapKeyValue* p_begin, MapKeyValue* p_end)
-		{
-			pair = p_key;
-			begin = p_begin;
-			end = p_end;
-		}
-
-		_FORCE_INLINE_ Iterator() {}
-
-		_FORCE_INLINE_ Iterator(const Iterator& p_it)
-		{
-			pair = p_it.pair;
-			begin = p_it.begin;
-			end = p_it.end;
-		}
-
-		_FORCE_INLINE_ void operator=(const Iterator& p_it)
-		{
-			pair = p_it.pair;
-			begin = p_it.begin;
-			end = p_it.end;
-		}
-
-		operator ConstIterator() const { return ConstIterator(pair, begin, end); }
-
-	private:
-		MapKeyValue* pair = nullptr;
-		MapKeyValue* begin = nullptr;
-		MapKeyValue* end = nullptr;
-	};
+	using ConstIterator = IteratorT<true>;
+	using Iterator = IteratorT<false>;
 
 	_FORCE_INLINE_ Iterator begin() _LIFETIME_BOUND_
 	{

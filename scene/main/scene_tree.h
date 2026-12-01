@@ -752,13 +752,13 @@ protected:
 	static String _get_name_num_separator();
 
 	friend class SceneState;
-	friend class SceneTreeFTI;
 
 	void _add_child_nocheck(Node* p_child, const String& p_name,
 		InternalMode p_internal_mode = INTERNAL_MODE_DISABLED);
 	void _set_owner_nocheck(Node* p_owner);
 	void _set_name_nocheck(const String& p_name);
 
+public:
 	void _set_physics_interpolated_client_side(bool p_enable)
 	{
 		data.physics_interpolated_client_side = p_enable;
@@ -783,6 +783,7 @@ protected:
 
 	bool _is_using_identity_transform() const { return data.use_identity_transform; }
 
+private:
 	int32_t _get_scene_tree_depth() const { return data.depth; }
 
 	// call from SceneTree
@@ -2604,36 +2605,25 @@ public:
 	// These values must be taken from the result of blend_node() or blend_input() and must be
 	// essentially read-only. For example, if you want to change the position, you need to change
 	// the pi.time value of PlaybackInfo passed to blend_input(pi) and get the result.
-	struct NodeTimeInfo
+	using NodeTimeInfo = std::tuple<double, double, double, Animation::LoopMode, bool, bool>;
+	static _FORCE_INLINE_ bool _nti_is_looping(const NodeTimeInfo& p_nti)
 	{
-		// Retain the previous frame values. These are stored into the AnimationTree's Map and
-		// exposing them as read-only values.
-		double length = 0.0;
-		double position = 0.0;
-		double delta = 0.0;
-
-		// Needs internally to estimate remain time, the previous frame values are not retained.
-		Animation::LoopMode loop_mode = Animation::LOOP_NONE;
-		bool will_end = false;	  // For breaking loop, it is true when just looped.
-		bool is_infinity = false; // For unpredictable state machine's end.
-
-		bool is_looping() { return loop_mode != Animation::LOOP_NONE; }
-
-		double get_remain(bool p_break_loop = false)
-		{
-			if ((is_looping() && !p_break_loop) || is_infinity) {
-				return HUGE_LENGTH;
-			}
-			if (is_looping() && p_break_loop && will_end) {
-				return 0;
-			}
-			double remain = length - position;
-			if (Math::is_zero_approx(remain)) {
-				return 0;
-			}
-			return remain;
+		return std::get<3>(p_nti) != Animation::LOOP_NONE;
+	}
+	static _FORCE_INLINE_ double _nti_get_remain(const NodeTimeInfo& p_nti, bool p_break_loop = false)
+	{
+		if ((_nti_is_looping(p_nti) && !p_break_loop) || std::get<5>(p_nti)) {
+			return HUGE_LENGTH;
 		}
-	};
+		if (_nti_is_looping(p_nti) && p_break_loop && std::get<4>(p_nti)) {
+			return 0;
+		}
+		double remain = std::get<0>(p_nti) - std::get<1>(p_nti);
+		if (Math::is_zero_approx(remain)) {
+			return 0;
+		}
+		return remain;
+	}
 
 	using InputError = Pair<int, String>;
 	using InvalidInstance = Pair<LocalVector<String>, LocalVector<InputError>>;
@@ -3861,33 +3851,31 @@ struct Transform3D;
 // #define GODOT_SCENE_TREE_FTI_VERIFY
 #endif
 
-class SceneTreeFTI final
+namespace SceneTreeFTI
 {
-public:
-	SceneTreeFTI() = delete;
 #ifdef _3D_DISABLED
-	static void initialize() {}
-	static void finalize() {}
-	_FORCE_INLINE_ static bool is_initialized() { return true; }
-	static void frame_update(Node* p_root, bool p_frame_start)
+	inline void initialize() {}
+	inline void finalize() {}
+	_FORCE_INLINE_ bool is_initialized() { return true; }
+	inline void frame_update(Node* p_root, bool p_frame_start)
 	{
 		(void)p_root;
 		(void)p_frame_start;
 	}
-	static void tick_update() {}
-	static void set_enabled(Node* p_root, bool p_enabled)
+	inline void tick_update() {}
+	inline void set_enabled(Node* p_root, bool p_enabled)
 	{
 		(void)p_root;
 		(void)p_enabled;
 	}
-	static bool is_enabled() { return false; }
-	static void node_3d_notify_changed(Node3D& r_node, bool p_transform_changed)
+	inline bool is_enabled() { return false; }
+	inline void node_3d_notify_changed(Node3D& r_node, bool p_transform_changed)
 	{
 		(void)r_node;
 		(void)p_transform_changed;
 	}
-	static void node_3d_notify_delete(Node3D* p_node) { (void)p_node; }
-	static void node_3d_request_reset(Node3D* p_node) { (void)p_node; }
+	inline void node_3d_notify_delete(Node3D* p_node) { (void)p_node; }
+	inline void node_3d_request_reset(Node3D* p_node) { (void)p_node; }
 #else
 	enum TraversalMode : unsigned
 	{
@@ -3918,26 +3906,26 @@ public:
 		uint32_t debug_nodes_processed = 0;
 	};
 
-	inline static Data* data = nullptr;
+	inline Data* data = nullptr;
 
-	static void _update_dirty_nodes(Node* p_node, uint32_t p_current_half_frame,
+	void _update_dirty_nodes(Node* p_node, uint32_t p_current_half_frame,
 		float p_interpolation_fraction, bool p_active,
 		const Transform3D* p_parent_global_xform = nullptr, int p_depth = 0);
-	static void _update_request_resets();
-	static void _reset_flags(Node* p_node);
-	static void _reset_node3d_flags(Node3D& r_node);
-	static void _node_3d_notify_set_xform(Node3D& r_node);
-	static void _node_3d_notify_set_property(Node3D& r_node);
-	static void _node_add_to_frame_list(Node3D& r_node, bool p_forced);
-	static void _node_remove_from_frame_list(Node3D& r_node, bool p_forced);
-	static void _create_depth_lists();
-	static void _clear_depth_lists();
+	void _update_request_resets();
+	void _reset_flags(Node* p_node);
+	void _reset_node3d_flags(Node3D& r_node);
+	void _node_3d_notify_set_xform(Node3D& r_node);
+	void _node_3d_notify_set_property(Node3D& r_node);
+	void _node_add_to_frame_list(Node3D& r_node, bool p_forced);
+	void _node_remove_from_frame_list(Node3D& r_node, bool p_forced);
+	void _create_depth_lists();
+	void _clear_depth_lists();
 
-	static void initialize();
-	static void finalize();
-	_FORCE_INLINE_ static bool is_initialized() { return data != nullptr; }
+	void initialize();
+	void finalize();
+	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
 
-	static void node_3d_notify_changed(Node3D& r_node, bool p_transform_changed)
+	inline void node_3d_notify_changed(Node3D& r_node, bool p_transform_changed)
 	{
 		if (!data || !data->enabled) {
 			return;
@@ -3952,21 +3940,21 @@ public:
 		}
 	}
 
-	static void node_3d_request_reset(Node3D* p_node);
-	static void node_3d_notify_delete(Node3D* p_node);
-	static void frame_update(Node* p_root, bool p_frame_start);
-	static void tick_update();
-	static void set_enabled(Node* p_root, bool p_enabled);
-	static bool is_enabled() { return data ? data->enabled : false; }
+	void node_3d_request_reset(Node3D* p_node);
+	void node_3d_notify_delete(Node3D* p_node);
+	void frame_update(Node* p_root, bool p_frame_start);
+	void tick_update();
+	void set_enabled(Node* p_root, bool p_enabled);
+	inline bool is_enabled() { return data ? data->enabled : false; }
 
-	static void set_debug_next_frame()
+	inline void set_debug_next_frame()
 	{
 		if (data) {
 			data->periodic_debug_log = true;
 		}
 	}
 #endif // ndef _3D_DISABLED
-};
+} // namespace SceneTreeFTI
 
 class ArrayMesh;
 struct InputEvent;
@@ -7131,18 +7119,7 @@ class ArrayMesh : public Mesh
 	Ref<ArrayMesh> shadow_mesh;
 
 private:
-	struct Surface
-	{
-		uint64_t format = 0;
-		int array_length = 0;
-		int index_array_length = 0;
-		PrimitiveType primitive = PrimitiveType::PRIMITIVE_MAX;
-
-		String name;
-		AABB aabb;
-		Ref<Material> material;
-		bool is_2d = false;
-	};
+	using Surface = std::tuple<uint64_t, int, int, PrimitiveType, String, AABB, Ref<Material>, bool>;
 
 	Vector<Surface> surfaces;
 	mutable RID mesh;
@@ -7299,15 +7276,7 @@ class ImmediateMesh : public Mesh
 	LocalVector<Vector2> uv2s;
 	LocalVector<Vector3> vertices;
 
-	struct Surface
-	{
-		PrimitiveType primitive;
-		Ref<Material> material;
-		bool vertex_2d = false;
-		int array_len = 0;
-		uint64_t format = 0;
-		AABB aabb;
-	};
+	using Surface = std::tuple<PrimitiveType, Ref<Material>, bool, int, uint64_t, AABB>;
 
 	LocalVector<Surface> surfaces;
 
@@ -7746,20 +7715,8 @@ using BlendShape = GLES3::Mesh::Surface::BlendShape;
 
 class ImporterMesh : public Resource
 {
-	struct Surface
-	{
-		Mesh::PrimitiveType primitive;
-
-		Vector<BlendShape> blend_shape_data;
-
-		using LOD = Pair<Vector<int>, float>;
-
-		Vector<LOD> lods;
-		Ref<Material> material;
-		String name;
-		uint64_t flags = 0;
-
-	};
+	using SurfaceLOD = Pair<Vector<int>, float>;
+	using Surface = std::tuple<Mesh::PrimitiveType, Vector<BlendShape>, Vector<SurfaceLOD>, Ref<Material>, String, uint64_t>;
 
 	Vector<Surface> surfaces;
 	Vector<String> blend_shapes;
@@ -9821,14 +9778,7 @@ class GodotConstraint2D final {
 	enum {
 		MAX_CONTACTS = 2
 	};
-	union {
-		struct {
-			GodotBody2D *A;
-			GodotBody2D *B;
-		};
-
-		GodotBody2D *_arr[2] = { nullptr, nullptr };
-	};
+	GodotBody2D *_arr[2] = { nullptr, nullptr };
 
 	// Body / Area pair fields
 	int shape_A = 0;
@@ -11919,8 +11869,7 @@ public:
 
 class NavigationMeshSourceGeometryData2D : public Resource
 {
-	friend class NavMeshGenerator2D;
-
+public:
 	RWLock geometry_rwlock;
 
 	Vector<Vector<Vector2>> traversable_outlines;
@@ -11929,13 +11878,9 @@ class NavigationMeshSourceGeometryData2D : public Resource
 	Rect2 bounds;
 	bool bounds_dirty = true;
 
-public:
 	using ProjectedObstruction = Pair<Pair<Vector<float>, bool>, Pair<float, float>>;
 
-private:
 	Vector<ProjectedObstruction> _projected_obstructions;
-
-public:
 
 	void _set_traversable_outlines(const Vector<Vector<Vector2>>& p_traversable_outlines);
 	const Vector<Vector<Vector2>>& _get_traversable_outlines() const;
@@ -12653,16 +12598,16 @@ namespace NavigationServer2D
 
 class Node;
 
-class NavMeshGenerator2D final
+namespace NavMeshGenerator2D
 {
-	static inline bool _initialized = false;
+	inline bool _initialized = false;
 
-	static Mutex baking_navmesh_mutex;
-	static Mutex generator_task_mutex;
+	extern Mutex baking_navmesh_mutex;
+	extern Mutex generator_task_mutex;
 
-	static bool use_threads;
-	static bool baking_use_multiple_threads;
-	static bool baking_use_high_priority_threads;
+	extern bool use_threads;
+	extern bool baking_use_multiple_threads;
+	extern bool baking_use_high_priority_threads;
 
 	enum TaskStatus
 	{
@@ -12674,34 +12619,28 @@ class NavMeshGenerator2D final
 	};
 	using NavMeshGeneratorTask2D = Pair<Pair<Ref<NavigationPolygon>, Ref<NavigationMeshSourceGeometryData2D>>, TaskStatus>;
 
-	static void generator_thread_bake(void* p_arg);
+	void generator_thread_bake(void* p_arg);
 
-	static HashSet<Ref<NavigationPolygon>> baking_navmeshes;
+	extern HashSet<Ref<NavigationPolygon>> baking_navmeshes;
 
-	static void generator_parse_geometry_node(Ref<NavigationPolygon> p_navigation_mesh,
+	void generator_parse_geometry_node(Ref<NavigationPolygon> p_navigation_mesh,
 		Ref<NavigationMeshSourceGeometryData2D> p_source_geometry_data, Node* p_node,
 		bool p_recurse_children);
-	static void generator_parse_source_geometry_data(Ref<NavigationPolygon> p_navigation_mesh,
+	void generator_parse_source_geometry_data(Ref<NavigationPolygon> p_navigation_mesh,
 		Ref<NavigationMeshSourceGeometryData2D> p_source_geometry_data, Node* p_root_node);
-	static void generator_bake_from_source_geometry_data(Ref<NavigationPolygon> p_navigation_mesh,
+	void generator_bake_from_source_geometry_data(Ref<NavigationPolygon> p_navigation_mesh,
 		Ref<NavigationMeshSourceGeometryData2D> p_source_geometry_data);
 
-public:
-	static void initialize();
-	static void finalize();
-	static _FORCE_INLINE_ bool is_initialized() { return _initialized; }
+	void initialize();
+	void finalize();
+	_FORCE_INLINE_ bool is_initialized() { return _initialized; }
 
-	static void sync();
-	static void cleanup();
-	static void finish();
+	void sync();
+	void cleanup();
+	void finish();
 
-	static bool is_baking(Ref<NavigationPolygon> p_navigation_polygon);
-
-	NavMeshGenerator2D() = delete;
-	NavMeshGenerator2D(const NavMeshGenerator2D&) = delete;
-	NavMeshGenerator2D& operator=(const NavMeshGenerator2D&) = delete;
-	~NavMeshGenerator2D() = delete;
-};
+	bool is_baking(Ref<NavigationPolygon> p_navigation_polygon);
+} // namespace NavMeshGenerator2D
 
 #endif // CLIPPER2_ENABLED
 
@@ -14850,14 +14789,7 @@ class TileData;
 
 union TileMapCell
 {
-	struct
-	{
-		int16_t source_id;
-		int16_t coord_x;
-		int16_t coord_y;
-		int16_t alternative_tile;
-	};
-
+	int16_t _i16[4];
 	uint64_t _u64t;
 
 	static uint32_t hash(const TileMapCell& p_hash) { return hash_one_uint64(p_hash._u64t); }
@@ -14865,49 +14797,49 @@ union TileMapCell
 	TileMapCell(int p_source_id = -1, Vector2i p_atlas_coords = Vector2i(-1, -1),
 		int p_alternative_tile = -1)
 	{ // default are INVALID_SOURCE, INVALID_ATLAS_COORDS, INVALID_TILE_ALTERNATIVE
-		source_id = p_source_id;
+		_i16[0] = p_source_id;
 		set_atlas_coords(p_atlas_coords);
-		alternative_tile = p_alternative_tile;
+		_i16[3] = p_alternative_tile;
 	}
 
-	Vector2i get_atlas_coords() const { return Vector2i(coord_x, coord_y); }
+	Vector2i get_atlas_coords() const { return Vector2i(_i16[1], _i16[2]); }
 
 	void set_atlas_coords(const Vector2i& r_coords)
 	{
-		coord_x = r_coords.x;
-		coord_y = r_coords.y;
+		_i16[1] = r_coords.x;
+		_i16[2] = r_coords.y;
 	}
 
 	bool operator<(const TileMapCell& p_other) const
 	{
-		if (source_id == p_other.source_id) {
-			if (coord_x == p_other.coord_x) {
-				if (coord_y == p_other.coord_y) {
-					return alternative_tile < p_other.alternative_tile;
+		if (_i16[0] == p_other._i16[0]) {
+			if (_i16[1] == p_other._i16[1]) {
+				if (_i16[2] == p_other._i16[2]) {
+					return _i16[3] < p_other._i16[3];
 				}
 				else {
-					return coord_y < p_other.coord_y;
+					return _i16[2] < p_other._i16[2];
 				}
 			}
 			else {
-				return coord_x < p_other.coord_x;
+				return _i16[1] < p_other._i16[1];
 			}
 		}
 		else {
-			return source_id < p_other.source_id;
+			return _i16[0] < p_other._i16[0];
 		}
 	}
 
 	bool operator!=(const TileMapCell& p_other) const
 	{
-		return !(source_id == p_other.source_id && coord_x == p_other.coord_x &&
-				 coord_y == p_other.coord_y && alternative_tile == p_other.alternative_tile);
+		return !(_i16[0] == p_other._i16[0] && _i16[1] == p_other._i16[1] &&
+				 _i16[2] == p_other._i16[2] && _i16[3] == p_other._i16[3]);
 	}
 
 	bool operator==(const TileMapCell& p_other) const
 	{
-		return source_id == p_other.source_id && coord_x == p_other.coord_x &&
-			   coord_y == p_other.coord_y && alternative_tile == p_other.alternative_tile;
+		return _i16[0] == p_other._i16[0] && _i16[1] == p_other._i16[1] &&
+			   _i16[2] == p_other._i16[2] && _i16[3] == p_other._i16[3];
 	}
 };
 
@@ -16330,6 +16262,7 @@ private:
 
 	// This Data struct is to avoid namespace pollution in derived classes.
 
+public:
 	struct Data
 	{
 		// Interpolated global transform - correct on the frame only.
@@ -16400,7 +16333,7 @@ private:
 
 	} data;
 
-	friend class SceneTreeFTI;
+private:
 	NodePath visibility_parent_path;
 
 	_FORCE_INLINE_ uint32_t _read_dirty_mask() const
@@ -16459,6 +16392,7 @@ protected:
 	// and any custom interpolated data in derived classes.
 	// Make sure to call the parent class fti_update_servers(),
 	// so all data is updated to the servers.
+public:
 	virtual void fti_update_servers_xform() {}
 
 	virtual void fti_update_servers_property() {}
@@ -16472,6 +16406,7 @@ protected:
 
 	virtual void fti_pump_property() {}
 
+protected:
 	void _notification(int p_what);
 	static void _bind_methods();
 
@@ -20457,16 +20392,7 @@ public:
 	typedef bool (*BakeStepFunc)(
 		float, const String&, void*, bool); // step index, step total, step description, userdata
 
-	struct MeshData
-	{
-		// triangle data
-		Vector<Vector3> points;
-		Vector<Vector2> uv2;
-		Vector<Vector3> normal;
-		Vector<RID> material;
-		Ref<Image> albedo_on_uv2;
-		Ref<Image> emission_on_uv2;
-	};
+	using MeshData = std::tuple<Vector<Vector3>, Vector<Vector2>, Vector<Vector3>, Vector<RID>, Ref<Image>, Ref<Image>>;
 
 	void add_mesh(const MeshData& p_mesh);
 	void add_directional_light(const String& p_name, bool p_static, const Vector3& p_direction,
@@ -29821,7 +29747,6 @@ String get_self_contained_file();
 #include "core/io/ip.h"
 #include "core/os/memory.h"
 
-class ResourceFormatImporter;
 class FileAccess;
 
 class EditorFileSystemDirectory
@@ -31795,7 +31720,7 @@ private:
 	void _generate_context_menu();
 
 	/* Versioning */
-	struct Caret;
+	using Caret = std::tuple<bool, int, int, int, int, int, Point2, bool, int, int, int>;
 
 	enum TextOperationType
 	{
@@ -31840,22 +31765,6 @@ private:
 	int _get_char_pos_for_line(int p_px, int p_line, int p_wrap_index = 0) const;
 
 	/* Caret. */
-	struct Caret
-	{
-		bool selection_active = false;
-		int selection_origin_line = 0;
-		int selection_origin_column = 0;
-		int selection_origin_last_fit_x = 0;
-		int selection_word_begin_column = 0;
-		int selection_word_end_column = 0;
-
-		Point2 draw_pos;
-		bool visible = false;
-		int last_fit_x = 0;
-		int line = 0;
-		int column = 0;
-	};
-
 	// Vector containing all the carets, index '0' is the "main caret" and should never be removed.
 	Vector<Caret> carets;
 
@@ -34749,13 +34658,7 @@ class GridMap : public Node3D
 
 	union IndexKey
 	{
-		struct
-		{
-			int16_t x;
-			int16_t y;
-			int16_t z;
-		};
-
+		int16_t coords[3];
 		uint64_t key = 0;
 
 		static uint32_t hash(const IndexKey& p_key) { return hash_one_uint64(p_key.key); }
@@ -34764,71 +34667,32 @@ class GridMap : public Node3D
 
 		_FORCE_INLINE_ bool operator==(const IndexKey& p_key) const { return key == p_key.key; }
 
-		_FORCE_INLINE_ operator Vector3i() const { return Vector3i(x, y, z); }
+		_FORCE_INLINE_ operator Vector3i() const { return Vector3i(coords[0], coords[1], coords[2]); }
 
 		uint32_t hash() const { return operator Vector3i().hash(); }
 
 		IndexKey(Vector3i p_vector)
 		{
-			x = (int16_t)p_vector.x;
-			y = (int16_t)p_vector.y;
-			z = (int16_t)p_vector.z;
+			coords[0] = (int16_t)p_vector.x;
+			coords[1] = (int16_t)p_vector.y;
+			coords[2] = (int16_t)p_vector.z;
 		}
 
 		IndexKey() {}
 	};
 
-	/**
-	 * @brief A Cell is a single cell in the cube map space; it is defined by its coordinates and
-	 * the populating Item, identified by int id.
-	 */
-	union Cell
-	{
-		struct
-		{
-			unsigned int item : 16;
-			unsigned int rot : 5;
-			unsigned int layer : 8;
-		};
-
-		uint32_t cell = 0;
-	};
-
-	/**
-	 * @brief An Octant is a prism containing Cells, and possibly belonging to an Area.
-	 * A GridMap can have multiple Octants.
-	 */
-	struct Octant
-	{
-		HashSet<IndexKey> cells;
-		RID collision_debug;
-		RID collision_debug_instance;
-#ifdef DEBUG_ENABLED
-		RID navigation_debug_edge_connections_instance;
-		Ref<ArrayMesh> navigation_debug_edge_connections_mesh;
-#endif // DEBUG_ENABLED
-
-		bool dirty = false;
-		RID static_body;
-	};
+	using Cell = uint32_t;
+	using Octant = std::tuple<HashSet<IndexKey>, RID, RID, RID, Ref<ArrayMesh>, bool, RID>;
 
 	union OctantKey
 	{
-		struct
-		{
-			int16_t x;
-			int16_t y;
-			int16_t z;
-			int16_t empty;
-		};
-
+		int16_t coords[4];
 		uint64_t key = 0;
 
 		static uint32_t hash(const OctantKey& p_key) { return hash_one_uint64(p_key.key); }
 
 		_FORCE_INLINE_ bool operator==(const OctantKey& p_key) const { return key == p_key.key; }
 
-		// OctantKey(const IndexKey& p_k, int p_item) { indexkey=p_k.key; item=p_item; }
 		OctantKey() {}
 	};
 
@@ -34867,7 +34731,7 @@ class GridMap : public Node3D
 
 	_FORCE_INLINE_ Vector3 _octant_get_offset(const OctantKey& p_key) const
 	{
-		return Vector3(p_key.x, p_key.y, p_key.z) * cell_size * octant_size;
+		return Vector3(p_key.coords[0], p_key.coords[1], p_key.coords[2]) * cell_size * octant_size;
 	}
 
 #ifndef PHYSICS_3D_DISABLED
