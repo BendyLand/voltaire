@@ -179,10 +179,10 @@ public:
 		return Vector<String>();
 	}
 
-protected:
-
-	friend class Main;
+public:
 	AccessType get_access_type() const;
+
+protected:
 	virtual String fix_path(const String& p_path) const;
 	virtual Error open_internal(const String& p_path, int p_mode_flags) = 0; ///< open a file
 	virtual uint64_t _get_modified_time(const String& p_file) = 0;

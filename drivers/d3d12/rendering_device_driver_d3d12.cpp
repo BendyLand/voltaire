@@ -6943,19 +6943,17 @@ void dxil_reassign_driver_locations(nir_shader *s, nir_variable_mode modes,
 #ifdef SPIRV_TO_DXIL_ENABLE_HEAP_PER_THREAD
 
 namespace {
-struct Win32Heap {
-	HANDLE handle;
-	SafeRefCount ref_count;
-
-	Win32Heap() {
-		handle = HeapCreate(0, 0, 0);
-		ref_count.init();
-	}
-
-	~Win32Heap() {
-		HeapDestroy(handle);
-	}
-};
+using Win32Heap = Pair<HANDLE, SafeRefCount>;
+inline Win32Heap *create_win32_heap() {
+	Win32Heap *h = memnew(Win32Heap);
+	h->first = HeapCreate(0, 0, 0);
+	h->second.init();
+	return h;
+}
+inline void destroy_win32_heap(Win32Heap *p_heap) {
+	HeapDestroy(p_heap->first);
+	memdelete(p_heap);
+}
 
 constexpr size_t ALLOC_HEADER_SIZE = sizeof(Win32Heap *) * 2;
 } //namespace
@@ -6963,18 +6961,18 @@ constexpr size_t ALLOC_HEADER_SIZE = sizeof(Win32Heap *) * 2;
 extern "C" {
 void *godot_nir_malloc(size_t p_size) {
 	thread_local std::unique_ptr<Win32Heap, void (*)(Win32Heap *)> holder(
-			memnew(Win32Heap),
+			create_win32_heap(),
 			[](Win32Heap *p_heap) {
-				if (p_heap->ref_count.unref()) {
-					memdelete(p_heap);
+				if (p_heap->second.unref()) {
+					destroy_win32_heap(p_heap);
 				}
 			});
 
-	void *block = HeapAlloc(holder->handle, 0, p_size + ALLOC_HEADER_SIZE);
+	void *block = HeapAlloc(holder->first, 0, p_size + ALLOC_HEADER_SIZE);
 
 	// Store the heap in the allocation for the realloc/free operations.
 	*(Win32Heap **)block = holder.get();
-	holder->ref_count.ref();
+	holder->second.ref();
 
 	return (uint8_t *)block + ALLOC_HEADER_SIZE;
 }
@@ -6982,18 +6980,18 @@ void *godot_nir_malloc(size_t p_size) {
 void *godot_nir_realloc(void *p_block, size_t p_size) {
 	uint8_t *actual_block = (uint8_t *)p_block - ALLOC_HEADER_SIZE;
 	Win32Heap *win32_heap = *(Win32Heap **)actual_block;
-	return (uint8_t *)HeapReAlloc(win32_heap->handle, 0, actual_block, p_size + ALLOC_HEADER_SIZE) + ALLOC_HEADER_SIZE;
+	return (uint8_t *)HeapReAlloc(win32_heap->first, 0, actual_block, p_size + ALLOC_HEADER_SIZE) + ALLOC_HEADER_SIZE;
 }
 
 void godot_nir_free(void *p_block) {
 	if (p_block != nullptr) {
 		uint8_t *actual_block = (uint8_t *)p_block - ALLOC_HEADER_SIZE;
 		Win32Heap *win32_heap = *(Win32Heap **)actual_block;
-		HeapFree(win32_heap->handle, 0, actual_block);
+		HeapFree(win32_heap->first, 0, actual_block);
 
 		// Allocations can outlive the threads they were created in if they were stored globally.
-		if (win32_heap->ref_count.unref()) {
-			memdelete(win32_heap);
+		if (win32_heap->second.unref()) {
+			destroy_win32_heap(win32_heap);
 		}
 	}
 }

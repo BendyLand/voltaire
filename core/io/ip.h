@@ -4568,17 +4568,7 @@ Vector3 Projection::xform(const Vector3 &p_vec3) const {
 // it. This is achieved through copy-on-write (CoW).
 class [[nodiscard]] _WARN_UNUSED_ NodePath
 {
-	struct Data
-	{
-		SafeRefCount refcount;
-		Vector<String> path;
-		Vector<String> subpath;
-		String concatenated_path;
-		String concatenated_subpath;
-		bool absolute;
-		mutable bool hash_cache_valid;
-		mutable uint32_t hash_cache;
-	};
+	using Data = std::tuple<SafeRefCount, Vector<String>, Vector<String>, String, String, bool, bool, uint32_t>;
 
 	mutable Data* data = nullptr;
 	void unref();
@@ -4612,10 +4602,10 @@ public:
 		if (!data) {
 			return 0;
 		}
-		if (!data->hash_cache_valid) {
+		if (!std::get<6>(*data)) {
 			_update_hash_cache();
 		}
-		return data->hash_cache;
+		return std::get<7>(*data);
 	}
 
 	explicit operator String() const;
@@ -5472,7 +5462,6 @@ class _WARN_UNUSED_ RBMap {
 		RED,
 		BLACK
 	};
-	struct _Data;
 
 public:
 	class Element {
@@ -5597,54 +5586,44 @@ public:
 	}
 #endif
 private:
-	struct _Data {
-		Element *_root = nullptr;
-		Element *_nil = nullptr;
-		int size_cache = 0;
-
-		_FORCE_INLINE_ _Data() {
+	Element *_root = nullptr;
 #ifdef GLOBALNIL_DISABLED
-			_nil = memnew_allocator(Element, A);
-			_nil->parent = _nil->left = _nil->right = _nil;
-			_nil->color = BLACK;
+	Element *_nil = nullptr;
 #else
-			_nil = (Element *)&_GlobalNilClass::_nil;
+	Element *_nil = (Element *)&_GlobalNilClass::_nil;
 #endif
-		}
+	int size_cache = 0;
 
-		void _create_root() {
-			_root = memnew_allocator(Element(KeyValue<K, V>(K(), V())), A);
-			_root->parent = _root->left = _root->right = _nil;
-			_root->color = BLACK;
-		}
-
-		void _free_root() {
-			if (_root) {
-				memdelete_allocator<Element, A>(_root);
-				_root = nullptr;
-			}
-		}
-
-		~_Data() {
-			_free_root();
-
+	_FORCE_INLINE_ void _init_nil() {
 #ifdef GLOBALNIL_DISABLED
-			memdelete_allocator<Element, A>(_nil);
+		_nil = memnew_allocator(Element, A);
+		_nil->parent = _nil->left = _nil->right = _nil;
+		_nil->color = BLACK;
 #endif
-		}
-	};
+	}
 
-	_Data _data;
+	void _create_root() {
+		_root = memnew_allocator(Element(KeyValue<K, V>(K(), V())), A);
+		_root->parent = _root->left = _root->right = _nil;
+		_root->color = BLACK;
+	}
+
+	void _free_root() {
+		if (_root) {
+			memdelete_allocator<Element, A>(_root);
+			_root = nullptr;
+		}
+	}
 
 	inline void _set_color(Element *p_node, int p_color) {
-		ERR_FAIL_COND(p_node == _data._nil && p_color == RED);
+		ERR_FAIL_COND(p_node == _nil && p_color == RED);
 		p_node->color = p_color;
 	}
 
 	inline void _rotate_left(Element *p_node) {
 		Element *r = p_node->right;
 		p_node->right = r->left;
-		if (r->left != _data._nil) {
+		if (r->left != _nil) {
 			r->left->parent = p_node;
 		}
 		r->parent = p_node->parent;
@@ -5661,7 +5640,7 @@ private:
 	inline void _rotate_right(Element *p_node) {
 		Element *l = p_node->left;
 		p_node->left = l->right;
-		if (l->right != _data._nil) {
+		if (l->right != _nil) {
 			l->right->parent = p_node;
 		}
 		l->parent = p_node->parent;
@@ -5678,9 +5657,9 @@ private:
 	inline Element *_successor(Element *p_node) const {
 		Element *node = p_node;
 
-		if (node->right != _data._nil) {
+		if (node->right != _nil) {
 			node = node->right;
-			while (node->left != _data._nil) { /* returns the minimum of the right subtree of node */
+			while (node->left != _nil) { /* returns the minimum of the right subtree of node */
 				node = node->left;
 			}
 			return node;
@@ -5689,7 +5668,7 @@ private:
 				node = node->parent;
 			}
 
-			if (node->parent == _data._root) {
+			if (node->parent == _root) {
 				return nullptr; // No successor, as p_node = last node
 			}
 			return node->parent;
@@ -5699,9 +5678,9 @@ private:
 	inline Element *_predecessor(Element *p_node) const {
 		Element *node = p_node;
 
-		if (node->left != _data._nil) {
+		if (node->left != _nil) {
 			node = node->left;
-			while (node->right != _data._nil) { /* returns the minimum of the left subtree of node */
+			while (node->right != _nil) { /* returns the minimum of the left subtree of node */
 				node = node->right;
 			}
 			return node;
@@ -5710,7 +5689,7 @@ private:
 				node = node->parent;
 			}
 
-			if (node == _data._root) {
+			if (node == _root) {
 				return nullptr; // No predecessor, as p_node = first node
 			}
 			return node->parent;
@@ -5718,10 +5697,10 @@ private:
 	}
 
 	Element *_find(const K &p_key) const {
-		Element *node = _data._root->left;
+		Element *node = _root->left;
 		C less;
 
-		while (node != _data._nil) {
+		while (node != _nil) {
 			if (less(p_key, node->_data.key)) {
 				node = node->left;
 			} else if (less(node->_data.key, p_key)) {
@@ -5735,11 +5714,11 @@ private:
 	}
 
 	Element *_find_closest(const K &p_key) const {
-		Element *node = _data._root->left;
+		Element *node = _root->left;
 		Element *prev = nullptr;
 		C less;
 
-		while (node != _data._nil) {
+		while (node != _nil) {
 			prev = node;
 
 			if (less(p_key, node->_data.key)) {
@@ -5763,11 +5742,11 @@ private:
 	}
 
 	Element *_lower_bound(const K &p_key) const {
-		Element *node = _data._root->left;
+		Element *node = _root->left;
 		Element *result = nullptr;
 		C less;
 
-		while (node != _data._nil) {
+		while (node != _nil) {
 			if (!less(node->_data.key, p_key)) {
 				result = node;
 				node = node->left;
@@ -5824,15 +5803,15 @@ private:
 			}
 		}
 
-		_set_color(_data._root->left, BLACK);
+		_set_color(_root->left, BLACK);
 	}
 
 	Element *_insert(const K &p_key, const V &p_value) {
-		Element *new_parent = _data._root;
-		Element *node = _data._root->left;
+		Element *new_parent = _root;
+		Element *node = _root->left;
 		C less;
 
-		while (node != _data._nil) {
+		while (node != _nil) {
 			new_parent = node;
 
 			if (less(p_key, node->_data.key)) {
@@ -5848,12 +5827,12 @@ private:
 		typedef KeyValue<K, V> KV;
 		Element *new_node = memnew_allocator(Element(KV(p_key, p_value)), A);
 		new_node->parent = new_parent;
-		new_node->right = _data._nil;
-		new_node->left = _data._nil;
+		new_node->right = _nil;
+		new_node->left = _nil;
 
 		//new_node->data=_data;
 
-		if (new_parent == _data._root || less(p_key, new_parent->_data.key)) {
+		if (new_parent == _root || less(p_key, new_parent->_data.key)) {
 			new_parent->left = new_node;
 		} else {
 			new_parent->right = new_node;
@@ -5868,14 +5847,14 @@ private:
 			new_node->_prev->_next = new_node;
 		}
 
-		_data.size_cache++;
+		size_cache++;
 		_insert_rb_fix(new_node);
 		return new_node;
 	}
 
 	void _erase_fix_rb(Element *p_node) {
-		Element *root = _data._root->left;
-		Element *node = _data._nil;
+		Element *root = _root->left;
+		Element *node = _nil;
 		Element *sibling = p_node;
 		Element *parent = sibling->parent;
 
@@ -5931,12 +5910,12 @@ private:
 			}
 		}
 
-		ERR_FAIL_COND(_data._nil->color != BLACK);
+		ERR_FAIL_COND(_nil->color != BLACK);
 	}
 
 	void _erase(Element *p_node) {
-		Element *rp = ((p_node->left == _data._nil) || (p_node->right == _data._nil)) ? p_node : p_node->_next;
-		Element *node = (rp->left == _data._nil) ? rp->right : rp->left;
+		Element *rp = ((p_node->left == _nil) || (p_node->right == _nil)) ? p_node : p_node->_next;
+		Element *node = (rp->left == _nil) ? rp->right : rp->left;
 
 		Element *sibling = nullptr;
 		if (rp == rp->parent->left) {
@@ -5950,21 +5929,21 @@ private:
 		if (node->color == RED) {
 			node->parent = rp->parent;
 			_set_color(node, BLACK);
-		} else if (rp->color == BLACK && rp->parent != _data._root) {
+		} else if (rp->color == BLACK && rp->parent != _root) {
 			_erase_fix_rb(sibling);
 		}
 
 		if (rp != p_node) {
-			ERR_FAIL_COND(rp == _data._nil);
+			ERR_FAIL_COND(rp == _nil);
 
 			rp->left = p_node->left;
 			rp->right = p_node->right;
 			rp->parent = p_node->parent;
 			rp->color = p_node->color;
-			if (p_node->left != _data._nil) {
+			if (p_node->left != _nil) {
 				p_node->left->parent = rp;
 			}
-			if (p_node->right != _data._nil) {
+			if (p_node->right != _nil) {
 				p_node->right->parent = rp;
 			}
 
@@ -5983,12 +5962,12 @@ private:
 		}
 
 		memdelete_allocator<Element, A>(p_node);
-		_data.size_cache--;
-		ERR_FAIL_COND(_data._nil->color == RED);
+		size_cache--;
+		ERR_FAIL_COND(_nil->color == RED);
 	}
 
 	void _calculate_depth(Element *p_element, int &p_max_d, int p_d) const {
-		if (p_element == _data._nil) {
+		if (p_element == _nil) {
 			return;
 		}
 
@@ -6001,7 +5980,7 @@ private:
 	}
 
 	void _cleanup_tree(Element *p_element) {
-		if (p_element == _data._nil) {
+		if (p_element == _nil) {
 			return;
 		}
 
@@ -6020,7 +5999,7 @@ private:
 
 public:
 	const Element *find(const K &p_key) const {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 
@@ -6029,7 +6008,7 @@ public:
 	}
 
 	Element *find(const K &p_key) {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 
@@ -6038,7 +6017,7 @@ public:
 	}
 
 	const Element *find_closest(const K &p_key) const {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 
@@ -6047,7 +6026,7 @@ public:
 	}
 
 	Element *find_closest(const K &p_key) {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 
@@ -6056,14 +6035,14 @@ public:
 	}
 
 	Element *lower_bound(const K &p_key) {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 		return _lower_bound(p_key);
 	}
 
 	const Element *lower_bound(const K &p_key) const {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 		return _lower_bound(p_key);
@@ -6074,25 +6053,25 @@ public:
 	}
 
 	Element *insert(const K &p_key, const V &p_value) {
-		if (!_data._root) {
-			_data._create_root();
+		if (!_root) {
+			_create_root();
 		}
 		return _insert(p_key, p_value);
 	}
 
 	void erase(Element *p_element) {
-		if (!_data._root || !p_element) {
+		if (!_root || !p_element) {
 			return;
 		}
 
 		_erase(p_element);
-		if (_data.size_cache == 0 && _data._root) {
-			_data._free_root();
+		if (size_cache == 0 && _root) {
+			_free_root();
 		}
 	}
 
 	bool erase(const K &p_key) {
-		if (!_data._root) {
+		if (!_root) {
 			return false;
 		}
 
@@ -6102,22 +6081,22 @@ public:
 		}
 
 		_erase(e);
-		if (_data.size_cache == 0 && _data._root) {
-			_data._free_root();
+		if (size_cache == 0 && _root) {
+			_free_root();
 		}
 		return true;
 	}
 
 	const V &operator[](const K &p_key) const {
-		CRASH_COND(!_data._root);
+		CRASH_COND(!_root);
 		const Element *e = find(p_key);
 		CRASH_COND(!e);
 		return e->_data.value;
 	}
 
 	V &operator[](const K &p_key) {
-		if (!_data._root) {
-			_data._create_root();
+		if (!_root) {
+			_create_root();
 		}
 
 		Element *e = find(p_key);
@@ -6129,16 +6108,16 @@ public:
 	}
 
 	Element *front() const {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 
-		Element *e = _data._root->left;
-		if (e == _data._nil) {
+		Element *e = _root->left;
+		if (e == _nil) {
 			return nullptr;
 		}
 
-		while (e->left != _data._nil) {
+		while (e->left != _nil) {
 			e = e->left;
 		}
 
@@ -6146,16 +6125,16 @@ public:
 	}
 
 	Element *back() const {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 
-		Element *e = _data._root->left;
-		if (e == _data._nil) {
+		Element *e = _root->left;
+		if (e == _nil) {
 			return nullptr;
 		}
 
-		while (e->right != _data._nil) {
+		while (e->right != _nil) {
 			e = e->right;
 		}
 
@@ -6163,32 +6142,32 @@ public:
 	}
 
 	inline bool is_empty() const {
-		return _data.size_cache == 0;
+		return size_cache == 0;
 	}
 	inline int size() const {
-		return _data.size_cache;
+		return size_cache;
 	}
 
 	int calculate_depth() const {
 		// used for debug mostly
-		if (!_data._root) {
+		if (!_root) {
 			return 0;
 		}
 
 		int max_d = 0;
-		_calculate_depth(_data._root->left, max_d, 0);
+		_calculate_depth(_root->left, max_d, 0);
 		return max_d;
 	}
 
 	void clear() {
-		if (!_data._root) {
+		if (!_root) {
 			return;
 		}
 
-		_cleanup_tree(_data._root->left);
-		_data._root->left = _data._nil;
-		_data.size_cache = 0;
-		_data._free_root();
+		_cleanup_tree(_root->left);
+		_root->left = _nil;
+		size_cache = 0;
+		_free_root();
 	}
 
 	void operator=(const RBMap &p_map) {
@@ -6204,32 +6183,41 @@ public:
 			return;
 		}
 
-		SWAP(_data._root, p_map._data._root);
-		SWAP(_data.size_cache, p_map._data.size_cache);
+		SWAP(_root, p_map._root);
+		SWAP(size_cache, p_map.size_cache);
 	}
 
 	explicit RBMap(const RBMap &p_map) {
+		_init_nil();
 		_copy_from(p_map);
 	}
 
 	RBMap(RBMap &&p_map) {
-		_data._root = p_map._data._root;
-		_data.size_cache = p_map._data.size_cache;
+		_init_nil();
+		_root = p_map._root;
+		size_cache = p_map.size_cache;
 
-		p_map._data._root = nullptr;
-		p_map._data.size_cache = 0;
+		p_map._root = nullptr;
+		p_map.size_cache = 0;
 	}
 
 	RBMap(std::initializer_list<KeyValue<K, V>> p_init) {
+		_init_nil();
 		for (const KeyValue<K, V> &E : p_init) {
 			insert(E.key, E.value);
 		}
 	}
 
-	_FORCE_INLINE_ RBMap() {}
+	_FORCE_INLINE_ RBMap() {
+		_init_nil();
+	}
 
 	~RBMap() {
 		clear();
+		_free_root();
+#ifdef GLOBALNIL_DISABLED
+		memdelete_allocator<Element, A>(_nil);
+#endif
 	}
 };
 #include "core/os/memory.h"
@@ -9270,16 +9258,7 @@ namespace ResourceUID
 	String get_cache_file();
 	using Cache = Pair<CharString, bool>;
 
-	struct Data
-	{
-		Mutex mutex;
-		HashMap<ID, Cache> unique_ids; // Unique IDs and utf8 paths (less memory used).
-		bool use_reverse_cache = false;
-		HashMap<CharString, ID> reverse_cache; // Used at runtime.
-		uint32_t cache_entries = 0;
-		bool changed = false;
-		bool cache_initialized = false;
-	};
+	using Data = std::tuple<Mutex, HashMap<ID, Cache>, bool, HashMap<CharString, ID>, uint32_t, bool, bool>;
 
 	inline Data* data = nullptr;
 	void initialize();
@@ -9313,7 +9292,7 @@ namespace ResourceUID
 	inline void enable_reverse_cache()
 	{
 		if (data) {
-			data->use_reverse_cache = true;
+			std::get<2>(*data) = true;
 		}
 	}
 
@@ -9349,7 +9328,6 @@ protected:
 		const String& p_extension, const String& p_class);
 
 private:
-	friend class ResourceCache;
 
 	String name;
 	String path_cache;
@@ -9455,27 +9433,21 @@ public:
 	~Resource();
 };
 
-class ResourceCache
+namespace ResourceCache
 {
-	friend class Resource;
-	friend class ResourceLoader; // Need the lock.
-	static Mutex lock;
-	static HashMap<String, Resource*> resources;
+extern Mutex lock;
+extern HashMap<String, Resource*> resources;
 #ifdef TOOLS_ENABLED
-	static HashMap<String, HashMap<String, String>>
-		resource_path_cache; // Each tscn has a set of resource paths and IDs.
-	static RWLock path_cache_lock;
+extern HashMap<String, HashMap<String, String>>
+	resource_path_cache; // Each tscn has a set of resource paths and IDs.
+extern RWLock path_cache_lock;
 #endif // TOOLS_ENABLED
-	friend void unregister_core_types();
-	static void clear();
-	friend void register_core_types();
-
-public:
-	static bool has(const String& p_path);
-	static Ref<Resource> get_ref(const String& p_path);
-	static void get_cached_resources(List<Ref<Resource>>* p_resources);
-	static int get_cached_resource_count();
-};
+void clear();
+bool has(const String& p_path);
+Ref<Resource> get_ref(const String& p_path);
+void get_cached_resources(List<Ref<Resource>>* p_resources);
+int get_cached_resource_count();
+} // namespace ResourceCache
 
 class PropertyListHelper
 {
@@ -9505,8 +9477,6 @@ public:
 	void clear();
 };
 
-struct _IP_ResolverPrivate;
-
 namespace IP
 {
 	enum ResolverStatus
@@ -9535,7 +9505,7 @@ namespace IP
 
 	using Interface_Info = Pair<Pair<String, String>, Pair<String, List<IPAddress>>>;
 
-	inline _IP_ResolverPrivate* resolver = nullptr;
+	inline void* resolver = nullptr;
 	inline void _default_resolve_hostname(
 		List<IPAddress>& r_addresses, const String& p_hostname, Type p_type)
 	{

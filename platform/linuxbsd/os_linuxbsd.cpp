@@ -740,7 +740,7 @@ class WaylandEmbedder {
 
 	static constexpr uint32_t INVALID_ID = 0;
 	static constexpr uint32_t DISPLAY_ID = 1;
-	// Global registry. All client registries actually mirror this one.
+	// Global  All client registries actually mirror this one.
 	static constexpr uint32_t REGISTRY_ID = 2;
 
 	int proxy_socket = -1;
@@ -956,98 +956,6 @@ public:
 		explicit Message(Type p_type = TYPE_NONE) : type(p_type) {}
 	};
 
-	struct RegistryState
-	{
-		HashSet<uint32_t> global_names;
-
-		WaylandThread* wayland_thread;
-
-		// Core Wayland globals.
-		struct wl_shm* wl_shm = nullptr;
-		uint32_t wl_shm_name = 0;
-
-		struct wl_compositor* wl_compositor = nullptr;
-		uint32_t wl_compositor_name = 0;
-
-		struct wl_subcompositor* wl_subcompositor = nullptr;
-		uint32_t wl_subcompositor_name = 0;
-
-		struct wl_data_device_manager* wl_data_device_manager = nullptr;
-		uint32_t wl_data_device_manager_name = 0;
-
-		List<struct wl_output*> wl_outputs;
-		List<struct wl_seat*> wl_seats;
-
-		// xdg-shell globals.
-
-		struct xdg_wm_base* xdg_wm_base = nullptr;
-		uint32_t xdg_wm_base_name = 0;
-
-		// NOTE: Deprecated.
-		struct zxdg_exporter_v1* xdg_exporter_v1 = nullptr;
-		uint32_t xdg_exporter_v1_name = 0;
-
-		uint32_t xdg_exporter_v2_name = 0;
-		struct zxdg_exporter_v2* xdg_exporter_v2 = nullptr;
-
-		// wayland-protocols globals.
-
-		struct wp_viewporter* wp_viewporter = nullptr;
-		uint32_t wp_viewporter_name = 0;
-
-		struct wp_color_manager_v1* wp_color_manager = nullptr;
-		uint32_t wp_color_manager_name = 0;
-
-		struct wp_fractional_scale_manager_v1* wp_fractional_scale_manager = nullptr;
-		uint32_t wp_fractional_scale_manager_name = 0;
-
-		struct wp_cursor_shape_manager_v1* wp_cursor_shape_manager = nullptr;
-		uint32_t wp_cursor_shape_manager_name = 0;
-
-		struct zxdg_decoration_manager_v1* xdg_decoration_manager = nullptr;
-		uint32_t xdg_decoration_manager_name = 0;
-
-		struct xdg_system_bell_v1* xdg_system_bell = nullptr;
-		uint32_t xdg_system_bell_name = 0;
-
-		struct xdg_toplevel_icon_manager_v1* xdg_toplevel_icon_manager = nullptr;
-		uint32_t xdg_toplevel_icon_manager_name = 0;
-
-		struct xdg_activation_v1* xdg_activation = nullptr;
-		uint32_t xdg_activation_name = 0;
-
-		struct zwp_primary_selection_device_manager_v1* wp_primary_selection_device_manager =
-			nullptr;
-		uint32_t wp_primary_selection_device_manager_name = 0;
-
-		struct zwp_relative_pointer_manager_v1* wp_relative_pointer_manager = nullptr;
-		uint32_t wp_relative_pointer_manager_name = 0;
-
-		struct zwp_pointer_constraints_v1* wp_pointer_constraints = nullptr;
-		uint32_t wp_pointer_constraints_name = 0;
-
-		struct zwp_pointer_gestures_v1* wp_pointer_gestures = nullptr;
-		uint32_t wp_pointer_gestures_name = 0;
-
-		struct zwp_idle_inhibit_manager_v1* wp_idle_inhibit_manager = nullptr;
-		uint32_t wp_idle_inhibit_manager_name = 0;
-
-		struct zwp_tablet_manager_v2* wp_tablet_manager = nullptr;
-		uint32_t wp_tablet_manager_name = 0;
-
-		struct zwp_text_input_manager_v3* wp_text_input_manager = nullptr;
-		uint32_t wp_text_input_manager_name = 0;
-
-		struct wp_pointer_warp_v1* wp_pointer_warp = nullptr;
-		uint32_t wp_pointer_warp_name = 0;
-
-		// We're really not meant to use this one directly but we still need to know
-		// whether it's available.
-		uint32_t wp_fifo_manager_name = 0;
-
-		struct godot_embedding_compositor* godot_embedding_compositor = nullptr;
-		uint32_t godot_embedding_compositor_name = 0;
-	};
 
 	// General Wayland-specific states. Shouldn't be accessed directly.
 	// TODO: Make private?
@@ -1143,7 +1051,6 @@ public:
 		struct libdecor_configuration* pending_libdecor_configuration = nullptr;
 #endif
 
-		RegistryState* registry;
 		WaylandThread* wayland_thread;
 	};
 
@@ -1192,8 +1099,6 @@ public:
 
 	struct SeatState
 	{
-		RegistryState* registry = nullptr;
-
 		WaylandThread* wayland_thread = nullptr;
 
 		struct wl_seat* wl_seat = nullptr;
@@ -1416,7 +1321,93 @@ private:
 
 	bool frame = true;
 
-	RegistryState registry;
+	HashSet<uint32_t> global_names;
+
+	// Core Wayland globals.
+	struct wl_shm* wl_shm = nullptr;
+	uint32_t wl_shm_name = 0;
+
+	struct wl_compositor* wl_compositor = nullptr;
+	uint32_t wl_compositor_name = 0;
+
+	struct wl_subcompositor* wl_subcompositor = nullptr;
+	uint32_t wl_subcompositor_name = 0;
+
+	struct wl_data_device_manager* wl_data_device_manager = nullptr;
+	uint32_t wl_data_device_manager_name = 0;
+
+	List<struct wl_output*> wl_outputs;
+	List<struct wl_seat*> wl_seats;
+
+	// xdg-shell globals.
+
+	struct xdg_wm_base* xdg_wm_base = nullptr;
+	uint32_t xdg_wm_base_name = 0;
+
+	// NOTE: Deprecated.
+	struct zxdg_exporter_v1* xdg_exporter_v1 = nullptr;
+	uint32_t xdg_exporter_v1_name = 0;
+
+	uint32_t xdg_exporter_v2_name = 0;
+	struct zxdg_exporter_v2* xdg_exporter_v2 = nullptr;
+
+	// wayland-protocols globals.
+
+	struct wp_viewporter* wp_viewporter = nullptr;
+	uint32_t wp_viewporter_name = 0;
+
+	struct wp_color_manager_v1* wp_color_manager = nullptr;
+	uint32_t wp_color_manager_name = 0;
+
+	struct wp_fractional_scale_manager_v1* wp_fractional_scale_manager = nullptr;
+	uint32_t wp_fractional_scale_manager_name = 0;
+
+	struct wp_cursor_shape_manager_v1* wp_cursor_shape_manager = nullptr;
+	uint32_t wp_cursor_shape_manager_name = 0;
+
+	struct zxdg_decoration_manager_v1* xdg_decoration_manager = nullptr;
+	uint32_t xdg_decoration_manager_name = 0;
+
+	struct xdg_system_bell_v1* xdg_system_bell = nullptr;
+	uint32_t xdg_system_bell_name = 0;
+
+	struct xdg_toplevel_icon_manager_v1* xdg_toplevel_icon_manager = nullptr;
+	uint32_t xdg_toplevel_icon_manager_name = 0;
+
+	struct xdg_activation_v1* xdg_activation = nullptr;
+	uint32_t xdg_activation_name = 0;
+
+	struct zwp_primary_selection_device_manager_v1* wp_primary_selection_device_manager =
+		nullptr;
+	uint32_t wp_primary_selection_device_manager_name = 0;
+
+	struct zwp_relative_pointer_manager_v1* wp_relative_pointer_manager = nullptr;
+	uint32_t wp_relative_pointer_manager_name = 0;
+
+	struct zwp_pointer_constraints_v1* wp_pointer_constraints = nullptr;
+	uint32_t wp_pointer_constraints_name = 0;
+
+	struct zwp_pointer_gestures_v1* wp_pointer_gestures = nullptr;
+	uint32_t wp_pointer_gestures_name = 0;
+
+	struct zwp_idle_inhibit_manager_v1* wp_idle_inhibit_manager = nullptr;
+	uint32_t wp_idle_inhibit_manager_name = 0;
+
+	struct zwp_tablet_manager_v2* wp_tablet_manager = nullptr;
+	uint32_t wp_tablet_manager_name = 0;
+
+	struct zwp_text_input_manager_v3* wp_text_input_manager = nullptr;
+	uint32_t wp_text_input_manager_name = 0;
+
+	struct wp_pointer_warp_v1* wp_pointer_warp = nullptr;
+	uint32_t wp_pointer_warp_name = 0;
+
+	// We're really not meant to use this one directly but we still need to know
+	// whether it's available.
+	uint32_t wp_fifo_manager_name = 0;
+
+	struct godot_embedding_compositor* godot_embedding_compositor = nullptr;
+	uint32_t godot_embedding_compositor_name = 0;
 
 	bool initialized = false;
 
@@ -3498,9 +3489,11 @@ void DisplayServerWayland::show_window(DisplayServerEnums::WindowID p_window_id)
 			} wpd;
 #ifdef VULKAN_ENABLED
 			if (rendering_driver == "vulkan") {
-				wpd.vulkan.wl_surface = wayland_thread.window_get_wl_surface(wd.id);
-				ERR_FAIL_NULL(wpd.vulkan.wl_surface);
-				wpd.vulkan.display = wayland_thread.get_wl_display();
+				wpd.vulkan = {};
+				struct wl_surface* wls = wayland_thread.window_get_wl_surface(wd.id);
+				ERR_FAIL_NULL(wls);
+				wpd.vulkan[1] = (uintptr_t)wls;
+				wpd.vulkan[0] = (uintptr_t)wayland_thread.get_wl_display();
 			}
 #endif
 			Error err = rendering_context->window_create(wd.id, &wpd);
@@ -6197,7 +6190,7 @@ bool WaylandThread::_load_cursor_theme(int p_cursor_size)
 		vformat("Loading cursor theme \"%s\" size %d.", cursor_theme_name, p_cursor_size));
 
 	wl_cursor_theme =
-		wl_cursor_theme_load(cursor_theme_name.utf8().get_data(), p_cursor_size, registry.wl_shm);
+		wl_cursor_theme_load(cursor_theme_name.utf8().get_data(), p_cursor_size, wl_shm);
 
 	ERR_FAIL_NULL_V_MSG(wl_cursor_theme, false, "Can't load any cursor theme.");
 
@@ -6249,7 +6242,7 @@ void WaylandThread::_update_scale(int p_scale)
 	int cursor_size = unscaled_cursor_size * p_scale;
 
 	if (_load_cursor_theme(cursor_size)) {
-		for (struct wl_seat* wl_seat : registry.wl_seats) {
+		for (struct wl_seat* wl_seat : wl_seats) {
 			SeatState* ss = wl_seat_get_seat_state(wl_seat);
 			ERR_FAIL_NULL(ss);
 
@@ -6261,7 +6254,7 @@ void WaylandThread::_update_scale(int p_scale)
 void WaylandThread::_wl_registry_on_global(void* data, struct wl_registry* wl_registry,
 	uint32_t name, const char* interface, uint32_t version)
 {
-	RegistryState* registry = (RegistryState*)data;
+	WaylandThread* registry = (WaylandThread*)data;
 	ERR_FAIL_NULL(registry);
 
 	if (registry->global_names.has(name)) {
@@ -6327,7 +6320,7 @@ void WaylandThread::_wl_registry_on_global(void* data, struct wl_registry* wl_re
 
 		ScreenState* ss = memnew(ScreenState(Pair<uint32_t, WaylandThread*>(0, nullptr), Pair<ScreenData, ScreenData>(make_screen_data(), make_screen_data())));
 		ss->first.first = name;
-		ss->first.second = registry->wayland_thread;
+		ss->first.second = registry;
 
 		wl_proxy_tag_godot((struct wl_proxy*)wl_output);
 		wl_output_add_listener(wl_output, &wl_output_listener, ss);
@@ -6343,8 +6336,7 @@ void WaylandThread::_wl_registry_on_global(void* data, struct wl_registry* wl_re
 		ss->wl_seat = wl_seat;
 		ss->wl_seat_name = name;
 
-		ss->registry = registry;
-		ss->wayland_thread = registry->wayland_thread;
+		ss->wayland_thread = registry;
 
 		// Some extra stuff depends on other globals. We'll initialize them if the
 		// globals are already there, otherwise we'll have to do that once and if they
@@ -6384,8 +6376,8 @@ void WaylandThread::_wl_registry_on_global(void* data, struct wl_registry* wl_re
 
 		wl_seat_add_listener(wl_seat, &wl_seat_listener, ss);
 
-		if (registry->wayland_thread->wl_seat_current == nullptr) {
-			registry->wayland_thread->_set_current_seat(wl_seat);
+		if (registry->wl_seat_current == nullptr) {
+			registry->_set_current_seat(wl_seat);
 		}
 
 		return;
@@ -6457,14 +6449,14 @@ void WaylandThread::_wl_registry_on_global(void* data, struct wl_registry* wl_re
 				wl_registry, name, &xdg_toplevel_icon_manager_v1_interface, 1);
 		registry->xdg_toplevel_icon_manager_name = name;
 
-		if (registry->wayland_thread->xdg_icon) {
-			xdg_toplevel_icon_v1_destroy(registry->wayland_thread->xdg_icon);
-			registry->wayland_thread->xdg_icon = nullptr;
+		if (registry->xdg_icon) {
+			xdg_toplevel_icon_v1_destroy(registry->xdg_icon);
+			registry->xdg_icon = nullptr;
 		}
 
-		if (registry->wayland_thread->icon_buffer) {
-			wl_buffer_destroy(registry->wayland_thread->icon_buffer);
-			registry->wayland_thread->icon_buffer = nullptr;
+		if (registry->icon_buffer) {
+			wl_buffer_destroy(registry->icon_buffer);
+			registry->icon_buffer = nullptr;
 		}
 
 		return;
@@ -6586,7 +6578,7 @@ void WaylandThread::_wl_registry_on_global(void* data, struct wl_registry* wl_re
 void WaylandThread::_wl_registry_on_global_remove(
 	void* data, struct wl_registry* wl_registry, uint32_t name)
 {
-	RegistryState* registry = (RegistryState*)data;
+	WaylandThread* registry = (WaylandThread*)data;
 	ERR_FAIL_NULL(registry);
 
 	if (!registry->global_names.erase(name)) {
@@ -6675,7 +6667,7 @@ void WaylandThread::_wl_registry_on_global_remove(
 
 	if (name == registry->wp_viewporter_name) {
 		for (KeyValue<DisplayServerEnums::WindowID, WindowState>& pair :
-			registry->wayland_thread->windows) {
+			registry->windows) {
 			WindowState& ws = pair.value;
 			if (registry->wp_viewporter) {
 				wp_viewporter_destroy(registry->wp_viewporter);
@@ -6695,7 +6687,7 @@ void WaylandThread::_wl_registry_on_global_remove(
 
 	if (name == registry->wp_color_manager_name) {
 		for (KeyValue<DisplayServerEnums::WindowID, WindowState>& pair :
-			registry->wayland_thread->windows) {
+			registry->windows) {
 			WindowState ws = pair.value;
 
 			if (ws.wp_color_management_surface) {
@@ -6743,7 +6735,7 @@ void WaylandThread::_wl_registry_on_global_remove(
 
 	if (name == registry->wp_fractional_scale_manager_name) {
 		for (KeyValue<DisplayServerEnums::WindowID, WindowState>& pair :
-			registry->wayland_thread->windows) {
+			registry->windows) {
 			WindowState& ws = pair.value;
 
 			if (registry->wp_fractional_scale_manager) {
@@ -6788,12 +6780,12 @@ void WaylandThread::_wl_registry_on_global_remove(
 			registry->xdg_toplevel_icon_manager = nullptr;
 		}
 
-		if (registry->wayland_thread->xdg_icon) {
-			xdg_toplevel_icon_v1_destroy(registry->wayland_thread->xdg_icon);
+		if (registry->xdg_icon) {
+			xdg_toplevel_icon_v1_destroy(registry->xdg_icon);
 		}
 
-		if (registry->wayland_thread->icon_buffer) {
-			wl_buffer_destroy(registry->wayland_thread->icon_buffer);
+		if (registry->icon_buffer) {
+			wl_buffer_destroy(registry->icon_buffer);
 		}
 
 		registry->xdg_toplevel_icon_manager_name = 0;
@@ -7603,27 +7595,27 @@ void WaylandThread::_wl_seat_on_capabilities(
 	// Pointer handling.
 	if (capabilities & WL_SEAT_CAPABILITY_POINTER) {
 		if (!ss->wl_pointer) {
-			ss->cursor_surface = wl_compositor_create_surface(ss->registry->wl_compositor);
+			ss->cursor_surface = wl_compositor_create_surface(ss->wayland_thread->wl_compositor);
 			wl_surface_commit(ss->cursor_surface);
 
 			ss->wl_pointer = wl_seat_get_pointer(wl_seat);
 			wl_pointer_add_listener(ss->wl_pointer, &wl_pointer_listener, ss);
 
-			if (ss->registry->wp_cursor_shape_manager) {
+			if (ss->wayland_thread->wp_cursor_shape_manager) {
 				ss->wp_cursor_shape_device = wp_cursor_shape_manager_v1_get_pointer(
-					ss->registry->wp_cursor_shape_manager, ss->wl_pointer);
+					ss->wayland_thread->wp_cursor_shape_manager, ss->wl_pointer);
 			}
 
-			if (ss->registry->wp_relative_pointer_manager) {
+			if (ss->wayland_thread->wp_relative_pointer_manager) {
 				ss->wp_relative_pointer = zwp_relative_pointer_manager_v1_get_relative_pointer(
-					ss->registry->wp_relative_pointer_manager, ss->wl_pointer);
+					ss->wayland_thread->wp_relative_pointer_manager, ss->wl_pointer);
 				zwp_relative_pointer_v1_add_listener(
 					ss->wp_relative_pointer, &wp_relative_pointer_listener, ss);
 			}
 
-			if (ss->registry->wp_pointer_gestures) {
+			if (ss->wayland_thread->wp_pointer_gestures) {
 				ss->wp_pointer_gesture_pinch = zwp_pointer_gestures_v1_get_pinch_gesture(
-					ss->registry->wp_pointer_gestures, ss->wl_pointer);
+					ss->wayland_thread->wp_pointer_gestures, ss->wl_pointer);
 				zwp_pointer_gesture_pinch_v1_add_listener(
 					ss->wp_pointer_gesture_pinch, &wp_pointer_gesture_pinch_listener, ss);
 			}
@@ -7728,7 +7720,7 @@ void WaylandThread::_wl_seat_on_capabilities(
 		}
 
 		wayland_thread->has_touch = false;
-		for (struct wl_seat* i : wayland_thread->registry.wl_seats) {
+		for (struct wl_seat* i : wayland_thread->wl_seats) {
 			SeatState* i_ss = wl_seat_get_seat_state(i);
 			ERR_CONTINUE(i_ss == nullptr);
 
@@ -9208,7 +9200,7 @@ void WaylandThread::_xdg_activation_token_on_done(
 	ERR_FAIL_NULL(ws->wayland_thread);
 	ERR_FAIL_NULL(ws->wl_surface);
 
-	xdg_activation_v1_activate(ws->wayland_thread->registry.xdg_activation, token, ws->wl_surface);
+	xdg_activation_v1_activate(ws->wayland_thread->xdg_activation, token, ws->wl_surface);
 	xdg_activation_token_v1_destroy(xdg_activation_token);
 
 	DEBUG_LOG_WAYLAND_THREAD(vformat("Received activation token and requested window activation."));
@@ -9530,7 +9522,7 @@ int WaylandThread::window_state_get_preferred_buffer_scale(WindowState* p_ws)
 	// handling, but in the meantime we'll just select the biggest _global_ output.
 	// To restore dynamic scale selection, simply iterate over `p_ws->wl_outputs`
 	// instead.
-	for (struct wl_output* wl_output : p_ws->registry->wl_outputs) {
+	for (struct wl_output* wl_output : p_ws->wayland_thread->wl_outputs) {
 		ScreenState* ss = wl_output_get_screen_state(wl_output);
 
 		if (ss && std::get<6>(ss->second.first) > max_size) {
@@ -9704,7 +9696,7 @@ void WaylandThread::seat_state_lock_pointer(SeatState* p_ss, struct wl_surface* 
 		return;
 	}
 
-	if (registry.wp_pointer_constraints == nullptr) {
+	if (wp_pointer_constraints == nullptr) {
 		WARN_PRINT("Can't lock - no constraints global.");
 		return;
 	}
@@ -9714,7 +9706,7 @@ void WaylandThread::seat_state_lock_pointer(SeatState* p_ss, struct wl_surface* 
 	// We always set a listener that tracks the locking status. This is useful as
 	// this constraint might be reused for the legacy warp hack.
 	p_ss->wp_locked_pointer =
-		zwp_pointer_constraints_v1_lock_pointer(registry.wp_pointer_constraints, p_surface,
+		zwp_pointer_constraints_v1_lock_pointer(wp_pointer_constraints, p_surface,
 			p_ss->wl_pointer, nullptr, ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
 	zwp_locked_pointer_v1_add_listener(
 		p_ss->wp_locked_pointer, &zwp_locked_pointer_v1_listener, p_ss);
@@ -9732,7 +9724,7 @@ void WaylandThread::seat_state_set_hint(SeatState* p_ss, int p_x, int p_y)
 
 void WaylandThread::seat_state_warp_pointer(SeatState* p_ss, int p_x, int p_y)
 {
-	if (registry.wp_pointer_warp == nullptr) {
+	if (wp_pointer_warp == nullptr) {
 		return;
 	}
 
@@ -9743,7 +9735,7 @@ void WaylandThread::seat_state_warp_pointer(SeatState* p_ss, int p_x, int p_y)
 	struct wl_surface* surface = window_get_wl_surface(std::get<7>(p_ss->pointer_data));
 	ERR_FAIL_NULL(surface);
 
-	wp_pointer_warp_v1_warp_pointer(registry.wp_pointer_warp, surface, p_ss->wl_pointer,
+	wp_pointer_warp_v1_warp_pointer(wp_pointer_warp, surface, p_ss->wl_pointer,
 		wl_fixed_from_int(p_x), wl_fixed_from_int(p_y), p_ss->pointer_enter_serial);
 }
 
@@ -9756,13 +9748,13 @@ void WaylandThread::seat_state_confine_pointer(SeatState* p_ss, struct wl_surfac
 		return;
 	}
 
-	if (registry.wp_pointer_constraints == nullptr) {
+	if (wp_pointer_constraints == nullptr) {
 		return;
 	}
 
 	if (p_ss->wp_confined_pointer == nullptr) {
 		p_ss->wp_confined_pointer =
-			zwp_pointer_constraints_v1_confine_pointer(registry.wp_pointer_constraints, p_surface,
+			zwp_pointer_constraints_v1_confine_pointer(wp_pointer_constraints, p_surface,
 				p_ss->wl_pointer, nullptr, ZWP_POINTER_CONSTRAINTS_V1_LIFETIME_PERSISTENT);
 	}
 }
@@ -9799,7 +9791,7 @@ void WaylandThread::seat_state_update_cursor(SeatState* p_ss)
 			// compositor do it for us (badly).
 			scale = 1;
 		}
-		else if (thread->registry.wp_cursor_shape_manager) {
+		else if (thread->wp_cursor_shape_manager) {
 			wp_cursor_shape_device_v1_shape wp_shape = thread->standard_cursors[shape];
 			wp_cursor_shape_device_v1_set_shape(
 				p_ss->wp_cursor_shape_device, p_ss->pointer_enter_serial, wp_shape);
@@ -9910,21 +9902,20 @@ void WaylandThread::window_create(DisplayServerEnums::WindowID p_window_id, cons
 
 	ws.id = p_window_id;
 
-	ws.registry = &registry;
 	ws.wayland_thread = this;
 
 	ws.rect.size = p_size.maxi(1);
 
-	ws.wl_surface = wl_compositor_create_surface(registry.wl_compositor);
+	ws.wl_surface = wl_compositor_create_surface(wl_compositor);
 	wl_proxy_tag_godot((struct wl_proxy*)ws.wl_surface);
 	wl_surface_add_listener(ws.wl_surface, &wl_surface_listener, &ws);
 
-	if (registry.wp_viewporter) {
-		ws.wp_viewport = wp_viewporter_get_viewport(registry.wp_viewporter, ws.wl_surface);
+	if (wp_viewporter) {
+		ws.wp_viewport = wp_viewporter_get_viewport(wp_viewporter, ws.wl_surface);
 
-		if (registry.wp_fractional_scale_manager) {
+		if (wp_fractional_scale_manager) {
 			ws.wp_fractional_scale = wp_fractional_scale_manager_v1_get_fractional_scale(
-				registry.wp_fractional_scale_manager, ws.wl_surface);
+				wp_fractional_scale_manager, ws.wl_surface);
 			wp_fractional_scale_v1_add_listener(
 				ws.wp_fractional_scale, &wp_fractional_scale_listener, &ws);
 		}
@@ -9932,7 +9923,7 @@ void WaylandThread::window_create(DisplayServerEnums::WindowID p_window_id, cons
 
 	if (supports_hdr()) {
 		ws.wp_color_management_surface_feedback =
-			wp_color_manager_v1_get_surface_feedback(registry.wp_color_manager, ws.wl_surface);
+			wp_color_manager_v1_get_surface_feedback(wp_color_manager, ws.wl_surface);
 		wp_color_management_surface_feedback_v1_add_listener(
 			ws.wp_color_management_surface_feedback, &wp_color_management_surface_feedback_listener,
 			&ws);
@@ -9946,7 +9937,7 @@ void WaylandThread::window_create(DisplayServerEnums::WindowID p_window_id, cons
 		// NOTE: requires vulkan to use the VK_COLOR_SPACE_PASSTHROUGH_EXT colorspace to not raise
 		// protocol errors
 		ws.wp_color_management_surface =
-			wp_color_manager_v1_get_surface(registry.wp_color_manager, ws.wl_surface);
+			wp_color_manager_v1_get_surface(wp_color_manager, ws.wl_surface);
 	}
 
 	bool decorated = false;
@@ -9957,11 +9948,11 @@ void WaylandThread::window_create(DisplayServerEnums::WindowID p_window_id, cons
 			(struct libdecor_frame_interface*)&libdecor_frame_interface, &ws);
 		libdecor_frame_map(ws.libdecor_frame);
 
-		if (registry.xdg_toplevel_icon_manager) {
+		if (xdg_toplevel_icon_manager) {
 			xdg_toplevel* toplevel = libdecor_frame_get_xdg_toplevel(ws.libdecor_frame);
 			if (toplevel != nullptr) {
 				xdg_toplevel_icon_manager_v1_set_icon(
-					registry.xdg_toplevel_icon_manager, toplevel, xdg_icon);
+					xdg_toplevel_icon_manager, toplevel, xdg_icon);
 			}
 		}
 
@@ -9973,24 +9964,24 @@ void WaylandThread::window_create(DisplayServerEnums::WindowID p_window_id, cons
 		// libdecor has failed loading or is disabled, we shall handle xdg_toplevel
 		// creation and decoration ourselves (and by decorating for now I just mean
 		// asking for SSDs and hoping for the best).
-		ws.xdg_surface = xdg_wm_base_get_xdg_surface(registry.xdg_wm_base, ws.wl_surface);
+		ws.xdg_surface = xdg_wm_base_get_xdg_surface(xdg_wm_base, ws.wl_surface);
 		xdg_surface_add_listener(ws.xdg_surface, &xdg_surface_listener, &ws);
 
 		ws.xdg_toplevel = xdg_surface_get_toplevel(ws.xdg_surface);
 		xdg_toplevel_add_listener(ws.xdg_toplevel, &xdg_toplevel_listener, &ws);
 
-		if (registry.xdg_decoration_manager) {
+		if (xdg_decoration_manager) {
 			ws.xdg_toplevel_decoration = zxdg_decoration_manager_v1_get_toplevel_decoration(
-				registry.xdg_decoration_manager, ws.xdg_toplevel);
+				xdg_decoration_manager, ws.xdg_toplevel);
 			zxdg_toplevel_decoration_v1_add_listener(
 				ws.xdg_toplevel_decoration, &xdg_toplevel_decoration_listener, &ws);
 
 			decorated = true;
 		}
 
-		if (registry.xdg_toplevel_icon_manager) {
+		if (xdg_toplevel_icon_manager) {
 			xdg_toplevel_icon_manager_v1_set_icon(
-				registry.xdg_toplevel_icon_manager, ws.xdg_toplevel, xdg_icon);
+				xdg_toplevel_icon_manager, ws.xdg_toplevel, xdg_icon);
 		}
 	}
 
@@ -10004,13 +9995,13 @@ void WaylandThread::window_create(DisplayServerEnums::WindowID p_window_id, cons
 	ws.frame_callback = wl_surface_frame(ws.wl_surface);
 	wl_callback_add_listener(ws.frame_callback, &frame_wl_callback_listener, &ws);
 
-	if (registry.xdg_exporter_v2) {
+	if (xdg_exporter_v2) {
 		ws.xdg_exported_v2 =
-			zxdg_exporter_v2_export_toplevel(registry.xdg_exporter_v2, ws.wl_surface);
+			zxdg_exporter_v2_export_toplevel(xdg_exporter_v2, ws.wl_surface);
 		zxdg_exported_v2_add_listener(ws.xdg_exported_v2, &xdg_exported_v2_listener, &ws);
 	}
-	else if (registry.xdg_exporter_v1) {
-		ws.xdg_exported_v1 = zxdg_exporter_v1_export(registry.xdg_exporter_v1, ws.wl_surface);
+	else if (xdg_exporter_v1) {
+		ws.xdg_exported_v1 = zxdg_exporter_v1_export(xdg_exporter_v1, ws.wl_surface);
 		zxdg_exported_v1_add_listener(ws.xdg_exported_v1, &xdg_exported_v1_listener, &ws);
 	}
 
@@ -10038,27 +10029,26 @@ void WaylandThread::window_create_popup(DisplayServerEnums::WindowID p_window_id
 
 	ws.id = p_window_id;
 	ws.parent_id = p_parent_id;
-	ws.registry = &registry;
 	ws.wayland_thread = this;
 
 	ws.rect = p_rect;
 
-	ws.wl_surface = wl_compositor_create_surface(registry.wl_compositor);
+	ws.wl_surface = wl_compositor_create_surface(wl_compositor);
 	wl_proxy_tag_godot((struct wl_proxy*)ws.wl_surface);
 	wl_surface_add_listener(ws.wl_surface, &wl_surface_listener, &ws);
 
-	if (registry.wp_viewporter) {
-		ws.wp_viewport = wp_viewporter_get_viewport(registry.wp_viewporter, ws.wl_surface);
+	if (wp_viewporter) {
+		ws.wp_viewport = wp_viewporter_get_viewport(wp_viewporter, ws.wl_surface);
 
-		if (registry.wp_fractional_scale_manager) {
+		if (wp_fractional_scale_manager) {
 			ws.wp_fractional_scale = wp_fractional_scale_manager_v1_get_fractional_scale(
-				registry.wp_fractional_scale_manager, ws.wl_surface);
+				wp_fractional_scale_manager, ws.wl_surface);
 			wp_fractional_scale_v1_add_listener(
 				ws.wp_fractional_scale, &wp_fractional_scale_listener, &ws);
 		}
 	}
 
-	ws.xdg_surface = xdg_wm_base_get_xdg_surface(registry.xdg_wm_base, ws.wl_surface);
+	ws.xdg_surface = xdg_wm_base_get_xdg_surface(xdg_wm_base, ws.wl_surface);
 	xdg_surface_add_listener(ws.xdg_surface, &xdg_surface_listener, &ws);
 
 	Rect2i positioner_rect;
@@ -10085,7 +10075,7 @@ void WaylandThread::window_create_popup(DisplayServerEnums::WindowID p_window_id
 
 	ERR_FAIL_NULL(parent_xdg_surface);
 
-	struct xdg_positioner* xdg_positioner = xdg_wm_base_create_positioner(registry.xdg_wm_base);
+	struct xdg_positioner* xdg_positioner = xdg_wm_base_create_positioner(xdg_wm_base);
 	xdg_positioner_set_size(xdg_positioner, ws.rect.size.width, ws.rect.size.height);
 	xdg_positioner_set_anchor(xdg_positioner, XDG_POSITIONER_ANCHOR_TOP_LEFT);
 	xdg_positioner_set_gravity(xdg_positioner, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
@@ -10269,8 +10259,8 @@ Size2i WaylandThread::window_set_size(
 
 void WaylandThread::beep() const
 {
-	if (registry.xdg_system_bell) {
-		xdg_system_bell_v1_ring(registry.xdg_system_bell, nullptr);
+	if (xdg_system_bell) {
+		xdg_system_bell_v1_ring(xdg_system_bell, nullptr);
 	}
 }
 
@@ -10689,7 +10679,7 @@ void WaylandThread::window_set_app_id(
 
 void WaylandThread::set_icon(const Ref<Image>& p_icon, DisplayServerEnums::WindowID p_window_id)
 {
-	if (!registry.xdg_toplevel_icon_manager) {
+	if (!xdg_toplevel_icon_manager) {
 		return;
 	}
 
@@ -10721,7 +10711,7 @@ void WaylandThread::set_icon(const Ref<Image>& p_icon, DisplayServerEnums::Windo
 			(uint32_t*)mmap(nullptr, data_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 
 		// Create the Wayland buffer.
-		struct wl_shm_pool* shm_pool = wl_shm_create_pool(registry.wl_shm, fd, data_size);
+		struct wl_shm_pool* shm_pool = wl_shm_create_pool(wl_shm, fd, data_size);
 		ws.icon_buffer = wl_shm_pool_create_buffer(
 			shm_pool, 0, icon_size.width, icon_size.height, icon_stride, WL_SHM_FORMAT_ARGB8888);
 		wl_shm_pool_destroy(shm_pool);
@@ -10741,7 +10731,7 @@ void WaylandThread::set_icon(const Ref<Image>& p_icon, DisplayServerEnums::Windo
 			pixel_data[2] = pixel_data[2] * pixel_data[3] / 255;
 		}
 
-		ws.xdg_icon = xdg_toplevel_icon_manager_v1_create_icon(registry.xdg_toplevel_icon_manager);
+		ws.xdg_icon = xdg_toplevel_icon_manager_v1_create_icon(xdg_toplevel_icon_manager);
 		xdg_toplevel_icon_v1_add_buffer(ws.xdg_icon, ws.icon_buffer, icon_size.width);
 
 #ifdef LIBDECOR_ENABLED
@@ -10749,12 +10739,12 @@ void WaylandThread::set_icon(const Ref<Image>& p_icon, DisplayServerEnums::Windo
 			xdg_toplevel* toplevel = libdecor_frame_get_xdg_toplevel(ws.libdecor_frame);
 			ERR_FAIL_NULL(toplevel);
 			xdg_toplevel_icon_manager_v1_set_icon(
-				registry.xdg_toplevel_icon_manager, toplevel, ws.xdg_icon);
+				xdg_toplevel_icon_manager, toplevel, ws.xdg_icon);
 		}
 #endif
 		if (ws.xdg_toplevel) {
 			xdg_toplevel_icon_manager_v1_set_icon(
-				registry.xdg_toplevel_icon_manager, ws.xdg_toplevel, ws.xdg_icon);
+				xdg_toplevel_icon_manager, ws.xdg_toplevel, ws.xdg_icon);
 		}
 	}
 	else {
@@ -10763,12 +10753,12 @@ void WaylandThread::set_icon(const Ref<Image>& p_icon, DisplayServerEnums::Windo
 			xdg_toplevel* toplevel = libdecor_frame_get_xdg_toplevel(ws.libdecor_frame);
 			ERR_FAIL_NULL(toplevel);
 			xdg_toplevel_icon_manager_v1_set_icon(
-				registry.xdg_toplevel_icon_manager, toplevel, nullptr);
+				xdg_toplevel_icon_manager, toplevel, nullptr);
 		}
 #endif
 		if (ws.xdg_toplevel) {
 			xdg_toplevel_icon_manager_v1_set_icon(
-				registry.xdg_toplevel_icon_manager, ws.xdg_toplevel, nullptr);
+				xdg_toplevel_icon_manager, ws.xdg_toplevel, nullptr);
 		}
 	}
 }
@@ -10780,7 +10770,7 @@ void WaylandThread::set_default_icon(const Ref<Image>& p_icon)
 	Size2i icon_size = p_icon->get_size();
 	ERR_FAIL_COND(icon_size.width != icon_size.height);
 
-	if (!registry.xdg_toplevel_icon_manager) {
+	if (!xdg_toplevel_icon_manager) {
 		return;
 	}
 
@@ -10805,7 +10795,7 @@ void WaylandThread::set_default_icon(const Ref<Image>& p_icon)
 		(uint32_t*)mmap(nullptr, data_size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 
 	// Create the Wayland buffer.
-	struct wl_shm_pool* shm_pool = wl_shm_create_pool(registry.wl_shm, fd, data_size);
+	struct wl_shm_pool* shm_pool = wl_shm_create_pool(wl_shm, fd, data_size);
 	icon_buffer = wl_shm_pool_create_buffer(
 		shm_pool, 0, icon_size.width, icon_size.height, icon_stride, WL_SHM_FORMAT_ARGB8888);
 	wl_shm_pool_destroy(shm_pool);
@@ -10825,7 +10815,7 @@ void WaylandThread::set_default_icon(const Ref<Image>& p_icon)
 		pixel_data[2] = pixel_data[2] * pixel_data[3] / 255;
 	}
 
-	xdg_icon = xdg_toplevel_icon_manager_v1_create_icon(registry.xdg_toplevel_icon_manager);
+	xdg_icon = xdg_toplevel_icon_manager_v1_create_icon(xdg_toplevel_icon_manager);
 	xdg_toplevel_icon_v1_add_buffer(xdg_icon, icon_buffer, icon_size.width);
 
 	if (Engine::is_editor_hint() || Engine::is_project_manager_hint()) {
@@ -10847,12 +10837,12 @@ void WaylandThread::set_default_icon(const Ref<Image>& p_icon)
 			xdg_toplevel* toplevel = libdecor_frame_get_xdg_toplevel(ws.libdecor_frame);
 			ERR_FAIL_NULL(toplevel);
 			xdg_toplevel_icon_manager_v1_set_icon(
-				registry.xdg_toplevel_icon_manager, toplevel, xdg_icon);
+				xdg_toplevel_icon_manager, toplevel, xdg_icon);
 		}
 #endif
 		if (ws.xdg_toplevel) {
 			xdg_toplevel_icon_manager_v1_set_icon(
-				registry.xdg_toplevel_icon_manager, ws.xdg_toplevel, xdg_icon);
+				xdg_toplevel_icon_manager, ws.xdg_toplevel, xdg_icon);
 		}
 	}
 }
@@ -10871,10 +10861,10 @@ void WaylandThread::window_request_attention(DisplayServerEnums::WindowID p_wind
 	ERR_FAIL_COND(!windows.has(p_window_id));
 	WindowState& ws = windows[p_window_id];
 
-	if (registry.xdg_activation) {
+	if (xdg_activation) {
 		// Window attention requests are done through the XDG activation protocol.
 		xdg_activation_token_v1* xdg_activation_token =
-			xdg_activation_v1_get_activation_token(registry.xdg_activation);
+			xdg_activation_v1_get_activation_token(xdg_activation);
 		xdg_activation_token_v1_add_listener(
 			xdg_activation_token, &xdg_activation_token_listener, &ws);
 		xdg_activation_token_v1_commit(xdg_activation_token);
@@ -10888,10 +10878,10 @@ void WaylandThread::window_set_idle_inhibition(
 	WindowState& ws = windows[p_window_id];
 
 	if (p_enable) {
-		if (ws.registry->wp_idle_inhibit_manager && !ws.wp_idle_inhibitor) {
+		if (ws.wayland_thread->wp_idle_inhibit_manager && !ws.wp_idle_inhibitor) {
 			ERR_FAIL_NULL(ws.wl_surface);
 			ws.wp_idle_inhibitor = zwp_idle_inhibit_manager_v1_create_inhibitor(
-				ws.registry->wp_idle_inhibit_manager, ws.wl_surface);
+				ws.wayland_thread->wp_idle_inhibit_manager, ws.wl_surface);
 		}
 	}
 	else {
@@ -10931,10 +10921,10 @@ void WaylandThread::window_set_color_profile(
 		return;
 	}
 
-	ColorManagementState* cms = wp_color_manager_get_state(registry.wp_color_manager);
+	ColorManagementState* cms = wp_color_manager_get_state(wp_color_manager);
 
 	struct wp_image_description_creator_params_v1* builder =
-		wp_color_manager_v1_create_parametric_creator(registry.wp_color_manager);
+		wp_color_manager_v1_create_parametric_creator(wp_color_manager);
 	wp_image_description_creator_params_v1_set_primaries_named(builder, p_profile.first.first);
 	wp_image_description_creator_params_v1_set_tf_named(builder, p_profile.first.second);
 
@@ -10953,12 +10943,12 @@ void WaylandThread::window_set_color_profile(
 
 WaylandThread::ScreenData WaylandThread::screen_get_data(int p_screen) const
 {
-	ERR_FAIL_INDEX_V(p_screen, registry.wl_outputs.size(), make_screen_data());
+	ERR_FAIL_INDEX_V(p_screen, wl_outputs.size(), make_screen_data());
 
-	return wl_output_get_screen_state(registry.wl_outputs.get(p_screen))->second.second;
+	return wl_output_get_screen_state(wl_outputs.get(p_screen))->second.second;
 }
 
-int WaylandThread::get_screen_count() const { return registry.wl_outputs.size(); }
+int WaylandThread::get_screen_count() const { return wl_outputs.size(); }
 
 bool WaylandThread::input_has_touch() const { return has_touch; }
 
@@ -11121,7 +11111,7 @@ void WaylandThread::pointer_warp(const Point2i& p_to)
 
 	// NOTE: This is for compositors that don't support the pointer-warp protocol.
 	// It's hacked together and not guaranteed to work.
-	if (registry.wp_pointer_warp == nullptr) {
+	if (wp_pointer_warp == nullptr) {
 		if (ss->constraint_warping) {
 			return;
 		}
@@ -11284,24 +11274,22 @@ Error WaylandThread::init()
 
 	ERR_FAIL_NULL_V_MSG(wl_registry, ERR_UNAVAILABLE, "Can't obtain the Wayland registry global.");
 
-	registry.wayland_thread = this;
-
-	wl_registry_add_listener(wl_registry, &wl_registry_listener, &registry);
+	wl_registry_add_listener(wl_registry, &wl_registry_listener, this);
 
 	// Wait for registry to get notified from the compositor.
 	// TODO: Async?
 	wl_display_roundtrip(wl_display);
 
 	ERR_FAIL_NULL_V_MSG(
-		registry.wl_shm, ERR_UNAVAILABLE, "Can't obtain the Wayland shared memory global.");
+		wl_shm, ERR_UNAVAILABLE, "Can't obtain the Wayland shared memory global.");
 	ERR_FAIL_NULL_V_MSG(
-		registry.wl_compositor, ERR_UNAVAILABLE, "Can't obtain the Wayland compositor global.");
+		wl_compositor, ERR_UNAVAILABLE, "Can't obtain the Wayland compositor global.");
 	ERR_FAIL_NULL_V_MSG(
-		registry.xdg_wm_base, ERR_UNAVAILABLE, "Can't obtain the Wayland XDG shell global.");
+		xdg_wm_base, ERR_UNAVAILABLE, "Can't obtain the Wayland XDG shell global.");
 
 	// Embedded games can't access the decoration and icon protocol.
 	if (!Engine::is_embedded_in_editor()) {
-		if (!registry.xdg_decoration_manager) {
+		if (!xdg_decoration_manager) {
 #ifdef LIBDECOR_ENABLED
 			WARN_PRINT("Can't obtain the XDG decoration manager. Libdecor will be used for drawing "
 					   "CSDs, if available.");
@@ -11310,23 +11298,23 @@ Error WaylandThread::init()
 #endif // LIBDECOR_ENABLED
 		}
 
-		if (!registry.xdg_toplevel_icon_manager_name) {
+		if (!xdg_toplevel_icon_manager_name) {
 			WARN_PRINT("xdg-toplevel-icon protocol not found! Cannot set window icon.");
 		}
 	}
 
-	if (!registry.xdg_activation) {
+	if (!xdg_activation) {
 		WARN_PRINT("Can't obtain the XDG activation global. Attention requesting won't work!");
 	}
 
 #ifndef DBUS_ENABLED
-	if (!registry.wp_idle_inhibit_manager) {
+	if (!wp_idle_inhibit_manager) {
 		WARN_PRINT("Can't obtain the idle inhibition manager. The screen might turn off even after "
 				   "calling screen_set_keep_on()!");
 	}
 #endif // DBUS_ENABLED
 
-	if (!registry.wp_fifo_manager_name) {
+	if (!wp_fifo_manager_name) {
 		WARN_PRINT("FIFO protocol not found! Frame pacing will be degraded.");
 	}
 
@@ -11362,7 +11350,7 @@ void WaylandThread::cursor_set_visible(bool p_visible)
 {
 	cursor_visible = p_visible;
 
-	for (struct wl_seat* wl_seat : registry.wl_seats) {
+	for (struct wl_seat* wl_seat : wl_seats) {
 		SeatState* ss = wl_seat_get_seat_state(wl_seat);
 		ERR_FAIL_NULL(ss);
 
@@ -11374,7 +11362,7 @@ void WaylandThread::cursor_set_shape(DisplayServerEnums::CursorShape p_cursor_sh
 {
 	cursor_shape = p_cursor_shape;
 
-	for (struct wl_seat* wl_seat : registry.wl_seats) {
+	for (struct wl_seat* wl_seat : wl_seats) {
 		SeatState* ss = wl_seat_get_seat_state(wl_seat);
 		ERR_FAIL_NULL(ss);
 
@@ -11416,7 +11404,7 @@ void WaylandThread::cursor_shape_set_custom_image(
 	std::get<2>(cursor) = data_size;
 
 	// Create the Wayland buffer.
-	struct wl_shm_pool* wl_shm_pool = wl_shm_create_pool(registry.wl_shm, fd, data_size);
+	struct wl_shm_pool* wl_shm_pool = wl_shm_create_pool(wl_shm, fd, data_size);
 	// TODO: Make sure that WL_SHM_FORMAT_ARGB8888 format is supported. It
 	// technically isn't garaunteed to be supported, but I think that'd be a
 	// pretty unlikely thing to stumble upon.
@@ -11585,7 +11573,7 @@ void WaylandThread::selection_set_text(const String& p_text)
 {
 	SeatState* ss = wl_seat_get_seat_state(wl_seat_current);
 
-	if (registry.wl_data_device_manager == nullptr) {
+	if (wl_data_device_manager == nullptr) {
 		DEBUG_LOG_WAYLAND_THREAD(
 			"Couldn't set selection, wl_data_device_manager global not available.");
 		return;
@@ -11609,7 +11597,7 @@ void WaylandThread::selection_set_text(const String& p_text)
 	}
 
 	ss->wl_data_source_selection =
-		wl_data_device_manager_create_data_source(registry.wl_data_device_manager);
+		wl_data_device_manager_create_data_source(wl_data_device_manager);
 	wl_data_source_add_listener(ss->wl_data_source_selection, &wl_data_source_listener, ss);
 	wl_data_source_offer(ss->wl_data_source_selection, "text/plain;charset=utf-8");
 	wl_data_source_offer(ss->wl_data_source_selection, "text/plain");
@@ -11718,7 +11706,7 @@ void WaylandThread::primary_set_text(const String& p_text)
 {
 	SeatState* ss = wl_seat_get_seat_state(wl_seat_current);
 
-	if (registry.wp_primary_selection_device_manager == nullptr) {
+	if (wp_primary_selection_device_manager == nullptr) {
 		DEBUG_LOG_WAYLAND_THREAD("Couldn't set primary, protocol not available.");
 		return;
 	}
@@ -11742,7 +11730,7 @@ void WaylandThread::primary_set_text(const String& p_text)
 	}
 
 	ss->wp_primary_selection_source = zwp_primary_selection_device_manager_v1_create_source(
-		registry.wp_primary_selection_device_manager);
+		wp_primary_selection_device_manager);
 	zwp_primary_selection_source_v1_add_listener(
 		ss->wp_primary_selection_source, &wp_primary_selection_source_listener, ss);
 	zwp_primary_selection_source_v1_offer(
@@ -11761,7 +11749,7 @@ void WaylandThread::primary_set_text(const String& p_text)
 
 bool WaylandThread::supports_hdr() const
 {
-	ColorManagementState* color_state = wp_color_manager_get_state(registry.wp_color_manager);
+	ColorManagementState* color_state = wp_color_manager_get_state(wp_color_manager);
 	if (!color_state) {
 		return false;
 	}
@@ -11897,7 +11885,7 @@ bool WaylandThread::window_is_suspended(DisplayServerEnums::WindowID p_window_id
 	return windows[p_window_id].suspended;
 }
 
-bool WaylandThread::is_fifo_available() const { return registry.wp_fifo_manager_name != 0; }
+bool WaylandThread::is_fifo_available() const { return wp_fifo_manager_name != 0; }
 
 void WaylandThread::main_loop_callback()
 {
@@ -11978,13 +11966,13 @@ bool WaylandThread::window_wait_ready(DisplayServerEnums::WindowID p_window_id, 
 
 struct godot_embedding_compositor* WaylandThread::get_embedding_compositor()
 {
-	return registry.godot_embedding_compositor;
+	return godot_embedding_compositor;
 }
 
 ProcessID WaylandThread::embedded_compositor_get_focused_pid()
 {
 	EmbeddingCompositorState* ecomp_state =
-		godot_embedding_compositor_get_state(registry.godot_embedding_compositor);
+		godot_embedding_compositor_get_state(godot_embedding_compositor);
 	ERR_FAIL_NULL_V(ecomp_state, -1);
 
 	return std::get<2>(*ecomp_state);
@@ -12028,7 +12016,7 @@ void WaylandThread::destroy()
 	// We can't iterate directly on `global_names` as it gets mutated by the global
 	// remove handler.
 	LocalVector<uint32_t> global_names_to_delete;
-	for (uint32_t name : registry.global_names) {
+	for (uint32_t name : global_names) {
 		global_names_to_delete.push_back(name);
 	}
 
@@ -13628,7 +13616,7 @@ WaylandEmbedder::MessageStatus WaylandEmbedder::handle_request(LocalObjectHandle
 	if (std::get<0>(*object) == &wl_display_interface && p_opcode == WL_DISPLAY_GET_REGISTRY) {
 		// The gist of this is that the registry is a global and the compositor can
 		// quite simply take for granted that a single client can access any global
-		// bound from any registry. Let's remove all doubts by using a single
+		// bound from any  Let's remove all doubts by using a single
 		// registry (also for efficiency) and doing fancy remaps.
 		uint32_t local_registry_id = body[0];
 
@@ -23103,40 +23091,40 @@ void TTS_Linux::_speech_event(int p_msg_id, int p_type)
 		String language;
 
 		_load_voices();
-		const String* voice_lang = data->voices.getptr(message.voice);
+		const String* voice_lang = data->voices.getptr(std::get<1>(message));
 		if (voice_lang) {
 			language = *voice_lang;
 		}
 
-		PackedInt32Array breaks = TS->string_get_word_breaks(message.text, language);
+		PackedInt32Array breaks = TS->string_get_word_breaks(std::get<0>(message), language);
 		int prev_end = -1;
 		for (int i = 0; i < breaks.size(); i += 2) {
 			const int start = breaks[i];
 			const int end = breaks[i + 1];
 			if (prev_end != -1 && prev_end != start) {
-				text += message.text.substr(prev_end, start - prev_end);
+				text += std::get<0>(message).substr(prev_end, start - prev_end);
 			}
-			text += message.text.substr(start, end - start);
+			text += std::get<0>(message).substr(start, end - start);
 			text += "<mark name=\"" + String::num_int64(end, 10) + "\"/>";
 			prev_end = end;
 		}
 
-		spd_set_synthesis_voice(data->synth, message.voice.utf8().get_data());
-		spd_set_volume(data->synth, message.volume * 2 - 100);
-		spd_set_voice_pitch(data->synth, (message.pitch - 1) * 100);
+		spd_set_synthesis_voice(data->synth, std::get<1>(message).utf8().get_data());
+		spd_set_volume(data->synth, std::get<2>(message) * 2 - 100);
+		spd_set_voice_pitch(data->synth, (std::get<3>(message) - 1) * 100);
 		float rate = 0;
-		if (message.rate > 1.f) {
-			rate = std::log10(MIN(message.rate, 2.5f)) / std::log10(2.5f) * 100;
+		if (std::get<4>(message) > 1.f) {
+			rate = std::log10(MIN(std::get<4>(message), 2.5f)) / std::log10(2.5f) * 100;
 		}
-		else if (message.rate < 1.f) {
-			rate = std::log10(MAX(message.rate, 0.5f)) / std::log10(0.5f) * -100;
+		else if (std::get<4>(message) < 1.f) {
+			rate = std::log10(MAX(std::get<4>(message), 0.5f)) / std::log10(0.5f) * -100;
 		}
 		spd_set_voice_rate(data->synth, rate);
 		spd_set_data_mode(data->synth, SPD_DATA_SSML);
 		data->last_msg_id = spd_say(data->synth, SPD_TEXT, text.utf8().get_data());
-		data->ids[data->last_msg_id] = message.id;
+		data->ids[data->last_msg_id] = std::get<5>(message);
 		DisplayServer::tts_post_utterance_event(
-			DisplayServerEnums::TTS_UTTERANCE_STARTED, message.id);
+			DisplayServerEnums::TTS_UTTERANCE_STARTED, std::get<5>(message));
 
 		data->queue.pop_front();
 		data->speaking = true;
@@ -23170,13 +23158,13 @@ void TTS_Linux::speak(const String& p_text, const String& p_voice, int p_volume,
 		return;
 	}
 
-	TTSUtterance message;
-	message.text = p_text;
-	message.voice = p_voice;
-	message.volume = CLAMP(p_volume, 0, 100);
-	message.pitch = CLAMP(p_pitch, 0.f, 2.f);
-	message.rate = CLAMP(p_rate, 0.1f, 10.f);
-	message.id = p_utterance_id;
+	TTSUtterance message = make_tts_utterance();
+	std::get<0>(message) = p_text;
+	std::get<1>(message) = p_voice;
+	std::get<2>(message) = CLAMP(p_volume, 0, 100);
+	std::get<3>(message) = CLAMP(p_pitch, 0.f, 2.f);
+	std::get<4>(message) = CLAMP(p_rate, 0.1f, 10.f);
+	std::get<5>(message) = p_utterance_id;
 	data->queue.push_back(message);
 
 	if (is_paused()) {
@@ -23216,7 +23204,7 @@ void TTS_Linux::stop()
 	ERR_FAIL_NULL(data->synth);
 	for (TTSUtterance& message : data->queue) {
 		DisplayServer::tts_post_utterance_event(
-			DisplayServerEnums::TTS_UTTERANCE_CANCELED, message.id);
+			DisplayServerEnums::TTS_UTTERANCE_CANCELED, std::get<5>(message));
 	}
 	if ((data->last_msg_id != -1) && data->ids.has(data->last_msg_id)) {
 		DisplayServer::tts_post_utterance_event(
@@ -29421,8 +29409,9 @@ DisplayServerEnums::WindowID DisplayServerX11::_create_window(DisplayServerEnums
 
 #ifdef VULKAN_ENABLED
 			if (rendering_driver == "vulkan") {
-				wpd.vulkan.x11_window = wd.x11_window;
-				wpd.vulkan.display = x11_display;
+				wpd.vulkan = {};
+				wpd.vulkan[2] = (uintptr_t)wd.x11_window;
+				wpd.vulkan[0] = (uintptr_t)x11_display;
 			}
 #endif
 			Error err = rendering_context->window_create(id, &wpd);
@@ -30059,9 +30048,9 @@ DisplayServerX11::DisplayServerX11(const String& p_rendering_driver,
 
 #if defined(RD_ENABLED)
 	if (rendering_context) {
-		RenderingContextDriverVulkan::WindowPlatformData wpd;
-		wpd.x11_window = x11_win;
-		wpd.display = x11_display;
+		RenderingContextDriverVulkan::WindowPlatformData wpd = {};
+		wpd[2] = (uintptr_t)x11_win;
+		wpd[0] = (uintptr_t)x11_display;
 
 		Error err = rendering_context->window_create(DisplayServerEnums::MAIN_WINDOW_ID, &wpd);
 		if (err != OK) {
@@ -32380,8 +32369,8 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(
 	if (surface_mode == SURFACE_WAYLAND) {
 		VkWaylandSurfaceCreateInfoKHR create_info = {};
 		create_info.sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR;
-		create_info.display = (struct wl_display*)wpd->display;
-		create_info.surface = wpd->wl_surface;
+		create_info.display = (struct wl_display*)(*wpd)[0];
+		create_info.surface = (struct wl_surface*)(*wpd)[1];
 		err = vkCreateWaylandSurfaceKHR(instance_get(), &create_info,
 			get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
 	} else
@@ -32390,16 +32379,15 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(
 #ifdef X11_ENABLED
 		VkXlibSurfaceCreateInfoKHR create_info = {};
 		create_info.sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR;
-		create_info.dpy = (Display*)wpd->display;
-		create_info.window = (::Window)wpd->x11_window;
+		create_info.dpy = (Display*)(*wpd)[0];
+		create_info.window = (::Window)(*wpd)[2];
 		err = vkCreateXlibSurfaceKHR(instance_get(), &create_info,
 			get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
 #endif
 	}
 	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
 
-	Surface* surface = memnew(Surface);
-	surface->vk_surface = vk_surface;
+	Surface* surface = memnew(Surface(make_surface(vk_surface)));
 	return SurfaceID(surface);
 }
 

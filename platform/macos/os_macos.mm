@@ -1333,8 +1333,8 @@ void MIDIDriverCoreMidi::read(const MIDIPacketList *packet_list, void *read_proc
 	if (!MIDIDriver::data) {
 		return;
 	}
-	MutexLock lock(MIDIDriver::data->mutex);
-	if (!MIDIDriver::data->core_midi_closed) {
+	MutexLock lock(std::get<2>(*MIDIDriver::data));
+	if (!std::get<9>(*MIDIDriver::data)) {
 		MIDIDriver::Parser *source = static_cast<MIDIDriver::Parser *>(src_conn_ref_con);
 		const MIDIPacket *packet = packet_list->packet;
 		for (UInt32 packet_index = 0; packet_index < packet_list->numPackets; packet_index++) {
@@ -1354,7 +1354,7 @@ void MIDIDriverCoreMidi::finalize() {
 
 Error MIDIDriverCoreMidi::open() {
 	ERR_FAIL_NULL_V(MIDIDriver::data, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V_MSG(MIDIDriver::data->core_client || MIDIDriver::data->core_midi_closed, FAILED,
+	ERR_FAIL_COND_V_MSG(std::get<7>(*MIDIDriver::data) || std::get<9>(*MIDIDriver::data), FAILED,
 			"MIDIDriverCoreMidi cannot be reopened.");
 
 	CFStringRef name = CFStringCreateWithCString(nullptr, "Godot", kCFStringEncodingASCII);
@@ -1365,7 +1365,7 @@ Error MIDIDriverCoreMidi::open() {
 		ERR_PRINT("MIDIClientCreate failed, code: " + itos(result));
 		return ERR_CANT_OPEN;
 	}
-	MIDIDriver::data->core_client = (uint32_t)client;
+	std::get<7>(*MIDIDriver::data) = (uint32_t)client;
 
 	MIDIPortRef port_in = 0;
 	result = MIDIInputPortCreate(client, CFSTR("Godot Input"), MIDIDriverCoreMidi::read, nullptr, &port_in);
@@ -1373,7 +1373,7 @@ Error MIDIDriverCoreMidi::open() {
 		ERR_PRINT("MIDIInputPortCreate failed, code: " + itos(result));
 		return ERR_CANT_OPEN;
 	}
-	MIDIDriver::data->core_port_in = (uint32_t)port_in;
+	std::get<8>(*MIDIDriver::data) = (uint32_t)port_in;
 
 	int source_count = MIDIGetNumberOfSources();
 	int connection_index = 0;
@@ -1385,7 +1385,7 @@ Error MIDIDriverCoreMidi::open() {
 			if (res != noErr) {
 				memdelete(conn);
 			} else {
-				MIDIDriver::data->connected_ptrs.push_back(conn);
+				std::get<5>(*MIDIDriver::data).push_back(conn);
 
 				CFStringRef nameRef = nullptr;
 				char cname[256];
@@ -1407,26 +1407,26 @@ void MIDIDriverCoreMidi::close() {
 		return;
 	}
 
-	MIDIDriver::data->mutex.lock();
-	MIDIDriver::data->core_midi_closed = true;
-	MIDIDriver::data->mutex.unlock();
+	std::get<2>(*MIDIDriver::data).lock();
+	std::get<9>(*MIDIDriver::data) = true;
+	std::get<2>(*MIDIDriver::data).unlock();
 
-	for (MIDIDriver::Parser *conn : MIDIDriver::data->connected_ptrs) {
-		MIDIPortDisconnectSource((MIDIPortRef)MIDIDriver::data->core_port_in, (MIDIEndpointRef)conn->backend_ep);
+	for (MIDIDriver::Parser *conn : std::get<5>(*MIDIDriver::data)) {
+		MIDIPortDisconnectSource((MIDIPortRef)std::get<8>(*MIDIDriver::data), (MIDIEndpointRef)conn->backend_ep);
 		memdelete(conn);
 	}
 
-	MIDIDriver::data->connected_ptrs.clear();
+	std::get<5>(*MIDIDriver::data).clear();
 	MIDIDriver::clear_connected_inputs();
 
-	if (MIDIDriver::data->core_port_in != 0) {
-		MIDIPortDispose((MIDIPortRef)MIDIDriver::data->core_port_in);
-		MIDIDriver::data->core_port_in = 0;
+	if (std::get<8>(*MIDIDriver::data) != 0) {
+		MIDIPortDispose((MIDIPortRef)std::get<8>(*MIDIDriver::data));
+		std::get<8>(*MIDIDriver::data) = 0;
 	}
 
-	if (MIDIDriver::data->core_client != 0) {
-		MIDIClientDispose((MIDIClientRef)MIDIDriver::data->core_client);
-		MIDIDriver::data->core_client = 0;
+	if (std::get<7>(*MIDIDriver::data) != 0) {
+		MIDIClientDispose((MIDIClientRef)std::get<7>(*MIDIDriver::data));
+		std::get<7>(*MIDIDriver::data) = 0;
 	}
 }
 
@@ -1954,17 +1954,17 @@ GodotApplication *GodotApp = nil;
 
 	DisplayServerMacOS *ds = DisplayServer::driver_as<DisplayServerMacOS>();
 	if (ds && keycode != Key::NONE) {
-		DisplayServerMacOS::KeyEvent ke;
+		DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
 
-		ke.window_id = ds->_get_focused_window_or_popup();
-		ke.macos_state = 0;
-		ke.pressed = state;
-		ke.echo = repeat;
-		ke.keycode = keycode;
-		ke.physical_keycode = keycode;
-		ke.key_label = keycode;
-		ke.unicode = 0;
-		ke.raw = true;
+		std::get<0>(ke) = ds->_get_focused_window_or_popup();
+		std::get<1>(ke) = 0;
+		std::get<2>(ke) = state;
+		std::get<3>(ke) = repeat;
+		std::get<5>(ke) = keycode;
+		std::get<6>(ke) = keycode;
+		std::get<7>(ke) = keycode;
+		std::get<8>(ke) = 0;
+		std::get<4>(ke) = true;
 
 		ds->push_to_key_event_buffer(ke);
 	}
@@ -2435,20 +2435,20 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 		TTSUtterance &message = queue.front()->get();
 
 		AVSpeechSynthesizer *av_synth = synth;
-		AVSpeechUtterance *new_utterance = [[AVSpeechUtterance alloc] initWithString:[NSString stringWithUTF8String:message.text.utf8().get_data()]];
-		[new_utterance setVoice:[AVSpeechSynthesisVoice voiceWithIdentifier:[NSString stringWithUTF8String:message.voice.utf8().get_data()]]];
-		if (message.rate > 1.f) {
-			[new_utterance setRate:Math::remap(message.rate, 1.f, 10.f, AVSpeechUtteranceDefaultSpeechRate, AVSpeechUtteranceMaximumSpeechRate)];
-		} else if (message.rate < 1.f) {
-			[new_utterance setRate:Math::remap(message.rate, 0.1f, 1.f, AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate)];
+		AVSpeechUtterance *new_utterance = [[AVSpeechUtterance alloc] initWithString:[NSString stringWithUTF8String:std::get<0>(message).utf8().get_data()]];
+		[new_utterance setVoice:[AVSpeechSynthesisVoice voiceWithIdentifier:[NSString stringWithUTF8String:std::get<1>(message).utf8().get_data()]]];
+		if (std::get<4>(message) > 1.f) {
+			[new_utterance setRate:Math::remap(std::get<4>(message), 1.f, 10.f, AVSpeechUtteranceDefaultSpeechRate, AVSpeechUtteranceMaximumSpeechRate)];
+		} else if (std::get<4>(message) < 1.f) {
+			[new_utterance setRate:Math::remap(std::get<4>(message), 0.1f, 1.f, AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate)];
 		}
-		[new_utterance setPitchMultiplier:message.pitch];
-		[new_utterance setVolume:(Math::remap(message.volume, 0.f, 100.f, 0.f, 1.f))];
+		[new_utterance setPitchMultiplier:std::get<3>(message)];
+		[new_utterance setVolume:(Math::remap(std::get<2>(message), 0.f, 100.f, 0.f, 1.f))];
 
-		ids[new_utterance] = message.id;
+		ids[new_utterance] = std::get<5>(message);
 		[av_synth speakUtterance:new_utterance];
 
-		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, message.id);
+		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, std::get<5>(message));
 		queue.pop_front();
 
 		speaking = true;
@@ -2467,7 +2467,7 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 
 - (void)stopSpeaking {
 	for (TTSUtterance &message : queue) {
-		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, message.id);
+		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, std::get<5>(message));
 	}
 	queue.clear();
 	AVSpeechSynthesizer *av_synth = synth;
@@ -2494,13 +2494,13 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 		return;
 	}
 
-	TTSUtterance message;
-	message.text = text;
-	message.voice = voice;
-	message.volume = CLAMP(volume, 0, 100);
-	message.pitch = CLAMP(pitch, 0.f, 2.f);
-	message.rate = CLAMP(rate, 0.1f, 10.f);
-	message.id = utterance_id;
+	TTSUtterance message = make_tts_utterance();
+	std::get<0>(message) = text;
+	std::get<1>(message) = voice;
+	std::get<2>(message) = CLAMP(volume, 0, 100);
+	std::get<3>(message) = CLAMP(pitch, 0.f, 2.f);
+	std::get<4>(message) = CLAMP(rate, 0.1f, 10.f);
+	std::get<5>(message) = utterance_id;
 	queue.push_back(message);
 
 	if ([self isPaused]) {
@@ -2703,7 +2703,7 @@ DisplayServerEnums::WindowID DisplayServerMacOS::_create_window(DisplayServerEnu
 			} wpd;
 #ifdef VULKAN_ENABLED
 			if (rendering_driver == "vulkan") {
-				wpd.vulkan.layer_ptr = (void *const *)&layer;
+				wpd.vulkan = {}; wpd.vulkan[3] = (uintptr_t)(void *const *)&layer;
 			}
 #endif
 #ifdef METAL_ENABLED
@@ -3020,51 +3020,51 @@ void DisplayServerMacOS::_process_key_events() {
 	Ref<InputEventKey> k;
 	for (int i = 0; i < key_event_pos; i++) {
 		const KeyEvent &ke = key_event_buffer[i];
-		if (ke.raw) {
+		if (std::get<4>(ke)) {
 			// Non IME input - no composite characters, pass events as is.
 			k.instantiate();
 
-			k->set_window_id(ke.window_id);
-			get_key_modifier_state(ke.macos_state, k);
-			k->set_pressed(ke.pressed);
-			k->set_echo(ke.echo);
-			k->set_keycode(ke.keycode);
-			k->set_physical_keycode(ke.physical_keycode);
-			k->set_key_label(ke.key_label);
-			k->set_unicode(ke.unicode);
-			k->set_location(ke.location);
+			k->set_window_id(std::get<0>(ke));
+			get_key_modifier_state(std::get<1>(ke), k);
+			k->set_pressed(std::get<2>(ke));
+			k->set_echo(std::get<3>(ke));
+			k->set_keycode(std::get<5>(ke));
+			k->set_physical_keycode(std::get<6>(ke));
+			k->set_key_label(std::get<7>(ke));
+			k->set_unicode(std::get<8>(ke));
+			k->set_location(std::get<9>(ke));
 
 			_push_input(k);
 		} else {
 			// IME input.
-			if ((i == 0 && ke.keycode == Key::NONE) || (i > 0 && key_event_buffer[i - 1].keycode == Key::NONE)) {
+			if ((i == 0 && std::get<5>(ke) == Key::NONE) || (i > 0 && std::get<5>(key_event_buffer[i - 1]) == Key::NONE)) {
 				k.instantiate();
 
-				k->set_window_id(ke.window_id);
-				get_key_modifier_state(ke.macos_state, k);
-				k->set_pressed(ke.pressed);
-				k->set_echo(ke.echo);
+				k->set_window_id(std::get<0>(ke));
+				get_key_modifier_state(std::get<1>(ke), k);
+				k->set_pressed(std::get<2>(ke));
+				k->set_echo(std::get<3>(ke));
 				k->set_keycode(Key::NONE);
 				k->set_physical_keycode(Key::NONE);
 				k->set_key_label(Key::NONE);
-				k->set_unicode(ke.unicode);
+				k->set_unicode(std::get<8>(ke));
 
 				_push_input(k);
 			}
-			if (ke.keycode != Key::NONE) {
+			if (std::get<5>(ke) != Key::NONE) {
 				k.instantiate();
 
-				k->set_window_id(ke.window_id);
-				get_key_modifier_state(ke.macos_state, k);
-				k->set_pressed(ke.pressed);
-				k->set_echo(ke.echo);
-				k->set_keycode(ke.keycode);
-				k->set_physical_keycode(ke.physical_keycode);
-				k->set_key_label(ke.key_label);
-				k->set_location(ke.location);
+				k->set_window_id(std::get<0>(ke));
+				get_key_modifier_state(std::get<1>(ke), k);
+				k->set_pressed(std::get<2>(ke));
+				k->set_echo(std::get<3>(ke));
+				k->set_keycode(std::get<5>(ke));
+				k->set_physical_keycode(std::get<6>(ke));
+				k->set_key_label(std::get<7>(ke));
+				k->set_location(std::get<9>(ke));
 
-				if (i + 1 < key_event_pos && key_event_buffer[i + 1].keycode == Key::NONE) {
-					k->set_unicode(key_event_buffer[i + 1].unicode);
+				if (i + 1 < key_event_pos && std::get<5>(key_event_buffer[i + 1]) == Key::NONE) {
+					k->set_unicode(std::get<8>(key_event_buffer[i + 1]));
 				}
 
 				_push_input(k);
@@ -7738,17 +7738,17 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 			continue;
 		}
 
-		DisplayServerMacOS::KeyEvent ke;
+		DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
 
-		ke.window_id = window_id;
-		ke.macos_state = 0;
-		ke.pressed = true;
-		ke.echo = false;
-		ke.raw = false; // IME input event.
-		ke.keycode = Key::NONE;
-		ke.physical_keycode = Key::NONE;
-		ke.key_label = Key::NONE;
-		ke.unicode = fix_unicode(codepoint);
+		std::get<0>(ke) = window_id;
+		std::get<1>(ke) = 0;
+		std::get<2>(ke) = true;
+		std::get<3>(ke) = false;
+		std::get<4>(ke) = false; // IME input event.
+		std::get<5>(ke) = Key::NONE;
+		std::get<6>(ke) = Key::NONE;
+		std::get<7>(ke) = Key::NONE;
+		std::get<8>(ke) = fix_unicode(codepoint);
 
 		ds->push_to_key_event_buffer(ke);
 	}
@@ -8118,38 +8118,38 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 
 			String u32text = String::utf16(text.ptr(), text.length());
 
-			DisplayServerMacOS::KeyEvent ke;
-			ke.window_id = window_id;
-			ke.macos_state = [event modifierFlags];
-			ke.pressed = true;
-			ke.echo = [event isARepeat];
-			ke.keycode = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
-			ke.physical_keycode = KeyMappingMacOS::translate_key([event keyCode]);
-			ke.key_label = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
-			ke.raw = true;
+			DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
+			std::get<0>(ke) = window_id;
+			std::get<1>(ke) = [event modifierFlags];
+			std::get<2>(ke) = true;
+			std::get<3>(ke) = [event isARepeat];
+			std::get<5>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
+			std::get<6>(ke) = KeyMappingMacOS::translate_key([event keyCode]);
+			std::get<7>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
+			std::get<4>(ke) = true;
 
 			if (u32text.is_empty()) {
-				ke.unicode = 0;
+				std::get<8>(ke) = 0;
 				ds->push_to_key_event_buffer(ke);
 			}
 			for (int i = 0; i < u32text.length(); i++) {
 				const char32_t codepoint = u32text[i];
-				ke.unicode = fix_unicode(codepoint);
+				std::get<8>(ke) = fix_unicode(codepoint);
 				ds->push_to_key_event_buffer(ke);
 			}
 		} else {
-			DisplayServerMacOS::KeyEvent ke;
+			DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
 
-			ke.window_id = window_id;
-			ke.macos_state = [event modifierFlags];
-			ke.pressed = true;
-			ke.echo = [event isARepeat];
-			ke.keycode = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
-			ke.physical_keycode = KeyMappingMacOS::translate_key([event keyCode]);
-			ke.key_label = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
-			ke.unicode = 0;
-			ke.location = KeyMappingMacOS::translate_location([event keyCode]);
-			ke.raw = false;
+			std::get<0>(ke) = window_id;
+			std::get<1>(ke) = [event modifierFlags];
+			std::get<2>(ke) = true;
+			std::get<3>(ke) = [event isARepeat];
+			std::get<5>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
+			std::get<6>(ke) = KeyMappingMacOS::translate_key([event keyCode]);
+			std::get<7>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
+			std::get<8>(ke) = 0;
+			std::get<9>(ke) = KeyMappingMacOS::translate_location([event keyCode]);
+			std::get<4>(ke) = false;
 
 			ds->push_to_key_event_buffer(ke);
 		}
@@ -8168,11 +8168,11 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 	}
 	ignore_momentum_scroll = true;
 
-	DisplayServerMacOS::KeyEvent ke;
+	DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
 
-	ke.window_id = window_id;
-	ke.echo = false;
-	ke.raw = true;
+	std::get<0>(ke) = window_id;
+	std::get<3>(ke) = false;
+	std::get<4>(ke) = true;
 
 	int key = [event keyCode];
 	int mod = [event modifierFlags];
@@ -8180,41 +8180,41 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 	if (key == 0x36 || key == 0x37) {
 		if (mod & NSEventModifierFlagCommand) {
 			mod &= ~NSEventModifierFlagCommand;
-			ke.pressed = true;
+			std::get<2>(ke) = true;
 		} else {
-			ke.pressed = false;
+			std::get<2>(ke) = false;
 		}
 	} else if (key == 0x38 || key == 0x3c) {
 		if (mod & NSEventModifierFlagShift) {
 			mod &= ~NSEventModifierFlagShift;
-			ke.pressed = true;
+			std::get<2>(ke) = true;
 		} else {
-			ke.pressed = false;
+			std::get<2>(ke) = false;
 		}
 	} else if (key == 0x3a || key == 0x3d) {
 		if (mod & NSEventModifierFlagOption) {
 			mod &= ~NSEventModifierFlagOption;
-			ke.pressed = true;
+			std::get<2>(ke) = true;
 		} else {
-			ke.pressed = false;
+			std::get<2>(ke) = false;
 		}
 	} else if (key == 0x3b || key == 0x3e) {
 		if (mod & NSEventModifierFlagControl) {
 			mod &= ~NSEventModifierFlagControl;
-			ke.pressed = true;
+			std::get<2>(ke) = true;
 		} else {
-			ke.pressed = false;
+			std::get<2>(ke) = false;
 		}
 	} else {
 		return;
 	}
 
-	ke.macos_state = mod;
-	ke.keycode = KeyMappingMacOS::remap_key(key, mod, false);
-	ke.physical_keycode = KeyMappingMacOS::translate_key(key);
-	ke.key_label = KeyMappingMacOS::remap_key(key, mod, true);
-	ke.unicode = 0;
-	ke.location = KeyMappingMacOS::translate_location(key);
+	std::get<1>(ke) = mod;
+	std::get<5>(ke) = KeyMappingMacOS::remap_key(key, mod, false);
+	std::get<6>(ke) = KeyMappingMacOS::translate_key(key);
+	std::get<7>(ke) = KeyMappingMacOS::remap_key(key, mod, true);
+	std::get<8>(ke) = 0;
+	std::get<9>(ke) = KeyMappingMacOS::translate_location(key);
 
 	ds->push_to_key_event_buffer(ke);
 }
@@ -8232,18 +8232,18 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 	}
 
 	if (!ime_input_event_in_progress) {
-		DisplayServerMacOS::KeyEvent ke;
+		DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
 
-		ke.window_id = window_id;
-		ke.macos_state = [event modifierFlags];
-		ke.pressed = false;
-		ke.echo = [event isARepeat];
-		ke.keycode = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
-		ke.physical_keycode = KeyMappingMacOS::translate_key([event keyCode]);
-		ke.key_label = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
-		ke.unicode = 0;
-		ke.location = KeyMappingMacOS::translate_location([event keyCode]);
-		ke.raw = true;
+		std::get<0>(ke) = window_id;
+		std::get<1>(ke) = [event modifierFlags];
+		std::get<2>(ke) = false;
+		std::get<3>(ke) = [event isARepeat];
+		std::get<5>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
+		std::get<6>(ke) = KeyMappingMacOS::translate_key([event keyCode]);
+		std::get<7>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
+		std::get<8>(ke) = 0;
+		std::get<9>(ke) = KeyMappingMacOS::translate_location([event keyCode]);
+		std::get<4>(ke) = true;
 
 		ds->push_to_key_event_buffer(ke);
 	}
@@ -11505,14 +11505,13 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 
 	VkMetalSurfaceCreateInfoEXT create_info = {};
 	create_info.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
-	create_info.pLayer = (CAMetalLayer *)*wpd->layer_ptr;
+	create_info.pLayer = (CAMetalLayer *)*(void *const *)(*wpd)[3];
 
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
 	VkResult err = vkCreateMetalSurfaceEXT(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
 	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
 
-	Surface *surface = memnew(Surface);
-	surface->vk_surface = vk_surface;
+	Surface *surface = memnew(Surface(make_surface(vk_surface)));
 	return SurfaceID(surface);
 }
 
@@ -11982,7 +11981,7 @@ DisplayServerMacOSEmbedded::DisplayServerMacOSEmbedded(const String &p_rendering
 		} wpd;
 #ifdef VULKAN_ENABLED
 		if (rendering_driver == "vulkan") {
-			wpd.vulkan.layer_ptr = (void *const *)&layer;
+			wpd.vulkan = {}; wpd.vulkan[3] = (uintptr_t)(void *const *)&layer;
 		}
 #endif
 #ifdef METAL_ENABLED
@@ -12017,7 +12016,7 @@ DisplayServerMacOSEmbedded::DisplayServerMacOSEmbedded(const String &p_rendering
 	}
 #endif
 
-	CGFloat display_scale = state.screen_max_scale;
+	CGFloat display_scale = std::get<0>(state);
 	CGFloat render_scale = screen_get_max_scale();
 	layer.contentsScale = render_scale;
 	layer.magnificationFilter = kCAFilterNearest;
@@ -12301,7 +12300,7 @@ float DisplayServerMacOSEmbedded::screen_get_scale(int p_screen) const {
 		case DisplayServerEnums::SCREEN_PRIMARY:
 		case DisplayServerEnums::SCREEN_OF_MAIN_WINDOW:
 		case 0:
-			return state.screen_window_scale;
+			return std::get<2>(state);
 		default:
 			return 1.0f;
 	}
@@ -12380,7 +12379,7 @@ void DisplayServerMacOSEmbedded::_window_set_size(const Size2i p_size, DisplaySe
 	[CATransaction begin];
 	[CATransaction setDisableActions:YES];
 
-	CGFloat display_scale = state.screen_max_scale;
+	CGFloat display_scale = std::get<0>(state);
 	CGFloat render_scale = screen_get_max_scale();
 	CGRect bounds = CGRectMake(0, 0, p_size.width, p_size.height);
 	bounds = CGRectApplyAffineTransform(bounds, CGAffineTransformInvert(CGAffineTransformMakeScale(display_scale, display_scale)));
@@ -12479,11 +12478,11 @@ float DisplayServerMacOSEmbedded::screen_get_max_scale() const {
 	if (!OS::is_hidpi_allowed()) {
 		return 1.0f;
 	}
-	return state.screen_max_scale;
+	return std::get<0>(state);
 }
 
 Size2i DisplayServerMacOSEmbedded::_source_to_render_size(const Size2i &p_source_size) const {
-	CGFloat display_scale = state.screen_max_scale;
+	CGFloat display_scale = std::get<0>(state);
 	CGFloat render_scale = screen_get_max_scale();
 	return Size2i((int)(p_source_size.width / display_scale * render_scale),
 			(int)(p_source_size.height / display_scale * render_scale));
@@ -12523,8 +12522,8 @@ void DisplayServerMacOSEmbedded::window_get_edr_values(DisplayServerEnums::Windo
 		*v = val; \
 	}
 
-	SET_VAL(r_max_potential_edr_value, state.screen_max_edr);
-	SET_VAL(r_max_edr_value, state.screen_max_potential_edr);
+	SET_VAL(r_max_potential_edr_value, std::get<4>(state));
+	SET_VAL(r_max_edr_value, std::get<5>(state));
 
 #undef SET_VAL
 }
@@ -12540,19 +12539,19 @@ void DisplayServerMacOSEmbedded::set_state(const DisplayServerMacOSEmbeddedState
 		return;
 	}
 
-	uint32_t old_display_id = state.display_id;
-	float old_scale = state.screen_max_scale;
+	uint32_t old_display_id = std::get<3>(state);
+	float old_scale = std::get<0>(state);
 
 	state = p_state;
 
-	if (state.display_id != old_display_id) {
+	if (std::get<3>(state) != old_display_id) {
 #if defined(GLES3_ENABLED)
 		if (gl_manager) {
-			gl_manager->set_display_id(state.display_id);
+			gl_manager->set_display_id(std::get<3>(state));
 		}
 #endif
 	}
-	if (state.screen_max_scale != old_scale) {
+	if (std::get<0>(state) != old_scale) {
 		// Recover source pixel size from current bounds using the old display scale.
 		CGSize bounds_size = layer.bounds.size;
 		Size2i source_size((int)(bounds_size.width * old_scale), (int)(bounds_size.height * old_scale));
@@ -12614,35 +12613,35 @@ void DisplayServerMacOSEmbedded::swap_buffers() {
 #endif
 }
 
-void DisplayServerMacOSEmbeddedState::serialize(PackedByteArray &r_data) {
+void macos_embedded_state_serialize(const DisplayServerMacOSEmbeddedState &p_state, PackedByteArray &r_data) {
 	r_data.resize(32);
 
 	uint8_t *data = r_data.ptrw();
-	data += encode_float(screen_max_scale, data);
-	data += encode_float(screen_dpi, data);
-	data += encode_float(screen_window_scale, data);
-	data += encode_uint32(display_id, data);
-	data += encode_double(screen_max_edr, data);
-	data += encode_double(screen_max_potential_edr, data);
+	data += encode_float(std::get<0>(p_state), data);
+	data += encode_float(std::get<1>(p_state), data);
+	data += encode_float(std::get<2>(p_state), data);
+	data += encode_uint32(std::get<3>(p_state), data);
+	data += encode_double(std::get<4>(p_state), data);
+	data += encode_double(std::get<5>(p_state), data);
 
 	// Assert we had enough space.
 	DEV_ASSERT(r_data.size() >= (data - r_data.ptrw()));
 }
 
-Error DisplayServerMacOSEmbeddedState::deserialize(const PackedByteArray &p_data) {
+Error macos_embedded_state_deserialize(DisplayServerMacOSEmbeddedState &r_state, const PackedByteArray &p_data) {
 	const uint8_t *data = p_data.ptr();
 
-	screen_max_scale = decode_float(data);
+	std::get<0>(r_state) = decode_float(data);
 	data += sizeof(float);
-	screen_dpi = decode_float(data);
+	std::get<1>(r_state) = decode_float(data);
 	data += sizeof(float);
-	screen_window_scale = decode_float(data);
+	std::get<2>(r_state) = decode_float(data);
 	data += sizeof(float);
-	display_id = decode_uint32(data);
+	std::get<3>(r_state) = decode_uint32(data);
 	data += sizeof(uint32_t);
-	screen_max_edr = decode_double(data);
+	std::get<4>(r_state) = decode_double(data);
 	data += sizeof(double);
-	screen_max_potential_edr = decode_double(data);
+	std::get<5>(r_state) = decode_double(data);
 
 	return OK;
 }
@@ -12832,8 +12831,8 @@ Error EmbeddedDebugger::_msg_ds_state(const Array& p_args)
 	ERR_FAIL_COND_V_MSG(p_args.size() != 1, ERR_INVALID_PARAMETER,
 		"Invalid number of arguments for 'ds_state' message.");
 	PackedByteArray buf = p_args[0];
-	DisplayServerMacOSEmbeddedState state;
-	state.deserialize(buf);
+	DisplayServerMacOSEmbeddedState state = make_macos_embedded_state();
+	macos_embedded_state_deserialize(state, buf);
 	data->first->set_state(state);
 	return OK;
 }

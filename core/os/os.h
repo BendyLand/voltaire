@@ -451,7 +451,7 @@ public:
 
 	using GDExtensionData = Pair<Pair<bool, String*>, Pair<bool, Vector<String>*>>;
 
-private:
+public:
 	static inline uint64_t target_ticks = 0;
 	static inline String _execpath;
 	static inline List<String> _cmdline;
@@ -495,10 +495,7 @@ private:
 
 	static bool _check_internal_feature_support(const String& p_feature);
 
-	friend class Main;
 	friend int test_main(int p_argc, char* p_argv[]);
-
-public:
 	static void _set_logger(CompositeLogger* p_logger);
 	static inline bool _initialized = false;
 	static inline CompositeLogger* _logger = nullptr;
@@ -1663,19 +1660,7 @@ namespace MIDIDriver
 		bool skipping_sys_ex = false;
 	};
 
-	struct Data
-	{
-		PackedStringArray connected_input_names;
-		Thread thread;
-		Mutex mutex;
-		SafeFlag exit_thread;
-		Vector<Parser> connected_inputs;
-		Vector<Parser*> connected_ptrs;
-		Vector<void*> win_sources;
-		uint32_t core_client = 0;
-		uint32_t core_port_in = 0;
-		bool core_midi_closed = false;
-	};
+	using Data = std::tuple<PackedStringArray, Thread, Mutex, SafeFlag, Vector<Parser>, Vector<Parser*>, Vector<void*>, uint32_t, uint32_t, bool>;
 
 	inline Data* data = nullptr;
 
@@ -1851,25 +1836,12 @@ public:
 
 	typedef void (*EventDispatchFunc)(const InputEvent& p_event);
 
-	struct ActionState
+	using ActionDeviceState = std::tuple<std::array<bool, MAX_EVENT>, std::array<float, MAX_EVENT>, std::array<float, MAX_EVENT>, std::array<InputEventType, MAX_EVENT>>;
+	using ActionState = std::tuple<uint64_t, uint64_t, uint64_t, uint64_t, bool, bool, float, HashMap<int, ActionDeviceState>, bool, float, float>;
+	static inline ActionState make_action_state()
 	{
-		uint64_t pressed_physics_frame = UINT64_MAX;
-		uint64_t pressed_process_frame = UINT64_MAX;
-		uint64_t released_physics_frame = UINT64_MAX;
-		uint64_t released_process_frame = UINT64_MAX;
-		bool exact = true;
-
-		using DeviceState = std::tuple<std::array<bool, MAX_EVENT>, std::array<float, MAX_EVENT>, std::array<float, MAX_EVENT>, std::array<InputEventType, MAX_EVENT>>;
-
-		bool api_pressed = false;
-		float api_strength = 0.0;
-		HashMap<int, DeviceState> device_states;
-
-		// Cache.
-		bool cache_pressed = false;
-		float cache_strength = false;
-		float cache_raw_strength = false;
-	};
+		return ActionState(UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX, true, false, 0.0f, HashMap<int, ActionDeviceState>(), false, 0.0f, 0.0f);
+	}
 
 	using VibrationInfo = Pair<Pair<float, float>, Pair<float, uint64_t>>;
 
@@ -1878,37 +1850,16 @@ public:
 	using TouchpadFingerInfo = Pair<Vector2, float>;
 	using TouchpadInfo = Pair<int, HashMap<uint16_t, TouchpadFingerInfo>>;
 
-	struct VelocityTrack
-	{
-		uint64_t last_tick = 0;
-		Vector2 velocity;
-		Vector2 screen_velocity;
-		Vector2 accum;
-		Vector2 screen_accum;
-		float accum_t = 0.0f;
-		float min_ref_frame;
-		float max_ref_frame;
+	using VelocityTrack = std::tuple<uint64_t, Vector2, Vector2, Vector2, Vector2, float, float, float>;
+	static VelocityTrack make_velocity_track();
+	static void velocity_track_update(VelocityTrack& r_track, const Vector2& p_delta_p, const Vector2& p_screen_delta_p);
+	static void velocity_track_reset(VelocityTrack& r_track);
 
-		void update(const Vector2& p_delta_p, const Vector2& p_screen_delta_p);
-		void reset();
-		VelocityTrack();
-	};
-
-	struct Joypad
+	using Joypad = std::tuple<String, String, bool, bool, std::array<bool, (size_t)JoyButton::MAX>, std::array<float, (size_t)JoyAxis::MAX>, HatMask, int, int, bool, bool, void*>;
+	static inline Joypad make_joypad()
 	{
-		String name;
-		String uid;
-		bool connected = false;
-		bool is_known = false;
-		bool last_buttons[(size_t)JoyButton::MAX] = {false};
-		float last_axis[(size_t)JoyAxis::MAX] = {0.0f};
-		HatMask last_hat = HatMask::CENTER;
-		int mapping = -1;
-		int hat_current = 0;
-		bool has_light = false;
-		bool has_vibration = false;
-		void* features = nullptr;
-	};
+		return Joypad(String(), String(), false, false, {}, {}, HatMask::CENTER, -1, 0, false, false, nullptr);
+	}
 
 	enum JoyType
 	{
@@ -1970,7 +1921,7 @@ public:
 		HashMap<int, MotionInfo> joy_motion;
 		HashMap<int, TouchpadInfo> joy_touch;
 
-		VelocityTrack mouse_velocity_track;
+		VelocityTrack mouse_velocity_track = make_velocity_track();
 		HashMap<int, VelocityTrack> touch_velocity_track;
 		HashMap<int, Joypad> joy_names;
 
@@ -2217,31 +2168,15 @@ typedef struct SDL_Gamepad SDL_Gamepad;
 class JoypadSDL
 {
 public:
-	class Joypad
-	{
-	public:
-		bool attached = false;
-		String guid;
-
-		SDL_JoystickID sdl_instance_idx;
-
-		bool supports_force_feedback = false;
-		bool supports_motion_sensors = false;
-		uint64_t ff_effect_timestamp = 0;
-
-		bool has_joy_light() const;
-		void set_joy_light(const Color& p_color);
-
-		bool has_joy_motion_sensors() const;
-		void set_joy_motion_sensors_enabled(bool p_enable);
-
-		bool has_joy_vibration() const;
-
-		int get_joy_num_touchpads() const;
-
-		SDL_Joystick* get_sdl_joystick() const;
-		SDL_Gamepad* get_sdl_gamepad() const;
-	};
+	using Joypad = std::tuple<bool, String, SDL_JoystickID, bool, bool, uint64_t>;
+	static bool joypad_has_light(const Joypad& p_joy);
+	static void joypad_set_light(const Joypad& p_joy, const Color& p_color);
+	static bool joypad_has_motion_sensors(const Joypad& p_joy);
+	static void joypad_set_motion_sensors_enabled(const Joypad& p_joy, bool p_enable);
+	static bool joypad_has_vibration(const Joypad& p_joy);
+	static int joypad_get_num_touchpads(const Joypad& p_joy);
+	static SDL_Joystick* joypad_get_sdl_joystick(const Joypad& p_joy);
+	static SDL_Gamepad* joypad_get_sdl_gamepad(const Joypad& p_joy);
 
 	~JoypadSDL();
 
@@ -2269,13 +2204,8 @@ namespace InputMap
 
 	using Action = Pair<Pair<int, float>, List<InputEvent>>;
 
-	struct Data
-	{
-		HashMap<String, Action> input_map;
-		HashMap<String, List<InputEvent>> default_builtin_cache;
-		HashMap<String, List<InputEvent>> default_builtin_with_overrides_cache;
-		int last_id = 1;
-	};
+	using Data = std::tuple<HashMap<String, Action>, HashMap<String, List<InputEvent>>, HashMap<String, List<InputEvent>>, int>;
+	inline Data make_data() { return Data({}, {}, {}, 1); }
 
 	inline Data* data = nullptr;
 	List<InputEvent>::Element* _find_event(Action& p_action, const InputEvent& p_event,
@@ -2811,24 +2741,19 @@ public:
 
 namespace TranslationServer
 {
-	struct Data
-	{
-		String locale = "en";
-		bool allow_fallback = true;
-		String fallback;
+	inline bool _initialized = false;
+	inline String locale;
+	inline bool allow_fallback = true;
+	inline String fallback;
 
-		Ref<TranslationDomain> main_domain;
+	inline Ref<TranslationDomain> main_domain;
 #ifdef TOOLS_ENABLED
-		Ref<TranslationDomain> editor_domain;
-		Ref<TranslationDomain> property_domain;
-		Ref<TranslationDomain> doc_domain;
+	inline Ref<TranslationDomain> editor_domain;
+	inline Ref<TranslationDomain> property_domain;
+	inline Ref<TranslationDomain> doc_domain;
 #endif // TOOLS_ENABLED
-		HashMap<String, Ref<TranslationDomain>> custom_domains;
-
-		HashMap<String, int> locale_compare_cache;
-	};
-
-	inline Data* data = nullptr;
+	inline HashMap<String, Ref<TranslationDomain>> custom_domains;
+	inline HashMap<String, int> locale_compare_cache;
 
 #ifndef DISABLE_DEPRECATED
 	String _standardize_locale_bind_compat_98972(const String& p_locale);
@@ -2871,28 +2796,28 @@ namespace TranslationServer
 	void initialize();
 	void finalize();
 
-	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
+	_FORCE_INLINE_ bool is_initialized() { return _initialized; }
 
 	// Built-in domain accessors. For engine code only, user code should use `get_or_add_domain()`
 	// instead.
 	inline Ref<TranslationDomain> get_main_domain()
 	{
-		return data ? data->main_domain : Ref<TranslationDomain>();
+		return _initialized ? main_domain : Ref<TranslationDomain>();
 	}
 #ifdef TOOLS_ENABLED
 	inline Ref<TranslationDomain> get_editor_domain()
 	{
-		return data ? data->editor_domain : Ref<TranslationDomain>();
+		return _initialized ? editor_domain : Ref<TranslationDomain>();
 	}
 
 	inline Ref<TranslationDomain> get_property_domain()
 	{
-		return data ? data->property_domain : Ref<TranslationDomain>();
+		return _initialized ? property_domain : Ref<TranslationDomain>();
 	}
 
 	inline Ref<TranslationDomain> get_doc_domain()
 	{
-		return data ? data->doc_domain : Ref<TranslationDomain>();
+		return _initialized ? doc_domain : Ref<TranslationDomain>();
 	}
 #endif // TOOLS_ENABLED
 
@@ -2989,33 +2914,12 @@ public:
 	static PluralRules* parse(const String& p_rules);
 };
 
-class FuzzyTokenMatch;
-
 using FuzzySearchToken = Pair<int, String>;
-
-class FuzzyTokenMatch
+using FuzzyTokenMatch = std::tuple<int, int, int, Vector2i, int, Vector<Vector2i>>;
+inline FuzzyTokenMatch make_fuzzy_token_match()
 {
-	friend class FuzzySearchMatch;
-	friend class FuzzySearch;
-
-	static bool try_exact_match(const FuzzySearchToken& p_tok, FuzzyTokenMatch& p_match, const String& p_target, int p_offset);
-	static bool try_fuzzy_match(const FuzzySearchToken& p_tok, FuzzyTokenMatch& p_match, const String& p_target, int p_offset, int p_miss_budget);
-
-	int matched_length = 0;
-	int token_length = 0;
-	int token_idx = -1;
-	Vector2i interval = Vector2i(-1, -1); // x and y are both inclusive indices.
-
-	void add_substring(int p_substring_start, int p_substring_length);
-	bool intersects(const Vector2i& p_other_interval) const;
-	bool is_case_insensitive(const String& p_original, const String& p_adjusted) const;
-
-	int get_miss_count() const { return token_length - matched_length; }
-
-public:
-	int score = 0;
-	Vector<Vector2i> substrings; // x is start index, y is length.
-};
+	return FuzzyTokenMatch(0, 0, -1, Vector2i(-1, -1), 0, Vector<Vector2i>());
+}
 
 class FuzzySearchMatch : public RefCounted
 {

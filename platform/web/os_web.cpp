@@ -67,7 +67,7 @@ void OS_Web::initialize_core() {
 
 	godot_js_pwa_cb(&OS_Web::update_pwa_state_callback);
 
-	data->idb_available = godot_js_os_fs_is_persistent();
+	std::get<2>(*data) = godot_js_os_fs_is_persistent();
 
 	OS_Unix::initialize_core();
 	FileAccessUnix::close_notification_func = file_access_close_callback;
@@ -80,10 +80,10 @@ void OS_Web::initialize() {
 	}
 
 	if (AudioDriverWeb::is_available()) {
-		data->audio_drivers.push_back(memnew(AudioDriverWeb(AudioDriverWeb::MODE_WORKLET)));
-		data->audio_drivers.push_back(memnew(AudioDriverWeb(AudioDriverWeb::MODE_SCRIPT_PROCESSOR)));
+		std::get<0>(*data).push_back(memnew(AudioDriverWeb(AudioDriverWeb::MODE_WORKLET)));
+		std::get<0>(*data).push_back(memnew(AudioDriverWeb(AudioDriverWeb::MODE_SCRIPT_PROCESSOR)));
 	}
-	for (AudioDriverWeb *audio_driver : data->audio_drivers) {
+	for (AudioDriverWeb *audio_driver : std::get<0>(*data)) {
 		AudioDriverManager::add_driver(audio_driver);
 	}
 
@@ -100,16 +100,16 @@ void OS_Web::resume_audio() {
 
 void OS_Web::fs_sync_callback() {
 	if (data) {
-		data->idb_is_syncing = false;
+		std::get<1>(*data) = false;
 	}
 }
 
 bool OS_Web::main_loop_iterate() {
 	GodotProfileFrameMark;
 	GodotProfileZone("OS_Web::main_loop_iterate");
-	if (data && is_userfs_persistent() && data->idb_needs_sync && !data->idb_is_syncing) {
-		data->idb_is_syncing = true;
-		data->idb_needs_sync = false;
+	if (data && is_userfs_persistent() && std::get<3>(*data) && !std::get<1>(*data)) {
+		std::get<1>(*data) = true;
+		std::get<3>(*data) = false;
 		godot_js_os_fs_sync(&fs_sync_callback);
 	}
 
@@ -127,10 +127,10 @@ void OS_Web::finalize() {
 	MIDIDriver::finalize();
 	MIDIDriver::reset_backend();
 	if (data) {
-		for (AudioDriverWeb *driver : data->audio_drivers) {
+		for (AudioDriverWeb *driver : std::get<0>(*data)) {
 			memdelete(driver);
 		}
-		data->audio_drivers.clear();
+		std::get<0>(*data).clear();
 		memdelete(data);
 		data = nullptr;
 	}
@@ -269,7 +269,7 @@ void OS_Web::file_access_close_callback(const String &p_file, int p_flags) {
 	is_file_persistent = is_file_persistent || p_file.begins_with("/home/web_user/");
 #endif
 	if (is_file_persistent) {
-		data->idb_needs_sync = true;
+		std::get<3>(*data) = true;
 	}
 }
 
@@ -283,19 +283,19 @@ void OS_Web::dir_access_remove_callback(const String &p_file) {
 	is_file_persistent = is_file_persistent || p_file.begins_with("/home/web_user/");
 #endif
 	if (is_file_persistent) {
-		data->idb_needs_sync = true;
+		std::get<3>(*data) = true;
 	}
 }
 
 void OS_Web::update_pwa_state_callback() {
 	if (data) {
-		data->pwa_is_waiting = true;
+		std::get<4>(*data) = true;
 	}
 }
 
 void OS_Web::force_fs_sync() {
 	if (data && is_userfs_persistent()) {
-		data->idb_needs_sync = true;
+		std::get<3>(*data) = true;
 	}
 }
 
@@ -304,7 +304,7 @@ Error OS_Web::pwa_update() {
 }
 
 bool OS_Web::is_userfs_persistent() {
-	return data && data->idb_available;
+	return data && std::get<2>(*data);
 }
 
 Error OS_Web::open_dynamic_library(const String &p_path, void *&p_library_handle, GDExtensionData *p_data) {
@@ -2127,17 +2127,17 @@ void DisplayServerWeb::_key_callback(const String &p_key_event_code, const Strin
 	Key scancode = dom_code2godot_scancode(p_key_event_code.utf8().get_data(), p_key_event_key.utf8().get_data(), true);
 	KeyLocation location = dom_code2godot_key_location(p_key_event_code.utf8().get_data());
 
-	DisplayServerWeb::KeyEvent ke;
+	DisplayServerWeb::KeyEvent ke = make_display_server_key_event();
 
-	ke.pressed = p_pressed;
-	ke.echo = p_repeat;
-	ke.raw = true;
-	ke.keycode = fix_keycode(c, keycode);
-	ke.physical_keycode = scancode;
-	ke.key_label = fix_key_label(c, keycode);
-	ke.unicode = fix_unicode(c);
-	ke.location = location;
-	ke.mod = p_modifiers;
+	std::get<2>(ke) = p_pressed;
+	std::get<3>(ke) = p_repeat;
+	std::get<4>(ke) = true;
+	std::get<5>(ke) = fix_keycode(c, keycode);
+	std::get<6>(ke) = scancode;
+	std::get<7>(ke) = fix_key_label(c, keycode);
+	std::get<8>(ke) = fix_unicode(c);
+	std::get<9>(ke) = location;
+	std::get<10>(ke) = p_modifiers;
 
 	if (ds->key_event_pos >= ds->key_event_buffer.size()) {
 		ds->key_event_buffer.resize(1 + ds->key_event_pos);
@@ -2851,16 +2851,16 @@ void DisplayServerWeb::_ime_callback(int p_type, const String &p_text) {
 
 				String text = p_text;
 				for (int i = 0; i < text.length(); i++) {
-					DisplayServerWeb::KeyEvent ke;
+					DisplayServerWeb::KeyEvent ke = make_display_server_key_event();
 
-					ke.pressed = true;
-					ke.echo = false;
-					ke.raw = false;
-					ke.keycode = Key::NONE;
-					ke.physical_keycode = Key::NONE;
-					ke.key_label = Key::NONE;
-					ke.unicode = text[i];
-					ke.mod = 0;
+					std::get<2>(ke) = true;
+					std::get<3>(ke) = false;
+					std::get<4>(ke) = false;
+					std::get<5>(ke) = Key::NONE;
+					std::get<6>(ke) = Key::NONE;
+					std::get<7>(ke) = Key::NONE;
+					std::get<8>(ke) = text[i];
+					std::get<10>(ke) = 0;
 
 					if (ds->key_event_pos >= ds->key_event_buffer.size()) {
 						ds->key_event_buffer.resize(1 + ds->key_event_pos);
@@ -3402,15 +3402,15 @@ void DisplayServerWeb::process_keys() {
 
 		Ref<InputEventKey> ev;
 		ev.instantiate();
-		ev->set_pressed(ke.pressed);
-		ev->set_echo(ke.echo);
-		ev->set_keycode(ke.keycode);
-		ev->set_physical_keycode(ke.physical_keycode);
-		ev->set_key_label(ke.key_label);
-		ev->set_unicode(ke.unicode);
-		ev->set_location(ke.location);
-		if (ke.raw) {
-			dom2godot_mod(ev, ke.mod, ke.keycode);
+		ev->set_pressed(std::get<2>(ke));
+		ev->set_echo(std::get<3>(ke));
+		ev->set_keycode(std::get<5>(ke));
+		ev->set_physical_keycode(std::get<6>(ke));
+		ev->set_key_label(std::get<7>(ke));
+		ev->set_unicode(std::get<8>(ke));
+		ev->set_location(std::get<9>(ke));
+		if (std::get<4>(ke)) {
+			dom2godot_mod(ev, std::get<10>(ke), std::get<5>(ke));
 		}
 
 		Input::parse_input_event(ev);

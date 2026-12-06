@@ -13902,33 +13902,25 @@ void SkeletonProfile::set_bone_name(int, String const&) {}
 
 #define PADDING_REF_SIZE 1024.0
 
-RID PrimitiveMesh::TextMeshState::ensure_shaped_text() const
-{
-	if (!text_rid.is_valid() && TS.is_valid()) {
-		text_rid = TS->create_shaped_text();
-	}
-	return text_rid;
-}
-
-PrimitiveMesh::TextMeshState::~TextMeshState()
-{
-	if ((lines_rid.size() > 0 || text_rid.is_valid()) && TS.is_valid()) {
-		for (int i = 0; i < lines_rid.size(); i++) {
-			TS->free_rid(lines_rid[i]);
-		}
-		if (text_rid.is_valid()) {
-			TS->free_rid(text_rid);
-		}
-	}
-	lines_rid.clear();
-}
-
 PrimitiveMesh::PrimitiveMesh(MeshType p_type)
 {
 	_apply_mesh_type_defaults(p_type);
 }
 
-PrimitiveMesh::~PrimitiveMesh() = default;
+PrimitiveMesh::~PrimitiveMesh()
+{
+	if (text_state) {
+		if ((std::get<1>(*text_state).size() > 0 || std::get<0>(*text_state).is_valid()) && TS.is_valid()) {
+			for (int i = 0; i < std::get<1>(*text_state).size(); i++) {
+				TS->free_rid(std::get<1>(*text_state)[i]);
+			}
+			if (std::get<0>(*text_state).is_valid()) {
+				TS->free_rid(std::get<0>(*text_state));
+			}
+		}
+		std::get<1>(*text_state).clear();
+	}
+}
 
 void PrimitiveMesh::_apply_mesh_type_defaults(MeshType p_type)
 {
@@ -14017,7 +14009,7 @@ void PrimitiveMesh::set_mesh_type(MeshType p_type)
 PrimitiveMesh::TextMeshState& PrimitiveMesh::_ensure_text_state()
 {
 	if (!text_state) {
-		text_state = std::make_unique<TextMeshState>();
+		text_state = std::make_unique<TextMeshState>(make_text_mesh_state());
 	}
 	return *text_state;
 }
@@ -14027,7 +14019,7 @@ const PrimitiveMesh::TextMeshState& PrimitiveMesh::_get_text_state() const
 	if (text_state) {
 		return *text_state;
 	}
-	static const TextMeshState default_state{};
+	static const TextMeshState default_state = make_text_mesh_state();
 	return default_state;
 }
 
@@ -14766,8 +14758,8 @@ void PrimitiveMesh::_curve_changed() { request_update(); }
 void PrimitiveMesh::_font_changed()
 {
 	if (text_state) {
-		text_state->dirty_font = true;
-		text_state->dirty_cache = true;
+		std::get<22>(*text_state) = true;
+		std::get<23>(*text_state) = true;
 	}
 	request_update();
 }
@@ -14776,66 +14768,66 @@ void PrimitiveMesh::set_horizontal_alignment(HorizontalAlignment p_alignment)
 {
 	ERR_FAIL_INDEX((int)p_alignment, 4);
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.horizontal_alignment != p_alignment) {
-		if (ts.horizontal_alignment == HORIZONTAL_ALIGNMENT_FILL ||
+	if (std::get<11>(ts) != p_alignment) {
+		if (std::get<11>(ts) == HORIZONTAL_ALIGNMENT_FILL ||
 			p_alignment == HORIZONTAL_ALIGNMENT_FILL) {
-			ts.dirty_lines = true;
+			std::get<20>(ts) = true;
 		}
-		ts.horizontal_alignment = p_alignment;
+		std::get<11>(ts) = p_alignment;
 		request_update();
 	}
 }
 
 HorizontalAlignment PrimitiveMesh::get_horizontal_alignment() const
 {
-	return _get_text_state().horizontal_alignment;
+	return std::get<11>(_get_text_state());
 }
 
 void PrimitiveMesh::set_vertical_alignment(VerticalAlignment p_alignment)
 {
 	ERR_FAIL_INDEX((int)p_alignment, 4);
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.vertical_alignment != p_alignment) {
-		ts.vertical_alignment = p_alignment;
+	if (std::get<12>(ts) != p_alignment) {
+		std::get<12>(ts) = p_alignment;
 		request_update();
 	}
 }
 
 VerticalAlignment PrimitiveMesh::get_vertical_alignment() const
 {
-	return _get_text_state().vertical_alignment;
+	return std::get<12>(_get_text_state());
 }
 
 void PrimitiveMesh::set_text(const String& p_string)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.text != p_string) {
-		ts.text = p_string;
-		ts.xl_text = p_string;
-		ts.dirty_text = true;
+	if (std::get<2>(ts) != p_string) {
+		std::get<2>(ts) = p_string;
+		std::get<3>(ts) = p_string;
+		std::get<21>(ts) = true;
 		request_update();
 	}
 }
 
-String PrimitiveMesh::get_text() const { return _get_text_state().text; }
+String PrimitiveMesh::get_text() const { return std::get<2>(_get_text_state()); }
 
 void PrimitiveMesh::set_font(const Ref<Font>& p_font)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.font_override != p_font) {
-		ts.font_override = p_font;
-		ts.dirty_font = true;
-		ts.dirty_cache = true;
+	if (std::get<5>(ts) != p_font) {
+		std::get<5>(ts) = p_font;
+		std::get<22>(ts) = true;
+		std::get<23>(ts) = true;
 		request_update();
 	}
 }
 
-Ref<Font> PrimitiveMesh::get_font() const { return _get_text_state().font_override; }
+Ref<Font> PrimitiveMesh::get_font() const { return std::get<5>(_get_text_state()); }
 
 Ref<Font> PrimitiveMesh::_get_font_or_default() const
 {
-	if (text_state && text_state->font_override.is_valid()) {
-		return text_state->font_override;
+	if (text_state && std::get<5>(*text_state).is_valid()) {
+		return std::get<5>(*text_state);
 	}
 	return ThemeDB::get_fallback_font();
 }
@@ -14843,166 +14835,166 @@ Ref<Font> PrimitiveMesh::_get_font_or_default() const
 void PrimitiveMesh::set_font_size(int p_size)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.font_size != p_size) {
-		ts.font_size = CLAMP(p_size, 1, 127);
-		ts.dirty_font = true;
-		ts.dirty_cache = true;
+	if (std::get<4>(ts) != p_size) {
+		std::get<4>(ts) = CLAMP(p_size, 1, 127);
+		std::get<22>(ts) = true;
+		std::get<23>(ts) = true;
 		request_update();
 	}
 }
 
-int PrimitiveMesh::get_font_size() const { return _get_text_state().font_size; }
+int PrimitiveMesh::get_font_size() const { return std::get<4>(_get_text_state()); }
 
 void PrimitiveMesh::set_line_spacing(float p_line_spacing)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.line_spacing != p_line_spacing) {
-		ts.line_spacing = p_line_spacing;
+	if (std::get<9>(ts) != p_line_spacing) {
+		std::get<9>(ts) = p_line_spacing;
 		request_update();
 	}
 }
 
-float PrimitiveMesh::get_line_spacing() const { return _get_text_state().line_spacing; }
+float PrimitiveMesh::get_line_spacing() const { return std::get<9>(_get_text_state()); }
 
 void PrimitiveMesh::set_autowrap_mode(TextServer::AutowrapMode p_mode)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.autowrap_mode != p_mode) {
-		ts.autowrap_mode = p_mode;
-		ts.dirty_lines = true;
+	if (std::get<6>(ts) != p_mode) {
+		std::get<6>(ts) = p_mode;
+		std::get<20>(ts) = true;
 		request_update();
 	}
 }
 
 TextServer::AutowrapMode PrimitiveMesh::get_autowrap_mode() const
 {
-	return _get_text_state().autowrap_mode;
+	return std::get<6>(_get_text_state());
 }
 
 void PrimitiveMesh::set_justification_flags(uint32_t p_flags)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.jst_flags != p_flags) {
-		ts.jst_flags = p_flags;
-		ts.dirty_lines = true;
+	if (std::get<7>(ts) != p_flags) {
+		std::get<7>(ts) = p_flags;
+		std::get<20>(ts) = true;
 		request_update();
 	}
 }
 
-uint32_t PrimitiveMesh::get_justification_flags() const { return _get_text_state().jst_flags; }
+uint32_t PrimitiveMesh::get_justification_flags() const { return std::get<7>(_get_text_state()); }
 
 void PrimitiveMesh::set_depth(real_t p_depth)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.depth != p_depth) {
-		ts.depth = MAX(p_depth, 0.0);
+	if (std::get<17>(ts) != p_depth) {
+		std::get<17>(ts) = MAX(p_depth, 0.0);
 		request_update();
 	}
 }
 
-real_t PrimitiveMesh::get_depth() const { return _get_text_state().depth; }
+real_t PrimitiveMesh::get_depth() const { return std::get<17>(_get_text_state()); }
 
 void PrimitiveMesh::set_width(real_t p_width)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.width != p_width) {
-		ts.width = p_width;
-		ts.dirty_lines = true;
+	if (std::get<8>(ts) != p_width) {
+		std::get<8>(ts) = p_width;
+		std::get<20>(ts) = true;
 		request_update();
 	}
 }
 
-real_t PrimitiveMesh::get_width() const { return _get_text_state().width; }
+real_t PrimitiveMesh::get_width() const { return std::get<8>(_get_text_state()); }
 
 void PrimitiveMesh::set_pixel_size(real_t p_amount)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.pixel_size != p_amount) {
-		ts.pixel_size = CLAMP(p_amount, 0.0001, 128.0);
-		ts.dirty_cache = true;
+	if (std::get<18>(ts) != p_amount) {
+		std::get<18>(ts) = CLAMP(p_amount, 0.0001, 128.0);
+		std::get<23>(ts) = true;
 		request_update();
 	}
 }
 
-real_t PrimitiveMesh::get_pixel_size() const { return _get_text_state().pixel_size; }
+real_t PrimitiveMesh::get_pixel_size() const { return std::get<18>(_get_text_state()); }
 
 void PrimitiveMesh::set_offset(const Point2& p_offset)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.lbl_offset != p_offset) {
-		ts.lbl_offset = p_offset;
+	if (std::get<10>(ts) != p_offset) {
+		std::get<10>(ts) = p_offset;
 		request_update();
 	}
 }
 
-Point2 PrimitiveMesh::get_offset() const { return _get_text_state().lbl_offset; }
+Point2 PrimitiveMesh::get_offset() const { return std::get<10>(_get_text_state()); }
 
 void PrimitiveMesh::set_curve_step(real_t p_step)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.curve_step != p_step) {
-		ts.curve_step = CLAMP(p_step, 0.1, 10.0);
-		ts.dirty_cache = true;
+	if (std::get<19>(ts) != p_step) {
+		std::get<19>(ts) = CLAMP(p_step, 0.1, 10.0);
+		std::get<23>(ts) = true;
 		request_update();
 	}
 }
 
-real_t PrimitiveMesh::get_curve_step() const { return _get_text_state().curve_step; }
+real_t PrimitiveMesh::get_curve_step() const { return std::get<19>(_get_text_state()); }
 
 void PrimitiveMesh::set_text_direction(TextServer::Direction p_text_direction)
 {
 	ERR_FAIL_COND((int)p_text_direction < -1 || (int)p_text_direction > 3);
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.text_direction != p_text_direction) {
-		ts.text_direction = p_text_direction;
-		ts.dirty_text = true;
+	if (std::get<15>(ts) != p_text_direction) {
+		std::get<15>(ts) = p_text_direction;
+		std::get<21>(ts) = true;
 		request_update();
 	}
 }
 
 TextServer::Direction PrimitiveMesh::get_text_direction() const
 {
-	return _get_text_state().text_direction;
+	return std::get<15>(_get_text_state());
 }
 
 void PrimitiveMesh::set_language(const String& p_language)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.language != p_language) {
-		ts.language = p_language;
-		ts.dirty_text = true;
+	if (std::get<14>(ts) != p_language) {
+		std::get<14>(ts) = p_language;
+		std::get<21>(ts) = true;
 		request_update();
 	}
 }
 
-String PrimitiveMesh::get_language() const { return _get_text_state().language; }
+String PrimitiveMesh::get_language() const { return std::get<14>(_get_text_state()); }
 
 void PrimitiveMesh::set_structured_text_bidi_override(TextServer::StructuredTextParser p_parser)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.st_parser != p_parser) {
-		ts.st_parser = p_parser;
-		ts.dirty_text = true;
+	if (std::get<16>(ts) != p_parser) {
+		std::get<16>(ts) = p_parser;
+		std::get<21>(ts) = true;
 		request_update();
 	}
 }
 
 TextServer::StructuredTextParser PrimitiveMesh::get_structured_text_bidi_override() const
 {
-	return _get_text_state().st_parser;
+	return std::get<16>(_get_text_state());
 }
 
 void PrimitiveMesh::set_uppercase(bool p_uppercase)
 {
 	TextMeshState& ts = _ensure_text_state();
-	if (ts.uppercase != p_uppercase) {
-		ts.uppercase = p_uppercase;
-		ts.dirty_text = true;
+	if (std::get<13>(ts) != p_uppercase) {
+		std::get<13>(ts) = p_uppercase;
+		std::get<21>(ts) = true;
 		request_update();
 	}
 }
 
-bool PrimitiveMesh::is_uppercase() const { return _get_text_state().uppercase; }
+bool PrimitiveMesh::is_uppercase() const { return std::get<13>(_get_text_state()); }
 
 #ifdef PADDING_REF_SIZE
 #undef PADDING_REF_SIZE
@@ -16445,7 +16437,7 @@ World3D::~World3D()
 	ERR_FAIL_NULL(Renderer::data);
 
 #ifndef NAVIGATION_3D_DISABLED
-	ERR_FAIL_NULL(NavigationServer3D::data);
+	ERR_FAIL_COND(!NavigationServer3D::is_initialized());
 #endif // NAVIGATION_3D_DISABLED
 
 	Renderer::free_rid(scenario);
@@ -29179,95 +29171,11 @@ ShaderMaterial::~ShaderMaterial() {}
 HashMap<StandardMaterial3D::MaterialKey, StandardMaterial3D::ShaderData, StandardMaterial3D::MaterialKey>
 	StandardMaterial3D::shader_map;
 Mutex StandardMaterial3D::shader_map_mutex;
-StandardMaterial3D::ShaderNames* StandardMaterial3D::shader_names = nullptr;
 Mutex StandardMaterial3D::material_mutex;
 SelfList<StandardMaterial3D>::List StandardMaterial3D::dirty_materials;
 
 void StandardMaterial3D::init_shaders()
 {
-	shader_names = memnew(ShaderNames);
-
-	shader_names->albedo = "albedo";
-	shader_names->specular = "specular";
-	shader_names->roughness = "roughness";
-	shader_names->metallic = "metallic";
-	shader_names->emission = "emission";
-	shader_names->emission_energy = "emission_energy";
-	shader_names->normal_scale = "normal_scale";
-	shader_names->rim = "rim";
-	shader_names->rim_tint = "rim_tint";
-	shader_names->clearcoat = "clearcoat";
-	shader_names->clearcoat_roughness = "clearcoat_roughness";
-	shader_names->anisotropy = "anisotropy_ratio";
-	shader_names->heightmap_scale = "heightmap_scale";
-	shader_names->subsurface_scattering_strength = "subsurface_scattering_strength";
-	shader_names->backlight = "backlight";
-	shader_names->refraction = "refraction";
-	shader_names->point_size = "point_size";
-	shader_names->uv1_scale = "uv1_scale";
-	shader_names->uv1_offset = "uv1_offset";
-	shader_names->uv2_scale = "uv2_scale";
-	shader_names->uv2_offset = "uv2_offset";
-	shader_names->uv1_blend_sharpness = "uv1_blend_sharpness";
-	shader_names->uv2_blend_sharpness = "uv2_blend_sharpness";
-
-	shader_names->particles_anim_h_frames = "particles_anim_h_frames";
-	shader_names->particles_anim_v_frames = "particles_anim_v_frames";
-	shader_names->particles_anim_loop = "particles_anim_loop";
-	shader_names->heightmap_min_layers = "heightmap_min_layers";
-	shader_names->heightmap_max_layers = "heightmap_max_layers";
-	shader_names->heightmap_flip = "heightmap_flip";
-
-	shader_names->grow = "grow";
-
-	shader_names->ao_light_affect = "ao_light_affect";
-
-	shader_names->proximity_fade_distance = "proximity_fade_distance";
-	shader_names->distance_fade_min = "distance_fade_min";
-	shader_names->distance_fade_max = "distance_fade_max";
-
-	shader_names->msdf_pixel_range = "msdf_pixel_range";
-	shader_names->msdf_outline_size = "msdf_outline_size";
-
-	shader_names->metallic_texture_channel = "metallic_texture_channel";
-	shader_names->ao_texture_channel = "ao_texture_channel";
-	shader_names->clearcoat_texture_channel = "clearcoat_texture_channel";
-	shader_names->rim_texture_channel = "rim_texture_channel";
-	shader_names->heightmap_texture_channel = "heightmap_texture_channel";
-	shader_names->refraction_texture_channel = "refraction_texture_channel";
-
-	shader_names->transmittance_color = "transmittance_color";
-	shader_names->transmittance_depth = "transmittance_depth";
-	shader_names->transmittance_boost = "transmittance_boost";
-
-	shader_names->texture_names[TEXTURE_ALBEDO] = "texture_albedo";
-	shader_names->texture_names[TEXTURE_METALLIC] = "texture_metallic";
-	shader_names->texture_names[TEXTURE_ROUGHNESS] = "texture_roughness";
-	shader_names->texture_names[TEXTURE_EMISSION] = "texture_emission";
-	shader_names->texture_names[TEXTURE_NORMAL] = "texture_normal";
-	shader_names->texture_names[TEXTURE_BENT_NORMAL] = "texture_bent_normal";
-	shader_names->texture_names[TEXTURE_RIM] = "texture_rim";
-	shader_names->texture_names[TEXTURE_CLEARCOAT] = "texture_clearcoat";
-	shader_names->texture_names[TEXTURE_FLOWMAP] = "texture_flowmap";
-	shader_names->texture_names[TEXTURE_AMBIENT_OCCLUSION] = "texture_ambient_occlusion";
-	shader_names->texture_names[TEXTURE_HEIGHTMAP] = "texture_heightmap";
-	shader_names->texture_names[TEXTURE_SUBSURFACE_SCATTERING] = "texture_subsurface_scattering";
-	shader_names->texture_names[TEXTURE_SUBSURFACE_TRANSMITTANCE] =
-		"texture_subsurface_transmittance";
-	shader_names->texture_names[TEXTURE_BACKLIGHT] = "texture_backlight";
-	shader_names->texture_names[TEXTURE_REFRACTION] = "texture_refraction";
-	shader_names->texture_names[TEXTURE_DETAIL_MASK] = "texture_detail_mask";
-	shader_names->texture_names[TEXTURE_DETAIL_ALBEDO] = "texture_detail_albedo";
-	shader_names->texture_names[TEXTURE_DETAIL_NORMAL] = "texture_detail_normal";
-	shader_names->texture_names[TEXTURE_ORM] = "texture_orm";
-
-	shader_names->alpha_scissor_threshold = "alpha_scissor_threshold";
-	shader_names->alpha_hash_scale = "alpha_hash_scale";
-
-	shader_names->alpha_antialiasing_edge = "alpha_antialiasing_edge";
-	shader_names->albedo_texture_size = "albedo_texture_size";
-	shader_names->z_clip_scale = "z_clip_scale";
-	shader_names->fov_override = "fov_override";
 }
 
 HashMap<uint64_t, Ref<StandardMaterial3D>> StandardMaterial3D::materials_for_2d;
@@ -29277,9 +29185,6 @@ void StandardMaterial3D::finish_shaders()
 	materials_for_2d.clear();
 
 	dirty_materials.clear();
-
-	memdelete(shader_names);
-	shader_names = nullptr;
 }
 
 void StandardMaterial3D::_update_shader()
@@ -31014,10 +30919,30 @@ Ref<Texture2D> StandardMaterial3D::get_texture(TextureParam p_param) const
 
 Ref<Texture2D> StandardMaterial3D::get_texture_by_name(const String& p_name) const
 {
+	static constexpr const char* texture_names[TEXTURE_MAX] = {
+		"texture_albedo",
+		"texture_metallic",
+		"texture_roughness",
+		"texture_emission",
+		"texture_normal",
+		"texture_bent_normal",
+		"texture_rim",
+		"texture_clearcoat",
+		"texture_flowmap",
+		"texture_ambient_occlusion",
+		"texture_heightmap",
+		"texture_subsurface_scattering",
+		"texture_subsurface_transmittance",
+		"texture_backlight",
+		"texture_refraction",
+		"texture_detail_mask",
+		"texture_detail_albedo",
+		"texture_detail_normal",
+		"texture_orm",
+	};
 	for (int i = 0; i < (int)StandardMaterial3D::TEXTURE_MAX; i++) {
-		TextureParam param = TextureParam(i);
-		if (p_name == shader_names->texture_names[param]) {
-			return textures[param];
+		if (p_name == texture_names[i]) {
+			return textures[i];
 		}
 	}
 	return Ref<Texture2D>();
@@ -31914,123 +31839,13 @@ HashMap<ParticleProcessMaterial::MaterialKey, ParticleProcessMaterial::ShaderDat
 	ParticleProcessMaterial::MaterialKey>
 	ParticleProcessMaterial::shader_map;
 RBSet<String> ParticleProcessMaterial::min_max_properties;
-ParticleProcessMaterial::ShaderNames* ParticleProcessMaterial::shader_names = nullptr;
-
 void ParticleProcessMaterial::init_shaders()
 {
-	shader_names = memnew(ShaderNames);
-
-	shader_names->direction = "direction";
-	shader_names->spread = "spread";
-	shader_names->flatness = "flatness";
-	shader_names->initial_linear_velocity_min = "initial_linear_velocity_min";
-	shader_names->initial_angle_min = "initial_angle_min";
-	shader_names->angular_velocity_min = "angular_velocity_min";
-	shader_names->orbit_velocity_min = "orbit_velocity_min";
-	shader_names->radial_velocity_min = "radial_velocity_min";
-	shader_names->linear_accel_min = "linear_accel_min";
-	shader_names->radial_accel_min = "radial_accel_min";
-	shader_names->tangent_accel_min = "tangent_accel_min";
-	shader_names->damping_min = "damping_min";
-	shader_names->scale_min = "scale_min";
-	shader_names->hue_variation_min = "hue_variation_min";
-	shader_names->anim_speed_min = "anim_speed_min";
-	shader_names->anim_offset_min = "anim_offset_min";
-	shader_names->directional_velocity_min = "directional_velocity_min";
-	shader_names->scale_over_velocity_min = "scale_over_velocity_min";
-	shader_names->scale_3d_min = "scale_3d_min";
-	shader_names->rotation_3d_min = "rotation_3d_min";
-
-	shader_names->initial_linear_velocity_max = "initial_linear_velocity_max";
-	shader_names->initial_angle_max = "initial_angle_max";
-	shader_names->angular_velocity_max = "angular_velocity_max";
-	shader_names->orbit_velocity_max = "orbit_velocity_max";
-	shader_names->radial_velocity_max = "radial_velocity_max";
-	shader_names->linear_accel_max = "linear_accel_max";
-	shader_names->radial_accel_max = "radial_accel_max";
-	shader_names->tangent_accel_max = "tangent_accel_max";
-	shader_names->damping_max = "damping_max";
-	shader_names->scale_max = "scale_max";
-	shader_names->hue_variation_max = "hue_variation_max";
-	shader_names->anim_speed_max = "anim_speed_max";
-	shader_names->anim_offset_max = "anim_offset_max";
-	shader_names->directional_velocity_max = "directional_velocity_max";
-	shader_names->scale_over_velocity_max = "scale_over_velocity_max";
-	shader_names->scale_3d_max = "scale_3d_max";
-	shader_names->rotation_3d_max = "rotation_3d_max";
-
-	shader_names->angle_texture = "angle_texture";
-	shader_names->angular_velocity_texture = "angular_velocity_texture";
-	shader_names->orbit_velocity_texture = "orbit_velocity_curve";
-	shader_names->radial_velocity_texture = "radial_velocity_curve";
-	shader_names->linear_accel_texture = "linear_accel_texture";
-	shader_names->radial_accel_texture = "radial_accel_texture";
-	shader_names->tangent_accel_texture = "tangent_accel_texture";
-	shader_names->damping_texture = "damping_texture";
-	shader_names->scale_texture = "scale_curve";
-	shader_names->hue_variation_texture = "hue_rot_curve";
-	shader_names->anim_speed_texture = "animation_speed_curve";
-	shader_names->anim_offset_texture = "animation_offset_curve";
-	shader_names->directional_velocity_texture = "directional_velocity_curve";
-	shader_names->scale_over_velocity_texture = "scale_over_velocity_curve";
-
-	shader_names->color = "color_value";
-	shader_names->color_ramp = "color_ramp";
-	shader_names->alpha_ramp = "alpha_curve";
-	shader_names->emission_ramp = "emission_curve";
-	shader_names->color_initial_ramp = "color_initial_ramp";
-	shader_names->velocity_limit_curve = "velocity_limit_curve";
-	shader_names->inherit_emitter_velocity_ratio = "inherit_emitter_velocity_ratio";
-	shader_names->velocity_pivot = "velocity_pivot";
-	shader_names->rotation_velocity_3d_max = "rotation_velocity_3d_max";
-	shader_names->rotation_velocity_3d_min = "rotation_velocity_3d_min";
-	shader_names->rotation_velocity_3d_curve = "rotation_velocity_3d_curve";
-
-	shader_names->emission_sphere_radius = "emission_sphere_radius";
-	shader_names->emission_box_extents = "emission_box_extents";
-	shader_names->emission_texture_point_count = "emission_texture_point_count";
-	shader_names->emission_texture_points = "emission_texture_points";
-	shader_names->emission_texture_normal = "emission_texture_normal";
-	shader_names->emission_texture_color = "emission_texture_color";
-	shader_names->emission_ring_axis = "emission_ring_axis";
-	shader_names->emission_ring_height = "emission_ring_height";
-	shader_names->emission_ring_radius = "emission_ring_radius";
-	shader_names->emission_ring_inner_radius = "emission_ring_inner_radius";
-	shader_names->emission_ring_cone_angle = "emission_ring_cone_angle";
-	shader_names->emission_shape_offset = "emission_shape_offset";
-	shader_names->emission_shape_scale = "emission_shape_scale";
-
-	shader_names->turbulence_enabled = "turbulence_enabled";
-	shader_names->turbulence_noise_strength = "turbulence_noise_strength";
-	shader_names->turbulence_noise_scale = "turbulence_noise_scale";
-	shader_names->turbulence_noise_speed = "turbulence_noise_speed";
-	shader_names->turbulence_noise_speed_random = "turbulence_noise_speed_random";
-	shader_names->turbulence_influence_over_life = "turbulence_influence_over_life";
-	shader_names->turbulence_influence_min = "turbulence_influence_min";
-	shader_names->turbulence_influence_max = "turbulence_influence_max";
-	shader_names->turbulence_initial_displacement_min = "turbulence_initial_displacement_min";
-	shader_names->turbulence_initial_displacement_max = "turbulence_initial_displacement_max";
-
-	shader_names->gravity = "gravity";
-
-	shader_names->lifetime_randomness = "lifetime_randomness";
-
-	shader_names->sub_emitter_frequency = "sub_emitter_frequency";
-	shader_names->sub_emitter_amount_at_end = "sub_emitter_amount_at_end";
-	shader_names->sub_emitter_amount_at_collision = "sub_emitter_amount_at_collision";
-	shader_names->sub_emitter_amount_at_start = "sub_emitter_amount_at_start";
-	shader_names->sub_emitter_keep_velocity = "sub_emitter_keep_velocity";
-
-	shader_names->collision_friction = "collision_friction";
-	shader_names->collision_bounce = "collision_bounce";
 }
 
 void ParticleProcessMaterial::finish_shaders()
 {
 	dirty_materials.clear();
-
-	memdelete(shader_names);
-	shader_names = nullptr;
 }
 
 void ParticleProcessMaterial::flush_changes()
@@ -34052,7 +33867,7 @@ World2D::~World2D()
 	Renderer::free_rid(canvas);
 
 #ifndef NAVIGATION_2D_DISABLED
-	ERR_FAIL_NULL(NavigationServer2D::data);
+	ERR_FAIL_COND(!NavigationServer2D::is_initialized());
 	if (navigation_map.is_valid()) {
 		NavigationServer2D::free_rid(navigation_map);
 	}

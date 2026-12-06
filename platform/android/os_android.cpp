@@ -7949,7 +7949,7 @@ void DisplayServerAndroid::reset_window() {
 		if (rendering_driver == "vulkan") {
 			ANativeWindow *native_window = OS_Android::get_native_window();
 			ERR_FAIL_NULL(native_window);
-			wpd.vulkan.window = native_window;
+			wpd.vulkan = {}; wpd.vulkan[4] = (uintptr_t)native_window;
 		}
 #endif
 
@@ -8002,8 +8002,8 @@ DisplayServerAndroid::DisplayServerAndroid(const String &p_rendering_driver, Dis
 		ANativeWindow *native_window = OS_Android::get_native_window();
 		ERR_FAIL_NULL(native_window);
 
-		RenderingContextDriverVulkan::WindowPlatformData wpd;
-		wpd.window = native_window;
+		RenderingContextDriverVulkan::WindowPlatformData wpd = {};
+		wpd[4] = (uintptr_t)native_window;
 
 		if (rendering_context_global->window_create(DisplayServerEnums::MAIN_WINDOW_ID, &wpd) != OK) {
 			ERR_PRINT(vformat("Failed to create %s window.", rendering_driver));
@@ -8712,14 +8712,13 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 
 	VkAndroidSurfaceCreateInfoKHR create_info = {};
 	create_info.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
-	create_info.window = (ANativeWindow *)wpd->window;
+	create_info.window = (ANativeWindow *)(*wpd)[4];
 
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
 	VkResult err = vkCreateAndroidSurfaceKHR(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
 	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
 
-	Surface *surface = memnew(Surface);
-	surface->vk_surface = vk_surface;
+	Surface *surface = memnew(Surface(make_surface(vk_surface)));
 	return SurfaceID(surface);
 }
 

@@ -62,46 +62,44 @@ class SafeBinaryMutex {
 	mutable THREADING_NAMESPACE::mutex mutex;
 #endif
 
-	struct TLSData {
 #ifdef THREADS_ENABLED
-		mutable THREADING_NAMESPACE::unique_lock<THREADING_NAMESPACE::mutex> lock;
-		uint32_t count = 0;
-
-		TLSData(SafeBinaryMutex<Tag> &p_mutex) :
-				lock(p_mutex.mutex, THREADING_NAMESPACE::defer_lock) {}
+	using TLSData = std::pair<THREADING_NAMESPACE::unique_lock<THREADING_NAMESPACE::mutex>, uint32_t>;
+	static TLSData make_tls_data(SafeBinaryMutex<Tag> &p_mutex) {
+		return TLSData(THREADING_NAMESPACE::unique_lock<THREADING_NAMESPACE::mutex>(p_mutex.mutex, THREADING_NAMESPACE::defer_lock), 0);
+	}
 #else
-		TLSData(SafeBinaryMutex<Tag> &p_mutex) {}
+	using TLSData = uint32_t;
+	static TLSData make_tls_data(SafeBinaryMutex<Tag> &) { return 0; }
 #endif
-	};
 	static thread_local TLSData tls_data;
 
 public:
 	_ALWAYS_INLINE_ void lock() const {
 #ifdef THREADS_ENABLED
-		if (++tls_data.count == 1) {
-			tls_data.lock.lock();
+		if (++tls_data.second == 1) {
+			tls_data.first.lock();
 		}
 #endif
 	}
 
 	_ALWAYS_INLINE_ void unlock() const {
 #ifdef THREADS_ENABLED
-		DEV_ASSERT(tls_data.count);
-		if (--tls_data.count == 0) {
-			tls_data.lock.unlock();
+		DEV_ASSERT(tls_data.second);
+		if (--tls_data.second == 0) {
+			tls_data.first.unlock();
 		}
 #endif
 	}
 
 #ifdef THREADS_ENABLED
 	_ALWAYS_INLINE_ THREADING_NAMESPACE::unique_lock<THREADING_NAMESPACE::mutex> &_get_lock() const {
-		return const_cast<THREADING_NAMESPACE::unique_lock<THREADING_NAMESPACE::mutex> &>(tls_data.lock);
+		return const_cast<THREADING_NAMESPACE::unique_lock<THREADING_NAMESPACE::mutex> &>(tls_data.first);
 	}
 
 	_ALWAYS_INLINE_ SafeBinaryMutex() {}
 
 	_ALWAYS_INLINE_ ~SafeBinaryMutex() {
-		DEV_ASSERT(!tls_data.count);
+		DEV_ASSERT(!tls_data.second);
 	}
 #endif
 };

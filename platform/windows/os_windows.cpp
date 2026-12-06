@@ -460,10 +460,8 @@ void OS_Windows::initialize() {
 	process_map = memnew((HashMap<ProcessID, ProcessInfo>));
 
 	// Add current Godot PID to the list of known PIDs
-	ProcessInfo current_pi = {};
-	PROCESS_INFORMATION current_pi_pi = {};
-	current_pi.pi = current_pi_pi;
-	current_pi.pi.hProcess = GetCurrentProcess();
+	ProcessInfo current_pi = make_process_info();
+	std::get<1>(current_pi).hProcess = GetCurrentProcess();
 	process_map->insert(GetCurrentProcessId(), current_pi);
 
 	_ip_windows_make_default();
@@ -1472,27 +1470,27 @@ Dictionary OS_Windows::execute_with_pipe(const String &p_path, const List<String
 	ERR_FAIL_COND_V(!SetHandleInformation(pipe_err[0], HANDLE_FLAG_INHERIT, 0), ret);
 
 	// Create process.
-	ProcessInfo pi;
-	ZeroMemory(&pi.si, sizeof(pi.si));
-	pi.si.StartupInfo.cb = sizeof(pi.si);
-	ZeroMemory(&pi.pi, sizeof(pi.pi));
-	LPSTARTUPINFOW si_w = (LPSTARTUPINFOW)&pi.si.StartupInfo;
+	ProcessInfo pi = make_process_info();
+	ZeroMemory(&std::get<0>(pi), sizeof(std::get<0>(pi)));
+	std::get<0>(pi).StartupInfo.cb = sizeof(std::get<0>(pi));
+	ZeroMemory(&std::get<1>(pi), sizeof(std::get<1>(pi)));
+	LPSTARTUPINFOW si_w = (LPSTARTUPINFOW)&std::get<0>(pi).StartupInfo;
 
-	pi.si.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
-	pi.si.StartupInfo.hStdInput = pipe_in[0];
-	pi.si.StartupInfo.hStdOutput = pipe_out[1];
-	pi.si.StartupInfo.hStdError = pipe_err[1];
+	std::get<0>(pi).StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
+	std::get<0>(pi).StartupInfo.hStdInput = pipe_in[0];
+	std::get<0>(pi).StartupInfo.hStdOutput = pipe_out[1];
+	std::get<0>(pi).StartupInfo.hStdError = pipe_err[1];
 
 	SIZE_T attr_list_size = 0;
 	InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_list_size);
-	pi.si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)alloca(attr_list_size);
-	if (!InitializeProcThreadAttributeList(pi.si.lpAttributeList, 1, 0, &attr_list_size)) {
+	std::get<0>(pi).lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)alloca(attr_list_size);
+	if (!InitializeProcThreadAttributeList(std::get<0>(pi).lpAttributeList, 1, 0, &attr_list_size)) {
 		CLEAN_PIPES
 		ERR_FAIL_V(ret);
 	}
 	HANDLE handles_to_inherit[] = { pipe_in[0], pipe_out[1], pipe_err[1] };
 	if (!UpdateProcThreadAttribute(
-				pi.si.lpAttributeList,
+				std::get<0>(pi).lpAttributeList,
 				0,
 				PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
 				handles_to_inherit,
@@ -1500,7 +1498,7 @@ Dictionary OS_Windows::execute_with_pipe(const String &p_path, const List<String
 				nullptr,
 				nullptr)) {
 		CLEAN_PIPES
-		DeleteProcThreadAttributeList(pi.si.lpAttributeList);
+		DeleteProcThreadAttributeList(std::get<0>(pi).lpAttributeList);
 		ERR_FAIL_V(ret);
 	}
 
@@ -1518,17 +1516,17 @@ Dictionary OS_Windows::execute_with_pipe(const String &p_path, const List<String
 		current_dir_name = current_short_dir_name;
 	}
 
-	if (!CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, true, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &pi.pi)) {
+	if (!CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, true, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &std::get<1>(pi))) {
 		CLEAN_PIPES
-		DeleteProcThreadAttributeList(pi.si.lpAttributeList);
+		DeleteProcThreadAttributeList(std::get<0>(pi).lpAttributeList);
 		ERR_FAIL_V_MSG(ret, "Could not create child process: " + command);
 	}
 	CloseHandle(pipe_in[0]);
 	CloseHandle(pipe_out[1]);
 	CloseHandle(pipe_err[1]);
-	DeleteProcThreadAttributeList(pi.si.lpAttributeList);
+	DeleteProcThreadAttributeList(std::get<0>(pi).lpAttributeList);
 
-	ProcessID pid = pi.pi.dwProcessId;
+	ProcessID pid = std::get<1>(pi).dwProcessId;
 	process_map_mutex.lock();
 	process_map->insert(pid, pi);
 	process_map_mutex.unlock();
@@ -1556,11 +1554,11 @@ Error OS_Windows::execute(const String &p_path, const List<String> &p_arguments,
 		command += " " + _quote_command_line_argument(E);
 	}
 
-	ProcessInfo pi;
-	ZeroMemory(&pi.si, sizeof(pi.si));
-	pi.si.StartupInfo.cb = sizeof(pi.si);
-	ZeroMemory(&pi.pi, sizeof(pi.pi));
-	LPSTARTUPINFOW si_w = (LPSTARTUPINFOW)&pi.si.StartupInfo;
+	ProcessInfo pi = make_process_info();
+	ZeroMemory(&std::get<0>(pi), sizeof(std::get<0>(pi)));
+	std::get<0>(pi).StartupInfo.cb = sizeof(std::get<0>(pi));
+	ZeroMemory(&std::get<1>(pi), sizeof(std::get<1>(pi)));
+	LPSTARTUPINFOW si_w = (LPSTARTUPINFOW)&std::get<0>(pi).StartupInfo;
 
 	bool inherit_handles = false;
 	HANDLE pipe[2] = { nullptr, nullptr };
@@ -1573,22 +1571,22 @@ Error OS_Windows::execute(const String &p_path, const List<String> &p_arguments,
 
 		ERR_FAIL_COND_V(!CreatePipe(&pipe[0], &pipe[1], &sa, 0), ERR_CANT_FORK);
 
-		pi.si.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
-		pi.si.StartupInfo.hStdOutput = pipe[1];
+		std::get<0>(pi).StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
+		std::get<0>(pi).StartupInfo.hStdOutput = pipe[1];
 		if (read_stderr) {
-			pi.si.StartupInfo.hStdError = pipe[1];
+			std::get<0>(pi).StartupInfo.hStdError = pipe[1];
 		}
 
 		SIZE_T attr_list_size = 0;
 		InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_list_size);
-		pi.si.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)alloca(attr_list_size);
-		if (!InitializeProcThreadAttributeList(pi.si.lpAttributeList, 1, 0, &attr_list_size)) {
+		std::get<0>(pi).lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)alloca(attr_list_size);
+		if (!InitializeProcThreadAttributeList(std::get<0>(pi).lpAttributeList, 1, 0, &attr_list_size)) {
 			CloseHandle(pipe[0]); // Cleanup pipe handles.
 			CloseHandle(pipe[1]);
 			ERR_FAIL_V(ERR_CANT_FORK);
 		}
 		if (!UpdateProcThreadAttribute(
-					pi.si.lpAttributeList,
+					std::get<0>(pi).lpAttributeList,
 					0,
 					PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
 					&pipe[1],
@@ -1597,7 +1595,7 @@ Error OS_Windows::execute(const String &p_path, const List<String> &p_arguments,
 					nullptr)) {
 			CloseHandle(pipe[0]); // Cleanup pipe handles.
 			CloseHandle(pipe[1]);
-			DeleteProcThreadAttributeList(pi.si.lpAttributeList);
+			DeleteProcThreadAttributeList(std::get<0>(pi).lpAttributeList);
 			ERR_FAIL_V(ERR_CANT_FORK);
 		}
 		inherit_handles = true;
@@ -1624,11 +1622,11 @@ Error OS_Windows::execute(const String &p_path, const List<String> &p_arguments,
 		current_dir_name = current_short_dir_name;
 	}
 
-	int ret = CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, inherit_handles, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &pi.pi);
+	int ret = CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, inherit_handles, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &std::get<1>(pi));
 	if (!ret && r_pipe) {
 		CloseHandle(pipe[0]); // Cleanup pipe handles.
 		CloseHandle(pipe[1]);
-		DeleteProcThreadAttributeList(pi.si.lpAttributeList);
+		DeleteProcThreadAttributeList(std::get<0>(pi).lpAttributeList);
 	}
 	ERR_FAIL_COND_V_MSG(ret == 0, ERR_CANT_FORK, "Could not create child process: " + command);
 
@@ -1674,18 +1672,18 @@ Error OS_Windows::execute(const String &p_path, const List<String> &p_arguments,
 
 		CloseHandle(pipe[0]); // Close pipe read handle.
 	}
-	WaitForSingleObject(pi.pi.hProcess, INFINITE);
+	WaitForSingleObject(std::get<1>(pi).hProcess, INFINITE);
 
 	if (r_exitcode) {
 		DWORD ret2;
-		GetExitCodeProcess(pi.pi.hProcess, &ret2);
+		GetExitCodeProcess(std::get<1>(pi).hProcess, &ret2);
 		*r_exitcode = ret2;
 	}
 
-	CloseHandle(pi.pi.hProcess);
-	CloseHandle(pi.pi.hThread);
+	CloseHandle(std::get<1>(pi).hProcess);
+	CloseHandle(std::get<1>(pi).hThread);
 	if (r_pipe) {
-		DeleteProcThreadAttributeList(pi.si.lpAttributeList);
+		DeleteProcThreadAttributeList(std::get<0>(pi).lpAttributeList);
 	}
 
 	return OK;
@@ -1698,11 +1696,11 @@ Error OS_Windows::create_process(const String &p_path, const List<String> &p_arg
 		command += " " + _quote_command_line_argument(E);
 	}
 
-	ProcessInfo pi;
-	ZeroMemory(&pi.si, sizeof(pi.si));
-	pi.si.StartupInfo.cb = sizeof(pi.si.StartupInfo);
-	ZeroMemory(&pi.pi, sizeof(pi.pi));
-	LPSTARTUPINFOW si_w = (LPSTARTUPINFOW)&pi.si.StartupInfo;
+	ProcessInfo pi = make_process_info();
+	ZeroMemory(&std::get<0>(pi), sizeof(std::get<0>(pi)));
+	std::get<0>(pi).StartupInfo.cb = sizeof(std::get<0>(pi).StartupInfo);
+	ZeroMemory(&std::get<1>(pi), sizeof(std::get<1>(pi)));
+	LPSTARTUPINFOW si_w = (LPSTARTUPINFOW)&std::get<0>(pi).StartupInfo;
 
 	DWORD creation_flags = NORMAL_PRIORITY_CLASS;
 	if (p_open_console) {
@@ -1723,10 +1721,10 @@ Error OS_Windows::create_process(const String &p_path, const List<String> &p_arg
 		current_dir_name = current_short_dir_name;
 	}
 
-	int ret = CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, false, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &pi.pi);
+	int ret = CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, false, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &std::get<1>(pi));
 	ERR_FAIL_COND_V_MSG(ret == 0, ERR_CANT_FORK, "Could not create child process: " + command);
 
-	ProcessID pid = pi.pi.dwProcessId;
+	ProcessID pid = std::get<1>(pi).dwProcessId;
 	if (r_child_id) {
 		*r_child_id = pid;
 	}
@@ -1741,7 +1739,7 @@ Error OS_Windows::kill(const ProcessID &p_pid) {
 	int ret = 0;
 	MutexLock lock(process_map_mutex);
 	if (process_map->has(p_pid)) {
-		const PROCESS_INFORMATION pi = (*process_map)[p_pid].pi;
+		const PROCESS_INFORMATION pi = std::get<1>((*process_map)[p_pid]);
 		process_map->erase(p_pid);
 
 		ret = TerminateProcess(pi.hProcess, 0);
@@ -1770,20 +1768,20 @@ bool OS_Windows::is_process_running(const ProcessID &p_pid) const {
 		return false;
 	}
 
-	const ProcessInfo &info = (*process_map)[p_pid];
-	if (!info.is_running) {
+	ProcessInfo &info = (*process_map)[p_pid];
+	if (!std::get<2>(info)) {
 		return false;
 	}
 
-	const PROCESS_INFORMATION &pi = info.pi;
+	const PROCESS_INFORMATION &pi = std::get<1>(info);
 	DWORD dw_exit_code = 0;
 	if (!GetExitCodeProcess(pi.hProcess, &dw_exit_code)) {
 		return false;
 	}
 
 	if (dw_exit_code != STILL_ACTIVE) {
-		info.is_running = false;
-		info.exit_code = dw_exit_code;
+		std::get<2>(info) = false;
+		std::get<3>(info) = dw_exit_code;
 		return false;
 	}
 
@@ -1796,12 +1794,12 @@ int OS_Windows::get_process_exit_code(const ProcessID &p_pid) const {
 		return -1;
 	}
 
-	const ProcessInfo &info = (*process_map)[p_pid];
-	if (!info.is_running) {
-		return info.exit_code;
+	ProcessInfo &info = (*process_map)[p_pid];
+	if (!std::get<2>(info)) {
+		return std::get<3>(info);
 	}
 
-	const PROCESS_INFORMATION &pi = info.pi;
+	const PROCESS_INFORMATION &pi = std::get<1>(info);
 
 	DWORD dw_exit_code = 0;
 	if (!GetExitCodeProcess(pi.hProcess, &dw_exit_code)) {
@@ -1812,8 +1810,8 @@ int OS_Windows::get_process_exit_code(const ProcessID &p_pid) const {
 		return -1;
 	}
 
-	info.is_running = false;
-	info.exit_code = dw_exit_code;
+	std::get<2>(info) = false;
+	std::get<3>(info) = dw_exit_code;
 	return dw_exit_code;
 }
 
@@ -10759,8 +10757,9 @@ Error DisplayServerWindows::_create_rendering_context_window(DisplayServerEnums:
 	} wpd;
 #ifdef VULKAN_ENABLED
 	if (p_rendering_driver == "vulkan") {
-		wpd.vulkan.window = wd.hWnd;
-		wpd.vulkan.instance = hInstance;
+		wpd.vulkan = {};
+		wpd.vulkan[4] = (uintptr_t)wd.hWnd;
+		wpd.vulkan[5] = (uintptr_t)hInstance;
 	}
 #endif
 #ifdef D3D12_ENABLED
@@ -14193,15 +14192,14 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 
 	VkWin32SurfaceCreateInfoKHR create_info = {};
 	create_info.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-	create_info.hinstance = (HINSTANCE)wpd->instance;
-	create_info.hwnd = (HWND)wpd->window;
+	create_info.hinstance = (HINSTANCE)(*wpd)[5];
+	create_info.hwnd = (HWND)(*wpd)[4];
 
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
 	VkResult err = vkCreateWin32SurfaceKHR(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
 	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
 
-	Surface *surface = memnew(Surface);
-	surface->vk_surface = vk_surface;
+	Surface *surface = memnew(Surface(make_surface(vk_surface)));
 	return SurfaceID(surface);
 }
 

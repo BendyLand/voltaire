@@ -1059,18 +1059,38 @@ bool SceneTree::process(double p_time)
 
 void SceneTreeFTI::initialize()
 {
-	if (!data) {
-		data = memnew(Data);
+	if (!_initialized) {
+		mirror = 0;
+		enabled = false;
+		in_frame = false;
+		frame_start = true;
+		traversal_mode = TM_DEFAULT;
+		use_optimized_traversal_method = true;
+		periodic_debug_log = false;
+		debug_node_count = 0;
+		debug_nodes_processed = 0;
+		_initialized = true;
 	}
 }
 
 void SceneTreeFTI::finalize()
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	memdelete(data);
-	data = nullptr;
+	tick_xform_list[0] = LocalVector<Node3D*>();
+	tick_xform_list[1] = LocalVector<Node3D*>();
+	frame_xform_list = LocalVector<Node3D*>();
+	frame_xform_list_forced = LocalVector<Node3D*>();
+	tick_property_list[0] = LocalVector<Node3D*>();
+	tick_property_list[1] = LocalVector<Node3D*>();
+	frame_property_list = LocalVector<Node3D*>();
+	request_reset_list = LocalVector<Node3D*>();
+	for (uint32_t d = 0; d < scene_tree_depth_limit; d++) {
+		dirty_node_depth_lists[d] = LocalVector<Node3D*>();
+	}
+	enabled = false;
+	_initialized = false;
 }
 
 void SceneTreeFTI::_reset_node3d_flags(Node3D& r_node)
@@ -1086,22 +1106,22 @@ void SceneTreeFTI::_reset_node3d_flags(Node3D& r_node)
 
 void SceneTreeFTI::set_enabled(Node* p_root, bool p_enabled)
 {
-	if (!data || data->enabled == p_enabled) {
+	if (!_initialized || enabled == p_enabled) {
 		return;
 	}
-	MutexLock lock(data->mutex);
+	MutexLock lock(mutex);
 
-	data->tick_xform_list[0].clear();
-	data->tick_xform_list[1].clear();
+	tick_xform_list[0].clear();
+	tick_xform_list[1].clear();
 
-	data->frame_xform_list.clear();
-	data->frame_xform_list_forced.clear();
+	frame_xform_list.clear();
+	frame_xform_list_forced.clear();
 
-	data->tick_property_list[0].clear();
-	data->tick_property_list[1].clear();
+	tick_property_list[0].clear();
+	tick_property_list[1].clear();
 
-	data->frame_property_list.clear();
-	data->request_reset_list.clear();
+	frame_property_list.clear();
+	request_reset_list.clear();
 
 	_clear_depth_lists();
 
@@ -1110,23 +1130,23 @@ void SceneTreeFTI::set_enabled(Node* p_root, bool p_enabled)
 		_reset_flags(p_root);
 	}
 
-	data->enabled = p_enabled;
+	enabled = p_enabled;
 }
 
 void SceneTreeFTI::tick_update()
 {
-	if (!data || !data->enabled) {
+	if (!_initialized || !enabled) {
 		return;
 	}
-	MutexLock lock(data->mutex);
+	MutexLock lock(mutex);
 
 	_update_request_resets();
 
-	uint32_t curr_mirror = data->mirror;
+	uint32_t curr_mirror = mirror;
 	uint32_t prev_mirror = curr_mirror ? 0 : 1;
 
-	LocalVector<Node3D*>& curr = data->tick_xform_list[curr_mirror];
-	LocalVector<Node3D*>& prev = data->tick_xform_list[prev_mirror];
+	LocalVector<Node3D*>& curr = tick_xform_list[curr_mirror];
+	LocalVector<Node3D*>& prev = tick_xform_list[prev_mirror];
 
 	// First detect on the previous list but not on this tick list.
 	for (uint32_t n = 0; n < prev.size(); n++) {
@@ -1155,8 +1175,8 @@ void SceneTreeFTI::tick_update()
 		}
 	}
 
-	LocalVector<Node3D*>& curr_prop = data->tick_property_list[curr_mirror];
-	LocalVector<Node3D*>& prev_prop = data->tick_property_list[prev_mirror];
+	LocalVector<Node3D*>& curr_prop = tick_property_list[curr_mirror];
+	LocalVector<Node3D*>& prev_prop = tick_property_list[prev_mirror];
 
 	// Detect on the previous property list but not on this tick list.
 	for (uint32_t n = 0; n < prev_prop.size(); n++) {
@@ -1172,10 +1192,10 @@ void SceneTreeFTI::tick_update()
 			// Remove from interpolation list.
 			if (s->data.fti_on_frame_property_list) {
 				s->data.fti_on_frame_property_list = false;
-				data->frame_property_list.erase_unordered(s);
+				frame_property_list.erase_unordered(s);
 
 #ifdef GODOT_SCENE_TREE_FTI_EXTRA_CHECKS
-				DEV_CHECK_ONCE(data->frame_property_list.find(s) == -1);
+				DEV_CHECK_ONCE(frame_property_list.find(s) == -1);
 #endif
 			}
 		}
@@ -1204,35 +1224,35 @@ void SceneTreeFTI::tick_update()
 	// Clear previous list and flip.
 	prev.clear();
 	prev_prop.clear();
-	data->mirror = prev_mirror;
+	mirror = prev_mirror;
 }
 
 void SceneTreeFTI::node_3d_request_reset(Node3D* p_node)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	DEV_CHECK_ONCE(data->enabled);
+	DEV_CHECK_ONCE(enabled);
 	DEV_ASSERT(p_node);
 
-	MutexLock lock(data->mutex);
+	MutexLock lock(mutex);
 
 	if (!p_node->_is_physics_interpolation_reset_requested()) {
 		p_node->_set_physics_interpolation_reset_requested(true);
 #ifdef GODOT_SCENE_TREE_FTI_EXTRA_CHECKS
-		DEV_CHECK_ONCE(data->request_reset_list.find(p_node) == -1);
+		DEV_CHECK_ONCE(request_reset_list.find(p_node) == -1);
 #endif
-		data->request_reset_list.push_back(p_node);
+		request_reset_list.push_back(p_node);
 	}
 }
 
 void SceneTreeFTI::_node_3d_notify_set_property(Node3D& r_node)
 {
-	if (!data || !r_node.is_physics_interpolated()) {
+	if (!_initialized || !r_node.is_physics_interpolated()) {
 		return;
 	}
 
-	DEV_CHECK_ONCE(data->enabled);
+	DEV_CHECK_ONCE(enabled);
 
 	// Note that a Node3D can be on BOTH the transform list and the property list.
 	if (!r_node.data.fti_on_tick_property_list) {
@@ -1240,9 +1260,9 @@ void SceneTreeFTI::_node_3d_notify_set_property(Node3D& r_node)
 
 		// Should only appear once in the property list.
 #ifdef GODOT_SCENE_TREE_FTI_EXTRA_CHECKS
-		DEV_CHECK_ONCE(data->tick_property_list[data->mirror].find(&r_node) == -1);
+		DEV_CHECK_ONCE(tick_property_list[mirror].find(&r_node) == -1);
 #endif
-		data->tick_property_list[data->mirror].push_back(&r_node);
+		tick_property_list[mirror].push_back(&r_node);
 	}
 
 	if (!r_node.data.fti_on_frame_property_list) {
@@ -1250,74 +1270,74 @@ void SceneTreeFTI::_node_3d_notify_set_property(Node3D& r_node)
 
 		// Should only appear once in the property frame list.
 #ifdef GODOT_SCENE_TREE_FTI_EXTRA_CHECKS
-		DEV_CHECK_ONCE(data->frame_property_list.find(&r_node) == -1);
+		DEV_CHECK_ONCE(frame_property_list.find(&r_node) == -1);
 #endif
-		data->frame_property_list.push_back(&r_node);
+		frame_property_list.push_back(&r_node);
 	}
 }
 
 void SceneTreeFTI::_clear_depth_lists()
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	for (uint32_t d = 0; d < Data::scene_tree_depth_limit; d++) {
-		data->dirty_node_depth_lists[d].clear();
+	for (uint32_t d = 0; d < scene_tree_depth_limit; d++) {
+		dirty_node_depth_lists[d].clear();
 	}
 }
 
 void SceneTreeFTI::_node_add_to_frame_list(Node3D& r_node, bool p_forced)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
 	if (p_forced) {
 		DEV_ASSERT(!r_node.data.fti_frame_xform_force_update);
 #ifdef GODOT_SCENE_TREE_FTI_EXTRA_CHECKS
-		int64_t found = data->frame_xform_list_forced.find(&r_node);
+		int64_t found = frame_xform_list_forced.find(&r_node);
 		if (found != -1) {
 			ERR_FAIL_COND(found != -1);
 		}
 #endif
-		data->frame_xform_list_forced.push_back(&r_node);
+		frame_xform_list_forced.push_back(&r_node);
 		r_node.data.fti_frame_xform_force_update = true;
 	}
 	else {
 		DEV_ASSERT(!r_node.data.fti_on_frame_xform_list);
 #ifdef GODOT_SCENE_TREE_FTI_EXTRA_CHECKS
-		int64_t found = data->frame_xform_list.find(&r_node);
+		int64_t found = frame_xform_list.find(&r_node);
 		if (found != -1) {
 			ERR_FAIL_COND(found != -1);
 		}
 #endif
-		data->frame_xform_list.push_back(&r_node);
+		frame_xform_list.push_back(&r_node);
 		r_node.data.fti_on_frame_xform_list = true;
 	}
 }
 
 void SceneTreeFTI::_node_remove_from_frame_list(Node3D& r_node, bool p_forced)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
 	if (p_forced) {
 		DEV_ASSERT(r_node.data.fti_frame_xform_force_update);
-		data->frame_xform_list_forced.erase_unordered(&r_node);
+		frame_xform_list_forced.erase_unordered(&r_node);
 		r_node.data.fti_frame_xform_force_update = false;
 	}
 	else {
 		DEV_ASSERT(r_node.data.fti_on_frame_xform_list);
-		data->frame_xform_list.erase_unordered(&r_node);
+		frame_xform_list.erase_unordered(&r_node);
 		r_node.data.fti_on_frame_xform_list = false;
 	}
 }
 
 void SceneTreeFTI::_node_3d_notify_set_xform(Node3D& r_node)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	DEV_CHECK_ONCE(data->enabled);
+	DEV_CHECK_ONCE(enabled);
 
 	if (!r_node.is_physics_interpolated()) {
 		// Force an update of non-interpolated to servers
@@ -1340,9 +1360,9 @@ void SceneTreeFTI::_node_3d_notify_set_xform(Node3D& r_node)
 
 		// Should only appear once in the xform list.
 #ifdef GODOT_SCENE_TREE_FTI_EXTRA_CHECKS
-		DEV_CHECK_ONCE(data->tick_xform_list[data->mirror].find(&r_node) == -1);
+		DEV_CHECK_ONCE(tick_xform_list[mirror].find(&r_node) == -1);
 #endif
-		data->tick_xform_list[data->mirror].push_back(&r_node);
+		tick_xform_list[mirror].push_back(&r_node);
 	}
 
 	if (!r_node.data.fti_on_frame_xform_list) {
@@ -1351,7 +1371,7 @@ void SceneTreeFTI::_node_3d_notify_set_xform(Node3D& r_node)
 
 	// If we are in the second half of a frame, always add to the force update list,
 	// because we ignore the tick update list during the second update.
-	if (data->in_frame) {
+	if (in_frame) {
 		if (!r_node.data.fti_frame_xform_force_update) {
 			_node_add_to_frame_list(r_node, true);
 		}
@@ -1360,13 +1380,13 @@ void SceneTreeFTI::_node_3d_notify_set_xform(Node3D& r_node)
 
 void SceneTreeFTI::node_3d_notify_delete(Node3D* p_node)
 {
-	if (!data || !data->enabled) {
+	if (!_initialized || !enabled) {
 		return;
 	}
 
 	ERR_FAIL_NULL(p_node);
 
-	MutexLock lock(data->mutex);
+	MutexLock lock(mutex);
 
 	// Remove from frame lists.
 	if (p_node->data.fti_on_frame_xform_list) {
@@ -1387,29 +1407,29 @@ void SceneTreeFTI::node_3d_notify_delete(Node3D* p_node)
 
 	// This can potentially be optimized for large scenes with large churn,
 	// as it will be doing a linear search through the lists.
-	data->tick_xform_list[0].erase_unordered(p_node);
-	data->tick_xform_list[1].erase_unordered(p_node);
+	tick_xform_list[0].erase_unordered(p_node);
+	tick_xform_list[1].erase_unordered(p_node);
 
-	data->tick_property_list[0].erase_unordered(p_node);
-	data->tick_property_list[1].erase_unordered(p_node);
+	tick_property_list[0].erase_unordered(p_node);
+	tick_property_list[1].erase_unordered(p_node);
 
-	data->frame_property_list.erase_unordered(p_node);
-	data->request_reset_list.erase_unordered(p_node);
+	frame_property_list.erase_unordered(p_node);
+	request_reset_list.erase_unordered(p_node);
 
 #ifdef GODOT_SCENE_TREE_FTI_EXTRA_CHECKS
 	// There should only be one occurrence on the lists.
 	// Check this in DEV_ENABLED builds.
-	DEV_CHECK_ONCE(data->tick_xform_list[0].find(p_node) == -1);
-	DEV_CHECK_ONCE(data->tick_xform_list[1].find(p_node) == -1);
+	DEV_CHECK_ONCE(tick_xform_list[0].find(p_node) == -1);
+	DEV_CHECK_ONCE(tick_xform_list[1].find(p_node) == -1);
 
-	DEV_CHECK_ONCE(data->tick_property_list[0].find(p_node) == -1);
-	DEV_CHECK_ONCE(data->tick_property_list[1].find(p_node) == -1);
+	DEV_CHECK_ONCE(tick_property_list[0].find(p_node) == -1);
+	DEV_CHECK_ONCE(tick_property_list[1].find(p_node) == -1);
 
-	DEV_CHECK_ONCE(data->frame_property_list.find(p_node) == -1);
-	DEV_CHECK_ONCE(data->request_reset_list.find(p_node) == -1);
+	DEV_CHECK_ONCE(frame_property_list.find(p_node) == -1);
+	DEV_CHECK_ONCE(request_reset_list.find(p_node) == -1);
 
-	DEV_CHECK_ONCE(data->frame_xform_list.find(p_node) == -1);
-	DEV_CHECK_ONCE(data->frame_xform_list_forced.find(p_node) == -1);
+	DEV_CHECK_ONCE(frame_xform_list.find(p_node) == -1);
+	DEV_CHECK_ONCE(frame_xform_list_forced.find(p_node) == -1);
 #endif
 }
 
@@ -16768,7 +16788,7 @@ Tweener::Tweener(const Ref<Tween>& p_subtween) : subtween(p_subtween), type(TWEE
 #ifdef TOOLS_ENABLED
 #endif
 
-void DialogChrome::init_controls(Window* p_owner)
+void dlg_chrome_init_controls(DialogChrome& r_c, Window* p_owner)
 {
 	p_owner->set_wrap_controls(true);
 	p_owner->set_visible(false);
@@ -16777,122 +16797,122 @@ void DialogChrome::init_controls(Window* p_owner)
 	p_owner->set_clamp_to_embedder(true);
 	p_owner->set_keep_title_visible(true);
 
-	bg_panel = memnew(Panel);
-	p_owner->add_child(bg_panel, false, Node::INTERNAL_MODE_FRONT);
+	std::get<1>(r_c) = memnew(Panel);
+	p_owner->add_child(std::get<1>(r_c), false, Node::INTERNAL_MODE_FRONT);
 
-	message_label = memnew(Label);
-	message_label->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-	p_owner->add_child(message_label, false, Node::INTERNAL_MODE_FRONT);
+	std::get<2>(r_c) = memnew(Label);
+	std::get<2>(r_c)->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+	p_owner->add_child(std::get<2>(r_c), false, Node::INTERNAL_MODE_FRONT);
 
-	buttons_hbox = Control::create_hbox();
-	p_owner->add_child(buttons_hbox, false, Node::INTERNAL_MODE_FRONT);
+	std::get<3>(r_c) = Control::create_hbox();
+	p_owner->add_child(std::get<3>(r_c), false, Node::INTERNAL_MODE_FRONT);
 
-	ok_button = memnew(Button);
-	ok_button->set_text(default_ok_text);
-	buttons_hbox->add_child(ok_button);
+	std::get<4>(r_c) = memnew(Button);
+	std::get<4>(r_c)->set_text(std::get<9>(r_c));
+	std::get<3>(r_c)->add_child(std::get<4>(r_c));
 
-	if (has_cancel_button) {
-		cancel = memnew(Button);
-		cancel->set_text("Cancel");
-		buttons_hbox->add_child(cancel);
-		if (swap_cancel_ok) {
-			buttons_hbox->move_child(cancel, 0);
+	if (std::get<6>(r_c)) {
+		std::get<5>(r_c) = memnew(Button);
+		std::get<5>(r_c)->set_text("Cancel");
+		std::get<3>(r_c)->add_child(std::get<5>(r_c));
+		if (dlg_chrome_swap_cancel_ok) {
+			std::get<3>(r_c)->move_child(std::get<5>(r_c), 0);
 		}
 	}
 }
 
-bool DialogChrome::handle_escape_input(const InputEvent& p_event) const
+bool dlg_chrome_handle_escape_input(const DialogChrome& r_c, const InputEvent& p_event)
 {
-	return close_on_escape && p_event.is_action_pressed(SNAME("ui_close_dialog"), false, true);
+	return std::get<11>(r_c) && p_event.is_action_pressed(SNAME("ui_close_dialog"), false, true);
 }
 
-bool DialogChrome::should_cancel_on_parent_focus(const Window* p_owner) const
+bool dlg_chrome_should_cancel_on_parent_focus(const DialogChrome& r_c, const Window* p_owner)
 {
-	return popped_up && !p_owner->is_exclusive() && p_owner->get_flag(Window::FLAG_POPUP);
+	return std::get<7>(r_c) && !p_owner->is_exclusive() && p_owner->get_flag(Window::FLAG_POPUP);
 }
 
-void DialogChrome::update_child_rects(Window*) {}
+void dlg_chrome_update_child_rects(DialogChrome&, Window*) {}
 
-void DialogChrome::update_ok_text(Window* p_owner)
+void dlg_chrome_update_ok_text(DialogChrome& r_c, Window* p_owner)
 {
-	if (!ok_button) {
+	if (!std::get<4>(r_c)) {
 		return;
 	}
-	String prev_text = ok_button->get_text();
-	String new_text = ok_text.is_empty() ? default_ok_text : ok_text;
+	String prev_text = std::get<4>(r_c)->get_text();
+	String new_text = std::get<8>(r_c).is_empty() ? std::get<9>(r_c) : std::get<8>(r_c);
 
 	if (new_text == prev_text) {
 		return;
 	}
-	ok_button->set_text(new_text);
+	std::get<4>(r_c)->set_text(new_text);
 
 	p_owner->child_controls_changed();
 	if (p_owner->is_visible()) {
-		update_child_rects(p_owner);
+		dlg_chrome_update_child_rects(r_c, p_owner);
 	}
 }
 
-void DialogChrome::set_default_ok_text(Window* p_owner, const String& p_text)
+void dlg_chrome_set_default_ok_text(DialogChrome& r_c, Window* p_owner, const String& p_text)
 {
-	default_ok_text = p_text;
-	update_ok_text(p_owner);
+	std::get<9>(r_c) = p_text;
+	dlg_chrome_update_ok_text(r_c, p_owner);
 }
 
-void DialogChrome::set_cancel_button_text(const String& p_cancel_button_text)
+void dlg_chrome_set_cancel_button_text(DialogChrome& r_c, const String& p_cancel_button_text)
 {
-	if (cancel) {
-		cancel->set_text(p_cancel_button_text);
+	if (std::get<5>(r_c)) {
+		std::get<5>(r_c)->set_text(p_cancel_button_text);
 	}
 }
 
-String DialogChrome::get_cancel_button_text() const
+String dlg_chrome_get_cancel_button_text(const DialogChrome& r_c)
 {
-	return cancel ? cancel->get_text() : String();
+	return std::get<5>(r_c) ? std::get<5>(r_c)->get_text() : String();
 }
 
-void DialogChrome::set_text(Window* p_owner, const String& p_text)
+void dlg_chrome_set_text(DialogChrome& r_c, Window* p_owner, const String& p_text)
 {
-	if (!message_label || message_label->get_text() == p_text) {
+	if (!std::get<2>(r_c) || std::get<2>(r_c)->get_text() == p_text) {
 		return;
 	}
 
-	message_label->set_text(p_text);
+	std::get<2>(r_c)->set_text(p_text);
 
 	p_owner->child_controls_changed();
 	if (p_owner->is_visible()) {
-		update_child_rects(p_owner);
+		dlg_chrome_update_child_rects(r_c, p_owner);
 	}
 }
 
-String DialogChrome::get_text() const
+String dlg_chrome_get_text(const DialogChrome& r_c)
 {
-	return message_label ? message_label->get_text() : String();
+	return std::get<2>(r_c) ? std::get<2>(r_c)->get_text() : String();
 }
 
-void DialogChrome::set_autowrap(bool p_autowrap)
+void dlg_chrome_set_autowrap(DialogChrome& r_c, bool p_autowrap)
 {
-	if (message_label) {
-		message_label->set_autowrap_mode(
+	if (std::get<2>(r_c)) {
+		std::get<2>(r_c)->set_autowrap_mode(
 			p_autowrap ? TextServer::AUTOWRAP_WORD : TextServer::AUTOWRAP_OFF);
 	}
 }
 
-bool DialogChrome::has_autowrap() const
+bool dlg_chrome_has_autowrap(const DialogChrome& r_c)
 {
-	return message_label && message_label->get_autowrap_mode() != TextServer::AUTOWRAP_OFF;
+	return std::get<2>(r_c) && std::get<2>(r_c)->get_autowrap_mode() != TextServer::AUTOWRAP_OFF;
 }
 
-void DialogChrome::set_ok_button_text(Window* p_owner, const String& p_ok_button_text)
+void dlg_chrome_set_ok_button_text(DialogChrome& r_c, Window* p_owner, const String& p_ok_button_text)
 {
-	ok_text = p_ok_button_text;
-	update_ok_text(p_owner);
+	std::get<8>(r_c) = p_ok_button_text;
+	dlg_chrome_update_ok_text(r_c, p_owner);
 }
 
 Size2 Dialog::_get_contents_minimum_size() const { return Size2(); }
 
 void Dialog::_input_from_window(const InputEvent& p_event)
 {
-	if (chrome.handle_escape_input(p_event)) {
+	if (dlg_chrome_handle_escape_input(chrome, p_event)) {
 		_cancel_pressed();
 	}
 	Window::_input_from_window(p_event);
@@ -16900,7 +16920,7 @@ void Dialog::_input_from_window(const InputEvent& p_event)
 
 void Dialog::_parent_focused()
 {
-	if (chrome.should_cancel_on_parent_focus(this)) {
+	if (dlg_chrome_should_cancel_on_parent_focus(chrome, this)) {
 		_cancel_pressed();
 	}
 }
@@ -16916,17 +16936,17 @@ void Dialog::_text_submitted(const String& p_text)
 void Dialog::_post_popup()
 {
 	Window::_post_popup();
-	chrome.post_popup();
+	dlg_chrome_post_popup(chrome);
 }
 
 void Dialog::_notification(int p_what)
 {
 	if (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible()) {
-		chrome.popped_up = false;
+		std::get<7>(chrome) = false;
 	}
 }
 
-void Dialog::set_swap_cancel_ok(bool p_swap) { DialogChrome::swap_cancel_ok = p_swap; }
+void Dialog::set_swap_cancel_ok(bool p_swap) { dlg_chrome_swap_cancel_ok = p_swap; }
 
 void Dialog::_cancel_pressed()
 {
@@ -16935,14 +16955,14 @@ void Dialog::_cancel_pressed()
 
 void Dialog::_ok_pressed()
 {
-	if (chrome.get_hide_on_ok()) {
+	if (std::get<10>(chrome)) {
 		hide();
 	}
 }
 
-Dialog::Dialog(bool p_with_cancel) : chrome(p_with_cancel)
+Dialog::Dialog(bool p_with_cancel) : chrome(make_dialog_chrome(p_with_cancel))
 {
-	chrome.init_controls(this);
+	dlg_chrome_init_controls(chrome, this);
 }
 
 // --- file_dialog.cpp ---
@@ -16978,7 +16998,7 @@ Vector2i FileDialog::_get_list_mode_icon_size() const { return tc_file->get_size
 
 void FileDialog::_input_from_window(const InputEvent& p_event)
 {
-	if (chrome.handle_escape_input(p_event)) {
+	if (dlg_chrome_handle_escape_input(chrome, p_event)) {
 		_cancel_pressed();
 	}
 	Window::_input_from_window(p_event);
@@ -16987,13 +17007,13 @@ void FileDialog::_input_from_window(const InputEvent& p_event)
 void FileDialog::_post_popup()
 {
 	Window::_post_popup();
-	chrome.post_popup();
+	dlg_chrome_post_popup(chrome);
 }
 
 void FileDialog::_notification(int p_what)
 {
 	if (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible()) {
-		chrome.popped_up = false;
+		std::get<7>(chrome) = false;
 	}
 }
 
@@ -17646,7 +17666,7 @@ FileDialog::FileDialog()
 	for (int i = 0; i < CUSTOMIZATION_MAX; i++) {
 		customization_flags[i] = true;
 	}
-	chrome.init_controls(this);
+	dlg_chrome_init_controls(chrome, this);
 }
 
 FileDialog::~FileDialog()
@@ -21818,9 +21838,9 @@ void TreeItem::clear_buttons()
 	for (Cell& cell : cells) {
 		if (!cell.buttons.is_empty()) {
 			for (Cell::Button& btn : cell.buttons) {
-				if (btn.accessibility_button_element.is_valid()) {
+				if (std::get<0>(btn).is_valid()) {
 					AccessibilityServer::free_element(
-						btn.accessibility_button_element);
+						std::get<0>(btn));
 				}
 			}
 			cell.buttons.clear();
@@ -21841,28 +21861,28 @@ Ref<Texture2D> TreeItem::get_button(int p_column, int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_column, cells.size(), Ref<Texture2D>());
 	ERR_FAIL_INDEX_V(p_index, cells[p_column].buttons.size(), Ref<Texture2D>());
-	return cells[p_column].buttons[p_index].texture;
+	return std::get<3>(cells[p_column].buttons[p_index]);
 }
 
 String TreeItem::get_button_tooltip_text(int p_column, int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_column, cells.size(), String());
 	ERR_FAIL_INDEX_V(p_index, cells[p_column].buttons.size(), String());
-	return cells[p_column].buttons[p_index].tooltip;
+	return std::get<5>(cells[p_column].buttons[p_index]);
 }
 
 int TreeItem::get_button_id(int p_column, int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_column, cells.size(), -1);
 	ERR_FAIL_INDEX_V(p_index, cells[p_column].buttons.size(), -1);
-	return cells[p_column].buttons[p_index].id;
+	return std::get<1>(cells[p_column].buttons[p_index]);
 }
 
 int TreeItem::get_button_by_id(int p_column, int p_id) const
 {
 	ERR_FAIL_INDEX_V(p_column, cells.size(), -1);
 	for (int i = 0; i < cells[p_column].buttons.size(); i++) {
-		if (cells[p_column].buttons[i].id == p_id) {
+		if (std::get<1>(cells[p_column].buttons[i]) == p_id) {
 			return i;
 		}
 	}
@@ -21874,7 +21894,7 @@ Color TreeItem::get_button_color(int p_column, int p_index) const
 {
 	ERR_FAIL_INDEX_V(p_column, cells.size(), Color());
 	ERR_FAIL_INDEX_V(p_index, cells[p_column].buttons.size(), Color());
-	return cells[p_column].buttons[p_index].color;
+	return std::get<4>(cells[p_column].buttons[p_index]);
 }
 
 void TreeItem::set_button_tooltip_text(int p_column, int p_index, const String& p_tooltip)
@@ -21885,7 +21905,7 @@ void TreeItem::set_button_tooltip_text(int p_column, int p_index, const String& 
 	}
 
 	ERR_FAIL_INDEX(p_index, cells[p_column].buttons.size());
-	cells.write[p_column].buttons.write[p_index].tooltip = p_tooltip;
+	std::get<5>(cells.write[p_column].buttons.write[p_index]) = p_tooltip;
 
 	_changed_notify(p_column);
 }
@@ -21899,11 +21919,11 @@ void TreeItem::set_button(int p_column, int p_index, const Ref<Texture2D>& p_but
 	}
 	ERR_FAIL_INDEX(p_index, cells[p_column].buttons.size());
 
-	if (cells[p_column].buttons[p_index].texture == p_button) {
+	if (std::get<3>(cells[p_column].buttons[p_index]) == p_button) {
 		return;
 	}
 
-	cells.write[p_column].buttons.write[p_index].texture = p_button;
+	std::get<3>(cells.write[p_column].buttons.write[p_index]) = p_button;
 	cells.write[p_column].cached_minimum_size_dirty = true;
 
 	_changed_notify(p_column);
@@ -21917,11 +21937,11 @@ void TreeItem::set_button_color(int p_column, int p_index, const Color& p_color)
 	}
 	ERR_FAIL_INDEX(p_index, cells[p_column].buttons.size());
 
-	if (cells[p_column].buttons[p_index].color == p_color) {
+	if (std::get<4>(cells[p_column].buttons[p_index]) == p_color) {
 		return;
 	}
 
-	cells.write[p_column].buttons.write[p_index].color = p_color;
+	std::get<4>(cells.write[p_column].buttons.write[p_index]) = p_color;
 	_changed_notify(p_column);
 }
 
@@ -21933,11 +21953,11 @@ void TreeItem::set_button_disabled(int p_column, int p_index, bool p_disabled)
 	}
 	ERR_FAIL_INDEX(p_index, cells[p_column].buttons.size());
 
-	if (cells[p_column].buttons[p_index].disabled == p_disabled) {
+	if (std::get<2>(cells[p_column].buttons[p_index]) == p_disabled) {
 		return;
 	}
 
-	cells.write[p_column].buttons.write[p_index].disabled = p_disabled;
+	std::get<2>(cells.write[p_column].buttons.write[p_index]) = p_disabled;
 	cells.write[p_column].cached_minimum_size_dirty = true;
 
 	_changed_notify(p_column);
@@ -21948,7 +21968,7 @@ bool TreeItem::is_button_disabled(int p_column, int p_index) const
 	ERR_FAIL_INDEX_V(p_column, cells.size(), false);
 	ERR_FAIL_INDEX_V(p_index, cells[p_column].buttons.size(), false);
 
-	return cells[p_column].buttons[p_index].disabled;
+	return std::get<2>(cells[p_column].buttons[p_index]);
 }
 
 void TreeItem::set_editable(int p_column, bool p_editable)
@@ -22214,7 +22234,7 @@ Size2 TreeItem::get_minimum_size(int p_column)
 
 		// Buttons.
 		for (int i = 0; i < cell.buttons.size(); i++) {
-			Ref<Texture2D> texture = cell.buttons[i].texture;
+			Ref<Texture2D> texture = std::get<3>(cell.buttons[i]);
 			if (texture.is_valid()) {
 				Size2 button_size = texture->get_size();
 				button_size.width +=
@@ -22707,7 +22727,7 @@ void Tree::_check_item_accessibility(
 				RTR("Cell %d x %d: either text or alternative text must not be empty."), r_row, i));
 		}
 		for (int j = 0; j < cell.buttons.size(); j++) {
-			if (cell.buttons[j].description.strip_edges().is_empty()) {
+			if (std::get<6>(cell.buttons[j]).strip_edges().is_empty()) {
 				r_warnings.push_back(vformat(
 					RTR("Button %d in %d x %d: alternative text must not be empty."), j, r_row, i));
 			}
@@ -22742,9 +22762,8 @@ RID Tree::get_focused_accessibility_element() const
 	if (selected_item) {
 		if (selected_col >= 0) {
 			if (selected_button >= 0) {
-				return selected_item->cells[selected_col]
-					.buttons[selected_button]
-					.accessibility_button_element;
+				return std::get<0>(selected_item->cells[selected_col]
+					.buttons[selected_button]);
 			}
 			else {
 				return selected_item->cells[selected_col].accessibility_cell_element;
@@ -22765,7 +22784,7 @@ void Tree::_accessibility_clean_info(TreeItem* p_item)
 	for (TreeItem::Cell& cell : p_item->cells) {
 		cell.accessibility_cell_element = RID();
 		for (TreeItem::Cell::Button& btn : cell.buttons) {
-			btn.accessibility_button_element = RID();
+			std::get<0>(btn) = RID();
 		}
 	}
 
@@ -22893,35 +22912,35 @@ void Tree::_accessibility_update_item(Point2& r_ofs, TreeItem* p_item, int& r_ro
 
 				Vector2 ofst = Vector2(col_offset + cw, 0);
 				for (int j = cell.buttons.size() - 1; j >= 0; j--) {
-					if (cell.buttons[j].accessibility_button_element.is_null()) {
-						cell.buttons[j].accessibility_button_element =
+					if (std::get<0>(cell.buttons[j]).is_null()) {
+						std::get<0>(cell.buttons.write[j]) =
 							AccessibilityServer::create_sub_element(
 								cell.accessibility_cell_element,
 								AccessibilityServerEnums::AccessibilityRole::ROLE_BUTTON);
 					}
 
 					AccessibilityServer::update_set_flag(
-						cell.buttons[j].accessibility_button_element,
+						std::get<0>(cell.buttons[j]),
 						AccessibilityServerEnums::AccessibilityFlags::FLAG_DISABLED,
-						cell.buttons[j].disabled);
+						std::get<2>(cell.buttons[j]));
 					AccessibilityServer::update_set_tooltip(
-						cell.buttons[j].accessibility_button_element, cell.buttons[j].tooltip);
-					if (cell.buttons[j].description.is_empty()) {
+						std::get<0>(cell.buttons[j]), std::get<5>(cell.buttons[j]));
+					if (std::get<6>(cell.buttons[j]).is_empty()) {
 						AccessibilityServer::update_set_name(
-							cell.buttons[j].accessibility_button_element, cell.buttons[j].tooltip);
+							std::get<0>(cell.buttons[j]), std::get<5>(cell.buttons[j]));
 					}
 					else {
 						AccessibilityServer::update_set_name(
-							cell.buttons[j].accessibility_button_element,
-							cell.buttons[j].description);
+							std::get<0>(cell.buttons[j]),
+							std::get<6>(cell.buttons[j]));
 					}
 
-					Ref<Texture2D> b = cell.buttons[j].texture;
+					Ref<Texture2D> b = std::get<3>(cell.buttons[j]);
 					Size2 b_size = b->get_size() + tc_button_pressed->get_minimum_size();
 					ofst.x -= b_size.x;
 
 					AccessibilityServer::update_set_bounds(
-						cell.buttons[j].accessibility_button_element, Rect2(ofst, b_size));
+						std::get<0>(cell.buttons[j]), Rect2(ofst, b_size));
 				}
 				col_offset += cw;
 			}
@@ -23218,10 +23237,10 @@ void Tree::propagate_set_columns(TreeItem* p_item)
 			cell.accessibility_cell_element = RID();
 		}
 		for (TreeItem::Cell::Button& btn : cell.buttons) {
-			if (btn.accessibility_button_element.is_valid()) {
+			if (std::get<0>(btn).is_valid()) {
 				AccessibilityServer::free_element(
-					btn.accessibility_button_element);
-				btn.accessibility_button_element = RID();
+					std::get<0>(btn));
+				std::get<0>(btn) = RID();
 			}
 		}
 	}
@@ -23411,12 +23430,12 @@ Rect2 Tree::get_item_rect(TreeItem* p_item, int p_column, int p_button) const
 			// Compute total width of buttons block including spacings.
 			int buttons_width = 0;
 			for (int j = c.buttons.size() - 1; j >= 0; j--) {
-				Ref<Texture2D> b = c.buttons[j].texture;
+				Ref<Texture2D> b = std::get<3>(c.buttons[j]);
 				Size2 size = b->get_size() + tc_button_pressed->get_minimum_size();
 				buttons_width += size.width + tc_button_margin;
 			}
 			for (int j = c.buttons.size() - 1; j >= 0; j--) {
-				Ref<Texture2D> b = c.buttons[j].texture;
+				Ref<Texture2D> b = std::get<3>(c.buttons[j]);
 				Size2 size = b->get_size() + tc_button_pressed->get_minimum_size();
 				ofst.x -= size.x + tc_button_margin;
 
@@ -23940,7 +23959,7 @@ int Tree::_find_column_and_button_at_pos(
 		if (!cache_rtl && !p_item->cells[col].buttons.is_empty()) {
 			int button_w = 0;
 			for (int j = p_item->cells[col].buttons.size() - 1; j >= 0; j--) {
-				const Ref<Texture2D>& b = p_item->cells[col].buttons[j].texture;
+				const Ref<Texture2D>& b = std::get<3>(p_item->cells[col].buttons[j]);
 				button_w += b->get_size().width +
 							tc_button_pressed->get_minimum_size().width +
 							tc_button_margin;
@@ -23955,7 +23974,7 @@ int Tree::_find_column_and_button_at_pos(
 		const int offset_button_width = tc_button_margin / 2;
 		const TreeItem::Cell& c = p_item->cells[col];
 		for (int j = c.buttons.size() - 1; j >= 0; j--) {
-			const Ref<Texture2D>& b = c.buttons[j].texture;
+			const Ref<Texture2D>& b = std::get<3>(c.buttons[j]);
 			int w = b->get_size().width + tc_button_pressed->get_minimum_size().width;
 
 			if (x >= col_width - w - offset_button_width - 1) {
@@ -24086,7 +24105,7 @@ int Tree::get_button_id_at_position(const Point2& p_pos) const
 
 	if (p_pos == Vector2(Math::INF, Math::INF)) {
 		if (selected_item && selected_button >= 0) {
-			return selected_item->cells[selected_col].buttons[selected_button].id;
+			return std::get<1>(selected_item->cells[selected_col].buttons[selected_button]);
 		}
 	}
 	else {
@@ -24101,7 +24120,7 @@ int Tree::get_button_id_at_position(const Point2& p_pos) const
 		if (index == -1) {
 			return -1;
 		}
-		return it->cells[col].buttons[index].id;
+		return std::get<1>(it->cells[col].buttons[index]);
 	}
 	return -1;
 }
@@ -41563,18 +41582,18 @@ void Skeleton2D::_update_transform()
 	transform_dirty = false;
 
 	for (uint32_t i = 0; i < bones.size(); i++) {
-		ERR_CONTINUE(bones[i].parent_index >= (int)i);
-		if (bones[i].parent_index >= 0) {
-			bones[i].accum_transform =
-				bones[bones[i].parent_index].accum_transform * bones[i].bone->get_transform();
+		ERR_CONTINUE(std::get<1>(bones[i]) >= (int)i);
+		if (std::get<1>(bones[i]) >= 0) {
+			std::get<2>(bones[i]) =
+				std::get<2>(bones[std::get<1>(bones[i])]) * std::get<0>(bones[i])->get_transform();
 		}
 		else {
-			bones[i].accum_transform = bones[i].bone->get_transform();
+			std::get<2>(bones[i]) = std::get<0>(bones[i])->get_transform();
 		}
 	}
 
 	for (uint32_t i = 0; i < bones.size(); i++) {
-		Transform2D final_xform = bones[i].accum_transform * bones[i].rest_inverse;
+		Transform2D final_xform = std::get<2>(bones[i]) * std::get<3>(bones[i]);
 		Renderer::skeleton_bone_set_transform_2d(skeleton, i, final_xform);
 	}
 }
@@ -41596,7 +41615,7 @@ Bone2D* Skeleton2D::get_bone(int p_idx)
 	ERR_FAIL_COND_V(!is_inside_tree(), nullptr);
 	ERR_FAIL_INDEX_V(p_idx, (int)bones.size(), nullptr);
 
-	return bones[p_idx].bone;
+	return std::get<0>(bones[p_idx]);
 }
 
 void Skeleton2D::_update_process_mode()
@@ -41713,16 +41732,16 @@ void Skeleton2D::set_bone_local_pose_override(
 	int p_bone_idx, Transform2D p_override, real_t p_amount, bool p_persistent)
 {
 	ERR_FAIL_INDEX_MSG(p_bone_idx, (int)bones.size(), "Bone index is out of range!");
-	bones[p_bone_idx].local_pose_override = p_override;
-	bones[p_bone_idx].local_pose_override_amount = p_amount;
-	bones[p_bone_idx].local_pose_override_persistent = p_persistent;
+	std::get<4>(bones[p_bone_idx]) = p_override;
+	std::get<5>(bones[p_bone_idx]) = p_amount;
+	std::get<6>(bones[p_bone_idx]) = p_persistent;
 }
 
 Transform2D Skeleton2D::get_bone_local_pose_override(int p_bone_idx)
 {
 	ERR_FAIL_INDEX_V_MSG(
 		p_bone_idx, (int)bones.size(), Transform2D(), "Bone index is out of range!");
-	return bones[p_bone_idx].local_pose_override;
+	return std::get<4>(bones[p_bone_idx]);
 }
 
 void Skeleton2D::set_modification_stack(Ref<SkeletonModificationStack2D> p_stack)
@@ -42101,7 +42120,7 @@ void TileMapLayer::_rendering_occluders_clear_cell(CellData& r_cell_data)
 
 void TileMapLayer::_navigation_update(bool p_force_cleanup)
 {
-	ERR_FAIL_NULL(NavigationServer2D::data);
+	ERR_FAIL_COND(!NavigationServer2D::is_initialized());
 
 	// Check if we should cleanup everything.
 	bool forced_cleanup = p_force_cleanup || !enabled || !navigation_enabled || !is_inside_tree() ||
@@ -48584,7 +48603,7 @@ NavigationLink2D::NavigationLink2D()
 
 NavigationLink2D::~NavigationLink2D()
 {
-	ERR_FAIL_NULL(NavigationServer2D::data);
+	ERR_FAIL_COND(!NavigationServer2D::is_initialized());
 	NavigationServer2D::free_rid(link);
 	link = RID();
 }
@@ -48729,7 +48748,7 @@ NavigationObstacle2D::NavigationObstacle2D()
 
 NavigationObstacle2D::~NavigationObstacle2D()
 {
-	ERR_FAIL_NULL(NavigationServer2D::data);
+	ERR_FAIL_COND(!NavigationServer2D::is_initialized());
 
 	NavigationServer2D::free_rid(obstacle);
 	obstacle = RID();
@@ -54051,18 +54070,18 @@ public:
 		FILL_MODE_MAX
 	};
 
-	NumericRange range;
+	NumericRange range = make_numeric_range();
 
-	double get_value() const { return range.value; }
-	double get_min() const { return range.min; }
-	double get_max() const { return range.max; }
-	double get_step() const { return range.step; }
-	double get_page() const { return range.page; }
-	double get_as_ratio() const { return range.get_as_ratio(); }
+	double get_value() const { return std::get<0>(range); }
+	double get_min() const { return std::get<1>(range); }
+	double get_max() const { return std::get<2>(range); }
+	double get_step() const { return std::get<3>(range); }
+	double get_page() const { return std::get<4>(range); }
+	double get_as_ratio() const { return num_range_get_as_ratio(range); }
 
 	void set_value(double p_val)
 	{
-		if (range.set_value(p_val)) {
+		if (num_range_set_value(range, p_val)) {
 			queue_redraw();
 		}
 		queue_accessibility_update();
@@ -54070,14 +54089,14 @@ public:
 
 	void set_value_no_signal(double p_val)
 	{
-		if (range.set_value(p_val)) {
+		if (num_range_set_value(range, p_val)) {
 			queue_redraw();
 		}
 	}
 
 	void set_min(double p_min)
 	{
-		if (range.set_min(p_min)) {
+		if (num_range_set_min(range, p_min)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -54085,7 +54104,7 @@ public:
 
 	void set_max(double p_max)
 	{
-		if (range.set_max(p_max)) {
+		if (num_range_set_max(range, p_max)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -54093,14 +54112,14 @@ public:
 
 	void set_step(double p_step)
 	{
-		if (range.set_step(p_step)) {
+		if (num_range_set_step(range, p_step)) {
 			queue_accessibility_update();
 		}
 	}
 
 	void set_page(double p_page)
 	{
-		if (range.set_page(p_page)) {
+		if (num_range_set_page(range, p_page)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -54108,7 +54127,7 @@ public:
 
 	void set_as_ratio(double p_value)
 	{
-		if (range.set_as_ratio(p_value)) {
+		if (num_range_set_as_ratio(range, p_value)) {
 			queue_redraw();
 		}
 		queue_accessibility_update();
@@ -54130,7 +54149,7 @@ public:
 	PackedStringArray get_configuration_warnings() const override
 	{
 		PackedStringArray warnings = Control::get_configuration_warnings();
-		range.append_configuration_warnings(warnings);
+		num_range_append_configuration_warnings(range, warnings);
 		return warnings;
 	}
 
@@ -54148,7 +54167,7 @@ private:
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
 
-double NumericRange::snapped_r128(double p_value, double p_step)
+double num_range_snapped_r128(double p_value, double p_step)
 {
 	if (p_step == 0.0) {
 		return p_value;
@@ -54178,130 +54197,130 @@ double NumericRange::snapped_r128(double p_value, double p_step)
 	return (double)value_r128;
 }
 
-double NumericRange::calc_value(double p_val, double p_step) const
+double num_range_calc_value(const NumericRange& r_r, double p_val, double p_step)
 {
 	if (Math::is_nan(p_val)) {
 		return p_val;
 	}
 
 	if (p_step > 0) {
-		if (Math::abs(min) > p_step * 1e14) {
-			p_val = snapped_r128(p_val, p_step);
+		if (Math::abs(std::get<1>(r_r)) > p_step * 1e14) {
+			p_val = num_range_snapped_r128(p_val, p_step);
 		}
 		else {
-			p_val = snapped_r128(p_val - min, p_step) + min;
+			p_val = num_range_snapped_r128(p_val - std::get<1>(r_r), p_step) + std::get<1>(r_r);
 		}
 	}
 
-	if (rounded_values) {
+	if (std::get<8>(r_r)) {
 		p_val = Math::round(p_val);
 	}
 
-	if (!allow_greater && p_val > max - page) {
-		p_val = max - page;
+	if (!std::get<6>(r_r) && p_val > std::get<2>(r_r) - std::get<4>(r_r)) {
+		p_val = std::get<2>(r_r) - std::get<4>(r_r);
 	}
 
-	if (!allow_lesser && p_val < min) {
-		p_val = min;
+	if (!std::get<7>(r_r) && p_val < std::get<1>(r_r)) {
+		p_val = std::get<1>(r_r);
 	}
 	return p_val;
 }
 
-bool NumericRange::set_value(double p_val)
+bool num_range_set_value(NumericRange& r_r, double p_val)
 {
-	double prev_val = value;
-	value = calc_value(p_val, step);
-	return value != prev_val && !(Math::is_nan(value) && Math::is_nan(prev_val));
+	double prev_val = std::get<0>(r_r);
+	std::get<0>(r_r) = num_range_calc_value(r_r, p_val, std::get<3>(r_r));
+	return std::get<0>(r_r) != prev_val && !(Math::is_nan(std::get<0>(r_r)) && Math::is_nan(prev_val));
 }
 
-bool NumericRange::set_min(double p_min)
+bool num_range_set_min(NumericRange& r_r, double p_min)
 {
-	if (min == p_min) {
+	if (std::get<1>(r_r) == p_min) {
 		return false;
 	}
-	min = p_min;
-	max = MAX(max, min);
-	page = CLAMP(page, 0.0, max - min);
-	value = calc_value(value, step);
+	std::get<1>(r_r) = p_min;
+	std::get<2>(r_r) = MAX(std::get<2>(r_r), std::get<1>(r_r));
+	std::get<4>(r_r) = CLAMP(std::get<4>(r_r), 0.0, std::get<2>(r_r) - std::get<1>(r_r));
+	std::get<0>(r_r) = num_range_calc_value(r_r, std::get<0>(r_r), std::get<3>(r_r));
 	return true;
 }
 
-bool NumericRange::set_max(double p_max)
+bool num_range_set_max(NumericRange& r_r, double p_max)
 {
-	double max_validated = MAX(p_max, min);
-	if (max == max_validated) {
+	double max_validated = MAX(p_max, std::get<1>(r_r));
+	if (std::get<2>(r_r) == max_validated) {
 		return false;
 	}
-	max = max_validated;
-	page = CLAMP(page, 0.0, max - min);
-	value = calc_value(value, step);
+	std::get<2>(r_r) = max_validated;
+	std::get<4>(r_r) = CLAMP(std::get<4>(r_r), 0.0, std::get<2>(r_r) - std::get<1>(r_r));
+	std::get<0>(r_r) = num_range_calc_value(r_r, std::get<0>(r_r), std::get<3>(r_r));
 	return true;
 }
 
-bool NumericRange::set_step(double p_step)
+bool num_range_set_step(NumericRange& r_r, double p_step)
 {
-	if (step == p_step) {
+	if (std::get<3>(r_r) == p_step) {
 		return false;
 	}
-	step = p_step;
+	std::get<3>(r_r) = p_step;
 	return true;
 }
 
-bool NumericRange::set_page(double p_page)
+bool num_range_set_page(NumericRange& r_r, double p_page)
 {
-	double page_validated = CLAMP(p_page, 0.0, max - min);
-	if (page == page_validated) {
+	double page_validated = CLAMP(p_page, 0.0, std::get<2>(r_r) - std::get<1>(r_r));
+	if (std::get<4>(r_r) == page_validated) {
 		return false;
 	}
-	page = page_validated;
-	value = calc_value(value, step);
+	std::get<4>(r_r) = page_validated;
+	std::get<0>(r_r) = num_range_calc_value(r_r, std::get<0>(r_r), std::get<3>(r_r));
 	return true;
 }
 
-bool NumericRange::set_as_ratio(double p_ratio)
+bool num_range_set_as_ratio(NumericRange& r_r, double p_ratio)
 {
 	double v;
-	if (exp_ratio && min >= 0) {
-		double exp_min = min == 0 ? 0.0 : Math::log(min) / Math::log(2.0);
-		double exp_max = Math::log(max) / Math::log(2.0);
+	if (std::get<5>(r_r) && std::get<1>(r_r) >= 0) {
+		double exp_min = std::get<1>(r_r) == 0 ? 0.0 : Math::log(std::get<1>(r_r)) / Math::log(2.0);
+		double exp_max = Math::log(std::get<2>(r_r)) / Math::log(2.0);
 		v = Math::pow(2.0, exp_min + (exp_max - exp_min) * p_ratio);
 	}
 	else {
-		double percent = (max - min) * p_ratio;
-		if (step > 0) {
-			double steps = std::round(percent / step);
-			v = steps * step + min;
+		double percent = (std::get<2>(r_r) - std::get<1>(r_r)) * p_ratio;
+		if (std::get<3>(r_r) > 0) {
+			double steps = std::round(percent / std::get<3>(r_r));
+			v = steps * std::get<3>(r_r) + std::get<1>(r_r);
 		}
 		else {
-			v = percent + min;
+			v = percent + std::get<1>(r_r);
 		}
 	}
-	v = CLAMP(v, min, max);
-	return set_value(v);
+	v = CLAMP(v, std::get<1>(r_r), std::get<2>(r_r));
+	return num_range_set_value(r_r, v);
 }
 
-double NumericRange::get_as_ratio() const
+double num_range_get_as_ratio(const NumericRange& r_r)
 {
-	if (Math::is_equal_approx(max, min)) {
+	if (Math::is_equal_approx(std::get<2>(r_r), std::get<1>(r_r))) {
 		return 1.0;
 	}
 
-	if (exp_ratio && min >= 0) {
-		double exp_min = min == 0 ? 0.0 : Math::log(min) / Math::log(2.0);
-		double exp_max = Math::log(max) / Math::log(2.0);
-		double clamped = CLAMP(value, min, max);
+	if (std::get<5>(r_r) && std::get<1>(r_r) >= 0) {
+		double exp_min = std::get<1>(r_r) == 0 ? 0.0 : Math::log(std::get<1>(r_r)) / Math::log(2.0);
+		double exp_max = Math::log(std::get<2>(r_r)) / Math::log(2.0);
+		double clamped = CLAMP(std::get<0>(r_r), std::get<1>(r_r), std::get<2>(r_r));
 		double v = Math::log(clamped) / Math::log(2.0);
 		return CLAMP((v - exp_min) / (exp_max - exp_min), 0.0, 1.0);
 	}
 	else {
-		double clamped = CLAMP(value, min, max);
-		return CLAMP((clamped - min) / (max - min), 0.0, 1.0);
+		double clamped = CLAMP(std::get<0>(r_r), std::get<1>(r_r), std::get<2>(r_r));
+		return CLAMP((clamped - std::get<1>(r_r)) / (std::get<2>(r_r) - std::get<1>(r_r)), 0.0, 1.0);
 	}
 }
 
-void NumericRange::append_configuration_warnings(PackedStringArray& r_warnings) const
+void num_range_append_configuration_warnings(const NumericRange& r_r, PackedStringArray& r_warnings)
 {
-	if (exp_ratio && min < 0) {
+	if (std::get<5>(r_r) && std::get<1>(r_r) < 0) {
 		r_warnings.push_back(
 			RTR("If \"Exp Edit\" is enabled, \"Min Value\" must be greater or equal to 0."));
 	}
@@ -55122,9 +55141,9 @@ void SpinBox::_arrow_clicked(bool p_up)
 		// `arrow_step` should be a multiple of `step`, otherwise it may not be able to
 		// increase/decrease the value.
 		arrow_step = Math::snapped(arrow_step, get_step());
-		double new_value = range.calc_value(get_value(), arrow_step);
+		double new_value = num_range_calc_value(range, get_value(), arrow_step);
 		if ((p_up && new_value <= get_value()) || (!p_up && new_value >= get_value())) {
-			new_value = range.calc_value(get_value() + (p_up ? arrow_step : -arrow_step), arrow_step);
+			new_value = num_range_calc_value(range, get_value() + (p_up ? arrow_step : -arrow_step), arrow_step);
 		}
 		set_value(new_value);
 	}
@@ -78879,7 +78898,7 @@ void NavigationLink3D::_notification(int p_what)
 
 NavigationLink3D::~NavigationLink3D()
 {
-	ERR_FAIL_NULL(NavigationServer3D::data);
+	ERR_FAIL_COND(!NavigationServer3D::is_initialized());
 	NavigationServer3D::free_rid(link);
 	link = RID();
 

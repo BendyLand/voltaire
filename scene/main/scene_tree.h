@@ -2422,7 +2422,7 @@ protected:
 	};
 
 
-	AHashMap<Animation::TrackCacheID, TrackCache*, HashHasher> track_cache;
+	AHashMap<Animation::TrackCacheID, TrackCache*> track_cache;
 	AHashMap<Ref<Animation>, LocalVector<TrackCache*>> animation_track_num_to_track_cache;
 	HashSet<TrackCache*> playing_caches;
 	Vector<Node*> playing_audio_stream_players;
@@ -3884,29 +3884,25 @@ namespace SceneTreeFTI
 		TM_DEBUG,
 	};
 
-	struct Data
-	{
-		static const uint32_t scene_tree_depth_limit = 48;
-		LocalVector<Node3D*> tick_xform_list[2];
-		LocalVector<Node3D*> frame_xform_list;
-		LocalVector<Node3D*> frame_xform_list_forced;
-		LocalVector<Node3D*> tick_property_list[2];
-		LocalVector<Node3D*> frame_property_list;
-		LocalVector<Node3D*> request_reset_list;
-		LocalVector<Node3D*> dirty_node_depth_lists[scene_tree_depth_limit];
-		uint32_t mirror = 0;
-		bool enabled = false;
-		bool in_frame = false;
-		bool frame_start = true;
-		Mutex mutex;
-		TraversalMode traversal_mode = TM_DEFAULT;
-		bool use_optimized_traversal_method = true;
-		bool periodic_debug_log = false;
-		uint32_t debug_node_count = 0;
-		uint32_t debug_nodes_processed = 0;
-	};
-
-	inline Data* data = nullptr;
+	inline constexpr uint32_t scene_tree_depth_limit = 48;
+	inline LocalVector<Node3D*> tick_xform_list[2];
+	inline LocalVector<Node3D*> frame_xform_list;
+	inline LocalVector<Node3D*> frame_xform_list_forced;
+	inline LocalVector<Node3D*> tick_property_list[2];
+	inline LocalVector<Node3D*> frame_property_list;
+	inline LocalVector<Node3D*> request_reset_list;
+	inline LocalVector<Node3D*> dirty_node_depth_lists[scene_tree_depth_limit];
+	inline uint32_t mirror = 0;
+	inline bool enabled = false;
+	inline bool in_frame = false;
+	inline bool frame_start = true;
+	inline Mutex mutex;
+	inline TraversalMode traversal_mode = TM_DEFAULT;
+	inline bool use_optimized_traversal_method = true;
+	inline bool periodic_debug_log = false;
+	inline uint32_t debug_node_count = 0;
+	inline uint32_t debug_nodes_processed = 0;
+	inline bool _initialized = false;
 
 	void _update_dirty_nodes(Node* p_node, uint32_t p_current_half_frame,
 		float p_interpolation_fraction, bool p_active,
@@ -3923,14 +3919,14 @@ namespace SceneTreeFTI
 
 	void initialize();
 	void finalize();
-	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
+	_FORCE_INLINE_ bool is_initialized() { return _initialized; }
 
 	inline void node_3d_notify_changed(Node3D& r_node, bool p_transform_changed)
 	{
-		if (!data || !data->enabled) {
+		if (!_initialized || !enabled) {
 			return;
 		}
-		MutexLock lock(data->mutex);
+		MutexLock lock(mutex);
 
 		if (p_transform_changed) {
 			_node_3d_notify_set_xform(r_node);
@@ -3945,12 +3941,12 @@ namespace SceneTreeFTI
 	void frame_update(Node* p_root, bool p_frame_start);
 	void tick_update();
 	void set_enabled(Node* p_root, bool p_enabled);
-	inline bool is_enabled() { return data ? data->enabled : false; }
+	inline bool is_enabled() { return _initialized ? enabled : false; }
 
 	inline void set_debug_next_frame()
 	{
-		if (data) {
-			data->periodic_debug_log = true;
+		if (_initialized) {
+			periodic_debug_log = true;
 		}
 	}
 #endif // ndef _3D_DISABLED
@@ -7820,46 +7816,24 @@ public:
 private:
 
 
-	struct TextMeshState
+	using TextMeshState = std::tuple<
+		RID, Vector<RID>, String, String, int, Ref<Font>,
+		TextServer::AutowrapMode, uint32_t, float, float, Point2,
+		HorizontalAlignment, VerticalAlignment, bool, String,
+		TextServer::Direction, TextServer::StructuredTextParser,
+		real_t, real_t, real_t, bool, bool, bool, bool>;
+	static inline TextMeshState make_text_mesh_state()
 	{
-
-		mutable RID text_rid;
-		mutable Vector<RID> lines_rid;
-
-		String text;
-		String xl_text;
-
-		int font_size = 16;
-		Ref<Font> font_override;
-
-		TextServer::AutowrapMode autowrap_mode = TextServer::AUTOWRAP_OFF;
-		uint32_t jst_flags = TextServer::JUSTIFICATION_WORD_BOUND |
-							 TextServer::JUSTIFICATION_KASHIDA |
-							 TextServer::JUSTIFICATION_SKIP_LAST_LINE |
-							 TextServer::JUSTIFICATION_DO_NOT_SKIP_SINGLE_LINE;
-		float width = 500.0f;
-		float line_spacing = 0.0f;
-		Point2 lbl_offset;
-
-		HorizontalAlignment horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER;
-		VerticalAlignment vertical_alignment = VERTICAL_ALIGNMENT_CENTER;
-		bool uppercase = false;
-		String language;
-		TextServer::Direction text_direction = TextServer::DIRECTION_AUTO;
-		TextServer::StructuredTextParser st_parser = TextServer::STRUCTURED_TEXT_DEFAULT;
-
-		real_t depth = 0.05;
-		real_t pixel_size = 0.01;
-		real_t curve_step = 0.5;
-
-		mutable bool dirty_lines = true;
-		mutable bool dirty_text = true;
-		mutable bool dirty_font = true;
-		mutable bool dirty_cache = true;
-
-		RID ensure_shaped_text() const;
-		~TextMeshState();
-	};
+		return TextMeshState{
+			RID(), Vector<RID>(), String(), String(), 16, Ref<Font>(),
+			TextServer::AUTOWRAP_OFF,
+			TextServer::JUSTIFICATION_WORD_BOUND | TextServer::JUSTIFICATION_KASHIDA |
+				TextServer::JUSTIFICATION_SKIP_LAST_LINE | TextServer::JUSTIFICATION_DO_NOT_SKIP_SINGLE_LINE,
+			500.0f, 0.0f, Point2(),
+			HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false, String(),
+			TextServer::DIRECTION_AUTO, TextServer::STRUCTURED_TEXT_DEFAULT,
+			0.05, 0.01, 0.5, true, true, true, true};
+	}
 
 	MeshType mesh_type = MESH_BOX;
 
@@ -9258,33 +9232,12 @@ class GodotArea2D final : public GodotCollisionObject2D
 	SelfList<GodotArea2D> monitor_query_list;
 	SelfList<GodotArea2D> moved_list;
 
-	struct BodyKey
-	{
-		RID rid;
-		uint32_t body_shape = 0;
-		uint32_t area_shape = 0;
+	using BodyKey = Pair<uint64_t, Pair<uint32_t, uint32_t>>;
+	static BodyKey _make_body_key(GodotBody2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape);
+	static BodyKey _make_body_key(GodotArea2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape);
 
-		static uint32_t hash(const BodyKey& p_key)
-		{
-			uint32_t h = hash_one_uint64(p_key.rid.get_id());
-			h = hash_murmur3_one_32(p_key.area_shape, h);
-			return hash_fmix32(hash_murmur3_one_32(p_key.body_shape, h));
-		}
-
-		_FORCE_INLINE_ bool operator==(const BodyKey& p_key) const
-		{
-			return rid == p_key.rid && body_shape == p_key.body_shape &&
-				   area_shape == p_key.area_shape;
-		}
-
-		_FORCE_INLINE_ BodyKey() {}
-
-		BodyKey(GodotBody2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape);
-		BodyKey(GodotArea2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape);
-	};
-
-	HashMap<BodyKey, int, BodyKey> monitored_bodies;
-	HashMap<BodyKey, int, BodyKey> monitored_areas;
+	HashMap<BodyKey, int> monitored_bodies;
+	HashMap<BodyKey, int> monitored_areas;
 
 	HashSet<GodotConstraint2D*> constraints;
 
@@ -9375,7 +9328,7 @@ public:
 void GodotArea2D::add_body_to_query(
 	GodotBody2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape)
 {
-	BodyKey bk(p_body, p_body_shape, p_area_shape);
+	BodyKey bk = _make_body_key(p_body, p_body_shape, p_area_shape);
 	monitored_bodies[bk]++;
 	if (!monitor_query_list.in_list()) {
 		_queue_monitor_update();
@@ -9385,7 +9338,7 @@ void GodotArea2D::add_body_to_query(
 void GodotArea2D::remove_body_from_query(
 	GodotBody2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape)
 {
-	BodyKey bk(p_body, p_body_shape, p_area_shape);
+	BodyKey bk = _make_body_key(p_body, p_body_shape, p_area_shape);
 	monitored_bodies[bk]--;
 	if (get_space() && !monitor_query_list.in_list()) {
 		_queue_monitor_update();
@@ -9395,7 +9348,7 @@ void GodotArea2D::remove_body_from_query(
 void GodotArea2D::add_area_to_query(
 	GodotArea2D* p_area, uint32_t p_area_shape, uint32_t p_self_shape)
 {
-	BodyKey bk(p_area, p_area_shape, p_self_shape);
+	BodyKey bk = _make_body_key(p_area, p_area_shape, p_self_shape);
 	monitored_areas[bk]++;
 	if (!monitor_query_list.in_list()) {
 		_queue_monitor_update();
@@ -9405,7 +9358,7 @@ void GodotArea2D::add_area_to_query(
 void GodotArea2D::remove_area_from_query(
 	GodotArea2D* p_area, uint32_t p_area_shape, uint32_t p_self_shape)
 {
-	BodyKey bk(p_area, p_area_shape, p_self_shape);
+	BodyKey bk = _make_body_key(p_area, p_area_shape, p_self_shape);
 	monitored_areas[bk]--;
 	if (get_space() && !monitor_query_list.in_list()) {
 		_queue_monitor_update();
@@ -11340,59 +11293,26 @@ private:
 
 class GodotConstraint2D;
 
-class GodotBroadPhase2D final
-{
-public:
-	typedef uint32_t ID;
-
-	typedef void* (*PairCallback)(GodotCollisionObject2D* A, int p_subindex_A, GodotCollisionObject2D* B, int p_subindex_B, void* p_userdata);
-	typedef void (*UnpairCallback)(GodotCollisionObject2D* A, int p_subindex_A, GodotCollisionObject2D* B, int p_subindex_B, void* p_data, void* p_userdata);
-
-private:
-	enum Tree
-	{
-		TREE_STATIC = 0,
-		TREE_DYNAMIC = 1,
-	};
-
-	enum TreeFlag
-	{
-		TREE_FLAG_STATIC = 1 << TREE_STATIC,
-		TREE_FLAG_DYNAMIC = 1 << TREE_DYNAMIC,
-	};
-
-	BVH_Manager<GodotCollisionObject2D, 2, true, 128, Rect2, Vector2> bvh;
-
-	static void* _pair_callback(void*, uint32_t, GodotCollisionObject2D*, int, uint32_t, GodotCollisionObject2D*, int);
-	static void _unpair_callback(void*, uint32_t, GodotCollisionObject2D*, int, uint32_t, GodotCollisionObject2D*, int, void*);
-
-	PairCallback pair_callback = nullptr;
-	void* pair_userdata = nullptr;
-	UnpairCallback unpair_callback = nullptr;
-	void* unpair_userdata = nullptr;
-
-public:
-	// 0 is an invalid ID
-	ID create(GodotCollisionObject2D* p_object, int p_subindex = 0, const Rect2& p_aabb = Rect2(), bool p_static = false);
-	void move(ID p_id, const Rect2& p_aabb);
-	void set_static(ID p_id, bool p_static);
-	void remove(ID p_id);
-
-	GodotCollisionObject2D* get_object(ID p_id) const;
-	bool is_static(ID p_id) const;
-	int get_subindex(ID p_id) const;
-
-	int cull_segment(const Vector2& p_from, const Vector2& p_to, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices = nullptr);
-	int cull_aabb(const Rect2& p_aabb, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices = nullptr);
-
-	void set_pair_callback(PairCallback p_pair_callback, void* p_userdata);
-	void set_unpair_callback(UnpairCallback p_unpair_callback, void* p_userdata);
-
-	void update();
-
-	GodotBroadPhase2D();
-	~GodotBroadPhase2D() = default;
-};
+using GodotBroadPhase2D_ID = uint32_t;
+using GodotBroadPhase2D_PairCallback = void* (*)(GodotCollisionObject2D* A, int p_subindex_A, GodotCollisionObject2D* B, int p_subindex_B, void* p_userdata);
+using GodotBroadPhase2D_UnpairCallback = void (*)(GodotCollisionObject2D* A, int p_subindex_A, GodotCollisionObject2D* B, int p_subindex_B, void* p_data, void* p_userdata);
+using GodotBroadPhase2D = std::tuple<
+	BVH_Manager<GodotCollisionObject2D, 2, true, 128, Rect2, Vector2>,
+	GodotBroadPhase2D_PairCallback, void*,
+	GodotBroadPhase2D_UnpairCallback, void*>;
+GodotBroadPhase2D* bp2d_alloc();
+GodotBroadPhase2D_ID bp2d_create(GodotBroadPhase2D& r_bp, GodotCollisionObject2D* p_object, int p_subindex = 0, const Rect2& p_aabb = Rect2(), bool p_static = false);
+void bp2d_move(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id, const Rect2& p_aabb);
+void bp2d_set_static(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id, bool p_static);
+void bp2d_remove(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id);
+GodotCollisionObject2D* bp2d_get_object(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id);
+bool bp2d_is_static(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id);
+int bp2d_get_subindex(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id);
+int bp2d_cull_segment(GodotBroadPhase2D& r_bp, const Vector2& p_from, const Vector2& p_to, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices = nullptr);
+int bp2d_cull_aabb(GodotBroadPhase2D& r_bp, const Rect2& p_aabb, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices = nullptr);
+void bp2d_set_pair_callback(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_PairCallback p_pair_callback, void* p_userdata);
+void bp2d_set_unpair_callback(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_UnpairCallback p_unpair_callback, void* p_userdata);
+void bp2d_update(GodotBroadPhase2D& r_bp);
 
 class GodotSpace2D final
 {
@@ -11575,28 +11495,13 @@ public:
 	~GodotSpace2D();
 };
 
-class GodotStep2D final
-{
-	uint64_t _step = 1;
-
-	int iterations = 0;
-	real_t delta = 0.0;
-
-	LocalVector<LocalVector<GodotBody2D*>> body_islands;
-	LocalVector<LocalVector<GodotConstraint2D*>> constraint_islands;
-	LocalVector<GodotConstraint2D*> all_constraints;
-
-	void _populate_island(GodotBody2D* p_body, LocalVector<GodotBody2D*>& p_body_island, LocalVector<GodotConstraint2D*>& p_constraint_island);
-	void _setup_constraint(uint32_t p_constraint_index, void* p_userdata = nullptr);
-	void _pre_solve_island(LocalVector<GodotConstraint2D*>& p_constraint_island) const;
-	void _solve_island(uint32_t p_island_index, void* p_userdata = nullptr) const;
-	void _check_suspend(LocalVector<GodotBody2D*>& p_body_island) const;
-
-public:
-	void step(GodotSpace2D* p_space, real_t p_delta);
-	GodotStep2D();
-	~GodotStep2D();
-};
+using GodotStep2D = std::tuple<
+	uint64_t, int, real_t,
+	LocalVector<LocalVector<GodotBody2D*>>,
+	LocalVector<LocalVector<GodotConstraint2D*>>,
+	LocalVector<GodotConstraint2D*>>;
+GodotStep2D* step2d_alloc();
+void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta);
 
 class GodotPhysicsServer2D final
 {
@@ -12239,62 +12144,59 @@ namespace NavigationServer2D
 		INFO_EDGE_FREE_COUNT,
 		INFO_OBSTACLE_COUNT,
 	};
-	struct Data
-	{
-		bool active = true;
-		bool debug_enabled = false;
+	inline bool _initialized = false;
+	inline bool active = true;
+	inline bool debug_enabled = false;
 
 #ifdef DEBUG_ENABLED
-		bool debug_navigation_enable_agent_radius;
-		bool debug_navigation_enable_obstacles;
-		bool debug_dirty = true;
-		bool debug_navigation_enabled = false;
-		bool navigation_debug_dirty = true;
-		bool debug_avoidance_enabled = false;
-		bool avoidance_debug_dirty = true;
+	inline bool debug_navigation_enable_agent_radius = false;
+	inline bool debug_navigation_enable_obstacles = false;
+	inline bool debug_dirty = true;
+	inline bool debug_navigation_enabled = false;
+	inline bool navigation_debug_dirty = true;
+	inline bool debug_avoidance_enabled = false;
+	inline bool avoidance_debug_dirty = true;
 
-		Color debug_navigation_edge_connection_color = Color(1.0, 0.0, 1.0, 1.0);
-		Color debug_navigation_geometry_edge_color = Color(0.5, 1.0, 1.0, 1.0);
-		Color debug_navigation_geometry_face_color = Color(0.5, 1.0, 1.0, 0.4);
-		Color debug_navigation_geometry_edge_disabled_color = Color(0.5, 0.5, 0.5, 1.0);
-		Color debug_navigation_geometry_face_disabled_color = Color(0.5, 0.5, 0.5, 0.4);
-		Color debug_navigation_link_connection_color = Color(1.0, 0.5, 1.0, 1.0);
-		Color debug_navigation_link_connection_disabled_color = Color(0.5, 0.5, 0.5, 1.0);
-		Color debug_navigation_agent_path_color = Color(1.0, 0.0, 0.0, 1.0);
+	inline Color debug_navigation_edge_connection_color = Color(1.0, 0.0, 1.0, 1.0);
+	inline Color debug_navigation_geometry_edge_color = Color(0.5, 1.0, 1.0, 1.0);
+	inline Color debug_navigation_geometry_face_color = Color(0.5, 1.0, 1.0, 0.4);
+	inline Color debug_navigation_geometry_edge_disabled_color = Color(0.5, 0.5, 0.5, 1.0);
+	inline Color debug_navigation_geometry_face_disabled_color = Color(0.5, 0.5, 0.5, 0.4);
+	inline Color debug_navigation_link_connection_color = Color(1.0, 0.5, 1.0, 1.0);
+	inline Color debug_navigation_link_connection_disabled_color = Color(0.5, 0.5, 0.5, 1.0);
+	inline Color debug_navigation_agent_path_color = Color(1.0, 0.0, 0.0, 1.0);
 
-		real_t debug_navigation_agent_path_point_size = 4.0;
+	inline real_t debug_navigation_agent_path_point_size = 4.0;
 
-		Color debug_navigation_avoidance_agents_radius_color = Color(1.0, 1.0, 0.0, 0.25);
-		Color debug_navigation_avoidance_obstacles_radius_color = Color(1.0, 0.5, 0.0, 0.25);
+	inline Color debug_navigation_avoidance_agents_radius_color = Color(1.0, 1.0, 0.0, 0.25);
+	inline Color debug_navigation_avoidance_obstacles_radius_color = Color(1.0, 0.5, 0.0, 0.25);
 
-		Color debug_navigation_avoidance_static_obstacle_pushin_face_color =
-			Color(1.0, 0.0, 0.0, 0.0);
-		Color debug_navigation_avoidance_static_obstacle_pushout_face_color =
-			Color(1.0, 1.0, 0.0, 0.5);
-		Color debug_navigation_avoidance_static_obstacle_pushin_edge_color =
-			Color(1.0, 0.0, 0.0, 1.0);
-		Color debug_navigation_avoidance_static_obstacle_pushout_edge_color =
-			Color(1.0, 1.0, 0.0, 1.0);
+	inline Color debug_navigation_avoidance_static_obstacle_pushin_face_color =
+		Color(1.0, 0.0, 0.0, 0.0);
+	inline Color debug_navigation_avoidance_static_obstacle_pushout_face_color =
+		Color(1.0, 1.0, 0.0, 0.5);
+	inline Color debug_navigation_avoidance_static_obstacle_pushin_edge_color =
+		Color(1.0, 0.0, 0.0, 1.0);
+	inline Color debug_navigation_avoidance_static_obstacle_pushout_edge_color =
+		Color(1.0, 1.0, 0.0, 1.0);
 
-		bool debug_navigation_enable_edge_connections = true;
-		bool debug_navigation_enable_edge_lines = true;
-		bool debug_navigation_enable_geometry_face_random_color = true;
-		bool debug_navigation_enable_link_connections = true;
-		bool debug_navigation_enable_agent_paths = true;
+	inline bool debug_navigation_enable_edge_connections = true;
+	inline bool debug_navigation_enable_edge_lines = true;
+	inline bool debug_navigation_enable_geometry_face_random_color = true;
+	inline bool debug_navigation_enable_link_connections = true;
+	inline bool debug_navigation_enable_agent_paths = true;
 
-		bool debug_navigation_avoidance_enable_agents_radius = true;
-		bool debug_navigation_avoidance_enable_obstacles_radius = true;
-		bool debug_navigation_avoidance_enable_obstacles_static = true;
+	inline bool debug_navigation_avoidance_enable_agents_radius = true;
+	inline bool debug_navigation_avoidance_enable_obstacles_radius = true;
+	inline bool debug_navigation_avoidance_enable_obstacles_static = true;
 #endif // DEBUG_ENABLED
-	};
-	inline Data* data = nullptr;
 
 	/* SERVER LIFECYCLE */
 
 	void initialize();
 	void finalize();
 
-	inline bool is_initialized() { return data != nullptr; }
+	inline bool is_initialized() { return _initialized; }
 
 	void set_active(bool p_active);
 	void sync();
@@ -13842,20 +13744,7 @@ class Skeleton2D : public Node2D
 #ifdef TOOLS_ENABLED
 #endif
 
-	struct Bone
-	{
-		bool operator<(const Bone& p_bone) const { return p_bone.bone->is_greater_than(bone); }
-
-		Bone2D* bone = nullptr;
-		int parent_index = 0;
-		Transform2D accum_transform;
-		Transform2D rest_inverse;
-
-		// Transform2D local_pose_cache;
-		Transform2D local_pose_override;
-		real_t local_pose_override_amount = 0;
-		bool local_pose_override_persistent = false;
-	};
+	using Bone = std::tuple<Bone2D*, int, Transform2D, Transform2D, Transform2D, real_t, bool>;
 
 	LocalVector<Bone> bones;
 
@@ -16962,34 +16851,16 @@ enum ProcessInfo
 #include "core/math/vector2.h"
 #include "core/string/ustring.h"
 
-class PhysicsServer3DRenderingServerHandler final
-{
-	RID mesh;
-	int surface = 0;
-	Vector<uint8_t> buffer;
-	uint32_t stride = 0;
-	uint32_t normal_stride = 0;
-	uint32_t offset_vertices = 0;
-	uint32_t offset_normal = 0;
-
-	uint8_t* write_buffer = nullptr;
-
-public:
-	PhysicsServer3DRenderingServerHandler() = default;
-	~PhysicsServer3DRenderingServerHandler() = default;
-
-	bool is_ready(RID p_mesh_rid) const { return mesh.is_valid() && mesh == p_mesh_rid; }
-
-	void prepare(RID p_mesh_rid, int p_surface);
-	void clear();
-	void open();
-	void close();
-	void commit_changes();
-
-	void set_vertex(int p_vertex_id, const Vector3& p_vertex);
-	void set_normal(int p_vertex_id, const Vector3& p_normal);
-	void set_aabb(const AABB& p_aabb);
-};
+using PhysicsServer3DRenderingServerHandler = std::tuple<RID, int, Vector<uint8_t>, uint32_t, uint32_t, uint32_t, uint32_t, uint8_t*>;
+inline bool ps3d_rsh_is_ready(const PhysicsServer3DRenderingServerHandler& r_h, RID p_mesh_rid) { return std::get<0>(r_h).is_valid() && std::get<0>(r_h) == p_mesh_rid; }
+void ps3d_rsh_prepare(PhysicsServer3DRenderingServerHandler& r_h, RID p_mesh_rid, int p_surface);
+void ps3d_rsh_clear(PhysicsServer3DRenderingServerHandler& r_h);
+void ps3d_rsh_open(PhysicsServer3DRenderingServerHandler& r_h);
+void ps3d_rsh_close(PhysicsServer3DRenderingServerHandler& r_h);
+void ps3d_rsh_commit_changes(PhysicsServer3DRenderingServerHandler& r_h);
+void ps3d_rsh_set_vertex(PhysicsServer3DRenderingServerHandler& r_h, int p_vertex_id, const Vector3& p_vertex);
+void ps3d_rsh_set_normal(PhysicsServer3DRenderingServerHandler& r_h, int p_vertex_id, const Vector3& p_normal);
+void ps3d_rsh_set_aabb(PhysicsServer3DRenderingServerHandler& r_h, const AABB& p_aabb);
 
 #include "core/io/ip.h"
 
@@ -18095,82 +17966,79 @@ namespace NavigationServer3D
 		INFO_EDGE_FREE_COUNT,
 		INFO_OBSTACLE_COUNT,
 	};
-	struct Data
-	{
-		bool active = true;
-		bool debug_enabled = false;
+	inline bool _initialized = false;
+	inline bool active = true;
+	inline bool debug_enabled = false;
 
 #ifdef DEBUG_ENABLED
-		bool debug_dirty = true;
-		bool debug_navigation_enabled = false;
-		bool navigation_debug_dirty = true;
-		bool debug_avoidance_enabled = false;
-		bool avoidance_debug_dirty = true;
+	inline bool debug_dirty = true;
+	inline bool debug_navigation_enabled = false;
+	inline bool navigation_debug_dirty = true;
+	inline bool debug_avoidance_enabled = false;
+	inline bool avoidance_debug_dirty = true;
 
-		Color debug_navigation_edge_connection_color = Color(1.0, 0.0, 1.0, 1.0);
-		Color debug_navigation_geometry_edge_color = Color(0.5, 1.0, 1.0, 1.0);
-		Color debug_navigation_geometry_face_color = Color(0.5, 1.0, 1.0, 0.4);
-		Color debug_navigation_geometry_edge_disabled_color = Color(0.5, 0.5, 0.5, 1.0);
-		Color debug_navigation_geometry_face_disabled_color = Color(0.5, 0.5, 0.5, 0.4);
-		Color debug_navigation_link_connection_color = Color(1.0, 0.5, 1.0, 1.0);
-		Color debug_navigation_link_connection_disabled_color = Color(0.5, 0.5, 0.5, 1.0);
-		Color debug_navigation_agent_path_color = Color(1.0, 0.0, 0.0, 1.0);
+	inline Color debug_navigation_edge_connection_color = Color(1.0, 0.0, 1.0, 1.0);
+	inline Color debug_navigation_geometry_edge_color = Color(0.5, 1.0, 1.0, 1.0);
+	inline Color debug_navigation_geometry_face_color = Color(0.5, 1.0, 1.0, 0.4);
+	inline Color debug_navigation_geometry_edge_disabled_color = Color(0.5, 0.5, 0.5, 1.0);
+	inline Color debug_navigation_geometry_face_disabled_color = Color(0.5, 0.5, 0.5, 0.4);
+	inline Color debug_navigation_link_connection_color = Color(1.0, 0.5, 1.0, 1.0);
+	inline Color debug_navigation_link_connection_disabled_color = Color(0.5, 0.5, 0.5, 1.0);
+	inline Color debug_navigation_agent_path_color = Color(1.0, 0.0, 0.0, 1.0);
 
-		real_t debug_navigation_agent_path_point_size = 4.0;
+	inline real_t debug_navigation_agent_path_point_size = 4.0;
 
-		Color debug_navigation_avoidance_agents_radius_color = Color(1.0, 1.0, 0.0, 0.25);
-		Color debug_navigation_avoidance_obstacles_radius_color = Color(1.0, 0.5, 0.0, 0.25);
+	inline Color debug_navigation_avoidance_agents_radius_color = Color(1.0, 1.0, 0.0, 0.25);
+	inline Color debug_navigation_avoidance_obstacles_radius_color = Color(1.0, 0.5, 0.0, 0.25);
 
-		Color debug_navigation_avoidance_static_obstacle_pushin_face_color =
-			Color(1.0, 0.0, 0.0, 0.0);
-		Color debug_navigation_avoidance_static_obstacle_pushout_face_color =
-			Color(1.0, 1.0, 0.0, 0.5);
-		Color debug_navigation_avoidance_static_obstacle_pushin_edge_color =
-			Color(1.0, 0.0, 0.0, 1.0);
-		Color debug_navigation_avoidance_static_obstacle_pushout_edge_color =
-			Color(1.0, 1.0, 0.0, 1.0);
+	inline Color debug_navigation_avoidance_static_obstacle_pushin_face_color =
+		Color(1.0, 0.0, 0.0, 0.0);
+	inline Color debug_navigation_avoidance_static_obstacle_pushout_face_color =
+		Color(1.0, 1.0, 0.0, 0.5);
+	inline Color debug_navigation_avoidance_static_obstacle_pushin_edge_color =
+		Color(1.0, 0.0, 0.0, 1.0);
+	inline Color debug_navigation_avoidance_static_obstacle_pushout_edge_color =
+		Color(1.0, 1.0, 0.0, 1.0);
 
-		bool debug_navigation_enable_edge_connections = true;
-		bool debug_navigation_enable_edge_connections_xray = true;
-		bool debug_navigation_enable_edge_lines = true;
-		bool debug_navigation_enable_edge_lines_xray = true;
-		bool debug_navigation_enable_geometry_face_random_color = true;
-		bool debug_navigation_enable_link_connections = true;
-		bool debug_navigation_enable_link_connections_xray = true;
-		bool debug_navigation_enable_agent_paths = true;
-		bool debug_navigation_enable_agent_paths_xray = true;
+	inline bool debug_navigation_enable_edge_connections = true;
+	inline bool debug_navigation_enable_edge_connections_xray = true;
+	inline bool debug_navigation_enable_edge_lines = true;
+	inline bool debug_navigation_enable_edge_lines_xray = true;
+	inline bool debug_navigation_enable_geometry_face_random_color = true;
+	inline bool debug_navigation_enable_link_connections = true;
+	inline bool debug_navigation_enable_link_connections_xray = true;
+	inline bool debug_navigation_enable_agent_paths = true;
+	inline bool debug_navigation_enable_agent_paths_xray = true;
 
-		bool debug_navigation_avoidance_enable_agents_radius = true;
-		bool debug_navigation_avoidance_enable_obstacles_radius = true;
-		bool debug_navigation_avoidance_enable_obstacles_static = true;
+	inline bool debug_navigation_avoidance_enable_agents_radius = true;
+	inline bool debug_navigation_avoidance_enable_obstacles_radius = true;
+	inline bool debug_navigation_avoidance_enable_obstacles_static = true;
 
-		Ref<StandardMaterial3D> debug_navigation_geometry_edge_material;
-		Ref<StandardMaterial3D> debug_navigation_geometry_face_material;
-		Ref<StandardMaterial3D> debug_navigation_geometry_edge_disabled_material;
-		Ref<StandardMaterial3D> debug_navigation_geometry_face_disabled_material;
-		Ref<StandardMaterial3D> debug_navigation_edge_connections_material;
-		Ref<StandardMaterial3D> debug_navigation_link_connections_material;
-		Ref<StandardMaterial3D> debug_navigation_link_connections_disabled_material;
-		Ref<StandardMaterial3D> debug_navigation_avoidance_agents_radius_material;
-		Ref<StandardMaterial3D> debug_navigation_avoidance_obstacles_radius_material;
+	inline Ref<StandardMaterial3D> debug_navigation_geometry_edge_material;
+	inline Ref<StandardMaterial3D> debug_navigation_geometry_face_material;
+	inline Ref<StandardMaterial3D> debug_navigation_geometry_edge_disabled_material;
+	inline Ref<StandardMaterial3D> debug_navigation_geometry_face_disabled_material;
+	inline Ref<StandardMaterial3D> debug_navigation_edge_connections_material;
+	inline Ref<StandardMaterial3D> debug_navigation_link_connections_material;
+	inline Ref<StandardMaterial3D> debug_navigation_link_connections_disabled_material;
+	inline Ref<StandardMaterial3D> debug_navigation_avoidance_agents_radius_material;
+	inline Ref<StandardMaterial3D> debug_navigation_avoidance_obstacles_radius_material;
 
-		Ref<StandardMaterial3D> debug_navigation_avoidance_static_obstacle_pushin_face_material;
-		Ref<StandardMaterial3D> debug_navigation_avoidance_static_obstacle_pushout_face_material;
-		Ref<StandardMaterial3D> debug_navigation_avoidance_static_obstacle_pushin_edge_material;
-		Ref<StandardMaterial3D> debug_navigation_avoidance_static_obstacle_pushout_edge_material;
+	inline Ref<StandardMaterial3D> debug_navigation_avoidance_static_obstacle_pushin_face_material;
+	inline Ref<StandardMaterial3D> debug_navigation_avoidance_static_obstacle_pushout_face_material;
+	inline Ref<StandardMaterial3D> debug_navigation_avoidance_static_obstacle_pushin_edge_material;
+	inline Ref<StandardMaterial3D> debug_navigation_avoidance_static_obstacle_pushout_edge_material;
 
-		Ref<StandardMaterial3D> debug_navigation_agent_path_line_material;
-		Ref<StandardMaterial3D> debug_navigation_agent_path_point_material;
+	inline Ref<StandardMaterial3D> debug_navigation_agent_path_line_material;
+	inline Ref<StandardMaterial3D> debug_navigation_agent_path_point_material;
 #endif // DEBUG_ENABLED
-	};
-	inline Data* data = nullptr;
 
 	/* SERVER LIFECYCLE */
 
 	void initialize();
 	void finalize();
 
-	inline bool is_initialized() { return data != nullptr; }
+	inline bool is_initialized() { return _initialized; }
 
 	void set_active(bool p_active);
 	void sync();
@@ -24850,31 +24718,21 @@ public:
 
 #include "core/io/ip.h"
 
-struct NumericRange
+using NumericRange = std::tuple<double, double, double, double, double, bool, bool, bool, bool>;
+inline NumericRange make_numeric_range()
 {
-	double value = 0.0;
-	double min = 0.0;
-	double max = 100.0;
-	double step = 1.0;
-	double page = 0.0;
-	bool exp_ratio = false;
-	bool allow_greater = false;
-	bool allow_lesser = false;
-	bool rounded_values = false;
-
-	static double snapped_r128(double p_value, double p_step);
-	double calc_value(double p_val, double p_step) const;
-
-	bool set_value(double p_val);
-	bool set_min(double p_min);
-	bool set_max(double p_max);
-	bool set_step(double p_step);
-	bool set_page(double p_page);
-	bool set_as_ratio(double p_ratio);
-	double get_as_ratio() const;
-
-	void append_configuration_warnings(PackedStringArray& r_warnings) const;
-};
+	return NumericRange{0.0, 0.0, 100.0, 1.0, 0.0, false, false, false, false};
+}
+double num_range_snapped_r128(double p_value, double p_step);
+double num_range_calc_value(const NumericRange& r_r, double p_val, double p_step);
+bool num_range_set_value(NumericRange& r_r, double p_val);
+bool num_range_set_min(NumericRange& r_r, double p_min);
+bool num_range_set_max(NumericRange& r_r, double p_max);
+bool num_range_set_step(NumericRange& r_r, double p_step);
+bool num_range_set_page(NumericRange& r_r, double p_page);
+bool num_range_set_as_ratio(NumericRange& r_r, double p_ratio);
+double num_range_get_as_ratio(const NumericRange& r_r);
+void num_range_append_configuration_warnings(const NumericRange& r_r, PackedStringArray& r_warnings);
 
 class Slider : public Control
 {
@@ -24920,20 +24778,20 @@ protected:
 	void _notification(int p_what);
 
 public:
-	NumericRange range;
+	NumericRange range = make_numeric_range();
 
 	Orientation get_orientation() const { return orientation; }
 
-	double get_value() const { return range.value; }
-	double get_min() const { return range.min; }
-	double get_max() const { return range.max; }
-	double get_step() const { return range.step; }
-	double get_page() const { return range.page; }
-	double get_as_ratio() const { return range.get_as_ratio(); }
+	double get_value() const { return std::get<0>(range); }
+	double get_min() const { return std::get<1>(range); }
+	double get_max() const { return std::get<2>(range); }
+	double get_step() const { return std::get<3>(range); }
+	double get_page() const { return std::get<4>(range); }
+	double get_as_ratio() const { return num_range_get_as_ratio(range); }
 
 	void set_value(double p_val)
 	{
-		if (range.set_value(p_val)) {
+		if (num_range_set_value(range, p_val)) {
 			queue_redraw();
 		}
 		queue_accessibility_update();
@@ -24941,14 +24799,14 @@ public:
 
 	void set_value_no_signal(double p_val)
 	{
-		if (range.set_value(p_val)) {
+		if (num_range_set_value(range, p_val)) {
 			queue_redraw();
 		}
 	}
 
 	void set_min(double p_min)
 	{
-		if (range.set_min(p_min)) {
+		if (num_range_set_min(range, p_min)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -24956,7 +24814,7 @@ public:
 
 	void set_max(double p_max)
 	{
-		if (range.set_max(p_max)) {
+		if (num_range_set_max(range, p_max)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -24964,14 +24822,14 @@ public:
 
 	void set_step(double p_step)
 	{
-		if (range.set_step(p_step)) {
+		if (num_range_set_step(range, p_step)) {
 			queue_accessibility_update();
 		}
 	}
 
 	void set_page(double p_page)
 	{
-		if (range.set_page(p_page)) {
+		if (num_range_set_page(range, p_page)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -24979,25 +24837,25 @@ public:
 
 	void set_as_ratio(double p_value)
 	{
-		if (range.set_as_ratio(p_value)) {
+		if (num_range_set_as_ratio(range, p_value)) {
 			queue_redraw();
 		}
 		queue_accessibility_update();
 	}
 
-	void set_allow_greater(bool p_allow) { range.allow_greater = p_allow; }
-	bool is_greater_allowed() const { return range.allow_greater; }
-	void set_allow_lesser(bool p_allow) { range.allow_lesser = p_allow; }
-	bool is_lesser_allowed() const { return range.allow_lesser; }
-	void set_use_rounded_values(bool p_enable) { range.rounded_values = p_enable; }
-	bool is_using_rounded_values() const { return range.rounded_values; }
-	bool is_ratio_exp() const { return range.exp_ratio; }
+	void set_allow_greater(bool p_allow) { std::get<6>(range) = p_allow; }
+	bool is_greater_allowed() const { return std::get<6>(range); }
+	void set_allow_lesser(bool p_allow) { std::get<7>(range) = p_allow; }
+	bool is_lesser_allowed() const { return std::get<7>(range); }
+	void set_use_rounded_values(bool p_enable) { std::get<8>(range) = p_enable; }
+	bool is_using_rounded_values() const { return std::get<8>(range); }
+	bool is_ratio_exp() const { return std::get<5>(range); }
 
 	virtual Size2 get_minimum_size() const override;
 	PackedStringArray get_configuration_warnings() const override
 	{
 		PackedStringArray warnings = Control::get_configuration_warnings();
-		range.append_configuration_warnings(warnings);
+		num_range_append_configuration_warnings(range, warnings);
 		return warnings;
 	}
 
@@ -25046,18 +24904,18 @@ public:
 		FILL_MODE_MAX,
 	};
 
-	NumericRange range;
+	NumericRange range = make_numeric_range();
 
-	double get_value() const { return range.value; }
-	double get_min() const { return range.min; }
-	double get_max() const { return range.max; }
-	double get_step() const { return range.step; }
-	double get_page() const { return range.page; }
-	double get_as_ratio() const { return range.get_as_ratio(); }
+	double get_value() const { return std::get<0>(range); }
+	double get_min() const { return std::get<1>(range); }
+	double get_max() const { return std::get<2>(range); }
+	double get_step() const { return std::get<3>(range); }
+	double get_page() const { return std::get<4>(range); }
+	double get_as_ratio() const { return num_range_get_as_ratio(range); }
 
 	void set_value(double p_val)
 	{
-		if (range.set_value(p_val)) {
+		if (num_range_set_value(range, p_val)) {
 			queue_redraw();
 		}
 		queue_accessibility_update();
@@ -25065,14 +24923,14 @@ public:
 
 	void set_value_no_signal(double p_val)
 	{
-		if (range.set_value(p_val)) {
+		if (num_range_set_value(range, p_val)) {
 			queue_redraw();
 		}
 	}
 
 	void set_min(double p_min)
 	{
-		if (range.set_min(p_min)) {
+		if (num_range_set_min(range, p_min)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -25080,7 +24938,7 @@ public:
 
 	void set_max(double p_max)
 	{
-		if (range.set_max(p_max)) {
+		if (num_range_set_max(range, p_max)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -25088,14 +24946,14 @@ public:
 
 	void set_step(double p_step)
 	{
-		if (range.set_step(p_step)) {
+		if (num_range_set_step(range, p_step)) {
 			queue_accessibility_update();
 		}
 	}
 
 	void set_page(double p_page)
 	{
-		if (range.set_page(p_page)) {
+		if (num_range_set_page(range, p_page)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -25103,7 +24961,7 @@ public:
 
 	void set_as_ratio(double p_value)
 	{
-		if (range.set_as_ratio(p_value)) {
+		if (num_range_set_as_ratio(range, p_value)) {
 			queue_redraw();
 		}
 		queue_accessibility_update();
@@ -25152,7 +25010,7 @@ public:
 	PackedStringArray get_configuration_warnings() const override
 	{
 		PackedStringArray warnings = Control::get_configuration_warnings();
-		range.append_configuration_warnings(warnings);
+		num_range_append_configuration_warnings(range, warnings);
 		return warnings;
 	}
 
@@ -25250,20 +25108,20 @@ protected:
 public:
 	static inline const int PAGE_DIVISOR = 8;
 
-	NumericRange range;
+	NumericRange range = make_numeric_range();
 
 	Orientation get_orientation() const { return orientation; }
 
-	double get_value() const { return range.value; }
-	double get_min() const { return range.min; }
-	double get_max() const { return range.max; }
-	double get_step() const { return range.step; }
-	double get_page() const { return range.page; }
-	double get_as_ratio() const { return range.get_as_ratio(); }
+	double get_value() const { return std::get<0>(range); }
+	double get_min() const { return std::get<1>(range); }
+	double get_max() const { return std::get<2>(range); }
+	double get_step() const { return std::get<3>(range); }
+	double get_page() const { return std::get<4>(range); }
+	double get_as_ratio() const { return num_range_get_as_ratio(range); }
 
 	void set_value(double p_val)
 	{
-		if (range.set_value(p_val)) {
+		if (num_range_set_value(range, p_val)) {
 			queue_redraw();
 		}
 		queue_accessibility_update();
@@ -25271,14 +25129,14 @@ public:
 
 	void set_value_no_signal(double p_val)
 	{
-		if (range.set_value(p_val)) {
+		if (num_range_set_value(range, p_val)) {
 			queue_redraw();
 		}
 	}
 
 	void set_min(double p_min)
 	{
-		if (range.set_min(p_min)) {
+		if (num_range_set_min(range, p_min)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -25286,7 +25144,7 @@ public:
 
 	void set_max(double p_max)
 	{
-		if (range.set_max(p_max)) {
+		if (num_range_set_max(range, p_max)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -25294,14 +25152,14 @@ public:
 
 	void set_step(double p_step)
 	{
-		if (range.set_step(p_step)) {
+		if (num_range_set_step(range, p_step)) {
 			queue_accessibility_update();
 		}
 	}
 
 	void set_page(double p_page)
 	{
-		if (range.set_page(p_page)) {
+		if (num_range_set_page(range, p_page)) {
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -25309,19 +25167,19 @@ public:
 
 	void set_as_ratio(double p_value)
 	{
-		if (range.set_as_ratio(p_value)) {
+		if (num_range_set_as_ratio(range, p_value)) {
 			queue_redraw();
 		}
 		queue_accessibility_update();
 	}
 
-	void set_allow_greater(bool p_allow) { range.allow_greater = p_allow; }
-	bool is_greater_allowed() const { return range.allow_greater; }
-	void set_allow_lesser(bool p_allow) { range.allow_lesser = p_allow; }
-	bool is_lesser_allowed() const { return range.allow_lesser; }
-	void set_use_rounded_values(bool p_enable) { range.rounded_values = p_enable; }
-	bool is_using_rounded_values() const { return range.rounded_values; }
-	bool is_ratio_exp() const { return range.exp_ratio; }
+	void set_allow_greater(bool p_allow) { std::get<6>(range) = p_allow; }
+	bool is_greater_allowed() const { return std::get<6>(range); }
+	void set_allow_lesser(bool p_allow) { std::get<7>(range) = p_allow; }
+	bool is_lesser_allowed() const { return std::get<7>(range); }
+	void set_use_rounded_values(bool p_enable) { std::get<8>(range) = p_enable; }
+	bool is_using_rounded_values() const { return std::get<8>(range); }
+	bool is_ratio_exp() const { return std::get<5>(range); }
 
 	void scroll(double p_amount);
 	void scroll_to(double p_position);
@@ -25340,7 +25198,7 @@ public:
 	PackedStringArray get_configuration_warnings() const override
 	{
 		PackedStringArray warnings = Control::get_configuration_warnings();
-		range.append_configuration_warnings(warnings);
+		num_range_append_configuration_warnings(range, warnings);
 		return warnings;
 	}
 
@@ -27930,76 +27788,41 @@ public:
 
 class LineEdit;
 
-struct DialogChrome
+using DialogChrome = std::tuple<
+	Window*, Panel*, Label*, Control*, Button*, Button*,
+	bool, bool, String, String, bool, bool,
+	Ref<StyleBox>, int, int, int>;
+inline bool dlg_chrome_swap_cancel_ok = false;
+inline DialogChrome make_dialog_chrome(bool p_with_cancel = false)
 {
-	Window* parent_visible = nullptr;
-
-	Panel* bg_panel = nullptr;
-	Label* message_label = nullptr;
-	Control* buttons_hbox = nullptr;
-	Button* ok_button = nullptr;
-	Button* cancel = nullptr;
-
-	bool has_cancel_button = false;
-	bool popped_up = false;
-	String ok_text;
-	String default_ok_text = "OK";
-
-	bool hide_on_ok = true;
-	bool close_on_escape = true;
-
-		Ref<StyleBox> tc_panel_style;
-		int tc_buttons_separation = 0;
-		int tc_buttons_min_width = 0;
-		int tc_buttons_min_height = 0;
-
-	inline static bool swap_cancel_ok = false;
-
-	DialogChrome(bool p_with_cancel = false) : has_cancel_button(p_with_cancel) {}
-
-	void init_controls(Window* p_owner);
-	bool handle_escape_input(const InputEvent& p_event) const;
-	bool should_cancel_on_parent_focus(const Window* p_owner) const;
-	void post_popup() { popped_up = true; }
-	void update_child_rects(Window* p_owner);
-	void update_ok_text(Window* p_owner);
-	void set_default_ok_text(Window* p_owner, const String& p_text);
-
-	Label* get_label() const { return message_label; }
-	Button* get_ok_button() const { return ok_button; }
-	Button* get_cancel_button() const { return cancel; }
-
-	void set_cancel_button_enabled(bool p_enabled) { has_cancel_button = p_enabled; }
-	bool is_cancel_button_enabled() const { return has_cancel_button; }
-
-	void set_cancel_button_text(const String& p_cancel_button_text);
-	String get_cancel_button_text() const;
-
-	void set_hide_on_ok(bool p_hide) { hide_on_ok = p_hide; }
-	bool get_hide_on_ok() const { return hide_on_ok; }
-
-	void set_close_on_escape(bool p_enable) { close_on_escape = p_enable; }
-	bool get_close_on_escape() const { return close_on_escape; }
-
-	void set_text(Window* p_owner, const String& p_text);
-	String get_text() const;
-
-	void set_autowrap(bool p_autowrap);
-	bool has_autowrap() const;
-
-	void set_ok_button_text(Window* p_owner, const String& p_ok_button_text);
-	String get_ok_button_text() const { return ok_text; }
-};
+	return DialogChrome{nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+		p_with_cancel, false, String(), "OK", true, true,
+		Ref<StyleBox>(), 0, 0, 0};
+}
+void dlg_chrome_init_controls(DialogChrome& r_c, Window* p_owner);
+bool dlg_chrome_handle_escape_input(const DialogChrome& r_c, const InputEvent& p_event);
+bool dlg_chrome_should_cancel_on_parent_focus(const DialogChrome& r_c, const Window* p_owner);
+inline void dlg_chrome_post_popup(DialogChrome& r_c) { std::get<7>(r_c) = true; }
+void dlg_chrome_update_child_rects(DialogChrome& r_c, Window* p_owner);
+void dlg_chrome_update_ok_text(DialogChrome& r_c, Window* p_owner);
+void dlg_chrome_set_default_ok_text(DialogChrome& r_c, Window* p_owner, const String& p_text);
+void dlg_chrome_set_cancel_button_text(DialogChrome& r_c, const String& p_cancel_button_text);
+String dlg_chrome_get_cancel_button_text(const DialogChrome& r_c);
+void dlg_chrome_set_text(DialogChrome& r_c, Window* p_owner, const String& p_text);
+String dlg_chrome_get_text(const DialogChrome& r_c);
+void dlg_chrome_set_autowrap(DialogChrome& r_c, bool p_autowrap);
+bool dlg_chrome_has_autowrap(const DialogChrome& r_c);
+void dlg_chrome_set_ok_button_text(DialogChrome& r_c, Window* p_owner, const String& p_ok_button_text);
 
 class Dialog : public Window
 {
-	DialogChrome chrome;
+	DialogChrome chrome = make_dialog_chrome(false);
 
 	void _parent_focused();
 	void _text_submitted(const String& p_text);
 	void _ok_pressed();
 	void _cancel_pressed();
-	void _update_child_rects() { chrome.update_child_rects(this); }
+	void _update_child_rects() { dlg_chrome_update_child_rects(chrome, this); }
 
 protected:
 	virtual void _input_from_window(const InputEvent& p_event) override;
@@ -28009,39 +27832,39 @@ protected:
 	void _notification(int p_what);
 
 public:
-	Label* get_label() { return chrome.get_label(); }
+	Label* get_label() { return std::get<2>(chrome); }
 
-	Button* get_ok_button() { return chrome.get_ok_button(); }
-	Button* get_cancel_button() { return chrome.get_cancel_button(); }
+	Button* get_ok_button() { return std::get<4>(chrome); }
+	Button* get_cancel_button() { return std::get<5>(chrome); }
 
-	void set_cancel_button_enabled(bool p_enabled) { chrome.set_cancel_button_enabled(p_enabled); }
-	bool is_cancel_button_enabled() const { return chrome.is_cancel_button_enabled(); }
+	void set_cancel_button_enabled(bool p_enabled) { std::get<6>(chrome) = p_enabled; }
+	bool is_cancel_button_enabled() const { return std::get<6>(chrome); }
 
 	void set_cancel_button_text(String p_cancel_button_text)
 	{
-		chrome.set_cancel_button_text(p_cancel_button_text);
+		dlg_chrome_set_cancel_button_text(chrome, p_cancel_button_text);
 	}
-	String get_cancel_button_text() const { return chrome.get_cancel_button_text(); }
+	String get_cancel_button_text() const { return dlg_chrome_get_cancel_button_text(chrome); }
 
 	static void set_swap_cancel_ok(bool p_swap);
 
-	void set_hide_on_ok(bool p_hide) { chrome.set_hide_on_ok(p_hide); }
-	bool get_hide_on_ok() const { return chrome.get_hide_on_ok(); }
+	void set_hide_on_ok(bool p_hide) { std::get<10>(chrome) = p_hide; }
+	bool get_hide_on_ok() const { return std::get<10>(chrome); }
 
-	void set_close_on_escape(bool p_enable) { chrome.set_close_on_escape(p_enable); }
-	bool get_close_on_escape() const { return chrome.get_close_on_escape(); }
+	void set_close_on_escape(bool p_enable) { std::get<11>(chrome) = p_enable; }
+	bool get_close_on_escape() const { return std::get<11>(chrome); }
 
-	void set_text(String p_text) { chrome.set_text(this, p_text); }
-	String get_text() const { return chrome.get_text(); }
+	void set_text(String p_text) { dlg_chrome_set_text(chrome, this, p_text); }
+	String get_text() const { return dlg_chrome_get_text(chrome); }
 
-	void set_autowrap(bool p_autowrap) { chrome.set_autowrap(p_autowrap); }
-	bool has_autowrap() const { return chrome.has_autowrap(); }
+	void set_autowrap(bool p_autowrap) { dlg_chrome_set_autowrap(chrome, p_autowrap); }
+	bool has_autowrap() const { return dlg_chrome_has_autowrap(chrome); }
 
 	void set_ok_button_text(String p_ok_button_text)
 	{
-		chrome.set_ok_button_text(this, p_ok_button_text);
+		dlg_chrome_set_ok_button_text(chrome, this, p_ok_button_text);
 	}
-	String get_ok_button_text() const { return chrome.get_ok_button_text(); }
+	String get_ok_button_text() const { return std::get<8>(chrome); }
 
 	Dialog(bool p_with_cancel = false);
 	~Dialog() = default;
@@ -28061,7 +27884,7 @@ class FileDialog : public Window
 {
 	inline static constexpr int MAX_RECENTS = 20;
 
-	DialogChrome chrome{true};
+	DialogChrome chrome = make_dialog_chrome(true);
 
 	using Option = Pair<String, Pair<Vector<String>, int>>;
 
@@ -28371,33 +28194,33 @@ protected:
 #endif
 
 public:
-	Label* get_label() { return chrome.get_label(); }
-	Button* get_ok_button() { return chrome.get_ok_button(); }
-	Button* get_cancel_button() { return chrome.get_cancel_button(); }
+	Label* get_label() { return std::get<2>(chrome); }
+	Button* get_ok_button() { return std::get<4>(chrome); }
+	Button* get_cancel_button() { return std::get<5>(chrome); }
 
 	void set_ok_button_text(String p_ok_button_text)
 	{
-		chrome.set_ok_button_text(this, p_ok_button_text);
+		dlg_chrome_set_ok_button_text(chrome, this, p_ok_button_text);
 	}
-	String get_ok_button_text() const { return chrome.get_ok_button_text(); }
+	String get_ok_button_text() const { return std::get<8>(chrome); }
 
 	void set_cancel_button_text(String p_cancel_button_text)
 	{
-		chrome.set_cancel_button_text(p_cancel_button_text);
+		dlg_chrome_set_cancel_button_text(chrome, p_cancel_button_text);
 	}
-	String get_cancel_button_text() const { return chrome.get_cancel_button_text(); }
+	String get_cancel_button_text() const { return dlg_chrome_get_cancel_button_text(chrome); }
 
-	void set_hide_on_ok(bool p_hide) { chrome.set_hide_on_ok(p_hide); }
-	bool get_hide_on_ok() const { return chrome.get_hide_on_ok(); }
+	void set_hide_on_ok(bool p_hide) { std::get<10>(chrome) = p_hide; }
+	bool get_hide_on_ok() const { return std::get<10>(chrome); }
 
-	void set_close_on_escape(bool p_enable) { chrome.set_close_on_escape(p_enable); }
-	bool get_close_on_escape() const { return chrome.get_close_on_escape(); }
+	void set_close_on_escape(bool p_enable) { std::get<11>(chrome) = p_enable; }
+	bool get_close_on_escape() const { return std::get<11>(chrome); }
 
-	void set_text(String p_text) { chrome.set_text(this, p_text); }
-	String get_text() const { return chrome.get_text(); }
+	void set_text(String p_text) { dlg_chrome_set_text(chrome, this, p_text); }
+	String get_text() const { return dlg_chrome_get_text(chrome); }
 
-	void set_autowrap(bool p_autowrap) { chrome.set_autowrap(p_autowrap); }
-	bool has_autowrap() const { return chrome.has_autowrap(); }
+	void set_autowrap(bool p_autowrap) { dlg_chrome_set_autowrap(chrome, p_autowrap); }
+	bool has_autowrap() const { return dlg_chrome_has_autowrap(chrome); }
 
 	virtual void set_visible(bool p_visible) override;
 
@@ -29550,30 +29373,28 @@ namespace EditorSettings
 		INITIAL_SCREEN_WITH_KEYBOARD_FOCUS = -3,
 		INITIAL_SCREEN_PRIMARY = -2,
 	};
-	struct Data
-	{
-		HashSet<String> changed_settings;
-		String auto_language;
+	inline bool _data_initialized = false;
+	inline HashSet<String> changed_settings;
+	inline String auto_language;
 
-		Ref<ConfigFile> project_metadata;
-		bool project_metadata_dirty = false;
-		int last_order = 0;
+	inline Ref<ConfigFile> project_metadata;
+	inline bool project_metadata_dirty = false;
+	inline int last_order = 0;
 
-		Ref<Resource> clipboard;
-		HashMap<String, Ref<Shortcut>> shortcuts;
-		HashMap<String, List<InputEvent>> builtin_action_overrides;
+	inline Ref<Resource> clipboard;
+	inline HashMap<String, Ref<Shortcut>> shortcuts;
+	inline HashMap<String, List<InputEvent>> builtin_action_overrides;
 
-		Vector<String> favorites;
-		HashMap<String, PackedStringArray> favorite_properties;
-		Vector<String> recent_dirs;
+	inline Vector<String> favorites;
+	inline HashMap<String, PackedStringArray> favorite_properties;
+	inline Vector<String> recent_dirs;
 
-		bool save_changed_setting = true;
-		bool optimize_save = true;
-		bool initialized = false;
+	inline bool save_changed_setting = true;
+	inline bool optimize_save = true;
+	inline bool initialized = false;
 #ifndef DISABLE_DEPRECATED
-		HashMap<String, String> compat_map;
+	inline HashMap<String, String> compat_map;
 #endif
-	};
 
 	bool _property_can_revert(const String& p_name);
 
@@ -29595,11 +29416,9 @@ namespace EditorSettings
 		NOTIFICATION_EDITOR_SETTINGS_CHANGED = 10000
 	};
 
-	inline Data* data = nullptr;
-
 	void initialize();
 	void finalize();
-	inline bool is_initialized() { return data != nullptr; }
+	inline bool is_initialized() { return _data_initialized; }
 
 	String get_existing_settings_path();
 	String get_newest_settings_path();
@@ -29623,14 +29442,14 @@ namespace EditorSettings
 
 	inline void set_resource_clipboard(const Ref<Resource>& p_resource)
 	{
-		if (data) {
-			data->clipboard = p_resource;
+		if (_data_initialized) {
+			clipboard = p_resource;
 		}
 	}
 
 	inline Ref<Resource> get_resource_clipboard()
 	{
-		return data ? data->clipboard : Ref<Resource>();
+		return _data_initialized ? clipboard : Ref<Resource>();
 	}
 
 	void save_project_metadata();
@@ -29700,27 +29519,23 @@ Vector<Vector<String>> get_extractable_message_list();
 
 namespace EditorPaths
 {
-struct Data
-{
-	bool paths_valid = false;
-	String data_dir;
-	String config_dir;
-	String cache_dir;
-	String temp_dir;
-	String project_data_dir;
-	bool self_contained = false;
-	String self_contained_file;
-	String export_templates_folder = "export_templates";
-	String text_editor_themes_folder = "text_editor_themes";
-	String script_templates_folder = "script_templates";
-	String feature_profiles_folder = "feature_profiles";
-};
-
-inline Data* data = nullptr;
+inline bool _initialized = false;
+inline bool paths_valid = false;
+inline String data_dir;
+inline String config_dir;
+inline String cache_dir;
+inline String temp_dir;
+inline String project_data_dir;
+inline bool self_contained = false;
+inline String self_contained_file;
+inline String export_templates_folder;
+inline String text_editor_themes_folder;
+inline String script_templates_folder;
+inline String feature_profiles_folder;
 
 void initialize();
 void finalize();
-_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
+_FORCE_INLINE_ bool is_initialized() { return _initialized; }
 
 bool are_paths_valid();
 
@@ -31167,19 +30982,19 @@ protected:
 	void _notification(int p_what);
 
 public:
-	NumericRange range;
+	NumericRange range = make_numeric_range();
 
-	double get_value() const { return range.value; }
-	double get_min() const { return range.min; }
-	double get_max() const { return range.max; }
-	double get_step() const { return range.step; }
-	double get_page() const { return range.page; }
-	double get_as_ratio() const { return range.get_as_ratio(); }
+	double get_value() const { return std::get<0>(range); }
+	double get_min() const { return std::get<1>(range); }
+	double get_max() const { return std::get<2>(range); }
+	double get_step() const { return std::get<3>(range); }
+	double get_page() const { return std::get<4>(range); }
+	double get_as_ratio() const { return num_range_get_as_ratio(range); }
 
 	void set_value(double p_val)
 	{
-		if (range.set_value(p_val)) {
-			_value_changed(range.value);
+		if (num_range_set_value(range, p_val)) {
+			_value_changed(std::get<0>(range));
 			queue_redraw();
 		}
 		queue_accessibility_update();
@@ -31187,16 +31002,16 @@ public:
 
 	void set_value_no_signal(double p_val)
 	{
-		if (range.set_value(p_val)) {
-			_value_changed(range.value);
+		if (num_range_set_value(range, p_val)) {
+			_value_changed(std::get<0>(range));
 			queue_redraw();
 		}
 	}
 
 	void set_min(double p_min)
 	{
-		if (range.set_min(p_min)) {
-			_value_changed(range.value);
+		if (num_range_set_min(range, p_min)) {
+			_value_changed(std::get<0>(range));
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -31204,8 +31019,8 @@ public:
 
 	void set_max(double p_max)
 	{
-		if (range.set_max(p_max)) {
-			_value_changed(range.value);
+		if (num_range_set_max(range, p_max)) {
+			_value_changed(std::get<0>(range));
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -31213,15 +31028,15 @@ public:
 
 	void set_step(double p_step)
 	{
-		if (range.set_step(p_step)) {
+		if (num_range_set_step(range, p_step)) {
 			queue_accessibility_update();
 		}
 	}
 
 	void set_page(double p_page)
 	{
-		if (range.set_page(p_page)) {
-			_value_changed(range.value);
+		if (num_range_set_page(range, p_page)) {
+			_value_changed(std::get<0>(range));
 			queue_redraw();
 			queue_accessibility_update();
 		}
@@ -31229,20 +31044,20 @@ public:
 
 	void set_as_ratio(double p_value)
 	{
-		if (range.set_as_ratio(p_value)) {
-			_value_changed(range.value);
+		if (num_range_set_as_ratio(range, p_value)) {
+			_value_changed(std::get<0>(range));
 			queue_redraw();
 		}
 		queue_accessibility_update();
 	}
 
-	void set_allow_greater(bool p_allow) { range.allow_greater = p_allow; }
-	bool is_greater_allowed() const { return range.allow_greater; }
-	void set_allow_lesser(bool p_allow) { range.allow_lesser = p_allow; }
-	bool is_lesser_allowed() const { return range.allow_lesser; }
-	void set_use_rounded_values(bool p_enable) { range.rounded_values = p_enable; }
-	bool is_using_rounded_values() const { return range.rounded_values; }
-	bool is_ratio_exp() const { return range.exp_ratio; }
+	void set_allow_greater(bool p_allow) { std::get<6>(range) = p_allow; }
+	bool is_greater_allowed() const { return std::get<6>(range); }
+	void set_allow_lesser(bool p_allow) { std::get<7>(range) = p_allow; }
+	bool is_lesser_allowed() const { return std::get<7>(range); }
+	void set_use_rounded_values(bool p_enable) { std::get<8>(range) = p_enable; }
+	bool is_using_rounded_values() const { return std::get<8>(range); }
+	bool is_ratio_exp() const { return std::get<5>(range); }
 
 	LineEdit* get_line_edit();
 
@@ -31250,7 +31065,7 @@ public:
 	PackedStringArray get_configuration_warnings() const override
 	{
 		PackedStringArray warnings = Control::get_configuration_warnings();
-		range.append_configuration_warnings(warnings);
+		num_range_append_configuration_warnings(range, warnings);
 		return warnings;
 	}
 
@@ -32923,16 +32738,7 @@ private:
 
 		String tooltip;
 
-		struct Button
-		{
-			mutable RID accessibility_button_element;
-			int id = 0;
-			bool disabled = false;
-			Ref<Texture2D> texture;
-			Color color = Color(1, 1, 1, 1);
-			String tooltip;
-			String description;
-		};
+		using Button = std::tuple<RID, int, bool, Ref<Texture2D>, Color, String, String>;
 
 		Vector<Button> buttons;
 
@@ -33010,10 +32816,10 @@ private:
 				cell.accessibility_cell_element = RID();
 			}
 			for (Cell::Button& btn : cell.buttons) {
-				if (btn.accessibility_button_element.is_valid()) {
+				if (std::get<0>(btn).is_valid()) {
 					AccessibilityServer::free_element(
-						btn.accessibility_button_element);
-					btn.accessibility_button_element = RID();
+						std::get<0>(btn));
+					std::get<0>(btn) = RID();
 				}
 			}
 		}
@@ -34299,29 +34105,21 @@ class Node;
 #include "core/io/ip.h"
 #include "core/string/ustring.h"
 
-struct CSGBrush
+using CSGBrushFace = std::tuple<std::array<Vector3, 3>, std::array<Vector2, 3>, AABB, bool, bool, int>;
+using CSGBrush = Pair<Vector<CSGBrushFace>, Vector<Ref<Material>>>;
+inline void csg_brush_regen_face_aabbs(CSGBrush& r_b)
 {
-	using Face = std::tuple<std::array<Vector3, 3>, std::array<Vector2, 3>, AABB, bool, bool, int>;
-
-	Vector<Face> faces;
-	Vector<Ref<Material>> materials;
-
-	inline void _regen_face_aabbs()
-	{
-		for (int i = 0; i < faces.size(); i++) {
-			std::get<2>(faces.write[i]) = AABB();
-			std::get<2>(faces.write[i]).position = std::get<0>(faces[i])[0];
-			std::get<2>(faces.write[i]).expand_to(std::get<0>(faces[i])[1]);
-			std::get<2>(faces.write[i]).expand_to(std::get<0>(faces[i])[2]);
-		}
+	for (int i = 0; i < r_b.first.size(); i++) {
+		std::get<2>(r_b.first.write[i]) = AABB();
+		std::get<2>(r_b.first.write[i]).position = std::get<0>(r_b.first[i])[0];
+		std::get<2>(r_b.first.write[i]).expand_to(std::get<0>(r_b.first[i])[1]);
+		std::get<2>(r_b.first.write[i]).expand_to(std::get<0>(r_b.first[i])[2]);
 	}
-
-	// Create a brush from faces.
-	void build_from_faces(const Vector<Vector3>& p_vertices, const Vector<Vector2>& p_uvs,
-		const Vector<bool>& p_smooth, const Vector<Ref<Material>>& p_materials,
-		const Vector<bool>& p_invert_faces);
-	void copy_from(const CSGBrush& p_brush, const Transform3D& p_xform);
-};
+}
+void csg_brush_build_from_faces(CSGBrush& r_b, const Vector<Vector3>& p_vertices, const Vector<Vector2>& p_uvs,
+	const Vector<bool>& p_smooth, const Vector<Ref<Material>>& p_materials,
+	const Vector<bool>& p_invert_faces);
+void csg_brush_copy_from(CSGBrush& r_b, const CSGBrush& p_brush, const Transform3D& p_xform);
 
 #ifndef PHYSICS_3D_DISABLED
 

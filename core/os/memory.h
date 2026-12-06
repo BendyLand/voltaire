@@ -144,12 +144,7 @@ inline void operator delete(void* p_mem, void* (*p_allocfunc)(size_t p_size))
 #define memrealloc(m_mem, m_size) Memory::realloc_static(m_mem, m_size)
 #define memfree(m_mem) Memory::free_static(m_mem)
 
-template <typename T, typename Enable = void> struct memnew_result
-{
-	using class_name = T*;
-};
-
-template <typename T> using memnew_result_t = typename memnew_result<T>::class_name;
+template <typename T> using memnew_result_t = T*;
 
 _ALWAYS_INLINE_ void postinitialize_handler(void*) {}
 
@@ -311,10 +306,10 @@ struct _GlobalNil
 	_GlobalNil();
 };
 
-struct _GlobalNilClass
+namespace _GlobalNilClass
 {
-	static _GlobalNil _nil;
-};
+extern _GlobalNil _nil;
+}
 
 template <typename T> class DefaultTypedAllocator
 {

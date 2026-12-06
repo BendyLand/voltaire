@@ -2114,19 +2114,19 @@ int process_args(int p_argc, char **p_args, char **r_args) {
 	if (!speaking && queue.size() > 0) {
 		TTSUtterance &message = queue.front()->get();
 
-		AVSpeechUtterance *new_utterance = [[AVSpeechUtterance alloc] initWithString:[NSString stringWithUTF8String:message.text.utf8().get_data()]];
-		[new_utterance setVoice:[AVSpeechSynthesisVoice voiceWithIdentifier:[NSString stringWithUTF8String:message.voice.utf8().get_data()]]];
-		if (message.rate > 1.f) {
-			[new_utterance setRate:Math::remap(message.rate, 1.f, 10.f, AVSpeechUtteranceDefaultSpeechRate, AVSpeechUtteranceMaximumSpeechRate)];
-		} else if (message.rate < 1.f) {
-			[new_utterance setRate:Math::remap(message.rate, 0.1f, 1.f, AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate)];
+		AVSpeechUtterance *new_utterance = [[AVSpeechUtterance alloc] initWithString:[NSString stringWithUTF8String:std::get<0>(message).utf8().get_data()]];
+		[new_utterance setVoice:[AVSpeechSynthesisVoice voiceWithIdentifier:[NSString stringWithUTF8String:std::get<1>(message).utf8().get_data()]]];
+		if (std::get<4>(message) > 1.f) {
+			[new_utterance setRate:Math::remap(std::get<4>(message), 1.f, 10.f, AVSpeechUtteranceDefaultSpeechRate, AVSpeechUtteranceMaximumSpeechRate)];
+		} else if (std::get<4>(message) < 1.f) {
+			[new_utterance setRate:Math::remap(std::get<4>(message), 0.1f, 1.f, AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate)];
 		}
-		[new_utterance setPitchMultiplier:message.pitch];
-		[new_utterance setVolume:(Math::remap(message.volume, 0.f, 100.f, 0.f, 1.f))];
+		[new_utterance setPitchMultiplier:std::get<3>(message)];
+		[new_utterance setVolume:(Math::remap(std::get<2>(message), 0.f, 100.f, 0.f, 1.f))];
 
-		ids[new_utterance] = message.id;
+		ids[new_utterance] = std::get<5>(message);
 		[av_synth speakUtterance:new_utterance];
-		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, message.id);
+		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, std::get<5>(message));
 
 		queue.pop_front();
 		speaking = true;
@@ -2143,7 +2143,7 @@ int process_args(int p_argc, char **p_args, char **r_args) {
 
 - (void)stopSpeaking {
 	for (TTSUtterance &message : queue) {
-		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, message.id);
+		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, std::get<5>(message));
 	}
 	queue.clear();
 	[av_synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
@@ -2168,13 +2168,13 @@ int process_args(int p_argc, char **p_args, char **r_args) {
 		return;
 	}
 
-	TTSUtterance message;
-	message.text = text;
-	message.voice = voice;
-	message.volume = CLAMP(volume, 0, 100);
-	message.pitch = CLAMP(pitch, 0.f, 2.f);
-	message.rate = CLAMP(rate, 0.1f, 10.f);
-	message.id = utterance_id;
+	TTSUtterance message = make_tts_utterance();
+	std::get<0>(message) = text;
+	std::get<1>(message) = voice;
+	std::get<2>(message) = CLAMP(volume, 0, 100);
+	std::get<3>(message) = CLAMP(pitch, 0.f, 2.f);
+	std::get<4>(message) = CLAMP(rate, 0.1f, 10.f);
+	std::get<5>(message) = utterance_id;
 	queue.push_back(message);
 
 	if ([self isPaused]) {
@@ -2282,7 +2282,7 @@ DisplayServerAppleEmbedded::DisplayServerAppleEmbedded(const String &p_rendering
 		if (!layer) {
 			ERR_FAIL_MSG("Failed to create iOS Vulkan rendering layer.");
 		}
-		wpd.vulkan.layer_ptr = (void *const *)&layer;
+		wpd.vulkan[3] = (uintptr_t)(void *const *)&layer;
 		rendering_context = memnew(RenderingContextDriverVulkan(RenderingContextDriverVulkan::SURFACE_PLATFORM));
 	}
 #endif
@@ -4555,14 +4555,13 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 
 	VkMetalSurfaceCreateInfoEXT create_info = {};
 	create_info.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
-	create_info.pLayer = (CAMetalLayer *)*wpd->layer_ptr;
+	create_info.pLayer = (CAMetalLayer *)*(void *const *)(*wpd)[3];
 
 	VkSurfaceKHR vk_surface = VK_NULL_HANDLE;
 	VkResult err = vkCreateMetalSurfaceEXT(instance_get(), &create_info, get_allocation_callbacks(VK_OBJECT_TYPE_SURFACE_KHR), &vk_surface);
 	ERR_FAIL_COND_V(err != VK_SUCCESS, SurfaceID());
 
-	Surface *surface = memnew(Surface);
-	surface->vk_surface = vk_surface;
+	Surface *surface = memnew(Surface(make_surface(vk_surface)));
 	return SurfaceID(surface);
 }
 

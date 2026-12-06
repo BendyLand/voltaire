@@ -388,19 +388,12 @@ namespace CryptoCore
 		HASH_ALG_SHA256,
 	};
 
-	class HashContext {
-	private:
-		void *ctx = nullptr;
-		HashAlgorithm alg = HASH_ALG_SHA256;
-
-	public:
-		explicit HashContext(HashAlgorithm p_alg);
-		~HashContext();
-
-		Error start();
-		Error update(const uint8_t *p_src, size_t p_len);
-		Error finish(unsigned char *r_hash);
-	};
+	using HashContext = Pair<void *, HashAlgorithm>;
+	HashContext hash_ctx_create(HashAlgorithm p_alg);
+	void hash_ctx_free(HashContext &r_ctx);
+	Error hash_ctx_start(HashContext &r_ctx);
+	Error hash_ctx_update(HashContext &r_ctx, const uint8_t *p_src, size_t p_len);
+	Error hash_ctx_finish(HashContext &r_ctx, unsigned char *r_hash);
 
 	class AESContext {
 	public:
@@ -3257,11 +3250,16 @@ enum PackFileFlags
 	PACK_FILE_DELTA = 1 << 2,
 };
 
-class PackSource;
+enum PackSourceType
+{
+	PACK_SOURCE_PCK,
+	PACK_SOURCE_DIRECTORY,
+	PACK_SOURCE_ZIP,
+};
 
 namespace PackedData
 {
-	using PackedFile = std::tuple<String, uint64_t, uint64_t, std::array<uint8_t, 16>, PackSource*, bool, bool, bool, String>;
+	using PackedFile = std::tuple<String, uint64_t, uint64_t, std::array<uint8_t, 16>, PackSourceType, bool, bool, bool, String>;
 	struct PackedDir
 	{
 		PackedDir* parent = nullptr;
@@ -3275,14 +3273,7 @@ namespace PackedData
 	{
 		return PathMD5(*((const uint64_t*)&p_buf[0]), *((const uint64_t*)&p_buf[8]));
 	}
-	struct Data
-	{
-		HashMap<PathMD5, PackedFile> files;
-		HashMap<PathMD5, Vector<PackedFile>> delta_patches;
-		Vector<PackSource*> sources;
-		PackedDir* root = nullptr;
-		bool disabled = false;
-	};
+	using Data = std::tuple<HashMap<PathMD5, PackedFile>, HashMap<PathMD5, Vector<PackedFile>>, Vector<PackSourceType>, PackedDir*, bool>;
 
 	inline Data* data = nullptr;
 	void _free_packed_dirs(PackedDir* p_dir);
@@ -3302,11 +3293,11 @@ namespace PackedData
 	void finalize();
 	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
 
-	void add_pack_source(PackSource* p_source);
+	void add_pack_source(PackSourceType p_source);
 	void add_path(const String& p_pkg_path, const String& p_path, uint64_t p_ofs,
-		uint64_t p_size, const uint8_t* p_md5, PackSource* p_src, bool p_replace_files,
+		uint64_t p_size, const uint8_t* p_md5, PackSourceType p_src, bool p_replace_files,
 		bool p_encrypted = false, bool p_bundle = false, bool p_delta = false,
-		const String& p_salt = String()); // for PackSource
+		const String& p_salt = String());
 	void remove_path(const String& p_path);
 	uint8_t* get_file_hash(const String& p_path);
 	Vector<PackedFile> get_delta_patches(const String& p_path);
@@ -3316,16 +3307,21 @@ namespace PackedData
 	inline void set_disabled(bool p_disabled)
 	{
 		if (data != nullptr) {
-			data->disabled = p_disabled;
+			std::get<4>(*data) = p_disabled;
 		}
 	}
 
-	_FORCE_INLINE_ bool is_disabled() { return data != nullptr ? data->disabled : true; }
+	_FORCE_INLINE_ bool is_disabled() { return data != nullptr ? std::get<4>(*data) : true; }
 
 	Error add_pack(const String& p_path, bool p_replace_files, uint64_t p_offset,
 		const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
 
 	void clear();
+
+	bool pack_source_try_open_pack(PackSourceType p_type, const String& p_path, bool p_replace_files,
+		uint64_t p_offset, const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
+	Ref<FileAccess> pack_source_get_file(PackSourceType p_type, const String& p_path,
+		PackedFile* p_file, const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
 
 	_FORCE_INLINE_ Ref<FileAccess> try_open_path(
 		const String& p_path, const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
@@ -3336,30 +3332,6 @@ namespace PackedData
 	_FORCE_INLINE_ Ref<DirAccess> try_open_directory(const String& p_path);
 	_FORCE_INLINE_ bool has_directory(const String& p_path);
 } // namespace PackedData
-
-class PackSource final
-{
-public:
-	enum Type
-	{
-		SOURCE_PCK,
-		SOURCE_DIRECTORY,
-		SOURCE_ZIP,
-	};
-
-private:
-	Type type = SOURCE_PCK;
-	void add_directory(const String& p_path, bool p_replace_files);
-	bool _try_open_pck(const String& p_path, bool p_replace_files, uint64_t p_offset,
-		const Vector<uint8_t>& p_decryption_key);
-
-public:
-	explicit PackSource(Type p_type = SOURCE_PCK) : type(p_type) {}
-	bool try_open_pack(const String& p_path, bool p_replace_files, uint64_t p_offset,
-		const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
-	Ref<FileAccess> get_file(const String& p_path, PackedData::PackedFile* p_file,
-		const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
-};
 
 class FileAccessPack final : public FileAccess
 {
@@ -3439,7 +3411,7 @@ int64_t PackedData::get_size(const String& p_path)
 		return -1;
 	}
 	HashMap<PathMD5, PackedFile>::Iterator E =
-		data->files.find(_get_simplified_path(p_path));
+		std::get<0>(*data).find(_get_simplified_path(p_path));
 	if (!E) {
 		return -1; // File not found.
 	}
@@ -3456,17 +3428,17 @@ Ref<FileAccess> PackedData::try_open_path(
 		return nullptr;
 	}
 	HashMap<PathMD5, PackedFile>::Iterator E =
-		data->files.find(_get_simplified_path(p_path));
+		std::get<0>(*data).find(_get_simplified_path(p_path));
 	if (!E) {
 		return nullptr; // Not found.
 	}
 
-	return std::get<4>(E->value)->get_file(p_path, &E->value, p_decryption_key);
+	return pack_source_get_file(std::get<4>(E->value), p_path, &E->value, p_decryption_key);
 }
 
 bool PackedData::has_path(const String& p_path)
 {
-	return data != nullptr && data->files.has(_get_simplified_path(p_path));
+	return data != nullptr && std::get<0>(*data).has(_get_simplified_path(p_path));
 }
 
 bool PackedData::has_directory(const String& p_path)
@@ -3559,7 +3531,7 @@ namespace ZipArchive
 	bool file_exists(const String& p_name);
 
 	bool try_open_pack(const String& p_path, bool p_replace_files, uint64_t p_offset,
-		PackSource* p_source, const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
+		PackSourceType p_source, const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
 	Ref<FileAccess> get_file(const String& p_path, PackedData::PackedFile* p_file,
 		const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
 } // namespace ZipArchive

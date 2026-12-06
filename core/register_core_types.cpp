@@ -406,7 +406,7 @@ bool ProjectSettings::_load_resource_pack(
 	if (!p_main_pack && !data->using_datapack && !OS::get_resource_dir().is_empty()) {
 		// Add the project's resource file system to PackedData so directory access keeps working
 		// when the game is running without a main pack, like in the editor or on Android.
-		PackedData::add_pack_source(memnew(PackSource(PackSource::SOURCE_DIRECTORY)));
+		PackedData::add_pack_source(PACK_SOURCE_DIRECTORY);
 		PackedData::add_pack("res://", false, 0);
 		DirAccess::make_default<DirAccessPack>(DirAccess::ACCESS_RESOURCES);
 		data->using_datapack = true;
@@ -1781,54 +1781,54 @@ bool Input::is_mouse_mode_override_enabled()
 	return is_mouse_mode_override_enabled_func ? is_mouse_mode_override_enabled_func() : false;
 }
 
-void Input::VelocityTrack::update(const Vector2& p_delta_p, const Vector2& p_screen_delta_p)
+void Input::velocity_track_update(VelocityTrack& r_track, const Vector2& p_delta_p, const Vector2& p_screen_delta_p)
 {
 	uint64_t tick = OS::get_ticks_usec();
-	uint32_t tdiff = tick - last_tick;
+	uint32_t tdiff = tick - std::get<0>(r_track);
 	float delta_t = tdiff / 1000000.0;
-	last_tick = tick;
+	std::get<0>(r_track) = tick;
 
-	if (delta_t > max_ref_frame) {
-		// First movement in a long time, reset and start again.
-		velocity = Vector2();
-		screen_velocity = Vector2();
-		accum = p_delta_p;
-		screen_accum = p_screen_delta_p;
-		accum_t = 0;
+	if (delta_t > std::get<7>(r_track)) {
+		std::get<1>(r_track) = Vector2();
+		std::get<2>(r_track) = Vector2();
+		std::get<3>(r_track) = p_delta_p;
+		std::get<4>(r_track) = p_screen_delta_p;
+		std::get<5>(r_track) = 0;
 		return;
 	}
 
-	accum += p_delta_p;
-	screen_accum += p_screen_delta_p;
-	accum_t += delta_t;
+	std::get<3>(r_track) += p_delta_p;
+	std::get<4>(r_track) += p_screen_delta_p;
+	std::get<5>(r_track) += delta_t;
 
-	if (accum_t < min_ref_frame) {
-		// Not enough time has passed to calculate speed precisely.
+	if (std::get<5>(r_track) < std::get<6>(r_track)) {
 		return;
 	}
 
-	velocity = accum / accum_t;
-	screen_velocity = screen_accum / accum_t;
-	accum = Vector2();
-	screen_accum = Vector2();
-	accum_t = 0;
+	std::get<1>(r_track) = std::get<3>(r_track) / std::get<5>(r_track);
+	std::get<2>(r_track) = std::get<4>(r_track) / std::get<5>(r_track);
+	std::get<3>(r_track) = Vector2();
+	std::get<4>(r_track) = Vector2();
+	std::get<5>(r_track) = 0;
 }
 
-void Input::VelocityTrack::reset()
+void Input::velocity_track_reset(VelocityTrack& r_track)
 {
-	last_tick = OS::get_ticks_usec();
-	velocity = Vector2();
-	screen_velocity = Vector2();
-	accum = Vector2();
-	screen_accum = Vector2();
-	accum_t = 0;
+	std::get<0>(r_track) = OS::get_ticks_usec();
+	std::get<1>(r_track) = Vector2();
+	std::get<2>(r_track) = Vector2();
+	std::get<3>(r_track) = Vector2();
+	std::get<4>(r_track) = Vector2();
+	std::get<5>(r_track) = 0;
 }
 
-Input::VelocityTrack::VelocityTrack()
+Input::VelocityTrack Input::make_velocity_track()
 {
-	min_ref_frame = 0.1;
-	max_ref_frame = 3.0;
-	reset();
+	VelocityTrack vt{};
+	std::get<6>(vt) = 0.1f;
+	std::get<7>(vt) = 3.0f;
+	velocity_track_reset(vt);
+	return vt;
 }
 
 bool Input::is_anything_pressed()
@@ -1847,7 +1847,7 @@ bool Input::is_anything_pressed()
 	}
 
 	for (const KeyValue<String, Input::ActionState>& E : data->action_states) {
-		if (E.value.cache_pressed) {
+		if (std::get<8>(E.value)) {
 			return true;
 		}
 	}
@@ -1969,7 +1969,7 @@ bool Input::is_action_pressed(const String& p_action, bool p_exact)
 		return false;
 	}
 
-	return E->value.cache_pressed && (p_exact ? E->value.exact : true);
+	return std::get<8>(E->value) && (p_exact ? std::get<4>(E->value) : true);
 }
 
 bool Input::is_action_just_pressed(const String& p_action, bool p_exact)
@@ -1988,20 +1988,20 @@ bool Input::is_action_just_pressed(const String& p_action, bool p_exact)
 		return false;
 	}
 
-	if (p_exact && E->value.exact == false) {
+	if (p_exact && std::get<4>(E->value) == false) {
 		return false;
 	}
 
 	// Backward compatibility for legacy behavior, only return true if currently pressed.
-	bool pressed_requirement = data->legacy_just_pressed_behavior ? E->value.cache_pressed : true;
+	bool pressed_requirement = data->legacy_just_pressed_behavior ? std::get<8>(E->value) : true;
 
 	if (Engine::is_in_physics_frame()) {
 		return pressed_requirement &&
-			   E->value.pressed_physics_frame == Engine::get_physics_frames();
+			   std::get<0>(E->value) == Engine::get_physics_frames();
 	}
 	else {
 		return pressed_requirement &&
-			   E->value.pressed_process_frame == Engine::get_process_frames();
+			   std::get<1>(E->value) == Engine::get_process_frames();
 	}
 }
 
@@ -2021,20 +2021,20 @@ bool Input::is_action_just_pressed_by_event(
 		return false;
 	}
 
-	if (p_exact && E->value.exact == false) {
+	if (p_exact && std::get<4>(E->value) == false) {
 		return false;
 	}
 
 	// Backward compatibility for legacy behavior, only return true if currently pressed.
-	bool pressed_requirement = data->legacy_just_pressed_behavior ? E->value.cache_pressed : true;
+	bool pressed_requirement = data->legacy_just_pressed_behavior ? std::get<8>(E->value) : true;
 
 	if (Engine::is_in_physics_frame()) {
 		return pressed_requirement &&
-			   E->value.pressed_physics_frame == Engine::get_physics_frames();
+			   std::get<0>(E->value) == Engine::get_physics_frames();
 	}
 	else {
 		return pressed_requirement &&
-			   E->value.pressed_process_frame == Engine::get_process_frames();
+			   std::get<1>(E->value) == Engine::get_process_frames();
 	}
 }
 
@@ -2054,20 +2054,20 @@ bool Input::is_action_just_released(const String& p_action, bool p_exact)
 		return false;
 	}
 
-	if (p_exact && E->value.exact == false) {
+	if (p_exact && std::get<4>(E->value) == false) {
 		return false;
 	}
 
 	// Backward compatibility for legacy behavior, only return true if currently released.
-	bool released_requirement = data->legacy_just_pressed_behavior ? !E->value.cache_pressed : true;
+	bool released_requirement = data->legacy_just_pressed_behavior ? !std::get<8>(E->value) : true;
 
 	if (Engine::is_in_physics_frame()) {
 		return released_requirement &&
-			   E->value.released_physics_frame == Engine::get_physics_frames();
+			   std::get<2>(E->value) == Engine::get_physics_frames();
 	}
 	else {
 		return released_requirement &&
-			   E->value.released_process_frame == Engine::get_process_frames();
+			   std::get<3>(E->value) == Engine::get_process_frames();
 	}
 }
 
@@ -2087,20 +2087,20 @@ bool Input::is_action_just_released_by_event(
 		return false;
 	}
 
-	if (p_exact && E->value.exact == false) {
+	if (p_exact && std::get<4>(E->value) == false) {
 		return false;
 	}
 
 	// Backward compatibility for legacy behavior, only return true if currently released.
-	bool released_requirement = data->legacy_just_pressed_behavior ? !E->value.cache_pressed : true;
+	bool released_requirement = data->legacy_just_pressed_behavior ? !std::get<8>(E->value) : true;
 
 	if (Engine::is_in_physics_frame()) {
 		return released_requirement &&
-			   E->value.released_physics_frame == Engine::get_physics_frames();
+			   std::get<2>(E->value) == Engine::get_physics_frames();
 	}
 	else {
 		return released_requirement &&
-			   E->value.released_process_frame == Engine::get_process_frames();
+			   std::get<3>(E->value) == Engine::get_process_frames();
 	}
 }
 
@@ -2120,11 +2120,11 @@ float Input::get_action_strength(const String& p_action, bool p_exact)
 		return 0.0f;
 	}
 
-	if (p_exact && E->value.exact == false) {
+	if (p_exact && std::get<4>(E->value) == false) {
 		return 0.0f;
 	}
 
-	return E->value.cache_strength;
+	return std::get<9>(E->value);
 }
 
 float Input::get_action_raw_strength(const String& p_action, bool p_exact)
@@ -2143,11 +2143,11 @@ float Input::get_action_raw_strength(const String& p_action, bool p_exact)
 		return 0.0f;
 	}
 
-	if (p_exact && E->value.exact == false) {
+	if (p_exact && std::get<4>(E->value) == false) {
 		return 0.0f;
 	}
 
-	return E->value.cache_raw_strength;
+	return std::get<10>(E->value);
 }
 
 float Input::get_axis(
@@ -2211,7 +2211,7 @@ String Input::get_joy_name(int p_idx)
 		return String();
 	}
 	_THREAD_SAFE_METHOD_
-	return data->joy_names[p_idx].name;
+	return data->joy_names.has(p_idx) ? std::get<0>(data->joy_names[p_idx]) : String();
 }
 
 Vector2 Input::get_joy_vibration_strength(int p_device)
@@ -2261,7 +2261,7 @@ float Input::get_joy_vibration_remaining_duration(int p_device)
 	}
 	_THREAD_SAFE_METHOD_
 	const Joypad* joypad = data->joy_names.getptr(p_device);
-	if (joypad == nullptr || !joypad->has_vibration) {
+	if (joypad == nullptr || !std::get<10>(*joypad)) {
 		return 0.f;
 	}
 	const VibrationInfo* vibration = data->joy_vibration.getptr(p_device);
@@ -2291,7 +2291,7 @@ bool Input::has_joy_vibration(int p_device)
 	}
 	_THREAD_SAFE_METHOD_
 	const Joypad* joypad = data->joy_names.getptr(p_device);
-	return joypad != nullptr && joypad->has_vibration;
+	return joypad != nullptr && std::get<10>(*joypad);
 }
 
 static String _hex_str(uint8_t p_byte)
@@ -2523,7 +2523,7 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 		}
 		Vector2 relative = dispatched_event.mouse_motion.relative;
 		Vector2 screen_relative = dispatched_event.mouse_motion.screen_relative;
-		data->mouse_velocity_track.update(relative, screen_relative);
+		velocity_track_update(data->mouse_velocity_track, relative, screen_relative);
 
 		if (data->event_dispatch_function && data->emulate_touch_from_mouse && !p_is_emulated &&
 			(dispatched_event.mouse_motion.button_mask & (uint32_t)MouseButtonMask::LEFT) != 0) {
@@ -2546,8 +2546,11 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 
 	case InputEventType::SCREEN_TOUCH: {
 		if (dispatched_event.is_pressed()) {
+			if (!data->touch_velocity_track.has(dispatched_event.touch.first.first)) {
+				data->touch_velocity_track.insert(dispatched_event.touch.first.first, make_velocity_track());
+			}
 			VelocityTrack& track = data->touch_velocity_track[dispatched_event.touch.first.first];
-			track.reset();
+			velocity_track_reset(track);
 		}
 		else {
 			data->touch_velocity_track.erase(dispatched_event.touch.first.first);
@@ -2592,11 +2595,14 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 	} break;
 
 	case InputEventType::SCREEN_DRAG: {
+		if (!data->touch_velocity_track.has(dispatched_event.screen_drag.first.first.first)) {
+			data->touch_velocity_track.insert(dispatched_event.screen_drag.first.first.first, make_velocity_track());
+		}
 		VelocityTrack& track = data->touch_velocity_track[dispatched_event.screen_drag.first.first.first];
-		track.update(
+		velocity_track_update(track,
 			dispatched_event.screen_drag.first.second.first, dispatched_event.screen_drag.first.second.second);
-		dispatched_event.screen_drag.second.first.first = track.velocity;
-		dispatched_event.screen_drag.second.first.second = track.screen_velocity;
+		dispatched_event.screen_drag.second.first.first = std::get<1>(track);
+		dispatched_event.screen_drag.second.first.second = std::get<2>(track);
 
 		if (data->emulate_mouse_from_touch &&
 			dispatched_event.screen_drag.first.first.first == data->mouse_from_touch_index) {
@@ -2660,10 +2666,11 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 
 		int device_id = dispatched_event.device;
 		bool is_pressed = dispatched_event.is_action_pressed(E.key, true);
+		if (!data->action_states.has(E.key)) { data->action_states.insert(E.key, make_action_state()); }
 		ActionState& action_state = data->action_states[E.key];
 
 		// Update the action's per-device state.
-		ActionState::DeviceState& device_state = action_state.device_states[device_id];
+		ActionDeviceState& device_state = std::get<7>(action_state)[device_id];
 		std::get<0>(device_state)[event_index] = is_pressed;
 		std::get<1>(device_state)[event_index] = dispatched_event.get_action_strength(E.key);
 		std::get<2>(device_state)[event_index] = dispatched_event.get_action_raw_strength(E.key);
@@ -2671,23 +2678,23 @@ void Input::_parse_input_event_impl(const InputEvent& p_event, bool p_is_emulate
 
 		// Update the action's global state and cache.
 		if (!is_pressed) {
-			action_state.api_pressed =
+			std::get<5>(action_state) =
 				false; // Always release the event from action_press() method.
-			action_state.api_strength = 0.0;
+			std::get<6>(action_state) = 0.0;
 		}
-		action_state.exact = InputMap::event_is_action(dispatched_event, E.key, true);
+		std::get<4>(action_state) = InputMap::event_is_action(dispatched_event, E.key, true);
 
-		bool was_pressed = action_state.cache_pressed;
+		bool was_pressed = std::get<8>(action_state);
 		_update_action_cache(E.key, action_state);
 		// As input may come in part way through a physics tick, the earliest we can react to it is
 		// the next physics tick.
-		if (action_state.cache_pressed && !was_pressed) {
-			action_state.pressed_physics_frame = Engine::get_physics_frames() + 1;
-			action_state.pressed_process_frame = Engine::get_process_frames();
+		if (std::get<8>(action_state) && !was_pressed) {
+			std::get<0>(action_state) = Engine::get_physics_frames() + 1;
+			std::get<1>(action_state) = Engine::get_process_frames();
 		}
-		if (!action_state.cache_pressed && was_pressed) {
-			action_state.released_physics_frame = Engine::get_physics_frames() + 1;
-			action_state.released_process_frame = Engine::get_process_frames();
+		if (!std::get<8>(action_state) && was_pressed) {
+			std::get<2>(action_state) = Engine::get_physics_frames() + 1;
+			std::get<3>(action_state) = Engine::get_process_frames();
 		}
 	}
 
@@ -2717,7 +2724,7 @@ void Input::set_joy_features(int p_device, void* p_features)
 	if (!joypad) {
 		return;
 	}
-	joypad->features = p_features;
+	std::get<11>(*joypad) = p_features;
 	_update_joypad_features(p_device);
 }
 
@@ -2733,12 +2740,12 @@ void Input::set_joy_light(int p_device, const Color& p_color)
 	}
 
 	Joypad* joypad = data->joy_names.getptr(p_device);
-	if (!joypad || !joypad->has_light || joypad->features == nullptr) {
+	if (!joypad || !std::get<9>(*joypad) || std::get<11>(*joypad) == nullptr) {
 		return;
 	}
 #ifdef SDL_ENABLED
 	Color linear = p_color.srgb_to_linear();
-	static_cast<JoypadSDL::Joypad*>(joypad->features)->set_joy_light(linear);
+	JoypadSDL::joypad_set_light(*static_cast<JoypadSDL::Joypad*>(std::get<11>(*joypad)), linear);
 #endif
 }
 
@@ -2748,7 +2755,7 @@ bool Input::has_joy_light(int p_device)
 		return false;
 	}
 	const Joypad* joypad = data->joy_names.getptr(p_device);
-	return joypad && joypad->has_light;
+	return joypad && std::get<9>(*joypad);
 }
 
 Vector3 Input::get_joy_accelerometer(int p_device)
@@ -2835,7 +2842,7 @@ void Input::set_joy_motion_sensors_enabled(int p_device, bool p_enable)
 	}
 	_THREAD_SAFE_METHOD_
 	Joypad* joypad = data->joy_names.getptr(p_device);
-	if (joypad == nullptr || joypad->features == nullptr) {
+	if (joypad == nullptr || std::get<11>(*joypad) == nullptr) {
 		return;
 	}
 	MotionInfo* motion = data->joy_motion.getptr(p_device);
@@ -2843,7 +2850,7 @@ void Input::set_joy_motion_sensors_enabled(int p_device, bool p_enable)
 		return;
 	}
 #ifdef SDL_ENABLED
-	static_cast<JoypadSDL::Joypad*>(joypad->features)->set_joy_motion_sensors_enabled(p_enable);
+	JoypadSDL::joypad_set_motion_sensors_enabled(*static_cast<JoypadSDL::Joypad*>(std::get<11>(*joypad)), p_enable);
 #endif
 	std::get<0>(*motion) = p_enable;
 }
@@ -3098,8 +3105,8 @@ Point2 Input::get_last_mouse_velocity()
 	if (!data) {
 		return Point2();
 	}
-	data->mouse_velocity_track.update(Vector2(), Vector2());
-	return data->mouse_velocity_track.velocity;
+	velocity_track_update(data->mouse_velocity_track, Vector2(), Vector2());
+	return std::get<1>(data->mouse_velocity_track);
 }
 
 Point2 Input::get_last_mouse_screen_velocity()
@@ -3107,8 +3114,8 @@ Point2 Input::get_last_mouse_screen_velocity()
 	if (!data) {
 		return Point2();
 	}
-	data->mouse_velocity_track.update(Vector2(), Vector2());
-	return data->mouse_velocity_track.screen_velocity;
+	velocity_track_update(data->mouse_velocity_track, Vector2(), Vector2());
+	return std::get<2>(data->mouse_velocity_track);
 }
 
 uint32_t Input::get_mouse_button_mask()
@@ -3158,17 +3165,18 @@ void Input::action_press(const String& p_action, float p_strength)
 	ERR_FAIL_COND_MSG(!InputMap::has_action(p_action), InputMap::suggest_actions(p_action));
 
 	// Create or retrieve existing action.
+	if (!data->action_states.has(p_action)) { data->action_states.insert(p_action, make_action_state()); }
 	ActionState& action_state = data->action_states[p_action];
 
 	// As input may come in part way through a physics tick, the earliest we can react to it is the
 	// next physics tick.
-	if (!action_state.cache_pressed) {
-		action_state.pressed_physics_frame = Engine::get_physics_frames() + 1;
-		action_state.pressed_process_frame = Engine::get_process_frames();
+	if (!std::get<8>(action_state)) {
+		std::get<0>(action_state) = Engine::get_physics_frames() + 1;
+		std::get<1>(action_state) = Engine::get_process_frames();
 	}
-	action_state.exact = true;
-	action_state.api_pressed = true;
-	action_state.api_strength = CLAMP(p_strength, 0.0f, 1.0f);
+	std::get<4>(action_state) = true;
+	std::get<5>(action_state) = true;
+	std::get<6>(action_state) = CLAMP(p_strength, 0.0f, 1.0f);
 	_update_action_cache(p_action, action_state);
 }
 
@@ -3180,18 +3188,19 @@ void Input::action_release(const String& p_action)
 	ERR_FAIL_COND_MSG(!InputMap::has_action(p_action), InputMap::suggest_actions(p_action));
 
 	// Create or retrieve existing action.
+	if (!data->action_states.has(p_action)) { data->action_states.insert(p_action, make_action_state()); }
 	ActionState& action_state = data->action_states[p_action];
-	action_state.cache_pressed = false;
-	action_state.cache_strength = 0.0;
-	action_state.cache_raw_strength = 0.0;
+	std::get<8>(action_state) = false;
+	std::get<9>(action_state) = 0.0;
+	std::get<10>(action_state) = 0.0;
 	// As input may come in part way through a physics tick, the earliest we can react to it is the
 	// next physics tick.
-	action_state.released_physics_frame = Engine::get_physics_frames() + 1;
-	action_state.released_process_frame = Engine::get_process_frames();
-	action_state.device_states.clear();
-	action_state.exact = true;
-	action_state.api_pressed = false;
-	action_state.api_strength = 0.0;
+	std::get<2>(action_state) = Engine::get_physics_frames() + 1;
+	std::get<3>(action_state) = Engine::get_process_frames();
+	std::get<7>(action_state).clear();
+	std::get<4>(action_state) = true;
+	std::get<5>(action_state) = false;
+	std::get<6>(action_state) = 0.0;
 }
 
 void Input::set_emulate_touch_from_mouse(bool p_emulate)
@@ -3354,20 +3363,20 @@ void Input::release_pressed_events()
 		data->_joy_axis.clear();
 
 		for (KeyValue<String, Input::ActionState>& E : data->action_states) {
-			if (E.value.cache_pressed) {
+			if (std::get<8>(E.value)) {
 				action_release(E.key);
 			}
 		}
 	}
 	else {
 		for (KeyValue<String, Input::ActionState>& E : data->action_states) {
-			if (E.value.cache_pressed) {
+			if (std::get<8>(E.value)) {
 				bool is_only_joypad_pressed = true;
 				int max_event = InputMap::action_get_events(E.key)->size() +
 								1; // +1 comes from InputEventAction.
 
-				for (const KeyValue<int, ActionState::DeviceState>& kv : E.value.device_states) {
-					const ActionState::DeviceState& device_state = kv.value;
+				for (const KeyValue<int, ActionDeviceState>& kv : std::get<7>(E.value)) {
+					const ActionDeviceState& device_state = kv.value;
 					for (int i = 0; i < max_event; i++) {
 						if (std::get<3>(device_state)[i] != InputEventType::JOY_MOTION &&
 							std::get<3>(device_state)[i] != InputEventType::JOY_BUTTON &&
@@ -3405,19 +3414,20 @@ void Input::joy_button(int p_device, JoyButton p_button, bool p_pressed)
 		return;
 	}
 
+	if (!data->joy_names.has(p_device)) { data->joy_names.insert(p_device, make_joypad()); }
 	Joypad& joy = data->joy_names[p_device];
 	ERR_FAIL_INDEX((int)p_button, (int)JoyButton::MAX);
 
-	if (joy.last_buttons[(size_t)p_button] == p_pressed) {
+	if (std::get<4>(joy)[(size_t)p_button] == p_pressed) {
 		return;
 	}
-	joy.last_buttons[(size_t)p_button] = p_pressed;
-	if (joy.mapping == -1) {
+	std::get<4>(joy)[(size_t)p_button] = p_pressed;
+	if (std::get<7>(joy) == -1) {
 		_button_event(p_device, p_button, p_pressed);
 		return;
 	}
 
-	JoyEvent map = _get_mapped_button_event(data->map_db[joy.mapping], p_button);
+	JoyEvent map = _get_mapped_button_event(data->map_db[std::get<7>(joy)], p_button);
 
 	if (map.first.first == TYPE_BUTTON) {
 		_button_event(p_device, (JoyButton)map.first.second, p_pressed);
@@ -3443,21 +3453,22 @@ void Input::joy_axis(int p_device, JoyAxis p_axis, float p_value)
 
 	ERR_FAIL_INDEX((int)p_axis, (int)JoyAxis::MAX);
 
+	if (!data->joy_names.has(p_device)) { data->joy_names.insert(p_device, make_joypad()); }
 	Joypad& joy = data->joy_names[p_device];
 
-	if (joy.last_axis[(size_t)p_axis] == p_value) {
+	if (std::get<5>(joy)[(size_t)p_axis] == p_value) {
 		return;
 	}
 
-	joy.last_axis[(size_t)p_axis] = p_value;
+	std::get<5>(joy)[(size_t)p_axis] = p_value;
 
-	if (joy.mapping == -1) {
+	if (std::get<7>(joy) == -1) {
 		_axis_event(p_device, p_axis, p_value);
 		return;
 	}
 
 	JoyAxisRange range;
-	JoyEvent map = _get_mapped_axis_event(data->map_db[joy.mapping], p_axis, p_value, range);
+	JoyEvent map = _get_mapped_axis_event(data->map_db[std::get<7>(joy)], p_axis, p_value, range);
 
 	if (map.first.first == TYPE_BUTTON) {
 		bool pressed = map.second > 0.5;
@@ -3520,6 +3531,7 @@ void Input::joy_hat(int p_device, uint32_t p_val)
 		return;
 	}
 
+	if (!data->joy_names.has(p_device)) { data->joy_names.insert(p_device, make_joypad()); }
 	const Joypad& joy = data->joy_names[p_device];
 
 	JoyEvent map[(size_t)HatDir::MAX];
@@ -3540,11 +3552,11 @@ void Input::joy_hat(int p_device, uint32_t p_val)
 	map[(size_t)HatDir::LEFT].first.second = (int)JoyButton::DPAD_LEFT;
 	map[(size_t)HatDir::LEFT].second = 0;
 
-	if (joy.mapping != -1) {
-		_get_mapped_hat_events(data->map_db[joy.mapping], (HatDir)0, map);
+	if (std::get<7>(joy) != -1) {
+		_get_mapped_hat_events(data->map_db[std::get<7>(joy)], (HatDir)0, map);
 	}
 
-	int cur_val = data->joy_names[p_device].hat_current;
+	int cur_val = std::get<8>(data->joy_names[p_device]);
 
 	for (int hat_direction = 0, hat_mask = 1; hat_direction < (int)HatDir::MAX;
 		 hat_direction++, hat_mask <<= 1) {
@@ -3559,7 +3571,7 @@ void Input::joy_hat(int p_device, uint32_t p_val)
 		}
 	}
 
-	data->joy_names[p_device].hat_current = (int)p_val;
+	std::get<8>(data->joy_names[p_device]) = (int)p_val;
 }
 
 void Input::joy_motion_sensors(
@@ -3627,30 +3639,29 @@ void Input::_axis_event(int p_device, JoyAxis p_axis, float p_value)
 void Input::_update_action_cache(const String& p_action_name, ActionState& r_action_state)
 {
 	// Update the action cache, computed from the per-device and per-event states.
-	r_action_state.cache_pressed = false;
-	r_action_state.cache_strength = 0.0;
-	r_action_state.cache_raw_strength = 0.0;
+	std::get<8>(r_action_state) = false;
+	std::get<9>(r_action_state) = 0.0;
+	std::get<10>(r_action_state) = 0.0;
 
 	int max_event = InputMap::action_get_events(p_action_name)->size() +
 					1; // +1 comes from InputEventAction.
-	for (const KeyValue<int, ActionState::DeviceState>& kv : r_action_state.device_states) {
-		const ActionState::DeviceState& device_state = kv.value;
+	for (const KeyValue<int, ActionDeviceState>& kv : std::get<7>(r_action_state)) {
+		const ActionDeviceState& device_state = kv.value;
 		for (int i = 0; i < max_event; i++) {
-			r_action_state.cache_pressed = r_action_state.cache_pressed || std::get<0>(device_state)[i];
-			r_action_state.cache_strength =
-				MAX(r_action_state.cache_strength, std::get<1>(device_state)[i]);
-			r_action_state.cache_raw_strength =
-				MAX(r_action_state.cache_raw_strength, std::get<2>(device_state)[i]);
+			std::get<8>(r_action_state) = std::get<8>(r_action_state) || std::get<0>(device_state)[i];
+			std::get<9>(r_action_state) =
+				MAX(std::get<9>(r_action_state), std::get<1>(device_state)[i]);
+			std::get<10>(r_action_state) =
+				MAX(std::get<10>(r_action_state), std::get<2>(device_state)[i]);
 		}
 	}
 
-	if (r_action_state.api_pressed) {
-		r_action_state.cache_pressed = true;
-		r_action_state.cache_strength =
-			MAX(r_action_state.cache_strength, r_action_state.api_strength);
-		r_action_state.cache_raw_strength = MAX(r_action_state.cache_raw_strength,
-			r_action_state
-				.api_strength); // Use the strength as raw_strength for API-pressed states.
+	if (std::get<5>(r_action_state)) {
+		std::get<8>(r_action_state) = true;
+		std::get<9>(r_action_state) =
+			MAX(std::get<9>(r_action_state), std::get<6>(r_action_state));
+		std::get<10>(r_action_state) = MAX(std::get<10>(r_action_state),
+			std::get<6>(r_action_state)); // Use the strength as raw_strength for API-pressed states.
 	}
 }
 
@@ -3658,17 +3669,17 @@ void Input::_update_joypad_features(int p_device)
 {
 #ifdef SDL_ENABLED
 	Joypad* joypad = data->joy_names.getptr(p_device);
-	if (!joypad || joypad->features == nullptr) {
+	if (!joypad || std::get<11>(*joypad) == nullptr) {
 		return;
 	}
-	JoypadSDL::Joypad* feat = static_cast<JoypadSDL::Joypad*>(joypad->features);
-	if (feat->has_joy_vibration()) {
-		joypad->has_vibration = true;
+	JoypadSDL::Joypad* feat = static_cast<JoypadSDL::Joypad*>(std::get<11>(*joypad));
+	if (JoypadSDL::joypad_has_vibration(*feat)) {
+		std::get<10>(*joypad) = true;
 	}
-	if (feat->has_joy_light()) {
-		joypad->has_light = true;
+	if (JoypadSDL::joypad_has_light(*feat)) {
+		std::get<9>(*joypad) = true;
 	}
-	if (feat->has_joy_motion_sensors()) {
+	if (JoypadSDL::joypad_has_motion_sensors(*feat)) {
 		MotionInfo& motion = data->joy_motion[p_device];
 
 		if (!std::get<5>(motion)) {
@@ -3679,8 +3690,8 @@ void Input::_update_joypad_features(int p_device)
 		}
 		std::get<4>(motion) = OS::get_ticks_msec();
 	}
-	if (feat->get_joy_num_touchpads() > 0) {
-		data->joy_touch[p_device].first = feat->get_joy_num_touchpads();
+	if (JoypadSDL::joypad_get_num_touchpads(*feat) > 0) {
+		data->joy_touch[p_device].first = JoypadSDL::joypad_get_num_touchpads(*feat);
 	}
 #endif
 }
@@ -3983,7 +3994,7 @@ void Input::add_joy_mapping(const String& p_mapping, bool p_update_existing)
 		const String uid = p_mapping.get_slicec(',', 0);
 		for (KeyValue<int, Joypad>& E : data->joy_names) {
 			Joypad& joy = E.value;
-			if (joy.uid == uid) {
+			if (std::get<1>(joy) == uid) {
 				_set_joypad_mapping(joy, data->map_db.size() - 1);
 			}
 		}
@@ -4041,28 +4052,28 @@ void Input::remove_joy_mapping(const String& p_guid)
 	// * need their mapping reference fixed, because the deletion(s) offset them.
 	for (KeyValue<int, Joypad>& E : data->joy_names) {
 		Joypad& joy = E.value;
-		if (joy.mapping < min_removed_idx) {
+		if (std::get<7>(joy) < min_removed_idx) {
 			continue; // Not affected.
 		}
 
-		if (joy.mapping > max_removed_idx) {
-			_set_joypad_mapping(joy, joy.mapping - removed_idx_size);
+		if (std::get<7>(joy) > max_removed_idx) {
+			_set_joypad_mapping(joy, std::get<7>(joy) - removed_idx_size);
 			continue; // Simple offset fix.
 		}
 
 		// removed_idx is in reverse order (ie. high to low), because the first loop is in reverse
 		// order.
 		for (int i = 0; i < removed_idx.size(); i++) {
-			if (removed_idx[i] == joy.mapping) {
+			if (removed_idx[i] == std::get<7>(joy)) {
 				// Set to fallback_mapping, if defined, else unmap the joypad.
 				// Currently, the fallback_mapping is only set internally, and only for Android.
 				_set_joypad_mapping(joy, data->fallback_mapping);
 				break;
 			}
-			if (removed_idx[i] < joy.mapping) {
+			if (removed_idx[i] < std::get<7>(joy)) {
 				// Complex offset fix:
 				// This mapping was shifted by `(removed_idx_size - i)` deletions.
-				_set_joypad_mapping(joy, joy.mapping - (removed_idx_size - i));
+				_set_joypad_mapping(joy, std::get<7>(joy) - (removed_idx_size - i));
 				break;
 			}
 		}
@@ -4072,15 +4083,15 @@ void Input::remove_joy_mapping(const String& p_guid)
 void Input::_set_joypad_mapping(Joypad& p_js, int p_map_index)
 {
 	if (p_map_index != data->fallback_mapping && p_map_index >= 0 && p_map_index < data->map_db.size() &&
-		p_js.uid != "__XINPUT_DEVICE__") {
+		std::get<1>(p_js) != "__XINPUT_DEVICE__") {
 		// Prefer the joypad name defined in the mapping.
 		// Exceptions:
 		// * On Windows for XInput devices the mapping would change the joypad's name to a
 		// collective name.
 		// * A fallback mapping is not allowed to override the joypad's name.
-		p_js.name = data->map_db[p_map_index].first.second;
+		std::get<0>(p_js) = data->map_db[p_map_index].first.second;
 	}
-	p_js.mapping = p_map_index;
+	std::get<7>(p_js) = p_map_index;
 }
 
 void Input::set_fallback_mapping(const String& p_guid)
@@ -4102,7 +4113,7 @@ bool Input::is_joy_known(int p_device)
 	if (!data) {
 		return false;
 	}
-	return data->joy_names.has(p_device) && data->joy_names[p_device].is_known;
+	return data->joy_names.has(p_device) && std::get<3>(data->joy_names[p_device]);
 }
 
 String Input::get_joy_guid(int p_device)
@@ -4111,7 +4122,7 @@ String Input::get_joy_guid(int p_device)
 		return String();
 	}
 	ERR_FAIL_COND_V(!data->joy_names.has(p_device), "");
-	return data->joy_names[p_device].uid;
+	return std::get<1>(data->joy_names[p_device]);
 }
 
 bool Input::should_ignore_device(int p_vendor_id, int p_product_id)
@@ -4129,7 +4140,7 @@ int Input::get_unused_joy_id()
 		return -1;
 	}
 	for (int i = 0; i < JOYPADS_MAX; i++) {
-		if (!data->joy_names.has(i) || !data->joy_names[i].connected) {
+		if (!data->joy_names.has(i) || !std::get<2>(data->joy_names[i])) {
 			return i;
 		}
 	}
@@ -4282,7 +4293,7 @@ void InputMap::_bind_compatibility_methods() {}
 void InputMap::initialize()
 {
 	if (data == nullptr) {
-		data = memnew(Data);
+		data = memnew(Data(make_data()));
 	}
 }
 
@@ -4305,7 +4316,7 @@ String InputMap::suggest_actions(const String& p_action)
 
 	if (data != nullptr) {
 		// Find the most action with the most similar name.
-		for (const KeyValue<String, Action>& kv : data->input_map) {
+		for (const KeyValue<String, Action>& kv : std::get<0>(*data)) {
 			const float similarity = String(kv.key).similarity(p_action);
 
 			if (similarity > closest_similarity) {
@@ -4345,18 +4356,18 @@ void InputMap::get_argument_options(
 void InputMap::add_action(const String& p_action, float p_deadzone)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND_MSG(data->input_map.has(p_action),
+	ERR_FAIL_COND_MSG(std::get<0>(*data).has(p_action),
 		vformat("InputMap already has action \"%s\".", String(p_action)));
-	data->input_map[p_action] = Action({data->last_id, p_deadzone}, List<InputEvent>());
-	data->last_id++;
+	std::get<0>(*data)[p_action] = Action({std::get<3>(*data), p_deadzone}, List<InputEvent>());
+	std::get<3>(*data)++;
 }
 
 void InputMap::erase_action(const String& p_action)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND_MSG(!data->input_map.has(p_action), suggest_actions(p_action));
+	ERR_FAIL_COND_MSG(!std::get<0>(*data).has(p_action), suggest_actions(p_action));
 
-	data->input_map.erase(p_action);
+	std::get<0>(*data).erase(p_action);
 }
 
 List<InputEvent>::Element* InputMap::_find_event(Action& p_action, const InputEvent& p_event,
@@ -4386,7 +4397,7 @@ List<InputEvent>::Element* InputMap::_find_event(Action& p_action, const InputEv
 
 bool InputMap::has_action(const String& p_action)
 {
-	return data != nullptr && data->input_map.has(p_action);
+	return data != nullptr && std::get<0>(*data).has(p_action);
 }
 
 String InputMap::get_action_description(const String& p_action)
@@ -4398,25 +4409,25 @@ String InputMap::get_action_description(const String& p_action)
 float InputMap::action_get_deadzone(const String& p_action)
 {
 	ERR_FAIL_NULL_V(data, 0.0f);
-	ERR_FAIL_COND_V_MSG(!data->input_map.has(p_action), 0.0f, suggest_actions(p_action));
+	ERR_FAIL_COND_V_MSG(!std::get<0>(*data).has(p_action), 0.0f, suggest_actions(p_action));
 
-	return data->input_map[p_action].first.second;
+	return std::get<0>(*data)[p_action].first.second;
 }
 
 void InputMap::action_set_deadzone(const String& p_action, float p_deadzone)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND_MSG(!data->input_map.has(p_action), suggest_actions(p_action));
+	ERR_FAIL_COND_MSG(!std::get<0>(*data).has(p_action), suggest_actions(p_action));
 
-	data->input_map[p_action].first.second = p_deadzone;
+	std::get<0>(*data)[p_action].first.second = p_deadzone;
 }
 
 void InputMap::action_add_event(const String& p_action, const InputEvent& p_event)
 {
 	ERR_FAIL_NULL(data);
 	ERR_FAIL_COND(p_event.is_null());
-	ERR_FAIL_COND_MSG(!data->input_map.has(p_action), suggest_actions(p_action));
-	if (_find_event(data->input_map[p_action], p_event, true)) {
+	ERR_FAIL_COND_MSG(!std::get<0>(*data).has(p_action), suggest_actions(p_action));
+	if (_find_event(std::get<0>(*data)[p_action], p_event, true)) {
 		return; // Already added.
 	}
 
@@ -4437,24 +4448,24 @@ void InputMap::action_add_event(const String& p_action, const InputEvent& p_even
 		}
 	}
 
-	data->input_map[p_action].second.push_back(ev);
+	std::get<0>(*data)[p_action].second.push_back(ev);
 }
 
 bool InputMap::action_has_event(const String& p_action, const InputEvent& p_event)
 {
 	ERR_FAIL_NULL_V(data, false);
-	ERR_FAIL_COND_V_MSG(!data->input_map.has(p_action), false, suggest_actions(p_action));
-	return (_find_event(data->input_map[p_action], p_event, true) != nullptr);
+	ERR_FAIL_COND_V_MSG(!std::get<0>(*data).has(p_action), false, suggest_actions(p_action));
+	return (_find_event(std::get<0>(*data)[p_action], p_event, true) != nullptr);
 }
 
 void InputMap::action_erase_event(const String& p_action, const InputEvent& p_event)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND_MSG(!data->input_map.has(p_action), suggest_actions(p_action));
+	ERR_FAIL_COND_MSG(!std::get<0>(*data).has(p_action), suggest_actions(p_action));
 
-	List<InputEvent>::Element* E = _find_event(data->input_map[p_action], p_event, true);
+	List<InputEvent>::Element* E = _find_event(std::get<0>(*data)[p_action], p_event, true);
 	if (E) {
-		data->input_map[p_action].second.erase(E);
+		std::get<0>(*data)[p_action].second.erase(E);
 
 		if (Input::is_action_pressed(p_action)) {
 			Input::action_release(p_action);
@@ -4465,19 +4476,19 @@ void InputMap::action_erase_event(const String& p_action, const InputEvent& p_ev
 void InputMap::action_erase_events(const String& p_action)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND_MSG(!data->input_map.has(p_action), suggest_actions(p_action));
+	ERR_FAIL_COND_MSG(!std::get<0>(*data).has(p_action), suggest_actions(p_action));
 
 	if (Input::is_action_pressed(p_action)) {
 		Input::action_release(p_action);
 	}
 
-	data->input_map[p_action].second.clear();
+	std::get<0>(*data)[p_action].second.clear();
 }
 
 const List<InputEvent>* InputMap::action_get_events(const String& p_action)
 {
 	ERR_FAIL_NULL_V(data, nullptr);
-	HashMap<String, Action>::Iterator E = data->input_map.find(p_action);
+	HashMap<String, Action>::Iterator E = std::get<0>(*data).find(p_action);
 	if (!E) {
 		return nullptr;
 	}
@@ -4508,7 +4519,7 @@ bool InputMap::event_get_action_status(const InputEvent& p_event, const String& 
 	if (p_event.is_null()) {
 		return false;
 	}
-	HashMap<String, Action>::Iterator E = data->input_map.find(p_action);
+	HashMap<String, Action>::Iterator E = std::get<0>(*data).find(p_action);
 	ERR_FAIL_COND_V_MSG(!E, false, suggest_actions(p_action));
 
 	if (p_event.type == InputEventType::ACTION) {
@@ -4567,7 +4578,7 @@ const HashMap<String, InputMap::Action>& InputMap::get_action_map()
 {
 	static const HashMap<String, Action> _empty_action_map;
 	ERR_FAIL_NULL_V(data, _empty_action_map);
-	return data->input_map;
+	return std::get<0>(*data);
 }
 
 using _BuiltinActionDisplayName = Pair<const char*, const char*>;
@@ -4666,7 +4677,7 @@ const HashMap<String, List<InputEvent>>& InputMap::get_builtins()
 	static const HashMap<String, List<InputEvent>> _empty_builtin_map;
 	ERR_FAIL_NULL_V(data, _empty_builtin_map);
 
-	HashMap<String, List<InputEvent>>& default_builtin_cache = data->default_builtin_cache;
+	HashMap<String, List<InputEvent>>& default_builtin_cache = std::get<1>(*data);
 
 	// Return cache if it has already been built.
 	if (default_builtin_cache.size()) {
@@ -5136,7 +5147,7 @@ InputMap::get_builtins_with_feature_overrides_applied()
 	ERR_FAIL_NULL_V(data, _empty_builtin_map);
 
 	HashMap<String, List<InputEvent>>& default_builtin_with_overrides_cache =
-		data->default_builtin_with_overrides_cache;
+		std::get<2>(*data);
 
 	if (default_builtin_with_overrides_cache.size() > 0) {
 		return default_builtin_with_overrides_cache;
@@ -8019,20 +8030,20 @@ void MIDIDriver::Parser::parse_fragment(uint8_t p_fragment)
 void MIDIDriver::add_connected_input(const String& p_name)
 {
 	if (data != nullptr) {
-		data->connected_input_names.push_back(p_name);
+		std::get<0>(*data).push_back(p_name);
 	}
 }
 
 void MIDIDriver::clear_connected_inputs()
 {
 	if (data != nullptr) {
-		data->connected_input_names.clear();
+		std::get<0>(*data).clear();
 	}
 }
 
 PackedStringArray MIDIDriver::get_connected_inputs()
 {
-	return data != nullptr ? data->connected_input_names : PackedStringArray();
+	return data != nullptr ? std::get<0>(*data) : PackedStringArray();
 }
 
 #include "core/os/mutex.h"
@@ -8685,7 +8696,7 @@ _GlobalNil::_GlobalNil()
 	parent = this;
 }
 
-_GlobalNil _GlobalNilClass::_nil;
+namespace _GlobalNilClass { _GlobalNil _nil; }
 
 #include "core/version_generated.gen.h"
 
@@ -8862,18 +8873,21 @@ Crypto::~Crypto() {}
 #include <mbedtls/base64.h>
 #include <psa/crypto.h>
 
-CryptoCore::HashContext::HashContext(HashAlgorithm p_alg) : alg(p_alg) {
-	ctx = memalloc_zeroed(sizeof(psa_hash_operation_t));
+CryptoCore::HashContext CryptoCore::hash_ctx_create(HashAlgorithm p_alg) {
+	return HashContext(memalloc_zeroed(sizeof(psa_hash_operation_t)), p_alg);
 }
 
-CryptoCore::HashContext::~HashContext() {
-	psa_hash_abort((psa_hash_operation_t *)ctx);
-	memfree((psa_hash_operation_t *)ctx);
+void CryptoCore::hash_ctx_free(HashContext &r_ctx) {
+	if (r_ctx.first) {
+		psa_hash_abort((psa_hash_operation_t *)r_ctx.first);
+		memfree((psa_hash_operation_t *)r_ctx.first);
+		r_ctx.first = nullptr;
+	}
 }
 
-Error CryptoCore::HashContext::start() {
+Error CryptoCore::hash_ctx_start(HashContext &r_ctx) {
 	psa_algorithm_t psa_alg = PSA_ALG_SHA_256;
-	switch (alg) {
+	switch (r_ctx.second) {
 		case HASH_ALG_MD5:
 			psa_alg = PSA_ALG_MD5;
 			break;
@@ -8884,21 +8898,21 @@ Error CryptoCore::HashContext::start() {
 			psa_alg = PSA_ALG_SHA_256;
 			break;
 	}
-	int ret = psa_hash_setup((psa_hash_operation_t *)ctx, psa_alg);
+	int ret = psa_hash_setup((psa_hash_operation_t *)r_ctx.first, psa_alg);
 	return ret ? FAILED : OK;
 }
 
-Error CryptoCore::HashContext::update(const uint8_t *p_src, size_t p_len) {
-	int ret = psa_hash_update((psa_hash_operation_t *)ctx, p_src, p_len);
+Error CryptoCore::hash_ctx_update(HashContext &r_ctx, const uint8_t *p_src, size_t p_len) {
+	int ret = psa_hash_update((psa_hash_operation_t *)r_ctx.first, p_src, p_len);
 	return ret ? FAILED : OK;
 }
 
-Error CryptoCore::HashContext::finish(unsigned char *r_hash) {
-	size_t expected = (alg == HASH_ALG_MD5) ? 16 : ((alg == HASH_ALG_SHA1) ? 20 : 32);
+Error CryptoCore::hash_ctx_finish(HashContext &r_ctx, unsigned char *r_hash) {
+	size_t expected = (r_ctx.second == HASH_ALG_MD5) ? 16 : ((r_ctx.second == HASH_ALG_SHA1) ? 20 : 32);
 	size_t size = 0;
-	int ret = psa_hash_finish((psa_hash_operation_t *)ctx, r_hash, expected, &size);
+	int ret = psa_hash_finish((psa_hash_operation_t *)r_ctx.first, r_hash, expected, &size);
 	if (ret) {
-		psa_hash_abort((psa_hash_operation_t *)ctx);
+		psa_hash_abort((psa_hash_operation_t *)r_ctx.first);
 		return FAILED;
 	}
 	ERR_FAIL_COND_V(size != expected, ERR_BUG);
@@ -9143,7 +9157,7 @@ Error HashingContext::start(HashType p_type)
 	ERR_FAIL_COND_V(ctx != nullptr, ERR_ALREADY_IN_USE);
 	_create_ctx(p_type);
 	ERR_FAIL_NULL_V(ctx, ERR_UNAVAILABLE);
-	return static_cast<CryptoCore::HashContext*>(ctx)->start();
+	return CryptoCore::hash_ctx_start(*static_cast<CryptoCore::HashContext*>(ctx));
 }
 
 Error HashingContext::update(const Vector<uint8_t>& p_chunk)
@@ -9151,7 +9165,7 @@ Error HashingContext::update(const Vector<uint8_t>& p_chunk)
 	ERR_FAIL_NULL_V(ctx, ERR_UNCONFIGURED);
 	size_t len = p_chunk.size();
 	ERR_FAIL_COND_V(len == 0, FAILED);
-	return static_cast<CryptoCore::HashContext*>(ctx)->update(p_chunk.ptr(), len);
+	return CryptoCore::hash_ctx_update(*static_cast<CryptoCore::HashContext*>(ctx), p_chunk.ptr(), len);
 }
 
 Vector<uint8_t> HashingContext::finish()
@@ -9159,7 +9173,7 @@ Vector<uint8_t> HashingContext::finish()
 	ERR_FAIL_NULL_V(ctx, Vector<uint8_t>());
 	Vector<uint8_t> out;
 	out.resize(type == HASH_MD5 ? 16 : (type == HASH_SHA1 ? 20 : 32));
-	Error err = static_cast<CryptoCore::HashContext*>(ctx)->finish(out.ptrw());
+	Error err = CryptoCore::hash_ctx_finish(*static_cast<CryptoCore::HashContext*>(ctx), out.ptrw());
 	_delete_ctx();
 	ERR_FAIL_COND_V(err != OK, Vector<uint8_t>());
 	return out;
@@ -9170,13 +9184,13 @@ void HashingContext::_create_ctx(HashType p_type)
 	type = p_type;
 	switch (type) {
 	case HASH_MD5:
-		ctx = memnew(CryptoCore::HashContext(CryptoCore::HASH_ALG_MD5));
+		ctx = memnew(CryptoCore::HashContext(CryptoCore::hash_ctx_create(CryptoCore::HASH_ALG_MD5)));
 		break;
 	case HASH_SHA1:
-		ctx = memnew(CryptoCore::HashContext(CryptoCore::HASH_ALG_SHA1));
+		ctx = memnew(CryptoCore::HashContext(CryptoCore::hash_ctx_create(CryptoCore::HASH_ALG_SHA1)));
 		break;
 	case HASH_SHA256:
-		ctx = memnew(CryptoCore::HashContext(CryptoCore::HASH_ALG_SHA256));
+		ctx = memnew(CryptoCore::HashContext(CryptoCore::hash_ctx_create(CryptoCore::HASH_ALG_SHA256)));
 		break;
 	default:
 		ctx = nullptr;
@@ -9186,7 +9200,7 @@ void HashingContext::_create_ctx(HashType p_type)
 void HashingContext::_delete_ctx()
 {
 	if (ctx) {
-		memdelete(static_cast<CryptoCore::HashContext*>(ctx));
+		{ CryptoCore::HashContext* hc = static_cast<CryptoCore::HashContext*>(ctx); CryptoCore::hash_ctx_free(*hc); memdelete(hc); }
 		ctx = nullptr;
 	}
 }
@@ -9504,10 +9518,10 @@ real_t Geometry3D::get_closest_distance_between_segments(const Vector3 &p_p0, co
 	return st.length();
 }
 
-void Geometry3D::MeshData::optimize_vertices() {
+void Geometry3D::optimize_mesh_vertices(MeshData &r_mesh) {
 	HashMap<int, int> vtx_remap;
 
-	for (MeshData::Face &face : faces) {
+	for (MeshDataFace &face : std::get<0>(r_mesh)) {
 		for (int &index : std::get<1>(face)) {
 			if (!vtx_remap.has(index)) {
 				int ni = vtx_remap.size();
@@ -9517,7 +9531,7 @@ void Geometry3D::MeshData::optimize_vertices() {
 		}
 	}
 
-	for (MeshData::Edge &edge : edges) {
+	for (MeshDataEdge &edge : std::get<1>(r_mesh)) {
 		int a = std::get<0>(edge);
 		int b = std::get<1>(edge);
 
@@ -9537,12 +9551,12 @@ void Geometry3D::MeshData::optimize_vertices() {
 	LocalVector<Vector3> new_vertices;
 	new_vertices.resize(vtx_remap.size());
 
-	for (uint32_t i = 0; i < vertices.size(); i++) {
+	for (uint32_t i = 0; i < std::get<2>(r_mesh).size(); i++) {
 		if (vtx_remap.has(i)) {
-			new_vertices[vtx_remap[i]] = vertices[i];
+			new_vertices[vtx_remap[i]] = std::get<2>(r_mesh)[i];
 		}
 	}
-	vertices = new_vertices;
+	std::get<2>(r_mesh) = new_vertices;
 }
 
 
@@ -10018,27 +10032,27 @@ Geometry3D::MeshData Geometry3D::build_convex_mesh(const Vector<Plane> &p_planes
 
 		// Result is a clockwise face.
 
-		MeshData::Face face;
+		MeshDataFace face;
 
 		// Add face indices.
 		for (const Vector3 &vertex : vertices) {
 			int idx = -1;
-			for (uint32_t k = 0; k < mesh.vertices.size(); k++) {
-				if (mesh.vertices[k].distance_to(vertex) < 0.001f) {
+			for (uint32_t k = 0; k < std::get<2>(mesh).size(); k++) {
+				if (std::get<2>(mesh)[k].distance_to(vertex) < 0.001f) {
 					idx = k;
 					break;
 				}
 			}
 
 			if (idx == -1) {
-				idx = mesh.vertices.size();
-				mesh.vertices.push_back(vertex);
+				idx = std::get<2>(mesh).size();
+				std::get<2>(mesh).push_back(vertex);
 			}
 
 			std::get<1>(face).push_back(idx);
 		}
 		std::get<0>(face) = p;
-		mesh.faces.push_back(face);
+		std::get<0>(mesh).push_back(face);
 
 		// Add edge.
 
@@ -10048,13 +10062,13 @@ Geometry3D::MeshData Geometry3D::build_convex_mesh(const Vector<Plane> &p_planes
 
 			bool found = false;
 			int found_idx = -1;
-			for (uint32_t k = 0; k < mesh.edges.size(); k++) {
-				if (std::get<0>(mesh.edges[k]) == a && std::get<1>(mesh.edges[k]) == b) {
+			for (uint32_t k = 0; k < std::get<1>(mesh).size(); k++) {
+				if (std::get<0>(std::get<1>(mesh)[k]) == a && std::get<1>(std::get<1>(mesh)[k]) == b) {
 					found = true;
 					found_idx = k;
 					break;
 				}
-				if (std::get<1>(mesh.edges[k]) == a && std::get<0>(mesh.edges[k]) == b) {
+				if (std::get<1>(std::get<1>(mesh)[k]) == a && std::get<0>(std::get<1>(mesh)[k]) == b) {
 					found = true;
 					found_idx = k;
 					break;
@@ -10062,15 +10076,15 @@ Geometry3D::MeshData Geometry3D::build_convex_mesh(const Vector<Plane> &p_planes
 			}
 
 			if (found) {
-				std::get<3>(mesh.edges[found_idx]) = j;
+				std::get<3>(std::get<1>(mesh)[found_idx]) = j;
 				continue;
 			}
-			MeshData::Edge edge;
+			MeshDataEdge edge;
 			std::get<0>(edge) = a;
 			std::get<1>(edge) = b;
 			std::get<2>(edge) = j;
 			std::get<3>(edge) = -1;
-			mesh.edges.push_back(edge);
+			std::get<1>(mesh).push_back(edge);
 		}
 	}
 
@@ -10647,10 +10661,7 @@ DynamicBVH::ID DynamicBVH::insert(const AABB &p_box, void *p_userdata) {
 	_insert_leaf(bvh_root, leaf);
 	++total_leaves;
 
-	ID id;
-	id.node = leaf;
-
-	return id;
+	return leaf;
 }
 
 void DynamicBVH::_update(Node *r_leaf, int p_lookahead) {
@@ -10668,8 +10679,8 @@ void DynamicBVH::_update(Node *r_leaf, int p_lookahead) {
 }
 
 bool DynamicBVH::update(const ID &p_id, const AABB &p_box) {
-	ERR_FAIL_COND_V(!p_id.is_valid(), false);
-	Node *leaf = p_id.node;
+	ERR_FAIL_COND_V(p_id == nullptr, false);
+	Node *leaf = p_id;
 
 	Volume volume;
 	volume.min = p_box.position;
@@ -10696,8 +10707,8 @@ bool DynamicBVH::update(const ID &p_id, const AABB &p_box) {
 }
 
 void DynamicBVH::remove(const ID &p_id) {
-	ERR_FAIL_COND(!p_id.is_valid());
-	Node *leaf = p_id.node;
+	ERR_FAIL_COND(p_id == nullptr);
+	Node *leaf = p_id;
 	_remove_leaf(leaf);
 	_delete_node(leaf);
 	--total_leaves;
@@ -10708,9 +10719,7 @@ void DynamicBVH::_extract_leaves(Node *p_node, List<ID> *r_elements) {
 		_extract_leaves(p_node->children[0], r_elements);
 		_extract_leaves(p_node->children[1], r_elements);
 	} else {
-		ID id;
-		id.node = p_node;
-		r_elements->push_back(id);
+		r_elements->push_back(p_node);
 	}
 }
 
@@ -10764,15 +10773,15 @@ int TriangleMesh::_create_bvh(
 	}
 
 	AABB aabb;
-	aabb = p_bb[p_from]->aabb;
+	aabb = std::get<0>(*p_bb[p_from]);
 	for (int i = 1; i < p_size; i++) {
-		aabb.merge_with(p_bb[p_from + i]->aabb);
+		aabb.merge_with(std::get<0>(*p_bb[p_from + i]));
 	}
 
 	int li = aabb.get_longest_axis_index();
 
 	auto bvh_cmp = [li](const BVH* p_left, const BVH* p_right) {
-		return p_left->center[li] < p_right->center[li];
+		return std::get<1>(*p_left)[li] < std::get<1>(*p_right)[li];
 	};
 	SortArray<BVH*, decltype(bvh_cmp)> sorter{ bvh_cmp };
 	sorter.nth_element(0, p_size, p_size / 2, &p_bb[p_from]);
@@ -10783,11 +10792,11 @@ int TriangleMesh::_create_bvh(
 
 	int index = r_max_alloc++;
 	BVH* _new = &p_bvh[index];
-	_new->aabb = aabb;
-	_new->center = aabb.get_center();
-	_new->face_index = -1;
-	_new->left = left;
-	_new->right = right;
+	std::get<0>(*_new) = aabb;
+	std::get<1>(*_new) = aabb.get_center();
+	std::get<4>(*_new) = -1;
+	std::get<2>(*_new) = left;
+	std::get<3>(*_new) = right;
 
 	return index;
 }
@@ -10855,20 +10864,20 @@ void TriangleMesh::create(const Vector<Vector3>& p_faces, const Vector<int32_t>&
 
 				f.indices[j] = vidx;
 				if (j == 0) {
-					bw[i].aabb.position = vs;
+					std::get<0>(bw[i]).position = vs;
 				}
 				else {
-					bw[i].aabb.expand_to(vs);
+					std::get<0>(bw[i]).expand_to(vs);
 				}
 			}
 
 			f.normal = Face3(r[i * 3 + 0], r[i * 3 + 1], r[i * 3 + 2]).get_plane().get_normal();
 			f.surface_index = si ? si[i] : 0;
 
-			bw[i].left = -1;
-			bw[i].right = -1;
-			bw[i].face_index = i;
-			bw[i].center = bw[i].aabb.get_center();
+			std::get<2>(bw[i]) = -1;
+			std::get<3>(bw[i]) = -1;
+			std::get<4>(bw[i]) = i;
+			std::get<1>(bw[i]) = std::get<0>(bw[i]).get_center();
 		}
 
 		vertices.resize(db.size());
@@ -10935,12 +10944,12 @@ bool TriangleMesh::intersect_segment(const Vector3& p_begin, const Vector3& p_en
 
 		switch (stack[level] >> VISITED_BIT_SHIFT) {
 		case TEST_AABB_BIT: {
-			if (!b.aabb.intersects_segment(p_begin, p_end)) {
+			if (!std::get<0>(b).intersects_segment(p_begin, p_end)) {
 				stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 			}
 			else {
-				if (b.face_index >= 0) {
-					const Triangle& s = triangleptr[b.face_index];
+				if (std::get<4>(b) >= 0) {
+					const Triangle& s = triangleptr[std::get<4>(b)];
 					Face3 f3(
 						vertexptr[s.indices[0]], vertexptr[s.indices[1]], vertexptr[s.indices[2]]);
 
@@ -10956,7 +10965,7 @@ bool TriangleMesh::intersect_segment(const Vector3& p_begin, const Vector3& p_en
 								*r_surf_index = s.surface_index;
 							}
 							if (r_face_index) {
-								*r_face_index = b.face_index;
+								*r_face_index = std::get<4>(b);
 							}
 							inters = true;
 						}
@@ -10974,13 +10983,13 @@ bool TriangleMesh::intersect_segment(const Vector3& p_begin, const Vector3& p_en
 		case VISIT_LEFT_BIT: {
 			stack[level] = (VISIT_RIGHT_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = b.left | TEST_AABB_BIT;
+			stack[level] = std::get<2>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_RIGHT_BIT: {
 			stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = b.right | TEST_AABB_BIT;
+			stack[level] = std::get<3>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_DONE_BIT: {
@@ -11050,12 +11059,12 @@ bool TriangleMesh::intersect_ray(const Vector3& p_begin, const Vector3& p_dir, V
 
 		switch (stack[level] >> VISITED_BIT_SHIFT) {
 		case TEST_AABB_BIT: {
-			if (!b.aabb.intersects_ray(p_begin, p_dir)) {
+			if (!std::get<0>(b).intersects_ray(p_begin, p_dir)) {
 				stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 			}
 			else {
-				if (b.face_index >= 0) {
-					const Triangle& s = triangleptr[b.face_index];
+				if (std::get<4>(b) >= 0) {
+					const Triangle& s = triangleptr[std::get<4>(b)];
 					Face3 f3(
 						vertexptr[s.indices[0]], vertexptr[s.indices[1]], vertexptr[s.indices[2]]);
 
@@ -11071,7 +11080,7 @@ bool TriangleMesh::intersect_ray(const Vector3& p_begin, const Vector3& p_dir, V
 								*r_surf_index = s.surface_index;
 							}
 							if (r_face_index) {
-								*r_face_index = b.face_index;
+								*r_face_index = std::get<4>(b);
 							}
 							inters = true;
 						}
@@ -11089,13 +11098,13 @@ bool TriangleMesh::intersect_ray(const Vector3& p_begin, const Vector3& p_dir, V
 		case VISIT_LEFT_BIT: {
 			stack[level] = (VISIT_RIGHT_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = b.left | TEST_AABB_BIT;
+			stack[level] = std::get<2>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_RIGHT_BIT: {
 			stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = b.right | TEST_AABB_BIT;
+			stack[level] = std::get<3>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_DONE_BIT: {
@@ -11163,20 +11172,20 @@ bool TriangleMesh::inside_convex_shape(const Plane* p_planes, int p_plane_count,
 
 		switch (stack[level] >> VISITED_BIT_SHIFT) {
 		case TEST_AABB_BIT: {
-			bool intersects = scale.xform(b.aabb).intersects_convex_shape(
+			bool intersects = scale.xform(std::get<0>(b)).intersects_convex_shape(
 				p_planes, p_plane_count, p_points, p_point_count);
 			if (!intersects) {
 				return false;
 			}
 
-			bool inside = scale.xform(b.aabb).inside_convex_shape(p_planes, p_plane_count);
+			bool inside = scale.xform(std::get<0>(b)).inside_convex_shape(p_planes, p_plane_count);
 			if (inside) {
 				stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 
 			}
 			else {
-				if (b.face_index >= 0) {
-					const Triangle& s = triangleptr[b.face_index];
+				if (std::get<4>(b) >= 0) {
+					const Triangle& s = triangleptr[std::get<4>(b)];
 					for (int j = 0; j < 3; ++j) {
 						Vector3 point = scale.xform(vertexptr[s.indices[j]]);
 						for (int i = 0; i < p_plane_count; i++) {
@@ -11199,13 +11208,13 @@ bool TriangleMesh::inside_convex_shape(const Plane* p_planes, int p_plane_count,
 		case VISIT_LEFT_BIT: {
 			stack[level] = (VISIT_RIGHT_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = b.left | TEST_AABB_BIT;
+			stack[level] = std::get<2>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_RIGHT_BIT: {
 			stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
 			level++;
-			stack[level] = b.right | TEST_AABB_BIT;
+			stack[level] = std::get<3>(b) | TEST_AABB_BIT;
 			continue;
 		}
 		case VISIT_DONE_BIT: {
@@ -15532,7 +15541,7 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 	ConvexHullComputer ch;
 	ch.compute(p_points.ptr(), p_points.size(), -1.0, -1.0);
 
-	r_mesh.vertices = ch.vertices;
+	std::get<2>(r_mesh) = ch.vertices;
 
 	// Tag which face each edge belongs to
 	LocalVector<int32_t> edge_faces;
@@ -15554,7 +15563,7 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 	}
 
 	// Copy the edges over. There's two "half-edges" for every edge, so we pick only one of them.
-	r_mesh.edges.resize(ch.edges.size() / 2);
+	std::get<1>(r_mesh).resize(ch.edges.size() / 2);
 	AHashMap<uint64_t, int32_t> edge_map(ch.edges.size() * 4); // The higher the capacity, the faster the insert
 
 	uint32_t edges_copied = 0;
@@ -15564,11 +15573,11 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 		uint32_t a = (&ch.edges[i])->get_source_vertex();
 		uint32_t b = (&ch.edges[i])->get_target_vertex();
 		if (a < b) { // Copy only the "canonical" edge. For the reverse edge, this will be false.
-			ERR_BREAK(edges_copied >= (uint32_t)r_mesh.edges.size());
-			std::get<0>(r_mesh.edges[edges_copied]) = a;
-			std::get<1>(r_mesh.edges[edges_copied]) = b;
-			std::get<2>(r_mesh.edges[edges_copied]) = edge_faces[i];
-			std::get<3>(r_mesh.edges[edges_copied]) = -1;
+			ERR_BREAK(edges_copied >= (uint32_t)std::get<1>(r_mesh).size());
+			std::get<0>(std::get<1>(r_mesh)[edges_copied]) = a;
+			std::get<1>(std::get<1>(r_mesh)[edges_copied]) = b;
+			std::get<2>(std::get<1>(r_mesh)[edges_copied]) = edge_faces[i];
+			std::get<3>(std::get<1>(r_mesh)[edges_copied]) = -1;
 
 			uint64_t key = a;
 			key <<= 32;
@@ -15584,20 +15593,20 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 			if (!index_ptr) {
 				ERR_PRINT("Invalid edge");
 			} else {
-				std::get<3>(r_mesh.edges[*index_ptr]) = edge_faces[i];
+				std::get<3>(std::get<1>(r_mesh)[*index_ptr]) = edge_faces[i];
 			}
 		}
 	}
 
-	if (edges_copied != (uint32_t)r_mesh.edges.size()) {
+	if (edges_copied != (uint32_t)std::get<1>(r_mesh).size()) {
 		ERR_PRINT("Invalid edge count.");
 	}
 
-	r_mesh.faces.resize(ch.faces.size());
+	std::get<0>(r_mesh).resize(ch.faces.size());
 	for (uint32_t i = 0; i < ch.faces.size(); i++) {
 		const Edge *e_start = &ch.edges[ch.faces[i]];
 		const Edge *e = e_start;
-		Geometry3D::MeshData::Face &face = r_mesh.faces[i];
+		Geometry3D::MeshDataFace &face = std::get<0>(r_mesh)[i];
 
 		do {
 			std::get<1>(face).push_back(e->get_target_vertex());
@@ -15616,7 +15625,7 @@ Error ConvexHullComputer::convex_hull(const Vector<Vector3> &p_points, Geometry3
 
 		// compute normal
 		if (std::get<1>(face).size() >= 3) {
-			std::get<0>(face) = Plane(r_mesh.vertices[std::get<1>(face)[0]], r_mesh.vertices[std::get<1>(face)[1]], r_mesh.vertices[std::get<1>(face)[2]]);
+			std::get<0>(face) = Plane(std::get<2>(r_mesh)[std::get<1>(face)[0]], std::get<2>(r_mesh)[std::get<1>(face)[1]], std::get<2>(r_mesh)[std::get<1>(face)[2]]);
 		} else {
 			WARN_PRINT("Too few vertices per face.");
 		}
@@ -15929,17 +15938,17 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 
 	//make a map of edges again
 	HashMap<Edge, RetFaceConnect, Edge> ret_edges;
-	List<Geometry3D::MeshData::Face> ret_faces;
+	List<Geometry3D::MeshDataFace> ret_faces;
 
 	for (const Face &E : faces) {
-		Geometry3D::MeshData::Face f;
+		Geometry3D::MeshDataFace f;
 		std::get<0>(f) = E.plane;
 
 		for (int i = 0; i < 3; i++) {
 			std::get<1>(f).push_back(E.vertices[i]);
 		}
 
-		List<Geometry3D::MeshData::Face>::Element *F = ret_faces.push_back(f);
+		List<Geometry3D::MeshDataFace>::Element *F = ret_faces.push_back(f);
 
 		for (int i = 0; i < 3; i++) {
 			uint32_t a = E.vertices[i];
@@ -15961,8 +15970,8 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 
 	//fill faces
 
-	for (List<Geometry3D::MeshData::Face>::Element *E = ret_faces.front(); E; E = E->next()) {
-		Geometry3D::MeshData::Face &f = E->get();
+	for (List<Geometry3D::MeshDataFace>::Element *E = ret_faces.front(); E; E = E->next()) {
+		Geometry3D::MeshDataFace &f = E->get();
 
 		for (uint32_t i = 0; i < std::get<1>(f).size(); i++) {
 			int a = std::get<1>(E->get())[i];
@@ -15972,7 +15981,7 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 			HashMap<Edge, RetFaceConnect, Edge>::Iterator F = ret_edges.find(e);
 
 			ERR_CONTINUE(!F);
-			List<Geometry3D::MeshData::Face>::Element *O = F->value.first == E ? F->value.second : F->value.first;
+			List<Geometry3D::MeshDataFace>::Element *O = F->value.first == E ? F->value.second : F->value.first;
 			ERR_CONTINUE(O == E);
 			ERR_CONTINUE(O == nullptr);
 
@@ -16028,30 +16037,30 @@ Error QuickHull::build(const Vector<Vector3> &p_points, Geometry3D::MeshData &r_
 	}
 
 	//fill mesh
-	r_mesh.faces.clear();
-	r_mesh.faces.resize(ret_faces.size());
+	std::get<0>(r_mesh).clear();
+	std::get<0>(r_mesh).resize(ret_faces.size());
 
-	HashMap<List<Geometry3D::MeshData::Face>::Element *, int> face_indices;
+	HashMap<List<Geometry3D::MeshDataFace>::Element *, int> face_indices;
 
 	int idx = 0;
-	for (List<Geometry3D::MeshData::Face>::Element *E = ret_faces.front(); E; E = E->next()) {
+	for (List<Geometry3D::MeshDataFace>::Element *E = ret_faces.front(); E; E = E->next()) {
 		face_indices[E] = idx;
-		r_mesh.faces[idx++] = E->get();
+		std::get<0>(r_mesh)[idx++] = E->get();
 	}
-	r_mesh.edges.resize(ret_edges.size());
+	std::get<1>(r_mesh).resize(ret_edges.size());
 	idx = 0;
 	for (const KeyValue<Edge, RetFaceConnect> &E : ret_edges) {
-		Geometry3D::MeshData::Edge e;
+		Geometry3D::MeshDataEdge e;
 		std::get<0>(e) = E.key.vertices[0];
 		std::get<1>(e) = E.key.vertices[1];
 		ERR_CONTINUE(!face_indices.has(E.value.first));
 		ERR_CONTINUE(!face_indices.has(E.value.second));
 		std::get<2>(e) = face_indices[E.value.first];
 		std::get<3>(e) = face_indices[E.value.second];
-		r_mesh.edges[idx++] = e;
+		std::get<1>(r_mesh)[idx++] = e;
 	}
 
-	r_mesh.vertices = p_points;
+	std::get<2>(r_mesh) = p_points;
 
 	return OK;
 }
@@ -22827,15 +22836,15 @@ String FileAccess::get_md5(const String& p_file)
 		return String();
 	}
 
-	CryptoCore::HashContext ctx(CryptoCore::HASH_ALG_MD5);
-	ctx.start();
+	CryptoCore::HashContext ctx = CryptoCore::hash_ctx_create(CryptoCore::HASH_ALG_MD5);
+	CryptoCore::hash_ctx_start(ctx);
 
 	unsigned char step[32768];
 
 	while (true) {
 		uint64_t br = f->get_buffer(step, 32768);
 		if (br > 0) {
-			ctx.update(step, br);
+			CryptoCore::hash_ctx_update(ctx, step, br);
 		}
 		if (br < 4096) {
 			break;
@@ -22843,15 +22852,16 @@ String FileAccess::get_md5(const String& p_file)
 	}
 
 	unsigned char hash[16];
-	ctx.finish(hash);
+	CryptoCore::hash_ctx_finish(ctx, hash);
+	CryptoCore::hash_ctx_free(ctx);
 
 	return String::md5(hash);
 }
 
 String FileAccess::get_multiple_md5(const Vector<String>& p_file)
 {
-	CryptoCore::HashContext ctx(CryptoCore::HASH_ALG_MD5);
-	ctx.start();
+	CryptoCore::HashContext ctx = CryptoCore::hash_ctx_create(CryptoCore::HASH_ALG_MD5);
+	CryptoCore::hash_ctx_start(ctx);
 
 	for (int i = 0; i < p_file.size(); i++) {
 		Ref<FileAccess> f = FileAccess::open(p_file[i], READ);
@@ -22862,7 +22872,7 @@ String FileAccess::get_multiple_md5(const Vector<String>& p_file)
 		while (true) {
 			uint64_t br = f->get_buffer(step, 32768);
 			if (br > 0) {
-				ctx.update(step, br);
+				CryptoCore::hash_ctx_update(ctx, step, br);
 			}
 			if (br < 4096) {
 				break;
@@ -22871,7 +22881,8 @@ String FileAccess::get_multiple_md5(const Vector<String>& p_file)
 	}
 
 	unsigned char hash[16];
-	ctx.finish(hash);
+	CryptoCore::hash_ctx_finish(ctx, hash);
+	CryptoCore::hash_ctx_free(ctx);
 
 	return String::md5(hash);
 }
@@ -22883,15 +22894,15 @@ String FileAccess::get_sha256(const String& p_file)
 		return String();
 	}
 
-	CryptoCore::HashContext ctx(CryptoCore::HASH_ALG_SHA256);
-	ctx.start();
+	CryptoCore::HashContext ctx = CryptoCore::hash_ctx_create(CryptoCore::HASH_ALG_SHA256);
+	CryptoCore::hash_ctx_start(ctx);
 
 	unsigned char step[32768];
 
 	while (true) {
 		uint64_t br = f->get_buffer(step, 32768);
 		if (br > 0) {
-			ctx.update(step, br);
+			CryptoCore::hash_ctx_update(ctx, step, br);
 		}
 		if (br < 4096) {
 			break;
@@ -22899,7 +22910,8 @@ String FileAccess::get_sha256(const String& p_file)
 	}
 
 	unsigned char hash[32];
-	ctx.finish(hash);
+	CryptoCore::hash_ctx_finish(ctx, hash);
+	CryptoCore::hash_ctx_free(ctx);
 
 	return String::hex_encode_buffer(hash, 32);
 }
@@ -22914,50 +22926,20 @@ FileAccess::~FileAccess() { _delete_temp(); }
 #include <brotli/decode.h>
 #endif
 
-namespace {
-struct ZstdDecompressorContext {
-	ZSTD_CCtx *zstd_c_ctx = nullptr;
-	ZSTD_DCtx *zstd_d_ctx = nullptr;
-	bool zstd_long_distance_matching = false;
-	int zstd_window_log_size = 0;
-
-	ZstdDecompressorContext() = default;
-	explicit ZstdDecompressorContext(bool p_compress) {
-		if (p_compress) {
-			zstd_c_ctx = ZSTD_createCCtx();
-		} else {
-			zstd_d_ctx = ZSTD_createDCtx();
+static ZSTD_DCtx *_get_tls_zstd_dctx(bool p_ldm, int p_win_log) {
+	thread_local std::unique_ptr<ZSTD_DCtx, size_t (*)(ZSTD_DCtx *)> tls_dctx(nullptr, &ZSTD_freeDCtx);
+	thread_local bool tls_ldm = false;
+	thread_local int tls_win_log = 0;
+	if (!tls_dctx || tls_ldm != p_ldm || tls_win_log != p_win_log) {
+		tls_dctx.reset(ZSTD_createDCtx());
+		if (p_ldm) {
+			ZSTD_DCtx_setParameter(tls_dctx.get(), ZSTD_d_windowLogMax, p_win_log);
 		}
+		tls_ldm = p_ldm;
+		tls_win_log = p_win_log;
 	}
-
-	~ZstdDecompressorContext() {
-		if (zstd_c_ctx) {
-			ZSTD_freeCCtx(zstd_c_ctx);
-		}
-		if (zstd_d_ctx) {
-			ZSTD_freeDCtx(zstd_d_ctx);
-		}
-	}
-
-	operator ZSTD_CCtx *() { return zstd_c_ctx; }
-	operator ZSTD_DCtx *() { return zstd_d_ctx; }
-
-	void invalidate(bool p_zstd_long_distance_matching, int p_zstd_window_log_size) {
-		if (!zstd_d_ctx || zstd_long_distance_matching != p_zstd_long_distance_matching || zstd_window_log_size != p_zstd_window_log_size) {
-			if (zstd_d_ctx) {
-				ZSTD_freeDCtx(zstd_d_ctx);
-			}
-
-			zstd_d_ctx = ZSTD_createDCtx();
-			if (p_zstd_long_distance_matching) {
-				ZSTD_DCtx_setParameter(zstd_d_ctx, ZSTD_d_windowLogMax, p_zstd_window_log_size);
-			}
-			zstd_long_distance_matching = p_zstd_long_distance_matching;
-			zstd_window_log_size = p_zstd_window_log_size;
-		}
-	}
-};
-} //namespace
+	return tls_dctx.get();
+}
 
 int64_t Compression::compress(uint8_t *p_dst, const uint8_t *p_src, int64_t p_src_size, Mode p_mode) {
 	switch (p_mode) {
@@ -23110,10 +23092,7 @@ int64_t Compression::decompress(uint8_t *p_dst, int64_t p_dst_max_size, const ui
 			return total;
 		} break;
 		case MODE_ZSTD: {
-			thread_local ZstdDecompressorContext decompressor_ctx;
-			decompressor_ctx.invalidate(zstd_long_distance_matching, zstd_window_log_size);
-
-			size_t ret = ZSTD_decompressDCtx(decompressor_ctx.zstd_d_ctx, p_dst, p_dst_max_size, p_src, p_src_size);
+			size_t ret = ZSTD_decompressDCtx(_get_tls_zstd_dctx(zstd_long_distance_matching, zstd_window_log_size), p_dst, p_dst_max_size, p_src, p_src_size);
 			return (int64_t)ret;
 		} break;
 	}
@@ -23320,7 +23299,8 @@ Error DeltaEncoding::encode_delta(Span<uint8_t> p_old_data, Span<uint8_t> p_new_
 	memcpy(r_delta.ptrw(), DELTA_MAGIC, 4);
 	r_delta.write[4] = DELTA_VERSION_NUMBER;
 
-	ZstdDecompressorContext zstd_context(true);
+	std::unique_ptr<ZSTD_CCtx, size_t (*)(ZSTD_CCtx*)> zstd_context_holder(ZSTD_createCCtx(), &ZSTD_freeCCtx);
+	ZSTD_CCtx* zstd_context = zstd_context_holder.get();
 
 	zstd_result =
 		ZSTD_CCtx_setParameter(zstd_context, ZSTD_c_compressionLevel, p_compression_level);
@@ -23376,7 +23356,8 @@ Error DeltaEncoding::decode_delta(
 	r_new_data.reserve_exact(zstd_result);
 	r_new_data.resize(zstd_result);
 
-	ZstdDecompressorContext zstd_context(false);
+	std::unique_ptr<ZSTD_DCtx, size_t (*)(ZSTD_DCtx*)> zstd_context_holder(ZSTD_createDCtx(), &ZSTD_freeDCtx);
+	ZSTD_DCtx* zstd_context = zstd_context_holder.get();
 
 	zstd_result = ZSTD_DCtx_refPrefix(zstd_context, p_old_data.ptr(), p_old_data.size());
 	ERR_FAIL_ZSTD_V_MSG(
@@ -27751,8 +27732,8 @@ void PackedData::initialize()
 		return;
 	}
 	data = memnew(Data);
-	data->root = memnew(PackedDir);
-	add_pack_source(memnew(PackSource(PackSource::SOURCE_PCK)));
+	std::get<3>(*data) = memnew(PackedDir);
+	add_pack_source(PACK_SOURCE_PCK);
 }
 
 void PackedData::finalize()
@@ -27761,11 +27742,9 @@ void PackedData::finalize()
 		return;
 	}
 
-	for (int i = 0; i < data->sources.size(); i++) {
-		memdelete(data->sources[i]);
-	}
-	if (data->root != nullptr) {
-		_free_packed_dirs(data->root);
+
+	if (std::get<3>(*data) != nullptr) {
+		_free_packed_dirs(std::get<3>(*data));
 	}
 	memdelete(data);
 	data = nullptr;
@@ -27775,8 +27754,8 @@ Error PackedData::add_pack(const String& p_path, bool p_replace_files, uint64_t 
 	const Vector<uint8_t>& p_decryption_key)
 {
 	ERR_FAIL_NULL_V(data, ERR_UNCONFIGURED);
-	for (int i = 0; i < data->sources.size(); i++) {
-		if (data->sources[i]->try_open_pack(p_path, p_replace_files, p_offset, p_decryption_key)) {
+	for (int i = 0; i < std::get<2>(*data).size(); i++) {
+		if (pack_source_try_open_pack(std::get<2>(*data)[i], p_path, p_replace_files, p_offset, p_decryption_key)) {
 			return OK;
 		}
 	}
@@ -27785,14 +27764,14 @@ Error PackedData::add_pack(const String& p_path, bool p_replace_files, uint64_t 
 }
 
 void PackedData::add_path(const String& p_pkg_path, const String& p_path, uint64_t p_ofs,
-	uint64_t p_size, const uint8_t* p_md5, PackSource* p_src, bool p_replace_files,
+	uint64_t p_size, const uint8_t* p_md5, PackSourceType p_src, bool p_replace_files,
 	bool p_encrypted, bool p_bundle, bool p_delta, const String& p_salt)
 {
 	ERR_FAIL_NULL(data);
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
 
-	bool exists = data->files.has(pmd5);
+	bool exists = std::get<0>(*data).has(pmd5);
 
 	PackedFile pf;
 	std::get<5>(pf) = p_encrypted;
@@ -27808,16 +27787,16 @@ void PackedData::add_path(const String& p_pkg_path, const String& p_path, uint64
 	std::get<4>(pf) = p_src;
 
 	if (p_delta) {
-		data->delta_patches[pmd5].push_back(pf);
+		std::get<1>(*data)[pmd5].push_back(pf);
 	}
 	else if (!exists || p_replace_files) {
-		data->files[pmd5] = pf;
-		data->delta_patches[pmd5].clear();
+		std::get<0>(*data)[pmd5] = pf;
+		std::get<1>(*data)[pmd5].clear();
 	}
 
 	if (!exists) {
 		// Search for directory.
-		PackedDir* cd = data->root;
+		PackedDir* cd = std::get<3>(*data);
 
 		if (simplified_path.contains_char('/')) { // In a subdirectory.
 			Vector<String> ds = simplified_path.get_base_dir().split("/");
@@ -27848,12 +27827,12 @@ void PackedData::remove_path(const String& p_path)
 	ERR_FAIL_NULL(data);
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
-	if (!data->files.has(pmd5)) {
+	if (!std::get<0>(*data).has(pmd5)) {
 		return;
 	}
 
 	// Search for directory.
-	PackedDir* cd = data->root;
+	PackedDir* cd = std::get<3>(*data);
 
 	if (simplified_path.contains_char('/')) { // In a subdirectory.
 		Vector<String> ds = simplified_path.get_base_dir().split("/");
@@ -27870,15 +27849,13 @@ void PackedData::remove_path(const String& p_path)
 
 	cd->files.erase(simplified_path.get_file());
 
-	data->files.erase(pmd5);
+	std::get<0>(*data).erase(pmd5);
 }
 
-void PackedData::add_pack_source(PackSource* p_source)
+void PackedData::add_pack_source(PackSourceType p_source)
 {
 	ERR_FAIL_NULL(data);
-	if (p_source != nullptr) {
-		data->sources.push_back(p_source);
-	}
+	std::get<2>(*data).push_back(p_source);
 }
 
 uint8_t* PackedData::get_file_hash(const String& p_path)
@@ -27886,7 +27863,7 @@ uint8_t* PackedData::get_file_hash(const String& p_path)
 	ERR_FAIL_NULL_V(data, nullptr);
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
-	HashMap<PathMD5, PackedFile>::Iterator E = data->files.find(pmd5);
+	HashMap<PathMD5, PackedFile>::Iterator E = std::get<0>(*data).find(pmd5);
 	if (!E) {
 		return nullptr;
 	}
@@ -27900,7 +27877,7 @@ Vector<PackedData::PackedFile> PackedData::get_delta_patches(const String& p_pat
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
 	HashMap<PathMD5, Vector<PackedFile>>::ConstIterator E =
-		data->delta_patches.find(pmd5);
+		std::get<1>(*data).find(pmd5);
 	if (!E) {
 		return Vector<PackedFile>();
 	}
@@ -27916,7 +27893,7 @@ bool PackedData::has_delta_patches(const String& p_path)
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
 	HashMap<PathMD5, Vector<PackedFile>>::ConstIterator E =
-		data->delta_patches.find(pmd5);
+		std::get<1>(*data).find(pmd5);
 	if (!E) {
 		return false;
 	}
@@ -27928,7 +27905,7 @@ HashSet<String> PackedData::get_file_paths()
 {
 	HashSet<String> file_paths;
 	ERR_FAIL_NULL_V(data, file_paths);
-	_get_file_paths(data->root, data->root->name, file_paths);
+	_get_file_paths(std::get<3>(*data), std::get<3>(*data)->name, file_paths);
 	return file_paths;
 }
 
@@ -27947,10 +27924,10 @@ void PackedData::_get_file_paths(
 void PackedData::clear()
 {
 	ERR_FAIL_NULL(data);
-	data->files.clear();
-	data->delta_patches.clear();
-	_free_packed_dirs(data->root);
-	data->root = memnew(PackedDir);
+	std::get<0>(*data).clear();
+	std::get<1>(*data).clear();
+	_free_packed_dirs(std::get<3>(*data));
+	std::get<3>(*data) = memnew(PackedDir);
 }
 
 void PackedData::_free_packed_dirs(PackedDir* p_dir)
@@ -27961,7 +27938,7 @@ void PackedData::_free_packed_dirs(PackedDir* p_dir)
 	memdelete(p_dir);
 }
 
-bool PackSource::_try_open_pck(const String& p_path, bool p_replace_files, uint64_t p_offset,
+static bool _pack_source_try_open_pck(const String& p_path, bool p_replace_files, uint64_t p_offset,
 	const Vector<uint8_t>& p_decryption_key)
 {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
@@ -28123,7 +28100,7 @@ bool PackSource::_try_open_pck(const String& p_path, bool p_replace_files, uint6
 			PackedData::remove_path(path);
 		}
 		else {
-			PackedData::add_path(p_path, path, file_base + ofs, size, md5, this, p_replace_files,
+			PackedData::add_path(p_path, path, file_base + ofs, size, md5, PACK_SOURCE_PCK, p_replace_files,
 				(flags & PACK_FILE_ENCRYPTED), sparse_bundle, (flags & PACK_FILE_DELTA), salt);
 		}
 	}
@@ -28131,7 +28108,7 @@ bool PackSource::_try_open_pck(const String& p_path, bool p_replace_files, uint6
 	return true;
 }
 
-void PackSource::add_directory(const String& p_path, bool p_replace_files)
+static void _pack_source_add_directory(const String& p_path, bool p_replace_files)
 {
 	Ref<DirAccess> da = DirAccess::open(p_path);
 	if (da.is_null()) {
@@ -28143,32 +28120,32 @@ void PackSource::add_directory(const String& p_path, bool p_replace_files)
 		String file_path = p_path.path_join(file_name);
 		uint8_t md5[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 		PackedData::add_path(
-			p_path, file_path, 0, 0, md5, this, p_replace_files, false, false, false);
+			p_path, file_path, 0, 0, md5, PACK_SOURCE_DIRECTORY, p_replace_files, false, false, false);
 	}
 
 	for (const String& sub_dir_name : da->get_directories()) {
 		String sub_dir_path = p_path.path_join(sub_dir_name);
-		add_directory(sub_dir_path, p_replace_files);
+		_pack_source_add_directory(sub_dir_path, p_replace_files);
 	}
 }
 
-bool PackSource::try_open_pack(const String& p_path, bool p_replace_files, uint64_t p_offset,
+bool PackedData::pack_source_try_open_pack(PackSourceType p_type, const String& p_path, bool p_replace_files, uint64_t p_offset,
 	const Vector<uint8_t>& p_decryption_key)
 {
-	switch (type) {
-	case SOURCE_PCK:
-		return _try_open_pck(p_path, p_replace_files, p_offset, p_decryption_key);
-	case SOURCE_DIRECTORY:
+	switch (p_type) {
+	case PACK_SOURCE_PCK:
+		return _pack_source_try_open_pck(p_path, p_replace_files, p_offset, p_decryption_key);
+	case PACK_SOURCE_DIRECTORY:
 		ERR_FAIL_COND_V_MSG(p_offset != 0, false,
 			"Invalid PCK data. Note that loading files with a non-zero offset isn't supported with directories.");
 		if (p_path != "res://") {
 			return false;
 		}
-		add_directory(p_path, p_replace_files);
+		_pack_source_add_directory(p_path, p_replace_files);
 		return true;
-	case SOURCE_ZIP:
+	case PACK_SOURCE_ZIP:
 #ifdef MINIZIP_ENABLED
-		return ZipArchive::try_open_pack(p_path, p_replace_files, p_offset, this, p_decryption_key);
+		return ZipArchive::try_open_pack(p_path, p_replace_files, p_offset, PACK_SOURCE_ZIP, p_decryption_key);
 #else
 		return false;
 #endif
@@ -28176,11 +28153,11 @@ bool PackSource::try_open_pack(const String& p_path, bool p_replace_files, uint6
 	return false;
 }
 
-Ref<FileAccess> PackSource::get_file(
-	const String& p_path, PackedData::PackedFile* p_file, const Vector<uint8_t>& p_decryption_key)
+Ref<FileAccess> PackedData::pack_source_get_file(
+	PackSourceType p_type, const String& p_path, PackedData::PackedFile* p_file, const Vector<uint8_t>& p_decryption_key)
 {
-	switch (type) {
-	case SOURCE_PCK: {
+	switch (p_type) {
+	case PACK_SOURCE_PCK: {
 		Ref<FileAccess> file(memnew(FileAccessPack(p_path, *p_file, p_decryption_key)));
 		if (PackedData::has_delta_patches(p_path)) {
 			Ref<FileAccessPatched> file_patched;
@@ -28191,12 +28168,12 @@ Ref<FileAccess> PackSource::get_file(
 		}
 		return file;
 	}
-	case SOURCE_DIRECTORY: {
+	case PACK_SOURCE_DIRECTORY: {
 		Ref<FileAccess> ret = FileAccess::create_for_path(p_path);
 		ret->reopen(p_path, FileAccess::READ);
 		return ret;
 	}
-	case SOURCE_ZIP:
+	case PACK_SOURCE_ZIP:
 #ifdef MINIZIP_ENABLED
 		return ZipArchive::get_file(p_path, p_file, p_decryption_key);
 #else
@@ -28435,7 +28412,7 @@ PackedData::PackedDir* DirAccessPack::_find_dir(const String& p_dir)
 	PackedData::PackedDir* pd;
 
 	if (absolute) {
-		pd = PackedData::data ? PackedData::data->root : nullptr;
+		pd = PackedData::data ? std::get<3>(*PackedData::data) : nullptr;
 	}
 	else {
 		pd = current;
@@ -28514,7 +28491,7 @@ String DirAccessPack::get_filesystem_type() const { return "PCK"; }
 
 DirAccessPack::DirAccessPack()
 {
-	current = PackedData::data ? PackedData::data->root : nullptr;
+	current = PackedData::data ? std::get<3>(*PackedData::data) : nullptr;
 }
 
 // ZipArchive / PackedSourceZIP / FileAccessZip
@@ -28652,7 +28629,7 @@ unzFile ZipArchive::get_file_handle(const String& p_file)
 }
 
 bool ZipArchive::try_open_pack(const String& p_path, bool p_replace_files, uint64_t p_offset,
-	PackSource* p_source, const Vector<uint8_t>& p_decryption_key)
+	PackSourceType p_source, const Vector<uint8_t>& p_decryption_key)
 {
 	(void)p_decryption_key;
 	initialize();
@@ -30873,88 +30850,75 @@ HTTPClient::~HTTPClient() {}
 
 /************* RESOLVER ******************/
 
-struct _IP_ResolverPrivate
+using _IP_ResolverState = std::tuple<
+	std::array<SafeNumeric<IP::ResolverStatus>, IP::RESOLVER_MAX_QUERIES>,
+	std::array<List<IPAddress>, IP::RESOLVER_MAX_QUERIES>,
+	std::array<String, IP::RESOLVER_MAX_QUERIES>,
+	std::array<IP::Type, IP::RESOLVER_MAX_QUERIES>,
+	Mutex,
+	Semaphore,
+	Thread,
+	SafeFlag,
+	HashMap<String, List<IPAddress>>>;
+
+static inline _IP_ResolverState* _ip_resolver()
 {
-	SafeNumeric<IP::ResolverStatus> queue_status[IP::RESOLVER_MAX_QUERIES];
-	List<IPAddress> queue_response[IP::RESOLVER_MAX_QUERIES];
-	String queue_hostname[IP::RESOLVER_MAX_QUERIES];
-	IP::Type queue_type[IP::RESOLVER_MAX_QUERIES];
+	return static_cast<_IP_ResolverState*>(IP::resolver);
+}
 
-	_IP_ResolverPrivate()
-	{
-		for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
-			queue_status[i].set(IP::RESOLVER_STATUS_NONE);
-			queue_type[i] = IP::TYPE_NONE;
+static inline String _ip_resolver_get_cache_key(const String& p_hostname, IP::Type p_type)
+{
+	return itos(p_type) + p_hostname;
+}
+
+static IP::ResolverID _ip_resolver_find_empty_id(const _IP_ResolverState& p_state)
+{
+	for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
+		if (std::get<0>(p_state)[i].get() == IP::RESOLVER_STATUS_NONE) {
+			return i;
 		}
 	}
+	return IP::RESOLVER_INVALID_ID;
+}
 
-	IP::ResolverID find_empty_id() const
-	{
-		for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
-			if (queue_status[i].get() == IP::RESOLVER_STATUS_NONE) {
-				return i;
-			}
+static void _ip_resolver_resolve_queues(_IP_ResolverState& r_state)
+{
+	for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
+		if (std::get<0>(r_state)[i].get() != IP::RESOLVER_STATUS_WAITING) {
+			continue;
 		}
-		return IP::RESOLVER_INVALID_ID;
-	}
 
-	Mutex mutex;
-	Semaphore sem;
+		MutexLock lock(std::get<4>(r_state));
+		List<IPAddress> response;
+		String hostname = std::get<2>(r_state)[i];
+		IP::Type type = std::get<3>(r_state)[i];
+		lock.temp_unlock();
 
-	Thread thread;
-	SafeFlag thread_abort;
+		IP::_resolve_hostname(response, hostname, type);
 
-	void resolve_queues()
-	{
-		for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
-			if (queue_status[i].get() != IP::RESOLVER_STATUS_WAITING) {
-				continue;
-			}
-
-			MutexLock lock(mutex);
-			List<IPAddress> response;
-			String hostname = queue_hostname[i];
-			IP::Type type = queue_type[i];
-			lock.temp_unlock();
-
-			// We should not lock while resolving the hostname,
-			// only when modifying the queue.
-			IP::_resolve_hostname(response, hostname, type);
-
-			lock.temp_relock();
-			// Could have been completed by another function, or deleted.
-			if (queue_status[i].get() != IP::RESOLVER_STATUS_WAITING) {
-				continue;
-			}
-			// We might be overriding another result, but we don't care as long as the result is
-			// valid.
-			if (response.size()) {
-				String key = get_cache_key(hostname, type);
-				cache[key] = response;
-			}
-			queue_response[i] = response;
-			queue_status[i].set(
-				response.is_empty() ? IP::RESOLVER_STATUS_ERROR : IP::RESOLVER_STATUS_DONE);
+		lock.temp_relock();
+		if (std::get<0>(r_state)[i].get() != IP::RESOLVER_STATUS_WAITING) {
+			continue;
 		}
-	}
-
-	static void _thread_function(void* p_self)
-	{
-		_IP_ResolverPrivate* ipr = static_cast<_IP_ResolverPrivate*>(p_self);
-
-		while (!ipr->thread_abort.is_set()) {
-			ipr->sem.wait();
-			ipr->resolve_queues();
+		if (response.size()) {
+			String key = _ip_resolver_get_cache_key(hostname, type);
+			std::get<8>(r_state)[key] = response;
 		}
+		std::get<1>(r_state)[i] = response;
+		std::get<0>(r_state)[i].set(
+			response.is_empty() ? IP::RESOLVER_STATUS_ERROR : IP::RESOLVER_STATUS_DONE);
 	}
+}
 
-	HashMap<String, List<IPAddress>> cache;
+static void _ip_resolver_thread_function(void* p_self)
+{
+	_IP_ResolverState* ipr = static_cast<_IP_ResolverState*>(p_self);
 
-	static String get_cache_key(const String& p_hostname, IP::Type p_type)
-	{
-		return itos(p_type) + p_hostname;
+	while (!std::get<7>(*ipr).is_set()) {
+		std::get<5>(*ipr).wait();
+		_ip_resolver_resolve_queues(*ipr);
 	}
-};
+}
 
 IPAddress IP::resolve_hostname(const String& p_hostname, IP::Type p_type)
 {
@@ -30964,26 +30928,23 @@ IPAddress IP::resolve_hostname(const String& p_hostname, IP::Type p_type)
 
 Vector<String> IP::resolve_hostname_addresses(const String& p_hostname, Type p_type)
 {
-	ERR_FAIL_NULL_V(resolver, Vector<String>());
+	_IP_ResolverState* ipr = _ip_resolver();
+	ERR_FAIL_NULL_V(ipr, Vector<String>());
 
 	List<IPAddress> res;
-	String key = _IP_ResolverPrivate::get_cache_key(p_hostname, p_type);
+	String key = _ip_resolver_get_cache_key(p_hostname, p_type);
 
 	{
-		MutexLock lock(resolver->mutex);
-		if (resolver->cache.has(key)) {
-			res = resolver->cache[key];
+		MutexLock lock(std::get<4>(*ipr));
+		if (std::get<8>(*ipr).has(key)) {
+			res = std::get<8>(*ipr)[key];
 		}
 		else {
-			// This should be run unlocked so the resolver thread can keep resolving
-			// other requests.
 			lock.temp_unlock();
 			_resolve_hostname(res, p_hostname, p_type);
 			lock.temp_relock();
-			// We might be overriding another result, but we don't care as long as the result is
-			// valid.
 			if (res.size()) {
-				resolver->cache[key] = res;
+				std::get<8>(*ipr)[key] = res;
 			}
 		}
 	}
@@ -30997,32 +30958,33 @@ Vector<String> IP::resolve_hostname_addresses(const String& p_hostname, Type p_t
 
 IP::ResolverID IP::resolve_hostname_queue_item(const String& p_hostname, IP::Type p_type)
 {
-	ERR_FAIL_NULL_V(resolver, RESOLVER_INVALID_ID);
+	_IP_ResolverState* ipr = _ip_resolver();
+	ERR_FAIL_NULL_V(ipr, RESOLVER_INVALID_ID);
 
-	MutexLock lock(resolver->mutex);
+	MutexLock lock(std::get<4>(*ipr));
 
-	ResolverID id = resolver->find_empty_id();
+	ResolverID id = _ip_resolver_find_empty_id(*ipr);
 
 	if (id == RESOLVER_INVALID_ID) {
 		WARN_PRINT("Out of resolver queries");
 		return id;
 	}
 
-	String key = _IP_ResolverPrivate::get_cache_key(p_hostname, p_type);
-	resolver->queue_hostname[id] = p_hostname;
-	resolver->queue_type[id] = p_type;
-	if (resolver->cache.has(key)) {
-		resolver->queue_response[id] = resolver->cache[key];
-		resolver->queue_status[id].set(IP::RESOLVER_STATUS_DONE);
+	String key = _ip_resolver_get_cache_key(p_hostname, p_type);
+	std::get<2>(*ipr)[id] = p_hostname;
+	std::get<3>(*ipr)[id] = p_type;
+	if (std::get<8>(*ipr).has(key)) {
+		std::get<1>(*ipr)[id] = std::get<8>(*ipr)[key];
+		std::get<0>(*ipr)[id].set(IP::RESOLVER_STATUS_DONE);
 	}
 	else {
-		resolver->queue_response[id] = List<IPAddress>();
-		resolver->queue_status[id].set(IP::RESOLVER_STATUS_WAITING);
-		if (resolver->thread.is_started()) {
-			resolver->sem.post();
+		std::get<1>(*ipr)[id] = List<IPAddress>();
+		std::get<0>(*ipr)[id].set(IP::RESOLVER_STATUS_WAITING);
+		if (std::get<6>(*ipr).is_started()) {
+			std::get<5>(*ipr).post();
 		}
 		else {
-			resolver->resolve_queues();
+			_ip_resolver_resolve_queues(*ipr);
 		}
 	}
 
@@ -31031,13 +30993,14 @@ IP::ResolverID IP::resolve_hostname_queue_item(const String& p_hostname, IP::Typ
 
 IP::ResolverStatus IP::get_resolve_item_status(ResolverID p_id)
 {
-	ERR_FAIL_NULL_V(resolver, IP::RESOLVER_STATUS_NONE);
+	_IP_ResolverState* ipr = _ip_resolver();
+	ERR_FAIL_NULL_V(ipr, IP::RESOLVER_STATUS_NONE);
 	ERR_FAIL_INDEX_V_MSG(p_id, IP::RESOLVER_MAX_QUERIES, IP::RESOLVER_STATUS_NONE,
 		vformat("Too many concurrent DNS resolver queries (%d, but should be %d at most). Try "
 				"performing less network requests at once.",
 			p_id, IP::RESOLVER_MAX_QUERIES));
 
-	IP::ResolverStatus res = resolver->queue_status[p_id].get();
+	IP::ResolverStatus res = std::get<0>(*ipr)[p_id].get();
 	if (res == IP::RESOLVER_STATUS_NONE) {
 		ERR_PRINT("Condition status == IP::RESOLVER_STATUS_NONE");
 		return IP::RESOLVER_STATUS_NONE;
@@ -31047,20 +31010,21 @@ IP::ResolverStatus IP::get_resolve_item_status(ResolverID p_id)
 
 IPAddress IP::get_resolve_item_address(ResolverID p_id)
 {
-	ERR_FAIL_NULL_V(resolver, IPAddress());
+	_IP_ResolverState* ipr = _ip_resolver();
+	ERR_FAIL_NULL_V(ipr, IPAddress());
 	ERR_FAIL_INDEX_V_MSG(p_id, IP::RESOLVER_MAX_QUERIES, IPAddress(),
 		vformat("Too many concurrent DNS resolver queries (%d, but should be %d at most). Try "
 				"performing less network requests at once.",
 			p_id, IP::RESOLVER_MAX_QUERIES));
 
-	MutexLock lock(resolver->mutex);
+	MutexLock lock(std::get<4>(*ipr));
 
-	if (resolver->queue_status[p_id].get() != IP::RESOLVER_STATUS_DONE) {
-		ERR_PRINT(vformat("Resolve of '%s' didn't complete yet.", resolver->queue_hostname[p_id]));
+	if (std::get<0>(*ipr)[p_id].get() != IP::RESOLVER_STATUS_DONE) {
+		ERR_PRINT(vformat("Resolve of '%s' didn't complete yet.", std::get<2>(*ipr)[p_id]));
 		return IPAddress();
 	}
 
-	List<IPAddress> res(resolver->queue_response[p_id]);
+	List<IPAddress> res(std::get<1>(*ipr)[p_id]);
 
 	for (const IPAddress& E : res) {
 		if (E.is_valid()) {
@@ -31072,28 +31036,30 @@ IPAddress IP::get_resolve_item_address(ResolverID p_id)
 
 void IP::erase_resolve_item(ResolverID p_id)
 {
-	ERR_FAIL_NULL(resolver);
+	_IP_ResolverState* ipr = _ip_resolver();
+	ERR_FAIL_NULL(ipr);
 	ERR_FAIL_INDEX_MSG(p_id, IP::RESOLVER_MAX_QUERIES,
 		vformat("Too many concurrent DNS resolver queries (%d, but should be %d at most). Try "
 				"performing less network requests at once.",
 			p_id, IP::RESOLVER_MAX_QUERIES));
 
-	resolver->queue_status[p_id].set(IP::RESOLVER_STATUS_NONE);
+	std::get<0>(*ipr)[p_id].set(IP::RESOLVER_STATUS_NONE);
 }
 
 void IP::clear_cache(const String& p_hostname)
 {
-	ERR_FAIL_NULL(resolver);
-	MutexLock lock(resolver->mutex);
+	_IP_ResolverState* ipr = _ip_resolver();
+	ERR_FAIL_NULL(ipr);
+	MutexLock lock(std::get<4>(*ipr));
 
 	if (p_hostname.is_empty()) {
-		resolver->cache.clear();
+		std::get<8>(*ipr).clear();
 	}
 	else {
-		resolver->cache.erase(_IP_ResolverPrivate::get_cache_key(p_hostname, IP::TYPE_NONE));
-		resolver->cache.erase(_IP_ResolverPrivate::get_cache_key(p_hostname, IP::TYPE_IPV4));
-		resolver->cache.erase(_IP_ResolverPrivate::get_cache_key(p_hostname, IP::TYPE_IPV6));
-		resolver->cache.erase(_IP_ResolverPrivate::get_cache_key(p_hostname, IP::TYPE_ANY));
+		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_NONE));
+		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_IPV4));
+		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_IPV6));
+		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_ANY));
 	}
 }
 
@@ -31125,22 +31091,28 @@ void IP::initialize()
 	if (resolver != nullptr) {
 		return;
 	}
-	resolver = memnew(_IP_ResolverPrivate);
-	resolver->thread_abort.clear();
-	resolver->thread.start(_IP_ResolverPrivate::_thread_function, resolver);
+	_IP_ResolverState* ipr = memnew(_IP_ResolverState);
+	for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
+		std::get<0>(*ipr)[i].set(IP::RESOLVER_STATUS_NONE);
+		std::get<3>(*ipr)[i] = IP::TYPE_NONE;
+	}
+	resolver = ipr;
+	std::get<7>(*ipr).clear();
+	std::get<6>(*ipr).start(_ip_resolver_thread_function, ipr);
 }
 
 void IP::finalize()
 {
-	if (resolver == nullptr) {
+	_IP_ResolverState* ipr = _ip_resolver();
+	if (ipr == nullptr) {
 		return;
 	}
-	resolver->thread_abort.set();
-	resolver->sem.post();
-	if (resolver->thread.is_started()) {
-		resolver->thread.wait_to_finish();
+	std::get<7>(*ipr).set();
+	std::get<5>(*ipr).post();
+	if (std::get<6>(*ipr).is_started()) {
+		std::get<6>(*ipr).wait_to_finish();
 	}
-	memdelete(resolver);
+	memdelete(ipr);
 	resolver = nullptr;
 }
 
@@ -33806,7 +33778,8 @@ SafeBinaryMutex<ResourceLoader::BINARY_MUTEX_TAG>& _get_res_loader_mutex()
 
 template <>
 thread_local SafeBinaryMutex<ResourceLoader::BINARY_MUTEX_TAG>::TLSData
-	SafeBinaryMutex<ResourceLoader::BINARY_MUTEX_TAG>::tls_data(_get_res_loader_mutex());
+	SafeBinaryMutex<ResourceLoader::BINARY_MUTEX_TAG>::tls_data =
+		SafeBinaryMutex<ResourceLoader::BINARY_MUTEX_TAG>::make_tls_data(_get_res_loader_mutex());
 SafeBinaryMutex<ResourceLoader::BINARY_MUTEX_TAG> ResourceLoader::thread_load_mutex;
 HashMap<String, ResourceLoader::ThreadLoadTask> ResourceLoader::thread_load_tasks;
 HashMap<int, String> ResourceLoader::thread_waiting_on;
@@ -34230,11 +34203,11 @@ ResourceUID::ID ResourceUID::create_id()
 {
 	while (true) {
 		ID id = INVALID_ID;
-		MutexLock lock(data->mutex);
+		MutexLock lock(std::get<0>(*data));
 		Error err = CryptoCore::generate_random((uint8_t*)&id, sizeof(id));
 		ERR_FAIL_COND_V(err != OK, INVALID_ID);
 		id &= 0x7FFFFFFFFFFFFFFF;
-		bool exists = data->unique_ids.has(id);
+		bool exists = std::get<1>(*data).has(id);
 		if (!exists) {
 			return id;
 		}
@@ -34253,8 +34226,8 @@ ResourceUID::ID ResourceUID::create_id_for_path(const String& p_path)
 		int64_t num2 = ((int64_t)rng.rand()) << 32;
 		id = (num1 | num2) & 0x7FFFFFFFFFFFFFFF;
 
-		MutexLock lock(data->mutex);
-		if (!data->unique_ids.has(id)) {
+		MutexLock lock(std::get<0>(*data));
+		if (!std::get<1>(*data).has(id)) {
 			break;
 		}
 	}
@@ -34263,50 +34236,50 @@ ResourceUID::ID ResourceUID::create_id_for_path(const String& p_path)
 
 bool ResourceUID::has_id(ID p_id)
 {
-	MutexLock l(data->mutex);
-	return data->unique_ids.has(p_id);
+	MutexLock l(std::get<0>(*data));
+	return std::get<1>(*data).has(p_id);
 }
 
 void ResourceUID::add_id(ID p_id, const String& p_path)
 {
-	MutexLock l(data->mutex);
-	ERR_FAIL_COND(data->unique_ids.has(p_id));
+	MutexLock l(std::get<0>(*data));
+	ERR_FAIL_COND(std::get<1>(*data).has(p_id));
 	Cache c;
 	c.first = p_path.utf8();
-	data->unique_ids[p_id] = c;
-	if (data->use_reverse_cache) {
-		data->reverse_cache[c.first] = p_id;
+	std::get<1>(*data)[p_id] = c;
+	if (std::get<2>(*data)) {
+		std::get<3>(*data)[c.first] = p_id;
 	}
-	data->changed = true;
+	std::get<5>(*data) = true;
 	// The cache was never loaded (probably does not exist), so assume that first ID initializes it.
-	data->cache_initialized = true;
+	std::get<6>(*data) = true;
 }
 
 void ResourceUID::set_id(ID p_id, const String& p_path)
 {
-	MutexLock l(data->mutex);
-	ERR_FAIL_COND(!data->unique_ids.has(p_id));
+	MutexLock l(std::get<0>(*data));
+	ERR_FAIL_COND(!std::get<1>(*data).has(p_id));
 	CharString cs = p_path.utf8();
 	const char* update_ptr = cs.ptr();
-	const char* cached_ptr = data->unique_ids[p_id].first.ptr();
+	const char* cached_ptr = std::get<1>(*data)[p_id].first.ptr();
 	if (update_ptr == nullptr && cached_ptr == nullptr) {
 		return; // Both are empty strings.
 	}
 	if ((update_ptr == nullptr) != (cached_ptr == nullptr) || strcmp(update_ptr, cached_ptr) != 0) {
-		data->unique_ids[p_id].first = cs;
-		data->unique_ids[p_id].second = false; // changed
-		if (data->use_reverse_cache) {
-			data->reverse_cache[cs] = p_id;
+		std::get<1>(*data)[p_id].first = cs;
+		std::get<1>(*data)[p_id].second = false; // changed
+		if (std::get<2>(*data)) {
+			std::get<3>(*data)[cs] = p_id;
 		}
-		data->changed = true;
+		std::get<5>(*data) = true;
 	}
 }
 
 String ResourceUID::get_id_path(ID p_id)
 {
 	ERR_FAIL_COND_V_MSG(p_id == INVALID_ID, String(), "Invalid UID.");
-	MutexLock l(data->mutex);
-	const ResourceUID::Cache* cache = data->unique_ids.getptr(p_id);
+	MutexLock l(std::get<0>(*data));
+	const ResourceUID::Cache* cache = std::get<1>(*data).getptr(p_id);
 
 #if TOOLS_ENABLED
 	// On startup, the scan_for_uid_on_startup callback should be set and will
@@ -34316,12 +34289,12 @@ String ResourceUID::get_id_path(ID p_id)
 	//       once the first scan_for_uid is complete.
 	if (!cache && scan_for_uid_on_startup) {
 		scan_for_uid_on_startup();
-		cache = data->unique_ids.getptr(p_id);
+		cache = std::get<1>(*data).getptr(p_id);
 	}
 #endif
 
 	if (unlikely(!cache)) {
-		if (data->cache_initialized) {
+		if (std::get<6>(*data)) {
 			ERR_PRINT(vformat("Unrecognized UID: \"%s\".", id_to_text(p_id)));
 		}
 		return String();
@@ -34332,7 +34305,7 @@ String ResourceUID::get_id_path(ID p_id)
 
 ResourceUID::ID ResourceUID::get_path_id(const String& p_path)
 {
-	const ID* id = data->reverse_cache.getptr(p_path.utf8());
+	const ID* id = std::get<3>(*data).getptr(p_path.utf8());
 	if (id) {
 		return *id;
 	}
@@ -34341,12 +34314,12 @@ ResourceUID::ID ResourceUID::get_path_id(const String& p_path)
 
 void ResourceUID::remove_id(ID p_id)
 {
-	MutexLock l(data->mutex);
-	ERR_FAIL_COND(!data->unique_ids.has(p_id));
-	if (data->use_reverse_cache) {
-		data->reverse_cache.erase(data->unique_ids[p_id].first);
+	MutexLock l(std::get<0>(*data));
+	ERR_FAIL_COND(!std::get<1>(*data).has(p_id));
+	if (std::get<2>(*data)) {
+		std::get<3>(*data).erase(std::get<1>(*data)[p_id].first);
 	}
-	data->unique_ids.erase(p_id);
+	std::get<1>(*data).erase(p_id);
 }
 
 String ResourceUID::uid_to_path(const String& p_uid)
@@ -34402,23 +34375,23 @@ Error ResourceUID::save_to_cache()
 		return ERR_CANT_OPEN;
 	}
 
-	MutexLock l(data->mutex);
+	MutexLock l(std::get<0>(*data));
 
 	Vector<Pair<ID, String>> entries;
-	entries.reserve(data->unique_ids.size());
-	data->cache_entries = 0;
+	entries.reserve(std::get<1>(*data).size());
+	std::get<4>(*data) = 0;
 
-	for (KeyValue<ID, Cache>& E : data->unique_ids) {
+	for (KeyValue<ID, Cache>& E : std::get<1>(*data)) {
 		entries.push_back(
 			Pair<ID, String>(E.key, String::utf8(E.value.first.ptr(), E.value.first.length())));
 		E.value.second = true;
-		data->cache_entries++;
+		std::get<4>(*data)++;
 	}
 
 	Vector<uint8_t> encoded_data = encode_binary_cache(entries);
 	f->store_buffer(encoded_data.ptr(), encoded_data.size());
 
-	data->changed = false;
+	std::get<5>(*data) = false;
 	return OK;
 }
 
@@ -34429,12 +34402,12 @@ Error ResourceUID::load_from_cache(bool p_reset)
 		return ERR_CANT_OPEN;
 	}
 
-	MutexLock l(data->mutex);
+	MutexLock l(std::get<0>(*data));
 	if (p_reset) {
-		if (data->use_reverse_cache) {
-			data->reverse_cache.clear();
+		if (std::get<2>(*data)) {
+			std::get<3>(*data).clear();
 		}
-		data->unique_ids.clear();
+		std::get<1>(*data).clear();
 	}
 
 	uint32_t entry_count = f->get_32();
@@ -34449,31 +34422,31 @@ Error ResourceUID::load_from_cache(bool p_reset)
 		ERR_FAIL_COND_V(rl != len, ERR_FILE_CORRUPT);
 
 		c.second = true;
-		data->unique_ids[id] = c;
-		if (data->use_reverse_cache) {
-			data->reverse_cache[c.first] = id;
+		std::get<1>(*data)[id] = c;
+		if (std::get<2>(*data)) {
+			std::get<3>(*data)[c.first] = id;
 		}
 	}
 
-	data->cache_entries = entry_count;
-	data->changed = false;
-	data->cache_initialized = true;
+	std::get<4>(*data) = entry_count;
+	std::get<5>(*data) = false;
+	std::get<6>(*data) = true;
 	return OK;
 }
 
 Error ResourceUID::update_cache()
 {
-	if (!data->changed) {
+	if (!std::get<5>(*data)) {
 		return OK;
 	}
 
-	if (data->cache_entries == 0) {
+	if (std::get<4>(*data) == 0) {
 		return save_to_cache();
 	}
-	MutexLock l(data->mutex);
+	MutexLock l(std::get<0>(*data));
 
 	Ref<FileAccess> f;
-	for (KeyValue<ID, Cache>& E : data->unique_ids) {
+	for (KeyValue<ID, Cache>& E : std::get<1>(*data)) {
 		if (!E.value.second) {
 			if (f.is_null()) {
 				f = FileAccess::open(get_cache_file(), FileAccess::READ_WRITE); // Append.
@@ -34487,16 +34460,16 @@ Error ResourceUID::update_cache()
 			f->store_32(s);
 			f->store_buffer((const uint8_t*)E.value.first.ptr(), s);
 			E.value.second = true;
-			data->cache_entries++;
+			std::get<4>(*data)++;
 		}
 	}
 
 	if (f.is_valid()) {
 		f->seek(0);
-		f->store_32(data->cache_entries); // update amount of entries
+		f->store_32(std::get<4>(*data)); // update amount of entries
 	}
 
-	data->changed = false;
+	std::get<5>(*data) = false;
 
 	return OK;
 }
@@ -34530,12 +34503,12 @@ String ResourceUID::get_path_from_cache(Ref<FileAccess>& p_cache_file, const Str
 
 void ResourceUID::clear()
 {
-	data->cache_entries = 0;
-	if (data->use_reverse_cache) {
-		data->reverse_cache.clear();
+	std::get<4>(*data) = 0;
+	if (std::get<2>(*data)) {
+		std::get<3>(*data).clear();
 	}
-	data->unique_ids.clear();
-	data->changed = false;
+	std::get<1>(*data).clear();
+	std::get<5>(*data) = false;
 }
 
 void ResourceUID::initialize()
@@ -35086,7 +35059,7 @@ bool ResourceCache::has(const String& p_path)
 
 		if (res && (*res)->get_reference_count() == 0) {
 			// This resource is in the process of being deleted, ignore its existence.
-			(*res)->path_cache = String();
+			(*res)->set_path_cache(String());
 			resources.erase(p_path);
 			res = nullptr;
 		}
@@ -35112,7 +35085,7 @@ Ref<Resource> ResourceCache::get_ref(const String& p_path)
 
 		if (res && ref.is_null()) {
 			// This resource is in the process of being deleted, ignore its existence
-			(*res)->path_cache = String();
+			(*res)->set_path_cache(String());
 			resources.erase(p_path);
 			res = nullptr;
 		}
@@ -35132,7 +35105,7 @@ void ResourceCache::get_cached_resources(List<Ref<Resource>>* p_resources)
 
 		if (ref.is_null()) {
 			// This resource is in the process of being deleted, ignore its existence
-			E.value->path_cache = String();
+			E.value->set_path_cache(String());
 			to_remove.push_back(E.key);
 			continue;
 		}
@@ -57121,13 +57094,8 @@ static const char *plural_rules[][2] = {
 	{ nullptr, nullptr }
 };
 
-static const struct NumSystemData {
-	const char *locales;
-	const char32_t *digits;
-	const char32_t *percent_sign;
-	const char32_t *exp_l;
-	const char32_t *exp_u;
-} num_system_data[] = {
+using NumSystemData = std::tuple<const char *, const char32_t *, const char32_t *, const char32_t *, const char32_t *>;
+static const NumSystemData num_system_data[] = {
 	// Eastern Arabic numerals.
 	{ "ar ar_AE ar_BH ar_DJ ar_EG ar_ER ar_IL ar_IQ ar_JO ar_KM ar_KW ar_LB ar_MR ar_OM ar_PS ar_QA ar_SA ar_SD ar_SO ar_SS ar_SY ar_TD ar_YE ckb ckb_IQ ckb_IR sd sd_PK sd_Arab sd_Arab_PK", U"٠١٢٣٤٥٦٧٨٩٫", U"٪", U"اس", U"اس" },
 	// Persian and Urdu numerals.
@@ -57283,17 +57251,17 @@ void TranslationServer::init_locale_info()
 	// Init number systems.
 	num_system_map.clear();
 	idx = 0;
-	while (num_system_data[idx].locales != nullptr) {
+	while (std::get<0>(num_system_data[idx]) != nullptr) {
 		const NumSystemData& nsd = num_system_data[idx];
 
 		// These fields must not be empty.
-		DEV_ASSERT(nsd.percent_sign && nsd.percent_sign[0] != '\0');
-		DEV_ASSERT(nsd.digits && nsd.digits[0] != '\0');
-		DEV_ASSERT(nsd.exp_l && nsd.exp_l[0] != '\0');
-		DEV_ASSERT(nsd.exp_u && nsd.exp_u[0] != '\0');
-		DEV_ASSERT(strlen(nsd.digits) == 11);
+		DEV_ASSERT(std::get<2>(nsd) && std::get<2>(nsd)[0] != '\0');
+		DEV_ASSERT(std::get<1>(nsd) && std::get<1>(nsd)[0] != '\0');
+		DEV_ASSERT(std::get<3>(nsd) && std::get<3>(nsd)[0] != '\0');
+		DEV_ASSERT(std::get<4>(nsd) && std::get<4>(nsd)[0] != '\0');
+		DEV_ASSERT(strlen(std::get<1>(nsd)) == 11);
 
-		const Vector<String> locales = String(nsd.locales).split(" ");
+		const Vector<String> locales = String(std::get<0>(nsd)).split(" ");
 		for (const String& l : locales) {
 			num_system_map[l] = idx;
 		}
@@ -57427,15 +57395,15 @@ String TranslationServer::format_number(const String& p_string, const String& p_
 	const NumSystemData& nsd = num_system_data[index];
 
 	String res = p_string;
-	res = res.replace("e", nsd.exp_l);
-	res = res.replace("E", nsd.exp_u);
+	res = res.replace("e", std::get<3>(nsd));
+	res = res.replace("E", std::get<4>(nsd));
 	char32_t* res_data = res.ptrw();
 	for (int j = 0; j < res.length(); j++) {
 		if (res_data[j] >= 0x30 && res_data[j] <= 0x39) {
-			res_data[j] = nsd.digits[res_data[j] - 0x30];
+			res_data[j] = std::get<1>(nsd)[res_data[j] - 0x30];
 		}
 		else if (res_data[j] == '.' || res_data[j] == ',') {
-			res_data[j] = nsd.digits[10];
+			res_data[j] = std::get<1>(nsd)[10];
 		}
 	}
 	return res;
@@ -57452,16 +57420,16 @@ String TranslationServer::parse_number(const String& p_string, const String& p_l
 	const NumSystemData& nsd = num_system_data[index];
 
 	String res = p_string;
-	res = res.replace(nsd.exp_l, "e");
-	res = res.replace(nsd.exp_u, "E");
+	res = res.replace(std::get<3>(nsd), "e");
+	res = res.replace(std::get<4>(nsd), "E");
 	char32_t* res_data = res.ptrw();
 	for (int j = 0; j < res.length(); j++) {
-		if (res_data[j] == nsd.digits[10]) {
+		if (res_data[j] == std::get<1>(nsd)[10]) {
 			res_data[j] = '.';
 		}
 		else {
 			for (int k = 0; k < 10; k++) {
-				if (res_data[j] == nsd.digits[k]) {
+				if (res_data[j] == std::get<1>(nsd)[k]) {
 					res_data[j] = 0x30 + k;
 				}
 			}
@@ -57478,7 +57446,7 @@ String TranslationServer::get_percent_sign(const String& p_locale)
 	}
 
 	int index = num_system_map[p_locale];
-	return num_system_data[index].percent_sign;
+	return std::get<2>(num_system_data[index]);
 }
 
 String TranslationServer::standardize_locale(const String& p_locale, bool p_add_defaults)
@@ -57494,7 +57462,7 @@ int TranslationServer::compare_locales(const String& p_locale_a, const String& p
 	}
 
 	const String cache_key = p_locale_a + "|" + p_locale_b;
-	const int* cached_result = data->locale_compare_cache.getptr(cache_key);
+	const int* cached_result = locale_compare_cache.getptr(cache_key);
 	if (cached_result) {
 		return *cached_result;
 	}
@@ -57504,13 +57472,13 @@ int TranslationServer::compare_locales(const String& p_locale_a, const String& p
 
 	if (locale_a == locale_b) {
 		// Exact match.
-		data->locale_compare_cache.insert(cache_key, 10);
+		locale_compare_cache.insert(cache_key, 10);
 		return 10;
 	}
 
 	if (locale_a.language != locale_b.language) {
 		// No match.
-		data->locale_compare_cache.insert(cache_key, 0);
+		locale_compare_cache.insert(cache_key, 0);
 		return 0;
 	}
 
@@ -57544,7 +57512,7 @@ int TranslationServer::compare_locales(const String& p_locale_a, const String& p
 		}
 	}
 
-	data->locale_compare_cache.insert(cache_key, score);
+	locale_compare_cache.insert(cache_key, score);
 	return score;
 }
 
@@ -57671,23 +57639,23 @@ void TranslationServer::set_locale(const String& p_locale)
 	ERR_FAIL_COND_MSG(p_locale.is_empty(), "Locale cannot be an empty string.");
 
 	String new_locale = standardize_locale(p_locale);
-	if (data->locale == new_locale) {
+	if (locale == new_locale) {
 		return;
 	}
 
-	data->locale = new_locale;
+	locale = new_locale;
 	ResourceLoader::reload_translation_remaps();
 }
 
-String TranslationServer::get_locale() { return data->locale; }
+String TranslationServer::get_locale() { return locale; }
 
-void TranslationServer::set_fallback_allowed(const bool& p_allow) { data->allow_fallback = p_allow; }
+void TranslationServer::set_fallback_allowed(const bool& p_allow) { allow_fallback = p_allow; }
 
-bool TranslationServer::is_fallback_allowed() { return data->allow_fallback; }
+bool TranslationServer::is_fallback_allowed() { return allow_fallback; }
 
-void TranslationServer::set_fallback_locale(const String& p_locale) { data->fallback = p_locale; }
+void TranslationServer::set_fallback_locale(const String& p_locale) { fallback = p_locale; }
 
-String TranslationServer::get_fallback_locale() { return data->fallback; }
+String TranslationServer::get_fallback_locale() { return fallback; }
 
 bool TranslationServer::is_script_suppored_by_locale(
 	const String& p_locale, const String& p_script)
@@ -57704,48 +57672,48 @@ bool TranslationServer::is_script_suppored_by_locale(
 
 PackedStringArray TranslationServer::get_loaded_locales()
 {
-	return data->main_domain->get_loaded_locales();
+	return main_domain->get_loaded_locales();
 }
 
 void TranslationServer::add_translation(const Ref<Translation>& p_translation)
 {
-	data->main_domain->add_translation(p_translation);
+	main_domain->add_translation(p_translation);
 }
 
 void TranslationServer::remove_translation(const Ref<Translation>& p_translation)
 {
-	data->main_domain->remove_translation(p_translation);
+	main_domain->remove_translation(p_translation);
 }
 
 #ifndef DISABLE_DEPRECATED
 Ref<Translation> TranslationServer::get_translation_object(const String& p_locale)
 {
-	return data->main_domain->get_translation_object(p_locale);
+	return main_domain->get_translation_object(p_locale);
 }
 #endif
 
 bool TranslationServer::has_translation(const Ref<Translation>& p_translation)
 {
-	return data->main_domain->has_translation(p_translation);
+	return main_domain->has_translation(p_translation);
 }
 
 bool TranslationServer::has_translation_for_locale(const String& p_locale, bool p_exact)
 {
-	return data->main_domain->has_translation_for_locale(p_locale, p_exact);
+	return main_domain->has_translation_for_locale(p_locale, p_exact);
 }
 
-void TranslationServer::clear() { data->main_domain->clear(); }
+void TranslationServer::clear() { main_domain->clear(); }
 
 String TranslationServer::translate(
 	const String& p_message, const String& p_context)
 {
-	return data->main_domain->translate(p_message, p_context);
+	return main_domain->translate(p_message, p_context);
 }
 
 String TranslationServer::translate_plural(const String& p_message,
 	const String& p_message_plural, int p_n, const String& p_context)
 {
-	return data->main_domain->translate_plural(p_message, p_message_plural, p_n, p_context);
+	return main_domain->translate_plural(p_message, p_message_plural, p_n, p_context);
 }
 
 bool TranslationServer::has_domain(const String& p_domain)
@@ -57753,15 +57721,15 @@ bool TranslationServer::has_domain(const String& p_domain)
 	if (p_domain == String()) {
 		return true;
 	}
-	return data->custom_domains.has(p_domain);
+	return custom_domains.has(p_domain);
 }
 
 Ref<TranslationDomain> TranslationServer::get_or_add_domain(const String& p_domain)
 {
 	if (p_domain == String()) {
-		return data->main_domain;
+		return main_domain;
 	}
-	const Ref<TranslationDomain>* domain = data->custom_domains.getptr(p_domain);
+	const Ref<TranslationDomain>* domain = custom_domains.getptr(p_domain);
 	if (domain) {
 		if (domain->is_valid()) {
 			return *domain;
@@ -57769,14 +57737,14 @@ Ref<TranslationDomain> TranslationServer::get_or_add_domain(const String& p_doma
 		ERR_PRINT("Bug (please report): Found invalid translation domain.");
 	}
 	Ref<TranslationDomain> new_domain = memnew(TranslationDomain);
-	data->custom_domains[p_domain] = new_domain;
+	custom_domains[p_domain] = new_domain;
 	return new_domain;
 }
 
 void TranslationServer::remove_domain(const String& p_domain)
 {
 	ERR_FAIL_COND_MSG(p_domain == String(), "Cannot remove main translation domain.");
-	data->custom_domains.erase(p_domain);
+	custom_domains.erase(p_domain);
 }
 
 String TranslationServer::get_tool_locale()
@@ -57784,8 +57752,8 @@ String TranslationServer::get_tool_locale()
 #ifdef TOOLS_ENABLED
 	if (Engine::is_editor_hint() ||
 		Engine::is_project_manager_hint()) {
-		if (data->editor_domain->has_translation_for_locale(data->locale, true)) {
-			return data->locale;
+		if (editor_domain->has_translation_for_locale(locale, true)) {
+			return locale;
 		}
 		return "en";
 	}
@@ -57794,34 +57762,34 @@ String TranslationServer::get_tool_locale()
 	Ref<Translation> res;
 	int best_score = 0;
 
-	for (const Ref<Translation>& E : data->main_domain->get_translations()) {
-		int score = TranslationServer::compare_locales(data->locale, E->get_locale());
+	for (const Ref<Translation>& E : main_domain->get_translations()) {
+		int score = TranslationServer::compare_locales(locale, E->get_locale());
 		if (score > 0 && score >= best_score) {
 			res = E;
 			best_score = score;
 			if (score == 10) {
-				return data->locale; // Exact match.
+				return locale; // Exact match.
 			}
 		}
 	}
-	return res.is_valid() ? res->get_locale() : data->fallback;
+	return res.is_valid() ? res->get_locale() : fallback;
 }
 
 bool TranslationServer::is_pseudolocalization_enabled()
 {
-	return data->main_domain->is_pseudolocalization_enabled();
+	return main_domain->is_pseudolocalization_enabled();
 }
 
 void TranslationServer::set_pseudolocalization_enabled(bool p_enabled)
 {
-	data->main_domain->set_pseudolocalization_enabled(p_enabled);
+	main_domain->set_pseudolocalization_enabled(p_enabled);
 
 	ResourceLoader::reload_translation_remaps();
 }
 
 String TranslationServer::pseudolocalize(const String& p_message)
 {
-	return data->main_domain->pseudolocalize(p_message);
+	return main_domain->pseudolocalize(p_message);
 }
 
 void TranslationServer::load_project_translations(Ref<TranslationDomain> p_domain)
@@ -57839,17 +57807,20 @@ void TranslationServer::get_argument_options(
 
 void TranslationServer::initialize()
 {
-	if (data) {
+	if (_initialized) {
 		return;
 	}
-	data = memnew(Data);
+	_initialized = true;
+	locale = "en";
+	allow_fallback = true;
+	fallback = String();
 
-	data->main_domain.instantiate();
+	main_domain.instantiate();
 
 #ifdef TOOLS_ENABLED
-	data->editor_domain = get_or_add_domain("godot.editor");
-	data->property_domain = get_or_add_domain("godot.properties");
-	data->doc_domain = get_or_add_domain("godot.documentation");
+	editor_domain = get_or_add_domain("godot.editor");
+	property_domain = get_or_add_domain("godot.properties");
+	doc_domain = get_or_add_domain("godot.documentation");
 #endif // TOOLS_ENABLED
 
 	init_locale_info();
@@ -57857,11 +57828,20 @@ void TranslationServer::initialize()
 
 void TranslationServer::finalize()
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	memdelete(data);
-	data = nullptr;
+	main_domain.unref();
+#ifdef TOOLS_ENABLED
+	editor_domain.unref();
+	property_domain.unref();
+	doc_domain.unref();
+#endif // TOOLS_ENABLED
+	custom_domains = HashMap<String, Ref<TranslationDomain>>();
+	locale_compare_cache = HashMap<String, int>();
+	locale = String();
+	fallback = String();
+	_initialized = false;
 }
 
 void TranslationServer::setup() {}
@@ -57872,17 +57852,17 @@ void NodePath::_update_hash_cache() const
 	String subpath = get_concatenated_subnames();
 	uint32_t hash =
 		HashMapHasherDefault::hash(Pair<const String&, const String&>(path, subpath));
-	data->hash_cache = is_absolute() ? hash : ~hash;
-	data->hash_cache_valid = true;
+	std::get<7>(*data) = is_absolute() ? hash : ~hash;
+	std::get<6>(*data) = true;
 }
 
 void NodePath::prepend_period()
 {
-	if (data->path.size() && data->path[0] != ".") {
+	if (std::get<1>(*data).size() && std::get<1>(*data)[0] != ".") {
 		_copy_on_write();
-		data->path.insert(0, ".");
-		data->concatenated_path = String();
-		data->hash_cache_valid = false;
+		std::get<1>(*data).insert(0, ".");
+		std::get<3>(*data) = String();
+		std::get<6>(*data) = false;
 	}
 }
 
@@ -57892,7 +57872,7 @@ bool NodePath::is_absolute() const
 		return false;
 	}
 
-	return data->absolute;
+	return std::get<5>(*data);
 }
 
 int NodePath::get_name_count() const
@@ -57901,14 +57881,14 @@ int NodePath::get_name_count() const
 		return 0;
 	}
 
-	return data->path.size();
+	return std::get<1>(*data).size();
 }
 
 String NodePath::get_name(int p_idx) const
 {
 	ERR_FAIL_NULL_V(data, String());
-	ERR_FAIL_INDEX_V(p_idx, data->path.size(), String());
-	return data->path[p_idx];
+	ERR_FAIL_INDEX_V(p_idx, std::get<1>(*data).size(), String());
+	return std::get<1>(*data)[p_idx];
 }
 
 int NodePath::get_subname_count() const
@@ -57917,14 +57897,14 @@ int NodePath::get_subname_count() const
 		return 0;
 	}
 
-	return data->subpath.size();
+	return std::get<2>(*data).size();
 }
 
 String NodePath::get_subname(int p_idx) const
 {
 	ERR_FAIL_NULL_V(data, String());
-	ERR_FAIL_INDEX_V(p_idx, data->subpath.size(), String());
-	return data->subpath[p_idx];
+	ERR_FAIL_INDEX_V(p_idx, std::get<2>(*data).size(), String());
+	return std::get<2>(*data)[p_idx];
 }
 
 int NodePath::get_total_name_count() const
@@ -57933,12 +57913,12 @@ int NodePath::get_total_name_count() const
 		return 0;
 	}
 
-	return data->path.size() + data->subpath.size();
+	return std::get<1>(*data).size() + std::get<2>(*data).size();
 }
 
 void NodePath::unref()
 {
-	if (data && data->refcount.unref()) {
+	if (data && std::get<0>(*data).unref()) {
 		memdelete(data);
 	}
 	data = nullptr;
@@ -57954,30 +57934,30 @@ bool NodePath::operator==(const NodePath& p_path) const
 		return false;
 	}
 
-	if (data->hash_cache_valid && p_path.data->hash_cache_valid) {
-		if (data->hash_cache != p_path.data->hash_cache) {
+	if (std::get<6>(*data) && std::get<6>(*p_path.data)) {
+		if (std::get<7>(*data) != std::get<7>(*p_path.data)) {
 			return false;
 		}
 	}
 
-	if (data->absolute != p_path.data->absolute) {
+	if (std::get<5>(*data) != std::get<5>(*p_path.data)) {
 		return false;
 	}
 
-	int path_size = data->path.size();
+	int path_size = std::get<1>(*data).size();
 
-	if (path_size != p_path.data->path.size()) {
+	if (path_size != std::get<1>(*p_path.data).size()) {
 		return false;
 	}
 
-	int subpath_size = data->subpath.size();
+	int subpath_size = std::get<2>(*data).size();
 
-	if (subpath_size != p_path.data->subpath.size()) {
+	if (subpath_size != std::get<2>(*p_path.data).size()) {
 		return false;
 	}
 
-	const String* l_path_ptr = data->path.ptr();
-	const String* r_path_ptr = p_path.data->path.ptr();
+	const String* l_path_ptr = std::get<1>(*data).ptr();
+	const String* r_path_ptr = std::get<1>(*p_path.data).ptr();
 
 	for (int i = 0; i < path_size; i++) {
 		if (l_path_ptr[i] != r_path_ptr[i]) {
@@ -57985,8 +57965,8 @@ bool NodePath::operator==(const NodePath& p_path) const
 		}
 	}
 
-	const String* l_subpath_ptr = data->subpath.ptr();
-	const String* r_subpath_ptr = p_path.data->subpath.ptr();
+	const String* l_subpath_ptr = std::get<2>(*data).ptr();
+	const String* r_subpath_ptr = std::get<2>(*p_path.data).ptr();
 
 	for (int i = 0; i < subpath_size; i++) {
 		if (l_subpath_ptr[i] != r_subpath_ptr[i]) {
@@ -58007,7 +57987,7 @@ void NodePath::operator=(const NodePath& p_path)
 
 	unref();
 
-	if (p_path.data && p_path.data->refcount.ref()) {
+	if (p_path.data && std::get<0>(*p_path.data).ref()) {
 		data = p_path.data;
 	}
 }
@@ -58018,20 +57998,20 @@ void NodePath::_copy_on_write()
 		return; // No data; nothing to do.
 	}
 
-	if (data->refcount.get() == 1) {
+	if (std::get<0>(*data).get() == 1) {
 		return; // Already the only owner of data.
 	}
 
 	// Make a copy.
 	Data* new_data = memnew(Data);
-	new_data->refcount.init();
-	new_data->path = data->path;
-	new_data->subpath = data->subpath;
-	new_data->concatenated_path = data->concatenated_path;
-	new_data->concatenated_subpath = data->concatenated_subpath;
-	new_data->absolute = data->absolute;
-	new_data->hash_cache_valid = data->hash_cache_valid;
-	new_data->hash_cache = data->hash_cache;
+	std::get<0>(*new_data).init();
+	std::get<1>(*new_data) = std::get<1>(*data);
+	std::get<2>(*new_data) = std::get<2>(*data);
+	std::get<3>(*new_data) = std::get<3>(*data);
+	std::get<4>(*new_data) = std::get<4>(*data);
+	std::get<5>(*new_data) = std::get<5>(*data);
+	std::get<6>(*new_data) = std::get<6>(*data);
+	std::get<7>(*new_data) = std::get<7>(*data);
 	unref();
 	data = new_data;
 }
@@ -58043,7 +58023,7 @@ NodePath::operator String() const
 	}
 
 	String ret;
-	if (data->absolute) {
+	if (std::get<5>(*data)) {
 		ret = "/";
 	}
 
@@ -58060,7 +58040,7 @@ NodePath::operator String() const
 Vector<String> NodePath::get_names() const
 {
 	if (data) {
-		return data->path;
+		return std::get<1>(*data);
 	}
 	return Vector<String>();
 }
@@ -58068,7 +58048,7 @@ Vector<String> NodePath::get_names() const
 Vector<String> NodePath::get_subnames() const
 {
 	if (data) {
-		return data->subpath;
+		return std::get<2>(*data);
 	}
 	return Vector<String>();
 }
@@ -58077,38 +58057,38 @@ String NodePath::get_concatenated_names() const
 {
 	ERR_FAIL_NULL_V(data, String());
 
-	if (data->concatenated_path.is_empty()) {
-		int pc = data->path.size();
+	if (std::get<3>(*data).is_empty()) {
+		int pc = std::get<1>(*data).size();
 		String concatenated;
-		const String* sn = data->path.ptr();
+		const String* sn = std::get<1>(*data).ptr();
 		for (int i = 0; i < pc; i++) {
 			if (i > 0) {
 				concatenated += "/";
 			}
 			concatenated += sn[i];
 		}
-		data->concatenated_path = concatenated;
+		std::get<3>(*data) = concatenated;
 	}
-	return data->concatenated_path;
+	return std::get<3>(*data);
 }
 
 String NodePath::get_concatenated_subnames() const
 {
 	ERR_FAIL_NULL_V(data, String());
 
-	if (data->concatenated_subpath.is_empty()) {
-		int spc = data->subpath.size();
+	if (std::get<4>(*data).is_empty()) {
+		int spc = std::get<2>(*data).size();
 		String concatenated;
-		const String* ssn = data->subpath.ptr();
+		const String* ssn = std::get<2>(*data).ptr();
 		for (int i = 0; i < spc; i++) {
 			if (i > 0) {
 				concatenated += ":";
 			}
 			concatenated += ssn[i];
 		}
-		data->concatenated_subpath = concatenated;
+		std::get<4>(*data) = concatenated;
 	}
-	return data->concatenated_subpath;
+	return std::get<4>(*data);
 }
 
 NodePath NodePath::slice(int p_begin, int p_end) const
@@ -58185,16 +58165,16 @@ NodePath NodePath::rel_path_to(const NodePath& p_np) const
 
 NodePath NodePath::get_as_property_path() const
 {
-	if (!data || !data->path.size()) {
+	if (!data || !std::get<1>(*data).size()) {
 		return *this;
 	}
 	else {
-		Vector<String> new_path = data->subpath;
+		Vector<String> new_path = std::get<2>(*data);
 
-		String initial_subname = data->path[0];
+		String initial_subname = std::get<1>(*data)[0];
 
-		for (int i = 1; i < data->path.size(); i++) {
-			initial_subname += "/" + data->path[i];
+		for (int i = 1; i < std::get<1>(*data).size(); i++) {
+			initial_subname += "/" + std::get<1>(*data)[i];
 		}
 		new_path.insert(0, initial_subname);
 
@@ -58210,28 +58190,28 @@ void NodePath::simplify()
 		return;
 	}
 	_copy_on_write();
-	for (int i = 0; i < data->path.size(); i++) {
-		if (data->path.size() == 1) {
+	for (int i = 0; i < std::get<1>(*data).size(); i++) {
+		if (std::get<1>(*data).size() == 1) {
 			break;
 		}
-		if (data->path[i] == ".") {
-			data->path.remove_at(i);
+		if (std::get<1>(*data)[i] == ".") {
+			std::get<1>(*data).remove_at(i);
 			i--;
 		}
-		else if (i > 0 && data->path[i] == ".." && data->path[i - 1] != "." &&
-				   data->path[i - 1] != "..") {
+		else if (i > 0 && std::get<1>(*data)[i] == ".." && std::get<1>(*data)[i - 1] != "." &&
+				   std::get<1>(*data)[i - 1] != "..") {
 			// remove both
-			data->path.remove_at(i - 1);
-			data->path.remove_at(i - 1);
+			std::get<1>(*data).remove_at(i - 1);
+			std::get<1>(*data).remove_at(i - 1);
 			i -= 2;
-			if (data->path.is_empty()) {
-				data->path.push_back(".");
+			if (std::get<1>(*data).is_empty()) {
+				std::get<1>(*data).push_back(".");
 				break;
 			}
 		}
 	}
-	data->concatenated_path = String();
-	data->hash_cache_valid = false;
+	std::get<3>(*data) = String();
+	std::get<6>(*data) = false;
 }
 
 NodePath NodePath::simplified() const
@@ -58248,10 +58228,10 @@ NodePath::NodePath(const Vector<String>& p_path, bool p_absolute)
 	}
 
 	data = memnew(Data);
-	data->refcount.init();
-	data->absolute = p_absolute;
-	data->path = p_path;
-	data->hash_cache_valid = false;
+	std::get<0>(*data).init();
+	std::get<5>(*data) = p_absolute;
+	std::get<1>(*data) = p_path;
+	std::get<6>(*data) = false;
 }
 
 NodePath::NodePath(
@@ -58262,16 +58242,16 @@ NodePath::NodePath(
 	}
 
 	data = memnew(Data);
-	data->refcount.init();
-	data->absolute = p_absolute;
-	data->path = p_path;
-	data->subpath = p_subpath;
-	data->hash_cache_valid = false;
+	std::get<0>(*data).init();
+	std::get<5>(*data) = p_absolute;
+	std::get<1>(*data) = p_path;
+	std::get<2>(*data) = p_subpath;
+	std::get<6>(*data) = false;
 }
 
 NodePath::NodePath(const NodePath& p_path)
 {
-	if (p_path.data && p_path.data->refcount.ref()) {
+	if (p_path.data && std::get<0>(*p_path.data).ref()) {
 		data = p_path.data;
 	}
 }
@@ -58330,15 +58310,15 @@ NodePath::NodePath(const String& p_path)
 	}
 
 	data = memnew(Data);
-	data->refcount.init();
-	data->absolute = absolute;
-	data->subpath = subpath;
-	data->hash_cache_valid = false;
+	std::get<0>(*data).init();
+	std::get<5>(*data) = absolute;
+	std::get<2>(*data) = subpath;
+	std::get<6>(*data) = false;
 
 	if (slices == 0) {
 		return;
 	}
-	data->path.resize(slices);
+	std::get<1>(*data).resize(slices);
 	last_is_slash = true;
 	int from = (int)absolute;
 	int slice = 0;
@@ -58347,8 +58327,8 @@ NodePath::NodePath(const String& p_path)
 		if (path[i] == '/' || path[i] == 0) {
 			if (!last_is_slash) {
 				String name = path.substr(from, i - from);
-				ERR_FAIL_INDEX(slice, data->path.size());
-				data->path.write[slice++] = name;
+				ERR_FAIL_INDEX(slice, std::get<1>(*data).size());
+				std::get<1>(*data).write[slice++] = name;
 			}
 			from = i + 1;
 			last_is_slash = true;
@@ -58405,7 +58385,7 @@ static void __print_fallback(const String& p_string, bool p_err, bool p_reentran
 void add_print_handler(PrintHandlerList* p_handler)
 {
 	_global_lock();
-	p_handler->next = print_handler_list;
+	std::get<2>(*p_handler) = print_handler_list;
 	print_handler_list = p_handler;
 	_global_unlock();
 }
@@ -58420,15 +58400,15 @@ void remove_print_handler(const PrintHandlerList* p_handler)
 	while (l) {
 		if (l == p_handler) {
 			if (prev) {
-				prev->next = l->next;
+				std::get<2>(*prev) = std::get<2>(*l);
 			}
 			else {
-				print_handler_list = l->next;
+				print_handler_list = static_cast<PrintHandlerList*>(std::get<2>(*l));
 			}
 			break;
 		}
 		prev = l;
-		l = l->next;
+		l = static_cast<PrintHandlerList*>(std::get<2>(*l));
 	}
 	// OS::print("print handler list is %p\n",print_handler_list);
 
@@ -58459,8 +58439,8 @@ void __print_line(const String& p_string)
 	_global_lock();
 	PrintHandlerList* l = print_handler_list;
 	while (l) {
-		l->printfunc(l->userdata, p_string, false, false);
-		l = l->next;
+		std::get<0>(*l)(std::get<1>(*l), p_string, false, false);
+		l = static_cast<PrintHandlerList*>(std::get<2>(*l));
 	}
 
 	_global_unlock();
@@ -58747,8 +58727,8 @@ void __print_line_rich(const String& p_string)
 	_global_lock();
 	PrintHandlerList* l = print_handler_list;
 	while (l) {
-		l->printfunc(l->userdata, p_string, false, true);
-		l = l->next;
+		std::get<0>(*l)(std::get<1>(*l), p_string, false, true);
+		l = static_cast<PrintHandlerList*>(std::get<2>(*l));
 	}
 
 	_global_unlock();
@@ -58798,8 +58778,8 @@ void print_error(const String& p_string)
 	_global_lock();
 	PrintHandlerList* l = print_handler_list;
 	while (l) {
-		l->printfunc(l->userdata, p_string, true, false);
-		l = l->next;
+		std::get<0>(*l)(std::get<1>(*l), p_string, true, false);
+		l = static_cast<PrintHandlerList*>(std::get<2>(*l));
 	}
 
 	_global_unlock();
@@ -58955,24 +58935,58 @@ static bool _is_word_boundary(const String& p_str, int p_index)
 	return boundary_chars.find_char(p_str[p_index]) != -1;
 }
 
-bool FuzzyTokenMatch::try_exact_match(
+static inline int _ftm_get_miss_count(const FuzzyTokenMatch& p_match)
+{
+	return std::get<1>(p_match) - std::get<0>(p_match);
+}
+
+static void _ftm_add_substring(FuzzyTokenMatch& r_match, int p_substring_start, int p_substring_length)
+{
+	std::get<5>(r_match).append(Vector2i(p_substring_start, p_substring_length));
+	std::get<0>(r_match) += p_substring_length;
+	Vector2i substring_interval = {p_substring_start, p_substring_start + p_substring_length - 1};
+	std::get<3>(r_match) = _extend_interval(std::get<3>(r_match), substring_interval);
+}
+
+static bool _ftm_intersects(const FuzzyTokenMatch& p_match, const Vector2i& p_other_interval)
+{
+	if (!_is_valid_interval(std::get<3>(p_match)) || !_is_valid_interval(p_other_interval)) {
+		return false;
+	}
+	return std::get<3>(p_match).y >= p_other_interval.x && std::get<3>(p_match).x <= p_other_interval.y;
+}
+
+static bool _ftm_is_case_insensitive(const FuzzyTokenMatch& p_match, const String& p_original, const String& p_adjusted)
+{
+	for (const Vector2i& substr : std::get<5>(p_match)) {
+		const int end = substr.x + substr.y;
+		for (int i = substr.x; i < end; i++) {
+			if (p_original[i] != p_adjusted[i]) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+static bool _ftm_try_exact_match(
 	const FuzzySearchToken& p_tok, FuzzyTokenMatch& p_match, const String& p_target, int p_offset)
 {
-	p_match.token_idx = p_tok.first;
-	p_match.token_length = p_tok.second.length();
+	std::get<2>(p_match) = p_tok.first;
+	std::get<1>(p_match) = p_tok.second.length();
 	int match_idx = p_target.find(p_tok.second, p_offset);
 	if (match_idx == -1) {
 		return false;
 	}
-	p_match.add_substring(match_idx, p_tok.second.length());
+	_ftm_add_substring(p_match, match_idx, p_tok.second.length());
 	return true;
 }
 
-bool FuzzyTokenMatch::try_fuzzy_match(const FuzzySearchToken& p_tok,
+static bool _ftm_try_fuzzy_match(const FuzzySearchToken& p_tok,
 	FuzzyTokenMatch& p_match, const String& p_target, int p_offset, int p_miss_budget)
 {
-	p_match.token_idx = p_tok.first;
-	p_match.token_length = p_tok.second.length();
+	std::get<2>(p_match) = p_tok.first;
+	std::get<1>(p_match) = p_tok.second.length();
 	int run_start = -1;
 	int run_len = 0;
 
@@ -58987,7 +59001,7 @@ bool FuzzyTokenMatch::try_fuzzy_match(const FuzzySearchToken& p_tok,
 		else {
 			if (run_start == -1 || p_offset != new_offset) {
 				if (run_start != -1) {
-					p_match.add_substring(run_start, run_len);
+					_ftm_add_substring(p_match, run_start, run_len);
 				}
 				run_start = new_offset;
 				run_len = 1;
@@ -59000,40 +59014,24 @@ bool FuzzyTokenMatch::try_fuzzy_match(const FuzzySearchToken& p_tok,
 	}
 
 	if (run_start != -1) {
-		p_match.add_substring(run_start, run_len);
+		_ftm_add_substring(p_match, run_start, run_len);
 	}
 
 	return true;
 }
 
-void FuzzyTokenMatch::add_substring(int p_substring_start, int p_substring_length)
-{
-	substrings.append(Vector2i(p_substring_start, p_substring_length));
-	matched_length += p_substring_length;
-	Vector2i substring_interval = {p_substring_start, p_substring_start + p_substring_length - 1};
-	interval = _extend_interval(interval, substring_interval);
-}
-
-bool FuzzyTokenMatch::intersects(const Vector2i& p_other_interval) const
-{
-	if (!_is_valid_interval(interval) || !_is_valid_interval(p_other_interval)) {
-		return false;
-	}
-	return interval.y >= p_other_interval.x && interval.x <= p_other_interval.y;
-}
-
 bool FuzzySearchMatch::_can_add_token_match(const FuzzyTokenMatch& p_match) const
 {
-	if (p_match.get_miss_count() > miss_budget) {
+	if (_ftm_get_miss_count(p_match) > miss_budget) {
 		return false;
 	}
 
-	if (p_match.intersects(match_interval)) {
+	if (_ftm_intersects(p_match, match_interval)) {
 		if (token_matches.size() == 1) {
 			return false;
 		}
 		for (const FuzzyTokenMatch& existing_match : token_matches) {
-			if (existing_match.intersects(p_match.interval)) {
+			if (_ftm_intersects(existing_match, std::get<3>(p_match))) {
 				return false;
 			}
 		}
@@ -59042,27 +59040,16 @@ bool FuzzySearchMatch::_can_add_token_match(const FuzzyTokenMatch& p_match) cons
 	return true;
 }
 
-bool FuzzyTokenMatch::is_case_insensitive(const String& p_original, const String& p_adjusted) const
-{
-	for (const Vector2i& substr : substrings) {
-		const int end = substr.x + substr.y;
-		for (int i = substr.x; i < end; i++) {
-			if (p_original[i] != p_adjusted[i]) {
-				return true;
-			}
-		}
-	}
-	return false;
-}
+
 
 void FuzzySearchMatch::_score_token_match(FuzzyTokenMatch& p_match, bool p_case_insensitive) const
 {
 	// This can always be tweaked more. The intuition is that exact matches should almost always
 	// be prioritized over broken up matches, and other criteria more or less act as tie breakers.
 
-	p_match.score = -20 * p_match.get_miss_count() - (p_case_insensitive ? 3 : 0);
+	std::get<4>(p_match) = -20 * _ftm_get_miss_count(p_match) - (p_case_insensitive ? 3 : 0);
 
-	for (const Vector2i& substring : p_match.substrings) {
+	for (const Vector2i& substring : std::get<5>(p_match)) {
 		// Score longer substrings higher than short substrings.
 		int substring_score = substring.y * substring.y;
 		// Score matches deeper in path higher than shallower matches
@@ -59075,10 +59062,10 @@ void FuzzySearchMatch::_score_token_match(FuzzyTokenMatch& p_match, bool p_case_
 			substring_score += 4;
 		}
 		// Score exact query matches higher than non-compact subsequence matches
-		if (substring.y == p_match.token_length) {
+		if (substring.y == std::get<1>(p_match)) {
 			substring_score += 100;
 		}
-		p_match.score += substring_score;
+		std::get<4>(p_match) += substring_score;
 	}
 }
 
@@ -59093,7 +59080,7 @@ void FuzzySearchMatch::_maybe_apply_token_order_score_bonus()
 	int* token_range_starts = (int*)alloca(sizeof(int) * token_matches.size());
 
 	for (const FuzzyTokenMatch& match : token_matches) {
-		token_range_starts[match.token_idx] = match.interval.x;
+		token_range_starts[std::get<2>(match)] = std::get<3>(match).x;
 	}
 
 	for (int i = 1; i < token_matches.size(); i++) {
@@ -59114,9 +59101,9 @@ void FuzzySearchMatch::_maybe_apply_token_order_score_bonus()
 
 void FuzzySearchMatch::_add_token_match(const FuzzyTokenMatch& p_match)
 {
-	score += p_match.score;
-	match_interval = _extend_interval(match_interval, p_match.interval);
-	miss_budget -= p_match.get_miss_count();
+	score += std::get<4>(p_match);
+	match_interval = _extend_interval(match_interval, std::get<3>(p_match));
+	miss_budget -= _ftm_get_miss_count(p_match);
 	token_matches.append(p_match);
 }
 
@@ -59217,37 +59204,37 @@ bool FuzzySearch::_search_tokens(const Vector<FuzzySearchToken>& p_tokens, const
 	// only considers eager subsequences for a given index, and likewise eagerly finds matches for
 	// each token in sequence.
 	for (const FuzzySearchToken& token : p_tokens) {
-		FuzzyTokenMatch best_match;
+		FuzzyTokenMatch best_match = make_fuzzy_token_match();
 		int offset = start_offset;
 
 		while (true) {
-			FuzzyTokenMatch match;
+			FuzzyTokenMatch match = make_fuzzy_token_match();
 			if (exact_token_matches) {
-				if (!FuzzyTokenMatch::try_exact_match(token, match, adjusted_target, offset)) {
+				if (!_ftm_try_exact_match(token, match, adjusted_target, offset)) {
 					break;
 				}
 			}
 			else {
-				if (!FuzzyTokenMatch::try_fuzzy_match(token, match, adjusted_target, offset, r_result->miss_budget)) {
+				if (!_ftm_try_fuzzy_match(token, match, adjusted_target, offset, r_result->miss_budget)) {
 					break;
 				}
 			}
 			if (r_result->_can_add_token_match(match)) {
 				r_result->_score_token_match(
-					match, match.is_case_insensitive(p_target, adjusted_target));
-				if (best_match.token_idx == -1 || best_match.score < match.score) {
+					match, _ftm_is_case_insensitive(match, p_target, adjusted_target));
+				if (std::get<2>(best_match) == -1 || std::get<4>(best_match) < std::get<4>(match)) {
 					best_match = match;
 				}
 			}
-			if (_is_valid_interval(match.interval)) {
-				offset = match.interval.x + 1;
+			if (_is_valid_interval(std::get<3>(match))) {
+				offset = std::get<3>(match).x + 1;
 			}
 			else {
 				break;
 			}
 		}
 
-		if (best_match.token_idx == -1) {
+		if (std::get<2>(best_match) == -1) {
 			return false;
 		}
 
@@ -59308,87 +59295,52 @@ static inline void main_frame_time_clamp_process_step(MainFrameTime& r_ft, doubl
 	}
 }
 
-class MainTimerSync {
-	int64_t smooth_delta(int64_t p_delta);
-	void made_new_estimate();
-	void update_refresh_rate_estimator(int64_t p_delta);
-	bool fps_allows_smoothing(int64_t p_delta);
+namespace MainTimerSync {
+int64_t smooth_delta(int64_t p_delta);
+void made_new_estimate();
+void update_refresh_rate_estimator(int64_t p_delta);
+bool fps_allows_smoothing(int64_t p_delta);
 
-	static const int MEASURE_FPS_OVER_NUM_FRAMES = 64;
-	int64_t _vsync_delta = 16666;
-	int64_t _leftover_time = 0;
-	int64_t _measurement_time = 0;
-	int64_t _measurement_frame_count = 0;
-	int64_t _measurement_end_frame = MEASURE_FPS_OVER_NUM_FRAMES;
-	int64_t _measurement_start_time = 0;
-	bool _measurement_allows_smoothing = true;
-	int32_t _estimated_fps = 0;
-	int32_t _hits_at_estimated = 0;
-	int32_t _hits_above_estimated = 0;
-	int32_t _hits_below_estimated = 0;
-	int32_t _hits_one_above_estimated = 0;
-	int32_t _hits_one_below_estimated = 0;
-	bool _estimate_complete = false;
-	bool _estimate_locked = false;
-	int64_t _estimator_total_delta = 0;
-	int32_t _estimator_delta_readings = 0;
+inline constexpr int MEASURE_FPS_OVER_NUM_FRAMES = 64;
+inline int64_t _vsync_delta = 16666;
+inline int64_t _leftover_time = 0;
+inline int64_t _measurement_time = 0;
+inline int64_t _measurement_frame_count = 0;
+inline int64_t _measurement_end_frame = MEASURE_FPS_OVER_NUM_FRAMES;
+inline int64_t _measurement_start_time = 0;
+inline bool _measurement_allows_smoothing = true;
+inline int32_t _estimated_fps = 0;
+inline int32_t _hits_at_estimated = 0;
+inline int32_t _hits_above_estimated = 0;
+inline int32_t _hits_below_estimated = 0;
+inline int32_t _hits_one_above_estimated = 0;
+inline int32_t _hits_one_below_estimated = 0;
+inline bool _estimate_complete = false;
+inline bool _estimate_locked = false;
+inline int64_t _estimator_total_delta = 0;
+inline int32_t _estimator_delta_readings = 0;
 
-	// wall clock time measured on the main thread
-	uint64_t last_cpu_ticks_usec = 0;
-	uint64_t current_cpu_ticks_usec = 0;
+inline uint64_t last_cpu_ticks_usec = 0;
+inline uint64_t current_cpu_ticks_usec = 0;
+inline double time_accum = 0;
+inline double time_deficit = 0;
 
-	// logical game time since last physics timestep
-	double time_accum = 0;
+inline constexpr int CONTROL_STEPS = 12;
+inline int accumulated_physics_steps[CONTROL_STEPS] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+inline int typical_physics_steps[CONTROL_STEPS] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11 };
+inline int fixed_fps = 0;
 
-	// current difference between wall clock time and reported sum of process_steps
-	double time_deficit = 0;
+double get_physics_jitter_fix();
+int get_average_physics_steps(double &p_min, double &p_max);
+MainFrameTime advance_core(double p_physics_step, int p_physics_ticks_per_second, double p_process_step);
+MainFrameTime advance_checked(double p_physics_step, int p_physics_ticks_per_second, double p_process_step);
+double get_cpu_process_step();
 
-	// number of frames back for keeping accumulated physics steps roughly constant.
-	// value of 12 chosen because that is what is required to make 144 Hz monitors
-	// behave well with 60 Hz physics updates. The only worse commonly available refresh
-	// would be 85, requiring CONTROL_STEPS = 17.
-	static const int CONTROL_STEPS = 12;
-
-	// sum of physics steps done over the last (i+1) frames
-	int accumulated_physics_steps[CONTROL_STEPS];
-
-	// typical value for accumulated_physics_steps[i] is either this or this plus one
-	int typical_physics_steps[CONTROL_STEPS];
-
-	int fixed_fps = 0;
-
-protected:
-	// returns the fraction of p_physics_step required for the timer to overshoot
-	// before advance_core considers changing the physics_steps return from
-	// the typical values as defined by typical_physics_steps
-	double get_physics_jitter_fix();
-
-	// gets our best bet for the average number of physics steps per render frame
-	// return value: number of frames back this data is consistent
-	int get_average_physics_steps(double &p_min, double &p_max);
-
-	// advance physics clock by p_process_step, return appropriate number of steps to simulate
-	MainFrameTime advance_core(double p_physics_step, int p_physics_ticks_per_second, double p_process_step);
-
-	// calls advance_core, keeps track of deficit it adds to animaption_step, make sure the deficit sum stays close to zero
-	MainFrameTime advance_checked(double p_physics_step, int p_physics_ticks_per_second, double p_process_step);
-
-	// determine wall clock step since last iteration
-	double get_cpu_process_step();
-
-public:
-	MainTimerSync();
-
-	// start the clock
-	void init(uint64_t p_cpu_ticks_usec);
-	// set measured wall clock time
-	void set_cpu_ticks_usec(uint64_t p_cpu_ticks_usec);
-	//set fixed fps
-	void set_fixed_fps(int p_fixed_fps);
-
-	// advance one frame, return timesteps to take
-	MainFrameTime advance(double p_physics_step, int p_physics_ticks_per_second);
-};
+void init(uint64_t p_cpu_ticks_usec);
+void set_cpu_ticks_usec(uint64_t p_cpu_ticks_usec);
+void set_fixed_fps(int p_fixed_fps);
+MainFrameTime advance(double p_physics_step, int p_physics_ticks_per_second);
+} // namespace MainTimerSync
 
 #define PERF_WARN_OFFLINE_FUNCTION
 #define PERF_WARN_PROCESS_SYNC
@@ -59537,27 +59489,17 @@ namespace Performance
 // Composable, zero-inheritance Canvas UI state structs and drawing primitives
 // shared by Voltaire's EditorUI and ProjectManager.
 
-struct UIContext
+using UIContext = std::tuple<RID, RID, RID, Size2i, Point2, Ref<Font>, Input::EventDispatchFunc, bool, bool>;
+inline UIContext make_ui_context()
 {
-	RID viewport_rid;
-	RID canvas_rid;
-	RID canvas_item_rid;
-
-	Size2i window_size;
-	Point2 mouse_pos;
-	Ref<Font> font;
-
-	Input::EventDispatchFunc prev_input_dispatch = nullptr;
-	bool owns_viewport = false;
-	bool needs_redraw = true;
-
-	void initialize(RID p_viewport_rid, Size2i p_size, Size2i p_default_size,
-		Input::EventDispatchFunc p_handler);
-	void teardown(Input::EventDispatchFunc p_handler);
-	void forward_input(const InputEvent& p_event, Input::EventDispatchFunc p_handler) const;
-	bool sync_window_size();
-	RID begin_draw() const;
-};
+	return UIContext(RID(), RID(), RID(), Size2i(), Point2(), Ref<Font>(), nullptr, false, true);
+}
+void ui_ctx_initialize(UIContext& r_ui, RID p_viewport_rid, Size2i p_size, Size2i p_default_size,
+	Input::EventDispatchFunc p_handler);
+void ui_ctx_teardown(UIContext& r_ui, Input::EventDispatchFunc p_handler);
+void ui_ctx_forward_input(const UIContext& p_ui, const InputEvent& p_event, Input::EventDispatchFunc p_handler);
+bool ui_ctx_sync_window_size(UIContext& r_ui);
+RID ui_ctx_begin_draw(const UIContext& p_ui);
 
 using UIButton = std::tuple<String, Rect2, void (*)(), bool (*)(), bool, bool, bool, bool>;
 using UIButtonGroup = LocalVector<UIButton>;
@@ -59569,52 +59511,26 @@ bool ui_buttons_update_hover(UIButtonGroup& r_group, Point2 p_mouse);
 bool ui_buttons_press(UIButtonGroup& r_group, Point2 p_mouse);
 void (*ui_buttons_release(UIButtonGroup& r_group, Point2 p_mouse))();
 
-struct UITextField
+using UITextField = std::tuple<Rect2, String, String, int, int, float, bool>;
+inline bool ui_tf_has_point(const UITextField& p_tf, Point2 p_point) { return std::get<0>(p_tf).has_point(p_point); }
+inline void ui_tf_select_all(UITextField& r_tf)
 {
-	Rect2 rect;
-	String text;
-	String placeholder;
-
-	int cursor = 0;
-	int anchor = 0;
-	float scroll_x = 0.0f;
-	bool selecting = false;
-
-	bool has_point(Point2 p_point) const { return rect.has_point(p_point); }
-
-	bool has_selection() const
-	{
-		int len = text.length();
-		return CLAMP(cursor, 0, len) != CLAMP(anchor, 0, len);
-	}
-
-	void select_all()
-	{
-		anchor = 0;
-		cursor = text.length();
-	}
-
-	void clear_selection()
-	{
-		cursor = CLAMP(cursor, 0, text.length());
-		anchor = cursor;
-	}
-
-	void set_text(const String& p_text, bool p_select_all = false)
-	{
-		text = p_text;
-		cursor = text.length();
-		anchor = p_select_all ? 0 : cursor;
-		scroll_x = 0.0f;
-	}
-
-	int hit_test_cursor(const Ref<Font>& p_font, int p_font_size, float p_mouse_x) const;
-	bool handle_mouse_button(const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
-	bool handle_mouse_motion(const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
-	bool handle_key(const InputEvent& p_key_event, char32_t p_disallow_char = 0);
-	void draw(RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_font_size, const Color& p_bg,
-		const Color& p_accent, const Color& p_border, float p_right_reserve = 0.0f) const;
-};
+	std::get<4>(r_tf) = 0;
+	std::get<3>(r_tf) = std::get<1>(r_tf).length();
+}
+inline void ui_tf_set_text(UITextField& r_tf, const String& p_text, bool p_select_all = false)
+{
+	std::get<1>(r_tf) = p_text;
+	std::get<3>(r_tf) = p_text.length();
+	std::get<4>(r_tf) = p_select_all ? 0 : std::get<3>(r_tf);
+	std::get<5>(r_tf) = 0.0f;
+}
+int ui_tf_hit_test_cursor(const UITextField& p_tf, const Ref<Font>& p_font, int p_font_size, float p_mouse_x);
+bool ui_tf_handle_mouse_button(UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
+bool ui_tf_handle_mouse_motion(UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
+bool ui_tf_handle_key(UITextField& r_tf, const InputEvent& p_key_event, char32_t p_disallow_char = 0);
+void ui_tf_draw(const UITextField& p_tf, RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_font_size,
+	const Color& p_bg, const Color& p_accent, const Color& p_border, float p_right_reserve = 0.0f);
 
 using UIScrollView = std::tuple<Rect2, float, float>;
 void ui_scroll_update_metrics(UIScrollView& r_scroll, float p_content_h, float p_view_h);
@@ -59688,7 +59604,7 @@ namespace EditorUI
 	struct Data
 	{
 		// Composed shared Canvas UI context, layout & widgets
-		UIContext ui;
+		UIContext ui = make_ui_context();
 		UISplitLayout layout;
 		UIButtonGroup top_buttons;
 		UIButtonGroup dock_buttons;
@@ -59811,35 +59727,17 @@ namespace EditorUI
 
 class XMLParser;
 
-class DocTools
+namespace DocTools
 {
-public:
-	String version;
-	HashMap<String, RBSet<String, NaturalNoCaseComparator>> inheriting;
-
-	static Error erase_classes(const String& p_dir);
-
-	void merge_from(const DocTools& p_data);
-	void remove_doc(const String& p_class_name);
-	void remove_script_doc_by_path(const String& p_path);
-	bool has_doc(const String& p_class_name);
-
-	enum GenerateFlags
-	{
-		GENERATE_FLAG_SKIP_BASIC_TYPES = (1 << 0),
-		GENERATE_FLAG_EXTENSION_CLASSES_ONLY = (1 << 1),
-	};
-
-	void generate(uint32_t p_flags = {});
+	Error erase_classes(const String& p_dir);
 	Error load_classes(const String& p_dir);
 	Error save_classes(const String& p_default_path, const HashMap<String, String>& p_class_path,
 		bool p_use_relative_schema = true);
-
 	Error _load(Ref<XMLParser> parser);
 	Error load_compressed(
 		const uint8_t* p_data, int64_t p_compressed_size, int64_t p_uncompressed_size);
 	Error load_xml(const uint8_t* p_data, int64_t p_size);
-};
+} // namespace DocTools
 
 
 namespace ProjectManager
@@ -59870,7 +59768,7 @@ namespace ProjectManager
 	struct Data
 	{
 		// Composed shared Canvas UI context, layout & widgets
-		UIContext ui;
+		UIContext ui = make_ui_context();
 		UISplitLayout layout;
 		UIScrollView list_scroll;
 		UIButtonGroup buttons;
@@ -61039,7 +60937,7 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 
 #ifdef MINIZIP_ENABLED
 	ZipArchive::initialize();
-	PackedData::add_pack_source(memnew(PackSource(PackSource::SOURCE_ZIP)));
+	PackedData::add_pack_source(PACK_SOURCE_ZIP);
 #endif
 
 	// Exit error code used in the `goto error` conditions.
@@ -63360,7 +63258,6 @@ Error Main::setup2(bool p_show_boot_logo)
 String Main::get_locale_override() { return locale; }
 
 // everything the main loop needs to know about frame timings
-static MainTimerSync main_timer_sync;
 
 // Return value should be EXIT_SUCCESS if we start successfully
 // and should move on to `OS::run`, and EXIT_FAILURE otherwise for
@@ -63397,7 +63294,7 @@ int Main::start()
 #endif // DISABLE_DEPRECATED
 #endif // TOOLS_ENABLED
 
-	main_timer_sync.init(OS::get_ticks_usec());
+	MainTimerSync::init(OS::get_ticks_usec());
 	List<String> args = OS::get_cmdline_args();
 
 	for (List<String>::Element* E = args.front(); E; E = E->next()) {
@@ -63583,10 +63480,6 @@ int Main::start()
 		}
 
 		Error err;
-		DocTools doc;
-		doc.generate(gen_flags);
-
-		DocTools docsrc;
 		HashMap<String, String> doc_data_classes;
 		HashSet<String> checked_paths;
 		__print_line("Loading docs...");
@@ -63612,7 +63505,7 @@ int Main::start()
 						"Error: Can't create directory: " + path + ": " + itos(err));
 
 					__print_line("Loading docs from: " + path);
-					err = docsrc.load_classes(path);
+					err = DocTools::load_classes(path);
 					ERR_FAIL_COND_V_MSG(err != OK, EXIT_FAILURE,
 						"Error loading docs from: " + path + ": " + itos(err));
 				}
@@ -63629,13 +63522,12 @@ int Main::start()
 			"Error: Can't create index directory: " + index_path + ": " + itos(err));
 
 		__print_line("Loading classes from: " + index_path);
-		err = docsrc.load_classes(index_path);
+		err = DocTools::load_classes(index_path);
 		ERR_FAIL_COND_V_MSG(err != OK, EXIT_FAILURE,
 			"Error loading classes from: " + index_path + ": " + itos(err));
 		checked_paths.insert(index_path);
 
 		__print_line("Merging docs...");
-		doc.merge_from(docsrc);
 
 		for (const String& E : checked_paths) {
 			__print_line("Erasing old docs at: " + E);
@@ -63645,7 +63537,7 @@ int Main::start()
 		}
 
 		__print_line("Generating new docs...");
-		err = doc.save_classes(index_path, doc_data_classes, !gdextension_docs);
+		err = DocTools::save_classes(index_path, doc_data_classes, !gdextension_docs);
 		ERR_FAIL_COND_V_MSG(err != OK, EXIT_FAILURE, "Error saving new docs:" + itos(err));
 
 		__print_line("Deleting docs cache...");
@@ -63806,8 +63698,8 @@ bool Main::iteration()
 
 	const uint64_t ticks = OS::get_ticks_usec();
 	Engine::_frame_ticks = ticks;
-	main_timer_sync.set_cpu_ticks_usec(ticks);
-	main_timer_sync.set_fixed_fps(fixed_fps);
+	MainTimerSync::set_cpu_ticks_usec(ticks);
+	MainTimerSync::set_fixed_fps(fixed_fps);
 
 	const uint64_t ticks_elapsed = ticks - last_ticks;
 
@@ -63816,7 +63708,7 @@ bool Main::iteration()
 
 	const double time_scale = Engine::get_effective_time_scale();
 
-	MainFrameTime advance = main_timer_sync.advance(physics_step, physics_ticks_per_second);
+	MainFrameTime advance = MainTimerSync::advance(physics_step, physics_ticks_per_second);
 	double process_step = advance.first.first;
 	double scaled_step = process_step * time_scale;
 
@@ -64604,13 +64496,6 @@ double MainTimerSync::get_cpu_process_step() {
 	return cpu_ticks_elapsed / 1000000.0;
 }
 
-MainTimerSync::MainTimerSync() {
-	for (int i = CONTROL_STEPS - 1; i >= 0; --i) {
-		typical_physics_steps[i] = i;
-		accumulated_physics_steps[i] = i;
-	}
-}
-
 // start the clock
 void MainTimerSync::init(uint64_t p_cpu_ticks_usec) {
 	current_cpu_ticks_usec = last_cpu_ticks_usec = p_cpu_ticks_usec;
@@ -65355,7 +65240,7 @@ void EditorUI::add_log(const String& p_msg)
 	if (data->logs.size() > 64) {
 		data->logs.remove_at(0);
 	}
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void EditorUI::scan_project_files()
@@ -65511,7 +65396,7 @@ void EditorUI::open_text_file(const String& p_path)
 	data->caret_line = 0;
 	data->script_scroll_line = 0;
 	data->script_dirty = false;
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void EditorUI::save_open_text_file()
@@ -65552,10 +65437,10 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 		data->project_name = "Voltaire Project";
 	}
 
-	data->ui.initialize(p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
+	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
 		&EditorUI::handle_input_event);
 
-	data->inspector_name_field.placeholder = "Node";
+	std::get<2>(data->inspector_name_field) = "Node";
 
 	// Top toolbar buttons: [0]=< Project List, [1]=2D, [2]=3D, [3]=Script,
 	// [4]=Project, [5]=+ Add Node, [6]=Save, [7]=Play
@@ -65613,8 +65498,8 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	ui_buttons_add(data->ps_buttons, "Cancel", &EditorUI::_close_project_settings);
 	ui_buttons_add(data->ps_buttons, "Save & Close", &EditorUI::_save_project_settings, nullptr, true);
 
-	data->ps_name_field.placeholder = "Project Name";
-	data->ps_main_scene_field.placeholder = "res://main.vscn";
+	std::get<2>(data->ps_name_field) = "Project Name";
+	std::get<2>(data->ps_main_scene_field) = "res://main.vscn";
 
 	vltr_project_init(&data->project_data, data->project_name.utf8().get_data(), "res://main.vscn");
 	String proj_path = data->project_path.path_join("project.vltr");
@@ -65658,7 +65543,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 		data->launched_directly_to_play = true;
 		start_play();
 	}
-	data->ui.needs_redraw = false;
+	std::get<8>(data->ui) = false;
 	process_and_draw();
 }
 
@@ -65680,7 +65565,7 @@ void EditorUI::start_play()
 			data->project_name + " (Running) - Voltaire", DisplayServerEnums::MAIN_WINDOW_ID);
 	}
 	add_log("Started runtime preview.");
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void EditorUI::stop_play()
@@ -65698,7 +65583,7 @@ void EditorUI::stop_play()
 			data->project_name + " - Voltaire Editor", DisplayServerEnums::MAIN_WINDOW_ID);
 	}
 	add_log("Stopped runtime preview.");
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void EditorUI::handle_input_event(const InputEvent& p_event)
@@ -65706,42 +65591,42 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 	if (!data || p_event.is_null()) {
 		return;
 	}
-	data->ui.forward_input(p_event, &EditorUI::handle_input_event);
+	ui_ctx_forward_input(data->ui, p_event, &EditorUI::handle_input_event);
 
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
-		Point2 prev_mouse = data->ui.mouse_pos;
-		data->ui.mouse_pos = p_event.mouse_motion.position;
-		Vector2 delta = data->ui.mouse_pos - prev_mouse;
+		Point2 prev_mouse = std::get<4>(data->ui);
+		std::get<4>(data->ui) = p_event.mouse_motion.position;
+		Vector2 delta = std::get<4>(data->ui) - prev_mouse;
 
 		if (data->playing) {
-			if (ui_buttons_update_hover(data->runtime_buttons, data->ui.mouse_pos)) {
-				data->ui.needs_redraw = true;
+			if (ui_buttons_update_hover(data->runtime_buttons, std::get<4>(data->ui))) {
+				std::get<8>(data->ui) = true;
 			}
 			return;
 		}
 
 		if (data->show_project_settings) {
-			if (data->ps_name_field.selecting) {
-				if (data->ps_name_field.handle_mouse_motion(p_event, data->ui.font, 13)) {
-					data->ui.needs_redraw = true;
+			if (std::get<6>(data->ps_name_field)) {
+				if (ui_tf_handle_mouse_motion(data->ps_name_field, p_event, std::get<5>(data->ui), 13)) {
+					std::get<8>(data->ui) = true;
 				}
 				return;
 			}
-			if (data->ps_main_scene_field.selecting) {
-				if (data->ps_main_scene_field.handle_mouse_motion(p_event, data->ui.font, 13)) {
-					data->ui.needs_redraw = true;
+			if (std::get<6>(data->ps_main_scene_field)) {
+				if (ui_tf_handle_mouse_motion(data->ps_main_scene_field, p_event, std::get<5>(data->ui), 13)) {
+					std::get<8>(data->ui) = true;
 				}
 				return;
 			}
-			if (ui_buttons_update_hover(data->ps_buttons, data->ui.mouse_pos)) {
-				data->ui.needs_redraw = true;
+			if (ui_buttons_update_hover(data->ps_buttons, std::get<4>(data->ui))) {
+				std::get<8>(data->ui) = true;
 			}
 			return;
 		}
 
-		if (data->inspector_name_field.selecting) {
-			if (data->inspector_name_field.handle_mouse_motion(p_event, data->ui.font, 13)) {
-				data->ui.needs_redraw = true;
+		if (std::get<6>(data->inspector_name_field)) {
+			if (ui_tf_handle_mouse_motion(data->inspector_name_field, p_event, std::get<5>(data->ui), 13)) {
+				std::get<8>(data->ui) = true;
 			}
 			return;
 		}
@@ -65750,53 +65635,53 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			Vector2 vp_origin =
 				data->center_viewport_rect.position + Vector2(24.0f, 24.0f) + data->pan_2d;
 			SceneEntity& ent = data->entities[data->selected_entity_idx];
-			std::get<2>(ent) = (data->ui.mouse_pos - vp_origin - data->drag_node_offset).round();
+			std::get<2>(ent) = (std::get<4>(data->ui) - vp_origin - data->drag_node_offset).round();
 			data->scene_dirty = true;
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			return;
 		}
 
 		if (data->panning_viewport) {
 			if (data->view_mode == VIEW_2D) {
 				data->pan_2d += delta;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			else if (data->view_mode == VIEW_3D) {
 				data->orbit_yaw += delta.x * 0.01f;
 				data->orbit_pitch = CLAMP(data->orbit_pitch - delta.y * 0.01f, -1.35f, 1.35f);
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			return;
 		}
 
 		bool changed = false;
-		changed |= ui_buttons_update_hover(data->top_buttons, data->ui.mouse_pos);
-		changed |= ui_buttons_update_hover(data->dock_buttons, data->ui.mouse_pos);
-		changed |= ui_buttons_update_hover(data->inspector_buttons, data->ui.mouse_pos);
+		changed |= ui_buttons_update_hover(data->top_buttons, std::get<4>(data->ui));
+		changed |= ui_buttons_update_hover(data->dock_buttons, std::get<4>(data->ui));
+		changed |= ui_buttons_update_hover(data->inspector_buttons, std::get<4>(data->ui));
 
 		for (uint32_t i = 0; i < data->swatches.size(); i++) {
-			bool h = data->swatches[i].first.second.has_point(data->ui.mouse_pos);
+			bool h = data->swatches[i].first.second.has_point(std::get<4>(data->ui));
 			if (data->swatches[i].second != h) {
 				data->swatches[i].second = h;
 				changed = true;
 			}
 		}
 		for (uint32_t i = 0; i < data->entities.size(); i++) {
-			bool h = std::get<7>(data->entities[i]).has_point(data->ui.mouse_pos);
+			bool h = std::get<7>(data->entities[i]).has_point(std::get<4>(data->ui));
 			if (std::get<8>(data->entities[i]) != h) {
 				std::get<8>(data->entities[i]) = h;
 				changed = true;
 			}
 		}
 		for (uint32_t i = 0; i < data->files.size(); i++) {
-			bool h = data->files[i].second.second.first.has_point(data->ui.mouse_pos);
+			bool h = data->files[i].second.second.first.has_point(std::get<4>(data->ui));
 			if (data->files[i].second.second.second != h) {
 				data->files[i].second.second.second = h;
 				changed = true;
 			}
 		}
 		if (changed) {
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 		}
 		return;
 	}
@@ -65804,41 +65689,41 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 	if (p_event.type == InputEventType::MOUSE_BUTTON) {
 		const MouseButton btn = p_event.mouse_button.button_index;
 		const bool is_pressed = p_event.is_pressed();
-		data->ui.mouse_pos = p_event.mouse_button.position;
+		std::get<4>(data->ui) = p_event.mouse_button.position;
 
 		if (data->show_project_settings) {
 			if (btn != MouseButton::LEFT) {
 				return;
 			}
 			if (is_pressed) {
-				if (ui_buttons_press(data->ps_buttons, data->ui.mouse_pos)) {
-					data->ui.needs_redraw = true;
+				if (ui_buttons_press(data->ps_buttons, std::get<4>(data->ui))) {
+					std::get<8>(data->ui) = true;
 					return;
 				}
-				if (data->ps_name_field.has_point(data->ui.mouse_pos)) {
+				if (ui_tf_has_point(data->ps_name_field, std::get<4>(data->ui))) {
 					data->focus_field = FOCUS_PS_NAME;
-					data->ps_name_field.handle_mouse_button(p_event, data->ui.font, 13);
-					data->ui.needs_redraw = true;
+					ui_tf_handle_mouse_button(data->ps_name_field, p_event, std::get<5>(data->ui), 13);
+					std::get<8>(data->ui) = true;
 					return;
 				}
-				if (data->ps_main_scene_field.has_point(data->ui.mouse_pos)) {
+				if (ui_tf_has_point(data->ps_main_scene_field, std::get<4>(data->ui))) {
 					data->focus_field = FOCUS_PS_MAIN_SCENE;
-					data->ps_main_scene_field.handle_mouse_button(p_event, data->ui.font, 13);
-					data->ui.needs_redraw = true;
+					ui_tf_handle_mouse_button(data->ps_main_scene_field, p_event, std::get<5>(data->ui), 13);
+					std::get<8>(data->ui) = true;
 					return;
 				}
 				data->focus_field = FOCUS_NONE;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			else {
-				if (data->ps_name_field.selecting) {
-					data->ps_name_field.handle_mouse_button(p_event, data->ui.font, 13);
+				if (std::get<6>(data->ps_name_field)) {
+					ui_tf_handle_mouse_button(data->ps_name_field, p_event, std::get<5>(data->ui), 13);
 				}
-				if (data->ps_main_scene_field.selecting) {
-					data->ps_main_scene_field.handle_mouse_button(p_event, data->ui.font, 13);
+				if (std::get<6>(data->ps_main_scene_field)) {
+					ui_tf_handle_mouse_button(data->ps_main_scene_field, p_event, std::get<5>(data->ui), 13);
 				}
-				void (*to_call)() = ui_buttons_release(data->ps_buttons, data->ui.mouse_pos);
-				data->ui.needs_redraw = true;
+				void (*to_call)() = ui_buttons_release(data->ps_buttons, std::get<4>(data->ui));
+				std::get<8>(data->ui) = true;
 				if (to_call) {
 					to_call();
 				}
@@ -65848,16 +65733,16 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 
 		// Scroll wheel in Script view
 		if (is_pressed && !data->playing && data->view_mode == VIEW_SCRIPT &&
-			data->center_viewport_rect.has_point(data->ui.mouse_pos)) {
+			data->center_viewport_rect.has_point(std::get<4>(data->ui))) {
 			if (btn == MouseButton::WHEEL_UP && data->script_scroll_line > 0) {
 				data->script_scroll_line = MAX(0, data->script_scroll_line - 3);
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 			if (btn == MouseButton::WHEEL_DOWN) {
 				int max_sc = MAX(0, (int)data->script_lines.size() - 5);
 				data->script_scroll_line = MIN(max_sc, data->script_scroll_line + 3);
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 		}
@@ -65865,7 +65750,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 		// Right or middle mouse drag pans 2D / orbits 3D
 		if (btn == MouseButton::RIGHT || btn == MouseButton::MIDDLE) {
 			if (!data->playing && is_pressed &&
-				data->center_viewport_rect.has_point(data->ui.mouse_pos)) {
+				data->center_viewport_rect.has_point(std::get<4>(data->ui))) {
 				data->panning_viewport = true;
 			}
 			else if (!is_pressed) {
@@ -65880,20 +65765,20 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 
 		if (data->playing) {
 			if (is_pressed) {
-				bool hit_btn = ui_buttons_press(data->runtime_buttons, data->ui.mouse_pos);
+				bool hit_btn = ui_buttons_press(data->runtime_buttons, std::get<4>(data->ui));
 				// Clicking in the runtime arena gives moving entities an interactive bounce impulse
-				if (!hit_btn && data->center_viewport_rect.has_point(data->ui.mouse_pos)) {
+				if (!hit_btn && data->center_viewport_rect.has_point(std::get<4>(data->ui))) {
 					for (uint32_t i = 1; i < data->entities.size(); i++) {
 						std::get<6>(data->entities[i]) =
 							Vector2(-std::get<6>(data->entities[i]).y * 1.05f,
 								std::get<6>(data->entities[i]).x * 1.05f);
 					}
 				}
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			else {
-				void (*to_call)() = ui_buttons_release(data->runtime_buttons, data->ui.mouse_pos);
-				data->ui.needs_redraw = true;
+				void (*to_call)() = ui_buttons_release(data->runtime_buttons, std::get<4>(data->ui));
+				std::get<8>(data->ui) = true;
 				if (to_call) {
 					to_call();
 				}
@@ -65904,34 +65789,34 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 		// Editor Mode Left Click
 		if (is_pressed) {
 			bool hit_btn = false;
-			hit_btn |= ui_buttons_press(data->top_buttons, data->ui.mouse_pos);
-			hit_btn |= ui_buttons_press(data->dock_buttons, data->ui.mouse_pos);
-			hit_btn |= ui_buttons_press(data->inspector_buttons, data->ui.mouse_pos);
+			hit_btn |= ui_buttons_press(data->top_buttons, std::get<4>(data->ui));
+			hit_btn |= ui_buttons_press(data->dock_buttons, std::get<4>(data->ui));
+			hit_btn |= ui_buttons_press(data->inspector_buttons, std::get<4>(data->ui));
 			if (hit_btn) {
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 
 			// Inspector node name box focus
-			if (data->inspector_name_field.has_point(data->ui.mouse_pos) &&
+			if (ui_tf_has_point(data->inspector_name_field, std::get<4>(data->ui)) &&
 				_can_modify_selected_node()) {
 				const String& nm = std::get<0>(data->entities[data->selected_entity_idx]);
-				if (data->focus_field != FOCUS_NODE_NAME || data->inspector_name_field.text != nm) {
-					data->inspector_name_field.set_text(nm);
+				if (data->focus_field != FOCUS_NODE_NAME || std::get<1>(data->inspector_name_field) != nm) {
+					ui_tf_set_text(data->inspector_name_field, nm);
 				}
 				data->focus_field = FOCUS_NODE_NAME;
-				data->inspector_name_field.handle_mouse_button(p_event, data->ui.font, 13);
-				data->ui.needs_redraw = true;
+				ui_tf_handle_mouse_button(data->inspector_name_field, p_event, std::get<5>(data->ui), 13);
+				std::get<8>(data->ui) = true;
 				return;
 			}
 
 			// Color swatches
 			if (_can_modify_selected_node()) {
 				for (uint32_t i = 0; i < data->swatches.size(); i++) {
-					if (data->swatches[i].first.second.has_point(data->ui.mouse_pos)) {
+					if (data->swatches[i].first.second.has_point(std::get<4>(data->ui))) {
 						std::get<4>(data->entities[data->selected_entity_idx]) = data->swatches[i].first.first;
 						data->scene_dirty = true;
-						data->ui.needs_redraw = true;
+						std::get<8>(data->ui) = true;
 						return;
 					}
 				}
@@ -65939,17 +65824,17 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 
 			// Scene Tree rows
 			for (uint32_t i = 0; i < data->entities.size(); i++) {
-				if (std::get<7>(data->entities[i]).has_point(data->ui.mouse_pos)) {
+				if (std::get<7>(data->entities[i]).has_point(std::get<4>(data->ui))) {
 					data->selected_entity_idx = (int)i;
 					data->focus_field = FOCUS_NONE;
-					data->ui.needs_redraw = true;
+					std::get<8>(data->ui) = true;
 					return;
 				}
 			}
 
 			// FileSystem rows
 			for (uint32_t i = 0; i < data->files.size(); i++) {
-				if (data->files[i].second.second.first.has_point(data->ui.mouse_pos)) {
+				if (data->files[i].second.second.first.has_point(std::get<4>(data->ui))) {
 					data->selected_file_idx = (int)i;
 					if (!data->files[i].second.first) {
 						open_text_file(data->files[i].first.second);
@@ -65959,24 +65844,24 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 					else {
 						add_log("Folder: res://" + data->files[i].first.first + "/");
 					}
-					data->ui.needs_redraw = true;
+					std::get<8>(data->ui) = true;
 					return;
 				}
 			}
 
 			// Center Viewport click
-			if (data->center_viewport_rect.has_point(data->ui.mouse_pos)) {
+			if (data->center_viewport_rect.has_point(std::get<4>(data->ui))) {
 				if (data->view_mode == VIEW_SCRIPT) {
 					data->focus_field = FOCUS_SCRIPT_EDITOR;
 					int clicked_row = data->script_scroll_line +
-									  (int)((data->ui.mouse_pos.y -
+									  (int)((std::get<4>(data->ui).y -
 												(data->center_viewport_rect.position.y + 38.0f)) /
 											22.0f);
 					if (!data->script_lines.is_empty()) {
 						data->caret_line =
 							CLAMP(clicked_row, 0, (int)data->script_lines.size() - 1);
 					}
-					data->ui.needs_redraw = true;
+					std::get<8>(data->ui) = true;
 					return;
 				}
 				if (data->view_mode == VIEW_2D) {
@@ -65987,43 +65872,43 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 					for (int i = (int)data->entities.size() - 1; i >= 1; i--) {
 						Rect2 world_r(
 							vp_origin + std::get<2>(data->entities[i]), std::get<3>(data->entities[i]));
-						if (world_r.has_point(data->ui.mouse_pos)) {
+						if (world_r.has_point(std::get<4>(data->ui))) {
 							data->selected_entity_idx = i;
 							data->dragging_node_2d = true;
-							data->drag_node_offset = data->ui.mouse_pos - world_r.position;
-							data->ui.needs_redraw = true;
+							data->drag_node_offset = std::get<4>(data->ui) - world_r.position;
+							std::get<8>(data->ui) = true;
 							return;
 						}
 					}
 					// Empty space in 2D viewport pans
 					data->panning_viewport = true;
-					data->ui.needs_redraw = true;
+					std::get<8>(data->ui) = true;
 					return;
 				}
 				if (data->view_mode == VIEW_3D) {
 					data->focus_field = FOCUS_NONE;
 					data->panning_viewport = true;
-					data->ui.needs_redraw = true;
+					std::get<8>(data->ui) = true;
 					return;
 				}
 			}
 
 			data->focus_field = FOCUS_NONE;
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 		}
 		else {
-			if (data->inspector_name_field.selecting) {
-				data->inspector_name_field.handle_mouse_button(p_event, data->ui.font, 13);
+			if (std::get<6>(data->inspector_name_field)) {
+				ui_tf_handle_mouse_button(data->inspector_name_field, p_event, std::get<5>(data->ui), 13);
 			}
 			data->dragging_node_2d = false;
 			data->panning_viewport = false;
 
-			void (*c0)() = ui_buttons_release(data->top_buttons, data->ui.mouse_pos);
-			void (*c1)() = ui_buttons_release(data->dock_buttons, data->ui.mouse_pos);
-			void (*c2)() = ui_buttons_release(data->inspector_buttons, data->ui.mouse_pos);
+			void (*c0)() = ui_buttons_release(data->top_buttons, std::get<4>(data->ui));
+			void (*c1)() = ui_buttons_release(data->dock_buttons, std::get<4>(data->ui));
+			void (*c2)() = ui_buttons_release(data->inspector_buttons, std::get<4>(data->ui));
 			void (*to_call)() = c2 ? c2 : (c1 ? c1 : c0);
 
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			if (to_call) {
 				to_call();
 			}
@@ -66045,13 +65930,13 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 				return;
 			}
 			if (data->focus_field == FOCUS_PS_NAME) {
-				if (data->ps_name_field.handle_key(p_event)) {
-					data->ui.needs_redraw = true;
+				if (ui_tf_handle_key(data->ps_name_field, p_event)) {
+					std::get<8>(data->ui) = true;
 				}
 			}
 			else if (data->focus_field == FOCUS_PS_MAIN_SCENE) {
-				if (data->ps_main_scene_field.handle_key(p_event)) {
-					data->ui.needs_redraw = true;
+				if (ui_tf_handle_key(data->ps_main_scene_field, p_event)) {
+					std::get<8>(data->ui) = true;
 				}
 			}
 			return;
@@ -66071,7 +65956,7 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 		}
 		if (code == Key::ESCAPE) {
 			data->focus_field = FOCUS_NONE;
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			return;
 		}
 
@@ -66083,14 +65968,14 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 					nm = "Node";
 				}
 				data->focus_field = FOCUS_NONE;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
-			data->inspector_name_field.text = nm;
-			if (data->inspector_name_field.handle_key(p_event, '|')) {
-				nm = data->inspector_name_field.text;
+			std::get<1>(data->inspector_name_field) = nm;
+			if (ui_tf_handle_key(data->inspector_name_field, p_event, '|')) {
+				nm = std::get<1>(data->inspector_name_field);
 				data->scene_dirty = true;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			return;
 		}
@@ -66104,19 +65989,19 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 				if (data->caret_line < data->script_scroll_line) {
 					data->script_scroll_line = data->caret_line;
 				}
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 			if (code == Key::DOWN && data->caret_line + 1 < data->script_lines.size()) {
 				data->caret_line++;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 			if (code == Key::ENTER || code == Key::KP_ENTER) {
 				data->script_lines.insert(data->caret_line + 1, "");
 				data->caret_line++;
 				data->script_dirty = true;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 			if (code == Key::BACKSPACE) {
@@ -66129,20 +66014,20 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 					data->caret_line--;
 				}
 				data->script_dirty = true;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 			if (code == Key::TAB) {
 				data->script_lines.write[data->caret_line] += "    ";
 				data->script_dirty = true;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 			char32_t ch = p_event.key.unicode;
 			if (ch >= 32 && ch != 127 && !p_event.is_ctrl_pressed() && !p_event.is_meta_pressed()) {
 				data->script_lines.write[data->caret_line] += String::chr(ch);
 				data->script_dirty = true;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 		}
@@ -66155,22 +66040,22 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			if (code == Key::LEFT) {
 				std::get<2>(ent).x -= step;
 				data->scene_dirty = true;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			else if (code == Key::RIGHT) {
 				std::get<2>(ent).x += step;
 				data->scene_dirty = true;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			else if (code == Key::UP) {
 				std::get<2>(ent).y -= step;
 				data->scene_dirty = true;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			else if (code == Key::DOWN) {
 				std::get<2>(ent).y += step;
 				data->scene_dirty = true;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			else if (code == Key::KEY_DELETE && _can_delete_selected_node()) {
 				_delete_selected_node();
@@ -66190,7 +66075,7 @@ void EditorUI::poll(double p_delta)
 	}
 
 	if (data->pending_return_to_pm) {
-		Size2i win_size = data->ui.window_size;
+		Size2i win_size = std::get<3>(data->ui);
 		String last_proj = data->project_path;
 		finalize();
 		if (DisplayServer::is_initialized()) {
@@ -66203,7 +66088,7 @@ void EditorUI::poll(double p_delta)
 				if (std::get<1>(ProjectManager::data->projects[i]) == last_proj) {
 					ProjectManager::data->selected_project_idx = (int)i;
 					ProjectManager::rebuild_filtered_list();
-					ProjectManager::data->ui.needs_redraw = true;
+					std::get<8>(ProjectManager::data->ui) = true;
 					break;
 				}
 			}
@@ -66211,7 +66096,7 @@ void EditorUI::poll(double p_delta)
 		return;
 	}
 
-	data->ui.sync_window_size();
+	ui_ctx_sync_window_size(data->ui);
 
 	if (data->playing) {
 		double dt = CLAMP(p_delta, 0.001, 0.05);
@@ -66246,11 +66131,11 @@ void EditorUI::poll(double p_delta)
 				std::get<6>(e).y = -Math::abs(std::get<6>(e).y);
 			}
 		}
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 
-	if (data->ui.needs_redraw) {
-		data->ui.needs_redraw = false;
+	if (std::get<8>(data->ui)) {
+		std::get<8>(data->ui) = false;
 		process_and_draw();
 	}
 }
@@ -66261,18 +66146,18 @@ void EditorUI::process_and_draw()
 		return;
 	}
 
-	RID ci = data->ui.begin_draw();
+	RID ci = ui_ctx_begin_draw(data->ui);
 	if (!ci.is_valid()) {
 		return;
 	}
 
-	const float W = (float)data->ui.window_size.x;
-	const float H = (float)data->ui.window_size.y;
+	const float W = (float)std::get<3>(data->ui).x;
+	const float H = (float)std::get<3>(data->ui).y;
 	if (W <= 8.0f || H <= 8.0f) {
 		return;
 	}
 
-	const Ref<Font>& font = data->ui.font;
+	const Ref<Font>& font = std::get<5>(data->ui);
 	const Color col_bg(0.08f, 0.09f, 0.11f, 1.0f);
 	const Color col_header(0.12f, 0.14f, 0.17f, 1.0f);
 	const Color col_dock(0.11f, 0.13f, 0.16f, 1.0f);
@@ -66362,7 +66247,7 @@ void EditorUI::process_and_draw()
 	for (uint32_t i = 0; i < data->swatches.size(); i++) {
 		data->swatches[i].first.second = Rect2();
 	}
-	data->inspector_name_field.rect = Rect2();
+	std::get<0>(data->inspector_name_field) = Rect2();
 
 	// 1. Top Editor Bar
 	const float top_h = 46.0f;
@@ -66752,9 +66637,9 @@ void EditorUI::process_and_draw()
 					col_subtext);
 			}
 			iy += 18.0f;
-			data->inspector_name_field.text = std::get<0>(sel);
-			data->inspector_name_field.rect = Rect2(ix + 10.0f, iy, inner_w, 30.0f);
-			data->inspector_name_field.draw(ci, font, data->focus_field == FOCUS_NODE_NAME, 13,
+			std::get<1>(data->inspector_name_field) = std::get<0>(sel);
+			std::get<0>(data->inspector_name_field) = Rect2(ix + 10.0f, iy, inner_w, 30.0f);
+			ui_tf_draw(data->inspector_name_field, ci, font, data->focus_field == FOCUS_NODE_NAME, 13,
 				col_vp_bg, col_accent, col_border);
 			iy += 42.0f;
 
@@ -66853,8 +66738,8 @@ void EditorUI::process_and_draw()
 
 	// 7. Project Settings Modal Overlay (edits project.vltr)
 	ui_buttons_clear_rects(data->ps_buttons);
-	data->ps_name_field.rect = Rect2();
-	data->ps_main_scene_field.rect = Rect2();
+	std::get<0>(data->ps_name_field) = Rect2();
+	std::get<0>(data->ps_main_scene_field) = Rect2();
 
 	if (data->show_project_settings) {
 		Renderer::canvas_item_add_rect(ci, Rect2(0, 0, W, H), Color(0.02f, 0.03f, 0.04f, 0.72f));
@@ -66884,8 +66769,8 @@ void EditorUI::process_and_draw()
 				HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12, col_subtext);
 		}
 		cy += 18.0f;
-		data->ps_name_field.rect = Rect2(inner_x, cy, inner_w, 30.0f);
-		data->ps_name_field.draw(ci, font, data->focus_field == FOCUS_PS_NAME, 13, col_vp_bg,
+		std::get<0>(data->ps_name_field) = Rect2(inner_x, cy, inner_w, 30.0f);
+		ui_tf_draw(data->ps_name_field, ci, font, data->focus_field == FOCUS_PS_NAME, 13, col_vp_bg,
 			col_accent, col_border);
 		cy += 40.0f;
 
@@ -66894,8 +66779,8 @@ void EditorUI::process_and_draw()
 				HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12, col_subtext);
 		}
 		cy += 18.0f;
-		data->ps_main_scene_field.rect = Rect2(inner_x, cy, inner_w, 30.0f);
-		data->ps_main_scene_field.draw(ci, font, data->focus_field == FOCUS_PS_MAIN_SCENE, 13,
+		std::get<0>(data->ps_main_scene_field) = Rect2(inner_x, cy, inner_w, 30.0f);
+		ui_tf_draw(data->ps_main_scene_field, ci, font, data->focus_field == FOCUS_PS_MAIN_SCENE, 13,
 			col_vp_bg, col_accent, col_border);
 		cy += 42.0f;
 
@@ -66962,7 +66847,7 @@ void EditorUI::finalize()
 	if (!data) {
 		return;
 	}
-	data->ui.teardown(&EditorUI::handle_input_event);
+	ui_ctx_teardown(data->ui, &EditorUI::handle_input_event);
 	memdelete(data);
 	data = nullptr;
 	_initialized = false;
@@ -66980,7 +66865,7 @@ void EditorUI::_switch_view_2d()
 	if (data) {
 		data->view_mode = VIEW_2D;
 		data->focus_field = FOCUS_NONE;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -66989,7 +66874,7 @@ void EditorUI::_switch_view_3d()
 	if (data) {
 		data->view_mode = VIEW_3D;
 		data->focus_field = FOCUS_NONE;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -66997,7 +66882,7 @@ void EditorUI::_switch_view_script()
 {
 	if (data) {
 		data->view_mode = VIEW_SCRIPT;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67062,7 +66947,7 @@ void EditorUI::_reset_simulation()
 	for (uint32_t i = 0; i < data->entities.size(); i++) {
 		std::get<5>(data->entities[i]) = std::get<2>(data->entities[i]);
 	}
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void EditorUI::_reset_camera_view()
@@ -67114,7 +66999,7 @@ void EditorUI::_clear_output()
 {
 	if (data) {
 		data->logs.clear();
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67149,7 +67034,7 @@ void EditorUI::_nudge_pos_x_neg()
 	if (_can_modify_selected_node()) {
 		std::get<2>(data->entities[data->selected_entity_idx]).x -= 10.0f;
 		data->scene_dirty = true;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67158,7 +67043,7 @@ void EditorUI::_nudge_pos_x_pos()
 	if (_can_modify_selected_node()) {
 		std::get<2>(data->entities[data->selected_entity_idx]).x += 10.0f;
 		data->scene_dirty = true;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67167,7 +67052,7 @@ void EditorUI::_nudge_pos_y_neg()
 	if (_can_modify_selected_node()) {
 		std::get<2>(data->entities[data->selected_entity_idx]).y -= 10.0f;
 		data->scene_dirty = true;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67176,7 +67061,7 @@ void EditorUI::_nudge_pos_y_pos()
 	if (_can_modify_selected_node()) {
 		std::get<2>(data->entities[data->selected_entity_idx]).y += 10.0f;
 		data->scene_dirty = true;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67186,7 +67071,7 @@ void EditorUI::_nudge_size_w_neg()
 		SceneEntity& e = data->entities[data->selected_entity_idx];
 		std::get<3>(e).x = MAX(16.0f, std::get<3>(e).x - 10.0f);
 		data->scene_dirty = true;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67195,7 +67080,7 @@ void EditorUI::_nudge_size_w_pos()
 	if (_can_modify_selected_node()) {
 		std::get<3>(data->entities[data->selected_entity_idx]).x += 10.0f;
 		data->scene_dirty = true;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67205,7 +67090,7 @@ void EditorUI::_nudge_size_h_neg()
 		SceneEntity& e = data->entities[data->selected_entity_idx];
 		std::get<3>(e).y = MAX(16.0f, std::get<3>(e).y - 10.0f);
 		data->scene_dirty = true;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67214,7 +67099,7 @@ void EditorUI::_nudge_size_h_pos()
 	if (_can_modify_selected_node()) {
 		std::get<3>(data->entities[data->selected_entity_idx]).y += 10.0f;
 		data->scene_dirty = true;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67224,11 +67109,11 @@ void EditorUI::_open_project_settings()
 		return;
 	}
 	data->ps_draft = data->project_data;
-	data->ps_name_field.set_text(String::utf8(data->ps_draft.config.project_name));
-	data->ps_main_scene_field.set_text(String::utf8(data->ps_draft.config.main_scene));
+	ui_tf_set_text(data->ps_name_field, String::utf8(data->ps_draft.config.project_name));
+	ui_tf_set_text(data->ps_main_scene_field, String::utf8(data->ps_draft.config.main_scene));
 	data->show_project_settings = true;
 	data->focus_field = FOCUS_PS_NAME;
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void EditorUI::_close_project_settings()
@@ -67238,7 +67123,7 @@ void EditorUI::_close_project_settings()
 	}
 	data->show_project_settings = false;
 	data->focus_field = FOCUS_NONE;
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void EditorUI::_save_project_settings()
@@ -67246,11 +67131,11 @@ void EditorUI::_save_project_settings()
 	if (!data) {
 		return;
 	}
-	String new_name = data->ps_name_field.text.strip_edges();
+	String new_name = std::get<1>(data->ps_name_field).strip_edges();
 	if (new_name.is_empty()) {
 		new_name = "Voltaire Project";
 	}
-	String new_scene = data->ps_main_scene_field.text.strip_edges();
+	String new_scene = std::get<1>(data->ps_main_scene_field).strip_edges();
 	if (new_scene.is_empty()) {
 		new_scene = "res://main.vscn";
 	}
@@ -67283,7 +67168,7 @@ void EditorUI::_save_project_settings()
 
 	data->show_project_settings = false;
 	data->focus_field = FOCUS_NONE;
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void EditorUI::_ps_width_dec()
@@ -67292,7 +67177,7 @@ void EditorUI::_ps_width_dec()
 		data->ps_draft.config.window_width = MAX(320u,
 			data->ps_draft.config.window_width > 80u ? data->ps_draft.config.window_width - 80u
 													: 320u);
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67300,7 +67185,7 @@ void EditorUI::_ps_width_inc()
 {
 	if (data) {
 		data->ps_draft.config.window_width = MIN(7680u, data->ps_draft.config.window_width + 80u);
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67310,7 +67195,7 @@ void EditorUI::_ps_height_dec()
 		data->ps_draft.config.window_height = MAX(240u,
 			data->ps_draft.config.window_height > 45u ? data->ps_draft.config.window_height - 45u
 													 : 240u);
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67318,7 +67203,7 @@ void EditorUI::_ps_height_inc()
 {
 	if (data) {
 		data->ps_draft.config.window_height = MIN(4320u, data->ps_draft.config.window_height + 45u);
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67329,7 +67214,7 @@ void EditorUI::_ps_ticks_dec()
 			MAX(10u, data->ps_draft.config.physics_ticks_per_second > 10u
 						 ? data->ps_draft.config.physics_ticks_per_second - 10u
 						 : 10u);
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67338,7 +67223,7 @@ void EditorUI::_ps_ticks_inc()
 	if (data) {
 		data->ps_draft.config.physics_ticks_per_second =
 			MIN(240u, data->ps_draft.config.physics_ticks_per_second + 10u);
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67346,7 +67231,7 @@ void EditorUI::_ps_toggle_vsync()
 {
 	if (data) {
 		data->ps_draft.header.flags ^= PROJECT_FLAG_VSYNC;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67354,7 +67239,7 @@ void EditorUI::_ps_toggle_resizable()
 {
 	if (data) {
 		data->ps_draft.header.flags ^= PROJECT_FLAG_RESIZABLE;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67362,7 +67247,7 @@ void EditorUI::_ps_toggle_borderless()
 {
 	if (data) {
 		data->ps_draft.header.flags ^= PROJECT_FLAG_BORDERLESS;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67370,7 +67255,7 @@ void EditorUI::_ps_toggle_use_3d()
 {
 	if (data) {
 		data->ps_draft.header.flags ^= PROJECT_FLAG_USE_3D;
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -67406,20 +67291,20 @@ static inline int _next_word_boundary(const String& s, int pos)
 	return pos;
 }
 
-int UITextField::hit_test_cursor(const Ref<Font>& p_font, int p_font_size, float p_mouse_x) const
+int ui_tf_hit_test_cursor(const UITextField& p_tf, const Ref<Font>& p_font, int p_font_size, float p_mouse_x)
 {
-	if (p_font.is_null() || text.is_empty()) {
+	if (p_font.is_null() || std::get<1>(p_tf).is_empty()) {
 		return 0;
 	}
-	float local_x = p_mouse_x - (rect.position.x + 10.0f) + scroll_x;
+	float local_x = p_mouse_x - (std::get<0>(p_tf).position.x + 10.0f) + std::get<5>(p_tf);
 	if (local_x <= 0.0f) {
 		return 0;
 	}
-	int len = text.length();
+	int len = std::get<1>(p_tf).length();
 	float prev_w = 0.0f;
 	for (int i = 1; i <= len; i++) {
 		float w =
-			p_font->get_string_size(text.substr(0, i), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size)
+			p_font->get_string_size(std::get<1>(p_tf).substr(0, i), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size)
 				.x;
 		if (local_x < (prev_w + w) * 0.5f) {
 			return i - 1;
@@ -67429,95 +67314,95 @@ int UITextField::hit_test_cursor(const Ref<Font>& p_font, int p_font_size, float
 	return len;
 }
 
-bool UITextField::handle_mouse_button(
-	const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
+bool ui_tf_handle_mouse_button(
+	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
 {
 	if (p_event.type != InputEventType::MOUSE_BUTTON ||
 		p_event.mouse_button.button_index != MouseButton::LEFT) {
 		return false;
 	}
 	if (!p_event.is_pressed()) {
-		if (selecting) {
-			selecting = false;
+		if (std::get<6>(r_tf)) {
+			std::get<6>(r_tf) = false;
 			return true;
 		}
 		return false;
 	}
-	if (!rect.has_point(p_event.mouse_button.position)) {
-		selecting = false;
+	if (!std::get<0>(r_tf).has_point(p_event.mouse_button.position)) {
+		std::get<6>(r_tf) = false;
 		return false;
 	}
 
-	int len = text.length();
-	cursor = CLAMP(cursor, 0, len);
-	anchor = CLAMP(anchor, 0, len);
+	int len = std::get<1>(r_tf).length();
+	std::get<3>(r_tf) = CLAMP(std::get<3>(r_tf), 0, len);
+	std::get<4>(r_tf) = CLAMP(std::get<4>(r_tf), 0, len);
 
 	if (p_event.mouse_button.double_click) {
-		select_all();
-		selecting = false;
+		ui_tf_select_all(r_tf);
+		std::get<6>(r_tf) = false;
 		return true;
 	}
 
-	int idx = hit_test_cursor(p_font, p_font_size, p_event.mouse_button.position.x);
-	cursor = idx;
+	int idx = ui_tf_hit_test_cursor(r_tf, p_font, p_font_size, p_event.mouse_button.position.x);
+	std::get<3>(r_tf) = idx;
 	if (!p_event.is_shift_pressed()) {
-		anchor = idx;
+		std::get<4>(r_tf) = idx;
 	}
-	selecting = true;
+	std::get<6>(r_tf) = true;
 	return true;
 }
 
-bool UITextField::handle_mouse_motion(
-	const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
+bool ui_tf_handle_mouse_motion(
+	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
 {
-	if (!selecting || p_event.type != InputEventType::MOUSE_MOTION) {
+	if (!std::get<6>(r_tf) || p_event.type != InputEventType::MOUSE_MOTION) {
 		return false;
 	}
-	int next = hit_test_cursor(p_font, p_font_size, p_event.mouse_motion.position.x);
-	if (next != cursor) {
-		cursor = next;
+	int next = ui_tf_hit_test_cursor(r_tf, p_font, p_font_size, p_event.mouse_motion.position.x);
+	if (next != std::get<3>(r_tf)) {
+		std::get<3>(r_tf) = next;
 		return true;
 	}
 	return false;
 }
 
-bool UITextField::handle_key(const InputEvent& p_key_event, char32_t p_disallow_char)
+bool ui_tf_handle_key(UITextField& r_tf, const InputEvent& p_key_event, char32_t p_disallow_char)
 {
 	if (p_key_event.type != InputEventType::KEY || !p_key_event.is_pressed()) {
 		return false;
 	}
 
-	int len = text.length();
-	cursor = CLAMP(cursor, 0, len);
-	anchor = CLAMP(anchor, 0, len);
+	int len = std::get<1>(r_tf).length();
+	std::get<3>(r_tf) = CLAMP(std::get<3>(r_tf), 0, len);
+	std::get<4>(r_tf) = CLAMP(std::get<4>(r_tf), 0, len);
 
 	const Key code = p_key_event.key.keycode;
 	const bool ctrl = p_key_event.is_ctrl_pressed() || p_key_event.is_meta_pressed();
 	const bool shift = p_key_event.is_shift_pressed();
 
 	auto erase_selection = [&]() -> bool {
-		int sel_a = MIN(cursor, anchor);
-		int sel_b = MAX(cursor, anchor);
+		int sel_a = MIN(std::get<3>(r_tf), std::get<4>(r_tf));
+		int sel_b = MAX(std::get<3>(r_tf), std::get<4>(r_tf));
 		if (sel_a == sel_b) {
 			return false;
 		}
-		text = text.substr(0, sel_a) + text.substr(sel_b);
-		cursor = anchor = sel_a;
+		std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, sel_a) + std::get<1>(r_tf).substr(sel_b);
+		std::get<3>(r_tf) = std::get<4>(r_tf) = sel_a;
 		return true;
 	};
 
 	// Select All (Ctrl+A)
 	if (ctrl && code == Key::A) {
-		select_all();
+		ui_tf_select_all(r_tf);
 		return true;
 	}
 
 	// Copy / Cut (Ctrl+C / Ctrl+X)
 	if (ctrl && (code == Key::C || code == Key::X)) {
-		int sel_a = MIN(cursor, anchor);
-		int sel_b = MAX(cursor, anchor);
+		int sel_a = MIN(std::get<3>(r_tf), std::get<4>(r_tf));
+		int sel_b = MAX(std::get<3>(r_tf), std::get<4>(r_tf));
 		if (sel_a < sel_b && DisplayServer::is_initialized()) {
-			DisplayServer::clipboard_set(text.substr(sel_a, sel_b - sel_a));
+			DisplayServer::clipboard_set(std::get<1>(r_tf).substr(sel_a, sel_b - sel_a));
 			if (code == Key::X) {
 				erase_selection();
 			}
@@ -67534,9 +67419,9 @@ bool UITextField::handle_key(const InputEvent& p_key_event, char32_t p_disallow_
 		}
 		bool changed = erase_selection();
 		if (!clip.is_empty()) {
-			text = text.substr(0, cursor) + clip + text.substr(cursor);
-			cursor += clip.length();
-			anchor = cursor;
+			std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, std::get<3>(r_tf)) + clip + std::get<1>(r_tf).substr(std::get<3>(r_tf));
+			std::get<3>(r_tf) += clip.length();
+			std::get<4>(r_tf) = std::get<3>(r_tf);
 			changed = true;
 		}
 		return changed;
@@ -67544,21 +67429,21 @@ bool UITextField::handle_key(const InputEvent& p_key_event, char32_t p_disallow_
 
 	// Caret navigation
 	if (code == Key::LEFT || code == Key::RIGHT || code == Key::HOME || code == Key::END) {
-		int next = cursor;
+		int next = std::get<3>(r_tf);
 		if (code == Key::LEFT) {
-			if (!shift && cursor != anchor) {
-				next = MIN(cursor, anchor);
+			if (!shift && std::get<3>(r_tf) != std::get<4>(r_tf)) {
+				next = MIN(std::get<3>(r_tf), std::get<4>(r_tf));
 			}
 			else {
-				next = ctrl ? _prev_word_boundary(text, cursor) : MAX(0, cursor - 1);
+				next = ctrl ? _prev_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf)) : MAX(0, std::get<3>(r_tf) - 1);
 			}
 		}
 		else if (code == Key::RIGHT) {
-			if (!shift && cursor != anchor) {
-				next = MAX(cursor, anchor);
+			if (!shift && std::get<3>(r_tf) != std::get<4>(r_tf)) {
+				next = MAX(std::get<3>(r_tf), std::get<4>(r_tf));
 			}
 			else {
-				next = ctrl ? _next_word_boundary(text, cursor) : MIN(len, cursor + 1);
+				next = ctrl ? _next_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf)) : MIN(len, std::get<3>(r_tf) + 1);
 			}
 		}
 		else if (code == Key::HOME) {
@@ -67567,9 +67452,9 @@ bool UITextField::handle_key(const InputEvent& p_key_event, char32_t p_disallow_
 		else if (code == Key::END) {
 			next = len;
 		}
-		cursor = next;
+		std::get<3>(r_tf) = next;
 		if (!shift) {
-			anchor = cursor;
+			std::get<4>(r_tf) = std::get<3>(r_tf);
 		}
 		return true;
 	}
@@ -67579,10 +67464,10 @@ bool UITextField::handle_key(const InputEvent& p_key_event, char32_t p_disallow_
 		if (erase_selection()) {
 			return true;
 		}
-		if (cursor > 0) {
-			int del_from = ctrl ? _prev_word_boundary(text, cursor) : (cursor - 1);
-			text = text.substr(0, del_from) + text.substr(cursor);
-			cursor = anchor = del_from;
+		if (std::get<3>(r_tf) > 0) {
+			int del_from = ctrl ? _prev_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf)) : (std::get<3>(r_tf) - 1);
+			std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, del_from) + std::get<1>(r_tf).substr(std::get<3>(r_tf));
+			std::get<3>(r_tf) = std::get<4>(r_tf) = del_from;
 			return true;
 		}
 		return false;
@@ -67593,10 +67478,10 @@ bool UITextField::handle_key(const InputEvent& p_key_event, char32_t p_disallow_
 		if (erase_selection()) {
 			return true;
 		}
-		if (cursor < len) {
-			int del_to = ctrl ? _next_word_boundary(text, cursor) : (cursor + 1);
-			text = text.substr(0, cursor) + text.substr(del_to);
-			anchor = cursor;
+		if (std::get<3>(r_tf) < len) {
+			int del_to = ctrl ? _next_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf)) : (std::get<3>(r_tf) + 1);
+			std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, std::get<3>(r_tf)) + std::get<1>(r_tf).substr(del_to);
+			std::get<4>(r_tf) = std::get<3>(r_tf);
 			return true;
 		}
 		return false;
@@ -67606,64 +67491,64 @@ bool UITextField::handle_key(const InputEvent& p_key_event, char32_t p_disallow_
 	char32_t ch = p_key_event.key.unicode;
 	if (ch >= 32 && ch != 127 && ch != p_disallow_char && !ctrl) {
 		erase_selection();
-		text = text.substr(0, cursor) + String::chr(ch) + text.substr(cursor);
-		cursor += 1;
-		anchor = cursor;
+		std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, std::get<3>(r_tf)) + String::chr(ch) + std::get<1>(r_tf).substr(std::get<3>(r_tf));
+		std::get<3>(r_tf) += 1;
+		std::get<4>(r_tf) = std::get<3>(r_tf);
 		return true;
 	}
 
 	return false;
 }
 
-void UITextField::draw(RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_font_size,
-	const Color& p_bg, const Color& p_accent, const Color& p_border, float p_right_reserve) const
+void ui_tf_draw(const UITextField& p_tf, RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_font_size,
+	const Color& p_bg, const Color& p_accent, const Color& p_border, float p_right_reserve)
 {
 	UIDraw::draw_bordered_rect(
-		p_ci, rect, p_bg, p_focused ? p_accent : p_border, p_focused ? 2.0f : 1.0f);
+		p_ci, std::get<0>(p_tf), p_bg, p_focused ? p_accent : p_border, p_focused ? 2.0f : 1.0f);
 
-	const float max_w = rect.size.x - 20.0f - p_right_reserve;
+	const float max_w = std::get<0>(p_tf).size.x - 20.0f - p_right_reserve;
 	if (p_font.is_null() || max_w <= 12.0f) {
 		return;
 	}
 
-	const float text_x = rect.position.x + 10.0f;
-	const float base_y = UIDraw::centered_baseline_y(p_font, rect, p_font_size);
+	const float text_x = std::get<0>(p_tf).position.x + 10.0f;
+	const float base_y = UIDraw::centered_baseline_y(p_font, std::get<0>(p_tf), p_font_size);
 
-	if (text.is_empty()) {
-		if (!placeholder.is_empty()) {
-			p_font->draw_string(p_ci, Point2(text_x, base_y), placeholder,
+	if (std::get<1>(p_tf).is_empty()) {
+		if (!std::get<2>(p_tf).is_empty()) {
+			p_font->draw_string(p_ci, Point2(text_x, base_y), std::get<2>(p_tf),
 				HORIZONTAL_ALIGNMENT_LEFT, max_w, p_font_size, Color(0.58f, 0.64f, 0.72f, 1.0f));
 		}
 		if (p_focused) {
-			float caret_h = MAX(12.0f, rect.size.y - 14.0f);
-			float caret_y = rect.position.y + (rect.size.y - caret_h) * 0.5f;
+			float caret_h = MAX(12.0f, std::get<0>(p_tf).size.y - 14.0f);
+			float caret_y = std::get<0>(p_tf).position.y + (std::get<0>(p_tf).size.y - caret_h) * 0.5f;
 			Renderer::canvas_item_add_rect(p_ci, Rect2(text_x, caret_y, 2.0f, caret_h), p_accent);
 		}
 		return;
 	}
 
-	int len = text.length();
-	int cur = CLAMP(cursor, 0, len);
-	int anc = CLAMP(anchor, 0, len);
+	int len = std::get<1>(p_tf).length();
+	int cur = CLAMP(std::get<3>(p_tf), 0, len);
+	int anc = CLAMP(std::get<4>(p_tf), 0, len);
 
 	auto prefix_w = [&](int idx) -> float {
 		if (idx <= 0) {
 			return 0.0f;
 		}
 		return p_font
-			->get_string_size(text.substr(0, idx), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size)
+			->get_string_size(std::get<1>(p_tf).substr(0, idx), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size)
 			.x;
 	};
 
 	float cur_px = prefix_w(cur);
-	float sx = scroll_x;
+	float sx = std::get<5>(p_tf);
 	if (cur_px - sx > max_w - 4.0f) {
 		sx = cur_px - max_w + 4.0f;
 	}
 	else if (cur_px - sx < 0.0f) {
 		sx = cur_px;
 	}
-	const_cast<UITextField*>(this)->scroll_x = MAX(0.0f, sx);
+	std::get<5>(const_cast<UITextField&>(p_tf)) = MAX(0.0f, sx);
 
 	// Find visible character slice [vis_start, vis_end) that fits inside max_w
 	int vis_start = 0;
@@ -67676,8 +67561,8 @@ void UITextField::draw(RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_
 		vis_end++;
 	}
 
-	const float caret_h = MAX(12.0f, rect.size.y - 12.0f);
-	const float caret_y = rect.position.y + (rect.size.y - caret_h) * 0.5f;
+	const float caret_h = MAX(12.0f, std::get<0>(p_tf).size.y - 12.0f);
+	const float caret_y = std::get<0>(p_tf).position.y + (std::get<0>(p_tf).size.y - caret_h) * 0.5f;
 
 	// Draw selection highlight rectangle
 	if (p_focused && cur != anc) {
@@ -67691,8 +67576,8 @@ void UITextField::draw(RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_
 		}
 	}
 
-	// Draw visible text slice
-	String vis_str = text.substr(vis_start, vis_end - vis_start);
+	// Draw visible std::get<1>(p_tf) slice
+	String vis_str = std::get<1>(p_tf).substr(vis_start, vis_end - vis_start);
 	p_font->draw_string(p_ci, Point2(text_x, base_y), vis_str, HORIZONTAL_ALIGNMENT_LEFT, max_w,
 		p_font_size, Color(0.92f, 0.94f, 0.96f, 1.0f));
 
@@ -67703,98 +67588,98 @@ void UITextField::draw(RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_
 	}
 }
 
-void UIContext::initialize(
-	RID p_viewport_rid, Size2i p_size, Size2i p_default_size, Input::EventDispatchFunc p_handler)
+void ui_ctx_initialize(
+	UIContext& r_ui, RID p_viewport_rid, Size2i p_size, Size2i p_default_size, Input::EventDispatchFunc p_handler)
 {
-	window_size = (p_size.x > 0 && p_size.y > 0) ? p_size : p_default_size;
+	std::get<3>(r_ui) = (p_size.x > 0 && p_size.y > 0) ? p_size : p_default_size;
 
 	if (p_viewport_rid.is_valid()) {
-		viewport_rid = p_viewport_rid;
-		owns_viewport = false;
+		std::get<0>(r_ui) = p_viewport_rid;
+		std::get<7>(r_ui) = false;
 	}
 	else {
-		viewport_rid = Renderer::viewport_create();
-		owns_viewport = true;
+		std::get<0>(r_ui) = Renderer::viewport_create();
+		std::get<7>(r_ui) = true;
 	}
 
-	canvas_rid = Renderer::canvas_create();
-	Renderer::viewport_attach_canvas(viewport_rid, canvas_rid);
-	Renderer::viewport_set_size(viewport_rid, window_size.x, window_size.y);
-	Renderer::viewport_set_active(viewport_rid, true);
-	Renderer::viewport_set_update_mode(viewport_rid, RSE::VIEWPORT_UPDATE_ALWAYS);
-	Renderer::viewport_attach_to_screen(viewport_rid, Rect2(0, 0, window_size.x, window_size.y),
+	std::get<1>(r_ui) = Renderer::canvas_create();
+	Renderer::viewport_attach_canvas(std::get<0>(r_ui), std::get<1>(r_ui));
+	Renderer::viewport_set_size(std::get<0>(r_ui), std::get<3>(r_ui).x, std::get<3>(r_ui).y);
+	Renderer::viewport_set_active(std::get<0>(r_ui), true);
+	Renderer::viewport_set_update_mode(std::get<0>(r_ui), RSE::VIEWPORT_UPDATE_ALWAYS);
+	Renderer::viewport_attach_to_screen(std::get<0>(r_ui), Rect2(0, 0, std::get<3>(r_ui).x, std::get<3>(r_ui).y),
 		DisplayServerEnums::MAIN_WINDOW_ID);
 
-	canvas_item_rid = Renderer::canvas_item_create();
-	Renderer::canvas_item_set_parent(canvas_item_rid, canvas_rid);
-	Renderer::canvas_item_set_visible(canvas_item_rid, true);
+	std::get<2>(r_ui) = Renderer::canvas_item_create();
+	Renderer::canvas_item_set_parent(std::get<2>(r_ui), std::get<1>(r_ui));
+	Renderer::canvas_item_set_visible(std::get<2>(r_ui), true);
 
 	if (ThemeDB::is_initialized()) {
-		font = ThemeDB::get_fallback_font();
+		std::get<5>(r_ui) = ThemeDB::get_fallback_font();
 	}
 
 	if (p_handler && Input::is_initialized() && Input::data) {
-		prev_input_dispatch = Input::data->event_dispatch_function;
+		std::get<6>(r_ui) = Input::data->event_dispatch_function;
 		Input::set_event_dispatch_function(p_handler);
 	}
 
-	needs_redraw = true;
+	std::get<8>(r_ui) = true;
 }
 
-void UIContext::teardown(Input::EventDispatchFunc p_handler)
+void ui_ctx_teardown(UIContext& r_ui, Input::EventDispatchFunc p_handler)
 {
 	if (p_handler && Input::is_initialized() && Input::data &&
 		Input::data->event_dispatch_function == p_handler) {
-		Input::set_event_dispatch_function(prev_input_dispatch);
+		Input::set_event_dispatch_function(std::get<6>(r_ui));
 	}
-	prev_input_dispatch = nullptr;
+	std::get<6>(r_ui) = nullptr;
 
-	if (canvas_item_rid.is_valid()) {
-		Renderer::free_rid(canvas_item_rid);
-		canvas_item_rid = RID();
+	if (std::get<2>(r_ui).is_valid()) {
+		Renderer::free_rid(std::get<2>(r_ui));
+		std::get<2>(r_ui) = RID();
 	}
-	if (canvas_rid.is_valid()) {
-		Renderer::free_rid(canvas_rid);
-		canvas_rid = RID();
+	if (std::get<1>(r_ui).is_valid()) {
+		Renderer::free_rid(std::get<1>(r_ui));
+		std::get<1>(r_ui) = RID();
 	}
-	if (owns_viewport && viewport_rid.is_valid()) {
-		Renderer::free_rid(viewport_rid);
-		viewport_rid = RID();
+	if (std::get<7>(r_ui) && std::get<0>(r_ui).is_valid()) {
+		Renderer::free_rid(std::get<0>(r_ui));
+		std::get<0>(r_ui) = RID();
 	}
-	owns_viewport = false;
+	std::get<7>(r_ui) = false;
 }
 
-void UIContext::forward_input(const InputEvent& p_event, Input::EventDispatchFunc p_handler) const
+void ui_ctx_forward_input(const UIContext& p_ui, const InputEvent& p_event, Input::EventDispatchFunc p_handler)
 {
-	if (prev_input_dispatch && prev_input_dispatch != p_handler) {
-		prev_input_dispatch(p_event);
+	if (std::get<6>(p_ui) && std::get<6>(p_ui) != p_handler) {
+		std::get<6>(p_ui)(p_event);
 	}
 }
 
-bool UIContext::sync_window_size()
+bool ui_ctx_sync_window_size(UIContext& r_ui)
 {
 	if (!DisplayServer::is_initialized()) {
 		return false;
 	}
 	Size2i ds_size = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
-	if (ds_size.x > 0 && ds_size.y > 0 && ds_size != window_size) {
-		window_size = ds_size;
-		Renderer::viewport_set_size(viewport_rid, window_size.x, window_size.y);
-		Renderer::viewport_attach_to_screen(viewport_rid, Rect2(0, 0, window_size.x, window_size.y),
+	if (ds_size.x > 0 && ds_size.y > 0 && ds_size != std::get<3>(r_ui)) {
+		std::get<3>(r_ui) = ds_size;
+		Renderer::viewport_set_size(std::get<0>(r_ui), std::get<3>(r_ui).x, std::get<3>(r_ui).y);
+		Renderer::viewport_attach_to_screen(std::get<0>(r_ui), Rect2(0, 0, std::get<3>(r_ui).x, std::get<3>(r_ui).y),
 			DisplayServerEnums::MAIN_WINDOW_ID);
-		needs_redraw = true;
+		std::get<8>(r_ui) = true;
 		return true;
 	}
 	return false;
 }
 
-RID UIContext::begin_draw() const
+RID ui_ctx_begin_draw(const UIContext& p_ui)
 {
-	if (!canvas_item_rid.is_valid()) {
+	if (!std::get<2>(p_ui).is_valid()) {
 		return RID();
 	}
-	Renderer::canvas_item_clear(canvas_item_rid);
-	return canvas_item_rid;
+	Renderer::canvas_item_clear(std::get<2>(p_ui));
+	return std::get<2>(p_ui);
 }
 
 void ui_buttons_clear_rects(UIButtonGroup& r_group)
@@ -68291,16 +68176,6 @@ Error DocTools::load_xml(const uint8_t* p_data, int64_t p_size)
 
 Error DocTools::_load(Ref<XMLParser> parser) { return OK; }
 
-void DocTools::remove_doc(const String& p_class_name) {}
-
-bool DocTools::has_doc(const String& p_class_name) { return false; }
-
-void DocTools::generate(unsigned int p_flags) {}
-
-void DocTools::remove_script_doc_by_path(const String& p_path) {}
-
-void DocTools::merge_from(const DocTools& p_data) {}
-
 Error DocTools::save_classes(const String& p_default_path,
 	const HashMap<String, String>& p_class_path, bool p_use_relative_schema)
 {
@@ -68467,7 +68342,7 @@ void ProjectManager::rebuild_filtered_list()
 		return;
 	}
 	data->filtered_indices.clear();
-	String needle = data->search_field.text.strip_edges().to_lower();
+	String needle = std::get<1>(data->search_field).strip_edges().to_lower();
 
 	// Pass 1: favorites first, Pass 2: non-favorites
 	for (int pass = 0; pass < 2; pass++) {
@@ -68507,10 +68382,10 @@ void ProjectManager::initialize(RID p_viewport_rid, Size2i p_size)
 	}
 	data = memnew(Data);
 
-	data->ui.initialize(p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
+	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
 		&ProjectManager::handle_input_event);
 
-	data->search_field.placeholder = "Filter projects by name or path...";
+	std::get<2>(data->search_field) = "Filter projects by name or path...";
 
 	// Top toolbar buttons
 	ui_buttons_add(data->buttons, "+ New Project", &ProjectManager::_new_project, nullptr, true);
@@ -68534,7 +68409,7 @@ void ProjectManager::initialize(RID p_viewport_rid, Size2i p_size)
 	load_projects();
 
 	_initialized = true;
-	data->ui.needs_redraw = false;
+	std::get<8>(data->ui) = false;
 	process_and_draw();
 }
 
@@ -68543,34 +68418,34 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 	if (!data || p_event.is_null()) {
 		return;
 	}
-	data->ui.forward_input(p_event, &ProjectManager::handle_input_event);
+	ui_ctx_forward_input(data->ui, p_event, &ProjectManager::handle_input_event);
 
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
-		data->ui.mouse_pos = p_event.mouse_motion.position;
+		std::get<4>(data->ui) = p_event.mouse_motion.position;
 		bool changed = false;
 
 		if (data->modal_mode != MODAL_NONE) {
-			changed |= ui_buttons_update_hover(data->modal_buttons, data->ui.mouse_pos);
-			changed |= data->modal_primary_field.handle_mouse_motion(p_event, data->ui.font, 14);
-			changed |= data->modal_secondary_field.handle_mouse_motion(p_event, data->ui.font, 14);
+			changed |= ui_buttons_update_hover(data->modal_buttons, std::get<4>(data->ui));
+			changed |= ui_tf_handle_mouse_motion(data->modal_primary_field, p_event, std::get<5>(data->ui), 14);
+			changed |= ui_tf_handle_mouse_motion(data->modal_secondary_field, p_event, std::get<5>(data->ui), 14);
 		}
 		else {
-			changed |= data->search_field.handle_mouse_motion(p_event, data->ui.font, 14);
-			changed |= ui_buttons_update_hover(data->buttons, data->ui.mouse_pos);
-			changed |= ui_buttons_update_hover(data->sidebar_buttons, data->ui.mouse_pos);
+			changed |= ui_tf_handle_mouse_motion(data->search_field, p_event, std::get<5>(data->ui), 14);
+			changed |= ui_buttons_update_hover(data->buttons, std::get<4>(data->ui));
+			changed |= ui_buttons_update_hover(data->sidebar_buttons, std::get<4>(data->ui));
 
-			bool clear_h = !data->search_field.text.is_empty() &&
-						   data->clear_search_rect.has_point(data->ui.mouse_pos);
+			bool clear_h = !std::get<1>(data->search_field).is_empty() &&
+						   data->clear_search_rect.has_point(std::get<4>(data->ui));
 			if (data->clear_search_hovered != clear_h) {
 				data->clear_search_hovered = clear_h;
 				changed = true;
 			}
 
 			int new_hover_proj = -1;
-			if (std::get<0>(data->list_scroll).has_point(data->ui.mouse_pos)) {
+			if (std::get<0>(data->list_scroll).has_point(std::get<4>(data->ui))) {
 				for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
 					int pidx = data->filtered_indices[i];
-					if (std::get<4>(data->projects[pidx]).has_point(data->ui.mouse_pos)) {
+					if (std::get<4>(data->projects[pidx]).has_point(std::get<4>(data->ui))) {
 						new_hover_proj = pidx;
 						break;
 					}
@@ -68590,7 +68465,7 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 		}
 
 		if (changed) {
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 		}
 		return;
 	}
@@ -68598,12 +68473,12 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 	if (p_event.type == InputEventType::MOUSE_BUTTON) {
 		const MouseButton btn = p_event.mouse_button.button_index;
 		const bool is_pressed = p_event.is_pressed();
-		data->ui.mouse_pos = p_event.mouse_button.position;
+		std::get<4>(data->ui) = p_event.mouse_button.position;
 
 		if (is_pressed && data->modal_mode == MODAL_NONE &&
-			std::get<0>(data->list_scroll).has_point(data->ui.mouse_pos)) {
+			std::get<0>(data->list_scroll).has_point(std::get<4>(data->ui))) {
 			if (ui_scroll_handle_wheel(data->list_scroll, btn, 40.0f)) {
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 		}
@@ -68614,28 +68489,28 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 
 		if (data->modal_mode != MODAL_NONE) {
 			if (is_pressed) {
-				bool hit_button = ui_buttons_press(data->modal_buttons, data->ui.mouse_pos);
+				bool hit_button = ui_buttons_press(data->modal_buttons, std::get<4>(data->ui));
 				if (!hit_button) {
-					if (data->modal_primary_field.handle_mouse_button(p_event, data->ui.font, 14)) {
+					if (ui_tf_handle_mouse_button(data->modal_primary_field, p_event, std::get<5>(data->ui), 14)) {
 						data->active_field = FIELD_MODAL_PRIMARY;
 					}
 					else if (data->modal_mode == MODAL_NEW_PROJECT &&
-							   data->modal_secondary_field.handle_mouse_button(
-								   p_event, data->ui.font, 14)) {
+							   ui_tf_handle_mouse_button(data->modal_secondary_field, 
+								   p_event, std::get<5>(data->ui), 14)) {
 						data->active_field = FIELD_MODAL_SECONDARY;
 					}
-					else if (!data->modal_panel_rect.has_point(data->ui.mouse_pos)) {
+					else if (!data->modal_panel_rect.has_point(std::get<4>(data->ui))) {
 						_cancel_modal();
 						return;
 					}
 				}
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			else {
-				data->modal_primary_field.handle_mouse_button(p_event, data->ui.font, 14);
-				data->modal_secondary_field.handle_mouse_button(p_event, data->ui.font, 14);
-				void (*to_invoke)() = ui_buttons_release(data->modal_buttons, data->ui.mouse_pos);
-				data->ui.needs_redraw = true;
+				ui_tf_handle_mouse_button(data->modal_primary_field, p_event, std::get<5>(data->ui), 14);
+				ui_tf_handle_mouse_button(data->modal_secondary_field, p_event, std::get<5>(data->ui), 14);
+				void (*to_invoke)() = ui_buttons_release(data->modal_buttons, std::get<4>(data->ui));
+				std::get<8>(data->ui) = true;
 				if (to_invoke) {
 					to_invoke();
 				}
@@ -68646,21 +68521,21 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 		// Normal (non-modal) left click press / release
 		if (is_pressed) {
 			bool hit_ui = false;
-			hit_ui |= ui_buttons_press(data->buttons, data->ui.mouse_pos);
-			hit_ui |= ui_buttons_press(data->sidebar_buttons, data->ui.mouse_pos);
+			hit_ui |= ui_buttons_press(data->buttons, std::get<4>(data->ui));
+			hit_ui |= ui_buttons_press(data->sidebar_buttons, std::get<4>(data->ui));
 
-			if (!data->search_field.text.is_empty() &&
-				data->clear_search_rect.has_point(data->ui.mouse_pos)) {
-				data->search_field.text = String();
+			if (!std::get<1>(data->search_field).is_empty() &&
+				data->clear_search_rect.has_point(std::get<4>(data->ui))) {
+				std::get<1>(data->search_field) = String();
 				rebuild_filtered_list();
 				data->active_field = FIELD_SEARCH;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 
-			if (data->search_field.handle_mouse_button(p_event, data->ui.font, 14)) {
+			if (ui_tf_handle_mouse_button(data->search_field, p_event, std::get<5>(data->ui), 14)) {
 				data->active_field = FIELD_SEARCH;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 				return;
 			}
 
@@ -68668,17 +68543,17 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 				data->active_field = FIELD_NONE;
 			}
 
-			if (std::get<0>(data->list_scroll).has_point(data->ui.mouse_pos)) {
+			if (std::get<0>(data->list_scroll).has_point(std::get<4>(data->ui))) {
 				for (uint32_t i = 0; i < data->filtered_indices.size(); i++) {
 					int pidx = data->filtered_indices[i];
-					if (std::get<4>(data->projects[pidx]).has_point(data->ui.mouse_pos)) {
+					if (std::get<4>(data->projects[pidx]).has_point(std::get<4>(data->ui))) {
 						data->selected_project_idx = pidx;
 						rebuild_filtered_list();
 						const ProjectEntry& sel = data->projects[pidx];
 						data->status_text = std::get<3>(sel)
 												? vformat("Selected missing project: %s", std::get<1>(sel))
 												: vformat("Selected '%s' (%s)", std::get<0>(sel), std::get<1>(sel));
-						data->ui.needs_redraw = true;
+						std::get<8>(data->ui) = true;
 						if (p_event.mouse_button.double_click && !std::get<3>(sel)) {
 							_edit_selected_project();
 						}
@@ -68687,14 +68562,14 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 				}
 			}
 
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 		}
 		else {
-			data->search_field.handle_mouse_button(p_event, data->ui.font, 14);
-			void (*c0)() = ui_buttons_release(data->buttons, data->ui.mouse_pos);
-			void (*c1)() = ui_buttons_release(data->sidebar_buttons, data->ui.mouse_pos);
+			ui_tf_handle_mouse_button(data->search_field, p_event, std::get<5>(data->ui), 14);
+			void (*c0)() = ui_buttons_release(data->buttons, std::get<4>(data->ui));
+			void (*c1)() = ui_buttons_release(data->sidebar_buttons, std::get<4>(data->ui));
 			void (*to_invoke)() = c1 ? c1 : c0;
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			if (to_invoke) {
 				to_invoke();
 			}
@@ -68710,14 +68585,14 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 				_cancel_modal();
 			}
 			else if (data->active_field == FIELD_SEARCH) {
-				if (!data->search_field.text.is_empty()) {
-					data->search_field.text = String();
+				if (!std::get<1>(data->search_field).is_empty()) {
+					std::get<1>(data->search_field) = String();
 					rebuild_filtered_list();
 				}
 				else {
 					data->active_field = FIELD_NONE;
 				}
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			return;
 		}
@@ -68725,13 +68600,13 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 		if (code == Key::TAB && data->modal_mode == MODAL_NEW_PROJECT) {
 			if (data->active_field == FIELD_MODAL_PRIMARY) {
 				data->active_field = FIELD_MODAL_SECONDARY;
-				data->modal_secondary_field.select_all();
+				ui_tf_select_all(data->modal_secondary_field);
 			}
 			else {
 				data->active_field = FIELD_MODAL_PRIMARY;
-				data->modal_primary_field.select_all();
+				ui_tf_select_all(data->modal_primary_field);
 			}
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			return;
 		}
 
@@ -68741,7 +68616,7 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 			}
 			else if (data->active_field == FIELD_SEARCH) {
 				data->active_field = FIELD_NONE;
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			else if (_has_valid_selected_project()) {
 				_edit_selected_project();
@@ -68761,13 +68636,13 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 		}
 
 		if (target_field) {
-			if (target_field->handle_key(p_event)) {
+			if (ui_tf_handle_key(*target_field, p_event)) {
 				if (data->active_field == FIELD_SEARCH) {
 					std::get<1>(data->list_scroll) = 0.0f;
 					rebuild_filtered_list();
 				}
 				data->modal_error_text = String();
-				data->ui.needs_redraw = true;
+				std::get<8>(data->ui) = true;
 			}
 			return;
 		}
@@ -68792,7 +68667,7 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 			}
 			data->selected_project_idx = data->filtered_indices[cur_pos];
 			rebuild_filtered_list();
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 		}
 	}
 }
@@ -68808,7 +68683,7 @@ void ProjectManager::poll()
 	}
 
 	if (!data->pending_open_path.is_empty()) {
-		Size2i win_size = data->ui.window_size;
+		Size2i win_size = std::get<3>(data->ui);
 		String open_path = data->pending_open_path;
 		String open_name = data->pending_open_name;
 		bool open_play = data->pending_open_play;
@@ -68817,10 +68692,10 @@ void ProjectManager::poll()
 		return;
 	}
 
-	data->ui.sync_window_size();
+	ui_ctx_sync_window_size(data->ui);
 
-	if (data->ui.needs_redraw) {
-		data->ui.needs_redraw = false;
+	if (std::get<8>(data->ui)) {
+		std::get<8>(data->ui) = false;
 		process_and_draw();
 	}
 }
@@ -68831,15 +68706,15 @@ void ProjectManager::process_and_draw()
 		return;
 	}
 
-	RID ci = data->ui.begin_draw();
+	RID ci = ui_ctx_begin_draw(data->ui);
 	if (!ci.is_valid()) {
 		return;
 	}
 
-	const float W = (float)data->ui.window_size.x;
-	const float H = (float)data->ui.window_size.y;
+	const float W = (float)std::get<3>(data->ui).x;
+	const float H = (float)std::get<3>(data->ui).y;
 	const float pad = 24.0f;
-	const Ref<Font>& font = data->ui.font;
+	const Ref<Font>& font = std::get<5>(data->ui);
 
 	// Palette
 	const Color col_bg(0.09f, 0.10f, 0.12f, 1.0f);
@@ -68910,10 +68785,10 @@ void ProjectManager::process_and_draw()
 
 	// 5. Search Bar Box via composed UITextField
 	const float search_h = 38.0f;
-	data->search_field.rect = Rect2(pad, y, content_w, search_h);
-	const bool has_clear = !data->search_field.text.is_empty() && content_w > 64.0f;
+	std::get<0>(data->search_field) = Rect2(pad, y, content_w, search_h);
+	const bool has_clear = !std::get<1>(data->search_field).is_empty() && content_w > 64.0f;
 	const float clear_reserve = has_clear ? 36.0f : 0.0f;
-	data->search_field.draw(ci, font, data->active_field == FIELD_SEARCH, 14, col_search_bg,
+	ui_tf_draw(data->search_field, ci, font, data->active_field == FIELD_SEARCH, 14, col_search_bg,
 		col_accent, col_border, clear_reserve);
 
 	data->clear_search_rect = Rect2();
@@ -69126,8 +69001,8 @@ void ProjectManager::process_and_draw()
 				HORIZONTAL_ALIGNMENT_LEFT, inner_w, 13, col_subtext);
 		}
 		cy += 18.0f;
-		data->modal_primary_field.rect = Rect2(mx + 18.0f, cy, inner_w, 34.0f);
-		data->modal_primary_field.draw(ci, font, data->active_field == FIELD_MODAL_PRIMARY, 14,
+		std::get<0>(data->modal_primary_field) = Rect2(mx + 18.0f, cy, inner_w, 34.0f);
+		ui_tf_draw(data->modal_primary_field, ci, font, data->active_field == FIELD_MODAL_PRIMARY, 14,
 			col_search_bg, col_accent, modal_field_border);
 		cy += 44.0f;
 
@@ -69138,13 +69013,13 @@ void ProjectManager::process_and_draw()
 					HORIZONTAL_ALIGNMENT_LEFT, inner_w, 13, col_subtext);
 			}
 			cy += 18.0f;
-			data->modal_secondary_field.rect = Rect2(mx + 18.0f, cy, inner_w, 34.0f);
-			data->modal_secondary_field.draw(ci, font, data->active_field == FIELD_MODAL_SECONDARY,
+			std::get<0>(data->modal_secondary_field) = Rect2(mx + 18.0f, cy, inner_w, 34.0f);
+			ui_tf_draw(data->modal_secondary_field, ci, font, data->active_field == FIELD_MODAL_SECONDARY,
 				14, col_search_bg, col_accent, modal_field_border);
 			cy += 42.0f;
 		}
 		else {
-			data->modal_secondary_field.rect = Rect2();
+			std::get<0>(data->modal_secondary_field) = Rect2();
 		}
 
 		// Modal error or target preview hint
@@ -69160,9 +69035,9 @@ void ProjectManager::process_and_draw()
 					HORIZONTAL_ALIGNMENT_LEFT, hint_max_w, 12, col_warn);
 			}
 			else if (data->modal_mode == MODAL_NEW_PROJECT) {
-				String folder_slug = data->modal_primary_field.text.strip_edges();
+				String folder_slug = std::get<1>(data->modal_primary_field).strip_edges();
 				String preview =
-					data->modal_secondary_field.text.strip_edges().path_join(folder_slug);
+					std::get<1>(data->modal_secondary_field).strip_edges().path_join(folder_slug);
 				font->draw_string(ci, Point2(mx + 18.0f, my + mh - 24.0f), preview,
 					HORIZONTAL_ALIGNMENT_LEFT, hint_max_w, 12, col_subtext);
 			}
@@ -69184,7 +69059,7 @@ void ProjectManager::finalize()
 	if (!data) {
 		return;
 	}
-	data->ui.teardown(&ProjectManager::handle_input_event);
+	ui_ctx_teardown(data->ui, &ProjectManager::handle_input_event);
 	memdelete(data);
 	data = nullptr;
 	_initialized = false;
@@ -69196,8 +69071,8 @@ void ProjectManager::_new_project()
 		return;
 	}
 	data->modal_mode = MODAL_NEW_PROJECT;
-	data->modal_primary_field.text = "New Voltaire Project";
-	data->modal_secondary_field.text = _get_default_projects_dir();
+	std::get<1>(data->modal_primary_field) = "New Voltaire Project";
+	std::get<1>(data->modal_secondary_field) = _get_default_projects_dir();
 	data->modal_error_text = String();
 	data->active_field = FIELD_MODAL_PRIMARY;
 	data->modal_buttons.clear();
@@ -69205,7 +69080,7 @@ void ProjectManager::_new_project()
 	ui_buttons_add(data->modal_buttons, "Create", &ProjectManager::_confirm_modal);
 	ui_buttons_add(data->modal_buttons, 
 		"Create & Edit", &ProjectManager::_confirm_modal_and_edit, nullptr, true);
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void ProjectManager::_import_project()
@@ -69214,14 +69089,14 @@ void ProjectManager::_import_project()
 		return;
 	}
 	data->modal_mode = MODAL_IMPORT_PROJECT;
-	data->modal_primary_field.text = _get_default_projects_dir();
-	data->modal_secondary_field.text = String();
+	std::get<1>(data->modal_primary_field) = _get_default_projects_dir();
+	std::get<1>(data->modal_secondary_field) = String();
 	data->modal_error_text = String();
 	data->active_field = FIELD_MODAL_PRIMARY;
 	data->modal_buttons.clear();
 	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
 	ui_buttons_add(data->modal_buttons, "Import", &ProjectManager::_confirm_modal, nullptr, true);
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void ProjectManager::_scan_projects()
@@ -69230,14 +69105,14 @@ void ProjectManager::_scan_projects()
 		return;
 	}
 	data->modal_mode = MODAL_SCAN_PROJECTS;
-	data->modal_primary_field.text = _get_default_projects_dir();
-	data->modal_secondary_field.text = String();
+	std::get<1>(data->modal_primary_field) = _get_default_projects_dir();
+	std::get<1>(data->modal_secondary_field) = String();
 	data->modal_error_text = String();
 	data->active_field = FIELD_MODAL_PRIMARY;
 	data->modal_buttons.clear();
 	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
 	ui_buttons_add(data->modal_buttons, "Scan Folder", &ProjectManager::_confirm_modal, nullptr, true);
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void ProjectManager::_open_donate_page()
@@ -69246,7 +69121,7 @@ void ProjectManager::_open_donate_page()
 	if (data) {
 		data->status_text = (err == OK) ? "Opened support page in browser."
 										: "Support URL: https://ko-fi.com/bendyland";
-		data->ui.needs_redraw = true;
+		std::get<8>(data->ui) = true;
 	}
 }
 
@@ -69281,7 +69156,7 @@ void ProjectManager::_open_selected_folder()
 	Error err = OS::shell_show_in_file_manager(std::get<1>(proj), true);
 	data->status_text = (err == OK) ? vformat("Opened folder: %s", std::get<1>(proj))
 									: vformat("Could not open folder: %s", std::get<1>(proj));
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void ProjectManager::_toggle_favorite_selected()
@@ -69302,7 +69177,7 @@ void ProjectManager::_toggle_favorite_selected()
 	}
 	data->status_text = std::get<2>(proj) ? vformat("Pinned '%s' to favorites.", std::get<0>(proj))
 									  : vformat("Unpinned '%s' from favorites.", std::get<0>(proj));
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void ProjectManager::_remove_selected_project()
@@ -69321,7 +69196,7 @@ void ProjectManager::_remove_selected_project()
 		data->selected_project_idx = -1;
 	}
 	data->status_text = vformat("Removed '%s' from project list.", removed_name);
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void ProjectManager::_quit_manager()
@@ -69338,7 +69213,7 @@ void ProjectManager::_cancel_modal()
 	data->active_field = FIELD_NONE;
 	data->modal_error_text = String();
 	data->modal_buttons.clear();
-	data->ui.needs_redraw = true;
+	std::get<8>(data->ui) = true;
 }
 
 void ProjectManager::_confirm_modal_and_edit()
@@ -69390,35 +69265,35 @@ void ProjectManager::_confirm_modal()
 	};
 
 	if (data->modal_mode == MODAL_NEW_PROJECT) {
-		String proj_name = data->modal_primary_field.text.strip_edges();
-		String parent_dir = data->modal_secondary_field.text.strip_edges().simplify_path();
+		String proj_name = std::get<1>(data->modal_primary_field).strip_edges();
+		String parent_dir = std::get<1>(data->modal_secondary_field).strip_edges().simplify_path();
 		if (proj_name.is_empty()) {
 			data->modal_error_text = "Project name cannot be empty.";
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			return;
 		}
 		if (parent_dir.is_empty()) {
 			data->modal_error_text = "Parent directory cannot be empty.";
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			return;
 		}
 		String target_dir = parent_dir.path_join(proj_name);
 		String proj_file = target_dir.path_join("project.vltr");
 		if (FileAccess::exists(proj_file)) {
 			data->modal_error_text = "A project already exists at that path.";
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			return;
 		}
 		Error dir_err = DirAccess::make_dir_recursive_absolute(target_dir);
 		if (dir_err != OK && !DirAccess::dir_exists_absolute(target_dir)) {
 			data->modal_error_text = "Failed to create project directory.";
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			return;
 		}
 		Ref<FileAccess> fa = FileAccess::open(proj_file, FileAccess::WRITE);
 		if (fa.is_null()) {
 			data->modal_error_text = "Failed to write project.vltr.";
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			return;
 		}
 
@@ -69440,10 +69315,10 @@ void ProjectManager::_confirm_modal()
 
 	if (data->modal_mode == MODAL_IMPORT_PROJECT) {
 		VoltaireProjectFile tmp;
-		String raw_path = data->modal_primary_field.text.strip_edges().simplify_path();
+		String raw_path = std::get<1>(data->modal_primary_field).strip_edges().simplify_path();
 		if (raw_path.is_empty() || !_read_voltaire_project(raw_path, &tmp)) {
 			data->modal_error_text = "Invalid or missing project.vltr in directory.";
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			return;
 		}
 		int idx = register_project_dir(raw_path);
@@ -69457,10 +69332,10 @@ void ProjectManager::_confirm_modal()
 	}
 
 	if (data->modal_mode == MODAL_SCAN_PROJECTS) {
-		String scan_dir = data->modal_primary_field.text.strip_edges().simplify_path();
+		String scan_dir = std::get<1>(data->modal_primary_field).strip_edges().simplify_path();
 		if (scan_dir.is_empty() || !DirAccess::dir_exists_absolute(scan_dir)) {
 			data->modal_error_text = "Directory does not exist.";
-			data->ui.needs_redraw = true;
+			std::get<8>(data->ui) = true;
 			return;
 		}
 		LocalVector<String> found;
@@ -69513,8 +69388,8 @@ bool ProjectManager::_read_voltaire_project(const String& p_dir, VoltaireProject
 
 void EditorSettings::_set_initialized()
 {
-	if (data) {
-		data->initialized = true;
+	if (_data_initialized) {
+		initialized = true;
 	}
 }
 
@@ -69647,13 +69522,13 @@ void EditorSettings::_handle_setting_compatibility()
 
 void EditorSettings::_rename_shortcut(const String& p_old_path, const String& p_new_path)
 {
-	if (!data || !data->shortcuts.has(p_old_path)) {
+	if (!_data_initialized || !shortcuts.has(p_old_path)) {
 		return;
 	}
-	if (!data->shortcuts.has(p_new_path)) {
-		data->shortcuts[p_new_path] = data->shortcuts[p_old_path];
+	if (!shortcuts.has(p_new_path)) {
+		shortcuts[p_new_path] = shortcuts[p_old_path];
 	}
-	data->shortcuts.erase(p_old_path);
+	shortcuts.erase(p_old_path);
 }
 #endif
 
@@ -69661,21 +69536,37 @@ void EditorSettings::_rename_shortcut(const String& p_old_path, const String& p_
 
 void EditorSettings::initialize()
 {
-	if (!data) {
-		data = memnew(Data);
-		data->project_metadata.instantiate();
-		data->initialized = true;
+	if (!_data_initialized) {
+		_data_initialized = true;
+		project_metadata_dirty = false;
+		last_order = 0;
+		save_changed_setting = true;
+		optimize_save = true;
+		project_metadata.instantiate();
+		initialized = true;
 	}
 }
 
 void EditorSettings::finalize()
 {
-	if (!data) {
+	if (!_data_initialized) {
 		return;
 	}
 	save();
-	memdelete(data);
-	data = nullptr;
+	changed_settings = HashSet<String>();
+	auto_language = String();
+	project_metadata.unref();
+	clipboard.unref();
+	shortcuts = HashMap<String, Ref<Shortcut>>();
+	builtin_action_overrides = HashMap<String, List<InputEvent>>();
+	favorites = Vector<String>();
+	favorite_properties = HashMap<String, PackedStringArray>();
+	recent_dirs = Vector<String>();
+#ifndef DISABLE_DEPRECATED
+	compat_map = HashMap<String, String>();
+#endif
+	initialized = false;
+	_data_initialized = false;
 }
 
 String EditorSettings::get_existing_settings_path()
@@ -69713,21 +69604,21 @@ void EditorSettings::init_shortcuts()
 
 void EditorSettings::save()
 {
-	if (!data) {
+	if (!_data_initialized) {
 		return;
 	}
 
-	data->changed_settings.clear();
+	changed_settings.clear();
 	print_verbose("EditorSettings: Save OK!");
 }
 
 PackedStringArray EditorSettings::get_changed_settings()
 {
 	PackedStringArray arr;
-	if (!data) {
+	if (!_data_initialized) {
 		return arr;
 	}
-	for (const String& setting : data->changed_settings) {
+	for (const String& setting : changed_settings) {
 		arr.push_back(setting);
 	}
 
@@ -69736,10 +69627,10 @@ PackedStringArray EditorSettings::get_changed_settings()
 
 bool EditorSettings::check_changed_settings_in_group(const String& p_setting_prefix)
 {
-	if (!data) {
+	if (!_data_initialized) {
 		return false;
 	}
-	for (const String& setting : data->changed_settings) {
+	for (const String& setting : changed_settings) {
 		if (setting.begins_with(p_setting_prefix)) {
 			return true;
 		}
@@ -69750,16 +69641,16 @@ bool EditorSettings::check_changed_settings_in_group(const String& p_setting_pre
 
 void EditorSettings::mark_setting_changed(const String& p_setting)
 {
-	if (!data) {
+	if (!_data_initialized) {
 		return;
 	}
-	data->changed_settings.insert(p_setting);
+	changed_settings.insert(p_setting);
 }
 
 void EditorSettings::set_optimize_save(bool p_optimize)
 {
-	if (data) {
-		data->optimize_save = p_optimize;
+	if (_data_initialized) {
+		optimize_save = p_optimize;
 	}
 }
 
@@ -69769,21 +69660,21 @@ void EditorSettings::set_optimize_save(bool p_optimize)
 
 void EditorSettings::save_project_metadata()
 {
-	if (!data || !data->project_metadata_dirty) {
+	if (!_data_initialized || !project_metadata_dirty) {
 		return;
 	}
 	const String path = _get_project_metadata_path();
-	Error err = data->project_metadata->save(path);
+	Error err = project_metadata->save(path);
 	ERR_FAIL_COND_MSG(err != OK, "Cannot save project metadata to file '" + path + "'.");
-	data->project_metadata_dirty = false;
+	project_metadata_dirty = false;
 }
 
 void EditorSettings::set_favorites_bind(const Vector<String>& p_favorites)
 {
-	if (!data) {
+	if (!_data_initialized) {
 		return;
 	}
-	data->favorites = p_favorites;
+	favorites = p_favorites;
 	String favorites_file;
 	if (Engine::is_project_manager_hint()) {
 		favorites_file = EditorPaths::get_config_dir().path_join("favorite_dirs");
@@ -69794,28 +69685,28 @@ void EditorSettings::set_favorites_bind(const Vector<String>& p_favorites)
 	}
 	Ref<FileAccess> f = FileAccess::open(favorites_file, FileAccess::WRITE);
 	if (f.is_valid()) {
-		for (int i = 0; i < data->favorites.size(); i++) {
-			f->store_line(data->favorites[i]);
+		for (int i = 0; i < favorites.size(); i++) {
+			f->store_line(favorites[i]);
 		}
 	}
 }
 
 Vector<String> EditorSettings::get_favorites()
 {
-	return data ? data->favorites : Vector<String>();
+	return _data_initialized ? favorites : Vector<String>();
 }
 
 Vector<String> EditorSettings::get_favorite_folders()
 {
 	Vector<String> folder_favorites;
-	if (!data) {
+	if (!_data_initialized) {
 		return folder_favorites;
 	}
-	folder_favorites.resize(data->favorites.size());
+	folder_favorites.resize(favorites.size());
 	String* folder_write = folder_favorites.ptrw();
 
 	int i = 0;
-	for (const String& fav : data->favorites) {
+	for (const String& fav : favorites) {
 		if (fav.ends_with("/")) {
 			folder_write[i] = fav;
 			i++;
@@ -69827,7 +69718,7 @@ Vector<String> EditorSettings::get_favorite_folders()
 
 HashMap<String, PackedStringArray> EditorSettings::get_favorite_properties()
 {
-	return data ? HashMap<String, PackedStringArray>(data->favorite_properties)
+	return _data_initialized ? HashMap<String, PackedStringArray>(favorite_properties)
 				: HashMap<String, PackedStringArray>();
 }
 
@@ -69841,10 +69732,10 @@ void EditorSettings::set_recent_dirs(const Vector<String>& p_recent_dirs, bool p
 
 void EditorSettings::set_recent_dirs_bind(const Vector<String>& p_recent_dirs)
 {
-	if (!data) {
+	if (!_data_initialized) {
 		return;
 	}
-	data->recent_dirs = p_recent_dirs;
+	recent_dirs = p_recent_dirs;
 	String recent_dirs_file;
 	if (Engine::is_project_manager_hint()) {
 		recent_dirs_file = EditorPaths::get_config_dir().path_join("recent_dirs");
@@ -69855,15 +69746,15 @@ void EditorSettings::set_recent_dirs_bind(const Vector<String>& p_recent_dirs)
 	}
 	Ref<FileAccess> f = FileAccess::open(recent_dirs_file, FileAccess::WRITE);
 	if (f.is_valid()) {
-		for (int i = 0; i < data->recent_dirs.size(); i++) {
-			f->store_line(data->recent_dirs[i]);
+		for (int i = 0; i < recent_dirs.size(); i++) {
+			f->store_line(recent_dirs[i]);
 		}
 	}
 }
 
 Vector<String> EditorSettings::get_recent_dirs()
 {
-	return data ? data->recent_dirs : Vector<String>();
+	return _data_initialized ? recent_dirs : Vector<String>();
 }
 
 HashMap<String, Color> EditorSettings::get_godot2_text_editor_theme()
@@ -70030,24 +69921,24 @@ float EditorSettings::get_auto_display_scale()
 
 void EditorSettings::_add_shortcut_default(const String& p_path, const Ref<Shortcut>& p_shortcut)
 {
-	if (data) {
-		data->shortcuts[p_path] = p_shortcut;
+	if (_data_initialized) {
+		shortcuts[p_path] = p_shortcut;
 	}
 }
 
 void EditorSettings::remove_shortcut(const String& p_path)
 {
-	if (data) {
-		data->shortcuts.erase(p_path);
+	if (_data_initialized) {
+		shortcuts.erase(p_path);
 	}
 }
 
 bool EditorSettings::is_shortcut(const String& p_path, const InputEvent& p_event)
 {
-	if (!data) {
+	if (!_data_initialized) {
 		return false;
 	}
-	HashMap<String, Ref<Shortcut>>::ConstIterator E = data->shortcuts.find(p_path);
+	HashMap<String, Ref<Shortcut>>::ConstIterator E = shortcuts.find(p_path);
 	ERR_FAIL_COND_V_MSG(!E, false, "Unknown Shortcut: " + p_path + ".");
 
 	return E->value->matches_event(p_event);
@@ -70060,10 +69951,10 @@ bool EditorSettings::has_shortcut(const String& p_path)
 
 Ref<Shortcut> EditorSettings::get_shortcut(const String& p_path)
 {
-	if (!data) {
+	if (!_data_initialized) {
 		return Ref<Shortcut>();
 	}
-	HashMap<String, Ref<Shortcut>>::ConstIterator SC = data->shortcuts.find(p_path);
+	HashMap<String, Ref<Shortcut>>::ConstIterator SC = shortcuts.find(p_path);
 	if (SC) {
 		return SC->value;
 	}
@@ -70074,7 +69965,7 @@ Ref<Shortcut> EditorSettings::get_shortcut(const String& p_path)
 
 	Ref<Shortcut> sc;
 	HashMap<String, List<InputEvent>>::ConstIterator builtin_override =
-		data->builtin_action_overrides.find(p_path);
+		builtin_action_overrides.find(p_path);
 	if (builtin_override) {
 		sc.instantiate();
 		sc->set_events_list(&builtin_override->value);
@@ -70095,7 +69986,7 @@ Ref<Shortcut> EditorSettings::get_shortcut(const String& p_path)
 
 	if (sc.is_valid()) {
 		// Add the shortcut to the list.
-		data->shortcuts[p_path] = sc;
+		shortcuts[p_path] = sc;
 		return sc;
 	}
 
@@ -70115,10 +70006,10 @@ Vector<String> EditorSettings::_get_shortcut_list()
 
 void EditorSettings::get_shortcut_list(List<String>* r_shortcuts)
 {
-	if (!data) {
+	if (!_data_initialized) {
 		return;
 	}
-	for (const KeyValue<String, Ref<Shortcut>>& E : data->shortcuts) {
+	for (const KeyValue<String, Ref<Shortcut>>& E : shortcuts) {
 		r_shortcuts->push_back(E.key);
 	}
 }
@@ -71270,29 +71161,29 @@ bool EditorFileSystem::_scan_extensions() { return true; }
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
 
-bool EditorPaths::are_paths_valid() { return data ? data->paths_valid : false; }
+bool EditorPaths::are_paths_valid() { return _initialized ? paths_valid : false; }
 
-String EditorPaths::get_data_dir() { return data ? data->data_dir : String(); }
+String EditorPaths::get_data_dir() { return _initialized ? data_dir : String(); }
 
-String EditorPaths::get_config_dir() { return data ? data->config_dir : String(); }
+String EditorPaths::get_config_dir() { return _initialized ? config_dir : String(); }
 
-String EditorPaths::get_cache_dir() { return data ? data->cache_dir : String(); }
+String EditorPaths::get_cache_dir() { return _initialized ? cache_dir : String(); }
 
-String EditorPaths::get_temp_dir() { return data ? data->temp_dir : String(); }
+String EditorPaths::get_temp_dir() { return _initialized ? temp_dir : String(); }
 
-String EditorPaths::get_project_data_dir() { return data ? data->project_data_dir : String(); }
+String EditorPaths::get_project_data_dir() { return _initialized ? project_data_dir : String(); }
 
-bool EditorPaths::is_self_contained() { return data ? data->self_contained : false; }
+bool EditorPaths::is_self_contained() { return _initialized ? self_contained : false; }
 
 String EditorPaths::get_self_contained_file()
 {
-	return data ? data->self_contained_file : String();
+	return _initialized ? self_contained_file : String();
 }
 
 String EditorPaths::get_export_templates_dir()
 {
-	ERR_FAIL_NULL_V(data, String());
-	return get_data_dir().path_join(data->export_templates_folder);
+	ERR_FAIL_COND_V(!_initialized, String());
+	return get_data_dir().path_join(export_templates_folder);
 }
 
 String EditorPaths::get_debug_keystore_path()
@@ -71312,48 +71203,65 @@ String EditorPaths::get_project_settings_dir()
 
 String EditorPaths::get_text_editor_themes_dir()
 {
-	ERR_FAIL_NULL_V(data, String());
-	return get_config_dir().path_join(data->text_editor_themes_folder);
+	ERR_FAIL_COND_V(!_initialized, String());
+	return get_config_dir().path_join(text_editor_themes_folder);
 }
 
 String EditorPaths::get_script_templates_dir()
 {
-	ERR_FAIL_NULL_V(data, String());
-	return get_config_dir().path_join(data->script_templates_folder);
+	ERR_FAIL_COND_V(!_initialized, String());
+	return get_config_dir().path_join(script_templates_folder);
 }
 
 String EditorPaths::get_feature_profiles_dir()
 {
-	ERR_FAIL_NULL_V(data, String());
-	return get_config_dir().path_join(data->feature_profiles_folder);
+	ERR_FAIL_COND_V(!_initialized, String());
+	return get_config_dir().path_join(feature_profiles_folder);
 }
 
 void EditorPaths::finalize()
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	memdelete(data);
-	data = nullptr;
+	paths_valid = false;
+	self_contained = false;
+	data_dir = String();
+	config_dir = String();
+	cache_dir = String();
+	temp_dir = String();
+	project_data_dir = String();
+	self_contained_file = String();
+	export_templates_folder = String();
+	text_editor_themes_folder = String();
+	script_templates_folder = String();
+	feature_profiles_folder = String();
+	_initialized = false;
 }
 
 void EditorPaths::initialize()
 {
-	ERR_FAIL_COND(data != nullptr);
-	data = memnew(Data);
+	ERR_FAIL_COND(_initialized);
+	_initialized = true;
+	paths_valid = false;
+	self_contained = false;
+	export_templates_folder = "export_templates";
+	text_editor_themes_folder = "text_editor_themes";
+	script_templates_folder = "script_templates";
+	feature_profiles_folder = "feature_profiles";
 
-	data->project_data_dir = ProjectSettings::get_project_data_path();
+	project_data_dir = ProjectSettings::get_project_data_path();
 
 	// Self-contained mode if a `._sc_` or `_sc_` file is present in executable dir.
 	String exe_path = OS::get_executable_path().get_base_dir();
 	Ref<DirAccess> d = DirAccess::create_for_path(exe_path);
 	if (d->file_exists(exe_path + "/._sc_")) {
-		data->self_contained = true;
-		data->self_contained_file = exe_path + "/._sc_";
+		self_contained = true;
+		self_contained_file = exe_path + "/._sc_";
 	}
 	else if (d->file_exists(exe_path + "/_sc_")) {
-		data->self_contained = true;
-		data->self_contained_file = exe_path + "/_sc_";
+		self_contained = true;
+		self_contained_file = exe_path + "/_sc_";
 	}
 
 	// On macOS, look outside .app bundle, since .app bundle is read-only.
@@ -71363,12 +71271,12 @@ void EditorPaths::initialize()
 		exe_path = exe_path.path_join("../../..").simplify_path();
 		d = DirAccess::create_for_path(exe_path);
 		if (d->file_exists(exe_path + "/._sc_")) {
-			data->self_contained = true;
-			data->self_contained_file = exe_path + "/._sc_";
+			self_contained = true;
+			self_contained_file = exe_path + "/._sc_";
 		}
 		else if (d->file_exists(exe_path + "/_sc_")) {
-			data->self_contained = true;
-			data->self_contained_file = exe_path + "/_sc_";
+			self_contained = true;
+			self_contained_file = exe_path + "/_sc_";
 		}
 	}
 
@@ -71376,37 +71284,37 @@ void EditorPaths::initialize()
 	String config_path;
 	String cache_path;
 
-	if (data->self_contained) {
+	if (self_contained) {
 		// editor is self contained, all in same folder
 		data_path = exe_path;
-		data->data_dir = data_path.path_join("editor_data");
+		data_dir = data_path.path_join("editor_data");
 		config_path = exe_path;
-		data->config_dir = data->data_dir;
+		config_dir = data_dir;
 		cache_path = exe_path;
-		data->cache_dir = data->data_dir.path_join("cache");
-		data->temp_dir = data->data_dir.path_join("temp");
+		cache_dir = data_dir.path_join("cache");
+		temp_dir = data_dir.path_join("temp");
 	}
 	else {
 		// Typically XDG_DATA_HOME or %APPDATA%.
 		data_path = OS::get_data_path();
-		data->data_dir = data_path.path_join(OS::get_godot_dir_name());
+		data_dir = data_path.path_join(OS::get_godot_dir_name());
 		// Can be different from data_path e.g. on Linux or macOS.
 		config_path = OS::get_config_path();
-		data->config_dir = config_path.path_join(OS::get_godot_dir_name());
+		config_dir = config_path.path_join(OS::get_godot_dir_name());
 		// Can be different from above paths, otherwise a subfolder of data_dir.
 		cache_path = OS::get_cache_path();
 		if (cache_path == data_path) {
-			data->cache_dir = data->data_dir.path_join("cache");
+			cache_dir = data_dir.path_join("cache");
 		}
 		else {
-			data->cache_dir = cache_path.path_join(OS::get_godot_dir_name());
+			cache_dir = cache_path.path_join(OS::get_godot_dir_name());
 		}
-		data->temp_dir = OS::get_temp_path();
+		temp_dir = OS::get_temp_path();
 	}
 
-	data->paths_valid =
+	paths_valid =
 		(!data_path.is_empty() && !config_path.is_empty() && !cache_path.is_empty());
-	ERR_FAIL_COND_MSG(!data->paths_valid, "Editor data, config, or cache paths are invalid.");
+	ERR_FAIL_COND_MSG(!paths_valid, "Editor data, config, or cache paths are invalid.");
 
 	// Validate or create each dir and its relevant subdirectories.
 
@@ -71414,58 +71322,58 @@ void EditorPaths::initialize()
 
 	// Data dir.
 	{
-		if (dir->change_dir(data->data_dir) != OK) {
-			dir->make_dir_recursive(data->data_dir);
-			if (dir->change_dir(data->data_dir) != OK) {
-				ERR_PRINT("Could not create editor data directory: " + data->data_dir);
-				data->paths_valid = false;
+		if (dir->change_dir(data_dir) != OK) {
+			dir->make_dir_recursive(data_dir);
+			if (dir->change_dir(data_dir) != OK) {
+				ERR_PRINT("Could not create editor data directory: " + data_dir);
+				paths_valid = false;
 			}
 		}
 
-		if (!dir->dir_exists(data->export_templates_folder)) {
-			dir->make_dir(data->export_templates_folder);
+		if (!dir->dir_exists(export_templates_folder)) {
+			dir->make_dir(export_templates_folder);
 		}
 	}
 
 	// Config dir.
 	{
-		if (dir->change_dir(data->config_dir) != OK) {
-			dir->make_dir_recursive(data->config_dir);
-			if (dir->change_dir(data->config_dir) != OK) {
-				ERR_PRINT("Could not create editor config directory: " + data->config_dir);
-				data->paths_valid = false;
+		if (dir->change_dir(config_dir) != OK) {
+			dir->make_dir_recursive(config_dir);
+			if (dir->change_dir(config_dir) != OK) {
+				ERR_PRINT("Could not create editor config directory: " + config_dir);
+				paths_valid = false;
 			}
 		}
 
-		if (!dir->dir_exists(data->text_editor_themes_folder)) {
-			dir->make_dir(data->text_editor_themes_folder);
+		if (!dir->dir_exists(text_editor_themes_folder)) {
+			dir->make_dir(text_editor_themes_folder);
 		}
-		if (!dir->dir_exists(data->script_templates_folder)) {
-			dir->make_dir(data->script_templates_folder);
+		if (!dir->dir_exists(script_templates_folder)) {
+			dir->make_dir(script_templates_folder);
 		}
-		if (!dir->dir_exists(data->feature_profiles_folder)) {
-			dir->make_dir(data->feature_profiles_folder);
+		if (!dir->dir_exists(feature_profiles_folder)) {
+			dir->make_dir(feature_profiles_folder);
 		}
 	}
 
 	// Cache dir.
 	{
-		if (dir->change_dir(data->cache_dir) != OK) {
-			dir->make_dir_recursive(data->cache_dir);
-			if (dir->change_dir(data->cache_dir) != OK) {
-				ERR_PRINT("Could not create editor cache directory: " + data->cache_dir);
-				data->paths_valid = false;
+		if (dir->change_dir(cache_dir) != OK) {
+			dir->make_dir_recursive(cache_dir);
+			if (dir->change_dir(cache_dir) != OK) {
+				ERR_PRINT("Could not create editor cache directory: " + cache_dir);
+				paths_valid = false;
 			}
 		}
 	}
 
 	// Temporary dir.
 	{
-		if (dir->change_dir(data->temp_dir) != OK) {
-			dir->make_dir_recursive(data->temp_dir);
-			if (dir->change_dir(data->temp_dir) != OK) {
-				ERR_PRINT("Could not create editor temporary directory: " + data->temp_dir);
-				data->paths_valid = false;
+		if (dir->change_dir(temp_dir) != OK) {
+			dir->make_dir_recursive(temp_dir);
+			if (dir->change_dir(temp_dir) != OK) {
+				ERR_PRINT("Could not create editor temporary directory: " + temp_dir);
+				paths_valid = false;
 			}
 		}
 	}
@@ -71475,21 +71383,21 @@ void EditorPaths::initialize()
 	if (Engine::is_project_manager_hint() ||
 		(Main::is_cmdline_tool() && !ProjectSettings::is_project_loaded())) {
 		// Nothing to create, use shared editor data dir for shader cache.
-		Engine::set_shader_cache_path(data->data_dir);
+		Engine::set_shader_cache_path(data_dir);
 	}
 	else {
 		Ref<DirAccess> dir_res = DirAccess::create(DirAccess::ACCESS_RESOURCES);
-		if (dir_res->change_dir(data->project_data_dir) != OK) {
-			dir_res->make_dir_recursive(data->project_data_dir);
-			if (dir_res->change_dir(data->project_data_dir) != OK) {
-				ERR_PRINT("Could not create project data directory (" + data->project_data_dir +
+		if (dir_res->change_dir(project_data_dir) != OK) {
+			dir_res->make_dir_recursive(project_data_dir);
+			if (dir_res->change_dir(project_data_dir) != OK) {
+				ERR_PRINT("Could not create project data directory (" + project_data_dir +
 						  ") in: " + dir_res->get_current_dir());
-				data->paths_valid = false;
+				paths_valid = false;
 			}
 		}
 
 		// Check that the project data directory `.gdignore` file exists.
-		String project_data_gdignore_file_path = data->project_data_dir.path_join(".gdignore");
+		String project_data_gdignore_file_path = project_data_dir.path_join(".gdignore");
 		if (!FileAccess::exists(project_data_gdignore_file_path)) {
 			// Add an empty .gdignore file to avoid scan.
 			Ref<FileAccess> f =
@@ -71502,7 +71410,7 @@ void EditorPaths::initialize()
 			}
 		}
 
-		Engine::set_shader_cache_path(data->project_data_dir);
+		Engine::set_shader_cache_path(project_data_dir);
 
 		// Editor metadata dir.
 		if (!dir_res->dir_exists("editor")) {
@@ -73718,16 +73626,17 @@ void initialize_lightmapper_rd_module(ModuleInitializationLevel p_level) {}
 extern bool (*array_mesh_lightmap_unwrap_callback)(float p_texel_size, const float *p_vertices, const float *p_normals, int p_vertex_count, const int *p_indices, int p_index_count, const uint8_t *p_cache_data, bool *r_use_cache, uint8_t **r_mesh_cache, int *r_mesh_cache_size, float **r_uv, int **r_vertex, int *r_vertex_count, int **r_index, int *r_index_count, int *r_size_hint_x, int *r_size_hint_y);
 
 bool xatlas_mesh_lightmap_unwrap_callback(float p_texel_size, const float *p_vertices, const float *p_normals, int p_vertex_count, const int *p_indices, int p_index_count, const uint8_t *p_cache_data, bool *r_use_cache, uint8_t **r_mesh_cache, int *r_mesh_cache_size, float **r_uv, int **r_vertex, int *r_vertex_count, int **r_index, int *r_index_count, int *r_size_hint_x, int *r_size_hint_y) {
-	CryptoCore::HashContext ctx(CryptoCore::HASH_ALG_MD5);
-	ctx.start();
+	CryptoCore::HashContext ctx = CryptoCore::hash_ctx_create(CryptoCore::HASH_ALG_MD5);
+	CryptoCore::hash_ctx_start(ctx);
 
-	ctx.update((unsigned char *)&p_texel_size, sizeof(float));
-	ctx.update((unsigned char *)p_indices, sizeof(int) * p_index_count);
-	ctx.update((unsigned char *)p_vertices, sizeof(float) * p_vertex_count * 3);
-	ctx.update((unsigned char *)p_normals, sizeof(float) * p_vertex_count * 3);
+	CryptoCore::hash_ctx_update(ctx, (unsigned char *)&p_texel_size, sizeof(float));
+	CryptoCore::hash_ctx_update(ctx, (unsigned char *)p_indices, sizeof(int) * p_index_count);
+	CryptoCore::hash_ctx_update(ctx, (unsigned char *)p_vertices, sizeof(float) * p_vertex_count * 3);
+	CryptoCore::hash_ctx_update(ctx, (unsigned char *)p_normals, sizeof(float) * p_vertex_count * 3);
 
 	unsigned char hash[16];
-	ctx.finish(hash);
+	CryptoCore::hash_ctx_finish(ctx, hash);
+	CryptoCore::hash_ctx_free(ctx);
 
 	bool cached = false;
 	unsigned int cache_idx = 0;

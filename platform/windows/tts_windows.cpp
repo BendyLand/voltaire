@@ -276,13 +276,10 @@ using namespace winrt::Windows::UI::ViewManagement::Core;
 
 DispatcherQueueController controller{ nullptr };
 
-struct WinRTWindowData {
-	int64_t id = 0;
-	bool has_disp_info = false;
-	DisplayInformation disp_info{ nullptr };
-	Callable cb;
-	winrt::event_token token{};
-};
+using WinRTWindowDataImpl = std::tuple<int64_t, bool, DisplayInformation, Callable, winrt::event_token>;
+static inline WinRTWindowDataImpl make_winrt_window_data() {
+	return WinRTWindowDataImpl(0, false, DisplayInformation{ nullptr }, Callable(), winrt::event_token{});
+}
 
 bool WinRTUtils::create_queue() {
 	HMODULE coremessaging = LoadLibraryW(L"coremessaging.dll");
@@ -330,15 +327,16 @@ bool WinRTUtils::try_show_onecore_emoji_picker() {
 
 bool WinRTUtils::window_has_display_info(const WinRTWindowData *p_data) {
 	if (p_data) {
-		return p_data->has_disp_info;
+		return std::get<1>(*static_cast<const WinRTWindowDataImpl *>(p_data));
 	} else {
 		return false;
 	}
 }
 
 void WinRTUtils::window_get_advanced_color_info(const WinRTWindowData *p_data, bool &r_hdr_supported, float &r_min_luminance, float &r_max_luminance, float &r_max_average_luminance, float &r_sdr_white_level) {
-	if (p_data && p_data->has_disp_info) {
-		AdvancedColorInfo adv_info = p_data->disp_info.GetAdvancedColorInfo();
+	const WinRTWindowDataImpl *wd = static_cast<const WinRTWindowDataImpl *>(p_data);
+	if (wd && std::get<1>(*wd)) {
+		AdvancedColorInfo adv_info = std::get<2>(*wd).GetAdvancedColorInfo();
 
 		r_hdr_supported = (adv_info.CurrentAdvancedColorKind() == AdvancedColorKind::HighDynamicRange);
 		r_min_luminance = adv_info.MinLuminanceInNits();
@@ -349,17 +347,17 @@ void WinRTUtils::window_get_advanced_color_info(const WinRTWindowData *p_data, b
 }
 
 WinRTWindowData *WinRTUtils::create_wd(HWND p_window, const Callable &p_color_cb, int64_t p_window_id) {
-	WinRTWindowData *wd = memnew(WinRTWindowData);
+	WinRTWindowDataImpl *wd = memnew(WinRTWindowDataImpl(make_winrt_window_data()));
 
-	wd->id = p_window_id;
-	wd->cb = p_color_cb;
+	std::get<0>(*wd) = p_window_id;
+	std::get<3>(*wd) = p_color_cb;
 	if (ApiInformation::IsApiContractPresent(L"Windows.Foundation.UniversalApiContract", 6)) {
 		try {
-			HRESULT res = winrt::get_activation_factory<DisplayInformation, IDisplayInformationStaticsInterop>()->GetForWindow(p_window, winrt::guid_of<DisplayInformation>(), winrt::put_abi(wd->disp_info));
-			if (res == S_OK && wd->disp_info) {
-				wd->has_disp_info = true;
-				wd->token = wd->disp_info.AdvancedColorInfoChanged([wd](const DisplayInformation &p_sender, auto &&) {
-					wd->cb.call_deferred(wd->id);
+			HRESULT res = winrt::get_activation_factory<DisplayInformation, IDisplayInformationStaticsInterop>()->GetForWindow(p_window, winrt::guid_of<DisplayInformation>(), winrt::put_abi(std::get<2>(*wd)));
+			if (res == S_OK && std::get<2>(*wd)) {
+				std::get<1>(*wd) = true;
+				std::get<4>(*wd) = std::get<2>(*wd).AdvancedColorInfoChanged([wd](const DisplayInformation &p_sender, auto &&) {
+					std::get<3>(*wd).call_deferred(std::get<0>(*wd));
 				});
 			}
 		} catch (...) {
@@ -372,13 +370,14 @@ WinRTWindowData *WinRTUtils::create_wd(HWND p_window, const Callable &p_color_cb
 }
 
 void WinRTUtils::destroy_wd(WinRTWindowData *p_data) {
-	if (p_data) {
-		if (p_data->token) {
-			p_data->disp_info.AdvancedColorInfoChanged(p_data->token);
+	WinRTWindowDataImpl *wd = static_cast<WinRTWindowDataImpl *>(p_data);
+	if (wd) {
+		if (std::get<4>(*wd)) {
+			std::get<2>(*wd).AdvancedColorInfoChanged(std::get<4>(*wd));
 		}
-		p_data->disp_info = nullptr;
+		std::get<2>(*wd) = nullptr;
 
-		memdelete(p_data);
+		memdelete(wd);
 	}
 }
 
@@ -498,12 +497,12 @@ void TTSDriver::process_events() {
 				one_synth.Options().IncludeWordBoundaryMetadata(true);
 			}
 			if (ApiInformation::IsApiContractPresent(L"Windows.Foundation.UniversalApiContract", 5)) {
-				one_synth.Options().SpeakingRate(CLAMP(message.rate, 0.5, 6.0));
-				one_synth.Options().AudioPitch(CLAMP(message.pitch, 0.0, 2.0));
-				one_synth.Options().AudioVolume(CLAMP((double)message.volume / 100.0, 0.0, 1.0));
+				one_synth.Options().SpeakingRate(CLAMP(std::get<4>(message), 0.5, 6.0));
+				one_synth.Options().AudioPitch(CLAMP(std::get<3>(message), 0.0, 2.0));
+				one_synth.Options().AudioVolume(CLAMP((double)std::get<2>(message) / 100.0, 0.0, 1.0));
 			}
 
-			winrt::hstring name = winrt::hstring((const wchar_t *)message.voice.utf16().get_data());
+			winrt::hstring name = winrt::hstring((const wchar_t *)std::get<1>(message).utf16().get_data());
 			IVectorView<VoiceInformation> voices = SpeechSynthesizer::AllVoices();
 			for (uint32_t i = 0; i < voices.Size(); i++) {
 				VoiceInformation voice = voices.GetAt(i);
@@ -513,7 +512,7 @@ void TTSDriver::process_events() {
 				}
 			}
 
-			string = message.text.utf16();
+			string = std::get<0>(message).utf16();
 			winrt::hstring text = winrt::hstring((const wchar_t *)string.get_data());
 			SpeechSynthesisStream stream = one_synth.SynthesizeTextToStreamAsync(text).get();
 
@@ -565,11 +564,11 @@ void TTSDriver::process_events() {
 				});
 			}
 			media->AutoPlay(true);
-			id = message.id;
+			id = std::get<5>(message);
 			update_requested = false;
 			paused = false;
 			media->Play();
-			DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, message.id);
+			DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, std::get<5>(message));
 			queue.pop_front();
 		}
 		return;
@@ -580,8 +579,8 @@ void TTSDriver::process_events() {
 
 		String text;
 		DWORD flags = SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_XML;
-		String pitch_tag = String("<pitch absmiddle=\"") + String::num_int64(message.pitch * 10 - 10, 10) + String("\">");
-		text = pitch_tag + message.text + String("</pitch>");
+		String pitch_tag = String("<pitch absmiddle=\"") + String::num_int64(std::get<3>(message) * 10 - 10, 10) + String("\">");
+		text = pitch_tag + std::get<0>(message) + String("</pitch>");
 
 		IEnumSpObjectTokens *cpEnum;
 		ISpObjectToken *cpVoiceToken;
@@ -599,7 +598,7 @@ void TTSDriver::process_events() {
 						wchar_t *w_id = nullptr;
 						hr = cpEnum->Next(1, &cpVoiceToken, nullptr);
 						cpVoiceToken->GetId(&w_id);
-						if (String::utf16((const char16_t *)w_id) == message.voice) {
+						if (String::utf16((const char16_t *)w_id) == std::get<1>(message)) {
 							synth->SetVoice(cpVoiceToken);
 							cpVoiceToken->Release();
 							break;
@@ -615,10 +614,10 @@ void TTSDriver::process_events() {
 		UTData ut;
 		ut.first = text.utf16();
 		ut.second.first = pitch_tag.length();
-		ut.second.second = message.id;
+		ut.second.second = std::get<5>(message);
 
-		synth->SetVolume(message.volume);
-		synth->SetRate(10.f * std::log10(message.rate) / std::log10(3.f));
+		synth->SetVolume(std::get<2>(message));
+		synth->SetRate(10.f * std::log10(std::get<4>(message)) / std::log10(3.f));
 		synth->Speak((LPCWSTR)ut.first.get_data(), flags, &stream_number);
 
 		ids[(uint32_t)stream_number] = ut;
@@ -735,13 +734,13 @@ void TTSDriver::speak(const String &p_text, const String &p_voice, int p_volume,
 		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, p_utterance_id);
 		return;
 	}
-	TTSUtterance message;
-	message.text = p_text;
-	message.voice = p_voice;
-	message.volume = CLAMP(p_volume, 0, 100);
-	message.pitch = CLAMP(p_pitch, 0.f, 2.f);
-	message.rate = CLAMP(p_rate, 0.1f, 10.f);
-	message.id = p_utterance_id;
+	TTSUtterance message = make_tts_utterance();
+	std::get<0>(message) = p_text;
+	std::get<1>(message) = p_voice;
+	std::get<2>(message) = CLAMP(p_volume, 0, 100);
+	std::get<3>(message) = CLAMP(p_pitch, 0.f, 2.f);
+	std::get<4>(message) = CLAMP(p_rate, 0.1f, 10.f);
+	std::get<5>(message) = p_utterance_id;
 	queue.push_back(message);
 
 	if (is_paused()) {
@@ -788,7 +787,7 @@ void TTSDriver::stop() {
 #ifdef WINRT_ENABLED
 	if (mode == MODE_ONECORE) {
 		for (TTSUtterance &message : queue) {
-			DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, message.id);
+			DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, std::get<5>(message));
 		}
 		queue.clear();
 		_dispose_current(false, true);
@@ -804,7 +803,7 @@ void TTSDriver::stop() {
 		ids.erase(current_stream);
 	}
 	for (TTSUtterance &message : queue) {
-		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, message.id);
+		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, std::get<5>(message));
 	}
 	queue.clear();
 	synth->Speak(nullptr, SPF_PURGEBEFORESPEAK, nullptr);

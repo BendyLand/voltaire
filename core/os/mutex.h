@@ -189,7 +189,6 @@ public:
 #endif
 
 private:
-	friend class Main;
 
 #ifdef PLATFORM_THREAD_OVERRIDE
 	ID id = UNASSIGNED_ID;
@@ -406,31 +405,31 @@ public:
 	}
 };
 
-class RWLockRead {
-	const RWLock &lock;
+template <bool IsWrite>
+class RWLockGuard {
+	using LockRef = std::conditional_t<IsWrite, RWLock &, const RWLock &>;
+	LockRef lock;
 
 public:
-	_ALWAYS_INLINE_ RWLockRead(const RWLock &p_lock) :
+	_ALWAYS_INLINE_ RWLockGuard(LockRef p_lock) :
 			lock(p_lock) {
-		lock.read_lock();
+		if constexpr (IsWrite) {
+			lock.write_lock();
+		} else {
+			lock.read_lock();
+		}
 	}
-	_ALWAYS_INLINE_ ~RWLockRead() {
-		lock.read_unlock();
+	_ALWAYS_INLINE_ ~RWLockGuard() {
+		if constexpr (IsWrite) {
+			lock.write_unlock();
+		} else {
+			lock.read_unlock();
+		}
 	}
 };
 
-class RWLockWrite {
-	RWLock &lock;
-
-public:
-	_ALWAYS_INLINE_ RWLockWrite(RWLock &p_lock) :
-			lock(p_lock) {
-		lock.write_lock();
-	}
-	_ALWAYS_INLINE_ ~RWLockWrite() {
-		lock.write_unlock();
-	}
-};
+using RWLockRead = RWLockGuard<false>;
+using RWLockWrite = RWLockGuard<true>;
 
 // --- Folded from core/os/semaphore.h ---
 #include "core/typedefs.h"

@@ -31,6 +31,7 @@
 
 #pragma once
 
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include "core/typedefs.h"
@@ -557,6 +558,7 @@ VLTR_GCC_WARNING_POP
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -567,12 +569,7 @@ extern void (*_print_func)(String);
 using PrintHandlerFunc = void (*)(
 	void* p_userdata, const String& p_string, bool p_error, bool p_rich);
 
-struct PrintHandlerList
-{
-	PrintHandlerFunc printfunc = nullptr;
-	void* userdata = nullptr;
-	PrintHandlerList* next = nullptr;
-};
+using PrintHandlerList = std::tuple<PrintHandlerFunc, void*, void*>;
 
 void add_print_handler(PrintHandlerList* p_handler);
 void remove_print_handler(const PrintHandlerList* p_handler);

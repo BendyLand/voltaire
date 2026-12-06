@@ -2109,25 +2109,17 @@ private:
 		MIX_BUFFER_SIZE = 128,
 	};
 
-	struct ClipState
+	using ClipState = std::tuple<Ref<AudioStream>, Ref<AudioStreamPlayback>, bool, double, double, double, int, bool, double>;
+	static inline ClipState make_clip_state()
 	{
-		Ref<AudioStream> stream;
-		Ref<AudioStreamPlayback> playback;
-		bool active = false;
-		double fade_wait = 0; // Time to wait until fade kicks-in
-		double fade_volume = 1.0;
-		double fade_speed = 0; // Fade speed, negative or positive
-		int auto_advance = -1;
-		bool first_mix = true;
-		double previous_position = 0;
-
-		void reset_fade()
-		{
-			fade_wait = 0;
-			fade_volume = 1.0;
-			fade_speed = 0;
-		}
-	};
+		return ClipState(Ref<AudioStream>(), Ref<AudioStreamPlayback>(), false, 0.0, 1.0, 0.0, -1, true, 0.0);
+	}
+	static inline void clip_reset_fade(ClipState& r_state)
+	{
+		std::get<3>(r_state) = 0.0;
+		std::get<4>(r_state) = 1.0;
+		std::get<5>(r_state) = 0.0;
+	}
 
 	Ref<AudioStreamInteractive> stream;
 	bool active = false;
@@ -2710,16 +2702,16 @@ void AudioStreamPlaybackInteractive::stop()
 	active = false;
 
 	for (uint32_t i = 0; i < clips_states.size(); i++) {
-		if (clips_states[i].playback.is_valid()) {
-			clips_states[i].playback->stop();
+		if (std::get<1>(clips_states[i]).is_valid()) {
+			std::get<1>(clips_states[i])->stop();
 		}
-		clips_states[i].fade_speed = 0.0;
-		clips_states[i].fade_volume = 0.0;
-		clips_states[i].fade_wait = 0.0;
-		clips_states[i].reset_fade();
-		clips_states[i].active = false;
-		clips_states[i].auto_advance = -1;
-		clips_states[i].first_mix = true;
+		std::get<5>(clips_states[i]) = 0.0;
+		std::get<4>(clips_states[i]) = 0.0;
+		std::get<3>(clips_states[i]) = 0.0;
+		clip_reset_fade(clips_states[i]);
+		std::get<2>(clips_states[i]) = false;
+		std::get<6>(clips_states[i]) = -1;
+		std::get<7>(clips_states[i]) = true;
 	}
 	clips_playback_current = -1;
 
@@ -2797,8 +2789,8 @@ void AudioStreamPlaybackInteractive::start(double p_from_pos)
 
 	switch (stream->mode) {
 	case AudioStreamInteractive::MODE_CLIPS: {
-		if (clips_states.size() < AudioStreamInteractive::MAX_CLIPS) {
-			clips_states.resize(AudioStreamInteractive::MAX_CLIPS);
+		while (clips_states.size() < AudioStreamInteractive::MAX_CLIPS) {
+			clips_states.push_back(make_clip_state());
 		}
 		if (clips_version != stream->version) {
 			for (int i = 0; i < AudioStreamInteractive::MAX_CLIPS; i++) {
@@ -2806,13 +2798,13 @@ void AudioStreamPlaybackInteractive::start(double p_from_pos)
 				if (i < stream->clip_count && (uint32_t)i < stream->clips.size()) {
 					src_stream = std::get<1>(stream->clips[i]);
 				}
-				if (clips_states[i].stream != src_stream) {
-					clips_states[i].stream.unref();
-					clips_states[i].playback.unref();
+				if (std::get<0>(clips_states[i]) != src_stream) {
+					std::get<0>(clips_states[i]).unref();
+					std::get<1>(clips_states[i]).unref();
 
-					clips_states[i].stream = src_stream;
+					std::get<0>(clips_states[i]) = src_stream;
 					if (src_stream.is_valid()) {
-						clips_states[i].playback = src_stream->instantiate_playback();
+						std::get<1>(clips_states[i]) = src_stream->instantiate_playback();
 					}
 				}
 			}
@@ -2824,7 +2816,7 @@ void AudioStreamPlaybackInteractive::start(double p_from_pos)
 		if (current < 0 || current >= stream->clip_count) {
 			return; // No playback possible.
 		}
-		if (clips_states[current].playback.is_null()) {
+		if (std::get<1>(clips_states[current]).is_null()) {
 			return; // No playback possible.
 		}
 		active = true;
@@ -2912,19 +2904,19 @@ void AudioStreamPlaybackInteractive::start(double p_from_pos)
 void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_advance)
 {
 	ERR_FAIL_INDEX(p_to_clip_index, stream->clip_count);
-	ERR_FAIL_COND(clips_states[p_to_clip_index].playback.is_null());
+	ERR_FAIL_COND(std::get<1>(clips_states[p_to_clip_index]).is_null());
 
 	if (clips_playback_current == -1) {
 		// Nothing to do, start.
 		int current = p_to_clip_index;
 		ClipState& state = clips_states[current];
-		state.active = true;
-		state.fade_wait = 0;
-		state.fade_volume = 1.0;
-		state.fade_speed = 0;
-		state.first_mix = true;
+		std::get<2>(state) = true;
+		std::get<3>(state) = 0;
+		std::get<4>(state) = 1.0;
+		std::get<5>(state) = 0;
+		std::get<7>(state) = true;
 
-		state.playback->start(0);
+		std::get<1>(state)->start(0);
 
 		clips_playback_current = current;
 
@@ -2933,7 +2925,7 @@ void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_
 			std::get<3>(stream->clips[current]) < stream->clip_count &&
 			std::get<3>(stream->clips[current]) != current) {
 			// prepare auto advance
-			state.auto_advance = std::get<3>(stream->clips[current]);
+			std::get<6>(state) = std::get<3>(stream->clips[current]);
 		}
 		return;
 	}
@@ -2942,11 +2934,11 @@ void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_
 		if (i == clips_playback_current || i == p_to_clip_index) {
 			continue;
 		}
-		if (clips_states[i].active &&
-			clips_states[i].fade_wait > 0) { // Waiting to kick in, terminate because change of plans.
-			clips_states[i].playback->stop();
-			clips_states[i].reset_fade();
-			clips_states[i].active = false;
+		if (std::get<2>(clips_states[i]) &&
+			std::get<3>(clips_states[i]) > 0) { // Waiting to kick in, terminate because change of plans.
+			std::get<1>(clips_states[i])->stop();
+			clip_reset_fade(clips_states[i]);
+			std::get<2>(clips_states[i]) = false;
 		}
 	}
 
@@ -2988,16 +2980,16 @@ void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_
 	}
 
 	// Prepare the fadeout
-	float current_pos = from_state.playback->get_playback_position();
+	float current_pos = std::get<1>(from_state)->get_playback_position();
 
 	float src_fade_wait = 0;
 	float dst_seek_to = 0;
 	float fade_speed = 0;
 	bool src_no_loop = false;
 
-	if (from_state.stream->get_bpm()) {
+	if (std::get<0>(from_state)->get_bpm()) {
 		// Check if source speed has BPM, if so, transition syncs to BPM
-		float beat_sec = 60 / float(from_state.stream->get_bpm());
+		float beat_sec = 60 / float(std::get<0>(from_state)->get_bpm());
 		switch (std::get<0>(transition)) {
 		case AudioStreamInteractive::TRANSITION_FROM_TIME_IMMEDIATE: {
 			src_fade_wait = 0;
@@ -3007,8 +2999,8 @@ void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_
 			src_fade_wait = beat_sec - remainder;
 		} break;
 		case AudioStreamInteractive::TRANSITION_FROM_TIME_NEXT_BAR: {
-			if (from_state.stream->get_bar_beats() > 0) {
-				float bar_sec = beat_sec * from_state.stream->get_bar_beats();
+			if (std::get<0>(from_state)->get_bar_beats() > 0) {
+				float bar_sec = beat_sec * std::get<0>(from_state)->get_bar_beats();
 				float remainder = Math::fmod(current_pos, bar_sec);
 				src_fade_wait = bar_sec - remainder;
 			}
@@ -3018,9 +3010,9 @@ void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_
 			}
 		} break;
 		case AudioStreamInteractive::TRANSITION_FROM_TIME_END: {
-			float end = from_state.stream->get_beat_count() > 0
-							? float(from_state.stream->get_beat_count() * beat_sec)
-							: from_state.stream->get_length();
+			float end = std::get<0>(from_state)->get_beat_count() > 0
+							? float(std::get<0>(from_state)->get_beat_count() * beat_sec)
+							: std::get<0>(from_state)->get_length();
 			if (end == 0) {
 				// Stream does not have a length.
 				src_fade_wait = 0;
@@ -3029,7 +3021,7 @@ void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_
 				src_fade_wait = end - current_pos;
 			}
 
-			if (!from_state.stream->has_loop()) {
+			if (!std::get<0>(from_state)->has_loop()) {
 				src_no_loop = true;
 			}
 
@@ -3043,10 +3035,10 @@ void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_
 	else {
 		// Source has no BPM, so just simple transition.
 		if (std::get<0>(transition) == AudioStreamInteractive::TRANSITION_FROM_TIME_END &&
-			from_state.stream->get_length() > 0) {
-			float end = from_state.stream->get_length();
+			std::get<0>(from_state)->get_length() > 0) {
+			float end = std::get<0>(from_state)->get_length();
 			src_fade_wait = end - current_pos;
-			if (!from_state.stream->has_loop()) {
+			if (!std::get<0>(from_state)->has_loop()) {
 				src_no_loop = true;
 			}
 		}
@@ -3057,21 +3049,21 @@ void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_
 	}
 
 	if (std::get<1>(transition) == AudioStreamInteractive::TRANSITION_TO_TIME_PREVIOUS_POSITION &&
-		to_state.stream->get_length() > 0.0) {
-		dst_seek_to = to_state.previous_position;
+		std::get<0>(to_state)->get_length() > 0.0) {
+		dst_seek_to = std::get<8>(to_state);
 	}
 	else if (std::get<1>(transition) == AudioStreamInteractive::TRANSITION_TO_TIME_SAME_POSITION &&
 			 std::get<0>(transition) != AudioStreamInteractive::TRANSITION_FROM_TIME_END &&
-			 to_state.stream->get_length() > 0.0) {
+			 std::get<0>(to_state)->get_length() > 0.0) {
 		// Seeking to basically same position as when we start fading.
 		dst_seek_to = current_pos + src_fade_wait;
 		float end;
-		if (to_state.stream->get_bpm() > 0 && to_state.stream->get_beat_count()) {
-			float beat_sec = 60 / float(to_state.stream->get_bpm());
-			end = to_state.stream->get_beat_count() * beat_sec;
+		if (std::get<0>(to_state)->get_bpm() > 0 && std::get<0>(to_state)->get_beat_count()) {
+			float beat_sec = 60 / float(std::get<0>(to_state)->get_bpm());
+			end = std::get<0>(to_state)->get_beat_count() * beat_sec;
 		}
 		else {
-			end = to_state.stream->get_length();
+			end = std::get<0>(to_state)->get_length();
 		}
 
 		if (dst_seek_to > end) {
@@ -3089,26 +3081,26 @@ void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_
 		std::get<2>(transition) == AudioStreamInteractive::FADE_IN) {
 		if (src_no_loop) {
 			// If there is no fade in the source stream, then let it continue until it ends.
-			from_state.fade_wait = 0;
-			from_state.fade_speed = 0;
+			std::get<3>(from_state) = 0;
+			std::get<5>(from_state) = 0;
 		}
 		else {
 			// Otherwise force a very quick fade to avoid clicks
-			from_state.fade_wait = src_fade_wait;
-			from_state.fade_speed = 1.0 / -0.001;
+			std::get<3>(from_state) = src_fade_wait;
+			std::get<5>(from_state) = 1.0 / -0.001;
 		}
 	}
 	else {
 		// Regular fade.
-		from_state.fade_wait = src_fade_wait;
-		from_state.fade_speed = -fade_speed;
+		std::get<3>(from_state) = src_fade_wait;
+		std::get<5>(from_state) = -fade_speed;
 	}
 	// keep volume, since it may have been fading in from something else.
 
-	to_state.playback->start(dst_seek_to);
-	to_state.active = true;
-	to_state.fade_volume = 0.0;
-	to_state.first_mix = true;
+	std::get<1>(to_state)->start(dst_seek_to);
+	std::get<2>(to_state) = true;
+	std::get<4>(to_state) = 0.0;
+	std::get<7>(to_state) = true;
 
 	int auto_advance_to = -1;
 
@@ -3116,7 +3108,7 @@ void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_
 		AudioStreamInteractive::AUTO_ADVANCE_ENABLED) {
 		int next_clip = std::get<3>(stream->clips[p_to_clip_index]);
 		if (next_clip >= 0 && next_clip < (int)stream->clip_count &&
-			clips_states[next_clip].playback.is_valid() && next_clip != p_to_clip_index &&
+			std::get<1>(clips_states[next_clip]).is_valid() && next_clip != p_to_clip_index &&
 			(!std::get<4>(transition) || next_clip != std::get<5>(transition))) {
 			auto_advance_to = next_clip;
 		}
@@ -3134,63 +3126,63 @@ void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_
 
 	if (std::get<4>(transition) && std::get<5>(transition) >= 0 &&
 		std::get<5>(transition) < (int)stream->clip_count &&
-		clips_states[std::get<5>(transition)].playback.is_valid() &&
+		std::get<1>(clips_states[std::get<5>(transition)]).is_valid() &&
 		clips_playback_current != std::get<5>(transition) &&
 		p_to_clip_index != std::get<5>(transition)) {
 		ClipState& filler_state = clips_states[std::get<5>(transition)];
 
-		filler_state.playback->start(0);
-		filler_state.active = true;
+		std::get<1>(filler_state)->start(0);
+		std::get<2>(filler_state) = true;
 
 		// Filler state does not fade (bake fade in the audio clip if you want fading).
-		filler_state.fade_volume = 1.0;
-		filler_state.fade_speed = 0.0;
+		std::get<4>(filler_state) = 1.0;
+		std::get<5>(filler_state) = 0.0;
 
-		filler_state.fade_wait = src_fade_wait;
-		filler_state.first_mix = true;
+		std::get<3>(filler_state) = src_fade_wait;
+		std::get<7>(filler_state) = true;
 
 		float filler_end;
-		if (filler_state.stream->get_bpm() > 0 && filler_state.stream->get_beat_count() > 0) {
-			float filler_beat_sec = 60 / float(filler_state.stream->get_bpm());
-			filler_end = filler_beat_sec * filler_state.stream->get_beat_count();
+		if (std::get<0>(filler_state)->get_bpm() > 0 && std::get<0>(filler_state)->get_beat_count() > 0) {
+			float filler_beat_sec = 60 / float(std::get<0>(filler_state)->get_bpm());
+			filler_end = filler_beat_sec * std::get<0>(filler_state)->get_beat_count();
 		}
 		else {
-			filler_end = filler_state.stream->get_length();
+			filler_end = std::get<0>(filler_state)->get_length();
 		}
 
-		if (!filler_state.stream->has_loop()) {
+		if (!std::get<0>(filler_state)->has_loop()) {
 			src_no_loop = true;
 		}
 
 		if (std::get<2>(transition) == AudioStreamInteractive::FADE_DISABLED ||
 			std::get<2>(transition) == AudioStreamInteractive::FADE_OUT) {
 			// No fading, immediately start at full volume.
-			to_state.fade_volume = 0.0;
-			to_state.fade_speed = 1.0; // start at full volume, as filler is meant as a transition.
+			std::get<4>(to_state) = 0.0;
+			std::get<5>(to_state) = 1.0; // start at full volume, as filler is meant as a transition.
 		}
 		else {
 			// Fade enable, prepare fade.
-			to_state.fade_volume = 0.0;
-			to_state.fade_speed = fade_speed;
+			std::get<4>(to_state) = 0.0;
+			std::get<5>(to_state) = fade_speed;
 		}
 
-		to_state.fade_wait = src_fade_wait + filler_end;
+		std::get<3>(to_state) = src_fade_wait + filler_end;
 
 	}
 	else {
-		to_state.fade_wait = src_fade_wait;
+		std::get<3>(to_state) = src_fade_wait;
 
 		if (std::get<2>(transition) == AudioStreamInteractive::FADE_DISABLED ||
 			std::get<2>(transition) == AudioStreamInteractive::FADE_OUT) {
-			to_state.fade_volume = 1.0;
-			to_state.fade_speed = 0.0;
+			std::get<4>(to_state) = 1.0;
+			std::get<5>(to_state) = 0.0;
 		}
 		else {
-			to_state.fade_volume = 0.0;
-			to_state.fade_speed = fade_speed;
+			std::get<4>(to_state) = 0.0;
+			std::get<5>(to_state) = fade_speed;
 		}
 
-		to_state.auto_advance = auto_advance_to;
+		std::get<6>(to_state) = auto_advance_to;
 	}
 }
 
@@ -3279,13 +3271,13 @@ void AudioStreamPlaybackInteractive::_mix_internal(int p_frames)
 	bool any_active = false;
 	int count = MIN(stream->clip_count, (int)clips_states.size());
 	for (int i = 0; i < count; i++) {
-		if (!clips_states[i].active) {
+		if (!std::get<2>(clips_states[i])) {
 			continue;
 		}
 
 		_mix_internal_state(i, p_frames);
 
-		any_active = clips_states[i].active || any_active;
+		any_active = std::get<2>(clips_states[i]) || any_active;
 	}
 	if (!any_active) {
 		active = false;
@@ -3302,65 +3294,65 @@ void AudioStreamPlaybackInteractive::_mix_internal_state(int p_state_idx, int p_
 	int from_frame = 0;
 	int queue_next = -1;
 
-	if (state.first_mix) {
+	if (std::get<7>(state)) {
 		// Did not start mixing yet, wait.
 		double mix_time = p_frames * frame_inc;
-		if (state.fade_wait < mix_time) {
+		if (std::get<3>(state) < mix_time) {
 			// time to start!
-			from_frame = state.fade_wait * mix_rate;
-			state.fade_wait = 0;
-			if (state.fade_speed == 0.0) {
-				queue_next = state.auto_advance;
+			from_frame = std::get<3>(state) * mix_rate;
+			std::get<3>(state) = 0;
+			if (std::get<5>(state) == 0.0) {
+				queue_next = std::get<6>(state);
 			}
 			clips_playback_current = p_state_idx;
-			state.first_mix = false;
+			std::get<7>(state) = false;
 		}
 		else {
 			// This is for fade in of new stream.
-			state.fade_wait -= mix_time;
+			std::get<3>(state) -= mix_time;
 			return; // Nothing to do
 		}
 	}
 
-	state.previous_position = state.playback->get_playback_position();
-	state.playback->mix(temp_buffer + from_frame, 1.0, p_frames - from_frame);
+	std::get<8>(state) = std::get<1>(state)->get_playback_position();
+	std::get<1>(state)->mix(temp_buffer + from_frame, 1.0, p_frames - from_frame);
 
-	double frame_fade_inc = state.fade_speed * frame_inc;
+	double frame_fade_inc = std::get<5>(state) * frame_inc;
 	for (int i = from_frame; i < p_frames; i++) {
-		if (state.fade_wait) {
+		if (std::get<3>(state)) {
 			// This is for fade out of existing stream;
-			state.fade_wait -= frame_inc;
-			if (state.fade_wait < 0.0) {
-				state.fade_wait = 0.0;
+			std::get<3>(state) -= frame_inc;
+			if (std::get<3>(state) < 0.0) {
+				std::get<3>(state) = 0.0;
 			}
 		}
 		else if (frame_fade_inc > 0) {
-			state.fade_volume += frame_fade_inc;
-			if (state.fade_volume >= 1.0) {
-				state.fade_speed = 0.0;
+			std::get<4>(state) += frame_fade_inc;
+			if (std::get<4>(state) >= 1.0) {
+				std::get<5>(state) = 0.0;
 				frame_fade_inc = 0.0;
-				state.fade_volume = 1.0;
-				queue_next = state.auto_advance;
+				std::get<4>(state) = 1.0;
+				queue_next = std::get<6>(state);
 			}
 		}
 		else if (frame_fade_inc < 0.0) {
-			state.fade_volume += frame_fade_inc;
-			if (state.fade_volume <= 0.0) {
-				state.fade_speed = 0.0;
+			std::get<4>(state) += frame_fade_inc;
+			if (std::get<4>(state) <= 0.0) {
+				std::get<5>(state) = 0.0;
 				frame_fade_inc = 0.0;
-				state.fade_volume = 0.0;
-				state.playback->stop(); // Stop playback and break, no point to continue mixing
+				std::get<4>(state) = 0.0;
+				std::get<1>(state)->stop(); // Stop playback and break, no point to continue mixing
 				break;
 			}
 		}
 
-		mix_buffer[i] += temp_buffer[i] * state.fade_volume;
-		state.previous_position += frame_inc;
+		mix_buffer[i] += temp_buffer[i] * std::get<4>(state);
+		std::get<8>(state) += frame_inc;
 	}
 
-	if (!state.playback->is_playing()) {
+	if (!std::get<1>(state)->is_playing()) {
 		// It finished because it either reached end or faded out, so deactivate and continue.
-		state.active = false;
+		std::get<2>(state) = false;
 	}
 	if (queue_next != -1) {
 		_queue(queue_next, true);
@@ -3580,10 +3572,10 @@ void AudioStreamPlaybackInteractive::tag_used_streams()
 	default: {
 		int count = MIN(stream->clip_count, (int)clips_states.size());
 		for (int i = 0; i < count; i++) {
-			if (clips_states[i].active && !clips_states[i].first_mix &&
-				clips_states[i].playback->is_playing()) {
-				clips_states[i].stream->tag_used(
-					clips_states[i].playback->get_playback_position());
+			if (std::get<2>(clips_states[i]) && !std::get<7>(clips_states[i]) &&
+				std::get<1>(clips_states[i])->is_playing()) {
+				std::get<0>(clips_states[i])->tag_used(
+					std::get<1>(clips_states[i])->get_playback_position());
 			}
 		}
 		stream->tag_used(0);
@@ -6888,29 +6880,29 @@ Vector<RenderingServerTypes::BlitToScreen> MobileVRInterface::post_draw_viewport
 			p_screen_rect.size * offset_rect.size);
 
 	// and add our blits
-	RenderingServerTypes::BlitToScreen blit;
-	blit.render_target = p_render_target;
-	blit.multi_view_use_layer = true;
-	blit.lens_distortion_apply = true;
-	blit.lens_distortion_k1 = k1;
-	blit.lens_distortion_k2 = k2;
-	blit.lens_distortion_upscale = oversample;
-	blit.lens_distortion_aspect_ratio = aspect;
+	RenderingServerTypes::BlitToScreen blit = RenderingServerTypes::make_blit_to_screen();
+	std::get<0>(blit) = p_render_target;
+	std::get<3>(blit) = true;
+	std::get<5>(blit) = true;
+	std::get<7>(blit) = k1;
+	std::get<8>(blit) = k2;
+	std::get<9>(blit) = oversample;
+	std::get<10>(blit) = aspect;
 
 	// left eye
-	blit.dst_rect = modified_screen_rect;
-	blit.dst_rect.size.width *= 0.5;
-	blit.multi_view_layer = 0;
-	blit.lens_distortion_eye_center.x =
+	std::get<2>(blit) = modified_screen_rect;
+	std::get<2>(blit).size.width *= 0.5;
+	std::get<4>(blit) = 0;
+	std::get<6>(blit).x =
 		((-intraocular_dist / 2.0) + (display_width / 4.0)) / (display_width / 2.0);
 	blit_to_screen.push_back(blit);
 
 	// right eye
-	blit.dst_rect = modified_screen_rect;
-	blit.dst_rect.size.width *= 0.5;
-	blit.dst_rect.position.x += blit.dst_rect.size.width;
-	blit.multi_view_layer = 1;
-	blit.lens_distortion_eye_center.x =
+	std::get<2>(blit) = modified_screen_rect;
+	std::get<2>(blit).size.width *= 0.5;
+	std::get<2>(blit).position.x += std::get<2>(blit).size.width;
+	std::get<4>(blit) = 1;
+	std::get<6>(blit).x =
 		((intraocular_dist / 2.0) - (display_width / 4.0)) / (display_width / 2.0);
 	blit_to_screen.push_back(blit);
 
@@ -8224,38 +8216,6 @@ class CameraFeed;
 
 using StreamingBuffer = Pair<void*, size_t>;
 
-class BufferDecoder final
-{
-public:
-	enum Mode
-	{
-		MODE_NONE,
-		MODE_SEPARATE_YUYV,
-		MODE_YUYV_TO_GRAYSCALE,
-		MODE_YUYV_TO_RGB,
-		MODE_COPY_RGBA,
-		MODE_COPY_LA,
-		MODE_JPEG,
-	};
-
-private:
-	Mode mode = MODE_NONE;
-	CameraFeed* camera_feed = nullptr;
-	Ref<Image> image;
-	Ref<Image> y_image;
-	Ref<Image> cbcr_image;
-	Vector<uint8_t> image_data;
-	Vector<uint8_t> cbcr_image_data;
-	int width = 0;
-	int height = 0;
-	int component_indexes[4] = { 0, 2, 1, 3 };
-
-public:
-	BufferDecoder() = default;
-	BufferDecoder(CameraFeed* p_camera_feed, Mode p_mode = MODE_NONE);
-	void decode(StreamingBuffer p_buffer);
-};
-
 #include <linux/videodev2.h>
 #include "servers/display/display_server.h"
 
@@ -8268,7 +8228,6 @@ struct CameraFeed::PlatformData
 	int file_descriptor = -1;
 	StreamingBuffer* buffers = nullptr;
 	unsigned int buffer_count = 0;
-	BufferDecoder buffer_decoder;
 
 	static void update_buffer_thread_func(void* p_func);
 
@@ -8281,7 +8240,6 @@ struct CameraFeed::PlatformData
 	void _read_frame();
 	void _stop_capturing();
 	void _unmap_buffers(unsigned int p_count);
-	BufferDecoder _create_buffer_decoder();
 	void _start_thread();
 	bool activate();
 	void deactivate() {}
@@ -8600,136 +8558,6 @@ void CameraLinux::set_monitoring_feeds(bool p_monitoring_feeds)
 	}
 }
 
-BufferDecoder::BufferDecoder(CameraFeed* p_camera_feed, Mode p_mode) :
-	mode(p_mode), camera_feed(p_camera_feed)
-{
-	if (!camera_feed || mode == MODE_NONE) {
-		return;
-	}
-	width = std::get<0>(camera_feed->get_format());
-	height = std::get<1>(camera_feed->get_format());
-	image.instantiate();
-
-	switch (std::get<5>(camera_feed->get_format())) {
-	case V4L2_PIX_FMT_YYUV:
-		component_indexes[0] = 0; component_indexes[1] = 1; component_indexes[2] = 2; component_indexes[3] = 3;
-		break;
-	case V4L2_PIX_FMT_YVYU:
-		component_indexes[0] = 0; component_indexes[1] = 2; component_indexes[2] = 3; component_indexes[3] = 1;
-		break;
-	case V4L2_PIX_FMT_UYVY:
-		component_indexes[0] = 1; component_indexes[1] = 3; component_indexes[2] = 0; component_indexes[3] = 2;
-		break;
-	case V4L2_PIX_FMT_VYUY:
-		component_indexes[0] = 1; component_indexes[1] = 3; component_indexes[2] = 2; component_indexes[3] = 0;
-		break;
-	default:
-		component_indexes[0] = 0; component_indexes[1] = 2; component_indexes[2] = 1; component_indexes[3] = 3;
-		break;
-	}
-
-	switch (mode) {
-	case MODE_SEPARATE_YUYV:
-		image_data.resize(width * height);
-		cbcr_image_data.resize(width * height);
-		y_image.instantiate();
-		cbcr_image.instantiate();
-		break;
-	case MODE_YUYV_TO_GRAYSCALE:
-		image_data.resize(width * height);
-		break;
-	case MODE_YUYV_TO_RGB:
-		image_data.resize(width * height * 3);
-		break;
-	case MODE_COPY_RGBA:
-		image_data.resize(width * height * 4);
-		break;
-	case MODE_COPY_LA:
-		image_data.resize(width * height * 2);
-		break;
-	default:
-		break;
-	}
-}
-
-void BufferDecoder::decode(StreamingBuffer p_buffer)
-{
-	if (!camera_feed || mode == MODE_NONE) {
-		return;
-	}
-	uint8_t* src = (uint8_t*)p_buffer.first;
-	switch (mode) {
-	case MODE_SEPARATE_YUYV: {
-		uint8_t* y_dst = (uint8_t*)image_data.ptrw();
-		uint8_t* uv_dst = (uint8_t*)cbcr_image_data.ptrw();
-		uint8_t* y0_src = src + component_indexes[0];
-		uint8_t* y1_src = src + component_indexes[1];
-		uint8_t* u_src = src + component_indexes[2];
-		uint8_t* v_src = src + component_indexes[3];
-		for (int i = 0; i < width * height; i += 2) {
-			*y_dst++ = *y0_src;
-			*y_dst++ = *y1_src;
-			*uv_dst++ = *u_src;
-			*uv_dst++ = *v_src;
-			y0_src += 4; y1_src += 4; u_src += 4; v_src += 4;
-		}
-		y_image->set_data(width, height, false, Image::FORMAT_L8, image_data);
-		cbcr_image->set_data(width, height, false, Image::FORMAT_LA8, cbcr_image_data);
-		camera_feed->set_ycbcr_images(y_image, cbcr_image);
-	} break;
-	case MODE_YUYV_TO_GRAYSCALE: {
-		uint8_t* dst = (uint8_t*)image_data.ptrw();
-		uint8_t* y0_src = src + component_indexes[0];
-		uint8_t* y1_src = src + component_indexes[1];
-		for (int i = 0; i < width * height; i += 2) {
-			*dst++ = *y0_src;
-			*dst++ = *y1_src;
-			y0_src += 4; y1_src += 4;
-		}
-		image->set_data(width, height, false, Image::FORMAT_L8, image_data);
-		camera_feed->set_rgb_image(image);
-	} break;
-	case MODE_YUYV_TO_RGB: {
-		uint8_t* y0_src = src + component_indexes[0];
-		uint8_t* y1_src = src + component_indexes[1];
-		uint8_t* u_src = src + component_indexes[2];
-		uint8_t* v_src = src + component_indexes[3];
-		uint8_t* dst = (uint8_t*)image_data.ptrw();
-		for (int i = 0; i < width * height; i += 2) {
-			int u = *u_src;
-			int v = *v_src;
-			int u1 = (((u - 128) << 7) + (u - 128)) >> 6;
-			int rg = (((u - 128) << 1) + (u - 128) + ((v - 128) << 2) + ((v - 128) << 1)) >> 3;
-			int v1 = (((v - 128) << 1) + (v - 128)) >> 1;
-			*dst++ = CLAMP(*y0_src + v1, 0, 255);
-			*dst++ = CLAMP(*y0_src - rg, 0, 255);
-			*dst++ = CLAMP(*y0_src + u1, 0, 255);
-			*dst++ = CLAMP(*y1_src + v1, 0, 255);
-			*dst++ = CLAMP(*y1_src - rg, 0, 255);
-			*dst++ = CLAMP(*y1_src + u1, 0, 255);
-			y0_src += 4; y1_src += 4; u_src += 4; v_src += 4;
-		}
-		image->set_data(width, height, false, Image::FORMAT_RGB8, image_data);
-		camera_feed->set_rgb_image(image);
-	} break;
-	case MODE_COPY_RGBA:
-	case MODE_COPY_LA: {
-		memcpy(image_data.ptrw(), p_buffer.first, MIN((size_t)image_data.size(), p_buffer.second));
-		image->set_data(width, height, false, mode == MODE_COPY_RGBA ? Image::FORMAT_RGBA8 : Image::FORMAT_LA8, image_data);
-		camera_feed->set_rgb_image(image);
-	} break;
-	case MODE_JPEG: {
-		image_data.resize(p_buffer.second);
-		memcpy(image_data.ptrw(), p_buffer.first, p_buffer.second);
-		if (image->load_jpg_from_buffer(image_data) == OK) {
-			camera_feed->set_rgb_image(image);
-		}
-	} break;
-	default:
-		break;
-	}
-}
-
 #include <sys/mman.h>
 #include "servers/display/display_server.h"
 
@@ -8905,7 +8733,6 @@ void CameraFeed::PlatformData::_read_frame()
 		return;
 	}
 
-	buffer_decoder.decode(buffers[buffer.index]);
 
 	if (ioctl(file_descriptor, VIDIOC_QBUF, &buffer) == -1) {
 		print_error(vformat("ioctl(VIDIOC_QBUF) error: %d.", errno));
@@ -8942,16 +8769,10 @@ bool CameraFeed::PlatformData::activate()
 		owner->selected_format == -1, false, "CameraFeed format needs to be set before activating.");
 	file_descriptor = open(device_name.ascii().get_data(), O_RDWR | O_NONBLOCK, 0);
 	if (_request_buffers() && _start_capturing()) {
-		buffer_decoder = _create_buffer_decoder();
 		_start_thread();
 		return true;
 	}
 	ERR_FAIL_V_MSG(false, "Could not activate feed.");
-}
-
-BufferDecoder CameraFeed::PlatformData::_create_buffer_decoder()
-{
-	return BufferDecoder(owner, BufferDecoder::MODE_NONE);
 }
 
 void CameraFeed::init_linux(const String& p_device_name)
@@ -10023,14 +9844,52 @@ void uninitialize_glslang_module(ModuleInitializationLevel p_level)
 
 #if defined(MODULE_RAYCAST_ENABLED)
 #include "servers/display/display_server.h"
+#include <embree4/rtcore.h>
+
+#ifdef __SSE2__
+#include <pmmintrin.h>
+#endif
 
 struct Projection;
+using CameraRayTile = RTCRayHit16;
+
+namespace
+{
+using InstanceID = Pair<RID, RID>;
+using Occluder = Pair<Pair<PackedVector3Array, PackedInt32Array>, HashSet<InstanceID>>;
+using OccluderInstance = std::tuple<RID, LocalVector<uint32_t>, LocalVector<float>, Transform3D, bool, bool>;
+static OccluderInstance make_occluder_instance()
+{
+	return OccluderInstance(RID(), LocalVector<uint32_t>(), LocalVector<float>(), Transform3D(), true, false);
+}
+
+using Scenario = std::tuple<Thread*, bool, bool, std::array<RTCScene, 2>, int, HashMap<RID, OccluderInstance>, HashSet<RID>, LocalVector<RID>, LocalVector<RID>>;
+static Scenario make_scenario()
+{
+	return Scenario(nullptr, true, false, {nullptr, nullptr}, 0, {}, {}, {}, {});
+}
+static void scenario_free(Scenario& r_s)
+{
+	if (std::get<0>(r_s)) {
+		if (std::get<0>(r_s)->is_started()) {
+			std::get<0>(r_s)->wait_to_finish();
+		}
+		memdelete(std::get<0>(r_s));
+		std::get<0>(r_s) = nullptr;
+	}
+	for (int i = 0; i < 2; i++) {
+		if (std::get<3>(r_s)[i]) {
+			rtcReleaseScene(std::get<3>(r_s)[i]);
+			std::get<3>(r_s)[i] = nullptr;
+		}
+	}
+}
+} // namespace
 
 namespace RaycastOcclusionCull
 {
-
 	using HZBuffer = RendererSceneOcclusionCull::HZBuffer;
-	struct Data;
+	using Data = std::tuple<RTCDevice, RID_PtrOwner<Occluder>, HashMap<RID, Scenario>, HashMap<RID, HZBuffer>, RSE::ViewportOcclusionCullingBuildQuality, bool>;
 
 	inline Data* data = nullptr;
 
@@ -10065,80 +9924,7 @@ namespace RaycastOcclusionCull
 	RID buffer_get_debug_texture(RID p_buffer);
 
 	void set_build_quality(RSE::ViewportOcclusionCullingBuildQuality p_quality);
-
 } // namespace RaycastOcclusionCull
-
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-
-#include <embree4/rtcore.h>
-
-#ifdef __SSE2__
-#include <pmmintrin.h>
-#endif
-
-using CameraRayTile = RTCRayHit16;
-
-namespace
-{
-using InstanceID = Pair<RID, RID>;
-
-using Occluder = Pair<Pair<PackedVector3Array, PackedInt32Array>, HashSet<InstanceID>>;
-
-using OccluderInstance = std::tuple<RID, LocalVector<uint32_t>, LocalVector<float>, Transform3D, bool, bool>;
-static OccluderInstance make_occluder_instance()
-{
-	return OccluderInstance(RID(), LocalVector<uint32_t>(), LocalVector<float>(), Transform3D(), true, false);
-}
-
-struct Scenario
-{
-	Thread* commit_thread = nullptr;
-	bool commit_done = true;
-	bool dirty = false;
-
-	RTCScene ebr_scene[2] = {nullptr, nullptr};
-	int current_scene_idx = 0;
-
-	HashMap<RID, OccluderInstance> instances;
-	HashSet<RID> dirty_instances;
-	LocalVector<RID> dirty_instances_array;
-	LocalVector<RID> removed_instances;
-
-	void free()
-	{
-		if (commit_thread) {
-			if (commit_thread->is_started()) {
-				commit_thread->wait_to_finish();
-			}
-			memdelete(commit_thread);
-			commit_thread = nullptr;
-		}
-
-		for (int i = 0; i < 2; i++) {
-			if (ebr_scene[i]) {
-				rtcReleaseScene(ebr_scene[i]);
-				ebr_scene[i] = nullptr;
-			}
-		}
-	}
-
-	void update() {}
-
-	void raycast(CameraRayTile*, unsigned int const*, unsigned int) const {}
-};
-} // namespace
-
-struct RaycastOcclusionCull::Data
-{
-	RTCDevice ebr_device = nullptr;
-	RID_PtrOwner<Occluder> occluder_owner;
-	HashMap<RID, Scenario> scenarios;
-	HashMap<RID, HZBuffer> buffers;
-	RSE::ViewportOcclusionCullingBuildQuality build_quality =
-		RSE::VIEWPORT_OCCLUSION_BUILD_QUALITY_MEDIUM;
-	bool _jitter_enabled = false;
-};
 
 void RendererSceneOcclusionCull::HZBuffer::clear()
 {
@@ -10287,27 +10073,27 @@ RendererSceneOcclusionCull::HZBuffer::~HZBuffer()
 bool RaycastOcclusionCull::is_occluder(RID p_rid)
 {
 	ERR_FAIL_NULL_V(data, false);
-	return data->occluder_owner.owns(p_rid);
+	return std::get<1>(*data).owns(p_rid);
 }
 
 RID RaycastOcclusionCull::occluder_allocate()
 {
 	ERR_FAIL_NULL_V(data, RID());
-	return data->occluder_owner.allocate_rid();
+	return std::get<1>(*data).allocate_rid();
 }
 
 void RaycastOcclusionCull::occluder_initialize(RID p_occluder)
 {
 	ERR_FAIL_NULL(data);
 	Occluder* occluder = memnew(Occluder);
-	data->occluder_owner.initialize_rid(p_occluder, occluder);
+	std::get<1>(*data).initialize_rid(p_occluder, occluder);
 }
 
 void RaycastOcclusionCull::occluder_set_mesh(
 	RID p_occluder, const PackedVector3Array& p_vertices, const PackedInt32Array& p_indices)
 {
 	ERR_FAIL_NULL(data);
-	Occluder* occluder = data->occluder_owner.get_or_null(p_occluder);
+	Occluder* occluder = std::get<1>(*data).get_or_null(p_occluder);
 	ERR_FAIL_NULL(occluder);
 
 	occluder->first.first = p_vertices;
@@ -10316,13 +10102,13 @@ void RaycastOcclusionCull::occluder_set_mesh(
 	for (const InstanceID& E : occluder->second) {
 		RID scenario_rid = E.first;
 		RID instance_rid = E.second;
-		ERR_CONTINUE(!data->scenarios.has(scenario_rid));
-		Scenario& scenario = data->scenarios[scenario_rid];
-		ERR_CONTINUE(!scenario.instances.has(instance_rid));
+		ERR_CONTINUE(!std::get<2>(*data).has(scenario_rid));
+		Scenario& scenario = std::get<2>(*data)[scenario_rid];
+		ERR_CONTINUE(!std::get<5>(scenario).has(instance_rid));
 
-		if (!scenario.dirty_instances.has(instance_rid)) {
-			scenario.dirty_instances.insert(instance_rid);
-			scenario.dirty_instances_array.push_back(instance_rid);
+		if (!std::get<6>(scenario).has(instance_rid)) {
+			std::get<6>(scenario).insert(instance_rid);
+			std::get<7>(scenario).push_back(instance_rid);
 		}
 	}
 }
@@ -10330,51 +10116,51 @@ void RaycastOcclusionCull::occluder_set_mesh(
 void RaycastOcclusionCull::free_occluder(RID p_occluder)
 {
 	ERR_FAIL_NULL(data);
-	Occluder* occluder = data->occluder_owner.get_or_null(p_occluder);
+	Occluder* occluder = std::get<1>(*data).get_or_null(p_occluder);
 	ERR_FAIL_NULL(occluder);
 	memdelete(occluder);
-	data->occluder_owner.free(p_occluder);
+	std::get<1>(*data).free(p_occluder);
 }
 
 void RaycastOcclusionCull::add_scenario(RID p_scenario)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(data->scenarios.has(p_scenario));
-	data->scenarios[p_scenario] = Scenario();
+	ERR_FAIL_COND(std::get<2>(*data).has(p_scenario));
+	std::get<2>(*data)[p_scenario] = make_scenario();
 }
 
 void RaycastOcclusionCull::remove_scenario(RID p_scenario)
 {
 	ERR_FAIL_NULL(data);
-	Scenario* scenario = data->scenarios.getptr(p_scenario);
+	Scenario* scenario = std::get<2>(*data).getptr(p_scenario);
 	ERR_FAIL_NULL(scenario);
-	scenario->free();
-	data->scenarios.erase(p_scenario);
+	scenario_free(*scenario);
+	std::get<2>(*data).erase(p_scenario);
 }
 
 void RaycastOcclusionCull::scenario_set_instance(
 	RID p_scenario, RID p_instance, RID p_occluder, const Transform3D& p_xform, bool p_enabled)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(!data->scenarios.has(p_scenario));
-	Scenario& scenario = data->scenarios[p_scenario];
+	ERR_FAIL_COND(!std::get<2>(*data).has(p_scenario));
+	Scenario& scenario = std::get<2>(*data)[p_scenario];
 
-	if (!scenario.instances.has(p_instance)) {
-		scenario.instances[p_instance] = make_occluder_instance();
+	if (!std::get<5>(scenario).has(p_instance)) {
+		std::get<5>(scenario)[p_instance] = make_occluder_instance();
 	}
 
-	OccluderInstance& instance = scenario.instances[p_instance];
+	OccluderInstance& instance = std::get<5>(scenario)[p_instance];
 
 	bool changed = false;
 
 	if (std::get<5>(instance)) {
 		std::get<5>(instance) = false;
-		scenario.removed_instances.erase(p_instance);
+		std::get<8>(scenario).erase(p_instance);
 		changed = true;
 	}
 
 	if (std::get<0>(instance) != p_occluder) {
-		Occluder* old_occluder = data->occluder_owner.get_or_null(std::get<0>(instance));
+		Occluder* old_occluder = std::get<1>(*data).get_or_null(std::get<0>(instance));
 		if (old_occluder) {
 			old_occluder->second.erase(InstanceID(p_scenario, p_instance));
 		}
@@ -10382,7 +10168,7 @@ void RaycastOcclusionCull::scenario_set_instance(
 		std::get<0>(instance) = p_occluder;
 
 		if (p_occluder.is_valid()) {
-			Occluder* occluder = data->occluder_owner.get_or_null(p_occluder);
+			Occluder* occluder = std::get<1>(*data).get_or_null(p_occluder);
 			ERR_FAIL_NULL(occluder);
 			occluder->second.insert(InstanceID(p_scenario, p_instance));
 		}
@@ -10390,38 +10176,38 @@ void RaycastOcclusionCull::scenario_set_instance(
 	}
 
 	if (std::get<3>(instance) != p_xform) {
-		std::get<3>(scenario.instances[p_instance]) = p_xform;
+		std::get<3>(std::get<5>(scenario)[p_instance]) = p_xform;
 		changed = true;
 	}
 
 	if (std::get<4>(instance) != p_enabled) {
 		std::get<4>(instance) = p_enabled;
-		scenario.dirty = true;
+		std::get<2>(scenario) = true;
 	}
 
-	if (changed && !scenario.dirty_instances.has(p_instance)) {
-		scenario.dirty_instances.insert(p_instance);
-		scenario.dirty_instances_array.push_back(p_instance);
-		scenario.dirty = true;
+	if (changed && !std::get<6>(scenario).has(p_instance)) {
+		std::get<6>(scenario).insert(p_instance);
+		std::get<7>(scenario).push_back(p_instance);
+		std::get<2>(scenario) = true;
 	}
 }
 
 void RaycastOcclusionCull::scenario_remove_instance(RID p_scenario, RID p_instance)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(!data->scenarios.has(p_scenario));
-	Scenario& scenario = data->scenarios[p_scenario];
+	ERR_FAIL_COND(!std::get<2>(*data).has(p_scenario));
+	Scenario& scenario = std::get<2>(*data)[p_scenario];
 
-	if (scenario.instances.has(p_instance)) {
-		OccluderInstance& instance = scenario.instances[p_instance];
+	if (std::get<5>(scenario).has(p_instance)) {
+		OccluderInstance& instance = std::get<5>(scenario)[p_instance];
 
 		if (!std::get<5>(instance)) {
-			Occluder* occluder = data->occluder_owner.get_or_null(std::get<0>(instance));
+			Occluder* occluder = std::get<1>(*data).get_or_null(std::get<0>(instance));
 			if (occluder) {
 				occluder->second.erase(InstanceID(p_scenario, p_instance));
 			}
 
-			scenario.removed_instances.push_back(p_instance);
+			std::get<8>(scenario).push_back(p_instance);
 			std::get<5>(instance) = true;
 		}
 	}
@@ -10430,35 +10216,35 @@ void RaycastOcclusionCull::scenario_remove_instance(RID p_scenario, RID p_instan
 void RaycastOcclusionCull::add_buffer(RID p_buffer)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(data->buffers.has(p_buffer));
-	data->buffers[p_buffer];
+	ERR_FAIL_COND(std::get<3>(*data).has(p_buffer));
+	std::get<3>(*data)[p_buffer];
 }
 
 void RaycastOcclusionCull::remove_buffer(RID p_buffer)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(!data->buffers.has(p_buffer));
-	data->buffers.erase(p_buffer);
+	ERR_FAIL_COND(!std::get<3>(*data).has(p_buffer));
+	std::get<3>(*data).erase(p_buffer);
 }
 
 void RaycastOcclusionCull::buffer_set_scenario(RID p_buffer, RID p_scenario)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(!data->buffers.has(p_buffer));
-	ERR_FAIL_COND(p_scenario.is_valid() && !data->scenarios.has(p_scenario));
-	data->buffers[p_buffer].scenario_rid = p_scenario;
+	ERR_FAIL_COND(!std::get<3>(*data).has(p_buffer));
+	ERR_FAIL_COND(p_scenario.is_valid() && !std::get<2>(*data).has(p_scenario));
+	std::get<3>(*data)[p_buffer].scenario_rid = p_scenario;
 }
 
 void RaycastOcclusionCull::buffer_set_size(RID p_buffer, const Vector2i& p_size)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(!data->buffers.has(p_buffer));
-	data->buffers[p_buffer].resize(p_size);
+	ERR_FAIL_COND(!std::get<3>(*data).has(p_buffer));
+	std::get<3>(*data)[p_buffer].resize(p_size);
 }
 
 Vector2 RaycastOcclusionCull::_get_jitter(const Rect2& p_viewport_rect, const Size2i& p_buffer_size)
 {
-	if (!data || !data->_jitter_enabled) {
+	if (!data || !std::get<5>(*data)) {
 		return Vector2();
 	}
 
@@ -10523,18 +10309,17 @@ void RaycastOcclusionCull::buffer_update(RID p_buffer, const Transform3D& p_cam_
 	const Projection& p_cam_projection, bool p_cam_orthogonal)
 {
 	ERR_FAIL_NULL(data);
-	if (!data->buffers.has(p_buffer)) {
+	if (!std::get<3>(*data).has(p_buffer)) {
 		return;
 	}
 
-	HZBuffer& buffer = data->buffers[p_buffer];
+	HZBuffer& buffer = std::get<3>(*data)[p_buffer];
 
-	if (buffer.is_empty() || !data->scenarios.has(buffer.scenario_rid)) {
+	if (buffer.is_empty() || !std::get<2>(*data).has(buffer.scenario_rid)) {
 		return;
 	}
 
-	Scenario& scenario = data->scenarios[buffer.scenario_rid];
-	scenario.update();
+	Scenario& scenario = std::get<2>(*data)[buffer.scenario_rid];
 
 	Rect2 vp_rect = _get_viewport_rect(p_cam_projection);
 	Vector2 bottom_left = vp_rect.position;
@@ -10545,8 +10330,6 @@ void RaycastOcclusionCull::buffer_update(RID p_buffer, const Transform3D& p_cam_
 	buffer.update_camera_rays(p_cam_transform, near_bottom_left, vp_rect.get_size(),
 		p_cam_projection.get_z_far(), p_cam_orthogonal);
 
-	scenario.raycast(static_cast<CameraRayTile*>(buffer.camera_rays),
-		buffer.camera_ray_masks.ptr(), buffer.camera_rays_tile_count);
 	buffer.sort_rays(-p_cam_transform.basis.get_column(2), p_cam_orthogonal);
 	buffer.update_mips();
 }
@@ -10554,30 +10337,30 @@ void RaycastOcclusionCull::buffer_update(RID p_buffer, const Transform3D& p_cam_
 RaycastOcclusionCull::HZBuffer* RaycastOcclusionCull::buffer_get_ptr(RID p_buffer)
 {
 	ERR_FAIL_NULL_V(data, nullptr);
-	if (!data->buffers.has(p_buffer)) {
+	if (!std::get<3>(*data).has(p_buffer)) {
 		return nullptr;
 	}
-	return &data->buffers[p_buffer];
+	return &std::get<3>(*data)[p_buffer];
 }
 
 RID RaycastOcclusionCull::buffer_get_debug_texture(RID p_buffer)
 {
 	ERR_FAIL_NULL_V(data, RID());
-	ERR_FAIL_COND_V(!data->buffers.has(p_buffer), RID());
-	return data->buffers[p_buffer].get_debug_texture();
+	ERR_FAIL_COND_V(!std::get<3>(*data).has(p_buffer), RID());
+	return std::get<3>(*data)[p_buffer].get_debug_texture();
 }
 
 void RaycastOcclusionCull::set_build_quality(RSE::ViewportOcclusionCullingBuildQuality p_quality)
 {
 	ERR_FAIL_NULL(data);
-	if (data->build_quality == p_quality) {
+	if (std::get<4>(*data) == p_quality) {
 		return;
 	}
 
-	data->build_quality = p_quality;
+	std::get<4>(*data) = p_quality;
 
-	for (KeyValue<RID, Scenario>& K : data->scenarios) {
-		K.value.dirty = true;
+	for (KeyValue<RID, Scenario>& K : std::get<2>(*data)) {
+		std::get<2>(K.value) = true;
 	}
 }
 
@@ -10590,13 +10373,16 @@ void RaycastOcclusionCull::_init_embree()
 #endif
 
 	String settings = vformat("threads=%d", MAX(1, OS::get_processor_count() - 2));
-	data->ebr_device = rtcNewDevice(settings.utf8().ptr());
+	std::get<0>(*data) = rtcNewDevice(settings.utf8().ptr());
 }
 
 void RaycastOcclusionCull::initialize()
 {
 	ERR_FAIL_COND(data != nullptr);
 	data = memnew(Data);
+	std::get<0>(*data) = nullptr;
+	std::get<4>(*data) = RSE::VIEWPORT_OCCLUSION_BUILD_QUALITY_MEDIUM;
+	std::get<5>(*data) = false;
 	RendererSceneOcclusionCull::is_occluder = &RaycastOcclusionCull::is_occluder;
 	RendererSceneOcclusionCull::occluder_allocate = &RaycastOcclusionCull::occluder_allocate;
 	RendererSceneOcclusionCull::occluder_initialize = &RaycastOcclusionCull::occluder_initialize;
@@ -10624,15 +10410,15 @@ void RaycastOcclusionCull::finalize()
 
 	RendererSceneOcclusionCull::reset();
 
-	for (KeyValue<RID, Scenario>& K : data->scenarios) {
-		K.value.free();
+	for (KeyValue<RID, Scenario>& K : std::get<2>(*data)) {
+		scenario_free(K.value);
 	}
-	data->scenarios.clear();
-	data->buffers.clear();
+	std::get<2>(*data).clear();
+	std::get<3>(*data).clear();
 
-	if (data->ebr_device != nullptr) {
-		rtcReleaseDevice(data->ebr_device);
-		data->ebr_device = nullptr;
+	if (std::get<0>(*data) != nullptr) {
+		rtcReleaseDevice(std::get<0>(*data));
+		std::get<0>(*data) = nullptr;
 	}
 
 	memdelete(data);
@@ -10842,11 +10628,7 @@ LightmapRaycaster::~LightmapRaycaster()
 
 static RTCDevice static_embree_device = nullptr;
 
-struct StaticRaycaster::EmbreeState
-{
-	RTCScene embree_scene = nullptr;
-	HashSet<int> filter_meshes;
-};
+using StaticRaycasterEmbreeState = Pair<RTCScene, HashSet<int>>;
 
 Ref<StaticRaycaster> StaticRaycaster::create()
 {
@@ -10868,7 +10650,7 @@ bool StaticRaycaster::intersect(Ray& r_ray)
 	RTCIntersectArguments args;
 	rtcInitIntersectArguments(&args);
 	args.context = &context;
-	rtcIntersect1(embree_state->embree_scene, (RTCRayHit*)&r_ray, &args);
+	rtcIntersect1(static_cast<StaticRaycasterEmbreeState*>(embree_state)->first, (RTCRayHit*)&r_ray, &args);
 	return r_ray.geomID != RTC_INVALID_GEOMETRY_ID;
 }
 
@@ -10907,28 +10689,28 @@ void StaticRaycaster::add_mesh(
 	}
 
 	rtcCommitGeometry(embree_mesh);
-	rtcAttachGeometryByID(embree_state->embree_scene, embree_mesh, p_id);
+	rtcAttachGeometryByID(static_cast<StaticRaycasterEmbreeState*>(embree_state)->first, embree_mesh, p_id);
 	rtcReleaseGeometry(embree_mesh);
 }
 
-void StaticRaycaster::commit() { rtcCommitScene(embree_state->embree_scene); }
+void StaticRaycaster::commit() { rtcCommitScene(static_cast<StaticRaycasterEmbreeState*>(embree_state)->first); }
 
 void StaticRaycaster::set_mesh_filter(const HashSet<int>& p_mesh_ids)
 {
 	for (const int& E : p_mesh_ids) {
-		rtcDisableGeometry(rtcGetGeometry(embree_state->embree_scene, E));
+		rtcDisableGeometry(rtcGetGeometry(static_cast<StaticRaycasterEmbreeState*>(embree_state)->first, E));
 	}
-	rtcCommitScene(embree_state->embree_scene);
-	embree_state->filter_meshes = p_mesh_ids;
+	rtcCommitScene(static_cast<StaticRaycasterEmbreeState*>(embree_state)->first);
+	static_cast<StaticRaycasterEmbreeState*>(embree_state)->second = p_mesh_ids;
 }
 
 void StaticRaycaster::clear_mesh_filter()
 {
-	for (const int& E : embree_state->filter_meshes) {
-		rtcEnableGeometry(rtcGetGeometry(embree_state->embree_scene, E));
+	for (const int& E : static_cast<StaticRaycasterEmbreeState*>(embree_state)->second) {
+		rtcEnableGeometry(rtcGetGeometry(static_cast<StaticRaycasterEmbreeState*>(embree_state)->first, E));
 	}
-	rtcCommitScene(embree_state->embree_scene);
-	embree_state->filter_meshes.clear();
+	rtcCommitScene(static_cast<StaticRaycasterEmbreeState*>(embree_state)->first);
+	static_cast<StaticRaycasterEmbreeState*>(embree_state)->second.clear();
 }
 
 static void embree_error_handler(void* p_user_data, RTCError p_code, const char* p_str)
@@ -10938,7 +10720,7 @@ static void embree_error_handler(void* p_user_data, RTCError p_code, const char*
 
 StaticRaycaster::StaticRaycaster()
 {
-	embree_state = memnew(EmbreeState);
+	embree_state = memnew(StaticRaycasterEmbreeState(nullptr, HashSet<int>()));
 
 #ifdef __SSE2__
 	_MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
@@ -10950,15 +10732,15 @@ StaticRaycaster::StaticRaycaster()
 		rtcSetDeviceErrorFunction(static_embree_device, &embree_error_handler, nullptr);
 	}
 
-	embree_state->embree_scene = rtcNewScene(static_embree_device);
+	static_cast<StaticRaycasterEmbreeState*>(embree_state)->first = rtcNewScene(static_embree_device);
 }
 
 StaticRaycaster::~StaticRaycaster()
 {
-	if (embree_state->embree_scene != nullptr) {
-		rtcReleaseScene(embree_state->embree_scene);
+	if (static_cast<StaticRaycasterEmbreeState*>(embree_state)->first != nullptr) {
+		rtcReleaseScene(static_cast<StaticRaycasterEmbreeState*>(embree_state)->first);
 	}
-	memdelete(embree_state);
+	memdelete(static_cast<StaticRaycasterEmbreeState*>(embree_state));
 	embree_state = nullptr;
 }
 
@@ -11306,7 +11088,6 @@ class JoltJoint3D;
 class JoltObject3D;
 class JoltSoftBody3D;
 class JoltSpace3D;
-class PhysicsServer3DRenderingServerHandler;
 
 class JoltGroupFilter final : public JPH::GroupFilter {
 	virtual bool CanCollide(const JPH::CollisionGroup &p_group1, const JPH::CollisionGroup &p_group2) const override;
@@ -23198,7 +22979,7 @@ void GodotPhysicsServer2D::init()
 {
 	doing_sync = false;
 	if (!stepper) {
-		stepper = memnew(GodotStep2D);
+		stepper = step2d_alloc();
 	}
 }
 
@@ -23214,7 +22995,7 @@ void GodotPhysicsServer2D::step(real_t p_step)
 	active_objects = 0;
 	collision_pairs = 0;
 	for (GodotSpace2D* E : active_spaces) {
-		stepper->step(E, p_step);
+		step2d_step(*stepper, E, p_step);
 		island_count += E->get_island_count();
 		active_objects += E->get_active_objects();
 		collision_pairs += E->get_collision_pairs();
@@ -23284,106 +23065,114 @@ void initialize_godot_physics_2d_module(ModuleInitializationLevel p_level) {}
 
 // GodotBroadPhase2D
 
-GodotBroadPhase2D::ID GodotBroadPhase2D::create(GodotCollisionObject2D* p_object, int p_subindex, const Rect2& p_aabb, bool p_static)
+static constexpr uint32_t _BP2D_TREE_STATIC = 0;
+static constexpr uint32_t _BP2D_TREE_DYNAMIC = 1;
+static constexpr uint32_t _BP2D_TREE_FLAG_STATIC = 1 << _BP2D_TREE_STATIC;
+static constexpr uint32_t _BP2D_TREE_FLAG_DYNAMIC = 1 << _BP2D_TREE_DYNAMIC;
+
+static void* _bp2d_pair_callback(void* self, uint32_t p_A, GodotCollisionObject2D* p_object_A, int subindex_A, uint32_t p_B, GodotCollisionObject2D* p_object_B, int subindex_B)
 {
-	uint32_t tree_id = p_static ? TREE_STATIC : TREE_DYNAMIC;
-	uint32_t tree_collision_mask = p_static ? TREE_FLAG_DYNAMIC : (TREE_FLAG_STATIC | TREE_FLAG_DYNAMIC);
-	ID oid = bvh.create(p_object, true, tree_id, tree_collision_mask, p_aabb, p_subindex);
+	(void)p_A;
+	(void)p_B;
+	GodotBroadPhase2D* bpo = static_cast<GodotBroadPhase2D*>(self);
+	if (!std::get<1>(*bpo)) {
+		return nullptr;
+	}
+	return std::get<1>(*bpo)(p_object_A, subindex_A, p_object_B, subindex_B, std::get<2>(*bpo));
+}
+
+static void _bp2d_unpair_callback(void* self, uint32_t p_A, GodotCollisionObject2D* p_object_A, int subindex_A, uint32_t p_B, GodotCollisionObject2D* p_object_B, int subindex_B, void* pairdata)
+{
+	(void)p_A;
+	(void)p_B;
+	GodotBroadPhase2D* bpo = static_cast<GodotBroadPhase2D*>(self);
+	if (!std::get<3>(*bpo)) {
+		return;
+	}
+	std::get<3>(*bpo)(p_object_A, subindex_A, p_object_B, subindex_B, pairdata, std::get<4>(*bpo));
+}
+
+GodotBroadPhase2D* bp2d_alloc()
+{
+	GodotBroadPhase2D* bp = memnew(GodotBroadPhase2D);
+	std::get<0>(*bp).set_pair_callback(_bp2d_pair_callback, bp);
+	std::get<0>(*bp).set_unpair_callback(_bp2d_unpair_callback, bp);
+	return bp;
+}
+
+GodotBroadPhase2D_ID bp2d_create(GodotBroadPhase2D& r_bp, GodotCollisionObject2D* p_object, int p_subindex, const Rect2& p_aabb, bool p_static)
+{
+	uint32_t tree_id = p_static ? _BP2D_TREE_STATIC : _BP2D_TREE_DYNAMIC;
+	uint32_t tree_collision_mask = p_static ? _BP2D_TREE_FLAG_DYNAMIC : (_BP2D_TREE_FLAG_STATIC | _BP2D_TREE_FLAG_DYNAMIC);
+	GodotBroadPhase2D_ID oid = std::get<0>(r_bp).create(p_object, true, tree_id, tree_collision_mask, p_aabb, p_subindex);
 	return oid + 1;
 }
 
-void GodotBroadPhase2D::move(ID p_id, const Rect2& p_aabb)
+void bp2d_move(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id, const Rect2& p_aabb)
 {
 	ERR_FAIL_COND(!p_id);
-	bvh.move(p_id - 1, p_aabb);
+	std::get<0>(r_bp).move(p_id - 1, p_aabb);
 }
 
-void GodotBroadPhase2D::set_static(ID p_id, bool p_static)
+void bp2d_set_static(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id, bool p_static)
 {
 	ERR_FAIL_COND(!p_id);
-	uint32_t tree_id = p_static ? TREE_STATIC : TREE_DYNAMIC;
-	uint32_t tree_collision_mask = p_static ? TREE_FLAG_DYNAMIC : (TREE_FLAG_STATIC | TREE_FLAG_DYNAMIC);
-	bvh.set_tree(p_id - 1, tree_id, tree_collision_mask, false);
+	uint32_t tree_id = p_static ? _BP2D_TREE_STATIC : _BP2D_TREE_DYNAMIC;
+	uint32_t tree_collision_mask = p_static ? _BP2D_TREE_FLAG_DYNAMIC : (_BP2D_TREE_FLAG_STATIC | _BP2D_TREE_FLAG_DYNAMIC);
+	std::get<0>(r_bp).set_tree(p_id - 1, tree_id, tree_collision_mask, false);
 }
 
-void GodotBroadPhase2D::remove(ID p_id)
+void bp2d_remove(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
 {
 	ERR_FAIL_COND(!p_id);
-	bvh.erase(p_id - 1);
+	std::get<0>(r_bp).erase(p_id - 1);
 }
 
-GodotCollisionObject2D* GodotBroadPhase2D::get_object(ID p_id) const
+GodotCollisionObject2D* bp2d_get_object(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
 {
 	ERR_FAIL_COND_V(!p_id, nullptr);
-	GodotCollisionObject2D* it = bvh.get(p_id - 1);
+	GodotCollisionObject2D* it = std::get<0>(r_bp).get(p_id - 1);
 	ERR_FAIL_NULL_V(it, nullptr);
 	return it;
 }
 
-bool GodotBroadPhase2D::is_static(ID p_id) const
+bool bp2d_is_static(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
 {
 	ERR_FAIL_COND_V(!p_id, false);
-	uint32_t tree_id = bvh.get_tree_id(p_id - 1);
-	return tree_id == 0;
+	return std::get<0>(r_bp).get_tree_id(p_id - 1) == 0;
 }
 
-int GodotBroadPhase2D::get_subindex(ID p_id) const
+int bp2d_get_subindex(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
 {
 	ERR_FAIL_COND_V(!p_id, 0);
-	return bvh.get_subindex(p_id - 1);
+	return std::get<0>(r_bp).get_subindex(p_id - 1);
 }
 
-int GodotBroadPhase2D::cull_segment(const Vector2& p_from, const Vector2& p_to, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices)
+int bp2d_cull_segment(GodotBroadPhase2D& r_bp, const Vector2& p_from, const Vector2& p_to, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices)
 {
-	return bvh.cull_segment(p_from, p_to, p_results, p_max_results, nullptr, 0xFFFFFFFF, p_result_indices);
+	return std::get<0>(r_bp).cull_segment(p_from, p_to, p_results, p_max_results, nullptr, 0xFFFFFFFF, p_result_indices);
 }
 
-int GodotBroadPhase2D::cull_aabb(const Rect2& p_aabb, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices)
+int bp2d_cull_aabb(GodotBroadPhase2D& r_bp, const Rect2& p_aabb, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices)
 {
-	return bvh.cull_aabb(p_aabb, p_results, p_max_results, nullptr, 0xFFFFFFFF, p_result_indices);
+	return std::get<0>(r_bp).cull_aabb(p_aabb, p_results, p_max_results, nullptr, 0xFFFFFFFF, p_result_indices);
 }
 
-void* GodotBroadPhase2D::_pair_callback(void* self, uint32_t p_A, GodotCollisionObject2D* p_object_A, int subindex_A, uint32_t p_B, GodotCollisionObject2D* p_object_B, int subindex_B)
+void bp2d_set_pair_callback(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_PairCallback p_pair_callback, void* p_userdata)
 {
-	GodotBroadPhase2D* bpo = static_cast<GodotBroadPhase2D*>(self);
-	if (!bpo->pair_callback) {
-		return nullptr;
-	}
-
-	return bpo->pair_callback(p_object_A, subindex_A, p_object_B, subindex_B, bpo->pair_userdata);
+	std::get<1>(r_bp) = p_pair_callback;
+	std::get<2>(r_bp) = p_userdata;
 }
 
-void GodotBroadPhase2D::_unpair_callback(void* self, uint32_t p_A, GodotCollisionObject2D* p_object_A, int subindex_A, uint32_t p_B, GodotCollisionObject2D* p_object_B, int subindex_B, void* pairdata)
+void bp2d_set_unpair_callback(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_UnpairCallback p_unpair_callback, void* p_userdata)
 {
-	GodotBroadPhase2D* bpo = static_cast<GodotBroadPhase2D*>(self);
-	if (!bpo->unpair_callback) {
-		return;
-	}
-
-	bpo->unpair_callback(p_object_A, subindex_A, p_object_B, subindex_B, pairdata, bpo->unpair_userdata);
+	std::get<3>(r_bp) = p_unpair_callback;
+	std::get<4>(r_bp) = p_userdata;
 }
 
-void GodotBroadPhase2D::set_pair_callback(PairCallback p_pair_callback, void* p_userdata)
+void bp2d_update(GodotBroadPhase2D& r_bp)
 {
-	pair_callback = p_pair_callback;
-	pair_userdata = p_userdata;
-}
-
-void GodotBroadPhase2D::set_unpair_callback(UnpairCallback p_unpair_callback, void* p_userdata)
-{
-	unpair_callback = p_unpair_callback;
-	unpair_userdata = p_userdata;
-}
-
-void GodotBroadPhase2D::update()
-{
-	bvh.update();
-}
-
-GodotBroadPhase2D::GodotBroadPhase2D()
-{
-	bvh.set_pair_callback(_pair_callback, this);
-	bvh.set_unpair_callback(_unpair_callback, this);
+	std::get<0>(r_bp).update();
 }
 
 // PhysicsDirectSpaceState2D / GodotSpace2D
@@ -23422,7 +23211,7 @@ int PhysicsDirectSpaceState2D::intersect_point(
 	aabb.position = std::get<0>(p_parameters) - Vector2(0.00001, 0.00001);
 	aabb.size = Vector2(0.00002, 0.00002);
 
-	int amount = space->broadphase->cull_aabb(aabb, space->intersection_query_results,
+	int amount = bp2d_cull_aabb(*space->broadphase, aabb, space->intersection_query_results,
 		GodotSpace2D::INTERSECTION_QUERY_MAX, space->intersection_query_subindex_results);
 
 	int cc = 0;
@@ -23478,7 +23267,7 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 	end = std::get<1>(p_parameters);
 	normal = (end - begin).normalized();
 
-	int amount = space->broadphase->cull_segment(begin, end, space->intersection_query_results,
+	int amount = bp2d_cull_segment(*space->broadphase, begin, end, space->intersection_query_results,
 		GodotSpace2D::INTERSECTION_QUERY_MAX, space->intersection_query_subindex_results);
 
 	bool collided = false;
@@ -23559,7 +23348,7 @@ bool PhysicsDirectSpaceState2D::intersect_ray(
 
 int GodotSpace2D::_cull_aabb_for_body(GodotBody2D* p_body, const Rect2& p_aabb)
 {
-	int amount = broadphase->cull_aabb(p_aabb, intersection_query_results, INTERSECTION_QUERY_MAX,
+	int amount = bp2d_cull_aabb(*broadphase, p_aabb, intersection_query_results, INTERSECTION_QUERY_MAX,
 		intersection_query_subindex_results);
 
 	for (int i = 0; i < amount; i++) {
@@ -23734,7 +23523,7 @@ void GodotSpace2D::setup()
 	}
 }
 
-void GodotSpace2D::update() { broadphase->update(); }
+void GodotSpace2D::update() { bp2d_update(*broadphase); }
 
 void GodotSpace2D::set_param(PS2DE::SpaceParameter p_param, real_t p_value)
 {
@@ -23814,9 +23603,9 @@ GodotSpace2D::GodotSpace2D()
 	contact_bias = 0.8;
 	constraint_bias = 0.2;
 
-	broadphase = memnew(GodotBroadPhase2D);
-	broadphase->set_pair_callback(_broadphase_pair, this);
-	broadphase->set_unpair_callback(_broadphase_unpair, this);
+	broadphase = bp2d_alloc();
+	bp2d_set_pair_callback(*broadphase, _broadphase_pair, this);
+	bp2d_set_unpair_callback(*broadphase, _broadphase_unpair, this);
 
 	direct_access = memnew(PhysicsDirectSpaceState2D(this));
 }
@@ -23871,10 +23660,10 @@ bool PhysicsDirectSpaceState2D::rest_info(
 #define ISLAND_SIZE_RESERVE 512
 #define CONSTRAINT_COUNT_RESERVE 1024
 
-void GodotStep2D::_populate_island(GodotBody2D* p_body, LocalVector<GodotBody2D*>& p_body_island,
+static void _step2d_populate_island(GodotStep2D& r_s, GodotBody2D* p_body, LocalVector<GodotBody2D*>& p_body_island,
 	LocalVector<GodotConstraint2D*>& p_constraint_island)
 {
-	p_body->set_island_step(_step);
+	p_body->set_island_step(std::get<0>(r_s));
 
 	if (p_body->get_mode() > PS2DE::BODY_MODE_KINEMATIC) {
 		p_body_island.push_back(p_body);
@@ -23882,62 +23671,43 @@ void GodotStep2D::_populate_island(GodotBody2D* p_body, LocalVector<GodotBody2D*
 
 	for (const Pair<GodotConstraint2D*, int>& E : p_body->get_constraint_list()) {
 		GodotConstraint2D* constraint = E.first;
-		if (constraint->get_island_step() == _step) {
+		if (constraint->get_island_step() == std::get<0>(r_s)) {
 			continue;
 		}
-		constraint->set_island_step(_step);
+		constraint->set_island_step(std::get<0>(r_s));
 		p_constraint_island.push_back(constraint);
-		all_constraints.push_back(constraint);
+		std::get<5>(r_s).push_back(constraint);
 
 		for (int i = 0; i < constraint->get_body_count(); i++) {
 			if (i == E.second) {
 				continue;
 			}
 			GodotBody2D* other_body = constraint->get_body_ptr()[i];
-			if (other_body->get_island_step() == _step) {
+			if (other_body->get_island_step() == std::get<0>(r_s)) {
 				continue;
 			}
 			if (other_body->get_mode() == PS2DE::BODY_MODE_STATIC) {
 				continue;
 			}
-			_populate_island(other_body, p_body_island, p_constraint_island);
+			_step2d_populate_island(r_s, other_body, p_body_island, p_constraint_island);
 		}
 	}
 }
 
-void GodotStep2D::_setup_constraint(uint32_t p_constraint_index, void* p_userdata)
-{
-	GodotConstraint2D* constraint = all_constraints[p_constraint_index];
-	constraint->setup(delta);
-}
-
-void GodotStep2D::_pre_solve_island(LocalVector<GodotConstraint2D*>& p_constraint_island) const
+static void _step2d_pre_solve_island(const GodotStep2D& r_s, LocalVector<GodotConstraint2D*>& p_constraint_island)
 {
 	uint32_t constraint_count = p_constraint_island.size();
 	uint32_t valid_constraint_count = 0;
 	for (uint32_t constraint_index = 0; constraint_index < constraint_count; ++constraint_index) {
 		GodotConstraint2D* constraint = p_constraint_island[constraint_index];
-		if (p_constraint_island[constraint_index]->pre_solve(delta)) {
+		if (p_constraint_island[constraint_index]->pre_solve(std::get<2>(r_s))) {
 			p_constraint_island[valid_constraint_count++] = constraint;
 		}
 	}
 	p_constraint_island.resize(valid_constraint_count);
 }
 
-void GodotStep2D::_solve_island(uint32_t p_island_index, void* p_userdata) const
-{
-	const LocalVector<GodotConstraint2D*>& constraint_island = constraint_islands[p_island_index];
-
-	for (int i = 0; i < iterations; i++) {
-		uint32_t constraint_count = constraint_island.size();
-		for (uint32_t constraint_index = 0; constraint_index < constraint_count;
-			 ++constraint_index) {
-			constraint_island[constraint_index]->solve(delta);
-		}
-	}
-}
-
-void GodotStep2D::_check_suspend(LocalVector<GodotBody2D*>& p_body_island) const
+static void _step2d_check_suspend(const GodotStep2D& r_s, LocalVector<GodotBody2D*>& p_body_island)
 {
 	bool can_sleep = true;
 
@@ -23945,7 +23715,7 @@ void GodotStep2D::_check_suspend(LocalVector<GodotBody2D*>& p_body_island) const
 	for (uint32_t body_index = 0; body_index < body_count; ++body_index) {
 		GodotBody2D* body = p_body_island[body_index];
 
-		if (!body->sleep_test(delta)) {
+		if (!body->sleep_test(std::get<2>(r_s))) {
 			can_sleep = false;
 		}
 	}
@@ -23962,7 +23732,7 @@ void GodotStep2D::_check_suspend(LocalVector<GodotBody2D*>& p_body_island) const
 	}
 }
 
-void GodotStep2D::step(GodotSpace2D* p_space, real_t p_delta)
+void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta)
 {
 	p_space->lock();
 
@@ -23970,8 +23740,8 @@ void GodotStep2D::step(GodotSpace2D* p_space, real_t p_delta)
 
 	p_space->set_last_step(p_delta);
 
-	iterations = p_space->get_solver_iterations();
-	delta = p_delta;
+	std::get<1>(r_s) = p_space->get_solver_iterations();
+	std::get<2>(r_s) = p_delta;
 
 	const SelfList<GodotBody2D>::List* body_list = &p_space->get_active_body_list();
 
@@ -24009,20 +23779,20 @@ void GodotStep2D::step(GodotSpace2D* p_space, real_t p_delta)
 	while (aml.first()) {
 		for (GodotConstraint2D* E : aml.first()->self()->get_constraints()) {
 			GodotConstraint2D* constraint = E;
-			if (constraint->get_island_step() == _step) {
+			if (constraint->get_island_step() == std::get<0>(r_s)) {
 				continue;
 			}
-			constraint->set_island_step(_step);
+			constraint->set_island_step(std::get<0>(r_s));
 
 			++island_count;
-			if (constraint_islands.size() < island_count) {
-				constraint_islands.resize(island_count);
+			if (std::get<4>(r_s).size() < island_count) {
+				std::get<4>(r_s).resize(island_count);
 			}
 			LocalVector<GodotConstraint2D*>& constraint_island =
-				constraint_islands[island_count - 1];
+				std::get<4>(r_s)[island_count - 1];
 			constraint_island.clear();
 
-			all_constraints.push_back(constraint);
+			std::get<5>(r_s).push_back(constraint);
 			constraint_island.push_back(constraint);
 		}
 		p_space->area_remove_from_moved_list(
@@ -24038,25 +23808,25 @@ void GodotStep2D::step(GodotSpace2D* p_space, real_t p_delta)
 	while (b) {
 		GodotBody2D* body = b->self();
 
-		if (body->get_island_step() != _step) {
+		if (body->get_island_step() != std::get<0>(r_s)) {
 			++body_island_count;
-			if (body_islands.size() < body_island_count) {
-				body_islands.resize(body_island_count);
+			if (std::get<3>(r_s).size() < body_island_count) {
+				std::get<3>(r_s).resize(body_island_count);
 			}
-			LocalVector<GodotBody2D*>& body_island = body_islands[body_island_count - 1];
+			LocalVector<GodotBody2D*>& body_island = std::get<3>(r_s)[body_island_count - 1];
 			body_island.clear();
 			body_island.reserve(BODY_ISLAND_SIZE_RESERVE);
 
 			++island_count;
-			if (constraint_islands.size() < island_count) {
-				constraint_islands.resize(island_count);
+			if (std::get<4>(r_s).size() < island_count) {
+				std::get<4>(r_s).resize(island_count);
 			}
 			LocalVector<GodotConstraint2D*>& constraint_island =
-				constraint_islands[island_count - 1];
+				std::get<4>(r_s)[island_count - 1];
 			constraint_island.clear();
 			constraint_island.reserve(ISLAND_SIZE_RESERVE);
 
-			_populate_island(body, body_island, constraint_island);
+			_step2d_populate_island(r_s, body, body_island, constraint_island);
 
 			if (body_island.is_empty()) {
 				--body_island_count;
@@ -24080,7 +23850,7 @@ void GodotStep2D::step(GodotSpace2D* p_space, real_t p_delta)
 
 	/* SETUP CONSTRAINTS / PROCESS COLLISIONS */
 
-	uint32_t total_constraint_count = all_constraints.size();
+	uint32_t total_constraint_count = std::get<5>(r_s).size();
 	(void)total_constraint_count;
 
 	{
@@ -24093,7 +23863,7 @@ void GodotStep2D::step(GodotSpace2D* p_space, real_t p_delta)
 	/* PRE-SOLVE CONSTRAINT ISLANDS */
 
 	for (uint32_t island_index = 0; island_index < island_count; ++island_index) {
-		_pre_solve_island(constraint_islands[island_index]);
+		_step2d_pre_solve_island(r_s, std::get<4>(r_s)[island_index]);
 	}
 
 	/* SOLVE CONSTRAINT ISLANDS */
@@ -24117,7 +23887,7 @@ void GodotStep2D::step(GodotSpace2D* p_space, real_t p_delta)
 	/* SLEEP / WAKE UP ISLANDS */
 
 	for (uint32_t island_index = 0; island_index < body_island_count; ++island_index) {
-		_check_suspend(body_islands[island_index]);
+		_step2d_check_suspend(r_s, std::get<3>(r_s)[island_index]);
 	}
 
 	{
@@ -24126,20 +23896,21 @@ void GodotStep2D::step(GodotSpace2D* p_space, real_t p_delta)
 			GodotSpace2D::ELAPSED_TIME_INTEGRATE_VELOCITIES, profile_endtime - profile_begtime);
 	}
 
-	all_constraints.clear();
+	std::get<5>(r_s).clear();
 
 	p_space->unlock();
-	_step++;
+	std::get<0>(r_s)++;
 }
 
-GodotStep2D::GodotStep2D()
+GodotStep2D* step2d_alloc()
 {
-	body_islands.reserve(BODY_ISLAND_COUNT_RESERVE);
-	constraint_islands.reserve(ISLAND_COUNT_RESERVE);
-	all_constraints.reserve(CONSTRAINT_COUNT_RESERVE);
+	GodotStep2D* s = memnew(GodotStep2D);
+	std::get<0>(*s) = 1;
+	std::get<3>(*s).reserve(BODY_ISLAND_COUNT_RESERVE);
+	std::get<4>(*s).reserve(ISLAND_COUNT_RESERVE);
+	std::get<5>(*s).reserve(CONSTRAINT_COUNT_RESERVE);
+	return s;
 }
-
-GodotStep2D::~GodotStep2D() {}
 
 #include "servers/display/display_server.h"
 
@@ -24207,7 +23978,7 @@ void GodotCollisionObject2D::set_shape_disabled(int p_idx, bool p_disabled) {
 	}
 
 	if (p_disabled && std::get<2>(shape) != 0) {
-		space->get_broadphase()->remove(std::get<2>(shape));
+		bp2d_remove(*space->get_broadphase(), std::get<2>(shape));
 		std::get<2>(shape) = 0;
 		if (!pending_shape_update_list.in_list()) {
 			if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
@@ -24241,7 +24012,7 @@ void GodotCollisionObject2D::remove_shape(int p_index) {
 			continue;
 		}
 		//should never get here with a null owner
-		space->get_broadphase()->remove(std::get<2>(shapes[i]));
+		bp2d_remove(*space->get_broadphase(), std::get<2>(shapes[i]));
 		std::get<2>(shapes.write[i]) = 0;
 	}
 	std::get<4>(shapes[p_index])->remove_owner(this);
@@ -24266,7 +24037,7 @@ void GodotCollisionObject2D::_set_static(bool p_static) {
 	for (int i = 0; i < get_shape_count(); i++) {
 		const Shape &s = shapes[i];
 		if (std::get<2>(s) > 0) {
-			space->get_broadphase()->set_static(std::get<2>(s), _static);
+			bp2d_set_static(*space->get_broadphase(), std::get<2>(s), _static);
 		}
 	}
 }
@@ -24275,7 +24046,7 @@ void GodotCollisionObject2D::_unregister_shapes() {
 	for (int i = 0; i < shapes.size(); i++) {
 		Shape &s = shapes.write[i];
 		if (std::get<2>(s) > 0) {
-			space->get_broadphase()->remove(std::get<2>(s));
+			bp2d_remove(*space->get_broadphase(), std::get<2>(s));
 			std::get<2>(s) = 0;
 		}
 	}
@@ -24300,11 +24071,11 @@ void GodotCollisionObject2D::_update_shapes() {
 		std::get<3>(s) = shape_aabb;
 
 		if (std::get<2>(s) == 0) {
-			std::get<2>(s) = space->get_broadphase()->create(this, i, shape_aabb, _static);
-			space->get_broadphase()->set_static(std::get<2>(s), _static);
+			std::get<2>(s) = bp2d_create(*space->get_broadphase(), this, i, shape_aabb, _static);
+			bp2d_set_static(*space->get_broadphase(), std::get<2>(s), _static);
 		}
 
-		space->get_broadphase()->move(std::get<2>(s), shape_aabb);
+		bp2d_move(*space->get_broadphase(), std::get<2>(s), shape_aabb);
 	}
 }
 
@@ -24327,11 +24098,11 @@ void GodotCollisionObject2D::_update_shapes_with_motion(const Vector2 &p_motion)
 		std::get<3>(s) = shape_aabb;
 
 		if (std::get<2>(s) == 0) {
-			std::get<2>(s) = space->get_broadphase()->create(this, i, shape_aabb, _static);
-			space->get_broadphase()->set_static(std::get<2>(s), _static);
+			std::get<2>(s) = bp2d_create(*space->get_broadphase(), this, i, shape_aabb, _static);
+			bp2d_set_static(*space->get_broadphase(), std::get<2>(s), _static);
 		}
 
-		space->get_broadphase()->move(std::get<2>(s), shape_aabb);
+		bp2d_move(*space->get_broadphase(), std::get<2>(s), shape_aabb);
 	}
 }
 
@@ -24345,7 +24116,7 @@ void GodotCollisionObject2D::_set_space(GodotSpace2D *p_space) {
 		for (int i = 0; i < shapes.size(); i++) {
 			Shape &s = shapes.write[i];
 			if (std::get<2>(s)) {
-				old_space->get_broadphase()->remove(std::get<2>(s));
+				bp2d_remove(*old_space->get_broadphase(), std::get<2>(s));
 				std::get<2>(s) = 0;
 			}
 		}
@@ -24369,18 +24140,14 @@ GodotCollisionObject2D::GodotCollisionObject2D(Type p_type) :
 
 // --- GodotArea2D ---
 
-GodotArea2D::BodyKey::BodyKey(GodotBody2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape)
+GodotArea2D::BodyKey GodotArea2D::_make_body_key(GodotBody2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape)
 {
-	rid = p_body->get_self();
-	body_shape = p_body_shape;
-	area_shape = p_area_shape;
+	return BodyKey(p_body->get_self().get_id(), Pair<uint32_t, uint32_t>(p_body_shape, p_area_shape));
 }
 
-GodotArea2D::BodyKey::BodyKey(GodotArea2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape)
+GodotArea2D::BodyKey GodotArea2D::_make_body_key(GodotArea2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape)
 {
-	rid = p_body->get_self();
-	body_shape = p_body_shape;
-	area_shape = p_area_shape;
+	return BodyKey(p_body->get_self().get_id(), Pair<uint32_t, uint32_t>(p_body_shape, p_area_shape));
 }
 
 void GodotArea2D::_shapes_changed()
@@ -31837,31 +31604,22 @@ struct AudioEffectConfig
 	~AudioEffectConfig() { ensure_thread_stopped(); }
 };
 
-class SMBPitchShift
-{
-	enum
-	{
-		MAX_FRAME_LENGTH = 8192
-	};
-
-	float gInFIFO[MAX_FRAME_LENGTH] = {};
-	float gOutFIFO[MAX_FRAME_LENGTH] = {};
-	float gFFTworksp[2 * MAX_FRAME_LENGTH] = {};
-	float gLastPhase[MAX_FRAME_LENGTH / 2 + 1] = {};
-	float gSumPhase[MAX_FRAME_LENGTH / 2 + 1] = {};
-	float gOutputAccum[2 * MAX_FRAME_LENGTH] = {};
-	float gAnaFreq[MAX_FRAME_LENGTH] = {};
-	float gAnaMagn[MAX_FRAME_LENGTH] = {};
-	float gSynFreq[MAX_FRAME_LENGTH] = {};
-	float gSynMagn[MAX_FRAME_LENGTH] = {};
-	long gRover = 0;
-
-	void smbFft(float* fftBuffer, long fftFrameSize, long sign);
-
-public:
-	void PitchShift(float pitchShift, long numSampsToProcess, long fftFrameSize, long osamp,
-		float sampleRate, float* indata, float* outdata, int stride);
-};
+static constexpr long SMB_MAX_FRAME_LENGTH = 8192;
+using SMBPitchShift = std::tuple<
+	std::array<float, SMB_MAX_FRAME_LENGTH>,
+	std::array<float, SMB_MAX_FRAME_LENGTH>,
+	std::array<float, 2 * SMB_MAX_FRAME_LENGTH>,
+	std::array<float, SMB_MAX_FRAME_LENGTH / 2 + 1>,
+	std::array<float, SMB_MAX_FRAME_LENGTH / 2 + 1>,
+	std::array<float, 2 * SMB_MAX_FRAME_LENGTH>,
+	std::array<float, SMB_MAX_FRAME_LENGTH>,
+	std::array<float, SMB_MAX_FRAME_LENGTH>,
+	std::array<float, SMB_MAX_FRAME_LENGTH>,
+	std::array<float, SMB_MAX_FRAME_LENGTH>,
+	long>;
+static void smb_fft(float* fftBuffer, long fftFrameSize, long sign);
+static void smb_pitch_shift(SMBPitchShift& s, float pitchShift, long numSampsToProcess,
+	long fftFrameSize, long osamp, float sampleRate, float* indata, float* outdata, int stride);
 
 struct AudioEffectState
 {
@@ -34097,8 +33855,19 @@ void AudioEffectState::_process_phaser(
 // 13. PitchShift
 
 /* clang-format off */
-void SMBPitchShift::PitchShift(float pitchShift, long numSampsToProcess, long fftFrameSize, long osamp, float sampleRate, float *indata, float *outdata, int stride)
+static void smb_pitch_shift(SMBPitchShift &s, float pitchShift, long numSampsToProcess, long fftFrameSize, long osamp, float sampleRate, float *indata, float *outdata, int stride)
 {
+	float *gInFIFO = std::get<0>(s).data();
+	float *gOutFIFO = std::get<1>(s).data();
+	float *gFFTworksp = std::get<2>(s).data();
+	float *gLastPhase = std::get<3>(s).data();
+	float *gSumPhase = std::get<4>(s).data();
+	float *gOutputAccum = std::get<5>(s).data();
+	float *gAnaFreq = std::get<6>(s).data();
+	float *gAnaMagn = std::get<7>(s).data();
+	float *gSynFreq = std::get<8>(s).data();
+	float *gSynMagn = std::get<9>(s).data();
+	long &gRover = std::get<10>(s);
 	double magn, phase, tmp, window, real, imag;
 	double freqPerBin, expct;
 	long i, k, qpd, index, inFifoLatency, stepSize, fftFrameSize2;
@@ -34126,7 +33895,7 @@ void SMBPitchShift::PitchShift(float pitchShift, long numSampsToProcess, long ff
 				gFFTworksp[2 * k + 1] = 0.;
 			}
 
-			smbFft(gFFTworksp, fftFrameSize, -1);
+			smb_fft(gFFTworksp, fftFrameSize, -1);
 
 			for (k = 0; k <= fftFrameSize2; k++) {
 				real = gFFTworksp[2 * k];
@@ -34157,7 +33926,7 @@ void SMBPitchShift::PitchShift(float pitchShift, long numSampsToProcess, long ff
 			}
 
 			size_t fftBufferSize = static_cast<size_t>(fftFrameSize) * sizeof(float);
-			if (unlikely(fftBufferSize > MAX_FRAME_LENGTH)) {
+			if (unlikely(fftBufferSize > SMB_MAX_FRAME_LENGTH)) {
 				ERR_PRINT_ONCE("Invalid FFT frame size for PitchShift. This is a bug, please report.");
 				return;
 			}
@@ -34191,7 +33960,7 @@ void SMBPitchShift::PitchShift(float pitchShift, long numSampsToProcess, long ff
 				gFFTworksp[k] = 0.;
 			}
 
-			smbFft(gFFTworksp, fftFrameSize, 1);
+			smb_fft(gFFTworksp, fftFrameSize, 1);
 
 			for (k = 0; k < fftFrameSize; k++) {
 				window = -.5 * std::cos(2. * Math::PI * (double)k / (double)fftFrameSize) + .5;
@@ -34210,7 +33979,7 @@ void SMBPitchShift::PitchShift(float pitchShift, long numSampsToProcess, long ff
 	}
 }
 
-void SMBPitchShift::smbFft(float *fftBuffer, long fftFrameSize, long sign)
+static void smb_fft(float *fftBuffer, long fftFrameSize, long sign)
 {
 	float wr, wi, arg, *p1, *p2, temp;
 	float tr, ti, ur, ui, *p1r, *p1i, *p2r, *p2i;
@@ -34288,9 +34057,9 @@ void AudioEffectState::_process_pitch_shift(
 	float* out_l = (float*)p_dst_frames;
 	float* out_r = out_l + 1;
 
-	shift_l->PitchShift(cfg->pitch_scale, p_frame_count, fft_size, cfg->oversampling, sample_rate,
+	smb_pitch_shift(*shift_l, cfg->pitch_scale, p_frame_count, fft_size, cfg->oversampling, sample_rate,
 		in_l, out_l, 2);
-	shift_r->PitchShift(cfg->pitch_scale, p_frame_count, fft_size, cfg->oversampling, sample_rate,
+	smb_pitch_shift(*shift_r, cfg->pitch_scale, p_frame_count, fft_size, cfg->oversampling, sample_rate,
 		in_r, out_r, 2);
 }
 
@@ -42845,16 +42614,16 @@ int PhysicsServer3D::get_process_info(PS3DE::ProcessInfo p_info) { return 0; }
 
 #include "servers/display/display_server.h"
 
-void PhysicsServer3DRenderingServerHandler::prepare(RID p_mesh_rid, int p_surface)
+void ps3d_rsh_prepare(PhysicsServer3DRenderingServerHandler& r_h, RID p_mesh_rid, int p_surface)
 {
-	clear();
+	ps3d_rsh_clear(r_h);
 
 	ERR_FAIL_COND(!p_mesh_rid.is_valid());
 
-	mesh = p_mesh_rid;
-	surface = p_surface;
+	std::get<0>(r_h) = p_mesh_rid;
+	std::get<1>(r_h) = p_surface;
 
-	RenderingServerTypes::SurfaceData surface_data = Renderer::mesh_get_surface(mesh, surface);
+	RenderingServerTypes::SurfaceData surface_data = Renderer::mesh_get_surface(std::get<0>(r_h), std::get<1>(r_h));
 
 	uint32_t surface_offsets[RSE::ARRAY_MAX];
 	uint32_t vertex_stride;
@@ -42865,57 +42634,56 @@ void PhysicsServer3DRenderingServerHandler::prepare(RID p_mesh_rid, int p_surfac
 		surface_data.vertex_count, surface_data.index_count, surface_offsets, vertex_stride,
 		normal_tangent_stride, attrib_stride, skin_stride);
 
-	buffer = surface_data.vertex_data;
-	stride = vertex_stride;
-	normal_stride = normal_tangent_stride;
-	offset_vertices = surface_offsets[RSE::ARRAY_VERTEX];
-	offset_normal = surface_offsets[RSE::ARRAY_NORMAL];
+	std::get<2>(r_h) = surface_data.vertex_data;
+	std::get<3>(r_h) = vertex_stride;
+	std::get<4>(r_h) = normal_tangent_stride;
+	std::get<5>(r_h) = surface_offsets[RSE::ARRAY_VERTEX];
+	std::get<6>(r_h) = surface_offsets[RSE::ARRAY_NORMAL];
 }
 
-void PhysicsServer3DRenderingServerHandler::clear()
+void ps3d_rsh_clear(PhysicsServer3DRenderingServerHandler& r_h)
 {
-	buffer.resize(0);
-	stride = 0;
-	normal_stride = 0;
-	offset_vertices = 0;
-	offset_normal = 0;
-
-	surface = 0;
-	mesh = RID();
+	std::get<2>(r_h).resize(0);
+	std::get<3>(r_h) = 0;
+	std::get<4>(r_h) = 0;
+	std::get<5>(r_h) = 0;
+	std::get<6>(r_h) = 0;
+	std::get<1>(r_h) = 0;
+	std::get<0>(r_h) = RID();
 }
 
-void PhysicsServer3DRenderingServerHandler::open() { write_buffer = buffer.ptrw(); }
+void ps3d_rsh_open(PhysicsServer3DRenderingServerHandler& r_h) { std::get<7>(r_h) = std::get<2>(r_h).ptrw(); }
 
-void PhysicsServer3DRenderingServerHandler::close() { write_buffer = nullptr; }
+void ps3d_rsh_close(PhysicsServer3DRenderingServerHandler& r_h) { std::get<7>(r_h) = nullptr; }
 
-void PhysicsServer3DRenderingServerHandler::commit_changes()
+void ps3d_rsh_commit_changes(PhysicsServer3DRenderingServerHandler& r_h)
 {
-	Renderer::mesh_surface_update_vertex_region(mesh, surface, 0, buffer);
+	Renderer::mesh_surface_update_vertex_region(std::get<0>(r_h), std::get<1>(r_h), 0, std::get<2>(r_h));
 }
 
-void PhysicsServer3DRenderingServerHandler::set_vertex(int p_vertex_id, const Vector3& p_vertex)
+void ps3d_rsh_set_vertex(PhysicsServer3DRenderingServerHandler& r_h, int p_vertex_id, const Vector3& p_vertex)
 {
-	ERR_FAIL_NULL(write_buffer);
+	ERR_FAIL_NULL(std::get<7>(r_h));
 	float* vertex_buffer =
-		reinterpret_cast<float*>(write_buffer + p_vertex_id * stride + offset_vertices);
+		reinterpret_cast<float*>(std::get<7>(r_h) + p_vertex_id * std::get<3>(r_h) + std::get<5>(r_h));
 	*vertex_buffer++ = (float)p_vertex.x;
 	*vertex_buffer++ = (float)p_vertex.y;
 	*vertex_buffer++ = (float)p_vertex.z;
 }
 
-void PhysicsServer3DRenderingServerHandler::set_normal(int p_vertex_id, const Vector3& p_normal)
+void ps3d_rsh_set_normal(PhysicsServer3DRenderingServerHandler& r_h, int p_vertex_id, const Vector3& p_normal)
 {
-	ERR_FAIL_NULL(write_buffer);
+	ERR_FAIL_NULL(std::get<7>(r_h));
 	Vector2 res = p_normal.octahedron_encode();
 	uint32_t value = 0;
 	value |= (uint16_t)CLAMP(res.x * 65535, 0, 65535);
 	value |= (uint16_t)CLAMP(res.y * 65535, 0, 65535) << 16;
-	memcpy(&write_buffer[p_vertex_id * normal_stride + offset_normal], &value, sizeof(uint32_t));
+	memcpy(&std::get<7>(r_h)[p_vertex_id * std::get<4>(r_h) + std::get<6>(r_h)], &value, sizeof(uint32_t));
 }
 
-void PhysicsServer3DRenderingServerHandler::set_aabb(const AABB& p_aabb)
+void ps3d_rsh_set_aabb(PhysicsServer3DRenderingServerHandler& r_h, const AABB& p_aabb)
 {
-	Renderer::mesh_set_custom_aabb(mesh, p_aabb);
+	Renderer::mesh_set_custom_aabb(std::get<0>(r_h), p_aabb);
 }
 
 #include "servers/display/display_server.h"
@@ -43219,344 +42987,338 @@ void NavigationPathQueryResult2D::reset() {}
 ////////////////////////////////////////////////////////////////////////////
 // NavigationServer2D
 
-bool NavigationServer2D::get_debug_enabled() { return data->debug_enabled; }
+bool NavigationServer2D::get_debug_enabled() { return debug_enabled; }
 
 #ifdef DEBUG_ENABLED
 
-bool NavigationServer2D::get_debug_navigation_enabled() { return data->debug_navigation_enabled; }
+bool NavigationServer2D::get_debug_navigation_enabled() { return debug_navigation_enabled; }
 
-bool NavigationServer2D::get_debug_avoidance_enabled() { return data->debug_avoidance_enabled; }
+bool NavigationServer2D::get_debug_avoidance_enabled() { return debug_avoidance_enabled; }
 
 void NavigationServer2D::set_debug_navigation_link_connection_color(const Color& p_color)
 {
-	data->debug_navigation_link_connection_color = p_color;
+	debug_navigation_link_connection_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_link_connection_color()
 {
-	return data->debug_navigation_link_connection_color;
+	return debug_navigation_link_connection_color;
 }
 
 void NavigationServer2D::set_debug_navigation_link_connection_disabled_color(const Color& p_color)
 {
-	data->debug_navigation_link_connection_disabled_color = p_color;
+	debug_navigation_link_connection_disabled_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_link_connection_disabled_color()
 {
-	return data->debug_navigation_link_connection_disabled_color;
+	return debug_navigation_link_connection_disabled_color;
 }
 
 void NavigationServer2D::set_debug_navigation_enable_edge_lines(const bool p_value)
 {
-	data->debug_navigation_enable_edge_lines = p_value;
+	debug_navigation_enable_edge_lines = p_value;
 }
 
 bool NavigationServer2D::get_debug_navigation_enable_edge_lines()
 {
-	return data->debug_navigation_enable_edge_lines;
+	return debug_navigation_enable_edge_lines;
 }
 
 void NavigationServer2D::set_debug_navigation_agent_path_color(const Color& p_color)
 {
-	data->debug_navigation_agent_path_color = p_color;
+	debug_navigation_agent_path_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_agent_path_color()
 {
-	return data->debug_navigation_agent_path_color;
+	return debug_navigation_agent_path_color;
 }
 
 void NavigationServer2D::set_debug_navigation_enable_agent_paths(const bool p_value)
 {
-	data->debug_navigation_enable_agent_paths = p_value;
+	debug_navigation_enable_agent_paths = p_value;
 }
 
 bool NavigationServer2D::get_debug_navigation_enable_agent_paths()
 {
-	return data->debug_navigation_enable_agent_paths;
+	return debug_navigation_enable_agent_paths;
 }
 
 void NavigationServer2D::set_debug_navigation_agent_path_point_size(real_t p_point_size)
 {
-	data->debug_navigation_agent_path_point_size = p_point_size;
+	debug_navigation_agent_path_point_size = p_point_size;
 }
 
 real_t NavigationServer2D::get_debug_navigation_agent_path_point_size()
 {
-	return data->debug_navigation_agent_path_point_size;
+	return debug_navigation_agent_path_point_size;
 }
 
 void NavigationServer2D::set_debug_navigation_avoidance_enable_agents_radius(const bool p_value)
 {
-	data->debug_navigation_avoidance_enable_agents_radius = p_value;
+	debug_navigation_avoidance_enable_agents_radius = p_value;
 }
 
 bool NavigationServer2D::get_debug_navigation_avoidance_enable_agents_radius()
 {
-	return data->debug_navigation_avoidance_enable_agents_radius;
+	return debug_navigation_avoidance_enable_agents_radius;
 }
 
 void NavigationServer2D::set_debug_navigation_avoidance_enable_obstacles_radius(const bool p_value)
 {
-	data->debug_navigation_avoidance_enable_obstacles_radius = p_value;
+	debug_navigation_avoidance_enable_obstacles_radius = p_value;
 }
 
 bool NavigationServer2D::get_debug_navigation_avoidance_enable_obstacles_radius()
 {
-	return data->debug_navigation_avoidance_enable_obstacles_radius;
+	return debug_navigation_avoidance_enable_obstacles_radius;
 }
 
 void NavigationServer2D::set_debug_navigation_avoidance_agents_radius_color(const Color& p_color)
 {
-	data->debug_navigation_avoidance_agents_radius_color = p_color;
+	debug_navigation_avoidance_agents_radius_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_avoidance_agents_radius_color()
 {
-	return data->debug_navigation_avoidance_agents_radius_color;
+	return debug_navigation_avoidance_agents_radius_color;
 }
 
 void NavigationServer2D::set_debug_navigation_avoidance_obstacles_radius_color(const Color& p_color)
 {
-	data->debug_navigation_avoidance_obstacles_radius_color = p_color;
+	debug_navigation_avoidance_obstacles_radius_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_avoidance_obstacles_radius_color()
 {
-	return data->debug_navigation_avoidance_obstacles_radius_color;
+	return debug_navigation_avoidance_obstacles_radius_color;
 }
 
 void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushin_face_color(
 	const Color& p_color)
 {
-	data->debug_navigation_avoidance_static_obstacle_pushin_face_color = p_color;
+	debug_navigation_avoidance_static_obstacle_pushin_face_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushin_face_color()
 {
-	return data->debug_navigation_avoidance_static_obstacle_pushin_face_color;
+	return debug_navigation_avoidance_static_obstacle_pushin_face_color;
 }
 
 void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushout_face_color(
 	const Color& p_color)
 {
-	data->debug_navigation_avoidance_static_obstacle_pushout_face_color = p_color;
+	debug_navigation_avoidance_static_obstacle_pushout_face_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushout_face_color()
 {
-	return data->debug_navigation_avoidance_static_obstacle_pushout_face_color;
+	return debug_navigation_avoidance_static_obstacle_pushout_face_color;
 }
 
 void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushin_edge_color(
 	const Color& p_color)
 {
-	data->debug_navigation_avoidance_static_obstacle_pushin_edge_color = p_color;
+	debug_navigation_avoidance_static_obstacle_pushin_edge_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushin_edge_color()
 {
-	return data->debug_navigation_avoidance_static_obstacle_pushin_edge_color;
+	return debug_navigation_avoidance_static_obstacle_pushin_edge_color;
 }
 
 void NavigationServer2D::set_debug_navigation_avoidance_static_obstacle_pushout_edge_color(
 	const Color& p_color)
 {
-	data->debug_navigation_avoidance_static_obstacle_pushout_edge_color = p_color;
+	debug_navigation_avoidance_static_obstacle_pushout_edge_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_avoidance_static_obstacle_pushout_edge_color()
 {
-	return data->debug_navigation_avoidance_static_obstacle_pushout_edge_color;
+	return debug_navigation_avoidance_static_obstacle_pushout_edge_color;
 }
 
 void NavigationServer2D::set_debug_navigation_avoidance_enable_obstacles_static(const bool p_value)
 {
-	data->debug_navigation_avoidance_enable_obstacles_static = p_value;
+	debug_navigation_avoidance_enable_obstacles_static = p_value;
 }
 
 bool NavigationServer2D::get_debug_navigation_avoidance_enable_obstacles_static()
 {
-	return data->debug_navigation_avoidance_enable_obstacles_static;
+	return debug_navigation_avoidance_enable_obstacles_static;
 }
 
 void NavigationServer2D::set_debug_navigation_geometry_face_color(const Color& p_color)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	data->debug_navigation_geometry_face_color = p_color;
+	debug_navigation_geometry_face_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_geometry_face_color()
 {
-	if (!data) {
+	if (!_initialized) {
 		return Color(0.0, 1.0, 1.0, 0.4);
 	}
-	return data->debug_navigation_geometry_face_color;
+	return debug_navigation_geometry_face_color;
 }
 
 void NavigationServer2D::set_debug_navigation_geometry_edge_color(const Color& p_color)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	data->debug_navigation_geometry_edge_color = p_color;
+	debug_navigation_geometry_edge_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_geometry_edge_color()
 {
-	if (!data) {
+	if (!_initialized) {
 		return Color(0.0, 1.0, 1.0, 0.8);
 	}
-	return data->debug_navigation_geometry_edge_color;
+	return debug_navigation_geometry_edge_color;
 }
 
 void NavigationServer2D::set_debug_navigation_geometry_face_disabled_color(const Color& p_color)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	data->debug_navigation_geometry_face_disabled_color = p_color;
+	debug_navigation_geometry_face_disabled_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_geometry_face_disabled_color()
 {
-	if (!data) {
+	if (!_initialized) {
 		return Color(1.0, 0.0, 0.0, 0.4);
 	}
-	return data->debug_navigation_geometry_face_disabled_color;
+	return debug_navigation_geometry_face_disabled_color;
 }
 
 void NavigationServer2D::set_debug_navigation_geometry_edge_disabled_color(const Color& p_color)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	data->debug_navigation_geometry_edge_disabled_color = p_color;
+	debug_navigation_geometry_edge_disabled_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_geometry_edge_disabled_color()
 {
-	if (!data) {
+	if (!_initialized) {
 		return Color(1.0, 0.0, 0.0, 0.8);
 	}
-	return data->debug_navigation_geometry_edge_disabled_color;
+	return debug_navigation_geometry_edge_disabled_color;
 }
 
 void NavigationServer2D::set_debug_navigation_edge_connection_color(const Color& p_color)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	data->debug_navigation_edge_connection_color = p_color;
+	debug_navigation_edge_connection_color = p_color;
 }
 
 Color NavigationServer2D::get_debug_navigation_edge_connection_color()
 {
-	if (!data) {
+	if (!_initialized) {
 		return Color(1.0, 0.0, 1.0, 0.4);
 	}
-	return data->debug_navigation_edge_connection_color;
+	return debug_navigation_edge_connection_color;
 }
 
 void NavigationServer2D::set_debug_navigation_enable_edge_connections(bool p_enable)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	data->debug_navigation_enable_edge_connections = p_enable;
+	debug_navigation_enable_edge_connections = p_enable;
 }
 
 bool NavigationServer2D::get_debug_navigation_enable_edge_connections()
 {
-	if (!data) {
+	if (!_initialized) {
 		return false;
 	}
-	return data->debug_navigation_enable_edge_connections;
+	return debug_navigation_enable_edge_connections;
 }
 
 void NavigationServer2D::set_debug_navigation_enable_geometry_face_random_color(bool p_enable)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	data->debug_navigation_enable_geometry_face_random_color = p_enable;
+	debug_navigation_enable_geometry_face_random_color = p_enable;
 }
 
 bool NavigationServer2D::get_debug_navigation_enable_geometry_face_random_color()
 {
-	if (!data) {
+	if (!_initialized) {
 		return false;
 	}
-	return data->debug_navigation_enable_geometry_face_random_color;
+	return debug_navigation_enable_geometry_face_random_color;
 }
 
 void NavigationServer2D::set_debug_navigation_enable_agent_radius(bool p_enable)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	data->debug_navigation_enable_agent_radius = p_enable;
+	debug_navigation_enable_agent_radius = p_enable;
 }
 
 bool NavigationServer2D::get_debug_navigation_enable_agent_radius()
 {
-	if (!data) {
+	if (!_initialized) {
 		return false;
 	}
-	return data->debug_navigation_enable_agent_radius;
+	return debug_navigation_enable_agent_radius;
 }
 
 void NavigationServer2D::set_debug_navigation_enable_obstacles(bool p_enable)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	data->debug_navigation_enable_obstacles = p_enable;
+	debug_navigation_enable_obstacles = p_enable;
 }
 
 bool NavigationServer2D::get_debug_navigation_enable_obstacles()
 {
-	if (!data) {
+	if (!_initialized) {
 		return false;
 	}
-	return data->debug_navigation_enable_obstacles;
+	return debug_navigation_enable_obstacles;
 }
 
 void NavigationServer2D::set_debug_navigation_enable_link_connections(bool p_enable)
 {
-	if (!data) {
+	if (!_initialized) {
 		return;
 	}
-	data->debug_navigation_enable_link_connections = p_enable;
+	debug_navigation_enable_link_connections = p_enable;
 }
 
 bool NavigationServer2D::get_debug_navigation_enable_link_connections()
 {
-	if (!data) {
+	if (!_initialized) {
 		return false;
 	}
-	return data->debug_navigation_enable_link_connections;
+	return debug_navigation_enable_link_connections;
 }
 #endif // DEBUG_ENABLED
 
 
 void NavigationServer2D::initialize()
 {
-	if (data) {
-		return;
-	}
-	data = memnew(Data);
+	_initialized = true;
 }
 
 void NavigationServer2D::finalize()
 {
-	if (data) {
-		memdelete(data);
-		data = nullptr;
-	}
+	_initialized = false;
 }
 
 void NavigationServer2D::process(double p_delta_time) {}
@@ -43817,41 +43579,41 @@ void NavigationPathQueryResult3D::reset() {}
 ////////////////////////////////////////////////////////////////////////////
 // NavigationServer3D
 
-bool NavigationServer3D::get_debug_enabled() { return data->debug_enabled; }
+bool NavigationServer3D::get_debug_enabled() { return debug_enabled; }
 
 #ifdef DEBUG_ENABLED
 Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_geometry_face_material()
 {
-	if (data->debug_navigation_geometry_face_material.is_valid()) {
-		return data->debug_navigation_geometry_face_material;
+	if (debug_navigation_geometry_face_material.is_valid()) {
+		return debug_navigation_geometry_face_material;
 	}
 
 	Ref<StandardMaterial3D> face_material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
 	face_material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
 	face_material->set_transparency(StandardMaterial3D::TRANSPARENCY_ALPHA);
 	face_material->set_cull_mode(StandardMaterial3D::CULL_DISABLED);
-	data->debug_navigation_geometry_face_material = face_material;
+	debug_navigation_geometry_face_material = face_material;
 
-	return data->debug_navigation_geometry_face_material;
+	return debug_navigation_geometry_face_material;
 }
 
 Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_geometry_edge_material()
 {
-	if (data->debug_navigation_geometry_edge_material.is_valid()) {
-		return data->debug_navigation_geometry_edge_material;
+	if (debug_navigation_geometry_edge_material.is_valid()) {
+		return debug_navigation_geometry_edge_material;
 	}
 
 	Ref<StandardMaterial3D> line_material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
 	line_material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
-	data->debug_navigation_geometry_edge_material = line_material;
+	debug_navigation_geometry_edge_material = line_material;
 
-	return data->debug_navigation_geometry_edge_material;
+	return debug_navigation_geometry_edge_material;
 }
 
 Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_geometry_face_disabled_material()
 {
-	if (data->debug_navigation_geometry_face_disabled_material.is_valid()) {
-		return data->debug_navigation_geometry_face_disabled_material;
+	if (debug_navigation_geometry_face_disabled_material.is_valid()) {
+		return debug_navigation_geometry_face_disabled_material;
 	}
 
 	Ref<StandardMaterial3D> face_disabled_material =
@@ -43859,30 +43621,30 @@ Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_geometry_face_d
 	face_disabled_material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
 	face_disabled_material->set_transparency(StandardMaterial3D::TRANSPARENCY_ALPHA);
 
-	data->debug_navigation_geometry_face_disabled_material = face_disabled_material;
+	debug_navigation_geometry_face_disabled_material = face_disabled_material;
 
-	return data->debug_navigation_geometry_face_disabled_material;
+	return debug_navigation_geometry_face_disabled_material;
 }
 
 Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_geometry_edge_disabled_material()
 {
-	if (data->debug_navigation_geometry_edge_disabled_material.is_valid()) {
-		return data->debug_navigation_geometry_edge_disabled_material;
+	if (debug_navigation_geometry_edge_disabled_material.is_valid()) {
+		return debug_navigation_geometry_edge_disabled_material;
 	}
 
 	Ref<StandardMaterial3D> line_disabled_material =
 		Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
 	line_disabled_material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
 
-	data->debug_navigation_geometry_edge_disabled_material = line_disabled_material;
+	debug_navigation_geometry_edge_disabled_material = line_disabled_material;
 
-	return data->debug_navigation_geometry_edge_disabled_material;
+	return debug_navigation_geometry_edge_disabled_material;
 }
 
 Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_edge_connections_material()
 {
-	if (data->debug_navigation_edge_connections_material.is_valid()) {
-		return data->debug_navigation_edge_connections_material;
+	if (debug_navigation_edge_connections_material.is_valid()) {
+		return debug_navigation_edge_connections_material;
 	}
 
 	Ref<StandardMaterial3D> edge_connections_material =
@@ -43890,44 +43652,44 @@ Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_edge_connection
 	edge_connections_material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
 	edge_connections_material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MAX - 2);
 
-	data->debug_navigation_edge_connections_material = edge_connections_material;
+	debug_navigation_edge_connections_material = edge_connections_material;
 
-	return data->debug_navigation_edge_connections_material;
+	return debug_navigation_edge_connections_material;
 }
 
 Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_link_connections_material()
 {
-	if (data->debug_navigation_link_connections_material.is_valid()) {
-		return data->debug_navigation_link_connections_material;
+	if (debug_navigation_link_connections_material.is_valid()) {
+		return debug_navigation_link_connections_material;
 	}
 
 	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
 	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
 	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MAX - 2);
 
-	data->debug_navigation_link_connections_material = material;
-	return data->debug_navigation_link_connections_material;
+	debug_navigation_link_connections_material = material;
+	return debug_navigation_link_connections_material;
 }
 
 Ref<StandardMaterial3D>
 NavigationServer3D::get_debug_navigation_link_connections_disabled_material()
 {
-	if (data->debug_navigation_link_connections_disabled_material.is_valid()) {
-		return data->debug_navigation_link_connections_disabled_material;
+	if (debug_navigation_link_connections_disabled_material.is_valid()) {
+		return debug_navigation_link_connections_disabled_material;
 	}
 
 	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
 	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
 	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MAX - 2);
 
-	data->debug_navigation_link_connections_disabled_material = material;
-	return data->debug_navigation_link_connections_disabled_material;
+	debug_navigation_link_connections_disabled_material = material;
+	return debug_navigation_link_connections_disabled_material;
 }
 
 Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_agent_path_line_material()
 {
-	if (data->debug_navigation_agent_path_line_material.is_valid()) {
-		return data->debug_navigation_agent_path_line_material;
+	if (debug_navigation_agent_path_line_material.is_valid()) {
+		return debug_navigation_agent_path_line_material;
 	}
 
 	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
@@ -43935,28 +43697,28 @@ Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_agent_path_line
 
 	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MAX - 2);
 
-	data->debug_navigation_agent_path_line_material = material;
-	return data->debug_navigation_agent_path_line_material;
+	debug_navigation_agent_path_line_material = material;
+	return debug_navigation_agent_path_line_material;
 }
 
 Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_agent_path_point_material()
 {
-	if (data->debug_navigation_agent_path_point_material.is_valid()) {
-		return data->debug_navigation_agent_path_point_material;
+	if (debug_navigation_agent_path_point_material.is_valid()) {
+		return debug_navigation_agent_path_point_material;
 	}
 
 	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	material->set_point_size(data->debug_navigation_agent_path_point_size);
+	material->set_point_size(debug_navigation_agent_path_point_size);
 	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MAX - 2);
 
-	data->debug_navigation_agent_path_point_material = material;
-	return data->debug_navigation_agent_path_point_material;
+	debug_navigation_agent_path_point_material = material;
+	return debug_navigation_agent_path_point_material;
 }
 
 Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_avoidance_agents_radius_material()
 {
-	if (data->debug_navigation_avoidance_agents_radius_material.is_valid()) {
-		return data->debug_navigation_avoidance_agents_radius_material;
+	if (debug_navigation_avoidance_agents_radius_material.is_valid()) {
+		return debug_navigation_avoidance_agents_radius_material;
 	}
 
 	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
@@ -43964,15 +43726,15 @@ Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_avoidance_agent
 	material->set_cull_mode(StandardMaterial3D::CULL_DISABLED);
 	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MIN + 2);
 
-	data->debug_navigation_avoidance_agents_radius_material = material;
-	return data->debug_navigation_avoidance_agents_radius_material;
+	debug_navigation_avoidance_agents_radius_material = material;
+	return debug_navigation_avoidance_agents_radius_material;
 }
 
 Ref<StandardMaterial3D>
 NavigationServer3D::get_debug_navigation_avoidance_obstacles_radius_material()
 {
-	if (data->debug_navigation_avoidance_obstacles_radius_material.is_valid()) {
-		return data->debug_navigation_avoidance_obstacles_radius_material;
+	if (debug_navigation_avoidance_obstacles_radius_material.is_valid()) {
+		return debug_navigation_avoidance_obstacles_radius_material;
 	}
 
 	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
@@ -43981,15 +43743,15 @@ NavigationServer3D::get_debug_navigation_avoidance_obstacles_radius_material()
 	material->set_cull_mode(StandardMaterial3D::CULL_DISABLED);
 	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MIN + 2);
 
-	data->debug_navigation_avoidance_obstacles_radius_material = material;
-	return data->debug_navigation_avoidance_obstacles_radius_material;
+	debug_navigation_avoidance_obstacles_radius_material = material;
+	return debug_navigation_avoidance_obstacles_radius_material;
 }
 
 Ref<StandardMaterial3D>
 NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushin_face_material()
 {
-	if (data->debug_navigation_avoidance_static_obstacle_pushin_face_material.is_valid()) {
-		return data->debug_navigation_avoidance_static_obstacle_pushin_face_material;
+	if (debug_navigation_avoidance_static_obstacle_pushin_face_material.is_valid()) {
+		return debug_navigation_avoidance_static_obstacle_pushin_face_material;
 	}
 
 	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
@@ -43998,15 +43760,15 @@ NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushin_face_m
 	material->set_cull_mode(StandardMaterial3D::CULL_DISABLED);
 	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MIN + 2);
 
-	data->debug_navigation_avoidance_static_obstacle_pushin_face_material = material;
-	return data->debug_navigation_avoidance_static_obstacle_pushin_face_material;
+	debug_navigation_avoidance_static_obstacle_pushin_face_material = material;
+	return debug_navigation_avoidance_static_obstacle_pushin_face_material;
 }
 
 Ref<StandardMaterial3D>
 NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushout_face_material()
 {
-	if (data->debug_navigation_avoidance_static_obstacle_pushout_face_material.is_valid()) {
-		return data->debug_navigation_avoidance_static_obstacle_pushout_face_material;
+	if (debug_navigation_avoidance_static_obstacle_pushout_face_material.is_valid()) {
+		return debug_navigation_avoidance_static_obstacle_pushout_face_material;
 	}
 
 	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
@@ -44015,297 +43777,311 @@ NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushout_face_
 	material->set_cull_mode(StandardMaterial3D::CULL_DISABLED);
 	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MIN + 2);
 
-	data->debug_navigation_avoidance_static_obstacle_pushout_face_material = material;
-	return data->debug_navigation_avoidance_static_obstacle_pushout_face_material;
+	debug_navigation_avoidance_static_obstacle_pushout_face_material = material;
+	return debug_navigation_avoidance_static_obstacle_pushout_face_material;
 }
 
 Ref<StandardMaterial3D>
 NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushin_edge_material()
 {
-	if (data->debug_navigation_avoidance_static_obstacle_pushin_edge_material.is_valid()) {
-		return data->debug_navigation_avoidance_static_obstacle_pushin_edge_material;
+	if (debug_navigation_avoidance_static_obstacle_pushin_edge_material.is_valid()) {
+		return debug_navigation_avoidance_static_obstacle_pushin_edge_material;
 	}
 
 	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
 	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
 
-	data->debug_navigation_avoidance_static_obstacle_pushin_edge_material = material;
-	return data->debug_navigation_avoidance_static_obstacle_pushin_edge_material;
+	debug_navigation_avoidance_static_obstacle_pushin_edge_material = material;
+	return debug_navigation_avoidance_static_obstacle_pushin_edge_material;
 }
 
 Ref<StandardMaterial3D>
 NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushout_edge_material()
 {
-	if (data->debug_navigation_avoidance_static_obstacle_pushout_edge_material.is_valid()) {
-		return data->debug_navigation_avoidance_static_obstacle_pushout_edge_material;
+	if (debug_navigation_avoidance_static_obstacle_pushout_edge_material.is_valid()) {
+		return debug_navigation_avoidance_static_obstacle_pushout_edge_material;
 	}
 
 	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
 	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
 
-	data->debug_navigation_avoidance_static_obstacle_pushout_edge_material = material;
-	return data->debug_navigation_avoidance_static_obstacle_pushout_edge_material;
+	debug_navigation_avoidance_static_obstacle_pushout_edge_material = material;
+	return debug_navigation_avoidance_static_obstacle_pushout_edge_material;
 }
 
 void NavigationServer3D::set_debug_navigation_edge_connection_color(const Color& p_color)
 {
-	data->debug_navigation_edge_connection_color = p_color;
+	debug_navigation_edge_connection_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_edge_connection_color()
 {
-	return data->debug_navigation_edge_connection_color;
+	return debug_navigation_edge_connection_color;
 }
 
 void NavigationServer3D::set_debug_navigation_geometry_edge_color(const Color& p_color)
 {
-	data->debug_navigation_geometry_edge_color = p_color;
+	debug_navigation_geometry_edge_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_geometry_edge_color()
 {
-	return data->debug_navigation_geometry_edge_color;
+	return debug_navigation_geometry_edge_color;
 }
 
 void NavigationServer3D::set_debug_navigation_geometry_face_color(const Color& p_color)
 {
-	data->debug_navigation_geometry_face_color = p_color;
+	debug_navigation_geometry_face_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_geometry_face_color()
 {
-	return data->debug_navigation_geometry_face_color;
+	return debug_navigation_geometry_face_color;
 }
 
 void NavigationServer3D::set_debug_navigation_geometry_edge_disabled_color(const Color& p_color)
 {
-	data->debug_navigation_geometry_edge_disabled_color = p_color;
+	debug_navigation_geometry_edge_disabled_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_geometry_edge_disabled_color()
 {
-	return data->debug_navigation_geometry_edge_disabled_color;
+	return debug_navigation_geometry_edge_disabled_color;
 }
 
 void NavigationServer3D::set_debug_navigation_geometry_face_disabled_color(const Color& p_color)
 {
-	data->debug_navigation_geometry_face_disabled_color = p_color;
+	debug_navigation_geometry_face_disabled_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_geometry_face_disabled_color()
 {
-	return data->debug_navigation_geometry_face_disabled_color;
+	return debug_navigation_geometry_face_disabled_color;
 }
 
 void NavigationServer3D::set_debug_navigation_link_connection_color(const Color& p_color)
 {
-	data->debug_navigation_link_connection_color = p_color;
+	debug_navigation_link_connection_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_link_connection_color()
 {
-	return data->debug_navigation_link_connection_color;
+	return debug_navigation_link_connection_color;
 }
 
 void NavigationServer3D::set_debug_navigation_link_connection_disabled_color(const Color& p_color)
 {
-	data->debug_navigation_link_connection_disabled_color = p_color;
+	debug_navigation_link_connection_disabled_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_link_connection_disabled_color()
 {
-	return data->debug_navigation_link_connection_disabled_color;
+	return debug_navigation_link_connection_disabled_color;
 }
 
 void NavigationServer3D::set_debug_navigation_agent_path_point_size(real_t p_point_size)
 {
-	data->debug_navigation_agent_path_point_size = MAX(0.1, p_point_size);
-	if (data->debug_navigation_agent_path_point_material.is_valid()) {
-		data->debug_navigation_agent_path_point_material->set_point_size(
-			data->debug_navigation_agent_path_point_size);
+	debug_navigation_agent_path_point_size = MAX(0.1, p_point_size);
+	if (debug_navigation_agent_path_point_material.is_valid()) {
+		debug_navigation_agent_path_point_material->set_point_size(
+			debug_navigation_agent_path_point_size);
 	}
 }
 
 real_t NavigationServer3D::get_debug_navigation_agent_path_point_size()
 {
-	return data->debug_navigation_agent_path_point_size;
+	return debug_navigation_agent_path_point_size;
 }
 
 void NavigationServer3D::set_debug_navigation_agent_path_color(const Color& p_color)
 {
-	data->debug_navigation_agent_path_color = p_color;
+	debug_navigation_agent_path_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_agent_path_color()
 {
-	return data->debug_navigation_agent_path_color;
+	return debug_navigation_agent_path_color;
 }
 
 bool NavigationServer3D::get_debug_navigation_enable_edge_connections()
 {
-	return data->debug_navigation_enable_edge_connections;
+	return debug_navigation_enable_edge_connections;
 }
 
 void NavigationServer3D::set_debug_navigation_enable_edge_connections_xray(const bool p_value)
 {
-	data->debug_navigation_enable_edge_connections_xray = p_value;
+	debug_navigation_enable_edge_connections_xray = p_value;
 }
 
 bool NavigationServer3D::get_debug_navigation_enable_edge_connections_xray()
 {
-	return data->debug_navigation_enable_edge_connections_xray;
+	return debug_navigation_enable_edge_connections_xray;
 }
 
 bool NavigationServer3D::get_debug_navigation_enable_edge_lines()
 {
-	return data->debug_navigation_enable_edge_lines;
+	return debug_navigation_enable_edge_lines;
 }
 
 void NavigationServer3D::set_debug_navigation_enable_edge_lines_xray(const bool p_value)
 {
-	data->debug_navigation_enable_edge_lines_xray = p_value;
+	debug_navigation_enable_edge_lines_xray = p_value;
 }
 
 bool NavigationServer3D::get_debug_navigation_enable_edge_lines_xray()
 {
-	return data->debug_navigation_enable_edge_lines_xray;
+	return debug_navigation_enable_edge_lines_xray;
 }
 
 bool NavigationServer3D::get_debug_navigation_enable_geometry_face_random_color()
 {
-	return data->debug_navigation_enable_geometry_face_random_color;
+	return debug_navigation_enable_geometry_face_random_color;
 }
 
 bool NavigationServer3D::get_debug_navigation_enable_link_connections()
 {
-	return data->debug_navigation_enable_link_connections;
+	return debug_navigation_enable_link_connections;
 }
 
 void NavigationServer3D::set_debug_navigation_enable_link_connections_xray(const bool p_value)
 {
-	data->debug_navigation_enable_link_connections_xray = p_value;
+	debug_navigation_enable_link_connections_xray = p_value;
 }
 
 bool NavigationServer3D::get_debug_navigation_enable_link_connections_xray()
 {
-	return data->debug_navigation_enable_link_connections_xray;
+	return debug_navigation_enable_link_connections_xray;
 }
 
 bool NavigationServer3D::get_debug_navigation_avoidance_enable_agents_radius()
 {
-	return data->debug_navigation_avoidance_enable_agents_radius;
+	return debug_navigation_avoidance_enable_agents_radius;
 }
 
 bool NavigationServer3D::get_debug_navigation_avoidance_enable_obstacles_radius()
 {
-	return data->debug_navigation_avoidance_enable_obstacles_radius;
+	return debug_navigation_avoidance_enable_obstacles_radius;
 }
 
 bool NavigationServer3D::get_debug_navigation_avoidance_enable_obstacles_static()
 {
-	return data->debug_navigation_avoidance_enable_obstacles_static;
+	return debug_navigation_avoidance_enable_obstacles_static;
 }
 
 void NavigationServer3D::set_debug_navigation_avoidance_agents_radius_color(const Color& p_color)
 {
-	data->debug_navigation_avoidance_agents_radius_color = p_color;
+	debug_navigation_avoidance_agents_radius_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_avoidance_agents_radius_color()
 {
-	return data->debug_navigation_avoidance_agents_radius_color;
+	return debug_navigation_avoidance_agents_radius_color;
 }
 
 void NavigationServer3D::set_debug_navigation_avoidance_obstacles_radius_color(const Color& p_color)
 {
-	data->debug_navigation_avoidance_obstacles_radius_color = p_color;
+	debug_navigation_avoidance_obstacles_radius_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_avoidance_obstacles_radius_color()
 {
-	return data->debug_navigation_avoidance_obstacles_radius_color;
+	return debug_navigation_avoidance_obstacles_radius_color;
 }
 
 void NavigationServer3D::set_debug_navigation_avoidance_static_obstacle_pushin_face_color(
 	const Color& p_color)
 {
-	data->debug_navigation_avoidance_static_obstacle_pushin_face_color = p_color;
+	debug_navigation_avoidance_static_obstacle_pushin_face_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushin_face_color()
 {
-	return data->debug_navigation_avoidance_static_obstacle_pushin_face_color;
+	return debug_navigation_avoidance_static_obstacle_pushin_face_color;
 }
 
 void NavigationServer3D::set_debug_navigation_avoidance_static_obstacle_pushout_face_color(
 	const Color& p_color)
 {
-	data->debug_navigation_avoidance_static_obstacle_pushout_face_color = p_color;
+	debug_navigation_avoidance_static_obstacle_pushout_face_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushout_face_color()
 {
-	return data->debug_navigation_avoidance_static_obstacle_pushout_face_color;
+	return debug_navigation_avoidance_static_obstacle_pushout_face_color;
 }
 
 void NavigationServer3D::set_debug_navigation_avoidance_static_obstacle_pushin_edge_color(
 	const Color& p_color)
 {
-	data->debug_navigation_avoidance_static_obstacle_pushin_edge_color = p_color;
+	debug_navigation_avoidance_static_obstacle_pushin_edge_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushin_edge_color()
 {
-	return data->debug_navigation_avoidance_static_obstacle_pushin_edge_color;
+	return debug_navigation_avoidance_static_obstacle_pushin_edge_color;
 }
 
 void NavigationServer3D::set_debug_navigation_avoidance_static_obstacle_pushout_edge_color(
 	const Color& p_color)
 {
-	data->debug_navigation_avoidance_static_obstacle_pushout_edge_color = p_color;
+	debug_navigation_avoidance_static_obstacle_pushout_edge_color = p_color;
 }
 
 Color NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushout_edge_color()
 {
-	return data->debug_navigation_avoidance_static_obstacle_pushout_edge_color;
+	return debug_navigation_avoidance_static_obstacle_pushout_edge_color;
 }
 
 bool NavigationServer3D::get_debug_navigation_enable_agent_paths()
 {
-	return data->debug_navigation_enable_agent_paths;
+	return debug_navigation_enable_agent_paths;
 }
 
 void NavigationServer3D::set_debug_navigation_enable_agent_paths_xray(const bool p_value)
 {
-	data->debug_navigation_enable_agent_paths_xray = p_value;
+	debug_navigation_enable_agent_paths_xray = p_value;
 }
 
 bool NavigationServer3D::get_debug_navigation_enable_agent_paths_xray()
 {
-	return data->debug_navigation_enable_agent_paths_xray;
+	return debug_navigation_enable_agent_paths_xray;
 }
 
-bool NavigationServer3D::get_debug_navigation_enabled() { return data->debug_navigation_enabled; }
+bool NavigationServer3D::get_debug_navigation_enabled() { return debug_navigation_enabled; }
 
-bool NavigationServer3D::get_debug_avoidance_enabled() { return data->debug_avoidance_enabled; }
+bool NavigationServer3D::get_debug_avoidance_enabled() { return debug_avoidance_enabled; }
 
 #endif // DEBUG_ENABLED
 
 
 void NavigationServer3D::initialize()
 {
-	if (data) {
-		return;
-	}
-	data = memnew(Data);
+	_initialized = true;
 }
 
 void NavigationServer3D::finalize()
 {
-	if (data) {
-		memdelete(data);
-		data = nullptr;
+	if (!_initialized) {
+		return;
 	}
+#ifdef DEBUG_ENABLED
+	debug_navigation_geometry_edge_material.unref();
+	debug_navigation_geometry_face_material.unref();
+	debug_navigation_geometry_edge_disabled_material.unref();
+	debug_navigation_geometry_face_disabled_material.unref();
+	debug_navigation_edge_connections_material.unref();
+	debug_navigation_link_connections_material.unref();
+	debug_navigation_link_connections_disabled_material.unref();
+	debug_navigation_avoidance_agents_radius_material.unref();
+	debug_navigation_avoidance_obstacles_radius_material.unref();
+	debug_navigation_avoidance_static_obstacle_pushin_face_material.unref();
+	debug_navigation_avoidance_static_obstacle_pushout_face_material.unref();
+	debug_navigation_avoidance_static_obstacle_pushin_edge_material.unref();
+	debug_navigation_avoidance_static_obstacle_pushout_edge_material.unref();
+	debug_navigation_agent_path_line_material.unref();
+	debug_navigation_agent_path_point_material.unref();
+#endif // DEBUG_ENABLED
+	_initialized = false;
 }
 
 void NavigationServer3D::set_active(bool p_active) {}
@@ -44443,7 +44219,7 @@ void XRServer::initialize()
 	if (data) {
 		return;
 	}
-	data = memnew(Data);
+	data = memnew(Data(make_data()));
 }
 
 void XRServer::finalize()
@@ -44465,11 +44241,11 @@ double XRServer::get_world_scale()
 	if (Renderer::data && Renderer::is_on_render_thread()) {
 		// Return the value with which we're currently rendering,
 		// if we're on the render thread
-		return data->render_world_scale;
+		return std::get<2>(*data);
 	}
 	else {
 		// Return our current value
-		return data->world_scale;
+		return std::get<0>(*data);
 	}
 }
 
@@ -44483,8 +44259,8 @@ void XRServer::set_world_scale(double p_world_scale)
 		p_world_scale = 1000.0;
 	}
 
-	data->world_scale = p_world_scale;
-	set_render_world_scale(data->world_scale);
+	std::get<0>(*data) = p_world_scale;
+	set_render_world_scale(std::get<0>(*data));
 }
 
 void XRServer::_set_render_world_scale(double p_world_scale)
@@ -44493,7 +44269,7 @@ void XRServer::_set_render_world_scale(double p_world_scale)
 	ERR_NOT_ON_RENDER_THREAD;
 
 	ERR_FAIL_NULL(data);
-	data->render_world_scale = p_world_scale;
+	std::get<2>(*data) = p_world_scale;
 }
 
 void XRServer::_set_render_world_origin(const Transform3D& p_world_origin)
@@ -44502,7 +44278,7 @@ void XRServer::_set_render_world_origin(const Transform3D& p_world_origin)
 	ERR_NOT_ON_RENDER_THREAD;
 
 	ERR_FAIL_NULL(data);
-	data->render_world_origin = p_world_origin;
+	std::get<3>(*data) = p_world_origin;
 }
 
 void XRServer::_set_render_reference_frame(const Transform3D& p_reference_frame)
@@ -44511,7 +44287,7 @@ void XRServer::_set_render_reference_frame(const Transform3D& p_reference_frame)
 	ERR_NOT_ON_RENDER_THREAD;
 
 	ERR_FAIL_NULL(data);
-	data->render_reference_frame = p_reference_frame;
+	std::get<4>(*data) = p_reference_frame;
 }
 
 Transform3D XRServer::get_reference_frame() { return Transform3D(); }
@@ -44519,7 +44295,7 @@ Transform3D XRServer::get_reference_frame() { return Transform3D(); }
 void XRServer::set_camera_locked_to_origin(bool p_enable)
 {
 	ERR_FAIL_NULL(data);
-	data->camera_locked_to_origin = p_enable;
+	std::get<1>(*data) = p_enable;
 }
 
 Ref<XRInterface> XRServer::get_primary_interface()
@@ -52693,57 +52469,46 @@ class TextServerAdvanced final : public TextServer
 		return FontTexturePosition(p_id, xx, r_shelf.position.y);
 	}
 
-	struct ShelfPackTexture
+	using ShelfPackTexture = std::tuple<int32_t, int32_t, Ref<Image>, Ref<ImageTexture>, bool, List<Shelf>>;
+	static _FORCE_INLINE_ ShelfPackTexture make_shelf_pack_texture(int32_t p_w = 1024, int32_t p_h = 1024)
 	{
-		int32_t texture_w = 1024;
-		int32_t texture_h = 1024;
+		return ShelfPackTexture(p_w, p_h, Ref<Image>(), Ref<ImageTexture>(), true, List<Shelf>());
+	}
+	static FontTexturePosition _shelf_pack_rect(ShelfPackTexture& r_tex, int32_t p_id, int32_t p_h, int32_t p_w)
+	{
+		int32_t y = 0;
+		int32_t waste = 0;
+		Shelf* best_shelf = nullptr;
+		int32_t best_waste = std::numeric_limits<std::int32_t>::max();
 
-		Ref<Image> image;
-		Ref<ImageTexture> texture;
-		bool dirty = true;
-
-		List<Shelf> shelves;
-
-		FontTexturePosition pack_rect(int32_t p_id, int32_t p_h, int32_t p_w)
-		{
-			int32_t y = 0;
-			int32_t waste = 0;
-			Shelf* best_shelf = nullptr;
-			int32_t best_waste = std::numeric_limits<std::int32_t>::max();
-
-			for (Shelf& E : shelves) {
-				y += E.size.y;
-				if (p_w > E.size.x) {
-					continue;
-				}
-				if (p_h == E.size.y) {
-					return _alloc_shelf(E, p_id, p_w, p_h);
-				}
-				if (p_h > E.size.y) {
-					continue;
-				}
-				if (p_h < E.size.y) {
-					waste = (E.size.y - p_h) * p_w;
-					if (waste < best_waste) {
-						best_waste = waste;
-						best_shelf = &E;
-					}
+		for (Shelf& E : std::get<5>(r_tex)) {
+			y += E.size.y;
+			if (p_w > E.size.x) {
+				continue;
+			}
+			if (p_h == E.size.y) {
+				return _alloc_shelf(E, p_id, p_w, p_h);
+			}
+			if (p_h > E.size.y) {
+				continue;
+			}
+			if (p_h < E.size.y) {
+				waste = (E.size.y - p_h) * p_w;
+				if (waste < best_waste) {
+					best_waste = waste;
+					best_shelf = &E;
 				}
 			}
-			if (best_shelf) {
-				return _alloc_shelf(*best_shelf, p_id, p_w, p_h);
-			}
-			if (p_h <= (texture_h - y) && p_w <= texture_w) {
-				List<Shelf>::Element* E = shelves.push_back(Shelf(0, y, texture_w, p_h));
-				return _alloc_shelf(E->get(), p_id, p_w, p_h);
-			}
-			return FontTexturePosition(-1, 0, 0);
 		}
-
-		ShelfPackTexture() {}
-
-		ShelfPackTexture(int32_t p_w, int32_t p_h) : texture_w(p_w), texture_h(p_h) {}
-	};
+		if (best_shelf) {
+			return _alloc_shelf(*best_shelf, p_id, p_w, p_h);
+		}
+		if (p_h <= (std::get<1>(r_tex) - y) && p_w <= std::get<0>(r_tex)) {
+			List<Shelf>::Element* E = std::get<5>(r_tex).push_back(Shelf(0, y, std::get<0>(r_tex), p_h));
+			return _alloc_shelf(E->get(), p_id, p_w, p_h);
+		}
+		return FontTexturePosition(-1, 0, 0);
+	}
 
 	using FontGlyph = std::tuple<bool, int, Rect2, Rect2, Vector2, bool>;
 	static _FORCE_INLINE_ FontGlyph make_font_glyph()
@@ -54486,17 +54251,17 @@ TextServerAdvanced::find_texture_pos_for_glyph(FontForSizeAdvanced* p_data, int 
 
 	ShelfPackTexture* ct = p_data->textures.ptrw();
 	for (int32_t i = 0; i < p_data->textures.size(); i++) {
-		if (ct[i].image.is_null()) {
+		if (std::get<2>(ct[i]).is_null()) {
 			continue;
 		}
-		if (p_image_format != ct[i].image->get_format()) {
+		if (p_image_format != std::get<2>(ct[i])->get_format()) {
 			continue;
 		}
-		if (mw > ct[i].texture_w || mh > ct[i].texture_h) { // Too big for this texture.
+		if (mw > std::get<0>(ct[i]) || mh > std::get<1>(ct[i])) { // Too big for this texture.
 			continue;
 		}
 
-		ret = ct[i].pack_rect(i, mh, mw);
+		ret = _shelf_pack_rect(ct[i], i, mh, mw);
 		if (ret.x != -1) {
 			break;
 		}
@@ -54520,12 +54285,12 @@ TextServerAdvanced::find_texture_pos_for_glyph(FontForSizeAdvanced* p_data, int 
 			texsize = Math::next_power_of_2((uint32_t)mh);
 		}
 
-		ShelfPackTexture tex = ShelfPackTexture(texsize, texsize);
-		tex.image = Image::create_empty(texsize, texsize, false, p_image_format);
+		ShelfPackTexture tex = make_shelf_pack_texture(texsize, texsize);
+		std::get<2>(tex) = Image::create_empty(texsize, texsize, false, p_image_format);
 		{
 			// Zero texture.
-			uint8_t* w = tex.image->ptrw();
-			ERR_FAIL_COND_V(texsize * texsize * p_color_size > tex.image->get_data_size(), ret);
+			uint8_t* w = std::get<2>(tex)->ptrw();
+			ERR_FAIL_COND_V(texsize * texsize * p_color_size > std::get<2>(tex)->get_data_size(), ret);
 			// Initialize the texture to all-white pixels to prevent artifacts when the
 			// font is displayed at a non-default scale with filtering enabled.
 			if (p_color_size == 2) {
@@ -54558,7 +54323,7 @@ TextServerAdvanced::find_texture_pos_for_glyph(FontForSizeAdvanced* p_data, int 
 		p_data->textures.push_back(tex);
 
 		int32_t idx = p_data->textures.size() - 1;
-		ret = p_data->textures.write[idx].pack_rect(idx, mh, mw);
+		ret = _shelf_pack_rect(p_data->textures.write[idx], idx, mh, mw);
 	}
 
 	return ret;
@@ -54605,14 +54370,14 @@ _FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_hb_bi
 	ShelfPackTexture& tex = p_data->textures.write[tex_pos.x];
 
 	{
-		uint8_t* wr = tex.image->ptrw();
+		uint8_t* wr = std::get<2>(tex)->ptrw();
 
 		for (int i = 0; i < h; i++) {
 			for (int j = 0; j < w; j++) {
-				int ofs = ((i + tex_pos.z + p_rect_margin * 2) * tex.texture_w + j + tex_pos.y +
+				int ofs = ((i + tex_pos.z + p_rect_margin * 2) * std::get<0>(tex) + j + tex_pos.y +
 							  p_rect_margin * 2) *
 						  color_size;
-				ERR_FAIL_COND_V(ofs >= tex.image->get_data_size(), make_font_glyph());
+				ERR_FAIL_COND_V(ofs >= std::get<2>(tex)->get_data_size(), make_font_glyph());
 				if (p_bgra) {
 					int ofs_color = i * p_ext.stride + (j << 2);
 					wr[ofs + 2] = img_src[ofs_color + 0];
@@ -54628,7 +54393,7 @@ _FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_hb_bi
 		}
 	}
 
-	tex.dirty = true;
+	std::get<4>(tex) = true;
 
 	std::get<1>(chr) = tex_pos.x;
 
@@ -54695,14 +54460,14 @@ _FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_bitma
 	ShelfPackTexture& tex = p_data->textures.write[tex_pos.x];
 
 	{
-		uint8_t* wr = tex.image->ptrw();
+		uint8_t* wr = std::get<2>(tex)->ptrw();
 
 		for (int i = 0; i < h; i++) {
 			for (int j = 0; j < w; j++) {
-				int ofs = ((i + tex_pos.z + p_rect_margin * 2) * tex.texture_w + j + tex_pos.y +
+				int ofs = ((i + tex_pos.z + p_rect_margin * 2) * std::get<0>(tex) + j + tex_pos.y +
 							  p_rect_margin * 2) *
 						  color_size;
-				ERR_FAIL_COND_V(ofs >= tex.image->get_data_size(), make_font_glyph());
+				ERR_FAIL_COND_V(ofs >= std::get<2>(tex)->get_data_size(), make_font_glyph());
 				switch (p_bitmap.pixel_mode) {
 				case FT_PIXEL_MODE_MONO: {
 					int byte = i * p_bitmap.pitch + (j >> 3);
@@ -54760,7 +54525,7 @@ _FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_bitma
 		}
 	}
 
-	tex.dirty = true;
+	std::get<4>(tex) = true;
 
 	std::get<1>(chr) = tex_pos.x;
 
@@ -54789,7 +54554,7 @@ bool TextServerAdvanced::_ensure_glyph(FontAdvanced* p_font_data, const Vector2i
 		bool tx_valid = true;
 		if (std::get<1>(E->value) >= 0) {
 			if (std::get<1>(E->value) < fd->textures.size()) {
-				tx_valid = fd->textures[std::get<1>(E->value)].image.is_valid();
+				tx_valid = std::get<2>(fd->textures[std::get<1>(E->value)]).is_valid();
 			}
 			else {
 				tx_valid = false;
@@ -55476,8 +55241,8 @@ void TextServerAdvanced::_font_set_generate_mipmaps(const RID& p_font_rid, bool 
 	if (fd->mipmaps != p_generate_mipmaps) {
 		for (KeyValue<Vector2i, FontForSizeAdvanced*>& E : fd->cache) {
 			for (int i = 0; i < E.value->textures.size(); i++) {
-				E.value->textures.write[i].dirty = true;
-				E.value->textures.write[i].texture = Ref<ImageTexture>();
+				std::get<4>(E.value->textures.write[i]) = true;
+				std::get<3>(E.value->textures.write[i]) = Ref<ImageTexture>();
 			}
 		}
 		fd->mipmaps = p_generate_mipmaps;
@@ -56241,19 +56006,19 @@ void TextServerAdvanced::_font_set_texture_image(const RID& p_font_rid, const Ve
 	FontForSizeAdvanced* ffsd = nullptr;
 	ERR_FAIL_COND(!_ensure_cache_for_size(fd, size, ffsd));
 	ERR_FAIL_COND(p_texture_index < 0);
-	if (p_texture_index >= ffsd->textures.size()) {
-		ffsd->textures.resize(p_texture_index + 1);
+	while (p_texture_index >= ffsd->textures.size()) {
+		ffsd->textures.push_back(make_shelf_pack_texture());
 	}
 
 	ShelfPackTexture& tex = ffsd->textures.write[p_texture_index];
 
-	tex.image = p_image;
-	tex.texture_w = p_image->get_width();
-	tex.texture_h = p_image->get_height();
+	std::get<2>(tex) = p_image;
+	std::get<0>(tex) = p_image->get_width();
+	std::get<1>(tex) = p_image->get_height();
 
 	Ref<Image> img = p_image;
-	tex.texture = ImageTexture::create_from_image(img);
-	tex.dirty = false;
+	std::get<3>(tex) = ImageTexture::create_from_image(img);
+	std::get<4>(tex) = false;
 }
 
 Ref<Image> TextServerAdvanced::_font_get_texture_image(
@@ -56269,7 +56034,7 @@ Ref<Image> TextServerAdvanced::_font_get_texture_image(
 	ERR_FAIL_INDEX_V(p_texture_index, ffsd->textures.size(), Ref<Image>());
 
 	const ShelfPackTexture& tex = ffsd->textures[p_texture_index];
-	return tex.image;
+	return std::get<2>(tex);
 }
 
 void TextServerAdvanced::_font_set_texture_offsets(const RID& p_font_rid, const Vector2i& p_size,
@@ -56284,14 +56049,14 @@ void TextServerAdvanced::_font_set_texture_offsets(const RID& p_font_rid, const 
 	FontForSizeAdvanced* ffsd = nullptr;
 	ERR_FAIL_COND(!_ensure_cache_for_size(fd, size, ffsd));
 	ERR_FAIL_COND(p_texture_index < 0);
-	if (p_texture_index >= ffsd->textures.size()) {
-		ffsd->textures.resize(p_texture_index + 1);
+	while (p_texture_index >= ffsd->textures.size()) {
+		ffsd->textures.push_back(make_shelf_pack_texture());
 	}
 
 	ShelfPackTexture& tex = ffsd->textures.write[p_texture_index];
-	tex.shelves.clear();
+	std::get<5>(tex).clear();
 	for (int32_t i = 0; i < p_offsets.size(); i += 4) {
-		tex.shelves.push_back(
+		std::get<5>(tex).push_back(
 			Shelf(p_offsets[i], p_offsets[i + 1], p_offsets[i + 2], p_offsets[i + 3]));
 	}
 }
@@ -56310,11 +56075,11 @@ PackedInt32Array TextServerAdvanced::_font_get_texture_offsets(
 
 	const ShelfPackTexture& tex = ffsd->textures[p_texture_index];
 	PackedInt32Array ret;
-	ret.resize(tex.shelves.size() * 4);
+	ret.resize(std::get<5>(tex).size() * 4);
 
 	int32_t* wr = ret.ptrw();
 	int32_t i = 0;
-	for (const Shelf& E : tex.shelves) {
+	for (const Shelf& E : std::get<5>(tex)) {
 		wr[i * 4] = E.position.x;
 		wr[i * 4 + 1] = E.position.y;
 		wr[i * 4 + 2] = E.size.x;
@@ -56712,22 +56477,22 @@ RID TextServerAdvanced::_font_get_glyph_texture_rid(
 	ERR_FAIL_COND_V(std::get<1>(fgl) < -1 || std::get<1>(fgl) >= ffsd->textures.size(), RID());
 
 	if (std::get<1>(fgl) != -1) {
-		if (ffsd->textures[std::get<1>(fgl)].dirty) {
+		if (std::get<4>(ffsd->textures[std::get<1>(fgl)])) {
 			ShelfPackTexture& tex = ffsd->textures.write[std::get<1>(fgl)];
-			Ref<Image> img = tex.image;
+			Ref<Image> img = std::get<2>(tex);
 			if (std::get<5>(fgl)) {
 				// Same as the "fix alpha border" process option when importing SVGs
 				img->fix_alpha_edges();
 			}
-			if (tex.texture.is_null()) {
-				tex.texture = ImageTexture::create_from_image(img);
+			if (std::get<3>(tex).is_null()) {
+				std::get<3>(tex) = ImageTexture::create_from_image(img);
 			}
 			else {
-				tex.texture->update(img);
+				std::get<3>(tex)->update(img);
 			}
-			tex.dirty = false;
+			std::get<4>(tex) = false;
 		}
-		return ffsd->textures[std::get<1>(fgl)].texture->get_rid();
+		return std::get<3>(ffsd->textures[std::get<1>(fgl)])->get_rid();
 	}
 
 	return RID();
@@ -56761,22 +56526,22 @@ Size2 TextServerAdvanced::_font_get_glyph_texture_size(
 	ERR_FAIL_COND_V(std::get<1>(fgl) < -1 || std::get<1>(fgl) >= ffsd->textures.size(), Size2());
 
 	if (std::get<1>(fgl) != -1) {
-		if (ffsd->textures[std::get<1>(fgl)].dirty) {
+		if (std::get<4>(ffsd->textures[std::get<1>(fgl)])) {
 			ShelfPackTexture& tex = ffsd->textures.write[std::get<1>(fgl)];
-			Ref<Image> img = tex.image;
+			Ref<Image> img = std::get<2>(tex);
 			if (std::get<5>(fgl)) {
 				// Same as the "fix alpha border" process option when importing SVGs
 				img->fix_alpha_edges();
 			}
-			if (tex.texture.is_null()) {
-				tex.texture = ImageTexture::create_from_image(img);
+			if (std::get<3>(tex).is_null()) {
+				std::get<3>(tex) = ImageTexture::create_from_image(img);
 			}
 			else {
-				tex.texture->update(img);
+				std::get<3>(tex)->update(img);
 			}
-			tex.dirty = false;
+			std::get<4>(tex) = false;
 		}
-		return ffsd->textures[std::get<1>(fgl)].texture->get_size();
+		return std::get<3>(ffsd->textures[std::get<1>(fgl)])->get_size();
 	}
 
 	return Size2();
@@ -57244,32 +57009,32 @@ void TextServerAdvanced::_font_draw_glyph(const RID& p_font_rid, const RID& p_ca
 			Color modulate = p_color;
 #ifdef MODULE_FREETYPE_ENABLED
 			if (!fd->modulate_color_glyphs && fd->face &&
-				ffsd->textures[std::get<1>(fgl)].image.is_valid() &&
-				(ffsd->textures[std::get<1>(fgl)].image->get_format() == Image::FORMAT_RGBA8) &&
+				std::get<2>(ffsd->textures[std::get<1>(fgl)]).is_valid() &&
+				(std::get<2>(ffsd->textures[std::get<1>(fgl)])->get_format() == Image::FORMAT_RGBA8) &&
 				!lcd_aa && !fd->msdf) {
 				modulate.r = modulate.g = modulate.b = 1.0;
 			}
 #endif
-			if (ffsd->textures[std::get<1>(fgl)].dirty) {
+			if (std::get<4>(ffsd->textures[std::get<1>(fgl)])) {
 				ShelfPackTexture& tex = ffsd->textures.write[std::get<1>(fgl)];
-				Ref<Image> img = tex.image;
+				Ref<Image> img = std::get<2>(tex);
 				if (std::get<5>(fgl)) {
 					// Same as the "fix alpha border" process option when importing SVGs
 					img->fix_alpha_edges();
 				}
-				if (tex.texture.is_null()) {
-					tex.texture = ImageTexture::create_from_image(img);
+				if (std::get<3>(tex).is_null()) {
+					std::get<3>(tex) = ImageTexture::create_from_image(img);
 				}
 				else {
-					tex.texture->update(img);
+					std::get<3>(tex)->update(img);
 				}
-				tex.dirty = false;
+				std::get<4>(tex) = false;
 			}
 			if (fd->msdf) {
 				Point2 cpos = p_pos;
 				cpos += std::get<2>(fgl).position * (double)p_size / (double)fd->msdf_source_size;
 				Size2 csize = std::get<2>(fgl).size * (double)p_size / (double)fd->msdf_source_size;
-				ffsd->textures[std::get<1>(fgl)].texture->draw_msdf_rect_region(p_canvas,
+				std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_msdf_rect_region(p_canvas,
 					Rect2(cpos, csize), std::get<3>(fgl), modulate, 0, fd->msdf_range,
 					(double)p_size / (double)fd->msdf_source_size);
 			}
@@ -57312,11 +57077,11 @@ void TextServerAdvanced::_font_draw_glyph(const RID& p_font_rid, const RID& p_ca
 				}
 				cpos += gpos;
 				if (lcd_aa) {
-					ffsd->textures[std::get<1>(fgl)].texture->draw_lcd_rect_region(
+					std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_lcd_rect_region(
 						p_canvas, Rect2(cpos, csize), std::get<3>(fgl), modulate);
 				}
 				else {
-					ffsd->textures[std::get<1>(fgl)].texture->draw_rect_region(
+					std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_rect_region(
 						p_canvas, Rect2(cpos, csize), std::get<3>(fgl), modulate, false, false);
 				}
 			}
@@ -57414,28 +57179,28 @@ void TextServerAdvanced::_font_draw_glyph_outline(const RID& p_font_rid, const R
 		if (std::get<1>(fgl) != -1) {
 			Color modulate = p_color;
 #ifdef MODULE_FREETYPE_ENABLED
-			if (fd->face && fd->cache[size]->textures[std::get<1>(fgl)].image.is_valid() &&
-				(ffsd->textures[std::get<1>(fgl)].image->get_format() == Image::FORMAT_RGBA8) &&
+			if (fd->face && std::get<2>(fd->cache[size]->textures[std::get<1>(fgl)]).is_valid() &&
+				(std::get<2>(ffsd->textures[std::get<1>(fgl)])->get_format() == Image::FORMAT_RGBA8) &&
 				!lcd_aa && !fd->msdf) {
 				modulate.r = modulate.g = modulate.b = 1.0;
 			}
 #endif
-			if (ffsd->textures[std::get<1>(fgl)].dirty) {
+			if (std::get<4>(ffsd->textures[std::get<1>(fgl)])) {
 				ShelfPackTexture& tex = ffsd->textures.write[std::get<1>(fgl)];
-				Ref<Image> img = tex.image;
-				if (tex.texture.is_null()) {
-					tex.texture = ImageTexture::create_from_image(img);
+				Ref<Image> img = std::get<2>(tex);
+				if (std::get<3>(tex).is_null()) {
+					std::get<3>(tex) = ImageTexture::create_from_image(img);
 				}
 				else {
-					tex.texture->update(img);
+					std::get<3>(tex)->update(img);
 				}
-				tex.dirty = false;
+				std::get<4>(tex) = false;
 			}
 			if (fd->msdf) {
 				Point2 cpos = p_pos;
 				cpos += std::get<2>(fgl).position * (double)p_size / (double)fd->msdf_source_size;
 				Size2 csize = std::get<2>(fgl).size * (double)p_size / (double)fd->msdf_source_size;
-				ffsd->textures[std::get<1>(fgl)].texture->draw_msdf_rect_region(p_canvas,
+				std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_msdf_rect_region(p_canvas,
 					Rect2(cpos, csize), std::get<3>(fgl), modulate, p_outline_size, fd->msdf_range,
 					(double)p_size / (double)fd->msdf_source_size);
 			}
@@ -57478,11 +57243,11 @@ void TextServerAdvanced::_font_draw_glyph_outline(const RID& p_font_rid, const R
 				}
 				cpos += gpos;
 				if (lcd_aa) {
-					ffsd->textures[std::get<1>(fgl)].texture->draw_lcd_rect_region(
+					std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_lcd_rect_region(
 						p_canvas, Rect2(cpos, csize), std::get<3>(fgl), modulate);
 				}
 				else {
-					ffsd->textures[std::get<1>(fgl)].texture->draw_rect_region(
+					std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_rect_region(
 						p_canvas, Rect2(cpos, csize), std::get<3>(fgl), modulate, false, false);
 				}
 			}
@@ -60610,16 +60375,16 @@ static void _unpack_manifold(const manifold::Manifold& p_manifold,
 			material = p_mesh_materials[original_id];
 		}
 		// Find or reserve a material ID in the brush.
-		int32_t material_id = r_mesh_merge->materials.find(material);
+		int32_t material_id = r_mesh_merge->second.find(material);
 		if (material_id == -1) {
-			material_id = r_mesh_merge->materials.size();
-			r_mesh_merge->materials.push_back(material);
+			material_id = r_mesh_merge->second.size();
+			r_mesh_merge->second.push_back(material);
 		}
 
 		size_t begin = mesh.runIndex[run_i];
 		size_t end = mesh.runIndex[run_i + 1];
 		for (size_t vert_i = begin; vert_i < end; vert_i += 3) {
-			CSGBrush::Face face;
+			CSGBrushFace face;
 			std::get<5>(face) = material_id;
 			int32_t first_property_index = mesh.triVerts[vert_i + order[0]];
 			std::get<3>(face) = mesh.vertProperties[first_property_index * mesh.numProp +
@@ -60639,11 +60404,11 @@ static void _unpack_manifold(const manifold::Manifold& p_manifold,
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_UV_X_0],
 					mesh.vertProperties[property_i * mesh.numProp + MANIFOLD_PROPERTY_UV_Y_0]);
 			}
-			r_mesh_merge->faces.push_back(face);
+			r_mesh_merge->first.push_back(face);
 		}
 	}
 
-	r_mesh_merge->_regen_face_aabbs();
+	csg_brush_regen_face_aabbs(*r_mesh_merge);
 }
 
 #ifdef DEV_ENABLED
@@ -60718,9 +60483,9 @@ static void _pack_manifold(const CSGBrush* const p_mesh_merge, manifold::Manifol
 {
 	ERR_FAIL_NULL_MSG(p_mesh_merge, "p_mesh_merge is null");
 	ERR_FAIL_NULL_MSG(p_csg_shape, "p_shape is null");
-	HashMap<uint32_t, Vector<CSGBrush::Face>> faces_by_material;
-	for (int face_i = 0; face_i < p_mesh_merge->faces.size(); face_i++) {
-		const CSGBrush::Face& face = p_mesh_merge->faces[face_i];
+	HashMap<uint32_t, Vector<CSGBrushFace>> faces_by_material;
+	for (int face_i = 0; face_i < p_mesh_merge->first.size(); face_i++) {
+		const CSGBrushFace& face = p_mesh_merge->first[face_i];
 		faces_by_material[std::get<5>(face)].push_back(face);
 	}
 
@@ -60728,24 +60493,24 @@ static void _pack_manifold(const CSGBrush* const p_mesh_merge, manifold::Manifol
 	mesh.numProp = MANIFOLD_PROPERTY_MAX;
 	mesh.runOriginalID.reserve(faces_by_material.size());
 	mesh.runIndex.reserve(faces_by_material.size() + 1);
-	mesh.vertProperties.reserve(p_mesh_merge->faces.size() * 3 * MANIFOLD_PROPERTY_MAX);
+	mesh.vertProperties.reserve(p_mesh_merge->first.size() * 3 * MANIFOLD_PROPERTY_MAX);
 
 	// Make a run of triangles for each material.
-	for (const KeyValue<uint32_t, Vector<CSGBrush::Face>>& E : faces_by_material) {
+	for (const KeyValue<uint32_t, Vector<CSGBrushFace>>& E : faces_by_material) {
 		const uint32_t material_id = E.key;
-		const Vector<CSGBrush::Face>& faces = E.value;
+		const Vector<CSGBrushFace>& faces = E.value;
 		mesh.runIndex.push_back(mesh.triVerts.size());
 
 		// Associate the material with an ID.
 		uint32_t reserved_id = r_manifold.ReserveIDs(1);
 		mesh.runOriginalID.push_back(reserved_id);
 		Ref<Material> material;
-		if (material_id < p_mesh_merge->materials.size()) {
-			material = p_mesh_merge->materials[material_id];
+		if (material_id < p_mesh_merge->second.size()) {
+			material = p_mesh_merge->second[material_id];
 		}
 
 		p_mesh_materials.insert(reserved_id, material);
-		for (const CSGBrush::Face& face : faces) {
+		for (const CSGBrushFace& face : faces) {
 			for (int32_t tri_order_i = 0; tri_order_i < 3; tri_order_i++) {
 				constexpr int32_t order[3] = {0, 2, 1};
 				int i = order[tri_order_i];
@@ -60833,19 +60598,19 @@ Vector<Vector3> CSGShape3D::_get_brush_collision_faces()
 	Vector<Vector3> collision_faces;
 	CSGBrush* n = _get_brush();
 	ERR_FAIL_NULL_V_MSG(n, collision_faces, "Cannot get CSGBrush.");
-	collision_faces.resize(n->faces.size() * 3);
+	collision_faces.resize(n->first.size() * 3);
 	Vector3* collision_faces_ptrw = collision_faces.ptrw();
 
-	for (int i = 0; i < n->faces.size(); i++) {
+	for (int i = 0; i < n->first.size(); i++) {
 		int order[3] = {0, 1, 2};
 
-		if (std::get<4>(n->faces[i])) {
+		if (std::get<4>(n->first[i])) {
 			SWAP(order[1], order[2]);
 		}
 
-		collision_faces_ptrw[i * 3 + 0] = std::get<0>(n->faces[i])[order[0]];
-		collision_faces_ptrw[i * 3 + 1] = std::get<0>(n->faces[i])[order[1]];
-		collision_faces_ptrw[i * 3 + 2] = std::get<0>(n->faces[i])[order[2]];
+		collision_faces_ptrw[i * 3 + 0] = std::get<0>(n->first[i])[order[0]];
+		collision_faces_ptrw[i * 3 + 1] = std::get<0>(n->first[i])[order[1]];
+		collision_faces_ptrw[i * 3 + 2] = std::get<0>(n->first[i])[order[2]];
 	}
 
 	return collision_faces;
@@ -60933,14 +60698,14 @@ Vector<Vector3> CSGShape3D::get_brush_faces()
 	}
 
 	Vector<Vector3> faces;
-	int fc = b->faces.size();
+	int fc = b->first.size();
 	faces.resize(fc * 3);
 	{
 		Vector3* w = faces.ptrw();
 		for (int i = 0; i < fc; i++) {
-			w[i * 3 + 0] = std::get<0>(b->faces[i])[0];
-			w[i * 3 + 1] = std::get<0>(b->faces[i])[1];
-			w[i * 3 + 2] = std::get<0>(b->faces[i])[2];
+			w[i * 3 + 0] = std::get<0>(b->first[i])[0];
+			w[i * 3 + 1] = std::get<0>(b->first[i])[1];
+			w[i * 3 + 2] = std::get<0>(b->first[i])[2];
 		}
 	}
 
@@ -60980,7 +60745,7 @@ PackedStringArray CSGShape3D::get_configuration_warnings() const
 	PackedStringArray warnings = Node::get_configuration_warnings();
 	const CSGShape3D* current_shape = this;
 	while (current_shape) {
-		if (!current_shape->brush || current_shape->brush->faces.is_empty()) {
+		if (!current_shape->brush || current_shape->brush->first.is_empty()) {
 			warnings.push_back(RTR(
 				"The CSGShape3D has an empty shape.\nCSGShape3D empty shapes typically occur "
 				"because the mesh is not manifold.\nA manifold mesh forms a solid object without "
@@ -61066,7 +60831,7 @@ CSGBrush* CSGShape3D::_create_brush_from_arrays(const Vector<Vector3>& p_vertice
 			w[i] = flip_faces;
 		}
 	}
-	new_brush->build_from_faces(p_vertices, p_uv, p_smooth, p_materials, invert);
+	csg_brush_build_from_faces(*new_brush, p_vertices, p_uv, p_smooth, p_materials, invert);
 
 	return new_brush;
 }
@@ -61270,7 +61035,7 @@ CSGBrush* CSGShape3D::_build_sphere_brush()
 		}
 	}
 
-	new_brush->build_from_faces(faces, uvs, smooth, materials, invert);
+	csg_brush_build_from_faces(*new_brush, faces, uvs, smooth, materials, invert);
 
 	return new_brush;
 }
@@ -61372,7 +61137,7 @@ CSGBrush* CSGShape3D::_build_box_brush()
 		}
 	}
 
-	new_brush->build_from_faces(faces, uvs, smooth, materials, invert);
+	csg_brush_build_from_faces(*new_brush, faces, uvs, smooth, materials, invert);
 
 	return new_brush;
 }
@@ -61512,7 +61277,7 @@ CSGBrush* CSGShape3D::_build_cylinder_brush()
 		}
 	}
 
-	new_brush->build_from_faces(faces, uvs, smooth, materials, invert);
+	csg_brush_build_from_faces(*new_brush, faces, uvs, smooth, materials, invert);
 
 	return new_brush;
 }
@@ -61641,7 +61406,7 @@ CSGBrush* CSGShape3D::_build_torus_brush()
 		}
 	}
 
-	new_brush->build_from_faces(faces, uvs, smooth, materials, invert);
+	csg_brush_build_from_faces(*new_brush, faces, uvs, smooth, materials, invert);
 
 	return new_brush;
 }
@@ -61829,8 +61594,8 @@ CSGBrush* CSGShape3D::_build_polygon_brush()
 
 // CSGBrush
 
-void CSGBrush::build_from_faces(const Vector<Vector3> &p_vertices, const Vector<Vector2> &p_uvs, const Vector<bool> &p_smooth, const Vector<Ref<Material>> &p_materials, const Vector<bool> &p_flip_faces) {
-	faces.clear();
+void csg_brush_build_from_faces(CSGBrush &r_b, const Vector<Vector3> &p_vertices, const Vector<Vector2> &p_uvs, const Vector<bool> &p_smooth, const Vector<Ref<Material>> &p_materials, const Vector<bool> &p_flip_faces) {
+	r_b.first.clear();
 
 	int vc = p_vertices.size();
 
@@ -61848,10 +61613,10 @@ void CSGBrush::build_from_faces(const Vector<Vector3> &p_vertices, const Vector<
 
 	HashMap<Ref<Material>, int> material_map;
 
-	faces.resize(p_vertices.size() / 3);
+	r_b.first.resize(p_vertices.size() / 3);
 
-	for (int i = 0; i < faces.size(); i++) {
-		Face &f = faces.write[i];
+	for (int i = 0; i < r_b.first.size(); i++) {
+		CSGBrushFace &f = r_b.first.write[i];
 		std::get<0>(f)[0] = rv[i * 3 + 0];
 		std::get<0>(f)[1] = rv[i * 3 + 1];
 		std::get<0>(f)[2] = rv[i * 3 + 2];
@@ -61892,25 +61657,25 @@ void CSGBrush::build_from_faces(const Vector<Vector3> &p_vertices, const Vector<
 		}
 	}
 
-	materials.resize(material_map.size());
+	r_b.second.resize(material_map.size());
 	for (const KeyValue<Ref<Material>, int> &E : material_map) {
-		materials.write[E.value] = E.key;
+		r_b.second.write[E.value] = E.key;
 	}
 
-	_regen_face_aabbs();
+	csg_brush_regen_face_aabbs(r_b);
 }
 
-void CSGBrush::copy_from(const CSGBrush &p_brush, const Transform3D &p_xform) {
-	faces = p_brush.faces;
-	materials = p_brush.materials;
+void csg_brush_copy_from(CSGBrush &r_b, const CSGBrush &p_brush, const Transform3D &p_xform) {
+	r_b.first = p_brush.first;
+	r_b.second = p_brush.second;
 
-	for (int i = 0; i < faces.size(); i++) {
+	for (int i = 0; i < r_b.first.size(); i++) {
 		for (int j = 0; j < 3; j++) {
-			std::get<0>(faces.write[i])[j] = p_xform.xform(std::get<0>(p_brush.faces[i])[j]);
+			std::get<0>(r_b.first.write[i])[j] = p_xform.xform(std::get<0>(p_brush.first[i])[j]);
 		}
 	}
 
-	_regen_face_aabbs();
+	csg_brush_regen_face_aabbs(r_b);
 }
 
 void initialize_csg_module(ModuleInitializationLevel p_level)
@@ -62334,7 +62099,7 @@ void GridMap::_octant_clean_up(const OctantKey& p_key)
 	ERR_FAIL_COND(!PhysicsServer3D::is_initialized());
 #endif // PHYSICS_3D_DISABLED
 #ifndef NAVIGATION_3D_DISABLED
-	ERR_FAIL_NULL(NavigationServer3D::data);
+	ERR_FAIL_COND(!NavigationServer3D::is_initialized());
 #endif // NAVIGATION_3D_DISABLED
 
 	ERR_FAIL_COND(!octant_map.has(p_key));
@@ -63137,56 +62902,46 @@ namespace OpenXRExtensions
 		OPENXR_SOURCE_MAX
 	};
 
-	struct Data
-	{
-		// Eye gaze
-		bool eye_gaze_available = false;
-		XrSystemEyeGazeInteractionPropertiesEXT eye_gaze_properties = {};
-		bool init_eye_gaze_pose = false;
-		RID eye_tracker;
-		RID eye_action;
+	inline bool initialized = false;
+	inline bool eye_gaze_available = false;
+	inline XrSystemEyeGazeInteractionPropertiesEXT eye_gaze_properties = {};
+	inline bool init_eye_gaze_pose = false;
+	inline RID eye_tracker;
+	inline RID eye_action;
 
-		// User presence
-		bool user_presence_available = false;
-		XrSystemUserPresencePropertiesEXT user_presence_properties = {};
-		bool user_present = true;
+	inline bool user_presence_available = false;
+	inline XrSystemUserPresencePropertiesEXT user_presence_properties = {};
+	inline bool user_present = true;
 
-		// Refresh rate & perf settings
-		bool display_refresh_rate_ext = false;
-		bool perf_settings_available = false;
+	inline bool display_refresh_rate_ext = false;
+	inline bool perf_settings_available = false;
 
-		// Debug utils
-		bool debug_utils_ext = false;
-		XrDebugUtilsMessengerEXT default_messenger = XR_NULL_HANDLE;
+	inline bool debug_utils_ext = false;
+	inline XrDebugUtilsMessengerEXT default_messenger = XR_NULL_HANDLE;
 
-		// Hand tracking
-		bool hand_tracking_ext = false;
-		bool hand_tracking_active = true;
+	inline bool hand_tracking_ext = false;
+	inline bool hand_tracking_active = true;
 
-		// Foveation
 #ifdef VULKAN_ENABLED
-		XrVulkanSwapchainCreateInfoMETA meta_vulkan_swapchain_create_info = {};
+	inline XrVulkanSwapchainCreateInfoMETA meta_vulkan_swapchain_create_info = {};
 #endif
-		String rendering_driver;
-		bool fb_swapchain_update_ext = false;
-		bool fb_foveation_ext = false;
-		bool fb_foveation_configuration_ext = false;
-		bool fb_foveation_vulkan_ext = false;
-		bool meta_foveation_eye_tracked_ext = false;
-		bool meta_vulkan_swapchain_create_info_ext = false;
-		XrFoveationLevelFB foveation_level = XR_FOVEATION_LEVEL_NONE_FB;
-		XrFoveationDynamicFB foveation_dynamic = XR_FOVEATION_DYNAMIC_DISABLED_FB;
-		bool foveation_with_subsampled_images_enabled = false;
-		bool foveation_with_subsampled_images_active = false;
-		XrSwapchainCreateInfoFoveationFB swapchain_create_info_foveation_fb = {};
-		XrSystemFoveationEyeTrackedPropertiesMETA meta_foveation_eye_tracked_properties = {};
-	};
-
-	inline Data* data = nullptr;
+	inline bool rendering_driver_is_vulkan = false;
+	inline bool fb_swapchain_update_ext = false;
+	inline bool fb_foveation_ext = false;
+	inline bool fb_foveation_configuration_ext = false;
+	inline bool fb_foveation_vulkan_ext = false;
+	inline bool meta_foveation_eye_tracked_ext = false;
+	inline bool meta_vulkan_swapchain_create_info_ext = false;
+	inline XrFoveationLevelFB foveation_level = XR_FOVEATION_LEVEL_NONE_FB;
+	inline XrFoveationDynamicFB foveation_dynamic = XR_FOVEATION_DYNAMIC_DISABLED_FB;
+	inline bool foveation_with_subsampled_images_enabled = false;
+	inline bool foveation_with_subsampled_images_active = false;
+	inline XrSwapchainCreateInfoFoveationFB swapchain_create_info_foveation_fb = {};
+	inline XrSystemFoveationEyeTrackedPropertiesMETA meta_foveation_eye_tracked_properties = {};
 
 	void initialize(const String& p_rendering_driver = String());
 	void finalize();
-	_FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
+	_FORCE_INLINE_ bool is_initialized() { return initialized; }
 
 	// Eye gaze
 	bool supports_eye_gaze_interaction();
@@ -63201,19 +62956,19 @@ namespace OpenXRExtensions
 	inline void set_refresh_rate(float p_refresh_rate) { (void)p_refresh_rate; }
 
 	// Performance settings
-	inline bool is_perf_settings_available() { return data != nullptr && data->perf_settings_available; }
+	inline bool is_perf_settings_available() { return initialized && perf_settings_available; }
 	void set_cpu_level(OpenXRInterface::PerfSettingsLevel p_level);
 	void set_gpu_level(OpenXRInterface::PerfSettingsLevel p_level);
 
 	// Debug utils
-	inline bool is_debug_utils_active() { return data != nullptr && data->debug_utils_ext; }
+	inline bool is_debug_utils_active() { return initialized && debug_utils_ext; }
 	void set_object_name(XrObjectType p_object_type, uint64_t p_object_handle, const char* p_object_name);
 	void begin_debug_label_region(const char* p_label_name);
 	void end_debug_label_region();
 	void insert_debug_label(const char* p_label_name);
 
 	// Hand tracking
-	inline bool is_hand_tracking_active() { return data != nullptr && data->hand_tracking_active; }
+	inline bool is_hand_tracking_active() { return initialized && hand_tracking_active; }
 
 	// Foveation
 	bool is_foveation_enabled();
@@ -66697,12 +66452,12 @@ Vector<RenderingServerTypes::BlitToScreen> OpenXRInterface::post_draw_viewport(
 #ifndef ANDROID_ENABLED
 	// If separate HMD we should output one eye to screen
 	if (p_screen_rect != Rect2()) {
-		RenderingServerTypes::BlitToScreen blit;
+		RenderingServerTypes::BlitToScreen blit = RenderingServerTypes::make_blit_to_screen();
 
-		blit.render_target = p_render_target;
-		blit.multi_view_use_layer = true;
-		blit.multi_view_layer = 0;
-		blit.lens_distortion_apply = false;
+		std::get<0>(blit) = p_render_target;
+		std::get<3>(blit) = true;
+		std::get<4>(blit) = 0;
+		std::get<5>(blit) = false;
 
 		Size2 render_size = get_render_target_size();
 		Rect2 dst_rect = p_screen_rect;
@@ -66718,7 +66473,7 @@ Vector<RenderingServerTypes::BlitToScreen> OpenXRInterface::post_draw_viewport(
 			dst_rect.size.x = new_width;
 		}
 
-		blit.dst_rect = dst_rect;
+		std::get<2>(blit) = dst_rect;
 		blit_to_screen.push_back(blit);
 	}
 #endif
@@ -67518,15 +67273,15 @@ void OpenXRInteractionProfileMetadata::finalize()
 void OpenXRInteractionProfileMetadata::register_profile_rename(
 	const String& p_old_name, const String& p_new_name)
 {
-	ERR_FAIL_COND(data->profile_renames.has(p_old_name));
+	ERR_FAIL_COND(std::get<0>(*data).has(p_old_name));
 
-	data->profile_renames[p_old_name] = p_new_name;
+	std::get<0>(*data)[p_old_name] = p_new_name;
 }
 
 String OpenXRInteractionProfileMetadata::check_profile_name(const String& p_name)
 {
-	if (data->profile_renames.has(p_name)) {
-		return data->profile_renames[p_name];
+	if (std::get<0>(*data).has(p_name)) {
+		return std::get<0>(*data)[p_name];
 	}
 
 	return p_name;
@@ -67535,15 +67290,15 @@ String OpenXRInteractionProfileMetadata::check_profile_name(const String& p_name
 void OpenXRInteractionProfileMetadata::register_path_rename(
 	const String& p_old_name, const String& p_new_name)
 {
-	ERR_FAIL_COND(data->path_renames.has(p_old_name));
+	ERR_FAIL_COND(std::get<1>(*data).has(p_old_name));
 
-	data->path_renames[p_old_name] = p_new_name;
+	std::get<1>(*data)[p_old_name] = p_new_name;
 }
 
 String OpenXRInteractionProfileMetadata::check_path_name(const String& p_name)
 {
-	if (data->path_renames.has(p_name)) {
-		return data->path_renames[p_name];
+	if (std::get<1>(*data).has(p_name)) {
+		return std::get<1>(*data)[p_name];
 	}
 
 	return p_name;
@@ -67557,7 +67312,7 @@ void OpenXRInteractionProfileMetadata::register_top_level_path(const String& p_d
 
 	TopLevelPath new_toplevel_path = {p_display_name, p_openxr_path, p_openxr_extension_names};
 
-	data->top_level_paths.push_back(new_toplevel_path);
+	std::get<2>(*data).push_back(new_toplevel_path);
 }
 
 void OpenXRInteractionProfileMetadata::register_interaction_profile(const String& p_display_name,
@@ -67571,7 +67326,7 @@ void OpenXRInteractionProfileMetadata::register_interaction_profile(const String
 	new_profile.openxr_path = p_openxr_path;
 	new_profile.openxr_extension_names = p_openxr_extension_names;
 
-	data->interaction_profiles.push_back(new_profile);
+	std::get<3>(*data).push_back(new_profile);
 }
 
 void OpenXRInteractionProfileMetadata::register_io_path(const String& p_interaction_profile,
@@ -67583,7 +67338,7 @@ void OpenXRInteractionProfileMetadata::register_io_path(const String& p_interact
 	ERR_FAIL_COND_MSG(
 		!has_top_level_path(p_toplevel_path), "Unknown top level path " + p_toplevel_path);
 
-	for (InteractionProfile& interaction_profile : data->interaction_profiles) {
+	for (InteractionProfile& interaction_profile : std::get<3>(*data)) {
 		if (interaction_profile.openxr_path == p_interaction_profile) {
 			ERR_FAIL_COND_MSG(interaction_profile.has_io_path(p_openxr_path),
 				p_interaction_profile + " already has io path " + p_openxr_path + " registered!");
@@ -67598,8 +67353,8 @@ void OpenXRInteractionProfileMetadata::register_io_path(const String& p_interact
 
 bool OpenXRInteractionProfileMetadata::has_top_level_path(const String& p_openxr_path)
 {
-	for (int i = 0; i < data->top_level_paths.size(); i++) {
-		if (data->top_level_paths[i][1] == p_openxr_path) {
+	for (int i = 0; i < std::get<2>(*data).size(); i++) {
+		if (std::get<2>(*data)[i][1] == p_openxr_path) {
 			return true;
 		}
 	}
@@ -67609,9 +67364,9 @@ bool OpenXRInteractionProfileMetadata::has_top_level_path(const String& p_openxr
 
 String OpenXRInteractionProfileMetadata::get_top_level_name(const String& p_openxr_path)
 {
-	for (int i = 0; i < data->top_level_paths.size(); i++) {
-		if (data->top_level_paths[i][1] == p_openxr_path) {
-			return data->top_level_paths[i][0];
+	for (int i = 0; i < std::get<2>(*data).size(); i++) {
+		if (std::get<2>(*data)[i][1] == p_openxr_path) {
+			return std::get<2>(*data)[i][0];
 		}
 	}
 
@@ -67620,9 +67375,9 @@ String OpenXRInteractionProfileMetadata::get_top_level_name(const String& p_open
 
 String OpenXRInteractionProfileMetadata::get_top_level_extensions(const String& p_openxr_path)
 {
-	for (int i = 0; i < data->top_level_paths.size(); i++) {
-		if (data->top_level_paths[i][1] == p_openxr_path) {
-			return data->top_level_paths[i][2];
+	for (int i = 0; i < std::get<2>(*data).size(); i++) {
+		if (std::get<2>(*data)[i][1] == p_openxr_path) {
+			return std::get<2>(*data)[i][2];
 		}
 	}
 
@@ -67631,7 +67386,7 @@ String OpenXRInteractionProfileMetadata::get_top_level_extensions(const String& 
 
 bool OpenXRInteractionProfileMetadata::has_interaction_profile(const String& p_openxr_path)
 {
-	for (const InteractionProfile& interaction_profile : data->interaction_profiles) {
+	for (const InteractionProfile& interaction_profile : std::get<3>(*data)) {
 		if (interaction_profile.openxr_path == p_openxr_path) {
 			return true;
 		}
@@ -67643,7 +67398,7 @@ bool OpenXRInteractionProfileMetadata::has_interaction_profile(const String& p_o
 String OpenXRInteractionProfileMetadata::get_interaction_profile_extensions(
 	const String& p_openxr_path)
 {
-	for (const InteractionProfile& interaction_profile : data->interaction_profiles) {
+	for (const InteractionProfile& interaction_profile : std::get<3>(*data)) {
 		if (interaction_profile.openxr_path == p_openxr_path) {
 			return interaction_profile.openxr_extension_names;
 		}
@@ -67655,7 +67410,7 @@ String OpenXRInteractionProfileMetadata::get_interaction_profile_extensions(
 const OpenXRInteractionProfileMetadata::InteractionProfile*
 OpenXRInteractionProfileMetadata::get_profile(const String& p_openxr_path)
 {
-	for (const InteractionProfile& interaction_profile : data->interaction_profiles) {
+	for (const InteractionProfile& interaction_profile : std::get<3>(*data)) {
 		if (interaction_profile.openxr_path == p_openxr_path) {
 			return &interaction_profile;
 		}
@@ -67704,7 +67459,7 @@ PackedStringArray OpenXRInteractionProfileMetadata::get_interaction_profile_path
 {
 	PackedStringArray arr;
 
-	for (const InteractionProfile& interaction_profile : data->interaction_profiles) {
+	for (const InteractionProfile& interaction_profile : std::get<3>(*data)) {
 		arr.push_back(interaction_profile.openxr_path);
 	}
 
@@ -68308,23 +68063,50 @@ Ref<OpenXRActionSet> OpenXRActionMap::find_action_set(String const&) const
 
 void OpenXRExtensions::initialize(const String& p_rendering_driver)
 {
-	if (!data) {
-		data = memnew(Data);
-	}
-	data->rendering_driver = p_rendering_driver;
+	initialized = true;
+	rendering_driver_is_vulkan = (p_rendering_driver == "vulkan");
 }
 
 void OpenXRExtensions::finalize()
 {
-	if (data) {
-		memdelete(data);
-		data = nullptr;
+	if (initialized) {
+		initialized = false;
+		eye_gaze_available = false;
+		eye_gaze_properties = {};
+		init_eye_gaze_pose = false;
+		eye_tracker = RID();
+		eye_action = RID();
+		user_presence_available = false;
+		user_presence_properties = {};
+		user_present = true;
+		display_refresh_rate_ext = false;
+		perf_settings_available = false;
+		debug_utils_ext = false;
+		default_messenger = XR_NULL_HANDLE;
+		hand_tracking_ext = false;
+		hand_tracking_active = true;
+#ifdef VULKAN_ENABLED
+		meta_vulkan_swapchain_create_info = {};
+#endif
+		rendering_driver_is_vulkan = false;
+		fb_swapchain_update_ext = false;
+		fb_foveation_ext = false;
+		fb_foveation_configuration_ext = false;
+		fb_foveation_vulkan_ext = false;
+		meta_foveation_eye_tracked_ext = false;
+		meta_vulkan_swapchain_create_info_ext = false;
+		foveation_level = XR_FOVEATION_LEVEL_NONE_FB;
+		foveation_dynamic = XR_FOVEATION_DYNAMIC_DISABLED_FB;
+		foveation_with_subsampled_images_enabled = false;
+		foveation_with_subsampled_images_active = false;
+		swapchain_create_info_foveation_fb = {};
+		meta_foveation_eye_tracked_properties = {};
 	}
 }
 
 bool OpenXRExtensions::supports_eye_gaze_interaction()
 {
-	if (!data || !data->eye_gaze_available || !data->eye_gaze_properties.supportsEyeGazeInteraction) {
+	if (!initialized || !eye_gaze_available || !eye_gaze_properties.supportsEyeGazeInteraction) {
 		return false;
 	}
 	return OS::has_feature("permission_xr_eye_tracking") || !OS::has_feature("mobile");
@@ -68332,22 +68114,22 @@ bool OpenXRExtensions::supports_eye_gaze_interaction()
 
 bool OpenXRExtensions::get_eye_gaze_pose(double p_dist, Vector3& r_eye_pose)
 {
-	if (!data || !OpenXRAPI::is_allocated()) {
+	if (!initialized || !OpenXRAPI::is_allocated()) {
 		return false;
 	}
-	if (!data->init_eye_gaze_pose) {
-		data->init_eye_gaze_pose = true;
-		data->eye_tracker = OpenXRAPI::find_tracker("/user/eyes_ext");
-		data->eye_action = OpenXRAPI::find_action("eye_gaze_pose");
+	if (!init_eye_gaze_pose) {
+		init_eye_gaze_pose = true;
+		eye_tracker = OpenXRAPI::find_tracker("/user/eyes_ext");
+		eye_action = OpenXRAPI::find_action("eye_gaze_pose");
 	}
-	if (data->eye_tracker.is_null() || data->eye_action.is_null()) {
+	if (eye_tracker.is_null() || eye_action.is_null()) {
 		return false;
 	}
 	Transform3D eye_pose;
 	Vector3 linear_velocity;
 	Vector3 angular_velocity;
 	XRPose::TrackingConfidence confidence = OpenXRAPI::get_action_pose(
-		data->eye_action, data->eye_tracker, eye_pose, linear_velocity, angular_velocity);
+		eye_action, eye_tracker, eye_pose, linear_velocity, angular_velocity);
 	if (confidence == XRPose::XR_TRACKING_CONFIDENCE_NONE) {
 		return false;
 	}
@@ -68357,14 +68139,14 @@ bool OpenXRExtensions::get_eye_gaze_pose(double p_dist, Vector3& r_eye_pose)
 
 bool OpenXRExtensions::is_user_presence_active()
 {
-	return data && data->user_presence_available && data->user_presence_properties.supportsUserPresence;
+	return initialized && user_presence_available && user_presence_properties.supportsUserPresence;
 }
 
 bool OpenXRExtensions::is_user_present()
 {
 	ERR_FAIL_COND_V_MSG(!is_user_presence_active(), false,
 		"XR_EXT_user_presence extension is not enabled or supported on this device.");
-	return data->user_present;
+	return user_present;
 }
 
 XrPerfSettingsLevelEXT OpenXRExtensions::level_to_openxr(OpenXRInterface::PerfSettingsLevel p_level)
@@ -68429,11 +68211,11 @@ void OpenXRExtensions::insert_debug_label(const char* p_label_name)
 
 bool OpenXRExtensions::is_foveation_enabled()
 {
-	if (!data) return false;
-	bool enabled = data->fb_swapchain_update_ext && data->fb_foveation_ext && data->fb_foveation_configuration_ext;
+	if (!initialized) return false;
+	bool enabled = fb_swapchain_update_ext && fb_foveation_ext && fb_foveation_configuration_ext;
 #ifdef XR_USE_GRAPHICS_API_VULKAN
-	if (data->rendering_driver == "vulkan") {
-		enabled = enabled && data->fb_foveation_vulkan_ext;
+	if (rendering_driver_is_vulkan) {
+		enabled = enabled && fb_foveation_vulkan_ext;
 	}
 #endif
 	return enabled;
@@ -68441,41 +68223,41 @@ bool OpenXRExtensions::is_foveation_enabled()
 
 XrFoveationLevelFB OpenXRExtensions::get_foveation_level()
 {
-	return data ? data->foveation_level : XR_FOVEATION_LEVEL_NONE_FB;
+	return initialized ? foveation_level : XR_FOVEATION_LEVEL_NONE_FB;
 }
 
 void OpenXRExtensions::set_foveation_level(XrFoveationLevelFB p_foveation_level)
 {
-	if (data) data->foveation_level = p_foveation_level;
+	if (initialized) foveation_level = p_foveation_level;
 }
 
 XrFoveationDynamicFB OpenXRExtensions::get_foveation_dynamic()
 {
-	return data ? data->foveation_dynamic : XR_FOVEATION_DYNAMIC_DISABLED_FB;
+	return initialized ? foveation_dynamic : XR_FOVEATION_DYNAMIC_DISABLED_FB;
 }
 
 void OpenXRExtensions::set_foveation_dynamic(XrFoveationDynamicFB p_foveation_dynamic)
 {
-	if (data) data->foveation_dynamic = p_foveation_dynamic;
+	if (initialized) foveation_dynamic = p_foveation_dynamic;
 }
 
 bool OpenXRExtensions::is_foveation_eye_tracked_enabled()
 {
-	return is_foveation_enabled() && data->meta_foveation_eye_tracked_ext &&
-		   data->meta_vulkan_swapchain_create_info_ext &&
-		   data->meta_foveation_eye_tracked_properties.supportsFoveationEyeTracked;
+	return is_foveation_enabled() && meta_foveation_eye_tracked_ext &&
+		   meta_vulkan_swapchain_create_info_ext &&
+		   meta_foveation_eye_tracked_properties.supportsFoveationEyeTracked;
 }
 
 void OpenXRExtensions::set_foveation_with_subsampled_images_enabled(bool p_enabled)
 {
-	if (data) data->foveation_with_subsampled_images_enabled = p_enabled;
+	if (initialized) foveation_with_subsampled_images_enabled = p_enabled;
 }
 
 bool OpenXRExtensions::is_foveation_with_subsampled_images_enabled()
 {
-	return is_foveation_enabled() && data->foveation_level > 0 &&
-		   data->meta_vulkan_swapchain_create_info_ext &&
-		   data->foveation_with_subsampled_images_enabled;
+	return is_foveation_enabled() && foveation_level > 0 &&
+		   meta_vulkan_swapchain_create_info_ext &&
+		   foveation_with_subsampled_images_enabled;
 }
 
 #ifndef XR_VALVE_FRAME_CONTROLLER_INTERACTION_EXTENSION_NAME

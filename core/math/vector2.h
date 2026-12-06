@@ -260,17 +260,6 @@ inline constexpr bool has_is_same_method_v<T,
 	std::void_t<
 		std::is_same<decltype(std::declval<const T>().is_same(std::declval<const T>())), uint32_t>>> = true;
 
-struct HashHasher
-{
-	static _FORCE_INLINE_ uint32_t hash(const int32_t p_hash) { return p_hash; }
-
-	static _FORCE_INLINE_ uint32_t hash(const uint32_t p_hash) { return p_hash; }
-
-	static _FORCE_INLINE_ uint64_t hash(const int64_t p_hash) { return p_hash; }
-
-	static _FORCE_INLINE_ uint64_t hash(const uint64_t p_hash) { return p_hash; }
-};
-
 template <typename T, typename = void> struct HashMapComparatorDefault
 {
 	static bool compare(const T& p_lhs, const T& p_rhs) { return p_lhs == p_rhs; }

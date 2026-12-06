@@ -50,6 +50,7 @@ static_assert(__cplusplus >= 201703L, "Minimum of C++17 required.");
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <type_traits>
 #include <utility>
 // --- Inlined/Folded from core/error/error_list.h ---
@@ -287,14 +288,7 @@ template <typename T> struct Comparator
 void _global_lock();
 void _global_unlock();
 
-struct _GlobalLock
-{
-	_GlobalLock() { _global_lock(); }
-
-	~_GlobalLock() { _global_unlock(); }
-};
-
-#define GLOBAL_LOCK_FUNCTION _GlobalLock _global_lock_;
+#define GLOBAL_LOCK_FUNCTION _global_lock(); std::unique_ptr<const void, void (*)(const void*)> _global_lock_((const void*)1, [](const void*) { _global_unlock(); });
 
 #if defined(__GNUC__)
 #define likely(x) __builtin_expect(!!(x), 1)
