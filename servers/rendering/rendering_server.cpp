@@ -1243,6 +1243,11 @@ void Renderer::viewport_set_disable_2d(RID p_viewport, bool p_disable)
 	Renderer::viewport->viewport_set_disable_2d(p_viewport, p_disable);
 }
 
+void Renderer::viewport_attach_camera(RID p_viewport, RID p_camera)
+{
+	Renderer::viewport->viewport_attach_camera(p_viewport, p_camera);
+}
+
 void Renderer::viewport_set_scenario(RID p_viewport, RID p_scenario)
 {
 	Renderer::viewport->viewport_set_scenario(p_viewport, p_scenario);

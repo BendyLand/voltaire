@@ -4117,6 +4117,12 @@ project "voltaire"
             links { "accesskit" }
         end
 
+        linkoptions { "-rdynamic" }
+        filter "configurations:editor"
+            postbuildcommands {
+                "(if [ -f ../premake5.lua ]; then cd ..; fi; mkdir -p bin/%{cfg.platform}/debug && ln -sf ../editor/voltaire bin/%{cfg.platform}/debug/voltaire)"
+            }
+        filter {}
         if use_static_cpp then
             linkoptions { "-static-libgcc", "-static-libstdc++" }
         end

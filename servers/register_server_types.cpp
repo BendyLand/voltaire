@@ -11130,6 +11130,7 @@ protected:
 
 	JPH::ShapeRefC jolt_shape;
 	JPH::ShapeRefC previous_jolt_shape;
+	LocalVector<std::tuple<JoltShape3D *, Transform3D, Vector3, bool>> shapes;
 
 	JPH::BodyCreationSettings *jolt_settings = nullptr;
 
@@ -11250,6 +11251,7 @@ public:
 	void remove_shape(int p_index);
 
 	JoltShape3D *get_shape(int p_index) const;
+	int get_shape_count() const { return (int)shapes.size(); }
 	void set_shape(int p_index, JoltShape3D *p_shape);
 
 	void clear_shapes();
@@ -12555,11 +12557,14 @@ RID JoltPhysicsServer3D::shape_create(PS3DE::ShapeType p_shape)
 	}
 }
 
+static HashMap<RID, JoltShape3D*> s_jolt_shapes_3d;
+
 RID JoltPhysicsServer3D::world_boundary_shape_create()
 {
 	JoltShape3D* shape = memnew(JoltShape3D(PS3DE::SHAPE_WORLD_BOUNDARY));
 	RID rid = shape_owner.make_rid(shape);
 	shape->set_rid(rid);
+	s_jolt_shapes_3d[rid] = shape;
 	return rid;
 }
 
@@ -12568,6 +12573,7 @@ RID JoltPhysicsServer3D::separation_ray_shape_create()
 	JoltShape3D* shape = memnew(JoltShape3D(PS3DE::SHAPE_SEPARATION_RAY));
 	RID rid = shape_owner.make_rid(shape);
 	shape->set_rid(rid);
+	s_jolt_shapes_3d[rid] = shape;
 	return rid;
 }
 
@@ -12576,6 +12582,7 @@ RID JoltPhysicsServer3D::sphere_shape_create()
 	JoltShape3D* shape = memnew(JoltShape3D(PS3DE::SHAPE_SPHERE));
 	RID rid = shape_owner.make_rid(shape);
 	shape->set_rid(rid);
+	s_jolt_shapes_3d[rid] = shape;
 	return rid;
 }
 
@@ -12584,6 +12591,7 @@ RID JoltPhysicsServer3D::box_shape_create()
 	JoltShape3D* shape = memnew(JoltShape3D(PS3DE::SHAPE_BOX));
 	RID rid = shape_owner.make_rid(shape);
 	shape->set_rid(rid);
+	s_jolt_shapes_3d[rid] = shape;
 	return rid;
 }
 
@@ -12592,6 +12600,7 @@ RID JoltPhysicsServer3D::capsule_shape_create()
 	JoltShape3D* shape = memnew(JoltShape3D(PS3DE::SHAPE_CAPSULE));
 	RID rid = shape_owner.make_rid(shape);
 	shape->set_rid(rid);
+	s_jolt_shapes_3d[rid] = shape;
 	return rid;
 }
 
@@ -12600,6 +12609,7 @@ RID JoltPhysicsServer3D::cylinder_shape_create()
 	JoltShape3D* shape = memnew(JoltShape3D(PS3DE::SHAPE_CYLINDER));
 	RID rid = shape_owner.make_rid(shape);
 	shape->set_rid(rid);
+	s_jolt_shapes_3d[rid] = shape;
 	return rid;
 }
 
@@ -12608,6 +12618,7 @@ RID JoltPhysicsServer3D::convex_polygon_shape_create()
 	JoltShape3D* shape = memnew(JoltShape3D(PS3DE::SHAPE_CONVEX_POLYGON));
 	RID rid = shape_owner.make_rid(shape);
 	shape->set_rid(rid);
+	s_jolt_shapes_3d[rid] = shape;
 	return rid;
 }
 
@@ -12616,6 +12627,7 @@ RID JoltPhysicsServer3D::concave_polygon_shape_create()
 	JoltShape3D* shape = memnew(JoltShape3D(PS3DE::SHAPE_CONCAVE_POLYGON));
 	RID rid = shape_owner.make_rid(shape);
 	shape->set_rid(rid);
+	s_jolt_shapes_3d[rid] = shape;
 	return rid;
 }
 
@@ -12624,6 +12636,7 @@ RID JoltPhysicsServer3D::heightmap_shape_create()
 	JoltShape3D* shape = memnew(JoltShape3D(PS3DE::SHAPE_HEIGHTMAP));
 	RID rid = shape_owner.make_rid(shape);
 	shape->set_rid(rid);
+	s_jolt_shapes_3d[rid] = shape;
 	return rid;
 }
 
@@ -14192,6 +14205,7 @@ void JoltPhysicsServer3D::free_shape(JoltShape3D* p_shape)
 {
 	ERR_FAIL_NULL(p_shape);
 
+	s_jolt_shapes_3d.erase(p_shape->get_rid());
 	p_shape->remove_self();
 	shape_owner.free(p_shape->get_rid());
 	memdelete(p_shape);
@@ -14536,9 +14550,19 @@ float JoltPhysicsServer3D::generic_6dof_joint_get_applied_torque(RID p_joint)
 	return joint->get_applied_torque();
 }
 
-int JoltPhysicsServer3D::area_get_shape_count(RID p_area) const { return 0; }
+int JoltPhysicsServer3D::area_get_shape_count(RID p_area) const
+{
+	const JoltArea3D* area = area_owner.get_or_null(p_area);
+	ERR_FAIL_NULL_V(area, 0);
+	return area->get_shape_count();
+}
 
-int JoltPhysicsServer3D::body_get_shape_count(RID p_body) const { return 0; }
+int JoltPhysicsServer3D::body_get_shape_count(RID p_body) const
+{
+	const JoltBody3D* body = body_owner.get_or_null(p_body);
+	ERR_FAIL_NULL_V(body, 0);
+	return body->get_shape_count();
+}
 
 void JoltPhysicsServer3D::soft_body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions) {}
 
@@ -14826,6 +14850,12 @@ JoltObject3D::JoltObject3D(ObjectType p_object_type) :
 }
 
 JoltObject3D::~JoltObject3D() {
+	for (uint32_t i = 0; i < shapes.size(); i++) {
+		if (std::get<0>(shapes[i])) {
+			std::get<0>(shapes[i])->remove_owner(this);
+		}
+	}
+	shapes.clear();
 	if (jolt_settings != nullptr) {
 		delete jolt_settings;
 		jolt_settings = nullptr;
@@ -15012,18 +15042,188 @@ int JoltObject3D::find_shape_index(const JPH::SubShapeID &p_sub_shape_id) const 
 	return find_shape_index((uint32_t)jolt_shape->GetSubShapeUserData(p_sub_shape_id));
 }
 
-void JoltObject3D::set_shape_transform(int, Transform3D) {}
-void JoltObject3D::set_shape(int, JoltShape3D *) {}
-void JoltObject3D::set_shape_disabled(int, bool) {}
-void JoltObject3D::remove_shape(int) {}
-Transform3D JoltObject3D::get_shape_transform_scaled(int) const { return Transform3D(); }
-JoltShape3D *JoltObject3D::get_shape(int) const { return nullptr; }
-void JoltObject3D::clear_shapes() {}
-void JoltObject3D::add_shape(JoltShape3D *, Transform3D, bool) {}
-JPH::ShapeRefC JoltObject3D::_try_build_shape(bool) { return JPH::ShapeRefC(); }
-void JoltObject3D::remove_shape(const JoltShape3D *) {}
-AABB JoltObject3D::get_aabb() const { return AABB(); }
-int JoltObject3D::find_shape_index(unsigned int) const { return -1; }
+void JoltObject3D::set_shape_transform(int p_index, Transform3D p_transform) {
+	ERR_FAIL_INDEX(p_index, (int)shapes.size());
+	Vector3 new_scale;
+	JoltMath::decompose(p_transform, new_scale);
+	std::get<1>(shapes[p_index]) = p_transform;
+	std::get<2>(shapes[p_index]) = new_scale;
+	_shapes_changed();
+}
+
+void JoltObject3D::set_shape(int p_index, JoltShape3D *p_shape) {
+	ERR_FAIL_INDEX(p_index, (int)shapes.size());
+	ERR_FAIL_NULL(p_shape);
+	JoltShape3D *prev = std::get<0>(shapes[p_index]);
+	if (prev == p_shape) {
+		return;
+	}
+	if (prev) {
+		prev->remove_owner(this);
+	}
+	p_shape->add_owner(this);
+	std::get<0>(shapes[p_index]) = p_shape;
+	_shapes_changed();
+}
+
+void JoltObject3D::set_shape_disabled(int p_index, bool p_disabled) {
+	ERR_FAIL_INDEX(p_index, (int)shapes.size());
+	if (std::get<3>(shapes[p_index]) == p_disabled) {
+		return;
+	}
+	std::get<3>(shapes[p_index]) = p_disabled;
+	_shapes_changed();
+}
+
+void JoltObject3D::remove_shape(int p_index) {
+	ERR_FAIL_INDEX(p_index, (int)shapes.size());
+	if (std::get<0>(shapes[p_index])) {
+		std::get<0>(shapes[p_index])->remove_owner(this);
+	}
+	shapes.remove_at(p_index);
+	_shapes_changed();
+}
+
+Transform3D JoltObject3D::get_shape_transform_unscaled(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)shapes.size(), Transform3D());
+	return std::get<1>(shapes[p_index]);
+}
+
+Transform3D JoltObject3D::get_shape_transform_scaled(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)shapes.size(), Transform3D());
+	Transform3D xform = std::get<1>(shapes[p_index]);
+	xform.origin *= scale;
+	return xform;
+}
+
+Vector3 JoltObject3D::get_shape_scale(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)shapes.size(), Vector3(1, 1, 1));
+	return std::get<2>(shapes[p_index]);
+}
+
+bool JoltObject3D::is_shape_disabled(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)shapes.size(), true);
+	return std::get<3>(shapes[p_index]);
+}
+
+JoltShape3D *JoltObject3D::get_shape(int p_index) const {
+	ERR_FAIL_INDEX_V(p_index, (int)shapes.size(), nullptr);
+	return std::get<0>(shapes[p_index]);
+}
+
+void JoltObject3D::clear_shapes() {
+	if (shapes.is_empty()) {
+		return;
+	}
+	for (uint32_t i = 0; i < shapes.size(); i++) {
+		if (std::get<0>(shapes[i])) {
+			std::get<0>(shapes[i])->remove_owner(this);
+		}
+	}
+	shapes.clear();
+	_shapes_changed();
+}
+
+void JoltObject3D::add_shape(JoltShape3D *p_shape, Transform3D p_transform, bool p_disabled) {
+	ERR_FAIL_NULL(p_shape);
+	Vector3 shape_scale;
+	JoltMath::decompose(p_transform, shape_scale);
+	p_shape->add_owner(this);
+	shapes.push_back(std::make_tuple(p_shape, p_transform, shape_scale, p_disabled));
+	_shapes_changed();
+}
+
+JPH::ShapeRefC JoltObject3D::_try_build_shape(bool p_optimize_compound) {
+	LocalVector<uint32_t> active_indices;
+	for (uint32_t i = 0; i < shapes.size(); i++) {
+		if (!std::get<3>(shapes[i]) && std::get<0>(shapes[i]) != nullptr) {
+			active_indices.push_back(i);
+		}
+	}
+	if (active_indices.is_empty()) {
+		return JPH::ShapeRefC();
+	}
+	auto build_subshape = [&](uint32_t idx, Transform3D &r_xform) -> JPH::ShapeRefC {
+		JoltShape3D *sh = std::get<0>(shapes[idx]);
+		JPH::ShapeRefC built = sh->try_build();
+		if (built == nullptr) {
+			return JPH::ShapeRefC();
+		}
+		Vector3 total_scale = scale * std::get<2>(shapes[idx]);
+		if (!total_scale.is_equal_approx(Vector3(1, 1, 1))) {
+			built = JoltShape3D::with_scale(built, JoltShape3D::make_scale_valid(built, total_scale));
+		}
+		built = JoltShape3D::with_user_data(built, idx);
+		r_xform = std::get<1>(shapes[idx]);
+		r_xform.origin *= scale;
+		return built;
+	};
+	if (active_indices.size() == 1) {
+		Transform3D xform;
+		JPH::ShapeRefC built = build_subshape(active_indices[0], xform);
+		if (built != nullptr && xform != Transform3D()) {
+			built = JoltShape3D::with_basis_origin(built, xform.basis, xform.origin);
+		}
+		return built;
+	}
+	if (p_optimize_compound) {
+		JPH::StaticCompoundShapeSettings compound_settings;
+		int added = 0;
+		for (uint32_t k = 0; k < active_indices.size(); k++) {
+			Transform3D xform;
+			JPH::ShapeRefC built = build_subshape(active_indices[k], xform);
+			if (built != nullptr) {
+				compound_settings.AddShape(to_jolt(xform.origin), to_jolt(xform.basis), built);
+				added++;
+			}
+		}
+		if (added == 0) {
+			return JPH::ShapeRefC();
+		}
+		JPH::ShapeSettings::ShapeResult res = compound_settings.Create();
+		return res.IsValid() ? res.Get() : JPH::ShapeRefC();
+	} else {
+		JPH::MutableCompoundShapeSettings compound_settings;
+		int added = 0;
+		for (uint32_t k = 0; k < active_indices.size(); k++) {
+			Transform3D xform;
+			JPH::ShapeRefC built = build_subshape(active_indices[k], xform);
+			if (built != nullptr) {
+				compound_settings.AddShape(to_jolt(xform.origin), to_jolt(xform.basis), built);
+				added++;
+			}
+		}
+		if (added == 0) {
+			return JPH::ShapeRefC();
+		}
+		JPH::ShapeSettings::ShapeResult res = compound_settings.Create();
+		return res.IsValid() ? res.Get() : JPH::ShapeRefC();
+	}
+}
+
+void JoltObject3D::remove_shape(const JoltShape3D *p_shape) {
+	for (int i = (int)shapes.size() - 1; i >= 0; i--) {
+		if (std::get<0>(shapes[i]) == p_shape) {
+			std::get<0>(shapes[i])->remove_owner(this);
+			shapes.remove_at(i);
+		}
+	}
+	_shapes_changed();
+}
+
+AABB JoltObject3D::get_aabb() const {
+	if (jolt_shape == nullptr) {
+		return AABB();
+	}
+	const JPH::AABox box = jolt_shape->GetWorldSpaceBounds(
+		JPH::RMat44::sRotationTranslation(to_jolt(get_basis()), to_jolt_r(get_position())),
+		JPH::Vec3::sReplicate(1.0f));
+	return AABB(to_godot(box.mMin), to_godot(box.mMax - box.mMin));
+}
+
+int JoltObject3D::find_shape_index(unsigned int p_shape_instance_id) const {
+	return p_shape_instance_id < shapes.size() ? (int)p_shape_instance_id : -1;
+}
 
 // JoltArea3D
 
@@ -16312,7 +16512,18 @@ void JoltBody3D::add_contact(const JoltBody3D *, float, int, int, const Vector3 
 
 void JoltBody3D::_on_wake_up() {}
 void JoltBody3D::call_queries() {}
-void JoltBody3D::pre_step(float p_step) {}
+void JoltBody3D::pre_step(float p_step) {
+	if (_needs_update_environmental_properties()) {
+		_update_environmental_properties();
+	}
+	if (is_rigid()) {
+		_integrate_forces(p_step);
+	} else if (is_kinematic()) {
+		_move_kinematic(p_step);
+	}
+	contacts.clear();
+	contact_count = 0;
+}
 
 // JoltSoftBody3D
 
@@ -19178,7 +19389,9 @@ constexpr TValue align_up(TValue p_value, TAlignment p_alignment) {
 
 } // namespace
 
-JoltTempAllocator::JoltTempAllocator() {}
+JoltTempAllocator::JoltTempAllocator() :
+		capacity(8ULL * 1024ULL * 1024ULL),
+		base(static_cast<uint8_t *>(JPH::Allocate(8ULL * 1024ULL * 1024ULL))) {}
 
 JoltTempAllocator::~JoltTempAllocator() {
 	JPH::Free(base);
@@ -19329,9 +19542,16 @@ void JoltJobSystem::_reclaim_jobs() {
 }
 
 void JoltJobSystem::post_step() { _reclaim_jobs(); }
-void JoltJobSystem::Job::queue() {}
+void JoltJobSystem::Job::queue() {
+	AddRef();
+	_execute(this);
+}
 void JoltJobSystem::pre_step() {}
-JoltJobSystem::JoltJobSystem() {}
+JoltJobSystem::JoltJobSystem() {
+	thread_count = 1;
+	Init(JPH::cMaxPhysicsBarriers);
+	jobs.Init(2048, 2048);
+}
 JoltJobSystem::Job::~Job() {}
 #ifdef DEBUG_ENABLED
 void JoltJobSystem::flush_timings() {}
@@ -20457,9 +20677,44 @@ void JoltSpace3D::dump_debug_snapshot(const String &) {}
 
 #endif
 
-void JoltSpace3D::step(float) {}
-JoltSpace3D::JoltSpace3D(JPH::JobSystem *, JPH::TempAllocator *) {}
-JPH::Body *JoltSpace3D::add_object(const JoltObject3D &, const JPH::BodyCreationSettings &, bool) { return nullptr; }
+void JoltSpace3D::step(float p_step) {
+	last_step = p_step;
+	if (p_step == 0.0f) {
+		return;
+	}
+	stepping = true;
+	_pre_step(p_step);
+	physics_system->Update(p_step, 1, temp_allocator, job_system);
+	_post_step(p_step);
+	stepping = false;
+}
+
+JoltSpace3D::JoltSpace3D(JPH::JobSystem *p_job_system, JPH::TempAllocator *p_temp_allocator) :
+		job_system(p_job_system),
+		temp_allocator(p_temp_allocator),
+		layers(new JoltLayers()),
+		contact_listener(new JoltContactListener3D(this)),
+		body_activation_listener(new JoltBodyActivationListener3D()),
+		physics_system(new JPH::PhysicsSystem()) {
+	physics_system->Init(8192, 0, 8192, 8192, *layers, *layers, *layers);
+	physics_system->SetContactListener(contact_listener);
+	physics_system->SetSoftBodyContactListener(contact_listener);
+	physics_system->SetGravity(JPH::Vec3::sZero());
+}
+
+JPH::Body *JoltSpace3D::add_object(const JoltObject3D &p_object, const JPH::BodyCreationSettings &p_settings, bool p_sleeping) {
+	(void)p_object;
+	JPH::Body *body = get_body_iface().CreateBody(p_settings);
+	if (unlikely(body == nullptr)) {
+		return nullptr;
+	}
+	if (p_sleeping) {
+		pending_objects_sleeping.push_back(body->GetID());
+	} else {
+		pending_objects_awake.push_back(body->GetID());
+	}
+	return body;
+}
 
 // PhysicsDirectSpaceState3D
 
@@ -20826,12 +21081,50 @@ String JoltShape3D::_owners_to_string() const {
 
 JPH::ShapeRefC JoltShape3D::_build() const {
 	switch (shape_type) {
-		case ShapeType::SHAPE_WORLD_BOUNDARY:
-		case ShapeType::SHAPE_BOX:
-		case ShapeType::SHAPE_CYLINDER:
-		case ShapeType::SHAPE_CONVEX_POLYGON:
+		case ShapeType::SHAPE_WORLD_BOUNDARY: {
+			Vector3 n = plane.normal.normalized();
+			if (n.is_zero_approx()) {
+				n = Vector3(0.0f, 1.0f, 0.0f);
+			}
+			const JPH::PlaneShapeSettings ps(JPH::Plane(to_jolt(n), -plane.d));
+			const JPH::ShapeSettings::ShapeResult r = ps.Create();
+			return r.IsValid() ? r.Get() : JPH::ShapeRefC();
+		}
+		case ShapeType::SHAPE_BOX: {
+			if (half_extents.x <= 0.0f || half_extents.y <= 0.0f || half_extents.z <= 0.0f) {
+				return JPH::ShapeRefC();
+			}
+			const float min_extent = MIN(half_extents.x, MIN(half_extents.y, half_extents.z));
+			const float clamped_margin = MIN(margin, min_extent * 0.99f);
+			const JPH::BoxShapeSettings bs(to_jolt(half_extents), MAX(clamped_margin, 0.0f));
+			const JPH::ShapeSettings::ShapeResult r = bs.Create();
+			return r.IsValid() ? r.Get() : JPH::ShapeRefC();
+		}
+		case ShapeType::SHAPE_CYLINDER: {
+			if (radius <= 0.0f || height <= 0.0f) {
+				return JPH::ShapeRefC();
+			}
+			const float half_h = height * 0.5f;
+			const float clamped_margin = MIN(margin, MIN(radius, half_h) * 0.99f);
+			const JPH::CylinderShapeSettings cs(half_h, radius, MAX(clamped_margin, 0.0f));
+			const JPH::ShapeSettings::ShapeResult r = cs.Create();
+			return r.IsValid() ? r.Get() : JPH::ShapeRefC();
+		}
+		case ShapeType::SHAPE_CONVEX_POLYGON: {
+			if (vertices.size() < 4) {
+				return JPH::ShapeRefC();
+			}
+			JPH::Array<JPH::Vec3> pts;
+			pts.reserve((size_t)vertices.size());
+			for (int i = 0; i < vertices.size(); i++) {
+				pts.push_back(to_jolt(vertices[i]));
+			}
+			const JPH::ConvexHullShapeSettings chs(pts, MAX(margin, 0.0001f));
+			const JPH::ShapeSettings::ShapeResult r = chs.Create();
+			return r.IsValid() ? r.Get() : JPH::ShapeRefC();
+		}
 		case ShapeType::SHAPE_CONCAVE_POLYGON:
-			return JPH::ShapeRefC();
+			return JoltShape3D::with_double_sided(_build_mesh(), back_face_collision);
 		case ShapeType::SHAPE_SEPARATION_RAY:
 			return _build_separation_ray();
 		case ShapeType::SHAPE_SPHERE:
@@ -21785,6 +22078,8 @@ void uninitialize_vhacd_module(ModuleInitializationLevel p_level) {
 		"Can't change this state while flushing queries. Use call_deferred() or set_deferred() "   \
 		"to change monitoring state instead.");
 
+static HashMap<RID, GodotShape2D*> s_godot_shapes_2d;
+
 RID GodotPhysicsServer2D::_shape_create(PS2DE::ShapeType p_shape)
 {
 	ERR_FAIL_COND_V(p_shape == PS2DE::SHAPE_CUSTOM, RID());
@@ -21793,8 +22088,93 @@ RID GodotPhysicsServer2D::_shape_create(PS2DE::ShapeType p_shape)
 
 	RID id = shape_owner.make_rid(shape);
 	shape->set_self(id);
+	s_godot_shapes_2d[id] = shape;
 
 	return id;
+}
+
+void physics_2d_sync_shape_params(RID p_shape, int p_type, const Vector2& p_normal,
+	real_t p_distance, real_t p_length, bool p_slide_on_slope, const Vector2& p_a,
+	const Vector2& p_b, real_t p_radius, real_t p_height, const Size2& p_size,
+	const Vector<Vector2>& p_points, const Vector<Vector2>& p_segments)
+{
+	GodotShape2D** sh_ptr = s_godot_shapes_2d.getptr(p_shape);
+	if (!sh_ptr || !(*sh_ptr)) {
+		return;
+	}
+	GodotShape2D* sh = *sh_ptr;
+	switch (p_type) {
+	case 0: // SHAPE_WORLD_BOUNDARY
+		sh->set_world_boundary(p_normal, p_distance);
+		break;
+	case 1: // SHAPE_SEPARATION_RAY
+		sh->set_separation_ray(p_length, p_slide_on_slope);
+		break;
+	case 2: // SHAPE_SEGMENT
+		sh->set_segment(p_a, p_b);
+		break;
+	case 3: // SHAPE_CIRCLE
+		sh->set_circle(p_radius);
+		break;
+	case 4: // SHAPE_RECTANGLE
+		sh->set_rectangle(p_size * 0.5f);
+		break;
+	case 5: // SHAPE_CAPSULE
+		sh->set_capsule(p_height, p_radius);
+		break;
+	case 6: // SHAPE_CONVEX_POLYGON
+		sh->set_convex_polygon(p_points);
+		break;
+	case 7: // SHAPE_CONCAVE_POLYGON
+		sh->set_concave_polygon(p_segments);
+		break;
+	default:
+		break;
+	}
+}
+
+void physics_3d_sync_shape_params(RID p_shape, int p_type, const Plane& p_plane, float p_length,
+	bool p_slide_on_slope, float p_radius, float p_height, const Vector3& p_size,
+	const Vector<Vector3>& p_points, const Vector<Vector3>& p_faces, bool p_backface_collision,
+	const Vector<real_t>& p_map_data, int p_map_width, int p_map_depth)
+{
+	JoltShape3D** sh_ptr = s_jolt_shapes_3d.getptr(p_shape);
+	if (!sh_ptr || !(*sh_ptr)) {
+		return;
+	}
+	JoltShape3D* sh = *sh_ptr;
+	switch (p_type) {
+	case 0: // SHAPE_WORLD_BOUNDARY
+		sh->set_plane(p_plane);
+		break;
+	case 1: // SHAPE_SEPARATION_RAY
+		sh->set_ray_length(p_length);
+		sh->set_slide_on_slope(p_slide_on_slope);
+		break;
+	case 2: // SHAPE_SPHERE
+		sh->set_radius(p_radius);
+		break;
+	case 3: // SHAPE_BOX
+		sh->set_half_extents(p_size * 0.5f);
+		break;
+	case 4: // SHAPE_CAPSULE
+	case 5: // SHAPE_CYLINDER
+		sh->set_radius(p_radius);
+		sh->set_height(p_height);
+		break;
+	case 6: // SHAPE_CONVEX_POLYGON
+		sh->set_vertices(p_points);
+		break;
+	case 7: // SHAPE_CONCAVE_POLYGON
+		sh->set_vertices(p_faces);
+		sh->set_back_face_collision(p_backface_collision);
+		break;
+	case 8: // SHAPE_HEIGHTMAP
+		sh->set_heightmap(p_map_data, p_map_width, p_map_depth);
+		break;
+	default:
+		break;
+	}
 }
 
 RID GodotPhysicsServer2D::world_boundary_shape_create()
@@ -21934,6 +22314,8 @@ RID GodotPhysicsServer2D::space_create()
 	space->set_default_area(area);
 	area->set_space(space);
 	area->set_priority(-1);
+	area->set_gravity(980.0);
+	area->set_gravity_vector(Vector2(0, 1));
 
 	return id;
 }
@@ -22919,6 +23301,7 @@ void GodotPhysicsServer2D::free_rid(RID p_rid)
 			so->remove_shape(shape);
 		}
 
+		s_godot_shapes_2d.erase(p_rid);
 		shape_owner.free(p_rid);
 		memdelete(shape);
 	}
@@ -23044,7 +23427,17 @@ GodotPhysicsServer2D::GodotPhysicsServer2D(bool p_using_threads)
 	using_threads = p_using_threads;
 }
 
-void GodotPhysicsServer2D::flush_queries() {}
+void GodotPhysicsServer2D::flush_queries()
+{
+	if (!active) {
+		return;
+	}
+	flushing_queries = true;
+	for (GodotSpace2D* E : active_spaces) {
+		E->call_queries();
+	}
+	flushing_queries = false;
+}
 
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
@@ -23851,7 +24244,9 @@ void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta)
 	/* SETUP CONSTRAINTS / PROCESS COLLISIONS */
 
 	uint32_t total_constraint_count = std::get<5>(r_s).size();
-	(void)total_constraint_count;
+	for (uint32_t c_idx = 0; c_idx < total_constraint_count; ++c_idx) {
+		std::get<5>(r_s)[c_idx]->setup(p_delta);
+	}
 
 	{
 		profile_endtime = OS::get_ticks_usec();
@@ -23867,6 +24262,16 @@ void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta)
 	}
 
 	/* SOLVE CONSTRAINT ISLANDS */
+
+	int iterations = std::get<1>(r_s);
+	for (int iter = 0; iter < iterations; ++iter) {
+		for (uint32_t island_index = 0; island_index < island_count; ++island_index) {
+			LocalVector<GodotConstraint2D*>& ci = std::get<4>(r_s)[island_index];
+			for (uint32_t c_idx = 0; c_idx < ci.size(); ++c_idx) {
+				ci[c_idx]->solve(p_delta);
+			}
+		}
+	}
 
 	{
 		profile_endtime = OS::get_ticks_usec();
@@ -24521,9 +24926,65 @@ GodotBody2D::GodotBody2D()
 
 GodotBody2D::~GodotBody2D() { memdelete(direct_state); }
 
-void GodotBody2D::integrate_velocities(float) {}
+void GodotBody2D::integrate_forces(real_t p_step)
+{
+	if (mode == PS2DE::BODY_MODE_STATIC) {
+		return;
+	}
+	ERR_FAIL_NULL(get_space());
+	GodotArea2D* def_area = get_space()->get_default_area();
+	if (def_area) {
+		def_area->compute_gravity(get_transform().get_origin(), gravity);
+		gravity *= gravity_scale;
+		total_linear_damp = linear_damp + def_area->get_linear_damp();
+		total_angular_damp = angular_damp + def_area->get_angular_damp();
+	} else {
+		gravity = Vector2(0, 980.0f) * gravity_scale;
+		total_linear_damp = linear_damp;
+		total_angular_damp = angular_damp;
+	}
 
-void GodotBody2D::integrate_forces(float) {}
+	prev_linear_velocity = linear_velocity;
+	prev_angular_velocity = angular_velocity;
+	biased_linear_velocity = Vector2();
+	biased_angular_velocity = 0.0;
+
+	if (!omit_force_integration && (mode == PS2DE::BODY_MODE_RIGID || mode == PS2DE::BODY_MODE_RIGID_LINEAR)) {
+		linear_velocity += (gravity + (applied_force + constant_force) * _inv_mass) * p_step;
+		if (mode == PS2DE::BODY_MODE_RIGID) {
+			angular_velocity += ((applied_torque + constant_torque) * _inv_inertia) * p_step;
+		}
+		real_t ldamp = MAX((real_t)0.0, (real_t)1.0 - p_step * total_linear_damp);
+		real_t adamp = MAX((real_t)0.0, (real_t)1.0 - p_step * total_angular_damp);
+		linear_velocity *= ldamp;
+		angular_velocity *= adamp;
+	}
+
+	applied_force = Vector2();
+	applied_torque = 0.0;
+	contact_count = 0;
+
+	_update_shapes_with_motion(linear_velocity * p_step);
+}
+
+void GodotBody2D::integrate_velocities(real_t p_step)
+{
+	if (mode == PS2DE::BODY_MODE_STATIC) {
+		return;
+	}
+	if (mode == PS2DE::BODY_MODE_KINEMATIC) {
+		_update_shapes();
+		return;
+	}
+	Vector2 total_lv = linear_velocity + biased_linear_velocity;
+	real_t total_av = angular_velocity + biased_angular_velocity;
+	real_t new_rot = get_transform().get_rotation() + total_av * p_step;
+	Vector2 new_pos = get_transform().get_origin() + total_lv * p_step;
+	Transform2D next_xform(new_rot, get_transform().get_scale(), get_transform().get_skew(), new_pos);
+	_set_transform(next_xform);
+	_set_inv_transform(next_xform.affine_inverse());
+	_update_transform_dependent();
+}
 
 void GodotBody2D::call_queries() {}
 
@@ -24582,7 +25043,13 @@ real_t PhysicsDirectBodyState2D::get_angular_velocity() const
 	return body->get_angular_velocity();
 }
 
-void PhysicsDirectBodyState2D::set_transform(const Transform2D& p_transform) {}
+void PhysicsDirectBodyState2D::set_transform(const Transform2D& p_transform)
+{
+	body->wakeup();
+	body->_set_transform(p_transform);
+	body->_set_inv_transform(p_transform.affine_inverse());
+	body->_update_transform_dependent();
+}
 
 Transform2D PhysicsDirectBodyState2D::get_transform() const { return body->get_transform(); }
 

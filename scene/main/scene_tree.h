@@ -469,10 +469,21 @@ protected:
 		MTNumeric() : mt{} {}
 	};
 
+protected:
+	virtual void _notificationv(int p_what, bool p_reversed)
+	{
+		(void)p_reversed;
+		_notification(p_what);
+	}
+
 public:
+	using ReadyCallback = void (*)(Node* p_node, void* p_user_data);
+	using ProcessCallback = void (*)(Node* p_node, double p_delta, void* p_user_data);
+	using InputCallback = void (*)(Node* p_node, const InputEvent& p_event, void* p_user_data);
+
 	void notification(int p_what, bool p_reversed = false)
 	{
-		_notification(p_what);
+		_notificationv(p_what, p_reversed);
 	}
 	// N.B. Any enum stored as a bitfield should be specified as UNSIGNED to work around
 	// some compilers trying to store it as signed, and requiring 1 more bit than necessary.
@@ -609,58 +620,54 @@ private:
 		int physics_process_priority = 0;
 
 		// Keep bitpacked values together to get better packing.
-		ProcessMode process_mode : 3;
-		PhysicsInterpolationMode physics_interpolation_mode : 2;
-		AutoTranslateMode auto_translate_mode : 2;
+		ProcessMode process_mode : 3 = PROCESS_MODE_INHERIT;
+		PhysicsInterpolationMode physics_interpolation_mode : 2 = PHYSICS_INTERPOLATION_MODE_INHERIT;
+		AutoTranslateMode auto_translate_mode : 2 = AUTO_TRANSLATE_MODE_INHERIT;
 
-		bool physics_process : 1;
-		bool process : 1;
+		bool physics_process : 1 = false;
+		bool process : 1 = false;
 
-		bool physics_process_internal : 1;
-		bool process_internal : 1;
+		bool physics_process_internal : 1 = false;
+		bool process_internal : 1 = false;
 
-		bool input : 1;
-		bool shortcut_input : 1;
-		bool unhandled_input : 1;
-		bool unhandled_key_input : 1;
+		bool input : 1 = false;
+		bool shortcut_input : 1 = false;
+		bool unhandled_input : 1 = false;
+		bool unhandled_key_input : 1 = false;
 
-		// Physics interpolation can be turned on and off on a per node basis.
-		// This only takes effect when the SceneTree (or project setting) physics interpolation
-		// is switched on.
-		bool physics_interpolated : 1;
+		bool physics_interpolated : 1 = true;
+		bool physics_interpolation_reset_requested : 1 = false;
+		bool physics_interpolated_client_side : 1 = false;
 
-		// We can auto-reset physics interpolation when e.g. adding a node for the first time.
-		bool physics_interpolation_reset_requested : 1;
+		bool use_identity_transform : 1 = false;
+		bool use_placeholder : 1 = false;
 
-		// Most nodes need not be interpolated in the scene tree, physics interpolation
-		// is normally only needed in the Renderer. However if we need to read the
-		// interpolated transform of a node in the SceneTree, it is necessary to duplicate
-		// the interpolation logic client side, in order to prevent stalling the Renderer
-		// by reading back.
-		bool physics_interpolated_client_side : 1;
+		bool display_folded : 1 = false;
+		bool editable_instance : 1 = false;
 
-		// For certain nodes (e.g. CPU particles in global mode)
-		// it can be useful to not send the instance transform to the
-		// Renderer, and specify the mesh in world space.
-		bool use_identity_transform : 1;
+		bool ready_notified : 1 = false;
+		bool ready_first : 1 = true;
 
-		bool use_placeholder : 1;
+		mutable bool is_auto_translating : 1 = true;
+		mutable bool is_auto_translate_dirty : 1 = true;
 
-		bool display_folded : 1;
-		bool editable_instance : 1;
-
-		bool ready_notified : 1;
-		bool ready_first : 1;
-
-		mutable bool is_auto_translating : 1;
-		mutable bool is_auto_translate_dirty : 1;
-
-		mutable bool is_translation_domain_inherited : 1;
-		mutable bool is_translation_domain_dirty : 1;
+		mutable bool is_translation_domain_inherited : 1 = true;
+		mutable bool is_translation_domain_dirty : 1 = true;
 
 		int32_t unique_scene_id = UNIQUE_SCENE_ID_UNASSIGNED;
 
 		mutable NodePath* path_cache = nullptr;
+
+		void* user_data = nullptr;
+		ReadyCallback ready_callback = nullptr;
+		ProcessCallback process_callback = nullptr;
+		ProcessCallback physics_process_callback = nullptr;
+		InputCallback input_callback = nullptr;
+		String script_path;
+		String script_source;
+		Vector3 script_velocity;
+		double script_lifetime = -1.0;
+		bool script_initialized = false;
 	};
 
 	Data data;
@@ -1215,9 +1222,45 @@ public:
 
 	virtual bool has_connections(const String& p_signal) const;
 #endif
+	virtual void shortcut_input(const InputEvent& p_event);
+
+	/* GAMEPLAY LIFECYCLE HOOKS & LIGHTWEIGHT SCRIPTING */
+	virtual void _enter_tree() {}
+	virtual void _ready() {}
+	virtual void _process(double p_delta) { (void)p_delta; }
+	virtual void _physics_process(double p_delta) { (void)p_delta; }
+	virtual void _exit_tree() {}
+
+	void set_user_data(void* p_user_data) { data.user_data = p_user_data; }
+	void* get_user_data() const { return data.user_data; }
+
+	void set_ready_callback(ReadyCallback p_cb, void* p_user_data = nullptr);
+	void set_process_callback(ProcessCallback p_cb, void* p_user_data = nullptr);
+	void set_physics_process_callback(ProcessCallback p_cb, void* p_user_data = nullptr);
+	void set_input_callback(InputCallback p_cb, void* p_user_data = nullptr);
+
+	Error set_script_path(const String& p_path);
+	void set_script_source(const String& p_source);
+	String get_script_path() const { return data.script_path; }
+	String get_script_source() const { return data.script_source; }
+	void set_custom_draw_size(const Size2& p_size);
+	Size2 get_custom_draw_size() const;
+
 	Node();
-	~Node();
+	virtual ~Node();
 };
+
+#define VOLTAIRE_NOTIFICATION(m_class, m_inherits)                                                 \
+	virtual void _notificationv(int p_what, bool p_reversed) override                              \
+	{                                                                                              \
+		if (!p_reversed) {                                                                         \
+			m_inherits::_notificationv(p_what, false);                                             \
+		}                                                                                          \
+		_notification(p_what);                                                                     \
+		if (p_reversed) {                                                                          \
+			m_inherits::_notificationv(p_what, true);                                              \
+		}                                                                                          \
+	}
 
 // Template definitions must be in the header so they are always fully initialized before their
 // usage. See this StackOverflow question for more information:
@@ -2457,6 +2500,7 @@ protected:
 
 	virtual uint32_t _get_libraries_property_usage() const;
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(AnimationMixer, Node)
 
 #ifdef TOOLS_ENABLED
 	virtual void get_argument_options(
@@ -2940,6 +2984,7 @@ private:
 	virtual void _set_active(bool p_active) override;
 	virtual uint32_t _get_libraries_property_usage() const override;
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(AnimationTree, AnimationMixer)
 
 	// Make animation instances.
 	virtual bool _blend_pre_process(
@@ -3387,7 +3432,6 @@ private:
 	Vector<AudioFrame> _get_volume_vector();
 
 protected:
-	void _notification(int p_what);
 
 public:
 	void set_stream(Ref<AudioStream> p_stream);
@@ -3524,6 +3568,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(AnimationPlayer, AnimationMixer)
 
 	// Make animation instances.
 	virtual void _blend_capture(double p_delta) override;
@@ -4076,6 +4121,8 @@ public:
 		bool multiplayer_poll = true;
 
 		SelfList<Node>::List xform_change_list;
+		List<Node*> delete_queue;
+		Node* pending_new_scene = nullptr;
 	};
 
 	static inline Data* data = nullptr;
@@ -4183,6 +4230,7 @@ public:
 	static void initialize_tree();
 	static void finalize_tree();
 	static void notification(int p_notification);
+	static void _dispatch_input_event(const InputEvent& p_event);
 
 	static Window* get_root();
 
@@ -4292,6 +4340,10 @@ public:
 
 	// used by Main::start, don't use otherwise
 	static void add_current_scene(Node* p_current);
+	static bool is_quit_requested();
+	static void clear_quit_request();
+	static void clear_runtime_children();
+	static int load_vscn_scene(const String& p_scene_path, Node* p_parent = nullptr);
 
 #ifdef TOOLS_ENABLED
 	static void get_argument_options(
@@ -4321,6 +4373,21 @@ public:
 	static void client_physics_interpolation_remove_node_3d(SelfList<Node3D>* p_elem);
 #endif
 };
+
+namespace GameModule
+{
+using InitFunc = void (*)(Window* p_root);
+using TickFunc = void (*)(double p_delta);
+using ShutdownFunc = void (*)();
+
+bool load(const String& p_library_path);
+bool try_autoload_for_project(const String& p_project_dir, const String& p_explicit_lib = String());
+bool is_loaded();
+void initialize_root(Window* p_root);
+void frame_tick(double p_delta);
+void physics_tick(double p_delta);
+void unload();
+} // namespace GameModule
 
 class PackedScene;
 
@@ -4369,7 +4436,15 @@ public:
 	void set_autostart(bool p_start);
 	bool has_autostart() const;
 
+	using TimeoutCallback = void (*)(Timer* p_timer, void* p_user_data);
+
+	void start(double p_time_sec = -1.0);
 	void stop();
+	void set_timeout_callback(TimeoutCallback p_cb, void* p_user_data = nullptr)
+	{
+		timeout_callback = p_cb;
+		timeout_user_data = p_user_data;
+	}
 
 	void set_paused(bool p_paused);
 	bool is_paused() const;
@@ -4386,7 +4461,13 @@ public:
 	void set_timer_process_callback(TimerProcessCallback p_callback);
 	TimerProcessCallback get_timer_process_callback() const;
 
+protected:
+	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Timer, Node)
+
 private:
+	TimeoutCallback timeout_callback = nullptr;
+	void* timeout_user_data = nullptr;
 	TimerProcessCallback timer_process_callback = TIMER_PROCESS_IDLE;
 	void _set_process(bool p_process, bool p_force = false);
 };
@@ -4552,6 +4633,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(MultiplayerSynchronizer, Node)
 
 public:
 	void set_mode(Mode p_mode) { mode = p_mode; }
@@ -4621,6 +4703,7 @@ class World2D;
 class CanvasItem : public Node
 {
 	friend class CanvasLayer;
+	friend class Node2D;
 
 public:
 	using DrawCallback = void (*)(CanvasItem*);
@@ -4666,7 +4749,7 @@ public:
 	};
 
 private:
-	mutable SelfList<Node> xform_change;
+	mutable SelfList<Node> xform_change{this};
 
 	String canvas_group;
 
@@ -4769,6 +4852,7 @@ protected:
 	void set_canvas_item_use_identity_transform(bool p_enable);
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(CanvasItem, Node)
 	static void _bind_methods();
 
 #ifndef DISABLE_DEPRECATED
@@ -5159,6 +5243,7 @@ class CanvasLayer : public Node
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(CanvasLayer, Node)
 
 public:
 	void update_draw_order();
@@ -5670,6 +5755,7 @@ protected:
 	// Base object overrides.
 
 	void _notification(int p_notification);
+	VOLTAIRE_NOTIFICATION(Control, CanvasItem)
 	static void _bind_methods();
 
 #ifndef DISABLE_DEPRECATED
@@ -6149,6 +6235,7 @@ class Node2D : public CanvasItem
 
 protected:
 	void _notification(int p_notification);
+	VOLTAIRE_NOTIFICATION(Node2D, CanvasItem)
 
 public:
 	void reparent(Node* p_parent, bool p_keep_global_transform);
@@ -6286,7 +6373,6 @@ private:
 protected:
 	virtual Transform2D get_camera_transform();
 
-	void _notification(int p_what);
 
 public:
 	void set_limit_rect(const Rect2i& p_limit_rect);
@@ -6382,6 +6468,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(AudioListener2D, Node2D)
 
 public:
 	void make_current();
@@ -6439,6 +6526,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(AudioStreamPlayer2D, Node2D)
 
 #ifndef DISABLE_DEPRECATED
 	bool _is_autoplay_enabled_bind_compat_86907();
@@ -6548,6 +6636,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(VisibleOnScreenNotifier2D, Node2D)
 
 public:
 #ifdef TOOLS_ENABLED
@@ -9056,9 +9145,8 @@ private:
 
 	SelfList<GodotCollisionObject2D> pending_shape_update_list;
 
-	void _update_shapes();
-
 protected:
+	void _update_shapes();
 	void _update_shapes_with_motion(const Vector2& p_motion);
 	void _unregister_shapes();
 
@@ -12688,6 +12776,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Area2D, Node2D)
 
 public:
 	Area2D();
@@ -12793,6 +12882,7 @@ class CollisionShape2D : public Node2D {
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(CollisionShape2D, Node2D)
 
 #ifdef DEBUG_ENABLED
 	bool _property_can_revert(const String &p_name) const;
@@ -12965,6 +13055,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(PhysicsBody2D, Node2D)
 
 public:
 	PhysicsBody2D(BodyMode p_mode = MODE_STATIC);
@@ -13169,6 +13260,7 @@ class Sprite2D : public Node2D
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Sprite2D, Node2D)
 
 public:
 #ifdef DEBUG_ENABLED
@@ -13264,7 +13356,6 @@ class Polygon2D : public Node2D
 	bool last_has_bones = false;
 
 protected:
-	void _notification(int p_what);
 
 public:
 #ifdef TOOLS_ENABLED
@@ -13706,7 +13797,6 @@ class Bone2D : public Node2D
 #endif // TOOLS ENABLED
 
 protected:
-	void _notification(int p_what);
 
 public:
 	Transform2D cache_transform;
@@ -13772,6 +13862,7 @@ protected:
 	///////////////////////////////////////////////////////
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Skeleton2D, Node2D)
 
 public:
 	int get_bone_count() const;
@@ -13878,6 +13969,7 @@ public:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Line2D, Node2D)
 	void _draw();
 
 private:
@@ -13952,7 +14044,6 @@ class LightOccluder2D : public Node2D
 	virtual void _physics_interpolated_changed() override;
 
 protected:
-	void _notification(int p_what);
 
 public:
 #ifdef DEBUG_ENABLED
@@ -14003,6 +14094,7 @@ protected:
 	void _camera_moved(const Transform2D& p_transform, const Point2& p_screen_offset,
 		const Point2& p_adj_screen_offset);
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Parallax2D, Node2D)
 
 public:
 	void set_scroll_scale(const Size2& p_scale);
@@ -14049,6 +14141,7 @@ class ParallaxLayer : public Node2D
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(ParallaxLayer, Node2D)
 
 public:
 	void set_motion_offset(const Size2& p_offset);
@@ -14085,6 +14178,7 @@ class Path2D : public Node2D
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Path2D, Node2D)
 
 public:
 #ifdef DEBUG_ENABLED
@@ -14113,7 +14207,6 @@ private:
 	void _update_transform();
 
 protected:
-	void _notification(int p_what);
 
 public:
 	void set_progress(real_t p_progress);
@@ -14210,6 +14303,7 @@ class NavigationAgent2D final : public Node
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(NavigationAgent2D, Node)
 
 public:
 	NavigationAgent2D();
@@ -14410,6 +14504,7 @@ class NavigationLink2D final : public Node2D
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(NavigationLink2D, Node2D)
 
 public:
 #ifdef DEBUG_ENABLED
@@ -14506,6 +14601,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(NavigationObstacle2D, Node2D)
 
 public:
 	NavigationObstacle2D();
@@ -14601,6 +14697,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(NavigationRegion2D, Node2D)
 
 public:
 #ifdef DEBUG_ENABLED
@@ -15221,7 +15318,6 @@ private:
 	void _try_emit_changed();
 
 protected:
-	void _notification(int p_notification);
 
 public:
 	// Not exposed.
@@ -15354,7 +15450,6 @@ private:
 	void _try_emit_changed();
 
 protected:
-	void _notification(int p_notification);
 
 public:
 	// Tiles.
@@ -15865,7 +15960,6 @@ private:
 	virtual void _physics_interpolated_changed() override;
 
 protected:
-	void _notification(int p_what);
 
 	virtual void _update_self_texture_filter(
 		RSE::CanvasItemTextureFilter p_texture_filter) override;
@@ -16146,8 +16240,8 @@ private:
 
 	using ClientPhysicsInterpolationData = Pair<Pair<Transform3D, Transform3D>, Pair<uint64_t, uint64_t>>;
 
-	mutable SelfList<Node> xform_change;
-	SelfList<Node3D> _client_physics_interpolation_node_3d_list;
+	mutable SelfList<Node> xform_change{this};
+	SelfList<Node3D> _client_physics_interpolation_node_3d_list{this};
 
 	// This Data struct is to avoid namespace pollution in derived classes.
 
@@ -16176,30 +16270,27 @@ public:
 
 		Viewport* viewport = nullptr;
 
-		bool top_level : 1;
-		bool inside_world : 1;
+		bool top_level : 1 = false;
+		bool inside_world : 1 = false;
 
-		// This is cached, and only currently kept up to date in visual instances.
-		// This is set if a visual instance is (a) in the tree AND (b) visible via
-		// is_visible_in_tree() call.
-		bool vi_visible : 1;
+		bool vi_visible : 1 = false;
 
-		bool ignore_notification : 1;
-		bool notify_local_transform : 1;
-		bool notify_transform : 1;
+		bool ignore_notification : 1 = false;
+		bool notify_local_transform : 1 = false;
+		bool notify_transform : 1 = false;
 
-		bool visible : 1;
-		bool disable_scale : 1;
+		bool visible : 1 = true;
+		bool disable_scale : 1 = false;
 
 		// Scene tree interpolation.
-		bool fti_on_frame_xform_list : 1;
-		bool fti_on_frame_property_list : 1;
-		bool fti_on_tick_xform_list : 1;
-		bool fti_on_tick_property_list : 1;
-		bool fti_global_xform_interp_set : 1;
-		bool fti_frame_xform_force_update : 1;
-		bool fti_is_identity_xform : 1;
-		bool fti_processed : 1;
+		bool fti_on_frame_xform_list : 1 = false;
+		bool fti_on_frame_property_list : 1 = false;
+		bool fti_on_tick_xform_list : 1 = false;
+		bool fti_on_tick_property_list : 1 = false;
+		bool fti_global_xform_interp_set : 1 = false;
+		bool fti_frame_xform_force_update : 1 = false;
+		bool fti_is_identity_xform : 1 = true;
+		bool fti_processed : 1 = false;
 
 		RID visibility_parent;
 
@@ -16214,10 +16305,10 @@ public:
 		ClientPhysicsInterpolationData* client_physics_interpolation_data = nullptr;
 
 #ifdef TOOLS_ENABLED
-		bool gizmos_requested : 1;
-		bool gizmos_disabled : 1;
-		bool gizmos_dirty : 1;
-		bool transform_gizmo_visible : 1;
+		bool gizmos_requested : 1 = false;
+		bool gizmos_disabled : 1 = false;
+		bool gizmos_dirty : 1 = false;
+		bool transform_gizmo_visible : 1 = false;
 #endif
 
 	} data;
@@ -16297,6 +16388,7 @@ public:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Node3D, Node)
 	static void _bind_methods();
 
 	bool _property_can_revert(const String& p_name) const;
@@ -18465,6 +18557,7 @@ class NavigationAgent3D final : public Node
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(NavigationAgent3D, Node)
 
 public:
 	NavigationAgent3D();
@@ -18680,6 +18773,7 @@ class NavigationLink3D final : public Node3D
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(NavigationLink3D, Node3D)
 
 public:
 	NavigationLink3D();
@@ -18767,6 +18861,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(NavigationObstacle3D, Node3D)
 
 public:
 	NavigationObstacle3D();
@@ -18866,6 +18961,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(NavigationRegion3D, Node3D)
 
 public:
 	RID get_rid() const;
@@ -18929,7 +19025,6 @@ private:
 	void _curve_changed();
 
 protected:
-	void _notification(int p_what);
 
 public:
 	void set_curve(const Ref<Curve3D>& p_curve);
@@ -18968,7 +19063,6 @@ private:
 	RotationMode rotation_mode = ROTATION_XYZ;
 
 protected:
-	void _notification(int p_what);
 
 public:
 	void set_progress(real_t p_progress);
@@ -19101,7 +19195,6 @@ private:
 	void _set_current(bool p_enabled, bool p_update_others);
 
 protected:
-	void _notification(int p_what);
 	virtual void _physics_interpolated_changed() override;
 
 public:
@@ -19275,6 +19368,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Decal, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -19412,6 +19506,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Label3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 	void _font_changed();
 	void _queue_update();
@@ -19608,6 +19703,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(OccluderInstance3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -19838,6 +19934,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Sprite3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -20055,6 +20152,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Light3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -20427,6 +20525,7 @@ protected:
 	virtual void _physics_interpolated_changed() override;
 	virtual void fti_update_servers_xform() override;
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(MultiMeshInstance3D, Node3D)
 
 public:
 	virtual bool has_render_instance() const override { return true; }
@@ -20654,6 +20753,7 @@ protected:
 	virtual void fti_update_servers_xform() override;
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Camera3D, Node3D)
 
 	Projection _get_camera_projection(real_t p_near) const;
 
@@ -20774,6 +20874,7 @@ protected:
 	virtual void _request_listener_update();
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(AudioListener3D, Node3D)
 
 };
 
@@ -20883,6 +20984,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(AudioStreamPlayer3D, Node3D)
 
 #ifndef DISABLE_DEPRECATED
 	bool _is_autoplay_enabled_bind_compat_86907();
@@ -20973,6 +21075,7 @@ class WorldEnvironment : public Node
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(WorldEnvironment, Node)
 
 public:
 	Ref<Environment> get_environment() const;
@@ -21196,6 +21299,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Skeleton3D, Node3D)
 	TypedArray<String> _get_bone_meta_list_bind(int p_bone) const;
 
 	virtual void add_child_notify(Node* p_child) override;
@@ -21507,6 +21611,7 @@ protected:
 	bool mutable_bone_axes = true;
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(BoneConstraint3D, SkeletonModifier3D)
 	virtual PackedStringArray get_configuration_warnings() const override;
 	virtual void _set_active(bool p_active) override;
 	virtual void _skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) override;
@@ -21869,6 +21974,7 @@ class VehicleWheel3D : public Node3D {
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(VehicleWheel3D, Node3D)
 
 public:
 	void set_radius(real_t p_radius) { m_wheelRadius = p_radius; }
@@ -22125,6 +22231,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(PhysicsBody3D, Node3D)
 	virtual void _physics_interpolated_changed() override;
 	virtual void fti_pump_xform() override;
 
@@ -22429,6 +22536,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Area3D, Node3D)
 
 public:
 	Area3D();
@@ -22562,6 +22670,7 @@ class CollisionShape3D : public Node3D {
 protected:
 	void _update_in_shape_owner(bool p_xform_only = false);
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(CollisionShape3D, Node3D)
 
 public:
 	void make_convex_from_siblings();
@@ -22606,6 +22715,7 @@ class BoneAttachment3D : public Node3D
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(BoneAttachment3D, Node3D)
 
 #ifndef DISABLE_DEPRECATED
 	virtual void _on_bone_pose_update_bind_compat_90575(int p_bone_index);
@@ -22715,6 +22825,7 @@ protected:
 	bool surface_index_0 = false;
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(MeshInstance3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 	bool _property_can_revert(const String& p_name) const;
@@ -23313,6 +23424,7 @@ protected:
 	bool _is_size_allocated() const;
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Viewport, Node)
 #if !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
 	void _process_picking();
 #endif // !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
@@ -23698,6 +23810,7 @@ private:
 protected:
 	virtual DisplayServerEnums::WindowID get_window_id() const override;
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(SubViewport, Viewport)
 
 public:
 	void set_size(const Size2i& p_size);
@@ -24028,6 +24141,7 @@ protected:
 	virtual void _input_from_window(const InputEvent& p_event) {}
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Window, Viewport)
 	static void _bind_methods();
 
 	virtual void add_child_notify(Node* p_child) override;
@@ -24112,6 +24226,7 @@ public:
 
 	void show();
 	void hide();
+	void activate_standalone_viewport(const Size2i& p_size);
 
 	void set_transient(bool p_transient);
 	bool is_transient() const;
@@ -24503,6 +24618,7 @@ protected:
 	Ref<StyleBox> _get_current_stylebox() const;
 	Size2 _get_largest_stylebox_size() const;
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Button, Control)
 
 	virtual String _get_accessibility_name() const override;
 
@@ -24697,6 +24813,7 @@ protected:
 	virtual Size2 _get_contents_minimum_size() const override;
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Popup, Window)
 
 public:
 	HideReason get_hide_reason() const { return tracker.second.second; }
@@ -24776,6 +24893,7 @@ protected:
 	bool ticks_on_borders = false;
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Slider, Control)
 
 public:
 	NumericRange range = make_numeric_range();
@@ -24888,6 +25006,7 @@ class TextureProgressBar : public Control
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(TextureProgressBar, Control)
 
 public:
 	enum FillMode
@@ -25103,7 +25222,6 @@ protected:
 		int tc_padding_right = 0;
 		int tc_padding_bottom = 0;
 
-	void _notification(int p_what);
 
 public:
 	static inline const int PAGE_DIVISOR = 8;
@@ -25303,7 +25421,6 @@ protected:
 	void _gui_focus_changed(Control* p_control);
 	void _reposition_children();
 
-	void _notification(int p_what);
 
 	bool _updating_scrollbars = false;
 	void _update_scrollbar_position();
@@ -25428,6 +25545,7 @@ protected:
 	virtual void gui_input(const InputEvent& p_event);
 	virtual String get_tooltip(const Point2& p_pos) const;
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(FoldableContainer, Control)
 
 public:
 	void fold();
@@ -25508,6 +25626,7 @@ protected:
 	Orientation orientation = Orientation::HORIZONTAL;
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Separator, Control)
 
 public:
 	Orientation get_orientation() const { return orientation; }
@@ -25545,7 +25664,6 @@ class SplitContainerDragger : public Control
 	void _touch_dragger_gui_input(const InputEvent& p_event);
 
 protected:
-	void _notification(int p_what);
 	virtual String _get_accessibility_name() const override;
 
 public:
@@ -25637,7 +25755,6 @@ private:
 protected:
 	bool is_fixed = false;
 
-	void _notification(int p_what);
 
 	virtual void add_child_notify(Node* p_child) override;
 	virtual void remove_child_notify(Node* p_child) override;
@@ -25718,7 +25835,6 @@ class SubViewportContainer : public Control
 	void _propagate_nonpositional_event(const InputEvent& p_event);
 
 protected:
-	void _notification(int p_what);
 
 	virtual void add_child_notify(Node* p_child) override;
 	virtual void remove_child_notify(Node* p_child) override;
@@ -25917,7 +26033,6 @@ protected:
 		return property_helper.property_can_revert(p_name);
 	}
 
-	void _notification(int p_what);
 
 	void _move_tab_from(TabBar* p_from_tabbar, int p_from_index, int p_to_index);
 
@@ -26140,7 +26255,6 @@ protected:
 		return property_helper.property_can_revert(p_name);
 	}
 
-	void _notification(int p_what);
 	virtual void add_child_notify(Node* p_child) override;
 	virtual void move_child_notify(Node* p_child) override;
 	virtual void remove_child_notify(Node* p_child) override;
@@ -26480,6 +26594,7 @@ protected:
 
 	virtual void _popup_base(const Rect2i& p_bounds = Rect2i()) override;
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(PopupMenu, Window)
 
 	bool _property_can_revert(const String& p_name) const
 	{
@@ -26749,7 +26864,6 @@ class MenuBar : public Control
 	void unbind_global_menu();
 
 protected:
-	void _notification(int p_what);
 	virtual void add_child_notify(Node* p_child) override;
 	virtual void move_child_notify(Node* p_child) override;
 	virtual void remove_child_notify(Node* p_child) override;
@@ -26811,7 +26925,6 @@ class MenuButton : public Control
 	PropertyListHelper property_helper;
 
 protected:
-	void _notification(int p_what);
 
 	bool _property_can_revert(const String& p_name) const
 	{
@@ -26914,7 +27027,6 @@ protected:
 	void _queue_update_size_cache();
 	String _get_translated_text(const String& p_text) const;
 
-	void _notification(int p_what);
 
 	bool _property_can_revert(const String& p_name) const
 	{
@@ -27036,7 +27148,6 @@ private:
 	void _texture_changed();
 
 protected:
-	void _notification(int p_what);
 	virtual Size2 get_minimum_size() const override;
 
 public:
@@ -27232,7 +27343,6 @@ protected:
 	Rect2 get_line_rect(int p_line) const;
 	int get_layout_data(Vector2& r_offset, int& r_last_line, int& r_line_spacing) const;
 
-	void _notification(int p_what);
 
 public:
 	virtual Size2 get_minimum_size() const override;
@@ -27547,7 +27657,6 @@ protected:
 		Ref<Texture2D> tc_scroll_hint;
 		Color tc_scroll_hint_color;
 
-	void _notification(int p_what);
 
 	bool _property_can_revert(const String& p_name) const
 	{
@@ -27723,6 +27832,7 @@ public:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(NinePatchRect, Control)
 	virtual Size2 get_minimum_size() const override;
 
 public:
@@ -27756,6 +27866,7 @@ class ReferenceRect : public Control {
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(ReferenceRect, Control)
 
 public:
 	void set_border_color(const Color &p_color);
@@ -27776,6 +27887,7 @@ class Panel : public Control
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Panel, Control)
 
 public:
 	void set_fit_children(bool p_fit) { fit_children = p_fit; }
@@ -27830,6 +27942,7 @@ protected:
 	virtual void _post_popup() override;
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Dialog, Window)
 
 public:
 	Label* get_label() { return std::get<2>(chrome); }
@@ -28181,6 +28294,7 @@ protected:
 	void _clear_changed_status();
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(FileDialog, Window)
 
 	bool _property_can_revert(const String& p_name) const
 	{
@@ -28396,6 +28510,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(GraphNode, Control)
 	void draw_port(int p_slot_index, Point2i p_pos, bool p_left, const Color& p_color);
 	void _resort();
 
@@ -28816,7 +28931,6 @@ protected:
 	virtual void add_child_notify(Node* p_child) override;
 	virtual void remove_child_notify(Node* p_child) override;
 
-	void _notification(int p_what);
 #ifndef DISABLE_DEPRECATED
 	static void _bind_compatibility_methods();
 #endif
@@ -29303,6 +29417,7 @@ class ColorPickerButton : public Control
 
 protected:
 	void _notification(int);
+	VOLTAIRE_NOTIFICATION(ColorPickerButton, Control)
 
 public:
 	Button* get_button() const { return button; }
@@ -29329,6 +29444,7 @@ class ColorRect : public Control
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(ColorRect, Control)
 
 public:
 	static void _color_rect_draw_static(CanvasItem* p_item)
@@ -29871,7 +29987,6 @@ public:
 protected:
 	virtual void _update_theme_item_cache() override;
 
-	void _notification(int p_what);
 
 #ifndef DISABLE_DEPRECATED
 	void _push_font_bind_compat_79053(const Ref<Font>& p_font, int p_size);
@@ -30721,7 +30836,6 @@ protected:
 
 	virtual void _update_theme_item_cache() override;
 
-	void _notification(int p_what);
 	static void _bind_methods();
 
 #ifndef DISABLE_DEPRECATED
@@ -30979,7 +31093,6 @@ class SpinBox : public Control
 protected:
 	void _value_changed(double p_value);
 
-	void _notification(int p_what);
 
 public:
 	NumericRange range = make_numeric_range();
@@ -32045,7 +32158,6 @@ private:
 	bool _clear_carets_and_selection();
 
 protected:
-	void _notification(int p_what);
 
 #ifndef DISABLE_DEPRECATED
 	void _set_selection_mode_bind_compat_86978(
@@ -33381,7 +33493,6 @@ private:
 protected:
 	virtual void _update_theme_item_cache() override;
 
-	void _notification(int p_what);
 
 public:
 	PackedStringArray get_accessibility_configuration_warnings() const;
@@ -34266,6 +34377,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(CSGShape3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 	PackedStringArray get_configuration_warnings() const override;
 
@@ -34581,6 +34693,7 @@ class GridMap : public Node3D
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(GridMap, Node3D)
 	void _update_visibility();
 
 public:

@@ -148,6 +148,9 @@ void SceneTree::initialize_tree()
 		window_size = Size2i(1152, 648);
 	}
 	data->root->set_size(window_size);
+	if (Input::is_initialized()) {
+		Input::set_event_dispatch_function(&SceneTree::_dispatch_input_event);
+	}
 }
 
 void SceneTree::finalize_tree()
@@ -1012,17 +1015,279 @@ void SceneTree::set_disable_node_threading(bool p_disable)
 
 void SceneTree::tree_changed() {}
 
+void SceneTree::node_added(Node* p_node) { (void)p_node; }
+
+void SceneTree::node_removed(Node* p_node)
+{
+	if (!data || !p_node) {
+		return;
+	}
+	if (data->current_scene == p_node) {
+		data->current_scene = nullptr;
+	}
+	if (data->nodes_removed_on_group_call_lock > 0) {
+		data->nodes_removed_on_group_call.insert(p_node);
+	}
+}
+
+void SceneTree::node_renamed(Node* p_node) { (void)p_node; }
+
 void SceneTreeTimer::release_connections() {}
 
-void SceneTree::flush_transform_notifications() {}
+void SceneTree::_dispatch_input_event(const InputEvent& p_event)
+{
+	if (data && data->root) {
+		data->root->push_input(p_event);
+	}
+}
 
-void SceneTree::_flush_delete_queue() {}
+void SceneTree::_call_input_pause(const String& p_group, CallInputType p_call_type,
+	const InputEvent& p_input, Viewport* p_viewport)
+{
+	if (!data || !p_viewport) {
+		return;
+	}
+	HashMap<String, SceneTreeGroup>::Iterator E = data->group_map.find(p_group);
+	if (!E) {
+		return;
+	}
+	_update_group_order(E->value);
+	Vector<Node*> nodes_copy = E->value.first;
+	data->nodes_removed_on_group_call_lock++;
+	for (int i = nodes_copy.size() - 1; i >= 0; i--) {
+		if (p_viewport->is_input_handled()) {
+			break;
+		}
+		Node* n = nodes_copy[i];
+		if (!n || data->nodes_removed_on_group_call.has(n) || !n->is_inside_tree() || !n->can_process()) {
+			continue;
+		}
+		switch (p_call_type) {
+		case CALL_INPUT_TYPE_INPUT:
+			n->_call_input(p_input);
+			break;
+		case CALL_INPUT_TYPE_SHORTCUT_INPUT:
+			n->_call_shortcut_input(p_input);
+			break;
+		case CALL_INPUT_TYPE_UNHANDLED_INPUT:
+			n->_call_unhandled_input(p_input);
+			break;
+		case CALL_INPUT_TYPE_UNHANDLED_KEY_INPUT:
+			n->_call_unhandled_key_input(p_input);
+			break;
+		}
+	}
+	data->nodes_removed_on_group_call_lock--;
+	if (data->nodes_removed_on_group_call_lock == 0) {
+		data->nodes_removed_on_group_call.clear();
+	}
+}
 
-Error SceneTree::change_scene_to_node(Node*) { return OK; }
+void SceneTree::flush_transform_notifications()
+{
+	if (!data) {
+		return;
+	}
+	SelfList<Node>* n = data->xform_change_list.first();
+	while (n) {
+		Node* self = n->self();
+		SelfList<Node>* next = n->next();
+		data->xform_change_list.remove(n);
+		n = next;
+		if (self && self->is_inside_tree()) {
+			self->notification(NOTIFICATION_TRANSFORM_CHANGED);
+		}
+	}
+}
 
-void SceneTree::_process_group(SceneTree::ProcessGroup*, bool) {}
+void SceneTree::_flush_delete_queue()
+{
+	if (!data) {
+		return;
+	}
+	while (data->delete_queue.size()) {
+		Node* n = data->delete_queue.front()->get();
+		data->delete_queue.pop_front();
+		if (!n) {
+			continue;
+		}
+		if (n->get_parent()) {
+			n->get_parent()->remove_child(n);
+		}
+		memdelete(n);
+	}
+}
 
-void SceneTree::notify_group_flags(unsigned int, String const&, int) {}
+void SceneTree::_flush_scene_change()
+{
+	if (!data || !data->pending_new_scene) {
+		return;
+	}
+	Node* next = data->pending_new_scene;
+	data->pending_new_scene = nullptr;
+	if (data->current_scene) {
+		if (data->current_scene->get_parent()) {
+			data->current_scene->get_parent()->remove_child(data->current_scene);
+		}
+		memdelete(data->current_scene);
+		data->current_scene = nullptr;
+	}
+	if (data->root) {
+		data->current_scene = next;
+		data->root->add_child(next);
+	} else {
+		memdelete(next);
+	}
+}
+
+Error SceneTree::change_scene_to_node(Node* p_node)
+{
+	ERR_FAIL_NULL_V(p_node, ERR_INVALID_PARAMETER);
+	ERR_FAIL_COND_V(!data, ERR_UNCONFIGURED);
+	if (data->pending_new_scene && data->pending_new_scene != p_node) {
+		memdelete(data->pending_new_scene);
+	}
+	data->pending_new_scene = p_node;
+	return OK;
+}
+
+void SceneTree::process_timers(double p_delta, bool p_physics_frame)
+{
+	if (!data || data->timers.is_empty()) {
+		return;
+	}
+	const double unscaled_delta = Engine::get_process_step();
+	List<Ref<SceneTreeTimer>>::Element* L = data->timers.back();
+	for (List<Ref<SceneTreeTimer>>::Element* E = data->timers.front(); E;) {
+		List<Ref<SceneTreeTimer>>::Element* N = E->next();
+		Ref<SceneTreeTimer> timer = E->get();
+		if ((data->paused && !timer->is_process_always()) ||
+			(timer->is_process_in_physics() != p_physics_frame)) {
+			if (E == L) {
+				break;
+			}
+			E = N;
+			continue;
+		}
+		double step = timer->is_ignoring_time_scale() ? unscaled_delta : p_delta;
+		timer->set_time_left(timer->get_time_left() - step);
+		if (timer->get_time_left() <= 0.0) {
+			data->timers.erase(E);
+		}
+		if (E == L) {
+			break;
+		}
+		E = N;
+	}
+}
+
+void SceneTree::_process_group(SceneTree::ProcessGroup* p_group, bool p_physics)
+{
+	if (!data || !p_group) {
+		return;
+	}
+	Vector<Node*>& nodes = p_physics ? p_group->first.second : p_group->first.first;
+	if (nodes.is_empty()) {
+		return;
+	}
+	bool& order_dirty = p_group->second.first[p_physics ? 1 : 0];
+	if (order_dirty) {
+		Node** ptr = nodes.ptrw();
+		int count = nodes.size();
+		auto cmp = [p_physics](const Node* a, const Node* b) {
+			int pa = p_physics ? a->get_physics_process_priority() : a->get_process_priority();
+			int pb = p_physics ? b->get_physics_process_priority() : b->get_process_priority();
+			if (pa != pb) {
+				return pa < pb;
+			}
+			if (a->is_inside_tree() && b->is_inside_tree() && a != b) {
+				return b->is_greater_than(a);
+			}
+			return a < b;
+		};
+		SortArray<Node*, decltype(cmp)> sorter{cmp};
+		sorter.sort(ptr, count);
+		order_dirty = false;
+	}
+
+	Vector<Node*> copy = nodes;
+	data->nodes_removed_on_group_call_lock++;
+	int internal_notif = p_physics ? Node::NOTIFICATION_INTERNAL_PHYSICS_PROCESS : Node::NOTIFICATION_INTERNAL_PROCESS;
+	int user_notif = p_physics ? Node::NOTIFICATION_PHYSICS_PROCESS : Node::NOTIFICATION_PROCESS;
+
+	for (int i = 0; i < copy.size(); i++) {
+		Node* n = copy[i];
+		if (!n || data->nodes_removed_on_group_call.has(n) || !n->is_inside_tree() || !n->can_process()) {
+			continue;
+		}
+		if (p_physics) {
+			if (n->is_physics_processing_internal()) {
+				n->notification(internal_notif);
+			}
+			if (!data->nodes_removed_on_group_call.has(n) && n->is_inside_tree() && n->is_physics_processing()) {
+				n->notification(user_notif);
+			}
+		} else {
+			if (n->is_processing_internal()) {
+				n->notification(internal_notif);
+			}
+			if (!data->nodes_removed_on_group_call.has(n) && n->is_inside_tree() && n->is_processing()) {
+				n->notification(user_notif);
+			}
+		}
+	}
+	data->nodes_removed_on_group_call_lock--;
+	if (data->nodes_removed_on_group_call_lock == 0) {
+		data->nodes_removed_on_group_call.clear();
+	}
+}
+
+void SceneTree::_process(bool p_physics)
+{
+	if (!data) {
+		return;
+	}
+	_process_group(&data->default_process_group, p_physics);
+	for (uint32_t i = 0; i < data->process_groups.size(); i++) {
+		ProcessGroup* pg = data->process_groups[i];
+		if (pg && !pg->second.first[2]) {
+			_process_group(pg, p_physics);
+		}
+	}
+}
+
+void SceneTree::notify_group_flags(uint32_t p_call_flags, const String& p_group, int p_notification)
+{
+	if (!data) {
+		return;
+	}
+	HashMap<String, SceneTreeGroup>::Iterator E = data->group_map.find(p_group);
+	if (!E || E->value.first.is_empty()) {
+		return;
+	}
+	_update_group_order(E->value);
+	Vector<Node*> nodes = E->value.first;
+	data->nodes_removed_on_group_call_lock++;
+	if (p_call_flags & GROUP_CALL_REVERSE) {
+		for (int i = nodes.size() - 1; i >= 0; i--) {
+			Node* n = nodes[i];
+			if (n && !data->nodes_removed_on_group_call.has(n) && n->is_inside_tree()) {
+				n->notification(p_notification);
+			}
+		}
+	} else {
+		for (int i = 0; i < nodes.size(); i++) {
+			Node* n = nodes[i];
+			if (n && !data->nodes_removed_on_group_call.has(n) && n->is_inside_tree()) {
+				n->notification(p_notification);
+			}
+		}
+	}
+	data->nodes_removed_on_group_call_lock--;
+	if (data->nodes_removed_on_group_call_lock == 0) {
+		data->nodes_removed_on_group_call.clear();
+	}
+}
 
 void SceneTree::_flush_ugc() {}
 
@@ -1030,15 +1295,415 @@ void SceneTree::_accessibility_notify_change(Node const*, bool) {}
 
 bool SceneTree::physics_process(double p_time)
 {
-	(void)p_time;
-	return false;
+	if (!data) {
+		return true;
+	}
+	data->physics_process_time = p_time;
+	flush_transform_notifications();
+	_process(true);
+	GameModule::physics_tick(p_time);
+	_flush_ugc();
+	process_timers(p_time, true);
+	process_tweens(p_time, true);
+	flush_transform_notifications();
+	_flush_delete_queue();
+	_call_idle_callbacks();
+	return data->_quit;
 }
 
 bool SceneTree::process(double p_time)
 {
-	(void)p_time;
-	return data ? data->_quit : true;
+	if (!data) {
+		return true;
+	}
+	data->process_time = p_time;
+	flush_transform_notifications();
+	_process(false);
+	GameModule::frame_tick(p_time);
+	_flush_ugc();
+	process_timers(p_time, false);
+	process_tweens(p_time, false);
+	flush_transform_notifications();
+	_flush_scene_change();
+	_flush_delete_queue();
+	_call_idle_callbacks();
+	data->current_frame++;
+	return data->_quit;
 }
+
+bool SceneTree::is_quit_requested()
+{
+	return data && data->_quit;
+}
+
+void SceneTree::clear_quit_request()
+{
+	if (data) {
+		data->_quit = false;
+	}
+}
+
+void SceneTree::clear_runtime_children()
+{
+	if (!data || !data->root) {
+		return;
+	}
+	_flush_delete_queue();
+	while (data->root->get_child_count(false) > 0) {
+		Node* child = data->root->get_child(0, false);
+		if (!child) {
+			break;
+		}
+		data->root->remove_child(child);
+		memdelete(child);
+	}
+	_flush_delete_queue();
+}
+
+static void _draw_vscn_box_item(CanvasItem* p_item)
+{
+	if (!p_item) {
+		return;
+	}
+	Size2 sz = p_item->get_custom_draw_size();
+	if (sz.x <= 0.0f || sz.y <= 0.0f) {
+		return;
+	}
+	p_item->draw_rect(Rect2(-sz * 0.5f, sz), Color(1.0f, 1.0f, 1.0f, 1.0f));
+}
+
+static Ref<ImageTexture> _load_vscn_texture(const String& p_tex_path)
+{
+	if (p_tex_path.is_empty()) {
+		return Ref<ImageTexture>();
+	}
+	String resolved = p_tex_path;
+	if (resolved.begins_with("res://") || !FileAccess::exists(resolved)) {
+		String global_p = ProjectSettings::globalize_path(p_tex_path);
+		if (FileAccess::exists(global_p)) {
+			resolved = global_p;
+		}
+	}
+	if (!FileAccess::exists(resolved)) {
+		return Ref<ImageTexture>();
+	}
+	Ref<Image> img;
+	img.instantiate();
+	if (ImageLoader::load_image(resolved, img) != OK || img.is_null() || img->is_empty()) {
+		return Ref<ImageTexture>();
+	}
+	return ImageTexture::create_from_image(img);
+}
+
+int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
+{
+	Node* target_parent = p_parent ? p_parent : static_cast<Node*>(get_root());
+	if (!target_parent || p_scene_path.is_empty()) {
+		return 0;
+	}
+
+	String resolved = p_scene_path;
+	if (resolved.begins_with("res://") || !FileAccess::exists(resolved)) {
+		String global_p = ProjectSettings::globalize_path(p_scene_path);
+		if (FileAccess::exists(global_p)) {
+			resolved = global_p;
+		}
+	}
+	if (!FileAccess::exists(resolved)) {
+		return 0;
+	}
+
+	Ref<FileAccess> fa = FileAccess::open(resolved, FileAccess::READ);
+	if (fa.is_null()) {
+		return 0;
+	}
+
+	Node* scene_root = nullptr;
+	int spawned = 0;
+	int row_index = 0;
+
+	while (!fa->eof_reached()) {
+		String line = fa->get_line().strip_edges();
+		if (line.is_empty() || line.begins_with("#") || line.begins_with(";")) {
+			continue;
+		}
+		Vector<String> parts = line.split("|");
+		if (parts.size() < 9) {
+			continue;
+		}
+
+		String name = parts[0].strip_edges();
+		String type_name = parts[1].strip_edges();
+		float x = (float)parts[2].to_float();
+		float y = (float)parts[3].to_float();
+		float w = MAX(4.0f, (float)parts[4].to_float());
+		float h = MAX(4.0f, (float)parts[5].to_float());
+		Color col((float)parts[6].to_float(), (float)parts[7].to_float(), (float)parts[8].to_float(), 1.0f);
+		String tex_path = parts.size() >= 10 ? parts[9].strip_edges() : String();
+		String script_path = parts.size() >= 11 ? parts[10].strip_edges() : String();
+
+		if (row_index == 0 && (type_name == "Node2D" || type_name == "Node") && tex_path.is_empty() && script_path.is_empty()) {
+			Node2D* container = memnew(Node2D);
+			container->set_name(name.is_empty() ? "MainScene" : name);
+			container->set_position(Point2(x, y));
+			target_parent->add_child(container);
+			scene_root = container;
+			spawned++;
+			row_index++;
+			continue;
+		}
+
+		Node* attach_parent = scene_root ? scene_root : target_parent;
+		Point2 center_pos(x + w * 0.5f, y + h * 0.5f);
+		Ref<ImageTexture> tex = _load_vscn_texture(tex_path);
+		Node* created = nullptr;
+
+		if (type_name == "Sprite2D") {
+			Sprite2D* spr = memnew(Sprite2D);
+			spr->set_position(center_pos);
+			if (tex.is_valid()) {
+				spr->set_texture(tex);
+				Size2 tsz = tex->get_size();
+				if (tsz.x > 0.0f && tsz.y > 0.0f) {
+					spr->set_scale(Size2(w / tsz.x, h / tsz.y));
+				}
+			} else {
+				spr->set_custom_draw_size(Size2(w, h));
+				spr->set_self_modulate(col);
+				spr->draw_callback = &_draw_vscn_box_item;
+			}
+			created = spr;
+		} else if (type_name == "StaticBody2D" || type_name == "RigidBody2D" || type_name == "CharacterBody2D") {
+			PhysicsBody2D::BodyMode bmode = PhysicsBody2D::MODE_STATIC;
+			if (type_name == "RigidBody2D") {
+				bmode = PhysicsBody2D::MODE_RIGID;
+			} else if (type_name == "CharacterBody2D") {
+				bmode = PhysicsBody2D::MODE_CHARACTER;
+			}
+			PhysicsBody2D* body = memnew(PhysicsBody2D(bmode));
+			body->set_position(center_pos);
+
+			CollisionShape2D* cs = memnew(CollisionShape2D);
+			if (bmode == PhysicsBody2D::MODE_RIGID && Math::is_equal_approx(w, h)) {
+				Ref<Shape2D> circle = memnew(Shape2D(Shape2D::SHAPE_CIRCLE));
+				circle->set_radius(w * 0.5f);
+				cs->set_shape(circle);
+			} else {
+				Ref<Shape2D> rect = memnew(Shape2D(Shape2D::SHAPE_RECTANGLE));
+				rect->set_size(Size2(w, h));
+				cs->set_shape(rect);
+			}
+			body->add_child(cs);
+
+			if (tex.is_valid()) {
+				Sprite2D* vis = memnew(Sprite2D);
+				vis->set_texture(tex);
+				Size2 tsz = tex->get_size();
+				if (tsz.x > 0.0f && tsz.y > 0.0f) {
+					vis->set_scale(Size2(w / tsz.x, h / tsz.y));
+				}
+				body->add_child(vis);
+			} else {
+				body->set_custom_draw_size(Size2(w, h));
+				body->set_self_modulate(col);
+				body->draw_callback = &_draw_vscn_box_item;
+			}
+			created = body;
+		} else if (type_name == "StaticBody3D" || type_name == "RigidBody3D") {
+			PhysicsBody3D::BodyMode m3 =
+				(type_name == "RigidBody3D") ? PhysicsBody3D::MODE_RIGID : PhysicsBody3D::MODE_STATIC;
+			PhysicsBody3D* b3 = memnew(PhysicsBody3D(m3));
+			b3->set_position(Vector3((x - 576.0f) / 64.0f, MAX(0.5f, (600.0f - y) / 64.0f), 0.0f));
+			CollisionShape3D* cs3 = memnew(CollisionShape3D);
+			Ref<Shape3D> box3 = memnew(Shape3D(Shape3D::SHAPE_BOX));
+			box3->set_size(Vector3(MAX(0.5f, w / 64.0f), MAX(0.5f, h / 64.0f), 1.0f));
+			cs3->set_shape(box3);
+			b3->add_child(cs3);
+			created = b3;
+		} else {
+			Node2D* n2 = memnew(Node2D);
+			n2->set_position(center_pos);
+			if (tex.is_valid()) {
+				Sprite2D* vis = memnew(Sprite2D);
+				vis->set_texture(tex);
+				Size2 tsz = tex->get_size();
+				if (tsz.x > 0.0f && tsz.y > 0.0f) {
+					vis->set_scale(Size2(w / tsz.x, h / tsz.y));
+				}
+				n2->add_child(vis);
+			} else {
+				n2->set_custom_draw_size(Size2(w, h));
+				n2->set_self_modulate(col);
+				n2->draw_callback = &_draw_vscn_box_item;
+			}
+			created = n2;
+		}
+
+		if (created) {
+			created->set_name(name.is_empty() ? type_name : name);
+			if (!script_path.is_empty()) {
+				created->set_script_path(script_path);
+			}
+			attach_parent->add_child(created);
+			if (CanvasItem* ci = dynamic_cast<CanvasItem*>(created)) {
+				ci->queue_redraw();
+			}
+			spawned++;
+		}
+		row_index++;
+	}
+
+	return spawned;
+}
+
+#if defined(UNIX_ENABLED) && !defined(WEB_ENABLED)
+#include <dlfcn.h>
+#endif
+
+// Exported marker used to detect whether the engine executable was linked with
+// `-rdynamic` (required so game modules can resolve engine C++ symbols).
+extern "C" __attribute__((visibility("default"), used)) int voltaire_engine_exports_symbols()
+{
+	return 1;
+}
+
+namespace GameModule
+{
+static void* library_handle = nullptr;
+static InitFunc init_fn = nullptr;
+static TickFunc process_fn = nullptr;
+static TickFunc physics_fn = nullptr;
+static ShutdownFunc shutdown_fn = nullptr;
+static String loaded_path;
+
+bool is_loaded()
+{
+	return library_handle != nullptr && init_fn != nullptr;
+}
+
+bool load(const String& p_library_path)
+{
+	if (p_library_path.is_empty()) {
+		return false;
+	}
+	if (library_handle) {
+		unload();
+	}
+	String resolved = ProjectSettings::globalize_path(p_library_path);
+	if (!FileAccess::exists(resolved)) {
+		if (FileAccess::exists(p_library_path)) {
+			resolved = p_library_path;
+		} else {
+			return false;
+		}
+	}
+
+#if defined(UNIX_ENABLED) && !defined(WEB_ENABLED) && !defined(MACOS_ENABLED)
+	if (dlsym(RTLD_DEFAULT, "voltaire_engine_exports_symbols") == nullptr) {
+		ERR_PRINT("GameModule: This engine executable was linked without '-rdynamic', so game "
+				  "modules cannot resolve engine symbols (e.g. 'typeinfo for Node2D'). Regenerate "
+				  "the build files (`premake5 ninja`) and rebuild the engine, then try again: " +
+			resolved);
+		return false;
+	}
+#endif
+
+	void* handle = nullptr;
+	OS::GDExtensionData ext_data;
+	Error err = OS::open_dynamic_library(resolved, handle, &ext_data);
+	if (err != OK || !handle) {
+		ERR_PRINT("GameModule: Failed to open dynamic library: " + resolved);
+		return false;
+	}
+
+	void* sym_init = nullptr;
+	if (OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_init", sym_init, false) != OK || !sym_init) {
+		ERR_PRINT("GameModule: Missing required 'voltaire_game_init' symbol in: " + resolved);
+		OS::close_dynamic_library(handle);
+		return false;
+	}
+
+	void* sym_proc = nullptr;
+	void* sym_phys = nullptr;
+	void* sym_shut = nullptr;
+	OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_process", sym_proc, true);
+	OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_physics_process", sym_phys, true);
+	OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_shutdown", sym_shut, true);
+
+	library_handle = handle;
+	init_fn = reinterpret_cast<InitFunc>(sym_init);
+	process_fn = reinterpret_cast<TickFunc>(sym_proc);
+	physics_fn = reinterpret_cast<TickFunc>(sym_phys);
+	shutdown_fn = reinterpret_cast<ShutdownFunc>(sym_shut);
+	loaded_path = resolved;
+	return true;
+}
+
+bool try_autoload_for_project(const String& p_project_dir, const String& p_explicit_lib)
+{
+	if (!p_explicit_lib.is_empty()) {
+		return load(p_explicit_lib);
+	}
+	String base = p_project_dir;
+	if (base.is_empty() || base == "res://") {
+		base = OS::get_cwd();
+	} else if (base.begins_with("res://")) {
+		base = ProjectSettings::globalize_path(base);
+	}
+#if defined(WINDOWS_ENABLED)
+	const char* candidates[] = { "bin/game.dll", "bin/libgame.dll", "game.dll", "libgame.dll" };
+#elif defined(MACOS_ENABLED)
+	const char* candidates[] = { "bin/libgame.dylib", "libgame.dylib", "bin/libgame.so" };
+#else
+	const char* candidates[] = { "bin/libgame.so", "libgame.so" };
+#endif
+	for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+		String candidate = base.path_join(candidates[i]);
+		if (FileAccess::exists(candidate)) {
+			return load(candidate);
+		}
+	}
+	return false;
+}
+
+void initialize_root(Window* p_root)
+{
+	if (init_fn && p_root) {
+		init_fn(p_root);
+	}
+}
+
+void frame_tick(double p_delta)
+{
+	if (process_fn) {
+		process_fn(p_delta);
+	}
+}
+
+void physics_tick(double p_delta)
+{
+	if (physics_fn) {
+		physics_fn(p_delta);
+	}
+}
+
+void unload()
+{
+	if (!library_handle) {
+		return;
+	}
+	if (shutdown_fn) {
+		shutdown_fn();
+	}
+	OS::close_dynamic_library(library_handle);
+	library_handle = nullptr;
+	init_fn = nullptr;
+	process_fn = nullptr;
+	physics_fn = nullptr;
+	shutdown_fn = nullptr;
+	loaded_path = String();
+}
+} // namespace GameModule
 
 #ifndef _3D_DISABLED
 
@@ -1684,6 +2349,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(HTTPRequest, Node)
 
 public:
 	void cancel_request();
@@ -2909,7 +3575,15 @@ void Node::_set_name_nocheck(const String& p_name) { data.name = p_name; }
 
 static SafeRefCount node_hrcr_count;
 
-void Node::queue_free() {}
+void Node::queue_free()
+{
+	if (!SceneTree::data) {
+		return;
+	}
+	if (!SceneTree::data->delete_queue.find(this)) {
+		SceneTree::data->delete_queue.push_back(this);
+	}
+}
 
 void Node::init_node_hrcr() { node_hrcr_count.init(1); }
 
@@ -2991,7 +3665,33 @@ void Node::add_child(Node* rp_child, bool p_force_readable_name, InternalMode p_
 	_add_child_nocheck(rp_child, rp_child->data.name, p_internal);
 }
 
-void Node::remove_child(Node* rp_child) {}
+void Node::remove_child(Node* rp_child)
+{
+	ERR_THREAD_GUARD
+	ERR_FAIL_NULL(rp_child);
+	ERR_FAIL_COND_MSG(data.blocked > 0, "Parent node is busy setting up/removing children.");
+	ERR_FAIL_COND_MSG(rp_child->data.parent != this,
+		vformat("Cannot remove child '%s' from '%s' because it is not a child of this node.",
+			rp_child->get_name(), get_name()));
+
+	data.blocked++;
+	if (data.inside_tree) {
+		rp_child->_set_tree(false);
+	}
+	remove_child_notify(rp_child);
+	data.children.erase(rp_child->data.name);
+	rp_child->data.parent = nullptr;
+	rp_child->data.index = -1;
+	data.children_cache_dirty = true;
+	data.blocked--;
+
+	if (data.inside_tree) {
+		rp_child->_propagate_after_exit_tree();
+	} else {
+		rp_child->notification(NOTIFICATION_UNPARENTED);
+	}
+	notification(NOTIFICATION_CHILD_ORDER_CHANGED);
+}
 
 void Node::add_sibling(Node* rp_sibling, bool p_force_readable_name)
 {
@@ -4028,6 +4728,9 @@ void Node::_call_input(const InputEvent& p_event)
 		return;
 	}
 	input(p_event);
+	if (data.input_callback && get_viewport() && !get_viewport()->is_input_handled()) {
+		data.input_callback(this, p_event, data.user_data);
+	}
 }
 
 void Node::_call_unhandled_input(const InputEvent& p_event)
@@ -4048,11 +4751,21 @@ void Node::_call_unhandled_key_input(const InputEvent& p_event)
 	unhandled_key_input(p_event);
 }
 
-void Node::input(const InputEvent& p_event) {}
+void Node::_call_shortcut_input(const InputEvent& p_event)
+{
+	if (!is_inside_tree() || !get_viewport() || get_viewport()->is_input_handled()) {
+		return;
+	}
+	shortcut_input(p_event);
+}
 
-void Node::unhandled_input(const InputEvent& p_event) {}
+void Node::input(const InputEvent& p_event) { (void)p_event; }
 
-void Node::unhandled_key_input(const InputEvent& p_key_event) {}
+void Node::shortcut_input(const InputEvent& p_event) { (void)p_event; }
+
+void Node::unhandled_input(const InputEvent& p_event) { (void)p_event; }
+
+void Node::unhandled_key_input(const InputEvent& p_key_event) { (void)p_key_event; }
 
 RID Node::get_focused_accessibility_element() const { return get_accessibility_element(); }
 
@@ -4089,8 +4802,45 @@ RID Node::get_accessibility_element() const
 	return data.accessibility_element;
 }
 
+static HashMap<const Node*, Pair<double, Size2>> _node_vscn_extra;
+
+void Node::set_custom_draw_size(const Size2& p_size)
+{
+	Pair<double, Size2>* entry = _node_vscn_extra.getptr(this);
+	if (entry) {
+		entry->second = p_size;
+	} else {
+		_node_vscn_extra.insert(this, Pair<double, Size2>(0.0, p_size));
+	}
+}
+
+Size2 Node::get_custom_draw_size() const
+{
+	const Pair<double, Size2>* entry = _node_vscn_extra.getptr(this);
+	return entry ? entry->second : Size2();
+}
+
 Node::~Node()
 {
+	_node_vscn_extra.erase(this);
+	if (data.owner) {
+		_clean_up_owner();
+	}
+	while (data.owned.size()) {
+		data.owned.front()->get()->_clean_up_owner();
+	}
+	if (data.parent) {
+		data.parent->remove_child(this);
+	}
+	while (data.children.size()) {
+		Node* child = data.children.begin()->value;
+		remove_child(child);
+		memdelete(child);
+	}
+	if (data.path_cache) {
+		memdelete(data.path_cache);
+		data.path_cache = nullptr;
+	}
 	data.grouped.clear();
 	data.owned.clear();
 	data.children.clear();
@@ -4143,13 +4893,100 @@ void Node::set_name(const String& p_name) { data.name = p_name; }
 
 void Node::_emit_editor_state_changed() {}
 
-void Node::_move_child(Node* p_child, int p_index, bool p_ignore_end) {}
+void Node::_move_child(Node* p_child, int p_index, bool p_ignore_end)
+{
+	ERR_FAIL_NULL(p_child);
+	ERR_FAIL_COND(p_child->data.parent != this);
+	_update_children_cache();
+	int count = 0;
+	switch (p_child->data.internal_mode) {
+	case INTERNAL_MODE_FRONT:
+		count = data.internal_children_front_count_cache;
+		break;
+	case INTERNAL_MODE_DISABLED:
+		count = data.external_children_count_cache;
+		break;
+	case INTERNAL_MODE_BACK:
+		count = data.internal_children_back_count_cache;
+		break;
+	}
+	if (p_index < 0) {
+		p_index += count + (p_ignore_end ? 1 : 0);
+	}
+	p_index = CLAMP(p_index, 0, MAX(0, count - 1));
+	if (p_child->data.index == p_index) {
+		return;
+	}
+	int old_idx = p_child->data.index;
+	for (uint32_t i = 0; i < data.children_cache.size(); i++) {
+		Node* c = data.children_cache[i];
+		if (c->data.internal_mode != p_child->data.internal_mode || c == p_child) {
+			continue;
+		}
+		if (old_idx < p_index && c->data.index > old_idx && c->data.index <= p_index) {
+			c->data.index--;
+		} else if (p_index < old_idx && c->data.index >= p_index && c->data.index < old_idx) {
+			c->data.index++;
+		}
+	}
+	p_child->data.index = p_index;
+	data.children_cache_dirty = true;
+	_update_children_cache();
+	p_child->notification(NOTIFICATION_MOVED_IN_PARENT);
+	move_child_notify(p_child);
+	notification(NOTIFICATION_CHILD_ORDER_CHANGED);
+}
 
-void Node::set_process_shortcut_input(bool) {}
+void Node::set_process_shortcut_input(bool p_enable)
+{
+	ERR_THREAD_GUARD
+	if (data.shortcut_input == p_enable) {
+		return;
+	}
+	data.shortcut_input = p_enable;
+	if (!is_inside_tree() || !data.viewport) {
+		return;
+	}
+	String grp = "_vp_shortcut_input" + itos((uint64_t)(uintptr_t)data.viewport);
+	if (p_enable) {
+		SceneTree::add_to_group(grp, this);
+	} else {
+		SceneTree::remove_from_group(grp, this);
+	}
+}
 
-void Node::set_process_input(bool) {}
+void Node::set_process_input(bool p_enable)
+{
+	ERR_THREAD_GUARD
+	if (data.input == p_enable) {
+		return;
+	}
+	data.input = p_enable;
+	if (!is_inside_tree() || !data.viewport) {
+		return;
+	}
+	String grp = "_vp_input" + itos((uint64_t)(uintptr_t)data.viewport);
+	if (p_enable) {
+		SceneTree::add_to_group(grp, this);
+	} else {
+		SceneTree::remove_from_group(grp, this);
+	}
+}
 
-void Node::set_process_mode(ProcessMode p_mode) { data.process_mode = p_mode; }
+void Node::set_process_mode(ProcessMode p_mode)
+{
+	ERR_THREAD_GUARD
+	if (data.process_mode == p_mode) {
+		return;
+	}
+	data.process_mode = p_mode;
+	if (is_inside_tree()) {
+		Node* next_owner = (p_mode == PROCESS_MODE_INHERIT)
+			? (data.parent ? data.parent->data.process_owner : nullptr)
+			: this;
+		data.process_owner = next_owner;
+	}
+}
 
 void Node::get_argument_options(String const&, int, List<String, DefaultAllocator>*) const {}
 
@@ -4170,9 +5007,41 @@ Node* Node::_duplicate(int,
 	return nullptr;
 }
 
-void Node::set_process_unhandled_key_input(bool) {}
+void Node::set_process_unhandled_key_input(bool p_enable)
+{
+	ERR_THREAD_GUARD
+	if (data.unhandled_key_input == p_enable) {
+		return;
+	}
+	data.unhandled_key_input = p_enable;
+	if (!is_inside_tree() || !data.viewport) {
+		return;
+	}
+	String grp = "_vp_unhandled_key_input" + itos((uint64_t)(uintptr_t)data.viewport);
+	if (p_enable) {
+		SceneTree::add_to_group(grp, this);
+	} else {
+		SceneTree::remove_from_group(grp, this);
+	}
+}
 
-void Node::set_process_unhandled_input(bool) {}
+void Node::set_process_unhandled_input(bool p_enable)
+{
+	ERR_THREAD_GUARD
+	if (data.unhandled_input == p_enable) {
+		return;
+	}
+	data.unhandled_input = p_enable;
+	if (!is_inside_tree() || !data.viewport) {
+		return;
+	}
+	String grp = "_vp_unhandled_input" + itos((uint64_t)(uintptr_t)data.viewport);
+	if (p_enable) {
+		SceneTree::add_to_group(grp, this);
+	} else {
+		SceneTree::remove_from_group(grp, this);
+	}
+}
 
 void Node::remap_node_resources(Node* p_node, Node* p_scene_root,
 	HashMap<Node*, HashMap<Ref<Resource>, Ref<Resource>>>& p_resource_remap) const
@@ -4181,29 +5050,88 @@ void Node::remap_node_resources(Node* p_node, Node* p_scene_root,
 
 void Node::_propagate_translation_domain_dirty() {}
 
-void Node::_propagate_suspend_notification(bool) {}
+void Node::_propagate_suspend_notification(bool p_enable)
+{
+	notification(p_enable ? NOTIFICATION_SUSPENDED : NOTIFICATION_UNSUSPENDED);
+	_update_children_cache();
+	for (uint32_t i = 0; i < data.children_cache.size(); i++) {
+		if (data.children_cache[i]) {
+			data.children_cache[i]->_propagate_suspend_notification(p_enable);
+		}
+	}
+}
 
-void Node::_propagate_pause_notification(bool) {}
+void Node::_propagate_pause_notification(bool p_enable)
+{
+	notification(p_enable ? NOTIFICATION_PAUSED : NOTIFICATION_UNPAUSED);
+	_update_children_cache();
+	for (uint32_t i = 0; i < data.children_cache.size(); i++) {
+		if (data.children_cache[i]) {
+			data.children_cache[i]->_propagate_pause_notification(p_enable);
+		}
+	}
+}
 
 void Node::_propagate_enter_tree()
 {
 	if (data.parent) {
 		data.depth = data.parent->data.depth + 1;
-	}
-	else {
+	} else {
 		data.depth = 1;
+	}
+
+	Viewport* self_vp = dynamic_cast<Viewport*>(this);
+	data.viewport = self_vp ? self_vp : (data.parent ? data.parent->data.viewport : nullptr);
+
+	if (data.process_mode == PROCESS_MODE_INHERIT) {
+		data.process_owner = data.parent ? data.parent->data.process_owner : nullptr;
+	} else {
+		data.process_owner = this;
+	}
+
+	if (data.path_cache) {
+		memdelete(data.path_cache);
+		data.path_cache = nullptr;
 	}
 
 	data.inside_tree = true;
 
-	// 1. Notify this node that it entered the tree (attaches CanvasItem RID & Control
-	// theme/viewport)
-	notification(NOTIFICATION_ENTER_TREE);
+	if (SceneTree::data) {
+		SceneTree::data->nodes_in_tree_count++;
+	}
 
-	// 2. Propagate down to all children
-	for (KeyValue<String, Node*>& K : data.children) {
-		if (K.value && !K.value->is_inside_tree()) {
-			K.value->_propagate_enter_tree();
+	for (KeyValue<String, GroupData>& E : data.grouped) {
+		E.value.second = SceneTree::add_to_group(E.key, this);
+	}
+
+	if (data.viewport) {
+		String vp_id = itos((uint64_t)(uintptr_t)data.viewport);
+		if (data.input) {
+			SceneTree::add_to_group("_vp_input" + vp_id, this);
+		}
+		if (data.shortcut_input) {
+			SceneTree::add_to_group("_vp_shortcut_input" + vp_id, this);
+		}
+		if (data.unhandled_input) {
+			SceneTree::add_to_group("_vp_unhandled_input" + vp_id, this);
+		}
+		if (data.unhandled_key_input) {
+			SceneTree::add_to_group("_vp_unhandled_key_input" + vp_id, this);
+		}
+	}
+
+	if (_is_any_processing()) {
+		_add_to_process_thread_group();
+	}
+
+	notification(NOTIFICATION_ENTER_TREE);
+	SceneTree::node_added(this);
+
+	_update_children_cache();
+	for (uint32_t i = 0; i < data.children_cache.size(); i++) {
+		Node* c = data.children_cache[i];
+		if (c && !c->is_inside_tree()) {
+			c->_propagate_enter_tree();
 		}
 	}
 }
@@ -4220,28 +5148,70 @@ void Node::_propagate_ready()
 
     notification(NOTIFICATION_POST_ENTER_TREE);
 
-    if (data.ready_first) {
-        data.ready_first = false;
-        notification(NOTIFICATION_READY);
-    }
-    data.ready_notified = true;
+	if (data.ready_first) {
+		data.ready_first = false;
+		notification(NOTIFICATION_READY);
+		_ready();
+		if (data.ready_callback) {
+			data.ready_callback(this, data.user_data);
+		}
+	}
+	data.ready_notified = true;
 }
 
 void Node::_propagate_exit_tree()
 {
-    _update_children_cache();
-    for (int i = (int)data.children_cache.size() - 1; i >= 0; i--) {
-        Node* c = data.children_cache[i];
-        if (c && c->is_inside_tree()) {
-            c->_propagate_exit_tree();
-        }
-    }
+	_update_children_cache();
+	for (int i = (int)data.children_cache.size() - 1; i >= 0; i--) {
+		Node* c = data.children_cache[i];
+		if (c && c->is_inside_tree()) {
+			c->_propagate_exit_tree();
+		}
+	}
 
-    notification(NOTIFICATION_EXIT_TREE, true);
+	notification(NOTIFICATION_EXIT_TREE, true);
 
-    data.inside_tree = false;
-    data.ready_notified = false;
-    data.depth = -1;
+	if (_is_any_processing()) {
+		_remove_from_process_thread_group();
+	}
+
+	if (data.viewport) {
+		String vp_id = itos((uint64_t)(uintptr_t)data.viewport);
+		if (data.input) {
+			SceneTree::remove_from_group("_vp_input" + vp_id, this);
+		}
+		if (data.shortcut_input) {
+			SceneTree::remove_from_group("_vp_shortcut_input" + vp_id, this);
+		}
+		if (data.unhandled_input) {
+			SceneTree::remove_from_group("_vp_unhandled_input" + vp_id, this);
+		}
+		if (data.unhandled_key_input) {
+			SceneTree::remove_from_group("_vp_unhandled_key_input" + vp_id, this);
+		}
+	}
+
+	for (KeyValue<String, GroupData>& E : data.grouped) {
+		SceneTree::remove_from_group(E.key, this);
+		E.value.second = nullptr;
+	}
+
+	if (data.path_cache) {
+		memdelete(data.path_cache);
+		data.path_cache = nullptr;
+	}
+
+	SceneTree::node_removed(this);
+	if (SceneTree::data) {
+		SceneTree::data->nodes_in_tree_count--;
+	}
+
+	data.inside_tree = false;
+	data.ready_notified = false;
+	data.ready_first = true;
+	data.depth = -1;
+	data.viewport = nullptr;
+	data.process_owner = nullptr;
 }
 
 void Node::_propagate_after_exit_tree()
@@ -4288,20 +5258,382 @@ int Node::get_persistent_signal_connection_count() const { return 0; }
 
 void Node::get_meta_list(List<String>* p_list) const {}
 
+static void _init_node_script_state(Node* p_node, const String& p_source, Vector3& r_vel, double& r_lifetime)
+{
+	(void)p_node;
+	r_vel = Vector3();
+	r_lifetime = -1.0;
+	Vector<String> lines = p_source.split("\n", false);
+	for (int i = 0; i < lines.size(); i++) {
+		String line = lines[i].strip_edges();
+		if (line.is_empty() || line.begins_with("#") || line.begins_with("//")) {
+			continue;
+		}
+		Vector<String> tok = line.split(" ", false);
+		if (tok.is_empty()) {
+			continue;
+		}
+		String cmd = tok[0].to_lower();
+		if (cmd == "velocity" && tok.size() >= 3) {
+			r_vel.x = tok[1].to_float();
+			r_vel.y = tok[2].to_float();
+			r_vel.z = tok.size() >= 4 ? tok[3].to_float() : 0.0f;
+		} else if (cmd == "lifetime" && tok.size() >= 2) {
+			r_lifetime = tok[1].to_float();
+		} else if (cmd == "group" && tok.size() >= 2 && p_node) {
+			p_node->add_to_group(tok[1]);
+		}
+	}
+}
+
+static Key _parse_vscript_key(const String& p_key_str)
+{
+	String k = p_key_str.to_lower();
+	if (k == "space") return Key::SPACE;
+	if (k == "up") return Key::UP;
+	if (k == "down") return Key::DOWN;
+	if (k == "left") return Key::LEFT;
+	if (k == "right") return Key::RIGHT;
+	if (k == "w") return Key::W;
+	if (k == "a") return Key::A;
+	if (k == "s") return Key::S;
+	if (k == "d") return Key::D;
+	if (k == "enter") return Key::ENTER;
+	return Key::SPACE;
+}
+
+static void _evaluate_node_script(Node* p_node, const String& p_source, double p_delta,
+	bool p_physics, Vector3& r_vel, double& r_lifetime, double& r_cooldown, bool& r_initialized)
+{
+	if (p_source.is_empty() || !p_node || !p_node->is_inside_tree()) {
+		return;
+	}
+	if (!r_initialized) {
+		_init_node_script_state(p_node, p_source, r_vel, r_lifetime);
+		r_cooldown = 0.0;
+		r_initialized = true;
+	}
+	if (p_physics && r_cooldown > 0.0) {
+		r_cooldown = MAX(0.0, r_cooldown - p_delta);
+	}
+
+	PhysicsBody2D* body_2d = dynamic_cast<PhysicsBody2D*>(p_node);
+	Node2D* node_2d = dynamic_cast<Node2D*>(p_node);
+	Node3D* node_3d = dynamic_cast<Node3D*>(p_node);
+
+	bool has_constant_vel = false;
+	bool use_input_move = false;
+	Vector2 input_vel_2d;
+	Vector3 input_vel_3d;
+	bool has_clamp = false;
+	Rect2 clamp_rect;
+	bool has_wrap = false;
+	Rect2 wrap_rect;
+
+	Vector<String> lines = p_source.split("\n", false);
+	for (int i = 0; i < lines.size(); i++) {
+		String line = lines[i].strip_edges();
+		if (line.is_empty() || line.begins_with("#") || line.begins_with("//")) {
+			continue;
+		}
+		Vector<String> tok = line.split(" ", false);
+		if (tok.is_empty()) {
+			continue;
+		}
+		String cmd = tok[0].to_lower();
+
+		if (cmd == "velocity") {
+			has_constant_vel = true;
+		} else if (cmd == "move_horizontal" && tok.size() >= 2) {
+			float speed = (float)tok[1].to_float();
+			float dx = 0.0f;
+			if (Input::is_initialized()) {
+				if (Input::is_key_pressed(Key::RIGHT) || Input::is_key_pressed(Key::D)) dx += 1.0f;
+				if (Input::is_key_pressed(Key::LEFT) || Input::is_key_pressed(Key::A)) dx -= 1.0f;
+			}
+			use_input_move = true;
+			input_vel_2d = Vector2(dx * speed, 0.0f);
+			input_vel_3d = Vector3(dx * speed, 0.0f, 0.0f);
+		} else if ((cmd == "move_arrows" || cmd == "move_wasd") && tok.size() >= 2) {
+			float speed = (float)tok[1].to_float();
+			bool arrows = (cmd == "move_arrows");
+			float dx = 0.0f;
+			float dy = 0.0f;
+			if (Input::is_initialized()) {
+				if (Input::is_key_pressed(arrows ? Key::RIGHT : Key::D)) dx += 1.0f;
+				if (Input::is_key_pressed(arrows ? Key::LEFT : Key::A)) dx -= 1.0f;
+				if (Input::is_key_pressed(arrows ? Key::DOWN : Key::S)) dy += 1.0f;
+				if (Input::is_key_pressed(arrows ? Key::UP : Key::W)) dy -= 1.0f;
+			}
+			use_input_move = true;
+			input_vel_2d = Vector2(dx, dy) * speed;
+			input_vel_3d = Vector3(dx, 0.0f, dy) * speed;
+		} else if (cmd == "gravity" && tok.size() >= 2 && p_physics) {
+			float g = (float)tok[1].to_float();
+			r_vel.y += g * (float)p_delta;
+			has_constant_vel = true;
+		} else if (cmd == "jump" && tok.size() >= 2 && p_physics) {
+			float impulse = (float)tok[1].to_float();
+			Key jkey = Key::SPACE;
+			if (tok.size() >= 3) {
+				String k = tok[2].to_lower();
+				if (k == "up") jkey = Key::UP;
+				else if (k == "w") jkey = Key::W;
+			}
+			if (Input::is_initialized() && Input::is_key_pressed(jkey)) {
+				if (!body_2d || body_2d->get_body_mode() != PhysicsBody2D::MODE_CHARACTER || body_2d->is_on_floor()) {
+					r_vel.y = -Math::abs(impulse);
+				}
+			}
+		} else if (cmd == "rotate" && tok.size() >= 2 && !p_physics) {
+			float rad = Math::deg_to_rad((float)tok[1].to_float()) * (float)p_delta;
+			if (node_2d) {
+				node_2d->rotate(rad);
+			} else if (node_3d) {
+				node_3d->rotate_y(rad);
+			}
+		} else if (cmd == "bounce_bounds" && tok.size() >= 5 && p_physics && node_2d) {
+			float min_x = (float)tok[1].to_float();
+			float min_y = (float)tok[2].to_float();
+			float max_x = (float)tok[3].to_float();
+			float max_y = (float)tok[4].to_float();
+			Point2 pos = node_2d->get_position();
+			if ((pos.x < min_x && r_vel.x < 0.0f) || (pos.x > max_x && r_vel.x > 0.0f)) {
+				r_vel.x = -r_vel.x;
+			}
+			if ((pos.y < min_y && r_vel.y < 0.0f) || (pos.y > max_y && r_vel.y > 0.0f)) {
+				r_vel.y = -r_vel.y;
+			}
+		} else if (cmd == "clamp_bounds" && tok.size() >= 5 && p_physics && node_2d) {
+			float min_x = (float)tok[1].to_float();
+			float min_y = (float)tok[2].to_float();
+			float max_x = (float)tok[3].to_float();
+			float max_y = (float)tok[4].to_float();
+			has_clamp = true;
+			clamp_rect = Rect2(Point2(min_x, min_y), Size2(MAX(0.0f, max_x - min_x), MAX(0.0f, max_y - min_y)));
+		} else if (cmd == "wrap_bounds" && tok.size() >= 5 && p_physics && node_2d) {
+			float min_x = (float)tok[1].to_float();
+			float min_y = (float)tok[2].to_float();
+			float max_x = (float)tok[3].to_float();
+			float max_y = (float)tok[4].to_float();
+			has_wrap = true;
+			wrap_rect = Rect2(Point2(min_x, min_y), Size2(MAX(1.0f, max_x - min_x), MAX(1.0f, max_y - min_y)));
+		} else if (cmd == "spawn_laser" && tok.size() >= 7 && p_physics && node_2d) {
+			Key fire_key = _parse_vscript_key(tok[1]);
+			double cd = MAX(0.05, tok[2].to_float());
+			float ox = (float)tok[3].to_float();
+			float oy = (float)tok[4].to_float();
+			String tex_p = tok[5];
+			String scr_p = tok[6];
+			if (r_cooldown <= 0.0 && Input::is_initialized() && Input::is_key_pressed(fire_key) && p_node->get_parent()) {
+				Sprite2D* bolt = memnew(Sprite2D);
+				bolt->set_name("LaserBolt");
+				bolt->set_position(node_2d->get_position() + Vector2(ox, oy));
+				Ref<ImageTexture> btex = _load_vscn_texture(tex_p);
+				if (btex.is_valid()) {
+					bolt->set_texture(btex);
+				} else {
+					bolt->set_custom_draw_size(Size2(6.0f, 22.0f));
+					bolt->set_self_modulate(Color(0.35f, 0.96f, 1.0f, 1.0f));
+					bolt->draw_callback = &_draw_vscn_box_item;
+				}
+				bolt->set_script_path(scr_p);
+				p_node->get_parent()->add_child(bolt);
+				r_cooldown = cd;
+			}
+		} else if (cmd == "hit_wrap_group" && tok.size() >= 4 && p_physics && node_2d) {
+			String grp = tok[1];
+			float hit_r = (float)tok[2].to_float();
+			float reset_y = (float)tok[3].to_float();
+			Vector<Node*> targets = SceneTree::get_nodes_in_group(grp);
+			Point2 my_pos = node_2d->get_global_position();
+			for (int t = 0; t < targets.size(); t++) {
+				Node2D* tn = dynamic_cast<Node2D*>(targets[t]);
+				if (tn && tn != node_2d && tn->is_inside_tree()) {
+					if (my_pos.distance_to(tn->get_global_position()) <= hit_r) {
+						if (PhysicsBody2D* pb = dynamic_cast<PhysicsBody2D*>(tn)) {
+							PhysicsDirectBodyState2D* st = PhysicsServer2D::body_get_direct_state(pb->get_rid());
+							if (st) {
+								Transform2D xf = st->get_transform();
+								xf.columns[2].y = reset_y;
+								st->set_transform(xf);
+								st->set_linear_velocity(Vector2(0.0f, 140.0f));
+							}
+						}
+						Point2 tp = tn->get_position();
+						tp.y = reset_y;
+						tn->set_position(tp);
+						p_node->queue_free();
+						return;
+					}
+				}
+			}
+		} else if (cmd == "quit_on_escape" && !p_physics) {
+			if (Input::is_initialized() && Input::is_key_pressed(Key::ESCAPE)) {
+				SceneTree::quit();
+			}
+		}
+	}
+
+	if (p_physics) {
+		if (body_2d && body_2d->get_body_mode() == PhysicsBody2D::MODE_CHARACTER && (has_constant_vel || use_input_move)) {
+			Vector2 v(use_input_move ? input_vel_2d.x : r_vel.x, r_vel.y + (use_input_move ? input_vel_2d.y : 0.0f));
+			body_2d->set_velocity(v);
+			body_2d->move_and_slide();
+			r_vel.y = body_2d->get_velocity().y;
+		} else if (node_2d && (has_constant_vel || use_input_move)) {
+			Vector2 v(r_vel.x + input_vel_2d.x, r_vel.y + input_vel_2d.y);
+			node_2d->translate(v * (float)p_delta);
+		} else if (node_3d && (has_constant_vel || use_input_move)) {
+			Vector3 v = r_vel + input_vel_3d;
+			node_3d->translate(v * (float)p_delta);
+		}
+
+		if (node_2d && has_clamp) {
+			Point2 cp = node_2d->get_position();
+			cp.x = CLAMP(cp.x, clamp_rect.position.x, clamp_rect.position.x + clamp_rect.size.x);
+			cp.y = CLAMP(cp.y, clamp_rect.position.y, clamp_rect.position.y + clamp_rect.size.y);
+			node_2d->set_position(cp);
+		}
+		if (node_2d && has_wrap) {
+			Point2 wp = node_2d->get_position();
+			bool wrapped = false;
+			if (wp.y > wrap_rect.position.y + wrap_rect.size.y) {
+				wp.y = wrap_rect.position.y;
+				wrapped = true;
+			} else if (wp.y < wrap_rect.position.y - 64.0f && r_vel.y < 0.0f) {
+				wp.y = wrap_rect.position.y + wrap_rect.size.y;
+				wrapped = true;
+			}
+			if (wp.x < wrap_rect.position.x) {
+				wp.x = wrap_rect.position.x + wrap_rect.size.x;
+				wrapped = true;
+			} else if (wp.x > wrap_rect.position.x + wrap_rect.size.x) {
+				wp.x = wrap_rect.position.x;
+				wrapped = true;
+			}
+			if (wrapped) {
+				node_2d->set_position(wp);
+				if (body_2d) {
+					PhysicsDirectBodyState2D* st = PhysicsServer2D::body_get_direct_state(body_2d->get_rid());
+					if (st) {
+						Transform2D xf = st->get_transform();
+						xf.columns[2] = wp;
+						st->set_transform(xf);
+						st->set_linear_velocity(Vector2(r_vel.x, MAX(90.0f, r_vel.y)));
+					}
+				}
+			}
+		}
+
+		if (r_lifetime > 0.0) {
+			r_lifetime -= p_delta;
+			if (r_lifetime <= 0.0) {
+				p_node->queue_free();
+			}
+		}
+	}
+}
+
+void Node::set_ready_callback(ReadyCallback p_cb, void* p_user_data)
+{
+	data.ready_callback = p_cb;
+	if (p_user_data) {
+		data.user_data = p_user_data;
+	}
+}
+
+void Node::set_process_callback(ProcessCallback p_cb, void* p_user_data)
+{
+	data.process_callback = p_cb;
+	if (p_user_data) {
+		data.user_data = p_user_data;
+	}
+	set_process(p_cb != nullptr || !data.script_source.is_empty());
+}
+
+void Node::set_physics_process_callback(ProcessCallback p_cb, void* p_user_data)
+{
+	data.physics_process_callback = p_cb;
+	if (p_user_data) {
+		data.user_data = p_user_data;
+	}
+	set_physics_process(p_cb != nullptr || !data.script_source.is_empty());
+}
+
+void Node::set_input_callback(InputCallback p_cb, void* p_user_data)
+{
+	data.input_callback = p_cb;
+	if (p_user_data) {
+		data.user_data = p_user_data;
+	}
+	set_process_input(p_cb != nullptr);
+}
+
+void Node::set_script_source(const String& p_source)
+{
+	data.script_source = p_source;
+	data.script_initialized = false;
+	if (!p_source.is_empty()) {
+		set_process(true);
+		set_physics_process(true);
+	}
+}
+
+Error Node::set_script_path(const String& p_path)
+{
+	data.script_path = p_path;
+	if (p_path.is_empty()) {
+		set_script_source(String());
+		return OK;
+	}
+	Error err = OK;
+	String src = FileAccess::get_file_as_string(p_path, &err);
+	if (err != OK) {
+		String global_p = ProjectSettings::globalize_path(p_path);
+		src = FileAccess::get_file_as_string(global_p, &err);
+	}
+	ERR_FAIL_COND_V_MSG(err != OK, err, "Failed to load node script: " + p_path);
+	set_script_source(src);
+	return OK;
+}
+
 void Node::_notification(int p_what)
 {
 	switch (p_what) {
-	case NOTIFICATION_PROCESS: {
-		// Virtual process hook if used
-	} break;
 	case NOTIFICATION_ENTER_TREE: {
 		ERR_FAIL_COND(!data.inside_tree);
+		_enter_tree();
 	} break;
 	case NOTIFICATION_EXIT_TREE: {
 		ERR_FAIL_COND(!data.inside_tree);
+		_exit_tree();
 	} break;
 	case NOTIFICATION_READY: {
-		// Ready hook
+	} break;
+	case NOTIFICATION_PROCESS: {
+		double dt = get_process_delta_time();
+		_process(dt);
+		if (data.process_callback && is_inside_tree()) {
+			data.process_callback(this, dt, data.user_data);
+		}
+		if (!data.script_source.is_empty() && is_inside_tree()) {
+			Pair<double, Size2>& ex = _node_vscn_extra[this];
+			_evaluate_node_script(this, data.script_source, dt, false,
+				data.script_velocity, data.script_lifetime, ex.first, data.script_initialized);
+		}
+	} break;
+	case NOTIFICATION_PHYSICS_PROCESS: {
+		double dt = get_physics_process_delta_time();
+		_physics_process(dt);
+		if (data.physics_process_callback && is_inside_tree()) {
+			data.physics_process_callback(this, dt, data.user_data);
+		}
+		if (!data.script_source.is_empty() && is_inside_tree()) {
+			Pair<double, Size2>& ex = _node_vscn_extra[this];
+			_evaluate_node_script(this, data.script_source, dt, true,
+				data.script_velocity, data.script_lifetime, ex.first, data.script_initialized);
+		}
 	} break;
 	}
 }
@@ -4324,15 +5656,18 @@ void Node::_add_child_nocheck(Node* p_child, const String& p_name, InternalMode 
 
 	p_child->data.parent = this;
 	p_child->data.internal_mode = p_internal;
+	p_child->data.index = (int)data.children.size();
 
 	data.children.insert(p_child->data.name, p_child);
 	data.children_cache_dirty = true;
 
-	// If parent is already in the tree, bring the new child (and its subtree) into the tree!
+	p_child->notification(NOTIFICATION_PARENTED);
+
 	if (data.inside_tree) {
 		p_child->_set_tree(true);
 	}
 
+	add_child_notify(p_child);
 	notification(NOTIFICATION_CHILD_ORDER_CHANGED);
 }
 
@@ -4450,11 +5785,72 @@ void Timer::set_autostart(bool p_start) { autostart = p_start; }
 
 bool Timer::has_autostart() const { return autostart; }
 
+void Timer::start(double p_time_sec)
+{
+	if (p_time_sec > 0.0) {
+		wait_time = p_time_sec;
+	}
+	time_left = wait_time;
+	_set_process(true);
+}
+
 void Timer::stop()
 {
 	time_left = -1;
 	_set_process(false);
 	autostart = false;
+}
+
+void Timer::_notification(int p_what)
+{
+	switch (p_what) {
+	case NOTIFICATION_READY: {
+		if (autostart) {
+			start();
+			autostart = false;
+		}
+	} break;
+	case NOTIFICATION_INTERNAL_PROCESS: {
+		if (!processing || timer_process_callback != TIMER_PROCESS_IDLE || !is_inside_tree()) {
+			return;
+		}
+		double dt = ignore_time_scale ? Engine::get_process_step() : get_process_delta_time();
+		time_left -= dt;
+		if (time_left <= 0.0) {
+			if (one_shot) {
+				stop();
+			} else {
+				time_left = wait_time + time_left;
+				if (time_left <= 0.0) {
+					time_left = wait_time;
+				}
+			}
+			if (timeout_callback) {
+				timeout_callback(this, timeout_user_data);
+			}
+		}
+	} break;
+	case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
+		if (!processing || timer_process_callback != TIMER_PROCESS_PHYSICS || !is_inside_tree()) {
+			return;
+		}
+		double dt = ignore_time_scale ? (1.0 / Engine::get_user_physics_ticks_per_second()) : get_physics_process_delta_time();
+		time_left -= dt;
+		if (time_left <= 0.0) {
+			if (one_shot) {
+				stop();
+			} else {
+				time_left = wait_time + time_left;
+				if (time_left <= 0.0) {
+					time_left = wait_time;
+				}
+			}
+			if (timeout_callback) {
+				timeout_callback(this, timeout_user_data);
+			}
+		}
+	} break;
+	}
 }
 
 void Timer::set_paused(bool p_paused)
@@ -4547,7 +5943,6 @@ class StatusIndicator : public Node {
 	NodePath menu;
 
 protected:
-	void _notification(int p_what);
 
 	void _callback(MouseButton p_index, const Point2i &p_pos);
 
@@ -4648,7 +6043,19 @@ void CanvasItem::_propagate_visibility_changed(bool p_parent_visible_in_tree)
 	_handle_visibility_change(p_parent_visible_in_tree);
 }
 
-void CanvasItem::set_visible(bool p_visible) { visible = p_visible; }
+void CanvasItem::set_visible(bool p_visible)
+{
+	if (visible == p_visible) {
+		return;
+	}
+	visible = p_visible;
+	if (canvas_item.is_valid()) {
+		Renderer::canvas_item_set_visible(canvas_item, visible);
+	}
+	if (is_inside_tree()) {
+		_handle_visibility_change(visible && parent_visible_in_tree);
+	}
+}
 
 void CanvasItem::show()
 {
@@ -4695,8 +6102,10 @@ Transform2D CanvasItem::get_screen_transform() const
 
 CanvasItem* CanvasItem::get_parent_item() const
 {
-	CanvasItem ci = CanvasItem();
-	return &ci;
+	if (top_level) {
+		return nullptr;
+	}
+	return dynamic_cast<CanvasItem*>(get_parent());
 }
 
 Transform2D CanvasItem::get_global_transform() const
@@ -5347,6 +6756,21 @@ void CanvasItem::_notify_transform_deferred()
 	}
 }
 
+void CanvasItem::force_update_transform()
+{
+	ERR_THREAD_GUARD;
+	if (!is_inside_tree()) {
+		return;
+	}
+	if (!xform_change.in_list()) {
+		return;
+	}
+	if (SceneTree::data) {
+		SceneTree::data->xform_change_list.remove(&xform_change);
+	}
+	notification(NOTIFICATION_TRANSFORM_CHANGED);
+}
+
 void CanvasItem::_physics_interpolated_changed()
 {
 	Renderer::canvas_item_set_interpolated(canvas_item, is_physics_interpolated());
@@ -5461,7 +6885,13 @@ void CanvasItem::_update_self_texture_repeat(RSE::CanvasItemTextureRepeat p_text
 
 void CanvasItem::_update_self_texture_filter(RSE::CanvasItemTextureFilter p_texture_filter) {}
 
-void CanvasItem::set_z_index(int p_z) {}
+void CanvasItem::set_z_index(int p_z)
+{
+	z_index = CLAMP(p_z, RSE::CANVAS_ITEM_Z_MIN, RSE::CANVAS_ITEM_Z_MAX);
+	if (canvas_item.is_valid()) {
+		Renderer::canvas_item_set_z_index(canvas_item, z_index);
+	}
+}
 
 Ref<Material> CanvasItem::get_material() const
 {
@@ -5669,7 +7099,11 @@ CanvasItem::TextureRepeat CanvasItem::get_texture_repeat_in_tree() const
 
 PackedStringArray CanvasItem::get_configuration_warnings() const { return PackedStringArray(); }
 
-CanvasItem::CanvasItem() { canvas_item = Renderer::canvas_item_create(); }
+CanvasItem::CanvasItem()
+{
+	canvas_item = Renderer::canvas_item_create();
+	_set_global_invalid(true);
+}
 
 CanvasItem::~CanvasItem()
 {
@@ -5703,31 +7137,128 @@ Transform2D CanvasItem::get_canvas_transform() const { return Transform2D(); }
 
 void CanvasItem::set_texture_filter(CanvasItem::TextureFilter) {}
 
-void CanvasItem::_handle_visibility_change(bool) {}
+void CanvasItem::_handle_visibility_change(bool p_visible)
+{
+	notification(NOTIFICATION_VISIBILITY_CHANGED);
+	if (p_visible) {
+		queue_redraw();
+	}
+	Span<Node*> children = iterate_children<true>();
+	for (uint32_t i = 0; i < children.size(); i++) {
+		CanvasItem* ci = dynamic_cast<CanvasItem*>(children[i]);
+		if (ci && !ci->top_level) {
+			ci->_propagate_visibility_changed(p_visible);
+		}
+	}
+}
 
 void CanvasItem::_update_oversampling(bool) {}
 
-void CanvasItem::set_texture_repeat(CanvasItem::TextureRepeat) {}
+void CanvasItem::set_texture_repeat(CanvasItem::TextureRepeat p_repeat) { texture_repeat = p_repeat; }
 
-void CanvasItem::set_as_top_level(bool) {}
+void CanvasItem::set_as_top_level(bool p_top_level)
+{
+	if (top_level == p_top_level) {
+		return;
+	}
+	if (!is_inside_tree()) {
+		top_level = p_top_level;
+		return;
+	}
+	_exit_canvas();
+	top_level = p_top_level;
+	_enter_canvas();
+}
 
 CanvasItem* CanvasItem::get_top_level() const
 {
-	CanvasItem ci = CanvasItem();
-	return &ci;
+	CanvasItem* ci = const_cast<CanvasItem*>(this);
+	while (!ci->top_level) {
+		CanvasItem* parent_ci = dynamic_cast<CanvasItem*>(ci->get_parent());
+		if (!parent_ci) {
+			break;
+		}
+		ci = parent_ci;
+	}
+	return ci;
 }
 
-void CanvasItem::_edit_set_scale(const Size2& p_scale) {}
+void CanvasItem::_enter_canvas()
+{
+	CanvasItem* parent_item = get_parent_item();
+	canvas_layer = nullptr;
+	if (parent_item) {
+		canvas_layer = parent_item->canvas_layer;
+		parent_visible_in_tree = parent_item->is_visible_in_tree();
+		Renderer::canvas_item_set_parent(canvas_item, parent_item->get_canvas_item());
+		Renderer::canvas_item_set_draw_index(canvas_item, get_index());
+	} else {
+		Node* n = this;
+		while (n) {
+			canvas_layer = dynamic_cast<CanvasLayer*>(n);
+			if (canvas_layer || dynamic_cast<Viewport*>(n)) {
+				break;
+			}
+			n = n->get_parent();
+		}
+		parent_visible_in_tree = true;
+		RID canvas = get_canvas();
+		Renderer::canvas_item_set_parent(canvas_item, canvas);
+		_top_level_raise_self();
+	}
 
-Size2 CanvasItem::_edit_get_scale() const { return Size2(); }
+	_set_global_invalid(true);
+	Renderer::canvas_item_set_visible(canvas_item, visible);
+	Renderer::canvas_item_set_modulate(canvas_item, modulate);
+	Renderer::canvas_item_set_self_modulate(canvas_item, self_modulate);
+	Renderer::canvas_item_set_z_index(canvas_item, z_index);
+	Renderer::canvas_item_set_z_as_relative_to_parent(canvas_item, z_relative);
+	if (!_is_using_identity_transform()) {
+		Renderer::canvas_item_set_transform(canvas_item, get_transform());
+	}
+	notification(NOTIFICATION_ENTER_CANVAS);
+	queue_redraw();
+	if (notify_transform && !xform_change.in_list()) {
+		_notify_transform_deferred();
+	}
+}
+
+void CanvasItem::_exit_canvas()
+{
+	notification(NOTIFICATION_EXIT_CANVAS, true);
+	Renderer::canvas_item_set_parent(canvas_item, RID());
+	canvas_layer = nullptr;
+	if (xform_change.in_list() && SceneTree::data) {
+		SceneTree::data->xform_change_list.remove(&xform_change);
+	}
+}
+
+void CanvasItem::_edit_set_scale(const Size2& p_scale) { (void)p_scale; }
+
+Size2 CanvasItem::_edit_get_scale() const { return Size2(1, 1); }
 
 Point2 CanvasItem::_edit_get_position() const { return Point2(); }
 
-void CanvasItem::_edit_set_position(const Point2& p_position) {}
+void CanvasItem::_edit_set_position(const Point2& p_position) { (void)p_position; }
 
 Transform2D CanvasItem::get_transform() const { return Transform2D(); }
 
-void CanvasItem::_notification(int p_what) {}
+void CanvasItem::_notification(int p_what)
+{
+	switch (p_what) {
+	case NOTIFICATION_ENTER_TREE: {
+		_enter_canvas();
+	} break;
+	case NOTIFICATION_MOVED_IN_PARENT: {
+		if (is_inside_tree() && get_parent_item()) {
+			Renderer::canvas_item_set_draw_index(canvas_item, get_index());
+		}
+	} break;
+	case NOTIFICATION_EXIT_TREE: {
+		_exit_canvas();
+	} break;
+	}
+}
 
 // --- canvas_item.compat.inc ---
 
@@ -8548,19 +10079,61 @@ bool Viewport::_set_size(
 	return true;
 }
 
-void Viewport::set_input_as_handled() {}
+void Viewport::set_input_as_handled() { local_input_handled = true; }
 
-bool Viewport::is_input_handled() const { return false; }
+bool Viewport::is_input_handled() const { return local_input_handled; }
 
-void Viewport::_camera_3d_set(Camera3D* p_camera) {}
+void Viewport::_camera_3d_set(Camera3D* p_camera)
+{
+	camera_3d = p_camera;
+	Renderer::viewport_attach_camera(viewport, p_camera ? p_camera->get_camera() : RID());
+}
 
 bool Viewport::is_visible_subviewport() const { return false; }
 
 void Viewport::gui_perform_drop_at(Vector2 const&, Control*) {}
 
-Window* Viewport::get_base_window() {}
+Window* Viewport::get_base_window()
+{
+	Viewport* v = this;
+	while (v) {
+		if (Window* w = dynamic_cast<Window*>(v)) {
+			return w;
+		}
+		v = v->get_parent_viewport();
+	}
+	return nullptr;
+}
 
-void SubViewport::_internal_set_size(Vector2i const&, int, bool) {}
+void SubViewport::_internal_set_size(Vector2i const& p_size, int p_view_count, bool p_force)
+{
+	_set_size(p_size, p_view_count, _get_size_2d_override(), p_force);
+}
+
+void SubViewport::_notification(int p_what)
+{
+	if (p_what == NOTIFICATION_ENTER_TREE) {
+		Renderer::viewport_set_active(get_viewport_rid(), update_mode != UPDATE_DISABLED);
+	} else if (p_what == NOTIFICATION_EXIT_TREE) {
+		Renderer::viewport_set_active(get_viewport_rid(), false);
+	}
+}
+
+void Viewport::_notification(int p_what)
+{
+	switch (p_what) {
+	case NOTIFICATION_ENTER_TREE: {
+		if (get_parent()) {
+			parent = get_parent()->get_viewport();
+			Renderer::viewport_set_parent_viewport(viewport, parent ? parent->get_viewport_rid() : RID());
+		}
+	} break;
+	case NOTIFICATION_EXIT_TREE: {
+		Renderer::viewport_set_parent_viewport(viewport, RID());
+		parent = nullptr;
+	} break;
+	}
+}
 
 Viewport::Viewport()
 {
@@ -8569,6 +10142,15 @@ Viewport::Viewport()
 	world_2d->register_viewport(this);
 	current_canvas = world_2d->get_canvas();
 	Renderer::viewport_attach_canvas(viewport, current_canvas);
+#ifndef _3D_DISABLED
+	world_3d.instantiate();
+	Renderer::viewport_set_scenario(viewport, world_3d->get_scenario());
+#endif
+	String vp_id = itos((uint64_t)(uintptr_t)this);
+	input_group = "_vp_input" + vp_id;
+	shortcut_input_group = "_vp_shortcut_input" + vp_id;
+	unhandled_input_group = "_vp_unhandled_input" + vp_id;
+	unhandled_key_input_group = "_vp_unhandled_key_input" + vp_id;
 }
 
 void Viewport::_push_text_input(String const&, bool) {}
@@ -8589,9 +10171,38 @@ void Viewport::_refresh_texture_repeat_cache() const {}
 
 void Viewport::_refresh_texture_filter_cache() const {}
 
-void Viewport::_push_unhandled_input_internal(const InputEvent&) {}
+void Viewport::_push_unhandled_input_internal(const InputEvent& p_event)
+{
+	if (p_event.type == InputEventType::KEY && !is_input_handled()) {
+		SceneTree::_call_input_pause(
+			unhandled_key_input_group, SceneTree::CALL_INPUT_TYPE_UNHANDLED_KEY_INPUT, p_event, this);
+	}
+	if (!is_input_handled()) {
+		SceneTree::_call_input_pause(
+			unhandled_input_group, SceneTree::CALL_INPUT_TYPE_UNHANDLED_INPUT, p_event, this);
+	}
+}
 
-void Viewport::push_input(const InputEvent&, bool) {}
+void Viewport::push_input(const InputEvent& p_event, bool p_local_coords)
+{
+	if (disable_input || disable_input_override || !is_inside_tree()) {
+		return;
+	}
+	event_count++;
+	local_input_handled = false;
+	InputEvent ev = p_local_coords ? p_event : _make_input_local(p_event);
+
+	SceneTree::_call_input_pause(input_group, SceneTree::CALL_INPUT_TYPE_INPUT, ev, this);
+	if (is_input_handled()) {
+		return;
+	}
+	SceneTree::_call_input_pause(
+		shortcut_input_group, SceneTree::CALL_INPUT_TYPE_SHORTCUT_INPUT, ev, this);
+	if (is_input_handled()) {
+		return;
+	}
+	_push_unhandled_input_internal(ev);
+}
 
 void Viewport::_propagate_world_2d_changed(Node*) {}
 
@@ -8616,8 +10227,7 @@ void Viewport::_gui_grab_click_focus(Control*) {}
 
 Control* Viewport::_gui_find_control_at_pos(CanvasItem*, Vector2 const&, Transform2D const&)
 {
-	Control c = Control();
-	return &c;
+	return nullptr;
 }
 
 void Viewport::_gui_control_grab_focus(Control*, bool) {}
@@ -10317,32 +11927,78 @@ Window::Window()
 		get_viewport_rid(), RSE::VIEWPORT_UPDATE_DISABLED);
 }
 
-void Window::_update_viewport_size() {}
+void Window::_update_viewport_size()
+{
+	Size2i clamped = size.maxi(1);
+	_set_size(clamped, 1, Size2(), true);
+}
+
+void Window::activate_standalone_viewport(const Size2i& p_size)
+{
+	window_id = DisplayServerEnums::MAIN_WINDOW_ID;
+	size = p_size.maxi(1);
+	_set_size(size, 1, Size2(), true);
+	Renderer::viewport_set_active(get_viewport_rid(), true);
+	Renderer::viewport_set_update_mode(get_viewport_rid(), RSE::VIEWPORT_UPDATE_ALWAYS);
+	Renderer::viewport_attach_to_screen(
+		get_viewport_rid(), Rect2(Point2(), size), DisplayServerEnums::MAIN_WINDOW_ID);
+}
+
+void Window::_notification(int p_what)
+{
+	if (p_what == NOTIFICATION_ENTER_TREE) {
+		_update_viewport_size();
+	}
+}
 
 Color Window::get_theme_color(const String& p_name, const String& p_theme_type) const
 {
+	(void)p_name;
+	(void)p_theme_type;
 	return Color();
 }
 
-Window* Window::get_parent_visible_window() const {}
+Window* Window::get_parent_visible_window() const
+{
+	Viewport* vp = get_parent_viewport();
+	while (vp) {
+		Window* w = dynamic_cast<Window*>(vp);
+		if (w && w->is_visible()) {
+			return w;
+		}
+		vp = vp->get_parent_viewport();
+	}
+	return nullptr;
+}
 
 void Window::_notify_theme_override_changed() {}
 
-bool Window::is_layout_rtl() const {}
+bool Window::is_layout_rtl() const { return layout_dir == LAYOUT_DIRECTION_RTL; }
 
-void Window::set_visible(bool) {}
+void Window::set_visible(bool p_visible) { visible = p_visible; }
 
-Ref<Font> Window::get_theme_font(String const&, String const&) const {}
+Ref<Font> Window::get_theme_font(String const&, String const&) const { return Ref<Font>(); }
 
-Window* Window::get_from_id(int) {}
+Window* Window::get_from_id(int p_id)
+{
+	if (p_id == DisplayServerEnums::MAIN_WINDOW_ID) {
+		return SceneTree::get_root();
+	}
+	return nullptr;
+}
 
-void Window::_window_input(const InputEvent&) {}
+void Window::_window_input(const InputEvent& p_ev) { push_input(p_ev); }
 
-void Window::_propagate_window_notification(Node*, int) {}
+void Window::_propagate_window_notification(Node* p_node, int p_what)
+{
+	if (p_node) {
+		p_node->propagate_notification(p_what);
+	}
+}
 
 void Window::_popup_base(Rect2i const&) {}
 
-int Window::get_theme_font_size(String const&, String const&) const {}
+int Window::get_theme_font_size(String const&, String const&) const { return 16; }
 
 void Window::_update_theme_item_cache() {}
 
@@ -10350,7 +12006,7 @@ void Window::_settings_changed() {}
 
 void Window::_make_transient() {}
 
-Ref<Texture2D> Window::get_theme_icon(String const&, String const&) const {}
+Ref<Texture2D> Window::get_theme_icon(String const&, String const&) const { return Ref<Texture2D>(); }
 
 void Window::_event_callback(DisplayServerEnums::WindowEvent) {}
 
@@ -15791,6 +17447,7 @@ public:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(RootMotionView, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -24311,6 +25968,7 @@ class VideoStreamPlayer : public Control
 
 protected:
 	void _notification(int p_notification);
+	VOLTAIRE_NOTIFICATION(VideoStreamPlayer, Control)
 
 public:
 	Size2 get_minimum_size() const override;
@@ -24415,6 +26073,7 @@ private:
 protected:
 	virtual void gui_input(const InputEvent& p_event);
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(VirtualJoystick, Control)
 
 public:
 	Vector2 get_joystick_position() const;
@@ -36394,9 +38053,64 @@ Point2 Node2D::to_global(const Point2& p_local) const
 	return get_global_transform().xform(p_local);
 }
 
-void Node2D::_update_transform() {}
+void Node2D::_notification(int p_what) { (void)p_what; }
 
-void Node2D::set_transform(Transform2D const&) {}
+void Node2D::_update_transform()
+{
+	transform = Transform2D(rotation, scale, skew, position);
+	_set_xform_dirty(false);
+	_set_global_invalid(true);
+	auto propagate_invalid = [](auto& self, CanvasItem* p_item) -> void {
+		Span<Node*> children = p_item->iterate_children<true>();
+		for (uint32_t i = 0; i < children.size(); i++) {
+			CanvasItem* ci = dynamic_cast<CanvasItem*>(children[i]);
+			if (ci && !ci->is_set_as_top_level()) {
+				ci->_set_global_invalid(true);
+				ci->_notify_transform_deferred();
+				self(self, ci);
+			}
+		}
+	};
+	propagate_invalid(propagate_invalid, this);
+	if (!_is_using_identity_transform()) {
+		Renderer::canvas_item_set_transform(get_canvas_item(), transform);
+	}
+	if (is_inside_tree()) {
+		if (!is_block_transform_notify_enabled()) {
+			_notify_transform_deferred();
+		}
+		notification(NOTIFICATION_LOCAL_TRANSFORM_CHANGED);
+	}
+}
+
+void Node2D::set_transform(const Transform2D& p_transform)
+{
+	ERR_THREAD_GUARD;
+	transform = p_transform;
+	_set_xform_dirty(true);
+	_set_global_invalid(true);
+	auto propagate_invalid = [](auto& self, CanvasItem* p_item) -> void {
+		Span<Node*> children = p_item->iterate_children<true>();
+		for (uint32_t i = 0; i < children.size(); i++) {
+			CanvasItem* ci = dynamic_cast<CanvasItem*>(children[i]);
+			if (ci && !ci->is_set_as_top_level()) {
+				ci->_set_global_invalid(true);
+				ci->_notify_transform_deferred();
+				self(self, ci);
+			}
+		}
+	};
+	propagate_invalid(propagate_invalid, this);
+	if (!_is_using_identity_transform()) {
+		Renderer::canvas_item_set_transform(get_canvas_item(), transform);
+	}
+	if (is_inside_tree()) {
+		if (!is_block_transform_notify_enabled()) {
+			_notify_transform_deferred();
+		}
+		notification(NOTIFICATION_LOCAL_TRANSFORM_CHANGED);
+	}
+}
 
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
@@ -36721,7 +38435,7 @@ Camera2D::Camera2D()
 
 void Camera2D::_update_scroll() {}
 
-bool Camera2D::is_current() const {}
+bool Camera2D::is_current() const { return viewport && viewport->get_camera_2d() == this; }
 
 void Camera2D::make_current() {}
 
@@ -36776,6 +38490,7 @@ class CanvasModulate : public Node2D
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(CanvasModulate, Node2D)
 
 public:
 	void set_color(const Color& p_color);
@@ -36956,6 +38671,7 @@ class Marker2D : public Node2D
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Marker2D, Node2D)
 
 public:
 #ifdef DEBUG_ENABLED
@@ -37045,7 +38761,6 @@ class RemoteTransform2D : public Node2D
 	void _update_cache();
 	// void _node_exited_scene();
 protected:
-	void _notification(int p_what);
 
 public:
 	NodePath get_remote_node() const;
@@ -37588,9 +39303,20 @@ void AudioStreamPlayer2D::set_playback_type(AudioServer::PlaybackType p_playback
 	internal->set_playback_type(p_playback_type);
 }
 
-AudioStreamPlayer2D::~AudioStreamPlayer2D() { memdelete(internal); }
+AudioStreamPlayer2D::AudioStreamPlayer2D() { internal = memnew(AudioStreamPlayerInternal); }
 
-String AudioStreamPlayer2D::_get_actual_bus() {}
+AudioStreamPlayer2D::~AudioStreamPlayer2D()
+{
+	if (internal) {
+		memdelete(internal);
+		internal = nullptr;
+	}
+}
+
+String AudioStreamPlayer2D::_get_actual_bus()
+{
+	return internal ? internal->get_bus() : SceneString(Master);
+}
 
 #include "servers/display/display_server.h"
 // --- cpu_particles_2d.compat.inc ---
@@ -37747,7 +39473,6 @@ private:
 	void _refresh_interpolation_state();
 
 protected:
-	void _notification(int p_what);
 #ifdef TOOLS_ENABLED
 	void _draw_emission_gizmo();
 #endif
@@ -37945,7 +39670,6 @@ private:
 	void _texture_changed();
 
 protected:
-	void _notification(int p_what);
 #ifdef TOOLS_ENABLED
 	void _draw_emission_gizmo();
 #endif
@@ -40129,6 +41853,7 @@ protected:
 	_FORCE_INLINE_ RID _get_light() const { return canvas_light; }
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Light2D, Node2D)
 
 public:
 #ifdef TOOLS_ENABLED
@@ -40780,6 +42505,8 @@ Point2 Sprite2D::_get_rect_offset(const Size2i& p_size) const
 	return ofs;
 }
 
+Sprite2D::Sprite2D() {}
+
 void Sprite2D::_notification(int p_what)
 {
 	switch (p_what) {
@@ -40941,7 +42668,111 @@ Rect2 Sprite2D::get_rect() const
 	return Rect2(ofs, s);
 }
 
-void Sprite2D::set_frame(int) {}
+void Sprite2D::set_texture(const Ref<Texture2D>& p_texture)
+{
+	if (p_texture == texture) {
+		return;
+	}
+	texture = p_texture;
+	queue_redraw();
+	item_rect_changed();
+}
+
+void Sprite2D::set_centered(bool p_center)
+{
+	if (centered == p_center) {
+		return;
+	}
+	centered = p_center;
+	queue_redraw();
+	item_rect_changed();
+}
+
+void Sprite2D::set_offset(const Point2& p_offset)
+{
+	if (offset == p_offset) {
+		return;
+	}
+	offset = p_offset;
+	queue_redraw();
+	item_rect_changed();
+}
+
+void Sprite2D::set_flip_h(bool p_flip)
+{
+	if (hflip == p_flip) {
+		return;
+	}
+	hflip = p_flip;
+	queue_redraw();
+}
+
+void Sprite2D::set_flip_v(bool p_flip)
+{
+	if (vflip == p_flip) {
+		return;
+	}
+	vflip = p_flip;
+	queue_redraw();
+}
+
+void Sprite2D::set_region_enabled(bool p_enabled)
+{
+	if (region_enabled == p_enabled) {
+		return;
+	}
+	region_enabled = p_enabled;
+	queue_redraw();
+	item_rect_changed();
+}
+
+void Sprite2D::set_region_filter_clip_enabled(bool p_enabled)
+{
+	if (region_filter_clip_enabled == p_enabled) {
+		return;
+	}
+	region_filter_clip_enabled = p_enabled;
+	queue_redraw();
+}
+
+void Sprite2D::set_frame(int p_frame)
+{
+	ERR_FAIL_INDEX(p_frame, vframes * hframes);
+	if (frame == p_frame) {
+		return;
+	}
+	frame = p_frame;
+	queue_redraw();
+	item_rect_changed();
+}
+
+void Sprite2D::set_vframes(int p_amount)
+{
+	ERR_FAIL_COND_MSG(p_amount < 1, "Amount of vframes cannot be smaller than 1.");
+	if (vframes == p_amount) {
+		return;
+	}
+	vframes = p_amount;
+	if (frame >= vframes * hframes) {
+		frame = 0;
+	}
+	queue_redraw();
+	item_rect_changed();
+}
+
+void Sprite2D::set_hframes(int p_amount)
+{
+	ERR_FAIL_COND_MSG(p_amount < 1, "Amount of hframes cannot be smaller than 1.");
+	if (hframes == p_amount) {
+		return;
+	}
+	hframes = p_amount;
+	if (frame >= vframes * hframes) {
+		frame = 0;
+	}
+	queue_redraw();
+	item_rect_changed();
+}
 
 #include "servers/display/display_server.h"
 
@@ -40972,7 +42803,6 @@ class AnimatedSprite2D : public Node2D
 	Rect2 _get_rect() const;
 
 protected:
-	void _notification(int p_what);
 
 public:
 #ifdef DEBUG_ENABLED
@@ -41191,6 +43021,7 @@ class MeshInstance2D : public Node2D
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(MeshInstance2D, Node2D)
 
 public:
 #ifdef DEBUG_ENABLED
@@ -41279,6 +43110,7 @@ class MultiMeshInstance2D : public Node2D
 protected:
 	virtual void _physics_interpolated_changed() override;
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(MultiMeshInstance2D, Node2D)
 
 public:
 #ifdef DEBUG_ENABLED
@@ -41850,6 +43682,7 @@ protected:
 	}
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(TileMap, Node2D)
 
 #ifndef DISABLE_DEPRECATED
 	Rect2i _get_used_rect_bind_compat_78328();
@@ -44484,6 +46317,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Joint2D, Node2D)
 	_FORCE_INLINE_ bool is_configured() const { return configured; }
 
 public:
@@ -44631,6 +46465,9 @@ void PhysicsBody2D::_notification(int p_what) {
 				set_notify_local_transform(true);
 			}
 #endif
+			if (mode == MODE_RIGID || mode == MODE_ANIMATABLE) {
+				set_physics_process_internal(true);
+			}
 		} break;
 		case NOTIFICATION_READY: {
 			if (mode == MODE_PHYSICAL_BONE) {
@@ -44643,7 +46480,12 @@ void PhysicsBody2D::_notification(int p_what) {
 			}
 		} break;
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
-			if (mode == MODE_PHYSICAL_BONE) {
+			if (mode == MODE_RIGID && !freeze) {
+				PhysicsDirectBodyState2D *st = PhysicsServer2D::body_get_direct_state(get_rid());
+				if (st) {
+					_body_state_changed(st);
+				}
+			} else if (mode == MODE_PHYSICAL_BONE) {
 				if (pbs_follow_bone_when_simulating) {
 					_position_at_bone2d();
 				}
@@ -45097,6 +46939,11 @@ void CollisionState2D::handle_notification(Node2D *p_owner, int p_what) {
 		case Node::NOTIFICATION_ENTER_TREE: {
 			if (area) {
 				PhysicsServer2D::area_set_transform(rid, p_owner->get_global_transform());
+			} else {
+				PhysicsDirectBodyState2D *st = PhysicsServer2D::body_get_direct_state(rid);
+				if (st) {
+					st->set_transform(p_owner->get_global_transform());
+				}
 			}
 			if (p_owner->is_enabled()) {
 				RID space = p_owner->get_world_2d()->get_space();
@@ -45109,8 +46956,15 @@ void CollisionState2D::handle_notification(Node2D *p_owner, int p_what) {
 			update_pickable(p_owner);
 		} break;
 		case CanvasItem::NOTIFICATION_TRANSFORM_CHANGED: {
-			if (!only_update_transform_changes && area) {
-				PhysicsServer2D::area_set_transform(rid, p_owner->get_global_transform());
+			if (!only_update_transform_changes) {
+				if (area) {
+					PhysicsServer2D::area_set_transform(rid, p_owner->get_global_transform());
+				} else if (!p_owner->is_block_transform_notify_enabled()) {
+					PhysicsDirectBodyState2D *st = PhysicsServer2D::body_get_direct_state(rid);
+					if (st) {
+						st->set_transform(p_owner->get_global_transform());
+					}
+				}
 			}
 		} break;
 		case CanvasItem::NOTIFICATION_VISIBILITY_CHANGED: {
@@ -45911,6 +47765,7 @@ protected:
 	void _build_polygon();
 	void _update_in_shape_owner(bool p_xform_only = false);
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(CollisionPolygon2D, Node2D)
 
 public:
 #ifdef DEBUG_ENABLED
@@ -46147,7 +48002,6 @@ class RayCast2D : public Node2D
 	void _draw_debug_shape();
 
 protected:
-	void _notification(int p_what);
 	void _update_raycast_state();
 
 public:
@@ -46341,7 +48195,6 @@ class ShapeCast2D : public Node2D
 	void _shape_changed();
 
 protected:
-	void _notification(int p_what);
 	void _update_shapecast_state();
 
 public:
@@ -46563,7 +48416,6 @@ private:
 	void _release(bool p_exiting_tree = false);
 
 protected:
-	void _notification(int p_what);
 
 public:
 #ifdef DEBUG_ENABLED
@@ -47013,8 +48865,17 @@ RID Shape2D::_create_shape_rid(ShapeType p_type)
 	return RID();
 }
 
+void physics_2d_sync_shape_params(RID p_shape, int p_type, const Vector2& p_normal,
+	real_t p_distance, real_t p_length, bool p_slide_on_slope, const Vector2& p_a,
+	const Vector2& p_b, real_t p_radius, real_t p_height, const Size2& p_size,
+	const Vector<Vector2>& p_points, const Vector<Vector2>& p_segments);
+
 void Shape2D::_update_shape()
 {
+	if (shape.is_valid() && PhysicsServer2D::is_initialized()) {
+		physics_2d_sync_shape_params(shape, (int)shape_type, normal, distance, length,
+			slide_on_slope, a, b, radius, height, size, points, segments);
+	}
 	emit_changed();
 }
 
@@ -49173,6 +51034,35 @@ void NavigationRegion2D::set_navigation_polygon(Ref<NavigationPolygon> const&) {
 void NavigationRegion2D::_region_update_transform() {}
 
 void NavigationRegion2D::_region_enter_navigation_map() {}
+
+NavigationRegion2D::NavigationRegion2D()
+{
+	set_notify_transform(true);
+}
+
+NavigationAgent2D::NavigationAgent2D() {}
+NavigationAgent2D::~NavigationAgent2D() {}
+PackedStringArray NavigationAgent2D::get_configuration_warnings() const { return PackedStringArray(); }
+
+NavigationRegion2D::~NavigationRegion2D()
+{
+	if (NavigationServer2D::is_initialized() && region.is_valid()) {
+		NavigationServer2D::free_rid(region);
+		region = RID();
+	}
+#ifdef DEBUG_ENABLED
+	if (Renderer::data) {
+		if (debug_instance_rid.is_valid()) {
+			Renderer::free_rid(debug_instance_rid);
+			debug_instance_rid = RID();
+		}
+		if (debug_mesh_rid.is_valid()) {
+			Renderer::free_rid(debug_mesh_rid);
+			debug_mesh_rid = RID();
+		}
+	}
+#endif // DEBUG_ENABLED
+}
 
 #include <thirdparty/misc/polypartition.h>
 #include "servers/display/display_server.h"
@@ -54056,7 +55946,6 @@ class ProgressBar : public Control
 		Color tc_font_outline_color;
 
 protected:
-	void _notification(int p_what);
 
 	double indeterminate_min_speed = 200.0;
 
@@ -57866,7 +59755,32 @@ void Node3D::_update_rotation_and_scale() const
 	_clear_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE);
 }
 
-void Node3D::set_transform(const Transform3D& p_transform) {}
+void Node3D::set_position(const Vector3& p_position)
+{
+	ERR_THREAD_GUARD;
+	if (data.local_transform.origin.is_equal_approx(p_position)) {
+		return;
+	}
+	data.local_transform.origin = p_position;
+	_propagate_transform_changed(this);
+	if (data.notify_local_transform) {
+		notification(NOTIFICATION_LOCAL_TRANSFORM_CHANGED);
+	}
+}
+
+void Node3D::set_transform(const Transform3D& p_transform)
+{
+	ERR_THREAD_GUARD;
+	if (data.local_transform == p_transform) {
+		return;
+	}
+	data.local_transform = p_transform;
+	_replace_dirty_mask(DIRTY_EULER_ROTATION_AND_SCALE);
+	_propagate_transform_changed(this);
+	if (data.notify_local_transform) {
+		notification(NOTIFICATION_LOCAL_TRANSFORM_CHANGED);
+	}
+}
 
 void Node3D::set_basis(const Basis& p_basis)
 {
@@ -58538,6 +60452,21 @@ bool Node3D::is_local_transform_notification_enabled() const
 	return data.notify_local_transform;
 }
 
+void Node3D::force_update_transform()
+{
+	ERR_THREAD_GUARD;
+	if (!is_inside_tree()) {
+		return;
+	}
+	if (!xform_change.in_list()) {
+		return;
+	}
+	if (SceneTree::data) {
+		SceneTree::data->xform_change_list.remove(&xform_change);
+	}
+	notification(NOTIFICATION_TRANSFORM_CHANGED);
+}
+
 void Node3D::set_visibility_parent(const NodePath& p_path)
 {
 	ERR_MAIN_THREAD_GUARD;
@@ -58590,13 +60519,105 @@ Transform3D Node3D::get_global_transform_interpolated()
 
 void Node3D::_update_visibility_parent(bool) {}
 
-void Node3D::set_scale(Vector3 const&) {}
+void Node3D::set_scale(const Vector3& p_scale)
+{
+	ERR_THREAD_GUARD;
+	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
+		_update_rotation_and_scale();
+	}
+	data.scale = p_scale;
+	if (Math::is_zero_approx(data.scale.x)) {
+		data.scale.x = CMP_EPSILON;
+	}
+	if (Math::is_zero_approx(data.scale.y)) {
+		data.scale.y = CMP_EPSILON;
+	}
+	if (Math::is_zero_approx(data.scale.z)) {
+		data.scale.z = CMP_EPSILON;
+	}
+	_replace_dirty_mask(DIRTY_LOCAL_TRANSFORM);
+	_propagate_transform_changed(this);
+	if (data.notify_local_transform) {
+		notification(NOTIFICATION_LOCAL_TRANSFORM_CHANGED);
+	}
+}
 
-void Node3D::set_rotation(Vector3 const&) {}
+void Node3D::set_rotation(const Vector3& p_euler_rad)
+{
+	ERR_THREAD_GUARD;
+	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
+		_update_rotation_and_scale();
+	}
+	data.euler_rotation = p_euler_rad;
+	_replace_dirty_mask(DIRTY_LOCAL_TRANSFORM);
+	_propagate_transform_changed(this);
+	if (data.notify_local_transform) {
+		notification(NOTIFICATION_LOCAL_TRANSFORM_CHANGED);
+	}
+}
 
-void Node3D::_propagate_visibility_changed() {}
+void Node3D::_propagate_visibility_changed()
+{
+	notification(NOTIFICATION_VISIBILITY_CHANGED);
+	for (uint32_t i = 0; i < data.node3d_children.size(); i++) {
+		Node3D* c = data.node3d_children[i];
+		if (c && c->data.visible) {
+			c->_propagate_visibility_changed();
+		}
+	}
+}
 
-void Node3D::_propagate_transform_changed(Node3D*) {}
+void Node3D::_propagate_transform_changed(Node3D* p_origin)
+{
+	(void)p_origin;
+	if (!is_inside_tree()) {
+		_set_dirty_bits(DIRTY_GLOBAL_TRANSFORM);
+		return;
+	}
+	for (uint32_t i = 0; i < data.node3d_children.size(); i++) {
+		Node3D* c = data.node3d_children[i];
+		if (c && !c->data.top_level) {
+			c->_propagate_transform_changed(p_origin);
+		}
+	}
+	_set_dirty_bits(DIRTY_GLOBAL_TRANSFORM);
+	_notify_dirty();
+	fti_notify_node_changed(true);
+}
+
+void Node3D::_notification(int p_what)
+{
+	switch (p_what) {
+	case NOTIFICATION_ENTER_TREE: {
+		Node* p = get_parent();
+		data.parent = dynamic_cast<Node3D*>(p);
+		if (data.parent) {
+			data.index_in_parent = data.parent->data.node3d_children.size();
+			data.parent->data.node3d_children.push_back(this);
+		}
+		data.viewport = get_viewport();
+		_set_dirty_bits(DIRTY_GLOBAL_TRANSFORM);
+		data.inside_world = true;
+		notification(NOTIFICATION_ENTER_WORLD);
+		if (data.notify_transform) {
+			_notify_dirty();
+		}
+	} break;
+	case NOTIFICATION_EXIT_TREE: {
+		notification(NOTIFICATION_EXIT_WORLD, true);
+		data.inside_world = false;
+		if (xform_change.in_list() && SceneTree::data) {
+			SceneTree::data->xform_change_list.remove(&xform_change);
+		}
+		if (data.parent) {
+			data.parent->data.node3d_children.erase_unordered(this);
+			data.parent = nullptr;
+			data.index_in_parent = UINT32_MAX;
+		}
+		data.viewport = nullptr;
+	} break;
+	}
+}
 
 void Node3D::clear_subgizmo_selection() {}
 
@@ -59470,7 +61491,6 @@ class RemoteTransform3D : public Node3D
 	void _update_cache();
 
 protected:
-	void _notification(int p_what);
 
 public:
 	NodePath get_remote_node() const;
@@ -60484,9 +62504,17 @@ void AudioStreamPlayer3D::set_playback_type(AudioServer::PlaybackType p_playback
 	internal->set_playback_type(p_playback_type);
 }
 
-AudioStreamPlayer3D::~AudioStreamPlayer3D() { memdelete(internal); }
+AudioStreamPlayer3D::AudioStreamPlayer3D() { internal = memnew(AudioStreamPlayerInternal); }
 
-Area3D* AudioStreamPlayer3D::_get_overriding_area() {}
+AudioStreamPlayer3D::~AudioStreamPlayer3D()
+{
+	if (internal) {
+		memdelete(internal);
+		internal = nullptr;
+	}
+}
+
+Area3D* AudioStreamPlayer3D::_get_overriding_area() { return nullptr; }
 
 #include "servers/display/display_server.h"
 
@@ -62505,6 +64533,7 @@ private:
 protected:
 	PackedStringArray get_configuration_warnings() const override;
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(SpringBoneCollision3D, Node3D)
 
 public:
 	SpringBoneCollision3D(ShapeType p_shape_type = SHAPE_SPHERE);
@@ -62600,6 +64629,7 @@ protected:
 	Vector3 external_force;
 	bool mutable_bone_axes = true;
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(SpringBoneSimulator3D, SkeletonModifier3D)
 
 	virtual void _validate_bone_names() override;
 	virtual void _skeleton_changed(Skeleton3D* p_old, Skeleton3D* p_new) override;
@@ -63684,6 +65714,7 @@ protected:
 	LocalVector<ChainSetting *> settings;
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(IKModifier3D, SkeletonModifier3D)
 	virtual void _skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) override;
 	virtual void _validate_bone_names() override;
 	virtual void _process_modification(double p_delta) override;
@@ -67025,8 +69056,20 @@ void PhysicsBody3D::_notification(int p_what) {
 #endif
 			if (mode == MODE_ANIMATABLE) {
 				_update_kinematic_motion();
+				set_physics_process_internal(true);
 			} else if (mode == MODE_VEHICLE) {
 				_update_vehicle_process_mode();
+				set_physics_process_internal(true);
+			} else if (mode == MODE_RIGID) {
+				set_physics_process_internal(true);
+			}
+		} break;
+		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
+			if ((mode == MODE_RIGID || mode == MODE_VEHICLE) && !freeze) {
+				PhysicsDirectBodyState3D *st = PhysicsServer3D::body_get_direct_state(get_rid());
+				if (st) {
+					_body_state_changed(st);
+				}
 			}
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
@@ -68003,14 +70046,25 @@ void CollisionState3D::handle_notification(Node3D *p_owner, int p_what) {
 					PhysicsServer3D::area_set_space(rid, space);
 				} else {
 					PhysicsServer3D::body_set_space(rid, space);
+					PhysicsDirectBodyState3D *st = PhysicsServer3D::body_get_direct_state(rid);
+					if (st) {
+						st->set_transform(p_owner->get_global_transform());
+					}
 				}
 			}
 			update_pickable(p_owner);
 		} break;
 		case Node3D::NOTIFICATION_TRANSFORM_CHANGED: {
 			on_transform_changed(p_owner);
-			if (!only_update_transform_changes && area) {
-				PhysicsServer3D::area_set_transform(rid, p_owner->get_global_transform());
+			if (!only_update_transform_changes) {
+				if (area) {
+					PhysicsServer3D::area_set_transform(rid, p_owner->get_global_transform());
+				} else {
+					PhysicsDirectBodyState3D *st = PhysicsServer3D::body_get_direct_state(rid);
+					if (st) {
+						st->set_transform(p_owner->get_global_transform());
+					}
+				}
 			}
 		} break;
 		case Node3D::NOTIFICATION_VISIBILITY_CHANGED: {
@@ -68821,6 +70875,7 @@ protected:
 	void _update_in_shape_owner(bool p_xform_only = false);
 	bool _is_editable_3d_polygon() const;
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(CollisionPolygon3D, Node3D)
 
 public:
 	real_t get_depth() const;
@@ -68978,7 +71033,6 @@ class RayCast3D : public Node3D
 	Ref<ArrayMesh> debug_mesh;
 
 protected:
-	void _notification(int p_what);
 	void _update_raycast_state();
 
 public:
@@ -69279,7 +71333,6 @@ class ShapeCast3D : public Node3D
 	Ref<ArrayMesh> debug_mesh;
 
 protected:
-	void _notification(int p_what);
 	void _update_shapecast_state();
 
 public:
@@ -69629,6 +71682,7 @@ class SpringArm3D : public Node3D
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(SpringArm3D, Node3D)
 
 public:
 	real_t get_length() const;
@@ -69753,6 +71807,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(Joint3D, Node3D)
 	_FORCE_INLINE_ bool is_configured() const { return configured; }
 
 public:
@@ -70280,6 +72335,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(SoftBody3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 	PackedStringArray get_configuration_warnings() const override;
 
@@ -71446,8 +73502,17 @@ void Shape3D::set_debug_fill(bool p_fill)
 
 bool Shape3D::get_debug_fill() const { return debug_fill; }
 
+void physics_3d_sync_shape_params(RID p_shape, int p_type, const Plane& p_plane, float p_length,
+	bool p_slide_on_slope, float p_radius, float p_height, const Vector3& p_size,
+	const Vector<Vector3>& p_points, const Vector<Vector3>& p_faces, bool p_backface_collision,
+	const Vector<real_t>& p_map_data, int p_map_width, int p_map_depth);
+
 void Shape3D::_update_shape()
 {
+	if (shape.is_valid() && PhysicsServer3D::is_initialized()) {
+		physics_3d_sync_shape_params(shape, (int)shape_type, plane, length, slide_on_slope, radius,
+			height, size, points, faces, backface_collision, map_data, map_width, map_depth);
+	}
 	emit_changed();
 	debug_mesh_cache.unref();
 }
@@ -73483,6 +75548,7 @@ private:
 protected:
 	_FORCE_INLINE_ RID _get_volume() { return volume; }
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(FogVolume, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -74032,6 +76098,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(VisibleOnScreenNotifier3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -74309,6 +76376,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(CPUParticles3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -74515,6 +76583,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(GPUParticles3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -75642,6 +77711,7 @@ private:
 protected:
 	_FORCE_INLINE_ RID _get_collision() const { return collision; }
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(GPUParticlesCollision3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -75728,6 +77798,7 @@ private:
 protected:
 	_FORCE_INLINE_ RID _get_collision() const { return collision; }
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(GPUParticlesAttractor3D, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -76704,6 +78775,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(LightmapGI, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -77655,6 +79727,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(ReflectionProbe, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -77945,6 +80018,7 @@ private:
 
 protected:
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(VoxelGI, Node3D)
 	virtual void fti_update_servers_xform() override;
 
 public:
@@ -79700,6 +81774,41 @@ void NavigationRegion3D::_update_debug_mesh() {}
 void NavigationRegion3D::_update_debug_edge_connections_mesh() {}
 #endif // DEBUG_ENABLED
 
+NavigationRegion3D::NavigationRegion3D()
+{
+	set_notify_transform(true);
+	if (NavigationServer3D::is_initialized()) {
+		region = NavigationServer3D::region_create();
+	}
+}
+
+NavigationAgent3D::NavigationAgent3D() {}
+NavigationAgent3D::~NavigationAgent3D() {}
+PackedStringArray NavigationAgent3D::get_configuration_warnings() const { return PackedStringArray(); }
+NavigationLink3D::NavigationLink3D() {}
+NavigationObstacle3D::NavigationObstacle3D() {}
+NavigationObstacle3D::~NavigationObstacle3D() {}
+
+NavigationRegion3D::~NavigationRegion3D()
+{
+	if (NavigationServer3D::is_initialized() && region.is_valid()) {
+		NavigationServer3D::free_rid(region);
+		region = RID();
+	}
+#ifdef DEBUG_ENABLED
+	if (Renderer::data) {
+		if (debug_instance.is_valid()) {
+			Renderer::free_rid(debug_instance);
+			debug_instance = RID();
+		}
+		if (debug_edge_connections_instance.is_valid()) {
+			Renderer::free_rid(debug_edge_connections_instance);
+			debug_edge_connections_instance = RID();
+		}
+	}
+#endif // DEBUG_ENABLED
+}
+
 #include "servers/display/display_server.h"
 
 void NavigationMeshSourceGeometryData3D::set_vertices(const Vector<float>& p_vertices)
@@ -80382,6 +82491,7 @@ public:
 	virtual PackedStringArray get_configuration_warnings() const override;
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(XRBodyModifier3D, SkeletonModifier3D)
 
 protected:
 	virtual void _skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) override;
@@ -80970,6 +83080,7 @@ public:
 	NodePath get_target() const;
 
 	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(XRFaceModifier3D, Node3D)
 };
 
 // This method takes the name of a mesh blend shape and returns the

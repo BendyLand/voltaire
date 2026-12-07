@@ -59590,11 +59590,12 @@ namespace EditorUI
 		FOCUS_PS_MAIN_SCENE,
 	};
 
-	using SceneEntity = std::tuple<String, String, Vector2, Size2, Color, Vector2, Vector2, Rect2, bool>;
+	using SceneEntity = std::tuple<String, String, Vector2, Size2, Color, Vector2, Vector2, Rect2, bool, String, Ref<Texture2D>, String>;
 	inline SceneEntity make_scene_entity()
 	{
 		return SceneEntity(String(), "Node2D", Vector2(), Size2(96.0f, 64.0f),
-			Color(0.0f, 0.75f, 0.95f, 1.0f), Vector2(), Vector2(140.0f, 95.0f), Rect2(), false);
+			Color(0.0f, 0.75f, 0.95f, 1.0f), Vector2(), Vector2(140.0f, 95.0f), Rect2(), false,
+			String(), Ref<Texture2D>(), String());
 	}
 
 	using FileEntry = Pair<Pair<String, String>, Pair<bool, Pair<Rect2, bool>>>;
@@ -59625,7 +59626,9 @@ namespace EditorUI
 		FocusField focus_field = FOCUS_NONE;
 
 		bool playing = false;
+		bool live_scenetree_active = false;
 		bool launched_directly_to_play = false;
+		ProcessID game_pid = 0;
 		double play_time = 0.0;
 		double fps_accum = 0.0;
 		int fps_frames = 0;
@@ -59634,6 +59637,8 @@ namespace EditorUI
 		// Viewport interaction state
 		Rect2 center_viewport_rect;
 		Vector2 pan_2d = Vector2(0.0f, 0.0f);
+		float zoom_2d = 0.58f;
+		bool zoom_2d_auto = true;
 		bool dragging_node_2d = false;
 		Vector2 drag_node_offset;
 		bool panning_viewport = false;
@@ -59666,6 +59671,7 @@ namespace EditorUI
 	inline Data* data = nullptr;
 
 	inline bool is_initialized() { return _initialized; }
+	inline bool is_playing_live() { return _initialized && data && data->playing && data->live_scenetree_active; }
 
 	void initialize(RID p_viewport_rid, Size2i p_size, const String& p_project_path,
 		const String& p_project_name, bool p_start_playing = false);
@@ -60832,12 +60838,16 @@ int Main::test_entrypoint(int argc, char* argv[], bool& tests_need_run)
  *   in help, it's a bit messy and should be globalized with the setup() parsing somehow.
  */
 
+static String game_lib_path;
+static String s_initial_launch_cwd;
+
 Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_phase)
 {
 	Thread::make_main_thread();
 	set_current_thread_safe_for_nodes(true);
 
 	OS::initialize();
+	s_initial_launch_cwd = OS::get_cwd();
 
 	CoreGlobals::print_ready = true;
 
@@ -61639,6 +61649,16 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 			goto error;
 #endif								  // defined(OVERRIDE_PATH_ENABLED)
 		}
+		else if (arg == "--game-lib") {
+			if (N) {
+				game_lib_path = N->get();
+				N = N->next();
+			}
+			else {
+				OS::print("Missing path to dynamic game module for --game-lib, aborting.\n");
+				goto error;
+			}
+		}
 		else if (arg == "--quit") { // Auto quit at the end of the first main loop iteration
 			quit_after = 1;
 #ifdef TOOLS_ENABLED
@@ -61653,6 +61673,18 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 			}
 			else {
 				OS::print("Missing number of iterations, aborting.\n");
+				goto error;
+			}
+		}
+		else if (arg == "--game-lib") {
+			if (N) {
+				game_lib_path = N->get();
+				main_args.push_back(arg);
+				main_args.push_back(game_lib_path);
+				N = N->next();
+			}
+			else {
+				OS::print("Missing path to game library after --game-lib, aborting.\n");
 				goto error;
 			}
 		}
@@ -62093,10 +62125,32 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 #endif
 	}
 
+	if (game_lib_path.is_empty() && !project_manager && !OS::_in_editor) {
+		String res_dir = ProjectSettings::get_resource_path();
+		if (res_dir.is_empty()) {
+			res_dir = OS::get_cwd();
+		}
+		const char* candidates[] = {
+			"bin/libgame.so",
+			"libgame.so",
+			"bin/libgame.dll",
+			"libgame.dll",
+			"bin/libgame.dylib",
+			"libgame.dylib",
+		};
+		for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
+			String cand = res_dir.path_join(candidates[i]);
+			if (FileAccess::exists(cand)) {
+				game_lib_path = cand;
+				break;
+			}
+		}
+	}
+
 #ifdef TOOLS_ENABLED
 	if (!project_manager && !editor) {
 		// If we didn't find a project, we fall back to the project manager.
-		project_manager = !found_project && !cmdline_tool;
+		project_manager = !found_project && !cmdline_tool && game_lib_path.is_empty();
 	}
 
 	{
@@ -62244,7 +62298,7 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 		OS::add_logger(memnew(RotatedFileLogger(base_path, max_files)));
 	}
 
-	if (main_args.is_empty()) {
+	if (main_args.is_empty() && game_lib_path.is_empty()) {
 #ifdef TOOLS_ENABLED
 		if (!editor && !project_manager && !found_project) {
 #endif
@@ -63570,7 +63624,7 @@ int Main::start()
 	}
 #ifdef TOOLS_ENABLED
 	if (!editor && !project_manager && !found_project && !cmdline_tool && script.is_empty() &&
-		game_path.is_empty()) {
+		game_path.is_empty() && game_lib_path.is_empty()) {
 		// If we end up here, it means we didn't manage to detect what we want to run.
 		// Let's throw an error gently. The code leading to this is pretty brittle so
 		// this might end up triggered by valid usage, in which case we'll have to
@@ -63641,21 +63695,46 @@ int Main::start()
 		if (win_size.x <= 0 || win_size.y <= 0) {
 			win_size = Size2i(1152, 648);
 		}
+		bool ran_game_module = false;
+		if (!editor && !project_manager &&
+			(!game_lib_path.is_empty() || found_project)) {
+			if (GameModule::try_autoload_for_project(ProjectSettings::get_resource_path(), game_lib_path)) {
+				root->activate_standalone_viewport(win_size);
+				GameModule::initialize_root(root);
+				ran_game_module = true;
+			} else if (!game_lib_path.is_empty()) {
+				ERR_FAIL_V_MSG(EXIT_FAILURE, "Failed to load --game-lib: " + game_lib_path);
+			} else {
+				String scene_to_run = game_path.is_empty() ? String("res://main.vscn") : game_path;
+				if (SceneTree::load_vscn_scene(scene_to_run, root) > 0) {
+					root->activate_standalone_viewport(win_size);
+					if (ProjectSettings::is_project_loaded()) {
+						const char* pname = ProjectSettings::get_project().config.project_name;
+						if (pname[0] != '\0') {
+							root->set_title(String::utf8(pname) + " - Voltaire");
+						}
+					}
+					ran_game_module = true;
+				}
+			}
+		}
+		if (!ran_game_module) {
 #ifdef TOOLS_ENABLED
-		if (editor) {
-			EditorUI::initialize(
-				RID(), win_size, ProjectSettings::get_resource_path(), String(), false);
-		}
-		else if (found_project && !project_manager) {
-			EditorUI::initialize(
-				RID(), win_size, ProjectSettings::get_resource_path(), String(), true);
-		}
-		else {
-			ProjectManager::initialize(RID(), win_size);
-		}
+			if (editor) {
+				EditorUI::initialize(
+					RID(), win_size, ProjectSettings::get_resource_path(), String(), false);
+			}
+			else if (found_project && !project_manager) {
+				EditorUI::initialize(
+					RID(), win_size, ProjectSettings::get_resource_path(), String(), true);
+			}
+			else {
+				ProjectManager::initialize(RID(), win_size);
+			}
 #else
-		ProjectManager::initialize(RID(), win_size);
+			ProjectManager::initialize(RID(), win_size);
 #endif
+		}
 	}
 	else {
 		__print_line("Window root failed to be created");
@@ -63739,15 +63818,84 @@ bool Main::iteration()
 	XRServer::_process();
 #endif // XR_DISABLED
 
+	uint64_t physics_begin = OS::get_ticks_usec();
+	Engine::_in_physics = true;
+
+	for (int it = 0; it < advance.first.second; it++) {
+		if (Input::is_agile_input_event_flushing()) {
+			Input::flush_buffered_events();
+		}
+
+		MainLoop::iteration_prepare();
+		Engine::_physics_frames++;
+
+#ifndef PHYSICS_3D_DISABLED
+		PhysicsServer3D::flush_queries();
+#endif
+#ifndef PHYSICS_2D_DISABLED
+		PhysicsServer2D::flush_queries();
+#endif
+
+		if (MainLoop::physics_process(physics_step * time_scale)) {
+			exit = true;
+			break;
+		}
+
+#ifndef NAVIGATION_2D_DISABLED
+		uint64_t nav_begin = OS::get_ticks_usec();
+		NavigationServer2D::process(physics_step * time_scale);
+		navigation_process_ticks += OS::get_ticks_usec() - nav_begin;
+#endif
+#ifndef NAVIGATION_3D_DISABLED
+		uint64_t nav3_begin = OS::get_ticks_usec();
+		NavigationServer3D::process(physics_step * time_scale);
+		navigation_process_ticks += OS::get_ticks_usec() - nav3_begin;
+#endif
+
+#ifndef PHYSICS_3D_DISABLED
+		PhysicsServer3D::sync();
+		PhysicsServer3D::step(physics_step * time_scale);
+		PhysicsServer3D::end_sync();
+#endif
+#ifndef PHYSICS_2D_DISABLED
+		PhysicsServer2D::sync();
+		PhysicsServer2D::step(physics_step * time_scale);
+		PhysicsServer2D::end_sync();
+#endif
+
+		MainLoop::iteration_end();
+	}
+
+	Engine::_in_physics = false;
+	physics_process_ticks = OS::get_ticks_usec() - physics_begin;
+	physics_process_max = MAX(physics_process_ticks, physics_process_max);
+#if !defined(NAVIGATION_2D_DISABLED) || !defined(NAVIGATION_3D_DISABLED)
+	navigation_process_max = MAX(navigation_process_ticks, navigation_process_max);
+#endif
+
 	if (Input::is_agile_input_event_flushing()) {
 		Input::flush_buffered_events();
 	}
+
+#ifndef PHYSICS_3D_DISABLED
+	PhysicsServer3D::flush_queries();
+#endif
+#ifndef PHYSICS_2D_DISABLED
+	PhysicsServer2D::flush_queries();
+#endif
 
 	uint64_t process_begin = OS::get_ticks_usec();
 
 	if (MainLoop::process(process_step * time_scale)) {
 		exit = true;
 	}
+#ifdef TOOLS_ENABLED
+	if (exit && EditorUI::is_playing_live()) {
+		exit = false;
+		SceneTree::clear_quit_request();
+		EditorUI::stop_play();
+	}
+#endif
 
 #ifndef NAVIGATION_2D_DISABLED
 	NavigationServer2D::process(process_step * time_scale);
@@ -63905,6 +64053,9 @@ void Main::cleanup(bool p_force)
 	}
 
 	OS::delete_main_loop();
+	GameModule::unload();
+	game_lib_path = String();
+	s_initial_launch_cwd = String();
 
 #ifndef NAVIGATION_2D_DISABLED
 	NavigationServer2D::finalize();
@@ -65216,6 +65367,154 @@ bool _project_3d(
 	r_screen.y = p_vp.position.y + p_vp.size.y * 0.5f - (y2 / z2) * fov_scale;
 	return true;
 }
+
+String _detect_voltaire_engine_root()
+{
+	String env_root = OS::get_environment("VOLTAIRE_ROOT").strip_edges();
+	if (!env_root.is_empty() && DirAccess::dir_exists_absolute(env_root)) {
+		return env_root.simplify_path();
+	}
+
+	auto probe_upwards = [](const String& p_start) -> String {
+		if (p_start.is_empty()) {
+			return String();
+		}
+		String cur = p_start.simplify_path();
+		for (int depth = 0; depth < 7 && !cur.is_empty(); depth++) {
+			if (FileAccess::exists(cur.path_join("build/voltaire.ninja")) ||
+				FileAccess::exists(cur.path_join("premake5.lua")) ||
+				FileAccess::exists(cur.path_join("scene/main/scene_tree.h"))) {
+				return cur;
+			}
+			String parent = cur.get_base_dir();
+			if (parent.is_empty() || parent == cur) {
+				break;
+			}
+			cur = parent;
+		}
+		return String();
+	};
+
+	String found = probe_upwards(OS::get_executable_path().get_base_dir());
+	if (!found.is_empty()) {
+		return found;
+	}
+	found = probe_upwards(s_initial_launch_cwd);
+	if (!found.is_empty()) {
+		return found;
+	}
+	return probe_upwards(OS::get_cwd());
+}
+
+bool _ensure_project_build_script(const String& p_project_dir, const String& p_project_name = String())
+{
+	if (p_project_dir.is_empty() || p_project_dir.begins_with("res://")) {
+		return false;
+	}
+	String clean_dir = p_project_dir.simplify_path();
+	if (!DirAccess::dir_exists_absolute(clean_dir)) {
+		return false;
+	}
+
+	String script_path = clean_dir.path_join("build_game.sh");
+	if (FileAccess::exists(script_path)) {
+		return false;
+	}
+
+	Ref<FileAccess> fa = FileAccess::open(script_path, FileAccess::WRITE);
+	if (fa.is_null()) {
+		return false;
+	}
+
+	String engine_root = _detect_voltaire_engine_root().replace("\"", "\\\"");
+	String proj_title = p_project_name.strip_edges();
+	if (proj_title.is_empty()) {
+		proj_title = UIDraw::read_project_name(clean_dir);
+	}
+	if (proj_title.is_empty()) {
+		proj_title = clean_dir.get_file();
+	}
+	proj_title = proj_title.replace("\"", "\\\"");
+
+	String content =
+		"#!/usr/bin/env bash\n"
+		"# Compiles C++ game module sources in this Voltaire project into bin/libgame.so\n"
+		"# using the compiler flags from build/voltaire.ninja on a single low-priority CPU core.\n"
+		"set -euo pipefail\n"
+		"\n"
+		"SCRIPT_DIR=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\n"
+		"DEFAULT_VOLTAIRE_ROOT=\"" + engine_root + "\"\n"
+		"ROOT_DIR=\"${VOLTAIRE_ROOT:-${DEFAULT_VOLTAIRE_ROOT}}\"\n"
+		"if [[ -z \"${ROOT_DIR}\" || ! -d \"${ROOT_DIR}\" ]]; then\n"
+		"    ROOT_DIR=\"$(cd \"${SCRIPT_DIR}/../..\" && pwd)\"\n"
+		"fi\n"
+		"OUT_DIR=\"${SCRIPT_DIR}/bin\"\n"
+		"mkdir -p \"${OUT_DIR}\"\n"
+		"\n"
+		"# Ensure project.vltr exists so Project Manager & Editor recognize this folder.\n"
+		"if [[ ! -f \"${SCRIPT_DIR}/project.vltr\" ]]; then\n"
+		"python3 - \"${SCRIPT_DIR}/project.vltr\" \"" + proj_title + "\" <<'PY'\n"
+		"import struct, sys\n"
+		"def cstr(s, n):\n"
+		"    b = s.encode('utf-8')[: n - 1]\n"
+		"    return b + b'\\0' * (n - len(b))\n"
+		"header = struct.pack('<4sIIIII', b'VLTR', 1, 24, 672, (1 << 1) | (1 << 3), 0)\n"
+		"config = cstr(sys.argv[2], 128) + cstr('res://main.vscn', 256) + cstr('', 256)\n"
+		"config += struct.pack('<IIII', 1152, 648, 60, 0) + struct.pack('<4f', 0.06, 0.07, 0.10, 1.0)\n"
+		"data = header + config\n"
+		"assert len(data) == 696, len(data)\n"
+		"open(sys.argv[1], 'wb').write(data)\n"
+		"print(f'Wrote {sys.argv[1]}')\n"
+		"PY\n"
+		"fi\n"
+		"\n"
+		"python3 - \"${ROOT_DIR}\" \"${SCRIPT_DIR}\" \"${OUT_DIR}/libgame.so\" <<'PY'\n"
+		"import os, re, shlex, subprocess, sys\n"
+		"from pathlib import Path\n"
+		"\n"
+		"try:\n"
+		"    os.nice(19)\n"
+		"except OSError:\n"
+		"    pass\n"
+		"try:\n"
+		"    cores = sorted(os.sched_getaffinity(0))\n"
+		"    if cores:\n"
+		"        os.sched_setaffinity(0, {cores[-1]})\n"
+		"except (AttributeError, OSError):\n"
+		"    pass\n"
+		"\n"
+		"root = Path(sys.argv[1]).resolve()\n"
+		"proj_dir = Path(sys.argv[2]).resolve()\n"
+		"out_so = Path(sys.argv[3]).resolve()\n"
+		"\n"
+		"sources = sorted(proj_dir.glob('*.cpp'))\n"
+		"if (proj_dir / 'src').is_dir():\n"
+		"    sources += sorted((proj_dir / 'src').rglob('*.cpp'))\n"
+		"if not sources:\n"
+		"    print(f'No C++ sources (e.g. game.cpp) found in {proj_dir}; nothing to compile yet.')\n"
+		"    sys.exit(0)\n"
+		"\n"
+		"ninja_file = root / 'build/voltaire.ninja'\n"
+		"if not ninja_file.is_file():\n"
+		"    raise SystemExit(f'Could not find {ninja_file}. Set VOLTAIRE_ROOT=/path/to/voltaire and run premake5 ninja first.')\n"
+		"ninja_txt = ninja_file.read_text(encoding='utf-8')\n"
+		"m = re.search(r'^cxxflags_voltaire_(?:editor|debug|template_debug)_\\S+\\s*=\\s*(.+)$', ninja_txt, re.M)\n"
+		"assert m, f'Could not locate cxxflags_voltaire_* in {ninja_file}'\n"
+		"\n"
+		"cxxflags = [f for f in shlex.split(m.group(1)) if f not in ('-g', '-gdwarf-4', '-g2')] + ['-g0', f'-I{proj_dir}']\n"
+		"cmd = ['g++', '-shared', '-fPIC'] + cxxflags + [str(s) for s in sources] + ['-o', str(out_so)]\n"
+		"print(f'Building {out_so} from {len(sources)} source file(s) (single-core, nice=19) ...')\n"
+		"subprocess.check_call(cmd, cwd=str(root / 'build'))\n"
+		"print(f'Built {out_so}')\n"
+		"PY\n";
+
+	fa->store_string(content);
+	fa->close();
+#if defined(UNIX_ENABLED)
+	FileAccess::set_unix_permissions(script_path, 0755);
+#endif
+	return true;
+}
 } // namespace
 
 bool EditorUI::_can_modify_selected_node()
@@ -65283,6 +65582,42 @@ void EditorUI::scan_project_files()
 	}
 }
 
+static String _resolve_editor_scene_file(const String& p_project_path, const VoltaireProjectFile& p_proj)
+{
+	String cfg_scene = String::utf8(p_proj.config.main_scene).strip_edges();
+	if (cfg_scene.begins_with("res://")) {
+		cfg_scene = cfg_scene.substr(6);
+	}
+	if (!cfg_scene.is_empty() && cfg_scene.ends_with(".vscn")) {
+		String candidate = p_project_path.path_join(cfg_scene);
+		if (FileAccess::exists(candidate)) {
+			return candidate;
+		}
+	}
+	return p_project_path.path_join("main.vscn");
+}
+
+static Ref<Texture2D> _load_editor_entity_texture(const String& p_project_path, const String& p_tex_res)
+{
+	if (p_tex_res.is_empty()) {
+		return Ref<Texture2D>();
+	}
+	String rel = p_tex_res.begins_with("res://") ? p_tex_res.substr(6) : p_tex_res;
+	String full = p_project_path.path_join(rel);
+	if (!FileAccess::exists(full)) {
+		full = ProjectSettings::globalize_path(p_tex_res);
+	}
+	if (!FileAccess::exists(full)) {
+		return Ref<Texture2D>();
+	}
+	Ref<Image> img;
+	img.instantiate();
+	if (ImageLoader::load_image(full, img) != OK || img.is_null() || img->is_empty()) {
+		return Ref<Texture2D>();
+	}
+	return ImageTexture::create_from_image(img);
+}
+
 void EditorUI::load_scene()
 {
 	if (!data) {
@@ -65290,7 +65625,7 @@ void EditorUI::load_scene()
 	}
 	data->entities.clear();
 
-	String scene_path = data->project_path.path_join("main.vscn");
+	String scene_path = _resolve_editor_scene_file(data->project_path, data->project_data);
 	if (FileAccess::exists(scene_path)) {
 		Ref<FileAccess> fa = FileAccess::open(scene_path, FileAccess::READ);
 		if (fa.is_valid()) {
@@ -65306,11 +65641,18 @@ void EditorUI::load_scene()
 					std::get<1>(ent) = parts[1];
 					std::get<2>(ent) = Vector2(parts[2].to_float(), parts[3].to_float());
 					std::get<3>(ent) =
-						Size2(MAX(16.0f, parts[4].to_float()), MAX(16.0f, parts[5].to_float()));
+						Size2(MAX(8.0f, parts[4].to_float()), MAX(8.0f, parts[5].to_float()));
 					std::get<4>(ent) =
 						Color(parts[6].to_float(), parts[7].to_float(), parts[8].to_float(), 1.0f);
 					std::get<6>(ent) = Vector2(130.0f + 25.0f * (data->entities.size() % 3),
 						95.0f + 20.0f * (data->entities.size() % 2));
+					if (parts.size() >= 10 && !parts[9].strip_edges().is_empty()) {
+						std::get<9>(ent) = parts[9].strip_edges();
+						std::get<10>(ent) = _load_editor_entity_texture(data->project_path, std::get<9>(ent));
+					}
+					if (parts.size() >= 11 && !parts[10].strip_edges().is_empty()) {
+						std::get<11>(ent) = parts[10].strip_edges();
+					}
 					data->entities.push_back(ent);
 				}
 			}
@@ -65348,6 +65690,7 @@ void EditorUI::load_scene()
 	data->selected_entity_idx = data->entities.size() > 1 ? 1 : 0;
 	data->next_entity_serial = (int)data->entities.size();
 	data->scene_dirty = false;
+	data->zoom_2d_auto = true;
 }
 
 void EditorUI::save_scene()
@@ -65355,7 +65698,7 @@ void EditorUI::save_scene()
 	if (!data || data->project_path.is_empty()) {
 		return;
 	}
-	String scene_path = data->project_path.path_join("main.vscn");
+	String scene_path = _resolve_editor_scene_file(data->project_path, data->project_data);
 	Ref<FileAccess> fa = FileAccess::open(scene_path, FileAccess::WRITE);
 	if (fa.is_null()) {
 		add_log("ERROR: Could not write scene to " + scene_path);
@@ -65364,14 +65707,19 @@ void EditorUI::save_scene()
 	fa->store_line("# Voltaire Scene v1");
 	for (uint32_t i = 0; i < data->entities.size(); i++) {
 		const SceneEntity& e = data->entities[i];
-		fa->store_line(vformat("%s|%s|%.1f|%.1f|%.1f|%.1f|%.3f|%.3f|%.3f", std::get<0>(e).replace("|", "_"),
-			std::get<1>(e).replace("|", "_"), std::get<2>(e).x, std::get<2>(e).y, std::get<3>(e).x, std::get<3>(e).y, std::get<4>(e).r,
-			std::get<4>(e).g, std::get<4>(e).b));
+		String base = vformat("%s|%s|%.1f|%.1f|%.1f|%.1f|%.3f|%.3f|%.3f",
+			std::get<0>(e).replace("|", "_"), std::get<1>(e).replace("|", "_"),
+			std::get<2>(e).x, std::get<2>(e).y, std::get<3>(e).x, std::get<3>(e).y,
+			std::get<4>(e).r, std::get<4>(e).g, std::get<4>(e).b);
+		if (!std::get<9>(e).is_empty() || !std::get<11>(e).is_empty()) {
+			base += "|" + std::get<9>(e).replace("|", "_") + "|" + std::get<11>(e).replace("|", "_");
+		}
+		fa->store_line(base);
 	}
 	fa->close();
 	data->scene_dirty = false;
 	scan_project_files();
-	add_log("Saved scene: res://main.vscn (" + itos(data->entities.size()) + " nodes)");
+	add_log("Saved scene: res://" + scene_path.get_file() + " (" + itos(data->entities.size()) + " nodes)");
 }
 
 void EditorUI::open_text_file(const String& p_path)
@@ -65435,6 +65783,9 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 		p_project_name.is_empty() ? UIDraw::read_project_name(data->project_path) : p_project_name;
 	if (data->project_name.is_empty()) {
 		data->project_name = "Voltaire Project";
+	}
+	if (!data->project_path.is_empty()) {
+		ProjectSettings::setup(data->project_path, String(), false, false);
 	}
 
 	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
@@ -65527,14 +65878,29 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	ui_buttons_add(data->runtime_buttons, "Open in Editor", &EditorUI::_stop_and_edit);
 	ui_buttons_add(data->runtime_buttons, "Stop", &EditorUI::_toggle_play, nullptr, true);
 
+	bool generated_build_helper = _ensure_project_build_script(data->project_path, data->project_name);
 	load_scene();
 	scan_project_files();
 
+	// Preload the project's primary script or C++ module source so the Script tab shows real code immediately
+	for (uint32_t i = 0; i < data->files.size(); i++) {
+		if (!data->files[i].second.first) {
+			String fn = data->files[i].first.first.to_lower();
+			if (fn.ends_with(".vscript") || fn.ends_with(".cpp") || fn.ends_with(".gd")) {
+				open_text_file(data->files[i].first.second);
+				break;
+			}
+		}
+	}
+
 	add_log(vformat("Opened project '%s' (%s)", data->project_name, data->project_path));
+	if (generated_build_helper) {
+		add_log("Generated helper script: res://build_game.sh");
+	}
 
 	if (DisplayServer::is_initialized()) {
 		DisplayServer::window_set_title(
-			data->project_name + (p_start_playing ? " (Running) - Voltaire" : " - Voltaire Editor"),
+			data->project_name + (p_start_playing ? " (Running - ESC/F8 to Stop) - Voltaire" : " - Voltaire Editor"),
 			DisplayServerEnums::MAIN_WINDOW_ID);
 	}
 
@@ -65544,7 +65910,20 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 		start_play();
 	}
 	std::get<8>(data->ui) = false;
-	process_and_draw();
+	if (!data->live_scenetree_active) {
+		process_and_draw();
+	}
+}
+
+static void _draw_fallback_editor_entity_node(CanvasItem* p_item)
+{
+	if (!p_item) {
+		return;
+	}
+	Size2 sz = p_item->get_custom_draw_size();
+	if (sz.x > 0.0f && sz.y > 0.0f) {
+		p_item->draw_rect(Rect2(-sz * 0.5f, sz), Color(1.0f, 1.0f, 1.0f, 1.0f));
+	}
 }
 
 void EditorUI::start_play()
@@ -65552,20 +65931,100 @@ void EditorUI::start_play()
 	if (!data) {
 		return;
 	}
-	data->playing = true;
-	data->play_time = 0.0;
-	for (uint32_t i = 0; i < data->entities.size(); i++) {
-		std::get<5>(data->entities[i]) = std::get<2>(data->entities[i]);
-		if (std::get<6>(data->entities[i]).length_squared() < 1.0f) {
-			std::get<6>(data->entities[i]) = Vector2(140.0f, 100.0f);
+	if (data->playing) {
+		stop_play();
+		return;
+	}
+
+	if (!data->project_path.is_empty()) {
+		ProjectSettings::setup(data->project_path, String(), false, false);
+	}
+	if (data->scene_dirty) {
+		save_scene();
+	}
+
+	const float* cc = data->project_data.config.clear_color;
+	Renderer::set_default_clear_color(Color(cc[0], cc[1], cc[2], cc[3]));
+
+	Window* root = SceneTree::get_root();
+	if (root) {
+		if (std::get<0>(data->ui).is_valid()) {
+			Renderer::viewport_attach_to_screen(
+				std::get<0>(data->ui), Rect2(), DisplayServerEnums::INVALID_WINDOW_ID);
+			Renderer::viewport_set_active(std::get<0>(data->ui), false);
 		}
+
+		Size2i run_size = std::get<3>(data->ui);
+		if (DisplayServer::is_initialized()) {
+			Size2i ds_sz = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
+			if (ds_sz.x > 0 && ds_sz.y > 0) {
+				run_size = ds_sz;
+			}
+		}
+
+		SceneTree::clear_quit_request();
+		SceneTree::clear_runtime_children();
+		root->activate_standalone_viewport(run_size);
+
+		bool loaded_native = GameModule::try_autoload_for_project(data->project_path);
+		if (loaded_native) {
+			GameModule::initialize_root(root);
+			add_log("Running native C++ GameModule (ESC or F8 to stop).");
+		} else {
+			String scene_file = _resolve_editor_scene_file(data->project_path, data->project_data);
+			int spawned = SceneTree::load_vscn_scene(scene_file, root);
+			if (spawned <= 0) {
+				// Instantiate unsaved default editor entities into live SceneTree nodes
+				Node2D* container = memnew(Node2D);
+				container->set_name("MainScene");
+				root->add_child(container);
+				for (uint32_t i = 1; i < data->entities.size(); i++) {
+					const SceneEntity& e = data->entities[i];
+					Point2 center = std::get<2>(e) + std::get<3>(e) * 0.5f;
+					String tname = std::get<1>(e);
+					if (tname == "StaticBody2D" || tname == "RigidBody2D") {
+						PhysicsBody2D* b = memnew(PhysicsBody2D(
+							tname == "RigidBody2D" ? PhysicsBody2D::MODE_RIGID : PhysicsBody2D::MODE_STATIC));
+						b->set_name(std::get<0>(e));
+						b->set_position(center);
+						CollisionShape2D* cs = memnew(CollisionShape2D);
+						Ref<Shape2D> sh = memnew(Shape2D(Shape2D::SHAPE_RECTANGLE));
+						sh->set_size(std::get<3>(e));
+						cs->set_shape(sh);
+						b->add_child(cs);
+						b->set_custom_draw_size(std::get<3>(e));
+						b->set_self_modulate(std::get<4>(e));
+						b->draw_callback = &_draw_fallback_editor_entity_node;
+						container->add_child(b);
+						b->queue_redraw();
+					} else {
+						Node2D* n = memnew(Node2D);
+						n->set_name(std::get<0>(e));
+						n->set_position(center);
+						n->set_custom_draw_size(std::get<3>(e));
+						n->set_self_modulate(std::get<4>(e));
+						n->draw_callback = &_draw_fallback_editor_entity_node;
+						n->set_script_source(vformat("velocity %.1f %.1f\nbounce_bounds 32 32 %d %d\n",
+							std::get<6>(e).x, std::get<6>(e).y,
+							MAX(128, run_size.x - 32), MAX(128, run_size.y - 32)));
+						container->add_child(n);
+						n->queue_redraw();
+					}
+				}
+			}
+			add_log("Running live SceneTree scene (ESC or F8 to stop).");
+		}
+
+		data->playing = true;
+		data->live_scenetree_active = true;
+		data->play_time = 0.0;
+		if (DisplayServer::is_initialized()) {
+			DisplayServer::window_set_title(
+				data->project_name + " (Running - ESC/F8 to Stop) - Voltaire",
+				DisplayServerEnums::MAIN_WINDOW_ID);
+		}
+		return;
 	}
-	if (DisplayServer::is_initialized()) {
-		DisplayServer::window_set_title(
-			data->project_name + " (Running) - Voltaire", DisplayServerEnums::MAIN_WINDOW_ID);
-	}
-	add_log("Started runtime preview.");
-	std::get<8>(data->ui) = true;
 }
 
 void EditorUI::stop_play()
@@ -65573,17 +66032,39 @@ void EditorUI::stop_play()
 	if (!data) {
 		return;
 	}
+	if (data->live_scenetree_active) {
+		SceneTree::clear_runtime_children();
+		GameModule::unload();
+		SceneTree::clear_quit_request();
+		if (Window* root = SceneTree::get_root()) {
+			Renderer::viewport_attach_to_screen(
+				root->get_viewport_rid(), Rect2(), DisplayServerEnums::INVALID_WINDOW_ID);
+			Renderer::viewport_set_active(root->get_viewport_rid(), false);
+		}
+		data->live_scenetree_active = false;
+	}
+	data->playing = false;
+
 	if (data->launched_directly_to_play) {
 		data->pending_return_to_pm = true;
 		return;
 	}
-	data->playing = false;
+
+	if (std::get<0>(data->ui).is_valid()) {
+		ui_ctx_sync_window_size(data->ui);
+		Renderer::viewport_set_size(std::get<0>(data->ui), std::get<3>(data->ui).x, std::get<3>(data->ui).y);
+		Renderer::viewport_set_active(std::get<0>(data->ui), true);
+		Renderer::viewport_attach_to_screen(std::get<0>(data->ui),
+			Rect2(0, 0, std::get<3>(data->ui).x, std::get<3>(data->ui).y),
+			DisplayServerEnums::MAIN_WINDOW_ID);
+	}
 	if (DisplayServer::is_initialized()) {
 		DisplayServer::window_set_title(
 			data->project_name + " - Voltaire Editor", DisplayServerEnums::MAIN_WINDOW_ID);
 	}
-	add_log("Stopped runtime preview.");
+	add_log("Stopped live game session.");
 	std::get<8>(data->ui) = true;
+	process_and_draw();
 }
 
 void EditorUI::handle_input_event(const InputEvent& p_event)
@@ -65632,10 +66113,12 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 		}
 
 		if (data->dragging_node_2d && _can_modify_selected_node()) {
+			const float z = MAX(0.15f, data->zoom_2d);
 			Vector2 vp_origin =
-				data->center_viewport_rect.position + Vector2(24.0f, 24.0f) + data->pan_2d;
+				data->center_viewport_rect.position + Vector2(20.0f, 36.0f) + data->pan_2d;
 			SceneEntity& ent = data->entities[data->selected_entity_idx];
-			std::get<2>(ent) = (std::get<4>(data->ui) - vp_origin - data->drag_node_offset).round();
+			std::get<2>(ent) =
+				((std::get<4>(data->ui) - vp_origin - data->drag_node_offset) / z).round();
 			data->scene_dirty = true;
 			std::get<8>(data->ui) = true;
 			return;
@@ -65731,19 +66214,27 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			return;
 		}
 
-		// Scroll wheel in Script view
-		if (is_pressed && !data->playing && data->view_mode == VIEW_SCRIPT &&
+		// Scroll wheel in Script view or 2D Viewport zoom
+		if (is_pressed && !data->playing &&
 			data->center_viewport_rect.has_point(std::get<4>(data->ui))) {
-			if (btn == MouseButton::WHEEL_UP && data->script_scroll_line > 0) {
-				data->script_scroll_line = MAX(0, data->script_scroll_line - 3);
+			if (data->view_mode == VIEW_2D && (btn == MouseButton::WHEEL_UP || btn == MouseButton::WHEEL_DOWN)) {
+				data->zoom_2d_auto = false;
+				data->zoom_2d = CLAMP(data->zoom_2d * (btn == MouseButton::WHEEL_UP ? 1.12f : 0.89f), 0.2f, 2.5f);
 				std::get<8>(data->ui) = true;
 				return;
 			}
-			if (btn == MouseButton::WHEEL_DOWN) {
-				int max_sc = MAX(0, (int)data->script_lines.size() - 5);
-				data->script_scroll_line = MIN(max_sc, data->script_scroll_line + 3);
-				std::get<8>(data->ui) = true;
-				return;
+			if (data->view_mode == VIEW_SCRIPT) {
+				if (btn == MouseButton::WHEEL_UP && data->script_scroll_line > 0) {
+					data->script_scroll_line = MAX(0, data->script_scroll_line - 3);
+					std::get<8>(data->ui) = true;
+					return;
+				}
+				if (btn == MouseButton::WHEEL_DOWN) {
+					int max_sc = MAX(0, (int)data->script_lines.size() - 5);
+					data->script_scroll_line = MIN(max_sc, data->script_scroll_line + 3);
+					std::get<8>(data->ui) = true;
+					return;
+				}
 			}
 		}
 
@@ -65866,16 +66357,24 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 				}
 				if (data->view_mode == VIEW_2D) {
 					data->focus_field = FOCUS_NONE;
+					const float z = MAX(0.15f, data->zoom_2d);
 					Vector2 vp_origin =
-						data->center_viewport_rect.position + Vector2(24.0f, 24.0f) + data->pan_2d;
+						data->center_viewport_rect.position + Vector2(20.0f, 36.0f) + data->pan_2d;
 					// Hit-test entities front-to-back (reverse order)
 					for (int i = (int)data->entities.size() - 1; i >= 1; i--) {
-						Rect2 world_r(
-							vp_origin + std::get<2>(data->entities[i]), std::get<3>(data->entities[i]));
+						Rect2 world_r(vp_origin + std::get<2>(data->entities[i]) * z,
+							std::get<3>(data->entities[i]) * z);
 						if (world_r.has_point(std::get<4>(data->ui))) {
 							data->selected_entity_idx = i;
 							data->dragging_node_2d = true;
 							data->drag_node_offset = std::get<4>(data->ui) - world_r.position;
+							if (!std::get<11>(data->entities[i]).is_empty()) {
+								String rel = std::get<11>(data->entities[i]);
+								if (rel.begins_with("res://")) {
+									rel = rel.substr(6);
+								}
+								open_text_file(data->project_path.path_join(rel));
+							}
 							std::get<8>(data->ui) = true;
 							return;
 						}
@@ -66096,6 +66595,19 @@ void EditorUI::poll(double p_delta)
 		return;
 	}
 
+	if (data->playing && data->live_scenetree_active) {
+		if (DisplayServer::is_initialized()) {
+			Size2i ds_sz = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
+			if (ds_sz.x > 0 && ds_sz.y > 0 && ds_sz != std::get<3>(data->ui)) {
+				std::get<3>(data->ui) = ds_sz;
+				if (Window* root = SceneTree::get_root()) {
+					root->activate_standalone_viewport(ds_sz);
+				}
+			}
+		}
+		return;
+	}
+
 	ui_ctx_sync_window_size(data->ui);
 
 	if (data->playing) {
@@ -66142,7 +66654,7 @@ void EditorUI::poll(double p_delta)
 
 void EditorUI::process_and_draw()
 {
-	if (!data) {
+	if (!data || (data->playing && data->live_scenetree_active)) {
 		return;
 	}
 
@@ -66421,9 +66933,25 @@ void EditorUI::process_and_draw()
 		const Rect2 vp = data->center_viewport_rect;
 
 		if (data->view_mode == VIEW_2D) {
-			const Vector2 origin = vp.position + Vector2(24.0f, 24.0f) + data->pan_2d;
-			const float step = 48.0f;
+			const float cam_w = MAX(320.0f, (float)data->project_data.config.window_width);
+			const float cam_h = MAX(240.0f, (float)data->project_data.config.window_height);
+			if (data->zoom_2d_auto) {
+				float zx = MAX(0.2f, (vp.size.x - 44.0f) / cam_w);
+				float zy = MAX(0.2f, (vp.size.y - 54.0f) / cam_h);
+				data->zoom_2d = CLAMP(MIN(zx, zy), 0.25f, 1.0f);
+			}
+			const float z = MAX(0.15f, data->zoom_2d);
+			const Vector2 origin = vp.position + Vector2(20.0f, 36.0f) + data->pan_2d;
+			const float step = MAX(24.0f, 64.0f * z);
 			const Color grid_col(0.11f, 0.13f, 0.16f, 1.0f);
+
+			// Project clear-color backdrop inside camera frame
+			const Vector2 cam_sz(cam_w * z, cam_h * z);
+			Rect2 cam_rect = Rect2(origin, cam_sz).intersection(vp);
+			if (cam_rect.size.x > 1.0f && cam_rect.size.y > 1.0f) {
+				const float* cc = data->project_data.config.clear_color;
+				Renderer::canvas_item_add_rect(ci, cam_rect, Color(cc[0], cc[1], cc[2], 1.0f));
+			}
 
 			float start_gx = vp.position.x + Math::fposmod(origin.x - vp.position.x, step);
 			for (float gx = start_gx; gx < vp.position.x + vp.size.x; gx += step) {
@@ -66444,34 +66972,43 @@ void EditorUI::process_and_draw()
 				Point2(origin.x, vp.position.y + vp.size.y - 1.0f),
 				Color(0.20f, 0.52f, 0.34f, 1.0f), 1.5f);
 
-			// Reference camera frame (640x360 preview frame)
-			const Vector2 cam_sz(640.0f, 360.0f);
-			const Color cam_col(0.28f, 0.36f, 0.52f, 1.0f);
+			// Reference project camera frame
+			const Color cam_col(0.28f, 0.44f, 0.68f, 1.0f);
 			UIDraw::draw_clipped_line(
-				ci, vp, origin, origin + Vector2(cam_sz.x, 0.0f), cam_col, 1.0f);
+				ci, vp, origin, origin + Vector2(cam_sz.x, 0.0f), cam_col, 1.5f);
 			UIDraw::draw_clipped_line(
-				ci, vp, origin + Vector2(cam_sz.x, 0.0f), origin + cam_sz, cam_col, 1.0f);
+				ci, vp, origin + Vector2(cam_sz.x, 0.0f), origin + cam_sz, cam_col, 1.5f);
 			UIDraw::draw_clipped_line(
-				ci, vp, origin + cam_sz, origin + Vector2(0.0f, cam_sz.y), cam_col, 1.0f);
+				ci, vp, origin + cam_sz, origin + Vector2(0.0f, cam_sz.y), cam_col, 1.5f);
 			UIDraw::draw_clipped_line(
-				ci, vp, origin + Vector2(0.0f, cam_sz.y), origin, cam_col, 1.0f);
+				ci, vp, origin + Vector2(0.0f, cam_sz.y), origin, cam_col, 1.5f);
 
-			// Draw 2D scene entities
+			// Draw 2D scene entities (real Sprite2D textures when attached, or tinted shapes)
 			for (uint32_t i = 1; i < data->entities.size(); i++) {
 				const SceneEntity& e = data->entities[i];
-				Rect2 world_r(origin + std::get<2>(e), std::get<3>(e));
+				Rect2 world_r(origin + std::get<2>(e) * z, std::get<3>(e) * z);
 				Rect2 clipped = world_r.intersection(vp);
 				if (clipped.size.x > 1.0f && clipped.size.y > 1.0f) {
 					const bool is_sel = ((int)i == data->selected_entity_idx);
-					UIDraw::draw_bordered_rect(ci, clipped, std::get<4>(e),
-						is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : Color(0.05f, 0.07f, 0.09f, 0.8f),
-						is_sel ? 2.0f : 1.0f);
-					if (font.is_valid() && clipped.size.x > 24.0f && clipped.size.y >= 18.0f) {
-						font->draw_string(ci,
-							Point2(clipped.position.x + 4.0f,
-								UIDraw::centered_baseline_y(font, clipped, 12)),
-							std::get<0>(e), HORIZONTAL_ALIGNMENT_CENTER, clipped.size.x - 8.0f, 12,
-							Color(0.06f, 0.08f, 0.10f, 1.0f));
+					const Ref<Texture2D>& tex = std::get<10>(e);
+					if (tex.is_valid()) {
+						Renderer::canvas_item_add_texture_rect(
+							ci, clipped, tex->get_rid(), false, Color(1.0f, 1.0f, 1.0f, 1.0f));
+						if (is_sel) {
+							UIDraw::draw_bordered_rect(ci, clipped, Color(0, 0, 0, 0),
+								Color(1.0f, 1.0f, 1.0f, 1.0f), 2.0f);
+						}
+					} else {
+						UIDraw::draw_bordered_rect(ci, clipped, std::get<4>(e),
+							is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : Color(0.05f, 0.07f, 0.09f, 0.8f),
+							is_sel ? 2.0f : 1.0f);
+						if (font.is_valid() && clipped.size.x > 28.0f && clipped.size.y >= 16.0f) {
+							font->draw_string(ci,
+								Point2(clipped.position.x + 4.0f,
+									UIDraw::centered_baseline_y(font, clipped, 11)),
+								std::get<0>(e), HORIZONTAL_ALIGNMENT_CENTER, clipped.size.x - 8.0f, 11,
+								Color(0.06f, 0.08f, 0.10f, 1.0f));
+						}
 					}
 				}
 			}
@@ -66483,7 +67020,8 @@ void EditorUI::process_and_draw()
 			UIDraw::draw_button(ci, font, data->dock_buttons[3], 11);
 			if (font.is_valid() && vp.size.x > 160.0f) {
 				font->draw_string(ci, Point2(vp.position.x + 12.0f, vp.position.y + 24.0f),
-					"2D VIEWPORT  --  Drag nodes to move, Right-drag to pan",
+					vformat("2D VIEWPORT (%dx%d @ %d%%)  --  Drag nodes, Wheel zoom, F5 Play",
+						(int)cam_w, (int)cam_h, (int)Math::round(z * 100.0f)),
 					HORIZONTAL_ALIGNMENT_LEFT, vp.size.x - 120.0f, 12, col_subtext);
 			}
 		}
@@ -66699,6 +67237,21 @@ void EditorUI::process_and_draw()
 				iy += 34.0f;
 			}
 
+			// Attached Texture / Script summary in Inspector
+			if ((!std::get<9>(sel).is_empty() || !std::get<11>(sel).is_empty()) &&
+				iy + 36.0f <= body_y + main_h - 44.0f && font.is_valid()) {
+				if (!std::get<9>(sel).is_empty()) {
+					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
+						"Texture: " + std::get<9>(sel), HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_accent);
+					iy += 16.0f;
+				}
+				if (!std::get<11>(sel).is_empty()) {
+					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
+						"Script: " + std::get<11>(sel), HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_accent);
+					iy += 16.0f;
+				}
+			}
+
 			// Bottom Inspector Duplicate & Delete buttons
 			const float act_y = body_y + main_h - 38.0f;
 			if (act_y > iy) {
@@ -66847,6 +67400,10 @@ void EditorUI::finalize()
 	if (!data) {
 		return;
 	}
+	if (data->live_scenetree_active) {
+		data->launched_directly_to_play = false;
+		stop_play();
+	}
 	ui_ctx_teardown(data->ui, &EditorUI::handle_input_event);
 	memdelete(data);
 	data = nullptr;
@@ -66956,8 +67513,10 @@ void EditorUI::_reset_camera_view()
 		return;
 	}
 	data->pan_2d = Vector2();
+	data->zoom_2d_auto = true;
 	data->orbit_yaw = 0.65f;
 	data->orbit_pitch = 0.42f;
+	std::get<8>(data->ui) = true;
 	add_log("Reset viewport camera.");
 }
 
@@ -68306,6 +68865,10 @@ void ProjectManager::load_projects()
 	rebuild_filtered_list();
 	if (!data->filtered_indices.is_empty()) {
 		data->selected_project_idx = data->filtered_indices[0];
+		const ProjectEntry& sel0 = data->projects[data->selected_project_idx];
+		if (!std::get<3>(sel0)) {
+			_ensure_project_build_script(std::get<1>(sel0), std::get<0>(sel0));
+		}
 		data->status_text = vformat("Loaded %d project(s).", data->projects.size());
 	}
 	else {
@@ -68550,9 +69113,16 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 						data->selected_project_idx = pidx;
 						rebuild_filtered_list();
 						const ProjectEntry& sel = data->projects[pidx];
+						bool gen_helper = false;
+						if (!std::get<3>(sel)) {
+							gen_helper = _ensure_project_build_script(std::get<1>(sel), std::get<0>(sel));
+						}
 						data->status_text = std::get<3>(sel)
 												? vformat("Selected missing project: %s", std::get<1>(sel))
-												: vformat("Selected '%s' (%s)", std::get<0>(sel), std::get<1>(sel));
+												: (gen_helper
+													  ? vformat("Selected '%s' (%s) -- generated build_game.sh",
+															std::get<0>(sel), std::get<1>(sel))
+													  : vformat("Selected '%s' (%s)", std::get<0>(sel), std::get<1>(sel)));
 						std::get<8>(data->ui) = true;
 						if (p_event.mouse_button.double_click && !std::get<3>(sel)) {
 							_edit_selected_project();
@@ -68667,6 +69237,13 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 			}
 			data->selected_project_idx = data->filtered_indices[cur_pos];
 			rebuild_filtered_list();
+			if (data->selected_project_idx >= 0 &&
+				data->selected_project_idx < (int)data->projects.size()) {
+				const ProjectEntry& sel = data->projects[data->selected_project_idx];
+				if (!std::get<3>(sel)) {
+					_ensure_project_build_script(std::get<1>(sel), std::get<0>(sel));
+				}
+			}
 			std::get<8>(data->ui) = true;
 		}
 	}
@@ -69131,6 +69708,7 @@ void ProjectManager::_edit_selected_project()
 		return;
 	}
 	const ProjectEntry& proj = data->projects[data->selected_project_idx];
+	_ensure_project_build_script(std::get<1>(proj), std::get<0>(proj));
 	data->pending_open_path = std::get<1>(proj);
 	data->pending_open_name = std::get<0>(proj);
 	data->pending_open_play = false;
@@ -69142,6 +69720,7 @@ void ProjectManager::_run_selected_project()
 		return;
 	}
 	const ProjectEntry& proj = data->projects[data->selected_project_idx];
+	_ensure_project_build_script(std::get<1>(proj), std::get<0>(proj));
 	data->pending_open_path = std::get<1>(proj);
 	data->pending_open_name = std::get<0>(proj);
 	data->pending_open_play = true;
@@ -69153,6 +69732,7 @@ void ProjectManager::_open_selected_folder()
 		return;
 	}
 	const ProjectEntry& proj = data->projects[data->selected_project_idx];
+	_ensure_project_build_script(std::get<1>(proj), std::get<0>(proj));
 	Error err = OS::shell_show_in_file_manager(std::get<1>(proj), true);
 	data->status_text = (err == OK) ? vformat("Opened folder: %s", std::get<1>(proj))
 									: vformat("Could not open folder: %s", std::get<1>(proj));
@@ -69298,9 +69878,10 @@ void ProjectManager::_confirm_modal()
 		}
 
 		VoltaireProjectFile new_proj;
-		vltr_project_init(&new_proj, proj_name.utf8().get_data(), "res://MainScene.tscn");
+		vltr_project_init(&new_proj, proj_name.utf8().get_data(), "res://main.vscn");
 		fa->store_buffer((const uint8_t*)&new_proj, sizeof(new_proj));
 		fa->close();
+		_ensure_project_build_script(target_dir, proj_name);
 
 		int idx = register_project_dir(target_dir);
 		save_projects();
@@ -69322,6 +69903,7 @@ void ProjectManager::_confirm_modal()
 			return;
 		}
 		int idx = register_project_dir(raw_path);
+		_ensure_project_build_script(raw_path, std::get<0>(data->projects[idx]));
 		save_projects();
 		rebuild_filtered_list();
 		data->selected_project_idx = idx;

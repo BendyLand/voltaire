@@ -16465,7 +16465,15 @@ RID World3D::get_navigation_map() const
 
 RID World3D::get_space() const
 {
+#ifndef PHYSICS_3D_DISABLED
+	if (space.is_null() && PhysicsServer3D::is_initialized()) {
+		space = PhysicsServer3D::space_create();
+		PhysicsServer3D::space_set_active(space, true);
+	}
+	return space;
+#else
 	return RID();
+#endif
 }
 #endif // !defined(_3D_DISABLED)
 
@@ -33888,7 +33896,18 @@ RID World2D::get_navigation_map() const
 }
 #endif // NAVIGATION_2D_DISABLED
 
-RID World2D::get_space() const { return RID(); }
+RID World2D::get_space() const
+{
+#ifndef PHYSICS_2D_DISABLED
+	if (space.is_null() && PhysicsServer2D::is_initialized()) {
+		space = PhysicsServer2D::space_create();
+		PhysicsServer2D::space_set_active(space, true);
+	}
+	return space;
+#else
+	return RID();
+#endif
+}
 
 // --- navigation_mesh.cpp ---
 

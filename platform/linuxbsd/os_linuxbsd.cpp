@@ -32392,3 +32392,55 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(
 }
 
 #endif // VULKAN_ENABLED
+
+Error OS::open_dynamic_library(
+	const String& p_path, void*& p_library_handle, GDExtensionData* p_data)
+{
+	String path = p_path;
+	if (FileAccess::exists(path) && path.is_relative_path()) {
+		path = "./" + path;
+	} else if (!FileAccess::exists(path)) {
+		path = OS::get_executable_path().get_base_dir().path_join(p_path.get_file());
+	}
+
+	dlerror();
+	p_library_handle = dlopen(path.utf8().get_data(), RTLD_NOW);
+	if (!p_library_handle) {
+		const char* err = dlerror();
+		ERR_FAIL_V_MSG(ERR_CANT_OPEN,
+			vformat("Can't open dynamic library: %s. Error: %s.", p_path,
+				err ? String::utf8(err) : String("unknown")));
+	}
+
+	if (p_data != nullptr && p_data->first.second != nullptr) {
+		*p_data->first.second = path;
+	}
+	return OK;
+}
+
+Error OS::close_dynamic_library(void* p_library_handle)
+{
+	if (!p_library_handle) {
+		return ERR_INVALID_PARAMETER;
+	}
+	if (dlclose(p_library_handle) != 0) {
+		return ERR_CANT_OPEN;
+	}
+	return OK;
+}
+
+Error OS::get_dynamic_library_symbol_handle(
+	void* p_library_handle, const String& p_name, void*& p_symbol_handle, bool p_optional)
+{
+	ERR_FAIL_NULL_V(p_library_handle, ERR_INVALID_PARAMETER);
+	dlerror();
+	p_symbol_handle = dlsym(p_library_handle, p_name.utf8().get_data());
+	const char* err = dlerror();
+	if (err != nullptr) {
+		if (!p_optional) {
+			ERR_PRINT(vformat("Can't resolve symbol %s. Error: %s.", p_name, String::utf8(err)));
+		}
+		return ERR_CANT_RESOLVE;
+	}
+	return OK;
+}
