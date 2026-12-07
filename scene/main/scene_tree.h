@@ -647,6 +647,7 @@ private:
 
 		bool ready_notified : 1 = false;
 		bool ready_first : 1 = true;
+		bool queued_for_deletion : 1 = false;
 
 		mutable bool is_auto_translating : 1 = true;
 		mutable bool is_auto_translate_dirty : 1 = true;
@@ -1160,6 +1161,7 @@ public:
 	static String adjust_name_casing(const String& p_name);
 
 	void queue_free();
+	_FORCE_INLINE_ bool is_queued_for_deletion() const { return data.queued_for_deletion; }
 
 	// hacks for speed
 	static void init_node_hrcr();

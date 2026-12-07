@@ -618,12 +618,12 @@ void Renderer::initialize()
 
 void Renderer::finalize()
 {
-	RendererCompositor::finalize();
-	memdelete(canvas);
-	canvas = nullptr;
 	RendererSceneCull::finalize();
 	memdelete(viewport);
 	viewport = nullptr;
+	memdelete(canvas);
+	canvas = nullptr;
+	RendererCompositor::finalize();
 	canvas_render = nullptr;
 	RendererEnvironmentStorage::finalize();
 	RendererCompositorStorage::finalize();

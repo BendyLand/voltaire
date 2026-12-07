@@ -463,6 +463,10 @@ bool ProjectSettings::_load_resource_pack(
 Error ProjectSettings::_setup(
 	const String& p_path, const String& p_main_pack, bool p_upwards, bool p_ignore_override)
 {
+	// Reset any previous resource_path before querying OS::get_resource_dir(), which on
+	// desktop delegates back to ProjectSettings::get_resource_path().
+	data->resource_path = String();
+
 	if (!OS::get_resource_dir().is_empty()) {
 		// OS will call ProjectSettings->get_resource_path which will be empty if not overridden!
 		// If the OS would rather use a specific location, then it will not be empty.
@@ -618,6 +622,7 @@ Error ProjectSettings::_setup(
 	}
 
 	if (!found) {
+		data->resource_path = String();
 		return err;
 	}
 
@@ -59665,6 +59670,12 @@ namespace EditorUI
 		// Output log
 		Vector<String> logs;
 
+		// Asynchronous build_game.sh runner state
+		ProcessID build_pid = 0;
+		String build_log_path;
+		int64_t build_log_offset = 0;
+		uint64_t build_start_msec = 0;
+
 		bool pending_return_to_pm = false;
 	};
 
@@ -59696,6 +59707,7 @@ namespace EditorUI
 	void _switch_view_script();
 	void _add_node();
 	void _save_all();
+	void _build_game();
 	void _toggle_play();
 	void _stop_and_edit();
 	void _reset_simulation();
@@ -59729,6 +59741,7 @@ namespace EditorUI
 
 	bool _can_modify_selected_node();
 	bool _can_delete_selected_node();
+	bool _can_build_game();
 } // namespace EditorUI
 
 class XMLParser;
@@ -59803,6 +59816,12 @@ namespace ProjectManager
 		String pending_open_path;
 		String pending_open_name;
 		bool pending_open_play = false;
+
+		ProcessID build_pid = 0;
+		String build_project_name;
+		String build_log_path;
+		int64_t build_log_offset = 0;
+		uint64_t build_start_msec = 0;
 	};
 
 	inline Data* data = nullptr;
@@ -59827,6 +59846,7 @@ namespace ProjectManager
 	void _open_donate_page();
 	void _edit_selected_project();
 	void _run_selected_project();
+	void _build_selected_project();
 	void _open_selected_folder();
 	void _toggle_favorite_selected();
 	void _remove_selected_project();
@@ -59837,6 +59857,7 @@ namespace ProjectManager
 
 	bool _has_valid_selected_project();
 	bool _has_any_selected_project();
+	bool _can_build_selected_project();
 	bool _read_voltaire_project(const String& p_dir, VoltaireProjectFile* r_out);
 	String _get_default_projects_dir();
 	void _scan_dir_for_projects(
@@ -62556,7 +62577,10 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 #if !defined(THREADS_ENABLED)
 	separate_thread_render = 0;
 #endif
-	OS::_separate_thread_render = separate_thread_render;
+	if (separate_thread_render < 0) {
+		separate_thread_render = 0;
+	}
+	OS::_separate_thread_render = (separate_thread_render != 0);
 
 	/* Determine audio and video drivers */
 
@@ -65515,6 +65539,333 @@ bool _ensure_project_build_script(const String& p_project_dir, const String& p_p
 #endif
 	return true;
 }
+
+bool _project_has_cpp_sources(const String& p_clean_dir)
+{
+	if (FileAccess::exists(p_clean_dir.path_join("game.cpp"))) {
+		return true;
+	}
+	const String dirs_to_check[2] = { p_clean_dir, p_clean_dir.path_join("src") };
+	for (int d = 0; d < 2; d++) {
+		if (!DirAccess::dir_exists_absolute(dirs_to_check[d])) {
+			continue;
+		}
+		Ref<DirAccess> da = DirAccess::open(dirs_to_check[d]);
+		if (da.is_null()) {
+			continue;
+		}
+		da->list_dir_begin();
+		String item = da->get_next();
+		while (!item.is_empty()) {
+			if (!da->current_is_dir() && item.to_lower().ends_with(".cpp")) {
+				da->list_dir_end();
+				return true;
+			}
+			item = da->get_next();
+		}
+		da->list_dir_end();
+	}
+	return false;
+}
+
+bool _ensure_project_starter_game_source(const String& p_project_dir, const String& p_project_name = String())
+{
+	if (p_project_dir.is_empty() || p_project_dir.begins_with("res://")) {
+		return false;
+	}
+	String clean_dir = p_project_dir.simplify_path();
+	if (!DirAccess::dir_exists_absolute(clean_dir) ||
+		!FileAccess::exists(clean_dir.path_join("project.vltr"))) {
+		return false;
+	}
+	if (_project_has_cpp_sources(clean_dir)) {
+		return false;
+	}
+
+	String game_cpp_path = clean_dir.path_join("game.cpp");
+	Ref<FileAccess> fa = FileAccess::open(game_cpp_path, FileAccess::WRITE);
+	if (fa.is_null()) {
+		return false;
+	}
+
+	String proj_title = p_project_name.strip_edges();
+	if (proj_title.is_empty()) {
+		proj_title = UIDraw::read_project_name(clean_dir);
+	}
+	if (proj_title.is_empty()) {
+		proj_title = clean_dir.get_file();
+	}
+	String escaped_title = proj_title.replace("\\", "\\\\").replace("\"", "\\\"");
+
+	String content =
+		"// " + proj_title + " - Voltaire Engine C++ Game Module\n"
+		"// Compile into bin/libgame.so with: ./build_game.sh\n"
+		"\n"
+		"// ===========================================================================\n"
+		"// Engine Headers (Core, Servers & SceneTree)\n"
+		"// ===========================================================================\n"
+		"#include \"core/typedefs.h\"\n"
+		"#include \"core/os/memory.h\"\n"
+		"#include \"core/os/os.h\"\n"
+		"#include \"core/io/file_access.h\"\n"
+		"#include \"core/math/vector2.h\"\n"
+		"#include \"core/string/ustring.h\"\n"
+		"#include \"servers/display/display_server.h\"\n"
+		"#include \"scene/main/scene_tree.h\"\n"
+		"\n"
+		"#include <cmath>\n"
+		"\n"
+		"// ===========================================================================\n"
+		"// Starter Sample (safe to remove or replace with your own game logic)\n"
+		"// ===========================================================================\n"
+		"namespace {\n"
+		"\n"
+		"constexpr float ARENA_W = 1152.0f;\n"
+		"constexpr float ARENA_H = 648.0f;\n"
+		"\n"
+		"double g_elapsed = 0.0;\n"
+		"Node2D* g_player = nullptr;\n"
+		"Node2D* g_hud = nullptr;\n"
+		"\n"
+		"void draw_player(CanvasItem* p_item) {\n"
+		"\tfloat pulse = 24.0f + 3.0f * std::sin(static_cast<float>(g_elapsed * 5.0));\n"
+		"\tp_item->draw_circle(Point2(), pulse, Color(0.18f, 0.82f, 0.98f, 0.22f));\n"
+		"\tp_item->draw_rect(Rect2(Point2(-16.0f, -16.0f), Size2(32.0f, 32.0f)), Color(0.20f, 0.85f, 0.98f, 1.0f));\n"
+		"\tp_item->draw_rect(Rect2(Point2(-6.0f, -6.0f), Size2(12.0f, 12.0f)), Color(0.95f, 0.98f, 1.0f, 1.0f));\n"
+		"}\n"
+		"\n"
+		"void on_player_physics(Node* p_node, double p_delta, void* p_ud) {\n"
+		"\t(void)p_ud;\n"
+		"\tNode2D* self = static_cast<Node2D*>(p_node);\n"
+		"\tVector2 dir;\n"
+		"\tif (Input::is_initialized()) {\n"
+		"\t\tif (Input::is_key_pressed(Key::LEFT) || Input::is_key_pressed(Key::A)) {\n"
+		"\t\t\tdir.x -= 1.0f;\n"
+		"\t\t}\n"
+		"\t\tif (Input::is_key_pressed(Key::RIGHT) || Input::is_key_pressed(Key::D)) {\n"
+		"\t\t\tdir.x += 1.0f;\n"
+		"\t\t}\n"
+		"\t\tif (Input::is_key_pressed(Key::UP) || Input::is_key_pressed(Key::W)) {\n"
+		"\t\t\tdir.y -= 1.0f;\n"
+		"\t\t}\n"
+		"\t\tif (Input::is_key_pressed(Key::DOWN) || Input::is_key_pressed(Key::S)) {\n"
+		"\t\t\tdir.y += 1.0f;\n"
+		"\t\t}\n"
+		"\t}\n"
+		"\tif (dir.length_squared() > 0.0f) {\n"
+		"\t\tdir = dir.normalized();\n"
+		"\t}\n"
+		"\tconst float speed = 420.0f;\n"
+		"\tPoint2 pos = self->get_position() + dir * (speed * static_cast<float>(p_delta));\n"
+		"\tpos.x = CLAMP(pos.x, 24.0f, ARENA_W - 24.0f);\n"
+		"\tpos.y = CLAMP(pos.y, 64.0f, ARENA_H - 24.0f);\n"
+		"\tself->set_position(pos);\n"
+		"\tself->queue_redraw();\n"
+		"}\n"
+		"\n"
+		"void on_player_input(Node* p_node, const InputEvent& p_event, void* p_ud) {\n"
+		"\t(void)p_node;\n"
+		"\t(void)p_ud;\n"
+		"\tif (p_event.type == InputEventType::KEY && p_event.pressed && !p_event.key.echo &&\n"
+		"\t\tp_event.key.keycode == Key::ESCAPE) {\n"
+		"\t\tSceneTree::quit();\n"
+		"\t}\n"
+		"}\n"
+		"\n"
+		"void draw_hud(CanvasItem* p_item) {\n"
+		"\tp_item->draw_rect(Rect2(Point2(16.0f, 12.0f), Size2(ARENA_W - 32.0f, 38.0f)),\n"
+		"\t\tColor(0.06f, 0.09f, 0.16f, 0.88f));\n"
+		"\tRef<Font> font = ThemeDB::is_initialized() ? ThemeDB::get_fallback_font() : Ref<Font>();\n"
+		"\tif (font.is_valid()) {\n"
+		"\t\tp_item->draw_string(font.ptr(), Point2(28.0f, 36.0f),\n"
+		"\t\t\tString::utf8(\"" + escaped_title + "  |  WASD / Arrows: Move   ESC: Quit\"),\n"
+		"\t\t\tHORIZONTAL_ALIGNMENT_LEFT, -1.0f, 16, Color(0.90f, 0.96f, 1.0f, 1.0f));\n"
+		"\t}\n"
+		"}\n"
+		"\n"
+		"} // namespace\n"
+		"// --- End Starter Sample ---\n"
+		"\n"
+		"// ===========================================================================\n"
+		"// Voltaire Dynamic Game Module Entrypoints\n"
+		"// ===========================================================================\n"
+		"\n"
+		"extern \"C\" void voltaire_game_init(Window* p_root) {\n"
+		"\tg_elapsed = 0.0;\n"
+		"\tp_root->set_title(\"" + escaped_title + "\");\n"
+		"\n"
+		"\tg_player = memnew(Node2D);\n"
+		"\tg_player->set_name(\"Player\");\n"
+		"\tg_player->set_position(Point2(ARENA_W * 0.5f, ARENA_H * 0.5f));\n"
+		"\tg_player->draw_callback = &draw_player;\n"
+		"\tg_player->set_physics_process_callback(&on_player_physics, nullptr);\n"
+		"\tg_player->set_input_callback(&on_player_input, nullptr);\n"
+		"\tp_root->add_child(g_player);\n"
+		"\n"
+		"\tg_hud = memnew(Node2D);\n"
+		"\tg_hud->set_name(\"Hud\");\n"
+		"\tg_hud->set_z_index(10);\n"
+		"\tg_hud->draw_callback = &draw_hud;\n"
+		"\tp_root->add_child(g_hud);\n"
+		"\tg_hud->queue_redraw();\n"
+		"}\n"
+		"\n"
+		"extern \"C\" void voltaire_game_process(double p_delta) {\n"
+		"\tg_elapsed += p_delta;\n"
+		"\tif (g_player && g_player->is_inside_tree()) {\n"
+		"\t\tg_player->queue_redraw();\n"
+		"\t}\n"
+		"}\n"
+		"\n"
+		"extern \"C\" void voltaire_game_physics_process(double p_delta) {\n"
+		"\t(void)p_delta;\n"
+		"}\n"
+		"\n"
+		"extern \"C\" void voltaire_game_shutdown() {\n"
+		"\tg_player = nullptr;\n"
+		"\tg_hud = nullptr;\n"
+		"}\n";
+
+	fa->store_string(content);
+	fa->close();
+	return true;
+}
+
+bool _start_project_build_process(const String& p_project_dir, const String& p_project_name,
+	ProcessID* r_pid, String* r_log_path, String* r_error_msg)
+{
+	if (r_pid) {
+		*r_pid = 0;
+	}
+	if (p_project_dir.is_empty() || p_project_dir.begins_with("res://")) {
+		if (r_error_msg) {
+			*r_error_msg = "Invalid project directory.";
+		}
+		return false;
+	}
+	String clean_dir = p_project_dir.simplify_path();
+	if (!DirAccess::dir_exists_absolute(clean_dir)) {
+		if (r_error_msg) {
+			*r_error_msg = "Project directory does not exist: " + clean_dir;
+		}
+		return false;
+	}
+
+	_ensure_project_build_script(clean_dir, p_project_name);
+	String script_path = clean_dir.path_join("build_game.sh");
+	if (!FileAccess::exists(script_path)) {
+		if (r_error_msg) {
+			*r_error_msg = "Could not find or generate build_game.sh in " + clean_dir;
+		}
+		return false;
+	}
+
+	String bin_dir = clean_dir.path_join("bin");
+	DirAccess::make_dir_recursive_absolute(bin_dir);
+	String log_path = bin_dir.path_join(".voltaire_build.log");
+	String exit_path = log_path + ".exit";
+	{
+		Ref<FileAccess> log_fa = FileAccess::open(log_path, FileAccess::WRITE);
+		if (log_fa.is_valid()) {
+			log_fa->close();
+		}
+		if (FileAccess::exists(exit_path)) {
+			Ref<DirAccess> da = DirAccess::open(bin_dir);
+			if (da.is_valid()) {
+				da->remove(exit_path.get_file());
+			}
+		}
+	}
+
+	List<String> args;
+	args.push_back("-c");
+	args.push_back("cd \"$1\" && \"$2\" > \"$3\" 2>&1; rc=$?; printf '%d\\n' \"$rc\" > \"$4\"; exit \"$rc\"");
+	args.push_back("voltaire_build");
+	args.push_back(clean_dir);
+	args.push_back(script_path);
+	args.push_back(log_path);
+	args.push_back(exit_path);
+
+	ProcessID pid = 0;
+	Error err = OS::create_process("bash", args, &pid);
+	if (err != OK || pid == 0) {
+		if (r_error_msg) {
+			*r_error_msg = "Failed to spawn bash for build_game.sh.";
+		}
+		return false;
+	}
+
+	if (r_pid) {
+		*r_pid = pid;
+	}
+	if (r_log_path) {
+		*r_log_path = log_path;
+	}
+	return true;
+}
+
+void _drain_build_log_lines(
+	const String& p_log_path, int64_t& r_offset, bool p_flush_partial, Vector<String>& r_lines)
+{
+	if (p_log_path.is_empty() || !FileAccess::exists(p_log_path)) {
+		return;
+	}
+	Ref<FileAccess> fa = FileAccess::open(p_log_path, FileAccess::READ);
+	if (fa.is_null()) {
+		return;
+	}
+	int64_t total_len = (int64_t)fa->get_length();
+	if (total_len <= r_offset) {
+		return;
+	}
+	fa->seek((uint64_t)r_offset);
+	int64_t to_read = total_len - r_offset;
+	Vector<uint8_t> buf;
+	buf.resize((int)to_read);
+	int64_t got = (int64_t)fa->get_buffer(buf.ptrw(), (uint64_t)to_read);
+	if (got <= 0) {
+		return;
+	}
+
+	int64_t consumed = 0;
+	if (!p_flush_partial) {
+		for (int64_t i = got - 1; i >= 0; i--) {
+			if (buf[(int)i] == '\n') {
+				consumed = i + 1;
+				break;
+			}
+		}
+		if (consumed <= 0) {
+			return;
+		}
+	} else {
+		consumed = got;
+	}
+
+	String chunk = String::utf8((const char*)buf.ptr(), (int)consumed);
+	r_offset += consumed;
+	Vector<String> split = chunk.split("\n", false);
+	for (int i = 0; i < split.size(); i++) {
+		String line = split[i].trim_suffix("\r").strip_edges(false, true);
+		if (!line.is_empty()) {
+			r_lines.push_back(line);
+		}
+	}
+}
+
+int _read_build_exit_code(const String& p_log_path)
+{
+	String exit_path = p_log_path + ".exit";
+	if (p_log_path.is_empty() || !FileAccess::exists(exit_path)) {
+		return -1;
+	}
+	Error err = OK;
+	String txt = FileAccess::get_file_as_string(exit_path, &err).strip_edges();
+	if (err != OK || txt.is_empty()) {
+		return -1;
+	}
+	return (int)txt.to_int();
+}
 } // namespace
 
 bool EditorUI::_can_modify_selected_node()
@@ -65528,6 +65879,11 @@ bool EditorUI::_can_delete_selected_node()
 	// Keep index 0 (Root) so scene always has a root node
 	return data && data->selected_entity_idx > 0 &&
 		   data->selected_entity_idx < (int)data->entities.size();
+}
+
+bool EditorUI::_can_build_game()
+{
+	return data && !data->playing && data->build_pid == 0 && !data->project_path.is_empty();
 }
 
 void EditorUI::add_log(const String& p_msg)
@@ -65794,7 +66150,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	std::get<2>(data->inspector_name_field) = "Node";
 
 	// Top toolbar buttons: [0]=< Project List, [1]=2D, [2]=3D, [3]=Script,
-	// [4]=Project, [5]=+ Add Node, [6]=Save, [7]=Play
+	// [4]=Project, [5]=+ Add Node, [6]=Save, [7]=Build, [8]=Play
 	ui_buttons_add(data->top_buttons, "< Project List", &EditorUI::_back_to_project_list);
 	ui_buttons_add(data->top_buttons, "2D", &EditorUI::_switch_view_2d, nullptr, false, true);
 	ui_buttons_add(data->top_buttons, "3D", &EditorUI::_switch_view_3d);
@@ -65802,6 +66158,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	ui_buttons_add(data->top_buttons, "Project", &EditorUI::_open_project_settings);
 	ui_buttons_add(data->top_buttons, "+ Add Node", &EditorUI::_add_node);
 	ui_buttons_add(data->top_buttons, "Save", &EditorUI::_save_all);
+	ui_buttons_add(data->top_buttons, "Build", &EditorUI::_build_game, &EditorUI::_can_build_game);
 	ui_buttons_add(data->top_buttons, "Play", &EditorUI::_toggle_play, nullptr, true);
 
 	// Dock & viewport utility buttons: [0]=+ Node, [1]=+ Script, [2]=Refresh, [3]=Reset View,
@@ -65879,6 +66236,10 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	ui_buttons_add(data->runtime_buttons, "Stop", &EditorUI::_toggle_play, nullptr, true);
 
 	bool generated_build_helper = _ensure_project_build_script(data->project_path, data->project_name);
+	bool generated_starter_cpp = false;
+	if (!FileAccess::exists(_resolve_editor_scene_file(data->project_path, data->project_data))) {
+		generated_starter_cpp = _ensure_project_starter_game_source(data->project_path, data->project_name);
+	}
 	load_scene();
 	scan_project_files();
 
@@ -65896,6 +66257,9 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	add_log(vformat("Opened project '%s' (%s)", data->project_name, data->project_path));
 	if (generated_build_helper) {
 		add_log("Generated helper script: res://build_game.sh");
+	}
+	if (generated_starter_cpp) {
+		add_log("Generated starter module: res://game.cpp (compile with ./build_game.sh)");
 	}
 
 	if (DisplayServer::is_initialized()) {
@@ -65935,6 +66299,10 @@ void EditorUI::start_play()
 		stop_play();
 		return;
 	}
+	if (data->build_pid != 0) {
+		add_log("Build in progress — wait for build_game.sh to finish before pressing Play.");
+		return;
+	}
 
 	if (!data->project_path.is_empty()) {
 		ProjectSettings::setup(data->project_path, String(), false, false);
@@ -65971,6 +66339,9 @@ void EditorUI::start_play()
 			GameModule::initialize_root(root);
 			add_log("Running native C++ GameModule (ESC or F8 to stop).");
 		} else {
+			if (_project_has_cpp_sources(data->project_path)) {
+				add_log("Note: C++ source found without bin/libgame.so. Run ./build_game.sh to compile native module.");
+			}
 			String scene_file = _resolve_editor_scene_file(data->project_path, data->project_data);
 			int spawned = SceneTree::load_vscn_scene(scene_file, root);
 			if (spawned <= 0) {
@@ -66441,12 +66812,18 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			return;
 		}
 
-		if (code == Key::F5 && !data->playing) {
+		if (data->playing) {
+			if (code == Key::F8 || code == Key::ESCAPE) {
+				stop_play();
+			}
+			return;
+		}
+		if (code == Key::F5) {
 			start_play();
 			return;
 		}
-		if ((code == Key::F8 || code == Key::ESCAPE) && data->playing) {
-			stop_play();
+		if ((code == Key::F7 || (p_event.is_ctrl_pressed() && code == Key::B)) && !data->playing) {
+			_build_game();
 			return;
 		}
 		if (p_event.is_ctrl_pressed() && code == Key::S && !data->playing) {
@@ -66609,6 +66986,28 @@ void EditorUI::poll(double p_delta)
 	}
 
 	ui_ctx_sync_window_size(data->ui);
+
+	if (data->build_pid != 0) {
+		Vector<String> build_lines;
+		bool still_running = OS::is_process_running(data->build_pid);
+		_drain_build_log_lines(
+			data->build_log_path, data->build_log_offset, !still_running, build_lines);
+		for (int i = 0; i < build_lines.size(); i++) {
+			add_log("[build] " + build_lines[i]);
+		}
+		if (!still_running) {
+			int exit_code = _read_build_exit_code(data->build_log_path);
+			double secs = (double)(OS::get_ticks_msec() - data->build_start_msec) / 1000.0;
+			data->build_pid = 0;
+			scan_project_files();
+			if (exit_code == 0) {
+				add_log(vformat("Build succeeded (%.1fs) — press Play (F5) to run.", secs));
+			} else {
+				add_log(vformat("Build failed (exit code %d, %.1fs).", exit_code, secs));
+			}
+			std::get<8>(data->ui) = true;
+		}
+	}
 
 	if (data->playing) {
 		double dt = CLAMP(p_delta, 0.001, 0.05);
@@ -66780,10 +67179,13 @@ void EditorUI::process_and_draw()
 	UIDraw::draw_button(ci, font, data->top_buttons[0], 13);
 	left_cur += back_w + 14.0f;
 
-	// Right action buttons: [Project] [+ Add Node] [Save] [Play]
+	// Right action buttons: [Project] [+ Add Node] [Save] [Build] [Play]
+	std::get<0>(data->top_buttons[7]) = (data->build_pid != 0) ? "Building..." : "Build";
+	std::get<7>(data->top_buttons[7]) = (data->build_pid != 0);
 	float right_cur = W - pad - 10.0f;
-	const float right_widths[4] = {78.0f, 96.0f, 68.0f, 76.0f};
-	for (int idx = 7; idx >= 4; idx--) {
+	const float right_widths[5] = {
+		74.0f, 92.0f, 62.0f, (data->build_pid != 0) ? 90.0f : 68.0f, 72.0f};
+	for (int idx = 8; idx >= 4; idx--) {
 		float bw = right_widths[idx - 4];
 		if (right_cur - bw > left_cur + 40.0f) {
 			right_cur -= bw;
@@ -67114,7 +67516,7 @@ void EditorUI::process_and_draw()
 				}
 				font->draw_string(ci,
 					Point2(shdr.position.x + 12.0f, UIDraw::centered_baseline_y(font, shdr, 13)),
-					fname + "   (Click below to type, Ctrl+S or Save to write to disk)",
+					fname + "   (Click below to type  |  Ctrl+S: Save  |  F7 / Ctrl+B: Build  |  F5: Play)",
 					HORIZONTAL_ALIGNMENT_LEFT, MAX(0.0f, shdr.size.x - 24.0f), 13, col_text);
 			}
 
@@ -67471,6 +67873,41 @@ void EditorUI::_save_all()
 	if (!data->open_file_path.is_empty() && data->script_dirty) {
 		save_open_text_file();
 	}
+}
+
+void EditorUI::_build_game()
+{
+	if (!data || data->playing) {
+		return;
+	}
+	if (data->build_pid != 0) {
+		add_log("A build is already running.");
+		return;
+	}
+	if (!data->open_file_path.is_empty() && data->script_dirty) {
+		save_open_text_file();
+	}
+	if (data->scene_dirty) {
+		save_scene();
+	}
+
+	GameModule::unload();
+
+	String err_msg;
+	ProcessID pid = 0;
+	String log_path;
+	if (!_start_project_build_process(
+			data->project_path, data->project_name, &pid, &log_path, &err_msg)) {
+		add_log("Build launch error: " + err_msg);
+		return;
+	}
+
+	data->build_pid = pid;
+	data->build_log_path = log_path;
+	data->build_log_offset = 0;
+	data->build_start_msec = OS::get_ticks_msec();
+	add_log("Running res://build_game.sh ...");
+	std::get<8>(data->ui) = true;
 }
 
 void EditorUI::_toggle_play()
@@ -68807,6 +69244,11 @@ bool ProjectManager::_has_any_selected_project()
 		   data->selected_project_idx < (int)data->projects.size();
 }
 
+bool ProjectManager::_can_build_selected_project()
+{
+	return _has_valid_selected_project() && data->build_pid == 0;
+}
+
 void ProjectManager::load_projects()
 {
 	if (!data) {
@@ -68961,6 +69403,8 @@ void ProjectManager::initialize(RID p_viewport_rid, Size2i p_size)
 		&ProjectManager::_has_valid_selected_project, true);
 	ui_buttons_add(data->sidebar_buttons, "Run", &ProjectManager::_run_selected_project,
 		&ProjectManager::_has_valid_selected_project);
+	ui_buttons_add(data->sidebar_buttons, "Build", &ProjectManager::_build_selected_project,
+		&ProjectManager::_can_build_selected_project);
 	ui_buttons_add(data->sidebar_buttons, "Open Folder", &ProjectManager::_open_selected_folder,
 		&ProjectManager::_has_valid_selected_project);
 	ui_buttons_add(data->sidebar_buttons, "Favorite", &ProjectManager::_toggle_favorite_selected,
@@ -69270,6 +69714,37 @@ void ProjectManager::poll()
 	}
 
 	ui_ctx_sync_window_size(data->ui);
+
+	if (data->build_pid != 0) {
+		Vector<String> build_lines;
+		bool still_running = OS::is_process_running(data->build_pid);
+		_drain_build_log_lines(
+			data->build_log_path, data->build_log_offset, !still_running, build_lines);
+		if (!build_lines.is_empty()) {
+			data->status_text = "[" + data->build_project_name + "] " + build_lines[build_lines.size() - 1];
+			std::get<8>(data->ui) = true;
+		}
+		if (!still_running) {
+			int exit_code = _read_build_exit_code(data->build_log_path);
+			double secs = (double)(OS::get_ticks_msec() - data->build_start_msec) / 1000.0;
+			data->build_pid = 0;
+			for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
+				if (std::get<2>(data->sidebar_buttons[i]) == &ProjectManager::_build_selected_project) {
+					std::get<0>(data->sidebar_buttons[i]) = "Build";
+					std::get<7>(data->sidebar_buttons[i]) = false;
+				}
+			}
+			if (exit_code == 0) {
+				data->status_text = vformat(
+					"Built '%s' (bin/libgame.so) in %.1fs.", data->build_project_name, secs);
+			} else {
+				String tail = build_lines.is_empty() ? String() : (" — " + build_lines[build_lines.size() - 1]);
+				data->status_text = vformat("Build failed for '%s' (exit code %d)%s",
+					data->build_project_name, exit_code, tail);
+			}
+			std::get<8>(data->ui) = true;
+		}
+	}
 
 	if (std::get<8>(data->ui)) {
 		std::get<8>(data->ui) = false;
@@ -69719,11 +70194,46 @@ void ProjectManager::_run_selected_project()
 	if (!_has_valid_selected_project()) {
 		return;
 	}
+	if (data->build_pid != 0) {
+		data->status_text = "Build in progress — wait for build_game.sh to finish before running.";
+		std::get<8>(data->ui) = true;
+		return;
+	}
 	const ProjectEntry& proj = data->projects[data->selected_project_idx];
 	_ensure_project_build_script(std::get<1>(proj), std::get<0>(proj));
 	data->pending_open_path = std::get<1>(proj);
 	data->pending_open_name = std::get<0>(proj);
 	data->pending_open_play = true;
+}
+
+void ProjectManager::_build_selected_project()
+{
+	if (!_can_build_selected_project()) {
+		return;
+	}
+	const ProjectEntry& proj = data->projects[data->selected_project_idx];
+	String err_msg;
+	ProcessID pid = 0;
+	String log_path;
+	if (!_start_project_build_process(
+			std::get<1>(proj), std::get<0>(proj), &pid, &log_path, &err_msg)) {
+		data->status_text = "Build error: " + err_msg;
+		std::get<8>(data->ui) = true;
+		return;
+	}
+	data->build_pid = pid;
+	data->build_project_name = std::get<0>(proj);
+	data->build_log_path = log_path;
+	data->build_log_offset = 0;
+	data->build_start_msec = OS::get_ticks_msec();
+	data->status_text = vformat("Building '%s' via build_game.sh ...", data->build_project_name);
+	for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
+		if (std::get<2>(data->sidebar_buttons[i]) == &ProjectManager::_build_selected_project) {
+			std::get<0>(data->sidebar_buttons[i]) = "Building...";
+			std::get<7>(data->sidebar_buttons[i]) = true;
+		}
+	}
+	std::get<8>(data->ui) = true;
 }
 
 void ProjectManager::_open_selected_folder()
@@ -69882,6 +70392,7 @@ void ProjectManager::_confirm_modal()
 		fa->store_buffer((const uint8_t*)&new_proj, sizeof(new_proj));
 		fa->close();
 		_ensure_project_build_script(target_dir, proj_name);
+		_ensure_project_starter_game_source(target_dir, proj_name);
 
 		int idx = register_project_dir(target_dir);
 		save_projects();

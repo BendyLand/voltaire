@@ -3577,10 +3577,11 @@ static SafeRefCount node_hrcr_count;
 
 void Node::queue_free()
 {
-	if (!SceneTree::data) {
+	if (data.queued_for_deletion) {
 		return;
 	}
-	if (!SceneTree::data->delete_queue.find(this)) {
+	data.queued_for_deletion = true;
+	if (SceneTree::data) {
 		SceneTree::data->delete_queue.push_back(this);
 	}
 }
@@ -4823,6 +4824,12 @@ Size2 Node::get_custom_draw_size() const
 Node::~Node()
 {
 	_node_vscn_extra.erase(this);
+	if (SceneTree::data) {
+		if (data.queued_for_deletion) {
+			SceneTree::data->delete_queue.erase(this);
+		}
+		SceneTree::node_removed(this);
+	}
 	if (data.owner) {
 		_clean_up_owner();
 	}
