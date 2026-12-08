@@ -4346,6 +4346,10 @@ public:
 	static void clear_quit_request();
 	static void clear_runtime_children();
 	static int load_vscn_scene(const String& p_scene_path, Node* p_parent = nullptr);
+#ifndef VOLTAIRE_GAME_MODULE
+	static void set_editor_preview(bool p_enabled);
+	static bool is_editor_preview();
+#endif
 
 #ifdef TOOLS_ENABLED
 	static void get_argument_options(

@@ -1293,6 +1293,32 @@ void SceneTree::_flush_ugc() {}
 
 void SceneTree::_accessibility_notify_change(Node const*, bool) {}
 
+static bool s_scene_tree_editor_preview = false;
+
+void SceneTree::set_editor_preview(bool p_enabled)
+{
+	if (s_scene_tree_editor_preview == p_enabled) {
+		return;
+	}
+	s_scene_tree_editor_preview = p_enabled;
+	const bool phys_active = !p_enabled && !is_paused() && !is_suspended();
+#ifndef PHYSICS_3D_DISABLED
+	if (PhysicsServer3D::is_initialized()) {
+		PhysicsServer3D::set_active(phys_active);
+	}
+#endif
+#ifndef PHYSICS_2D_DISABLED
+	if (PhysicsServer2D::is_initialized()) {
+		PhysicsServer2D::set_active(phys_active);
+	}
+#endif
+}
+
+bool SceneTree::is_editor_preview()
+{
+	return s_scene_tree_editor_preview;
+}
+
 bool SceneTree::physics_process(double p_time)
 {
 	if (!data) {
@@ -1300,11 +1326,13 @@ bool SceneTree::physics_process(double p_time)
 	}
 	data->physics_process_time = p_time;
 	flush_transform_notifications();
-	_process(true);
-	GameModule::physics_tick(p_time);
-	_flush_ugc();
-	process_timers(p_time, true);
-	process_tweens(p_time, true);
+	if (!s_scene_tree_editor_preview) {
+		_process(true);
+		GameModule::physics_tick(p_time);
+		_flush_ugc();
+		process_timers(p_time, true);
+		process_tweens(p_time, true);
+	}
 	flush_transform_notifications();
 	_flush_delete_queue();
 	_call_idle_callbacks();
@@ -1318,11 +1346,13 @@ bool SceneTree::process(double p_time)
 	}
 	data->process_time = p_time;
 	flush_transform_notifications();
-	_process(false);
-	GameModule::frame_tick(p_time);
-	_flush_ugc();
-	process_timers(p_time, false);
-	process_tweens(p_time, false);
+	if (!s_scene_tree_editor_preview) {
+		_process(false);
+		GameModule::frame_tick(p_time);
+		_flush_ugc();
+		process_timers(p_time, false);
+		process_tweens(p_time, false);
+	}
 	flush_transform_notifications();
 	_flush_scene_change();
 	_flush_delete_queue();
@@ -5647,12 +5677,25 @@ void Node::_notification(int p_what)
 
 void Node::_validate_child_name(Node* p_child, bool p_force_human_readable)
 {
+	(void)p_force_human_readable;
 	String name = p_child->data.name;
-	if (name.is_empty() || data.children.has(name)) {
+	if (name.is_empty()) {
 		// Generate a guaranteed unique key so HashMap doesn't overwrite unnamed UI children
 		static uint64_t auto_id = 0;
-		name = vformat("@Node@%d", ++auto_id);
-		p_child->data.name = name;
+		p_child->data.name = vformat("@Node@%d", ++auto_id);
+	} else if (data.children.has(name)) {
+		if (name.begins_with("@")) {
+			static uint64_t auto_id_dup = 0;
+			p_child->data.name = vformat("@Node@%d", 1000000ULL + (++auto_id_dup));
+		} else {
+			int suffix = 2;
+			String cand = vformat("%s_%d", name, suffix);
+			while (data.children.has(cand)) {
+				suffix++;
+				cand = vformat("%s_%d", name, suffix);
+			}
+			p_child->data.name = cand;
+		}
 	}
 }
 
@@ -11945,10 +11988,28 @@ void Window::activate_standalone_viewport(const Size2i& p_size)
 	window_id = DisplayServerEnums::MAIN_WINDOW_ID;
 	size = p_size.maxi(1);
 	_set_size(size, 1, Size2(), true);
+	Renderer::viewport_set_parent_viewport(get_viewport_rid(), RID());
+	Renderer::viewport_set_disable_2d(get_viewport_rid(), false);
+	Renderer::viewport_set_active(get_viewport_rid(), false);
 	Renderer::viewport_set_active(get_viewport_rid(), true);
 	Renderer::viewport_set_update_mode(get_viewport_rid(), RSE::VIEWPORT_UPDATE_ALWAYS);
 	Renderer::viewport_attach_to_screen(
 		get_viewport_rid(), Rect2(Point2(), size), DisplayServerEnums::MAIN_WINDOW_ID);
+}
+
+void Window::activate_offscreen_preview(const Size2i& p_size, RID p_parent_viewport)
+{
+	window_id = DisplayServerEnums::INVALID_WINDOW_ID;
+	size = p_size.maxi(1);
+	_set_size(size, 1, Size2(), true);
+	Renderer::viewport_attach_to_screen(
+		get_viewport_rid(), Rect2(), DisplayServerEnums::INVALID_WINDOW_ID);
+	Renderer::viewport_set_active(get_viewport_rid(), false);
+	Renderer::viewport_set_active(get_viewport_rid(), true);
+	Renderer::viewport_set_update_mode(get_viewport_rid(), RSE::VIEWPORT_UPDATE_ALWAYS);
+	if (p_parent_viewport.is_valid()) {
+		Renderer::viewport_set_parent_viewport(p_parent_viewport, get_viewport_rid());
+	}
 }
 
 void Window::_notification(int p_what)

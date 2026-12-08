@@ -6477,6 +6477,9 @@ public:
 	void show();
 	void hide();
 	void activate_standalone_viewport(const Size2i& p_size);
+#ifndef VOLTAIRE_GAME_MODULE
+	void activate_offscreen_preview(const Size2i& p_size, RID p_parent_viewport = RID());
+#endif
 
 	void set_transient(bool p_transient);
 	bool is_transient() const;

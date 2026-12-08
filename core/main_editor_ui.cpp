@@ -9257,6 +9257,11 @@ namespace EditorUI
 
 	using ColorSwatch = Pair<Pair<Color, Rect2>, bool>;
 
+	// Live C++ preview tree entry:
+	// <0>=Node*, <1>=display_name, <2>=type_label, <3>=depth, <4>=badge_color,
+	// <5>=row_rect, <6>=arrow_rect, <7>=hovered, <8>=has_children
+	using CppNodeEntry = std::tuple<Node*, String, String, int, Color, Rect2, Rect2, bool, bool>;
+
 	struct Data
 	{
 		// Composed shared Canvas UI context, layout & widgets
@@ -9297,8 +9302,41 @@ namespace EditorUI
 		bool dragging_node_2d = false;
 		Vector2 drag_node_offset;
 		bool panning_viewport = false;
+		bool panning_3d_target = false;
 		float orbit_yaw = 0.65f;
 		float orbit_pitch = 0.42f;
+		float orbit_distance = 10.5f;
+		Vector3 orbit_target_3d = Vector3(0.0f, 1.0f, -4.0f);
+		float default_orbit_yaw = 0.65f;
+		float default_orbit_pitch = 0.42f;
+		float default_orbit_distance = 10.5f;
+		Vector3 default_orbit_target_3d = Vector3(0.0f, 1.0f, -4.0f);
+
+		// Live C++ GameModule offscreen preview state
+		bool cpp_preview_active = false;
+		bool cpp_has_3d_content = false;
+		bool cpp_has_2d_content = false;
+		bool use_game_cam_3d = false;
+		Size2i preview_vp_size;
+		Camera3D* editor_cam_3d = nullptr;
+		Camera3D* game_cam_3d = nullptr;
+		Light3D* editor_fallback_light = nullptr;
+		WorldEnvironment* editor_fallback_env = nullptr;
+		LocalVector<CppNodeEntry> cpp_nodes;
+		HashSet<String> expanded_cpp_paths;
+		String selected_cpp_path;
+		int selected_cpp_idx = 0;
+		bool dragging_cpp_node_2d = false;
+		Vector2 drag_cpp_offset_2d;
+		Point2 drag_cpp_start_local_2d;
+		Point2 drag_cpp_start_global_2d;
+		bool play_after_build = false;
+
+		// Dock scroll & hit-testing rects
+		int scene_scroll_idx = 0;
+		int fs_scroll_idx = 0;
+		Rect2 scene_dock_rect;
+		Rect2 fs_dock_rect;
 
 		// Scene & Inspector state
 		LocalVector<SceneEntity> entities;
@@ -9328,6 +9366,7 @@ namespace EditorUI
 
 		bool pending_return_to_pm = false;
 		uint32_t prewarm_frames = 0;
+		uint32_t preview_settle_frames = 0;
 	};
 
 	inline Data* data = nullptr;
@@ -9350,6 +9389,13 @@ namespace EditorUI
 	void save_open_text_file();
 	void start_play();
 	void stop_play();
+	bool refresh_cpp_preview(bool p_reset_camera = false);
+	void teardown_cpp_preview();
+	void rebuild_cpp_node_list();
+	void sync_preview_camera_and_viewport(const Rect2& p_vp_rect);
+	void sync_cpp_selected_node_position(Node* p_node, bool p_is_3d, const Vector3& p_old_local,
+		const Vector3& p_new_local, const Vector3& p_old_global, const Vector3& p_new_global);
+	void sync_cpp_selected_node_color(Node* p_node, const Color& p_old_col, const Color& p_new_col);
 
 	// Button callbacks
 	void _back_to_project_list();
@@ -9363,6 +9409,10 @@ namespace EditorUI
 	void _stop_and_edit();
 	void _reset_simulation();
 	void _reset_camera_view();
+	void _focus_selected_node();
+	void _toggle_preview_camera_mode();
+	void _reload_cpp_preview();
+	void _find_selected_in_cpp();
 	void _refresh_files();
 	void _new_script_file();
 	void _clear_output();
@@ -9372,6 +9422,8 @@ namespace EditorUI
 	void _nudge_pos_x_pos();
 	void _nudge_pos_y_neg();
 	void _nudge_pos_y_pos();
+	void _nudge_pos_z_neg();
+	void _nudge_pos_z_pos();
 	void _nudge_size_w_neg();
 	void _nudge_size_w_pos();
 	void _nudge_size_h_neg();
@@ -16041,18 +16093,1943 @@ int _read_build_exit_code(const String& p_log_path)
 	}
 	return (int)txt.to_int();
 }
+
+static const char* const k_editor_preview_cam_name = "__voltaire_editor_preview_cam__";
+static const char* const k_editor_preview_light_name = "__voltaire_editor_preview_light__";
+static const char* const k_editor_preview_env_name = "__voltaire_editor_preview_env__";
+
+bool _is_editor_preview_helper_node(const Node* p_node)
+{
+	if (!p_node) {
+		return false;
+	}
+	String nm = String(p_node->get_name());
+	return nm == k_editor_preview_cam_name || nm == k_editor_preview_light_name ||
+		   nm == k_editor_preview_env_name;
+}
+
+bool _is_project_cpp_build_stale(const String& p_project_dir)
+{
+	if (p_project_dir.is_empty() || !_project_has_cpp_sources(p_project_dir)) {
+		return false;
+	}
+#if defined(WINDOWS_ENABLED)
+	const char* lib_cands[] = { "bin/game.dll", "bin/libgame.dll", "game.dll", "libgame.dll" };
+#elif defined(MACOS_ENABLED)
+	const char* lib_cands[] = { "bin/libgame.dylib", "libgame.dylib", "bin/libgame.so" };
+#else
+	const char* lib_cands[] = { "bin/libgame.so", "libgame.so" };
+#endif
+	uint64_t lib_mtime = 0;
+	for (size_t i = 0; i < sizeof(lib_cands) / sizeof(lib_cands[0]); i++) {
+		String cand = p_project_dir.path_join(lib_cands[i]);
+		if (FileAccess::exists(cand)) {
+			lib_mtime = _file_mtime_ns(cand);
+			break;
+		}
+	}
+	if (lib_mtime == 0) {
+		return true;
+	}
+
+	const String dirs_to_check[2] = { p_project_dir, p_project_dir.path_join("src") };
+	for (int d = 0; d < 2; d++) {
+		if (!DirAccess::dir_exists_absolute(dirs_to_check[d])) {
+			continue;
+		}
+		Ref<DirAccess> da = DirAccess::open(dirs_to_check[d]);
+		if (da.is_null()) {
+			continue;
+		}
+		da->list_dir_begin();
+		String item = da->get_next();
+		while (!item.is_empty()) {
+			if (!da->current_is_dir()) {
+				String low = item.to_lower();
+				if (low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp")) {
+					uint64_t mt = _file_mtime_ns(dirs_to_check[d].path_join(item));
+					if (mt > lib_mtime) {
+						da->list_dir_end();
+						return true;
+					}
+				}
+			}
+			item = da->get_next();
+		}
+		da->list_dir_end();
+	}
+	return false;
+}
+
+String _cpp_node_rel_path(const Node* p_node, const Node* p_root)
+{
+	if (!p_node || p_node == p_root) {
+		return String();
+	}
+	String res = String(p_node->get_name());
+	const Node* cur = p_node->get_parent();
+	while (cur && cur != p_root) {
+		res = String(cur->get_name()) + "/" + res;
+		cur = cur->get_parent();
+	}
+	return res;
+}
+
+bool _extract_node3d_material_color(Node* p_node, Color& r_col)
+{
+	if (!p_node || _is_editor_preview_helper_node(p_node)) {
+		return false;
+	}
+	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+		Ref<Material> mat = mi->get_material_override();
+		if (mat.is_null() && mi->get_surface_override_material_count() > 0) {
+			mat = mi->get_surface_override_material(0);
+		}
+		if (mat.is_null() && mi->get_mesh().is_valid() && mi->get_mesh()->get_surface_count() > 0) {
+			mat = mi->get_mesh()->surface_get_material(0);
+		}
+		if (StandardMaterial3D* sm = dynamic_cast<StandardMaterial3D*>(mat.ptr())) {
+			r_col = sm->get_albedo();
+			r_col.a = 1.0f;
+			return true;
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		if (_extract_node3d_material_color(p_node->get_child(i, false), r_col)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void _apply_node3d_material_color(Node* p_node, const Color& p_col)
+{
+	if (!p_node || _is_editor_preview_helper_node(p_node)) {
+		return;
+	}
+	if (Light3D* lt = dynamic_cast<Light3D*>(p_node)) {
+		lt->set_color(p_col);
+	}
+	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+		Ref<StandardMaterial3D> dup;
+		dup.instantiate();
+		Ref<Material> cur = mi->get_material_override();
+		if (StandardMaterial3D* sm = dynamic_cast<StandardMaterial3D*>(cur.ptr())) {
+			dup->set_roughness(sm->get_roughness());
+			dup->set_metallic(sm->get_metallic());
+		}
+		dup->set_albedo(p_col);
+		mi->set_material_override(dup);
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		_apply_node3d_material_color(p_node->get_child(i, false), p_col);
+	}
+}
+
+void _describe_cpp_node(Node* p_node, String& r_type, Color& r_col)
+{
+	r_type = "Node";
+	r_col = Color(0.58f, 0.66f, 0.78f, 1.0f);
+	if (!p_node) {
+		return;
+	}
+	if (Camera3D* cam = dynamic_cast<Camera3D*>(p_node)) {
+		(void)cam;
+		r_type = "Camera3D";
+		r_col = Color(0.96f, 0.82f, 0.26f, 1.0f);
+		return;
+	}
+	if (Light3D* lt = dynamic_cast<Light3D*>(p_node)) {
+		RSE::LightType ltype = lt->get_light_type();
+		r_type = (ltype == RSE::LIGHT_DIRECTIONAL)
+					 ? "DirectionalLight3D"
+					 : ((ltype == RSE::LIGHT_OMNI) ? "OmniLight3D" : "SpotLight3D");
+		r_col = lt->get_color();
+		r_col.a = 1.0f;
+		return;
+	}
+	if (dynamic_cast<WorldEnvironment*>(p_node)) {
+		r_type = "WorldEnvironment";
+		r_col = Color(0.38f, 0.76f, 0.98f, 1.0f);
+		return;
+	}
+	if (PhysicsBody3D* pb3 = dynamic_cast<PhysicsBody3D*>(p_node)) {
+		switch (pb3->get_body_mode()) {
+		case PhysicsBody3D::MODE_STATIC:
+			r_type = "StaticBody3D";
+			r_col = Color(0.28f, 0.72f, 0.58f, 1.0f);
+			break;
+		case PhysicsBody3D::MODE_ANIMATABLE:
+			r_type = "AnimatableBody3D";
+			r_col = Color(0.72f, 0.46f, 0.98f, 1.0f);
+			break;
+		case PhysicsBody3D::MODE_CHARACTER:
+			r_type = "CharacterBody3D";
+			r_col = Color(0.18f, 0.86f, 0.98f, 1.0f);
+			break;
+		default:
+			r_type = "RigidBody3D";
+			r_col = Color(0.96f, 0.58f, 0.22f, 1.0f);
+			break;
+		}
+		_extract_node3d_material_color(pb3, r_col);
+		return;
+	}
+	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+		r_type = "MeshInstance3D";
+		r_col = Color(0.92f, 0.48f, 0.52f, 1.0f);
+		_extract_node3d_material_color(mi, r_col);
+		return;
+	}
+	if (dynamic_cast<CollisionShape3D*>(p_node)) {
+		r_type = "CollisionShape3D";
+		r_col = Color(0.26f, 0.82f, 0.76f, 1.0f);
+		return;
+	}
+	if (Node3D* n3 = dynamic_cast<Node3D*>(p_node)) {
+		r_type = "Node3D";
+		r_col = Color(0.90f, 0.44f, 0.54f, 1.0f);
+		_extract_node3d_material_color(n3, r_col);
+		return;
+	}
+	if (Sprite2D* sp = dynamic_cast<Sprite2D*>(p_node)) {
+		r_type = "Sprite2D";
+		Color sm = sp->get_self_modulate();
+		r_col = (sm == Color(1, 1, 1, 1)) ? Color(0.20f, 0.82f, 0.98f, 1.0f) : Color(sm.r, sm.g, sm.b, 1.0f);
+		return;
+	}
+	if (PhysicsBody2D* pb2 = dynamic_cast<PhysicsBody2D*>(p_node)) {
+		switch (pb2->get_body_mode()) {
+		case PhysicsBody2D::MODE_STATIC:
+			r_type = "StaticBody2D";
+			r_col = Color(0.24f, 0.78f, 0.56f, 1.0f);
+			break;
+		case PhysicsBody2D::MODE_CHARACTER:
+			r_type = "CharacterBody2D";
+			r_col = Color(0.18f, 0.86f, 0.98f, 1.0f);
+			break;
+		default:
+			r_type = "RigidBody2D";
+			r_col = Color(0.98f, 0.60f, 0.24f, 1.0f);
+			break;
+		}
+		return;
+	}
+	if (dynamic_cast<CollisionShape2D*>(p_node)) {
+		r_type = "CollisionShape2D";
+		r_col = Color(0.24f, 0.82f, 0.76f, 1.0f);
+		return;
+	}
+	if (Node2D* n2 = dynamic_cast<Node2D*>(p_node)) {
+		r_type = "Node2D";
+		Color sm = n2->get_self_modulate();
+		r_col = (sm == Color(1, 1, 1, 1)) ? Color(0.36f, 0.74f, 0.98f, 1.0f) : Color(sm.r, sm.g, sm.b, 1.0f);
+		return;
+	}
+	if (dynamic_cast<Control*>(p_node)) {
+		r_type = "Control";
+		r_col = Color(0.36f, 0.88f, 0.56f, 1.0f);
+		return;
+	}
+	if (dynamic_cast<Timer*>(p_node)) {
+		r_type = "Timer";
+		r_col = Color(0.86f, 0.74f, 0.38f, 1.0f);
+		return;
+	}
+}
+
+bool _shape3d_local_aabb(const Ref<Shape3D>& p_shape, AABB& r_aabb)
+{
+	if (p_shape.is_null()) {
+		return false;
+	}
+	switch (p_shape->get_shape_type()) {
+	case Shape3D::SHAPE_BOX: {
+		Vector3 sz = p_shape->get_size();
+		r_aabb = AABB(-sz * 0.5f, sz);
+		return true;
+	}
+	case Shape3D::SHAPE_SPHERE: {
+		float r = MAX(0.05f, p_shape->get_radius());
+		r_aabb = AABB(Vector3(-r, -r, -r), Vector3(r * 2.0f, r * 2.0f, r * 2.0f));
+		return true;
+	}
+	case Shape3D::SHAPE_CAPSULE:
+	case Shape3D::SHAPE_CYLINDER: {
+		float r = MAX(0.05f, p_shape->get_radius());
+		float h = MAX(r * 2.0f, p_shape->get_height());
+		r_aabb = AABB(Vector3(-r, -h * 0.5f, -r), Vector3(r * 2.0f, h, r * 2.0f));
+		return true;
+	}
+	default:
+		break;
+	}
+	return false;
+}
+
+void _gather_node3d_geometry_aabb(Node* p_node, AABB& r_aabb, bool& r_found)
+{
+	if (!p_node || _is_editor_preview_helper_node(p_node)) {
+		return;
+	}
+	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+		if (mi->is_visible_in_tree() && mi->get_mesh().is_valid()) {
+			AABB world_box = mi->get_global_transform().xform(mi->get_mesh()->get_aabb());
+			if (!r_found) {
+				r_aabb = world_box;
+				r_found = true;
+			} else {
+				r_aabb.merge_with(world_box);
+			}
+		}
+	} else if (CollisionShape3D* cs = dynamic_cast<CollisionShape3D*>(p_node)) {
+		AABB local_box;
+		if (_shape3d_local_aabb(cs->get_shape(), local_box)) {
+			AABB world_box = cs->get_global_transform().xform(local_box);
+			if (!r_found) {
+				r_aabb = world_box;
+				r_found = true;
+			} else {
+				r_aabb.merge_with(world_box);
+			}
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		_gather_node3d_geometry_aabb(p_node->get_child(i, false), r_aabb, r_found);
+	}
+}
+
+bool _compute_node3d_world_aabb(Node* p_node, AABB& r_aabb)
+{
+	Node3D* n3 = dynamic_cast<Node3D*>(p_node);
+	if (!n3) {
+		return false;
+	}
+	bool found = false;
+	_gather_node3d_geometry_aabb(n3, r_aabb, found);
+	if (!found) {
+		Vector3 p = n3->get_global_position();
+		r_aabb = AABB(p - Vector3(0.45f, 0.45f, 0.45f), Vector3(0.9f, 0.9f, 0.9f));
+	}
+	return true;
+}
+
+bool _compute_node2d_world_rect(Node* p_node, const Size2& p_canvas_sz, Rect2& r_rect)
+{
+	if (!p_node) {
+		return false;
+	}
+	if (Control* ctrl = dynamic_cast<Control*>(p_node)) {
+		r_rect = ctrl->get_global_rect();
+		if (r_rect.size.x < 8.0f || r_rect.size.y < 8.0f) {
+			r_rect.size = Size2(MAX(24.0f, r_rect.size.x), MAX(24.0f, r_rect.size.y));
+		}
+		return true;
+	}
+	Node2D* n2 = dynamic_cast<Node2D*>(p_node);
+	if (!n2) {
+		return false;
+	}
+	Point2 gp = n2->get_global_position();
+	if (Sprite2D* sp = dynamic_cast<Sprite2D*>(n2)) {
+		Size2 tsz(40.0f, 40.0f);
+		if (sp->get_texture().is_valid()) {
+			tsz = sp->get_texture()->get_size();
+		}
+		Vector2 sc = sp->get_global_scale().abs();
+		Size2 wsz(MAX(8.0f, tsz.x * sc.x), MAX(8.0f, tsz.y * sc.y));
+		Point2 tl = sp->is_centered() ? (gp - wsz * 0.5f) : gp;
+		tl += sp->get_offset() * sc;
+		r_rect = Rect2(tl, wsz);
+		return true;
+	}
+	Size2 csz = n2->get_custom_draw_size();
+	if (csz.x > 1.0f && csz.y > 1.0f) {
+		r_rect = Rect2(gp - csz * 0.5f, csz);
+		return true;
+	}
+	// Check direct Sprite2D or CollisionShape2D children (e.g. DefenderShip -> HeroShipSprite, StaticBody2D -> CollisionShape2D)
+	bool has_sub = false;
+	Rect2 merged;
+	for (int i = 0; i < n2->get_child_count(false); i++) {
+		Node* ch = n2->get_child(i, false);
+		if (CollisionShape2D* cs2 = dynamic_cast<CollisionShape2D*>(ch)) {
+			if (cs2->get_shape().is_valid()) {
+				Rect2 sr = cs2->get_shape()->get_rect();
+				sr.position += cs2->get_global_position();
+				merged = has_sub ? merged.merge(sr) : sr;
+				has_sub = true;
+			}
+		} else if (Sprite2D* sp2 = dynamic_cast<Sprite2D*>(ch)) {
+			Rect2 sr;
+			if (_compute_node2d_world_rect(sp2, p_canvas_sz, sr)) {
+				merged = has_sub ? merged.merge(sr) : sr;
+				has_sub = true;
+			}
+		}
+	}
+	if (has_sub) {
+		r_rect = merged;
+		return true;
+	}
+	// Full-canvas layer nodes (e.g. Backdrop, WorldLayer, HudLayer at origin)
+	String nm_low = String(n2->get_name()).to_lower();
+	if (gp.length_squared() < 1.0f &&
+		(nm_low.contains("backdrop") || nm_low.contains("layer") || nm_low.contains("hud"))) {
+		if (nm_low.contains("hud")) {
+			r_rect = Rect2(Point2(0.0f, 0.0f), Size2(p_canvas_sz.x, MIN(64.0f, p_canvas_sz.y)));
+		} else {
+			r_rect = Rect2(Point2(0.0f, 0.0f), p_canvas_sz);
+		}
+		return true;
+	}
+	r_rect = Rect2(gp - Vector2(22.0f, 22.0f), Size2(44.0f, 44.0f));
+	return true;
+}
+
+bool _draw_cam3d_segment(RID p_ci, Camera3D* p_cam, const Size2i& p_cam_vp_size,
+	const Rect2& p_dest_rect, const Rect2& p_clip_rect, Vector3 p_a, Vector3 p_b,
+	const Color& p_col, float p_width = 1.5f)
+{
+	if (!p_cam || p_cam_vp_size.x <= 0 || p_cam_vp_size.y <= 0) {
+		return false;
+	}
+	const Transform3D cam_xf = p_cam->get_camera_transform();
+	const float z_near = MAX(0.08f, (float)p_cam->get_near() * 1.15f);
+	Vector3 la = cam_xf.xform_inv(p_a);
+	Vector3 lb = cam_xf.xform_inv(p_b);
+	if (la.z > -z_near && lb.z > -z_near) {
+		return false;
+	}
+	if (la.z > -z_near) {
+		float t = (-z_near - la.z) / (lb.z - la.z);
+		la = la.lerp(lb, CLAMP(t, 0.0f, 1.0f));
+		p_a = cam_xf.xform(la);
+	} else if (lb.z > -z_near) {
+		float t = (-z_near - lb.z) / (la.z - lb.z);
+		lb = lb.lerp(la, CLAMP(t, 0.0f, 1.0f));
+		p_b = cam_xf.xform(lb);
+	}
+	Point2 ua = p_cam->unproject_position(p_a);
+	Point2 ub = p_cam->unproject_position(p_b);
+	const Vector2 scale(
+		p_dest_rect.size.x / (float)p_cam_vp_size.x,
+		p_dest_rect.size.y / (float)p_cam_vp_size.y);
+	Point2 sa = p_dest_rect.position + ua * scale;
+	Point2 sb = p_dest_rect.position + ub * scale;
+	UIDraw::draw_clipped_line(p_ci, p_clip_rect, sa, sb, p_col, p_width);
+	return true;
+}
+
+void _draw_cam3d_aabb(RID p_ci, Camera3D* p_cam, const Size2i& p_cam_vp_size,
+	const Rect2& p_dest_rect, const Rect2& p_clip_rect, const AABB& p_box,
+	const Color& p_col, float p_width = 1.8f)
+{
+	const Vector3 p = p_box.position;
+	const Vector3 s = p_box.size;
+	const Vector3 c[8] = {
+		p,
+		p + Vector3(s.x, 0, 0),
+		p + Vector3(s.x, 0, s.z),
+		p + Vector3(0, 0, s.z),
+		p + Vector3(0, s.y, 0),
+		p + Vector3(s.x, s.y, 0),
+		p + Vector3(s.x, s.y, s.z),
+		p + Vector3(0, s.y, s.z),
+	};
+	const int edges[12][2] = {
+		{0, 1}, {1, 2}, {2, 3}, {3, 0},
+		{4, 5}, {5, 6}, {6, 7}, {7, 4},
+		{0, 4}, {1, 5}, {2, 6}, {3, 7},
+	};
+	for (int e = 0; e < 12; e++) {
+		_draw_cam3d_segment(p_ci, p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect,
+			c[edges[e][0]], c[edges[e][1]], p_col, p_width);
+	}
+}
+
+bool _node_subtree_has_mesh3d(Node* p_node)
+{
+	if (!p_node || _is_editor_preview_helper_node(p_node)) {
+		return false;
+	}
+	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+		if (mi->get_mesh().is_valid()) {
+			return true;
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		if (_node_subtree_has_mesh3d(p_node->get_child(i, false))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void _draw_meshless_collision3d_gizmos(RID p_ci, Node* p_node, Camera3D* p_cam,
+	const Size2i& p_cam_vp_size, const Rect2& p_dest_rect, const Rect2& p_clip_rect)
+{
+	if (!p_node || _is_editor_preview_helper_node(p_node)) {
+		return;
+	}
+	if (PhysicsBody3D* pb = dynamic_cast<PhysicsBody3D*>(p_node)) {
+		if (!_node_subtree_has_mesh3d(pb)) {
+			AABB box;
+			if (_compute_node3d_world_aabb(pb, box)) {
+				Color col = (pb->get_body_mode() == PhysicsBody3D::MODE_STATIC)
+								? Color(0.28f, 0.80f, 0.62f, 0.85f)
+								: Color(0.74f, 0.54f, 0.98f, 0.90f);
+				_draw_cam3d_aabb(
+					p_ci, p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect, box, col, 1.5f);
+			}
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		_draw_meshless_collision3d_gizmos(
+			p_ci, p_node->get_child(i, false), p_cam, p_cam_vp_size, p_dest_rect, p_clip_rect);
+	}
+}
+
+bool _is_cpp_ident_char(char32_t p_ch)
+{
+	return (p_ch >= 'a' && p_ch <= 'z') || (p_ch >= 'A' && p_ch <= 'Z') ||
+		   (p_ch >= '0' && p_ch <= '9') || p_ch == '_';
+}
+
+int _cpp_line_at_offset(const String& p_txt, int p_offset)
+{
+	int ln = 0;
+	int lim = CLAMP(p_offset, 0, p_txt.length());
+	for (int i = 0; i < lim; i++) {
+		if (p_txt[i] == '\n') {
+			ln++;
+		}
+	}
+	return ln;
+}
+
+int _skip_cpp_comment_only(const String& p_txt, int p_idx)
+{
+	const int n = p_txt.length();
+	if (p_idx + 1 < n && p_txt[p_idx] == '/') {
+		if (p_txt[p_idx + 1] == '/') {
+			int i = p_idx + 2;
+			while (i < n && p_txt[i] != '\n') {
+				i++;
+			}
+			return i;
+		}
+		if (p_txt[p_idx + 1] == '*') {
+			int i = p_idx + 2;
+			while (i + 1 < n && !(p_txt[i] == '*' && p_txt[i + 1] == '/')) {
+				i++;
+			}
+			return (i + 1 < n) ? (i + 2) : n;
+		}
+	}
+	return p_idx;
+}
+
+int _skip_cpp_comment_or_literal(const String& p_txt, int p_idx)
+{
+	const int n = p_txt.length();
+	if (p_idx >= n) {
+		return p_idx;
+	}
+	int after_comment = _skip_cpp_comment_only(p_txt, p_idx);
+	if (after_comment != p_idx) {
+		return after_comment;
+	}
+	char32_t ch = p_txt[p_idx];
+	if (ch == '"' || ch == '\'') {
+		int i = p_idx + 1;
+		while (i < n) {
+			if (p_txt[i] == '\\') {
+				i += 2;
+				continue;
+			}
+			if (p_txt[i] == ch) {
+				return i + 1;
+			}
+			i++;
+		}
+		return n;
+	}
+	return p_idx;
+}
+
+int _find_matching_cpp_delim(
+	const String& p_txt, int p_open_idx, char32_t p_open, char32_t p_close)
+{
+	const int n = p_txt.length();
+	if (p_open_idx < 0 || p_open_idx >= n || p_txt[p_open_idx] != p_open) {
+		return -1;
+	}
+	int depth = 1;
+	int i = p_open_idx + 1;
+	while (i < n) {
+		int next_i = _skip_cpp_comment_or_literal(p_txt, i);
+		if (next_i != i) {
+			i = next_i;
+			continue;
+		}
+		if (p_txt[i] == p_open) {
+			depth++;
+		} else if (p_txt[i] == p_close) {
+			depth--;
+			if (depth == 0) {
+				return i;
+			}
+		}
+		i++;
+	}
+	return -1;
+}
+
+void _split_cpp_call_args(
+	const String& p_txt, int p_open_paren, int p_close_paren, Vector<Pair<int, int>>& r_args)
+{
+	r_args.clear();
+	if (p_open_paren < 0 || p_close_paren <= p_open_paren) {
+		return;
+	}
+	int seg_start = p_open_paren + 1;
+	int depth = 0;
+	int i = seg_start;
+	while (i < p_close_paren) {
+		int next_i = _skip_cpp_comment_or_literal(p_txt, i);
+		if (next_i != i) {
+			i = MIN(next_i, p_close_paren);
+			continue;
+		}
+		char32_t c = p_txt[i];
+		if (c == '(' || c == '[' || c == '{') {
+			depth++;
+		} else if (c == ')' || c == ']' || c == '}') {
+			if (depth > 0) {
+				depth--;
+			}
+		} else if (c == ',' && depth == 0) {
+			int a = seg_start;
+			int b = i;
+			while (a < b && p_txt[a] <= 32) {
+				a++;
+			}
+			while (b > a && p_txt[b - 1] <= 32) {
+				b--;
+			}
+			r_args.push_back(Pair<int, int>(a, b));
+			seg_start = i + 1;
+		}
+		i++;
+	}
+	int a = seg_start;
+	int b = p_close_paren;
+	while (a < b && p_txt[a] <= 32) {
+		a++;
+	}
+	while (b > a && p_txt[b - 1] <= 32) {
+		b--;
+	}
+	if (a < b || !r_args.is_empty()) {
+		r_args.push_back(Pair<int, int>(a, b));
+	}
+}
+
+String _format_cpp_float(float p_val, bool p_is_3d)
+{
+	if (!Math::is_finite(p_val) || Math::abs(p_val) < 0.00005f) {
+		return "0.0f";
+	}
+	String s = p_is_3d ? vformat("%.2f", p_val) : vformat("%.1f", p_val);
+	if (p_is_3d && s.ends_with("0") && !s.ends_with(".0")) {
+		s = s.substr(0, s.length() - 1);
+	}
+	if (!s.contains(".")) {
+		s += ".0";
+	}
+	return s + "f";
+}
+
+String _format_cpp_color_comp(float p_val)
+{
+	float c = CLAMP(Math::is_finite(p_val) ? p_val : 0.0f, 0.0f, 1.0f);
+	if (c < 0.0005f) {
+		return "0.0f";
+	}
+	return vformat("%.2ff", c);
+}
+
+bool _try_parse_cpp_float_literal(const String& p_expr, float& r_val)
+{
+	String s = p_expr.strip_edges();
+	while (s.length() >= 2 && s.begins_with("(") && s.ends_with(")") &&
+		   _find_matching_cpp_delim(s, 0, '(', ')') == s.length() - 1) {
+		s = s.substr(1, s.length() - 2).strip_edges();
+	}
+	if (s.ends_with("f") || s.ends_with("F")) {
+		s = s.substr(0, s.length() - 1).strip_edges();
+	}
+	if (s.is_empty()) {
+		return false;
+	}
+	int i = 0;
+	if (s[0] == '+' || s[0] == '-') {
+		i++;
+		while (i < s.length() && s[i] <= 32) {
+			i++;
+		}
+	}
+	bool has_digit = false;
+	bool has_dot = false;
+	bool has_exp = false;
+	for (; i < s.length(); i++) {
+		char32_t c = s[i];
+		if (c >= '0' && c <= '9') {
+			has_digit = true;
+		} else if (c == '.' && !has_dot && !has_exp) {
+			has_dot = true;
+		} else if ((c == 'e' || c == 'E') && has_digit && !has_exp) {
+			has_exp = true;
+			has_digit = false;
+			if (i + 1 < s.length() && (s[i + 1] == '+' || s[i + 1] == '-')) {
+				i++;
+			}
+		} else {
+			return false;
+		}
+	}
+	if (!has_digit) {
+		return false;
+	}
+	r_val = (float)s.to_float();
+	return true;
+}
+
+void _collect_project_cpp_files(
+	const String& p_project_dir, const String& p_open_file_path, Vector<String>& r_files)
+{
+	r_files.clear();
+	if (!p_open_file_path.is_empty()) {
+		String low = p_open_file_path.to_lower();
+		if ((low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp")) &&
+			FileAccess::exists(p_open_file_path)) {
+			r_files.push_back(p_open_file_path);
+		}
+	}
+	String primary_game = p_project_dir.path_join("game.cpp");
+	if (FileAccess::exists(primary_game) && !r_files.has(primary_game)) {
+		r_files.push_back(primary_game);
+	}
+	const String dirs[2] = { p_project_dir, p_project_dir.path_join("src") };
+	for (int d = 0; d < 2; d++) {
+		if (!DirAccess::dir_exists_absolute(dirs[d])) {
+			continue;
+		}
+		Ref<DirAccess> da = DirAccess::open(dirs[d]);
+		if (da.is_null()) {
+			continue;
+		}
+		da->list_dir_begin();
+		String it = da->get_next();
+		while (!it.is_empty()) {
+			if (!da->current_is_dir()) {
+				String low = it.to_lower();
+				if (low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp")) {
+					String fp = dirs[d].path_join(it);
+					if (!r_files.has(fp)) {
+						r_files.push_back(fp);
+					}
+				}
+			}
+			it = da->get_next();
+		}
+		da->list_dir_end();
+	}
+}
+
+void _find_cpp_string_literal_hits(
+	const String& p_txt, const String& p_target_unquoted, bool p_prefix_match, Vector<int>& r_hits)
+{
+	r_hits.clear();
+	const int n = p_txt.length();
+	int i = 0;
+	while (i < n) {
+		int after_comment = _skip_cpp_comment_only(p_txt, i);
+		if (after_comment != i) {
+			i = after_comment;
+			continue;
+		}
+		if (p_txt[i] == '\'') {
+			i = _skip_cpp_comment_or_literal(p_txt, i);
+			continue;
+		}
+		if (p_txt[i] == '"') {
+			int end_q = _skip_cpp_comment_or_literal(p_txt, i);
+			if (end_q > i + 1) {
+				String inner = p_txt.substr(i + 1, end_q - i - 2);
+				if ((!p_prefix_match && inner == p_target_unquoted) ||
+					(p_prefix_match && inner.begins_with(p_target_unquoted))) {
+					r_hits.push_back(i);
+				}
+			}
+			i = end_q;
+			continue;
+		}
+		i++;
+	}
+}
+
+void _find_cpp_ident_hits(const String& p_txt, const String& p_ident, Vector<int>& r_hits)
+{
+	r_hits.clear();
+	if (p_ident.is_empty()) {
+		return;
+	}
+	const int n = p_txt.length();
+	const int m = p_ident.length();
+	int i = 0;
+	while (i < n) {
+		int next_i = _skip_cpp_comment_or_literal(p_txt, i);
+		if (next_i != i) {
+			i = next_i;
+			continue;
+		}
+		if (_is_cpp_ident_char(p_txt[i])) {
+			int start = i;
+			while (i < n && _is_cpp_ident_char(p_txt[i])) {
+				i++;
+			}
+			if (i - start == m && p_txt.substr(start, m) == p_ident) {
+				r_hits.push_back(start);
+			}
+			continue;
+		}
+		i++;
+	}
+}
+
+String _extract_trailing_cpp_ident(const String& p_txt, int p_before_idx)
+{
+	int end = p_before_idx;
+	while (end > 0 && p_txt[end - 1] <= 32) {
+		end--;
+	}
+	int start = end;
+	while (start > 0 && _is_cpp_ident_char(p_txt[start - 1])) {
+		start--;
+	}
+	return (end > start) ? p_txt.substr(start, end - start) : String();
+}
+
+void _analyze_cpp_context_at(const String& p_txt, int p_target_pos, int& r_stmt_start,
+	int& r_outer_open_paren, String& r_outer_call_name, String& r_enclosing_fn_name,
+	int& r_enclosing_block_open, int& r_enclosing_type_open)
+{
+	r_stmt_start = 0;
+	r_outer_open_paren = -1;
+	r_outer_call_name = String();
+	r_enclosing_fn_name = String();
+	r_enclosing_block_open = -1;
+	r_enclosing_type_open = -1;
+
+	const int lim = CLAMP(p_target_pos, 0, p_txt.length());
+	Vector<int> brace_stack;
+	Vector<String> brace_fn_names;
+	Vector<bool> brace_is_type;
+	Vector<int> stmt_parens;
+	int last_top_paren_open = -1;
+	int last_top_paren_close = -1;
+
+	int i = 0;
+	while (i < lim) {
+		int next_i = _skip_cpp_comment_or_literal(p_txt, i);
+		if (next_i != i) {
+			i = next_i;
+			continue;
+		}
+		char32_t c = p_txt[i];
+		if (c == '(') {
+			stmt_parens.push_back(i);
+		} else if (c == ')') {
+			if (!stmt_parens.is_empty()) {
+				int popped_open = stmt_parens[stmt_parens.size() - 1];
+				stmt_parens.remove_at(stmt_parens.size() - 1);
+				if (stmt_parens.is_empty()) {
+					last_top_paren_open = popped_open;
+					last_top_paren_close = i;
+				}
+			}
+		} else if (c == '{') {
+			String fn_name;
+			bool is_type_decl = false;
+			{
+				String prev_tok;
+				int ti = r_stmt_start;
+				while (ti < i) {
+					int nti = _skip_cpp_comment_or_literal(p_txt, ti);
+					if (nti != ti) {
+						ti = nti;
+						continue;
+					}
+					if (_is_cpp_ident_char(p_txt[ti])) {
+						int ts = ti;
+						while (ti < i && _is_cpp_ident_char(p_txt[ti])) {
+							ti++;
+						}
+						String tok = p_txt.substr(ts, ti - ts);
+						if ((tok == "class" || tok == "struct") && prev_tok != "enum") {
+							is_type_decl = true;
+							break;
+						}
+						prev_tok = tok;
+						continue;
+					}
+					ti++;
+				}
+			}
+			if (!is_type_decl && last_top_paren_open >= r_stmt_start &&
+				last_top_paren_close > last_top_paren_open) {
+				String cand = _extract_trailing_cpp_ident(p_txt, last_top_paren_open);
+				if (!cand.is_empty() && cand != "if" && cand != "for" && cand != "while" &&
+					cand != "switch" && cand != "catch") {
+					fn_name = cand;
+				}
+			}
+			brace_stack.push_back(i);
+			brace_fn_names.push_back(fn_name);
+			brace_is_type.push_back(is_type_decl);
+			stmt_parens.clear();
+			last_top_paren_open = -1;
+			last_top_paren_close = -1;
+			r_stmt_start = i + 1;
+		} else if (c == '}') {
+			if (!brace_stack.is_empty()) {
+				brace_stack.remove_at(brace_stack.size() - 1);
+				brace_fn_names.remove_at(brace_fn_names.size() - 1);
+				brace_is_type.remove_at(brace_is_type.size() - 1);
+			}
+			stmt_parens.clear();
+			last_top_paren_open = -1;
+			last_top_paren_close = -1;
+			r_stmt_start = i + 1;
+		} else if (c == ';' && stmt_parens.is_empty()) {
+			last_top_paren_open = -1;
+			last_top_paren_close = -1;
+			r_stmt_start = i + 1;
+		}
+		i++;
+	}
+
+	if (!stmt_parens.is_empty()) {
+		r_outer_open_paren = stmt_parens[0];
+		r_outer_call_name = _extract_trailing_cpp_ident(p_txt, r_outer_open_paren);
+	}
+	if (!brace_stack.is_empty()) {
+		r_enclosing_block_open = brace_stack[brace_stack.size() - 1];
+		for (int b = brace_stack.size() - 1; b >= 0; b--) {
+			if (r_enclosing_fn_name.is_empty() && !brace_fn_names[b].is_empty()) {
+				r_enclosing_fn_name = brace_fn_names[b];
+			}
+			if (r_enclosing_type_open < 0 && brace_is_type[b]) {
+				r_enclosing_type_open = brace_stack[b];
+			}
+		}
+	}
+}
+
+int _find_cpp_stmt_semicolon(const String& p_txt, int p_from_idx)
+{
+	const int n = p_txt.length();
+	int depth = 0;
+	int i = MAX(0, p_from_idx);
+	while (i < n) {
+		int next_i = _skip_cpp_comment_or_literal(p_txt, i);
+		if (next_i != i) {
+			i = next_i;
+			continue;
+		}
+		char32_t c = p_txt[i];
+		if (c == '(' || c == '[' || c == '{') {
+			depth++;
+		} else if (c == ')' || c == ']' || c == '}') {
+			if (depth == 0 && c == '}') {
+				return -1;
+			}
+			if (depth > 0) {
+				depth--;
+			}
+		} else if (c == ';' && depth == 0) {
+			return i;
+		}
+		i++;
+	}
+	return -1;
+}
+
+String _cpp_line_indent_at(const String& p_txt, int p_idx)
+{
+	int ls = CLAMP(p_idx, 0, p_txt.length());
+	while (ls > 0 && p_txt[ls - 1] != '\n') {
+		ls--;
+	}
+	int le = ls;
+	while (le < p_txt.length() && (p_txt[le] == ' ' || p_txt[le] == '\t')) {
+		le++;
+	}
+	return p_txt.substr(ls, le - ls);
+}
+
+String _extract_tail_field_ident(const String& p_expr)
+{
+	String s = p_expr.strip_edges();
+	int end = s.length();
+	int start = end;
+	while (start > 0 && _is_cpp_ident_char(s[start - 1])) {
+		start--;
+	}
+	if (start == end) {
+		return String();
+	}
+	for (int i = 0; i < start; i++) {
+		char32_t c = s[i];
+		if (!_is_cpp_ident_char(c) && c != '.' && c != '-' && c != '>' && c != ' ' && c != '\t') {
+			return String();
+		}
+	}
+	return s.substr(start, end - start);
+}
+
+bool _try_rewrite_best_vec_ctor_in_range(String& r_txt, int p_start, int p_end, bool p_is_3d,
+	const Vector3& p_old_pos, const Vector3& p_new_pos, bool p_allow_all_symbolic,
+	int* r_edit_offset, float* r_best_score = nullptr)
+{
+	const int n = r_txt.length();
+	const int lo = CLAMP(p_start, 0, n);
+	const int hi = CLAMP(p_end, lo, n);
+	const int dim = p_is_3d ? 3 : 2;
+	const float tol = p_is_3d ? 0.38f : 2.8f;
+
+	int best_open = -1;
+	int best_close = -1;
+	Vector<Pair<int, int>> best_args;
+	float best_score = 1e18f;
+
+	int i = lo;
+	while (i < hi) {
+		int next_i = _skip_cpp_comment_or_literal(r_txt, i);
+		if (next_i != i) {
+			i = next_i;
+			continue;
+		}
+		if (_is_cpp_ident_char(r_txt[i])) {
+			int id_start = i;
+			while (i < hi && _is_cpp_ident_char(r_txt[i])) {
+				i++;
+			}
+			String tok = r_txt.substr(id_start, i - id_start);
+			bool is_vec_ctor =
+				p_is_3d ? (tok == "Vector3") : (tok == "Point2" || tok == "Vector2");
+			if (!is_vec_ctor) {
+				continue;
+			}
+			int p = i;
+			while (p < hi && r_txt[p] <= 32) {
+				p++;
+			}
+			if (p >= hi || r_txt[p] != '(') {
+				continue;
+			}
+			int close_p = _find_matching_cpp_delim(r_txt, p, '(', ')');
+			if (close_p < 0 || close_p > hi) {
+				continue;
+			}
+			Vector<Pair<int, int>> args;
+			_split_cpp_call_args(r_txt, p, close_p, args);
+
+			int lit_cnt = 0;
+			float err_sq = 0.0f;
+			bool mismatch = false;
+			if (args.is_empty()) {
+				lit_cnt = dim;
+				for (int k = 0; k < dim; k++) {
+					float d = Math::abs(p_old_pos[k]);
+					if (d > tol) {
+						mismatch = true;
+						break;
+					}
+					err_sq += d * d;
+				}
+			} else if (args.size() == dim) {
+				for (int k = 0; k < dim; k++) {
+					String expr = r_txt.substr(args[k].first, args[k].second - args[k].first);
+					float lv = 0.0f;
+					if (_try_parse_cpp_float_literal(expr, lv)) {
+						float d = Math::abs(lv - p_old_pos[k]);
+						if (d > tol) {
+							mismatch = true;
+							break;
+						}
+						lit_cnt++;
+						err_sq += d * d;
+					}
+				}
+			} else {
+				mismatch = true;
+			}
+
+			if (!mismatch && (lit_cnt > 0 || p_allow_all_symbolic)) {
+				float score = err_sq + (float)(dim - lit_cnt) * 0.25f;
+				if (score < best_score) {
+					best_score = score;
+					best_open = p;
+					best_close = close_p;
+					best_args = args;
+				}
+			}
+			i = close_p + 1;
+			continue;
+		}
+		i++;
+	}
+
+	if (best_open < 0) {
+		return false;
+	}
+	if (r_best_score) {
+		*r_best_score = best_score;
+	}
+	if (r_edit_offset) {
+		*r_edit_offset = best_open;
+	}
+
+	if (best_args.is_empty()) {
+		String inside = _format_cpp_float(p_new_pos.x, p_is_3d) + ", " +
+						_format_cpp_float(p_new_pos.y, p_is_3d);
+		if (p_is_3d) {
+			inside += ", " + _format_cpp_float(p_new_pos.z, true);
+		}
+		r_txt = r_txt.substr(0, best_open + 1) + inside + r_txt.substr(best_close);
+		return true;
+	}
+
+	const float eps = p_is_3d ? 0.0005f : 0.01f;
+	for (int k = dim - 1; k >= 0; k--) {
+		float lv = 0.0f;
+		String cur_expr = r_txt.substr(best_args[k].first, best_args[k].second - best_args[k].first);
+		bool is_lit = _try_parse_cpp_float_literal(cur_expr, lv);
+		bool axis_changed = Math::abs(p_new_pos[k] - p_old_pos[k]) > eps ||
+							(is_lit && Math::abs(p_new_pos[k] - lv) > eps);
+		if (axis_changed) {
+			String rep = _format_cpp_float(p_new_pos[k], p_is_3d);
+			r_txt = r_txt.substr(0, best_args[k].first) + rep + r_txt.substr(best_args[k].second);
+		}
+	}
+	return true;
+}
+
+bool _try_rewrite_color_ctor_in_range(String& r_txt, int p_start, int p_end,
+	const Color& p_old_col, const Color& p_new_col, bool p_require_old_match, int* r_edit_offset)
+{
+	const int n = r_txt.length();
+	const int lo = CLAMP(p_start, 0, n);
+	const int hi = CLAMP(p_end, lo, n);
+
+	int best_open = -1;
+	Vector<Pair<int, int>> best_args;
+	float best_err = 1e18f;
+	int first_open = -1;
+	Vector<Pair<int, int>> first_args;
+
+	int i = lo;
+	while (i < hi) {
+		int next_i = _skip_cpp_comment_or_literal(r_txt, i);
+		if (next_i != i) {
+			i = next_i;
+			continue;
+		}
+		if (_is_cpp_ident_char(r_txt[i])) {
+			int id_start = i;
+			while (i < hi && _is_cpp_ident_char(r_txt[i])) {
+				i++;
+			}
+			if (r_txt.substr(id_start, i - id_start) != "Color") {
+				continue;
+			}
+			int p = i;
+			while (p < hi && r_txt[p] <= 32) {
+				p++;
+			}
+			if (p >= hi || r_txt[p] != '(') {
+				continue;
+			}
+			int close_p = _find_matching_cpp_delim(r_txt, p, '(', ')');
+			if (close_p < 0 || close_p > hi) {
+				continue;
+			}
+			Vector<Pair<int, int>> args;
+			_split_cpp_call_args(r_txt, p, close_p, args);
+			if (args.size() == 3 || args.size() == 4) {
+				if (first_open < 0) {
+					first_open = p;
+					first_args = args;
+				}
+				float cr = 0.0f, cg = 0.0f, cb = 0.0f;
+				if (_try_parse_cpp_float_literal(
+						r_txt.substr(args[0].first, args[0].second - args[0].first), cr) &&
+					_try_parse_cpp_float_literal(
+						r_txt.substr(args[1].first, args[1].second - args[1].first), cg) &&
+					_try_parse_cpp_float_literal(
+						r_txt.substr(args[2].first, args[2].second - args[2].first), cb)) {
+					float dr = Math::abs(cr - p_old_col.r);
+					float dg = Math::abs(cg - p_old_col.g);
+					float db = Math::abs(cb - p_old_col.b);
+					if (dr <= 0.22f && dg <= 0.22f && db <= 0.22f) {
+						float err = dr * dr + dg * dg + db * db;
+						if (err < best_err) {
+							best_err = err;
+							best_open = p;
+							best_args = args;
+						}
+					}
+				}
+			}
+			i = close_p + 1;
+			continue;
+		}
+		i++;
+	}
+
+	if (best_open < 0) {
+		if (p_require_old_match || first_open < 0) {
+			return false;
+		}
+		best_open = first_open;
+		best_args = first_args;
+	}
+
+	if (r_edit_offset) {
+		*r_edit_offset = best_open;
+	}
+	const float comps[3] = { p_new_col.r, p_new_col.g, p_new_col.b };
+	for (int k = 2; k >= 0; k--) {
+		String rep = _format_cpp_color_comp(comps[k]);
+		r_txt = r_txt.substr(0, best_args[k].first) + rep + r_txt.substr(best_args[k].second);
+	}
+	return true;
+}
+
+bool _write_updated_cpp_file(const String& p_path, const String& p_txt)
+{
+	Ref<FileAccess> fa = FileAccess::open(p_path, FileAccess::WRITE);
+	if (fa.is_null()) {
+		return false;
+	}
+	fa->store_string(p_txt);
+	fa->close();
+	return true;
+}
+
+bool _rewrite_indirect_cpp_vec_var(String& r_txt, const String& p_tail_ident, bool p_is_3d,
+	const Vector3& p_old_pos, const Vector3& p_new_pos, int* r_edit_offset)
+{
+	if (p_tail_ident.is_empty()) {
+		return false;
+	}
+	Vector<int> id_hits;
+	_find_cpp_ident_hits(r_txt, p_tail_ident, id_hits);
+	bool any_updated = false;
+	for (int h = id_hits.size() - 1; h >= 0; h--) {
+		int p = id_hits[h] + p_tail_ident.length();
+		while (p < r_txt.length() && r_txt[p] <= 32) {
+			p++;
+		}
+		if (p >= r_txt.length() || r_txt[p] != '=' ||
+			(p + 1 < r_txt.length() && r_txt[p + 1] == '=')) {
+			continue;
+		}
+		int semi = _find_cpp_stmt_semicolon(r_txt, p + 1);
+		if (semi < 0) {
+			continue;
+		}
+		int edit_off = -1;
+		if (_try_rewrite_best_vec_ctor_in_range(
+				r_txt, p + 1, semi, p_is_3d, p_old_pos, p_new_pos, true, &edit_off)) {
+			if (r_edit_offset) {
+				*r_edit_offset = edit_off;
+			}
+			any_updated = true;
+		}
+	}
+	return any_updated;
+}
+
+bool _sync_cpp_node_position_in_project(const String& p_project_dir, const String& p_open_file_path,
+	const String& p_node_name, bool p_is_3d, const Vector3& p_old_local, const Vector3& p_new_local,
+	const Vector3& p_old_global, const Vector3& p_new_global, String* r_mod_file, int* r_mod_line)
+{
+	if (p_project_dir.is_empty() || p_node_name.is_empty() || p_node_name.begins_with("@")) {
+		return false;
+	}
+	Vector<String> cpp_files;
+	_collect_project_cpp_files(p_project_dir, p_open_file_path, cpp_files);
+	if (cpp_files.is_empty()) {
+		return false;
+	}
+
+	String base_unindexed;
+	String base_prefix;
+	int us_pos = p_node_name.rfind("_");
+	if (us_pos >= 3) {
+		bool suffix_digits = (us_pos + 1 < p_node_name.length());
+		for (int k = us_pos + 1; k < p_node_name.length(); k++) {
+			if (p_node_name[k] < '0' || p_node_name[k] > '9') {
+				suffix_digits = false;
+				break;
+			}
+		}
+		if (suffix_digits) {
+			base_unindexed = p_node_name.substr(0, us_pos);
+			base_prefix = p_node_name.substr(0, us_pos + 1);
+		}
+	}
+
+	const String new_local_ctor =
+		p_is_3d ? vformat("Vector3(%s, %s, %s)", _format_cpp_float(p_new_local.x, true),
+					  _format_cpp_float(p_new_local.y, true), _format_cpp_float(p_new_local.z, true))
+				: vformat("Point2(%s, %s)", _format_cpp_float(p_new_local.x, false),
+					  _format_cpp_float(p_new_local.y, false));
+
+	for (int pass = 0; pass < 3; pass++) {
+		if (pass == 1 && base_unindexed.is_empty()) {
+			continue;
+		}
+		if (pass == 2 && base_prefix.is_empty()) {
+			break;
+		}
+		const String target_lit =
+			(pass == 0) ? p_node_name : ((pass == 1) ? base_unindexed : base_prefix);
+		const bool is_pref = (pass == 2);
+		for (int f = 0; f < cpp_files.size(); f++) {
+			Error err = OK;
+			String txt = FileAccess::get_file_as_string(cpp_files[f], &err);
+			if (err != OK || txt.is_empty()) {
+				continue;
+			}
+			Vector<int> lit_hits;
+			_find_cpp_string_literal_hits(txt, target_lit, is_pref, lit_hits);
+			if (lit_hits.is_empty()) {
+				continue;
+			}
+
+			for (int h = 0; h < lit_hits.size(); h++) {
+				int hit_pos = lit_hits[h];
+				int stmt_start = 0;
+				int outer_open_paren = -1;
+				String outer_call;
+				String enclosing_fn;
+				int enclosing_block_open = -1;
+				int enclosing_type_open = -1;
+				_analyze_cpp_context_at(txt, hit_pos, stmt_start, outer_open_paren, outer_call,
+					enclosing_fn, enclosing_block_open, enclosing_type_open);
+				if (outer_open_paren < 0) {
+					continue;
+				}
+				int outer_close_paren =
+					_find_matching_cpp_delim(txt, outer_open_paren, '(', ')');
+				if (outer_close_paren < 0) {
+					continue;
+				}
+				int stmt_semi = _find_cpp_stmt_semicolon(txt, outer_close_paren + 1);
+
+				// Pattern A: set_name("NodeName")
+				if (outer_call == "set_name") {
+					String lhs = txt.substr(stmt_start, outer_open_paren - stmt_start).strip_edges();
+					String recv;
+					String op;
+					if (lhs.ends_with("->set_name")) {
+						recv = lhs.substr(0, lhs.length() - 10).strip_edges();
+						op = "->";
+					} else if (lhs.ends_with(".set_name")) {
+						recv = lhs.substr(0, lhs.length() - 9).strip_edges();
+						op = ".";
+					}
+
+					if (!recv.is_empty() && stmt_semi > 0) {
+						int block_end = (enclosing_block_open >= 0)
+											? _find_matching_cpp_delim(txt, enclosing_block_open, '{', '}')
+											: txt.length();
+						if (block_end < 0) {
+							block_end = txt.length();
+						}
+						int scan_end = MIN(block_end, stmt_semi + 2600);
+						const char* setters[3] = {
+							"set_position", "set_global_position", "look_at_from_position"
+						};
+						bool found_any_setter = false;
+						for (int s = 0; s < 3; s++) {
+							String prefix = recv + op + setters[s];
+							int search_from = stmt_semi + 1;
+							while (search_from < scan_end) {
+								int pos_idx = txt.find(prefix, search_from);
+								if (pos_idx < 0 || pos_idx >= scan_end) {
+									break;
+								}
+								if (pos_idx > 0 && _is_cpp_ident_char(txt[pos_idx - 1])) {
+									search_from = pos_idx + prefix.length();
+									continue;
+								}
+								int p = pos_idx + prefix.length();
+								while (p < scan_end && txt[p] <= 32) {
+									p++;
+								}
+								if (p >= scan_end || txt[p] != '(') {
+									search_from = p;
+									continue;
+								}
+								int cp = _find_matching_cpp_delim(txt, p, '(', ')');
+								if (cp < 0) {
+									break;
+								}
+								found_any_setter = true;
+								Vector<Pair<int, int>> sargs;
+								_split_cpp_call_args(txt, p, cp, sargs);
+								if (!sargs.is_empty()) {
+									const bool is_glob = (s == 1);
+									const Vector3& told = is_glob ? p_old_global : p_old_local;
+									const Vector3& tnew = is_glob ? p_new_global : p_new_local;
+									int edit_off = -1;
+									if (_try_rewrite_best_vec_ctor_in_range(txt, sargs[0].first,
+											sargs[0].second, p_is_3d, told, tnew, true, &edit_off)) {
+										if (_write_updated_cpp_file(cpp_files[f], txt)) {
+											if (r_mod_file) *r_mod_file = cpp_files[f];
+											if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
+											return true;
+										}
+									}
+									String arg0 = txt.substr(
+										sargs[0].first, sargs[0].second - sargs[0].first);
+									String tail = _extract_tail_field_ident(arg0);
+									if (!tail.is_empty() &&
+										_rewrite_indirect_cpp_vec_var(
+											txt, tail, p_is_3d, told, tnew, &edit_off)) {
+										if (_write_updated_cpp_file(cpp_files[f], txt)) {
+											if (r_mod_file) *r_mod_file = cpp_files[f];
+											if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
+											return true;
+										}
+									}
+								}
+								search_from = cp + 1;
+							}
+						}
+						if (!found_any_setter && pass == 0) {
+							String indent = _cpp_line_indent_at(txt, stmt_start);
+							String ins = "\n" + indent + recv + op + "set_position(" + new_local_ctor + ");";
+							txt = txt.substr(0, stmt_semi + 1) + ins + txt.substr(stmt_semi + 1);
+							if (_write_updated_cpp_file(cpp_files[f], txt)) {
+								if (r_mod_file) *r_mod_file = cpp_files[f];
+								if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, stmt_semi + 2);
+								return true;
+							}
+						}
+					} else if (recv.is_empty() && enclosing_type_open >= 0 && stmt_semi > 0) {
+						// Unqualified set_name("...") inside a C++ Node subclass body (e.g. DefenderShip)
+						int type_close =
+							_find_matching_cpp_delim(txt, enclosing_type_open, '{', '}');
+						if (type_close > enclosing_type_open) {
+							Vector<int> sp_hits;
+							_find_cpp_ident_hits(txt, "set_position", sp_hits);
+							bool updated_in_type = false;
+							int last_edit_off = stmt_semi;
+							for (int k = sp_hits.size() - 1; k >= 0; k--) {
+								int pos_idx = sp_hits[k];
+								if (pos_idx < enclosing_type_open || pos_idx >= type_close) {
+									continue;
+								}
+								int p = pos_idx + 12;
+								while (p < type_close && txt[p] <= 32) {
+									p++;
+								}
+								if (p >= type_close || txt[p] != '(') {
+									continue;
+								}
+								int cp = _find_matching_cpp_delim(txt, p, '(', ')');
+								if (cp < 0 || cp > type_close) {
+									continue;
+								}
+								int edit_off = -1;
+								if (_try_rewrite_best_vec_ctor_in_range(txt, p + 1, cp, p_is_3d,
+										p_old_local, p_new_local, true, &edit_off)) {
+									updated_in_type = true;
+									last_edit_off = edit_off;
+								}
+							}
+							if (!updated_in_type && pass == 0) {
+								String indent = _cpp_line_indent_at(txt, stmt_start);
+								String ins = "\n" + indent + "set_position(" + new_local_ctor + ");";
+								txt = txt.substr(0, stmt_semi + 1) + ins + txt.substr(stmt_semi + 1);
+								updated_in_type = true;
+								last_edit_off = stmt_semi + 2;
+							}
+							if (updated_in_type && _write_updated_cpp_file(cpp_files[f], txt)) {
+								if (r_mod_file) *r_mod_file = cpp_files[f];
+								if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, last_edit_off);
+								return true;
+							}
+						}
+					}
+				} else if (!outer_call.is_empty()) {
+					// Pattern B: Builder/helper call taking "NodeName" alongside Vector3/Point2
+					Vector<Pair<int, int>> cargs;
+					_split_cpp_call_args(txt, outer_open_paren, outer_close_paren, cargs);
+					int vec_arg_cnt = 0;
+					for (int a = 0; a < cargs.size(); a++) {
+						String as = txt.substr(cargs[a].first, cargs[a].second - cargs[a].first);
+						if ((p_is_3d && as.begins_with("Vector3")) ||
+							(!p_is_3d && (as.begins_with("Point2") || as.begins_with("Vector2")))) {
+							vec_arg_cnt++;
+						}
+					}
+					bool allow_sym = (vec_arg_cnt == 1 && outer_call != "add_box_mesh");
+					int edit_off = -1;
+					if (_try_rewrite_best_vec_ctor_in_range(txt, hit_pos, outer_close_paren, p_is_3d,
+							p_old_local, p_new_local, allow_sym, &edit_off) ||
+						_try_rewrite_best_vec_ctor_in_range(txt, hit_pos, outer_close_paren, p_is_3d,
+							p_old_global, p_new_global, allow_sym, &edit_off)) {
+						if (_write_updated_cpp_file(cpp_files[f], txt)) {
+							if (r_mod_file) *r_mod_file = cpp_files[f];
+							if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
+							return true;
+						}
+					}
+					if (p_is_3d && outer_call == "add_box_mesh" && cargs.size() == 4 &&
+						p_old_local.length() <= 0.38f) {
+						txt = txt.substr(0, outer_close_paren) + ", " + new_local_ctor +
+							  txt.substr(outer_close_paren);
+						if (_write_updated_cpp_file(cpp_files[f], txt)) {
+							if (r_mod_file) *r_mod_file = cpp_files[f];
+							if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, outer_close_paren);
+							return true;
+						}
+					}
+				}
+
+				// Pattern C: Factory helper function creating multiple instances (e.g. add_collectible_orb, add_rigid_crate, add_checkpoint)
+				if (!enclosing_fn.is_empty() && enclosing_fn != "voltaire_game_init") {
+					Vector<int> fn_hits;
+					_find_cpp_ident_hits(txt, enclosing_fn, fn_hits);
+					int best_call_idx = -1;
+					float best_call_score = 1e18f;
+					int best_call_open = -1;
+					int best_call_close = -1;
+					for (int c = 0; c < fn_hits.size(); c++) {
+						int p = fn_hits[c] + enclosing_fn.length();
+						while (p < txt.length() && txt[p] <= 32) {
+							p++;
+						}
+						if (p >= txt.length() || txt[p] != '(') {
+							continue;
+						}
+						int cp = _find_matching_cpp_delim(txt, p, '(', ')');
+						if (cp < 0) {
+							continue;
+						}
+						int after = cp + 1;
+						while (after < txt.length() && txt[after] <= 32) {
+							after++;
+						}
+						if (after < txt.length() && txt[after] == '{') {
+							continue; // Skip the helper function definition itself
+						}
+						String probe = txt;
+						float sc = 1e18f;
+						int dummy_off = -1;
+						if (_try_rewrite_best_vec_ctor_in_range(
+								probe, p + 1, cp, p_is_3d, p_old_local, p_new_local, false, &dummy_off, &sc)) {
+							if (sc < best_call_score) {
+								best_call_score = sc;
+								best_call_idx = c;
+								best_call_open = p;
+								best_call_close = cp;
+							}
+						}
+					}
+					if (best_call_idx >= 0) {
+						int edit_off = -1;
+						if (_try_rewrite_best_vec_ctor_in_range(txt, best_call_open + 1,
+								best_call_close, p_is_3d, p_old_local, p_new_local, false, &edit_off)) {
+							if (_write_updated_cpp_file(cpp_files[f], txt)) {
+								if (r_mod_file) *r_mod_file = cpp_files[f];
+								if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
+								return true;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
+
+bool _try_update_material_ident_color(String& r_txt, const String& p_mat_tail,
+	const Color& p_old_col, const Color& p_new_col, bool p_require_old_match, int* r_edit_offset)
+{
+	if (p_mat_tail.is_empty()) {
+		return false;
+	}
+	Vector<int> hits;
+	_find_cpp_ident_hits(r_txt, p_mat_tail, hits);
+	for (int h = 0; h < hits.size(); h++) {
+		int p = hits[h] + p_mat_tail.length();
+		while (p < r_txt.length() && r_txt[p] <= 32) {
+			p++;
+		}
+		bool is_assign =
+			(p < r_txt.length() && r_txt[p] == '=' && (p + 1 >= r_txt.length() || r_txt[p + 1] != '='));
+		bool is_albedo = r_txt.substr(p, 13).begins_with("->set_albedo(") ||
+						 r_txt.substr(p, 12).begins_with(".set_albedo(");
+		if (!is_assign && !is_albedo) {
+			continue;
+		}
+		int semi = _find_cpp_stmt_semicolon(r_txt, p);
+		if (semi < 0) {
+			continue;
+		}
+		if (_try_rewrite_color_ctor_in_range(
+				r_txt, p, semi, p_old_col, p_new_col, p_require_old_match, r_edit_offset)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool _sync_cpp_node_color_in_project(const String& p_project_dir, const String& p_open_file_path,
+	const String& p_node_name, bool p_is_3d, const Vector3& p_node_local_pos,
+	const Color& p_old_col, const Color& p_new_col, String* r_mod_file, int* r_mod_line)
+{
+	if (p_project_dir.is_empty() || p_node_name.is_empty() || p_node_name.begins_with("@")) {
+		return false;
+	}
+	Vector<String> cpp_files;
+	_collect_project_cpp_files(p_project_dir, p_open_file_path, cpp_files);
+	if (cpp_files.is_empty()) {
+		return false;
+	}
+
+	const String new_col_ctor = vformat("Color(%s, %s, %s, 1.0f)",
+		_format_cpp_color_comp(p_new_col.r), _format_cpp_color_comp(p_new_col.g),
+		_format_cpp_color_comp(p_new_col.b));
+
+	for (int f = 0; f < cpp_files.size(); f++) {
+		Error err = OK;
+		String txt = FileAccess::get_file_as_string(cpp_files[f], &err);
+		if (err != OK || txt.is_empty()) {
+			continue;
+		}
+		Vector<int> lit_hits;
+		_find_cpp_string_literal_hits(txt, p_node_name, false, lit_hits);
+		if (lit_hits.is_empty()) {
+			int us = p_node_name.rfind("_");
+			if (us >= 3 && us + 1 < p_node_name.length()) {
+				bool digs = true;
+				for (int k = us + 1; k < p_node_name.length(); k++) {
+					if (p_node_name[k] < '0' || p_node_name[k] > '9') {
+						digs = false;
+						break;
+					}
+				}
+				if (digs) {
+					_find_cpp_string_literal_hits(txt, p_node_name.substr(0, us), false, lit_hits);
+				}
+			}
+		}
+		if (lit_hits.is_empty()) {
+			continue;
+		}
+
+		for (int h = 0; h < lit_hits.size(); h++) {
+			int hit_pos = lit_hits[h];
+			int stmt_start = 0;
+			int outer_open_paren = -1;
+			String outer_call;
+			String enclosing_fn;
+			int enclosing_block_open = -1;
+			int enclosing_type_open = -1;
+			_analyze_cpp_context_at(txt, hit_pos, stmt_start, outer_open_paren, outer_call,
+				enclosing_fn, enclosing_block_open, enclosing_type_open);
+			if (outer_open_paren < 0) {
+				continue;
+			}
+			int outer_close_paren =
+				_find_matching_cpp_delim(txt, outer_open_paren, '(', ')');
+			if (outer_close_paren < 0) {
+				continue;
+			}
+			int stmt_semi = _find_cpp_stmt_semicolon(txt, outer_close_paren + 1);
+
+			if (outer_call != "set_name" && !outer_call.is_empty()) {
+				int edit_off = -1;
+				if (_try_rewrite_color_ctor_in_range(txt, outer_open_paren, outer_close_paren,
+						p_old_col, p_new_col, false, &edit_off)) {
+					if (_write_updated_cpp_file(cpp_files[f], txt)) {
+						if (r_mod_file) *r_mod_file = cpp_files[f];
+						if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
+						return true;
+					}
+				}
+				Vector<Pair<int, int>> cargs;
+				_split_cpp_call_args(txt, outer_open_paren, outer_close_paren, cargs);
+				for (int req = 1; req >= 0; req--) {
+					for (int a = 0; a < cargs.size(); a++) {
+						if (cargs[a].first <= hit_pos) {
+							continue;
+						}
+						String tail = _extract_tail_field_ident(
+							txt.substr(cargs[a].first, cargs[a].second - cargs[a].first));
+						if (!tail.is_empty() &&
+							_try_update_material_ident_color(
+								txt, tail, p_old_col, p_new_col, req == 1, &edit_off)) {
+							if (_write_updated_cpp_file(cpp_files[f], txt)) {
+								if (r_mod_file) *r_mod_file = cpp_files[f];
+								if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
+								return true;
+							}
+						}
+					}
+				}
+			} else if (outer_call == "set_name" && stmt_semi > 0) {
+				String lhs = txt.substr(stmt_start, outer_open_paren - stmt_start).strip_edges();
+				String recv;
+				String op;
+				if (lhs.ends_with("->set_name")) {
+					recv = lhs.substr(0, lhs.length() - 10).strip_edges();
+					op = "->";
+				} else if (lhs.ends_with(".set_name")) {
+					recv = lhs.substr(0, lhs.length() - 9).strip_edges();
+					op = ".";
+				}
+
+				if (!recv.is_empty()) {
+					int block_end = (enclosing_block_open >= 0)
+										? _find_matching_cpp_delim(txt, enclosing_block_open, '{', '}')
+										: txt.length();
+					if (block_end < 0) {
+						block_end = txt.length();
+					}
+					int scan_end = MIN(block_end, stmt_semi + 1500);
+					const char* csetters[3] = { "set_color", "set_self_modulate", "set_modulate" };
+					for (int s = 0; s < 3; s++) {
+						String pref = recv + op + csetters[s];
+						int idx = txt.find(pref, stmt_semi + 1);
+						if (idx >= 0 && idx < scan_end) {
+							int semi = _find_cpp_stmt_semicolon(txt, idx);
+							int edit_off = -1;
+							if (semi > idx &&
+								_try_rewrite_color_ctor_in_range(
+									txt, idx, semi, p_old_col, p_new_col, false, &edit_off)) {
+								if (_write_updated_cpp_file(cpp_files[f], txt)) {
+									if (r_mod_file) *r_mod_file = cpp_files[f];
+									if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
+									return true;
+								}
+							}
+						}
+					}
+					// Check nearby sub-block material Color(...) matching old_col (e.g. RunnerCharacter3D -> player_body_mat)
+					int nearby_off = -1;
+					if (p_is_3d &&
+						_try_rewrite_color_ctor_in_range(
+							txt, stmt_semi + 1, MIN(block_end, stmt_semi + 950), p_old_col,
+							p_new_col, true, &nearby_off)) {
+						if (_write_updated_cpp_file(cpp_files[f], txt)) {
+							if (r_mod_file) *r_mod_file = cpp_files[f];
+							if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, nearby_off);
+							return true;
+						}
+					}
+				} else if (enclosing_type_open >= 0) {
+					int type_close = _find_matching_cpp_delim(txt, enclosing_type_open, '{', '}');
+					if (type_close > enclosing_type_open) {
+						const char* csetters[3] = { "set_color", "set_self_modulate", "set_modulate" };
+						for (int s = 0; s < 3; s++) {
+							Vector<int> chits;
+							_find_cpp_ident_hits(txt, csetters[s], chits);
+							for (int k = 0; k < chits.size(); k++) {
+								if (chits[k] >= enclosing_type_open && chits[k] < type_close) {
+									int semi = _find_cpp_stmt_semicolon(txt, chits[k]);
+									int edit_off = -1;
+									if (semi > chits[k] &&
+										_try_rewrite_color_ctor_in_range(
+											txt, chits[k], semi, p_old_col, p_new_col, false, &edit_off)) {
+										if (_write_updated_cpp_file(cpp_files[f], txt)) {
+											if (r_mod_file) *r_mod_file = cpp_files[f];
+											if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
+											return true;
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+
+				// Factory function callsite material match (e.g. add_rigid_crate / add_collectible_orb)
+				if (!enclosing_fn.is_empty() && enclosing_fn != "voltaire_game_init") {
+					Vector<int> fn_hits;
+					_find_cpp_ident_hits(txt, enclosing_fn, fn_hits);
+					for (int c = 0; c < fn_hits.size(); c++) {
+						int p = fn_hits[c] + enclosing_fn.length();
+						while (p < txt.length() && txt[p] <= 32) {
+							p++;
+						}
+						if (p >= txt.length() || txt[p] != '(') {
+							continue;
+						}
+						int cp = _find_matching_cpp_delim(txt, p, '(', ')');
+						if (cp < 0) {
+							continue;
+						}
+						int after = cp + 1;
+						while (after < txt.length() && txt[after] <= 32) {
+							after++;
+						}
+						if (after < txt.length() && txt[after] == '{') {
+							continue;
+						}
+						String probe = txt;
+						if (_try_rewrite_best_vec_ctor_in_range(probe, p + 1, cp, p_is_3d,
+								p_node_local_pos, p_node_local_pos, false, nullptr)) {
+							Vector<Pair<int, int>> fargs;
+							_split_cpp_call_args(txt, p, cp, fargs);
+							int edit_off = -1;
+							for (int a = 0; a < fargs.size(); a++) {
+								String tail = _extract_tail_field_ident(
+									txt.substr(fargs[a].first, fargs[a].second - fargs[a].first));
+								if (!tail.is_empty() &&
+									_try_update_material_ident_color(
+										txt, tail, p_old_col, p_new_col, false, &edit_off)) {
+									if (_write_updated_cpp_file(cpp_files[f], txt)) {
+										if (r_mod_file) *r_mod_file = cpp_files[f];
+										if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
+										return true;
+									}
+								}
+							}
+						}
+					}
+				}
+				if (!p_is_3d) {
+					// 2D CanvasItem without existing color call: insert set_self_modulate(Color(...))
+					String indent = _cpp_line_indent_at(txt, stmt_start);
+					String prefix = recv.is_empty() ? String() : (recv + op);
+					String ins = "\n" + indent + prefix + "set_self_modulate(" + new_col_ctor + ");";
+					txt = txt.substr(0, stmt_semi + 1) + ins + txt.substr(stmt_semi + 1);
+					if (_write_updated_cpp_file(cpp_files[f], txt)) {
+						if (r_mod_file) *r_mod_file = cpp_files[f];
+						if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, stmt_semi + 2);
+						return true;
+					}
+				}
+			}
+		}
+	}
+	return false;
+}
 } // namespace
+
+static void _apply_editor_cpp_sync_ui_feedback(
+	const String& p_node_nm, const String& p_mod_file, int p_mod_line)
+{
+	if (!EditorUI::data || p_mod_file.is_empty()) {
+		return;
+	}
+	EditorUI::Data* d = EditorUI::data;
+	if (d->open_file_path == p_mod_file || d->open_file_path.is_empty()) {
+		int prev_scroll = d->script_scroll_line;
+		bool was_script_view = (d->view_mode == EditorUI::VIEW_SCRIPT);
+		EditorUI::open_text_file(p_mod_file);
+		d->caret_line = CLAMP(p_mod_line, 0, MAX(0, (int)d->script_lines.size() - 1));
+		d->script_scroll_line = was_script_view
+									? CLAMP(prev_scroll, 0, MAX(0, (int)d->script_lines.size() - 1))
+									: MAX(0, d->caret_line - 6);
+	}
+	String prefix = "Auto-updated '" + p_node_nm + "' in res://";
+	String msg = vformat("%s%s:%d", prefix, p_mod_file.get_file(), p_mod_line + 1);
+	if (!d->logs.is_empty() && d->logs[d->logs.size() - 1].begins_with(prefix)) {
+		d->logs.write[d->logs.size() - 1] = msg;
+		std::get<8>(d->ui) = true;
+	} else {
+		EditorUI::add_log(msg);
+	}
+}
+
+void EditorUI::sync_cpp_selected_node_position(Node* p_node, bool p_is_3d,
+	const Vector3& p_old_local, const Vector3& p_new_local, const Vector3& p_old_global,
+	const Vector3& p_new_global)
+{
+	if (!data || !p_node || data->project_path.is_empty()) {
+		return;
+	}
+	if (!data->open_file_path.is_empty() && data->script_dirty) {
+		save_open_text_file();
+	}
+	String raw_nm = String(p_node->get_name());
+	String mod_file;
+	int mod_line = 0;
+	if (_sync_cpp_node_position_in_project(data->project_path, data->open_file_path, raw_nm,
+			p_is_3d, p_old_local, p_new_local, p_old_global, p_new_global, &mod_file, &mod_line)) {
+		_apply_editor_cpp_sync_ui_feedback(raw_nm, mod_file, mod_line);
+	}
+}
+
+void EditorUI::sync_cpp_selected_node_color(
+	Node* p_node, const Color& p_old_col, const Color& p_new_col)
+{
+	if (!data || !p_node || data->project_path.is_empty()) {
+		return;
+	}
+	if (!data->open_file_path.is_empty() && data->script_dirty) {
+		save_open_text_file();
+	}
+	String raw_nm = String(p_node->get_name());
+	bool is_3d = (dynamic_cast<Node3D*>(p_node) != nullptr);
+	Vector3 loc_pos;
+	if (Node3D* n3 = dynamic_cast<Node3D*>(p_node)) {
+		loc_pos = n3->get_position();
+	} else if (Node2D* n2 = dynamic_cast<Node2D*>(p_node)) {
+		loc_pos = Vector3(n2->get_position().x, n2->get_position().y, 0.0f);
+	}
+	String mod_file;
+	int mod_line = 0;
+	if (_sync_cpp_node_color_in_project(data->project_path, data->open_file_path, raw_nm, is_3d,
+			loc_pos, p_old_col, p_new_col, &mod_file, &mod_line)) {
+		_apply_editor_cpp_sync_ui_feedback(raw_nm, mod_file, mod_line);
+	}
+}
 
 bool EditorUI::_can_modify_selected_node()
 {
-	return data && data->selected_entity_idx >= 0 &&
+	if (!data) {
+		return false;
+	}
+	if (data->cpp_preview_active) {
+		return data->selected_cpp_idx >= 0 &&
+			   data->selected_cpp_idx < (int)data->cpp_nodes.size() &&
+			   std::get<0>(data->cpp_nodes[data->selected_cpp_idx]) != nullptr;
+	}
+	return data->selected_entity_idx >= 0 &&
 		   data->selected_entity_idx < (int)data->entities.size();
 }
 
 bool EditorUI::_can_delete_selected_node()
 {
+	if (!data || data->cpp_preview_active) {
+		return false;
+	}
 	// Keep index 0 (Root) so scene always has a root node
-	return data && data->selected_entity_idx > 0 &&
+	return data->selected_entity_idx > 0 &&
 		   data->selected_entity_idx < (int)data->entities.size();
 }
 
@@ -16374,14 +18351,18 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	ui_buttons_add(data->top_buttons, "Play", &EditorUI::_toggle_play, nullptr, true);
 
 	// Dock & viewport utility buttons: [0]=+ Node, [1]=+ Script, [2]=Refresh, [3]=Reset View,
-	// [4]=Clear Output
+	// [4]=Clear Output, [5]=Focus Node, [6]=Cam Mode, [7]=Reload C++
 	ui_buttons_add(data->dock_buttons, "+ Node", &EditorUI::_add_node);
 	ui_buttons_add(data->dock_buttons, "+ Script", &EditorUI::_new_script_file);
 	ui_buttons_add(data->dock_buttons, "Refresh", &EditorUI::_refresh_files);
 	ui_buttons_add(data->dock_buttons, "Reset View", &EditorUI::_reset_camera_view);
 	ui_buttons_add(data->dock_buttons, "Clear", &EditorUI::_clear_output);
+	ui_buttons_add(data->dock_buttons, "Focus", &EditorUI::_focus_selected_node, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->dock_buttons, "Cam: Free", &EditorUI::_toggle_preview_camera_mode);
+	ui_buttons_add(data->dock_buttons, "Reload", &EditorUI::_reload_cpp_preview);
 
-	// Inspector buttons: [0..7]=pos/size nudges, [8]=Duplicate, [9]=Delete Node
+	// Inspector buttons: [0..7]=pos/size nudges, [8]=Duplicate, [9]=Delete Node,
+	// [10..11]=pos Z nudges, [12]=Focus Node, [13]=Find in C++
 	ui_buttons_add(data->inspector_buttons, 
 		"-10", &EditorUI::_nudge_pos_x_neg, &EditorUI::_can_modify_selected_node);
 	ui_buttons_add(data->inspector_buttons, 
@@ -16402,6 +18383,14 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 		"Duplicate", &EditorUI::_duplicate_selected_node, &EditorUI::_can_delete_selected_node);
 	ui_buttons_add(data->inspector_buttons, 
 		"Delete Node", &EditorUI::_delete_selected_node, &EditorUI::_can_delete_selected_node);
+	ui_buttons_add(data->inspector_buttons,
+		"-0.5", &EditorUI::_nudge_pos_z_neg, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons,
+		"+0.5", &EditorUI::_nudge_pos_z_pos, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons,
+		"Focus Node", &EditorUI::_focus_selected_node, &EditorUI::_can_modify_selected_node);
+	ui_buttons_add(data->inspector_buttons,
+		"Find in C++", &EditorUI::_find_selected_in_cpp, &EditorUI::_can_modify_selected_node);
 		// Project Settings modal buttons:
 	// [0..1]=Width -/+, [2..3]=Height -/+, [4..5]=Physics Ticks -/+,
 	// [6]=VSync, [7]=Resizable, [8]=Borderless, [9]=Use 3D, [10]=Cancel, [11]=Save & Close
@@ -16487,11 +18476,367 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	if (p_start_playing) {
 		data->launched_directly_to_play = true;
 		start_play();
+	} else {
+		bool loaded_preview = refresh_cpp_preview(true);
+		if (_is_project_cpp_build_stale(data->project_path)) {
+			if (!loaded_preview) {
+				add_log("Compiling C++ game module for live editor viewport preview...");
+			} else {
+				add_log("C++ source is newer than bin/libgame.so -- rebuilding preview...");
+			}
+			_build_game();
+		}
 	}
 	std::get<8>(data->ui) = false;
 	if (!data->live_scenetree_active) {
 		process_and_draw();
 	}
+}
+
+void EditorUI::teardown_cpp_preview()
+{
+	if (!data) {
+		return;
+	}
+	if (!data->cpp_preview_active && data->cpp_nodes.is_empty()) {
+		SceneTree::set_editor_preview(false);
+		return;
+	}
+	data->cpp_nodes.clear();
+	data->editor_cam_3d = nullptr;
+	data->game_cam_3d = nullptr;
+	data->editor_fallback_light = nullptr;
+	data->editor_fallback_env = nullptr;
+	data->dragging_cpp_node_2d = false;
+	data->cpp_preview_active = false;
+	data->preview_vp_size = Size2i();
+
+	if (std::get<0>(data->ui).is_valid()) {
+		Renderer::viewport_set_parent_viewport(std::get<0>(data->ui), RID());
+	}
+	// Destroy runtime children BEFORE unloading libgame.so so C++ Node subclass destructors stay mapped!
+	SceneTree::clear_runtime_children();
+	GameModule::unload();
+	SceneTree::clear_quit_request();
+	SceneTree::set_editor_preview(false);
+
+	if (Window* root = SceneTree::get_root()) {
+		Renderer::viewport_set_disable_2d(root->get_viewport_rid(), false);
+		Renderer::viewport_attach_to_screen(
+			root->get_viewport_rid(), Rect2(), DisplayServerEnums::INVALID_WINDOW_ID);
+		Renderer::viewport_set_active(root->get_viewport_rid(), false);
+	}
+}
+
+static bool _node_has_visible_cpp_children(Node* p_node)
+{
+	if (!p_node) {
+		return false;
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		Node* ch = p_node->get_child(i, false);
+		if (!ch || _is_editor_preview_helper_node(ch)) {
+			continue;
+		}
+		String nm = String(ch->get_name());
+		if (!nm.begins_with("@")) {
+			return true;
+		}
+		if (_node_has_visible_cpp_children(ch)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void _collect_cpp_tree_entries(Node* p_node, Node* p_root, int p_depth,
+	const HashSet<String>& p_expanded, LocalVector<EditorUI::CppNodeEntry>& r_out)
+{
+	if (!p_node || _is_editor_preview_helper_node(p_node)) {
+		return;
+	}
+	String raw_name = String(p_node->get_name());
+	const bool is_auto_unnamed = raw_name.begins_with("@");
+	if (is_auto_unnamed && p_depth > 0) {
+		// Fold auto-unnamed sub-parts (e.g. @CollisionShape3D@4) into their named parent
+		for (int i = 0; i < p_node->get_child_count(false); i++) {
+			_collect_cpp_tree_entries(p_node->get_child(i, false), p_root, p_depth, p_expanded, r_out);
+		}
+		return;
+	}
+
+	String type_lbl;
+	Color badge_col;
+	_describe_cpp_node(p_node, type_lbl, badge_col);
+	String disp_name = is_auto_unnamed ? type_lbl : raw_name;
+	const bool has_kids = _node_has_visible_cpp_children(p_node);
+	String rel_path = _cpp_node_rel_path(p_node, p_root);
+
+	r_out.push_back(EditorUI::CppNodeEntry(
+		p_node, disp_name, type_lbl, p_depth, badge_col, Rect2(), Rect2(), false, has_kids));
+
+	if (has_kids && p_expanded.has(rel_path)) {
+		for (int i = 0; i < p_node->get_child_count(false); i++) {
+			_collect_cpp_tree_entries(
+				p_node->get_child(i, false), p_root, p_depth + 1, p_expanded, r_out);
+		}
+	}
+}
+
+void EditorUI::rebuild_cpp_node_list()
+{
+	if (!data) {
+		return;
+	}
+	data->cpp_nodes.clear();
+	Window* root = SceneTree::get_root();
+	if (!root || !data->cpp_preview_active) {
+		return;
+	}
+	for (int i = 0; i < root->get_child_count(false); i++) {
+		_collect_cpp_tree_entries(
+			root->get_child(i, false), root, 0, data->expanded_cpp_paths, data->cpp_nodes);
+	}
+	int matched_idx = -1;
+	if (!data->selected_cpp_path.is_empty()) {
+		for (uint32_t i = 0; i < data->cpp_nodes.size(); i++) {
+			if (_cpp_node_rel_path(std::get<0>(data->cpp_nodes[i]), root) == data->selected_cpp_path) {
+				matched_idx = (int)i;
+				break;
+			}
+		}
+	}
+	if (matched_idx >= 0) {
+		data->selected_cpp_idx = matched_idx;
+	} else if (!data->cpp_nodes.is_empty()) {
+		data->selected_cpp_idx = CLAMP(data->selected_cpp_idx, 0, (int)data->cpp_nodes.size() - 1);
+		data->selected_cpp_path =
+			_cpp_node_rel_path(std::get<0>(data->cpp_nodes[data->selected_cpp_idx]), root);
+	} else {
+		data->selected_cpp_idx = 0;
+	}
+}
+
+static void _scan_cpp_scene_capabilities(Node* p_node, Node* p_root,
+	bool& r_has_3d, bool& r_has_2d, bool& r_has_light3d, bool& r_has_env3d,
+	Camera3D*& r_game_cam, HashSet<String>& r_default_expanded, bool p_seed_expanded)
+{
+	if (!p_node || _is_editor_preview_helper_node(p_node)) {
+		return;
+	}
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(p_node)) {
+		ci->queue_redraw();
+		if (p_node != p_root) {
+			r_has_2d = true;
+		}
+	}
+	if (Camera3D* cam = dynamic_cast<Camera3D*>(p_node)) {
+		r_has_3d = true;
+		if (!r_game_cam || cam->is_current()) {
+			r_game_cam = cam;
+		}
+	}
+	if (dynamic_cast<Light3D*>(p_node)) {
+		r_has_3d = true;
+		r_has_light3d = true;
+	}
+	if (dynamic_cast<WorldEnvironment*>(p_node)) {
+		r_has_3d = true;
+		r_has_env3d = true;
+	}
+	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+		if (mi->get_mesh().is_valid()) {
+			r_has_3d = true;
+		}
+	}
+	if (p_seed_expanded && p_node != p_root) {
+		// Expand container nodes by default; keep composite PhysicsBody2D/3D collapsed for a clean hierarchy
+		if (!dynamic_cast<PhysicsBody3D*>(p_node) && !dynamic_cast<PhysicsBody2D*>(p_node)) {
+			String rel = _cpp_node_rel_path(p_node, p_root);
+			if (!rel.is_empty()) {
+				r_default_expanded.insert(rel);
+			}
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		_scan_cpp_scene_capabilities(p_node->get_child(i, false), p_root, r_has_3d, r_has_2d,
+			r_has_light3d, r_has_env3d, r_game_cam, r_default_expanded, p_seed_expanded);
+	}
+}
+
+void EditorUI::sync_preview_camera_and_viewport(const Rect2& p_vp_rect)
+{
+	if (!data || !data->cpp_preview_active) {
+		return;
+	}
+	Window* root = SceneTree::get_root();
+	if (!root) {
+		return;
+	}
+
+	Size2i target_sz;
+	bool disable_2d = false;
+	if (data->view_mode == VIEW_3D) {
+		target_sz = Size2i(
+			MAX(64, (int)Math::round(p_vp_rect.size.x - 2.0f)),
+			MAX(64, (int)Math::round(p_vp_rect.size.y - 2.0f)));
+		disable_2d = !data->use_game_cam_3d;
+	} else {
+		target_sz = Size2i(
+			MAX(320, (int)data->project_data.config.window_width),
+			MAX(240, (int)data->project_data.config.window_height));
+		disable_2d = false;
+	}
+
+	if (target_sz != data->preview_vp_size) {
+		data->preview_vp_size = target_sz;
+		root->activate_offscreen_preview(target_sz, std::get<0>(data->ui));
+	}
+	Renderer::viewport_set_disable_2d(root->get_viewport_rid(), disable_2d);
+	Renderer::viewport_set_update_mode(root->get_viewport_rid(), RSE::VIEWPORT_UPDATE_ONCE);
+
+	if (data->editor_cam_3d && data->editor_cam_3d->is_inside_tree()) {
+		if (data->use_game_cam_3d && data->game_cam_3d && data->game_cam_3d->is_inside_tree()) {
+			if (!data->game_cam_3d->is_current()) {
+				data->game_cam_3d->make_current();
+			}
+		} else {
+			data->use_game_cam_3d = false;
+			const float dist = CLAMP(data->orbit_distance, 0.8f, 300.0f);
+			const float cp = Math::cos(data->orbit_pitch);
+			Vector3 offset(
+				Math::sin(data->orbit_yaw) * cp * dist,
+				Math::sin(data->orbit_pitch) * dist,
+				Math::cos(data->orbit_yaw) * cp * dist);
+			Vector3 cam_pos = data->orbit_target_3d + offset;
+			data->editor_cam_3d->look_at_from_position(cam_pos, data->orbit_target_3d);
+			if (!data->editor_cam_3d->is_current()) {
+				data->editor_cam_3d->make_current();
+			}
+		}
+	}
+}
+
+bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
+{
+	if (!data || data->playing || data->project_path.is_empty()) {
+		return false;
+	}
+	Window* root = SceneTree::get_root();
+	if (!root) {
+		return false;
+	}
+
+	const bool first_seed = data->expanded_cpp_paths.is_empty();
+	teardown_cpp_preview();
+
+	if (!GameModule::try_autoload_for_project(data->project_path)) {
+		return false;
+	}
+
+	const float* cc = data->project_data.config.clear_color;
+	Renderer::set_default_clear_color(Color(cc[0], cc[1], cc[2], cc[3]));
+
+	SceneTree::set_editor_preview(true);
+	Size2i init_sz(
+		MAX(320, (int)data->project_data.config.window_width),
+		MAX(240, (int)data->project_data.config.window_height));
+	data->preview_vp_size = init_sz;
+	root->activate_offscreen_preview(init_sz, std::get<0>(data->ui));
+
+	GameModule::initialize_root(root);
+	SceneTree::clear_quit_request();
+
+	if (DisplayServer::is_initialized()) {
+		DisplayServer::window_set_title(
+			data->project_name + " - Voltaire Editor", DisplayServerEnums::MAIN_WINDOW_ID);
+	}
+
+	data->cpp_preview_active = true;
+	data->cpp_has_3d_content = false;
+	data->cpp_has_2d_content = false;
+	data->game_cam_3d = nullptr;
+	bool has_light3d = false;
+	bool has_env3d = false;
+	for (int i = 0; i < root->get_child_count(false); i++) {
+		_scan_cpp_scene_capabilities(root->get_child(i, false), root, data->cpp_has_3d_content,
+			data->cpp_has_2d_content, has_light3d, has_env3d, data->game_cam_3d,
+			data->expanded_cpp_paths, first_seed);
+	}
+
+	if (!has_env3d) {
+		Ref<Environment> fenv;
+		fenv.instantiate();
+		fenv->set_background(Environment::BG_COLOR);
+		fenv->set_bg_color(Color(cc[0], cc[1], cc[2], 1.0f));
+		fenv->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);
+		fenv->set_ambient_light_color(Color(0.62f, 0.70f, 0.84f, 1.0f));
+		fenv->set_ambient_light_energy(0.75f);
+		data->editor_fallback_env = memnew(WorldEnvironment);
+		data->editor_fallback_env->set_name(k_editor_preview_env_name);
+		data->editor_fallback_env->set_environment(fenv);
+		root->add_child(data->editor_fallback_env);
+	}
+	if (!has_light3d) {
+		data->editor_fallback_light = memnew(Light3D(RSE::LIGHT_DIRECTIONAL));
+		data->editor_fallback_light->set_name(k_editor_preview_light_name);
+		data->editor_fallback_light->set_color(Color(1.0f, 0.97f, 0.92f, 1.0f));
+		data->editor_fallback_light->set_param(Light3D::PARAM_ENERGY, 1.25f);
+		data->editor_fallback_light->look_at_from_position(
+			Vector3(10.0f, 18.0f, 12.0f), Vector3(0.0f, 0.0f, 0.0f));
+		root->add_child(data->editor_fallback_light);
+	}
+
+	data->editor_cam_3d = memnew(Camera3D);
+	data->editor_cam_3d->set_name(k_editor_preview_cam_name);
+	float fov = 66.0f;
+	float znear = 0.1f;
+	float zfar = 450.0f;
+	if (data->game_cam_3d) {
+		fov = CLAMP((float)data->game_cam_3d->get_fov(), 30.0f, 110.0f);
+		znear = MAX(0.05f, (float)data->game_cam_3d->get_near());
+		zfar = MAX(200.0f, (float)data->game_cam_3d->get_far());
+	}
+	data->editor_cam_3d->set_perspective(fov, znear, zfar);
+	root->add_child(data->editor_cam_3d);
+
+	if (p_reset_camera) {
+		if (data->cpp_has_3d_content && (data->project_data.header.flags & PROJECT_FLAG_USE_3D) != 0) {
+			data->view_mode = VIEW_3D;
+		} else if (data->cpp_has_3d_content && !data->cpp_has_2d_content) {
+			data->view_mode = VIEW_3D;
+		}
+		if (data->game_cam_3d) {
+			Transform3D gxf = data->game_cam_3d->get_global_transform();
+			Vector3 gpos = gxf.origin;
+			Vector3 gback = gxf.basis.get_column(2).normalized();
+			float dist = 11.5f;
+			data->orbit_target_3d = gpos - gback * dist;
+			data->orbit_distance = dist;
+			data->orbit_pitch = CLAMP(std::asin(CLAMP(gback.y, -0.98f, 0.98f)), -1.35f, 1.35f);
+			data->orbit_yaw = std::atan2(gback.x, gback.z);
+		} else {
+			data->orbit_target_3d = Vector3(0.0f, 2.0f, 0.0f);
+			data->orbit_distance = 16.0f;
+			data->orbit_yaw = 0.62f;
+			data->orbit_pitch = 0.38f;
+		}
+		data->default_orbit_target_3d = data->orbit_target_3d;
+		data->default_orbit_distance = data->orbit_distance;
+		data->default_orbit_yaw = data->orbit_yaw;
+		data->default_orbit_pitch = data->orbit_pitch;
+	}
+
+	rebuild_cpp_node_list();
+	if (p_reset_camera && data->cpp_nodes.size() > 1) {
+		// Default-select the first meaningful child node rather than the outer world container
+		data->selected_cpp_idx = 1;
+		data->selected_cpp_path =
+			_cpp_node_rel_path(std::get<0>(data->cpp_nodes[1]), root);
+	}
+	data->preview_settle_frames = 3;
+	std::get<8>(data->ui) = true;
+	return true;
 }
 
 static void _draw_fallback_editor_entity_node(CanvasItem* p_item)
@@ -16515,16 +18860,32 @@ void EditorUI::start_play()
 		return;
 	}
 	if (data->build_pid != 0) {
-		add_log("Build in progress -- wait for build_game.sh to finish before pressing Play.");
+		data->play_after_build = true;
+		add_log("Build in progress -- will launch Play automatically once build finishes.");
 		return;
 	}
 
 	if (!data->project_path.is_empty()) {
 		ProjectSettings::setup(data->project_path, String(), false, false);
 	}
+	if (!data->open_file_path.is_empty() && data->script_dirty) {
+		save_open_text_file();
+	}
 	if (data->scene_dirty) {
 		save_scene();
 	}
+	if (!data->launched_directly_to_play && _is_project_cpp_build_stale(data->project_path)) {
+		data->play_after_build = true;
+		_build_game();
+		if (data->build_pid != 0) {
+			add_log("Rebuilding updated C++ source before launching Play...");
+			return;
+		}
+		data->play_after_build = false;
+	}
+
+	teardown_cpp_preview();
+	SceneTree::set_editor_preview(false);
 
 	const float* cc = data->project_data.config.clear_color;
 	Renderer::set_default_clear_color(Color(cc[0], cc[1], cc[2], cc[3]));
@@ -16648,6 +19009,7 @@ void EditorUI::stop_play()
 		DisplayServer::window_set_title(
 			data->project_name + " - Voltaire Editor", DisplayServerEnums::MAIN_WINDOW_ID);
 	}
+	refresh_cpp_preview(false);
 	add_log("Stopped live game session.");
 	std::get<8>(data->ui) = true;
 	process_and_draw();
@@ -16658,7 +19020,9 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 	if (!data || p_event.is_null()) {
 		return;
 	}
-	ui_ctx_forward_input(data->ui, p_event, &EditorUI::handle_input_event);
+	if (data->playing && data->live_scenetree_active) {
+		ui_ctx_forward_input(data->ui, p_event, &EditorUI::handle_input_event);
+	}
 
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
 		Point2 prev_mouse = std::get<4>(data->ui);
@@ -16698,7 +19062,21 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			return;
 		}
 
-		if (data->dragging_node_2d && _can_modify_selected_node()) {
+		if (data->dragging_cpp_node_2d && data->cpp_preview_active && _can_modify_selected_node()) {
+			const float z = MAX(0.15f, data->zoom_2d);
+			Vector2 vp_origin =
+				data->center_viewport_rect.position + Vector2(20.0f, 36.0f) + data->pan_2d;
+			Node* sel_n = std::get<0>(data->cpp_nodes[data->selected_cpp_idx]);
+			if (Node2D* n2 = dynamic_cast<Node2D*>(sel_n)) {
+				Point2 new_gp = ((std::get<4>(data->ui) - vp_origin - data->drag_cpp_offset_2d) / z).round();
+				n2->set_global_position(new_gp);
+				n2->queue_redraw();
+				std::get<8>(data->ui) = true;
+			}
+			return;
+		}
+
+		if (data->dragging_node_2d && !data->cpp_preview_active && _can_modify_selected_node()) {
 			const float z = MAX(0.15f, data->zoom_2d);
 			Vector2 vp_origin =
 				data->center_viewport_rect.position + Vector2(20.0f, 36.0f) + data->pan_2d;
@@ -16716,8 +19094,29 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 				std::get<8>(data->ui) = true;
 			}
 			else if (data->view_mode == VIEW_3D) {
-				data->orbit_yaw += delta.x * 0.01f;
-				data->orbit_pitch = CLAMP(data->orbit_pitch - delta.y * 0.01f, -1.35f, 1.35f);
+				if (data->use_game_cam_3d && data->game_cam_3d) {
+					Transform3D gxf = data->game_cam_3d->get_global_transform();
+					Vector3 gback = gxf.basis.get_column(2).normalized();
+					data->orbit_distance = 11.5f;
+					data->orbit_target_3d = gxf.origin - gback * data->orbit_distance;
+					data->orbit_pitch = CLAMP(std::asin(CLAMP(gback.y, -0.98f, 0.98f)), -1.35f, 1.35f);
+					data->orbit_yaw = std::atan2(gback.x, gback.z);
+					data->use_game_cam_3d = false;
+				}
+				if (data->panning_3d_target || p_event.is_shift_pressed()) {
+					float pan_scale = MAX(0.003f, data->orbit_distance * 0.0018f);
+					float cy = Math::cos(data->orbit_yaw);
+					float sy = Math::sin(data->orbit_yaw);
+					float cp = Math::cos(data->orbit_pitch);
+					float sp = Math::sin(data->orbit_pitch);
+					Vector3 cam_right(cy, 0.0f, -sy);
+					Vector3 cam_up(-sy * sp, cp, -cy * sp);
+					data->orbit_target_3d -= cam_right * (delta.x * pan_scale);
+					data->orbit_target_3d += cam_up * (delta.y * pan_scale);
+				} else {
+					data->orbit_yaw -= delta.x * 0.0085f;
+					data->orbit_pitch = CLAMP(data->orbit_pitch + delta.y * 0.0085f, -1.42f, 1.42f);
+				}
 				std::get<8>(data->ui) = true;
 			}
 			return;
@@ -16735,11 +19134,21 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 				changed = true;
 			}
 		}
-		for (uint32_t i = 0; i < data->entities.size(); i++) {
-			bool h = std::get<7>(data->entities[i]).has_point(std::get<4>(data->ui));
-			if (std::get<8>(data->entities[i]) != h) {
-				std::get<8>(data->entities[i]) = h;
-				changed = true;
+		if (data->cpp_preview_active) {
+			for (uint32_t i = 0; i < data->cpp_nodes.size(); i++) {
+				bool h = std::get<5>(data->cpp_nodes[i]).has_point(std::get<4>(data->ui));
+				if (std::get<7>(data->cpp_nodes[i]) != h) {
+					std::get<7>(data->cpp_nodes[i]) = h;
+					changed = true;
+				}
+			}
+		} else {
+			for (uint32_t i = 0; i < data->entities.size(); i++) {
+				bool h = std::get<7>(data->entities[i]).has_point(std::get<4>(data->ui));
+				if (std::get<8>(data->entities[i]) != h) {
+					std::get<8>(data->entities[i]) = h;
+					changed = true;
+				}
 			}
 		}
 		for (uint32_t i = 0; i < data->files.size(); i++) {
@@ -16800,38 +19209,63 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			return;
 		}
 
-		// Scroll wheel in Script view or 2D Viewport zoom
-		if (is_pressed && !data->playing &&
-			data->center_viewport_rect.has_point(std::get<4>(data->ui))) {
-			if (data->view_mode == VIEW_2D && (btn == MouseButton::WHEEL_UP || btn == MouseButton::WHEEL_DOWN)) {
-				data->zoom_2d_auto = false;
-				data->zoom_2d = CLAMP(data->zoom_2d * (btn == MouseButton::WHEEL_UP ? 1.12f : 0.89f), 0.2f, 2.5f);
+		// Scroll wheel in SCENE dock, FILESYSTEM dock, 2D/3D Viewport zoom, or Script view
+		if (is_pressed && !data->playing && (btn == MouseButton::WHEEL_UP || btn == MouseButton::WHEEL_DOWN)) {
+			const int step_dir = (btn == MouseButton::WHEEL_UP) ? -1 : 1;
+			if (data->scene_dock_rect.has_point(std::get<4>(data->ui))) {
+				int total_rows = data->cpp_preview_active ? (int)data->cpp_nodes.size() : (int)data->entities.size();
+				int max_sc = MAX(0, total_rows - 4);
+				data->scene_scroll_idx = CLAMP(data->scene_scroll_idx + step_dir * 2, 0, max_sc);
 				std::get<8>(data->ui) = true;
 				return;
 			}
-			if (data->view_mode == VIEW_SCRIPT) {
-				if (btn == MouseButton::WHEEL_UP && data->script_scroll_line > 0) {
-					data->script_scroll_line = MAX(0, data->script_scroll_line - 3);
+			if (data->fs_dock_rect.has_point(std::get<4>(data->ui))) {
+				int max_sc = MAX(0, (int)data->files.size() - 4);
+				data->fs_scroll_idx = CLAMP(data->fs_scroll_idx + step_dir * 2, 0, max_sc);
+				std::get<8>(data->ui) = true;
+				return;
+			}
+			if (data->center_viewport_rect.has_point(std::get<4>(data->ui))) {
+				if (data->view_mode == VIEW_2D) {
+					data->zoom_2d_auto = false;
+					data->zoom_2d = CLAMP(data->zoom_2d * (btn == MouseButton::WHEEL_UP ? 1.12f : 0.89f), 0.2f, 3.0f);
 					std::get<8>(data->ui) = true;
 					return;
 				}
-				if (btn == MouseButton::WHEEL_DOWN) {
+				if (data->view_mode == VIEW_3D) {
+					if (data->use_game_cam_3d && data->game_cam_3d) {
+						Transform3D gxf = data->game_cam_3d->get_global_transform();
+						Vector3 gback = gxf.basis.get_column(2).normalized();
+						data->orbit_distance = 11.5f;
+						data->orbit_target_3d = gxf.origin - gback * data->orbit_distance;
+						data->orbit_pitch = CLAMP(std::asin(CLAMP(gback.y, -0.98f, 0.98f)), -1.35f, 1.35f);
+						data->orbit_yaw = std::atan2(gback.x, gback.z);
+						data->use_game_cam_3d = false;
+					}
+					data->orbit_distance = CLAMP(
+						data->orbit_distance * (btn == MouseButton::WHEEL_UP ? 0.86f : 1.16f), 1.0f, 240.0f);
+					std::get<8>(data->ui) = true;
+					return;
+				}
+				if (data->view_mode == VIEW_SCRIPT) {
 					int max_sc = MAX(0, (int)data->script_lines.size() - 5);
-					data->script_scroll_line = MIN(max_sc, data->script_scroll_line + 3);
+					data->script_scroll_line = CLAMP(data->script_scroll_line + step_dir * 3, 0, max_sc);
 					std::get<8>(data->ui) = true;
 					return;
 				}
 			}
 		}
 
-		// Right or middle mouse drag pans 2D / orbits 3D
+		// Right or middle mouse drag pans 2D / orbits or pans 3D
 		if (btn == MouseButton::RIGHT || btn == MouseButton::MIDDLE) {
 			if (!data->playing && is_pressed &&
 				data->center_viewport_rect.has_point(std::get<4>(data->ui))) {
 				data->panning_viewport = true;
+				data->panning_3d_target = (btn == MouseButton::MIDDLE) || p_event.is_shift_pressed();
 			}
 			else if (!is_pressed) {
 				data->panning_viewport = false;
+				data->panning_3d_target = false;
 			}
 			return;
 		}
@@ -16875,7 +19309,8 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			}
 
 			// Inspector node name box focus
-			if (ui_tf_has_point(data->inspector_name_field, std::get<4>(data->ui)) &&
+			if (!data->cpp_preview_active &&
+				ui_tf_has_point(data->inspector_name_field, std::get<4>(data->ui)) &&
 				_can_modify_selected_node()) {
 				const String& nm = std::get<0>(data->entities[data->selected_entity_idx]);
 				if (data->focus_field != FOCUS_NODE_NAME || std::get<1>(data->inspector_name_field) != nm) {
@@ -16891,8 +19326,23 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			if (_can_modify_selected_node()) {
 				for (uint32_t i = 0; i < data->swatches.size(); i++) {
 					if (data->swatches[i].first.second.has_point(std::get<4>(data->ui))) {
-						std::get<4>(data->entities[data->selected_entity_idx]) = data->swatches[i].first.first;
-						data->scene_dirty = true;
+						const Color chosen = data->swatches[i].first.first;
+						if (data->cpp_preview_active) {
+							CppNodeEntry& cent = data->cpp_nodes[data->selected_cpp_idx];
+							Node* cn = std::get<0>(cent);
+							Color old_col = std::get<4>(cent);
+							std::get<4>(cent) = chosen;
+							if (dynamic_cast<Node3D*>(cn)) {
+								_apply_node3d_material_color(cn, chosen);
+							} else if (CanvasItem* citem = dynamic_cast<CanvasItem*>(cn)) {
+								citem->set_self_modulate(chosen);
+								citem->queue_redraw();
+							}
+							sync_cpp_selected_node_color(cn, old_col, chosen);
+						} else {
+							std::get<4>(data->entities[data->selected_entity_idx]) = chosen;
+							data->scene_dirty = true;
+						}
 						std::get<8>(data->ui) = true;
 						return;
 					}
@@ -16900,12 +19350,41 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			}
 
 			// Scene Tree rows
-			for (uint32_t i = 0; i < data->entities.size(); i++) {
-				if (std::get<7>(data->entities[i]).has_point(std::get<4>(data->ui))) {
-					data->selected_entity_idx = (int)i;
-					data->focus_field = FOCUS_NONE;
-					std::get<8>(data->ui) = true;
-					return;
+			if (data->cpp_preview_active) {
+				Window* root = SceneTree::get_root();
+				for (uint32_t i = 0; i < data->cpp_nodes.size(); i++) {
+					CppNodeEntry& cent = data->cpp_nodes[i];
+					if (std::get<8>(cent) && std::get<6>(cent).has_point(std::get<4>(data->ui))) {
+						String rel = _cpp_node_rel_path(std::get<0>(cent), root);
+						if (data->expanded_cpp_paths.has(rel)) {
+							data->expanded_cpp_paths.erase(rel);
+						} else {
+							data->expanded_cpp_paths.insert(rel);
+						}
+						rebuild_cpp_node_list();
+						std::get<8>(data->ui) = true;
+						return;
+					}
+					if (std::get<5>(cent).has_point(std::get<4>(data->ui))) {
+						bool was_sel = ((int)i == data->selected_cpp_idx);
+						data->selected_cpp_idx = (int)i;
+						data->selected_cpp_path = _cpp_node_rel_path(std::get<0>(cent), root);
+						data->focus_field = FOCUS_NONE;
+						if (was_sel || p_event.mouse_button.double_click) {
+							_focus_selected_node();
+						}
+						std::get<8>(data->ui) = true;
+						return;
+					}
+				}
+			} else {
+				for (uint32_t i = 0; i < data->entities.size(); i++) {
+					if (std::get<7>(data->entities[i]).has_point(std::get<4>(data->ui))) {
+						data->selected_entity_idx = (int)i;
+						data->focus_field = FOCUS_NONE;
+						std::get<8>(data->ui) = true;
+						return;
+					}
 				}
 			}
 
@@ -16957,23 +19436,62 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 					const float z = MAX(0.15f, data->zoom_2d);
 					Vector2 vp_origin =
 						data->center_viewport_rect.position + Vector2(20.0f, 36.0f) + data->pan_2d;
-					// Hit-test entities front-to-back (reverse order)
-					for (int i = (int)data->entities.size() - 1; i >= 1; i--) {
-						Rect2 world_r(vp_origin + std::get<2>(data->entities[i]) * z,
-							std::get<3>(data->entities[i]) * z);
-						if (world_r.has_point(std::get<4>(data->ui))) {
-							data->selected_entity_idx = i;
-							data->dragging_node_2d = true;
-							data->drag_node_offset = std::get<4>(data->ui) - world_r.position;
-							if (!std::get<11>(data->entities[i]).is_empty()) {
-								String rel = std::get<11>(data->entities[i]);
-								if (rel.begins_with("res://")) {
-									rel = rel.substr(6);
-								}
-								open_text_file(data->project_path.path_join(rel));
+					if (data->cpp_preview_active) {
+						const Size2 canvas_sz(
+							MAX(320.0f, (float)data->project_data.config.window_width),
+							MAX(240.0f, (float)data->project_data.config.window_height));
+						Window* root = SceneTree::get_root();
+						int best_idx = -1;
+						float best_area = 1e18f;
+						for (int i = (int)data->cpp_nodes.size() - 1; i >= 0; i--) {
+							Node* cn = std::get<0>(data->cpp_nodes[i]);
+							Rect2 local_r;
+							if (!_compute_node2d_world_rect(cn, canvas_sz, local_r)) {
+								continue;
+							}
+							float area = local_r.size.x * local_r.size.y;
+							if (area >= canvas_sz.x * canvas_sz.y * 0.85f) {
+								continue; // Skip full-screen backdrop container on click-pick
+							}
+							Rect2 screen_r(vp_origin + local_r.position * z, local_r.size * z);
+							if (screen_r.has_point(std::get<4>(data->ui)) && area < best_area) {
+								best_area = area;
+								best_idx = i;
+							}
+						}
+						if (best_idx >= 0) {
+							data->selected_cpp_idx = best_idx;
+							Node* sel_n = std::get<0>(data->cpp_nodes[best_idx]);
+							data->selected_cpp_path = _cpp_node_rel_path(sel_n, root);
+							if (Node2D* n2 = dynamic_cast<Node2D*>(sel_n)) {
+								data->dragging_cpp_node_2d = true;
+								data->drag_cpp_start_local_2d = n2->get_position();
+								data->drag_cpp_start_global_2d = n2->get_global_position();
+								data->drag_cpp_offset_2d =
+									std::get<4>(data->ui) - (vp_origin + n2->get_global_position() * z);
 							}
 							std::get<8>(data->ui) = true;
 							return;
+						}
+					} else {
+						// Hit-test entities front-to-back (reverse order)
+						for (int i = (int)data->entities.size() - 1; i >= 1; i--) {
+							Rect2 world_r(vp_origin + std::get<2>(data->entities[i]) * z,
+								std::get<3>(data->entities[i]) * z);
+							if (world_r.has_point(std::get<4>(data->ui))) {
+								data->selected_entity_idx = i;
+								data->dragging_node_2d = true;
+								data->drag_node_offset = std::get<4>(data->ui) - world_r.position;
+								if (!std::get<11>(data->entities[i]).is_empty()) {
+									String rel = std::get<11>(data->entities[i]);
+									if (rel.begins_with("res://")) {
+										rel = rel.substr(6);
+									}
+									open_text_file(data->project_path.path_join(rel));
+								}
+								std::get<8>(data->ui) = true;
+								return;
+							}
 						}
 					}
 					// Empty space in 2D viewport pans
@@ -16983,7 +19501,61 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 				}
 				if (data->view_mode == VIEW_3D) {
 					data->focus_field = FOCUS_NONE;
+					if (data->cpp_preview_active) {
+						Camera3D* active_cam =
+							(data->use_game_cam_3d && data->game_cam_3d) ? data->game_cam_3d : data->editor_cam_3d;
+						Window* root = SceneTree::get_root();
+						if (active_cam && root && data->preview_vp_size.x > 0 && data->preview_vp_size.y > 0) {
+							Rect2 inner_vp(
+								data->center_viewport_rect.position + Vector2(1.0f, 1.0f),
+								data->center_viewport_rect.size - Vector2(2.0f, 2.0f));
+							Point2 rel = (std::get<4>(data->ui) - inner_vp.position);
+							Point2 cam_pt(
+								rel.x * ((float)data->preview_vp_size.x / MAX(1.0f, inner_vp.size.x)),
+								rel.y * ((float)data->preview_vp_size.y / MAX(1.0f, inner_vp.size.y)));
+							Vector3 ray_org = active_cam->project_ray_origin(cam_pt);
+							Vector3 ray_dir = active_cam->project_ray_normal(cam_pt);
+							int best_idx = -1;
+							float best_dist = 1e18f;
+							float best_vol = 1e18f;
+							for (uint32_t i = 0; i < data->cpp_nodes.size(); i++) {
+								Node* cn = std::get<0>(data->cpp_nodes[i]);
+								if (!dynamic_cast<Node3D*>(cn)) {
+									continue;
+								}
+								// Skip pure top-level scene wrapper container if it has many children
+								if (std::get<3>(data->cpp_nodes[i]) == 0 && cn->get_child_count(false) > 3 &&
+									!dynamic_cast<MeshInstance3D*>(cn) && !dynamic_cast<PhysicsBody3D*>(cn)) {
+									continue;
+								}
+								AABB box;
+								if (!_compute_node3d_world_aabb(cn, box)) {
+									continue;
+								}
+								AABB pick_box = box.grow(0.12f);
+								bool inside = false;
+								Vector3 hit_pt;
+								if (pick_box.find_intersects_ray(ray_org, ray_dir, inside, &hit_pt)) {
+									float d = inside ? 0.0f : ray_org.distance_to(hit_pt);
+									float vol = MAX(0.01f, box.get_volume());
+									if (d + 0.05f < best_dist || (Math::abs(d - best_dist) <= 0.25f && vol < best_vol)) {
+										best_dist = d;
+										best_vol = vol;
+										best_idx = (int)i;
+									}
+								}
+							}
+							if (best_idx >= 0) {
+								data->selected_cpp_idx = best_idx;
+								data->selected_cpp_path =
+									_cpp_node_rel_path(std::get<0>(data->cpp_nodes[best_idx]), root);
+								std::get<8>(data->ui) = true;
+								return;
+							}
+						}
+					}
 					data->panning_viewport = true;
+					data->panning_3d_target = p_event.is_shift_pressed();
 					std::get<8>(data->ui) = true;
 					return;
 				}
@@ -16996,8 +19568,24 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			if (std::get<6>(data->inspector_name_field)) {
 				ui_tf_handle_mouse_button(data->inspector_name_field, p_event, std::get<5>(data->ui), 13);
 			}
+			if (data->dragging_cpp_node_2d && data->cpp_preview_active && _can_modify_selected_node()) {
+				Node* sel_n = std::get<0>(data->cpp_nodes[data->selected_cpp_idx]);
+				if (Node2D* n2 = dynamic_cast<Node2D*>(sel_n)) {
+					Point2 new_loc = n2->get_position();
+					Point2 new_glob = n2->get_global_position();
+					if (!new_glob.is_equal_approx(data->drag_cpp_start_global_2d)) {
+						sync_cpp_selected_node_position(n2, false,
+							Vector3(data->drag_cpp_start_local_2d.x, data->drag_cpp_start_local_2d.y, 0.0f),
+							Vector3(new_loc.x, new_loc.y, 0.0f),
+							Vector3(data->drag_cpp_start_global_2d.x, data->drag_cpp_start_global_2d.y, 0.0f),
+							Vector3(new_glob.x, new_glob.y, 0.0f));
+					}
+				}
+			}
 			data->dragging_node_2d = false;
+			data->dragging_cpp_node_2d = false;
 			data->panning_viewport = false;
+			data->panning_3d_target = false;
 
 			void (*c0)() = ui_buttons_release(data->top_buttons, std::get<4>(data->ui));
 			void (*c1)() = ui_buttons_release(data->dock_buttons, std::get<4>(data->ui));
@@ -17134,33 +19722,102 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			}
 		}
 
+		// Viewport keyboard shortcuts when no text field is focused
+		if (data->focus_field == FOCUS_NONE) {
+			if (code == Key::F && _can_modify_selected_node()) {
+				_focus_selected_node();
+				return;
+			}
+			if (data->view_mode == VIEW_3D) {
+				float fly_step = (p_event.is_shift_pressed() ? 4.5f : 1.5f) *
+								 CLAMP(data->orbit_distance * 0.08f, 0.5f, 6.0f);
+				float cy = Math::cos(data->orbit_yaw);
+				float sy = Math::sin(data->orbit_yaw);
+				Vector3 fwd(-sy, 0.0f, -cy);
+				Vector3 right(cy, 0.0f, -sy);
+				bool moved_3d = false;
+				if (code == Key::W || code == Key::UP) {
+					data->orbit_target_3d += fwd * fly_step;
+					moved_3d = true;
+				} else if (code == Key::S || code == Key::DOWN) {
+					data->orbit_target_3d -= fwd * fly_step;
+					moved_3d = true;
+				} else if (code == Key::A || code == Key::LEFT) {
+					data->orbit_target_3d -= right * fly_step;
+					moved_3d = true;
+				} else if (code == Key::D || code == Key::RIGHT) {
+					data->orbit_target_3d += right * fly_step;
+					moved_3d = true;
+				} else if (code == Key::E) {
+					data->orbit_target_3d.y += fly_step * 0.7f;
+					moved_3d = true;
+				} else if (code == Key::Q) {
+					data->orbit_target_3d.y -= fly_step * 0.7f;
+					moved_3d = true;
+				}
+				if (moved_3d) {
+					data->use_game_cam_3d = false;
+					std::get<8>(data->ui) = true;
+					return;
+				}
+			}
+		}
+
 		// Arrow-key nudging in 2D view when no text field is focused
 		if (data->focus_field == FOCUS_NONE && data->view_mode == VIEW_2D &&
 			_can_modify_selected_node()) {
 			float step = p_event.is_shift_pressed() ? 10.0f : 2.0f;
-			SceneEntity& ent = data->entities[data->selected_entity_idx];
-			if (code == Key::LEFT) {
-				std::get<2>(ent).x -= step;
-				data->scene_dirty = true;
-				std::get<8>(data->ui) = true;
-			}
-			else if (code == Key::RIGHT) {
-				std::get<2>(ent).x += step;
-				data->scene_dirty = true;
-				std::get<8>(data->ui) = true;
-			}
-			else if (code == Key::UP) {
-				std::get<2>(ent).y -= step;
-				data->scene_dirty = true;
-				std::get<8>(data->ui) = true;
-			}
-			else if (code == Key::DOWN) {
-				std::get<2>(ent).y += step;
-				data->scene_dirty = true;
-				std::get<8>(data->ui) = true;
-			}
-			else if (code == Key::KEY_DELETE && _can_delete_selected_node()) {
-				_delete_selected_node();
+			if (data->cpp_preview_active) {
+				Node* cn = std::get<0>(data->cpp_nodes[data->selected_cpp_idx]);
+				if (Node2D* n2 = dynamic_cast<Node2D*>(cn)) {
+					Vector2 delta_2d;
+					if (code == Key::LEFT) {
+						delta_2d.x = -step;
+					} else if (code == Key::RIGHT) {
+						delta_2d.x = step;
+					} else if (code == Key::UP) {
+						delta_2d.y = -step;
+					} else if (code == Key::DOWN) {
+						delta_2d.y = step;
+					}
+					if (delta_2d != Vector2()) {
+						Point2 old_loc = n2->get_position();
+						Point2 old_glob = n2->get_global_position();
+						n2->set_global_position(old_glob + delta_2d);
+						n2->queue_redraw();
+						Point2 new_loc = n2->get_position();
+						Point2 new_glob = n2->get_global_position();
+						sync_cpp_selected_node_position(n2, false,
+							Vector3(old_loc.x, old_loc.y, 0.0f), Vector3(new_loc.x, new_loc.y, 0.0f),
+							Vector3(old_glob.x, old_glob.y, 0.0f), Vector3(new_glob.x, new_glob.y, 0.0f));
+						std::get<8>(data->ui) = true;
+					}
+				}
+			} else {
+				SceneEntity& ent = data->entities[data->selected_entity_idx];
+				if (code == Key::LEFT) {
+					std::get<2>(ent).x -= step;
+					data->scene_dirty = true;
+					std::get<8>(data->ui) = true;
+				}
+				else if (code == Key::RIGHT) {
+					std::get<2>(ent).x += step;
+					data->scene_dirty = true;
+					std::get<8>(data->ui) = true;
+				}
+				else if (code == Key::UP) {
+					std::get<2>(ent).y -= step;
+					data->scene_dirty = true;
+					std::get<8>(data->ui) = true;
+				}
+				else if (code == Key::DOWN) {
+					std::get<2>(ent).y += step;
+					data->scene_dirty = true;
+					std::get<8>(data->ui) = true;
+				}
+				else if (code == Key::KEY_DELETE && _can_delete_selected_node()) {
+					_delete_selected_node();
+				}
 			}
 		}
 	}
@@ -17225,9 +19882,23 @@ void EditorUI::poll(double p_delta)
 			int exit_code = _read_build_exit_code(data->build_log_path);
 			double secs = (double)(OS::get_ticks_msec() - data->build_start_msec) / 1000.0;
 			data->build_pid = 0;
+			bool want_play = data->play_after_build;
+			data->play_after_build = false;
 			scan_project_files();
 			if (exit_code == 0) {
-				add_log(vformat("Build succeeded (%.1fs) -- press Play (F5) to run.", secs));
+				if (want_play) {
+					add_log(vformat("Build succeeded (%.1fs) -- launching Play...", secs));
+					start_play();
+					return;
+				}
+				bool had_prev = data->cpp_preview_active;
+				bool reloaded = refresh_cpp_preview(!had_prev);
+				if (reloaded) {
+					add_log(vformat("Build succeeded (%.1fs) -- refreshed live C++ editor viewport (%d nodes).",
+						secs, (int)data->cpp_nodes.size()));
+				} else {
+					add_log(vformat("Build succeeded (%.1fs) -- press Play (F5) to run.", secs));
+				}
 			} else {
 				add_log(vformat("Build failed (exit code %d, %.1fs).", exit_code, secs));
 			}
@@ -17268,6 +19939,11 @@ void EditorUI::poll(double p_delta)
 				std::get<6>(e).y = -Math::abs(std::get<6>(e).y);
 			}
 		}
+		std::get<8>(data->ui) = true;
+	}
+
+	if (data->preview_settle_frames > 0) {
+		data->preview_settle_frames--;
 		std::get<8>(data->ui) = true;
 	}
 
@@ -17388,9 +20064,15 @@ void EditorUI::process_and_draw()
 	for (uint32_t i = 0; i < data->entities.size(); i++) {
 		std::get<7>(data->entities[i]) = Rect2();
 	}
+	for (uint32_t i = 0; i < data->cpp_nodes.size(); i++) {
+		std::get<5>(data->cpp_nodes[i]) = Rect2();
+		std::get<6>(data->cpp_nodes[i]) = Rect2();
+	}
 	for (uint32_t i = 0; i < data->files.size(); i++) {
 		data->files[i].second.second.first = Rect2();
 	}
+	data->scene_dock_rect = Rect2();
+	data->fs_dock_rect = Rect2();
 	ui_buttons_clear_rects(data->dock_buttons);
 	ui_buttons_clear_rects(data->inspector_buttons);
 	for (uint32_t i = 0; i < data->swatches.size(); i++) {
@@ -17490,45 +20172,109 @@ void EditorUI::process_and_draw()
 
 		// SCENE Dock
 		Rect2 scene_rect(left_r.position.x, left_r.position.y, left_r.size.x, scene_h);
-		UIDraw::draw_dock_panel(
-			ci, font, scene_rect, "SCENE", col_dock, col_dock_hdr, col_subtext, 30.0f, 66.0f);
-		std::get<1>(data->dock_buttons[0]) = Rect2(scene_rect.position.x + scene_rect.size.x - 62.0f,
-			scene_rect.position.y + 4.0f, 56.0f, 22.0f);
-		UIDraw::draw_button(ci, font, data->dock_buttons[0], 11);
+		data->scene_dock_rect = scene_rect;
+		if (data->cpp_preview_active) {
+			UIDraw::draw_dock_panel(ci, font, scene_rect,
+				vformat("SCENE (C++ %d)", (int)data->cpp_nodes.size()), col_dock, col_dock_hdr,
+				col_accent, 30.0f, 66.0f);
+			std::get<1>(data->dock_buttons[7]) =
+				Rect2(scene_rect.position.x + scene_rect.size.x - 62.0f,
+					scene_rect.position.y + 4.0f, 56.0f, 22.0f);
+			UIDraw::draw_button(ci, font, data->dock_buttons[7], 11);
 
-		float ry = scene_rect.position.y + 36.0f;
-		const float row_h = 26.0f;
-		for (uint32_t i = 0; i < data->entities.size(); i++) {
-			if (ry + row_h > scene_rect.position.y + scene_h - 6.0f) {
-				break;
-			}
-			SceneEntity& ent = data->entities[i];
-			const float indent = (i == 0) ? 8.0f : 22.0f;
-			Rect2 rrect(scene_rect.position.x + 6.0f, ry, scene_rect.size.x - 12.0f, row_h);
-			std::get<7>(ent) = rrect;
+			Window* root = SceneTree::get_root();
+			float ry = scene_rect.position.y + 36.0f;
+			const float row_h = 25.0f;
+			const int max_vis_rows = MAX(1, (int)((scene_h - 42.0f) / (row_h + 2.0f)));
+			data->scene_scroll_idx =
+				CLAMP(data->scene_scroll_idx, 0, MAX(0, (int)data->cpp_nodes.size() - max_vis_rows));
+			for (uint32_t i = (uint32_t)data->scene_scroll_idx; i < data->cpp_nodes.size(); i++) {
+				if (ry + row_h > scene_rect.position.y + scene_h - 6.0f) {
+					break;
+				}
+				CppNodeEntry& cent = data->cpp_nodes[i];
+				const int depth = MIN(5, std::get<3>(cent));
+				const float indent = 8.0f + depth * 14.0f;
+				Rect2 rrect(scene_rect.position.x + 6.0f, ry, scene_rect.size.x - 12.0f, row_h);
+				std::get<5>(cent) = rrect;
 
-			const bool is_sel = ((int)i == data->selected_entity_idx);
-			if (is_sel || std::get<8>(ent)) {
-				Renderer::canvas_item_add_rect(ci, rrect,
-					is_sel ? Color(0.18f, 0.28f, 0.38f, 1.0f) : Color(0.16f, 0.20f, 0.26f, 1.0f));
+				const bool is_sel = ((int)i == data->selected_cpp_idx);
+				if (is_sel || std::get<7>(cent)) {
+					Renderer::canvas_item_add_rect(ci, rrect,
+						is_sel ? Color(0.18f, 0.28f, 0.38f, 1.0f) : Color(0.16f, 0.20f, 0.26f, 1.0f));
+				}
+
+				float badge_x = scene_rect.position.x + indent;
+				if (std::get<8>(cent)) {
+					Rect2 arrow_r(badge_x - 2.0f, ry, 16.0f, row_h);
+					std::get<6>(cent) = arrow_r;
+					bool is_exp = root && data->expanded_cpp_paths.has(
+											  _cpp_node_rel_path(std::get<0>(cent), root));
+					if (font.is_valid()) {
+						font->draw_string(ci,
+							Point2(badge_x, UIDraw::centered_baseline_y(font, rrect, 11)),
+							is_exp ? "v" : ">", HORIZONTAL_ALIGNMENT_LEFT, 14.0f, 11, col_accent);
+					}
+				}
+				badge_x += 13.0f;
+				Renderer::canvas_item_add_rect(
+					ci, Rect2(badge_x, ry + 6.5f, 9.0f, 12.0f), std::get<4>(cent));
+				if (font.is_valid() && scene_rect.size.x > (badge_x - scene_rect.position.x) + 24.0f) {
+					String row_lbl = std::get<1>(cent) + "  (" + std::get<2>(cent) + ")";
+					float tx = badge_x + 14.0f;
+					font->draw_string(ci,
+						Point2(tx, UIDraw::centered_baseline_y(font, rrect, 12)),
+						row_lbl, HORIZONTAL_ALIGNMENT_LEFT,
+						scene_rect.position.x + scene_rect.size.x - tx - 8.0f, 12,
+						is_sel ? col_text : Color(0.80f, 0.85f, 0.91f, 1.0f));
+				}
+				ry += row_h + 2.0f;
 			}
-			Renderer::canvas_item_add_rect(
-				ci, Rect2(scene_rect.position.x + indent, ry + 7.0f, 10.0f, 12.0f), std::get<4>(ent));
-			if (font.is_valid() && scene_rect.size.x > indent + 28.0f) {
-				String row_lbl = std::get<0>(ent) + "  (" + std::get<1>(ent) + ")";
-				font->draw_string(ci,
-					Point2(scene_rect.position.x + indent + 16.0f,
-						UIDraw::centered_baseline_y(font, rrect, 12)),
-					row_lbl, HORIZONTAL_ALIGNMENT_LEFT, scene_rect.size.x - indent - 26.0f, 12,
-					is_sel ? col_text : Color(0.80f, 0.84f, 0.90f, 1.0f));
+		} else {
+			UIDraw::draw_dock_panel(
+				ci, font, scene_rect, "SCENE", col_dock, col_dock_hdr, col_subtext, 30.0f, 66.0f);
+			std::get<1>(data->dock_buttons[0]) = Rect2(scene_rect.position.x + scene_rect.size.x - 62.0f,
+				scene_rect.position.y + 4.0f, 56.0f, 22.0f);
+			UIDraw::draw_button(ci, font, data->dock_buttons[0], 11);
+
+			float ry = scene_rect.position.y + 36.0f;
+			const float row_h = 26.0f;
+			const int max_vis_rows = MAX(1, (int)((scene_h - 42.0f) / (row_h + 2.0f)));
+			data->scene_scroll_idx =
+				CLAMP(data->scene_scroll_idx, 0, MAX(0, (int)data->entities.size() - max_vis_rows));
+			for (uint32_t i = (uint32_t)data->scene_scroll_idx; i < data->entities.size(); i++) {
+				if (ry + row_h > scene_rect.position.y + scene_h - 6.0f) {
+					break;
+				}
+				SceneEntity& ent = data->entities[i];
+				const float indent = (i == 0) ? 8.0f : 22.0f;
+				Rect2 rrect(scene_rect.position.x + 6.0f, ry, scene_rect.size.x - 12.0f, row_h);
+				std::get<7>(ent) = rrect;
+
+				const bool is_sel = ((int)i == data->selected_entity_idx);
+				if (is_sel || std::get<8>(ent)) {
+					Renderer::canvas_item_add_rect(ci, rrect,
+						is_sel ? Color(0.18f, 0.28f, 0.38f, 1.0f) : Color(0.16f, 0.20f, 0.26f, 1.0f));
+				}
+				Renderer::canvas_item_add_rect(
+					ci, Rect2(scene_rect.position.x + indent, ry + 7.0f, 10.0f, 12.0f), std::get<4>(ent));
+				if (font.is_valid() && scene_rect.size.x > indent + 28.0f) {
+					String row_lbl = std::get<0>(ent) + "  (" + std::get<1>(ent) + ")";
+					font->draw_string(ci,
+						Point2(scene_rect.position.x + indent + 16.0f,
+							UIDraw::centered_baseline_y(font, rrect, 12)),
+						row_lbl, HORIZONTAL_ALIGNMENT_LEFT, scene_rect.size.x - indent - 26.0f, 12,
+						is_sel ? col_text : Color(0.80f, 0.84f, 0.90f, 1.0f));
+				}
+				ry += row_h + 2.0f;
 			}
-			ry += row_h + 2.0f;
 		}
 
 		// FILESYSTEM Dock
 		const float fs_y = scene_rect.position.y + scene_h + split_gap;
 		if (fs_h > 34.0f) {
 			Rect2 fs_rect(left_r.position.x, fs_y, left_r.size.x, fs_h);
+			data->fs_dock_rect = fs_rect;
 			UIDraw::draw_dock_panel(ci, font, fs_rect, "FILESYSTEM", col_dock, col_dock_hdr,
 				col_subtext, 30.0f, 124.0f);
 			std::get<1>(data->dock_buttons[1]) =
@@ -17539,7 +20285,10 @@ void EditorUI::process_and_draw()
 			UIDraw::draw_button(ci, font, data->dock_buttons[2], 11);
 
 			float fy = fs_y + 36.0f;
-			for (uint32_t i = 0; i < data->files.size(); i++) {
+			const int max_fs_rows = MAX(1, (int)((fs_h - 42.0f) / 25.0f));
+			data->fs_scroll_idx =
+				CLAMP(data->fs_scroll_idx, 0, MAX(0, (int)data->files.size() - max_fs_rows));
+			for (uint32_t i = (uint32_t)data->fs_scroll_idx; i < data->files.size(); i++) {
 				if (fy + 24.0f > fs_y + fs_h - 6.0f) {
 					break;
 				}
@@ -17568,9 +20317,16 @@ void EditorUI::process_and_draw()
 	// 4. Center Main Viewport (2D / 3D / Script)
 	data->center_viewport_rect = center_r;
 	UIDraw::draw_bordered_rect(ci, data->center_viewport_rect, col_vp_bg, col_border, 1.0f);
+	if (data->cpp_preview_active && data->view_mode != VIEW_SCRIPT) {
+		sync_preview_camera_and_viewport(center_r);
+	}
 
 	if (center_r.size.x > 40.0f && center_r.size.y > 40.0f) {
 		const Rect2 vp = data->center_viewport_rect;
+		Window* preview_root = data->cpp_preview_active ? SceneTree::get_root() : nullptr;
+		RID preview_tex = (preview_root && preview_root->get_viewport_rid().is_valid())
+							  ? Renderer::viewport_get_texture(preview_root->get_viewport_rid())
+							  : RID();
 
 		if (data->view_mode == VIEW_2D) {
 			const float cam_w = MAX(320.0f, (float)data->project_data.config.window_width);
@@ -17583,34 +20339,42 @@ void EditorUI::process_and_draw()
 			const float z = MAX(0.15f, data->zoom_2d);
 			const Vector2 origin = vp.position + Vector2(20.0f, 36.0f) + data->pan_2d;
 			const float step = MAX(24.0f, 64.0f * z);
-			const Color grid_col(0.11f, 0.13f, 0.16f, 1.0f);
+			const Color grid_col(0.11f, 0.13f, 0.16f, 0.72f);
 
-			// Project clear-color backdrop inside camera frame
+			// Project clear-color backdrop or live C++ 2D GameModule render inside camera frame
 			const Vector2 cam_sz(cam_w * z, cam_h * z);
 			Rect2 cam_rect = Rect2(origin, cam_sz).intersection(vp);
 			if (cam_rect.size.x > 1.0f && cam_rect.size.y > 1.0f) {
 				const float* cc = data->project_data.config.clear_color;
 				Renderer::canvas_item_add_rect(ci, cam_rect, Color(cc[0], cc[1], cc[2], 1.0f));
+				if (data->cpp_preview_active && preview_tex.is_valid()) {
+					const float inv_z = 1.0f / z;
+					Rect2 src_rect((cam_rect.position - origin) * inv_z, cam_rect.size * inv_z);
+					Renderer::canvas_item_add_texture_rect_region(
+						ci, cam_rect, preview_tex, src_rect, Color(1, 1, 1, 1));
+				}
 			}
 
-			float start_gx = vp.position.x + Math::fposmod(origin.x - vp.position.x, step);
-			for (float gx = start_gx; gx < vp.position.x + vp.size.x; gx += step) {
-				UIDraw::draw_clipped_line(ci, vp, Point2(gx, vp.position.y + 1.0f),
-					Point2(gx, vp.position.y + vp.size.y - 1.0f), grid_col, 1.0f);
-			}
-			float start_gy = vp.position.y + Math::fposmod(origin.y - vp.position.y, step);
-			for (float gy = start_gy; gy < vp.position.y + vp.size.y; gy += step) {
-				UIDraw::draw_clipped_line(ci, vp, Point2(vp.position.x + 1.0f, gy),
-					Point2(vp.position.x + vp.size.x - 1.0f, gy), grid_col, 1.0f);
-			}
+			if (!data->cpp_preview_active) {
+				float start_gx = vp.position.x + Math::fposmod(origin.x - vp.position.x, step);
+				for (float gx = start_gx; gx < vp.position.x + vp.size.x; gx += step) {
+					UIDraw::draw_clipped_line(ci, vp, Point2(gx, vp.position.y + 1.0f),
+						Point2(gx, vp.position.y + vp.size.y - 1.0f), grid_col, 1.0f);
+				}
+				float start_gy = vp.position.y + Math::fposmod(origin.y - vp.position.y, step);
+				for (float gy = start_gy; gy < vp.position.y + vp.size.y; gy += step) {
+					UIDraw::draw_clipped_line(ci, vp, Point2(vp.position.x + 1.0f, gy),
+						Point2(vp.position.x + vp.size.x - 1.0f, gy), grid_col, 1.0f);
+				}
 
-			// X & Y Origin Axes
-			UIDraw::draw_clipped_line(ci, vp, Point2(vp.position.x + 1.0f, origin.y),
-				Point2(vp.position.x + vp.size.x - 1.0f, origin.y),
-				Color(0.55f, 0.22f, 0.26f, 1.0f), 1.5f);
-			UIDraw::draw_clipped_line(ci, vp, Point2(origin.x, vp.position.y + 1.0f),
-				Point2(origin.x, vp.position.y + vp.size.y - 1.0f),
-				Color(0.20f, 0.52f, 0.34f, 1.0f), 1.5f);
+				// X & Y Origin Axes
+				UIDraw::draw_clipped_line(ci, vp, Point2(vp.position.x + 1.0f, origin.y),
+					Point2(vp.position.x + vp.size.x - 1.0f, origin.y),
+					Color(0.55f, 0.22f, 0.26f, 1.0f), 1.5f);
+				UIDraw::draw_clipped_line(ci, vp, Point2(origin.x, vp.position.y + 1.0f),
+					Point2(origin.x, vp.position.y + vp.size.y - 1.0f),
+					Color(0.20f, 0.52f, 0.34f, 1.0f), 1.5f);
+			}
 
 			// Reference project camera frame
 			const Color cam_col(0.28f, 0.44f, 0.68f, 1.0f);
@@ -17623,123 +20387,257 @@ void EditorUI::process_and_draw()
 			UIDraw::draw_clipped_line(
 				ci, vp, origin + Vector2(0.0f, cam_sz.y), origin, cam_col, 1.5f);
 
-			// Draw 2D scene entities (real Sprite2D textures when attached, or tinted shapes)
-			for (uint32_t i = 1; i < data->entities.size(); i++) {
-				const SceneEntity& e = data->entities[i];
-				Rect2 world_r(origin + std::get<2>(e) * z, std::get<3>(e) * z);
-				Rect2 clipped = world_r.intersection(vp);
-				if (clipped.size.x > 1.0f && clipped.size.y > 1.0f) {
-					const bool is_sel = ((int)i == data->selected_entity_idx);
-					const Ref<Texture2D>& tex = std::get<10>(e);
-					if (tex.is_valid()) {
-						Renderer::canvas_item_add_texture_rect(
-							ci, clipped, tex->get_rid(), false, Color(1.0f, 1.0f, 1.0f, 1.0f));
-						if (is_sel) {
-							UIDraw::draw_bordered_rect(ci, clipped, Color(0, 0, 0, 0),
-								Color(1.0f, 1.0f, 1.0f, 1.0f), 2.0f);
-						}
-					} else {
-						UIDraw::draw_bordered_rect(ci, clipped, std::get<4>(e),
-							is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : Color(0.05f, 0.07f, 0.09f, 0.8f),
-							is_sel ? 2.0f : 1.0f);
-						if (font.is_valid() && clipped.size.x > 28.0f && clipped.size.y >= 16.0f) {
+			if (data->cpp_preview_active) {
+				// Overlay subtle 2D collision bounds + active C++ selection box
+				const Size2 canvas_sz(cam_w, cam_h);
+				for (uint32_t i = 0; i < data->cpp_nodes.size(); i++) {
+					Node* cn = std::get<0>(data->cpp_nodes[i]);
+					const bool is_sel = ((int)i == data->selected_cpp_idx);
+					if (!is_sel && !dynamic_cast<PhysicsBody2D*>(cn)) {
+						continue;
+					}
+					Rect2 local_r;
+					if (!_compute_node2d_world_rect(cn, canvas_sz, local_r)) {
+						continue;
+					}
+					Rect2 world_r(origin + local_r.position * z, local_r.size * z);
+					Rect2 clipped = world_r.intersection(vp);
+					if (clipped.size.x > 1.0f && clipped.size.y > 1.0f) {
+						Color ocol = is_sel ? Color(0.18f, 0.90f, 1.0f, 0.95f)
+											: Color(0.24f, 0.78f, 0.66f, 0.45f);
+						UIDraw::draw_bordered_rect(
+							ci, clipped, Color(0, 0, 0, 0), ocol, is_sel ? 2.0f : 1.0f);
+						if (is_sel && font.is_valid() && clipped.position.y > vp.position.y + 18.0f) {
 							font->draw_string(ci,
-								Point2(clipped.position.x + 4.0f,
-									UIDraw::centered_baseline_y(font, clipped, 11)),
-								std::get<0>(e), HORIZONTAL_ALIGNMENT_CENTER, clipped.size.x - 8.0f, 11,
-								Color(0.06f, 0.08f, 0.10f, 1.0f));
+								Point2(clipped.position.x, clipped.position.y - 4.0f),
+								std::get<1>(data->cpp_nodes[i]), HORIZONTAL_ALIGNMENT_LEFT,
+								MAX(48.0f, vp.size.x - (clipped.position.x - vp.position.x) - 8.0f),
+								11, Color(0.28f, 0.94f, 1.0f, 1.0f));
+						}
+					}
+				}
+			} else {
+				// Draw 2D scene entities (real Sprite2D textures when attached, or tinted shapes)
+				for (uint32_t i = 1; i < data->entities.size(); i++) {
+					const SceneEntity& e = data->entities[i];
+					Rect2 world_r(origin + std::get<2>(e) * z, std::get<3>(e) * z);
+					Rect2 clipped = world_r.intersection(vp);
+					if (clipped.size.x > 1.0f && clipped.size.y > 1.0f) {
+						const bool is_sel = ((int)i == data->selected_entity_idx);
+						const Ref<Texture2D>& tex = std::get<10>(e);
+						if (tex.is_valid()) {
+							Renderer::canvas_item_add_texture_rect(
+								ci, clipped, tex->get_rid(), false, Color(1.0f, 1.0f, 1.0f, 1.0f));
+							if (is_sel) {
+								UIDraw::draw_bordered_rect(ci, clipped, Color(0, 0, 0, 0),
+									Color(1.0f, 1.0f, 1.0f, 1.0f), 2.0f);
+							}
+						} else {
+							UIDraw::draw_bordered_rect(ci, clipped, std::get<4>(e),
+								is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : Color(0.05f, 0.07f, 0.09f, 0.8f),
+								is_sel ? 2.0f : 1.0f);
+							if (font.is_valid() && clipped.size.x > 28.0f && clipped.size.y >= 16.0f) {
+								font->draw_string(ci,
+									Point2(clipped.position.x + 4.0f,
+										UIDraw::centered_baseline_y(font, clipped, 11)),
+									std::get<0>(e), HORIZONTAL_ALIGNMENT_CENTER, clipped.size.x - 8.0f, 11,
+									Color(0.06f, 0.08f, 0.10f, 1.0f));
+							}
 						}
 					}
 				}
 			}
 
-			// Overlay badge & Reset View button
+			// Top viewport header bar & utility buttons
+			Renderer::canvas_item_add_rect(ci,
+				Rect2(vp.position.x + 1.0f, vp.position.y + 1.0f, vp.size.x - 2.0f, 32.0f),
+				Color(0.06f, 0.08f, 0.11f, 0.82f));
 			std::get<0>(data->dock_buttons[3]) = "Reset View";
 			std::get<1>(data->dock_buttons[3]) =
-				Rect2(vp.position.x + vp.size.x - 92.0f, vp.position.y + 8.0f, 84.0f, 26.0f);
+				Rect2(vp.position.x + vp.size.x - 92.0f, vp.position.y + 4.0f, 84.0f, 24.0f);
 			UIDraw::draw_button(ci, font, data->dock_buttons[3], 11);
-			if (font.is_valid() && vp.size.x > 160.0f) {
-				font->draw_string(ci, Point2(vp.position.x + 12.0f, vp.position.y + 24.0f),
-					vformat("2D VIEWPORT (%dx%d @ %d%%)  --  Drag nodes, Wheel zoom, F5 Play",
-						(int)cam_w, (int)cam_h, (int)Math::round(z * 100.0f)),
-					HORIZONTAL_ALIGNMENT_LEFT, vp.size.x - 120.0f, 12, col_subtext);
+			float right_reserve_2d = 104.0f;
+			if (data->cpp_preview_active && vp.size.x > 280.0f) {
+				std::get<0>(data->dock_buttons[5]) = "Focus (F)";
+				std::get<1>(data->dock_buttons[5]) =
+					Rect2(vp.position.x + vp.size.x - 168.0f, vp.position.y + 4.0f, 70.0f, 24.0f);
+				UIDraw::draw_button(ci, font, data->dock_buttons[5], 11);
+				right_reserve_2d = 180.0f;
+			}
+			if (font.is_valid() && vp.size.x > right_reserve_2d + 60.0f) {
+				String hdr_2d = data->cpp_preview_active
+					? vformat("2D C++ PREVIEW (%dx%d @ %d%%)  --  Click/drag nodes, Wheel zoom, F7 Rebuild, F5 Play",
+						  (int)cam_w, (int)cam_h, (int)Math::round(z * 100.0f))
+					: vformat("2D VIEWPORT (%dx%d @ %d%%)  --  Drag nodes, Wheel zoom, F5 Play",
+						  (int)cam_w, (int)cam_h, (int)Math::round(z * 100.0f));
+				font->draw_string(ci, Point2(vp.position.x + 12.0f, vp.position.y + 21.0f),
+					hdr_2d, HORIZONTAL_ALIGNMENT_LEFT, vp.size.x - right_reserve_2d - 16.0f, 12,
+					data->cpp_preview_active ? col_text : col_subtext);
 			}
 		}
 		else if (data->view_mode == VIEW_3D) {
-			// Ground Grid (-5..5 on XZ plane)
-			const Color gcol(0.14f, 0.17f, 0.22f, 1.0f);
-			for (int g = -5; g <= 5; g++) {
-				Point2 a, b;
-				if (_project_3d(Vector3((float)g, 0.0f, -5.0f), data->orbit_yaw, data->orbit_pitch,
-						vp, a) &&
-					_project_3d(
-						Vector3((float)g, 0.0f, 5.0f), data->orbit_yaw, data->orbit_pitch, vp, b)) {
-					UIDraw::draw_clipped_line(ci, vp, a, b,
-						g == 0 ? Color(0.24f, 0.42f, 0.78f, 1.0f) : gcol, g == 0 ? 2.0f : 1.0f);
-				}
-				if (_project_3d(Vector3(-5.0f, 0.0f, (float)g), data->orbit_yaw, data->orbit_pitch,
-						vp, a) &&
-					_project_3d(
-						Vector3(5.0f, 0.0f, (float)g), data->orbit_yaw, data->orbit_pitch, vp, b)) {
-					UIDraw::draw_clipped_line(ci, vp, a, b,
-						g == 0 ? Color(0.78f, 0.26f, 0.30f, 1.0f) : gcol, g == 0 ? 2.0f : 1.0f);
-				}
-			}
-			// Y-up axis
-			{
-				Point2 o, up;
-				if (_project_3d(Vector3(0, 0, 0), data->orbit_yaw, data->orbit_pitch, vp, o) &&
-					_project_3d(Vector3(0, 2.5f, 0), data->orbit_yaw, data->orbit_pitch, vp, up)) {
-					UIDraw::draw_clipped_line(
-						ci, vp, o, up, Color(0.25f, 0.80f, 0.45f, 1.0f), 2.0f);
-				}
-			}
+			if (data->cpp_preview_active && preview_tex.is_valid() && preview_root) {
+				Rect2 dest_3d(vp.position.x + 1.0f, vp.position.y + 1.0f,
+					MAX(2.0f, vp.size.x - 2.0f), MAX(2.0f, vp.size.y - 2.0f));
+				Renderer::canvas_item_add_texture_rect(
+					ci, dest_3d, preview_tex, false, Color(1, 1, 1, 1));
 
-			// Project scene entities as 3D wireframe boxes
-			for (uint32_t i = 1; i < data->entities.size(); i++) {
-				const SceneEntity& e = data->entities[i];
-				const float cx = (std::get<2>(e).x - 240.0f) / 80.0f;
-				const float cz = (std::get<2>(e).y - 200.0f) / 80.0f;
-				const float hw = MAX(0.25f, std::get<3>(e).x / 180.0f);
-				const float hh = MAX(0.25f, std::get<3>(e).y / 120.0f);
-				Vector3 corners[8] = {
-					Vector3(cx - hw, 0.0f, cz - hw),
-					Vector3(cx + hw, 0.0f, cz - hw),
-					Vector3(cx + hw, 0.0f, cz + hw),
-					Vector3(cx - hw, 0.0f, cz + hw),
-					Vector3(cx - hw, hh * 2.0f, cz - hw),
-					Vector3(cx + hw, hh * 2.0f, cz - hw),
-					Vector3(cx + hw, hh * 2.0f, cz + hw),
-					Vector3(cx - hw, hh * 2.0f, cz + hw),
-				};
-				Point2 pts[8];
-				bool ok = true;
-				for (int c = 0; c < 8; c++) {
-					if (!_project_3d(corners[c], data->orbit_yaw, data->orbit_pitch, vp, pts[c])) {
-						ok = false;
-						break;
+				Camera3D* active_cam =
+					(data->use_game_cam_3d && data->game_cam_3d) ? data->game_cam_3d : data->editor_cam_3d;
+				if (active_cam && data->preview_vp_size.x > 0 && data->preview_vp_size.y > 0) {
+					if (!data->use_game_cam_3d) {
+						// Subtle world origin triad + reference grid
+						const Color gcol(0.22f, 0.28f, 0.38f, 0.34f);
+						for (int g = -5; g <= 5; g++) {
+							_draw_cam3d_segment(ci, active_cam, data->preview_vp_size, dest_3d, vp,
+								Vector3((float)g * 2.0f, 0.0f, -10.0f),
+								Vector3((float)g * 2.0f, 0.0f, 10.0f),
+								g == 0 ? Color(0.28f, 0.50f, 0.90f, 0.55f) : gcol,
+								g == 0 ? 1.6f : 1.0f);
+							_draw_cam3d_segment(ci, active_cam, data->preview_vp_size, dest_3d, vp,
+								Vector3(-10.0f, 0.0f, (float)g * 2.0f),
+								Vector3(10.0f, 0.0f, (float)g * 2.0f),
+								g == 0 ? Color(0.88f, 0.30f, 0.34f, 0.55f) : gcol,
+								g == 0 ? 1.6f : 1.0f);
+						}
+					}
+
+					// Draw collision wireframes for any 3D physics bodies without meshes (e.g. OrbitalBeacon3D)
+					_draw_meshless_collision3d_gizmos(
+						ci, preview_root, active_cam, data->preview_vp_size, dest_3d, vp);
+
+					// Draw selection bounding box + local XYZ axes on the selected C++ Node3D
+					if (_can_modify_selected_node()) {
+						Node* sel_n = std::get<0>(data->cpp_nodes[data->selected_cpp_idx]);
+						if (Node3D* sel_3d = dynamic_cast<Node3D*>(sel_n)) {
+							AABB sel_box;
+							if (_compute_node3d_world_aabb(sel_3d, sel_box)) {
+								_draw_cam3d_aabb(ci, active_cam, data->preview_vp_size, dest_3d, vp,
+									sel_box.grow(0.04f), Color(0.18f, 0.92f, 1.0f, 0.95f), 2.0f);
+							}
+							Transform3D sxf = sel_3d->get_global_transform();
+							float ax_len = CLAMP(data->orbit_distance * 0.09f, 0.6f, 3.0f);
+							_draw_cam3d_segment(ci, active_cam, data->preview_vp_size, dest_3d, vp,
+								sxf.origin, sxf.origin + sxf.basis.get_column(0).normalized() * ax_len,
+								Color(0.98f, 0.28f, 0.32f, 0.95f), 2.2f);
+							_draw_cam3d_segment(ci, active_cam, data->preview_vp_size, dest_3d, vp,
+								sxf.origin, sxf.origin + sxf.basis.get_column(1).normalized() * ax_len,
+								Color(0.28f, 0.96f, 0.44f, 0.95f), 2.2f);
+							_draw_cam3d_segment(ci, active_cam, data->preview_vp_size, dest_3d, vp,
+								sxf.origin, sxf.origin + sxf.basis.get_column(2).normalized() * ax_len,
+								Color(0.30f, 0.62f, 1.0f, 0.95f), 2.2f);
+						}
 					}
 				}
-				if (ok) {
-					const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
-						{6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-					const bool is_sel = ((int)i == data->selected_entity_idx);
-					Color wire_col = is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : std::get<4>(e);
-					for (int ed = 0; ed < 12; ed++) {
-						UIDraw::draw_clipped_line(ci, vp, pts[edges[ed][0]], pts[edges[ed][1]],
-							wire_col, is_sel ? 2.0f : 1.4f);
+
+				// Translucent header overlay bar in 3D C++ preview
+				Renderer::canvas_item_add_rect(ci,
+					Rect2(vp.position.x + 1.0f, vp.position.y + 1.0f, vp.size.x - 2.0f, 32.0f),
+					Color(0.05f, 0.07f, 0.10f, 0.76f));
+				float btn_rx = vp.position.x + vp.size.x - 8.0f;
+				std::get<0>(data->dock_buttons[3]) = "Reset Orbit";
+				btn_rx -= 84.0f;
+				std::get<1>(data->dock_buttons[3]) = Rect2(btn_rx, vp.position.y + 4.0f, 84.0f, 24.0f);
+				UIDraw::draw_button(ci, font, data->dock_buttons[3], 11);
+				btn_rx -= 6.0f;
+
+				if (vp.size.x > 300.0f) {
+					std::get<0>(data->dock_buttons[5]) = "Focus (F)";
+					btn_rx -= 70.0f;
+					std::get<1>(data->dock_buttons[5]) = Rect2(btn_rx, vp.position.y + 4.0f, 70.0f, 24.0f);
+					UIDraw::draw_button(ci, font, data->dock_buttons[5], 11);
+					btn_rx -= 6.0f;
+				}
+				if (data->game_cam_3d && vp.size.x > 400.0f) {
+					std::get<0>(data->dock_buttons[6]) =
+						data->use_game_cam_3d ? "Cam: Game" : "Cam: Free";
+					std::get<7>(data->dock_buttons[6]) = data->use_game_cam_3d;
+					btn_rx -= 80.0f;
+					std::get<1>(data->dock_buttons[6]) = Rect2(btn_rx, vp.position.y + 4.0f, 80.0f, 24.0f);
+					UIDraw::draw_button(ci, font, data->dock_buttons[6], 11);
+					btn_rx -= 6.0f;
+				}
+				if (font.is_valid() && btn_rx > vp.position.x + 80.0f) {
+					font->draw_string(ci, Point2(vp.position.x + 12.0f, vp.position.y + 21.0f),
+						"3D C++ PREVIEW  --  Drag orbit  |  Shift+Drag / WASD pan  |  Wheel zoom  |  Click pick",
+						HORIZONTAL_ALIGNMENT_LEFT, btn_rx - vp.position.x - 18.0f, 12, col_text);
+				}
+			} else {
+				// Fallback wireframe 3D view when no compiled C++ GameModule is loaded yet
+				const Color gcol(0.14f, 0.17f, 0.22f, 1.0f);
+				for (int g = -5; g <= 5; g++) {
+					Point2 a, b;
+					if (_project_3d(Vector3((float)g, 0.0f, -5.0f), data->orbit_yaw, data->orbit_pitch,
+							vp, a) &&
+						_project_3d(
+							Vector3((float)g, 0.0f, 5.0f), data->orbit_yaw, data->orbit_pitch, vp, b)) {
+						UIDraw::draw_clipped_line(ci, vp, a, b,
+							g == 0 ? Color(0.24f, 0.42f, 0.78f, 1.0f) : gcol, g == 0 ? 2.0f : 1.0f);
+					}
+					if (_project_3d(Vector3(-5.0f, 0.0f, (float)g), data->orbit_yaw, data->orbit_pitch,
+							vp, a) &&
+						_project_3d(
+							Vector3(5.0f, 0.0f, (float)g), data->orbit_yaw, data->orbit_pitch, vp, b)) {
+						UIDraw::draw_clipped_line(ci, vp, a, b,
+							g == 0 ? Color(0.78f, 0.26f, 0.30f, 1.0f) : gcol, g == 0 ? 2.0f : 1.0f);
 					}
 				}
-			}
+				{
+					Point2 o, up;
+					if (_project_3d(Vector3(0, 0, 0), data->orbit_yaw, data->orbit_pitch, vp, o) &&
+						_project_3d(Vector3(0, 2.5f, 0), data->orbit_yaw, data->orbit_pitch, vp, up)) {
+						UIDraw::draw_clipped_line(
+							ci, vp, o, up, Color(0.25f, 0.80f, 0.45f, 1.0f), 2.0f);
+					}
+				}
 
-			std::get<0>(data->dock_buttons[3]) = "Reset Orbit";
-			std::get<1>(data->dock_buttons[3]) =
-				Rect2(vp.position.x + vp.size.x - 96.0f, vp.position.y + 8.0f, 88.0f, 26.0f);
-			UIDraw::draw_button(ci, font, data->dock_buttons[3], 11);
-			if (font.is_valid() && vp.size.x > 160.0f) {
-				font->draw_string(ci, Point2(vp.position.x + 12.0f, vp.position.y + 24.0f),
-					"3D PERSPECTIVE VIEWPORT  --  Drag anywhere to orbit camera",
-					HORIZONTAL_ALIGNMENT_LEFT, vp.size.x - 120.0f, 12, col_subtext);
+				for (uint32_t i = 1; i < data->entities.size(); i++) {
+					const SceneEntity& e = data->entities[i];
+					const float cx = (std::get<2>(e).x - 240.0f) / 80.0f;
+					const float cz = (std::get<2>(e).y - 200.0f) / 80.0f;
+					const float hw = MAX(0.25f, std::get<3>(e).x / 180.0f);
+					const float hh = MAX(0.25f, std::get<3>(e).y / 120.0f);
+					Vector3 corners[8] = {
+						Vector3(cx - hw, 0.0f, cz - hw),
+						Vector3(cx + hw, 0.0f, cz - hw),
+						Vector3(cx + hw, 0.0f, cz + hw),
+						Vector3(cx - hw, 0.0f, cz + hw),
+						Vector3(cx - hw, hh * 2.0f, cz - hw),
+						Vector3(cx + hw, hh * 2.0f, cz - hw),
+						Vector3(cx + hw, hh * 2.0f, cz + hw),
+						Vector3(cx - hw, hh * 2.0f, cz + hw),
+					};
+					Point2 pts[8];
+					bool ok = true;
+					for (int c = 0; c < 8; c++) {
+						if (!_project_3d(corners[c], data->orbit_yaw, data->orbit_pitch, vp, pts[c])) {
+							ok = false;
+							break;
+						}
+					}
+					if (ok) {
+						const int edges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6},
+							{6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+						const bool is_sel = ((int)i == data->selected_entity_idx);
+						Color wire_col = is_sel ? Color(1.0f, 1.0f, 1.0f, 1.0f) : std::get<4>(e);
+						for (int ed = 0; ed < 12; ed++) {
+							UIDraw::draw_clipped_line(ci, vp, pts[edges[ed][0]], pts[edges[ed][1]],
+								wire_col, is_sel ? 2.0f : 1.4f);
+						}
+					}
+				}
+
+				std::get<0>(data->dock_buttons[3]) = "Reset Orbit";
+				std::get<1>(data->dock_buttons[3]) =
+					Rect2(vp.position.x + vp.size.x - 96.0f, vp.position.y + 8.0f, 88.0f, 26.0f);
+				UIDraw::draw_button(ci, font, data->dock_buttons[3], 11);
+				if (font.is_valid() && vp.size.x > 160.0f) {
+					String msg = (data->build_pid != 0)
+									 ? "3D VIEWPORT  --  Building C++ GameModule preview..."
+									 : "3D PERSPECTIVE VIEWPORT  --  Click Build (F7) to preview C++ scene";
+					font->draw_string(ci, Point2(vp.position.x + 12.0f, vp.position.y + 24.0f),
+						msg, HORIZONTAL_ALIGNMENT_LEFT, vp.size.x - 120.0f, 12, col_subtext);
+				}
 			}
 		}
 		else {
@@ -17801,10 +20699,151 @@ void EditorUI::process_and_draw()
 		const float ix = right_r.position.x;
 		const float right_w = right_r.size.x;
 		const float main_h = right_r.size.y;
-		UIDraw::draw_dock_panel(
-			ci, font, right_r, "INSPECTOR", col_dock, col_dock_hdr, col_subtext, 30.0f, 10.0f);
+		UIDraw::draw_dock_panel(ci, font, right_r,
+			data->cpp_preview_active ? "INSPECTOR (C++ NODE)" : "INSPECTOR",
+			col_dock, col_dock_hdr, data->cpp_preview_active ? col_accent : col_subtext, 30.0f, 10.0f);
 
-		if (_can_modify_selected_node() && right_w > 60.0f) {
+		if (data->cpp_preview_active && _can_modify_selected_node() && right_w > 60.0f) {
+			const CppNodeEntry& csel = data->cpp_nodes[data->selected_cpp_idx];
+			Node* cn = std::get<0>(csel);
+			float iy = body_y + 40.0f;
+			const float inner_w = right_w - 20.0f;
+
+			if (font.is_valid()) {
+				font->draw_string(ci, Point2(ix + 10.0f, iy + 12.0f),
+					"C++ Node (" + std::get<2>(csel) + "):", HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12,
+					col_subtext);
+			}
+			iy += 18.0f;
+			Rect2 name_box(ix + 10.0f, iy, inner_w, 28.0f);
+			UIDraw::draw_bordered_rect(ci, name_box, col_vp_bg, col_border, 1.0f);
+			if (font.is_valid()) {
+				font->draw_string(ci,
+					Point2(ix + 18.0f, UIDraw::centered_baseline_y(font, name_box, 13)),
+					std::get<1>(csel), HORIZONTAL_ALIGNMENT_LEFT, inner_w - 16.0f, 13, col_text);
+			}
+			iy += 38.0f;
+
+			auto draw_cpp_stepper = [&](const String& p_lbl, const String& p_fmt_val,
+										int p_btn_neg, int p_btn_pos, const char* p_neg_txt,
+										const char* p_pos_txt) {
+				if (iy + 46.0f > body_y + main_h - 46.0f) {
+					return;
+				}
+				if (font.is_valid()) {
+					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f), p_lbl,
+						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12, col_subtext);
+				}
+				iy += 16.0f;
+				const float step_bw = 44.0f;
+				std::get<0>(data->inspector_buttons[p_btn_neg]) = p_neg_txt;
+				std::get<0>(data->inspector_buttons[p_btn_pos]) = p_pos_txt;
+				std::get<1>(data->inspector_buttons[p_btn_neg]) = Rect2(ix + 10.0f, iy, step_bw, 26.0f);
+				std::get<1>(data->inspector_buttons[p_btn_pos]) =
+					Rect2(ix + 10.0f + inner_w - step_bw, iy, step_bw, 26.0f);
+				UIDraw::draw_button(ci, font, data->inspector_buttons[p_btn_neg], 12);
+				UIDraw::draw_button(ci, font, data->inspector_buttons[p_btn_pos], 12);
+
+				Rect2 val_r(
+					ix + 10.0f + step_bw + 6.0f, iy, inner_w - step_bw * 2.0f - 12.0f, 26.0f);
+				Renderer::canvas_item_add_rect(ci, val_r, col_vp_bg);
+				if (font.is_valid() && val_r.size.x > 12.0f) {
+					font->draw_string(ci,
+						Point2(val_r.position.x, UIDraw::centered_baseline_y(font, val_r, 13)),
+						p_fmt_val, HORIZONTAL_ALIGNMENT_CENTER, val_r.size.x, 13, col_text);
+				}
+				iy += 33.0f;
+			};
+
+			if (Node3D* n3 = dynamic_cast<Node3D*>(cn)) {
+				Vector3 gp = n3->get_global_position();
+				draw_cpp_stepper("Position X (m)", vformat("%.2f", gp.x), 0, 1, "-0.5", "+0.5");
+				draw_cpp_stepper("Position Y (m)", vformat("%.2f", gp.y), 2, 3, "-0.5", "+0.5");
+				draw_cpp_stepper("Position Z (m)", vformat("%.2f", gp.z), 10, 11, "-0.5", "+0.5");
+
+				AABB box;
+				if (_compute_node3d_world_aabb(n3, box) && iy + 36.0f <= body_y + main_h - 46.0f &&
+					font.is_valid()) {
+					Vector3 rot_deg = n3->get_rotation_degrees();
+					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
+						vformat("Bounds: %.1f x %.1f x %.1fm", box.size.x, box.size.y, box.size.z),
+						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
+					iy += 16.0f;
+					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
+						vformat("Rot (deg): %.0f, %.0f, %.0f", rot_deg.x, rot_deg.y, rot_deg.z),
+						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
+					iy += 18.0f;
+				}
+			} else if (Node2D* n2 = dynamic_cast<Node2D*>(cn)) {
+				Point2 gp = n2->get_global_position();
+				draw_cpp_stepper("Position X (px)", vformat("%.1f", gp.x), 0, 1, "-10", "+10");
+				draw_cpp_stepper("Position Y (px)", vformat("%.1f", gp.y), 2, 3, "-10", "+10");
+				if (iy + 36.0f <= body_y + main_h - 46.0f && font.is_valid()) {
+					Vector2 sc = n2->get_scale();
+					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
+						vformat("Scale: %.2f, %.2f  |  Z: %d", sc.x, sc.y, n2->get_z_index()),
+						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
+					iy += 18.0f;
+					if (!n2->get_script_path().is_empty()) {
+						font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
+							"Script: " + n2->get_script_path(), HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11,
+							col_accent);
+						iy += 18.0f;
+					}
+				}
+			} else if (Control* ctrl = dynamic_cast<Control*>(cn)) {
+				Rect2 gr = ctrl->get_global_rect();
+				if (iy + 36.0f <= body_y + main_h - 46.0f && font.is_valid()) {
+					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
+						vformat("Rect: (%.0f, %.0f)  %.0fx%.0f", gr.position.x, gr.position.y,
+							gr.size.x, gr.size.y),
+						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
+					iy += 18.0f;
+				}
+			} else if (Timer* tmr = dynamic_cast<Timer*>(cn)) {
+				if (iy + 36.0f <= body_y + main_h - 46.0f && font.is_valid()) {
+					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
+						vformat("Wait Time: %.2fs  |  OneShot: %s", tmr->get_wait_time(),
+							tmr->is_one_shot() ? "Yes" : "No"),
+						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
+					iy += 18.0f;
+				}
+			}
+
+			// Preview Color Swatches (tints 3D material/light or 2D CanvasItem)
+			if ((dynamic_cast<Node3D*>(cn) || dynamic_cast<CanvasItem*>(cn)) &&
+				iy + 46.0f <= body_y + main_h - 46.0f) {
+				if (font.is_valid()) {
+					font->draw_string(ci, Point2(ix + 10.0f, iy + 12.0f),
+						"Color (C++ Sync):", HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12, col_subtext);
+				}
+				iy += 18.0f;
+				const float sw_gap = 8.0f;
+				const float sw_w =
+					(inner_w - sw_gap * (data->swatches.size() - 1)) / (float)data->swatches.size();
+				for (uint32_t s = 0; s < data->swatches.size(); s++) {
+					Rect2 sr(ix + 10.0f + s * (sw_w + sw_gap), iy, sw_w, 24.0f);
+					data->swatches[s].first.second = sr;
+					bool match = std::get<4>(csel).is_equal_approx(data->swatches[s].first.first);
+					UIDraw::draw_bordered_rect(ci, sr, data->swatches[s].first.first,
+						match ? Color(1, 1, 1, 1)
+							  : (data->swatches[s].second ? col_accent : col_border),
+						match ? 2.0f : 1.0f);
+				}
+				iy += 32.0f;
+			}
+
+			// Bottom Inspector Actions: [Focus Node]  [Find in C++]
+			const float act_y = body_y + main_h - 38.0f;
+			if (act_y > iy) {
+				const float half_w = (inner_w - 8.0f) * 0.5f;
+				std::get<1>(data->inspector_buttons[12]) = Rect2(ix + 10.0f, act_y, half_w, 28.0f);
+				std::get<1>(data->inspector_buttons[13]) =
+					Rect2(ix + 10.0f + half_w + 8.0f, act_y, half_w, 28.0f);
+				UIDraw::draw_button(ci, font, data->inspector_buttons[12], 12);
+				UIDraw::draw_button(ci, font, data->inspector_buttons[13], 12);
+			}
+		} else if (_can_modify_selected_node() && right_w > 60.0f) {
 			const SceneEntity& sel = data->entities[data->selected_entity_idx];
 			float iy = body_y + 40.0f;
 			const float inner_w = right_w - 20.0f;
@@ -17820,6 +20859,11 @@ void EditorUI::process_and_draw()
 			ui_tf_draw(data->inspector_name_field, ci, font, data->focus_field == FOCUS_NODE_NAME, 13,
 				col_vp_bg, col_accent, col_border);
 			iy += 42.0f;
+
+			std::get<0>(data->inspector_buttons[0]) = "-10";
+			std::get<0>(data->inspector_buttons[1]) = "+10";
+			std::get<0>(data->inspector_buttons[2]) = "-10";
+			std::get<0>(data->inspector_buttons[3]) = "+10";
 
 			auto draw_prop_stepper = [&](const String& p_lbl, float p_val, int p_btn_neg,
 										 int p_btn_pos) {
@@ -18044,6 +21088,7 @@ void EditorUI::finalize()
 		data->launched_directly_to_play = false;
 		stop_play();
 	}
+	teardown_cpp_preview();
 	ui_ctx_teardown(data->ui, &EditorUI::handle_input_event);
 	memdelete(data);
 	data = nullptr;
@@ -18108,8 +21153,14 @@ void EditorUI::_save_all()
 		return;
 	}
 	save_scene();
+	bool saved_cpp = false;
 	if (!data->open_file_path.is_empty() && data->script_dirty) {
+		String low = data->open_file_path.to_lower();
+		saved_cpp = low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp");
 		save_open_text_file();
+	}
+	if (saved_cpp && data->build_pid == 0 && _is_project_cpp_build_stale(data->project_path)) {
+		_build_game();
 	}
 }
 
@@ -18129,7 +21180,9 @@ void EditorUI::_build_game()
 		save_scene();
 	}
 
-	GameModule::unload();
+#if defined(WINDOWS_ENABLED)
+	teardown_cpp_preview();
+#endif
 
 	String err_msg;
 	ProcessID pid = 0;
@@ -18189,10 +21242,188 @@ void EditorUI::_reset_camera_view()
 	}
 	data->pan_2d = Vector2();
 	data->zoom_2d_auto = true;
-	data->orbit_yaw = 0.65f;
-	data->orbit_pitch = 0.42f;
+	data->use_game_cam_3d = false;
+	if (data->cpp_preview_active) {
+		data->orbit_target_3d = data->default_orbit_target_3d;
+		data->orbit_distance = data->default_orbit_distance;
+		data->orbit_yaw = data->default_orbit_yaw;
+		data->orbit_pitch = data->default_orbit_pitch;
+	} else {
+		data->orbit_yaw = 0.65f;
+		data->orbit_pitch = 0.42f;
+	}
 	std::get<8>(data->ui) = true;
 	add_log("Reset viewport camera.");
+}
+
+void EditorUI::_focus_selected_node()
+{
+	if (!data || !_can_modify_selected_node()) {
+		return;
+	}
+	if (data->cpp_preview_active) {
+		Node* cn = std::get<0>(data->cpp_nodes[data->selected_cpp_idx]);
+		if (Node3D* n3 = dynamic_cast<Node3D*>(cn)) {
+			AABB box;
+			if (_compute_node3d_world_aabb(n3, box)) {
+				data->orbit_target_3d = box.get_center();
+				float radius = MAX(0.8f, box.get_longest_axis_size());
+				data->orbit_distance = CLAMP(radius * 1.65f, 3.0f, 160.0f);
+			} else {
+				data->orbit_target_3d = n3->get_global_position();
+			}
+			data->use_game_cam_3d = false;
+			if (data->view_mode != VIEW_3D) {
+				data->view_mode = VIEW_3D;
+			}
+			std::get<8>(data->ui) = true;
+			return;
+		}
+		if (dynamic_cast<Node2D*>(cn) || dynamic_cast<Control*>(cn)) {
+			const Size2 canvas_sz(
+				MAX(320.0f, (float)data->project_data.config.window_width),
+				MAX(240.0f, (float)data->project_data.config.window_height));
+			Rect2 local_r;
+			if (_compute_node2d_world_rect(cn, canvas_sz, local_r)) {
+				if (data->view_mode != VIEW_2D) {
+					data->view_mode = VIEW_2D;
+				}
+				const float z = MAX(0.15f, data->zoom_2d);
+				Point2 center = local_r.get_center();
+				data->pan_2d = (data->center_viewport_rect.size * 0.5f) - Vector2(20.0f, 36.0f) - center * z;
+				std::get<8>(data->ui) = true;
+			}
+			return;
+		}
+	}
+}
+
+void EditorUI::_toggle_preview_camera_mode()
+{
+	if (!data || !data->cpp_preview_active || !data->game_cam_3d) {
+		return;
+	}
+	data->use_game_cam_3d = !data->use_game_cam_3d;
+	add_log(data->use_game_cam_3d
+				? "3D Viewport: Switched to C++ Game Camera3D view."
+				: "3D Viewport: Switched to Free Editor Orbit Camera.");
+	std::get<8>(data->ui) = true;
+}
+
+void EditorUI::_reload_cpp_preview()
+{
+	if (!data || data->playing) {
+		return;
+	}
+	if (_is_project_cpp_build_stale(data->project_path) && data->build_pid == 0) {
+		_build_game();
+		return;
+	}
+	if (refresh_cpp_preview(false)) {
+		add_log(vformat("Reloaded live C++ preview (%d nodes).", (int)data->cpp_nodes.size()));
+	} else if (_project_has_cpp_sources(data->project_path) && data->build_pid == 0) {
+		_build_game();
+	}
+}
+
+void EditorUI::_find_selected_in_cpp()
+{
+	if (!data || !data->cpp_preview_active || !_can_modify_selected_node()) {
+		return;
+	}
+	const CppNodeEntry& csel = data->cpp_nodes[data->selected_cpp_idx];
+	const String node_nm = std::get<1>(csel);
+	const String type_nm = std::get<2>(csel);
+
+	Vector<String> cpp_files;
+	if (!data->open_file_path.is_empty() && data->open_file_path.to_lower().ends_with(".cpp")) {
+		cpp_files.push_back(data->open_file_path);
+	}
+	const String dirs[2] = { data->project_path, data->project_path.path_join("src") };
+	for (int d = 0; d < 2; d++) {
+		if (!DirAccess::dir_exists_absolute(dirs[d])) {
+			continue;
+		}
+		Ref<DirAccess> da = DirAccess::open(dirs[d]);
+		if (da.is_null()) {
+			continue;
+		}
+		da->list_dir_begin();
+		String it = da->get_next();
+		while (!it.is_empty()) {
+			if (!da->current_is_dir()) {
+				String low = it.to_lower();
+				if (low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp")) {
+					String fp = dirs[d].path_join(it);
+					if (!cpp_files.has(fp)) {
+						cpp_files.push_back(fp);
+					}
+				}
+			}
+			it = da->get_next();
+		}
+		da->list_dir_end();
+	}
+
+	String quoted = "\"" + node_nm + "\"";
+	// Handle indexed names like Checkpoint_1 -> "Checkpoint_%d" prefix fallback
+	String base_prefix = node_nm;
+	int us_pos = node_nm.rfind("_");
+	if (us_pos > 0) {
+		base_prefix = node_nm.substr(0, us_pos);
+	}
+
+	String best_file;
+	int best_line = -1;
+	int best_score = 0;
+	for (int f = 0; f < cpp_files.size(); f++) {
+		Error err = OK;
+		String txt = FileAccess::get_file_as_string(cpp_files[f], &err);
+		if (err != OK || txt.is_empty()) {
+			continue;
+		}
+		Vector<String> lines = txt.split("\n", true);
+		for (int l = 0; l < lines.size(); l++) {
+			const String& ln = lines[l];
+			int score = 0;
+			if (ln.contains(quoted)) {
+				score = ln.contains("set_name") ? 100 : 90;
+			} else if (ln.contains("class " + node_nm) || ln.contains("struct " + node_nm)) {
+				score = 85;
+			} else if (base_prefix.length() >= 4 && ln.contains("\"" + base_prefix)) {
+				score = 70;
+			} else if (node_nm.length() >= 3 && ln.contains(node_nm)) {
+				score = 50;
+			} else if (type_nm.length() >= 4 && ln.contains(type_nm)) {
+				score = 20;
+			}
+			if (score > best_score) {
+				best_score = score;
+				best_file = cpp_files[f];
+				best_line = l;
+				if (score == 100) {
+					break;
+				}
+			}
+		}
+		if (best_score == 100) {
+			break;
+		}
+	}
+
+	if (!best_file.is_empty() && best_line >= 0) {
+		if (data->open_file_path != best_file || !data->script_dirty) {
+			open_text_file(best_file);
+		}
+		data->view_mode = VIEW_SCRIPT;
+		data->focus_field = FOCUS_SCRIPT_EDITOR;
+		data->caret_line = CLAMP(best_line, 0, MAX(0, (int)data->script_lines.size() - 1));
+		data->script_scroll_line = MAX(0, data->caret_line - 6);
+		add_log(vformat("Jumped to '%s' in res://%s:%d", node_nm, best_file.get_file(), best_line + 1));
+		std::get<8>(data->ui) = true;
+	} else {
+		add_log("Could not find '" + node_nm + "' in project C++ sources.");
+	}
 }
 
 void EditorUI::_refresh_files()
@@ -18263,40 +21494,73 @@ void EditorUI::_delete_selected_node()
 	add_log("Removed node: " + removed);
 }
 
+static void _nudge_selected_editor_node_pos(
+	const Vector3& p_delta_3d, const Vector2& p_delta_2d, bool p_allow_entity_2d)
+{
+	if (!EditorUI::_can_modify_selected_node()) {
+		return;
+	}
+	EditorUI::Data* d = EditorUI::data;
+	if (d->cpp_preview_active) {
+		Node* cn = std::get<0>(d->cpp_nodes[d->selected_cpp_idx]);
+		if (Node3D* n3 = dynamic_cast<Node3D*>(cn)) {
+			Vector3 old_loc = n3->get_position();
+			Vector3 old_glob = n3->get_global_position();
+			n3->set_global_position(old_glob + p_delta_3d);
+			Vector3 new_loc = n3->get_position();
+			Vector3 new_glob = n3->get_global_position();
+			EditorUI::sync_cpp_selected_node_position(
+				n3, true, old_loc, new_loc, old_glob, new_glob);
+			std::get<8>(d->ui) = true;
+		} else if (p_allow_entity_2d) {
+			if (Node2D* n2 = dynamic_cast<Node2D*>(cn)) {
+				Point2 old_loc = n2->get_position();
+				Point2 old_glob = n2->get_global_position();
+				n2->set_global_position(old_glob + p_delta_2d);
+				n2->queue_redraw();
+				Point2 new_loc = n2->get_position();
+				Point2 new_glob = n2->get_global_position();
+				EditorUI::sync_cpp_selected_node_position(n2, false,
+					Vector3(old_loc.x, old_loc.y, 0.0f), Vector3(new_loc.x, new_loc.y, 0.0f),
+					Vector3(old_glob.x, old_glob.y, 0.0f), Vector3(new_glob.x, new_glob.y, 0.0f));
+				std::get<8>(d->ui) = true;
+			}
+		}
+	} else if (p_allow_entity_2d) {
+		std::get<2>(d->entities[d->selected_entity_idx]) += p_delta_2d;
+		d->scene_dirty = true;
+		std::get<8>(d->ui) = true;
+	}
+}
+
 void EditorUI::_nudge_pos_x_neg()
 {
-	if (_can_modify_selected_node()) {
-		std::get<2>(data->entities[data->selected_entity_idx]).x -= 10.0f;
-		data->scene_dirty = true;
-		std::get<8>(data->ui) = true;
-	}
+	_nudge_selected_editor_node_pos(Vector3(-0.5f, 0.0f, 0.0f), Vector2(-10.0f, 0.0f), true);
 }
 
 void EditorUI::_nudge_pos_x_pos()
 {
-	if (_can_modify_selected_node()) {
-		std::get<2>(data->entities[data->selected_entity_idx]).x += 10.0f;
-		data->scene_dirty = true;
-		std::get<8>(data->ui) = true;
-	}
+	_nudge_selected_editor_node_pos(Vector3(0.5f, 0.0f, 0.0f), Vector2(10.0f, 0.0f), true);
 }
 
 void EditorUI::_nudge_pos_y_neg()
 {
-	if (_can_modify_selected_node()) {
-		std::get<2>(data->entities[data->selected_entity_idx]).y -= 10.0f;
-		data->scene_dirty = true;
-		std::get<8>(data->ui) = true;
-	}
+	_nudge_selected_editor_node_pos(Vector3(0.0f, -0.5f, 0.0f), Vector2(0.0f, -10.0f), true);
 }
 
 void EditorUI::_nudge_pos_y_pos()
 {
-	if (_can_modify_selected_node()) {
-		std::get<2>(data->entities[data->selected_entity_idx]).y += 10.0f;
-		data->scene_dirty = true;
-		std::get<8>(data->ui) = true;
-	}
+	_nudge_selected_editor_node_pos(Vector3(0.0f, 0.5f, 0.0f), Vector2(0.0f, 10.0f), true);
+}
+
+void EditorUI::_nudge_pos_z_neg()
+{
+	_nudge_selected_editor_node_pos(Vector3(0.0f, 0.0f, -0.5f), Vector2(), false);
+}
+
+void EditorUI::_nudge_pos_z_pos()
+{
+	_nudge_selected_editor_node_pos(Vector3(0.0f, 0.0f, 0.5f), Vector2(), false);
 }
 
 void EditorUI::_nudge_size_w_neg()
