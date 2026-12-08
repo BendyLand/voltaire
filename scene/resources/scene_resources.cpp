@@ -30224,10 +30224,25 @@ void StandardMaterial3D::init_shaders()
 }
 
 HashMap<uint64_t, Ref<StandardMaterial3D>> StandardMaterial3D::materials_for_2d;
+static HashMap<uint32_t, RID> untextured_std_mat_shaders;
+static HashSet<RID> untextured_std_mat_shader_set;
 
 void StandardMaterial3D::finish_shaders()
 {
 	materials_for_2d.clear();
+
+	{
+		MutexLock lock(shader_map_mutex);
+		if (Renderer::data) {
+			for (const KeyValue<uint32_t, RID>& E : untextured_std_mat_shaders) {
+				if (E.value.is_valid()) {
+					Renderer::free_rid(E.value);
+				}
+			}
+		}
+		untextured_std_mat_shaders.clear();
+		untextured_std_mat_shader_set.clear();
+	}
 
 	dirty_materials.clear();
 }
@@ -30246,8 +30261,21 @@ void StandardMaterial3D::_update_shader()
 		}
 	}
 
-	// Fast zero-UBO procedural 3D material shader path (no MATERIAL_UNIFORM_SET required)
+	// Shared UBO-parameterized procedural 3D material shader path (1 compiled shader per render mode)
 	if (!has_any_texture && Renderer::data) {
+		const bool use_alpha = (transparency != TRANSPARENCY_DISABLED);
+		const uint32_t mode_key =
+			(uint32_t(blend_mode) & 0x7u) |
+			((uint32_t(depth_draw_mode) & 0x3u) << 3) |
+			((uint32_t(cull_mode) & 0x3u) << 5) |
+			((uint32_t(shading_mode) & 0x3u) << 7) |
+			((use_alpha ? 1u : 0u) << 9) |
+			((flags[FLAG_ALBEDO_FROM_VERTEX_COLOR] ? 1u : 0u) << 10) |
+			((flags[FLAG_DONT_RECEIVE_SHADOWS] ? 1u : 0u) << 11) |
+			((flags[FLAG_DISABLE_AMBIENT_LIGHT] ? 1u : 0u) << 12) |
+			((flags[FLAG_DISABLE_FOG] ? 1u : 0u) << 13);
+
+		RID target_shader_rid;
 		{
 			MutexLock lock(shader_map_mutex);
 			ShaderData* v = shader_map.getptr(current_key);
@@ -30261,105 +30289,156 @@ void StandardMaterial3D::_update_shader()
 			}
 			current_key = MaterialKey();
 			current_key.invalid_key = 1;
+
+			if (const RID* cached = untextured_std_mat_shaders.getptr(mode_key)) {
+				target_shader_rid = *cached;
+			}
 		}
 
-		String code = "shader_type spatial;\nrender_mode ";
-		switch (blend_mode) {
-		case BLEND_MODE_MIX:
-			code += "blend_mix";
-			break;
-		case BLEND_MODE_ADD:
-			code += "blend_add";
-			break;
-		case BLEND_MODE_SUB:
-			code += "blend_sub";
-			break;
-		case BLEND_MODE_MUL:
-			code += "blend_mul";
-			break;
-		case BLEND_MODE_PREMULT_ALPHA:
-			code += "blend_premul_alpha";
-			break;
-		default:
-			code += "blend_mix";
-			break;
-		}
-		switch (depth_draw_mode) {
-		case DEPTH_DRAW_OPAQUE_ONLY:
-			code += ", depth_draw_opaque";
-			break;
-		case DEPTH_DRAW_ALWAYS:
-			code += ", depth_draw_always";
-			break;
-		case DEPTH_DRAW_DISABLED:
-			code += ", depth_draw_never";
-			break;
-		default:
-			break;
-		}
-		switch (cull_mode) {
-		case CULL_BACK:
-			code += ", cull_back";
-			break;
-		case CULL_FRONT:
-			code += ", cull_front";
-			break;
-		case CULL_DISABLED:
-			code += ", cull_disabled";
-			break;
-		default:
-			break;
-		}
-		if (shading_mode == SHADING_MODE_UNSHADED) {
-			code += ", unshaded";
-		} else if (shading_mode == SHADING_MODE_PER_VERTEX) {
-			code += ", vertex_lighting";
-		}
-		if (flags[FLAG_DONT_RECEIVE_SHADOWS]) {
-			code += ", shadows_disabled";
-		}
-		if (flags[FLAG_DISABLE_AMBIENT_LIGHT]) {
-			code += ", ambient_light_disabled";
-		}
-		if (flags[FLAG_DISABLE_FOG]) {
-			code += ", fog_disabled";
-		}
-		code += ";\n\nvoid fragment() {\n";
-
-		Color lin_alb = albedo.srgb_to_linear();
-		code += vformat("\tvec3 base_col = vec3(%.6f, %.6f, %.6f);\n", lin_alb.r, lin_alb.g, lin_alb.b);
-		if (flags[FLAG_ALBEDO_FROM_VERTEX_COLOR]) {
-			code += "\tbase_col *= COLOR.rgb;\n";
-		}
-		code += "\tALBEDO = base_col;\n";
-		if (transparency != TRANSPARENCY_DISABLED) {
+		if (target_shader_rid.is_null()) {
+			String code = "shader_type spatial;\nrender_mode ";
+			switch (blend_mode) {
+			case BLEND_MODE_MIX:
+				code += "blend_mix";
+				break;
+			case BLEND_MODE_ADD:
+				code += "blend_add";
+				break;
+			case BLEND_MODE_SUB:
+				code += "blend_sub";
+				break;
+			case BLEND_MODE_MUL:
+				code += "blend_mul";
+				break;
+			case BLEND_MODE_PREMULT_ALPHA:
+				code += "blend_premul_alpha";
+				break;
+			default:
+				code += "blend_mix";
+				break;
+			}
+			switch (depth_draw_mode) {
+			case DEPTH_DRAW_OPAQUE_ONLY:
+				code += ", depth_draw_opaque";
+				break;
+			case DEPTH_DRAW_ALWAYS:
+				code += ", depth_draw_always";
+				break;
+			case DEPTH_DRAW_DISABLED:
+				code += ", depth_draw_never";
+				break;
+			default:
+				break;
+			}
+			switch (cull_mode) {
+			case CULL_BACK:
+				code += ", cull_back";
+				break;
+			case CULL_FRONT:
+				code += ", cull_front";
+				break;
+			case CULL_DISABLED:
+				code += ", cull_disabled";
+				break;
+			default:
+				break;
+			}
+			if (shading_mode == SHADING_MODE_UNSHADED) {
+				code += ", unshaded";
+			} else if (shading_mode == SHADING_MODE_PER_VERTEX) {
+				code += ", vertex_lighting";
+			}
+			if (flags[FLAG_DONT_RECEIVE_SHADOWS]) {
+				code += ", shadows_disabled";
+			}
+			if (flags[FLAG_DISABLE_AMBIENT_LIGHT]) {
+				code += ", ambient_light_disabled";
+			}
+			if (flags[FLAG_DISABLE_FOG]) {
+				code += ", fog_disabled";
+			}
+			code += ";\n\n"
+					"uniform vec4 u_0_albedo;\n"
+					"uniform vec4 u_1_emission;\n"
+					"uniform vec4 u_2_params;\n\n"
+					"void fragment() {\n"
+					"\tvec3 base_col = u_0_albedo.rgb;\n";
 			if (flags[FLAG_ALBEDO_FROM_VERTEX_COLOR]) {
-				code += vformat("\tALPHA = %.6f * COLOR.a;\n", CLAMP(albedo.a, 0.0f, 1.0f));
-			} else {
-				code += vformat("\tALPHA = %.6f;\n", CLAMP(albedo.a, 0.0f, 1.0f));
+				code += "\tbase_col *= COLOR.rgb;\n";
+			}
+			code += "\tALBEDO = base_col;\n";
+			if (use_alpha) {
+				if (flags[FLAG_ALBEDO_FROM_VERTEX_COLOR]) {
+					code += "\tALPHA = u_0_albedo.a * COLOR.a;\n";
+				} else {
+					code += "\tALPHA = u_0_albedo.a;\n";
+				}
+			}
+			if (shading_mode != SHADING_MODE_UNSHADED) {
+				code += "\tROUGHNESS = u_2_params.x;\n"
+						"\tMETALLIC = u_2_params.y;\n"
+						"\tSPECULAR = u_2_params.z;\n"
+						"\tEMISSION = u_1_emission.rgb;\n";
+			}
+			code += "}\n";
+
+			RID created_rid = Renderer::shader_create_from_code(code);
+			bool discard_created = false;
+			{
+				MutexLock lock(shader_map_mutex);
+				if (const RID* cached = untextured_std_mat_shaders.getptr(mode_key)) {
+					target_shader_rid = *cached;
+					discard_created = true;
+				} else {
+					untextured_std_mat_shaders[mode_key] = created_rid;
+					untextured_std_mat_shader_set.insert(created_rid);
+					target_shader_rid = created_rid;
+				}
+			}
+			if (discard_created && created_rid.is_valid()) {
+				Renderer::free_rid(created_rid);
 			}
 		}
-		if (shading_mode != SHADING_MODE_UNSHADED) {
-			code += vformat("\tROUGHNESS = %.6f;\n", CLAMP(roughness, 0.0f, 1.0f));
-			code += vformat("\tMETALLIC = %.6f;\n", CLAMP(metallic, 0.0f, 1.0f));
-			code += vformat("\tSPECULAR = %.6f;\n", CLAMP(specular, 0.0f, 1.0f));
-			if (features[FEATURE_EMISSION] || emission.r > 0.0f || emission.g > 0.0f || emission.b > 0.0f) {
-				Color lin_em = emission.srgb_to_linear();
-				float em_mul = MAX(0.0f, emission_energy_multiplier);
-				code += vformat("\tEMISSION = vec3(%.6f, %.6f, %.6f);\n",
-					lin_em.r * em_mul, lin_em.g * em_mul, lin_em.b * em_mul);
-			}
-		}
-		code += "}\n";
 
 		_check_material_rid();
-		if (shader_rid.is_null()) {
-			shader_rid = Renderer::shader_create_from_code(code);
-		} else {
-			Renderer::shader_set_code(shader_rid, code);
+		if (shader_rid != target_shader_rid) {
+			bool prev_shared = false;
+			if (shader_rid.is_valid()) {
+				MutexLock lock(shader_map_mutex);
+				prev_shared = untextured_std_mat_shader_set.has(shader_rid);
+			}
+			if (shader_rid.is_valid() && !prev_shared) {
+				Renderer::free_rid(shader_rid);
+			}
+			shader_rid = target_shader_rid;
+			if (_get_material().is_valid()) {
+				Renderer::material_set_shader(_get_material(), shader_rid);
+			}
 		}
+
 		if (_get_material().is_valid()) {
-			Renderer::material_set_shader(_get_material(), shader_rid);
+			Color lin_alb = albedo.srgb_to_linear();
+			const bool has_em = (shading_mode != SHADING_MODE_UNSHADED) &&
+				(features[FEATURE_EMISSION] || emission.r > 0.0f || emission.g > 0.0f ||
+					emission.b > 0.0f);
+			Color lin_em = has_em ? emission.srgb_to_linear() : Color(0.0f, 0.0f, 0.0f, 0.0f);
+			const float em_mul = has_em ? MAX(0.0f, emission_energy_multiplier) : 0.0f;
+			const float ubo_floats[12] = {
+				lin_alb.r,
+				lin_alb.g,
+				lin_alb.b,
+				CLAMP(albedo.a, 0.0f, 1.0f),
+				lin_em.r * em_mul,
+				lin_em.g * em_mul,
+				lin_em.b * em_mul,
+				0.0f,
+				CLAMP(roughness, 0.0f, 1.0f),
+				CLAMP(metallic, 0.0f, 1.0f),
+				CLAMP(specular, 0.0f, 1.0f),
+				0.0f,
+			};
+			Renderer::material_set_param_ubo(
+				_get_material(), reinterpret_cast<const uint8_t*>(ubo_floats), sizeof(ubo_floats));
 		}
 		return;
 	}
@@ -32114,6 +32193,9 @@ void StandardMaterial3D::set_feature(Feature p_feature, bool p_enabled)
 
 	features[p_feature] = p_enabled;
 	_queue_shader_change();
+	if (_is_initialized()) {
+		_update_shader();
+	}
 }
 
 bool StandardMaterial3D::get_feature(Feature p_feature) const
@@ -32555,7 +32637,9 @@ StandardMaterial3D::~StandardMaterial3D()
 	bool shared_in_map = false;
 	{
 		MutexLock lock(shader_map_mutex);
-		if (shader_map.has(current_key)) {
+		if (shader_rid.is_valid() && untextured_std_mat_shader_set.has(shader_rid)) {
+			shared_in_map = true;
+		} else if (shader_map.has(current_key)) {
 			shared_in_map = true;
 			shader_map[current_key].second--;
 			if (shader_map[current_key].second == 0) {

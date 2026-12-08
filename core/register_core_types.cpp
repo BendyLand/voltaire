@@ -59677,6 +59677,7 @@ namespace EditorUI
 		uint64_t build_start_msec = 0;
 
 		bool pending_return_to_pm = false;
+		uint32_t prewarm_frames = 0;
 	};
 
 	inline Data* data = nullptr;
@@ -67151,6 +67152,18 @@ void EditorUI::poll(double p_delta)
 	if (std::get<8>(data->ui)) {
 		std::get<8>(data->ui) = false;
 		process_and_draw();
+	}
+
+	if (data->prewarm_frames == 0) {
+		data->prewarm_frames = 1;
+	} else if (data->prewarm_frames == 1) {
+		data->prewarm_frames = 2;
+		if (!data->playing && (data->project_data.header.flags & PROJECT_FLAG_USE_3D) != 0 &&
+			Renderer::data != nullptr) {
+			Ref<StandardMaterial3D> prewarm_mat;
+			prewarm_mat.instantiate();
+			(void)prewarm_mat->get_rid();
+		}
 	}
 }
 

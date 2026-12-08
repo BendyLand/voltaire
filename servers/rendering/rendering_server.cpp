@@ -618,6 +618,7 @@ void Renderer::initialize()
 
 void Renderer::finalize()
 {
+	StandardMaterial3D::finish_shaders();
 	RendererSceneCull::finalize();
 	memdelete(viewport);
 	viewport = nullptr;
@@ -1684,6 +1685,11 @@ RID Renderer::material_create()
 void Renderer::material_set_shader(RID p_shader_material, RID p_shader)
 {
 	RendererMaterialStorage::material_set_shader(p_shader_material, p_shader);
+}
+
+void Renderer::material_set_param_ubo(RID p_material, const uint8_t* p_data, uint32_t p_size)
+{
+	RendererMaterialStorage::material_set_param_ubo(p_material, p_data, p_size);
 }
 
 void Renderer::material_set_render_priority(RID p_material, int priority)
@@ -31526,7 +31532,115 @@ RSE::CullMode RendererRD::MaterialStorage::material_get_cull_mode(RID p_material
 	return RSE::CULL_MODE_DISABLED;
 }
 
+void RendererRD::MaterialStorage::material_set_param_ubo(
+	RID p_material, const uint8_t* p_data, uint32_t p_size)
+{
+	Material* material = material_owner.get_or_null(p_material);
+	ERR_FAIL_NULL(material);
+	ERR_FAIL_COND(p_data == nullptr || p_size == 0);
+	ERR_FAIL_NULL(material->data);
 
+	uint32_t alloc_size = (p_size + 15u) & ~15u;
+	RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData* sd_clustered =
+		nullptr;
+	RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData* sd_mobile = nullptr;
+	if (material->shader_type == ShaderType::SHADER_TYPE_3D && material->shader &&
+		std::get<1>(*material->shader)) {
+		sd_clustered = dynamic_cast<
+			RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData*>(
+			std::get<1>(*material->shader));
+		if (sd_clustered && sd_clustered->ubo_size > alloc_size) {
+			alloc_size = (sd_clustered->ubo_size + 15u) & ~15u;
+		}
+		if (!sd_clustered) {
+			sd_mobile = dynamic_cast<
+				RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData*>(
+				std::get<1>(*material->shader));
+			if (sd_mobile && sd_mobile->ubo_size > alloc_size) {
+				alloc_size = (sd_mobile->ubo_size + 15u) & ~15u;
+			}
+		}
+	}
+
+	bool buffer_recreated = false;
+	if (material->data->ubo_data[0].size() != (int)alloc_size ||
+		material->data->uniform_buffer[0].is_null()) {
+		if (material->data->uniform_buffer[0].is_valid()) {
+			RD::free_rid(material->data->uniform_buffer[0]);
+			material->data->uniform_buffer[0] = RID();
+		}
+		material->data->ubo_data[0].resize_initialized(alloc_size);
+		memset(material->data->ubo_data[0].ptrw(), 0, alloc_size);
+		memcpy(material->data->ubo_data[0].ptrw(), p_data, p_size);
+		material->data->uniform_buffer[0] =
+			RD::uniform_buffer_create(alloc_size, material->data->ubo_data[0]);
+		buffer_recreated = true;
+	}
+	else if (memcmp(material->data->ubo_data[0].ptr(), p_data, p_size) != 0) {
+		memcpy(material->data->ubo_data[0].ptrw(), p_data, p_size);
+		RD::buffer_update(material->data->uniform_buffer[0], 0, p_size, p_data);
+	}
+
+	constexpr uint32_t SPATIAL_MATERIAL_UNIFORM_SET = 3;
+	if (sd_clustered && sd_clustered->ubo_size > 0) {
+		RendererSceneRenderImplementation::SceneShaderForwardClustered::MaterialData* md =
+			static_cast<
+				RendererSceneRenderImplementation::SceneShaderForwardClustered::MaterialData*>(
+				material->data);
+		if (buffer_recreated || md->uniform_set.is_null() ||
+			!RD::uniform_set_is_valid(md->uniform_set)) {
+			if (md->uniform_set.is_valid()) {
+				md->free_parameters_uniform_set(md->uniform_set);
+				md->uniform_set = RID();
+			}
+			uint32_t pass_flags = sd_clustered->uses_alpha_pass()
+				? RendererSceneRenderImplementation::SceneShaderForwardClustered::
+					  PIPELINE_COLOR_PASS_FLAG_TRANSPARENT
+				: 0;
+			RID shader_rd = sd_clustered->get_shader_variant(
+				RendererSceneRenderImplementation::SceneShaderForwardClustered::
+					PIPELINE_VERSION_COLOR_PASS,
+				pass_flags, false);
+			if (shader_rd.is_valid()) {
+				Vector<RD::Uniform> uniforms;
+				RD::Uniform u;
+				u.uniform_type = RDC::UNIFORM_TYPE_UNIFORM_BUFFER;
+				u.binding = 0;
+				u.append_id(material->data->uniform_buffer[0]);
+				uniforms.push_back(u);
+				md->uniform_set =
+					RD::uniform_set_create(uniforms, shader_rd, SPATIAL_MATERIAL_UNIFORM_SET);
+				material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
+			}
+		}
+	}
+	else if (sd_mobile && sd_mobile->ubo_size > 0) {
+		RendererSceneRenderImplementation::SceneShaderForwardMobile::MaterialData* md =
+			static_cast<RendererSceneRenderImplementation::SceneShaderForwardMobile::MaterialData*>(
+				material->data);
+		if (buffer_recreated || md->uniform_set.is_null() ||
+			!RD::uniform_set_is_valid(md->uniform_set)) {
+			if (md->uniform_set.is_valid()) {
+				md->free_parameters_uniform_set(md->uniform_set);
+				md->uniform_set = RID();
+			}
+			RID shader_rd = sd_mobile->get_shader_variant(
+				(RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderVersion)0,
+				false);
+			if (shader_rd.is_valid()) {
+				Vector<RD::Uniform> uniforms;
+				RD::Uniform u;
+				u.uniform_type = RDC::UNIFORM_TYPE_UNIFORM_BUFFER;
+				u.binding = 0;
+				u.append_id(material->data->uniform_buffer[0]);
+				uniforms.push_back(u);
+				md->uniform_set =
+					RD::uniform_set_create(uniforms, shader_rd, SPATIAL_MATERIAL_UNIFORM_SET);
+				material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
+			}
+		}
+	}
+}
 
 void RendererRD::MaterialStorage::material_update_dependency(RID p_material, DependencyTracker* p_instance)
 {

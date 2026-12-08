@@ -15328,6 +15328,8 @@ namespace RendererMaterialStorage
 	inline bool (*_fp_material_is_animated)(RID p_material) = nullptr;
 	inline bool (*_fp_material_casts_shadows)(RID p_material) = nullptr;
 	inline RSE::CullMode (*_fp_material_get_cull_mode)(RID p_material) = nullptr;
+	inline void (*_fp_material_set_param_ubo)(
+		RID p_material, const uint8_t* p_data, uint32_t p_size) = nullptr;
 
 	inline void (*_fp_material_update_dependency)(RID p_material, DependencyTracker* p_instance) = nullptr;
 
@@ -15368,6 +15370,7 @@ namespace RendererMaterialStorage
         _fp_material_is_animated = &StorageImpl::material_is_animated;
         _fp_material_casts_shadows = &StorageImpl::material_casts_shadows;
         _fp_material_get_cull_mode = &StorageImpl::material_get_cull_mode;
+        _fp_material_set_param_ubo = &StorageImpl::material_set_param_ubo;
         _fp_material_update_dependency = &StorageImpl::material_update_dependency;
     }
 
@@ -15511,6 +15514,12 @@ namespace RendererMaterialStorage
     _FORCE_INLINE_ bool material_casts_shadows(RID p_material)
     {
         return _fp_material_casts_shadows(p_material);
+    }
+
+    _FORCE_INLINE_ void material_set_param_ubo(
+        RID p_material, const uint8_t* p_data, uint32_t p_size)
+    {
+        _fp_material_set_param_ubo(p_material, p_data, p_size);
     }
 
     _FORCE_INLINE_ RSE::CullMode material_get_cull_mode(RID p_material)
@@ -17079,6 +17088,7 @@ public:
 	static RID material_create_from_shader(RID p_next_pass, int p_render_priority, RID p_shader);
 
 	static void material_set_shader(RID p_shader_material, RID p_shader);
+	static void material_set_param_ubo(RID p_material, const uint8_t* p_data, uint32_t p_size);
 	static void material_set_render_priority(RID p_material, int priority);
 	static void material_set_next_pass(RID p_material, RID p_next_material);
 	static void material_set_use_debanding(bool p_enable);
@@ -31081,7 +31091,7 @@ public:
 
 	static RSE::CullMode material_get_cull_mode(RID p_material) { return RSE::CULL_MODE_DISABLED; }
 
-
+	static void material_set_param_ubo(RID p_material, const uint8_t* p_data, uint32_t p_size) {}
 
 	static void material_update_dependency(RID p_material, DependencyTracker* p_instance) {}
 
@@ -33854,7 +33864,7 @@ public:
 	static bool material_casts_shadows(RID p_material);
 	static RSE::CullMode material_get_cull_mode(RID p_material);
 
-
+	static void material_set_param_ubo(RID p_material, const uint8_t* p_data, uint32_t p_size);
 
 	static void material_update_dependency(RID p_material, DependencyTracker* p_instance);
 
@@ -47436,7 +47446,7 @@ public:
 	static bool material_casts_shadows(RID p_material);
 	static RSE::CullMode material_get_cull_mode(RID p_material);
 
-
+	static void material_set_param_ubo(RID p_material, const uint8_t* p_data, uint32_t p_size) {}
 
 	static void material_update_dependency(RID p_material, DependencyTracker* p_instance);
 
