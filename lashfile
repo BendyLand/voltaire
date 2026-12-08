@@ -1,5 +1,5 @@
 build:
-	ninja -C build
+	ninja -C build -j 5
 
 err:
 	lash build 2> errs

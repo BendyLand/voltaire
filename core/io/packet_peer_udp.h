@@ -31,9 +31,8 @@
 
 #pragma once
 
-#include "core/io/ip_address.h"
+#include "core/io/ip.h"
 #include "core/io/net_socket.h"
-#include "core/io/packet_peer.h"
 
 class UDPServer;
 
@@ -112,20 +111,7 @@ protected:
 		PACKET_BUFFER_SIZE = 65536
 	};
 
-	struct Peer
-	{
-		// Weakly owned in peers, strongly owned in pending.
-		// Peers are weakly owned such that it can self-destruct (and thus unregister itself)
-		// when the user no longer needs it.
-		PacketPeerUDP* peer;
-		IPAddress ip;
-		uint16_t port = 0;
-
-		bool operator==(const Peer& p_other) const
-		{
-			return (ip == p_other.ip && port == p_other.port);
-		}
-	};
+	using Peer = std::tuple<PacketPeerUDP*, IPAddress, uint16_t>;
 
 	uint8_t recv_buffer[PACKET_BUFFER_SIZE];
 
@@ -155,3 +141,32 @@ public:
 
 
 // --- End core/io/udp_server.h ---
+
+// --- Folded from core/os/time.h ---
+#include "core/io/ip.h"
+
+class Time final
+{
+public:
+	// Methods that convert times.
+	static String get_datetime_string_from_unix_time(
+		int64_t p_unix_time_val, bool p_use_space = false);
+	static String get_date_string_from_unix_time(int64_t p_unix_time_val);
+	static String get_time_string_from_unix_time(int64_t p_unix_time_val);
+	static int64_t get_unix_time_from_datetime_string(const String& p_datetime);
+	static String get_offset_string_from_offset_minutes(int64_t p_offset_minutes);
+
+	// Methods that get information from OS.
+	static String get_datetime_string_from_system(bool p_utc = false, bool p_use_space = false);
+	static String get_date_string_from_system(bool p_utc = false);
+	static String get_time_string_from_system(bool p_utc = false);
+	static double get_unix_time_from_system();
+	static uint64_t get_ticks_msec();
+	static uint64_t get_ticks_usec();
+
+	Time() = delete;
+	Time(const Time&) = delete;
+	Time& operator=(const Time&) = delete;
+	~Time() = delete;
+};
+// --- End core/os/time.h ---

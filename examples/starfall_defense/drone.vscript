@@ -1,0 +1,4 @@
+# Autonomous defense drone: patrols horizontally above the shield line, bouncing at arena edges
+velocity 240 0
+bounce_bounds 90 520 1062 555
+rotate 180

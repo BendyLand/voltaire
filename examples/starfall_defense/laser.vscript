@@ -1,0 +1,4 @@
+# Player plasma bolt: flies upward at 720 px/s, intercepts meteors, and auto-frees after 1.1s
+velocity 0 -720
+hit_wrap_group meteors 30 -32
+lifetime 1.1

@@ -5,16 +5,16 @@ void _logic_item_remove_and_reinsert(uint32_t p_ref_id) {
 	ItemRef &ref = _refs[p_ref_id];
 
 	// no need to optimize inactive items
-	if (!ref.is_active()) {
+	if (!(ref.first != BVHCommon::INACTIVE)) {
 		return;
 	}
 
 	// special case of debug draw
-	if (ref.item_id == BVHCommon::INVALID) {
+	if (ref.second == BVHCommon::INVALID) {
 		return;
 	}
 
-	BVH_ASSERT(ref.tnode_id != BVHCommon::INVALID);
+	BVH_ASSERT(ref.first != BVHCommon::INVALID);
 
 	// some overlay elaborate way to find out which tree the node is in!
 	BVHHandle temp_handle;
@@ -26,10 +26,10 @@ void _logic_item_remove_and_reinsert(uint32_t p_ref_id) {
 	node_remove_item(p_ref_id, tree_id, &abb);
 
 	// we must choose where to add to tree
-	ref.tnode_id = _logic_choose_item_add_node(_root_node_id[tree_id], abb);
-	_node_add_item(ref.tnode_id, p_ref_id, abb);
+	ref.first = _logic_choose_item_add_node(_root_node_id[tree_id], abb);
+	_node_add_item(ref.first, p_ref_id, abb);
 
-	refit_upward_and_balance(ref.tnode_id, tree_id);
+	refit_upward_and_balance(ref.first, tree_id);
 }
 
 // from randy gaul balance function
