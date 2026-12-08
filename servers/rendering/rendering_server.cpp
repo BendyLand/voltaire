@@ -1549,7 +1549,37 @@ void Renderer::camera_set_transform(RID p_camera, const Transform3D& p_transform
 	RendererSceneCull::camera_set_transform(p_camera, p_transform);
 }
 
-RID Renderer::mesh_create() { return RendererMeshStorage::mesh_allocate(); }
+void Renderer::camera_set_cull_mask(RID p_camera, uint32_t p_layers)
+{
+	RendererSceneCull::camera_set_cull_mask(p_camera, p_layers);
+}
+
+void Renderer::camera_set_environment(RID p_camera, RID p_env)
+{
+	RendererSceneCull::camera_set_environment(p_camera, p_env);
+}
+
+void Renderer::camera_set_camera_attributes(RID p_camera, RID p_attributes)
+{
+	RendererSceneCull::camera_set_camera_attributes(p_camera, p_attributes);
+}
+
+void Renderer::camera_set_compositor(RID p_camera, RID p_compositor)
+{
+	RendererSceneCull::camera_set_compositor(p_camera, p_compositor);
+}
+
+void Renderer::camera_set_use_vertical_aspect(RID p_camera, bool p_enable)
+{
+	RendererSceneCull::camera_set_use_vertical_aspect(p_camera, p_enable);
+}
+
+RID Renderer::mesh_create()
+{
+	RID ret = RendererMeshStorage::mesh_allocate();
+	RendererMeshStorage::mesh_initialize(ret);
+	return ret;
+}
 
 void Renderer::mesh_add_surface(RID p_mesh, const RenderingServerTypes::SurfaceData& p_surface)
 {
@@ -2081,6 +2111,18 @@ void Renderer::camera_attributes_set_exposure(
 {
 	RendererCameraAttributes::camera_attributes_set_exposure(
 		p_camera_attributes, p_multiplier, p_normalization);
+}
+
+RID Renderer::environment_create()
+{
+	RID ret = RendererSceneCull::environment_allocate();
+	RendererSceneCull::environment_initialize(ret);
+	return ret;
+}
+
+void Renderer::environment_set_background(RID p_env, RSE::EnvironmentBG p_bg)
+{
+	RendererSceneCull::environment_set_background(p_env, p_bg);
 }
 
 void Renderer::environment_set_sky_orientation(RID p_env, const Basis& p_orientation)
@@ -2883,12 +2925,24 @@ void Renderer::draw(bool p_swap_buffers, double frame_step)
 {
 	RendererCompositor::begin_frame(frame_step);
 
+	if (RendererSceneCull::is_initialized()) {
+		RendererSceneCull::update();
+	}
+
 	if (RendererUtilities::update_dirty_resources) {
 		RendererUtilities::update_dirty_resources();
 	}
 
 	if (canvas) {
 		canvas->update();
+	}
+
+	if (RendererParticlesStorage::update_particles) {
+		RendererParticlesStorage::update_particles();
+	}
+
+	if (RendererSceneCull::is_initialized()) {
+		RendererSceneCull::render_probes();
 	}
 
 	if (viewport) {
@@ -2900,6 +2954,10 @@ void Renderer::draw(bool p_swap_buffers, double frame_step)
 	}
 
 	RendererCompositor::end_frame(p_swap_buffers);
+
+	if (RendererSceneCull::is_initialized()) {
+		RendererSceneCull::update_visibility_notifiers();
+	}
 }
 
 // Merged from servers/rendering/dummy/rasterizer_dummy.cpp
@@ -6413,7 +6471,43 @@ void RendererViewport::_configure_3d_render_buffers(Viewport* p_viewport)
 	}
 }
 
-void RendererViewport::_draw_3d(Viewport* p_viewport) {}
+void RendererViewport::_draw_3d(Viewport* p_viewport)
+{
+#ifndef _3D_DISABLED
+	RENDER_TIMESTAMP("> Render 3D Scene");
+
+	Ref<XRInterface> xr_interface;
+#ifndef XR_DISABLED
+	if (p_viewport->use_xr) {
+		xr_interface = XRServer::get_primary_interface();
+	}
+#endif // XR_DISABLED
+
+	if (p_viewport->use_occlusion_culling) {
+		if (p_viewport->occlusion_buffer_dirty) {
+			float aspect = p_viewport->size.aspect();
+			int max_size = occlusion_rays_per_thread * MAX(1, OS::get_processor_count());
+
+			int viewport_size = p_viewport->size.width * p_viewport->size.height;
+			max_size = CLAMP(max_size, viewport_size / (32 * 32), viewport_size / (2 * 2));
+
+			float height = Math::sqrt(max_size / aspect);
+			Size2i new_size = Size2i(height * aspect, height);
+			RendererSceneOcclusionCull::buffer_set_size(p_viewport->self, new_size);
+			p_viewport->occlusion_buffer_dirty = false;
+		}
+	}
+
+	float screen_mesh_lod_threshold =
+		p_viewport->size.width > 0 ? (p_viewport->mesh_lod_threshold / float(p_viewport->size.width)) : 0.0f;
+	RendererSceneCull::render_camera(p_viewport->render_buffers, p_viewport->camera,
+		p_viewport->scenario, p_viewport->self, p_viewport->internal_size,
+		p_viewport->jitter_phase_count, screen_mesh_lod_threshold, p_viewport->shadow_atlas,
+		xr_interface, p_viewport->window_output_max_value, &p_viewport->render_info);
+
+	RENDER_TIMESTAMP("< Render 3D Scene");
+#endif // _3D_DISABLED
+}
 
 void RendererViewport::_draw_viewport(Viewport* p_viewport)
 {
@@ -8755,22 +8849,44 @@ RID RendererSceneRender::environment_get_color_correction(RID p_env)
 
 RenderGeometryInstance* RendererSceneRender::geometry_instance_create(RID p_base)
 {
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		return RendererSceneRenderImplementation::RenderForwardClustered::geometry_instance_create(p_base);
+	}
 	return nullptr;
 }
 
-void RendererSceneRender::geometry_instance_free(RenderGeometryInstance* p_geometry_instance) {}
+void RendererSceneRender::geometry_instance_free(RenderGeometryInstance* p_geometry_instance)
+{
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		RendererSceneRenderImplementation::RenderForwardClustered::geometry_instance_free(p_geometry_instance);
+	}
+}
 
-uint32_t RendererSceneRender::geometry_instance_get_pair_mask() { return 0; }
+uint32_t RendererSceneRender::geometry_instance_get_pair_mask()
+{
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		return RendererSceneRenderImplementation::RenderForwardClustered::geometry_instance_get_pair_mask();
+	}
+	return 0;
+}
 
 uint32_t RendererSceneRender::get_max_lights_total() { return 0; }
 
 uint32_t RendererSceneRender::get_max_lights_per_mesh() { return 0; }
 
-void RendererSceneRender::mesh_generate_pipelines(RID p_mesh, bool p_background_compilation) {}
+void RendererSceneRender::mesh_generate_pipelines(RID p_mesh, bool p_background_compilation)
+{
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		RendererSceneRenderImplementation::RenderForwardClustered::mesh_generate_pipelines(p_mesh, p_background_compilation);
+	}
+}
 
 uint32_t RendererSceneRender::get_pipeline_compilations(
 	RenderingServerEnums::PipelineSource p_source)
 {
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		return RendererSceneRenderImplementation::RenderForwardClustered::get_pipeline_compilations(p_source);
+	}
 	return 0;
 }
 
@@ -8823,19 +8939,48 @@ void RendererSceneRender::sub_surface_scattering_set_quality(
 
 void RendererSceneRender::sub_surface_scattering_set_scale(float p_scale, float p_depth_scale) {}
 
-RID RendererSceneRender::sky_allocate() { return RID(); }
+RID RendererSceneRender::sky_allocate()
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		return RendererSceneRenderRD::sky_allocate();
+	}
+	return RID();
+}
 
-void RendererSceneRender::sky_initialize(RID p_rid) {}
+void RendererSceneRender::sky_initialize(RID p_rid)
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::sky_initialize(p_rid);
+	}
+}
 
-void RendererSceneRender::sky_set_radiance_size(RID p_sky, int p_radiance_size) {}
+void RendererSceneRender::sky_set_radiance_size(RID p_sky, int p_radiance_size)
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::sky_set_radiance_size(p_sky, p_radiance_size);
+	}
+}
 
-void RendererSceneRender::sky_set_mode(RID p_sky, RenderingServerEnums::SkyMode p_mode) {}
+void RendererSceneRender::sky_set_mode(RID p_sky, RenderingServerEnums::SkyMode p_mode)
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::sky_set_mode(p_sky, p_mode);
+	}
+}
 
-void RendererSceneRender::sky_set_material(RID p_sky, RID p_material) {}
+void RendererSceneRender::sky_set_material(RID p_sky, RID p_material)
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::sky_set_material(p_sky, p_material);
+	}
+}
 
 Ref<Image> RendererSceneRender::sky_bake_panorama(
 	RID p_sky, float p_energy, bool p_bake_irradiance, const Vector2i& p_size)
 {
+	if (RendererSceneRenderRD::is_initialized()) {
+		return RendererSceneRenderRD::sky_bake_panorama(p_sky, p_energy, p_bake_irradiance, p_size);
+	}
 	return Ref<Image>();
 }
 
@@ -8922,6 +9067,15 @@ void RendererSceneRender::render_scene(const Ref<RenderSceneBuffers>& p_render_b
 	float p_sdfgi_cascade_size, const RenderSDFGIUpdateData* p_render_sdfgi_update_data,
 	RenderingServerTypes::RenderInfo* p_render_info)
 {
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::render_scene(p_render_buffers, p_camera_data, p_prev_camera_data,
+			p_instances, p_lights, p_reflection_probes, p_voxel_gi_instances, p_decals, p_lightmaps,
+			p_fog_volumes, p_environment, p_camera_attributes, p_compositor, p_shadow_atlas,
+			p_occlusion_buffer, p_reflection_atlas, p_reflection_probe, p_reflection_probe_pass,
+			p_screen_mesh_lod_threshold, p_render_shadow_data, p_render_shadow_count,
+			p_render_sdfgi_data, p_render_sdfgi_count, p_sdfgi_cascade_size,
+			p_render_sdfgi_update_data, p_render_info);
+	}
 }
 
 void RendererSceneRender::render_material(const Transform3D& p_cam_transform,
@@ -8929,54 +9083,123 @@ void RendererSceneRender::render_material(const Transform3D& p_cam_transform,
 	const PagedArray<RenderGeometryInstance*>& p_instances, RID p_framebuffer,
 	const Rect2i& p_region)
 {
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::render_material(p_cam_transform, p_cam_projection, p_cam_orthogonal,
+			p_instances, p_framebuffer, p_region);
+	}
 }
 
 void RendererSceneRender::render_particle_collider_heightfield(RID p_collider,
 	const Transform3D& p_transform, const PagedArray<RenderGeometryInstance*>& p_instances)
 {
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::render_particle_collider_heightfield(p_collider, p_transform, p_instances);
+	}
 }
 
-void RendererSceneRender::set_scene_pass(uint64_t p_pass) {}
+void RendererSceneRender::set_scene_pass(uint64_t p_pass)
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::set_scene_pass(p_pass);
+	}
+}
 
-void RendererSceneRender::set_time(double p_time, double p_step) {}
+void RendererSceneRender::set_time(double p_time, double p_step)
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::set_time(p_time, p_step);
+	}
+}
 
 void RendererSceneRender::set_debug_draw_mode(RenderingServerEnums::ViewportDebugDraw p_debug_draw)
 {
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::set_debug_draw_mode(p_debug_draw);
+	}
 }
 
 Ref<RenderSceneBuffers> RendererSceneRender::render_buffers_create()
 {
+	if (RendererSceneRenderRD::is_initialized()) {
+		return RendererSceneRenderRD::render_buffers_create();
+	}
 	return Ref<RenderSceneBuffers>();
 }
 
-void RendererSceneRender::gi_set_use_half_resolution(bool p_enable) {}
+void RendererSceneRender::gi_set_use_half_resolution(bool p_enable)
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::gi_set_use_half_resolution(p_enable);
+	}
+}
 
 void RendererSceneRender::screen_space_roughness_limiter_set_active(
 	bool p_enable, float p_amount, float p_limit)
 {
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::screen_space_roughness_limiter_set_active(p_enable, p_amount, p_limit);
+	}
 }
 
-bool RendererSceneRender::screen_space_roughness_limiter_is_active() { return false; }
+bool RendererSceneRender::screen_space_roughness_limiter_is_active()
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		return RendererSceneRenderRD::screen_space_roughness_limiter_is_active();
+	}
+	return false;
+}
 
-bool RendererSceneRender::free(RID p_rid) { return false; }
+bool RendererSceneRender::free(RID p_rid)
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		return RendererSceneRenderRD::free(p_rid);
+	}
+	return false;
+}
 
 void RendererSceneRender::sdfgi_set_debug_probe_select(
 	const Vector3& p_position, const Vector3& p_dir)
 {
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::sdfgi_set_debug_probe_select(p_position, p_dir);
+	}
 }
 
-void RendererSceneRender::decals_set_filter(RenderingServerEnums::DecalFilter p_filter) {}
+void RendererSceneRender::decals_set_filter(RenderingServerEnums::DecalFilter p_filter)
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::decals_set_filter(p_filter);
+	}
+}
 
 void RendererSceneRender::light_projectors_set_filter(
 	RenderingServerEnums::LightProjectorFilter p_filter)
 {
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::light_projectors_set_filter(p_filter);
+	}
 }
 
-void RendererSceneRender::lightmaps_set_bicubic_filter(bool p_enable) {}
+void RendererSceneRender::lightmaps_set_bicubic_filter(bool p_enable)
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::lightmaps_set_bicubic_filter(p_enable);
+	}
+}
 
-void RendererSceneRender::material_set_use_debanding(bool p_enable) {}
+void RendererSceneRender::material_set_use_debanding(bool p_enable)
+{
+	if (RendererSceneRenderRD::is_initialized()) {
+		RendererSceneRenderRD::material_set_use_debanding(p_enable);
+	}
+}
 
-void RendererSceneRender::update() {}
+void RendererSceneRender::update()
+{
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		RendererSceneRenderImplementation::RenderForwardClustered::update();
+	}
+}
 
 Error RendererCompositor::create()
 {
@@ -14559,16 +14782,878 @@ bool RendererSceneCull::_render_reflection_probe_step(RendererSceneCull::Instanc
 	return true;
 }
 
-void RendererSceneCull::update() {}
-
-void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers>& p_render_buffers, RID p_camera,
-	RID p_scenario, RID p_viewport, Vector2 p_viewport_size, unsigned int p_layers,
-	float p_screen_lod_threshold, RID p_shadow_atlas, Ref<XRInterface>& p_xr_interface,
-	float p_render_scale, RenderingServerTypes::RenderInfo* p_render_info)
+static void _scene_cull_update_dirty_instance(RendererSceneCull::Instance* p_instance)
 {
+	using namespace RendererSceneCull;
+
+	if (p_instance->update_aabb) {
+		RendererSceneCull::_update_instance_aabb(p_instance);
+	}
+
+	if (p_instance->update_dependencies) {
+		p_instance->dependency_tracker.update_begin();
+
+		if (p_instance->base.is_valid()) {
+			RendererUtilities::base_update_dependency(p_instance->base, &p_instance->dependency_tracker);
+		}
+
+		if (p_instance->material_override.is_valid()) {
+			RendererMaterialStorage::material_update_dependency(
+				p_instance->material_override, &p_instance->dependency_tracker);
+		}
+
+		if (p_instance->material_overlay.is_valid()) {
+			RendererMaterialStorage::material_update_dependency(
+				p_instance->material_overlay, &p_instance->dependency_tracker);
+		}
+
+		if (p_instance->base_type == RSE::INSTANCE_MESH) {
+			int new_mat_count = RendererMeshStorage::mesh_get_surface_count(p_instance->base);
+			p_instance->materials.resize(new_mat_count);
+			RendererSceneCull::_instance_update_mesh_instance(p_instance);
+		}
+
+		if (p_instance->base_type == RSE::INSTANCE_PARTICLES) {
+			RID particle_material =
+				RendererParticlesStorage::particles_get_process_material(p_instance->base);
+			if (particle_material.is_valid()) {
+				RendererMaterialStorage::material_update_dependency(
+					particle_material, &p_instance->dependency_tracker);
+			}
+		}
+
+		if ((1 << p_instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) {
+			InstanceBaseData* geom = p_instance->base_data;
+
+			bool can_cast_shadows = true;
+			bool is_animated = false;
+
+			p_instance->instance_uniforms.materials_start();
+
+			if (p_instance->cast_shadows == RSE::SHADOW_CASTING_SETTING_OFF) {
+				can_cast_shadows = false;
+			}
+
+			if (p_instance->material_override.is_valid()) {
+				if (!RendererMaterialStorage::material_casts_shadows(p_instance->material_override)) {
+					can_cast_shadows = false;
+				}
+				is_animated = RendererMaterialStorage::material_is_animated(p_instance->material_override);
+			}
+			else if (p_instance->base_type == RSE::INSTANCE_MESH) {
+				RID mesh = p_instance->base;
+				if (mesh.is_valid()) {
+					bool cast_shadows = false;
+					for (int i = 0; i < p_instance->materials.size(); i++) {
+						RID mat = p_instance->materials[i].is_valid()
+									  ? p_instance->materials[i]
+									  : RendererMeshStorage::mesh_surface_get_material(mesh, i);
+						if (!mat.is_valid()) {
+							cast_shadows = true;
+						}
+						else {
+							if (RendererMaterialStorage::material_casts_shadows(mat)) {
+								cast_shadows = true;
+							}
+							if (RendererMaterialStorage::material_is_animated(mat)) {
+								is_animated = true;
+							}
+							RendererMaterialStorage::material_update_dependency(
+								mat, &p_instance->dependency_tracker);
+						}
+					}
+					if (!cast_shadows) {
+						can_cast_shadows = false;
+					}
+				}
+			}
+			else if (p_instance->base_type == RSE::INSTANCE_MULTIMESH) {
+				RID mesh = RendererMeshStorage::multimesh_get_mesh(p_instance->base);
+				if (mesh.is_valid()) {
+					bool cast_shadows = false;
+					int sc = RendererMeshStorage::mesh_get_surface_count(mesh);
+					for (int i = 0; i < sc; i++) {
+						RID mat = RendererMeshStorage::mesh_surface_get_material(mesh, i);
+						if (!mat.is_valid()) {
+							cast_shadows = true;
+						}
+						else {
+							if (RendererMaterialStorage::material_casts_shadows(mat)) {
+								cast_shadows = true;
+							}
+							if (RendererMaterialStorage::material_is_animated(mat)) {
+								is_animated = true;
+							}
+							RendererMaterialStorage::material_update_dependency(
+								mat, &p_instance->dependency_tracker);
+						}
+					}
+					if (!cast_shadows) {
+						can_cast_shadows = false;
+					}
+					RendererUtilities::base_update_dependency(mesh, &p_instance->dependency_tracker);
+				}
+			}
+			else if (p_instance->base_type == RSE::INSTANCE_PARTICLES) {
+				bool cast_shadows = false;
+				int dp = RendererParticlesStorage::particles_get_draw_passes(p_instance->base);
+				for (int i = 0; i < dp; i++) {
+					RID mesh = RendererParticlesStorage::particles_get_draw_pass_mesh(p_instance->base, i);
+					if (!mesh.is_valid()) {
+						continue;
+					}
+					int sc = RendererMeshStorage::mesh_get_surface_count(mesh);
+					for (int j = 0; j < sc; j++) {
+						RID mat = RendererMeshStorage::mesh_surface_get_material(mesh, j);
+						if (!mat.is_valid()) {
+							cast_shadows = true;
+						}
+						else {
+							if (RendererMaterialStorage::material_casts_shadows(mat)) {
+								cast_shadows = true;
+							}
+							if (RendererMaterialStorage::material_is_animated(mat)) {
+								is_animated = true;
+							}
+							RendererMaterialStorage::material_update_dependency(
+								mat, &p_instance->dependency_tracker);
+						}
+					}
+				}
+				if (!cast_shadows) {
+					can_cast_shadows = false;
+				}
+			}
+
+			if (p_instance->material_overlay.is_valid()) {
+				can_cast_shadows =
+					can_cast_shadows &&
+					RendererMaterialStorage::material_casts_shadows(p_instance->material_overlay);
+				is_animated =
+					is_animated ||
+					RendererMaterialStorage::material_is_animated(p_instance->material_overlay);
+			}
+
+			if (geom) {
+				if (can_cast_shadows != geom->can_cast_shadows) {
+					for (const Instance* E : geom->lights) {
+						if (E->base_data) {
+							E->base_data->make_shadow_dirty();
+						}
+					}
+					geom->can_cast_shadows = can_cast_shadows;
+				}
+				geom->material_is_animated = is_animated;
+			}
+		}
+
+		if (p_instance->skeleton.is_valid()) {
+			RendererMeshStorage::skeleton_update_dependency(
+				p_instance->skeleton, &p_instance->dependency_tracker);
+		}
+
+		p_instance->dependency_tracker.update_end();
+
+		if ((1 << p_instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) {
+			InstanceBaseData* geom = p_instance->base_data;
+			ERR_FAIL_NULL(geom);
+			ERR_FAIL_NULL(geom->geometry_instance);
+			geom->geometry_instance->set_surface_materials(p_instance->materials);
+		}
+	}
+
+	data->_instance_update_list.remove(&p_instance->update_item);
+
+	RendererSceneCull::_update_instance(p_instance);
+
+	p_instance->teleported = false;
+	p_instance->update_aabb = false;
+	p_instance->update_dependencies = false;
 }
 
-bool RendererSceneCull::free(RID p_rid) { return false; }
+static void _scene_cull_update_dirty_instances()
+{
+	while (RendererSceneCull::data->_instance_update_list.first()) {
+		_scene_cull_update_dirty_instance(
+			RendererSceneCull::data->_instance_update_list.first()->self());
+	}
+
+	if (RendererUtilities::update_dirty_resources) {
+		RendererUtilities::update_dirty_resources();
+	}
+}
+
+void RendererSceneCull::update()
+{
+	if (!data) {
+		return;
+	}
+
+	uint32_t rid_count = data->scenario_owner.get_rid_count();
+	if (rid_count > 0) {
+		RID* rids = (RID*)alloca(sizeof(RID) * rid_count);
+		data->scenario_owner.fill_owned_buffer(rids);
+		for (uint32_t i = 0; i < rid_count; i++) {
+			Scenario* s = data->scenario_owner.get_or_null(rids[i]);
+			if (s) {
+				s->indexers[Scenario::INDEXER_GEOMETRY].optimize_incremental(
+					data->indexer_update_iterations);
+				s->indexers[Scenario::INDEXER_VOLUMES].optimize_incremental(
+					data->indexer_update_iterations);
+			}
+		}
+	}
+
+	if (data->scene_render) {
+		data->scene_render->update();
+	}
+	_scene_cull_update_dirty_instances();
+	render_particle_colliders();
+}
+
+void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers>& p_render_buffers, RID p_camera,
+	RID p_scenario, RID p_viewport, Vector2 p_viewport_size, unsigned int p_jitter_phase_count,
+	float p_screen_lod_threshold, RID p_shadow_atlas, Ref<XRInterface>& p_xr_interface,
+	float p_window_output_max_value, RenderingServerTypes::RenderInfo* p_render_info)
+{
+#ifndef _3D_DISABLED
+	ERR_FAIL_COND(!data || !data->scene_render);
+
+	Camera* camera = data->camera_owner.get_or_null(p_camera);
+	ERR_FAIL_NULL(camera);
+
+	Scenario* scenario = data->scenario_owner.get_or_null(p_scenario);
+	ERR_FAIL_NULL(scenario);
+
+	_scene_cull_update_dirty_instances();
+
+	Vector2 jitter;
+	float taa_frame_count = 0.0f;
+	if (p_jitter_phase_count > 0 && p_viewport_size.width > 0 && p_viewport_size.height > 0) {
+		uint32_t current_jitter_count = data->camera_jitter_array.size();
+		if (p_jitter_phase_count != current_jitter_count) {
+			data->camera_jitter_array.resize(p_jitter_phase_count);
+			for (uint32_t i = current_jitter_count; i < p_jitter_phase_count; i++) {
+				data->camera_jitter_array[i].x = get_halton_value(i, 2);
+				data->camera_jitter_array[i].y = get_halton_value(i, 3);
+			}
+		}
+		uint64_t frame_num = RendererCompositor::get_frame_number();
+		jitter = data->camera_jitter_array[frame_num % p_jitter_phase_count] / p_viewport_size;
+		taa_frame_count = float(frame_num % p_jitter_phase_count);
+	}
+
+	RendererSceneRender::CameraData camera_data;
+	float aspect = p_viewport_size.height > 0.0f
+					   ? (p_viewport_size.width / float(p_viewport_size.height))
+					   : 1.0f;
+
+	if (p_xr_interface.is_null()) {
+		Transform3D transform = std::get<11>(*camera);
+		Projection projection;
+		bool vaspect = std::get<7>(*camera);
+		bool is_orthogonal = false;
+
+		switch (std::get<0>(*camera)) {
+		case CAMERA_ORTHOGONAL: {
+			projection.set_orthogonal(
+				std::get<4>(*camera), aspect, std::get<2>(*camera), std::get<3>(*camera), vaspect);
+			is_orthogonal = true;
+		} break;
+		case CAMERA_PERSPECTIVE: {
+			projection.set_perspective(
+				std::get<1>(*camera), aspect, std::get<2>(*camera), std::get<3>(*camera), vaspect);
+		} break;
+		case CAMERA_FRUSTUM: {
+			projection.set_frustum(std::get<4>(*camera), aspect, std::get<5>(*camera),
+				std::get<2>(*camera), std::get<3>(*camera), vaspect);
+		} break;
+		}
+
+		camera_data.set_camera(transform, projection, is_orthogonal, vaspect, jitter,
+			taa_frame_count, std::get<6>(*camera));
+	}
+	else {
+#ifndef XR_DISABLED
+		Transform3D transforms[RendererSceneRender::MAX_RENDER_VIEWS];
+		Projection projections[RendererSceneRender::MAX_RENDER_VIEWS];
+
+		uint32_t view_count = p_xr_interface->get_view_count();
+		ERR_FAIL_COND_MSG(view_count == 0 || view_count > RendererSceneRender::MAX_RENDER_VIEWS,
+			"Requested view count is not supported");
+
+		Transform3D world_origin = XRServer::get_world_origin();
+		for (uint32_t v = 0; v < view_count; v++) {
+			transforms[v] = p_xr_interface->get_transform_for_view(v, world_origin);
+			projections[v] = p_xr_interface->get_projection_for_view(
+				v, aspect, std::get<2>(*camera), std::get<3>(*camera));
+		}
+
+		if (unlikely(XRServer::is_camera_locked_to_origin())) {
+			Transform3D camera_reset = p_xr_interface->get_camera_transform().affine_inverse() *
+									   XRServer::get_reference_frame().affine_inverse();
+			for (uint32_t v = 0; v < view_count; v++) {
+				transforms[v] *= camera_reset;
+			}
+		}
+
+		if (view_count == 1) {
+			camera_data.set_camera(transforms[0], projections[0], false, std::get<7>(*camera),
+				jitter, p_jitter_phase_count, std::get<6>(*camera));
+		}
+		else if (view_count == 2) {
+			camera_data.set_multiview_camera(view_count, transforms, projections, false,
+				std::get<7>(*camera), std::get<6>(*camera));
+		}
+#endif
+	}
+
+	uint32_t visible_layers = std::get<6>(*camera);
+	RID environment = _render_get_environment(p_camera, p_scenario);
+	RID compositor = _render_get_compositor(p_camera, p_scenario);
+
+	RendererSceneOcclusionCull::buffer_update(
+		p_viewport, camera_data.main_transform, camera_data.main_projection, camera_data.is_orthogonal);
+
+	data->render_pass++;
+	data->scene_render->set_scene_pass(data->render_pass);
+
+	if (data->light_culler) {
+		data->light_culler->prepare_camera(camera_data.main_transform, camera_data.main_projection);
+	}
+
+	uint64_t visibility_viewport_mask =
+		scenario->viewport_visibility_masks.has(p_viewport)
+			? scenario->viewport_visibility_masks[p_viewport]
+			: 0;
+
+	// Step 1: Visibility range dependency checks
+	{
+		uint32_t bin_count = scenario->instance_visibility.get_bin_count();
+		for (uint32_t b = 0; b < bin_count; b++) {
+			uint64_t from = scenario->instance_visibility.get_bin_start(b);
+			uint64_t to = from + scenario->instance_visibility.get_bin_size(b);
+			for (uint64_t i = from; i < to; i++) {
+				InstanceVisibilityData& vd = scenario->instance_visibility[i];
+				InstanceData& idata = scenario->instance_data[std::get<1>(vd)];
+
+				if (idata.parent_array_index >= 0) {
+					uint32_t parent_flags = scenario->instance_data[idata.parent_array_index].flags;
+					if ((parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN) ||
+						!(parent_flags &
+							(InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE |
+								InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN))) {
+						idata.flags |= InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN;
+						idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE;
+						idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN;
+						continue;
+					}
+				}
+
+				int range_check = _visibility_range_check<true>(
+					vd, camera_data.main_transform.origin, visibility_viewport_mask);
+				if (range_check == -1) {
+					idata.flags |= InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN;
+					idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE;
+					idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN;
+				}
+				else if (range_check == 1) {
+					idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN;
+					idata.flags |= InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE;
+					idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN;
+				}
+				else {
+					idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN;
+					idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE;
+					if (range_check == 2) {
+						idata.flags |= InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN;
+					}
+					else {
+						idata.flags &= ~InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN;
+					}
+				}
+			}
+		}
+	}
+
+	// Step 2: Camera frustum + directional lights
+	Vector<Plane> planes =
+		camera_data.main_projection.get_projection_planes(camera_data.main_transform);
+	data->cull_frustum = Frustum(planes);
+
+	Vector<RID> directional_lights;
+	data->cull_shadow_count = 0;
+	{
+		Vector<Instance*> lights_with_shadow;
+		for (Instance* E : scenario->directional_lights) {
+			if (!E->visible || !(E->layer_mask & visible_layers)) {
+				continue;
+			}
+			if (directional_lights.size() >= RendererSceneRender::MAX_DIRECTIONAL_LIGHTS) {
+				break;
+			}
+			InstanceBaseData* light = E->base_data;
+			if (light) {
+				if (p_shadow_atlas.is_valid() && RendererLightStorage::light_has_shadow(E->base) &&
+					!(RendererLightStorage::light_get_type(E->base) == RSE::LIGHT_DIRECTIONAL &&
+						RendererLightStorage::light_directional_get_sky_mode(E->base) ==
+							RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY)) {
+					lights_with_shadow.push_back(E);
+				}
+				directional_lights.push_back(light->instance);
+			}
+		}
+
+		RendererLightStorage::set_directional_shadow_count(lights_with_shadow.size());
+		for (int i = 0; i < lights_with_shadow.size(); i++) {
+			_light_instance_setup_directional_shadow(i, lights_with_shadow[i],
+				camera_data.main_transform, camera_data.main_projection, camera_data.is_orthogonal,
+				camera_data.vaspect);
+		}
+	}
+
+	// Step 3: Scene frustum culling over scenario instances
+	data->scene_cull_result.clear();
+	data->max_shadows_used = 0;
+
+	uint32_t directional_shadow_map_base[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS] = {};
+	for (uint32_t j = 0; j < data->cull_shadow_count; j++) {
+		directional_shadow_map_base[j] = data->max_shadows_used;
+		uint32_t cascade_count = std::get<3>(data->cull_shadows[j]);
+		for (uint32_t k = 0; k < cascade_count; k++) {
+			if (data->max_shadows_used < MAX_UPDATE_SHADOWS) {
+				const ShadowCascade& c = std::get<2>(data->cull_shadows[j])[k];
+				RendererLightStorage::light_instance_set_shadow_transform(
+					std::get<0>(data->cull_shadows[j]), std::get<1>(c), std::get<2>(c),
+					std::get<3>(c), std::get<4>(c), k, std::get<5>(c), std::get<6>(c),
+					std::get<7>(c), std::get<8>(c));
+				data->render_shadow_data[data->max_shadows_used].first.first =
+					std::get<0>(data->cull_shadows[j]);
+				data->render_shadow_data[data->max_shadows_used].first.second = k;
+				data->render_shadow_data[data->max_shadows_used].second.clear();
+				data->max_shadows_used++;
+			}
+		}
+	}
+
+	{
+		uint64_t frame_number = RendererCompositor::get_frame_number();
+		float lightmap_probe_update_speed =
+			RendererLightStorage::lightmap_get_probe_capture_update_speed() *
+			RendererCompositor::get_frame_delta_time();
+
+		RID instance_pair_buffer[MAX_INSTANCE_PAIRS];
+		RendererSceneOcclusionCull::HZBuffer* occlusion_buffer =
+			RendererSceneOcclusionCull::buffer_get_ptr(p_viewport);
+		Transform3D inv_cam_transform = camera_data.main_transform.inverse();
+		float z_near = camera_data.main_projection.get_z_near();
+		bool is_orthogonal = camera_data.is_orthogonal;
+
+		uint64_t cull_to = scenario->instance_data.size();
+		for (uint64_t i = 0; i < cull_to; i++) {
+			bool mesh_visible = false;
+			InstanceData& idata = scenario->instance_data[i];
+			uint32_t visibility_flags =
+				idata.flags & (InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE |
+								  InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN |
+								  InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN);
+
+			bool hidden_by_vis =
+				(visibility_flags == InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE ||
+					visibility_flags == InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN);
+			if (hidden_by_vis) {
+				continue;
+			}
+
+			bool vis_ok = true;
+			if (visibility_flags == InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK) {
+				bool range_ok =
+					(idata.visibility_index == -1) ||
+					(_visibility_range_check<false>(
+						 scenario->instance_visibility[idata.visibility_index],
+						 camera_data.main_transform.origin, visibility_viewport_mask) == 0);
+				bool parent_ok = true;
+				int32_t p_idx = idata.parent_array_index;
+				while (p_idx != -1) {
+					const InstanceData& pdata = scenario->instance_data[p_idx];
+					uint32_t pflags =
+						pdata.flags & (InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN_CLOSE_RANGE |
+										  InstanceData::FLAG_VISIBILITY_DEPENDENCY_HIDDEN);
+					if (pflags != 0 && pflags != InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK) {
+						parent_ok = false;
+						break;
+					}
+					p_idx = pdata.parent_array_index;
+				}
+				vis_ok = range_ok && parent_ok;
+			}
+
+			bool layer_ok = (visible_layers & idata.layer_mask) != 0;
+			bool in_frustum = scenario->instance_aabbs[i].in_frustum(data->cull_frustum);
+			bool occluded =
+				(occlusion_buffer != nullptr &&
+					(idata.flags & InstanceData::FLAG_IGNORE_OCCLUSION_CULLING) == 0 &&
+					occlusion_buffer->is_occluded(scenario->instance_aabbs[i].bounds,
+						camera_data.main_transform.origin, inv_cam_transform,
+						camera_data.main_projection, z_near, is_orthogonal,
+						idata.occlusion_timeout));
+
+			if ((layer_ok && in_frustum && vis_ok && !occluded) ||
+				(idata.flags & InstanceData::FLAG_IGNORE_ALL_CULLING)) {
+				uint32_t base_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
+				if (base_type == RSE::INSTANCE_LIGHT) {
+					data->scene_cull_result.lights.push_back(idata.instance);
+					data->scene_cull_result.light_instances.push_back(
+						RID::from_uint64(idata.instance_data_rid));
+					if (p_shadow_atlas.is_valid() &&
+						RendererLightStorage::light_has_shadow(idata.base_rid)) {
+						RendererLightStorage::light_instance_mark_visible(
+							RID::from_uint64(idata.instance_data_rid));
+					}
+				}
+				else if (base_type == RSE::INSTANCE_REFLECTION_PROBE) {
+					if ((idata.flags & InstanceData::FLAG_REFLECTION_PROBE_DIRTY) ||
+						RendererLightStorage::reflection_probe_instance_needs_redraw(
+							RID::from_uint64(idata.instance_data_rid))) {
+						InstanceBaseData* reflection_probe = idata.instance->base_data;
+						if (reflection_probe && !reflection_probe->update_list.in_list()) {
+							reflection_probe->render_step = 0;
+							data->reflection_probe_render_list.add_last(
+								&reflection_probe->update_list);
+						}
+						idata.flags &= ~InstanceData::FLAG_REFLECTION_PROBE_DIRTY;
+					}
+					if (RendererLightStorage::reflection_probe_instance_has_reflection(
+							RID::from_uint64(idata.instance_data_rid))) {
+						data->scene_cull_result.reflections.push_back(
+							RID::from_uint64(idata.instance_data_rid));
+					}
+				}
+				else if (base_type == RSE::INSTANCE_DECAL) {
+					data->scene_cull_result.decals.push_back(
+						RID::from_uint64(idata.instance_data_rid));
+				}
+				else if (base_type == RSE::INSTANCE_VOXEL_GI) {
+					InstanceBaseData* voxel_gi = idata.instance->base_data;
+					if (voxel_gi && !voxel_gi->update_element.in_list()) {
+						data->voxel_gi_update_list.add(&voxel_gi->update_element);
+					}
+					data->scene_cull_result.voxel_gi_instances.push_back(
+						RID::from_uint64(idata.instance_data_rid));
+				}
+				else if (base_type == RSE::INSTANCE_LIGHTMAP) {
+					data->scene_cull_result.lightmaps.push_back(
+						RID::from_uint64(idata.instance_data_rid));
+				}
+				else if (base_type == RSE::INSTANCE_FOG_VOLUME) {
+					data->scene_cull_result.fog_volumes.push_back(
+						RID::from_uint64(idata.instance_data_rid));
+				}
+				else if (base_type == RSE::INSTANCE_VISIBLITY_NOTIFIER) {
+					InstanceBaseData* vnd = idata.visibility_notifier;
+					if (vnd) {
+						if (!vnd->list_element.in_list()) {
+							data->visible_notifier_list_lock.lock();
+							data->visible_notifier_list.add(&vnd->list_element);
+							data->visible_notifier_list_lock.unlock();
+							vnd->just_visible = true;
+						}
+						vnd->visible_in_frame = frame_number;
+					}
+				}
+				else if (((1 << base_type) & RSE::INSTANCE_GEOMETRY_MASK) &&
+						 !(idata.flags & InstanceData::FLAG_CAST_SHADOWS_ONLY)) {
+					bool keep = true;
+					if (base_type == RSE::INSTANCE_MESH) {
+						mesh_visible = true;
+					}
+					else if (base_type == RSE::INSTANCE_PARTICLES) {
+						if (RendererParticlesStorage::particles_is_inactive(idata.base_rid)) {
+							keep = false;
+						}
+						else {
+							RendererParticlesStorage::particles_request_process(idata.base_rid);
+							_scene_particles_set_view_axis(idata.base_rid,
+								-camera_data.main_transform.basis.get_column(2).normalized(),
+								camera_data.main_transform.basis.get_column(1).normalized());
+						}
+					}
+
+					if (idata.parent_array_index != -1 && idata.instance_geometry) {
+						float fade = 1.0f;
+						const uint32_t& parent_flags =
+							scenario->instance_data[idata.parent_array_index].flags;
+						if (parent_flags & InstanceData::FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN) {
+							const int32_t& parent_idx =
+								scenario->instance_data[idata.parent_array_index].visibility_index;
+							fade = std::get<9>(scenario->instance_visibility[parent_idx]);
+						}
+						idata.instance_geometry->set_parent_fade_alpha(fade);
+					}
+
+					if (idata.flags & InstanceData::FLAG_GEOM_PROJECTOR_SOFTSHADOW_DIRTY) {
+						InstanceBaseData* geom = idata.instance->base_data;
+						if (geom && geom->geometry_instance) {
+							geom->geometry_instance->set_softshadow_projector_pairing(
+								geom->softshadow_count > 0, geom->projector_count > 0);
+						}
+						idata.flags &= ~InstanceData::FLAG_GEOM_PROJECTOR_SOFTSHADOW_DIRTY;
+					}
+
+					if ((data->geometry_instance_pair_mask & (1 << RSE::INSTANCE_VOXEL_GI)) &&
+						(idata.flags & InstanceData::FLAG_GEOM_VOXEL_GI_DIRTY)) {
+						InstanceBaseData* geom = idata.instance->base_data;
+						if (geom && geom->geometry_instance) {
+							uint32_t idx = 0;
+							for (const Instance* E : geom->voxel_gi_instances) {
+								if (E->base_data) {
+									instance_pair_buffer[idx++] = E->base_data->probe_instance;
+									if (idx == MAX_INSTANCE_PAIRS) {
+										break;
+									}
+								}
+							}
+							geom->geometry_instance->pair_voxel_gi_instances(
+								instance_pair_buffer, idx);
+						}
+						idata.flags &= ~InstanceData::FLAG_GEOM_VOXEL_GI_DIRTY;
+					}
+
+					if ((idata.flags & InstanceData::FLAG_LIGHTMAP_CAPTURE) &&
+						idata.instance->last_frame_pass != frame_number &&
+						!idata.instance->lightmap_target_sh.is_empty() &&
+						!idata.instance->lightmap_sh.is_empty()) {
+						InstanceBaseData* geom = idata.instance->base_data;
+						Color* sh = idata.instance->lightmap_sh.ptrw();
+						const Color* target_sh = idata.instance->lightmap_target_sh.ptr();
+						for (uint32_t j = 0; j < 9; j++) {
+							sh[j] = sh[j].lerp(target_sh[j], MIN(1.0f, lightmap_probe_update_speed));
+						}
+						if (geom && geom->geometry_instance) {
+							geom->geometry_instance->set_lightmap_capture(sh);
+						}
+						idata.instance->last_frame_pass = frame_number;
+					}
+
+					if (keep && idata.instance_geometry) {
+						data->scene_cull_result.geometry_instances.push_back(idata.instance_geometry);
+					}
+				}
+			}
+
+			// Directional shadow cascades culling
+			for (uint32_t j = 0; j < data->cull_shadow_count; j++) {
+				uint32_t cascade_count = std::get<3>(data->cull_shadows[j]);
+				uint32_t caster_mask = std::get<1>(data->cull_shadows[j]);
+				for (uint32_t k = 0; k < cascade_count; k++) {
+					if (data->light_culler &&
+						!data->light_culler->cull_directional_light(
+							scenario->instance_aabbs[i], j, k)) {
+						continue;
+					}
+					const Frustum& shadow_frustum =
+						std::get<0>(std::get<2>(data->cull_shadows[j])[k]);
+					if (scenario->instance_aabbs[i].in_frustum(shadow_frustum) && vis_ok) {
+						uint32_t base_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
+						const bool is_inactive_particle =
+							(base_type == RSE::INSTANCE_PARTICLES) &&
+							RendererParticlesStorage::particles_is_inactive(idata.base_rid);
+						if (((1 << base_type) & RSE::INSTANCE_GEOMETRY_MASK) &&
+							(idata.flags & InstanceData::FLAG_CAST_SHADOWS) &&
+							(visible_layers & idata.layer_mask & caster_mask) &&
+							!is_inactive_particle && idata.instance_geometry) {
+							uint32_t shadow_idx = directional_shadow_map_base[j] + k;
+							if (shadow_idx < data->max_shadows_used) {
+								data->render_shadow_data[shadow_idx].second.push_back(
+									idata.instance_geometry);
+								mesh_visible = true;
+							}
+						}
+					}
+				}
+			}
+
+			if (mesh_visible && (idata.flags & InstanceData::FLAG_USES_MESH_INSTANCE)) {
+				data->scene_cull_result.mesh_instances.push_back(idata.instance->mesh_instance);
+			}
+		}
+
+		if (data->scene_cull_result.mesh_instances.size()) {
+			for (uint64_t i = 0; i < data->scene_cull_result.mesh_instances.size(); i++) {
+				RendererMeshStorage::mesh_instance_check_for_update(
+					data->scene_cull_result.mesh_instances[i]);
+			}
+			RendererMeshStorage::update_mesh_instances();
+		}
+	}
+
+	// Positional shadows
+	if (p_shadow_atlas.is_valid()) {
+		Vector3 camera_position = camera_data.main_transform.origin;
+		for (uint32_t i = 0; i < (uint32_t)data->scene_cull_result.lights.size(); i++) {
+			Instance* ins = data->scene_cull_result.lights[i];
+			InstanceBaseData* light = ins ? ins->base_data : nullptr;
+			if (!light ||
+				!RendererLightStorage::light_instance_is_shadow_visible_at_position(
+					light->instance, camera_position)) {
+				continue;
+			}
+
+			float coverage = 0.0f;
+			{
+				Transform3D cam_xf = camera_data.main_transform;
+				float zn = camera_data.main_projection.get_z_near();
+				Plane p(-cam_xf.basis.get_column(2),
+					cam_xf.origin + cam_xf.basis.get_column(2) * -zn);
+				Vector2 vp_half_extents = camera_data.main_projection.get_viewport_half_extents();
+
+				float radius =
+					RendererLightStorage::light_get_param(ins->base, RSE::LIGHT_PARAM_RANGE);
+				Vector3 points[2] = {ins->transform.origin,
+					ins->transform.origin + cam_xf.basis.get_column(0) * radius};
+				if (!camera_data.is_orthogonal) {
+					for (int j = 0; j < 2; j++) {
+						if (p.distance_to(points[j]) < 0) {
+							points[j].z = -zn;
+						}
+						p.intersects_segment(cam_xf.origin, points[j], &points[j]);
+					}
+				}
+				float screen_diameter = points[0].distance_to(points[1]) * 2.0f;
+				coverage = screen_diameter / MAX(0.001f, vp_half_extents.x + vp_half_extents.y);
+			}
+
+			if (light->is_shadow_dirty()) {
+				bool allow_redraw =
+					data->light_culler ? data->light_culler->prepare_regular_light(*ins) : true;
+				if (allow_redraw) {
+					light->last_version++;
+					light->decrement_shadow_dirty();
+				}
+			}
+
+			bool redraw = RendererLightStorage::shadow_atlas_update_light(
+				p_shadow_atlas, light->instance, coverage, light->last_version);
+			if (redraw && data->max_shadows_used < MAX_UPDATE_SHADOWS) {
+				if (_light_instance_update_shadow(ins, camera_data.main_transform,
+						camera_data.main_projection, camera_data.is_orthogonal,
+						camera_data.vaspect, p_shadow_atlas, scenario, p_screen_lod_threshold,
+						visible_layers)) {
+					light->make_shadow_dirty();
+				}
+			}
+			else if (redraw) {
+				light->make_shadow_dirty();
+			}
+		}
+	}
+
+	// SDFGI update metadata
+	std::get<0>(data->sdfgi_update_data) = false;
+	std::get<4>(data->sdfgi_update_data) = &directional_lights;
+	std::get<5>(data->sdfgi_update_data) = scenario->dynamic_lights.ptr();
+	std::get<6>(data->sdfgi_update_data) = scenario->dynamic_lights.size();
+
+	for (int i = 0; i < directional_lights.size(); i++) {
+		data->scene_cull_result.light_instances.push_back(directional_lights[i]);
+	}
+
+	RID camera_attributes =
+		std::get<9>(*camera).is_valid() ? std::get<9>(*camera) : scenario->camera_attributes;
+
+	RID occluders_tex;
+	const RendererSceneRender::CameraData* prev_camera_data = &camera_data;
+	if (p_viewport.is_valid() && Renderer::viewport) {
+		occluders_tex = Renderer::viewport->viewport_get_occluder_debug_texture(p_viewport);
+		const RendererSceneRender::CameraData* vp_prev =
+			Renderer::viewport->viewport_get_prev_camera_data(p_viewport);
+		if (vp_prev) {
+			prev_camera_data = vp_prev;
+		}
+	}
+
+	data->scene_render->render_scene(p_render_buffers, &camera_data, prev_camera_data,
+		data->scene_cull_result.geometry_instances, data->scene_cull_result.light_instances,
+		data->scene_cull_result.reflections, data->scene_cull_result.voxel_gi_instances,
+		data->scene_cull_result.decals, data->scene_cull_result.lightmaps,
+		data->scene_cull_result.fog_volumes, environment, camera_attributes, compositor,
+		p_shadow_atlas, occluders_tex, scenario->reflection_atlas, RID(), 0,
+		p_screen_lod_threshold, data->render_shadow_data, data->max_shadows_used,
+		data->render_sdfgi_data, 0, p_window_output_max_value, &data->sdfgi_update_data,
+		p_render_info);
+
+	if (p_viewport.is_valid() && Renderer::viewport) {
+		Renderer::viewport->viewport_set_prev_camera_data(p_viewport, &camera_data);
+	}
+
+	for (uint32_t i = 0; i < data->max_shadows_used; i++) {
+		data->render_shadow_data[i].second.clear();
+	}
+	data->max_shadows_used = 0;
+#endif
+}
+
+bool RendererSceneCull::free(RID p_rid)
+{
+	if (p_rid.is_null()) {
+		return true;
+	}
+	if (!data) {
+		return false;
+	}
+
+	if (data->scene_render && data->scene_render->free(p_rid)) {
+		return true;
+	}
+
+	if (data->camera_owner.owns(p_rid)) {
+		data->camera_owner.free(p_rid);
+	}
+	else if (data->scenario_owner.owns(p_rid)) {
+		Scenario* scenario = data->scenario_owner.get_or_null(p_rid);
+
+		while (scenario->instances.first()) {
+			instance_set_scenario(scenario->instances.first()->self()->self, RID());
+		}
+		scenario->instance_aabbs.reset();
+		scenario->instance_data.reset();
+		scenario->instance_visibility.reset();
+
+		if (scenario->reflection_probe_shadow_atlas.is_valid()) {
+			RendererLightStorage::shadow_atlas_free(scenario->reflection_probe_shadow_atlas);
+		}
+		if (scenario->reflection_atlas.is_valid()) {
+			RendererLightStorage::reflection_atlas_free(scenario->reflection_atlas);
+		}
+		data->scenario_owner.free(p_rid);
+		RendererSceneOcclusionCull::remove_scenario(p_rid);
+	}
+	else if (RendererSceneOcclusionCull::is_occluder(p_rid)) {
+		RendererSceneOcclusionCull::free_occluder(p_rid);
+	}
+	else if (data->instance_owner.owns(p_rid)) {
+		_scene_cull_update_dirty_instances();
+
+		Instance* instance = data->instance_owner.get_or_null(p_rid);
+
+		instance_geometry_set_lightmap(p_rid, RID(), Rect2(), 0);
+		instance_set_scenario(p_rid, RID());
+		instance_set_base(p_rid, RID());
+		instance_geometry_set_material_override(p_rid, RID());
+		instance_geometry_set_material_overlay(p_rid, RID());
+		instance_attach_skeleton(p_rid, RID());
+
+		instance->instance_uniforms.free(instance->self);
+		_scene_cull_update_dirty_instances();
+
+		data->instance_owner.free(p_rid);
+	}
+	else {
+		return false;
+	}
+
+	return true;
+}
 
 void InstanceUniforms::free(RID p_self)
 {
@@ -16180,6 +17265,8 @@ void RendererCompositorRD::begin_frame(double frame_step)
 
 void RendererCompositorRD::end_frame(bool p_present) { RD::swap_buffers(p_present); }
 
+static RendererSceneRender* rd_scene_render_bridge = nullptr;
+
 void RendererCompositorRD::initialize()
 {
 	if (blit) {
@@ -16192,10 +17279,18 @@ void RendererCompositorRD::initialize()
 	RendererRD::TextureStorage::initialize();
 	RendererRD::MaterialStorage::initialize();
 	RendererRD::MeshStorage::initialize();
+	RendererRD::LightStorage::initialize();
 	RendererRD::Fog::initialize();
 	RendererCanvasRenderRD::initialize();
 	RendererRD::TextureStorage::_tex_blit_shader_initialize();
 	RendererSceneRenderRD::initialize();
+	RendererSceneRenderImplementation::RenderForwardClustered::initialize();
+	if (!rd_scene_render_bridge) {
+		rd_scene_render_bridge = memnew(RendererSceneRender);
+	}
+	if (RendererSceneCull::is_initialized()) {
+		RendererSceneCull::set_scene_render(rd_scene_render_bridge);
+	}
 	bind_canvas_render();
 	bind_mesh_storage();
 
@@ -16240,6 +17335,14 @@ void RendererCompositorRD::finalize()
 
 	RendererRD::TextureStorage::_tex_blit_shader_free();
 	RendererCanvasRenderRD::finalize();
+	if (RendererSceneCull::is_initialized() && RendererSceneCull::get_scene_render() == rd_scene_render_bridge) {
+		RendererSceneCull::set_scene_render(nullptr);
+	}
+	if (rd_scene_render_bridge) {
+		memdelete(rd_scene_render_bridge);
+		rd_scene_render_bridge = nullptr;
+	}
+	RendererSceneRenderImplementation::RenderForwardClustered::finalize();
 	RendererSceneRenderRD::finalize();
 	RendererRD::Fog::finalize();
 	RendererRD::GI::finalize();
@@ -20491,6 +21594,9 @@ SkyRD::~SkyRD()
 		SkyMaterialData* md = static_cast<SkyMaterialData*>(MaterialStorage::material_get_data(
 			sky_shader_default_material, RendererRD::MaterialStorage::SHADER_TYPE_SKY));
 		if (md && md->shader_data && md->shader_data->version.is_valid()) {
+			for (int i = 0; i < SKY_VERSION_MAX; i++) {
+				md->shader_data->pipelines[i].clear();
+			}
 			sky_shader.version_free(md->shader_data->version);
 			md->shader_data->version = RID();
 		}
@@ -21214,13 +22320,39 @@ void RendererRD::SkyRD::update_radiance_buffers(Ref<RenderSceneBuffersRD> p_rend
 {
 }
 
-RID RendererRD::SkyRD::sky_shader_get_default_shader_rd(bool p_wireframe) { return RID(); }
+RID RendererRD::SkyRD::sky_shader_get_default_shader_rd(bool p_is_multiview)
+{
+	return p_is_multiview ? sky_shader_default_multiview_shader_rd : sky_shader_default_shader_rd;
+}
 
 RendererRD::SkyRD::SkyRD() {}
 
 
 void SkyRD::init()
 {
+	{
+		Vector<String> sky_modes;
+		sky_modes.push_back(""); // SKY_VERSION_BACKGROUND
+		sky_modes.push_back("\n#define USE_HALF_RES_PASS\n"); // SKY_VERSION_HALF_RES
+		sky_modes.push_back("\n#define USE_QUARTER_RES_PASS\n"); // SKY_VERSION_QUARTER_RES
+		sky_modes.push_back("\n#define USE_CUBEMAP_PASS\n"); // SKY_VERSION_OCTMAP
+		sky_modes.push_back("\n#define USE_CUBEMAP_PASS\n#define USE_HALF_RES_PASS\n"); // SKY_VERSION_OCTMAP_HALF_RES
+		sky_modes.push_back("\n#define USE_CUBEMAP_PASS\n#define USE_QUARTER_RES_PASS\n"); // SKY_VERSION_OCTMAP_QUARTER_RES
+		sky_modes.push_back("\n#define USE_MULTIVIEW\n"); // SKY_VERSION_BACKGROUND_MULTIVIEW
+		sky_modes.push_back("\n#define USE_HALF_RES_PASS\n#define USE_MULTIVIEW\n"); // SKY_VERSION_HALF_RES_MULTIVIEW
+		sky_modes.push_back("\n#define USE_QUARTER_RES_PASS\n#define USE_MULTIVIEW\n"); // SKY_VERSION_QUARTER_RES_MULTIVIEW
+
+		String global_defines;
+		global_defines += "\n#define SAMPLERS_BINDING_FIRST_INDEX " + itos(SAMPLERS_BINDING_FIRST_INDEX) + "\n";
+		global_defines += "#define MAX_DIRECTIONAL_LIGHT_DATA_STRUCTS " + itos(4) + "\n";
+		sky_shader.initialize(sky_modes, global_defines);
+		if (!RendererCompositorRD::is_xr_enabled()) {
+			sky_shader.set_variant_enabled(SKY_VERSION_BACKGROUND_MULTIVIEW, false);
+			sky_shader.set_variant_enabled(SKY_VERSION_HALF_RES_MULTIVIEW, false);
+			sky_shader.set_variant_enabled(SKY_VERSION_QUARTER_RES_MULTIVIEW, false);
+		}
+	}
+
 	ShaderCompiler::DefaultIdentifierActions actions = ShaderCompiler::make_default_identifier_actions();
 
 	std::get<0>(actions)["COLOR"] = "color";
@@ -21289,6 +22421,18 @@ void sky() {
 	MaterialStorage::material_initialize(sky_shader_default_material);
 	MaterialStorage::material_set_shader(
 		sky_shader_default_material, sky_shader_default_shader);
+	{
+		SkyMaterialData* md = static_cast<SkyMaterialData*>(MaterialStorage::material_get_data(
+			sky_shader_default_material, MaterialStorage::SHADER_TYPE_SKY));
+		if (md && md->shader_data) {
+			sky_shader_default_shader_rd =
+				sky_shader.version_get_shader(md->shader_data->version, SKY_VERSION_BACKGROUND);
+			if (sky_shader.is_variant_enabled(SKY_VERSION_BACKGROUND_MULTIVIEW)) {
+				sky_shader_default_multiview_shader_rd = sky_shader.version_get_shader(
+					md->shader_data->version, SKY_VERSION_BACKGROUND_MULTIVIEW);
+			}
+		}
+	}
 }
 #undef RB_SCOPE_SKY
 #undef RB_HALF_TEXTURE
@@ -22213,14 +23357,16 @@ void GI::free()
 {
 	if (default_voxel_gi_buffer.is_valid()) {
 		RD::free_rid(default_voxel_gi_buffer);
+		default_voxel_gi_buffer = RID();
 	}
 	if (voxel_gi_lights_uniform.is_valid()) {
 		RD::free_rid(voxel_gi_lights_uniform);
+		voxel_gi_lights_uniform = RID();
 	}
 	if (sdfgi_ubo.is_valid()) {
 		RD::free_rid(sdfgi_ubo);
+		sdfgi_ubo = RID();
 	}
-
 }
 
 Ref<GI::SDFGI> GI::create_sdfgi(
@@ -22523,6 +23669,10 @@ void RendererRD::GI::initialize(RendererRD::SkyRD* p_sky)
 		sdfgi_shader_debug_probes.initialize(debug_probes_modes);
 		sdfgi_shader_debug_probes_shader_version = sdfgi_shader_debug_probes.version_create();
 	}
+
+	sdfgi_ubo = RD::uniform_buffer_create(sizeof(SDFGIData));
+	default_voxel_gi_buffer =
+		RD::uniform_buffer_create(sizeof(VoxelGIData) * MAX_VOXEL_GI_INSTANCES);
 
 	_initialized = true;
 }
@@ -23263,9 +24413,15 @@ BokehDOF::BokehDOF(bool p_prefer_raster_effects)
 ToneMapper::~ToneMapper()
 {
 	if (using_mobile_version) {
+		for (int i = 0; i < TONEMAP_MOBILE_MODE_MAX; i++) {
+			tonemap_mobile_pipelines[i].clear();
+		}
 		tonemap_mobile_shader.version_free(tonemap_mobile_shader_version);
 	}
 	else {
+		for (int i = 0; i < TONEMAP_MODE_MAX; i++) {
+			tonemap_pipelines[i].clear();
+		}
 		tonemap_shader.version_free(tonemap_shader_version);
 	}
 }
@@ -23273,6 +24429,147 @@ ToneMapper::~ToneMapper()
 void RendererRD::ToneMapper::tonemapper(
 	RID p_source_color, RID p_dst_framebuffer, const TonemapSettings& p_settings)
 {
+	ERR_FAIL_COND_MSG(using_mobile_version,
+		"Can't use the non mobile version of the tonemapper with the Mobile renderer.");
+
+	union {
+		uint32_t u32[28];
+		float f32[28];
+	} pc;
+	memset(&pc, 0, sizeof(pc));
+
+	uint32_t flags = 0;
+	if (std::get<18>(p_settings)) {
+		flags |= TONEMAP_FLAG_USE_BCS;
+	}
+	pc.f32[0] = std::get<19>(p_settings);
+	pc.f32[1] = std::get<20>(p_settings);
+	pc.f32[2] = std::get<21>(p_settings);
+
+	if (std::get<0>(p_settings)) {
+		flags |= TONEMAP_FLAG_USE_GLOW;
+	}
+	pc.f32[10] = std::get<2>(p_settings);
+	pc.f32[11] = std::get<3>(p_settings);
+	for (int i = 0; i < 7; i++) {
+		pc.f32[13 + i] = std::get<4>(p_settings)[i];
+	}
+	pc.u32[8] = uint32_t(std::get<5>(p_settings).x);
+	pc.u32[9] = uint32_t(std::get<5>(p_settings).y);
+	pc.u32[12] = uint32_t(std::get<1>(p_settings));
+
+	int mode =
+		std::get<6>(p_settings) ? TONEMAP_MODE_BICUBIC_GLOW_FILTER : TONEMAP_MODE_NORMAL;
+	if (std::get<23>(p_settings)) {
+		mode += 2;
+	}
+
+	pc.u32[6] = uint32_t(std::get<9>(p_settings));
+	pc.f32[24] = std::get<10>(p_settings)[0];
+	pc.f32[25] = std::get<10>(p_settings)[1];
+	pc.f32[26] = std::get<10>(p_settings)[2];
+	pc.f32[27] = std::get<10>(p_settings)[3];
+
+	if (std::get<14>(p_settings)) {
+		flags |= TONEMAP_FLAG_USE_AUTO_EXPOSURE;
+	}
+	pc.f32[20] = std::get<11>(p_settings);
+	pc.f32[21] = std::get<12>(p_settings);
+	pc.f32[22] = std::get<15>(p_settings);
+	pc.f32[23] = std::get<17>(p_settings);
+	pc.f32[7] = MAX(std::get<13>(p_settings), 1.0f);
+
+	if (std::get<22>(p_settings)) {
+		flags |= TONEMAP_FLAG_USE_COLOR_CORRECTION;
+	}
+	if (std::get<25>(p_settings)) {
+		flags |= TONEMAP_FLAG_USE_FXAA;
+	}
+	if (std::get<26>(p_settings) == DEBANDING_MODE_8_BIT) {
+		flags |= TONEMAP_FLAG_USE_8_BIT_DEBANDING;
+	}
+	pc.f32[4] = 1.0f / float(MAX(1, std::get<27>(p_settings).x));
+	pc.f32[5] = 1.0f / float(MAX(1, std::get<27>(p_settings).y));
+
+	if (std::get<31>(p_settings)) {
+		flags |= TONEMAP_FLAG_CONVERT_TO_SRGB;
+	}
+	pc.u32[3] = flags;
+
+	if (std::get<29>(p_settings) > 1) {
+		mode += 4;
+	}
+
+	RID default_sampler = RendererRD::MaterialStorage::sampler_rd_get_default(
+		RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	RID default_mipmap_sampler = RendererRD::MaterialStorage::sampler_rd_get_default(
+		RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS,
+		RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	RID nearest_sampler = RendererRD::MaterialStorage::sampler_rd_get_default(
+		RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
+	RID white_tex = RendererRD::TextureStorage::texture_rd_get_default(
+		RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
+	RID black_tex = RendererRD::TextureStorage::texture_rd_get_default(
+		std::get<29>(p_settings) > 1
+			? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK
+			: RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
+	RID white_3d_tex = RendererRD::TextureStorage::texture_rd_get_default(
+		RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
+
+	RD::Uniform u_source_color(RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, 0,
+		Vector<RID>({std::get<30>(p_settings) ? default_sampler : nearest_sampler,
+			p_source_color}));
+
+	RD::Uniform u_exposure_texture;
+	u_exposure_texture.uniform_type = RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
+	u_exposure_texture.binding = 0;
+	u_exposure_texture.append_id(default_sampler);
+	u_exposure_texture.append_id(
+		std::get<16>(p_settings).is_valid() ? std::get<16>(p_settings) : white_tex);
+
+	RD::Uniform u_glow_texture;
+	u_glow_texture.uniform_type = RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
+	u_glow_texture.binding = 0;
+	u_glow_texture.append_id(default_mipmap_sampler);
+	u_glow_texture.append_id(
+		std::get<7>(p_settings).is_valid() ? std::get<7>(p_settings) : black_tex);
+
+	RD::Uniform u_glow_map;
+	u_glow_map.uniform_type = RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
+	u_glow_map.binding = 1;
+	u_glow_map.append_id(default_mipmap_sampler);
+	u_glow_map.append_id(
+		std::get<8>(p_settings).is_valid() ? std::get<8>(p_settings) : white_tex);
+
+	RD::Uniform u_color_correction_texture;
+	u_color_correction_texture.uniform_type = RDC::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE;
+	u_color_correction_texture.binding = 0;
+	u_color_correction_texture.append_id(default_sampler);
+	u_color_correction_texture.append_id(
+		std::get<24>(p_settings).is_valid()
+			? std::get<24>(p_settings)
+			: (std::get<23>(p_settings) ? white_tex : white_3d_tex));
+
+	RID shader = tonemap_shader.version_get_shader(tonemap_shader_version, mode);
+	ERR_FAIL_COND(shader.is_null());
+
+	RD::DrawListID draw_list = RD::draw_list_begin(p_dst_framebuffer);
+	RD::draw_list_bind_render_pipeline(draw_list,
+		tonemap_pipelines[mode].get_render_pipeline(RDC::INVALID_ID,
+			RD::framebuffer_get_format(p_dst_framebuffer), false,
+			RD::draw_list_get_current_pass()));
+	RD::draw_list_bind_uniform_set(
+		draw_list, UniformSetCacheRD::get_cache(shader, 0, u_source_color), 0);
+	RD::draw_list_bind_uniform_set(
+		draw_list, UniformSetCacheRD::get_cache(shader, 1, u_exposure_texture), 1);
+	RD::draw_list_bind_uniform_set(
+		draw_list, UniformSetCacheRD::get_cache(shader, 2, u_glow_texture, u_glow_map), 2);
+	RD::draw_list_bind_uniform_set(
+		draw_list, UniformSetCacheRD::get_cache(shader, 3, u_color_correction_texture), 3);
+
+	RD::draw_list_set_push_constant(draw_list, &pc, sizeof(pc));
+	RD::draw_list_draw(draw_list, false, 1u, 3u);
+	RD::draw_list_end();
 }
 
 void RendererRD::ToneMapper::tonemapper_subpass(long p_subpass, RID p_framebuffer,
@@ -23291,27 +24588,67 @@ ToneMapper::ToneMapper(bool p_use_mobile_version)
 		modes.push_back("\n#define SUBPASS\n");
 		modes.push_back("\n#define SUBPASS\n#define USE_1D_LUT\n");
 		modes.push_back("\n#define USE_MULTIVIEW\n");
-		modes.push_back("\n#define USE_1D_LUT\n#define USE_MULTIVIEW\n");
-		modes.push_back("\n#define SUBPASS\n#define USE_MULTIVIEW\n");
-		modes.push_back("\n#define SUBPASS\n#define USE_1D_LUT\n#define USE_MULTIVIEW\n");
+		modes.push_back("\n#define USE_MULTIVIEW\n#define USE_1D_LUT\n");
+		modes.push_back("\n#define USE_MULTIVIEW\n#define SUBPASS\n");
+		modes.push_back("\n#define USE_MULTIVIEW\n#define SUBPASS\n#define USE_1D_LUT\n");
 
 		tonemap_mobile_shader.initialize(modes);
+		if (!RendererCompositorRD::is_xr_enabled()) {
+			tonemap_mobile_shader.set_variant_enabled(TONEMAP_MOBILE_MODE_NORMAL_MULTIVIEW, false);
+			tonemap_mobile_shader.set_variant_enabled(TONEMAP_MOBILE_MODE_1D_LUT_MULTIVIEW, false);
+			tonemap_mobile_shader.set_variant_enabled(TONEMAP_MOBILE_MODE_SUBPASS_MULTIVIEW, false);
+			tonemap_mobile_shader.set_variant_enabled(
+				TONEMAP_MOBILE_MODE_SUBPASS_1D_LUT_MULTIVIEW, false);
+		}
 		tonemap_mobile_shader_version = tonemap_mobile_shader.version_create();
+
+		for (int i = 0; i < TONEMAP_MOBILE_MODE_MAX; i++) {
+			if (tonemap_mobile_shader.is_variant_enabled(i)) {
+				tonemap_mobile_pipelines[i].setup(
+					tonemap_mobile_shader.version_get_shader(tonemap_mobile_shader_version, i),
+					RDC::RENDER_PRIMITIVE_TRIANGLES, RDC::PipelineRasterizationState(),
+					RDC::PipelineMultisampleState(), RDC::PipelineDepthStencilState(),
+					RDC::PipelineColorBlendState::create_disabled(), 0);
+			}
+			else {
+				tonemap_mobile_pipelines[i].clear();
+			}
+		}
 	}
 	else {
 		Vector<String> modes;
 		modes.push_back("\n");
-		modes.push_back("\n#define GLOW_BICUBIC_FILTER\n");
+		modes.push_back("\n#define USE_GLOW_FILTER_BICUBIC\n");
 		modes.push_back("\n#define USE_1D_LUT\n");
-		modes.push_back("\n#define GLOW_BICUBIC_FILTER\n#define USE_1D_LUT\n");
+		modes.push_back("\n#define USE_GLOW_FILTER_BICUBIC\n#define USE_1D_LUT\n");
 		modes.push_back("\n#define USE_MULTIVIEW\n");
-		modes.push_back("\n#define GLOW_BICUBIC_FILTER\n#define USE_MULTIVIEW\n");
-		modes.push_back("\n#define USE_1D_LUT\n#define USE_MULTIVIEW\n");
+		modes.push_back("\n#define USE_MULTIVIEW\n#define USE_GLOW_FILTER_BICUBIC\n");
+		modes.push_back("\n#define USE_MULTIVIEW\n#define USE_1D_LUT\n");
 		modes.push_back(
-			"\n#define GLOW_BICUBIC_FILTER\n#define USE_1D_LUT\n#define USE_MULTIVIEW\n");
+			"\n#define USE_MULTIVIEW\n#define USE_GLOW_FILTER_BICUBIC\n#define USE_1D_LUT\n");
 
 		tonemap_shader.initialize(modes);
+		if (!RendererCompositorRD::is_xr_enabled()) {
+			tonemap_shader.set_variant_enabled(TONEMAP_MODE_NORMAL_MULTIVIEW, false);
+			tonemap_shader.set_variant_enabled(TONEMAP_MODE_BICUBIC_GLOW_FILTER_MULTIVIEW, false);
+			tonemap_shader.set_variant_enabled(TONEMAP_MODE_1D_LUT_MULTIVIEW, false);
+			tonemap_shader.set_variant_enabled(
+				TONEMAP_MODE_BICUBIC_GLOW_FILTER_1D_LUT_MULTIVIEW, false);
+		}
 		tonemap_shader_version = tonemap_shader.version_create();
+
+		for (int i = 0; i < TONEMAP_MODE_MAX; i++) {
+			if (tonemap_shader.is_variant_enabled(i)) {
+				tonemap_pipelines[i].setup(
+					tonemap_shader.version_get_shader(tonemap_shader_version, i),
+					RDC::RENDER_PRIMITIVE_TRIANGLES, RDC::PipelineRasterizationState(),
+					RDC::PipelineMultisampleState(), RDC::PipelineDepthStencilState(),
+					RDC::PipelineColorBlendState::create_disabled(), 0);
+			}
+			else {
+				tonemap_pipelines[i].clear();
+			}
+		}
 	}
 }
 
@@ -23696,6 +25033,13 @@ DebugEffects::~DebugEffects()
 
 void RendererRD::DebugEffects::draw_shadow_frustum(RID p_dest_framebuffer,
 	const Projection& p_projection, const Transform3D& p_transform, RID p_depth, Rect2 p_rect)
+{
+}
+
+void RendererRD::DebugEffects::draw_motion_vectors(RID p_velocity, RID p_depth, RID p_dest_fb,
+	const Projection& p_current_projection, const Transform3D& p_current_transform,
+	const Projection& p_previous_projection, const Transform3D& p_previous_transform,
+	Size2i p_resolution)
 {
 }
 
@@ -24968,7 +26312,21 @@ void FSR2Effect::upscale(const Parameters& p_params)
 
 /* TAA */
 
-TAA::~TAA() { taa_shader.version_free(shader_version); }
+TAA::TAA()
+{
+	Vector<String> taa_modes;
+	taa_modes.push_back("\n#define MODE_TAA_RESOLVE");
+	taa_shader.initialize(taa_modes);
+	shader_version = taa_shader.version_create();
+	pipeline = RD::compute_pipeline_create(taa_shader.version_get_shader(shader_version, 0));
+}
+
+TAA::~TAA()
+{
+	if (shader_version.is_valid()) {
+		taa_shader.version_free(shader_version);
+	}
+}
 
 void TAA::process(Ref<RenderSceneBuffersRD> p_render_buffers, RDC::DataFormat p_format,
 	float p_z_near, float p_z_far)
@@ -27067,6 +28425,22 @@ bool RendererSceneRenderRD::is_volumetric_supported()
 void RendererSceneRenderRD::initialize()
 {
 	data = memnew(RendererSceneRenderRD::Data);
+	data->cull_argument.set_page_pool(&data->cull_argument_pool);
+	uint32_t max_elem = get_max_elements();
+	if (max_elem >= 32) {
+		data->max_cluster_elements = max_elem;
+	}
+
+	RendererRD::ForwardIDStorage::initialize();
+	RendererRD::LightStorage::set_max_cluster_elements(data->max_cluster_elements);
+	RendererRD::TextureStorage::set_max_decals(data->max_cluster_elements);
+
+	data->directional_penumbra_shadow_kernel = memnew_arr(float, 128);
+	data->directional_soft_shadow_kernel = memnew_arr(float, 128);
+	data->penumbra_shadow_kernel = memnew_arr(float, 128);
+	data->soft_shadow_kernel = memnew_arr(float, 128);
+	positional_soft_shadow_filter_set_quality(RSE::SHADOW_QUALITY_SOFT_LOW);
+	directional_soft_shadow_filter_set_quality(RSE::SHADOW_QUALITY_SOFT_LOW);
 
 	RendererRD::CopyEffects::initialize(0);
 	RendererRD::SSEffects::initialize();
@@ -27077,7 +28451,9 @@ void RendererSceneRenderRD::initialize()
 	data->smaa = memnew(RendererRD::SMAA);
 	data->tone_mapper = memnew(RendererRD::ToneMapper(false));
 	data->fsr = memnew(RendererRD::FSR);
-	data->vrs = memnew(RendererRD::VRS);
+	if (is_vrs_supported()) {
+		data->vrs = memnew(RendererRD::VRS);
+	}
 	data->resolve_effects = memnew(RendererRD::Resolve(false));
 #ifdef METAL_ENABLED
 	data->mfx_spatial = memnew(RendererRD::MFXSpatialEffect);
@@ -27147,15 +28523,26 @@ uint32_t RendererSceneRenderRD::get_max_elements()
 	return GLOBAL_GET_CACHED(uint32_t, "rendering/limits/cluster_builder/max_clustered_elements");
 }
 
-void RendererSceneRenderRD::setup_render_buffer_data(Ref<RenderSceneBuffersRD> p_render_buffers) {}
+void RendererSceneRenderRD::setup_render_buffer_data(Ref<RenderSceneBuffersRD> p_render_buffers)
+{
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		RendererSceneRenderImplementation::RenderForwardClustered::setup_render_buffer_data(p_render_buffers);
+	}
+}
 
 void RendererSceneRenderRD::_render_scene(RenderDataRD* p_render_data, const Color& p_default_color)
 {
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		RendererSceneRenderImplementation::RenderForwardClustered::_render_scene(p_render_data, p_default_color);
+	}
 }
 
 void RendererSceneRenderRD::_render_uv2(const PagedArray<RenderGeometryInstance*>& p_instances,
 	RID p_framebuffer, const Rect2i& p_region)
 {
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		RendererSceneRenderImplementation::RenderForwardClustered::_render_uv2(p_instances, p_framebuffer, p_region);
+	}
 }
 
 void RendererSceneRenderRD::_render_material(const Transform3D& p_cam_transform,
@@ -27163,6 +28550,9 @@ void RendererSceneRenderRD::_render_material(const Transform3D& p_cam_transform,
 	const PagedArray<RenderGeometryInstance*>& p_instances, RID p_framebuffer,
 	const Rect2i& p_region, float p_exposure_normalization)
 {
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		RendererSceneRenderImplementation::RenderForwardClustered::_render_material(p_cam_transform, p_cam_projection, p_cam_orthogonal, p_instances, p_framebuffer, p_region, p_exposure_normalization);
+	}
 }
 
 void RendererSceneRenderRD::_render_sdfgi(Ref<RenderSceneBuffersRD> p_render_buffers,
@@ -27171,27 +28561,44 @@ void RendererSceneRenderRD::_render_sdfgi(Ref<RenderSceneBuffersRD> p_render_buf
 	const RID& p_emission_texture, const RID& p_emission_aniso_texture,
 	const RID& p_geom_facing_texture, float p_exposure_normalization)
 {
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		RendererSceneRenderImplementation::RenderForwardClustered::_render_sdfgi(p_render_buffers, p_from, p_size, p_bounds, p_instances, p_albedo_texture, p_emission_texture, p_emission_aniso_texture, p_geom_facing_texture, p_exposure_normalization);
+	}
 }
 
 void RendererSceneRenderRD::_render_particle_collider_heightfield(RID p_fb,
 	const Transform3D& p_cam_transform, const Projection& p_cam_projection,
 	const PagedArray<RenderGeometryInstance*>& p_instances)
 {
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		RendererSceneRenderImplementation::RenderForwardClustered::_render_particle_collider_heightfield(p_fb, p_cam_transform, p_cam_projection, p_instances);
+	}
 }
 
 RID RendererSceneRenderRD::_render_buffers_get_normal_texture(
 	Ref<RenderSceneBuffersRD> p_render_buffers)
 {
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		return RendererSceneRenderImplementation::RenderForwardClustered::_render_buffers_get_normal_texture(p_render_buffers);
+	}
 	return RID();
 }
 
 RID RendererSceneRenderRD::_render_buffers_get_velocity_texture(
 	Ref<RenderSceneBuffersRD> p_render_buffers)
 {
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		return RendererSceneRenderImplementation::RenderForwardClustered::_render_buffers_get_velocity_texture(p_render_buffers);
+	}
 	return RID();
 }
 
-void RendererSceneRenderRD::base_uniforms_changed() {}
+void RendererSceneRenderRD::base_uniforms_changed()
+{
+	if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+		RendererSceneRenderImplementation::RenderForwardClustered::base_uniforms_changed();
+	}
+}
 
 void RendererSceneRenderRD::_process_compositor_effects(
 	RSE::CompositorEffectCallbackType p_callback_type, const RenderDataRD* p_render_data)
@@ -27206,7 +28613,166 @@ void RendererRD::Fog::volumetric_fog_update(
 {
 }
 
-ClusterBuilderSharedDataRD::ClusterBuilderSharedDataRD() {}
+ClusterBuilderSharedDataRD::ClusterBuilderSharedDataRD()
+{
+	RD::VertexFormatID vertex_format;
+	{
+		Vector<RDC::VertexAttribute> attributes;
+		RDC::VertexAttribute va;
+		va.format = RDC::DATA_FORMAT_R32G32B32_SFLOAT;
+		va.stride = sizeof(float) * 3;
+		attributes.push_back(va);
+		vertex_format = RD::vertex_format_create(attributes);
+	}
+
+	{
+		RD::FramebufferFormatID fb_format;
+		RDC::PipelineColorBlendState blend_state;
+		RDC::PipelineRasterizationState rasterization_state;
+		RDC::PipelineMultisampleState ms;
+		rasterization_state.enable_depth_clamp = true;
+		std::get<0>(ms) = RDC::TEXTURE_SAMPLES_4;
+
+		Vector<String> variants;
+		variants.push_back("");
+		variants.push_back("\n#define USE_ATTACHMENT\n");
+
+		int shader_variant = 0;
+		if (RD::has_feature(RDC::SUPPORTS_FRAGMENT_SHADER_WITH_ONLY_SIDE_EFFECTS)) {
+			fb_format = RD::framebuffer_format_create_empty();
+			blend_state = RDC::PipelineColorBlendState::create_disabled();
+			shader_variant = 0;
+		}
+		else {
+			Vector<RD::AttachmentFormat> afs;
+			afs.push_back(RD::AttachmentFormat());
+			afs.write[0].usage_flags = RDC::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT;
+			fb_format = RD::framebuffer_format_create(afs);
+			blend_state = RDC::PipelineColorBlendState::create_blend();
+			shader_variant = 1;
+		}
+
+		cluster_render_shader.initialize(variants);
+		cluster_render_shader_version = cluster_render_shader.version_create();
+		cluster_render_shader_rid = cluster_render_shader.version_get_shader(cluster_render_shader_version, shader_variant);
+		cluster_render_shader_pipelines[CLUSTER_PIPELINE_NORMAL] = RD::render_pipeline_create(
+			cluster_render_shader_rid, fb_format, vertex_format, RDC::RENDER_PRIMITIVE_TRIANGLES,
+			rasterization_state, RDC::PipelineMultisampleState(), RDC::PipelineDepthStencilState(),
+			blend_state, 0);
+		cluster_render_shader_pipelines[CLUSTER_PIPELINE_MSAA] = RD::render_pipeline_create(
+			cluster_render_shader_rid, fb_format, vertex_format, RDC::RENDER_PRIMITIVE_TRIANGLES,
+			rasterization_state, ms, RDC::PipelineDepthStencilState(), blend_state, 0);
+	}
+	{
+		Vector<String> versions;
+		versions.push_back("");
+		cluster_store_shader.initialize(versions);
+		cluster_store_shader_version = cluster_store_shader.version_create();
+		cluster_store_shader_rid = cluster_store_shader.version_get_shader(cluster_store_shader_version, 0);
+		cluster_store_shader_pipeline = RD::compute_pipeline_create(cluster_store_shader_rid);
+	}
+	{
+		Vector<String> versions;
+		versions.push_back("");
+		cluster_debug_shader.initialize(versions);
+		cluster_debug_shader_version = cluster_debug_shader.version_create();
+		cluster_debug_shader_rid = cluster_debug_shader.version_get_shader(cluster_debug_shader_version, 0);
+		cluster_debug_shader_pipeline = RD::compute_pipeline_create(cluster_debug_shader_rid);
+	}
+
+	{ // Sphere mesh data.
+		static const uint32_t icosphere_vertex_count = 42;
+		static const float icosphere_vertices[icosphere_vertex_count * 3] = {
+			0, 0, -1, 0.7236073f, -0.5257253f, -0.4472195f, -0.276388f, -0.8506492f, -0.4472199f, -0.8944262f, 0, -0.4472156f, -0.276388f, 0.8506492f, -0.4472199f, 0.7236073f, 0.5257253f, -0.4472195f, 0.276388f, -0.8506492f, 0.4472199f, -0.7236073f, -0.5257253f, 0.4472195f, -0.7236073f, 0.5257253f, 0.4472195f, 0.276388f, 0.8506492f, 0.4472199f, 0.8944262f, 0, 0.4472156f, 0, 0, 1, -0.1624555f, -0.4999952f, -0.8506544f, 0.4253227f, -0.3090114f, -0.8506542f, 0.2628688f, -0.8090116f, -0.5257377f, 0.8506479f, 0, -0.5257359f, 0.4253227f, 0.3090114f, -0.8506542f, -0.5257298f, 0, -0.8506517f, -0.6881894f, -0.4999969f, -0.5257362f, -0.1624555f, 0.4999952f, -0.8506544f, -0.6881894f, 0.4999969f, -0.5257362f, 0.2628688f, 0.8090116f, -0.5257377f, 0.9510579f, -0.3090126f, 0, 0.9510579f, 0.3090126f, 0, 0, -1, 0, 0.5877856f, -0.8090167f, 0, -0.9510579f, -0.3090126f, 0, -0.5877856f, -0.8090167f, 0, -0.5877856f, 0.8090167f, 0, -0.9510579f, 0.3090126f, 0, 0.5877856f, 0.8090167f, 0, 0, 1, 0, 0.6881894f, -0.4999969f, 0.5257362f, -0.2628688f, -0.8090116f, 0.5257377f, -0.8506479f, 0, 0.5257359f, -0.2628688f, 0.8090116f, 0.5257377f, 0.6881894f, 0.4999969f, 0.5257362f, 0.1624555f, -0.4999952f, 0.8506544f, 0.5257298f, 0, 0.8506517f, -0.4253227f, -0.3090114f, 0.8506542f, -0.4253227f, 0.3090114f, 0.8506542f, 0.1624555f, 0.4999952f, 0.8506544f
+		};
+		static const uint32_t icosphere_triangle_count = 80;
+		static const uint16_t icosphere_triangle_indices[icosphere_triangle_count * 3] = {
+			0, 13, 12, 1, 13, 15, 0, 12, 17, 0, 17, 19, 0, 19, 16, 1, 15, 22, 2, 14, 24, 3, 18, 26, 4, 20, 28, 5, 21, 30, 1, 22, 25, 2, 24, 27, 3, 26, 29, 4, 28, 31, 5, 30, 23, 6, 32, 37, 7, 33, 39, 8, 34, 40, 9, 35, 41, 10, 36, 38, 38, 41, 11, 38, 36, 41, 36, 9, 41, 41, 40, 11, 41, 35, 40, 35, 8, 40, 40, 39, 11, 40, 34, 39, 34, 7, 39, 39, 37, 11, 39, 33, 37, 33, 6, 37, 37, 38, 11, 37, 32, 38, 32, 10, 38, 23, 36, 10, 23, 30, 36, 30, 9, 36, 31, 35, 9, 31, 28, 35, 28, 8, 35, 29, 34, 8, 29, 26, 34, 26, 7, 34, 27, 33, 7, 27, 24, 33, 24, 6, 33, 25, 32, 6, 25, 22, 32, 22, 10, 32, 30, 31, 9, 30, 21, 31, 21, 4, 31, 28, 29, 8, 28, 20, 29, 20, 3, 29, 26, 27, 7, 26, 18, 27, 18, 2, 27, 24, 25, 6, 24, 14, 25, 14, 1, 25, 22, 23, 10, 22, 15, 23, 15, 5, 23, 16, 21, 5, 16, 19, 21, 19, 4, 21, 19, 20, 4, 19, 17, 20, 17, 3, 20, 17, 18, 3, 17, 12, 18, 12, 2, 18, 15, 16, 5, 15, 13, 16, 13, 0, 16, 12, 14, 2, 12, 13, 14, 13, 1, 14
+		};
+
+		Vector<uint8_t> vertex_data;
+		vertex_data.resize(sizeof(float) * icosphere_vertex_count * 3);
+		memcpy(vertex_data.ptrw(), icosphere_vertices, vertex_data.size());
+		sphere_vertex_buffer = RD::vertex_buffer_create(vertex_data.size(), vertex_data);
+
+		Vector<uint8_t> index_data;
+		index_data.resize(sizeof(uint16_t) * icosphere_triangle_count * 3);
+		memcpy(index_data.ptrw(), icosphere_triangle_indices, index_data.size());
+		sphere_index_buffer = RD::index_buffer_create(icosphere_triangle_count * 3, RDC::INDEX_BUFFER_FORMAT_UINT16, index_data);
+
+		Vector<RID> buffers;
+		buffers.push_back(sphere_vertex_buffer);
+		sphere_vertex_array = RD::vertex_array_create(icosphere_vertex_count, vertex_format, buffers);
+		sphere_index_array = RD::index_array_create(sphere_index_buffer, 0, icosphere_triangle_count * 3);
+
+		float min_d = 1e20f;
+		for (uint32_t i = 0; i < icosphere_triangle_count; i++) {
+			Vector3 vertices[3];
+			for (uint32_t j = 0; j < 3; j++) {
+				uint32_t index = icosphere_triangle_indices[i * 3 + j];
+				for (uint32_t k = 0; k < 3; k++) {
+					vertices[j][k] = icosphere_vertices[index * 3 + k];
+				}
+			}
+			Plane p(vertices[0], vertices[1], vertices[2]);
+			min_d = MIN(Math::abs(p.d), min_d);
+		}
+		sphere_overfit = 1.0f / min_d;
+	}
+
+	{ // Cone mesh data.
+		static const uint32_t cone_vertex_count = 33;
+		static const float cone_vertices[cone_vertex_count * 3] = {
+			0, 1, -1, 0.1950903f, 0.9807853f, -1, 0.3826835f, 0.9238795f, -1, 0.5555703f, 0.8314696f, -1, 0.7071068f, 0.7071068f, -1, 0.8314697f, 0.5555702f, -1, 0.9238795f, 0.3826834f, -1, 0.9807853f, 0.1950903f, -1, 1, 0, -1, 0.9807853f, -0.1950902f, -1, 0.9238796f, -0.3826833f, -1, 0.8314697f, -0.5555702f, -1, 0.7071068f, -0.7071068f, -1, 0.5555702f, -0.8314697f, -1, 0.3826833f, -0.9238796f, -1, 0.1950901f, -0.9807853f, -1, -3.25841e-7f, -1, -1, -0.1950907f, -0.9807852f, -1, -0.3826839f, -0.9238793f, -1, -0.5555707f, -0.8314693f, -1, -0.7071073f, -0.7071063f, -1, -0.83147f, -0.5555697f, -1, -0.9238799f, -0.3826827f, -1, 0, 0, 0, -0.9807854f, -0.1950894f, -1, -1, 9.65599e-7f, -1, -0.9807851f, 0.1950913f, -1, -0.9238791f, 0.3826845f, -1, -0.8314689f, 0.5555713f, -1, -0.7071059f, 0.7071077f, -1, -0.5555691f, 0.8314704f, -1, -0.3826821f, 0.9238801f, -1, -0.1950888f, 0.9807856f, -1
+		};
+		static const uint32_t cone_triangle_count = 62;
+		static const uint16_t cone_triangle_indices[cone_triangle_count * 3] = {
+			0, 23, 1, 1, 23, 2, 2, 23, 3, 3, 23, 4, 4, 23, 5, 5, 23, 6, 6, 23, 7, 7, 23, 8, 8, 23, 9, 9, 23, 10, 10, 23, 11, 11, 23, 12, 12, 23, 13, 13, 23, 14, 14, 23, 15, 15, 23, 16, 16, 23, 17, 17, 23, 18, 18, 23, 19, 19, 23, 20, 20, 23, 21, 21, 23, 22, 22, 23, 24, 24, 23, 25, 25, 23, 26, 26, 23, 27, 27, 23, 28, 28, 23, 29, 29, 23, 30, 30, 23, 31, 31, 23, 32, 32, 23, 0, 7, 15, 24, 32, 0, 1, 1, 2, 3, 3, 4, 5, 5, 6, 3, 6, 7, 3, 7, 8, 9, 9, 10, 7, 10, 11, 7, 11, 12, 15, 12, 13, 15, 13, 14, 15, 15, 16, 17, 17, 18, 19, 19, 20, 24, 20, 21, 24, 21, 22, 24, 24, 25, 26, 26, 27, 28, 28, 29, 30, 30, 31, 32, 32, 1, 3, 15, 17, 24, 17, 19, 24, 24, 26, 32, 26, 28, 32, 28, 30, 32, 32, 3, 7, 7, 11, 15, 32, 7, 24
+		};
+
+		Vector<uint8_t> vertex_data;
+		vertex_data.resize(sizeof(float) * cone_vertex_count * 3);
+		memcpy(vertex_data.ptrw(), cone_vertices, vertex_data.size());
+		cone_vertex_buffer = RD::vertex_buffer_create(vertex_data.size(), vertex_data);
+
+		Vector<uint8_t> index_data;
+		index_data.resize(sizeof(uint16_t) * cone_triangle_count * 3);
+		memcpy(index_data.ptrw(), cone_triangle_indices, index_data.size());
+		cone_index_buffer = RD::index_buffer_create(cone_triangle_count * 3, RDC::INDEX_BUFFER_FORMAT_UINT16, index_data);
+
+		Vector<RID> buffers;
+		buffers.push_back(cone_vertex_buffer);
+		cone_vertex_array = RD::vertex_array_create(cone_vertex_count, vertex_format, buffers);
+		cone_index_array = RD::index_array_create(cone_index_buffer, 0, cone_triangle_count * 3);
+		cone_overfit = 1.05f;
+	}
+
+	{ // Box mesh data.
+		static const uint32_t box_vertex_count = 8;
+		static const float box_vertices[box_vertex_count * 3] = {
+			-1, -1, -1, -1, -1, 1, -1, 1, -1, -1, 1, 1, 1, -1, -1, 1, -1, 1, 1, 1, -1, 1, 1, 1
+		};
+		static const uint32_t box_triangle_count = 12;
+		static const uint16_t box_triangle_indices[box_triangle_count * 3] = {
+			1, 2, 0, 3, 6, 2, 7, 4, 6, 5, 0, 4, 6, 0, 2, 3, 5, 7, 1, 3, 2, 3, 7, 6, 7, 5, 4, 5, 1, 0, 6, 4, 0, 3, 1, 5
+		};
+
+		Vector<uint8_t> vertex_data;
+		vertex_data.resize(sizeof(float) * box_vertex_count * 3);
+		memcpy(vertex_data.ptrw(), box_vertices, vertex_data.size());
+		box_vertex_buffer = RD::vertex_buffer_create(vertex_data.size(), vertex_data);
+
+		Vector<uint8_t> index_data;
+		index_data.resize(sizeof(uint16_t) * box_triangle_count * 3);
+		memcpy(index_data.ptrw(), box_triangle_indices, index_data.size());
+		box_index_buffer = RD::index_buffer_create(box_triangle_count * 3, RDC::INDEX_BUFFER_FORMAT_UINT16, index_data);
+
+		Vector<RID> buffers;
+		buffers.push_back(box_vertex_buffer);
+		box_vertex_array = RD::vertex_array_create(box_vertex_count, vertex_format, buffers);
+		box_index_array = RD::index_array_create(box_index_buffer, 0, box_triangle_count * 3);
+	}
+}
 
 ClusterBuilderSharedDataRD::~ClusterBuilderSharedDataRD()
 {
@@ -27441,9 +29007,95 @@ ClusterBuilderRD::~ClusterBuilderRD()
 
 void ClusterBuilderRD::debug(ClusterBuilderRD::ElementType) {}
 
-ClusterBuilderRD::ClusterBuilderRD() {}
+ClusterBuilderRD::ClusterBuilderRD()
+{
+	state_uniform = RD::uniform_buffer_create(24 * sizeof(uint32_t));
+}
 
-void ClusterBuilderRD::bake_cluster() {}
+void ClusterBuilderRD::bake_cluster()
+{
+	if (cluster_buffer.is_null() || !shared) {
+		return;
+	}
+	RD::buffer_clear(cluster_buffer, 0, cluster_buffer_size);
+
+	if (render_element_count > 0) {
+		RD::buffer_clear(cluster_render_buffer, 0, cluster_render_buffer_size);
+
+		{
+			uint32_t state_buf[24] = {};
+			RendererRD::MaterialStorage::store_camera(adjusted_projection, reinterpret_cast<float*>(state_buf));
+			reinterpret_cast<float*>(state_buf)[16] = 1.0f / z_far;
+			state_buf[17] = Math::get_shift_from_power_of_2(cluster_size) - divisor;
+			state_buf[18] = cluster_screen_size.x;
+			state_buf[20] = render_element_max / 32;
+			state_buf[19] = state_buf[20] + render_element_max;
+			RD::buffer_update(state_uniform, 0, sizeof(state_buf), state_buf);
+		}
+
+		RD::buffer_update(element_buffer, 0, sizeof(RenderElementData) * render_element_count, render_elements);
+
+		{
+			RD::DrawListID draw_list = RD::draw_list_begin(framebuffer);
+			uint32_t push_constant[4] = {};
+
+			RD::draw_list_bind_render_pipeline(draw_list,
+				shared->cluster_render_shader_pipelines[use_msaa
+						? ClusterBuilderSharedDataRD::CLUSTER_PIPELINE_MSAA
+						: ClusterBuilderSharedDataRD::CLUSTER_PIPELINE_NORMAL]);
+			RD::draw_list_bind_uniform_set(draw_list, cluster_render_uniform_set, 0);
+
+			for (uint32_t i = 0; i < render_element_count; i++) {
+				push_constant[0] = i;
+				switch (render_elements[i].type) {
+				case ELEMENT_TYPE_OMNI_LIGHT: {
+					RD::draw_list_bind_vertex_array(draw_list, shared->sphere_vertex_array);
+					RD::draw_list_bind_index_array(draw_list, shared->sphere_index_array);
+				} break;
+				case ELEMENT_TYPE_SPOT_LIGHT: {
+					if (render_elements[i].has_wide_spot_angle) {
+						RD::draw_list_bind_vertex_array(draw_list, shared->sphere_vertex_array);
+						RD::draw_list_bind_index_array(draw_list, shared->sphere_index_array);
+					}
+					else {
+						RD::draw_list_bind_vertex_array(draw_list, shared->cone_vertex_array);
+						RD::draw_list_bind_index_array(draw_list, shared->cone_index_array);
+					}
+				} break;
+				case ELEMENT_TYPE_AREA_LIGHT:
+				case ELEMENT_TYPE_DECAL:
+				case ELEMENT_TYPE_REFLECTION_PROBE:
+				default: {
+					RD::draw_list_bind_vertex_array(draw_list, shared->box_vertex_array);
+					RD::draw_list_bind_index_array(draw_list, shared->box_index_array);
+				} break;
+				}
+
+				RD::draw_list_set_push_constant(draw_list, push_constant, sizeof(push_constant));
+				RD::draw_list_draw(draw_list, true, 1);
+			}
+			RD::draw_list_end();
+		}
+
+		{
+			RD::ComputeListID compute_list = RD::compute_list_begin();
+			RD::compute_list_bind_compute_pipeline(compute_list, shared->cluster_store_shader_pipeline);
+			RD::compute_list_bind_uniform_set(compute_list, cluster_store_uniform_set, 0);
+
+			uint32_t store_pc[8] = {};
+			store_pc[0] = render_element_max / 32 + render_element_max;
+			store_pc[1] = render_element_max / 32;
+			store_pc[2] = cluster_screen_size.x;
+			store_pc[3] = cluster_screen_size.y;
+			store_pc[4] = Math::division_round_up(render_element_count, 32U);
+			store_pc[5] = max_elements_by_type / 32;
+
+			RD::compute_list_set_push_constant(compute_list, store_pc, sizeof(store_pc));
+			RD::compute_list_dispatch_threads(compute_list, cluster_screen_size.x, cluster_screen_size.y, 1);
+			RD::compute_list_end();
+		}
+	}
+}
 
 #include "servers/display/display_server.h"
 
@@ -28068,16 +29720,7 @@ void ShaderRD::_allocate_placeholders(Version* p_version, int p_group)
 
 void ShaderRD::_compile_ensure_finished(Version* p_version)
 {
-	if (std::get<17>(*p_version) || std::get<14>(*p_version).is_empty() || std::get<15>(*p_version)) {
-		return;
-	}
-
-	// Wait for compilation of existing groups if necessary.
-	for (int i = 0; i < group_enabled.size(); i++) {
-		if (group_enabled[i]) {
-			_compile_version_end(p_version, i);
-		}
-	}
+	(void)p_version;
 }
 
 void ShaderRD::_version_set(Version* p_version, const HashMap<String, String>& p_code,
@@ -28096,14 +29739,6 @@ void ShaderRD::_version_set(Version* p_version, const HashMap<String, String>& p
 	std::get<16>(*p_version) = true;
 	if (std::get<17>(*p_version)) {
 		_initialize_version(p_version);
-		for (int i = 0; i < group_enabled.size(); i++) {
-			if (!group_enabled[i]) {
-				_allocate_placeholders(p_version, i);
-				continue;
-			}
-			_compile_version_start(p_version, i);
-		}
-		std::get<17>(*p_version) = false;
 	}
 }
 
@@ -28175,16 +29810,7 @@ bool ShaderRD::version_is_valid(RID p_version)
 
 	if (std::get<16>(*version)) {
 		_initialize_version(version);
-		for (int i = 0; i < group_enabled.size(); i++) {
-			if (!group_enabled[i]) {
-				_allocate_placeholders(version, i);
-				continue;
-			}
-			_compile_version_start(version, i);
-		}
 	}
-
-	_compile_ensure_finished(version);
 
 	return std::get<15>(*version);
 }
@@ -28244,11 +29870,21 @@ void ShaderRD::enable_group(int p_group)
 
 	group_enabled.write[p_group] = true;
 
-	// Compile all versions again to include the new group.
+	// Replace any already-allocated placeholders in this group; untouched variants compile lazily.
+	const LocalVector<int>& group_variants = group_to_variant_map[p_group];
 	for (const RID& version_rid : version_owner.get_owned_list()) {
 		Version* version = version_owner.get_or_null(version_rid);
 		std::get<0>(*version)->lock();
-		_compile_version_start(version, p_group);
+		if (!std::get<16>(*version) && !std::get<14>(*version).is_empty()) {
+			CompileData compile_data(version, p_group);
+			for (uint32_t i = 0; i < group_variants.size(); i++) {
+				int vid = group_variants[i];
+				if (std::get<14>(*version)[vid].is_valid() &&
+					std::get<13>(*version)[vid].is_empty()) {
+					_compile_variant(i, compile_data);
+				}
+			}
+		}
 		std::get<0>(*version)->unlock();
 	}
 }
@@ -28603,10 +30239,14 @@ void ShaderRD::_compile_version_end(ShaderRD::Version* p_version, int p_group)
 
 void ShaderRD::_initialize_version(ShaderRD::Version* p_version)
 {
-	std::get<14>(*p_version).resize(variant_defines.size());
-	std::get<13>(*p_version).resize(variant_defines.size());
-	std::get<17>(*p_version) = false;
+	_clear_version(p_version);
+
+	std::get<15>(*p_version) = true;
 	std::get<16>(*p_version) = false;
+	std::get<17>(*p_version) = false;
+
+	std::get<14>(*p_version).resize_initialized(variant_defines.size());
+	std::get<13>(*p_version).resize(variant_defines.size());
 }
 
 void ShaderRD::_compile_variant(uint32_t p_variant, CompileData p_data)
@@ -29180,6 +30820,9 @@ RendererRD::MaterialStorage::ShaderData::~ShaderData()
 		break;
 	case SHADER_TYPE_SKY:
 		ERR_FAIL_NULL(RendererSceneRenderRD::data);
+		for (int i = 0; i < 9; i++) {
+			pipelines[i].clear();
+		}
 		if (version.is_valid()) {
 			RendererSceneRenderRD::data->sky.sky_shader.version_free(version);
 		}
@@ -29493,7 +31136,16 @@ void RendererRD::MaterialStorage::shader_free(RID p_rid)
 		}
 
 		// clear data if exists
-		memdelete(std::get<1>(*shader));
+		if (std::get<1>(*shader)) {
+			if (std::get<4>(*shader) == SHADER_TYPE_3D) {
+				Pair<ShaderRD*, RID> native = std::get<1>(*shader)->get_native_shader_and_version();
+				std::get<1>(*shader)->set_code(String());
+				if (native.first && native.second.is_valid()) {
+					native.first->version_free(native.second);
+				}
+			}
+			memdelete(std::get<1>(*shader));
+		}
 	}
 
 	if (std::get<7>(*shader)) {
@@ -30052,6 +31704,75 @@ void RendererRD::MaterialStorage::ShaderData::set_code(const String& p_code)
 		texture_uniforms = std::get<1>(gen_code);
 		valid = true;
 	}
+	else if (shader_type == SHADER_TYPE_SKY) {
+		code = p_code;
+		valid = false;
+		ubo_size = 0;
+		uniforms.clear();
+		for (int i = 0; i < 9; i++) {
+			pipelines[i].clear();
+		}
+		if (code.is_empty() || !RendererSceneRenderRD::data) {
+			return;
+		}
+		ShaderCompiler::GeneratedCode gen_code;
+		ShaderCompiler::IdentifierActions actions;
+		std::get<0>(actions)["sky"] = ShaderCompiler::STAGE_FRAGMENT;
+		uses_time = false;
+		uses_position = false;
+		uses_half_res = false;
+		uses_quarter_res = false;
+		uses_light = false;
+		std::get<2>(actions)["use_half_res"] = &uses_half_res;
+		std::get<2>(actions)["use_quarter_res"] = &uses_quarter_res;
+		std::get<3>(actions)["TIME"] = &uses_time;
+		std::get<3>(actions)["POSITION"] = &uses_position;
+		std::get<3>(actions)["LIGHT0_ENABLED"] = &uses_light;
+		std::get<3>(actions)["LIGHT0_ENERGY"] = &uses_light;
+		std::get<3>(actions)["LIGHT0_DIRECTION"] = &uses_light;
+		std::get<3>(actions)["LIGHT0_COLOR"] = &uses_light;
+		std::get<3>(actions)["LIGHT0_SIZE"] = &uses_light;
+		std::get<3>(actions)["LIGHT1_ENABLED"] = &uses_light;
+		std::get<3>(actions)["LIGHT1_ENERGY"] = &uses_light;
+		std::get<3>(actions)["LIGHT1_DIRECTION"] = &uses_light;
+		std::get<3>(actions)["LIGHT1_COLOR"] = &uses_light;
+		std::get<3>(actions)["LIGHT1_SIZE"] = &uses_light;
+		std::get<3>(actions)["LIGHT2_ENABLED"] = &uses_light;
+		std::get<3>(actions)["LIGHT2_ENERGY"] = &uses_light;
+		std::get<3>(actions)["LIGHT2_DIRECTION"] = &uses_light;
+		std::get<3>(actions)["LIGHT2_COLOR"] = &uses_light;
+		std::get<3>(actions)["LIGHT2_SIZE"] = &uses_light;
+		std::get<3>(actions)["LIGHT3_ENABLED"] = &uses_light;
+		std::get<3>(actions)["LIGHT3_ENERGY"] = &uses_light;
+		std::get<3>(actions)["LIGHT3_DIRECTION"] = &uses_light;
+		std::get<3>(actions)["LIGHT3_COLOR"] = &uses_light;
+		std::get<3>(actions)["LIGHT3_SIZE"] = &uses_light;
+		std::get<7>(actions) = &uniforms;
+
+		SkyRD& sky = RendererSceneRenderRD::data->sky;
+		Error err = sky.sky_shader_compiler.compile(RSE::SHADER_SKY, code, &actions, path, gen_code);
+		ERR_FAIL_COND_MSG(err != OK, "Sky shader compilation failed.");
+		if (version.is_null()) {
+			version = sky.sky_shader.version_create();
+		}
+		sky.sky_shader.version_set_code(version, std::get<6>(gen_code), std::get<4>(gen_code),
+			String(), std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code));
+		ERR_FAIL_COND(!sky.sky_shader.version_is_valid(version));
+
+		for (int i = 0; i < 9; i++) {
+			if (sky.sky_shader.is_variant_enabled(i)) {
+				RID shader_variant = sky.sky_shader.version_get_shader(version, i);
+				pipelines[i].setup(shader_variant, RDC::RENDER_PRIMITIVE_TRIANGLES,
+					RDC::PipelineRasterizationState(), RDC::PipelineMultisampleState(),
+					RDC::PipelineDepthStencilState(), RDC::PipelineColorBlendState::create_disabled(), 0);
+			}
+		}
+
+		ubo_size = std::get<3>(gen_code);
+		ubo_offsets = std::get<2>(gen_code);
+		texture_uniforms = std::get<1>(gen_code);
+		valid = true;
+	}
 }
 
 void RendererRD::MaterialStorage::global_shader_parameters_load_settings(bool p_load_uniforms) {}
@@ -30152,6 +31873,7 @@ void RendererRD::MaterialStorage::material_free(RID p_rid)
 	ERR_FAIL_NULL(material);
 
 	material_set_shader(p_rid, RID());
+	material->dependency.deleted_notify(p_rid);
 
 	if (material->data) {
 		memdelete(material->data);
@@ -33513,7 +35235,8 @@ RID RenderingDevice::uniform_set_create(
 			}
 		} break;
 
-		case RDC::UNIFORM_TYPE_UNIFORM_BUFFER: {
+		case RDC::UNIFORM_TYPE_UNIFORM_BUFFER:
+		case RDC::UNIFORM_TYPE_UNIFORM_BUFFER_DYNAMIC: {
 			uint32_t id_count = u.get_id_count();
 			for (uint32_t j = 0; j < id_count; j++) {
 				RID buffer_rid = u.get_id(j);
@@ -33531,11 +35254,18 @@ RID RenderingDevice::uniform_set_create(
 			}
 		} break;
 
-		case RDC::UNIFORM_TYPE_STORAGE_BUFFER: {
+		case RDC::UNIFORM_TYPE_STORAGE_BUFFER:
+		case RDC::UNIFORM_TYPE_STORAGE_BUFFER_DYNAMIC: {
 			uint32_t id_count = u.get_id_count();
 			for (uint32_t j = 0; j < id_count; j++) {
 				RID buffer_rid = u.get_id(j);
 				Buffer* buffer = data->storage_buffer_owner.get_or_null(buffer_rid);
+				if (!buffer && data->vertex_buffer_owner.owns(buffer_rid)) {
+					buffer = data->vertex_buffer_owner.get_or_null(buffer_rid);
+				}
+				if (!buffer && data->index_buffer_owner.owns(buffer_rid)) {
+					buffer = data->index_buffer_owner.get_or_null(buffer_rid);
+				}
 				ERR_FAIL_NULL_V(buffer, RID());
 				bu.ids.push_back(buffer->driver_id);
 				referenced_resources.push_back(buffer_rid);
@@ -34156,6 +35886,137 @@ void RenderingDevice::draw_list_draw(
 	}
 
 	data->draw_list.st_draw_count++;
+}
+
+void RenderingDevice::draw_list_draw_indirect(DrawListID p_list, bool p_use_indices, RID p_buffer,
+	uint32_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
+{
+	(void)p_list;
+	ERR_RENDER_THREAD_GUARD();
+
+	ERR_FAIL_COND(!data->draw_list.active);
+
+	Buffer* buffer = data->storage_buffer_owner.get_or_null(p_buffer);
+	ERR_FAIL_NULL(buffer);
+
+	ERR_FAIL_COND_MSG(!(buffer->usage & RDD::BUFFER_USAGE_INDIRECT_BIT),
+		"Buffer provided was not created to do indirect dispatch.");
+
+#ifdef DEBUG_ENABLED
+	ERR_FAIL_COND_MSG(!data->draw_list.val_pipeline_active,
+		"No render pipeline was set before attempting to draw.");
+	if (data->draw_list.val_pipeline_vertex_format != RDC::INVALID_ID) {
+		ERR_FAIL_COND_MSG(data->draw_list.val_vertex_format == RDC::INVALID_ID,
+			"No vertex array was bound, and render pipeline expects vertices.");
+		ERR_FAIL_COND_MSG(data->draw_list.val_pipeline_vertex_format !=
+							  data->draw_list.val_vertex_format,
+			"The vertex format used to create the pipeline does not match the vertex format "
+			"bound.");
+	}
+
+	if (data->draw_list.val_pipeline_push_constant_size > 0) {
+		ERR_FAIL_COND_MSG(!data->draw_list.val_pipeline_push_constant_supplied,
+			"The shader in this pipeline requires a push constant to be set before drawing, but "
+			"it's not present.");
+	}
+#endif
+
+	thread_local LocalVector<RDD::UniformSetID> valid_descriptor_ids;
+	valid_descriptor_ids.clear();
+	valid_descriptor_ids.resize(data->draw_list.st_set_count);
+	uint32_t valid_set_count = 0;
+	uint32_t first_set_index = 0;
+	uint32_t last_set_index = 0;
+	bool found_first_set = false;
+
+	for (uint32_t i = 0; i < data->draw_list.st_set_count; i++) {
+		if (data->draw_list.st_set_pipeline_expected_format[i] == 0) {
+			continue;
+		}
+		if (!data->draw_list.st_set_bound[i] && !found_first_set) {
+			first_set_index = i;
+			found_first_set = true;
+		}
+		if (!data->driver->api_trait_get(RDD::API_TRAIT_HONORS_PIPELINE_BARRIERS)) {
+			data->draw_graph.add_draw_list_uniform_set_prepare_for_use(
+				data->draw_list.st_pipeline_shader_driver_id,
+				data->draw_list.st_set_uniform_set_driver_id[i], i);
+		}
+	}
+
+	for (uint32_t i = first_set_index; i < data->draw_list.st_set_count; i++) {
+		if (data->draw_list.st_set_pipeline_expected_format[i] == 0) {
+			continue;
+		}
+		if (!data->draw_list.st_set_bound[i]) {
+			UniformSet* uniform_set =
+				data->uniform_set_owner.get_or_null(data->draw_list.st_set_uniform_set[i]);
+			ERR_FAIL_NULL(uniform_set);
+			_uniform_set_update_shared(uniform_set);
+
+			data->draw_graph.add_draw_list_usages(
+				std::get<5>(*uniform_set), std::get<6>(*uniform_set));
+			data->draw_list.st_set_bound[i] = true;
+
+			if (data->descriptor_set_batching) {
+				if (i - last_set_index > 1) {
+					data->draw_graph.add_draw_list_bind_uniform_sets(
+						data->draw_list.st_pipeline_shader_driver_id, valid_descriptor_ids,
+						first_set_index, valid_set_count);
+					first_set_index = i;
+					valid_set_count = 1;
+					valid_descriptor_ids[0] = data->draw_list.st_set_uniform_set_driver_id[i];
+				}
+				else {
+					valid_descriptor_ids[valid_set_count] =
+						data->draw_list.st_set_uniform_set_driver_id[i];
+					valid_set_count++;
+				}
+				last_set_index = i;
+			}
+			else {
+				data->draw_graph.add_draw_list_bind_uniform_set(
+					data->draw_list.st_pipeline_shader_driver_id,
+					data->draw_list.st_set_uniform_set_driver_id[i], i);
+			}
+		}
+	}
+
+	if (data->descriptor_set_batching && valid_set_count > 0) {
+		data->draw_graph.add_draw_list_bind_uniform_sets(
+			data->draw_list.st_pipeline_shader_driver_id, valid_descriptor_ids, first_set_index,
+			valid_set_count);
+	}
+
+	if (p_use_indices) {
+#ifdef DEBUG_ENABLED
+		ERR_FAIL_COND_MSG(!data->draw_list.val_index_array_count,
+			"Draw command requested indices, but no index buffer was set.");
+		ERR_FAIL_COND_MSG(data->draw_list.val_pipeline_uses_restart_indices !=
+							  data->draw_list.val_index_buffer_uses_restart_indices,
+			"The usage of restart indices in index buffer does not match the render primitive in "
+			"the pipeline.");
+#endif
+		ERR_FAIL_COND_MSG(p_offset + 20 > buffer->size,
+			"Offset provided (+20) is past the end of buffer.");
+		data->draw_graph.add_draw_list_draw_indexed_indirect(
+			buffer->driver_id, p_offset, p_draw_count, p_stride);
+	}
+	else {
+		ERR_FAIL_COND_MSG(p_offset + 16 > buffer->size,
+			"Offset provided (+16) is past the end of buffer.");
+		data->draw_graph.add_draw_list_draw_indirect(
+			buffer->driver_id, p_offset, p_draw_count, p_stride);
+	}
+
+	data->draw_list.st_draw_count++;
+
+	if (buffer->draw_tracker != nullptr) {
+		data->draw_graph.add_draw_list_usage(
+			buffer->draw_tracker, RDG::RESOURCE_USAGE_INDIRECT_BUFFER_READ);
+	}
+
+	_check_transfer_worker_buffer(buffer);
 }
 
 void RenderingDevice::draw_list_set_viewport(DrawListID p_list, const Rect2& p_rect)
@@ -61428,7 +63289,13 @@ void RendererRD::TextureStorage::update_decal_buffer(
 		dd.lower_fade = std::get<11>(*decal);
 
 		// hook for subclass to do further processing.
-		RendererSceneRenderRD::setup_added_decal(xform, decal_extents);
+		if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+			RendererSceneRenderImplementation::RenderForwardClustered::setup_added_decal(xform, decal_extents);
+		}
+	}
+
+	if (decal_count > 0 && decal_buffer.is_valid()) {
+		RD::buffer_update(decal_buffer, 0, sizeof(DecalData) * decal_count, decals);
 	}
 }
 
@@ -64116,6 +65983,48 @@ void RendererRD::LightStorage::free_light_data()
 	}
 }
 
+void RendererRD::LightStorage::initialize()
+{
+	directional_shadow_size = 4096;
+	directional_shadow_use_16_bits = true;
+	using_lightmap_array = true;
+
+	uint64_t textures_per_stage = RD::limit_get(RDC::LIMIT_MAX_TEXTURES_PER_SHADER_STAGE);
+	int lm_count = (textures_per_stage <= 256) ? 32 : 1024;
+	lightmap_textures.resize(lm_count);
+	shadowmask_textures.resize(lm_count);
+
+	RID default_white_array = TextureStorage::texture_rd_get_default(TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE);
+	for (int i = 0; i < lm_count; i++) {
+		lightmap_textures.write[i] = default_white_array;
+		shadowmask_textures.write[i] = default_white_array;
+	}
+}
+
+void RendererRD::LightStorage::set_max_lights(const uint32_t p_max_lights)
+{
+	free_light_data();
+	max_lights = p_max_lights;
+
+	uint32_t light_buffer_size = max_lights * sizeof(LightData);
+	omni_lights = memnew_arr(LightData, max_lights);
+	omni_light_buffer = RD::storage_buffer_create(light_buffer_size);
+	omni_light_sort = memnew_arr_template<InstanceSort<LightInstance, Light>>(max_lights);
+
+	spot_lights = memnew_arr(LightData, max_lights);
+	spot_light_buffer = RD::storage_buffer_create(light_buffer_size);
+	spot_light_sort = memnew_arr_template<InstanceSort<LightInstance, Light>>(max_lights);
+
+	area_lights = memnew_arr(LightData, max_lights);
+	area_light_buffer = RD::storage_buffer_create(light_buffer_size);
+	area_light_sort = memnew_arr_template<InstanceSort<LightInstance, Light>>(max_lights);
+
+	max_directional_lights = RendererSceneRender::MAX_DIRECTIONAL_LIGHTS;
+	uint32_t directional_light_buffer_size = max_directional_lights * sizeof(DirectionalLightData);
+	directional_lights = memnew_arr(DirectionalLightData, max_directional_lights);
+	directional_light_buffer = RD::uniform_buffer_create(directional_light_buffer_size);
+}
+
 void RendererRD::LightStorage::update_light_buffers(RenderDataRD* p_render_data,
 	const PagedArray<RID>& p_lights, const Transform3D& p_camera_transform, RID p_shadow_atlas,
 	bool p_using_shadows, uint32_t& r_directional_light_count, uint32_t& r_positional_light_count,
@@ -64714,10 +66623,25 @@ void RendererRD::LightStorage::update_light_buffers(RenderDataRD* p_render_data,
 		light_instance->cull_mask = light->cull_mask;
 
 		// hook for subclass to do further processing.
-		RendererSceneRenderRD::setup_added_light(
-			type, light_transform, radius, spot_angle, area_size);
+		if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+			RendererSceneRenderImplementation::RenderForwardClustered::setup_added_light(
+				type, light_transform, radius, spot_angle, area_size);
+		}
 
 		r_positional_light_count++;
+	}
+
+	if (omni_light_count && omni_light_buffer.is_valid()) {
+		RD::buffer_update(omni_light_buffer, 0, sizeof(LightData) * omni_light_count, omni_lights);
+	}
+	if (spot_light_count && spot_light_buffer.is_valid()) {
+		RD::buffer_update(spot_light_buffer, 0, sizeof(LightData) * spot_light_count, spot_lights);
+	}
+	if (area_light_count && area_light_buffer.is_valid()) {
+		RD::buffer_update(area_light_buffer, 0, sizeof(LightData) * area_light_count, area_lights);
+	}
+	if (r_directional_light_count && directional_light_buffer.is_valid()) {
+		RD::buffer_update(directional_light_buffer, 0, sizeof(DirectionalLightData) * r_directional_light_count, directional_lights);
 	}
 }
 
@@ -65043,9 +66967,14 @@ Dependency* RendererRD::LightStorage::reflection_probe_get_dependency(RID p_prob
 
 void RendererRD::LightStorage::reflection_atlas_free(RID p_ref_atlas)
 {
+	if (p_ref_atlas.is_null() || !reflection_atlas_owner.owns(p_ref_atlas)) {
+		return;
+	}
 	reflection_atlas_set_size(p_ref_atlas, 0, 0);
 	ReflectionAtlas* ra = reflection_atlas_owner.get_or_null(p_ref_atlas);
-	memdelete(std::get<13>(*ra));
+	if (ra && std::get<13>(*ra)) {
+		memdelete(std::get<13>(*ra));
+	}
 	reflection_atlas_owner.free(p_ref_atlas);
 }
 
@@ -65594,7 +67523,13 @@ void RendererRD::LightStorage::update_reflection_probe_buffer(RenderDataRD* p_re
 		MaterialStorage::store_transform(proj, reflection_ubo.local_matrix);
 
 		// hook for subclass to do further processing.
-		RendererSceneRenderRD::setup_added_reflection_probe(transform, extents);
+		if (RendererSceneRenderImplementation::RenderForwardClustered::is_initialized()) {
+			RendererSceneRenderImplementation::RenderForwardClustered::setup_added_reflection_probe(transform, extents);
+		}
+	}
+
+	if (reflection_count > 0 && reflection_buffer.is_valid()) {
+		RD::buffer_update(reflection_buffer, 0, reflection_count * sizeof(ReflectionData), reflections);
 	}
 }
 
@@ -65935,6 +67870,9 @@ RID RendererRD::LightStorage::shadow_atlas_create()
 
 void RendererRD::LightStorage::shadow_atlas_free(RID p_atlas)
 {
+	if (p_atlas.is_null() || !shadow_atlas_owner.owns(p_atlas)) {
+		return;
+	}
 	shadow_atlas_set_size(p_atlas, 0);
 	shadow_atlas_owner.free(p_atlas);
 }
@@ -66814,6 +68752,9 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 	if (new_surface.index_count) {
 		bool is_index_16 = new_surface.vertex_count <= 65536 && new_surface.vertex_count > 0;
 
+		s->index_buffer = RD::index_buffer_create(new_surface.index_count,
+			is_index_16 ? RDC::INDEX_BUFFER_FORMAT_UINT16 : RDC::INDEX_BUFFER_FORMAT_UINT32,
+			new_surface.index_data);
 		s->index_buffer_size = new_surface.index_data.size();
 		s->index_count = new_surface.index_count;
 		s->index_array =
@@ -66824,6 +68765,9 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 
 			for (int i = 0; i < new_surface.lods.size(); i++) {
 				uint32_t indices = new_surface.lods[i].second.size() / (is_index_16 ? 2 : 4);
+				std::get<2>(s->lods[i]) = RD::index_buffer_create(indices,
+					is_index_16 ? RDC::INDEX_BUFFER_FORMAT_UINT16 : RDC::INDEX_BUFFER_FORMAT_UINT32,
+					new_surface.lods[i].second);
 				std::get<3>(s->lods[i]) = new_surface.lods[i].second.size();
 				std::get<4>(s->lods[i]) =
 					RD::index_array_create(std::get<2>(s->lods[i]), 0, indices);
@@ -70777,7 +72721,34 @@ RID RenderSceneBuffersRD::get_texture_slice_view(const String& p_context,
 	const String& p_texture_name, const uint32_t p_layer, const uint32_t p_mipmap,
 	const uint32_t p_layers, const uint32_t p_mipmaps, RD::TextureView p_view)
 {
-	return RID();
+	NTKey key(p_context, p_texture_name);
+	ERR_FAIL_COND_V(!named_textures.has(key), RID());
+	NamedTexture& named_texture = named_textures[key];
+	ERR_FAIL_COND_V(named_texture.second.first.is_null(), RID());
+
+	ERR_FAIL_UNSIGNED_INDEX_V(p_layer, named_texture.first.first.array_layers, RID());
+	ERR_FAIL_COND_V(p_layers == 0, RID());
+	ERR_FAIL_COND_V(p_layer + p_layers > named_texture.first.first.array_layers, RID());
+	ERR_FAIL_UNSIGNED_INDEX_V(p_mipmap, named_texture.first.first.mipmaps, RID());
+	ERR_FAIL_COND_V(p_mipmaps == 0, RID());
+	ERR_FAIL_COND_V(p_mipmap + p_mipmaps > named_texture.first.first.mipmaps, RID());
+
+	RD::TextureView default_view = RD::TextureView();
+	if (p_layer == 0 && p_mipmap == 0 && named_texture.first.first.array_layers == p_layers &&
+		named_texture.first.first.mipmaps == p_mipmaps && p_view == default_view) {
+		return named_texture.second.first;
+	}
+
+	NTSliceKey slice_key(p_layer, p_layers, p_mipmap, p_mipmaps, p_view);
+	if (named_texture.second.second.first.has(slice_key)) {
+		return named_texture.second.second.first[slice_key];
+	}
+
+	RID& slice = named_texture.second.second.first[slice_key];
+	slice = RD::texture_create_shared_from_slice(p_view, named_texture.second.first, p_layer,
+		p_mipmap, p_mipmaps,
+		p_layers > 1 ? RDC::TEXTURE_SLICE_2D_ARRAY : RDC::TEXTURE_SLICE_2D, p_layers);
+	return slice;
 }
 
 RID RenderSceneBuffersRD::get_texture_slice(const String& p_context,
@@ -71220,12 +73191,37 @@ RID RenderSceneBuffersRD::create_texture_from_format(const String& p_context,
 	const String& p_texture_name, const RDC::TextureFormat& p_texture_format,
 	RD::TextureView p_view, bool p_unique)
 {
-	return RID();
+	NTKey key(p_context, p_texture_name);
+	if (named_textures.has(key)) {
+		return named_textures[key].second.first;
+	}
+
+	NamedTexture& named_texture = named_textures[key];
+	named_texture.first.first = p_texture_format;
+	named_texture.first.second = p_unique;
+	named_texture.second.first = RD::texture_create(p_texture_format, p_view);
+	update_sizes(named_texture);
+	return named_texture.second.first;
 }
 
-RID RenderSceneBuffersRD::create_texture_view(
-	String const&, String const&, String const&, RenderingDevice::TextureView)
+RID RenderSceneBuffersRD::create_texture_view(const String& p_context,
+	const String& p_texture_name, const String& p_view_name, RenderingDevice::TextureView p_view)
 {
+	NTKey view_key(p_context, p_view_name);
+	if (named_textures.has(view_key)) {
+		return named_textures[view_key].second.first;
+	}
+
+	NTKey key(p_context, p_texture_name);
+	ERR_FAIL_COND_V(!named_textures.has(key), RID());
+
+	NamedTexture& named_texture = named_textures[key];
+	NamedTexture& view_texture = named_textures[view_key];
+	view_texture.first.first = named_texture.first.first;
+	view_texture.first.second = named_texture.first.second;
+	view_texture.second.first = RD::texture_create_shared(p_view, named_texture.second.first);
+	update_sizes(view_texture);
+	return view_texture.second.first;
 }
 
 Transform3D RenderSceneDataRD::get_cam_transform() const { return cam_transform; }
@@ -71538,6 +73534,14 @@ void RenderSceneDataRD::update_ubo(RID p_uniform_buffer, RSE::ViewportDebugDraw 
 		prev_ubo.time -= time_step;
 	}
 	uniform_buffer = p_uniform_buffer;
+	if (uniform_buffer.is_valid()) {
+		RD::buffer_update(uniform_buffer, 0, sizeof(UBODATA), &ubo_data);
+	}
+}
+
+RID RenderSceneDataRD::create_uniform_buffer()
+{
+	return RD::uniform_buffer_create(sizeof(UBODATA));
 }
 
 RID RenderSceneDataRD::get_uniform_buffer() const { return uniform_buffer; }
@@ -72432,7 +74436,8 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 		RID pipeline_rd;
 		const uint32_t ubershader_iterations = 2;
 		bool pipeline_valid = false;
-		while (pipeline_key.ubershader < ubershader_iterations) {
+		for (uint32_t ubershader_idx = 0; ubershader_idx < ubershader_iterations; ubershader_idx++) {
+			pipeline_key.ubershader = ubershader_idx;
 			// Skeleton and blend shape.
 			RD::VertexFormatID vertex_format = -1;
 			bool pipeline_motion_vectors =
@@ -72462,6 +74467,26 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			}
 
 			pipeline_hash = pipeline_key.hash();
+
+			if (shader != prev_shader || pipeline_hash != prev_pipeline_hash) {
+				RSE::PipelineSource pipeline_source = pipeline_key.ubershader
+					? RSE::PIPELINE_SOURCE_DRAW
+					: RSE::PIPELINE_SOURCE_SPECIALIZATION;
+				pipeline_rd = shader->pipeline_hash_map.get_pipeline(
+					pipeline_key, pipeline_hash, true, pipeline_source);
+
+				if (pipeline_rd.is_valid()) {
+					pipeline_valid = true;
+					prev_shader = shader;
+					prev_pipeline_hash = pipeline_hash;
+					break;
+				}
+			}
+			else {
+				// The same pipeline is bound already.
+				pipeline_valid = true;
+				break;
+			}
 		}
 
 		if (pipeline_valid) {
@@ -73200,6 +75225,10 @@ void RenderForwardClustered::_setup_lightmaps(const RenderDataRD* p_render_data,
 		data->scene_state.lightmap_has_sh[i] = RendererRD::LightStorage::lightmap_uses_spherical_harmonics(lightmap);
 
 		data->scene_state.lightmaps_used++;
+	}
+	if (data->scene_state.lightmaps_used > 0 && data->scene_state.lightmap_buffer.is_valid()) {
+		RD::buffer_update(data->scene_state.lightmap_buffer, 0,
+			sizeof(LightmapData) * data->scene_state.lightmaps_used, data->scene_state.lightmaps);
 	}
 }
 
@@ -74143,6 +76172,16 @@ void RenderForwardClustered::_render_scene(
 		}
 
 		switch (bg_mode) {
+		case RSE::ENV_BG_CLEAR_COLOR:
+		case RSE::ENV_BG_COLOR: {
+			clear_color = bg_mode == RSE::ENV_BG_CLEAR_COLOR
+				? p_default_bg_color
+				: RendererSceneRender::environment_get_bg_color(p_render_data->environment);
+			clear_color = clear_color.srgb_to_linear();
+			clear_color.r *= bg_energy_multiplier;
+			clear_color.g *= bg_energy_multiplier;
+			clear_color.b *= bg_energy_multiplier;
+		} break;
 		case RSE::ENV_BG_SKY: {
 			draw_sky = !p_render_data->transparent_bg;
 		} break;
@@ -77439,40 +79478,13 @@ void RenderForwardClustered::_update_dirty_geometry_instances()
 
 void RenderForwardClustered::_update_dirty_geometry_pipelines()
 {
-	if (data->global_pipeline_data_required != data->global_pipeline_data_compiled) {
-		// Go through the entire list of surfaces and compile pipelines for everything again.
-		SelfList<GeometryInstanceSurfaceDataCache>* list =
-			data->geometry_surface_compilation_all_list.first();
-		while (list != nullptr) {
-			GeometryInstanceSurfaceDataCache* surface_cache = list->self();
-			_mesh_generate_all_pipelines_for_surface_cache(
-				surface_cache, data->global_pipeline_data_required);
-
-			if (surface_cache->compilation_dirty_element.in_list()) {
-				// Remove any elements from the dirty list as they don't need to be processed again.
-				data->geometry_surface_compilation_dirty_list.remove(
-					&surface_cache->compilation_dirty_element);
-			}
-
-			list = list->next();
-		}
-
-		data->global_pipeline_data_compiled = data->global_pipeline_data_required;
+	// Pipelines are compiled synchronously on demand for drawn passes in _render_list_template;
+	// drain the dirty queue without speculative pre-warming of unused passes on the main thread.
+	while (data->geometry_surface_compilation_dirty_list.first() != nullptr) {
+		data->geometry_surface_compilation_dirty_list.first()->self()
+			->compilation_dirty_element.remove_from_list();
 	}
-	else {
-		// Compile pipelines only for the dirty list.
-		if (!data->geometry_surface_compilation_dirty_list.first()) {
-			return;
-		}
-
-		while (data->geometry_surface_compilation_dirty_list.first() != nullptr) {
-			GeometryInstanceSurfaceDataCache* surface_cache =
-				data->geometry_surface_compilation_dirty_list.first()->self();
-			_mesh_generate_all_pipelines_for_surface_cache(
-				surface_cache, data->global_pipeline_data_compiled);
-			surface_cache->compilation_dirty_element.remove_from_list();
-		}
-	}
+	data->global_pipeline_data_compiled = data->global_pipeline_data_required;
 }
 
 void RenderForwardClustered::_geometry_instance_dependency_changed(
@@ -77745,7 +79757,119 @@ void RenderForwardClustered::initialize()
 		return;
 	}
 	data = memnew(Data);
-	SceneShaderForwardClustered::initialize();
+
+	{
+		String defines;
+		defines += "\n#define SHADER_IS_SRGB false\n";
+		defines += "\n#define SHADER_SPACE_FAR 0.0\n";
+		defines += "\n#define MAX_ROUGHNESS_LOD " + itos(RendererSceneRenderRD::get_roughness_layers() - 1) + ".0\n";
+		if (RendererSceneRenderRD::is_using_radiance_octmap_array()) {
+			defines += "\n#define USE_RADIANCE_OCTMAP_ARRAY \n";
+		}
+		defines += "\n#define SDFGI_OCT_SIZE " + itos(RendererRD::GI::sdfgi_get_lightprobe_octahedron_size()) + "\n";
+		defines += "\n#define MAX_DIRECTIONAL_LIGHT_DATA_STRUCTS " + itos(RendererSceneRender::MAX_DIRECTIONAL_LIGHTS) + "\n";
+
+		data->scene_state.max_lightmaps = MAX_LIGHTMAPS;
+		defines += "\n#define MAX_LIGHTMAP_TEXTURES " + itos(data->scene_state.max_lightmaps) + "\n";
+		defines += "\n#define MAX_LIGHTMAPS " + itos(data->scene_state.max_lightmaps) + "\n";
+		data->scene_state.lightmap_buffer =
+			RD::storage_buffer_create(sizeof(LightmapData) * data->scene_state.max_lightmaps);
+
+		data->scene_state.max_lightmap_captures = 2048;
+		data->scene_state.lightmap_captures =
+			memnew_arr(LightmapCaptureData, data->scene_state.max_lightmap_captures);
+		data->scene_state.lightmap_capture_buffer =
+			RD::storage_buffer_create(sizeof(LightmapCaptureData) * data->scene_state.max_lightmap_captures);
+
+		defines += "\n#define MATERIAL_UNIFORM_SET " + itos(MATERIAL_UNIFORM_SET) + "\n";
+#ifdef REAL_T_IS_DOUBLE
+		defines += "\n#define USE_DOUBLE_PRECISION \n";
+#endif
+		SceneShaderForwardClustered::initialize(defines);
+	}
+
+	{
+		RDC::SamplerState sampler;
+		sampler.mag_filter = RDC::SAMPLER_FILTER_NEAREST;
+		sampler.min_filter = RDC::SAMPLER_FILTER_NEAREST;
+		sampler.enable_compare = true;
+		sampler.compare_op = RDC::COMPARE_OP_GREATER;
+		data->shadow_sampler = RD::sampler_create(sampler);
+	}
+
+	{
+		Vector<String> modes;
+		modes.push_back("\n");
+		data->best_fit_normal_shader.initialize(modes);
+		data->best_fit_normal_shader_version = data->best_fit_normal_shader.version_create();
+		RID shader = data->best_fit_normal_shader.version_get_shader(data->best_fit_normal_shader_version, 0);
+		ERR_FAIL_COND(shader.is_null());
+		data->best_fit_normal_pipeline = RD::compute_pipeline_create(shader);
+
+		RDC::TextureFormat tformat;
+		tformat.format = RDC::DATA_FORMAT_R8_UNORM;
+		tformat.width = 1024;
+		tformat.height = 1024;
+		tformat.usage_bits = RDC::TEXTURE_USAGE_SAMPLING_BIT | RDC::TEXTURE_USAGE_STORAGE_BIT;
+		tformat.texture_type = RDC::TEXTURE_TYPE_2D;
+		data->best_fit_normal_texture = RD::texture_create(tformat, RD::TextureView());
+
+		Vector<RD::Uniform> uniforms;
+		RD::Uniform u;
+		u.binding = 0;
+		u.uniform_type = RDC::UNIFORM_TYPE_IMAGE;
+		u.append_id(data->best_fit_normal_texture);
+		uniforms.push_back(u);
+		RID uniform_set = RD::uniform_set_create(uniforms, shader, 0);
+
+		RD::ComputeListID compute_list = RD::compute_list_begin();
+		RD::compute_list_bind_compute_pipeline(compute_list, data->best_fit_normal_pipeline);
+		RD::compute_list_bind_uniform_set(compute_list, uniform_set, 0);
+		RD::compute_list_dispatch_threads(compute_list, tformat.width, tformat.height, 1);
+		RD::compute_list_end();
+	}
+
+	{
+		Vector<String> modes;
+		modes.push_back("\n");
+		data->dfg_lut_shader.initialize(modes);
+		data->dfg_lut_shader_version = data->dfg_lut_shader.version_create();
+		RID shader = data->dfg_lut_shader.version_get_shader(data->dfg_lut_shader_version, 0);
+		ERR_FAIL_COND(shader.is_null());
+		data->dfg_lut_pipeline = RD::compute_pipeline_create(shader);
+
+		RDC::TextureFormat tformat;
+		tformat.format = RDC::DATA_FORMAT_R16G16_SFLOAT;
+		tformat.width = 128;
+		tformat.height = 128;
+		tformat.usage_bits = RDC::TEXTURE_USAGE_SAMPLING_BIT | RDC::TEXTURE_USAGE_STORAGE_BIT;
+		tformat.texture_type = RDC::TEXTURE_TYPE_2D;
+		data->dfg_lut_texture = RD::texture_create(tformat, RD::TextureView());
+
+		Vector<RD::Uniform> uniforms;
+		RD::Uniform u;
+		u.binding = 0;
+		u.uniform_type = RDC::UNIFORM_TYPE_IMAGE;
+		u.append_id(data->dfg_lut_texture);
+		uniforms.push_back(u);
+		RID uniform_set = RD::uniform_set_create(uniforms, shader, 0);
+
+		RD::ComputeListID compute_list = RD::compute_list_begin();
+		RD::compute_list_bind_compute_pipeline(compute_list, data->dfg_lut_pipeline);
+		RD::compute_list_bind_uniform_set(compute_list, uniform_set, 0);
+		RD::compute_list_dispatch_threads(compute_list, tformat.width, tformat.height, 1);
+		RD::compute_list_end();
+	}
+
+	_update_shader_quality_settings();
+	_update_global_pipeline_data_requirements_from_project();
+
+	data->taa = memnew(RendererRD::TAA);
+	data->fsr2_effect = memnew(RendererRD::FSR2Effect);
+#ifdef METAL_MFXTEMPORAL_ENABLED
+	data->motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
+	data->mfx_temporal_effect = memnew(RendererRD::MFXTemporalEffect);
+#endif
 }
 
 void RenderForwardClustered::finalize()
@@ -77823,7 +79947,88 @@ uint32_t RendererSceneRenderImplementation::RenderForwardClustered::_setup_envir
 	const Size2& p_viewport_size, const Color& p_default_bg_color, bool p_opaque_render_buffers,
 	bool p_apply_alpha_multiplier, bool p_pancake_shadows)
 {
-	return 0;
+	Ref<RenderSceneBuffersRD> rd = p_render_data->render_buffers;
+	RID env = RendererSceneRender::is_environment(p_render_data->environment)
+				  ? p_render_data->environment
+				  : RID();
+	RID reflection_probe_instance =
+		p_render_data->reflection_probe.is_valid()
+			? RendererRD::LightStorage::reflection_probe_instance_get_probe(p_render_data->reflection_probe)
+			: RID();
+
+	uint32_t uniform_buffer_index = data->scene_state.used_uniform_buffer_count;
+	++data->scene_state.used_uniform_buffer_count;
+
+	if (uniform_buffer_index >= data->scene_state.uniform_buffers.size()) {
+		uint32_t from = data->scene_state.uniform_buffers.size();
+		data->scene_state.uniform_buffers.resize(uniform_buffer_index + 1);
+		for (uint32_t i = from; i < data->scene_state.uniform_buffers.size(); i++) {
+			data->scene_state.uniform_buffers[i] = p_render_data->scene_data->create_uniform_buffer();
+		}
+	}
+
+	float luminance_multiplier = rd.is_valid() ? rd->get_luminance_multiplier() : 1.0f;
+
+	p_render_data->scene_data->update_ubo(
+		data->scene_state.uniform_buffers[uniform_buffer_index],
+		RendererSceneRenderRD::get_debug_draw_mode(), env, reflection_probe_instance,
+		p_render_data->camera_attributes, p_pancake_shadows, p_screen_size, p_viewport_size,
+		p_default_bg_color, luminance_multiplier, p_opaque_render_buffers, p_apply_alpha_multiplier);
+
+	uint32_t cluster_size = p_render_data->cluster_size > 0 ? p_render_data->cluster_size : 32;
+	uint32_t cluster_max_elem = p_render_data->cluster_max_elements > 0 ? p_render_data->cluster_max_elements : 512;
+	data->scene_state.ubo.cluster_shift = Math::get_shift_from_power_of_2(cluster_size);
+	data->scene_state.ubo.max_cluster_element_count_div_32 = cluster_max_elem / 32;
+	{
+		uint32_t cluster_screen_width = Math::division_round_up((uint32_t)MAX(1, p_screen_size.width), cluster_size);
+		uint32_t cluster_screen_height = Math::division_round_up((uint32_t)MAX(1, p_screen_size.height), cluster_size);
+		data->scene_state.ubo.cluster_type_size =
+			cluster_screen_width * cluster_screen_height * (data->scene_state.ubo.max_cluster_element_count_div_32 + 32);
+		data->scene_state.ubo.cluster_width = cluster_screen_width;
+	}
+
+	data->scene_state.ubo.gi_upscale_for_msaa = false;
+	data->scene_state.ubo.volumetric_fog_enabled = false;
+	data->scene_state.ubo.ss_effects_flags = 0;
+
+	if (rd.is_valid()) {
+		if (rd->get_msaa_3d() != RSE::VIEWPORT_MSAA_DISABLED) {
+			data->scene_state.ubo.gi_upscale_for_msaa = true;
+		}
+		if (!p_no_fog && rd->has_custom_data(RB_SCOPE_FOG)) {
+			Ref<RendererRD::Fog::VolumetricFog> fog = rd->get_custom_data(RB_SCOPE_FOG);
+			data->scene_state.ubo.volumetric_fog_enabled = true;
+			data->scene_state.ubo.volumetric_fog_inv_length = (fog->length > 0.0f) ? (1.0f / fog->length) : 1.0f;
+			data->scene_state.ubo.volumetric_fog_detail_spread = (fog->spread > 0.0f) ? (1.0f / fog->spread) : 1.0f;
+		}
+	}
+
+	if (RendererSceneRenderRD::get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_UNSHADED &&
+		p_render_data->reflection_probe.is_null() && env.is_valid()) {
+		data->scene_state.ubo.ssao_ao_affect = RendererSceneRender::environment_get_ssao_ao_channel_affect(env);
+		data->scene_state.ubo.ssao_light_affect = RendererSceneRender::environment_get_ssao_direct_light_affect(env);
+		uint32_t ss_flags = 0;
+		if (p_opaque_render_buffers) {
+			ss_flags |= RendererSceneRender::environment_get_ssao_enabled(env) ? (1 << 0) : 0;
+			ss_flags |= RendererSceneRender::environment_get_ssil_enabled(env) ? (1 << 1) : 0;
+			ss_flags |= RendererSceneRender::environment_get_ssr_enabled(env) ? (1 << 2) : 0;
+		}
+		data->scene_state.ubo.ss_effects_flags = ss_flags;
+	}
+
+	if (uniform_buffer_index >= data->scene_state.implementation_uniform_buffers.size()) {
+		uint32_t from = data->scene_state.implementation_uniform_buffers.size();
+		data->scene_state.implementation_uniform_buffers.resize(uniform_buffer_index + 1);
+		for (uint32_t i = from; i < data->scene_state.implementation_uniform_buffers.size(); i++) {
+			data->scene_state.implementation_uniform_buffers[i] = RD::uniform_buffer_create(sizeof(SceneState::UBO));
+		}
+	}
+
+	RD::buffer_update(
+		data->scene_state.implementation_uniform_buffers[uniform_buffer_index],
+		0, sizeof(SceneState::UBO), &data->scene_state.ubo);
+
+	return uniform_buffer_index;
 }
 
 void RendererSceneRenderImplementation::RenderForwardClustered::_render_list_with_draw_list(
@@ -77831,6 +80036,13 @@ void RendererSceneRenderImplementation::RenderForwardClustered::_render_list_wit
 	const Vector<Color>& p_clear_color_values, float p_clear_depth_value,
 	uint32_t p_clear_stencil_value, const Rect2& p_region)
 {
+	RD::FramebufferFormatID fb_format = RD::framebuffer_get_format(p_framebuffer);
+	std::get<13>(*p_params) = fb_format;
+
+	RD::DrawListID draw_list = RD::draw_list_begin(p_framebuffer, RD::DrawFlags(p_draw_flags),
+		p_clear_color_values, p_clear_depth_value, p_clear_stencil_value, p_region);
+	_render_list(draw_list, fb_format, p_params, 0, std::get<2>(*p_params));
+	RD::draw_list_end();
 }
 
 void RendererRD::GI::SDFGI::store_probes() {}
@@ -78738,6 +80950,10 @@ RID SceneShaderForwardClustered::get_default_shader_rd(bool p_is_multiview)
 RID RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData::_get_shader_variant(
 	uint16_t p_shader_version) const
 {
+	if (version.is_valid() && SceneShaderForwardClustered::data) {
+		ERR_FAIL_NULL_V(SceneShaderForwardClustered::data, RID());
+		return SceneShaderForwardClustered::data->shader.version_get_shader(version, p_shader_version);
+	}
 	return RID();
 }
 
@@ -78745,11 +80961,211 @@ void RendererSceneRenderImplementation::SceneShaderForwardClustered::set_default
 	const RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderSpecialization&
 		p_specialization)
 {
+	if (!data) {
+		return;
+	}
+	data->default_specialization = p_specialization;
+	for (SelfList<ShaderData>* E = data->shader_list.first(); E; E = E->next()) {
+		E->self()->pipeline_hash_map.clear_pipelines();
+	}
 }
 
 void RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData::set_code(
 	const String& p_code)
 {
+	code = p_code;
+	valid = false;
+	ubo_size = 0;
+	uniforms.clear();
+	_clear_vertex_input_mask_cache();
+
+	if (code.is_empty()) {
+		pipeline_hash_map.clear_pipelines();
+		return;
+	}
+
+	ShaderCompiler::GeneratedCode gen_code;
+
+	int depth_drawi = DEPTH_DRAW_OPAQUE;
+	int cull_modei = RSE::CULL_MODE_BACK;
+
+	blend_mode = BLEND_MODE_MIX;
+	depth_test_disabledi = 0;
+	depth_test_invertedi = 0;
+	alpha_antialiasing_mode = ALPHA_ANTIALIASING_OFF;
+
+	uses_point_size = false;
+	uses_alpha = false;
+	uses_blend_alpha = false;
+	uses_alpha_clip = false;
+	uses_alpha_antialiasing = false;
+	uses_depth_prepass_alpha = false;
+	uses_discard = false;
+	uses_roughness = false;
+	uses_normal = false;
+	uses_tangent = false;
+	writes_tangent = false;
+	uses_particle_trails = false;
+	uses_normal_map = false;
+	uses_bent_normal_map = false;
+	wireframe = false;
+
+	unshaded = false;
+	uses_vertex = false;
+	uses_position = false;
+	uses_sss = false;
+	uses_transmittance = false;
+	uses_screen_texture = false;
+	uses_depth_texture = false;
+	uses_normal_texture = false;
+	uses_time = false;
+	uses_vertex_time = false;
+	uses_fragment_time = false;
+	writes_modelview_or_projection = false;
+	uses_world_coordinates = false;
+	uses_screen_texture_mipmaps = false;
+	uses_z_clip_scale = false;
+
+	stencil_enabled = false;
+	stencil_flags = 0;
+	stencil_compare = STENCIL_COMPARE_LESS;
+	stencil_reference = 0;
+
+	int stencil_flagsi = 0;
+	int stencil_comparei = STENCIL_COMPARE_LESS;
+	int stencil_referencei = -1;
+
+	ShaderCompiler::IdentifierActions actions;
+	std::get<6>(actions) = &stencil_referencei;
+
+	std::get<0>(actions)["vertex"] = ShaderCompiler::STAGE_VERTEX;
+	std::get<0>(actions)["fragment"] = ShaderCompiler::STAGE_FRAGMENT;
+	std::get<0>(actions)["light"] = ShaderCompiler::STAGE_FRAGMENT;
+
+	std::get<1>(actions)["blend_add"] = Pair<int*, int>(&blend_mode, BLEND_MODE_ADD);
+	std::get<1>(actions)["blend_mix"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MIX);
+	std::get<1>(actions)["blend_sub"] = Pair<int*, int>(&blend_mode, BLEND_MODE_SUB);
+	std::get<1>(actions)["blend_mul"] = Pair<int*, int>(&blend_mode, BLEND_MODE_MUL);
+	std::get<1>(actions)["blend_premul_alpha"] = Pair<int*, int>(&blend_mode, BLEND_MODE_PREMULTIPLIED_ALPHA);
+
+	std::get<1>(actions)["alpha_to_coverage"] = Pair<int*, int>(&alpha_antialiasing_mode, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE);
+	std::get<1>(actions)["alpha_to_coverage_and_one"] = Pair<int*, int>(&alpha_antialiasing_mode, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE);
+
+	std::get<1>(actions)["depth_draw_never"] = Pair<int*, int>(&depth_drawi, DEPTH_DRAW_DISABLED);
+	std::get<1>(actions)["depth_draw_opaque"] = Pair<int*, int>(&depth_drawi, DEPTH_DRAW_OPAQUE);
+	std::get<1>(actions)["depth_draw_always"] = Pair<int*, int>(&depth_drawi, DEPTH_DRAW_ALWAYS);
+
+	std::get<1>(actions)["depth_test_disabled"] = Pair<int*, int>(&depth_test_disabledi, 1);
+	std::get<1>(actions)["depth_test_inverted"] = Pair<int*, int>(&depth_test_invertedi, 1);
+
+	std::get<1>(actions)["cull_disabled"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_DISABLED);
+	std::get<1>(actions)["cull_front"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_FRONT);
+	std::get<1>(actions)["cull_back"] = Pair<int*, int>(&cull_modei, RSE::CULL_MODE_BACK);
+
+	std::get<2>(actions)["unshaded"] = &unshaded;
+	std::get<2>(actions)["wireframe"] = &wireframe;
+	std::get<2>(actions)["particle_trails"] = &uses_particle_trails;
+	std::get<2>(actions)["world_vertex_coords"] = &uses_world_coordinates;
+	std::get<2>(actions)["depth_prepass_alpha"] = &uses_depth_prepass_alpha;
+
+	std::get<3>(actions)["ALPHA"] = &uses_alpha;
+	std::get<3>(actions)["ALPHA_SCISSOR_THRESHOLD"] = &uses_alpha_clip;
+	std::get<3>(actions)["ALPHA_HASH_SCALE"] = &uses_alpha_clip;
+	std::get<3>(actions)["ALPHA_ANTIALIASING_EDGE"] = &uses_alpha_antialiasing;
+	std::get<3>(actions)["ALPHA_TEXTURE_COORDINATE"] = &uses_alpha_antialiasing;
+	std::get<3>(actions)["ROUGHNESS"] = &uses_roughness;
+	std::get<3>(actions)["SSS_STRENGTH"] = &uses_sss;
+	std::get<3>(actions)["SSS_TRANSMITTANCE_DEPTH"] = &uses_transmittance;
+	std::get<3>(actions)["POINT_SIZE"] = &uses_point_size;
+	std::get<3>(actions)["TIME"] = &uses_time;
+	std::get<3>(actions)["NORMAL"] = &uses_normal;
+	std::get<3>(actions)["NORMAL_MAP"] = &uses_normal_map;
+	std::get<3>(actions)["BENT_NORMAL_MAP"] = &uses_bent_normal_map;
+	std::get<3>(actions)["TANGENT"] = &uses_tangent;
+	std::get<3>(actions)["BINORMAL"] = &uses_tangent;
+	std::get<3>(actions)["ANISOTROPY"] = &uses_tangent;
+	std::get<3>(actions)["ANISOTROPY_FLOW"] = &uses_tangent;
+
+	std::get<4>(actions)["MODELVIEW_MATRIX"] = &writes_modelview_or_projection;
+	std::get<4>(actions)["PROJECTION_MATRIX"] = &writes_modelview_or_projection;
+	std::get<4>(actions)["VERTEX"] = &uses_vertex;
+	std::get<4>(actions)["POSITION"] = &uses_position;
+	std::get<4>(actions)["TANGENT"] = &writes_tangent;
+	std::get<4>(actions)["BINORMAL"] = &writes_tangent;
+	std::get<4>(actions)["Z_CLIP_SCALE"] = &uses_z_clip_scale;
+
+	std::get<5>(actions)["read"] = Pair<int*, int>(&stencil_flagsi, STENCIL_FLAG_READ);
+	std::get<5>(actions)["write"] = Pair<int*, int>(&stencil_flagsi, STENCIL_FLAG_WRITE);
+	std::get<5>(actions)["write_depth_fail"] = Pair<int*, int>(&stencil_flagsi, STENCIL_FLAG_WRITE | STENCIL_FLAG_WRITE_DEPTH_FAIL);
+	std::get<5>(actions)["compare_less"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_LESS);
+	std::get<5>(actions)["compare_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_EQUAL);
+	std::get<5>(actions)["compare_less_or_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_LESS_OR_EQUAL);
+	std::get<5>(actions)["compare_greater"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_GREATER);
+	std::get<5>(actions)["compare_not_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_NOT_EQUAL);
+	std::get<5>(actions)["compare_greater_or_equal"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_GREATER_OR_EQUAL);
+	std::get<5>(actions)["compare_always"] = Pair<int*, int>(&stencil_comparei, STENCIL_COMPARE_ALWAYS);
+
+	std::get<7>(actions) = &uniforms;
+
+	ERR_FAIL_NULL(SceneShaderForwardClustered::data);
+	MutexLock lock(SceneShaderForwardClustered::shader_mutex);
+
+	Error err = SceneShaderForwardClustered::data->compiler.compile(
+		RSE::SHADER_SPATIAL, code, &actions, path, gen_code);
+	if (err != OK) {
+		if (version.is_valid()) {
+			SceneShaderForwardClustered::data->shader.version_free(version);
+			version = RID();
+		}
+		ERR_FAIL_MSG("Spatial shader compilation failed.");
+	}
+
+	if (version.is_null()) {
+		version = SceneShaderForwardClustered::data->shader.version_create(false);
+	}
+
+	depth_draw = DepthDraw(depth_drawi);
+	if (depth_test_disabledi) {
+		depth_test = DEPTH_TEST_DISABLED;
+	}
+	else if (depth_test_invertedi) {
+		depth_test = DEPTH_TEST_ENABLED_INVERTED;
+	}
+	else {
+		depth_test = DEPTH_TEST_ENABLED;
+	}
+	cull_mode = RSE::CullMode(cull_modei);
+	uses_vertex_time = std::get<9>(gen_code);
+	uses_fragment_time = std::get<8>(gen_code);
+	uses_screen_texture_mipmaps = std::get<10>(gen_code);
+	uses_screen_texture = std::get<11>(gen_code);
+	uses_depth_texture = std::get<12>(gen_code);
+	uses_normal_texture = std::get<13>(gen_code);
+	uses_discard = std::get<7>(gen_code);
+	uses_blend_alpha = (blend_mode != BLEND_MODE_MIX && blend_mode != BLEND_MODE_DISABLED);
+	uses_normal |= uses_normal_map;
+	uses_normal |= uses_bent_normal_map;
+	uses_tangent |= uses_normal_map;
+	uses_tangent |= uses_bent_normal_map;
+
+	if (stencil_referencei != -1) {
+		stencil_enabled = true;
+		stencil_flags = stencil_flagsi;
+		stencil_compare = StencilCompare(stencil_comparei);
+		stencil_reference = stencil_referencei;
+	}
+
+	pipeline_hash_map.clear_pipelines();
+
+	SceneShaderForwardClustered::data->shader.version_set_code(
+		version, std::get<6>(gen_code), std::get<4>(gen_code),
+		std::get<5>(gen_code)[ShaderCompiler::STAGE_VERTEX],
+		std::get<5>(gen_code)[ShaderCompiler::STAGE_FRAGMENT], std::get<0>(gen_code));
+
+	ubo_size = std::get<3>(gen_code);
+	ubo_offsets = std::get<2>(gen_code);
+	texture_uniforms = std::get<1>(gen_code);
+	valid = true;
 }
 #ifdef PRELOAD_PIPELINES_ON_SURFACE_CACHE_CONSTRUCTION
 #undef PRELOAD_PIPELINES_ON_SURFACE_CACHE_CONSTRUCTION
@@ -79515,6 +81931,10 @@ void RenderForwardMobile::_setup_lightmaps(const RenderDataRD* p_render_data,
 		data->scene_state.lightmap_has_sh[i] = RendererRD::LightStorage::lightmap_uses_spherical_harmonics(lightmap);
 
 		data->scene_state.lightmaps_used++;
+	}
+	if (data->scene_state.lightmaps_used > 0 && data->scene_state.lightmap_buffer.is_valid()) {
+		RD::buffer_update(data->scene_state.lightmap_buffer, 0,
+			sizeof(LightmapData) * data->scene_state.lightmaps_used, data->scene_state.lightmaps);
 	}
 }
 

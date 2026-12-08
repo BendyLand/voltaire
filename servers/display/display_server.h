@@ -18187,23 +18187,32 @@ public:
 
 		if (std::get<16>(*version)) {
 			_initialize_version(version);
-			for (int i = 0; i < group_enabled.size(); i++) {
-				if (!group_enabled[i]) {
-					_allocate_placeholders(version, i);
-					continue;
-				}
-				_compile_version_start(version, i);
-			}
-			// Force the compile to finish for every group that was started
-			for (int i = 0; i < group_enabled.size(); i++) {
-				if (group_enabled[i]) {
-					_compile_version_end(version, i);
-				}
-			}
 		}
 
 		if (!std::get<15>(*version)) {
 			return RID();
+		}
+
+		int group = variant_to_group[p_variant];
+		if (!group_enabled[group]) {
+			if (std::get<14>(*version)[p_variant].is_null()) {
+				std::get<14>(*version).write[p_variant] = RD::shader_create_placeholder();
+			}
+			return std::get<14>(*version)[p_variant];
+		}
+
+		if (std::get<13>(*version)[p_variant].is_empty()) {
+			const LocalVector<int>& group_variants = group_to_variant_map[group];
+			for (uint32_t i = 0; i < group_variants.size(); i++) {
+				if (group_variants[i] == p_variant) {
+					_compile_variant(i, CompileData(version, group));
+					break;
+				}
+			}
+			if (std::get<14>(*version)[p_variant].is_null()) {
+				std::get<15>(*version) = false;
+				return RID();
+			}
 		}
 
 		return std::get<14>(*version)[p_variant];
@@ -31095,6 +31104,9 @@ public:
 		if (!data) {
 			return;
 		}
+		DummyMesh* m = data->mesh_owner.get_or_null(p_rid);
+		ERR_FAIL_NULL(m);
+		m->second.second.deleted_notify(p_rid);
 		data->mesh_owner.free(p_rid);
 	}
 
@@ -40328,8 +40340,9 @@ public:
 		static uint32_t get_voxelgi_usage_bits(bool p_resolve, bool p_msaa, bool p_storage);
 	};
 
-private:
+public:
 	static void setup_render_buffer_data(Ref<RenderSceneBuffersRD> p_render_buffers);
+private:
 
 	static void _update_render_base_uniform_set();
 	static RID _setup_sdfgi_render_pass_uniform_set(RID p_albedo_texture, RID p_emission_texture,
@@ -40831,7 +40844,7 @@ private:
 	/* Debug */
 	static void _debug_draw_cluster(Ref<RenderSceneBuffersRD> p_render_buffers);
 
-protected:
+public:
 	/* setup */
 
 	static RID _render_buffers_get_normal_texture(Ref<RenderSceneBuffersRD> p_render_buffers);

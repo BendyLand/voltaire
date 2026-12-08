@@ -13904,11 +13904,18 @@ void SkeletonProfile::set_bone_name(int, String const&) {}
 
 PrimitiveMesh::PrimitiveMesh(MeshType p_type)
 {
+	if (Renderer::data) {
+		mesh = Renderer::mesh_create();
+	}
 	_apply_mesh_type_defaults(p_type);
 }
 
 PrimitiveMesh::~PrimitiveMesh()
 {
+	if (mesh.is_valid() && Renderer::data) {
+		Renderer::free_rid(mesh);
+		mesh = RID();
+	}
 	if (text_state) {
 		if ((std::get<1>(*text_state).size() > 0 || std::get<0>(*text_state).is_valid()) && TS.is_valid()) {
 			for (int i = 0; i < std::get<1>(*text_state).size(); i++) {
@@ -14292,88 +14299,1118 @@ void PrimitiveMesh::_update() const
 {
 	pending_request = false;
 
+	LocalVector<Vector3> points;
+	LocalVector<Vector3> normals;
+	LocalVector<float> tangents;
+	LocalVector<Vector2> uvs;
+	LocalVector<Vector2> uv2s;
+	LocalVector<int> indices;
+
+	const bool use_uv2 = get_add_uv2();
+	const float uv2_pad = get_uv2_padding() * texel_size;
+
+	auto push_tangent = [&](float p_x, float p_y, float p_z, float p_d) {
+		tangents.push_back(p_x);
+		tangents.push_back(p_y);
+		tangents.push_back(p_z);
+		tangents.push_back(p_d);
+	};
+
 	switch (mesh_type) {
-		case MESH_BOX:
-		case MESH_PRISM: {
-			aabb = AABB(-box_prism_size * 0.5f, box_prism_size);
+		case MESH_BOX: {
+			const Vector3 size = box_prism_size;
+			const int subdivide_w = box_prism_subdivide_w;
+			const int subdivide_h = box_prism_subdivide_h;
+			const int subdivide_d = box_prism_subdivide_d;
+			const float onethird = 1.0f / 3.0f;
+			const float twothirds = 2.0f / 3.0f;
+
+			const float total_h = size.x + size.z + (2.0f * uv2_pad);
+			const float padding_h = total_h > 0.0f ? uv2_pad / total_h : 0.0f;
+			const float width_h = total_h > 0.0f ? size.x / total_h : 0.0f;
+			const float depth_h = total_h > 0.0f ? size.z / total_h : 0.0f;
+			const float total_v = size.y + size.y + MAX(size.x, size.z) + (3.0f * uv2_pad);
+			const float padding_v = total_v > 0.0f ? uv2_pad / total_v : 0.0f;
+			const float width_v = total_v > 0.0f ? size.x / total_v : 0.0f;
+			const float height_v = total_v > 0.0f ? size.y / total_v : 0.0f;
+			const float depth_v = total_v > 0.0f ? size.z / total_v : 0.0f;
+
+			const Vector3 start_pos = size * -0.5f;
+			const int num_points =
+				(subdivide_h + 2) * (subdivide_w + 2) * 2 +
+				(subdivide_h + 2) * (subdivide_d + 2) * 2 +
+				(subdivide_d + 2) * (subdivide_w + 2) * 2;
+			points.reserve(num_points);
+			normals.reserve(num_points);
+			tangents.reserve(num_points * 4);
+			uvs.reserve(num_points);
+			if (use_uv2) {
+				uv2s.reserve(num_points);
+			}
+			indices.reserve(
+				((subdivide_h + 1) * (subdivide_w + 1) +
+				 (subdivide_h + 1) * (subdivide_d + 1) +
+				 (subdivide_d + 1) * (subdivide_w + 1)) * 12);
+
+			int point = 0;
+			int thisrow = 0;
+			int prevrow = 0;
+
+			// front + back
+			float y = start_pos.y;
+			thisrow = point;
+			prevrow = 0;
+			for (int j = 0; j <= subdivide_h + 1; j++) {
+				float v = float(j);
+				float v2 = v / (subdivide_h + 1.0f);
+				v /= (2.0f * (subdivide_h + 1.0f));
+
+				float x = start_pos.x;
+				for (int i = 0; i <= subdivide_w + 1; i++) {
+					float u = float(i);
+					float u2 = u / (subdivide_w + 1.0f);
+					u /= (3.0f * (subdivide_w + 1.0f));
+
+					// front
+					points.push_back(Vector3(x, -y, -start_pos.z));
+					normals.push_back(Vector3(0.0f, 0.0f, 1.0f));
+					push_tangent(1.0f, 0.0f, 0.0f, 1.0f);
+					uvs.push_back(Vector2(u, v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(u2 * width_h, v2 * height_v));
+					}
+					point++;
+
+					// back
+					points.push_back(Vector3(-x, -y, start_pos.z));
+					normals.push_back(Vector3(0.0f, 0.0f, -1.0f));
+					push_tangent(-1.0f, 0.0f, 0.0f, 1.0f);
+					uvs.push_back(Vector2(twothirds + u, v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(u2 * width_h, height_v + padding_v + (v2 * height_v)));
+					}
+					point++;
+
+					if (i > 0 && j > 0) {
+						int i2 = i * 2;
+						indices.push_back(prevrow + i2 - 2);
+						indices.push_back(prevrow + i2);
+						indices.push_back(thisrow + i2 - 2);
+						indices.push_back(prevrow + i2);
+						indices.push_back(thisrow + i2);
+						indices.push_back(thisrow + i2 - 2);
+
+						indices.push_back(prevrow + i2 - 1);
+						indices.push_back(prevrow + i2 + 1);
+						indices.push_back(thisrow + i2 - 1);
+						indices.push_back(prevrow + i2 + 1);
+						indices.push_back(thisrow + i2 + 1);
+						indices.push_back(thisrow + i2 - 1);
+					}
+
+					x += size.x / (subdivide_w + 1.0f);
+				}
+
+				y += size.y / (subdivide_h + 1.0f);
+				prevrow = thisrow;
+				thisrow = point;
+			}
+
+			// left + right
+			y = start_pos.y;
+			thisrow = point;
+			prevrow = 0;
+			for (int j = 0; j <= subdivide_h + 1; j++) {
+				float v = float(j);
+				float v2 = v / (subdivide_h + 1.0f);
+				v /= (2.0f * (subdivide_h + 1.0f));
+
+				float z = start_pos.z;
+				for (int i = 0; i <= subdivide_d + 1; i++) {
+					float u = float(i);
+					float u2 = u / (subdivide_d + 1.0f);
+					u /= (3.0f * (subdivide_d + 1.0f));
+
+					// right
+					points.push_back(Vector3(-start_pos.x, -y, -z));
+					normals.push_back(Vector3(1.0f, 0.0f, 0.0f));
+					push_tangent(0.0f, 0.0f, -1.0f, 1.0f);
+					uvs.push_back(Vector2(onethird + u, v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(width_h + padding_h + (u2 * depth_h), v2 * height_v));
+					}
+					point++;
+
+					// left
+					points.push_back(Vector3(start_pos.x, -y, z));
+					normals.push_back(Vector3(-1.0f, 0.0f, 0.0f));
+					push_tangent(0.0f, 0.0f, 1.0f, 1.0f);
+					uvs.push_back(Vector2(u, 0.5f + v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(
+							width_h + padding_h + (u2 * depth_h),
+							height_v + padding_v + (v2 * height_v)));
+					}
+					point++;
+
+					if (i > 0 && j > 0) {
+						int i2 = i * 2;
+						indices.push_back(prevrow + i2 - 2);
+						indices.push_back(prevrow + i2);
+						indices.push_back(thisrow + i2 - 2);
+						indices.push_back(prevrow + i2);
+						indices.push_back(thisrow + i2);
+						indices.push_back(thisrow + i2 - 2);
+
+						indices.push_back(prevrow + i2 - 1);
+						indices.push_back(prevrow + i2 + 1);
+						indices.push_back(thisrow + i2 - 1);
+						indices.push_back(prevrow + i2 + 1);
+						indices.push_back(thisrow + i2 + 1);
+						indices.push_back(thisrow + i2 - 1);
+					}
+
+					z += size.z / (subdivide_d + 1.0f);
+				}
+
+				y += size.y / (subdivide_h + 1.0f);
+				prevrow = thisrow;
+				thisrow = point;
+			}
+
+			// top + bottom
+			float z = start_pos.z;
+			thisrow = point;
+			prevrow = 0;
+			for (int j = 0; j <= subdivide_d + 1; j++) {
+				float v = float(j);
+				float v2 = v / (subdivide_d + 1.0f);
+				v /= (2.0f * (subdivide_d + 1.0f));
+
+				float x = start_pos.x;
+				for (int i = 0; i <= subdivide_w + 1; i++) {
+					float u = float(i);
+					float u2 = u / (subdivide_w + 1.0f);
+					u /= (3.0f * (subdivide_w + 1.0f));
+
+					// top
+					points.push_back(Vector3(-x, -start_pos.y, -z));
+					normals.push_back(Vector3(0.0f, 1.0f, 0.0f));
+					push_tangent(-1.0f, 0.0f, 0.0f, 1.0f);
+					uvs.push_back(Vector2(onethird + u, 0.5f + v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(
+							u2 * width_h, ((height_v + padding_v) * 2.0f) + (v2 * depth_v)));
+					}
+					point++;
+
+					// bottom
+					points.push_back(Vector3(x, start_pos.y, -z));
+					normals.push_back(Vector3(0.0f, -1.0f, 0.0f));
+					push_tangent(1.0f, 0.0f, 0.0f, 1.0f);
+					uvs.push_back(Vector2(twothirds + u, 0.5f + v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(
+							width_h + padding_h + (u2 * depth_h),
+							((height_v + padding_v) * 2.0f) + (v2 * width_v)));
+					}
+					point++;
+
+					if (i > 0 && j > 0) {
+						int i2 = i * 2;
+						indices.push_back(prevrow + i2 - 2);
+						indices.push_back(prevrow + i2);
+						indices.push_back(thisrow + i2 - 2);
+						indices.push_back(prevrow + i2);
+						indices.push_back(thisrow + i2);
+						indices.push_back(thisrow + i2 - 2);
+
+						indices.push_back(prevrow + i2 - 1);
+						indices.push_back(prevrow + i2 + 1);
+						indices.push_back(thisrow + i2 - 1);
+						indices.push_back(prevrow + i2 + 1);
+						indices.push_back(thisrow + i2 + 1);
+						indices.push_back(thisrow + i2 - 1);
+					}
+
+					x += size.x / (subdivide_w + 1.0f);
+				}
+
+				z += size.z / (subdivide_d + 1.0f);
+				prevrow = thisrow;
+				thisrow = point;
+			}
 		} break;
 		case MESH_CAPSULE: {
-			aabb = AABB(
-				Vector3(-radial_radius, -radial_height * 0.5f, -radial_radius),
-				Vector3(radial_radius * 2.0f, radial_height, radial_radius * 2.0f));
+			const float radius = radial_radius;
+			const float height = radial_height;
+			const int radial_segments = MAX(1, radial_radial_segments);
+			const int rings = MAX(0, radial_rings);
+			const float onethird = 1.0f / 3.0f;
+			const float twothirds = 2.0f / 3.0f;
+
+			const float radial_width = 2.0f * radius * Math::PI;
+			const float radial_h =
+				(radial_width + uv2_pad) > 0.0f ? radial_width / (radial_width + uv2_pad) : 1.0f;
+			const float radial_length = radius * Math::PI * 0.5f;
+			const float vertical_length =
+				radial_length * 2.0f + (height - 2.0f * radius) + uv2_pad;
+			const float radial_v = vertical_length > 0.0f ? radial_length / vertical_length : 0.33f;
+			const float height_v =
+				vertical_length > 0.0f ? (height - 2.0f * radius) / vertical_length : 0.33f;
+
+			const int num_points = (rings + 2) * (radial_segments + 1) * 3;
+			points.reserve(num_points);
+			normals.reserve(num_points);
+			tangents.reserve(num_points * 4);
+			uvs.reserve(num_points);
+			if (use_uv2) {
+				uv2s.reserve(num_points);
+			}
+			indices.reserve((rings + 1) * radial_segments * 6 * 3);
+
+			int point = 0;
+			int thisrow = 0;
+			int prevrow = 0;
+
+			// top hemisphere
+			for (int j = 0; j <= rings + 1; j++) {
+				float v = float(j) / (rings + 1);
+				float w = (j == rings + 1) ? 1.0f : Math::sin(0.5f * float(Math::PI) * v);
+				float y = (j == rings + 1) ? 0.0f : Math::cos(0.5f * float(Math::PI) * v);
+
+				for (int i = 0; i <= radial_segments; i++) {
+					float u = float(i) / radial_segments;
+					float x = (i == radial_segments) ? 0.0f : -Math::sin(u * float(Math::TAU));
+					float z = (i == radial_segments) ? 1.0f : Math::cos(u * float(Math::TAU));
+
+					Vector3 p = Vector3(x * w, y, -z * w);
+					points.push_back(p * radius + Vector3(0.0f, 0.5f * height - radius, 0.0f));
+					normals.push_back(p);
+					push_tangent(-z, 0.0f, -x, 1.0f);
+					uvs.push_back(Vector2(u, v * onethird));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(u * radial_h, v * radial_v));
+					}
+					point++;
+
+					if (i > 0 && j > 0) {
+						indices.push_back(prevrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i);
+						indices.push_back(thisrow + i - 1);
+					}
+				}
+				prevrow = thisrow;
+				thisrow = point;
+			}
+
+			// cylinder
+			thisrow = point;
+			prevrow = 0;
+			for (int j = 0; j <= rings + 1; j++) {
+				float v = float(j) / (rings + 1);
+				float y = (0.5f * height - radius) - (height - 2.0f * radius) * v;
+
+				for (int i = 0; i <= radial_segments; i++) {
+					float u = float(i) / radial_segments;
+					float x = (i == radial_segments) ? 0.0f : -Math::sin(u * float(Math::TAU));
+					float z = (i == radial_segments) ? 1.0f : Math::cos(u * float(Math::TAU));
+
+					points.push_back(Vector3(x * radius, y, -z * radius));
+					normals.push_back(Vector3(x, 0.0f, -z));
+					push_tangent(-z, 0.0f, -x, 1.0f);
+					uvs.push_back(Vector2(u, onethird + (v * onethird)));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(u * radial_h, radial_v + (v * height_v)));
+					}
+					point++;
+
+					if (i > 0 && j > 0) {
+						indices.push_back(prevrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i);
+						indices.push_back(thisrow + i - 1);
+					}
+				}
+				prevrow = thisrow;
+				thisrow = point;
+			}
+
+			// bottom hemisphere
+			thisrow = point;
+			prevrow = 0;
+			for (int j = 0; j <= rings + 1; j++) {
+				float v = float(j) / (rings + 1);
+				float w = (j == rings + 1) ? 0.0f : Math::cos(0.5f * float(Math::PI) * v);
+				float y = (j == rings + 1) ? -1.0f : -Math::sin(0.5f * float(Math::PI) * v);
+
+				for (int i = 0; i <= radial_segments; i++) {
+					float u = float(i) / radial_segments;
+					float x = (i == radial_segments) ? 0.0f : -Math::sin(u * float(Math::TAU));
+					float z = (i == radial_segments) ? 1.0f : Math::cos(u * float(Math::TAU));
+
+					Vector3 p = Vector3(x * w, y, -z * w);
+					points.push_back(p * radius + Vector3(0.0f, -0.5f * height + radius, 0.0f));
+					normals.push_back(p);
+					push_tangent(-z, 0.0f, -x, 1.0f);
+					uvs.push_back(Vector2(u, twothirds + v * onethird));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(u * radial_h, radial_v + height_v + v * radial_v));
+					}
+					point++;
+
+					if (i > 0 && j > 0) {
+						indices.push_back(prevrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i);
+						indices.push_back(thisrow + i - 1);
+					}
+				}
+				prevrow = thisrow;
+				thisrow = point;
+			}
 		} break;
 		case MESH_CYLINDER: {
-			float max_r = MAX(radial_top_radius, radial_bottom_radius);
-			aabb = AABB(
-				Vector3(-max_r, -radial_height * 0.5f, -max_r),
-				Vector3(max_r * 2.0f, radial_height, max_r * 2.0f));
+			const float top_radius = radial_top_radius;
+			const float bottom_radius = radial_bottom_radius;
+			const float height = MAX(0.0001f, radial_height);
+			const int radial_segments = MAX(1, radial_radial_segments);
+			const int rings = MAX(0, radial_rings);
+
+			const float top_circumference = top_radius * float(Math::PI) * 2.0f;
+			const float bottom_circumference = bottom_radius * float(Math::PI) * 2.0f;
+			const float vertical_length =
+				height + MAX(2.0f * top_radius, 2.0f * bottom_radius) + (2.0f * uv2_pad);
+			const float height_v = vertical_length > 0.0f ? height / vertical_length : 1.0f;
+			const float padding_v = vertical_length > 0.0f ? uv2_pad / vertical_length : 0.0f;
+			const float horizontal_length = MAX(
+				MAX(2.0f * (top_radius + bottom_radius + uv2_pad), top_circumference + uv2_pad),
+				bottom_circumference + uv2_pad);
+			const float center_h =
+				horizontal_length > 0.0f ? 0.5f * (horizontal_length - uv2_pad) / horizontal_length : 0.5f;
+			float top_h = horizontal_length > 0.0f ? top_circumference / horizontal_length : 0.0f;
+			float bottom_h =
+				horizontal_length > 0.0f ? bottom_circumference / horizontal_length : 0.0f;
+			const float padding_h =
+				horizontal_length > 0.0f ? uv2_pad / horizontal_length : 0.0f;
+
+			const int num_points =
+				(rings + 2) * (radial_segments + 1) + 4 + 2 * radial_segments;
+			points.reserve(num_points);
+			normals.reserve(num_points);
+			tangents.reserve(num_points * 4);
+			uvs.reserve(num_points);
+			if (use_uv2) {
+				uv2s.reserve(num_points);
+			}
+			indices.reserve((rings + 1) * radial_segments * 6 + 6 * radial_segments);
+
+			int point = 0;
+			int thisrow = 0;
+			int prevrow = 0;
+			const real_t side_normal_y = (bottom_radius - top_radius) / height;
+
+			for (int j = 0; j <= rings + 1; j++) {
+				float v = float(j) / (rings + 1);
+				float radius = top_radius + ((bottom_radius - top_radius) * v);
+				float radius_h = top_h + ((bottom_h - top_h) * v);
+				float y = (height * 0.5f) - (height * v);
+
+				for (int i = 0; i <= radial_segments; i++) {
+					float u = float(i) / radial_segments;
+					float x = (i == radial_segments) ? 0.0f : Math::sin(u * float(Math::TAU));
+					float z = (i == radial_segments) ? 1.0f : Math::cos(u * float(Math::TAU));
+
+					points.push_back(Vector3(x * radius, y, z * radius));
+					normals.push_back(Vector3(x, side_normal_y, z).normalized());
+					push_tangent(z, 0.0f, -x, 1.0f);
+					uvs.push_back(Vector2(u, v * 0.5f));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(center_h + (u - 0.5f) * radius_h, v * height_v));
+					}
+					point++;
+
+					if (i > 0 && j > 0) {
+						indices.push_back(prevrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i);
+						indices.push_back(thisrow + i - 1);
+					}
+				}
+				prevrow = thisrow;
+				thisrow = point;
+			}
+
+			top_h = horizontal_length > 0.0f ? top_radius / horizontal_length : 0.0f;
+			const float top_v = vertical_length > 0.0f ? top_radius / vertical_length : 0.0f;
+			bottom_h = horizontal_length > 0.0f ? bottom_radius / horizontal_length : 0.0f;
+			const float bottom_v = vertical_length > 0.0f ? bottom_radius / vertical_length : 0.0f;
+
+			if (radial_cap_top && top_radius > 0.0f) {
+				float y = height * 0.5f;
+				thisrow = point;
+				points.push_back(Vector3(0.0f, y, 0.0f));
+				normals.push_back(Vector3(0.0f, 1.0f, 0.0f));
+				push_tangent(1.0f, 0.0f, 0.0f, 1.0f);
+				uvs.push_back(Vector2(0.25f, 0.75f));
+				if (use_uv2) {
+					uv2s.push_back(Vector2(top_h, height_v + padding_v + MAX(top_v, bottom_v)));
+				}
+				point++;
+
+				for (int i = 0; i <= radial_segments; i++) {
+					float r = float(i) / radial_segments;
+					float x = (i == radial_segments) ? 0.0f : Math::sin(r * float(Math::TAU));
+					float z = (i == radial_segments) ? 1.0f : Math::cos(r * float(Math::TAU));
+
+					float u = (x + 1.0f) * 0.25f;
+					float v = 0.5f + ((z + 1.0f) * 0.25f);
+					points.push_back(Vector3(x * top_radius, y, z * top_radius));
+					normals.push_back(Vector3(0.0f, 1.0f, 0.0f));
+					push_tangent(1.0f, 0.0f, 0.0f, 1.0f);
+					uvs.push_back(Vector2(u, v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(
+							top_h + (x * top_h),
+							height_v + padding_v + MAX(top_v, bottom_v) + (z * top_v)));
+					}
+					point++;
+
+					if (i > 0) {
+						indices.push_back(thisrow);
+						indices.push_back(point - 1);
+						indices.push_back(point - 2);
+					}
+				}
+			}
+
+			if (radial_cap_bottom && bottom_radius > 0.0f) {
+				float y = height * -0.5f;
+				thisrow = point;
+				points.push_back(Vector3(0.0f, y, 0.0f));
+				normals.push_back(Vector3(0.0f, -1.0f, 0.0f));
+				push_tangent(1.0f, 0.0f, 0.0f, 1.0f);
+				uvs.push_back(Vector2(0.75f, 0.75f));
+				if (use_uv2) {
+					uv2s.push_back(Vector2(
+						top_h + top_h + padding_h + bottom_h,
+						height_v + padding_v + MAX(top_v, bottom_v)));
+				}
+				point++;
+
+				for (int i = 0; i <= radial_segments; i++) {
+					float r = float(i) / radial_segments;
+					float x = (i == radial_segments) ? 0.0f : Math::sin(r * float(Math::TAU));
+					float z = (i == radial_segments) ? 1.0f : Math::cos(r * float(Math::TAU));
+
+					float u = 0.5f + ((x + 1.0f) * 0.25f);
+					float v = 1.0f - ((z + 1.0f) * 0.25f);
+					points.push_back(Vector3(x * bottom_radius, y, z * bottom_radius));
+					normals.push_back(Vector3(0.0f, -1.0f, 0.0f));
+					push_tangent(1.0f, 0.0f, 0.0f, 1.0f);
+					uvs.push_back(Vector2(u, v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(
+							top_h + top_h + padding_h + bottom_h + (x * bottom_h),
+							height_v + padding_v + MAX(top_v, bottom_v) - (z * bottom_v)));
+					}
+					point++;
+
+					if (i > 0) {
+						indices.push_back(thisrow);
+						indices.push_back(point - 2);
+						indices.push_back(point - 1);
+					}
+				}
+			}
 		} break;
 		case MESH_PLANE:
 		case MESH_QUAD: {
-			switch (plane_orientation) {
-				case FACE_X:
-					aabb = AABB(
-						Vector3(0.0f, -plane_size.y * 0.5f, -plane_size.x * 0.5f) +
-							plane_center_offset,
-						Vector3(0.0f, plane_size.y, plane_size.x));
-					break;
-				case FACE_Y:
-					aabb = AABB(
-						Vector3(-plane_size.x * 0.5f, 0.0f, -plane_size.y * 0.5f) +
-							plane_center_offset,
-						Vector3(plane_size.x, 0.0f, plane_size.y));
-					break;
-				case FACE_Z:
-					aabb = AABB(
-						Vector3(-plane_size.x * 0.5f, -plane_size.y * 0.5f, 0.0f) +
-							plane_center_offset,
-						Vector3(plane_size.x, plane_size.y, 0.0f));
-					break;
+			const Size2 size = plane_size;
+			const int subdivide_w = box_prism_subdivide_w;
+			const int subdivide_d = box_prism_subdivide_d;
+			const Size2 start_pos = size * -0.5f;
+
+			Vector3 normal = Vector3(0.0f, 1.0f, 0.0f);
+			if (plane_orientation == FACE_X) {
+				normal = Vector3(1.0f, 0.0f, 0.0f);
+			} else if (plane_orientation == FACE_Z) {
+				normal = Vector3(0.0f, 0.0f, 1.0f);
+			}
+
+			const int num_points = (subdivide_d + 2) * (subdivide_w + 2);
+			points.reserve(num_points);
+			normals.reserve(num_points);
+			tangents.reserve(num_points * 4);
+			uvs.reserve(num_points);
+			indices.reserve((subdivide_d + 1) * (subdivide_w + 1) * 6);
+
+			int point = 0;
+			int thisrow = 0;
+			int prevrow = 0;
+			float z = start_pos.y;
+			for (int j = 0; j <= subdivide_d + 1; j++) {
+				float x = start_pos.x;
+				for (int i = 0; i <= subdivide_w + 1; i++) {
+					float u = float(i) / (subdivide_w + 1.0f);
+					float v = float(j) / (subdivide_d + 1.0f);
+
+					if (plane_orientation == FACE_X) {
+						points.push_back(Vector3(0.0f, z, x) + plane_center_offset);
+					} else if (plane_orientation == FACE_Y) {
+						points.push_back(Vector3(-x, 0.0f, -z) + plane_center_offset);
+					} else {
+						points.push_back(Vector3(-x, z, 0.0f) + plane_center_offset);
+					}
+					normals.push_back(normal);
+					if (plane_orientation == FACE_X) {
+						push_tangent(0.0f, 0.0f, -1.0f, 1.0f);
+					} else {
+						push_tangent(1.0f, 0.0f, 0.0f, 1.0f);
+					}
+					uvs.push_back(Vector2(1.0f - u, 1.0f - v));
+					point++;
+
+					if (i > 0 && j > 0) {
+						indices.push_back(prevrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i);
+						indices.push_back(thisrow + i - 1);
+					}
+
+					x += size.x / (subdivide_w + 1.0f);
+				}
+
+				z += size.y / (subdivide_d + 1.0f);
+				prevrow = thisrow;
+				thisrow = point;
+			}
+		} break;
+		case MESH_PRISM: {
+			const Vector3 size = box_prism_size;
+			const float left_to_right = box_prism_left_to_right;
+			const int subdivide_w = box_prism_subdivide_w;
+			const int subdivide_h = box_prism_subdivide_h;
+			const int subdivide_d = box_prism_subdivide_d;
+			const float onethird = 1.0f / 3.0f;
+			const float twothirds = 2.0f / 3.0f;
+
+			const float horizontal_total = size.x + size.z + 2.0f * uv2_pad;
+			const float width_h = horizontal_total > 0.0f ? size.x / horizontal_total : 0.0f;
+			const float depth_h = horizontal_total > 0.0f ? size.z / horizontal_total : 0.0f;
+			const float padding_h = horizontal_total > 0.0f ? uv2_pad / horizontal_total : 0.0f;
+
+			const float vertical_total = (size.y + size.y + size.z) + (3.0f * uv2_pad);
+			const float height_v = vertical_total > 0.0f ? size.y / vertical_total : 0.0f;
+			const float depth_v = vertical_total > 0.0f ? size.z / vertical_total : 0.0f;
+			const float padding_v = vertical_total > 0.0f ? uv2_pad / vertical_total : 0.0f;
+
+			const Vector3 start_pos = size * -0.5f;
+			const int num_points =
+				(subdivide_h + 2) * (subdivide_w + 2) * 2 +
+				(subdivide_h + 2) * (subdivide_d + 2) * 2 +
+				(subdivide_d + 2) * (subdivide_w + 2);
+			points.reserve(num_points);
+			normals.reserve(num_points);
+			tangents.reserve(num_points * 4);
+			uvs.reserve(num_points);
+			if (use_uv2) {
+				uv2s.reserve(num_points);
+			}
+			int num_indices = (subdivide_h + 1) * (subdivide_w + 1) * 12 + (subdivide_w + 1) * 6;
+			num_indices += (subdivide_h + 1) * (subdivide_d + 1) * 12;
+			num_indices += (subdivide_d + 1) * (subdivide_w + 1) * 6;
+			indices.reserve(num_indices);
+
+			int point = 0;
+			int thisrow = 0;
+			int prevrow = 0;
+
+			// front + back
+			float y = start_pos.y;
+			for (int j = 0; j <= subdivide_h + 1; j++) {
+				float scale = float(j) / (subdivide_h + 1.0f);
+				float scaled_size_x = size.x * scale;
+				float start_x = start_pos.x + (1.0f - scale) * size.x * left_to_right;
+				float offset_front = (1.0f - scale) * onethird * left_to_right;
+				float offset_back = (1.0f - scale) * onethird * (1.0f - left_to_right);
+				float v = float(j) / (2.0f * (subdivide_h + 1.0f));
+				float v2 = scale;
+
+				float x = 0.0f;
+				for (int i = 0; i <= subdivide_w + 1; i++) {
+					float u2 = float(i) / (subdivide_w + 1.0f);
+					float u = (float(i) / (3.0f * (subdivide_w + 1.0f))) * scale;
+
+					// front
+					points.push_back(Vector3(start_x + x, -y, -start_pos.z));
+					normals.push_back(Vector3(0.0f, 0.0f, 1.0f));
+					push_tangent(1.0f, 0.0f, 0.0f, 1.0f);
+					uvs.push_back(Vector2(offset_front + u, v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(u2 * scale * width_h, v2 * height_v));
+					}
+					point++;
+
+					// back
+					points.push_back(Vector3(start_x + scaled_size_x - x, -y, start_pos.z));
+					normals.push_back(Vector3(0.0f, 0.0f, -1.0f));
+					push_tangent(-1.0f, 0.0f, 0.0f, 1.0f);
+					uvs.push_back(Vector2(twothirds + offset_back + u, v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(u2 * scale * width_h, height_v + padding_v + v2 * height_v));
+					}
+					point++;
+
+					if (i > 0 && j == 1) {
+						int i2 = i * 2;
+						indices.push_back(prevrow + i2);
+						indices.push_back(thisrow + i2);
+						indices.push_back(thisrow + i2 - 2);
+						indices.push_back(prevrow + i2 + 1);
+						indices.push_back(thisrow + i2 + 1);
+						indices.push_back(thisrow + i2 - 1);
+					} else if (i > 0 && j > 0) {
+						int i2 = i * 2;
+						indices.push_back(prevrow + i2 - 2);
+						indices.push_back(prevrow + i2);
+						indices.push_back(thisrow + i2 - 2);
+						indices.push_back(prevrow + i2);
+						indices.push_back(thisrow + i2);
+						indices.push_back(thisrow + i2 - 2);
+
+						indices.push_back(prevrow + i2 - 1);
+						indices.push_back(prevrow + i2 + 1);
+						indices.push_back(thisrow + i2 - 1);
+						indices.push_back(prevrow + i2 + 1);
+						indices.push_back(thisrow + i2 + 1);
+						indices.push_back(thisrow + i2 - 1);
+					}
+
+					x += scale * size.x / (subdivide_w + 1.0f);
+				}
+
+				y += size.y / (subdivide_h + 1.0f);
+				prevrow = thisrow;
+				thisrow = point;
+			}
+
+			// left + right
+			Vector3 normal_left = Vector3(-size.y, size.x * left_to_right, 0.0f).normalized();
+			Vector3 normal_right = Vector3(size.y, size.x * (1.0f - left_to_right), 0.0f).normalized();
+
+			y = start_pos.y;
+			thisrow = point;
+			prevrow = 0;
+			for (int j = 0; j <= subdivide_h + 1; j++) {
+				float scale = float(j) / (subdivide_h + 1.0f);
+				float left = start_pos.x + (size.x * (1.0f - scale) * left_to_right);
+				float right = left + (size.x * scale);
+				float v = float(j) / (2.0f * (subdivide_h + 1.0f));
+				float v2 = scale;
+
+				float z = start_pos.z;
+				for (int i = 0; i <= subdivide_d + 1; i++) {
+					float u2 = float(i) / (subdivide_d + 1.0f);
+					float u = float(i) / (3.0f * (subdivide_d + 1.0f));
+
+					// right
+					points.push_back(Vector3(right, -y, -z));
+					normals.push_back(normal_right);
+					push_tangent(0.0f, 0.0f, -1.0f, 1.0f);
+					uvs.push_back(Vector2(onethird + u, v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(width_h + padding_h + u2 * depth_h, v2 * height_v));
+					}
+					point++;
+
+					// left
+					points.push_back(Vector3(left, -y, z));
+					normals.push_back(normal_left);
+					push_tangent(0.0f, 0.0f, 1.0f, 1.0f);
+					uvs.push_back(Vector2(u, 0.5f + v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(
+							width_h + padding_h + u2 * depth_h,
+							height_v + padding_v + v2 * height_v));
+					}
+					point++;
+
+					if (i > 0 && j > 0) {
+						int i2 = i * 2;
+						indices.push_back(prevrow + i2 - 2);
+						indices.push_back(prevrow + i2);
+						indices.push_back(thisrow + i2 - 2);
+						indices.push_back(prevrow + i2);
+						indices.push_back(thisrow + i2);
+						indices.push_back(thisrow + i2 - 2);
+
+						indices.push_back(prevrow + i2 - 1);
+						indices.push_back(prevrow + i2 + 1);
+						indices.push_back(thisrow + i2 - 1);
+						indices.push_back(prevrow + i2 + 1);
+						indices.push_back(thisrow + i2 + 1);
+						indices.push_back(thisrow + i2 - 1);
+					}
+
+					z += size.z / (subdivide_d + 1.0f);
+				}
+
+				y += size.y / (subdivide_h + 1.0f);
+				prevrow = thisrow;
+				thisrow = point;
+			}
+
+			// bottom
+			float z = start_pos.z;
+			thisrow = point;
+			prevrow = 0;
+			for (int j = 0; j <= subdivide_d + 1; j++) {
+				float v2 = float(j) / (subdivide_d + 1.0f);
+				float v = float(j) / (2.0f * (subdivide_d + 1.0f));
+				float x = start_pos.x;
+				for (int i = 0; i <= subdivide_w + 1; i++) {
+					float u2 = float(i) / (subdivide_w + 1.0f);
+					float u = float(i) / (3.0f * (subdivide_w + 1.0f));
+
+					points.push_back(Vector3(x, start_pos.y, -z));
+					normals.push_back(Vector3(0.0f, -1.0f, 0.0f));
+					push_tangent(1.0f, 0.0f, 0.0f, 1.0f);
+					uvs.push_back(Vector2(twothirds + u, 0.5f + v));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(u2 * width_h, 2.0f * (height_v + padding_v) + v2 * depth_v));
+					}
+					point++;
+
+					if (i > 0 && j > 0) {
+						indices.push_back(prevrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i);
+						indices.push_back(thisrow + i - 1);
+					}
+
+					x += size.x / (subdivide_w + 1.0f);
+				}
+
+				z += size.z / (subdivide_d + 1.0f);
+				prevrow = thisrow;
+				thisrow = point;
 			}
 		} break;
 		case MESH_SPHERE: {
-			if (radial_is_hemisphere) {
-				aabb = AABB(
-					Vector3(-radial_radius, 0.0f, -radial_radius),
-					Vector3(radial_radius * 2.0f, radial_height, radial_radius * 2.0f));
-			} else {
-				aabb = AABB(
-					Vector3(-radial_radius, -radial_height * 0.5f, -radial_radius),
-					Vector3(radial_radius * 2.0f, radial_height, radial_radius * 2.0f));
+			const float radius = MAX(0.0001f, radial_radius);
+			const float height = radial_height;
+			const int radial_segments = MAX(1, radial_radial_segments);
+			const int rings = MAX(0, radial_rings);
+			const bool is_hemisphere = radial_is_hemisphere;
+			const float scale = height / radius * (is_hemisphere ? 1.0f : 0.5f);
+
+			const float circumference = radius * float(Math::TAU);
+			const float horizontal_length = circumference + uv2_pad;
+			const float center_h =
+				horizontal_length > 0.0f ? 0.5f * circumference / horizontal_length : 0.5f;
+			const float denom_v = (scale * float(Math::PI)) + uv2_pad / radius;
+			const float height_v = denom_v > 0.0f ? (scale * float(Math::PI)) / denom_v : 1.0f;
+
+			const int num_points = (rings + 2) * (radial_segments + 1);
+			points.reserve(num_points);
+			normals.reserve(num_points);
+			tangents.reserve(num_points * 4);
+			uvs.reserve(num_points);
+			if (use_uv2) {
+				uv2s.reserve(num_points);
+			}
+			indices.reserve((rings + 1) * radial_segments * 6);
+
+			int point = 0;
+			int thisrow = 0;
+			int prevrow = 0;
+			for (int j = 0; j <= rings + 1; j++) {
+				float v = float(j) / (rings + 1);
+				float w = (j == rings + 1) ? 0.0f : Math::sin(float(Math::PI) * v);
+				float y = (j == rings + 1) ? -1.0f : Math::cos(float(Math::PI) * v);
+
+				for (int i = 0; i <= radial_segments; i++) {
+					float u = float(i) / radial_segments;
+					float x = (i == radial_segments) ? 0.0f : Math::sin(u * float(Math::TAU));
+					float z = (i == radial_segments) ? 1.0f : Math::cos(u * float(Math::TAU));
+
+					if (is_hemisphere && y < 0.0f) {
+						points.push_back(Vector3(x * radius * w, 0.0f, z * radius * w));
+						normals.push_back(Vector3(0.0f, -1.0f, 0.0f));
+					} else {
+						Vector3 p = Vector3(x * w, y * scale, z * w);
+						points.push_back(p * radius);
+						normals.push_back(Vector3(x * w * scale, y, z * w * scale).normalized());
+					}
+					push_tangent(z, 0.0f, -x, 1.0f);
+					uvs.push_back(Vector2(u, v));
+					if (use_uv2) {
+						float w_h = w * 2.0f * center_h;
+						uv2s.push_back(Vector2(center_h + ((u - 0.5f) * w_h), v * height_v));
+					}
+					point++;
+
+					if (i > 0 && j > 0) {
+						indices.push_back(prevrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i - 1);
+						indices.push_back(prevrow + i);
+						indices.push_back(thisrow + i);
+						indices.push_back(thisrow + i - 1);
+					}
+				}
+				prevrow = thisrow;
+				thisrow = point;
 			}
 		} break;
 		case MESH_TORUS: {
-			float max_r = MAX(radial_inner_radius, radial_outer_radius);
-			float min_r = MIN(radial_inner_radius, radial_outer_radius);
-			float h = (max_r - min_r) * 0.5f;
-			aabb = AABB(Vector3(-max_r, -h, -max_r), Vector3(max_r * 2.0f, h * 2.0f, max_r * 2.0f));
-		} break;
-		case MESH_POINT: {
-			aabb = AABB();
-		} break;
-		case MESH_TUBE_TRAIL: {
-			float total_depth = trail_section_length * trail_sections;
-			aabb = AABB(
-				Vector3(-radial_radius, -total_depth * 0.5f, -radial_radius),
-				Vector3(radial_radius * 2.0f, total_depth, radial_radius * 2.0f));
-		} break;
-		case MESH_RIBBON_TRAIL: {
-			float total_depth = trail_section_length * trail_sections;
-			float half_s = trail_ribbon_size * 0.5f;
-			if (trail_ribbon_shape == SHAPE_CROSS) {
-				aabb = AABB(
-					Vector3(-half_s, -total_depth * 0.5f, -half_s),
-					Vector3(trail_ribbon_size, total_depth, trail_ribbon_size));
-			} else {
-				aabb = AABB(
-					Vector3(-half_s, -total_depth * 0.5f, 0.0f),
-					Vector3(trail_ribbon_size, total_depth, 0.0f));
+			float min_radius = radial_inner_radius;
+			float max_radius = radial_outer_radius;
+			if (Math::is_equal_approx(min_radius, max_radius)) {
+				max_radius = min_radius + 0.001f;
+			}
+			if (min_radius > max_radius) {
+				SWAP(min_radius, max_radius);
+			}
+			const int rings = MAX(3, radial_rings);
+			const int ring_segments = MAX(3, radial_ring_segments);
+			const float radius = (max_radius - min_radius) * 0.5f;
+
+			const float horizontal_total = max_radius * float(Math::TAU) + uv2_pad;
+			const float max_h =
+				horizontal_total > 0.0f ? max_radius * float(Math::TAU) / horizontal_total : 1.0f;
+			const float delta_h = horizontal_total > 0.0f
+				? (max_radius - min_radius) * float(Math::TAU) / horizontal_total
+				: 0.0f;
+			const float denom_v = radius * float(Math::TAU) + uv2_pad;
+			const float height_v = denom_v > 0.0f ? (radius * float(Math::TAU)) / denom_v : 1.0f;
+
+			const int num_points = (rings + 1) * (ring_segments + 1);
+			points.reserve(num_points);
+			normals.reserve(num_points);
+			tangents.reserve(num_points * 4);
+			uvs.reserve(num_points);
+			if (use_uv2) {
+				uv2s.reserve(num_points);
+			}
+			indices.reserve(rings * ring_segments * 6);
+
+			for (int i = 0; i <= rings; i++) {
+				int prevrow = (i - 1) * (ring_segments + 1);
+				int thisrow = i * (ring_segments + 1);
+				float inci = float(i) / rings;
+				float angi = inci * float(Math::TAU);
+				Vector2 normali = (i == rings)
+					? Vector2(0.0f, -1.0f)
+					: Vector2(-Math::sin(angi), -Math::cos(angi));
+
+				for (int j = 0; j <= ring_segments; j++) {
+					float incj = float(j) / ring_segments;
+					float angj = incj * float(Math::TAU);
+					Vector2 normalj = (j == ring_segments)
+						? Vector2(-1.0f, 0.0f)
+						: Vector2(-Math::cos(angj), Math::sin(angj));
+					Vector2 normalk = normalj * radius + Vector2(min_radius + radius, 0.0f);
+
+					float offset_h = 0.5f * (1.0f - normalj.x) * delta_h;
+					float adj_h = max_h - offset_h;
+					offset_h *= 0.5f;
+
+					points.push_back(Vector3(normali.x * normalk.x, normalk.y, normali.y * normalk.x));
+					normals.push_back(Vector3(normali.x * normalj.x, normalj.y, normali.y * normalj.x));
+					push_tangent(normali.y, 0.0f, -normali.x, 1.0f);
+					uvs.push_back(Vector2(inci, incj));
+					if (use_uv2) {
+						uv2s.push_back(Vector2(offset_h + inci * adj_h, incj * height_v));
+					}
+
+					if (i > 0 && j > 0) {
+						indices.push_back(thisrow + j - 1);
+						indices.push_back(prevrow + j);
+						indices.push_back(prevrow + j - 1);
+						indices.push_back(thisrow + j - 1);
+						indices.push_back(thisrow + j);
+						indices.push_back(prevrow + j);
+					}
+				}
 			}
 		} break;
+		case MESH_POINT:
+		case MESH_TUBE_TRAIL:
+		case MESH_RIBBON_TRAIL:
 		case MESH_TEXT: {
-			aabb = AABB();
+			points.push_back(Vector3(0.0f, 0.0f, 0.0f));
 		} break;
 	}
+
+	const int pc = int(points.size());
+	if (pc == 0) {
+		aabb = AABB();
+		array_len = 0;
+		index_array_len = 0;
+		return;
+	}
+
+	aabb = AABB(points[0], Vector3());
+	for (int i = 1; i < pc; i++) {
+		aabb.expand_to(points[i]);
+	}
+
+	if (flip_faces && normals.size() == uint32_t(pc) && indices.size() >= 3) {
+		for (uint32_t i = 0; i < normals.size(); i++) {
+			normals[i] = -normals[i];
+		}
+		for (uint32_t i = 0; i + 2 < indices.size(); i += 3) {
+			SWAP(indices[i + 0], indices[i + 1]);
+		}
+	}
+
+	if (use_uv2 && uvs.size() == uint32_t(pc) && uv2s.is_empty()) {
+		Vector2 uv2_scale = get_uv2_scale();
+		uv2s.resize(pc);
+		for (int i = 0; i < pc; i++) {
+			uv2s[i] = uvs[i] * uv2_scale;
+		}
+	}
+
+	const int ic = int(indices.size());
+	array_len = pc;
+	index_array_len = ic;
+
+	if (mesh.is_valid() && Renderer::data) {
+		const bool has_normals = normals.size() == uint32_t(pc);
+		const bool has_tangents = tangents.size() == uint32_t(pc * 4);
+		const bool has_uvs = uvs.size() == uint32_t(pc);
+		const bool has_uv2s = use_uv2 && uv2s.size() == uint32_t(pc);
+		const bool has_indices = ic > 0;
+
+		uint64_t format = RSE::ARRAY_FLAG_FORMAT_CURRENT_VERSION | RSE::ARRAY_FORMAT_VERTEX;
+		if (has_normals) {
+			format |= RSE::ARRAY_FORMAT_NORMAL;
+		}
+		if (has_tangents) {
+			format |= RSE::ARRAY_FORMAT_TANGENT;
+		}
+		if (has_uvs) {
+			format |= RSE::ARRAY_FORMAT_TEX_UV;
+		}
+		if (has_uv2s) {
+			format |= RSE::ARRAY_FORMAT_TEX_UV2;
+		}
+		if (has_indices) {
+			format |= RSE::ARRAY_FORMAT_INDEX;
+		}
+
+		uint32_t offsets[RSE::ARRAY_MAX];
+		uint32_t vertex_stride = 0;
+		uint32_t normal_tangent_stride = 0;
+		uint32_t attrib_stride = 0;
+		uint32_t skin_stride = 0;
+		Renderer::mesh_surface_make_offsets_from_format(
+			format & (~uint64_t(RSE::ARRAY_FORMAT_INDEX)),
+			pc, ic, offsets, vertex_stride, normal_tangent_stride, attrib_stride, skin_stride);
+
+		RenderingServerTypes::SurfaceData sd;
+		sd.primitive = (RSE::PrimitiveType)primitive_type;
+		sd.format = format;
+		sd.vertex_count = pc;
+		sd.index_count = ic;
+		sd.aabb = aabb;
+		sd.material = material.is_null() ? RID() : material->get_rid();
+
+		sd.vertex_data.resize((vertex_stride + normal_tangent_stride) * pc);
+		{
+			uint8_t* vw = sd.vertex_data.ptrw();
+			memset(vw, 0, sd.vertex_data.size());
+			for (int i = 0; i < pc; i++) {
+				float* vdst = (float*)(vw + i * vertex_stride + offsets[RSE::ARRAY_VERTEX]);
+				vdst[0] = points[i].x;
+				vdst[1] = points[i].y;
+				vdst[2] = points[i].z;
+
+				if (has_normals) {
+					Vector2 n_enc = normals[i].octahedron_encode();
+					uint16_t* ndst =
+						(uint16_t*)(vw + i * normal_tangent_stride + offsets[RSE::ARRAY_NORMAL]);
+					ndst[0] = (uint16_t)CLAMP(n_enc.x * 65535.0f, 0.0f, 65535.0f);
+					ndst[1] = (uint16_t)CLAMP(n_enc.y * 65535.0f, 0.0f, 65535.0f);
+				}
+
+				if (has_tangents) {
+					Vector3 t_vec(
+						tangents[i * 4 + 0], tangents[i * 4 + 1], tangents[i * 4 + 2]);
+					Vector2 t_enc = t_vec.octahedron_tangent_encode(tangents[i * 4 + 3]);
+					uint16_t* tdst =
+						(uint16_t*)(vw + i * normal_tangent_stride + offsets[RSE::ARRAY_TANGENT]);
+					tdst[0] = (uint16_t)CLAMP(t_enc.x * 65535.0f, 0.0f, 65535.0f);
+					tdst[1] = (uint16_t)CLAMP(t_enc.y * 65535.0f, 0.0f, 65535.0f);
+					if (tdst[0] == 0 && tdst[1] == 65535) {
+						tdst[0] = 65535;
+					}
+				}
+			}
+		}
+
+		if (attrib_stride > 0) {
+			sd.attribute_data.resize(attrib_stride * pc);
+			uint8_t* aw = sd.attribute_data.ptrw();
+			memset(aw, 0, sd.attribute_data.size());
+			for (int i = 0; i < pc; i++) {
+				if (has_uvs) {
+					float* uvdst =
+						(float*)(aw + i * attrib_stride + offsets[RSE::ARRAY_TEX_UV]);
+					uvdst[0] = uvs[i].x;
+					uvdst[1] = uvs[i].y;
+				}
+				if (has_uv2s) {
+					float* uv2dst =
+						(float*)(aw + i * attrib_stride + offsets[RSE::ARRAY_TEX_UV2]);
+					uv2dst[0] = uv2s[i].x;
+					uv2dst[1] = uv2s[i].y;
+				}
+			}
+		}
+
+		if (has_indices) {
+			if (pc <= 65536) {
+				sd.index_data.resize(ic * sizeof(uint16_t));
+				uint16_t* iw = (uint16_t*)sd.index_data.ptrw();
+				for (int i = 0; i < ic; i++) {
+					iw[i] = (uint16_t)indices[i];
+				}
+			} else {
+				sd.index_data.resize(ic * sizeof(uint32_t));
+				uint32_t* iw = (uint32_t*)sd.index_data.ptrw();
+				for (int i = 0; i < ic; i++) {
+					iw[i] = (uint32_t)indices[i];
+				}
+			}
+		}
+
+		Renderer::mesh_clear(mesh);
+		Renderer::mesh_add_surface(mesh, sd);
+		Renderer::mesh_surface_set_material(
+			mesh, 0, material.is_null() ? RID() : material->get_rid());
+		if (!custom_aabb.is_equal_approx(AABB())) {
+			Renderer::mesh_set_custom_aabb(mesh, custom_aabb);
+		}
+	}
+
+	const_cast<PrimitiveMesh*>(this)->emit_changed();
 }
 
 int PrimitiveMesh::get_builtin_bind_pose_count() const
@@ -29201,6 +30238,132 @@ void StandardMaterial3D::_update_shader()
 		_mark_ready();
 	}
 
+	bool has_any_texture = false;
+	for (int i = 0; i < TEXTURE_MAX; i++) {
+		if (textures[i].is_valid()) {
+			has_any_texture = true;
+			break;
+		}
+	}
+
+	// Fast zero-UBO procedural 3D material shader path (no MATERIAL_UNIFORM_SET required)
+	if (!has_any_texture && Renderer::data) {
+		{
+			MutexLock lock(shader_map_mutex);
+			ShaderData* v = shader_map.getptr(current_key);
+			if (v) {
+				v->second--;
+				if (v->second == 0) {
+					Renderer::free_rid(v->first);
+					shader_map.erase(current_key);
+				}
+				shader_rid = RID();
+			}
+			current_key = MaterialKey();
+			current_key.invalid_key = 1;
+		}
+
+		String code = "shader_type spatial;\nrender_mode ";
+		switch (blend_mode) {
+		case BLEND_MODE_MIX:
+			code += "blend_mix";
+			break;
+		case BLEND_MODE_ADD:
+			code += "blend_add";
+			break;
+		case BLEND_MODE_SUB:
+			code += "blend_sub";
+			break;
+		case BLEND_MODE_MUL:
+			code += "blend_mul";
+			break;
+		case BLEND_MODE_PREMULT_ALPHA:
+			code += "blend_premul_alpha";
+			break;
+		default:
+			code += "blend_mix";
+			break;
+		}
+		switch (depth_draw_mode) {
+		case DEPTH_DRAW_OPAQUE_ONLY:
+			code += ", depth_draw_opaque";
+			break;
+		case DEPTH_DRAW_ALWAYS:
+			code += ", depth_draw_always";
+			break;
+		case DEPTH_DRAW_DISABLED:
+			code += ", depth_draw_never";
+			break;
+		default:
+			break;
+		}
+		switch (cull_mode) {
+		case CULL_BACK:
+			code += ", cull_back";
+			break;
+		case CULL_FRONT:
+			code += ", cull_front";
+			break;
+		case CULL_DISABLED:
+			code += ", cull_disabled";
+			break;
+		default:
+			break;
+		}
+		if (shading_mode == SHADING_MODE_UNSHADED) {
+			code += ", unshaded";
+		} else if (shading_mode == SHADING_MODE_PER_VERTEX) {
+			code += ", vertex_lighting";
+		}
+		if (flags[FLAG_DONT_RECEIVE_SHADOWS]) {
+			code += ", shadows_disabled";
+		}
+		if (flags[FLAG_DISABLE_AMBIENT_LIGHT]) {
+			code += ", ambient_light_disabled";
+		}
+		if (flags[FLAG_DISABLE_FOG]) {
+			code += ", fog_disabled";
+		}
+		code += ";\n\nvoid fragment() {\n";
+
+		Color lin_alb = albedo.srgb_to_linear();
+		code += vformat("\tvec3 base_col = vec3(%.6f, %.6f, %.6f);\n", lin_alb.r, lin_alb.g, lin_alb.b);
+		if (flags[FLAG_ALBEDO_FROM_VERTEX_COLOR]) {
+			code += "\tbase_col *= COLOR.rgb;\n";
+		}
+		code += "\tALBEDO = base_col;\n";
+		if (transparency != TRANSPARENCY_DISABLED) {
+			if (flags[FLAG_ALBEDO_FROM_VERTEX_COLOR]) {
+				code += vformat("\tALPHA = %.6f * COLOR.a;\n", CLAMP(albedo.a, 0.0f, 1.0f));
+			} else {
+				code += vformat("\tALPHA = %.6f;\n", CLAMP(albedo.a, 0.0f, 1.0f));
+			}
+		}
+		if (shading_mode != SHADING_MODE_UNSHADED) {
+			code += vformat("\tROUGHNESS = %.6f;\n", CLAMP(roughness, 0.0f, 1.0f));
+			code += vformat("\tMETALLIC = %.6f;\n", CLAMP(metallic, 0.0f, 1.0f));
+			code += vformat("\tSPECULAR = %.6f;\n", CLAMP(specular, 0.0f, 1.0f));
+			if (features[FEATURE_EMISSION] || emission.r > 0.0f || emission.g > 0.0f || emission.b > 0.0f) {
+				Color lin_em = emission.srgb_to_linear();
+				float em_mul = MAX(0.0f, emission_energy_multiplier);
+				code += vformat("\tEMISSION = vec3(%.6f, %.6f, %.6f);\n",
+					lin_em.r * em_mul, lin_em.g * em_mul, lin_em.b * em_mul);
+			}
+		}
+		code += "}\n";
+
+		_check_material_rid();
+		if (shader_rid.is_null()) {
+			shader_rid = Renderer::shader_create_from_code(code);
+		} else {
+			Renderer::shader_set_code(shader_rid, code);
+		}
+		if (_get_material().is_valid()) {
+			Renderer::material_set_shader(_get_material(), shader_rid);
+		}
+		return;
+	}
+
 	MaterialKey mk = _compute_key();
 	if (mk == current_key) {
 		return; // no update required in the end
@@ -30736,7 +31899,16 @@ void StandardMaterial3D::_queue_shader_change()
 	}
 }
 
-void StandardMaterial3D::set_albedo(const Color& p_albedo) {}
+void StandardMaterial3D::set_albedo(const Color& p_albedo)
+{
+	if (albedo == p_albedo) {
+		return;
+	}
+	albedo = p_albedo;
+	if (_is_initialized()) {
+		_update_shader();
+	}
+}
 
 Color StandardMaterial3D::get_albedo() const { return albedo; }
 
@@ -30818,7 +31990,17 @@ StandardMaterial3D::BlendMode StandardMaterial3D::get_detail_blend_mode() const
 	return detail_blend_mode;
 }
 
-void StandardMaterial3D::set_transparency(Transparency p_transparency) {}
+void StandardMaterial3D::set_transparency(Transparency p_transparency)
+{
+	if (transparency == p_transparency) {
+		return;
+	}
+	transparency = p_transparency;
+	_queue_shader_change();
+	if (_is_initialized()) {
+		_update_shader();
+	}
+}
 
 StandardMaterial3D::Transparency StandardMaterial3D::get_transparency() const { return transparency; }
 
@@ -30827,7 +32009,17 @@ StandardMaterial3D::AlphaAntiAliasing StandardMaterial3D::get_alpha_antialiasing
 	return alpha_antialiasing_mode;
 }
 
-void StandardMaterial3D::set_shading_mode(ShadingMode p_shading_mode) {}
+void StandardMaterial3D::set_shading_mode(ShadingMode p_shading_mode)
+{
+	if (shading_mode == p_shading_mode) {
+		return;
+	}
+	shading_mode = p_shading_mode;
+	_queue_shader_change();
+	if (_is_initialized()) {
+		_update_shader();
+	}
+}
 
 StandardMaterial3D::ShadingMode StandardMaterial3D::get_shading_mode() const { return shading_mode; }
 
@@ -30894,7 +32086,18 @@ void StandardMaterial3D::set_specular_mode(SpecularMode p_mode)
 
 StandardMaterial3D::SpecularMode StandardMaterial3D::get_specular_mode() const { return specular_mode; }
 
-void StandardMaterial3D::set_flag(Flags p_flag, bool p_enabled) {}
+void StandardMaterial3D::set_flag(Flags p_flag, bool p_enabled)
+{
+	ERR_FAIL_INDEX(p_flag, FLAG_MAX);
+	if (flags[p_flag] == p_enabled) {
+		return;
+	}
+	flags[p_flag] = p_enabled;
+	_queue_shader_change();
+	if (_is_initialized()) {
+		_update_shader();
+	}
+}
 
 bool StandardMaterial3D::get_flag(Flags p_flag) const
 {
@@ -30964,7 +32167,10 @@ void StandardMaterial3D::set_texture_filter(TextureFilter p_filter)
 
 StandardMaterial3D::TextureFilter StandardMaterial3D::get_texture_filter() const { return texture_filter; }
 
-void StandardMaterial3D::set_point_size(float p_point_size) {}
+void StandardMaterial3D::set_point_size(float p_point_size)
+{
+	point_size = p_point_size;
+}
 
 float StandardMaterial3D::get_point_size() const { return point_size; }
 
@@ -31267,6 +32473,7 @@ Shader::Mode StandardMaterial3D::get_shader_mode() const { return Shader::MODE_S
 StandardMaterial3D::StandardMaterial3D(bool p_orm) : element(this)
 {
 	orm = p_orm;
+	albedo = Color(1.0f, 1.0f, 1.0f, 1.0f);
 	// Initialize to the same values as the shader
 	set_specular(0.5);
 	set_roughness(1.0);
@@ -31341,9 +32548,15 @@ StandardMaterial3D::~StandardMaterial3D()
 {
 	ERR_FAIL_NULL(Renderer::data);
 
+	if (_get_material().is_valid()) {
+		Renderer::material_set_shader(_get_material(), RID());
+	}
+
+	bool shared_in_map = false;
 	{
 		MutexLock lock(shader_map_mutex);
 		if (shader_map.has(current_key)) {
+			shared_in_map = true;
 			shader_map[current_key].second--;
 			if (shader_map[current_key].second == 0) {
 				// Deallocate shader which is no longer in use.
@@ -31353,8 +32566,9 @@ StandardMaterial3D::~StandardMaterial3D()
 		}
 	}
 
-	if (_get_material().is_valid()) {
-		Renderer::material_set_shader(_get_material(), RID());
+	if (!shared_in_map && shader_rid.is_valid()) {
+		Renderer::free_rid(shader_rid);
+		shader_rid = RID();
 	}
 }
 
@@ -31368,17 +32582,63 @@ RID Material::get_shader_rid() const { return RID(); }
 
 #endif // DISABLE_DEPRECATED
 
-void ShaderMaterial::set_shader(const Ref<Shader>& p_shader) {}
+void ShaderMaterial::set_shader(const Ref<Shader>& p_shader)
+{
+	if (shader == p_shader) {
+		return;
+	}
+	shader = p_shader;
+	_check_material_rid();
+	if (_get_material().is_valid() && Renderer::data) {
+		Renderer::material_set_shader(_get_material(), shader.is_valid() ? shader->get_rid() : RID());
+	}
+}
 
-void StandardMaterial3D::set_texture(TextureParam p_param, const Ref<Texture2D>& p_texture) {}
+void StandardMaterial3D::set_texture(TextureParam p_param, const Ref<Texture2D>& p_texture)
+{
+	ERR_FAIL_INDEX(p_param, TEXTURE_MAX);
+	textures[p_param] = p_texture;
+	_queue_shader_change();
+}
 
-void StandardMaterial3D::set_roughness(float) {}
+void StandardMaterial3D::set_roughness(float p_roughness)
+{
+	if (roughness == p_roughness) {
+		return;
+	}
+	roughness = p_roughness;
+	if (_is_initialized()) {
+		_update_shader();
+	}
+}
 
-void StandardMaterial3D::set_metallic(float) {}
+void StandardMaterial3D::set_metallic(float p_metallic)
+{
+	if (metallic == p_metallic) {
+		return;
+	}
+	metallic = p_metallic;
+	if (_is_initialized()) {
+		_update_shader();
+	}
+}
 
-void StandardMaterial3D::set_emission(Color const&) {}
+void StandardMaterial3D::set_emission(Color const& p_emission)
+{
+	if (emission == p_emission) {
+		return;
+	}
+	emission = p_emission;
+	if (_is_initialized()) {
+		_update_shader();
+	}
+}
 
-void StandardMaterial3D::set_billboard_mode(StandardMaterial3D::BillboardMode) {}
+void StandardMaterial3D::set_billboard_mode(StandardMaterial3D::BillboardMode p_mode)
+{
+	billboard_mode = p_mode;
+	_queue_shader_change();
+}
 
 Ref<StandardMaterial3D> StandardMaterial3D::_get_stencil_next_pass() const
 {
@@ -31386,15 +32646,41 @@ Ref<StandardMaterial3D> StandardMaterial3D::_get_stencil_next_pass() const
 	return bm;
 }
 
-void StandardMaterial3D::set_specular(float) {}
+void StandardMaterial3D::set_specular(float p_specular)
+{
+	if (specular == p_specular) {
+		return;
+	}
+	specular = p_specular;
+	if (_is_initialized()) {
+		_update_shader();
+	}
+}
 
-void StandardMaterial3D::set_metallic_texture_channel(StandardMaterial3D::TextureChannel) {}
+void StandardMaterial3D::set_metallic_texture_channel(StandardMaterial3D::TextureChannel p_ch)
+{
+	metallic_texture_channel = p_ch;
+}
 
-void StandardMaterial3D::set_grow(float) {}
+void StandardMaterial3D::set_grow(float p_grow)
+{
+	grow = p_grow;
+}
 
-void StandardMaterial3D::set_alpha_antialiasing(StandardMaterial3D::AlphaAntiAliasing) {}
+void StandardMaterial3D::set_alpha_antialiasing(StandardMaterial3D::AlphaAntiAliasing p_aa)
+{
+	alpha_antialiasing_mode = p_aa;
+}
 
-void ShaderMaterial::_check_material_rid() const {}
+void ShaderMaterial::_check_material_rid() const
+{
+	if (_get_material().is_null() && Renderer::data) {
+		_set_material(Renderer::material_create());
+		if (shader.is_valid()) {
+			Renderer::material_set_shader(_get_material(), shader->get_rid());
+		}
+	}
+}
 
 void StandardMaterial3D::set_z_clip_scale(float) {}
 
@@ -31452,7 +32738,16 @@ void StandardMaterial3D::set_heightmap_deep_parallax_flip_tangent(bool) {}
 
 void StandardMaterial3D::set_fov_override(float) {}
 
-void StandardMaterial3D::set_emission_energy_multiplier(float) {}
+void StandardMaterial3D::set_emission_energy_multiplier(float p_val)
+{
+	if (emission_energy_multiplier == p_val) {
+		return;
+	}
+	emission_energy_multiplier = p_val;
+	if (_is_initialized()) {
+		_update_shader();
+	}
+}
 
 void StandardMaterial3D::set_distance_fade_min_distance(float) {}
 
@@ -31476,7 +32771,12 @@ void StandardMaterial3D::set_alpha_hash_scale(float) {}
 
 void StandardMaterial3D::set_alpha_antialiasing_edge(float) {}
 
-void StandardMaterial3D::_check_material_rid() {}
+void StandardMaterial3D::_check_material_rid()
+{
+	if (_get_material().is_null() && Renderer::data) {
+		_set_material(Renderer::material_create());
+	}
+}
 
 // --- canvas_item_material.cpp ---
 
@@ -32394,6 +33694,12 @@ void Shader::set_include_path(const String& p_path)
 void Shader::set_code(const String& p_code)
 {
 	code = p_code;
+	preprocessed_code = p_code;
+	if (shader_rid.is_valid() && Renderer::data) {
+		Renderer::shader_set_code(shader_rid, p_code);
+		preprocessed_code = String();
+	}
+	emit_changed();
 }
 
 String Shader::get_code() const
@@ -33399,13 +34705,58 @@ void Environment::_update_adjustment()
 		color_correction);
 }
 
+Environment::Environment()
+{
+	bg_color = Color(0.10f, 0.13f, 0.19f, 1.0f);
+	ambient_color = Color(0.68f, 0.76f, 0.88f, 1.0f);
+	ambient_energy = 0.65f;
+	if (Renderer::data) {
+		environment = Renderer::environment_create();
+		Renderer::environment_set_background(environment, RSE::EnvironmentBG(bg_mode));
+		Renderer::environment_set_bg_color(environment, bg_color);
+		_update_bg_energy();
+		_update_ambient_light();
+		_update_tonemap();
+	}
+}
+
 Environment::~Environment()
 {
 	ERR_FAIL_NULL(Renderer::data);
 	Renderer::free_rid(environment);
 }
 
-void Environment::set_tonemapper(Environment::ToneMapper) {}
+void Environment::set_background(Environment::BGMode p_bg)
+{
+	bg_mode = p_bg;
+	if (environment.is_valid() && Renderer::data) {
+		Renderer::environment_set_background(environment, RSE::EnvironmentBG(p_bg));
+	}
+}
+
+void Environment::set_ambient_source(Environment::AmbientSource p_source)
+{
+	ambient_source = p_source;
+	if (environment.is_valid() && Renderer::data) {
+		_update_ambient_light();
+	}
+}
+
+void Environment::set_reflection_source(Environment::ReflectionSource p_source)
+{
+	reflection_source = p_source;
+	if (environment.is_valid() && Renderer::data) {
+		_update_ambient_light();
+	}
+}
+
+void Environment::set_tonemapper(Environment::ToneMapper p_tone_mapper)
+{
+	tone_mapper = p_tone_mapper;
+	if (environment.is_valid() && Renderer::data) {
+		_update_tonemap();
+	}
+}
 
 // --- camera_attributes.cpp ---
 

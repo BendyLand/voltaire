@@ -65842,7 +65842,59 @@ void _drain_build_log_lines(
 		consumed = got;
 	}
 
-	String chunk = String::utf8((const char*)buf.ptr(), (int)consumed);
+	// Strip ANSI CSI sequences (e.g. GCC_COLORS) and sanitize any non-UTF-8 bytes so
+	// compiler output never triggers String::append_utf8 errors or prints raw escape codes.
+	Vector<uint8_t> clean;
+	clean.reserve((int)consumed);
+	const uint8_t* src = buf.ptr();
+	int64_t idx = 0;
+	while (idx < consumed) {
+		uint8_t c = src[idx];
+		if (c == 0x1b && idx + 1 < consumed && src[idx + 1] == '[') {
+			idx += 2;
+			while (idx < consumed && !(src[idx] >= 0x40 && src[idx] <= 0x7e)) {
+				idx++;
+			}
+			if (idx < consumed) {
+				idx++;
+			}
+			continue;
+		}
+		if (c == 0) {
+			idx++;
+			continue;
+		}
+		if (c < 0x80) {
+			clean.push_back(c);
+			idx++;
+		} else if ((c >= 0xc2 && c <= 0xdf) && idx + 1 < consumed &&
+				   (src[idx + 1] & 0xc0) == 0x80) {
+			clean.push_back(c);
+			clean.push_back(src[idx + 1]);
+			idx += 2;
+		} else if ((c >= 0xe0 && c <= 0xef) && idx + 2 < consumed &&
+				   (src[idx + 1] & 0xc0) == 0x80 && (src[idx + 2] & 0xc0) == 0x80 &&
+				   !(c == 0xe0 && src[idx + 1] < 0xa0) && !(c == 0xed && src[idx + 1] > 0x9f)) {
+			clean.push_back(c);
+			clean.push_back(src[idx + 1]);
+			clean.push_back(src[idx + 2]);
+			idx += 3;
+		} else if ((c >= 0xf0 && c <= 0xf4) && idx + 3 < consumed &&
+				   (src[idx + 1] & 0xc0) == 0x80 && (src[idx + 2] & 0xc0) == 0x80 &&
+				   (src[idx + 3] & 0xc0) == 0x80 &&
+				   !(c == 0xf0 && src[idx + 1] < 0x90) && !(c == 0xf4 && src[idx + 1] > 0x8f)) {
+			clean.push_back(c);
+			clean.push_back(src[idx + 1]);
+			clean.push_back(src[idx + 2]);
+			clean.push_back(src[idx + 3]);
+			idx += 4;
+		} else {
+			clean.push_back('?');
+			idx++;
+		}
+	}
+
+	String chunk = clean.is_empty() ? String() : String::utf8((const char*)clean.ptr(), clean.size());
 	r_offset += consumed;
 	Vector<String> split = chunk.split("\n", false);
 	for (int i = 0; i < split.size(); i++) {
@@ -66083,14 +66135,51 @@ void EditorUI::open_text_file(const String& p_path)
 	if (!data || p_path.is_empty() || !FileAccess::exists(p_path)) {
 		return;
 	}
-	Ref<FileAccess> fa = FileAccess::open(p_path, FileAccess::READ);
-	if (fa.is_null()) {
+	String lower_name = p_path.get_file().to_lower();
+	if (lower_name.ends_with(".vltr")) {
+		_open_project_settings();
+		return;
+	}
+	if (lower_name.ends_with(".so") || lower_name.ends_with(".dll") ||
+		lower_name.ends_with(".dylib") || lower_name.ends_with(".o") ||
+		lower_name.ends_with(".a") || lower_name.ends_with(".spv") ||
+		lower_name.ends_with(".pck") || lower_name.ends_with(".png") ||
+		lower_name.ends_with(".jpg") || lower_name.ends_with(".jpeg") ||
+		lower_name.ends_with(".webp") || lower_name.ends_with(".bmp") ||
+		lower_name.ends_with(".tga") || lower_name.ends_with(".wav") ||
+		lower_name.ends_with(".ogg") || lower_name.ends_with(".mp3") ||
+		lower_name.ends_with(".ttf") || lower_name.ends_with(".otf")) {
+		add_log("Binary file (not editable as text): res://" + p_path.get_file());
+		return;
+	}
+
+	Error err = OK;
+	Vector<uint8_t> raw = FileAccess::get_file_as_bytes(p_path, &err);
+	if (err != OK) {
 		add_log("Could not open file: " + p_path.get_file());
 		return;
 	}
+	const uint8_t* ptr = raw.ptr();
+	const int n = raw.size();
+	for (int i = 0; i < n; i++) {
+		if (ptr[i] == 0) {
+			add_log("Binary file (not editable as text): res://" + p_path.get_file());
+			return;
+		}
+	}
+
 	data->script_lines.clear();
-	while (!fa->eof_reached()) {
-		data->script_lines.push_back(fa->get_line().replace("\t", "    "));
+	if (n > 0) {
+		String text = String::utf8((const char*)ptr, n);
+		Vector<String> lines = text.split("\n", true);
+		// Drop a trailing empty line after final '\n' to match line-based editor display.
+		int count = lines.size();
+		if (count > 1 && lines[count - 1].is_empty() && ptr[n - 1] == '\n') {
+			count--;
+		}
+		for (int i = 0; i < count; i++) {
+			data->script_lines.push_back(lines[i].trim_suffix("\r").replace("\t", "    "));
+		}
 	}
 	if (data->script_lines.is_empty()) {
 		data->script_lines.push_back("");
@@ -66220,6 +66309,9 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 			if (loaded.config.project_name[0] != '\0') {
 				data->project_name = String::utf8(loaded.config.project_name);
 			}
+			if ((loaded.header.flags & PROJECT_FLAG_USE_3D) != 0) {
+				data->view_mode = VIEW_3D;
+			}
 		}
 	}
 
@@ -66300,7 +66392,7 @@ void EditorUI::start_play()
 		return;
 	}
 	if (data->build_pid != 0) {
-		add_log("Build in progress — wait for build_game.sh to finish before pressing Play.");
+		add_log("Build in progress -- wait for build_game.sh to finish before pressing Play.");
 		return;
 	}
 
@@ -66699,9 +66791,20 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 				if (data->files[i].second.second.first.has_point(std::get<4>(data->ui))) {
 					data->selected_file_idx = (int)i;
 					if (!data->files[i].second.first) {
-						open_text_file(data->files[i].first.second);
-						_switch_view_script();
-						add_log("Opened res://" + data->files[i].first.first);
+						String fname = data->files[i].first.first;
+						if (fname.to_lower().ends_with(".vltr")) {
+							_open_project_settings();
+							add_log("Opened Project Settings (res://" + fname + ")");
+						} else {
+							String prev_open = data->open_file_path;
+							open_text_file(data->files[i].first.second);
+							if (data->open_file_path == data->files[i].first.second) {
+								_switch_view_script();
+								if (prev_open != data->open_file_path) {
+									add_log("Opened res://" + fname);
+								}
+							}
+						}
 					}
 					else {
 						add_log("Folder: res://" + data->files[i].first.first + "/");
@@ -67001,7 +67104,7 @@ void EditorUI::poll(double p_delta)
 			data->build_pid = 0;
 			scan_project_files();
 			if (exit_code == 0) {
-				add_log(vformat("Build succeeded (%.1fs) — press Play (F5) to run.", secs));
+				add_log(vformat("Build succeeded (%.1fs) -- press Play (F5) to run.", secs));
 			} else {
 				add_log(vformat("Build failed (exit code %d, %.1fs).", exit_code, secs));
 			}
@@ -69738,7 +69841,7 @@ void ProjectManager::poll()
 				data->status_text = vformat(
 					"Built '%s' (bin/libgame.so) in %.1fs.", data->build_project_name, secs);
 			} else {
-				String tail = build_lines.is_empty() ? String() : (" — " + build_lines[build_lines.size() - 1]);
+				String tail = build_lines.is_empty() ? String() : (" -- " + build_lines[build_lines.size() - 1]);
 				data->status_text = vformat("Build failed for '%s' (exit code %d)%s",
 					data->build_project_name, exit_code, tail);
 			}
@@ -69930,7 +70033,7 @@ void ProjectManager::process_and_draw()
 				UIDraw::draw_header_banner(ci, crect, cbg, strip_col, 4.0f);
 
 				if (font.is_valid() && draw_h >= 48.0f && card_w > 32.0f) {
-					String title = std::get<2>(proj) ? ("[★] " + std::get<0>(proj)) : std::get<0>(proj);
+					String title = std::get<2>(proj) ? (String::utf8("[★] ") + std::get<0>(proj)) : std::get<0>(proj);
 					if (std::get<3>(proj)) {
 						title += "  [Missing]";
 					}
@@ -70195,7 +70298,7 @@ void ProjectManager::_run_selected_project()
 		return;
 	}
 	if (data->build_pid != 0) {
-		data->status_text = "Build in progress — wait for build_game.sh to finish before running.";
+		data->status_text = "Build in progress -- wait for build_game.sh to finish before running.";
 		std::get<8>(data->ui) = true;
 		return;
 	}

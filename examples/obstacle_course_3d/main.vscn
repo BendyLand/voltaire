@@ -1,0 +1,12 @@
+# Voltaire Scene v1
+ObstacleCourse3D|Node3D|0.0|0.0|1152.0|648.0|0.08|0.12|0.2
+StartDeck|StaticBody3D|208.0|480.0|160.0|110.0|0.2|0.26|0.36
+StepPlatforms|StaticBody3D|220.0|370.0|136.0|92.0|0.24|0.38|0.56
+SweeperGauntlet|StaticBody3D|212.0|240.0|152.0|116.0|0.96|0.24|0.3
+CheckpointPad1|Node3D|232.0|210.0|112.0|26.0|0.16|0.82|0.98
+MovingFerries|RigidBody3D|420.0|220.0|140.0|110.0|0.56|0.38|0.92
+CheckpointPad2|Node3D|620.0|210.0|112.0|26.0|0.16|0.82|0.98
+TurnstileAndCrates|RigidBody3D|610.0|110.0|132.0|84.0|0.98|0.54|0.18
+FinishPortalArch|Node3D|820.0|96.0|128.0|96.0|0.26|0.98|0.62
+RunnerCharacter3D|RigidBody3D|264.0|520.0|48.0|48.0|0.18|0.86|0.98
+FollowCamera3D|Camera3D|264.0|585.0|44.0|32.0|0.95|0.84|0.28

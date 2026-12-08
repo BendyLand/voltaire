@@ -46944,6 +46944,7 @@ void CollisionState2D::free_rid() {
 void CollisionState2D::handle_notification(Node2D *p_owner, int p_what) {
 	switch (p_what) {
 		case Node::NOTIFICATION_ENTER_TREE: {
+			p_owner->set_notify_transform(true);
 			if (area) {
 				PhysicsServer2D::area_set_transform(rid, p_owner->get_global_transform());
 			} else {
@@ -60701,18 +60702,101 @@ void Camera3D::_pose_changed(const Ref<XRPose>& p_pose)
 	}
 }
 
-void Camera3D::_notification(int p_what)
+void Camera3D::_sync_camera_projection()
 {
-	if (!xr_enabled) {
+	if (!camera.is_valid() || !Renderer::data) {
 		return;
 	}
+	switch (mode) {
+	case PROJECTION_PERSPECTIVE: {
+		Renderer::camera_set_perspective(camera, fov, _near, _far);
+	} break;
+	case PROJECTION_ORTHOGONAL: {
+		Renderer::camera_set_orthogonal(camera, size, _near, _far);
+	} break;
+	case PROJECTION_FRUSTUM: {
+		Renderer::camera_set_frustum(camera, size, frustum_offset, _near, _far);
+	} break;
+	}
+	Renderer::camera_set_use_vertical_aspect(camera, keep_aspect == KEEP_HEIGHT);
+	Renderer::camera_set_cull_mask(camera, layers);
+	Renderer::camera_set_environment(camera, environment.is_valid() ? environment->get_rid() : RID());
+	Renderer::camera_set_camera_attributes(camera, attributes.is_valid() ? attributes->get_rid() : RID());
+	Renderer::camera_set_compositor(camera, compositor.is_valid() ? compositor->get_rid() : RID());
+}
 
+void Camera3D::_notification(int p_what)
+{
 	switch (p_what) {
 	case NOTIFICATION_ENTER_TREE: {
-		_bind_tracker();
+		if (xr_enabled) {
+			_bind_tracker();
+		}
 	} break;
+
+	case NOTIFICATION_ENTER_WORLD: {
+		bool first_camera = false;
+		Viewport* vp = get_viewport();
+		ERR_FAIL_NULL(vp);
+		viewport = vp;
+
+		Ref<World3D> w3d = viewport->find_world_3d();
+		if (w3d.is_valid()) {
+			scenario_id = w3d->get_scenario();
+			w3d->_register_camera(this);
+		}
+		first_camera = viewport->_camera_3d_add(this);
+		if (current || first_camera) {
+			viewport->_camera_3d_set(this);
+			current = true;
+		}
+		_sync_camera_projection();
+		_request_camera_update();
+	} break;
+
+	case NOTIFICATION_TRANSFORM_CHANGED: {
+		_request_camera_update();
+	} break;
+
+	case NOTIFICATION_EXIT_WORLD: {
+		if (!is_part_of_edited_scene()) {
+			if (is_current()) {
+				clear_current();
+				current = true;
+			} else {
+				current = false;
+			}
+		}
+		if (viewport) {
+			Ref<World3D> w3d = viewport->find_world_3d();
+			if (w3d.is_valid()) {
+				w3d->_remove_camera(this);
+			}
+			viewport->_camera_3d_remove(this);
+			viewport = nullptr;
+		}
+		scenario_id = RID();
+	} break;
+
+	case NOTIFICATION_BECAME_CURRENT: {
+		if (viewport) {
+			Ref<World3D> w3d = viewport->find_world_3d();
+			if (w3d.is_valid()) {
+				w3d->_register_camera(this);
+			}
+		}
+		_update_process_mode();
+		_request_camera_update();
+	} break;
+
+	case NOTIFICATION_LOST_CURRENT: {
+		_update_process_mode();
+	} break;
+
 	case NOTIFICATION_EXIT_TREE: {
-		_unbind_tracker();
+		if (xr_enabled) {
+			_unbind_tracker();
+		}
 	} break;
 	}
 }
@@ -61213,8 +61297,138 @@ Vector3 Camera3D::get_doppler_tracked_velocity() const
 	}
 }
 
+void Camera3D::set_projection(Camera3D::ProjectionType p_mode)
+{
+	if (mode == p_mode) {
+		return;
+	}
+	mode = p_mode;
+	_sync_camera_projection();
+}
+
+void Camera3D::set_perspective(real_t p_fovy_degrees, real_t p_z_near, real_t p_z_far)
+{
+	mode = PROJECTION_PERSPECTIVE;
+	fov = p_fovy_degrees;
+	_near = p_z_near;
+	_far = p_z_far;
+	_sync_camera_projection();
+}
+
+void Camera3D::set_orthogonal(real_t p_size, real_t p_z_near, real_t p_z_far)
+{
+	mode = PROJECTION_ORTHOGONAL;
+	size = p_size;
+	_near = p_z_near;
+	_far = p_z_far;
+	_sync_camera_projection();
+}
+
+void Camera3D::set_frustum(real_t p_size, Vector2 p_offset, real_t p_z_near, real_t p_z_far)
+{
+	mode = PROJECTION_FRUSTUM;
+	size = p_size;
+	frustum_offset = p_offset;
+	_near = p_z_near;
+	_far = p_z_far;
+	_sync_camera_projection();
+}
+
+void Camera3D::set_fov(real_t p_fov)
+{
+	ERR_FAIL_COND(p_fov < 1 || p_fov > 179);
+	fov = p_fov;
+	_sync_camera_projection();
+}
+
+void Camera3D::set_size(real_t p_size)
+{
+	ERR_FAIL_COND(p_size <= CMP_EPSILON);
+	size = p_size;
+	_sync_camera_projection();
+}
+
+void Camera3D::set_near(real_t p_near)
+{
+	ERR_FAIL_COND(p_near <= 0.0);
+	_near = p_near;
+	_sync_camera_projection();
+}
+
+void Camera3D::set_far(real_t p_far)
+{
+	ERR_FAIL_COND(p_far <= 0.0);
+	_far = p_far;
+	_sync_camera_projection();
+}
+
+void Camera3D::set_frustum_offset(Vector2 p_offset)
+{
+	frustum_offset = p_offset;
+	_sync_camera_projection();
+}
+
+void Camera3D::set_cull_mask(uint32_t p_layers)
+{
+	layers = p_layers;
+	if (camera.is_valid() && Renderer::data) {
+		Renderer::camera_set_cull_mask(camera, layers);
+	}
+}
+
+void Camera3D::set_cull_mask_value(int p_layer_number, bool p_enable)
+{
+	ERR_FAIL_COND_MSG(p_layer_number < 1 || p_layer_number > 20,
+		"Render layer number must be between 1 and 20 inclusive.");
+	uint32_t mask = get_cull_mask();
+	if (p_enable) {
+		mask |= (1u << (p_layer_number - 1));
+	} else {
+		mask &= ~(1u << (p_layer_number - 1));
+	}
+	set_cull_mask(mask);
+}
+
+void Camera3D::set_keep_aspect_mode(KeepAspect p_aspect)
+{
+	keep_aspect = p_aspect;
+	if (camera.is_valid() && Renderer::data) {
+		Renderer::camera_set_use_vertical_aspect(camera, keep_aspect == KEEP_HEIGHT);
+	}
+}
+
+void Camera3D::set_environment(const Ref<Environment>& p_env)
+{
+	environment = p_env;
+	if (camera.is_valid() && Renderer::data) {
+		Renderer::camera_set_environment(camera, environment.is_valid() ? environment->get_rid() : RID());
+	}
+}
+
+void Camera3D::set_attributes(const Ref<CameraAttributes>& p_effects)
+{
+	attributes = p_effects;
+	if (camera.is_valid() && Renderer::data) {
+		Renderer::camera_set_camera_attributes(camera, attributes.is_valid() ? attributes->get_rid() : RID());
+	}
+}
+
+void Camera3D::set_compositor(const Ref<Compositor>& p_compositor)
+{
+	compositor = p_compositor;
+	if (camera.is_valid() && Renderer::data) {
+		Renderer::camera_set_compositor(camera, compositor.is_valid() ? compositor->get_rid() : RID());
+	}
+}
+
 Camera3D::Camera3D(bool p_xr)
 {
+	if (Renderer::data) {
+		camera = Renderer::camera_create();
+		_sync_camera_projection();
+	}
+	set_notify_transform(true);
+	set_disable_scale(true);
 	pose_name = SceneString(default_);
 	if (p_xr) {
 		set_xr_enabled(true);
@@ -62615,11 +62829,116 @@ PackedStringArray WorldEnvironment::get_configuration_warnings() const
 
 WorldEnvironment::WorldEnvironment() {}
 
-void WorldEnvironment::_update_current_environment() {}
+void WorldEnvironment::_update_current_environment()
+{
+	if (!is_inside_tree() || !get_viewport()) {
+		return;
+	}
+	Ref<World3D> w3d = get_viewport()->find_world_3d();
+	if (w3d.is_null()) {
+		return;
+	}
+	String group_name = "_world_environment_" + itos(w3d->get_scenario().get_id());
+	Node* first = SceneTree::get_first_node_in_group(group_name);
+	if (WorldEnvironment* we = dynamic_cast<WorldEnvironment*>(first)) {
+		w3d->set_environment(we->environment);
+	} else {
+		w3d->set_environment(Ref<Environment>());
+	}
+}
 
-void WorldEnvironment::_update_current_camera_attributes() {}
+void WorldEnvironment::_update_current_camera_attributes()
+{
+	if (!is_inside_tree() || !get_viewport()) {
+		return;
+	}
+	Ref<World3D> w3d = get_viewport()->find_world_3d();
+	if (w3d.is_null()) {
+		return;
+	}
+	String group_name = "_world_camera_attributes_" + itos(w3d->get_scenario().get_id());
+	Node* first = SceneTree::get_first_node_in_group(group_name);
+	if (WorldEnvironment* we = dynamic_cast<WorldEnvironment*>(first)) {
+		w3d->set_camera_attributes(we->camera_attributes);
+	} else {
+		w3d->set_camera_attributes(Ref<CameraAttributes>());
+	}
+}
 
-void WorldEnvironment::_update_current_compositor() {}
+void WorldEnvironment::_update_current_compositor()
+{
+	if (!is_inside_tree() || !get_viewport()) {
+		return;
+	}
+	Ref<World3D> w3d = get_viewport()->find_world_3d();
+	if (w3d.is_null()) {
+		return;
+	}
+	String group_name = "_world_compositor_" + itos(w3d->get_scenario().get_id());
+	Node* first = SceneTree::get_first_node_in_group(group_name);
+	if (WorldEnvironment* we = dynamic_cast<WorldEnvironment*>(first)) {
+		w3d->set_compositor(we->compositor);
+	} else {
+		w3d->set_compositor(Ref<Compositor>());
+	}
+}
+
+void WorldEnvironment::set_environment(const Ref<Environment>& p_env)
+{
+	if (environment == p_env) {
+		return;
+	}
+	if (is_inside_tree() && environment.is_valid() && get_viewport()) {
+		remove_from_group(
+			"_world_environment_" + itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
+	}
+	environment = p_env;
+	if (is_inside_tree() && get_viewport()) {
+		if (environment.is_valid()) {
+			add_to_group("_world_environment_" +
+						 itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
+		}
+		_update_current_environment();
+	}
+}
+
+void WorldEnvironment::set_camera_attributes(const Ref<CameraAttributes>& p_camera_attributes)
+{
+	if (camera_attributes == p_camera_attributes) {
+		return;
+	}
+	if (is_inside_tree() && camera_attributes.is_valid() && get_viewport()) {
+		remove_from_group("_world_camera_attributes_" +
+						  itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
+	}
+	camera_attributes = p_camera_attributes;
+	if (is_inside_tree() && get_viewport()) {
+		if (camera_attributes.is_valid()) {
+			add_to_group("_world_camera_attributes_" +
+						 itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
+		}
+		_update_current_camera_attributes();
+	}
+}
+
+void WorldEnvironment::set_compositor(const Ref<Compositor>& p_compositor)
+{
+	if (compositor == p_compositor) {
+		return;
+	}
+	if (is_inside_tree() && compositor.is_valid() && get_viewport()) {
+		remove_from_group(
+			"_world_compositor_" + itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
+	}
+	compositor = p_compositor;
+	if (is_inside_tree() && get_viewport()) {
+		if (compositor.is_valid()) {
+			add_to_group("_world_compositor_" +
+						 itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
+		}
+		_update_current_compositor();
+	}
+}
 
 #include "servers/display/display_server.h"
 // --- skeleton_3d.compat.inc ---
@@ -69072,7 +69391,12 @@ void PhysicsBody3D::_notification(int p_what) {
 			}
 		} break;
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
-			if ((mode == MODE_RIGID || mode == MODE_VEHICLE) && !freeze) {
+			if (mode == MODE_ANIMATABLE && sync_to_physics) {
+				PhysicsDirectBodyState3D *st = PhysicsServer3D::body_get_direct_state(get_rid());
+				if (st) {
+					st->set_transform(get_global_transform());
+				}
+			} else if ((mode == MODE_RIGID || mode == MODE_VEHICLE) && !freeze) {
 				PhysicsDirectBodyState3D *st = PhysicsServer3D::body_get_direct_state(get_rid());
 				if (st) {
 					_body_state_changed(st);
@@ -70044,6 +70368,7 @@ void CollisionState3D::on_transform_changed(const Node3D *p_owner) {
 void CollisionState3D::handle_notification(Node3D *p_owner, int p_what) {
 	switch (p_what) {
 		case Node::NOTIFICATION_ENTER_TREE: {
+			p_owner->set_notify_transform(true);
 			if (area) {
 				PhysicsServer3D::area_set_transform(rid, p_owner->get_global_transform());
 			}
@@ -73607,6 +73932,7 @@ void RenderInstance3D::notification(Node3D* p_owner, int p_what)
 	switch (p_what) {
 	case Node3D::NOTIFICATION_ENTER_WORLD: {
 		ERR_FAIL_COND(p_owner->get_world_3d().is_null());
+		p_owner->set_notify_transform(true);
 		if (!instance.is_valid() && Renderer::data) {
 			instance = Renderer::instance_create();
 			if (base.is_valid()) {
@@ -73614,7 +73940,19 @@ void RenderInstance3D::notification(Node3D* p_owner, int p_what)
 			}
 			Renderer::instance_set_layer_mask(instance, layers);
 		}
-		Renderer::instance_set_scenario(instance, p_owner->get_world_3d()->get_scenario());
+		if (instance.is_valid() && Renderer::data) {
+			Renderer::instance_geometry_set_cast_shadows_setting(
+				instance, RSE::ShadowCastingSetting(shadow_casting_setting));
+			if (material_override.is_valid()) {
+				Renderer::instance_geometry_set_material_override(
+					instance, material_override->get_rid());
+			}
+			if (material_overlay.is_valid()) {
+				Renderer::instance_geometry_set_material_overlay(
+					instance, material_overlay->get_rid());
+			}
+			Renderer::instance_set_scenario(instance, p_owner->get_world_3d()->get_scenario());
+		}
 		update_visibility(p_owner);
 	} break;
 
@@ -74166,6 +74504,14 @@ PackedStringArray MeshInstance3D::get_configuration_warnings() const
 void MeshInstance3D::_notification(int p_what)
 {
 	render_instance.notification(this, p_what);
+	if (p_what == NOTIFICATION_ENTER_WORLD && get_instance().is_valid() && Renderer::data) {
+		for (int i = 0; i < surface_override_materials.size(); i++) {
+			if (surface_override_materials[i].is_valid()) {
+				Renderer::instance_set_surface_override_material(
+					get_instance(), i, surface_override_materials[i]->get_rid());
+			}
+		}
+	}
 }
 
 void MeshInstance3D::fti_update_servers_xform()
@@ -78570,6 +78916,27 @@ PackedStringArray Light3D::get_configuration_warnings() const
 
 Light3D::Light3D(RSE::LightType p_type) : type(p_type)
 {
+	param[PARAM_ENERGY] = 1.0;
+	param[PARAM_INDIRECT_ENERGY] = 1.0;
+	param[PARAM_VOLUMETRIC_FOG_ENERGY] = 1.0;
+	param[PARAM_SPECULAR] = 0.5;
+	param[PARAM_RANGE] = 5.0;
+	param[PARAM_SIZE] = 0.0;
+	param[PARAM_ATTENUATION] = 1.0;
+	param[PARAM_SPOT_ANGLE] = 45.0;
+	param[PARAM_SPOT_ATTENUATION] = 1.0;
+	param[PARAM_SHADOW_MAX_DISTANCE] = 100.0;
+	param[PARAM_SHADOW_SPLIT_1_OFFSET] = 0.1;
+	param[PARAM_SHADOW_SPLIT_2_OFFSET] = 0.2;
+	param[PARAM_SHADOW_SPLIT_3_OFFSET] = 0.5;
+	param[PARAM_SHADOW_FADE_START] = 0.8;
+	param[PARAM_SHADOW_NORMAL_BIAS] = 2.0;
+	param[PARAM_SHADOW_BIAS] = 0.1;
+	param[PARAM_SHADOW_PANCAKE_SIZE] = 20.0;
+	param[PARAM_SHADOW_OPACITY] = 1.0;
+	param[PARAM_SHADOW_BLUR] = 1.0;
+	param[PARAM_TRANSMITTANCE_BIAS] = 0.05;
+	param[PARAM_INTENSITY] = 100000.0;
 	_create_light_rid();
 }
 

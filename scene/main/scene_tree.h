@@ -20772,6 +20772,19 @@ public:
 	PackedStringArray get_configuration_warnings() const override;
 
 	void set_projection(Camera3D::ProjectionType p_mode);
+	void set_perspective(real_t p_fovy_degrees, real_t p_z_near, real_t p_z_far);
+	void set_orthogonal(real_t p_size, real_t p_z_near, real_t p_z_far);
+	void set_frustum(real_t p_size, Vector2 p_offset, real_t p_z_near, real_t p_z_far);
+	void set_fov(real_t p_fov);
+	void set_size(real_t p_size);
+	void set_far(real_t p_far);
+	void set_near(real_t p_near);
+	void set_frustum_offset(Vector2 p_offset);
+	void set_cull_mask(uint32_t p_layers);
+	void set_cull_mask_value(int p_layer_number, bool p_enable);
+	void set_environment(const Ref<Environment>& p_env);
+	void set_compositor(const Ref<Compositor>& p_compositor);
+	void _sync_camera_projection();
 
 	void make_current();
 	void clear_current(bool p_enable_next = true);
@@ -21080,10 +21093,13 @@ protected:
 	VOLTAIRE_NOTIFICATION(WorldEnvironment, Node)
 
 public:
+	void set_environment(const Ref<Environment>& p_env);
 	Ref<Environment> get_environment() const;
 
+	void set_camera_attributes(const Ref<CameraAttributes>& p_camera_attributes);
 	Ref<CameraAttributes> get_camera_attributes() const;
 
+	void set_compositor(const Ref<Compositor>& p_compositor);
 	Ref<Compositor> get_compositor() const;
 
 	PackedStringArray get_configuration_warnings() const override;
