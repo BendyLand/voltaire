@@ -45,7 +45,6 @@ class _WARN_UNUSED_ RBSet {
 		RED,
 		BLACK
 	};
-	struct _Data;
 
 public:
 	class Element {
@@ -58,7 +57,6 @@ public:
 		Element *_next = nullptr;
 		Element *_prev = nullptr;
 		T value;
-		//_Data *data;
 
 	public:
 		const Element *next() const {
@@ -83,58 +81,47 @@ public:
 
 	typedef T ValueType;
 
-	struct Iterator {
-		_FORCE_INLINE_ T &operator*() const {
-			return E->get();
-		}
-		_FORCE_INLINE_ T *operator->() const { return &E->get(); }
-		_FORCE_INLINE_ Iterator &operator++() {
+	template <bool IsConst>
+	struct IteratorT {
+		using ElemNodeT = std::conditional_t<IsConst, const Element, Element>;
+		using ValT = std::conditional_t<IsConst, const T, T>;
+		friend struct IteratorT<!IsConst>;
+
+		_FORCE_INLINE_ ValT &operator*() const { return E->get(); }
+		_FORCE_INLINE_ ValT *operator->() const { return &E->get(); }
+		_FORCE_INLINE_ IteratorT &operator++() {
 			E = E->next();
 			return *this;
 		}
-		_FORCE_INLINE_ Iterator &operator--() {
+		_FORCE_INLINE_ IteratorT &operator--() {
 			E = E->prev();
 			return *this;
 		}
 
-		_FORCE_INLINE_ bool operator==(const Iterator &p_other) const { return E == p_other.E; }
-		_FORCE_INLINE_ bool operator!=(const Iterator &p_other) const { return E != p_other.E; }
+		_FORCE_INLINE_ bool operator==(const IteratorT &p_other) const { return E == p_other.E; }
+		_FORCE_INLINE_ bool operator!=(const IteratorT &p_other) const { return E != p_other.E; }
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator==(const IteratorT<OtherConst> &p_other) const { return E == p_other.E; }
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator!=(const IteratorT<OtherConst> &p_other) const { return E != p_other.E; }
 
 		explicit operator bool() const { return E != nullptr; }
-		Iterator(Element *p_element) { E = p_element; }
-		Iterator() {}
-		Iterator(const Iterator &p_it) { E = p_it.E; }
-
-	private:
-		Element *E = nullptr;
-	};
-
-	struct ConstIterator {
-		_FORCE_INLINE_ const T &operator*() const {
-			return E->get();
-		}
-		_FORCE_INLINE_ const T *operator->() const { return &E->get(); }
-		_FORCE_INLINE_ ConstIterator &operator++() {
-			E = E->next();
+		_FORCE_INLINE_ IteratorT(ElemNodeT *p_element) : E(p_element) {}
+		_FORCE_INLINE_ IteratorT() {}
+		_FORCE_INLINE_ IteratorT(const IteratorT &p_it) : E(p_it.E) {}
+		_FORCE_INLINE_ IteratorT &operator=(const IteratorT &p_it) {
+			E = p_it.E;
 			return *this;
 		}
-		_FORCE_INLINE_ ConstIterator &operator--() {
-			E = E->prev();
-			return *this;
-		}
-
-		_FORCE_INLINE_ bool operator==(const ConstIterator &p_other) const { return E == p_other.E; }
-		_FORCE_INLINE_ bool operator!=(const ConstIterator &p_other) const { return E != p_other.E; }
-
-		_FORCE_INLINE_ ConstIterator(const Element *p_element) { E = p_element; }
-		_FORCE_INLINE_ ConstIterator() {}
-		_FORCE_INLINE_ ConstIterator(const ConstIterator &p_it) { E = p_it.E; }
-
-		explicit operator bool() const { return E != nullptr; }
+		template <bool WasConst, typename = std::enable_if_t<IsConst && !WasConst>>
+		_FORCE_INLINE_ IteratorT(const IteratorT<WasConst> &p_it) : E(p_it.E) {}
 
 	private:
-		const Element *E = nullptr;
+		ElemNodeT *E = nullptr;
 	};
+
+	using Iterator = IteratorT<false>;
+	using ConstIterator = IteratorT<true>;
 
 	_FORCE_INLINE_ Iterator begin() {
 		return Iterator(front());
@@ -164,54 +151,44 @@ public:
 	}
 #endif
 private:
-	struct _Data {
-		Element *_root = nullptr;
-		Element *_nil = nullptr;
-		int size_cache = 0;
-
-		_FORCE_INLINE_ _Data() {
+	Element *_root = nullptr;
 #ifdef GLOBALNIL_DISABLED
-			_nil = memnew_allocator(Element, A);
-			_nil->parent = _nil->left = _nil->right = _nil;
-			_nil->color = BLACK;
+	Element *_nil = nullptr;
 #else
-			_nil = (Element *)&_GlobalNilClass::_nil;
+	Element *_nil = (Element *)&_GlobalNilClass::_nil;
 #endif
-		}
+	int size_cache = 0;
 
-		void _create_root() {
-			_root = memnew_allocator(Element, A);
-			_root->parent = _root->left = _root->right = _nil;
-			_root->color = BLACK;
-		}
-
-		void _free_root() {
-			if (_root) {
-				memdelete_allocator<Element, A>(_root);
-				_root = nullptr;
-			}
-		}
-
-		~_Data() {
-			_free_root();
-
+	_FORCE_INLINE_ void _init_nil() {
 #ifdef GLOBALNIL_DISABLED
-			memdelete_allocator<Element, A>(_nil);
+		_nil = memnew_allocator(Element, A);
+		_nil->parent = _nil->left = _nil->right = _nil;
+		_nil->color = BLACK;
 #endif
-		}
-	};
+	}
 
-	_Data _data;
+	void _create_root() {
+		_root = memnew_allocator(Element, A);
+		_root->parent = _root->left = _root->right = _nil;
+		_root->color = BLACK;
+	}
+
+	void _free_root() {
+		if (_root) {
+			memdelete_allocator<Element, A>(_root);
+			_root = nullptr;
+		}
+	}
 
 	inline void _set_color(Element *p_node, int p_color) {
-		ERR_FAIL_COND(p_node == _data._nil && p_color == RED);
+		ERR_FAIL_COND(p_node == _nil && p_color == RED);
 		p_node->color = p_color;
 	}
 
 	inline void _rotate_left(Element *p_node) {
 		Element *r = p_node->right;
 		p_node->right = r->left;
-		if (r->left != _data._nil) {
+		if (r->left != _nil) {
 			r->left->parent = p_node;
 		}
 		r->parent = p_node->parent;
@@ -228,7 +205,7 @@ private:
 	inline void _rotate_right(Element *p_node) {
 		Element *l = p_node->left;
 		p_node->left = l->right;
-		if (l->right != _data._nil) {
+		if (l->right != _nil) {
 			l->right->parent = p_node;
 		}
 		l->parent = p_node->parent;
@@ -245,9 +222,9 @@ private:
 	inline Element *_successor(Element *p_node) const {
 		Element *node = p_node;
 
-		if (node->right != _data._nil) {
+		if (node->right != _nil) {
 			node = node->right;
-			while (node->left != _data._nil) { /* returns the minimum of the right subtree of node */
+			while (node->left != _nil) { /* returns the minimum of the right subtree of node */
 				node = node->left;
 			}
 			return node;
@@ -256,7 +233,7 @@ private:
 				node = node->parent;
 			}
 
-			if (node->parent == _data._root) {
+			if (node->parent == _root) {
 				return nullptr; // No successor, as p_node = last node
 			}
 			return node->parent;
@@ -266,9 +243,9 @@ private:
 	inline Element *_predecessor(Element *p_node) const {
 		Element *node = p_node;
 
-		if (node->left != _data._nil) {
+		if (node->left != _nil) {
 			node = node->left;
-			while (node->right != _data._nil) { /* returns the minimum of the left subtree of node */
+			while (node->right != _nil) { /* returns the minimum of the left subtree of node */
 				node = node->right;
 			}
 			return node;
@@ -277,7 +254,7 @@ private:
 				node = node->parent;
 			}
 
-			if (node == _data._root) {
+			if (node == _root) {
 				return nullptr; // No predecessor, as p_node = first node.
 			}
 			return node->parent;
@@ -285,10 +262,10 @@ private:
 	}
 
 	Element *_find(const T &p_value) const {
-		Element *node = _data._root->left;
+		Element *node = _root->left;
 		C less;
 
-		while (node != _data._nil) {
+		while (node != _nil) {
 			if (less(p_value, node->value)) {
 				node = node->left;
 			} else if (less(node->value, p_value)) {
@@ -302,11 +279,11 @@ private:
 	}
 
 	Element *_lower_bound(const T &p_value) const {
-		Element *node = _data._root->left;
+		Element *node = _root->left;
 		Element *prev = nullptr;
 		C less;
 
-		while (node != _data._nil) {
+		while (node != _nil) {
 			prev = node;
 
 			if (less(p_value, node->value)) {
@@ -374,15 +351,15 @@ private:
 			}
 		}
 
-		_set_color(_data._root->left, BLACK);
+		_set_color(_root->left, BLACK);
 	}
 
 	Element *_insert(const T &p_value) {
-		Element *new_parent = _data._root;
-		Element *node = _data._root->left;
+		Element *new_parent = _root;
+		Element *node = _root->left;
 		C less;
 
-		while (node != _data._nil) {
+		while (node != _nil) {
 			new_parent = node;
 
 			if (less(p_value, node->value)) {
@@ -396,12 +373,12 @@ private:
 
 		Element *new_node = memnew_allocator(Element, A);
 		new_node->parent = new_parent;
-		new_node->right = _data._nil;
-		new_node->left = _data._nil;
+		new_node->right = _nil;
+		new_node->left = _nil;
 		new_node->value = p_value;
 		//new_node->data=_data;
 
-		if (new_parent == _data._root || less(p_value, new_parent->value)) {
+		if (new_parent == _root || less(p_value, new_parent->value)) {
 			new_parent->left = new_node;
 		} else {
 			new_parent->right = new_node;
@@ -416,14 +393,14 @@ private:
 			new_node->_prev->_next = new_node;
 		}
 
-		_data.size_cache++;
+		size_cache++;
 		_insert_rb_fix(new_node);
 		return new_node;
 	}
 
 	void _erase_fix_rb(Element *p_node) {
-		Element *root = _data._root->left;
-		Element *node = _data._nil;
+		Element *root = _root->left;
+		Element *node = _nil;
 		Element *sibling = p_node;
 		Element *parent = sibling->parent;
 
@@ -479,12 +456,12 @@ private:
 			}
 		}
 
-		ERR_FAIL_COND(_data._nil->color != BLACK);
+		ERR_FAIL_COND(_nil->color != BLACK);
 	}
 
 	void _erase(Element *p_node) {
-		Element *rp = ((p_node->left == _data._nil) || (p_node->right == _data._nil)) ? p_node : p_node->_next;
-		Element *node = (rp->left == _data._nil) ? rp->right : rp->left;
+		Element *rp = ((p_node->left == _nil) || (p_node->right == _nil)) ? p_node : p_node->_next;
+		Element *node = (rp->left == _nil) ? rp->right : rp->left;
 
 		Element *sibling = nullptr;
 		if (rp == rp->parent->left) {
@@ -498,21 +475,21 @@ private:
 		if (node->color == RED) {
 			node->parent = rp->parent;
 			_set_color(node, BLACK);
-		} else if (rp->color == BLACK && rp->parent != _data._root) {
+		} else if (rp->color == BLACK && rp->parent != _root) {
 			_erase_fix_rb(sibling);
 		}
 
 		if (rp != p_node) {
-			ERR_FAIL_COND(rp == _data._nil);
+			ERR_FAIL_COND(rp == _nil);
 
 			rp->left = p_node->left;
 			rp->right = p_node->right;
 			rp->parent = p_node->parent;
 			rp->color = p_node->color;
-			if (p_node->left != _data._nil) {
+			if (p_node->left != _nil) {
 				p_node->left->parent = rp;
 			}
-			if (p_node->right != _data._nil) {
+			if (p_node->right != _nil) {
 				p_node->right->parent = rp;
 			}
 
@@ -531,12 +508,12 @@ private:
 		}
 
 		memdelete_allocator<Element, A>(p_node);
-		_data.size_cache--;
-		ERR_FAIL_COND(_data._nil->color == RED);
+		size_cache--;
+		ERR_FAIL_COND(_nil->color == RED);
 	}
 
 	void _calculate_depth(Element *p_element, int &p_max_d, int p_d) const {
-		if (p_element == _data._nil) {
+		if (p_element == _nil) {
 			return;
 		}
 
@@ -549,7 +526,7 @@ private:
 	}
 
 	void _cleanup_tree(Element *p_element) {
-		if (p_element == _data._nil) {
+		if (p_element == _nil) {
 			return;
 		}
 
@@ -568,7 +545,7 @@ private:
 
 public:
 	const Element *find(const T &p_value) const {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 
@@ -577,7 +554,7 @@ public:
 	}
 
 	Element *find(const T &p_value) {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 
@@ -586,7 +563,7 @@ public:
 	}
 
 	Element *lower_bound(const T &p_value) const {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 		return _lower_bound(p_value);
@@ -597,25 +574,25 @@ public:
 	}
 
 	Element *insert(const T &p_value) {
-		if (!_data._root) {
-			_data._create_root();
+		if (!_root) {
+			_create_root();
 		}
 		return _insert(p_value);
 	}
 
 	void erase(Element *p_element) {
-		if (!_data._root || !p_element) {
+		if (!_root || !p_element) {
 			return;
 		}
 
 		_erase(p_element);
-		if (_data.size_cache == 0 && _data._root) {
-			_data._free_root();
+		if (size_cache == 0 && _root) {
+			_free_root();
 		}
 	}
 
 	bool erase(const T &p_value) {
-		if (!_data._root) {
+		if (!_root) {
 			return false;
 		}
 
@@ -625,23 +602,23 @@ public:
 		}
 
 		_erase(e);
-		if (_data.size_cache == 0 && _data._root) {
-			_data._free_root();
+		if (size_cache == 0 && _root) {
+			_free_root();
 		}
 		return true;
 	}
 
 	Element *front() const {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 
-		Element *e = _data._root->left;
-		if (e == _data._nil) {
+		Element *e = _root->left;
+		if (e == _nil) {
 			return nullptr;
 		}
 
-		while (e->left != _data._nil) {
+		while (e->left != _nil) {
 			e = e->left;
 		}
 
@@ -649,16 +626,16 @@ public:
 	}
 
 	Element *back() const {
-		if (!_data._root) {
+		if (!_root) {
 			return nullptr;
 		}
 
-		Element *e = _data._root->left;
-		if (e == _data._nil) {
+		Element *e = _root->left;
+		if (e == _nil) {
 			return nullptr;
 		}
 
-		while (e->right != _data._nil) {
+		while (e->right != _nil) {
 			e = e->right;
 		}
 
@@ -666,32 +643,32 @@ public:
 	}
 
 	inline bool is_empty() const {
-		return _data.size_cache == 0;
+		return size_cache == 0;
 	}
 	inline int size() const {
-		return _data.size_cache;
+		return size_cache;
 	}
 
 	int calculate_depth() const {
 		// used for debug mostly
-		if (!_data._root) {
+		if (!_root) {
 			return 0;
 		}
 
 		int max_d = 0;
-		_calculate_depth(_data._root->left, max_d, 0);
+		_calculate_depth(_root->left, max_d, 0);
 		return max_d;
 	}
 
 	void clear() {
-		if (!_data._root) {
+		if (!_root) {
 			return;
 		}
 
-		_cleanup_tree(_data._root->left);
-		_data._root->left = _data._nil;
-		_data.size_cache = 0;
-		_data._free_root();
+		_cleanup_tree(_root->left);
+		_root->left = _nil;
+		size_cache = 0;
+		_free_root();
 	}
 
 	void operator=(const RBSet &p_set) {
@@ -707,31 +684,40 @@ public:
 			return;
 		}
 
-		SWAP(_data._root, p_set._data._root);
-		SWAP(_data.size_cache, p_set._data.size_cache);
+		SWAP(_root, p_set._root);
+		SWAP(size_cache, p_set.size_cache);
 	}
 
 	explicit RBSet(const RBSet &p_set) {
+		_init_nil();
 		_copy_from(p_set);
 	}
 
 	RBSet(RBSet &&p_set) {
-		_data._root = p_set._data._root;
-		_data.size_cache = p_set._data.size_cache;
+		_init_nil();
+		_root = p_set._root;
+		size_cache = p_set.size_cache;
 
-		p_set._data._root = nullptr;
-		p_set._data.size_cache = 0;
+		p_set._root = nullptr;
+		p_set.size_cache = 0;
 	}
 
 	RBSet(std::initializer_list<T> p_init) {
+		_init_nil();
 		for (const T &E : p_init) {
 			insert(E);
 		}
 	}
 
-	_FORCE_INLINE_ RBSet() {}
+	_FORCE_INLINE_ RBSet() {
+		_init_nil();
+	}
 
 	~RBSet() {
 		clear();
+		_free_root();
+#ifdef GLOBALNIL_DISABLED
+		memdelete_allocator<Element, A>(_nil);
+#endif
 	}
 };

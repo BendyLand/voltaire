@@ -2,14 +2,7 @@ public:
 // note .. maybe this can be attached to another node structure?
 // depends which works best for cache.
 struct ItemPairs {
-	struct Link {
-		void set(BVHHandle p_handle, void *p_userdata) {
-			handle = p_handle;
-			userdata = p_userdata;
-		}
-		BVHHandle handle;
-		void *userdata;
-	};
+	using Link = Pair<BVHHandle, void *>;
 
 	void clear() {
 		num_pairs = 0;
@@ -24,16 +17,13 @@ struct ItemPairs {
 	LocalVector<Link> extended_pairs;
 
 	void add_pair_to(BVHHandle p_handle, void *p_userdata) {
-		Link temp;
-		temp.set(p_handle, p_userdata);
-
-		extended_pairs.push_back(temp);
+		extended_pairs.push_back(Link(p_handle, p_userdata));
 		num_pairs++;
 	}
 
 	uint32_t find_pair_to(BVHHandle p_handle) const {
 		for (int n = 0; n < num_pairs; n++) {
-			if (extended_pairs[n].handle == p_handle) {
+			if (extended_pairs[n].first == p_handle) {
 				return n;
 			}
 		}
@@ -49,8 +39,8 @@ struct ItemPairs {
 		void *userdata = nullptr;
 
 		for (int n = 0; n < num_pairs; n++) {
-			if (extended_pairs[n].handle == p_handle) {
-				userdata = extended_pairs[n].userdata;
+			if (extended_pairs[n].first == p_handle) {
+				userdata = extended_pairs[n].second;
 				extended_pairs.remove_at_unordered(n);
 				num_pairs--;
 				break;

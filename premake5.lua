@@ -3,7 +3,7 @@
 --
 -- Replaces SCons (`SConstruct`, `platform/*/detect.py`, and all `SCsub` files)
 -- while preserving upstream Godot's full target, platform, architecture, and
--- feature matrix for Make (`gmake2` / `gmake`), Ninja (`ninja`), Visual Studio
+-- feature matrix for Make (`gmake` / `gmake2`), Ninja (`ninja`), Visual Studio
 -- (`vs2022`), and Clangd (`compilecommands`).
 --
 -- Targets (configurations):
@@ -21,7 +21,7 @@
 --   web               WebAssembly via Emscripten emcc/em++ (wasm32, wasm64)
 --
 -- Common Usage Examples:
---   premake5 gmake2                         && make -C build -j$(nproc)
+--   premake5 gmake                          && make -C build -j$(nproc)
 --   premake5 ninja                          && ninja -C build
 --   premake5 ninja                          && ninja -C build template_release_x86_64
 --   premake5 --p=windows --arch=x86_64 ninja && ninja -C build
@@ -31,6 +31,11 @@
 --   premake5 --p=web --arch=wasm32 ninja    && ninja -C build
 --   premake5 --help                         (list all Voltaire build options)
 -- =============================================================================
+
+-- Register fallback Ninja action when running on Premake5 builds without native ninja
+if premake and premake.action and not premake.action.get("ninja") and os.isfile("scripts/premake_ninja.lua") then
+    dofile("scripts/premake_ninja.lua")
+end
 
 -- =============================================================================
 -- 1. COMMAND-LINE OPTIONS (parity with SConstruct & platform/*/detect.py)
@@ -218,7 +223,6 @@ bool_option("xaudio2", "no", "Enable XAudio2 audio driver (Windows)")
 newoption {
     trigger = "accesskit-sdk-path",
     value = "PATH",
-    default = "",
     description = "Custom path to AccessKit C SDK (defaults to bin/build_deps/accesskit)"
 }
 
@@ -237,7 +241,7 @@ bool_option("execinfo", "no", "Link libexecinfo for crash handler on non-glibc (
 
 -- Windows options
 tri_option("use-mingw", "Use MinGW-w64 instead of MSVC on Windows (auto: yes when cross-compiling or gmake/ninja without cl)")
-newoption { trigger = "mingw-prefix", value = "PATH", default = "", description = "MinGW installation prefix (or $MINGW_PREFIX)" }
+newoption { trigger = "mingw-prefix", value = "PATH", description = "MinGW installation prefix (or $MINGW_PREFIX)" }
 newoption {
     trigger = "windows-subsystem",
     value = "MODE",
@@ -250,22 +254,22 @@ newoption {
 }
 tri_option("winrt", "Enable WinRT OneCore TTS support on Windows (C++20)")
 bool_option("debug-crt", "no", "Use MSVC dynamic debug CRT (/MDd)")
-newoption { trigger = "mesa-libs", value = "PATH", default = "", description = "Path to Godot Mesa/NIR static libraries for D3D12" }
-newoption { trigger = "angle-libs", value = "PATH", default = "", description = "Path to ANGLE static libraries" }
-newoption { trigger = "agility-sdk-path", value = "PATH", default = "", description = "Path to DirectX 12 Agility SDK" }
-newoption { trigger = "pix-path", value = "PATH", default = "", description = "Path to WinPixEventRuntime SDK" }
-newoption { trigger = "winrt-path", value = "PATH", default = "", description = "Path to cppwinrt headers for MinGW" }
+newoption { trigger = "mesa-libs", value = "PATH", description = "Path to Godot Mesa/NIR static libraries for D3D12" }
+newoption { trigger = "angle-libs", value = "PATH", description = "Path to ANGLE static libraries" }
+newoption { trigger = "agility-sdk-path", value = "PATH", description = "Path to DirectX 12 Agility SDK" }
+newoption { trigger = "pix-path", value = "PATH", description = "Path to WinPixEventRuntime SDK" }
+newoption { trigger = "winrt-path", value = "PATH", description = "Path to cppwinrt headers for MinGW" }
 
 -- Apple (macOS / iOS / visionOS) options
-newoption { trigger = "apple-sdk-path", value = "PATH", default = "", description = "Explicit macOS/iOS/visionOS SDK sysroot path" }
-newoption { trigger = "apple-toolchain-path", value = "PATH", default = "", description = "Explicit Xcode toolchain path (for iOS/visionOS)" }
-newoption { trigger = "apple-target-triple", value = "TRIPLE", default = "", description = "Apple cross-toolchain binary prefix" }
+newoption { trigger = "apple-sdk-path", value = "PATH", description = "Explicit macOS/iOS/visionOS SDK sysroot path" }
+newoption { trigger = "apple-toolchain-path", value = "PATH", description = "Explicit Xcode toolchain path (for iOS/visionOS)" }
+newoption { trigger = "apple-target-triple", value = "TRIPLE", description = "Apple cross-toolchain binary prefix" }
 newoption { trigger = "osxcross-sdk", value = "SDK", default = "darwin16", description = "OSXCross SDK suffix (e.g. darwin16)" }
-newoption { trigger = "vulkan-sdk-path", value = "PATH", default = "", description = "Path to MoltenVK / Vulkan SDK on macOS/iOS" }
+newoption { trigger = "vulkan-sdk-path", value = "PATH", description = "Path to MoltenVK / Vulkan SDK on macOS/iOS" }
 bool_option("simulator", "no", "Target iOS / visionOS Simulator instead of physical device")
 
 -- Android options
-newoption { trigger = "android-home", value = "PATH", default = "", description = "Path to Android SDK ($ANDROID_HOME / $ANDROID_SDK_ROOT)" }
+newoption { trigger = "android-home", value = "PATH", description = "Path to Android SDK ($ANDROID_HOME / $ANDROID_SDK_ROOT)" }
 newoption { trigger = "ndk-platform", value = "API", default = "android-24", description = "Minimum Android API level (e.g. android-24)" }
 tri_option("swappy", "Link Android Swappy frame-pacing library if present in thirdparty/swappy-frame-pacing")
 
@@ -615,6 +619,16 @@ elseif target_platform == "android" or target_platform == "web" then
     target_configs = { "template_debug", "template_release", "editor" }
 else
     target_configs = { "editor", "template_debug", "template_release" }
+end
+
+-- Ensure required generated headers/sources (including wayland_protocols.gen.c and
+-- *.gen.cpp translation units) exist before Make/Ninja validates source inputs.
+if _ACTION and _ACTION ~= "clean" and os.isfile("scripts/generate_headers.py") then
+    local py = (host_os == "windows") and "python" or "python3"
+    local ok = os.execute(py .. " scripts/generate_headers.py --if-needed")
+    if not ok then
+        print("WARNING: scripts/generate_headers.py --if-needed failed; run it manually before building.")
+    end
 end
 
 -- =============================================================================
@@ -2863,15 +2877,7 @@ if use_metal then
         buildoptions { "-fmodules", "-fcxx-modules" }
         filter "platforms:arm64"
             files {
-                "drivers/metal/metal3_objects.cpp",
-                "drivers/metal/metal_device_profile.cpp",
-                "drivers/metal/metal_device_properties.cpp",
-                "drivers/metal/metal_objects_shared.cpp",
-                "drivers/metal/pixel_formats.cpp",
-                "drivers/metal/rendering_context_driver_metal.cpp",
                 "drivers/metal/rendering_device_driver_metal.cpp",
-                "drivers/metal/rendering_device_driver_metal3.cpp",
-                "drivers/metal/rendering_shader_container_metal.cpp",
             }
         filter {}
     register_tp("tp_metal")
@@ -3655,15 +3661,12 @@ if target_platform == "windows" then
         }
         files {
             "platform/windows/tts_windows.cpp",
-            "platform/windows/tts_driver_sapi.cpp",
-            "platform/windows/winrt_utils.cpp",
         }
         if use_winrt then
             defines { "WINRT_ENABLED" }
             if not is_msvc and os.isdir(winrt_mingw_path) then
                 includedirs { winrt_mingw_path }
             end
-            files { "platform/windows/tts_driver_onecore.cpp" }
         end
     register_tp("tp_winrt")
 end
@@ -3870,7 +3873,7 @@ project "voltaire"
     -- subshell + zero single quotes guarantees 100% Premake Ninja & Make compatibility!)
     if host_os ~= "windows" then
         prebuildcommands {
-            [[(if [ -f ../premake5.lua ]; then cd ..; fi; test -f core/version_generated.gen.h || python3 scripts/generate_headers.py --if-needed)]],
+            [[(if [ -f ../premake5.lua ]; then cd ..; fi; python3 scripts/generate_headers.py --if-needed)]],
         }
     end
 
@@ -4022,242 +4025,36 @@ project "voltaire"
     -- Engine Source Files (core, main, scene, servers, common drivers & modules)
     -- -------------------------------------------------------------------------
     files {
-        -- Core & MbedTLS Godot platform glue
-        "core/crypto/crypto.cpp",
-        "core/input/default_controller_mappings.gen.cpp",
-        "core/input/input.cpp",
-        "core/io/file_access.cpp",
-        "core/io/image.cpp",
-        "core/io/resource_loader.cpp",
-        "core/io/stream_peer.cpp",
-        "core/math/convex_hull.cpp",
-        "core/math/geometry_3d.cpp",
-        "core/math/math_primitives.cpp",
-        "core/math/math_transforms.cpp",
-        "core/math/math_vectors.cpp",
-        "core/os/os.cpp",
+        -- Core, Main, Editor & Common Drivers + MbedTLS Godot platform glue
         "core/register_core_types.cpp",
-        "core/script_encryption_key.gen.cpp",
-        "core/string/translation.cpp",
-        "core/string/ustring.cpp",
-        "core/version_hash.gen.cpp",
+        "drivers/register_driver_types.cpp",
         "thirdparty/mbedtls/godot/godot_mbedtls_platform.cpp",
 
-        -- Main
-        "main/main.cpp",
-
-        -- Scene (always-enabled)
-        "scene/2d/node_2d.cpp",
-        "scene/2d/physics/physics_body_2d.cpp",
-        "scene/animation/animation_tree.cpp",
-        "scene/gui/control.cpp",
-        "scene/gui/dialogs.cpp",
-        "scene/gui/text_edit.cpp",
+        -- Scene, Servers & Modules (always-enabled)
         "scene/main/scene_tree.cpp",
-        "scene/register_scene_types.cpp",
-        "scene/resources/material.cpp",
-        "scene/resources/mesh.cpp",
-        "scene/resources/texture.cpp",
-
-        -- Servers (always-enabled)
-        "servers/physics_2d/physics_server_2d.cpp",
-        "servers/physics_3d/physics_server_3d.cpp",
+        "scene/resources/scene_resources.cpp",
+        "servers/rendering/rendering_server.cpp",
         "servers/register_server_types.cpp",
-        "servers/rendering/renderer.cpp",
-        "servers/rendering/renderer_rd/effects/copy_effects.cpp",
-        "servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp",
-        "servers/rendering/renderer_rd/forward_mobile/render_forward_mobile.cpp",
-        "servers/rendering/renderer_rd/renderer_compositor_rd.cpp",
-        "servers/rendering/renderer_rd/renderer_scene_render_rd.cpp",
-        "servers/rendering/renderer_rd/storage_rd/texture_storage.cpp",
-        "servers/rendering/rendering_device.cpp",
-        "servers/rendering/shader_language.cpp",
-
-        -- Drivers (common)
-        "drivers/alsa/asound-so_wrap.c",
-        "drivers/png/image_loader_png.cpp",
-        "drivers/register_driver_types.cpp",
-        "drivers/unix/os_unix.cpp",
-
-        -- Platform API registry (common across all platforms)
-        "platform/android/api/api.cpp",
-        "platform/register_platform_apis.gen.cpp",
-
-        -- Modules (always-enabled)
-        "modules/astcenc/image_compress_astcenc.cpp",
-        "modules/basis_universal/image_compress_basisu.cpp",
-        "modules/bcdec/image_decompress_bcdec.cpp",
-        "modules/bmp/image_loader_bmp.cpp",
-        "modules/dds/texture_loader_dds.cpp",
-        "modules/enet/enet_connection.cpp",
-        "modules/etcpak/image_compress_etcpak.cpp",
-        "modules/hdr/image_loader_hdr.cpp",
-        "modules/interactive_music/audio_stream_interactive.cpp",
-        "modules/jpg/image_loader_libjpeg_turbo.cpp",
-        "modules/ktx/texture_loader_ktx.cpp",
-        "modules/mbedtls/crypto_mbedtls.cpp",
-        "modules/mbedtls/mbedtls_cpp_compat.c",
-        "modules/mp3/audio_stream_mp3.cpp",
-        "modules/multiplayer/scene_multiplayer.cpp",
-        "modules/noise/fastnoise_lite.cpp",
-        "modules/ogg/ogg_packet_sequence.cpp",
-        "modules/regex/regex.cpp",
-        "modules/register_module_types.gen.cpp",
-        "modules/svg/image_loader_svg.cpp",
-        "modules/text_server_adv/text_server_adv.cpp",
-        "modules/tga/image_loader_tga.cpp",
-        "modules/tinyexr/image_loader_tinyexr.cpp",
-        "modules/upnp/upnp.cpp",
-        "modules/vorbis/audio_stream_ogg_vorbis.cpp",
-        "modules/webp/image_loader_webp.cpp",
-        "modules/webrtc/webrtc_peer_connection.cpp",
-        "modules/websocket/websocket_peer.cpp",
-        "modules/zip/zip_reader.cpp",
     }
 
     -- Feature-conditional scene/server/module files
-    if not disable_3d then
-        files {
-            "scene/3d/node_3d.cpp",
-            "scene/3d/physics/physics_body_3d.cpp",
-            "scene/3d/visual_instance_3d.cpp",
-            "scene/resources/3d/primitive_meshes.cpp",
-            "modules/csg/csg_shape.cpp",
-            "modules/fbx/fbx_document.cpp",
-            "modules/gltf/gltf_document.cpp",
-            "modules/gridmap/grid_map.cpp",
-            "modules/meshoptimizer/register_types.cpp",
-        }
-    end
-    if not disable_phys_2d then
-        files { "modules/godot_physics_2d/godot_physics_server_2d.cpp" }
-    end
-    if not disable_phys_3d then
-        files {
-            "modules/jolt_physics/jolt_physics_server_3d.cpp",
-            "modules/vhacd/register_types.cpp",
-        }
-    end
-    if not disable_nav_2d then
-        files {
-            "scene/2d/navigation/navigation_2d.cpp",
-            "servers/navigation_2d/navigation_server_2d.cpp",
-            "modules/navigation_2d/nav_map_2d.cpp",
-        }
-    end
-    if not disable_nav_3d then
-        files {
-            "scene/3d/navigation/navigation_3d.cpp",
-            "servers/navigation_3d/navigation_server_3d.cpp",
-            "modules/navigation_3d/nav_map_3d.cpp",
-        }
-    end
-    if not disable_xr then
-        files {
-            "scene/3d/xr/xr_nodes.cpp",
-            "servers/xr/xr_server.cpp",
-            "modules/mobile_vr/mobile_vr_interface.cpp",
-        }
-    end
-    if has_webxr then
-        files { "modules/webxr/webxr_interface.cpp" }
-    end
-    if use_opengl3 then
-        files {
-            "drivers/gles3/rasterizer_canvas_gles3.cpp",
-            "drivers/gles3/rasterizer_scene_gles3.cpp",
-            "drivers/gles3/storage/utilities.cpp",
-        }
-    end
-    if use_vulkan then
-        files { "drivers/vulkan/rendering_device_driver_vulkan.cpp" }
-    end
-    if use_rd then
-        files { "modules/glslang/register_types.cpp" }
-    end
-    if use_sdl then
-        files { "drivers/sdl/joypad_sdl.cpp" }
-    end
     if has_theora then
         filter "platforms:not rv64"
-            files { "modules/theora/video_stream_theora.cpp" }
         filter {}
     end
     for _, a in ipairs(active_arches) do
         if arch_supports_raycast(a) then
             filter("platforms:" .. a)
-                files { "modules/raycast/raycast_occlusion_cull.cpp" }
             filter {}
         end
-    end
-    if has_camera then
-        files { "modules/camera/register_types.cpp" }
-        if target_platform == "linuxbsd" then
-            files { "modules/camera/camera_linux.cpp" }
-        elseif target_platform == "windows" then
-            files { "modules/camera/camera_win.cpp" }
-        elseif target_platform == "macos" or target_platform == "ios" or target_platform == "visionos" then
-            files { "modules/camera/camera_apple.mm" }
-        elseif target_platform == "android" then
-            files { "modules/camera/camera_android.cpp" }
-        end
-    end
-    if has_openxr then
-        files { "modules/openxr/openxr_api.cpp" }
-        if target_platform == "android" then
-            files { "modules/openxr/extensions/platform/openxr_android_extension.cpp" }
-        end
-        if use_vulkan then
-            files { "modules/openxr/extensions/platform/openxr_vulkan_extension.cpp" }
-        end
-        if use_opengl3 and target_platform ~= "macos" then
-            files { "modules/openxr/extensions/platform/openxr_opengl_extension.cpp" }
-        end
-        if use_d3d12 then
-            files { "modules/openxr/extensions/platform/openxr_d3d12_extension.cpp" }
-        end
-        if use_metal then
-            filter "platforms:arm64"
-                files { "modules/openxr/extensions/platform/openxr_metal_extension.mm" }
-            filter {}
-        end
-    end
-    if betsy_templates then
-        files { "modules/betsy/image_compress_betsy.cpp" }
-    else
-        filter "configurations:editor"
-            files { "modules/betsy/image_compress_betsy.cpp" }
-        filter {}
-    end
-    if cvtt_templates then
-        files { "modules/cvtt/image_compress_cvtt.cpp" }
-    else
-        filter "configurations:editor"
-            files { "modules/cvtt/image_compress_cvtt.cpp" }
-        filter {}
     end
 
     -- Editor-only sources & platform exporters
     filter "configurations:editor"
         files {
-            "editor/editor_ui.cpp",
-            "editor/export/editor_export.cpp",
-            "editor/export/register_exporters.gen.cpp",
-            "editor/import/3d/resource_importer_scene.cpp",
             "editor/project_upgrade/renames_map_3_to_4.cpp",
-            "editor/translations/doc_translations.gen.cpp",
             "editor/translations/editor_translations.gen.cpp",
-            "editor/translations/extractable_translations.gen.cpp",
             "editor/translations/property_translations.gen.cpp",
-            "modules/lightmapper_rd/lightmapper_rd.cpp",
-            "modules/xatlas_unwrap/register_types.cpp",
-            "platform/android/export/export.cpp",
-            "platform/ios/export/export.cpp",
-            "platform/linuxbsd/export/export.cpp",
-            "platform/macos/export/export.cpp",
-            "platform/visionos/export/export.cpp",
-            "platform/web/export/export.cpp",
-            "platform/windows/export/export.cpp",
         }
     filter {}
 
@@ -4297,33 +4094,12 @@ project "voltaire"
 
         files { "platform/linuxbsd/os_linuxbsd.cpp" }
         if library_type == "executable" then
-            files { "platform/linuxbsd/godot_linuxbsd.cpp" }
         else
-            files { "platform/linuxbsd/libgodot_linuxbsd.cpp" }
         end
         if opt_bool("sowrap") then
             files { "platform/linuxbsd/xkbcommon-so_wrap.c" }
-        end
-        if opt_bool("x11") then
-            files { "platform/linuxbsd/x11/display_server_x11.cpp" }
-            if opt_bool("sowrap") then
-                files { "platform/linuxbsd/x11/dynwrappers/xlib-so_wrap.c" }
-            end
-            if use_opengl3 then
-                files { "platform/linuxbsd/x11/gl_manager_x11.cpp" }
-            end
-        end
-        if opt_bool("wayland") then
-            files {
-                "platform/linuxbsd/wayland/display_server_wayland.cpp",
-                "platform/linuxbsd/wayland/protocol/wayland_protocols.gen.c",
-            }
-            if opt_bool("sowrap") then
-                files { "platform/linuxbsd/wayland/dynwrappers/wayland-client-core-so_wrap.c" }
-            end
-            if use_opengl3 then
-                files { "platform/linuxbsd/wayland/egl_manager_wayland.cpp" }
-            end
+        elseif opt_bool("wayland") then
+            files { "platform/linuxbsd/wayland/protocol/wayland_protocols.gen.c" }
         end
 
         if use_accesskit then
@@ -4341,6 +4117,12 @@ project "voltaire"
             links { "accesskit" }
         end
 
+        linkoptions { "-rdynamic" }
+        filter "configurations:editor"
+            postbuildcommands {
+                "(if [ -f ../premake5.lua ]; then cd ..; fi; mkdir -p bin/%{cfg.platform}/debug && ln -sf ../editor/voltaire bin/%{cfg.platform}/debug/voltaire)"
+            }
+        filter {}
         if use_static_cpp then
             linkoptions { "-static-libgcc", "-static-libstdc++" }
         end
@@ -4408,42 +4190,12 @@ project "voltaire"
 
         files {
             "platform/windows/os_windows.cpp",
-            "platform/windows/display_server_windows.cpp",
-            "platform/windows/key_mapping_windows.cpp",
-            "platform/windows/windows_terminal_logger.cpp",
-            "platform/windows/windows_utils.cpp",
-            "platform/windows/native_menu_windows.cpp",
-            "platform/windows/gl_manager_windows_native.cpp",
-            "platform/windows/wgl_detect_version.cpp",
-            "platform/windows/rendering_context_driver_vulkan_windows.cpp",
-            "platform/windows/drop_target_windows.cpp",
-            "drivers/wasapi/audio_driver_wasapi.cpp",
         }
-        if use_angle then
-            files { "platform/windows/gl_manager_windows_angle.cpp" }
-        end
-        if use_xaudio2 then
-            files { "drivers/xaudio2/audio_driver_xaudio2.cpp" }
-        end
         if use_d3d12 then
             apply_d3d12_mesa_settings()
             files {
-                "drivers/d3d12/d3d12_hooks.cpp",
-                "drivers/d3d12/dxil_hash.cpp",
-                "drivers/d3d12/rendering_context_driver_d3d12.cpp",
                 "drivers/d3d12/rendering_device_driver_d3d12.cpp",
-                "drivers/d3d12/rendering_shader_container_d3d12.cpp",
             }
-        end
-        if library_type == "executable" then
-            files { "platform/windows/godot_windows.cpp" }
-        else
-            files { "platform/windows/libgodot_windows.cpp" }
-        end
-        if is_msvc then
-            files { "platform/windows/crash_handler_windows_seh.cpp" }
-        else
-            files { "platform/windows/crash_handler_windows_signal.cpp" }
         end
         filter "configurations:editor"
             files { "platform/windows/godot_res.rc" }
@@ -4558,49 +4310,9 @@ project "voltaire"
         filter {}
 
         files {
-            "drivers/apple/foundation_helpers.mm",
-            "drivers/apple/os_log_logger.cpp",
-            "drivers/apple/thread_apple.cpp",
             "drivers/coreaudio/audio_driver_coreaudio.mm",
-            "drivers/coremidi/midi_driver_coremidi.mm",
             "platform/macos/os_macos.mm",
-            "platform/macos/godot_application.mm",
-            "platform/macos/godot_application_delegate.mm",
-            "platform/macos/crash_handler_macos.mm",
-            "platform/macos/display_server_macos_base.mm",
-            "platform/macos/display_server_macos.mm",
-            "platform/macos/godot_button_view.mm",
-            "platform/macos/godot_content_view.mm",
-            "platform/macos/godot_core_cursor.mm",
-            "platform/macos/godot_status_item.mm",
-            "platform/macos/godot_window_delegate.mm",
-            "platform/macos/godot_window.mm",
-            "platform/macos/key_mapping_macos.mm",
-            "platform/macos/godot_menu_delegate.mm",
-            "platform/macos/godot_menu_item.mm",
-            "platform/macos/godot_open_save_delegate.mm",
-            "platform/macos/native_menu_macos.mm",
-            "platform/macos/dir_access_macos.mm",
-            "platform/macos/tts_macos.mm",
-            "platform/macos/rendering_context_driver_vulkan_macos.mm",
-            "platform/macos/gl_manager_macos_legacy.mm",
-            "platform/macos/godot_progress_view.mm",
         }
-        if use_angle then
-            files { "platform/macos/gl_manager_macos_angle.mm" }
-        end
-        if library_type == "executable" then
-            files { "platform/macos/godot_main_macos.mm" }
-        else
-            files { "platform/macos/libgodot_macos.mm" }
-        end
-        filter "configurations:editor"
-            files {
-                "platform/macos/display_server_macos_embedded.mm",
-                "platform/macos/embedded_debugger.mm",
-                "platform/macos/embedded_gl_manager.mm",
-            }
-        filter {}
 
         if apple_sdk_path ~= "" then
             linkoptions { "-isysroot", apple_sdk_path }
@@ -4691,26 +4403,6 @@ project "voltaire"
         defines { "XR_OS_ANDROID", "XR_USE_PLATFORM_ANDROID", "JSON_USE_EXCEPTION=0" }
         files {
             "platform/android/os_android.cpp",
-            "platform/android/android_input_handler.cpp",
-            "platform/android/file_access_android.cpp",
-            "platform/android/file_access_filesystem_jandroid.cpp",
-            "platform/android/audio_driver_opensl.cpp",
-            "platform/android/dir_access_jandroid.cpp",
-            "platform/android/tts_android.cpp",
-            "platform/android/thread_jandroid.cpp",
-            "platform/android/net_socket_android.cpp",
-            "platform/android/java_godot_lib_jni.cpp",
-            "platform/android/java_class_wrapper.cpp",
-            "platform/android/java_godot_wrapper.cpp",
-            "platform/android/java_godot_view_wrapper.cpp",
-            "platform/android/java_godot_io_wrapper.cpp",
-            "platform/android/jni_utils.cpp",
-            "platform/android/android_keys_utils.cpp",
-            "platform/android/display_server_android.cpp",
-            "platform/android/plugin/godot_plugin_jni.cpp",
-            "platform/android/rendering_context_driver_vulkan_android.cpp",
-            "platform/android/variant/callable_jni.cpp",
-            "platform/android/dialog_utils_jni.cpp",
         }
         filter "platforms:arm64"
             linkoptions { "-target", "aarch64-linux-android" .. tostring(android_api) }
@@ -4750,43 +4442,19 @@ project "voltaire"
         defines { (target_platform == "ios") and "SDL_PLATFORM_IOS" or "SDL_PLATFORM_VISIONOS" }
         buildoptions { "-fmodules", "-fcxx-modules" }
         files {
-            "drivers/apple/foundation_helpers.mm",
-            "drivers/apple/os_log_logger.cpp",
-            "drivers/apple/thread_apple.cpp",
             "drivers/coreaudio/audio_driver_coreaudio.mm",
-            "drivers/apple_embedded/app_delegate_service.mm",
-            "drivers/apple_embedded/apple_embedded.mm",
-            "drivers/apple_embedded/display_server_apple_embedded.mm",
-            "drivers/apple_embedded/godot_app_delegate.mm",
-            "drivers/apple_embedded/godot_keyboard_input_view.mm",
-            "drivers/apple_embedded/godot_view_apple_embedded.mm",
-            "drivers/apple_embedded/godot_view_controller.mm",
-            "drivers/apple_embedded/godot_view_renderer.mm",
-            "drivers/apple_embedded/key_mapping_apple_embedded.mm",
-            "drivers/apple_embedded/main_utilities.mm",
             "drivers/apple_embedded/os_apple_embedded.mm",
-            "drivers/apple_embedded/rendering_context_driver_vulkan_apple_embedded.mm",
-            "drivers/apple_embedded/tts_apple_embedded.mm",
         }
         if target_platform == "ios" then
             files {
-                "platform/ios/device_metrics.mm",
-                "platform/ios/display_layer_ios.mm",
-                "platform/ios/display_server_ios.mm",
-                "platform/ios/godot_view_ios.mm",
-                "platform/ios/main_ios.mm",
                 "platform/ios/os_ios.mm",
             }
         else
             files {
-                "platform/visionos/display_layer_visionos.mm",
-                "platform/visionos/display_server_visionos.mm",
-                "platform/visionos/godot_view_visionos.mm",
-                "platform/visionos/main_visionos.mm",
                 "platform/visionos/os_visionos.mm",
             }
         end
-        -- Merge all static archives into a single fat libgodot.a (matches combine_libs_apple_embedded in platform_methods.py)
+        -- Merge all static archives into a single fat libgodot.a (matches combine_libs_apple_embedded in scripts/generate_headers.py)
         if host_os == "macosx" or os.getenv("OSXCROSS_IOS") or os.getenv("OSXCROSS_VISIONOS") then
             postbuildcommands {
                 [[(cd "%{cfg.buildtarget.directory}" && libtool -static -o libgodot.a lib*.a)]],
@@ -4795,13 +4463,6 @@ project "voltaire"
 
     elseif target_platform == "web" then
         files {
-            "platform/web/audio_driver_web.cpp",
-            "platform/web/webmidi_driver.cpp",
-            "platform/web/display_server_web.cpp",
-            "platform/web/http_client_web.cpp",
-            "platform/web/javascript_bridge_singleton.cpp",
-            "platform/web/web_main.cpp",
-            "platform/web/web_runtime.cpp",
             "platform/web/os_web.cpp",
         }
 

@@ -57,19 +57,19 @@ BVHHandle item_add(T *p_userdata, bool p_active, const BOUNDS &p_aabb, int32_t p
 
 	// we must choose where to add to tree
 	if (p_active) {
-		ref->tnode_id = _logic_choose_item_add_node(_root_node_id[p_tree_id], abb);
+		ref->first = _logic_choose_item_add_node(_root_node_id[p_tree_id], abb);
 
-		bool refit = _node_add_item(ref->tnode_id, ref_id, abb);
+		bool refit = _node_add_item(ref->first, ref_id, abb);
 
 		if (refit) {
 			// only need to refit from the parent
-			const TNode &add_node = _nodes[ref->tnode_id];
+			const TNode &add_node = _nodes[ref->first];
 			if (add_node.parent_id != BVHCommon::INVALID) {
 				refit_upward_and_balance(add_node.parent_id, p_tree_id);
 			}
 		}
 	} else {
-		ref->set_inactive();
+		*ref = ItemRef(BVHCommon::INACTIVE, BVHCommon::INACTIVE);
 	}
 
 #ifdef BVH_VERBOSE
@@ -91,7 +91,7 @@ void _debug_print_refs() {
 	print_line("refs.....");
 	for (int n = 0; n < _refs.size(); n++) {
 		const ItemRef &ref = _refs[n];
-		print_line("tnode_id " + itos(ref.tnode_id) + ", item_id " + itos(ref.item_id));
+		print_line("tnode_id " + itos(ref.first) + ", item_id " + itos(ref.second));
 	}
 
 #endif
@@ -103,7 +103,7 @@ bool item_move(BVHHandle p_handle, const BOUNDS &p_aabb) {
 
 	// get the reference
 	ItemRef &ref = _refs[ref_id];
-	if (!ref.is_active()) {
+	if ((ref.first == BVHCommon::INACTIVE)) {
 		return false;
 	}
 
@@ -119,8 +119,8 @@ bool item_move(BVHHandle p_handle, const BOUNDS &p_aabb) {
 	}
 #endif
 
-	BVH_ASSERT(ref.tnode_id != BVHCommon::INVALID);
-	TNode &tnode = _nodes[ref.tnode_id];
+	BVH_ASSERT(ref.first != BVHCommon::INVALID);
+	TNode &tnode = _nodes[ref.first];
 
 	// does it fit within the current leaf aabb?
 	if (tnode.aabb.is_other_within(abb)) {
@@ -130,7 +130,7 @@ bool item_move(BVHHandle p_handle, const BOUNDS &p_aabb) {
 		// for accurate collision detection
 		TLeaf &leaf = _node_get_leaf(tnode);
 
-		BVHABB_CLASS &leaf_abb = leaf.get_aabb(ref.item_id);
+		BVHABB_CLASS &leaf_abb = leaf.get_aabb(ref.second);
 
 		// no change?
 #ifdef BVH_EXPAND_LEAF_AABBS
@@ -168,15 +168,15 @@ bool item_move(BVHHandle p_handle, const BOUNDS &p_aabb) {
 	node_remove_item(ref_id, tree_id);
 
 	// we must choose where to add to tree
-	ref.tnode_id = _logic_choose_item_add_node(_root_node_id[tree_id], abb);
+	ref.first = _logic_choose_item_add_node(_root_node_id[tree_id], abb);
 
 	// add to the tree
-	bool needs_refit = _node_add_item(ref.tnode_id, ref_id, abb);
+	bool needs_refit = _node_add_item(ref.first, ref_id, abb);
 
 	// only need to refit from the PARENT
 	if (needs_refit) {
 		// only need to refit from the parent
-		const TNode &add_node = _nodes[ref.tnode_id];
+		const TNode &add_node = _nodes[ref.first];
 		if (add_node.parent_id != BVHCommon::INVALID) {
 			// not sure we need to rebalance all the time, this can be done less often
 			refit_upward(add_node.parent_id);
@@ -209,7 +209,7 @@ void item_remove(BVHHandle p_handle) {
 	////////////////////////////////////////
 
 	// remove the item from the node (only if active)
-	if (_refs[ref_id].is_active()) {
+	if ((_refs[ref_id].first != BVHCommon::INACTIVE)) {
 		node_remove_item(ref_id, tree_id);
 	}
 
@@ -232,7 +232,7 @@ void item_remove(BVHHandle p_handle) {
 bool item_activate(BVHHandle p_handle, const BOUNDS &p_aabb) {
 	uint32_t ref_id = p_handle.id();
 	ItemRef &ref = _refs[ref_id];
-	if (ref.is_active()) {
+	if ((ref.first != BVHCommon::INACTIVE)) {
 		// noop
 		return false;
 	}
@@ -244,10 +244,10 @@ bool item_activate(BVHHandle p_handle, const BOUNDS &p_aabb) {
 	uint32_t tree_id = _handle_get_tree_id(p_handle);
 
 	// we must choose where to add to tree
-	ref.tnode_id = _logic_choose_item_add_node(_root_node_id[tree_id], abb);
-	_node_add_item(ref.tnode_id, ref_id, abb);
+	ref.first = _logic_choose_item_add_node(_root_node_id[tree_id], abb);
+	_node_add_item(ref.first, ref_id, abb);
 
-	refit_upward_and_balance(ref.tnode_id, tree_id);
+	refit_upward_and_balance(ref.first, tree_id);
 
 	return true;
 }
@@ -256,7 +256,7 @@ bool item_activate(BVHHandle p_handle, const BOUNDS &p_aabb) {
 bool item_deactivate(BVHHandle p_handle) {
 	uint32_t ref_id = p_handle.id();
 	ItemRef &ref = _refs[ref_id];
-	if (!ref.is_active()) {
+	if ((ref.first == BVHCommon::INACTIVE)) {
 		// noop
 		return false;
 	}
@@ -268,14 +268,14 @@ bool item_deactivate(BVHHandle p_handle) {
 	node_remove_item(ref_id, tree_id, &abb);
 
 	// mark as inactive
-	ref.set_inactive();
+	ref = ItemRef(BVHCommon::INACTIVE, BVHCommon::INACTIVE);
 	return true;
 }
 
 bool item_get_active(BVHHandle p_handle) const {
 	uint32_t ref_id = p_handle.id();
 	const ItemRef &ref = _refs[ref_id];
-	return ref.is_active();
+	return (ref.first != BVHCommon::INACTIVE);
 }
 
 // during collision testing, we want to set the mask and whether pairable for the item testing from
@@ -304,10 +304,10 @@ void item_get_ABB(const BVHHandle &p_handle, BVHABB_CLASS &r_abb) {
 	uint32_t ref_id = p_handle.id();
 	const ItemRef &ref = _refs[ref_id];
 
-	TNode &tnode = _nodes[ref.tnode_id];
+	TNode &tnode = _nodes[ref.first];
 	TLeaf &leaf = _node_get_leaf(tnode);
 
-	r_abb = leaf.get_aabb(ref.item_id);
+	r_abb = leaf.get_aabb(ref.second);
 }
 
 bool item_set_tree(const BVHHandle &p_handle, uint32_t p_tree_id, uint32_t p_tree_collision_mask) {
@@ -317,7 +317,7 @@ bool item_set_tree(const BVHHandle &p_handle, uint32_t p_tree_id, uint32_t p_tre
 	ItemExtra &ex = _extra[ref_id];
 	ItemRef &ref = _refs[ref_id];
 
-	bool active = ref.is_active();
+	bool active = (ref.first != BVHCommon::INACTIVE);
 	bool tree_changed = ex.tree_id != p_tree_id;
 	bool mask_changed = ex.tree_collision_mask != p_tree_collision_mask;
 	bool state_changed = tree_changed | mask_changed;
@@ -328,9 +328,9 @@ bool item_set_tree(const BVHHandle &p_handle, uint32_t p_tree_id, uint32_t p_tre
 
 	if (active && (tree_changed | mask_changed)) {
 		// record abb
-		TNode &tnode = _nodes[ref.tnode_id];
+		TNode &tnode = _nodes[ref.first];
 		TLeaf &leaf = _node_get_leaf(tnode);
-		BVHABB_CLASS abb = leaf.get_aabb(ref.item_id);
+		BVHABB_CLASS abb = leaf.get_aabb(ref.second);
 
 		// make sure current tree is correct prior to changing
 		uint32_t tree_id = _handle_get_tree_id(p_handle);
@@ -348,13 +348,13 @@ bool item_set_tree(const BVHHandle &p_handle, uint32_t p_tree_id, uint32_t p_tre
 		create_root_node(tree_id);
 
 		// we must choose where to add to tree
-		ref.tnode_id = _logic_choose_item_add_node(_root_node_id[tree_id], abb);
-		bool needs_refit = _node_add_item(ref.tnode_id, ref_id, abb);
+		ref.first = _logic_choose_item_add_node(_root_node_id[tree_id], abb);
+		bool needs_refit = _node_add_item(ref.first, ref_id, abb);
 
 		// only need to refit from the PARENT
 		if (needs_refit) {
 			// only need to refit from the parent
-			const TNode &add_node = _nodes[ref.tnode_id];
+			const TNode &add_node = _nodes[ref.first];
 			if (add_node.parent_id != BVHCommon::INVALID) {
 				refit_upward_and_balance(add_node.parent_id, tree_id);
 			}
