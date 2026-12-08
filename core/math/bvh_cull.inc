@@ -189,39 +189,17 @@ void _cull_hit(uint32_t p_ref_id, CullParams &r_params) {
 	// take into account masks etc
 	// this would be more efficient to do before plane checks,
 	// but done here for ease to get started
-	if (USE_PAIRS) {
-		const ItemExtra &ex = _extra[p_ref_id];
-
-		// user supplied function (for e.g. pairable types and pairable masks in the render tree)
-		if (!USER_CULL_TEST_FUNCTION::user_cull_check(r_params.tester, ex.userdata)) {
-			return;
-		}
-	}
-
 	_cull_hits.push_back(p_ref_id);
 }
 
 bool _cull_segment_iterative(uint32_t p_node_id, CullParams &r_params) {
-	// our function parameters to keep on a stack
-	struct CullSegParams {
-		uint32_t node_id;
-	};
+	BVH_IterativeInfo<uint32_t> ii;
+	ii.stack = (uint32_t *)alloca(ii.get_alloca_stacksize());
+	*ii.get_first() = p_node_id;
 
-	// most of the iterative functionality is contained in this helper class
-	BVH_IterativeInfo<CullSegParams> ii;
-
-	// alloca must allocate the stack from this function, it cannot be allocated in the
-	// helper class
-	ii.stack = (CullSegParams *)alloca(ii.get_alloca_stacksize());
-
-	// seed the stack
-	ii.get_first()->node_id = p_node_id;
-
-	CullSegParams csp;
-
-	// while there are still more nodes on the stack
+	uint32_t csp;
 	while (ii.pop(csp)) {
-		TNode &tnode = _nodes[csp.node_id];
+		TNode &tnode = _nodes[csp];
 
 		if (tnode.is_leaf()) {
 			// lazy check for hits full up condition
@@ -249,9 +227,7 @@ bool _cull_segment_iterative(uint32_t p_node_id, CullParams &r_params) {
 				const BVHABB_CLASS &child_abb = _nodes[child_id].aabb;
 
 				if (child_abb.intersects_segment(r_params.segment)) {
-					// add to the stack
-					CullSegParams *child = ii.request();
-					child->node_id = child_id;
+					*ii.request() = child_id;
 				}
 			}
 		}
@@ -263,26 +239,13 @@ bool _cull_segment_iterative(uint32_t p_node_id, CullParams &r_params) {
 }
 
 bool _cull_point_iterative(uint32_t p_node_id, CullParams &r_params) {
-	// our function parameters to keep on a stack
-	struct CullPointParams {
-		uint32_t node_id;
-	};
+	BVH_IterativeInfo<uint32_t> ii;
+	ii.stack = (uint32_t *)alloca(ii.get_alloca_stacksize());
+	*ii.get_first() = p_node_id;
 
-	// most of the iterative functionality is contained in this helper class
-	BVH_IterativeInfo<CullPointParams> ii;
-
-	// alloca must allocate the stack from this function, it cannot be allocated in the
-	// helper class
-	ii.stack = (CullPointParams *)alloca(ii.get_alloca_stacksize());
-
-	// seed the stack
-	ii.get_first()->node_id = p_node_id;
-
-	CullPointParams cpp;
-
-	// while there are still more nodes on the stack
+	uint32_t cpp;
 	while (ii.pop(cpp)) {
-		TNode &tnode = _nodes[cpp.node_id];
+		TNode &tnode = _nodes[cpp];
 		// no hit with this node?
 		if (!tnode.aabb.intersects_point(r_params.point)) {
 			continue;
@@ -310,9 +273,7 @@ bool _cull_point_iterative(uint32_t p_node_id, CullParams &r_params) {
 			for (int n = 0; n < tnode.num_children; n++) {
 				uint32_t child_id = tnode.children[n];
 
-				// add to the stack
-				CullPointParams *child = ii.request();
-				child->node_id = child_id;
+				*ii.request() = child_id;
 			}
 		}
 
@@ -324,28 +285,14 @@ bool _cull_point_iterative(uint32_t p_node_id, CullParams &r_params) {
 
 // Note: This is a very hot loop profiling wise. Take care when changing this and profile.
 bool _cull_aabb_iterative(uint32_t p_node_id, CullParams &r_params, bool p_fully_within = false) {
-	// our function parameters to keep on a stack
-	struct CullAABBParams {
-		uint32_t node_id;
-		bool fully_within;
-	};
-
-	// most of the iterative functionality is contained in this helper class
+	using CullAABBParams = Pair<uint32_t, bool>;
 	BVH_IterativeInfo<CullAABBParams> ii;
-
-	// alloca must allocate the stack from this function, it cannot be allocated in the
-	// helper class
 	ii.stack = (CullAABBParams *)alloca(ii.get_alloca_stacksize());
-
-	// seed the stack
-	ii.get_first()->node_id = p_node_id;
-	ii.get_first()->fully_within = p_fully_within;
+	*ii.get_first() = CullAABBParams(p_node_id, p_fully_within);
 
 	CullAABBParams cap;
-
-	// while there are still more nodes on the stack
 	while (ii.pop(cap)) {
-		TNode &tnode = _nodes[cap.node_id];
+		TNode &tnode = _nodes[cap.first];
 
 		if (tnode.is_leaf()) {
 			// lazy check for hits full up condition
@@ -357,7 +304,7 @@ bool _cull_aabb_iterative(uint32_t p_node_id, CullParams &r_params, bool p_fully
 
 			// if fully within we can just add all items
 			// as long as they pass mask checks
-			if (cap.fully_within) {
+			if (cap.second) {
 				for (int n = 0; n < leaf.num_items; n++) {
 					uint32_t child_id = leaf.get_item_ref_id(n);
 
@@ -387,7 +334,7 @@ bool _cull_aabb_iterative(uint32_t p_node_id, CullParams &r_params, bool p_fully
 
 			} // not fully within
 		} else {
-			if (!cap.fully_within) {
+			if (!cap.second) {
 				// test children individually
 				for (int n = 0; n < tnode.num_children; n++) {
 					uint32_t child_id = tnode.children[n];
@@ -397,24 +344,14 @@ bool _cull_aabb_iterative(uint32_t p_node_id, CullParams &r_params, bool p_fully
 						// is the node totally within the aabb?
 						bool fully_within = r_params.abb.is_other_within(child_abb);
 
-						// add to the stack
-						CullAABBParams *child = ii.request();
-
-						// should always return valid child
-						child->node_id = child_id;
-						child->fully_within = fully_within;
+						*ii.request() = CullAABBParams(child_id, fully_within);
 					}
 				}
 			} else {
 				for (int n = 0; n < tnode.num_children; n++) {
 					uint32_t child_id = tnode.children[n];
 
-					// add to the stack
-					CullAABBParams *child = ii.request();
-
-					// should always return valid child
-					child->node_id = child_id;
-					child->fully_within = true;
+					*ii.request() = CullAABBParams(child_id, true);
 				}
 			}
 		}
@@ -427,34 +364,20 @@ bool _cull_aabb_iterative(uint32_t p_node_id, CullParams &r_params, bool p_fully
 
 // returns full up with results
 bool _cull_convex_iterative(uint32_t p_node_id, CullParams &r_params, bool p_fully_within = false) {
-	// our function parameters to keep on a stack
-	struct CullConvexParams {
-		uint32_t node_id;
-		bool fully_within;
-	};
-
-	// most of the iterative functionality is contained in this helper class
+	using CullConvexParams = Pair<uint32_t, bool>;
 	BVH_IterativeInfo<CullConvexParams> ii;
-
-	// alloca must allocate the stack from this function, it cannot be allocated in the
-	// helper class
 	ii.stack = (CullConvexParams *)alloca(ii.get_alloca_stacksize());
-
-	// seed the stack
-	ii.get_first()->node_id = p_node_id;
-	ii.get_first()->fully_within = p_fully_within;
+	*ii.get_first() = CullConvexParams(p_node_id, p_fully_within);
 
 	// preallocate these as a once off to be reused
-	uint32_t max_planes = r_params.hull.num_planes;
+	uint32_t max_planes = r_params.hull.first.second;
 	uint32_t *plane_ids = (uint32_t *)alloca(sizeof(uint32_t) * max_planes);
 
 	CullConvexParams ccp;
-
-	// while there are still more nodes on the stack
 	while (ii.pop(ccp)) {
-		const TNode &tnode = _nodes[ccp.node_id];
+		const TNode &tnode = _nodes[ccp.first];
 
-		if (!ccp.fully_within) {
+		if (!ccp.second) {
 			typename BVHABB_CLASS::IntersectResult res = tnode.aabb.intersects_convex(r_params.hull);
 
 			switch (res) {
@@ -464,7 +387,7 @@ bool _cull_convex_iterative(uint32_t p_node_id, CullParams &r_params, bool p_ful
 				case BVHABB_CLASS::IR_PARTIAL: {
 				} break;
 				case BVHABB_CLASS::IR_FULL: {
-					ccp.fully_within = true;
+					ccp.second = true;
 				} break;
 			}
 
@@ -480,7 +403,7 @@ bool _cull_convex_iterative(uint32_t p_node_id, CullParams &r_params, bool p_ful
 
 			// if fully within, simply add all items to the result
 			// (taking into account masks)
-			if (ccp.fully_within) {
+			if (ccp.second) {
 				for (int n = 0; n < leaf.num_items; n++) {
 					uint32_t child_id = leaf.get_item_ref_id(n);
 
@@ -558,12 +481,7 @@ bool _cull_convex_iterative(uint32_t p_node_id, CullParams &r_params, bool p_ful
 			for (int n = 0; n < tnode.num_children; n++) {
 				uint32_t child_id = tnode.children[n];
 
-				// add to the stack
-				CullConvexParams *child = ii.request();
-
-				// should always return valid child
-				child->node_id = child_id;
-				child->fully_within = ccp.fully_within;
+				*ii.request() = CullConvexParams(child_id, ccp.second);
 			}
 		}
 

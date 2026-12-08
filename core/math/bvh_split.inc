@@ -6,8 +6,8 @@ void _split_inform_references(uint32_t p_node_id) {
 		uint32_t ref_id = leaf.get_item_ref_id(n);
 
 		ItemRef &ref = _refs[ref_id];
-		ref.tnode_id = p_node_id;
-		ref.item_id = n;
+		ref.first = p_node_id;
+		ref.second = n;
 	}
 }
 

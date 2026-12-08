@@ -1,0 +1,5 @@
+# Player starfighter behavior: A/D or Left/Right movement + SPACE plasma cannon
+move_horizontal 680
+clamp_bounds 52 566 1100 566
+spawn_laser space 0.16 0 -28 res://laser.png res://laser.vscript
+quit_on_escape

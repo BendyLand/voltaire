@@ -31,12 +31,66 @@
 
 #pragma once
 
-#include "core/io/compression.h"
-#include "core/math/math_defs.h"
+// --- Folded from core/io/compression.h ---
+#include "core/string/ustring.h"
+#include "core/typedefs.h"
+
+#include <zlib.h>
+
+namespace Compression
+{
+	inline int zlib_level = Z_DEFAULT_COMPRESSION;
+	inline int gzip_level = Z_DEFAULT_COMPRESSION;
+	inline int zstd_level = 3;
+	inline bool zstd_long_distance_matching = false;
+	inline int zstd_window_log_size = 27; // ZSTD_WINDOWLOG_LIMIT_DEFAULT
+	inline int gzip_chunk = 16384;
+
+	enum Mode : int32_t {
+		MODE_FASTLZ,
+		MODE_DEFLATE,
+		MODE_ZSTD,
+		MODE_GZIP,
+		MODE_BROTLI
+	};
+
+	int64_t compress(uint8_t *p_dst, const uint8_t *p_src, int64_t p_src_size, Mode p_mode = MODE_ZSTD);
+	int64_t get_max_compressed_buffer_size(int64_t p_src_size, Mode p_mode = MODE_ZSTD);
+	int64_t decompress(uint8_t *p_dst, int64_t p_dst_max_size, const uint8_t *p_src, int64_t p_src_size, Mode p_mode = MODE_ZSTD);
+	int decompress_dynamic(Vector<uint8_t> *p_dst_vect, int64_t p_max_dst_size, const uint8_t *p_src, int64_t p_src_size, Mode p_mode);
+} // namespace Compression
+
+// --- Folded from core/io/delta_encoding.h ---
+#include "core/string/ustring.h"
+
+#include <cstdint>
+
+template <typename T>
+class Vector;
+
+namespace DeltaEncoding {
+Error encode_delta(Span<uint8_t> p_old_data, Span<uint8_t> p_new_data, Vector<uint8_t> &r_delta, int p_compression_level = 19);
+Error decode_delta(Span<uint8_t> p_old_data, Span<uint8_t> p_delta, Vector<uint8_t> &r_new_data);
+} // namespace DeltaEncoding
+
+// --- End core/io/delta_encoding.h ---
+
+
+// --- Folded from core/io/pck_packer.h ---
+#include "core/io/ip.h"
+
+class FileAccess;
+
+
+
+
+// --- End core/io/pck_packer.h ---
+// --- End core/io/compression.h ---
+#include "core/typedefs.h"
 #include "core/os/memory.h"
 #include "core/string/ustring.h"
 #include "core/typedefs.h"
-#include "core/types.h"
+#include "core/io/ip.h"
 
 /**
  * Multi-Platform abstraction for accessing to files.
@@ -125,10 +179,10 @@ public:
 		return Vector<String>();
 	}
 
-protected:
-
-	friend class Main;
+public:
 	AccessType get_access_type() const;
+
+protected:
 	virtual String fix_path(const String& p_path) const;
 	virtual Error open_internal(const String& p_path, int p_mode_flags) = 0; ///< open a file
 	virtual uint64_t _get_modified_time(const String& p_file) = 0;
@@ -340,5 +394,30 @@ public:
 	virtual ~FileAccess();
 };
 
+// --- Folded from core/io/zip_io.h ---
+// This file serves as the Godot interface to minizip.
+#include <thirdparty/minizip/unzip.h> // IWYU pragma: export
+#include <thirdparty/minizip/zip.h> // IWYU pragma: export
 
+// Get the current file info and safely convert the full filepath to a String.
+int godot_unzip_get_current_file_info(unzFile p_zip_file, unz_file_info64 &r_file_info, String &r_filepath);
+// Try to locate the file in the archive specified by the filepath (works with large paths and Unicode).
+int godot_unzip_locate_file(unzFile p_zip_file, const String &p_filepath, bool p_case_sensitive = true);
 
+//
+
+void *zipio_open(voidpf p_opaque, const char *p_fname, int p_mode);
+uLong zipio_read(voidpf p_opaque, voidpf p_stream, void *p_buf, uLong p_size);
+uLong zipio_write(voidpf p_opaque, voidpf p_stream, const void *p_buf, uLong p_size);
+
+long zipio_tell(voidpf p_opaque, voidpf p_stream);
+long zipio_seek(voidpf p_opaque, voidpf p_stream, uLong p_offset, int p_origin);
+
+int zipio_close(voidpf p_opaque, voidpf p_stream);
+
+int zipio_testerror(voidpf p_opaque, voidpf p_stream);
+
+voidpf zipio_alloc(voidpf p_opaque, uInt p_items, uInt p_size);
+void zipio_free(voidpf p_opaque, voidpf p_address);
+
+zlib_filefunc_def zipio_create_io(Ref<FileAccess> *p_data);

@@ -37,12 +37,9 @@
 // the old way leaked memory
 // this is not used as often as for more performance to make sense
 
-#include "core/math/color.h"
+#include "core/math/vector2.h"
 
-struct NamedColor {
-	const char *name;
-	Color color;
-};
+using NamedColor = Pair<const char *, Color>;
 
 // NOTE: This data is duplicated in the file:
 // modules/mono/glue/GodotSharp/GodotSharp/Core/Colors.cs

@@ -32,9 +32,137 @@
 #pragma once
 
 #include <initializer_list>
-#include "core/error/error_macros.h"
+#include "core/typedefs.h"
 #include "core/os/memory.h"
-#include "core/templates/sort_list.h"
+// --- Inlined/Folded from core/templates/sort_list.h ---
+#include "core/typedefs.h"
+
+template <typename Element, typename T, T Element::*value, Element* Element::*prev,
+	Element* Element::*next, typename Comparator = Comparator<T>>
+class SortList
+{
+public:
+	Comparator compare;
+
+	bool operator()(const int& p_a, const int& p_b) const { return p_a < p_b; }
+
+	void sort(Element*& r_head, Element*& r_tail)
+	{
+		Element* sorted_until;
+		if (_is_sorted(r_head, r_tail, sorted_until)) {
+			return;
+		}
+
+		// In case we're sorting only part of a larger list.
+		Element* head_prev = r_head->*prev;
+		r_head->*prev = nullptr;
+		Element* tail_next = r_tail->*next;
+		r_tail->*next = nullptr;
+
+		// Sort unsorted section and merge.
+		Element* head2 = sorted_until->*next;
+		_split(sorted_until, head2);
+		_merge_sort(head2, r_tail);
+		_merge(r_head, sorted_until, head2, r_tail, r_head, r_tail);
+
+		// Reconnect to larger list if needed.
+		if (head_prev) {
+			_connect(head_prev, r_head);
+		}
+		if (tail_next) {
+			_connect(r_tail, tail_next);
+		}
+	}
+
+private:
+	bool _is_sorted(Element* p_head, Element* p_tail, Element*& r_sorted_until)
+	{
+		r_sorted_until = p_head;
+		while (r_sorted_until != p_tail) {
+			if (compare(r_sorted_until->*next->*value, r_sorted_until->*value)) {
+				return false;
+			}
+
+			r_sorted_until = r_sorted_until->*next;
+		}
+
+		return true;
+	}
+
+	void _merge_sort(Element*& r_head, Element*& r_tail)
+	{
+		if (r_head == r_tail) {
+			return;
+		}
+
+		Element* tail1 = _get_mid(r_head);
+		Element* head2 = tail1->*next;
+		_split(tail1, head2);
+
+		_merge_sort(r_head, tail1);
+		_merge_sort(head2, r_tail);
+		_merge(r_head, tail1, head2, r_tail, r_head, r_tail);
+	}
+
+	void _merge(Element* p_head1, Element* p_tail1, Element* p_head2, Element* p_tail2,
+		Element*& r_head, Element*& r_tail)
+	{
+		if (compare(p_head2->*value, p_head1->*value)) {
+			r_head = p_head2;
+			p_head2 = p_head2->*next;
+		}
+		else {
+			r_head = p_head1;
+			p_head1 = p_head1->*next;
+		}
+
+		Element* curr = r_head;
+		while (p_head1 && p_head2) {
+			if (compare(p_head2->*value, p_head1->*value)) {
+				_connect(curr, p_head2);
+				p_head2 = p_head2->*next;
+			}
+			else {
+				_connect(curr, p_head1);
+				p_head1 = p_head1->*next;
+			}
+			curr = curr->*next;
+		}
+
+		if (p_head1) {
+			_connect(curr, p_head1);
+			r_tail = p_tail1;
+		}
+		else {
+			_connect(curr, p_head2);
+			r_tail = p_tail2;
+		}
+	}
+
+	Element* _get_mid(Element* p_head)
+	{
+		Element* end = p_head;
+		Element* mid = p_head;
+		while (end->*next && end->*next->*next) {
+			end = end->*next->*next;
+			mid = mid->*next;
+		}
+
+		return mid;
+	}
+
+	_FORCE_INLINE_ void _connect(Element* p_a, Element* p_b)
+	{
+		p_a->*next = p_b;
+		p_b->*prev = p_a;
+	}
+
+	_FORCE_INLINE_ void _split(Element* p_a, Element* p_b)
+	{
+		p_a->*next = nullptr;
+		p_b->*prev = nullptr;
+	}
+};
 
 /**
  * Generic Templatized Linked List Implementation.
@@ -124,77 +252,60 @@ public:
 
 	typedef T ValueType;
 
-	struct ConstIterator
+	template <bool IsConst>
+	struct IteratorT
 	{
-		_FORCE_INLINE_ const T& operator*() const { return E->get(); }
+		using ElemNodeT = std::conditional_t<IsConst, const Element, Element>;
+		using ValT = std::conditional_t<IsConst, const T, T>;
+		friend struct IteratorT<!IsConst>;
 
-		_FORCE_INLINE_ const T* operator->() const { return &E->get(); }
+		_FORCE_INLINE_ ValT& operator*() const { return E->get(); }
+		_FORCE_INLINE_ ValT* operator->() const { return &E->get(); }
 
-		_FORCE_INLINE_ ConstIterator& operator++()
+		_FORCE_INLINE_ IteratorT& operator++()
 		{
 			E = E->next();
 			return *this;
 		}
 
-		_FORCE_INLINE_ ConstIterator& operator--()
+		_FORCE_INLINE_ IteratorT& operator--()
 		{
 			E = E->prev();
 			return *this;
 		}
 
-		_FORCE_INLINE_ bool operator==(const ConstIterator& p_other) const
+		_FORCE_INLINE_ bool operator==(const IteratorT& p_other) const { return E == p_other.E; }
+		_FORCE_INLINE_ bool operator!=(const IteratorT& p_other) const { return E != p_other.E; }
+
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator==(const IteratorT<OtherConst>& p_other) const
 		{
 			return E == p_other.E;
 		}
 
-		_FORCE_INLINE_ bool operator!=(const ConstIterator& p_other) const
+		template <bool OtherConst>
+		_FORCE_INLINE_ bool operator!=(const IteratorT<OtherConst>& p_other) const
 		{
 			return E != p_other.E;
 		}
 
-		_FORCE_INLINE_ ConstIterator(const Element* p_element) { E = p_element; }
-
-		_FORCE_INLINE_ ConstIterator() {}
-
-		_FORCE_INLINE_ ConstIterator(const ConstIterator& p_it) { E = p_it.E; }
-
-	private:
-		const Element* E = nullptr;
-	};
-
-	struct Iterator
-	{
-		_FORCE_INLINE_ T& operator*() const { return E->get(); }
-
-		_FORCE_INLINE_ T* operator->() const { return &E->get(); }
-
-		_FORCE_INLINE_ Iterator& operator++()
+		_FORCE_INLINE_ IteratorT(ElemNodeT* p_element) : E(p_element) {}
+		_FORCE_INLINE_ IteratorT() {}
+		_FORCE_INLINE_ IteratorT(const IteratorT& p_it) : E(p_it.E) {}
+		_FORCE_INLINE_ IteratorT& operator=(const IteratorT& p_it)
 		{
-			E = E->next();
+			E = p_it.E;
 			return *this;
 		}
-
-		_FORCE_INLINE_ Iterator& operator--()
-		{
-			E = E->prev();
-			return *this;
-		}
-
-		_FORCE_INLINE_ bool operator==(const Iterator& p_other) const { return E == p_other.E; }
-
-		_FORCE_INLINE_ bool operator!=(const Iterator& p_other) const { return E != p_other.E; }
-
-		Iterator(Element* p_element) { E = p_element; }
-
-		Iterator() {}
-
-		Iterator(const Iterator& p_it) { E = p_it.E; }
-
-		operator ConstIterator() const { return ConstIterator(E); }
+		template <bool WasConst, typename = std::enable_if_t<IsConst && !WasConst>>
+		_FORCE_INLINE_ IteratorT(const IteratorT<WasConst>& p_it) : E(p_it.E) {}
 
 	private:
-		Element* E = nullptr;
+		ElemNodeT* E = nullptr;
 	};
+
+	using ConstIterator = IteratorT<true>;
+	using Iterator = IteratorT<false>;
 
 	_FORCE_INLINE_ Iterator begin() { return Iterator(front()); }
 
@@ -692,13 +803,13 @@ public:
 
 	void sort() { sort_custom<Comparator<T>>(); }
 
-	template <typename C> void sort_custom()
+	template <typename C, typename... Args> void sort_custom(Args&&... p_args)
 	{
 		if (size() < 2) {
 			return;
 		}
 
-		SortList<Element, T, &Element::value, &Element::prev_ptr, &Element::next_ptr, C> sorter;
+		SortList<Element, T, &Element::value, &Element::prev_ptr, &Element::next_ptr, C> sorter{p_args...};
 		sorter.sort(_data->first, _data->last);
 	}
 

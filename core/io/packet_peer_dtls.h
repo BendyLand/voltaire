@@ -31,16 +31,13 @@
 
 #pragma once
 
-#include "core/crypto/crypto.h"
+#include "core/io/net_socket.h"
 #include "core/io/packet_peer_udp.h"
 
 class PacketPeerDTLS : public PacketPeer
 {
-public:
-	struct Data;
-
 private:
-	Data* data = nullptr;
+	MbedTLSState* data = nullptr;
 
 public:
 	enum Status
@@ -52,7 +49,7 @@ public:
 		STATUS_ERROR_HOSTNAME_MISMATCH
 	};
 
-	Data* get_data() const { return data; }
+	MbedTLSState* get_data() const { return data; }
 
 	void poll();
 	Error connect_to_peer(Ref<PacketPeerUDP> p_base, const String& p_hostname,
@@ -74,14 +71,10 @@ public:
 
 // --- Folded from core/io/dtls_server.h ---
 
-
 class DTLSServer : public RefCounted
 {
-public:
-	struct Data;
-
 private:
-	Data* data = nullptr;
+	MbedTLSState* data = nullptr;
 
 public:
 	static bool is_available();
@@ -96,3 +89,4 @@ public:
 };
 
 // --- End core/io/dtls_server.h ---
+

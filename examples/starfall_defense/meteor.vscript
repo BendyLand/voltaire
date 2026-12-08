@@ -1,0 +1,5 @@
+# Falling meteor behavior for pure .vscn+.vscript scene playback
+group meteors
+velocity 22 145
+wrap_bounds 64 -40 1088 590
+rotate 125
