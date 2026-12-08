@@ -40,7 +40,7 @@ m = re.search(r'^cxxflags_voltaire_(?:editor|debug|template_debug)_\S+\s*=\s*(.+
 flags = [f for f in shlex.split(m.group(1)) if not f.startswith('-I') and f not in ('-g', '-gdwarf-4', '-g2')]
 flags += ['-g0', '-fPIC', '-DVOLTAIRE_GAME_MODULE', f'-I{root}', f'-I{root / "platform/linuxbsd"}']
 h = hashlib.sha1((' '.join(flags)).encode())
-for rel in ('core/voltaire_game.h', 'core/io/ip.h', 'servers/display/display_server.h', 'scene/main/scene_tree.h'):
+for rel in ('core/voltaire_game.h', 'core/io/ip.h', 'servers/display/display_server.h', 'servers/rendering/rendering_materials_rd.h', 'servers/rendering/rendering_backends.h', 'scene/main/scene_tree.h', 'scene/main/scene_nodes_3d_gui.h'):
     p = root / rel
     h.update(f'{rel}:{p.stat().st_mtime_ns if p.is_file() else 0}'.encode())
 key = h.hexdigest()[:16]

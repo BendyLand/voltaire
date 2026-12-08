@@ -4027,14 +4027,24 @@ project "voltaire"
     files {
         -- Core, Main, Editor & Common Drivers + MbedTLS Godot platform glue
         "core/register_core_types.cpp",
+        "core/core_io_math_string.cpp",
+        "core/main_editor_ui.cpp",
         "drivers/register_driver_types.cpp",
+        "drivers/gles3_rasterizer.cpp",
         "thirdparty/mbedtls/godot/godot_mbedtls_platform.cpp",
 
         -- Scene, Servers & Modules (always-enabled)
         "scene/main/scene_tree.cpp",
+        "scene/main/scene_gui_controls.cpp",
+        "scene/main/scene_nodes_2d_3d.cpp",
         "scene/resources/scene_resources.cpp",
+        "scene/resources/scene_textures_materials.cpp",
         "servers/rendering/rendering_server.cpp",
+        "servers/rendering/rendering_rd_storage.cpp",
+        "servers/rendering/rendering_forward_rd.cpp",
         "servers/register_server_types.cpp",
+        "servers/physics_navigation_servers.cpp",
+        "servers/media_openxr_servers.cpp",
     }
 
     -- Feature-conditional scene/server/module files
@@ -4092,12 +4102,18 @@ project "voltaire"
             defines { "OC_X86_ASM" }
         filter {}
 
-        files { "platform/linuxbsd/os_linuxbsd.cpp" }
+        files {
+            "platform/linuxbsd/os_linuxbsd.cpp",
+            "platform/linuxbsd/display_server_wayland.cpp",
+        }
         if library_type == "executable" then
         else
         end
         if opt_bool("sowrap") then
-            files { "platform/linuxbsd/xkbcommon-so_wrap.c" }
+            files {
+                "platform/linuxbsd/xkbcommon-so_wrap.c",
+                "platform/linuxbsd/linuxbsd_so_wrap.c",
+            }
         elseif opt_bool("wayland") then
             files { "platform/linuxbsd/wayland/protocol/wayland_protocols.gen.c" }
         end
