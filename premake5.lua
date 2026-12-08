@@ -4229,6 +4229,7 @@ project "voltaire"
             if lto_mode == "full" then linkoptions { "/LTCG" } end
             if opt_bool("asan") then linkoptions { "/INFERASANLIBS" } end
             if library_type == "executable" then
+                linkoptions { "/IMPLIB:%{cfg.buildtarget.directory}/voltaire.lib" }
                 filter "platforms:x86_64"
                     linkoptions { "/ENTRY:ShimMainCRTStartup" }
                 filter { "platforms:not x86_64", "configurations:template_release" }
@@ -4252,6 +4253,10 @@ project "voltaire"
                 filter {}
             end
             if library_type == "executable" then
+                linkoptions {
+                    "-Wl,--export-all-symbols",
+                    "-Wl,--out-implib,%{cfg.buildtarget.directory}/libvoltaire.dll.a",
+                }
                 filter "platforms:x86_64"
                     linkoptions { "-Wl,--entry=ShimMainCRTStartup" }
                 filter {}
@@ -4347,7 +4352,7 @@ project "voltaire"
         filter {}
         if library_type == "executable" then
             local stack_hex = (opt_bool("asan") or opt_bool("ubsan") or opt_bool("tsan")) and "0x1e00000" or "0x800000"
-            linkoptions { "-Wl,-stack_size," .. stack_hex }
+            linkoptions { "-Wl,-stack_size," .. stack_hex, "-Wl,-export_dynamic" }
         end
         linkoptions {
             "-Wl,-rpath,@executable_path/../Frameworks",
@@ -4430,6 +4435,7 @@ project "voltaire"
             linkoptions { "-target", "i686-linux-android" .. tostring(android_api) }
         filter {}
         linkoptions {
+            "-Wl,--export-dynamic",
             "-Wl,--gc-sections",
             "-Wl,--no-undefined",
             "-Wl,-z,now",
@@ -4535,6 +4541,9 @@ project "voltaire"
             }
         else
             linkoptions { "-sEXPORTED_FUNCTIONS=_main,_malloc,_free" }
+        end
+        if opt_bool("dlink") then
+            linkoptions { "-sMAIN_MODULE=1" }
         end
         if opt_bool("proxy-to-pthread") and use_threads and not opt_bool("dlink") then
             linkoptions { "-sPROXY_TO_PTHREAD=1" }

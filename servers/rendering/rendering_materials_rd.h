@@ -36,6 +36,7 @@
 #ifndef SERVERS_RENDERING_MATERIALS_RD_H
 #define SERVERS_RENDERING_MATERIALS_RD_H
 
+#include <algorithm>
 #include "core/os/os.h"
 #include "core/io/ip.h"
 

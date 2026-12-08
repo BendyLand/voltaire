@@ -1591,8 +1591,14 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 #endif
 
 // Exported marker used to detect whether the engine executable was linked with
-// `-rdynamic` (required so game modules can resolve engine C++ symbols).
+// dynamic symbol export (`-rdynamic` / `--export-all-symbols` / `-export_dynamic`).
+#if defined(_MSC_VER)
+extern "C" __declspec(dllexport) int voltaire_engine_exports_symbols()
+#elif defined(__GNUC__) || defined(__clang__)
 extern "C" __attribute__((visibility("default"), used)) int voltaire_engine_exports_symbols()
+#else
+extern "C" int voltaire_engine_exports_symbols()
+#endif
 {
 	return 1;
 }
@@ -1600,6 +1606,7 @@ extern "C" __attribute__((visibility("default"), used)) int voltaire_engine_expo
 namespace GameModule
 {
 static void* library_handle = nullptr;
+static bool loaded_is_self_handle = false;
 static InitFunc init_fn = nullptr;
 static TickFunc process_fn = nullptr;
 static TickFunc physics_fn = nullptr;
@@ -1619,17 +1626,26 @@ bool load(const String& p_library_path)
 	if (library_handle) {
 		unload();
 	}
-	String resolved = ProjectSettings::globalize_path(p_library_path);
-	if (!FileAccess::exists(resolved)) {
-		if (FileAccess::exists(p_library_path)) {
-			resolved = p_library_path;
-		} else {
-			return false;
+
+	const bool use_self = (p_library_path == "__self__");
+	String resolved;
+	if (!use_self) {
+		resolved = ProjectSettings::globalize_path(p_library_path);
+		if (!FileAccess::exists(resolved)) {
+			if (FileAccess::exists(p_library_path)) {
+				resolved = p_library_path;
+			} else {
+#if defined(ANDROID_ENABLED) || defined(WEB_ENABLED)
+				resolved = p_library_path.get_file();
+#else
+				return false;
+#endif
+			}
 		}
 	}
 
-#if defined(UNIX_ENABLED) && !defined(WEB_ENABLED) && !defined(MACOS_ENABLED)
-	if (dlsym(RTLD_DEFAULT, "voltaire_engine_exports_symbols") == nullptr) {
+#if defined(UNIX_ENABLED) && !defined(WEB_ENABLED) && !defined(MACOS_ENABLED) && !defined(IOS_ENABLED) && !defined(VISIONOS_ENABLED)
+	if (!use_self && dlsym(RTLD_DEFAULT, "voltaire_engine_exports_symbols") == nullptr) {
 		ERR_PRINT("GameModule: This engine executable was linked without '-rdynamic', so game "
 				  "modules cannot resolve engine symbols (e.g. 'typeinfo for Node2D'). Regenerate "
 				  "the build files (`premake5 ninja`) and rebuild the engine, then try again: " +
@@ -1639,17 +1655,39 @@ bool load(const String& p_library_path)
 #endif
 
 	void* handle = nullptr;
-	OS::GDExtensionData ext_data;
-	Error err = OS::open_dynamic_library(resolved, handle, &ext_data);
-	if (err != OK || !handle) {
-		ERR_PRINT("GameModule: Failed to open dynamic library: " + resolved);
+	bool self_handle = false;
+	if (use_self) {
+#if defined(UNIX_ENABLED)
+#if defined(RTLD_SELF)
+		handle = RTLD_SELF;
+#else
+		handle = RTLD_DEFAULT;
+#endif
+		self_handle = true;
+#else
 		return false;
+#endif
+	} else {
+		OS::GDExtensionData ext_data;
+#if defined(WINDOWS_ENABLED) && defined(TOOLS_ENABLED)
+		// Load a shadow copy (~game.dll) so Windows does not lock bin/game.dll during editor builds.
+		ext_data.second.first = true;
+#endif
+		Error err = OS::open_dynamic_library(resolved, handle, &ext_data);
+		if (err != OK || !handle) {
+#if !defined(ANDROID_ENABLED) && !defined(WEB_ENABLED)
+			ERR_PRINT("GameModule: Failed to open dynamic library: " + resolved);
+#endif
+			return false;
+		}
 	}
 
 	void* sym_init = nullptr;
-	if (OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_init", sym_init, false) != OK || !sym_init) {
-		ERR_PRINT("GameModule: Missing required 'voltaire_game_init' symbol in: " + resolved);
-		OS::close_dynamic_library(handle);
+	if (OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_init", sym_init, use_self) != OK || !sym_init) {
+		if (!use_self) {
+			ERR_PRINT("GameModule: Missing required 'voltaire_game_init' symbol in: " + resolved);
+			OS::close_dynamic_library(handle);
+		}
 		return false;
 	}
 
@@ -1661,11 +1699,12 @@ bool load(const String& p_library_path)
 	OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_shutdown", sym_shut, true);
 
 	library_handle = handle;
+	loaded_is_self_handle = self_handle;
 	init_fn = reinterpret_cast<InitFunc>(sym_init);
 	process_fn = reinterpret_cast<TickFunc>(sym_proc);
 	physics_fn = reinterpret_cast<TickFunc>(sym_phys);
 	shutdown_fn = reinterpret_cast<ShutdownFunc>(sym_shut);
-	loaded_path = resolved;
+	loaded_path = use_self ? String("__self__") : resolved;
 	return true;
 }
 
@@ -1683,7 +1722,16 @@ bool try_autoload_for_project(const String& p_project_dir, const String& p_expli
 #if defined(WINDOWS_ENABLED)
 	const char* candidates[] = { "bin/game.dll", "bin/libgame.dll", "game.dll", "libgame.dll" };
 #elif defined(MACOS_ENABLED)
-	const char* candidates[] = { "bin/libgame.dylib", "libgame.dylib", "bin/libgame.so" };
+	const char* candidates[] = {
+		"bin/libgame.dylib", "libgame.dylib", "bin/game.dylib", "bin/libgame.so"
+	};
+#elif defined(IOS_ENABLED) || defined(VISIONOS_ENABLED)
+	const char* candidates[] = {
+		"Frameworks/libgame.framework", "libgame.framework",
+		"Frameworks/libgame.dylib", "libgame.dylib", "bin/libgame.dylib"
+	};
+#elif defined(WEB_ENABLED)
+	const char* candidates[] = { "bin/libgame.wasm", "libgame.wasm", "game.wasm", "bin/libgame.so" };
 #else
 	const char* candidates[] = { "bin/libgame.so", "libgame.so" };
 #endif
@@ -1693,6 +1741,21 @@ bool try_autoload_for_project(const String& p_project_dir, const String& p_expli
 			return load(candidate);
 		}
 	}
+#if defined(MACOS_ENABLED)
+	String bundle_fw =
+		OS::get_executable_path().get_base_dir().path_join("../Frameworks/libgame.dylib").simplify_path();
+	if (FileAccess::exists(bundle_fw)) {
+		return load(bundle_fw);
+	}
+#elif defined(ANDROID_ENABLED)
+	if (load("libgame.so")) {
+		return true;
+	}
+#elif defined(IOS_ENABLED) || defined(VISIONOS_ENABLED) || defined(WEB_ENABLED)
+	if (load("__self__")) {
+		return true;
+	}
+#endif
 	return false;
 }
 
@@ -1725,8 +1788,11 @@ void unload()
 	if (shutdown_fn) {
 		shutdown_fn();
 	}
-	OS::close_dynamic_library(library_handle);
+	if (!loaded_is_self_handle) {
+		OS::close_dynamic_library(library_handle);
+	}
 	library_handle = nullptr;
+	loaded_is_self_handle = false;
 	init_fn = nullptr;
 	process_fn = nullptr;
 	physics_fn = nullptr;

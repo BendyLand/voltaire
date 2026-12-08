@@ -13231,6 +13231,7 @@ protected:
 public:
 	static inline const char *headless_args[] = {
 		"--headless",
+		"--build-game",
 		"-h",
 		"--help",
 		"/?",
