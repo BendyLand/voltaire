@@ -289,8 +289,20 @@ static void add_moving_ferry(Node* p_parent, const char* p_name, const Vector3& 
 	body->add_child(cs);
 
 	add_box_mesh(body, "FerryMesh", p_size, p_mat);
-	add_box_mesh(body, "FerryTrim", Vector3(p_size.x + 0.08f, 0.10f, p_size.z + 0.08f), p_trim,
-		Vector3(0.0f, p_size.y * 0.5f - 0.05f, 0.0f));
+	const float rim_w = 0.14f;
+	const float rim_h = 0.08f;
+	const float rim_y = p_size.y * 0.5f + rim_h * 0.5f;
+	add_box_mesh(body, "FerryTrimLeft", Vector3(rim_w, rim_h, p_size.z), p_trim,
+		Vector3(-p_size.x * 0.5f + rim_w * 0.5f, rim_y, 0.0f));
+	add_box_mesh(body, "FerryTrimRight", Vector3(rim_w, rim_h, p_size.z), p_trim,
+		Vector3(p_size.x * 0.5f - rim_w * 0.5f, rim_y, 0.0f));
+	if (p_size.x > rim_w * 2.0f) {
+		const float inner_x = p_size.x - rim_w * 2.0f;
+		add_box_mesh(body, "FerryTrimFront", Vector3(inner_x, rim_h, rim_w), p_trim,
+			Vector3(0.0f, rim_y, -p_size.z * 0.5f + rim_w * 0.5f));
+		add_box_mesh(body, "FerryTrimBack", Vector3(inner_x, rim_h, rim_w), p_trim,
+			Vector3(0.0f, rim_y, p_size.z * 0.5f - rim_w * 0.5f));
+	}
 	p_parent->add_child(body);
 
 	MovingPlatform mp;
