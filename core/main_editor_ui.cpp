@@ -15312,6 +15312,7 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 			title = clean_dir.get_file();
 		}
 		vltr_project_init(&pf, title.utf8().get_data(), "res://main.vscn");
+		pf.header.flags |= PROJECT_FLAG_USE_3D;
 		Ref<FileAccess> vfa = FileAccess::open(vltr_path, FileAccess::WRITE);
 		if (vfa.is_valid()) {
 			vfa->store_buffer(reinterpret_cast<const uint8_t*>(&pf), sizeof(VoltaireProjectFile));
@@ -15781,7 +15782,7 @@ bool _ensure_project_starter_game_source(const String& p_project_dir, const Stri
 	String escaped_title = proj_title.replace("\\", "\\\\").replace("\"", "\\\"");
 
 	String content =
-		"// " + proj_title + " - Voltaire Engine C++ Game Module\n"
+		"// " + proj_title + " - Voltaire Engine C++ Game Module (2D + 3D Starter)\n"
 		"// Compile into bin/libgame.so with: ./build_game.sh\n"
 		"\n"
 		"// ===========================================================================\n"
@@ -15790,54 +15791,132 @@ bool _ensure_project_starter_game_source(const String& p_project_dir, const Stri
 		"#include \"core/voltaire_game.h\"\n"
 		"\n"
 		"// ===========================================================================\n"
-		"// Starter Sample (safe to remove or replace with your own game logic)\n"
+		"// Starter Sample: 3D Third-Person Cube + 2D Canvas Node & HUD\n"
 		"// ===========================================================================\n"
 		"namespace {\n"
 		"\n"
 		"constexpr float ARENA_W = 1152.0f;\n"
 		"constexpr float ARENA_H = 648.0f;\n"
+		"constexpr float FLOOR_HALF_EXTENT = 6.5f;\n"
+		"constexpr float CUBE_REST_Y = 0.5f;\n"
 		"\n"
 		"double g_elapsed = 0.0;\n"
-		"Node2D* g_player = nullptr;\n"
-		"Node2D* g_hud = nullptr;\n"
 		"\n"
-		"void draw_player(CanvasItem* p_item) {\n"
+		"// 3D scene nodes & third-person controller state\n"
+		"Node3D* g_world_3d = nullptr;\n"
+		"MeshInstance3D* g_cube_3d = nullptr;\n"
+		"Camera3D* g_camera_3d = nullptr;\n"
+		"float g_cam_yaw = 0.0f;\n"
+		"float g_cube_vel_y = 0.0f;\n"
+		"\n"
+		"// 2D canvas nodes\n"
+		"Node2D* g_player_2d = nullptr;\n"
+		"Node2D* g_hud_2d = nullptr;\n"
+		"\n"
+		"// ---------------------------------------------------------------------------\n"
+		"// 3D Example: Third-person cube movement (WASD), camera orbit (Q/E) & hop (Space)\n"
+		"// ---------------------------------------------------------------------------\n"
+		"void on_cube_3d_physics(Node* p_node, double p_delta, void* p_ud) {\n"
+		"\t(void)p_ud;\n"
+		"\tNode3D* self = static_cast<Node3D*>(p_node);\n"
+		"\tconst float dt = static_cast<float>(CLAMP(p_delta, 0.0, 0.05));\n"
+		"\n"
+		"\tVector3 move_input;\n"
+		"\tbool want_jump = false;\n"
+		"\tif (Input::is_initialized()) {\n"
+		"\t\tif (Input::is_key_pressed(Key::Q)) {\n"
+		"\t\t\tg_cam_yaw += 1.9f * dt;\n"
+		"\t\t}\n"
+		"\t\tif (Input::is_key_pressed(Key::E)) {\n"
+		"\t\t\tg_cam_yaw -= 1.9f * dt;\n"
+		"\t\t}\n"
+		"\t\tconst Vector3 forward(-std::sin(g_cam_yaw), 0.0f, -std::cos(g_cam_yaw));\n"
+		"\t\tconst Vector3 right(std::cos(g_cam_yaw), 0.0f, -std::sin(g_cam_yaw));\n"
+		"\t\tif (Input::is_key_pressed(Key::W)) {\n"
+		"\t\t\tmove_input += forward;\n"
+		"\t\t}\n"
+		"\t\tif (Input::is_key_pressed(Key::S)) {\n"
+		"\t\t\tmove_input -= forward;\n"
+		"\t\t}\n"
+		"\t\tif (Input::is_key_pressed(Key::A)) {\n"
+		"\t\t\tmove_input -= right;\n"
+		"\t\t}\n"
+		"\t\tif (Input::is_key_pressed(Key::D)) {\n"
+		"\t\t\tmove_input += right;\n"
+		"\t\t}\n"
+		"\t\twant_jump = Input::is_key_pressed(Key::SPACE);\n"
+		"\t}\n"
+		"\n"
+		"\tVector3 pos = self->get_position();\n"
+		"\tif (move_input.length_squared() > 0.0001f) {\n"
+		"\t\tmove_input = move_input.normalized();\n"
+		"\t\tpos += move_input * (5.5f * dt);\n"
+		"\t\tpos.x = CLAMP(pos.x, -FLOOR_HALF_EXTENT, FLOOR_HALF_EXTENT);\n"
+		"\t\tpos.z = CLAMP(pos.z, -FLOOR_HALF_EXTENT, FLOOR_HALF_EXTENT);\n"
+		"\t\tconst float facing_yaw = std::atan2(-move_input.x, -move_input.z);\n"
+		"\t\tself->set_rotation(Vector3(0.0f, facing_yaw, 0.0f));\n"
+		"\t}\n"
+		"\n"
+		"\tif (pos.y <= CUBE_REST_Y + 0.001f && want_jump) {\n"
+		"\t\tg_cube_vel_y = 5.8f;\n"
+		"\t}\n"
+		"\tg_cube_vel_y -= 16.5f * dt;\n"
+		"\tpos.y += g_cube_vel_y * dt;\n"
+		"\tif (pos.y < CUBE_REST_Y) {\n"
+		"\t\tpos.y = CUBE_REST_Y;\n"
+		"\t\tg_cube_vel_y = 0.0f;\n"
+		"\t}\n"
+		"\tself->set_position(pos);\n"
+		"\n"
+		"\tif (g_camera_3d && g_camera_3d->is_inside_tree()) {\n"
+		"\t\tconst Vector3 cam_offset(std::sin(g_cam_yaw) * 6.0f, 3.4f, std::cos(g_cam_yaw) * 6.0f);\n"
+		"\t\tconst Vector3 desired_cam = pos + cam_offset;\n"
+		"\t\tconst float follow = 1.0f - std::exp(-10.0f * dt);\n"
+		"\t\tconst Vector3 cam_pos = g_camera_3d->get_position().lerp(desired_cam, follow);\n"
+		"\t\tg_camera_3d->look_at_from_position(cam_pos, pos + Vector3(0.0f, 0.35f, 0.0f));\n"
+		"\t}\n"
+		"}\n"
+		"\n"
+		"// ---------------------------------------------------------------------------\n"
+		"// 2D Example: Custom-drawn Node2D moved with Arrow keys + 2D HUD overlay\n"
+		"// ---------------------------------------------------------------------------\n"
+		"void draw_player_2d(CanvasItem* p_item) {\n"
 		"\tfloat pulse = 24.0f + 3.0f * std::sin(static_cast<float>(g_elapsed * 5.0));\n"
 		"\tp_item->draw_circle(Point2(), pulse, Color(0.18f, 0.82f, 0.98f, 0.22f));\n"
 		"\tp_item->draw_rect(Rect2(Point2(-16.0f, -16.0f), Size2(32.0f, 32.0f)), Color(0.20f, 0.85f, 0.98f, 1.0f));\n"
 		"\tp_item->draw_rect(Rect2(Point2(-6.0f, -6.0f), Size2(12.0f, 12.0f)), Color(0.95f, 0.98f, 1.0f, 1.0f));\n"
 		"}\n"
 		"\n"
-		"void on_player_physics(Node* p_node, double p_delta, void* p_ud) {\n"
+		"void on_player_2d_physics(Node* p_node, double p_delta, void* p_ud) {\n"
 		"\t(void)p_ud;\n"
 		"\tNode2D* self = static_cast<Node2D*>(p_node);\n"
 		"\tVector2 dir;\n"
 		"\tif (Input::is_initialized()) {\n"
-		"\t\tif (Input::is_key_pressed(Key::LEFT) || Input::is_key_pressed(Key::A)) {\n"
+		"\t\tif (Input::is_key_pressed(Key::LEFT)) {\n"
 		"\t\t\tdir.x -= 1.0f;\n"
 		"\t\t}\n"
-		"\t\tif (Input::is_key_pressed(Key::RIGHT) || Input::is_key_pressed(Key::D)) {\n"
+		"\t\tif (Input::is_key_pressed(Key::RIGHT)) {\n"
 		"\t\t\tdir.x += 1.0f;\n"
 		"\t\t}\n"
-		"\t\tif (Input::is_key_pressed(Key::UP) || Input::is_key_pressed(Key::W)) {\n"
+		"\t\tif (Input::is_key_pressed(Key::UP)) {\n"
 		"\t\t\tdir.y -= 1.0f;\n"
 		"\t\t}\n"
-		"\t\tif (Input::is_key_pressed(Key::DOWN) || Input::is_key_pressed(Key::S)) {\n"
+		"\t\tif (Input::is_key_pressed(Key::DOWN)) {\n"
 		"\t\t\tdir.y += 1.0f;\n"
 		"\t\t}\n"
 		"\t}\n"
 		"\tif (dir.length_squared() > 0.0f) {\n"
 		"\t\tdir = dir.normalized();\n"
 		"\t}\n"
-		"\tconst float speed = 420.0f;\n"
+		"\tconst float speed = 360.0f;\n"
 		"\tPoint2 pos = self->get_position() + dir * (speed * static_cast<float>(p_delta));\n"
-		"\tpos.x = CLAMP(pos.x, 24.0f, ARENA_W - 24.0f);\n"
-		"\tpos.y = CLAMP(pos.y, 64.0f, ARENA_H - 24.0f);\n"
+		"\tpos.x = CLAMP(pos.x, 28.0f, ARENA_W - 28.0f);\n"
+		"\tpos.y = CLAMP(pos.y, 72.0f, ARENA_H - 28.0f);\n"
 		"\tself->set_position(pos);\n"
 		"\tself->queue_redraw();\n"
 		"}\n"
 		"\n"
-		"void on_player_input(Node* p_node, const InputEvent& p_event, void* p_ud) {\n"
+		"void on_game_input(Node* p_node, const InputEvent& p_event, void* p_ud) {\n"
 		"\t(void)p_node;\n"
 		"\t(void)p_ud;\n"
 		"\tif (p_event.type == InputEventType::KEY && p_event.pressed && !p_event.key.echo &&\n"
@@ -15846,14 +15925,14 @@ bool _ensure_project_starter_game_source(const String& p_project_dir, const Stri
 		"\t}\n"
 		"}\n"
 		"\n"
-		"void draw_hud(CanvasItem* p_item) {\n"
+		"void draw_hud_2d(CanvasItem* p_item) {\n"
 		"\tp_item->draw_rect(Rect2(Point2(16.0f, 12.0f), Size2(ARENA_W - 32.0f, 38.0f)),\n"
-		"\t\tColor(0.06f, 0.09f, 0.16f, 0.88f));\n"
+		"\t\tColor(0.06f, 0.09f, 0.16f, 0.86f));\n"
 		"\tRef<Font> font = ThemeDB::is_initialized() ? ThemeDB::get_fallback_font() : Ref<Font>();\n"
 		"\tif (font.is_valid()) {\n"
 		"\t\tp_item->draw_string(font.ptr(), Point2(28.0f, 36.0f),\n"
-		"\t\t\tString::utf8(\"" + escaped_title + "  |  WASD / Arrows: Move   ESC: Quit\"),\n"
-		"\t\t\tHORIZONTAL_ALIGNMENT_LEFT, -1.0f, 16, Color(0.90f, 0.96f, 1.0f, 1.0f));\n"
+		"\t\t\tString::utf8(\"" + escaped_title + "  |  WASD + Space + Q/E: 3D Cube & Cam   Arrows: 2D Node   ESC: Quit\"),\n"
+		"\t\t\tHORIZONTAL_ALIGNMENT_LEFT, -1.0f, 15, Color(0.90f, 0.96f, 1.0f, 1.0f));\n"
 		"\t}\n"
 		"}\n"
 		"\n"
@@ -15866,28 +15945,90 @@ bool _ensure_project_starter_game_source(const String& p_project_dir, const Stri
 		"\n"
 		"extern \"C\" void voltaire_game_init(Window* p_root) {\n"
 		"\tg_elapsed = 0.0;\n"
+		"\tg_cam_yaw = 0.0f;\n"
+		"\tg_cube_vel_y = 0.0f;\n"
 		"\tp_root->set_title(\"" + escaped_title + "\");\n"
 		"\n"
-		"\tg_player = memnew(Node2D);\n"
-		"\tg_player->set_name(\"Player\");\n"
-		"\tg_player->set_position(Point2(ARENA_W * 0.5f, ARENA_H * 0.5f));\n"
-		"\tg_player->draw_callback = &draw_player;\n"
-		"\tg_player->set_physics_process_callback(&on_player_physics, nullptr);\n"
-		"\tg_player->set_input_callback(&on_player_input, nullptr);\n"
-		"\tp_root->add_child(g_player);\n"
+		"\t// 1. 3D World (Environment, Directional Light, Floor, Player Cube & Third-Person Camera)\n"
+		"\tg_world_3d = memnew(Node3D);\n"
+		"\tg_world_3d->set_name(\"World3D\");\n"
+		"\tp_root->add_child(g_world_3d);\n"
 		"\n"
-		"\tg_hud = memnew(Node2D);\n"
-		"\tg_hud->set_name(\"Hud\");\n"
-		"\tg_hud->set_z_index(10);\n"
-		"\tg_hud->draw_callback = &draw_hud;\n"
-		"\tp_root->add_child(g_hud);\n"
-		"\tg_hud->queue_redraw();\n"
+		"\tRef<Environment> env;\n"
+		"\tenv.instantiate();\n"
+		"\tenv->set_background(Environment::BG_COLOR);\n"
+		"\tenv->set_bg_color(Color(0.08f, 0.11f, 0.17f, 1.0f));\n"
+		"\tenv->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);\n"
+		"\tenv->set_ambient_light_color(Color(0.60f, 0.68f, 0.84f, 1.0f));\n"
+		"\tenv->set_ambient_light_energy(0.75f);\n"
+		"\tWorldEnvironment* world_env = memnew(WorldEnvironment);\n"
+		"\tworld_env->set_name(\"WorldEnvironment\");\n"
+		"\tworld_env->set_environment(env);\n"
+		"\tg_world_3d->add_child(world_env);\n"
+		"\n"
+		"\tLight3D* sun = memnew(Light3D(RSE::LIGHT_DIRECTIONAL));\n"
+		"\tsun->set_name(\"SunLight3D\");\n"
+		"\tsun->set_color(Color(1.0f, 0.96f, 0.90f, 1.0f));\n"
+		"\tsun->set_param(Light3D::PARAM_ENERGY, 1.30f);\n"
+		"\tsun->look_at_from_position(Vector3(8.0f, 14.0f, 10.0f), Vector3(0.0f, 0.0f, 0.0f));\n"
+		"\tg_world_3d->add_child(sun);\n"
+		"\n"
+		"\tMeshInstance3D* floor_3d = memnew(MeshInstance3D);\n"
+		"\tfloor_3d->set_name(\"Floor3D\");\n"
+		"\tfloor_3d->set_position(Vector3(0.0f, -0.2f, 0.0f));\n"
+		"\tRef<PrimitiveMesh> floor_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));\n"
+		"\tfloor_mesh->set_size(Vector3(14.0f, 0.4f, 14.0f));\n"
+		"\tfloor_3d->set_mesh(floor_mesh);\n"
+		"\tRef<StandardMaterial3D> floor_mat;\n"
+		"\tfloor_mat.instantiate();\n"
+		"\tfloor_mat->set_albedo(Color(0.18f, 0.22f, 0.30f, 1.0f));\n"
+		"\tfloor_mat->set_roughness(0.75f);\n"
+		"\tfloor_3d->set_material_override(floor_mat);\n"
+		"\tg_world_3d->add_child(floor_3d);\n"
+		"\n"
+		"\tg_cube_3d = memnew(MeshInstance3D);\n"
+		"\tg_cube_3d->set_name(\"PlayerCube3D\");\n"
+		"\tg_cube_3d->set_position(Vector3(0.0f, CUBE_REST_Y, 0.0f));\n"
+		"\tRef<PrimitiveMesh> cube_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));\n"
+		"\tcube_mesh->set_size(Vector3(1.0f, 1.0f, 1.0f));\n"
+		"\tg_cube_3d->set_mesh(cube_mesh);\n"
+		"\tRef<StandardMaterial3D> cube_mat;\n"
+		"\tcube_mat.instantiate();\n"
+		"\tcube_mat->set_albedo(Color(0.20f, 0.82f, 0.98f, 1.0f));\n"
+		"\tcube_mat->set_roughness(0.32f);\n"
+		"\tg_cube_3d->set_material_override(cube_mat);\n"
+		"\tg_cube_3d->set_physics_process_callback(&on_cube_3d_physics, nullptr);\n"
+		"\tg_world_3d->add_child(g_cube_3d);\n"
+		"\n"
+		"\tg_camera_3d = memnew(Camera3D);\n"
+		"\tg_camera_3d->set_name(\"ThirdPersonCamera3D\");\n"
+		"\tg_camera_3d->set_perspective(60.0f, 0.1f, 200.0f);\n"
+		"\tg_camera_3d->look_at_from_position(Vector3(0.0f, 3.9f, 6.0f), Vector3(0.0f, 0.85f, 0.0f));\n"
+		"\tg_camera_3d->make_current();\n"
+		"\tg_world_3d->add_child(g_camera_3d);\n"
+		"\n"
+		"\t// 2. 2D Canvas Nodes (Interactive 2D Node + Top HUD Overlay)\n"
+		"\tg_player_2d = memnew(Node2D);\n"
+		"\tg_player_2d->set_name(\"Player2D\");\n"
+		"\tg_player_2d->set_position(Point2(140.0f, 540.0f));\n"
+		"\tg_player_2d->set_custom_draw_size(Size2(40.0f, 40.0f));\n"
+		"\tg_player_2d->draw_callback = &draw_player_2d;\n"
+		"\tg_player_2d->set_physics_process_callback(&on_player_2d_physics, nullptr);\n"
+		"\tg_player_2d->set_input_callback(&on_game_input, nullptr);\n"
+		"\tp_root->add_child(g_player_2d);\n"
+		"\n"
+		"\tg_hud_2d = memnew(Node2D);\n"
+		"\tg_hud_2d->set_name(\"Hud2D\");\n"
+		"\tg_hud_2d->set_z_index(10);\n"
+		"\tg_hud_2d->draw_callback = &draw_hud_2d;\n"
+		"\tp_root->add_child(g_hud_2d);\n"
+		"\tg_hud_2d->queue_redraw();\n"
 		"}\n"
 		"\n"
 		"extern \"C\" void voltaire_game_process(double p_delta) {\n"
 		"\tg_elapsed += p_delta;\n"
-		"\tif (g_player && g_player->is_inside_tree()) {\n"
-		"\t\tg_player->queue_redraw();\n"
+		"\tif (g_player_2d && g_player_2d->is_inside_tree()) {\n"
+		"\t\tg_player_2d->queue_redraw();\n"
 		"\t}\n"
 		"}\n"
 		"\n"
@@ -15896,8 +16037,11 @@ bool _ensure_project_starter_game_source(const String& p_project_dir, const Stri
 		"}\n"
 		"\n"
 		"extern \"C\" void voltaire_game_shutdown() {\n"
-		"\tg_player = nullptr;\n"
-		"\tg_hud = nullptr;\n"
+		"\tg_world_3d = nullptr;\n"
+		"\tg_cube_3d = nullptr;\n"
+		"\tg_camera_3d = nullptr;\n"
+		"\tg_player_2d = nullptr;\n"
+		"\tg_hud_2d = nullptr;\n"
 		"}\n";
 
 	fa->store_string(content);
@@ -17837,6 +17981,30 @@ bool _sync_cpp_node_color_in_project(const String& p_project_dir, const String& 
 							}
 						}
 					}
+					String mat_ov_pref = recv + op + "set_material_override";
+					int mov_idx = txt.find(mat_ov_pref, stmt_semi + 1);
+					if (mov_idx >= 0 && mov_idx < scan_end) {
+						int p = mov_idx + mat_ov_pref.length();
+						while (p < scan_end && txt[p] <= 32) {
+							p++;
+						}
+						if (p < scan_end && txt[p] == '(') {
+							int cp = _find_matching_cpp_delim(txt, p, '(', ')');
+							if (cp > p) {
+								String tail = _extract_tail_field_ident(txt.substr(p + 1, cp - p - 1));
+								int edit_off = -1;
+								if (!tail.is_empty() &&
+									_try_update_material_ident_color(
+										txt, tail, p_old_col, p_new_col, false, &edit_off)) {
+									if (_write_updated_cpp_file(cpp_files[f], txt)) {
+										if (r_mod_file) *r_mod_file = cpp_files[f];
+										if (r_mod_line) *r_mod_line = _cpp_line_at_offset(txt, edit_off);
+										return true;
+									}
+								}
+							}
+						}
+					}
 					// Check nearby sub-block material Color(...) matching old_col (e.g. RunnerCharacter3D -> player_body_mat)
 					int nearby_off = -1;
 					if (p_is_3d &&
@@ -18696,12 +18864,15 @@ void EditorUI::sync_preview_camera_and_viewport(const Rect2& p_vp_rect)
 	Renderer::viewport_set_update_mode(root->get_viewport_rid(), RSE::VIEWPORT_UPDATE_ONCE);
 
 	if (data->editor_cam_3d && data->editor_cam_3d->is_inside_tree()) {
-		if (data->use_game_cam_3d && data->game_cam_3d && data->game_cam_3d->is_inside_tree()) {
+		const bool want_game_cam = (data->view_mode == VIEW_2D) || data->use_game_cam_3d;
+		if (want_game_cam && data->game_cam_3d && data->game_cam_3d->is_inside_tree()) {
 			if (!data->game_cam_3d->is_current()) {
 				data->game_cam_3d->make_current();
 			}
 		} else {
-			data->use_game_cam_3d = false;
+			if (data->view_mode == VIEW_3D) {
+				data->use_game_cam_3d = false;
+			}
 			const float dist = CLAMP(data->orbit_distance, 0.8f, 300.0f);
 			const float cp = Math::cos(data->orbit_pitch);
 			Vector3 offset(
@@ -23891,6 +24062,7 @@ void ProjectManager::_confirm_modal()
 
 		VoltaireProjectFile new_proj;
 		vltr_project_init(&new_proj, proj_name.utf8().get_data(), "res://main.vscn");
+		new_proj.header.flags |= PROJECT_FLAG_USE_3D;
 		fa->store_buffer((const uint8_t*)&new_proj, sizeof(new_proj));
 		fa->close();
 		_ensure_project_build_script(target_dir, proj_name);
