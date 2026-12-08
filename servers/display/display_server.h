@@ -8463,6 +8463,7 @@ public:
     VectorView(const LocalVector<T>& p_lv) : _ptr(p_lv.ptr()), _size(p_lv.size()) {}
 };
 
+#ifndef VOLTAIRE_GAME_MODULE
 class RenderingDeviceCommons final
 {
 public:
@@ -9565,6 +9566,7 @@ public:
 };
 
 using RDC = RenderingDeviceCommons;
+#endif // !VOLTAIRE_GAME_MODULE
 
 namespace RenderingDeviceEnums
 {
@@ -9583,6 +9585,7 @@ enum DeviceType
 
 } // namespace RenderingDeviceEnums
 
+#ifndef VOLTAIRE_GAME_MODULE
 Vector<uint8_t> compile_glslang_shader(RenderingDeviceCommons::ShaderStage p_stage, const String &p_source_code, RenderingDeviceCommons::ShaderLanguageVersion p_language_version, RenderingDeviceCommons::ShaderSpirvVersion p_spirv_version, String *r_error);
 // ***********************************************************************************
 // RenderingDeviceDriver - Design principles
@@ -12739,6 +12742,7 @@ public:
 	Error parse_versions_from_text(const String& p_text, const String p_defines = String(),
 		OpenIncludeFunction p_include_func = nullptr, void* p_include_func_userdata = nullptr);
 };
+#endif // !VOLTAIRE_GAME_MODULE
 
 #include "core/io/net_socket.h"
 #include "core/io/ip.h"
@@ -12872,6 +12876,8 @@ inline Rect2 get_splash_stretched_screen_rect(const Size2 &p_image_size, const S
 using RenderInfo = std::array<int[RSE::VIEWPORT_RENDER_INFO_MAX], RSE::VIEWPORT_RENDER_INFO_TYPE_MAX>;
 
 } // namespace RenderingServerTypes
+
+#ifndef VOLTAIRE_GAME_MODULE
 #include "core/io/ip.h"
 #include "core/math/vector2.h"
 #include "core/string/ustring.h"
@@ -16920,6 +16926,7 @@ namespace RendererTextureStorage
 
 	}
 } // namespace RendererTextureStorage
+#endif // !VOLTAIRE_GAME_MODULE
 
 namespace Geometry3D
 {
@@ -18039,6 +18046,7 @@ public:
 	~Renderer() = delete;
 };
 
+#ifndef VOLTAIRE_GAME_MODULE
 #include "core/os/mutex.h"
 #include "core/io/ip.h"
 #include "core/string/ustring.h"
@@ -18580,6 +18588,7 @@ public:
 	void call_set_vsync_mode(
 		DisplayServerEnums::VSyncMode p_mode, DisplayServerEnums::WindowID p_window);
 };
+#endif // !VOLTAIRE_GAME_MODULE
 
 #include "core/io/ip.h"
 #include "core/io/ip.h"
@@ -21471,6 +21480,8 @@ namespace Geometry2D
 	Vector<Vector3i> partial_pack_rects(const Vector<Vector2i> &p_sizes, const Size2i &p_atlas_size);
 
 } // namespace Geometry2D
+
+#ifndef VOLTAIRE_GAME_MODULE
 #include "core/string/ustring.h"
 #include "core/io/ip.h"
 
@@ -21767,6 +21778,7 @@ namespace RendererSceneOcclusionCull
 		set_build_quality = &_default_set_build_quality;
 	}
 } // namespace RendererSceneOcclusionCull
+#endif // !VOLTAIRE_GAME_MODULE
 
 #include "core/os/os.h"
 #include "core/io/ip.h"
@@ -22808,6 +22820,7 @@ void handle_application_resume();
 } // namespace CameraApple
 #endif // defined(MACOS_ENABLED) || defined(APPLE_EMBEDDED_ENABLED)
 
+#ifndef VOLTAIRE_GAME_MODULE
 class InstanceUniforms final
 {
 public:
@@ -25183,6 +25196,7 @@ public:
 	RendererCanvasCull();
 	~RendererCanvasCull();
 };
+#endif // !VOLTAIRE_GAME_MODULE
 
 #include "core/string/ustring.h"
 #include "core/io/ip.h"
@@ -30498,6 +30512,7 @@ namespace ShaderIncludeDB
 	String parse_include_files(const String& p_code);
 } // namespace ShaderIncludeDB
 
+#ifndef VOLTAIRE_GAME_MODULE
 #include "core/io/ip.h"
 #include "core/math/vector2.h"
 #include "core/io/ip.h"
@@ -65006,6 +65021,7 @@ Dictionary detect_wgl();
 
 #endif // defined(WINDOWS_ENABLED)
 #endif // defined(_WIN32)
+#endif // !VOLTAIRE_GAME_MODULE
 
 #endif // SERVERS_DISPLAY_SERVER_H
 

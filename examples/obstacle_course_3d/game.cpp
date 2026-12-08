@@ -8,18 +8,7 @@
 //   6. Checkpoints with live runtime material color/emission transitions + floating 3D collectibles
 //   7. Simultaneous 2D CanvasItem HUD overlay on top of the 3D viewport
 
-#include "core/typedefs.h"
-#include "core/os/memory.h"
-#include "core/os/os.h"
-#include "core/io/file_access.h"
-#include "core/math/vector2.h"
-#include "core/string/ustring.h"
-#include "servers/display/display_server.h"
-#include "scene/main/scene_tree.h"
-
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
+#include "core/voltaire_game.h"
 
 namespace {
 

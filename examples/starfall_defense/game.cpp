@@ -9,10 +9,7 @@
 //   7. Concurrent 3D Jolt PhysicsBody3D orbital beacon simulation
 //   8. SceneTree Timer wave spawner & queue_free() lifecycle cleanup
 
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
-#include "scene/main/scene_tree.h"
+#include "core/voltaire_game.h"
 
 namespace
 {

@@ -4389,6 +4389,7 @@ void initialize_root(Window* p_root);
 void frame_tick(double p_delta);
 void physics_tick(double p_delta);
 void unload();
+bool build_project(const String& p_project_dir, const String& p_project_name = String());
 } // namespace GameModule
 
 class PackedScene;
@@ -7798,7 +7799,7 @@ public:
 // so the data is not registered (hence, quality loss), importing happens faster and
 // its easier to modify before saving
 
-using BlendShape = GLES3::Mesh::Surface::BlendShape;
+using BlendShape = Pair<uint32_t, uint32_t>;
 
 class ImporterMesh : public Resource
 {
@@ -8736,6 +8737,7 @@ constexpr int MAX_CONTACTS_REPORTED_2D_MAX = 4096;
 // Alias to make it easier to use.
 #define PS2DC PhysicsServer2DConstants
 
+#ifndef VOLTAIRE_GAME_MODULE
 #include "core/io/ip.h"
 #include "core/io/ip.h"
 #include "core/templates/list.h"
@@ -11850,6 +11852,7 @@ public:
 		finish();
 	}
 };
+#endif // !VOLTAIRE_GAME_MODULE
 
 #include "core/io/ip.h"
 #include "core/math/vector2.h"
@@ -17167,6 +17170,7 @@ constexpr int MAX_CONTACTS_REPORTED_3D_MAX = 4096;
 // Alias to make it easier to use.
 #define PS3DC PhysicsServer3DConstants
 
+#ifndef VOLTAIRE_GAME_MODULE
 #include "core/io/ip.h"
 
 class JoltArea3D;
@@ -17803,6 +17807,7 @@ _FORCE_INLINE_ JPH::RMat44 to_jolt_r(const Transform3D &p_transform) {
 #endif // DEBUG_ENABLED
 
 #endif // GODOT_MODULE
+#endif // !VOLTAIRE_GAME_MODULE
 
 #include "core/io/ip.h"
 #include "core/os/os.h"
@@ -29484,6 +29489,7 @@ public:
 #include "core/io/ip.h"
 
 #ifdef TOOLS_ENABLED
+#ifndef VOLTAIRE_GAME_MODULE
 #include "core/os/os.h"
 #include "core/io/net_socket.h"
 #include "core/io/ip.h"
@@ -29887,6 +29893,7 @@ public:
 	EditorFileSystem() = default;
 	~EditorFileSystem();
 };
+#endif // !VOLTAIRE_GAME_MODULE
 
 namespace EditorScale
 {
@@ -33653,7 +33660,7 @@ public:
 // This file should only be included by other headers.
 
 
-#ifdef TOOLS_ENABLED
+#if defined(TOOLS_ENABLED) && !defined(VOLTAIRE_GAME_MODULE)
 #include "core/typedefs.h"
 #include "core/io/net_socket.h"
 

@@ -7718,7 +7718,9 @@ public:
 
 	~Expression();
 };
+#ifndef VOLTAIRE_GAME_MODULE
 #include "thirdparty/openxr/include/openxr/openxr.h"
+#endif // !VOLTAIRE_GAME_MODULE
 
 #include "core/typedefs.h"
 

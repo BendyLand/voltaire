@@ -61035,6 +61035,16 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 			goto error;
 
 		}
+		else if (arg == "--build-game") {
+			String build_target = s_initial_launch_cwd.is_empty() ? OS::get_cwd() : s_initial_launch_cwd;
+			if (N && !N->get().begins_with("-")) {
+				build_target = N->get();
+				N = N->next();
+			}
+			bool ok = GameModule::build_project(build_target);
+			exit_err = ok ? ERR_HELP : ERR_COMPILATION_FAILED;
+			goto error;
+		}
 		else if (arg == "-v" || arg == "--verbose") { // verbose output
 
 			OS::_verbose_stdout = true;
@@ -65364,35 +65374,8 @@ void JavaScriptBridge::download_buffer(
 #define DEFINE_MAIN_GENERATED_REGISTRIES
 #include "main/splash.gen.h"
 
-#ifdef TOOLS_ENABLED
-
-#include "servers/display/display_server.h"
-
 namespace
 {
-bool _project_3d(
-	const Vector3& p_pt, float p_yaw, float p_pitch, const Rect2& p_vp, Point2& r_screen)
-{
-	const float cy = Math::cos(p_yaw);
-	const float sy = Math::sin(p_yaw);
-	const float cp = Math::cos(p_pitch);
-	const float sp = Math::sin(p_pitch);
-
-	// Orbit around origin at distance 9.0
-	float x1 = p_pt.x * cy - p_pt.z * sy;
-	float z1 = p_pt.x * sy + p_pt.z * cy;
-	float y2 = p_pt.y * cp - z1 * sp;
-	float z2 = p_pt.y * sp + z1 * cp + 9.0f;
-
-	if (z2 <= 0.4f) {
-		return false;
-	}
-	const float fov_scale = MIN(p_vp.size.x, p_vp.size.y) * 0.85f;
-	r_screen.x = p_vp.position.x + p_vp.size.x * 0.5f + (x1 / z2) * fov_scale;
-	r_screen.y = p_vp.position.y + p_vp.size.y * 0.5f - (y2 / z2) * fov_scale;
-	return true;
-}
-
 String _detect_voltaire_engine_root()
 {
 	String env_root = OS::get_environment("VOLTAIRE_ROOT").strip_edges();
@@ -65431,6 +65414,490 @@ String _detect_voltaire_engine_root()
 	return probe_upwards(OS::get_cwd());
 }
 
+void _collect_game_cpp_sources_dir(const String& p_dir, bool p_recurse, Vector<String>& r_out)
+{
+	if (!DirAccess::dir_exists_absolute(p_dir)) {
+		return;
+	}
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	Vector<String> files;
+	Vector<String> subdirs;
+	da->list_dir_begin();
+	String item = da->get_next();
+	while (!item.is_empty()) {
+		if (item != "." && item != "..") {
+			if (da->current_is_dir()) {
+				if (p_recurse && !item.begins_with(".")) {
+					subdirs.push_back(p_dir.path_join(item));
+				}
+			} else if (item.to_lower().ends_with(".cpp")) {
+				files.push_back(p_dir.path_join(item));
+			}
+		}
+		item = da->get_next();
+	}
+	da->list_dir_end();
+	files.sort();
+	subdirs.sort();
+	for (int i = 0; i < files.size(); i++) {
+		r_out.push_back(files[i]);
+	}
+	for (int i = 0; i < subdirs.size(); i++) {
+		_collect_game_cpp_sources_dir(subdirs[i], true, r_out);
+	}
+}
+
+void _split_ninja_shell_flags(const String& p_line, Vector<String>& r_tokens)
+{
+	String cur;
+	bool in_single = false;
+	bool in_double = false;
+	const int len = p_line.length();
+	for (int i = 0; i < len; i++) {
+		const char32_t c = p_line[i];
+		if (c == '\\' && !in_single && i + 1 < len) {
+			const char32_t nxt = p_line[i + 1];
+			if (in_double && (nxt == '"' || nxt == '\\' || nxt == '$' || nxt == '`')) {
+				cur += String::chr(nxt);
+				i++;
+				continue;
+			}
+			if (!in_double) {
+				cur += String::chr(nxt);
+				i++;
+				continue;
+			}
+		}
+		if (c == '\'' && !in_double) {
+			in_single = !in_single;
+			continue;
+		}
+		if (c == '"' && !in_single) {
+			in_double = !in_double;
+			continue;
+		}
+		if (!in_single && !in_double && (c == ' ' || c == '\t' || c == '\r' || c == '\n')) {
+			if (!cur.is_empty()) {
+				r_tokens.push_back(cur);
+				cur = String();
+			}
+			continue;
+		}
+		cur += String::chr(c);
+	}
+	if (!cur.is_empty()) {
+		r_tokens.push_back(cur);
+	}
+}
+
+uint64_t _fnv1a_mix_str(uint64_t p_hash, const String& p_str)
+{
+	CharString utf8 = p_str.utf8();
+	const uint8_t* ptr = reinterpret_cast<const uint8_t*>(utf8.get_data());
+	const int n = utf8.length();
+	for (int i = 0; i < n; i++) {
+		p_hash ^= uint64_t(ptr[i]);
+		p_hash *= 1099511628211ULL;
+	}
+	p_hash ^= 0xFFu;
+	p_hash *= 1099511628211ULL;
+	return p_hash;
+}
+
+uint64_t _fnv1a_mix_u64(uint64_t p_hash, uint64_t p_val)
+{
+	for (int b = 0; b < 8; b++) {
+		p_hash ^= (p_val >> (b * 8)) & 0xFFULL;
+		p_hash *= 1099511628211ULL;
+	}
+	return p_hash;
+}
+
+uint64_t _file_mtime_ns(const String& p_path)
+{
+#if defined(UNIX_ENABLED)
+	CharString utf8 = p_path.utf8();
+	struct stat st;
+	if (::stat(utf8.get_data(), &st) == 0) {
+#if defined(__APPLE__)
+		return uint64_t(st.st_mtimespec.tv_sec) * 1000000000ULL + uint64_t(st.st_mtimespec.tv_nsec);
+#else
+		return uint64_t(st.st_mtim.tv_sec) * 1000000000ULL + uint64_t(st.st_mtim.tv_nsec);
+#endif
+	}
+	return 0;
+#else
+	return FileAccess::exists(p_path) ? FileAccess::get_modified_time(p_path) * 1000000000ULL : 0;
+#endif
+}
+
+bool _depfile_inputs_up_to_date(const String& p_dep_path, uint64_t p_obj_mtime_ns)
+{
+	if (!FileAccess::exists(p_dep_path)) {
+		return false;
+	}
+	String txt = FileAccess::get_file_as_string(p_dep_path);
+	int colon = txt.find(":");
+	if (colon < 0) {
+		return false;
+	}
+	String rhs = txt.substr(colon + 1).replace("\\\r\n", " ").replace("\\\n", " ");
+	Vector<String> deps;
+	String cur;
+	const int len = rhs.length();
+	for (int i = 0; i < len; i++) {
+		const char32_t c = rhs[i];
+		if (c == '\\' && i + 1 < len && rhs[i + 1] == ' ') {
+			cur += " ";
+			i++;
+			continue;
+		}
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+			if (!cur.is_empty()) {
+				deps.push_back(cur);
+				cur = String();
+			}
+			continue;
+		}
+		cur += String::chr(c);
+	}
+	if (!cur.is_empty()) {
+		deps.push_back(cur);
+	}
+	if (deps.is_empty()) {
+		return false;
+	}
+	for (int i = 0; i < deps.size(); i++) {
+		const String& dep = deps[i];
+		if (dep.ends_with(".gch")) {
+			continue;
+		}
+		uint64_t dep_mt = _file_mtime_ns(dep);
+		if (dep_mt == 0 || dep_mt > p_obj_mtime_ns) {
+			return false;
+		}
+	}
+	return true;
+}
+} // namespace
+
+namespace GameModule
+{
+bool build_project(const String& p_project_dir, const String& p_project_name)
+{
+	String base_cwd = s_initial_launch_cwd.is_empty() ? OS::get_cwd() : s_initial_launch_cwd;
+	String target_dir = p_project_dir.strip_edges();
+	if (target_dir.is_empty()) {
+		target_dir = base_cwd;
+	} else if (target_dir.is_relative_path()) {
+		target_dir = base_cwd.path_join(target_dir);
+	}
+	String clean_dir = target_dir.simplify_path();
+	if (!DirAccess::dir_exists_absolute(clean_dir)) {
+		OS::printerr("GameModule::build_project: Project directory does not exist: %s\n",
+			clean_dir.utf8().get_data());
+		return false;
+	}
+
+	String vltr_path = clean_dir.path_join("project.vltr");
+	if (!FileAccess::exists(vltr_path)) {
+		VoltaireProjectFile pf;
+		String title = p_project_name.strip_edges();
+		if (title.is_empty()) {
+			title = clean_dir.get_file();
+		}
+		vltr_project_init(&pf, title.utf8().get_data(), "res://main.vscn");
+		Ref<FileAccess> vfa = FileAccess::open(vltr_path, FileAccess::WRITE);
+		if (vfa.is_valid()) {
+			vfa->store_buffer(reinterpret_cast<const uint8_t*>(&pf), sizeof(VoltaireProjectFile));
+			vfa->close();
+			OS::print("Wrote %s\n", vltr_path.utf8().get_data());
+		}
+	}
+
+	Vector<String> sources;
+	_collect_game_cpp_sources_dir(clean_dir, false, sources);
+	_collect_game_cpp_sources_dir(clean_dir.path_join("src"), true, sources);
+	if (sources.is_empty()) {
+		OS::print("No C++ sources (e.g. game.cpp) found in %s; nothing to compile yet.\n",
+			clean_dir.utf8().get_data());
+		return true;
+	}
+
+	String engine_root = _detect_voltaire_engine_root();
+	if (engine_root.is_empty()) {
+		OS::printerr("GameModule::build_project: Could not locate Voltaire engine root. Set VOLTAIRE_ROOT.\n");
+		return false;
+	}
+
+	String ninja_path = engine_root.path_join("build/voltaire.ninja");
+	if (!FileAccess::exists(ninja_path)) {
+		OS::printerr("GameModule::build_project: Missing %s (run premake5 ninja first).\n",
+			ninja_path.utf8().get_data());
+		return false;
+	}
+
+	String raw_cxxflags;
+	{
+		Ref<FileAccess> nfa = FileAccess::open(ninja_path, FileAccess::READ);
+		if (nfa.is_null()) {
+			OS::printerr("GameModule::build_project: Could not open %s.\n", ninja_path.utf8().get_data());
+			return false;
+		}
+		while (!nfa->eof_reached()) {
+			String ln = nfa->get_line().strip_edges();
+			if (ln.begins_with("cxxflags_voltaire_editor_") ||
+				ln.begins_with("cxxflags_voltaire_debug_") ||
+				ln.begins_with("cxxflags_voltaire_template_debug_")) {
+				int eq = ln.find("=");
+				if (eq >= 0) {
+					raw_cxxflags = ln.substr(eq + 1).strip_edges();
+					break;
+				}
+			}
+		}
+	}
+	if (raw_cxxflags.is_empty()) {
+		OS::printerr("GameModule::build_project: Could not locate cxxflags_voltaire_* in %s.\n",
+			ninja_path.utf8().get_data());
+		return false;
+	}
+
+	Vector<String> parsed_tokens;
+	_split_ninja_shell_flags(raw_cxxflags, parsed_tokens);
+	Vector<String> sdk_flags;
+	for (int i = 0; i < parsed_tokens.size(); i++) {
+		const String& tok = parsed_tokens[i];
+		if (tok.begins_with("-I") || tok == "-g" || tok == "-gdwarf-4" || tok == "-g2") {
+			continue;
+		}
+		sdk_flags.push_back(tok);
+	}
+	sdk_flags.push_back("-g0");
+	sdk_flags.push_back("-fPIC");
+	sdk_flags.push_back("-DVOLTAIRE_GAME_MODULE");
+	sdk_flags.push_back("-I" + engine_root);
+#if defined(LINUXBSD_ENABLED)
+	sdk_flags.push_back("-I" + engine_root.path_join("platform/linuxbsd"));
+#elif defined(MACOS_ENABLED)
+	sdk_flags.push_back("-I" + engine_root.path_join("platform/macos"));
+#elif defined(WINDOWS_ENABLED)
+	sdk_flags.push_back("-I" + engine_root.path_join("platform/windows"));
+#endif
+
+	uint64_t h = 14695981039346656037ULL;
+	for (int i = 0; i < sdk_flags.size(); i++) {
+		h = _fnv1a_mix_str(h, sdk_flags[i]);
+	}
+	static const char* const k_sdk_headers[] = {
+		"core/voltaire_game.h",
+		"core/typedefs.h",
+		"core/os/memory.h",
+		"core/os/os.h",
+		"core/io/file_access.h",
+		"core/io/ip.h",
+		"core/io/net_socket.h",
+		"core/math/vector2.h",
+		"core/string/ustring.h",
+		"servers/display/display_server.h",
+		"scene/main/scene_tree.h",
+	};
+	for (size_t i = 0; i < sizeof(k_sdk_headers) / sizeof(k_sdk_headers[0]); i++) {
+		String hp = engine_root.path_join(k_sdk_headers[i]);
+		uint64_t mt = _file_mtime_ns(hp);
+		h = _fnv1a_mix_str(h, k_sdk_headers[i]);
+		h = _fnv1a_mix_u64(h, mt);
+	}
+	String sdk_hash_hex = String::num_uint64(h, 16);
+
+	String sdk_src_hdr = engine_root.path_join("core/voltaire_game.h");
+	String pch_dir = String("/tmp/voltaire_game_sdk_") + sdk_hash_hex;
+	String pch_hdr = pch_dir.path_join("core/voltaire_game.h");
+	String pch_gch = pch_hdr + ".gch";
+	bool has_pch = FileAccess::exists(pch_gch);
+	if (!has_pch && FileAccess::exists(sdk_src_hdr)) {
+		DirAccess::make_dir_recursive_absolute(pch_dir.path_join("core"));
+		String hdr_contents = FileAccess::get_file_as_string(sdk_src_hdr);
+		{
+			Ref<FileAccess> pfa = FileAccess::open(pch_hdr, FileAccess::WRITE);
+			if (pfa.is_valid()) {
+				pfa->store_string(hdr_contents);
+				pfa->close();
+			}
+		}
+		OS::print("Caching Voltaire Game SDK precompiled header (%s) ...\n",
+			sdk_hash_hex.utf8().get_data());
+		String tmp_gch = pch_gch + ".tmp_" + itos(OS::get_process_id());
+		List<String> pch_args;
+		pch_args.push_back("-x");
+		pch_args.push_back("c++-header");
+		for (int i = 0; i < sdk_flags.size(); i++) {
+			pch_args.push_back(sdk_flags[i]);
+		}
+		pch_args.push_back(pch_hdr);
+		pch_args.push_back("-o");
+		pch_args.push_back(tmp_gch);
+		String pipe_out;
+		int rc = 0;
+		Error err = OS::execute("g++", pch_args, &pipe_out, &rc, true);
+		if (err == OK && rc == 0 && FileAccess::exists(tmp_gch)) {
+			if (std::rename(tmp_gch.utf8().get_data(), pch_gch.utf8().get_data()) == 0) {
+				has_pch = true;
+			} else {
+				std::remove(tmp_gch.utf8().get_data());
+				has_pch = FileAccess::exists(pch_gch);
+			}
+		} else {
+			std::remove(tmp_gch.utf8().get_data());
+			if (!pipe_out.is_empty()) {
+				OS::printerr("%s\n", pipe_out.utf8().get_data());
+			}
+		}
+	}
+
+	String out_dir = clean_dir.path_join("bin");
+	String obj_dir = out_dir.path_join(".obj_" + sdk_hash_hex);
+	DirAccess::make_dir_recursive_absolute(obj_dir);
+	String out_so = out_dir.path_join("libgame.so");
+	uint64_t pch_mtime = has_pch ? _file_mtime_ns(pch_gch) : 0;
+
+	Vector<String> obj_paths;
+	Vector<int> dirty_indices;
+	uint64_t max_obj_mtime = 0;
+	for (int i = 0; i < sources.size(); i++) {
+		const String& src = sources[i];
+		String rel = src.begins_with(clean_dir + "/") ? src.substr(clean_dir.length() + 1) : src.get_file();
+		String safe_name = rel.replace("/", "__").replace("\\", "__") + ".o";
+		String obj_path = obj_dir.path_join(safe_name);
+		String dep_path = obj_path + ".d";
+		obj_paths.push_back(obj_path);
+
+		bool up_to_date = false;
+		uint64_t obj_mt = _file_mtime_ns(obj_path);
+		if (obj_mt > 0) {
+			uint64_t src_mt = _file_mtime_ns(src);
+			if (obj_mt >= src_mt && (pch_mtime == 0 || obj_mt >= pch_mtime) &&
+				_depfile_inputs_up_to_date(dep_path, obj_mt)) {
+				up_to_date = true;
+				if (obj_mt > max_obj_mtime) {
+					max_obj_mtime = obj_mt;
+				}
+			}
+		}
+		if (!up_to_date) {
+			dirty_indices.push_back(i);
+		}
+	}
+
+	uint64_t out_so_mt = _file_mtime_ns(out_so);
+	if (dirty_indices.is_empty() && out_so_mt > 0 && out_so_mt >= max_obj_mtime) {
+		OS::print("Up to date: %s\n", out_so.utf8().get_data());
+		return true;
+	}
+
+	OS::print("Building %s (%d/%d source file(s) changed) ...\n",
+		out_so.utf8().get_data(), dirty_indices.size(), sources.size());
+
+	for (int d = 0; d < dirty_indices.size(); d++) {
+		int idx = dirty_indices[d];
+		const String& src = sources[idx];
+		const String& obj_path = obj_paths[idx];
+		String dep_path = obj_path + ".d";
+
+		List<String> c_args;
+		if (has_pch) {
+			c_args.push_back("-I" + pch_dir);
+			c_args.push_back("-include");
+			c_args.push_back("core/voltaire_game.h");
+		}
+		for (int i = 0; i < sdk_flags.size(); i++) {
+			c_args.push_back(sdk_flags[i]);
+		}
+		c_args.push_back("-I" + clean_dir);
+		c_args.push_back("-MMD");
+		c_args.push_back("-MF");
+		c_args.push_back(dep_path);
+		c_args.push_back("-c");
+		c_args.push_back(src);
+		c_args.push_back("-o");
+		c_args.push_back(obj_path);
+
+		String pipe_out;
+		int rc = 0;
+		Error err = OS::execute("g++", c_args, &pipe_out, &rc, true);
+		if (!pipe_out.strip_edges().is_empty()) {
+			OS::printerr("%s\n", pipe_out.utf8().get_data());
+		}
+		if (err != OK || rc != 0) {
+			std::remove(obj_path.utf8().get_data());
+			return false;
+		}
+	}
+
+	String tmp_so = out_so + ".tmp_" + itos(OS::get_process_id());
+	List<String> link_args;
+	link_args.push_back("-shared");
+	link_args.push_back("-fPIC");
+	for (int i = 0; i < obj_paths.size(); i++) {
+		link_args.push_back(obj_paths[i]);
+	}
+	link_args.push_back("-o");
+	link_args.push_back(tmp_so);
+
+	String link_out;
+	int link_rc = 0;
+	Error link_err = OS::execute("g++", link_args, &link_out, &link_rc, true);
+	if (!link_out.strip_edges().is_empty()) {
+		OS::printerr("%s\n", link_out.utf8().get_data());
+	}
+	if (link_err != OK || link_rc != 0 || !FileAccess::exists(tmp_so)) {
+		std::remove(tmp_so.utf8().get_data());
+		return false;
+	}
+	if (std::rename(tmp_so.utf8().get_data(), out_so.utf8().get_data()) != 0) {
+		std::remove(tmp_so.utf8().get_data());
+		OS::printerr("GameModule::build_project: Failed to move %s into place.\n",
+			out_so.utf8().get_data());
+		return false;
+	}
+
+	OS::print("Built %s\n", out_so.utf8().get_data());
+	return true;
+}
+} // namespace GameModule
+
+#ifdef TOOLS_ENABLED
+
+#include "servers/display/display_server.h"
+
+namespace
+{
+bool _project_3d(
+	const Vector3& p_pt, float p_yaw, float p_pitch, const Rect2& p_vp, Point2& r_screen)
+{
+	const float cy = Math::cos(p_yaw);
+	const float sy = Math::sin(p_yaw);
+	const float cp = Math::cos(p_pitch);
+	const float sp = Math::sin(p_pitch);
+
+	// Orbit around origin at distance 9.0
+	float x1 = p_pt.x * cy - p_pt.z * sy;
+	float z1 = p_pt.x * sy + p_pt.z * cy;
+	float y2 = p_pt.y * cp - z1 * sp;
+	float z2 = p_pt.y * sp + z1 * cp + 9.0f;
+
+	if (z2 <= 0.4f) {
+		return false;
+	}
+	const float fov_scale = MIN(p_vp.size.x, p_vp.size.y) * 0.85f;
+	r_screen.x = p_vp.position.x + p_vp.size.x * 0.5f + (x1 / z2) * fov_scale;
+	r_screen.y = p_vp.position.y + p_vp.size.y * 0.5f - (y2 / z2) * fov_scale;
+	return true;
+}
+
 bool _ensure_project_build_script(const String& p_project_dir, const String& p_project_name = String())
 {
 	if (p_project_dir.is_empty() || p_project_dir.begins_with("res://")) {
@@ -65443,7 +65910,10 @@ bool _ensure_project_build_script(const String& p_project_dir, const String& p_p
 
 	String script_path = clean_dir.path_join("build_game.sh");
 	if (FileAccess::exists(script_path)) {
-		return false;
+		String existing = FileAccess::get_file_as_string(script_path);
+		if (!existing.contains("on a single low-priority CPU core.")) {
+			return false;
+		}
 	}
 
 	Ref<FileAccess> fa = FileAccess::open(script_path, FileAccess::WRITE);
@@ -65463,8 +65933,8 @@ bool _ensure_project_build_script(const String& p_project_dir, const String& p_p
 
 	String content =
 		"#!/usr/bin/env bash\n"
-		"# Compiles C++ game module sources in this Voltaire project into bin/libgame.so\n"
-		"# using the compiler flags from build/voltaire.ninja on a single low-priority CPU core.\n"
+		"# Compiles C++ game module sources in this Voltaire project into bin/libgame.so.\n"
+		"# Delegates to the Voltaire engine's internal incremental + precompiled-SDK builder (--build-game).\n"
 		"set -euo pipefail\n"
 		"\n"
 		"SCRIPT_DIR=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\n"
@@ -65473,63 +65943,70 @@ bool _ensure_project_build_script(const String& p_project_dir, const String& p_p
 		"if [[ -z \"${ROOT_DIR}\" || ! -d \"${ROOT_DIR}\" ]]; then\n"
 		"    ROOT_DIR=\"$(cd \"${SCRIPT_DIR}/../..\" && pwd)\"\n"
 		"fi\n"
-		"OUT_DIR=\"${SCRIPT_DIR}/bin\"\n"
-		"mkdir -p \"${OUT_DIR}\"\n"
 		"\n"
-		"# Ensure project.vltr exists so Project Manager & Editor recognize this folder.\n"
-		"if [[ ! -f \"${SCRIPT_DIR}/project.vltr\" ]]; then\n"
-		"python3 - \"${SCRIPT_DIR}/project.vltr\" \"" + proj_title + "\" <<'PY'\n"
-		"import struct, sys\n"
-		"def cstr(s, n):\n"
-		"    b = s.encode('utf-8')[: n - 1]\n"
-		"    return b + b'\\0' * (n - len(b))\n"
-		"header = struct.pack('<4sIIIII', b'VLTR', 1, 24, 672, (1 << 1) | (1 << 3), 0)\n"
-		"config = cstr(sys.argv[2], 128) + cstr('res://main.vscn', 256) + cstr('', 256)\n"
-		"config += struct.pack('<IIII', 1152, 648, 60, 0) + struct.pack('<4f', 0.06, 0.07, 0.10, 1.0)\n"
-		"data = header + config\n"
-		"assert len(data) == 696, len(data)\n"
-		"open(sys.argv[1], 'wb').write(data)\n"
-		"print(f'Wrote {sys.argv[1]}')\n"
-		"PY\n"
-		"fi\n"
+		"for CAND in \"${VOLTAIRE_BIN:-}\" \"${ROOT_DIR}/bin/x86_64/editor/voltaire\" \"${ROOT_DIR}/bin/x86_64/debug/voltaire\" \"${ROOT_DIR}/bin/x86_64/template_debug/voltaire\"; do\n"
+		"    if [[ -n \"${CAND}\" && -x \"${CAND}\" ]] && grep -aq -- \"--build-game\" \"${CAND}\" 2>/dev/null; then\n"
+		"        VOLTAIRE_ROOT=\"${ROOT_DIR}\" exec \"${CAND}\" --build-game \"${SCRIPT_DIR}\"\n"
+		"    fi\n"
+		"done\n"
 		"\n"
-		"python3 - \"${ROOT_DIR}\" \"${SCRIPT_DIR}\" \"${OUT_DIR}/libgame.so\" <<'PY'\n"
-		"import os, re, shlex, subprocess, sys\n"
+		"# Fallback builder when engine binary has not been rebuilt with --build-game yet:\n"
+		"mkdir -p \"${SCRIPT_DIR}/bin\"\n"
+		"python3 - \"${ROOT_DIR}\" \"${SCRIPT_DIR}\" \"" + proj_title + "\" <<'PY'\n"
+		"import hashlib, os, re, shlex, shutil, struct, subprocess, sys\n"
 		"from pathlib import Path\n"
 		"\n"
-		"try:\n"
-		"    os.nice(19)\n"
-		"except OSError:\n"
-		"    pass\n"
-		"try:\n"
-		"    cores = sorted(os.sched_getaffinity(0))\n"
-		"    if cores:\n"
-		"        os.sched_setaffinity(0, {cores[-1]})\n"
-		"except (AttributeError, OSError):\n"
-		"    pass\n"
+		"root, proj, title = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), sys.argv[3]\n"
+		"vltr = proj / 'project.vltr'\n"
+		"if not vltr.is_file():\n"
+		"    cstr = lambda s, n: s.encode('utf-8')[:n-1].ljust(n, b'\\0')\n"
+		"    hdr = struct.pack('<4sIIIII', b'VLTR', 1, 24, 672, (1 << 1) | (1 << 3), 0)\n"
+		"    cfg = cstr(title, 128) + cstr('res://main.vscn', 256) + cstr('', 256)\n"
+		"    cfg += struct.pack('<IIII4f', 1152, 648, 60, 0, 0.06, 0.07, 0.10, 1.0)\n"
+		"    vltr.write_bytes(hdr + cfg)\n"
 		"\n"
-		"root = Path(sys.argv[1]).resolve()\n"
-		"proj_dir = Path(sys.argv[2]).resolve()\n"
-		"out_so = Path(sys.argv[3]).resolve()\n"
-		"\n"
-		"sources = sorted(proj_dir.glob('*.cpp'))\n"
-		"if (proj_dir / 'src').is_dir():\n"
-		"    sources += sorted((proj_dir / 'src').rglob('*.cpp'))\n"
+		"sources = sorted(proj.glob('*.cpp')) + (sorted((proj / 'src').rglob('*.cpp')) if (proj / 'src').is_dir() else [])\n"
 		"if not sources:\n"
-		"    print(f'No C++ sources (e.g. game.cpp) found in {proj_dir}; nothing to compile yet.')\n"
+		"    print(f'No C++ sources (e.g. game.cpp) found in {proj}; nothing to compile yet.')\n"
 		"    sys.exit(0)\n"
 		"\n"
-		"ninja_file = root / 'build/voltaire.ninja'\n"
-		"if not ninja_file.is_file():\n"
-		"    raise SystemExit(f'Could not find {ninja_file}. Set VOLTAIRE_ROOT=/path/to/voltaire and run premake5 ninja first.')\n"
-		"ninja_txt = ninja_file.read_text(encoding='utf-8')\n"
-		"m = re.search(r'^cxxflags_voltaire_(?:editor|debug|template_debug)_\\S+\\s*=\\s*(.+)$', ninja_txt, re.M)\n"
-		"assert m, f'Could not locate cxxflags_voltaire_* in {ninja_file}'\n"
+		"m = re.search(r'^cxxflags_voltaire_(?:editor|debug|template_debug)_\\S+\\s*=\\s*(.+)$', (root / 'build/voltaire.ninja').read_text(), re.M)\n"
+		"flags = [f for f in shlex.split(m.group(1)) if not f.startswith('-I') and f not in ('-g', '-gdwarf-4', '-g2')]\n"
+		"flags += ['-g0', '-fPIC', '-DVOLTAIRE_GAME_MODULE', f'-I{root}', f'-I{root / \"platform/linuxbsd\"}']\n"
+		"h = hashlib.sha1((' '.join(flags)).encode())\n"
+		"for rel in ('core/voltaire_game.h', 'core/io/ip.h', 'servers/display/display_server.h', 'scene/main/scene_tree.h'):\n"
+		"    p = root / rel\n"
+		"    h.update(f'{rel}:{p.stat().st_mtime_ns if p.is_file() else 0}'.encode())\n"
+		"key = h.hexdigest()[:16]\n"
+		"pch_dir = Path(f'/tmp/voltaire_game_sdk_py_{key}')\n"
+		"pch_hdr, pch_gch = pch_dir / 'core/voltaire_game.h', pch_dir / 'core/voltaire_game.h.gch'\n"
+		"if not pch_gch.is_file() and (root / 'core/voltaire_game.h').is_file():\n"
+		"    pch_hdr.parent.mkdir(parents=True, exist_ok=True)\n"
+		"    shutil.copy2(root / 'core/voltaire_game.h', pch_hdr)\n"
+		"    tmp = pch_dir / f'core/voltaire_game.h.gch.tmp_{os.getpid()}'\n"
+		"    subprocess.check_call(['g++', '-x', 'c++-header'] + flags + [str(pch_hdr), '-o', str(tmp)])\n"
+		"    tmp.replace(pch_gch)\n"
 		"\n"
-		"cxxflags = [f for f in shlex.split(m.group(1)) if f not in ('-g', '-gdwarf-4', '-g2')] + ['-g0', f'-I{proj_dir}']\n"
-		"cmd = ['g++', '-shared', '-fPIC'] + cxxflags + [str(s) for s in sources] + ['-o', str(out_so)]\n"
-		"print(f'Building {out_so} from {len(sources)} source file(s) (single-core, nice=19) ...')\n"
-		"subprocess.check_call(cmd, cwd=str(root / 'build'))\n"
+		"obj_dir, out_so = proj / f'bin/.obj_py_{key}', proj / 'bin/libgame.so'\n"
+		"obj_dir.mkdir(parents=True, exist_ok=True)\n"
+		"pch_mt = pch_gch.stat().st_mtime_ns if pch_gch.is_file() else 0\n"
+		"objs, dirty = [], []\n"
+		"for s in sources:\n"
+		"    rel = str(s.relative_to(proj)).replace('/', '__')\n"
+		"    o = obj_dir / f'{rel}.o'\n"
+		"    objs.append(o)\n"
+		"    if not o.is_file() or o.stat().st_mtime_ns < max(s.stat().st_mtime_ns, pch_mt):\n"
+		"        dirty.append((s, o))\n"
+		"if not dirty and out_so.is_file() and out_so.stat().st_mtime_ns >= max(o.stat().st_mtime_ns for o in objs):\n"
+		"    print(f'Up to date: {out_so}')\n"
+		"    sys.exit(0)\n"
+		"print(f'Building {out_so} ({len(dirty)}/{len(sources)} source file(s) changed) ...')\n"
+		"pch_args = [f'-I{pch_dir}', '-include', 'core/voltaire_game.h'] if pch_gch.is_file() else []\n"
+		"for s, o in dirty:\n"
+		"    subprocess.check_call(['g++'] + pch_args + flags + [f'-I{proj}', '-c', str(s), '-o', str(o)])\n"
+		"tmp_so = proj / f'bin/libgame.so.tmp_{os.getpid()}'\n"
+		"subprocess.check_call(['g++', '-shared', '-fPIC'] + [str(o) for o in objs] + ['-o', str(tmp_so)])\n"
+		"tmp_so.replace(out_so)\n"
 		"print(f'Built {out_so}')\n"
 		"PY\n";
 
@@ -65603,18 +66080,9 @@ bool _ensure_project_starter_game_source(const String& p_project_dir, const Stri
 		"// Compile into bin/libgame.so with: ./build_game.sh\n"
 		"\n"
 		"// ===========================================================================\n"
-		"// Engine Headers (Core, Servers & SceneTree)\n"
+		"// Voltaire Public Game SDK Header (Core, Display, Audio, Physics & SceneTree)\n"
 		"// ===========================================================================\n"
-		"#include \"core/typedefs.h\"\n"
-		"#include \"core/os/memory.h\"\n"
-		"#include \"core/os/os.h\"\n"
-		"#include \"core/io/file_access.h\"\n"
-		"#include \"core/math/vector2.h\"\n"
-		"#include \"core/string/ustring.h\"\n"
-		"#include \"servers/display/display_server.h\"\n"
-		"#include \"scene/main/scene_tree.h\"\n"
-		"\n"
-		"#include <cmath>\n"
+		"#include \"core/voltaire_game.h\"\n"
 		"\n"
 		"// ===========================================================================\n"
 		"// Starter Sample (safe to remove or replace with your own game logic)\n"
@@ -65780,12 +66248,13 @@ bool _start_project_build_process(const String& p_project_dir, const String& p_p
 
 	List<String> args;
 	args.push_back("-c");
-	args.push_back("cd \"$1\" && \"$2\" > \"$3\" 2>&1; rc=$?; printf '%d\\n' \"$rc\" > \"$4\"; exit \"$rc\"");
+	args.push_back("cd \"$1\" && VOLTAIRE_BIN=\"$5\" \"$2\" > \"$3\" 2>&1; rc=$?; printf '%d\\n' \"$rc\" > \"$4\"; exit \"$rc\"");
 	args.push_back("voltaire_build");
 	args.push_back(clean_dir);
 	args.push_back(script_path);
 	args.push_back(log_path);
 	args.push_back(exit_path);
+	args.push_back(OS::get_executable_path());
 
 	ProcessID pid = 0;
 	Error err = OS::create_process("bash", args, &pid);
