@@ -11641,6 +11641,1666 @@ static void _json_res_save_exts(
 	}
 }
 
+/* -------------------------------------------------------------------------- */
+/*              Embedded Editor C/C++ Syntax Highlighting Renderer            */
+/* -------------------------------------------------------------------------- */
+
+namespace {
+
+constexpr int CPP_ML_NORMAL = 0;
+constexpr int CPP_ML_BLOCK_COMMENT = 1;
+constexpr int CPP_ML_RAW_STRING = 2;
+constexpr int CPP_ML_PREPROC_CONT = 3;
+constexpr int CPP_ML_STRING_CONT = 4;
+
+inline bool _cpp_is_ident_start(char32_t p_ch)
+{
+	return (p_ch >= 'a' && p_ch <= 'z') || (p_ch >= 'A' && p_ch <= 'Z') || p_ch == '_';
+}
+
+inline bool _cpp_is_ident_char(char32_t p_ch)
+{
+	return _cpp_is_ident_start(p_ch) || (p_ch >= '0' && p_ch <= '9');
+}
+
+inline bool _cpp_is_digit(char32_t p_ch)
+{
+	return p_ch >= '0' && p_ch <= '9';
+}
+
+inline bool _cpp_is_hex_digit(char32_t p_ch)
+{
+	return _cpp_is_digit(p_ch) || (p_ch >= 'a' && p_ch <= 'f') || (p_ch >= 'A' && p_ch <= 'F');
+}
+
+bool _is_cpp_syntax_filename(const String& p_name)
+{
+	if (p_name.is_empty()) {
+		return false;
+	}
+	String lower = p_name.to_lower();
+	static const char* const k_exts[] = {
+		".c", ".cpp", ".cc", ".cxx", ".c++",
+		".h", ".hpp", ".hh", ".hxx", ".inl", ".ipp",
+		".m", ".mm", ".glsl", ".gdshader"
+	};
+	for (size_t i = 0; i < sizeof(k_exts) / sizeof(k_exts[0]); i++) {
+		if (lower.ends_with(k_exts[i])) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool _match_sorted_word(const String& p_word, const char* const* p_table, int p_count)
+{
+	CharString utf8 = p_word.utf8();
+	const char* key = utf8.get_data();
+	int lo = 0;
+	int hi = p_count - 1;
+	while (lo <= hi) {
+		int mid = lo + ((hi - lo) >> 1);
+		int cmp = strcmp(key, p_table[mid]);
+		if (cmp == 0) {
+			return true;
+		}
+		if (cmp < 0) {
+			hi = mid - 1;
+		} else {
+			lo = mid + 1;
+		}
+	}
+	return false;
+}
+
+bool _is_cpp_control_keyword(const String& p_word)
+{
+	static const char* const k_control[] = {
+		"break", "case", "catch", "co_await", "co_return", "co_yield",
+		"continue", "default", "do", "else", "for", "goto",
+		"if", "return", "switch", "throw", "try", "while"
+	};
+	return _match_sorted_word(p_word, k_control, sizeof(k_control) / sizeof(k_control[0]));
+}
+
+bool _is_cpp_constant_keyword(const String& p_word)
+{
+	static const char* const k_constants[] = {
+		"FAILED", "NULL", "OK", "false", "nullptr", "this", "true"
+	};
+	return _match_sorted_word(p_word, k_constants, sizeof(k_constants) / sizeof(k_constants[0]));
+}
+
+bool _is_cpp_builtin_type(const String& p_word)
+{
+	static const char* const k_types[] = {
+		"auto", "bool", "char", "char16_t", "char32_t", "char8_t",
+		"double", "float", "int", "int16_t", "int32_t", "int64_t", "int8_t",
+		"intptr_t", "long", "ptrdiff_t", "real_t", "short", "signed",
+		"size_t", "ssize_t", "uint16_t", "uint32_t", "uint64_t", "uint8_t",
+		"uintptr_t", "unsigned", "void", "wchar_t"
+	};
+	return _match_sorted_word(p_word, k_types, sizeof(k_types) / sizeof(k_types[0]));
+}
+
+bool _is_cpp_lang_keyword(const String& p_word)
+{
+	static const char* const k_keywords[] = {
+		"alignas", "alignof", "and", "asm", "class", "concept",
+		"const", "const_cast", "consteval", "constexpr", "constinit",
+		"decltype", "defined", "delete", "dynamic_cast", "enum",
+		"explicit", "export", "extern", "final", "friend", "inline",
+		"mutable", "namespace", "new", "noexcept", "not", "operator",
+		"or", "override", "private", "protected", "public", "register",
+		"reinterpret_cast", "requires", "sizeof", "static", "static_assert",
+		"static_cast", "struct", "template", "thread_local", "typedef",
+		"typeid", "typename", "union", "using", "virtual", "volatile"
+	};
+	return _match_sorted_word(p_word, k_keywords, sizeof(k_keywords) / sizeof(k_keywords[0]));
+}
+
+bool _try_parse_raw_string_open(const String& p_line, int p_pos, int& r_after_open_paren, String& r_delim)
+{
+	const int len = p_line.length();
+	int r_idx = p_pos;
+	if (p_line[r_idx] == 'u' && r_idx + 1 < len && p_line[r_idx + 1] == '8') {
+		r_idx += 2;
+	} else if (p_line[r_idx] == 'u' || p_line[r_idx] == 'U' || p_line[r_idx] == 'L') {
+		r_idx += 1;
+	}
+	if (r_idx + 2 >= len || p_line[r_idx] != 'R' || p_line[r_idx + 1] != '"') {
+		return false;
+	}
+	int d_start = r_idx + 2;
+	int d_cur = d_start;
+	while (d_cur < len && (d_cur - d_start) <= 16) {
+		char32_t c = p_line[d_cur];
+		if (c == '(') {
+			r_delim = p_line.substr(d_start, d_cur - d_start);
+			r_after_open_paren = d_cur + 1;
+			return true;
+		}
+		if (c == ' ' || c == '\t' || c == ')' || c == '\\') {
+			return false;
+		}
+		d_cur++;
+	}
+	return false;
+}
+
+int _find_raw_string_close(const String& p_line, int p_from, const String& p_delim)
+{
+	String needle = ")" + p_delim + "\"";
+	int found = p_line.find(needle, p_from);
+	return (found >= 0) ? (found + needle.length()) : -1;
+}
+
+bool _line_has_trailing_backslash(const String& p_line, int p_limit)
+{
+	int k = p_limit - 1;
+	while (k >= 0 && (p_line[k] == ' ' || p_line[k] == '\t' || p_line[k] == '\r')) {
+		k--;
+	}
+	return (k >= 0 && p_line[k] == '\\');
+}
+
+void _push_cpp_span(LocalVector<std::pair<std::pair<int, int>, Color>>& r_spans,
+	const String& p_line, int p_start, int p_end, const Color& p_color)
+{
+	if (p_end <= p_start) {
+		return;
+	}
+	if (!r_spans.is_empty()) {
+		std::pair<std::pair<int, int>, Color>& prev = r_spans[r_spans.size() - 1];
+		if (prev.second == p_color) {
+			bool only_spaces = true;
+			for (int k = prev.first.second; k < p_start; k++) {
+				if (p_line[k] != ' ') {
+					only_spaces = false;
+					break;
+				}
+			}
+			if (only_spaces) {
+				prev.first.second = p_end;
+				return;
+			}
+		}
+	}
+	r_spans.push_back(std::make_pair(std::make_pair(p_start, p_end), p_color));
+}
+
+void _tokenize_cpp_line(const String& p_line, int& r_ml_state, String& r_raw_delim,
+	LocalVector<std::pair<std::pair<int, int>, Color>>* r_out_spans, const Color& p_col_text)
+{
+	const Color col_comment(0.46f, 0.64f, 0.50f, 1.0f);
+	const Color col_preproc(0.78f, 0.54f, 0.86f, 1.0f);
+	const Color col_string(0.89f, 0.67f, 0.45f, 1.0f);
+	const Color col_number(0.71f, 0.86f, 0.66f, 1.0f);
+	const Color col_keyword(0.38f, 0.72f, 0.98f, 1.0f);
+	const Color col_control(0.83f, 0.57f, 0.89f, 1.0f);
+	const Color col_type(0.32f, 0.84f, 0.76f, 1.0f);
+	const Color col_func(0.92f, 0.86f, 0.59f, 1.0f);
+	const Color col_const(0.94f, 0.59f, 0.44f, 1.0f);
+	const Color col_punct(0.68f, 0.75f, 0.83f, 1.0f);
+
+	const int len = p_line.length();
+	int i = 0;
+	bool in_preproc = false;
+	int comment_cut = len;
+
+	if (r_ml_state == CPP_ML_BLOCK_COMMENT) {
+		int close_idx = p_line.find("*/", 0);
+		if (close_idx < 0) {
+			if (r_out_spans && len > 0) {
+				_push_cpp_span(*r_out_spans, p_line, 0, len, col_comment);
+			}
+			return;
+		}
+		if (r_out_spans) {
+			_push_cpp_span(*r_out_spans, p_line, 0, close_idx + 2, col_comment);
+		}
+		i = close_idx + 2;
+		r_ml_state = CPP_ML_NORMAL;
+	} else if (r_ml_state == CPP_ML_RAW_STRING) {
+		int close_end = _find_raw_string_close(p_line, 0, r_raw_delim);
+		if (close_end < 0) {
+			if (r_out_spans && len > 0) {
+				_push_cpp_span(*r_out_spans, p_line, 0, len, col_string);
+			}
+			return;
+		}
+		if (r_out_spans) {
+			_push_cpp_span(*r_out_spans, p_line, 0, close_end, col_string);
+		}
+		i = close_end;
+		r_ml_state = CPP_ML_NORMAL;
+		r_raw_delim = String();
+	} else if (r_ml_state == CPP_ML_STRING_CONT) {
+		int start = 0;
+		bool closed = false;
+		while (i < len) {
+			if (p_line[i] == '\\') {
+				if (i + 1 >= len) {
+					i = len;
+					break;
+				}
+				i += 2;
+				continue;
+			}
+			if (p_line[i] == '"') {
+				i++;
+				closed = true;
+				break;
+			}
+			i++;
+		}
+		if (r_out_spans && i > start) {
+			_push_cpp_span(*r_out_spans, p_line, start, i, col_string);
+		}
+		if (!closed && _line_has_trailing_backslash(p_line, len)) {
+			r_ml_state = CPP_ML_STRING_CONT;
+			return;
+		}
+		r_ml_state = CPP_ML_NORMAL;
+	} else if (r_ml_state == CPP_ML_PREPROC_CONT) {
+		in_preproc = true;
+		r_ml_state = CPP_ML_NORMAL;
+	}
+
+	// Check for leading '#' preprocessor directive on fresh lines.
+	if (!in_preproc) {
+		int ws = i;
+		while (ws < len && (p_line[ws] == ' ' || p_line[ws] == '\t')) {
+			ws++;
+		}
+		if (ws < len && p_line[ws] == '#') {
+			in_preproc = true;
+			int dir_start = ws;
+			ws++;
+			while (ws < len && (p_line[ws] == ' ' || p_line[ws] == '\t')) {
+				ws++;
+			}
+			int word_start = ws;
+			while (ws < len && _cpp_is_ident_char(p_line[ws])) {
+				ws++;
+			}
+			String directive = p_line.substr(word_start, ws - word_start);
+			if (r_out_spans) {
+				_push_cpp_span(*r_out_spans, p_line, dir_start, ws, col_preproc);
+			}
+			i = ws;
+			if (directive == "include") {
+				while (i < len && (p_line[i] == ' ' || p_line[i] == '\t')) {
+					i++;
+				}
+				if (i < len && p_line[i] == '<') {
+					int hdr_start = i;
+					i++;
+					while (i < len && p_line[i] != '>') {
+						i++;
+					}
+					if (i < len && p_line[i] == '>') {
+						i++;
+					}
+					if (r_out_spans) {
+						_push_cpp_span(*r_out_spans, p_line, hdr_start, i, col_string);
+					}
+				}
+			}
+		}
+	}
+
+	while (i < len) {
+		char32_t ch = p_line[i];
+		if (ch == ' ' || ch == '\t' || ch == '\r') {
+			i++;
+			continue;
+		}
+
+		// Line comment '//'
+		if (ch == '/' && i + 1 < len && p_line[i + 1] == '/') {
+			comment_cut = i;
+			if (r_out_spans) {
+				_push_cpp_span(*r_out_spans, p_line, i, len, col_comment);
+			}
+			i = len;
+			break;
+		}
+
+		// Block comment '/* ... */'
+		if (ch == '/' && i + 1 < len && p_line[i + 1] == '*') {
+			int close_idx = p_line.find("*/", i + 2);
+			if (close_idx < 0) {
+				if (r_out_spans) {
+					_push_cpp_span(*r_out_spans, p_line, i, len, col_comment);
+				}
+				r_ml_state = CPP_ML_BLOCK_COMMENT;
+				return;
+			}
+			if (r_out_spans) {
+				_push_cpp_span(*r_out_spans, p_line, i, close_idx + 2, col_comment);
+			}
+			i = close_idx + 2;
+			continue;
+		}
+
+		// Raw string literal R"delim(...)delim" (with optional encoding prefix)
+		if (ch == 'R' || ch == 'u' || ch == 'U' || ch == 'L') {
+			int after_open = 0;
+			String delim;
+			if (_try_parse_raw_string_open(p_line, i, after_open, delim)) {
+				int close_end = _find_raw_string_close(p_line, after_open, delim);
+				if (close_end < 0) {
+					if (r_out_spans) {
+						_push_cpp_span(*r_out_spans, p_line, i, len, col_string);
+					}
+					r_ml_state = CPP_ML_RAW_STRING;
+					r_raw_delim = delim;
+					return;
+				}
+				if (r_out_spans) {
+					_push_cpp_span(*r_out_spans, p_line, i, close_end, col_string);
+				}
+				i = close_end;
+				continue;
+			}
+		}
+
+		// Prefixed string/char literal (u8"...", u"...", U"...", L"...")
+		int quote_pos = -1;
+		if (ch == '"' || ch == '\'') {
+			quote_pos = i;
+		} else if ((ch == 'L' || ch == 'u' || ch == 'U') && i + 1 < len &&
+				   (p_line[i + 1] == '"' || p_line[i + 1] == '\'')) {
+			quote_pos = i + 1;
+		} else if (ch == 'u' && i + 2 < len && p_line[i + 1] == '8' &&
+				   (p_line[i + 2] == '"' || p_line[i + 2] == '\'')) {
+			quote_pos = i + 2;
+		}
+
+		if (quote_pos >= 0) {
+			const int lit_start = i;
+			const char32_t q = p_line[quote_pos];
+			i = quote_pos + 1;
+			bool closed = false;
+			while (i < len) {
+				if (p_line[i] == '\\') {
+					if (i + 1 >= len) {
+						i = len;
+						break;
+					}
+					i += 2;
+					continue;
+				}
+				if (p_line[i] == q) {
+					i++;
+					closed = true;
+					break;
+				}
+				i++;
+			}
+			if (r_out_spans) {
+				_push_cpp_span(*r_out_spans, p_line, lit_start, i, col_string);
+			}
+			if (!closed && q == '"' && _line_has_trailing_backslash(p_line, len)) {
+				r_ml_state = CPP_ML_STRING_CONT;
+				return;
+			}
+			continue;
+		}
+
+		// Numeric literal
+		if (_cpp_is_digit(ch) || (ch == '.' && i + 1 < len && _cpp_is_digit(p_line[i + 1]))) {
+			const int num_start = i;
+			if (ch == '0' && i + 1 < len && (p_line[i + 1] == 'x' || p_line[i + 1] == 'X')) {
+				i += 2;
+				while (i < len && (_cpp_is_hex_digit(p_line[i]) || p_line[i] == '\'' || p_line[i] == '.')) {
+					i++;
+				}
+				if (i < len && (p_line[i] == 'p' || p_line[i] == 'P')) {
+					i++;
+					if (i < len && (p_line[i] == '+' || p_line[i] == '-')) {
+						i++;
+					}
+					while (i < len && _cpp_is_digit(p_line[i])) {
+						i++;
+					}
+				}
+			} else {
+				while (i < len && (_cpp_is_digit(p_line[i]) || p_line[i] == '\'' || p_line[i] == '.' ||
+								   p_line[i] == 'b' || p_line[i] == 'B')) {
+					i++;
+				}
+				if (i < len && (p_line[i] == 'e' || p_line[i] == 'E')) {
+					i++;
+					if (i < len && (p_line[i] == '+' || p_line[i] == '-')) {
+						i++;
+					}
+					while (i < len && _cpp_is_digit(p_line[i])) {
+						i++;
+					}
+				}
+			}
+			while (i < len && (p_line[i] == 'u' || p_line[i] == 'U' || p_line[i] == 'l' ||
+							   p_line[i] == 'L' || p_line[i] == 'f' || p_line[i] == 'F')) {
+				i++;
+			}
+			if (r_out_spans) {
+				_push_cpp_span(*r_out_spans, p_line, num_start, i, col_number);
+			}
+			continue;
+		}
+
+		// Identifier / Keyword / Type / Function / Constant
+		if (_cpp_is_ident_start(ch)) {
+			const int id_start = i;
+			bool has_lower = false;
+			bool has_upper = false;
+			while (i < len && _cpp_is_ident_char(p_line[i])) {
+				char32_t ic = p_line[i];
+				if (ic >= 'a' && ic <= 'z') {
+					has_lower = true;
+				} else if (ic >= 'A' && ic <= 'Z') {
+					has_upper = true;
+				}
+				i++;
+			}
+
+			if (r_out_spans) {
+				String word = p_line.substr(id_start, i - id_start);
+				int look = i;
+				while (look < len && (p_line[look] == ' ' || p_line[look] == '\t')) {
+					look++;
+				}
+				const bool followed_by_paren = (look < len && p_line[look] == '(');
+				const bool followed_by_scope =
+					(look + 1 < len && p_line[look] == ':' && p_line[look + 1] == ':');
+
+				Color tok_col = p_col_text;
+				if (_is_cpp_control_keyword(word)) {
+					tok_col = col_control;
+				} else if (_is_cpp_constant_keyword(word)) {
+					tok_col = col_const;
+				} else if (_is_cpp_builtin_type(word)) {
+					tok_col = col_type;
+				} else if (_is_cpp_lang_keyword(word)) {
+					tok_col = col_keyword;
+				} else if (followed_by_scope) {
+					tok_col = col_type;
+				} else if (ch >= 'A' && ch <= 'Z' && has_lower) {
+					tok_col = col_type;
+				} else if (has_upper && !has_lower && (i - id_start) >= 2) {
+					tok_col = followed_by_paren ? col_func : col_const;
+				} else if (followed_by_paren) {
+					tok_col = col_func;
+				}
+
+				_push_cpp_span(*r_out_spans, p_line, id_start, i, tok_col);
+			}
+			continue;
+		}
+
+		// Operators & punctuation
+		const int punct_start = i;
+		i++;
+		while (i < len) {
+			char32_t pc = p_line[i];
+			if (pc == ' ' || pc == '\t' || pc == '\r' || pc == '"' || pc == '\'' ||
+				_cpp_is_ident_start(pc) || _cpp_is_digit(pc)) {
+				break;
+			}
+			if (pc == '/' && i + 1 < len && (p_line[i + 1] == '/' || p_line[i + 1] == '*')) {
+				break;
+			}
+			if (pc == '.' && i + 1 < len && _cpp_is_digit(p_line[i + 1])) {
+				break;
+			}
+			i++;
+		}
+		if (r_out_spans) {
+			_push_cpp_span(*r_out_spans, p_line, punct_start, i, col_punct);
+		}
+	}
+
+	if (in_preproc && _line_has_trailing_backslash(p_line, comment_cut)) {
+		r_ml_state = CPP_ML_PREPROC_CONT;
+	}
+}
+
+} // namespace
+
+namespace EditorUI {
+
+namespace {
+
+using ScriptUndoSnapshot = std::tuple<Vector<String>, int, int, int, int, bool>;
+
+constexpr int SCRIPT_MAX_UNDO_STEPS = 128;
+constexpr int SCRIPT_COALESCE_NONE = 0;
+constexpr int SCRIPT_COALESCE_INSERT = 1;
+constexpr int SCRIPT_COALESCE_BACKSPACE = 2;
+constexpr int SCRIPT_COALESCE_DELETE = 3;
+
+String s_script_tracked_path;
+int s_caret_col = 0;
+int s_anchor_line = 0;
+int s_anchor_col = 0;
+int s_preferred_col = 0;
+float s_scroll_x = 0.0f;
+bool s_mouse_selecting = false;
+uint64_t s_last_double_click_ms = 0;
+int s_last_double_click_line = -1;
+String s_internal_clipboard;
+
+LocalVector<ScriptUndoSnapshot> s_undo_stack;
+LocalVector<ScriptUndoSnapshot> s_redo_stack;
+int s_last_coalesce_kind = SCRIPT_COALESCE_NONE;
+int s_last_coalesce_line = -1;
+uint64_t s_last_coalesce_ms = 0;
+
+void _clamp_script_pos(const Vector<String>& p_lines, int& r_line, int& r_col)
+{
+	if (p_lines.is_empty()) {
+		r_line = 0;
+		r_col = 0;
+		return;
+	}
+	r_line = CLAMP(r_line, 0, (int)p_lines.size() - 1);
+	r_col = CLAMP(r_col, 0, p_lines[r_line].length());
+}
+
+void _clamp_all_script_positions(const Vector<String>& p_lines, int& r_caret_line)
+{
+	_clamp_script_pos(p_lines, r_caret_line, s_caret_col);
+	_clamp_script_pos(p_lines, s_anchor_line, s_anchor_col);
+}
+
+bool _script_has_selection(int p_caret_line)
+{
+	return (p_caret_line != s_anchor_line) || (s_caret_col != s_anchor_col);
+}
+
+void _script_ordered_selection(int p_caret_line, int& r_l0, int& r_c0, int& r_l1, int& r_c1)
+{
+	if (s_anchor_line < p_caret_line ||
+		(s_anchor_line == p_caret_line && s_anchor_col <= s_caret_col)) {
+		r_l0 = s_anchor_line;
+		r_c0 = s_anchor_col;
+		r_l1 = p_caret_line;
+		r_c1 = s_caret_col;
+	} else {
+		r_l0 = p_caret_line;
+		r_c0 = s_caret_col;
+		r_l1 = s_anchor_line;
+		r_c1 = s_anchor_col;
+	}
+}
+
+void _script_collapse_selection_to_caret(int p_caret_line)
+{
+	s_anchor_line = p_caret_line;
+	s_anchor_col = s_caret_col;
+}
+
+void _script_ensure_caret_visible(
+	const Vector<String>& p_lines, int p_caret_line, int& r_scroll_line, int p_max_vis)
+{
+	const int total = MAX(1, (int)p_lines.size());
+	const int vis = MAX(1, p_max_vis);
+	if (p_caret_line < r_scroll_line) {
+		r_scroll_line = p_caret_line;
+	} else if (p_caret_line >= r_scroll_line + vis) {
+		r_scroll_line = p_caret_line - vis + 1;
+	}
+	r_scroll_line = CLAMP(r_scroll_line, 0, MAX(0, total - 1));
+}
+
+void _script_break_coalesce()
+{
+	s_last_coalesce_kind = SCRIPT_COALESCE_NONE;
+	s_last_coalesce_line = -1;
+	s_last_coalesce_ms = 0;
+}
+
+void _script_push_undo(const Vector<String>& p_lines, int p_caret_line, int p_caret_col,
+	int p_anchor_line, int p_anchor_col, bool p_dirty, int p_coalesce_kind = SCRIPT_COALESCE_NONE)
+{
+	const uint64_t now_ms = OS::get_ticks_msec();
+	if (p_coalesce_kind != SCRIPT_COALESCE_NONE &&
+		p_coalesce_kind == s_last_coalesce_kind &&
+		p_caret_line == s_last_coalesce_line &&
+		!s_undo_stack.is_empty() &&
+		(now_ms - s_last_coalesce_ms) <= 600) {
+		s_last_coalesce_ms = now_ms;
+		s_redo_stack.clear();
+		return;
+	}
+
+	if ((int)s_undo_stack.size() >= SCRIPT_MAX_UNDO_STEPS) {
+		s_undo_stack.remove_at(0);
+	}
+	s_undo_stack.push_back(ScriptUndoSnapshot(
+		p_lines, p_caret_line, p_caret_col, p_anchor_line, p_anchor_col, p_dirty));
+	s_redo_stack.clear();
+
+	s_last_coalesce_kind = p_coalesce_kind;
+	s_last_coalesce_line = p_caret_line;
+	s_last_coalesce_ms = now_ms;
+}
+
+String _script_get_selected_text(const Vector<String>& p_lines, int p_caret_line)
+{
+	if (!_script_has_selection(p_caret_line) || p_lines.is_empty()) {
+		return String();
+	}
+	int l0, c0, l1, c1;
+	_script_ordered_selection(p_caret_line, l0, c0, l1, c1);
+	_clamp_script_pos(p_lines, l0, c0);
+	_clamp_script_pos(p_lines, l1, c1);
+
+	if (l0 == l1) {
+		return p_lines[l0].substr(c0, c1 - c0);
+	}
+	String out = p_lines[l0].substr(c0);
+	for (int idx = l0 + 1; idx < l1; idx++) {
+		out += "\n";
+		out += p_lines[idx];
+	}
+	out += "\n";
+	out += p_lines[l1].substr(0, c1);
+	return out;
+}
+
+bool _script_delete_selection(Vector<String>& r_lines, int& r_caret_line)
+{
+	if (!_script_has_selection(r_caret_line) || r_lines.is_empty()) {
+		return false;
+	}
+	int l0, c0, l1, c1;
+	_script_ordered_selection(r_caret_line, l0, c0, l1, c1);
+	_clamp_script_pos(r_lines, l0, c0);
+	_clamp_script_pos(r_lines, l1, c1);
+
+	String merged = r_lines[l0].substr(0, c0) + r_lines[l1].substr(c1);
+	r_lines.write[l0] = merged;
+	for (int count = l1 - l0; count > 0; count--) {
+		r_lines.remove_at(l0 + 1);
+	}
+	if (r_lines.is_empty()) {
+		r_lines.push_back("");
+	}
+	r_caret_line = l0;
+	s_caret_col = c0;
+	_script_collapse_selection_to_caret(r_caret_line);
+	s_preferred_col = s_caret_col;
+	return true;
+}
+
+void _script_insert_text(Vector<String>& r_lines, int& r_caret_line, const String& p_text)
+{
+	if (r_lines.is_empty()) {
+		r_lines.push_back("");
+	}
+	_clamp_script_pos(r_lines, r_caret_line, s_caret_col);
+
+	String clean = p_text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ");
+	Vector<String> parts = clean.split("\n", true);
+	if (parts.is_empty()) {
+		return;
+	}
+
+	const String cur = r_lines[r_caret_line];
+	const String prefix = cur.substr(0, s_caret_col);
+	const String suffix = cur.substr(s_caret_col);
+
+	if (parts.size() == 1) {
+		r_lines.write[r_caret_line] = prefix + parts[0] + suffix;
+		s_caret_col += parts[0].length();
+	} else {
+		r_lines.write[r_caret_line] = prefix + parts[0];
+		for (int k = 1; k < parts.size() - 1; k++) {
+			r_lines.insert(r_caret_line + k, parts[k]);
+		}
+		const int last_idx = parts.size() - 1;
+		r_lines.insert(r_caret_line + last_idx, parts[last_idx] + suffix);
+		r_caret_line += last_idx;
+		s_caret_col = parts[last_idx].length();
+	}
+	_script_collapse_selection_to_caret(r_caret_line);
+	s_preferred_col = s_caret_col;
+}
+
+int _script_char_class(char32_t p_ch)
+{
+	if (p_ch == ' ' || p_ch == '\t') {
+		return 0;
+	}
+	if (_cpp_is_ident_char(p_ch)) {
+		return 1;
+	}
+	return 2;
+}
+
+int _script_prev_word_col(const String& p_line, int p_col)
+{
+	int c = CLAMP(p_col, 0, p_line.length());
+	while (c > 0 && _script_char_class(p_line[c - 1]) == 0) {
+		c--;
+	}
+	if (c > 0) {
+		int cls = _script_char_class(p_line[c - 1]);
+		while (c > 0 && _script_char_class(p_line[c - 1]) == cls) {
+			c--;
+		}
+	}
+	return c;
+}
+
+int _script_next_word_col(const String& p_line, int p_col)
+{
+	const int len = p_line.length();
+	int c = CLAMP(p_col, 0, len);
+	if (c < len) {
+		int cls = _script_char_class(p_line[c]);
+		if (cls != 0) {
+			while (c < len && _script_char_class(p_line[c]) == cls) {
+				c++;
+			}
+		} else {
+			while (c < len && _script_char_class(p_line[c]) == 0) {
+				c++;
+			}
+		}
+	}
+	return c;
+}
+
+float _script_prefix_width(const Ref<Font>& p_font, const String& p_line, int p_col, int p_font_size)
+{
+	if (p_col <= 0 || p_font.is_null() || p_line.is_empty()) {
+		return 0.0f;
+	}
+	int clamped = MIN(p_col, p_line.length());
+	return p_font->get_string_size(p_line.substr(0, clamped), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size).x;
+}
+
+int _script_hit_test_col(
+	const Ref<Font>& p_font, const String& p_line, float p_local_x, int p_font_size)
+{
+	const int len = p_line.length();
+	if (len == 0 || p_font.is_null() || p_local_x <= 0.0f) {
+		return 0;
+	}
+	int lo = 0;
+	int hi = len;
+	while (lo < hi) {
+		int mid = lo + ((hi - lo) >> 1);
+		float w = _script_prefix_width(p_font, p_line, mid + 1, p_font_size);
+		if (w < p_local_x) {
+			lo = mid + 1;
+		} else {
+			hi = mid;
+		}
+	}
+	if (lo >= len) {
+		float w_prev = _script_prefix_width(p_font, p_line, len - 1, p_font_size);
+		float w_end = _script_prefix_width(p_font, p_line, len, p_font_size);
+		return (p_local_x < (w_prev + w_end) * 0.5f) ? (len - 1) : len;
+	}
+	float w0 = _script_prefix_width(p_font, p_line, lo, p_font_size);
+	float w1 = _script_prefix_width(p_font, p_line, lo + 1, p_font_size);
+	return (p_local_x < (w0 + w1) * 0.5f) ? lo : (lo + 1);
+}
+
+void _script_set_clipboard(const String& p_text)
+{
+	s_internal_clipboard = p_text;
+	if (DisplayServer::is_initialized()) {
+		DisplayServer::clipboard_set(p_text);
+	}
+}
+
+String _script_get_clipboard()
+{
+	if (DisplayServer::is_initialized()) {
+		String sys = DisplayServer::clipboard_get();
+		if (!sys.is_empty()) {
+			return sys;
+		}
+	}
+	return s_internal_clipboard;
+}
+
+} // namespace
+
+void editor_script_reset_file(const String& p_path, const Vector<String>& p_prev_lines,
+	bool p_prev_dirty, int p_prev_caret_line, bool p_preserve_undo_if_same,
+	const Vector<String>& p_new_lines)
+{
+	_script_break_coalesce();
+	s_mouse_selecting = false;
+
+	if (p_preserve_undo_if_same && !p_path.is_empty() && p_path == s_script_tracked_path &&
+		!p_prev_lines.is_empty()) {
+		bool differs = (p_prev_lines.size() != p_new_lines.size());
+		if (!differs) {
+			for (int i = 0; i < p_prev_lines.size(); i++) {
+				if (p_prev_lines[i] != p_new_lines[i]) {
+					differs = true;
+					break;
+				}
+			}
+		}
+		if (differs) {
+			int cl = p_prev_caret_line;
+			int cc = s_caret_col;
+			_clamp_script_pos(p_prev_lines, cl, cc);
+			_script_push_undo(p_prev_lines, cl, cc, cl, cc, p_prev_dirty, SCRIPT_COALESCE_NONE);
+		}
+		int new_cl = CLAMP(p_prev_caret_line, 0, MAX(0, (int)p_new_lines.size() - 1));
+		_clamp_script_pos(p_new_lines, new_cl, s_caret_col);
+		s_anchor_line = new_cl;
+		s_anchor_col = s_caret_col;
+		s_preferred_col = s_caret_col;
+		return;
+	}
+
+	s_script_tracked_path = p_path;
+	s_caret_col = 0;
+	s_anchor_line = 0;
+	s_anchor_col = 0;
+	s_preferred_col = 0;
+	s_scroll_x = 0.0f;
+	s_undo_stack.clear();
+	s_redo_stack.clear();
+}
+
+void editor_script_set_caret(
+	const Vector<String>& p_lines, int& r_caret_line, int p_line, int p_col)
+{
+	r_caret_line = p_line;
+	s_caret_col = p_col;
+	_clamp_script_pos(p_lines, r_caret_line, s_caret_col);
+	_script_collapse_selection_to_caret(r_caret_line);
+	s_preferred_col = s_caret_col;
+	s_mouse_selecting = false;
+	_script_break_coalesce();
+}
+
+bool editor_script_is_dragging()
+{
+	return s_mouse_selecting;
+}
+
+bool editor_script_handle_mouse_button(const InputEvent& p_event, const Ref<Font>& p_font,
+	const Rect2& p_vp, float p_gutter_w, float p_line_h, const Vector<String>& p_lines,
+	int& r_scroll_line, int& r_caret_line)
+{
+	if (p_event.type != InputEventType::MOUSE_BUTTON ||
+		p_event.mouse_button.button_index != MouseButton::LEFT) {
+		return false;
+	}
+	if (!p_event.is_pressed()) {
+		if (s_mouse_selecting) {
+			s_mouse_selecting = false;
+			return true;
+		}
+		return false;
+	}
+	if (p_lines.is_empty()) {
+		return false;
+	}
+
+	_clamp_all_script_positions(p_lines, r_caret_line);
+	_script_break_coalesce();
+
+	const Point2 mpos = p_event.mouse_button.position;
+	if (mpos.y < p_vp.position.y + 31.0f) {
+		return false;
+	}
+	const float top_y = p_vp.position.y + 36.0f;
+	const float base_x = p_vp.position.x + p_gutter_w + 10.0f;
+	const int row_offset = (int)Math::floor((mpos.y - top_y) / MAX(1.0f, p_line_h));
+	const int hit_line = CLAMP(r_scroll_line + row_offset, 0, (int)p_lines.size() - 1);
+	const float local_x = (mpos.x - base_x) + s_scroll_x;
+	const int hit_col = _script_hit_test_col(p_font, p_lines[hit_line], local_x, 13);
+
+	const uint64_t now_ms = OS::get_ticks_msec();
+
+	// Triple-click selects the entire line
+	if (!p_event.mouse_button.double_click && hit_line == s_last_double_click_line &&
+		(now_ms - s_last_double_click_ms) < 400) {
+		s_last_double_click_ms = 0;
+		s_last_double_click_line = -1;
+		s_anchor_line = hit_line;
+		s_anchor_col = 0;
+		if (hit_line + 1 < p_lines.size()) {
+			r_caret_line = hit_line + 1;
+			s_caret_col = 0;
+		} else {
+			r_caret_line = hit_line;
+			s_caret_col = p_lines[hit_line].length();
+		}
+		s_preferred_col = s_caret_col;
+		s_mouse_selecting = false;
+		return true;
+	}
+
+	// Double-click selects the word / token under the cursor
+	if (p_event.mouse_button.double_click) {
+		s_last_double_click_ms = now_ms;
+		s_last_double_click_line = hit_line;
+		const String& ln = p_lines[hit_line];
+		const int len = ln.length();
+		if (len == 0) {
+			r_caret_line = hit_line;
+			s_caret_col = 0;
+			_script_collapse_selection_to_caret(r_caret_line);
+		} else {
+			int pivot = CLAMP(hit_col, 0, len - 1);
+			if (hit_col == len && len > 0) {
+				pivot = len - 1;
+			} else if (hit_col > 0 && !_cpp_is_ident_char(ln[pivot]) && _cpp_is_ident_char(ln[hit_col - 1])) {
+				pivot = hit_col - 1;
+			}
+			const int cls = _script_char_class(ln[pivot]);
+			int w0 = pivot;
+			int w1 = pivot + 1;
+			while (w0 > 0 && _script_char_class(ln[w0 - 1]) == cls) {
+				w0--;
+			}
+			while (w1 < len && _script_char_class(ln[w1]) == cls) {
+				w1++;
+			}
+			s_anchor_line = hit_line;
+			s_anchor_col = w0;
+			r_caret_line = hit_line;
+			s_caret_col = w1;
+		}
+		s_preferred_col = s_caret_col;
+		s_mouse_selecting = false;
+		return true;
+	}
+
+	// Clicking in the line-number gutter selects the whole line (with Shift extending)
+	if (mpos.x < p_vp.position.x + p_gutter_w + 2.0f) {
+		if (!p_event.is_shift_pressed()) {
+			s_anchor_line = hit_line;
+			s_anchor_col = 0;
+		}
+		if (hit_line + 1 < p_lines.size()) {
+			r_caret_line = hit_line + 1;
+			s_caret_col = 0;
+		} else {
+			r_caret_line = hit_line;
+			s_caret_col = p_lines[hit_line].length();
+		}
+		s_preferred_col = s_caret_col;
+		s_mouse_selecting = true;
+		return true;
+	}
+
+	r_caret_line = hit_line;
+	s_caret_col = hit_col;
+	if (!p_event.is_shift_pressed()) {
+		_script_collapse_selection_to_caret(r_caret_line);
+	}
+	s_preferred_col = s_caret_col;
+	s_mouse_selecting = true;
+	return true;
+}
+
+bool editor_script_handle_mouse_motion(const InputEvent& p_event, const Ref<Font>& p_font,
+	const Rect2& p_vp, float p_gutter_w, float p_line_h, const Vector<String>& p_lines,
+	int& r_scroll_line, int& r_caret_line)
+{
+	if (!s_mouse_selecting || p_event.type != InputEventType::MOUSE_MOTION || p_lines.is_empty()) {
+		return false;
+	}
+	if ((p_event.mouse_motion.button_mask & (uint32_t)MouseButtonMask::LEFT) == 0) {
+		s_mouse_selecting = false;
+		return false;
+	}
+
+	const Point2 mpos = p_event.mouse_motion.position;
+	const float top_y = p_vp.position.y + 36.0f;
+	const float bot_y = p_vp.position.y + p_vp.size.y - 6.0f;
+	const int max_vis = MAX(1, (int)((p_vp.size.y - 42.0f) / MAX(1.0f, p_line_h)));
+
+	if (mpos.y < top_y && r_scroll_line > 0) {
+		r_scroll_line = MAX(0, r_scroll_line - 1);
+	} else if (mpos.y > bot_y && r_scroll_line + max_vis < p_lines.size()) {
+		r_scroll_line = MIN((int)p_lines.size() - 1, r_scroll_line + 1);
+	}
+
+	const float base_x = p_vp.position.x + p_gutter_w + 10.0f;
+	const int row_offset = (int)Math::floor((mpos.y - top_y) / MAX(1.0f, p_line_h));
+	const int hit_line = CLAMP(r_scroll_line + row_offset, 0, (int)p_lines.size() - 1);
+	const float local_x = (mpos.x - base_x) + s_scroll_x;
+	const int hit_col = _script_hit_test_col(p_font, p_lines[hit_line], local_x, 13);
+
+	if (hit_line != r_caret_line || hit_col != s_caret_col) {
+		r_caret_line = hit_line;
+		s_caret_col = hit_col;
+		s_preferred_col = s_caret_col;
+		return true;
+	}
+	return false;
+}
+
+bool editor_script_handle_key(const InputEvent& p_event, const Rect2& p_vp, float p_line_h,
+	Vector<String>& r_lines, int& r_scroll_line, int& r_caret_line, bool& r_dirty)
+{
+	if (p_event.type != InputEventType::KEY || !p_event.is_pressed()) {
+		return false;
+	}
+	if (r_lines.is_empty()) {
+		r_lines.push_back("");
+	}
+	_clamp_all_script_positions(r_lines, r_caret_line);
+
+	const Key code = (p_event.key.keycode != Key::NONE) ? p_event.key.keycode
+														: p_event.key.physical_keycode;
+	const bool ctrl = p_event.is_ctrl_pressed() || p_event.is_meta_pressed();
+	const bool shift = p_event.is_shift_pressed();
+	const int max_vis = MAX(1, (int)((p_vp.size.y - 42.0f) / MAX(1.0f, p_line_h)));
+
+	// Escape clears active selection first before unfocusing editor
+	if (code == Key::ESCAPE) {
+		if (_script_has_selection(r_caret_line)) {
+			_script_collapse_selection_to_caret(r_caret_line);
+			_script_break_coalesce();
+			return true;
+		}
+		return false;
+	}
+
+	// Undo: Ctrl+Z / Cmd+Z (without Shift)
+	if (ctrl && !shift && code == Key::Z) {
+		_script_break_coalesce();
+		if (s_undo_stack.is_empty()) {
+			return true;
+		}
+		if ((int)s_redo_stack.size() >= SCRIPT_MAX_UNDO_STEPS) {
+			s_redo_stack.remove_at(0);
+		}
+		s_redo_stack.push_back(ScriptUndoSnapshot(
+			r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty));
+
+		const ScriptUndoSnapshot snap = s_undo_stack[s_undo_stack.size() - 1];
+		s_undo_stack.remove_at(s_undo_stack.size() - 1);
+
+		r_lines = std::get<0>(snap);
+		if (r_lines.is_empty()) {
+			r_lines.push_back("");
+		}
+		r_caret_line = std::get<1>(snap);
+		s_caret_col = std::get<2>(snap);
+		s_anchor_line = std::get<3>(snap);
+		s_anchor_col = std::get<4>(snap);
+		r_dirty = std::get<5>(snap);
+		_clamp_all_script_positions(r_lines, r_caret_line);
+		s_preferred_col = s_caret_col;
+		_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+		return true;
+	}
+
+	// Redo: Ctrl+Y / Cmd+Y or Ctrl+Shift+Z / Cmd+Shift+Z
+	if (ctrl && (code == Key::Y || (shift && code == Key::Z))) {
+		_script_break_coalesce();
+		if (s_redo_stack.is_empty()) {
+			return true;
+		}
+		if ((int)s_undo_stack.size() >= SCRIPT_MAX_UNDO_STEPS) {
+			s_undo_stack.remove_at(0);
+		}
+		s_undo_stack.push_back(ScriptUndoSnapshot(
+			r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty));
+
+		const ScriptUndoSnapshot snap = s_redo_stack[s_redo_stack.size() - 1];
+		s_redo_stack.remove_at(s_redo_stack.size() - 1);
+
+		r_lines = std::get<0>(snap);
+		if (r_lines.is_empty()) {
+			r_lines.push_back("");
+		}
+		r_caret_line = std::get<1>(snap);
+		s_caret_col = std::get<2>(snap);
+		s_anchor_line = std::get<3>(snap);
+		s_anchor_col = std::get<4>(snap);
+		r_dirty = std::get<5>(snap);
+		_clamp_all_script_positions(r_lines, r_caret_line);
+		s_preferred_col = s_caret_col;
+		_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+		return true;
+	}
+
+	// Select All: Ctrl+A / Cmd+A
+	if (ctrl && code == Key::A) {
+		_script_break_coalesce();
+		s_anchor_line = 0;
+		s_anchor_col = 0;
+		r_caret_line = (int)r_lines.size() - 1;
+		s_caret_col = r_lines[r_caret_line].length();
+		s_preferred_col = s_caret_col;
+		return true;
+	}
+
+	// Copy: Ctrl+C / Cmd+C
+	if (ctrl && code == Key::C) {
+		_script_break_coalesce();
+		if (_script_has_selection(r_caret_line)) {
+			_script_set_clipboard(_script_get_selected_text(r_lines, r_caret_line));
+		} else {
+			_script_set_clipboard(r_lines[r_caret_line] + "\n");
+		}
+		return true;
+	}
+
+	// Cut: Ctrl+X / Cmd+X
+	if (ctrl && code == Key::X) {
+		_script_push_undo(
+			r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty);
+		if (_script_has_selection(r_caret_line)) {
+			_script_set_clipboard(_script_get_selected_text(r_lines, r_caret_line));
+			_script_delete_selection(r_lines, r_caret_line);
+		} else {
+			_script_set_clipboard(r_lines[r_caret_line] + "\n");
+			if (r_lines.size() > 1) {
+				r_lines.remove_at(r_caret_line);
+				if (r_caret_line >= r_lines.size()) {
+					r_caret_line = (int)r_lines.size() - 1;
+				}
+			} else {
+				r_lines.write[0] = "";
+			}
+			s_caret_col = MIN(s_caret_col, r_lines[r_caret_line].length());
+			_script_collapse_selection_to_caret(r_caret_line);
+			s_preferred_col = s_caret_col;
+		}
+		r_dirty = true;
+		_script_break_coalesce();
+		_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+		return true;
+	}
+
+	// Paste: Ctrl+V / Cmd+V
+	if (ctrl && code == Key::V) {
+		String clip = _script_get_clipboard();
+		if (clip.is_empty()) {
+			return true;
+		}
+		_script_push_undo(
+			r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty);
+		_script_delete_selection(r_lines, r_caret_line);
+		_script_insert_text(r_lines, r_caret_line, clip);
+		r_dirty = true;
+		_script_break_coalesce();
+		_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+		return true;
+	}
+
+	// Horizontal & Line-Boundary Navigation: Left, Right, Home, End
+	if (code == Key::LEFT || code == Key::RIGHT || code == Key::HOME || code == Key::END) {
+		_script_break_coalesce();
+		const bool had_sel = _script_has_selection(r_caret_line);
+		int l0, c0, l1, c1;
+		_script_ordered_selection(r_caret_line, l0, c0, l1, c1);
+
+		if (code == Key::LEFT) {
+			if (!shift && had_sel) {
+				r_caret_line = l0;
+				s_caret_col = c0;
+			} else if (ctrl) {
+				if (s_caret_col > 0) {
+					s_caret_col = _script_prev_word_col(r_lines[r_caret_line], s_caret_col);
+				} else if (r_caret_line > 0) {
+					r_caret_line--;
+					s_caret_col = r_lines[r_caret_line].length();
+				}
+			} else {
+				if (s_caret_col > 0) {
+					s_caret_col--;
+				} else if (r_caret_line > 0) {
+					r_caret_line--;
+					s_caret_col = r_lines[r_caret_line].length();
+				}
+			}
+		} else if (code == Key::RIGHT) {
+			if (!shift && had_sel) {
+				r_caret_line = l1;
+				s_caret_col = c1;
+			} else if (ctrl) {
+				if (s_caret_col < r_lines[r_caret_line].length()) {
+					s_caret_col = _script_next_word_col(r_lines[r_caret_line], s_caret_col);
+				} else if (r_caret_line + 1 < r_lines.size()) {
+					r_caret_line++;
+					s_caret_col = 0;
+				}
+			} else {
+				if (s_caret_col < r_lines[r_caret_line].length()) {
+					s_caret_col++;
+				} else if (r_caret_line + 1 < r_lines.size()) {
+					r_caret_line++;
+					s_caret_col = 0;
+				}
+			}
+		} else if (code == Key::HOME) {
+			if (ctrl) {
+				r_caret_line = 0;
+				s_caret_col = 0;
+			} else {
+				const String& ln = r_lines[r_caret_line];
+				int first_non_ws = 0;
+				while (first_non_ws < ln.length() &&
+					   (ln[first_non_ws] == ' ' || ln[first_non_ws] == '\t')) {
+					first_non_ws++;
+				}
+				s_caret_col = (s_caret_col == first_non_ws) ? 0 : first_non_ws;
+			}
+		} else if (code == Key::END) {
+			if (ctrl) {
+				r_caret_line = (int)r_lines.size() - 1;
+			}
+			s_caret_col = r_lines[r_caret_line].length();
+		}
+
+		if (!shift) {
+			_script_collapse_selection_to_caret(r_caret_line);
+		}
+		s_preferred_col = s_caret_col;
+		_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+		return true;
+	}
+
+	// Vertical Navigation: Up, Down, PageUp, PageDown
+	if (code == Key::UP || code == Key::DOWN || code == Key::PAGEUP || code == Key::PAGEDOWN) {
+		_script_break_coalesce();
+		const int step = (code == Key::PAGEUP || code == Key::PAGEDOWN) ? MAX(1, max_vis - 2) : 1;
+		const int dir = (code == Key::UP || code == Key::PAGEUP) ? -1 : 1;
+
+		if (!shift && _script_has_selection(r_caret_line) && step == 1) {
+			int l0, c0, l1, c1;
+			_script_ordered_selection(r_caret_line, l0, c0, l1, c1);
+			r_caret_line = (dir < 0) ? l0 : l1;
+			s_preferred_col = (dir < 0) ? c0 : c1;
+		}
+
+		int next_line = r_caret_line + dir * step;
+		if (next_line < 0) {
+			r_caret_line = 0;
+			if (step == 1 && r_caret_line == 0) {
+				s_caret_col = 0;
+				s_preferred_col = 0;
+			} else {
+				s_caret_col = MIN(s_preferred_col, r_lines[0].length());
+			}
+		} else if (next_line >= r_lines.size()) {
+			r_caret_line = (int)r_lines.size() - 1;
+			if (step == 1) {
+				s_caret_col = r_lines[r_caret_line].length();
+			} else {
+				s_caret_col = MIN(s_preferred_col, r_lines[r_caret_line].length());
+			}
+		} else {
+			r_caret_line = next_line;
+			s_caret_col = MIN(s_preferred_col, r_lines[r_caret_line].length());
+		}
+
+		if (!shift) {
+			_script_collapse_selection_to_caret(r_caret_line);
+		}
+		_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+		return true;
+	}
+
+	// Tab / Shift+Tab (single-cursor indent or multi-line block indent/unindent)
+	if (code == Key::TAB) {
+		int l0, c0, l1, c1;
+		_script_ordered_selection(r_caret_line, l0, c0, l1, c1);
+		const bool multi_line_sel = _script_has_selection(r_caret_line) && (l0 != l1);
+
+		if (shift || multi_line_sel) {
+			_script_push_undo(
+				r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty);
+			int last_line = l1;
+			if (multi_line_sel && c1 == 0 && last_line > l0) {
+				last_line--;
+			}
+			for (int idx = l0; idx <= last_line; idx++) {
+				String ln = r_lines[idx];
+				if (shift) {
+					int rem = 0;
+					while (rem < 4 && rem < ln.length() && ln[rem] == ' ') {
+						rem++;
+					}
+					if (rem > 0) {
+						r_lines.write[idx] = ln.substr(rem);
+						if (idx == s_anchor_line) {
+							s_anchor_col = MAX(0, s_anchor_col - rem);
+						}
+						if (idx == r_caret_line) {
+							s_caret_col = MAX(0, s_caret_col - rem);
+						}
+					}
+				} else {
+					r_lines.write[idx] = "    " + ln;
+					if (idx == s_anchor_line) {
+						s_anchor_col += 4;
+					}
+					if (idx == r_caret_line) {
+						s_caret_col += 4;
+					}
+				}
+			}
+			s_preferred_col = s_caret_col;
+			r_dirty = true;
+			_script_break_coalesce();
+			return true;
+		}
+
+		_script_push_undo(
+			r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty);
+		_script_delete_selection(r_lines, r_caret_line);
+		const int spaces = 4 - (s_caret_col % 4);
+		String pad;
+		for (int sp = 0; sp < spaces; sp++) {
+			pad += " ";
+		}
+		_script_insert_text(r_lines, r_caret_line, pad);
+		r_dirty = true;
+		_script_break_coalesce();
+		_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+		return true;
+	}
+
+	// Enter / Return with automatic C/C++ block indentation
+	if (code == Key::ENTER || code == Key::KP_ENTER) {
+		_script_push_undo(
+			r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty);
+		_script_delete_selection(r_lines, r_caret_line);
+
+		const String cur = r_lines[r_caret_line];
+		const String before = cur.substr(0, s_caret_col);
+		const String after = cur.substr(s_caret_col);
+
+		int lead = 0;
+		while (lead < before.length() && before[lead] == ' ') {
+			lead++;
+		}
+		String indent = before.substr(0, lead);
+		String trimmed_before = before.strip_edges(false, true);
+		if (trimmed_before.ends_with("{") || trimmed_before.ends_with(":")) {
+			indent += "    ";
+		}
+
+		r_lines.write[r_caret_line] = before;
+		r_lines.insert(r_caret_line + 1, indent + after.strip_edges(true, false));
+		r_caret_line++;
+		s_caret_col = indent.length();
+		_script_collapse_selection_to_caret(r_caret_line);
+		s_preferred_col = s_caret_col;
+		r_dirty = true;
+		_script_break_coalesce();
+		_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+		return true;
+	}
+
+	// Backspace
+	if (code == Key::BACKSPACE) {
+		if (_script_has_selection(r_caret_line)) {
+			_script_push_undo(
+				r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty);
+			_script_delete_selection(r_lines, r_caret_line);
+			r_dirty = true;
+			_script_break_coalesce();
+			_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+			return true;
+		}
+		if (s_caret_col == 0 && r_caret_line == 0) {
+			return true;
+		}
+		if (s_caret_col > 0) {
+			_script_push_undo(r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col,
+				r_dirty, ctrl ? SCRIPT_COALESCE_NONE : SCRIPT_COALESCE_BACKSPACE);
+			const String cur = r_lines[r_caret_line];
+			int del_from = s_caret_col - 1;
+			if (ctrl) {
+				del_from = _script_prev_word_col(cur, s_caret_col);
+			} else {
+				bool all_lead_spaces = true;
+				for (int k = 0; k < s_caret_col; k++) {
+					if (cur[k] != ' ') {
+						all_lead_spaces = false;
+						break;
+					}
+				}
+				if (all_lead_spaces && s_caret_col >= 4 && (s_caret_col % 4) == 0) {
+					del_from = s_caret_col - 4;
+				}
+			}
+			r_lines.write[r_caret_line] = cur.substr(0, del_from) + cur.substr(s_caret_col);
+			s_caret_col = del_from;
+		} else {
+			_script_push_undo(
+				r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty);
+			const int prev_len = r_lines[r_caret_line - 1].length();
+			r_lines.write[r_caret_line - 1] = r_lines[r_caret_line - 1] + r_lines[r_caret_line];
+			r_lines.remove_at(r_caret_line);
+			r_caret_line--;
+			s_caret_col = prev_len;
+			_script_break_coalesce();
+		}
+		_script_collapse_selection_to_caret(r_caret_line);
+		s_preferred_col = s_caret_col;
+		r_dirty = true;
+		_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+		return true;
+	}
+
+	// Forward Delete
+	if (code == Key::KEY_DELETE) {
+		if (_script_has_selection(r_caret_line)) {
+			_script_push_undo(
+				r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty);
+			_script_delete_selection(r_lines, r_caret_line);
+			r_dirty = true;
+			_script_break_coalesce();
+			_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+			return true;
+		}
+		const String cur = r_lines[r_caret_line];
+		if (s_caret_col < cur.length()) {
+			_script_push_undo(r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col,
+				r_dirty, ctrl ? SCRIPT_COALESCE_NONE : SCRIPT_COALESCE_DELETE);
+			const int del_to = ctrl ? _script_next_word_col(cur, s_caret_col) : (s_caret_col + 1);
+			r_lines.write[r_caret_line] = cur.substr(0, s_caret_col) + cur.substr(del_to);
+		} else if (r_caret_line + 1 < r_lines.size()) {
+			_script_push_undo(
+				r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty);
+			r_lines.write[r_caret_line] = cur + r_lines[r_caret_line + 1];
+			r_lines.remove_at(r_caret_line + 1);
+			_script_break_coalesce();
+		} else {
+			return true;
+		}
+		_script_collapse_selection_to_caret(r_caret_line);
+		s_preferred_col = s_caret_col;
+		r_dirty = true;
+		return true;
+	}
+
+	// Printable Unicode character typing
+	char32_t ch = p_event.key.unicode;
+	if (ch >= 32 && ch != 127 && !ctrl) {
+		const bool had_sel = _script_has_selection(r_caret_line);
+		const int coalesce_mode =
+			(had_sel || ch == ' ') ? SCRIPT_COALESCE_NONE : SCRIPT_COALESCE_INSERT;
+		_script_push_undo(r_lines, r_caret_line, s_caret_col, s_anchor_line, s_anchor_col, r_dirty,
+			coalesce_mode);
+		if (had_sel) {
+			_script_delete_selection(r_lines, r_caret_line);
+		}
+		_script_insert_text(r_lines, r_caret_line, String::chr(ch));
+		if (ch == ' ') {
+			_script_break_coalesce();
+		}
+		r_dirty = true;
+		_script_ensure_caret_visible(r_lines, r_caret_line, r_scroll_line, max_vis);
+		return true;
+	}
+
+	return false;
+}
+
+void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect2& p_vp,
+	float p_gutter_w, float p_line_h, const String& p_open_file_name,
+	const Vector<String>& p_lines, int p_scroll_line, int p_max_vis, int p_caret_line,
+	bool p_focused, const Color& p_col_text, const Color& p_col_subtext)
+{
+	const int total_lines = p_lines.size();
+	const int start_line = CLAMP(p_scroll_line, 0, MAX(0, total_lines));
+	const bool use_cpp_syntax = _is_cpp_syntax_filename(p_open_file_name);
+	const int font_size = 13;
+
+	int clamped_caret_line = p_caret_line;
+	_clamp_all_script_positions(p_lines, clamped_caret_line);
+
+	const float max_w = MAX(0.0f, (p_vp.size.x - p_gutter_w - 6.0f) - 16.0f);
+	if (p_focused && p_font.is_valid() && total_lines > 0 && max_w > 24.0f) {
+		const float caret_px =
+			_script_prefix_width(p_font, p_lines[clamped_caret_line], s_caret_col, font_size);
+		if (caret_px - s_scroll_x > max_w - 10.0f) {
+			s_scroll_x = caret_px - (max_w - 10.0f);
+		} else if (caret_px - s_scroll_x < 0.0f) {
+			s_scroll_x = MAX(0.0f, caret_px - 24.0f);
+		}
+	}
+
+	const bool has_sel = _script_has_selection(clamped_caret_line);
+	int sel_l0 = 0, sel_c0 = 0, sel_l1 = 0, sel_c1 = 0;
+	if (has_sel) {
+		_script_ordered_selection(clamped_caret_line, sel_l0, sel_c0, sel_l1, sel_c1);
+	}
+
+	int ml_state = CPP_ML_NORMAL;
+	String raw_delim;
+	if (use_cpp_syntax) {
+		for (int idx = 0; idx < start_line; idx++) {
+			_tokenize_cpp_line(p_lines[idx], ml_state, raw_delim, nullptr, p_col_text);
+		}
+	}
+
+	LocalVector<std::pair<std::pair<int, int>, Color>> spans;
+	float ly = p_vp.position.y + 36.0f;
+
+	for (int idx = start_line; idx < total_lines && (idx - start_line) < p_max_vis; idx++) {
+		const bool is_caret = (p_focused && idx == clamped_caret_line);
+		Rect2 lrect(p_vp.position.x + p_gutter_w + 2.0f, ly, p_vp.size.x - p_gutter_w - 6.0f, p_line_h);
+		if (is_caret && !has_sel) {
+			Renderer::canvas_item_add_rect(p_ci, lrect, Color(0.13f, 0.18f, 0.25f, 1.0f));
+		}
+
+		if (p_font.is_valid()) {
+			const float ascent = p_font->get_ascent(font_size);
+			const float descent = p_font->get_descent(font_size);
+			const float by = (ascent > 0.0f)
+				? Math::round(lrect.position.y + (lrect.size.y + ascent - descent) * 0.5f)
+				: Math::round(lrect.position.y + lrect.size.y * 0.65f);
+
+			const Color line_num_col = is_caret ? Color(0.76f, 0.85f, 0.96f, 1.0f) : p_col_subtext;
+			p_font->draw_string(p_ci, Point2(p_vp.position.x + 6.0f, by), itos(idx + 1),
+				HORIZONTAL_ALIGNMENT_RIGHT, p_gutter_w - 12.0f, 12, line_num_col);
+
+			const float base_x = lrect.position.x + 8.0f;
+			const String& line = p_lines[idx];
+
+			if (max_w > 0.0f) {
+				// Draw text selection highlight behind text spans
+				if (has_sel && idx >= sel_l0 && idx <= sel_l1) {
+					const int c0 = (idx == sel_l0) ? CLAMP(sel_c0, 0, line.length()) : 0;
+					const int c1 = (idx == sel_l1) ? CLAMP(sel_c1, 0, line.length()) : line.length();
+					float x0 = _script_prefix_width(p_font, line, c0, font_size) - s_scroll_x;
+					float x1 = _script_prefix_width(p_font, line, c1, font_size) - s_scroll_x +
+							   ((idx < sel_l1) ? 7.0f : 0.0f);
+					x0 = CLAMP(x0, 0.0f, max_w);
+					x1 = CLAMP(x1, 0.0f, max_w);
+					if (x1 > x0) {
+						const Color sel_col = p_focused
+							? Color(0.22f, 0.56f, 0.92f, 0.36f)
+							: Color(0.22f, 0.46f, 0.72f, 0.22f);
+						Renderer::canvas_item_add_rect(p_ci,
+							Rect2(base_x + x0, lrect.position.y + 1.0f, x1 - x0, p_line_h - 2.0f),
+							sel_col);
+					}
+				}
+
+				int vis_col = 0;
+				if (s_scroll_x > 0.5f && !line.is_empty()) {
+					int lo = 0;
+					int hi = line.length();
+					while (lo < hi) {
+						int mid = lo + ((hi - lo) >> 1);
+						if (_script_prefix_width(p_font, line, mid, font_size) < s_scroll_x) {
+							lo = mid + 1;
+						} else {
+							hi = mid;
+						}
+					}
+					vis_col = lo;
+				}
+
+				if (use_cpp_syntax) {
+					spans.clear();
+					_tokenize_cpp_line(line, ml_state, raw_delim, &spans, p_col_text);
+					for (uint32_t s = 0; s < spans.size(); s++) {
+						const int sp_end = spans[s].first.second;
+						if (sp_end <= vis_col) {
+							continue;
+						}
+						const int draw_start = MAX(spans[s].first.first, vis_col);
+						const float x_off =
+							_script_prefix_width(p_font, line, draw_start, font_size) - s_scroll_x;
+						if (x_off >= max_w) {
+							break;
+						}
+						String seg = line.substr(draw_start, sp_end - draw_start);
+						p_font->draw_string(p_ci, Point2(base_x + x_off, by), seg,
+							HORIZONTAL_ALIGNMENT_LEFT, max_w - x_off, font_size, spans[s].second);
+					}
+				} else if (vis_col < line.length()) {
+					String trimmed = line.strip_edges();
+					Color line_col = (trimmed.begins_with("#") || trimmed.begins_with(";"))
+						? Color(0.46f, 0.64f, 0.50f, 1.0f)
+						: p_col_text;
+					const float x_off =
+						_script_prefix_width(p_font, line, vis_col, font_size) - s_scroll_x;
+					if (x_off < max_w) {
+						p_font->draw_string(p_ci, Point2(base_x + x_off, by), line.substr(vis_col),
+							HORIZONTAL_ALIGNMENT_LEFT, max_w - x_off, font_size, line_col);
+					}
+				}
+
+				if (is_caret) {
+					const float caret_off =
+						_script_prefix_width(p_font, line, s_caret_col, font_size) - s_scroll_x;
+					if (caret_off >= -1.0f && caret_off <= max_w + 2.0f) {
+						const float bar_h = MIN(p_line_h - 4.0f, 16.0f);
+						const float bar_y = Math::round(lrect.position.y + (lrect.size.y - bar_h) * 0.5f);
+						Renderer::canvas_item_add_rect(p_ci,
+							Rect2(base_x + MAX(0.0f, caret_off), bar_y, 2.0f, bar_h),
+							Color(0.38f, 0.80f, 1.0f, 0.95f));
+					}
+				}
+			}
+		}
+
+		ly += p_line_h;
+	}
+}
+
+} // namespace EditorUI
+
 // plist.cpp
 
 /* Copyright (c) 2026-present Bland Logic LLC.                            */

@@ -367,6 +367,25 @@ namespace EditorUI
 	bool _can_modify_selected_node();
 	bool _can_delete_selected_node();
 	bool _can_build_game();
+
+	void editor_script_reset_file(const String& p_path, const Vector<String>& p_prev_lines,
+		bool p_prev_dirty, int p_prev_caret_line, bool p_preserve_undo_if_same,
+		const Vector<String>& p_new_lines);
+	void editor_script_set_caret(
+		const Vector<String>& p_lines, int& r_caret_line, int p_line, int p_col);
+	bool editor_script_is_dragging();
+	bool editor_script_handle_mouse_button(const InputEvent& p_event, const Ref<Font>& p_font,
+		const Rect2& p_vp, float p_gutter_w, float p_line_h, const Vector<String>& p_lines,
+		int& r_scroll_line, int& r_caret_line);
+	bool editor_script_handle_mouse_motion(const InputEvent& p_event, const Ref<Font>& p_font,
+		const Rect2& p_vp, float p_gutter_w, float p_line_h, const Vector<String>& p_lines,
+		int& r_scroll_line, int& r_caret_line);
+	bool editor_script_handle_key(const InputEvent& p_event, const Rect2& p_vp, float p_line_h,
+		Vector<String>& r_lines, int& r_scroll_line, int& r_caret_line, bool& r_dirty);
+	void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect2& p_vp,
+		float p_gutter_w, float p_line_h, const String& p_open_file_name,
+		const Vector<String>& p_lines, int p_scroll_line, int p_max_vis, int p_caret_line,
+		bool p_focused, const Color& p_col_text, const Color& p_col_subtext);
 } // namespace EditorUI
 
 namespace ProjectManager
@@ -3929,7 +3948,7 @@ static void _apply_editor_cpp_sync_ui_feedback(
 		int prev_scroll = d->script_scroll_line;
 		bool was_script_view = (d->view_mode == EditorUI::VIEW_SCRIPT);
 		EditorUI::open_text_file(p_mod_file);
-		d->caret_line = CLAMP(p_mod_line, 0, MAX(0, (int)d->script_lines.size() - 1));
+		EditorUI::editor_script_set_caret(d->script_lines, d->caret_line, p_mod_line, 0);
 		d->script_scroll_line = was_script_view
 									? CLAMP(prev_scroll, 0, MAX(0, (int)d->script_lines.size() - 1))
 									: MAX(0, d->caret_line - 6);
@@ -4248,6 +4267,11 @@ void EditorUI::open_text_file(const String& p_path)
 		}
 	}
 
+	const String prev_path = data->open_file_path;
+	const Vector<String> prev_lines = data->script_lines;
+	const bool prev_dirty = data->script_dirty;
+	const int prev_caret = data->caret_line;
+
 	data->script_lines.clear();
 	if (n > 0) {
 		String text = String::utf8((const char*)ptr, n);
@@ -4264,11 +4288,14 @@ void EditorUI::open_text_file(const String& p_path)
 	if (data->script_lines.is_empty()) {
 		data->script_lines.push_back("");
 	}
+	const bool same_path = (!prev_path.is_empty() && prev_path == p_path);
 	data->open_file_path = p_path;
 	data->open_file_name = p_path.get_file();
-	data->caret_line = 0;
+	data->caret_line = same_path ? CLAMP(prev_caret, 0, (int)data->script_lines.size() - 1) : 0;
 	data->script_scroll_line = 0;
 	data->script_dirty = false;
+	editor_script_reset_file(
+		p_path, prev_lines, prev_dirty, prev_caret, same_path, data->script_lines);
 	std::get<8>(data->ui) = true;
 }
 
@@ -5048,6 +5075,15 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			return;
 		}
 
+		if (editor_script_is_dragging()) {
+			if (editor_script_handle_mouse_motion(p_event, std::get<5>(data->ui),
+					data->center_viewport_rect, 44.0f, 22.0f, data->script_lines,
+					data->script_scroll_line, data->caret_line)) {
+				std::get<8>(data->ui) = true;
+			}
+			return;
+		}
+
 		if (data->dragging_cpp_node_2d && data->cpp_preview_active && _can_modify_selected_node()) {
 			const float z = MAX(0.15f, data->zoom_2d);
 			Vector2 vp_origin =
@@ -5406,14 +5442,9 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			if (data->center_viewport_rect.has_point(std::get<4>(data->ui))) {
 				if (data->view_mode == VIEW_SCRIPT) {
 					data->focus_field = FOCUS_SCRIPT_EDITOR;
-					int clicked_row = data->script_scroll_line +
-									  (int)((std::get<4>(data->ui).y -
-												(data->center_viewport_rect.position.y + 38.0f)) /
-											22.0f);
-					if (!data->script_lines.is_empty()) {
-						data->caret_line =
-							CLAMP(clicked_row, 0, (int)data->script_lines.size() - 1);
-					}
+					editor_script_handle_mouse_button(p_event, std::get<5>(data->ui),
+						data->center_viewport_rect, 44.0f, 22.0f, data->script_lines,
+						data->script_scroll_line, data->caret_line);
 					std::get<8>(data->ui) = true;
 					return;
 				}
@@ -5554,6 +5585,11 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			if (std::get<6>(data->inspector_name_field)) {
 				ui_tf_handle_mouse_button(data->inspector_name_field, p_event, std::get<5>(data->ui), 13);
 			}
+			if (editor_script_is_dragging()) {
+				editor_script_handle_mouse_button(p_event, std::get<5>(data->ui),
+					data->center_viewport_rect, 44.0f, 22.0f, data->script_lines,
+					data->script_scroll_line, data->caret_line);
+			}
 			if (data->dragging_cpp_node_2d && data->cpp_preview_active && _can_modify_selected_node()) {
 				Node* sel_n = std::get<0>(data->cpp_nodes[data->selected_cpp_idx]);
 				if (Node2D* n2 = dynamic_cast<Node2D*>(sel_n)) {
@@ -5631,7 +5667,19 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			_save_all();
 			return;
 		}
+		if (data->view_mode == VIEW_SCRIPT && data->focus_field == FOCUS_NONE && primary_mod &&
+			(code == Key::Z || code == Key::Y || code == Key::A || code == Key::C ||
+				code == Key::X || code == Key::V)) {
+			data->focus_field = FOCUS_SCRIPT_EDITOR;
+		}
 		if (code == Key::ESCAPE) {
+			if (data->focus_field == FOCUS_SCRIPT_EDITOR && data->view_mode == VIEW_SCRIPT &&
+				editor_script_handle_key(p_event, data->center_viewport_rect, 22.0f,
+					data->script_lines, data->script_scroll_line, data->caret_line,
+					data->script_dirty)) {
+				std::get<8>(data->ui) = true;
+				return;
+			}
 			data->focus_field = FOCUS_NONE;
 			std::get<8>(data->ui) = true;
 			return;
@@ -5657,53 +5705,12 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			return;
 		}
 
-		// Script Editor keyboard editing
+		// Script Editor keyboard editing (2D cursor, selection, clipboard, undo/redo)
 		if (data->focus_field == FOCUS_SCRIPT_EDITOR && data->view_mode == VIEW_SCRIPT &&
 			!data->script_lines.is_empty()) {
-			data->caret_line = CLAMP(data->caret_line, 0, (int)data->script_lines.size() - 1);
-			if (code == Key::UP && data->caret_line > 0) {
-				data->caret_line--;
-				if (data->caret_line < data->script_scroll_line) {
-					data->script_scroll_line = data->caret_line;
-				}
-				std::get<8>(data->ui) = true;
-				return;
-			}
-			if (code == Key::DOWN && data->caret_line + 1 < data->script_lines.size()) {
-				data->caret_line++;
-				std::get<8>(data->ui) = true;
-				return;
-			}
-			if (code == Key::ENTER || code == Key::KP_ENTER) {
-				data->script_lines.insert(data->caret_line + 1, "");
-				data->caret_line++;
-				data->script_dirty = true;
-				std::get<8>(data->ui) = true;
-				return;
-			}
-			if (code == Key::BACKSPACE) {
-				String cur = data->script_lines[data->caret_line];
-				if (!cur.is_empty()) {
-					data->script_lines.write[data->caret_line] = cur.substr(0, cur.length() - 1);
-				}
-				else if (data->caret_line > 0) {
-					data->script_lines.remove_at(data->caret_line);
-					data->caret_line--;
-				}
-				data->script_dirty = true;
-				std::get<8>(data->ui) = true;
-				return;
-			}
-			if (code == Key::TAB) {
-				data->script_lines.write[data->caret_line] += "    ";
-				data->script_dirty = true;
-				std::get<8>(data->ui) = true;
-				return;
-			}
-			char32_t ch = p_event.key.unicode;
-			if (ch >= 32 && ch != 127 && !p_event.is_ctrl_pressed() && !p_event.is_meta_pressed()) {
-				data->script_lines.write[data->caret_line] += String::chr(ch);
-				data->script_dirty = true;
+			if (editor_script_handle_key(p_event, data->center_viewport_rect, 22.0f,
+					data->script_lines, data->script_scroll_line, data->caret_line,
+					data->script_dirty)) {
 				std::get<8>(data->ui) = true;
 				return;
 			}
@@ -6640,9 +6647,9 @@ void EditorUI::process_and_draw()
 				font->draw_string(ci,
 					Point2(shdr.position.x + 12.0f, UIDraw::centered_baseline_y(font, shdr, 13)),
 #if defined(MACOS_ENABLED)
-					fname + "   (Click below to type  |  Cmd+S: Save  |  F7 / Cmd+B: Build  |  F5: Play)",
+					fname + "   (Cmd+Z/Shift+Cmd+Z: Undo/Redo  |  Cmd+S: Save  |  F7 / Cmd+B: Build  |  F5: Play)",
 #else
-					fname + "   (Click below to type  |  Ctrl+S: Save  |  F7 / Ctrl+B: Build  |  F5: Play)",
+					fname + "   (Ctrl+Z/Y: Undo/Redo  |  Ctrl+S: Save  |  F7 / Ctrl+B: Build  |  F5: Play)",
 #endif
 					HORIZONTAL_ALIGNMENT_LEFT, MAX(0.0f, shdr.size.x - 24.0f), 13, col_text);
 			}
@@ -6653,35 +6660,10 @@ void EditorUI::process_and_draw()
 				Color(0.08f, 0.09f, 0.12f, 1.0f));
 
 			const float line_h = 22.0f;
-			float ly = vp.position.y + 36.0f;
 			const int max_vis = MAX(1, (int)((vp.size.y - 42.0f) / line_h));
-			for (int idx = data->script_scroll_line;
-				 idx < data->script_lines.size() && (idx - data->script_scroll_line) < max_vis;
-				 idx++) {
-				const bool is_caret =
-					(data->focus_field == FOCUS_SCRIPT_EDITOR && idx == data->caret_line);
-				Rect2 lrect(
-					vp.position.x + gutter_w + 2.0f, ly, vp.size.x - gutter_w - 6.0f, line_h);
-				if (is_caret) {
-					Renderer::canvas_item_add_rect(ci, lrect, Color(0.13f, 0.18f, 0.25f, 1.0f));
-				}
-				if (font.is_valid()) {
-					float by = UIDraw::centered_baseline_y(font, lrect, 13);
-					font->draw_string(ci, Point2(vp.position.x + 6.0f, by), itos(idx + 1),
-						HORIZONTAL_ALIGNMENT_RIGHT, gutter_w - 12.0f, 12, col_subtext);
-					String code_txt =
-						is_caret ? (data->script_lines[idx] + "|") : data->script_lines[idx];
-					Color line_col = data->script_lines[idx].strip_edges().begins_with("#") ||
-											 data->script_lines[idx].strip_edges().begins_with(";")
-										 ? Color(0.45f, 0.62f, 0.50f, 1.0f)
-										 : col_text;
-					if (lrect.size.x > 16.0f) {
-						font->draw_string(ci, Point2(lrect.position.x + 8.0f, by), code_txt,
-							HORIZONTAL_ALIGNMENT_LEFT, lrect.size.x - 16.0f, 13, line_col);
-					}
-				}
-				ly += line_h;
-			}
+			editor_draw_script_view_lines(ci, font, vp, gutter_w, line_h, data->open_file_name,
+				data->script_lines, data->script_scroll_line, max_vis, data->caret_line,
+				data->focus_field == FOCUS_SCRIPT_EDITOR, col_text, col_subtext);
 		}
 	}
 
@@ -7408,7 +7390,7 @@ void EditorUI::_find_selected_in_cpp()
 		}
 		data->view_mode = VIEW_SCRIPT;
 		data->focus_field = FOCUS_SCRIPT_EDITOR;
-		data->caret_line = CLAMP(best_line, 0, MAX(0, (int)data->script_lines.size() - 1));
+		editor_script_set_caret(data->script_lines, data->caret_line, best_line, 0);
 		data->script_scroll_line = MAX(0, data->caret_line - 6);
 		add_log(vformat("Jumped to '%s' in res://%s:%d", node_nm, best_file.get_file(), best_line + 1));
 		std::get<8>(data->ui) = true;
