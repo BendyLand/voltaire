@@ -4027,23 +4027,37 @@ project "voltaire"
     files {
         -- Core, Main, Editor & Common Drivers + MbedTLS Godot platform glue
         "core/register_core_types.cpp",
+        "core/core_math_geometry.cpp",
         "core/core_io_math_string.cpp",
+        "core/core_image_string.cpp",
+        "core/main_loop.cpp",
         "core/main_editor_ui.cpp",
         "drivers/register_driver_types.cpp",
+        "drivers/unix_vulkan_drivers.cpp",
         "drivers/gles3_rasterizer.cpp",
+        "drivers/gles3_storage.cpp",
         "thirdparty/mbedtls/godot/godot_mbedtls_platform.cpp",
 
         -- Scene, Servers & Modules (always-enabled)
         "scene/main/scene_tree.cpp",
+        "scene/main/scene_animation_gui.cpp",
         "scene/main/scene_gui_controls.cpp",
+        "scene/main/scene_nodes_2d.cpp",
         "scene/main/scene_nodes_2d_3d.cpp",
+        "scene/main/scene_nodes_3d.cpp",
         "scene/resources/scene_resources.cpp",
+        "scene/resources/scene_meshes_fonts.cpp",
         "scene/resources/scene_textures_materials.cpp",
         "servers/rendering/rendering_server.cpp",
+        "servers/rendering/rendering_device_canvas.cpp",
         "servers/rendering/rendering_rd_storage.cpp",
+        "servers/rendering/rendering_shader_language.cpp",
         "servers/rendering/rendering_forward_rd.cpp",
+        "servers/rendering/rendering_rd_textures_meshes.cpp",
         "servers/register_server_types.cpp",
+        "servers/physics_jolt_3d.cpp",
         "servers/physics_navigation_servers.cpp",
+        "servers/audio_media_servers.cpp",
         "servers/media_openxr_servers.cpp",
     }
 
@@ -4104,6 +4118,7 @@ project "voltaire"
 
         files {
             "platform/linuxbsd/os_linuxbsd.cpp",
+            "platform/linuxbsd/display_server_x11.cpp",
             "platform/linuxbsd/display_server_wayland.cpp",
         }
         if library_type == "executable" then
@@ -4112,6 +4127,7 @@ project "voltaire"
         if opt_bool("sowrap") then
             files {
                 "platform/linuxbsd/xkbcommon-so_wrap.c",
+                "platform/linuxbsd/wayland_x11_so_wrap.c",
                 "platform/linuxbsd/linuxbsd_so_wrap.c",
             }
         elseif opt_bool("wayland") then
@@ -4206,6 +4222,7 @@ project "voltaire"
 
         files {
             "platform/windows/os_windows.cpp",
+            "platform/windows/display_server_windows.cpp",
         }
         if use_d3d12 then
             apply_d3d12_mesa_settings()
