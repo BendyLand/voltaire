@@ -12974,3 +12974,444 @@ Error _importer_saver_set_uid(const String& p_path, ResourceUID::ID p_uid)
 
 void ResourceFormatImporter::get_internal_resource_path_list(String const&, List<String, DefaultAllocator>*) {}
 
+
+#ifdef TOOLS_ENABLED
+using UITextField = std::tuple<Rect2, String, String, int, int, float, bool>;
+using UIButton = std::tuple<String, Rect2, void (*)(), bool (*)(), bool, bool, bool, bool>;
+
+bool ui_tf_handle_mouse_button(
+	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
+bool ui_tf_handle_mouse_motion(
+	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
+bool ui_tf_handle_key(UITextField& r_tf, const InputEvent& p_key_event, char32_t p_disallow_char = 0);
+void ui_tf_draw(const UITextField& p_tf, RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_font_size,
+	const Color& p_bg, const Color& p_accent, const Color& p_border, float p_right_reserve = 0.0f);
+
+namespace UIDraw
+{
+float centered_baseline_y(const Ref<Font>& p_font, const Rect2& p_rect, int p_font_size);
+void draw_dock_panel(RID p_ci, const Ref<Font>& p_font, const Rect2& p_rect, const String& p_title,
+	const Color& p_dock_bg, const Color& p_hdr_bg, const Color& p_title_col, float p_hdr_h = 30.0f,
+	float p_right_reserve = 12.0f);
+void draw_button(RID p_ci, const Ref<Font>& p_font, const UIButton& p_btn, int p_font_size = 13);
+} // namespace UIDraw
+
+namespace EditorUI
+{
+using FileEntry = Pair<Pair<String, String>, Pair<bool, Pair<Rect2, bool>>>;
+
+static UITextField s_fs_search_tf = UITextField(Rect2(), String(), "Search files (Ctrl+P)...", 0, 0, 0.0f, false);
+static Rect2 s_fs_clear_rect;
+static bool s_fs_clear_hovered = false;
+static String s_fs_current_subdir;
+static int s_fs_last_vis_rows = 6;
+static LocalVector<Pair<String, String>> s_fs_all_files;
+
+static bool _fs_is_ignored_dir(const String& p_name)
+{
+	return p_name == "." || p_name == ".." || p_name.begins_with(".") || p_name == "obj" ||
+		p_name == "build" || p_name == "node_modules" || p_name.begins_with("voltaire_game_sdk_");
+}
+
+static bool _fs_is_compiled_artifact(const String& p_name)
+{
+	String low = p_name.to_lower();
+	return low.ends_with(".o") || low.ends_with(".d") || low.ends_with(".so") ||
+		low.ends_with(".dll") || low.ends_with(".dylib") || low.ends_with(".a") ||
+		low.ends_with(".gch") || low.ends_with(".pch") || low.ends_with(".pdb") ||
+		low.ends_with(".ilk") || low.ends_with(".exp");
+}
+
+static void _fs_sort_entries(LocalVector<FileEntry>& r_vec)
+{
+	for (uint32_t i = 1; i < r_vec.size(); i++) {
+		FileEntry cur = r_vec[i];
+		int j = (int)i - 1;
+		while (j >= 0 && cur.first.first.filenocasecmp_to(r_vec[j].first.first) < 0) {
+			r_vec[j + 1] = r_vec[j];
+			j--;
+		}
+		r_vec[j + 1] = cur;
+	}
+}
+
+static void _fs_collect_recursive(const String& p_root, const String& p_rel_dir, int p_depth)
+{
+	if (p_depth > 5 || s_fs_all_files.size() >= 4096) {
+		return;
+	}
+	String abs_dir = p_rel_dir.is_empty() ? p_root : p_root.path_join(p_rel_dir);
+	Ref<DirAccess> da = DirAccess::open(abs_dir);
+	if (da.is_null()) {
+		return;
+	}
+	LocalVector<String> subdirs;
+	da->list_dir_begin();
+	String item = da->get_next();
+	while (!item.is_empty()) {
+		if (da->current_is_dir()) {
+			if (!_fs_is_ignored_dir(item)) {
+				subdirs.push_back(p_rel_dir.is_empty() ? item : p_rel_dir.path_join(item));
+			}
+		} else if (!item.begins_with(".") && !_fs_is_compiled_artifact(item)) {
+			String rel = p_rel_dir.is_empty() ? item : p_rel_dir.path_join(item);
+			s_fs_all_files.push_back({rel, p_root.path_join(rel)});
+		}
+		item = da->get_next();
+	}
+	da->list_dir_end();
+	for (uint32_t i = 0; i < subdirs.size(); i++) {
+		_fs_collect_recursive(p_root, subdirs[i], p_depth + 1);
+	}
+}
+
+void editor_fs_reset()
+{
+	s_fs_search_tf = UITextField(Rect2(), String(), "Search files (Ctrl+P)...", 0, 0, 0.0f, false);
+	s_fs_clear_rect = Rect2();
+	s_fs_clear_hovered = false;
+	s_fs_current_subdir = String();
+	s_fs_all_files.clear();
+}
+
+void editor_fs_focus_search()
+{
+	std::get<4>(s_fs_search_tf) = 0;
+	std::get<3>(s_fs_search_tf) = std::get<1>(s_fs_search_tf).length();
+}
+
+void editor_fs_rebuild_visible(const String& p_project_path, LocalVector<FileEntry>& r_files,
+	int& r_selected_idx, int& r_scroll_idx, bool p_reset_selection)
+{
+	r_files.clear();
+	if (p_project_path.is_empty()) {
+		return;
+	}
+	String needle = std::get<1>(s_fs_search_tf).strip_edges().to_lower();
+	if (!needle.is_empty()) {
+		Vector<String> tokens = needle.split(" ", false);
+		LocalVector<Pair<int, Pair<String, String>>> scored;
+		for (uint32_t i = 0; i < s_fs_all_files.size(); i++) {
+			const String& rel = s_fs_all_files[i].first;
+			String rel_low = rel.to_lower();
+			bool ok = true;
+			for (int t = 0; t < tokens.size(); t++) {
+				if (!rel_low.contains(tokens[t])) {
+					ok = false;
+					break;
+				}
+			}
+			if (!ok) {
+				continue;
+			}
+			String fname_low = rel.get_file().to_lower();
+			const String& first_tok = tokens.is_empty() ? needle : tokens[0];
+			int sc = fname_low == first_tok ? 400
+				: (fname_low.begins_with(first_tok) ? 300
+					: (fname_low.contains(first_tok) ? 200 : 100));
+			sc -= MIN(90, rel.length());
+			scored.push_back({sc, s_fs_all_files[i]});
+		}
+		for (uint32_t i = 1; i < scored.size(); i++) {
+			auto cur = scored[i];
+			int j = (int)i - 1;
+			while (j >= 0 && (cur.first > scored[j].first ||
+				(cur.first == scored[j].first &&
+					cur.second.first.filenocasecmp_to(scored[j].second.first) < 0))) {
+				scored[j + 1] = scored[j];
+				j--;
+			}
+			scored[j + 1] = cur;
+		}
+		for (uint32_t i = 0; i < scored.size(); i++) {
+			FileEntry fe;
+			fe.first = scored[i].second;
+			fe.second.first = false;
+			r_files.push_back(fe);
+		}
+	} else {
+		String target_dir = s_fs_current_subdir.is_empty()
+			? p_project_path
+			: p_project_path.path_join(s_fs_current_subdir);
+		if (!DirAccess::dir_exists_absolute(target_dir)) {
+			s_fs_current_subdir = String();
+			target_dir = p_project_path;
+		}
+		if (!s_fs_current_subdir.is_empty()) {
+			FileEntry up;
+			up.first.first = "..";
+			up.first.second = "..";
+			up.second.first = true;
+			r_files.push_back(up);
+		}
+		Ref<DirAccess> da = DirAccess::open(target_dir);
+		if (da.is_valid()) {
+			LocalVector<FileEntry> dirs;
+			LocalVector<FileEntry> regular;
+			da->list_dir_begin();
+			String item = da->get_next();
+			while (!item.is_empty()) {
+				if (item != "." && item != ".." && !item.begins_with(".") &&
+					!item.begins_with("voltaire_game_sdk_")) {
+					FileEntry fe;
+					fe.first.first = item;
+					fe.first.second = target_dir.path_join(item);
+					fe.second.first = da->current_is_dir();
+					if (fe.second.first) {
+						dirs.push_back(fe);
+					} else {
+						regular.push_back(fe);
+					}
+				}
+				item = da->get_next();
+			}
+			da->list_dir_end();
+			_fs_sort_entries(dirs);
+			_fs_sort_entries(regular);
+			for (uint32_t i = 0; i < dirs.size(); i++) {
+				r_files.push_back(dirs[i]);
+			}
+			for (uint32_t i = 0; i < regular.size(); i++) {
+				r_files.push_back(regular[i]);
+			}
+		}
+	}
+	if (p_reset_selection) {
+		r_scroll_idx = 0;
+		r_selected_idx = r_files.is_empty() ? -1 : 0;
+	} else if (r_selected_idx >= (int)r_files.size()) {
+		r_selected_idx = (int)r_files.size() - 1;
+	}
+}
+
+void editor_fs_scan(const String& p_project_path, LocalVector<FileEntry>& r_files,
+	int& r_selected_idx, int& r_scroll_idx)
+{
+	s_fs_all_files.clear();
+	if (!p_project_path.is_empty()) {
+		_fs_collect_recursive(p_project_path, String(), 0);
+	}
+	editor_fs_rebuild_visible(p_project_path, r_files, r_selected_idx, r_scroll_idx, false);
+}
+
+static void _fs_enter_directory(const String& p_dir_entry, const String& p_project_path,
+	LocalVector<FileEntry>& r_files, int& r_selected_idx, int& r_scroll_idx)
+{
+	if (p_dir_entry == "..") {
+		int slash = s_fs_current_subdir.rfind_char('/');
+		s_fs_current_subdir = (slash >= 0) ? s_fs_current_subdir.substr(0, slash) : String();
+	} else {
+		s_fs_current_subdir = s_fs_current_subdir.is_empty()
+			? p_dir_entry
+			: s_fs_current_subdir.path_join(p_dir_entry);
+	}
+	editor_fs_rebuild_visible(p_project_path, r_files, r_selected_idx, r_scroll_idx, true);
+}
+
+void editor_fs_draw_dock(RID p_ci, const Ref<Font>& p_font, const Rect2& p_fs_rect, float p_dock_sc,
+	float p_dock_hdr_h, float p_dock_btn_h, int p_dock_font, UIButton& r_new_lua_btn,
+	UIButton& r_refresh_btn, LocalVector<FileEntry>& r_files, int p_selected_idx, int& r_scroll_idx,
+	const String& p_open_file_path, bool p_search_focused, const Color& p_col_dock,
+	const Color& p_col_dock_hdr, const Color& p_col_vp_bg, const Color& p_col_border,
+	const Color& p_col_accent, const Color& p_col_text, const Color& p_col_subtext)
+{
+	const bool filtering = !std::get<1>(s_fs_search_tf).strip_edges().is_empty();
+	String hdr_title = filtering
+		? vformat("FILES (%d)", (int)r_files.size())
+		: (s_fs_current_subdir.is_empty() ? String("FILESYSTEM") : ("FILES // " + s_fs_current_subdir));
+	UIDraw::draw_dock_panel(p_ci, p_font, p_fs_rect, hdr_title, p_col_dock, p_col_dock_hdr,
+		filtering ? p_col_accent : p_col_subtext, p_dock_hdr_h, 124.0f * p_dock_sc);
+
+	const float fb1_w = Math::round(58.0f * p_dock_sc);
+	const float fb2_w = Math::round(54.0f * p_dock_sc);
+	const float fs_y = p_fs_rect.position.y;
+	const float fs_h = p_fs_rect.size.y;
+	std::get<1>(r_new_lua_btn) = Rect2(p_fs_rect.position.x + p_fs_rect.size.x - fb1_w - fb2_w - 10.0f,
+		fs_y + (p_dock_hdr_h - p_dock_btn_h) * 0.5f, fb1_w, p_dock_btn_h);
+	std::get<1>(r_refresh_btn) = Rect2(p_fs_rect.position.x + p_fs_rect.size.x - fb2_w - 6.0f,
+		fs_y + (p_dock_hdr_h - p_dock_btn_h) * 0.5f, fb2_w, p_dock_btn_h);
+	UIDraw::draw_button(p_ci, p_font, r_new_lua_btn, 11);
+	UIDraw::draw_button(p_ci, p_font, r_refresh_btn, 11);
+
+	float fy = fs_y + p_dock_hdr_h + 5.0f;
+	const float search_h = Math::round(26.0f * p_dock_sc);
+	if (fy + search_h + 8.0f <= fs_y + fs_h && p_fs_rect.size.x > 36.0f) {
+		Rect2 srect(p_fs_rect.position.x + 6.0f, fy, p_fs_rect.size.x - 12.0f, search_h);
+		std::get<0>(s_fs_search_tf) = srect;
+		const bool has_clear = !std::get<1>(s_fs_search_tf).is_empty() && srect.size.x > 48.0f;
+		const float clr_sz = Math::round(18.0f * p_dock_sc);
+		ui_tf_draw(s_fs_search_tf, p_ci, p_font, p_search_focused, p_dock_font, p_col_vp_bg,
+			p_col_accent, p_col_border, has_clear ? (clr_sz + 8.0f) : 0.0f);
+		s_fs_clear_rect = Rect2();
+		if (has_clear) {
+			s_fs_clear_rect = Rect2(srect.position.x + srect.size.x - clr_sz - 4.0f,
+				srect.position.y + (search_h - clr_sz) * 0.5f, clr_sz, clr_sz);
+			Renderer::canvas_item_add_rect(p_ci, s_fs_clear_rect,
+				s_fs_clear_hovered ? Color(0.28f, 0.34f, 0.42f, 1.0f) : Color(0.16f, 0.20f, 0.25f, 1.0f));
+			if (p_font.is_valid()) {
+				p_font->draw_string(p_ci,
+					Point2(s_fs_clear_rect.position.x, UIDraw::centered_baseline_y(p_font, s_fs_clear_rect, p_dock_font)),
+					"x", HORIZONTAL_ALIGNMENT_CENTER, clr_sz, p_dock_font, p_col_text);
+			}
+		}
+		fy += search_h + 5.0f;
+	} else {
+		std::get<0>(s_fs_search_tf) = Rect2();
+		s_fs_clear_rect = Rect2();
+	}
+
+	const float fs_row_h = Math::round(24.0f * p_dock_sc);
+	const float avail_list_h = MAX(0.0f, (fs_y + fs_h - 6.0f) - fy);
+	const int max_fs_rows = MAX(1, (int)(avail_list_h / (fs_row_h + 1.0f)));
+	s_fs_last_vis_rows = max_fs_rows;
+	r_scroll_idx = CLAMP(r_scroll_idx, 0, MAX(0, (int)r_files.size() - max_fs_rows));
+
+	if (r_files.is_empty() && p_font.is_valid() && avail_list_h >= fs_row_h && p_fs_rect.size.x > 36.0f) {
+		p_font->draw_string(p_ci, Point2(p_fs_rect.position.x + 12.0f, fy + fs_row_h * 0.8f),
+			filtering ? "No matching files" : "Empty folder", HORIZONTAL_ALIGNMENT_LEFT,
+			p_fs_rect.size.x - 24.0f, p_dock_font, p_col_subtext);
+		return;
+	}
+
+	for (uint32_t i = (uint32_t)r_scroll_idx; i < r_files.size(); i++) {
+		if (fy + fs_row_h > fs_y + fs_h - 5.0f) {
+			break;
+		}
+		FileEntry& fe = r_files[i];
+		Rect2 frect(p_fs_rect.position.x + 6.0f, fy, p_fs_rect.size.x - 12.0f, fs_row_h);
+		fe.second.second.first = frect;
+		const bool fsel = ((int)i == p_selected_idx) ||
+			(!fe.second.first && fe.first.second == p_open_file_path);
+		if (fsel || fe.second.second.second) {
+			Renderer::canvas_item_add_rect(p_ci, frect,
+				fsel ? Color(0.17f, 0.26f, 0.35f, 1.0f) : Color(0.15f, 0.19f, 0.24f, 1.0f));
+		}
+		if (p_font.is_valid() && p_fs_rect.size.x > 28.0f) {
+			String disp = fe.second.first
+				? (fe.first.first == ".." ? String("[..]  Parent Folder") : ("[DIR] " + fe.first.first))
+				: fe.first.first;
+			p_font->draw_string(p_ci,
+				Point2(p_fs_rect.position.x + 12.0f, UIDraw::centered_baseline_y(p_font, frect, p_dock_font)),
+				disp, HORIZONTAL_ALIGNMENT_LEFT, p_fs_rect.size.x - 24.0f, p_dock_font,
+				fe.second.first ? p_col_accent : p_col_text);
+		}
+		fy += fs_row_h + 1.0f;
+	}
+}
+
+bool editor_fs_handle_mouse_motion(const InputEvent& p_event, Point2 p_mouse,
+	const Ref<Font>& p_font, int p_dock_font, LocalVector<FileEntry>& r_files)
+{
+	bool changed = ui_tf_handle_mouse_motion(s_fs_search_tf, p_event, p_font, p_dock_font);
+	bool ch = !std::get<1>(s_fs_search_tf).is_empty() && s_fs_clear_rect.has_point(p_mouse);
+	if (s_fs_clear_hovered != ch) {
+		s_fs_clear_hovered = ch;
+		changed = true;
+	}
+	for (uint32_t i = 0; i < r_files.size(); i++) {
+		bool h = r_files[i].second.second.first.has_point(p_mouse);
+		if (r_files[i].second.second.second != h) {
+			r_files[i].second.second.second = h;
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+int editor_fs_handle_mouse_press(const InputEvent& p_event, Point2 p_mouse, const Ref<Font>& p_font,
+	int p_dock_font, const String& p_project_path, LocalVector<FileEntry>& r_files,
+	int& r_selected_idx, int& r_scroll_idx, bool& r_focus_search, String& r_pick_file_path)
+{
+	r_focus_search = false;
+	r_pick_file_path = String();
+	if (!std::get<1>(s_fs_search_tf).is_empty() && s_fs_clear_rect.has_point(p_mouse)) {
+		std::get<1>(s_fs_search_tf) = String();
+		std::get<3>(s_fs_search_tf) = std::get<4>(s_fs_search_tf) = 0;
+		std::get<5>(s_fs_search_tf) = 0.0f;
+		s_fs_clear_hovered = false;
+		editor_fs_rebuild_visible(p_project_path, r_files, r_selected_idx, r_scroll_idx, true);
+		r_focus_search = true;
+		return 1;
+	}
+	if (ui_tf_handle_mouse_button(s_fs_search_tf, p_event, p_font, p_dock_font)) {
+		r_focus_search = true;
+		return 1;
+	}
+	for (uint32_t i = 0; i < r_files.size(); i++) {
+		if (r_files[i].second.second.first.has_point(p_mouse)) {
+			r_selected_idx = (int)i;
+			if (r_files[i].second.first) {
+				_fs_enter_directory(r_files[i].first.first, p_project_path, r_files, r_selected_idx, r_scroll_idx);
+				return 1;
+			}
+			r_pick_file_path = r_files[i].first.second;
+			return 2;
+		}
+	}
+	return 0;
+}
+
+void editor_fs_handle_mouse_release(const InputEvent& p_event, const Ref<Font>& p_font, int p_dock_font)
+{
+	if (std::get<6>(s_fs_search_tf)) {
+		ui_tf_handle_mouse_button(s_fs_search_tf, p_event, p_font, p_dock_font);
+	}
+}
+
+int editor_fs_handle_key(const InputEvent& p_event, const String& p_project_path,
+	LocalVector<FileEntry>& r_files, int& r_selected_idx, int& r_scroll_idx,
+	bool& r_keep_focus, String& r_pick_file_path)
+{
+	r_keep_focus = true;
+	r_pick_file_path = String();
+	const Key code = (p_event.key.keycode != Key::NONE) ? p_event.key.keycode : p_event.key.physical_keycode;
+	if (code == Key::ESCAPE) {
+		if (!std::get<1>(s_fs_search_tf).is_empty()) {
+			std::get<1>(s_fs_search_tf) = String();
+			std::get<3>(s_fs_search_tf) = std::get<4>(s_fs_search_tf) = 0;
+			std::get<5>(s_fs_search_tf) = 0.0f;
+			editor_fs_rebuild_visible(p_project_path, r_files, r_selected_idx, r_scroll_idx, true);
+			return 1;
+		}
+		r_keep_focus = false;
+		return 1;
+	}
+	if (code == Key::UP || code == Key::DOWN) {
+		if (!r_files.is_empty()) {
+			int step = (code == Key::UP) ? -1 : 1;
+			r_selected_idx = (r_selected_idx < 0)
+				? 0
+				: CLAMP(r_selected_idx + step, 0, (int)r_files.size() - 1);
+			if (r_selected_idx < r_scroll_idx) {
+				r_scroll_idx = r_selected_idx;
+			} else if (r_selected_idx >= r_scroll_idx + s_fs_last_vis_rows) {
+				r_scroll_idx = r_selected_idx - s_fs_last_vis_rows + 1;
+			}
+		}
+		return 1;
+	}
+	if (code == Key::ENTER || code == Key::KP_ENTER) {
+		if (r_selected_idx >= 0 && r_selected_idx < (int)r_files.size()) {
+			if (r_files[r_selected_idx].second.first) {
+				_fs_enter_directory(
+					r_files[r_selected_idx].first.first, p_project_path, r_files, r_selected_idx, r_scroll_idx);
+				return 1;
+			}
+			r_pick_file_path = r_files[r_selected_idx].first.second;
+			r_keep_focus = false;
+			return 2;
+		}
+		r_keep_focus = false;
+		return 1;
+	}
+	String prev_q = std::get<1>(s_fs_search_tf);
+	if (ui_tf_handle_key(s_fs_search_tf, p_event)) {
+		if (std::get<1>(s_fs_search_tf) != prev_q) {
+			editor_fs_rebuild_visible(p_project_path, r_files, r_selected_idx, r_scroll_idx, true);
+		}
+		return 1;
+	}
+	return 1;
+}
+} // namespace EditorUI
+#endif // TOOLS_ENABLED

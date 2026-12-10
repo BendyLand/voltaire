@@ -167,6 +167,7 @@ namespace EditorUI
 		FOCUS_SCRIPT_EDITOR,
 		FOCUS_PS_NAME,
 		FOCUS_PS_MAIN_SCENE,
+		FOCUS_FS_SEARCH,
 	};
 
 	using SceneEntity = std::tuple<String, String, Vector2, Size2, Color, Vector2, Vector2, Rect2, bool, String, Ref<Texture2D>, String>;
@@ -398,6 +399,25 @@ namespace EditorUI
 	bool editor_find_node_in_project_sources(const String& p_project_path,
 		const String& p_open_file_path, const String& p_node_nm, const String& p_type_nm,
 		String& r_best_file, int& r_best_line);
+	void editor_fs_reset();
+	void editor_fs_focus_search();
+	void editor_fs_scan(const String& p_project_path, LocalVector<FileEntry>& r_files,
+		int& r_selected_idx, int& r_scroll_idx);
+	void editor_fs_draw_dock(RID p_ci, const Ref<Font>& p_font, const Rect2& p_fs_rect, float p_dock_sc,
+		float p_dock_hdr_h, float p_dock_btn_h, int p_dock_font, UIButton& r_new_lua_btn,
+		UIButton& r_refresh_btn, LocalVector<FileEntry>& r_files, int p_selected_idx, int& r_scroll_idx,
+		const String& p_open_file_path, bool p_search_focused, const Color& p_col_dock,
+		const Color& p_col_dock_hdr, const Color& p_col_vp_bg, const Color& p_col_border,
+		const Color& p_col_accent, const Color& p_col_text, const Color& p_col_subtext);
+	bool editor_fs_handle_mouse_motion(const InputEvent& p_event, Point2 p_mouse,
+		const Ref<Font>& p_font, int p_dock_font, LocalVector<FileEntry>& r_files);
+	int editor_fs_handle_mouse_press(const InputEvent& p_event, Point2 p_mouse, const Ref<Font>& p_font,
+		int p_dock_font, const String& p_project_path, LocalVector<FileEntry>& r_files,
+		int& r_selected_idx, int& r_scroll_idx, bool& r_focus_search, String& r_pick_file_path);
+	void editor_fs_handle_mouse_release(const InputEvent& p_event, const Ref<Font>& p_font, int p_dock_font);
+	int editor_fs_handle_key(const InputEvent& p_event, const String& p_project_path,
+		LocalVector<FileEntry>& r_files, int& r_selected_idx, int& r_scroll_idx,
+		bool& r_keep_focus, String& r_pick_file_path);
 } // namespace EditorUI
 
 namespace ProjectManager
@@ -4067,39 +4087,7 @@ void EditorUI::scan_project_files()
 	if (!data || data->project_path.is_empty()) {
 		return;
 	}
-	data->files.clear();
-	Ref<DirAccess> da = DirAccess::open(data->project_path);
-	if (da.is_null()) {
-		return;
-	}
-
-	LocalVector<FileEntry> dirs;
-	LocalVector<FileEntry> regular;
-	da->list_dir_begin();
-	String item = da->get_next();
-	while (!item.is_empty()) {
-		if (item != "." && item != ".." && !item.begins_with(".")) {
-			FileEntry fe;
-			fe.first.first = item;
-			fe.first.second = data->project_path.path_join(item);
-			fe.second.first = da->current_is_dir();
-			if (fe.second.first) {
-				dirs.push_back(fe);
-			}
-			else {
-				regular.push_back(fe);
-			}
-		}
-		item = da->get_next();
-	}
-	da->list_dir_end();
-
-	for (uint32_t i = 0; i < dirs.size(); i++) {
-		data->files.push_back(dirs[i]);
-	}
-	for (uint32_t i = 0; i < regular.size(); i++) {
-		data->files.push_back(regular[i]);
-	}
+	editor_fs_scan(data->project_path, data->files, data->selected_file_idx, data->fs_scroll_idx);
 }
 
 static String _resolve_editor_scene_file(const String& p_project_path, const VoltaireProjectFile& p_proj)
@@ -4303,7 +4291,9 @@ void EditorUI::open_text_file(const String& p_path)
 	}
 	const bool same_path = (!prev_path.is_empty() && prev_path == p_path);
 	data->open_file_path = p_path;
-	data->open_file_name = p_path.get_file();
+	data->open_file_name = (!data->project_path.is_empty() && p_path.begins_with(data->project_path + "/"))
+		? p_path.trim_prefix(data->project_path + "/")
+		: p_path.get_file();
 	data->caret_line = same_path ? CLAMP(prev_caret, 0, (int)data->script_lines.size() - 1) : 0;
 	data->script_scroll_line = 0;
 	data->script_dirty = false;
@@ -4353,6 +4343,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 		ProjectSettings::setup(data->project_path, String(), false, false);
 	}
 	LuaScripting::set_log_callback(&EditorUI::add_log);
+	editor_fs_reset();
 
 	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
 		&EditorUI::handle_input_event);
@@ -5329,13 +5320,9 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				}
 			}
 		}
-		for (uint32_t i = 0; i < data->files.size(); i++) {
-			bool h = data->files[i].second.second.first.has_point(std::get<4>(data->ui));
-			if (data->files[i].second.second.second != h) {
-				data->files[i].second.second.second = h;
-				changed = true;
-			}
-		}
+		const int dock_font_sz = CLAMP((int)Math::round(12.0f * DisplayScale::get_dock_scale()), 9, 24);
+		changed |= editor_fs_handle_mouse_motion(
+			p_event, std::get<4>(data->ui), std::get<5>(data->ui), dock_font_sz, data->files);
 		if (changed) {
 			std::get<8>(data->ui) = true;
 		}
@@ -5568,28 +5555,34 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				}
 			}
 
-			// FileSystem rows
-			for (uint32_t i = 0; i < data->files.size(); i++) {
-				if (data->files[i].second.second.first.has_point(std::get<4>(data->ui))) {
-					data->selected_file_idx = (int)i;
-					if (!data->files[i].second.first) {
-						String fname = data->files[i].first.first;
-						if (fname.to_lower().ends_with(".vltr")) {
+			// FileSystem search bar & rows
+			{
+				const int dock_font_sz = CLAMP((int)Math::round(12.0f * DisplayScale::get_dock_scale()), 9, 24);
+				bool focus_fs = false;
+				String picked_path;
+				int fs_res = editor_fs_handle_mouse_press(p_event, std::get<4>(data->ui),
+					std::get<5>(data->ui), dock_font_sz, data->project_path, data->files,
+					data->selected_file_idx, data->fs_scroll_idx, focus_fs, picked_path);
+				if (fs_res != 0) {
+					data->focus_field = focus_fs ? FOCUS_FS_SEARCH : FOCUS_NONE;
+					if (fs_res == 2 && !picked_path.is_empty()) {
+						String rel = picked_path.begins_with(data->project_path + "/")
+							? picked_path.trim_prefix(data->project_path + "/")
+							: picked_path.get_file();
+						if (rel.to_lower().ends_with(".vltr")) {
 							_open_project_settings();
-							add_log("Opened Project Settings (res://" + fname + ")");
+							add_log("Opened Project Settings (res://" + rel + ")");
 						} else {
 							String prev_open = data->open_file_path;
-							open_text_file(data->files[i].first.second);
-							if (data->open_file_path == data->files[i].first.second) {
+							open_text_file(picked_path);
+							if (data->open_file_path == picked_path) {
 								_switch_view_script();
+								data->focus_field = FOCUS_SCRIPT_EDITOR;
 								if (prev_open != data->open_file_path) {
-									add_log("Opened res://" + fname);
+									add_log("Opened res://" + rel);
 								}
 							}
 						}
-					}
-					else {
-						add_log("Folder: res://" + data->files[i].first.first + "/");
 					}
 					std::get<8>(data->ui) = true;
 					return;
@@ -5695,6 +5688,8 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			if (std::get<6>(data->inspector_name_field)) {
 				ui_tf_handle_mouse_button(data->inspector_name_field, p_event, std::get<5>(data->ui), 13);
 			}
+			editor_fs_handle_mouse_release(p_event, std::get<5>(data->ui),
+				CLAMP((int)Math::round(12.0f * DisplayScale::get_dock_scale()), 9, 24));
 			if (editor_script_is_dragging()) {
 				editor_script_handle_mouse_button(p_event, std::get<5>(data->ui),
 					data->center_viewport_rect, DisplayScale::script_gutter_width(),
@@ -5817,6 +5812,40 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 		}
 		if (primary_mod && code == Key::S && !data->playing) {
 			_save_all();
+			return;
+		}
+		if (primary_mod && code == Key::P && !data->playing) {
+			data->focus_field = FOCUS_FS_SEARCH;
+			editor_fs_focus_search();
+			std::get<8>(data->ui) = true;
+			return;
+		}
+		if (data->focus_field == FOCUS_FS_SEARCH && !data->playing) {
+			bool keep_focus = true;
+			String picked_path;
+			int fs_k = editor_fs_handle_key(p_event, data->project_path, data->files,
+				data->selected_file_idx, data->fs_scroll_idx, keep_focus, picked_path);
+			data->focus_field = keep_focus ? FOCUS_FS_SEARCH : FOCUS_NONE;
+			if (fs_k == 2 && !picked_path.is_empty()) {
+				String rel = picked_path.begins_with(data->project_path + "/")
+					? picked_path.trim_prefix(data->project_path + "/")
+					: picked_path.get_file();
+				if (rel.to_lower().ends_with(".vltr")) {
+					_open_project_settings();
+					add_log("Opened Project Settings (res://" + rel + ")");
+				} else {
+					String prev_open = data->open_file_path;
+					open_text_file(picked_path);
+					if (data->open_file_path == picked_path) {
+						_switch_view_script();
+						data->focus_field = FOCUS_SCRIPT_EDITOR;
+						if (prev_open != data->open_file_path) {
+							add_log("Opened res://" + rel);
+						}
+					}
+				}
+			}
+			std::get<8>(data->ui) = true;
 			return;
 		}
 		if (data->view_mode == VIEW_SCRIPT && data->focus_field == FOCUS_NONE && primary_mod &&
@@ -6460,52 +6489,15 @@ void EditorUI::process_and_draw()
 			}
 		}
 
-		// FILESYSTEM Dock
+		// FILESYSTEM Dock (with live recursive search bar)
 		const float fs_y = scene_rect.position.y + scene_h + split_gap;
 		if (fs_h > 34.0f) {
 			Rect2 fs_rect(left_r.position.x, fs_y, left_r.size.x, fs_h);
 			data->fs_dock_rect = fs_rect;
-			UIDraw::draw_dock_panel(ci, font, fs_rect, "FILESYSTEM", col_dock, col_dock_hdr,
-				col_subtext, dock_hdr_h, 124.0f * dock_sc);
-			const float fb1_w = Math::round(58.0f * dock_sc);
-			const float fb2_w = Math::round(54.0f * dock_sc);
-			std::get<1>(data->dock_buttons[1]) =
-				Rect2(fs_rect.position.x + fs_rect.size.x - fb1_w - fb2_w - 10.0f,
-					fs_y + (dock_hdr_h - dock_btn_h) * 0.5f, fb1_w, dock_btn_h);
-			std::get<1>(data->dock_buttons[2]) =
-				Rect2(fs_rect.position.x + fs_rect.size.x - fb2_w - 6.0f,
-					fs_y + (dock_hdr_h - dock_btn_h) * 0.5f, fb2_w, dock_btn_h);
-			UIDraw::draw_button(ci, font, data->dock_buttons[1], 11);
-			UIDraw::draw_button(ci, font, data->dock_buttons[2], 11);
-
-			float fy = fs_y + dock_hdr_h + 6.0f;
-			const float fs_row_h = Math::round(24.0f * dock_sc);
-			const int max_fs_rows = MAX(1, (int)((fs_h - dock_hdr_h - 12.0f) / (fs_row_h + 1.0f)));
-			data->fs_scroll_idx =
-				CLAMP(data->fs_scroll_idx, 0, MAX(0, (int)data->files.size() - max_fs_rows));
-			for (uint32_t i = (uint32_t)data->fs_scroll_idx; i < data->files.size(); i++) {
-				if (fy + fs_row_h > fs_y + fs_h - 6.0f) {
-					break;
-				}
-				FileEntry& fe = data->files[i];
-				Rect2 frect(fs_rect.position.x + 6.0f, fy, fs_rect.size.x - 12.0f, fs_row_h);
-				fe.second.second.first = frect;
-				const bool fsel = ((int)i == data->selected_file_idx) ||
-								  (!fe.second.first && fe.first.second == data->open_file_path);
-				if (fsel || fe.second.second.second) {
-					Renderer::canvas_item_add_rect(ci, frect,
-						fsel ? Color(0.17f, 0.26f, 0.35f, 1.0f) : Color(0.15f, 0.19f, 0.24f, 1.0f));
-				}
-				if (font.is_valid() && fs_rect.size.x > 28.0f) {
-					String disp = fe.second.first ? ("[DIR] " + fe.first.first) : fe.first.first;
-					font->draw_string(ci,
-						Point2(fs_rect.position.x + 12.0f,
-							UIDraw::centered_baseline_y(font, frect, dock_font)),
-						disp, HORIZONTAL_ALIGNMENT_LEFT, fs_rect.size.x - 24.0f, dock_font,
-						fe.second.first ? col_accent : col_text);
-				}
-				fy += fs_row_h + 1.0f;
-			}
+			editor_fs_draw_dock(ci, font, fs_rect, dock_sc, dock_hdr_h, dock_btn_h, dock_font,
+				data->dock_buttons[1], data->dock_buttons[2], data->files, data->selected_file_idx,
+				data->fs_scroll_idx, data->open_file_path, data->focus_field == FOCUS_FS_SEARCH,
+				col_dock, col_dock_hdr, col_vp_bg, col_border, col_accent, col_text, col_subtext);
 		}
 	}
 
@@ -7271,6 +7263,7 @@ void EditorUI::finalize()
 		stop_play();
 	}
 	teardown_cpp_preview();
+	editor_fs_reset();
 	LuaScripting::set_log_callback(nullptr);
 	ui_ctx_teardown(data->ui, &EditorUI::handle_input_event);
 	memdelete(data);
