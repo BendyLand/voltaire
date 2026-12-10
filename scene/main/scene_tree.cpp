@@ -1388,6 +1388,12 @@ void SceneTree::clear_runtime_children()
 		memdelete(child);
 	}
 	_flush_delete_queue();
+	data->root->set_global_canvas_transform(Transform2D());
+	data->root->set_content_scale_size(Size2i());
+	data->root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_DISABLED);
+	data->root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_IGNORE);
+	data->root->set_content_scale_stretch(Window::CONTENT_SCALE_STRETCH_FRACTIONAL);
+	data->root->set_content_scale_factor(1.0f);
 }
 
 static void _draw_vscn_box_item(CanvasItem* p_item)
@@ -7234,12 +7240,19 @@ void CanvasItem::queue_redraw()
     }
     Renderer::canvas_item_clear(canvas_item);
     if (is_visible_in_tree()) {
+        Viewport* vp = get_viewport();
+        if (vp) {
+            TextServer::set_current_drawn_item_oversampling(vp->get_oversampling());
+        }
         drawing = true;
         notification(NOTIFICATION_DRAW);
         if (draw_callback) {
             draw_callback(this);
         }
         drawing = false;
+        if (vp) {
+            TextServer::set_current_drawn_item_oversampling(0.0);
+        }
     }
 }
 
@@ -10190,9 +10203,39 @@ void Viewport::_sub_window_grab_focus(Window* p_window) {}
 bool Viewport::_set_size(
 	const Size2i& p_size, const int p_view_count, const Size2& p_size_2d_override, bool p_allocated)
 {
+	const bool size_changed = (size != p_size || view_count != p_view_count ||
+		size_2d_override != p_size_2d_override || size_allocated != p_allocated);
+
 	size = p_size;
+	view_count = p_view_count;
+	size_2d_override = p_size_2d_override;
+	size_allocated = p_allocated;
+
 	Renderer::viewport_set_size(viewport, p_size.width, p_size.height, p_view_count);
-	return true;
+
+	stretch_transform = Transform2D();
+	if (is_size_2d_override_stretch_enabled() && size_2d_override.width > 0.0f &&
+		size_2d_override.height > 0.0f) {
+		stretch_transform.scale(Vector2(p_size) / size_2d_override);
+	}
+	_update_global_transform();
+
+	float new_oversampling = 1.0f;
+	if (use_font_oversampling) {
+		if (font_oversampling_override > 0.0f) {
+			new_oversampling = font_oversampling_override;
+		}
+		else {
+			Size2 s = stretch_transform.get_scale();
+			new_oversampling = MAX(s.x, s.y);
+			if (new_oversampling <= 0.0f) {
+				new_oversampling = 1.0f;
+			}
+		}
+	}
+	font_oversampling = new_oversampling;
+
+	return size_changed;
 }
 
 void Viewport::set_input_as_handled() { local_input_handled = true; }
@@ -10332,7 +10375,11 @@ void Viewport::_update_mouse_over(Vector2 p_pos) {}
 
 InputEvent Viewport::_make_input_local(const InputEvent& p_ev)
 {
-	return p_ev;
+	Transform2D xform = get_final_transform();
+	if (xform == Transform2D()) {
+		return p_ev;
+	}
+	return p_ev.xformed_by(xform.affine_inverse());
 }
 
 void Viewport::_gui_sort_roots() {}
@@ -12045,22 +12092,140 @@ Window::Window()
 
 void Window::_update_viewport_size()
 {
-	Size2i clamped = size.maxi(1);
-	_set_size(clamped, 1, Size2(), true);
+	Size2i win_size = size.maxi(1);
+	Size2i desired_res = content_scale_size;
+
+	Size2i viewport_size = win_size;
+	Point2i attach_pos;
+	Size2i attach_size = win_size;
+	Size2 override_size;
+
+	if (content_scale_mode == CONTENT_SCALE_MODE_DISABLED || desired_res.x <= 0 || desired_res.y <= 0) {
+		viewport_size = win_size;
+		attach_pos = Point2i();
+		attach_size = win_size;
+		if (content_scale_factor != 1.0f && content_scale_factor > 0.0f) {
+			override_size = Size2(win_size) / content_scale_factor;
+		}
+	}
+	else {
+		Size2 desired_f(desired_res);
+		Size2 win_f(win_size);
+		Size2 virtual_size = desired_f;
+		Size2 target_size = win_f;
+
+		if (content_scale_aspect == CONTENT_SCALE_ASPECT_IGNORE) {
+			target_size = win_f;
+		}
+		else if (content_scale_aspect == CONTENT_SCALE_ASPECT_EXPAND) {
+			real_t scale = MIN(win_f.x / desired_f.x, win_f.y / desired_f.y);
+			if (content_scale_stretch == CONTENT_SCALE_STRETCH_INTEGER && scale >= 1.0f) {
+				scale = Math::floor(scale);
+			}
+			scale = MAX(scale, (real_t)0.001);
+			virtual_size = win_f / scale;
+			target_size = win_f;
+		}
+		else {
+			real_t desired_aspect = desired_f.x / desired_f.y;
+			real_t win_aspect = win_f.x / win_f.y;
+
+			if (content_scale_aspect == CONTENT_SCALE_ASPECT_KEEP) {
+				real_t scale = (win_aspect <= desired_aspect)
+					? (win_f.x / desired_f.x)
+					: (win_f.y / desired_f.y);
+				if (content_scale_stretch == CONTENT_SCALE_STRETCH_INTEGER && scale >= 1.0f) {
+					scale = Math::floor(scale);
+				}
+				scale = MAX(scale, (real_t)0.001);
+				target_size = desired_f * scale;
+			}
+			else if (content_scale_aspect == CONTENT_SCALE_ASPECT_KEEP_WIDTH) {
+				if (win_aspect < desired_aspect) {
+					real_t scale = win_f.x / desired_f.x;
+					if (content_scale_stretch == CONTENT_SCALE_STRETCH_INTEGER && scale >= 1.0f) {
+						scale = Math::floor(scale);
+					}
+					scale = MAX(scale, (real_t)0.001);
+					virtual_size = Size2(desired_f.x, win_f.y / scale);
+					target_size = win_f;
+				}
+				else {
+					real_t scale = win_f.y / desired_f.y;
+					if (content_scale_stretch == CONTENT_SCALE_STRETCH_INTEGER && scale >= 1.0f) {
+						scale = Math::floor(scale);
+					}
+					scale = MAX(scale, (real_t)0.001);
+					target_size = desired_f * scale;
+				}
+			}
+			else if (content_scale_aspect == CONTENT_SCALE_ASPECT_KEEP_HEIGHT) {
+				if (win_aspect > desired_aspect) {
+					real_t scale = win_f.y / desired_f.y;
+					if (content_scale_stretch == CONTENT_SCALE_STRETCH_INTEGER && scale >= 1.0f) {
+						scale = Math::floor(scale);
+					}
+					scale = MAX(scale, (real_t)0.001);
+					virtual_size = Size2(win_f.x / scale, desired_f.y);
+					target_size = win_f;
+				}
+				else {
+					real_t scale = win_f.x / desired_f.x;
+					if (content_scale_stretch == CONTENT_SCALE_STRETCH_INTEGER && scale >= 1.0f) {
+						scale = Math::floor(scale);
+					}
+					scale = MAX(scale, (real_t)0.001);
+					target_size = desired_f * scale;
+				}
+			}
+		}
+
+		attach_size = Size2i(
+			MAX(1, (int)Math::round(target_size.x)),
+			MAX(1, (int)Math::round(target_size.y)));
+		attach_size = attach_size.min(win_size);
+		attach_pos = (win_size - attach_size) / 2;
+
+		if (content_scale_factor != 1.0f && content_scale_factor > 0.0f) {
+			virtual_size /= content_scale_factor;
+		}
+
+		if (content_scale_mode == CONTENT_SCALE_MODE_VIEWPORT) {
+			viewport_size = Size2i(
+				MAX(1, (int)Math::round(virtual_size.x)),
+				MAX(1, (int)Math::round(virtual_size.y)));
+			override_size = Size2();
+		}
+		else {
+			viewport_size = attach_size;
+			override_size = virtual_size;
+		}
+	}
+
+	window_transform = Transform2D();
+	if (content_scale_mode == CONTENT_SCALE_MODE_VIEWPORT && viewport_size.x > 0 && viewport_size.y > 0) {
+		window_transform.scale(Vector2(attach_size) / Vector2(viewport_size));
+	}
+	window_transform.set_origin(Vector2(attach_pos));
+
+	_set_size(viewport_size, 1, override_size, true);
+
+	if (window_id != DisplayServerEnums::INVALID_WINDOW_ID) {
+		Renderer::viewport_attach_to_screen(
+			get_viewport_rid(), Rect2(Point2(attach_pos), Size2(attach_size)), window_id);
+	}
 }
 
 void Window::activate_standalone_viewport(const Size2i& p_size)
 {
 	window_id = DisplayServerEnums::MAIN_WINDOW_ID;
 	size = p_size.maxi(1);
-	_set_size(size, 1, Size2(), true);
 	Renderer::viewport_set_parent_viewport(get_viewport_rid(), RID());
 	Renderer::viewport_set_disable_2d(get_viewport_rid(), false);
 	Renderer::viewport_set_active(get_viewport_rid(), false);
 	Renderer::viewport_set_active(get_viewport_rid(), true);
 	Renderer::viewport_set_update_mode(get_viewport_rid(), RSE::VIEWPORT_UPDATE_ALWAYS);
-	Renderer::viewport_attach_to_screen(
-		get_viewport_rid(), Rect2(Point2(), size), DisplayServerEnums::MAIN_WINDOW_ID);
+	_update_viewport_size();
 }
 
 void Window::activate_offscreen_preview(const Size2i& p_size, RID p_parent_viewport)

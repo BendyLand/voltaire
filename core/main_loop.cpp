@@ -13019,9 +13019,17 @@ int Main::start()
 				if (SceneTree::load_vscn_scene(scene_to_run, root) > 0) {
 					root->activate_standalone_viewport(win_size);
 					if (ProjectSettings::is_project_loaded()) {
-						const char* pname = ProjectSettings::get_project().config.project_name;
+						const VoltaireProjectFile& proj = ProjectSettings::get_project();
+						const char* pname = proj.config.project_name;
 						if (pname[0] != '\0') {
 							root->set_title(String::utf8(pname) + " - Voltaire");
+						}
+						if ((proj.header.flags & PROJECT_FLAG_USE_3D) == 0 &&
+							proj.config.window_width > 0 && proj.config.window_height > 0) {
+							root->set_content_scale_size(
+								Size2i((int)proj.config.window_width, (int)proj.config.window_height));
+							root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_CANVAS_ITEMS);
+							root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
 						}
 					}
 					ran_game_module = true;
@@ -13224,6 +13232,20 @@ bool Main::iteration()
 		EditorUI::poll(scaled_step);
 	}
 #endif
+	if (!ProjectManager::is_initialized()
+#ifdef TOOLS_ENABLED
+		&& !EditorUI::is_initialized()
+#endif
+		&& DisplayServer::is_initialized()) {
+		if (Window* root = SceneTree::get_root()) {
+			if (root->get_window_id() == DisplayServerEnums::MAIN_WINDOW_ID) {
+				Size2i ds_sz = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
+				if (ds_sz.x > 0 && ds_sz.y > 0 && ds_sz != root->get_size()) {
+					root->activate_standalone_viewport(ds_sz);
+				}
+			}
+		}
+	}
 
 	if (DisplayServer::window_can_draw()) {
 		Renderer::draw(true, scaled_step);

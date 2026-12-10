@@ -778,6 +778,9 @@ if (restart_env && restart_env[0] != '\0') {
 	g_game.auto_restart_frame = atoi(restart_env);
 }
 p_root->set_title("Starfall Defense - Voltaire Engine Demo");
+p_root->set_content_scale_size(Size2i(static_cast<int>(ARENA_W), static_cast<int>(ARENA_H)));
+p_root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_CANVAS_ITEMS);
+p_root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
 for (int i = 0; i < NUM_STARS; i++) {
 	g_game.stars[i].pos = Point2(
 		randf_range(WALL_THICKNESS, ARENA_W - WALL_THICKNESS),

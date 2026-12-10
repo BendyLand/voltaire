@@ -4931,6 +4931,14 @@ void EditorUI::start_play()
 				add_log(vformat("Note: C++ source found without %s. Run %s to compile native module.",
 					_primary_game_module_relpath(), _primary_build_script_name()));
 			}
+			if ((data->project_data.header.flags & PROJECT_FLAG_USE_3D) == 0 &&
+				data->project_data.config.window_width > 0 &&
+				data->project_data.config.window_height > 0) {
+				root->set_content_scale_size(Size2i((int)data->project_data.config.window_width,
+					(int)data->project_data.config.window_height));
+				root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_CANVAS_ITEMS);
+				root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
+			}
 			String scene_file = _resolve_editor_scene_file(data->project_path, data->project_data);
 			int spawned = SceneTree::load_vscn_scene(scene_file, root);
 			if (spawned <= 0) {
