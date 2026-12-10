@@ -12223,36 +12223,25 @@ Error Main::setup2(bool p_show_boot_logo)
 		}
 
 #ifdef TOOLS_ENABLED
-		if (project_manager) {
-			float ui_scale = init_custom_scale;
-			switch (init_display_scale) {
-			case 0:
-				ui_scale = EditorSettings::get_auto_display_scale();
-				break;
-			case 1:
-				ui_scale = 0.75;
-				break;
-			case 2:
-				ui_scale = 1.0;
-				break;
-			case 3:
-				ui_scale = 1.25;
-				break;
-			case 4:
-				ui_scale = 1.5;
-				break;
-			case 5:
-				ui_scale = 1.75;
-				break;
-			case 6:
-				ui_scale = 2.0;
-				break;
-			default:
-				break;
-			}
-			if (!(force_res || use_custom_res)) {
-				DisplayServer::window_set_size(
-					Size2(window_size) * ui_scale, DisplayServerEnums::MAIN_WINDOW_ID);
+		DisplayScale::ensure_loaded();
+		if (init_custom_scale_found && init_custom_scale > 0.25f) {
+			DisplayScale::set_scale(DisplayScale::LAYER_UI_GLOBAL, init_custom_scale, false);
+		} else if (init_display_scale_found && init_display_scale >= 1 && init_display_scale <= 6) {
+			static const float k_cli_scales[7] = { 1.0f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f };
+			DisplayScale::set_scale(DisplayScale::LAYER_UI_GLOBAL, k_cli_scales[init_display_scale], false);
+		}
+		if ((project_manager || editor) && !force_res) {
+			const float ui_scale = DisplayScale::get_ui_scale();
+			if (Math::abs(ui_scale - 1.0f) > 0.01f) {
+				Size2i target_sz(
+					(int)Math::round((float)window_size.x * ui_scale),
+					(int)Math::round((float)window_size.y * ui_scale));
+				Rect2i scr_rect = DisplayServer::screen_get_usable_rect(init_screen);
+				if (scr_rect.size.x > 320 && scr_rect.size.y > 240) {
+					target_sz.x = MIN(target_sz.x, (int)Math::round((float)scr_rect.size.x * 0.92f));
+					target_sz.y = MIN(target_sz.y, (int)Math::round((float)scr_rect.size.y * 0.90f));
+				}
+				DisplayServer::window_set_size(target_sz, DisplayServerEnums::MAIN_WINDOW_ID);
 			}
 			if (DisplayServer::has_feature(DisplayServerEnums::FEATURE_SUBWINDOWS) &&
 				!DisplayServer::has_feature(DisplayServerEnums::FEATURE_SELF_FITTING_WINDOWS)) {

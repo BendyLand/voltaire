@@ -77,6 +77,8 @@ void ui_ctx_teardown(UIContext& r_ui, Input::EventDispatchFunc p_handler);
 void ui_ctx_forward_input(const UIContext& p_ui, const InputEvent& p_event, Input::EventDispatchFunc p_handler);
 bool ui_ctx_sync_window_size(UIContext& r_ui);
 RID ui_ctx_begin_draw(const UIContext& p_ui);
+Size2 ui_ctx_logical_size(const UIContext& p_ui);
+InputEvent ui_ctx_scale_event(const InputEvent& p_event);
 
 using UIButton = std::tuple<String, Rect2, void (*)(), bool (*)(), bool, bool, bool, bool>;
 using UIButtonGroup = LocalVector<UIButton>;
@@ -351,6 +353,7 @@ namespace EditorUI
 	void _nudge_size_h_neg();
 	void _nudge_size_h_pos();
 	void _open_project_settings();
+	void _open_display_scale_modal();
 	void _close_project_settings();
 	void _save_project_settings();
 	void _ps_width_dec();
@@ -386,6 +389,9 @@ namespace EditorUI
 		float p_gutter_w, float p_line_h, const String& p_open_file_name,
 		const Vector<String>& p_lines, int p_scroll_line, int p_max_vis, int p_caret_line,
 		bool p_focused, const Color& p_col_text, const Color& p_col_subtext);
+	bool editor_find_node_in_project_sources(const String& p_project_path,
+		const String& p_open_file_path, const String& p_node_nm, const String& p_type_nm,
+		String& r_best_file, int& r_best_line);
 } // namespace EditorUI
 
 namespace ProjectManager
@@ -472,6 +478,7 @@ namespace ProjectManager
 	void _new_project();
 	void _import_project();
 	void _scan_projects();
+	void _open_display_scale_modal();
 	void _open_donate_page();
 	void _edit_selected_project();
 	void _run_selected_project();
@@ -4346,11 +4353,12 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	std::get<2>(data->inspector_name_field) = "Node";
 
 	// Top toolbar buttons: [0]=< Project List, [1]=2D, [2]=3D, [3]=Script,
-	// [4]=Project, [5]=+ Add Node, [6]=Save, [7]=Build, [8]=Play
+	// [4]=Scale, [5]=Project, [6]=+ Add Node, [7]=Save, [8]=Build, [9]=Play
 	ui_buttons_add(data->top_buttons, "< Project List", &EditorUI::_back_to_project_list);
 	ui_buttons_add(data->top_buttons, "2D", &EditorUI::_switch_view_2d, nullptr, false, true);
 	ui_buttons_add(data->top_buttons, "3D", &EditorUI::_switch_view_3d);
 	ui_buttons_add(data->top_buttons, "Script", &EditorUI::_switch_view_script);
+	ui_buttons_add(data->top_buttons, DisplayScale::format_toolbar_label(), &EditorUI::_open_display_scale_modal);
 	ui_buttons_add(data->top_buttons, "Project", &EditorUI::_open_project_settings);
 	ui_buttons_add(data->top_buttons, "+ Add Node", &EditorUI::_add_node);
 	ui_buttons_add(data->top_buttons, "Save", &EditorUI::_save_all);
@@ -4685,10 +4693,11 @@ void EditorUI::sync_preview_camera_and_viewport(const Rect2& p_vp_rect)
 
 	Size2i target_sz;
 	bool disable_2d = false;
+	const float ui_sc = DisplayScale::get_ui_scale();
 	if (data->view_mode == VIEW_3D) {
 		target_sz = Size2i(
-			MAX(64, (int)Math::round(p_vp_rect.size.x - 2.0f)),
-			MAX(64, (int)Math::round(p_vp_rect.size.y - 2.0f)));
+			MAX(64, (int)Math::round((p_vp_rect.size.x - 2.0f) * ui_sc)),
+			MAX(64, (int)Math::round((p_vp_rect.size.y - 2.0f) * ui_sc)));
 		disable_2d = !data->use_game_cam_3d;
 	} else {
 		target_sz = Size2i(
@@ -4701,6 +4710,7 @@ void EditorUI::sync_preview_camera_and_viewport(const Rect2& p_vp_rect)
 		data->preview_vp_size = target_sz;
 		root->activate_offscreen_preview(target_sz, std::get<0>(data->ui));
 	}
+	root->set_scaling_3d_scale(DisplayScale::get_game_3d_scale());
 	Renderer::viewport_set_disable_2d(root->get_viewport_rid(), disable_2d);
 	Renderer::viewport_set_update_mode(root->get_viewport_rid(), RSE::VIEWPORT_UPDATE_ONCE);
 
@@ -5036,13 +5046,33 @@ void EditorUI::stop_play()
 	process_and_draw();
 }
 
-void EditorUI::handle_input_event(const InputEvent& p_event)
+void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 {
-	if (!data || p_event.is_null()) {
+	if (!data || p_raw_event.is_null()) {
 		return;
 	}
 	if (data->playing && data->live_scenetree_active) {
-		ui_ctx_forward_input(data->ui, p_event, &EditorUI::handle_input_event);
+		ui_ctx_forward_input(data->ui, p_raw_event, &EditorUI::handle_input_event);
+	}
+
+	const InputEvent p_event = ui_ctx_scale_event(p_raw_event);
+	if (p_event.type == InputEventType::MOUSE_MOTION) {
+		std::get<4>(data->ui) = p_event.mouse_motion.position;
+	} else if (p_event.type == InputEventType::MOUSE_BUTTON) {
+		std::get<4>(data->ui) = p_event.mouse_button.position;
+	}
+
+	if (!data->playing && DisplayScale::is_modal_open()) {
+		bool scales_changed = false;
+		if (DisplayScale::handle_modal_input(
+				p_event, std::get<4>(data->ui), ui_ctx_logical_size(data->ui), scales_changed)) {
+			if (scales_changed) {
+				ui_ctx_sync_window_size(data->ui);
+				data->preview_settle_frames = 2;
+			}
+			std::get<8>(data->ui) = true;
+			return;
+		}
 	}
 
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
@@ -5085,7 +5115,8 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 
 		if (editor_script_is_dragging()) {
 			if (editor_script_handle_mouse_motion(p_event, std::get<5>(data->ui),
-					data->center_viewport_rect, 44.0f, 22.0f, data->script_lines,
+					data->center_viewport_rect, DisplayScale::script_gutter_width(),
+					DisplayScale::script_line_height(), data->script_lines,
 					data->script_scroll_line, data->caret_line)) {
 				std::get<8>(data->ui) = true;
 			}
@@ -5278,8 +5309,13 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 					return;
 				}
 				if (data->view_mode == VIEW_SCRIPT) {
-					int max_sc = MAX(0, (int)data->script_lines.size() - 5);
-					data->script_scroll_line = CLAMP(data->script_scroll_line + step_dir * 3, 0, max_sc);
+					if (p_event.is_ctrl_pressed() || p_event.is_meta_pressed()) {
+						DisplayScale::step_scale(
+							DisplayScale::LAYER_SCRIPT, btn == MouseButton::WHEEL_UP ? 0.10f : -0.10f, true);
+					} else {
+						int max_sc = MAX(0, (int)data->script_lines.size() - 5);
+						data->script_scroll_line = CLAMP(data->script_scroll_line + step_dir * 3, 0, max_sc);
+					}
 					std::get<8>(data->ui) = true;
 					return;
 				}
@@ -5451,7 +5487,8 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 				if (data->view_mode == VIEW_SCRIPT) {
 					data->focus_field = FOCUS_SCRIPT_EDITOR;
 					editor_script_handle_mouse_button(p_event, std::get<5>(data->ui),
-						data->center_viewport_rect, 44.0f, 22.0f, data->script_lines,
+						data->center_viewport_rect, DisplayScale::script_gutter_width(),
+						DisplayScale::script_line_height(), data->script_lines,
 						data->script_scroll_line, data->caret_line);
 					std::get<8>(data->ui) = true;
 					return;
@@ -5595,7 +5632,8 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 			}
 			if (editor_script_is_dragging()) {
 				editor_script_handle_mouse_button(p_event, std::get<5>(data->ui),
-					data->center_viewport_rect, 44.0f, 22.0f, data->script_lines,
+					data->center_viewport_rect, DisplayScale::script_gutter_width(),
+					DisplayScale::script_line_height(), data->script_lines,
 					data->script_scroll_line, data->caret_line);
 			}
 			if (data->dragging_cpp_node_2d && data->cpp_preview_active && _can_modify_selected_node()) {
@@ -5633,6 +5671,15 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 	if (p_event.type == InputEventType::KEY && p_event.is_pressed()) {
 		const Key code = (p_event.key.keycode != Key::NONE) ? p_event.key.keycode
 															: p_event.key.physical_keycode;
+
+		String scale_msg;
+		if (!data->playing && DisplayScale::handle_shortcut_key(p_event, &scale_msg)) {
+			ui_ctx_sync_window_size(data->ui);
+			add_log(scale_msg);
+			data->preview_settle_frames = 2;
+			std::get<8>(data->ui) = true;
+			return;
+		}
 
 		if (data->show_project_settings) {
 			if (code == Key::ESCAPE) {
@@ -5682,9 +5729,9 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 		}
 		if (code == Key::ESCAPE) {
 			if (data->focus_field == FOCUS_SCRIPT_EDITOR && data->view_mode == VIEW_SCRIPT &&
-				editor_script_handle_key(p_event, data->center_viewport_rect, 22.0f,
-					data->script_lines, data->script_scroll_line, data->caret_line,
-					data->script_dirty)) {
+				editor_script_handle_key(p_event, data->center_viewport_rect,
+					DisplayScale::script_line_height(), data->script_lines,
+					data->script_scroll_line, data->caret_line, data->script_dirty)) {
 				std::get<8>(data->ui) = true;
 				return;
 			}
@@ -5716,9 +5763,9 @@ void EditorUI::handle_input_event(const InputEvent& p_event)
 		// Script Editor keyboard editing (2D cursor, selection, clipboard, undo/redo)
 		if (data->focus_field == FOCUS_SCRIPT_EDITOR && data->view_mode == VIEW_SCRIPT &&
 			!data->script_lines.is_empty()) {
-			if (editor_script_handle_key(p_event, data->center_viewport_rect, 22.0f,
-					data->script_lines, data->script_scroll_line, data->caret_line,
-					data->script_dirty)) {
+			if (editor_script_handle_key(p_event, data->center_viewport_rect,
+					DisplayScale::script_line_height(), data->script_lines,
+					data->script_scroll_line, data->caret_line, data->script_dirty)) {
 				std::get<8>(data->ui) = true;
 				return;
 			}
@@ -5978,11 +6025,16 @@ void EditorUI::process_and_draw()
 		return;
 	}
 
-	const float W = (float)std::get<3>(data->ui).x;
-	const float H = (float)std::get<3>(data->ui).y;
+	const Size2 logical_sz = ui_ctx_logical_size(data->ui);
+	const float W = logical_sz.x;
+	const float H = logical_sz.y;
 	if (W <= 8.0f || H <= 8.0f) {
 		return;
 	}
+	const float btn_sc = DisplayScale::get_button_scale();
+	const float dock_sc = DisplayScale::get_dock_scale();
+	const int dock_font = CLAMP((int)Math::round(12.0f * dock_sc), 9, 24);
+	const int dock_val_font = CLAMP((int)Math::round(13.0f * dock_sc), 10, 26);
 
 	const Ref<Font>& font = std::get<5>(data->ui);
 	const Color col_bg(0.08f, 0.09f, 0.11f, 1.0f);
@@ -6002,7 +6054,8 @@ void EditorUI::process_and_draw()
 
 	// RUNTIME PREVIEW MODE
 	if (data->playing) {
-		const float bar_h = 46.0f;
+		const float bar_h = Math::round(46.0f * btn_sc);
+		const float rbtn_h = Math::round(32.0f * btn_sc);
 		Rect2 bar_rect(pad, pad, content_w, bar_h);
 		UIDraw::draw_header_banner(
 			ci, bar_rect, col_header, Color(0.22f, 0.85f, 0.52f, 1.0f), 4.0f);
@@ -6015,9 +6068,9 @@ void EditorUI::process_and_draw()
 				std::get<1>(rb) = Rect2();
 				continue;
 			}
-			float bw = (std::get<2>(rb) == &EditorUI::_stop_and_edit) ? 124.0f : 96.0f;
+			float bw = Math::round(((std::get<2>(rb) == &EditorUI::_stop_and_edit) ? 124.0f : 96.0f) * btn_sc);
 			rx -= bw;
-			std::get<1>(rb) = Rect2(rx, pad + (bar_h - 32.0f) * 0.5f, bw, 32.0f);
+			std::get<1>(rb) = Rect2(rx, pad + (bar_h - rbtn_h) * 0.5f, bw, rbtn_h);
 			UIDraw::draw_button(ci, font, rb, 13);
 			rx -= 8.0f;
 		}
@@ -6083,31 +6136,36 @@ void EditorUI::process_and_draw()
 	std::get<0>(data->inspector_name_field) = Rect2();
 
 	// 1. Top Editor Bar
-	const float top_h = 46.0f;
+	const float top_h = Math::round(46.0f * btn_sc);
 	Rect2 top_rect(pad, pad, content_w, top_h);
 	UIDraw::draw_header_banner(ci, top_rect, col_header, col_accent, 4.0f);
 
 	std::get<7>(data->top_buttons[1]) = (data->view_mode == VIEW_2D);
 	std::get<7>(data->top_buttons[2]) = (data->view_mode == VIEW_3D);
 	std::get<7>(data->top_buttons[3]) = (data->view_mode == VIEW_SCRIPT);
+	std::get<0>(data->top_buttons[4]) = DisplayScale::format_toolbar_label();
+	std::get<7>(data->top_buttons[4]) = DisplayScale::is_modal_open();
 
-	const float tbtn_h = 32.0f;
+	const float tbtn_h = Math::round(32.0f * btn_sc);
 	const float tbtn_y = pad + (top_h - tbtn_h) * 0.5f;
 
 	// Left '< Project List' button
 	float left_cur = pad + 10.0f;
-	const float back_w = MIN(118.0f, MAX(0.0f, content_w * 0.22f));
+	const float back_w = MIN(Math::round(118.0f * btn_sc), MAX(0.0f, content_w * 0.22f));
 	std::get<1>(data->top_buttons[0]) = Rect2(left_cur, tbtn_y, back_w, tbtn_h);
 	UIDraw::draw_button(ci, font, data->top_buttons[0], 13);
 	left_cur += back_w + 14.0f;
 
-	// Right action buttons: [Project] [+ Add Node] [Save] [Build] [Play]
-	std::get<0>(data->top_buttons[7]) = (data->build_pid != 0) ? "Building..." : "Build";
-	std::get<7>(data->top_buttons[7]) = (data->build_pid != 0);
+	// Right action buttons: [Scale] [Project] [+ Add Node] [Save] [Build] [Play]
+	std::get<0>(data->top_buttons[8]) = (data->build_pid != 0) ? "Building..." : "Build";
+	std::get<7>(data->top_buttons[8]) = (data->build_pid != 0);
 	float right_cur = W - pad - 10.0f;
-	const float right_widths[5] = {
-		74.0f, 92.0f, 62.0f, (data->build_pid != 0) ? 90.0f : 68.0f, 72.0f};
-	for (int idx = 8; idx >= 4; idx--) {
+	const float right_widths[6] = {
+		Math::round(88.0f * btn_sc), Math::round(74.0f * btn_sc), Math::round(92.0f * btn_sc),
+		Math::round(62.0f * btn_sc), Math::round(((data->build_pid != 0) ? 90.0f : 68.0f) * btn_sc),
+		Math::round(72.0f * btn_sc)
+	};
+	for (int idx = 9; idx >= 4; idx--) {
 		float bw = right_widths[idx - 4];
 		if (right_cur - bw > left_cur + 40.0f) {
 			right_cur -= bw;
@@ -6121,7 +6179,7 @@ void EditorUI::process_and_draw()
 	}
 
 	// Center workspace switcher tabs: [2D] [3D] [Script]
-	const float tab_w = 64.0f;
+	const float tab_w = Math::round(64.0f * btn_sc);
 	const float tab_gap = 6.0f;
 	const float tabs_total = tab_w * 3.0f + tab_gap * 2.0f;
 	float tabs_x = Math::floor((W - tabs_total) * 0.5f);
@@ -6173,20 +6231,23 @@ void EditorUI::process_and_draw()
 		const float fs_h = MAX(0.0f, left_r.size.y - scene_h - split_gap);
 
 		// SCENE Dock
+		const float dock_hdr_h = Math::round(30.0f * dock_sc);
+		const float dock_btn_h = Math::round(22.0f * dock_sc);
 		Rect2 scene_rect(left_r.position.x, left_r.position.y, left_r.size.x, scene_h);
 		data->scene_dock_rect = scene_rect;
 		if (data->cpp_preview_active) {
 			UIDraw::draw_dock_panel(ci, font, scene_rect,
 				vformat("SCENE (C++ %d)", (int)data->cpp_nodes.size()), col_dock, col_dock_hdr,
-				col_accent, 30.0f, 66.0f);
+				col_accent, dock_hdr_h, 66.0f * dock_sc);
 			std::get<1>(data->dock_buttons[7]) =
-				Rect2(scene_rect.position.x + scene_rect.size.x - 62.0f,
-					scene_rect.position.y + 4.0f, 56.0f, 22.0f);
+				Rect2(scene_rect.position.x + scene_rect.size.x - Math::round(62.0f * dock_sc),
+					scene_rect.position.y + (dock_hdr_h - dock_btn_h) * 0.5f,
+					Math::round(56.0f * dock_sc), dock_btn_h);
 			UIDraw::draw_button(ci, font, data->dock_buttons[7], 11);
 
 			Window* root = SceneTree::get_root();
-			float ry = scene_rect.position.y + 36.0f;
-			const float row_h = 25.0f;
+			float ry = scene_rect.position.y + dock_hdr_h + 6.0f;
+			const float row_h = Math::round(25.0f * dock_sc);
 			const int max_vis_rows = MAX(1, (int)((scene_h - 42.0f) / (row_h + 2.0f)));
 			data->scene_scroll_idx =
 				CLAMP(data->scene_scroll_idx, 0, MAX(0, (int)data->cpp_nodes.size() - max_vis_rows));
@@ -6225,22 +6286,24 @@ void EditorUI::process_and_draw()
 					String row_lbl = std::get<1>(cent) + "  (" + std::get<2>(cent) + ")";
 					float tx = badge_x + 14.0f;
 					font->draw_string(ci,
-						Point2(tx, UIDraw::centered_baseline_y(font, rrect, 12)),
+						Point2(tx, UIDraw::centered_baseline_y(font, rrect, dock_font)),
 						row_lbl, HORIZONTAL_ALIGNMENT_LEFT,
-						scene_rect.position.x + scene_rect.size.x - tx - 8.0f, 12,
+						scene_rect.position.x + scene_rect.size.x - tx - 8.0f, dock_font,
 						is_sel ? col_text : Color(0.80f, 0.85f, 0.91f, 1.0f));
 				}
 				ry += row_h + 2.0f;
 			}
 		} else {
 			UIDraw::draw_dock_panel(
-				ci, font, scene_rect, "SCENE", col_dock, col_dock_hdr, col_subtext, 30.0f, 66.0f);
-			std::get<1>(data->dock_buttons[0]) = Rect2(scene_rect.position.x + scene_rect.size.x - 62.0f,
-				scene_rect.position.y + 4.0f, 56.0f, 22.0f);
+				ci, font, scene_rect, "SCENE", col_dock, col_dock_hdr, col_subtext, dock_hdr_h, 66.0f * dock_sc);
+			std::get<1>(data->dock_buttons[0]) =
+				Rect2(scene_rect.position.x + scene_rect.size.x - Math::round(62.0f * dock_sc),
+					scene_rect.position.y + (dock_hdr_h - dock_btn_h) * 0.5f,
+					Math::round(56.0f * dock_sc), dock_btn_h);
 			UIDraw::draw_button(ci, font, data->dock_buttons[0], 11);
 
-			float ry = scene_rect.position.y + 36.0f;
-			const float row_h = 26.0f;
+			float ry = scene_rect.position.y + dock_hdr_h + 6.0f;
+			const float row_h = Math::round(26.0f * dock_sc);
 			const int max_vis_rows = MAX(1, (int)((scene_h - 42.0f) / (row_h + 2.0f)));
 			data->scene_scroll_idx =
 				CLAMP(data->scene_scroll_idx, 0, MAX(0, (int)data->entities.size() - max_vis_rows));
@@ -6264,8 +6327,8 @@ void EditorUI::process_and_draw()
 					String row_lbl = std::get<0>(ent) + "  (" + std::get<1>(ent) + ")";
 					font->draw_string(ci,
 						Point2(scene_rect.position.x + indent + 16.0f,
-							UIDraw::centered_baseline_y(font, rrect, 12)),
-						row_lbl, HORIZONTAL_ALIGNMENT_LEFT, scene_rect.size.x - indent - 26.0f, 12,
+							UIDraw::centered_baseline_y(font, rrect, dock_font)),
+						row_lbl, HORIZONTAL_ALIGNMENT_LEFT, scene_rect.size.x - indent - 26.0f, dock_font,
 						is_sel ? col_text : Color(0.80f, 0.84f, 0.90f, 1.0f));
 				}
 				ry += row_h + 2.0f;
@@ -6278,24 +6341,29 @@ void EditorUI::process_and_draw()
 			Rect2 fs_rect(left_r.position.x, fs_y, left_r.size.x, fs_h);
 			data->fs_dock_rect = fs_rect;
 			UIDraw::draw_dock_panel(ci, font, fs_rect, "FILESYSTEM", col_dock, col_dock_hdr,
-				col_subtext, 30.0f, 124.0f);
+				col_subtext, dock_hdr_h, 124.0f * dock_sc);
+			const float fb1_w = Math::round(58.0f * dock_sc);
+			const float fb2_w = Math::round(54.0f * dock_sc);
 			std::get<1>(data->dock_buttons[1]) =
-				Rect2(fs_rect.position.x + fs_rect.size.x - 122.0f, fs_y + 4.0f, 58.0f, 22.0f);
+				Rect2(fs_rect.position.x + fs_rect.size.x - fb1_w - fb2_w - 10.0f,
+					fs_y + (dock_hdr_h - dock_btn_h) * 0.5f, fb1_w, dock_btn_h);
 			std::get<1>(data->dock_buttons[2]) =
-				Rect2(fs_rect.position.x + fs_rect.size.x - 60.0f, fs_y + 4.0f, 54.0f, 22.0f);
+				Rect2(fs_rect.position.x + fs_rect.size.x - fb2_w - 6.0f,
+					fs_y + (dock_hdr_h - dock_btn_h) * 0.5f, fb2_w, dock_btn_h);
 			UIDraw::draw_button(ci, font, data->dock_buttons[1], 11);
 			UIDraw::draw_button(ci, font, data->dock_buttons[2], 11);
 
-			float fy = fs_y + 36.0f;
-			const int max_fs_rows = MAX(1, (int)((fs_h - 42.0f) / 25.0f));
+			float fy = fs_y + dock_hdr_h + 6.0f;
+			const float fs_row_h = Math::round(24.0f * dock_sc);
+			const int max_fs_rows = MAX(1, (int)((fs_h - dock_hdr_h - 12.0f) / (fs_row_h + 1.0f)));
 			data->fs_scroll_idx =
 				CLAMP(data->fs_scroll_idx, 0, MAX(0, (int)data->files.size() - max_fs_rows));
 			for (uint32_t i = (uint32_t)data->fs_scroll_idx; i < data->files.size(); i++) {
-				if (fy + 24.0f > fs_y + fs_h - 6.0f) {
+				if (fy + fs_row_h > fs_y + fs_h - 6.0f) {
 					break;
 				}
 				FileEntry& fe = data->files[i];
-				Rect2 frect(fs_rect.position.x + 6.0f, fy, fs_rect.size.x - 12.0f, 24.0f);
+				Rect2 frect(fs_rect.position.x + 6.0f, fy, fs_rect.size.x - 12.0f, fs_row_h);
 				fe.second.second.first = frect;
 				const bool fsel = ((int)i == data->selected_file_idx) ||
 								  (!fe.second.first && fe.first.second == data->open_file_path);
@@ -6307,11 +6375,11 @@ void EditorUI::process_and_draw()
 					String disp = fe.second.first ? ("[DIR] " + fe.first.first) : fe.first.first;
 					font->draw_string(ci,
 						Point2(fs_rect.position.x + 12.0f,
-							UIDraw::centered_baseline_y(font, frect, 12)),
-						disp, HORIZONTAL_ALIGNMENT_LEFT, fs_rect.size.x - 24.0f, 12,
+							UIDraw::centered_baseline_y(font, frect, dock_font)),
+						disp, HORIZONTAL_ALIGNMENT_LEFT, fs_rect.size.x - 24.0f, dock_font,
 						fe.second.first ? col_accent : col_text);
 				}
-				fy += 25.0f;
+				fy += fs_row_h + 1.0f;
 			}
 		}
 	}
@@ -6662,12 +6730,12 @@ void EditorUI::process_and_draw()
 					HORIZONTAL_ALIGNMENT_LEFT, MAX(0.0f, shdr.size.x - 24.0f), 13, col_text);
 			}
 
-			const float gutter_w = 44.0f;
+			const float gutter_w = DisplayScale::script_gutter_width();
 			Renderer::canvas_item_add_rect(ci,
 				Rect2(vp.position.x + 1.0f, vp.position.y + 31.0f, gutter_w, vp.size.y - 32.0f),
 				Color(0.08f, 0.09f, 0.12f, 1.0f));
 
-			const float line_h = 22.0f;
+			const float line_h = DisplayScale::script_line_height();
 			const int max_vis = MAX(1, (int)((vp.size.y - 42.0f) / line_h));
 			editor_draw_script_view_lines(ci, font, vp, gutter_w, line_h, data->open_file_name,
 				data->script_lines, data->script_scroll_line, max_vis, data->caret_line,
@@ -6682,58 +6750,60 @@ void EditorUI::process_and_draw()
 		const float main_h = right_r.size.y;
 		UIDraw::draw_dock_panel(ci, font, right_r,
 			data->cpp_preview_active ? "INSPECTOR (C++ NODE)" : "INSPECTOR",
-			col_dock, col_dock_hdr, data->cpp_preview_active ? col_accent : col_subtext, 30.0f, 10.0f);
+			col_dock, col_dock_hdr, data->cpp_preview_active ? col_accent : col_subtext,
+			Math::round(30.0f * dock_sc), 10.0f);
 
 		if (data->cpp_preview_active && _can_modify_selected_node() && right_w > 60.0f) {
 			const CppNodeEntry& csel = data->cpp_nodes[data->selected_cpp_idx];
 			Node* cn = std::get<0>(csel);
-			float iy = body_y + 40.0f;
+			float iy = body_y + Math::round(30.0f * dock_sc) + 10.0f;
 			const float inner_w = right_w - 20.0f;
 
 			if (font.is_valid()) {
-				font->draw_string(ci, Point2(ix + 10.0f, iy + 12.0f),
-					"C++ Node (" + std::get<2>(csel) + "):", HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12,
+				font->draw_string(ci, Point2(ix + 10.0f, iy + 12.0f * dock_sc),
+					"C++ Node (" + std::get<2>(csel) + "):", HORIZONTAL_ALIGNMENT_LEFT, inner_w, dock_font,
 					col_subtext);
 			}
-			iy += 18.0f;
-			Rect2 name_box(ix + 10.0f, iy, inner_w, 28.0f);
+			iy += Math::round(18.0f * dock_sc);
+			Rect2 name_box(ix + 10.0f, iy, inner_w, Math::round(28.0f * dock_sc));
 			UIDraw::draw_bordered_rect(ci, name_box, col_vp_bg, col_border, 1.0f);
 			if (font.is_valid()) {
 				font->draw_string(ci,
-					Point2(ix + 18.0f, UIDraw::centered_baseline_y(font, name_box, 13)),
-					std::get<1>(csel), HORIZONTAL_ALIGNMENT_LEFT, inner_w - 16.0f, 13, col_text);
+					Point2(ix + 18.0f, UIDraw::centered_baseline_y(font, name_box, dock_val_font)),
+					std::get<1>(csel), HORIZONTAL_ALIGNMENT_LEFT, inner_w - 16.0f, dock_val_font, col_text);
 			}
-			iy += 38.0f;
+			iy += Math::round(38.0f * dock_sc);
 
 			auto draw_cpp_stepper = [&](const String& p_lbl, const String& p_fmt_val,
 										int p_btn_neg, int p_btn_pos, const char* p_neg_txt,
 										const char* p_pos_txt) {
-				if (iy + 46.0f > body_y + main_h - 46.0f) {
+				const float st_h = Math::round(26.0f * dock_sc);
+				if (iy + st_h + 20.0f > body_y + main_h - 46.0f) {
 					return;
 				}
 				if (font.is_valid()) {
-					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f), p_lbl,
-						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 12, col_subtext);
+					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f * dock_sc), p_lbl,
+						HORIZONTAL_ALIGNMENT_LEFT, inner_w, dock_font, col_subtext);
 				}
-				iy += 16.0f;
-				const float step_bw = 44.0f;
+				iy += Math::round(16.0f * dock_sc);
+				const float step_bw = Math::round(44.0f * dock_sc);
 				std::get<0>(data->inspector_buttons[p_btn_neg]) = p_neg_txt;
 				std::get<0>(data->inspector_buttons[p_btn_pos]) = p_pos_txt;
-				std::get<1>(data->inspector_buttons[p_btn_neg]) = Rect2(ix + 10.0f, iy, step_bw, 26.0f);
+				std::get<1>(data->inspector_buttons[p_btn_neg]) = Rect2(ix + 10.0f, iy, step_bw, st_h);
 				std::get<1>(data->inspector_buttons[p_btn_pos]) =
-					Rect2(ix + 10.0f + inner_w - step_bw, iy, step_bw, 26.0f);
+					Rect2(ix + 10.0f + inner_w - step_bw, iy, step_bw, st_h);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[p_btn_neg], 12);
 				UIDraw::draw_button(ci, font, data->inspector_buttons[p_btn_pos], 12);
 
 				Rect2 val_r(
-					ix + 10.0f + step_bw + 6.0f, iy, inner_w - step_bw * 2.0f - 12.0f, 26.0f);
+					ix + 10.0f + step_bw + 6.0f, iy, inner_w - step_bw * 2.0f - 12.0f, st_h);
 				Renderer::canvas_item_add_rect(ci, val_r, col_vp_bg);
 				if (font.is_valid() && val_r.size.x > 12.0f) {
 					font->draw_string(ci,
-						Point2(val_r.position.x, UIDraw::centered_baseline_y(font, val_r, 13)),
-						p_fmt_val, HORIZONTAL_ALIGNMENT_CENTER, val_r.size.x, 13, col_text);
+						Point2(val_r.position.x, UIDraw::centered_baseline_y(font, val_r, dock_val_font)),
+						p_fmt_val, HORIZONTAL_ALIGNMENT_CENTER, val_r.size.x, dock_val_font, col_text);
 				}
-				iy += 33.0f;
+				iy += st_h + 7.0f;
 			};
 
 			if (Node3D* n3 = dynamic_cast<Node3D*>(cn)) {
@@ -6932,23 +7002,27 @@ void EditorUI::process_and_draw()
 
 	// 6. Bottom OUTPUT / CONSOLE Panel
 	if (std::get<9>(data->layout)) {
+		const float out_hdr_h = Math::round(26.0f * dock_sc);
+		const float clr_bh = Math::round(20.0f * dock_sc);
 		UIDraw::draw_dock_panel(ci, font, bottom_r,
-			"OUTPUT   --   Shortcuts: Ctrl+S Save  |  F5 Play  |  Arrow Keys Nudge Node", col_dock,
-			col_dock_hdr, col_subtext, 26.0f, 80.0f);
-		std::get<1>(data->dock_buttons[4]) = Rect2(bottom_r.position.x + bottom_r.size.x - 64.0f,
-			bottom_r.position.y + 3.0f, 56.0f, 20.0f);
+			"OUTPUT   --   Shortcuts: Ctrl+S Save  |  F5 Play  |  Ctrl +/- UI Scale  |  Arrows Nudge", col_dock,
+			col_dock_hdr, col_subtext, out_hdr_h, 80.0f * dock_sc);
+		std::get<1>(data->dock_buttons[4]) = Rect2(
+			bottom_r.position.x + bottom_r.size.x - Math::round(64.0f * dock_sc),
+			bottom_r.position.y + (out_hdr_h - clr_bh) * 0.5f,
+			Math::round(56.0f * dock_sc), clr_bh);
 		UIDraw::draw_button(ci, font, data->dock_buttons[4], 11);
 
 		if (font.is_valid()) {
-			const float line_h = 18.0f;
-			const int max_lines = MAX(1, (int)((bottom_r.size.y - 32.0f) / line_h));
+			const float line_h = Math::round(18.0f * dock_sc);
+			const int max_lines = MAX(1, (int)((bottom_r.size.y - out_hdr_h - 6.0f) / line_h));
 			const int start_idx = MAX(0, (int)data->logs.size() - max_lines);
-			float ly = bottom_r.position.y + 30.0f;
+			float ly = bottom_r.position.y + out_hdr_h + 4.0f;
 			for (int i = start_idx; i < data->logs.size(); i++) {
 				Rect2 lr(bottom_r.position.x + 10.0f, ly, bottom_r.size.x - 20.0f, line_h);
 				font->draw_string(ci,
-					Point2(lr.position.x, UIDraw::centered_baseline_y(font, lr, 12)),
-					"> " + data->logs[i], HORIZONTAL_ALIGNMENT_LEFT, lr.size.x, 12, col_text);
+					Point2(lr.position.x, UIDraw::centered_baseline_y(font, lr, dock_font)),
+					"> " + data->logs[i], HORIZONTAL_ALIGNMENT_LEFT, lr.size.x, dock_font, col_text);
 				ly += line_h;
 			}
 		}
@@ -7058,6 +7132,8 @@ void EditorUI::process_and_draw()
 		UIDraw::draw_button(ci, font, data->ps_buttons[10], 12);
 		UIDraw::draw_button(ci, font, data->ps_buttons[11], 12);
 	}
+
+	DisplayScale::draw_modal(ci, font, Size2(W, H));
 }
 
 void EditorUI::finalize()
@@ -7316,83 +7392,10 @@ void EditorUI::_find_selected_in_cpp()
 	const String node_nm = std::get<1>(csel);
 	const String type_nm = std::get<2>(csel);
 
-	Vector<String> cpp_files;
-	if (!data->open_file_path.is_empty() && data->open_file_path.to_lower().ends_with(".cpp")) {
-		cpp_files.push_back(data->open_file_path);
-	}
-	const String dirs[2] = { data->project_path, data->project_path.path_join("src") };
-	for (int d = 0; d < 2; d++) {
-		if (!DirAccess::dir_exists_absolute(dirs[d])) {
-			continue;
-		}
-		Ref<DirAccess> da = DirAccess::open(dirs[d]);
-		if (da.is_null()) {
-			continue;
-		}
-		da->list_dir_begin();
-		String it = da->get_next();
-		while (!it.is_empty()) {
-			if (!da->current_is_dir()) {
-				String low = it.to_lower();
-				if (low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp")) {
-					String fp = dirs[d].path_join(it);
-					if (!cpp_files.has(fp)) {
-						cpp_files.push_back(fp);
-					}
-				}
-			}
-			it = da->get_next();
-		}
-		da->list_dir_end();
-	}
-
-	String quoted = "\"" + node_nm + "\"";
-	// Handle indexed names like Checkpoint_1 -> "Checkpoint_%d" prefix fallback
-	String base_prefix = node_nm;
-	int us_pos = node_nm.rfind("_");
-	if (us_pos > 0) {
-		base_prefix = node_nm.substr(0, us_pos);
-	}
-
 	String best_file;
 	int best_line = -1;
-	int best_score = 0;
-	for (int f = 0; f < cpp_files.size(); f++) {
-		Error err = OK;
-		String txt = FileAccess::get_file_as_string(cpp_files[f], &err);
-		if (err != OK || txt.is_empty()) {
-			continue;
-		}
-		Vector<String> lines = txt.split("\n", true);
-		for (int l = 0; l < lines.size(); l++) {
-			const String& ln = lines[l];
-			int score = 0;
-			if (ln.contains(quoted)) {
-				score = ln.contains("set_name") ? 100 : 90;
-			} else if (ln.contains("class " + node_nm) || ln.contains("struct " + node_nm)) {
-				score = 85;
-			} else if (base_prefix.length() >= 4 && ln.contains("\"" + base_prefix)) {
-				score = 70;
-			} else if (node_nm.length() >= 3 && ln.contains(node_nm)) {
-				score = 50;
-			} else if (type_nm.length() >= 4 && ln.contains(type_nm)) {
-				score = 20;
-			}
-			if (score > best_score) {
-				best_score = score;
-				best_file = cpp_files[f];
-				best_line = l;
-				if (score == 100) {
-					break;
-				}
-			}
-		}
-		if (best_score == 100) {
-			break;
-		}
-	}
-
-	if (!best_file.is_empty() && best_line >= 0) {
+	if (editor_find_node_in_project_sources(
+			data->project_path, data->open_file_path, node_nm, type_nm, best_file, best_line)) {
 		if (data->open_file_path != best_file || !data->script_dirty) {
 			open_text_file(best_file);
 		}
@@ -7582,6 +7585,17 @@ void EditorUI::_nudge_size_h_pos()
 	}
 }
 
+void EditorUI::_open_display_scale_modal()
+{
+	if (!data) {
+		return;
+	}
+	data->show_project_settings = false;
+	data->focus_field = FOCUS_NONE;
+	DisplayScale::set_modal_open(!DisplayScale::is_modal_open());
+	std::get<8>(data->ui) = true;
+}
+
 void EditorUI::_open_project_settings()
 {
 	if (!data) {
@@ -7739,245 +7753,6 @@ void EditorUI::_ps_toggle_use_3d()
 }
 
 #include "servers/display/display_server.h"
-
-static inline bool _is_word_char(char32_t c)
-{
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-}
-
-static inline int _prev_word_boundary(const String& s, int pos)
-{
-	pos = CLAMP(pos, 0, s.length());
-	while (pos > 0 && !_is_word_char(s[pos - 1])) {
-		pos--;
-	}
-	while (pos > 0 && _is_word_char(s[pos - 1])) {
-		pos--;
-	}
-	return pos;
-}
-
-static inline int _next_word_boundary(const String& s, int pos)
-{
-	int len = s.length();
-	pos = CLAMP(pos, 0, len);
-	while (pos < len && _is_word_char(s[pos])) {
-		pos++;
-	}
-	while (pos < len && !_is_word_char(s[pos])) {
-		pos++;
-	}
-	return pos;
-}
-
-int ui_tf_hit_test_cursor(const UITextField& p_tf, const Ref<Font>& p_font, int p_font_size, float p_mouse_x)
-{
-	if (p_font.is_null() || std::get<1>(p_tf).is_empty()) {
-		return 0;
-	}
-	float local_x = p_mouse_x - (std::get<0>(p_tf).position.x + 10.0f) + std::get<5>(p_tf);
-	if (local_x <= 0.0f) {
-		return 0;
-	}
-	int len = std::get<1>(p_tf).length();
-	float prev_w = 0.0f;
-	for (int i = 1; i <= len; i++) {
-		float w =
-			p_font->get_string_size(std::get<1>(p_tf).substr(0, i), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size)
-				.x;
-		if (local_x < (prev_w + w) * 0.5f) {
-			return i - 1;
-		}
-		prev_w = w;
-	}
-	return len;
-}
-
-bool ui_tf_handle_mouse_button(
-	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
-{
-	if (p_event.type != InputEventType::MOUSE_BUTTON ||
-		p_event.mouse_button.button_index != MouseButton::LEFT) {
-		return false;
-	}
-	if (!p_event.is_pressed()) {
-		if (std::get<6>(r_tf)) {
-			std::get<6>(r_tf) = false;
-			return true;
-		}
-		return false;
-	}
-	if (!std::get<0>(r_tf).has_point(p_event.mouse_button.position)) {
-		std::get<6>(r_tf) = false;
-		return false;
-	}
-
-	int len = std::get<1>(r_tf).length();
-	std::get<3>(r_tf) = CLAMP(std::get<3>(r_tf), 0, len);
-	std::get<4>(r_tf) = CLAMP(std::get<4>(r_tf), 0, len);
-
-	if (p_event.mouse_button.double_click) {
-		ui_tf_select_all(r_tf);
-		std::get<6>(r_tf) = false;
-		return true;
-	}
-
-	int idx = ui_tf_hit_test_cursor(r_tf, p_font, p_font_size, p_event.mouse_button.position.x);
-	std::get<3>(r_tf) = idx;
-	if (!p_event.is_shift_pressed()) {
-		std::get<4>(r_tf) = idx;
-	}
-	std::get<6>(r_tf) = true;
-	return true;
-}
-
-bool ui_tf_handle_mouse_motion(
-	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
-{
-	if (!std::get<6>(r_tf) || p_event.type != InputEventType::MOUSE_MOTION) {
-		return false;
-	}
-	int next = ui_tf_hit_test_cursor(r_tf, p_font, p_font_size, p_event.mouse_motion.position.x);
-	if (next != std::get<3>(r_tf)) {
-		std::get<3>(r_tf) = next;
-		return true;
-	}
-	return false;
-}
-
-bool ui_tf_handle_key(UITextField& r_tf, const InputEvent& p_key_event, char32_t p_disallow_char)
-{
-	if (p_key_event.type != InputEventType::KEY || !p_key_event.is_pressed()) {
-		return false;
-	}
-
-	int len = std::get<1>(r_tf).length();
-	std::get<3>(r_tf) = CLAMP(std::get<3>(r_tf), 0, len);
-	std::get<4>(r_tf) = CLAMP(std::get<4>(r_tf), 0, len);
-
-	const Key code = p_key_event.key.keycode;
-	const bool ctrl = p_key_event.is_ctrl_pressed() || p_key_event.is_meta_pressed();
-	const bool shift = p_key_event.is_shift_pressed();
-
-	auto erase_selection = [&]() -> bool {
-		int sel_a = MIN(std::get<3>(r_tf), std::get<4>(r_tf));
-		int sel_b = MAX(std::get<3>(r_tf), std::get<4>(r_tf));
-		if (sel_a == sel_b) {
-			return false;
-		}
-		std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, sel_a) + std::get<1>(r_tf).substr(sel_b);
-		std::get<3>(r_tf) = std::get<4>(r_tf) = sel_a;
-		return true;
-	};
-
-	// Select All (Ctrl+A)
-	if (ctrl && code == Key::A) {
-		ui_tf_select_all(r_tf);
-		return true;
-	}
-
-	// Copy / Cut (Ctrl+C / Ctrl+X)
-	if (ctrl && (code == Key::C || code == Key::X)) {
-		int sel_a = MIN(std::get<3>(r_tf), std::get<4>(r_tf));
-		int sel_b = MAX(std::get<3>(r_tf), std::get<4>(r_tf));
-		if (sel_a < sel_b && DisplayServer::is_initialized()) {
-			DisplayServer::clipboard_set(std::get<1>(r_tf).substr(sel_a, sel_b - sel_a));
-			if (code == Key::X) {
-				erase_selection();
-			}
-			return true;
-		}
-		return false;
-	}
-
-	// Paste (Ctrl+V)
-	if (ctrl && code == Key::V && DisplayServer::is_initialized()) {
-		String clip = DisplayServer::clipboard_get().replace("\r", "").replace("\n", "");
-		if (p_disallow_char != 0) {
-			clip = clip.replace(String::chr(p_disallow_char), "_");
-		}
-		bool changed = erase_selection();
-		if (!clip.is_empty()) {
-			std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, std::get<3>(r_tf)) + clip + std::get<1>(r_tf).substr(std::get<3>(r_tf));
-			std::get<3>(r_tf) += clip.length();
-			std::get<4>(r_tf) = std::get<3>(r_tf);
-			changed = true;
-		}
-		return changed;
-	}
-
-	// Caret navigation
-	if (code == Key::LEFT || code == Key::RIGHT || code == Key::HOME || code == Key::END) {
-		int next = std::get<3>(r_tf);
-		if (code == Key::LEFT) {
-			if (!shift && std::get<3>(r_tf) != std::get<4>(r_tf)) {
-				next = MIN(std::get<3>(r_tf), std::get<4>(r_tf));
-			}
-			else {
-				next = ctrl ? _prev_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf)) : MAX(0, std::get<3>(r_tf) - 1);
-			}
-		}
-		else if (code == Key::RIGHT) {
-			if (!shift && std::get<3>(r_tf) != std::get<4>(r_tf)) {
-				next = MAX(std::get<3>(r_tf), std::get<4>(r_tf));
-			}
-			else {
-				next = ctrl ? _next_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf)) : MIN(len, std::get<3>(r_tf) + 1);
-			}
-		}
-		else if (code == Key::HOME) {
-			next = 0;
-		}
-		else if (code == Key::END) {
-			next = len;
-		}
-		std::get<3>(r_tf) = next;
-		if (!shift) {
-			std::get<4>(r_tf) = std::get<3>(r_tf);
-		}
-		return true;
-	}
-
-	// Backspace
-	if (code == Key::BACKSPACE) {
-		if (erase_selection()) {
-			return true;
-		}
-		if (std::get<3>(r_tf) > 0) {
-			int del_from = ctrl ? _prev_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf)) : (std::get<3>(r_tf) - 1);
-			std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, del_from) + std::get<1>(r_tf).substr(std::get<3>(r_tf));
-			std::get<3>(r_tf) = std::get<4>(r_tf) = del_from;
-			return true;
-		}
-		return false;
-	}
-
-	// Delete
-	if (code == Key::KEY_DELETE) {
-		if (erase_selection()) {
-			return true;
-		}
-		if (std::get<3>(r_tf) < len) {
-			int del_to = ctrl ? _next_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf)) : (std::get<3>(r_tf) + 1);
-			std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, std::get<3>(r_tf)) + std::get<1>(r_tf).substr(del_to);
-			std::get<4>(r_tf) = std::get<3>(r_tf);
-			return true;
-		}
-		return false;
-	}
-
-	// Printable character insertion (replaces selection if active)
-	char32_t ch = p_key_event.key.unicode;
-	if (ch >= 32 && ch != 127 && ch != p_disallow_char && !ctrl) {
-		erase_selection();
-		std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, std::get<3>(r_tf)) + String::chr(ch) + std::get<1>(r_tf).substr(std::get<3>(r_tf));
-		std::get<3>(r_tf) += 1;
-		std::get<4>(r_tf) = std::get<3>(r_tf);
-		return true;
-	}
-
-	return false;
-}
 
 void ui_tf_draw(const UITextField& p_tf, RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_font_size,
 	const Color& p_bg, const Color& p_accent, const Color& p_border, float p_right_reserve)
@@ -8157,8 +7932,34 @@ RID ui_ctx_begin_draw(const UIContext& p_ui)
 	if (!std::get<2>(p_ui).is_valid()) {
 		return RID();
 	}
+	const float us = DisplayScale::get_ui_scale();
+	DisplayScale::apply_font_oversampling(std::get<5>(p_ui));
 	Renderer::canvas_item_clear(std::get<2>(p_ui));
+	Renderer::canvas_item_set_transform(
+		std::get<2>(p_ui), Transform2D(us, 0.0f, 0.0f, us, 0.0f, 0.0f));
 	return std::get<2>(p_ui);
+}
+
+Size2 ui_ctx_logical_size(const UIContext& p_ui)
+{
+	const float us = MAX(0.25f, DisplayScale::get_ui_scale());
+	return Size2((float)std::get<3>(p_ui).x / us, (float)std::get<3>(p_ui).y / us);
+}
+
+InputEvent ui_ctx_scale_event(const InputEvent& p_event)
+{
+	const float us = MAX(0.25f, DisplayScale::get_ui_scale());
+	if (Math::abs(us - 1.0f) < 0.001f) {
+		return p_event;
+	}
+	InputEvent ev = p_event;
+	if (ev.type == InputEventType::MOUSE_MOTION) {
+		ev.mouse_motion.position /= us;
+		ev.mouse_motion.relative /= us;
+	} else if (ev.type == InputEventType::MOUSE_BUTTON) {
+		ev.mouse_button.position /= us;
+	}
+	return ev;
 }
 
 void ui_buttons_clear_rects(UIButtonGroup& r_group)
@@ -8272,16 +8073,23 @@ void ui_split_compute_sidebar(UISplitLayout& r_layout, const Rect2& p_area,
 
 void ui_split_compute_workspace(UISplitLayout& r_layout, const Rect2& p_area, float p_gap)
 {
-	std::get<9>(r_layout) = p_area.size.y >= 240.0f;
+	const float ds = DisplayScale::get_dock_scale();
+	std::get<9>(r_layout) = p_area.size.y >= 220.0f;
 	const float bot_gap = std::get<9>(r_layout) ? p_gap : 0.0f;
-	const float bot_h = std::get<9>(r_layout) ? MIN(124.0f, p_area.size.y * 0.24f) : 0.0f;
+	const float bot_h = std::get<9>(r_layout)
+		? MIN(Math::round(124.0f * ds), p_area.size.y * CLAMP(0.24f * ds, 0.16f, 0.42f))
+		: 0.0f;
 	const float main_h = MAX(0.0f, p_area.size.y - bot_h - bot_gap);
 
-	std::get<7>(r_layout) = p_area.size.x >= 620.0f;
-	std::get<8>(r_layout) = p_area.size.x >= 820.0f;
+	std::get<7>(r_layout) = p_area.size.x >= 580.0f;
+	std::get<8>(r_layout) = p_area.size.x >= 780.0f;
 
-	const float left_w = std::get<7>(r_layout) ? MIN(230.0f, p_area.size.x * 0.23f) : 0.0f;
-	const float right_w = std::get<8>(r_layout) ? MIN(250.0f, p_area.size.x * 0.25f) : 0.0f;
+	const float left_w = std::get<7>(r_layout)
+		? MIN(Math::round(230.0f * ds), p_area.size.x * CLAMP(0.23f * ds, 0.15f, 0.35f))
+		: 0.0f;
+	const float right_w = std::get<8>(r_layout)
+		? MIN(Math::round(250.0f * ds), p_area.size.x * CLAMP(0.25f * ds, 0.15f, 0.36f))
+		: 0.0f;
 	const float center_x = p_area.position.x + (std::get<7>(r_layout) ? left_w + p_gap : 0.0f);
 	const float center_w = MAX(0.0f, p_area.size.x - (std::get<7>(r_layout) ? left_w + p_gap : 0.0f) -
 										 (std::get<8>(r_layout) ? right_w + p_gap : 0.0f));
@@ -8356,9 +8164,10 @@ void draw_dock_panel(RID p_ci, const Ref<Font>& p_font, const Rect2& p_rect, con
 	if (p_font.is_valid()) {
 		float max_w = MAX(0.0f, p_rect.size.x - 10.0f - p_right_reserve);
 		if (max_w > 8.0f) {
+			const int hdr_fs = CLAMP((int)Math::round(12.0f * DisplayScale::get_dock_scale()), 9, 24);
 			p_font->draw_string(p_ci,
-				Point2(p_rect.position.x + 10.0f, centered_baseline_y(p_font, hdr, 12)), p_title,
-				HORIZONTAL_ALIGNMENT_LEFT, max_w, 12, p_title_col);
+				Point2(p_rect.position.x + 10.0f, centered_baseline_y(p_font, hdr, hdr_fs)), p_title,
+				HORIZONTAL_ALIGNMENT_LEFT, max_w, hdr_fs, p_title_col);
 		}
 	}
 }
@@ -8415,9 +8224,11 @@ void draw_button(RID p_ci, const Ref<Font>& p_font, const UIButton& p_btn, int p
 	if (p_font.is_valid() && std::get<1>(p_btn).size.x > 14.0f) {
 		const float pad_x = 6.0f;
 		const float avail_w = std::get<1>(p_btn).size.x - pad_x * 2.0f;
-		const float base_y = centered_baseline_y(p_font, std::get<1>(p_btn), p_font_size);
+		const int scaled_fs = CLAMP(
+			(int)Math::round((float)p_font_size * DisplayScale::get_button_scale()), 9, 34);
+		const float base_y = centered_baseline_y(p_font, std::get<1>(p_btn), scaled_fs);
 		p_font->draw_string(p_ci, Point2(std::get<1>(p_btn).position.x + pad_x, base_y), std::get<0>(p_btn),
-			HORIZONTAL_ALIGNMENT_CENTER, avail_w, p_font_size, text_col);
+			HORIZONTAL_ALIGNMENT_CENTER, avail_w, scaled_fs, text_col);
 	}
 }
 
@@ -8740,6 +8551,7 @@ void ProjectManager::initialize(RID p_viewport_rid, Size2i p_size)
 	ui_buttons_add(data->buttons, "+ New Project", &ProjectManager::_new_project, nullptr, true);
 	ui_buttons_add(data->buttons, "Import", &ProjectManager::_import_project);
 	ui_buttons_add(data->buttons, "Scan", &ProjectManager::_scan_projects);
+	ui_buttons_add(data->buttons, DisplayScale::format_toolbar_label(), &ProjectManager::_open_display_scale_modal);
 	ui_buttons_add(data->buttons, "Donate", &ProjectManager::_open_donate_page);
 
 	// Right-hand project action sidebar buttons
@@ -8764,12 +8576,33 @@ void ProjectManager::initialize(RID p_viewport_rid, Size2i p_size)
 	process_and_draw();
 }
 
-void ProjectManager::handle_input_event(const InputEvent& p_event)
+void ProjectManager::handle_input_event(const InputEvent& p_raw_event)
 {
-	if (!data || p_event.is_null()) {
+	if (!data || p_raw_event.is_null()) {
 		return;
 	}
-	ui_ctx_forward_input(data->ui, p_event, &ProjectManager::handle_input_event);
+	ui_ctx_forward_input(data->ui, p_raw_event, &ProjectManager::handle_input_event);
+
+	const InputEvent p_event = ui_ctx_scale_event(p_raw_event);
+	if (p_event.type == InputEventType::MOUSE_MOTION) {
+		std::get<4>(data->ui) = p_event.mouse_motion.position;
+	} else if (p_event.type == InputEventType::MOUSE_BUTTON) {
+		std::get<4>(data->ui) = p_event.mouse_button.position;
+	}
+
+	if (DisplayScale::is_modal_open()) {
+		bool scales_changed = false;
+		if (DisplayScale::handle_modal_input(
+				p_event, std::get<4>(data->ui), ui_ctx_logical_size(data->ui), scales_changed)) {
+			if (scales_changed) {
+				ui_ctx_sync_window_size(data->ui);
+				data->status_text = vformat("Display Scale: %d%% (saved per-device)",
+					(int)Math::round(DisplayScale::get_ui_scale() * 100.0f));
+			}
+			std::get<8>(data->ui) = true;
+			return;
+		}
+	}
 
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
 		std::get<4>(data->ui) = p_event.mouse_motion.position;
@@ -8937,6 +8770,13 @@ void ProjectManager::handle_input_event(const InputEvent& p_event)
 
 	if (p_event.type == InputEventType::KEY && p_event.is_pressed()) {
 		const Key code = p_event.key.keycode;
+		String scale_msg;
+		if (DisplayScale::handle_shortcut_key(p_event, &scale_msg)) {
+			ui_ctx_sync_window_size(data->ui);
+			data->status_text = scale_msg;
+			std::get<8>(data->ui) = true;
+			return;
+		}
 
 		if (code == Key::ESCAPE) {
 			if (data->modal_mode != MODAL_NONE) {
@@ -9107,8 +8947,11 @@ void ProjectManager::process_and_draw()
 		return;
 	}
 
-	const float W = (float)std::get<3>(data->ui).x;
-	const float H = (float)std::get<3>(data->ui).y;
+	const Size2 logical_sz = ui_ctx_logical_size(data->ui);
+	const float W = logical_sz.x;
+	const float H = logical_sz.y;
+	const float btn_sc = DisplayScale::get_button_scale();
+	const float dock_sc = DisplayScale::get_dock_scale();
 	const float pad = 24.0f;
 	const Ref<Font>& font = std::get<5>(data->ui);
 
@@ -9137,14 +8980,19 @@ void ProjectManager::process_and_draw()
 
 	// 2. Top Header Bar
 	float y = 20.0f;
-	const float header_h = 48.0f;
+	const float header_h = Math::round(48.0f * btn_sc);
 	Rect2 header_rect(pad, y, content_w, header_h);
 	UIDraw::draw_header_banner(ci, header_rect, col_header, col_accent, 4.0f);
 
+	if (data->buttons.size() >= 4) {
+		std::get<0>(data->buttons[3]) = DisplayScale::format_toolbar_label();
+		std::get<7>(data->buttons[3]) = DisplayScale::is_modal_open();
+	}
+
 	// 3. Toolbar Buttons aligned to the right of the header bar
 	const uint32_t btn_count = data->buttons.size();
-	float btn_w = 126.0f;
-	const float btn_h = 34.0f;
+	float btn_w = Math::round(118.0f * btn_sc);
+	const float btn_h = Math::round(34.0f * btn_sc);
 	const float btn_gap = 10.0f;
 	if (btn_count > 0) {
 		const float avail_btn_w = MAX(0.0f, content_w - 20.0f);
@@ -9180,7 +9028,7 @@ void ProjectManager::process_and_draw()
 	y += 14.0f;
 
 	// 5. Search Bar Box via composed UITextField
-	const float search_h = 38.0f;
+	const float search_h = Math::round(38.0f * btn_sc);
 	std::get<0>(data->search_field) = Rect2(pad, y, content_w, search_h);
 	const bool has_clear = !std::get<1>(data->search_field).is_empty() && content_w > 64.0f;
 	const float clear_reserve = has_clear ? 36.0f : 0.0f;
@@ -9213,8 +9061,9 @@ void ProjectManager::process_and_draw()
 	}
 
 	if (workspace_h > 0.0f) {
-		ui_split_compute_sidebar(data->layout, 
-			Rect2(pad, y, content_w, workspace_h), 420.0f, 180.0f, 0.28f, 14.0f);
+		ui_split_compute_sidebar(data->layout,
+			Rect2(pad, y, content_w, workspace_h), 420.0f, Math::round(180.0f * btn_sc),
+			CLAMP(0.28f * btn_sc, 0.22f, 0.42f), 14.0f);
 		const Rect2 list_rect = std::get<0>(data->layout);
 		const Rect2 sidebar_rect = std::get<1>(data->layout);
 
@@ -9223,7 +9072,7 @@ void ProjectManager::process_and_draw()
 
 		// Project cards inside list_scroll.bounds
 		const float list_pad = 12.0f;
-		const float card_h = 66.0f;
+		const float card_h = Math::round(66.0f * dock_sc);
 		const float card_gap = 8.0f;
 		const float inner_h = MAX(0.0f, workspace_h - list_pad * 2.0f);
 		const float card_w = MAX(0.0f, list_rect.size.x - list_pad * 2.0f - 8.0f);
@@ -9273,16 +9122,18 @@ void ProjectManager::process_and_draw()
 															: Color(0.26f, 0.31f, 0.38f, 1.0f)));
 				UIDraw::draw_header_banner(ci, crect, cbg, strip_col, 4.0f);
 
-				if (font.is_valid() && draw_h >= 48.0f && card_w > 32.0f) {
+				if (font.is_valid() && draw_h >= 40.0f && card_w > 32.0f) {
 					String title = std::get<2>(proj) ? (String::utf8("[★] ") + std::get<0>(proj)) : std::get<0>(proj);
 					if (std::get<3>(proj)) {
 						title += "  [Missing]";
 					}
-					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + 27.0f), title,
-						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, 15,
+					const int ct_fs = CLAMP((int)Math::round(15.0f * dock_sc), 11, 28);
+					const int cp_fs = CLAMP((int)Math::round(12.0f * dock_sc), 9, 22);
+					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + card_h * 0.41f), title,
+						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, ct_fs,
 						std::get<3>(proj) ? col_warn : col_text);
-					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + 50.0f), std::get<1>(proj),
-						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, 12, col_subtext);
+					font->draw_string(ci, Point2(crect.position.x + 16.0f, cy + card_h * 0.77f), std::get<1>(proj),
+						HORIZONTAL_ALIGNMENT_LEFT, card_w - 28.0f, cp_fs, col_subtext);
 				}
 			}
 
@@ -9303,7 +9154,7 @@ void ProjectManager::process_and_draw()
 				sy += 24.0f;
 			}
 
-			const float sbtn_h = 34.0f;
+			const float sbtn_h = Math::round(34.0f * btn_sc);
 			const float sbtn_gap = 8.0f;
 			const float sbtn_w = MAX(0.0f, sidebar_w - 24.0f);
 			for (uint32_t i = 0; i < data->sidebar_buttons.size(); i++) {
@@ -9448,6 +9299,8 @@ void ProjectManager::process_and_draw()
 			mbtn_x += mbtn_w + mbtn_gap;
 		}
 	}
+
+	DisplayScale::draw_modal(ci, font, Size2(W, H));
 }
 
 void ProjectManager::finalize()
@@ -9508,6 +9361,17 @@ void ProjectManager::_scan_projects()
 	data->modal_buttons.clear();
 	ui_buttons_add(data->modal_buttons, "Cancel", &ProjectManager::_cancel_modal);
 	ui_buttons_add(data->modal_buttons, "Scan Folder", &ProjectManager::_confirm_modal, nullptr, true);
+	std::get<8>(data->ui) = true;
+}
+
+void ProjectManager::_open_display_scale_modal()
+{
+	if (!data) {
+		return;
+	}
+	data->modal_mode = MODAL_NONE;
+	data->active_field = FIELD_NONE;
+	DisplayScale::set_modal_open(!DisplayScale::is_modal_open());
 	std::get<8>(data->ui) = true;
 }
 

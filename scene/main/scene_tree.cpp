@@ -12225,6 +12225,7 @@ void Window::activate_standalone_viewport(const Size2i& p_size)
 	Renderer::viewport_set_active(get_viewport_rid(), false);
 	Renderer::viewport_set_active(get_viewport_rid(), true);
 	Renderer::viewport_set_update_mode(get_viewport_rid(), RSE::VIEWPORT_UPDATE_ALWAYS);
+	DisplayScale::apply_to_game_window(this, false);
 	_update_viewport_size();
 }
 
@@ -12232,6 +12233,7 @@ void Window::activate_offscreen_preview(const Size2i& p_size, RID p_parent_viewp
 {
 	window_id = DisplayServerEnums::INVALID_WINDOW_ID;
 	size = p_size.maxi(1);
+	DisplayScale::apply_to_game_window(this, true);
 	_set_size(size, 1, Size2(), true);
 	Renderer::viewport_attach_to_screen(
 		get_viewport_rid(), Rect2(), DisplayServerEnums::INVALID_WINDOW_ID);

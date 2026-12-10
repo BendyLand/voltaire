@@ -417,10 +417,10 @@ static void draw_hud_overlay(CanvasItem* p_item) {
 	float W = 1152.0f;
 	float H = 648.0f;
 	if (g_course.root) {
-		Size2i sz = g_course.root->get_size();
-		if (sz.x > 64 && sz.y > 64) {
-			W = static_cast<float>(sz.x);
-			H = static_cast<float>(sz.y);
+		Size2 sz = g_course.root->get_visible_rect().size;
+		if (sz.x > 64.0f && sz.y > 64.0f) {
+			W = sz.x;
+			H = sz.y;
 		}
 	}
 

@@ -12646,4 +12646,48 @@ namespace NavMeshGenerator2D
 #include "scene/main/scene_nodes_2d_3d.h"
 #include "scene/main/scene_nodes_3d_gui.h"
 
+namespace DisplayScale
+{
+	enum Layer
+	{
+		LAYER_UI_GLOBAL = 0,
+		LAYER_BUTTONS = 1,
+		LAYER_DOCKS = 2,
+		LAYER_SCRIPT = 3,
+		LAYER_GAME_2D = 4,
+		LAYER_GAME_3D = 5,
+		LAYER_COUNT = 6,
+	};
+
+	void ensure_loaded();
+	void save_config();
+	float get_scale(int p_layer);
+	void set_scale(int p_layer, float p_value, bool p_persist = true);
+	void step_scale(int p_layer, float p_delta, bool p_persist = true);
+	void reset_all(bool p_persist = true);
+
+	inline float get_ui_scale() { return get_scale(LAYER_UI_GLOBAL); }
+	inline float get_button_scale() { return get_scale(LAYER_BUTTONS); }
+	inline float get_dock_scale() { return get_scale(LAYER_DOCKS); }
+	inline float get_script_scale() { return get_scale(LAYER_SCRIPT); }
+	inline float get_game_2d_scale() { return get_scale(LAYER_GAME_2D); }
+	inline float get_game_3d_scale() { return get_scale(LAYER_GAME_3D); }
+
+	int script_font_size();
+	int script_line_num_font_size();
+	float script_line_height();
+	float script_gutter_width();
+
+	void apply_font_oversampling(const Ref<Font>& p_font);
+	void apply_to_game_window(Window* p_window, bool p_is_preview = false);
+	String format_toolbar_label();
+
+	bool is_modal_open();
+	void set_modal_open(bool p_open);
+	bool handle_shortcut_key(const InputEvent& p_event, String* r_feedback = nullptr);
+	bool handle_modal_input(const InputEvent& p_event, Point2 p_logical_mouse, Size2 p_logical_win,
+		bool& r_scales_changed);
+	void draw_modal(RID p_ci, const Ref<Font>& p_font, Size2 p_logical_win);
+} // namespace DisplayScale
+
 #endif // SCENE_TREE_H

@@ -12563,7 +12563,8 @@ bool editor_script_handle_mouse_button(const InputEvent& p_event, const Ref<Font
 	const int row_offset = (int)Math::floor((mpos.y - top_y) / MAX(1.0f, p_line_h));
 	const int hit_line = CLAMP(r_scroll_line + row_offset, 0, (int)p_lines.size() - 1);
 	const float local_x = (mpos.x - base_x) + s_scroll_x;
-	const int hit_col = _script_hit_test_col(p_font, p_lines[hit_line], local_x, 13);
+	const int hit_col = _script_hit_test_col(
+		p_font, p_lines[hit_line], local_x, DisplayScale::script_font_size());
 
 	const uint64_t now_ms = OS::get_ticks_msec();
 
@@ -12677,7 +12678,8 @@ bool editor_script_handle_mouse_motion(const InputEvent& p_event, const Ref<Font
 	const int row_offset = (int)Math::floor((mpos.y - top_y) / MAX(1.0f, p_line_h));
 	const int hit_line = CLAMP(r_scroll_line + row_offset, 0, (int)p_lines.size() - 1);
 	const float local_x = (mpos.x - base_x) + s_scroll_x;
-	const int hit_col = _script_hit_test_col(p_font, p_lines[hit_line], local_x, 13);
+	const int hit_col = _script_hit_test_col(
+		p_font, p_lines[hit_line], local_x, DisplayScale::script_font_size());
 
 	if (hit_line != r_caret_line || hit_col != s_caret_col) {
 		r_caret_line = hit_line;
@@ -13161,7 +13163,8 @@ void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect
 	const int total_lines = p_lines.size();
 	const int start_line = CLAMP(p_scroll_line, 0, MAX(0, total_lines));
 	const bool use_cpp_syntax = _is_cpp_syntax_filename(p_open_file_name);
-	const int font_size = 13;
+	const int font_size = DisplayScale::script_font_size();
+	const int line_num_font_size = DisplayScale::script_line_num_font_size();
 
 	int clamped_caret_line = p_caret_line;
 	_clamp_all_script_positions(p_lines, clamped_caret_line);
@@ -13210,7 +13213,7 @@ void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect
 
 			const Color line_num_col = is_caret ? Color(0.76f, 0.85f, 0.96f, 1.0f) : p_col_subtext;
 			p_font->draw_string(p_ci, Point2(p_vp.position.x + 6.0f, by), itos(idx + 1),
-				HORIZONTAL_ALIGNMENT_RIGHT, p_gutter_w - 12.0f, 12, line_num_col);
+				HORIZONTAL_ALIGNMENT_RIGHT, p_gutter_w - 12.0f, line_num_font_size, line_num_col);
 
 			const float base_x = lrect.position.x + 8.0f;
 			const String& line = p_lines[idx];
@@ -13285,7 +13288,8 @@ void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect
 					const float caret_off =
 						_script_prefix_width(p_font, line, s_caret_col, font_size) - s_scroll_x;
 					if (caret_off >= -1.0f && caret_off <= max_w + 2.0f) {
-						const float bar_h = MIN(p_line_h - 4.0f, 16.0f);
+						const float bar_h = MIN(p_line_h - 4.0f,
+							Math::round(16.0f * DisplayScale::get_script_scale()));
 						const float bar_y = Math::round(lrect.position.y + (lrect.size.y - bar_h) * 0.5f);
 						Renderer::canvas_item_add_rect(p_ci,
 							Rect2(base_x + MAX(0.0f, caret_off), bar_y, 2.0f, bar_h),
@@ -13299,7 +13303,990 @@ void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect
 	}
 }
 
+bool editor_find_node_in_project_sources(const String& p_project_path,
+	const String& p_open_file_path, const String& p_node_nm, const String& p_type_nm,
+	String& r_best_file, int& r_best_line)
+{
+	r_best_file = String();
+	r_best_line = -1;
+
+	Vector<String> cpp_files;
+	if (!p_open_file_path.is_empty() && p_open_file_path.to_lower().ends_with(".cpp")) {
+		cpp_files.push_back(p_open_file_path);
+	}
+	const String dirs[2] = { p_project_path, p_project_path.path_join("src") };
+	for (int d = 0; d < 2; d++) {
+		if (!DirAccess::dir_exists_absolute(dirs[d])) {
+			continue;
+		}
+		Ref<DirAccess> da = DirAccess::open(dirs[d]);
+		if (da.is_null()) {
+			continue;
+		}
+		da->list_dir_begin();
+		String it = da->get_next();
+		while (!it.is_empty()) {
+			if (!da->current_is_dir()) {
+				String low = it.to_lower();
+				if (low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp")) {
+					String fp = dirs[d].path_join(it);
+					if (!cpp_files.has(fp)) {
+						cpp_files.push_back(fp);
+					}
+				}
+			}
+			it = da->get_next();
+		}
+		da->list_dir_end();
+	}
+
+	String quoted = "\"" + p_node_nm + "\"";
+	String base_prefix = p_node_nm;
+	int us_pos = p_node_nm.rfind("_");
+	if (us_pos > 0) {
+		base_prefix = p_node_nm.substr(0, us_pos);
+	}
+
+	int best_score = 0;
+	for (int f = 0; f < cpp_files.size(); f++) {
+		Error err = OK;
+		String txt = FileAccess::get_file_as_string(cpp_files[f], &err);
+		if (err != OK || txt.is_empty()) {
+			continue;
+		}
+		Vector<String> lines = txt.split("\n", true);
+		for (int l = 0; l < lines.size(); l++) {
+			const String& ln = lines[l];
+			int score = 0;
+			if (ln.contains(quoted)) {
+				score = ln.contains("set_name") ? 100 : 90;
+			} else if (base_prefix.length() >= 4 && ln.contains("\"" + base_prefix)) {
+				score = 70;
+			} else if (p_node_nm.length() >= 3 && ln.contains(p_node_nm)) {
+				score = 50;
+			} else if (p_type_nm.length() >= 4 && ln.contains(p_type_nm)) {
+				score = 20;
+			}
+			if (score > best_score) {
+				best_score = score;
+				r_best_file = cpp_files[f];
+				r_best_line = l;
+				if (score == 100) {
+					return true;
+				}
+			}
+		}
+	}
+	return !r_best_file.is_empty() && r_best_line >= 0;
+}
+
 } // namespace EditorUI
+
+/* -------------------------------------------------------------------------- */
+/*             Per-Device Display & Engine Layer Scaling Controls             */
+/* -------------------------------------------------------------------------- */
+
+namespace DisplayScale
+{
+
+static bool s_loaded = false;
+static bool s_modal_open = false;
+static float s_scales[LAYER_COUNT] = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+static float s_last_oversampling = 0.0f;
+
+static constexpr float k_min_scales[LAYER_COUNT] = { 0.75f, 0.75f, 0.75f, 0.75f, 0.50f, 0.50f };
+static constexpr float k_max_scales[LAYER_COUNT] = { 2.50f, 2.00f, 1.75f, 2.00f, 2.50f, 2.00f };
+static constexpr const char* k_cfg_keys[LAYER_COUNT] = {
+	"ui_global", "buttons", "docks", "script", "game_2d", "game_3d"
+};
+static constexpr const char* k_layer_titles[LAYER_COUNT] = {
+	"Global UI Scale  (Menus & Workspace)",
+	"Buttons & Toolbars Layer",
+	"Docks, Inspector & Console Layer",
+	"Script / Code Editor Layer",
+	"Game 2D / HUD Layer",
+	"Game 3D Render Resolution"
+};
+
+static constexpr int k_preset_count = 5;
+static constexpr float k_presets[k_preset_count] = { 1.00f, 1.25f, 1.50f, 1.75f, 2.00f };
+
+// Modal hit-testing state
+static Rect2 s_modal_rect;
+static Rect2 s_preset_rects[k_preset_count];
+static Rect2 s_dec_rects[LAYER_COUNT];
+static Rect2 s_val_rects[LAYER_COUNT];
+static Rect2 s_inc_rects[LAYER_COUNT];
+static Rect2 s_fit_win_rect;
+static Rect2 s_reset_all_rect;
+static Rect2 s_done_rect;
+static int s_hover_id = -1;
+static int s_pressed_id = -1;
+
+static float _quantize_scale(int p_layer, float p_val)
+{
+	if (p_layer < 0 || p_layer >= LAYER_COUNT) {
+		return 1.0f;
+	}
+	float q = Math::round(p_val * 20.0f) / 20.0f; // 5% increments (supports 100%, 110%, 125%, 150%, 175%, etc.)
+	return CLAMP(q, k_min_scales[p_layer], k_max_scales[p_layer]);
+}
+
+static float _parse_scale_str(const String& p_raw)
+{
+	String s = p_raw.strip_edges().trim_suffix("%").strip_edges();
+	if (s.is_empty()) {
+		return -1.0f;
+	}
+	float v = s.to_float();
+	if (v >= 25.0f) {
+		v *= 0.01f;
+	}
+	return (v >= 0.25f && v <= 4.0f) ? v : -1.0f;
+}
+
+static String _resolve_scale_cfg_path()
+{
+	String dir = EditorPaths::are_paths_valid() ? EditorPaths::get_data_dir() : String();
+	if (dir.is_empty()) {
+		dir = OS::get_data_path();
+	}
+	if (dir.is_empty()) {
+		String home = OS::get_environment("HOME");
+		if (home.is_empty()) {
+			home = OS::get_environment("USERPROFILE");
+		}
+		if (!home.is_empty()) {
+			dir = home.simplify_path().path_join(".local/share/voltaire");
+		}
+	}
+	return dir.is_empty() ? String() : dir.path_join("display_scale.cfg");
+}
+
+static void _fit_main_window_to_scale(bool p_force)
+{
+	if (!DisplayServer::is_initialized()) {
+		return;
+	}
+	const DisplayServerEnums::WindowMode wm =
+		DisplayServer::window_get_mode(DisplayServerEnums::MAIN_WINDOW_ID);
+	if (wm == DisplayServerEnums::WINDOW_MODE_FULLSCREEN ||
+		wm == DisplayServerEnums::WINDOW_MODE_EXCLUSIVE_FULLSCREEN ||
+		wm == DisplayServerEnums::WINDOW_MODE_MAXIMIZED) {
+		return;
+	}
+	const float us = s_scales[LAYER_UI_GLOBAL];
+	Size2i cur = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
+	Size2i desired(
+		(int)Math::round(1240.0f * us),
+		(int)Math::round(700.0f * us));
+
+	int scr = DisplayServer::window_get_current_screen(DisplayServerEnums::MAIN_WINDOW_ID);
+	Rect2i usable = DisplayServer::screen_get_usable_rect(scr);
+	if (usable.size.x > 320 && usable.size.y > 240) {
+		desired.x = MIN(desired.x, (int)Math::round((float)usable.size.x * 0.92f));
+		desired.y = MIN(desired.y, (int)Math::round((float)usable.size.y * 0.90f));
+	}
+
+	if (!p_force && cur.x >= (int)Math::round(980.0f * us) && cur.y >= (int)Math::round(560.0f * us)) {
+		return;
+	}
+	Size2i target = p_force ? desired : Size2i(MAX(cur.x, desired.x), MAX(cur.y, desired.y));
+	if (usable.size.x > 320 && usable.size.y > 240) {
+		target.x = MIN(target.x, usable.size.x);
+		target.y = MIN(target.y, usable.size.y);
+	}
+	if (target != cur && target.x > 0 && target.y > 0) {
+		DisplayServer::window_set_size(target, DisplayServerEnums::MAIN_WINDOW_ID);
+		if (p_force && usable.size.x >= target.x && usable.size.y >= target.y) {
+			DisplayServer::window_set_position(
+				usable.position + (usable.size - target) / 2,
+				DisplayServerEnums::MAIN_WINDOW_ID);
+		}
+	}
+}
+
+void ensure_loaded()
+{
+	if (s_loaded) {
+		return;
+	}
+	s_loaded = true;
+
+	String cfg_path = _resolve_scale_cfg_path();
+	if (!cfg_path.is_empty() && FileAccess::exists(cfg_path)) {
+		Ref<FileAccess> fa = FileAccess::open(cfg_path, FileAccess::READ);
+		if (fa.is_valid()) {
+			while (!fa->eof_reached()) {
+				String line = fa->get_line().strip_edges();
+				if (line.is_empty() || line.begins_with("#") || line.begins_with(";")) {
+					continue;
+				}
+				int eq = line.find_char('=');
+				if (eq <= 0) {
+					continue;
+				}
+				String key = line.substr(0, eq).strip_edges().to_lower();
+				float val = _parse_scale_str(line.substr(eq + 1));
+				if (val <= 0.0f) {
+					continue;
+				}
+				for (int i = 0; i < LAYER_COUNT; i++) {
+					if (key == k_cfg_keys[i]) {
+						s_scales[i] = _quantize_scale(i, val);
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	// Environment & CLI session overrides (`VOLTAIRE_UI_SCALE` and `--ui-scale <factor>`)
+	String env_s = OS::get_environment("VOLTAIRE_UI_SCALE");
+	if (!env_s.is_empty()) {
+		float ev = _parse_scale_str(env_s);
+		if (ev > 0.0f) {
+			s_scales[LAYER_UI_GLOBAL] = _quantize_scale(LAYER_UI_GLOBAL, ev);
+		}
+	}
+	const List<String>& args = OS::get_cmdline_args();
+	for (const List<String>::Element* E = args.front(); E; E = E->next()) {
+		const String& a = E->get();
+		if (a == "--ui-scale" && E->next()) {
+			float cv = _parse_scale_str(E->next()->get());
+			if (cv > 0.0f) {
+				s_scales[LAYER_UI_GLOBAL] = _quantize_scale(LAYER_UI_GLOBAL, cv);
+			}
+			E = E->next();
+		} else if (a.begins_with("--ui-scale=")) {
+			float cv = _parse_scale_str(a.substr(11));
+			if (cv > 0.0f) {
+				s_scales[LAYER_UI_GLOBAL] = _quantize_scale(LAYER_UI_GLOBAL, cv);
+			}
+		}
+	}
+}
+
+void save_config()
+{
+	ensure_loaded();
+	String cfg_path = _resolve_scale_cfg_path();
+	if (cfg_path.is_empty()) {
+		return;
+	}
+	String base_dir = cfg_path.get_base_dir();
+	if (!DirAccess::dir_exists_absolute(base_dir)) {
+		DirAccess::make_dir_recursive_absolute(base_dir);
+	}
+	Ref<FileAccess> fa = FileAccess::open(cfg_path, FileAccess::WRITE);
+	if (fa.is_null()) {
+		return;
+	}
+	fa->store_line("# Voltaire Per-Device Display & Engine Layer Scales (1.00 = 100%)");
+	for (int i = 0; i < LAYER_COUNT; i++) {
+		fa->store_line(vformat("%s=%.2f", k_cfg_keys[i], s_scales[i]));
+	}
+}
+
+float get_scale(int p_layer)
+{
+	ensure_loaded();
+	if (p_layer < 0 || p_layer >= LAYER_COUNT) {
+		return 1.0f;
+	}
+	return s_scales[p_layer];
+}
+
+void set_scale(int p_layer, float p_value, bool p_persist)
+{
+	ensure_loaded();
+	if (p_layer < 0 || p_layer >= LAYER_COUNT) {
+		return;
+	}
+	const float prev = s_scales[p_layer];
+	s_scales[p_layer] = _quantize_scale(p_layer, p_value);
+	if (p_layer == LAYER_UI_GLOBAL && s_scales[p_layer] > prev + 0.01f) {
+		_fit_main_window_to_scale(false);
+	}
+	if (Window* root = SceneTree::get_root()) {
+		if (p_layer == LAYER_GAME_2D || p_layer == LAYER_GAME_3D) {
+			apply_to_game_window(root, SceneTree::is_editor_preview());
+		}
+	}
+	if (p_persist) {
+		save_config();
+	}
+}
+
+void step_scale(int p_layer, float p_delta, bool p_persist)
+{
+	ensure_loaded();
+	if (p_layer < 0 || p_layer >= LAYER_COUNT) {
+		return;
+	}
+	set_scale(p_layer, s_scales[p_layer] + p_delta, p_persist);
+}
+
+void reset_all(bool p_persist)
+{
+	ensure_loaded();
+	for (int i = 0; i < LAYER_COUNT; i++) {
+		s_scales[i] = 1.0f;
+	}
+	if (Window* root = SceneTree::get_root()) {
+		apply_to_game_window(root, SceneTree::is_editor_preview());
+	}
+	if (p_persist) {
+		save_config();
+	}
+}
+
+int script_font_size()
+{
+	return CLAMP((int)Math::round(13.0f * get_script_scale()), 9, 32);
+}
+
+int script_line_num_font_size()
+{
+	return CLAMP((int)Math::round(12.0f * get_script_scale()), 8, 28);
+}
+
+float script_line_height()
+{
+	return Math::round(22.0f * get_script_scale());
+}
+
+float script_gutter_width()
+{
+	return Math::round(44.0f * get_script_scale());
+}
+
+void apply_font_oversampling(const Ref<Font>& p_font)
+{
+	ensure_loaded();
+	const float target = CLAMP(
+		MAX(s_scales[LAYER_UI_GLOBAL], s_scales[LAYER_GAME_2D]), 1.0f, 4.0f);
+	if (Math::abs(target - s_last_oversampling) < 0.01f) {
+		return;
+	}
+	s_last_oversampling = target;
+
+	auto apply_one = [&](const Ref<Font>& f) {
+		if (f.is_null() || TS.is_null()) {
+			return;
+		}
+		if (FontFile* ff = dynamic_cast<FontFile*>(f.ptr())) {
+			ff->set_oversampling(target);
+		} else if (SystemFont* sf = dynamic_cast<SystemFont*>(f.ptr())) {
+			sf->set_oversampling(target);
+		}
+		RID rid = f->_get_rid();
+		if (rid.is_valid()) {
+			TS->font_set_oversampling(rid, target);
+		}
+	};
+	apply_one(p_font);
+	if (ThemeDB::is_initialized()) {
+		apply_one(ThemeDB::get_fallback_font());
+	}
+}
+
+void apply_to_game_window(Window* p_window, bool p_is_preview)
+{
+	if (!p_window) {
+		return;
+	}
+	ensure_loaded();
+	p_window->set_scaling_3d_scale(s_scales[LAYER_GAME_3D]);
+	if (!p_is_preview) {
+		p_window->set_content_scale_factor(s_scales[LAYER_GAME_2D]);
+	}
+	if (ThemeDB::is_initialized()) {
+		apply_font_oversampling(ThemeDB::get_fallback_font());
+	}
+}
+
+String format_toolbar_label()
+{
+	return vformat("Scale %d%%", (int)Math::round(get_ui_scale() * 100.0f));
+}
+
+bool is_modal_open()
+{
+	return s_modal_open;
+}
+
+void set_modal_open(bool p_open)
+{
+	s_modal_open = p_open;
+	s_hover_id = -1;
+	s_pressed_id = -1;
+}
+
+bool handle_shortcut_key(const InputEvent& p_event, String* r_feedback)
+{
+	if (p_event.type != InputEventType::KEY || !p_event.is_pressed()) {
+		return false;
+	}
+	const bool mod = p_event.is_ctrl_pressed() || p_event.is_meta_pressed();
+	if (!mod) {
+		return false;
+	}
+	const Key code = (p_event.key.keycode != Key::NONE) ? p_event.key.keycode
+														: p_event.key.physical_keycode;
+	const char32_t uni = p_event.key.unicode;
+	if (code == Key::EQUAL || code == Key::PLUS || code == Key::KP_ADD || uni == '+' || uni == '=') {
+		step_scale(LAYER_UI_GLOBAL, 0.10f, true);
+		if (r_feedback) {
+			*r_feedback = vformat("Global UI Scale: %d%% (Ctrl +/- to adjust, Ctrl+0 to reset)",
+				(int)Math::round(get_ui_scale() * 100.0f));
+		}
+		return true;
+	}
+	if (code == Key::MINUS || code == Key::KP_SUBTRACT || uni == '-') {
+		step_scale(LAYER_UI_GLOBAL, -0.10f, true);
+		if (r_feedback) {
+			*r_feedback = vformat("Global UI Scale: %d%% (Ctrl +/- to adjust, Ctrl+0 to reset)",
+				(int)Math::round(get_ui_scale() * 100.0f));
+		}
+		return true;
+	}
+	if (code == Key::KEY_0 || code == Key::KP_0) {
+		set_scale(LAYER_UI_GLOBAL, 1.0f, true);
+		if (r_feedback) {
+			*r_feedback = "Global UI Scale reset to 100%.";
+		}
+		return true;
+	}
+	return false;
+}
+
+// Button ID encoding for modal:
+//   0..4              = Quick presets (100%..200%)
+//   10 + layer*3 + 0  = Layer -10%
+//   10 + layer*3 + 1  = Layer value pill (click to reset that layer to 100%)
+//   10 + layer*3 + 2  = Layer +10%
+//   100               = Fit Window
+//   101               = Reset All
+//   102               = Done
+static void _compute_modal_layout(Size2 p_win)
+{
+	const float mw = CLAMP(p_win.x - 32.0f, 320.0f, 540.0f);
+	const float mh = CLAMP(p_win.y - 28.0f, 280.0f, 468.0f);
+	const float mx = Math::floor((p_win.x - mw) * 0.5f);
+	const float my = Math::floor((p_win.y - mh) * 0.5f);
+	s_modal_rect = Rect2(mx, my, mw, mh);
+
+	const float inner_x = mx + 18.0f;
+	const float inner_w = MAX(120.0f, mw - 36.0f);
+	float cy = my + 60.0f;
+
+	const float gap = 6.0f;
+	const float pw = (inner_w - gap * (k_preset_count - 1)) / (float)k_preset_count;
+	for (int p = 0; p < k_preset_count; p++) {
+		s_preset_rects[p] = Rect2(inner_x + p * (pw + gap), cy, pw, 28.0f);
+	}
+	cy += 42.0f;
+
+	const float avail_rows_h = MAX(120.0f, (my + mh - 52.0f) - cy);
+	const float row_step = MIN(50.0f, avail_rows_h / (float)LAYER_COUNT);
+	const float row_bh = CLAMP(row_step - 8.0f, 22.0f, 30.0f);
+	const float bw = 48.0f;
+	const float vw = 68.0f;
+	const float right_edge = inner_x + inner_w;
+
+	for (int i = 0; i < LAYER_COUNT; i++) {
+		s_inc_rects[i] = Rect2(right_edge - bw, cy, bw, row_bh);
+		s_val_rects[i] = Rect2(right_edge - bw - 6.0f - vw, cy, vw, row_bh);
+		s_dec_rects[i] = Rect2(s_val_rects[i].position.x - 6.0f - bw, cy, bw, row_bh);
+		cy += row_step;
+	}
+
+	const float fy = my + mh - 40.0f;
+	s_done_rect = Rect2(right_edge - 82.0f, fy, 82.0f, 28.0f);
+	s_reset_all_rect = Rect2(s_done_rect.position.x - 8.0f - 94.0f, fy, 94.0f, 28.0f);
+	s_fit_win_rect = Rect2(s_reset_all_rect.position.x - 8.0f - 96.0f, fy, 96.0f, 28.0f);
+}
+
+static int _hit_test_modal_id(Point2 p_pt)
+{
+	for (int p = 0; p < k_preset_count; p++) {
+		if (s_preset_rects[p].has_point(p_pt)) {
+			return p;
+		}
+	}
+	for (int i = 0; i < LAYER_COUNT; i++) {
+		if (s_dec_rects[i].has_point(p_pt)) {
+			return 10 + i * 3 + 0;
+		}
+		if (s_val_rects[i].has_point(p_pt)) {
+			return 10 + i * 3 + 1;
+		}
+		if (s_inc_rects[i].has_point(p_pt)) {
+			return 10 + i * 3 + 2;
+		}
+	}
+	if (s_fit_win_rect.has_point(p_pt)) {
+		return 100;
+	}
+	if (s_reset_all_rect.has_point(p_pt)) {
+		return 101;
+	}
+	if (s_done_rect.has_point(p_pt)) {
+		return 102;
+	}
+	return -1;
+}
+
+bool handle_modal_input(const InputEvent& p_event, Point2 p_logical_mouse, Size2 p_logical_win,
+	bool& r_scales_changed)
+{
+	r_scales_changed = false;
+	if (!s_modal_open) {
+		return false;
+	}
+	_compute_modal_layout(p_logical_win);
+
+	if (p_event.type == InputEventType::KEY && p_event.is_pressed()) {
+		const Key code = (p_event.key.keycode != Key::NONE) ? p_event.key.keycode
+															: p_event.key.physical_keycode;
+		if (code == Key::ESCAPE || code == Key::ENTER || code == Key::KP_ENTER) {
+			set_modal_open(false);
+			return true;
+		}
+		if (handle_shortcut_key(p_event)) {
+			r_scales_changed = true;
+			return true;
+		}
+		return true;
+	}
+
+	if (p_event.type == InputEventType::MOUSE_MOTION) {
+		s_hover_id = _hit_test_modal_id(p_logical_mouse);
+		return true;
+	}
+
+	if (p_event.type == InputEventType::MOUSE_BUTTON) {
+		if (p_event.mouse_button.button_index != MouseButton::LEFT) {
+			return true;
+		}
+		const int hit = _hit_test_modal_id(p_logical_mouse);
+		if (p_event.is_pressed()) {
+			if (hit < 0 && !s_modal_rect.has_point(p_logical_mouse)) {
+				set_modal_open(false);
+				return true;
+			}
+			s_pressed_id = hit;
+			s_hover_id = hit;
+			return true;
+		}
+
+		const int activated = (s_pressed_id >= 0 && s_pressed_id == hit) ? hit : -1;
+		s_pressed_id = -1;
+		s_hover_id = hit;
+
+		if (activated >= 0 && activated < k_preset_count) {
+			set_scale(LAYER_UI_GLOBAL, k_presets[activated], true);
+			r_scales_changed = true;
+		} else if (activated >= 10 && activated < 10 + LAYER_COUNT * 3) {
+			const int rel = activated - 10;
+			const int layer = rel / 3;
+			const int action = rel % 3;
+			if (action == 0) {
+				step_scale(layer, -0.10f, true);
+			} else if (action == 1) {
+				set_scale(layer, 1.0f, true);
+			} else {
+				step_scale(layer, 0.10f, true);
+			}
+			r_scales_changed = true;
+		} else if (activated == 100) {
+			_fit_main_window_to_scale(true);
+			r_scales_changed = true;
+		} else if (activated == 101) {
+			reset_all(true);
+			r_scales_changed = true;
+		} else if (activated == 102) {
+			set_modal_open(false);
+		}
+		return true;
+	}
+
+	return false;
+}
+
+static void _draw_modal_btn(RID p_ci, const Ref<Font>& p_font, const Rect2& p_rect,
+	const String& p_label, int p_id, bool p_primary, bool p_active)
+{
+	if (p_rect.size.x <= 4.0f || p_rect.size.y <= 4.0f) {
+		return;
+	}
+	const bool hovered = (s_hover_id == p_id);
+	const bool pressed = (s_pressed_id == p_id && hovered);
+
+	Color bg(0.19f, 0.23f, 0.29f, 1.0f);
+	Color accent(0.0f, 0.75f, 0.95f, 1.0f);
+	Color text_col(0.92f, 0.94f, 0.96f, 1.0f);
+
+	if (p_primary) {
+		bg = pressed ? Color(0.0f, 0.50f, 0.68f, 1.0f)
+					 : (hovered ? Color(0.06f, 0.68f, 0.88f, 1.0f) : Color(0.02f, 0.58f, 0.78f, 1.0f));
+		accent = Color(0.45f, 0.92f, 1.0f, 1.0f);
+	} else if (p_active) {
+		bg = hovered ? Color(0.24f, 0.36f, 0.48f, 1.0f) : Color(0.20f, 0.31f, 0.42f, 1.0f);
+		accent = Color(0.0f, 0.88f, 1.0f, 1.0f);
+	} else if (pressed) {
+		bg = Color(0.15f, 0.20f, 0.27f, 1.0f);
+	} else if (hovered) {
+		bg = Color(0.27f, 0.34f, 0.44f, 1.0f);
+	}
+
+	const float strip_h = p_active ? 3.0f : 2.0f;
+	Renderer::canvas_item_add_rect(p_ci, p_rect, bg);
+	Renderer::canvas_item_add_rect(p_ci,
+		Rect2(p_rect.position.x, p_rect.position.y + p_rect.size.y - strip_h, p_rect.size.x, strip_h),
+		accent);
+
+	if (p_font.is_valid() && p_rect.size.x > 12.0f) {
+		float asc = p_font->get_ascent(12);
+		float dsc = p_font->get_descent(12);
+		float by = (asc > 0.0f)
+			? Math::round(p_rect.position.y + (p_rect.size.y + asc - dsc) * 0.5f)
+			: Math::round(p_rect.position.y + p_rect.size.y * 0.65f);
+		p_font->draw_string(p_ci, Point2(p_rect.position.x + 4.0f, by), p_label,
+			HORIZONTAL_ALIGNMENT_CENTER, p_rect.size.x - 8.0f, 12, text_col);
+	}
+}
+
+void draw_modal(RID p_ci, const Ref<Font>& p_font, Size2 p_logical_win)
+{
+	if (!s_modal_open || !p_ci.is_valid()) {
+		return;
+	}
+	ensure_loaded();
+	_compute_modal_layout(p_logical_win);
+
+	const Color col_dock(0.11f, 0.13f, 0.16f, 1.0f);
+	const Color col_hdr(0.14f, 0.17f, 0.21f, 1.0f);
+	const Color col_vp(0.06f, 0.07f, 0.09f, 1.0f);
+	const Color col_accent(0.0f, 0.75f, 0.95f, 1.0f);
+	const Color col_text(0.92f, 0.94f, 0.96f, 1.0f);
+	const Color col_subtext(0.58f, 0.64f, 0.72f, 1.0f);
+
+	// Dimmed backdrop
+	Renderer::canvas_item_add_rect(p_ci,
+		Rect2(0.0f, 0.0f, p_logical_win.x, p_logical_win.y),
+		Color(0.02f, 0.03f, 0.04f, 0.74f));
+
+	// Bordered modal panel
+	Renderer::canvas_item_add_rect(p_ci, s_modal_rect, col_accent);
+	Rect2 inner_panel(s_modal_rect.position.x + 2.0f, s_modal_rect.position.y + 2.0f,
+		s_modal_rect.size.x - 4.0f, s_modal_rect.size.y - 4.0f);
+	Renderer::canvas_item_add_rect(p_ci, inner_panel, col_dock);
+
+	Rect2 hdr(inner_panel.position.x, inner_panel.position.y, inner_panel.size.x, 36.0f);
+	Renderer::canvas_item_add_rect(p_ci, hdr, col_hdr);
+
+	const float inner_x = s_modal_rect.position.x + 18.0f;
+	const float inner_w = MAX(120.0f, s_modal_rect.size.x - 36.0f);
+
+	if (p_font.is_valid()) {
+		float h_asc = p_font->get_ascent(14);
+		float h_dsc = p_font->get_descent(14);
+		float h_by = Math::round(hdr.position.y + (hdr.size.y + h_asc - h_dsc) * 0.5f);
+		p_font->draw_string(p_ci, Point2(inner_x, h_by),
+			"DISPLAY & ENGINE LAYER SCALES   (Ctrl +/-  Quick Zoom)",
+			HORIZONTAL_ALIGNMENT_LEFT, inner_w, 14, col_text);
+
+		p_font->draw_string(p_ci, Point2(inner_x, s_modal_rect.position.y + 53.0f),
+			"Quick Global UI Presets:", HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
+	}
+
+	for (int p = 0; p < k_preset_count; p++) {
+		bool active = Math::abs(s_scales[LAYER_UI_GLOBAL] - k_presets[p]) < 0.03f;
+		_draw_modal_btn(p_ci, p_font, s_preset_rects[p],
+			vformat("%d%%", (int)Math::round(k_presets[p] * 100.0f)), p, false, active);
+	}
+
+	for (int i = 0; i < LAYER_COUNT; i++) {
+		const Rect2& vr = s_val_rects[i];
+		const Rect2& dr = s_dec_rects[i];
+		if (p_font.is_valid()) {
+			float l_asc = p_font->get_ascent(13);
+			float l_dsc = p_font->get_descent(13);
+			float l_by = Math::round(vr.position.y + (vr.size.y + l_asc - l_dsc) * 0.5f);
+			float max_lw = MAX(40.0f, dr.position.x - inner_x - 10.0f);
+			p_font->draw_string(p_ci, Point2(inner_x, l_by), k_layer_titles[i],
+				HORIZONTAL_ALIGNMENT_LEFT, max_lw, 13, (i == 0) ? col_accent : col_text);
+		}
+
+		_draw_modal_btn(p_ci, p_font, dr, "-10%", 10 + i * 3 + 0, false, false);
+
+		// Clickable value box (click to reset that layer back to 100%)
+		const int val_id = 10 + i * 3 + 1;
+		const bool val_hover = (s_hover_id == val_id);
+		Renderer::canvas_item_add_rect(p_ci, vr,
+			val_hover ? Color(0.14f, 0.20f, 0.27f, 1.0f) : col_vp);
+		if (p_font.is_valid()) {
+			float v_asc = p_font->get_ascent(13);
+			float v_dsc = p_font->get_descent(13);
+			float v_by = Math::round(vr.position.y + (vr.size.y + v_asc - v_dsc) * 0.5f);
+			const bool non_default = Math::abs(s_scales[i] - 1.0f) >= 0.03f;
+			p_font->draw_string(p_ci, Point2(vr.position.x + 2.0f, v_by),
+				vformat("%d%%", (int)Math::round(s_scales[i] * 100.0f)),
+				HORIZONTAL_ALIGNMENT_CENTER, vr.size.x - 4.0f, 13,
+				non_default ? col_accent : col_text);
+		}
+
+		_draw_modal_btn(p_ci, p_font, s_inc_rects[i], "+10%", 10 + i * 3 + 2, false, false);
+	}
+
+	if (p_font.is_valid()) {
+		float f_avail = MAX(0.0f, s_fit_win_rect.position.x - inner_x - 8.0f);
+		if (f_avail > 40.0f) {
+			p_font->draw_string(p_ci,
+				Point2(inner_x, s_done_rect.position.y + 18.0f),
+				"Saved per-device  |  Click % to reset layer",
+				HORIZONTAL_ALIGNMENT_LEFT, f_avail, 11, col_subtext);
+		}
+	}
+	if (s_fit_win_rect.position.x >= inner_x) {
+		_draw_modal_btn(p_ci, p_font, s_fit_win_rect, "Fit Window", 100, false, false);
+	}
+	_draw_modal_btn(p_ci, p_font, s_reset_all_rect, "Reset All", 101, false, false);
+	_draw_modal_btn(p_ci, p_font, s_done_rect, "Done", 102, true, false);
+}
+
+} // namespace DisplayScale
+
+#ifdef TOOLS_ENABLED
+using UITextField = std::tuple<Rect2, String, String, int, int, float, bool>;
+
+static inline bool _uitf_is_word_char(char32_t c)
+{
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+static inline int _uitf_prev_word_boundary(const String& s, int pos)
+{
+	pos = CLAMP(pos, 0, s.length());
+	while (pos > 0 && !_uitf_is_word_char(s[pos - 1])) {
+		pos--;
+	}
+	while (pos > 0 && _uitf_is_word_char(s[pos - 1])) {
+		pos--;
+	}
+	return pos;
+}
+
+static inline int _uitf_next_word_boundary(const String& s, int pos)
+{
+	int len = s.length();
+	pos = CLAMP(pos, 0, len);
+	while (pos < len && _uitf_is_word_char(s[pos])) {
+		pos++;
+	}
+	while (pos < len && !_uitf_is_word_char(s[pos])) {
+		pos++;
+	}
+	return pos;
+}
+
+int ui_tf_hit_test_cursor(const UITextField& p_tf, const Ref<Font>& p_font, int p_font_size, float p_mouse_x)
+{
+	if (p_font.is_null() || std::get<1>(p_tf).is_empty()) {
+		return 0;
+	}
+	float local_x = p_mouse_x - (std::get<0>(p_tf).position.x + 10.0f) + std::get<5>(p_tf);
+	if (local_x <= 0.0f) {
+		return 0;
+	}
+	int len = std::get<1>(p_tf).length();
+	float prev_w = 0.0f;
+	for (int i = 1; i <= len; i++) {
+		float w = p_font->get_string_size(
+			std::get<1>(p_tf).substr(0, i), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size).x;
+		if (local_x < (prev_w + w) * 0.5f) {
+			return i - 1;
+		}
+		prev_w = w;
+	}
+	return len;
+}
+
+bool ui_tf_handle_mouse_button(
+	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
+{
+	if (p_event.type != InputEventType::MOUSE_BUTTON ||
+		p_event.mouse_button.button_index != MouseButton::LEFT) {
+		return false;
+	}
+	if (!p_event.is_pressed()) {
+		if (std::get<6>(r_tf)) {
+			std::get<6>(r_tf) = false;
+			return true;
+		}
+		return false;
+	}
+	if (!std::get<0>(r_tf).has_point(p_event.mouse_button.position)) {
+		std::get<6>(r_tf) = false;
+		return false;
+	}
+
+	int len = std::get<1>(r_tf).length();
+	std::get<3>(r_tf) = CLAMP(std::get<3>(r_tf), 0, len);
+	std::get<4>(r_tf) = CLAMP(std::get<4>(r_tf), 0, len);
+
+	if (p_event.mouse_button.double_click) {
+		std::get<4>(r_tf) = 0;
+		std::get<3>(r_tf) = std::get<1>(r_tf).length();
+		std::get<6>(r_tf) = false;
+		return true;
+	}
+
+	int idx = ui_tf_hit_test_cursor(r_tf, p_font, p_font_size, p_event.mouse_button.position.x);
+	std::get<3>(r_tf) = idx;
+	if (!p_event.is_shift_pressed()) {
+		std::get<4>(r_tf) = idx;
+	}
+	std::get<6>(r_tf) = true;
+	return true;
+}
+
+bool ui_tf_handle_mouse_motion(
+	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size)
+{
+	if (!std::get<6>(r_tf) || p_event.type != InputEventType::MOUSE_MOTION) {
+		return false;
+	}
+	int next = ui_tf_hit_test_cursor(r_tf, p_font, p_font_size, p_event.mouse_motion.position.x);
+	if (next != std::get<3>(r_tf)) {
+		std::get<3>(r_tf) = next;
+		return true;
+	}
+	return false;
+}
+
+bool ui_tf_handle_key(UITextField& r_tf, const InputEvent& p_key_event, char32_t p_disallow_char)
+{
+	if (p_key_event.type != InputEventType::KEY || !p_key_event.is_pressed()) {
+		return false;
+	}
+
+	int len = std::get<1>(r_tf).length();
+	std::get<3>(r_tf) = CLAMP(std::get<3>(r_tf), 0, len);
+	std::get<4>(r_tf) = CLAMP(std::get<4>(r_tf), 0, len);
+
+	const Key code = p_key_event.key.keycode;
+	const bool ctrl = p_key_event.is_ctrl_pressed() || p_key_event.is_meta_pressed();
+	const bool shift = p_key_event.is_shift_pressed();
+
+	auto erase_selection = [&]() -> bool {
+		int sel_a = MIN(std::get<3>(r_tf), std::get<4>(r_tf));
+		int sel_b = MAX(std::get<3>(r_tf), std::get<4>(r_tf));
+		if (sel_a == sel_b) {
+			return false;
+		}
+		std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, sel_a) + std::get<1>(r_tf).substr(sel_b);
+		std::get<3>(r_tf) = std::get<4>(r_tf) = sel_a;
+		return true;
+	};
+
+	if (ctrl && code == Key::A) {
+		std::get<4>(r_tf) = 0;
+		std::get<3>(r_tf) = std::get<1>(r_tf).length();
+		return true;
+	}
+	if (ctrl && (code == Key::C || code == Key::X)) {
+		int sel_a = MIN(std::get<3>(r_tf), std::get<4>(r_tf));
+		int sel_b = MAX(std::get<3>(r_tf), std::get<4>(r_tf));
+		if (sel_a < sel_b && DisplayServer::is_initialized()) {
+			DisplayServer::clipboard_set(std::get<1>(r_tf).substr(sel_a, sel_b - sel_a));
+			if (code == Key::X) {
+				erase_selection();
+			}
+			return true;
+		}
+		return false;
+	}
+	if (ctrl && code == Key::V && DisplayServer::is_initialized()) {
+		String clip = DisplayServer::clipboard_get().replace("\r", "").replace("\n", "");
+		if (p_disallow_char != 0) {
+			clip = clip.replace(String::chr(p_disallow_char), "_");
+		}
+		bool changed = erase_selection();
+		if (!clip.is_empty()) {
+			std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, std::get<3>(r_tf)) + clip +
+								std::get<1>(r_tf).substr(std::get<3>(r_tf));
+			std::get<3>(r_tf) += clip.length();
+			std::get<4>(r_tf) = std::get<3>(r_tf);
+			changed = true;
+		}
+		return changed;
+	}
+	if (code == Key::LEFT || code == Key::RIGHT || code == Key::HOME || code == Key::END) {
+		int next = std::get<3>(r_tf);
+		if (code == Key::LEFT) {
+			next = (!shift && std::get<3>(r_tf) != std::get<4>(r_tf))
+				? MIN(std::get<3>(r_tf), std::get<4>(r_tf))
+				: (ctrl ? _uitf_prev_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf))
+						: MAX(0, std::get<3>(r_tf) - 1));
+		} else if (code == Key::RIGHT) {
+			next = (!shift && std::get<3>(r_tf) != std::get<4>(r_tf))
+				? MAX(std::get<3>(r_tf), std::get<4>(r_tf))
+				: (ctrl ? _uitf_next_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf))
+						: MIN(len, std::get<3>(r_tf) + 1));
+		} else if (code == Key::HOME) {
+			next = 0;
+		} else if (code == Key::END) {
+			next = len;
+		}
+		std::get<3>(r_tf) = next;
+		if (!shift) {
+			std::get<4>(r_tf) = std::get<3>(r_tf);
+		}
+		return true;
+	}
+	if (code == Key::BACKSPACE) {
+		if (erase_selection()) {
+			return true;
+		}
+		if (std::get<3>(r_tf) > 0) {
+			int del_from = ctrl ? _uitf_prev_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf))
+								: (std::get<3>(r_tf) - 1);
+			std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, del_from) +
+								std::get<1>(r_tf).substr(std::get<3>(r_tf));
+			std::get<3>(r_tf) = std::get<4>(r_tf) = del_from;
+			return true;
+		}
+		return false;
+	}
+	if (code == Key::KEY_DELETE) {
+		if (erase_selection()) {
+			return true;
+		}
+		if (std::get<3>(r_tf) < len) {
+			int del_to = ctrl ? _uitf_next_word_boundary(std::get<1>(r_tf), std::get<3>(r_tf))
+							  : (std::get<3>(r_tf) + 1);
+			std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, std::get<3>(r_tf)) +
+								std::get<1>(r_tf).substr(del_to);
+			std::get<4>(r_tf) = std::get<3>(r_tf);
+			return true;
+		}
+		return false;
+	}
+	char32_t ch = p_key_event.key.unicode;
+	if (ch >= 32 && ch != 127 && ch != p_disallow_char && !ctrl) {
+		erase_selection();
+		std::get<1>(r_tf) = std::get<1>(r_tf).substr(0, std::get<3>(r_tf)) + String::chr(ch) +
+							std::get<1>(r_tf).substr(std::get<3>(r_tf));
+		std::get<3>(r_tf) += 1;
+		std::get<4>(r_tf) = std::get<3>(r_tf);
+		return true;
+	}
+	return false;
+}
+#endif // TOOLS_ENABLED
 
 // plist.cpp
 
