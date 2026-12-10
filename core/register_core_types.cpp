@@ -11692,6 +11692,15 @@ bool _is_cpp_syntax_filename(const String& p_name)
 	return false;
 }
 
+constexpr int LUA_ML_NORMAL = 0;
+constexpr int LUA_ML_LONG_COMMENT = 1;
+constexpr int LUA_ML_LONG_STRING = 2;
+
+bool _is_lua_syntax_filename(const String& p_name)
+{
+	return !p_name.is_empty() && p_name.to_lower().ends_with(".lua");
+}
+
 bool _match_sorted_word(const String& p_word, const char* const* p_table, int p_count)
 {
 	CharString utf8 = p_word.utf8();
@@ -11757,6 +11766,65 @@ bool _is_cpp_lang_keyword(const String& p_word)
 		"typeid", "typename", "union", "using", "virtual", "volatile"
 	};
 	return _match_sorted_word(p_word, k_keywords, sizeof(k_keywords) / sizeof(k_keywords[0]));
+}
+
+bool _is_lua_control_keyword(const String& p_word)
+{
+	static const char* const k_lua_control[] = {
+		"break", "do", "else", "elseif", "end", "for", "goto",
+		"if", "in", "repeat", "return", "then", "until", "while"
+	};
+	return _match_sorted_word(p_word, k_lua_control, sizeof(k_lua_control) / sizeof(k_lua_control[0]));
+}
+
+bool _is_lua_lang_keyword(const String& p_word)
+{
+	static const char* const k_lua_kw[] = {
+		"and", "function", "local", "not", "or"
+	};
+	return _match_sorted_word(p_word, k_lua_kw, sizeof(k_lua_kw) / sizeof(k_lua_kw[0]));
+}
+
+bool _is_lua_constant_keyword(const String& p_word)
+{
+	static const char* const k_lua_const[] = {
+		"_ENV", "_G", "_VERSION", "false", "nil", "self", "true"
+	};
+	return _match_sorted_word(p_word, k_lua_const, sizeof(k_lua_const) / sizeof(k_lua_const[0]));
+}
+
+bool _is_lua_builtin_module(const String& p_word)
+{
+	static const char* const k_lua_mods[] = {
+		"coroutine", "debug", "io", "math", "os",
+		"package", "string", "table", "utf8", "vltr", "voltaire"
+	};
+	return _match_sorted_word(p_word, k_lua_mods, sizeof(k_lua_mods) / sizeof(k_lua_mods[0]));
+}
+
+bool _try_parse_lua_long_bracket(const String& p_line, int p_pos, int& r_after_open, String& r_eqs)
+{
+	const int len = p_line.length();
+	if (p_pos >= len || p_line[p_pos] != '[') {
+		return false;
+	}
+	int cur = p_pos + 1;
+	while (cur < len && p_line[cur] == '=') {
+		cur++;
+	}
+	if (cur < len && p_line[cur] == '[') {
+		r_eqs = p_line.substr(p_pos + 1, cur - (p_pos + 1));
+		r_after_open = cur + 1;
+		return true;
+	}
+	return false;
+}
+
+int _find_lua_long_bracket_close(const String& p_line, int p_from, const String& p_eqs)
+{
+	String needle = "]" + p_eqs + "]";
+	int found = p_line.find(needle, p_from);
+	return (found >= 0) ? (found + needle.length()) : -1;
 }
 
 bool _try_parse_raw_string_open(const String& p_line, int p_pos, int& r_after_open_paren, String& r_delim)
@@ -13032,7 +13100,11 @@ bool editor_script_handle_key(const InputEvent& p_event, const Rect2& p_vp, floa
 		}
 		String indent = before.substr(0, lead);
 		String trimmed_before = before.strip_edges(false, true);
-		if (trimmed_before.ends_with("{") || trimmed_before.ends_with(":")) {
+		if (trimmed_before.ends_with("{") || trimmed_before.ends_with(":") ||
+			trimmed_before.ends_with(" then") || trimmed_before == "then" ||
+			trimmed_before.ends_with(" do") || trimmed_before == "do" ||
+			trimmed_before == "else" || trimmed_before == "repeat" ||
+			(trimmed_before.contains("function") && trimmed_before.ends_with(")"))) {
 			indent += "    ";
 		}
 
@@ -13155,6 +13227,178 @@ bool editor_script_handle_key(const InputEvent& p_event, const Rect2& p_vp, floa
 	return false;
 }
 
+void _tokenize_lua_line(const String& p_line, int& r_ml_state, String& r_eq_delim,
+	LocalVector<std::pair<std::pair<int, int>, Color>>* r_spans, const Color& p_col_default)
+{
+	const int len = p_line.length();
+	if (len == 0) {
+		return;
+	}
+
+	const Color col_comment(0.45f, 0.63f, 0.49f, 1.0f);
+	const Color col_string(0.91f, 0.67f, 0.45f, 1.0f);
+	const Color col_number(0.73f, 0.87f, 0.65f, 1.0f);
+	const Color col_keyword(0.38f, 0.69f, 0.96f, 1.0f);
+	const Color col_control(0.84f, 0.56f, 0.92f, 1.0f);
+	const Color col_module(0.35f, 0.84f, 0.75f, 1.0f);
+	const Color col_func(0.93f, 0.86f, 0.57f, 1.0f);
+	const Color col_const(0.95f, 0.60f, 0.48f, 1.0f);
+	const Color col_punct(0.67f, 0.73f, 0.81f, 1.0f);
+
+	int i = 0;
+	if (r_ml_state == LUA_ML_LONG_COMMENT || r_ml_state == LUA_ML_LONG_STRING) {
+		const Color ml_col = (r_ml_state == LUA_ML_LONG_COMMENT) ? col_comment : col_string;
+		int close_end = _find_lua_long_bracket_close(p_line, 0, r_eq_delim);
+		if (close_end < 0) {
+			if (r_spans) {
+				_push_cpp_span(*r_spans, p_line, 0, len, ml_col);
+			}
+			return;
+		}
+		if (r_spans) {
+			_push_cpp_span(*r_spans, p_line, 0, close_end, ml_col);
+		}
+		r_ml_state = LUA_ML_NORMAL;
+		r_eq_delim = String();
+		i = close_end;
+	}
+
+	while (i < len) {
+		char32_t ch = p_line[i];
+		if (ch == ' ' || ch == '\t') {
+			i++;
+			continue;
+		}
+
+		if (ch == '-' && i + 1 < len && p_line[i + 1] == '-') {
+			int after_open = 0;
+			String eqs;
+			if (_try_parse_lua_long_bracket(p_line, i + 2, after_open, eqs)) {
+				int close_end = _find_lua_long_bracket_close(p_line, after_open, eqs);
+				if (close_end < 0) {
+					if (r_spans) {
+						_push_cpp_span(*r_spans, p_line, i, len, col_comment);
+					}
+					r_ml_state = LUA_ML_LONG_COMMENT;
+					r_eq_delim = eqs;
+					return;
+				}
+				if (r_spans) {
+					_push_cpp_span(*r_spans, p_line, i, close_end, col_comment);
+				}
+				i = close_end;
+				continue;
+			}
+			if (r_spans) {
+				_push_cpp_span(*r_spans, p_line, i, len, col_comment);
+			}
+			return;
+		}
+
+		if (ch == '[') {
+			int after_open = 0;
+			String eqs;
+			if (_try_parse_lua_long_bracket(p_line, i, after_open, eqs)) {
+				int close_end = _find_lua_long_bracket_close(p_line, after_open, eqs);
+				if (close_end < 0) {
+					if (r_spans) {
+						_push_cpp_span(*r_spans, p_line, i, len, col_string);
+					}
+					r_ml_state = LUA_ML_LONG_STRING;
+					r_eq_delim = eqs;
+					return;
+				}
+				if (r_spans) {
+					_push_cpp_span(*r_spans, p_line, i, close_end, col_string);
+				}
+				i = close_end;
+				continue;
+			}
+		}
+
+		if (ch == '"' || ch == '\'') {
+			int start = i++;
+			while (i < len) {
+				if (p_line[i] == '\\') {
+					i = MIN(len, i + 2);
+					continue;
+				}
+				if (p_line[i] == ch) {
+					i++;
+					break;
+				}
+				i++;
+			}
+			if (r_spans) {
+				_push_cpp_span(*r_spans, p_line, start, i, col_string);
+			}
+			continue;
+		}
+
+		if (_cpp_is_digit(ch) || (ch == '.' && i + 1 < len && _cpp_is_digit(p_line[i + 1]))) {
+			int start = i;
+			if (ch == '0' && i + 1 < len && (p_line[i + 1] == 'x' || p_line[i + 1] == 'X')) {
+				i += 2;
+				while (i < len && (_cpp_is_hex_digit(p_line[i]) || p_line[i] == '.')) {
+					i++;
+				}
+			} else {
+				i++;
+				while (i < len && (_cpp_is_digit(p_line[i]) || p_line[i] == '.')) {
+					i++;
+				}
+				if (i < len && (p_line[i] == 'e' || p_line[i] == 'E')) {
+					i++;
+					if (i < len && (p_line[i] == '+' || p_line[i] == '-')) {
+						i++;
+					}
+					while (i < len && _cpp_is_digit(p_line[i])) {
+						i++;
+					}
+				}
+			}
+			if (r_spans) {
+				_push_cpp_span(*r_spans, p_line, start, i, col_number);
+			}
+			continue;
+		}
+
+		if (_cpp_is_ident_start(ch)) {
+			int start = i++;
+			while (i < len && _cpp_is_ident_char(p_line[i])) {
+				i++;
+			}
+			if (r_spans) {
+				String word = p_line.substr(start, i - start);
+				int look = i;
+				while (look < len && (p_line[look] == ' ' || p_line[look] == '\t')) {
+					look++;
+				}
+				const bool next_is_call = (look < len && (p_line[look] == '(' || p_line[look] == '"' || p_line[look] == '\'' || p_line[look] == '{'));
+				Color c = p_col_default;
+				if (_is_lua_control_keyword(word)) {
+					c = col_control;
+				} else if (_is_lua_lang_keyword(word)) {
+					c = col_keyword;
+				} else if (_is_lua_constant_keyword(word)) {
+					c = col_const;
+				} else if (_is_lua_builtin_module(word)) {
+					c = col_module;
+				} else if (next_is_call) {
+					c = col_func;
+				}
+				_push_cpp_span(*r_spans, p_line, start, i, c);
+			}
+			continue;
+		}
+
+		int start = i++;
+		if (r_spans) {
+			_push_cpp_span(*r_spans, p_line, start, i, col_punct);
+		}
+	}
+}
+
 void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect2& p_vp,
 	float p_gutter_w, float p_line_h, const String& p_open_file_name,
 	const Vector<String>& p_lines, int p_scroll_line, int p_max_vis, int p_caret_line,
@@ -13163,6 +13407,7 @@ void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect
 	const int total_lines = p_lines.size();
 	const int start_line = CLAMP(p_scroll_line, 0, MAX(0, total_lines));
 	const bool use_cpp_syntax = _is_cpp_syntax_filename(p_open_file_name);
+	const bool use_lua_syntax = !use_cpp_syntax && _is_lua_syntax_filename(p_open_file_name);
 	const int font_size = DisplayScale::script_font_size();
 	const int line_num_font_size = DisplayScale::script_line_num_font_size();
 
@@ -13191,6 +13436,10 @@ void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect
 	if (use_cpp_syntax) {
 		for (int idx = 0; idx < start_line; idx++) {
 			_tokenize_cpp_line(p_lines[idx], ml_state, raw_delim, nullptr, p_col_text);
+		}
+	} else if (use_lua_syntax) {
+		for (int idx = 0; idx < start_line; idx++) {
+			_tokenize_lua_line(p_lines[idx], ml_state, raw_delim, nullptr, p_col_text);
 		}
 	}
 
@@ -13253,9 +13502,13 @@ void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect
 					vis_col = lo;
 				}
 
-				if (use_cpp_syntax) {
+				if (use_cpp_syntax || use_lua_syntax) {
 					spans.clear();
-					_tokenize_cpp_line(line, ml_state, raw_delim, &spans, p_col_text);
+					if (use_cpp_syntax) {
+						_tokenize_cpp_line(line, ml_state, raw_delim, &spans, p_col_text);
+					} else {
+						_tokenize_lua_line(line, ml_state, raw_delim, &spans, p_col_text);
+					}
 					for (uint32_t s = 0; s < spans.size(); s++) {
 						const int sp_end = spans[s].first.second;
 						if (sp_end <= vis_col) {
@@ -13303,6 +13556,145 @@ void editor_draw_script_view_lines(RID p_ci, const Ref<Font>& p_font, const Rect
 	}
 }
 
+bool editor_create_lua_prototype_script(const String& p_project_path,
+	const String& p_project_name, bool p_use_3d, String& r_created_path, bool& r_is_entry_script)
+{
+	if (p_project_path.is_empty()) {
+		return false;
+	}
+	const bool has_entry = FileAccess::exists(p_project_path.path_join("game.lua")) ||
+						   FileAccess::exists(p_project_path.path_join("main.lua"));
+	if (!has_entry) {
+		r_created_path = p_project_path.path_join("game.lua");
+		r_is_entry_script = true;
+		Ref<FileAccess> fa = FileAccess::open(r_created_path, FileAccess::WRITE);
+		if (fa.is_null()) {
+			return false;
+		}
+		fa->store_line("-- " + p_project_name + " - Voltaire Rapid-Prototyping Lua Script");
+		fa->store_line("-- Edit this file and press Ctrl+S (or F6 during Play) to hot-reload instantly!");
+		fa->store_line("-- Note: Lua runs dynamically in Editor/Debug builds for zero-compile prototyping.");
+		fa->store_line("");
+		if (p_use_3d) {
+			fa->store_line("local state = { cube = nil, orbs = {}, vy = 0.0, score = 0 }");
+			fa->store_line("");
+			fa->store_line("function init(root)");
+			fa->store_line("    -- Works standalone OR layered directly on top of an existing C++ scene!");
+			fa->store_line("    if root:get_child_count() == 0 then");
+			fa->store_line("        voltaire.setup_environment(0.06, 0.09, 0.15, 0.58, 0.68, 0.84, 0.7)");
+			fa->store_line("        voltaire.spawn_light3d(\"directional\", \"ProtoSun\", 9.0, 15.0, 11.0, 1.35)");
+			fa->store_line("        voltaire.spawn_box3d(\"ProtoFloor\", 0.0, -0.25, 0.0, 18.0, 0.5, 18.0, 0.16, 0.22, 0.30, \"static\")");
+			fa->store_line("        voltaire.spawn_camera3d(\"ProtoCam\", 0.0, 6.5, 11.0, 0.0, 0.8, 0.0, 64.0)");
+			fa->store_line("    end");
+			fa->store_line("");
+			fa->store_line("    state.cube = voltaire.spawn_box3d(\"LuaProtoPlayer\", 0.0, 0.65, 2.5, 1.1, 1.1, 1.1, 0.18, 0.85, 0.98)");
+			fa->store_line("    state.cube:set_material(0.18, 0.85, 0.98, 0.25, 0.20, 0.05, 0.35, 0.50, 1.2)");
+			fa->store_line("    state.orbs = {}");
+			fa->store_line("    for i = 1, 5 do");
+			fa->store_line("        local ang = (i - 1) * (math.pi * 2.0 / 5.0)");
+			fa->store_line("        local orb = voltaire.spawn_sphere3d(\"ProtoOrb_\" .. i, math.cos(ang) * 4.2, 0.8, math.sin(ang) * 4.2, 0.38, 0.98, 0.78, 0.22)");
+			fa->store_line("        orb:set_material(0.98, 0.78, 0.22, 0.20, 0.35, 0.65, 0.42, 0.06, 1.5)");
+			fa->store_line("        state.orbs[i] = { node = orb, bx = math.cos(ang) * 4.2, bz = math.sin(ang) * 4.2, phase = i * 0.9 }");
+			fa->store_line("    end");
+			fa->store_line("    print(\"Lua 3D prototype ready! Press F5 to play or F6 to hot-reload.\")");
+			fa->store_line("end");
+			fa->store_line("");
+			fa->store_line("function process(dt)");
+			fa->store_line("    if not state.cube or not state.cube:is_valid() then return end");
+			fa->store_line("    local speed = 6.5");
+			fa->store_line("    local dx, dz = 0.0, 0.0");
+			fa->store_line("    if voltaire.key_down(\"A\") or voltaire.key_down(\"LEFT\")  then dx = dx - 1.0 end");
+			fa->store_line("    if voltaire.key_down(\"D\") or voltaire.key_down(\"RIGHT\") then dx = dx + 1.0 end");
+			fa->store_line("    if voltaire.key_down(\"W\") or voltaire.key_down(\"UP\")    then dz = dz - 1.0 end");
+			fa->store_line("    if voltaire.key_down(\"S\") or voltaire.key_down(\"DOWN\")  then dz = dz + 1.0 end");
+			fa->store_line("");
+			fa->store_line("    local x, y, z = state.cube:get_position()");
+			fa->store_line("    if voltaire.key_just_pressed(\"SPACE\") and y <= 0.68 then");
+			fa->store_line("        state.vy = 7.8");
+			fa->store_line("    end");
+			fa->store_line("    state.vy = state.vy - 20.0 * dt");
+			fa->store_line("    y = y + state.vy * dt");
+			fa->store_line("    if y < 0.65 then y = 0.65; state.vy = 0.0 end");
+			fa->store_line("    x = x + dx * speed * dt");
+			fa->store_line("    z = z + dz * speed * dt");
+			fa->store_line("    state.cube:set_position(x, y, z)");
+			fa->store_line("    state.cube:rotate_y(1.4 * dt)");
+			fa->store_line("");
+			fa->store_line("    local t = voltaire.time()");
+			fa->store_line("    for _, item in ipairs(state.orbs) do");
+			fa->store_line("        if item.node and item.node:is_valid() and item.node:is_visible() then");
+			fa->store_line("            local oy = 0.85 + math.sin(t * 3.2 + item.phase) * 0.22");
+			fa->store_line("            item.node:set_position(item.bx, oy, item.bz)");
+			fa->store_line("            local dist2 = (x - item.bx) * (x - item.bx) + (z - item.bz) * (z - item.bz)");
+			fa->store_line("            if dist2 < 1.15 then");
+			fa->store_line("                item.node:set_visible(false)");
+			fa->store_line("                state.score = state.score + 1");
+			fa->store_line("                print(\"Collected prototype orb! Score:\", state.score)");
+			fa->store_line("            end");
+			fa->store_line("        end");
+			fa->store_line("    end");
+			fa->store_line("end");
+			fa->store_line("");
+			fa->store_line("function draw(hud)");
+			fa->store_line("    hud:draw_rect(18, 16, 470, 56, 0.05, 0.08, 0.14, 0.84)");
+			fa->store_line("    hud:draw_text(30, 38, string.format(\"LUA PROTOTYPE  |  Orbs: %d / %d\", state.score, #state.orbs), 16, 0.30, 0.90, 1.0)");
+			fa->store_line("    hud:draw_text(30, 59, \"WASD/Arrows: Move  |  Space: Hop  |  F6: Live Hot-Reload Lua\", 13, 0.76, 0.86, 0.96)");
+			fa->store_line("end");
+		} else {
+			fa->store_line("local state = { player = nil, speed = 280.0 }");
+			fa->store_line("");
+			fa->store_line("function init(root)");
+			fa->store_line("    state.player = voltaire.spawn_node2d(\"LuaPlayer2D\", 320, 240, 56, 56, 0.18, 0.84, 0.98, 1.0)");
+			fa->store_line("    print(\"Lua 2D prototype ready! Press F5 to play or F6 to hot-reload.\")");
+			fa->store_line("end");
+			fa->store_line("");
+			fa->store_line("function process(dt)");
+			fa->store_line("    if not state.player or not state.player:is_valid() then return end");
+			fa->store_line("    local dx, dy = 0.0, 0.0");
+			fa->store_line("    if voltaire.key_down(\"A\") or voltaire.key_down(\"LEFT\")  then dx = dx - 1.0 end");
+			fa->store_line("    if voltaire.key_down(\"D\") or voltaire.key_down(\"RIGHT\") then dx = dx + 1.0 end");
+			fa->store_line("    if voltaire.key_down(\"W\") or voltaire.key_down(\"UP\")    then dy = dy - 1.0 end");
+			fa->store_line("    if voltaire.key_down(\"S\") or voltaire.key_down(\"DOWN\")  then dy = dy + 1.0 end");
+			fa->store_line("    state.player:translate(dx * state.speed * dt, dy * state.speed * dt)");
+			fa->store_line("end");
+			fa->store_line("");
+			fa->store_line("function draw(hud)");
+			fa->store_line("    hud:draw_rect(18, 16, 460, 52, 0.05, 0.08, 0.14, 0.84)");
+			fa->store_line("    hud:draw_text(30, 38, \"LUA 2D PROTOTYPE  --  WASD / Arrows to Move\", 15, 0.30, 0.90, 1.0)");
+			fa->store_line("    hud:draw_text(30, 57, \"Edit res://game.lua & press Ctrl+S or F6 to hot-reload!\", 13, 0.76, 0.86, 0.96)");
+			fa->store_line("end");
+		}
+		fa->close();
+		return true;
+	}
+
+	int idx = 1;
+	String candidate = p_project_path.path_join("node_script.lua");
+	while (FileAccess::exists(candidate)) {
+		candidate = p_project_path.path_join(vformat("script_%d.lua", idx++));
+	}
+	r_created_path = candidate;
+	r_is_entry_script = false;
+
+	Ref<FileAccess> fa = FileAccess::open(r_created_path, FileAccess::WRITE);
+	if (fa.is_null()) {
+		return false;
+	}
+	fa->store_line("-- Per-Node Voltaire Lua Script (" + r_created_path.get_file() + ")");
+	fa->store_line("-- Attach via `node:attach_script(\"res://" + r_created_path.get_file() + "\")` or .vscn scene.");
+	fa->store_line("");
+	fa->store_line("function ready(self)");
+	fa->store_line("    self.speed = 180.0");
+	fa->store_line("    print(\"Node ready:\", self:get_name())");
+	fa->store_line("end");
+	fa->store_line("");
+	fa->store_line("function process(self, dt)");
+	fa->store_line("    self:rotate(1.2 * dt)");
+	fa->store_line("end");
+	fa->close();
+	return true;
+}
+
 bool editor_find_node_in_project_sources(const String& p_project_path,
 	const String& p_open_file_path, const String& p_node_nm, const String& p_type_nm,
 	String& r_best_file, int& r_best_line)
@@ -13310,12 +13702,20 @@ bool editor_find_node_in_project_sources(const String& p_project_path,
 	r_best_file = String();
 	r_best_line = -1;
 
-	Vector<String> cpp_files;
-	if (!p_open_file_path.is_empty() && p_open_file_path.to_lower().ends_with(".cpp")) {
-		cpp_files.push_back(p_open_file_path);
+	Vector<String> src_files;
+	if (!p_open_file_path.is_empty()) {
+		String low_open = p_open_file_path.to_lower();
+		if (low_open.ends_with(".lua") || low_open.ends_with(".cpp") ||
+			low_open.ends_with(".h") || low_open.ends_with(".hpp")) {
+			src_files.push_back(p_open_file_path);
+		}
 	}
-	const String dirs[2] = { p_project_path, p_project_path.path_join("src") };
-	for (int d = 0; d < 2; d++) {
+	const String dirs[3] = {
+		p_project_path,
+		p_project_path.path_join("scripts"),
+		p_project_path.path_join("src")
+	};
+	for (int d = 0; d < 3; d++) {
 		if (!DirAccess::dir_exists_absolute(dirs[d])) {
 			continue;
 		}
@@ -13328,10 +13728,11 @@ bool editor_find_node_in_project_sources(const String& p_project_path,
 		while (!it.is_empty()) {
 			if (!da->current_is_dir()) {
 				String low = it.to_lower();
-				if (low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp")) {
+				if (low.ends_with(".lua") || low.ends_with(".cpp") ||
+					low.ends_with(".h") || low.ends_with(".hpp")) {
 					String fp = dirs[d].path_join(it);
-					if (!cpp_files.has(fp)) {
-						cpp_files.push_back(fp);
+					if (!src_files.has(fp)) {
+						src_files.push_back(fp);
 					}
 				}
 			}
@@ -13348,9 +13749,9 @@ bool editor_find_node_in_project_sources(const String& p_project_path,
 	}
 
 	int best_score = 0;
-	for (int f = 0; f < cpp_files.size(); f++) {
+	for (int f = 0; f < src_files.size(); f++) {
 		Error err = OK;
-		String txt = FileAccess::get_file_as_string(cpp_files[f], &err);
+		String txt = FileAccess::get_file_as_string(src_files[f], &err);
 		if (err != OK || txt.is_empty()) {
 			continue;
 		}
@@ -13359,7 +13760,7 @@ bool editor_find_node_in_project_sources(const String& p_project_path,
 			const String& ln = lines[l];
 			int score = 0;
 			if (ln.contains(quoted)) {
-				score = ln.contains("set_name") ? 100 : 90;
+				score = (ln.contains("set_name") || ln.contains("spawn_")) ? 100 : 90;
 			} else if (base_prefix.length() >= 4 && ln.contains("\"" + base_prefix)) {
 				score = 70;
 			} else if (p_node_nm.length() >= 3 && ln.contains(p_node_nm)) {
@@ -13369,7 +13770,7 @@ bool editor_find_node_in_project_sources(const String& p_project_path,
 			}
 			if (score > best_score) {
 				best_score = score;
-				r_best_file = cpp_files[f];
+				r_best_file = src_files[f];
 				r_best_line = l;
 				if (score == 100) {
 					return true;

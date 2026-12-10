@@ -1,9 +1,9 @@
 // Skyline Sprint 3D - Voltaire Engine 3D Obstacle Course Example
 // Demonstrates:
-//   1. Real 3D Forward+ rendering (Camera3D, WorldEnvironment, Directional + Omni Light3D)
+//   1. Real 3D Forward+ / GLES3 rendering (Camera3D, WorldEnvironment, Directional + Omni Light3D)
 //   2. Procedural 3D meshes & live PBR materials (MeshInstance3D, PrimitiveMesh, StandardMaterial3D)
 //   3. Jolt 3D character physics (PhysicsBody3D::MODE_CHARACTER + move_and_slide() + coyote jump)
-//   4. Kinematic 3D moving ferry platforms, sweeping beams & rotating turnstile hazards
+//   4. Kinematic 3D moving ferry platform, sweeping beams & rotating turnstile hazard
 //   5. Dynamic Jolt 3D rigid-body physics crates (PhysicsBody3D::MODE_RIGID)
 //   6. Checkpoints with live runtime material color/emission transitions + floating 3D collectibles
 //   7. Simultaneous 2D CanvasItem HUD overlay on top of the 3D viewport
@@ -19,7 +19,7 @@ constexpr float GROUND_ACCEL = 42.0f;
 constexpr float AIR_ACCEL = 18.0f;
 constexpr float FALL_LIMIT_Y = -5.5f;
 constexpr float START_Z = 0.0f;
-constexpr float GOAL_Z = -106.0f;
+constexpr float GOAL_Z = -84.0f;
 
 struct SweeperHazard {
 	PhysicsBody3D* body = nullptr;
@@ -36,7 +36,7 @@ struct MovingPlatform {
 	Vector3 base_pos;
 	Vector3 half_extents;
 	Vector3 amplitude;
-	float speed = 1.3f;
+	float speed = 1.2f;
 	float phase = 0.0f;
 	Vector3 prev_pos;
 	Vector3 frame_delta;
@@ -74,14 +74,15 @@ struct CourseState {
 	PhysicsBody3D* player = nullptr;
 	Node3D* player_visual = nullptr;
 	Ref<StandardMaterial3D> player_body_mat;
+	PhysicsBody3D* step_b = nullptr;
 
 	PhysicsBody3D* spinner_body = nullptr;
-	Vector3 spinner_pos = Vector3(0.0f, 3.05f, -89.5f);
-	float spinner_half_len = 2.65f;
+	Vector3 spinner_pos = Vector3(0.0f, 2.22f, -73.0f);
+	float spinner_half_len = 2.42f;
 	float spinner_angle = 0.0f;
 
 	Node3D* goal_ring = nullptr;
-	Vector3 goal_pos = Vector3(0.0f, 3.9f, GOAL_Z);
+	Vector3 goal_pos = Vector3(0.0f, 3.80f, GOAL_Z);
 
 	Vector<SweeperHazard> sweepers;
 	Vector<MovingPlatform> platforms;
@@ -90,8 +91,8 @@ struct CourseState {
 	Vector<RigidCrateEntry> crates;
 
 	Vector3 spawn_point = Vector3(0.0f, 1.35f, START_Z);
-	Vector3 cam_pos = Vector3(0.0f, 5.2f, 6.8f);
-	Vector3 cam_look = Vector3(0.0f, 1.2f, -4.0f);
+	Vector3 cam_pos = Vector3(0.0f, 5.0f, 7.2f);
+	Vector3 cam_look = Vector3(0.0f, 1.1f, -3.5f);
 	float cam_yaw_offset = 0.0f;
 	float player_facing_yaw = 0.0f;
 	float coyote_timer = 0.0f;
@@ -116,7 +117,7 @@ struct CourseState {
 
 static CourseState g_course;
 
-static Ref<StandardMaterial3D> make_pbr_material(const Color& p_albedo, float p_roughness = 0.45f,
+static Ref<StandardMaterial3D> make_pbr_material(const Color& p_albedo, float p_roughness = 0.48f,
 	float p_metallic = 0.10f, const Color& p_emission = Color(0, 0, 0, 1), float p_emission_energy = 1.0f) {
 	Ref<StandardMaterial3D> mat;
 	mat.instantiate();
@@ -148,8 +149,8 @@ static MeshInstance3D* add_box_mesh(Node* p_parent, const char* p_name, const Ve
 
 static PhysicsBody3D* build_static_platform(Node* p_parent, const char* p_name,
 	const Vector3& p_center, const Vector3& p_size, const Ref<StandardMaterial3D>& p_mat,
-	const Ref<StandardMaterial3D>& p_trim_mat = Ref<StandardMaterial3D>()) {
-	PhysicsBody3D* body = memnew(PhysicsBody3D(PhysicsBody3D::MODE_STATIC));
+	PhysicsBody3D::BodyMode p_mode = PhysicsBody3D::MODE_STATIC) {
+	PhysicsBody3D* body = memnew(PhysicsBody3D(p_mode));
 	body->set_name(p_name);
 	body->set_position(p_center);
 
@@ -160,44 +161,33 @@ static PhysicsBody3D* build_static_platform(Node* p_parent, const char* p_name,
 	body->add_child(cs);
 
 	add_box_mesh(body, "PlatformMesh", p_size, p_mat);
-	if (p_trim_mat.is_valid()) {
-		// Subtle glowing edge guide strips along left & right sides of the platform
-		float edge_w = 0.14f;
-		float edge_h = 0.08f;
-		add_box_mesh(body, "LeftTrim", Vector3(edge_w, edge_h, p_size.z), p_trim_mat,
-			Vector3(-p_size.x * 0.5f + edge_w * 0.5f, p_size.y * 0.5f + edge_h * 0.5f, 0.0f));
-		add_box_mesh(body, "RightTrim", Vector3(edge_w, edge_h, p_size.z), p_trim_mat,
-			Vector3(p_size.x * 0.5f - edge_w * 0.5f, p_size.y * 0.5f + edge_h * 0.5f, 0.0f));
-	}
-
 	p_parent->add_child(body);
 	return body;
 }
 
-static void add_checkpoint(Node* p_parent, int p_index, const Vector3& p_pad_pos, const Vector3& p_respawn) {
+static void add_checkpoint(Node* p_parent, int p_index, const Vector3& p_deck_surface_pos, const Vector3& p_respawn) {
 	CheckpointPad cp;
-	cp.pos = p_pad_pos;
+	cp.pos = p_deck_surface_pos;
 	cp.respawn_pos = p_respawn;
 	cp.pad_mat = make_pbr_material(
-		Color(0.14f, 0.76f, 0.98f, 1.0f), 0.25f, 0.2f, Color(0.08f, 0.45f, 0.72f, 1.0f), 1.4f);
+		Color(0.16f, 0.78f, 0.98f, 1.0f), 0.30f, 0.18f, Color(0.06f, 0.38f, 0.62f, 1.0f), 1.2f);
 
 	Node3D* holder = memnew(Node3D);
 	holder->set_name(vformat("Checkpoint_%d", p_index));
-	holder->set_position(p_pad_pos);
+	holder->set_position(p_deck_surface_pos);
 	p_parent->add_child(holder);
 
-	add_box_mesh(holder, "PadVisual", Vector3(3.4f, 0.12f, 1.8f), cp.pad_mat);
-	Ref<StandardMaterial3D> post_mat = make_pbr_material(Color(0.22f, 0.26f, 0.34f, 1.0f), 0.4f, 0.5f);
-	add_box_mesh(holder, "LeftPillar", Vector3(0.22f, 2.2f, 0.22f), post_mat, Vector3(-1.85f, 1.1f, 0.0f));
-	add_box_mesh(holder, "RightPillar", Vector3(0.22f, 2.2f, 0.22f), post_mat, Vector3(1.85f, 1.1f, 0.0f));
-	add_box_mesh(holder, "LeftLamp", Vector3(0.36f, 0.36f, 0.36f), cp.pad_mat, Vector3(-1.85f, 2.3f, 0.0f));
-	add_box_mesh(holder, "RightLamp", Vector3(0.36f, 0.36f, 0.36f), cp.pad_mat, Vector3(1.85f, 2.3f, 0.0f));
+	// Recessed/proud plinth & posts: bottom faces sit 0.08m inside the 1.0m deck and top faces
+	// rise 0.16m clear of the deck surface so zero faces are coplanar at any viewing distance.
+	add_box_mesh(holder, "PadVisual", Vector3(3.0f, 0.24f, 1.5f), cp.pad_mat, Vector3(0.0f, 0.04f, 0.0f));
+	add_box_mesh(holder, "LeftBeacon", Vector3(0.20f, 1.80f, 0.20f), cp.pad_mat, Vector3(-1.85f, 0.82f, 0.0f));
+	add_box_mesh(holder, "RightBeacon", Vector3(0.20f, 1.80f, 0.20f), cp.pad_mat, Vector3(1.85f, 0.82f, 0.0f));
 
 	Light3D* omni = memnew(Light3D(RSE::LIGHT_OMNI));
-	omni->set_position(Vector3(0.0f, 1.8f, 0.0f));
+	omni->set_position(Vector3(0.0f, 1.65f, 0.0f));
 	omni->set_color(Color(0.22f, 0.85f, 1.0f, 1.0f));
-	omni->set_param(Light3D::PARAM_RANGE, 9.0f);
-	omni->set_param(Light3D::PARAM_ENERGY, 1.8f);
+	omni->set_param(Light3D::PARAM_RANGE, 7.0f);
+	omni->set_param(Light3D::PARAM_ENERGY, 1.15f);
 	holder->add_child(omni);
 	cp.beacon_light = omni;
 
@@ -209,21 +199,10 @@ static void add_collectible_orb(Node* p_parent, const Vector3& p_pos, const Ref<
 	holder->set_name("EnergyOrb");
 	holder->set_position(p_pos);
 
-	MeshInstance3D* ring = memnew(MeshInstance3D);
-	Ref<PrimitiveMesh> torus = memnew(PrimitiveMesh(PrimitiveMesh::MESH_TORUS));
-	torus->set_inner_radius(0.22f);
-	torus->set_outer_radius(0.42f);
-	torus->set_rings(20);
-	torus->set_ring_segments(12);
-	ring->set_mesh(torus);
-	ring->set_rotation(Vector3(Math::PI * 0.5f, 0.0f, 0.0f));
-	ring->set_material_override(p_mat);
-	holder->add_child(ring);
-
 	MeshInstance3D* core = memnew(MeshInstance3D);
 	Ref<PrimitiveMesh> sphere = memnew(PrimitiveMesh(PrimitiveMesh::MESH_SPHERE));
-	sphere->set_radius(0.16f);
-	sphere->set_height(0.32f);
+	sphere->set_radius(0.28f);
+	sphere->set_height(0.56f);
 	core->set_mesh(sphere);
 	core->set_material_override(p_mat);
 	holder->add_child(core);
@@ -233,7 +212,7 @@ static void add_collectible_orb(Node* p_parent, const Vector3& p_pos, const Ref<
 	CollectibleOrb orb;
 	orb.visual = holder;
 	orb.base_pos = p_pos;
-	orb.phase = static_cast<float>(g_course.orbs.size()) * 0.85f;
+	orb.phase = static_cast<float>(g_course.orbs.size()) * 0.95f;
 	g_course.orbs.push_back(orb);
 }
 
@@ -266,7 +245,7 @@ static void add_sweeper_hazard(Node* p_parent, const char* p_name, const Vector3
 
 static void add_moving_ferry(Node* p_parent, const char* p_name, const Vector3& p_base_pos,
 	const Vector3& p_size, const Vector3& p_amp, float p_speed, float p_phase,
-	const Ref<StandardMaterial3D>& p_mat, const Ref<StandardMaterial3D>& p_trim) {
+	const Ref<StandardMaterial3D>& p_mat) {
 	PhysicsBody3D* body = memnew(PhysicsBody3D(PhysicsBody3D::MODE_ANIMATABLE));
 	body->set_name(p_name);
 	body->set_position(p_base_pos);
@@ -278,20 +257,6 @@ static void add_moving_ferry(Node* p_parent, const char* p_name, const Vector3& 
 	body->add_child(cs);
 
 	add_box_mesh(body, "FerryMesh", p_size, p_mat);
-	const float rim_w = 0.14f;
-	const float rim_h = 0.08f;
-	const float rim_y = p_size.y * 0.5f + rim_h * 0.5f;
-	add_box_mesh(body, "FerryTrimLeft", Vector3(rim_w, rim_h, p_size.z), p_trim,
-		Vector3(-p_size.x * 0.5f + rim_w * 0.5f, rim_y, 0.0f));
-	add_box_mesh(body, "FerryTrimRight", Vector3(rim_w, rim_h, p_size.z), p_trim,
-		Vector3(p_size.x * 0.5f - rim_w * 0.5f, rim_y, 0.0f));
-	if (p_size.x > rim_w * 2.0f) {
-		const float inner_x = p_size.x - rim_w * 2.0f;
-		add_box_mesh(body, "FerryTrimFront", Vector3(inner_x, rim_h, rim_w), p_trim,
-			Vector3(0.0f, rim_y, -p_size.z * 0.5f + rim_w * 0.5f));
-		add_box_mesh(body, "FerryTrimBack", Vector3(inner_x, rim_h, rim_w), p_trim,
-			Vector3(0.0f, rim_y, p_size.z * 0.5f - rim_w * 0.5f));
-	}
 	p_parent->add_child(body);
 
 	MovingPlatform mp;
@@ -356,8 +321,8 @@ static void reset_entire_course() {
 		CheckpointPad& cp = g_course.checkpoints.write[i];
 		cp.activated = false;
 		if (cp.pad_mat.is_valid()) {
-			cp.pad_mat->set_albedo(Color(0.14f, 0.76f, 0.98f, 1.0f));
-			cp.pad_mat->set_emission(Color(0.08f, 0.45f, 0.72f, 1.0f));
+			cp.pad_mat->set_albedo(Color(0.16f, 0.78f, 0.98f, 1.0f));
+			cp.pad_mat->set_emission(Color(0.06f, 0.38f, 0.62f, 1.0f));
 		}
 		if (cp.beacon_light) {
 			cp.beacon_light->set_color(Color(0.22f, 0.85f, 1.0f, 1.0f));
@@ -431,8 +396,8 @@ static void draw_hud_overlay(CanvasItem* p_item) {
 	}
 
 	// Top translucent HUD bar
-	p_item->draw_rect(Rect2(Point2(18.0f, 12.0f), Size2(W - 36.0f, 50.0f)),
-		Color(0.04f, 0.07f, 0.13f, 0.84f));
+	p_item->draw_rect(Rect2(Point2(18.0f, 12.0f), Size2(W - 36.0f, 48.0f)),
+		Color(0.04f, 0.07f, 0.13f, 0.82f));
 
 	// Course progress bar (0% at Z=0 -> 100% at Z=GOAL_Z)
 	float cur_z = g_course.player ? g_course.player->get_global_position().z : 0.0f;
@@ -441,9 +406,9 @@ static void draw_hud_overlay(CanvasItem* p_item) {
 		pct = 1.0f;
 	}
 	float bar_x = 340.0f;
-	float bar_w = MIN(260.0f, MAX(120.0f, W * 0.23f));
-	p_item->draw_rect(Rect2(Point2(bar_x, 28.0f), Size2(bar_w, 16.0f)), Color(0.13f, 0.17f, 0.24f, 1.0f));
-	p_item->draw_rect(Rect2(Point2(bar_x + 2.0f, 30.0f), Size2((bar_w - 4.0f) * pct, 12.0f)),
+	float bar_w = MIN(250.0f, MAX(120.0f, W * 0.22f));
+	p_item->draw_rect(Rect2(Point2(bar_x, 27.0f), Size2(bar_w, 16.0f)), Color(0.13f, 0.17f, 0.24f, 1.0f));
+	p_item->draw_rect(Rect2(Point2(bar_x + 2.0f, 29.0f), Size2((bar_w - 4.0f) * pct, 12.0f)),
 		g_course.course_completed ? Color(0.25f, 0.96f, 0.58f, 1.0f) : Color(0.18f, 0.84f, 0.98f, 1.0f));
 
 	Ref<Font> font = ThemeDB::is_initialized() ? ThemeDB::get_fallback_font() : Ref<Font>();
@@ -454,7 +419,7 @@ static void draw_hud_overlay(CanvasItem* p_item) {
 	double shown_t = g_course.course_completed ? g_course.finish_time : g_course.run_time;
 	char left_buf[128];
 	snprintf(left_buf, sizeof(left_buf), "SKYLINE SPRINT 3D    TIME: %05.2fs", shown_t);
-	p_item->draw_string(font.ptr(), Point2(32.0f, 43.0f), String::utf8(left_buf),
+	p_item->draw_string(font.ptr(), Point2(32.0f, 42.0f), String::utf8(left_buf),
 		HORIZONTAL_ALIGNMENT_LEFT, -1.0f, 16, Color(0.93f, 0.97f, 1.0f, 1.0f));
 
 	char stats_buf[180];
@@ -464,7 +429,7 @@ static void draw_hud_overlay(CanvasItem* p_item) {
 		g_course.orbs_collected, static_cast<int>(g_course.orbs.size()),
 		g_course.checkpoints_reached, static_cast<int>(g_course.checkpoints.size()),
 		g_course.respawns, g_course.autoplay ? "AUTO-AI" : "MANUAL");
-	p_item->draw_string(font.ptr(), Point2(bar_x + bar_w + 18.0f, 43.0f), String::utf8(stats_buf),
+	p_item->draw_string(font.ptr(), Point2(bar_x + bar_w + 18.0f, 42.0f), String::utf8(stats_buf),
 		HORIZONTAL_ALIGNMENT_LEFT, -1.0f, 14, Color(0.80f, 0.92f, 1.0f, 0.96f));
 
 	// Bottom controls legend strip
@@ -475,9 +440,9 @@ static void draw_hud_overlay(CanvasItem* p_item) {
 		HORIZONTAL_ALIGNMENT_LEFT, -1.0f, 13, Color(0.72f, 0.84f, 0.96f, 0.92f));
 
 	if (g_course.checkpoint_banner_timer > 0.0f && !g_course.course_completed) {
-		p_item->draw_rect(Rect2(Point2(W * 0.5f - 145.0f, 76.0f), Size2(290.0f, 36.0f)),
+		p_item->draw_rect(Rect2(Point2(W * 0.5f - 145.0f, 74.0f), Size2(290.0f, 36.0f)),
 			Color(0.06f, 0.24f, 0.18f, 0.90f));
-		p_item->draw_string(font.ptr(), Point2(W * 0.5f - 110.0f, 100.0f),
+		p_item->draw_string(font.ptr(), Point2(W * 0.5f - 110.0f, 98.0f),
 			String::utf8("CHECKPOINT ACTIVATED!"),
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0f, 16, Color(0.32f, 1.0f, 0.68f, 1.0f));
 	}
@@ -503,36 +468,43 @@ static void draw_hud_overlay(CanvasItem* p_item) {
 
 // Compute autonomous AI desired movement & jump for testing and demo mode
 static void compute_autoplay_controls(const Vector3& p_pos, bool p_on_floor, Vector2& r_wish, bool& r_want_jump) {
-	r_wish = Vector2(0.0f, -1.0f); // Default: sprint down -Z
+	r_wish = Vector2(0.0f, -1.0f);
 	r_want_jump = false;
 
 	float target_x = 0.0f;
 	const float z = p_pos.z;
+	const float step_b_x = (g_course.step_b && g_course.step_b->is_inside_tree())
+		? g_course.step_b->get_global_position().x
+		: 0.0f;
 
-	// Stage 1: Stepping stones at Z=-14.8 (X=0), Z=-21.9 (X=-1.4), Z=-29.0 (X=1.4), then Gauntlet (Z=-33.5..-55.5)
-	if (z > -11.0f) {
+	// Stage 1: StartDeck (Z=+2..-8) -> StepPlatformA (-10.8..-15.6) -> StepPlatformB (-18.6..-23.4) -> StepPlatformC (-26.4..-31.2)
+	if (z > -8.6f) {
 		target_x = 0.0f;
-		if (p_on_floor && z < -9.5f) {
+		if (p_on_floor && z < -6.6f) {
 			r_want_jump = true;
 		}
-	} else if (z > -18.2f) {
-		target_x = (z < -15.4f) ? -1.4f : 0.0f;
-		if (p_on_floor && z < -16.6f) {
+	} else if (z > -16.4f) {
+		target_x = CLAMP(step_b_x, -1.4f, 1.4f);
+		if (z < -13.8f && std::abs(step_b_x - p_pos.x) > 1.35f) {
+			r_wish.y = 0.25f;
+		} else if (p_on_floor && z < -14.2f && std::abs(step_b_x - p_pos.x) <= 1.35f) {
 			r_want_jump = true;
 		}
-	} else if (z > -25.3f) {
-		target_x = (z < -22.5f) ? 1.4f : -1.4f;
-		if (p_on_floor && z < -23.7f) {
+	} else if (z > -24.2f) {
+		target_x = 0.0f;
+		if (z < -21.6f && std::abs(p_pos.x) > 1.55f) {
+			r_wish.y = 0.25f;
+		} else if (p_on_floor && z < -22.0f && std::abs(p_pos.x) <= 1.55f) {
 			r_want_jump = true;
 		}
-	} else if (z > -32.4f) {
-		target_x = (z < -29.6f) ? 0.0f : 1.4f;
-		if (p_on_floor && z < -30.8f) {
+	} else if (z > -32.0f) {
+		target_x = 0.0f;
+		if (p_on_floor && z < -29.8f) {
 			r_want_jump = true;
 		}
 	}
-	// Stage 2: Sweeper gauntlet (Z = -33.5 .. -55.5)
-	else if (z > -54.2f) {
+	// Stage 2: MidDeck sweeper section (Z = -34.2 .. -52.2)
+	else if (z > -50.2f) {
 		target_x = 0.0f;
 		for (int i = 0; i < g_course.sweepers.size(); i++) {
 			const SweeperHazard& hz = g_course.sweepers[i];
@@ -543,50 +515,36 @@ static void compute_autoplay_controls(const Vector3& p_pos, bool p_on_floor, Vec
 			float dz = p_pos.z - hp.z;
 			if (dz > -1.0f && dz < 5.2f) {
 				if (hz.axis == 0) {
-					target_x = (hp.x >= 0.0f) ? -2.45f : 2.45f;
+					target_x = (hp.x >= 0.0f) ? -2.35f : 2.35f;
 				} else if (hz.axis == 2 && p_on_floor && dz > 0.4f && dz < 2.8f) {
 					r_want_jump = true;
 				}
 			}
 		}
 	}
-	// Stage 3: Moving 3D ferry platforms (Ferry 0 at Z~-59.8, Ferry 1 at Z~-66.6, Deck at Z=-72.2)
-	else if (z > -56.6f) {
+	// Stage 3: MovingFerry1 (Z ~ -58.2) -> FinalDeck (Z = -64.2 .. -87.0)
+	else if (z > -53.2f) {
 		Vector3 f0 = g_course.platforms[0].body->get_global_position();
-		target_x = CLAMP(f0.x, -1.9f, 1.9f);
-		if (z < -53.8f && std::abs(f0.x - p_pos.x) > 1.20f) {
+		target_x = CLAMP(f0.x, -1.8f, 1.8f);
+		if (z < -50.5f && (std::abs(f0.x - p_pos.x) > 1.25f || f0.z < -58.3f)) {
 			r_wish.y = 0.25f;
-		} else if (p_on_floor && z < -54.2f && std::abs(f0.x - p_pos.x) <= 1.20f) {
+		} else if (p_on_floor && z < -50.8f && std::abs(f0.x - p_pos.x) <= 1.25f) {
 			r_want_jump = true;
 		}
-	} else if (z > -63.2f) {
+	} else if (z > -62.5f) {
 		Vector3 f0 = g_course.platforms[0].body->get_global_position();
-		Vector3 f1 = g_course.platforms[1].body->get_global_position();
-		target_x = (std::abs(f0.x) < 1.5f) ? 0.0f : f0.x * 0.5f;
-		if (z < -60.4f && (std::abs(p_pos.x - f1.x) > 1.45f || (p_pos.z - f1.z) > 5.7f)) {
-			r_wish.y = 0.2f;
-		} else if (p_on_floor && z < -60.8f) {
-			target_x = f1.x;
-			r_want_jump = true;
-		}
-	} else if (z > -71.8f) {
-		Vector3 f1 = g_course.platforms[1].body->get_global_position();
-		float rel_z = p_pos.z - f1.z;
+		float rel_z = p_pos.z - f0.z;
 		target_x = 0.0f;
-		if (rel_z < -1.0f && f1.z > -66.9f && p_on_floor) {
+		if (rel_z < -1.1f && f0.z > -58.1f && p_on_floor) {
 			r_wish.y = 0.25f;
-		} else if (p_on_floor && f1.z <= -66.9f && rel_z < -1.1f) {
+		} else if (p_on_floor && f0.z <= -58.0f && rel_z < -1.2f) {
 			r_want_jump = true;
 		}
 	}
-	// Stage 4: Final sprint — jump over turnstile spinner at Z=-89.5, grab side orb, smash crates, hit Finish!
+	// Stage 4: FinalDeck — jump turnstile at Z=-73.0, smash 3-crate pyramid at Z=-79.6, cross Finish at Z=-84.0
 	else {
-		if (z < -90.6f && z > -93.6f) {
-			target_x = -1.8f;
-		} else {
-			target_x = 0.0f;
-		}
-		if (z < -86.6f && z > -89.8f && p_on_floor) {
+		target_x = 0.0f;
+		if (z < -70.2f && z > -73.4f && p_on_floor) {
 			r_want_jump = true;
 		}
 	}
@@ -612,7 +570,7 @@ extern "C" void voltaire_game_init(Window* p_root) {
 
 	p_root->set_title("Skyline Sprint 3D - Voltaire Engine 3D Obstacle Course");
 
-	// 1. 3D World Root + Atmospheric Sky/Ambient Environment
+	// 1. 3D World Root + Clean Sky/Ambient Environment
 	g_course.world_root = memnew(Node3D);
 	g_course.world_root->set_name("ObstacleCourse3D");
 	p_root->add_child(g_course.world_root);
@@ -620,10 +578,10 @@ extern "C" void voltaire_game_init(Window* p_root) {
 	Ref<Environment> env;
 	env.instantiate();
 	env->set_background(Environment::BG_COLOR);
-	env->set_bg_color(Color(0.07f, 0.11f, 0.19f, 1.0f));
+	env->set_bg_color(Color(0.08f, 0.12f, 0.20f, 1.0f));
 	env->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);
-	env->set_ambient_light_color(Color(0.58f, 0.68f, 0.86f, 1.0f));
-	env->set_ambient_light_energy(0.75f);
+	env->set_ambient_light_color(Color(0.60f, 0.70f, 0.86f, 1.0f));
+	env->set_ambient_light_energy(0.78f);
 	env->set_tonemapper(Environment::TONE_MAPPER_FILMIC);
 
 	g_course.world_env = memnew(WorldEnvironment);
@@ -634,136 +592,123 @@ extern "C" void voltaire_game_init(Window* p_root) {
 	// 2. Angled Directional Sun Light
 	g_course.sun = memnew(Light3D(RSE::LIGHT_DIRECTIONAL));
 	g_course.sun->set_name("SunDirectionalLight");
-	g_course.sun->set_color(Color(1.0f, 0.96f, 0.88f, 1.0f));
-	g_course.sun->set_param(Light3D::PARAM_ENERGY, 1.35f);
-	g_course.sun->look_at_from_position(Vector3(14.0f, 24.0f, 12.0f), Vector3(0.0f, 0.0f, -35.0f));
+	g_course.sun->set_color(Color(1.0f, 0.97f, 0.90f, 1.0f));
+	g_course.sun->set_param(Light3D::PARAM_ENERGY, 1.30f);
+	g_course.sun->look_at_from_position(Vector3(16.0f, 26.0f, 14.0f), Vector3(0.0f, 0.0f, -36.0f));
 	g_course.world_root->add_child(g_course.sun);
 
-	// Shared PBR Materials
-	Ref<StandardMaterial3D> mat_deck = make_pbr_material(Color(0.18f, 0.23f, 0.31f, 1.0f), 0.55f, 0.15f);
-	Ref<StandardMaterial3D> mat_stone = make_pbr_material(Color(0.24f, 0.34f, 0.48f, 1.0f), 0.45f, 0.15f);
-	Ref<StandardMaterial3D> mat_trim_cyan = make_pbr_material(
-		Color(0.16f, 0.82f, 0.98f, 1.0f), 0.25f, 0.2f, Color(0.06f, 0.42f, 0.62f, 1.0f), 1.1f);
-	Ref<StandardMaterial3D> mat_ferry = make_pbr_material(Color(0.32f, 0.26f, 0.58f, 1.0f), 0.38f, 0.25f);
-	Ref<StandardMaterial3D> mat_trim_violet = make_pbr_material(
-		Color(0.72f, 0.46f, 1.0f, 1.0f), 0.25f, 0.2f, Color(0.38f, 0.18f, 0.68f, 1.0f), 1.2f);
+	// Shared PBR Materials (clean matte surfaces + distinct high-readability hazard/goal accents)
+	Ref<StandardMaterial3D> mat_deck = make_pbr_material(Color(0.20f, 0.25f, 0.33f, 1.0f), 0.62f, 0.12f);
+	Ref<StandardMaterial3D> mat_step = make_pbr_material(Color(0.28f, 0.39f, 0.54f, 1.0f), 0.50f, 0.14f);
+	Ref<StandardMaterial3D> mat_ferry = make_pbr_material(Color(0.35f, 0.30f, 0.58f, 1.0f), 0.45f, 0.20f);
 	Ref<StandardMaterial3D> mat_hazard = make_pbr_material(
-		Color(0.98f, 0.22f, 0.28f, 1.0f), 0.28f, 0.2f, Color(0.75f, 0.08f, 0.12f, 1.0f), 1.5f);
-	Ref<StandardMaterial3D> mat_laser_bar = make_pbr_material(
-		Color(1.0f, 0.48f, 0.14f, 1.0f), 0.22f, 0.15f, Color(0.85f, 0.28f, 0.05f, 1.0f), 1.8f);
+		Color(0.95f, 0.26f, 0.30f, 1.0f), 0.32f, 0.18f, Color(0.62f, 0.08f, 0.12f, 1.0f), 1.25f);
+	Ref<StandardMaterial3D> mat_bar = make_pbr_material(
+		Color(0.98f, 0.50f, 0.16f, 1.0f), 0.28f, 0.15f, Color(0.72f, 0.24f, 0.05f, 1.0f), 1.35f);
 	Ref<StandardMaterial3D> mat_orb = make_pbr_material(
-		Color(1.0f, 0.84f, 0.20f, 1.0f), 0.18f, 0.65f, Color(0.75f, 0.52f, 0.06f, 1.0f), 1.6f);
-	Ref<StandardMaterial3D> mat_crate_a = make_pbr_material(Color(0.94f, 0.58f, 0.18f, 1.0f), 0.50f, 0.10f);
-	Ref<StandardMaterial3D> mat_crate_b = make_pbr_material(Color(0.28f, 0.74f, 0.95f, 1.0f), 0.42f, 0.15f);
-	Ref<StandardMaterial3D> mat_gold_goal = make_pbr_material(
-		Color(0.26f, 0.98f, 0.62f, 1.0f), 0.20f, 0.35f, Color(0.14f, 0.72f, 0.42f, 1.0f), 2.0f);
+		Color(1.0f, 0.84f, 0.24f, 1.0f), 0.20f, 0.55f, Color(0.70f, 0.48f, 0.06f, 1.0f), 1.45f);
+	Ref<StandardMaterial3D> mat_crate = make_pbr_material(Color(0.88f, 0.58f, 0.24f, 1.0f), 0.55f, 0.08f);
+	Ref<StandardMaterial3D> mat_goal = make_pbr_material(
+		Color(0.26f, 0.96f, 0.62f, 1.0f), 0.24f, 0.30f, Color(0.12f, 0.62f, 0.36f, 1.0f), 1.75f);
 
-	// 3. Stage 1 — Start Deck & Ascending Stepping Platforms (matched to ~5.2m jump arc)
+	// 3. Stage 1 — Start Deck & 3 Well-Spaced Stepping Platforms (>= 2.8m clear air gaps)
+	//    Note: StepPlatformB is MODE_ANIMATABLE so game.lua can smoothly glide it left & right!
 	build_static_platform(g_course.world_root, "StartDeck",
-		Vector3(0.0f, -0.5f, -4.0f), Vector3(8.0f, 1.0f, 12.0f), mat_deck, mat_trim_cyan);
+		Vector3(0.0f, -0.50f, -3.0f), Vector3(7.6f, 1.0f, 10.0f), mat_deck);
 	build_static_platform(g_course.world_root, "StepPlatformA",
-		Vector3(0.0f, 0.0f, -14.8f), Vector3(5.2f, 0.8f, 5.0f), mat_stone, mat_trim_cyan);
-	build_static_platform(g_course.world_root, "StepPlatformB",
-		Vector3(-1.4f, 0.50f, -21.9f), Vector3(5.2f, 0.8f, 5.0f), mat_stone, mat_trim_cyan);
+		Vector3(0.0f, -0.05f, -13.2f), Vector3(4.8f, 0.8f, 4.8f), mat_step);
+	g_course.step_b = build_static_platform(g_course.world_root, "StepPlatformB",
+		Vector3(0.0f, 0.35f, -21.0f), Vector3(4.8f, 0.8f, 4.8f), mat_step,
+		PhysicsBody3D::MODE_ANIMATABLE);
 	build_static_platform(g_course.world_root, "StepPlatformC",
-		Vector3(1.4f, 1.00f, -29.0f), Vector3(5.2f, 0.8f, 5.0f), mat_stone, mat_trim_cyan);
+		Vector3(0.0f, 0.75f, -28.8f), Vector3(4.8f, 0.8f, 4.8f), mat_step);
 
-	add_collectible_orb(g_course.world_root, Vector3(-1.4f, 1.95f, -21.9f), mat_orb);
-	add_collectible_orb(g_course.world_root, Vector3(1.4f, 2.45f, -29.0f), mat_orb);
+	add_collectible_orb(g_course.world_root, Vector3(0.0f, 1.75f, -21.0f), mat_orb);
 
-	// 4. Stage 2 — Sweeper Gauntlet & Checkpoint 1 (Z = -33.5 .. -55.5)
-	build_static_platform(g_course.world_root, "GauntletDeck",
-		Vector3(0.0f, 1.3f, -44.5f), Vector3(7.6f, 1.0f, 22.0f), mat_deck, mat_trim_cyan);
+	// 4. Stage 2 — Mid Deck: Two Well-Spaced Sweeper Hazards & Checkpoint 1 (Z = -34.2 .. -52.2, top Y = 1.50)
+	build_static_platform(g_course.world_root, "MidDeck",
+		Vector3(0.0f, 1.00f, -43.2f), Vector3(7.4f, 1.0f, 18.0f), mat_deck);
 
 	add_sweeper_hazard(g_course.world_root, "SweeperBeam1",
-		Vector3(0.0f, 2.45f, -38.0f), Vector3(2.8f, 0.95f, 0.70f), 0, 2.15f, 2.05f, 0.0f, mat_hazard);
-	add_sweeper_hazard(g_course.world_root, "LowJumpLaser",
-		Vector3(0.0f, 2.04f, -44.2f), Vector3(6.8f, 0.36f, 0.40f), 2, 1.35f, 1.75f, 0.6f, mat_laser_bar);
-	add_sweeper_hazard(g_course.world_root, "SweeperBeam2",
-		Vector3(0.0f, 2.45f, -49.8f), Vector3(2.8f, 0.95f, 0.70f), 0, 2.15f, 2.30f, 2.4f, mat_hazard);
+		Vector3(0.0f, 2.10f, -39.0f), Vector3(2.6f, 0.90f, 0.65f), 0, 2.10f, 1.95f, 0.0f, mat_hazard);
+	add_sweeper_hazard(g_course.world_root, "LowJumpBar",
+		Vector3(0.0f, 1.82f, -45.5f), Vector3(6.4f, 0.34f, 0.38f), 2, 1.10f, 1.65f, 0.6f, mat_bar);
 
-	add_collectible_orb(g_course.world_root, Vector3(0.0f, 2.85f, -41.0f), mat_orb);
-	add_collectible_orb(g_course.world_root, Vector3(0.0f, 2.85f, -47.0f), mat_orb);
+	add_collectible_orb(g_course.world_root, Vector3(0.0f, 2.55f, -42.5f), mat_orb);
+	add_checkpoint(g_course.world_root, 1, Vector3(0.0f, 1.50f, -50.0f), Vector3(0.0f, 2.85f, -50.0f));
 
-	add_checkpoint(g_course.world_root, 1, Vector3(0.0f, 1.84f, -53.6f), Vector3(0.0f, 3.1f, -53.6f));
-
-	// 5. Stage 3 — Moving 3D Ferry Platforms & Checkpoint 2
+	// 5. Stage 3 — Moving 3D Ferry Crossing (Z ~ -58.2, >= 2.85m clear air gap on both ends)
 	add_moving_ferry(g_course.world_root, "MovingFerry1",
-		Vector3(0.0f, 1.55f, -59.8f), Vector3(5.2f, 0.7f, 5.2f),
-		Vector3(1.9f, 0.0f, 0.0f), 1.20f, 0.0f, mat_ferry, mat_trim_violet);
-	add_moving_ferry(g_course.world_root, "MovingFerry2",
-		Vector3(0.0f, 1.95f, -66.6f), Vector3(5.2f, 0.7f, 5.2f),
-		Vector3(0.0f, 0.32f, 1.25f), 1.25f, 1.1f, mat_ferry, mat_trim_violet);
+		Vector3(0.0f, 1.25f, -58.2f), Vector3(5.0f, 0.75f, 5.2f),
+		Vector3(1.65f, 0.0f, 0.55f), 1.15f, 0.0f, mat_ferry);
 
-	add_collectible_orb(g_course.world_root, Vector3(0.0f, 3.30f, -66.6f), mat_orb);
+	add_collectible_orb(g_course.world_root, Vector3(0.0f, 2.65f, -58.2f), mat_orb);
 
-	build_static_platform(g_course.world_root, "Checkpoint2Deck",
-		Vector3(0.0f, 2.0f, -77.6f), Vector3(7.4f, 1.0f, 10.8f), mat_deck, mat_trim_cyan);
-	add_checkpoint(g_course.world_root, 2, Vector3(0.0f, 2.54f, -80.4f), Vector3(0.0f, 3.8f, -80.4f));
+	// 6. Stage 4 — Continuous Unified Final Deck (Z = -64.2 .. -87.0, top Y = 1.75)
+	build_static_platform(g_course.world_root, "FinalDeck",
+		Vector3(0.0f, 1.25f, -75.6f), Vector3(7.6f, 1.0f, 22.8f), mat_deck);
 
-	// 6. Stage 4 — Rotating Turnstile, Dynamic Jolt 3D Crates & Finish Portal
-	build_static_platform(g_course.world_root, "FinalSprintDeck",
-		Vector3(0.0f, 2.0f, -96.5f), Vector3(7.8f, 1.0f, 27.0f), mat_deck, mat_trim_cyan);
+	add_checkpoint(g_course.world_root, 2, Vector3(0.0f, 1.75f, -66.8f), Vector3(0.0f, 3.10f, -66.8f));
 
-	// Central hub + rotating turnstile spinner bar
-	g_course.spinner_pos = Vector3(0.0f, 2.95f, -89.5f);
+	// Central hub + two non-overlapping rotating turnstile arms (zero internal intersection flicker)
+	g_course.spinner_pos = Vector3(0.0f, 2.22f, -73.0f);
 	g_course.spinner_body = memnew(PhysicsBody3D(PhysicsBody3D::MODE_ANIMATABLE));
 	g_course.spinner_body->set_name("TurnstileSpinner");
 	g_course.spinner_body->set_position(g_course.spinner_pos);
 	{
 		CollisionShape3D* scs = memnew(CollisionShape3D);
 		Ref<Shape3D> sbox = memnew(Shape3D(Shape3D::SHAPE_BOX));
-		sbox->set_size(Vector3(g_course.spinner_half_len * 2.0f, 0.42f, 0.44f));
+		sbox->set_size(Vector3(g_course.spinner_half_len * 2.0f, 0.38f, 0.40f));
 		scs->set_shape(sbox);
 		g_course.spinner_body->add_child(scs);
-		add_box_mesh(g_course.spinner_body, "SpinnerBlade",
-			Vector3(g_course.spinner_half_len * 2.0f, 0.42f, 0.44f), mat_laser_bar);
+
 		add_box_mesh(g_course.spinner_body, "SpinnerHub",
-			Vector3(0.65f, 0.8f, 0.65f), mat_stone);
+			Vector3(0.64f, 0.90f, 0.64f), mat_step, Vector3(0.0f, -0.08f, 0.0f));
+		add_box_mesh(g_course.spinner_body, "SpinnerArmLeft",
+			Vector3(2.08f, 0.38f, 0.40f), mat_bar, Vector3(-1.38f, 0.0f, 0.0f));
+		add_box_mesh(g_course.spinner_body, "SpinnerArmRight",
+			Vector3(2.08f, 0.38f, 0.40f), mat_bar, Vector3(1.38f, 0.0f, 0.0f));
 	}
 	g_course.world_root->add_child(g_course.spinner_body);
 
-	// Dynamic Jolt 3D Rigid Physics Crates to smash through!
-	add_rigid_crate(g_course.world_root, Vector3(-1.1f, 3.1f, -96.5f), mat_crate_a);
-	add_rigid_crate(g_course.world_root, Vector3(0.0f, 3.1f, -96.5f), mat_crate_b);
-	add_rigid_crate(g_course.world_root, Vector3(1.1f, 3.1f, -96.5f), mat_crate_a);
-	add_rigid_crate(g_course.world_root, Vector3(0.0f, 4.15f, -96.5f), mat_crate_b);
+	add_collectible_orb(g_course.world_root, Vector3(0.0f, 2.85f, -76.5f), mat_orb);
 
-	add_collectible_orb(g_course.world_root, Vector3(0.0f, 3.65f, -85.5f), mat_orb);
-	add_collectible_orb(g_course.world_root, Vector3(-1.8f, 3.65f, -93.0f), mat_orb);
-	add_collectible_orb(g_course.world_root, Vector3(0.0f, 3.65f, -101.5f), mat_orb);
+	// Clean 3-Crate Pyramid to smash through before the Finish Arch
+	add_rigid_crate(g_course.world_root, Vector3(-0.56f, 2.25f, -79.6f), mat_crate);
+	add_rigid_crate(g_course.world_root, Vector3(0.56f, 2.25f, -79.6f), mat_crate);
+	add_rigid_crate(g_course.world_root, Vector3(0.0f, 3.22f, -79.6f), mat_crate);
 
-	// Finish Arch & Pulsing Goal Portal at Z = GOAL_Z
+	// Finish Arch & Goal Ring at Z = GOAL_Z (-84.0), recessed into FinalDeck so zero faces z-fight
 	{
 		Node3D* arch = memnew(Node3D);
 		arch->set_name("FinishArch");
-		arch->set_position(Vector3(0.0f, 2.5f, GOAL_Z));
+		arch->set_position(Vector3(0.0f, 1.75f, GOAL_Z));
 		g_course.world_root->add_child(arch);
 
-		Ref<StandardMaterial3D> pillar_mat = make_pbr_material(Color(0.88f, 0.92f, 0.98f, 1.0f), 0.3f, 0.4f);
-		add_box_mesh(arch, "LeftGoalPillar", Vector3(0.55f, 4.2f, 0.55f), pillar_mat, Vector3(-2.5f, 2.1f, 0.0f));
-		add_box_mesh(arch, "RightGoalPillar", Vector3(0.55f, 4.2f, 0.55f), pillar_mat, Vector3(2.5f, 2.1f, 0.0f));
-		add_box_mesh(arch, "TopGoalBeam", Vector3(5.8f, 0.55f, 0.65f), mat_gold_goal, Vector3(0.0f, 4.35f, 0.0f));
-		add_box_mesh(arch, "FinishPad", Vector3(4.6f, 0.10f, 2.4f), mat_gold_goal, Vector3(0.0f, 0.05f, 0.0f));
+		Ref<StandardMaterial3D> pillar_mat = make_pbr_material(Color(0.86f, 0.91f, 0.97f, 1.0f), 0.35f, 0.35f);
+		add_box_mesh(arch, "LeftGoalPillar", Vector3(0.48f, 3.90f, 0.48f), pillar_mat, Vector3(-2.35f, 1.85f, 0.0f));
+		add_box_mesh(arch, "RightGoalPillar", Vector3(0.48f, 3.90f, 0.48f), pillar_mat, Vector3(2.35f, 1.85f, 0.0f));
+		add_box_mesh(arch, "TopGoalBeam", Vector3(5.30f, 0.48f, 0.58f), mat_goal, Vector3(0.0f, 3.99f, 0.0f));
+		add_box_mesh(arch, "FinishPad", Vector3(4.10f, 0.26f, 1.90f), mat_goal, Vector3(0.0f, 0.03f, 0.0f));
 
 		MeshInstance3D* portal_ring = memnew(MeshInstance3D);
 		Ref<PrimitiveMesh> ptorus = memnew(PrimitiveMesh(PrimitiveMesh::MESH_TORUS));
-		ptorus->set_inner_radius(1.05f);
-		ptorus->set_outer_radius(1.42f);
+		ptorus->set_inner_radius(1.00f);
+		ptorus->set_outer_radius(1.34f);
 		ptorus->set_rings(32);
 		ptorus->set_ring_segments(16);
 		portal_ring->set_mesh(ptorus);
-		portal_ring->set_position(Vector3(0.0f, 2.1f, 0.0f));
+		portal_ring->set_position(Vector3(0.0f, 2.05f, 0.0f));
 		portal_ring->set_rotation(Vector3(Math::PI * 0.5f, 0.0f, 0.0f));
-		portal_ring->set_material_override(mat_gold_goal);
+		portal_ring->set_material_override(mat_goal);
 		arch->add_child(portal_ring);
 		g_course.goal_ring = portal_ring;
 
 		Light3D* goal_light = memnew(Light3D(RSE::LIGHT_OMNI));
-		goal_light->set_position(Vector3(0.0f, 2.4f, 0.5f));
+		goal_light->set_position(Vector3(0.0f, 2.2f, 0.5f));
 		goal_light->set_color(Color(0.28f, 1.0f, 0.66f, 1.0f));
-		goal_light->set_param(Light3D::PARAM_RANGE, 14.0f);
-		goal_light->set_param(Light3D::PARAM_ENERGY, 2.6f);
+		goal_light->set_param(Light3D::PARAM_RANGE, 12.0f);
+		goal_light->set_param(Light3D::PARAM_ENERGY, 2.0f);
 		arch->add_child(goal_light);
 	}
 
@@ -786,10 +731,10 @@ extern "C" void voltaire_game_init(Window* p_root) {
 		g_course.player->add_child(g_course.player_visual);
 
 		g_course.player_body_mat = make_pbr_material(
-			Color(0.16f, 0.84f, 0.98f, 1.0f), 0.25f, 0.25f, Color(0.04f, 0.30f, 0.45f, 1.0f), 1.0f);
+			Color(0.16f, 0.84f, 0.98f, 1.0f), 0.28f, 0.22f, Color(0.04f, 0.28f, 0.42f, 1.0f), 1.0f);
 		Ref<StandardMaterial3D> visor_mat = make_pbr_material(
-			Color(1.0f, 0.92f, 0.35f, 1.0f), 0.15f, 0.6f, Color(0.75f, 0.58f, 0.10f, 1.0f), 1.5f);
-		Ref<StandardMaterial3D> pack_mat = make_pbr_material(Color(0.92f, 0.95f, 1.0f, 1.0f), 0.35f, 0.3f);
+			Color(1.0f, 0.92f, 0.35f, 1.0f), 0.18f, 0.55f, Color(0.70f, 0.54f, 0.10f, 1.0f), 1.35f);
+		Ref<StandardMaterial3D> pack_mat = make_pbr_material(Color(0.92f, 0.95f, 1.0f, 1.0f), 0.35f, 0.28f);
 
 		MeshInstance3D* torso = memnew(MeshInstance3D);
 		Ref<PrimitiveMesh> cap_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_CAPSULE));
@@ -809,7 +754,6 @@ extern "C" void voltaire_game_init(Window* p_root) {
 		head->set_material_override(pack_mat);
 		g_course.player_visual->add_child(head);
 
-		// Visor on the -Z front face so facing direction is unmistakable!
 		add_box_mesh(g_course.player_visual, "Visor",
 			Vector3(0.40f, 0.16f, 0.18f), visor_mat, Vector3(0.0f, 0.64f, -0.22f));
 		add_box_mesh(g_course.player_visual, "Jetpack",
@@ -817,10 +761,10 @@ extern "C" void voltaire_game_init(Window* p_root) {
 	}
 	g_course.world_root->add_child(g_course.player);
 
-	// 8. Smooth Follow 3D Perspective Camera
+	// 8. Smooth Follow 3D Perspective Camera (near=0.35, far=180 for high depth-buffer precision at range)
 	g_course.camera = memnew(Camera3D);
 	g_course.camera->set_name("FollowCamera3D");
-	g_course.camera->set_perspective(66.0f, 0.1f, 300.0f);
+	g_course.camera->set_perspective(60.0f, 0.35f, 180.0f);
 	g_course.camera->look_at_from_position(g_course.cam_pos, g_course.cam_look);
 	g_course.camera->make_current();
 	g_course.world_root->add_child(g_course.camera);
@@ -849,18 +793,17 @@ extern "C" void voltaire_game_process(double p_delta) {
 		g_course.checkpoint_banner_timer = MAX(0.0f, g_course.checkpoint_banner_timer - dt);
 	}
 
-	// Spin & bob floating collectible energy orbs + goal portal ring
+	// Bob floating collectible energy orbs + spin goal portal ring
 	for (int i = 0; i < g_course.orbs.size(); i++) {
 		CollectibleOrb& orb = g_course.orbs.write[i];
 		if (!orb.collected && orb.visual && orb.visual->is_inside_tree()) {
-			float bob = 0.16f * std::sin(static_cast<float>(g_course.elapsed_time * 3.2) + orb.phase);
+			float bob = 0.14f * std::sin(static_cast<float>(g_course.elapsed_time * 2.8) + orb.phase);
 			orb.visual->set_position(orb.base_pos + Vector3(0.0f, bob, 0.0f));
-			orb.visual->set_rotation(Vector3(0.0f, static_cast<float>(g_course.elapsed_time * 2.4) + orb.phase, 0.0f));
 		}
 	}
 	if (g_course.goal_ring && g_course.goal_ring->is_inside_tree()) {
 		g_course.goal_ring->set_rotation(Vector3(
-			Math::PI * 0.5f, 0.0f, static_cast<float>(g_course.elapsed_time * 1.4)));
+			Math::PI * 0.5f, 0.0f, static_cast<float>(g_course.elapsed_time * 1.2)));
 	}
 
 	// Camera orbit keys (Q / E) and smooth damped 3rd-person follow
@@ -875,7 +818,7 @@ extern "C" void voltaire_game_process(double p_delta) {
 	if (g_course.player && g_course.camera && g_course.camera->is_inside_tree()) {
 		Vector3 ppos = g_course.player->get_global_position();
 		float yaw = g_course.cam_yaw_offset;
-		Vector3 offset(std::sin(yaw) * 7.6f, 4.3f, std::cos(yaw) * 7.6f);
+		Vector3 offset(std::sin(yaw) * 7.8f, 4.4f, std::cos(yaw) * 7.8f);
 		Vector3 desired_cam = ppos + offset;
 		Vector3 desired_look = ppos + Vector3(-std::sin(yaw) * 2.8f, 0.85f, -std::cos(yaw) * 2.8f);
 
@@ -911,7 +854,7 @@ extern "C" void voltaire_game_physics_process(double p_delta) {
 		hz.body->set_global_position(p);
 	}
 
-	// 2. Step kinematic moving 3D ferry platforms & record delta for passenger carry
+	// 2. Step kinematic moving 3D ferry platform & record delta for passenger carry
 	for (int i = 0; i < g_course.platforms.size(); i++) {
 		MovingPlatform& mp = g_course.platforms.write[i];
 		if (!mp.body || !mp.body->is_inside_tree()) {
@@ -927,7 +870,7 @@ extern "C" void voltaire_game_physics_process(double p_delta) {
 
 	// 3. Step rotating turnstile spinner
 	if (g_course.spinner_body && g_course.spinner_body->is_inside_tree()) {
-		g_course.spinner_angle = t * 1.55f;
+		g_course.spinner_angle = t * 1.45f;
 		g_course.spinner_body->set_rotation(Vector3(0.0f, g_course.spinner_angle, 0.0f));
 	}
 
@@ -1077,12 +1020,12 @@ extern "C" void voltaire_game_physics_process(double p_delta) {
 		// Turnstile blade oriented box distance check
 		if (g_course.spinner_body) {
 			Vector3 rel = ppos - g_course.spinner_pos;
-			if (std::abs(rel.y) < 0.95f) {
+			if (std::abs(rel.y) < 0.92f) {
 				float ca = std::cos(-g_course.spinner_angle);
 				float sa = std::sin(-g_course.spinner_angle);
 				float lx = std::abs(rel.x * ca + rel.z * sa);
 				float lz = std::abs(-rel.x * sa + rel.z * ca);
-				if (lx < g_course.spinner_half_len + 0.34f && lz < 0.24f + 0.34f && lx > 0.55f) {
+				if (lx < g_course.spinner_half_len + 0.34f && lz < 0.20f + 0.34f && lx > 0.50f) {
 					respawn_at_checkpoint(true);
 					return;
 				}
@@ -1117,7 +1060,7 @@ extern "C" void voltaire_game_physics_process(double p_delta) {
 			g_course.checkpoint_banner_timer = 1.8f;
 			if (cp.pad_mat.is_valid()) {
 				cp.pad_mat->set_albedo(Color(0.22f, 0.96f, 0.54f, 1.0f));
-				cp.pad_mat->set_emission(Color(0.12f, 0.72f, 0.36f, 1.0f));
+				cp.pad_mat->set_emission(Color(0.10f, 0.62f, 0.32f, 1.0f));
 			}
 			if (cp.beacon_light) {
 				cp.beacon_light->set_color(Color(0.25f, 1.0f, 0.58f, 1.0f));
@@ -1127,7 +1070,7 @@ extern "C" void voltaire_game_physics_process(double p_delta) {
 
 	// 10. Check Finish Portal!
 	if (!g_course.course_completed && ppos.z <= GOAL_Z + 1.15f &&
-		std::abs(ppos.x) < 2.4f && ppos.y > 1.8f) {
+		std::abs(ppos.x) < 2.4f && ppos.y > 1.5f) {
 		g_course.course_completed = true;
 		g_course.finish_time = g_course.run_time;
 	}

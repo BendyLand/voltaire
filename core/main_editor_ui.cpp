@@ -389,6 +389,8 @@ namespace EditorUI
 		float p_gutter_w, float p_line_h, const String& p_open_file_name,
 		const Vector<String>& p_lines, int p_scroll_line, int p_max_vis, int p_caret_line,
 		bool p_focused, const Color& p_col_text, const Color& p_col_subtext);
+	bool editor_create_lua_prototype_script(const String& p_project_path,
+		const String& p_project_name, bool p_use_3d, String& r_created_path, bool& r_is_entry_script);
 	bool editor_find_node_in_project_sources(const String& p_project_path,
 		const String& p_open_file_path, const String& p_node_nm, const String& p_type_nm,
 		String& r_best_file, int& r_best_line);
@@ -4346,6 +4348,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	if (!data->project_path.is_empty()) {
 		ProjectSettings::setup(data->project_path, String(), false, false);
 	}
+	LuaScripting::set_log_callback(&EditorUI::add_log);
 
 	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
 		&EditorUI::handle_input_event);
@@ -4368,7 +4371,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	// Dock & viewport utility buttons: [0]=+ Node, [1]=+ Script, [2]=Refresh, [3]=Reset View,
 	// [4]=Clear Output, [5]=Focus Node, [6]=Cam Mode, [7]=Reload C++
 	ui_buttons_add(data->dock_buttons, "+ Node", &EditorUI::_add_node);
-	ui_buttons_add(data->dock_buttons, "+ Script", &EditorUI::_new_script_file);
+	ui_buttons_add(data->dock_buttons, "+ Lua", &EditorUI::_new_script_file);
 	ui_buttons_add(data->dock_buttons, "Refresh", &EditorUI::_refresh_files);
 	ui_buttons_add(data->dock_buttons, "Reset View", &EditorUI::_reset_camera_view);
 	ui_buttons_add(data->dock_buttons, "Clear", &EditorUI::_clear_output);
@@ -4466,7 +4469,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	for (uint32_t i = 0; i < data->files.size(); i++) {
 		if (!data->files[i].second.first) {
 			String fn = data->files[i].first.first.to_lower();
-			if (fn.ends_with(".vscript") || fn.ends_with(".cpp") || fn.ends_with(".gd")) {
+			if (fn.ends_with(".lua") || fn.ends_with(".vscript") || fn.ends_with(".cpp") || fn.ends_with(".gd")) {
 				open_text_file(data->files[i].first.second);
 				break;
 			}
@@ -4752,7 +4755,9 @@ bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
 	const bool first_seed = data->expanded_cpp_paths.is_empty();
 	teardown_cpp_preview();
 
-	if (!GameModule::try_autoload_for_project(data->project_path)) {
+	const bool has_native = GameModule::try_autoload_for_project(data->project_path);
+	const bool has_lua = LuaScripting::project_has_entry_script(data->project_path);
+	if (!has_native && !has_lua) {
 		return false;
 	}
 
@@ -4766,7 +4771,12 @@ bool EditorUI::refresh_cpp_preview(bool p_reset_camera)
 	data->preview_vp_size = init_sz;
 	root->activate_offscreen_preview(init_sz, std::get<0>(data->ui));
 
-	GameModule::initialize_root(root);
+	if (has_native) {
+		GameModule::initialize_root(root);
+	}
+	if (has_lua) {
+		LuaScripting::start_project(data->project_path, root, true);
+	}
 	SceneTree::clear_quit_request();
 
 	if (DisplayServer::is_initialized()) {
@@ -4890,6 +4900,7 @@ void EditorUI::start_play()
 	if (!data->project_path.is_empty()) {
 		ProjectSettings::setup(data->project_path, String(), false, false);
 	}
+	LuaScripting::set_log_callback(&EditorUI::add_log);
 	if (!data->open_file_path.is_empty() && data->script_dirty) {
 		save_open_text_file();
 	}
@@ -4933,9 +4944,29 @@ void EditorUI::start_play()
 		root->activate_standalone_viewport(run_size);
 
 		bool loaded_native = GameModule::try_autoload_for_project(data->project_path);
+		bool has_lua = LuaScripting::project_has_entry_script(data->project_path);
 		if (loaded_native) {
 			GameModule::initialize_root(root);
-			add_log("Running native C++ GameModule (ESC or F8 to stop).");
+			if (has_lua && LuaScripting::start_project(data->project_path, root, false)) {
+				add_log("Running C++ GameModule + Lua prototype (F6 Hot-Reload, ESC/F8 Stop).");
+			} else {
+				add_log("Running native C++ GameModule (ESC or F8 to stop).");
+			}
+		} else if (has_lua) {
+			if ((data->project_data.header.flags & PROJECT_FLAG_USE_3D) == 0 &&
+				data->project_data.config.window_width > 0 &&
+				data->project_data.config.window_height > 0) {
+				root->set_content_scale_size(Size2i((int)data->project_data.config.window_width,
+					(int)data->project_data.config.window_height));
+				root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_CANVAS_ITEMS);
+				root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
+			}
+			String scene_file = _resolve_editor_scene_file(data->project_path, data->project_data);
+			if (FileAccess::exists(scene_file)) {
+				SceneTree::load_vscn_scene(scene_file, root);
+			}
+			LuaScripting::start_project(data->project_path, root, false);
+			add_log("Running Lua prototype (F6 Hot-Reload, ESC/F8 Stop).");
 		} else {
 			if (_project_has_cpp_sources(data->project_path)) {
 				add_log(vformat("Note: C++ source found without %s. Run %s to compile native module.",
@@ -5703,17 +5734,42 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			return;
 		}
 
+		const bool primary_mod = p_event.is_ctrl_pressed() || p_event.is_meta_pressed();
 		if (data->playing) {
 			if (code == Key::F8 || code == Key::ESCAPE) {
 				stop_play();
+			} else if (code == Key::F6 || (primary_mod && code == Key::R)) {
+				if (LuaScripting::reload_project(data->project_path, SceneTree::get_root(), false)) {
+					add_log("[Lua] Hot-reloaded active Lua prototype scripts.");
+				}
 			}
+			return;
+		}
+		if (code == Key::F1 && !data->playing) {
+			_switch_view_2d();
+			return;
+		}
+		if (code == Key::F2 && !data->playing) {
+			_switch_view_3d();
+			return;
+		}
+		if (code == Key::F3 && !data->playing) {
+			_switch_view_script();
 			return;
 		}
 		if (code == Key::F5) {
 			start_play();
 			return;
 		}
-		const bool primary_mod = p_event.is_ctrl_pressed() || p_event.is_meta_pressed();
+		if (code == Key::F6) {
+			if (!data->open_file_path.is_empty() && data->script_dirty && data->open_file_path.to_lower().ends_with(".lua")) {
+				save_open_text_file();
+			}
+			if (refresh_cpp_preview(false)) {
+				add_log("[Lua] Reloaded live prototype preview.");
+			}
+			return;
+		}
 		if ((code == Key::F7 || (primary_mod && code == Key::B)) && !data->playing) {
 			_build_game();
 			return;
@@ -6148,53 +6204,69 @@ void EditorUI::process_and_draw()
 
 	const float tbtn_h = Math::round(32.0f * btn_sc);
 	const float tbtn_y = pad + (top_h - tbtn_h) * 0.5f;
+	const int tbtn_font = CLAMP((int)Math::round(13.0f * btn_sc), 11, 20);
 
 	// Left '< Project List' button
 	float left_cur = pad + 10.0f;
-	const float back_w = MIN(Math::round(118.0f * btn_sc), MAX(0.0f, content_w * 0.22f));
+	const float back_w = MIN(Math::round(116.0f * btn_sc), MAX(68.0f, content_w * 0.20f));
 	std::get<1>(data->top_buttons[0]) = Rect2(left_cur, tbtn_y, back_w, tbtn_h);
-	UIDraw::draw_button(ci, font, data->top_buttons[0], 13);
-	left_cur += back_w + 14.0f;
+	UIDraw::draw_button(ci, font, data->top_buttons[0], tbtn_font);
+	left_cur += back_w + 12.0f;
+
+	// Compute center workspace switcher tabs ([2D] [3D] [Script]) first so they always keep priority
+	const float tab_w = Math::round(((content_w < 780.0f * btn_sc) ? 52.0f : 62.0f) * btn_sc);
+	const float tab_gap = 6.0f;
+	const float tabs_total = tab_w * 3.0f + tab_gap * 2.0f;
 
 	// Right action buttons: [Scale] [Project] [+ Add Node] [Save] [Build] [Play]
 	std::get<0>(data->top_buttons[8]) = (data->build_pid != 0) ? "Building..." : "Build";
 	std::get<7>(data->top_buttons[8]) = (data->build_pid != 0);
 	float right_cur = W - pad - 10.0f;
+	const float right_gap = 7.0f;
 	const float right_widths[6] = {
-		Math::round(88.0f * btn_sc), Math::round(74.0f * btn_sc), Math::round(92.0f * btn_sc),
-		Math::round(62.0f * btn_sc), Math::round(((data->build_pid != 0) ? 90.0f : 68.0f) * btn_sc),
-		Math::round(72.0f * btn_sc)
+		Math::round(88.0f * btn_sc), Math::round(70.0f * btn_sc), Math::round(90.0f * btn_sc),
+		Math::round(58.0f * btn_sc), Math::round(((data->build_pid != 0) ? 88.0f : 64.0f) * btn_sc),
+		Math::round(68.0f * btn_sc)
 	};
+	const float avail_right = MAX(0.0f, right_cur - (left_cur + tabs_total + 12.0f));
+	const int right_priority[6] = {9, 8, 4, 7, 5, 6};
+	bool show_right[6] = {false, false, false, false, false, false};
+	float used_right = 0.0f;
+	for (int p = 0; p < 6; p++) {
+		int idx = right_priority[p];
+		float need = right_widths[idx - 4] + right_gap;
+		if (used_right + need <= avail_right) {
+			show_right[idx - 4] = true;
+			used_right += need;
+		}
+	}
 	for (int idx = 9; idx >= 4; idx--) {
-		float bw = right_widths[idx - 4];
-		if (right_cur - bw > left_cur + 40.0f) {
+		if (show_right[idx - 4]) {
+			float bw = right_widths[idx - 4];
 			right_cur -= bw;
 			std::get<1>(data->top_buttons[idx]) = Rect2(right_cur, tbtn_y, bw, tbtn_h);
-			UIDraw::draw_button(ci, font, data->top_buttons[idx], 13);
-			right_cur -= 8.0f;
-		}
-		else {
+			UIDraw::draw_button(ci, font, data->top_buttons[idx], tbtn_font);
+			right_cur -= right_gap;
+		} else {
 			std::get<1>(data->top_buttons[idx]) = Rect2();
 		}
 	}
 
-	// Center workspace switcher tabs: [2D] [3D] [Script]
-	const float tab_w = Math::round(64.0f * btn_sc);
-	const float tab_gap = 6.0f;
-	const float tabs_total = tab_w * 3.0f + tab_gap * 2.0f;
+	// Place [2D] [3D] [Script] centered when wide, or shifted left into the reserved slot when tight
 	float tabs_x = Math::floor((W - tabs_total) * 0.5f);
-	if (tabs_x < left_cur + 8.0f) {
-		tabs_x = left_cur + 8.0f;
+	if (tabs_x + tabs_total > right_cur - 4.0f) {
+		tabs_x = right_cur - 4.0f - tabs_total;
 	}
-	if (tabs_x + tabs_total <= right_cur) {
+	if (tabs_x < left_cur + 4.0f) {
+		tabs_x = left_cur + 4.0f;
+	}
+	if (tabs_x + tabs_total <= W - pad) {
 		for (int t = 0; t < 3; t++) {
 			std::get<1>(data->top_buttons[1 + t]) =
 				Rect2(tabs_x + t * (tab_w + tab_gap), tbtn_y, tab_w, tbtn_h);
-			UIDraw::draw_button(ci, font, data->top_buttons[1 + t], 13);
+			UIDraw::draw_button(ci, font, data->top_buttons[1 + t], tbtn_font);
 		}
-	}
-	else {
-		tabs_x = right_cur;
+	} else {
 		for (int t = 0; t < 3; t++) {
 			std::get<1>(data->top_buttons[1 + t]) = Rect2();
 		}
@@ -6723,9 +6795,9 @@ void EditorUI::process_and_draw()
 				font->draw_string(ci,
 					Point2(shdr.position.x + 12.0f, UIDraw::centered_baseline_y(font, shdr, 13)),
 #if defined(MACOS_ENABLED)
-					fname + "   (Cmd+Z/Shift+Cmd+Z: Undo/Redo  |  Cmd+S: Save  |  F7 / Cmd+B: Build  |  F5: Play)",
+					fname + "   (Cmd+Z: Undo  |  Cmd+S: Save  |  F6: Reload Lua  |  F7: Build C++  |  F5: Play)",
 #else
-					fname + "   (Ctrl+Z/Y: Undo/Redo  |  Ctrl+S: Save  |  F7 / Ctrl+B: Build  |  F5: Play)",
+					fname + "   (Ctrl+Z/Y: Undo/Redo  |  Ctrl+S: Save  |  F6: Reload Lua  |  F7: Build C++  |  F5: Play)",
 #endif
 					HORIZONTAL_ALIGNMENT_LEFT, MAX(0.0f, shdr.size.x - 24.0f), 13, col_text);
 			}
@@ -7146,6 +7218,7 @@ void EditorUI::finalize()
 		stop_play();
 	}
 	teardown_cpp_preview();
+	LuaScripting::set_log_callback(nullptr);
 	ui_ctx_teardown(data->ui, &EditorUI::handle_input_event);
 	memdelete(data);
 	data = nullptr;
@@ -7211,13 +7284,17 @@ void EditorUI::_save_all()
 	}
 	save_scene();
 	bool saved_cpp = false;
+	bool saved_lua = false;
 	if (!data->open_file_path.is_empty() && data->script_dirty) {
 		String low = data->open_file_path.to_lower();
 		saved_cpp = low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp");
+		saved_lua = low.ends_with(".lua");
 		save_open_text_file();
 	}
 	if (saved_cpp && data->build_pid == 0 && _is_project_cpp_build_stale(data->project_path)) {
 		_build_game();
+	} else if (saved_lua) {
+		refresh_cpp_preview(false);
 	}
 }
 
@@ -7406,7 +7483,7 @@ void EditorUI::_find_selected_in_cpp()
 		add_log(vformat("Jumped to '%s' in res://%s:%d", node_nm, best_file.get_file(), best_line + 1));
 		std::get<8>(data->ui) = true;
 	} else {
-		add_log("Could not find '" + node_nm + "' in project C++ sources.");
+		add_log("Could not find '" + node_nm + "' in project Lua/C++ sources.");
 	}
 }
 
@@ -7424,24 +7501,25 @@ void EditorUI::_new_script_file()
 	if (!data || data->project_path.is_empty()) {
 		return;
 	}
-	String path = data->project_path.path_join("main.gd");
-	int idx = 1;
-	while (FileAccess::exists(path)) {
-		path = data->project_path.path_join(vformat("script_%d.gd", idx++));
+	String path;
+	bool is_entry = false;
+	const bool use_3d = ((data->project_data.header.flags & PROJECT_FLAG_USE_3D) != 0) ||
+						data->view_mode == VIEW_3D || data->cpp_has_3d_content;
+	if (!editor_create_lua_prototype_script(data->project_path, data->project_name, use_3d, path, is_entry)) {
+		return;
 	}
-	Ref<FileAccess> fa = FileAccess::open(path, FileAccess::WRITE);
-	if (fa.is_valid()) {
-		fa->store_line("# Voltaire Script");
-		fa->store_line("extends Node2D");
-		fa->store_line("");
-		fa->store_line("func _ready() -> void:");
-		fa->store_line("    print(\"Hello from Voltaire!\")");
-		fa->close();
-		scan_project_files();
-		open_text_file(path);
-		_switch_view_script();
-		add_log("Created script: res://" + path.get_file());
+	if (!is_entry && !data->cpp_preview_active && data->selected_entity_idx > 0 &&
+		data->selected_entity_idx < (int)data->entities.size()) {
+		std::get<11>(data->entities[data->selected_entity_idx]) = "res://" + path.get_file();
+		data->scene_dirty = true;
 	}
+	scan_project_files();
+	open_text_file(path);
+	_switch_view_script();
+	if (is_entry) {
+		refresh_cpp_preview(data->cpp_nodes.is_empty());
+	}
+	add_log("Created Lua prototype script: res://" + path.get_file() + " (F5 Play, Ctrl+S / F6 Hot-Reload)");
 }
 
 void EditorUI::_clear_output()

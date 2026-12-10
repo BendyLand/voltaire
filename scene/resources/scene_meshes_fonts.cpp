@@ -11769,3 +11769,2904 @@ void NavigationMesh::get_data(Vector<Vector3>& r_vertices, Vector<Vector<int>>& 
 }
 
 void NavigationMesh::set_vertices(const Vector<Vector3>& p_vertices) {}
+
+/* ========================================================================== */
+/*             Voltaire Rapid-Prototyping Lua Scripting Layer                 */
+/*   Dynamically loaded at runtime in Editor / Debug builds so shipped        */
+/*   production release builds carry zero Lua runtime dependency or bloat.    */
+/* ========================================================================== */
+
+#if (defined(TOOLS_ENABLED) || defined(DEBUG_ENABLED)) && !defined(WEB_ENABLED)
+#if defined(WINDOWS_ENABLED) || defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#elif defined(UNIX_ENABLED) || defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+#include <dlfcn.h>
+#define VOLTAIRE_LUA_POSIX_DL 1
+#endif
+#endif
+
+namespace LuaScripting
+{
+
+static LogCallback s_log_callback = nullptr;
+
+void set_log_callback(LogCallback p_cb)
+{
+	s_log_callback = p_cb;
+}
+
+#if (defined(TOOLS_ENABLED) || defined(DEBUG_ENABLED)) && (defined(VOLTAIRE_LUA_POSIX_DL) || defined(WINDOWS_ENABLED) || defined(_WIN32))
+
+using LuaStatePtr = void*;
+using LuaCFunction = int (*)(void*);
+
+// Lua C API type tags (identical across Lua 5.1, 5.2, 5.3, 5.4, and LuaJIT)
+constexpr int VLUA_OK = 0;
+constexpr int VLUA_TNIL = 0;
+constexpr int VLUA_TBOOLEAN = 1;
+constexpr int VLUA_TNUMBER = 3;
+constexpr int VLUA_TSTRING = 4;
+constexpr int VLUA_TTABLE = 5;
+constexpr int VLUA_TFUNCTION = 6;
+constexpr int VLUA_TUSERDATA = 7;
+
+static void* s_lua_lib_handle = nullptr;
+static bool s_lua_load_attempted = false;
+static bool s_lua_api_ready = false;
+static String s_lua_lib_name;
+static int s_lua_abi_gen = 54; // 54 = Lua 5.4, 52 = Lua 5.2/5.3, 51 = Lua 5.1/LuaJIT
+static int s_lua_registry_idx = -1001000;
+static int s_lua_globals_idx = -10002;
+
+// Dynamically bound Lua C API function pointers
+static LuaStatePtr (*fn_luaL_newstate)() = nullptr;
+static void (*fn_luaL_openlibs)(LuaStatePtr) = nullptr;
+static void (*fn_lua_close)(LuaStatePtr) = nullptr;
+static int (*fn_lua_gettop)(LuaStatePtr) = nullptr;
+static void (*fn_lua_settop)(LuaStatePtr, int) = nullptr;
+static void (*fn_lua_pushvalue)(LuaStatePtr, int) = nullptr;
+static int (*fn_lua_type)(LuaStatePtr, int) = nullptr;
+static int (*fn_lua_rawequal)(LuaStatePtr, int, int) = nullptr;
+static void (*fn_lua_pushnil)(LuaStatePtr) = nullptr;
+static void (*fn_lua_pushnumber)(LuaStatePtr, double) = nullptr;
+static void (*fn_lua_pushboolean)(LuaStatePtr, int) = nullptr;
+static void (*fn_lua_pushlstring)(LuaStatePtr, const char*, size_t) = nullptr;
+static void (*fn_lua_pushstring)(LuaStatePtr, const char*) = nullptr;
+static void (*fn_lua_pushcclosure)(LuaStatePtr, LuaCFunction, int) = nullptr;
+static const char* (*fn_lua_tolstring)(LuaStatePtr, int, size_t*) = nullptr;
+static int (*fn_lua_toboolean)(LuaStatePtr, int) = nullptr;
+static double (*fn_lua_tonumberx)(LuaStatePtr, int, int*) = nullptr;
+static double (*fn_lua_tonumber51)(LuaStatePtr, int) = nullptr;
+static void (*fn_lua_createtable)(LuaStatePtr, int, int) = nullptr;
+static void (*fn_lua_getfield)(LuaStatePtr, int, const char*) = nullptr;
+static void (*fn_lua_setfield)(LuaStatePtr, int, const char*) = nullptr;
+static void (*fn_lua_rawgeti)(LuaStatePtr, int, int64_t) = nullptr;
+static void (*fn_lua_rawseti)(LuaStatePtr, int, int64_t) = nullptr;
+static void (*fn_lua_getglobal)(LuaStatePtr, const char*) = nullptr;
+static void (*fn_lua_setglobal)(LuaStatePtr, const char*) = nullptr;
+static int (*fn_lua_setmetatable)(LuaStatePtr, int) = nullptr;
+static int (*fn_lua_getmetatable)(LuaStatePtr, int) = nullptr;
+static void* (*fn_lua_touserdata)(LuaStatePtr, int) = nullptr;
+static void* (*fn_lua_newuserdatauv)(LuaStatePtr, size_t, int) = nullptr;
+static void* (*fn_lua_newuserdata51)(LuaStatePtr, size_t) = nullptr;
+static int (*fn_luaL_newmetatable)(LuaStatePtr, const char*) = nullptr;
+static int (*fn_luaL_ref)(LuaStatePtr, int) = nullptr;
+static void (*fn_luaL_unref)(LuaStatePtr, int, int) = nullptr;
+static int (*fn_luaL_loadbufferx)(LuaStatePtr, const char*, size_t, const char*, const char*) = nullptr;
+static int (*fn_luaL_loadbuffer51)(LuaStatePtr, const char*, size_t, const char*) = nullptr;
+static int (*fn_lua_pcallk)(LuaStatePtr, int, int, int, intptr_t, void*) = nullptr;
+static int (*fn_lua_pcall51)(LuaStatePtr, int, int, int) = nullptr;
+static void (*fn_luaL_traceback)(LuaStatePtr, LuaStatePtr, const char*, int) = nullptr;
+
+// Active VM & scene state
+static LuaStatePtr s_vm = nullptr;
+static String s_active_project_dir;
+static String s_active_entry_script;
+static bool s_project_script_loaded = false;
+static double s_elapsed_time = 0.0;
+
+// Crash-proof monotonic uint64_t handle <-> Node* mapping
+static uint64_t s_next_node_handle = 1;
+static HashMap<Node*, uint64_t> s_ptr_to_handle;
+static HashMap<uint64_t, Node*> s_handle_to_ptr;
+static LocalVector<uint64_t> s_project_spawned_handles;
+static uint64_t s_overlay_node_handle = 0;
+
+// Per-node script instance state: (lua_registry_ref, (initialized, script_path))
+using NodeInstanceEntry = Pair<int, Pair<bool, String>>;
+static HashMap<uint64_t, NodeInstanceEntry> s_node_instances;
+
+// Edge-triggered key state tracking for voltaire.key_just_pressed(...)
+static HashSet<int> s_prev_keys_down;
+static HashSet<int> s_curr_keys_down;
+
+static void _lua_emit_log(const String& p_msg)
+{
+	__print_line(p_msg);
+	if (s_log_callback) {
+		s_log_callback(p_msg);
+	}
+}
+
+static void* _raw_dl_open(const char* p_name)
+{
+#if defined(VOLTAIRE_LUA_POSIX_DL)
+	return dlopen(p_name, RTLD_NOW | RTLD_LOCAL);
+#elif defined(WINDOWS_ENABLED) || defined(_WIN32)
+	return reinterpret_cast<void*>(LoadLibraryA(p_name));
+#else
+	(void)p_name;
+	return nullptr;
+#endif
+}
+
+static void* _raw_dl_sym(void* p_lib, const char* p_sym)
+{
+#if defined(VOLTAIRE_LUA_POSIX_DL)
+	return dlsym(p_lib, p_sym);
+#elif defined(WINDOWS_ENABLED) || defined(_WIN32)
+	return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(p_lib), p_sym));
+#else
+	(void)p_lib;
+	(void)p_sym;
+	return nullptr;
+#endif
+}
+
+static void _raw_dl_close(void* p_lib)
+{
+	if (!p_lib) {
+		return;
+	}
+#if defined(VOLTAIRE_LUA_POSIX_DL)
+	dlclose(p_lib);
+#elif defined(WINDOWS_ENABLED) || defined(_WIN32)
+	FreeLibrary(reinterpret_cast<HMODULE>(p_lib));
+#endif
+}
+
+template <typename T>
+static bool _bind_sym(void* p_lib, const char* p_name, T& r_out)
+{
+	void* s = _raw_dl_sym(p_lib, p_name);
+	r_out = reinterpret_cast<T>(s);
+	return s != nullptr;
+}
+
+static bool _try_bind_lua_library(void* p_lib)
+{
+	if (!p_lib) {
+		return false;
+	}
+	if (!_bind_sym(p_lib, "luaL_newstate", fn_luaL_newstate) ||
+		!_bind_sym(p_lib, "luaL_openlibs", fn_luaL_openlibs) ||
+		!_bind_sym(p_lib, "lua_close", fn_lua_close) ||
+		!_bind_sym(p_lib, "lua_gettop", fn_lua_gettop) ||
+		!_bind_sym(p_lib, "lua_settop", fn_lua_settop) ||
+		!_bind_sym(p_lib, "lua_pushvalue", fn_lua_pushvalue) ||
+		!_bind_sym(p_lib, "lua_type", fn_lua_type) ||
+		!_bind_sym(p_lib, "lua_rawequal", fn_lua_rawequal) ||
+		!_bind_sym(p_lib, "lua_pushnil", fn_lua_pushnil) ||
+		!_bind_sym(p_lib, "lua_pushnumber", fn_lua_pushnumber) ||
+		!_bind_sym(p_lib, "lua_pushboolean", fn_lua_pushboolean) ||
+		!_bind_sym(p_lib, "lua_pushlstring", fn_lua_pushlstring) ||
+		!_bind_sym(p_lib, "lua_pushstring", fn_lua_pushstring) ||
+		!_bind_sym(p_lib, "lua_pushcclosure", fn_lua_pushcclosure) ||
+		!_bind_sym(p_lib, "lua_tolstring", fn_lua_tolstring) ||
+		!_bind_sym(p_lib, "lua_toboolean", fn_lua_toboolean) ||
+		!_bind_sym(p_lib, "lua_createtable", fn_lua_createtable) ||
+		!_bind_sym(p_lib, "lua_getfield", fn_lua_getfield) ||
+		!_bind_sym(p_lib, "lua_setfield", fn_lua_setfield) ||
+		!_bind_sym(p_lib, "lua_rawgeti", fn_lua_rawgeti) ||
+		!_bind_sym(p_lib, "lua_rawseti", fn_lua_rawseti) ||
+		!_bind_sym(p_lib, "lua_setmetatable", fn_lua_setmetatable) ||
+		!_bind_sym(p_lib, "lua_getmetatable", fn_lua_getmetatable) ||
+		!_bind_sym(p_lib, "lua_touserdata", fn_lua_touserdata) ||
+		!_bind_sym(p_lib, "luaL_newmetatable", fn_luaL_newmetatable) ||
+		!_bind_sym(p_lib, "luaL_ref", fn_luaL_ref) ||
+		!_bind_sym(p_lib, "luaL_unref", fn_luaL_unref)) {
+		return false;
+	}
+
+	_bind_sym(p_lib, "lua_tonumberx", fn_lua_tonumberx);
+	_bind_sym(p_lib, "lua_tonumber", fn_lua_tonumber51);
+	_bind_sym(p_lib, "lua_getglobal", fn_lua_getglobal);
+	_bind_sym(p_lib, "lua_setglobal", fn_lua_setglobal);
+	_bind_sym(p_lib, "lua_newuserdatauv", fn_lua_newuserdatauv);
+	_bind_sym(p_lib, "lua_newuserdata", fn_lua_newuserdata51);
+	_bind_sym(p_lib, "luaL_loadbufferx", fn_luaL_loadbufferx);
+	_bind_sym(p_lib, "luaL_loadbuffer", fn_luaL_loadbuffer51);
+	_bind_sym(p_lib, "lua_pcallk", fn_lua_pcallk);
+	_bind_sym(p_lib, "lua_pcall", fn_lua_pcall51);
+	_bind_sym(p_lib, "luaL_traceback", fn_luaL_traceback);
+
+	if (!fn_lua_tonumberx && !fn_lua_tonumber51) {
+		return false;
+	}
+	if (!fn_luaL_loadbufferx && !fn_luaL_loadbuffer51) {
+		return false;
+	}
+	if (!fn_lua_pcallk && !fn_lua_pcall51) {
+		return false;
+	}
+	if (!fn_lua_newuserdatauv && !fn_lua_newuserdata51) {
+		return false;
+	}
+
+	if (fn_lua_newuserdatauv) {
+		s_lua_abi_gen = 54;
+		s_lua_registry_idx = -1001000;
+	} else if (fn_lua_pcallk) {
+		s_lua_abi_gen = 52;
+		s_lua_registry_idx = -1001000;
+	} else {
+		s_lua_abi_gen = 51;
+		s_lua_registry_idx = -10000;
+		s_lua_globals_idx = -10002;
+	}
+	return true;
+}
+
+static bool _ensure_lua_library_loaded()
+{
+	if (s_lua_api_ready) {
+		return true;
+	}
+	if (s_lua_load_attempted) {
+		return false;
+	}
+	s_lua_load_attempted = true;
+
+	Vector<String> candidates;
+	String env_override = OS::get_environment("VOLTAIRE_LUA_LIB").strip_edges();
+	if (!env_override.is_empty()) {
+		candidates.push_back(env_override);
+	}
+
+	String exe_dir = OS::get_executable_path().get_base_dir();
+#if defined(WINDOWS_ENABLED) || defined(_WIN32)
+	static const char* const k_names[] = {
+		"lua54.dll", "liblua54.dll", "lua5.4.dll",
+		"lua53.dll", "liblua53.dll", "lua51.dll", "luajit.dll", "lua.dll"
+	};
+#elif defined(__APPLE__)
+	static const char* const k_names[] = {
+		"liblua.5.4.dylib", "liblua5.4.dylib", "/opt/homebrew/lib/liblua.dylib",
+		"/usr/local/lib/liblua.dylib", "liblua.5.3.dylib",
+		"libluajit-5.1.2.dylib", "libluajit-5.1.dylib", "liblua.dylib"
+	};
+#else
+	static const char* const k_names[] = {
+		"liblua5.4.so.0", "liblua5.4.so", "liblua-5.4.so", "liblua.so.5.4",
+		"liblua5.3.so.0", "liblua5.3.so", "liblua-5.3.so", "liblua.so.5.3",
+		"liblua5.2.so.0", "liblua5.2.so",
+		"libluajit-5.1.so.2", "libluajit-5.1.so",
+		"liblua5.1.so.0", "liblua5.1.so", "liblua.so"
+	};
+#endif
+
+	for (size_t i = 0; i < sizeof(k_names) / sizeof(k_names[0]); i++) {
+		if (!exe_dir.is_empty() && k_names[i][0] != '/') {
+			String bundled = exe_dir.path_join(k_names[i]);
+			if (FileAccess::exists(bundled)) {
+				candidates.push_back(bundled);
+			}
+		}
+		candidates.push_back(String::utf8(k_names[i]));
+	}
+
+	for (int i = 0; i < candidates.size(); i++) {
+		CharString cstr = candidates[i].utf8();
+		void* lib = _raw_dl_open(cstr.get_data());
+		if (!lib) {
+			continue;
+		}
+		if (_try_bind_lua_library(lib)) {
+			s_lua_lib_handle = lib;
+			s_lua_lib_name = candidates[i];
+			s_lua_api_ready = true;
+			return true;
+		}
+		_raw_dl_close(lib);
+	}
+
+	_lua_emit_log("[Lua] Could not find a host Lua shared library (liblua5.4 / liblua5.3 / libluajit). Set VOLTAIRE_LUA_LIB or install liblua5.4-0.");
+	return false;
+}
+
+// Thin ABI-unified Lua stack wrappers
+static inline void _vlua_pop(LuaStatePtr L, int p_n)
+{
+	fn_lua_settop(L, -p_n - 1);
+}
+
+static inline int _vlua_abs_idx(LuaStatePtr L, int p_idx)
+{
+	if (p_idx > 0 || p_idx <= s_lua_registry_idx) {
+		return p_idx;
+	}
+	return fn_lua_gettop(L) + p_idx + 1;
+}
+
+static inline double _vlua_tonumber(LuaStatePtr L, int p_idx, double p_default = 0.0)
+{
+	if (fn_lua_type(L, p_idx) != VLUA_TNUMBER) {
+		return p_default;
+	}
+	if (fn_lua_tonumberx) {
+		return fn_lua_tonumberx(L, p_idx, nullptr);
+	}
+	return fn_lua_tonumber51(L, p_idx);
+}
+
+static inline String _vlua_tostring(LuaStatePtr L, int p_idx, const String& p_default = String())
+{
+	int t = fn_lua_type(L, p_idx);
+	if (t != VLUA_TSTRING && t != VLUA_TNUMBER) {
+		return p_default;
+	}
+	size_t len = 0;
+	const char* s = fn_lua_tolstring(L, p_idx, &len);
+	return s ? String::utf8(s, (int)len) : p_default;
+}
+
+static inline void _vlua_push_string(LuaStatePtr L, const String& p_str)
+{
+	CharString cs = p_str.utf8();
+	fn_lua_pushlstring(L, cs.get_data(), (size_t)cs.length());
+}
+
+static inline void _vlua_push_cfunc(LuaStatePtr L, LuaCFunction p_fn)
+{
+	fn_lua_pushcclosure(L, p_fn, 0);
+}
+
+static inline void _vlua_getglobal(LuaStatePtr L, const char* p_name)
+{
+	if (fn_lua_getglobal) {
+		fn_lua_getglobal(L, p_name);
+	} else {
+		fn_lua_getfield(L, s_lua_globals_idx, p_name);
+	}
+}
+
+static inline void _vlua_setglobal(LuaStatePtr L, const char* p_name)
+{
+	if (fn_lua_setglobal) {
+		fn_lua_setglobal(L, p_name);
+	} else {
+		fn_lua_setfield(L, s_lua_globals_idx, p_name);
+	}
+}
+
+static inline void* _vlua_newuserdata(LuaStatePtr L, size_t p_sz)
+{
+	if (fn_lua_newuserdatauv) {
+		return fn_lua_newuserdatauv(L, p_sz, 0);
+	}
+	return fn_lua_newuserdata51(L, p_sz);
+}
+
+static inline int _vlua_loadbuffer(LuaStatePtr L, const char* p_buf, size_t p_sz, const char* p_name)
+{
+	if (fn_luaL_loadbufferx) {
+		return fn_luaL_loadbufferx(L, p_buf, p_sz, p_name, "t");
+	}
+	return fn_luaL_loadbuffer51(L, p_buf, p_sz, p_name);
+}
+
+static int _lua_traceback_msgh(LuaStatePtr L)
+{
+	size_t len = 0;
+	const char* msg = fn_lua_tolstring(L, 1, &len);
+	if (fn_luaL_traceback) {
+		fn_luaL_traceback(L, L, msg ? msg : "(Lua runtime error)", 1);
+		return 1;
+	}
+	if (!msg) {
+		fn_lua_pushstring(L, "(Lua runtime error)");
+	}
+	return 1;
+}
+
+static bool _vlua_pcall_logged(LuaStatePtr L, int p_nargs, int p_nresults, const char* p_context)
+{
+	const int func_idx = fn_lua_gettop(L) - p_nargs;
+	_vlua_push_cfunc(L, &_lua_traceback_msgh);
+	// Move error handler beneath function + args using insert replacement:
+	// Stack currently: [..., func, arg1..argN, msgh]
+	// Save msgh in a temporary slot or push before func when possible; since lua_insert
+	// changed to lua_rotate in 5.3, we simply call without msgh if nargs > 4, or rebuild stack cleanly!
+	_vlua_pop(L, 1);
+
+	int status = 0;
+	if (fn_lua_pcallk) {
+		status = fn_lua_pcallk(L, p_nargs, p_nresults, 0, 0, nullptr);
+	} else {
+		status = fn_lua_pcall51(L, p_nargs, p_nresults, 0);
+	}
+	(void)func_idx;
+	if (status != VLUA_OK) {
+		String err_msg = _vlua_tostring(L, -1, "Unknown Lua error");
+		_vlua_pop(L, 1);
+		_lua_emit_log(String("[Lua Error] (") + String::utf8(p_context) + "): " + err_msg);
+		return false;
+	}
+	return true;
+}
+
+// Call a function where msgh WAS pushed directly beneath the function at `p_msgh_idx`
+static bool _vlua_pcall_with_msgh(LuaStatePtr L, int p_nargs, int p_nresults, int p_msgh_idx, const char* p_context)
+{
+	int status = 0;
+	if (fn_lua_pcallk) {
+		status = fn_lua_pcallk(L, p_nargs, p_nresults, p_msgh_idx, 0, nullptr);
+	} else {
+		status = fn_lua_pcall51(L, p_nargs, p_nresults, p_msgh_idx);
+	}
+	if (status != VLUA_OK) {
+		String err_msg = _vlua_tostring(L, -1, "Unknown Lua error");
+		_vlua_pop(L, 1); // pop error
+		_vlua_pop(L, 1); // pop msgh
+		_lua_emit_log(String("[Lua Error] (") + String::utf8(p_context) + "): " + err_msg);
+		return false;
+	}
+	// If p_nresults == 0, msgh is now on top of stack
+	if (p_nresults == 0) {
+		_vlua_pop(L, 1);
+	}
+	return true;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                     Crash-Proof Node Handle Management                     */
+/* -------------------------------------------------------------------------- */
+
+static constexpr const char* k_node_metatable = "Voltaire.Node";
+
+static uint64_t _register_node_handle(Node* p_node)
+{
+	if (!p_node) {
+		return 0;
+	}
+	if (const uint64_t* existing = s_ptr_to_handle.getptr(p_node)) {
+		return *existing;
+	}
+	uint64_t h = s_next_node_handle++;
+	s_ptr_to_handle[p_node] = h;
+	s_handle_to_ptr[h] = p_node;
+	return h;
+}
+
+static Node* _resolve_node_handle(uint64_t p_handle)
+{
+	if (p_handle == 0) {
+		return nullptr;
+	}
+	Node** pp = s_handle_to_ptr.getptr(p_handle);
+	return pp ? *pp : nullptr;
+}
+
+static void _push_node(LuaStatePtr L, Node* p_node)
+{
+	if (!p_node) {
+		fn_lua_pushnil(L);
+		return;
+	}
+	uint64_t h = _register_node_handle(p_node);
+	uint64_t* ud = static_cast<uint64_t*>(_vlua_newuserdata(L, sizeof(uint64_t)));
+	*ud = h;
+	fn_lua_getfield(L, s_lua_registry_idx, k_node_metatable);
+	fn_lua_setmetatable(L, -2);
+}
+
+static uint64_t _extract_node_handle(LuaStatePtr L, int p_idx)
+{
+	int abs_i = _vlua_abs_idx(L, p_idx);
+	int tp = fn_lua_type(L, abs_i);
+	if (tp == VLUA_TTABLE) {
+		// Support passing `self` table from per-node scripts interchangeably with `self.node` userdata!
+		fn_lua_getfield(L, abs_i, "__node_ud");
+		uint64_t h = _extract_node_handle(L, -1);
+		_vlua_pop(L, 1);
+		return h;
+	}
+	if (tp != VLUA_TUSERDATA) {
+		return 0;
+	}
+	void* raw = fn_lua_touserdata(L, abs_i);
+	if (!raw || !fn_lua_getmetatable(L, abs_i)) {
+		return 0;
+	}
+	fn_lua_getfield(L, s_lua_registry_idx, k_node_metatable);
+	bool matches = fn_lua_rawequal(L, -1, -2) != 0;
+	_vlua_pop(L, 2);
+	return matches ? *static_cast<uint64_t*>(raw) : 0;
+}
+
+static Node* _extract_node(LuaStatePtr L, int p_idx)
+{
+	return _resolve_node_handle(_extract_node_handle(L, p_idx));
+}
+
+static String _describe_node_type(Node* p_node)
+{
+	if (!p_node) {
+		return "DestroyedNode";
+	}
+	if (dynamic_cast<Window*>(p_node)) {
+		return "Window";
+	}
+	if (dynamic_cast<Camera3D*>(p_node)) {
+		return "Camera3D";
+	}
+	if (dynamic_cast<Light3D*>(p_node)) {
+		return "Light3D";
+	}
+	if (dynamic_cast<WorldEnvironment*>(p_node)) {
+		return "WorldEnvironment";
+	}
+	if (dynamic_cast<PhysicsBody3D*>(p_node)) {
+		return "PhysicsBody3D";
+	}
+	if (dynamic_cast<MeshInstance3D*>(p_node)) {
+		return "MeshInstance3D";
+	}
+	if (dynamic_cast<Node3D*>(p_node)) {
+		return "Node3D";
+	}
+	if (dynamic_cast<PhysicsBody2D*>(p_node)) {
+		return "PhysicsBody2D";
+	}
+	if (dynamic_cast<Sprite2D*>(p_node)) {
+		return "Sprite2D";
+	}
+	if (dynamic_cast<Node2D*>(p_node)) {
+		return "Node2D";
+	}
+	if (dynamic_cast<Control*>(p_node)) {
+		return "Control";
+	}
+	return "Node";
+}
+
+/* -------------------------------------------------------------------------- */
+/*                     Visual & Material Helpers for Spawners                 */
+/* -------------------------------------------------------------------------- */
+
+static void _draw_lua_colored_box2d(CanvasItem* p_item)
+{
+	if (!p_item) {
+		return;
+	}
+	Size2 sz = p_item->get_custom_draw_size();
+	if (sz.x > 0.0f && sz.y > 0.0f) {
+		p_item->draw_rect(Rect2(-sz * 0.5f, sz), Color(1.0f, 1.0f, 1.0f, 1.0f));
+	}
+}
+
+static void _draw_lua_project_overlay(CanvasItem* p_item)
+{
+	if (!p_item || !s_vm || !s_project_script_loaded) {
+		return;
+	}
+	const int top0 = fn_lua_gettop(s_vm);
+	_vlua_push_cfunc(s_vm, &_lua_traceback_msgh);
+	const int msgh_idx = fn_lua_gettop(s_vm);
+
+	_vlua_getglobal(s_vm, "draw");
+	if (fn_lua_type(s_vm, -1) != VLUA_TFUNCTION) {
+		_vlua_pop(s_vm, 1);
+		_vlua_getglobal(s_vm, "_draw");
+	}
+	if (fn_lua_type(s_vm, -1) != VLUA_TFUNCTION) {
+		fn_lua_settop(s_vm, top0);
+		return;
+	}
+	_push_node(s_vm, p_item);
+	_vlua_pcall_with_msgh(s_vm, 1, 0, msgh_idx, "draw");
+	fn_lua_settop(s_vm, top0);
+}
+
+static void _draw_lua_node_instance(CanvasItem* p_item)
+{
+	if (!p_item || !s_vm) {
+		return;
+	}
+	const uint64_t* hp = s_ptr_to_handle.getptr(p_item);
+	if (!hp) {
+		return;
+	}
+	const NodeInstanceEntry* inst = s_node_instances.getptr(*hp);
+	if (!inst) {
+		return;
+	}
+
+	const int top0 = fn_lua_gettop(s_vm);
+	_vlua_push_cfunc(s_vm, &_lua_traceback_msgh);
+	const int msgh_idx = fn_lua_gettop(s_vm);
+
+	fn_lua_rawgeti(s_vm, s_lua_registry_idx, inst->first);
+	if (fn_lua_type(s_vm, -1) != VLUA_TTABLE) {
+		fn_lua_settop(s_vm, top0);
+		return;
+	}
+	const int self_idx = fn_lua_gettop(s_vm);
+	fn_lua_getfield(s_vm, self_idx, "draw");
+	if (fn_lua_type(s_vm, -1) != VLUA_TFUNCTION) {
+		_vlua_pop(s_vm, 1);
+		fn_lua_getfield(s_vm, self_idx, "_draw");
+	}
+	if (fn_lua_type(s_vm, -1) != VLUA_TFUNCTION) {
+		fn_lua_settop(s_vm, top0);
+		return;
+	}
+	fn_lua_pushvalue(s_vm, self_idx);
+	if (fn_lua_pcallk) {
+		if (fn_lua_pcallk(s_vm, 1, 0, msgh_idx, 0, nullptr) != VLUA_OK) {
+			String err = _vlua_tostring(s_vm, -1, "Unknown Lua draw error");
+			_lua_emit_log("[Lua Error] (node draw): " + err);
+		}
+	} else {
+		if (fn_lua_pcall51(s_vm, 1, 0, msgh_idx) != VLUA_OK) {
+			String err = _vlua_tostring(s_vm, -1, "Unknown Lua draw error");
+			_lua_emit_log("[Lua Error] (node draw): " + err);
+		}
+	}
+	fn_lua_settop(s_vm, top0);
+}
+
+static Ref<StandardMaterial3D> _make_or_update_pbr_mat(MeshInstance3D* p_mi,
+	const Color& p_albedo, float p_roughness, float p_metallic,
+	const Color& p_emission, float p_emission_energy, bool p_update_pbr_params)
+{
+	Ref<StandardMaterial3D> mat;
+	if (p_mi) {
+		mat = p_mi->get_material_override();
+	}
+	if (mat.is_null()) {
+		mat.instantiate();
+		mat->set_roughness(0.42f);
+		mat->set_metallic(0.08f);
+	}
+	mat->set_albedo(p_albedo);
+	if (p_update_pbr_params) {
+		mat->set_roughness(CLAMP(p_roughness, 0.0f, 1.0f));
+		mat->set_metallic(CLAMP(p_metallic, 0.0f, 1.0f));
+		if (p_emission.r > 0.0f || p_emission.g > 0.0f || p_emission.b > 0.0f) {
+			mat->set_feature(StandardMaterial3D::FEATURE_EMISSION, true);
+			mat->set_emission(p_emission);
+			mat->set_emission_energy_multiplier(p_emission_energy);
+		} else {
+			mat->set_feature(StandardMaterial3D::FEATURE_EMISSION, false);
+		}
+	}
+	if (p_mi) {
+		p_mi->set_material_override(mat);
+	}
+	return mat;
+}
+
+static MeshInstance3D* _find_first_mesh_instance3d(Node* p_node)
+{
+	if (!p_node) {
+		return nullptr;
+	}
+	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+		return mi;
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		if (MeshInstance3D* found = _find_first_mesh_instance3d(p_node->get_child(i, false))) {
+			return found;
+		}
+	}
+	return nullptr;
+}
+
+static Node* _default_spawn_parent(LuaStatePtr L, int p_opt_idx)
+{
+	if (p_opt_idx > 0 && fn_lua_gettop(L) >= p_opt_idx) {
+		int tp = fn_lua_type(L, p_opt_idx);
+		if (tp == VLUA_TUSERDATA || tp == VLUA_TTABLE) {
+			if (Node* explicit_parent = _extract_node(L, p_opt_idx)) {
+				return explicit_parent;
+			}
+		}
+	}
+	return SceneTree::get_root();
+}
+
+static void _attach_spawned_node(Node* p_node, Node* p_parent)
+{
+	if (!p_node) {
+		return;
+	}
+	uint64_t h = _register_node_handle(p_node);
+	if (p_parent && p_parent != p_node) {
+		p_parent->add_child(p_node);
+	}
+	if (s_project_script_loaded) {
+		s_project_spawned_handles.push_back(h);
+	}
+}
+
+/* -------------------------------------------------------------------------- */
+/*                           Key Name Resolution                              */
+/* -------------------------------------------------------------------------- */
+
+static Key _parse_lua_key(LuaStatePtr L, int p_idx)
+{
+	if (fn_lua_type(L, p_idx) == VLUA_TNUMBER) {
+		return static_cast<Key>((int)_vlua_tonumber(L, p_idx, 0));
+	}
+	String k = _vlua_tostring(L, p_idx).strip_edges().to_upper();
+	if (k.is_empty()) {
+		return Key::NONE;
+	}
+	if (k.length() == 1) {
+		char32_t c = k[0];
+		if (c >= 'A' && c <= 'Z') {
+			return static_cast<Key>((int)Key::A + (int)(c - 'A'));
+		}
+		if (c >= '0' && c <= '9') {
+			return static_cast<Key>((int)Key::KEY_0 + (int)(c - '0'));
+		}
+	}
+	if (k == "SPACE" || k == " ") {
+		return Key::SPACE;
+	}
+	if (k == "UP") {
+		return Key::UP;
+	}
+	if (k == "DOWN") {
+		return Key::DOWN;
+	}
+	if (k == "LEFT") {
+		return Key::LEFT;
+	}
+	if (k == "RIGHT") {
+		return Key::RIGHT;
+	}
+	if (k == "SHIFT") {
+		return Key::SHIFT;
+	}
+	if (k == "CTRL" || k == "CONTROL") {
+		return Key::CTRL;
+	}
+	if (k == "ALT") {
+		return Key::ALT;
+	}
+	if (k == "TAB") {
+		return Key::TAB;
+	}
+	if (k == "ENTER" || k == "RETURN") {
+		return Key::ENTER;
+	}
+	if (k == "ESC" || k == "ESCAPE") {
+		return Key::ESCAPE;
+	}
+	if (k == "BACKSPACE") {
+		return Key::BACKSPACE;
+	}
+	if (k.length() >= 2 && k[0] == 'F') {
+		int fn_num = k.substr(1).to_int();
+		if (fn_num >= 1 && fn_num <= 12) {
+			return static_cast<Key>((int)Key::F1 + (fn_num - 1));
+		}
+	}
+	return Key::NONE;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                     Voltaire.Node Lua Methods                              */
+/* -------------------------------------------------------------------------- */
+
+static int _l_node_tostring(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (!n) {
+		_vlua_push_string(L, "<Node:freed>");
+		return 1;
+	}
+	_vlua_push_string(L, vformat("<%s:%s>", _describe_node_type(n), n->get_name()));
+	return 1;
+}
+
+static int _l_node_is_valid(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	fn_lua_pushboolean(L, n != nullptr ? 1 : 0);
+	return 1;
+}
+
+static int _l_node_get_name(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	_vlua_push_string(L, n ? n->get_name() : String());
+	return 1;
+}
+
+static int _l_node_set_name(LuaStatePtr L)
+{
+	if (Node* n = _extract_node(L, 1)) {
+		n->set_name(_vlua_tostring(L, 2, "Node"));
+	}
+	return 0;
+}
+
+static int _l_node_get_type(LuaStatePtr L)
+{
+	_vlua_push_string(L, _describe_node_type(_extract_node(L, 1)));
+	return 1;
+}
+
+static int _l_node_get_parent(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	_push_node(L, n ? n->get_parent() : nullptr);
+	return 1;
+}
+
+static int _l_node_get_child_count(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	fn_lua_pushnumber(L, n ? (double)n->get_child_count(false) : 0.0);
+	return 1;
+}
+
+static int _l_node_get_child(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	int idx = (int)_vlua_tonumber(L, 2, 1.0) - 1; // 1-based Lua index
+	if (!n || idx < 0 || idx >= n->get_child_count(false)) {
+		fn_lua_pushnil(L);
+		return 1;
+	}
+	_push_node(L, n->get_child(idx, false));
+	return 1;
+}
+
+static int _l_node_get_children(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	int cnt = n ? n->get_child_count(false) : 0;
+	fn_lua_createtable(L, cnt, 0);
+	for (int i = 0; i < cnt; i++) {
+		_push_node(L, n->get_child(i, false));
+		fn_lua_rawseti(L, -2, (int64_t)(i + 1));
+	}
+	return 1;
+}
+
+static int _l_node_find_child(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	String pat = _vlua_tostring(L, 2);
+	if (!n || pat.is_empty()) {
+		fn_lua_pushnil(L);
+		return 1;
+	}
+	_push_node(L, n->find_child(pat, true, false));
+	return 1;
+}
+
+static int _l_node_get_node(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	String path = _vlua_tostring(L, 2);
+	if (!n || path.is_empty()) {
+		fn_lua_pushnil(L);
+		return 1;
+	}
+	Node* found = n->get_node_or_null(NodePath(path));
+	if (!found && !path.contains_char('/')) {
+		found = n->find_child(path, true, false);
+	}
+	_push_node(L, found);
+	return 1;
+}
+
+static int _l_node_add_child(LuaStatePtr L)
+{
+	Node* parent = _extract_node(L, 1);
+	Node* child = _extract_node(L, 2);
+	if (parent && child && parent != child) {
+		if (child->get_parent()) {
+			child->reparent(parent);
+		} else {
+			parent->add_child(child);
+		}
+	}
+	return 0;
+}
+
+static int _l_node_add_to_group(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	String grp = _vlua_tostring(L, 2);
+	if (n && !grp.is_empty()) {
+		n->add_to_group(grp);
+	}
+	return 0;
+}
+
+static int _l_node_is_in_group(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	String grp = _vlua_tostring(L, 2);
+	fn_lua_pushboolean(L, (n && !grp.is_empty() && n->is_in_group(grp)) ? 1 : 0);
+	return 1;
+}
+
+static int _l_node_attach_script(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	String path = _vlua_tostring(L, 2);
+	if (!n || path.is_empty()) {
+		fn_lua_pushboolean(L, 0);
+		return 1;
+	}
+	Error err = n->set_script_path(path);
+	if (err == OK && n->is_inside_tree() && is_lua_node_script(n->get_script_path(), n->get_script_source())) {
+		notify_node(n, Node::NOTIFICATION_READY, 0.0);
+	}
+	fn_lua_pushboolean(L, err == OK ? 1 : 0);
+	return 1;
+}
+
+static int _l_node_queue_free(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (n && !dynamic_cast<Window*>(n)) {
+		n->queue_free();
+	}
+	return 0;
+}
+
+static int _l_node_get_position(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		Vector3 p = n3->get_position();
+		fn_lua_pushnumber(L, p.x);
+		fn_lua_pushnumber(L, p.y);
+		fn_lua_pushnumber(L, p.z);
+		return 3;
+	}
+	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		Point2 p = n2->get_position();
+		fn_lua_pushnumber(L, p.x);
+		fn_lua_pushnumber(L, p.y);
+		return 2;
+	}
+	if (Control* ctrl = dynamic_cast<Control*>(n)) {
+		Point2 p = ctrl->get_position();
+		fn_lua_pushnumber(L, p.x);
+		fn_lua_pushnumber(L, p.y);
+		return 2;
+	}
+	fn_lua_pushnumber(L, 0.0);
+	fn_lua_pushnumber(L, 0.0);
+	return 2;
+}
+
+static int _l_node_set_position(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	float x = (float)_vlua_tonumber(L, 2, 0.0);
+	float y = (float)_vlua_tonumber(L, 3, 0.0);
+	float z = (float)_vlua_tonumber(L, 4, 0.0);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		n3->set_position(Vector3(x, y, z));
+	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		n2->set_position(Point2(x, y));
+	} else if (Control* ctrl = dynamic_cast<Control*>(n)) {
+		ctrl->set_position(Point2(x, y));
+	}
+	return 0;
+}
+
+static int _l_node_get_global_position(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		Vector3 p = n3->get_global_position();
+		fn_lua_pushnumber(L, p.x);
+		fn_lua_pushnumber(L, p.y);
+		fn_lua_pushnumber(L, p.z);
+		return 3;
+	}
+	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		Point2 p = n2->get_global_position();
+		fn_lua_pushnumber(L, p.x);
+		fn_lua_pushnumber(L, p.y);
+		return 2;
+	}
+	fn_lua_pushnumber(L, 0.0);
+	fn_lua_pushnumber(L, 0.0);
+	return 2;
+}
+
+static int _l_node_set_global_position(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	float x = (float)_vlua_tonumber(L, 2, 0.0);
+	float y = (float)_vlua_tonumber(L, 3, 0.0);
+	float z = (float)_vlua_tonumber(L, 4, 0.0);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		n3->set_global_position(Vector3(x, y, z));
+	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		n2->set_global_position(Point2(x, y));
+	}
+	return 0;
+}
+
+static int _l_node_translate(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	float dx = (float)_vlua_tonumber(L, 2, 0.0);
+	float dy = (float)_vlua_tonumber(L, 3, 0.0);
+	float dz = (float)_vlua_tonumber(L, 4, 0.0);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		n3->set_position(n3->get_position() + Vector3(dx, dy, dz));
+	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		n2->translate(Vector2(dx, dy));
+	}
+	return 0;
+}
+
+static int _l_node_get_rotation(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		Vector3 r = n3->get_rotation();
+		fn_lua_pushnumber(L, r.x);
+		fn_lua_pushnumber(L, r.y);
+		fn_lua_pushnumber(L, r.z);
+		return 3;
+	}
+	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		fn_lua_pushnumber(L, n2->get_rotation());
+		return 1;
+	}
+	fn_lua_pushnumber(L, 0.0);
+	return 1;
+}
+
+static int _l_node_set_rotation(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		float rx = (float)_vlua_tonumber(L, 2, 0.0);
+		float ry = (float)_vlua_tonumber(L, 3, 0.0);
+		float rz = (float)_vlua_tonumber(L, 4, 0.0);
+		n3->set_rotation(Vector3(rx, ry, rz));
+	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		n2->set_rotation((float)_vlua_tonumber(L, 2, 0.0));
+	}
+	return 0;
+}
+
+static int _l_node_get_rotation_degrees(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		Vector3 r = n3->get_rotation_degrees();
+		fn_lua_pushnumber(L, r.x);
+		fn_lua_pushnumber(L, r.y);
+		fn_lua_pushnumber(L, r.z);
+		return 3;
+	}
+	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		fn_lua_pushnumber(L, n2->get_rotation_degrees());
+		return 1;
+	}
+	fn_lua_pushnumber(L, 0.0);
+	return 1;
+}
+
+static int _l_node_set_rotation_degrees(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		float rx = (float)_vlua_tonumber(L, 2, 0.0);
+		float ry = (float)_vlua_tonumber(L, 3, 0.0);
+		float rz = (float)_vlua_tonumber(L, 4, 0.0);
+		n3->set_rotation_degrees(Vector3(rx, ry, rz));
+	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		n2->set_rotation_degrees((float)_vlua_tonumber(L, 2, 0.0));
+	}
+	return 0;
+}
+
+static int _l_node_rotate(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	float rad = (float)_vlua_tonumber(L, 2, 0.0);
+	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		n2->rotate(rad);
+	} else if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		n3->rotate_y(rad);
+	}
+	return 0;
+}
+
+static int _l_node_rotate_x(LuaStatePtr L)
+{
+	if (Node3D* n3 = dynamic_cast<Node3D*>(_extract_node(L, 1))) {
+		n3->rotate_x((float)_vlua_tonumber(L, 2, 0.0));
+	}
+	return 0;
+}
+
+static int _l_node_rotate_y(LuaStatePtr L)
+{
+	if (Node3D* n3 = dynamic_cast<Node3D*>(_extract_node(L, 1))) {
+		n3->rotate_y((float)_vlua_tonumber(L, 2, 0.0));
+	}
+	return 0;
+}
+
+static int _l_node_rotate_z(LuaStatePtr L)
+{
+	if (Node3D* n3 = dynamic_cast<Node3D*>(_extract_node(L, 1))) {
+		n3->rotate_z((float)_vlua_tonumber(L, 2, 0.0));
+	}
+	return 0;
+}
+
+static int _l_node_look_at(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		Vector3 target(
+			(float)_vlua_tonumber(L, 2, 0.0),
+			(float)_vlua_tonumber(L, 3, 0.0),
+			(float)_vlua_tonumber(L, 4, 0.0));
+		if (!n3->get_global_position().is_equal_approx(target)) {
+			n3->look_at(target);
+		}
+	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		n2->look_at(Point2((float)_vlua_tonumber(L, 2, 0.0), (float)_vlua_tonumber(L, 3, 0.0)));
+	}
+	return 0;
+}
+
+static int _l_node_look_at_from(LuaStatePtr L)
+{
+	if (Node3D* n3 = dynamic_cast<Node3D*>(_extract_node(L, 1))) {
+		Vector3 pos(
+			(float)_vlua_tonumber(L, 2, 0.0),
+			(float)_vlua_tonumber(L, 3, 5.0),
+			(float)_vlua_tonumber(L, 4, 8.0));
+		Vector3 target(
+			(float)_vlua_tonumber(L, 5, 0.0),
+			(float)_vlua_tonumber(L, 6, 0.0),
+			(float)_vlua_tonumber(L, 7, 0.0));
+		if (!pos.is_equal_approx(target)) {
+			n3->look_at_from_position(pos, target);
+		} else {
+			n3->set_position(pos);
+		}
+	}
+	return 0;
+}
+
+static int _l_node_get_scale(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		Vector3 s = n3->get_scale();
+		fn_lua_pushnumber(L, s.x);
+		fn_lua_pushnumber(L, s.y);
+		fn_lua_pushnumber(L, s.z);
+		return 3;
+	}
+	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		Size2 s = n2->get_scale();
+		fn_lua_pushnumber(L, s.x);
+		fn_lua_pushnumber(L, s.y);
+		return 2;
+	}
+	fn_lua_pushnumber(L, 1.0);
+	fn_lua_pushnumber(L, 1.0);
+	return 2;
+}
+
+static int _l_node_set_scale(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	float sx = (float)_vlua_tonumber(L, 2, 1.0);
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		float sy = (fn_lua_gettop(L) >= 3) ? (float)_vlua_tonumber(L, 3, sx) : sx;
+		float sz = (fn_lua_gettop(L) >= 4) ? (float)_vlua_tonumber(L, 4, sx) : sx;
+		n3->set_scale(Vector3(sx, sy, sz));
+	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+		float sy = (fn_lua_gettop(L) >= 3) ? (float)_vlua_tonumber(L, 3, sx) : sx;
+		n2->set_scale(Size2(sx, sy));
+	}
+	return 0;
+}
+
+static int _l_node_set_visible(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	bool vis = fn_lua_toboolean(L, 2) != 0;
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+		ci->set_visible(vis);
+	} else if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		n3->set_visible(vis);
+	}
+	return 0;
+}
+
+static int _l_node_is_visible(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	bool vis = true;
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+		vis = ci->is_visible();
+	} else if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		vis = n3->is_visible();
+	}
+	fn_lua_pushboolean(L, vis ? 1 : 0);
+	return 1;
+}
+
+static int _l_node_set_color(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (!n) {
+		return 0;
+	}
+	Color col(
+		(float)_vlua_tonumber(L, 2, 1.0),
+		(float)_vlua_tonumber(L, 3, 1.0),
+		(float)_vlua_tonumber(L, 4, 1.0),
+		(fn_lua_gettop(L) >= 5) ? (float)_vlua_tonumber(L, 5, 1.0) : 1.0f);
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+		ci->set_self_modulate(col);
+		ci->queue_redraw();
+	} else if (Light3D* lt = dynamic_cast<Light3D*>(n)) {
+		lt->set_color(col);
+	} else if (MeshInstance3D* mi = _find_first_mesh_instance3d(n)) {
+		_make_or_update_pbr_mat(mi, col, 0.42f, 0.08f, Color(), 1.0f, false);
+	}
+	return 0;
+}
+
+static int _l_node_set_material(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	MeshInstance3D* mi = _find_first_mesh_instance3d(n);
+	if (!mi) {
+		return 0;
+	}
+	Color albedo(
+		(float)_vlua_tonumber(L, 2, 0.8),
+		(float)_vlua_tonumber(L, 3, 0.8),
+		(float)_vlua_tonumber(L, 4, 0.8),
+		1.0f);
+	float rough = (fn_lua_gettop(L) >= 5) ? (float)_vlua_tonumber(L, 5, 0.42) : 0.42f;
+	float metal = (fn_lua_gettop(L) >= 6) ? (float)_vlua_tonumber(L, 6, 0.08) : 0.08f;
+	Color em(
+		(fn_lua_gettop(L) >= 7) ? (float)_vlua_tonumber(L, 7, 0.0) : 0.0f,
+		(fn_lua_gettop(L) >= 8) ? (float)_vlua_tonumber(L, 8, 0.0) : 0.0f,
+		(fn_lua_gettop(L) >= 9) ? (float)_vlua_tonumber(L, 9, 0.0) : 0.0f,
+		1.0f);
+	float em_energy = (fn_lua_gettop(L) >= 10) ? (float)_vlua_tonumber(L, 10, 1.0) : 1.0f;
+	_make_or_update_pbr_mat(mi, albedo, rough, metal, em, em_energy, true);
+	return 0;
+}
+
+static int _l_node_set_size(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	float w = (float)_vlua_tonumber(L, 2, 64.0);
+	float h = (float)_vlua_tonumber(L, 3, w);
+	if (Control* ctrl = dynamic_cast<Control*>(n)) {
+		ctrl->set_size(Size2(w, h));
+	} else if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+		ci->set_custom_draw_size(Size2(w, h));
+		if (!ci->draw_callback && !dynamic_cast<Sprite2D*>(ci)) {
+			ci->draw_callback = &_draw_lua_colored_box2d;
+		}
+		ci->queue_redraw();
+	} else if (MeshInstance3D* mi = _find_first_mesh_instance3d(n)) {
+		float d = (fn_lua_gettop(L) >= 4) ? (float)_vlua_tonumber(L, 4, w) : w;
+		Ref<PrimitiveMesh> pm = mi->get_mesh();
+		if (pm.is_valid()) {
+			pm->set_size(Vector3(w, h, d));
+		}
+	}
+	return 0;
+}
+
+static int _l_node_set_z_index(LuaStatePtr L)
+{
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1))) {
+		ci->set_z_index((int)_vlua_tonumber(L, 2, 0.0));
+	}
+	return 0;
+}
+
+static int _l_node_queue_redraw(LuaStatePtr L)
+{
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1))) {
+		ci->queue_redraw();
+	}
+	return 0;
+}
+
+static int _l_node_draw_rect(LuaStatePtr L)
+{
+	CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1));
+	if (!ci) {
+		return 0;
+	}
+	float x = (float)_vlua_tonumber(L, 2, 0.0);
+	float y = (float)_vlua_tonumber(L, 3, 0.0);
+	float w = (float)_vlua_tonumber(L, 4, 32.0);
+	float h = (float)_vlua_tonumber(L, 5, 32.0);
+	Color col(
+		(float)_vlua_tonumber(L, 6, 1.0),
+		(float)_vlua_tonumber(L, 7, 1.0),
+		(float)_vlua_tonumber(L, 8, 1.0),
+		(fn_lua_gettop(L) >= 9) ? (float)_vlua_tonumber(L, 9, 1.0) : 1.0f);
+	bool filled = (fn_lua_gettop(L) >= 10) ? (fn_lua_toboolean(L, 10) != 0) : true;
+	float line_w = (fn_lua_gettop(L) >= 11) ? (float)_vlua_tonumber(L, 11, -1.0) : -1.0f;
+	ci->draw_rect(Rect2(Point2(x, y), Size2(w, h)), col, filled, line_w);
+	return 0;
+}
+
+static int _l_node_draw_circle(LuaStatePtr L)
+{
+	CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1));
+	if (!ci) {
+		return 0;
+	}
+	float x = (float)_vlua_tonumber(L, 2, 0.0);
+	float y = (float)_vlua_tonumber(L, 3, 0.0);
+	float rad = MAX(0.5f, (float)_vlua_tonumber(L, 4, 12.0));
+	Color col(
+		(float)_vlua_tonumber(L, 5, 1.0),
+		(float)_vlua_tonumber(L, 6, 1.0),
+		(float)_vlua_tonumber(L, 7, 1.0),
+		(fn_lua_gettop(L) >= 8) ? (float)_vlua_tonumber(L, 8, 1.0) : 1.0f);
+	ci->draw_circle(Point2(x, y), rad, col);
+	return 0;
+}
+
+static int _l_node_draw_line(LuaStatePtr L)
+{
+	CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1));
+	if (!ci) {
+		return 0;
+	}
+	Point2 a((float)_vlua_tonumber(L, 2, 0.0), (float)_vlua_tonumber(L, 3, 0.0));
+	Point2 b((float)_vlua_tonumber(L, 4, 0.0), (float)_vlua_tonumber(L, 5, 0.0));
+	Color col(
+		(float)_vlua_tonumber(L, 6, 1.0),
+		(float)_vlua_tonumber(L, 7, 1.0),
+		(float)_vlua_tonumber(L, 8, 1.0),
+		(fn_lua_gettop(L) >= 9) ? (float)_vlua_tonumber(L, 9, 1.0) : 1.0f);
+	float width = (fn_lua_gettop(L) >= 10) ? (float)_vlua_tonumber(L, 10, 1.5) : 1.5f;
+	ci->draw_line(a, b, col, width);
+	return 0;
+}
+
+static int _l_node_draw_text(LuaStatePtr L)
+{
+	CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1));
+	if (!ci || !ThemeDB::is_initialized()) {
+		return 0;
+	}
+	Ref<Font> font = ThemeDB::get_fallback_font();
+	if (font.is_null()) {
+		return 0;
+	}
+	float x = (float)_vlua_tonumber(L, 2, 0.0);
+	float y = (float)_vlua_tonumber(L, 3, 0.0);
+	String text = _vlua_tostring(L, 4);
+	int fsize = MAX(8, (int)_vlua_tonumber(L, 5, 16.0));
+	Color col(
+		(fn_lua_gettop(L) >= 6) ? (float)_vlua_tonumber(L, 6, 0.94) : 0.94f,
+		(fn_lua_gettop(L) >= 7) ? (float)_vlua_tonumber(L, 7, 0.97) : 0.97f,
+		(fn_lua_gettop(L) >= 8) ? (float)_vlua_tonumber(L, 8, 1.0) : 1.0f,
+		(fn_lua_gettop(L) >= 9) ? (float)_vlua_tonumber(L, 9, 1.0) : 1.0f);
+	ci->draw_string(font.ptr(), Point2(x, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0f, fsize, col);
+	return 0;
+}
+
+static int _l_node_get_velocity(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+		Vector3 v = b3->get_velocity();
+		fn_lua_pushnumber(L, v.x);
+		fn_lua_pushnumber(L, v.y);
+		fn_lua_pushnumber(L, v.z);
+		return 3;
+	}
+	if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+		Vector2 v = b2->get_velocity();
+		fn_lua_pushnumber(L, v.x);
+		fn_lua_pushnumber(L, v.y);
+		return 2;
+	}
+	fn_lua_pushnumber(L, 0.0);
+	fn_lua_pushnumber(L, 0.0);
+	return 2;
+}
+
+static int _l_node_set_velocity(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	float vx = (float)_vlua_tonumber(L, 2, 0.0);
+	float vy = (float)_vlua_tonumber(L, 3, 0.0);
+	float vz = (float)_vlua_tonumber(L, 4, 0.0);
+	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+		b3->set_velocity(Vector3(vx, vy, vz));
+	} else if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+		b2->set_velocity(Vector2(vx, vy));
+	}
+	return 0;
+}
+
+static int _l_node_move_and_slide(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	bool collided = false;
+	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+		collided = b3->move_and_slide();
+	} else if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+		collided = b2->move_and_slide();
+	}
+	fn_lua_pushboolean(L, collided ? 1 : 0);
+	return 1;
+}
+
+static int _l_node_is_on_floor(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	bool on_floor = false;
+	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+		on_floor = b3->is_on_floor();
+	} else if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+		on_floor = b2->is_on_floor();
+	}
+	fn_lua_pushboolean(L, on_floor ? 1 : 0);
+	return 1;
+}
+
+static int _l_node_is_on_wall(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	bool on_wall = false;
+	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+		on_wall = b3->is_on_wall();
+	} else if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+		on_wall = b2->is_on_wall();
+	}
+	fn_lua_pushboolean(L, on_wall ? 1 : 0);
+	return 1;
+}
+
+static int _l_node_apply_force(LuaStatePtr L)
+{
+	Node* n = _extract_node(L, 1);
+	float fx = (float)_vlua_tonumber(L, 2, 0.0);
+	float fy = (float)_vlua_tonumber(L, 3, 0.0);
+	float fz = (float)_vlua_tonumber(L, 4, 0.0);
+	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+		b3->apply_central_force(Vector3(fx, fy, fz));
+	} else if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+		b2->apply_central_force(Vector2(fx, fy));
+	}
+	return 0;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                     Global `print` & `voltaire.*` Module                   */
+/* -------------------------------------------------------------------------- */
+
+static int _l_global_print(LuaStatePtr L)
+{
+	int nargs = fn_lua_gettop(L);
+	String line;
+	for (int i = 1; i <= nargs; i++) {
+		if (i > 1) {
+			line += " ";
+		}
+		int tp = fn_lua_type(L, i);
+		if (tp == VLUA_TNIL) {
+			line += "nil";
+		} else if (tp == VLUA_TBOOLEAN) {
+			line += fn_lua_toboolean(L, i) ? "true" : "false";
+		} else if (tp == VLUA_TSTRING || tp == VLUA_TNUMBER) {
+			line += _vlua_tostring(L, i);
+		} else if (Node* n = _extract_node(L, i)) {
+			line += vformat("<%s:%s>", _describe_node_type(n), n->get_name());
+		} else {
+			_vlua_getglobal(L, "tostring");
+			if (fn_lua_type(L, -1) == VLUA_TFUNCTION) {
+				fn_lua_pushvalue(L, i);
+				if ((fn_lua_pcallk ? fn_lua_pcallk(L, 1, 1, 0, 0, nullptr) : fn_lua_pcall51(L, 1, 1, 0)) == VLUA_OK) {
+					line += _vlua_tostring(L, -1, "<value>");
+				}
+				_vlua_pop(L, 1);
+			} else {
+				_vlua_pop(L, 1);
+				line += "<value>";
+			}
+		}
+	}
+	_lua_emit_log("[Lua] " + line);
+	return 0;
+}
+
+static int _l_voltaire_root(LuaStatePtr L)
+{
+	_push_node(L, SceneTree::get_root());
+	return 1;
+}
+
+static int _l_voltaire_get_node(LuaStatePtr L)
+{
+	Window* root = SceneTree::get_root();
+	String path = _vlua_tostring(L, 1);
+	if (!root || path.is_empty()) {
+		fn_lua_pushnil(L);
+		return 1;
+	}
+	Node* found = root->get_node_or_null(NodePath(path));
+	if (!found && !path.contains_char('/')) {
+		found = root->find_child(path, true, false);
+	}
+	_push_node(L, found);
+	return 1;
+}
+
+static int _l_voltaire_get_nodes_in_group(LuaStatePtr L)
+{
+	String grp = _vlua_tostring(L, 1);
+	Vector<Node*> nodes = grp.is_empty() ? Vector<Node*>() : SceneTree::get_nodes_in_group(grp);
+	fn_lua_createtable(L, nodes.size(), 0);
+	for (int i = 0; i < nodes.size(); i++) {
+		_push_node(L, nodes[i]);
+		fn_lua_rawseti(L, -2, (int64_t)(i + 1));
+	}
+	return 1;
+}
+
+static int _l_voltaire_key_down(LuaStatePtr L)
+{
+	if (!Input::is_initialized() || SceneTree::is_editor_preview()) {
+		fn_lua_pushboolean(L, 0);
+		return 1;
+	}
+	Key k = _parse_lua_key(L, 1);
+	bool down = (k != Key::NONE) && Input::is_key_pressed(k);
+	if (down) {
+		s_curr_keys_down.insert((int)k);
+	}
+	fn_lua_pushboolean(L, down ? 1 : 0);
+	return 1;
+}
+
+static int _l_voltaire_key_just_pressed(LuaStatePtr L)
+{
+	if (!Input::is_initialized() || SceneTree::is_editor_preview()) {
+		fn_lua_pushboolean(L, 0);
+		return 1;
+	}
+	Key k = _parse_lua_key(L, 1);
+	bool down = (k != Key::NONE) && Input::is_key_pressed(k);
+	if (down) {
+		s_curr_keys_down.insert((int)k);
+	}
+	bool just = down && !s_prev_keys_down.has((int)k);
+	fn_lua_pushboolean(L, just ? 1 : 0);
+	return 1;
+}
+
+static int _l_voltaire_mouse_pos(LuaStatePtr L)
+{
+	Point2 mp = Input::is_initialized() ? Input::get_mouse_position() : Point2();
+	fn_lua_pushnumber(L, mp.x);
+	fn_lua_pushnumber(L, mp.y);
+	return 2;
+}
+
+static int _l_voltaire_mouse_down(LuaStatePtr L)
+{
+	if (!Input::is_initialized() || SceneTree::is_editor_preview()) {
+		fn_lua_pushboolean(L, 0);
+		return 1;
+	}
+	MouseButton btn = MouseButton::LEFT;
+	if (fn_lua_gettop(L) >= 1) {
+		if (fn_lua_type(L, 1) == VLUA_TNUMBER) {
+			int bi = (int)_vlua_tonumber(L, 1, 1.0);
+			if (bi == 2) {
+				btn = MouseButton::RIGHT;
+			} else if (bi == 3) {
+				btn = MouseButton::MIDDLE;
+			}
+		} else {
+			String bs = _vlua_tostring(L, 1).to_lower();
+			if (bs == "right") {
+				btn = MouseButton::RIGHT;
+			} else if (bs == "middle") {
+				btn = MouseButton::MIDDLE;
+			}
+		}
+	}
+	fn_lua_pushboolean(L, Input::is_mouse_button_pressed(btn) ? 1 : 0);
+	return 1;
+}
+
+static int _l_voltaire_window_size(LuaStatePtr L)
+{
+	Size2 sz(1152.0f, 648.0f);
+	if (Window* root = SceneTree::get_root()) {
+		Size2 vsz = root->get_visible_rect().size;
+		if (vsz.x > 0.0f && vsz.y > 0.0f) {
+			sz = vsz;
+		} else {
+			Size2i rsz = root->get_size();
+			if (rsz.x > 0 && rsz.y > 0) {
+				sz = Size2((float)rsz.x, (float)rsz.y);
+			}
+		}
+	} else if (!SceneTree::is_editor_preview() && DisplayServer::is_initialized()) {
+		Size2i dsz = DisplayServer::window_get_size(DisplayServerEnums::MAIN_WINDOW_ID);
+		if (dsz.x > 0 && dsz.y > 0) {
+			sz = Size2((float)dsz.x, (float)dsz.y);
+		}
+	}
+	fn_lua_pushnumber(L, (double)sz.x);
+	fn_lua_pushnumber(L, (double)sz.y);
+	return 2;
+}
+
+static int _l_voltaire_time(LuaStatePtr L)
+{
+	fn_lua_pushnumber(L, s_elapsed_time);
+	return 1;
+}
+
+static int _l_voltaire_is_editor_preview(LuaStatePtr L)
+{
+	fn_lua_pushboolean(L, SceneTree::is_editor_preview() ? 1 : 0);
+	return 1;
+}
+
+static int _l_voltaire_set_title(LuaStatePtr L)
+{
+	if (!SceneTree::is_editor_preview()) {
+		if (Window* root = SceneTree::get_root()) {
+			root->set_title(_vlua_tostring(L, 1, "Voltaire Prototype"));
+		}
+	}
+	return 0;
+}
+
+static int _l_voltaire_set_clear_color(LuaStatePtr L)
+{
+	Color col(
+		(float)_vlua_tonumber(L, 1, 0.08),
+		(float)_vlua_tonumber(L, 2, 0.10),
+		(float)_vlua_tonumber(L, 3, 0.15),
+		(fn_lua_gettop(L) >= 4) ? (float)_vlua_tonumber(L, 4, 1.0) : 1.0f);
+	Renderer::set_default_clear_color(col);
+	return 0;
+}
+
+static int _l_voltaire_quit(LuaStatePtr L)
+{
+	(void)L;
+	if (!SceneTree::is_editor_preview()) {
+		SceneTree::quit(EXIT_SUCCESS);
+	}
+	return 0;
+}
+
+static int _l_voltaire_setup_environment(LuaStatePtr L)
+{
+	Window* root = SceneTree::get_root();
+	if (!root) {
+		fn_lua_pushnil(L);
+		return 1;
+	}
+	Color bg(
+		(fn_lua_gettop(L) >= 1) ? (float)_vlua_tonumber(L, 1, 0.07) : 0.07f,
+		(fn_lua_gettop(L) >= 2) ? (float)_vlua_tonumber(L, 2, 0.11) : 0.11f,
+		(fn_lua_gettop(L) >= 3) ? (float)_vlua_tonumber(L, 3, 0.18) : 0.18f,
+		1.0f);
+	Color amb(
+		(fn_lua_gettop(L) >= 4) ? (float)_vlua_tonumber(L, 4, 0.58) : 0.58f,
+		(fn_lua_gettop(L) >= 5) ? (float)_vlua_tonumber(L, 5, 0.68) : 0.68f,
+		(fn_lua_gettop(L) >= 6) ? (float)_vlua_tonumber(L, 6, 0.84) : 0.84f,
+		1.0f);
+	float amb_energy = (fn_lua_gettop(L) >= 7) ? (float)_vlua_tonumber(L, 7, 0.65) : 0.65f;
+
+	Ref<Environment> env;
+	env.instantiate();
+	env->set_background(Environment::BG_COLOR);
+	env->set_bg_color(bg);
+	env->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);
+	env->set_ambient_light_color(amb);
+	env->set_ambient_light_energy(amb_energy);
+
+	WorldEnvironment* we = memnew(WorldEnvironment);
+	we->set_name("LuaWorldEnvironment");
+	we->set_environment(env);
+	_attach_spawned_node(we, root);
+	_push_node(L, we);
+	return 1;
+}
+
+static int _l_voltaire_spawn_node2d(LuaStatePtr L)
+{
+	String name = _vlua_tostring(L, 1, "Node2D");
+	float x = (float)_vlua_tonumber(L, 2, 0.0);
+	float y = (float)_vlua_tonumber(L, 3, 0.0);
+	float w = (fn_lua_gettop(L) >= 4) ? (float)_vlua_tonumber(L, 4, 0.0) : 0.0f;
+	float h = (fn_lua_gettop(L) >= 5) ? (float)_vlua_tonumber(L, 5, w) : w;
+
+	Node2D* n = memnew(Node2D);
+	n->set_name(name);
+	n->set_position(Point2(x, y));
+	if (w > 0.0f && h > 0.0f) {
+		Color col(
+			(fn_lua_gettop(L) >= 6) ? (float)_vlua_tonumber(L, 6, 0.20) : 0.20f,
+			(fn_lua_gettop(L) >= 7) ? (float)_vlua_tonumber(L, 7, 0.78) : 0.78f,
+			(fn_lua_gettop(L) >= 8) ? (float)_vlua_tonumber(L, 8, 0.96) : 0.96f,
+			(fn_lua_gettop(L) >= 9) ? (float)_vlua_tonumber(L, 9, 1.0) : 1.0f);
+		n->set_custom_draw_size(Size2(w, h));
+		n->set_self_modulate(col);
+		n->draw_callback = &_draw_lua_colored_box2d;
+	}
+	_attach_spawned_node(n, _default_spawn_parent(L, 10));
+	if (w > 0.0f && h > 0.0f) {
+		n->queue_redraw();
+	}
+	_push_node(L, n);
+	return 1;
+}
+
+static int _l_voltaire_spawn_sprite2d(LuaStatePtr L)
+{
+	String name = _vlua_tostring(L, 1, "Sprite2D");
+	String tex_path = _vlua_tostring(L, 2);
+	float x = (float)_vlua_tonumber(L, 3, 0.0);
+	float y = (float)_vlua_tonumber(L, 4, 0.0);
+	float w = (fn_lua_gettop(L) >= 5) ? (float)_vlua_tonumber(L, 5, 64.0) : 64.0f;
+	float h = (fn_lua_gettop(L) >= 6) ? (float)_vlua_tonumber(L, 6, w) : w;
+
+	Ref<ImageTexture> tex;
+	if (!tex_path.is_empty()) {
+		String resolved = tex_path;
+		if (resolved.begins_with("res://") || !FileAccess::exists(resolved)) {
+			String gp = ProjectSettings::globalize_path(tex_path);
+			if (FileAccess::exists(gp)) {
+				resolved = gp;
+			}
+		}
+		if (FileAccess::exists(resolved)) {
+			Ref<Image> img;
+			img.instantiate();
+			if (ImageLoader::load_image(resolved, img) == OK && img.is_valid() && !img->is_empty()) {
+				tex = ImageTexture::create_from_image(img);
+			}
+		}
+	}
+
+	if (tex.is_valid()) {
+		Sprite2D* sp = memnew(Sprite2D);
+		sp->set_name(name);
+		sp->set_texture(tex);
+		sp->set_position(Point2(x, y));
+		if (w > 0.0f && h > 0.0f && tex->get_width() > 0 && tex->get_height() > 0) {
+			sp->set_scale(Size2(w / (float)tex->get_width(), h / (float)tex->get_height()));
+		}
+		_attach_spawned_node(sp, _default_spawn_parent(L, 7));
+		_push_node(L, sp);
+		return 1;
+	}
+
+	Node2D* fallback = memnew(Node2D);
+	fallback->set_name(name);
+	fallback->set_position(Point2(x, y));
+	fallback->set_custom_draw_size(Size2(MAX(8.0f, w), MAX(8.0f, h)));
+	fallback->set_self_modulate(Color(0.20f, 0.78f, 0.96f, 1.0f));
+	fallback->draw_callback = &_draw_lua_colored_box2d;
+	_attach_spawned_node(fallback, _default_spawn_parent(L, 7));
+	fallback->queue_redraw();
+	_push_node(L, fallback);
+	return 1;
+}
+
+static int _l_voltaire_spawn_body2d(LuaStatePtr L)
+{
+	String mode_s = _vlua_tostring(L, 1, "static").to_lower();
+	String name = _vlua_tostring(L, 2, "Body2D");
+	float x = (float)_vlua_tonumber(L, 3, 0.0);
+	float y = (float)_vlua_tonumber(L, 4, 0.0);
+	float w = MAX(4.0f, (float)_vlua_tonumber(L, 5, 64.0));
+	float h = MAX(4.0f, (float)_vlua_tonumber(L, 6, 64.0));
+	Color col(
+		(fn_lua_gettop(L) >= 7) ? (float)_vlua_tonumber(L, 7, 0.25) : 0.25f,
+		(fn_lua_gettop(L) >= 8) ? (float)_vlua_tonumber(L, 8, 0.82) : 0.82f,
+		(fn_lua_gettop(L) >= 9) ? (float)_vlua_tonumber(L, 9, 0.56) : 0.56f,
+		1.0f);
+
+	PhysicsBody2D::BodyMode bm = PhysicsBody2D::MODE_STATIC;
+	if (mode_s == "character" || mode_s == "player") {
+		bm = PhysicsBody2D::MODE_CHARACTER;
+	} else if (mode_s == "rigid" || mode_s == "dynamic") {
+		bm = PhysicsBody2D::MODE_RIGID;
+	} else if (mode_s == "animatable" || mode_s == "kinematic") {
+		bm = PhysicsBody2D::MODE_ANIMATABLE;
+	}
+
+	PhysicsBody2D* b = memnew(PhysicsBody2D(bm));
+	b->set_name(name);
+	b->set_position(Point2(x, y));
+
+	CollisionShape2D* cs = memnew(CollisionShape2D);
+	Ref<Shape2D> sh = memnew(Shape2D(Shape2D::SHAPE_RECTANGLE));
+	sh->set_size(Size2(w, h));
+	cs->set_shape(sh);
+	b->add_child(cs);
+
+	b->set_custom_draw_size(Size2(w, h));
+	b->set_self_modulate(col);
+	b->draw_callback = &_draw_lua_colored_box2d;
+	_attach_spawned_node(b, _default_spawn_parent(L, 10));
+	b->queue_redraw();
+	_push_node(L, b);
+	return 1;
+}
+
+static int _l_voltaire_spawn_node3d(LuaStatePtr L)
+{
+	String name = _vlua_tostring(L, 1, "Node3D");
+	Vector3 pos(
+		(float)_vlua_tonumber(L, 2, 0.0),
+		(float)_vlua_tonumber(L, 3, 0.0),
+		(float)_vlua_tonumber(L, 4, 0.0));
+	Node3D* n = memnew(Node3D);
+	n->set_name(name);
+	n->set_position(pos);
+	_attach_spawned_node(n, _default_spawn_parent(L, 5));
+	_push_node(L, n);
+	return 1;
+}
+
+static PhysicsBody3D::BodyMode _parse_body3d_mode(const String& p_mode, bool& r_is_body)
+{
+	String m = p_mode.strip_edges().to_lower();
+	r_is_body = true;
+	if (m == "static") {
+		return PhysicsBody3D::MODE_STATIC;
+	}
+	if (m == "character" || m == "player") {
+		return PhysicsBody3D::MODE_CHARACTER;
+	}
+	if (m == "rigid" || m == "dynamic") {
+		return PhysicsBody3D::MODE_RIGID;
+	}
+	if (m == "animatable" || m == "kinematic") {
+		return PhysicsBody3D::MODE_ANIMATABLE;
+	}
+	r_is_body = false;
+	return PhysicsBody3D::MODE_STATIC;
+}
+
+static int _l_voltaire_spawn_box3d(LuaStatePtr L)
+{
+	String name = _vlua_tostring(L, 1, "Box3D");
+	Vector3 pos(
+		(float)_vlua_tonumber(L, 2, 0.0),
+		(float)_vlua_tonumber(L, 3, 0.0),
+		(float)_vlua_tonumber(L, 4, 0.0));
+	float sx = (fn_lua_gettop(L) >= 5) ? MAX(0.02f, (float)_vlua_tonumber(L, 5, 1.0)) : 1.0f;
+	float sy = (fn_lua_gettop(L) >= 6) ? MAX(0.02f, (float)_vlua_tonumber(L, 6, sx)) : sx;
+	float sz = (fn_lua_gettop(L) >= 7) ? MAX(0.02f, (float)_vlua_tonumber(L, 7, sx)) : sx;
+	Color col(
+		(fn_lua_gettop(L) >= 8) ? (float)_vlua_tonumber(L, 8, 0.22) : 0.22f,
+		(fn_lua_gettop(L) >= 9) ? (float)_vlua_tonumber(L, 9, 0.78) : 0.78f,
+		(fn_lua_gettop(L) >= 10) ? (float)_vlua_tonumber(L, 10, 0.96) : 0.96f,
+		1.0f);
+
+	bool is_body = false;
+	PhysicsBody3D::BodyMode bm = PhysicsBody3D::MODE_STATIC;
+	if (fn_lua_gettop(L) >= 11 && fn_lua_type(L, 11) == VLUA_TSTRING) {
+		bm = _parse_body3d_mode(_vlua_tostring(L, 11), is_body);
+	}
+
+	MeshInstance3D* mi = memnew(MeshInstance3D);
+	Ref<PrimitiveMesh> box = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));
+	box->set_size(Vector3(sx, sy, sz));
+	mi->set_mesh(box);
+	_make_or_update_pbr_mat(mi, col, 0.42f, 0.08f, Color(), 1.0f, true);
+
+	if (is_body) {
+		PhysicsBody3D* body = memnew(PhysicsBody3D(bm));
+		body->set_name(name);
+		body->set_position(pos);
+
+		CollisionShape3D* cs = memnew(CollisionShape3D);
+		Ref<Shape3D> sh = memnew(Shape3D(Shape3D::SHAPE_BOX));
+		sh->set_size(Vector3(sx, sy, sz));
+		cs->set_shape(sh);
+		body->add_child(cs);
+
+		mi->set_name("Mesh");
+		body->add_child(mi);
+		_attach_spawned_node(body, _default_spawn_parent(L, 12));
+		_push_node(L, body);
+		return 1;
+	}
+
+	mi->set_name(name);
+	mi->set_position(pos);
+	_attach_spawned_node(mi, _default_spawn_parent(L, 12));
+	_push_node(L, mi);
+	return 1;
+}
+
+static int _l_voltaire_spawn_sphere3d(LuaStatePtr L)
+{
+	String name = _vlua_tostring(L, 1, "Sphere3D");
+	Vector3 pos(
+		(float)_vlua_tonumber(L, 2, 0.0),
+		(float)_vlua_tonumber(L, 3, 0.0),
+		(float)_vlua_tonumber(L, 4, 0.0));
+	float rad = (fn_lua_gettop(L) >= 5) ? MAX(0.02f, (float)_vlua_tonumber(L, 5, 0.5)) : 0.5f;
+	Color col(
+		(fn_lua_gettop(L) >= 6) ? (float)_vlua_tonumber(L, 6, 0.96) : 0.96f,
+		(fn_lua_gettop(L) >= 7) ? (float)_vlua_tonumber(L, 7, 0.72) : 0.72f,
+		(fn_lua_gettop(L) >= 8) ? (float)_vlua_tonumber(L, 8, 0.24) : 0.24f,
+		1.0f);
+
+	bool is_body = false;
+	PhysicsBody3D::BodyMode bm = PhysicsBody3D::MODE_STATIC;
+	if (fn_lua_gettop(L) >= 9 && fn_lua_type(L, 9) == VLUA_TSTRING) {
+		bm = _parse_body3d_mode(_vlua_tostring(L, 9), is_body);
+	}
+
+	MeshInstance3D* mi = memnew(MeshInstance3D);
+	Ref<PrimitiveMesh> sph = memnew(PrimitiveMesh(PrimitiveMesh::MESH_SPHERE));
+	sph->set_radius(rad);
+	sph->set_height(rad * 2.0f);
+	mi->set_mesh(sph);
+	_make_or_update_pbr_mat(mi, col, 0.30f, 0.15f, Color(), 1.0f, true);
+
+	if (is_body) {
+		PhysicsBody3D* body = memnew(PhysicsBody3D(bm));
+		body->set_name(name);
+		body->set_position(pos);
+
+		CollisionShape3D* cs = memnew(CollisionShape3D);
+		Ref<Shape3D> sh = memnew(Shape3D(Shape3D::SHAPE_SPHERE));
+		sh->set_radius(rad);
+		cs->set_shape(sh);
+		body->add_child(cs);
+
+		mi->set_name("Mesh");
+		body->add_child(mi);
+		_attach_spawned_node(body, _default_spawn_parent(L, 10));
+		_push_node(L, body);
+		return 1;
+	}
+
+	mi->set_name(name);
+	mi->set_position(pos);
+	_attach_spawned_node(mi, _default_spawn_parent(L, 10));
+	_push_node(L, mi);
+	return 1;
+}
+
+static int _l_voltaire_spawn_light3d(LuaStatePtr L)
+{
+	String kind_s = _vlua_tostring(L, 1, "directional").to_lower();
+	String name = _vlua_tostring(L, 2, "Light3D");
+	Vector3 pos(
+		(float)_vlua_tonumber(L, 3, 8.0),
+		(float)_vlua_tonumber(L, 4, 14.0),
+		(float)_vlua_tonumber(L, 5, 10.0));
+	float energy = (fn_lua_gettop(L) >= 6) ? (float)_vlua_tonumber(L, 6, 1.35) : 1.35f;
+	Color col(
+		(fn_lua_gettop(L) >= 7) ? (float)_vlua_tonumber(L, 7, 1.0) : 1.0f,
+		(fn_lua_gettop(L) >= 8) ? (float)_vlua_tonumber(L, 8, 0.97) : 0.97f,
+		(fn_lua_gettop(L) >= 9) ? (float)_vlua_tonumber(L, 9, 0.92) : 0.92f,
+		1.0f);
+	float range = (fn_lua_gettop(L) >= 10) ? (float)_vlua_tonumber(L, 10, 14.0) : 14.0f;
+
+	RSE::LightType lt_type = RSE::LIGHT_DIRECTIONAL;
+	if (kind_s == "omni" || kind_s == "point") {
+		lt_type = RSE::LIGHT_OMNI;
+	} else if (kind_s == "spot") {
+		lt_type = RSE::LIGHT_SPOT;
+	}
+
+	Light3D* lt = memnew(Light3D(lt_type));
+	lt->set_name(name);
+	lt->set_color(col);
+	lt->set_param(Light3D::PARAM_ENERGY, energy);
+	if (lt_type == RSE::LIGHT_DIRECTIONAL) {
+		lt->set_shadow(true);
+		_attach_spawned_node(lt, _default_spawn_parent(L, 11));
+		if (!pos.is_zero_approx()) {
+			lt->look_at_from_position(pos, Vector3(0.0f, 0.0f, 0.0f));
+		}
+	} else {
+		lt->set_param(Light3D::PARAM_RANGE, MAX(0.5f, range));
+		lt->set_position(pos);
+		_attach_spawned_node(lt, _default_spawn_parent(L, 11));
+	}
+	_push_node(L, lt);
+	return 1;
+}
+
+static int _l_voltaire_spawn_camera3d(LuaStatePtr L)
+{
+	String name = _vlua_tostring(L, 1, "Camera3D");
+	Vector3 pos(
+		(float)_vlua_tonumber(L, 2, 0.0),
+		(float)_vlua_tonumber(L, 3, 6.0),
+		(float)_vlua_tonumber(L, 4, 10.0));
+	Vector3 target(
+		(fn_lua_gettop(L) >= 5) ? (float)_vlua_tonumber(L, 5, 0.0) : 0.0f,
+		(fn_lua_gettop(L) >= 6) ? (float)_vlua_tonumber(L, 6, 1.0) : 1.0f,
+		(fn_lua_gettop(L) >= 7) ? (float)_vlua_tonumber(L, 7, 0.0) : 0.0f);
+	float fov = (fn_lua_gettop(L) >= 8) ? CLAMP((float)_vlua_tonumber(L, 8, 66.0), 25.0f, 120.0f) : 66.0f;
+
+	Camera3D* cam = memnew(Camera3D);
+	cam->set_name(name);
+	cam->set_perspective(fov, 0.1f, 350.0f);
+	_attach_spawned_node(cam, _default_spawn_parent(L, 9));
+	if (!pos.is_equal_approx(target)) {
+		cam->look_at_from_position(pos, target);
+	} else {
+		cam->set_position(pos);
+	}
+	if (!SceneTree::is_editor_preview()) {
+		cam->make_current();
+	}
+	_push_node(L, cam);
+	return 1;
+}
+
+/* -------------------------------------------------------------------------- */
+/*                    VM Initialization & Package Path Setup                  */
+/* -------------------------------------------------------------------------- */
+
+static void _register_method_entry(LuaStatePtr L, const char* p_name, LuaCFunction p_fn)
+{
+	_vlua_push_cfunc(L, p_fn);
+	fn_lua_setfield(L, -2, p_name);
+}
+
+// Per-node `self` instance table __index fallback:
+// 1. Check Voltaire.Node method table so `self:translate(...)`, `self:set_color(...)` work directly!
+// 2. Fallback to global `_G` so `print(...)`, `voltaire.*`, `math.*` work inside node scripts!
+static int _l_node_self_index(LuaStatePtr L)
+{
+	// arg 1 = self table, arg 2 = key
+	fn_lua_getfield(L, s_lua_registry_idx, "Voltaire.NodeMethods");
+	if (fn_lua_type(L, -1) == VLUA_TTABLE) {
+		size_t klen = 0;
+		const char* kstr = fn_lua_tolstring(L, 2, &klen);
+		if (kstr) {
+			fn_lua_getfield(L, -1, kstr);
+			if (fn_lua_type(L, -1) != VLUA_TNIL) {
+				return 1;
+			}
+			_vlua_pop(L, 1);
+		}
+	}
+	_vlua_pop(L, 1);
+
+	size_t klen = 0;
+	const char* kstr = fn_lua_tolstring(L, 2, &klen);
+	if (kstr) {
+		_vlua_getglobal(L, kstr);
+		return 1;
+	}
+	fn_lua_pushnil(L);
+	return 1;
+}
+
+static void _configure_lua_package_path(LuaStatePtr L, const String& p_project_dir)
+{
+	if (!L || p_project_dir.is_empty()) {
+		return;
+	}
+	_vlua_getglobal(L, "package");
+	if (fn_lua_type(L, -1) == VLUA_TTABLE) {
+		fn_lua_getfield(L, -1, "path");
+		String cur_path = _vlua_tostring(L, -1);
+		_vlua_pop(L, 1);
+
+		String proj = p_project_dir.replace("\\", "/");
+		String prefix = proj + "/?.lua;" + proj + "/?/init.lua;" + proj + "/scripts/?.lua;";
+		if (!cur_path.begins_with(prefix)) {
+			_vlua_push_string(L, prefix + cur_path);
+			fn_lua_setfield(L, -2, "path");
+		}
+	}
+	_vlua_pop(L, 1);
+}
+
+static bool _ensure_vm(const String& p_project_dir)
+{
+	if (s_vm) {
+		if (!p_project_dir.is_empty()) {
+			_configure_lua_package_path(s_vm, p_project_dir);
+		}
+		return true;
+	}
+	if (!_ensure_lua_library_loaded()) {
+		return false;
+	}
+
+	s_vm = fn_luaL_newstate();
+	if (!s_vm) {
+		_lua_emit_log("[Lua Error] Failed to allocate lua_State.");
+		return false;
+	}
+	fn_luaL_openlibs(s_vm);
+
+	// 1. Register Node method dictionary in registry ("Voltaire.NodeMethods")
+	fn_lua_createtable(s_vm, 0, 44);
+	_register_method_entry(s_vm, "is_valid", &_l_node_is_valid);
+	_register_method_entry(s_vm, "get_name", &_l_node_get_name);
+	_register_method_entry(s_vm, "set_name", &_l_node_set_name);
+	_register_method_entry(s_vm, "get_type", &_l_node_get_type);
+	_register_method_entry(s_vm, "get_parent", &_l_node_get_parent);
+	_register_method_entry(s_vm, "get_child_count", &_l_node_get_child_count);
+	_register_method_entry(s_vm, "get_child", &_l_node_get_child);
+	_register_method_entry(s_vm, "get_children", &_l_node_get_children);
+	_register_method_entry(s_vm, "find_child", &_l_node_find_child);
+	_register_method_entry(s_vm, "get_node", &_l_node_get_node);
+	_register_method_entry(s_vm, "add_child", &_l_node_add_child);
+	_register_method_entry(s_vm, "add_to_group", &_l_node_add_to_group);
+	_register_method_entry(s_vm, "is_in_group", &_l_node_is_in_group);
+	_register_method_entry(s_vm, "attach_script", &_l_node_attach_script);
+	_register_method_entry(s_vm, "queue_free", &_l_node_queue_free);
+	_register_method_entry(s_vm, "free", &_l_node_queue_free);
+	_register_method_entry(s_vm, "get_position", &_l_node_get_position);
+	_register_method_entry(s_vm, "set_position", &_l_node_set_position);
+	_register_method_entry(s_vm, "get_global_position", &_l_node_get_global_position);
+	_register_method_entry(s_vm, "set_global_position", &_l_node_set_global_position);
+	_register_method_entry(s_vm, "translate", &_l_node_translate);
+	_register_method_entry(s_vm, "get_rotation", &_l_node_get_rotation);
+	_register_method_entry(s_vm, "set_rotation", &_l_node_set_rotation);
+	_register_method_entry(s_vm, "get_rotation_degrees", &_l_node_get_rotation_degrees);
+	_register_method_entry(s_vm, "set_rotation_degrees", &_l_node_set_rotation_degrees);
+	_register_method_entry(s_vm, "rotate", &_l_node_rotate);
+	_register_method_entry(s_vm, "rotate_x", &_l_node_rotate_x);
+	_register_method_entry(s_vm, "rotate_y", &_l_node_rotate_y);
+	_register_method_entry(s_vm, "rotate_z", &_l_node_rotate_z);
+	_register_method_entry(s_vm, "look_at", &_l_node_look_at);
+	_register_method_entry(s_vm, "look_at_from", &_l_node_look_at_from);
+	_register_method_entry(s_vm, "get_scale", &_l_node_get_scale);
+	_register_method_entry(s_vm, "set_scale", &_l_node_set_scale);
+	_register_method_entry(s_vm, "set_visible", &_l_node_set_visible);
+	_register_method_entry(s_vm, "is_visible", &_l_node_is_visible);
+	_register_method_entry(s_vm, "set_color", &_l_node_set_color);
+	_register_method_entry(s_vm, "set_material", &_l_node_set_material);
+	_register_method_entry(s_vm, "set_size", &_l_node_set_size);
+	_register_method_entry(s_vm, "set_z_index", &_l_node_set_z_index);
+	_register_method_entry(s_vm, "queue_redraw", &_l_node_queue_redraw);
+	_register_method_entry(s_vm, "draw_rect", &_l_node_draw_rect);
+	_register_method_entry(s_vm, "draw_circle", &_l_node_draw_circle);
+	_register_method_entry(s_vm, "draw_line", &_l_node_draw_line);
+	_register_method_entry(s_vm, "draw_text", &_l_node_draw_text);
+	_register_method_entry(s_vm, "get_velocity", &_l_node_get_velocity);
+	_register_method_entry(s_vm, "set_velocity", &_l_node_set_velocity);
+	_register_method_entry(s_vm, "move_and_slide", &_l_node_move_and_slide);
+	_register_method_entry(s_vm, "is_on_floor", &_l_node_is_on_floor);
+	_register_method_entry(s_vm, "is_on_wall", &_l_node_is_on_wall);
+	_register_method_entry(s_vm, "apply_force", &_l_node_apply_force);
+
+	// Build "Voltaire.Node" userdata metatable with __index = NodeMethods and __tostring
+	fn_luaL_newmetatable(s_vm, k_node_metatable);
+	_vlua_push_cfunc(s_vm, &_l_node_tostring);
+	fn_lua_setfield(s_vm, -2, "__tostring");
+	fn_lua_pushvalue(s_vm, -2); // duplicate NodeMethods table
+	fn_lua_setfield(s_vm, -2, "__index");
+	_vlua_pop(s_vm, 1); // pop metatable
+
+	// Store NodeMethods in registry for per-node `self` metatable lookup
+	fn_lua_setfield(s_vm, s_lua_registry_idx, "Voltaire.NodeMethods");
+
+	// Build "Voltaire.NodeSelf" metatable for per-node script instance tables
+	fn_luaL_newmetatable(s_vm, "Voltaire.NodeSelf");
+	_vlua_push_cfunc(s_vm, &_l_node_self_index);
+	fn_lua_setfield(s_vm, -2, "__index");
+	_vlua_pop(s_vm, 1);
+
+	// 2. Override global `print` so logs appear directly in Voltaire's Editor OUTPUT console
+	_vlua_push_cfunc(s_vm, &_l_global_print);
+	_vlua_setglobal(s_vm, "print");
+
+	// 3. Register global `voltaire` API table (and short alias `vltr`)
+	fn_lua_createtable(s_vm, 0, 24);
+	_register_method_entry(s_vm, "root", &_l_voltaire_root);
+	_register_method_entry(s_vm, "get_node", &_l_voltaire_get_node);
+	_register_method_entry(s_vm, "get_nodes_in_group", &_l_voltaire_get_nodes_in_group);
+	_register_method_entry(s_vm, "key_down", &_l_voltaire_key_down);
+	_register_method_entry(s_vm, "is_key_pressed", &_l_voltaire_key_down);
+	_register_method_entry(s_vm, "key_just_pressed", &_l_voltaire_key_just_pressed);
+	_register_method_entry(s_vm, "mouse_pos", &_l_voltaire_mouse_pos);
+	_register_method_entry(s_vm, "mouse_down", &_l_voltaire_mouse_down);
+	_register_method_entry(s_vm, "window_size", &_l_voltaire_window_size);
+	_register_method_entry(s_vm, "time", &_l_voltaire_time);
+	_register_method_entry(s_vm, "is_editor_preview", &_l_voltaire_is_editor_preview);
+	_register_method_entry(s_vm, "set_title", &_l_voltaire_set_title);
+	_register_method_entry(s_vm, "set_clear_color", &_l_voltaire_set_clear_color);
+	_register_method_entry(s_vm, "quit", &_l_voltaire_quit);
+	_register_method_entry(s_vm, "setup_environment", &_l_voltaire_setup_environment);
+	_register_method_entry(s_vm, "spawn_node2d", &_l_voltaire_spawn_node2d);
+	_register_method_entry(s_vm, "spawn_sprite2d", &_l_voltaire_spawn_sprite2d);
+	_register_method_entry(s_vm, "spawn_body2d", &_l_voltaire_spawn_body2d);
+	_register_method_entry(s_vm, "spawn_node3d", &_l_voltaire_spawn_node3d);
+	_register_method_entry(s_vm, "spawn_box3d", &_l_voltaire_spawn_box3d);
+	_register_method_entry(s_vm, "spawn_sphere3d", &_l_voltaire_spawn_sphere3d);
+	_register_method_entry(s_vm, "spawn_light3d", &_l_voltaire_spawn_light3d);
+	_register_method_entry(s_vm, "spawn_camera3d", &_l_voltaire_spawn_camera3d);
+
+	fn_lua_pushvalue(s_vm, -1);
+	_vlua_setglobal(s_vm, "vltr");
+	_vlua_setglobal(s_vm, "voltaire");
+
+	if (!p_project_dir.is_empty()) {
+		_configure_lua_package_path(s_vm, p_project_dir);
+	}
+	return true;
+}
+
+static void _ensure_project_overlay_node(Window* p_root)
+{
+	if (!p_root || !s_vm) {
+		return;
+	}
+	_vlua_getglobal(s_vm, "draw");
+	bool has_draw = (fn_lua_type(s_vm, -1) == VLUA_TFUNCTION);
+	_vlua_pop(s_vm, 1);
+	if (!has_draw) {
+		_vlua_getglobal(s_vm, "_draw");
+		has_draw = (fn_lua_type(s_vm, -1) == VLUA_TFUNCTION);
+		_vlua_pop(s_vm, 1);
+	}
+	if (!has_draw) {
+		return;
+	}
+
+	Node2D* overlay = dynamic_cast<Node2D*>(_resolve_node_handle(s_overlay_node_handle));
+	if (!overlay) {
+		overlay = memnew(Node2D);
+		overlay->set_name("LuaOverlay2D");
+		overlay->set_z_index(25);
+		overlay->draw_callback = &_draw_lua_project_overlay;
+		s_overlay_node_handle = _register_node_handle(overlay);
+		p_root->add_child(overlay);
+	}
+	overlay->queue_redraw();
+}
+
+static bool _call_optional_global_1arg_node(const char* p_fn1, const char* p_fn2, const char* p_fn3, Node* p_arg)
+{
+	if (!s_vm) {
+		return false;
+	}
+	const int top0 = fn_lua_gettop(s_vm);
+	_vlua_push_cfunc(s_vm, &_lua_traceback_msgh);
+	const int msgh_idx = fn_lua_gettop(s_vm);
+
+	const char* names[3] = { p_fn1, p_fn2, p_fn3 };
+	const char* picked = nullptr;
+	for (int i = 0; i < 3; i++) {
+		if (!names[i]) {
+			continue;
+		}
+		_vlua_getglobal(s_vm, names[i]);
+		if (fn_lua_type(s_vm, -1) == VLUA_TFUNCTION) {
+			picked = names[i];
+			break;
+		}
+		_vlua_pop(s_vm, 1);
+	}
+	if (!picked) {
+		fn_lua_settop(s_vm, top0);
+		return false;
+	}
+	_push_node(s_vm, p_arg);
+	bool ok = _vlua_pcall_with_msgh(s_vm, 1, 0, msgh_idx, picked);
+	fn_lua_settop(s_vm, top0);
+	return ok;
+}
+
+static void _call_optional_global_dt(const char* p_fn1, const char* p_fn2, double p_delta)
+{
+	if (!s_vm || !s_project_script_loaded) {
+		return;
+	}
+	const int top0 = fn_lua_gettop(s_vm);
+	_vlua_push_cfunc(s_vm, &_lua_traceback_msgh);
+	const int msgh_idx = fn_lua_gettop(s_vm);
+
+	const char* picked = p_fn1;
+	_vlua_getglobal(s_vm, p_fn1);
+	if (fn_lua_type(s_vm, -1) != VLUA_TFUNCTION) {
+		_vlua_pop(s_vm, 1);
+		_vlua_getglobal(s_vm, p_fn2);
+		picked = p_fn2;
+	}
+	if (fn_lua_type(s_vm, -1) != VLUA_TFUNCTION) {
+		fn_lua_settop(s_vm, top0);
+		return;
+	}
+	fn_lua_pushnumber(s_vm, p_delta);
+	_vlua_pcall_with_msgh(s_vm, 1, 0, msgh_idx, picked);
+	fn_lua_settop(s_vm, top0);
+}
+
+/* -------------------------------------------------------------------------- */
+/*                      Public LuaScripting Lifecycle API                     */
+/* -------------------------------------------------------------------------- */
+
+bool is_available()
+{
+	return _ensure_lua_library_loaded();
+}
+
+String get_loaded_library_name()
+{
+	_ensure_lua_library_loaded();
+	return s_lua_lib_name;
+}
+
+bool project_has_entry_script(const String& p_project_dir, String* r_script_path)
+{
+	if (p_project_dir.is_empty()) {
+		return false;
+	}
+	// Check if project.vltr specifies a .lua main scene/script
+	if (ProjectSettings::is_project_loaded()) {
+		String cfg = String::utf8(ProjectSettings::get_project().config.main_scene).strip_edges();
+		if (cfg.to_lower().ends_with(".lua")) {
+			String rel = cfg.begins_with("res://") ? cfg.substr(6) : cfg;
+			String full = p_project_dir.path_join(rel);
+			if (FileAccess::exists(full)) {
+				if (r_script_path) {
+					*r_script_path = full;
+				}
+				return true;
+			}
+		}
+	}
+
+	static const char* const k_candidates[] = {
+		"game.lua", "main.lua", "scripts/game.lua", "scripts/main.lua"
+	};
+	for (size_t i = 0; i < sizeof(k_candidates) / sizeof(k_candidates[0]); i++) {
+		String full = p_project_dir.path_join(k_candidates[i]);
+		if (FileAccess::exists(full)) {
+			if (r_script_path) {
+				*r_script_path = full;
+			}
+			return true;
+		}
+	}
+	return false;
+}
+
+static void _clear_previous_project_spawns()
+{
+	for (uint32_t i = 0; i < s_project_spawned_handles.size(); i++) {
+		Node* n = _resolve_node_handle(s_project_spawned_handles[i]);
+		if (n && !dynamic_cast<Window*>(n)) {
+			if (n->get_parent()) {
+				n->get_parent()->remove_child(n);
+			}
+			memdelete(n);
+		}
+	}
+	s_project_spawned_handles.clear();
+
+	if (Node* ov = _resolve_node_handle(s_overlay_node_handle)) {
+		if (ov->get_parent()) {
+			ov->get_parent()->remove_child(ov);
+		}
+		memdelete(ov);
+	}
+	s_overlay_node_handle = 0;
+}
+
+static bool _load_and_run_chunk(const String& p_path, const String& p_source)
+{
+	if (!s_vm) {
+		return false;
+	}
+	CharString src_utf8 = p_source.utf8();
+	String chunk_label = "@" + p_path.get_file();
+	CharString label_utf8 = chunk_label.utf8();
+
+	const int top0 = fn_lua_gettop(s_vm);
+	_vlua_push_cfunc(s_vm, &_lua_traceback_msgh);
+	const int msgh_idx = fn_lua_gettop(s_vm);
+
+	if (_vlua_loadbuffer(s_vm, src_utf8.get_data(), (size_t)src_utf8.length(), label_utf8.get_data()) != VLUA_OK) {
+		String err = _vlua_tostring(s_vm, -1, "Syntax error");
+		fn_lua_settop(s_vm, top0);
+		_lua_emit_log("[Lua Syntax Error] (" + p_path.get_file() + "): " + err);
+		return false;
+	}
+	bool ok = _vlua_pcall_with_msgh(s_vm, 0, 0, msgh_idx, p_path.get_file().utf8().get_data());
+	fn_lua_settop(s_vm, top0);
+	return ok;
+}
+
+bool start_project(const String& p_project_dir, Window* p_root, bool p_is_preview)
+{
+	(void)p_is_preview;
+	String entry_path;
+	if (!p_root || !project_has_entry_script(p_project_dir, &entry_path)) {
+		return false;
+	}
+	Error err = OK;
+	String src = FileAccess::get_file_as_string(entry_path, &err);
+	if (err != OK) {
+		_lua_emit_log("[Lua Error] Could not read " + entry_path);
+		return false;
+	}
+
+	// Start with a clean project script state while keeping any already-attached per-node scripts intact
+	_clear_previous_project_spawns();
+	s_project_script_loaded = false;
+	s_active_project_dir = p_project_dir;
+	s_active_entry_script = entry_path;
+	s_elapsed_time = 0.0;
+
+	if (!_ensure_vm(p_project_dir)) {
+		return false;
+	}
+
+	// Clear previous global callbacks before evaluating entry script
+	static const char* const k_lifecycle_fns[] = {
+		"init", "ready", "_ready", "process", "_process",
+		"physics_process", "_physics_process", "draw", "_draw", "on_reload"
+	};
+	for (size_t i = 0; i < sizeof(k_lifecycle_fns) / sizeof(k_lifecycle_fns[0]); i++) {
+		fn_lua_pushnil(s_vm);
+		_vlua_setglobal(s_vm, k_lifecycle_fns[i]);
+	}
+
+	s_project_script_loaded = true;
+	if (!_load_and_run_chunk(entry_path, src)) {
+		s_project_script_loaded = false;
+		return false;
+	}
+
+	_call_optional_global_1arg_node("init", "ready", "_ready", p_root);
+	_ensure_project_overlay_node(p_root);
+	return true;
+}
+
+static bool _compile_node_instance_methods(uint64_t p_handle, const String& p_label, const String& p_source);
+static void _call_node_instance_method(uint64_t p_handle, const char* p_fn1, const char* p_fn2, bool p_has_dt, double p_dt);
+
+bool reload_project(const String& p_project_dir, Window* p_root, bool p_is_preview)
+{
+	bool reloaded_any = false;
+
+	// 1. Hot-reload any active per-node .lua scripts from disk in-place (preserving `self` fields!)
+	LocalVector<uint64_t> active_handles;
+	for (const KeyValue<uint64_t, NodeInstanceEntry>& E : s_node_instances) {
+		active_handles.push_back(E.key);
+	}
+	for (uint32_t i = 0; i < active_handles.size(); i++) {
+		uint64_t h = active_handles[i];
+		Node* n = _resolve_node_handle(h);
+		NodeInstanceEntry* entry = s_node_instances.getptr(h);
+		if (!n || !entry || entry->second.second.is_empty()) {
+			continue;
+		}
+		String spath = entry->second.second;
+		Error err = OK;
+		String src = FileAccess::get_file_as_string(spath, &err);
+		if (err != OK) {
+			src = FileAccess::get_file_as_string(ProjectSettings::globalize_path(spath), &err);
+		}
+		if (err == OK && !src.is_empty()) {
+			n->set_script_source(src);
+			if (_compile_node_instance_methods(h, spath, src)) {
+				_call_node_instance_method(h, "on_reload", nullptr, false, 0.0);
+				reloaded_any = true;
+			}
+		}
+	}
+
+	// 2. Hot-reload project entry script (game.lua / main.lua)
+	String entry_path;
+	if (p_root && project_has_entry_script(p_project_dir, &entry_path)) {
+		if (!s_vm || !s_project_script_loaded || p_is_preview) {
+			return start_project(p_project_dir, p_root, p_is_preview) || reloaded_any;
+		}
+		Error err = OK;
+		String src = FileAccess::get_file_as_string(entry_path, &err);
+		if (err != OK) {
+			return reloaded_any;
+		}
+
+		// Re-run chunk in active VM; if script defines `on_reload(root)`, keep live scene & state;
+		// otherwise rebuild spawned nodes cleanly via `init(root)`!
+		if (!_load_and_run_chunk(entry_path, src)) {
+			return reloaded_any;
+		}
+		_vlua_getglobal(s_vm, "on_reload");
+		bool has_on_reload = (fn_lua_type(s_vm, -1) == VLUA_TFUNCTION);
+		_vlua_pop(s_vm, 1);
+
+		if (has_on_reload) {
+			_call_optional_global_1arg_node("on_reload", nullptr, nullptr, p_root);
+			_ensure_project_overlay_node(p_root);
+		} else {
+			_clear_previous_project_spawns();
+			_call_optional_global_1arg_node("init", "ready", "_ready", p_root);
+			_ensure_project_overlay_node(p_root);
+		}
+		reloaded_any = true;
+	}
+
+	return reloaded_any;
+}
+
+void process_tick(double p_delta)
+{
+	if (!s_vm) {
+		return;
+	}
+	s_elapsed_time += p_delta;
+	if (s_project_script_loaded) {
+		_call_optional_global_dt("process", "_process", p_delta);
+		if (Node2D* ov = dynamic_cast<Node2D*>(_resolve_node_handle(s_overlay_node_handle))) {
+			ov->queue_redraw();
+		}
+	}
+	s_prev_keys_down = s_curr_keys_down;
+	s_curr_keys_down.clear();
+}
+
+void physics_tick(double p_delta)
+{
+	if (!s_vm || !s_project_script_loaded) {
+		return;
+	}
+	_call_optional_global_dt("physics_process", "_physics_process", p_delta);
+}
+
+void stop_all()
+{
+	s_project_script_loaded = false;
+	s_active_project_dir = String();
+	s_active_entry_script = String();
+	s_elapsed_time = 0.0;
+	s_project_spawned_handles.clear();
+	s_overlay_node_handle = 0;
+	s_node_instances.clear();
+	s_ptr_to_handle.clear();
+	s_handle_to_ptr.clear();
+	s_prev_keys_down.clear();
+	s_curr_keys_down.clear();
+
+	if (s_vm) {
+		fn_lua_close(s_vm);
+		s_vm = nullptr;
+	}
+}
+
+/* -------------------------------------------------------------------------- */
+/*                        Per-Node `.lua` Script Support                      */
+/* -------------------------------------------------------------------------- */
+
+bool is_lua_node_script(const String& p_script_path, const String& p_script_source)
+{
+	if (p_script_path.to_lower().ends_with(".lua")) {
+		return true;
+	}
+	String trimmed = p_script_source.strip_edges();
+	if (trimmed.begins_with("--")) {
+		return true;
+	}
+	if (trimmed.contains("function ") && trimmed.contains("end")) {
+		return true;
+	}
+	return false;
+}
+
+static bool _compile_node_instance_methods(uint64_t p_handle, const String& p_label, const String& p_source)
+{
+	if (!s_vm) {
+		return false;
+	}
+	Node* node = _resolve_node_handle(p_handle);
+	NodeInstanceEntry* entry = s_node_instances.getptr(p_handle);
+	if (!node || !entry) {
+		return false;
+	}
+
+	// Wrap the node script inside `return function(_ENV) ... end` (Lua 5.2+) or `setfenv` compatible
+	// loader? Even simpler and 100% unified across Lua 5.1/LuaJIT AND Lua 5.2/5.3/5.4:
+	// Support BOTH styles in node scripts:
+	//   Style A: `local M = {} function M:ready() ... end return M`
+	//   Style B: `function ready(self) ... end function process(self, dt) ... end`
+	// By snapshotting the 6 lifecycle names around chunk execution, copying any newly defined
+	// lifecycle functions or returned module table methods onto the node's isolated `self` table!
+	const int top0 = fn_lua_gettop(s_vm);
+	static const char* const k_node_fns[] = {
+		"ready", "_ready", "process", "_process",
+		"physics_process", "_physics_process", "draw", "_draw", "on_reload"
+	};
+	constexpr int k_fn_count = (int)(sizeof(k_node_fns) / sizeof(k_node_fns[0]));
+	int saved_refs[k_fn_count];
+	for (int i = 0; i < k_fn_count; i++) {
+		_vlua_getglobal(s_vm, k_node_fns[i]);
+		saved_refs[i] = fn_luaL_ref(s_vm, s_lua_registry_idx);
+		fn_lua_pushnil(s_vm);
+		_vlua_setglobal(s_vm, k_node_fns[i]);
+	}
+
+	CharString src_utf8 = p_source.utf8();
+	String chunk_name = "@" + (p_label.is_empty() ? node->get_name() : p_label.get_file());
+	CharString name_utf8 = chunk_name.utf8();
+
+	_vlua_push_cfunc(s_vm, &_lua_traceback_msgh);
+	const int msgh_idx = fn_lua_gettop(s_vm);
+
+	bool ok = true;
+	if (_vlua_loadbuffer(s_vm, src_utf8.get_data(), (size_t)src_utf8.length(), name_utf8.get_data()) != VLUA_OK) {
+		String err = _vlua_tostring(s_vm, -1, "Syntax error");
+		_lua_emit_log("[Lua Syntax Error] (" + chunk_name.substr(1) + "): " + err);
+		ok = false;
+	} else {
+		int rc = fn_lua_pcallk ? fn_lua_pcallk(s_vm, 0, 1, msgh_idx, 0, nullptr)
+							   : fn_lua_pcall51(s_vm, 0, 1, msgh_idx);
+		if (rc != VLUA_OK) {
+			String err = _vlua_tostring(s_vm, -1, "Runtime error");
+			_lua_emit_log("[Lua Error] (" + chunk_name.substr(1) + "): " + err);
+			ok = false;
+		}
+	}
+
+	if (ok) {
+		const int ret_idx = fn_lua_gettop(s_vm);
+		const bool returned_table = (fn_lua_type(s_vm, ret_idx) == VLUA_TTABLE);
+
+		fn_lua_rawgeti(s_vm, s_lua_registry_idx, entry->first);
+		const int self_idx = fn_lua_gettop(s_vm);
+
+		for (int i = 0; i < k_fn_count; i++) {
+			bool copied = false;
+			if (returned_table) {
+				fn_lua_getfield(s_vm, ret_idx, k_node_fns[i]);
+				if (fn_lua_type(s_vm, -1) == VLUA_TFUNCTION) {
+					fn_lua_setfield(s_vm, self_idx, k_node_fns[i]);
+					copied = true;
+				} else {
+					_vlua_pop(s_vm, 1);
+				}
+			}
+			if (!copied) {
+				_vlua_getglobal(s_vm, k_node_fns[i]);
+				if (fn_lua_type(s_vm, -1) == VLUA_TFUNCTION) {
+					fn_lua_setfield(s_vm, self_idx, k_node_fns[i]);
+				} else {
+					_vlua_pop(s_vm, 1);
+				}
+			}
+		}
+
+		// Hook CanvasItem draw_callback if node script defines draw / _draw
+		if (CanvasItem* ci = dynamic_cast<CanvasItem*>(node)) {
+			fn_lua_getfield(s_vm, self_idx, "draw");
+			bool has_draw = (fn_lua_type(s_vm, -1) == VLUA_TFUNCTION);
+			_vlua_pop(s_vm, 1);
+			if (!has_draw) {
+				fn_lua_getfield(s_vm, self_idx, "_draw");
+				has_draw = (fn_lua_type(s_vm, -1) == VLUA_TFUNCTION);
+				_vlua_pop(s_vm, 1);
+			}
+			if (has_draw) {
+				ci->draw_callback = &_draw_lua_node_instance;
+				ci->queue_redraw();
+			}
+		}
+	}
+
+	// Restore previous globals so project-level game.lua globals are never clobbered!
+	for (int i = 0; i < k_fn_count; i++) {
+		fn_lua_rawgeti(s_vm, s_lua_registry_idx, saved_refs[i]);
+		_vlua_setglobal(s_vm, k_node_fns[i]);
+		fn_luaL_unref(s_vm, s_lua_registry_idx, saved_refs[i]);
+	}
+
+	fn_lua_settop(s_vm, top0);
+	return ok;
+}
+
+static bool _ensure_node_instance(Node* p_node)
+{
+	if (!p_node) {
+		return false;
+	}
+	uint64_t h = _register_node_handle(p_node);
+	if (s_node_instances.has(h)) {
+		return true;
+	}
+	String proj_dir = s_active_project_dir.is_empty() ? ProjectSettings::get_resource_path() : s_active_project_dir;
+	if (!_ensure_vm(proj_dir)) {
+		return false;
+	}
+
+	const int top0 = fn_lua_gettop(s_vm);
+	fn_lua_createtable(s_vm, 0, 8);
+	_push_node(s_vm, p_node);
+	fn_lua_pushvalue(s_vm, -1);
+	fn_lua_setfield(s_vm, -3, "node");
+	fn_lua_setfield(s_vm, -2, "__node_ud");
+	fn_lua_getfield(s_vm, s_lua_registry_idx, "Voltaire.NodeSelf");
+	fn_lua_setmetatable(s_vm, -2);
+
+	int ref_id = fn_luaL_ref(s_vm, s_lua_registry_idx);
+	fn_lua_settop(s_vm, top0);
+
+	s_node_instances[h] = NodeInstanceEntry(ref_id, Pair<bool, String>(false, p_node->get_script_path()));
+	return _compile_node_instance_methods(h, p_node->get_script_path(), p_node->get_script_source());
+}
+
+static void _call_node_instance_method(uint64_t p_handle, const char* p_fn1, const char* p_fn2, bool p_has_dt, double p_dt)
+{
+	if (!s_vm) {
+		return;
+	}
+	NodeInstanceEntry* entry = s_node_instances.getptr(p_handle);
+	if (!entry) {
+		return;
+	}
+	const int top0 = fn_lua_gettop(s_vm);
+	_vlua_push_cfunc(s_vm, &_lua_traceback_msgh);
+	const int msgh_idx = fn_lua_gettop(s_vm);
+
+	fn_lua_rawgeti(s_vm, s_lua_registry_idx, entry->first);
+	if (fn_lua_type(s_vm, -1) != VLUA_TTABLE) {
+		fn_lua_settop(s_vm, top0);
+		return;
+	}
+	const int self_idx = fn_lua_gettop(s_vm);
+	const char* picked = p_fn1;
+	fn_lua_getfield(s_vm, self_idx, p_fn1);
+	if (fn_lua_type(s_vm, -1) != VLUA_TFUNCTION && p_fn2) {
+		_vlua_pop(s_vm, 1);
+		fn_lua_getfield(s_vm, self_idx, p_fn2);
+		picked = p_fn2;
+	}
+	if (fn_lua_type(s_vm, -1) != VLUA_TFUNCTION) {
+		fn_lua_settop(s_vm, top0);
+		return;
+	}
+
+	fn_lua_pushvalue(s_vm, self_idx);
+	int nargs = 1;
+	if (p_has_dt) {
+		fn_lua_pushnumber(s_vm, p_dt);
+		nargs = 2;
+	}
+	int rc = fn_lua_pcallk ? fn_lua_pcallk(s_vm, nargs, 0, msgh_idx, 0, nullptr)
+						   : fn_lua_pcall51(s_vm, nargs, 0, msgh_idx);
+	if (rc != VLUA_OK) {
+		String err = _vlua_tostring(s_vm, -1, "Runtime error");
+		_lua_emit_log(String("[Lua Error] (") + String::utf8(picked) + "): " + err);
+	}
+	fn_lua_settop(s_vm, top0);
+}
+
+void notify_node(Node* p_node, int p_what, double p_delta)
+{
+	if (!p_node) {
+		return;
+	}
+	if (p_what == Node::NOTIFICATION_EXIT_TREE) {
+		if (const uint64_t* hp = s_ptr_to_handle.getptr(p_node)) {
+			if (NodeInstanceEntry* entry = s_node_instances.getptr(*hp)) {
+				if (s_vm && entry->first >= 0) {
+					fn_luaL_unref(s_vm, s_lua_registry_idx, entry->first);
+				}
+				s_node_instances.erase(*hp);
+			}
+		}
+		return;
+	}
+
+	if (!_ensure_node_instance(p_node)) {
+		return;
+	}
+	const uint64_t* hp = s_ptr_to_handle.getptr(p_node);
+	if (!hp) {
+		return;
+	}
+	NodeInstanceEntry* entry = s_node_instances.getptr(*hp);
+	if (!entry) {
+		return;
+	}
+
+	if (!entry->second.first) {
+		entry->second.first = true;
+		_call_node_instance_method(*hp, "ready", "_ready", false, 0.0);
+	}
+
+	if (SceneTree::is_editor_preview()) {
+		return;
+	}
+
+	if (p_what == Node::NOTIFICATION_PROCESS) {
+		_call_node_instance_method(*hp, "process", "_process", true, p_delta);
+		if (CanvasItem* ci = dynamic_cast<CanvasItem*>(p_node)) {
+			if (ci->draw_callback == &_draw_lua_node_instance) {
+				ci->queue_redraw();
+			}
+		}
+	} else if (p_what == Node::NOTIFICATION_PHYSICS_PROCESS) {
+		_call_node_instance_method(*hp, "physics_process", "_physics_process", true, p_delta);
+	}
+}
+
+void on_node_destroyed(Node* p_node)
+{
+	if (!p_node) {
+		return;
+	}
+	uint64_t* hp = s_ptr_to_handle.getptr(p_node);
+	if (!hp) {
+		return;
+	}
+	uint64_t h = *hp;
+	if (NodeInstanceEntry* entry = s_node_instances.getptr(h)) {
+		if (s_vm && entry->first >= 0) {
+			fn_luaL_unref(s_vm, s_lua_registry_idx, entry->first);
+		}
+		s_node_instances.erase(h);
+	}
+	if (s_overlay_node_handle == h) {
+		s_overlay_node_handle = 0;
+	}
+	s_handle_to_ptr.erase(h);
+	s_ptr_to_handle.erase(p_node);
+}
+
+#else // Production Release builds (no TOOLS_ENABLED / DEBUG_ENABLED) or Web
+
+bool is_available() { return false; }
+String get_loaded_library_name() { return String(); }
+bool project_has_entry_script(const String&, String*) { return false; }
+bool start_project(const String&, Window*, bool) { return false; }
+bool reload_project(const String&, Window*, bool) { return false; }
+void process_tick(double) {}
+void physics_tick(double) {}
+void stop_all() {}
+bool is_lua_node_script(const String&, const String&) { return false; }
+void notify_node(Node*, int, double) {}
+void on_node_destroyed(Node*) {}
+
+#endif
+
+} // namespace LuaScripting

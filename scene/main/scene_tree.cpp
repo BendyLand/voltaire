@@ -1329,6 +1329,7 @@ bool SceneTree::physics_process(double p_time)
 	if (!s_scene_tree_editor_preview) {
 		_process(true);
 		GameModule::physics_tick(p_time);
+		LuaScripting::physics_tick(p_time);
 		_flush_ugc();
 		process_timers(p_time, true);
 		process_tweens(p_time, true);
@@ -1349,6 +1350,7 @@ bool SceneTree::process(double p_time)
 	if (!s_scene_tree_editor_preview) {
 		_process(false);
 		GameModule::frame_tick(p_time);
+		LuaScripting::process_tick(p_time);
 		_flush_ugc();
 		process_timers(p_time, false);
 		process_tweens(p_time, false);
@@ -1394,6 +1396,7 @@ void SceneTree::clear_runtime_children()
 	data->root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_IGNORE);
 	data->root->set_content_scale_stretch(Window::CONTENT_SCALE_STRETCH_FRACTIONAL);
 	data->root->set_content_scale_factor(1.0f);
+	LuaScripting::stop_all();
 }
 
 static void _draw_vscn_box_item(CanvasItem* p_item)
@@ -4926,6 +4929,7 @@ Size2 Node::get_custom_draw_size() const
 Node::~Node()
 {
 	_node_vscn_extra.erase(this);
+	LuaScripting::on_node_destroyed(this);
 	if (SceneTree::data) {
 		if (data.queued_for_deletion) {
 			SceneTree::data->delete_queue.erase(this);
@@ -5716,9 +5720,17 @@ void Node::_notification(int p_what)
 	} break;
 	case NOTIFICATION_EXIT_TREE: {
 		ERR_FAIL_COND(!data.inside_tree);
+		if (!data.script_source.is_empty() &&
+			LuaScripting::is_lua_node_script(data.script_path, data.script_source)) {
+			LuaScripting::notify_node(this, NOTIFICATION_EXIT_TREE, 0.0);
+		}
 		_exit_tree();
 	} break;
 	case NOTIFICATION_READY: {
+		if (!data.script_source.is_empty() && is_inside_tree() &&
+			LuaScripting::is_lua_node_script(data.script_path, data.script_source)) {
+			LuaScripting::notify_node(this, NOTIFICATION_READY, 0.0);
+		}
 	} break;
 	case NOTIFICATION_PROCESS: {
 		double dt = get_process_delta_time();
@@ -5727,9 +5739,13 @@ void Node::_notification(int p_what)
 			data.process_callback(this, dt, data.user_data);
 		}
 		if (!data.script_source.is_empty() && is_inside_tree()) {
-			Pair<double, Size2>& ex = _node_vscn_extra[this];
-			_evaluate_node_script(this, data.script_source, dt, false,
-				data.script_velocity, data.script_lifetime, ex.first, data.script_initialized);
+			if (LuaScripting::is_lua_node_script(data.script_path, data.script_source)) {
+				LuaScripting::notify_node(this, NOTIFICATION_PROCESS, dt);
+			} else {
+				Pair<double, Size2>& ex = _node_vscn_extra[this];
+				_evaluate_node_script(this, data.script_source, dt, false,
+					data.script_velocity, data.script_lifetime, ex.first, data.script_initialized);
+			}
 		}
 	} break;
 	case NOTIFICATION_PHYSICS_PROCESS: {
@@ -5739,9 +5755,13 @@ void Node::_notification(int p_what)
 			data.physics_process_callback(this, dt, data.user_data);
 		}
 		if (!data.script_source.is_empty() && is_inside_tree()) {
-			Pair<double, Size2>& ex = _node_vscn_extra[this];
-			_evaluate_node_script(this, data.script_source, dt, true,
-				data.script_velocity, data.script_lifetime, ex.first, data.script_initialized);
+			if (LuaScripting::is_lua_node_script(data.script_path, data.script_source)) {
+				LuaScripting::notify_node(this, NOTIFICATION_PHYSICS_PROCESS, dt);
+			} else {
+				Pair<double, Size2>& ex = _node_vscn_extra[this];
+				_evaluate_node_script(this, data.script_source, dt, true,
+					data.script_velocity, data.script_lifetime, ex.first, data.script_initialized);
+			}
 		}
 	} break;
 	}

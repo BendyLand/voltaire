@@ -12690,4 +12690,24 @@ namespace DisplayScale
 	void draw_modal(RID p_ci, const Ref<Font>& p_font, Size2 p_logical_win);
 } // namespace DisplayScale
 
+namespace LuaScripting
+{
+	using LogCallback = void (*)(const String&);
+
+	void set_log_callback(LogCallback p_cb);
+	bool is_available();
+	String get_loaded_library_name();
+
+	bool project_has_entry_script(const String& p_project_dir, String* r_script_path = nullptr);
+	bool start_project(const String& p_project_dir, Window* p_root, bool p_is_preview);
+	bool reload_project(const String& p_project_dir, Window* p_root, bool p_is_preview);
+	void process_tick(double p_delta);
+	void physics_tick(double p_delta);
+	void stop_all();
+
+	bool is_lua_node_script(const String& p_script_path, const String& p_script_source);
+	void notify_node(Node* p_node, int p_what, double p_delta = 0.0);
+	void on_node_destroyed(Node* p_node);
+} // namespace LuaScripting
+
 #endif // SCENE_TREE_H

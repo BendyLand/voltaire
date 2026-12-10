@@ -12997,15 +12997,19 @@ int Main::start()
 		bool ran_game_module = false;
 		if (!editor && !project_manager &&
 			(!game_lib_path.is_empty() || found_project)) {
-			if (GameModule::try_autoload_for_project(ProjectSettings::get_resource_path(), game_lib_path)) {
+			const String proj_res = ProjectSettings::get_resource_path();
+			if (GameModule::try_autoload_for_project(proj_res, game_lib_path)) {
 				root->activate_standalone_viewport(win_size);
 				GameModule::initialize_root(root);
+				LuaScripting::start_project(proj_res, root, false);
 				ran_game_module = true;
 			} else if (!game_lib_path.is_empty()) {
 				ERR_FAIL_V_MSG(EXIT_FAILURE, "Failed to load --game-lib: " + game_lib_path);
 			} else {
 				String scene_to_run = game_path.is_empty() ? String("res://main.vscn") : game_path;
-				if (SceneTree::load_vscn_scene(scene_to_run, root) > 0) {
+				const bool has_vscn = SceneTree::load_vscn_scene(scene_to_run, root) > 0;
+				const bool has_lua = LuaScripting::project_has_entry_script(proj_res);
+				if (has_vscn || has_lua) {
 					root->activate_standalone_viewport(win_size);
 					if (ProjectSettings::is_project_loaded()) {
 						const VoltaireProjectFile& proj = ProjectSettings::get_project();
@@ -13020,6 +13024,9 @@ int Main::start()
 							root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_CANVAS_ITEMS);
 							root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
 						}
+					}
+					if (has_lua) {
+						LuaScripting::start_project(proj_res, root, false);
 					}
 					ran_game_module = true;
 				}
@@ -13374,6 +13381,7 @@ void Main::cleanup(bool p_force)
 	}
 
 	OS::delete_main_loop();
+	LuaScripting::stop_all();
 	GameModule::unload();
 	game_lib_path = String();
 	s_initial_launch_cwd = String();
