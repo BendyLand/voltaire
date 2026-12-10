@@ -227,6 +227,10 @@ namespace EditorUI
 		Vector2 drag_node_offset;
 		bool panning_viewport = false;
 		bool panning_3d_target = false;
+		bool freelook_3d = false;
+		bool vp_pick_pending_3d = false;
+		bool vp_dragged_3d = false;
+		Point2 vp_press_pos_3d;
 		float orbit_yaw = 0.65f;
 		float orbit_pitch = 0.42f;
 		float orbit_distance = 10.5f;
@@ -5077,6 +5081,74 @@ void EditorUI::stop_play()
 	process_and_draw();
 }
 
+static void _detach_game_cam_3d_if_needed()
+{
+	if (EditorUI::data && EditorUI::data->use_game_cam_3d && EditorUI::data->game_cam_3d) {
+		Transform3D gxf = EditorUI::data->game_cam_3d->get_global_transform();
+		Vector3 gback = gxf.basis.get_column(2).normalized();
+		EditorUI::data->orbit_distance = 11.5f;
+		EditorUI::data->orbit_target_3d = gxf.origin - gback * EditorUI::data->orbit_distance;
+		EditorUI::data->orbit_pitch = CLAMP(std::asin(CLAMP(gback.y, -0.98f, 0.98f)), -1.35f, 1.35f);
+		EditorUI::data->orbit_yaw = std::atan2(gback.x, gback.z);
+		EditorUI::data->use_game_cam_3d = false;
+	}
+}
+
+static void _pick_cpp_node_3d_at(Point2 p_screen_pt)
+{
+	EditorUI::Data* d = EditorUI::data;
+	if (!d || !d->cpp_preview_active) {
+		return;
+	}
+	Camera3D* active_cam = (d->use_game_cam_3d && d->game_cam_3d) ? d->game_cam_3d : d->editor_cam_3d;
+	Window* root = SceneTree::get_root();
+	if (!active_cam || !root || d->preview_vp_size.x <= 0 || d->preview_vp_size.y <= 0) {
+		return;
+	}
+	Rect2 inner_vp(
+		d->center_viewport_rect.position + Vector2(1.0f, 1.0f),
+		d->center_viewport_rect.size - Vector2(2.0f, 2.0f));
+	Point2 rel = p_screen_pt - inner_vp.position;
+	Point2 cam_pt(
+		rel.x * ((float)d->preview_vp_size.x / MAX(1.0f, inner_vp.size.x)),
+		rel.y * ((float)d->preview_vp_size.y / MAX(1.0f, inner_vp.size.y)));
+	Vector3 ray_org = active_cam->project_ray_origin(cam_pt);
+	Vector3 ray_dir = active_cam->project_ray_normal(cam_pt);
+	int best_idx = -1;
+	float best_dist = 1e18f;
+	float best_vol = 1e18f;
+	for (uint32_t i = 0; i < d->cpp_nodes.size(); i++) {
+		Node* cn = std::get<0>(d->cpp_nodes[i]);
+		if (!dynamic_cast<Node3D*>(cn)) {
+			continue;
+		}
+		if (std::get<3>(d->cpp_nodes[i]) == 0 && cn->get_child_count(false) > 3 &&
+			!dynamic_cast<MeshInstance3D*>(cn) && !dynamic_cast<PhysicsBody3D*>(cn)) {
+			continue;
+		}
+		AABB box;
+		if (!_compute_node3d_world_aabb(cn, box)) {
+			continue;
+		}
+		AABB pick_box = box.grow(0.12f);
+		bool inside = false;
+		Vector3 hit_pt;
+		if (pick_box.find_intersects_ray(ray_org, ray_dir, inside, &hit_pt)) {
+			float dist = inside ? 0.0f : ray_org.distance_to(hit_pt);
+			float vol = MAX(0.01f, box.get_volume());
+			if (dist + 0.05f < best_dist || (Math::abs(dist - best_dist) <= 0.25f && vol < best_vol)) {
+				best_dist = dist;
+				best_vol = vol;
+				best_idx = (int)i;
+			}
+		}
+	}
+	if (best_idx >= 0) {
+		d->selected_cpp_idx = best_idx;
+		d->selected_cpp_path = _cpp_node_rel_path(std::get<0>(d->cpp_nodes[best_idx]), root);
+	}
+}
+
 void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 {
 	if (!data || p_raw_event.is_null()) {
@@ -5087,8 +5159,13 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 	}
 
 	const InputEvent p_event = ui_ctx_scale_event(p_raw_event);
+	const Point2 prev_mouse = std::get<4>(data->ui);
+	Vector2 motion_delta;
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
 		std::get<4>(data->ui) = p_event.mouse_motion.position;
+		motion_delta = (p_event.mouse_motion.relative.length_squared() > 0.0f)
+			? p_event.mouse_motion.relative
+			: (p_event.mouse_motion.position - prev_mouse);
 	} else if (p_event.type == InputEventType::MOUSE_BUTTON) {
 		std::get<4>(data->ui) = p_event.mouse_button.position;
 	}
@@ -5107,9 +5184,7 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 	}
 
 	if (p_event.type == InputEventType::MOUSE_MOTION) {
-		Point2 prev_mouse = std::get<4>(data->ui);
-		std::get<4>(data->ui) = p_event.mouse_motion.position;
-		Vector2 delta = std::get<4>(data->ui) - prev_mouse;
+		Vector2 delta = motion_delta;
 
 		if (data->playing) {
 			if (ui_buttons_update_hover(data->runtime_buttons, std::get<4>(data->ui))) {
@@ -5181,21 +5256,32 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 		}
 
 		if (data->panning_viewport) {
+			if (data->vp_pick_pending_3d &&
+				std::get<4>(data->ui).distance_to(data->vp_press_pos_3d) > 3.5f) {
+				data->vp_dragged_3d = true;
+			}
 			if (data->view_mode == VIEW_2D) {
 				data->pan_2d += delta;
 				std::get<8>(data->ui) = true;
 			}
 			else if (data->view_mode == VIEW_3D) {
-				if (data->use_game_cam_3d && data->game_cam_3d) {
-					Transform3D gxf = data->game_cam_3d->get_global_transform();
-					Vector3 gback = gxf.basis.get_column(2).normalized();
-					data->orbit_distance = 11.5f;
-					data->orbit_target_3d = gxf.origin - gback * data->orbit_distance;
-					data->orbit_pitch = CLAMP(std::asin(CLAMP(gback.y, -0.98f, 0.98f)), -1.35f, 1.35f);
-					data->orbit_yaw = std::atan2(gback.x, gback.z);
-					data->use_game_cam_3d = false;
-				}
-				if (data->panning_3d_target || p_event.is_shift_pressed()) {
+				_detach_game_cam_3d_if_needed();
+				if (data->freelook_3d) {
+					const float dist = CLAMP(data->orbit_distance, 0.8f, 300.0f);
+					const float old_cp = Math::cos(data->orbit_pitch);
+					Vector3 cam_pos = data->orbit_target_3d + Vector3(
+						Math::sin(data->orbit_yaw) * old_cp,
+						Math::sin(data->orbit_pitch),
+						Math::cos(data->orbit_yaw) * old_cp) * dist;
+					data->orbit_yaw -= delta.x * 0.0058f;
+					data->orbit_pitch = CLAMP(data->orbit_pitch + delta.y * 0.0058f, -1.45f, 1.45f);
+					const float new_cp = Math::cos(data->orbit_pitch);
+					Vector3 new_back(
+						Math::sin(data->orbit_yaw) * new_cp,
+						Math::sin(data->orbit_pitch),
+						Math::cos(data->orbit_yaw) * new_cp);
+					data->orbit_target_3d = cam_pos - new_back * dist;
+				} else if (data->panning_3d_target || p_event.is_shift_pressed()) {
 					float pan_scale = MAX(0.003f, data->orbit_distance * 0.0018f);
 					float cy = Math::cos(data->orbit_yaw);
 					float sy = Math::sin(data->orbit_yaw);
@@ -5206,8 +5292,8 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					data->orbit_target_3d -= cam_right * (delta.x * pan_scale);
 					data->orbit_target_3d += cam_up * (delta.y * pan_scale);
 				} else {
-					data->orbit_yaw -= delta.x * 0.0085f;
-					data->orbit_pitch = CLAMP(data->orbit_pitch + delta.y * 0.0085f, -1.42f, 1.42f);
+					data->orbit_yaw -= delta.x * 0.0078f;
+					data->orbit_pitch = CLAMP(data->orbit_pitch + delta.y * 0.0078f, -1.45f, 1.45f);
 				}
 				std::get<8>(data->ui) = true;
 			}
@@ -5325,15 +5411,7 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					return;
 				}
 				if (data->view_mode == VIEW_3D) {
-					if (data->use_game_cam_3d && data->game_cam_3d) {
-						Transform3D gxf = data->game_cam_3d->get_global_transform();
-						Vector3 gback = gxf.basis.get_column(2).normalized();
-						data->orbit_distance = 11.5f;
-						data->orbit_target_3d = gxf.origin - gback * data->orbit_distance;
-						data->orbit_pitch = CLAMP(std::asin(CLAMP(gback.y, -0.98f, 0.98f)), -1.35f, 1.35f);
-						data->orbit_yaw = std::atan2(gback.x, gback.z);
-						data->use_game_cam_3d = false;
-					}
+					_detach_game_cam_3d_if_needed();
 					data->orbit_distance = CLAMP(
 						data->orbit_distance * (btn == MouseButton::WHEEL_UP ? 0.86f : 1.16f), 1.0f, 240.0f);
 					std::get<8>(data->ui) = true;
@@ -5353,16 +5431,21 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 		}
 
-		// Right or middle mouse drag pans 2D / orbits or pans 3D
+		// Right mouse freelook (3D) / pan (2D); Middle mouse orbit (or Shift+Middle pan)
 		if (btn == MouseButton::RIGHT || btn == MouseButton::MIDDLE) {
 			if (!data->playing && is_pressed &&
 				data->center_viewport_rect.has_point(std::get<4>(data->ui))) {
+				if (data->view_mode != VIEW_SCRIPT) {
+					data->focus_field = FOCUS_NONE;
+				}
 				data->panning_viewport = true;
-				data->panning_3d_target = (btn == MouseButton::MIDDLE) || p_event.is_shift_pressed();
+				data->freelook_3d = (btn == MouseButton::RIGHT);
+				data->panning_3d_target = (btn == MouseButton::MIDDLE) && p_event.is_shift_pressed();
 			}
 			else if (!is_pressed) {
 				data->panning_viewport = false;
 				data->panning_3d_target = false;
+				data->freelook_3d = false;
 			}
 			return;
 		}
@@ -5594,61 +5677,12 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				}
 				if (data->view_mode == VIEW_3D) {
 					data->focus_field = FOCUS_NONE;
-					if (data->cpp_preview_active) {
-						Camera3D* active_cam =
-							(data->use_game_cam_3d && data->game_cam_3d) ? data->game_cam_3d : data->editor_cam_3d;
-						Window* root = SceneTree::get_root();
-						if (active_cam && root && data->preview_vp_size.x > 0 && data->preview_vp_size.y > 0) {
-							Rect2 inner_vp(
-								data->center_viewport_rect.position + Vector2(1.0f, 1.0f),
-								data->center_viewport_rect.size - Vector2(2.0f, 2.0f));
-							Point2 rel = (std::get<4>(data->ui) - inner_vp.position);
-							Point2 cam_pt(
-								rel.x * ((float)data->preview_vp_size.x / MAX(1.0f, inner_vp.size.x)),
-								rel.y * ((float)data->preview_vp_size.y / MAX(1.0f, inner_vp.size.y)));
-							Vector3 ray_org = active_cam->project_ray_origin(cam_pt);
-							Vector3 ray_dir = active_cam->project_ray_normal(cam_pt);
-							int best_idx = -1;
-							float best_dist = 1e18f;
-							float best_vol = 1e18f;
-							for (uint32_t i = 0; i < data->cpp_nodes.size(); i++) {
-								Node* cn = std::get<0>(data->cpp_nodes[i]);
-								if (!dynamic_cast<Node3D*>(cn)) {
-									continue;
-								}
-								// Skip pure top-level scene wrapper container if it has many children
-								if (std::get<3>(data->cpp_nodes[i]) == 0 && cn->get_child_count(false) > 3 &&
-									!dynamic_cast<MeshInstance3D*>(cn) && !dynamic_cast<PhysicsBody3D*>(cn)) {
-									continue;
-								}
-								AABB box;
-								if (!_compute_node3d_world_aabb(cn, box)) {
-									continue;
-								}
-								AABB pick_box = box.grow(0.12f);
-								bool inside = false;
-								Vector3 hit_pt;
-								if (pick_box.find_intersects_ray(ray_org, ray_dir, inside, &hit_pt)) {
-									float d = inside ? 0.0f : ray_org.distance_to(hit_pt);
-									float vol = MAX(0.01f, box.get_volume());
-									if (d + 0.05f < best_dist || (Math::abs(d - best_dist) <= 0.25f && vol < best_vol)) {
-										best_dist = d;
-										best_vol = vol;
-										best_idx = (int)i;
-									}
-								}
-							}
-							if (best_idx >= 0) {
-								data->selected_cpp_idx = best_idx;
-								data->selected_cpp_path =
-									_cpp_node_rel_path(std::get<0>(data->cpp_nodes[best_idx]), root);
-								std::get<8>(data->ui) = true;
-								return;
-							}
-						}
-					}
 					data->panning_viewport = true;
+					data->freelook_3d = false;
 					data->panning_3d_target = p_event.is_shift_pressed();
+					data->vp_pick_pending_3d = !p_event.is_shift_pressed() && !p_event.is_alt_pressed();
+					data->vp_dragged_3d = false;
+					data->vp_press_pos_3d = std::get<4>(data->ui);
 					std::get<8>(data->ui) = true;
 					return;
 				}
@@ -5681,10 +5715,17 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					}
 				}
 			}
+			if (data->vp_pick_pending_3d && !data->vp_dragged_3d && data->view_mode == VIEW_3D &&
+				data->center_viewport_rect.has_point(std::get<4>(data->ui))) {
+				_pick_cpp_node_3d_at(std::get<4>(data->ui));
+			}
 			data->dragging_node_2d = false;
 			data->dragging_cpp_node_2d = false;
 			data->panning_viewport = false;
 			data->panning_3d_target = false;
+			data->freelook_3d = false;
+			data->vp_pick_pending_3d = false;
+			data->vp_dragged_3d = false;
 
 			void (*c0)() = ui_buttons_release(data->top_buttons, std::get<4>(data->ui));
 			void (*c1)() = ui_buttons_release(data->dock_buttons, std::get<4>(data->ui));
@@ -5833,39 +5874,6 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				_focus_selected_node();
 				return;
 			}
-			if (data->view_mode == VIEW_3D) {
-				float fly_step = (p_event.is_shift_pressed() ? 4.5f : 1.5f) *
-								 CLAMP(data->orbit_distance * 0.08f, 0.5f, 6.0f);
-				float cy = Math::cos(data->orbit_yaw);
-				float sy = Math::sin(data->orbit_yaw);
-				Vector3 fwd(-sy, 0.0f, -cy);
-				Vector3 right(cy, 0.0f, -sy);
-				bool moved_3d = false;
-				if (code == Key::W || code == Key::UP) {
-					data->orbit_target_3d += fwd * fly_step;
-					moved_3d = true;
-				} else if (code == Key::S || code == Key::DOWN) {
-					data->orbit_target_3d -= fwd * fly_step;
-					moved_3d = true;
-				} else if (code == Key::A || code == Key::LEFT) {
-					data->orbit_target_3d -= right * fly_step;
-					moved_3d = true;
-				} else if (code == Key::D || code == Key::RIGHT) {
-					data->orbit_target_3d += right * fly_step;
-					moved_3d = true;
-				} else if (code == Key::E) {
-					data->orbit_target_3d.y += fly_step * 0.7f;
-					moved_3d = true;
-				} else if (code == Key::Q) {
-					data->orbit_target_3d.y -= fly_step * 0.7f;
-					moved_3d = true;
-				}
-				if (moved_3d) {
-					data->use_game_cam_3d = false;
-					std::get<8>(data->ui) = true;
-					return;
-				}
-			}
 		}
 
 		// Arrow-key nudging in 2D view when no text field is focused
@@ -5974,6 +5982,51 @@ void EditorUI::poll(double p_delta)
 	}
 
 	ui_ctx_sync_window_size(data->ui);
+
+	// Smooth per-frame 3D viewport WASD / Q / E camera fly movement
+	if (!data->playing && !data->show_project_settings && !DisplayScale::is_modal_open() &&
+		data->view_mode == VIEW_3D && data->focus_field == FOCUS_NONE && Input::is_initialized() &&
+		!Input::is_key_pressed(Key::CTRL) && !Input::is_key_pressed(Key::META)) {
+		Vector3 move_in;
+		if (Input::is_key_pressed(Key::W) || Input::is_key_pressed(Key::UP)) {
+			move_in.z += 1.0f;
+		}
+		if (Input::is_key_pressed(Key::S) || Input::is_key_pressed(Key::DOWN)) {
+			move_in.z -= 1.0f;
+		}
+		if (Input::is_key_pressed(Key::D) || Input::is_key_pressed(Key::RIGHT)) {
+			move_in.x += 1.0f;
+		}
+		if (Input::is_key_pressed(Key::A) || Input::is_key_pressed(Key::LEFT)) {
+			move_in.x -= 1.0f;
+		}
+		if (Input::is_key_pressed(Key::E)) {
+			move_in.y += 1.0f;
+		}
+		if (Input::is_key_pressed(Key::Q)) {
+			move_in.y -= 1.0f;
+		}
+		if (move_in.length_squared() > 0.0f) {
+			_detach_game_cam_3d_if_needed();
+			const float cy = Math::cos(data->orbit_yaw);
+			const float sy = Math::sin(data->orbit_yaw);
+			const float cp = Math::cos(data->orbit_pitch);
+			const float sp = Math::sin(data->orbit_pitch);
+			const Vector3 fwd(-sy * cp, -sp, -cy * cp);
+			const Vector3 right(cy, 0.0f, -sy);
+			Vector3 world_dir = fwd * move_in.z + right * move_in.x + Vector3(0.0f, move_in.y, 0.0f);
+			if (world_dir.length_squared() > 1e-6f) {
+				world_dir = world_dir.normalized();
+				const float dt = (float)CLAMP(p_delta, 0.001, 0.05);
+				float speed = CLAMP(data->orbit_distance * 0.95f, 8.0f, 42.0f);
+				if (Input::is_key_pressed(Key::SHIFT)) {
+					speed *= 2.6f;
+				}
+				data->orbit_target_3d += world_dir * (speed * dt);
+				std::get<8>(data->ui) = true;
+			}
+		}
+	}
 
 	if (data->build_pid != 0) {
 		Vector<String> build_lines;
@@ -6701,7 +6754,7 @@ void EditorUI::process_and_draw()
 				}
 				if (font.is_valid() && btn_rx > vp.position.x + 80.0f) {
 					font->draw_string(ci, Point2(vp.position.x + 12.0f, vp.position.y + 21.0f),
-						"3D C++ PREVIEW  --  Drag orbit  |  Shift+Drag / WASD pan  |  Wheel zoom  |  Click pick",
+						"3D C++ PREVIEW  --  Left/Mid-Drag orbit  |  Right-Drag + WASD fly  |  Shift+Drag pan  |  Wheel zoom",
 						HORIZONTAL_ALIGNMENT_LEFT, btn_rx - vp.position.x - 18.0f, 12, col_text);
 				}
 			} else {

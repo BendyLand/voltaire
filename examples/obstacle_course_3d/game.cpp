@@ -94,6 +94,10 @@ struct CourseState {
 	Vector3 cam_pos = Vector3(0.0f, 5.0f, 7.2f);
 	Vector3 cam_look = Vector3(0.0f, 1.1f, -3.5f);
 	float cam_yaw_offset = 0.0f;
+	float cam_pitch_angle = 0.51f;
+	float cam_distance = 8.95f;
+	bool cam_dragging = false;
+	Point2 cam_last_mouse;
 	float player_facing_yaw = 0.0f;
 	float coyote_timer = 0.0f;
 	float jump_buffer_timer = 0.0f;
@@ -316,6 +320,9 @@ static void reset_entire_course() {
 	g_course.hurt_flash = 0.0f;
 	g_course.checkpoint_banner_timer = 0.0f;
 	g_course.cam_yaw_offset = 0.0f;
+	g_course.cam_pitch_angle = 0.51f;
+	g_course.cam_distance = 8.95f;
+	g_course.cam_dragging = false;
 
 	for (int i = 0; i < g_course.checkpoints.size(); i++) {
 		CheckpointPad& cp = g_course.checkpoints.write[i];
@@ -360,6 +367,28 @@ static void reset_entire_course() {
 static void on_hud_input(Node* p_node, const InputEvent& p_ev, void* p_ud) {
 	(void)p_node;
 	(void)p_ud;
+	if (p_ev.type == InputEventType::MOUSE_BUTTON) {
+		const MouseButton btn = p_ev.mouse_button.button_index;
+		if (btn == MouseButton::LEFT || btn == MouseButton::RIGHT || btn == MouseButton::MIDDLE) {
+			g_course.cam_dragging = p_ev.pressed;
+			g_course.cam_last_mouse = p_ev.mouse_button.position;
+		} else if (p_ev.pressed && (btn == MouseButton::WHEEL_UP || btn == MouseButton::WHEEL_DOWN)) {
+			g_course.cam_distance = CLAMP(
+				g_course.cam_distance * (btn == MouseButton::WHEEL_UP ? 0.90f : 1.11f), 4.2f, 18.0f);
+		}
+		return;
+	}
+	if (p_ev.type == InputEventType::MOUSE_MOTION) {
+		if (g_course.cam_dragging) {
+			Vector2 delta = (p_ev.mouse_motion.relative.length_squared() > 0.0f)
+				? p_ev.mouse_motion.relative
+				: (p_ev.mouse_motion.position - g_course.cam_last_mouse);
+			g_course.cam_yaw_offset -= delta.x * 0.0065f;
+			g_course.cam_pitch_angle = CLAMP(g_course.cam_pitch_angle + delta.y * 0.0065f, 0.14f, 1.25f);
+		}
+		g_course.cam_last_mouse = p_ev.mouse_motion.position;
+		return;
+	}
 	if (p_ev.type != InputEventType::KEY || !p_ev.pressed || p_ev.key.echo) {
 		return;
 	}
@@ -436,7 +465,7 @@ static void draw_hud_overlay(CanvasItem* p_item) {
 	p_item->draw_rect(Rect2(Point2(18.0f, H - 38.0f), Size2(W - 36.0f, 26.0f)),
 		Color(0.04f, 0.07f, 0.13f, 0.72f));
 	p_item->draw_string(font.ptr(), Point2(32.0f, H - 20.0f),
-		String::utf8("WASD / Arrows: Move    SPACE: Jump    Q / E: Orbit Camera    R: Respawn    TAB: Toggle AI    ESC: Quit"),
+		String::utf8("WASD / Arrows: Move    SPACE: Jump    Mouse Drag / Q / E: Orbit Camera    R: Respawn    TAB: Toggle AI    ESC: Quit"),
 		HORIZONTAL_ALIGNMENT_LEFT, -1.0f, 13, Color(0.72f, 0.84f, 0.96f, 0.92f));
 
 	if (g_course.checkpoint_banner_timer > 0.0f && !g_course.course_completed) {
@@ -818,9 +847,14 @@ extern "C" void voltaire_game_process(double p_delta) {
 	if (g_course.player && g_course.camera && g_course.camera->is_inside_tree()) {
 		Vector3 ppos = g_course.player->get_global_position();
 		float yaw = g_course.cam_yaw_offset;
-		Vector3 offset(std::sin(yaw) * 7.8f, 4.4f, std::cos(yaw) * 7.8f);
+		float cp = std::cos(g_course.cam_pitch_angle);
+		float sp = std::sin(g_course.cam_pitch_angle);
+		Vector3 offset(
+			std::sin(yaw) * cp * g_course.cam_distance,
+			sp * g_course.cam_distance,
+			std::cos(yaw) * cp * g_course.cam_distance);
 		Vector3 desired_cam = ppos + offset;
-		Vector3 desired_look = ppos + Vector3(-std::sin(yaw) * 2.8f, 0.85f, -std::cos(yaw) * 2.8f);
+		Vector3 desired_look = ppos + Vector3(-std::sin(yaw) * 2.4f, 0.85f, -std::cos(yaw) * 2.4f);
 
 		float follow_lerp = 1.0f - std::exp(-9.5f * dt);
 		g_course.cam_pos = g_course.cam_pos.lerp(desired_cam, follow_lerp);
