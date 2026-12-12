@@ -10147,22 +10147,22 @@ Vector2 TextServerAdvanced::_font_get_kerning(
 		if (fd->face) {
 			FT_Vector delta;
 			FT_Get_Kerning(fd->face, p_glyph_pair.x, p_glyph_pair.y, FT_KERNING_DEFAULT, &delta);
+			Vector2 k = (Vector2(delta.x, delta.y) / 64.0) * ffsd->scale;
 			if (fd->msdf) {
-				return Vector2(delta.x, delta.y) * (double)p_size / (double)fd->msdf_source_size;
+				return k * (double)p_size / (double)fd->msdf_source_size;
 			}
 			else if (fd->fixed_size > 0 &&
 					   fd->fixed_size_scale_mode != FIXED_SIZE_SCALE_DISABLE &&
 					   size.x != p_size * 64) {
 				if (fd->fixed_size_scale_mode == FIXED_SIZE_SCALE_ENABLED) {
-					return Vector2(delta.x, delta.y) * (double)p_size / (double)fd->fixed_size;
+					return k * (double)p_size / (double)fd->fixed_size;
 				}
 				else {
-					return Vector2(delta.x, delta.y) *
-						   Math::round((double)p_size / (double)fd->fixed_size);
+					return k * Math::round((double)p_size / (double)fd->fixed_size);
 				}
 			}
 			else {
-				return Vector2(delta.x, delta.y);
+				return k;
 			}
 		}
 #endif

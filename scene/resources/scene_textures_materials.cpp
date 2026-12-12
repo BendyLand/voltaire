@@ -11603,3 +11603,1175 @@ RID World2D::get_space() const
 #endif
 }
 
+
+/* ========================================================================== */
+/*             Voltaire Pure C99 Gameplay ABI Engine Implementation           */
+/* ========================================================================== */
+
+#include "core/voltaire_c.h"
+
+namespace VoltaireCApi
+{
+using DrawCbEntry = std::tuple<VltrDraw2DFn, void*>;
+using InputCbEntry = std::tuple<VltrKeyEventFn, VltrMouseButtonEventFn, VltrMouseMotionEventFn, void*>;
+
+static uint64_t s_next_node_handle = 1;
+static uint64_t s_next_res_handle = 1;
+static HashMap<Node*, uint64_t> s_ptr_to_handle;
+static HashMap<uint64_t, Node*> s_handle_to_ptr;
+static HashMap<uint64_t, Ref<Resource>> s_resources;
+static HashMap<uint64_t, DrawCbEntry> s_draw_callbacks;
+static HashMap<uint64_t, InputCbEntry> s_input_callbacks;
+
+uint64_t register_node(Node* p_node)
+{
+	if (!p_node) {
+		return VLTR_NULL_NODE;
+	}
+	if (const uint64_t* existing = s_ptr_to_handle.getptr(p_node)) {
+		return *existing;
+	}
+	uint64_t h = s_next_node_handle++;
+	s_ptr_to_handle[p_node] = h;
+	s_handle_to_ptr[h] = p_node;
+	return h;
+}
+
+Node* resolve_node(VltrNode p_handle)
+{
+	if (p_handle == 0) {
+		return nullptr;
+	}
+	Node** pp = s_handle_to_ptr.getptr(p_handle);
+	return pp ? *pp : nullptr;
+}
+
+static VltrResource register_resource(const Ref<Resource>& p_res)
+{
+	if (p_res.is_null()) {
+		return VLTR_NULL_RES;
+	}
+	uint64_t h = s_next_res_handle++;
+	s_resources[h] = p_res;
+	return h;
+}
+
+static Ref<Resource> resolve_resource(VltrResource p_handle)
+{
+	if (p_handle == 0) {
+		return Ref<Resource>();
+	}
+	const Ref<Resource>* rp = s_resources.getptr(p_handle);
+	return rp ? *rp : Ref<Resource>();
+}
+
+static Node* resolve_parent_or_root(VltrNode p_parent)
+{
+	if (p_parent != 0) {
+		if (Node* pn = resolve_node(p_parent)) {
+			return pn;
+		}
+	}
+	return SceneTree::get_root();
+}
+
+static void attach_to_parent(Node* p_child, VltrNode p_parent, const char* p_name)
+{
+	if (!p_child) {
+		return;
+	}
+	if (p_name && p_name[0] != '\0') {
+		p_child->set_name(String::utf8(p_name));
+	}
+	if (Node* parent = resolve_parent_or_root(p_parent)) {
+		parent->add_child(p_child);
+	}
+}
+
+static void _c_canvas_draw_thunk(CanvasItem* p_item)
+{
+	if (!p_item) {
+		return;
+	}
+	const uint64_t* hp = s_ptr_to_handle.getptr(p_item);
+	if (!hp) {
+		return;
+	}
+	const DrawCbEntry* cb = s_draw_callbacks.getptr(*hp);
+	if (cb && std::get<0>(*cb)) {
+		std::get<0>(*cb)(*hp, std::get<1>(*cb));
+	}
+}
+
+static void _c_node_input_thunk(Node* p_node, const InputEvent& p_ev, void* p_ud)
+{
+	(void)p_ud;
+	if (!p_node) {
+		return;
+	}
+	const uint64_t* hp = s_ptr_to_handle.getptr(p_node);
+	if (!hp) {
+		return;
+	}
+	const InputCbEntry* cb = s_input_callbacks.getptr(*hp);
+	if (!cb) {
+		return;
+	}
+	void* user_data = std::get<3>(*cb);
+	if (p_ev.type == InputEventType::KEY) {
+		if (VltrKeyEventFn kfn = std::get<0>(*cb)) {
+			int32_t kc = static_cast<int32_t>(
+				(p_ev.key.keycode != Key::NONE) ? p_ev.key.keycode : p_ev.key.physical_keycode);
+			kfn(kc, p_ev.pressed, p_ev.key.echo, user_data);
+		}
+	} else if (p_ev.type == InputEventType::MOUSE_BUTTON) {
+		if (VltrMouseButtonEventFn bfn = std::get<1>(*cb)) {
+			bfn(static_cast<int32_t>(p_ev.mouse_button.button_index), p_ev.pressed,
+				p_ev.mouse_button.position.x, p_ev.mouse_button.position.y, user_data);
+		}
+	} else if (p_ev.type == InputEventType::MOUSE_MOTION) {
+		if (VltrMouseMotionEventFn mfn = std::get<2>(*cb)) {
+			mfn(p_ev.mouse_motion.position.x, p_ev.mouse_motion.position.y,
+				p_ev.mouse_motion.relative.x, p_ev.mouse_motion.relative.y, user_data);
+		}
+	}
+}
+
+void on_node_destroyed(Node* p_node)
+{
+	if (!p_node) {
+		return;
+	}
+	if (uint64_t* hp = s_ptr_to_handle.getptr(p_node)) {
+		uint64_t h = *hp;
+		s_draw_callbacks.erase(h);
+		s_input_callbacks.erase(h);
+		s_handle_to_ptr.erase(h);
+		s_ptr_to_handle.erase(p_node);
+	}
+}
+
+void reset_session()
+{
+	s_draw_callbacks.clear();
+	s_input_callbacks.clear();
+	s_resources.clear();
+	s_handle_to_ptr.clear();
+	s_ptr_to_handle.clear();
+}
+} // namespace VoltaireCApi
+
+extern "C" {
+
+VLTR_API uint32_t vltr_abi_version(void)
+{
+	return VLTR_ABI_VERSION;
+}
+
+VLTR_API void vltr_log(const char* utf8_msg)
+{
+	if (utf8_msg) {
+		__print_line(String::utf8(utf8_msg));
+	}
+}
+
+VLTR_API void vltr_log_error(const char* utf8_msg)
+{
+	if (utf8_msg) {
+		ERR_PRINT(String::utf8(utf8_msg));
+	}
+}
+
+VLTR_API double vltr_time_seconds(void)
+{
+	return static_cast<double>(OS::get_ticks_usec()) * 1e-6;
+}
+
+VLTR_API bool vltr_is_editor_preview(void)
+{
+	return SceneTree::is_editor_preview();
+}
+
+VLTR_API void vltr_quit(void)
+{
+	SceneTree::quit();
+}
+
+VLTR_API VltrNode vltr_root(void)
+{
+	return VoltaireCApi::register_node(SceneTree::get_root());
+}
+
+VLTR_API void vltr_window_set_title(const char* utf8_title)
+{
+	if (!utf8_title) {
+		return;
+	}
+	if (Window* root = SceneTree::get_root()) {
+		root->set_title(String::utf8(utf8_title));
+	}
+}
+
+VLTR_API void vltr_window_get_size(float* r_width, float* r_height)
+{
+	Size2 sz(1152.0f, 648.0f);
+	if (Window* root = SceneTree::get_root()) {
+		Size2 vsz = root->get_visible_rect().size;
+		if (vsz.x > 0.0f && vsz.y > 0.0f) {
+			sz = vsz;
+		} else {
+			Size2i rsz = root->get_size();
+			if (rsz.x > 0 && rsz.y > 0) {
+				sz = Size2((float)rsz.x, (float)rsz.y);
+			}
+		}
+	}
+	if (r_width) {
+		*r_width = sz.x;
+	}
+	if (r_height) {
+		*r_height = sz.y;
+	}
+}
+
+VLTR_API bool vltr_key_down(int32_t keycode)
+{
+	if (!Input::is_initialized() || keycode <= 0) {
+		return false;
+	}
+	if (keycode >= 'a' && keycode <= 'z') {
+		keycode -= 32;
+	}
+	return Input::is_key_pressed(static_cast<Key>(keycode));
+}
+
+VLTR_API bool vltr_mouse_down(int32_t button)
+{
+	if (!Input::is_initialized() || button <= 0) {
+		return false;
+	}
+	return (static_cast<int>(Input::get_mouse_button_mask()) & (1 << (button - 1))) != 0;
+}
+
+VLTR_API void vltr_mouse_position(float* r_x, float* r_y)
+{
+	Point2 mp;
+	if (Window* root = SceneTree::get_root()) {
+		mp = root->get_mouse_position();
+	}
+	if (r_x) {
+		*r_x = mp.x;
+	}
+	if (r_y) {
+		*r_y = mp.y;
+	}
+}
+
+VLTR_API void vltr_node_set_key_callback(VltrNode node, VltrKeyEventFn fn, void* user_data)
+{
+	Node* n = VoltaireCApi::resolve_node(node);
+	if (!n) {
+		return;
+	}
+	VoltaireCApi::InputCbEntry entry(nullptr, nullptr, nullptr, user_data);
+	if (const VoltaireCApi::InputCbEntry* prev = VoltaireCApi::s_input_callbacks.getptr(node)) {
+		entry = *prev;
+	}
+	std::get<0>(entry) = fn;
+	std::get<3>(entry) = user_data;
+	VoltaireCApi::s_input_callbacks[node] = entry;
+	n->set_input_callback(&VoltaireCApi::_c_node_input_thunk, nullptr);
+}
+
+VLTR_API void vltr_node_set_mouse_callbacks(
+	VltrNode node, VltrMouseButtonEventFn button_fn, VltrMouseMotionEventFn motion_fn, void* user_data)
+{
+	Node* n = VoltaireCApi::resolve_node(node);
+	if (!n) {
+		return;
+	}
+	VoltaireCApi::InputCbEntry entry(nullptr, nullptr, nullptr, user_data);
+	if (const VoltaireCApi::InputCbEntry* prev = VoltaireCApi::s_input_callbacks.getptr(node)) {
+		entry = *prev;
+	}
+	std::get<1>(entry) = button_fn;
+	std::get<2>(entry) = motion_fn;
+	std::get<3>(entry) = user_data;
+	VoltaireCApi::s_input_callbacks[node] = entry;
+	n->set_input_callback(&VoltaireCApi::_c_node_input_thunk, nullptr);
+}
+
+/* --- 2. Scene Tree & Generic Node Operations --- */
+
+VLTR_API bool vltr_node_is_valid(VltrNode node)
+{
+	return VoltaireCApi::resolve_node(node) != nullptr;
+}
+
+VLTR_API VltrNode vltr_node_create(const char* name, VltrNode parent)
+{
+	Node* n = memnew(Node);
+	VoltaireCApi::attach_to_parent(n, parent, name);
+	return VoltaireCApi::register_node(n);
+}
+
+VLTR_API VltrNode vltr_node_find(VltrNode from_or_zero, const char* path)
+{
+	if (!path || path[0] == '\0') {
+		return VLTR_NULL_NODE;
+	}
+	Node* base = (from_or_zero != 0) ? VoltaireCApi::resolve_node(from_or_zero) : SceneTree::get_root();
+	if (!base) {
+		return VLTR_NULL_NODE;
+	}
+	Node* found = base->get_node_or_null(NodePath(String::utf8(path)));
+	return VoltaireCApi::register_node(found);
+}
+
+VLTR_API VltrNode vltr_node_get_parent(VltrNode node)
+{
+	Node* n = VoltaireCApi::resolve_node(node);
+	return n ? VoltaireCApi::register_node(n->get_parent()) : VLTR_NULL_NODE;
+}
+
+VLTR_API int32_t vltr_node_get_child_count(VltrNode node)
+{
+	Node* n = VoltaireCApi::resolve_node(node);
+	return n ? static_cast<int32_t>(n->get_child_count(false)) : 0;
+}
+
+VLTR_API VltrNode vltr_node_get_child(VltrNode node, int32_t index)
+{
+	Node* n = VoltaireCApi::resolve_node(node);
+	if (!n || index < 0 || index >= n->get_child_count(false)) {
+		return VLTR_NULL_NODE;
+	}
+	return VoltaireCApi::register_node(n->get_child(index, false));
+}
+
+VLTR_API void vltr_node_add_child(VltrNode parent, VltrNode child)
+{
+	Node* p = VoltaireCApi::resolve_node(parent);
+	Node* c = VoltaireCApi::resolve_node(child);
+	if (!p || !c || p == c) {
+		return;
+	}
+	if (c->get_parent()) {
+		c->reparent(p, false);
+	} else {
+		p->add_child(c);
+	}
+}
+
+VLTR_API void vltr_node_set_name(VltrNode node, const char* name)
+{
+	Node* n = VoltaireCApi::resolve_node(node);
+	if (n && name) {
+		n->set_name(String::utf8(name));
+	}
+}
+
+VLTR_API int32_t vltr_node_get_name(VltrNode node, char* out_buf, int32_t buf_cap)
+{
+	Node* n = VoltaireCApi::resolve_node(node);
+	if (!n) {
+		if (out_buf && buf_cap > 0) {
+			out_buf[0] = '\0';
+		}
+		return 0;
+	}
+	CharString utf8 = String(n->get_name()).utf8();
+	int32_t len = static_cast<int32_t>(utf8.length());
+	if (out_buf && buf_cap > 0) {
+		int32_t copy_n = MIN(len, buf_cap - 1);
+		if (copy_n > 0) {
+			memcpy(out_buf, utf8.get_data(), (size_t)copy_n);
+		}
+		out_buf[copy_n] = '\0';
+	}
+	return len;
+}
+
+VLTR_API void vltr_node_set_visible(VltrNode node, bool visible)
+{
+	Node* n = VoltaireCApi::resolve_node(node);
+	if (!n) {
+		return;
+	}
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		n3->set_visible(visible);
+	} else if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+		ci->set_visible(visible);
+	}
+}
+
+VLTR_API bool vltr_node_is_visible(VltrNode node)
+{
+	Node* n = VoltaireCApi::resolve_node(node);
+	if (!n) {
+		return false;
+	}
+	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+		return n3->is_visible();
+	}
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+		return ci->is_visible();
+	}
+	return true;
+}
+
+VLTR_API void vltr_node_destroy(VltrNode node)
+{
+	if (Node* n = VoltaireCApi::resolve_node(node)) {
+		if (n != SceneTree::get_root()) {
+			n->queue_free();
+		}
+	}
+}
+
+/* --- 3. 2D Nodes, Immediate Canvas Drawing, Sprites & 2D Physics --- */
+
+VLTR_API VltrNode vltr_node2d_create(const char* name, VltrNode parent)
+{
+	Node2D* n = memnew(Node2D);
+	VoltaireCApi::attach_to_parent(n, parent, name);
+	return VoltaireCApi::register_node(n);
+}
+
+VLTR_API void vltr_node2d_set_position(VltrNode node, float x, float y)
+{
+	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+		n->set_position(Point2(x, y));
+	}
+}
+
+VLTR_API void vltr_node2d_get_position(VltrNode node, float* r_x, float* r_y)
+{
+	Point2 p;
+	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+		p = n->get_position();
+	}
+	if (r_x) *r_x = p.x;
+	if (r_y) *r_y = p.y;
+}
+
+VLTR_API void vltr_node2d_set_global_position(VltrNode node, float x, float y)
+{
+	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+		n->set_global_position(Point2(x, y));
+	}
+}
+
+VLTR_API void vltr_node2d_get_global_position(VltrNode node, float* r_x, float* r_y)
+{
+	Point2 p;
+	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+		p = n->get_global_position();
+	}
+	if (r_x) *r_x = p.x;
+	if (r_y) *r_y = p.y;
+}
+
+VLTR_API void vltr_node2d_set_rotation(VltrNode node, float radians)
+{
+	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+		n->set_rotation(radians);
+	}
+}
+
+VLTR_API float vltr_node2d_get_rotation(VltrNode node)
+{
+	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+		return n->get_rotation();
+	}
+	return 0.0f;
+}
+
+VLTR_API void vltr_node2d_set_scale(VltrNode node, float sx, float sy)
+{
+	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+		n->set_scale(Size2(sx, sy));
+	}
+}
+
+VLTR_API void vltr_node2d_set_z_index(VltrNode node, int32_t z_index)
+{
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(node))) {
+		ci->set_z_index(z_index);
+	}
+}
+
+VLTR_API void vltr_node2d_set_draw_callback(VltrNode node, VltrDraw2DFn fn, void* user_data)
+{
+	CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(node));
+	if (!ci) {
+		return;
+	}
+	if (fn) {
+		VoltaireCApi::s_draw_callbacks[node] = VoltaireCApi::DrawCbEntry(fn, user_data);
+		ci->draw_callback = &VoltaireCApi::_c_canvas_draw_thunk;
+		ci->queue_redraw();
+	} else {
+		VoltaireCApi::s_draw_callbacks.erase(node);
+		ci->draw_callback = nullptr;
+		ci->queue_redraw();
+	}
+}
+
+VLTR_API void vltr_node2d_queue_redraw(VltrNode node)
+{
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(node))) {
+		ci->queue_redraw();
+	}
+}
+
+VLTR_API void vltr_draw_rect(VltrNode canvas, float x, float y, float w, float h,
+	float r, float g, float b, float a, bool filled, float stroke_width)
+{
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(canvas))) {
+		ci->draw_rect(Rect2(Point2(x, y), Size2(w, h)), Color(r, g, b, a), filled, filled ? -1.0f : stroke_width);
+	}
+}
+
+VLTR_API void vltr_draw_circle(VltrNode canvas, float x, float y, float radius,
+	float r, float g, float b, float a)
+{
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(canvas))) {
+		ci->draw_circle(Point2(x, y), radius, Color(r, g, b, a));
+	}
+}
+
+VLTR_API void vltr_draw_line(VltrNode canvas, float x1, float y1, float x2, float y2,
+	float r, float g, float b, float a, float width)
+{
+	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(canvas))) {
+		ci->draw_line(Point2(x1, y1), Point2(x2, y2), Color(r, g, b, a), width);
+	}
+}
+
+VLTR_API void vltr_draw_text(VltrNode canvas, float x, float y, const char* utf8_text,
+	int32_t font_size, float r, float g, float b, float a)
+{
+	if (!utf8_text) {
+		return;
+	}
+	CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(canvas));
+	Ref<Font> font = ThemeDB::is_initialized() ? ThemeDB::get_fallback_font() : Ref<Font>();
+	if (ci && font.is_valid()) {
+		ci->draw_string(font.ptr(), Point2(x, y), String::utf8(utf8_text),
+			HORIZONTAL_ALIGNMENT_LEFT, -1.0f, MAX(8, font_size), Color(r, g, b, a));
+	}
+}
+
+VLTR_API void vltr_draw_texture_rect(VltrNode canvas, VltrResource texture,
+	float x, float y, float w, float h, float r, float g, float b, float a)
+{
+	CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(canvas));
+	Ref<Texture2D> tex = VoltaireCApi::resolve_resource(texture);
+	if (ci && tex.is_valid()) {
+		ci->draw_texture_rect(tex.ptr(), Rect2(Point2(x, y), Size2(w, h)), false, Color(r, g, b, a));
+	}
+}
+
+VLTR_API VltrResource vltr_texture2d_load(const char* res_or_abs_path)
+{
+	if (!res_or_abs_path || res_or_abs_path[0] == '\0') {
+		return VLTR_NULL_RES;
+	}
+	String path = String::utf8(res_or_abs_path);
+	String resolved = path.begins_with("res://") ? ProjectSettings::globalize_path(path) : path;
+	if (!FileAccess::exists(resolved)) {
+		resolved = ProjectSettings::globalize_path("res://" + path);
+	}
+	if (!FileAccess::exists(resolved)) {
+		return VLTR_NULL_RES;
+	}
+	Ref<Image> img = Image::load_from_file(resolved);
+	if (img.is_null() || img->is_empty()) {
+		return VLTR_NULL_RES;
+	}
+	Ref<ImageTexture> tex = ImageTexture::create_from_image(img);
+	return VoltaireCApi::register_resource(tex);
+}
+
+VLTR_API VltrNode vltr_sprite2d_create(const char* name, VltrResource texture, VltrNode parent)
+{
+	Sprite2D* sp = memnew(Sprite2D);
+	Ref<Texture2D> tex = VoltaireCApi::resolve_resource(texture);
+	if (tex.is_valid()) {
+		sp->set_texture(tex);
+	}
+	VoltaireCApi::attach_to_parent(sp, parent, name);
+	return VoltaireCApi::register_node(sp);
+}
+
+VLTR_API VltrNode vltr_body2d_create_box(const char* name, int32_t body_mode,
+	float x, float y, float w, float h, VltrNode parent)
+{
+	PhysicsBody2D::BodyMode mode = static_cast<PhysicsBody2D::BodyMode>(CLAMP(body_mode, 0, 3));
+	PhysicsBody2D* body = memnew(PhysicsBody2D(mode));
+	body->set_position(Point2(x, y));
+	CollisionShape2D* cs = memnew(CollisionShape2D);
+	Ref<Shape2D> rect = memnew(Shape2D(Shape2D::SHAPE_RECTANGLE));
+	rect->set_size(Size2(MAX(0.01f, w), MAX(0.01f, h)));
+	cs->set_shape(rect);
+	body->add_child(cs);
+	VoltaireCApi::attach_to_parent(body, parent, name);
+	return VoltaireCApi::register_node(body);
+}
+
+VLTR_API VltrNode vltr_body2d_create_circle(const char* name, int32_t body_mode,
+	float x, float y, float radius, VltrNode parent)
+{
+	PhysicsBody2D::BodyMode mode = static_cast<PhysicsBody2D::BodyMode>(CLAMP(body_mode, 0, 3));
+	PhysicsBody2D* body = memnew(PhysicsBody2D(mode));
+	body->set_position(Point2(x, y));
+	CollisionShape2D* cs = memnew(CollisionShape2D);
+	Ref<Shape2D> circle = memnew(Shape2D(Shape2D::SHAPE_CIRCLE));
+	circle->set_radius(MAX(0.01f, radius));
+	cs->set_shape(circle);
+	body->add_child(cs);
+	VoltaireCApi::attach_to_parent(body, parent, name);
+	return VoltaireCApi::register_node(body);
+}
+
+VLTR_API void vltr_body2d_set_velocity(VltrNode body, float vx, float vy)
+{
+	if (PhysicsBody2D* b = dynamic_cast<PhysicsBody2D*>(VoltaireCApi::resolve_node(body))) {
+		b->set_velocity(Vector2(vx, vy));
+	}
+}
+
+VLTR_API void vltr_body2d_get_velocity(VltrNode body, float* r_vx, float* r_vy)
+{
+	Vector2 v;
+	if (PhysicsBody2D* b = dynamic_cast<PhysicsBody2D*>(VoltaireCApi::resolve_node(body))) {
+		v = b->get_velocity();
+	}
+	if (r_vx) *r_vx = v.x;
+	if (r_vy) *r_vy = v.y;
+}
+
+VLTR_API bool vltr_body2d_move_and_slide(VltrNode body)
+{
+	if (PhysicsBody2D* b = dynamic_cast<PhysicsBody2D*>(VoltaireCApi::resolve_node(body))) {
+		return b->move_and_slide();
+	}
+	return false;
+}
+
+VLTR_API bool vltr_body2d_is_on_floor(VltrNode body)
+{
+	if (PhysicsBody2D* b = dynamic_cast<PhysicsBody2D*>(VoltaireCApi::resolve_node(body))) {
+		return b->is_on_floor();
+	}
+	return false;
+}
+
+/* --- 4. 3D World, Environment, Lights, Camera3D, PBR Materials & Jolt Physics --- */
+
+VLTR_API VltrNode vltr_node3d_create(const char* name, VltrNode parent)
+{
+	Node3D* n = memnew(Node3D);
+	VoltaireCApi::attach_to_parent(n, parent, name);
+	return VoltaireCApi::register_node(n);
+}
+
+VLTR_API void vltr_node3d_set_position(VltrNode node, float x, float y, float z)
+{
+	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+		n->set_position(Vector3(x, y, z));
+	}
+}
+
+VLTR_API void vltr_node3d_get_position(VltrNode node, float* r_x, float* r_y, float* r_z)
+{
+	Vector3 p;
+	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+		p = n->get_position();
+	}
+	if (r_x) *r_x = p.x;
+	if (r_y) *r_y = p.y;
+	if (r_z) *r_z = p.z;
+}
+
+VLTR_API void vltr_node3d_set_global_position(VltrNode node, float x, float y, float z)
+{
+	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+		n->set_global_position(Vector3(x, y, z));
+	}
+}
+
+VLTR_API void vltr_node3d_get_global_position(VltrNode node, float* r_x, float* r_y, float* r_z)
+{
+	Vector3 p;
+	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+		p = n->get_global_position();
+	}
+	if (r_x) *r_x = p.x;
+	if (r_y) *r_y = p.y;
+	if (r_z) *r_z = p.z;
+}
+
+VLTR_API void vltr_node3d_set_rotation(VltrNode node, float rx, float ry, float rz)
+{
+	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+		n->set_rotation(Vector3(rx, ry, rz));
+	}
+}
+
+VLTR_API void vltr_node3d_get_rotation(VltrNode node, float* r_rx, float* r_ry, float* r_rz)
+{
+	Vector3 r;
+	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+		r = n->get_rotation();
+	}
+	if (r_rx) *r_rx = r.x;
+	if (r_ry) *r_ry = r.y;
+	if (r_rz) *r_rz = r.z;
+}
+
+VLTR_API void vltr_node3d_set_scale(VltrNode node, float sx, float sy, float sz)
+{
+	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+		n->set_scale(Vector3(sx, sy, sz));
+	}
+}
+
+VLTR_API void vltr_node3d_look_at_from(VltrNode node,
+	float eye_x, float eye_y, float eye_z, float target_x, float target_y, float target_z)
+{
+	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+		n->look_at_from_position(Vector3(eye_x, eye_y, eye_z), Vector3(target_x, target_y, target_z));
+	}
+}
+
+VLTR_API VltrNode vltr_environment_create(const char* name,
+	float bg_r, float bg_g, float bg_b,
+	float amb_r, float amb_g, float amb_b, float amb_energy, VltrNode parent)
+{
+	Ref<Environment> env;
+	env.instantiate();
+	env->set_background(Environment::BG_COLOR);
+	env->set_bg_color(Color(bg_r, bg_g, bg_b, 1.0f));
+	env->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);
+	env->set_ambient_light_color(Color(amb_r, amb_g, amb_b, 1.0f));
+	env->set_ambient_light_energy(amb_energy);
+	env->set_tonemapper(Environment::TONE_MAPPER_FILMIC);
+
+	WorldEnvironment* we = memnew(WorldEnvironment);
+	we->set_environment(env);
+	VoltaireCApi::attach_to_parent(we, parent, (name && name[0]) ? name : "WorldEnvironment");
+	return VoltaireCApi::register_node(we);
+}
+
+VLTR_API VltrNode vltr_camera3d_create(const char* name,
+	float fov_deg, float near_z, float far_z, bool make_current, VltrNode parent)
+{
+	Camera3D* cam = memnew(Camera3D);
+	cam->set_perspective(fov_deg, MAX(0.01f, near_z), MAX(1.0f, far_z));
+	VoltaireCApi::attach_to_parent(cam, parent, (name && name[0]) ? name : "Camera3D");
+	if (make_current) {
+		cam->make_current();
+	}
+	return VoltaireCApi::register_node(cam);
+}
+
+VLTR_API void vltr_camera3d_set_current(VltrNode camera, bool current)
+{
+	if (Camera3D* cam = dynamic_cast<Camera3D*>(VoltaireCApi::resolve_node(camera))) {
+		if (current) {
+			cam->make_current();
+		} else {
+			cam->clear_current();
+		}
+	}
+}
+
+VLTR_API VltrNode vltr_light3d_create_directional(const char* name,
+	float r, float g, float b, float energy, bool shadows, VltrNode parent)
+{
+	Light3D* sun = memnew(Light3D(RSE::LIGHT_DIRECTIONAL));
+	sun->set_color(Color(r, g, b, 1.0f));
+	sun->set_param(Light3D::PARAM_ENERGY, energy);
+	sun->set_shadow(shadows);
+	VoltaireCApi::attach_to_parent(sun, parent, (name && name[0]) ? name : "DirectionalLight3D");
+	return VoltaireCApi::register_node(sun);
+}
+
+VLTR_API VltrNode vltr_light3d_create_omni(const char* name,
+	float x, float y, float z, float r, float g, float b, float energy, float range, VltrNode parent)
+{
+	Light3D* omni = memnew(Light3D(RSE::LIGHT_OMNI));
+	omni->set_position(Vector3(x, y, z));
+	omni->set_color(Color(r, g, b, 1.0f));
+	omni->set_param(Light3D::PARAM_ENERGY, energy);
+	omni->set_param(Light3D::PARAM_RANGE, MAX(0.1f, range));
+	VoltaireCApi::attach_to_parent(omni, parent, (name && name[0]) ? name : "OmniLight3D");
+	return VoltaireCApi::register_node(omni);
+}
+
+VLTR_API void vltr_light3d_set_color_energy(VltrNode light, float r, float g, float b, float energy)
+{
+	if (Light3D* l = dynamic_cast<Light3D*>(VoltaireCApi::resolve_node(light))) {
+		l->set_color(Color(r, g, b, 1.0f));
+		l->set_param(Light3D::PARAM_ENERGY, energy);
+	}
+}
+
+VLTR_API VltrResource vltr_material3d_create(
+	float r, float g, float b, float roughness, float metallic,
+	float em_r, float em_g, float em_b, float em_energy)
+{
+	Ref<StandardMaterial3D> mat;
+	mat.instantiate();
+	mat->set_albedo(Color(r, g, b, 1.0f));
+	mat->set_roughness(CLAMP(roughness, 0.0f, 1.0f));
+	mat->set_metallic(CLAMP(metallic, 0.0f, 1.0f));
+	if (em_r > 0.0f || em_g > 0.0f || em_b > 0.0f) {
+		mat->set_feature(StandardMaterial3D::FEATURE_EMISSION, true);
+		mat->set_emission(Color(em_r, em_g, em_b, 1.0f));
+		mat->set_emission_energy_multiplier(em_energy);
+	}
+	return VoltaireCApi::register_resource(mat);
+}
+
+VLTR_API void vltr_material3d_set_albedo(VltrResource mat, float r, float g, float b, float a)
+{
+	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	if (m.is_valid()) {
+		m->set_albedo(Color(r, g, b, a));
+	}
+}
+
+VLTR_API void vltr_material3d_set_emission(VltrResource mat, float r, float g, float b, float energy)
+{
+	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	if (m.is_valid()) {
+		const bool enable = (r > 0.0f || g > 0.0f || b > 0.0f) && energy > 0.0f;
+		m->set_feature(StandardMaterial3D::FEATURE_EMISSION, enable);
+		if (enable) {
+			m->set_emission(Color(r, g, b, 1.0f));
+			m->set_emission_energy_multiplier(energy);
+		}
+	}
+}
+
+static void _apply_material_to_node3d(Node* p_node, const Ref<StandardMaterial3D>& p_mat)
+{
+	if (!p_node) {
+		return;
+	}
+	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+		mi->set_material_override(p_mat);
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		if (MeshInstance3D* child_mi = dynamic_cast<MeshInstance3D*>(p_node->get_child(i, false))) {
+			child_mi->set_material_override(p_mat);
+		}
+	}
+}
+
+VLTR_API void vltr_node3d_set_material(VltrNode mesh_or_body, VltrResource mat)
+{
+	Node* n = VoltaireCApi::resolve_node(mesh_or_body);
+	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	_apply_material_to_node3d(n, m);
+}
+
+VLTR_API VltrNode vltr_mesh3d_create_box(
+	const char* name, float sx, float sy, float sz, VltrResource mat, VltrNode parent)
+{
+	MeshInstance3D* mi = memnew(MeshInstance3D);
+	Ref<PrimitiveMesh> box = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));
+	box->set_size(Vector3(MAX(0.005f, sx), MAX(0.005f, sy), MAX(0.005f, sz)));
+	mi->set_mesh(box);
+	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	if (m.is_valid()) {
+		mi->set_material_override(m);
+	}
+	VoltaireCApi::attach_to_parent(mi, parent, name);
+	return VoltaireCApi::register_node(mi);
+}
+
+VLTR_API VltrNode vltr_mesh3d_create_sphere(
+	const char* name, float radius, VltrResource mat, VltrNode parent)
+{
+	MeshInstance3D* mi = memnew(MeshInstance3D);
+	Ref<PrimitiveMesh> sph = memnew(PrimitiveMesh(PrimitiveMesh::MESH_SPHERE));
+	float r = MAX(0.005f, radius);
+	sph->set_radius(r);
+	sph->set_height(r * 2.0f);
+	mi->set_mesh(sph);
+	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	if (m.is_valid()) {
+		mi->set_material_override(m);
+	}
+	VoltaireCApi::attach_to_parent(mi, parent, name);
+	return VoltaireCApi::register_node(mi);
+}
+
+VLTR_API VltrNode vltr_mesh3d_create_capsule(
+	const char* name, float radius, float height, VltrResource mat, VltrNode parent)
+{
+	MeshInstance3D* mi = memnew(MeshInstance3D);
+	Ref<PrimitiveMesh> cap = memnew(PrimitiveMesh(PrimitiveMesh::MESH_CAPSULE));
+	float r = MAX(0.005f, radius);
+	cap->set_radius(r);
+	cap->set_height(MAX(r * 2.0f, height));
+	mi->set_mesh(cap);
+	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	if (m.is_valid()) {
+		mi->set_material_override(m);
+	}
+	VoltaireCApi::attach_to_parent(mi, parent, name);
+	return VoltaireCApi::register_node(mi);
+}
+
+VLTR_API VltrNode vltr_body3d_create_box(const char* name, int32_t body_mode,
+	float x, float y, float z, float sx, float sy, float sz, VltrResource mat, VltrNode parent)
+{
+	PhysicsBody3D::BodyMode mode = static_cast<PhysicsBody3D::BodyMode>(CLAMP(body_mode, 0, 3));
+	PhysicsBody3D* body = memnew(PhysicsBody3D(mode));
+	body->set_position(Vector3(x, y, z));
+	Vector3 sz_vec(MAX(0.01f, sx), MAX(0.01f, sy), MAX(0.01f, sz));
+
+	CollisionShape3D* cs = memnew(CollisionShape3D);
+	Ref<Shape3D> box_sh = memnew(Shape3D(Shape3D::SHAPE_BOX));
+	box_sh->set_size(sz_vec);
+	cs->set_shape(box_sh);
+	body->add_child(cs);
+
+	MeshInstance3D* mi = memnew(MeshInstance3D);
+	mi->set_name("BodyMesh");
+	Ref<PrimitiveMesh> box_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_BOX));
+	box_mesh->set_size(sz_vec);
+	mi->set_mesh(box_mesh);
+	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	if (m.is_valid()) {
+		mi->set_material_override(m);
+	}
+	body->add_child(mi);
+
+	VoltaireCApi::attach_to_parent(body, parent, name);
+	return VoltaireCApi::register_node(body);
+}
+
+VLTR_API VltrNode vltr_body3d_create_sphere(const char* name, int32_t body_mode,
+	float x, float y, float z, float radius, VltrResource mat, VltrNode parent)
+{
+	PhysicsBody3D::BodyMode mode = static_cast<PhysicsBody3D::BodyMode>(CLAMP(body_mode, 0, 3));
+	PhysicsBody3D* body = memnew(PhysicsBody3D(mode));
+	body->set_position(Vector3(x, y, z));
+	float r = MAX(0.01f, radius);
+
+	CollisionShape3D* cs = memnew(CollisionShape3D);
+	Ref<Shape3D> sh = memnew(Shape3D(Shape3D::SHAPE_SPHERE));
+	sh->set_radius(r);
+	cs->set_shape(sh);
+	body->add_child(cs);
+
+	MeshInstance3D* mi = memnew(MeshInstance3D);
+	mi->set_name("BodyMesh");
+	Ref<PrimitiveMesh> sph_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_SPHERE));
+	sph_mesh->set_radius(r);
+	sph_mesh->set_height(r * 2.0f);
+	mi->set_mesh(sph_mesh);
+	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	if (m.is_valid()) {
+		mi->set_material_override(m);
+	}
+	body->add_child(mi);
+
+	VoltaireCApi::attach_to_parent(body, parent, name);
+	return VoltaireCApi::register_node(body);
+}
+
+VLTR_API VltrNode vltr_body3d_create_capsule(const char* name, int32_t body_mode,
+	float x, float y, float z, float radius, float height, VltrResource mat, VltrNode parent)
+{
+	PhysicsBody3D::BodyMode mode = static_cast<PhysicsBody3D::BodyMode>(CLAMP(body_mode, 0, 3));
+	PhysicsBody3D* body = memnew(PhysicsBody3D(mode));
+	body->set_position(Vector3(x, y, z));
+	if (mode == PhysicsBody3D::MODE_CHARACTER) {
+		body->set_floor_snap_length(0.30f);
+	}
+	float r = MAX(0.01f, radius);
+	float h = MAX(r * 2.0f, height);
+
+	CollisionShape3D* cs = memnew(CollisionShape3D);
+	Ref<Shape3D> sh = memnew(Shape3D(Shape3D::SHAPE_CAPSULE));
+	sh->set_radius(r);
+	sh->set_height(h);
+	cs->set_shape(sh);
+	body->add_child(cs);
+
+	MeshInstance3D* mi = memnew(MeshInstance3D);
+	mi->set_name("BodyMesh");
+	Ref<PrimitiveMesh> cap_mesh = memnew(PrimitiveMesh(PrimitiveMesh::MESH_CAPSULE));
+	cap_mesh->set_radius(r);
+	cap_mesh->set_height(h);
+	mi->set_mesh(cap_mesh);
+	Ref<StandardMaterial3D> m = VoltaireCApi::resolve_resource(mat);
+	if (m.is_valid()) {
+		mi->set_material_override(m);
+	}
+	body->add_child(mi);
+
+	VoltaireCApi::attach_to_parent(body, parent, name);
+	return VoltaireCApi::register_node(body);
+}
+
+VLTR_API void vltr_body3d_set_velocity(VltrNode body, float vx, float vy, float vz)
+{
+	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+		b->set_velocity(Vector3(vx, vy, vz));
+	}
+}
+
+VLTR_API void vltr_body3d_get_velocity(VltrNode body, float* r_vx, float* r_vy, float* r_vz)
+{
+	Vector3 v;
+	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+		v = b->get_velocity();
+	}
+	if (r_vx) *r_vx = v.x;
+	if (r_vy) *r_vy = v.y;
+	if (r_vz) *r_vz = v.z;
+}
+
+VLTR_API bool vltr_body3d_move_and_slide(VltrNode body)
+{
+	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+		return b->move_and_slide();
+	}
+	return false;
+}
+
+VLTR_API bool vltr_body3d_is_on_floor(VltrNode body)
+{
+	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+		return b->is_on_floor();
+	}
+	return false;
+}
+
+VLTR_API void vltr_body3d_set_mass(VltrNode body, float mass)
+{
+	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+		b->set_mass(MAX(0.001f, mass));
+	}
+}
+
+VLTR_API void vltr_body3d_apply_impulse(VltrNode body, float ix, float iy, float iz)
+{
+	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+		b->apply_central_impulse(Vector3(ix, iy, iz));
+	}
+}
+
+VLTR_API void vltr_physics_flush_transforms(void)
+{
+	SceneTree::flush_transform_notifications();
+}
+
+/* --- Cross-Platform Runtime Function Loader (passed to vltr_game_init) --- */
+
+VLTR_API VltrProc vltr_get_proc_address(const char* proc_name)
+{
+	if (!proc_name || proc_name[0] == '\0') {
+		return nullptr;
+	}
+#define VLTR_PROC_ENTRY(m_sym) \
+	if (strcmp(proc_name, #m_sym) == 0) { \
+		return reinterpret_cast<VltrProc>(&m_sym); \
+	}
+
+	VLTR_PROC_ENTRY(vltr_abi_version)
+	VLTR_PROC_ENTRY(vltr_get_proc_address)
+	VLTR_PROC_ENTRY(vltr_log)
+	VLTR_PROC_ENTRY(vltr_log_error)
+	VLTR_PROC_ENTRY(vltr_time_seconds)
+	VLTR_PROC_ENTRY(vltr_is_editor_preview)
+	VLTR_PROC_ENTRY(vltr_quit)
+	VLTR_PROC_ENTRY(vltr_root)
+	VLTR_PROC_ENTRY(vltr_window_set_title)
+	VLTR_PROC_ENTRY(vltr_window_get_size)
+	VLTR_PROC_ENTRY(vltr_key_down)
+	VLTR_PROC_ENTRY(vltr_mouse_down)
+	VLTR_PROC_ENTRY(vltr_mouse_position)
+	VLTR_PROC_ENTRY(vltr_node_set_key_callback)
+	VLTR_PROC_ENTRY(vltr_node_set_mouse_callbacks)
+	VLTR_PROC_ENTRY(vltr_node_is_valid)
+	VLTR_PROC_ENTRY(vltr_node_create)
+	VLTR_PROC_ENTRY(vltr_node_find)
+	VLTR_PROC_ENTRY(vltr_node_get_parent)
+	VLTR_PROC_ENTRY(vltr_node_get_child_count)
+	VLTR_PROC_ENTRY(vltr_node_get_child)
+	VLTR_PROC_ENTRY(vltr_node_add_child)
+	VLTR_PROC_ENTRY(vltr_node_set_name)
+	VLTR_PROC_ENTRY(vltr_node_get_name)
+	VLTR_PROC_ENTRY(vltr_node_set_visible)
+	VLTR_PROC_ENTRY(vltr_node_is_visible)
+	VLTR_PROC_ENTRY(vltr_node_destroy)
+	VLTR_PROC_ENTRY(vltr_node2d_create)
+	VLTR_PROC_ENTRY(vltr_node2d_set_position)
+	VLTR_PROC_ENTRY(vltr_node2d_get_position)
+	VLTR_PROC_ENTRY(vltr_node2d_set_global_position)
+	VLTR_PROC_ENTRY(vltr_node2d_get_global_position)
+	VLTR_PROC_ENTRY(vltr_node2d_set_rotation)
+	VLTR_PROC_ENTRY(vltr_node2d_get_rotation)
+	VLTR_PROC_ENTRY(vltr_node2d_set_scale)
+	VLTR_PROC_ENTRY(vltr_node2d_set_z_index)
+	VLTR_PROC_ENTRY(vltr_node2d_set_draw_callback)
+	VLTR_PROC_ENTRY(vltr_node2d_queue_redraw)
+	VLTR_PROC_ENTRY(vltr_draw_rect)
+	VLTR_PROC_ENTRY(vltr_draw_circle)
+	VLTR_PROC_ENTRY(vltr_draw_line)
+	VLTR_PROC_ENTRY(vltr_draw_text)
+	VLTR_PROC_ENTRY(vltr_draw_texture_rect)
+	VLTR_PROC_ENTRY(vltr_texture2d_load)
+	VLTR_PROC_ENTRY(vltr_sprite2d_create)
+	VLTR_PROC_ENTRY(vltr_body2d_create_box)
+	VLTR_PROC_ENTRY(vltr_body2d_create_circle)
+	VLTR_PROC_ENTRY(vltr_body2d_set_velocity)
+	VLTR_PROC_ENTRY(vltr_body2d_get_velocity)
+	VLTR_PROC_ENTRY(vltr_body2d_move_and_slide)
+	VLTR_PROC_ENTRY(vltr_body2d_is_on_floor)
+	VLTR_PROC_ENTRY(vltr_node3d_create)
+	VLTR_PROC_ENTRY(vltr_node3d_set_position)
+	VLTR_PROC_ENTRY(vltr_node3d_get_position)
+	VLTR_PROC_ENTRY(vltr_node3d_set_global_position)
+	VLTR_PROC_ENTRY(vltr_node3d_get_global_position)
+	VLTR_PROC_ENTRY(vltr_node3d_set_rotation)
+	VLTR_PROC_ENTRY(vltr_node3d_get_rotation)
+	VLTR_PROC_ENTRY(vltr_node3d_set_scale)
+	VLTR_PROC_ENTRY(vltr_node3d_look_at_from)
+	VLTR_PROC_ENTRY(vltr_environment_create)
+	VLTR_PROC_ENTRY(vltr_camera3d_create)
+	VLTR_PROC_ENTRY(vltr_camera3d_set_current)
+	VLTR_PROC_ENTRY(vltr_light3d_create_directional)
+	VLTR_PROC_ENTRY(vltr_light3d_create_omni)
+	VLTR_PROC_ENTRY(vltr_light3d_set_color_energy)
+	VLTR_PROC_ENTRY(vltr_material3d_create)
+	VLTR_PROC_ENTRY(vltr_material3d_set_albedo)
+	VLTR_PROC_ENTRY(vltr_material3d_set_emission)
+	VLTR_PROC_ENTRY(vltr_node3d_set_material)
+	VLTR_PROC_ENTRY(vltr_mesh3d_create_box)
+	VLTR_PROC_ENTRY(vltr_mesh3d_create_sphere)
+	VLTR_PROC_ENTRY(vltr_mesh3d_create_capsule)
+	VLTR_PROC_ENTRY(vltr_body3d_create_box)
+	VLTR_PROC_ENTRY(vltr_body3d_create_sphere)
+	VLTR_PROC_ENTRY(vltr_body3d_create_capsule)
+	VLTR_PROC_ENTRY(vltr_body3d_set_velocity)
+	VLTR_PROC_ENTRY(vltr_body3d_get_velocity)
+	VLTR_PROC_ENTRY(vltr_body3d_move_and_slide)
+	VLTR_PROC_ENTRY(vltr_body3d_is_on_floor)
+	VLTR_PROC_ENTRY(vltr_body3d_set_mass)
+	VLTR_PROC_ENTRY(vltr_body3d_apply_impulse)
+	VLTR_PROC_ENTRY(vltr_physics_flush_transforms)
+#undef VLTR_PROC_ENTRY
+	return nullptr;
+}
+
+} // extern "C"

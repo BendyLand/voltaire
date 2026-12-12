@@ -723,7 +723,7 @@ void _collect_game_cpp_sources_dir(const String& p_dir, bool p_recurse, Vector<S
 				if (p_recurse && !item.begins_with(".")) {
 					subdirs.push_back(p_dir.path_join(item));
 				}
-			} else if (item.to_lower().ends_with(".cpp")) {
+			} else if (item.to_lower().ends_with(".cpp") || item.to_lower().ends_with(".c")) {
 				files.push_back(p_dir.path_join(item));
 			}
 		}
@@ -930,6 +930,13 @@ String _voltaire_sdk_cache_base_dir(const String& p_fallback_dir)
 
 namespace GameModule
 {
+String derive_c_compiler(const String& p_cxx_bin, bool p_use_msvc_cl);
+void build_c_compile_args(const Vector<String>& p_sdk_flags, bool p_use_msvc_cl,
+	const String& p_clean_dir, const String& p_src, const String& p_obj_path,
+	const String& p_dep_path, List<String>& r_args);
+bool try_build_foreign_c_abi_project(
+	const String& p_clean_dir, const String& p_engine_root, const String& p_out_so, bool& r_attempted);
+
 bool build_project(const String& p_project_dir, const String& p_project_name)
 {
 	if (!_host_supports_cpp_builds()) {
@@ -967,19 +974,42 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 		}
 	}
 
-	Vector<String> sources;
-	_collect_game_cpp_sources_dir(clean_dir, false, sources);
-	_collect_game_cpp_sources_dir(clean_dir.path_join("src"), true, sources);
-	if (sources.is_empty()) {
-		OS::print("No C++ sources (e.g. game.cpp) found in %s; nothing to compile yet.\n",
-			clean_dir.utf8().get_data());
-		return true;
-	}
-
 	String engine_root = _detect_voltaire_engine_root();
 	if (engine_root.is_empty()) {
 		OS::printerr("GameModule::build_project: Could not locate Voltaire engine root. Set VOLTAIRE_ROOT.\n");
 		return false;
+	}
+	String out_dir = clean_dir.path_join("bin");
+#if defined(WINDOWS_ENABLED)
+	String out_so = out_dir.path_join("game.dll");
+#elif defined(MACOS_ENABLED)
+	String out_so = out_dir.path_join("libgame.dylib");
+#else
+	String out_so = out_dir.path_join("libgame.so");
+#endif
+
+	Vector<String> sources;
+	_collect_game_cpp_sources_dir(clean_dir, false, sources);
+	_collect_game_cpp_sources_dir(clean_dir.path_join("src"), true, sources);
+	if (sources.is_empty()) {
+		bool foreign_attempted = false;
+		bool foreign_ok = try_build_foreign_c_abi_project(clean_dir, engine_root, out_so, foreign_attempted);
+		if (foreign_attempted) {
+			if (foreign_ok) {
+				OS::print("Built %s\n", out_so.utf8().get_data());
+			}
+			return foreign_ok;
+		}
+		OS::print("No C/C++ or C-ABI module sources found in %s; nothing to compile yet.\n",
+			clean_dir.utf8().get_data());
+		return true;
+	}
+	bool any_cpp = false;
+	for (int i = 0; i < sources.size(); i++) {
+		if (!sources[i].to_lower().ends_with(".c")) {
+			any_cpp = true;
+			break;
+		}
 	}
 
 	String raw_cxxflags;
@@ -1154,6 +1184,7 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 		h = _fnv1a_mix_str(h, sdk_flags[i]);
 	}
 	static const char* const k_sdk_headers[] = {
+		"core/voltaire_c.h",
 		"core/voltaire_game.h",
 		"core/typedefs.h",
 		"core/os/memory.h",
@@ -1180,7 +1211,6 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 	}
 	String sdk_hash_hex = String::num_uint64(h, 16);
 
-	String out_dir = clean_dir.path_join("bin");
 	String obj_dir = out_dir.path_join(".obj_" + sdk_hash_hex);
 	DirAccess::make_dir_recursive_absolute(obj_dir);
 
@@ -1189,8 +1219,8 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 	String pch_dir = cache_base.path_join("voltaire_game_sdk_" + sdk_hash_hex);
 	String pch_hdr = pch_dir.path_join("core/voltaire_game.h");
 	String pch_gch = pch_hdr + (is_clang ? ".pch" : ".gch");
-	bool has_pch = !use_msvc_cl && FileAccess::exists(pch_gch);
-	if (!use_msvc_cl && !has_pch && FileAccess::exists(sdk_src_hdr)) {
+	bool has_pch = any_cpp && !use_msvc_cl && FileAccess::exists(pch_gch);
+	if (any_cpp && !use_msvc_cl && !has_pch && FileAccess::exists(sdk_src_hdr)) {
 		DirAccess::make_dir_recursive_absolute(pch_dir.path_join("core"));
 		String hdr_contents = FileAccess::get_file_as_string(sdk_src_hdr);
 		{
@@ -1233,13 +1263,6 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 		}
 	}
 
-#if defined(WINDOWS_ENABLED)
-	String out_so = out_dir.path_join("game.dll");
-#elif defined(MACOS_ENABLED)
-	String out_so = out_dir.path_join("libgame.dylib");
-#else
-	String out_so = out_dir.path_join("libgame.so");
-#endif
 	uint64_t pch_mtime = has_pch ? _file_mtime_ns(pch_gch) : 0;
 	const char* obj_ext = use_msvc_cl ? ".obj" : ".o";
 
@@ -1284,14 +1307,18 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 	OS::print("Building %s (%d/%d source file(s) changed) ...\n",
 		out_so.utf8().get_data(), dirty_indices.size(), sources.size());
 
+	const String cc_bin = derive_c_compiler(cxx_bin, use_msvc_cl);
 	for (int d = 0; d < dirty_indices.size(); d++) {
 		int idx = dirty_indices[d];
 		const String& src = sources[idx];
 		const String& obj_path = obj_paths[idx];
 		String dep_path = obj_path + ".d";
+		const bool is_c_src = src.to_lower().ends_with(".c");
 
 		List<String> c_args;
-		if (use_msvc_cl) {
+		if (is_c_src) {
+			build_c_compile_args(sdk_flags, use_msvc_cl, clean_dir, src, obj_path, dep_path, c_args);
+		} else if (use_msvc_cl) {
 			for (int i = 0; i < sdk_flags.size(); i++) {
 				c_args.push_back(sdk_flags[i]);
 			}
@@ -1325,7 +1352,7 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 
 		String pipe_out;
 		int rc = 0;
-		Error err = OS::execute(cxx_bin, c_args, &pipe_out, &rc, true);
+		Error err = OS::execute(is_c_src ? cc_bin : cxx_bin, c_args, &pipe_out, &rc, true);
 		if (!pipe_out.strip_edges().is_empty()) {
 			OS::printerr("%s\n", pipe_out.utf8().get_data());
 		}
@@ -1381,7 +1408,7 @@ bool build_project(const String& p_project_dir, const String& p_project_name)
 
 	String link_out;
 	int link_rc = 0;
-	Error link_err = OS::execute(cxx_bin, link_args, &link_out, &link_rc, true);
+	Error link_err = OS::execute(any_cpp ? cxx_bin : cc_bin, link_args, &link_out, &link_rc, true);
 	if (!link_out.strip_edges().is_empty()) {
 		OS::printerr("%s\n", link_out.utf8().get_data());
 	}
@@ -1564,9 +1591,19 @@ bool _ensure_project_build_script(const String& p_project_dir, const String& p_p
 	return wrote_any;
 }
 
+static bool _is_native_module_source_name(const String& p_lower)
+{
+	return p_lower.ends_with(".c") || p_lower.ends_with(".cpp") || p_lower.ends_with(".odin") ||
+		p_lower.ends_with(".zig") || p_lower.ends_with(".rs") || p_lower.ends_with(".nim") ||
+		p_lower.ends_with(".c3");
+}
+
 bool _project_has_cpp_sources(const String& p_clean_dir)
 {
-	if (FileAccess::exists(p_clean_dir.path_join("game.cpp"))) {
+	if (FileAccess::exists(p_clean_dir.path_join("game.cpp")) ||
+		FileAccess::exists(p_clean_dir.path_join("game.c")) ||
+		FileAccess::exists(p_clean_dir.path_join("Cargo.toml")) ||
+		FileAccess::exists(p_clean_dir.path_join("build.zig"))) {
 		return true;
 	}
 	const String dirs_to_check[2] = { p_clean_dir, p_clean_dir.path_join("src") };
@@ -1581,7 +1618,7 @@ bool _project_has_cpp_sources(const String& p_clean_dir)
 		da->list_dir_begin();
 		String item = da->get_next();
 		while (!item.is_empty()) {
-			if (!da->current_is_dir() && item.to_lower().ends_with(".cpp")) {
+			if (!da->current_is_dir() && _is_native_module_source_name(item.to_lower())) {
 				da->list_dir_end();
 				return true;
 			}
@@ -2153,7 +2190,7 @@ bool _is_project_cpp_build_stale(const String& p_project_dir)
 		while (!item.is_empty()) {
 			if (!da->current_is_dir()) {
 				String low = item.to_lower();
-				if (low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp")) {
+				if (_is_native_module_source_name(low) || low.ends_with(".h") || low.ends_with(".hpp")) {
 					uint64_t mt = _file_mtime_ns(dirs_to_check[d].path_join(item));
 					if (mt > lib_mtime) {
 						da->list_dir_end();
@@ -2842,7 +2879,7 @@ void _collect_project_cpp_files(
 		while (!it.is_empty()) {
 			if (!da->current_is_dir()) {
 				String low = it.to_lower();
-				if (low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp")) {
+				if (_is_native_module_source_name(low) || low.ends_with(".h") || low.ends_with(".hpp")) {
 					String fp = dirs[d].path_join(it);
 					if (!r_files.has(fp)) {
 						r_files.push_back(fp);
@@ -4464,7 +4501,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	for (uint32_t i = 0; i < data->files.size(); i++) {
 		if (!data->files[i].second.first) {
 			String fn = data->files[i].first.first.to_lower();
-			if (fn.ends_with(".lua") || fn.ends_with(".vscript") || fn.ends_with(".cpp") || fn.ends_with(".gd")) {
+			if (fn.ends_with(".lua") || fn.ends_with(".vscript") || _is_native_module_source_name(fn) || fn.ends_with(".gd")) {
 				open_text_file(data->files[i].first.second);
 				break;
 			}
@@ -7333,7 +7370,7 @@ void EditorUI::_save_all()
 	bool saved_lua = false;
 	if (!data->open_file_path.is_empty() && data->script_dirty) {
 		String low = data->open_file_path.to_lower();
-		saved_cpp = low.ends_with(".cpp") || low.ends_with(".h") || low.ends_with(".hpp");
+		saved_cpp = _is_native_module_source_name(low) || low.ends_with(".h") || low.ends_with(".hpp");
 		saved_lua = low.ends_with(".lua");
 		save_open_text_file();
 	}

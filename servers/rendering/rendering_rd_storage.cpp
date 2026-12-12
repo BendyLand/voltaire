@@ -2825,6 +2825,8 @@ void RenderingDevice::_texture_copy_shared(
 	DEV_ASSERT(p_src_texture->owner.is_null());
 	DEV_ASSERT(p_dst_texture->owner == p_src_texture_rid);
 
+	_check_transfer_worker_texture(p_src_texture);
+
 	bool src_made_mutable = _texture_make_mutable(p_src_texture, p_src_texture_rid);
 	bool dst_made_mutable = _texture_make_mutable(p_dst_texture, p_dst_texture_rid);
 	if (src_made_mutable || dst_made_mutable) {
@@ -4502,6 +4504,7 @@ RID RenderingDevice::uniform_set_create(
 				bu.ids.push_back(texture->driver_id);
 				referenced_resources.push_back(texture_rid);
 
+				_check_transfer_worker_texture(texture);
 				_texture_make_mutable(texture, texture_rid);
 				if (texture->draw_tracker != nullptr) {
 					std::get<5>(uniform_set).push_back(texture->draw_tracker);
@@ -4523,6 +4526,7 @@ RID RenderingDevice::uniform_set_create(
 				bu.ids.push_back(texture->driver_id);
 				referenced_resources.push_back(texture_rid);
 
+				_check_transfer_worker_texture(texture);
 				_texture_make_mutable(texture, texture_rid);
 				if (texture->draw_tracker != nullptr) {
 					std::get<5>(uniform_set).push_back(texture->draw_tracker);
@@ -4544,6 +4548,7 @@ RID RenderingDevice::uniform_set_create(
 				bu.ids.push_back(texture->driver_id);
 				referenced_resources.push_back(texture_rid);
 
+				_check_transfer_worker_texture(texture);
 				_texture_make_mutable(texture, texture_rid);
 				if (texture->draw_tracker != nullptr) {
 					std::get<5>(uniform_set).push_back(texture->draw_tracker);
@@ -4557,8 +4562,9 @@ RID RenderingDevice::uniform_set_create(
 			uint32_t id_count = u.get_id_count();
 			for (uint32_t j = 0; j < id_count; j++) {
 				RID b_rid = u.get_id(j);
-				const Buffer* buffer = data->texture_buffer_owner.get_or_null(b_rid);
+				Buffer* buffer = data->texture_buffer_owner.get_or_null(b_rid);
 				ERR_FAIL_NULL_V(buffer, RID());
+				_check_transfer_worker_buffer(buffer);
 				bu.ids.push_back(buffer->driver_id);
 				referenced_resources.push_back(b_rid);
 			}
@@ -4575,8 +4581,9 @@ RID RenderingDevice::uniform_set_create(
 				referenced_resources.push_back(sampler_rid);
 
 				RID buffer_rid = u.get_id(j + 1);
-				const Buffer* buffer = data->texture_buffer_owner.get_or_null(buffer_rid);
+				Buffer* buffer = data->texture_buffer_owner.get_or_null(buffer_rid);
 				ERR_FAIL_NULL_V(buffer, RID());
+				_check_transfer_worker_buffer(buffer);
 				bu.ids.push_back(buffer->driver_id);
 				referenced_resources.push_back(buffer_rid);
 			}
@@ -4592,6 +4599,7 @@ RID RenderingDevice::uniform_set_create(
 				bu.ids.push_back(buffer->driver_id);
 				referenced_resources.push_back(buffer_rid);
 
+				_check_transfer_worker_buffer(buffer);
 				_buffer_make_mutable(buffer, buffer_rid);
 				if (buffer->draw_tracker != nullptr) {
 					std::get<5>(uniform_set).push_back(buffer->draw_tracker);
@@ -4617,6 +4625,7 @@ RID RenderingDevice::uniform_set_create(
 				bu.ids.push_back(buffer->driver_id);
 				referenced_resources.push_back(buffer_rid);
 
+				_check_transfer_worker_buffer(buffer);
 				_buffer_make_mutable(buffer, buffer_rid);
 				if (buffer->draw_tracker != nullptr) {
 					std::get<5>(uniform_set).push_back(buffer->draw_tracker);
@@ -6055,6 +6064,14 @@ void RenderingDevice::_check_transfer_worker_texture(Texture* p_texture)
 		_check_transfer_worker_operation(
 			p_texture->transfer_worker_index, p_texture->transfer_worker_operation);
 		p_texture->transfer_worker_index = -1;
+	}
+	if (p_texture->owner.is_valid()) {
+		Texture* owner_tex = data->texture_owner.get_or_null(p_texture->owner);
+		if (owner_tex != nullptr && owner_tex->transfer_worker_index >= 0) {
+			_check_transfer_worker_operation(
+				owner_tex->transfer_worker_index, owner_tex->transfer_worker_operation);
+			owner_tex->transfer_worker_index = -1;
+		}
 	}
 }
 

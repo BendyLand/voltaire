@@ -13415,3 +13415,256 @@ int editor_fs_handle_key(const InputEvent& p_event, const String& p_project_path
 }
 } // namespace EditorUI
 #endif // TOOLS_ENABLED
+
+namespace GameModule
+{
+String derive_c_compiler(const String& p_cxx_bin, bool p_use_msvc_cl)
+{
+	String env_cc = OS::get_environment("VOLTAIRE_CC").strip_edges();
+	if (!env_cc.is_empty()) {
+		return env_cc;
+	}
+	if (p_use_msvc_cl) {
+		return p_cxx_bin;
+	}
+	if (p_cxx_bin.ends_with("clang++")) {
+		return p_cxx_bin.substr(0, p_cxx_bin.length() - 2);
+	}
+	if (p_cxx_bin.ends_with("g++")) {
+		return p_cxx_bin.substr(0, p_cxx_bin.length() - 3) + "gcc";
+	}
+	if (p_cxx_bin.ends_with("c++")) {
+		return p_cxx_bin.substr(0, p_cxx_bin.length() - 3) + "cc";
+	}
+	env_cc = OS::get_environment("CC").strip_edges();
+	if (!env_cc.is_empty()) {
+		return env_cc;
+	}
+#if defined(MACOS_ENABLED)
+	return "clang";
+#else
+	return "gcc";
+#endif
+}
+
+void build_c_compile_args(const Vector<String>& p_sdk_flags, bool p_use_msvc_cl,
+	const String& p_clean_dir, const String& p_src, const String& p_obj_path,
+	const String& p_dep_path, List<String>& r_args)
+{
+	if (p_use_msvc_cl) {
+		for (int i = 0; i < p_sdk_flags.size(); i++) {
+			const String& f = p_sdk_flags[i];
+			if (f.begins_with("/std:c++") || f.begins_with("/EH") || f.begins_with("/GR")) {
+				continue;
+			}
+			r_args.push_back(f);
+		}
+		r_args.push_back("/TC");
+		r_args.push_back("/I" + p_clean_dir);
+		r_args.push_back("/c");
+		r_args.push_back(p_src);
+		r_args.push_back("/Fo" + p_obj_path);
+	} else {
+		r_args.push_back("-std=gnu11");
+		for (int i = 0; i < p_sdk_flags.size(); i++) {
+			const String& f = p_sdk_flags[i];
+			if (f.begins_with("-std=") || f == "-fno-rtti" || f == "-frtti" ||
+				f == "-fno-exceptions" || f == "-fexceptions" ||
+				f.begins_with("-Wsuggest-override") || f.begins_with("-Wno-suggest-override") ||
+				f.begins_with("-Wnon-virtual-dtor") || f.begins_with("-Wno-non-virtual-dtor") ||
+				f.begins_with("-Woverloaded-virtual") || f.begins_with("-Wno-overloaded-virtual")) {
+				continue;
+			}
+			r_args.push_back(f);
+		}
+		r_args.push_back("-I" + p_clean_dir);
+		r_args.push_back("-MMD");
+		r_args.push_back("-MF");
+		r_args.push_back(p_dep_path);
+		r_args.push_back("-c");
+		r_args.push_back(p_src);
+		r_args.push_back("-o");
+		r_args.push_back(p_obj_path);
+	}
+}
+
+static bool _copy_file_atomic(const String& p_src, const String& p_dst)
+{
+	if (!FileAccess::exists(p_src)) {
+		return false;
+	}
+	Error err = OK;
+	Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(p_src, &err);
+	if (err != OK || bytes.is_empty()) {
+		return false;
+	}
+	String tmp = p_dst + ".tmp_" + itos(OS::get_process_id());
+	{
+		Ref<FileAccess> fa = FileAccess::open(tmp, FileAccess::WRITE);
+		if (fa.is_null()) {
+			return false;
+		}
+		fa->store_buffer(bytes.ptr(), (uint64_t)bytes.size());
+		fa->close();
+	}
+#if defined(WINDOWS_ENABLED)
+	std::remove(p_dst.utf8().get_data());
+#endif
+	if (std::rename(tmp.utf8().get_data(), p_dst.utf8().get_data()) != 0) {
+		std::remove(tmp.utf8().get_data());
+		return false;
+	}
+	return true;
+}
+
+bool try_build_foreign_c_abi_project(
+	const String& p_clean_dir, const String& p_engine_root, const String& p_out_so, bool& r_attempted)
+{
+	r_attempted = false;
+	DirAccess::make_dir_recursive_absolute(p_out_so.get_base_dir());
+
+	// 1. Odin (*.odin in root)
+	bool has_odin = false;
+	if (Ref<DirAccess> da = DirAccess::open(p_clean_dir)) {
+		da->list_dir_begin();
+		String it = da->get_next();
+		while (!it.is_empty()) {
+			if (!da->current_is_dir() && it.to_lower().ends_with(".odin")) {
+				has_odin = true;
+				break;
+			}
+			it = da->get_next();
+		}
+		da->list_dir_end();
+	}
+	if (has_odin) {
+		r_attempted = true;
+		OS::print("Building Odin C-ABI module -> %s ...\n", p_out_so.utf8().get_data());
+		List<String> args;
+		args.push_back("build");
+		args.push_back(p_clean_dir);
+		args.push_back("-build-mode:dll");
+		args.push_back("-out:" + p_out_so);
+		String out;
+		int rc = 0;
+		Error err = OS::execute("odin", args, &out, &rc, true);
+		if (!out.strip_edges().is_empty()) {
+			OS::printerr("%s\n", out.utf8().get_data());
+		}
+		return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+	}
+
+	// 2. Zig (game.zig / src/game.zig / src/root.zig)
+	const char* zig_cands[] = { "game.zig", "src/game.zig", "src/root.zig" };
+	for (size_t i = 0; i < sizeof(zig_cands) / sizeof(zig_cands[0]); i++) {
+		String zpath = p_clean_dir.path_join(zig_cands[i]);
+		if (FileAccess::exists(zpath)) {
+			r_attempted = true;
+			OS::print("Building Zig C-ABI module (%s) -> %s ...\n",
+				zig_cands[i], p_out_so.utf8().get_data());
+			List<String> args;
+			args.push_back("build-lib");
+			args.push_back(zpath);
+			args.push_back("-dynamic");
+			args.push_back("-O");
+			args.push_back("ReleaseFast");
+			args.push_back("-lc");
+			args.push_back("-I" + p_engine_root);
+			args.push_back("-femit-bin=" + p_out_so);
+			String out;
+			int rc = 0;
+			Error err = OS::execute("zig", args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
+	}
+
+	// 3. Rust (Cargo.toml)
+	String cargo_toml = p_clean_dir.path_join("Cargo.toml");
+	if (FileAccess::exists(cargo_toml)) {
+		r_attempted = true;
+		OS::print("Building Rust cdylib C-ABI module -> %s ...\n", p_out_so.utf8().get_data());
+		List<String> args;
+		args.push_back("build");
+		args.push_back("--release");
+		args.push_back("--manifest-path");
+		args.push_back(cargo_toml);
+		String out;
+		int rc = 0;
+		Error err = OS::execute("cargo", args, &out, &rc, true);
+		if (!out.strip_edges().is_empty()) {
+			OS::printerr("%s\n", out.utf8().get_data());
+		}
+		if (err != OK || rc != 0) {
+			return false;
+		}
+		String rel_dir = p_clean_dir.path_join("target/release");
+		String ext = p_out_so.get_extension().to_lower();
+		if (Ref<DirAccess> da = DirAccess::open(rel_dir)) {
+			da->list_dir_begin();
+			String it = da->get_next();
+			while (!it.is_empty()) {
+				if (!da->current_is_dir() && it.get_extension().to_lower() == ext) {
+					da->list_dir_end();
+					return _copy_file_atomic(rel_dir.path_join(it), p_out_so);
+				}
+				it = da->get_next();
+			}
+			da->list_dir_end();
+		}
+		return false;
+	}
+
+	// 4. Nim (game.nim / src/game.nim)
+	const char* nim_cands[] = { "game.nim", "src/game.nim" };
+	for (size_t i = 0; i < sizeof(nim_cands) / sizeof(nim_cands[0]); i++) {
+		String npath = p_clean_dir.path_join(nim_cands[i]);
+		if (FileAccess::exists(npath)) {
+			r_attempted = true;
+			OS::print("Building Nim C-ABI module (%s) -> %s ...\n",
+				nim_cands[i], p_out_so.utf8().get_data());
+			List<String> args;
+			args.push_back("c");
+			args.push_back("--app:lib");
+			args.push_back("--passC:-I" + p_engine_root);
+			args.push_back("-o:" + p_out_so);
+			args.push_back(npath);
+			String out;
+			int rc = 0;
+			Error err = OS::execute("nim", args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
+	}
+
+	// 5. C3 (game.c3 / src/game.c3)
+	const char* c3_cands[] = { "game.c3", "src/game.c3" };
+	for (size_t i = 0; i < sizeof(c3_cands) / sizeof(c3_cands[0]); i++) {
+		String cpath = p_clean_dir.path_join(c3_cands[i]);
+		if (FileAccess::exists(cpath)) {
+			r_attempted = true;
+			OS::print("Building C3 C-ABI module (%s) -> %s ...\n",
+				c3_cands[i], p_out_so.utf8().get_data());
+			String out_stem = p_out_so.get_basename();
+			List<String> args;
+			args.push_back("dynamic-lib");
+			args.push_back(cpath);
+			args.push_back("-o");
+			args.push_back(out_stem);
+			String out;
+			int rc = 0;
+			Error err = OS::execute("c3c", args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
+	}
+
+	return false;
+}
+} // namespace GameModule

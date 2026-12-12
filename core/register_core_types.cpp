@@ -11682,7 +11682,8 @@ bool _is_cpp_syntax_filename(const String& p_name)
 	static const char* const k_exts[] = {
 		".c", ".cpp", ".cc", ".cxx", ".c++",
 		".h", ".hpp", ".hh", ".hxx", ".inl", ".ipp",
-		".m", ".mm", ".glsl", ".gdshader"
+		".m", ".mm", ".glsl", ".gdshader",
+		".odin", ".zig", ".rs", ".c3"
 	};
 	for (size_t i = 0; i < sizeof(k_exts) / sizeof(k_exts[0]); i++) {
 		if (lower.ends_with(k_exts[i])) {
@@ -13728,8 +13729,10 @@ bool editor_find_node_in_project_sources(const String& p_project_path,
 		while (!it.is_empty()) {
 			if (!da->current_is_dir()) {
 				String low = it.to_lower();
-				if (low.ends_with(".lua") || low.ends_with(".cpp") ||
-					low.ends_with(".h") || low.ends_with(".hpp")) {
+				if (low.ends_with(".lua") || low.ends_with(".c") || low.ends_with(".cpp") ||
+					low.ends_with(".h") || low.ends_with(".hpp") || low.ends_with(".odin") ||
+					low.ends_with(".zig") || low.ends_with(".rs") || low.ends_with(".nim") ||
+					low.ends_with(".c3")) {
 					String fp = dirs[d].path_join(it);
 					if (!src_files.has(fp)) {
 						src_files.push_back(fp);

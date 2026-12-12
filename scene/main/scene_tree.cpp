@@ -1375,6 +1375,14 @@ void SceneTree::clear_quit_request()
 	}
 }
 
+namespace VoltaireCApi
+{
+uint64_t register_node(Node* p_node);
+Node* resolve_node(uint64_t p_handle);
+void on_node_destroyed(Node* p_node);
+void reset_session();
+} // namespace VoltaireCApi
+
 void SceneTree::clear_runtime_children()
 {
 	if (!data || !data->root) {
@@ -1397,6 +1405,7 @@ void SceneTree::clear_runtime_children()
 	data->root->set_content_scale_stretch(Window::CONTENT_SCALE_STRETCH_FRACTIONAL);
 	data->root->set_content_scale_factor(1.0f);
 	LuaScripting::stop_all();
+	VoltaireCApi::reset_session();
 }
 
 static void _draw_vscn_box_item(CanvasItem* p_item)
@@ -1612,11 +1621,16 @@ extern "C" int voltaire_engine_exports_symbols()
 	return 1;
 }
 
+#include "core/voltaire_c.h"
+
 namespace GameModule
 {
+using CInitFunc = void (*)(VltrNode p_root, VltrGetProcAddress p_get_proc);
+
 static void* library_handle = nullptr;
 static bool loaded_is_self_handle = false;
 static InitFunc init_fn = nullptr;
+static CInitFunc c_init_fn = nullptr;
 static TickFunc process_fn = nullptr;
 static TickFunc physics_fn = nullptr;
 static ShutdownFunc shutdown_fn = nullptr;
@@ -1624,7 +1638,7 @@ static String loaded_path;
 
 bool is_loaded()
 {
-	return library_handle != nullptr && init_fn != nullptr;
+	return library_handle != nullptr && (c_init_fn != nullptr || init_fn != nullptr);
 }
 
 bool load(const String& p_library_path)
@@ -1691,10 +1705,15 @@ bool load(const String& p_library_path)
 		}
 	}
 
+	void* sym_c_init = nullptr;
 	void* sym_init = nullptr;
-	if (OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_init", sym_init, use_self) != OK || !sym_init) {
+	OS::get_dynamic_library_symbol_handle(handle, "vltr_game_init", sym_c_init, true);
+	if (!sym_c_init) {
+		OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_init", sym_init, use_self);
+	}
+	if (!sym_c_init && !sym_init) {
 		if (!use_self) {
-			ERR_PRINT("GameModule: Missing required 'voltaire_game_init' symbol in: " + resolved);
+			ERR_PRINT("GameModule: Missing 'vltr_game_init' (C ABI) or 'voltaire_game_init' symbol in: " + resolved);
 			OS::close_dynamic_library(handle);
 		}
 		return false;
@@ -1703,12 +1722,19 @@ bool load(const String& p_library_path)
 	void* sym_proc = nullptr;
 	void* sym_phys = nullptr;
 	void* sym_shut = nullptr;
-	OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_process", sym_proc, true);
-	OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_physics_process", sym_phys, true);
-	OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_shutdown", sym_shut, true);
+	if (OS::get_dynamic_library_symbol_handle(handle, "vltr_game_process", sym_proc, true) != OK || !sym_proc) {
+		OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_process", sym_proc, true);
+	}
+	if (OS::get_dynamic_library_symbol_handle(handle, "vltr_game_physics_process", sym_phys, true) != OK || !sym_phys) {
+		OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_physics_process", sym_phys, true);
+	}
+	if (OS::get_dynamic_library_symbol_handle(handle, "vltr_game_shutdown", sym_shut, true) != OK || !sym_shut) {
+		OS::get_dynamic_library_symbol_handle(handle, "voltaire_game_shutdown", sym_shut, true);
+	}
 
 	library_handle = handle;
 	loaded_is_self_handle = self_handle;
+	c_init_fn = reinterpret_cast<CInitFunc>(sym_c_init);
 	init_fn = reinterpret_cast<InitFunc>(sym_init);
 	process_fn = reinterpret_cast<TickFunc>(sym_proc);
 	physics_fn = reinterpret_cast<TickFunc>(sym_phys);
@@ -1770,7 +1796,13 @@ bool try_autoload_for_project(const String& p_project_dir, const String& p_expli
 
 void initialize_root(Window* p_root)
 {
-	if (init_fn && p_root) {
+	if (!p_root) {
+		return;
+	}
+	if (c_init_fn) {
+		VltrNode root_h = VoltaireCApi::register_node(p_root);
+		c_init_fn(root_h, &vltr_get_proc_address);
+	} else if (init_fn) {
 		init_fn(p_root);
 	}
 }
@@ -1797,11 +1829,13 @@ void unload()
 	if (shutdown_fn) {
 		shutdown_fn();
 	}
+	VoltaireCApi::reset_session();
 	if (!loaded_is_self_handle) {
 		OS::close_dynamic_library(library_handle);
 	}
 	library_handle = nullptr;
 	loaded_is_self_handle = false;
+	c_init_fn = nullptr;
 	init_fn = nullptr;
 	process_fn = nullptr;
 	physics_fn = nullptr;
@@ -4930,6 +4964,7 @@ Node::~Node()
 {
 	_node_vscn_extra.erase(this);
 	LuaScripting::on_node_destroyed(this);
+	VoltaireCApi::on_node_destroyed(this);
 	if (SceneTree::data) {
 		if (data.queued_for_deletion) {
 			SceneTree::data->delete_queue.erase(this);
