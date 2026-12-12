@@ -1,0 +1,16 @@
+[package]
+name = "rust_reactor_3d"
+version = "0.1.0"
+edition = "2021"
+description = "Aether Reactor 3D - Pure Rust 3D game module targeting Voltaire's C ABI"
+
+[lib]
+name = "game"
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = 2
+panic = "abort"
+strip = "debuginfo"
+
+[dependencies]

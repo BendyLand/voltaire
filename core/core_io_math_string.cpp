@@ -13517,6 +13517,32 @@ static bool _copy_file_atomic(const String& p_src, const String& p_dst)
 	return true;
 }
 
+static String _resolve_user_tool_binary(const char* p_env_var, const char* p_bin_name, const char* p_home_rel)
+{
+	if (p_env_var && p_env_var[0] != '\0') {
+		String ev = OS::get_environment(p_env_var).strip_edges();
+		if (!ev.is_empty()) {
+			return ev;
+		}
+	}
+	String home = OS::get_environment("HOME").strip_edges();
+	if (home.is_empty()) {
+		home = OS::get_environment("USERPROFILE").strip_edges();
+	}
+	if (!home.is_empty() && p_home_rel && p_home_rel[0] != '\0') {
+		String cand = home.path_join(p_home_rel);
+#if defined(WINDOWS_ENABLED)
+		if (!cand.to_lower().ends_with(".exe") && FileAccess::exists(cand + ".exe")) {
+			return cand + ".exe";
+		}
+#endif
+		if (FileAccess::exists(cand)) {
+			return cand;
+		}
+	}
+	return String::utf8(p_bin_name);
+}
+
 bool try_build_foreign_c_abi_project(
 	const String& p_clean_dir, const String& p_engine_root, const String& p_out_so, bool& r_attempted)
 {
@@ -13539,6 +13565,7 @@ bool try_build_foreign_c_abi_project(
 	}
 	if (has_odin) {
 		r_attempted = true;
+		String odin_bin = _resolve_user_tool_binary("ODIN", "odin", ".local/bin/odin");
 		OS::print("Building Odin C-ABI module -> %s ...\n", p_out_so.utf8().get_data());
 		List<String> args;
 		args.push_back("build");
@@ -13547,7 +13574,7 @@ bool try_build_foreign_c_abi_project(
 		args.push_back("-out:" + p_out_so);
 		String out;
 		int rc = 0;
-		Error err = OS::execute("odin", args, &out, &rc, true);
+		Error err = OS::execute(odin_bin, args, &out, &rc, true);
 		if (!out.strip_edges().is_empty()) {
 			OS::printerr("%s\n", out.utf8().get_data());
 		}
@@ -13560,6 +13587,7 @@ bool try_build_foreign_c_abi_project(
 		String zpath = p_clean_dir.path_join(zig_cands[i]);
 		if (FileAccess::exists(zpath)) {
 			r_attempted = true;
+			String zig_bin = _resolve_user_tool_binary("ZIG", "zig", ".local/bin/zig");
 			OS::print("Building Zig C-ABI module (%s) -> %s ...\n",
 				zig_cands[i], p_out_so.utf8().get_data());
 			List<String> args;
@@ -13573,7 +13601,7 @@ bool try_build_foreign_c_abi_project(
 			args.push_back("-femit-bin=" + p_out_so);
 			String out;
 			int rc = 0;
-			Error err = OS::execute("zig", args, &out, &rc, true);
+			Error err = OS::execute(zig_bin, args, &out, &rc, true);
 			if (!out.strip_edges().is_empty()) {
 				OS::printerr("%s\n", out.utf8().get_data());
 			}
@@ -13581,40 +13609,81 @@ bool try_build_foreign_c_abi_project(
 		}
 	}
 
-	// 3. Rust (Cargo.toml)
+	// 3. Rust (Cargo.toml or standalone game.rs / src/lib.rs)
 	String cargo_toml = p_clean_dir.path_join("Cargo.toml");
 	if (FileAccess::exists(cargo_toml)) {
 		r_attempted = true;
+		String cargo_bin = _resolve_user_tool_binary("CARGO", "cargo", ".cargo/bin/cargo");
+		String target_dir = p_clean_dir.path_join("bin/.cargo_target");
 		OS::print("Building Rust cdylib C-ABI module -> %s ...\n", p_out_so.utf8().get_data());
-		List<String> args;
-		args.push_back("build");
-		args.push_back("--release");
-		args.push_back("--manifest-path");
-		args.push_back(cargo_toml);
 		String out;
 		int rc = 0;
-		Error err = OS::execute("cargo", args, &out, &rc, true);
-		if (!out.strip_edges().is_empty()) {
+		Error err = FAILED;
+		for (int attempt = 0; attempt < 2; attempt++) {
+			List<String> args;
+			args.push_back("build");
+			args.push_back("--release");
+			if (attempt == 0) {
+				args.push_back("--offline");
+			}
+			args.push_back("--target-dir");
+			args.push_back(target_dir);
+			args.push_back("--manifest-path");
+			args.push_back(cargo_toml);
+			out = String();
+			rc = 0;
+			err = OS::execute(cargo_bin, args, &out, &rc, true);
+			if (err == OK && rc == 0) {
+				break;
+			}
+		}
+		if (!out.strip_edges().is_empty() && (err != OK || rc != 0)) {
 			OS::printerr("%s\n", out.utf8().get_data());
 		}
-		if (err != OK || rc != 0) {
-			return false;
-		}
-		String rel_dir = p_clean_dir.path_join("target/release");
-		String ext = p_out_so.get_extension().to_lower();
-		if (Ref<DirAccess> da = DirAccess::open(rel_dir)) {
-			da->list_dir_begin();
-			String it = da->get_next();
-			while (!it.is_empty()) {
-				if (!da->current_is_dir() && it.get_extension().to_lower() == ext) {
-					da->list_dir_end();
-					return _copy_file_atomic(rel_dir.path_join(it), p_out_so);
+		if (err == OK && rc == 0) {
+			String rel_dir = target_dir.path_join("release");
+			String ext = p_out_so.get_extension().to_lower();
+			if (Ref<DirAccess> da = DirAccess::open(rel_dir)) {
+				da->list_dir_begin();
+				String it = da->get_next();
+				while (!it.is_empty()) {
+					if (!da->current_is_dir() && it.get_extension().to_lower() == ext) {
+						da->list_dir_end();
+						return _copy_file_atomic(rel_dir.path_join(it), p_out_so);
+					}
+					it = da->get_next();
 				}
-				it = da->get_next();
+				da->list_dir_end();
 			}
-			da->list_dir_end();
 		}
 		return false;
+	}
+	const char* rs_cands[] = { "game.rs", "src/game.rs", "src/lib.rs" };
+	for (size_t i = 0; i < sizeof(rs_cands) / sizeof(rs_cands[0]); i++) {
+		String rpath = p_clean_dir.path_join(rs_cands[i]);
+		if (FileAccess::exists(rpath)) {
+			r_attempted = true;
+			String rustc_bin = _resolve_user_tool_binary("RUSTC", "rustc", ".cargo/bin/rustc");
+			OS::print("Building Rust C-ABI module (%s) -> %s ...\n",
+				rs_cands[i], p_out_so.utf8().get_data());
+			List<String> args;
+			args.push_back("--edition");
+			args.push_back("2021");
+			args.push_back("--crate-type");
+			args.push_back("cdylib");
+			args.push_back("-C");
+			args.push_back("opt-level=2");
+			args.push_back(rpath);
+			args.push_back("-o");
+			args.push_back(p_out_so);
+			String out;
+			int rc = 0;
+			Error err = OS::execute(rustc_bin, args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
 	}
 
 	// 4. Nim (game.nim / src/game.nim)

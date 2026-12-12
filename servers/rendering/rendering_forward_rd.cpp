@@ -4771,6 +4771,9 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD* p_render_data, boo
 		_render_shadow_begin();
 
 		// render directional shadows
+		if (p_render_data->directional_shadows.size()) {
+			RendererRD::LightStorage::update_directional_shadow_atlas();
+		}
 		for (uint32_t i = 0; i < p_render_data->directional_shadows.size(); i++) {
 			_render_shadow_pass(
 				p_render_data->render_shadows[p_render_data->directional_shadows[i]].first.first,
@@ -4778,7 +4781,7 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD* p_render_data, boo
 				p_render_data->render_shadows[p_render_data->directional_shadows[i]].first.second,
 				p_render_data->render_shadows[p_render_data->directional_shadows[i]].second,
 				lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold,
-				false, i == p_render_data->directional_shadows.size() - 1, false,
+				i == 0, i == p_render_data->directional_shadows.size() - 1, true,
 				p_render_data->render_info, viewport_size,
 				p_render_data->scene_data->cam_transform);
 		}
@@ -11098,9 +11101,7 @@ void RenderForwardMobile::_pre_opaque_render(RenderDataRD* p_render_data)
 		}
 
 		if (p_render_data->directional_shadows.size()) {
-			// open the pass for directional shadows
 			RendererRD::LightStorage::update_directional_shadow_atlas();
-			RD::draw_list_end();
 		}
 	}
 
@@ -11121,7 +11122,7 @@ void RenderForwardMobile::_pre_opaque_render(RenderDataRD* p_render_data)
 				p_render_data->render_shadows[p_render_data->directional_shadows[i]].first.second,
 				p_render_data->render_shadows[p_render_data->directional_shadows[i]].second,
 				lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold,
-				false, i == p_render_data->directional_shadows.size() - 1, false,
+				i == 0, i == p_render_data->directional_shadows.size() - 1, true,
 				p_render_data->render_info, p_render_data->scene_data->cam_transform);
 		}
 		// render positional shadows
