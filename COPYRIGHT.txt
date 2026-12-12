@@ -1,13 +1,13 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Comment:
- Exhaustive licensing information for files in the Godot Engine repository
- =========================================================================
+ Exhaustive licensing information for files in the Voltaire Engine repository
+ ============================================================================
  .
- This file aims at documenting the copyright and license for every source
- file in the Godot Engine repository, and especially outline the files
- whose license differs from the MIT/Expat license used by Godot Engine.
+ This file documents the copyright and license for source and third-party
+ files in the Voltaire Engine repository, and outlines files whose license
+ differs from the MIT/Expat license used by Voltaire Engine.
  .
- It is written as a machine-readable format following the debian/copyright
+ It is written in machine-readable format following the debian/copyright
  specification. Globbing patterns (e.g. "Files: *") mean that they affect
  all corresponding files (also recursively in subfolders), apart from those
  with a more explicit copyright statement.
@@ -29,19 +29,20 @@ Comment:
    License: Zlib
  The exact copyright for each file in that library *may* differ, and some
  files or code snippets might be distributed under other compatible licenses
- (e.g. a public domain dedication), but as far as Godot Engine is concerned
+ (e.g. a public domain dedication), but as far as Voltaire Engine is concerned
  the library is considered as a whole under the Zlib license.
  .
  Note: When linking dynamically against thirdparty libraries instead of
- building them into the Godot binary, you may remove the corresponding
+ building them into the Voltaire binary, you may remove the corresponding
  license details from this file.
-Upstream-Name: Godot Engine
-Upstream-Contact: Rémi Verschelde <contact@godotengine.org>
-Source: https://github.com/godotengine/godot
+Upstream-Name: Voltaire Engine
+Upstream-Contact: Bland Logic LLC <https://blandlogic.com>
+Source: https://github.com/BendyLand/Voltaire
 
 Files: *
-Comment: Godot Engine
-Copyright: 2014-present, Godot Engine contributors
+Comment: Voltaire Engine (incorporating upstream Godot Engine MIT code)
+Copyright: 2026-present, Bland Logic LLC
+ 2014-2026, Godot Engine contributors
  2007-2014, Juan Linietsky, Ariel Manzur
 License: Expat
 
@@ -49,7 +50,8 @@ Files: core/math/convex_hull.cpp
  core/math/convex_hull.h
 Comment: Bullet Continuous Collision Detection and Physics Library
 Copyright: 2011, Ole Kniemeyer, MAXON, www.maxon.net
- 2014-present, Godot Engine contributors
+ 2026-present, Bland Logic LLC
+ 2014-2026, Godot Engine contributors
  2007-2014, Juan Linietsky, Ariel Manzur
 License: Expat and Zlib
 
@@ -59,9 +61,9 @@ Copyright: 2017-2022, Rémi Verschelde
 License: CC0-1.0
 
 Files: misc/logo/*
-Comment: Godot Engine logo
-Copyright: 2017, Andrea Calabró
-License: CC-BY-4.0
+Comment: Voltaire Engine logo
+Copyright: 2026-present, Bland Logic LLC
+License: Expat
 
 Files: modules/betsy/alpha_stitch.glsl
  modules/betsy/bc1.glsl

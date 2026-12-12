@@ -1,18 +1,16 @@
 <!--
-Please target the `master` branch. We will take care of backporting relevant fixes to older versions.
-
-Before submitting, please read our checklist for contributors:
-https://contributing.godotengine.org/en/latest/engine/introduction.html#checklist-for-new-contributors
-
-Use of AI must be disclosed and should include a description of how it was used.
+Before submitting a pull request to Voltaire Engine, please review CONTRIBUTING.md
+(including the <= 15,000-line per-file cap and Vulkan / OpenGL3 parity guidelines).
 -->
 
-## What problem(s) does this PR solve?
+## Summary
 
 - Closes #
 
-## Additional information
+## Testing Performed
 
-<!--
-Provide additional information and explanation of your PR, including areas that you are uncertain of or require special attention from reviewers. For examples, please read our pull request guidelines: https://contributing.godotengine.org/en/latest/pull_requests/pull_request_guidelines.html#explain-your-contributions
--->
+- [ ] Built with Premake5 / Ninja
+- [ ] Verified rendering & input behavior (`vulkan` and/or `opengl3`)
+- [ ] Verified example or reproduction project (`--build-game` / `--path`)
+
+## Additional Notes

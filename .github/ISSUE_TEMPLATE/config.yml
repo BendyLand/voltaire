@@ -1,14 +1,10 @@
-blank_issues_enabled: false
+blank_issues_enabled: true
 
 contact_links:
-  - name: Godot proposals
-    url: https://github.com/godotengine/godot-proposals
-    about: Please submit feature proposals on the Godot proposals repository, not here.
+  - name: Voltaire Engine Repository & Discussions
+    url: https://github.com/BendyLand/Voltaire
+    about: Browse documentation, architecture guides, and example projects.
 
-  - name: Godot documentation repository
-    url: https://github.com/godotengine/godot-docs
-    about: Please report issues with documentation on the Godot documentation repository, not here.
-
-  - name: Godot community channels
-    url: https://godotengine.org/community
-    about: Please ask for technical support on one of the other community channels, not here.
+  - name: Bland Logic LLC
+    url: https://blandlogic.com
+    about: Official website of Voltaire Engine's maintainers.

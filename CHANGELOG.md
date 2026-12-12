@@ -1,18 +1,28 @@
-# Changelog
+# Voltaire Engine Changelog
 
-This file lists all changes made between the current feature branch and the
-previous feature release. It is equivalent to the listings on our
-[interactive changelog](https://godotengine.github.io/godot-interactive-changelog/).
+This document tracks major architectural milestones and feature additions in **Voltaire Engine** ([github.com/BendyLand/Voltaire](https://github.com/BendyLand/Voltaire)).
 
-Changelogs for earlier feature releases are available in their respective Git
-branches, and linked at the [end of this file](#Past-releases).
+## Voltaire 0.1-dev — 2026
 
-## 4.7 - 2026-06-18
+- **Polyglot Pure C99 Gameplay ABI (`core/voltaire_c.h`)**: Added opaque-handle C ABI (`vltr_game_init`, `vltr_get_proc_address`) enabling native 2D & 3D game modules in C, Rust, Odin, Zig, C3, Nim, and C++ without link-time engine coupling.
+- **Multi-Language `--build-game` Toolchain**: Added automatic detection and compilation of C, C++17 (with cached `.gch`/`.pch` SDK headers), Rust (`Cargo.toml` / `rustc --crate-type cdylib`), Odin, Zig, C3, and Nim game modules across Linux/BSD, Windows, macOS, Android, iOS/visionOS, and Web.
+- **Embedded Lua Prototyping Layer**: Integrated live-reloadable Lua scripting (`game.lua` / `*.lua`) for rapid gameplay prototyping and procedural scene motion alongside native modules.
+- **Immediate-Mode Canvas Editor & Project Manager**:
+  - Live 2D & 3D native `GameModule` viewport preview with mouse orbit and right-click + `WASD` camera navigation.
+  - Automatic C++ source writeback when editing node transforms or Inspector properties.
+  - Built-in Script Editor with C/C++/Rust/Odin/Zig/Lua/Shader syntax highlighting, 2D selection, system clipboard, block indent, and 128-step Undo/Redo.
+  - Recursive FileSystem search bar & subfolder navigation, plus per-device Display & Layer UI Scaling (`Ctrl +/-`, `Ctrl+0`, Scale modal).
+- **Vulkan (`RD`) & OpenGL 3.3 (`GLES3`) Rendering Parity**: Unified PBR material UBOs, sRGB-linear conversion, directional/positional lighting & shadows, Vulkan transfer-worker uniform synchronization, and X11/Wayland input & VSync parity.
+- **Consolidated Codebase & Premake5/Ninja Build System**: Replaced SCons and thousands of fragmented files with `premake5.lua` and ~40 balanced translation units (`<= 15,000` lines per file).
+- **Playable Multi-Language Examples**: Added `examples/rust_reactor_3d` (Pure Rust 3D), `examples/obstacle_course_3d` (C++17 + Lua 3D), `examples/c_abi_demo` (Pure C99), and `examples/starfall_defense` (C++17 2D).
 
-- [Release announcement](https://godotengine.org/releases/4.7/)
-- [Migration guide](https://docs.godotengine.org/en/4.7/tutorials/migrating/upgrading_to_godot_4.7.html)
-- [Interactive changelog](https://godotengine.github.io/godot-interactive-changelog/#4.7)
-- [Breaking changes](https://github.com/godotengine/godot/pulls?q=is%3Apr+is%3Amerged+label%3A%22breaks+compat%22+milestone%3A4.7)
+---
+
+## Historical Upstream Godot Changelog (Pre-Fork Archive)
+
+The sections below preserve historical release notes from the upstream Godot Engine codebase prior to Voltaire Engine's divergence.
+
+### Upstream 4.7 - 2026-06-18
 
 Table of contents:
 - [2D](#2d)

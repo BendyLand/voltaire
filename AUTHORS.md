@@ -1,35 +1,28 @@
-# Godot Engine authors
+# Voltaire Engine Authors & Upstream Attribution
 
-Godot Engine is developed by a community of voluntary contributors who
-contribute code, bug reports, documentation, translations, support, etc.,
-across multiple repositories.
+**Voltaire Engine** is independently developed and maintained by **Bland Logic LLC** ([blandlogic.com](https://blandlogic.com)).
 
-It is impossible to list them all; nevertheless, this file aims at listing
-the developers who contributed significant improvements to the engine code.
+## Voltaire Engine Lead Development & Architecture
 
-To keep the list curated, we use a threshold of a minimum of 11 commits.
+    Bland Logic LLC (BendyLand)
 
-This file does not strictly reflect copyright ownership for the engine
-source code. For this, refer to the Git history to know which contributor
-wrote which part of the codebase.
+---
 
-GitHub usernames are indicated in parentheses, or as sole entry when no other
-name is available.
+## Upstream Godot Engine Attribution (2007–2026)
 
-## Project Founders
+Voltaire Engine is derived from open-source foundational technology originally developed by the Godot Engine project under the MIT License (`Copyright (c) 2014-2026 Godot Engine contributors; Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur`). The historical list of upstream Godot Engine founders and contributors is preserved below for copyright attribution in accordance with [LICENSE.txt](LICENSE.txt).
+
+### Upstream Project Founders
 
     Juan Linietsky (reduz)
     Ariel Manzur (punto-)
 
-## Lead Developer
+### Upstream Lead Developer & Project Management (Historical)
 
     Juan Linietsky (reduz)
-
-## Project Manager
-
     Rémi Verschelde (akien-mga)
 
-## Developers
+### Upstream Contributors
 
     Aaron Franke (aaronfranke)
     Aaron Pagano (aaronp64)

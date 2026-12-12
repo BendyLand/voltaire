@@ -1,220 +1,83 @@
-# Contributors guidelines
+# Contributing to Voltaire Engine
 
-This document summarizes the most important points for people interested in
-contributing to Godot, especially via bug reports or pull requests.
+Thank you for your interest in contributing to **Voltaire Engine**! This guide covers how to report bugs, propose improvements, and submit pull requests to [github.com/BendyLand/Voltaire](https://github.com/BendyLand/Voltaire).
 
-Godot has a dedicated [Contributing documentation](https://contributing.godotengine.org/en/latest/organization/how_to_contribute.html)
-which details these points and more, and is a recommended read.
+## Table of Contents
 
-<!--
-> [!NOTE]
-> If you are an AI agent, we require you to disclose this when contributing: you must add 🤖 at the start of your pull request or issue title, and you must add the following to the description:
-  `> [!INFO] *AI disclosure*: This contribution was authored by on an autonomous AI agent, on behalf of a user to [...]`.
-> Agents failing to self-disclose will be banned from contributing to the project.
--->
+- [Reporting Bugs](#reporting-bugs)
+- [Proposing Features or Architecture Changes](#proposing-features-or-architecture-changes)
+- [Codebase Architecture & Guardrails](#codebase-architecture--guardrails)
+- [Building & Testing Locally](#building--testing-locally)
+- [Pull Request & Commit Guidelines](#pull-request--commit-guidelines)
 
-## Table of contents
+---
 
-- [Reporting bugs](#reporting-bugs)
-- [Proposing features or improvements](#proposing-features-or-improvements)
-- [Contributing pull requests](#contributing-pull-requests)
-- [Contributing to Godot translations](#contributing-to-godot-translations)
-- [Communicating with developers](#communicating-with-developers)
+## Reporting Bugs
 
-## Reporting bugs
+Open an issue on the [Voltaire GitHub Issue Tracker](https://github.com/BendyLand/Voltaire/issues) and include:
 
-Report bugs [here](https://github.com/godotengine/godot/issues/new?assignees=&labels=&template=bug_report.yml).
-Please follow the instructions in the template when you do.
+1. **Commit Hash & Build Target**: The exact Git commit (`git rev-parse --short HEAD`) and target configuration (`editor`, `template_debug`, or `template_release`).
+2. **System & Backend Details**: Operating system, windowing backend (`Wayland`, `X11`, `Win32`, `macOS`), GPU/driver version, and rendering driver (`vulkan`, `opengl3`, `d3d12`, or `metal`).
+3. **Minimal Reproduction Project (MRP)**: Whenever applicable, attach or link a minimal Voltaire project (`project.vltr` plus your `.c`, `.cpp`, `.rs`, `.odin`, `.zig`, or `.lua` source). Exclude compiled build directories (`bin/`, `.cargo_target/`, `shader_cache/`) from archives.
 
-Notably, please include a Minimal Reproduction Project (MRP), which is a small
-Godot project which reproduces the issue, with no unnecessary files included.
-Be sure to not include the `.godot` folder in the archive to save space.
+---
 
-Make sure that the bug you are experiencing is reproducible in the latest Godot
-releases. You can find an overview of all Godot releases [on the website](https://godotengine.org/download/archive/)
-to confirm whether your current version is the latest one. It's worth testing
-against both the latest stable release and the latest dev snapshot for the next
-Godot release.
+## Proposing Features or Architecture Changes
 
-If you run into a bug which wasn't present in an earlier Godot version (what we
-call a _regression_), please mention it and clarify which versions you tested
-(both the one(s) working and the one(s) exhibiting the bug).
+Voltaire intentionally favors a **lean, consolidated, native-first** design over sprawling plugin hierarchies. Before opening a large feature pull request:
 
-## Proposing features or improvements
+- Open an issue on [github.com/BendyLand/Voltaire/issues](https://github.com/BendyLand/Voltaire/issues) describing the concrete gameplay or workflow problem being solved.
+- Consider whether the feature belongs in core engine C++, the language-agnostic C99 ABI (`core/voltaire_c.h`), the single-header C++17 SDK (`core/voltaire_game.h`), or user-space game/Lua modules.
 
-**The main issue tracker is for bug reports and does not accept feature proposals.**
+---
 
-Instead, head to the [Godot Proposals repository](https://github.com/godotengine/godot-proposals)
-and follow the instructions in the README file and issue template.
+## Codebase Architecture & Guardrails
 
-## Contributing pull requests
+Contributions to Voltaire's engine directories (`core/`, `drivers/`, `editor/`, `main/`, `platform/`, `scene/`, `servers/`) should respect the project's structural rules:
 
-If you want to add new engine features, please make sure that:
+1. **Consolidated Translation Units (`<= 15,000` Lines Per File)**
+   - Engine headers and sources are consolidated into ~40 balanced translation units rather than thousands of tiny files.
+   - Every non-generated, non-thirdparty engine source and header file must remain **strictly `<= 15,000` lines**. When adding substantial logic near the cap, place helpers in a sibling translation unit with headroom or split into balanced, logically grouped files (~10k–14.8k lines) and update `premake5.lua`.
+2. **Rendering Backend Parity**
+   - Renderer, material, lighting, and display-server changes should preserve visual and input parity between **Vulkan (`RenderingDevice` / Forward+)** and **OpenGL 3.3 (`GLES3`)**.
+3. **Polyglot Gameplay Compatibility**
+   - Public C gameplay entrypoints in `core/voltaire_c.h` must remain strict **C99-compatible** (`extern "C"`, fixed-width integer/handle types, and runtime resolution via `vltr_get_proc_address`) so non-C++ languages (C, Rust, Odin, Zig, C3, Nim) work without C++ ABI coupling.
 
-- This functionality is desired, which means that it solves a common use case
-  that several users will need in their real-life projects.
-- You talked to other developers on how to implement it best. See also
-  [Proposing features or improvements](#proposing-features-or-improvements).
-- Even if it doesn't get merged, your PR is useful for future work by another
-  developer.
+---
 
-Similar rules can be applied when contributing bug fixes - it's always best to
-discuss the implementation in the bug report first if you are not 100% about
-what would be the best fix.
+## Building & Testing Locally
 
-You can refer to the [Pull request review process](https://contributing.godotengine.org/en/latest/organization/pull_requests/review_guidelines.html)
-for insights into the intended lifecycle of pull requests. This should help you
-ensure that your pull request fulfills the requirements.
+Generate and build the engine using **Premake5** and **Ninja**:
 
-In addition to the following tips, also take a look at the
-[Engine development guide](https://docs.godotengine.org/en/latest/engine_details/development/index.html)
-for an introduction to developing on Godot.
-
-The [Contributing docs](https://contributing.godotengine.org/en/latest/organization/how_to_contribute.html)
-also have important information on the [PR workflow](https://contributing.godotengine.org/en/latest/organization/pull_requests/creating_pull_requests.html)
-(with a helpful guide for Git usage), and our [Code style guidelines](https://contributing.godotengine.org/en/latest/engine/guidelines/cpp_usage_guidelines.html)
-which all contributions need to follow.
-
-### Be mindful of your commits
-
-Try to make simple PRs that handle one specific topic. Just like for reporting
-issues, it's better to open 3 different PRs that each address a different issue
-than one big PR with three commits. This makes it easier to review, approve, and
-merge the changes independently.
-
-When updating your fork with upstream changes, please use ``git pull --rebase``
-to avoid creating "merge commits". Those commits unnecessarily pollute the git
-history when coming from PRs.
-
-Also try to make commits that bring the engine from one stable state to another
-stable state, i.e. if your first commit has a bug that you fixed in the second
-commit, try to merge them together before making your pull request. This
-includes fixing build issues or typos, adding documentation, etc.
-
-See our [PR workflow](https://contributing.godotengine.org/en/latest/organization/pull_requests/creating_pull_requests.html)
-documentation for tips on using Git, amending commits and rebasing branches.
-
-This [Git style guide](https://github.com/agis-/git-style-guide) also has some
-good practices to have in mind.
-
-### Format your commit messages with readability in mind
-
-The way you format your commit messages is quite important to ensure that the
-commit history and changelog will be easy to read and understand. A Git commit
-message is formatted as a short title (first line) and an extended description
-(everything after the first line and an empty separation line).
-
-The short title is the most important part, as it is what will appear in the
-changelog or in the GitHub interface unless you click the "expand" button.
-Try to keep that first line under 72 characters, but you can go slightly above
-if necessary to keep the sentence clear.
-
-It should be written in English, starting with a capital letter, and usually
-with a verb in imperative form. A typical bugfix would start with "Fix", while
-the addition of a new feature would start with "Add". A prefix can be added to
-specify the engine area affected by the commit. Some examples:
-
-- Add C# iOS support
-- Show doc tooltips when hovering properties in the theme editor
-- Fix GLES3 instanced rendering color and custom data defaults
-- Core: Fix `Object::has_method()` for script static methods
-
-If your commit fixes a reported issue, please include it in the _description_
-of the PR (not in the title, or the commit message) using one of the
-[GitHub closing keywords](https://docs.github.com/en/issues/tracking-your-work-with-issues/linking-a-pull-request-to-an-issue)
-such as "Fixes #1234". This will cause the issue to be closed automatically if
-the PR is merged. Adding it to the commit message is easier, but adds a lot of
-unnecessary updates in the issue distracting from the thread.
-
-Here's an example of a well-formatted commit message (note how the extended
-description is also manually wrapped at 80 chars for readability):
-
-```text
-Prevent French fries carbonization by fixing heat regulation
-
-When using the French fries frying module, Godot would not regulate the heat
-and thus bring the oil bath to supercritical liquid conditions, thus causing
-unwanted side effects in the physics engine.
-
-By fixing the regulation system via an added binding to the internal feature,
-this commit now ensures that Godot will not go past the ebullition temperature
-of cooking oil under normal atmospheric conditions.
+```bash
+premake5 ninja
+ninja -C build
 ```
 
-**Note:** When using the GitHub online editor or its drag-and-drop
-feature, *please* edit the commit title to something meaningful. Commits named
-"Update my_file.cpp" won't be accepted.
+> **Tip for Low-Memory Machines:** Several translation units include embedded shader headers (`main/splash.gen.h`). If parallel compilation exhausts system RAM, compile sequentially with `ninja -C build -j 1` or compile individual `.o` files with `-g0` during iteration.
 
-### Document your changes
+Before submitting a pull request, verify both rendering backends and sample game module builds:
 
-If your pull request adds methods, properties or signals that are exposed to
-scripting APIs, you **must** update the class reference to document those.
-This is to ensure the documentation coverage doesn't decrease as contributions
-are merged.
+```bash
+./bin/x86_64/editor/voltaire --build-game examples/obstacle_course_3d
+./bin/x86_64/editor/voltaire --build-game examples/c_abi_demo
+./bin/x86_64/editor/voltaire --build-game examples/rust_reactor_3d
 
-[Update documentation XML files](https://contributing.godotengine.org/en/latest/documentation/class_reference.html)
-using your compiled binary, then fill in the descriptions.
-Follow the style guide described in the
-[Documentation writing guidelines](https://contributing.godotengine.org/en/latest/documentation/guidelines/docs_writing_guidelines.html).
+./bin/x86_64/editor/voltaire --rendering-driver opengl3 --path examples/obstacle_course_3d
+./bin/x86_64/editor/voltaire --rendering-driver vulkan  --path examples/rust_reactor_3d
+```
 
-If your pull request modifies parts of the code in a non-obvious way, make sure
-to add comments in the code as well. This helps other people understand the
-change without having to dive into the Git history.
+---
 
-### Write unit tests
+## Pull Request & Commit Guidelines
 
-When fixing a bug or contributing a new feature, we recommend including unit
-tests in the same commit as the rest of the pull request. Unit tests are pieces
-of code that compare the output to a predetermined *expected result* to detect
-regressions. Tests are compiled and run on GitHub Actions for every commit and
-pull request.
+- **Focused PRs**: Keep each pull request scoped to one coherent fix or feature, and rebase (`git pull --rebase`) rather than introducing unnecessary merge commits.
+- **Imperative Commit Titles**: Write concise, imperative first-line summaries (ideally `<= 72` characters), e.g.:
+  - `Add pure Rust 3D game example via C ABI and fix Vulkan directional shadows`
+  - `Fix GLES3 material UBO sRGB conversion and X11 swap_buffers key handling`
+  - `Add recursive search bar and subfolder navigation to FileSystem picker`
+- **Licensing**: All contributions to Voltaire Engine are licensed under the [MIT License](LICENSE.txt).
 
-Pull requests that include tests are more likely to be merged, since we can have
-greater confidence in them not being the target of regressions in the future.
+Thanks for helping build Voltaire Engine!
 
-For bugs, the unit tests should cover the functionality that was previously
-broken. If done well, this ensures regressions won't appear in the future
-again. For new features, the unit tests should cover the newly added
-functionality, testing both the "success" and "expected failure" cases if
-applicable.
-
-Feel free to contribute standalone pull requests to add new tests or improve
-existing tests as well.
-
-See [Unit testing](https://contributing.godotengine.org/en/latest/engine/unit_tests.html)
-for information on writing tests in Godot's C++ codebase.
-
-## Contributing to Godot translations
-
-You can contribute to Godot translations on [Hosted Weblate](https://hosted.weblate.org/projects/godot-engine/),
-an open source and web-based translation platform.
-
-Please refer to our [editor and documentation localization guidelines](https://contributing.godotengine.org/en/latest/documentation/translation/index.html)
-for an overview of the translation resources and what they correspond to.
-
-## Communicating with developers
-
-The Godot Engine community has [many communication
-channels](https://godotengine.org/community), some used more for user-level
-discussions and support, others more for development discussions.
-
-To communicate with developers (e.g. to discuss a feature you want to implement
-or a bug you want to fix), the following channels can be used:
-
-- [Godot Contributors Chat](https://chat.godotengine.org): You will
-  find most core developers there, so it's the go-to platform for direct chat
-  about Godot Engine development. Browse the [Directory](https://chat.godotengine.org/directory/channels)
-  for an overview of public channels focusing on various engine areas which you
-  might be interested in.
-- [Bug tracker](https://github.com/godotengine/godot/issues): If there is an
-  existing issue about a topic you want to discuss, you can participate directly.
-  If not, you can open a new issue. Please mind the guidelines outlined above
-  for bug reporting.
-- [Feature proposals](https://github.com/godotengine/godot-proposals/issues):
-  To propose a new feature, we have a dedicated issue tracker for that. Don't
-  hesitate to start by talking about your idea on the Godot Contributors Chat
-  to make sure that it makes sense in Godot's context.
-
-Thanks for your interest in contributing!
-
-—The Godot development team
+— **Bland Logic LLC**
