@@ -12474,3 +12474,1158 @@ TransformInterpolator::Method TransformInterpolator::find_method(const Basis &p_
 	return method;
 }
 
+#if defined(MODULE_CVTT_ENABLED)
+#include <ConvectionKernels.h>
+#include "servers/display/display_server.h"
+
+void image_compress_cvtt(Image *p_image, Image::UsedChannels p_channels, Image::BPTCFormat p_bptc_format);
+void image_decompress_cvtt(Image *p_image);
+
+static void _digest_row_task(const uint8_t* in_bytes, uint8_t* out_bytes, int w, int h,
+	int y_start, int bytes_per_pixel, bool is_hdr, bool is_signed,
+	const cvtt::Options& p_options, const cvtt::BC7EncodingPlan& p_bc7_plan)
+{
+	int y_end = y_start + 4;
+
+	cvtt::PixelBlockU8 input_blocks_ldr[cvtt::NumParallelBlocks];
+	cvtt::PixelBlockF16 input_blocks_hdr[cvtt::NumParallelBlocks];
+
+	for (int x_start = 0; x_start < w; x_start += 4 * cvtt::NumParallelBlocks) {
+		int x_end = x_start + 4 * cvtt::NumParallelBlocks;
+
+		for (int y = y_start; y < y_end; y++) {
+			int first_input_element = (y - y_start) * 4;
+			const uint8_t* row_start;
+			if (y >= h) {
+				row_start = in_bytes + (h - 1) * (w * bytes_per_pixel);
+			}
+			else {
+				row_start = in_bytes + y * (w * bytes_per_pixel);
+			}
+
+			for (int x = x_start; x < x_end; x++) {
+				const uint8_t* pixel_start;
+				if (x >= w) {
+					pixel_start = row_start + (w - 1) * bytes_per_pixel;
+				}
+				else {
+					pixel_start = row_start + x * bytes_per_pixel;
+				}
+
+				int block_index = (x - x_start) / 4;
+				int block_element = (x - x_start) % 4 + first_input_element;
+				if (is_hdr) {
+					memcpy(input_blocks_hdr[block_index].m_pixels[block_element], pixel_start,
+						bytes_per_pixel);
+					input_blocks_hdr[block_index].m_pixels[block_element][3] =
+						0x3c00; // 1.0 (unused)
+				}
+				else {
+					memcpy(input_blocks_ldr[block_index].m_pixels[block_element], pixel_start,
+						bytes_per_pixel);
+				}
+			}
+		}
+
+		uint8_t output_blocks[16 * cvtt::NumParallelBlocks];
+
+		if (is_hdr) {
+			if (is_signed) {
+				cvtt::Kernels::EncodeBC6HS(output_blocks, input_blocks_hdr, p_options);
+			}
+			else {
+				cvtt::Kernels::EncodeBC6HU(output_blocks, input_blocks_hdr, p_options);
+			}
+		}
+		else {
+			cvtt::Kernels::EncodeBC7(
+				output_blocks, input_blocks_ldr, p_options, p_bc7_plan);
+		}
+
+		unsigned int num_real_blocks = ((w - x_start) + 3) / 4;
+		if (num_real_blocks > cvtt::NumParallelBlocks) {
+			num_real_blocks = cvtt::NumParallelBlocks;
+		}
+
+		memcpy(out_bytes, output_blocks, 16 * num_real_blocks);
+		out_bytes += 16 * num_real_blocks;
+	}
+}
+
+void image_compress_cvtt(
+	Image* p_image, Image::UsedChannels p_channels, Image::BPTCFormat p_bptc_format)
+{
+	uint64_t start_time = OS::get_ticks_msec();
+
+	if (p_image->is_compressed()) {
+		return; // do not compress, already compressed
+	}
+
+	int w = p_image->get_width();
+	int h = p_image->get_height();
+
+	if (w % 4 != 0 || h % 4 != 0) {
+		w = w <= 2 ? w : (w + 3) & ~3;
+		h = h <= 2 ? h : (h + 3) & ~3;
+	}
+
+	bool is_ldr = (p_image->get_format() <= Image::FORMAT_RGBA8);
+	bool is_hdr = (p_image->get_format() >= Image::FORMAT_RF) &&
+				  (p_image->get_format() <= Image::FORMAT_RGBE9995);
+
+	if (!is_ldr && !is_hdr) {
+		return; // Not a usable source format
+	}
+
+	cvtt::Options options;
+	uint32_t flags = cvtt::Flags::Default;
+	flags |= cvtt::Flags::BC7_RespectPunchThrough;
+	if (p_channels == Image::USED_CHANNELS_RG) { // guessing this is a normal map
+		flags |= cvtt::Flags::Uniform;
+	}
+	options.flags = flags;
+
+	Image::Format target_format = Image::FORMAT_BPTC_RGBA;
+
+	bool is_signed = false;
+	if (is_hdr) {
+		if (p_image->get_format() != Image::FORMAT_RGBH) {
+			p_image->convert(Image::FORMAT_RGBH);
+		}
+
+		switch (p_bptc_format) {
+		case Image::BPTC_DETECT:
+			is_signed = p_image->detect_signed();
+			break;
+		case Image::BPTC_FORCE_SIGNED:
+			is_signed = true;
+			break;
+		case Image::BPTC_FORCE_UNSIGNED:
+			is_signed = false;
+			break;
+		}
+		target_format = is_signed ? Image::FORMAT_BPTC_RGBF : Image::FORMAT_BPTC_RGBFU;
+	}
+	else {
+		p_image->convert(Image::FORMAT_RGBA8); // still uses RGBA to convert
+	}
+
+	Vector<uint8_t> data;
+	int64_t target_size = Image::get_image_data_size(w, h, target_format, p_image->has_mipmaps());
+	int mm_count =
+		p_image->has_mipmaps() ? Image::get_image_required_mipmaps(w, h, target_format) : 0;
+	data.resize(target_size);
+
+	uint8_t* wb = data.ptrw();
+
+	int64_t dst_ofs = 0;
+
+	int bytes_per_pixel = is_hdr ? 6 : 4;
+	cvtt::BC7EncodingPlan bc7_plan;
+	cvtt::Kernels::ConfigureBC7EncodingPlanFromQuality(bc7_plan, 5);
+
+	for (int i = 0; i <= mm_count; i++) {
+		Vector<uint8_t> in_data;
+		int width, height;
+		Image::get_image_mipmap_offset_and_dimensions(w, h, target_format, i, width, height);
+
+		int bw = width % 4 != 0 ? width + (4 - width % 4) : width;
+		int bh = height % 4 != 0 ? height + (4 - height % 4) : height;
+
+		int64_t src_mip_ofs, src_mip_size;
+		int src_mip_w, src_mip_h;
+		p_image->get_mipmap_offset_size_and_dimensions(
+			i, src_mip_ofs, src_mip_size, src_mip_w, src_mip_h);
+
+		// Pad textures to nearest block by smearing.
+		if (width != src_mip_w || height != src_mip_h) {
+			const uint8_t* src_mip_read = p_image->ptr() + src_mip_ofs;
+
+			// Reserve the buffer for padded image data.
+			int px_size = Image::get_format_pixel_size(p_image->get_format());
+			in_data.resize(width * height * px_size);
+			uint8_t* ptrw = in_data.ptrw();
+
+			int x = 0, y = 0;
+			for (y = 0; y < src_mip_h; y++) {
+				for (x = 0; x < src_mip_w; x++) {
+					memcpy(ptrw + (width * y + x) * px_size,
+						src_mip_read + (src_mip_w * y + x) * px_size, px_size);
+				}
+
+				// First, smear in x.
+				for (; x < width; x++) {
+					memcpy(ptrw + (width * y + x) * px_size, ptrw + (width * y + x - 1) * px_size,
+						px_size);
+				}
+			}
+
+			// Then, smear in y.
+			for (; y < height; y++) {
+				for (x = 0; x < width; x++) {
+					memcpy(ptrw + (width * y + x) * px_size,
+						ptrw + (width * y + x - width) * px_size, px_size);
+				}
+			}
+		}
+		else {
+			// Create a buffer filled with the source mip layer data.
+			in_data.resize(src_mip_size);
+			memcpy(in_data.ptrw(), p_image->ptr() + src_mip_ofs, src_mip_size);
+		}
+
+		// const uint8_t *in_bytes = &rb[src_ofs];
+		uint8_t* out_bytes = &wb[dst_ofs];
+
+		for (int y_start = 0; y_start < height; y_start += 4) {
+			_digest_row_task(in_data.ptr(), out_bytes, width, height, y_start, bytes_per_pixel,
+				is_hdr, is_signed, options, bc7_plan);
+			out_bytes += 16 * (bw / 4);
+		}
+
+		dst_ofs += Image::get_format_pixels_shifted(target_format, MAX(4, bw) * MAX(4, bh));
+	}
+
+	p_image->set_data(w, h, p_image->has_mipmaps(), target_format, data);
+
+	print_verbose(
+		vformat("CVTT: Encoding took %d ms.", OS::get_ticks_msec() - start_time));
+}
+
+void image_decompress_cvtt(Image* p_image)
+{
+	Image::Format target_format;
+	bool is_signed = false;
+	bool is_hdr = false;
+
+	Image::Format input_format = p_image->get_format();
+
+	switch (input_format) {
+	case Image::FORMAT_BPTC_RGBA:
+		target_format = Image::FORMAT_RGBA8;
+		break;
+	case Image::FORMAT_BPTC_RGBF:
+	case Image::FORMAT_BPTC_RGBFU:
+		target_format = Image::FORMAT_RGBH;
+		is_signed = (input_format == Image::FORMAT_BPTC_RGBF);
+		is_hdr = true;
+		break;
+	default:
+		return; // Invalid input format
+	};
+
+	int w = p_image->get_width();
+	int h = p_image->get_height();
+
+	const uint8_t* rb = p_image->get_data().ptr();
+
+	Vector<uint8_t> data;
+	int64_t target_size = Image::get_image_data_size(w, h, target_format, p_image->has_mipmaps());
+	int mm_count = p_image->get_mipmap_count();
+	data.resize(target_size);
+
+	uint8_t* wb = data.ptrw();
+
+	int bytes_per_pixel = is_hdr ? 6 : 4;
+
+	int64_t dst_ofs = 0;
+
+	for (int i = 0; i <= mm_count; i++) {
+		int64_t src_ofs = p_image->get_mipmap_offset(i);
+
+		const uint8_t* in_bytes = &rb[src_ofs];
+		uint8_t* out_bytes = &wb[dst_ofs];
+
+		cvtt::PixelBlockU8 output_blocks_ldr[cvtt::NumParallelBlocks];
+		cvtt::PixelBlockF16 output_blocks_hdr[cvtt::NumParallelBlocks];
+
+		for (int y_start = 0; y_start < h; y_start += 4) {
+			int y_end = y_start + 4;
+
+			for (int x_start = 0; x_start < w; x_start += 4 * cvtt::NumParallelBlocks) {
+				uint8_t input_blocks[16 * cvtt::NumParallelBlocks];
+				memset(input_blocks, 0, sizeof(input_blocks));
+
+				unsigned int num_real_blocks = ((w - x_start) + 3) / 4;
+				if (num_real_blocks > cvtt::NumParallelBlocks) {
+					num_real_blocks = cvtt::NumParallelBlocks;
+				}
+
+				memcpy(input_blocks, in_bytes, 16 * num_real_blocks);
+				in_bytes += 16 * num_real_blocks;
+
+				int x_end = x_start + 4 * num_real_blocks;
+
+				if (is_hdr) {
+					if (is_signed) {
+						cvtt::Kernels::DecodeBC6HS(output_blocks_hdr, input_blocks);
+					}
+					else {
+						cvtt::Kernels::DecodeBC6HU(output_blocks_hdr, input_blocks);
+					}
+				}
+				else {
+					cvtt::Kernels::DecodeBC7(output_blocks_ldr, input_blocks);
+				}
+
+				for (int y = y_start; y < y_end; y++) {
+					int first_input_element = (y - y_start) * 4;
+					uint8_t* row_start;
+					if (y >= h) {
+						row_start = out_bytes + (h - 1) * (w * bytes_per_pixel);
+					}
+					else {
+						row_start = out_bytes + y * (w * bytes_per_pixel);
+					}
+
+					for (int x = x_start; x < x_end; x++) {
+						uint8_t* pixel_start;
+						if (x >= w) {
+							pixel_start = row_start + (w - 1) * bytes_per_pixel;
+						}
+						else {
+							pixel_start = row_start + x * bytes_per_pixel;
+						}
+
+						int block_index = (x - x_start) / 4;
+						int block_element = (x - x_start) % 4 + first_input_element;
+						if (is_hdr) {
+							memcpy(pixel_start,
+								output_blocks_hdr[block_index].m_pixels[block_element],
+								bytes_per_pixel);
+						}
+						else {
+							memcpy(pixel_start,
+								output_blocks_ldr[block_index].m_pixels[block_element],
+								bytes_per_pixel);
+						}
+					}
+				}
+			}
+		}
+
+		dst_ofs += w * h * bytes_per_pixel;
+		w >>= 1;
+		h >>= 1;
+	}
+	p_image->set_data(
+		p_image->get_width(), p_image->get_height(), p_image->has_mipmaps(), target_format, data);
+}
+
+void initialize_cvtt_module(ModuleInitializationLevel p_level) {
+	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+		return;
+	}
+
+	Image::_image_compress_bptc_func = image_compress_cvtt;
+}
+
+void uninitialize_cvtt_module(ModuleInitializationLevel p_level) {
+	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+		return;
+	}
+}
+#endif // defined(MODULE_CVTT_ENABLED)
+
+String String::xml_escape(bool p_escape_quotes) const
+{
+	String str = *this;
+	str = str.replace("&", "&amp;");
+	str = str.replace("<", "&lt;");
+	str = str.replace(">", "&gt;");
+	if (p_escape_quotes) {
+		str = str.replace("'", "&apos;");
+		str = str.replace("\"", "&quot;");
+	}
+	/*
+for (int i=1;i<32;i++) {
+	char chr[2]={i,0};
+	str=str.replace(chr,"&#"+String::num(i)+";");
+}*/
+	return str;
+}
+
+static _FORCE_INLINE_ int _xml_unescape(const char32_t* p_src, int p_src_len, char32_t* p_dst)
+{
+	int len = 0;
+	while (p_src_len) {
+		if (*p_src == '&') {
+			int eat = 0;
+
+			if (p_src_len >= 4 && p_src[1] == '#') {
+				char32_t c = 0;
+				bool overflow = false;
+				if (p_src[2] == 'x') {
+					// Hex entity &#x<num>;
+					for (int i = 3; i < p_src_len; i++) {
+						eat = i + 1;
+						char32_t ct = p_src[i];
+						if (ct == ';') {
+							break;
+						}
+						else if (is_digit(ct)) {
+							ct = ct - '0';
+						}
+						else if (ct >= 'a' && ct <= 'f') {
+							ct = (ct - 'a') + 10;
+						}
+						else if (ct >= 'A' && ct <= 'F') {
+							ct = (ct - 'A') + 10;
+						}
+						else {
+							break;
+						}
+						if (c > (UINT32_MAX >> 4)) {
+							overflow = true;
+							break;
+						}
+						c <<= 4;
+						c |= ct;
+					}
+				}
+				else {
+					// Decimal entity &#<num>;
+					for (int i = 2; i < p_src_len; i++) {
+						eat = i + 1;
+						char32_t ct = p_src[i];
+						if (ct == ';' || !is_digit(ct)) {
+							break;
+						}
+					}
+					if (p_src[eat - 1] == ';') {
+						int64_t val = String::to_int(p_src + 2, eat - 3);
+						if (val > 0 && val <= UINT32_MAX) {
+							c = (char32_t)val;
+						}
+						else {
+							overflow = true;
+						}
+					}
+				}
+
+				// Value must be non-zero, in the range of char32_t,
+				// actually end with ';'. If invalid, leave the entity as-is
+				if (c == '\0' || overflow || p_src[eat - 1] != ';') {
+					eat = 1;
+					c = *p_src;
+				}
+				if (p_dst) {
+					*p_dst = c;
+				}
+
+			}
+			else if (p_src_len >= 4 && p_src[1] == 'g' && p_src[2] == 't' && p_src[3] == ';') {
+				if (p_dst) {
+					*p_dst = '>';
+				}
+				eat = 4;
+			}
+			else if (p_src_len >= 4 && p_src[1] == 'l' && p_src[2] == 't' && p_src[3] == ';') {
+				if (p_dst) {
+					*p_dst = '<';
+				}
+				eat = 4;
+			}
+			else if (p_src_len >= 5 && p_src[1] == 'a' && p_src[2] == 'm' && p_src[3] == 'p' &&
+					   p_src[4] == ';') {
+				if (p_dst) {
+					*p_dst = '&';
+				}
+				eat = 5;
+			}
+			else if (p_src_len >= 6 && p_src[1] == 'q' && p_src[2] == 'u' && p_src[3] == 'o' &&
+					   p_src[4] == 't' && p_src[5] == ';') {
+				if (p_dst) {
+					*p_dst = '"';
+				}
+				eat = 6;
+			}
+			else if (p_src_len >= 6 && p_src[1] == 'a' && p_src[2] == 'p' && p_src[3] == 'o' &&
+					   p_src[4] == 's' && p_src[5] == ';') {
+				if (p_dst) {
+					*p_dst = '\'';
+				}
+				eat = 6;
+			}
+			else {
+				if (p_dst) {
+					*p_dst = *p_src;
+				}
+				eat = 1;
+			}
+
+			if (p_dst) {
+				p_dst++;
+			}
+
+			len++;
+			p_src += eat;
+			p_src_len -= eat;
+		}
+		else {
+			if (p_dst) {
+				*p_dst = *p_src;
+				p_dst++;
+			}
+			len++;
+			p_src++;
+			p_src_len--;
+		}
+	}
+
+	return len;
+}
+
+String String::xml_unescape() const
+{
+	String str;
+	int l = length();
+	int len = _xml_unescape(get_data(), l, nullptr);
+	if (len == 0) {
+		return String();
+	}
+	str.resize_uninitialized(len + 1);
+	char32_t* str_ptrw = str.ptrw();
+	_xml_unescape(get_data(), l, str_ptrw);
+	str_ptrw[len] = 0;
+	return str;
+}
+
+String String::pad_decimals(int p_digits) const
+{
+	String s = *this;
+	int c = s.find_char('.');
+
+	if (c == -1) {
+		if (p_digits <= 0) {
+			return s;
+		}
+		s += ".";
+		c = s.length() - 1;
+	}
+	else {
+		if (p_digits <= 0) {
+			return s.substr(0, c);
+		}
+	}
+
+	if (s.length() - (c + 1) > p_digits) {
+		return s.substr(0, c + p_digits + 1);
+	}
+	else {
+		int zeros_to_add = p_digits - s.length() + (c + 1);
+		return s + String("0").repeat(zeros_to_add);
+	}
+}
+
+String String::pad_zeros(int p_digits) const
+{
+	String s = *this;
+	int end = s.find_char('.');
+
+	if (end == -1) {
+		end = s.length();
+	}
+
+	if (end == 0) {
+		return s;
+	}
+
+	int begin = 0;
+
+	while (begin < end && !is_digit(s[begin])) {
+		begin++;
+	}
+
+	int zeros_to_add = p_digits - (end - begin);
+
+	if (zeros_to_add <= 0) {
+		return s;
+	}
+	else {
+		return s.insert(begin, String("0").repeat(zeros_to_add));
+	}
+}
+
+String String::trim_prefix(const String& p_prefix) const
+{
+	String s = *this;
+	if (s.begins_with(p_prefix)) {
+		return s.substr(p_prefix.length());
+	}
+	return s;
+}
+
+String String::trim_prefix(const char* p_prefix) const
+{
+	String s = *this;
+	if (s.begins_with(p_prefix)) {
+		int prefix_length = strlen(p_prefix);
+		return s.substr(prefix_length);
+	}
+	return s;
+}
+
+String String::trim_suffix(const String& p_suffix) const
+{
+	String s = *this;
+	if (s.ends_with(p_suffix)) {
+		return s.substr(0, s.length() - p_suffix.length());
+	}
+	return s;
+}
+
+String String::trim_suffix(const char* p_suffix) const
+{
+	String s = *this;
+	if (s.ends_with(p_suffix)) {
+		return s.substr(0, s.length() - strlen(p_suffix));
+	}
+	return s;
+}
+
+bool String::is_valid_int() const
+{
+	int len = length();
+
+	if (len == 0) {
+		return false;
+	}
+
+	int from = 0;
+	if (len != 1 && (operator[](0) == '+' || operator[](0) == '-')) {
+		from++;
+	}
+
+	for (int i = from; i < len; i++) {
+		if (!is_digit(operator[](i))) {
+			return false; // no start with number plz
+		}
+	}
+
+	return true;
+}
+
+bool String::is_valid_hex_number(bool p_with_prefix) const
+{
+	int len = length();
+
+	if (len == 0) {
+		return false;
+	}
+
+	int from = 0;
+	if (len != 1 && (operator[](0) == '+' || operator[](0) == '-')) {
+		from++;
+	}
+
+	if (p_with_prefix) {
+		if (len < 3) {
+			return false;
+		}
+		if (operator[](from) != '0' || operator[](from + 1) != 'x') {
+			return false;
+		}
+		from += 2;
+	}
+
+	if (from == len) {
+		return false;
+	}
+
+	for (int i = from; i < len; i++) {
+		char32_t c = operator[](i);
+		if (is_hex_digit(c)) {
+			continue;
+		}
+		return false;
+	}
+
+	return true;
+}
+
+bool String::is_valid_float() const
+{
+	int len = length();
+
+	if (len == 0) {
+		return false;
+	}
+
+	int from = 0;
+	if (operator[](0) == '+' || operator[](0) == '-') {
+		from++;
+	}
+
+	bool exponent_found = false;
+	bool period_found = false;
+	bool sign_found = false;
+	bool exponent_values_found = false;
+	bool numbers_found = false;
+
+	for (int i = from; i < len; i++) {
+		const char32_t c = operator[](i);
+		if (is_digit(c)) {
+			if (exponent_found) {
+				exponent_values_found = true;
+			}
+			else {
+				numbers_found = true;
+			}
+		}
+		else if (numbers_found && !exponent_found && (c == 'e' || c == 'E')) {
+			exponent_found = true;
+		}
+		else if (!period_found && !exponent_found && c == '.') {
+			period_found = true;
+		}
+		else if ((c == '-' || c == '+') && exponent_found && !exponent_values_found &&
+				   !sign_found) {
+			sign_found = true;
+		}
+		else {
+			return false; // no start with number plz
+		}
+	}
+
+	return numbers_found;
+}
+
+String String::path_to_file(const String& p_path) const
+{
+	// Don't get base dir for src, this is expected to be a dir already.
+	String src = replace_char('\\', '/');
+	String dst = p_path.replace_char('\\', '/').get_base_dir();
+	String rel = src.path_to(dst);
+	if (rel == dst) { // failed
+		return p_path;
+	}
+	else {
+		return rel + p_path.get_file();
+	}
+}
+
+String String::path_to(const String& p_path) const
+{
+	String src = replace_char('\\', '/');
+	String dst = p_path.replace_char('\\', '/');
+	if (!src.ends_with("/")) {
+		src += "/";
+	}
+	if (!dst.ends_with("/")) {
+		dst += "/";
+	}
+
+	if (src.begins_with("res://") && dst.begins_with("res://")) {
+		src = src.replace("res://", "/");
+		dst = dst.replace("res://", "/");
+
+	}
+	else if (src.begins_with("user://") && dst.begins_with("user://")) {
+		src = src.replace("user://", "/");
+		dst = dst.replace("user://", "/");
+
+	}
+	else if (src.begins_with("/") && dst.begins_with("/")) {
+		// nothing
+	}
+	else {
+		// dos style
+		String src_begin = src.get_slicec('/', 0);
+		String dst_begin = dst.get_slicec('/', 0);
+
+		if (src_begin != dst_begin) {
+			return p_path; // impossible to do this
+		}
+
+		src = src.substr(src_begin.length());
+		dst = dst.substr(dst_begin.length());
+	}
+
+	// remove leading and trailing slash and split
+	Vector<String> src_dirs = src.substr(1, src.length() - 2).split("/");
+	Vector<String> dst_dirs = dst.substr(1, dst.length() - 2).split("/");
+
+	// find common parent
+	int common_parent = 0;
+
+	while (true) {
+		if (src_dirs.size() == common_parent) {
+			break;
+		}
+		if (dst_dirs.size() == common_parent) {
+			break;
+		}
+		if (src_dirs[common_parent] != dst_dirs[common_parent]) {
+			break;
+		}
+		common_parent++;
+	}
+
+	common_parent--;
+
+	int dirs_to_backtrack = (src_dirs.size() - 1) - common_parent;
+	String dir = String("../").repeat(dirs_to_backtrack);
+
+	for (int i = common_parent + 1; i < dst_dirs.size(); i++) {
+		dir += dst_dirs[i] + "/";
+	}
+
+	if (dir.length() == 0) {
+		dir = "./";
+	}
+	return dir;
+}
+
+bool String::is_valid_html_color() const { return Color::html_is_valid(*this); }
+
+// Changes made to the set of invalid filename characters must also be reflected in the String
+// documentation for is_valid_filename.
+static const char* invalid_filename_characters[] = {
+	":", "/", "\\", "?", "*", "\"", "|", "%", "<", ">"};
+
+bool String::is_valid_filename() const
+{
+	String stripped = strip_edges();
+	if (*this != stripped) {
+		return false;
+	}
+
+	if (stripped.is_empty()) {
+		return false;
+	}
+
+	for (const char* ch : invalid_filename_characters) {
+		if (contains(ch)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+String String::validate_filename() const
+{
+	String name = strip_edges();
+	for (const char* ch : invalid_filename_characters) {
+		name = name.replace(ch, "_");
+	}
+	return name;
+}
+
+bool String::is_valid_ip_address() const { return IPAddress::is_valid_ip_address(*this); }
+
+bool String::is_resource_file() const { return begins_with("res://") && find("::") == -1; }
+
+bool String::is_relative_path() const { return !is_absolute_path(); }
+
+String String::get_base_dir() const
+{
+	int end = 0;
+
+	// URL scheme style base.
+	int basepos = find("://");
+	if (basepos != -1) {
+		end = basepos + 3;
+	}
+
+	// Windows top level directory base.
+	if (end == 0) {
+		basepos = find(":/");
+		if (basepos == -1) {
+			basepos = find(":\\");
+		}
+		if (basepos != -1) {
+			end = basepos + 2;
+		}
+	}
+
+	// Windows UNC network share path.
+	if (end == 0) {
+		if (is_network_share_path()) {
+			basepos = find_char('/', 2);
+			if (basepos == -1) {
+				basepos = find_char('\\', 2);
+			}
+			int servpos = find_char('/', basepos + 1);
+			if (servpos == -1) {
+				servpos = find_char('\\', basepos + 1);
+			}
+			if (servpos != -1) {
+				end = servpos + 1;
+			}
+		}
+	}
+
+	// Unix root directory base.
+	if (end == 0) {
+		if (begins_with("/")) {
+			end = 1;
+		}
+	}
+
+	String rs;
+	String base;
+	if (end != 0) {
+		rs = substr(end, length());
+		base = substr(0, end);
+	}
+	else {
+		rs = *this;
+	}
+
+	int sep = MAX(rs.rfind_char('/'), rs.rfind_char('\\'));
+	if (sep == -1) {
+		return base;
+	}
+
+	return base + rs.substr(0, sep);
+}
+
+String String::get_file() const
+{
+	int sep = MAX(rfind_char('/'), rfind_char('\\'));
+	if (sep == -1) {
+		return *this;
+	}
+
+	return substr(sep + 1, length());
+}
+
+String String::get_extension() const
+{
+	int pos = rfind_char('.');
+	if (pos < 0 || pos < MAX(rfind_char('/'), rfind_char('\\'))) {
+		return "";
+	}
+
+	return substr(pos + 1, length());
+}
+
+String String::path_join(const String& p_file) const
+{
+	if (is_empty()) {
+		return p_file;
+	}
+	if (operator[](length() - 1) == '/' || (p_file.size() > 0 && p_file.operator[](0) == '/')) {
+		return *this + p_file;
+	}
+	return *this + "/" + p_file;
+}
+
+String String::property_name_encode() const
+{
+	// Escape and quote strings with extended ASCII or further Unicode characters
+	// as well as '"', '=' or ' ' (32)
+	const char32_t* cstr = get_data();
+	for (int i = 0; cstr[i]; i++) {
+		if (cstr[i] == '=' || cstr[i] == '"' || cstr[i] == ';' || cstr[i] == '[' ||
+			cstr[i] == ']' || cstr[i] < 33 || cstr[i] > 126) {
+			return "\"" + c_escape_multiline() + "\"";
+		}
+	}
+	// Keep as is
+	return *this;
+}
+
+// Changes made to the set of invalid characters must also be reflected in the String documentation.
+
+static const char32_t invalid_node_name_characters[] = {
+	'.', ':', '@', '/', '\"', UNIQUE_NODE_PREFIX[0], 0};
+
+String String::get_invalid_node_name_characters(bool p_allow_internal)
+{
+	// Do not use this function for critical validation.
+	String r;
+	const char32_t* c = invalid_node_name_characters;
+	while (*c) {
+		if (p_allow_internal && *c == '@') {
+			c++;
+			continue;
+		}
+
+		if (c != invalid_node_name_characters) {
+			r += " ";
+		}
+		r += String::chr(*c);
+		c++;
+	}
+	return r;
+}
+
+String String::validate_node_name() const
+{
+	// This is a critical validation in node addition, so it must be optimized.
+	const char32_t* cn = ptr();
+	if (cn == nullptr) {
+		return String();
+	}
+	bool valid = true;
+	uint32_t idx = 0;
+	while (cn[idx]) {
+		const char32_t* c = invalid_node_name_characters;
+		while (*c) {
+			if (cn[idx] == *c) {
+				valid = false;
+				break;
+			}
+			c++;
+		}
+		if (!valid) {
+			break;
+		}
+		idx++;
+	}
+
+	if (valid) {
+		return *this;
+	}
+
+	String validated = *this;
+	char32_t* nn = validated.ptrw();
+	while (nn[idx]) {
+		const char32_t* c = invalid_node_name_characters;
+		while (*c) {
+			if (nn[idx] == *c) {
+				nn[idx] = '_';
+				break;
+			}
+			c++;
+		}
+		idx++;
+	}
+
+	return validated;
+}
+
+String String::get_basename() const
+{
+	int pos = rfind_char('.');
+	if (pos < 0 || pos < MAX(rfind_char('/'), rfind_char('\\'))) {
+		return *this;
+	}
+
+	return substr(0, pos);
+}
+
+String itos(int64_t p_val) { return String::num_int64(p_val); }
+
+String uitos(uint64_t p_val) { return String::num_uint64(p_val); }
+
+String rtos(double p_val) { return String::num(p_val); }
+
+String rtoss(double p_val) { return String::num_scientific(p_val); }
+
+// Right-pad with a character.
+String String::rpad(int p_min_length, const String& p_character) const
+{
+	String s = *this;
+	int padding = p_min_length - s.length();
+	if (padding > 0) {
+		s += p_character.repeat(padding);
+	}
+	return s;
+}
+
+// Left-pad with a character.
+String String::lpad(int p_min_length, const String& p_character) const
+{
+	String s = *this;
+	int padding = p_min_length - s.length();
+	if (padding > 0) {
+		s = p_character.repeat(padding) + s;
+	}
+	return s;
+}
+
+String String::quote(const String& p_quotechar) const { return p_quotechar + *this + p_quotechar; }
+
+String String::unquote() const
+{
+	if (!is_quoted()) {
+		return *this;
+	}
+
+	return substr(1, length() - 2);
+}
+
+Vector<uint8_t> String::to_ascii_buffer() const
+{
+	const String* s = this;
+	if (s->is_empty()) {
+		return Vector<uint8_t>();
+	}
+	CharString charstr = s->ascii();
+
+	Vector<uint8_t> retval;
+	size_t len = charstr.length();
+	retval.resize_uninitialized(len);
+	uint8_t* w = retval.ptrw();
+	memcpy(w, charstr.ptr(), len);
+
+	return retval;
+}
+
+Vector<uint8_t> String::to_utf8_buffer() const
+{
+	const String* s = this;
+	if (s->is_empty()) {
+		return Vector<uint8_t>();
+	}
+	CharString charstr = s->utf8();
+
+	Vector<uint8_t> retval;
+	size_t len = charstr.length();
+	retval.resize_uninitialized(len);
+	uint8_t* w = retval.ptrw();
+	memcpy(w, charstr.ptr(), len);
+
+	return retval;
+}
+
+Vector<uint8_t> String::to_utf16_buffer() const
+{
+	const String* s = this;
+	if (s->is_empty()) {
+		return Vector<uint8_t>();
+	}
+	Char16String charstr = s->utf16();
+
+	Vector<uint8_t> retval;
+	size_t len = charstr.length() * sizeof(char16_t);
+	retval.resize_uninitialized(len);
+	uint8_t* w = retval.ptrw();
+	memcpy(w, (const void*)charstr.ptr(), len);
+
+	return retval;
+}
+
+Vector<uint8_t> String::to_utf32_buffer() const
+{
+	const String* s = this;
+	if (s->is_empty()) {
+		return Vector<uint8_t>();
+	}
+
+	Vector<uint8_t> retval;
+	size_t len = s->length() * sizeof(char32_t);
+	retval.resize_uninitialized(len);
+	uint8_t* w = retval.ptrw();
+	memcpy(w, (const void*)s->ptr(), len);
+
+	return retval;
+}
+
+Vector<uint8_t> String::to_wchar_buffer() const
+{
+#ifdef WINDOWS_ENABLED
+	return to_utf16_buffer();
+#else
+	return to_utf32_buffer();
+#endif
+}
+
+Vector<uint8_t> String::to_multibyte_char_buffer(const String& p_encoding) const
+{
+	return OS::string_to_multibyte(p_encoding, *this);
+}
+

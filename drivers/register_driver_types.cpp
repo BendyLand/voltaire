@@ -11461,7 +11461,69 @@ static Error _png_save_resource(
 	return _png_save_image(p_path, texture->get_image());
 }
 
-Error PNGDriverCommon::image_to_png(Ref<Image> const&, Vector<unsigned char>&) { return OK; }
+Error PNGDriverCommon::image_to_png(const Ref<Image>& p_image, Vector<uint8_t>& p_buffer)
+{
+	ERR_FAIL_COND_V(p_image.is_null() || p_image->is_empty(), ERR_INVALID_PARAMETER);
+	Ref<Image> source_image = Image::create_from_data(p_image->get_width(), p_image->get_height(),
+		p_image->has_mipmaps(), p_image->get_format(), p_image->get_data());
+	if (source_image->is_compressed()) {
+		source_image->decompress();
+	}
+	ERR_FAIL_COND_V(source_image->is_compressed(), ERR_INVALID_PARAMETER);
+
+	png_uint_32 png_format = 0;
+	switch (source_image->get_format()) {
+	case Image::FORMAT_L8:
+		png_format = PNG_FORMAT_GRAY;
+		break;
+	case Image::FORMAT_LA8:
+		png_format = PNG_FORMAT_GA;
+		break;
+	case Image::FORMAT_RGB8:
+		png_format = PNG_FORMAT_RGB;
+		break;
+	case Image::FORMAT_RGBA8:
+		png_format = PNG_FORMAT_RGBA;
+		break;
+	default:
+		if (source_image->detect_alpha() != Image::ALPHA_NONE) {
+			source_image->convert(Image::FORMAT_RGBA8);
+			png_format = PNG_FORMAT_RGBA;
+		} else {
+			source_image->convert(Image::FORMAT_RGB8);
+			png_format = PNG_FORMAT_RGB;
+		}
+		break;
+	}
+
+	png_image png_img;
+	memset(&png_img, 0, sizeof(png_img));
+	png_img.version = PNG_IMAGE_VERSION;
+	png_img.width = source_image->get_width();
+	png_img.height = source_image->get_height();
+	png_img.format = png_format;
+
+	const uint8_t* reader = source_image->ptr();
+	png_alloc_size_t compressed_size = 0;
+	int ok = png_image_write_to_memory(&png_img, nullptr, &compressed_size, 0, reader, 0, nullptr);
+	ERR_FAIL_COND_V_MSG(check_error(png_img), FAILED, png_img.message);
+	ERR_FAIL_COND_V(!ok || compressed_size == 0, FAILED);
+
+	const size_t begin_ofs = p_buffer.size();
+	Error err = p_buffer.resize(begin_ofs + compressed_size);
+	if (err != OK) {
+		png_image_free(&png_img);
+		return err;
+	}
+
+	ok = png_image_write_to_memory(
+		&png_img, p_buffer.ptrw() + begin_ofs, &compressed_size, 0, reader, 0, nullptr);
+	ERR_FAIL_COND_V_MSG(check_error(png_img), FAILED, png_img.message);
+	ERR_FAIL_COND_V(!ok, FAILED);
+
+	p_buffer.resize(begin_ofs + compressed_size);
+	return OK;
+}
 
 #if defined(SDL_ENABLED)
 

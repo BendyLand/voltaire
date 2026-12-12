@@ -12655,805 +12655,2122 @@ String String::json_escape() const
 	return escaped;
 }
 
-String String::xml_escape(bool p_escape_quotes) const
+#ifdef TOOLS_ENABLED
+using UITextField = std::tuple<Rect2, String, String, int, int, float, bool>;
+bool ui_tf_handle_mouse_button(
+	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
+bool ui_tf_handle_mouse_motion(
+	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
+bool ui_tf_handle_key(UITextField& r_tf, const InputEvent& p_key_event, char32_t p_disallow_char = 0);
+void ui_tf_draw(const UITextField& p_tf, RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_font_size,
+	const Color& p_bg, const Color& p_accent, const Color& p_border, float p_right_reserve = 0.0f);
+
+namespace UIDraw
 {
-	String str = *this;
-	str = str.replace("&", "&amp;");
-	str = str.replace("<", "&lt;");
-	str = str.replace(">", "&gt;");
-	if (p_escape_quotes) {
-		str = str.replace("'", "&apos;");
-		str = str.replace("\"", "&quot;");
-	}
-	/*
-for (int i=1;i<32;i++) {
-	char chr[2]={i,0};
-	str=str.replace(chr,"&#"+String::num(i)+";");
-}*/
-	return str;
-}
+float centered_baseline_y(const Ref<Font>& p_font, const Rect2& p_rect, int p_font_size);
+void draw_bordered_rect(RID p_ci, const Rect2& p_rect, const Color& p_fill, const Color& p_border,
+	float p_border_w = 1.0f);
+void draw_dock_panel(RID p_ci, const Ref<Font>& p_font, const Rect2& p_rect, const String& p_title,
+	const Color& p_dock_bg, const Color& p_hdr_bg, const Color& p_title_col, float p_hdr_h = 30.0f,
+	float p_right_reserve = 12.0f);
+void draw_clipped_line(RID p_ci, const Rect2& p_clip, Point2 p_a, Point2 p_b, const Color& p_col,
+	float p_width = 1.0f);
+} // namespace UIDraw
 
-static _FORCE_INLINE_ int _xml_unescape(const char32_t* p_src, int p_src_len, char32_t* p_dst)
+namespace EditorUI
 {
-	int len = 0;
-	while (p_src_len) {
-		if (*p_src == '&') {
-			int eat = 0;
-
-			if (p_src_len >= 4 && p_src[1] == '#') {
-				char32_t c = 0;
-				bool overflow = false;
-				if (p_src[2] == 'x') {
-					// Hex entity &#x<num>;
-					for (int i = 3; i < p_src_len; i++) {
-						eat = i + 1;
-						char32_t ct = p_src[i];
-						if (ct == ';') {
-							break;
-						}
-						else if (is_digit(ct)) {
-							ct = ct - '0';
-						}
-						else if (ct >= 'a' && ct <= 'f') {
-							ct = (ct - 'a') + 10;
-						}
-						else if (ct >= 'A' && ct <= 'F') {
-							ct = (ct - 'A') + 10;
-						}
-						else {
-							break;
-						}
-						if (c > (UINT32_MAX >> 4)) {
-							overflow = true;
-							break;
-						}
-						c <<= 4;
-						c |= ct;
-					}
-				}
-				else {
-					// Decimal entity &#<num>;
-					for (int i = 2; i < p_src_len; i++) {
-						eat = i + 1;
-						char32_t ct = p_src[i];
-						if (ct == ';' || !is_digit(ct)) {
-							break;
-						}
-					}
-					if (p_src[eat - 1] == ';') {
-						int64_t val = String::to_int(p_src + 2, eat - 3);
-						if (val > 0 && val <= UINT32_MAX) {
-							c = (char32_t)val;
-						}
-						else {
-							overflow = true;
-						}
-					}
-				}
-
-				// Value must be non-zero, in the range of char32_t,
-				// actually end with ';'. If invalid, leave the entity as-is
-				if (c == '\0' || overflow || p_src[eat - 1] != ';') {
-					eat = 1;
-					c = *p_src;
-				}
-				if (p_dst) {
-					*p_dst = c;
-				}
-
-			}
-			else if (p_src_len >= 4 && p_src[1] == 'g' && p_src[2] == 't' && p_src[3] == ';') {
-				if (p_dst) {
-					*p_dst = '>';
-				}
-				eat = 4;
-			}
-			else if (p_src_len >= 4 && p_src[1] == 'l' && p_src[2] == 't' && p_src[3] == ';') {
-				if (p_dst) {
-					*p_dst = '<';
-				}
-				eat = 4;
-			}
-			else if (p_src_len >= 5 && p_src[1] == 'a' && p_src[2] == 'm' && p_src[3] == 'p' &&
-					   p_src[4] == ';') {
-				if (p_dst) {
-					*p_dst = '&';
-				}
-				eat = 5;
-			}
-			else if (p_src_len >= 6 && p_src[1] == 'q' && p_src[2] == 'u' && p_src[3] == 'o' &&
-					   p_src[4] == 't' && p_src[5] == ';') {
-				if (p_dst) {
-					*p_dst = '"';
-				}
-				eat = 6;
-			}
-			else if (p_src_len >= 6 && p_src[1] == 'a' && p_src[2] == 'p' && p_src[3] == 'o' &&
-					   p_src[4] == 's' && p_src[5] == ';') {
-				if (p_dst) {
-					*p_dst = '\'';
-				}
-				eat = 6;
-			}
-			else {
-				if (p_dst) {
-					*p_dst = *p_src;
-				}
-				eat = 1;
-			}
-
-			if (p_dst) {
-				p_dst++;
-			}
-
-			len++;
-			p_src += eat;
-			p_src_len -= eat;
-		}
-		else {
-			if (p_dst) {
-				*p_dst = *p_src;
-				p_dst++;
-			}
-			len++;
-			p_src++;
-			p_src_len--;
-		}
-	}
-
-	return len;
-}
-
-String String::xml_unescape() const
+// Built-in 2D Image & Primitive Shape Composer (zero new class/struct types).
+enum ImgToolKind
 {
-	String str;
-	int l = length();
-	int len = _xml_unescape(get_data(), l, nullptr);
-	if (len == 0) {
-		return String();
-	}
-	str.resize_uninitialized(len + 1);
-	char32_t* str_ptrw = str.ptrw();
-	_xml_unescape(get_data(), l, str_ptrw);
-	str_ptrw[len] = 0;
-	return str;
-}
+	IMG_TOOL_SELECT = 0,
+	IMG_TOOL_RECT = 1,
+	IMG_TOOL_ELLIPSE = 2,
+	IMG_TOOL_TRIANGLE = 3,
+	IMG_TOOL_DIAMOND = 4,
+	IMG_TOOL_LINE = 5,
+	IMG_TOOL_BRUSH = 6,
+	IMG_TOOL_ERASER = 7,
+	IMG_TOOL_FILL = 8,
+	IMG_TOOL_COUNT = 9,
+};
 
-String String::pad_decimals(int p_digits) const
+enum ImgShapeKind
 {
-	String s = *this;
-	int c = s.find_char('.');
+	IMG_SHAPE_RECT = 1,
+	IMG_SHAPE_ELLIPSE = 2,
+	IMG_SHAPE_TRIANGLE = 3,
+	IMG_SHAPE_DIAMOND = 4,
+	IMG_SHAPE_LINE = 5,
+};
 
-	if (c == -1) {
-		if (p_digits <= 0) {
-			return s;
-		}
-		s += ".";
-		c = s.length() - 1;
-	}
-	else {
-		if (p_digits <= 0) {
-			return s.substr(0, c);
-		}
-	}
+// ImgShape tuple:
+// <0>=kind, <1>=p0, <2>=p1, <3>=color, <4>=filled, <5>=thickness, <6>=mirror_x, <7>=orient (0=Up,1=Right,2=Down,3=Left)
+using ImgShape = std::tuple<int, Vector2, Vector2, Color, bool, int, bool, int>;
 
-	if (s.length() - (c + 1) > p_digits) {
-		return s.substr(0, c + p_digits + 1);
-	}
-	else {
-		int zeros_to_add = p_digits - s.length() + (c + 1);
-		return s + String("0").repeat(zeros_to_add);
+// ImgUndoSnap tuple:
+// <0>=base_rgba_bytes, <1>=width, <2>=height, <3>=shapes, <4>=selected_shape_idx, <5>=smooth_aa
+using ImgUndoSnap = std::tuple<Vector<uint8_t>, int, int, LocalVector<ImgShape>, int, bool>;
+
+// ImgHitBtn tuple: <0>=id, <1>=rect, <2>=label, <3>=active, <4>=primary
+using ImgHitBtn = std::tuple<int, Rect2, String, bool, bool>;
+
+static Ref<Image> s_img_base;
+static Ref<Image> s_img_comp;
+static Ref<ImageTexture> s_img_tex;
+static RID s_img_nearest_ci;
+static RID s_img_overlay_ci;
+static RID s_img_parent_ci;
+
+static String s_img_open_path;
+static String s_img_open_name;
+static UITextField s_img_name_tf =
+	UITextField(Rect2(), "sprite_1.png", "filename.png", 12, 12, 0.0f, false);
+static bool s_img_name_focused = false;
+static Ref<Font> s_img_last_font;
+static int s_img_last_bfont = 11;
+static bool s_img_dirty = false;
+static bool s_img_comp_dirty = true;
+
+static LocalVector<ImgShape> s_img_shapes;
+static int s_img_selected_shape = -1;
+
+static LocalVector<ImgUndoSnap> s_img_undo;
+static LocalVector<ImgUndoSnap> s_img_redo;
+
+static int s_img_tool = IMG_TOOL_RECT;
+static Color s_img_color = Color(0.20f, 0.82f, 0.98f, 1.0f);
+static bool s_img_filled = true;
+static int s_img_thickness = 2;
+static bool s_img_mirror_x = false;
+static bool s_img_smooth_aa = false;
+static int s_img_tri_orient = 0;
+
+static float s_img_zoom = 10.0f;
+static bool s_img_zoom_auto = true;
+static Vector2 s_img_pan;
+static Point2i s_img_hover_px = Point2i(-1, -1);
+static bool s_img_hover_in_canvas = false;
+
+static int s_img_hover_btn = -1;
+static int s_img_pressed_btn = -1;
+static int s_img_drag_slider = -1; // 0=R, 1=G, 2=B, 3=A
+static int s_img_layer_scroll = 0;
+
+// Canvas drag state: 0=none, 1=creating_shape, 2=moving_shape, 3=resizing_handle, 4=brush_stroke, 5=panning
+static int s_img_drag_mode = 0;
+static int s_img_resize_handle = -1;
+static Vector2 s_img_drag_start_px;
+static Vector2 s_img_drag_orig_p0;
+static Vector2 s_img_drag_orig_p1;
+static Point2i s_img_last_brush_px = Point2i(-1, -1);
+
+static LocalVector<ImgHitBtn> s_img_btns;
+static Rect2 s_img_swatch_rects[24];
+static Rect2 s_img_slider_rects[4];
+static LocalVector<Pair<int, Rect2>> s_img_layer_rects;
+static Rect2 s_img_canvas_area;
+
+static const Color k_img_palette[24] = {
+	Color(0.20f, 0.82f, 0.98f, 1.0f), Color(0.08f, 0.44f, 0.76f, 1.0f),
+	Color(0.18f, 0.28f, 0.46f, 1.0f), Color(0.95f, 0.98f, 1.00f, 1.0f),
+	Color(0.74f, 0.80f, 0.88f, 1.0f), Color(0.42f, 0.48f, 0.56f, 1.0f),
+	Color(0.20f, 0.24f, 0.30f, 1.0f), Color(0.06f, 0.08f, 0.11f, 1.0f),
+	Color(1.00f, 0.62f, 0.18f, 1.0f), Color(1.00f, 0.86f, 0.24f, 1.0f),
+	Color(0.96f, 0.26f, 0.30f, 1.0f), Color(0.68f, 0.12f, 0.22f, 1.0f),
+	Color(0.24f, 0.94f, 0.58f, 1.0f), Color(0.14f, 0.62f, 0.38f, 1.0f),
+	Color(0.56f, 0.88f, 0.24f, 1.0f), Color(0.22f, 0.76f, 0.72f, 1.0f),
+	Color(0.66f, 0.38f, 0.96f, 1.0f), Color(0.94f, 0.36f, 0.76f, 1.0f),
+	Color(0.86f, 0.56f, 0.32f, 1.0f), Color(0.52f, 0.32f, 0.18f, 1.0f),
+	Color(0.25f, 0.95f, 1.00f, 0.45f), Color(1.00f, 0.72f, 0.22f, 0.50f),
+	Color(0.00f, 0.00f, 0.00f, 0.55f), Color(0.00f, 0.00f, 0.00f, 0.00f),
+};
+
+static const char* _img_shape_kind_name(int p_kind)
+{
+	switch (p_kind) {
+	case IMG_SHAPE_RECT:
+		return "Rect";
+	case IMG_SHAPE_ELLIPSE:
+		return "Circle";
+	case IMG_SHAPE_TRIANGLE:
+		return "Tri";
+	case IMG_SHAPE_DIAMOND:
+		return "Diamond";
+	case IMG_SHAPE_LINE:
+		return "Line";
+	default:
+		return "Shape";
 	}
 }
 
-String String::pad_zeros(int p_digits) const
+static void _img_push_undo()
 {
-	String s = *this;
-	int end = s.find_char('.');
-
-	if (end == -1) {
-		end = s.length();
+	if (s_img_base.is_null()) {
+		return;
 	}
-
-	if (end == 0) {
-		return s;
+	if (s_img_undo.size() >= 48) {
+		s_img_undo.remove_at(0);
 	}
-
-	int begin = 0;
-
-	while (begin < end && !is_digit(s[begin])) {
-		begin++;
-	}
-
-	int zeros_to_add = p_digits - (end - begin);
-
-	if (zeros_to_add <= 0) {
-		return s;
-	}
-	else {
-		return s.insert(begin, String("0").repeat(zeros_to_add));
-	}
+	s_img_undo.push_back(ImgUndoSnap(s_img_base->get_data(), s_img_base->get_width(),
+		s_img_base->get_height(), s_img_shapes, s_img_selected_shape, s_img_smooth_aa));
+	s_img_redo.clear();
 }
 
-String String::trim_prefix(const String& p_prefix) const
+static void _img_apply_snap(const ImgUndoSnap& p_snap)
 {
-	String s = *this;
-	if (s.begins_with(p_prefix)) {
-		return s.substr(p_prefix.length());
-	}
-	return s;
+	s_img_base = Image::create_from_data(
+		std::get<1>(p_snap), std::get<2>(p_snap), false, Image::FORMAT_RGBA8, std::get<0>(p_snap));
+	s_img_shapes = std::get<3>(p_snap);
+	s_img_selected_shape = CLAMP(std::get<4>(p_snap), -1, (int)s_img_shapes.size() - 1);
+	s_img_smooth_aa = std::get<5>(p_snap);
+	s_img_comp_dirty = true;
+	s_img_dirty = true;
 }
 
-String String::trim_prefix(const char* p_prefix) const
+static bool _img_do_undo()
 {
-	String s = *this;
-	if (s.begins_with(p_prefix)) {
-		int prefix_length = strlen(p_prefix);
-		return s.substr(prefix_length);
-	}
-	return s;
-}
-
-String String::trim_suffix(const String& p_suffix) const
-{
-	String s = *this;
-	if (s.ends_with(p_suffix)) {
-		return s.substr(0, s.length() - p_suffix.length());
-	}
-	return s;
-}
-
-String String::trim_suffix(const char* p_suffix) const
-{
-	String s = *this;
-	if (s.ends_with(p_suffix)) {
-		return s.substr(0, s.length() - strlen(p_suffix));
-	}
-	return s;
-}
-
-bool String::is_valid_int() const
-{
-	int len = length();
-
-	if (len == 0) {
+	if (s_img_undo.is_empty() || s_img_base.is_null()) {
 		return false;
 	}
-
-	int from = 0;
-	if (len != 1 && (operator[](0) == '+' || operator[](0) == '-')) {
-		from++;
-	}
-
-	for (int i = from; i < len; i++) {
-		if (!is_digit(operator[](i))) {
-			return false; // no start with number plz
-		}
-	}
-
+	s_img_redo.push_back(ImgUndoSnap(s_img_base->get_data(), s_img_base->get_width(),
+		s_img_base->get_height(), s_img_shapes, s_img_selected_shape, s_img_smooth_aa));
+	ImgUndoSnap snap = s_img_undo[s_img_undo.size() - 1];
+	s_img_undo.remove_at(s_img_undo.size() - 1);
+	_img_apply_snap(snap);
 	return true;
 }
 
-bool String::is_valid_hex_number(bool p_with_prefix) const
+static bool _img_do_redo()
 {
-	int len = length();
-
-	if (len == 0) {
+	if (s_img_redo.is_empty() || s_img_base.is_null()) {
 		return false;
 	}
+	s_img_undo.push_back(ImgUndoSnap(s_img_base->get_data(), s_img_base->get_width(),
+		s_img_base->get_height(), s_img_shapes, s_img_selected_shape, s_img_smooth_aa));
+	ImgUndoSnap snap = s_img_redo[s_img_redo.size() - 1];
+	s_img_redo.remove_at(s_img_redo.size() - 1);
+	_img_apply_snap(snap);
+	return true;
+}
 
-	int from = 0;
-	if (len != 1 && (operator[](0) == '+' || operator[](0) == '-')) {
-		from++;
+static inline Color _img_blend_src_over(const Color& p_dst, const Color& p_src)
+{
+	const float sa = CLAMP(p_src.a, 0.0f, 1.0f);
+	if (sa <= 0.0005f) {
+		return p_dst;
+	}
+	if (sa >= 0.9995f) {
+		return Color(p_src.r, p_src.g, p_src.b, 1.0f);
+	}
+	const float da = CLAMP(p_dst.a, 0.0f, 1.0f);
+	const float out_a = sa + da * (1.0f - sa);
+	if (out_a <= 0.0005f) {
+		return Color(0, 0, 0, 0);
+	}
+	const float inv_a = 1.0f / out_a;
+	return Color((p_src.r * sa + p_dst.r * da * (1.0f - sa)) * inv_a,
+		(p_src.g * sa + p_dst.g * da * (1.0f - sa)) * inv_a,
+		(p_src.b * sa + p_dst.b * da * (1.0f - sa)) * inv_a, out_a);
+}
+
+static inline float _img_tri_edge_dist(Vector2 p_pt, Vector2 p_a, Vector2 p_b, float p_sign)
+{
+	Vector2 e = p_b - p_a;
+	float len = e.length();
+	if (len <= 1e-5f) {
+		return -1.0f;
+	}
+	return p_sign * (e.x * (p_pt.y - p_a.y) - e.y * (p_pt.x - p_a.x)) / len;
+}
+
+static bool _img_shape_hit_single(const ImgShape& p_sh, float p_cx, float p_cy)
+{
+	const int kind = std::get<0>(p_sh);
+	const Vector2 p0 = std::get<1>(p_sh);
+	const Vector2 p1 = std::get<2>(p_sh);
+	const bool filled = std::get<4>(p_sh);
+	const float thick = (float)MAX(1, std::get<5>(p_sh));
+
+	if (kind == IMG_SHAPE_LINE) {
+		Vector2 ab = p1 - p0;
+		float len2 = ab.length_squared();
+		Vector2 pt(p_cx, p_cy);
+		float u = (len2 > 1e-6f) ? CLAMP((pt - p0).dot(ab) / len2, 0.0f, 1.0f) : 0.0f;
+		float d = pt.distance_to(p0 + ab * u);
+		return d <= MAX(0.55f, thick * 0.5f);
 	}
 
-	if (p_with_prefix) {
-		if (len < 3) {
+	const float x0 = MIN(p0.x, p1.x);
+	const float y0 = MIN(p0.y, p1.y);
+	const float x1 = MAX(x0 + 1.0f, MAX(p0.x, p1.x));
+	const float y1 = MAX(y0 + 1.0f, MAX(p0.y, p1.y));
+	const float mx = 0.5f * (x0 + x1);
+	const float my = 0.5f * (y0 + y1);
+	const float rx = MAX(0.5f, 0.5f * (x1 - x0));
+	const float ry = MAX(0.5f, 0.5f * (y1 - y0));
+
+	if (kind == IMG_SHAPE_RECT) {
+		if (p_cx < x0 || p_cx > x1 || p_cy < y0 || p_cy > y1) {
 			return false;
 		}
-		if (operator[](from) != '0' || operator[](from + 1) != 'x') {
+		if (filled) {
+			return true;
+		}
+		return (p_cx < x0 + thick || p_cx > x1 - thick || p_cy < y0 + thick || p_cy > y1 - thick);
+	}
+
+	if (kind == IMG_SHAPE_ELLIPSE) {
+		float nx = (p_cx - mx) / rx;
+		float ny = (p_cy - my) / ry;
+		if (nx * nx + ny * ny > 1.0f) {
 			return false;
 		}
-		from += 2;
+		if (filled || rx <= thick || ry <= thick) {
+			return true;
+		}
+		float inx = (p_cx - mx) / (rx - thick);
+		float iny = (p_cy - my) / (ry - thick);
+		return (inx * inx + iny * iny) > 1.0f;
 	}
 
-	if (from == len) {
-		return false;
+	if (kind == IMG_SHAPE_DIAMOND) {
+		float ax = std::abs(p_cx - mx);
+		float ay = std::abs(p_cy - my);
+		float hyp = std::hypot(rx, ry);
+		if (hyp <= 1e-5f) {
+			return false;
+		}
+		float d = (rx * ry - (ax * ry + ay * rx)) / hyp;
+		if (d < -0.02f) {
+			return false;
+		}
+		return filled ? true : (d < thick);
 	}
 
-	for (int i = from; i < len; i++) {
-		char32_t c = operator[](i);
-		if (is_hex_digit(c)) {
+	if (kind == IMG_SHAPE_TRIANGLE) {
+		const int orient = std::get<7>(p_sh) & 3;
+		Vector2 a, b, c;
+		if (orient == 0) {
+			a = Vector2(mx, y0);
+			b = Vector2(x1, y1);
+			c = Vector2(x0, y1);
+		} else if (orient == 1) {
+			a = Vector2(x1, my);
+			b = Vector2(x0, y1);
+			c = Vector2(x0, y0);
+		} else if (orient == 2) {
+			a = Vector2(mx, y1);
+			b = Vector2(x0, y0);
+			c = Vector2(x1, y0);
+		} else {
+			a = Vector2(x0, my);
+			b = Vector2(x1, y0);
+			c = Vector2(x1, y1);
+		}
+		Vector2 cen = (a + b + c) / 3.0f;
+		float sgn = ((b.x - a.x) * (cen.y - a.y) - (b.y - a.y) * (cen.x - a.x)) >= 0.0f ? 1.0f : -1.0f;
+		Vector2 pt(p_cx, p_cy);
+		float d0 = _img_tri_edge_dist(pt, a, b, sgn);
+		float d1 = _img_tri_edge_dist(pt, b, c, sgn);
+		float d2 = _img_tri_edge_dist(pt, c, a, sgn);
+		float md = MIN(d0, MIN(d1, d2));
+		if (md < -0.02f) {
+			return false;
+		}
+		return filled ? true : (md < thick);
+	}
+
+	return false;
+}
+
+static void _img_rasterize_shape_onto(Ref<Image>& r_dst, const ImgShape& p_sh, bool p_aa)
+{
+	if (r_dst.is_null()) {
+		return;
+	}
+	const int w = r_dst->get_width();
+	const int h = r_dst->get_height();
+	const Color col = std::get<3>(p_sh);
+	if (col.a <= 0.0005f || w <= 0 || h <= 0) {
+		return;
+	}
+	const bool mir = std::get<6>(p_sh);
+	const Vector2 p0 = std::get<1>(p_sh);
+	const Vector2 p1 = std::get<2>(p_sh);
+	const float pad = (float)MAX(2, std::get<5>(p_sh)) + 2.0f;
+	int min_x = mir ? 0 : CLAMP((int)Math::floor(MIN(p0.x, p1.x) - pad), 0, w - 1);
+	int max_x = mir ? (w - 1) : CLAMP((int)Math::ceil(MAX(p0.x, p1.x) + pad), 0, w - 1);
+	int min_y = CLAMP((int)Math::floor(MIN(p0.y, p1.y) - pad), 0, h - 1);
+	int max_y = CLAMP((int)Math::ceil(MAX(p0.y, p1.y) + pad), 0, h - 1);
+
+	for (int py = min_y; py <= max_y; py++) {
+		for (int px = min_x; px <= max_x; px++) {
+			float cov = 0.0f;
+			if (!p_aa) {
+				float cx = (float)px + 0.5f;
+				float cy = (float)py + 0.5f;
+				bool hit = _img_shape_hit_single(p_sh, cx, cy) ||
+					(mir && _img_shape_hit_single(p_sh, (float)w - cx, cy));
+				cov = hit ? 1.0f : 0.0f;
+			} else {
+				int hits = 0;
+				for (int sy = 0; sy < 4; sy++) {
+					float cy = (float)py + ((float)sy + 0.5f) * 0.25f;
+					for (int sx = 0; sx < 4; sx++) {
+						float cx = (float)px + ((float)sx + 0.5f) * 0.25f;
+						if (_img_shape_hit_single(p_sh, cx, cy) ||
+							(mir && _img_shape_hit_single(p_sh, (float)w - cx, cy))) {
+							hits++;
+						}
+					}
+				}
+				cov = (float)hits / 16.0f;
+			}
+			if (cov > 0.0f) {
+				Color dst_c = r_dst->get_pixel(px, py);
+				Color src_c(col.r, col.g, col.b, col.a * cov);
+				r_dst->set_pixel(px, py, _img_blend_src_over(dst_c, src_c));
+			}
+		}
+	}
+}
+
+static void _img_rebuild_composite()
+{
+	if (s_img_base.is_null()) {
+		return;
+	}
+	s_img_comp = Image::create_from_data(s_img_base->get_width(), s_img_base->get_height(), false,
+		Image::FORMAT_RGBA8, s_img_base->get_data());
+	for (uint32_t i = 0; i < s_img_shapes.size(); i++) {
+		_img_rasterize_shape_onto(s_img_comp, s_img_shapes[i], s_img_smooth_aa);
+	}
+	if (s_img_tex.is_null() || s_img_tex->get_width() != s_img_comp->get_width() ||
+		s_img_tex->get_height() != s_img_comp->get_height()) {
+		s_img_tex = ImageTexture::create_from_image(s_img_comp);
+	} else {
+		s_img_tex->update(s_img_comp);
+	}
+	s_img_comp_dirty = false;
+}
+
+static void _img_paint_dab(int p_px, int p_py, int p_diam, const Color& p_col, bool p_erase, bool p_mir)
+{
+	if (s_img_base.is_null()) {
+		return;
+	}
+	const int w = s_img_base->get_width();
+	const int h = s_img_base->get_height();
+	const float rad = MAX(0.5f, (float)p_diam * 0.5f);
+	const int ir = (int)Math::ceil(rad);
+	auto apply_at = [&](int cx_i, int cy_i) {
+		for (int dy = -ir; dy <= ir; dy++) {
+			for (int dx = -ir; dx <= ir; dx++) {
+				int x = cx_i + dx;
+				int y = cy_i + dy;
+				if (x < 0 || x >= w || y < 0 || y >= h) {
+					continue;
+				}
+				if (p_diam > 1 && ((float)(dx * dx + dy * dy) > rad * rad)) {
+					continue;
+				}
+				if (p_erase || p_col.a <= 0.001f) {
+					s_img_base->set_pixel(x, y, Color(0, 0, 0, 0));
+				} else {
+					s_img_base->set_pixel(x, y, _img_blend_src_over(s_img_base->get_pixel(x, y), p_col));
+				}
+			}
+		}
+	};
+	apply_at(p_px, p_py);
+	if (p_mir) {
+		apply_at(w - 1 - p_px, p_py);
+	}
+}
+
+static void _img_paint_segment(Point2i p_a, Point2i p_b, int p_diam, const Color& p_col, bool p_erase, bool p_mir)
+{
+	int x0 = p_a.x;
+	int y0 = p_a.y;
+	int x1 = p_b.x;
+	int y1 = p_b.y;
+	int dx = std::abs(x1 - x0);
+	int sx = (x0 < x1) ? 1 : -1;
+	int dy = -std::abs(y1 - y0);
+	int sy = (y0 < y1) ? 1 : -1;
+	int err = dx + dy;
+	for (int guard = 0; guard < 2048; guard++) {
+		_img_paint_dab(x0, y0, p_diam, p_col, p_erase, p_mir);
+		if (x0 == x1 && y0 == y1) {
+			break;
+		}
+		int e2 = 2 * err;
+		if (e2 >= dy) {
+			err += dy;
+			x0 += sx;
+		}
+		if (e2 <= dx) {
+			err += dx;
+			y0 += sy;
+		}
+	}
+	s_img_comp_dirty = true;
+	s_img_dirty = true;
+}
+
+static void _img_flood_fill(int p_sx, int p_sy, const Color& p_fill_col)
+{
+	if (s_img_base.is_null()) {
+		return;
+	}
+	if (!s_img_shapes.is_empty()) {
+		_img_rebuild_composite();
+		s_img_base = Image::create_from_data(s_img_comp->get_width(), s_img_comp->get_height(),
+			false, Image::FORMAT_RGBA8, s_img_comp->get_data());
+		s_img_shapes.clear();
+		s_img_selected_shape = -1;
+	}
+	const int w = s_img_base->get_width();
+	const int h = s_img_base->get_height();
+	if (p_sx < 0 || p_sx >= w || p_sy < 0 || p_sy >= h) {
+		return;
+	}
+	const Color target = s_img_base->get_pixel(p_sx, p_sy);
+	auto same_col = [&](const Color& a, const Color& b) -> bool {
+		if (a.a < 0.02f && b.a < 0.02f) {
+			return true;
+		}
+		return std::abs(a.r - b.r) < 0.025f && std::abs(a.g - b.g) < 0.025f &&
+			std::abs(a.b - b.b) < 0.025f && std::abs(a.a - b.a) < 0.025f;
+	};
+	if (same_col(target, p_fill_col)) {
+		return;
+	}
+	LocalVector<uint8_t> visited;
+	visited.resize(w * h);
+	for (uint32_t i = 0; i < visited.size(); i++) {
+		visited[i] = 0;
+	}
+	LocalVector<Point2i> queue;
+	queue.push_back(Point2i(p_sx, p_sy));
+	visited[p_sy * w + p_sx] = 1;
+	uint32_t head = 0;
+	while (head < queue.size()) {
+		Point2i cur = queue[head++];
+		s_img_base->set_pixel(cur.x, cur.y, p_fill_col);
+		const int nx[4] = {cur.x - 1, cur.x + 1, cur.x, cur.x};
+		const int ny[4] = {cur.y, cur.y, cur.y - 1, cur.y + 1};
+		for (int k = 0; k < 4; k++) {
+			if (nx[k] >= 0 && nx[k] < w && ny[k] >= 0 && ny[k] < h) {
+				int idx = ny[k] * w + nx[k];
+				if (!visited[idx] && same_col(s_img_base->get_pixel(nx[k], ny[k]), target)) {
+					visited[idx] = 1;
+					queue.push_back(Point2i(nx[k], ny[k]));
+				}
+			}
+		}
+	}
+	s_img_comp_dirty = true;
+	s_img_dirty = true;
+}
+
+static void _img_resize_canvas(int p_new_w, int p_new_h)
+{
+	if (s_img_base.is_null() || p_new_w <= 0 || p_new_h <= 0) {
+		return;
+	}
+	const int old_w = s_img_base->get_width();
+	const int old_h = s_img_base->get_height();
+	if (old_w == p_new_w && old_h == p_new_h) {
+		return;
+	}
+	_img_push_undo();
+	Ref<Image> next = Image::create_empty(p_new_w, p_new_h, false, Image::FORMAT_RGBA8);
+	next->fill(Color(0, 0, 0, 0));
+	const int ox = (p_new_w - old_w) / 2;
+	const int oy = (p_new_h - old_h) / 2;
+	for (int y = 0; y < old_h; y++) {
+		int dy = y + oy;
+		if (dy < 0 || dy >= p_new_h) {
 			continue;
 		}
+		for (int x = 0; x < old_w; x++) {
+			int dx = x + ox;
+			if (dx >= 0 && dx < p_new_w) {
+				next->set_pixel(dx, dy, s_img_base->get_pixel(x, y));
+			}
+		}
+	}
+	Vector2 shift((float)ox, (float)oy);
+	for (uint32_t i = 0; i < s_img_shapes.size(); i++) {
+		std::get<1>(s_img_shapes[i]) += shift;
+		std::get<2>(s_img_shapes[i]) += shift;
+	}
+	s_img_base = next;
+	s_img_zoom_auto = true;
+	s_img_pan = Vector2();
+	s_img_comp_dirty = true;
+	s_img_dirty = true;
+}
+
+static void _img_sync_name_tf(const String& p_rel_name)
+{
+	String nm = p_rel_name.is_empty() ? String("sprite_1.png") : p_rel_name;
+	std::get<1>(s_img_name_tf) = nm;
+	std::get<3>(s_img_name_tf) = nm.length();
+	std::get<4>(s_img_name_tf) = nm.length();
+	std::get<5>(s_img_name_tf) = 0.0f;
+	std::get<6>(s_img_name_tf) = false;
+}
+
+bool editor_img_is_name_focused()
+{
+	return s_img_name_focused;
+}
+
+void editor_img_unfocus_name()
+{
+	s_img_name_focused = false;
+	std::get<6>(s_img_name_tf) = false;
+}
+
+void editor_img_hide_overlays()
+{
+	if (s_img_nearest_ci.is_valid()) {
+		Renderer::canvas_item_clear(s_img_nearest_ci);
+	}
+	if (s_img_overlay_ci.is_valid()) {
+		Renderer::canvas_item_clear(s_img_overlay_ci);
+	}
+}
+
+void editor_img_reset()
+{
+	if (s_img_nearest_ci.is_valid()) {
+		Renderer::free_rid(s_img_nearest_ci);
+		s_img_nearest_ci = RID();
+	}
+	if (s_img_overlay_ci.is_valid()) {
+		Renderer::free_rid(s_img_overlay_ci);
+		s_img_overlay_ci = RID();
+	}
+	s_img_parent_ci = RID();
+	s_img_base = Ref<Image>();
+	s_img_comp = Ref<Image>();
+	s_img_tex = Ref<ImageTexture>();
+	s_img_open_path = String();
+	s_img_open_name = String();
+	_img_sync_name_tf("sprite_1.png");
+	s_img_name_focused = false;
+	s_img_shapes.clear();
+	s_img_selected_shape = -1;
+	s_img_undo.clear();
+	s_img_redo.clear();
+	s_img_dirty = false;
+	s_img_comp_dirty = true;
+	s_img_drag_mode = 0;
+	s_img_drag_slider = -1;
+	s_img_hover_btn = -1;
+	s_img_pressed_btn = -1;
+}
+
+bool editor_img_is_image_file(const String& p_path)
+{
+	String low = p_path.to_lower();
+	return low.ends_with(".png") || low.ends_with(".jpg") || low.ends_with(".jpeg") ||
+		low.ends_with(".webp") || low.ends_with(".bmp") || low.ends_with(".tga");
+}
+
+bool editor_img_is_dirty()
+{
+	return s_img_dirty;
+}
+
+String editor_img_get_open_path()
+{
+	return s_img_open_path;
+}
+
+String editor_img_get_open_rel_name()
+{
+	return s_img_open_name;
+}
+
+void editor_img_ensure_default_canvas(const String& p_project_path)
+{
+	(void)p_project_path;
+	if (s_img_base.is_valid()) {
+		return;
+	}
+	s_img_base = Image::create_empty(64, 64, false, Image::FORMAT_RGBA8);
+	s_img_base->fill(Color(0, 0, 0, 0));
+	s_img_shapes.clear();
+	s_img_selected_shape = -1;
+	s_img_undo.clear();
+	s_img_redo.clear();
+	s_img_open_path = String();
+	s_img_open_name = String();
+	_img_sync_name_tf("sprite_1.png");
+	s_img_dirty = false;
+	s_img_zoom_auto = true;
+	s_img_pan = Vector2();
+	s_img_comp_dirty = true;
+}
+
+bool editor_img_open_file(const String& p_path, const String& p_project_path, String& r_log_msg)
+{
+	if (p_path.is_empty() || !FileAccess::exists(p_path)) {
+		r_log_msg = "Image file not found: " + p_path;
 		return false;
+	}
+	Ref<Image> loaded;
+	loaded.instantiate();
+	if (ImageLoader::load_image(p_path, loaded) != OK || loaded.is_null() || loaded->is_empty()) {
+		r_log_msg = "Failed to decode image: " + p_path.get_file();
+		return false;
+	}
+	if (loaded->get_format() != Image::FORMAT_RGBA8) {
+		loaded->convert(Image::FORMAT_RGBA8);
+	}
+	s_img_base = loaded;
+	s_img_shapes.clear();
+	s_img_selected_shape = -1;
+	s_img_undo.clear();
+	s_img_redo.clear();
+	s_img_open_path = p_path;
+	s_img_open_name = (!p_project_path.is_empty() && p_path.begins_with(p_project_path + "/"))
+		? p_path.trim_prefix(p_project_path + "/")
+		: p_path.get_file();
+	_img_sync_name_tf(s_img_open_name);
+	s_img_name_focused = false;
+	s_img_dirty = false;
+	s_img_smooth_aa = (loaded->get_width() >= 96 || loaded->get_height() >= 96);
+	s_img_zoom_auto = true;
+	s_img_pan = Vector2();
+	s_img_comp_dirty = true;
+	_img_rebuild_composite();
+	r_log_msg = vformat("Opened image: res://%s (%dx%d RGBA8)",
+		s_img_open_name, loaded->get_width(), loaded->get_height());
+	return true;
+}
+
+static String _img_pick_next_sprite_path(const String& p_project_path, const String& p_subdir)
+{
+	String dir = p_subdir.is_empty() ? p_project_path : p_project_path.path_join(p_subdir);
+	if (!DirAccess::dir_exists_absolute(dir)) {
+		DirAccess::make_dir_recursive_absolute(dir);
+	}
+	for (int idx = 1; idx < 1000; idx++) {
+		String candidate = dir.path_join(vformat("sprite_%d.png", idx));
+		if (!FileAccess::exists(candidate)) {
+			return candidate;
+		}
+	}
+	return dir.path_join("sprite_custom.png");
+}
+
+bool editor_img_create_new(const String& p_project_path, const String& p_subdir, int p_w, int p_h,
+	String& r_created_path, String& r_log_msg)
+{
+	if (p_project_path.is_empty()) {
+		return false;
+	}
+	const int w = CLAMP(p_w, 8, 512);
+	const int h = CLAMP(p_h, 8, 512);
+	String target = _img_pick_next_sprite_path(p_project_path, p_subdir);
+	Ref<Image> img = Image::create_empty(w, h, false, Image::FORMAT_RGBA8);
+	img->fill(Color(0, 0, 0, 0));
+	if (img->save_png(target) != OK) {
+		r_log_msg = "ERROR: Failed to write new PNG: " + target;
+		return false;
+	}
+	r_created_path = target;
+	editor_img_open_file(target, p_project_path, r_log_msg);
+	r_log_msg = vformat("Created new PNG: res://%s (%dx%d)", s_img_open_name, w, h);
+	return true;
+}
+
+bool editor_img_save(const String& p_project_path, const String& p_subdir, String& r_saved_path,
+	bool& r_created_new_file, String& r_log_msg)
+{
+	r_created_new_file = false;
+	if (s_img_base.is_null()) {
+		return false;
+	}
+	_img_rebuild_composite();
+	if (s_img_comp.is_null()) {
+		return false;
+	}
+	String target;
+	String typed = std::get<1>(s_img_name_tf).strip_edges().replace("\\", "/");
+	if (typed.begins_with("res://")) {
+		typed = typed.trim_prefix("res://");
+	}
+	while (typed.begins_with("/")) {
+		typed = typed.substr(1);
+	}
+	if (typed.contains("..")) {
+		typed = typed.get_file();
+	}
+	if (!typed.is_empty() && !p_project_path.is_empty()) {
+		if (!typed.to_lower().ends_with(".png")) {
+			String ext = typed.get_extension().to_lower();
+			typed = (ext == "jpg" || ext == "jpeg" || ext == "webp" || ext == "bmp" || ext == "tga")
+				? (typed.get_basename() + ".png")
+				: (typed + ".png");
+		}
+		String base_dir = typed.contains("/")
+			? p_project_path
+			: (p_subdir.is_empty() ? p_project_path : p_project_path.path_join(p_subdir));
+		target = base_dir.path_join(typed);
+		DirAccess::make_dir_recursive_absolute(target.get_base_dir());
+		r_created_new_file = !FileAccess::exists(target) || (target != s_img_open_path);
+	} else {
+		target = s_img_open_path;
+		if (target.is_empty()) {
+			if (p_project_path.is_empty()) {
+				return false;
+			}
+			target = _img_pick_next_sprite_path(p_project_path, p_subdir);
+			r_created_new_file = true;
+		} else if (!target.to_lower().ends_with(".png")) {
+			target = target.get_basename() + ".png";
+			r_created_new_file = !FileAccess::exists(target);
+		}
+	}
+	if (s_img_comp->save_png(target) != OK) {
+		r_log_msg = "ERROR: Could not save PNG to " + target;
+		return false;
+	}
+	s_img_open_path = target;
+	s_img_open_name = (!p_project_path.is_empty() && target.begins_with(p_project_path + "/"))
+		? target.trim_prefix(p_project_path + "/")
+		: target.get_file();
+	_img_sync_name_tf(s_img_open_name);
+	s_img_dirty = false;
+	r_saved_path = target;
+	r_log_msg = vformat("Saved PNG: res://%s (%dx%d, %d shape layers)",
+		s_img_open_name, s_img_comp->get_width(), s_img_comp->get_height(), (int)s_img_shapes.size());
+	return true;
+}
+
+static Rect2 _img_compute_canvas_screen_rect(const Rect2& p_area)
+{
+	if (s_img_base.is_null()) {
+		return Rect2();
+	}
+	const float iw = (float)s_img_base->get_width();
+	const float ih = (float)s_img_base->get_height();
+	if (s_img_zoom_auto && p_area.size.x > 32.0f && p_area.size.y > 32.0f) {
+		float zx = (p_area.size.x - 36.0f) / MAX(1.0f, iw);
+		float zy = (p_area.size.y - 36.0f) / MAX(1.0f, ih);
+		s_img_zoom = CLAMP(Math::floor(MIN(zx, zy) * 2.0f) * 0.5f, 1.0f, 24.0f);
+		if (s_img_zoom < 1.0f) {
+			s_img_zoom = 1.0f;
+		}
+	}
+	const float sw = iw * s_img_zoom;
+	const float sh = ih * s_img_zoom;
+	const float cx = Math::round(p_area.position.x + (p_area.size.x - sw) * 0.5f + s_img_pan.x);
+	const float cy = Math::round(p_area.position.y + (p_area.size.y - sh) * 0.5f + s_img_pan.y);
+	return Rect2(cx, cy, sw, sh);
+}
+
+static Vector2 _img_screen_to_pixel_f(Point2 p_pt, const Rect2& p_canvas_rect)
+{
+	if (p_canvas_rect.size.x <= 0.0f || p_canvas_rect.size.y <= 0.0f || s_img_zoom <= 0.01f) {
+		return Vector2();
+	}
+	return (p_pt - p_canvas_rect.position) / s_img_zoom;
+}
+
+static void _img_draw_pill_btn(RID p_ci, const Ref<Font>& p_font, int p_id, const Rect2& p_rect,
+	const String& p_label, bool p_active, bool p_primary, int p_font_sz)
+{
+	s_img_btns.push_back(ImgHitBtn(p_id, p_rect, p_label, p_active, p_primary));
+	const bool hov = (s_img_hover_btn == p_id);
+	const bool prs = (s_img_pressed_btn == p_id && hov);
+
+	Color bg(0.16f, 0.20f, 0.26f, 1.0f);
+	Color border(0.24f, 0.30f, 0.38f, 1.0f);
+	Color txt(0.90f, 0.93f, 0.97f, 1.0f);
+
+	if (p_primary) {
+		bg = prs ? Color(0.0f, 0.48f, 0.66f, 1.0f)
+				 : (hov ? Color(0.06f, 0.68f, 0.88f, 1.0f) : Color(0.02f, 0.58f, 0.78f, 1.0f));
+		border = Color(0.42f, 0.90f, 1.0f, 1.0f);
+	} else if (p_active) {
+		bg = hov ? Color(0.22f, 0.36f, 0.48f, 1.0f) : Color(0.18f, 0.31f, 0.43f, 1.0f);
+		border = Color(0.0f, 0.82f, 0.98f, 1.0f);
+		txt = Color(0.98f, 1.0f, 1.0f, 1.0f);
+	} else if (prs) {
+		bg = Color(0.12f, 0.16f, 0.22f, 1.0f);
+	} else if (hov) {
+		bg = Color(0.24f, 0.30f, 0.38f, 1.0f);
+		border = Color(0.36f, 0.46f, 0.58f, 1.0f);
+	}
+
+	UIDraw::draw_bordered_rect(p_ci, p_rect, bg, border, p_active ? 1.5f : 1.0f);
+	if (p_font.is_valid() && p_rect.size.x > 8.0f) {
+		p_font->draw_string(p_ci,
+			Point2(p_rect.position.x + 2.0f, UIDraw::centered_baseline_y(p_font, p_rect, p_font_sz)),
+			p_label, HORIZONTAL_ALIGNMENT_CENTER, p_rect.size.x - 4.0f, p_font_sz, txt);
+	}
+}
+
+static void _img_draw_checkerboard(RID p_ci, const Rect2& p_rect, const Rect2& p_clip, float p_cell)
+{
+	Rect2 vis = p_rect.intersection(p_clip);
+	if (vis.size.x <= 0.5f || vis.size.y <= 0.5f) {
+		return;
+	}
+	const Color c_dark(0.13f, 0.15f, 0.19f, 1.0f);
+	const Color c_light(0.20f, 0.23f, 0.28f, 1.0f);
+	Renderer::canvas_item_add_rect(p_ci, vis, c_dark);
+
+	const float cell = MAX(4.0f, p_cell);
+	const int c0 = MAX(0, (int)Math::floor((vis.position.x - p_rect.position.x) / cell));
+	const int c1 = (int)Math::ceil((vis.position.x + vis.size.x - p_rect.position.x) / cell);
+	const int r0 = MAX(0, (int)Math::floor((vis.position.y - p_rect.position.y) / cell));
+	const int r1 = (int)Math::ceil((vis.position.y + vis.size.y - p_rect.position.y) / cell);
+
+	for (int r = r0; r < r1; r++) {
+		for (int c = c0; c < c1; c++) {
+			if (((r + c) & 1) == 0) {
+				continue;
+			}
+			Rect2 cell_r(p_rect.position.x + c * cell, p_rect.position.y + r * cell, cell, cell);
+			Rect2 clipped = cell_r.intersection(vis);
+			if (clipped.size.x > 0.2f && clipped.size.y > 0.2f) {
+				Renderer::canvas_item_add_rect(p_ci, clipped, c_light);
+			}
+		}
+	}
+}
+
+// Button IDs:
+//   10..18  = Tools (Select, Rect, Circle, Tri, Diamond, Line, Brush, Erase, Fill)
+//   30      = + New PNG
+//   31..35  = Size presets (16, 32, 40, 48, 64)
+//   36      = Fit zoom
+//   37      = Undo
+//   38      = Redo
+//   39      = Flatten shapes
+//   40      = Clear canvas
+//   41      = Save PNG
+//   42..45  = Width / Height steppers (W-, W+, H-, H+)
+//   50      = Toggle Filled / Outline
+//   51      = Thickness -
+//   52      = Thickness +
+//   53      = Toggle Mirror X
+//   54      = Toggle Crisp / Smooth AA
+//   55      = Rotate Tri 90°
+//   60      = Shape Layer Up
+//   61      = Shape Layer Down
+//   62      = Shape Duplicate
+//   63      = Shape Delete
+//   64      = Apply PNG to selected 2D Scene Node
+void editor_img_draw_workspace(RID p_ci, const Ref<Font>& p_font, const Rect2& p_vp,
+	const Rect2& p_right_dock, bool p_show_right_dock, float p_ui_sc, float p_dock_sc,
+	bool p_can_assign_2d_entity)
+{
+	editor_img_ensure_default_canvas(String());
+	s_img_last_font = p_font;
+	if (s_img_comp_dirty || s_img_tex.is_null()) {
+		_img_rebuild_composite();
+	}
+
+	if (!s_img_nearest_ci.is_valid()) {
+		s_img_nearest_ci = Renderer::canvas_item_create();
+		Renderer::canvas_item_set_default_texture_filter(
+			s_img_nearest_ci, RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST);
+		Renderer::canvas_item_set_z_index(s_img_nearest_ci, 1);
+	}
+	if (!s_img_overlay_ci.is_valid()) {
+		s_img_overlay_ci = Renderer::canvas_item_create();
+		Renderer::canvas_item_set_z_index(s_img_overlay_ci, 2);
+	}
+	if (s_img_parent_ci != p_ci) {
+		Renderer::canvas_item_set_parent(s_img_nearest_ci, p_ci);
+		Renderer::canvas_item_set_parent(s_img_overlay_ci, p_ci);
+		s_img_parent_ci = p_ci;
+	}
+	Renderer::canvas_item_clear(s_img_nearest_ci);
+	Renderer::canvas_item_clear(s_img_overlay_ci);
+
+	s_img_btns.clear();
+	s_img_layer_rects.clear();
+	for (int i = 0; i < 24; i++) {
+		s_img_swatch_rects[i] = Rect2();
+	}
+	for (int i = 0; i < 4; i++) {
+		s_img_slider_rects[i] = Rect2();
+	}
+
+	const Color col_hdr(0.13f, 0.16f, 0.20f, 1.0f);
+	const Color col_subbar(0.10f, 0.12f, 0.16f, 1.0f);
+	const Color col_dock(0.11f, 0.13f, 0.16f, 1.0f);
+	const Color col_vp_bg(0.06f, 0.07f, 0.09f, 1.0f);
+	const Color col_border(0.20f, 0.24f, 0.30f, 1.0f);
+	const Color col_accent(0.0f, 0.78f, 0.96f, 1.0f);
+	const Color col_text(0.92f, 0.94f, 0.97f, 1.0f);
+	const Color col_subtext(0.58f, 0.65f, 0.74f, 1.0f);
+
+	const float bar_h = Math::round(30.0f * p_ui_sc);
+	const float btn_h = Math::round(22.0f * p_ui_sc);
+	const int bfont = CLAMP((int)Math::round(11.0f * p_ui_sc), 9, 18);
+	s_img_last_bfont = bfont;
+
+	// 1. Top Header Bar inside Center Viewport
+	Rect2 hdr1(p_vp.position.x + 1.0f, p_vp.position.y + 1.0f, p_vp.size.x - 2.0f, bar_h);
+	Renderer::canvas_item_add_rect(p_ci, hdr1, col_hdr);
+
+	float rx = hdr1.position.x + hdr1.size.x - 6.0f;
+	const float by1 = hdr1.position.y + (bar_h - btn_h) * 0.5f;
+	auto place_right = [&](int id, const String& lbl, float w, bool act, bool prim) {
+		float sw = Math::round(w * p_ui_sc);
+		if (rx - sw >= hdr1.position.x + 146.0f) {
+			rx -= sw;
+			_img_draw_pill_btn(p_ci, p_font, id, Rect2(rx, by1, sw, btn_h), lbl, act, prim, bfont);
+			rx -= 4.0f;
+		}
+	};
+	place_right(41, "Save PNG", 68.0f, false, true);
+	place_right(40, "Clear", 44.0f, false, false);
+	place_right(39, "Flatten", 52.0f, !s_img_shapes.is_empty(), false);
+	place_right(38, "Redo", 40.0f, false, false);
+	place_right(37, "Undo", 42.0f, false, false);
+	place_right(36, "Fit", 32.0f, s_img_zoom_auto, false);
+
+	const int presets[5] = {16, 32, 40, 48, 64};
+	const int cur_w = s_img_base->get_width();
+	const int cur_h = s_img_base->get_height();
+	for (int p = 4; p >= 0; p--) {
+		bool match_sz = (cur_w == presets[p] && cur_h == presets[p]);
+		place_right(31 + p, itos(presets[p]), 28.0f, match_sz, false);
+	}
+	place_right(30, "+ New", 46.0f, false, false);
+
+	// Editable filename box + live dimensions badge on left of hdr1
+	const float avail_left = MAX(0.0f, rx - hdr1.position.x - 10.0f);
+	if (avail_left >= 72.0f) {
+		const float tf_w = CLAMP(avail_left - (avail_left > 175.0f ? 62.0f : 4.0f), 68.0f, 196.0f);
+		std::get<0>(s_img_name_tf) = Rect2(hdr1.position.x + 6.0f, by1, tf_w, btn_h);
+		ui_tf_draw(s_img_name_tf, p_ci, p_font, s_img_name_focused, bfont,
+			col_vp_bg, col_accent, col_border);
+		if (p_font.is_valid() && avail_left > tf_w + 18.0f) {
+			String dim_lbl = vformat("%dx%d%s", cur_w, cur_h, s_img_dirty ? "*" : "");
+			p_font->draw_string(p_ci,
+				Point2(hdr1.position.x + 10.0f + tf_w, UIDraw::centered_baseline_y(p_font, hdr1, bfont)),
+				dim_lbl, HORIZONTAL_ALIGNMENT_LEFT, avail_left - tf_w - 6.0f, bfont, col_subtext);
+		}
+	} else {
+		std::get<0>(s_img_name_tf) = Rect2();
+	}
+
+	// 2. Second Tool & Primitive Style Bar
+	Rect2 hdr2(p_vp.position.x + 1.0f, hdr1.position.y + bar_h, p_vp.size.x - 2.0f, bar_h);
+	Renderer::canvas_item_add_rect(p_ci, hdr2, col_subbar);
+
+	const char* tool_labels[IMG_TOOL_COUNT] = {
+		"Select", "Rect", "Circle", "Tri", "Diamond", "Line", "Brush", "Erase", "Fill"
+	};
+	const float tool_widths[IMG_TOOL_COUNT] = {
+		46.0f, 38.0f, 44.0f, 32.0f, 56.0f, 36.0f, 44.0f, 42.0f, 32.0f
+	};
+	float lx = hdr2.position.x + 6.0f;
+	const float by2 = hdr2.position.y + (bar_h - btn_h) * 0.5f;
+	for (int t = 0; t < IMG_TOOL_COUNT; t++) {
+		float tw = Math::round(tool_widths[t] * p_ui_sc);
+		if (lx + tw > hdr2.position.x + hdr2.size.x - 6.0f) {
+			break;
+		}
+		_img_draw_pill_btn(
+			p_ci, p_font, 10 + t, Rect2(lx, by2, tw, btn_h), tool_labels[t], s_img_tool == t, false, bfont);
+		lx += tw + 3.0f;
+	}
+
+	// Style controls on right half of bar 2 (sync with selected shape if one is selected)
+	bool cur_filled = s_img_filled;
+	int cur_thick = s_img_thickness;
+	bool cur_mir = s_img_mirror_x;
+	if (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+		const ImgShape& sel_sh = s_img_shapes[s_img_selected_shape];
+		cur_filled = std::get<4>(sel_sh);
+		cur_thick = std::get<5>(sel_sh);
+		cur_mir = std::get<6>(sel_sh);
+	}
+
+	lx += 8.0f;
+	auto place_opt = [&](int id, const String& lbl, float w, bool act) {
+		float ow = Math::round(w * p_ui_sc);
+		if (lx + ow <= hdr2.position.x + hdr2.size.x - 6.0f) {
+			_img_draw_pill_btn(p_ci, p_font, id, Rect2(lx, by2, ow, btn_h), lbl, act, false, bfont);
+			lx += ow + 3.0f;
+		}
+	};
+	place_opt(50, cur_filled ? "Filled" : "Outline", 52.0f, cur_filled);
+	place_opt(51, "-", 22.0f, false);
+	if (p_font.is_valid() && lx + 34.0f * p_ui_sc <= hdr2.position.x + hdr2.size.x - 6.0f) {
+		Rect2 tr(lx, by2, Math::round(32.0f * p_ui_sc), btn_h);
+		p_font->draw_string(p_ci, Point2(tr.position.x, UIDraw::centered_baseline_y(p_font, tr, bfont)),
+			vformat("%dpx", cur_thick), HORIZONTAL_ALIGNMENT_CENTER, tr.size.x, bfont, col_text);
+		lx += tr.size.x + 3.0f;
+	}
+	place_opt(52, "+", 22.0f, false);
+	place_opt(53, "Mirror X", 58.0f, cur_mir);
+	place_opt(54, s_img_smooth_aa ? "Smooth AA" : "Crisp Px", 64.0f, s_img_smooth_aa);
+
+	// 3. Zoomable Sprite Canvas Area
+	s_img_canvas_area = Rect2(p_vp.position.x + 1.0f, hdr2.position.y + bar_h,
+		p_vp.size.x - 2.0f, MAX(10.0f, p_vp.size.y - bar_h * 2.0f - 2.0f));
+	Rect2 crect = _img_compute_canvas_screen_rect(s_img_canvas_area);
+
+	_img_draw_checkerboard(p_ci, crect, s_img_canvas_area, CLAMP(s_img_zoom, 6.0f, 16.0f));
+	UIDraw::draw_bordered_rect(p_ci, crect.intersection(s_img_canvas_area), Color(0, 0, 0, 0),
+		Color(0.32f, 0.40f, 0.52f, 0.9f), 1.0f);
+
+	// Draw razor-sharp nearest-neighbor sprite texture inside s_img_nearest_ci
+	if (s_img_tex.is_valid() && s_img_tex->get_rid().is_valid()) {
+		Rect2 vis_c = crect.intersection(s_img_canvas_area);
+		if (vis_c.size.x > 0.5f && vis_c.size.y > 0.5f) {
+			Rect2 src_px((vis_c.position - crect.position) / s_img_zoom, vis_c.size / s_img_zoom);
+			Renderer::canvas_item_add_texture_rect_region(
+				s_img_nearest_ci, vis_c, s_img_tex->get_rid(), src_px, Color(1, 1, 1, 1));
+		}
+	}
+
+	// Pixel grid lines (when zoomed >= 7x), Mirror-X centerline, and Selected Shape bounding handles
+	if (s_img_zoom >= 7.0f && cur_w <= 128 && cur_h <= 128) {
+		const Color gcol(0.45f, 0.52f, 0.64f, 0.16f);
+		for (int x = 1; x < cur_w; x++) {
+			float sx = crect.position.x + x * s_img_zoom;
+			UIDraw::draw_clipped_line(s_img_overlay_ci, s_img_canvas_area,
+				Point2(sx, crect.position.y), Point2(sx, crect.position.y + crect.size.y), gcol, 1.0f);
+		}
+		for (int y = 1; y < cur_h; y++) {
+			float sy = crect.position.y + y * s_img_zoom;
+			UIDraw::draw_clipped_line(s_img_overlay_ci, s_img_canvas_area,
+				Point2(crect.position.x, sy), Point2(crect.position.x + crect.size.x, sy), gcol, 1.0f);
+		}
+	}
+	if (cur_mir) {
+		float mx_s = crect.position.x + crect.size.x * 0.5f;
+		UIDraw::draw_clipped_line(s_img_overlay_ci, s_img_canvas_area,
+			Point2(mx_s, crect.position.y), Point2(mx_s, crect.position.y + crect.size.y),
+			Color(0.0f, 0.88f, 1.0f, 0.55f), 1.4f);
+	}
+
+	if (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+		const ImgShape& sh = s_img_shapes[s_img_selected_shape];
+		Vector2 p0 = crect.position + std::get<1>(sh) * s_img_zoom;
+		Vector2 p1 = crect.position + std::get<2>(sh) * s_img_zoom;
+		Rect2 sbox(Point2(MIN(p0.x, p1.x), MIN(p0.y, p1.y)),
+			Size2(MAX(2.0f, std::abs(p1.x - p0.x)), MAX(2.0f, std::abs(p1.y - p0.y))));
+		Rect2 cbox = sbox.intersection(s_img_canvas_area);
+		if (cbox.size.x > 0.5f && cbox.size.y > 0.5f) {
+			UIDraw::draw_bordered_rect(s_img_overlay_ci, cbox, Color(0, 0, 0, 0),
+				Color(0.15f, 0.94f, 1.0f, 0.92f), 1.5f);
+		}
+		const Point2 corners[4] = {
+			sbox.position,
+			Point2(sbox.position.x + sbox.size.x, sbox.position.y),
+			Point2(sbox.position.x, sbox.position.y + sbox.size.y),
+			sbox.position + sbox.size,
+		};
+		for (int c = 0; c < 4; c++) {
+			if (s_img_canvas_area.has_point(corners[c])) {
+				UIDraw::draw_bordered_rect(s_img_overlay_ci,
+					Rect2(corners[c] - Vector2(4.0f, 4.0f), Size2(8.0f, 8.0f)),
+					Color(0.98f, 1.0f, 1.0f, 1.0f), Color(0.0f, 0.55f, 0.80f, 1.0f), 1.5f);
+			}
+		}
+	}
+
+	// Bottom-left status HUD inside canvas area
+	if (p_font.is_valid() && s_img_canvas_area.size.x > 160.0f) {
+		String coord_str = s_img_hover_in_canvas
+			? vformat("XY: (%d, %d)   |   ", s_img_hover_px.x, s_img_hover_px.y)
+			: String();
+		String status = vformat("%sZoom: %d%%   |   Shapes: %d   |   Drag to place primitives, Wheel zoom, Middle-drag pan, Alt+Click eyedropper, Ctrl+S Save PNG",
+			coord_str, (int)Math::round(s_img_zoom * 100.0f), (int)s_img_shapes.size());
+		Rect2 hud_bg(s_img_canvas_area.position.x + 8.0f,
+			s_img_canvas_area.position.y + s_img_canvas_area.size.y - 24.0f,
+			MIN(s_img_canvas_area.size.x - 16.0f, 760.0f), 20.0f);
+		Renderer::canvas_item_add_rect(s_img_overlay_ci, hud_bg, Color(0.04f, 0.06f, 0.09f, 0.82f));
+		p_font->draw_string(s_img_overlay_ci, Point2(hud_bg.position.x + 6.0f, hud_bg.position.y + 14.0f),
+			status, HORIZONTAL_ALIGNMENT_LEFT, hud_bg.size.x - 12.0f, 11, col_subtext);
+	}
+
+	// 4. Right Column: IMAGE COMPOSER Inspector Dock (1:1 Preview, Palette, RGBA Sliders, Shape Layers)
+	if (!p_show_right_dock || p_right_dock.size.y <= 40.0f || p_right_dock.size.x <= 80.0f) {
+		return;
+	}
+	const float dhdr_h = Math::round(30.0f * p_dock_sc);
+	const int dfont = CLAMP((int)Math::round(12.0f * p_dock_sc), 9, 22);
+	UIDraw::draw_dock_panel(p_ci, p_font, p_right_dock, "IMAGE COMPOSER", col_dock, col_hdr,
+		col_accent, dhdr_h, 10.0f);
+
+	const float ix = p_right_dock.position.x + 10.0f;
+	const float iw = p_right_dock.size.x - 20.0f;
+	const float max_y = p_right_dock.position.y + p_right_dock.size.y - 8.0f;
+	float iy = p_right_dock.position.y + dhdr_h + 8.0f;
+
+	// A. 1:1 & 2x Live Preview Strip
+	const float prev_box_h = Math::round(64.0f * p_dock_sc);
+	if (iy + prev_box_h <= max_y) {
+		Rect2 pbox(ix, iy, iw, prev_box_h);
+		UIDraw::draw_bordered_rect(p_ci, pbox, col_vp_bg, col_border, 1.0f);
+		if (s_img_tex.is_valid() && s_img_tex->get_rid().is_valid()) {
+			float fit_s = MIN(1.0f, MIN((iw * 0.48f) / MAX(1.0f, (float)cur_w),
+										(prev_box_h - 10.0f) / MAX(1.0f, (float)cur_h)));
+			Size2 sz1(MAX(1.0f, cur_w * fit_s), MAX(1.0f, cur_h * fit_s));
+			Rect2 r1(ix + 10.0f, iy + Math::round((prev_box_h - sz1.y) * 0.5f), sz1.x, sz1.y);
+			_img_draw_checkerboard(p_ci, r1, pbox, 4.0f);
+			Renderer::canvas_item_add_texture_rect(
+				s_img_nearest_ci, r1, s_img_tex->get_rid(), false, Color(1, 1, 1, 1));
+
+			if (cur_w <= 48 && cur_h <= 48 && r1.position.x + r1.size.x + cur_w * 2.0f + 22.0f <= ix + iw) {
+				Rect2 r2(r1.position.x + r1.size.x + 14.0f,
+					iy + Math::round((prev_box_h - MIN(prev_box_h - 6.0f, cur_h * 2.0f)) * 0.5f),
+					MIN(iw * 0.45f, cur_w * 2.0f), MIN(prev_box_h - 6.0f, cur_h * 2.0f));
+				_img_draw_checkerboard(p_ci, r2, pbox, 4.0f);
+				Renderer::canvas_item_add_texture_rect(
+					s_img_nearest_ci, r2, s_img_tex->get_rid(), false, Color(1, 1, 1, 1));
+			}
+		}
+		if (p_font.is_valid()) {
+			p_font->draw_string(p_ci, Point2(ix + iw - 74.0f, iy + 15.0f), "1:1 Preview",
+				HORIZONTAL_ALIGNMENT_RIGHT, 68.0f, 10, col_subtext);
+		}
+		iy += prev_box_h + 6.0f;
+	}
+
+	// A2. Independent Width & Height Canvas Steppers (W-/W+ and H-/H+, Shift=1px, normal=2px)
+	const float sz_bh = Math::round(20.0f * p_dock_sc);
+	if (iy + sz_bh <= max_y) {
+		const float sbw = Math::round(25.0f * p_dock_sc);
+		float bx = ix + iw - (sbw * 4.0f + 3.0f * 3.0f);
+		if (p_font.is_valid() && bx > ix + 44.0f) {
+			p_font->draw_string(p_ci,
+				Point2(ix, UIDraw::centered_baseline_y(p_font, Rect2(ix, iy, bx - ix, sz_bh), 11)),
+				vformat("Size %dx%d", cur_w, cur_h), HORIZONTAL_ALIGNMENT_LEFT, bx - ix - 4.0f, 11, col_subtext);
+		}
+		const char* sz_lbls[4] = {"W-", "W+", "H-", "H+"};
+		for (int s = 0; s < 4; s++) {
+			_img_draw_pill_btn(p_ci, p_font, 42 + s,
+				Rect2(bx + s * (sbw + 3.0f), iy, sbw, sz_bh), sz_lbls[s], false, false, 10);
+		}
+		iy += sz_bh + 6.0f;
+	}
+
+	// B. Active Color & 24-Swatch Palette
+	Color active_c = (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size())
+		? std::get<3>(s_img_shapes[s_img_selected_shape])
+		: s_img_color;
+
+	if (p_font.is_valid() && iy + 18.0f <= max_y) {
+		String hex = vformat("Color  #%02X%02X%02X%02X",
+			CLAMP((int)Math::round(active_c.r * 255.0f), 0, 255),
+			CLAMP((int)Math::round(active_c.g * 255.0f), 0, 255),
+			CLAMP((int)Math::round(active_c.b * 255.0f), 0, 255),
+			CLAMP((int)Math::round(active_c.a * 255.0f), 0, 255));
+		p_font->draw_string(p_ci, Point2(ix, iy + 12.0f), hex, HORIZONTAL_ALIGNMENT_LEFT, iw - 34.0f, 11, col_subtext);
+		Rect2 cur_sw(ix + iw - 28.0f, iy, 28.0f, 15.0f);
+		_img_draw_checkerboard(p_ci, cur_sw, cur_sw, 4.0f);
+		UIDraw::draw_bordered_rect(p_ci, cur_sw, active_c, Color(1, 1, 1, 0.85f), 1.0f);
+		iy += 19.0f;
+	}
+
+	const int cols = 8;
+	const float sw_gap = 3.0f;
+	const float sw_w = Math::floor((iw - sw_gap * (cols - 1)) / (float)cols);
+	const float sw_h = Math::round(18.0f * p_dock_sc);
+	if (iy + sw_h * 3.0f + sw_gap * 2.0f <= max_y) {
+		for (int i = 0; i < 24; i++) {
+			int r = i / cols;
+			int c = i % cols;
+			Rect2 sr(ix + c * (sw_w + sw_gap), iy + r * (sw_h + sw_gap), sw_w, sw_h);
+			s_img_swatch_rects[i] = sr;
+			if (k_img_palette[i].a < 0.99f) {
+				_img_draw_checkerboard(p_ci, sr, sr, 4.0f);
+			}
+			bool match = active_c.is_equal_approx(k_img_palette[i]);
+			UIDraw::draw_bordered_rect(p_ci, sr, k_img_palette[i],
+				match ? Color(1, 1, 1, 1) : col_border, match ? 2.0f : 1.0f);
+		}
+		iy += sw_h * 3.0f + sw_gap * 2.0f + 8.0f;
+	}
+
+	// C. Interactive R / G / B / A Sliders
+	const char* ch_names[4] = {"R", "G", "B", "A"};
+	const float ch_vals[4] = {active_c.r, active_c.g, active_c.b, active_c.a};
+	const Color ch_cols[4] = {
+		Color(0.92f, 0.26f, 0.30f, 1.0f), Color(0.24f, 0.88f, 0.48f, 1.0f),
+		Color(0.24f, 0.66f, 0.98f, 1.0f), Color(0.72f, 0.78f, 0.86f, 1.0f)
+	};
+	const float sl_h = Math::round(14.0f * p_dock_sc);
+	if (iy + (sl_h + 4.0f) * 4.0f <= max_y) {
+		for (int ch = 0; ch < 4; ch++) {
+			if (p_font.is_valid()) {
+				p_font->draw_string(p_ci, Point2(ix, iy + sl_h - 2.0f), ch_names[ch],
+					HORIZONTAL_ALIGNMENT_LEFT, 14.0f, 11, col_text);
+			}
+			Rect2 bar_r(ix + 16.0f, iy, iw - 48.0f, sl_h);
+			s_img_slider_rects[ch] = bar_r;
+			UIDraw::draw_bordered_rect(p_ci, bar_r, col_vp_bg, col_border, 1.0f);
+			float fill_w = Math::round((bar_r.size.x - 2.0f) * CLAMP(ch_vals[ch], 0.0f, 1.0f));
+			if (fill_w > 0.5f) {
+				Renderer::canvas_item_add_rect(p_ci,
+					Rect2(bar_r.position.x + 1.0f, bar_r.position.y + 1.0f, fill_w, bar_r.size.y - 2.0f),
+					ch_cols[ch]);
+			}
+			if (p_font.is_valid()) {
+				p_font->draw_string(p_ci, Point2(bar_r.position.x + bar_r.size.x + 4.0f, iy + sl_h - 2.0f),
+					itos(CLAMP((int)Math::round(ch_vals[ch] * 255.0f), 0, 255)),
+					HORIZONTAL_ALIGNMENT_RIGHT, 28.0f, 10, col_subtext);
+			}
+			iy += sl_h + 4.0f;
+		}
+		iy += 6.0f;
+	}
+
+	// D. Selected Shape Actions ([Rot 90°] [Up] [Dn] [Dup] [Del])
+	const float act_bh = Math::round(22.0f * p_dock_sc);
+	if (iy + act_bh <= max_y) {
+		const int act_ids[5] = {55, 60, 61, 62, 63};
+		const char* act_lbls[5] = {"Rot", "Up", "Dn", "Dup", "Del"};
+		const float abw = Math::floor((iw - 4.0f * 4.0f) / 5.0f);
+		for (int a = 0; a < 5; a++) {
+			_img_draw_pill_btn(p_ci, p_font, act_ids[a],
+				Rect2(ix + a * (abw + 4.0f), iy, abw, act_bh), act_lbls[a], false, false, 10);
+		}
+		iy += act_bh + 8.0f;
+	}
+
+	// E. Optional [Use on Selected 2D Node] quick-assign button
+	if (p_can_assign_2d_entity && !s_img_open_name.is_empty() && iy + act_bh + 28.0f <= max_y) {
+		_img_draw_pill_btn(p_ci, p_font, 64, Rect2(ix, iy, iw, act_bh),
+			"Assign PNG to Selected 2D Node", false, false, 10);
+		iy += act_bh + 8.0f;
+	}
+
+	// F. Editable Primitive Shape Layers List
+	if (p_font.is_valid() && iy + 18.0f <= max_y) {
+		p_font->draw_string(p_ci, Point2(ix, iy + 12.0f),
+			vformat("Shape Layers (%d):", (int)s_img_shapes.size()),
+			HORIZONTAL_ALIGNMENT_LEFT, iw, dfont - 1, col_subtext);
+		iy += 17.0f;
+	}
+
+	const float row_h = Math::round(21.0f * p_dock_sc);
+	const int max_rows = MAX(1, (int)((max_y - iy) / (row_h + 2.0f)));
+	s_img_layer_scroll = CLAMP(s_img_layer_scroll, 0, MAX(0, (int)s_img_shapes.size() - max_rows));
+
+	if (s_img_shapes.is_empty() && p_font.is_valid() && iy + row_h <= max_y) {
+		p_font->draw_string(p_ci, Point2(ix + 4.0f, iy + 14.0f),
+			"Drag on canvas to add shapes", HORIZONTAL_ALIGNMENT_LEFT, iw - 8.0f, 11, col_subtext);
+	} else {
+		for (int vis = 0; vis < max_rows; vis++) {
+			int idx = (int)s_img_shapes.size() - 1 - (s_img_layer_scroll + vis);
+			if (idx < 0) {
+				break;
+			}
+			const ImgShape& sh = s_img_shapes[idx];
+			Rect2 rr(ix, iy, iw, row_h);
+			s_img_layer_rects.push_back({idx, rr});
+			const bool sel = (idx == s_img_selected_shape);
+			Renderer::canvas_item_add_rect(p_ci, rr,
+				sel ? Color(0.18f, 0.29f, 0.40f, 1.0f) : Color(0.14f, 0.17f, 0.21f, 1.0f));
+			Renderer::canvas_item_add_rect(p_ci, Rect2(ix + 5.0f, iy + 4.0f, 10.0f, row_h - 8.0f), std::get<3>(sh));
+			if (p_font.is_valid()) {
+				String desc = vformat("#%d %s (%s%s)", idx + 1, _img_shape_kind_name(std::get<0>(sh)),
+					std::get<4>(sh) ? "Fill" : "Out", std::get<6>(sh) ? ", MirX" : "");
+				p_font->draw_string(p_ci,
+					Point2(ix + 20.0f, UIDraw::centered_baseline_y(p_font, rr, 11)),
+					desc, HORIZONTAL_ALIGNMENT_LEFT, iw - 24.0f, 11, sel ? col_text : col_subtext);
+			}
+			iy += row_h + 2.0f;
+		}
+	}
+}
+
+static void _img_set_active_color(const Color& p_col, bool p_record_undo)
+{
+	s_img_color = p_col;
+	if (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+		if (p_record_undo) {
+			_img_push_undo();
+		}
+		std::get<3>(s_img_shapes[s_img_selected_shape]) = p_col;
+		s_img_comp_dirty = true;
+		s_img_dirty = true;
+	}
+}
+
+static void _img_update_slider_at(int p_ch, float p_mouse_x, bool p_record_undo)
+{
+	if (p_ch < 0 || p_ch > 3) {
+		return;
+	}
+	const Rect2& br = s_img_slider_rects[p_ch];
+	if (br.size.x <= 2.0f) {
+		return;
+	}
+	float t = CLAMP((p_mouse_x - br.position.x) / br.size.x, 0.0f, 1.0f);
+	Color c = (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size())
+		? std::get<3>(s_img_shapes[s_img_selected_shape])
+		: s_img_color;
+	if (p_ch == 0) {
+		c.r = t;
+	} else if (p_ch == 1) {
+		c.g = t;
+	} else if (p_ch == 2) {
+		c.b = t;
+	} else {
+		c.a = t;
+	}
+	_img_set_active_color(c, p_record_undo);
+}
+
+static int _img_hit_test_button(Point2 p_pt)
+{
+	for (uint32_t i = 0; i < s_img_btns.size(); i++) {
+		if (std::get<1>(s_img_btns[i]).has_point(p_pt)) {
+			return std::get<0>(s_img_btns[i]);
+		}
+	}
+	return -1;
+}
+
+static void _img_execute_button(int p_id, bool p_shift, const String& p_project_path,
+	const String& p_subdir, int& r_action_out, String& r_log_msg)
+{
+	if (p_id >= 10 && p_id < 10 + IMG_TOOL_COUNT) {
+		s_img_tool = p_id - 10;
+		if (s_img_tool != IMG_TOOL_SELECT) {
+			s_img_selected_shape = -1;
+		}
+		return;
+	}
+	if (p_id == 30) {
+		String created;
+		if (editor_img_create_new(p_project_path, p_subdir, 48, 48, created, r_log_msg)) {
+			r_action_out = 2;
+		}
+		return;
+	}
+	if (p_id >= 31 && p_id <= 35) {
+		const int presets[5] = {16, 32, 40, 48, 64};
+		int sz = presets[p_id - 31];
+		_img_resize_canvas(sz, sz);
+		r_log_msg = vformat("Resized image canvas to %dx%d.", sz, sz);
+		return;
+	}
+	if (p_id == 36) {
+		s_img_zoom_auto = true;
+		s_img_pan = Vector2();
+		return;
+	}
+	if (p_id == 37) {
+		_img_do_undo();
+		return;
+	}
+	if (p_id == 38) {
+		_img_do_redo();
+		return;
+	}
+	if (p_id == 39) {
+		if (!s_img_shapes.is_empty() && s_img_base.is_valid()) {
+			_img_push_undo();
+			_img_rebuild_composite();
+			s_img_base = Image::create_from_data(s_img_comp->get_width(), s_img_comp->get_height(),
+				false, Image::FORMAT_RGBA8, s_img_comp->get_data());
+			int count = (int)s_img_shapes.size();
+			s_img_shapes.clear();
+			s_img_selected_shape = -1;
+			s_img_comp_dirty = true;
+			s_img_dirty = true;
+			r_log_msg = vformat("Flattened %d primitive shape layers onto pixel canvas.", count);
+		}
+		return;
+	}
+	if (p_id == 40) {
+		if (s_img_base.is_valid()) {
+			_img_push_undo();
+			s_img_base->fill(Color(0, 0, 0, 0));
+			s_img_shapes.clear();
+			s_img_selected_shape = -1;
+			s_img_comp_dirty = true;
+			s_img_dirty = true;
+			r_log_msg = "Cleared image canvas.";
+		}
+		return;
+	}
+	if (p_id == 41) {
+		String saved;
+		bool is_new = false;
+		if (editor_img_save(p_project_path, p_subdir, saved, is_new, r_log_msg)) {
+			r_action_out = is_new ? 2 : 1;
+		}
+		return;
+	}
+	if (p_id >= 42 && p_id <= 45 && s_img_base.is_valid()) {
+		int step = p_shift ? 1 : 2;
+		int nw = s_img_base->get_width();
+		int nh = s_img_base->get_height();
+		if (p_id == 42) {
+			nw = CLAMP(nw - step, 4, 512);
+		} else if (p_id == 43) {
+			nw = CLAMP(nw + step, 4, 512);
+		} else if (p_id == 44) {
+			nh = CLAMP(nh - step, 4, 512);
+		} else {
+			nh = CLAMP(nh + step, 4, 512);
+		}
+		_img_resize_canvas(nw, nh);
+		r_log_msg = vformat("Resized image canvas to %dx%d.", nw, nh);
+		return;
+	}
+	if (p_id == 50) {
+		if (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+			_img_push_undo();
+			bool next = !std::get<4>(s_img_shapes[s_img_selected_shape]);
+			std::get<4>(s_img_shapes[s_img_selected_shape]) = next;
+			s_img_filled = next;
+			s_img_comp_dirty = true;
+			s_img_dirty = true;
+		} else {
+			s_img_filled = !s_img_filled;
+		}
+		return;
+	}
+	if (p_id == 51 || p_id == 52) {
+		int step = (p_id == 52) ? 1 : -1;
+		if (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+			_img_push_undo();
+			int next = CLAMP(std::get<5>(s_img_shapes[s_img_selected_shape]) + step, 1, 16);
+			std::get<5>(s_img_shapes[s_img_selected_shape]) = next;
+			s_img_thickness = next;
+			s_img_comp_dirty = true;
+			s_img_dirty = true;
+		} else {
+			s_img_thickness = CLAMP(s_img_thickness + step, 1, 16);
+		}
+		return;
+	}
+	if (p_id == 53) {
+		if (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+			_img_push_undo();
+			bool next = !std::get<6>(s_img_shapes[s_img_selected_shape]);
+			std::get<6>(s_img_shapes[s_img_selected_shape]) = next;
+			s_img_mirror_x = next;
+			s_img_comp_dirty = true;
+			s_img_dirty = true;
+		} else {
+			s_img_mirror_x = !s_img_mirror_x;
+		}
+		return;
+	}
+	if (p_id == 54) {
+		_img_push_undo();
+		s_img_smooth_aa = !s_img_smooth_aa;
+		s_img_comp_dirty = true;
+		s_img_dirty = true;
+		return;
+	}
+	if (p_id == 55) {
+		int tidx = (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size())
+			? s_img_selected_shape
+			: ((int)s_img_shapes.size() - 1);
+		if (tidx >= 0 && std::get<0>(s_img_shapes[tidx]) == IMG_SHAPE_TRIANGLE) {
+			_img_push_undo();
+			int next_o = (std::get<7>(s_img_shapes[tidx]) + 1) & 3;
+			std::get<7>(s_img_shapes[tidx]) = next_o;
+			s_img_tri_orient = next_o;
+			s_img_comp_dirty = true;
+			s_img_dirty = true;
+		} else {
+			s_img_tri_orient = (s_img_tri_orient + 1) & 3;
+		}
+		return;
+	}
+	if (p_id == 60 && s_img_selected_shape >= 0 && s_img_selected_shape + 1 < (int)s_img_shapes.size()) {
+		_img_push_undo();
+		SWAP(s_img_shapes[s_img_selected_shape], s_img_shapes[s_img_selected_shape + 1]);
+		s_img_selected_shape++;
+		s_img_comp_dirty = true;
+		s_img_dirty = true;
+		return;
+	}
+	if (p_id == 61 && s_img_selected_shape > 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+		_img_push_undo();
+		SWAP(s_img_shapes[s_img_selected_shape], s_img_shapes[s_img_selected_shape - 1]);
+		s_img_selected_shape--;
+		s_img_comp_dirty = true;
+		s_img_dirty = true;
+		return;
+	}
+	if (p_id == 62 && s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+		_img_push_undo();
+		ImgShape copy = s_img_shapes[s_img_selected_shape];
+		std::get<1>(copy) += Vector2(2.0f, 2.0f);
+		std::get<2>(copy) += Vector2(2.0f, 2.0f);
+		s_img_shapes.push_back(copy);
+		s_img_selected_shape = (int)s_img_shapes.size() - 1;
+		s_img_comp_dirty = true;
+		s_img_dirty = true;
+		return;
+	}
+	if (p_id == 63 && s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+		_img_push_undo();
+		s_img_shapes.remove_at(s_img_selected_shape);
+		s_img_selected_shape = MIN(s_img_selected_shape, (int)s_img_shapes.size() - 1);
+		s_img_comp_dirty = true;
+		s_img_dirty = true;
+		return;
+	}
+	if (p_id == 64 && !s_img_open_name.is_empty()) {
+		r_action_out = 3;
+		return;
+	}
+}
+
+bool editor_img_handle_mouse_button(const InputEvent& p_event, const Rect2& p_vp,
+	const Rect2& p_right_dock, bool p_show_right_dock, const String& p_project_path,
+	const String& p_subdir, int& r_action_out, String& r_log_msg)
+{
+	r_action_out = 0;
+	r_log_msg = String();
+	editor_img_ensure_default_canvas(p_project_path);
+
+	const MouseButton btn = p_event.mouse_button.button_index;
+	const bool pressed = p_event.is_pressed();
+	const Point2 mpos = p_event.mouse_button.position;
+	const bool in_vp = p_vp.has_point(mpos);
+	const bool in_dock = p_show_right_dock && p_right_dock.has_point(mpos);
+
+	if (pressed && (btn == MouseButton::WHEEL_UP || btn == MouseButton::WHEEL_DOWN)) {
+		if (in_vp && s_img_canvas_area.has_point(mpos)) {
+			s_img_zoom_auto = false;
+			s_img_zoom = CLAMP(s_img_zoom * (btn == MouseButton::WHEEL_UP ? 1.18f : 0.85f), 1.0f, 36.0f);
+			return true;
+		}
+		if (in_dock) {
+			int step = (btn == MouseButton::WHEEL_UP) ? -1 : 1;
+			s_img_layer_scroll = CLAMP(s_img_layer_scroll + step, 0, MAX(0, (int)s_img_shapes.size() - 3));
+			return true;
+		}
+	}
+
+	if (btn == MouseButton::MIDDLE || (btn == MouseButton::RIGHT && s_img_tool != IMG_TOOL_BRUSH)) {
+		if (pressed && in_vp && s_img_canvas_area.has_point(mpos)) {
+			s_img_drag_mode = 5;
+			s_img_zoom_auto = false;
+			return true;
+		}
+		if (!pressed && s_img_drag_mode == 5) {
+			s_img_drag_mode = 0;
+			return true;
+		}
+	}
+
+	// Right-click in Brush mode acts as quick pixel eraser!
+	if (btn == MouseButton::RIGHT && s_img_tool == IMG_TOOL_BRUSH) {
+		if (pressed && in_vp && s_img_canvas_area.has_point(mpos)) {
+			Rect2 crect = _img_compute_canvas_screen_rect(s_img_canvas_area);
+			Vector2 pxf = _img_screen_to_pixel_f(mpos, crect);
+			Point2i pxi((int)Math::floor(pxf.x), (int)Math::floor(pxf.y));
+			_img_push_undo();
+			s_img_drag_mode = 4;
+			s_img_pressed_btn = -99; // flag right-erase
+			s_img_last_brush_px = pxi;
+			_img_paint_segment(pxi, pxi, s_img_thickness, Color(0, 0, 0, 0), true, s_img_mirror_x);
+			return true;
+		}
+		if (!pressed && s_img_drag_mode == 4 && s_img_pressed_btn == -99) {
+			s_img_drag_mode = 0;
+			s_img_pressed_btn = -1;
+			return true;
+		}
+	}
+
+	if (btn != MouseButton::LEFT) {
+		return false;
+	}
+
+	if (!pressed) {
+		if (std::get<6>(s_img_name_tf)) {
+			ui_tf_handle_mouse_button(s_img_name_tf, p_event, s_img_last_font, s_img_last_bfont);
+			return true;
+		}
+		bool handled = (s_img_drag_mode != 0 || s_img_drag_slider >= 0 || s_img_pressed_btn >= 0);
+		if (s_img_pressed_btn >= 0) {
+			int hit = _img_hit_test_button(mpos);
+			if (hit == s_img_pressed_btn) {
+				_img_execute_button(
+					hit, p_event.is_shift_pressed(), p_project_path, p_subdir, r_action_out, r_log_msg);
+			}
+		}
+		if (s_img_drag_mode == 1 && s_img_tool != IMG_TOOL_SELECT) {
+			s_img_selected_shape = -1;
+		}
+		s_img_pressed_btn = -1;
+		s_img_drag_slider = -1;
+		s_img_drag_mode = 0;
+		s_img_resize_handle = -1;
+		return handled;
+	}
+
+	if (!in_vp && !in_dock) {
+		s_img_name_focused = false;
+		return false;
+	}
+
+	// 0. Editable Filename Box in Top Bar
+	if (std::get<0>(s_img_name_tf).size.x > 4.0f &&
+		ui_tf_handle_mouse_button(s_img_name_tf, p_event, s_img_last_font, s_img_last_bfont)) {
+		s_img_name_focused = true;
+		return true;
+	}
+	s_img_name_focused = false;
+
+	// 1. Check Composer UI buttons (both center toolbars and right dock buttons)
+	int hit_btn = _img_hit_test_button(mpos);
+	if (hit_btn >= 0) {
+		s_img_pressed_btn = hit_btn;
+		s_img_hover_btn = hit_btn;
+		return true;
+	}
+
+	// 2. Check Right Dock Swatches, RGBA Sliders, and Shape Layer Rows
+	if (in_dock) {
+		for (int i = 0; i < 24; i++) {
+			if (s_img_swatch_rects[i].has_point(mpos)) {
+				_img_set_active_color(k_img_palette[i], true);
+				return true;
+			}
+		}
+		for (int ch = 0; ch < 4; ch++) {
+			if (s_img_slider_rects[ch].grow(3.0f).has_point(mpos)) {
+				if (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+					_img_push_undo();
+				}
+				s_img_drag_slider = ch;
+				_img_update_slider_at(ch, mpos.x, false);
+				return true;
+			}
+		}
+		for (uint32_t i = 0; i < s_img_layer_rects.size(); i++) {
+			if (s_img_layer_rects[i].second.has_point(mpos)) {
+				s_img_selected_shape = s_img_layer_rects[i].first;
+				s_img_tool = IMG_TOOL_SELECT;
+				const ImgShape& sh = s_img_shapes[s_img_selected_shape];
+				s_img_color = std::get<3>(sh);
+				s_img_filled = std::get<4>(sh);
+				s_img_thickness = std::get<5>(sh);
+				s_img_mirror_x = std::get<6>(sh);
+				return true;
+			}
+		}
+		return true;
+	}
+
+	// 3. Center Canvas Interactions
+	if (!s_img_canvas_area.has_point(mpos) || s_img_base.is_null()) {
+		return in_vp;
+	}
+
+	Rect2 crect = _img_compute_canvas_screen_rect(s_img_canvas_area);
+	Vector2 pxf = _img_screen_to_pixel_f(mpos, crect);
+	Point2i pxi((int)Math::floor(pxf.x), (int)Math::floor(pxf.y));
+
+	// Alt + Click = Eyedropper anywhere on composited canvas!
+	if (p_event.is_alt_pressed()) {
+		if (s_img_comp_dirty || s_img_comp.is_null()) {
+			_img_rebuild_composite();
+		}
+		if (s_img_comp.is_valid() && pxi.x >= 0 && pxi.x < s_img_comp->get_width() &&
+			pxi.y >= 0 && pxi.y < s_img_comp->get_height()) {
+			s_img_color = s_img_comp->get_pixel(pxi.x, pxi.y);
+			r_log_msg = vformat("Sampled pixel (%d, %d) RGBA(%.2f, %.2f, %.2f, %.2f)",
+				pxi.x, pxi.y, s_img_color.r, s_img_color.g, s_img_color.b, s_img_color.a);
+		}
+		return true;
+	}
+
+	// Check corner resize handles of currently selected shape when in Select tool
+	if (s_img_tool == IMG_TOOL_SELECT && s_img_selected_shape >= 0 &&
+		s_img_selected_shape < (int)s_img_shapes.size()) {
+		const ImgShape& sh = s_img_shapes[s_img_selected_shape];
+		Vector2 sp0 = crect.position + std::get<1>(sh) * s_img_zoom;
+		Vector2 sp1 = crect.position + std::get<2>(sh) * s_img_zoom;
+		Rect2 sbox(Point2(MIN(sp0.x, sp1.x), MIN(sp0.y, sp1.y)),
+			Size2(MAX(2.0f, std::abs(sp1.x - sp0.x)), MAX(2.0f, std::abs(sp1.y - sp0.y))));
+		const Point2 corners[4] = {
+			sbox.position,
+			Point2(sbox.position.x + sbox.size.x, sbox.position.y),
+			Point2(sbox.position.x, sbox.position.y + sbox.size.y),
+			sbox.position + sbox.size,
+		};
+		for (int c = 0; c < 4; c++) {
+			if (mpos.distance_to(corners[c]) <= 8.0f) {
+				_img_push_undo();
+				// Normalize p0 <= p1 for box shapes before corner resize
+				if (std::get<0>(sh) != IMG_SHAPE_LINE) {
+					Vector2 np0(MIN(std::get<1>(sh).x, std::get<2>(sh).x),
+						MIN(std::get<1>(sh).y, std::get<2>(sh).y));
+					Vector2 np1(MAX(std::get<1>(sh).x, std::get<2>(sh).x),
+						MAX(std::get<1>(sh).y, std::get<2>(sh).y));
+					std::get<1>(s_img_shapes[s_img_selected_shape]) = np0;
+					std::get<2>(s_img_shapes[s_img_selected_shape]) = np1;
+				}
+				s_img_drag_mode = 3;
+				s_img_resize_handle = c;
+				s_img_drag_start_px = pxf;
+				s_img_drag_orig_p0 = std::get<1>(s_img_shapes[s_img_selected_shape]);
+				s_img_drag_orig_p1 = std::get<2>(s_img_shapes[s_img_selected_shape]);
+				return true;
+			}
+		}
+	}
+
+	if (s_img_tool == IMG_TOOL_SELECT) {
+		// Pick topmost shape hit at pxf
+		int picked = -1;
+		for (int i = (int)s_img_shapes.size() - 1; i >= 0; i--) {
+			const ImgShape& sh = s_img_shapes[i];
+			bool hit = _img_shape_hit_single(sh, pxf.x, pxf.y) ||
+				(std::get<6>(sh) && _img_shape_hit_single(sh, (float)s_img_base->get_width() - pxf.x, pxf.y));
+			if (!hit) {
+				Rect2 bb(Point2(MIN(std::get<1>(sh).x, std::get<2>(sh).x),
+							 MIN(std::get<1>(sh).y, std::get<2>(sh).y)),
+					Size2(std::abs(std::get<2>(sh).x - std::get<1>(sh).x),
+						std::abs(std::get<2>(sh).y - std::get<1>(sh).y)));
+				hit = bb.grow(0.75f).has_point(pxf);
+			}
+			if (hit) {
+				picked = i;
+				break;
+			}
+		}
+		s_img_selected_shape = picked;
+		if (picked >= 0) {
+			_img_push_undo();
+			const ImgShape& sh = s_img_shapes[picked];
+			s_img_color = std::get<3>(sh);
+			s_img_filled = std::get<4>(sh);
+			s_img_thickness = std::get<5>(sh);
+			s_img_mirror_x = std::get<6>(sh);
+			s_img_drag_mode = 2;
+			s_img_drag_start_px = pxf;
+			s_img_drag_orig_p0 = std::get<1>(sh);
+			s_img_drag_orig_p1 = std::get<2>(sh);
+		}
+		return true;
+	}
+
+	if (s_img_tool >= IMG_TOOL_RECT && s_img_tool <= IMG_TOOL_LINE) {
+		_img_push_undo();
+		Vector2 snapped(Math::round(pxf.x), Math::round(pxf.y));
+		Vector2 init_end = (s_img_tool == IMG_TOOL_LINE)
+			? (snapped + Vector2(1.0f, 0.0f))
+			: (snapped + Vector2(1.0f, 1.0f));
+		ImgShape sh(s_img_tool, snapped, init_end, s_img_color, s_img_filled,
+			s_img_thickness, s_img_mirror_x, s_img_tri_orient);
+		s_img_shapes.push_back(sh);
+		s_img_selected_shape = (int)s_img_shapes.size() - 1;
+		s_img_drag_mode = 1;
+		s_img_drag_start_px = snapped;
+		s_img_comp_dirty = true;
+		s_img_dirty = true;
+		return true;
+	}
+
+	if (s_img_tool == IMG_TOOL_BRUSH || s_img_tool == IMG_TOOL_ERASER) {
+		_img_push_undo();
+		s_img_selected_shape = -1;
+		s_img_drag_mode = 4;
+		s_img_last_brush_px = pxi;
+		_img_paint_segment(
+			pxi, pxi, s_img_thickness, s_img_color, s_img_tool == IMG_TOOL_ERASER, s_img_mirror_x);
+		return true;
+	}
+
+	if (s_img_tool == IMG_TOOL_FILL) {
+		if (pxi.x >= 0 && pxi.x < s_img_base->get_width() &&
+			pxi.y >= 0 && pxi.y < s_img_base->get_height()) {
+			_img_push_undo();
+			_img_flood_fill(pxi.x, pxi.y, s_img_color);
+		}
+		return true;
 	}
 
 	return true;
 }
 
-bool String::is_valid_float() const
+bool editor_img_handle_mouse_motion(const InputEvent& p_event, Vector2 p_delta, const Rect2& p_vp,
+	const Rect2& p_right_dock, bool p_show_right_dock)
 {
-	int len = length();
+	(void)p_vp;
+	(void)p_right_dock;
+	(void)p_show_right_dock;
+	if (s_img_base.is_null()) {
+		return false;
+	}
+	const Point2 mpos = p_event.mouse_motion.position;
+	bool changed = ui_tf_handle_mouse_motion(s_img_name_tf, p_event, s_img_last_font, s_img_last_bfont);
 
-	if (len == 0) {
+	int prev_hov = s_img_hover_btn;
+	s_img_hover_btn = _img_hit_test_button(mpos);
+	if (s_img_hover_btn != prev_hov) {
+		changed = true;
+	}
+
+	Rect2 crect = _img_compute_canvas_screen_rect(s_img_canvas_area);
+	if (s_img_canvas_area.has_point(mpos)) {
+		Vector2 pxf = _img_screen_to_pixel_f(mpos, crect);
+		Point2i pxi((int)Math::floor(pxf.x), (int)Math::floor(pxf.y));
+		bool inside = (pxi.x >= 0 && pxi.x < s_img_base->get_width() &&
+			pxi.y >= 0 && pxi.y < s_img_base->get_height());
+		if (inside != s_img_hover_in_canvas || (inside && pxi != s_img_hover_px)) {
+			s_img_hover_in_canvas = inside;
+			s_img_hover_px = pxi;
+			changed = true;
+		}
+	} else if (s_img_hover_in_canvas) {
+		s_img_hover_in_canvas = false;
+		changed = true;
+	}
+
+	if (s_img_drag_slider >= 0) {
+		_img_update_slider_at(s_img_drag_slider, mpos.x, false);
+		return true;
+	}
+
+	if (s_img_drag_mode == 5) {
+		s_img_pan += p_delta;
+		return true;
+	}
+
+	Vector2 pxf = _img_screen_to_pixel_f(mpos, crect);
+
+	if (s_img_drag_mode == 1 && s_img_selected_shape >= 0 &&
+		s_img_selected_shape < (int)s_img_shapes.size()) {
+		ImgShape& sh = s_img_shapes[s_img_selected_shape];
+		Vector2 end_pt(Math::round(pxf.x), Math::round(pxf.y));
+		Vector2 d = end_pt - s_img_drag_start_px;
+
+		if (p_event.is_shift_pressed()) {
+			if (std::get<0>(sh) == IMG_SHAPE_LINE) {
+				float ang = std::round(std::atan2(d.y, d.x) / (Math::PI * 0.25f)) * (Math::PI * 0.25f);
+				float len = d.length();
+				end_pt = (s_img_drag_start_px + Vector2(std::cos(ang), std::sin(ang)) * len).round();
+			} else {
+				float side = MAX(std::abs(d.x), std::abs(d.y));
+				end_pt = s_img_drag_start_px +
+					Vector2(d.x < 0.0f ? -side : side, d.y < 0.0f ? -side : side);
+			}
+		}
+
+		if (std::get<0>(sh) == IMG_SHAPE_TRIANGLE) {
+			if (std::abs(d.x) > std::abs(d.y) * 2.5f && std::abs(d.x) >= 3.0f) {
+				std::get<7>(sh) = (d.x >= 0.0f) ? 1 : 3;
+			} else if (std::abs(d.y) >= 2.0f) {
+				std::get<7>(sh) = (d.y <= 0.0f) ? 0 : 2;
+			}
+		}
+
+		if (std::get<0>(sh) != IMG_SHAPE_LINE) {
+			if (std::abs(end_pt.x - s_img_drag_start_px.x) < 1.0f) {
+				end_pt.x = s_img_drag_start_px.x + 1.0f;
+			}
+			if (std::abs(end_pt.y - s_img_drag_start_px.y) < 1.0f) {
+				end_pt.y = s_img_drag_start_px.y + 1.0f;
+			}
+		}
+		std::get<1>(sh) = s_img_drag_start_px;
+		std::get<2>(sh) = end_pt;
+		s_img_comp_dirty = true;
+		s_img_dirty = true;
+		return true;
+	}
+
+	if (s_img_drag_mode == 2 && s_img_selected_shape >= 0 &&
+		s_img_selected_shape < (int)s_img_shapes.size()) {
+		Vector2 delta_px = (pxf - s_img_drag_start_px).round();
+		std::get<1>(s_img_shapes[s_img_selected_shape]) = s_img_drag_orig_p0 + delta_px;
+		std::get<2>(s_img_shapes[s_img_selected_shape]) = s_img_drag_orig_p1 + delta_px;
+		s_img_comp_dirty = true;
+		s_img_dirty = true;
+		return true;
+	}
+
+	if (s_img_drag_mode == 3 && s_img_selected_shape >= 0 &&
+		s_img_selected_shape < (int)s_img_shapes.size()) {
+		ImgShape& sh = s_img_shapes[s_img_selected_shape];
+		Vector2 cur_px(Math::round(pxf.x), Math::round(pxf.y));
+		Vector2 p0 = s_img_drag_orig_p0;
+		Vector2 p1 = s_img_drag_orig_p1;
+		if (s_img_resize_handle == 0) {
+			p0 = cur_px;
+		} else if (s_img_resize_handle == 1) {
+			p1.x = cur_px.x;
+			p0.y = cur_px.y;
+		} else if (s_img_resize_handle == 2) {
+			p0.x = cur_px.x;
+			p1.y = cur_px.y;
+		} else if (s_img_resize_handle == 3) {
+			p1 = cur_px;
+		}
+		std::get<1>(sh) = p0;
+		std::get<2>(sh) = p1;
+		s_img_comp_dirty = true;
+		s_img_dirty = true;
+		return true;
+	}
+
+	if (s_img_drag_mode == 4) {
+		Point2i pxi((int)Math::floor(pxf.x), (int)Math::floor(pxf.y));
+		bool erase = (s_img_tool == IMG_TOOL_ERASER) || (s_img_pressed_btn == -99);
+		_img_paint_segment(s_img_last_brush_px, pxi, s_img_thickness, s_img_color, erase, s_img_mirror_x);
+		s_img_last_brush_px = pxi;
+		return true;
+	}
+
+	return changed;
+}
+
+bool editor_img_handle_key(const InputEvent& p_event, const String& p_project_path,
+	const String& p_subdir, int& r_action_out, String& r_log_msg)
+{
+	r_action_out = 0;
+	r_log_msg = String();
+	if (p_event.type != InputEventType::KEY || !p_event.is_pressed()) {
+		return false;
+	}
+	const Key code = (p_event.key.keycode != Key::NONE) ? p_event.key.keycode : p_event.key.physical_keycode;
+	const bool mod = p_event.is_ctrl_pressed() || p_event.is_meta_pressed();
+	const bool shift = p_event.is_shift_pressed();
+
+	if (s_img_name_focused) {
+		if (code == Key::ESCAPE) {
+			s_img_name_focused = false;
+			return true;
+		}
+		if (code == Key::ENTER || code == Key::KP_ENTER) {
+			s_img_name_focused = false;
+			String saved;
+			bool is_new = false;
+			if (editor_img_save(p_project_path, p_subdir, saved, is_new, r_log_msg)) {
+				r_action_out = is_new ? 2 : 1;
+			}
+			return true;
+		}
+		ui_tf_handle_key(s_img_name_tf, p_event, '|');
+		return true;
+	}
+
+	if (mod && code == Key::Z) {
+		return shift ? _img_do_redo() : _img_do_undo();
+	}
+	if (mod && code == Key::Y) {
+		return _img_do_redo();
+	}
+	if (mod && code == Key::D) {
+		_img_execute_button(62, shift, p_project_path, p_subdir, r_action_out, r_log_msg);
+		return true;
+	}
+	if (mod) {
 		return false;
 	}
 
-	int from = 0;
-	if (operator[](0) == '+' || operator[](0) == '-') {
-		from++;
-	}
-
-	bool exponent_found = false;
-	bool period_found = false;
-	bool sign_found = false;
-	bool exponent_values_found = false;
-	bool numbers_found = false;
-
-	for (int i = from; i < len; i++) {
-		const char32_t c = operator[](i);
-		if (is_digit(c)) {
-			if (exponent_found) {
-				exponent_values_found = true;
+	// Single-key tool shortcuts & selected shape manipulation
+	switch (code) {
+	case Key::V:
+		s_img_tool = IMG_TOOL_SELECT;
+		return true;
+	case Key::R:
+		s_img_tool = IMG_TOOL_RECT;
+		s_img_selected_shape = -1;
+		return true;
+	case Key::C:
+		s_img_tool = IMG_TOOL_ELLIPSE;
+		s_img_selected_shape = -1;
+		return true;
+	case Key::T:
+		s_img_tool = IMG_TOOL_TRIANGLE;
+		s_img_selected_shape = -1;
+		return true;
+	case Key::D:
+		s_img_tool = IMG_TOOL_DIAMOND;
+		s_img_selected_shape = -1;
+		return true;
+	case Key::L:
+		s_img_tool = IMG_TOOL_LINE;
+		s_img_selected_shape = -1;
+		return true;
+	case Key::B:
+		s_img_tool = IMG_TOOL_BRUSH;
+		s_img_selected_shape = -1;
+		return true;
+	case Key::E:
+		s_img_tool = IMG_TOOL_ERASER;
+		s_img_selected_shape = -1;
+		return true;
+	case Key::G:
+		s_img_tool = IMG_TOOL_FILL;
+		s_img_selected_shape = -1;
+		return true;
+	case Key::M:
+		_img_execute_button(53, shift, p_project_path, p_subdir, r_action_out, r_log_msg);
+		return true;
+	case Key::O:
+		_img_execute_button(55, shift, p_project_path, p_subdir, r_action_out, r_log_msg);
+		return true;
+	case Key::BRACKETLEFT:
+		_img_execute_button(61, shift, p_project_path, p_subdir, r_action_out, r_log_msg);
+		return true;
+	case Key::BRACKETRIGHT:
+		_img_execute_button(60, shift, p_project_path, p_subdir, r_action_out, r_log_msg);
+		return true;
+	case Key::KEY_DELETE:
+	case Key::BACKSPACE:
+		if (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+			_img_execute_button(63, shift, p_project_path, p_subdir, r_action_out, r_log_msg);
+			return true;
+		}
+		break;
+	case Key::LEFT:
+	case Key::RIGHT:
+	case Key::UP:
+	case Key::DOWN:
+		if (s_img_selected_shape >= 0 && s_img_selected_shape < (int)s_img_shapes.size()) {
+			_img_push_undo();
+			float step = shift ? 4.0f : 1.0f;
+			Vector2 d;
+			if (code == Key::LEFT) {
+				d.x = -step;
+			} else if (code == Key::RIGHT) {
+				d.x = step;
+			} else if (code == Key::UP) {
+				d.y = -step;
+			} else {
+				d.y = step;
 			}
-			else {
-				numbers_found = true;
-			}
+			std::get<1>(s_img_shapes[s_img_selected_shape]) += d;
+			std::get<2>(s_img_shapes[s_img_selected_shape]) += d;
+			s_img_comp_dirty = true;
+			s_img_dirty = true;
+			return true;
 		}
-		else if (numbers_found && !exponent_found && (c == 'e' || c == 'E')) {
-			exponent_found = true;
-		}
-		else if (!period_found && !exponent_found && c == '.') {
-			period_found = true;
-		}
-		else if ((c == '-' || c == '+') && exponent_found && !exponent_values_found &&
-				   !sign_found) {
-			sign_found = true;
-		}
-		else {
-			return false; // no start with number plz
-		}
+		break;
+	default:
+		break;
 	}
-
-	return numbers_found;
+	return false;
 }
 
-String String::path_to_file(const String& p_path) const
-{
-	// Don't get base dir for src, this is expected to be a dir already.
-	String src = replace_char('\\', '/');
-	String dst = p_path.replace_char('\\', '/').get_base_dir();
-	String rel = src.path_to(dst);
-	if (rel == dst) { // failed
-		return p_path;
-	}
-	else {
-		return rel + p_path.get_file();
-	}
-}
-
-String String::path_to(const String& p_path) const
-{
-	String src = replace_char('\\', '/');
-	String dst = p_path.replace_char('\\', '/');
-	if (!src.ends_with("/")) {
-		src += "/";
-	}
-	if (!dst.ends_with("/")) {
-		dst += "/";
-	}
-
-	if (src.begins_with("res://") && dst.begins_with("res://")) {
-		src = src.replace("res://", "/");
-		dst = dst.replace("res://", "/");
-
-	}
-	else if (src.begins_with("user://") && dst.begins_with("user://")) {
-		src = src.replace("user://", "/");
-		dst = dst.replace("user://", "/");
-
-	}
-	else if (src.begins_with("/") && dst.begins_with("/")) {
-		// nothing
-	}
-	else {
-		// dos style
-		String src_begin = src.get_slicec('/', 0);
-		String dst_begin = dst.get_slicec('/', 0);
-
-		if (src_begin != dst_begin) {
-			return p_path; // impossible to do this
-		}
-
-		src = src.substr(src_begin.length());
-		dst = dst.substr(dst_begin.length());
-	}
-
-	// remove leading and trailing slash and split
-	Vector<String> src_dirs = src.substr(1, src.length() - 2).split("/");
-	Vector<String> dst_dirs = dst.substr(1, dst.length() - 2).split("/");
-
-	// find common parent
-	int common_parent = 0;
-
-	while (true) {
-		if (src_dirs.size() == common_parent) {
-			break;
-		}
-		if (dst_dirs.size() == common_parent) {
-			break;
-		}
-		if (src_dirs[common_parent] != dst_dirs[common_parent]) {
-			break;
-		}
-		common_parent++;
-	}
-
-	common_parent--;
-
-	int dirs_to_backtrack = (src_dirs.size() - 1) - common_parent;
-	String dir = String("../").repeat(dirs_to_backtrack);
-
-	for (int i = common_parent + 1; i < dst_dirs.size(); i++) {
-		dir += dst_dirs[i] + "/";
-	}
-
-	if (dir.length() == 0) {
-		dir = "./";
-	}
-	return dir;
-}
-
-bool String::is_valid_html_color() const { return Color::html_is_valid(*this); }
-
-// Changes made to the set of invalid filename characters must also be reflected in the String
-// documentation for is_valid_filename.
-static const char* invalid_filename_characters[] = {
-	":", "/", "\\", "?", "*", "\"", "|", "%", "<", ">"};
-
-bool String::is_valid_filename() const
-{
-	String stripped = strip_edges();
-	if (*this != stripped) {
-		return false;
-	}
-
-	if (stripped.is_empty()) {
-		return false;
-	}
-
-	for (const char* ch : invalid_filename_characters) {
-		if (contains(ch)) {
-			return false;
-		}
-	}
-	return true;
-}
-
-String String::validate_filename() const
-{
-	String name = strip_edges();
-	for (const char* ch : invalid_filename_characters) {
-		name = name.replace(ch, "_");
-	}
-	return name;
-}
-
-bool String::is_valid_ip_address() const { return IPAddress::is_valid_ip_address(*this); }
-
-bool String::is_resource_file() const { return begins_with("res://") && find("::") == -1; }
-
-bool String::is_relative_path() const { return !is_absolute_path(); }
-
-String String::get_base_dir() const
-{
-	int end = 0;
-
-	// URL scheme style base.
-	int basepos = find("://");
-	if (basepos != -1) {
-		end = basepos + 3;
-	}
-
-	// Windows top level directory base.
-	if (end == 0) {
-		basepos = find(":/");
-		if (basepos == -1) {
-			basepos = find(":\\");
-		}
-		if (basepos != -1) {
-			end = basepos + 2;
-		}
-	}
-
-	// Windows UNC network share path.
-	if (end == 0) {
-		if (is_network_share_path()) {
-			basepos = find_char('/', 2);
-			if (basepos == -1) {
-				basepos = find_char('\\', 2);
-			}
-			int servpos = find_char('/', basepos + 1);
-			if (servpos == -1) {
-				servpos = find_char('\\', basepos + 1);
-			}
-			if (servpos != -1) {
-				end = servpos + 1;
-			}
-		}
-	}
-
-	// Unix root directory base.
-	if (end == 0) {
-		if (begins_with("/")) {
-			end = 1;
-		}
-	}
-
-	String rs;
-	String base;
-	if (end != 0) {
-		rs = substr(end, length());
-		base = substr(0, end);
-	}
-	else {
-		rs = *this;
-	}
-
-	int sep = MAX(rs.rfind_char('/'), rs.rfind_char('\\'));
-	if (sep == -1) {
-		return base;
-	}
-
-	return base + rs.substr(0, sep);
-}
-
-String String::get_file() const
-{
-	int sep = MAX(rfind_char('/'), rfind_char('\\'));
-	if (sep == -1) {
-		return *this;
-	}
-
-	return substr(sep + 1, length());
-}
-
-String String::get_extension() const
-{
-	int pos = rfind_char('.');
-	if (pos < 0 || pos < MAX(rfind_char('/'), rfind_char('\\'))) {
-		return "";
-	}
-
-	return substr(pos + 1, length());
-}
-
-String String::path_join(const String& p_file) const
-{
-	if (is_empty()) {
-		return p_file;
-	}
-	if (operator[](length() - 1) == '/' || (p_file.size() > 0 && p_file.operator[](0) == '/')) {
-		return *this + p_file;
-	}
-	return *this + "/" + p_file;
-}
-
-String String::property_name_encode() const
-{
-	// Escape and quote strings with extended ASCII or further Unicode characters
-	// as well as '"', '=' or ' ' (32)
-	const char32_t* cstr = get_data();
-	for (int i = 0; cstr[i]; i++) {
-		if (cstr[i] == '=' || cstr[i] == '"' || cstr[i] == ';' || cstr[i] == '[' ||
-			cstr[i] == ']' || cstr[i] < 33 || cstr[i] > 126) {
-			return "\"" + c_escape_multiline() + "\"";
-		}
-	}
-	// Keep as is
-	return *this;
-}
-
-// Changes made to the set of invalid characters must also be reflected in the String documentation.
-
-static const char32_t invalid_node_name_characters[] = {
-	'.', ':', '@', '/', '\"', UNIQUE_NODE_PREFIX[0], 0};
-
-String String::get_invalid_node_name_characters(bool p_allow_internal)
-{
-	// Do not use this function for critical validation.
-	String r;
-	const char32_t* c = invalid_node_name_characters;
-	while (*c) {
-		if (p_allow_internal && *c == '@') {
-			c++;
-			continue;
-		}
-
-		if (c != invalid_node_name_characters) {
-			r += " ";
-		}
-		r += String::chr(*c);
-		c++;
-	}
-	return r;
-}
-
-String String::validate_node_name() const
-{
-	// This is a critical validation in node addition, so it must be optimized.
-	const char32_t* cn = ptr();
-	if (cn == nullptr) {
-		return String();
-	}
-	bool valid = true;
-	uint32_t idx = 0;
-	while (cn[idx]) {
-		const char32_t* c = invalid_node_name_characters;
-		while (*c) {
-			if (cn[idx] == *c) {
-				valid = false;
-				break;
-			}
-			c++;
-		}
-		if (!valid) {
-			break;
-		}
-		idx++;
-	}
-
-	if (valid) {
-		return *this;
-	}
-
-	String validated = *this;
-	char32_t* nn = validated.ptrw();
-	while (nn[idx]) {
-		const char32_t* c = invalid_node_name_characters;
-		while (*c) {
-			if (nn[idx] == *c) {
-				nn[idx] = '_';
-				break;
-			}
-			c++;
-		}
-		idx++;
-	}
-
-	return validated;
-}
-
-String String::get_basename() const
-{
-	int pos = rfind_char('.');
-	if (pos < 0 || pos < MAX(rfind_char('/'), rfind_char('\\'))) {
-		return *this;
-	}
-
-	return substr(0, pos);
-}
-
-String itos(int64_t p_val) { return String::num_int64(p_val); }
-
-String uitos(uint64_t p_val) { return String::num_uint64(p_val); }
-
-String rtos(double p_val) { return String::num(p_val); }
-
-String rtoss(double p_val) { return String::num_scientific(p_val); }
-
-// Right-pad with a character.
-String String::rpad(int p_min_length, const String& p_character) const
-{
-	String s = *this;
-	int padding = p_min_length - s.length();
-	if (padding > 0) {
-		s += p_character.repeat(padding);
-	}
-	return s;
-}
-
-// Left-pad with a character.
-String String::lpad(int p_min_length, const String& p_character) const
-{
-	String s = *this;
-	int padding = p_min_length - s.length();
-	if (padding > 0) {
-		s = p_character.repeat(padding) + s;
-	}
-	return s;
-}
-
-String String::quote(const String& p_quotechar) const { return p_quotechar + *this + p_quotechar; }
-
-String String::unquote() const
-{
-	if (!is_quoted()) {
-		return *this;
-	}
-
-	return substr(1, length() - 2);
-}
-
-Vector<uint8_t> String::to_ascii_buffer() const
-{
-	const String* s = this;
-	if (s->is_empty()) {
-		return Vector<uint8_t>();
-	}
-	CharString charstr = s->ascii();
-
-	Vector<uint8_t> retval;
-	size_t len = charstr.length();
-	retval.resize_uninitialized(len);
-	uint8_t* w = retval.ptrw();
-	memcpy(w, charstr.ptr(), len);
-
-	return retval;
-}
-
-Vector<uint8_t> String::to_utf8_buffer() const
-{
-	const String* s = this;
-	if (s->is_empty()) {
-		return Vector<uint8_t>();
-	}
-	CharString charstr = s->utf8();
-
-	Vector<uint8_t> retval;
-	size_t len = charstr.length();
-	retval.resize_uninitialized(len);
-	uint8_t* w = retval.ptrw();
-	memcpy(w, charstr.ptr(), len);
-
-	return retval;
-}
-
-Vector<uint8_t> String::to_utf16_buffer() const
-{
-	const String* s = this;
-	if (s->is_empty()) {
-		return Vector<uint8_t>();
-	}
-	Char16String charstr = s->utf16();
-
-	Vector<uint8_t> retval;
-	size_t len = charstr.length() * sizeof(char16_t);
-	retval.resize_uninitialized(len);
-	uint8_t* w = retval.ptrw();
-	memcpy(w, (const void*)charstr.ptr(), len);
-
-	return retval;
-}
-
-Vector<uint8_t> String::to_utf32_buffer() const
-{
-	const String* s = this;
-	if (s->is_empty()) {
-		return Vector<uint8_t>();
-	}
-
-	Vector<uint8_t> retval;
-	size_t len = s->length() * sizeof(char32_t);
-	retval.resize_uninitialized(len);
-	uint8_t* w = retval.ptrw();
-	memcpy(w, (const void*)s->ptr(), len);
-
-	return retval;
-}
-
-Vector<uint8_t> String::to_wchar_buffer() const
-{
-#ifdef WINDOWS_ENABLED
-	return to_utf16_buffer();
-#else
-	return to_utf32_buffer();
-#endif
-}
-
-Vector<uint8_t> String::to_multibyte_char_buffer(const String& p_encoding) const
-{
-	return OS::string_to_multibyte(p_encoding, *this);
-}
+} // namespace EditorUI
+#endif // TOOLS_ENABLED
 

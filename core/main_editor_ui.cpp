@@ -158,6 +158,7 @@ namespace EditorUI
 		VIEW_2D = 0,
 		VIEW_3D = 1,
 		VIEW_SCRIPT = 2,
+		VIEW_IMAGE = 3,
 	};
 
 	enum FocusField
@@ -331,6 +332,7 @@ namespace EditorUI
 	void _switch_view_2d();
 	void _switch_view_3d();
 	void _switch_view_script();
+	void _switch_view_image();
 	void _add_node();
 	void _save_all();
 	void _build_game();
@@ -344,6 +346,7 @@ namespace EditorUI
 	void _find_selected_in_cpp();
 	void _refresh_files();
 	void _new_script_file();
+	void _new_image_file();
 	void _clear_output();
 	void _duplicate_selected_node();
 	void _delete_selected_node();
@@ -401,12 +404,14 @@ namespace EditorUI
 		String& r_best_file, int& r_best_line);
 	void editor_fs_reset();
 	void editor_fs_focus_search();
+	String editor_fs_get_current_subdir();
 	void editor_fs_scan(const String& p_project_path, LocalVector<FileEntry>& r_files,
 		int& r_selected_idx, int& r_scroll_idx);
 	void editor_fs_draw_dock(RID p_ci, const Ref<Font>& p_font, const Rect2& p_fs_rect, float p_dock_sc,
-		float p_dock_hdr_h, float p_dock_btn_h, int p_dock_font, UIButton& r_new_lua_btn,
-		UIButton& r_refresh_btn, LocalVector<FileEntry>& r_files, int p_selected_idx, int& r_scroll_idx,
-		const String& p_open_file_path, bool p_search_focused, const Color& p_col_dock,
+		float p_dock_hdr_h, float p_dock_btn_h, int p_dock_font, UIButton& r_new_png_btn,
+		UIButton& r_new_lua_btn, UIButton& r_refresh_btn, LocalVector<FileEntry>& r_files,
+		int p_selected_idx, int& r_scroll_idx, const String& p_open_file_path,
+		const String& p_open_image_path, bool p_search_focused, const Color& p_col_dock,
 		const Color& p_col_dock_hdr, const Color& p_col_vp_bg, const Color& p_col_border,
 		const Color& p_col_accent, const Color& p_col_text, const Color& p_col_subtext);
 	bool editor_fs_handle_mouse_motion(const InputEvent& p_event, Point2 p_mouse,
@@ -418,6 +423,31 @@ namespace EditorUI
 	int editor_fs_handle_key(const InputEvent& p_event, const String& p_project_path,
 		LocalVector<FileEntry>& r_files, int& r_selected_idx, int& r_scroll_idx,
 		bool& r_keep_focus, String& r_pick_file_path);
+
+	void editor_img_reset();
+	void editor_img_hide_overlays();
+	bool editor_img_is_image_file(const String& p_path);
+	bool editor_img_is_dirty();
+	String editor_img_get_open_path();
+	String editor_img_get_open_rel_name();
+	void editor_img_ensure_default_canvas(const String& p_project_path);
+	bool editor_img_open_file(const String& p_path, const String& p_project_path, String& r_log_msg);
+	bool editor_img_create_new(const String& p_project_path, const String& p_subdir, int p_w, int p_h,
+		String& r_created_path, String& r_log_msg);
+	bool editor_img_save(const String& p_project_path, const String& p_subdir, String& r_saved_path,
+		bool& r_created_new_file, String& r_log_msg);
+	void editor_img_draw_workspace(RID p_ci, const Ref<Font>& p_font, const Rect2& p_vp,
+		const Rect2& p_right_dock, bool p_show_right_dock, float p_ui_sc, float p_dock_sc,
+		bool p_can_assign_2d_entity);
+	bool editor_img_handle_mouse_button(const InputEvent& p_event, const Rect2& p_vp,
+		const Rect2& p_right_dock, bool p_show_right_dock, const String& p_project_path,
+		const String& p_subdir, int& r_action_out, String& r_log_msg);
+	bool editor_img_handle_mouse_motion(const InputEvent& p_event, Vector2 p_delta, const Rect2& p_vp,
+		const Rect2& p_right_dock, bool p_show_right_dock);
+	bool editor_img_handle_key(const InputEvent& p_event, const String& p_project_path,
+		const String& p_subdir, int& r_action_out, String& r_log_msg);
+	bool editor_img_is_name_focused();
+	void editor_img_unfocus_name();
 } // namespace EditorUI
 
 namespace ProjectManager
@@ -4381,6 +4411,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	}
 	LuaScripting::set_log_callback(&EditorUI::add_log);
 	editor_fs_reset();
+	editor_img_reset();
 
 	ui_ctx_initialize(data->ui, p_viewport_rid, p_size, Size2i(DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT),
 		&EditorUI::handle_input_event);
@@ -4399,9 +4430,10 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	ui_buttons_add(data->top_buttons, "Save", &EditorUI::_save_all);
 	ui_buttons_add(data->top_buttons, "Build", &EditorUI::_build_game, &EditorUI::_can_build_game);
 	ui_buttons_add(data->top_buttons, "Play", &EditorUI::_toggle_play, nullptr, true);
+	ui_buttons_add(data->top_buttons, "Image", &EditorUI::_switch_view_image);
 
 	// Dock & viewport utility buttons: [0]=+ Node, [1]=+ Script, [2]=Refresh, [3]=Reset View,
-	// [4]=Clear Output, [5]=Focus Node, [6]=Cam Mode, [7]=Reload C++
+	// [4]=Clear Output, [5]=Focus Node, [6]=Cam Mode, [7]=Reload C++, [8]=+ PNG
 	ui_buttons_add(data->dock_buttons, "+ Node", &EditorUI::_add_node);
 	ui_buttons_add(data->dock_buttons, "+ Lua", &EditorUI::_new_script_file);
 	ui_buttons_add(data->dock_buttons, "Refresh", &EditorUI::_refresh_files);
@@ -4410,6 +4442,7 @@ void EditorUI::initialize(RID p_viewport_rid, Size2i p_size, const String& p_pro
 	ui_buttons_add(data->dock_buttons, "Focus", &EditorUI::_focus_selected_node, &EditorUI::_can_modify_selected_node);
 	ui_buttons_add(data->dock_buttons, "Cam: Free", &EditorUI::_toggle_preview_camera_mode);
 	ui_buttons_add(data->dock_buttons, "Reload", &EditorUI::_reload_cpp_preview);
+	ui_buttons_add(data->dock_buttons, "+ PNG", &EditorUI::_new_image_file);
 
 	// Inspector buttons: [0..7]=pos/size nudges, [8]=Duplicate, [9]=Delete Node,
 	// [10..11]=pos Z nudges, [12]=Focus Node, [13]=Find in C++
@@ -4933,6 +4966,17 @@ void EditorUI::start_play()
 		ProjectSettings::setup(data->project_path, String(), false, false);
 	}
 	LuaScripting::set_log_callback(&EditorUI::add_log);
+	editor_img_hide_overlays();
+	if (editor_img_is_dirty()) {
+		String saved_img, img_msg;
+		bool created_new = false;
+		if (editor_img_save(data->project_path, editor_fs_get_current_subdir(), saved_img, created_new, img_msg)) {
+			if (created_new) {
+				scan_project_files();
+			}
+			add_log(img_msg);
+		}
+	}
 	if (!data->open_file_path.is_empty() && data->script_dirty) {
 		save_open_text_file();
 	}
@@ -5247,6 +5291,13 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			return;
 		}
 
+		if (data->view_mode == VIEW_IMAGE) {
+			if (editor_img_handle_mouse_motion(p_event, delta, data->center_viewport_rect,
+					std::get<5>(data->layout), std::get<8>(data->layout))) {
+				std::get<8>(data->ui) = true;
+			}
+		}
+
 		if (editor_script_is_dragging()) {
 			if (editor_script_handle_mouse_motion(p_event, std::get<5>(data->ui),
 					data->center_viewport_rect, DisplayScale::script_gutter_width(),
@@ -5441,6 +5492,16 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					std::get<8>(data->ui) = true;
 					return;
 				}
+				if (data->view_mode == VIEW_IMAGE) {
+					int act_out = 0;
+					String img_msg;
+					if (editor_img_handle_mouse_button(p_event, data->center_viewport_rect,
+							std::get<5>(data->layout), std::get<8>(data->layout),
+							data->project_path, editor_fs_get_current_subdir(), act_out, img_msg)) {
+						std::get<8>(data->ui) = true;
+						return;
+					}
+				}
 				if (data->view_mode == VIEW_SCRIPT) {
 					if (p_event.is_ctrl_pressed() || p_event.is_meta_pressed()) {
 						DisplayScale::step_scale(
@@ -5453,6 +5514,20 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					return;
 				}
 			}
+		}
+
+		// In VIEW_IMAGE, route middle/right mouse buttons on the center canvas directly to the Image Composer
+		if (data->view_mode == VIEW_IMAGE && !data->playing &&
+			(btn == MouseButton::RIGHT || btn == MouseButton::MIDDLE) &&
+			(data->center_viewport_rect.has_point(std::get<4>(data->ui)) || !is_pressed)) {
+			int act_out = 0;
+			String img_msg;
+			if (editor_img_handle_mouse_button(p_event, data->center_viewport_rect,
+					std::get<5>(data->layout), std::get<8>(data->layout),
+					data->project_path, editor_fs_get_current_subdir(), act_out, img_msg)) {
+				std::get<8>(data->ui) = true;
+			}
+			return;
 		}
 
 		// Right mouse freelook (3D) / pan (2D); Middle mouse orbit (or Shift+Middle pan)
@@ -5508,6 +5583,7 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			hit_btn |= ui_buttons_press(data->dock_buttons, std::get<4>(data->ui));
 			hit_btn |= ui_buttons_press(data->inspector_buttons, std::get<4>(data->ui));
 			if (hit_btn) {
+				editor_img_unfocus_name();
 				std::get<8>(data->ui) = true;
 				return;
 			}
@@ -5609,6 +5685,14 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 						if (rel.to_lower().ends_with(".vltr")) {
 							_open_project_settings();
 							add_log("Opened Project Settings (res://" + rel + ")");
+						} else if (editor_img_is_image_file(picked_path)) {
+							String img_msg;
+							if (editor_img_open_file(picked_path, data->project_path, img_msg)) {
+								_switch_view_image();
+								add_log(img_msg);
+							} else if (!img_msg.is_empty()) {
+								add_log(img_msg);
+							}
 						} else {
 							String prev_open = data->open_file_path;
 							open_text_file(picked_path);
@@ -5624,6 +5708,23 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 					std::get<8>(data->ui) = true;
 					return;
 				}
+			}
+
+			// Image Composer left-click in center viewport or right composer dock
+			if (data->view_mode == VIEW_IMAGE &&
+				(data->center_viewport_rect.has_point(std::get<4>(data->ui)) ||
+					(std::get<8>(data->layout) && std::get<5>(data->layout).has_point(std::get<4>(data->ui))))) {
+				data->focus_field = FOCUS_NONE;
+				int act_out = 0;
+				String img_msg;
+				editor_img_handle_mouse_button(p_event, data->center_viewport_rect,
+					std::get<5>(data->layout), std::get<8>(data->layout),
+					data->project_path, editor_fs_get_current_subdir(), act_out, img_msg);
+				if (!img_msg.is_empty()) {
+					add_log(img_msg);
+				}
+				std::get<8>(data->ui) = true;
+				return;
 			}
 
 			// Center Viewport click
@@ -5727,6 +5828,38 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 			editor_fs_handle_mouse_release(p_event, std::get<5>(data->ui),
 				CLAMP((int)Math::round(12.0f * DisplayScale::get_dock_scale()), 9, 24));
+			if (data->view_mode == VIEW_IMAGE) {
+				int act_out = 0;
+				String img_msg;
+				if (editor_img_handle_mouse_button(p_event, data->center_viewport_rect,
+						std::get<5>(data->layout), std::get<8>(data->layout),
+						data->project_path, editor_fs_get_current_subdir(), act_out, img_msg)) {
+					if (!img_msg.is_empty()) {
+						add_log(img_msg);
+					}
+					if (act_out == 2) {
+						scan_project_files();
+					}
+					if (act_out == 1 || act_out == 2) {
+						for (uint32_t i = 0; i < data->entities.size(); i++) {
+							if (!std::get<9>(data->entities[i]).is_empty()) {
+								std::get<10>(data->entities[i]) =
+									_load_editor_entity_texture(data->project_path, std::get<9>(data->entities[i]));
+							}
+						}
+						if (data->cpp_preview_active) {
+							refresh_cpp_preview(false);
+						}
+					} else if (act_out == 3 && !data->cpp_preview_active && _can_modify_selected_node()) {
+						String rel_tex = "res://" + editor_img_get_open_rel_name();
+						SceneEntity& sel_e = data->entities[data->selected_entity_idx];
+						std::get<9>(sel_e) = rel_tex;
+						std::get<10>(sel_e) = _load_editor_entity_texture(data->project_path, rel_tex);
+						data->scene_dirty = true;
+						add_log("Assigned " + rel_tex + " to node '" + std::get<0>(sel_e) + "'.");
+					}
+				}
+			}
 			if (editor_script_is_dragging()) {
 				editor_script_handle_mouse_button(p_event, std::get<5>(data->ui),
 					data->center_viewport_rect, DisplayScale::script_gutter_width(),
@@ -5830,6 +5963,10 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			_switch_view_script();
 			return;
 		}
+		if (code == Key::F4 && !data->playing) {
+			_switch_view_image();
+			return;
+		}
 		if (code == Key::F5) {
 			start_play();
 			return;
@@ -5870,6 +6007,14 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 				if (rel.to_lower().ends_with(".vltr")) {
 					_open_project_settings();
 					add_log("Opened Project Settings (res://" + rel + ")");
+				} else if (editor_img_is_image_file(picked_path)) {
+					String img_msg;
+					if (editor_img_open_file(picked_path, data->project_path, img_msg)) {
+						_switch_view_image();
+						add_log(img_msg);
+					} else if (!img_msg.is_empty()) {
+						add_log(img_msg);
+					}
 				} else {
 					String prev_open = data->open_file_path;
 					open_text_file(picked_path);
@@ -5891,6 +6036,11 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			data->focus_field = FOCUS_SCRIPT_EDITOR;
 		}
 		if (code == Key::ESCAPE) {
+			if (data->view_mode == VIEW_IMAGE && editor_img_is_name_focused()) {
+				editor_img_unfocus_name();
+				std::get<8>(data->ui) = true;
+				return;
+			}
 			if (data->focus_field == FOCUS_SCRIPT_EDITOR && data->view_mode == VIEW_SCRIPT &&
 				editor_script_handle_key(p_event, data->center_viewport_rect,
 					DisplayScale::script_line_height(), data->script_lines,
@@ -5929,6 +6079,34 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			if (editor_script_handle_key(p_event, data->center_viewport_rect,
 					DisplayScale::script_line_height(), data->script_lines,
 					data->script_scroll_line, data->caret_line, data->script_dirty)) {
+				std::get<8>(data->ui) = true;
+				return;
+			}
+		}
+
+		// Image Composer keyboard shortcuts & filename field editing
+		if (data->view_mode == VIEW_IMAGE && (data->focus_field == FOCUS_NONE || editor_img_is_name_focused())) {
+			int act_out = 0;
+			String img_msg;
+			if (editor_img_handle_key(
+					p_event, data->project_path, editor_fs_get_current_subdir(), act_out, img_msg)) {
+				if (!img_msg.is_empty()) {
+					add_log(img_msg);
+				}
+				if (act_out == 2) {
+					scan_project_files();
+				}
+				if (act_out == 1 || act_out == 2) {
+					for (uint32_t i = 0; i < data->entities.size(); i++) {
+						if (!std::get<9>(data->entities[i]).is_empty()) {
+							std::get<10>(data->entities[i]) =
+								_load_editor_entity_texture(data->project_path, std::get<9>(data->entities[i]));
+						}
+					}
+					if (data->cpp_preview_active) {
+						refresh_cpp_preview(false);
+					}
+				}
 				std::get<8>(data->ui) = true;
 				return;
 			}
@@ -6199,6 +6377,7 @@ void EditorUI::process_and_draw()
 	if (!ci.is_valid()) {
 		return;
 	}
+	editor_img_hide_overlays();
 
 	const Size2 logical_sz = ui_ctx_logical_size(data->ui);
 	const float W = logical_sz.x;
@@ -6318,6 +6497,7 @@ void EditorUI::process_and_draw()
 	std::get<7>(data->top_buttons[1]) = (data->view_mode == VIEW_2D);
 	std::get<7>(data->top_buttons[2]) = (data->view_mode == VIEW_3D);
 	std::get<7>(data->top_buttons[3]) = (data->view_mode == VIEW_SCRIPT);
+	std::get<7>(data->top_buttons[10]) = (data->view_mode == VIEW_IMAGE);
 	std::get<0>(data->top_buttons[4]) = DisplayScale::format_toolbar_label();
 	std::get<7>(data->top_buttons[4]) = DisplayScale::is_modal_open();
 
@@ -6332,10 +6512,10 @@ void EditorUI::process_and_draw()
 	UIDraw::draw_button(ci, font, data->top_buttons[0], tbtn_font);
 	left_cur += back_w + 12.0f;
 
-	// Compute center workspace switcher tabs ([2D] [3D] [Script]) first so they always keep priority
-	const float tab_w = Math::round(((content_w < 780.0f * btn_sc) ? 52.0f : 62.0f) * btn_sc);
-	const float tab_gap = 6.0f;
-	const float tabs_total = tab_w * 3.0f + tab_gap * 2.0f;
+	// Compute center workspace switcher tabs ([2D] [3D] [Script] [Image]) first so they always keep priority
+	const float tab_w = Math::round(((content_w < 860.0f * btn_sc) ? 50.0f : 58.0f) * btn_sc);
+	const float tab_gap = 5.0f;
+	const float tabs_total = tab_w * 4.0f + tab_gap * 3.0f;
 
 	// Right action buttons: [Scale] [Project] [+ Add Node] [Save] [Build] [Play]
 	std::get<0>(data->top_buttons[8]) = (data->build_pid != 0) ? "Building..." : "Build";
@@ -6371,7 +6551,8 @@ void EditorUI::process_and_draw()
 		}
 	}
 
-	// Place [2D] [3D] [Script] centered when wide, or shifted left into the reserved slot when tight
+	// Place [2D] [3D] [Script] [Image] centered when wide, or shifted left into the reserved slot when tight
+	const int tab_btn_indices[4] = {1, 2, 3, 10};
 	float tabs_x = Math::floor((W - tabs_total) * 0.5f);
 	if (tabs_x + tabs_total > right_cur - 4.0f) {
 		tabs_x = right_cur - 4.0f - tabs_total;
@@ -6380,14 +6561,15 @@ void EditorUI::process_and_draw()
 		tabs_x = left_cur + 4.0f;
 	}
 	if (tabs_x + tabs_total <= W - pad) {
-		for (int t = 0; t < 3; t++) {
-			std::get<1>(data->top_buttons[1 + t]) =
+		for (int t = 0; t < 4; t++) {
+			int tb = tab_btn_indices[t];
+			std::get<1>(data->top_buttons[tb]) =
 				Rect2(tabs_x + t * (tab_w + tab_gap), tbtn_y, tab_w, tbtn_h);
-			UIDraw::draw_button(ci, font, data->top_buttons[1 + t], tbtn_font);
+			UIDraw::draw_button(ci, font, data->top_buttons[tb], tbtn_font);
 		}
 	} else {
-		for (int t = 0; t < 3; t++) {
-			std::get<1>(data->top_buttons[1 + t]) = Rect2();
+		for (int t = 0; t < 4; t++) {
+			std::get<1>(data->top_buttons[tab_btn_indices[t]]) = Rect2();
 		}
 	}
 
@@ -6395,7 +6577,8 @@ void EditorUI::process_and_draw()
 	if (font.is_valid()) {
 		float title_w = MAX(0.0f, tabs_x - left_cur - 12.0f);
 		if (title_w > 24.0f) {
-			String dirty_mark = (data->scene_dirty || data->script_dirty) ? " *" : "";
+			String dirty_mark =
+				(data->scene_dirty || data->script_dirty || editor_img_is_dirty()) ? " *" : "";
 			String title = "VOLTAIRE // " + data->project_name + dirty_mark;
 			font->draw_string(ci, Point2(left_cur, UIDraw::centered_baseline_y(font, top_rect, 15)),
 				title, HORIZONTAL_ALIGNMENT_LEFT, title_w, 15, col_text);
@@ -6532,16 +6715,17 @@ void EditorUI::process_and_draw()
 			Rect2 fs_rect(left_r.position.x, fs_y, left_r.size.x, fs_h);
 			data->fs_dock_rect = fs_rect;
 			editor_fs_draw_dock(ci, font, fs_rect, dock_sc, dock_hdr_h, dock_btn_h, dock_font,
-				data->dock_buttons[1], data->dock_buttons[2], data->files, data->selected_file_idx,
-				data->fs_scroll_idx, data->open_file_path, data->focus_field == FOCUS_FS_SEARCH,
+				data->dock_buttons[8], data->dock_buttons[1], data->dock_buttons[2], data->files,
+				data->selected_file_idx, data->fs_scroll_idx, data->open_file_path,
+				editor_img_get_open_path(), data->focus_field == FOCUS_FS_SEARCH,
 				col_dock, col_dock_hdr, col_vp_bg, col_border, col_accent, col_text, col_subtext);
 		}
 	}
 
-	// 4. Center Main Viewport (2D / 3D / Script)
+	// 4. Center Main Viewport (2D / 3D / Script / Image)
 	data->center_viewport_rect = center_r;
 	UIDraw::draw_bordered_rect(ci, data->center_viewport_rect, col_vp_bg, col_border, 1.0f);
-	if (data->cpp_preview_active && data->view_mode != VIEW_SCRIPT) {
+	if (data->cpp_preview_active && (data->view_mode == VIEW_2D || data->view_mode == VIEW_3D)) {
 		sync_preview_camera_and_viewport(center_r);
 	}
 
@@ -6864,7 +7048,7 @@ void EditorUI::process_and_draw()
 				}
 			}
 		}
-		else {
+		else if (data->view_mode == VIEW_SCRIPT) {
 			// SCRIPT / TEXT EDITOR VIEW
 			Rect2 shdr(vp.position.x + 1.0f, vp.position.y + 1.0f, vp.size.x - 2.0f, 30.0f);
 			Renderer::canvas_item_add_rect(ci, shdr, col_dock_hdr);
@@ -6895,10 +7079,15 @@ void EditorUI::process_and_draw()
 				data->script_lines, data->script_scroll_line, max_vis, data->caret_line,
 				data->focus_field == FOCUS_SCRIPT_EDITOR, col_text, col_subtext);
 		}
+		else if (data->view_mode == VIEW_IMAGE) {
+			editor_img_draw_workspace(ci, font, data->center_viewport_rect, right_r,
+				std::get<8>(data->layout), btn_sc, dock_sc,
+				!data->cpp_preview_active && _can_modify_selected_node());
+		}
 	}
 
-	// 5. Right Column: INSPECTOR Dock
-	if (std::get<8>(data->layout) && right_r.size.y > 40.0f) {
+	// 5. Right Column: INSPECTOR Dock (replaced by IMAGE COMPOSER dock when VIEW_IMAGE is active)
+	if (data->view_mode != VIEW_IMAGE && std::get<8>(data->layout) && right_r.size.y > 40.0f) {
 		const float ix = right_r.position.x;
 		const float right_w = right_r.size.x;
 		const float main_h = right_r.size.y;
@@ -7301,6 +7490,7 @@ void EditorUI::finalize()
 	}
 	teardown_cpp_preview();
 	editor_fs_reset();
+	editor_img_reset();
 	LuaScripting::set_log_callback(nullptr);
 	ui_ctx_teardown(data->ui, &EditorUI::handle_input_event);
 	memdelete(data);
@@ -7341,6 +7531,16 @@ void EditorUI::_switch_view_script()
 	}
 }
 
+void EditorUI::_switch_view_image()
+{
+	if (data) {
+		editor_img_ensure_default_canvas(data->project_path);
+		data->view_mode = VIEW_IMAGE;
+		data->focus_field = FOCUS_NONE;
+		std::get<8>(data->ui) = true;
+	}
+}
+
 void EditorUI::_add_node()
 {
 	if (!data) {
@@ -7368,6 +7568,26 @@ void EditorUI::_save_all()
 	save_scene();
 	bool saved_cpp = false;
 	bool saved_lua = false;
+	bool saved_img = false;
+	if (editor_img_is_dirty() || (data->view_mode == VIEW_IMAGE && editor_img_get_open_path().is_empty())) {
+		String saved_path, img_msg;
+		bool created_new = false;
+		if (editor_img_save(data->project_path, editor_fs_get_current_subdir(), saved_path, created_new, img_msg)) {
+			saved_img = true;
+			if (created_new) {
+				scan_project_files();
+			}
+			for (uint32_t i = 0; i < data->entities.size(); i++) {
+				if (!std::get<9>(data->entities[i]).is_empty()) {
+					std::get<10>(data->entities[i]) =
+						_load_editor_entity_texture(data->project_path, std::get<9>(data->entities[i]));
+				}
+			}
+			add_log(img_msg);
+		} else if (!img_msg.is_empty()) {
+			add_log(img_msg);
+		}
+	}
 	if (!data->open_file_path.is_empty() && data->script_dirty) {
 		String low = data->open_file_path.to_lower();
 		saved_cpp = _is_native_module_source_name(low) || low.ends_with(".h") || low.ends_with(".hpp");
@@ -7376,7 +7596,7 @@ void EditorUI::_save_all()
 	}
 	if (saved_cpp && data->build_pid == 0 && _is_project_cpp_build_stale(data->project_path)) {
 		_build_game();
-	} else if (saved_lua) {
+	} else if (saved_lua || (saved_img && data->cpp_preview_active)) {
 		refresh_cpp_preview(false);
 	}
 }
@@ -7577,6 +7797,22 @@ void EditorUI::_refresh_files()
 	}
 	scan_project_files();
 	add_log(vformat("Refreshed res:// (%d items)", data->files.size()));
+}
+
+void EditorUI::_new_image_file()
+{
+	if (!data || data->project_path.is_empty()) {
+		return;
+	}
+	String created, msg;
+	if (editor_img_create_new(
+			data->project_path, editor_fs_get_current_subdir(), 64, 64, created, msg)) {
+		scan_project_files();
+		_switch_view_image();
+		add_log(msg);
+	} else if (!msg.is_empty()) {
+		add_log(msg);
+	}
 }
 
 void EditorUI::_new_script_file()
@@ -14636,356 +14872,3 @@ void uninitialize_betsy_module(ModuleInitializationLevel p_level) {
 	free_device();
 }
 #endif // defined(MODULE_BETSY_ENABLED)
-
-#if defined(MODULE_CVTT_ENABLED)
-#include <ConvectionKernels.h>
-#include "servers/display/display_server.h"
-
-void image_compress_cvtt(Image *p_image, Image::UsedChannels p_channels, Image::BPTCFormat p_bptc_format);
-void image_decompress_cvtt(Image *p_image);
-
-static void _digest_row_task(const uint8_t* in_bytes, uint8_t* out_bytes, int w, int h,
-	int y_start, int bytes_per_pixel, bool is_hdr, bool is_signed,
-	const cvtt::Options& p_options, const cvtt::BC7EncodingPlan& p_bc7_plan)
-{
-	int y_end = y_start + 4;
-
-	cvtt::PixelBlockU8 input_blocks_ldr[cvtt::NumParallelBlocks];
-	cvtt::PixelBlockF16 input_blocks_hdr[cvtt::NumParallelBlocks];
-
-	for (int x_start = 0; x_start < w; x_start += 4 * cvtt::NumParallelBlocks) {
-		int x_end = x_start + 4 * cvtt::NumParallelBlocks;
-
-		for (int y = y_start; y < y_end; y++) {
-			int first_input_element = (y - y_start) * 4;
-			const uint8_t* row_start;
-			if (y >= h) {
-				row_start = in_bytes + (h - 1) * (w * bytes_per_pixel);
-			}
-			else {
-				row_start = in_bytes + y * (w * bytes_per_pixel);
-			}
-
-			for (int x = x_start; x < x_end; x++) {
-				const uint8_t* pixel_start;
-				if (x >= w) {
-					pixel_start = row_start + (w - 1) * bytes_per_pixel;
-				}
-				else {
-					pixel_start = row_start + x * bytes_per_pixel;
-				}
-
-				int block_index = (x - x_start) / 4;
-				int block_element = (x - x_start) % 4 + first_input_element;
-				if (is_hdr) {
-					memcpy(input_blocks_hdr[block_index].m_pixels[block_element], pixel_start,
-						bytes_per_pixel);
-					input_blocks_hdr[block_index].m_pixels[block_element][3] =
-						0x3c00; // 1.0 (unused)
-				}
-				else {
-					memcpy(input_blocks_ldr[block_index].m_pixels[block_element], pixel_start,
-						bytes_per_pixel);
-				}
-			}
-		}
-
-		uint8_t output_blocks[16 * cvtt::NumParallelBlocks];
-
-		if (is_hdr) {
-			if (is_signed) {
-				cvtt::Kernels::EncodeBC6HS(output_blocks, input_blocks_hdr, p_options);
-			}
-			else {
-				cvtt::Kernels::EncodeBC6HU(output_blocks, input_blocks_hdr, p_options);
-			}
-		}
-		else {
-			cvtt::Kernels::EncodeBC7(
-				output_blocks, input_blocks_ldr, p_options, p_bc7_plan);
-		}
-
-		unsigned int num_real_blocks = ((w - x_start) + 3) / 4;
-		if (num_real_blocks > cvtt::NumParallelBlocks) {
-			num_real_blocks = cvtt::NumParallelBlocks;
-		}
-
-		memcpy(out_bytes, output_blocks, 16 * num_real_blocks);
-		out_bytes += 16 * num_real_blocks;
-	}
-}
-
-void image_compress_cvtt(
-	Image* p_image, Image::UsedChannels p_channels, Image::BPTCFormat p_bptc_format)
-{
-	uint64_t start_time = OS::get_ticks_msec();
-
-	if (p_image->is_compressed()) {
-		return; // do not compress, already compressed
-	}
-
-	int w = p_image->get_width();
-	int h = p_image->get_height();
-
-	if (w % 4 != 0 || h % 4 != 0) {
-		w = w <= 2 ? w : (w + 3) & ~3;
-		h = h <= 2 ? h : (h + 3) & ~3;
-	}
-
-	bool is_ldr = (p_image->get_format() <= Image::FORMAT_RGBA8);
-	bool is_hdr = (p_image->get_format() >= Image::FORMAT_RF) &&
-				  (p_image->get_format() <= Image::FORMAT_RGBE9995);
-
-	if (!is_ldr && !is_hdr) {
-		return; // Not a usable source format
-	}
-
-	cvtt::Options options;
-	uint32_t flags = cvtt::Flags::Default;
-	flags |= cvtt::Flags::BC7_RespectPunchThrough;
-	if (p_channels == Image::USED_CHANNELS_RG) { // guessing this is a normal map
-		flags |= cvtt::Flags::Uniform;
-	}
-	options.flags = flags;
-
-	Image::Format target_format = Image::FORMAT_BPTC_RGBA;
-
-	bool is_signed = false;
-	if (is_hdr) {
-		if (p_image->get_format() != Image::FORMAT_RGBH) {
-			p_image->convert(Image::FORMAT_RGBH);
-		}
-
-		switch (p_bptc_format) {
-		case Image::BPTC_DETECT:
-			is_signed = p_image->detect_signed();
-			break;
-		case Image::BPTC_FORCE_SIGNED:
-			is_signed = true;
-			break;
-		case Image::BPTC_FORCE_UNSIGNED:
-			is_signed = false;
-			break;
-		}
-		target_format = is_signed ? Image::FORMAT_BPTC_RGBF : Image::FORMAT_BPTC_RGBFU;
-	}
-	else {
-		p_image->convert(Image::FORMAT_RGBA8); // still uses RGBA to convert
-	}
-
-	Vector<uint8_t> data;
-	int64_t target_size = Image::get_image_data_size(w, h, target_format, p_image->has_mipmaps());
-	int mm_count =
-		p_image->has_mipmaps() ? Image::get_image_required_mipmaps(w, h, target_format) : 0;
-	data.resize(target_size);
-
-	uint8_t* wb = data.ptrw();
-
-	int64_t dst_ofs = 0;
-
-	int bytes_per_pixel = is_hdr ? 6 : 4;
-	cvtt::BC7EncodingPlan bc7_plan;
-	cvtt::Kernels::ConfigureBC7EncodingPlanFromQuality(bc7_plan, 5);
-
-	for (int i = 0; i <= mm_count; i++) {
-		Vector<uint8_t> in_data;
-		int width, height;
-		Image::get_image_mipmap_offset_and_dimensions(w, h, target_format, i, width, height);
-
-		int bw = width % 4 != 0 ? width + (4 - width % 4) : width;
-		int bh = height % 4 != 0 ? height + (4 - height % 4) : height;
-
-		int64_t src_mip_ofs, src_mip_size;
-		int src_mip_w, src_mip_h;
-		p_image->get_mipmap_offset_size_and_dimensions(
-			i, src_mip_ofs, src_mip_size, src_mip_w, src_mip_h);
-
-		// Pad textures to nearest block by smearing.
-		if (width != src_mip_w || height != src_mip_h) {
-			const uint8_t* src_mip_read = p_image->ptr() + src_mip_ofs;
-
-			// Reserve the buffer for padded image data.
-			int px_size = Image::get_format_pixel_size(p_image->get_format());
-			in_data.resize(width * height * px_size);
-			uint8_t* ptrw = in_data.ptrw();
-
-			int x = 0, y = 0;
-			for (y = 0; y < src_mip_h; y++) {
-				for (x = 0; x < src_mip_w; x++) {
-					memcpy(ptrw + (width * y + x) * px_size,
-						src_mip_read + (src_mip_w * y + x) * px_size, px_size);
-				}
-
-				// First, smear in x.
-				for (; x < width; x++) {
-					memcpy(ptrw + (width * y + x) * px_size, ptrw + (width * y + x - 1) * px_size,
-						px_size);
-				}
-			}
-
-			// Then, smear in y.
-			for (; y < height; y++) {
-				for (x = 0; x < width; x++) {
-					memcpy(ptrw + (width * y + x) * px_size,
-						ptrw + (width * y + x - width) * px_size, px_size);
-				}
-			}
-		}
-		else {
-			// Create a buffer filled with the source mip layer data.
-			in_data.resize(src_mip_size);
-			memcpy(in_data.ptrw(), p_image->ptr() + src_mip_ofs, src_mip_size);
-		}
-
-		// const uint8_t *in_bytes = &rb[src_ofs];
-		uint8_t* out_bytes = &wb[dst_ofs];
-
-		for (int y_start = 0; y_start < height; y_start += 4) {
-			_digest_row_task(in_data.ptr(), out_bytes, width, height, y_start, bytes_per_pixel,
-				is_hdr, is_signed, options, bc7_plan);
-			out_bytes += 16 * (bw / 4);
-		}
-
-		dst_ofs += Image::get_format_pixels_shifted(target_format, MAX(4, bw) * MAX(4, bh));
-	}
-
-	p_image->set_data(w, h, p_image->has_mipmaps(), target_format, data);
-
-	print_verbose(
-		vformat("CVTT: Encoding took %d ms.", OS::get_ticks_msec() - start_time));
-}
-
-void image_decompress_cvtt(Image* p_image)
-{
-	Image::Format target_format;
-	bool is_signed = false;
-	bool is_hdr = false;
-
-	Image::Format input_format = p_image->get_format();
-
-	switch (input_format) {
-	case Image::FORMAT_BPTC_RGBA:
-		target_format = Image::FORMAT_RGBA8;
-		break;
-	case Image::FORMAT_BPTC_RGBF:
-	case Image::FORMAT_BPTC_RGBFU:
-		target_format = Image::FORMAT_RGBH;
-		is_signed = (input_format == Image::FORMAT_BPTC_RGBF);
-		is_hdr = true;
-		break;
-	default:
-		return; // Invalid input format
-	};
-
-	int w = p_image->get_width();
-	int h = p_image->get_height();
-
-	const uint8_t* rb = p_image->get_data().ptr();
-
-	Vector<uint8_t> data;
-	int64_t target_size = Image::get_image_data_size(w, h, target_format, p_image->has_mipmaps());
-	int mm_count = p_image->get_mipmap_count();
-	data.resize(target_size);
-
-	uint8_t* wb = data.ptrw();
-
-	int bytes_per_pixel = is_hdr ? 6 : 4;
-
-	int64_t dst_ofs = 0;
-
-	for (int i = 0; i <= mm_count; i++) {
-		int64_t src_ofs = p_image->get_mipmap_offset(i);
-
-		const uint8_t* in_bytes = &rb[src_ofs];
-		uint8_t* out_bytes = &wb[dst_ofs];
-
-		cvtt::PixelBlockU8 output_blocks_ldr[cvtt::NumParallelBlocks];
-		cvtt::PixelBlockF16 output_blocks_hdr[cvtt::NumParallelBlocks];
-
-		for (int y_start = 0; y_start < h; y_start += 4) {
-			int y_end = y_start + 4;
-
-			for (int x_start = 0; x_start < w; x_start += 4 * cvtt::NumParallelBlocks) {
-				uint8_t input_blocks[16 * cvtt::NumParallelBlocks];
-				memset(input_blocks, 0, sizeof(input_blocks));
-
-				unsigned int num_real_blocks = ((w - x_start) + 3) / 4;
-				if (num_real_blocks > cvtt::NumParallelBlocks) {
-					num_real_blocks = cvtt::NumParallelBlocks;
-				}
-
-				memcpy(input_blocks, in_bytes, 16 * num_real_blocks);
-				in_bytes += 16 * num_real_blocks;
-
-				int x_end = x_start + 4 * num_real_blocks;
-
-				if (is_hdr) {
-					if (is_signed) {
-						cvtt::Kernels::DecodeBC6HS(output_blocks_hdr, input_blocks);
-					}
-					else {
-						cvtt::Kernels::DecodeBC6HU(output_blocks_hdr, input_blocks);
-					}
-				}
-				else {
-					cvtt::Kernels::DecodeBC7(output_blocks_ldr, input_blocks);
-				}
-
-				for (int y = y_start; y < y_end; y++) {
-					int first_input_element = (y - y_start) * 4;
-					uint8_t* row_start;
-					if (y >= h) {
-						row_start = out_bytes + (h - 1) * (w * bytes_per_pixel);
-					}
-					else {
-						row_start = out_bytes + y * (w * bytes_per_pixel);
-					}
-
-					for (int x = x_start; x < x_end; x++) {
-						uint8_t* pixel_start;
-						if (x >= w) {
-							pixel_start = row_start + (w - 1) * bytes_per_pixel;
-						}
-						else {
-							pixel_start = row_start + x * bytes_per_pixel;
-						}
-
-						int block_index = (x - x_start) / 4;
-						int block_element = (x - x_start) % 4 + first_input_element;
-						if (is_hdr) {
-							memcpy(pixel_start,
-								output_blocks_hdr[block_index].m_pixels[block_element],
-								bytes_per_pixel);
-						}
-						else {
-							memcpy(pixel_start,
-								output_blocks_ldr[block_index].m_pixels[block_element],
-								bytes_per_pixel);
-						}
-					}
-				}
-			}
-		}
-
-		dst_ofs += w * h * bytes_per_pixel;
-		w >>= 1;
-		h >>= 1;
-	}
-	p_image->set_data(
-		p_image->get_width(), p_image->get_height(), p_image->has_mipmaps(), target_format, data);
-}
-
-void initialize_cvtt_module(ModuleInitializationLevel p_level) {
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-		return;
-	}
-
-	Image::_image_compress_bptc_func = image_compress_cvtt;
-}
-
-void uninitialize_cvtt_module(ModuleInitializationLevel p_level) {
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-		return;
-	}
-}
-#endif // defined(MODULE_CVTT_ENABLED)

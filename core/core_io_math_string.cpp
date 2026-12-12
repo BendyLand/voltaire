@@ -13080,6 +13080,11 @@ void editor_fs_focus_search()
 	std::get<3>(s_fs_search_tf) = std::get<1>(s_fs_search_tf).length();
 }
 
+String editor_fs_get_current_subdir()
+{
+	return s_fs_current_subdir;
+}
+
 void editor_fs_rebuild_visible(const String& p_project_path, LocalVector<FileEntry>& r_files,
 	int& r_selected_idx, int& r_scroll_idx, bool p_reset_selection)
 {
@@ -13209,27 +13214,39 @@ static void _fs_enter_directory(const String& p_dir_entry, const String& p_proje
 }
 
 void editor_fs_draw_dock(RID p_ci, const Ref<Font>& p_font, const Rect2& p_fs_rect, float p_dock_sc,
-	float p_dock_hdr_h, float p_dock_btn_h, int p_dock_font, UIButton& r_new_lua_btn,
-	UIButton& r_refresh_btn, LocalVector<FileEntry>& r_files, int p_selected_idx, int& r_scroll_idx,
-	const String& p_open_file_path, bool p_search_focused, const Color& p_col_dock,
+	float p_dock_hdr_h, float p_dock_btn_h, int p_dock_font, UIButton& r_new_png_btn,
+	UIButton& r_new_lua_btn, UIButton& r_refresh_btn, LocalVector<FileEntry>& r_files,
+	int p_selected_idx, int& r_scroll_idx, const String& p_open_file_path,
+	const String& p_open_image_path, bool p_search_focused, const Color& p_col_dock,
 	const Color& p_col_dock_hdr, const Color& p_col_vp_bg, const Color& p_col_border,
 	const Color& p_col_accent, const Color& p_col_text, const Color& p_col_subtext)
 {
 	const bool filtering = !std::get<1>(s_fs_search_tf).strip_edges().is_empty();
 	String hdr_title = filtering
 		? vformat("FILES (%d)", (int)r_files.size())
-		: (s_fs_current_subdir.is_empty() ? String("FILESYSTEM") : ("FILES // " + s_fs_current_subdir));
+		: (s_fs_current_subdir.is_empty() ? String("FILES") : ("FILES // " + s_fs_current_subdir));
+	const float fb0_w = Math::round(48.0f * p_dock_sc);
+	const float fb1_w = Math::round(48.0f * p_dock_sc);
+	const float fb2_w = Math::round(52.0f * p_dock_sc);
+	const bool fit_three = (p_fs_rect.size.x >= (fb0_w + fb1_w + fb2_w + 74.0f * p_dock_sc));
+	const float reserve_w = fit_three ? (fb0_w + fb1_w + fb2_w + 18.0f) : (fb1_w + fb2_w + 14.0f);
 	UIDraw::draw_dock_panel(p_ci, p_font, p_fs_rect, hdr_title, p_col_dock, p_col_dock_hdr,
-		filtering ? p_col_accent : p_col_subtext, p_dock_hdr_h, 124.0f * p_dock_sc);
+		filtering ? p_col_accent : p_col_subtext, p_dock_hdr_h, reserve_w);
 
-	const float fb1_w = Math::round(58.0f * p_dock_sc);
-	const float fb2_w = Math::round(54.0f * p_dock_sc);
 	const float fs_y = p_fs_rect.position.y;
 	const float fs_h = p_fs_rect.size.y;
-	std::get<1>(r_new_lua_btn) = Rect2(p_fs_rect.position.x + p_fs_rect.size.x - fb1_w - fb2_w - 10.0f,
-		fs_y + (p_dock_hdr_h - p_dock_btn_h) * 0.5f, fb1_w, p_dock_btn_h);
+	const float btn_y = fs_y + (p_dock_hdr_h - p_dock_btn_h) * 0.5f;
 	std::get<1>(r_refresh_btn) = Rect2(p_fs_rect.position.x + p_fs_rect.size.x - fb2_w - 6.0f,
-		fs_y + (p_dock_hdr_h - p_dock_btn_h) * 0.5f, fb2_w, p_dock_btn_h);
+		btn_y, fb2_w, p_dock_btn_h);
+	std::get<1>(r_new_lua_btn) = Rect2(std::get<1>(r_refresh_btn).position.x - fb1_w - 4.0f,
+		btn_y, fb1_w, p_dock_btn_h);
+	if (fit_three) {
+		std::get<1>(r_new_png_btn) = Rect2(std::get<1>(r_new_lua_btn).position.x - fb0_w - 4.0f,
+			btn_y, fb0_w, p_dock_btn_h);
+		UIDraw::draw_button(p_ci, p_font, r_new_png_btn, 11);
+	} else {
+		std::get<1>(r_new_png_btn) = Rect2();
+	}
 	UIDraw::draw_button(p_ci, p_font, r_new_lua_btn, 11);
 	UIDraw::draw_button(p_ci, p_font, r_refresh_btn, 11);
 
@@ -13281,7 +13298,9 @@ void editor_fs_draw_dock(RID p_ci, const Ref<Font>& p_font, const Rect2& p_fs_re
 		Rect2 frect(p_fs_rect.position.x + 6.0f, fy, p_fs_rect.size.x - 12.0f, fs_row_h);
 		fe.second.second.first = frect;
 		const bool fsel = ((int)i == p_selected_idx) ||
-			(!fe.second.first && fe.first.second == p_open_file_path);
+			(!fe.second.first &&
+				(fe.first.second == p_open_file_path ||
+					(!p_open_image_path.is_empty() && fe.first.second == p_open_image_path)));
 		if (fsel || fe.second.second.second) {
 			Renderer::canvas_item_add_rect(p_ci, frect,
 				fsel ? Color(0.17f, 0.26f, 0.35f, 1.0f) : Color(0.15f, 0.19f, 0.24f, 1.0f));
