@@ -12431,6 +12431,17 @@ static Ref<StandardMaterial3D> _make_or_update_pbr_mat(MeshInstance3D* p_mi,
 		mat.instantiate();
 		mat->set_roughness(0.42f);
 		mat->set_metallic(0.08f);
+	} else if (p_mi && mat->get_reference_count() > 2) {
+		Ref<StandardMaterial3D> unique_mat;
+		unique_mat.instantiate();
+		unique_mat->set_roughness(mat->get_roughness());
+		unique_mat->set_metallic(mat->get_metallic());
+		if (mat->get_feature(StandardMaterial3D::FEATURE_EMISSION)) {
+			unique_mat->set_feature(StandardMaterial3D::FEATURE_EMISSION, true);
+			unique_mat->set_emission(mat->get_emission());
+			unique_mat->set_emission_energy_multiplier(mat->get_emission_energy_multiplier());
+		}
+		mat = unique_mat;
 	}
 	mat->set_albedo(p_albedo);
 	if (p_update_pbr_params) {

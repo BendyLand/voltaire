@@ -1327,9 +1327,10 @@ bool SceneTree::physics_process(double p_time)
 	data->physics_process_time = p_time;
 	flush_transform_notifications();
 	if (!s_scene_tree_editor_preview) {
-		_process(true);
 		GameModule::physics_tick(p_time);
 		LuaScripting::physics_tick(p_time);
+		flush_transform_notifications();
+		_process(true);
 		_flush_ugc();
 		process_timers(p_time, true);
 		process_tweens(p_time, true);

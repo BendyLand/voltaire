@@ -617,6 +617,7 @@ void PhysicsBody3D::apply_floor_snap() {
 		_set_collision_direction(result, result_state, CM_FLOOR_BIT);
 
 		if (result_state & CM_FLOOR_BIT) {
+			cm_flags |= CM_FLOOR_BIT;
 			if (std::get<0>(result).length() > cm_margin) {
 				std::get<0>(result) = cm_up_direction * cm_up_direction.dot(std::get<0>(result));
 			} else {
