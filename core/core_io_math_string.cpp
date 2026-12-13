@@ -56,1681 +56,6 @@
 #include "scene/main/scene_tree.h"
 
 
-PList::PLNodeType PListNode::get_type() const { return data_type; }
-
-Ref<PListNode> PListNode::new_array()
-{
-	Ref<PListNode> node = memnew(PListNode());
-	ERR_FAIL_COND_V(node.is_null(), Ref<PListNode>());
-	node->data_type = PList::PLNodeType::PL_NODE_TYPE_ARRAY;
-	return node;
-}
-
-Ref<PListNode> PListNode::new_dict()
-{
-	Ref<PListNode> node = memnew(PListNode());
-	ERR_FAIL_COND_V(node.is_null(), Ref<PListNode>());
-	node->data_type = PList::PLNodeType::PL_NODE_TYPE_DICT;
-	return node;
-}
-
-Ref<PListNode> PListNode::new_string(const String& p_string)
-{
-	Ref<PListNode> node = memnew(PListNode());
-	ERR_FAIL_COND_V(node.is_null(), Ref<PListNode>());
-	node->data_type = PList::PLNodeType::PL_NODE_TYPE_STRING;
-	node->data_string = p_string.utf8();
-	return node;
-}
-
-Ref<PListNode> PListNode::new_data(const String& p_string)
-{
-	Ref<PListNode> node = memnew(PListNode());
-	ERR_FAIL_COND_V(node.is_null(), Ref<PListNode>());
-	node->data_type = PList::PLNodeType::PL_NODE_TYPE_DATA;
-	node->data_string = p_string.utf8();
-	return node;
-}
-
-Ref<PListNode> PListNode::new_date(const String& p_string)
-{
-	Ref<PListNode> node = memnew(PListNode());
-	ERR_FAIL_COND_V(node.is_null(), Ref<PListNode>());
-	node->data_type = PList::PLNodeType::PL_NODE_TYPE_DATE;
-	node->data_string = p_string.utf8();
-	node->data_real =
-		(double)Time::get_unix_time_from_datetime_string(p_string) - 978307200.0;
-	return node;
-}
-
-Ref<PListNode> PListNode::new_bool(bool p_bool)
-{
-	Ref<PListNode> node = memnew(PListNode());
-	ERR_FAIL_COND_V(node.is_null(), Ref<PListNode>());
-	node->data_type = PList::PLNodeType::PL_NODE_TYPE_BOOLEAN;
-	node->data_bool = p_bool;
-	return node;
-}
-
-Ref<PListNode> PListNode::new_int(int64_t p_int)
-{
-	Ref<PListNode> node = memnew(PListNode());
-	ERR_FAIL_COND_V(node.is_null(), Ref<PListNode>());
-	node->data_type = PList::PLNodeType::PL_NODE_TYPE_INTEGER;
-	node->data_int = p_int;
-	return node;
-}
-
-Ref<PListNode> PListNode::new_real(double p_real)
-{
-	Ref<PListNode> node = memnew(PListNode());
-	ERR_FAIL_COND_V(node.is_null(), Ref<PListNode>());
-	node->data_type = PList::PLNodeType::PL_NODE_TYPE_REAL;
-	node->data_real = p_real;
-	return node;
-}
-
-bool PListNode::push_subnode(const Ref<PListNode>& p_node, const String& p_key)
-{
-	ERR_FAIL_COND_V(p_node.is_null(), false);
-	if (data_type == PList::PLNodeType::PL_NODE_TYPE_DICT) {
-		ERR_FAIL_COND_V(p_key.is_empty(), false);
-		ERR_FAIL_COND_V(data_dict.has(p_key), false);
-		data_dict[p_key] = p_node;
-		return true;
-	}
-	else if (data_type == PList::PLNodeType::PL_NODE_TYPE_ARRAY) {
-		data_array.push_back(p_node);
-		return true;
-	}
-	else {
-		ERR_FAIL_V_MSG(false, "PList: Invalid parent node type, should be DICT or ARRAY.");
-	}
-}
-
-size_t PListNode::get_asn1_size(uint8_t p_len_octets) const
-{
-	// Get size of all data, excluding type and size information.
-	switch (data_type) {
-	case PList::PLNodeType::PL_NODE_TYPE_NIL: {
-		return 0;
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_DATA:
-	case PList::PLNodeType::PL_NODE_TYPE_DATE: {
-		ERR_FAIL_V_MSG(0, "PList: DATE and DATA nodes are not supported by ASN.1 serialization.");
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_STRING: {
-		return data_string.length();
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_BOOLEAN: {
-		return 1;
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_INTEGER:
-	case PList::PLNodeType::PL_NODE_TYPE_REAL: {
-		return 4;
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_ARRAY: {
-		size_t size = 0;
-		for (int i = 0; i < data_array.size(); i++) {
-			size += 1 + _asn1_size_len(p_len_octets) + data_array[i]->get_asn1_size(p_len_octets);
-		}
-		return size;
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_DICT: {
-		size_t size = 0;
-
-		for (const KeyValue<String, Ref<PListNode>>& E : data_dict) {
-			size += 1 + _asn1_size_len(p_len_octets);						  // Sequence.
-			size += 1 + _asn1_size_len(p_len_octets) + E.key.utf8().length(); // Key.
-			size +=
-				1 + _asn1_size_len(p_len_octets) + E.value->get_asn1_size(p_len_octets); // Value.
-		}
-		return size;
-	} break;
-	default: {
-		return 0;
-	} break;
-	}
-}
-
-int PListNode::_asn1_size_len(uint8_t p_len_octets)
-{
-	if (p_len_octets > 1) {
-		return p_len_octets + 1;
-	}
-	else {
-		return 1;
-	}
-}
-
-void PListNode::store_asn1_size(Vector<uint8_t>& p_stream, uint8_t p_len_octets) const
-{
-	uint32_t size = get_asn1_size(p_len_octets);
-	if (p_len_octets > 1) {
-		p_stream.push_back(0x80 + p_len_octets);
-	}
-	for (int i = p_len_octets - 1; i >= 0; i--) {
-		uint8_t x = (size >> i * 8) & 0xFF;
-		p_stream.push_back(x);
-	}
-}
-
-bool PListNode::store_asn1(Vector<uint8_t>& p_stream, uint8_t p_len_octets) const
-{
-	// Convert to binary ASN1 stream.
-	bool valid = true;
-	switch (data_type) {
-	case PList::PLNodeType::PL_NODE_TYPE_NIL: {
-		// Nothing to store.
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_DATE:
-	case PList::PLNodeType::PL_NODE_TYPE_DATA: {
-		ERR_FAIL_V_MSG(
-			false, "PList: DATE and DATA nodes are not supported by ASN.1 serialization.");
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_STRING: {
-		p_stream.push_back(0x0C);
-		store_asn1_size(p_stream, p_len_octets);
-		for (int i = 0; i < data_string.size(); i++) {
-			p_stream.push_back(data_string[i]);
-		}
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_BOOLEAN: {
-		p_stream.push_back(0x01);
-		store_asn1_size(p_stream, p_len_octets);
-		if (data_bool) {
-			p_stream.push_back(0x01);
-		}
-		else {
-			p_stream.push_back(0x00);
-		}
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_INTEGER: {
-		p_stream.push_back(0x02);
-		store_asn1_size(p_stream, p_len_octets);
-		for (int i = 4; i >= 0; i--) {
-			uint8_t x = (data_int >> i * 8) & 0xFF;
-			p_stream.push_back(x);
-		}
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_REAL: {
-		p_stream.push_back(0x03);
-		store_asn1_size(p_stream, p_len_octets);
-		for (int i = 4; i >= 0; i--) {
-			uint8_t x = (data_int >> i * 8) & 0xFF;
-			p_stream.push_back(x);
-		}
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_ARRAY: {
-		p_stream.push_back(0x30); // Sequence.
-		store_asn1_size(p_stream, p_len_octets);
-		for (int i = 0; i < data_array.size(); i++) {
-			valid = valid && data_array[i]->store_asn1(p_stream, p_len_octets);
-		}
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_DICT: {
-		p_stream.push_back(0x31); // Set.
-		store_asn1_size(p_stream, p_len_octets);
-		for (const KeyValue<String, Ref<PListNode>>& E : data_dict) {
-			CharString cs = E.key.utf8();
-			uint32_t size = cs.length();
-
-			// Sequence.
-			p_stream.push_back(0x30);
-			uint32_t seq_size = 2 * (1 + _asn1_size_len(p_len_octets)) + size +
-								E.value->get_asn1_size(p_len_octets);
-			if (p_len_octets > 1) {
-				p_stream.push_back(0x80 + p_len_octets);
-			}
-			for (int i = p_len_octets - 1; i >= 0; i--) {
-				uint8_t x = (seq_size >> i * 8) & 0xFF;
-				p_stream.push_back(x);
-			}
-			// Key.
-			p_stream.push_back(0x0C);
-			if (p_len_octets > 1) {
-				p_stream.push_back(0x80 + p_len_octets);
-			}
-			for (int i = p_len_octets - 1; i >= 0; i--) {
-				uint8_t x = (size >> i * 8) & 0xFF;
-				p_stream.push_back(x);
-			}
-			for (uint32_t i = 0; i < size; i++) {
-				p_stream.push_back(cs[i]);
-			}
-			// Value.
-			valid = valid && E.value->store_asn1(p_stream, p_len_octets);
-		}
-	} break;
-	}
-	return valid;
-}
-
-void PListNode::store_text(String& p_stream, uint8_t p_indent) const
-{
-	// Convert to text XML stream.
-	switch (data_type) {
-	case PList::PLNodeType::PL_NODE_TYPE_NIL: {
-		// Nothing to store.
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_DATA: {
-		p_stream += String("\t").repeat(p_indent);
-		p_stream += "<data>\n";
-		p_stream += String("\t").repeat(p_indent);
-		// Data should be Base64 (i.e. ASCII only).
-		p_stream += String::ascii(data_string) + "\n";
-		p_stream += String("\t").repeat(p_indent);
-		p_stream += "</data>\n";
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_DATE: {
-		p_stream += String("\t").repeat(p_indent);
-		p_stream += "<date>";
-		// Data should be ISO 8601 (i.e. ASCII only).
-		p_stream += String::ascii(data_string);
-		p_stream += "</date>\n";
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_STRING: {
-		p_stream += String("\t").repeat(p_indent);
-		p_stream += "<string>";
-		p_stream += String::utf8(data_string);
-		p_stream += "</string>\n";
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_BOOLEAN: {
-		p_stream += String("\t").repeat(p_indent);
-		if (data_bool) {
-			p_stream += "<true/>\n";
-		}
-		else {
-			p_stream += "<false/>\n";
-		}
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_INTEGER: {
-		p_stream += String("\t").repeat(p_indent);
-		p_stream += "<integer>";
-		p_stream += itos(data_int);
-		p_stream += "</integer>\n";
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_REAL: {
-		p_stream += String("\t").repeat(p_indent);
-		p_stream += "<real>";
-		p_stream += rtos(data_real);
-		p_stream += "</real>\n";
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_ARRAY: {
-		p_stream += String("\t").repeat(p_indent);
-		p_stream += "<array>\n";
-		for (int i = 0; i < data_array.size(); i++) {
-			data_array[i]->store_text(p_stream, p_indent + 1);
-		}
-		p_stream += String("\t").repeat(p_indent);
-		p_stream += "</array>\n";
-	} break;
-	case PList::PLNodeType::PL_NODE_TYPE_DICT: {
-		p_stream += String("\t").repeat(p_indent);
-		p_stream += "<dict>\n";
-		for (const KeyValue<String, Ref<PListNode>>& E : data_dict) {
-			p_stream += String("\t").repeat(p_indent + 1);
-			p_stream += "<key>";
-			p_stream += E.key;
-			p_stream += "</key>\n";
-			E.value->store_text(p_stream, p_indent + 1);
-		}
-		p_stream += String("\t").repeat(p_indent);
-		p_stream += "</dict>\n";
-	} break;
-	}
-}
-
-/*************************************************************************/
-
-PList::PList() { root = PListNode::new_dict(); }
-
-PList::PList(const String& p_string)
-{
-	String err_str;
-	bool ok = load_string(p_string, err_str);
-	ERR_FAIL_COND_MSG(!ok, vformat("PList: %s.", err_str));
-}
-
-uint64_t PList::read_bplist_var_size_int(Ref<FileAccess> p_file, uint8_t p_size)
-{
-	uint64_t pos = p_file->get_position();
-	uint64_t ret = 0;
-	switch (p_size) {
-	case 1: {
-		ret = p_file->get_8();
-	} break;
-	case 2: {
-		ret = BSWAP16(p_file->get_16());
-	} break;
-	case 3: {
-		ret = BSWAP32(p_file->get_32() & 0x00FFFFFF);
-	} break;
-	case 4: {
-		ret = BSWAP32(p_file->get_32());
-	} break;
-	case 5: {
-		ret = BSWAP64(p_file->get_64() & 0x000000FFFFFFFFFF);
-	} break;
-	case 6: {
-		ret = BSWAP64(p_file->get_64() & 0x0000FFFFFFFFFFFF);
-	} break;
-	case 7: {
-		ret = BSWAP64(p_file->get_64() & 0x00FFFFFFFFFFFFFF);
-	} break;
-	case 8: {
-		ret = BSWAP64(p_file->get_64());
-	} break;
-	default: {
-		ret = 0;
-	}
-	}
-	p_file->seek(pos + p_size);
-
-	return ret;
-}
-
-Ref<PListNode> PList::read_bplist_obj(Ref<FileAccess> p_file, uint64_t p_offset_idx)
-{
-	Ref<PListNode> node;
-	node.instantiate();
-
-	uint64_t ot_off = trailer_offset_table_start + p_offset_idx * trailer_offset_size;
-	p_file->seek(ot_off);
-	uint64_t marker_off = read_bplist_var_size_int(p_file, trailer_offset_size);
-	ERR_FAIL_COND_V_MSG(marker_off == 0, Ref<PListNode>(), "Invalid marker size.");
-
-	p_file->seek(marker_off);
-	uint8_t marker = p_file->get_8();
-	uint8_t marker_type = marker & 0xF0;
-	uint64_t marker_size = marker & 0x0F;
-
-	switch (marker_type) {
-	case 0x00: {
-		if (marker_size == 0x00) {
-			node->data_type = PL_NODE_TYPE_NIL;
-		}
-		else if (marker_size == 0x08) {
-			node->data_type = PL_NODE_TYPE_BOOLEAN;
-			node->data_bool = false;
-		}
-		else if (marker_size == 0x09) {
-			node->data_type = PL_NODE_TYPE_BOOLEAN;
-			node->data_bool = true;
-		}
-		else {
-			ERR_FAIL_V_MSG(Ref<PListNode>(), "Invalid nil/bool marker value.");
-		}
-	} break;
-	case 0x10: {
-		node->data_type = PL_NODE_TYPE_INTEGER;
-		node->data_int =
-			static_cast<int64_t>(read_bplist_var_size_int(p_file, std::pow(2, marker_size)));
-	} break;
-	case 0x20: {
-		node->data_type = PL_NODE_TYPE_REAL;
-		node->data_int =
-			static_cast<int64_t>(read_bplist_var_size_int(p_file, std::pow(2, marker_size)));
-	} break;
-	case 0x30: {
-		node->data_type = PL_NODE_TYPE_DATE;
-		node->data_int = BSWAP64(p_file->get_64());
-		node->data_string =
-			Time::get_datetime_string_from_unix_time(node->data_real + 978307200.0).utf8();
-	} break;
-	case 0x40: {
-		if (marker_size == 0x0F) {
-			uint8_t ext = p_file->get_8() & 0xF;
-			marker_size = read_bplist_var_size_int(p_file, std::pow(2, ext));
-		}
-		node->data_type = PL_NODE_TYPE_DATA;
-		Vector<uint8_t> buf;
-		buf.resize(marker_size + 1);
-		p_file->get_buffer(reinterpret_cast<uint8_t*>(buf.ptrw()), marker_size);
-		node->data_string = CryptoCore::b64_encode_str(buf.ptr(), buf.size()).utf8();
-	} break;
-	case 0x50: {
-		if (marker_size == 0x0F) {
-			uint8_t ext = p_file->get_8() & 0xF;
-			marker_size = read_bplist_var_size_int(p_file, std::pow(2, ext));
-		}
-		node->data_type = PL_NODE_TYPE_STRING;
-		node->data_string.resize_uninitialized(marker_size + 1);
-		p_file->get_buffer(reinterpret_cast<uint8_t*>(node->data_string.ptrw()), marker_size);
-	} break;
-	case 0x60: {
-		if (marker_size == 0x0F) {
-			uint8_t ext = p_file->get_8() & 0xF;
-			marker_size = read_bplist_var_size_int(p_file, std::pow(2, ext));
-		}
-		Char16String cs16;
-		cs16.resize_uninitialized(marker_size + 1);
-		for (uint64_t i = 0; i < marker_size; i++) {
-			cs16[i] = BSWAP16(p_file->get_16());
-		}
-		node->data_type = PL_NODE_TYPE_STRING;
-		node->data_string = String::utf16(cs16.ptr(), cs16.length()).utf8();
-	} break;
-	case 0x80: {
-		node->data_type = PL_NODE_TYPE_INTEGER;
-		node->data_int = static_cast<int64_t>(read_bplist_var_size_int(p_file, marker_size + 1));
-	} break;
-	case 0xA0:
-	case 0xC0: {
-		if (marker_size == 0x0F) {
-			uint8_t ext = p_file->get_8() & 0xF;
-			marker_size = read_bplist_var_size_int(p_file, std::pow(2, ext));
-		}
-		uint64_t pos = p_file->get_position();
-
-		node->data_type = PL_NODE_TYPE_ARRAY;
-		for (uint64_t i = 0; i < marker_size; i++) {
-			p_file->seek(pos + trailer_ref_size * i);
-			uint64_t ref = read_bplist_var_size_int(p_file, trailer_ref_size);
-
-			Ref<PListNode> element = read_bplist_obj(p_file, ref);
-			ERR_FAIL_COND_V(element.is_null(), Ref<PListNode>());
-			node->data_array.push_back(element);
-		}
-	} break;
-	case 0xD0: {
-		if (marker_size == 0x0F) {
-			uint8_t ext = p_file->get_8() & 0xF;
-			marker_size = read_bplist_var_size_int(p_file, std::pow(2, ext));
-		}
-		uint64_t pos = p_file->get_position();
-
-		node->data_type = PL_NODE_TYPE_DICT;
-		for (uint64_t i = 0; i < marker_size; i++) {
-			p_file->seek(pos + trailer_ref_size * i);
-			uint64_t key_ref = read_bplist_var_size_int(p_file, trailer_ref_size);
-
-			p_file->seek(pos + trailer_ref_size * (i + marker_size));
-			uint64_t obj_ref = read_bplist_var_size_int(p_file, trailer_ref_size);
-
-			Ref<PListNode> element_key = read_bplist_obj(p_file, key_ref);
-			ERR_FAIL_COND_V(element_key.is_null() || element_key->data_type != PL_NODE_TYPE_STRING,
-				Ref<PListNode>());
-			Ref<PListNode> element = read_bplist_obj(p_file, obj_ref);
-			ERR_FAIL_COND_V(element.is_null(), Ref<PListNode>());
-			node->data_dict[String::utf8(
-				element_key->data_string.ptr(), element_key->data_string.length())] = element;
-		}
-	} break;
-	default: {
-		ERR_FAIL_V_MSG(Ref<PListNode>(), "Invalid marker type.");
-	}
-	}
-	return node;
-}
-
-bool PList::load_file(const String& p_filename)
-{
-	root = Ref<PListNode>();
-
-	Ref<FileAccess> fb = FileAccess::open(p_filename, FileAccess::READ);
-	if (fb.is_null()) {
-		return false;
-	}
-
-	unsigned char magic[8];
-	fb->get_buffer(magic, 8);
-
-	if (String::ascii(Span((const char*)magic, 8)) == "bplist00") {
-		fb->seek_end(-26);
-		trailer_offset_size = fb->get_8();
-		trailer_ref_size = fb->get_8();
-		trailer_object_num = BSWAP64(fb->get_64());
-		trailer_root_offset_idx = BSWAP64(fb->get_64());
-		trailer_offset_table_start = BSWAP64(fb->get_64());
-		root = read_bplist_obj(fb, trailer_root_offset_idx);
-
-		return root.is_valid();
-	}
-	else {
-		// Load text plist.
-		Error err;
-		Vector<uint8_t> array = FileAccess::get_file_as_bytes(p_filename, &err);
-		ERR_FAIL_COND_V(err != OK, false);
-
-		String err_str;
-		bool ok = load_string(String::utf8((const char*)array.ptr(), array.size()), err_str);
-		ERR_FAIL_COND_V_MSG(!ok, false, "PList: " + err_str);
-
-		return true;
-	}
-}
-
-bool PList::load_string(const String& p_string, String& r_err_out)
-{
-	root = Ref<PListNode>();
-
-	int pos = 0;
-	bool in_plist = false;
-	bool done_plist = false;
-	List<Ref<PListNode>> stack;
-	String key;
-	while (pos >= 0) {
-		int open_token_s = p_string.find_char('<', pos);
-		if (open_token_s == -1) {
-			r_err_out = "Unexpected end of data. No tags found.";
-			return false;
-		}
-		int open_token_e = p_string.find_char('>', open_token_s);
-		pos = open_token_e;
-
-		String token = p_string.substr(open_token_s + 1, open_token_e - open_token_s - 1);
-		if (token.is_empty()) {
-			r_err_out = "Invalid token name.";
-			return false;
-		}
-		String value;
-		if (token[0] == '?' || token[0] == '!') { // Skip <?xml ... ?> and <!DOCTYPE ... >
-			int end_token_e = p_string.find_char('>', open_token_s);
-			pos = end_token_e;
-			continue;
-		}
-
-		if (token.find("plist", 0) == 0) {
-			in_plist = true;
-			continue;
-		}
-
-		if (token == "/plist") {
-			done_plist = true;
-			break;
-		}
-
-		if (!in_plist) {
-			r_err_out = "Node outside of <plist> tag.";
-			return false;
-		}
-
-		if (token == "dict") {
-			if (!stack.is_empty()) {
-				// Add subnode end enter it.
-				Ref<PListNode> dict = PListNode::new_dict();
-				dict->data_type = PList::PLNodeType::PL_NODE_TYPE_DICT;
-				if (!stack.back()->get()->push_subnode(dict, key)) {
-					r_err_out = "Can't push subnode, invalid parent type.";
-					return false;
-				}
-				stack.push_back(dict);
-			}
-			else {
-				// Add root node.
-				if (root.is_valid()) {
-					r_err_out = "Root node already set.";
-					return false;
-				}
-				Ref<PListNode> dict = PListNode::new_dict();
-				stack.push_back(dict);
-				root = dict;
-			}
-			continue;
-		}
-
-		if (token == "/dict") {
-			// Exit current dict.
-			if (stack.is_empty() ||
-				stack.back()->get()->data_type != PList::PLNodeType::PL_NODE_TYPE_DICT) {
-				r_err_out = "Mismatched </dict> tag.";
-				return false;
-			}
-			stack.pop_back();
-			continue;
-		}
-
-		if (token == "array") {
-			if (!stack.is_empty()) {
-				// Add subnode end enter it.
-				Ref<PListNode> arr = PListNode::new_array();
-				if (!stack.back()->get()->push_subnode(arr, key)) {
-					r_err_out
-= "Can't push subnode, invalid parent type.";
-					return false;
-				}
-				stack.push_back(arr);
-			}
-			else {
-				// Add root node.
-				if (root.is_valid()) {
-					r_err_out = "Root node already set.";
-					return false;
-				}
-				Ref<PListNode> arr = PListNode::new_array();
-				stack.push_back(arr);
-				root = arr;
-			}
-			continue;
-		}
-
-		if (token == "/array") {
-			// Exit current array.
-			if (stack.is_empty() ||
-				stack.back()->get()->data_type != PList::PLNodeType::PL_NODE_TYPE_ARRAY) {
-				r_err_out = "Mismatched </array> tag.";
-				return false;
-			}
-			stack.pop_back();
-			continue;
-		}
-
-		if (token[token.length() - 1] == '/') {
-			token = token.substr(0, token.length() - 1);
-		}
-		else {
-			int end_token_s = p_string.find("</", pos);
-			if (end_token_s == -1) {
-				r_err_out = vformat("Mismatched <%s> tag.", token);
-				return false;
-			}
-			int end_token_e = p_string.find_char('>', end_token_s);
-			pos = end_token_e;
-			String end_token = p_string.substr(end_token_s + 2, end_token_e - end_token_s - 2);
-			if (end_token != token) {
-				r_err_out = vformat("Mismatched <%s> and <%s> token pair.", token, end_token);
-				return false;
-			}
-			value = p_string.substr(open_token_e + 1, end_token_s - open_token_e - 1);
-		}
-		if (token == "key") {
-			key = value;
-		}
-		else {
-			Ref<PListNode> var = nullptr;
-			if (token == "true") {
-				var = PListNode::new_bool(true);
-			}
-			else if (token == "false") {
-				var = PListNode::new_bool(false);
-			}
-			else if (token == "integer") {
-				var = PListNode::new_int(value.to_int());
-			}
-			else if (token == "real") {
-				var = PListNode::new_real(value.to_float());
-			}
-			else if (token == "string") {
-				var = PListNode::new_string(value);
-			}
-			else if (token == "data") {
-				var = PListNode::new_data(value);
-			}
-			else if (token == "date") {
-				var = PListNode::new_date(value);
-			}
-			else {
-				r_err_out = vformat("Invalid value type: %s.", token);
-				return false;
-			}
-			if (stack.is_empty() || !stack.back()->get()->push_subnode(var, key)) {
-				r_err_out = "Can't push subnode, invalid parent type.";
-				return false;
-			}
-		}
-	}
-	if (!stack.is_empty() || !done_plist) {
-		r_err_out = "Unexpected end of data. Root node is not closed.";
-		return false;
-	}
-	return true;
-}
-
-Vector<uint8_t> PList::save_asn1() const
-{
-	if (root.is_null()) {
-		ERR_FAIL_V_MSG(Vector<uint8_t>(), "PList: Invalid PList, no root node.");
-	}
-	size_t size = root->get_asn1_size(1);
-	uint8_t len_octets = 0;
-	if (size < 0x80) {
-		len_octets = 1;
-	}
-	else {
-		size = root->get_asn1_size(2);
-		if (size < 0xFFFF) {
-			len_octets = 2;
-		}
-		else {
-			size = root->get_asn1_size(3);
-			if (size < 0xFFFFFF) {
-				len_octets = 3;
-			}
-			else {
-				size = root->get_asn1_size(4);
-				if (size < 0xFFFFFFFF) {
-					len_octets = 4;
-				}
-				else {
-					ERR_FAIL_V_MSG(Vector<uint8_t>(),
-						"PList: Data is too big for ASN.1 serializer, should be < 4 GiB.");
-				}
-			}
-		}
-	}
-
-	Vector<uint8_t> ret;
-	if (!root->store_asn1(ret, len_octets)) {
-		ERR_FAIL_V_MSG(Vector<uint8_t>(), "PList: ASN.1 serializer error.");
-	}
-	return ret;
-}
-
-String PList::save_text() const
-{
-	if (root.is_null()) {
-		ERR_FAIL_V_MSG(String(), "PList: Invalid PList, no root node.");
-	}
-
-	String ret;
-	ret += "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
-	ret += "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-		   "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n";
-	ret += "<plist version=\"1.0\">\n";
-
-	root->store_text(ret, 0);
-
-	ret += "</plist>\n\n";
-	return ret;
-}
-
-Ref<PListNode> PList::get_root() { return root; }
-
-// xml_parser.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-static inline bool _is_white_space(char p_char)
-{
-	return (p_char == ' ' || p_char == '\t' || p_char == '\n' || p_char == '\r');
-}
-
-//! sets the state that text was found. Returns true if set should be set
-bool XMLParser::_set_text(const char* p_start, const char* p_end)
-{
-	// check if text is more than 2 characters, and if not, check if there is
-	// only white space, so that this text won't be reported
-	if (p_end - p_start < 3) {
-		const char* p = p_start;
-		for (; p != p_end; ++p) {
-			if (!_is_white_space(*p)) {
-				break;
-			}
-		}
-
-		if (p == p_end) {
-			return false;
-		}
-	}
-
-	// set current text to the parsed text, and replace xml special characters
-	String s = String::utf8(p_start, (int)(p_end - p_start));
-	node_name = s.xml_unescape();
-
-	// current XML node type is text
-	node_type = NODE_TEXT;
-
-	return true;
-}
-
-void XMLParser::_parse_closing_xml_element()
-{
-	node_type = NODE_ELEMENT_END;
-	node_empty = false;
-	attributes.clear();
-
-	next_char();
-	const char* pBeginClose = P;
-
-	while (*P && *P != '>') {
-		next_char();
-	}
-
-	node_name = String::utf8(pBeginClose, (int)(P - pBeginClose));
-#ifdef DEBUG_XML
-	print_line("XML CLOSE: " + node_name);
-#endif
-
-	if (*P) {
-		next_char();
-	}
-}
-
-void XMLParser::_ignore_definition()
-{
-	node_type = NODE_UNKNOWN;
-
-	const char* F = P;
-	// move until end marked with '>' reached
-	while (*P && *P != '>') {
-		next_char();
-	}
-	node_name.clear();
-	node_name.append_utf8(F, P - F);
-
-	if (*P) {
-		next_char();
-	}
-}
-
-bool XMLParser::_parse_cdata()
-{
-	if (*(P + 1) != '[') {
-		return false;
-	}
-
-	node_type = NODE_CDATA;
-
-	// skip '<![CDATA['
-	int count = 0;
-	while (*P && count < 8) {
-		next_char();
-		++count;
-	}
-
-	if (!*P) {
-		node_name = "";
-		return true;
-	}
-
-	const char* cDataBegin = P;
-	const char* cDataEnd = nullptr;
-
-	// find end of CDATA
-	while (*P && !cDataEnd) {
-		if (*P == '>' && (*(P - 1) == ']') && (*(P - 2) == ']')) {
-			cDataEnd = P - 2;
-		}
-
-		next_char();
-	}
-
-	if (!cDataEnd) {
-		cDataEnd = P;
-	}
-	node_name = String::utf8(cDataBegin, (int)(cDataEnd - cDataBegin));
-#ifdef DEBUG_XML
-	print_line("XML CDATA: " + node_name);
-#endif
-
-	return true;
-}
-
-void XMLParser::_parse_comment()
-{
-	node_type = NODE_COMMENT;
-	P += 1;
-
-	const char* pEndOfInput = data + length;
-	const char* pCommentBegin;
-	const char* pCommentEnd;
-
-	if (P + 1 < pEndOfInput && P[0] == '-' && P[1] == '-') {
-		// Comment, use '-->' as end.
-		pCommentBegin = P + 2;
-		for (pCommentEnd = pCommentBegin; pCommentEnd + 2 < pEndOfInput; pCommentEnd++) {
-			if (pCommentEnd[0] == '-' && pCommentEnd[1] == '-' && pCommentEnd[2] == '>') {
-				break;
-			}
-		}
-		if (pCommentEnd + 2 < pEndOfInput) {
-			P = pCommentEnd + 3;
-		}
-		else {
-			P = pCommentEnd = pEndOfInput;
-		}
-	}
-	else {
-		// Like document type definition, match angle brackets.
-		pCommentBegin = P;
-
-		int count = 1;
-		while (*P && count) {
-			if (*P == '>') {
-				--count;
-			}
-			else if (*P == '<') {
-				++count;
-			}
-			next_char();
-		}
-
-		if (count) {
-			pCommentEnd = P;
-		}
-		else {
-			pCommentEnd = P - 1;
-		}
-	}
-
-	node_name = String::utf8(pCommentBegin, (int)(pCommentEnd - pCommentBegin));
-#ifdef DEBUG_XML
-	print_line("XML COMMENT: " + node_name);
-#endif
-}
-
-void XMLParser::_parse_opening_xml_element()
-{
-	node_type = NODE_ELEMENT;
-	node_empty = false;
-	attributes.clear();
-
-	// find name
-	const char* startName = P;
-
-	// find end of element
-	while (*P && *P != '>' && !_is_white_space(*P)) {
-		next_char();
-	}
-
-	const char* endName = P;
-
-	// find attributes
-	while (*P && *P != '>') {
-		if (_is_white_space(*P)) {
-			next_char();
-		}
-		else {
-			if (*P != '/') {
-				// we've got an attribute
-
-				// read the attribute names
-				const char* attributeNameBegin = P;
-
-				while (*P && !_is_white_space(*P) && *P != '=') {
-					next_char();
-				}
-
-				if (!*P) {
-					break;
-				}
-
-				const char* attributeNameEnd = P;
-				next_char();
-
-				// read the attribute value
-				// check for quotes and single quotes, thx to murphy
-				while ((*P != '\"') && (*P != '\'') && *P) {
-					next_char();
-				}
-
-				if (!*P) { // malformatted xml file
-					break;
-				}
-
-				const char attributeQuoteChar = *P;
-
-				next_char();
-				const char* attributeValueBegin = P;
-
-				while (*P != attributeQuoteChar && *P) {
-					next_char();
-				}
-
-				const char* attributeValueEnd = P;
-				if (*P) {
-					next_char();
-				}
-
-				String s = String::utf8(
-					attributeValueBegin, (int)(attributeValueEnd - attributeValueBegin));
-				attributes.push_back(Attribute(
-					String::utf8(attributeNameBegin, (int)(attributeNameEnd - attributeNameBegin)),
-					s.xml_unescape()));
-			}
-			else {
-				// tag is closed directly
-				next_char();
-				node_empty = true;
-				break;
-			}
-		}
-	}
-
-	// check if this tag is closing directly
-	if (endName > startName && *(endName - 1) == '/') {
-		// directly closing tag
-		node_empty = true;
-		endName--;
-	}
-
-	node_name = String::utf8(startName, (int)(endName - startName));
-#ifdef DEBUG_XML
-	print_line("XML OPEN: " + node_name);
-#endif
-
-	if (*P) {
-		next_char();
-	}
-}
-
-void XMLParser::_parse_current_node()
-{
-	const char* start = P;
-	node_offset = P - data;
-
-	// more forward until '<' found
-	while (*P != '<' && *P) {
-		next_char();
-	}
-
-	if (P - start > 0) {
-		// we found some text, store it
-		if (_set_text(start, P)) {
-			return;
-		}
-	}
-
-	if (!*P) {
-		return;
-	}
-
-	next_char();
-
-	// based on current token, parse and report next element
-	switch (*P) {
-	case '/':
-		_parse_closing_xml_element();
-		break;
-	case '?':
-		_ignore_definition();
-		break;
-	case '!':
-		if (!_parse_cdata()) {
-			_parse_comment();
-		}
-		break;
-	default:
-		_parse_opening_xml_element();
-		break;
-	}
-}
-
-uint64_t XMLParser::get_node_offset() const { return node_offset; }
-
-Error XMLParser::seek(uint64_t p_pos)
-{
-	ERR_FAIL_NULL_V(data, ERR_FILE_EOF);
-	ERR_FAIL_COND_V(p_pos >= length, ERR_FILE_EOF);
-
-	P = data + p_pos;
-
-	return read();
-}
-
-Error XMLParser::read()
-{
-	// if end not reached, parse the node
-	if (P && (P - data) < (int64_t)length - 1 && *P != 0) {
-		_parse_current_node();
-		return OK;
-	}
-
-	return ERR_FILE_EOF;
-}
-
-XMLParser::NodeType XMLParser::get_node_type() { return node_type; }
-
-String XMLParser::get_node_data() const
-{
-	ERR_FAIL_COND_V(node_type != NODE_TEXT, "");
-	return node_name;
-}
-
-String XMLParser::get_node_name() const
-{
-	ERR_FAIL_COND_V(node_type == NODE_TEXT, "");
-	return node_name;
-}
-
-int XMLParser::get_attribute_count() const { return attributes.size(); }
-
-String XMLParser::get_attribute_name(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, attributes.size(), "");
-	return attributes[p_idx].first;
-}
-
-String XMLParser::get_attribute_value(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, attributes.size(), "");
-	return attributes[p_idx].second;
-}
-
-bool XMLParser::has_attribute(const String& p_name) const
-{
-	for (int i = 0; i < attributes.size(); i++) {
-		if (attributes[i].first == p_name) {
-			return true;
-		}
-	}
-
-	return false;
-}
-
-String XMLParser::get_named_attribute_value(const String& p_name) const
-{
-	int idx = -1;
-	for (int i = 0; i < attributes.size(); i++) {
-		if (attributes[i].first == p_name) {
-			idx = i;
-			break;
-		}
-	}
-
-	ERR_FAIL_COND_V_MSG(idx < 0, "", vformat("Attribute not found: '%s'.", p_name));
-
-	return attributes[idx].second;
-}
-
-String XMLParser::get_named_attribute_value_safe(const String& p_name) const
-{
-	int idx = -1;
-	for (int i = 0; i < attributes.size(); i++) {
-		if (attributes[i].first == p_name) {
-			idx = i;
-			break;
-		}
-	}
-
-	if (idx < 0) {
-		return "";
-	}
-	return attributes[idx].second;
-}
-
-bool XMLParser::is_empty() const { return node_empty; }
-
-Error XMLParser::open_buffer(const Vector<uint8_t>& p_buffer)
-{
-	ERR_FAIL_COND_V(p_buffer.is_empty(), ERR_INVALID_DATA);
-
-	if (data_copy) {
-		memdelete_arr(data_copy);
-		data_copy = nullptr;
-	}
-
-	length = p_buffer.size();
-	data_copy = memnew_arr(char, length + 1);
-	memcpy(data_copy, p_buffer.ptr(), length);
-	data_copy[length] = 0;
-	data = data_copy;
-	P = data;
-	current_line = 0;
-
-	return OK;
-}
-
-Error XMLParser::_open_buffer(const uint8_t* p_buffer, size_t p_size)
-{
-	ERR_FAIL_COND_V(p_size == 0, ERR_INVALID_DATA);
-	ERR_FAIL_NULL_V(p_buffer, ERR_INVALID_DATA);
-
-	if (data_copy) {
-		memdelete_arr(data_copy);
-		data_copy = nullptr;
-	}
-
-	length = p_size;
-	data = (const char*)p_buffer;
-	P = data;
-	current_line = 0;
-
-	return OK;
-}
-
-Error XMLParser::open(const String& p_path)
-{
-	Error err;
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ, &err);
-
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot open file '%s'.", p_path));
-
-	length = file->get_length();
-	ERR_FAIL_COND_V(length < 1, ERR_FILE_CORRUPT);
-
-	if (data_copy) {
-		memdelete_arr(data_copy);
-		data_copy = nullptr;
-	}
-
-	data_copy = memnew_arr(char, length + 1);
-	file->get_buffer((uint8_t*)data_copy, length);
-	data_copy[length] = 0;
-	data = data_copy;
-	P = data;
-	current_line = 0;
-
-	return OK;
-}
-
-void XMLParser::skip_section()
-{
-	// skip if this element is empty anyway.
-	if (is_empty()) {
-		return;
-	}
-
-	// read until we've reached the last element in this section
-	int tagcount = 1;
-
-	while (tagcount && read() == OK) {
-		if (get_node_type() == XMLParser::NODE_ELEMENT && !is_empty()) {
-			++tagcount;
-		}
-		else if (get_node_type() == XMLParser::NODE_ELEMENT_END) {
-			--tagcount;
-		}
-	}
-}
-
-void XMLParser::close()
-{
-	if (data_copy) {
-		memdelete_arr(data);
-		data_copy = nullptr;
-	}
-	data = nullptr;
-	length = 0;
-	P = nullptr;
-	node_empty = false;
-	node_type = NODE_NONE;
-	node_offset = 0;
-}
-
-int XMLParser::get_current_line() const { return current_line; }
-
-XMLParser::~XMLParser()
-{
-	if (data_copy) {
-		memdelete_arr(data_copy);
-		data_copy = nullptr;
-	}
-}
-
-// translation_loader_po.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-Ref<Resource> ResourceLoader::load_translation(Ref<FileAccess> r_file, Error *r_error) {
-	if (r_error) {
-		*r_error = ERR_FILE_CORRUPT;
-	}
-
-	const String path = r_file->get_path();
-	Ref<Translation> translation;
-	translation.instantiate();
-	String config;
-
-	uint32_t magic = r_file->get_32();
-	if (magic == 0x950412de) {
-		// Load binary MO file.
-
-		uint16_t version_maj = r_file->get_16();
-		uint16_t version_min = r_file->get_16();
-		ERR_FAIL_COND_V_MSG(version_maj > 1, Ref<Resource>(), vformat("Unsupported MO file %s, version %d.%d.", path, version_maj, version_min));
-
-		uint32_t num_strings = r_file->get_32();
-		uint32_t id_table_offset = r_file->get_32();
-		uint32_t trans_table_offset = r_file->get_32();
-
-		// Read string tables.
-		for (uint32_t i = 0; i < num_strings; i++) {
-			String msg_id;
-			String msg_id_plural;
-			String msg_context;
-
-			// Read id strings and context.
-			{
-				Vector<uint8_t> data;
-				r_file->seek(id_table_offset + i * 8);
-				uint32_t str_start = 0;
-				uint32_t str_len = r_file->get_32();
-				uint32_t str_offset = r_file->get_32();
-
-				data.resize(str_len + 1);
-				r_file->seek(str_offset);
-				r_file->get_buffer(data.ptrw(), str_len);
-				data.write[str_len] = 0;
-
-				bool is_plural = false;
-				for (uint32_t j = 0; j < str_len + 1; j++) {
-					if (data[j] == 0x04) {
-						msg_context.clear();
-						msg_context.append_utf8((const char *)data.ptr(), j);
-						str_start = j + 1;
-					}
-					if (data[j] == 0x00) {
-						if (is_plural) {
-							msg_id_plural.clear();
-							msg_id_plural.append_utf8((const char *)(data.ptr() + str_start), j - str_start);
-						} else {
-							msg_id.clear();
-							msg_id.append_utf8((const char *)(data.ptr() + str_start), j - str_start);
-							is_plural = true;
-						}
-						str_start = j + 1;
-					}
-				}
-			}
-
-			// Read translated strings.
-			{
-				Vector<uint8_t> data;
-				r_file->seek(trans_table_offset + i * 8);
-				uint32_t str_len = r_file->get_32();
-				uint32_t str_offset = r_file->get_32();
-
-				data.resize(str_len + 1);
-				r_file->seek(str_offset);
-				r_file->get_buffer(data.ptrw(), str_len);
-				data.write[str_len] = 0;
-
-				if (msg_id.is_empty()) {
-					config = String::utf8((const char *)data.ptr(), str_len);
-					// Record plural rule.
-					int p_start = config.find("Plural-Forms");
-					if (p_start != -1) {
-						int p_end = config.find_char('\n', p_start);
-						translation->set_plural_rules_override(config.substr(p_start, p_end - p_start));
-					}
-				} else {
-					uint32_t str_start = 0;
-					Vector<String> plural_msg;
-					for (uint32_t j = 0; j < str_len + 1; j++) {
-						if (data[j] == 0x00) {
-							if (msg_id_plural.is_empty()) {
-								translation->add_message(msg_id, String::utf8((const char *)(data.ptr() + str_start), j - str_start), msg_context);
-							} else {
-								plural_msg.push_back(String::utf8((const char *)(data.ptr() + str_start), j - str_start));
-							}
-							str_start = j + 1;
-						}
-					}
-					if (!plural_msg.is_empty()) {
-						translation->add_plural_message(msg_id, plural_msg, msg_context);
-					}
-				}
-			}
-		}
-
-	} else {
-		// Try to load as text PO file.
-		r_file->seek(0);
-
-		enum Status {
-			STATUS_NONE,
-			STATUS_READING_ID,
-			STATUS_READING_STRING,
-			STATUS_READING_CONTEXT,
-			STATUS_READING_PLURAL,
-		};
-
-		Status status = STATUS_NONE;
-
-		String msg_id;
-		String msg_str;
-		String msg_context;
-		Vector<String> msgs_plural;
-
-		if (r_error) {
-			*r_error = ERR_FILE_CORRUPT;
-		}
-
-		int line = 1;
-		int plural_forms = 0;
-		int plural_index = -1;
-		bool entered_context = false;
-		bool skip_this = false;
-		bool skip_next = false;
-		bool is_eof = false;
-
-		while (!is_eof) {
-			String l = r_file->get_line().strip_edges();
-			is_eof = r_file->eof_reached();
-
-			// If we reached last line and it's not a content line, break, otherwise let processing that last loop
-			if (is_eof && l.is_empty()) {
-				if (status == STATUS_READING_ID || status == STATUS_READING_CONTEXT || (status == STATUS_READING_PLURAL && plural_index != plural_forms - 1)) {
-					ERR_FAIL_V_MSG(Ref<Resource>(), vformat("Unexpected EOF while reading PO file at: %s:%d.", path, line));
-				} else {
-					break;
-				}
-			}
-
-			if (l.begins_with("msgctxt")) {
-				ERR_FAIL_COND_V_MSG(status != STATUS_READING_STRING && status != STATUS_READING_PLURAL, Ref<Resource>(), vformat("Unexpected 'msgctxt', was expecting 'msgid_plural' or 'msgstr' before 'msgctxt' while parsing: %s:%d.", path, line));
-
-				// In PO file, "msgctxt" appears before "msgid". If we encounter a "msgctxt", we add what we have read
-				// and set "entered_context" to true to prevent adding twice.
-				if (!skip_this && !msg_id.is_empty()) {
-					if (status == STATUS_READING_STRING) {
-						translation->add_message(msg_id, msg_str, msg_context);
-					} else if (status == STATUS_READING_PLURAL) {
-						ERR_FAIL_COND_V_MSG(plural_index != plural_forms - 1, Ref<Resource>(), vformat("Number of 'msgstr[]' doesn't match with number of plural forms: %s:%d.", path, line));
-						translation->add_plural_message(msg_id, msgs_plural, msg_context);
-					}
-				}
-				msg_context = "";
-				l = l.substr(7).strip_edges();
-				status = STATUS_READING_CONTEXT;
-				entered_context = true;
-			}
-
-			if (l.begins_with("msgid_plural")) {
-				if (plural_forms == 0) {
-					ERR_FAIL_V_MSG(Ref<Resource>(), vformat("PO file uses 'msgid_plural' but 'Plural-Forms' is invalid or missing in header: %s:%d.", path, line));
-				} else if (status != STATUS_READING_ID) {
-					ERR_FAIL_V_MSG(Ref<Resource>(), vformat("Unexpected 'msgid_plural', was expecting 'msgid' before 'msgid_plural' while parsing: %s:%d.", path, line));
-				}
-				// We don't record the message in "msgid_plural" itself as tr_n(), TTRN(), RTRN() interfaces provide the plural string already.
-				// We just have to reset variables related to plurals for "msgstr[]" later on.
-				l = l.substr(12).strip_edges();
-				plural_index = -1;
-				msgs_plural.clear();
-				msgs_plural.resize(plural_forms);
-				status = STATUS_READING_PLURAL;
-			} else if (l.begins_with("msgid")) {
-				ERR_FAIL_COND_V_MSG(status == STATUS_READING_ID, Ref<Resource>(), vformat("Unexpected 'msgid', was expecting 'msgstr' while parsing: %s:%d.", path, line));
-
-				if (!msg_id.is_empty()) {
-					if (!skip_this && !entered_context) {
-						if (status == STATUS_READING_STRING) {
-							translation->add_message(msg_id, msg_str, msg_context);
-						} else if (status == STATUS_READING_PLURAL) {
-							ERR_FAIL_COND_V_MSG(plural_index != plural_forms - 1, Ref<Resource>(), vformat("Number of 'msgstr[]' doesn't match with number of plural forms: %s:%d.", path, line));
-							translation->add_plural_message(msg_id, msgs_plural, msg_context);
-						}
-					}
-				} else if (config.is_empty()) {
-					config = msg_str;
-					// Record plural rule.
-					int p_start = config.find("Plural-Forms");
-					if (p_start != -1) {
-						int p_end = config.find_char('\n', p_start);
-						translation->set_plural_rules_override(config.substr(p_start, p_end - p_start));
-						plural_forms = translation->get_nplurals();
-					}
-				}
-
-				l = l.substr(5).strip_edges();
-				status = STATUS_READING_ID;
-				// If we did not encounter msgctxt, we reset context to empty to reset it.
-				if (!entered_context) {
-					msg_context = "";
-				}
-				msg_id = "";
-				msg_str = "";
-				skip_this = skip_next;
-				skip_next = false;
-				entered_context = false;
-			}
-
-			if (l.begins_with("msgstr[")) {
-				ERR_FAIL_COND_V_MSG(status != STATUS_READING_PLURAL, Ref<Resource>(), vformat("Unexpected 'msgstr[]', was expecting 'msgid_plural' before 'msgstr[]' while parsing: %s:%d.", path, line));
-				plural_index++; // Increment to add to the next slot in vector msgs_plural.
-				l = l.substr(9).strip_edges();
-			} else if (l.begins_with("msgstr")) {
-				ERR_FAIL_COND_V_MSG(status != STATUS_READING_ID, Ref<Resource>(), vformat("Unexpected 'msgstr', was expecting 'msgid' before 'msgstr' while parsing: %s:%d.", path, line));
-				l = l.substr(6).strip_edges();
-				status = STATUS_READING_STRING;
-			}
-
-			if (l.is_empty() || l.begins_with("#")) {
-				if (l.contains("fuzzy")) {
-					skip_next = true;
-				}
-				line++;
-				continue; // Nothing to read or comment.
-			}
-
-			ERR_FAIL_COND_V_MSG(!l.begins_with("\"") || status == STATUS_NONE, Ref<Resource>(), vformat("Invalid line '%s' while parsing: %s:%d.", l, path, line));
-
-			l = l.substr(1);
-			// Find final quote, ignoring escaped ones (\").
-			// The escape_next logic is necessary to properly parse things like \\"
-			// where the backslash is the one being escaped, not the quote.
-			int end_pos = -1;
-			bool escape_next = false;
-			for (int i = 0; i < l.length(); i++) {
-				if (l[i] == '\\' && !escape_next) {
-					escape_next = true;
-					continue;
-				}
-
-				if (l[i] == '"' && !escape_next) {
-					end_pos = i;
-					break;
-				}
-
-				escape_next = false;
-			}
-
-			ERR_FAIL_COND_V_MSG(end_pos == -1, Ref<Resource>(), vformat("Expected '\"' at end of message while parsing: %s:%d.", path, line));
-
-			l = l.substr(0, end_pos);
-			l = l.c_unescape();
-
-			if (status == STATUS_READING_ID) {
-				msg_id += l;
-			} else if (status == STATUS_READING_STRING) {
-				msg_str += l;
-			} else if (status == STATUS_READING_CONTEXT) {
-				msg_context += l;
-			} else if (status == STATUS_READING_PLURAL && plural_index >= 0) {
-				ERR_FAIL_COND_V_MSG(plural_index >= plural_forms, Ref<Resource>(), vformat("Unexpected plural form while parsing: %s:%d.", path, line));
-				msgs_plural.write[plural_index] = msgs_plural[plural_index] + l;
-			}
-
-			line++;
-		}
-
-		// Add the last set of data from last iteration.
-		if (status == STATUS_READING_STRING) {
-			if (!msg_id.is_empty()) {
-				if (!skip_this) {
-					translation->add_message(msg_id, msg_str, msg_context);
-				}
-			} else if (config.is_empty()) {
-				config = msg_str;
-			}
-		} else if (status == STATUS_READING_PLURAL) {
-			if (!skip_this && !msg_id.is_empty()) {
-				ERR_FAIL_COND_V_MSG(plural_index != plural_forms - 1, Ref<Resource>(), vformat("Number of 'msgstr[]' doesn't match with number of plural forms: %s:%d.", path, line));
-				translation->add_plural_message(msg_id, msgs_plural, msg_context);
-			}
-		}
-	}
-
-	ERR_FAIL_COND_V_MSG(config.is_empty(), Ref<Resource>(), vformat("No config found in file: '%s'.", path));
-
-	Vector<String> configs = config.split("\n");
-	for (int i = 0; i < configs.size(); i++) {
-		String c = configs[i].strip_edges();
-		int p = c.find_char(':');
-		if (p == -1) {
-			continue;
-		}
-		String prop = c.substr(0, p).strip_edges();
-		String value = c.substr(p + 1).strip_edges();
-
-		if (prop == "X-Language" || prop == "Language") {
-			translation->set_locale(value);
-		}
-	}
-
-	if (r_error) {
-		*r_error = OK;
-	}
-
-	return translation;
-}
-
-Ref<Resource> _po_res_load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, ResourceFormatLoader::CacheMode p_cache_mode) {
-	if (r_error) {
-		*r_error = ERR_CANT_OPEN;
-	}
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
-	ERR_FAIL_COND_V_MSG(f.is_null(), Ref<Resource>(), vformat("Cannot open file '%s'.", p_path));
-	return ResourceLoader::load_translation(f, r_error);
-}
-
-bool _po_res_handles_type(const String &p_type) {
-	return p_type == "Translation";
-}
-
-String _po_res_get_type(const String &p_path) {
-	if (p_path.has_extension("po") || p_path.has_extension("mo")) {
-		return "Translation";
-	}
-	return "";
-}
-
 String DirAccess::_get_root_path() const
 {
 	switch (_access_type) {
@@ -2651,5976 +976,6 @@ CompositeLogger::~CompositeLogger()
 #endif
 
 // FileAccessMemory
-
-static HashMap<String, Vector<uint8_t>>* memory_files = nullptr;
-
-void FileAccessMemory::register_file(const String& p_name, const Vector<uint8_t>& p_data)
-{
-	if (!memory_files) {
-		memory_files = memnew((HashMap<String, Vector<uint8_t>>));
-	}
-
-	String name;
-	if (ProjectSettings::is_initialized()) {
-		name = ProjectSettings::globalize_path(p_name);
-	}
-	else {
-		name = p_name;
-	}
-
-	(*memory_files)[name] = p_data;
-}
-
-void FileAccessMemory::cleanup()
-{
-	if (!memory_files) {
-		return;
-	}
-
-	memdelete(memory_files);
-	memory_files = nullptr;
-}
-
-Ref<FileAccess> FileAccessMemory::create() { return memnew(FileAccessMemory); }
-
-bool FileAccessMemory::file_exists(const String& p_name)
-{
-	String name = fix_path(p_name);
-	return memory_files && (memory_files->find(name) != nullptr);
-}
-
-Error FileAccessMemory::open_custom(const uint8_t* p_data, uint64_t p_len)
-{
-	data = (uint8_t*)p_data;
-	length = p_len;
-	pos = 0;
-	return OK;
-}
-
-Error FileAccessMemory::open_internal(const String& p_path, int p_mode_flags)
-{
-	ERR_FAIL_NULL_V(memory_files, ERR_FILE_NOT_FOUND);
-
-	String name = fix_path(p_path);
-
-	HashMap<String, Vector<uint8_t>>::Iterator E = memory_files->find(name);
-	ERR_FAIL_COND_V_MSG(!E, ERR_FILE_NOT_FOUND, vformat("Can't find file '%s'.", p_path));
-
-	data = E->value.ptrw();
-	length = E->value.size();
-	pos = 0;
-
-	return OK;
-}
-
-bool FileAccessMemory::is_open() const { return data != nullptr; }
-
-void FileAccessMemory::seek(uint64_t p_position)
-{
-	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(p_position > length);
-	pos = p_position;
-}
-
-void FileAccessMemory::seek_end(int64_t p_position)
-{
-	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND((int64_t)length + p_position < 0);
-	seek(length + p_position);
-}
-
-uint64_t FileAccessMemory::get_position() const
-{
-	ERR_FAIL_NULL_V(data, 0);
-	return pos;
-}
-
-uint64_t FileAccessMemory::get_length() const
-{
-	ERR_FAIL_NULL_V(data, 0);
-	return length;
-}
-
-bool FileAccessMemory::eof_reached() const { return pos >= length; }
-
-uint64_t FileAccessMemory::get_buffer(uint8_t* p_dst, uint64_t p_length) const
-{
-	if (!p_length) {
-		return 0;
-	}
-
-	ERR_FAIL_NULL_V(p_dst, -1);
-	ERR_FAIL_NULL_V(data, -1);
-
-	uint64_t left = length - pos;
-	uint64_t read = MIN(p_length, left);
-
-	if (read < p_length) {
-		WARN_PRINT("Reading less data than requested");
-	}
-
-	memcpy(p_dst, &data[pos], read);
-	pos += read;
-
-	return read;
-}
-
-Error FileAccessMemory::get_error() const { return pos >= length ? ERR_FILE_EOF : OK; }
-
-void FileAccessMemory::flush() { ERR_FAIL_NULL(data); }
-
-bool FileAccessMemory::store_buffer(const uint8_t* p_src, uint64_t p_length)
-{
-	if (!p_length) {
-		return true;
-	}
-
-	ERR_FAIL_NULL_V(p_src, false);
-
-	uint64_t left = length - pos;
-	uint64_t write = MIN(p_length, left);
-
-	memcpy(&data[pos], p_src, write);
-	pos += write;
-
-	ERR_FAIL_COND_V_MSG(write < p_length, false, "Writing less data than requested.");
-
-	return true;
-}
-
-// FileAccessPatched
-
-Error FileAccessPatched::_apply_patch() const
-{
-	ERR_FAIL_COND_V(!is_open(), FAILED);
-
-	String path = old_file->get_path();
-	Vector<PackedData::PackedFile> delta_patches = PackedData::get_delta_patches(path);
-	Vector<uint8_t> old_file_data = old_file->get_buffer(old_file->get_length());
-
-	for (int i = 0; i < delta_patches.size(); ++i) {
-		const PackedData::PackedFile& delta_patch = delta_patches[i];
-		ERR_FAIL_COND_V(std::get<6>(delta_patch), FAILED);
-
-		Error err = OK;
-
-		uint64_t total_usec_start = OS::get_ticks_usec();
-		uint64_t io_usec_start = OS::get_ticks_usec();
-
-		Ref<FileAccess> patch_file = FileAccess::open(std::get<0>(delta_patch), FileAccess::READ, &err);
-		ERR_FAIL_COND_V(err != OK, err);
-
-		patch_file->seek(std::get<1>(delta_patch));
-		ERR_FAIL_COND_V(patch_file->get_error() != OK, patch_file->get_error());
-
-		Vector<uint8_t> patch_data = patch_file->get_buffer(std::get<2>(delta_patch));
-		ERR_FAIL_COND_V(patch_data.is_empty(), ERR_FILE_CANT_READ);
-
-		uint64_t io_usec_end = OS::get_ticks_usec();
-		uint64_t decode_usec_start = OS::get_ticks_usec();
-
-		Vector<uint8_t> new_file_data;
-		err = DeltaEncoding::decode_delta(old_file_data, patch_data, new_file_data);
-		ERR_FAIL_COND_V_MSG(err != OK, err,
-			vformat("Failed to apply delta patch (%d of %d) to \"%s\".", i + 1,
-				delta_patches.size(), path));
-
-		uint64_t decode_usec_end = OS::get_ticks_usec();
-
-		old_file_data = new_file_data;
-
-		uint64_t total_usec_end = OS::get_ticks_usec();
-
-		print_verbose(vformat(
-			U"Applied delta patch to \"%s\" from \"%s\" in %d μs (%d μs I/O, %d μs decoding).",
-			path, std::get<0>(delta_patch).get_file(), total_usec_end - total_usec_start,
-			io_usec_end - io_usec_start, decode_usec_end - decode_usec_start));
-	}
-
-	patched_file_data = old_file_data;
-	patched_file.instantiate();
-	return patched_file->open_custom(patched_file_data.ptr(), patched_file_data.size());
-}
-
-bool FileAccessPatched::_try_apply_patch() const
-{
-	if (last_error != OK) {
-		return false;
-	}
-
-	if (patched_file.is_valid()) {
-		return true;
-	}
-
-	last_error = _apply_patch();
-	return last_error == OK;
-}
-
-Error FileAccessPatched::open_custom(const Ref<FileAccess>& p_old_file)
-{
-	close();
-
-	if (!p_old_file->is_open()) {
-		last_error = ERR_FILE_CANT_OPEN;
-		return last_error;
-	}
-
-	old_file = p_old_file;
-
-	return OK;
-}
-
-bool FileAccessPatched::is_open() const { return old_file.is_valid() && old_file->is_open(); }
-
-void FileAccessPatched::seek(uint64_t p_position)
-{
-	if (!_try_apply_patch()) {
-		return;
-	}
-
-	patched_file->seek(p_position);
-}
-
-void FileAccessPatched::seek_end(int64_t p_position)
-{
-	if (!_try_apply_patch()) {
-		return;
-	}
-
-	patched_file->seek_end(p_position);
-}
-
-uint64_t FileAccessPatched::get_position() const
-{
-	if (!_try_apply_patch()) {
-		return 0;
-	}
-
-	return patched_file->get_position();
-}
-
-uint64_t FileAccessPatched::get_length() const
-{
-	if (!_try_apply_patch()) {
-		return 0;
-	}
-
-	return patched_file->get_length();
-}
-
-bool FileAccessPatched::eof_reached() const
-{
-	if (!_try_apply_patch()) {
-		return true;
-	}
-
-	return patched_file->eof_reached();
-}
-
-Error FileAccessPatched::get_error() const
-{
-	if (last_error != OK) {
-		return last_error;
-	}
-
-	if (patched_file.is_valid()) {
-		Error inner_error = patched_file->get_error();
-		if (inner_error != OK) {
-			return inner_error;
-		}
-	}
-
-	return last_error;
-}
-
-bool FileAccessPatched::store_buffer(const uint8_t* p_src, uint64_t p_length)
-{
-	if (!_try_apply_patch()) {
-		return false;
-	}
-
-	return patched_file->store_buffer(p_src, p_length);
-}
-
-uint64_t FileAccessPatched::get_buffer(uint8_t* p_dst, uint64_t p_length) const
-{
-	if (!_try_apply_patch()) {
-		return 0;
-	}
-
-	return patched_file->get_buffer(p_dst, p_length);
-}
-
-void FileAccessPatched::flush()
-{
-	if (!_try_apply_patch()) {
-		return;
-	}
-
-	patched_file->flush();
-}
-
-void FileAccessPatched::close()
-{
-	old_file = Ref<FileAccess>();
-	patched_file = Ref<FileAccessMemory>();
-	patched_file_data.clear();
-	last_error = OK;
-}
-
-bool FileAccessPatched::file_exists(const String& p_name)
-{
-	ERR_FAIL_COND_V(old_file.is_null(), false);
-	return old_file->file_exists(p_name);
-}
-
-// FileAccessCompressed
-
-void FileAccessCompressed::configure(
-	const String& p_magic, Compression::Mode p_mode, uint32_t p_block_size)
-{
-	magic = p_magic.ascii().get_data();
-	magic = (magic + "    ").substr(0, 4);
-
-	cmode = p_mode;
-	block_size = p_block_size;
-}
-
-Error FileAccessCompressed::open_after_magic(Ref<FileAccess> p_base)
-{
-	f = p_base;
-	cmode = (Compression::Mode)f->get_32();
-	block_size = f->get_32();
-	if (block_size == 0) {
-		f.unref();
-		ERR_FAIL_V_MSG(ERR_FILE_CORRUPT,
-			vformat("Can't open compressed file '%s' with block size 0, it is corrupted.",
-				p_base->get_path()));
-	}
-	read_total = f->get_32();
-	uint32_t bc = (read_total / block_size) + 1;
-	uint64_t acc_ofs = f->get_position() + bc * 4;
-	uint32_t max_bs = 0;
-	for (uint32_t i = 0; i < bc; i++) {
-		uint32_t csize = f->get_32();
-		read_blocks.push_back(ReadBlock(csize, acc_ofs));
-		acc_ofs += csize;
-		max_bs = MAX(max_bs, csize);
-	}
-
-	comp_buffer.resize(max_bs);
-	buffer.resize(block_size);
-	read_ptr = buffer.ptrw();
-	f->get_buffer(comp_buffer.ptrw(), read_blocks[0].first);
-	at_end = false;
-	read_eof = false;
-	read_block_count = bc;
-	read_block_size = read_blocks.size() == 1 ? read_total : block_size;
-
-	const int64_t ret = Compression::decompress(
-		buffer.ptrw(), read_block_size, comp_buffer.ptr(), read_blocks[0].first, cmode);
-	read_block = 0;
-	read_pos = 0;
-
-	return ret == -1 ? ERR_FILE_CORRUPT : OK;
-}
-
-Error FileAccessCompressed::open_internal(const String& p_path, int p_mode_flags)
-{
-	ERR_FAIL_COND_V(p_mode_flags == READ_WRITE, ERR_UNAVAILABLE);
-	_close();
-
-	Error err;
-	f = FileAccess::open(p_path, p_mode_flags, &err);
-	if (err != OK) {
-		// not openable
-		f.unref();
-		return err;
-	}
-
-	if (p_mode_flags & WRITE) {
-		buffer.clear();
-		writing = true;
-		write_pos = 0;
-		write_buffer_size = 256;
-		buffer.resize(256);
-		write_max = 0;
-		write_ptr = buffer.ptrw();
-	}
-	else {
-		char rmagic[5];
-		f->get_buffer((uint8_t*)rmagic, 4);
-		rmagic[4] = 0;
-		err = ERR_FILE_UNRECOGNIZED;
-		if (magic != rmagic || (err = open_after_magic(f)) != OK) {
-			f.unref();
-			return err;
-		}
-	}
-
-	return OK;
-}
-
-void FileAccessCompressed::_close()
-{
-	if (f.is_null()) {
-		return;
-	}
-
-	if (writing) {
-		// save block table and all compressed blocks
-		CharString mgc = magic.utf8();
-		f->store_buffer((const uint8_t*)mgc.get_data(), mgc.length()); // write header 4
-		f->store_32(cmode);											   // write compression mode 4
-		f->store_32(block_size);									   // write block size 4
-		f->store_32(uint32_t(write_max));							   // max amount of data written 4
-		uint32_t bc = (write_max / block_size) + 1;
-
-		for (uint32_t i = 0; i < bc; i++) {
-			f->store_32(0); // compressed sizes, will update later
-		}
-
-		uint32_t last_block_size = write_max % block_size;
-
-		// Temporary buffer for compressed data blocks.
-		LocalVector<uint8_t> temp_cblock;
-		temp_cblock.resize(Compression::get_max_compressed_buffer_size(
-			bc == 1 ? last_block_size : block_size, cmode));
-		uint8_t* temp_cblock_ptr = temp_cblock.ptr();
-
-		// Compress and store the blocks.
-		LocalVector<uint32_t> block_sizes;
-		for (uint32_t i = 0; i < bc; i++) {
-			uint32_t bl = i == (bc - 1) ? last_block_size : block_size;
-			uint8_t* bp = &write_ptr[i * block_size];
-
-			const int64_t compressed_size = Compression::compress(temp_cblock_ptr, bp, bl, cmode);
-			ERR_FAIL_COND_MSG(compressed_size < 0, "FileAccessCompressed: Error compressing data.");
-
-			f->store_buffer(temp_cblock_ptr, (uint64_t)compressed_size);
-			block_sizes.push_back(compressed_size);
-		}
-
-		f->seek(16); // ok write block sizes
-		for (uint32_t i = 0; i < bc; i++) {
-			f->store_32(block_sizes[i]);
-		}
-		f->seek_end();
-		f->store_buffer((const uint8_t*)mgc.get_data(), mgc.length()); // magic at the end too
-	}
-	else {
-		comp_buffer.clear();
-		read_blocks.clear();
-	}
-	buffer.clear();
-	f.unref();
-}
-
-bool FileAccessCompressed::is_open() const { return f.is_valid(); }
-
-String FileAccessCompressed::get_path() const
-{
-	if (f.is_valid()) {
-		return f->get_path();
-	}
-	else {
-		return "";
-	}
-}
-
-String FileAccessCompressed::get_path_absolute() const
-{
-	if (f.is_valid()) {
-		return f->get_path_absolute();
-	}
-	else {
-		return "";
-	}
-}
-
-void FileAccessCompressed::seek(uint64_t p_position)
-{
-	ERR_FAIL_COND_MSG(f.is_null(), "File must be opened before use.");
-
-	if (writing) {
-		ERR_FAIL_COND(p_position > write_max);
-
-		write_pos = p_position;
-	}
-	else {
-		ERR_FAIL_COND(p_position > read_total);
-		if (p_position == read_total) {
-			at_end = true;
-		}
-		else {
-			at_end = false;
-			read_eof = false;
-			uint32_t block_idx = p_position / block_size;
-			if (block_idx != read_block) {
-				read_block = block_idx;
-				f->seek(read_blocks[read_block].second);
-				f->get_buffer(comp_buffer.ptrw(), read_blocks[read_block].first);
-				const int64_t ret = Compression::decompress(buffer.ptrw(),
-					read_blocks.size() == 1 ? read_total : block_size, comp_buffer.ptr(),
-					read_blocks[read_block].first, cmode);
-				ERR_FAIL_COND_MSG(ret == -1, "Compressed file is corrupt.");
-				read_block_size =
-					read_block == read_block_count - 1 ? read_total % block_size : block_size;
-			}
-
-			read_pos = p_position % block_size;
-		}
-	}
-}
-
-void FileAccessCompressed::seek_end(int64_t p_position)
-{
-	ERR_FAIL_COND_MSG(f.is_null(), "File must be opened before use.");
-	if (writing) {
-		seek(write_max + p_position);
-	}
-	else {
-		seek(read_total + p_position);
-	}
-}
-
-uint64_t FileAccessCompressed::get_position() const
-{
-	ERR_FAIL_COND_V_MSG(f.is_null(), 0, "File must be opened before use.");
-	if (writing) {
-		return write_pos;
-	}
-	else {
-		return (uint64_t)read_block * block_size + read_pos;
-	}
-}
-
-uint64_t FileAccessCompressed::get_length() const
-{
-	ERR_FAIL_COND_V_MSG(f.is_null(), 0, "File must be opened before use.");
-	if (writing) {
-		return write_max;
-	}
-	else {
-		return read_total;
-	}
-}
-
-bool FileAccessCompressed::eof_reached() const
-{
-	ERR_FAIL_COND_V_MSG(f.is_null(), false, "File must be opened before use.");
-	if (writing) {
-		return false;
-	}
-	else {
-		return read_eof;
-	}
-}
-
-uint64_t FileAccessCompressed::get_buffer(uint8_t* p_dst, uint64_t p_length) const
-{
-	if (p_length == 0) {
-		return 0;
-	}
-
-	ERR_FAIL_NULL_V(p_dst, -1);
-	ERR_FAIL_COND_V_MSG(f.is_null(), -1, "File must be opened before use.");
-	ERR_FAIL_COND_V_MSG(writing, -1, "File has not been opened in read mode.");
-
-	if (at_end) {
-		read_eof = true;
-		return 0;
-	}
-
-	uint64_t dst_idx = 0;
-	while (true) {
-		// Copy over as much of our current block as possible.
-		const uint32_t copied_bytes_count = MIN(p_length - dst_idx, read_block_size - read_pos);
-		memcpy(p_dst + dst_idx, read_ptr + read_pos, copied_bytes_count);
-		dst_idx += copied_bytes_count;
-		read_pos += copied_bytes_count;
-
-		if (dst_idx == p_length) {
-			// We're done! We read back all that was requested.
-			return p_length;
-		}
-
-		// We're not done yet; try reading the next block.
-		read_block++;
-
-		if (read_block >= read_block_count) {
-			// We're done! We read back the whole file.
-			read_block--;
-			at_end = true;
-			if (dst_idx + 1 < p_length) {
-				read_eof = true;
-			}
-			return dst_idx;
-		}
-
-		// Read the next block of compressed data.
-		f->get_buffer(comp_buffer.ptrw(), read_blocks[read_block].first);
-		const int64_t ret = Compression::decompress(buffer.ptrw(),
-			read_blocks.size() == 1 ? read_total : block_size, comp_buffer.ptr(),
-			read_blocks[read_block].first, cmode);
-		ERR_FAIL_COND_V_MSG(ret == -1, -1, "Compressed file is corrupt.");
-		read_block_size = read_block == read_block_count - 1 ? read_total % block_size : block_size;
-		read_pos = 0;
-	}
-
-	return p_length;
-}
-
-Error FileAccessCompressed::get_error() const { return read_eof ? ERR_FILE_EOF : OK; }
-
-void FileAccessCompressed::flush()
-{
-	ERR_FAIL_COND_MSG(f.is_null(), "File must be opened before use.");
-	ERR_FAIL_COND_MSG(!writing, "File has not been opened in write mode.");
-}
-
-bool FileAccessCompressed::store_buffer(const uint8_t* p_src, uint64_t p_length)
-{
-	ERR_FAIL_COND_V_MSG(f.is_null(), false, "File must be opened before use.");
-	ERR_FAIL_COND_V_MSG(!writing, false, "File has not been opened in write mode.");
-
-	if (write_pos + (p_length) > write_max) {
-		write_max = write_pos + (p_length);
-	}
-	if (write_max > write_buffer_size) {
-		write_buffer_size = Math::next_power_of_2(write_max);
-		ERR_FAIL_COND_V(buffer.resize(write_buffer_size) != OK, false);
-		write_ptr = buffer.ptrw();
-	}
-
-	if (p_length) {
-		memcpy(write_ptr + write_pos, p_src, p_length);
-	}
-
-	write_pos += p_length;
-	return true;
-}
-
-bool FileAccessCompressed::file_exists(const String& p_name)
-{
-	Ref<FileAccess> fa = FileAccess::open(p_name, FileAccess::READ);
-	if (fa.is_null()) {
-		return false;
-	}
-	return true;
-}
-
-uint64_t FileAccessCompressed::_get_modified_time(const String& p_file)
-{
-	if (f.is_valid()) {
-		return f->get_modified_time(p_file);
-	}
-	else {
-		return 0;
-	}
-}
-
-uint64_t FileAccessCompressed::_get_access_time(const String& p_file)
-{
-	if (f.is_valid()) {
-		return f->get_access_time(p_file);
-	}
-	else {
-		return 0;
-	}
-}
-
-int64_t FileAccessCompressed::_get_size(const String& p_file)
-{
-	if (f.is_valid()) {
-		return f->get_size(p_file);
-	}
-	else {
-		return -1;
-	}
-}
-
-uint32_t FileAccessCompressed::_get_unix_permissions(const String& p_file)
-{
-	if (f.is_valid()) {
-		return f->_get_unix_permissions(p_file);
-	}
-	return 0;
-}
-
-Error FileAccessCompressed::_set_unix_permissions(const String& p_file, uint32_t p_permissions)
-{
-	if (f.is_valid()) {
-		return f->_set_unix_permissions(p_file, p_permissions);
-	}
-	return FAILED;
-}
-
-bool FileAccessCompressed::_get_hidden_attribute(const String& p_file)
-{
-	if (f.is_valid()) {
-		return f->_get_hidden_attribute(p_file);
-	}
-	return false;
-}
-
-Error FileAccessCompressed::_set_hidden_attribute(const String& p_file, bool p_hidden)
-{
-	if (f.is_valid()) {
-		return f->_set_hidden_attribute(p_file, p_hidden);
-	}
-	return FAILED;
-}
-
-bool FileAccessCompressed::_get_read_only_attribute(const String& p_file)
-{
-	if (f.is_valid()) {
-		return f->_get_read_only_attribute(p_file);
-	}
-	return false;
-}
-
-Error FileAccessCompressed::_set_read_only_attribute(const String& p_file, bool p_ro)
-{
-	if (f.is_valid()) {
-		return f->_set_read_only_attribute(p_file, p_ro);
-	}
-	return FAILED;
-}
-
-void FileAccessCompressed::close() { _close(); }
-
-FileAccessCompressed::~FileAccessCompressed() { _close(); }
-
-// FileAccessEncrypted
-
-Error FileAccessEncrypted::open_and_parse(Ref<FileAccess> p_base, const Vector<uint8_t>& p_key,
-	Mode p_mode, bool p_with_magic, const Vector<uint8_t>& p_iv)
-{
-	ERR_FAIL_COND_V_MSG(file.is_valid(), ERR_ALREADY_IN_USE,
-		vformat("Can't open file while another file from path '%s' is open.",
-			file->get_path_absolute()));
-	ERR_FAIL_COND_V(p_key.size() != 32, ERR_INVALID_PARAMETER);
-
-	pos = 0;
-	eofed = false;
-	use_magic = p_with_magic;
-
-	if (p_mode == MODE_WRITE_AES256) {
-		data.clear();
-		writing = true;
-		file = p_base;
-		key = p_key;
-		if (p_iv.is_empty()) {
-			iv.resize(16);
-			Error err = CryptoCore::generate_random(iv.ptrw(), 16);
-			ERR_FAIL_COND_V(err != OK, err);
-		}
-		else {
-			ERR_FAIL_COND_V(p_iv.size() != 16, ERR_INVALID_PARAMETER);
-			iv = p_iv;
-		}
-	}
-	else if (p_mode == MODE_READ) {
-		writing = false;
-		key = p_key;
-
-		if (use_magic) {
-			uint32_t magic = p_base->get_32();
-			ERR_FAIL_COND_V(magic != ENCRYPTED_HEADER_MAGIC, ERR_FILE_UNRECOGNIZED);
-		}
-
-		unsigned char md5d[16];
-		p_base->get_buffer(md5d, 16);
-		length = p_base->get_64();
-
-		iv.resize(16);
-		p_base->get_buffer(iv.ptrw(), 16);
-
-		base = p_base->get_position();
-		ERR_FAIL_COND_V(p_base->get_length() < base + length, ERR_FILE_CORRUPT);
-		uint64_t ds = length;
-		if (ds % 16) {
-			ds += 16 - (ds % 16);
-		}
-		data.resize(ds);
-
-		uint64_t blen = p_base->get_buffer(data.ptrw(), ds);
-		ERR_FAIL_COND_V(blen != ds, ERR_FILE_CORRUPT);
-
-		CryptoCore::decrypt_cfb(data.ptrw(), data.ptrw(), ds, key.ptrw(), key.size(), iv.ptrw());
-		data.resize(length);
-
-		unsigned char hash[16];
-		ERR_FAIL_COND_V(CryptoCore::md5(data.ptr(), data.size(), hash) != OK, ERR_BUG);
-
-		ERR_FAIL_COND_V_MSG(String::md5(hash) != String::md5(md5d), ERR_FILE_CORRUPT,
-			"The MD5 sum of the decrypted file does not match the expected value. It could be that "
-			"the file is corrupt, or that the provided decryption key is invalid.");
-
-		file = p_base;
-	}
-
-	return OK;
-}
-
-Error FileAccessEncrypted::open_and_parse_password(
-	Ref<FileAccess> p_base, const String& p_key, Mode p_mode)
-{
-	String cs = p_key.md5_text();
-	ERR_FAIL_COND_V(cs.length() != 32, ERR_INVALID_PARAMETER);
-	Vector<uint8_t> key_md5;
-	key_md5.resize(32);
-	for (int i = 0; i < 32; i++) {
-		key_md5.write[i] = cs[i];
-	}
-
-	return open_and_parse(p_base, key_md5, p_mode);
-}
-
-Error FileAccessEncrypted::open_internal(const String& p_path, int p_mode_flags) { return OK; }
-
-void FileAccessEncrypted::_close()
-{
-	if (file.is_null()) {
-		return;
-	}
-
-	if (writing) {
-		LocalVector<uint8_t> compressed;
-		uint64_t len = data.size();
-		if (len % 16) {
-			len += 16 - (len % 16);
-		}
-
-		unsigned char hash[16];
-		ERR_FAIL_COND(CryptoCore::md5(data.ptr(), data.size(), hash) != OK);
-
-		compressed.resize(len);
-		memcpy(compressed.ptr(), data.ptr(), data.size());
-		memset(compressed.ptr() + data.size(), 0, len - data.size());
-		Error err = CryptoCore::encrypt_cfb(
-			compressed.ptr(), compressed.ptr(), len, key.ptr(), key.size(), iv.ptr());
-		ERR_FAIL_COND_MSG(err, "Error encrypting file data: " + itos(err));
-
-		if (use_magic) {
-			file->store_32(ENCRYPTED_HEADER_MAGIC);
-		}
-
-		file->store_buffer(hash, 16);
-		file->store_64(data.size());
-		file->store_buffer(iv.ptr(), 16);
-
-		file->store_buffer(compressed.ptr(), compressed.size());
-		data.clear();
-	}
-
-	file.unref();
-}
-
-bool FileAccessEncrypted::is_open() const { return file.is_valid(); }
-
-String FileAccessEncrypted::get_path() const
-{
-	if (file.is_valid()) {
-		return file->get_path();
-	}
-	else {
-		return "";
-	}
-}
-
-String FileAccessEncrypted::get_path_absolute() const
-{
-	if (file.is_valid()) {
-		return file->get_path_absolute();
-	}
-	else {
-		return "";
-	}
-}
-
-void FileAccessEncrypted::seek(uint64_t p_position)
-{
-	if (p_position > get_length()) {
-		p_position = get_length();
-	}
-
-	pos = p_position;
-	eofed = false;
-}
-
-void FileAccessEncrypted::seek_end(int64_t p_position) { seek(get_length() + p_position); }
-
-uint64_t FileAccessEncrypted::get_position() const { return pos; }
-
-uint64_t FileAccessEncrypted::get_length() const { return data.size(); }
-
-bool FileAccessEncrypted::eof_reached() const { return eofed; }
-
-uint64_t FileAccessEncrypted::get_buffer(uint8_t* p_dst, uint64_t p_length) const
-{
-	ERR_FAIL_COND_V_MSG(writing, -1, "File has not been opened in read mode.");
-
-	if (!p_length) {
-		return 0;
-	}
-
-	ERR_FAIL_NULL_V(p_dst, -1);
-
-	uint64_t to_copy = MIN(p_length, get_length() - pos);
-
-	memcpy(p_dst, data.ptr() + pos, to_copy);
-	pos += to_copy;
-
-	if (to_copy < p_length) {
-		eofed = true;
-	}
-
-	return to_copy;
-}
-
-Error FileAccessEncrypted::get_error() const { return eofed ? ERR_FILE_EOF : OK; }
-
-bool FileAccessEncrypted::store_buffer(const uint8_t* p_src, uint64_t p_length)
-{
-	ERR_FAIL_COND_V_MSG(!writing, false, "File has not been opened in write mode.");
-
-	if (!p_length) {
-		return true;
-	}
-
-	ERR_FAIL_NULL_V(p_src, false);
-
-	if (pos + p_length >= get_length()) {
-		ERR_FAIL_COND_V(data.resize(pos + p_length) != OK, false);
-	}
-
-	memcpy(data.ptrw() + pos, p_src, p_length);
-	pos += p_length;
-
-	return true;
-}
-
-void FileAccessEncrypted::flush()
-{
-	ERR_FAIL_COND_MSG(!writing, "File has not been opened in write mode.");
-}
-
-bool FileAccessEncrypted::file_exists(const String& p_name)
-{
-	Ref<FileAccess> fa = FileAccess::open(p_name, FileAccess::READ);
-	if (fa.is_null()) {
-		return false;
-	}
-	return true;
-}
-
-uint64_t FileAccessEncrypted::_get_modified_time(const String& p_file)
-{
-	if (file.is_valid()) {
-		return file->get_modified_time(p_file);
-	}
-	else {
-		return 0;
-	}
-}
-
-uint64_t FileAccessEncrypted::_get_access_time(const String& p_file)
-{
-	if (file.is_valid()) {
-		return file->get_access_time(p_file);
-	}
-	else {
-		return 0;
-	}
-}
-
-int64_t FileAccessEncrypted::_get_size(const String& p_file)
-{
-	if (file.is_valid()) {
-		return file->get_size(p_file);
-	}
-	else {
-		return -1;
-	}
-}
-
-uint32_t FileAccessEncrypted::_get_unix_permissions(const String& p_file)
-{
-	if (file.is_valid()) {
-		return file->_get_unix_permissions(p_file);
-	}
-	return 0;
-}
-
-Error FileAccessEncrypted::_set_unix_permissions(const String& p_file, uint32_t p_permissions)
-{
-	if (file.is_valid()) {
-		return file->_set_unix_permissions(p_file, p_permissions);
-	}
-	return FAILED;
-}
-
-bool FileAccessEncrypted::_get_hidden_attribute(const String& p_file)
-{
-	if (file.is_valid()) {
-		return file->_get_hidden_attribute(p_file);
-	}
-	return false;
-}
-
-Error FileAccessEncrypted::_set_hidden_attribute(const String& p_file, bool p_hidden)
-{
-	if (file.is_valid()) {
-		return file->_set_hidden_attribute(p_file, p_hidden);
-	}
-	return FAILED;
-}
-
-bool FileAccessEncrypted::_get_read_only_attribute(const String& p_file)
-{
-	if (file.is_valid()) {
-		return file->_get_read_only_attribute(p_file);
-	}
-	return false;
-}
-
-Error FileAccessEncrypted::_set_read_only_attribute(const String& p_file, bool p_ro)
-{
-	if (file.is_valid()) {
-		return file->_set_read_only_attribute(p_file, p_ro);
-	}
-	return FAILED;
-}
-
-void FileAccessEncrypted::close() { _close(); }
-
-FileAccessEncrypted::~FileAccessEncrypted() { _close(); }
-
-// PackedData / PackSource / FileAccessPack / DirAccessPack
-
-void PackedData::initialize()
-{
-	if (data != nullptr) {
-		return;
-	}
-	data = memnew(Data);
-	std::get<3>(*data) = memnew(PackedDir);
-	add_pack_source(PACK_SOURCE_PCK);
-}
-
-void PackedData::finalize()
-{
-	if (data == nullptr) {
-		return;
-	}
-
-
-	if (std::get<3>(*data) != nullptr) {
-		_free_packed_dirs(std::get<3>(*data));
-	}
-	memdelete(data);
-	data = nullptr;
-}
-
-Error PackedData::add_pack(const String& p_path, bool p_replace_files, uint64_t p_offset,
-	const Vector<uint8_t>& p_decryption_key)
-{
-	ERR_FAIL_NULL_V(data, ERR_UNCONFIGURED);
-	for (int i = 0; i < std::get<2>(*data).size(); i++) {
-		if (pack_source_try_open_pack(std::get<2>(*data)[i], p_path, p_replace_files, p_offset, p_decryption_key)) {
-			return OK;
-		}
-	}
-
-	return ERR_FILE_UNRECOGNIZED;
-}
-
-void PackedData::add_path(const String& p_pkg_path, const String& p_path, uint64_t p_ofs,
-	uint64_t p_size, const uint8_t* p_md5, PackSourceType p_src, bool p_replace_files,
-	bool p_encrypted, bool p_bundle, bool p_delta, const String& p_salt)
-{
-	ERR_FAIL_NULL(data);
-	String simplified_path = p_path.simplify_path().trim_prefix("res://");
-	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
-
-	bool exists = std::get<0>(*data).has(pmd5);
-
-	PackedFile pf;
-	std::get<5>(pf) = p_encrypted;
-	std::get<6>(pf) = p_bundle;
-	std::get<7>(pf) = p_delta;
-	std::get<0>(pf) = p_pkg_path;
-	std::get<8>(pf) = p_salt;
-	std::get<1>(pf) = p_ofs;
-	std::get<2>(pf) = p_size;
-	for (int i = 0; i < 16; i++) {
-		std::get<3>(pf)[i] = p_md5[i];
-	}
-	std::get<4>(pf) = p_src;
-
-	if (p_delta) {
-		std::get<1>(*data)[pmd5].push_back(pf);
-	}
-	else if (!exists || p_replace_files) {
-		std::get<0>(*data)[pmd5] = pf;
-		std::get<1>(*data)[pmd5].clear();
-	}
-
-	if (!exists) {
-		// Search for directory.
-		PackedDir* cd = std::get<3>(*data);
-
-		if (simplified_path.contains_char('/')) { // In a subdirectory.
-			Vector<String> ds = simplified_path.get_base_dir().split("/");
-
-			for (int j = 0; j < ds.size(); j++) {
-				if (!cd->subdirs.has(ds[j])) {
-					PackedDir* pd = memnew(PackedDir);
-					pd->name = ds[j];
-					pd->parent = cd;
-					cd->subdirs[pd->name] = pd;
-					cd = pd;
-				}
-				else {
-					cd = cd->subdirs[ds[j]];
-				}
-			}
-		}
-		String filename = simplified_path.get_file();
-		// Don't add as a file if the path points to a directory.
-		if (!filename.is_empty()) {
-			cd->files.insert(filename);
-		}
-	}
-}
-
-void PackedData::remove_path(const String& p_path)
-{
-	ERR_FAIL_NULL(data);
-	String simplified_path = p_path.simplify_path().trim_prefix("res://");
-	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
-	if (!std::get<0>(*data).has(pmd5)) {
-		return;
-	}
-
-	// Search for directory.
-	PackedDir* cd = std::get<3>(*data);
-
-	if (simplified_path.contains_char('/')) { // In a subdirectory.
-		Vector<String> ds = simplified_path.get_base_dir().split("/");
-
-		for (int j = 0; j < ds.size(); j++) {
-			if (!cd->subdirs.has(ds[j])) {
-				return; // Subdirectory does not exist, do not bother creating.
-			}
-			else {
-				cd = cd->subdirs[ds[j]];
-			}
-		}
-	}
-
-	cd->files.erase(simplified_path.get_file());
-
-	std::get<0>(*data).erase(pmd5);
-}
-
-void PackedData::add_pack_source(PackSourceType p_source)
-{
-	ERR_FAIL_NULL(data);
-	std::get<2>(*data).push_back(p_source);
-}
-
-uint8_t* PackedData::get_file_hash(const String& p_path)
-{
-	ERR_FAIL_NULL_V(data, nullptr);
-	String simplified_path = p_path.simplify_path().trim_prefix("res://");
-	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
-	HashMap<PathMD5, PackedFile>::Iterator E = std::get<0>(*data).find(pmd5);
-	if (!E) {
-		return nullptr;
-	}
-
-	return std::get<3>(E->value).data();
-}
-
-Vector<PackedData::PackedFile> PackedData::get_delta_patches(const String& p_path)
-{
-	ERR_FAIL_NULL_V(data, Vector<PackedFile>());
-	String simplified_path = p_path.simplify_path().trim_prefix("res://");
-	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
-	HashMap<PathMD5, Vector<PackedFile>>::ConstIterator E =
-		std::get<1>(*data).find(pmd5);
-	if (!E) {
-		return Vector<PackedFile>();
-	}
-
-	return E->value;
-}
-
-bool PackedData::has_delta_patches(const String& p_path)
-{
-	if (data == nullptr) {
-		return false;
-	}
-	String simplified_path = p_path.simplify_path().trim_prefix("res://");
-	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
-	HashMap<PathMD5, Vector<PackedFile>>::ConstIterator E =
-		std::get<1>(*data).find(pmd5);
-	if (!E) {
-		return false;
-	}
-
-	return !E->value.is_empty();
-}
-
-HashSet<String> PackedData::get_file_paths()
-{
-	HashSet<String> file_paths;
-	ERR_FAIL_NULL_V(data, file_paths);
-	_get_file_paths(std::get<3>(*data), std::get<3>(*data)->name, file_paths);
-	return file_paths;
-}
-
-void PackedData::_get_file_paths(
-	PackedDir* p_dir, const String& p_parent_dir, HashSet<String>& r_paths)
-{
-	for (const String& E : p_dir->files) {
-		r_paths.insert(p_parent_dir.path_join(E));
-	}
-
-	for (const KeyValue<String, PackedDir*>& E : p_dir->subdirs) {
-		_get_file_paths(E.value, p_parent_dir.path_join(E.key), r_paths);
-	}
-}
-
-void PackedData::clear()
-{
-	ERR_FAIL_NULL(data);
-	std::get<0>(*data).clear();
-	std::get<1>(*data).clear();
-	_free_packed_dirs(std::get<3>(*data));
-	std::get<3>(*data) = memnew(PackedDir);
-}
-
-void PackedData::_free_packed_dirs(PackedDir* p_dir)
-{
-	for (const KeyValue<String, PackedDir*>& E : p_dir->subdirs) {
-		_free_packed_dirs(E.value);
-	}
-	memdelete(p_dir);
-}
-
-static bool _pack_source_try_open_pck(const String& p_path, bool p_replace_files, uint64_t p_offset,
-	const Vector<uint8_t>& p_decryption_key)
-{
-	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
-	if (f.is_null()) {
-		return false;
-	}
-
-	bool pck_header_found = false;
-
-	// Search for the header at the start offset - standalone PCK file.
-	f->seek(p_offset);
-	uint32_t magic = f->get_32();
-	if (magic == PACK_HEADER_MAGIC) {
-		pck_header_found = true;
-	}
-
-	// Search for the header in the executable "pck" section - self contained executable.
-	if (!pck_header_found) {
-		// Loading with offset feature not supported for self contained exe files.
-		if (p_offset != 0) {
-			ERR_FAIL_V_MSG(false, "Loading self-contained executable with offset not supported.");
-		}
-
-		int64_t pck_off = OS::get_embedded_pck_offset();
-		if (pck_off != 0) {
-			// Search for the header, in case PCK start and section have different alignment.
-			for (int i = 0; i < 8; i++) {
-				f->seek(pck_off);
-				magic = f->get_32();
-				if (magic == PACK_HEADER_MAGIC) {
-#ifdef DEBUG_ENABLED
-					print_verbose(
-						"PCK header found in executable pck section, loading from offset 0x" +
-						String::num_int64(pck_off - 4, 16));
-#endif
-					pck_header_found = true;
-					break;
-				}
-				pck_off++;
-			}
-		}
-	}
-
-	// Search for the header at the end of file - self contained executable.
-	if (!pck_header_found) {
-		// Loading with offset feature not supported for self contained exe files.
-		if (p_offset != 0) {
-			ERR_FAIL_V_MSG(false, "Loading self-contained executable with offset not supported.");
-		}
-
-		f->seek_end();
-		f->seek(f->get_position() - 4);
-		magic = f->get_32();
-
-		if (magic == PACK_HEADER_MAGIC) {
-			f->seek(f->get_position() - 12);
-			uint64_t ds = f->get_64();
-			f->seek(f->get_position() - ds - 8);
-			magic = f->get_32();
-			if (magic == PACK_HEADER_MAGIC) {
-#ifdef DEBUG_ENABLED
-				print_verbose("PCK header found at the end of executable, loading from offset 0x" +
-							  String::num_int64(f->get_position() - 4, 16));
-#endif
-				pck_header_found = true;
-			}
-		}
-	}
-
-	if (!pck_header_found) {
-		return false;
-	}
-
-	int64_t pck_start_pos = f->get_position() - 4;
-
-	// Read header.
-	uint32_t version = f->get_32();
-	uint32_t ver_major = f->get_32();
-	uint32_t ver_minor = f->get_32();
-	uint32_t ver_patch = f->get_32(); // Not used for validation.
-
-	ERR_FAIL_COND_V_MSG(version != PACK_FORMAT_VERSION_V4 && version != PACK_FORMAT_VERSION_V3 &&
-							version != PACK_FORMAT_VERSION_V2,
-		false, vformat("Pack version unsupported: %d.", version));
-	ERR_FAIL_COND_V_MSG(ver_major > VLTR_VERSION_MAJOR ||
-							(ver_major == VLTR_VERSION_MAJOR && ver_minor > VLTR_VERSION_MINOR),
-		false,
-		vformat("Pack created with a newer version of the engine: %d.%d.%d.", ver_major, ver_minor,
-			ver_patch));
-
-	uint32_t pack_flags = f->get_32();
-	bool enc_directory = (pack_flags & PACK_DIR_ENCRYPTED);
-	bool rel_filebase = (pack_flags & PACK_REL_FILEBASE); // Note: Always enabled for V3.
-	bool sparse_bundle = (pack_flags & PACK_SPARSE_BUNDLE);
-	String salt;
-
-	uint64_t file_base = f->get_64();
-	if ((version == PACK_FORMAT_VERSION_V4) || (version == PACK_FORMAT_VERSION_V3) ||
-		(version == PACK_FORMAT_VERSION_V2 && rel_filebase)) {
-		file_base += pck_start_pos;
-	}
-
-	if (version == PACK_FORMAT_VERSION_V3 || version == PACK_FORMAT_VERSION_V4) {
-		// V3/V4: Read directory offset and skip reserved part of the header.
-		uint64_t dir_offset = f->get_64() + pck_start_pos;
-		if (sparse_bundle && enc_directory && version == PACK_FORMAT_VERSION_V4) {
-			// V4: Read encrypted directory salt.
-			Vector<uint8_t> salt_data = f->get_buffer(32);
-			salt.append_latin1(Span((const char*)salt_data.ptr(), salt_data.size()));
-		}
-		f->seek(dir_offset);
-	}
-	else if (version == PACK_FORMAT_VERSION_V2) {
-		// V2: Directory directly after the header.
-		for (int i = 0; i < 16; i++) {
-			f->get_32(); // Reserved.
-		}
-	}
-
-	// Read directory.
-	int file_count = f->get_32();
-	if (enc_directory) {
-		Ref<FileAccessEncrypted> fae;
-		fae.instantiate();
-		ERR_FAIL_COND_V_MSG(fae.is_null(), false, "Can't open encrypted pack directory.");
-
-		Vector<uint8_t> key;
-#ifdef TOOLS_ENABLED
-		if (!p_decryption_key.is_empty()) {
-			ERR_FAIL_COND_V_MSG(
-				p_decryption_key.size() != 32, false, "Decryption key must be 256-bit.");
-		}
-		else
-#endif
-		{
-			key.resize(32);
-		}
-
-		Error err = fae->open_and_parse(f, key, FileAccessEncrypted::MODE_READ, false);
-		ERR_FAIL_COND_V_MSG(err, false, "Can't open encrypted pack directory.");
-		f = fae;
-	}
-
-	for (int i = 0; i < file_count; i++) {
-		uint32_t sl = f->get_32();
-		CharString cs;
-		cs.resize_uninitialized(sl + 1);
-		f->get_buffer((uint8_t*)cs.ptr(), sl);
-		cs[sl] = 0;
-
-		String path = String::utf8(cs.ptr(), sl);
-		uint64_t ofs = f->get_64();
-		uint64_t size = f->get_64();
-		uint8_t md5[16];
-		f->get_buffer(md5, 16);
-		uint32_t flags = f->get_32();
-
-		if (flags & PACK_FILE_REMOVAL) { // The file was removed.
-			PackedData::remove_path(path);
-		}
-		else {
-			PackedData::add_path(p_path, path, file_base + ofs, size, md5, PACK_SOURCE_PCK, p_replace_files,
-				(flags & PACK_FILE_ENCRYPTED), sparse_bundle, (flags & PACK_FILE_DELTA), salt);
-		}
-	}
-
-	return true;
-}
-
-static void _pack_source_add_directory(const String& p_path, bool p_replace_files)
-{
-	Ref<DirAccess> da = DirAccess::open(p_path);
-	if (da.is_null()) {
-		return;
-	}
-	da->set_include_hidden(true);
-
-	for (const String& file_name : da->get_files()) {
-		String file_path = p_path.path_join(file_name);
-		uint8_t md5[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-		PackedData::add_path(
-			p_path, file_path, 0, 0, md5, PACK_SOURCE_DIRECTORY, p_replace_files, false, false, false);
-	}
-
-	for (const String& sub_dir_name : da->get_directories()) {
-		String sub_dir_path = p_path.path_join(sub_dir_name);
-		_pack_source_add_directory(sub_dir_path, p_replace_files);
-	}
-}
-
-bool PackedData::pack_source_try_open_pack(PackSourceType p_type, const String& p_path, bool p_replace_files, uint64_t p_offset,
-	const Vector<uint8_t>& p_decryption_key)
-{
-	switch (p_type) {
-	case PACK_SOURCE_PCK:
-		return _pack_source_try_open_pck(p_path, p_replace_files, p_offset, p_decryption_key);
-	case PACK_SOURCE_DIRECTORY:
-		ERR_FAIL_COND_V_MSG(p_offset != 0, false,
-			"Invalid PCK data. Note that loading files with a non-zero offset isn't supported with directories.");
-		if (p_path != "res://") {
-			return false;
-		}
-		_pack_source_add_directory(p_path, p_replace_files);
-		return true;
-	case PACK_SOURCE_ZIP:
-#ifdef MINIZIP_ENABLED
-		return ZipArchive::try_open_pack(p_path, p_replace_files, p_offset, PACK_SOURCE_ZIP, p_decryption_key);
-#else
-		return false;
-#endif
-	}
-	return false;
-}
-
-Ref<FileAccess> PackedData::pack_source_get_file(
-	PackSourceType p_type, const String& p_path, PackedData::PackedFile* p_file, const Vector<uint8_t>& p_decryption_key)
-{
-	switch (p_type) {
-	case PACK_SOURCE_PCK: {
-		Ref<FileAccess> file(memnew(FileAccessPack(p_path, *p_file, p_decryption_key)));
-		if (PackedData::has_delta_patches(p_path)) {
-			Ref<FileAccessPatched> file_patched;
-			file_patched.instantiate();
-			Error err = file_patched->open_custom(file);
-			ERR_FAIL_COND_V(err != OK, Ref<FileAccess>());
-			file = file_patched;
-		}
-		return file;
-	}
-	case PACK_SOURCE_DIRECTORY: {
-		Ref<FileAccess> ret = FileAccess::create_for_path(p_path);
-		ret->reopen(p_path, FileAccess::READ);
-		return ret;
-	}
-	case PACK_SOURCE_ZIP:
-#ifdef MINIZIP_ENABLED
-		return ZipArchive::get_file(p_path, p_file, p_decryption_key);
-#else
-		return Ref<FileAccess>();
-#endif
-	}
-	return Ref<FileAccess>();
-}
-
-Error FileAccessPack::open_internal(const String& p_path, int p_mode_flags)
-{
-	ERR_PRINT("Can't open pack-referenced file.");
-	return ERR_UNAVAILABLE;
-}
-
-bool FileAccessPack::is_open() const
-{
-	if (f.is_valid()) {
-		return f->is_open();
-	}
-	else {
-		return false;
-	}
-}
-
-void FileAccessPack::seek(uint64_t p_position)
-{
-	ERR_FAIL_COND_MSG(f.is_null(), "File must be opened before use.");
-
-	if (p_position > std::get<2>(pf)) {
-		eof = true;
-	}
-	else {
-		eof = false;
-	}
-
-	f->seek(off + p_position);
-	pos = p_position;
-}
-
-void FileAccessPack::seek_end(int64_t p_position) { seek(std::get<2>(pf) + p_position); }
-
-uint64_t FileAccessPack::get_position() const { return pos; }
-
-uint64_t FileAccessPack::get_length() const { return std::get<2>(pf); }
-
-bool FileAccessPack::eof_reached() const { return eof; }
-
-uint64_t FileAccessPack::get_buffer(uint8_t* p_dst, uint64_t p_length) const
-{
-	ERR_FAIL_COND_V_MSG(f.is_null(), -1, "File must be opened before use.");
-	ERR_FAIL_COND_V(!p_dst && p_length > 0, -1);
-
-	if (eof) {
-		return 0;
-	}
-
-	int64_t to_read = p_length;
-	if (to_read + pos > std::get<2>(pf)) {
-		eof = true;
-		to_read = (int64_t)std::get<2>(pf) - (int64_t)pos;
-	}
-
-	pos += to_read;
-
-	if (to_read <= 0) {
-		return 0;
-	}
-	f->get_buffer(p_dst, to_read);
-
-	return to_read;
-}
-
-void FileAccessPack::set_big_endian(bool p_big_endian)
-{
-	ERR_FAIL_COND_MSG(f.is_null(), "File must be opened before use.");
-
-	FileAccess::set_big_endian(p_big_endian);
-	f->set_big_endian(p_big_endian);
-}
-
-Error FileAccessPack::get_error() const
-{
-	if (eof) {
-		return ERR_FILE_EOF;
-	}
-	return OK;
-}
-
-void FileAccessPack::flush() { ERR_FAIL(); }
-
-bool FileAccessPack::store_buffer(const uint8_t* p_src, uint64_t p_length) { ERR_FAIL_V(false); }
-
-bool FileAccessPack::file_exists(const String& p_name) { return false; }
-
-void FileAccessPack::close() { f = Ref<FileAccess>(); }
-
-FileAccessPack::FileAccessPack(const String& p_path, const PackedData::PackedFile& p_file,
-	const Vector<uint8_t>& p_decryption_key)
-{
-	path = p_path;
-	pf = p_file;
-	if (std::get<6>(pf)) {
-		String simplified_path = p_path.simplify_path();
-		String path_to_load = simplified_path;
-#ifdef TOOLS_ENABLED
-		if (!std::get<8>(pf).is_empty()) {
-			path_to_load =
-				std::get<0>(pf).get_base_dir().path_join((simplified_path + std::get<8>(pf)).sha256_text());
-		}
-		else {
-			path_to_load = std::get<0>(pf).get_base_dir().path_join(simplified_path.replace("res://", ""));
-		}
-#else
-		if (!std::get<8>(pf).is_empty()) {
-			path_to_load = "res://" + (simplified_path + std::get<8>(pf)).sha256_text();
-		}
-#endif
-		Error err = OK;
-		f = FileAccess::open(path_to_load, FileAccess::READ | FileAccess::SKIP_PACK, &err);
-		ERR_FAIL_COND_MSG(err != OK,
-			vformat(
-				R"(Can't open pack-referenced file "%s" from sparse pack "%s" due to error "%s".)",
-				simplified_path, std::get<0>(pf), error_names[err]));
-		off = 0; // For the sparse pack offset is always zero.
-	}
-	else {
-		Error err = OK;
-		f = FileAccess::open(std::get<0>(pf), FileAccess::READ, &err);
-		ERR_FAIL_COND_MSG(err != OK,
-			vformat(R"(Can't open pack-referenced file "%s" from pack "%s" due to error "%s".)",
-				p_path, std::get<0>(pf), error_names[err]));
-		f->seek(std::get<1>(pf));
-		off = std::get<1>(pf);
-	}
-
-	if (std::get<5>(pf)) {
-		Ref<FileAccessEncrypted> fae;
-		fae.instantiate();
-		ERR_FAIL_COND_MSG(fae.is_null(),
-			vformat(R"(Can't open encrypted pack-referenced file "%s" from pack "%s".)", p_path,
-				std::get<0>(pf)));
-
-		Vector<uint8_t> key;
-		key.resize(32);
-
-		Error err = fae->open_and_parse(f, key, FileAccessEncrypted::MODE_READ, false);
-		ERR_FAIL_COND_MSG(err != OK,
-			vformat(
-				R"(Can't open encrypted pack-referenced file "%s" from pack "%s" due to error "%s".)",
-				p_path, std::get<0>(pf), error_names[err]));
-		f = fae;
-		off = 0;
-	}
-	pos = 0;
-	eof = false;
-}
-
-Error DirAccessPack::list_dir_begin()
-{
-	list_dirs.clear();
-	list_files.clear();
-
-	for (const KeyValue<String, PackedData::PackedDir*>& E : current->subdirs) {
-		list_dirs.push_back(E.key);
-	}
-
-	for (const String& E : current->files) {
-		list_files.push_back(E);
-	}
-
-	return OK;
-}
-
-String DirAccessPack::get_next()
-{
-	if (list_dirs.size()) {
-		cdir = true;
-		String d = list_dirs.front()->get();
-		list_dirs.pop_front();
-		return d;
-	}
-	else if (list_files.size()) {
-		cdir = false;
-		String f = list_files.front()->get();
-		list_files.pop_front();
-		return f;
-	}
-	else {
-		return String();
-	}
-}
-
-bool DirAccessPack::current_is_dir() const { return cdir; }
-
-bool DirAccessPack::current_is_hidden() const { return false; }
-
-void DirAccessPack::list_dir_end()
-{
-	list_dirs.clear();
-	list_files.clear();
-}
-
-int DirAccessPack::get_drive_count() { return 0; }
-
-String DirAccessPack::get_drive(int p_drive) { return ""; }
-
-PackedData::PackedDir* DirAccessPack::_find_dir(const String& p_dir)
-{
-	String nd = p_dir.replace_char('\\', '/');
-
-	// Special handling since simplify_path() will forbid it
-	if (p_dir == "..") {
-		return current->parent;
-	}
-
-	bool absolute = false;
-	if (nd.begins_with("res://")) {
-		nd = nd.replace_first("res://", "");
-		absolute = true;
-	}
-
-	nd = nd.simplify_path();
-
-	if (nd.is_empty()) {
-		nd = ".";
-	}
-
-	if (nd.begins_with("/")) {
-		nd = nd.replace_first("/", "");
-		absolute = true;
-	}
-
-	Vector<String> paths = nd.split("/");
-
-	PackedData::PackedDir* pd;
-
-	if (absolute) {
-		pd = PackedData::data ? std::get<3>(*PackedData::data) : nullptr;
-	}
-	else {
-		pd = current;
-	}
-
-	if (!pd) {
-		return nullptr;
-	}
-
-	for (int i = 0; i < paths.size(); i++) {
-		const String& p = paths[i];
-		if (p == ".") {
-			continue;
-		}
-		else if (p == "..") {
-			if (pd->parent) {
-				pd = pd->parent;
-			}
-		}
-		else if (pd->subdirs.has(p)) {
-			pd = pd->subdirs[p];
-		}
-		else {
-			return nullptr;
-		}
-	}
-
-	return pd;
-}
-
-Error DirAccessPack::change_dir(String p_dir)
-{
-	PackedData::PackedDir* pd = _find_dir(p_dir);
-	if (pd) {
-		current = pd;
-		return OK;
-	}
-	else {
-		return ERR_INVALID_PARAMETER;
-	}
-}
-
-String DirAccessPack::get_current_dir(bool p_include_drive) const
-{
-	PackedData::PackedDir* pd = current;
-	String p = current->name;
-
-	while (pd->parent) {
-		pd = pd->parent;
-		p = pd->name.path_join(p);
-	}
-
-	return "res://" + p;
-}
-
-bool DirAccessPack::file_exists(String p_file)
-{
-	PackedData::PackedDir* pd = _find_dir(p_file.get_base_dir());
-	if (!pd) {
-		return false;
-	}
-	return pd->files.has(p_file.get_file());
-}
-
-bool DirAccessPack::dir_exists(String p_dir) { return _find_dir(p_dir) != nullptr; }
-
-Error DirAccessPack::make_dir(String p_dir) { return ERR_UNAVAILABLE; }
-
-Error DirAccessPack::rename(String p_from, String p_to) { return ERR_UNAVAILABLE; }
-
-Error DirAccessPack::remove(String p_name) { return ERR_UNAVAILABLE; }
-
-uint64_t DirAccessPack::get_space_left() { return 0; }
-
-String DirAccessPack::get_filesystem_type() const { return "PCK"; }
-
-DirAccessPack::DirAccessPack()
-{
-	current = PackedData::data ? std::get<3>(*PackedData::data) : nullptr;
-}
-
-// ZipArchive / PackedSourceZIP / FileAccessZip
-
-#ifdef MINIZIP_ENABLED
-
-extern "C" {
-
-static void* godot_open(voidpf p_opaque, const char* p_fname, int p_mode)
-{
-	if (p_mode & ZLIB_FILEFUNC_MODE_WRITE) {
-		return nullptr;
-	}
-
-	Ref<FileAccess> f = FileAccess::open(String::utf8(p_fname), FileAccess::READ);
-	ERR_FAIL_COND_V(f.is_null(), nullptr);
-
-	f->reference();
-	return f.ptr();
-}
-
-static uLong godot_read(voidpf p_opaque, voidpf p_stream, void* r_buf, uLong p_size)
-{
-	((FileAccess*)p_stream)->get_buffer((uint8_t*)r_buf, p_size);
-	return p_size;
-}
-
-static uLong godot_write(voidpf p_opaque, voidpf p_stream, const void* p_buf, uLong p_size)
-{
-	return 0;
-}
-
-static long godot_tell(voidpf p_opaque, voidpf p_stream)
-{
-	return ((FileAccess*)p_stream)->get_position();
-}
-
-static long godot_seek(voidpf p_opaque, voidpf p_stream, uLong p_offset, int p_origin)
-{
-	FileAccess* fa = (FileAccess*)p_stream;
-
-	uint64_t pos = p_offset;
-	switch (p_origin) {
-	case ZLIB_FILEFUNC_SEEK_CUR:
-		pos = fa->get_position() + p_offset;
-		break;
-	case ZLIB_FILEFUNC_SEEK_END:
-		pos = fa->get_length() + p_offset;
-		break;
-	default:
-		break;
-	}
-
-	fa->seek(pos);
-	return 0;
-}
-
-static int godot_close(voidpf p_opaque, voidpf p_stream)
-{
-	FileAccess* fa = (FileAccess*)p_stream;
-	if (fa && fa->unreference()) {
-		memdelete(fa);
-	}
-	return 0;
-}
-
-static int godot_testerror(voidpf p_opaque, voidpf p_stream)
-{
-	return ((FileAccess*)p_stream)->get_error() != OK ? 1 : 0;
-}
-
-static voidpf godot_alloc(voidpf p_opaque, uInt p_items, uInt p_size)
-{
-	return memalloc((size_t)p_items * p_size);
-}
-
-static void godot_free(voidpf p_opaque, voidpf r_address) { memfree(r_address); }
-} // extern "C"
-
-void ZipArchive::initialize()
-{
-	if (data == nullptr) {
-		data = memnew(Data);
-	}
-}
-
-void ZipArchive::finalize()
-{
-	if (data != nullptr) {
-		data->first.clear();
-		memdelete(data);
-		data = nullptr;
-	}
-}
-
-void ZipArchive::close_handle(unzFile p_file)
-{
-	ERR_FAIL_NULL_MSG(p_file, "Cannot close a file if none is open.");
-	unzCloseCurrentFile(p_file);
-	unzClose(p_file);
-}
-
-unzFile ZipArchive::get_file_handle(const String& p_file)
-{
-	ERR_FAIL_NULL_V(data, nullptr);
-	ERR_FAIL_COND_V_MSG(!file_exists(p_file), nullptr, vformat("File '%s' doesn't exist.", p_file));
-	File file = data->second[p_file];
-
-	zlib_filefunc_def io;
-	memset(&io, 0, sizeof(io));
-
-	io.opaque = nullptr;
-	io.zopen_file = godot_open;
-	io.zread_file = godot_read;
-	io.zwrite_file = godot_write;
-
-	io.ztell_file = godot_tell;
-	io.zseek_file = godot_seek;
-	io.zclose_file = godot_close;
-	io.zerror_file = godot_testerror;
-
-	io.alloc_mem = godot_alloc;
-	io.free_mem = godot_free;
-
-	unzFile pkg = unzOpen2(data->first[file.first].utf8().get_data(), &io);
-	ERR_FAIL_NULL_V_MSG(
-		pkg, nullptr, vformat("Cannot open file '%s'.", data->first[file.first]));
-	int unz_err = unzGoToFilePos(pkg, &file.second);
-	if (unz_err != UNZ_OK || unzOpenCurrentFile(pkg) != UNZ_OK) {
-		unzClose(pkg);
-		ERR_FAIL_V(nullptr);
-	}
-
-	return pkg;
-}
-
-bool ZipArchive::try_open_pack(const String& p_path, bool p_replace_files, uint64_t p_offset,
-	PackSourceType p_source, const Vector<uint8_t>& p_decryption_key)
-{
-	(void)p_decryption_key;
-	initialize();
-	ERR_FAIL_NULL_V(data, false);
-
-	// load with offset feature only supported for PCK files
-	ERR_FAIL_COND_V_MSG(p_offset != 0, false,
-		"Invalid PCK data. Note that loading files with a non-zero offset isn't supported with ZIP "
-		"archives.");
-
-	if (p_path.get_extension().nocasecmp_to("zip") != 0 &&
-		p_path.get_extension().nocasecmp_to("pcz") != 0) {
-		return false;
-	}
-
-	zlib_filefunc_def io;
-	memset(&io, 0, sizeof(io));
-
-	io.opaque = nullptr;
-	io.zopen_file = godot_open;
-	io.zread_file = godot_read;
-	io.zwrite_file = godot_write;
-
-	io.ztell_file = godot_tell;
-	io.zseek_file = godot_seek;
-	io.zclose_file = godot_close;
-	io.zerror_file = godot_testerror;
-
-	unzFile zfile = unzOpen2(p_path.utf8().get_data(), &io);
-	ERR_FAIL_NULL_V(zfile, false);
-
-	unz_global_info64 gi;
-	int err = unzGetGlobalInfo64(zfile, &gi);
-	ERR_FAIL_COND_V(err != UNZ_OK, false);
-
-	data->first.push_back(p_path);
-	int pkg_num = data->first.size() - 1;
-
-	for (uint64_t i = 0; i < gi.number_entry; i++) {
-		char filename_inzip[256];
-
-		unz_file_info64 file_info;
-		err = unzGetCurrentFileInfo64(
-			zfile, &file_info, filename_inzip, sizeof(filename_inzip), nullptr, 0, nullptr, 0);
-		ERR_CONTINUE(err != UNZ_OK);
-
-		File f;
-		f.first = pkg_num;
-		unzGetFilePos(zfile, &f.second);
-
-		String fname = String("res://") + String::utf8(filename_inzip);
-		data->second[fname] = f;
-
-		uint8_t md5[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-		PackedData::add_path(p_path, fname, 1, 0, md5, p_source, p_replace_files, false);
-
-		if ((i + 1) < gi.number_entry) {
-			unzGoToNextFile(zfile);
-		}
-	}
-
-	unzClose(zfile);
-
-	return true;
-}
-
-bool ZipArchive::file_exists(const String& p_name)
-{
-	return data != nullptr && data->second.has(p_name);
-}
-
-Ref<FileAccess> ZipArchive::get_file(
-	const String& p_path, PackedData::PackedFile* p_file, const Vector<uint8_t>& p_decryption_key)
-{
-	(void)p_decryption_key;
-	return memnew(FileAccessZip(p_path, *p_file));
-}
-
-Error FileAccessZip::open_internal(const String& p_path, int p_mode_flags)
-{
-	_close();
-
-	ERR_FAIL_COND_V(p_mode_flags & FileAccess::WRITE, FAILED);
-	ERR_FAIL_COND_V(!ZipArchive::is_initialized(), FAILED);
-	zfile = ZipArchive::get_file_handle(p_path);
-	ERR_FAIL_NULL_V(zfile, FAILED);
-
-	int err = unzGetCurrentFileInfo64(zfile, &file_info, nullptr, 0, nullptr, 0, nullptr, 0);
-	ERR_FAIL_COND_V(err != UNZ_OK, FAILED);
-
-	return OK;
-}
-
-void FileAccessZip::_close()
-{
-	if (!zfile) {
-		return;
-	}
-
-	ZipArchive::close_handle(zfile);
-	zfile = nullptr;
-}
-
-bool FileAccessZip::is_open() const { return zfile != nullptr; }
-
-void FileAccessZip::seek(uint64_t p_position)
-{
-	ERR_FAIL_NULL(zfile);
-	unzSeekCurrentFile(zfile, p_position);
-}
-
-void FileAccessZip::seek_end(int64_t p_position)
-{
-	ERR_FAIL_NULL(zfile);
-	unzSeekCurrentFile(zfile, get_length() + p_position);
-}
-
-uint64_t FileAccessZip::get_position() const
-{
-	ERR_FAIL_NULL_V(zfile, 0);
-	return unztell64(zfile);
-}
-
-uint64_t FileAccessZip::get_length() const
-{
-	ERR_FAIL_NULL_V(zfile, 0);
-	return file_info.uncompressed_size;
-}
-
-bool FileAccessZip::eof_reached() const
-{
-	ERR_FAIL_NULL_V(zfile, true);
-	return at_eof;
-}
-
-uint64_t FileAccessZip::get_buffer(uint8_t* p_dst, uint64_t p_length) const
-{
-	ERR_FAIL_COND_V(!p_dst && p_length > 0, -1);
-	ERR_FAIL_NULL_V(zfile, -1);
-
-	at_eof = unzeof(zfile);
-	if (at_eof) {
-		return 0;
-	}
-	int64_t read = unzReadCurrentFile(zfile, p_dst, p_length);
-	ERR_FAIL_COND_V(read < 0, read);
-	if ((uint64_t)read < p_length) {
-		at_eof = true;
-	}
-	return read;
-}
-
-Error FileAccessZip::get_error() const
-{
-	if (!zfile) {
-		return ERR_UNCONFIGURED;
-	}
-	if (eof_reached()) {
-		return ERR_FILE_EOF;
-	}
-
-	return OK;
-}
-
-void FileAccessZip::flush() { ERR_FAIL(); }
-
-bool FileAccessZip::store_buffer(const uint8_t* p_src, uint64_t p_length) { ERR_FAIL_V(false); }
-
-bool FileAccessZip::file_exists(const String& p_name) { return false; }
-
-void FileAccessZip::close() { _close(); }
-
-FileAccessZip::FileAccessZip(const String& p_path, const PackedData::PackedFile& p_file)
-{
-	open_internal(p_path, FileAccess::READ);
-}
-
-FileAccessZip::~FileAccessZip() { _close(); }
-
-#endif // MINIZIP_ENABLED
-
-Error StreamPeer::_put_data(const Vector<uint8_t>& p_data)
-{
-	int len = p_data.size();
-	if (len == 0) {
-		return OK;
-	}
-	const uint8_t* r = p_data.ptr();
-	return put_data(&r[0], len);
-}
-
-void StreamPeer::set_big_endian(bool p_big_endian) { big_endian = p_big_endian; }
-
-bool StreamPeer::is_big_endian_enabled() const { return big_endian; }
-
-void StreamPeer::put_u8(uint8_t p_val) { put_data((const uint8_t*)&p_val, 1); }
-
-void StreamPeer::put_8(int8_t p_val) { put_data((const uint8_t*)&p_val, 1); }
-
-void StreamPeer::put_u16(uint16_t p_val)
-{
-	if (big_endian) {
-		p_val = BSWAP16(p_val);
-	}
-	uint8_t buf[2];
-	encode_uint16(p_val, buf);
-	put_data(buf, 2);
-}
-
-void StreamPeer::put_16(int16_t p_val)
-{
-	if (big_endian) {
-		p_val = BSWAP16(p_val);
-	}
-	uint8_t buf[2];
-	encode_uint16(p_val, buf);
-	put_data(buf, 2);
-}
-
-void StreamPeer::put_u32(uint32_t p_val)
-{
-	if (big_endian) {
-		p_val = BSWAP32(p_val);
-	}
-	uint8_t buf[4];
-	encode_uint32(p_val, buf);
-	put_data(buf, 4);
-}
-
-void StreamPeer::put_32(int32_t p_val)
-{
-	if (big_endian) {
-		p_val = BSWAP32(p_val);
-	}
-	uint8_t buf[4];
-	encode_uint32(p_val, buf);
-	put_data(buf, 4);
-}
-
-void StreamPeer::put_u64(uint64_t p_val)
-{
-	if (big_endian) {
-		p_val = BSWAP64(p_val);
-	}
-	uint8_t buf[8];
-	encode_uint64(p_val, buf);
-	put_data(buf, 8);
-}
-
-void StreamPeer::put_64(int64_t p_val)
-{
-	if (big_endian) {
-		p_val = BSWAP64(p_val);
-	}
-	uint8_t buf[8];
-	encode_uint64(p_val, buf);
-	put_data(buf, 8);
-}
-
-void StreamPeer::put_half(float p_val)
-{
-	uint8_t buf[2];
-
-	encode_half(p_val, buf);
-	uint16_t* p16 = (uint16_t*)buf;
-	if (big_endian) {
-		*p16 = BSWAP16(*p16);
-	}
-
-	put_data(buf, 2);
-}
-
-void StreamPeer::put_float(float p_val)
-{
-	uint8_t buf[4];
-
-	encode_float(p_val, buf);
-	if (big_endian) {
-		uint32_t* p32 = (uint32_t*)buf;
-		*p32 = BSWAP32(*p32);
-	}
-
-	put_data(buf, 4);
-}
-
-void StreamPeer::put_double(double p_val)
-{
-	uint8_t buf[8];
-
-	encode_double(p_val, buf);
-	if (big_endian) {
-		uint64_t* p64 = (uint64_t*)buf;
-		*p64 = BSWAP64(*p64);
-	}
-
-	put_data(buf, 8);
-}
-
-void StreamPeer::put_string(const String& p_string)
-{
-	CharString cs = p_string.ascii();
-	put_u32(cs.length());
-	put_data((const uint8_t*)cs.get_data(), cs.length());
-}
-
-void StreamPeer::put_utf8_string(const String& p_string)
-{
-	CharString cs = p_string.utf8();
-	put_u32(cs.length());
-	put_data((const uint8_t*)cs.get_data(), cs.length());
-}
-
-uint8_t StreamPeer::get_u8()
-{
-	uint8_t buf[1] = {};
-	get_data(buf, 1);
-	return buf[0];
-}
-
-int8_t StreamPeer::get_8()
-{
-	uint8_t buf[1] = {};
-	get_data(buf, 1);
-	return int8_t(buf[0]);
-}
-
-uint16_t StreamPeer::get_u16()
-{
-	uint8_t buf[2];
-	get_data(buf, 2);
-
-	uint16_t r = decode_uint16(buf);
-	if (big_endian) {
-		r = BSWAP16(r);
-	}
-
-	return r;
-}
-
-int16_t StreamPeer::get_16()
-{
-	uint8_t buf[2];
-	get_data(buf, 2);
-
-	uint16_t r = decode_uint16(buf);
-	if (big_endian) {
-		r = BSWAP16(r);
-	}
-
-	return int16_t(r);
-}
-
-uint32_t StreamPeer::get_u32()
-{
-	uint8_t buf[4];
-	get_data(buf, 4);
-
-	uint32_t r = decode_uint32(buf);
-	if (big_endian) {
-		r = BSWAP32(r);
-	}
-
-	return r;
-}
-
-int32_t StreamPeer::get_32()
-{
-	uint8_t buf[4];
-	get_data(buf, 4);
-
-	uint32_t r = decode_uint32(buf);
-	if (big_endian) {
-		r = BSWAP32(r);
-	}
-
-	return int32_t(r);
-}
-
-uint64_t StreamPeer::get_u64()
-{
-	uint8_t buf[8];
-	get_data(buf, 8);
-
-	uint64_t r = decode_uint64(buf);
-	if (big_endian) {
-		r = BSWAP64(r);
-	}
-
-	return r;
-}
-
-int64_t StreamPeer::get_64()
-{
-	uint8_t buf[8];
-	get_data(buf, 8);
-
-	uint64_t r = decode_uint64(buf);
-	if (big_endian) {
-		r = BSWAP64(r);
-	}
-
-	return int64_t(r);
-}
-
-float StreamPeer::get_half()
-{
-	uint8_t buf[2];
-	get_data(buf, 2);
-
-	if (big_endian) {
-		uint16_t* p16 = (uint16_t*)buf;
-		*p16 = BSWAP16(*p16);
-	}
-
-	return decode_half(buf);
-}
-
-float StreamPeer::get_float()
-{
-	uint8_t buf[4];
-	get_data(buf, 4);
-
-	if (big_endian) {
-		uint32_t* p32 = (uint32_t*)buf;
-		*p32 = BSWAP32(*p32);
-	}
-
-	return decode_float(buf);
-}
-
-double StreamPeer::get_double()
-{
-	uint8_t buf[8];
-	get_data(buf, 8);
-
-	if (big_endian) {
-		uint64_t* p64 = (uint64_t*)buf;
-		*p64 = BSWAP64(*p64);
-	}
-
-	return decode_double(buf);
-}
-
-String StreamPeer::get_string(int p_bytes)
-{
-	if (p_bytes < 0) {
-		p_bytes = get_32();
-	}
-	ERR_FAIL_COND_V(p_bytes < 0, String());
-
-	Vector<char> buf;
-	Error err = buf.resize(p_bytes + 1);
-	ERR_FAIL_COND_V(err != OK, String());
-	err = get_data((uint8_t*)&buf[0], p_bytes);
-	ERR_FAIL_COND_V(err != OK, String());
-	buf.write[p_bytes] = 0;
-	return buf.ptr();
-}
-
-String StreamPeer::get_utf8_string(int p_bytes)
-{
-	if (p_bytes < 0) {
-		p_bytes = get_32();
-	}
-	ERR_FAIL_COND_V(p_bytes < 0, String());
-
-	Vector<uint8_t> buf;
-	Error err = buf.resize(p_bytes);
-	ERR_FAIL_COND_V(err != OK, String());
-	err = get_data(buf.ptrw(), p_bytes);
-	ERR_FAIL_COND_V(err != OK, String());
-
-	return String::utf8((const char*)buf.ptr(), buf.size());
-}
-
-Error StreamPeerBuffer::put_data(const uint8_t* p_data, int p_bytes)
-{
-	if (p_bytes <= 0 || !p_data) {
-		return OK;
-	}
-
-	if (pointer + p_bytes > data.size()) {
-		data.resize(pointer + p_bytes);
-	}
-
-	uint8_t* w = data.ptrw();
-	memcpy(&w[pointer], p_data, p_bytes);
-
-	pointer += p_bytes;
-	return OK;
-}
-
-Error StreamPeerBuffer::put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
-{
-	r_sent = p_bytes;
-	return put_data(p_data, p_bytes);
-}
-
-Error StreamPeerBuffer::get_data(uint8_t* p_buffer, int p_bytes)
-{
-	int recv;
-	get_partial_data(p_buffer, p_bytes, recv);
-	if (recv != p_bytes) {
-		return ERR_INVALID_PARAMETER;
-	}
-
-	return OK;
-}
-
-Error StreamPeerBuffer::get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
-{
-	if (!p_bytes) {
-		r_received = 0;
-		return OK;
-	}
-
-	if (pointer + p_bytes > data.size()) {
-		r_received = data.size() - pointer;
-		if (r_received <= 0) {
-			r_received = 0;
-			return OK; // you got 0
-		}
-	}
-	else {
-		r_received = p_bytes;
-	}
-
-	const uint8_t* r = data.ptr();
-	memcpy(p_buffer, r + pointer, r_received);
-
-	pointer += r_received;
-	// FIXME: return what? OK or ERR_*
-	// return OK for now so we don't maybe return garbage
-	return OK;
-}
-
-int StreamPeerBuffer::get_available_bytes() const { return data.size() - pointer; }
-
-void StreamPeerBuffer::seek(int p_pos)
-{
-	ERR_FAIL_COND(p_pos < 0);
-	ERR_FAIL_COND(p_pos > data.size());
-	pointer = p_pos;
-}
-
-int StreamPeerBuffer::get_size() const { return data.size(); }
-
-int StreamPeerBuffer::get_position() const { return pointer; }
-
-void StreamPeerBuffer::resize(int p_size) { data.resize(p_size); }
-
-void StreamPeerBuffer::set_data_array(const Vector<uint8_t>& p_data)
-{
-	data = p_data;
-	pointer = 0;
-}
-
-const Vector<uint8_t>& StreamPeerBuffer::get_data_array() const { return data; }
-
-void StreamPeerBuffer::clear()
-{
-	data.clear();
-	pointer = 0;
-}
-
-Ref<StreamPeerBuffer> StreamPeerBuffer::duplicate() const
-{
-	Ref<StreamPeerBuffer> spb;
-	spb.instantiate();
-	spb->data = data;
-	return spb;
-}
-
-// stream_peer_socket.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-void StreamPeerSocket::accept_socket(Ref<NetSocket> p_sock, const NetSocket::Address& p_addr)
-{
-	_sock = p_sock;
-	_sock->set_blocking_enabled(false);
-
-	timeout = 30;
-	status = STATUS_CONNECTED;
-	peer_address = p_addr;
-	if (p_addr.is_unix()) {
-		domain = DOMAIN_UDS;
-		peer_path = String(p_addr.get_path().get_data());
-	}
-	else if (p_addr.is_inet()) {
-		domain = DOMAIN_TCP;
-	}
-}
-
-Error StreamPeerSocket::bind(int p_port, const IPAddress& p_host)
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(_sock->is_open(), ERR_ALREADY_IN_USE);
-	ERR_FAIL_COND_V_MSG(p_port < 0 || p_port > 65535, ERR_INVALID_PARAMETER,
-		"The local port number must be between 0 and 65535 (inclusive).");
-
-	domain = DOMAIN_TCP;
-	IP::Type ip_type = p_host.is_ipv4() ? IP::TYPE_IPV4 : IP::TYPE_IPV6;
-	if (p_host.is_wildcard()) {
-		ip_type = IP::TYPE_ANY;
-	}
-	Error err = _sock->open(NetSocket::Family::INET, NetSocket::TYPE_TCP, ip_type);
-	if (err != OK) {
-		return err;
-	}
-	_sock->set_blocking_enabled(false);
-	NetSocket::Address addr(p_host, p_port);
-	return _sock->bind(addr);
-}
-
-Error StreamPeerSocket::connect_to_host(const IPAddress& p_host, int p_port)
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(status != STATUS_NONE, ERR_ALREADY_IN_USE);
-	ERR_FAIL_COND_V(!p_host.is_valid(), ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V_MSG(p_port < 1 || p_port > 65535, ERR_INVALID_PARAMETER,
-		"The remote port number must be between 1 and 65535 (inclusive).");
-
-	domain = DOMAIN_TCP;
-	if (!_sock->is_open()) {
-		IP::Type ip_type = p_host.is_ipv4() ? IP::TYPE_IPV4 : IP::TYPE_IPV6;
-		Error err = _sock->open(NetSocket::Family::INET, NetSocket::TYPE_TCP, ip_type);
-		if (err != OK) {
-			return err;
-		}
-		_sock->set_blocking_enabled(false);
-	}
-
-	timeout = 30;
-
-	NetSocket::Address addr(p_host, p_port);
-	Error err = _sock->connect_to_host(addr);
-
-	if (err == OK) {
-		status = STATUS_CONNECTED;
-	}
-	else if (err == ERR_BUSY) {
-		status = STATUS_CONNECTING;
-	}
-	else {
-		ERR_PRINT("Connection to remote host failed!");
-		disconnect_from_host();
-		return FAILED;
-	}
-
-	peer_address = addr;
-
-	return OK;
-}
-
-void StreamPeerSocket::set_no_delay(bool p_enabled)
-{
-	ERR_FAIL_COND(_sock.is_null() || !_sock->is_open());
-	_sock->set_tcp_no_delay_enabled(p_enabled);
-}
-
-IPAddress StreamPeerSocket::get_connected_host() const { return peer_address.ip(); }
-
-int StreamPeerSocket::get_connected_port() const { return peer_address.port(); }
-
-int StreamPeerSocket::get_local_port() const
-{
-	NetSocket::Address addr;
-	_sock->get_socket_address(&addr);
-	return addr.port();
-}
-
-Error StreamPeerSocket::bind(const String& p_path)
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(_sock->is_open(), ERR_ALREADY_IN_USE);
-
-	domain = DOMAIN_UDS;
-	IP::Type ip_type = IP::TYPE_NONE;
-	Error err = _sock->open(NetSocket::Family::UNIX, NetSocket::TYPE_NONE, ip_type);
-	if (err != OK) {
-		return err;
-	}
-	_sock->set_blocking_enabled(false);
-	NetSocket::Address addr(p_path);
-	return _sock->bind(addr);
-}
-
-Error StreamPeerSocket::connect_to_path(const String& p_path)
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(_sock->is_open(), ERR_ALREADY_IN_USE);
-	ERR_FAIL_COND_V(p_path.is_empty(), ERR_INVALID_PARAMETER);
-
-	domain = DOMAIN_UDS;
-	if (!_sock->is_open()) {
-		IP::Type ip_type = IP::TYPE_NONE;
-		Error err = _sock->open(NetSocket::Family::UNIX, NetSocket::TYPE_NONE, ip_type);
-		if (err != OK) {
-			return err;
-		}
-		_sock->set_blocking_enabled(false);
-	}
-
-	timeout = 30;
-	NetSocket::Address addr(p_path);
-	Error err = _sock->connect_to_host(addr);
-
-	if (err == OK) {
-		status = STATUS_CONNECTED;
-	}
-	else if (err == ERR_BUSY) {
-		status = STATUS_CONNECTING;
-	}
-	else {
-		ERR_PRINT("Connection to remote host failed!");
-		disconnect_from_host();
-		return FAILED;
-	}
-
-	peer_address = addr;
-	peer_path = p_path;
-
-	return OK;
-}
-
-String StreamPeerSocket::get_connected_path() const
-{
-	return String(peer_address.get_path().get_data());
-}
-
-Error StreamPeerSocket::poll()
-{
-	if (status == STATUS_CONNECTED) {
-		Error err;
-		err = _sock->poll(NetSocket::POLL_TYPE_IN, 0);
-		if (err == OK) {
-			// FIN received
-			if (_sock->get_available_bytes() == 0) {
-				disconnect_from_host();
-				return OK;
-			}
-		}
-		// Also poll write
-		err = _sock->poll(NetSocket::POLL_TYPE_IN_OUT, 0);
-		if (err != OK && err != ERR_BUSY) {
-			// Got an error
-			disconnect_from_host();
-			status = STATUS_ERROR;
-			return err;
-		}
-		return OK;
-	}
-	else if (status != STATUS_CONNECTING) {
-		return OK;
-	}
-
-	Error err = _sock->connect_to_host(peer_address);
-
-	if (err == OK) {
-		status = STATUS_CONNECTED;
-		return OK;
-	}
-	else if (err == ERR_BUSY) {
-		// Check for connect timeout
-		if (OS::get_ticks_msec() > timeout) {
-			disconnect_from_host();
-			status = STATUS_ERROR;
-			return ERR_CONNECTION_ERROR;
-		}
-		// Still trying to connect
-		return OK;
-	}
-
-	disconnect_from_host();
-	status = STATUS_ERROR;
-	return ERR_CONNECTION_ERROR;
-}
-
-Error StreamPeerSocket::write(const uint8_t* p_data, int p_bytes, int& r_sent, bool p_block)
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-
-	if (status != STATUS_CONNECTED) {
-		return FAILED;
-	}
-
-	Error err;
-	int data_to_send = p_bytes;
-	const uint8_t* offset = p_data;
-	int total_sent = 0;
-
-	while (data_to_send) {
-		int sent_amount = 0;
-		err = _sock->send(offset, data_to_send, sent_amount);
-
-		if (err != OK) {
-			if (err != ERR_BUSY) {
-				disconnect_from_host();
-				return FAILED;
-			}
-
-			if (!p_block) {
-				r_sent = total_sent;
-				return OK;
-			}
-
-			// Block and wait for the socket to accept more data
-			err = _sock->poll(NetSocket::POLL_TYPE_OUT, -1);
-			if (err != OK) {
-				disconnect_from_host();
-				return FAILED;
-			}
-		}
-		else {
-			data_to_send -= sent_amount;
-			offset += sent_amount;
-			total_sent += sent_amount;
-		}
-	}
-
-	r_sent = total_sent;
-
-	return OK;
-}
-
-Error StreamPeerSocket::read(uint8_t* p_buffer, int p_bytes, int& r_received, bool p_block)
-{
-	if (status != STATUS_CONNECTED) {
-		return FAILED;
-	}
-
-	Error err;
-	int to_read = p_bytes;
-	int total_read = 0;
-	r_received = 0;
-
-	while (to_read) {
-		int read = 0;
-		err = _sock->recv(p_buffer + total_read, to_read, read);
-
-		if (err != OK) {
-			if (err != ERR_BUSY) {
-				disconnect_from_host();
-				return FAILED;
-			}
-
-			if (!p_block) {
-				r_received = total_read;
-				return OK;
-			}
-
-			err = _sock->poll(NetSocket::POLL_TYPE_IN, -1);
-
-			if (err != OK) {
-				disconnect_from_host();
-				return FAILED;
-			}
-		}
-		else if (read == 0) {
-			disconnect_from_host();
-			r_received = total_read;
-			return ERR_FILE_EOF;
-		}
-		else {
-			to_read -= read;
-			total_read += read;
-
-			if (!p_block) {
-				r_received = total_read;
-				return OK;
-			}
-		}
-	}
-
-	r_received = total_read;
-
-	return OK;
-}
-
-StreamPeerSocket::Status StreamPeerSocket::get_status() const { return status; }
-
-void StreamPeerSocket::disconnect_from_host()
-{
-	if (_sock.is_valid() && _sock->is_open()) {
-		_sock->close();
-	}
-
-	timeout = 0;
-	status = STATUS_NONE;
-	peer_address = NetSocket::Address();
-	peer_path = String();
-}
-
-Error StreamPeerSocket::wait(NetSocket::PollType p_type, int p_timeout)
-{
-	ERR_FAIL_COND_V(_sock.is_null() || !_sock->is_open(), ERR_UNAVAILABLE);
-	return _sock->poll(p_type, p_timeout);
-}
-
-Error StreamPeerSocket::put_data(const uint8_t* p_data, int p_bytes)
-{
-	int total;
-	return write(p_data, p_bytes, total, true);
-}
-
-Error StreamPeerSocket::put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
-{
-	return write(p_data, p_bytes, r_sent, false);
-}
-
-Error StreamPeerSocket::get_data(uint8_t* p_buffer, int p_bytes)
-{
-	int total;
-	return read(p_buffer, p_bytes, total, true);
-}
-
-Error StreamPeerSocket::get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
-{
-	return read(p_buffer, p_bytes, r_received, false);
-}
-
-int StreamPeerSocket::get_available_bytes() const
-{
-	ERR_FAIL_COND_V(_sock.is_null(), -1);
-	return _sock->get_available_bytes();
-}
-
-StreamPeerSocket::StreamPeerSocket(Domain p_domain)
-	: domain(p_domain), _sock(NetSocket::create())
-{
-}
-
-StreamPeerSocket::~StreamPeerSocket() { disconnect_from_host(); }
-
-// stream_peer_gzip.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-#include <zlib.h>
-
-StreamPeerGZIP::~StreamPeerGZIP() { _close(); }
-
-void StreamPeerGZIP::_close()
-{
-	if (ctx) {
-		z_stream* strm = (z_stream*)ctx;
-		if (compressing) {
-			deflateEnd(strm);
-		}
-		else {
-			inflateEnd(strm);
-		}
-		memfree(strm);
-		ctx = nullptr;
-	}
-}
-
-void StreamPeerGZIP::clear()
-{
-	_close();
-	rb.clear();
-	buffer.clear();
-}
-
-Error StreamPeerGZIP::start_compression(bool p_is_deflate, int p_buffer_size)
-{
-	return _start(true, p_is_deflate, p_buffer_size);
-}
-
-Error StreamPeerGZIP::start_decompression(bool p_is_deflate, int p_buffer_size)
-{
-	return _start(false, p_is_deflate, p_buffer_size);
-}
-
-Error StreamPeerGZIP::_start(bool p_compress, bool p_is_deflate, int p_buffer_size)
-{
-	ERR_FAIL_COND_V(ctx != nullptr, ERR_ALREADY_IN_USE);
-	ERR_FAIL_COND_V_MSG(p_buffer_size <= 0, ERR_INVALID_PARAMETER,
-		"Invalid buffer size. It should be a positive integer.");
-	clear();
-	compressing = p_compress;
-	rb.resize(Math::nearest_shift(uint32_t(p_buffer_size - 1)));
-	buffer.resize(1024);
-
-	// Create ctx.
-	ctx = memalloc(sizeof(z_stream));
-	z_stream& strm = *(z_stream*)ctx;
-	strm.next_in = Z_NULL;
-	strm.avail_in = 0;
-	strm.zalloc = zipio_alloc;
-	strm.zfree = zipio_free;
-	strm.opaque = Z_NULL;
-	int window_bits = p_is_deflate ? 15 : (15 + 16);
-	int err = Z_OK;
-	int level = Z_DEFAULT_COMPRESSION;
-	if (compressing) {
-		err = deflateInit2(&strm, level, Z_DEFLATED, window_bits, 8, Z_DEFAULT_STRATEGY);
-	}
-	else {
-		err = inflateInit2(&strm, window_bits);
-	}
-	ERR_FAIL_COND_V(err != Z_OK, FAILED);
-	return OK;
-}
-
-Error StreamPeerGZIP::_process(uint8_t* p_dst, int p_dst_size, const uint8_t* p_src, int p_src_size,
-	int& r_consumed, int& r_out, bool p_close)
-{
-	ERR_FAIL_NULL_V(ctx, ERR_UNCONFIGURED);
-	z_stream& strm = *(z_stream*)ctx;
-	strm.avail_in = p_src_size;
-	strm.avail_out = p_dst_size;
-	strm.next_in = (Bytef*)p_src;
-	strm.next_out = (Bytef*)p_dst;
-	int flush = p_close ? Z_FINISH : Z_NO_FLUSH;
-	if (compressing) {
-		int err = deflate(&strm, flush);
-		ERR_FAIL_COND_V(err != (p_close ? Z_STREAM_END : Z_OK), FAILED);
-	}
-	else {
-		int err = inflate(&strm, flush);
-		ERR_FAIL_COND_V(err != Z_OK && err != Z_STREAM_END, FAILED);
-	}
-	r_out = p_dst_size - strm.avail_out;
-	r_consumed = p_src_size - strm.avail_in;
-	return OK;
-}
-
-Error StreamPeerGZIP::put_data(const uint8_t* p_data, int p_bytes)
-{
-	int wrote = 0;
-	Error err = put_partial_data(p_data, p_bytes, wrote);
-	if (err != OK) {
-		return err;
-	}
-	ERR_FAIL_COND_V(p_bytes != wrote, ERR_OUT_OF_MEMORY);
-	return OK;
-}
-
-Error StreamPeerGZIP::put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
-{
-	ERR_FAIL_NULL_V(ctx, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V(p_bytes < 0, ERR_INVALID_PARAMETER);
-
-	// Ensure we have enough space in temporary buffer.
-	if (buffer.size() < p_bytes) {
-		buffer.resize(p_bytes);
-	}
-
-	r_sent = 0;
-	while (r_sent < p_bytes && rb.space_left() > 1024) { // Keep the ring buffer size meaningful.
-		int sent = 0;
-		int to_write = 0;
-		// Compress or decompress
-		Error err = _process(buffer.ptrw(), MIN(buffer.size(), rb.space_left()), p_data + r_sent,
-			p_bytes - r_sent, sent, to_write);
-		if (err != OK) {
-			return err;
-		}
-		// When decompressing, we might need to do another round.
-		r_sent += sent;
-
-		// We can't write more than this buffer is full.
-		if (sent == 0 && to_write == 0) {
-			return OK;
-		}
-		if (to_write) {
-			// Copy to ring buffer.
-			int wrote = rb.write(buffer.ptr(), to_write);
-			ERR_FAIL_COND_V(wrote != to_write, ERR_BUG);
-		}
-	}
-	return OK;
-}
-
-Error StreamPeerGZIP::get_data(uint8_t* p_buffer, int p_bytes)
-{
-	int received = 0;
-	Error err = get_partial_data(p_buffer, p_bytes, received);
-	if (err != OK) {
-		return err;
-	}
-	ERR_FAIL_COND_V(p_bytes != received, ERR_UNAVAILABLE);
-	return OK;
-}
-
-Error StreamPeerGZIP::get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
-{
-	ERR_FAIL_COND_V(p_bytes < 0, ERR_INVALID_PARAMETER);
-
-	r_received = MIN(p_bytes, rb.data_left());
-	if (r_received == 0) {
-		return OK;
-	}
-	int received = rb.read(p_buffer, r_received);
-	ERR_FAIL_COND_V(received != r_received, ERR_BUG);
-	return OK;
-}
-
-int StreamPeerGZIP::get_available_bytes() const { return rb.data_left(); }
-
-Error StreamPeerGZIP::finish()
-{
-	ERR_FAIL_COND_V(!ctx || !compressing, ERR_UNAVAILABLE);
-	// Ensure we have enough space in temporary buffer.
-	if (buffer.size() < get_available_bytes()) {
-		buffer.resize(
-			get_available_bytes()); // get_available_bytes() is what we can store in RingBuffer.
-	}
-	int consumed = 0;
-	int to_write = 0;
-	Error err =
-		_process(buffer.ptrw(), buffer.size(), nullptr, 0, consumed, to_write, true); // compress
-	if (err != OK) {
-		return err;
-	}
-	int wrote = rb.write(buffer.ptr(), to_write);
-	ERR_FAIL_COND_V(wrote != to_write, ERR_OUT_OF_MEMORY);
-	return OK;
-}
-
-// stream_peer_tls.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-#include "core/version_generated.gen.h"
-
-#ifndef MODULE_MBEDTLS_ENABLED
-
-void StreamPeerTLS::poll() {}
-Error StreamPeerTLS::accept_stream(Ref<StreamPeer> p_base, Ref<TLSOptions> p_options)
-{
-	return ERR_UNAVAILABLE;
-}
-Error StreamPeerTLS::connect_to_stream(
-	Ref<StreamPeer> p_base, const String& p_common_name, Ref<TLSOptions> p_options)
-{
-	return ERR_UNAVAILABLE;
-}
-StreamPeerTLS::Status StreamPeerTLS::get_status() const { return STATUS_DISCONNECTED; }
-Ref<StreamPeer> StreamPeerTLS::get_stream() const { return Ref<StreamPeer>(); }
-void StreamPeerTLS::disconnect_from_stream() {}
-
-Error StreamPeerTLS::put_data(const uint8_t* p_data, int p_bytes) { return ERR_UNAVAILABLE; }
-Error StreamPeerTLS::put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
-{
-	r_sent = 0;
-	return ERR_UNAVAILABLE;
-}
-Error StreamPeerTLS::get_data(uint8_t* p_buffer, int p_bytes) { return ERR_UNAVAILABLE; }
-Error StreamPeerTLS::get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
-{
-	r_received = 0;
-	return ERR_UNAVAILABLE;
-}
-int StreamPeerTLS::get_available_bytes() const { return 0; }
-
-StreamPeerTLS* StreamPeerTLS::create(bool p_notify_postinitialize) { return nullptr; }
-bool StreamPeerTLS::is_available() { return false; }
-
-StreamPeerTLS::StreamPeerTLS() {}
-StreamPeerTLS::~StreamPeerTLS() {}
-
-#endif // !MODULE_MBEDTLS_ENABLED
-
-// socket_server.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-Error SocketServer::_listen(const NetSocket::Address& p_addr)
-{
-	DEV_ASSERT(_sock.is_valid());
-	DEV_ASSERT(_sock->is_open());
-
-	_sock->set_blocking_enabled(false);
-	Error err = _sock->bind(p_addr);
-
-	if (err != OK) {
-		_sock->close();
-		return ERR_ALREADY_IN_USE;
-	}
-
-	err = _sock->listen(MAX_PENDING_CONNECTIONS);
-
-	if (err != OK) {
-		_sock->close();
-		return FAILED;
-	}
-	return OK;
-}
-
-Error SocketServer::listen(uint16_t p_port, const IPAddress& p_bind_address)
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(_sock->is_open(), ERR_ALREADY_IN_USE);
-	ERR_FAIL_COND_V(
-		!p_bind_address.is_valid() && !p_bind_address.is_wildcard(), ERR_INVALID_PARAMETER);
-
-	domain = StreamPeerSocket::DOMAIN_TCP;
-	IP::Type ip_type = IP::TYPE_ANY;
-
-	// If the bind address is valid use its type as the socket type
-	if (p_bind_address.is_valid()) {
-		ip_type = p_bind_address.is_ipv4() ? IP::TYPE_IPV4 : IP::TYPE_IPV6;
-	}
-
-	Error err = _sock->open(NetSocket::Family::INET, NetSocket::TYPE_TCP, ip_type);
-
-	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
-
-	_sock->set_reuse_address_enabled(true);
-
-	return _listen(NetSocket::Address(p_bind_address, p_port));
-}
-
-Error SocketServer::listen_path(const String& p_path)
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(_sock->is_open(), ERR_ALREADY_IN_USE);
-	ERR_FAIL_COND_V(p_path.is_empty(), ERR_INVALID_PARAMETER);
-
-	domain = StreamPeerSocket::DOMAIN_UDS;
-	IP::Type ip_type = IP::TYPE_NONE;
-	Error err = _sock->open(NetSocket::Family::UNIX, NetSocket::TYPE_NONE, ip_type);
-	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
-
-	return _listen(NetSocket::Address(p_path));
-}
-
-int SocketServer::get_local_port() const
-{
-	NetSocket::Address addr;
-	_sock->get_socket_address(&addr);
-	return addr.port();
-}
-
-bool SocketServer::is_listening() const
-{
-	ERR_FAIL_COND_V(_sock.is_null(), false);
-
-	return _sock->is_open();
-}
-
-bool SocketServer::is_connection_available() const
-{
-	ERR_FAIL_COND_V(_sock.is_null(), false);
-
-	if (!_sock->is_open()) {
-		return false;
-	}
-
-	Error err = _sock->poll(NetSocket::POLL_TYPE_IN, 0);
-	return (err == OK);
-}
-
-Ref<StreamPeerSocket> SocketServer::take_connection()
-{
-	Ref<StreamPeerSocket> conn;
-	if (!is_connection_available()) {
-		return conn;
-	}
-
-	NetSocket::Address addr;
-	Ref<NetSocket> ns = _sock->accept(addr);
-	if (ns.is_null()) {
-		return conn;
-	}
-
-	conn.instantiate(domain);
-	conn->accept_socket(ns, addr);
-	return conn;
-}
-
-void SocketServer::stop()
-{
-	if (_sock.is_valid()) {
-		_sock->close();
-	}
-}
-
-SocketServer::SocketServer() : _sock(NetSocket::create()) {}
-
-SocketServer::~SocketServer() { stop(); }
-
-#ifndef WEB_ENABLED
-#endif
-
-const char* HTTPClient::_methods[METHOD_MAX] = {
-	"GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS", "TRACE", "CONNECT", "PATCH"};
-
-Ref<HTTPClient> HTTPClient::create(bool p_notify_postinitialize)
-{
-#ifdef WEB_ENABLED
-	if (_create) {
-		return Ref<HTTPClient>(_create(p_notify_postinitialize));
-	}
-	return Ref<HTTPClient>();
-#else
-	(void)p_notify_postinitialize;
-	return Ref<HTTPClient>(memnew(HTTPClient));
-#endif
-}
-
-Error HTTPClient::_request_raw(Method p_method, const String& p_url,
-	const Vector<String>& p_headers, const Vector<uint8_t>& p_body)
-{
-	int size = p_body.size();
-	return request(p_method, p_url, p_headers, size > 0 ? p_body.ptr() : nullptr, size);
-}
-
-Error HTTPClient::_request(
-	Method p_method, const String& p_url, const Vector<String>& p_headers, const String& p_body)
-{
-	CharString body_utf8 = p_body.utf8();
-	int size = body_utf8.length();
-	return request(p_method, p_url, p_headers,
-		size > 0 ? (const uint8_t*)body_utf8.get_data() : nullptr, size);
-}
-
-Error HTTPClient::verify_headers(const Vector<String>& p_headers)
-{
-	for (int i = 0; i < p_headers.size(); i++) {
-		String sanitized = p_headers[i].strip_edges();
-		ERR_FAIL_COND_V_MSG(sanitized.is_empty(), ERR_INVALID_PARAMETER,
-			vformat("Invalid HTTP header at index %d: empty.", i));
-		ERR_FAIL_COND_V_MSG(sanitized.find_char(':') < 1, ERR_INVALID_PARAMETER,
-			vformat("Invalid HTTP header at index %d: String must contain header-value pair, "
-					"delimited by ':', but was: '%s'.",
-				i, p_headers[i]));
-	}
-
-	return OK;
-}
-
-Vector<String> HTTPClient::_get_response_headers()
-{
-	List<String> rh;
-	get_response_headers(&rh);
-	Vector<String> ret;
-	ret.resize(rh.size());
-	int idx = 0;
-	for (const String& E : rh) {
-		ret.set(idx++, E);
-	}
-
-	return ret;
-}
-
-#ifdef WEB_ENABLED
-
-void HTTPClient::set_http_proxy(const String& p_host, int p_port)
-{
-	WARN_PRINT("HTTP proxy feature is not available");
-}
-
-void HTTPClient::set_https_proxy(const String& p_host, int p_port)
-{
-	WARN_PRINT("HTTPS proxy feature is not available");
-}
-
-#else
-
-Error HTTPClient::connect_to_host(const String& p_host, int p_port, Ref<TLSOptions> p_options)
-{
-	close();
-
-	conn_port = p_port;
-	conn_host = p_host;
-	tls_options = p_options;
-
-	String host_lower = conn_host.to_lower();
-	if (host_lower.begins_with("http://")) {
-		conn_host = conn_host.substr(7);
-		tls_options.unref();
-	}
-	else if (host_lower.begins_with("https://")) {
-		if (tls_options.is_null()) {
-			tls_options = TLSOptions::client();
-		}
-		conn_host = conn_host.substr(8);
-	}
-
-	ERR_FAIL_COND_V(tls_options.is_valid() && tls_options->is_server(), ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V_MSG(tls_options.is_valid() && !StreamPeerTLS::is_available(), ERR_UNAVAILABLE,
-		"HTTPS is not available in this build.");
-	ERR_FAIL_COND_V(conn_host.length() < HOST_MIN_LEN, ERR_INVALID_PARAMETER);
-
-	if (conn_port < 0) {
-		if (tls_options.is_valid()) {
-			conn_port = PORT_HTTPS;
-		}
-		else {
-			conn_port = PORT_HTTP;
-		}
-	}
-
-	connection = tcp_connection;
-
-	if (tls_options.is_valid() && https_proxy_port != -1) {
-		proxy_client.instantiate(); // Needs proxy negotiation.
-		server_host = https_proxy_host;
-		server_port = https_proxy_port;
-	}
-	else if (tls_options.is_null() && http_proxy_port != -1) {
-		server_host = http_proxy_host;
-		server_port = http_proxy_port;
-	}
-	else {
-		server_host = conn_host;
-		server_port = conn_port;
-	}
-
-	if (server_host.is_valid_ip_address()) {
-		// Host contains valid IP.
-		Error err = tcp_connection->connect_to_host(IPAddress(server_host), server_port);
-		if (err) {
-			status = STATUS_CANT_CONNECT;
-			return err;
-		}
-
-		status = STATUS_CONNECTING;
-	}
-	else {
-		// Host contains hostname and needs to be resolved to IP.
-		resolving = IP::resolve_hostname_queue_item(server_host);
-		if (resolving == IP::RESOLVER_INVALID_ID) {
-			status = STATUS_CANT_RESOLVE;
-			return ERR_CANT_RESOLVE;
-		}
-		status = STATUS_RESOLVING;
-	}
-
-	return OK;
-}
-
-void HTTPClient::set_connection(const Ref<StreamPeer>& p_connection)
-{
-	ERR_FAIL_COND_MSG(
-		p_connection.is_null(), "Connection is not a reference to a valid StreamPeer object.");
-
-	if (connection == p_connection) {
-		return;
-	}
-
-	close();
-	connection = p_connection;
-	status = STATUS_CONNECTED;
-}
-
-Ref<StreamPeer> HTTPClient::get_connection() const { return connection; }
-
-static bool _check_request_url(HTTPClient::Method p_method, const String& p_url)
-{
-	switch (p_method) {
-	case HTTPClient::METHOD_CONNECT: {
-		// Authority in host:port format, as in RFC7231.
-		int pos = p_url.find_char(':');
-		return 0 < pos && pos < p_url.length() - 1;
-	}
-	case HTTPClient::METHOD_OPTIONS: {
-		if (p_url == "*") {
-			return true;
-		}
-		[[fallthrough]];
-	}
-	default:
-		// Absolute path or absolute URL.
-		return p_url.begins_with("/") || p_url.begins_with("http://") ||
-			   p_url.begins_with("https://");
-	}
-}
-
-Error HTTPClient::request(Method p_method, const String& p_url, const Vector<String>& p_headers,
-	const uint8_t* p_body, int p_body_size)
-{
-	ERR_FAIL_INDEX_V(p_method, METHOD_MAX, ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V(!_check_request_url(p_method, p_url), ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V(status != STATUS_CONNECTED, ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V(connection.is_null(), ERR_INVALID_DATA);
-
-	Error err = verify_headers(p_headers);
-	if (err) {
-		return err;
-	}
-
-	String uri = p_url;
-	if (tls_options.is_null() && http_proxy_port != -1) {
-		uri = vformat("http://%s:%d%s", conn_host, conn_port, p_url);
-	}
-
-	String req_str = String(_methods[p_method]) + " " + uri + " HTTP/1.1\r\n";
-	bool add_host = true;
-	bool add_clen = p_body_size > 0;
-	bool add_uagent = true;
-	bool add_accept = true;
-	for (int i = 0; i < p_headers.size(); i++) {
-		req_str += p_headers[i] + "\r\n";
-		if (add_host && p_headers[i].findn("Host:") == 0) {
-			add_host = false;
-		}
-		if (add_clen && p_headers[i].findn("Content-Length:") == 0) {
-			add_clen = false;
-		}
-		if (add_uagent && p_headers[i].findn("User-Agent:") == 0) {
-			add_uagent = false;
-		}
-		if (add_accept && p_headers[i].findn("Accept:") == 0) {
-			add_accept = false;
-		}
-	}
-	if (add_host) {
-		if ((tls_options.is_valid() && conn_port == PORT_HTTPS) ||
-			(tls_options.is_null() && conn_port == PORT_HTTP)) {
-			// Don't append the standard ports.
-			req_str += "Host: " + conn_host + "\r\n";
-		}
-		else {
-			req_str += "Host: " + conn_host + ":" + itos(conn_port) + "\r\n";
-		}
-	}
-	if (add_clen) {
-		req_str += "Content-Length: " + itos(p_body_size) + "\r\n";
-	}
-	if (add_uagent) {
-		req_str += "User-Agent: GodotEngine/" + String(VLTR_VERSION_FULL_BUILD) + " (" +
-				   OS::get_name() + ")\r\n";
-	}
-	if (add_accept) {
-		req_str += "Accept: */*\r\n";
-	}
-	req_str += "\r\n";
-	CharString cs = req_str.utf8();
-
-	request_buffer->clear();
-	request_buffer->put_data((const uint8_t*)cs.get_data(), cs.length());
-	if (p_body_size > 0) {
-		request_buffer->put_data(p_body, p_body_size);
-	}
-	request_buffer->seek(0);
-
-	status = STATUS_REQUESTING;
-	head_request = p_method == METHOD_HEAD;
-
-	return OK;
-}
-
-bool HTTPClient::has_response() const { return response_headers.size() != 0; }
-
-bool HTTPClient::is_response_chunked() const { return chunked; }
-
-int HTTPClient::get_response_code() const { return response_num; }
-
-Error HTTPClient::get_response_headers(List<String>* r_response)
-{
-	if (!response_headers.size()) {
-		return ERR_INVALID_PARAMETER;
-	}
-
-	for (int i = 0; i < response_headers.size(); i++) {
-		r_response->push_back(response_headers[i]);
-	}
-
-	response_headers.clear();
-
-	return OK;
-}
-
-void HTTPClient::close()
-{
-	if (tcp_connection->get_status() != StreamPeerSocket::STATUS_NONE) {
-		tcp_connection->disconnect_from_host();
-	}
-
-	connection.unref();
-	proxy_client.unref();
-	status = STATUS_DISCONNECTED;
-	head_request = false;
-	if (resolving != IP::RESOLVER_INVALID_ID) {
-		IP::erase_resolve_item(resolving);
-		resolving = IP::RESOLVER_INVALID_ID;
-	}
-	response_headers.clear();
-	response_str.clear();
-	request_buffer->clear();
-	body_size = -1;
-	body_left = 0;
-	chunk_left = 0;
-	chunk_trailer_part = false;
-	read_until_eof = false;
-	response_num = 0;
-	handshaking = false;
-}
-
-Error HTTPClient::poll()
-{
-	if (tcp_connection.is_valid()) {
-		tcp_connection->poll();
-	}
-	switch (status) {
-	case STATUS_RESOLVING: {
-		ERR_FAIL_COND_V(resolving == IP::RESOLVER_INVALID_ID, ERR_BUG);
-
-		IP::ResolverStatus rstatus = IP::get_resolve_item_status(resolving);
-		switch (rstatus) {
-		case IP::RESOLVER_STATUS_WAITING:
-			return OK; // Still resolving.
-
-		case IP::RESOLVER_STATUS_DONE: {
-			IP::erase_resolve_item(resolving);
-			resolving = IP::RESOLVER_INVALID_ID;
-
-			Error err = ERR_BUG; // Should be at least one entry.
-			if (err) {
-				status = STATUS_CANT_CONNECT;
-				return err;
-			}
-
-			status = STATUS_CONNECTING;
-		} break;
-		case IP::RESOLVER_STATUS_NONE:
-		case IP::RESOLVER_STATUS_ERROR: {
-			IP::erase_resolve_item(resolving);
-			resolving = IP::RESOLVER_INVALID_ID;
-			close();
-			status = STATUS_CANT_RESOLVE;
-			return ERR_CANT_RESOLVE;
-		} break;
-		}
-	} break;
-	case STATUS_CONNECTING: {
-		StreamPeerSocket::Status s = tcp_connection->get_status();
-		switch (s) {
-		case StreamPeerSocket::STATUS_CONNECTING: {
-			return OK;
-		} break;
-		case StreamPeerSocket::STATUS_CONNECTED: {
-			if (tls_options.is_valid() && proxy_client.is_valid()) {
-				Error err = proxy_client->poll();
-				if (err == ERR_UNCONFIGURED) {
-					proxy_client->set_connection(tcp_connection);
-					const Vector<String> headers;
-					err = proxy_client->request(METHOD_CONNECT,
-						vformat("%s:%d", conn_host, conn_port), headers, nullptr, 0);
-					if (err != OK) {
-						status = STATUS_CANT_CONNECT;
-						return err;
-					}
-				}
-				else if (err != OK) {
-					status = STATUS_CANT_CONNECT;
-					return err;
-				}
-				switch (proxy_client->get_status()) {
-				case STATUS_REQUESTING: {
-					return OK;
-				} break;
-				case STATUS_BODY: {
-					proxy_client->read_response_body_chunk();
-					return OK;
-				} break;
-				case STATUS_CONNECTED: {
-					if (proxy_client->get_response_code() != RESPONSE_OK) {
-						status = STATUS_CANT_CONNECT;
-						return ERR_CANT_CONNECT;
-					}
-					proxy_client.unref();
-					return OK;
-				}
-				case STATUS_DISCONNECTED:
-				case STATUS_RESOLVING:
-				case STATUS_CONNECTING: {
-					status = STATUS_CANT_CONNECT;
-					ERR_FAIL_V(ERR_BUG);
-				} break;
-				default: {
-					status = STATUS_CANT_CONNECT;
-					return ERR_CANT_CONNECT;
-				} break;
-				}
-			}
-			else if (tls_options.is_valid()) {
-				Ref<StreamPeerTLS> tls_conn;
-				if (!handshaking) {
-					// Connect the StreamPeerTLS and start handshaking.
-					tls_conn = Ref<StreamPeerTLS>(StreamPeerTLS::create());
-					Error err = tls_conn->connect_to_stream(tcp_connection, conn_host, tls_options);
-					if (err != OK) {
-						close();
-						status = STATUS_TLS_HANDSHAKE_ERROR;
-						return ERR_CANT_CONNECT;
-					}
-					connection = tls_conn;
-					handshaking = true;
-				}
-				else {
-					// We are already handshaking, which means we can use your already active TLS
-					// connection.
-					tls_conn = static_cast<Ref<StreamPeerTLS>>(connection);
-					if (tls_conn.is_null()) {
-						close();
-						status = STATUS_TLS_HANDSHAKE_ERROR;
-						return ERR_CANT_CONNECT;
-					}
-
-					tls_conn->poll(); // Try to finish the handshake.
-				}
-
-				if (tls_conn->get_status() == StreamPeerTLS::STATUS_CONNECTED) {
-					// Handshake has been successful.
-					handshaking = false;
-					status = STATUS_CONNECTED;
-					return OK;
-				}
-				else if (tls_conn->get_status() != StreamPeerTLS::STATUS_HANDSHAKING) {
-					// Handshake has failed.
-					close();
-					status = STATUS_TLS_HANDSHAKE_ERROR;
-					return ERR_CANT_CONNECT;
-				}
-				// ... we will need to poll more for handshake to finish.
-			}
-			else {
-				status = STATUS_CONNECTED;
-			}
-			return OK;
-		} break;
-		case StreamPeerSocket::STATUS_ERROR:
-		case StreamPeerSocket::STATUS_NONE: {
-			Error err = ERR_CANT_CONNECT;
-			close();
-			status = STATUS_CANT_CONNECT;
-			return err;
-		} break;
-		}
-	} break;
-	case STATUS_BODY:
-	case STATUS_CONNECTED: {
-		// Check if we are still connected.
-		if (tls_options.is_valid()) {
-			Ref<StreamPeerTLS> tmp = connection;
-			tmp->poll();
-			if (tmp->get_status() != StreamPeerTLS::STATUS_CONNECTED) {
-				status = STATUS_CONNECTION_ERROR;
-				return ERR_CONNECTION_ERROR;
-			}
-		}
-		else if (tcp_connection->get_status() != StreamPeerSocket::STATUS_CONNECTED) {
-			status = STATUS_CONNECTION_ERROR;
-			return ERR_CONNECTION_ERROR;
-		}
-		// Connection established, requests can now be made.
-		return OK;
-	} break;
-	case STATUS_REQUESTING: {
-		if (request_buffer->get_available_bytes()) {
-			int avail = request_buffer->get_available_bytes();
-			int pos = request_buffer->get_position();
-			const Vector<uint8_t> data = request_buffer->get_data_array();
-			int wrote = 0;
-			Error err;
-			if (blocking) {
-				err = connection->put_data(data.ptr() + pos, avail);
-				wrote += avail;
-			}
-			else {
-				err = connection->put_partial_data(data.ptr() + pos, avail, wrote);
-			}
-			if (err != OK) {
-				close();
-				status = STATUS_CONNECTION_ERROR;
-				return ERR_CONNECTION_ERROR;
-			}
-			pos += wrote;
-			request_buffer->seek(pos);
-			if (avail - wrote > 0) {
-				return OK;
-			}
-			request_buffer->clear();
-		}
-		while (true) {
-			uint8_t byte;
-			int rec = 0;
-			Error err = _get_http_data(&byte, 1, rec);
-			if (err != OK) {
-				close();
-				status = STATUS_CONNECTION_ERROR;
-				return ERR_CONNECTION_ERROR;
-			}
-
-			if (rec == 0) {
-				return OK; // Still requesting, keep trying!
-			}
-
-			response_str.push_back(byte);
-			int rs = response_str.size();
-			if ((rs >= 2 && response_str[rs - 2] == '\n' && response_str[rs - 1] == '\n') ||
-				(rs >= 4 && response_str[rs - 4] == '\r' && response_str[rs - 3] == '\n' &&
-					response_str[rs - 2] == '\r' && response_str[rs - 1] == '\n')) {
-				// End of response, parse.
-				response_str.push_back(0);
-				String response =
-					String::utf8((const char*)response_str.ptr(), response_str.size());
-				Vector<String> responses = response.split("\n");
-				body_size = -1;
-				chunked = false;
-				body_left = 0;
-				chunk_left = 0;
-				chunk_trailer_part = false;
-				read_until_eof = false;
-				response_str.clear();
-				response_headers.clear();
-				response_num = RESPONSE_OK;
-
-				// Per the HTTP 1.1 spec, keep-alive is the default.
-				// Not following that specification breaks standard implementations.
-				// Broken web servers should be fixed.
-				bool keep_alive = true;
-
-				for (int i = 0; i < responses.size(); i++) {
-					String header = responses[i].strip_edges();
-					String s = header.to_lower();
-					if (s.length() == 0) {
-						continue;
-					}
-					if (s.begins_with("content-length:")) {
-						body_size = s.substr(s.find_char(':') + 1).strip_edges().to_int();
-						body_left = body_size;
-					}
-					else if (s.begins_with("transfer-encoding:")) {
-						String encoding = header.substr(header.find_char(':') + 1).strip_edges();
-						if (encoding == "chunked") {
-							chunked = true;
-						}
-					}
-					else if (s.begins_with("connection: close")) {
-						keep_alive = false;
-					}
-
-					if (i == 0 && responses[i].begins_with("HTTP")) {
-						String num = responses[i].get_slicec(' ', 1);
-						response_num = num.to_int();
-					}
-					else {
-						response_headers.push_back(header);
-					}
-				}
-
-				// This is a HEAD request, we won't receive anything.
-				if (head_request) {
-					body_size = 0;
-					body_left = 0;
-				}
-
-				if (body_size != -1 || chunked) {
-					status = STATUS_BODY;
-				}
-				else if (!keep_alive) {
-					read_until_eof = true;
-					status = STATUS_BODY;
-				}
-				else {
-					status = STATUS_CONNECTED;
-				}
-				return OK;
-			}
-		}
-	} break;
-	case STATUS_DISCONNECTED: {
-		return ERR_UNCONFIGURED;
-	} break;
-	case STATUS_CONNECTION_ERROR:
-	case STATUS_TLS_HANDSHAKE_ERROR: {
-		return ERR_CONNECTION_ERROR;
-	} break;
-	case STATUS_CANT_CONNECT: {
-		return ERR_CANT_CONNECT;
-	} break;
-	case STATUS_CANT_RESOLVE: {
-		return ERR_CANT_RESOLVE;
-	} break;
-	}
-
-	return OK;
-}
-
-int64_t HTTPClient::get_response_body_length() const { return body_size; }
-
-Vector<uint8_t> HTTPClient::read_response_body_chunk()
-{
-	ERR_FAIL_COND_V(status != STATUS_BODY, Vector<uint8_t>());
-
-	Vector<uint8_t> ret;
-	Error err = OK;
-
-	if (chunked) {
-		while (true) {
-			if (chunk_trailer_part) {
-				// We need to consume the trailer part too or keep-alive will break.
-				uint8_t b;
-				int rec = 0;
-				err = _get_http_data(&b, 1, rec);
-
-				if (rec == 0) {
-					break;
-				}
-
-				chunk.push_back(b);
-				int cs = chunk.size();
-				if ((cs >= 2 && chunk[cs - 2] == '\r' && chunk[cs - 1] == '\n')) {
-					if (cs == 2) {
-						// Finally over.
-						chunk_trailer_part = false;
-						status = STATUS_CONNECTED;
-						chunk.clear();
-						break;
-					}
-					else {
-						// We do not process nor return the trailer data.
-						chunk.clear();
-					}
-				}
-			}
-			else if (chunk_left == 0) {
-				// Reading length.
-				uint8_t b;
-				int rec = 0;
-				err = _get_http_data(&b, 1, rec);
-
-				if (rec == 0) {
-					break;
-				}
-
-				chunk.push_back(b);
-
-				if (chunk.size() > 32) {
-					ERR_PRINT("HTTP Invalid chunk hex len");
-					status = STATUS_CONNECTION_ERROR;
-					break;
-				}
-
-				if (chunk.size() > 2 && chunk[chunk.size() - 2] == '\r' &&
-					chunk[chunk.size() - 1] == '\n') {
-					int len = 0;
-					for (int i = 0; i < chunk.size() - 2; i++) {
-						char c = chunk[i];
-						int v = 0;
-						if (is_digit(c)) {
-							v = c - '0';
-						}
-						else if (c >= 'a' && c <= 'f') {
-							v = c - 'a' + 10;
-						}
-						else if (c >= 'A' && c <= 'F') {
-							v = c - 'A' + 10;
-						}
-						else {
-							ERR_PRINT("HTTP Chunk len not in hex!!");
-							status = STATUS_CONNECTION_ERROR;
-							break;
-						}
-						len <<= 4;
-						len |= v;
-						if (len > (1 << 24)) {
-							ERR_PRINT("HTTP Chunk too big!! >16mb");
-							status = STATUS_CONNECTION_ERROR;
-							break;
-						}
-					}
-
-					if (len == 0) {
-						// End reached!
-						chunk_trailer_part = true;
-						chunk.clear();
-						break;
-					}
-
-					chunk_left = len + 2;
-					chunk.resize(chunk_left);
-				}
-			}
-			else {
-				int rec = 0;
-				err = _get_http_data(&chunk.write[chunk.size() - chunk_left], chunk_left, rec);
-				if (rec == 0) {
-					break;
-				}
-				chunk_left -= rec;
-
-				if (chunk_left == 0) {
-					const int chunk_size = chunk.size();
-					if (chunk[chunk_size - 2] != '\r' || chunk[chunk_size - 1] != '\n') {
-						ERR_PRINT("HTTP Invalid chunk terminator (not \\r\\n)");
-						status = STATUS_CONNECTION_ERROR;
-						break;
-					}
-
-					ret.resize(chunk_size - 2);
-					uint8_t* w = ret.ptrw();
-					memcpy(w, chunk.ptr(), chunk_size - 2);
-					chunk.clear();
-				}
-
-				break;
-			}
-		}
-	}
-	else {
-		int to_read = !read_until_eof ? MIN(body_left, read_chunk_size) : read_chunk_size;
-		ret.resize(to_read);
-		int _offset = 0;
-		while (to_read > 0) {
-			int rec = 0;
-			{
-				uint8_t* w = ret.ptrw();
-				err = _get_http_data(w + _offset, to_read, rec);
-			}
-			if (rec <= 0) { // Ended up reading less.
-				ret.resize(_offset);
-				break;
-			}
-			else {
-				_offset += rec;
-				to_read -= rec;
-				if (!read_until_eof) {
-					body_left -= rec;
-				}
-			}
-			if (err != OK) {
-				ret.resize(_offset);
-				break;
-			}
-		}
-	}
-
-	if (err != OK) {
-		close();
-
-		if (err == ERR_FILE_EOF) {
-			status = STATUS_DISCONNECTED; // Server disconnected.
-		}
-		else {
-			status = STATUS_CONNECTION_ERROR;
-		}
-	}
-	else if (body_left == 0 && !chunked && !read_until_eof) {
-		status = STATUS_CONNECTED;
-	}
-
-	return ret;
-}
-
-HTTPClient::Status HTTPClient::get_status() const { return status; }
-
-void HTTPClient::set_blocking_mode(bool p_enable) { blocking = p_enable; }
-
-bool HTTPClient::is_blocking_mode_enabled() const { return blocking; }
-
-Error HTTPClient::_get_http_data(uint8_t* p_buffer, int p_bytes, int& r_received)
-{
-	if (blocking) {
-		// We can't use StreamPeer.get_data, since when reaching EOF we will get an
-		// error without knowing how many bytes we received.
-		Error err = ERR_FILE_EOF;
-		int read = 0;
-		int left = p_bytes;
-		r_received = 0;
-		while (left > 0) {
-			err = connection->get_partial_data(p_buffer + r_received, left, read);
-			if (err == OK) {
-				r_received += read;
-			}
-			else if (err == ERR_FILE_EOF) {
-				r_received += read;
-				return err;
-			}
-			else {
-				return err;
-			}
-			left -= read;
-		}
-		return err;
-	}
-	else {
-		return connection->get_partial_data(p_buffer, p_bytes, r_received);
-	}
-}
-
-void HTTPClient::set_read_chunk_size(int p_size)
-{
-	ERR_FAIL_COND(p_size < 256 || p_size > (1 << 24));
-	read_chunk_size = p_size;
-}
-
-int HTTPClient::get_read_chunk_size() const { return read_chunk_size; }
-
-void HTTPClient::set_http_proxy(const String& p_host, int p_port)
-{
-	if (p_host.is_empty() || p_port == -1) {
-		http_proxy_host = "";
-		http_proxy_port = -1;
-	}
-	else {
-		http_proxy_host = p_host;
-		http_proxy_port = p_port;
-	}
-}
-
-void HTTPClient::set_https_proxy(const String& p_host, int p_port)
-{
-	if (p_host.is_empty() || p_port == -1) {
-		https_proxy_host = "";
-		https_proxy_port = -1;
-	}
-	else {
-		https_proxy_host = p_host;
-		https_proxy_port = p_port;
-	}
-}
-
-HTTPClient::HTTPClient()
-{
-	tcp_connection.instantiate();
-	request_buffer.instantiate();
-}
-
-HTTPClient::~HTTPClient() {}
-
-#endif // WEB_ENABLED
-
-/************* RESOLVER ******************/
-
-using _IP_ResolverState = std::tuple<
-	std::array<SafeNumeric<IP::ResolverStatus>, IP::RESOLVER_MAX_QUERIES>,
-	std::array<List<IPAddress>, IP::RESOLVER_MAX_QUERIES>,
-	std::array<String, IP::RESOLVER_MAX_QUERIES>,
-	std::array<IP::Type, IP::RESOLVER_MAX_QUERIES>,
-	Mutex,
-	Semaphore,
-	Thread,
-	SafeFlag,
-	HashMap<String, List<IPAddress>>>;
-
-static inline _IP_ResolverState* _ip_resolver()
-{
-	return static_cast<_IP_ResolverState*>(IP::resolver);
-}
-
-static inline String _ip_resolver_get_cache_key(const String& p_hostname, IP::Type p_type)
-{
-	return itos(p_type) + p_hostname;
-}
-
-static IP::ResolverID _ip_resolver_find_empty_id(const _IP_ResolverState& p_state)
-{
-	for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
-		if (std::get<0>(p_state)[i].get() == IP::RESOLVER_STATUS_NONE) {
-			return i;
-		}
-	}
-	return IP::RESOLVER_INVALID_ID;
-}
-
-static void _ip_resolver_resolve_queues(_IP_ResolverState& r_state)
-{
-	for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
-		if (std::get<0>(r_state)[i].get() != IP::RESOLVER_STATUS_WAITING) {
-			continue;
-		}
-
-		MutexLock lock(std::get<4>(r_state));
-		List<IPAddress> response;
-		String hostname = std::get<2>(r_state)[i];
-		IP::Type type = std::get<3>(r_state)[i];
-		lock.temp_unlock();
-
-		IP::_resolve_hostname(response, hostname, type);
-
-		lock.temp_relock();
-		if (std::get<0>(r_state)[i].get() != IP::RESOLVER_STATUS_WAITING) {
-			continue;
-		}
-		if (response.size()) {
-			String key = _ip_resolver_get_cache_key(hostname, type);
-			std::get<8>(r_state)[key] = response;
-		}
-		std::get<1>(r_state)[i] = response;
-		std::get<0>(r_state)[i].set(
-			response.is_empty() ? IP::RESOLVER_STATUS_ERROR : IP::RESOLVER_STATUS_DONE);
-	}
-}
-
-static void _ip_resolver_thread_function(void* p_self)
-{
-	_IP_ResolverState* ipr = static_cast<_IP_ResolverState*>(p_self);
-
-	while (!std::get<7>(*ipr).is_set()) {
-		std::get<5>(*ipr).wait();
-		_ip_resolver_resolve_queues(*ipr);
-	}
-}
-
-IPAddress IP::resolve_hostname(const String& p_hostname, IP::Type p_type)
-{
-	const Vector<String> addresses = resolve_hostname_addresses(p_hostname, p_type);
-	return addresses.size() ? (IPAddress)addresses[0] : IPAddress();
-}
-
-Vector<String> IP::resolve_hostname_addresses(const String& p_hostname, Type p_type)
-{
-	_IP_ResolverState* ipr = _ip_resolver();
-	ERR_FAIL_NULL_V(ipr, Vector<String>());
-
-	List<IPAddress> res;
-	String key = _ip_resolver_get_cache_key(p_hostname, p_type);
-
-	{
-		MutexLock lock(std::get<4>(*ipr));
-		if (std::get<8>(*ipr).has(key)) {
-			res = std::get<8>(*ipr)[key];
-		}
-		else {
-			lock.temp_unlock();
-			_resolve_hostname(res, p_hostname, p_type);
-			lock.temp_relock();
-			if (res.size()) {
-				std::get<8>(*ipr)[key] = res;
-			}
-		}
-	}
-
-	Vector<String> result;
-	for (const IPAddress& E : res) {
-		result.push_back(String(E));
-	}
-	return result;
-}
-
-IP::ResolverID IP::resolve_hostname_queue_item(const String& p_hostname, IP::Type p_type)
-{
-	_IP_ResolverState* ipr = _ip_resolver();
-	ERR_FAIL_NULL_V(ipr, RESOLVER_INVALID_ID);
-
-	MutexLock lock(std::get<4>(*ipr));
-
-	ResolverID id = _ip_resolver_find_empty_id(*ipr);
-
-	if (id == RESOLVER_INVALID_ID) {
-		WARN_PRINT("Out of resolver queries");
-		return id;
-	}
-
-	String key = _ip_resolver_get_cache_key(p_hostname, p_type);
-	std::get<2>(*ipr)[id] = p_hostname;
-	std::get<3>(*ipr)[id] = p_type;
-	if (std::get<8>(*ipr).has(key)) {
-		std::get<1>(*ipr)[id] = std::get<8>(*ipr)[key];
-		std::get<0>(*ipr)[id].set(IP::RESOLVER_STATUS_DONE);
-	}
-	else {
-		std::get<1>(*ipr)[id] = List<IPAddress>();
-		std::get<0>(*ipr)[id].set(IP::RESOLVER_STATUS_WAITING);
-		if (std::get<6>(*ipr).is_started()) {
-			std::get<5>(*ipr).post();
-		}
-		else {
-			_ip_resolver_resolve_queues(*ipr);
-		}
-	}
-
-	return id;
-}
-
-IP::ResolverStatus IP::get_resolve_item_status(ResolverID p_id)
-{
-	_IP_ResolverState* ipr = _ip_resolver();
-	ERR_FAIL_NULL_V(ipr, IP::RESOLVER_STATUS_NONE);
-	ERR_FAIL_INDEX_V_MSG(p_id, IP::RESOLVER_MAX_QUERIES, IP::RESOLVER_STATUS_NONE,
-		vformat("Too many concurrent DNS resolver queries (%d, but should be %d at most). Try "
-				"performing less network requests at once.",
-			p_id, IP::RESOLVER_MAX_QUERIES));
-
-	IP::ResolverStatus res = std::get<0>(*ipr)[p_id].get();
-	if (res == IP::RESOLVER_STATUS_NONE) {
-		ERR_PRINT("Condition status == IP::RESOLVER_STATUS_NONE");
-		return IP::RESOLVER_STATUS_NONE;
-	}
-	return res;
-}
-
-IPAddress IP::get_resolve_item_address(ResolverID p_id)
-{
-	_IP_ResolverState* ipr = _ip_resolver();
-	ERR_FAIL_NULL_V(ipr, IPAddress());
-	ERR_FAIL_INDEX_V_MSG(p_id, IP::RESOLVER_MAX_QUERIES, IPAddress(),
-		vformat("Too many concurrent DNS resolver queries (%d, but should be %d at most). Try "
-				"performing less network requests at once.",
-			p_id, IP::RESOLVER_MAX_QUERIES));
-
-	MutexLock lock(std::get<4>(*ipr));
-
-	if (std::get<0>(*ipr)[p_id].get() != IP::RESOLVER_STATUS_DONE) {
-		ERR_PRINT(vformat("Resolve of '%s' didn't complete yet.", std::get<2>(*ipr)[p_id]));
-		return IPAddress();
-	}
-
-	List<IPAddress> res(std::get<1>(*ipr)[p_id]);
-
-	for (const IPAddress& E : res) {
-		if (E.is_valid()) {
-			return E;
-		}
-	}
-	return IPAddress();
-}
-
-void IP::erase_resolve_item(ResolverID p_id)
-{
-	_IP_ResolverState* ipr = _ip_resolver();
-	ERR_FAIL_NULL(ipr);
-	ERR_FAIL_INDEX_MSG(p_id, IP::RESOLVER_MAX_QUERIES,
-		vformat("Too many concurrent DNS resolver queries (%d, but should be %d at most). Try "
-				"performing less network requests at once.",
-			p_id, IP::RESOLVER_MAX_QUERIES));
-
-	std::get<0>(*ipr)[p_id].set(IP::RESOLVER_STATUS_NONE);
-}
-
-void IP::clear_cache(const String& p_hostname)
-{
-	_IP_ResolverState* ipr = _ip_resolver();
-	ERR_FAIL_NULL(ipr);
-	MutexLock lock(std::get<4>(*ipr));
-
-	if (p_hostname.is_empty()) {
-		std::get<8>(*ipr).clear();
-	}
-	else {
-		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_NONE));
-		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_IPV4));
-		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_IPV6));
-		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_ANY));
-	}
-}
-
-Vector<String> IP::_get_local_addresses()
-{
-	Vector<String> addresses;
-	List<IPAddress> ip_addresses;
-	get_local_addresses(&ip_addresses);
-	for (const IPAddress& E : ip_addresses) {
-		addresses.push_back(String(E));
-	}
-
-	return addresses;
-}
-
-void IP::get_local_addresses(List<IPAddress>* r_addresses)
-{
-	HashMap<String, Interface_Info> interfaces;
-	get_local_interfaces(&interfaces);
-	for (const KeyValue<String, Interface_Info>& E : interfaces) {
-		for (const IPAddress& F : E.value.second.second) {
-			r_addresses->push_front(F);
-		}
-	}
-}
-
-void IP::initialize()
-{
-	if (resolver != nullptr) {
-		return;
-	}
-	_IP_ResolverState* ipr = memnew(_IP_ResolverState);
-	for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
-		std::get<0>(*ipr)[i].set(IP::RESOLVER_STATUS_NONE);
-		std::get<3>(*ipr)[i] = IP::TYPE_NONE;
-	}
-	resolver = ipr;
-	std::get<7>(*ipr).clear();
-	std::get<6>(*ipr).start(_ip_resolver_thread_function, ipr);
-}
-
-void IP::finalize()
-{
-	_IP_ResolverState* ipr = _ip_resolver();
-	if (ipr == nullptr) {
-		return;
-	}
-	std::get<7>(*ipr).set();
-	std::get<5>(*ipr).post();
-	if (std::get<6>(*ipr).is_started()) {
-		std::get<6>(*ipr).wait_to_finish();
-	}
-	memdelete(ipr);
-	resolver = nullptr;
-}
-
-void IP::reset_backend()
-{
-	_resolve_hostname = &_default_resolve_hostname;
-	get_local_interfaces = &_default_get_local_interfaces;
-}
-
-// ip_address.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-/*
-IPAddress::operator Variant() const {
-	return operator String();
-}*/
-
-IPAddress::operator String() const {
-	if (wildcard) {
-		return "*";
-	}
-
-	if (!valid) {
-		return "";
-	}
-
-	if (is_ipv4()) {
-		// IPv4 address mapped to IPv6.
-		return itos(field8[12]) + "." + itos(field8[13]) + "." + itos(field8[14]) + "." + itos(field8[15]);
-	}
-	String ret;
-	for (int i = 0; i < 8; i++) {
-		if (i > 0) {
-			ret = ret + ":";
-		}
-		uint16_t num = (field8[i * 2] << 8) + field8[i * 2 + 1];
-		ret = ret + String::num_int64(num, 16);
-	}
-
-	return ret;
-}
-
-bool IPAddress::_parse_ipv6(const String &p_string, IPAddress &r_ip) {
-	int len = p_string.length();
-	const char32_t *buf = p_string.ptr();
-
-	int cur = 0;
-	int shift = -1;
-	for (int i = 0; i < len; i++) {
-		for (int j = i; j < len; j++) {
-			char32_t c = buf[j];
-			if (c == ':') {
-				if (j + 1 == len) {
-					return false; // Can't end with a column (unless part of shortening).
-				}
-				if (buf[j + 1] == ':') {
-					if (shift > -1) {
-						return false; // Only one shortening allowed.
-					} else if (j == 0) {
-						shift = cur;
-					} else {
-						shift = cur + 1;
-					}
-					j++;
-				} else if (i == j) {
-					return false; // Stray column.
-				}
-				i = j;
-				break;
-			}
-			if (j - i > 3) {
-				return false;
-			}
-			if (c >= '0' && c <= '9') {
-				r_ip.field16[cur] = r_ip.field16[cur] << 4;
-				r_ip.field16[cur] |= c - '0';
-			} else if (c >= 'a' && c <= 'f') {
-				r_ip.field16[cur] = r_ip.field16[cur] << 4;
-				r_ip.field16[cur] |= 10 + (c - 'a');
-			} else if (c >= 'A' && c <= 'F') {
-				r_ip.field16[cur] = r_ip.field16[cur] << 4;
-				r_ip.field16[cur] |= 10 + (c - 'A');
-			} else if (c == '.') {
-				// IPv4 mapped IPv6 (e.g. "::FFFF:127.0.0.1").
-				if (cur < 1 || r_ip.field16[cur - 1] != 0xFFFF) {
-					return false; // IPv6 part must end with FFFF.
-				}
-				if (shift < 0 && cur != 6) {
-					return false; // Needs 5 zeros, and FFFF "0:0:0:0:0:FFFF:127.0.0.1".
-				}
-				// Only empty bytes allowed before FFFF.
-				r_ip.field16[cur] = 0;
-				r_ip.field16[cur - 1] = 0;
-				while (cur > 0) {
-					cur--;
-					if (r_ip.field16[cur] != 0) {
-						return false;
-					}
-				}
-				r_ip.field16[5] = 0xFFFF;
-				return _parse_ipv4(p_string, i, &r_ip.field8[12]);
-			} else {
-				return false;
-			}
-			if (j + 1 == len) {
-				i = j;
-			}
-		}
-		r_ip.field16[cur] = BSWAP16(r_ip.field16[cur]);
-		cur += 1;
-		if (cur > 8 || (cur == 8 && i + 1 != len)) {
-			return false;
-		}
-	}
-	if (shift < 0) {
-		return cur == 8; // Should have parsed 8 16-bits ints.
-	} else if (shift > 7) {
-		return false; // Can't shorten more than this.
-	} else if (shift == cur || cur == 8) {
-		return true; // Nothing to do (fields are assumed zeroized).
-	}
-	// Shift bytes.
-	int pad = 8 - cur;
-	int blank_end = shift + pad;
-	for (int i = 7; i > shift; i--) {
-		if (i < blank_end) {
-			r_ip.field16[i] = 0;
-		} else {
-			r_ip.field16[i] = r_ip.field16[i - pad];
-			r_ip.field16[i - pad] = 0;
-		}
-	}
-	return true;
-}
-
-bool IPAddress::_parse_ipv4(const String &p_string, int p_start, uint8_t *r_dest) {
-	int len = p_string.length();
-	const char32_t *buf = p_string.ptr();
-
-	int cur = 0;
-	uint16_t next = 0;
-	bool parsed = false;
-	for (int i = p_start; i < len; i++) {
-		char32_t c = buf[i];
-		if (c == '.') {
-			if (!parsed) {
-				return false;
-			}
-			parsed = false;
-			r_dest[cur] = next;
-			next = 0;
-			cur++;
-			if (cur > 3) {
-				return false;
-			}
-		} else if (c >= '0' && c <= '9') {
-			parsed = true;
-			next *= 10;
-			next += c - '0';
-			if (next > 255) {
-				return false;
-			}
-		} else {
-			return false; // Invalid char.
-		}
-	}
-	if (!parsed) {
-		return false;
-	}
-	r_dest[cur] = next;
-	return parsed && cur == 3;
-}
-
-void IPAddress::clear() {
-	memset(&field8[0], 0, sizeof(field8));
-	valid = false;
-	wildcard = false;
-}
-
-bool IPAddress::is_ipv4() const {
-	return (field32[0] == 0 && field32[1] == 0 && field16[4] == 0 && field16[5] == 0xffff);
-}
-
-const uint8_t *IPAddress::get_ipv4() const {
-	ERR_FAIL_COND_V_MSG(!is_ipv4(), &(field8[12]), "IPv4 requested, but current IP is IPv6."); // Not the correct IPv4 (it's an IPv6), but we don't want to return a null pointer risking an engine crash.
-	return &(field8[12]);
-}
-
-void IPAddress::set_ipv4(const uint8_t *p_ip) {
-	clear();
-	valid = true;
-	field16[5] = 0xffff;
-	field32[3] = *((const uint32_t *)p_ip);
-}
-
-const uint8_t *IPAddress::get_ipv6() const {
-	return field8;
-}
-
-void IPAddress::set_ipv6(const uint8_t *p_buf) {
-	clear();
-	valid = true;
-	for (int i = 0; i < 16; i++) {
-		field8[i] = p_buf[i];
-	}
-}
-
-bool IPAddress::is_valid_ip_address(const String &p_string) {
-	IPAddress addr;
-	if (p_string.length() < IPV6_MAX_STRING_LENGTH && p_string.contains_char(':')) {
-		return _parse_ipv6(p_string, addr);
-	} else if (p_string.length() < IPV4_MAX_STRING_LENGTH) { // Try IPv4.
-		return _parse_ipv4(p_string, 0, &addr.field8[12]);
-	}
-	return false;
-}
-
-IPAddress::IPAddress(const String &p_string) {
-	clear();
-
-	if (p_string == "*") {
-		// Wildcard (not a valid IP).
-		wildcard = true;
-
-	} else if (p_string.length() < IPV6_MAX_STRING_LENGTH && p_string.contains_char(':')) {
-		// IPv6.
-		valid = _parse_ipv6(p_string, *this);
-		ERR_FAIL_COND_MSG(!valid, "Invalid IPv6 address: " + p_string);
-
-	} else if (p_string.length() < IPV4_MAX_STRING_LENGTH) {
-		// IPv4 (mapped to IPv6 internally).
-		field16[5] = 0xffff;
-		valid = _parse_ipv4(p_string, 0, &field8[12]);
-		ERR_FAIL_COND_MSG(!valid, "Invalid IPv4 address: " + p_string);
-
-	} else {
-		ERR_PRINT("Invalid IP address.");
-	}
-}
-
-_FORCE_INLINE_ static void _32_to_buf(uint8_t *p_dst, uint32_t p_n) {
-	p_dst[0] = (p_n >> 24) & 0xff;
-	p_dst[1] = (p_n >> 16) & 0xff;
-	p_dst[2] = (p_n >> 8) & 0xff;
-	p_dst[3] = (p_n >> 0) & 0xff;
-}
-
-IPAddress::IPAddress(uint32_t p_a, uint32_t p_b, uint32_t p_c, uint32_t p_d, bool p_is_v6) {
-	clear();
-	valid = true;
-	if (!p_is_v6) {
-		// Mapped to IPv6.
-		field16[5] = 0xffff;
-		field8[12] = p_a;
-		field8[13] = p_b;
-		field8[14] = p_c;
-		field8[15] = p_d;
-	} else {
-		_32_to_buf(&field8[0], p_a);
-		_32_to_buf(&field8[4], p_b);
-		_32_to_buf(&field8[8], p_c);
-		_32_to_buf(&field8[12], p_d);
-	}
-}
-
-// net_socket.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-Ref<NetSocket> (*NetSocket::_create)() = nullptr;
-
-Ref<NetSocket> NetSocket::create() {
-	if (_create) {
-		return _create();
-	}
-
-	ERR_PRINT("Unable to create network socket, platform not supported");
-	return nullptr;
-}
-
-// remote_filesystem_client.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-#define FILESYSTEM_CACHE_VERSION 1
-#define FILESYSTEM_PROTOCOL_VERSION 1
-#define PASSWORD_LENGTH 32
-
-#define FILES_SUBFOLDER "remote_filesystem_files"
-#define FILES_CACHE_FILE "remote_filesystem.cache"
-
-Vector<RemoteFilesystemClient::FileCache> RemoteFilesystemClient::_load_cache_file() {
-	Ref<FileAccess> fa = FileAccess::open(cache_path.path_join(FILES_CACHE_FILE), FileAccess::READ);
-	if (fa.is_null()) {
-		return Vector<FileCache>(); // No cache, return empty
-	}
-
-	int version = fa->get_line().to_int();
-	if (version != FILESYSTEM_CACHE_VERSION) {
-		return Vector<FileCache>(); // Version mismatch, ignore everything.
-	}
-
-	String file_path = cache_path.path_join(FILES_SUBFOLDER);
-
-	Vector<FileCache> file_cache;
-
-	while (!fa->eof_reached()) {
-		String l = fa->get_line();
-		Vector<String> fields = l.split("::");
-		if (fields.size() != 3) {
-			break;
-		}
-		FileCache fc;
-		fc.first = fields[0];
-		fc.second.first = fields[1].to_int();
-		fc.second.second = fields[2].to_int();
-
-		String full_path = file_path.path_join(fc.first);
-		if (!FileAccess::exists(full_path)) {
-			continue; // File is gone.
-		}
-
-		if (FileAccess::get_modified_time(full_path) != fc.second.second) {
-			DirAccess::remove_absolute(full_path); // Take the chance to remove this file and assume we no longer have it.
-			continue;
-		}
-
-		file_cache.push_back(fc);
-	}
-
-	return file_cache;
-}
-
-Error RemoteFilesystemClient::_store_file(const String &p_path, const LocalVector<uint8_t> &p_file, uint64_t &r_modified_time) {
-	r_modified_time = 0;
-	String full_path = cache_path.path_join(FILES_SUBFOLDER).path_join(p_path);
-	String base_file_dir = full_path.get_base_dir();
-
-	if (!validated_directories.has(base_file_dir)) {
-		// Verify that path exists before writing file, but only verify once for performance.
-		DirAccess::make_dir_recursive_absolute(base_file_dir);
-		validated_directories.insert(base_file_dir);
-	}
-
-	Ref<FileAccess> f = FileAccess::open(full_path, FileAccess::WRITE);
-	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_FILE_CANT_OPEN, vformat("Unable to open file for writing to remote filesystem cache: '%s'.", p_path));
-	f->store_buffer(p_file.ptr(), p_file.size());
-	Error err = f->get_error();
-	if (err) {
-		return err;
-	}
-	f.unref(); // Unref to ensure file is not locked and modified time can be obtained.
-
-	r_modified_time = FileAccess::get_modified_time(full_path);
-	return OK;
-}
-
-Error RemoteFilesystemClient::_remove_file(const String &p_path) {
-	return DirAccess::remove_absolute(cache_path.path_join(FILES_SUBFOLDER).path_join(p_path));
-}
-Error RemoteFilesystemClient::_store_cache_file(const Vector<FileCache> &p_cache) {
-	String full_path = cache_path.path_join(FILES_CACHE_FILE);
-	String base_file_dir = full_path.get_base_dir();
-	Error err = DirAccess::make_dir_recursive_absolute(base_file_dir);
-	ERR_FAIL_COND_V_MSG(err != OK && err != ERR_ALREADY_EXISTS, err, vformat("Unable to create base directory to store cache file: '%s'.", base_file_dir));
-
-	Ref<FileAccess> f = FileAccess::open(full_path, FileAccess::WRITE);
-	ERR_FAIL_COND_V_MSG(f.is_null(), ERR_FILE_CANT_OPEN, vformat("Unable to open the remote cache file for writing: '%s'.", full_path));
-	f->store_line(itos(FILESYSTEM_CACHE_VERSION));
-	for (int i = 0; i < p_cache.size(); i++) {
-		String l = p_cache[i].first + "::" + itos(p_cache[i].second.first) + "::" + itos(p_cache[i].second.second);
-		f->store_line(l);
-	}
-	return OK;
-}
-
-Error RemoteFilesystemClient::synchronize_with_server(const String &p_host, int p_port, const String &p_password, String &r_cache_path) {
-	Error err = _synchronize_with_server(p_host, p_port, p_password, r_cache_path);
-	// Ensure no memory is kept
-	validated_directories.reset();
-	cache_path = String();
-	return err;
-}
-
-void RemoteFilesystemClient::_update_cache_path(String &r_cache_path) {
-	r_cache_path = cache_path.path_join(FILES_SUBFOLDER);
-}
-
-Error RemoteFilesystemClient::_synchronize_with_server(const String &p_host, int p_port, const String &p_password, String &r_cache_path) {
-	cache_path = r_cache_path;
-	{
-		Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
-		dir->change_dir(cache_path);
-		cache_path = dir->get_current_dir();
-	}
-
-	Ref<StreamPeerSocket> tcp_client;
-	tcp_client.instantiate();
-
-	IPAddress ip = p_host.is_valid_ip_address() ? IPAddress(p_host) : IP::resolve_hostname(p_host);
-	ERR_FAIL_COND_V_MSG(!ip.is_valid(), ERR_INVALID_PARAMETER, vformat("Unable to resolve remote filesystem server hostname: '%s'.", p_host));
-	print_verbose(vformat("Remote Filesystem: Connecting to host %s, port %d.", ip, p_port));
-	Error err = tcp_client->connect_to_host(ip, p_port);
-	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Unable to open connection to remote file server (%s, port %d) failed.", String(p_host), p_port));
-
-	while (tcp_client->get_status() == StreamPeerSocket::STATUS_CONNECTING) {
-		tcp_client->poll();
-		OS::delay_usec(100);
-	}
-
-	if (tcp_client->get_status() != StreamPeerSocket::STATUS_CONNECTED) {
-		ERR_FAIL_V_MSG(ERR_CANT_CONNECT, vformat("Connection to remote file server (%s, port %d) failed.", String(p_host), p_port));
-	}
-
-	// Connection OK, now send the current file state.
-	print_verbose("Remote Filesystem: Connection OK.");
-
-	// Header (GRFS) - Godot Remote File System
-	print_verbose("Remote Filesystem: Sending header");
-	tcp_client->put_u8('G');
-	tcp_client->put_u8('R');
-	tcp_client->put_u8('F');
-	tcp_client->put_u8('S');
-	// Protocol version
-	tcp_client->put_32(FILESYSTEM_PROTOCOL_VERSION);
-	print_verbose("Remote Filesystem: Sending password");
-	uint8_t password[PASSWORD_LENGTH]; // Send fixed size password, since it's easier and safe to validate.
-	for (int i = 0; i < PASSWORD_LENGTH; i++) {
-		if (i < p_password.length()) {
-			password[i] = p_password[i];
-		} else {
-			password[i] = 0;
-		}
-	}
-	tcp_client->put_data(password, PASSWORD_LENGTH);
-	print_verbose("Remote Filesystem: Tags.");
-	Vector<String> tags;
-	{
-		tags.push_back(OS::get_identifier());
-		switch (OS::get_preferred_texture_format()) {
-			case OS::PREFERRED_TEXTURE_FORMAT_S3TC_BPTC: {
-				tags.push_back("bptc");
-				tags.push_back("s3tc");
-			} break;
-			case OS::PREFERRED_TEXTURE_FORMAT_ETC2_ASTC: {
-				tags.push_back("etc2");
-				tags.push_back("astc");
-			} break;
-		}
-	}
-
-	tcp_client->put_32(tags.size());
-	for (int i = 0; i < tags.size(); i++) {
-		tcp_client->put_utf8_string(tags[i]);
-	}
-	// Size of compressed list of files
-	print_verbose("Remote Filesystem: Sending file list");
-
-	Vector<FileCache> file_cache = _load_cache_file();
-
-	// Encode file cache to send it via network.
-	Vector<uint8_t> file_cache_buffer;
-	if (file_cache.size()) {
-		StringBuilder sbuild;
-		for (int64_t i = 0; i < file_cache.size(); i++) {
-			sbuild.append(file_cache[i].first);
-			sbuild.append("::");
-			sbuild.append(itos(file_cache[i].second.first));
-			sbuild.append("\n");
-		}
-		String s = sbuild.as_string();
-		CharString cs = s.utf8();
-		file_cache_buffer.resize(Compression::get_max_compressed_buffer_size(cs.length(), Compression::MODE_ZSTD));
-		const int64_t res_len = Compression::compress(file_cache_buffer.ptrw(), (const uint8_t *)cs.ptr(), cs.length(), Compression::MODE_ZSTD);
-		file_cache_buffer.resize(res_len);
-
-		tcp_client->put_32(cs.length()); // Size of buffer uncompressed
-		tcp_client->put_32(file_cache_buffer.size()); // Size of buffer compressed
-		tcp_client->put_data(file_cache_buffer.ptr(), file_cache_buffer.size()); // Buffer
-	} else {
-		tcp_client->put_32(0); // No file cache buffer
-	}
-
-	tcp_client->poll();
-	ERR_FAIL_COND_V_MSG(tcp_client->get_status() != StreamPeerSocket::STATUS_CONNECTED, ERR_CONNECTION_ERROR, "Remote filesystem server disconnected after sending header.");
-
-	uint32_t file_count = tcp_client->get_u32();
-
-	ERR_FAIL_COND_V_MSG(tcp_client->get_status() != StreamPeerSocket::STATUS_CONNECTED, ERR_CONNECTION_ERROR, "Remote filesystem server disconnected while waiting for file list");
-
-	LocalVector<uint8_t> file_buffer;
-
-	Vector<FileCache> temp_file_cache;
-
-	HashSet<String> files_processed;
-	for (uint32_t i = 0; i < file_count; i++) {
-		String file = tcp_client->get_utf8_string();
-		ERR_FAIL_COND_V_MSG(file == String(), ERR_CONNECTION_ERROR, "Invalid file name received from remote filesystem.");
-		uint64_t server_modified_time = tcp_client->get_u64();
-		ERR_FAIL_COND_V_MSG(tcp_client->get_status() != StreamPeerSocket::STATUS_CONNECTED, ERR_CONNECTION_ERROR, "Remote filesystem server disconnected while waiting for file info.");
-
-		FileCache fc;
-		fc.first = file;
-		fc.second.first = server_modified_time;
-		temp_file_cache.push_back(fc);
-
-		files_processed.insert(file);
-	}
-
-	Vector<FileCache> new_file_cache;
-
-	// Get the actual files. As a robustness measure, if the connection is interrupted here, any file not yet received will be considered removed.
-	// Since the file changed anyway, this makes it the easiest way to keep robustness.
-
-	bool server_disconnected = false;
-	for (uint32_t i = 0; i < file_count; i++) {
-		String file = temp_file_cache[i].first;
-
-		if (temp_file_cache[i].second.first == 0 || server_disconnected) {
-			// File was removed, or server disconnected before transferring it. Since it's no longer valid, remove anyway.
-			_remove_file(file);
-			continue;
-		}
-
-		uint64_t file_size = tcp_client->get_u64();
-		file_buffer.resize(file_size);
-
-		err = tcp_client->get_data(file_buffer.ptr(), file_size);
-		if (err != OK) {
-			ERR_PRINT(vformat("Error retrieving file from remote filesystem: '%s'.", file));
-			server_disconnected = true;
-		}
-
-		if (tcp_client->get_status() != StreamPeerSocket::STATUS_CONNECTED) {
-			// Early disconnect, stop accepting files.
-			server_disconnected = true;
-		}
-
-		if (server_disconnected) {
-			// No more server, transfer is invalid, remove this file.
-			_remove_file(file);
-			continue;
-		}
-
-		uint64_t modified_time = 0;
-		err = _store_file(file, file_buffer, modified_time);
-		if (err != OK) {
-			server_disconnected = true;
-			continue;
-		}
-		FileCache fc = temp_file_cache[i];
-		fc.second.second = modified_time;
-		new_file_cache.push_back(fc);
-	}
-
-	print_verbose("Remote Filesystem: Updating the cache file.");
-
-	// Go through the list of local files read initially (file_cache) and see which ones are
-	// unchanged (not sent again from the server).
-	// These need to be re-saved in the new list (new_file_cache).
-
-	for (int i = 0; i < file_cache.size(); i++) {
-		if (files_processed.has(file_cache[i].first)) {
-			continue; // This was either added or removed, so skip.
-		}
-		new_file_cache.push_back(file_cache[i]);
-	}
-
-	err = _store_cache_file(new_file_cache);
-	ERR_FAIL_COND_V_MSG(err != OK, ERR_FILE_CANT_OPEN, "Error writing the remote filesystem file cache.");
-
-	print_verbose("Remote Filesystem: Update success.");
-
-	_update_cache_path(r_cache_path);
-	return OK;
-}
-#ifdef FILESYSTEM_CACHE_VERSION
-#undef FILESYSTEM_CACHE_VERSION
-#endif
-#ifdef FILESYSTEM_PROTOCOL_VERSION
-#undef FILESYSTEM_PROTOCOL_VERSION
-#endif
-#ifdef PASSWORD_LENGTH
-#undef PASSWORD_LENGTH
-#endif
-#ifdef FILES_SUBFOLDER
-#undef FILES_SUBFOLDER
-#endif
-#ifdef FILES_CACHE_FILE
-#undef FILES_CACHE_FILE
-#endif
-
-void PacketPeer::set_encode_buffer_max_size(int p_max_size)
-{
-	ERR_FAIL_COND_MSG(p_max_size < 1024, "Max encode buffer must be at least 1024 bytes");
-	ERR_FAIL_COND_MSG(p_max_size > 256 * 1024 * 1024, "Max encode buffer cannot exceed 256 MiB");
-	encode_buffer_max_size = Math::next_power_of_2((uint32_t)p_max_size);
-	encode_buffer.clear();
-}
-
-int PacketPeer::get_encode_buffer_max_size() const { return encode_buffer_max_size; }
-
-Error PacketPeer::get_packet_buffer(Vector<uint8_t>& r_buffer)
-{
-	const uint8_t* buffer;
-	int buffer_size;
-	Error err = get_packet(&buffer, buffer_size);
-	if (err) {
-		return err;
-	}
-
-	r_buffer.resize(buffer_size);
-	if (buffer_size == 0) {
-		return OK;
-	}
-
-	uint8_t* w = r_buffer.ptrw();
-	for (int i = 0; i < buffer_size; i++) {
-		w[i] = buffer[i];
-	}
-
-	return OK;
-}
-
-Error PacketPeer::put_packet_buffer(const Vector<uint8_t>& p_buffer)
-{
-	int len = p_buffer.size();
-	if (len == 0) {
-		return OK;
-	}
-
-	const uint8_t* r = p_buffer.ptr();
-	return put_packet(&r[0], len);
-}
-
-Error PacketPeer::_put_packet(const Vector<uint8_t>& p_buffer)
-{
-	return put_packet_buffer(p_buffer);
-}
-
-Vector<uint8_t> PacketPeer::_get_packet()
-{
-	Vector<uint8_t> raw;
-	last_get_error = get_packet_buffer(raw);
-	return raw;
-}
-
-Error PacketPeer::_get_packet_error() const { return last_get_error; }
-
-Error PacketPeerStream::_poll_buffer() const
-{
-	ERR_FAIL_COND_V(peer.is_null(), ERR_UNCONFIGURED);
-
-	int read = 0;
-	ERR_FAIL_COND_V(input_buffer.size() < ring_buffer.space_left(), ERR_UNAVAILABLE);
-	Error err = peer->get_partial_data(input_buffer.ptrw(), ring_buffer.space_left(), read);
-	if (err) {
-		return err;
-	}
-	if (read == 0) {
-		return OK;
-	}
-
-	int w = ring_buffer.write(&input_buffer[0], read);
-	ERR_FAIL_COND_V(w != read, ERR_BUG);
-
-	return OK;
-}
-
-int PacketPeerStream::get_available_packet_count() const
-{
-	_poll_buffer();
-
-	uint32_t remaining = ring_buffer.data_left();
-
-	int ofs = 0;
-	int count = 0;
-
-	while (remaining >= 4) {
-		uint8_t lbuf[4];
-		ring_buffer.copy(lbuf, ofs, 4);
-		uint32_t len = decode_uint32(lbuf);
-		remaining -= 4;
-		ofs += 4;
-		if (len > remaining) {
-			break;
-		}
-		remaining -= len;
-		ofs += len;
-		count++;
-	}
-
-	return count;
-}
-
-Error PacketPeerStream::get_packet(const uint8_t** r_buffer, int& r_buffer_size)
-{
-	ERR_FAIL_COND_V(peer.is_null(), ERR_UNCONFIGURED);
-	_poll_buffer();
-
-	int remaining = ring_buffer.data_left();
-	ERR_FAIL_COND_V(remaining < 4, ERR_UNAVAILABLE);
-	uint8_t lbuf[4];
-	ring_buffer.copy(lbuf, 0, 4);
-	remaining -= 4;
-	uint32_t len = decode_uint32(lbuf);
-	ERR_FAIL_COND_V(remaining < (int)len, ERR_UNAVAILABLE);
-
-	ERR_FAIL_COND_V(input_buffer.size() < (int)len, ERR_UNAVAILABLE);
-	ring_buffer.read(lbuf, 4);					// get rid of first 4 bytes
-	ring_buffer.read(input_buffer.ptrw(), len); // read packet
-
-	*r_buffer = &input_buffer[0];
-	r_buffer_size = len;
-	return OK;
-}
-
-Error PacketPeerStream::put_packet(const uint8_t* p_buffer, int p_buffer_size)
-{
-	ERR_FAIL_COND_V(peer.is_null(), ERR_UNCONFIGURED);
-	Error err = _poll_buffer(); // won't hurt to poll here too
-
-	if (err) {
-		return err;
-	}
-
-	if (p_buffer_size == 0) {
-		return OK;
-	}
-
-	ERR_FAIL_COND_V(p_buffer_size < 0, ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V(p_buffer_size + 4 > output_buffer.size(), ERR_INVALID_PARAMETER);
-
-	encode_uint32(p_buffer_size, output_buffer.ptrw());
-	uint8_t* dst = &output_buffer.write[4];
-	for (int i = 0; i < p_buffer_size; i++) {
-		dst[i] = p_buffer[i];
-	}
-
-	return peer->put_data(&output_buffer[0], p_buffer_size + 4);
-}
-
-int PacketPeerStream::get_max_packet_size() const { return output_buffer.size(); }
-
-void PacketPeerStream::set_stream_peer(const Ref<StreamPeer>& p_peer)
-{
-	if (p_peer.ptr() != peer.ptr()) {
-		ring_buffer.advance_read(ring_buffer.data_left()); // Reset the ring buffer.
-	}
-
-	peer = p_peer;
-}
-
-Ref<StreamPeer> PacketPeerStream::get_stream_peer() const { return peer; }
-
-void PacketPeerStream::set_input_buffer_max_size(int p_max_size)
-{
-	ERR_FAIL_COND_MSG(p_max_size < 0, "Max size of input buffer size cannot be smaller than 0.");
-	// WARNING: May lose packets.
-	ERR_FAIL_COND_MSG(ring_buffer.data_left(), "Buffer in use, resizing would cause loss of data.");
-	ring_buffer.resize(
-		Math::nearest_shift(Math::next_power_of_2((uint32_t)p_max_size + (uint32_t)4)) - 1);
-	input_buffer.resize(Math::next_power_of_2((uint32_t)p_max_size + (uint32_t)4));
-}
-
-int PacketPeerStream::get_input_buffer_max_size() const { return input_buffer.size() - 4; }
-
-void PacketPeerStream::set_output_buffer_max_size(int p_max_size)
-{
-	output_buffer.resize(Math::next_power_of_2((uint32_t)p_max_size + (uint32_t)4));
-}
-
-int PacketPeerStream::get_output_buffer_max_size() const { return output_buffer.size() - 4; }
-
-PacketPeerStream::PacketPeerStream()
-{
-	// TODO: make a way to select dynamically based on available hardware
-	int64_t rbsize = 16;
-
-	ring_buffer.resize(rbsize);
-	input_buffer.resize(int64_t(1) << rbsize);
-	output_buffer.resize(int64_t(1) << rbsize);
-}
-
-// packet_peer_udp.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-void PacketPeerUDP::set_blocking_mode(bool p_enable) { blocking = p_enable; }
-
-void PacketPeerUDP::set_broadcast_enabled(bool p_enabled)
-{
-	ERR_FAIL_COND(udp_server);
-	broadcast = p_enabled;
-	if (_sock.is_valid() && _sock->is_open()) {
-		_sock->set_broadcasting_enabled(p_enabled);
-	}
-}
-
-Error PacketPeerUDP::join_multicast_group(IPAddress p_multi_address, const String& p_if_name)
-{
-	ERR_FAIL_COND_V(udp_server, ERR_LOCKED);
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(!p_multi_address.is_valid(), ERR_INVALID_PARAMETER);
-
-	if (!_sock->is_open()) {
-		IP::Type ip_type = p_multi_address.is_ipv4() ? IP::TYPE_IPV4 : IP::TYPE_IPV6;
-		Error err = _sock->open(NetSocket::Family::INET, NetSocket::TYPE_UDP, ip_type);
-		ERR_FAIL_COND_V(err != OK, err);
-		_sock->set_blocking_enabled(false);
-		_sock->set_broadcasting_enabled(broadcast);
-	}
-	return _sock->join_multicast_group(p_multi_address, p_if_name);
-}
-
-Error PacketPeerUDP::leave_multicast_group(IPAddress p_multi_address, const String& p_if_name)
-{
-	ERR_FAIL_COND_V(udp_server, ERR_LOCKED);
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(!_sock->is_open(), ERR_UNCONFIGURED);
-	return _sock->leave_multicast_group(p_multi_address, p_if_name);
-}
-
-String PacketPeerUDP::_get_packet_ip() const { return String(get_packet_address()); }
-
-Error PacketPeerUDP::_set_dest_address(const String& p_address, int p_port)
-{
-	IPAddress ip;
-	if (p_address.is_valid_ip_address()) {
-		ip = p_address;
-	}
-	else {
-		ip = IP::resolve_hostname(p_address);
-		if (!ip.is_valid()) {
-			return ERR_CANT_RESOLVE;
-		}
-	}
-
-	set_dest_address(ip, p_port);
-	return OK;
-}
-
-int PacketPeerUDP::get_available_packet_count() const
-{
-	// TODO we should deprecate this, and expose poll instead!
-	Error err = const_cast<PacketPeerUDP*>(this)->_poll();
-	if (err != OK) {
-		return -1;
-	}
-
-	return queue_count;
-}
-
-Error PacketPeerUDP::get_packet(const uint8_t** r_buffer, int& r_buffer_size)
-{
-	Error err = _poll();
-	if (err != OK) {
-		return err;
-	}
-	if (queue_count == 0) {
-		return ERR_UNAVAILABLE;
-	}
-
-	/* Bogus GCC warning here:
-	 * In member function 'int RingBuffer<T>::read(T*, int, bool) [with T = unsigned char]',
-	 *     inlined from 'virtual Error PacketPeerUDP::get_packet(const uint8_t**, int&)' at
-	 * core/io/packet_peer_udp.cpp:112:9, inlined from 'virtual Error
-	 * PacketPeerUDP::get_packet(const uint8_t**, int&)' at core/io/packet_peer_udp.cpp:99:7: Error:
-	 * ./core/ring_buffer.h:68:46: error: writing 1 byte into a region of size 0
-	 * [-Werror=stringop-overflow=] 68 |                                 p_buf[dst++] = read[pos +
-	 * i]; |                                 ~~~~~~~~~~~~~^~~~~~~
-	 */
-	VLTR_GCC_WARNING_PUSH
-	VLTR_GCC_PRAGMA(
-		GCC diagnostic warning "-Wstringop-overflow=0") // Can't "ignore" this for some reason.
-
-	uint32_t size = 0;
-	uint8_t ipv6[16] = {};
-	rb.read(ipv6, 16, true);
-	packet_ip.set_ipv6(ipv6);
-	rb.read((uint8_t*)&packet_port, 4, true);
-	rb.read((uint8_t*)&size, 4, true);
-	rb.read(packet_buffer, size, true);
-	--queue_count;
-	*r_buffer = packet_buffer;
-	r_buffer_size = size;
-
-	VLTR_GCC_WARNING_POP
-
-	return OK;
-}
-
-Error PacketPeerUDP::put_packet(const uint8_t* p_buffer, int p_buffer_size)
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(!peer_addr.is_valid(), ERR_UNCONFIGURED);
-
-	Error err;
-	int sent = -1;
-
-	if (!_sock->is_open()) {
-		IP::Type ip_type = peer_addr.is_ipv4() ? IP::TYPE_IPV4 : IP::TYPE_IPV6;
-		err = _sock->open(NetSocket::Family::INET, NetSocket::TYPE_UDP, ip_type);
-		ERR_FAIL_COND_V(err != OK, err);
-		_sock->set_blocking_enabled(false);
-		_sock->set_broadcasting_enabled(broadcast);
-	}
-
-	do {
-		if (connected && !udp_server) {
-			err = _sock->send(p_buffer, p_buffer_size, sent);
-		}
-		else {
-			err = _sock->sendto(p_buffer, p_buffer_size, sent, peer_addr, peer_port);
-		}
-		if (err != OK) {
-			if (err != ERR_BUSY) {
-				return FAILED;
-			}
-			else if (!blocking) {
-				return ERR_BUSY;
-			}
-			// Keep trying to send full packet
-			continue;
-		}
-		return OK;
-
-	} while (sent != p_buffer_size);
-
-	return OK;
-}
-
-int PacketPeerUDP::get_max_packet_size() const
-{
-	return 512; // uhm maybe not
-}
-
-Error PacketPeerUDP::bind(int p_port, const IPAddress& p_bind_address, int p_recv_buffer_size)
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(_sock->is_open(), ERR_ALREADY_IN_USE);
-	ERR_FAIL_COND_V(
-		!p_bind_address.is_valid() && !p_bind_address.is_wildcard(), ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V_MSG(p_port < 0 || p_port > 65535, ERR_INVALID_PARAMETER,
-		"The local port number must be between 0 and 65535 (inclusive).");
-
-	Error err;
-	IP::Type ip_type = IP::TYPE_ANY;
-
-	if (p_bind_address.is_valid()) {
-		ip_type = p_bind_address.is_ipv4() ? IP::TYPE_IPV4 : IP::TYPE_IPV6;
-	}
-
-	err = _sock->open(NetSocket::Family::INET, NetSocket::TYPE_UDP, ip_type);
-
-	if (err != OK) {
-		return ERR_CANT_CREATE;
-	}
-
-	_sock->set_blocking_enabled(false);
-	_sock->set_broadcasting_enabled(broadcast);
-	NetSocket::Address addr(p_bind_address, p_port);
-	err = _sock->bind(addr);
-
-	if (err != OK) {
-		_sock->close();
-		return err;
-	}
-	rb.resize(Math::nearest_shift((uint32_t)p_recv_buffer_size));
-	return OK;
-}
-
-Error PacketPeerUDP::connect_shared_socket(
-	Ref<NetSocket> p_sock, IPAddress p_ip, uint16_t p_port, UDPServer* p_server)
-{
-	udp_server = p_server;
-	connected = true;
-	_sock = p_sock;
-	peer_addr = p_ip;
-	peer_port = p_port;
-	packet_ip = peer_addr;
-	packet_port = peer_port;
-	return OK;
-}
-
-void PacketPeerUDP::disconnect_shared_socket()
-{
-	udp_server = nullptr;
-	_sock = Ref<NetSocket>(NetSocket::create());
-	close();
-}
-
-Error PacketPeerUDP::connect_to_host(const IPAddress& p_host, int p_port)
-{
-	ERR_FAIL_COND_V(udp_server, ERR_LOCKED);
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(!p_host.is_valid(), ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V_MSG(p_port < 1 || p_port > 65535, ERR_INVALID_PARAMETER,
-		"The remote port number must be between 1 and 65535 (inclusive).");
-
-	Error err;
-
-	if (!_sock->is_open()) {
-		IP::Type ip_type = p_host.is_ipv4() ? IP::TYPE_IPV4 : IP::TYPE_IPV6;
-		err = _sock->open(NetSocket::Family::INET, NetSocket::TYPE_UDP, ip_type);
-		ERR_FAIL_COND_V(err != OK, ERR_CANT_OPEN);
-		_sock->set_blocking_enabled(false);
-	}
-
-	NetSocket::Address addr(p_host, p_port);
-	err = _sock->connect_to_host(addr);
-
-	// I see no reason why we should get ERR_BUSY (wouldblock/eagain) here.
-	// This is UDP, so connect is only used to tell the OS to which socket
-	// it should deliver packets when multiple are bound on the same address/port.
-	if (err != OK) {
-		close();
-		ERR_FAIL_V_MSG(FAILED, "Unable to connect");
-	}
-
-	connected = true;
-
-	peer_addr = p_host;
-	peer_port = p_port;
-
-	// Flush any packet we might still have in queue.
-	rb.clear();
-	return OK;
-}
-
-bool PacketPeerUDP::is_socket_connected() const { return connected; }
-
-void PacketPeerUDP::close()
-{
-	if (udp_server) {
-		udp_server->remove_peer(peer_addr, peer_port);
-		udp_server = nullptr;
-		_sock = Ref<NetSocket>(NetSocket::create());
-	}
-	else if (_sock.is_valid()) {
-		_sock->close();
-	}
-	rb.resize(16);
-	queue_count = 0;
-	connected = false;
-}
-
-Error PacketPeerUDP::wait()
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	return _sock->poll(NetSocket::POLL_TYPE_IN, -1);
-}
-
-Error PacketPeerUDP::_poll()
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-
-	if (!_sock->is_open()) {
-		return FAILED;
-	}
-	if (udp_server) {
-		return OK; // Handled by UDPServer.
-	}
-
-	Error err;
-	int read;
-	IPAddress ip;
-	uint16_t port;
-
-	while (true) {
-		if (connected) {
-			err = _sock->recv(recv_buffer, sizeof(recv_buffer), read);
-			ip = peer_addr;
-			port = peer_port;
-		}
-		else {
-			err = _sock->recvfrom(recv_buffer, sizeof(recv_buffer), read, ip, port);
-		}
-
-		if (err != OK) {
-			if (err == ERR_BUSY) {
-				break;
-			}
-			return FAILED;
-		}
-
-		err = store_packet(ip, port, recv_buffer, read);
-#ifdef TOOLS_ENABLED
-		if (err != OK) {
-			WARN_PRINT("Buffer full, dropping packets!");
-		}
-#endif
-	}
-
-	return OK;
-}
-
-Error PacketPeerUDP::store_packet(IPAddress p_ip, uint32_t p_port, uint8_t* p_buf, int p_buf_size)
-{
-	if (rb.space_left() < p_buf_size + 24) {
-		return ERR_OUT_OF_MEMORY;
-	}
-	rb.write(p_ip.get_ipv6(), 16);
-	rb.write((uint8_t*)&p_port, 4);
-	rb.write((uint8_t*)&p_buf_size, 4);
-	rb.write(p_buf, p_buf_size);
-	++queue_count;
-	return OK;
-}
-
-bool PacketPeerUDP::is_bound() const { return _sock.is_valid() && _sock->is_open(); }
-
-IPAddress PacketPeerUDP::get_packet_address() const { return packet_ip; }
-
-int PacketPeerUDP::get_packet_port() const { return packet_port; }
-
-int PacketPeerUDP::get_local_port() const
-{
-	NetSocket::Address addr;
-	_sock->get_socket_address(&addr);
-	return addr.port();
-}
-
-void PacketPeerUDP::set_dest_address(const IPAddress& p_address, int p_port)
-{
-	ERR_FAIL_COND_MSG(connected, "Destination address cannot be set for connected sockets");
-	peer_addr = p_address;
-	peer_port = p_port;
-}
-
-PacketPeerUDP::PacketPeerUDP() : _sock(Ref<NetSocket>(NetSocket::create())) { rb.resize(16); }
-
-PacketPeerUDP::~PacketPeerUDP() { close(); }
-
-// packet_peer_dtls.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-#include "core/version_generated.gen.h"
-
-#ifndef MODULE_MBEDTLS_ENABLED
-
-void PacketPeerDTLS::poll() {}
-Error PacketPeerDTLS::connect_to_peer(
-	Ref<PacketPeerUDP> p_base, const String& p_hostname, Ref<TLSOptions> p_options)
-{
-	return ERR_UNAVAILABLE;
-}
-void PacketPeerDTLS::disconnect_from_peer() {}
-PacketPeerDTLS::Status PacketPeerDTLS::get_status() const { return STATUS_DISCONNECTED; }
-
-Error PacketPeerDTLS::get_packet(const uint8_t** r_buffer, int& r_buffer_size)
-{
-	r_buffer_size = 0;
-	return ERR_UNAVAILABLE;
-}
-Error PacketPeerDTLS::put_packet(const uint8_t* p_buffer, int p_buffer_size)
-{
-	return ERR_UNAVAILABLE;
-}
-int PacketPeerDTLS::get_available_packet_count() const { return 0; }
-int PacketPeerDTLS::get_max_packet_size() const { return 0; }
-
-PacketPeerDTLS* PacketPeerDTLS::create(bool p_notify_postinitialize) { return nullptr; }
-bool PacketPeerDTLS::is_available() { return false; }
-
-PacketPeerDTLS::PacketPeerDTLS() {}
-PacketPeerDTLS::~PacketPeerDTLS() {}
-
-#endif // !MODULE_MBEDTLS_ENABLED
-
-// udp_server.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-Error UDPServer::poll()
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	if (!_sock->is_open()) {
-		return ERR_UNCONFIGURED;
-	}
-	Error err;
-	int read;
-	IPAddress ip;
-	uint16_t port;
-	while (true) {
-		err = _sock->recvfrom(recv_buffer, sizeof(recv_buffer), read, ip, port);
-		if (err != OK) {
-			if (err == ERR_BUSY) {
-				break;
-			}
-			return FAILED;
-		}
-		List<Peer>::Element* E = nullptr;
-		for (List<Peer>::Element* it = peers.front(); it; it = it->next()) {
-			if (std::get<1>(it->get()) == ip && std::get<2>(it->get()) == port) {
-				E = it;
-				break;
-			}
-		}
-		if (!E) {
-			for (List<Peer>::Element* it = pending.front(); it; it = it->next()) {
-				if (std::get<1>(it->get()) == ip && std::get<2>(it->get()) == port) {
-					E = it;
-					break;
-				}
-			}
-		}
-		if (E) {
-			std::get<0>(E->get())->store_packet(ip, port, recv_buffer, read);
-		}
-		else {
-			if (pending.size() >= max_pending_connections) {
-				// Drop connection.
-				continue;
-			}
-			// It's a new peer, add it to the pending list.
-			Ref<PacketPeerUDP> peer_ref = memnew(PacketPeerUDP);
-			Peer peer(peer_ref.ptr(), ip, port);
-			std::get<0>(peer)->connect_shared_socket(_sock, ip, port, this);
-			std::get<0>(peer)->store_packet(ip, port, recv_buffer, read);
-			pending.push_back(peer);
-
-			// FIXME: peer.peer is intentionally leaked such that it can destruct
-			//        when the client no longer needs it.
-			//        The current system 'abuses' the refcount_init semantics, such
-			//        that the first take_connection call takes ownership. A refactor
-			//        with a better "transfer ownership" semantics is warranted to avoid
-			//        accidental leaks.
-			peer_ref->reference();
-		}
-	}
-	return OK;
-}
-
-Error UDPServer::listen(uint16_t p_port, const IPAddress& p_bind_address)
-{
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(_sock->is_open(), ERR_ALREADY_IN_USE);
-	ERR_FAIL_COND_V(
-		!p_bind_address.is_valid() && !p_bind_address.is_wildcard(), ERR_INVALID_PARAMETER);
-
-	Error err;
-	IP::Type ip_type = IP::TYPE_ANY;
-
-	if (p_bind_address.is_valid()) {
-		ip_type = p_bind_address.is_ipv4() ? IP::TYPE_IPV4 : IP::TYPE_IPV6;
-	}
-
-	err = _sock->open(NetSocket::Family::INET, NetSocket::TYPE_UDP, ip_type);
-
-	if (err != OK) {
-		return ERR_CANT_CREATE;
-	}
-
-	_sock->set_blocking_enabled(false);
-	_sock->set_reuse_address_enabled(true);
-	NetSocket::Address addr(p_bind_address, p_port);
-	err = _sock->bind(addr);
-
-	if (err != OK) {
-		stop();
-		return err;
-	}
-	return OK;
-}
-
-int UDPServer::get_local_port() const
-{
-	NetSocket::Address addr;
-	_sock->get_socket_address(&addr);
-	return addr.port();
-}
-
-bool UDPServer::is_listening() const
-{
-	ERR_FAIL_COND_V(_sock.is_null(), false);
-
-	return _sock->is_open();
-}
-
-bool UDPServer::is_connection_available() const
-{
-	ERR_FAIL_COND_V(_sock.is_null(), false);
-
-	if (!_sock->is_open()) {
-		return false;
-	}
-
-	return pending.size() > 0;
-}
-
-void UDPServer::set_max_pending_connections(int p_max)
-{
-	ERR_FAIL_COND_MSG(p_max < 0, "Max pending connections value must be a positive number (0 means "
-								 "refuse new connections).");
-	max_pending_connections = p_max;
-	while (p_max > pending.size()) {
-		List<Peer>::Element* E = pending.back();
-		if (!E) {
-			break;
-		}
-		memdelete(std::get<0>(E->get()));
-		pending.erase(E);
-	}
-}
-
-int UDPServer::get_max_pending_connections() const { return max_pending_connections; }
-
-Ref<PacketPeerUDP> UDPServer::take_connection()
-{
-	Ref<PacketPeerUDP> conn;
-	if (!is_connection_available()) {
-		return conn;
-	}
-
-	Peer peer = pending.front()->get();
-	pending.pop_front();
-	peers.push_back(peer);
-	return std::get<0>(peer);
-}
-
-void UDPServer::remove_peer(IPAddress p_ip, int p_port)
-{
-	for (List<Peer>::Element* E = peers.front(); E; E = E->next()) {
-		if (std::get<1>(E->get()) == p_ip && std::get<2>(E->get()) == p_port) {
-			peers.erase(E);
-			break;
-		}
-	}
-}
-
-void UDPServer::stop()
-{
-	if (_sock.is_valid()) {
-		_sock->close();
-	}
-	List<Peer>::Element* E = peers.front();
-	while (E) {
-		std::get<0>(E->get())->disconnect_shared_socket();
-		// Don't delete peer; it's intentionally weakly owned.
-		E = E->next();
-	}
-	E = pending.front();
-	while (E) {
-		std::get<0>(E->get())->disconnect_shared_socket();
-		memdelete(std::get<0>(E->get()));
-		E = E->next();
-	}
-	peers.clear();
-	pending.clear();
-}
-
-UDPServer::UDPServer() : _sock(Ref<NetSocket>(NetSocket::create())) {}
-
-UDPServer::~UDPServer() { stop(); }
-
-// dtls_server.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-#include "core/version_generated.gen.h"
-
-#ifndef MODULE_MBEDTLS_ENABLED
-
-bool DTLSServer::is_available() { return false; }
-DTLSServer* DTLSServer::create(bool p_notify_postinitialize) { return nullptr; }
-
-Error DTLSServer::setup(Ref<TLSOptions> p_options) { return ERR_UNAVAILABLE; }
-void DTLSServer::stop() {}
-Ref<PacketPeerDTLS> DTLSServer::take_connection(Ref<PacketPeerUDP> p_peer)
-{
-	return Ref<PacketPeerDTLS>();
-}
-
-DTLSServer::DTLSServer() {}
-DTLSServer::~DTLSServer() {}
-
-#endif // !MODULE_MBEDTLS_ENABLED
 
 #include "core/os/condition_variable.h"
 #include "servers/display/display_server.h"
@@ -12975,784 +5330,3077 @@ Error _importer_saver_set_uid(const String& p_path, ResourceUID::ID p_uid)
 void ResourceFormatImporter::get_internal_resource_path_list(String const&, List<String, DefaultAllocator>*) {}
 
 
-#ifdef TOOLS_ENABLED
-using UITextField = std::tuple<Rect2, String, String, int, int, float, bool>;
-using UIButton = std::tuple<String, Rect2, void (*)(), bool (*)(), bool, bool, bool, bool>;
+// --- quaternion.cpp ---
 
-bool ui_tf_handle_mouse_button(
-	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
-bool ui_tf_handle_mouse_motion(
-	UITextField& r_tf, const InputEvent& p_event, const Ref<Font>& p_font, int p_font_size);
-bool ui_tf_handle_key(UITextField& r_tf, const InputEvent& p_key_event, char32_t p_disallow_char = 0);
-void ui_tf_draw(const UITextField& p_tf, RID p_ci, const Ref<Font>& p_font, bool p_focused, int p_font_size,
-	const Color& p_bg, const Color& p_accent, const Color& p_border, float p_right_reserve = 0.0f);
-
-namespace UIDraw
-{
-float centered_baseline_y(const Ref<Font>& p_font, const Rect2& p_rect, int p_font_size);
-void draw_dock_panel(RID p_ci, const Ref<Font>& p_font, const Rect2& p_rect, const String& p_title,
-	const Color& p_dock_bg, const Color& p_hdr_bg, const Color& p_title_col, float p_hdr_h = 30.0f,
-	float p_right_reserve = 12.0f);
-void draw_button(RID p_ci, const Ref<Font>& p_font, const UIButton& p_btn, int p_font_size = 13);
-} // namespace UIDraw
-
-namespace EditorUI
-{
-using FileEntry = Pair<Pair<String, String>, Pair<bool, Pair<Rect2, bool>>>;
-
-static UITextField s_fs_search_tf = UITextField(Rect2(), String(), "Search files (Ctrl+P)...", 0, 0, 0.0f, false);
-static Rect2 s_fs_clear_rect;
-static bool s_fs_clear_hovered = false;
-static String s_fs_current_subdir;
-static int s_fs_last_vis_rows = 6;
-static LocalVector<Pair<String, String>> s_fs_all_files;
-
-static bool _fs_is_ignored_dir(const String& p_name)
-{
-	return p_name == "." || p_name == ".." || p_name.begins_with(".") || p_name == "obj" ||
-		p_name == "build" || p_name == "node_modules" || p_name.begins_with("voltaire_game_sdk_");
+real_t Quaternion::angle_to(const Quaternion &p_to) const {
+	real_t d = dot(p_to);
+	// acos does clamping.
+	return Math::acos(d * d * 2 - 1);
 }
 
-static bool _fs_is_compiled_artifact(const String& p_name)
-{
-	String low = p_name.to_lower();
-	return low.ends_with(".o") || low.ends_with(".d") || low.ends_with(".so") ||
-		low.ends_with(".dll") || low.ends_with(".dylib") || low.ends_with(".a") ||
-		low.ends_with(".gch") || low.ends_with(".pch") || low.ends_with(".pdb") ||
-		low.ends_with(".ilk") || low.ends_with(".exp");
+Vector3 Quaternion::get_euler(EulerOrder p_order) const {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V_MSG(!is_normalized(), Vector3(0, 0, 0), "The quaternion " + operator String() + " must be normalized.");
+#endif
+	return Basis(*this).get_euler(p_order);
 }
 
-static void _fs_sort_entries(LocalVector<FileEntry>& r_vec)
-{
-	for (uint32_t i = 1; i < r_vec.size(); i++) {
-		FileEntry cur = r_vec[i];
-		int j = (int)i - 1;
-		while (j >= 0 && cur.first.first.filenocasecmp_to(r_vec[j].first.first) < 0) {
-			r_vec[j + 1] = r_vec[j];
-			j--;
-		}
-		r_vec[j + 1] = cur;
+bool Quaternion::is_equal_approx(const Quaternion &p_quaternion) const {
+	return Math::is_equal_approx(x, p_quaternion.x) && Math::is_equal_approx(y, p_quaternion.y) && Math::is_equal_approx(z, p_quaternion.z) && Math::is_equal_approx(w, p_quaternion.w);
+}
+
+bool Quaternion::is_same(const Quaternion &p_quaternion) const {
+	return Math::is_same(x, p_quaternion.x) && Math::is_same(y, p_quaternion.y) && Math::is_same(z, p_quaternion.z) && Math::is_same(w, p_quaternion.w);
+}
+
+bool Quaternion::is_finite() const {
+	return Math::is_finite(x) && Math::is_finite(y) && Math::is_finite(z) && Math::is_finite(w);
+}
+
+real_t Quaternion::length() const {
+	return Math::sqrt(length_squared());
+}
+
+void Quaternion::normalize() {
+#ifdef MATH_CHECKS
+	if (!is_finite()) {
+		WARN_PRINT("Quaternion cannot be normalized, the elements should be finite.");
 	}
+#endif // MATH_CHECKS
+	*this /= length();
 }
 
-static void _fs_collect_recursive(const String& p_root, const String& p_rel_dir, int p_depth)
-{
-	if (p_depth > 5 || s_fs_all_files.size() >= 4096) {
-		return;
-	}
-	String abs_dir = p_rel_dir.is_empty() ? p_root : p_root.path_join(p_rel_dir);
-	Ref<DirAccess> da = DirAccess::open(abs_dir);
-	if (da.is_null()) {
-		return;
-	}
-	LocalVector<String> subdirs;
-	da->list_dir_begin();
-	String item = da->get_next();
-	while (!item.is_empty()) {
-		if (da->current_is_dir()) {
-			if (!_fs_is_ignored_dir(item)) {
-				subdirs.push_back(p_rel_dir.is_empty() ? item : p_rel_dir.path_join(item));
-			}
-		} else if (!item.begins_with(".") && !_fs_is_compiled_artifact(item)) {
-			String rel = p_rel_dir.is_empty() ? item : p_rel_dir.path_join(item);
-			s_fs_all_files.push_back({rel, p_root.path_join(rel)});
-		}
-		item = da->get_next();
-	}
-	da->list_dir_end();
-	for (uint32_t i = 0; i < subdirs.size(); i++) {
-		_fs_collect_recursive(p_root, subdirs[i], p_depth + 1);
-	}
+Quaternion Quaternion::normalized() const {
+	return *this / length();
 }
 
-void editor_fs_reset()
-{
-	s_fs_search_tf = UITextField(Rect2(), String(), "Search files (Ctrl+P)...", 0, 0, 0.0f, false);
-	s_fs_clear_rect = Rect2();
-	s_fs_clear_hovered = false;
-	s_fs_current_subdir = String();
-	s_fs_all_files.clear();
+bool Quaternion::is_normalized() const {
+	return Math::is_equal_approx(length_squared(), 1, (real_t)UNIT_EPSILON); //use less epsilon
 }
 
-void editor_fs_focus_search()
-{
-	std::get<4>(s_fs_search_tf) = 0;
-	std::get<3>(s_fs_search_tf) = std::get<1>(s_fs_search_tf).length();
+Quaternion Quaternion::inverse() const {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V_MSG(!is_normalized(), Quaternion(), "The quaternion " + operator String() + " must be normalized.");
+#endif
+	return Quaternion(-x, -y, -z, w);
 }
 
-String editor_fs_get_current_subdir()
-{
-	return s_fs_current_subdir;
+Quaternion Quaternion::log() const {
+	Quaternion src = *this;
+	Vector3 src_v = src.get_axis() * src.get_angle();
+	return Quaternion(src_v.x, src_v.y, src_v.z, 0);
 }
 
-void editor_fs_rebuild_visible(const String& p_project_path, LocalVector<FileEntry>& r_files,
-	int& r_selected_idx, int& r_scroll_idx, bool p_reset_selection)
-{
-	r_files.clear();
-	if (p_project_path.is_empty()) {
-		return;
+Quaternion Quaternion::exp() const {
+	Quaternion src = *this;
+	Vector3 src_v = Vector3(src.x, src.y, src.z);
+	real_t theta = src_v.length();
+	src_v = src_v.normalized();
+	if (theta < CMP_EPSILON || !src_v.is_normalized()) {
+		return Quaternion(0, 0, 0, 1);
 	}
-	String needle = std::get<1>(s_fs_search_tf).strip_edges().to_lower();
-	if (!needle.is_empty()) {
-		Vector<String> tokens = needle.split(" ", false);
-		LocalVector<Pair<int, Pair<String, String>>> scored;
-		for (uint32_t i = 0; i < s_fs_all_files.size(); i++) {
-			const String& rel = s_fs_all_files[i].first;
-			String rel_low = rel.to_lower();
-			bool ok = true;
-			for (int t = 0; t < tokens.size(); t++) {
-				if (!rel_low.contains(tokens[t])) {
-					ok = false;
-					break;
-				}
-			}
-			if (!ok) {
-				continue;
-			}
-			String fname_low = rel.get_file().to_lower();
-			const String& first_tok = tokens.is_empty() ? needle : tokens[0];
-			int sc = fname_low == first_tok ? 400
-				: (fname_low.begins_with(first_tok) ? 300
-					: (fname_low.contains(first_tok) ? 200 : 100));
-			sc -= MIN(90, rel.length());
-			scored.push_back({sc, s_fs_all_files[i]});
-		}
-		for (uint32_t i = 1; i < scored.size(); i++) {
-			auto cur = scored[i];
-			int j = (int)i - 1;
-			while (j >= 0 && (cur.first > scored[j].first ||
-				(cur.first == scored[j].first &&
-					cur.second.first.filenocasecmp_to(scored[j].second.first) < 0))) {
-				scored[j + 1] = scored[j];
-				j--;
-			}
-			scored[j + 1] = cur;
-		}
-		for (uint32_t i = 0; i < scored.size(); i++) {
-			FileEntry fe;
-			fe.first = scored[i].second;
-			fe.second.first = false;
-			r_files.push_back(fe);
-		}
+	return Quaternion(src_v, theta);
+}
+
+Quaternion Quaternion::slerp(const Quaternion &p_to, real_t p_weight) const {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V_MSG(!is_normalized(), Quaternion(), "The start quaternion " + operator String() + " must be normalized.");
+	ERR_FAIL_COND_V_MSG(!p_to.is_normalized(), Quaternion(), "The end quaternion " + p_to.operator String() + " must be normalized.");
+#endif
+	Quaternion to1;
+	real_t omega, cosom, sinom, scale0, scale1;
+
+	// calc cosine
+	cosom = dot(p_to);
+
+	// adjust signs (if necessary)
+	if (cosom < 0.0f) {
+		cosom = -cosom;
+		to1 = -p_to;
 	} else {
-		String target_dir = s_fs_current_subdir.is_empty()
-			? p_project_path
-			: p_project_path.path_join(s_fs_current_subdir);
-		if (!DirAccess::dir_exists_absolute(target_dir)) {
-			s_fs_current_subdir = String();
-			target_dir = p_project_path;
+		to1 = p_to;
+	}
+
+	// calculate coefficients
+
+	if ((1.0f - cosom) > (real_t)CMP_EPSILON) {
+		// standard case (slerp)
+		omega = Math::acos(cosom);
+		sinom = Math::sin(omega);
+		scale0 = Math::sin((1.0 - p_weight) * omega) / sinom;
+		scale1 = Math::sin(p_weight * omega) / sinom;
+	} else {
+		// "from" and "to" quaternions are very close
+		//  ... so we can do a linear interpolation
+		scale0 = 1.0f - p_weight;
+		scale1 = p_weight;
+	}
+	// calculate final values
+	return Quaternion(
+			scale0 * x + scale1 * to1.x,
+			scale0 * y + scale1 * to1.y,
+			scale0 * z + scale1 * to1.z,
+			scale0 * w + scale1 * to1.w);
+}
+
+Quaternion Quaternion::slerpni(const Quaternion &p_to, real_t p_weight) const {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V_MSG(!is_normalized(), Quaternion(), "The start quaternion " + operator String() + " must be normalized.");
+	ERR_FAIL_COND_V_MSG(!p_to.is_normalized(), Quaternion(), "The end quaternion " + p_to.operator String() + " must be normalized.");
+#endif
+	const Quaternion &from = *this;
+
+	real_t dot = from.dot(p_to);
+
+	if (Math::abs(dot) > 0.9999f) {
+		return from;
+	}
+
+	real_t theta = Math::acos(dot),
+		   sinT = 1.0f / Math::sin(theta),
+		   newFactor = Math::sin(p_weight * theta) * sinT,
+		   invFactor = Math::sin((1.0f - p_weight) * theta) * sinT;
+
+	return Quaternion(invFactor * from.x + newFactor * p_to.x,
+			invFactor * from.y + newFactor * p_to.y,
+			invFactor * from.z + newFactor * p_to.z,
+			invFactor * from.w + newFactor * p_to.w);
+}
+
+Quaternion Quaternion::spherical_cubic_interpolate(const Quaternion &p_b, const Quaternion &p_pre_a, const Quaternion &p_post_b, real_t p_weight) const {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V_MSG(!is_normalized(), Quaternion(), "The start quaternion " + operator String() + " must be normalized.");
+	ERR_FAIL_COND_V_MSG(!p_b.is_normalized(), Quaternion(), "The end quaternion " + p_b.operator String() + " must be normalized.");
+#endif
+	Quaternion from_q = *this;
+	Quaternion pre_q = p_pre_a;
+	Quaternion to_q = p_b;
+	Quaternion post_q = p_post_b;
+
+	// Align flip phases.
+	from_q = Basis(from_q).get_rotation_quaternion();
+	pre_q = Basis(pre_q).get_rotation_quaternion();
+	to_q = Basis(to_q).get_rotation_quaternion();
+	post_q = Basis(post_q).get_rotation_quaternion();
+
+	// Flip quaternions to shortest path if necessary.
+	bool flip1 = std::signbit(from_q.dot(pre_q));
+	pre_q = flip1 ? -pre_q : pre_q;
+	bool flip2 = std::signbit(from_q.dot(to_q));
+	to_q = flip2 ? -to_q : to_q;
+	bool flip3 = flip2 ? to_q.dot(post_q) <= 0 : std::signbit(to_q.dot(post_q));
+	post_q = flip3 ? -post_q : post_q;
+
+	// Calc by Expmap in from_q space.
+	Quaternion ln_from = Quaternion(0, 0, 0, 0);
+	Quaternion ln_to = (from_q.inverse() * to_q).log();
+	Quaternion ln_pre = (from_q.inverse() * pre_q).log();
+	Quaternion ln_post = (from_q.inverse() * post_q).log();
+	Quaternion ln = Quaternion(0, 0, 0, 0);
+	ln.x = Math::cubic_interpolate(ln_from.x, ln_to.x, ln_pre.x, ln_post.x, p_weight);
+	ln.y = Math::cubic_interpolate(ln_from.y, ln_to.y, ln_pre.y, ln_post.y, p_weight);
+	ln.z = Math::cubic_interpolate(ln_from.z, ln_to.z, ln_pre.z, ln_post.z, p_weight);
+	Quaternion q1 = from_q * ln.exp();
+
+	// Calc by Expmap in to_q space.
+	ln_from = (to_q.inverse() * from_q).log();
+	ln_to = Quaternion(0, 0, 0, 0);
+	ln_pre = (to_q.inverse() * pre_q).log();
+	ln_post = (to_q.inverse() * post_q).log();
+	ln = Quaternion(0, 0, 0, 0);
+	ln.x = Math::cubic_interpolate(ln_from.x, ln_to.x, ln_pre.x, ln_post.x, p_weight);
+	ln.y = Math::cubic_interpolate(ln_from.y, ln_to.y, ln_pre.y, ln_post.y, p_weight);
+	ln.z = Math::cubic_interpolate(ln_from.z, ln_to.z, ln_pre.z, ln_post.z, p_weight);
+	Quaternion q2 = to_q * ln.exp();
+
+	// To cancel error made by Expmap ambiguity, do blending.
+	return q1.slerp(q2, p_weight);
+}
+
+Quaternion Quaternion::spherical_cubic_interpolate_in_time(const Quaternion &p_b, const Quaternion &p_pre_a, const Quaternion &p_post_b, real_t p_weight,
+		real_t p_b_t, real_t p_pre_a_t, real_t p_post_b_t) const {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V_MSG(!is_normalized(), Quaternion(), "The start quaternion " + operator String() + " must be normalized.");
+	ERR_FAIL_COND_V_MSG(!p_b.is_normalized(), Quaternion(), "The end quaternion " + p_b.operator String() + " must be normalized.");
+#endif
+	Quaternion from_q = *this;
+	Quaternion pre_q = p_pre_a;
+	Quaternion to_q = p_b;
+	Quaternion post_q = p_post_b;
+
+	// Align flip phases.
+	from_q = Basis(from_q).get_rotation_quaternion();
+	pre_q = Basis(pre_q).get_rotation_quaternion();
+	to_q = Basis(to_q).get_rotation_quaternion();
+	post_q = Basis(post_q).get_rotation_quaternion();
+
+	// Flip quaternions to shortest path if necessary.
+	bool flip1 = std::signbit(from_q.dot(pre_q));
+	pre_q = flip1 ? -pre_q : pre_q;
+	bool flip2 = std::signbit(from_q.dot(to_q));
+	to_q = flip2 ? -to_q : to_q;
+	bool flip3 = flip2 ? to_q.dot(post_q) <= 0 : std::signbit(to_q.dot(post_q));
+	post_q = flip3 ? -post_q : post_q;
+
+	// Calc by Expmap in from_q space.
+	Quaternion ln_from = Quaternion(0, 0, 0, 0);
+	Quaternion ln_to = (from_q.inverse() * to_q).log();
+	Quaternion ln_pre = (from_q.inverse() * pre_q).log();
+	Quaternion ln_post = (from_q.inverse() * post_q).log();
+	Quaternion ln = Quaternion(0, 0, 0, 0);
+	ln.x = Math::cubic_interpolate_in_time(ln_from.x, ln_to.x, ln_pre.x, ln_post.x, p_weight, p_b_t, p_pre_a_t, p_post_b_t);
+	ln.y = Math::cubic_interpolate_in_time(ln_from.y, ln_to.y, ln_pre.y, ln_post.y, p_weight, p_b_t, p_pre_a_t, p_post_b_t);
+	ln.z = Math::cubic_interpolate_in_time(ln_from.z, ln_to.z, ln_pre.z, ln_post.z, p_weight, p_b_t, p_pre_a_t, p_post_b_t);
+	Quaternion q1 = from_q * ln.exp();
+
+	// Calc by Expmap in to_q space.
+	ln_from = (to_q.inverse() * from_q).log();
+	ln_to = Quaternion(0, 0, 0, 0);
+	ln_pre = (to_q.inverse() * pre_q).log();
+	ln_post = (to_q.inverse() * post_q).log();
+	ln = Quaternion(0, 0, 0, 0);
+	ln.x = Math::cubic_interpolate_in_time(ln_from.x, ln_to.x, ln_pre.x, ln_post.x, p_weight, p_b_t, p_pre_a_t, p_post_b_t);
+	ln.y = Math::cubic_interpolate_in_time(ln_from.y, ln_to.y, ln_pre.y, ln_post.y, p_weight, p_b_t, p_pre_a_t, p_post_b_t);
+	ln.z = Math::cubic_interpolate_in_time(ln_from.z, ln_to.z, ln_pre.z, ln_post.z, p_weight, p_b_t, p_pre_a_t, p_post_b_t);
+	Quaternion q2 = to_q * ln.exp();
+
+	// To cancel error made by Expmap ambiguity, do blending.
+	return q1.slerp(q2, p_weight);
+}
+
+Quaternion::operator String() const {
+	return "(" + String::num_real(x, false) + ", " + String::num_real(y, false) + ", " + String::num_real(z, false) + ", " + String::num_real(w, false) + ")";
+}
+
+Vector3 Quaternion::get_axis() const {
+	if (Math::abs(w) > 1 - CMP_EPSILON) {
+		return Vector3(x, y, z);
+	}
+	real_t r = ((real_t)1) / Math::sqrt(1 - w * w);
+	return Vector3(x * r, y * r, z * r);
+}
+
+real_t Quaternion::get_angle() const {
+	return 2 * Math::acos(w);
+}
+
+Quaternion::Quaternion(const Vector3 &p_axis, real_t p_angle) {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_MSG(!p_axis.is_normalized(), "The axis Vector3 " + p_axis.operator String() + " must be normalized.");
+#endif
+	real_t d = p_axis.length();
+	if (d == 0) {
+		x = 0;
+		y = 0;
+		z = 0;
+		w = 0;
+	} else {
+		real_t sin_angle = Math::sin(p_angle * 0.5f);
+		real_t cos_angle = Math::cos(p_angle * 0.5f);
+		real_t s = sin_angle / d;
+		x = p_axis.x * s;
+		y = p_axis.y * s;
+		z = p_axis.z * s;
+		w = cos_angle;
+	}
+}
+
+// Euler constructor expects a vector containing the Euler angles in the format
+// (ax, ay, az), where ax is the angle of rotation around x axis,
+// and similar for other axes.
+// This implementation uses YXZ convention (Z is the first rotation).
+Quaternion Quaternion::from_euler(const Vector3 &p_euler) {
+	real_t half_a1 = p_euler.y * 0.5f;
+	real_t half_a2 = p_euler.x * 0.5f;
+	real_t half_a3 = p_euler.z * 0.5f;
+
+	// R = Y(a1).X(a2).Z(a3) convention for Euler angles.
+	// Conversion to quaternion as listed in https://ntrs.nasa.gov/archive/nasa/casi.ntrs.nasa.gov/19770024290.pdf (page A-6)
+	// a3 is the angle of the first rotation, following the notation in this reference.
+
+	real_t cos_a1 = Math::cos(half_a1);
+	real_t sin_a1 = Math::sin(half_a1);
+	real_t cos_a2 = Math::cos(half_a2);
+	real_t sin_a2 = Math::sin(half_a2);
+	real_t cos_a3 = Math::cos(half_a3);
+	real_t sin_a3 = Math::sin(half_a3);
+
+	return Quaternion(
+			sin_a1 * cos_a2 * sin_a3 + cos_a1 * sin_a2 * cos_a3,
+			sin_a1 * cos_a2 * cos_a3 - cos_a1 * sin_a2 * sin_a3,
+			-sin_a1 * sin_a2 * cos_a3 + cos_a1 * cos_a2 * sin_a3,
+			sin_a1 * sin_a2 * sin_a3 + cos_a1 * cos_a2 * cos_a3);
+}
+
+// --- basis.cpp ---
+
+#define cofac(row1, col1, row2, col2) \
+	(rows[row1][col1] * rows[row2][col2] - rows[row1][col2] * rows[row2][col1])
+
+void Basis::invert() {
+	real_t co[3] = {
+		cofac(1, 1, 2, 2), cofac(1, 2, 2, 0), cofac(1, 0, 2, 1)
+	};
+	real_t det = rows[0][0] * co[0] +
+			rows[0][1] * co[1] +
+			rows[0][2] * co[2];
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND(det == 0);
+#endif
+	real_t s = 1.0f / det;
+
+	set(co[0] * s, cofac(0, 2, 2, 1) * s, cofac(0, 1, 1, 2) * s,
+			co[1] * s, cofac(0, 0, 2, 2) * s, cofac(0, 2, 1, 0) * s,
+			co[2] * s, cofac(0, 1, 2, 0) * s, cofac(0, 0, 1, 1) * s);
+}
+
+#undef cofac
+
+void Basis::orthonormalize() {
+	// Orthonormalizable check is done in Vector3 class below.
+	// Gram-Schmidt Process:
+
+	Vector3 x = get_column(0);
+	Vector3 y = get_column(1);
+	Vector3 z = get_column(2);
+
+	x.normalize();
+	y = (y - x * (x.dot(y)));
+	y.normalize();
+	z = (z - x * (x.dot(z)) - y * (y.dot(z)));
+	z.normalize();
+
+	set_column(0, x);
+	set_column(1, y);
+	set_column(2, z);
+}
+
+Basis Basis::orthonormalized() const {
+	Basis c = *this;
+	c.orthonormalize();
+	return c;
+}
+
+void Basis::orthogonalize() {
+	Vector3 scl = get_scale();
+	orthonormalize();
+	scale_local(scl);
+}
+
+Basis Basis::orthogonalized() const {
+	Basis c = *this;
+	c.orthogonalize();
+	return c;
+}
+
+// Returns true if the basis vectors are orthogonal (perpendicular), so it has no skew or shear, and can be decomposed into rotation and scale.
+// See https://en.wikipedia.org/wiki/Orthogonal_basis
+bool Basis::is_orthogonal() const {
+	const Vector3 x = get_column(0);
+	const Vector3 y = get_column(1);
+	const Vector3 z = get_column(2);
+	return Math::is_zero_approx(x.dot(y)) && Math::is_zero_approx(x.dot(z)) && Math::is_zero_approx(y.dot(z));
+}
+
+// Returns true if the basis vectors are orthonormal (orthogonal and normalized), so it has no scale, skew, or shear.
+// See https://en.wikipedia.org/wiki/Orthonormal_basis
+bool Basis::is_orthonormal() const {
+	const Vector3 x = get_column(0);
+	const Vector3 y = get_column(1);
+	const Vector3 z = get_column(2);
+	return Math::is_equal_approx(x.length_squared(), 1) && Math::is_equal_approx(y.length_squared(), 1) && Math::is_equal_approx(z.length_squared(), 1) && Math::is_zero_approx(x.dot(y)) && Math::is_zero_approx(x.dot(z)) && Math::is_zero_approx(y.dot(z));
+}
+
+// Returns true if the basis is conformal (orthogonal, uniform scale, preserves angles and distance ratios).
+// See https://en.wikipedia.org/wiki/Conformal_linear_transformation
+bool Basis::is_conformal() const {
+	const Vector3 x = get_column(0);
+	const Vector3 y = get_column(1);
+	const Vector3 z = get_column(2);
+	const real_t x_len_sq = x.length_squared();
+	return Math::is_equal_approx(x_len_sq, y.length_squared()) && Math::is_equal_approx(x_len_sq, z.length_squared()) && Math::is_zero_approx(x.dot(y)) && Math::is_zero_approx(x.dot(z)) && Math::is_zero_approx(y.dot(z));
+}
+
+// Returns true if the basis only has diagonal elements, so it may only have scale or flip, but no rotation, skew, or shear.
+bool Basis::is_diagonal() const {
+	return (
+			Math::is_zero_approx(rows[0][1]) && Math::is_zero_approx(rows[0][2]) &&
+			Math::is_zero_approx(rows[1][0]) && Math::is_zero_approx(rows[1][2]) &&
+			Math::is_zero_approx(rows[2][0]) && Math::is_zero_approx(rows[2][1]));
+}
+
+// Returns true if the basis is a pure rotation matrix, so it has no scale, skew, shear, or flip.
+bool Basis::is_rotation() const {
+	return is_conformal() && Math::is_equal_approx(determinant(), 1, (real_t)UNIT_EPSILON);
+}
+
+#ifdef MATH_CHECKS
+// This method is only used once, in diagonalize. If it's desired elsewhere, feel free to remove the #ifdef.
+bool Basis::is_symmetric() const {
+	if (!Math::is_equal_approx(rows[0][1], rows[1][0])) {
+		return false;
+	}
+	if (!Math::is_equal_approx(rows[0][2], rows[2][0])) {
+		return false;
+	}
+	if (!Math::is_equal_approx(rows[1][2], rows[2][1])) {
+		return false;
+	}
+
+	return true;
+}
+#endif
+
+Basis Basis::diagonalize() {
+// NOTE: only implemented for symmetric matrices
+// with the Jacobi iterative method
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V(!is_symmetric(), Basis());
+#endif
+	const int ite_max = 1024;
+
+	real_t off_matrix_norm_2 = rows[0][1] * rows[0][1] + rows[0][2] * rows[0][2] + rows[1][2] * rows[1][2];
+
+	int ite = 0;
+	Basis acc_rot;
+	while (off_matrix_norm_2 > (real_t)CMP_EPSILON2 && ite++ < ite_max) {
+		real_t el01_2 = rows[0][1] * rows[0][1];
+		real_t el02_2 = rows[0][2] * rows[0][2];
+		real_t el12_2 = rows[1][2] * rows[1][2];
+		// Find the pivot element
+		int i, j;
+		if (el01_2 > el02_2) {
+			if (el12_2 > el01_2) {
+				i = 1;
+				j = 2;
+			} else {
+				i = 0;
+				j = 1;
+			}
+		} else {
+			if (el12_2 > el02_2) {
+				i = 1;
+				j = 2;
+			} else {
+				i = 0;
+				j = 2;
+			}
 		}
-		if (!s_fs_current_subdir.is_empty()) {
-			FileEntry up;
-			up.first.first = "..";
-			up.first.second = "..";
-			up.second.first = true;
-			r_files.push_back(up);
+
+		// Compute the rotation angle
+		real_t angle;
+		if (Math::is_equal_approx(rows[j][j], rows[i][i])) {
+			angle = Math::PI / 4;
+		} else {
+			angle = 0.5f * Math::atan(2 * rows[i][j] / (rows[j][j] - rows[i][i]));
 		}
-		Ref<DirAccess> da = DirAccess::open(target_dir);
-		if (da.is_valid()) {
-			LocalVector<FileEntry> dirs;
-			LocalVector<FileEntry> regular;
-			da->list_dir_begin();
-			String item = da->get_next();
-			while (!item.is_empty()) {
-				if (item != "." && item != ".." && !item.begins_with(".") &&
-					!item.begins_with("voltaire_game_sdk_")) {
-					FileEntry fe;
-					fe.first.first = item;
-					fe.first.second = target_dir.path_join(item);
-					fe.second.first = da->current_is_dir();
-					if (fe.second.first) {
-						dirs.push_back(fe);
+
+		// Compute the rotation matrix
+		Basis rot;
+		rot.rows[i][i] = rot.rows[j][j] = Math::cos(angle);
+		rot.rows[i][j] = -(rot.rows[j][i] = Math::sin(angle));
+
+		// Update the off matrix norm
+		off_matrix_norm_2 -= rows[i][j] * rows[i][j];
+
+		// Apply the rotation
+		*this = rot * *this * rot.transposed();
+		acc_rot = rot * acc_rot;
+	}
+
+	return acc_rot;
+}
+
+Basis Basis::inverse() const {
+	Basis inv = *this;
+	inv.invert();
+	return inv;
+}
+
+void Basis::transpose() {
+	SWAP(rows[0][1], rows[1][0]);
+	SWAP(rows[0][2], rows[2][0]);
+	SWAP(rows[1][2], rows[2][1]);
+}
+
+Basis Basis::transposed() const {
+	Basis tr = *this;
+	tr.transpose();
+	return tr;
+}
+
+Basis Basis::from_scale(const Vector3 &p_scale) {
+	return Basis(p_scale.x, 0, 0, 0, p_scale.y, 0, 0, 0, p_scale.z);
+}
+
+// Multiplies the matrix from left by the scaling matrix: M -> S.M
+// See the comment for Basis::rotated for further explanation.
+void Basis::scale(const Vector3 &p_scale) {
+	rows[0] *= p_scale.x;
+	rows[1] *= p_scale.y;
+	rows[2] *= p_scale.z;
+}
+
+Basis Basis::scaled(const Vector3 &p_scale) const {
+	Basis m = *this;
+	m.scale(p_scale);
+	return m;
+}
+
+void Basis::scale_local(const Vector3 &p_scale) {
+	// performs a scaling in object-local coordinate system:
+	// M -> (M.S.Minv).M = M.S.
+	rows[0] *= p_scale;
+	rows[1] *= p_scale;
+	rows[2] *= p_scale;
+}
+
+void Basis::scale_orthogonal(const Vector3 &p_scale) {
+	*this = scaled_orthogonal(p_scale);
+}
+
+Basis Basis::scaled_orthogonal(const Vector3 &p_scale) const {
+	Basis m = *this;
+	Vector3 s = Vector3(-1, -1, -1) + p_scale;
+	bool sign = std::signbit(s.x + s.y + s.z);
+	Basis b = m.orthonormalized();
+	s = b.xform_inv(s);
+	Vector3 dots;
+	for (int i = 0; i < 3; i++) {
+		for (int j = 0; j < 3; j++) {
+			dots[j] += s[i] * Math::abs(m.get_column(i).normalized().dot(b.get_column(j)));
+		}
+	}
+	if (sign != std::signbit(dots.x + dots.y + dots.z)) {
+		dots = -dots;
+	}
+	m.scale_local(Vector3(1, 1, 1) + dots);
+	return m;
+}
+
+real_t Basis::get_uniform_scale() const {
+	return (rows[0].length() + rows[1].length() + rows[2].length()) / 3.0f;
+}
+
+Basis Basis::scaled_local(const Vector3 &p_scale) const {
+	Basis m = *this;
+	m.scale_local(p_scale);
+	return m;
+}
+
+Vector3 Basis::get_scale_abs() const {
+	return Vector3(
+			Vector3(rows[0][0], rows[1][0], rows[2][0]).length(),
+			Vector3(rows[0][1], rows[1][1], rows[2][1]).length(),
+			Vector3(rows[0][2], rows[1][2], rows[2][2]).length());
+}
+
+Vector3 Basis::get_scale_global() const {
+	real_t det_sign = SIGN(determinant());
+	return det_sign * Vector3(rows[0].length(), rows[1].length(), rows[2].length());
+}
+
+// get_scale works with get_rotation, use get_scale_abs if you need to enforce positive signature.
+Vector3 Basis::get_scale() const {
+	// FIXME: We are assuming M = R.S (R is rotation and S is scaling), and use polar decomposition to extract R and S.
+	// A polar decomposition is M = O.P, where O is an orthogonal matrix (meaning rotation and reflection) and
+	// P is a positive semi-definite matrix (meaning it contains absolute values of scaling along its diagonal).
+	//
+	// Despite being different from what we want to achieve, we can nevertheless make use of polar decomposition
+	// here as follows. We can split O into a rotation and a reflection as O = R.Q, and obtain M = R.S where
+	// we defined S = Q.P. Now, R is a proper rotation matrix and S is a (signed) scaling matrix,
+	// which can involve negative scalings. However, there is a catch: unlike the polar decomposition of M = O.P,
+	// the decomposition of O into a rotation and reflection matrix as O = R.Q is not unique.
+	// Therefore, we are going to do this decomposition by sticking to a particular convention.
+	// This may lead to confusion for some users though.
+	//
+	// The convention we use here is to absorb the sign flip into the scaling matrix.
+	// The same convention is also used in other similar functions such as get_rotation_axis_angle, get_rotation, ...
+	//
+	// A proper way to get rid of this issue would be to store the scaling values (or at least their signs)
+	// as a part of Basis. However, if we go that path, we need to disable direct (write) access to the
+	// matrix elements.
+	//
+	// The rotation part of this decomposition is returned by get_rotation* functions.
+	real_t det_sign = SIGN(determinant());
+	return det_sign * get_scale_abs();
+}
+
+// Decomposes a Basis into a rotation-reflection matrix (an element of the group O(3)) and a positive scaling matrix as B = O.S.
+// Returns the rotation-reflection matrix via reference argument, and scaling information is returned as a Vector3.
+// This (internal) function is too specific and named too ugly to expose to users, and probably there's no need to do so.
+Vector3 Basis::rotref_posscale_decomposition(Basis &r_rotref) const {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V(determinant() == 0, Vector3());
+
+	Basis m = transposed() * (*this);
+	ERR_FAIL_COND_V(!m.is_diagonal(), Vector3());
+#endif
+	Vector3 scale = get_scale();
+	Basis inv_scale = Basis().scaled(scale.inverse()); // this will also absorb the sign of scale
+	r_rotref = (*this) * inv_scale;
+
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V(!r_rotref.is_orthogonal(), Vector3());
+#endif
+	return scale.abs();
+}
+
+// Multiplies the matrix from left by the rotation matrix: M -> R.M
+// Note that this does *not* rotate the matrix itself.
+//
+// The main use of Basis is as Transform.basis, which is used by the transformation matrix
+// of 3D object. Rotate here refers to rotation of the object (which is R * (*this)),
+// not the matrix itself (which is R * (*this) * R.transposed()).
+Basis Basis::rotated(const Vector3 &p_axis, real_t p_angle) const {
+	return Basis(p_axis, p_angle) * (*this);
+}
+
+void Basis::rotate(const Vector3 &p_axis, real_t p_angle) {
+	*this = rotated(p_axis, p_angle);
+}
+
+void Basis::rotate_local(const Vector3 &p_axis, real_t p_angle) {
+	// performs a rotation in object-local coordinate system:
+	// M -> (M.R.Minv).M = M.R.
+	*this = rotated_local(p_axis, p_angle);
+}
+
+Basis Basis::rotated_local(const Vector3 &p_axis, real_t p_angle) const {
+	return (*this) * Basis(p_axis, p_angle);
+}
+
+Basis Basis::rotated(const Vector3 &p_euler, EulerOrder p_order) const {
+	return Basis::from_euler(p_euler, p_order) * (*this);
+}
+
+void Basis::rotate(const Vector3 &p_euler, EulerOrder p_order) {
+	*this = rotated(p_euler, p_order);
+}
+
+Basis Basis::rotated(const Quaternion &p_quaternion) const {
+	return Basis(p_quaternion) * (*this);
+}
+
+void Basis::rotate(const Quaternion &p_quaternion) {
+	*this = rotated(p_quaternion);
+}
+
+Vector3 Basis::get_euler_normalized(EulerOrder p_order) const {
+	// Assumes that the matrix can be decomposed into a proper rotation and scaling matrix as M = R.S,
+	// and returns the Euler angles corresponding to the rotation part, complementing get_scale().
+	// See the comment in get_scale() for further information.
+	Basis m = orthonormalized();
+	real_t det = m.determinant();
+	if (det < 0) {
+		// Ensure that the determinant is 1, such that result is a proper rotation matrix which can be represented by Euler angles.
+		m.scale(Vector3(-1, -1, -1));
+	}
+
+	return m.get_euler(p_order);
+}
+
+Quaternion Basis::get_rotation_quaternion() const {
+	// Assumes that the matrix can be decomposed into a proper rotation and scaling matrix as M = R.S,
+	// and returns the Euler angles corresponding to the rotation part, complementing get_scale().
+	// See the comment in get_scale() for further information.
+	Basis m = orthonormalized();
+	real_t det = m.determinant();
+	if (det < 0) {
+		// Ensure that the determinant is 1, such that result is a proper rotation matrix which can be represented by Euler angles.
+		m.scale(Vector3(-1, -1, -1));
+	}
+
+	return m.get_quaternion();
+}
+
+void Basis::rotate_to_align(Vector3 p_start_direction, Vector3 p_end_direction) {
+	// Takes two vectors and rotates the basis from the first vector to the second vector.
+	// Adopted from: https://gist.github.com/kevinmoran/b45980723e53edeb8a5a43c49f134724
+	const Vector3 axis = p_start_direction.cross(p_end_direction).normalized();
+	if (axis.length_squared() != 0) {
+		real_t dot = p_start_direction.dot(p_end_direction);
+		dot = CLAMP(dot, -1.0f, 1.0f);
+		const real_t angle_rads = Math::acos(dot);
+		*this = Basis(axis, angle_rads) * (*this);
+	}
+}
+
+void Basis::get_rotation_axis_angle(Vector3 &p_axis, real_t &p_angle) const {
+	// Assumes that the matrix can be decomposed into a proper rotation and scaling matrix as M = R.S,
+	// and returns the Euler angles corresponding to the rotation part, complementing get_scale().
+	// See the comment in get_scale() for further information.
+	Basis m = orthonormalized();
+	real_t det = m.determinant();
+	if (det < 0) {
+		// Ensure that the determinant is 1, such that result is a proper rotation matrix which can be represented by Euler angles.
+		m.scale(Vector3(-1, -1, -1));
+	}
+
+	m.get_axis_angle(p_axis, p_angle);
+}
+
+void Basis::get_rotation_axis_angle_local(Vector3 &p_axis, real_t &p_angle) const {
+	// Assumes that the matrix can be decomposed into a proper rotation and scaling matrix as M = R.S,
+	// and returns the Euler angles corresponding to the rotation part, complementing get_scale().
+	// See the comment in get_scale() for further information.
+	Basis m = transposed();
+	m.orthonormalize();
+	real_t det = m.determinant();
+	if (det < 0) {
+		// Ensure that the determinant is 1, such that result is a proper rotation matrix which can be represented by Euler angles.
+		m.scale(Vector3(-1, -1, -1));
+	}
+
+	m.get_axis_angle(p_axis, p_angle);
+	p_angle = -p_angle;
+}
+
+Vector3 Basis::get_euler(EulerOrder p_order) const {
+	// This epsilon value results in angles within a +/- 0.04 degree range being simplified/truncated.
+	// Based on testing, this is the largest the epsilon can be without the angle truncation becoming
+	// visually noticeable.
+	const real_t epsilon = 0.00000025;
+
+	switch (p_order) {
+		case EulerOrder::XYZ: {
+			// Euler angles in XYZ convention.
+			// See https://en.wikipedia.org/wiki/Euler_angles#Rotation_matrix
+			//
+			// rot =  cy*cz          -cy*sz           sy
+			//        cz*sx*sy+cx*sz  cx*cz-sx*sy*sz -cy*sx
+			//       -cx*cz*sy+sx*sz  cz*sx+cx*sy*sz  cx*cy
+
+			Vector3 euler;
+			real_t sy = rows[0][2];
+			if (sy < (1.0f - epsilon)) {
+				if (sy > -(1.0f - epsilon)) {
+					// is this a pure Y rotation?
+					if (rows[1][0] == 0 && rows[0][1] == 0 && rows[1][2] == 0 && rows[2][1] == 0 && rows[1][1] == 1) {
+						// return the simplest form (human friendlier in editor and scripts)
+						euler.x = 0;
+						euler.y = std::atan2(rows[0][2], rows[0][0]);
+						euler.z = 0;
 					} else {
-						regular.push_back(fe);
+						euler.x = Math::atan2(-rows[1][2], rows[2][2]);
+						euler.y = Math::asin(sy);
+						euler.z = Math::atan2(-rows[0][1], rows[0][0]);
 					}
+				} else {
+					euler.x = Math::atan2(rows[2][1], rows[1][1]);
+					euler.y = -Math::PI / 2.0f;
+					euler.z = 0.0f;
 				}
-				item = da->get_next();
+			} else {
+				euler.x = Math::atan2(rows[2][1], rows[1][1]);
+				euler.y = Math::PI / 2.0f;
+				euler.z = 0.0f;
 			}
-			da->list_dir_end();
-			_fs_sort_entries(dirs);
-			_fs_sort_entries(regular);
-			for (uint32_t i = 0; i < dirs.size(); i++) {
-				r_files.push_back(dirs[i]);
+			return euler;
+		}
+		case EulerOrder::XZY: {
+			// Euler angles in XZY convention.
+			// See https://en.wikipedia.org/wiki/Euler_angles#Rotation_matrix
+			//
+			// rot =  cz*cy             -sz             cz*sy
+			//        sx*sy+cx*cy*sz    cx*cz           cx*sz*sy-cy*sx
+			//        cy*sx*sz          cz*sx           cx*cy+sx*sz*sy
+
+			Vector3 euler;
+			real_t sz = rows[0][1];
+			if (sz < (1.0f - epsilon)) {
+				if (sz > -(1.0f - epsilon)) {
+					euler.x = Math::atan2(rows[2][1], rows[1][1]);
+					euler.y = Math::atan2(rows[0][2], rows[0][0]);
+					euler.z = Math::asin(-sz);
+				} else {
+					// It's -1
+					euler.x = -Math::atan2(rows[1][2], rows[2][2]);
+					euler.y = 0.0f;
+					euler.z = Math::PI / 2.0f;
+				}
+			} else {
+				// It's 1
+				euler.x = -Math::atan2(rows[1][2], rows[2][2]);
+				euler.y = 0.0f;
+				euler.z = -Math::PI / 2.0f;
 			}
-			for (uint32_t i = 0; i < regular.size(); i++) {
-				r_files.push_back(regular[i]);
+			return euler;
+		}
+		case EulerOrder::YXZ: {
+			// Euler angles in YXZ convention.
+			// See https://en.wikipedia.org/wiki/Euler_angles#Rotation_matrix
+			//
+			// rot =  cy*cz+sy*sx*sz    cz*sy*sx-cy*sz        cx*sy
+			//        cx*sz             cx*cz                 -sx
+			//        cy*sx*sz-cz*sy    cy*cz*sx+sy*sz        cy*cx
+
+			Vector3 euler;
+
+			real_t m12 = rows[1][2];
+
+			if (m12 < (1 - epsilon)) {
+				if (m12 > -(1 - epsilon)) {
+					// is this a pure X rotation?
+					if (rows[1][0] == 0 && rows[0][1] == 0 && rows[0][2] == 0 && rows[2][0] == 0 && rows[0][0] == 1) {
+						// return the simplest form (human friendlier in editor and scripts)
+						euler.x = std::atan2(-m12, rows[1][1]);
+						euler.y = 0;
+						euler.z = 0;
+					} else {
+						euler.x = std::asin(-m12);
+						euler.y = std::atan2(rows[0][2], rows[2][2]);
+						euler.z = std::atan2(rows[1][0], rows[1][1]);
+					}
+				} else { // m12 == -1
+					euler.x = Math::PI * 0.5f;
+					euler.y = std::atan2(rows[0][1], rows[0][0]);
+					euler.z = 0;
+				}
+			} else { // m12 == 1
+				euler.x = -Math::PI * 0.5f;
+				euler.y = -std::atan2(rows[0][1], rows[0][0]);
+				euler.z = 0;
 			}
+
+			return euler;
+		}
+		case EulerOrder::YZX: {
+			// Euler angles in YZX convention.
+			// See https://en.wikipedia.org/wiki/Euler_angles#Rotation_matrix
+			//
+			// rot =  cy*cz             sy*sx-cy*cx*sz     cx*sy+cy*sz*sx
+			//        sz                cz*cx              -cz*sx
+			//        -cz*sy            cy*sx+cx*sy*sz     cy*cx-sy*sz*sx
+
+			Vector3 euler;
+			real_t sz = rows[1][0];
+			if (sz < (1.0f - epsilon)) {
+				if (sz > -(1.0f - epsilon)) {
+					euler.x = Math::atan2(-rows[1][2], rows[1][1]);
+					euler.y = Math::atan2(-rows[2][0], rows[0][0]);
+					euler.z = Math::asin(sz);
+				} else {
+					// It's -1
+					euler.x = Math::atan2(rows[2][1], rows[2][2]);
+					euler.y = 0.0f;
+					euler.z = -Math::PI / 2.0f;
+				}
+			} else {
+				// It's 1
+				euler.x = Math::atan2(rows[2][1], rows[2][2]);
+				euler.y = 0.0f;
+				euler.z = Math::PI / 2.0f;
+			}
+			return euler;
+		} break;
+		case EulerOrder::ZXY: {
+			// Euler angles in ZXY convention.
+			// See https://en.wikipedia.org/wiki/Euler_angles#Rotation_matrix
+			//
+			// rot =  cz*cy-sz*sx*sy    -cx*sz                cz*sy+cy*sz*sx
+			//        cy*sz+cz*sx*sy    cz*cx                 sz*sy-cz*cy*sx
+			//        -cx*sy            sx                    cx*cy
+			Vector3 euler;
+			real_t sx = rows[2][1];
+			if (sx < (1.0f - epsilon)) {
+				if (sx > -(1.0f - epsilon)) {
+					euler.x = Math::asin(sx);
+					euler.y = Math::atan2(-rows[2][0], rows[2][2]);
+					euler.z = Math::atan2(-rows[0][1], rows[1][1]);
+				} else {
+					// It's -1
+					euler.x = -Math::PI / 2.0f;
+					euler.y = Math::atan2(rows[0][2], rows[0][0]);
+					euler.z = 0;
+				}
+			} else {
+				// It's 1
+				euler.x = Math::PI / 2.0f;
+				euler.y = Math::atan2(rows[0][2], rows[0][0]);
+				euler.z = 0;
+			}
+			return euler;
+		} break;
+		case EulerOrder::ZYX: {
+			// Euler angles in ZYX convention.
+			// See https://en.wikipedia.org/wiki/Euler_angles#Rotation_matrix
+			//
+			// rot =  cz*cy             cz*sy*sx-cx*sz        sz*sx+cz*cx*cy
+			//        cy*sz             cz*cx+sz*sy*sx        cx*sz*sy-cz*sx
+			//        -sy               cy*sx                 cy*cx
+			Vector3 euler;
+			real_t sy = rows[2][0];
+			if (sy < (1.0f - epsilon)) {
+				if (sy > -(1.0f - epsilon)) {
+					euler.x = Math::atan2(rows[2][1], rows[2][2]);
+					euler.y = Math::asin(-sy);
+					euler.z = Math::atan2(rows[1][0], rows[0][0]);
+				} else {
+					// It's -1
+					euler.x = 0;
+					euler.y = Math::PI / 2.0f;
+					euler.z = -Math::atan2(rows[0][1], rows[1][1]);
+				}
+			} else {
+				// It's 1
+				euler.x = 0;
+				euler.y = -Math::PI / 2.0f;
+				euler.z = -Math::atan2(rows[0][1], rows[1][1]);
+			}
+			return euler;
+		}
+		default: {
+			ERR_FAIL_V_MSG(Vector3(), "Invalid parameter for get_euler(order)");
 		}
 	}
-	if (p_reset_selection) {
-		r_scroll_idx = 0;
-		r_selected_idx = r_files.is_empty() ? -1 : 0;
-	} else if (r_selected_idx >= (int)r_files.size()) {
-		r_selected_idx = (int)r_files.size() - 1;
+	return Vector3();
+}
+
+void Basis::set_euler(const Vector3 &p_euler, EulerOrder p_order) {
+	real_t c, s;
+
+	c = Math::cos(p_euler.x);
+	s = Math::sin(p_euler.x);
+	Basis xmat(1, 0, 0, 0, c, -s, 0, s, c);
+
+	c = Math::cos(p_euler.y);
+	s = Math::sin(p_euler.y);
+	Basis ymat(c, 0, s, 0, 1, 0, -s, 0, c);
+
+	c = Math::cos(p_euler.z);
+	s = Math::sin(p_euler.z);
+	Basis zmat(c, -s, 0, s, c, 0, 0, 0, 1);
+
+	switch (p_order) {
+		case EulerOrder::XYZ: {
+			*this = xmat * (ymat * zmat);
+		} break;
+		case EulerOrder::XZY: {
+			*this = xmat * zmat * ymat;
+		} break;
+		case EulerOrder::YXZ: {
+			*this = ymat * xmat * zmat;
+		} break;
+		case EulerOrder::YZX: {
+			*this = ymat * zmat * xmat;
+		} break;
+		case EulerOrder::ZXY: {
+			*this = zmat * xmat * ymat;
+		} break;
+		case EulerOrder::ZYX: {
+			*this = zmat * ymat * xmat;
+		} break;
+		default: {
+			ERR_FAIL_MSG("Invalid Euler order parameter.");
+		}
 	}
 }
 
-void editor_fs_scan(const String& p_project_path, LocalVector<FileEntry>& r_files,
-	int& r_selected_idx, int& r_scroll_idx)
-{
-	s_fs_all_files.clear();
-	if (!p_project_path.is_empty()) {
-		_fs_collect_recursive(p_project_path, String(), 0);
-	}
-	editor_fs_rebuild_visible(p_project_path, r_files, r_selected_idx, r_scroll_idx, false);
+bool Basis::is_equal_approx(const Basis &p_basis) const {
+	return rows[0].is_equal_approx(p_basis.rows[0]) && rows[1].is_equal_approx(p_basis.rows[1]) && rows[2].is_equal_approx(p_basis.rows[2]);
 }
 
-static void _fs_enter_directory(const String& p_dir_entry, const String& p_project_path,
-	LocalVector<FileEntry>& r_files, int& r_selected_idx, int& r_scroll_idx)
-{
-	if (p_dir_entry == "..") {
-		int slash = s_fs_current_subdir.rfind_char('/');
-		s_fs_current_subdir = (slash >= 0) ? s_fs_current_subdir.substr(0, slash) : String();
+bool Basis::is_same(const Basis &p_basis) const {
+	return rows[0].is_same(p_basis.rows[0]) && rows[1].is_same(p_basis.rows[1]) && rows[2].is_same(p_basis.rows[2]);
+}
+
+bool Basis::is_finite() const {
+	return rows[0].is_finite() && rows[1].is_finite() && rows[2].is_finite();
+}
+
+Basis::operator String() const {
+	return "[X: " + get_column(0).operator String() +
+			", Y: " + get_column(1).operator String() +
+			", Z: " + get_column(2).operator String() + "]";
+}
+
+Quaternion Basis::get_quaternion() const {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V_MSG(!is_rotation(), Quaternion(), "Basis " + operator String() + " must be normalized in order to be casted to a Quaternion. Use get_rotation_quaternion() or call orthonormalized() if the Basis contains linearly independent vectors.");
+#endif
+	/* Allow getting a quaternion from an unnormalized transform */
+	Basis m = *this;
+	real_t trace = m.rows[0][0] + m.rows[1][1] + m.rows[2][2];
+	real_t temp[4];
+
+	if (trace > 0.0f) {
+		real_t s = Math::sqrt(trace + 1.0f);
+		temp[3] = (s * 0.5f);
+		s = 0.5f / s;
+
+		temp[0] = ((m.rows[2][1] - m.rows[1][2]) * s);
+		temp[1] = ((m.rows[0][2] - m.rows[2][0]) * s);
+		temp[2] = ((m.rows[1][0] - m.rows[0][1]) * s);
 	} else {
-		s_fs_current_subdir = s_fs_current_subdir.is_empty()
-			? p_dir_entry
-			: s_fs_current_subdir.path_join(p_dir_entry);
+		int i = m.rows[0][0] < m.rows[1][1]
+				? (m.rows[1][1] < m.rows[2][2] ? 2 : 1)
+				: (m.rows[0][0] < m.rows[2][2] ? 2 : 0);
+		int j = (i + 1) % 3;
+		int k = (i + 2) % 3;
+
+		real_t s = Math::sqrt(m.rows[i][i] - m.rows[j][j] - m.rows[k][k] + 1.0f);
+		temp[i] = s * 0.5f;
+		s = 0.5f / s;
+
+		temp[3] = (m.rows[k][j] - m.rows[j][k]) * s;
+		temp[j] = (m.rows[j][i] + m.rows[i][j]) * s;
+		temp[k] = (m.rows[k][i] + m.rows[i][k]) * s;
 	}
-	editor_fs_rebuild_visible(p_project_path, r_files, r_selected_idx, r_scroll_idx, true);
+
+	return Quaternion(temp[0], temp[1], temp[2], temp[3]);
 }
 
-void editor_fs_draw_dock(RID p_ci, const Ref<Font>& p_font, const Rect2& p_fs_rect, float p_dock_sc,
-	float p_dock_hdr_h, float p_dock_btn_h, int p_dock_font, UIButton& r_new_png_btn,
-	UIButton& r_new_lua_btn, UIButton& r_refresh_btn, LocalVector<FileEntry>& r_files,
-	int p_selected_idx, int& r_scroll_idx, const String& p_open_file_path,
-	const String& p_open_image_path, bool p_search_focused, const Color& p_col_dock,
-	const Color& p_col_dock_hdr, const Color& p_col_vp_bg, const Color& p_col_border,
-	const Color& p_col_accent, const Color& p_col_text, const Color& p_col_subtext)
-{
-	const bool filtering = !std::get<1>(s_fs_search_tf).strip_edges().is_empty();
-	String hdr_title = filtering
-		? vformat("FILES (%d)", (int)r_files.size())
-		: (s_fs_current_subdir.is_empty() ? String("FILES") : ("FILES // " + s_fs_current_subdir));
-	const float fb0_w = Math::round(48.0f * p_dock_sc);
-	const float fb1_w = Math::round(48.0f * p_dock_sc);
-	const float fb2_w = Math::round(52.0f * p_dock_sc);
-	const bool fit_three = (p_fs_rect.size.x >= (fb0_w + fb1_w + fb2_w + 74.0f * p_dock_sc));
-	const float reserve_w = fit_three ? (fb0_w + fb1_w + fb2_w + 18.0f) : (fb1_w + fb2_w + 14.0f);
-	UIDraw::draw_dock_panel(p_ci, p_font, p_fs_rect, hdr_title, p_col_dock, p_col_dock_hdr,
-		filtering ? p_col_accent : p_col_subtext, p_dock_hdr_h, reserve_w);
+void Basis::get_axis_angle(Vector3 &r_axis, real_t &r_angle) const {
+	/* checking this is a bad idea, because obtaining from scaled transform is a valid use case
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND(!is_rotation());
+#endif
+	*/
 
-	const float fs_y = p_fs_rect.position.y;
-	const float fs_h = p_fs_rect.size.y;
-	const float btn_y = fs_y + (p_dock_hdr_h - p_dock_btn_h) * 0.5f;
-	std::get<1>(r_refresh_btn) = Rect2(p_fs_rect.position.x + p_fs_rect.size.x - fb2_w - 6.0f,
-		btn_y, fb2_w, p_dock_btn_h);
-	std::get<1>(r_new_lua_btn) = Rect2(std::get<1>(r_refresh_btn).position.x - fb1_w - 4.0f,
-		btn_y, fb1_w, p_dock_btn_h);
-	if (fit_three) {
-		std::get<1>(r_new_png_btn) = Rect2(std::get<1>(r_new_lua_btn).position.x - fb0_w - 4.0f,
-			btn_y, fb0_w, p_dock_btn_h);
-		UIDraw::draw_button(p_ci, p_font, r_new_png_btn, 11);
-	} else {
-		std::get<1>(r_new_png_btn) = Rect2();
-	}
-	UIDraw::draw_button(p_ci, p_font, r_new_lua_btn, 11);
-	UIDraw::draw_button(p_ci, p_font, r_refresh_btn, 11);
+	// https://www.euclideanspace.com/math/geometry/rotations/conversions/matrixToAngle/index.htm
+	real_t x, y, z; // Variables for result.
+	if (Math::is_zero_approx(rows[0][1] - rows[1][0]) && Math::is_zero_approx(rows[0][2] - rows[2][0]) && Math::is_zero_approx(rows[1][2] - rows[2][1])) {
+		// Singularity found.
+		// First check for identity matrix which must have +1 for all terms in leading diagonal and zero in other terms.
+		if (is_diagonal() && (Math::abs(rows[0][0] + rows[1][1] + rows[2][2] - 3) < 3 * CMP_EPSILON)) {
+			// This singularity is identity matrix so angle = 0.
+			r_axis = Vector3(0, 1, 0);
+			r_angle = 0;
+			return;
+		}
+		// Otherwise this singularity is angle = 180.
+		real_t xx = (rows[0][0] + 1) / 2;
+		real_t yy = (rows[1][1] + 1) / 2;
+		real_t zz = (rows[2][2] + 1) / 2;
+		real_t xy = (rows[0][1] + rows[1][0]) / 4;
+		real_t xz = (rows[0][2] + rows[2][0]) / 4;
+		real_t yz = (rows[1][2] + rows[2][1]) / 4;
 
-	float fy = fs_y + p_dock_hdr_h + 5.0f;
-	const float search_h = Math::round(26.0f * p_dock_sc);
-	if (fy + search_h + 8.0f <= fs_y + fs_h && p_fs_rect.size.x > 36.0f) {
-		Rect2 srect(p_fs_rect.position.x + 6.0f, fy, p_fs_rect.size.x - 12.0f, search_h);
-		std::get<0>(s_fs_search_tf) = srect;
-		const bool has_clear = !std::get<1>(s_fs_search_tf).is_empty() && srect.size.x > 48.0f;
-		const float clr_sz = Math::round(18.0f * p_dock_sc);
-		ui_tf_draw(s_fs_search_tf, p_ci, p_font, p_search_focused, p_dock_font, p_col_vp_bg,
-			p_col_accent, p_col_border, has_clear ? (clr_sz + 8.0f) : 0.0f);
-		s_fs_clear_rect = Rect2();
-		if (has_clear) {
-			s_fs_clear_rect = Rect2(srect.position.x + srect.size.x - clr_sz - 4.0f,
-				srect.position.y + (search_h - clr_sz) * 0.5f, clr_sz, clr_sz);
-			Renderer::canvas_item_add_rect(p_ci, s_fs_clear_rect,
-				s_fs_clear_hovered ? Color(0.28f, 0.34f, 0.42f, 1.0f) : Color(0.16f, 0.20f, 0.25f, 1.0f));
-			if (p_font.is_valid()) {
-				p_font->draw_string(p_ci,
-					Point2(s_fs_clear_rect.position.x, UIDraw::centered_baseline_y(p_font, s_fs_clear_rect, p_dock_font)),
-					"x", HORIZONTAL_ALIGNMENT_CENTER, clr_sz, p_dock_font, p_col_text);
+		if ((xx > yy) && (xx > zz)) { // rows[0][0] is the largest diagonal term.
+			if (xx < CMP_EPSILON) {
+				x = 0;
+				y = Math::SQRT12;
+				z = Math::SQRT12;
+			} else {
+				x = Math::sqrt(xx);
+				y = xy / x;
+				z = xz / x;
+			}
+		} else if (yy > zz) { // rows[1][1] is the largest diagonal term.
+			if (yy < CMP_EPSILON) {
+				x = Math::SQRT12;
+				y = 0;
+				z = Math::SQRT12;
+			} else {
+				y = Math::sqrt(yy);
+				x = xy / y;
+				z = yz / y;
+			}
+		} else { // rows[2][2] is the largest diagonal term so base result on this.
+			if (zz < CMP_EPSILON) {
+				x = Math::SQRT12;
+				y = Math::SQRT12;
+				z = 0;
+			} else {
+				z = Math::sqrt(zz);
+				x = xz / z;
+				y = yz / z;
 			}
 		}
-		fy += search_h + 5.0f;
-	} else {
-		std::get<0>(s_fs_search_tf) = Rect2();
-		s_fs_clear_rect = Rect2();
+		r_axis = Vector3(x, y, z);
+		r_angle = Math::PI;
+		return;
+	}
+	// As we have reached here there are no singularities so we can handle normally.
+	double s = Math::sqrt((rows[2][1] - rows[1][2]) * (rows[2][1] - rows[1][2]) + (rows[0][2] - rows[2][0]) * (rows[0][2] - rows[2][0]) + (rows[1][0] - rows[0][1]) * (rows[1][0] - rows[0][1])); // Used to normalize.
+
+	if (Math::abs(s) < CMP_EPSILON) {
+		// Prevent divide by zero, should not happen if matrix is orthogonal and should be caught by singularity test above.
+		s = 1;
 	}
 
-	const float fs_row_h = Math::round(24.0f * p_dock_sc);
-	const float avail_list_h = MAX(0.0f, (fs_y + fs_h - 6.0f) - fy);
-	const int max_fs_rows = MAX(1, (int)(avail_list_h / (fs_row_h + 1.0f)));
-	s_fs_last_vis_rows = max_fs_rows;
-	r_scroll_idx = CLAMP(r_scroll_idx, 0, MAX(0, (int)r_files.size() - max_fs_rows));
+	x = (rows[2][1] - rows[1][2]) / s;
+	y = (rows[0][2] - rows[2][0]) / s;
+	z = (rows[1][0] - rows[0][1]) / s;
 
-	if (r_files.is_empty() && p_font.is_valid() && avail_list_h >= fs_row_h && p_fs_rect.size.x > 36.0f) {
-		p_font->draw_string(p_ci, Point2(p_fs_rect.position.x + 12.0f, fy + fs_row_h * 0.8f),
-			filtering ? "No matching files" : "Empty folder", HORIZONTAL_ALIGNMENT_LEFT,
-			p_fs_rect.size.x - 24.0f, p_dock_font, p_col_subtext);
+	r_axis = Vector3(x, y, z);
+	// acos does clamping.
+	r_angle = Math::acos((rows[0][0] + rows[1][1] + rows[2][2] - 1) / 2);
+}
+
+void Basis::set_quaternion(const Quaternion &p_quaternion) {
+	real_t d = p_quaternion.length_squared();
+	real_t s = 2.0f / d;
+	real_t xs = p_quaternion.x * s, ys = p_quaternion.y * s, zs = p_quaternion.z * s;
+	real_t wx = p_quaternion.w * xs, wy = p_quaternion.w * ys, wz = p_quaternion.w * zs;
+	real_t xx = p_quaternion.x * xs, xy = p_quaternion.x * ys, xz = p_quaternion.x * zs;
+	real_t yy = p_quaternion.y * ys, yz = p_quaternion.y * zs, zz = p_quaternion.z * zs;
+	set(1.0f - (yy + zz), xy - wz, xz + wy,
+			xy + wz, 1.0f - (xx + zz), yz - wx,
+			xz - wy, yz + wx, 1.0f - (xx + yy));
+}
+
+void Basis::set_axis_angle(const Vector3 &p_axis, real_t p_angle) {
+// Rotation matrix from axis and angle, see https://en.wikipedia.org/wiki/Rotation_matrix#Rotation_matrix_from_axis_angle
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_MSG(!p_axis.is_normalized(), "The axis Vector3 " + p_axis.operator String() + " must be normalized.");
+#endif
+	Vector3 axis_sq(p_axis.x * p_axis.x, p_axis.y * p_axis.y, p_axis.z * p_axis.z);
+	real_t cosine = Math::cos(p_angle);
+	rows[0][0] = axis_sq.x + cosine * (1.0f - axis_sq.x);
+	rows[1][1] = axis_sq.y + cosine * (1.0f - axis_sq.y);
+	rows[2][2] = axis_sq.z + cosine * (1.0f - axis_sq.z);
+
+	real_t sine = Math::sin(p_angle);
+	real_t t = 1 - cosine;
+
+	real_t xyzt = p_axis.x * p_axis.y * t;
+	real_t zyxs = p_axis.z * sine;
+	rows[0][1] = xyzt - zyxs;
+	rows[1][0] = xyzt + zyxs;
+
+	xyzt = p_axis.x * p_axis.z * t;
+	zyxs = p_axis.y * sine;
+	rows[0][2] = xyzt + zyxs;
+	rows[2][0] = xyzt - zyxs;
+
+	xyzt = p_axis.y * p_axis.z * t;
+	zyxs = p_axis.x * sine;
+	rows[1][2] = xyzt - zyxs;
+	rows[2][1] = xyzt + zyxs;
+}
+
+void Basis::set_axis_angle_scale(const Vector3 &p_axis, real_t p_angle, const Vector3 &p_scale) {
+	_set_diagonal(p_scale);
+	rotate(p_axis, p_angle);
+}
+
+void Basis::set_euler_scale(const Vector3 &p_euler, const Vector3 &p_scale, EulerOrder p_order) {
+	_set_diagonal(p_scale);
+	rotate(p_euler, p_order);
+}
+
+void Basis::set_quaternion_scale(const Quaternion &p_quaternion, const Vector3 &p_scale) {
+	_set_diagonal(p_scale);
+	rotate(p_quaternion);
+}
+
+// This also sets the non-diagonal elements to 0, which is misleading from the
+// name, so we want this method to be private. Use `from_scale` externally.
+void Basis::_set_diagonal(const Vector3 &p_diag) {
+	rows[0][0] = p_diag.x;
+	rows[0][1] = 0;
+	rows[0][2] = 0;
+
+	rows[1][0] = 0;
+	rows[1][1] = p_diag.y;
+	rows[1][2] = 0;
+
+	rows[2][0] = 0;
+	rows[2][1] = 0;
+	rows[2][2] = p_diag.z;
+}
+
+Basis Basis::lerp(const Basis &p_to, real_t p_weight) const {
+	Basis b;
+	b.rows[0] = rows[0].lerp(p_to.rows[0], p_weight);
+	b.rows[1] = rows[1].lerp(p_to.rows[1], p_weight);
+	b.rows[2] = rows[2].lerp(p_to.rows[2], p_weight);
+
+	return b;
+}
+
+Basis Basis::slerp(const Basis &p_to, real_t p_weight) const {
+	//consider scale
+	Quaternion from(*this);
+	Quaternion to(p_to);
+
+	Basis b(from.slerp(to, p_weight));
+	b.rows[0] *= Math::lerp(rows[0].length(), p_to.rows[0].length(), p_weight);
+	b.rows[1] *= Math::lerp(rows[1].length(), p_to.rows[1].length(), p_weight);
+	b.rows[2] *= Math::lerp(rows[2].length(), p_to.rows[2].length(), p_weight);
+
+	return b;
+}
+
+void Basis::rotate_sh(real_t *p_values) {
+	// code by John Hable
+	// http://filmicworlds.com/blog/simple-and-fast-spherical-harmonic-rotation/
+	// this code is Public Domain
+
+	const static real_t s_c3 = 0.94617469575; // (3*sqrt(5))/(4*sqrt(pi))
+	const static real_t s_c4 = -0.31539156525; // (-sqrt(5))/(4*sqrt(pi))
+	const static real_t s_c5 = 0.54627421529; // (sqrt(15))/(4*sqrt(pi))
+
+	const static real_t s_c_scale = 1.0 / 0.91529123286551084;
+	const static real_t s_c_scale_inv = 0.91529123286551084;
+
+	const static real_t s_rc2 = 1.5853309190550713 * s_c_scale;
+	const static real_t s_c4_div_c3 = s_c4 / s_c3;
+	const static real_t s_c4_div_c3_x2 = (s_c4 / s_c3) * 2.0;
+
+	const static real_t s_scale_dst2 = s_c3 * s_c_scale_inv;
+	const static real_t s_scale_dst4 = s_c5 * s_c_scale_inv;
+
+	const real_t src[9] = { p_values[0], p_values[1], p_values[2], p_values[3], p_values[4], p_values[5], p_values[6], p_values[7], p_values[8] };
+
+	real_t m00 = rows[0][0];
+	real_t m01 = rows[0][1];
+	real_t m02 = rows[0][2];
+	real_t m10 = rows[1][0];
+	real_t m11 = rows[1][1];
+	real_t m12 = rows[1][2];
+	real_t m20 = rows[2][0];
+	real_t m21 = rows[2][1];
+	real_t m22 = rows[2][2];
+
+	p_values[0] = src[0];
+	p_values[1] = m11 * src[1] - m12 * src[2] + m10 * src[3];
+	p_values[2] = -m21 * src[1] + m22 * src[2] - m20 * src[3];
+	p_values[3] = m01 * src[1] - m02 * src[2] + m00 * src[3];
+
+	real_t sh0 = src[7] + src[8] + src[8] - src[5];
+	real_t sh1 = src[4] + s_rc2 * src[6] + src[7] + src[8];
+	real_t sh2 = src[4];
+	real_t sh3 = -src[7];
+	real_t sh4 = -src[5];
+
+	// Rotations.  R0 and R1 just use the raw matrix columns
+	real_t r2x = m00 + m01;
+	real_t r2y = m10 + m11;
+	real_t r2z = m20 + m21;
+
+	real_t r3x = m00 + m02;
+	real_t r3y = m10 + m12;
+	real_t r3z = m20 + m22;
+
+	real_t r4x = m01 + m02;
+	real_t r4y = m11 + m12;
+	real_t r4z = m21 + m22;
+
+	// dense matrix multiplication one column at a time
+
+	// column 0
+	real_t sh0_x = sh0 * m00;
+	real_t sh0_y = sh0 * m10;
+	real_t d0 = sh0_x * m10;
+	real_t d1 = sh0_y * m20;
+	real_t d2 = sh0 * (m20 * m20 + s_c4_div_c3);
+	real_t d3 = sh0_x * m20;
+	real_t d4 = sh0_x * m00 - sh0_y * m10;
+
+	// column 1
+	real_t sh1_x = sh1 * m02;
+	real_t sh1_y = sh1 * m12;
+	d0 += sh1_x * m12;
+	d1 += sh1_y * m22;
+	d2 += sh1 * (m22 * m22 + s_c4_div_c3);
+	d3 += sh1_x * m22;
+	d4 += sh1_x * m02 - sh1_y * m12;
+
+	// column 2
+	real_t sh2_x = sh2 * r2x;
+	real_t sh2_y = sh2 * r2y;
+	d0 += sh2_x * r2y;
+	d1 += sh2_y * r2z;
+	d2 += sh2 * (r2z * r2z + s_c4_div_c3_x2);
+	d3 += sh2_x * r2z;
+	d4 += sh2_x * r2x - sh2_y * r2y;
+
+	// column 3
+	real_t sh3_x = sh3 * r3x;
+	real_t sh3_y = sh3 * r3y;
+	d0 += sh3_x * r3y;
+	d1 += sh3_y * r3z;
+	d2 += sh3 * (r3z * r3z + s_c4_div_c3_x2);
+	d3 += sh3_x * r3z;
+	d4 += sh3_x * r3x - sh3_y * r3y;
+
+	// column 4
+	real_t sh4_x = sh4 * r4x;
+	real_t sh4_y = sh4 * r4y;
+	d0 += sh4_x * r4y;
+	d1 += sh4_y * r4z;
+	d2 += sh4 * (r4z * r4z + s_c4_div_c3_x2);
+	d3 += sh4_x * r4z;
+	d4 += sh4_x * r4x - sh4_y * r4y;
+
+	// extra multipliers
+	p_values[4] = d0;
+	p_values[5] = -d1;
+	p_values[6] = d2 * s_scale_dst2;
+	p_values[7] = -d3;
+	p_values[8] = d4 * s_scale_dst4;
+}
+
+Basis Basis::looking_at(const Vector3 &p_target, const Vector3 &p_up, bool p_use_model_front) {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V_MSG(p_target.is_zero_approx(), Basis(), "The target vector can't be zero.");
+	ERR_FAIL_COND_V_MSG(p_up.is_zero_approx(), Basis(), "The up vector can't be zero.");
+#endif
+	Vector3 v_z = p_target.normalized();
+	if (!p_use_model_front) {
+		v_z = -v_z;
+	}
+	Vector3 v_x = p_up.cross(v_z);
+	if (v_x.is_zero_approx()) {
+		WARN_PRINT("Target and up vectors are colinear. This is not advised as it may cause unwanted rotation around local Z axis.");
+		v_x = p_up.get_any_perpendicular(); // Vectors are almost parallel.
+	}
+	v_x.normalize();
+	Vector3 v_y = v_z.cross(v_x);
+
+	Basis basis;
+	basis.set_columns(v_x, v_y, v_z);
+	return basis;
+}
+
+// --- transform_2d.cpp ---
+
+void Transform2D::invert()
+{
+	// FIXME: this function assumes the basis is a rotation matrix, with no scaling.
+	// Transform2D::affine_inverse can handle matrices with scaling, so GDScript should eventually
+	// use that.
+	SWAP(columns[0][1], columns[1][0]);
+	columns[2] = basis_xform(-columns[2]);
+}
+
+Transform2D Transform2D::inverse() const
+{
+	Transform2D inv = *this;
+	inv.invert();
+	return inv;
+}
+
+void Transform2D::affine_invert()
+{
+	real_t det = determinant();
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND(det == 0);
+#endif
+	real_t idet = 1.0f / det;
+
+	SWAP(columns[0][0], columns[1][1]);
+	columns[0] *= Vector2(idet, -idet);
+	columns[1] *= Vector2(-idet, idet);
+
+	columns[2] = basis_xform(-columns[2]);
+}
+
+Transform2D Transform2D::affine_inverse() const
+{
+	Transform2D inv = *this;
+	inv.affine_invert();
+	return inv;
+}
+
+void Transform2D::rotate(real_t p_angle) { *this = Transform2D(p_angle, Vector2()) * (*this); }
+
+real_t Transform2D::get_skew() const
+{
+	real_t det = determinant();
+	return Math::acos(columns[0].normalized().dot(SIGN(det) * columns[1].normalized())) -
+		   (real_t)Math::PI * 0.5f;
+}
+
+void Transform2D::set_skew(real_t p_angle)
+{
+	real_t det = determinant();
+	columns[1] = SIGN(det) * columns[0].rotated(((real_t)Math::PI * 0.5f + p_angle)).normalized() *
+				 columns[1].length();
+}
+
+real_t Transform2D::get_rotation() const { return Math::atan2(columns[0].y, columns[0].x); }
+
+void Transform2D::set_rotation(real_t p_rot)
+{
+	Size2 scale = get_scale();
+	real_t cr = Math::cos(p_rot);
+	real_t sr = Math::sin(p_rot);
+	columns[0][0] = cr;
+	columns[0][1] = sr;
+	columns[1][0] = -sr;
+	columns[1][1] = cr;
+	set_scale(scale);
+}
+
+Transform2D::Transform2D(real_t p_rot, const Vector2& p_pos)
+{
+	real_t cr = Math::cos(p_rot);
+	real_t sr = Math::sin(p_rot);
+	columns[0][0] = cr;
+	columns[0][1] = sr;
+	columns[1][0] = -sr;
+	columns[1][1] = cr;
+	columns[2] = p_pos;
+}
+
+Transform2D::Transform2D(real_t p_rot, const Size2& p_scale, real_t p_skew, const Vector2& p_pos)
+{
+	columns[0][0] = Math::cos(p_rot) * p_scale.x;
+	columns[1][1] = Math::cos(p_rot + p_skew) * p_scale.y;
+	columns[1][0] = -Math::sin(p_rot + p_skew) * p_scale.y;
+	columns[0][1] = Math::sin(p_rot) * p_scale.x;
+	columns[2] = p_pos;
+}
+
+Size2 Transform2D::get_scale() const
+{
+	real_t det_sign = SIGN(determinant());
+	return Size2(columns[0].length(), det_sign * columns[1].length());
+}
+
+void Transform2D::set_scale(const Size2& p_scale)
+{
+	columns[0].normalize();
+	columns[1].normalize();
+	columns[0] *= p_scale.x;
+	columns[1] *= p_scale.y;
+}
+
+void Transform2D::scale(const Size2& p_scale)
+{
+	scale_basis(p_scale);
+	columns[2] *= p_scale;
+}
+
+void Transform2D::scale_basis(const Size2& p_scale)
+{
+	columns[0][0] *= p_scale.x;
+	columns[0][1] *= p_scale.y;
+	columns[1][0] *= p_scale.x;
+	columns[1][1] *= p_scale.y;
+}
+
+void Transform2D::translate_local(real_t p_tx, real_t p_ty)
+{
+	translate_local(Vector2(p_tx, p_ty));
+}
+
+void Transform2D::translate_local(const Vector2& p_translation)
+{
+	columns[2] += basis_xform(p_translation);
+}
+
+void Transform2D::orthonormalize()
+{
+	// Orthonormalizable check is done in Vector2 class below.
+	// Gram-Schmidt Process:
+
+	Vector2 x = columns[0];
+	Vector2 y = columns[1];
+
+	x.normalize();
+	y = y - x * x.dot(y);
+	y.normalize();
+
+	columns[0] = x;
+	columns[1] = y;
+}
+
+Transform2D Transform2D::orthonormalized() const
+{
+	Transform2D ortho = *this;
+	ortho.orthonormalize();
+	return ortho;
+}
+
+bool Transform2D::is_conformal() const
+{
+	// Non-flipped case.
+	if (Math::is_equal_approx(columns[0][0], columns[1][1]) &&
+		Math::is_equal_approx(columns[0][1], -columns[1][0])) {
+		return true;
+	}
+	// Flipped case.
+	if (Math::is_equal_approx(columns[0][0], -columns[1][1]) &&
+		Math::is_equal_approx(columns[0][1], columns[1][0])) {
+		return true;
+	}
+	return false;
+}
+
+bool Transform2D::is_equal_approx(const Transform2D& p_transform) const
+{
+	return columns[0].is_equal_approx(p_transform.columns[0]) &&
+		   columns[1].is_equal_approx(p_transform.columns[1]) &&
+		   columns[2].is_equal_approx(p_transform.columns[2]);
+}
+
+bool Transform2D::is_same(const Transform2D& p_transform) const
+{
+	return columns[0].is_same(p_transform.columns[0]) &&
+		   columns[1].is_same(p_transform.columns[1]) && columns[2].is_same(p_transform.columns[2]);
+}
+
+bool Transform2D::is_finite() const
+{
+	return columns[0].is_finite() && columns[1].is_finite() && columns[2].is_finite();
+}
+
+Transform2D Transform2D::looking_at(const Vector2& p_target) const
+{
+	Transform2D return_trans = Transform2D(get_rotation(), get_origin());
+	Vector2 target_position = affine_inverse().xform(p_target);
+	return_trans.set_rotation(
+		return_trans.get_rotation() + (target_position * get_scale()).angle());
+	return return_trans;
+}
+
+void Transform2D::operator*=(const Transform2D& p_transform)
+{
+	columns[2] = xform(p_transform.columns[2]);
+
+	real_t x0, x1, y0, y1;
+
+	x0 = tdotx(p_transform.columns[0]);
+	x1 = tdoty(p_transform.columns[0]);
+	y0 = tdotx(p_transform.columns[1]);
+	y1 = tdoty(p_transform.columns[1]);
+
+	columns[0][0] = x0;
+	columns[0][1] = x1;
+	columns[1][0] = y0;
+	columns[1][1] = y1;
+}
+
+Transform2D Transform2D::operator*(const Transform2D& p_transform) const
+{
+	Transform2D t = *this;
+	t *= p_transform;
+	return t;
+}
+
+Transform2D Transform2D::scaled(const Size2& p_scale) const
+{
+	// Equivalent to left multiplication
+	Transform2D copy = *this;
+	copy.scale(p_scale);
+	return copy;
+}
+
+Transform2D Transform2D::scaled_local(const Size2& p_scale) const
+{
+	// Equivalent to right multiplication
+	return Transform2D(columns[0] * p_scale.x, columns[1] * p_scale.y, columns[2]);
+}
+
+Transform2D Transform2D::untranslated() const
+{
+	Transform2D copy = *this;
+	copy.columns[2] = Vector2();
+	return copy;
+}
+
+Transform2D Transform2D::translated(const Vector2& p_offset) const
+{
+	// Equivalent to left multiplication
+	return Transform2D(columns[0], columns[1], columns[2] + p_offset);
+}
+
+Transform2D Transform2D::translated_local(const Vector2& p_offset) const
+{
+	// Equivalent to right multiplication
+	return Transform2D(columns[0], columns[1], columns[2] + basis_xform(p_offset));
+}
+
+Transform2D Transform2D::rotated(real_t p_angle) const
+{
+	// Equivalent to left multiplication
+	return Transform2D(p_angle, Vector2()) * (*this);
+}
+
+Transform2D Transform2D::rotated_local(real_t p_angle) const
+{
+	// Equivalent to right multiplication
+	return (*this) * Transform2D(p_angle,
+						 Vector2()); // Could be optimized, because origin transform can be skipped.
+}
+
+real_t Transform2D::determinant() const
+{
+	return columns[0].x * columns[1].y - columns[0].y * columns[1].x;
+}
+
+Transform2D Transform2D::interpolate_with(const Transform2D& p_transform, real_t p_weight) const
+{
+	return Transform2D(Math::lerp_angle(get_rotation(), p_transform.get_rotation(), p_weight),
+		get_scale().lerp(p_transform.get_scale(), p_weight),
+		Math::lerp_angle(get_skew(), p_transform.get_skew(), p_weight),
+		get_origin().lerp(p_transform.get_origin(), p_weight));
+}
+
+Transform2D::operator String() const
+{
+	return "[X: " + columns[0].operator String() + ", Y: " + columns[1].operator String() +
+		   ", O: " + columns[2].operator String() + "]";
+}
+
+// --- transform_3d.cpp ---
+
+void Transform3D::affine_invert() {
+	basis.invert();
+	origin = basis.xform(-origin);
+}
+
+Transform3D Transform3D::affine_inverse() const {
+	Transform3D ret = *this;
+	ret.affine_invert();
+	return ret;
+}
+
+void Transform3D::invert() {
+	basis.transpose();
+	origin = basis.xform(-origin);
+}
+
+Transform3D Transform3D::inverse() const {
+	// FIXME: this function assumes the basis is a rotation matrix, with no scaling.
+	// Transform3D::affine_inverse can handle matrices with scaling, so GDScript should eventually use that.
+	Transform3D ret = *this;
+	ret.invert();
+	return ret;
+}
+
+void Transform3D::rotate(const Vector3 &p_axis, real_t p_angle) {
+	*this = rotated(p_axis, p_angle);
+}
+
+Transform3D Transform3D::rotated(const Vector3 &p_axis, real_t p_angle) const {
+	// Equivalent to left multiplication
+	Basis p_basis(p_axis, p_angle);
+	return Transform3D(p_basis * basis, p_basis.xform(origin));
+}
+
+Transform3D Transform3D::rotated_local(const Vector3 &p_axis, real_t p_angle) const {
+	// Equivalent to right multiplication
+	Basis p_basis(p_axis, p_angle);
+	return Transform3D(basis * p_basis, origin);
+}
+
+void Transform3D::rotate_basis(const Vector3 &p_axis, real_t p_angle) {
+	basis.rotate(p_axis, p_angle);
+}
+
+Transform3D Transform3D::looking_at(const Vector3 &p_target, const Vector3 &p_up, bool p_use_model_front) const {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_V_MSG(origin.is_equal_approx(p_target), Transform3D(), "The transform's origin and target can't be equal.");
+#endif
+	Transform3D t = *this;
+	t.basis = Basis::looking_at(p_target - origin, p_up, p_use_model_front);
+	return t;
+}
+
+void Transform3D::set_look_at(const Vector3 &p_eye, const Vector3 &p_target, const Vector3 &p_up, bool p_use_model_front) {
+#ifdef MATH_CHECKS
+	ERR_FAIL_COND_MSG(p_eye.is_equal_approx(p_target), "The eye and target vectors can't be equal.");
+#endif
+	basis = Basis::looking_at(p_target - p_eye, p_up, p_use_model_front);
+	origin = p_eye;
+}
+
+Transform3D Transform3D::interpolate_with(const Transform3D &p_transform, real_t p_c) const {
+	Transform3D interp;
+
+	Vector3 src_scale = basis.get_scale();
+	Quaternion src_rot = basis.get_rotation_quaternion();
+	Vector3 src_loc = origin;
+
+	Vector3 dst_scale = p_transform.basis.get_scale();
+	Quaternion dst_rot = p_transform.basis.get_rotation_quaternion();
+	Vector3 dst_loc = p_transform.origin;
+
+	interp.basis.set_quaternion_scale(src_rot.slerp(dst_rot, p_c).normalized(), src_scale.lerp(dst_scale, p_c));
+	interp.origin = src_loc.lerp(dst_loc, p_c);
+
+	return interp;
+}
+
+void Transform3D::scale(const Vector3 &p_scale) {
+	basis.scale(p_scale);
+	origin *= p_scale;
+}
+
+Transform3D Transform3D::scaled(const Vector3 &p_scale) const {
+	// Equivalent to left multiplication
+	return Transform3D(basis.scaled(p_scale), origin * p_scale);
+}
+
+Transform3D Transform3D::scaled_local(const Vector3 &p_scale) const {
+	// Equivalent to right multiplication
+	return Transform3D(basis.scaled_local(p_scale), origin);
+}
+
+void Transform3D::scale_basis(const Vector3 &p_scale) {
+	basis.scale(p_scale);
+}
+
+void Transform3D::translate_local(real_t p_tx, real_t p_ty, real_t p_tz) {
+	translate_local(Vector3(p_tx, p_ty, p_tz));
+}
+
+void Transform3D::translate_local(const Vector3 &p_translation) {
+	for (int i = 0; i < 3; i++) {
+		origin[i] += basis[i].dot(p_translation);
+	}
+}
+
+Transform3D Transform3D::translated(const Vector3 &p_translation) const {
+	// Equivalent to left multiplication
+	return Transform3D(basis, origin + p_translation);
+}
+
+Transform3D Transform3D::translated_local(const Vector3 &p_translation) const {
+	// Equivalent to right multiplication
+	return Transform3D(basis, origin + basis.xform(p_translation));
+}
+
+void Transform3D::orthonormalize() {
+	// Orthonormalizable check is done in Basis class below.
+	basis.orthonormalize();
+}
+
+Transform3D Transform3D::orthonormalized() const {
+	Transform3D _copy = *this;
+	_copy.orthonormalize();
+	return _copy;
+}
+
+void Transform3D::orthogonalize() {
+	basis.orthogonalize();
+}
+
+Transform3D Transform3D::orthogonalized() const {
+	Transform3D _copy = *this;
+	_copy.orthogonalize();
+	return _copy;
+}
+
+bool Transform3D::is_equal_approx(const Transform3D &p_transform) const {
+	return basis.is_equal_approx(p_transform.basis) && origin.is_equal_approx(p_transform.origin);
+}
+
+bool Transform3D::is_same(const Transform3D &p_transform) const {
+	return basis.is_same(p_transform.basis) && origin.is_same(p_transform.origin);
+}
+
+bool Transform3D::is_finite() const {
+	return basis.is_finite() && origin.is_finite();
+}
+
+void Transform3D::operator*=(const Transform3D &p_transform) {
+	origin = xform(p_transform.origin);
+	basis *= p_transform.basis;
+}
+
+Transform3D Transform3D::operator*(const Transform3D &p_transform) const {
+	Transform3D t = *this;
+	t *= p_transform;
+	return t;
+}
+
+Transform3D::operator String() const {
+	return "[X: " + basis.get_column(0).operator String() +
+			", Y: " + basis.get_column(1).operator String() +
+			", Z: " + basis.get_column(2).operator String() +
+			", O: " + origin.operator String() + "]";
+}
+
+// --- projection.cpp ---
+
+real_t Projection::determinant() const {
+	return columns[0][3] * columns[1][2] * columns[2][1] * columns[3][0] - columns[0][2] * columns[1][3] * columns[2][1] * columns[3][0] -
+			columns[0][3] * columns[1][1] * columns[2][2] * columns[3][0] + columns[0][1] * columns[1][3] * columns[2][2] * columns[3][0] +
+			columns[0][2] * columns[1][1] * columns[2][3] * columns[3][0] - columns[0][1] * columns[1][2] * columns[2][3] * columns[3][0] -
+			columns[0][3] * columns[1][2] * columns[2][0] * columns[3][1] + columns[0][2] * columns[1][3] * columns[2][0] * columns[3][1] +
+			columns[0][3] * columns[1][0] * columns[2][2] * columns[3][1] - columns[0][0] * columns[1][3] * columns[2][2] * columns[3][1] -
+			columns[0][2] * columns[1][0] * columns[2][3] * columns[3][1] + columns[0][0] * columns[1][2] * columns[2][3] * columns[3][1] +
+			columns[0][3] * columns[1][1] * columns[2][0] * columns[3][2] - columns[0][1] * columns[1][3] * columns[2][0] * columns[3][2] -
+			columns[0][3] * columns[1][0] * columns[2][1] * columns[3][2] + columns[0][0] * columns[1][3] * columns[2][1] * columns[3][2] +
+			columns[0][1] * columns[1][0] * columns[2][3] * columns[3][2] - columns[0][0] * columns[1][1] * columns[2][3] * columns[3][2] -
+			columns[0][2] * columns[1][1] * columns[2][0] * columns[3][3] + columns[0][1] * columns[1][2] * columns[2][0] * columns[3][3] +
+			columns[0][2] * columns[1][0] * columns[2][1] * columns[3][3] - columns[0][0] * columns[1][2] * columns[2][1] * columns[3][3] -
+			columns[0][1] * columns[1][0] * columns[2][2] * columns[3][3] + columns[0][0] * columns[1][1] * columns[2][2] * columns[3][3];
+}
+
+void Projection::set_identity() {
+	for (int i = 0; i < 4; i++) {
+		for (int j = 0; j < 4; j++) {
+			columns[i][j] = (i == j) ? 1 : 0;
+		}
+	}
+}
+
+void Projection::set_zero() {
+	for (int i = 0; i < 4; i++) {
+		for (int j = 0; j < 4; j++) {
+			columns[i][j] = 0;
+		}
+	}
+}
+
+Plane Projection::xform4(const Plane &p_vec4) const {
+	Plane ret;
+
+	ret.normal.x = columns[0][0] * p_vec4.normal.x + columns[1][0] * p_vec4.normal.y + columns[2][0] * p_vec4.normal.z + columns[3][0] * p_vec4.d;
+	ret.normal.y = columns[0][1] * p_vec4.normal.x + columns[1][1] * p_vec4.normal.y + columns[2][1] * p_vec4.normal.z + columns[3][1] * p_vec4.d;
+	ret.normal.z = columns[0][2] * p_vec4.normal.x + columns[1][2] * p_vec4.normal.y + columns[2][2] * p_vec4.normal.z + columns[3][2] * p_vec4.d;
+	ret.d = columns[0][3] * p_vec4.normal.x + columns[1][3] * p_vec4.normal.y + columns[2][3] * p_vec4.normal.z + columns[3][3] * p_vec4.d;
+	return ret;
+}
+
+Vector4 Projection::xform(const Vector4 &p_vec4) const {
+	return Vector4(
+			columns[0][0] * p_vec4.x + columns[1][0] * p_vec4.y + columns[2][0] * p_vec4.z + columns[3][0] * p_vec4.w,
+			columns[0][1] * p_vec4.x + columns[1][1] * p_vec4.y + columns[2][1] * p_vec4.z + columns[3][1] * p_vec4.w,
+			columns[0][2] * p_vec4.x + columns[1][2] * p_vec4.y + columns[2][2] * p_vec4.z + columns[3][2] * p_vec4.w,
+			columns[0][3] * p_vec4.x + columns[1][3] * p_vec4.y + columns[2][3] * p_vec4.z + columns[3][3] * p_vec4.w);
+}
+Vector4 Projection::xform_inv(const Vector4 &p_vec4) const {
+	return Vector4(
+			columns[0][0] * p_vec4.x + columns[0][1] * p_vec4.y + columns[0][2] * p_vec4.z + columns[0][3] * p_vec4.w,
+			columns[1][0] * p_vec4.x + columns[1][1] * p_vec4.y + columns[1][2] * p_vec4.z + columns[1][3] * p_vec4.w,
+			columns[2][0] * p_vec4.x + columns[2][1] * p_vec4.y + columns[2][2] * p_vec4.z + columns[2][3] * p_vec4.w,
+			columns[3][0] * p_vec4.x + columns[3][1] * p_vec4.y + columns[3][2] * p_vec4.z + columns[3][3] * p_vec4.w);
+}
+
+void Projection::adjust_perspective_znear(real_t p_new_znear) {
+	real_t zfar = get_z_far();
+	real_t znear = p_new_znear;
+
+	real_t deltaZ = zfar - znear;
+	columns[2][2] = -(zfar + znear) / deltaZ;
+	columns[3][2] = -2 * znear * zfar / deltaZ;
+}
+
+Projection Projection::create_depth_correction(bool p_flip_y) {
+	Projection proj;
+	proj.set_depth_correction(p_flip_y);
+	return proj;
+}
+
+Projection Projection::create_light_atlas_rect(const Rect2 &p_rect) {
+	Projection proj;
+	proj.set_light_atlas_rect(p_rect);
+	return proj;
+}
+
+Projection Projection::create_perspective(real_t p_fovy_degrees, real_t p_aspect, real_t p_z_near, real_t p_z_far, bool p_flip_fov) {
+	Projection proj;
+	proj.set_perspective(p_fovy_degrees, p_aspect, p_z_near, p_z_far, p_flip_fov);
+	return proj;
+}
+
+Projection Projection::create_perspective_hmd(real_t p_fovy_degrees, real_t p_aspect, real_t p_z_near, real_t p_z_far, bool p_flip_fov, int p_eye, real_t p_intraocular_dist, real_t p_convergence_dist) {
+	Projection proj;
+	proj.set_perspective(p_fovy_degrees, p_aspect, p_z_near, p_z_far, p_flip_fov, p_eye, p_intraocular_dist, p_convergence_dist);
+	return proj;
+}
+
+Projection Projection::create_for_hmd(int p_eye, real_t p_aspect, real_t p_intraocular_dist, real_t p_display_width, real_t p_display_to_lens, real_t p_oversample, real_t p_z_near, real_t p_z_far) {
+	Projection proj;
+	proj.set_for_hmd(p_eye, p_aspect, p_intraocular_dist, p_display_width, p_display_to_lens, p_oversample, p_z_near, p_z_far);
+	return proj;
+}
+
+Projection Projection::create_orthogonal(real_t p_left, real_t p_right, real_t p_bottom, real_t p_top, real_t p_znear, real_t p_zfar) {
+	Projection proj;
+	proj.set_orthogonal(p_left, p_right, p_bottom, p_top, p_znear, p_zfar);
+	return proj;
+}
+
+Projection Projection::create_orthogonal_aspect(real_t p_size, real_t p_aspect, real_t p_znear, real_t p_zfar, bool p_flip_fov) {
+	Projection proj;
+	proj.set_orthogonal(p_size, p_aspect, p_znear, p_zfar, p_flip_fov);
+	return proj;
+}
+
+Projection Projection::create_frustum(real_t p_left, real_t p_right, real_t p_bottom, real_t p_top, real_t p_near, real_t p_far) {
+	Projection proj;
+	proj.set_frustum(p_left, p_right, p_bottom, p_top, p_near, p_far);
+	return proj;
+}
+
+Projection Projection::create_frustum_aspect(real_t p_size, real_t p_aspect, Vector2 p_offset, real_t p_near, real_t p_far, bool p_flip_fov) {
+	Projection proj;
+	proj.set_frustum(p_size, p_aspect, p_offset, p_near, p_far, p_flip_fov);
+	return proj;
+}
+
+Projection Projection::create_fit_aabb(const AABB &p_aabb) {
+	Projection proj;
+	proj.scale_translate_to_fit(p_aabb);
+	return proj;
+}
+
+Projection Projection::perspective_znear_adjusted(real_t p_new_znear) const {
+	Projection proj = *this;
+	proj.adjust_perspective_znear(p_new_znear);
+	return proj;
+}
+
+Plane Projection::get_projection_plane(Planes p_plane) const {
+	const real_t *matrix = (const real_t *)columns;
+
+	switch (p_plane) {
+		case PLANE_NEAR: {
+			Plane new_plane = Plane(matrix[3] + matrix[2],
+					matrix[7] + matrix[6],
+					matrix[11] + matrix[10],
+					matrix[15] + matrix[14]);
+
+			new_plane.normal = -new_plane.normal;
+			new_plane.normalize();
+			return new_plane;
+		}
+		case PLANE_FAR: {
+			Plane new_plane = Plane(matrix[3] - matrix[2],
+					matrix[7] - matrix[6],
+					matrix[11] - matrix[10],
+					matrix[15] - matrix[14]);
+
+			new_plane.normal = -new_plane.normal;
+			new_plane.normalize();
+			return new_plane;
+		}
+		case PLANE_LEFT: {
+			Plane new_plane = Plane(matrix[3] + matrix[0],
+					matrix[7] + matrix[4],
+					matrix[11] + matrix[8],
+					matrix[15] + matrix[12]);
+
+			new_plane.normal = -new_plane.normal;
+			new_plane.normalize();
+			return new_plane;
+		}
+		case PLANE_TOP: {
+			Plane new_plane = Plane(matrix[3] - matrix[1],
+					matrix[7] - matrix[5],
+					matrix[11] - matrix[9],
+					matrix[15] - matrix[13]);
+
+			new_plane.normal = -new_plane.normal;
+			new_plane.normalize();
+			return new_plane;
+		}
+		case PLANE_RIGHT: {
+			Plane new_plane = Plane(matrix[3] - matrix[0],
+					matrix[7] - matrix[4],
+					matrix[11] - matrix[8],
+					matrix[15] - matrix[12]);
+
+			new_plane.normal = -new_plane.normal;
+			new_plane.normalize();
+			return new_plane;
+		}
+		case PLANE_BOTTOM: {
+			Plane new_plane = Plane(matrix[3] + matrix[1],
+					matrix[7] + matrix[5],
+					matrix[11] + matrix[9],
+					matrix[15] + matrix[13]);
+
+			new_plane.normal = -new_plane.normal;
+			new_plane.normalize();
+			return new_plane;
+		}
+	}
+
+	return Plane();
+}
+
+Projection Projection::flipped_y() const {
+	Projection proj = *this;
+	proj.flip_y();
+	return proj;
+}
+
+Projection Projection ::jitter_offseted(const Vector2 &p_offset) const {
+	Projection proj = *this;
+	proj.add_jitter_offset(p_offset);
+	return proj;
+}
+
+void Projection::set_perspective(real_t p_fovy_degrees, real_t p_aspect, real_t p_z_near, real_t p_z_far, bool p_flip_fov) {
+	if (p_flip_fov) {
+		p_fovy_degrees = get_fovy(p_fovy_degrees, 1.0 / p_aspect);
+	}
+
+	real_t sine, cotangent, deltaZ;
+	real_t radians = Math::deg_to_rad(p_fovy_degrees / 2.0);
+
+	deltaZ = p_z_far - p_z_near;
+	sine = Math::sin(radians);
+
+	if ((deltaZ == 0) || (sine == 0) || (p_aspect == 0)) {
+		return;
+	}
+	cotangent = Math::cos(radians) / sine;
+
+	set_identity();
+
+	columns[0][0] = cotangent / p_aspect;
+	columns[1][1] = cotangent;
+	columns[2][2] = -(p_z_far + p_z_near) / deltaZ;
+	columns[2][3] = -1;
+	columns[3][2] = -2 * p_z_near * p_z_far / deltaZ;
+	columns[3][3] = 0;
+}
+
+void Projection::set_perspective(real_t p_fovy_degrees, real_t p_aspect, real_t p_z_near, real_t p_z_far, bool p_flip_fov, int p_eye, real_t p_intraocular_dist, real_t p_convergence_dist) {
+	if (p_flip_fov) {
+		p_fovy_degrees = get_fovy(p_fovy_degrees, 1.0 / p_aspect);
+	}
+
+	real_t left, right, modeltranslation, ymax, xmax, frustumshift;
+
+	ymax = p_z_near * std::tan(Math::deg_to_rad(p_fovy_degrees / 2.0));
+	xmax = ymax * p_aspect;
+	frustumshift = (p_intraocular_dist / 2.0) * p_z_near / p_convergence_dist;
+
+	switch (p_eye) {
+		case 1: { // left eye
+			left = -xmax + frustumshift;
+			right = xmax + frustumshift;
+			modeltranslation = p_intraocular_dist / 2.0;
+		} break;
+		case 2: { // right eye
+			left = -xmax - frustumshift;
+			right = xmax - frustumshift;
+			modeltranslation = -p_intraocular_dist / 2.0;
+		} break;
+		default: { // mono, should give the same result as set_perspective(p_fovy_degrees,p_aspect,p_z_near,p_z_far,p_flip_fov)
+			left = -xmax;
+			right = xmax;
+			modeltranslation = 0.0;
+		} break;
+	}
+
+	set_frustum(left, right, -ymax, ymax, p_z_near, p_z_far);
+
+	// translate matrix by (modeltranslation, 0.0, 0.0)
+	Projection cm;
+	cm.set_identity();
+	cm.columns[3][0] = modeltranslation;
+	*this = *this * cm;
+}
+
+void Projection::set_for_hmd(int p_eye, real_t p_aspect, real_t p_intraocular_dist, real_t p_display_width, real_t p_display_to_lens, real_t p_oversample, real_t p_z_near, real_t p_z_far) {
+	// we first calculate our base frustum on our values without taking our lens magnification into account.
+	real_t f1 = (p_intraocular_dist * 0.5) / p_display_to_lens;
+	real_t f2 = ((p_display_width - p_intraocular_dist) * 0.5) / p_display_to_lens;
+	real_t f3 = (p_display_width / 4.0) / p_display_to_lens;
+
+	// now we apply our oversample factor to increase our FOV. how much we oversample is always a balance we strike between performance and how much
+	// we're willing to sacrifice in FOV.
+	real_t add = ((f1 + f2) * (p_oversample - 1.0)) / 2.0;
+	f1 += add;
+	f2 += add;
+	f3 *= p_oversample;
+
+	// always apply KEEP_WIDTH aspect ratio
+	f3 /= p_aspect;
+
+	switch (p_eye) {
+		case 1: { // left eye
+			set_frustum(-f2 * p_z_near, f1 * p_z_near, -f3 * p_z_near, f3 * p_z_near, p_z_near, p_z_far);
+		} break;
+		case 2: { // right eye
+			set_frustum(-f1 * p_z_near, f2 * p_z_near, -f3 * p_z_near, f3 * p_z_near, p_z_near, p_z_far);
+		} break;
+		default: { // mono, does not apply here!
+		} break;
+	}
+}
+
+void Projection::set_orthogonal(real_t p_left, real_t p_right, real_t p_bottom, real_t p_top, real_t p_znear, real_t p_zfar) {
+	set_identity();
+
+	columns[0][0] = 2.0 / (p_right - p_left);
+	columns[3][0] = -((p_right + p_left) / (p_right - p_left));
+	columns[1][1] = 2.0 / (p_top - p_bottom);
+	columns[3][1] = -((p_top + p_bottom) / (p_top - p_bottom));
+	columns[2][2] = -2.0 / (p_zfar - p_znear);
+	columns[3][2] = -((p_zfar + p_znear) / (p_zfar - p_znear));
+	columns[3][3] = 1.0;
+}
+
+void Projection::set_orthogonal(real_t p_size, real_t p_aspect, real_t p_znear, real_t p_zfar, bool p_flip_fov) {
+	if (!p_flip_fov) {
+		p_size *= p_aspect;
+	}
+
+	set_orthogonal(-p_size / 2, +p_size / 2, -p_size / p_aspect / 2, +p_size / p_aspect / 2, p_znear, p_zfar);
+}
+
+void Projection::set_frustum(real_t p_left, real_t p_right, real_t p_bottom, real_t p_top, real_t p_near, real_t p_far) {
+	ERR_FAIL_COND(p_right <= p_left);
+	ERR_FAIL_COND(p_top <= p_bottom);
+	ERR_FAIL_COND(p_far <= p_near);
+
+	real_t *te = &columns[0][0];
+	real_t x = 2 * p_near / (p_right - p_left);
+	real_t y = 2 * p_near / (p_top - p_bottom);
+
+	real_t a = (p_right + p_left) / (p_right - p_left);
+	real_t b = (p_top + p_bottom) / (p_top - p_bottom);
+	real_t c = -(p_far + p_near) / (p_far - p_near);
+	real_t d = -2 * p_far * p_near / (p_far - p_near);
+
+	te[0] = x;
+	te[1] = 0;
+	te[2] = 0;
+	te[3] = 0;
+	te[4] = 0;
+	te[5] = y;
+	te[6] = 0;
+	te[7] = 0;
+	te[8] = a;
+	te[9] = b;
+	te[10] = c;
+	te[11] = -1;
+	te[12] = 0;
+	te[13] = 0;
+	te[14] = d;
+	te[15] = 0;
+}
+
+void Projection::set_frustum(real_t p_size, real_t p_aspect, Vector2 p_offset, real_t p_near, real_t p_far, bool p_flip_fov) {
+	if (!p_flip_fov) {
+		p_size *= p_aspect;
+	}
+
+	set_frustum(-p_size / 2 + p_offset.x, +p_size / 2 + p_offset.x, -p_size / p_aspect / 2 + p_offset.y, +p_size / p_aspect / 2 + p_offset.y, p_near, p_far);
+}
+
+real_t Projection::get_z_far() const {
+	// NOTE: This assumes z-facing near and far planes, i.e. that :
+	// - the matrix is a projection across z-axis (i.e. is invertible and columns[0][1], [0][3], [1][0] and [1][3] == 0)
+	// - near and far planes are z-facing (i.e. columns[0][2] and [1][2] == 0)
+	return (columns[3][3] - columns[3][2]) / (columns[2][3] - columns[2][2]);
+}
+
+real_t Projection::get_z_near() const {
+	// NOTE: This assumes z-facing near and far planes, i.e. that :
+	// - the matrix is a projection across z-axis (i.e. is invertible and columns[0][1], [0][3], [1][0] and [1][3] == 0)
+	// - near and far planes are z-facing (i.e. columns[0][2] and [1][2] == 0)
+	return (columns[3][3] + columns[3][2]) / (columns[2][3] + columns[2][2]);
+}
+
+Vector2 Projection::get_viewport_half_extents() const {
+	// NOTE: This assumes a symmetrical frustum, i.e. that :
+	// - the matrix is a projection across z-axis (i.e. is invertible and columns[0][1], [0][3], [1][0] and [1][3] == 0)
+	// - the projection plane is rectangular (i.e. columns[0][2] and [1][2] == 0 if columns[2][3] != 0)
+	// - there is no offset / skew (i.e. columns[2][0] == columns[2][1] == 0)
+	real_t w = -get_z_near() * columns[2][3] + columns[3][3];
+	return Vector2(w / columns[0][0], w / columns[1][1]);
+}
+
+Vector2 Projection::get_far_plane_half_extents() const {
+	// NOTE: This assumes a symmetrical frustum, i.e. that :
+	// - the matrix is a projection across z-axis (i.e. is invertible and columns[0][1], [0][3], [1][0] and [1][3] == 0)
+	// - the projection plane is rectangular (i.e. columns[0][2] and [1][2] == 0 if columns[2][3] != 0)
+	// - there is no offset / skew (i.e. columns[2][0] == columns[2][1] == 0)
+	real_t w = -get_z_far() * columns[2][3] + columns[3][3];
+	return Vector2(w / columns[0][0], w / columns[1][1]);
+}
+
+bool Projection::get_endpoints(const Transform3D &p_transform, Vector3 *p_8points) const {
+	Vector<Plane> planes = get_projection_planes(Transform3D());
+	const Planes intersections[8][3] = {
+		{ PLANE_FAR, PLANE_LEFT, PLANE_TOP },
+		{ PLANE_FAR, PLANE_LEFT, PLANE_BOTTOM },
+		{ PLANE_FAR, PLANE_RIGHT, PLANE_TOP },
+		{ PLANE_FAR, PLANE_RIGHT, PLANE_BOTTOM },
+		{ PLANE_NEAR, PLANE_LEFT, PLANE_TOP },
+		{ PLANE_NEAR, PLANE_LEFT, PLANE_BOTTOM },
+		{ PLANE_NEAR, PLANE_RIGHT, PLANE_TOP },
+		{ PLANE_NEAR, PLANE_RIGHT, PLANE_BOTTOM },
+	};
+
+	for (int i = 0; i < 8; i++) {
+		Vector3 point;
+		Plane a = planes[intersections[i][0]];
+		Plane b = planes[intersections[i][1]];
+		Plane c = planes[intersections[i][2]];
+		bool res = a.intersect_3(b, c, &point);
+		ERR_FAIL_COND_V(!res, false);
+		p_8points[i] = p_transform.xform(point);
+	}
+
+	return true;
+}
+
+Vector<Plane> Projection::get_projection_planes(const Transform3D &p_transform) const {
+	/** Fast Plane Extraction from combined modelview/projection matrices.
+	 * References:
+	 * https://web.archive.org/web/20011221205252/https://www.markmorley.com/opengl/frustumculling.html
+	 * https://web.archive.org/web/20061020020112/https://www2.ravensoft.com/users/ggribb/plane%20extraction.pdf
+	 */
+
+	Vector<Plane> planes;
+	planes.resize(6);
+
+	const real_t *matrix = (const real_t *)columns;
+
+	Plane new_plane;
+
+	///////--- Near Plane ---///////
+	new_plane = Plane(matrix[3] + matrix[2],
+			matrix[7] + matrix[6],
+			matrix[11] + matrix[10],
+			matrix[15] + matrix[14]);
+
+	new_plane.normal = -new_plane.normal;
+	new_plane.normalize();
+
+	planes.write[0] = p_transform.xform(new_plane);
+
+	///////--- Far Plane ---///////
+	new_plane = Plane(matrix[3] - matrix[2],
+			matrix[7] - matrix[6],
+			matrix[11] - matrix[10],
+			matrix[15] - matrix[14]);
+
+	new_plane.normal = -new_plane.normal;
+	new_plane.normalize();
+
+	planes.write[1] = p_transform.xform(new_plane);
+
+	///////--- Left Plane ---///////
+	new_plane = Plane(matrix[3] + matrix[0],
+			matrix[7] + matrix[4],
+			matrix[11] + matrix[8],
+			matrix[15] + matrix[12]);
+
+	new_plane.normal = -new_plane.normal;
+	new_plane.normalize();
+
+	planes.write[2] = p_transform.xform(new_plane);
+
+	///////--- Top Plane ---///////
+	new_plane = Plane(matrix[3] - matrix[1],
+			matrix[7] - matrix[5],
+			matrix[11] - matrix[9],
+			matrix[15] - matrix[13]);
+
+	new_plane.normal = -new_plane.normal;
+	new_plane.normalize();
+
+	planes.write[3] = p_transform.xform(new_plane);
+
+	///////--- Right Plane ---///////
+	new_plane = Plane(matrix[3] - matrix[0],
+			matrix[7] - matrix[4],
+			matrix[11] - matrix[8],
+			matrix[15] - matrix[12]);
+
+	new_plane.normal = -new_plane.normal;
+	new_plane.normalize();
+
+	planes.write[4] = p_transform.xform(new_plane);
+
+	///////--- Bottom Plane ---///////
+	new_plane = Plane(matrix[3] + matrix[1],
+			matrix[7] + matrix[5],
+			matrix[11] + matrix[9],
+			matrix[15] + matrix[13]);
+
+	new_plane.normal = -new_plane.normal;
+	new_plane.normalize();
+
+	planes.write[5] = p_transform.xform(new_plane);
+
+	return planes;
+}
+
+Projection Projection::inverse() const {
+	Projection cm = *this;
+	cm.invert();
+	return cm;
+}
+
+void Projection::invert() {
+	// Adapted from Mesa's `src/util/u_math.c` `util_invert_mat4x4`.
+	// MIT licensed. Copyright 2008 VMware, Inc. Authored by Jacques Leroy.
+	Projection temp;
+	real_t *out = (real_t *)temp.columns;
+	real_t *m = (real_t *)columns;
+
+	real_t wtmp[4][8];
+	real_t m0, m1, m2, m3, s;
+	real_t *r0, *r1, *r2, *r3;
+
+#define MAT(m, r, c) (m)[(c) * 4 + (r)]
+
+	r0 = wtmp[0];
+	r1 = wtmp[1];
+	r2 = wtmp[2];
+	r3 = wtmp[3];
+
+	r0[0] = MAT(m, 0, 0);
+	r0[1] = MAT(m, 0, 1);
+	r0[2] = MAT(m, 0, 2);
+	r0[3] = MAT(m, 0, 3);
+	r0[4] = 1.0;
+	r0[5] = 0.0;
+	r0[6] = 0.0;
+	r0[7] = 0.0;
+
+	r1[0] = MAT(m, 1, 0);
+	r1[1] = MAT(m, 1, 1);
+	r1[2] = MAT(m, 1, 2);
+	r1[3] = MAT(m, 1, 3);
+	r1[5] = 1.0;
+	r1[4] = 0.0;
+	r1[6] = 0.0;
+	r1[7] = 0.0;
+
+	r2[0] = MAT(m, 2, 0);
+	r2[1] = MAT(m, 2, 1);
+	r2[2] = MAT(m, 2, 2);
+	r2[3] = MAT(m, 2, 3);
+	r2[6] = 1.0;
+	r2[4] = 0.0;
+	r2[5] = 0.0;
+	r2[7] = 0.0;
+
+	r3[0] = MAT(m, 3, 0);
+	r3[1] = MAT(m, 3, 1);
+	r3[2] = MAT(m, 3, 2);
+	r3[3] = MAT(m, 3, 3);
+
+	r3[7] = 1.0;
+	r3[4] = 0.0;
+	r3[5] = 0.0;
+	r3[6] = 0.0;
+
+	/* choose pivot - or die */
+	if (Math::abs(r3[0]) > Math::abs(r2[0])) {
+		SWAP(r3, r2);
+	}
+	if (Math::abs(r2[0]) > Math::abs(r1[0])) {
+		SWAP(r2, r1);
+	}
+	if (Math::abs(r1[0]) > Math::abs(r0[0])) {
+		SWAP(r1, r0);
+	}
+	ERR_FAIL_COND(0.0 == r0[0]);
+
+	/* eliminate first variable     */
+	m1 = r1[0] / r0[0];
+	m2 = r2[0] / r0[0];
+	m3 = r3[0] / r0[0];
+	s = r0[1];
+	r1[1] -= m1 * s;
+	r2[1] -= m2 * s;
+	r3[1] -= m3 * s;
+	s = r0[2];
+	r1[2] -= m1 * s;
+	r2[2] -= m2 * s;
+	r3[2] -= m3 * s;
+	s = r0[3];
+	r1[3] -= m1 * s;
+	r2[3] -= m2 * s;
+	r3[3] -= m3 * s;
+	s = r0[4];
+	if (s != 0.0) {
+		r1[4] -= m1 * s;
+		r2[4] -= m2 * s;
+		r3[4] -= m3 * s;
+	}
+	s = r0[5];
+	if (s != 0.0) {
+		r1[5] -= m1 * s;
+		r2[5] -= m2 * s;
+		r3[5] -= m3 * s;
+	}
+	s = r0[6];
+	if (s != 0.0) {
+		r1[6] -= m1 * s;
+		r2[6] -= m2 * s;
+		r3[6] -= m3 * s;
+	}
+	s = r0[7];
+	if (s != 0.0) {
+		r1[7] -= m1 * s;
+		r2[7] -= m2 * s;
+		r3[7] -= m3 * s;
+	}
+
+	/* choose pivot - or die */
+	if (Math::abs(r3[1]) > Math::abs(r2[1])) {
+		SWAP(r3, r2);
+	}
+	if (Math::abs(r2[1]) > Math::abs(r1[1])) {
+		SWAP(r2, r1);
+	}
+	ERR_FAIL_COND(0.0 == r1[1]);
+
+	/* eliminate second variable */
+	m2 = r2[1] / r1[1];
+	m3 = r3[1] / r1[1];
+	r2[2] -= m2 * r1[2];
+	r3[2] -= m3 * r1[2];
+	r2[3] -= m2 * r1[3];
+	r3[3] -= m3 * r1[3];
+	s = r1[4];
+	if (0.0 != s) {
+		r2[4] -= m2 * s;
+		r3[4] -= m3 * s;
+	}
+	s = r1[5];
+	if (0.0 != s) {
+		r2[5] -= m2 * s;
+		r3[5] -= m3 * s;
+	}
+	s = r1[6];
+	if (0.0 != s) {
+		r2[6] -= m2 * s;
+		r3[6] -= m3 * s;
+	}
+	s = r1[7];
+	if (0.0 != s) {
+		r2[7] -= m2 * s;
+		r3[7] -= m3 * s;
+	}
+
+	/* choose pivot - or die */
+	if (Math::abs(r3[2]) > Math::abs(r2[2])) {
+		SWAP(r3, r2);
+	}
+	ERR_FAIL_COND(0.0 == r2[2]);
+
+	/* eliminate third variable */
+	m3 = r3[2] / r2[2];
+	r3[3] -= m3 * r2[3];
+	r3[4] -= m3 * r2[4];
+	r3[5] -= m3 * r2[5];
+	r3[6] -= m3 * r2[6];
+	r3[7] -= m3 * r2[7];
+
+	/* last check */
+	ERR_FAIL_COND(0.0 == r3[3]);
+
+	s = 1.0 / r3[3]; /* now back substitute row 3 */
+	r3[4] *= s;
+	r3[5] *= s;
+	r3[6] *= s;
+	r3[7] *= s;
+
+	m2 = r2[3]; /* now back substitute row 2 */
+	s = 1.0 / r2[2];
+	r2[4] = s * (r2[4] - r3[4] * m2);
+	r2[5] = s * (r2[5] - r3[5] * m2);
+	r2[6] = s * (r2[6] - r3[6] * m2);
+	r2[7] = s * (r2[7] - r3[7] * m2);
+	m1 = r1[3];
+	r1[4] -= r3[4] * m1;
+	r1[5] -= r3[5] * m1;
+	r1[6] -= r3[6] * m1;
+	r1[7] -= r3[7] * m1;
+	m0 = r0[3];
+	r0[4] -= r3[4] * m0;
+	r0[5] -= r3[5] * m0;
+	r0[6] -= r3[6] * m0;
+	r0[7] -= r3[7] * m0;
+
+	m1 = r1[2]; /* now back substitute row 1 */
+	s = 1.0 / r1[1];
+	r1[4] = s * (r1[4] - r2[4] * m1);
+	r1[5] = s * (r1[5] - r2[5] * m1),
+	r1[6] = s * (r1[6] - r2[6] * m1);
+	r1[7] = s * (r1[7] - r2[7] * m1);
+	m0 = r0[2];
+	r0[4] -= r2[4] * m0;
+	r0[5] -= r2[5] * m0;
+	r0[6] -= r2[6] * m0;
+	r0[7] -= r2[7] * m0;
+
+	m0 = r0[1]; /* now back substitute row 0 */
+	s = 1.0 / r0[0];
+	r0[4] = s * (r0[4] - r1[4] * m0);
+	r0[5] = s * (r0[5] - r1[5] * m0),
+	r0[6] = s * (r0[6] - r1[6] * m0);
+	r0[7] = s * (r0[7] - r1[7] * m0);
+
+	MAT(out, 0, 0) = r0[4];
+	MAT(out, 0, 1) = r0[5];
+	MAT(out, 0, 2) = r0[6];
+	MAT(out, 0, 3) = r0[7];
+	MAT(out, 1, 0) = r1[4];
+	MAT(out, 1, 1) = r1[5];
+	MAT(out, 1, 2) = r1[6];
+	MAT(out, 1, 3) = r1[7];
+	MAT(out, 2, 0) = r2[4];
+	MAT(out, 2, 1) = r2[5];
+	MAT(out, 2, 2) = r2[6];
+	MAT(out, 2, 3) = r2[7];
+	MAT(out, 3, 0) = r3[4];
+	MAT(out, 3, 1) = r3[5];
+	MAT(out, 3, 2) = r3[6];
+	MAT(out, 3, 3) = r3[7];
+
+#undef MAT
+
+	*this = temp;
+}
+
+void Projection::flip_y() {
+	for (int i = 0; i < 4; i++) {
+		columns[1][i] = -columns[1][i];
+	}
+}
+
+bool Projection::is_same(const Projection &p_cam) const {
+	return columns[0].is_same(p_cam.columns[0]) && columns[1].is_same(p_cam.columns[1]) && columns[2].is_same(p_cam.columns[2]) && columns[3].is_same(p_cam.columns[3]);
+}
+
+void Projection::set_depth_correction(bool p_flip_y, bool p_reverse_z, bool p_remap_z) {
+	// p_remap_z is used to convert from OpenGL-style clip space (-1 - 1) to Vulkan style (0 - 1).
+	real_t *m = &columns[0][0];
+
+	m[0] = 1;
+	m[1] = 0.0;
+	m[2] = 0.0;
+	m[3] = 0.0;
+	m[4] = 0.0;
+	m[5] = p_flip_y ? -1 : 1;
+	m[6] = 0.0;
+	m[7] = 0.0;
+	m[8] = 0.0;
+	m[9] = 0.0;
+	m[10] = p_remap_z ? (p_reverse_z ? -0.5 : 0.5) : (p_reverse_z ? -1.0 : 1.0);
+	m[11] = 0.0;
+	m[12] = 0.0;
+	m[13] = 0.0;
+	m[14] = p_remap_z ? 0.5 : 0.0;
+	m[15] = 1.0;
+}
+
+void Projection::set_light_bias() {
+	real_t *m = &columns[0][0];
+
+	m[0] = 0.5;
+	m[1] = 0.0;
+	m[2] = 0.0;
+	m[3] = 0.0;
+	m[4] = 0.0;
+	m[5] = 0.5;
+	m[6] = 0.0;
+	m[7] = 0.0;
+	m[8] = 0.0;
+	m[9] = 0.0;
+	m[10] = 0.5;
+	m[11] = 0.0;
+	m[12] = 0.5;
+	m[13] = 0.5;
+	m[14] = 0.5;
+	m[15] = 1.0;
+}
+
+void Projection::set_light_atlas_rect(const Rect2 &p_rect) {
+	real_t *m = &columns[0][0];
+
+	m[0] = p_rect.size.width;
+	m[1] = 0.0;
+	m[2] = 0.0;
+	m[3] = 0.0;
+	m[4] = 0.0;
+	m[5] = p_rect.size.height;
+	m[6] = 0.0;
+	m[7] = 0.0;
+	m[8] = 0.0;
+	m[9] = 0.0;
+	m[10] = 1.0;
+	m[11] = 0.0;
+	m[12] = p_rect.position.x;
+	m[13] = p_rect.position.y;
+	m[14] = 0.0;
+	m[15] = 1.0;
+}
+
+Projection::operator String() const {
+	return "[X: " + columns[0].operator String() +
+			", Y: " + columns[1].operator String() +
+			", Z: " + columns[2].operator String() +
+			", W: " + columns[3].operator String() + "]";
+}
+
+real_t Projection::get_aspect() const {
+	// NOTE: This assumes a rectangular projection plane, i.e. that :
+	// - the matrix is a projection across z-axis (i.e. is invertible and columns[0][1], [0][3], [1][0] and [1][3] == 0)
+	// - the projection plane is rectangular (i.e. columns[0][2] and [1][2] == 0 if columns[2][3] != 0)
+	return columns[1][1] / columns[0][0];
+}
+
+int Projection::get_pixels_per_meter(int p_for_pixel_width) const {
+	// NOTE: This assumes a rectangular projection plane, i.e. that :
+	// - the matrix is a projection across z-axis (i.e. is invertible and columns[0][1], [0][3], [1][0] and [1][3] == 0)
+	// - the projection plane is rectangular (i.e. columns[0][2] and [1][2] == 0 if columns[2][3] != 0)
+	real_t width = 2 * (-get_z_near() * columns[2][3] + columns[3][3]) / columns[0][0];
+	return p_for_pixel_width / width; // Note : return type should be real_t (kept as int for compatibility for now).
+}
+
+bool Projection::is_orthogonal() const {
+	// NOTE: This assumes that the matrix is a projection across z-axis
+	// i.e. is invertible and columns[0][1], [0][3], [1][0] and [1][3] == 0
+	return columns[2][3] == 0.0;
+}
+
+real_t Projection::get_fov() const {
+	// NOTE: This assumes a rectangular projection plane, i.e. that :
+	// - the matrix is a projection across z-axis (i.e. is invertible and columns[0][1], [0][3], [1][0] and [1][3] == 0)
+	// - the projection plane is rectangular (i.e. columns[0][2] and [1][2] == 0 if columns[2][3] != 0)
+	if (columns[2][0] == 0) {
+		return Math::rad_to_deg(2 * Math::atan2(1, columns[0][0]));
+	} else {
+		// The frustum is asymmetrical so we need to calculate the left and right angles separately.
+		real_t right = Math::atan2(columns[2][0] + 1, columns[0][0]);
+		real_t left = Math::atan2(columns[2][0] - 1, columns[0][0]);
+		return Math::rad_to_deg(right - left);
+	}
+}
+
+real_t Projection::get_lod_multiplier() const {
+	// NOTE: This assumes a rectangular projection plane, i.e. that :
+	// - the matrix is a projection across z-axis (i.e. is invertible and columns[0][1], [0][3], [1][0] and [1][3] == 0)
+	// - the projection plane is rectangular (i.e. columns[0][2] and [1][2] == 0 if columns[2][3] != 0)
+	return 2 / columns[0][0];
+}
+
+void Projection::make_scale(const Vector3 &p_scale) {
+	set_identity();
+	columns[0][0] = p_scale.x;
+	columns[1][1] = p_scale.y;
+	columns[2][2] = p_scale.z;
+}
+
+void Projection::scale_translate_to_fit(const AABB &p_aabb) {
+	Vector3 min = p_aabb.position;
+	Vector3 max = p_aabb.position + p_aabb.size;
+
+	columns[0][0] = 2 / (max.x - min.x);
+	columns[1][0] = 0;
+	columns[2][0] = 0;
+	columns[3][0] = -(max.x + min.x) / (max.x - min.x);
+
+	columns[0][1] = 0;
+	columns[1][1] = 2 / (max.y - min.y);
+	columns[2][1] = 0;
+	columns[3][1] = -(max.y + min.y) / (max.y - min.y);
+
+	columns[0][2] = 0;
+	columns[1][2] = 0;
+	columns[2][2] = 2 / (max.z - min.z);
+	columns[3][2] = -(max.z + min.z) / (max.z - min.z);
+
+	columns[0][3] = 0;
+	columns[1][3] = 0;
+	columns[2][3] = 0;
+	columns[3][3] = 1;
+}
+
+void Projection::add_jitter_offset(const Vector2 &p_offset) {
+	columns[3][0] += p_offset.x;
+	columns[3][1] += p_offset.y;
+}
+
+Projection::operator Transform3D() const {
+	Transform3D tr;
+	const real_t *m = &columns[0][0];
+
+	tr.basis.rows[0][0] = m[0];
+	tr.basis.rows[1][0] = m[1];
+	tr.basis.rows[2][0] = m[2];
+
+	tr.basis.rows[0][1] = m[4];
+	tr.basis.rows[1][1] = m[5];
+	tr.basis.rows[2][1] = m[6];
+
+	tr.basis.rows[0][2] = m[8];
+	tr.basis.rows[1][2] = m[9];
+	tr.basis.rows[2][2] = m[10];
+
+	tr.origin.x = m[12];
+	tr.origin.y = m[13];
+	tr.origin.z = m[14];
+
+	return tr;
+}
+
+Projection::Projection(const Transform3D &p_transform) {
+	const Transform3D &tr = p_transform;
+	real_t *m = &columns[0][0];
+
+	m[0] = tr.basis.rows[0][0];
+	m[1] = tr.basis.rows[1][0];
+	m[2] = tr.basis.rows[2][0];
+	m[3] = 0.0;
+	m[4] = tr.basis.rows[0][1];
+	m[5] = tr.basis.rows[1][1];
+	m[6] = tr.basis.rows[2][1];
+	m[7] = 0.0;
+	m[8] = tr.basis.rows[0][2];
+	m[9] = tr.basis.rows[1][2];
+	m[10] = tr.basis.rows[2][2];
+	m[11] = 0.0;
+	m[12] = tr.origin.x;
+	m[13] = tr.origin.y;
+	m[14] = tr.origin.z;
+	m[15] = 1.0;
+}
+
+// --- transform_interpolator.cpp ---
+
+void TransformInterpolator::interpolate_transform_2d(const Transform2D &p_prev, const Transform2D &p_curr, Transform2D &r_result, real_t p_fraction) {
+	// Special case for physics interpolation, if flipping, don't interpolate basis.
+	// If the determinant polarity changes, the handedness of the coordinate system changes.
+	if (_sign(p_prev.determinant()) != _sign(p_curr.determinant())) {
+		r_result.columns[0] = p_curr.columns[0];
+		r_result.columns[1] = p_curr.columns[1];
+		r_result.set_origin(p_prev.get_origin().lerp(p_curr.get_origin(), p_fraction));
 		return;
 	}
 
-	for (uint32_t i = (uint32_t)r_scroll_idx; i < r_files.size(); i++) {
-		if (fy + fs_row_h > fs_y + fs_h - 5.0f) {
-			break;
-		}
-		FileEntry& fe = r_files[i];
-		Rect2 frect(p_fs_rect.position.x + 6.0f, fy, p_fs_rect.size.x - 12.0f, fs_row_h);
-		fe.second.second.first = frect;
-		const bool fsel = ((int)i == p_selected_idx) ||
-			(!fe.second.first &&
-				(fe.first.second == p_open_file_path ||
-					(!p_open_image_path.is_empty() && fe.first.second == p_open_image_path)));
-		if (fsel || fe.second.second.second) {
-			Renderer::canvas_item_add_rect(p_ci, frect,
-				fsel ? Color(0.17f, 0.26f, 0.35f, 1.0f) : Color(0.15f, 0.19f, 0.24f, 1.0f));
-		}
-		if (p_font.is_valid() && p_fs_rect.size.x > 28.0f) {
-			String disp = fe.second.first
-				? (fe.first.first == ".." ? String("[..]  Parent Folder") : ("[DIR] " + fe.first.first))
-				: fe.first.first;
-			p_font->draw_string(p_ci,
-				Point2(p_fs_rect.position.x + 12.0f, UIDraw::centered_baseline_y(p_font, frect, p_dock_font)),
-				disp, HORIZONTAL_ALIGNMENT_LEFT, p_fs_rect.size.x - 24.0f, p_dock_font,
-				fe.second.first ? p_col_accent : p_col_text);
-		}
-		fy += fs_row_h + 1.0f;
+	r_result = p_prev.interpolate_with(p_curr, p_fraction);
+}
+
+void TransformInterpolator::interpolate_transform_3d(const Transform3D &p_prev, const Transform3D &p_curr, Transform3D &r_result, real_t p_fraction) {
+	r_result.origin = p_prev.origin + ((p_curr.origin - p_prev.origin) * p_fraction);
+	interpolate_basis(p_prev.basis, p_curr.basis, r_result.basis, p_fraction);
+}
+
+void TransformInterpolator::interpolate_basis(const Basis &p_prev, const Basis &p_curr, Basis &r_result, real_t p_fraction) {
+	Method method = find_method(p_prev, p_curr);
+	interpolate_basis_via_method(p_prev, p_curr, r_result, p_fraction, method);
+}
+
+void TransformInterpolator::interpolate_transform_3d_via_method(const Transform3D &p_prev, const Transform3D &p_curr, Transform3D &r_result, real_t p_fraction, Method p_method) {
+	r_result.origin = p_prev.origin + ((p_curr.origin - p_prev.origin) * p_fraction);
+	interpolate_basis_via_method(p_prev.basis, p_curr.basis, r_result.basis, p_fraction, p_method);
+}
+
+void TransformInterpolator::interpolate_basis_via_method(const Basis &p_prev, const Basis &p_curr, Basis &r_result, real_t p_fraction, Method p_method) {
+	switch (p_method) {
+		default: {
+			interpolate_basis_linear(p_prev, p_curr, r_result, p_fraction);
+		} break;
+		case INTERP_SLERP: {
+			r_result = _basis_slerp_unchecked(p_prev, p_curr, p_fraction);
+		} break;
+		case INTERP_SCALED_SLERP: {
+			interpolate_basis_scaled_slerp(p_prev, p_curr, r_result, p_fraction);
+		} break;
 	}
 }
 
-bool editor_fs_handle_mouse_motion(const InputEvent& p_event, Point2 p_mouse,
-	const Ref<Font>& p_font, int p_dock_font, LocalVector<FileEntry>& r_files)
-{
-	bool changed = ui_tf_handle_mouse_motion(s_fs_search_tf, p_event, p_font, p_dock_font);
-	bool ch = !std::get<1>(s_fs_search_tf).is_empty() && s_fs_clear_rect.has_point(p_mouse);
-	if (s_fs_clear_hovered != ch) {
-		s_fs_clear_hovered = ch;
-		changed = true;
-	}
-	for (uint32_t i = 0; i < r_files.size(); i++) {
-		bool h = r_files[i].second.second.first.has_point(p_mouse);
-		if (r_files[i].second.second.second != h) {
-			r_files[i].second.second.second = h;
-			changed = true;
-		}
-	}
-	return changed;
-}
+Quaternion TransformInterpolator::_basis_to_quat_unchecked(const Basis &p_basis) {
+	Basis m = p_basis;
+	real_t trace = m.rows[0][0] + m.rows[1][1] + m.rows[2][2];
+	real_t temp[4];
 
-int editor_fs_handle_mouse_press(const InputEvent& p_event, Point2 p_mouse, const Ref<Font>& p_font,
-	int p_dock_font, const String& p_project_path, LocalVector<FileEntry>& r_files,
-	int& r_selected_idx, int& r_scroll_idx, bool& r_focus_search, String& r_pick_file_path)
-{
-	r_focus_search = false;
-	r_pick_file_path = String();
-	if (!std::get<1>(s_fs_search_tf).is_empty() && s_fs_clear_rect.has_point(p_mouse)) {
-		std::get<1>(s_fs_search_tf) = String();
-		std::get<3>(s_fs_search_tf) = std::get<4>(s_fs_search_tf) = 0;
-		std::get<5>(s_fs_search_tf) = 0.0f;
-		s_fs_clear_hovered = false;
-		editor_fs_rebuild_visible(p_project_path, r_files, r_selected_idx, r_scroll_idx, true);
-		r_focus_search = true;
-		return 1;
-	}
-	if (ui_tf_handle_mouse_button(s_fs_search_tf, p_event, p_font, p_dock_font)) {
-		r_focus_search = true;
-		return 1;
-	}
-	for (uint32_t i = 0; i < r_files.size(); i++) {
-		if (r_files[i].second.second.first.has_point(p_mouse)) {
-			r_selected_idx = (int)i;
-			if (r_files[i].second.first) {
-				_fs_enter_directory(r_files[i].first.first, p_project_path, r_files, r_selected_idx, r_scroll_idx);
-				return 1;
-			}
-			r_pick_file_path = r_files[i].first.second;
-			return 2;
-		}
-	}
-	return 0;
-}
+	if (trace > 0.0) {
+		real_t s = Math::sqrt(trace + 1.0f);
+		temp[3] = (s * 0.5f);
+		s = 0.5f / s;
 
-void editor_fs_handle_mouse_release(const InputEvent& p_event, const Ref<Font>& p_font, int p_dock_font)
-{
-	if (std::get<6>(s_fs_search_tf)) {
-		ui_tf_handle_mouse_button(s_fs_search_tf, p_event, p_font, p_dock_font);
-	}
-}
-
-int editor_fs_handle_key(const InputEvent& p_event, const String& p_project_path,
-	LocalVector<FileEntry>& r_files, int& r_selected_idx, int& r_scroll_idx,
-	bool& r_keep_focus, String& r_pick_file_path)
-{
-	r_keep_focus = true;
-	r_pick_file_path = String();
-	const Key code = (p_event.key.keycode != Key::NONE) ? p_event.key.keycode : p_event.key.physical_keycode;
-	if (code == Key::ESCAPE) {
-		if (!std::get<1>(s_fs_search_tf).is_empty()) {
-			std::get<1>(s_fs_search_tf) = String();
-			std::get<3>(s_fs_search_tf) = std::get<4>(s_fs_search_tf) = 0;
-			std::get<5>(s_fs_search_tf) = 0.0f;
-			editor_fs_rebuild_visible(p_project_path, r_files, r_selected_idx, r_scroll_idx, true);
-			return 1;
-		}
-		r_keep_focus = false;
-		return 1;
-	}
-	if (code == Key::UP || code == Key::DOWN) {
-		if (!r_files.is_empty()) {
-			int step = (code == Key::UP) ? -1 : 1;
-			r_selected_idx = (r_selected_idx < 0)
-				? 0
-				: CLAMP(r_selected_idx + step, 0, (int)r_files.size() - 1);
-			if (r_selected_idx < r_scroll_idx) {
-				r_scroll_idx = r_selected_idx;
-			} else if (r_selected_idx >= r_scroll_idx + s_fs_last_vis_rows) {
-				r_scroll_idx = r_selected_idx - s_fs_last_vis_rows + 1;
-			}
-		}
-		return 1;
-	}
-	if (code == Key::ENTER || code == Key::KP_ENTER) {
-		if (r_selected_idx >= 0 && r_selected_idx < (int)r_files.size()) {
-			if (r_files[r_selected_idx].second.first) {
-				_fs_enter_directory(
-					r_files[r_selected_idx].first.first, p_project_path, r_files, r_selected_idx, r_scroll_idx);
-				return 1;
-			}
-			r_pick_file_path = r_files[r_selected_idx].first.second;
-			r_keep_focus = false;
-			return 2;
-		}
-		r_keep_focus = false;
-		return 1;
-	}
-	String prev_q = std::get<1>(s_fs_search_tf);
-	if (ui_tf_handle_key(s_fs_search_tf, p_event)) {
-		if (std::get<1>(s_fs_search_tf) != prev_q) {
-			editor_fs_rebuild_visible(p_project_path, r_files, r_selected_idx, r_scroll_idx, true);
-		}
-		return 1;
-	}
-	return 1;
-}
-} // namespace EditorUI
-#endif // TOOLS_ENABLED
-
-namespace GameModule
-{
-String derive_c_compiler(const String& p_cxx_bin, bool p_use_msvc_cl)
-{
-	String env_cc = OS::get_environment("VOLTAIRE_CC").strip_edges();
-	if (!env_cc.is_empty()) {
-		return env_cc;
-	}
-	if (p_use_msvc_cl) {
-		return p_cxx_bin;
-	}
-	if (p_cxx_bin.ends_with("clang++")) {
-		return p_cxx_bin.substr(0, p_cxx_bin.length() - 2);
-	}
-	if (p_cxx_bin.ends_with("g++")) {
-		return p_cxx_bin.substr(0, p_cxx_bin.length() - 3) + "gcc";
-	}
-	if (p_cxx_bin.ends_with("c++")) {
-		return p_cxx_bin.substr(0, p_cxx_bin.length() - 3) + "cc";
-	}
-	env_cc = OS::get_environment("CC").strip_edges();
-	if (!env_cc.is_empty()) {
-		return env_cc;
-	}
-#if defined(MACOS_ENABLED)
-	return "clang";
-#else
-	return "gcc";
-#endif
-}
-
-void build_c_compile_args(const Vector<String>& p_sdk_flags, bool p_use_msvc_cl,
-	const String& p_clean_dir, const String& p_src, const String& p_obj_path,
-	const String& p_dep_path, List<String>& r_args)
-{
-	if (p_use_msvc_cl) {
-		for (int i = 0; i < p_sdk_flags.size(); i++) {
-			const String& f = p_sdk_flags[i];
-			if (f.begins_with("/std:c++") || f.begins_with("/EH") || f.begins_with("/GR")) {
-				continue;
-			}
-			r_args.push_back(f);
-		}
-		r_args.push_back("/TC");
-		r_args.push_back("/I" + p_clean_dir);
-		r_args.push_back("/c");
-		r_args.push_back(p_src);
-		r_args.push_back("/Fo" + p_obj_path);
+		temp[0] = ((m.rows[2][1] - m.rows[1][2]) * s);
+		temp[1] = ((m.rows[0][2] - m.rows[2][0]) * s);
+		temp[2] = ((m.rows[1][0] - m.rows[0][1]) * s);
 	} else {
-		r_args.push_back("-std=gnu11");
-		for (int i = 0; i < p_sdk_flags.size(); i++) {
-			const String& f = p_sdk_flags[i];
-			if (f.begins_with("-std=") || f == "-fno-rtti" || f == "-frtti" ||
-				f == "-fno-exceptions" || f == "-fexceptions" ||
-				f.begins_with("-Wsuggest-override") || f.begins_with("-Wno-suggest-override") ||
-				f.begins_with("-Wnon-virtual-dtor") || f.begins_with("-Wno-non-virtual-dtor") ||
-				f.begins_with("-Woverloaded-virtual") || f.begins_with("-Wno-overloaded-virtual")) {
-				continue;
-			}
-			r_args.push_back(f);
+		int i = m.rows[0][0] < m.rows[1][1]
+				? (m.rows[1][1] < m.rows[2][2] ? 2 : 1)
+				: (m.rows[0][0] < m.rows[2][2] ? 2 : 0);
+		int j = (i + 1) % 3;
+		int k = (i + 2) % 3;
+
+		real_t s = Math::sqrt(m.rows[i][i] - m.rows[j][j] - m.rows[k][k] + 1.0f);
+		temp[i] = s * 0.5f;
+		s = 0.5f / s;
+
+		temp[3] = (m.rows[k][j] - m.rows[j][k]) * s;
+		temp[j] = (m.rows[j][i] + m.rows[i][j]) * s;
+		temp[k] = (m.rows[k][i] + m.rows[i][k]) * s;
+	}
+
+	return Quaternion(temp[0], temp[1], temp[2], temp[3]);
+}
+
+Quaternion TransformInterpolator::_quat_slerp_unchecked(const Quaternion &p_from, const Quaternion &p_to, real_t p_fraction) {
+	Quaternion to1;
+	real_t omega, cosom, sinom, scale0, scale1;
+
+	// Calculate cosine.
+	cosom = p_from.dot(p_to);
+
+	// Adjust signs (if necessary)
+	if (cosom < 0.0f) {
+		cosom = -cosom;
+		to1.x = -p_to.x;
+		to1.y = -p_to.y;
+		to1.z = -p_to.z;
+		to1.w = -p_to.w;
+	} else {
+		to1.x = p_to.x;
+		to1.y = p_to.y;
+		to1.z = p_to.z;
+		to1.w = p_to.w;
+	}
+
+	// Calculate coefficients.
+
+	// This check could possibly be removed as we dealt with this
+	// case in the find_method() function, but is left for safety, it probably
+	// isn't a bottleneck.
+	if ((1.0f - cosom) > (real_t)CMP_EPSILON) {
+		// standard case (slerp)
+		omega = Math::acos(cosom);
+		sinom = Math::sin(omega);
+		scale0 = Math::sin((1.0f - p_fraction) * omega) / sinom;
+		scale1 = Math::sin(p_fraction * omega) / sinom;
+	} else {
+		// "from" and "to" quaternions are very close
+		//  ... so we can do a linear interpolation
+		scale0 = 1.0f - p_fraction;
+		scale1 = p_fraction;
+	}
+	// Calculate final values.
+	return Quaternion(
+			scale0 * p_from.x + scale1 * to1.x,
+			scale0 * p_from.y + scale1 * to1.y,
+			scale0 * p_from.z + scale1 * to1.z,
+			scale0 * p_from.w + scale1 * to1.w);
+}
+
+Basis TransformInterpolator::_basis_slerp_unchecked(Basis p_from, Basis p_to, real_t p_fraction) {
+	Quaternion from = _basis_to_quat_unchecked(p_from);
+	Quaternion to = _basis_to_quat_unchecked(p_to);
+
+	Basis b(_quat_slerp_unchecked(from, to, p_fraction));
+	return b;
+}
+
+void TransformInterpolator::interpolate_basis_scaled_slerp(Basis p_prev, Basis p_curr, Basis &r_result, real_t p_fraction) {
+	// Normalize both and find lengths.
+	Vector3 lengths_prev = _basis_orthonormalize(p_prev);
+	Vector3 lengths_curr = _basis_orthonormalize(p_curr);
+
+	r_result = _basis_slerp_unchecked(p_prev, p_curr, p_fraction);
+
+	// Now the result is unit length basis, we need to scale.
+	Vector3 lengths_lerped = lengths_prev + ((lengths_curr - lengths_prev) * p_fraction);
+
+	// Keep a note that the column / row order of the basis is weird,
+	// so keep an eye for bugs with this.
+	r_result[0] *= lengths_lerped;
+	r_result[1] *= lengths_lerped;
+	r_result[2] *= lengths_lerped;
+}
+
+void TransformInterpolator::interpolate_basis_linear(const Basis &p_prev, const Basis &p_curr, Basis &r_result, real_t p_fraction) {
+	// Interpolate basis.
+	r_result = p_prev.lerp(p_curr, p_fraction);
+
+	// It turns out we need to guard against zero scale basis.
+	// This is kind of silly, as we should probably fix the bugs elsewhere in Godot that can't deal with
+	// zero scale, but until that time...
+	for (int n = 0; n < 3; n++) {
+		Vector3 &axis = r_result[n];
+
+		// Not ok, this could cause errors due to bugs elsewhere,
+		// so we will bodge set this to a small value.
+		const real_t smallest = 0.0001f;
+		const real_t smallest_squared = smallest * smallest;
+		if (axis.length_squared() < smallest_squared) {
+			// Setting a different component to the smallest
+			// helps prevent the situation where all the axes are pointing in the same direction,
+			// which could be a problem for e.g. cross products...
+			axis[n] = smallest;
 		}
-		r_args.push_back("-I" + p_clean_dir);
-		r_args.push_back("-MMD");
-		r_args.push_back("-MF");
-		r_args.push_back(p_dep_path);
-		r_args.push_back("-c");
-		r_args.push_back(p_src);
-		r_args.push_back("-o");
-		r_args.push_back(p_obj_path);
 	}
 }
 
-static bool _copy_file_atomic(const String& p_src, const String& p_dst)
-{
-	if (!FileAccess::exists(p_src)) {
-		return false;
+// Returns length.
+real_t TransformInterpolator::_vec3_normalize(Vector3 &p_vec) {
+	real_t lengthsq = p_vec.length_squared();
+	if (lengthsq == 0.0f) {
+		p_vec.x = p_vec.y = p_vec.z = 0.0f;
+		return 0.0f;
 	}
-	Error err = OK;
-	Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(p_src, &err);
-	if (err != OK || bytes.is_empty()) {
-		return false;
-	}
-	String tmp = p_dst + ".tmp_" + itos(OS::get_process_id());
-	{
-		Ref<FileAccess> fa = FileAccess::open(tmp, FileAccess::WRITE);
-		if (fa.is_null()) {
-			return false;
+	real_t length = Math::sqrt(lengthsq);
+	p_vec.x /= length;
+	p_vec.y /= length;
+	p_vec.z /= length;
+	return length;
+}
+
+// Returns lengths.
+Vector3 TransformInterpolator::_basis_orthonormalize(Basis &r_basis) {
+	// Gram-Schmidt Process.
+
+	Vector3 x = r_basis.get_column(0);
+	Vector3 y = r_basis.get_column(1);
+	Vector3 z = r_basis.get_column(2);
+
+	Vector3 lengths;
+
+	lengths.x = _vec3_normalize(x);
+	y = (y - x * (x.dot(y)));
+	lengths.y = _vec3_normalize(y);
+	z = (z - x * (x.dot(z)) - y * (y.dot(z)));
+	lengths.z = _vec3_normalize(z);
+
+	r_basis.set_column(0, x);
+	r_basis.set_column(1, y);
+	r_basis.set_column(2, z);
+
+	return lengths;
+}
+
+TransformInterpolator::Method TransformInterpolator::_test_basis(Basis p_basis, bool r_needed_normalize, Quaternion &r_quat) {
+	// Axis lengths.
+	Vector3 al = Vector3(p_basis.get_column(0).length_squared(),
+			p_basis.get_column(1).length_squared(),
+			p_basis.get_column(2).length_squared());
+
+	// Non unit scale?
+	if (r_needed_normalize || !_vec3_is_equal_approx(al, Vector3(1.0, 1.0, 1.0), (real_t)0.001f)) {
+		// If the basis is not normalized (at least approximately), it will fail the checks needed for slerp.
+		// So we try to detect a scaled (but not sheared) basis, which we *can* slerp by normalizing first,
+		// and lerping the scales separately.
+
+		// If any of the axes are really small, it is unlikely to be a valid rotation, or is scaled too small to deal with float error.
+		const real_t sl_epsilon = 0.00001f;
+		if ((al.x < sl_epsilon) ||
+				(al.y < sl_epsilon) ||
+				(al.z < sl_epsilon)) {
+			return INTERP_LERP;
 		}
-		fa->store_buffer(bytes.ptr(), (uint64_t)bytes.size());
-		fa->close();
+
+		// Normalize the basis.
+		Basis norm_basis = p_basis;
+
+		al.x = Math::sqrt(al.x);
+		al.y = Math::sqrt(al.y);
+		al.z = Math::sqrt(al.z);
+
+		norm_basis.set_column(0, norm_basis.get_column(0) / al.x);
+		norm_basis.set_column(1, norm_basis.get_column(1) / al.y);
+		norm_basis.set_column(2, norm_basis.get_column(2) / al.z);
+
+		// This doesn't appear necessary, as the later checks will catch it.
+		// if (!_basis_is_orthogonal_any_scale(norm_basis)) {
+		// return INTERP_LERP;
+		// }
+
+		p_basis = norm_basis;
+
+		// Orthonormalize not necessary as normal normalization(!) works if the
+		// axes are orthonormal.
+		// p_basis.orthonormalize();
+
+		// If we needed to normalize one of the two bases, we will need to normalize both,
+		// regardless of whether the 2nd needs it, just to make sure it takes the path to return
+		// INTERP_SCALED_LERP on the 2nd call of _test_basis.
+		r_needed_normalize = true;
 	}
-#if defined(WINDOWS_ENABLED)
-	std::remove(p_dst.utf8().get_data());
-#endif
-	if (std::rename(tmp.utf8().get_data(), p_dst.utf8().get_data()) != 0) {
-		std::remove(tmp.utf8().get_data());
+
+	// Apply less stringent tests than the built in slerp, the standard Godot slerp
+	// is too susceptible to float error to be useful.
+	real_t det = p_basis.determinant();
+	if (!Math::is_equal_approx(det, 1, (real_t)0.01f)) {
+		return INTERP_LERP;
+	}
+
+	if (!_basis_is_orthogonal(p_basis)) {
+		return INTERP_LERP;
+	}
+
+	// TODO: This could possibly be less stringent too, check this.
+	r_quat = _basis_to_quat_unchecked(p_basis);
+	if (!r_quat.is_normalized()) {
+		return INTERP_LERP;
+	}
+
+	return r_needed_normalize ? INTERP_SCALED_SLERP : INTERP_SLERP;
+}
+
+// This check doesn't seem to be needed but is preserved in case of bugs.
+bool TransformInterpolator::_basis_is_orthogonal_any_scale(const Basis &p_basis) {
+	Vector3 cross = p_basis.get_column(0).cross(p_basis.get_column(1));
+	real_t l = _vec3_normalize(cross);
+	// Too small numbers, revert to lerp.
+	if (l < 0.001f) {
+		return false;
+	}
+
+	const real_t epsilon = 0.9995f;
+
+	real_t dot = cross.dot(p_basis.get_column(2));
+	if (dot < epsilon) {
+		return false;
+	}
+
+	cross = p_basis.get_column(1).cross(p_basis.get_column(2));
+	l = _vec3_normalize(cross);
+	// Too small numbers, revert to lerp.
+	if (l < 0.001f) {
+		return false;
+	}
+
+	dot = cross.dot(p_basis.get_column(0));
+	if (dot < epsilon) {
+		return false;
+	}
+
+	return true;
+}
+
+bool TransformInterpolator::_basis_is_orthogonal(const Basis &p_basis, real_t p_epsilon) {
+	Basis identity;
+	Basis m = p_basis * p_basis.transposed();
+
+	// Less stringent tests than the standard Godot slerp.
+	if (!_vec3_is_equal_approx(m[0], identity[0], p_epsilon) || !_vec3_is_equal_approx(m[1], identity[1], p_epsilon) || !_vec3_is_equal_approx(m[2], identity[2], p_epsilon)) {
 		return false;
 	}
 	return true;
 }
 
-static String _resolve_user_tool_binary(const char* p_env_var, const char* p_bin_name, const char* p_home_rel)
-{
-	if (p_env_var && p_env_var[0] != '\0') {
-		String ev = OS::get_environment(p_env_var).strip_edges();
-		if (!ev.is_empty()) {
-			return ev;
-		}
-	}
-	String home = OS::get_environment("HOME").strip_edges();
-	if (home.is_empty()) {
-		home = OS::get_environment("USERPROFILE").strip_edges();
-	}
-	if (!home.is_empty() && p_home_rel && p_home_rel[0] != '\0') {
-		String cand = home.path_join(p_home_rel);
-#if defined(WINDOWS_ENABLED)
-		if (!cand.to_lower().ends_with(".exe") && FileAccess::exists(cand + ".exe")) {
-			return cand + ".exe";
-		}
-#endif
-		if (FileAccess::exists(cand)) {
-			return cand;
-		}
-	}
-	return String::utf8(p_bin_name);
+real_t TransformInterpolator::checksum_transform_3d(const Transform3D &p_transform) {
+	// just a really basic checksum, this can probably be improved
+	real_t sum = _vec3_sum(p_transform.origin);
+	sum -= _vec3_sum(p_transform.basis.rows[0]);
+	sum += _vec3_sum(p_transform.basis.rows[1]);
+	sum -= _vec3_sum(p_transform.basis.rows[2]);
+	return sum;
 }
 
-bool try_build_foreign_c_abi_project(
-	const String& p_clean_dir, const String& p_engine_root, const String& p_out_so, bool& r_attempted)
-{
-	r_attempted = false;
-	DirAccess::make_dir_recursive_absolute(p_out_so.get_base_dir());
+TransformInterpolator::Method TransformInterpolator::find_method(const Basis &p_a, const Basis &p_b) {
+	bool needed_normalize = false;
 
-	// 1. Odin (*.odin in root)
-	bool has_odin = false;
-	if (Ref<DirAccess> da = DirAccess::open(p_clean_dir)) {
-		da->list_dir_begin();
-		String it = da->get_next();
-		while (!it.is_empty()) {
-			if (!da->current_is_dir() && it.to_lower().ends_with(".odin")) {
-				has_odin = true;
-				break;
-			}
-			it = da->get_next();
-		}
-		da->list_dir_end();
-	}
-	if (has_odin) {
-		r_attempted = true;
-		String odin_bin = _resolve_user_tool_binary("ODIN", "odin", ".local/bin/odin");
-		OS::print("Building Odin C-ABI module -> %s ...\n", p_out_so.utf8().get_data());
-		List<String> args;
-		args.push_back("build");
-		args.push_back(p_clean_dir);
-		args.push_back("-build-mode:dll");
-		args.push_back("-out:" + p_out_so);
-		String out;
-		int rc = 0;
-		Error err = OS::execute(odin_bin, args, &out, &rc, true);
-		if (!out.strip_edges().is_empty()) {
-			OS::printerr("%s\n", out.utf8().get_data());
-		}
-		return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+	Quaternion q0;
+	Method method = _test_basis(p_a, needed_normalize, q0);
+	if (method == INTERP_LERP) {
+		return method;
 	}
 
-	// 2. Zig (game.zig / src/game.zig / src/root.zig)
-	const char* zig_cands[] = { "game.zig", "src/game.zig", "src/root.zig" };
-	for (size_t i = 0; i < sizeof(zig_cands) / sizeof(zig_cands[0]); i++) {
-		String zpath = p_clean_dir.path_join(zig_cands[i]);
-		if (FileAccess::exists(zpath)) {
-			r_attempted = true;
-			String zig_bin = _resolve_user_tool_binary("ZIG", "zig", ".local/bin/zig");
-			OS::print("Building Zig C-ABI module (%s) -> %s ...\n",
-				zig_cands[i], p_out_so.utf8().get_data());
-			List<String> args;
-			args.push_back("build-lib");
-			args.push_back(zpath);
-			args.push_back("-dynamic");
-			args.push_back("-O");
-			args.push_back("ReleaseFast");
-			args.push_back("-lc");
-			args.push_back("-I" + p_engine_root);
-			args.push_back("-femit-bin=" + p_out_so);
-			String out;
-			int rc = 0;
-			Error err = OS::execute(zig_bin, args, &out, &rc, true);
-			if (!out.strip_edges().is_empty()) {
-				OS::printerr("%s\n", out.utf8().get_data());
-			}
-			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
-		}
+	Quaternion q1;
+	method = _test_basis(p_b, needed_normalize, q1);
+	if (method == INTERP_LERP) {
+		return method;
 	}
 
-	// 3. Rust (Cargo.toml or standalone game.rs / src/lib.rs)
-	String cargo_toml = p_clean_dir.path_join("Cargo.toml");
-	if (FileAccess::exists(cargo_toml)) {
-		r_attempted = true;
-		String cargo_bin = _resolve_user_tool_binary("CARGO", "cargo", ".cargo/bin/cargo");
-		String target_dir = p_clean_dir.path_join("bin/.cargo_target");
-		OS::print("Building Rust cdylib C-ABI module -> %s ...\n", p_out_so.utf8().get_data());
-		String out;
-		int rc = 0;
-		Error err = FAILED;
-		for (int attempt = 0; attempt < 2; attempt++) {
-			List<String> args;
-			args.push_back("build");
-			args.push_back("--release");
-			if (attempt == 0) {
-				args.push_back("--offline");
-			}
-			args.push_back("--target-dir");
-			args.push_back(target_dir);
-			args.push_back("--manifest-path");
-			args.push_back(cargo_toml);
-			out = String();
-			rc = 0;
-			err = OS::execute(cargo_bin, args, &out, &rc, true);
-			if (err == OK && rc == 0) {
-				break;
-			}
-		}
-		if (!out.strip_edges().is_empty() && (err != OK || rc != 0)) {
-			OS::printerr("%s\n", out.utf8().get_data());
-		}
-		if (err == OK && rc == 0) {
-			String rel_dir = target_dir.path_join("release");
-			String ext = p_out_so.get_extension().to_lower();
-			if (Ref<DirAccess> da = DirAccess::open(rel_dir)) {
-				da->list_dir_begin();
-				String it = da->get_next();
-				while (!it.is_empty()) {
-					if (!da->current_is_dir() && it.get_extension().to_lower() == ext) {
-						da->list_dir_end();
-						return _copy_file_atomic(rel_dir.path_join(it), p_out_so);
-					}
-					it = da->get_next();
-				}
-				da->list_dir_end();
-			}
-		}
-		return false;
-	}
-	const char* rs_cands[] = { "game.rs", "src/game.rs", "src/lib.rs" };
-	for (size_t i = 0; i < sizeof(rs_cands) / sizeof(rs_cands[0]); i++) {
-		String rpath = p_clean_dir.path_join(rs_cands[i]);
-		if (FileAccess::exists(rpath)) {
-			r_attempted = true;
-			String rustc_bin = _resolve_user_tool_binary("RUSTC", "rustc", ".cargo/bin/rustc");
-			OS::print("Building Rust C-ABI module (%s) -> %s ...\n",
-				rs_cands[i], p_out_so.utf8().get_data());
-			List<String> args;
-			args.push_back("--edition");
-			args.push_back("2021");
-			args.push_back("--crate-type");
-			args.push_back("cdylib");
-			args.push_back("-C");
-			args.push_back("opt-level=2");
-			args.push_back(rpath);
-			args.push_back("-o");
-			args.push_back(p_out_so);
-			String out;
-			int rc = 0;
-			Error err = OS::execute(rustc_bin, args, &out, &rc, true);
-			if (!out.strip_edges().is_empty()) {
-				OS::printerr("%s\n", out.utf8().get_data());
-			}
-			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
-		}
+	// Are they close together?
+	// Apply the same test that will revert to lerp as is present in the slerp routine.
+	// Calculate cosine.
+	real_t cosom = Math::abs(q0.dot(q1));
+	if ((1.0f - cosom) <= (real_t)CMP_EPSILON) {
+		return INTERP_LERP;
 	}
 
-	// 4. Nim (game.nim / src/game.nim)
-	const char* nim_cands[] = { "game.nim", "src/game.nim" };
-	for (size_t i = 0; i < sizeof(nim_cands) / sizeof(nim_cands[0]); i++) {
-		String npath = p_clean_dir.path_join(nim_cands[i]);
-		if (FileAccess::exists(npath)) {
-			r_attempted = true;
-			OS::print("Building Nim C-ABI module (%s) -> %s ...\n",
-				nim_cands[i], p_out_so.utf8().get_data());
-			List<String> args;
-			args.push_back("c");
-			args.push_back("--app:lib");
-			args.push_back("--passC:-I" + p_engine_root);
-			args.push_back("-o:" + p_out_so);
-			args.push_back(npath);
-			String out;
-			int rc = 0;
-			Error err = OS::execute("nim", args, &out, &rc, true);
-			if (!out.strip_edges().is_empty()) {
-				OS::printerr("%s\n", out.utf8().get_data());
-			}
-			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
-		}
-	}
-
-	// 5. C3 (game.c3 / src/game.c3)
-	const char* c3_cands[] = { "game.c3", "src/game.c3" };
-	for (size_t i = 0; i < sizeof(c3_cands) / sizeof(c3_cands[0]); i++) {
-		String cpath = p_clean_dir.path_join(c3_cands[i]);
-		if (FileAccess::exists(cpath)) {
-			r_attempted = true;
-			OS::print("Building C3 C-ABI module (%s) -> %s ...\n",
-				c3_cands[i], p_out_so.utf8().get_data());
-			String out_stem = p_out_so.get_basename();
-			List<String> args;
-			args.push_back("dynamic-lib");
-			args.push_back(cpath);
-			args.push_back("-o");
-			args.push_back(out_stem);
-			String out;
-			int rc = 0;
-			Error err = OS::execute("c3c", args, &out, &rc, true);
-			if (!out.strip_edges().is_empty()) {
-				OS::printerr("%s\n", out.utf8().get_data());
-			}
-			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
-		}
-	}
-
-	return false;
+	return method;
 }
-} // namespace GameModule
+

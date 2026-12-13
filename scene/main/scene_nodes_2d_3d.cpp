@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  scene_nodes_2d_3d.cpp                                                 */
+/*  scene_nodes_2d_3d.cpp                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                            VOLTAIRE ENGINE                             */
@@ -55,6688 +55,7 @@
 #include "servers/display/display_server.h"
 #include "scene/main/scene_tree.h"
 
-// --- texture_progress_bar.cpp ---
-
-void TextureProgressBar::set_under_texture(const Ref<Texture2D>& p_texture)
-{
-	_set_texture(&under, p_texture);
-}
-
-Ref<Texture2D> TextureProgressBar::get_under_texture() const { return under; }
-
-void TextureProgressBar::set_over_texture(const Ref<Texture2D>& p_texture)
-{
-	_set_texture(&over, p_texture);
-}
-
-Ref<Texture2D> TextureProgressBar::get_over_texture() const { return over; }
-
-int TextureProgressBar::get_stretch_margin(Side p_side) const
-{
-	ERR_FAIL_INDEX_V((int)p_side, 4, 0);
-	return stretch_margin[p_side];
-}
-
-bool TextureProgressBar::get_nine_patch_stretch() const { return nine_patch_stretch; }
-
-Size2 TextureProgressBar::get_minimum_size() const
-{
-	if (nine_patch_stretch) {
-		return Size2(stretch_margin[SIDE_LEFT] + stretch_margin[SIDE_RIGHT],
-			stretch_margin[SIDE_TOP] + stretch_margin[SIDE_BOTTOM]);
-	}
-
-	Size2 size = Size2(1, 1);
-	if (under.is_valid()) {
-		size = size.max(under->get_size());
-	}
-	if (progress.is_valid()) {
-		size = size.max(progress->get_size());
-	}
-	if (over.is_valid()) {
-		size = size.max(over->get_size());
-	}
-	return size;
-}
-
-void TextureProgressBar::set_progress_texture(const Ref<Texture2D>& p_texture)
-{
-	_set_texture(&progress, p_texture);
-}
-
-Ref<Texture2D> TextureProgressBar::get_progress_texture() const { return progress; }
-
-Point2 TextureProgressBar::get_progress_offset() const { return progress_offset; }
-
-Color TextureProgressBar::get_tint_under() const { return tint_under; }
-
-Color TextureProgressBar::get_tint_progress() const { return tint_progress; }
-
-Color TextureProgressBar::get_tint_over() const { return tint_over; }
-
-Point2 TextureProgressBar::unit_val_to_uv(float val)
-{
-	if (progress.is_null()) {
-		return Point2();
-	}
-
-	if (val < 0) {
-		val += 1;
-	}
-	if (val > 1) {
-		val -= 1;
-	}
-
-	Point2 p = get_relative_center();
-
-	// Minimal version of Liang-Barsky clipping algorithm
-	float angle = (val * Math::TAU) - Math::PI * 0.5;
-	Point2 dir = Vector2(Math::cos(angle), Math::sin(angle));
-	float t1 = 1.0;
-	float cp = 0.0;
-	float cq = 0.0;
-	float cr = 0.0;
-	float edgeLeft = 0.0;
-	float edgeRight = 1.0;
-	float edgeBottom = 0.0;
-	float edgeTop = 1.0;
-
-	for (int edge = 0; edge < 4; edge++) {
-		if (edge == 0) {
-			if (dir.x > 0) {
-				continue;
-			}
-			cq = -(edgeLeft - p.x);
-			dir.x *= 2.0 * cq;
-			cp = -dir.x;
-		}
-		else if (edge == 1) {
-			if (dir.x < 0) {
-				continue;
-			}
-			cq = (edgeRight - p.x);
-			dir.x *= 2.0 * cq;
-			cp = dir.x;
-		}
-		else if (edge == 2) {
-			if (dir.y > 0) {
-				continue;
-			}
-			cq = -(edgeBottom - p.y);
-			dir.y *= 2.0 * cq;
-			cp = -dir.y;
-		}
-		else if (edge == 3) {
-			if (dir.y < 0) {
-				continue;
-			}
-			cq = (edgeTop - p.y);
-			dir.y *= 2.0 * cq;
-			cp = dir.y;
-		}
-		cr = cq / cp;
-		if (cr >= 0 && cr < t1) {
-			t1 = cr;
-		}
-	}
-	return (p + t1 * dir);
-}
-
-Point2 TextureProgressBar::get_relative_center()
-{
-	if (progress.is_null()) {
-		return Point2();
-	}
-	Point2 p = progress->get_size() / 2;
-	p += rad_center_off;
-	p.x /= progress->get_width();
-	p.y /= progress->get_height();
-	p = p.clampf(0, 1);
-	return p;
-}
-
-void TextureProgressBar::draw_nine_patch_stretched(
-	const Ref<Texture2D>& p_texture, FillMode p_mode, double p_ratio, const Color& p_modulate)
-{
-	Vector2 texture_size = p_texture->get_size();
-	Vector2 topleft = Vector2(stretch_margin[SIDE_LEFT], stretch_margin[SIDE_TOP]);
-	Vector2 bottomright = Vector2(stretch_margin[SIDE_RIGHT], stretch_margin[SIDE_BOTTOM]);
-
-	Rect2 src_rect = Rect2(Point2(), texture_size);
-	Rect2 dst_rect = Rect2(Point2(), get_size());
-
-	if (p_ratio < 1.0) {
-		// Drawing a partially-filled 9-patch is a little tricky -
-		// texture is divided by 3 sections toward fill direction,
-		// then middle section is stretching while the other two aren't.
-
-		double width_total = 0.0;
-		double width_texture = 0.0;
-		double first_section_size = 0.0;
-		double last_section_size = 0.0;
-		switch (p_mode) {
-		case FILL_LEFT_TO_RIGHT: {
-			width_total = dst_rect.size.x;
-			width_texture = texture_size.x;
-			first_section_size = topleft.x;
-			last_section_size = bottomright.x;
-		} break;
-		case FILL_RIGHT_TO_LEFT: {
-			width_total = dst_rect.size.x;
-			width_texture = texture_size.x;
-			// In contrast to `FILL_LEFT_TO_RIGHT`, `first_section_size` and `last_section_size`
-			// should switch value.
-			first_section_size = bottomright.x;
-			last_section_size = topleft.x;
-		} break;
-		case FILL_TOP_TO_BOTTOM: {
-			width_total = dst_rect.size.y;
-			width_texture = texture_size.y;
-			first_section_size = topleft.y;
-			last_section_size = bottomright.y;
-		} break;
-		case FILL_BOTTOM_TO_TOP: {
-			width_total = dst_rect.size.y;
-			width_texture = texture_size.y;
-			// Similar to `FILL_RIGHT_TO_LEFT`.
-			first_section_size = bottomright.y;
-			last_section_size = topleft.y;
-		} break;
-		case FILL_BILINEAR_LEFT_AND_RIGHT: {
-			width_total = dst_rect.size.x;
-			width_texture = texture_size.x;
-			first_section_size = topleft.x;
-			last_section_size = bottomright.x;
-		} break;
-		case FILL_BILINEAR_TOP_AND_BOTTOM: {
-			width_total = dst_rect.size.y;
-			width_texture = texture_size.y;
-			first_section_size = topleft.y;
-			last_section_size = bottomright.y;
-		} break;
-		case FILL_CLOCKWISE:
-		case FILL_CLOCKWISE_AND_COUNTER_CLOCKWISE:
-		case FILL_COUNTER_CLOCKWISE: {
-			// Those modes are circular, not relevant for nine patch.
-		} break;
-		case FILL_MODE_MAX:
-			break;
-		}
-
-		double width_filled = width_total * p_ratio;
-		double middle_section_size =
-			MAX(0.0, width_texture - first_section_size - last_section_size);
-
-		// Maximum middle texture size.
-		double max_middle_texture_size = middle_section_size;
-
-		// Maximum real middle texture size.
-		double max_middle_real_size =
-			MAX(0.0, width_total - (first_section_size + last_section_size));
-
-		switch (p_mode) {
-		case FILL_BILINEAR_LEFT_AND_RIGHT:
-		case FILL_BILINEAR_TOP_AND_BOTTOM: {
-			last_section_size = MAX(0.0, last_section_size - (width_total - width_filled) * 0.5);
-			first_section_size = MAX(0.0, first_section_size - (width_total - width_filled) * 0.5);
-
-			// When `width_filled` increases, `middle_section_size` only increases when either of
-			// `first_section_size` and `last_section_size` is zero. Also, it should always be
-			// smaller than or equal to `(width_total - (first_section_size + last_section_size))`.
-			double real_middle_size = width_filled - first_section_size - last_section_size;
-			middle_section_size *=
-				MIN(max_middle_real_size, real_middle_size) / max_middle_real_size;
-
-			width_texture =
-				MIN(width_texture, first_section_size + middle_section_size + last_section_size);
-		} break;
-		case FILL_MODE_MAX:
-			break;
-		default: {
-			middle_section_size *=
-				MIN(1.0, (MAX(0.0, width_filled - first_section_size) /
-							 MAX(1.0, width_total - first_section_size - last_section_size)));
-			last_section_size = MAX(0.0, last_section_size - (width_total - width_filled));
-			first_section_size = MIN(first_section_size, width_filled);
-			width_texture =
-				MIN(width_texture, first_section_size + middle_section_size + last_section_size);
-		}
-		}
-
-		switch (p_mode) {
-		case FILL_LEFT_TO_RIGHT: {
-			src_rect.size.x = width_texture;
-			dst_rect.size.x = width_filled;
-			topleft.x = first_section_size;
-			bottomright.x = last_section_size;
-		} break;
-		case FILL_RIGHT_TO_LEFT: {
-			src_rect.position.x += src_rect.size.x - width_texture;
-			src_rect.size.x = width_texture;
-			dst_rect.position.x += width_total - width_filled;
-			dst_rect.size.x = width_filled;
-			topleft.x = last_section_size;
-			bottomright.x = first_section_size;
-		} break;
-		case FILL_TOP_TO_BOTTOM: {
-			src_rect.size.y = width_texture;
-			dst_rect.size.y = width_filled;
-			bottomright.y = last_section_size;
-			topleft.y = first_section_size;
-		} break;
-		case FILL_BOTTOM_TO_TOP: {
-			src_rect.position.y += src_rect.size.y - width_texture;
-			src_rect.size.y = width_texture;
-			dst_rect.position.y += width_total - width_filled;
-			dst_rect.size.y = width_filled;
-			topleft.y = last_section_size;
-			bottomright.y = first_section_size;
-		} break;
-		case FILL_BILINEAR_LEFT_AND_RIGHT: {
-			double center_mapped_from_real_width =
-				(width_total * 0.5 - topleft.x) / max_middle_real_size * max_middle_texture_size +
-				topleft.x;
-			double drift_from_unscaled_center = 0;
-			if (bottomright.y != topleft.y) { // To avoid division by zero.
-				drift_from_unscaled_center =
-					(src_rect.size.x * 0.5 - center_mapped_from_real_width) *
-					(last_section_size - first_section_size) / (bottomright.x - topleft.x);
-			}
-
-			src_rect.position.x +=
-				center_mapped_from_real_width + drift_from_unscaled_center - width_texture * 0.5;
-			src_rect.size.x = width_texture;
-			dst_rect.position.x += (width_total - width_filled) * 0.5;
-			dst_rect.size.x = width_filled;
-			topleft.x = first_section_size;
-			bottomright.x = last_section_size;
-		} break;
-		case FILL_BILINEAR_TOP_AND_BOTTOM: {
-			double center_mapped_from_real_width =
-				(width_total * 0.5 - topleft.y) / max_middle_real_size * max_middle_texture_size +
-				topleft.y;
-			double drift_from_unscaled_center = 0;
-			if (bottomright.y != topleft.y) { // To avoid division by zero.
-				drift_from_unscaled_center =
-					(src_rect.size.y * 0.5 - center_mapped_from_real_width) *
-					(last_section_size - first_section_size) / (bottomright.y - topleft.y);
-			}
-
-			src_rect.position.y +=
-				center_mapped_from_real_width + drift_from_unscaled_center - width_texture * 0.5;
-			src_rect.size.y = width_texture;
-			dst_rect.position.y += (width_total - width_filled) * 0.5;
-			dst_rect.size.y = width_filled;
-			topleft.y = first_section_size;
-			bottomright.y = last_section_size;
-		} break;
-		case FILL_CLOCKWISE:
-		case FILL_CLOCKWISE_AND_COUNTER_CLOCKWISE:
-		case FILL_COUNTER_CLOCKWISE: {
-			// Those modes are circular, not relevant for nine patch.
-		} break;
-		case FILL_MODE_MAX:
-			break;
-		}
-	}
-
-	if (p_texture == progress) {
-		dst_rect.position += progress_offset;
-	}
-	p_texture->get_rect_region(dst_rect, src_rect, dst_rect, src_rect);
-
-	RID ci = get_canvas_item();
-	Renderer::canvas_item_add_nine_patch(ci, dst_rect, src_rect,
-		p_texture->get_scaled_rid(), topleft, bottomright, RSE::NINE_PATCH_STRETCH,
-		RSE::NINE_PATCH_STRETCH, true, p_modulate);
-}
-
-void TextureProgressBar::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_ACCESSIBILITY_UPDATE: {
-		RID ae = get_accessibility_element();
-		ERR_FAIL_COND(ae.is_null());
-
-		AccessibilityServer::update_set_role(
-			ae, AccessibilityServerEnums::AccessibilityRole::ROLE_PROGRESS_INDICATOR);
-	} break;
-
-	case NOTIFICATION_DRAW: {
-		if (under.is_valid()) {
-			if (nine_patch_stretch) {
-				draw_nine_patch_stretched(under, mode, 1.0, tint_under);
-			}
-			else {
-				draw_texture(under.ptr(), Point2(), tint_under);
-			}
-		}
-
-		if (progress.is_valid()) {
-			const bool is_radial_mode = (mode == FILL_CLOCKWISE || mode == FILL_COUNTER_CLOCKWISE ||
-										 mode == FILL_CLOCKWISE_AND_COUNTER_CLOCKWISE);
-
-			if (nine_patch_stretch && !is_radial_mode) {
-				draw_nine_patch_stretched(progress, mode, get_as_ratio(), tint_progress);
-			}
-			else {
-				Size2 s = progress->get_size();
-				switch (mode) {
-				case FILL_LEFT_TO_RIGHT: {
-					Rect2 region = Rect2(progress_offset, Size2(s.x * get_as_ratio(), s.y));
-					Rect2 source = Rect2(Point2(), Size2(s.x * get_as_ratio(), s.y));
-					draw_texture_rect_region(progress.ptr(), region, source, tint_progress);
-				} break;
-				case FILL_RIGHT_TO_LEFT: {
-					Rect2 region = Rect2(progress_offset + Point2(s.x - s.x * get_as_ratio(), 0),
-						Size2(s.x * get_as_ratio(), s.y));
-					Rect2 source = Rect2(
-						Point2(s.x - s.x * get_as_ratio(), 0), Size2(s.x * get_as_ratio(), s.y));
-					draw_texture_rect_region(progress.ptr(), region, source, tint_progress);
-				} break;
-				case FILL_TOP_TO_BOTTOM: {
-					Rect2 region =
-						Rect2(progress_offset + Point2(), Size2(s.x, s.y * get_as_ratio()));
-					Rect2 source = Rect2(Point2(), Size2(s.x, s.y * get_as_ratio()));
-					draw_texture_rect_region(progress.ptr(), region, source, tint_progress);
-				} break;
-				case FILL_BOTTOM_TO_TOP: {
-					Rect2 region = Rect2(progress_offset + Point2(0, s.y - s.y * get_as_ratio()),
-						Size2(s.x, s.y * get_as_ratio()));
-					Rect2 source = Rect2(
-						Point2(0, s.y - s.y * get_as_ratio()), Size2(s.x, s.y * get_as_ratio()));
-					draw_texture_rect_region(progress.ptr(), region, source, tint_progress);
-				} break;
-				case FILL_CLOCKWISE:
-				case FILL_COUNTER_CLOCKWISE:
-				case FILL_CLOCKWISE_AND_COUNTER_CLOCKWISE: {
-					if (nine_patch_stretch) {
-						s = get_size();
-					}
-
-					float val = get_as_ratio() * rad_max_degrees / 360;
-					if (val == 1) {
-						Rect2 region = Rect2(progress_offset, s);
-						Rect2 source = Rect2(Point2(), progress->get_size());
-						draw_texture_rect_region(progress.ptr(), region, source, tint_progress);
-					}
-					else if (val != 0) {
-						LocalVector<float> pts;
-						float direction = mode == FILL_COUNTER_CLOCKWISE ? -1 : 1;
-						float start;
-
-						if (mode == FILL_CLOCKWISE_AND_COUNTER_CLOCKWISE) {
-							start = rad_init_angle / 360 - val / 2;
-						}
-						else {
-							start = rad_init_angle / 360;
-						}
-
-						float end = start + direction * val;
-						float from = MIN(start, end);
-						float to = MAX(start, end);
-						pts.push_back(from);
-						for (float corner = Math::floor(from * 4 + 0.5) * 0.25 + 0.125; corner < to;
-							 corner += 0.25) {
-							pts.push_back(corner);
-						}
-						pts.push_back(to);
-
-						Vector<Point2> uvs;
-						Vector<Point2> points;
-						for (const float& f : pts) {
-							Point2 uv = unit_val_to_uv(f);
-							if (uvs.has(uv)) {
-								continue;
-							}
-							points.push_back(progress_offset + Point2(uv.x * s.x, uv.y * s.y));
-							uvs.push_back(uv);
-						}
-
-						// Filter out an edge case where almost equal `from`, `to` were mapped to
-						// the same UV.
-						if (points.size() >= 2) {
-							Point2 center_point = get_relative_center();
-							points.push_back(progress_offset + s * center_point);
-							uvs.push_back(center_point);
-
-							Vector<Color> colors;
-							colors.push_back(tint_progress);
-							draw_polygon(points, colors, uvs, progress);
-						}
-					}
-				} break;
-				case FILL_BILINEAR_LEFT_AND_RIGHT: {
-					Rect2 region =
-						Rect2(progress_offset + Point2(s.x / 2 - s.x * get_as_ratio() / 2, 0),
-							Size2(s.x * get_as_ratio(), s.y));
-					Rect2 source = Rect2(Point2(s.x / 2 - s.x * get_as_ratio() / 2, 0),
-						Size2(s.x * get_as_ratio(), s.y));
-					draw_texture_rect_region(progress.ptr(), region, source, tint_progress);
-				} break;
-				case FILL_BILINEAR_TOP_AND_BOTTOM: {
-					Rect2 region =
-						Rect2(progress_offset + Point2(0, s.y / 2 - s.y * get_as_ratio() / 2),
-							Size2(s.x, s.y * get_as_ratio()));
-					Rect2 source = Rect2(Point2(0, s.y / 2 - s.y * get_as_ratio() / 2),
-						Size2(s.x, s.y * get_as_ratio()));
-					draw_texture_rect_region(progress.ptr(), region, source, tint_progress);
-				} break;
-				case FILL_MODE_MAX:
-					break;
-				}
-			}
-#ifdef TOOLS_ENABLED
-			// Draw a reference cross for radial modes.
-			if (is_radial_mode && is_part_of_edited_scene()) {
-				Point2 p;
-
-				if (nine_patch_stretch) {
-					p = get_size();
-				}
-				else {
-					p = progress->get_size();
-				}
-
-				p *= get_relative_center();
-				p += progress_offset;
-				draw_line(p - Point2(8, 0), p + Point2(8, 0), Color(0.9, 0.5, 0.5), 2);
-				draw_line(p - Point2(0, 8), p + Point2(0, 8), Color(0.9, 0.5, 0.5), 2);
-			}
-#endif
-		}
-
-		if (over.is_valid()) {
-			if (nine_patch_stretch) {
-				draw_nine_patch_stretched(over, mode, 1.0, tint_over);
-			}
-			else {
-				draw_texture(over.ptr(), Point2(), tint_over);
-			}
-		}
-	} break;
-	}
-}
-
-int TextureProgressBar::get_fill_mode() { return mode; }
-
-float TextureProgressBar::get_radial_initial_angle() { return rad_init_angle; }
-
-float TextureProgressBar::get_fill_degrees() { return rad_max_degrees; }
-
-Point2 TextureProgressBar::get_radial_center_offset() { return rad_center_off; }
-
-TextureProgressBar::TextureProgressBar() { set_mouse_filter(MOUSE_FILTER_PASS); }
-
-void TextureProgressBar::_set_texture(Ref<Texture2D>*, Ref<Texture2D> const&) {}
-
-void TextureProgressBar::set_tint_under(Color const&) {}
-
-void TextureProgressBar::set_fill_mode(int) {}
-
-// --- slider.cpp ---
-
-Size2 Slider::get_minimum_size() const
-{
-	Size2i ss = tc_slider_style->get_minimum_size();
-	Size2i rs = tc_grabber_icon->get_size();
-
-	if (orientation == HORIZONTAL) {
-		return Size2i(ss.width, MAX(ss.height, rs.height));
-	}
-	else {
-		return Size2i(MAX(ss.width, rs.width), ss.height);
-	}
-}
-
-void Slider::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_INTERNAL_PROCESS: {
-		if (Input::is_action_just_released("ui_left") ||
-			Input::is_action_just_released("ui_right") || Input::is_action_just_released("ui_up") ||
-			Input::is_action_just_released("ui_down")) {
-			gamepad_event_delay_ms = DEFAULT_GAMEPAD_EVENT_DELAY_MS;
-			set_process_internal(false);
-			return;
-		}
-
-		gamepad_event_delay_ms -= get_process_delta_time();
-		if (gamepad_event_delay_ms <= 0) {
-			gamepad_event_delay_ms = GAMEPAD_EVENT_REPEAT_RATE_MS + gamepad_event_delay_ms;
-			if (orientation == HORIZONTAL) {
-				if (Input::is_action_pressed("ui_left")) {
-					if (is_layout_rtl()) {
-						set_value(get_value() + (custom_step >= 0 ? custom_step : get_step()));
-					}
-					else {
-						set_value(get_value() - (custom_step >= 0 ? custom_step : get_step()));
-					}
-				}
-
-				if (Input::is_action_pressed("ui_right")) {
-					if (is_layout_rtl()) {
-						set_value(get_value() - (custom_step >= 0 ? custom_step : get_step()));
-					}
-					else {
-						set_value(get_value() + (custom_step >= 0 ? custom_step : get_step()));
-					}
-				}
-			}
-			else if (orientation == VERTICAL) {
-				if (Input::is_action_pressed("ui_down")) {
-					set_value(get_value() - (custom_step >= 0 ? custom_step : get_step()));
-				}
-
-				if (Input::is_action_pressed("ui_up")) {
-					set_value(get_value() + (custom_step >= 0 ? custom_step : get_step()));
-				}
-			}
-		}
-	} break;
-
-	case NOTIFICATION_ACCESSIBILITY_UPDATE: {
-		RID ae = get_accessibility_element();
-		ERR_FAIL_COND(ae.is_null());
-
-		AccessibilityServer::update_set_role(
-			ae, AccessibilityServerEnums::AccessibilityRole::ROLE_SLIDER);
-	} break;
-
-	case NOTIFICATION_VISIBILITY_CHANGED:
-	case NOTIFICATION_EXIT_TREE: {
-		mouse_inside = false;
-	} break;
-
-	case NOTIFICATION_DRAW: {
-		RID ci = get_canvas_item();
-		Size2i size = get_size();
-		double ratio = Math::is_nan(get_as_ratio()) ? 0 : get_as_ratio();
-
-		Ref<StyleBox> style = tc_slider_style;
-		Ref<Texture2D> tick = tc_tick_icon;
-
-		bool highlighted = editable && (mouse_inside || has_focus(true));
-		Ref<Texture2D> grabber;
-		if (editable) {
-			if (highlighted) {
-				grabber = tc_grabber_hl_icon;
-			}
-			else {
-				grabber = tc_grabber_icon;
-			}
-		}
-		else {
-			grabber = tc_grabber_disabled_icon;
-		}
-
-		Ref<StyleBox> grabber_area;
-		if (highlighted) {
-			grabber_area = tc_grabber_area_hl_style;
-		}
-		else {
-			grabber_area = tc_grabber_area_style;
-		}
-
-		if (orientation == VERTICAL) {
-			int widget_width = style->get_minimum_size().width;
-			double areasize =
-				size.height - (tc_center_grabber ? 0 : grabber->get_height());
-			int grabber_shift = tc_center_grabber ? grabber->get_height() / 2 : 0;
-			style->draw(ci, Rect2i(Point2i(size.width / 2 - widget_width / 2, 0),
-								Size2i(widget_width, size.height)));
-			grabber_area->draw(ci,
-				Rect2i(Point2i((size.width - widget_width) / 2,
-						   Math::round(size.height - areasize * ratio - grabber->get_height() / 2 +
-									   grabber_shift)),
-					Size2i(widget_width, Math::round(areasize * ratio + grabber->get_height() / 2 -
-													 grabber_shift))));
-
-			if (ticks > 1) {
-				int grabber_offset = (grabber->get_height() / 2 - tick->get_height() / 2);
-				for (int i = 0; i < ticks; i++) {
-					if (!ticks_on_borders && (i == 0 || i + 1 == ticks)) {
-						continue;
-					}
-					int ofs = (i * areasize / (ticks - 1)) + grabber_offset - grabber_shift;
-
-					if (ticks_position == TICK_POSITION_BOTTOM_RIGHT ||
-						ticks_position == TICK_POSITION_BOTH) {
-						tick->draw(ci, Point2i(widget_width + (size.width - widget_width) / 2 +
-												   tc_tick_offset,
-										   ofs));
-					}
-
-					if (ticks_position == TICK_POSITION_TOP_LEFT ||
-						ticks_position == TICK_POSITION_BOTH) {
-						Point2i pos = Point2i((size.width - widget_width) / 2 - tick->get_width() -
-												  tc_tick_offset,
-							ofs);
-						tick->draw_rect(
-							ci, Rect2i(pos, Size2i(-tick->get_width(), tick->get_height())));
-					}
-
-					if (ticks_position == TICK_POSITION_CENTER) {
-						tick->draw(ci,
-							Point2i((size.width - tick->get_width()) / 2 + tc_tick_offset,
-								ofs));
-					}
-				}
-			}
-			grabber->draw(
-				ci, Point2i(size.width / 2 - grabber->get_width() / 2 + tc_grabber_offset,
-						size.height - ratio * areasize - grabber->get_height() + grabber_shift));
-		}
-		else {
-			int widget_height = style->get_minimum_size().height;
-			double areasize =
-				size.width - (tc_center_grabber ? 0 : grabber->get_size().width);
-			int grabber_shift = tc_center_grabber ? -grabber->get_width() / 2 : 0;
-			bool rtl = is_layout_rtl();
-
-			style->draw(ci, Rect2i(Point2i(0, (size.height - widget_height) / 2),
-								Size2i(size.width, widget_height)));
-			int p = areasize * (rtl ? 1 - ratio : ratio) + grabber->get_width() / 2 + grabber_shift;
-			if (rtl) {
-				grabber_area->draw(ci, Rect2i(Point2i(p, (size.height - widget_height) / 2),
-										   Size2i(size.width - p, widget_height)));
-			}
-			else {
-				grabber_area->draw(ci, Rect2i(Point2i(0, (size.height - widget_height) / 2),
-										   Size2i(p, widget_height)));
-			}
-
-			if (ticks > 1) {
-				int grabber_offset = (grabber->get_width() / 2 - tick->get_width() / 2);
-				for (int i = 0; i < ticks; i++) {
-					if ((!ticks_on_borders) && ((i == 0) || ((i + 1) == ticks))) {
-						continue;
-					}
-					int ofs = (i * areasize / (ticks - 1)) + grabber_offset + grabber_shift;
-
-					if (ticks_position == TICK_POSITION_BOTTOM_RIGHT ||
-						ticks_position == TICK_POSITION_BOTH) {
-						tick->draw(
-							ci, Point2i(ofs, widget_height + (size.height - widget_height) / 2 +
-												 tc_tick_offset));
-					}
-
-					if (ticks_position == TICK_POSITION_TOP_LEFT ||
-						ticks_position == TICK_POSITION_BOTH) {
-						Point2i pos =
-							Point2i(ofs, (size.height - widget_height) / 2 - tick->get_height() -
-											 tc_tick_offset);
-						tick->draw_rect(
-							ci, Rect2i(pos, Size2i(tick->get_width(), -tick->get_height())));
-					}
-
-					if (ticks_position == TICK_POSITION_CENTER) {
-						tick->draw(ci, Point2i(ofs, (size.height - tick->get_height()) / 2 +
-														tc_tick_offset));
-					}
-				}
-			}
-			grabber->draw(
-				ci, Point2i((rtl ? 1 - ratio : ratio) * areasize + grabber_shift,
-						size.height / 2 - grabber->get_height() / 2 + tc_grabber_offset));
-		}
-	} break;
-	}
-}
-
-void Slider::set_custom_step(double p_custom_step) { custom_step = p_custom_step; }
-
-double Slider::get_custom_step() const { return custom_step; }
-
-int Slider::get_ticks() const { return ticks; }
-
-bool Slider::get_ticks_on_borders() const { return ticks_on_borders; }
-
-Slider::TickPosition Slider::get_ticks_position() const { return ticks_position; }
-
-bool Slider::is_editable() const { return editable; }
-
-void Slider::set_scrollable(bool p_scrollable) { scrollable = p_scrollable; }
-
-bool Slider::is_scrollable() const { return scrollable; }
-
-Slider::Slider(Orientation p_orientation)
-{
-	orientation = p_orientation;
-	if (orientation == HORIZONTAL) {
-		set_v_size_flags(0);
-	}
-	else {
-		set_h_size_flags(0);
-	}
-	set_focus_mode(FOCUS_ALL);
-}
-
-// --- spin_box.cpp ---
-
-Size2 SpinBox::get_minimum_size() const
-{
-	Size2 ms = line_edit->get_bound_minimum_size();
-	ms.width += sizing_cache_buttons_block_width;
-	return ms;
-}
-
-LineEdit* SpinBox::get_line_edit() { return line_edit; }
-
-void SpinBox::_line_edit_input(const InputEvent& p_event) {}
-
-void SpinBox::_release_mouse_from_drag_mode() {}
-
-void SpinBox::_arrow_clicked(bool p_up)
-{
-	double arrow_step = get_custom_arrow_step() != 0.0 ? get_custom_arrow_step() : get_step();
-	if (custom_arrow_round) {
-		// Arrow button is being pressed, snap the value to next `arrow_step`.
-		// `arrow_step` should be a multiple of `step`, otherwise it may not be able to
-		// increase/decrease the value.
-		arrow_step = Math::snapped(arrow_step, get_step());
-		double new_value = num_range_calc_value(range, get_value(), arrow_step);
-		if ((p_up && new_value <= get_value()) || (!p_up && new_value >= get_value())) {
-			new_value = num_range_calc_value(range, get_value() + (p_up ? arrow_step : -arrow_step), arrow_step);
-		}
-		set_value(new_value);
-	}
-	else {
-		set_value(get_value() + (p_up ? arrow_step : -arrow_step));
-	}
-}
-
-void SpinBox::_line_edit_editing_toggled(bool p_toggled_on)
-{
-	if (p_toggled_on) {
-		int col = line_edit->get_caret_column();
-		_update_text();
-		line_edit->set_caret_column(col);
-
-		// LineEdit text might change and it clears any selection. Have to re-select here.
-		if (line_edit->is_select_all_on_focus() &&
-			!Input::is_mouse_button_pressed(MouseButton::LEFT)) {
-			line_edit->select_all();
-		}
-	}
-	else {
-		accepted = true;
-
-		if (Input::is_action_pressed("ui_cancel") ||
-			line_edit->get_text().is_empty()) {
-			_update_text(); // Revert text if editing was canceled.
-		}
-		else {
-			line_edit->set_text(line_edit->get_text().trim_suffix(".").trim_suffix(","));
-			_update_text(
-				true); // Update text in case value was changed this frame (e.g. on `focus_exited`).
-			_text_submitted(line_edit->get_text());
-		}
-	}
-}
-
-inline void SpinBox::_compute_sizes()
-{
-	int buttons_block_wanted_width =
-		tc_buttons_width + tc_field_and_buttons_separation;
-	int buttons_block_icon_enforced_width =
-		_get_widest_button_icon_width() + tc_field_and_buttons_separation;
-
-#ifndef DISABLE_DEPRECATED
-	const bool min_width_from_icons =
-		tc_set_min_buttons_width_from_icons || (tc_buttons_width < 0);
-#else
-	const bool min_width_from_icons = tc_buttons_width < 0;
-#endif
-	int w = min_width_from_icons != 0
-				? MAX(buttons_block_icon_enforced_width, buttons_block_wanted_width)
-				: buttons_block_wanted_width;
-
-	if (w != sizing_cache_buttons_block_width) {
-		line_edit->set_offset(SIDE_LEFT, 0);
-		line_edit->set_offset(SIDE_RIGHT, -w);
-		sizing_cache_buttons_block_width = w;
-	}
-
-	Size2i size = get_size();
-
-	sizing_cache_buttons_width = w - tc_field_and_buttons_separation;
-	sizing_cache_buttons_vertical_separation =
-		CLAMP(tc_buttons_vertical_separation, 0, size.height);
-	sizing_cache_buttons_left = is_layout_rtl() ? 0 : size.width - sizing_cache_buttons_width;
-	sizing_cache_button_up_height = (size.height - sizing_cache_buttons_vertical_separation) / 2;
-	sizing_cache_button_down_height =
-		size.height - sizing_cache_button_up_height - sizing_cache_buttons_vertical_separation;
-	sizing_cache_second_button_top = size.height - sizing_cache_button_down_height;
-
-	sizing_cache_buttons_separator_top = sizing_cache_button_up_height;
-	sizing_cache_field_and_buttons_separator_left =
-		is_layout_rtl() ? sizing_cache_buttons_width
-						: size.width - sizing_cache_buttons_block_width;
-	sizing_cache_field_and_buttons_separator_width = tc_field_and_buttons_separation;
-}
-
-inline int SpinBox::_get_widest_button_icon_width()
-{
-	int max = 0;
-#ifndef DISABLE_DEPRECATED
-	max = MAX(max, tc_updown_icon->get_width());
-#endif
-	max = MAX(max, tc_up_icon->get_width());
-	max = MAX(max, tc_up_hover_icon->get_width());
-	max = MAX(max, tc_up_pressed_icon->get_width());
-	max = MAX(max, tc_up_disabled_icon->get_width());
-	max = MAX(max, tc_down_icon->get_width());
-	max = MAX(max, tc_down_hover_icon->get_width());
-	max = MAX(max, tc_down_pressed_icon->get_width());
-	max = MAX(max, tc_down_disabled_icon->get_width());
-	return max;
-}
-
-void SpinBox::set_horizontal_alignment(HorizontalAlignment p_alignment)
-{
-	line_edit->set_horizontal_alignment(p_alignment);
-}
-
-HorizontalAlignment SpinBox::get_horizontal_alignment() const
-{
-	return line_edit->get_horizontal_alignment();
-}
-
-void SpinBox::set_suffix(const String& p_suffix)
-{
-	if (suffix == p_suffix) {
-		return;
-	}
-
-	suffix = p_suffix;
-	_update_text();
-}
-
-String SpinBox::get_suffix() const { return suffix; }
-
-void SpinBox::set_prefix(const String& p_prefix)
-{
-	if (prefix == p_prefix) {
-		return;
-	}
-
-	prefix = p_prefix;
-	_update_text();
-}
-
-String SpinBox::get_prefix() const { return prefix; }
-
-bool SpinBox::get_update_on_text_changed() const { return update_on_text_changed; }
-
-void SpinBox::set_select_all_on_focus(bool p_enabled)
-{
-	line_edit->set_select_all_on_focus(p_enabled);
-}
-
-bool SpinBox::is_select_all_on_focus() const { return line_edit->is_select_all_on_focus(); }
-
-bool SpinBox::is_editable() const { return line_edit->is_editable(); }
-
-void SpinBox::apply() { _text_submitted(line_edit->get_text()); }
-
-void SpinBox::set_custom_arrow_step(double p_custom_arrow_step)
-{
-	custom_arrow_step = p_custom_arrow_step;
-}
-
-double SpinBox::get_custom_arrow_step() const { return custom_arrow_step; }
-
-void SpinBox::set_custom_arrow_round(bool p_round) { custom_arrow_round = p_round; }
-
-bool SpinBox::is_custom_arrow_rounding() const { return custom_arrow_round; }
-
-void SpinBox::_value_changed(double p_value)
-{
-	_update_buttons_state_for_current_value();
-}
-
-void SpinBox::_update_text(bool p_only_update_if_value_changed) {}
-
-void SpinBox::_text_submitted(String const&) {}
-
-void SpinBox::set_editable(bool) {}
-
-void SpinBox::_update_buttons_state_for_current_value() {}
-
-// --- scroll_bar.cpp ---
-
-bool ScrollBar::focus_by_default = false;
-
-void ScrollBar::set_can_focus_by_default(bool p_can_focus) { focus_by_default = p_can_focus; }
-
-double ScrollBar::get_grabber_min_size() const
-{
-	Ref<StyleBox> grabber = tc_grabber_style;
-	Size2 gminsize = grabber->get_minimum_size();
-	return (orientation == VERTICAL) ? gminsize.height : gminsize.width;
-}
-
-double ScrollBar::get_grabber_size() const
-{
-	float range = get_max() - get_min();
-	if (range <= 0) {
-		return 0;
-	}
-
-	float page = (get_page() > 0) ? get_page() : 0;
-	double area_size = get_area_size();
-	double grabber_size = page / range * area_size;
-	return grabber_size + get_grabber_min_size();
-}
-
-double ScrollBar::get_area_size() const
-{
-	switch (orientation) {
-	case VERTICAL: {
-		double area = get_size().height;
-		area -= tc_scroll_style->get_minimum_size().height;
-		area -= tc_increment_icon->get_height();
-		area -= tc_decrement_icon->get_height();
-		area -= get_grabber_min_size();
-		return area;
-	} break;
-	case HORIZONTAL: {
-		double area = get_size().width;
-		area -= tc_scroll_style->get_minimum_size().width;
-		area -= tc_increment_icon->get_width();
-		area -= tc_decrement_icon->get_width();
-		area -= get_grabber_min_size();
-		return area;
-	} break;
-	default: {
-		return 0.0;
-	}
-	}
-}
-
-double ScrollBar::get_grabber_offset() const { return get_area_size() * get_as_ratio(); }
-
-Size2 ScrollBar::get_minimum_size() const
-{
-	Ref<Texture2D> incr = tc_increment_icon;
-	Ref<Texture2D> decr = tc_decrement_icon;
-	Ref<StyleBox> bg = tc_scroll_style;
-	Size2 minsize;
-
-	if (orientation == VERTICAL) {
-		int padding_left = MAX(tc_padding_left, 0);
-		int padding_right = MAX(tc_padding_right, 0);
-		minsize.width = MAX(incr->get_size().width, bg->get_minimum_size().width);
-		minsize.width += padding_left + padding_right;
-		minsize.height += incr->get_size().height;
-		minsize.height += decr->get_size().height;
-		minsize.height += bg->get_minimum_size().height;
-		minsize.height += get_grabber_min_size();
-	}
-
-	if (orientation == HORIZONTAL) {
-		int padding_top = MAX(tc_padding_top, 0);
-		int padding_bottom = MAX(tc_padding_bottom, 0);
-		minsize.height = MAX(incr->get_size().height, bg->get_minimum_size().height);
-		minsize.height += padding_top + padding_bottom;
-		minsize.width += incr->get_size().width;
-		minsize.width += decr->get_size().width;
-		minsize.width += bg->get_minimum_size().width;
-		minsize.width += get_grabber_min_size();
-	}
-
-	return minsize;
-}
-
-void ScrollBar::scroll(double p_amount) { scroll_to(get_value() + p_amount); }
-
-void ScrollBar::scroll_to(double p_position) {}
-
-void ScrollBar::set_custom_step(float p_custom_step) { custom_step = p_custom_step; }
-
-float ScrollBar::get_custom_step() const { return custom_step; }
-
-void ScrollBar::_drag_node_input(const InputEvent& p_input)
-{
-	if (!drag_node_enabled) {
-		return;
-	}
-
-	if (p_input.type == InputEventType::MOUSE_BUTTON) {
-		if (p_input.mouse_button.button_index != MouseButton::LEFT) {
-			return;
-		}
-
-		if (p_input.is_pressed()) {
-			drag_node_speed = Vector2();
-			drag_node_accum = Vector2();
-			last_drag_node_accum = Vector2();
-			drag_node_from = Vector2(orientation == HORIZONTAL ? get_value() : 0,
-				orientation == VERTICAL ? get_value() : 0);
-			drag_node_touching = DisplayServer::is_touchscreen_available();
-			drag_node_touching_deaccel = false;
-			time_since_motion = 0;
-
-			if (drag_node_touching) {
-				set_process_internal(true);
-				time_since_motion = 0;
-			}
-		}
-		else if (drag_node_touching) {
-			if (drag_node_speed == Vector2()) {
-				drag_node_touching_deaccel = false;
-				drag_node_touching = false;
-				set_process_internal(false);
-			}
-			else {
-				drag_node_touching_deaccel = true;
-			}
-		}
-	}
-
-	if (p_input.type == InputEventType::MOUSE_MOTION) {
-		if (drag_node_touching && !drag_node_touching_deaccel) {
-			Vector2 motion = p_input.mouse_motion.relative;
-
-			drag_node_accum -= motion;
-			Vector2 diff = drag_node_from + drag_node_accum;
-
-			if (orientation == HORIZONTAL) {
-				scroll_to(diff.x);
-			}
-
-			if (orientation == VERTICAL) {
-				scroll_to(diff.y);
-			}
-
-			time_since_motion = 0;
-		}
-	}
-}
-
-NodePath ScrollBar::get_drag_node() const { return drag_node_path; }
-
-void ScrollBar::set_drag_node_enabled(bool p_enable) { drag_node_enabled = p_enable; }
-
-void ScrollBar::set_smooth_scroll_enabled(bool p_enable) { smooth_scroll_enabled = p_enable; }
-
-bool ScrollBar::is_smooth_scroll_enabled() const { return smooth_scroll_enabled; }
-
-ScrollBar::ScrollBar(Orientation p_orientation)
-{
-	orientation = p_orientation;
-	if (orientation == HORIZONTAL) {
-		set_v_size_flags(0);
-	}
-	else {
-		set_h_size_flags(0);
-	}
-
-	if (focus_by_default) {
-		set_focus_mode(FOCUS_ALL);
-	}
-	else {
-		set_focus_mode(FOCUS_ACCESSIBILITY);
-	}
-	set_step(0);
-}
-
-ScrollBar::~ScrollBar() {}
-
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-#include <cfloat>
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-
-Size2 ScrollContainer::get_minimum_size() const { return _get_minimum_size(false); }
-
-Size2 ScrollContainer::get_desired_size() const { return _get_minimum_size(true); }
-
-Size2 ScrollContainer::get_inner_combined_maximum_size() const
-{
-	Size2 ms = Control::get_inner_combined_maximum_size();
-
-	if (tc_panel_style.is_valid()) {
-		ms -= tc_panel_style->get_minimum_size();
-	}
-
-	if (h_scroll && (_is_h_scroll_visible() || horizontal_scroll_mode == SCROLL_MODE_RESERVE)) {
-		ms.y -= h_scroll->get_minimum_size().y + tc_scrollbar_v_separation;
-	}
-	if (v_scroll && (_is_v_scroll_visible() || vertical_scroll_mode == SCROLL_MODE_RESERVE)) {
-		ms.x -= v_scroll->get_minimum_size().x + tc_scrollbar_h_separation;
-	}
-
-	return ms;
-}
-
-bool ScrollContainer::_is_h_scroll_visible() const
-{
-	// Scrolls may have been moved out for reasons.
-	return h_scroll && h_scroll->is_visible() && h_scroll->get_parent() == this;
-}
-
-bool ScrollContainer::_is_v_scroll_visible() const
-{
-	return v_scroll && v_scroll->is_visible() && v_scroll->get_parent() == this;
-}
-
-Rect2 ScrollContainer::_get_margins() const
-{
-	float right_margin = tc_panel_style->get_margin(SIDE_RIGHT);
-	float left_margin = tc_panel_style->get_margin(SIDE_LEFT);
-	float top_margin = tc_panel_style->get_margin(SIDE_TOP);
-	float bottom_margin = tc_panel_style->get_margin(SIDE_BOTTOM);
-	if (draw_focus_border) {
-		// Only update margins if the focus style's margins don't fit into the panel style's
-		// margins.
-		float focus_margin = tc_focus_style->get_margin(SIDE_RIGHT);
-		if (focus_margin > right_margin) {
-			right_margin = focus_margin;
-		}
-		focus_margin = tc_focus_style->get_margin(SIDE_LEFT);
-		if (focus_margin > left_margin) {
-			left_margin = focus_margin;
-		}
-		focus_margin = tc_focus_style->get_margin(SIDE_TOP);
-		if (focus_margin > top_margin) {
-			top_margin = focus_margin;
-		}
-		focus_margin = tc_focus_style->get_margin(SIDE_BOTTOM);
-		if (focus_margin > bottom_margin) {
-			bottom_margin = focus_margin;
-		}
-	}
-
-	return Rect2(left_margin, top_margin, right_margin, bottom_margin);
-}
-
-Rect2 ScrollContainer::_get_local_visible_rect() const
-{
-	const float side_margin = v_scroll->is_visible() ? v_scroll->get_size().x : 0.0f;
-	const float bottom_margin = h_scroll->is_visible() ? h_scroll->get_size().y : 0.0f;
-
-	Point2 origin = Point2(is_layout_rtl() ? side_margin : 0.0f, 0.0f);
-	Size2 size = Size2(get_size().x - side_margin, get_size().y - bottom_margin);
-
-	return Rect2(origin, size);
-}
-
-void ScrollContainer::_update_scrollbar_position()
-{
-	if (!_updating_scrollbars) {
-		return;
-	}
-
-	Rect2 margins = _get_margins();
-
-	Size2 hmin = h_scroll->is_visible() ? h_scroll->get_bound_minimum_size() : Size2();
-	Size2 vmin = v_scroll->is_visible() ? v_scroll->get_bound_minimum_size() : Size2();
-
-	int lmar = is_layout_rtl() ? margins.size.x : margins.position.x;
-	int rmar = is_layout_rtl() ? margins.position.x : margins.size.x;
-
-	h_scroll->set_anchor_and_offset(SIDE_LEFT, ANCHOR_BEGIN, lmar);
-	h_scroll->set_anchor_and_offset(SIDE_RIGHT, ANCHOR_END, -rmar - vmin.width);
-	h_scroll->set_anchor_and_offset(SIDE_TOP, ANCHOR_END, -hmin.height - margins.size.y);
-	h_scroll->set_anchor_and_offset(SIDE_BOTTOM, ANCHOR_END, -margins.size.y);
-
-	v_scroll->set_anchor_and_offset(SIDE_LEFT, ANCHOR_END, -vmin.width - rmar);
-	v_scroll->set_anchor_and_offset(SIDE_RIGHT, ANCHOR_END, -rmar);
-	v_scroll->set_anchor_and_offset(SIDE_TOP, ANCHOR_BEGIN, margins.position.y);
-	v_scroll->set_anchor_and_offset(SIDE_BOTTOM, ANCHOR_END, -hmin.height - margins.size.y);
-
-	_updating_scrollbars = false;
-}
-
-void ScrollContainer::set_h_scroll(int p_pos)
-{
-	h_scroll->set_value(p_pos);
-	_cancel_drag();
-}
-
-int ScrollContainer::get_h_scroll() const { return h_scroll->get_value(); }
-
-void ScrollContainer::set_v_scroll(int p_pos)
-{
-	v_scroll->set_value(p_pos);
-	_cancel_drag();
-}
-
-int ScrollContainer::get_v_scroll() const { return v_scroll->get_value(); }
-
-void ScrollContainer::set_horizontal_custom_step(float p_custom_step)
-{
-	h_scroll->set_custom_step(p_custom_step);
-}
-
-float ScrollContainer::get_horizontal_custom_step() const { return h_scroll->get_custom_step(); }
-
-void ScrollContainer::set_vertical_custom_step(float p_custom_step)
-{
-	v_scroll->set_custom_step(p_custom_step);
-}
-
-float ScrollContainer::get_vertical_custom_step() const { return v_scroll->get_custom_step(); }
-
-ScrollContainer::ScrollMode ScrollContainer::get_horizontal_scroll_mode() const
-{
-	return horizontal_scroll_mode;
-}
-
-ScrollContainer::ScrollMode ScrollContainer::get_vertical_scroll_mode() const
-{
-	return vertical_scroll_mode;
-}
-
-void ScrollContainer::set_scroll_horizontal_by_default(bool p_enable)
-{
-	scroll_horizontal_by_default = p_enable;
-}
-
-bool ScrollContainer::is_scroll_horizontal_by_default() const
-{
-	return scroll_horizontal_by_default;
-}
-
-int ScrollContainer::get_deadzone() const { return deadzone; }
-
-void ScrollContainer::set_deadzone(int p_deadzone) { deadzone = p_deadzone; }
-
-ScrollContainer::ScrollHintMode ScrollContainer::get_scroll_hint_mode() const
-{
-	return scroll_hint_mode;
-}
-
-void ScrollContainer::set_tile_scroll_hint(bool p_enable)
-{
-	if (tile_scroll_hint == p_enable) {
-		return;
-	}
-
-	scroll_hint_top_left->set_stretch_mode(
-		p_enable ? TextureRect::STRETCH_TILE : TextureRect::STRETCH_SCALE);
-	scroll_hint_bottom_right->set_stretch_mode(
-		p_enable ? TextureRect::STRETCH_TILE : TextureRect::STRETCH_SCALE);
-
-	tile_scroll_hint = p_enable;
-}
-
-bool ScrollContainer::is_scroll_hint_tiled() { return tile_scroll_hint; }
-
-bool ScrollContainer::is_following_focus() const { return follow_focus; }
-
-void ScrollContainer::set_follow_focus(bool p_follow) { follow_focus = p_follow; }
-
-void ScrollContainer::set_scroll_on_drag_hover(bool p_scroll) { scroll_on_drag_hover = p_scroll; }
-
-ScrollBar* ScrollContainer::get_h_scroll_bar() { return h_scroll; }
-
-ScrollBar* ScrollContainer::get_v_scroll_bar() { return v_scroll; }
-
-PackedStringArray ScrollContainer::get_configuration_warnings() const { return PackedStringArray(); }
-
-void ScrollContainer::set_draw_focus_border(bool p_draw)
-{
-	if (draw_focus_border == p_draw) {
-		return;
-	}
-	draw_focus_border = p_draw;
-	if (is_ready()) {
-		_reposition_children();
-	}
-}
-
-bool ScrollContainer::get_draw_focus_border() { return draw_focus_border; }
-
-bool ScrollContainer::child_has_focus()
-{
-	const Control* focus_owner = get_viewport() ? get_viewport()->gui_get_focus_owner() : nullptr;
-	return focus_owner && focus_owner->has_focus(true) && is_ancestor_of(focus_owner);
-}
-
-Size2 ScrollContainer::_get_minimum_size(bool) const { return Size2(); }
-
-void ScrollContainer::_cancel_drag() {}
-
-void ScrollContainer::_reposition_children() {}
-
-void ScrollContainer::ensure_control_visible(Control*) {}
-
-// --- split_container.cpp ---
-
-String SplitContainerDragger::_get_accessibility_name() const { return RTR("Drag to resize"); }
-
-SplitContainerDragger::SplitContainerDragger() { set_focus_mode(FOCUS_ACCESSIBILITY); }
-
-Ref<Texture2D> SplitContainer::_get_grabber_icon() const
-{
-	if (vertical) {
-		return tc_grabber_icon_v.is_valid() ? tc_grabber_icon_v
-													 : tc_grabber_icon;
-	}
-	else {
-		return tc_grabber_icon_h.is_valid() ? tc_grabber_icon_h
-													 : tc_grabber_icon;
-	}
-}
-
-Ref<Texture2D> SplitContainer::_get_touch_dragger_icon() const
-{
-	if (vertical) {
-		return tc_touch_dragger_icon_v.is_valid() ? tc_touch_dragger_icon_v
-														   : tc_touch_dragger_icon;
-	}
-	else {
-		return tc_touch_dragger_icon_h.is_valid() ? tc_touch_dragger_icon_h
-														   : tc_touch_dragger_icon;
-	}
-}
-
-int SplitContainer::_get_separation() const
-{
-	if (dragger_visibility == DRAGGER_HIDDEN_COLLAPSED) {
-		return 0;
-	}
-
-	if (touch_dragger_enabled) {
-		return tc_separation;
-	}
-	// DRAGGER_VISIBLE or DRAGGER_HIDDEN.
-	Ref<Texture2D> g = _get_grabber_icon();
-	return MAX(tc_separation, vertical ? g->get_height() : g->get_width());
-}
-
-Point2i SplitContainer::_get_valid_range(int p_dragger_index) const
-{
-	ERR_FAIL_INDEX_V(p_dragger_index, (int)dragger_positions.size(), Point2i());
-	const int axis = vertical ? 1 : 0;
-	const int sep = _get_separation();
-
-	// Sum the minimum sizes on the left and right sides of the dragger.
-	Point2i position_range = Point2i(0, (int)get_size()[axis]);
-	position_range.x += sep * p_dragger_index;
-	position_range.y -= sep * ((int)dragger_positions.size() - p_dragger_index);
-
-	int max_left = sep * p_dragger_index;
-	int max_right = sep * ((int)dragger_positions.size() - p_dragger_index);
-	bool has_left_max = true;
-	bool has_right_max = true;
-
-	for (int i = 0; i < (int)valid_children.size(); i++) {
-		Control* child = valid_children[i];
-		ERR_FAIL_NULL_V(child, Point2i());
-		int max_size = (int)child->get_combined_maximum_size()[axis];
-		if (i <= p_dragger_index) {
-			position_range.x += (int)child->get_bound_minimum_size()[axis];
-			if (has_left_max) {
-				if (max_size >= 0) {
-					max_left += max_size;
-				}
-				else {
-					has_left_max = false;
-				}
-			}
-		}
-		else if (i > p_dragger_index) {
-			position_range.y -= (int)child->get_bound_minimum_size()[axis];
-			if (has_right_max) {
-				if (max_size >= 0) {
-					max_right += max_size;
-				}
-				else {
-					has_right_max = false;
-				}
-			}
-		}
-	}
-
-	if (has_left_max) {
-		position_range.y = MIN(position_range.y, max_left);
-	}
-	if (has_right_max) {
-		position_range.x = MAX(position_range.x, (int)get_size()[axis] - max_right);
-	}
-
-	return position_range;
-}
-
-PackedInt32Array SplitContainer::_get_desired_sizes() const
-{
-	ERR_FAIL_COND_V((int)default_dragger_positions.size() != split_offsets.size() ||
-						(int)valid_children.size() - 1 != split_offsets.size(),
-		PackedInt32Array());
-	PackedInt32Array desired_sizes;
-	desired_sizes.resize_uninitialized((int)valid_children.size());
-
-	const int sep = _get_separation();
-	const int axis = vertical ? 1 : 0;
-
-	int desired_start_pos = 0;
-	for (int i = 0; i < (int)valid_children.size() - 1; i++) {
-		const int desired_end_pos = default_dragger_positions[i] + split_offsets[i];
-		desired_sizes.write[i] = desired_end_pos - desired_start_pos;
-		desired_start_pos = desired_end_pos + sep;
-	}
-	desired_sizes.write[(int)valid_children.size() - 1] = (int)get_size()[axis] - desired_start_pos;
-
-	return desired_sizes;
-}
-
-void SplitContainer::_update_dragger_positions(int p_clamp_index)
-{
-	if (p_clamp_index != -1) {
-		ERR_FAIL_INDEX(p_clamp_index, (int)dragger_positions.size());
-	}
-
-	const int sep = _get_separation();
-	const int axis = vertical ? 1 : 0;
-	const int size = (int)get_size()[axis];
-
-	dragger_positions.resize(default_dragger_positions.size());
-
-	if (split_offsets.size() < (int)default_dragger_positions.size() || split_offsets.is_empty()) {
-		split_offsets.resize_initialized(MAX(1, (int)default_dragger_positions.size()));
-	}
-
-	if (collapsed) {
-		for (int i = 0; i < (int)dragger_positions.size(); i++) {
-			dragger_positions[i] = default_dragger_positions[i];
-			const Point2i valid_range = _get_valid_range(i);
-			dragger_positions[i] = CLAMP(dragger_positions[i], valid_range.x, valid_range.y);
-			if (p_clamp_index != -1) {
-				split_offsets.write[i] = dragger_positions[i] - default_dragger_positions[i];
-			}
-			if (!vertical && is_layout_rtl()) {
-				dragger_positions[i] = size - dragger_positions[i] - sep;
-			}
-		}
-		return;
-	}
-
-	// Use split_offsets to find the desired dragger positions.
-	for (int i = 0; i < (int)dragger_positions.size(); i++) {
-		// Clamp the desired position to acceptable values.
-		const Point2i valid_range = _get_valid_range(i);
-		dragger_positions[i] =
-			CLAMP(default_dragger_positions[i] + split_offsets[i], valid_range.x, valid_range.y);
-	}
-
-	// Prevent overlaps.
-	if (p_clamp_index == -1) {
-		// Check each dragger with the one to the right of it.
-		for (int i = 0; i < (int)dragger_positions.size() - 1; i++) {
-			const int check_min_size = (int)valid_children[i + 1]->get_bound_minimum_size()[axis];
-			const int push_pos = dragger_positions[i] + sep + check_min_size;
-			if (dragger_positions[i + 1] < push_pos) {
-				dragger_positions[i + 1] = push_pos;
-				const Point2i valid_range = _get_valid_range(i);
-				dragger_positions[i] = CLAMP(dragger_positions[i], valid_range.x, valid_range.y);
-			}
-		}
-	}
-	else {
-		// Prioritize the active dragger.
-		const int dragging_position = dragger_positions[p_clamp_index];
-
-		// Propagate constraints to the left.
-		for (int i = p_clamp_index - 1; i >= 0; i--) {
-			const int right_dragger_position =
-				i == p_clamp_index - 1 ? dragging_position : dragger_positions[i + 1];
-			const int min_size = (int)valid_children[i + 1]->get_bound_minimum_size()[axis];
-			const int max_position = right_dragger_position - sep - min_size;
-			if (dragger_positions[i] > max_position) {
-				dragger_positions[i] = max_position;
-			}
-
-			const int max_size = (int)valid_children[i + 1]->get_combined_maximum_size()[axis];
-			if (max_size >= 0) {
-				const int min_position = right_dragger_position - sep - max_size;
-				if (dragger_positions[i] < min_position) {
-					dragger_positions[i] = min_position;
-				}
-			}
-		}
-
-		// Propagate constraints to the right.
-		for (int i = p_clamp_index + 1; i < (int)dragger_positions.size(); i++) {
-			const int left_dragger_position =
-				i == p_clamp_index + 1 ? dragging_position : dragger_positions[i - 1];
-			const int min_size = (int)valid_children[i]->get_bound_minimum_size()[axis];
-			const int min_position = left_dragger_position + sep + min_size;
-			if (dragger_positions[i] < min_position) {
-				dragger_positions[i] = min_position;
-			}
-
-			const int max_size = (int)valid_children[i]->get_combined_maximum_size()[axis];
-			if (max_size >= 0) {
-				const int max_position = left_dragger_position + sep + max_size;
-				if (dragger_positions[i] > max_position) {
-					dragger_positions[i] = max_position;
-				}
-			}
-		}
-	}
-
-	// Clamp the split_offset if requested.
-	if (p_clamp_index != -1) {
-		for (int i = 0; i < (int)dragger_positions.size(); i++) {
-			split_offsets.write[i] = dragger_positions[i] - default_dragger_positions[i];
-		}
-	}
-
-	// Invert if rtl.
-	if (!vertical && is_layout_rtl()) {
-		for (int i = 0; i < (int)dragger_positions.size(); i++) {
-			dragger_positions[i] = size - dragger_positions[i] - sep;
-		}
-	}
-}
-
-void SplitContainer::add_child_notify(Node* p_child) {}
-
-Size2 SplitContainer::_get_minimum_size(bool p_use_desired_sizes) const
-{
-	const int sep = _get_separation();
-	const int axis = vertical ? 1 : 0;
-	const int other_axis = vertical ? 0 : 1;
-
-	Size2i minimum;
-
-	if (valid_children.size() >= 2u) {
-		minimum[axis] += sep * ((int)valid_children.size() - 1);
-	}
-
-	for (const Control* child : valid_children) {
-		const Size2 min_size =
-			p_use_desired_sizes ? child->get_bound_desired_size() : child->get_bound_minimum_size();
-		minimum[axis] += (int)min_size[axis];
-		minimum[other_axis] = (int)MAX(minimum[other_axis], min_size[other_axis]);
-	}
-
-	return minimum;
-}
-
-Size2 SplitContainer::get_minimum_size() const { return _get_minimum_size(false); }
-
-Size2 SplitContainer::get_desired_size() const { return _get_minimum_size(true); }
-
-void SplitContainer::_on_child_visibility_changed(Control* p_control)
-{
-	if (p_control->is_visible()) {
-		_add_valid_child(p_control);
-	}
-	else {
-		_remove_valid_child(p_control);
-	}
-}
-
-int SplitContainer::get_split_offset(int p_index) const
-{
-	ERR_FAIL_INDEX_V(p_index, split_offsets.size(), 0);
-	return split_offsets[p_index];
-}
-
-PackedInt32Array SplitContainer::get_split_offsets() const { return split_offsets; }
-
-SplitContainer::DraggerVisibility SplitContainer::get_dragger_visibility() const
-{
-	return dragger_visibility;
-}
-
-bool SplitContainer::is_collapsed() const { return collapsed; }
-
-bool SplitContainer::is_vertical() const { return vertical; }
-
-void SplitContainer::set_dragging_enabled(bool p_enabled)
-{
-	if (dragging_enabled == p_enabled) {
-		return;
-	}
-	dragging_enabled = p_enabled;
-	if (!dragging_enabled) {
-		for (SplitContainerDragger* dragger : dragging_area_controls) {
-			dragger->stop_dragging();
-		}
-	}
-	if (touch_dragger_enabled) {
-		for (SplitContainerDragger* dragger : dragging_area_controls) {
-			dragger->update_touch_dragger();
-		}
-	}
-	if (get_viewport()) {
-		get_viewport()->update_mouse_cursor_state();
-	}
-	_resort();
-}
-
-bool SplitContainer::is_dragging_enabled() const { return dragging_enabled; }
-
-Vector<int> SplitContainer::get_allowed_size_flags_horizontal() const
-{
-	Vector<int> flags;
-	flags.append(SIZE_FILL);
-	if (!vertical) {
-		flags.append(SIZE_EXPAND);
-	}
-	flags.append(SIZE_SHRINK_BEGIN);
-	flags.append(SIZE_SHRINK_CENTER);
-	flags.append(SIZE_SHRINK_END);
-	return flags;
-}
-
-Vector<int> SplitContainer::get_allowed_size_flags_vertical() const
-{
-	Vector<int> flags;
-	flags.append(SIZE_FILL);
-	if (vertical) {
-		flags.append(SIZE_EXPAND);
-	}
-	flags.append(SIZE_SHRINK_BEGIN);
-	flags.append(SIZE_SHRINK_CENTER);
-	flags.append(SIZE_SHRINK_END);
-	return flags;
-}
-
-int SplitContainer::get_drag_area_margin_begin() const { return drag_area_margin_begin; }
-
-int SplitContainer::get_drag_area_margin_end() const { return drag_area_margin_end; }
-
-int SplitContainer::get_drag_area_offset() const { return drag_area_offset; }
-
-bool SplitContainer::is_show_drag_area_enabled() const { return show_drag_area; }
-
-void SplitContainer::set_touch_dragger_enabled(bool p_enabled)
-{
-	if (touch_dragger_enabled == p_enabled) {
-		return;
-	}
-	touch_dragger_enabled = p_enabled;
-	for (SplitContainerDragger* dragger : dragging_area_controls) {
-		dragger->set_touch_dragger_enabled(p_enabled);
-	}
-}
-
-bool SplitContainer::is_touch_dragger_enabled() const { return touch_dragger_enabled; }
-
-void SplitContainer::set_drag_nested_intersections(bool p_enabled)
-{
-	if (drag_nested_intersections == p_enabled) {
-		return;
-	}
-	drag_nested_intersections = p_enabled;
-	if (!is_inside_tree()) {
-		return;
-	}
-	_update_nested_ancestors(!drag_nested_intersections);
-	if (drag_nested_intersections) {
-		_update_all_nested_descendents(this);
-	}
-	else {
-		_remove_nested_descendent(nullptr);
-	}
-}
-
-bool SplitContainer::is_dragging_nested_intersections() const { return drag_nested_intersections; }
-
-SplitContainer::SplitContainer(bool p_vertical)
-{
-	vertical = p_vertical;
-	split_offsets.push_back(0);
-
-	SplitContainerDragger* dragger = memnew(SplitContainerDragger);
-	dragging_area_controls.push_back(dragger);
-	add_child(dragger, false, Node::INTERNAL_MODE_BACK);
-}
-
-void SplitContainer::set_split_offset(int p_offset, int p_index) {}
-
-void SplitContainer::show_grabber_icon(int) {}
-
-void SplitContainer::_update_nested_ancestors(bool) {}
-
-void SplitContainer::_update_all_nested_descendents(Control*, Control*) {}
-
-void SplitContainer::set_drag_area_margin_begin(int) {}
-
-void SplitContainer::_resort() {}
-
-void SplitContainer::_remove_valid_child(Control*) {}
-
-void SplitContainer::_remove_nested_descendent(SplitContainer*) {}
-
-void SplitContainerDragger::update_touch_dragger() {}
-
-void SplitContainerDragger::stop_dragging() {}
-
-void SplitContainerDragger::set_touch_dragger_enabled(bool) {}
-
-void SplitContainer::clamp_split_offset(int) {}
-
-void SplitContainer::_add_valid_child(Control*) {}
-
-void SplitContainer::remove_child_notify(Node* p_child) {}
-
-void SplitContainer::move_child_notify(Node* p_child) {}
-
-Control::CursorShape SplitContainerDragger::get_cursor_shape(const Vector2& p_pos) const
-{
-	return Control::CURSOR_ARROW;
-}
-
-// --- split_container.compat.inc ---
-
-#ifndef DISABLE_DEPRECATED
-
-void SplitContainer::_clamp_split_offset_bind_compat_90411() { clamp_split_offset(0); }
-
-void SplitContainer::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
-
-// --- tab_bar.cpp ---
-
-static inline Color _select_color(const Color& p_override_color, const Color& p_default_color)
-{
-	return p_override_color.a > 0 ? p_override_color : p_default_color;
-}
-
-Size2 TabBar::get_minimum_size() const
-{
-	Size2 ms;
-	Size2 combined_max = get_combined_maximum_size();
-
-	int buttons_size = get_tab_count() > 1 ? tc_decrement_icon->get_width() +
-												 tc_increment_icon->get_width()
-										   : 0;
-
-	if (tabs.is_empty()) {
-		return ms;
-	}
-
-	int y_margin = MAX(MAX(MAX(tc_tab_unselected_style->get_minimum_size().height,
-							   tc_tab_hovered_style->get_minimum_size().height),
-						   tc_tab_selected_style->get_minimum_size().height),
-		tc_tab_disabled_style->get_minimum_size().height);
-	int max_tab_width = 0;
-
-	for (int i = 0; i < tabs.size(); i++) {
-		if (tabs[i].hidden) {
-			continue;
-		}
-
-		int ofs = ms.width;
-
-		Ref<StyleBox> style;
-		if (tabs[i].disabled) {
-			style = tc_tab_disabled_style;
-		}
-		else if (current == i) {
-			style = tc_tab_selected_style;
-		}
-		else if (hover == i) {
-			style = tc_tab_hovered_style;
-		}
-		else {
-			style = tc_tab_unselected_style;
-		}
-		ms.width += style->get_minimum_size().width;
-
-		if (tabs[i].icon.is_valid()) {
-			const Size2 icon_size = _get_tab_icon_size(i);
-			ms.height = MAX(ms.height, icon_size.height + y_margin);
-			ms.width += icon_size.width + tc_h_separation;
-		}
-
-		if (!tabs[i].text.is_empty()) {
-			ms.width += tabs[i].size_text + tc_h_separation;
-		}
-		ms.height = MAX(ms.height, tabs[i].text_buf->get_size().y + y_margin);
-
-		bool close_visible = cb_displaypolicy == CLOSE_BUTTON_SHOW_ALWAYS ||
-							 (cb_displaypolicy == CLOSE_BUTTON_SHOW_ACTIVE_ONLY && i == current);
-
-		if (tabs[i].right_button.is_valid()) {
-			Ref<Texture2D> rb = tabs[i].right_button;
-
-			if (close_visible) {
-				ms.width += tc_button_hl_style->get_minimum_size().width + rb->get_width();
-			}
-			else {
-				ms.width += tc_button_hl_style->get_margin(SIDE_LEFT) + rb->get_width() +
-							tc_h_separation;
-			}
-
-			ms.height = MAX(ms.height, rb->get_height() + y_margin);
-		}
-
-		if (close_visible) {
-			ms.width += tc_button_hl_style->get_margin(SIDE_LEFT) +
-						tc_close_icon->get_width() + tc_h_separation;
-
-			ms.height = MAX(ms.height, tc_close_icon->get_height() + y_margin);
-		}
-
-		if (ms.width - ofs > style->get_minimum_size().width) {
-			ms.width -= tc_h_separation;
-		}
-
-		if (i < tabs.size() - 1) {
-			ms.width += tc_tab_separation;
-		}
-
-		if (ms.width - ofs > max_tab_width) {
-			max_tab_width = ms.width - ofs;
-		}
-	}
-
-	if (clip_tabs) {
-		ms.width = max_tab_width + buttons_size;
-		if (combined_max.width >= 0) {
-			ms.width = MIN(ms.width, int(combined_max.width));
-		}
-	}
-	else if (combined_max.width >= 0) {
-		ms.width = MIN(ms.width, int(combined_max.width));
-	}
-
-	return ms;
-}
-
-RID TabBar::get_tab_accessibility_element(int p_tab) const
-{
-	RID ae = get_accessibility_element();
-	ERR_FAIL_COND_V(ae.is_null(), RID());
-
-	const Tab& item = tabs[p_tab];
-	if (item.accessibility_item_element.is_null()) {
-		item.accessibility_item_element = AccessibilityServer::create_sub_element(
-			ae, AccessibilityServerEnums::AccessibilityRole::ROLE_TAB);
-		item.accessibility_item_dirty = true;
-	}
-	return item.accessibility_item_element;
-}
-
-RID TabBar::get_focused_accessibility_element() const
-{
-	if (current == -1) {
-		return get_accessibility_element();
-	}
-	else {
-		const Tab& item = tabs[current];
-		return item.accessibility_item_element;
-	}
-}
-
-void TabBar::_draw_tab_drop(RID p_canvas_item)
-{
-	Vector2 size = get_size();
-	int x;
-	bool rtl = is_layout_rtl();
-
-	int closest_tab = get_closest_tab_idx_to_point(get_local_mouse_position());
-	if (closest_tab != -1) {
-		Rect2 tab_rect = get_tab_rect(closest_tab);
-		x = tab_rect.position.x;
-
-		// Only add the tab_separation if closest tab is not on the edge.
-		bool not_leftmost_tab =
-			-1 != (rtl ? get_next_available(closest_tab) : get_previous_available(closest_tab));
-		bool not_rightmost_tab =
-			-1 != (rtl ? get_previous_available(closest_tab) : get_next_available(closest_tab));
-
-		// Calculate midpoint between tabs.
-		if (get_local_mouse_position().x > tab_rect.get_center().x) {
-			x += tab_rect.size.x;
-			if (not_rightmost_tab) {
-				x += Math::ceil(0.5f * tc_tab_separation);
-			}
-		}
-		else if (not_leftmost_tab) {
-			x -= Math::floor(0.5f * tc_tab_separation);
-		}
-	}
-	else {
-		if (rtl ^ (get_local_mouse_position().x < get_tab_rect(0).position.x)) {
-			x = get_tab_rect(0).position.x;
-			if (rtl) {
-				x += get_tab_rect(0).size.width;
-			}
-		}
-		else {
-			Rect2 tab_rect = get_tab_rect(get_tab_count() - 1);
-
-			x = tab_rect.position.x;
-			if (!rtl) {
-				x += tab_rect.size.width;
-			}
-		}
-	}
-
-	tc_drop_mark_icon->draw(p_canvas_item,
-		Point2(x - tc_drop_mark_icon->get_width() / 2,
-			(size.height - tc_drop_mark_icon->get_height()) / 2),
-		tc_drop_mark_color);
-}
-
-void TabBar::_draw_tab(Ref<StyleBox>& p_tab_style, const Color& p_font_color,
-	const Color& p_icon_color, int p_index, float p_x, bool p_focus)
-{
-	RID ci = get_canvas_item();
-	bool rtl = is_layout_rtl();
-
-	Rect2 sb_rect = Rect2(p_x, 0, tabs[p_index].size_cache, get_size().height);
-	if (tab_style_v_flip) {
-		draw_set_transform(
-			Point2(0.0, p_tab_style->get_draw_rect(sb_rect).size.y), 0.0, Size2(1.0, -1.0));
-	}
-	p_tab_style->draw(ci, sb_rect);
-	if (tab_style_v_flip) {
-		draw_set_transform(Point2(), 0.0, Size2(1.0, 1.0));
-	}
-	if (p_focus) {
-		Ref<StyleBox> focus_style = tc_tab_focus_style;
-		focus_style->draw(ci, sb_rect);
-	}
-
-	p_x += rtl ? tabs[p_index].size_cache - p_tab_style->get_margin(SIDE_LEFT)
-			   : p_tab_style->get_margin(SIDE_LEFT);
-
-	Size2i sb_ms = p_tab_style->get_minimum_size();
-
-	// Draw the icon.
-	Ref<Texture2D> icon = tabs[p_index].icon;
-	if (icon.is_valid()) {
-		const Size2 icon_size = _get_tab_icon_size(p_index);
-		const Point2 icon_pos = Point2i(rtl ? p_x - icon_size.width : p_x,
-			p_tab_style->get_margin(SIDE_TOP) +
-				((sb_rect.size.y - sb_ms.y) - icon_size.height) / 2);
-		icon->draw_rect(ci, Rect2(icon_pos, icon_size), false, p_icon_color);
-
-		p_x = rtl ? p_x - icon_size.width - tc_h_separation
-				  : p_x + icon_size.width + tc_h_separation;
-	}
-
-	// Draw the text.
-	if (!tabs[p_index].text.is_empty()) {
-		Point2i text_pos = Point2i(rtl ? p_x - tabs[p_index].size_text : p_x,
-			p_tab_style->get_margin(SIDE_TOP) +
-				((sb_rect.size.y - sb_ms.y) - tabs[p_index].text_buf->get_size().y) / 2);
-
-		if (tc_outline_size > 0 && tc_font_outline_color.a > 0) {
-			tabs[p_index].text_buf->draw_outline(
-				ci, text_pos, tc_outline_size, tc_font_outline_color);
-		}
-		tabs[p_index].text_buf->draw(ci, text_pos, p_font_color);
-
-		p_x = rtl ? p_x - tabs[p_index].size_text - tc_h_separation
-				  : p_x + tabs[p_index].size_text + tc_h_separation;
-	}
-
-	// Draw and calculate rect of the right button.
-	if (tabs[p_index].right_button.is_valid()) {
-		Ref<StyleBox> style = tc_button_hl_style;
-		Ref<Texture2D> rb = tabs[p_index].right_button;
-
-		Rect2 rb_rect;
-		rb_rect.size = style->get_minimum_size() + rb->get_size();
-		rb_rect.position.x = rtl ? p_x - rb_rect.size.width : p_x;
-		rb_rect.position.y =
-			p_tab_style->get_margin(SIDE_TOP) + ((sb_rect.size.y - sb_ms.y) - (rb_rect.size.y)) / 2;
-
-		tabs.write[p_index].rb_rect = rb_rect;
-
-		if (rb_hover == p_index) {
-			if (rb_pressing) {
-				tc_button_pressed_style->draw(ci, rb_rect);
-			}
-			else {
-				style->draw(ci, rb_rect);
-			}
-		}
-
-		rb->draw(ci, Point2i(rb_rect.position.x + style->get_margin(SIDE_LEFT),
-						 rb_rect.position.y + style->get_margin(SIDE_TOP)));
-
-		p_x = rtl ? rb_rect.position.x : rb_rect.position.x + rb_rect.size.width;
-	}
-	else {
-		tabs.write[p_index].rb_rect = Rect2();
-	}
-
-	// Draw and calculate rect of the close button.
-	if (cb_displaypolicy == CLOSE_BUTTON_SHOW_ALWAYS ||
-		(cb_displaypolicy == CLOSE_BUTTON_SHOW_ACTIVE_ONLY && p_index == current)) {
-		Ref<StyleBox> style = tc_button_hl_style;
-		Ref<Texture2D> cb = tc_close_icon;
-
-		Rect2 cb_rect;
-		cb_rect.size = style->get_minimum_size() + cb->get_size();
-		cb_rect.position.x = rtl ? p_x - cb_rect.size.width : p_x;
-		cb_rect.position.y =
-			p_tab_style->get_margin(SIDE_TOP) + ((sb_rect.size.y - sb_ms.y) - (cb_rect.size.y)) / 2;
-
-		tabs.write[p_index].cb_rect = cb_rect;
-
-		if (!tabs[p_index].disabled && cb_hover == p_index) {
-			if (cb_pressing) {
-				tc_button_pressed_style->draw(ci, cb_rect);
-			}
-			else {
-				style->draw(ci, cb_rect);
-			}
-		}
-
-		cb->draw(ci, Point2i(cb_rect.position.x + style->get_margin(SIDE_LEFT),
-						 cb_rect.position.y + style->get_margin(SIDE_TOP)));
-	}
-	else {
-		tabs.write[p_index].cb_rect = Rect2();
-	}
-}
-
-int TabBar::get_tab_count() const { return tabs.size(); }
-
-int TabBar::get_current_tab() const { return current; }
-
-int TabBar::get_previous_tab() const { return previous; }
-
-int TabBar::get_hovered_tab() const { return hover; }
-
-int TabBar::get_previous_available(int p_idx) const
-{
-	ERR_FAIL_COND_V(p_idx < -1 || p_idx > get_tab_count(), -1);
-	const int idx = p_idx == -1 ? get_current_tab() : p_idx;
-	const int offset_end = idx + 1;
-	for (int i = 1; i < offset_end; i++) {
-		int target_tab = idx - i;
-		if (target_tab < 0) {
-			target_tab += get_tab_count();
-		}
-		if (!is_tab_disabled(target_tab) && !is_tab_hidden(target_tab)) {
-			return target_tab;
-		}
-	}
-	return -1;
-}
-
-int TabBar::get_next_available(int p_idx) const
-{
-	ERR_FAIL_COND_V(p_idx < -1 || p_idx > get_tab_count(), -1);
-	const int idx = p_idx == -1 ? get_current_tab() : p_idx;
-	const int offset_end = get_tab_count() - idx;
-	for (int i = 1; i < offset_end; i++) {
-		int target_tab = (idx + i) % get_tab_count();
-		if (!is_tab_disabled(target_tab) && !is_tab_hidden(target_tab)) {
-			return target_tab;
-		}
-	}
-	return -1;
-}
-
-bool TabBar::select_previous_available()
-{
-	const int previous_available = get_previous_available();
-	if (previous_available != -1) {
-		set_current_tab(previous_available);
-	}
-	return previous_available != -1;
-}
-
-bool TabBar::select_next_available()
-{
-	const int next_available = get_next_available();
-	if (next_available != -1) {
-		set_current_tab(next_available);
-	}
-	return next_available != -1;
-}
-
-int TabBar::get_tab_offset() const { return offset; }
-
-bool TabBar::get_offset_buttons_visible() const { return buttons_visible; }
-
-String TabBar::get_tab_title(int p_tab) const
-{
-	ERR_FAIL_INDEX_V(p_tab, tabs.size(), "");
-	return tabs[p_tab].text;
-}
-
-void TabBar::set_tab_tooltip(int p_tab, const String& p_tooltip)
-{
-	ERR_FAIL_INDEX(p_tab, tabs.size());
-	tabs.write[p_tab].tooltip = p_tooltip;
-	queue_accessibility_update();
-}
-
-String TabBar::get_tab_tooltip(int p_tab) const
-{
-	ERR_FAIL_INDEX_V(p_tab, tabs.size(), "");
-	return tabs[p_tab].tooltip;
-}
-
-Control::TextDirection TabBar::get_tab_text_direction(int p_tab) const
-{
-	ERR_FAIL_INDEX_V(p_tab, tabs.size(), Control::TEXT_DIRECTION_INHERITED);
-	return tabs[p_tab].text_direction;
-}
-
-String TabBar::get_tab_language(int p_tab) const
-{
-	ERR_FAIL_INDEX_V(p_tab, tabs.size(), "");
-	return tabs[p_tab].language;
-}
-
-Ref<Texture2D> TabBar::get_tab_icon(int p_tab) const
-{
-	ERR_FAIL_INDEX_V(p_tab, tabs.size(), Ref<Texture2D>());
-	return tabs[p_tab].icon;
-}
-
-int TabBar::get_tab_icon_max_width(int p_tab) const
-{
-	ERR_FAIL_INDEX_V(p_tab, tabs.size(), 0);
-	return tabs[p_tab].icon_max_width;
-}
-
-Color TabBar::get_font_color_override(int p_tab, DrawMode p_draw_mode) const
-{
-	ERR_FAIL_INDEX_V(p_tab, tabs.size(), Color());
-	ERR_FAIL_INDEX_V(p_draw_mode, DrawMode::DRAW_MAX, Color());
-
-	return tabs[p_tab].font_color_overrides[p_draw_mode];
-}
-
-bool TabBar::is_tab_disabled(int p_tab) const
-{
-	ERR_FAIL_INDEX_V(p_tab, tabs.size(), false);
-	return tabs[p_tab].disabled;
-}
-
-bool TabBar::is_tab_hidden(int p_tab) const
-{
-	ERR_FAIL_INDEX_V(p_tab, tabs.size(), false);
-	return tabs[p_tab].hidden;
-}
-
-Ref<Texture2D> TabBar::get_tab_button_icon(int p_tab) const
-{
-	ERR_FAIL_INDEX_V(p_tab, tabs.size(), Ref<Texture2D>());
-	return tabs[p_tab].right_button;
-}
-
-void TabBar::_update_cache(bool p_update_hover)
-{
-	if (tabs.is_empty()) {
-		buttons_visible = false;
-		return;
-	}
-
-	Size2 combined_max = get_combined_maximum_size();
-	int combined_max_width = combined_max.width >= 0 ? int(combined_max.width) -
-														   tc_increment_icon->get_width() -
-														   tc_decrement_icon->get_width()
-													 : INT_MAX;
-	int effective_max_width =
-		max_width > 0 ? MIN(max_width, combined_max_width) : combined_max_width;
-
-	int limit =
-		combined_max.width > 0 ? MIN(combined_max.width, get_size().width) : get_size().width;
-	int limit_minus_buttons =
-		limit - tc_increment_icon->get_width() - tc_decrement_icon->get_width();
-
-	int w = 0;
-
-	max_drawn_tab = tabs.size() - 1;
-
-	for (int i = 0; i < tabs.size(); i++) {
-		tabs.write[i].text_buf->set_width(-1);
-		tabs.write[i].size_text = Math::ceil(tabs[i].text_buf->get_size().x);
-		tabs.write[i].size_cache = get_tab_width(i);
-		tabs.write[i].accessibility_item_dirty = true;
-
-		tabs.write[i].truncated = effective_max_width > 0 && effective_max_width < INT_MAX &&
-								  tabs[i].size_cache > effective_max_width;
-		if (tabs[i].truncated) {
-			int size_textless = tabs[i].size_cache - tabs[i].size_text;
-			int mw = MAX(size_textless, effective_max_width);
-
-			tabs.write[i].size_text = MAX(mw - size_textless, 1);
-			tabs.write[i].text_buf->set_width(tabs[i].size_text);
-			tabs.write[i].size_cache = size_textless + tabs[i].size_text;
-		}
-
-		if (i < offset || i > max_drawn_tab) {
-			tabs.write[i].ofs_cache = 0;
-			continue;
-		}
-
-		tabs.write[i].ofs_cache = w;
-
-		if (tabs[i].hidden) {
-			continue;
-		}
-
-		w += tabs[i].size_cache;
-
-		// Check if all tabs would fit inside the area.
-		if (clip_tabs && i > offset && (w > limit || (offset > 0 && w > limit_minus_buttons))) {
-			tabs.write[i].ofs_cache = 0;
-
-			w -= tabs[i].size_cache;
-			w -= tc_tab_separation;
-
-			max_drawn_tab = i - 1;
-
-			while (w > limit_minus_buttons && max_drawn_tab > offset) {
-				tabs.write[max_drawn_tab].ofs_cache = 0;
-
-				if (!tabs[max_drawn_tab].hidden) {
-					w -= tabs[max_drawn_tab].size_cache;
-					w -= tc_tab_separation;
-				}
-
-				max_drawn_tab--;
-			}
-		}
-		else if (i < tabs.size() - 1) {
-			// Only add the tab separation if this isn't the last tab drawn.
-			w += tc_tab_separation;
-		}
-	}
-
-	missing_right = max_drawn_tab < tabs.size() - 1;
-	buttons_visible = offset > 0 || missing_right;
-
-	if (tab_alignment == ALIGNMENT_LEFT) {
-		if (p_update_hover) {
-			_update_hover();
-		}
-		return;
-	}
-
-	if (tab_alignment == ALIGNMENT_CENTER) {
-		w = ((buttons_visible ? limit_minus_buttons : limit) - w) / 2;
-	}
-	else if (tab_alignment == ALIGNMENT_RIGHT) {
-		w = (buttons_visible ? limit_minus_buttons : limit) - w;
-	}
-
-	for (int i = offset; i <= max_drawn_tab; i++) {
-		if (!tabs[i].hidden) {
-			tabs.write[i].ofs_cache = w;
-
-			w += tabs[i].size_cache;
-			w += tc_tab_separation;
-		}
-	}
-
-	if (p_update_hover) {
-		_update_hover();
-	}
-}
-
-Size2 TabBar::get_desired_size() const
-{
-	if (!clip_tabs || tabs.is_empty()) {
-		return Size2();
-	}
-	Size2 combined_max = get_combined_maximum_size();
-	if (combined_max.width < 0) {
-		return Size2();
-	}
-
-	int buttons_size = tabs.size() > 1 ? tc_decrement_icon->get_width() +
-											 tc_increment_icon->get_width()
-									   : 0;
-	int limit = int(combined_max.width);
-	int limit_minus_buttons = limit - buttons_size;
-
-	int w = 0;
-	bool overflowed = false;
-
-	// First pass: check if all tabs fit without buttons.
-	for (int i = offset; i < tabs.size(); i++) {
-		if (tabs[i].hidden) {
-			continue;
-		}
-
-		int next_w = w + tabs[i].size_cache;
-		if (i > offset) {
-			next_w += tc_tab_separation;
-		}
-
-		if (next_w > limit) {
-			overflowed = true;
-			break;
-		}
-
-		w = next_w;
-	}
-
-	// If buttons are needed, recompute against the reduced limit.
-	if (offset > 0 || overflowed) {
-		w = 0;
-		for (int i = offset; i < tabs.size(); i++) {
-			if (tabs[i].hidden) {
-				continue;
-			}
-
-			int next_w = w + tabs[i].size_cache;
-			if (i > offset) {
-				next_w += tc_tab_separation;
-			}
-
-			if (next_w > limit_minus_buttons) {
-				break;
-			}
-
-			w = next_w;
-		}
-	}
-
-	int desired = (offset > 0 || overflowed) ? w + buttons_size : w;
-	desired = MIN(desired, limit);
-
-	return Size2(desired, 0);
-}
-
-void TabBar::_hover_switch_timeout() { set_current_tab(hover); }
-
-int TabBar::get_tab_idx_at_point(const Point2& p_point) const
-{
-	if (tabs.is_empty()) {
-		return -1;
-	}
-
-	int hover_now = -1;
-
-	for (int i = offset; i <= max_drawn_tab; i++) {
-		if (!tabs[i].hidden) {
-			Rect2 rect = get_tab_rect(i);
-			if (rect.has_point(p_point)) {
-				hover_now = i;
-			}
-		}
-	}
-
-	return hover_now;
-}
-
-int TabBar::get_closest_tab_idx_to_point(const Point2& p_point) const
-{
-	if (tabs.is_empty()) {
-		return -1;
-	}
-
-	int closest_tab = get_tab_idx_at_point(p_point);
-	float closest_distance = FLT_MAX;
-
-	// Search along the x-axis since the TabBar is horizontal.
-	if (closest_tab == -1) {
-		for (int i = offset; i <= max_drawn_tab; i++) {
-			if (!tabs[i].hidden) {
-				float center = get_tab_rect(i).get_center().x;
-				float distance = Math::abs(center - p_point.x);
-				if (distance < closest_distance) {
-					closest_distance = distance;
-					closest_tab = i;
-				}
-			}
-		}
-	}
-
-	return closest_tab;
-}
-
-TabBar::AlignmentMode TabBar::get_tab_alignment() const { return tab_alignment; }
-
-bool TabBar::get_clip_tabs() const { return clip_tabs; }
-
-void TabBar::set_tab_style_v_flip(bool p_tab_style_v_flip)
-{
-	tab_style_v_flip = p_tab_style_v_flip;
-}
-
-int TabBar::get_tab_width(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, tabs.size(), 0);
-
-	Ref<StyleBox> style;
-
-	if (tabs[p_idx].disabled) {
-		style = tc_tab_disabled_style;
-	}
-	else if (current == p_idx) {
-		style = tc_tab_selected_style;
-		// Always pick the widest style between hovered and unselected, to avoid an infinite loop
-		// when switching tabs with the mouse.
-	}
-	else if (tc_tab_hovered_style->get_minimum_size().width >
-			   tc_tab_unselected_style->get_minimum_size().width) {
-		style = tc_tab_hovered_style;
-	}
-	else {
-		style = tc_tab_unselected_style;
-	}
-	int x = style->get_minimum_size().width;
-
-	if (tabs[p_idx].icon.is_valid()) {
-		const Size2 icon_size = _get_tab_icon_size(p_idx);
-		x += icon_size.width + tc_h_separation;
-	}
-
-	if (!tabs[p_idx].text.is_empty()) {
-		x += tabs[p_idx].size_text + tc_h_separation;
-	}
-
-	bool close_visible = cb_displaypolicy == CLOSE_BUTTON_SHOW_ALWAYS ||
-						 (cb_displaypolicy == CLOSE_BUTTON_SHOW_ACTIVE_ONLY && p_idx == current);
-
-	if (tabs[p_idx].right_button.is_valid()) {
-		Ref<StyleBox> btn_style = tc_button_hl_style;
-		Ref<Texture2D> rb = tabs[p_idx].right_button;
-
-		if (close_visible) {
-			x += btn_style->get_minimum_size().width + rb->get_width();
-		}
-		else {
-			x += btn_style->get_margin(SIDE_LEFT) + rb->get_width() + tc_h_separation;
-		}
-	}
-
-	if (close_visible) {
-		Ref<StyleBox> btn_style = tc_button_hl_style;
-		Ref<Texture2D> cb = tc_close_icon;
-		x += btn_style->get_margin(SIDE_LEFT) + cb->get_width() + tc_h_separation;
-	}
-
-	if (x > style->get_minimum_size().width) {
-		x -= tc_h_separation;
-	}
-
-	return x;
-}
-
-Size2 TabBar::_get_tab_icon_size(int p_index) const
-{
-	ERR_FAIL_INDEX_V(p_index, tabs.size(), Size2());
-	const TabBar::Tab& tab = tabs[p_index];
-	Size2 icon_size = tab.icon->get_size();
-
-	int icon_max_width = 0;
-	if (tc_icon_max_width > 0) {
-		icon_max_width = tc_icon_max_width;
-	}
-	if (tab.icon_max_width > 0 && (icon_max_width == 0 || tab.icon_max_width < icon_max_width)) {
-		icon_max_width = tab.icon_max_width;
-	}
-
-	if (icon_max_width > 0 && icon_size.width > icon_max_width) {
-		icon_size.height = icon_size.height * icon_max_width / icon_size.width;
-		icon_size.width = icon_max_width;
-	}
-
-	return icon_size;
-}
-
-bool TabBar::_can_deselect() const
-{
-	if (deselect_enabled) {
-		return true;
-	}
-	// All tabs must be disabled or hidden.
-	for (const Tab& tab : tabs) {
-		if (!tab.disabled && !tab.hidden) {
-			return false;
-		}
-	}
-	return true;
-}
-
-Rect2 TabBar::get_tab_rect(int p_tab) const
-{
-	ERR_FAIL_INDEX_V(p_tab, tabs.size(), Rect2());
-
-	if (is_layout_rtl()) {
-		return Rect2(get_size().width - tabs[p_tab].ofs_cache - tabs[p_tab].size_cache, 0,
-			tabs[p_tab].size_cache, get_size().height);
-	}
-	else {
-		return Rect2(tabs[p_tab].ofs_cache, 0, tabs[p_tab].size_cache, get_size().height);
-	}
-}
-
-void TabBar::set_close_with_middle_mouse(bool p_scroll_close)
-{
-	close_with_middle_mouse = p_scroll_close;
-}
-
-bool TabBar::get_close_with_middle_mouse() const { return close_with_middle_mouse; }
-
-TabBar::CloseButtonDisplayPolicy TabBar::get_tab_close_display_policy() const
-{
-	return cb_displaypolicy;
-}
-
-int TabBar::get_max_tab_width() const { return max_width; }
-
-void TabBar::set_scrolling_enabled(bool p_enabled) { scrolling_enabled = p_enabled; }
-
-bool TabBar::get_scrolling_enabled() const { return scrolling_enabled; }
-
-void TabBar::set_drag_to_rearrange_enabled(bool p_enabled)
-{
-	drag_to_rearrange_enabled = p_enabled;
-}
-
-bool TabBar::get_drag_to_rearrange_enabled() const { return drag_to_rearrange_enabled; }
-
-void TabBar::set_tabs_rearrange_group(int p_group_id) { tabs_rearrange_group = p_group_id; }
-
-int TabBar::get_tabs_rearrange_group() const { return tabs_rearrange_group; }
-
-void TabBar::set_scroll_to_selected(bool p_enabled)
-{
-	scroll_to_selected = p_enabled;
-	if (p_enabled) {
-		ensure_tab_visible(current);
-	}
-}
-
-bool TabBar::get_scroll_to_selected() const { return scroll_to_selected; }
-
-void TabBar::set_switch_on_drag_hover(bool p_enabled) { switch_on_drag_hover = p_enabled; }
-
-bool TabBar::get_switch_on_drag_hover() const { return switch_on_drag_hover; }
-
-void TabBar::set_select_with_rmb(bool p_enabled) { select_with_rmb = p_enabled; }
-
-bool TabBar::get_select_with_rmb() const { return select_with_rmb; }
-
-void TabBar::set_deselect_enabled(bool p_enabled)
-{
-	if (deselect_enabled == p_enabled) {
-		return;
-	}
-	deselect_enabled = p_enabled;
-	if (!deselect_enabled && current == -1 && !tabs.is_empty()) {
-		select_next_available();
-	}
-}
-
-bool TabBar::get_deselect_enabled() const { return deselect_enabled; }
-
-void TabBar::set_current_tab(int p_current) {}
-
-void TabBar::_update_hover() {}
-
-void TabBar::set_tab_button_icon(int, Ref<Texture2D> const&) {}
-
-void TabBar::set_tab_alignment(TabBar::AlignmentMode) {}
-
-void TabBar::set_clip_tabs(bool) {}
-
-void TabBar::ensure_tab_visible(int) {}
-
-// --- tab_container.cpp ---
-
-
-int TabContainer::_get_tab_height() const
-{
-	int height = 0;
-	if (tabs_visible && get_tab_count() > 0) {
-		height = tab_bar->get_minimum_size().height +
-				 tc_tabbar_style->get_margin(SIDE_TOP) +
-				 tc_tabbar_style->get_margin(SIDE_BOTTOM);
-	}
-
-	return height;
-}
-
-void TabContainer::_repaint()
-{
-	layout_pending_start();
-	_repaint_internal();
-}
-
-Vector<Control*> TabContainer::_get_tab_controls() const
-{
-	Vector<Control*> controls;
-	ERR_THREAD_GUARD_V(controls);
-
-	for (Node* child : iterate_children()) {
-		Control* control = _as_tab_control(child);
-		if (control) {
-			controls.push_back(control);
-		}
-	}
-	return controls;
-}
-
-void TabContainer::_drag_move_tab(int p_from_index, int p_to_index)
-{
-	move_child(get_tab_control(p_from_index), get_tab_control(p_to_index)->get_index(false));
-}
-
-TabBar* TabContainer::get_tab_bar() const { return tab_bar; }
-
-int TabContainer::get_tab_count() const { return tab_bar->get_tab_count(); }
-
-void TabContainer::set_current_tab(int p_current)
-{
-	if (!is_inside_tree()) {
-		setup_current_tab = p_current;
-		return;
-	}
-
-	tab_bar->set_current_tab(p_current);
-}
-
-int TabContainer::get_current_tab() const { return tab_bar->get_current_tab(); }
-
-int TabContainer::get_previous_tab() const { return tab_bar->get_previous_tab(); }
-
-bool TabContainer::select_previous_available() { return tab_bar->select_previous_available(); }
-
-bool TabContainer::select_next_available() { return tab_bar->select_next_available(); }
-
-void TabContainer::set_deselect_enabled(bool p_enabled)
-{
-	tab_bar->set_deselect_enabled(p_enabled);
-}
-
-bool TabContainer::get_deselect_enabled() const { return tab_bar->get_deselect_enabled(); }
-
-Control* TabContainer::get_tab_control(int p_idx) const
-{
-	if (p_idx < 0) {
-		return nullptr;
-	}
-	ERR_THREAD_GUARD_V(nullptr);
-
-	for (Node* child : iterate_children()) {
-		Control* control = _as_tab_control(child);
-		if (!control) {
-			continue;
-		}
-
-		if (p_idx > 0) {
-			p_idx--;
-		}
-		else {
-			return control;
-		}
-	}
-	return nullptr;
-}
-
-Control* TabContainer::get_current_tab_control() const
-{
-	return get_tab_control(tab_bar->get_current_tab());
-}
-
-int TabContainer::get_tab_idx_at_point(const Point2& p_point) const
-{
-	return tab_bar->get_tab_idx_at_point(p_point);
-}
-
-int TabContainer::get_tab_idx_from_control(Control* p_child) const
-{
-	ERR_FAIL_NULL_V(p_child, -1);
-	ERR_FAIL_COND_V(p_child->get_parent() != this, -1);
-	ERR_THREAD_GUARD_V(-1);
-
-	int idx = 0;
-	for (Node* child : iterate_children()) {
-		Control* control = _as_tab_control(child);
-		if (!control) {
-			continue;
-		}
-
-		if (control == p_child) {
-			return idx;
-		}
-		idx++;
-	}
-	return -1;
-}
-
-void TabContainer::set_tab_alignment(TabBar::AlignmentMode p_alignment)
-{
-	if (tab_bar->get_tab_alignment() == p_alignment) {
-		return;
-	}
-
-	tab_bar->set_tab_alignment(p_alignment);
-	_update_margins();
-}
-
-TabBar::AlignmentMode TabContainer::get_tab_alignment() const
-{
-	return tab_bar->get_tab_alignment();
-}
-
-TabContainer::TabPosition TabContainer::get_tabs_position() const { return tabs_position; }
-
-void TabContainer::set_tab_focus_mode(Control::FocusMode p_focus_mode)
-{
-	tab_bar->set_focus_mode(p_focus_mode);
-}
-
-Control::FocusMode TabContainer::get_tab_focus_mode() const { return tab_bar->get_focus_mode(); }
-
-void TabContainer::set_clip_tabs(bool p_clip_tabs) { tab_bar->set_clip_tabs(p_clip_tabs); }
-
-bool TabContainer::get_clip_tabs() const { return tab_bar->get_clip_tabs(); }
-
-bool TabContainer::are_tabs_visible() const { return tabs_visible; }
-
-#ifndef DISABLE_DEPRECATED
-void TabContainer::set_all_tabs_in_front(bool p_in_front)
-{
-	if (p_in_front) {
-		WARN_PRINT_ONCE("Due to internal changes, `all_tabs_in_front` doesn't do anything anymore, "
-						"as they're always in front.");
-	}
-}
-
-bool TabContainer::is_all_tabs_in_front() const { return false; }
-#endif
-
-String TabContainer::get_tab_title(int p_tab) const { return tab_bar->get_tab_title(p_tab); }
-
-void TabContainer::set_tab_tooltip(int p_tab, const String& p_tooltip)
-{
-	tab_bar->set_tab_tooltip(p_tab, p_tooltip);
-}
-
-String TabContainer::get_tab_tooltip(int p_tab) const { return tab_bar->get_tab_tooltip(p_tab); }
-
-Ref<Texture2D> TabContainer::get_tab_icon(int p_tab) const { return tab_bar->get_tab_icon(p_tab); }
-
-int TabContainer::get_tab_icon_max_width(int p_tab) const
-{
-	return tab_bar->get_tab_icon_max_width(p_tab);
-}
-
-bool TabContainer::is_tab_disabled(int p_tab) const { return tab_bar->is_tab_disabled(p_tab); }
-
-bool TabContainer::is_tab_hidden(int p_tab) const { return tab_bar->is_tab_hidden(p_tab); }
-
-void TabContainer::set_tab_button_icon(int p_tab, const Ref<Texture2D>& p_icon)
-{
-	tab_bar->set_tab_button_icon(p_tab, p_icon);
-
-	_update_margins();
-	_repaint();
-}
-
-Ref<Texture2D> TabContainer::get_tab_button_icon(int p_tab) const
-{
-	return tab_bar->get_tab_button_icon(p_tab);
-}
-
-void TabContainer::remove_child_notify(Node* p_child) {}
-
-void TabContainer::move_child_notify(Node* p_child) {}
-
-void TabContainer::add_child_notify(Node* p_child) {}
-
-Size2 TabContainer::_get_minimum_size(bool p_use_desired_sizes) const
-{
-	Size2 ms;
-
-	if (tabs_visible) {
-		ms = p_use_desired_sizes ? tab_bar->get_bound_desired_size() : tab_bar->get_minimum_size();
-		ms.width += tc_tabbar_style->get_margin(SIDE_LEFT) +
-					tc_tabbar_style->get_margin(SIDE_RIGHT);
-		ms.height += tc_tabbar_style->get_margin(SIDE_TOP) +
-					 tc_tabbar_style->get_margin(SIDE_BOTTOM);
-
-		if (get_popup()) {
-			ms.width += p_use_desired_sizes ? popup_button->get_bound_desired_size().x
-											: popup_button->get_minimum_size().x;
-		}
-
-		if (tc_side_margin > 0 && get_tab_alignment() != TabBar::ALIGNMENT_CENTER &&
-			(get_tab_alignment() != TabBar::ALIGNMENT_RIGHT || !get_popup())) {
-			ms.width += tc_side_margin;
-		}
-	}
-
-	Vector<Control*> controls = _get_tab_controls();
-	Size2 largest_child_min_size;
-	for (int i = 0; i < controls.size(); i++) {
-		Control* c = controls[i];
-
-		if (!c->is_visible() && !use_hidden_tabs_for_min_size) {
-			continue;
-		}
-
-		Size2 cms = p_use_desired_sizes ? c->get_bound_desired_size() : c->get_bound_minimum_size();
-		largest_child_min_size = largest_child_min_size.max(cms);
-	}
-	ms.height += largest_child_min_size.height;
-
-	Size2 panel_ms = tc_panel_style->get_minimum_size();
-
-	ms.width = MAX(ms.width, largest_child_min_size.width + panel_ms.width);
-	ms.height += panel_ms.height;
-
-	return ms;
-}
-
-Size2 TabContainer::get_minimum_size() const { return _get_minimum_size(false); }
-
-Size2 TabContainer::get_desired_size() const { return _get_minimum_size(true); }
-
-Size2 TabContainer::get_inner_combined_maximum_size() const
-{
-	Size2 ms = Control::get_inner_combined_maximum_size();
-
-	if (tabs_visible && tab_bar) {
-		Size2 tab_bar_ms = tab_bar->get_minimum_size();
-		ms.height -= tab_bar_ms.height;
-
-		if (tc_tabbar_style.is_valid()) {
-			ms.height -= tc_tabbar_style->get_margin(SIDE_TOP) +
-						 tc_tabbar_style->get_margin(SIDE_BOTTOM);
-		}
-	}
-
-	if (tc_panel_style.is_valid()) {
-		ms -= tc_panel_style->get_minimum_size();
-	}
-
-	return ms;
-}
-
-void TabContainer::set_switch_on_drag_hover(bool p_enabled)
-{
-	tab_bar->set_switch_on_drag_hover(p_enabled);
-}
-
-bool TabContainer::get_switch_on_drag_hover() const { return tab_bar->get_switch_on_drag_hover(); }
-
-void TabContainer::set_drag_to_rearrange_enabled(bool p_enabled)
-{
-	drag_to_rearrange_enabled = p_enabled;
-}
-
-bool TabContainer::get_drag_to_rearrange_enabled() const { return drag_to_rearrange_enabled; }
-
-void TabContainer::set_tabs_rearrange_group(int p_group_id)
-{
-	tab_bar->set_tabs_rearrange_group(p_group_id);
-}
-
-int TabContainer::get_tabs_rearrange_group() const { return tab_bar->get_tabs_rearrange_group(); }
-
-bool TabContainer::get_use_hidden_tabs_for_min_size() const { return use_hidden_tabs_for_min_size; }
-
-Vector<int> TabContainer::get_allowed_size_flags_horizontal() const { return Vector<int>(); }
-
-Vector<int> TabContainer::get_allowed_size_flags_vertical() const { return Vector<int>(); }
-
-Popup* TabContainer::get_popup() const
-{
-	Popup p = Popup();
-	return &p;
-}
-
-Control* TabContainer::_as_tab_control(Node*) const
-{
-	Control c = Control();
-	return &c;
-}
-
-void TabContainer::_update_margins() {}
-
-void TabContainer::_repaint_internal() {}
-
-void TabContainer::set_tab_icon(int, Ref<Texture2D> const&) {}
-
-void TabContainer::set_popup(Node*) {}
-
-// --- foldable_container.cpp ---
-
-Size2 FoldableContainer::get_inner_combined_maximum_size() const
-{
-	Size2 ms = Control::get_inner_combined_maximum_size();
-
-	if (tc_panel_style.is_valid()) {
-		ms -= tc_panel_style->get_minimum_size();
-	}
-
-	return ms;
-}
-
-bool FoldableContainer::is_folded() const { return folded; }
-
-Ref<FoldableGroup> FoldableContainer::get_foldable_group() const { return foldable_group; }
-
-String FoldableContainer::get_title() const { return title; }
-
-HorizontalAlignment FoldableContainer::get_title_alignment() const { return title_alignment; }
-
-String FoldableContainer::get_language() const { return language; }
-
-Control::TextDirection FoldableContainer::get_title_text_direction() const
-{
-	return title_text_direction;
-}
-
-TextServer::OverrunBehavior FoldableContainer::get_title_text_overrun_behavior() const
-{
-	return overrun_behavior;
-}
-
-FoldableContainer::TitlePosition FoldableContainer::get_title_position() const
-{
-	return title_position;
-}
-
-void FoldableContainer::add_title_bar_control(Control* p_control)
-{
-	ERR_FAIL_NULL(p_control);
-	if (p_control->get_parent()) {
-		p_control->get_parent()->remove_child(p_control);
-		ERR_FAIL_COND_MSG(
-			p_control->get_parent() != nullptr, "Failed to remove control from parent.");
-	}
-	add_child(p_control, false, INTERNAL_MODE_FRONT);
-	title_controls.push_back(p_control);
-}
-
-void FoldableContainer::remove_title_bar_control(Control* p_control)
-{
-	ERR_FAIL_NULL(p_control);
-
-	int64_t index = title_controls.find(p_control);
-	ERR_FAIL_COND_MSG(index == -1, "Can't remove control from title bar.");
-
-	title_controls.remove_at(index);
-	remove_child(p_control);
-}
-
-bool FoldableContainer::has_point(const Point2& p_point) const
-{
-	if (folded) {
-		return _get_title_rect().has_point(p_point);
-	}
-	return Control::has_point(p_point);
-}
-
-void FoldableContainer::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_DRAW: {
-		RID ci = get_canvas_item();
-		Size2 size = get_size();
-		int h_separation = _get_h_separation();
-
-		Ref<StyleBox> title_style = _get_title_style();
-		Ref<Texture2D> icon = _get_title_icon();
-
-		real_t title_controls_width = _get_title_controls_width();
-		if (title_controls_width > 0) {
-			title_controls_width += h_separation;
-		}
-
-		const Rect2 title_rect = _get_title_rect();
-		_draw_flippable_stylebox(title_style, title_rect);
-
-		Size2 title_ms = title_style->get_minimum_size();
-		int title_text_width = size.width - title_ms.width;
-
-		int title_style_ofs = (title_position == POSITION_TOP)
-								  ? title_style->get_margin(SIDE_TOP)
-								  : title_style->get_margin(SIDE_BOTTOM);
-		Point2 title_text_pos(title_style->get_margin(SIDE_LEFT), title_style_ofs);
-		title_text_pos.y += MAX(
-			(title_minimum_size.height - title_ms.height - text_buf->get_size().height) * 0.5, 0);
-
-		title_text_width -= icon->get_width() + h_separation + title_controls_width;
-		Point2 icon_pos(
-			0, MAX((title_minimum_size.height - title_ms.height - icon->get_height()) * 0.5, 0) +
-				   title_style_ofs);
-
-		bool rtl = is_layout_rtl();
-		if (rtl) {
-			icon_pos.x = size.width - title_style->get_margin(SIDE_RIGHT) - icon->get_width();
-			title_text_pos.x += title_controls_width;
-		}
-		else {
-			icon_pos.x = title_style->get_margin(SIDE_LEFT);
-			title_text_pos.x += icon->get_width() + h_separation;
-		}
-		icon->draw(ci, title_rect.position + icon_pos);
-
-		Color font_color =
-			folded ? tc_title_collapsed_font_color : tc_title_font_color;
-		if (is_hovering) {
-			font_color = tc_title_hovered_font_color;
-		}
-		text_buf->set_width(title_text_width);
-
-		if (title_text_width > 0) {
-			if (tc_title_font_outline_size > 0 &&
-				tc_title_font_outline_color.a > 0) {
-				text_buf->draw_outline(ci, title_rect.position + title_text_pos,
-					tc_title_font_outline_size, tc_title_font_outline_color);
-			}
-			text_buf->draw(ci, title_rect.position + title_text_pos, font_color);
-		}
-
-		if (!folded) {
-			Rect2 panel_rect(
-				Point2(0, (title_position == POSITION_TOP) ? title_minimum_size.height : 0),
-				Size2(size.width, size.height - title_minimum_size.height));
-			_draw_flippable_stylebox(tc_panel_style, panel_rect);
-		}
-
-		if (has_focus(true)) {
-			Rect2 focus_rect = folded ? title_rect : Rect2(Point2(), size);
-			_draw_flippable_stylebox(tc_focus_style, focus_rect);
-		}
-	} break;
-	}
-}
-
-real_t FoldableContainer::_get_title_controls_width() const
-{
-	real_t width = 0.0;
-	int visible_controls = 0;
-	for (const Control* control : title_controls) {
-		if (control->is_visible()) {
-			width += control->get_bound_minimum_size().x;
-			visible_controls++;
-		}
-	}
-	if (visible_controls > 1) {
-		width += _get_h_separation() * (visible_controls - 1);
-	}
-	return width;
-}
-
-Ref<StyleBox> FoldableContainer::_get_title_style() const
-{
-	if (is_hovering) {
-		return folded ? tc_title_collapsed_hover_style : tc_title_hover_style;
-	}
-	return folded ? tc_title_collapsed_style : tc_title_style;
-}
-
-Ref<Texture2D> FoldableContainer::_get_title_icon() const
-{
-	if (!folded) {
-		return (title_position == POSITION_TOP) ? tc_expanded_arrow
-												: tc_expanded_arrow_mirrored;
-	}
-	else if (is_layout_rtl()) {
-		return tc_folded_arrow_mirrored;
-	}
-	return tc_folded_arrow;
-}
-
-Rect2 FoldableContainer::_get_title_rect() const
-{
-	return Rect2(0,
-		(title_position == POSITION_TOP) ? 0 : (get_size().height - title_minimum_size.height),
-		get_size().width, title_minimum_size.height);
-}
-
-void FoldableContainer::_update_title_min_size() const
-{
-	Ref<StyleBox> title_style =
-		folded ? tc_title_collapsed_style : tc_title_style;
-	Ref<Texture2D> icon = _get_title_icon();
-	Size2 title_ms = title_style->get_minimum_size();
-	int h_separation = _get_h_separation();
-
-	title_minimum_size = title_ms;
-	title_minimum_size.width += icon->get_width();
-
-	if (!title.is_empty()) {
-		title_minimum_size.width += h_separation;
-		Size2 text_size = text_buf->get_size();
-		title_minimum_size.height += MAX(text_size.height, icon->get_height());
-		if (overrun_behavior == TextServer::OverrunBehavior::OVERRUN_NO_TRIMMING) {
-			title_minimum_size.width += text_size.width;
-		}
-	}
-	else {
-		title_minimum_size.height += icon->get_height();
-	}
-
-	if (!title_controls.is_empty()) {
-		real_t controls_height = 0;
-		int visible_controls = 0;
-
-		for (const Control* control : title_controls) {
-			if (!control->is_visible()) {
-				continue;
-			}
-			Vector2 size = control->get_bound_minimum_size();
-			title_minimum_size.width += size.width;
-			controls_height = MAX(controls_height, size.height);
-			visible_controls++;
-		}
-		if (visible_controls > 0) {
-			title_minimum_size.width += h_separation * visible_controls;
-		}
-		title_minimum_size.height =
-			MAX(title_minimum_size.height, title_ms.height + controls_height);
-	}
-}
-
-HorizontalAlignment FoldableContainer::_get_actual_alignment() const
-{
-	if (is_layout_rtl()) {
-		if (title_alignment == HORIZONTAL_ALIGNMENT_RIGHT) {
-			return HORIZONTAL_ALIGNMENT_LEFT;
-		}
-		else if (title_alignment == HORIZONTAL_ALIGNMENT_LEFT) {
-			return HORIZONTAL_ALIGNMENT_RIGHT;
-		}
-	}
-	return title_alignment;
-}
-
-void FoldableContainer::_update_group()
-{
-	foldable_group->updating_group = true;
-	for (FoldableContainer* container : foldable_group->containers) {
-		if (container != this) {
-			container->set_folded(true);
-		}
-	}
-	foldable_group->updating_group = false;
-}
-
-void FoldableContainer::_draw_flippable_stylebox(
-	const Ref<StyleBox> p_stylebox, const Rect2& p_rect)
-{
-	if (title_position == POSITION_BOTTOM) {
-		Rect2 rect(-p_rect.position, p_rect.size);
-		draw_set_transform(
-			Point2(0.0, p_stylebox->get_draw_rect(rect).size.height), 0.0, Size2(1.0, -1.0));
-		p_stylebox->draw(get_canvas_item(), rect);
-		draw_set_transform_matrix(Transform2D());
-	}
-	else {
-		p_stylebox->draw(get_canvas_item(), p_rect);
-	}
-}
-
-FoldableContainer::FoldableContainer(const String& p_text)
-{
-	text_buf.instantiate();
-	set_title(p_text);
-	set_focus_mode(FOCUS_ALL);
-	set_mouse_filter(MOUSE_FILTER_STOP);
-}
-
-FoldableContainer::~FoldableContainer()
-{
-	if (foldable_group.is_valid()) {
-		foldable_group->containers.erase(this);
-	}
-}
-
-FoldableContainer* FoldableGroup::get_expanded_container() const
-{
-	for (FoldableContainer* container : containers) {
-		if (!container->is_folded()) {
-			return container;
-		}
-	}
-
-	return nullptr;
-}
-
-void FoldableGroup::set_allow_folding_all(bool p_enabled)
-{
-	allow_folding_all = p_enabled;
-	if (!allow_folding_all && !get_expanded_container() && containers.size() > 0) {
-		updating_group = true;
-		(*containers.begin())->set_folded(false);
-		updating_group = false;
-	}
-}
-
-bool FoldableGroup::is_allow_folding_all() const { return allow_folding_all; }
-
-void FoldableGroup::get_containers(List<FoldableContainer*>* r_containers) const
-{
-	for (FoldableContainer* container : containers) {
-		r_containers->push_back(container);
-	}
-}
-
-FoldableGroup::FoldableGroup() { set_local_to_scene(true); }
-
-Size2 FoldableContainer::get_minimum_size() const { return Size2(); }
-
-Size2 FoldableContainer::get_desired_size() const { return Size2(); }
-
-void FoldableContainer::gui_input(const InputEvent& p_event) {}
-
-String FoldableContainer::get_tooltip(const Vector2& p_pos) const { return String(); }
-
-void FoldableContainer::set_folded(bool) {}
-
-void FoldableContainer::set_title(String const&) {}
-
-// --- subviewport_container.cpp ---
-
-bool SubViewportContainer::is_stretch_enabled() const { return stretch; }
-
-int SubViewportContainer::get_stretch_shrink() const { return shrink; }
-
-Vector<int> SubViewportContainer::get_allowed_size_flags_horizontal() const
-{
-	return Vector<int>();
-}
-
-Vector<int> SubViewportContainer::get_allowed_size_flags_vertical() const { return Vector<int>(); }
-
-void SubViewportContainer::input(const InputEvent& p_event)
-{
-	_propagate_nonpositional_event(p_event);
-}
-
-void SubViewportContainer::unhandled_input(const InputEvent& p_event)
-{
-	_propagate_nonpositional_event(p_event);
-}
-
-void SubViewportContainer::add_child_notify(Node* p_child) {}
-
-void SubViewportContainer::_propagate_nonpositional_event(const InputEvent& p_event)
-{
-	ERR_FAIL_COND(p_event.is_null());
-
-	if (Engine::is_editor_hint()) {
-		return;
-	}
-
-	if (_is_propagated_in_gui_input(p_event)) {
-		return;
-	}
-
-	_send_event_to_viewports(p_event);
-}
-
-void SubViewportContainer::gui_input(const InputEvent& p_event)
-{
-	ERR_FAIL_COND(p_event.is_null());
-
-	if (Engine::is_editor_hint()) {
-		return;
-	}
-
-	if (!_is_propagated_in_gui_input(p_event)) {
-		return;
-	}
-
-	if (stretch && shrink > 1) {
-		Transform2D xform;
-		xform.scale(Vector2(1, 1) / shrink);
-		_send_event_to_viewports(p_event.xformed_by(xform));
-	}
-	else {
-		_send_event_to_viewports(p_event);
-	}
-}
-
-void SubViewportContainer::set_mouse_target(bool p_enable) { mouse_target = p_enable; }
-
-bool SubViewportContainer::is_mouse_target_enabled() { return mouse_target; }
-
-SubViewportContainer::SubViewportContainer()
-{
-	set_process_unhandled_input(true);
-	set_focus_mode(FOCUS_CLICK);
-}
-
-void SubViewportContainer::_send_event_to_viewports(const InputEvent& p_event) {}
-
-void SubViewportContainer::remove_child_notify(Node* p_child) {}
-
-bool SubViewportContainer::_is_propagated_in_gui_input(const InputEvent&) { return false; }
-
-Size2 SubViewportContainer::get_minimum_size() const { return Size2(); }
-
-PackedStringArray SubViewportContainer::get_configuration_warnings() const { return PackedStringArray(); }
-
-// --- panel.cpp ---
-
-Size2 Panel::get_inner_combined_maximum_size() const
-{
-	Size2 ms = Control::get_inner_combined_maximum_size();
-	if (fit_children && tc_panel_style.is_valid()) {
-		ms -= tc_panel_style->get_minimum_size();
-	}
-	return ms;
-}
-
-void Panel::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_ACCESSIBILITY_UPDATE: {
-		RID ae = get_accessibility_element();
-		ERR_FAIL_COND(ae.is_null());
-
-		AccessibilityServer::update_set_role(
-			ae, AccessibilityServerEnums::AccessibilityRole::ROLE_PANEL);
-	} break;
-
-	case NOTIFICATION_DRAW: {
-		RID ci = get_canvas_item();
-		if (tc_panel_style.is_valid()) {
-			tc_panel_style->draw(ci, Rect2(Point2(), get_size()));
-		}
-	} break;
-	}
-}
-
-Panel::Panel(bool p_fit_children) : fit_children(p_fit_children)
-{
-	set_mouse_filter(MOUSE_FILTER_STOP);
-}
-
-// --- separator.cpp ---
-
-Size2 Separator::get_minimum_size() const
-{
-	Size2 ms(3, 3);
-	if (orientation == VERTICAL) {
-		ms.x = tc_separation;
-	}
-	else { // HORIZONTAL
-		ms.y = tc_separation;
-	}
-	return ms;
-}
-
-void Separator::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_DRAW: {
-		Size2i size = get_size();
-		Size2i ssize = tc_separator_style->get_minimum_size();
-
-		if (orientation == VERTICAL) {
-			tc_separator_style->draw(
-				get_canvas_item(), Rect2((size.x - ssize.x) / 2, 0, ssize.x, size.y));
-		}
-		else {
-			tc_separator_style->draw(
-				get_canvas_item(), Rect2(0, (size.y - ssize.y) / 2, size.x, ssize.y));
-		}
-	} break;
-	}
-}
-
-Separator::Separator(Orientation p_orientation) : orientation(p_orientation) {}
-
-Separator::~Separator() {}
-
 #ifndef _3D_DISABLED
-
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-
-/*
-
- possible algorithms:
-
- Algorithm 1: (current)
-
- definition of invalidation: global is invalid
-
- 1) If a node sets a LOCAL, it produces an invalidation of everything above
- .  a) If above is invalid, don't keep invalidating upwards
- 2) If a node sets a GLOBAL, it is converted to LOCAL (and forces validation of everything pending
-below)
-
- drawback: setting/reading globals is useful and used very often, and using affine inverses is slow
-
----
-
- Algorithm 2: (no longer current)
-
- definition of invalidation: NONE dirty, LOCAL dirty, GLOBAL dirty
-
- 1) If a node sets a LOCAL, it must climb the tree and set it as GLOBAL dirty
- .  a) marking GLOBALs as dirty up all the tree must be done always
- 2) If a node sets a GLOBAL, it marks local as dirty, and that's all?
-
- //is clearing the dirty state correct in this case?
-
- drawback: setting a local down the tree forces many tree walks often
-
---
-
-future: no idea
-
- */
-
-void Node3D::_notify_dirty()
-{
-	if (data.notify_transform && !data.ignore_notification && !xform_change.in_list()) {
-		if (SceneTree::data) {
-			SceneTree::data->xform_change_list.add(&xform_change);
-		}
-	}
-}
-
-void Node3D::_update_local_transform() const
-{
-	// This function is called when the local transform (data.local_transform) is dirty and the
-	// right value is contained in the Euler rotation and scale.
-	data.local_transform.basis.set_euler_scale(
-		data.euler_rotation, data.scale, data.euler_rotation_order);
-	_clear_dirty_bits(DIRTY_LOCAL_TRANSFORM);
-}
-
-void Node3D::_update_rotation_and_scale() const
-{
-	// This function is called when the Euler rotation (data.euler_rotation) is dirty and the right
-	// value is contained in the local transform
-
-	data.scale = data.local_transform.basis.get_scale();
-	data.euler_rotation =
-		data.local_transform.basis.get_euler_normalized(data.euler_rotation_order);
-	_clear_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE);
-}
-
-void Node3D::set_position(const Vector3& p_position)
-{
-	ERR_THREAD_GUARD;
-	if (data.local_transform.origin.is_equal_approx(p_position)) {
-		return;
-	}
-	data.local_transform.origin = p_position;
-	_propagate_transform_changed(this);
-	if (data.notify_local_transform) {
-		notification(NOTIFICATION_LOCAL_TRANSFORM_CHANGED);
-	}
-}
-
-void Node3D::set_transform(const Transform3D& p_transform)
-{
-	ERR_THREAD_GUARD;
-	if (data.local_transform == p_transform) {
-		return;
-	}
-	data.local_transform = p_transform;
-	_replace_dirty_mask(DIRTY_EULER_ROTATION_AND_SCALE);
-	_propagate_transform_changed(this);
-	if (data.notify_local_transform) {
-		notification(NOTIFICATION_LOCAL_TRANSFORM_CHANGED);
-	}
-}
-
-void Node3D::set_basis(const Basis& p_basis)
-{
-	ERR_THREAD_GUARD;
-
-	set_transform(Transform3D(p_basis, data.local_transform.origin));
-}
-
-Vector3 Node3D::get_global_position() const
-{
-	ERR_READ_THREAD_GUARD_V(Vector3());
-	return get_global_transform().get_origin();
-}
-
-Basis Node3D::get_global_basis() const
-{
-	ERR_READ_THREAD_GUARD_V(Basis());
-	return get_global_transform().get_basis();
-}
-
-void Node3D::set_global_position(const Vector3& p_position)
-{
-	ERR_THREAD_GUARD;
-	Transform3D transform = get_global_transform();
-	transform.set_origin(p_position);
-	set_global_transform(transform);
-}
-
-void Node3D::set_global_basis(const Basis& p_basis)
-{
-	ERR_THREAD_GUARD;
-	Transform3D transform = get_global_transform();
-	transform.set_basis(p_basis);
-	set_global_transform(transform);
-}
-
-Vector3 Node3D::get_global_rotation() const
-{
-	ERR_READ_THREAD_GUARD_V(Vector3());
-	return get_global_transform().get_basis().get_euler_normalized();
-}
-
-Vector3 Node3D::get_global_rotation_degrees() const
-{
-	ERR_READ_THREAD_GUARD_V(Vector3());
-	Vector3 radians = get_global_rotation();
-	return Vector3(
-		Math::rad_to_deg(radians.x), Math::rad_to_deg(radians.y), Math::rad_to_deg(radians.z));
-}
-
-void Node3D::set_global_rotation(const Vector3& p_euler_rad)
-{
-	ERR_THREAD_GUARD;
-	Transform3D transform = get_global_transform();
-	transform.basis =
-		Basis::from_euler(p_euler_rad) * Basis::from_scale(transform.basis.get_scale());
-	set_global_transform(transform);
-}
-
-void Node3D::set_global_rotation_degrees(const Vector3& p_euler_degrees)
-{
-	ERR_THREAD_GUARD;
-	Vector3 radians(Math::deg_to_rad(p_euler_degrees.x), Math::deg_to_rad(p_euler_degrees.y),
-		Math::deg_to_rad(p_euler_degrees.z));
-	set_global_rotation(radians);
-}
-
-void Node3D::fti_pump_xform() { data.local_transform_prev = get_transform(); }
-
-void Node3D::fti_notify_node_changed(bool p_transform_changed)
-{
-	if (is_inside_tree()) {
-		SceneTreeFTI::node_3d_notify_changed(*this, p_transform_changed);
-	}
-}
-
-Basis Node3D::get_basis() const
-{
-	ERR_READ_THREAD_GUARD_V(Basis());
-	return get_transform().basis;
-}
-
-Quaternion Node3D::get_quaternion() const
-{
-	return get_transform().basis.get_rotation_quaternion();
-}
-
-void Node3D::set_global_transform(const Transform3D& p_transform)
-{
-	ERR_THREAD_GUARD;
-	Transform3D xform = (data.parent && !data.top_level)
-							? data.parent->get_global_transform().affine_inverse() * p_transform
-							: p_transform;
-
-	set_transform(xform);
-}
-
-Transform3D Node3D::get_transform() const
-{
-	ERR_READ_THREAD_GUARD_V(Transform3D());
-	if (_test_dirty_bits(DIRTY_LOCAL_TRANSFORM)) {
-		// This update can happen if needed over multiple threads.
-		_update_local_transform();
-	}
-
-	return data.local_transform;
-}
-
-// Return false to timeout and remove from the client interpolation list.
-bool Node3D::update_client_physics_interpolation_data()
-{
-	if (!is_inside_tree() || !_is_physics_interpolated_client_side()) {
-		return false;
-	}
-
-	ERR_FAIL_NULL_V(data.client_physics_interpolation_data, false);
-	ClientPhysicsInterpolationData& pid = *data.client_physics_interpolation_data;
-
-	uint64_t tick = Engine::get_physics_frames();
-
-	// Has this update been done already this tick?
-	// (For instance, get_global_transform_interpolated() could be called multiple times.)
-	if (pid.second.first != tick) {
-		// Timeout?
-		if (tick >= pid.second.second) {
-			return false;
-		}
-
-		if (pid.second.first == (tick - 1)) {
-			// Normal interpolation situation, there is a continuous flow of data
-			// from one tick to the next...
-			pid.first.second = pid.first.first;
-		}
-		else {
-			// There has been a gap, we cannot sensibly offer interpolation over
-			// a multitick gap, so we will teleport.
-			pid.first.second = get_global_transform();
-		}
-		pid.second.first = tick;
-	}
-
-	pid.first.first = get_global_transform();
-	return true;
-}
-
-void Node3D::_disable_client_physics_interpolation()
-{
-	// Disable any current client side interpolation.
-	// (This can always restart as normal if you later re-attach the node to the SceneTree.)
-	if (data.client_physics_interpolation_data) {
-		memdelete(data.client_physics_interpolation_data);
-		data.client_physics_interpolation_data = nullptr;
-
-		if (SceneTree::is_initialized() && _client_physics_interpolation_node_3d_list.in_list()) {
-			SceneTree::client_physics_interpolation_remove_node_3d(
-				&_client_physics_interpolation_node_3d_list);
-		}
-	}
-	_set_physics_interpolated_client_side(false);
-}
-
-Transform3D Node3D::_get_global_transform_interpolated(real_t p_interpolation_fraction)
-{
-	ERR_FAIL_COND_V(!is_inside_tree(), Transform3D());
-
-	// Set in motion the mechanisms for client side interpolation if not already active.
-	if (!_is_physics_interpolated_client_side()) {
-		_set_physics_interpolated_client_side(true);
-
-		ERR_FAIL_COND_V(data.client_physics_interpolation_data != nullptr, Transform3D());
-		data.client_physics_interpolation_data = memnew(ClientPhysicsInterpolationData);
-		data.client_physics_interpolation_data->first.first = get_global_transform();
-		data.client_physics_interpolation_data->first.second =
-			data.client_physics_interpolation_data->first.first;
-		data.client_physics_interpolation_data->second.first =
-			Engine::get_physics_frames();
-	}
-
-	// Storing the last tick we requested client interpolation allows us to timeout
-	// and remove client interpolated nodes from the list to save processing.
-	// We use some arbitrary timeout here, but this could potentially be user defined.
-
-	// Note: This timeout has to be larger than the number of ticks in a frame, otherwise the
-	// interpolated data will stop flowing before the next frame is drawn. This should only be
-	// relevant at high tick rates. We could alternatively do this by frames rather than ticks and
-	// avoid this problem, but then the behavior would be machine dependent.
-	data.client_physics_interpolation_data->second.second =
-		Engine::get_physics_frames() + 256;
-
-	// Make sure data is up to date.
-	update_client_physics_interpolation_data();
-
-	// Interpolate the current data.
-	const Transform3D& xform_curr = data.client_physics_interpolation_data->first.first;
-	const Transform3D& xform_prev = data.client_physics_interpolation_data->first.second;
-
-	Transform3D res;
-	TransformInterpolator::interpolate_transform_3d(
-		xform_prev, xform_curr, res, p_interpolation_fraction);
-
-	ERR_FAIL_COND_V(!SceneTree::is_initialized(), res);
-	if (!_client_physics_interpolation_node_3d_list.in_list()) {
-		SceneTree::client_physics_interpolation_add_node_3d(
-			&_client_physics_interpolation_node_3d_list);
-	}
-
-	return res;
-}
-
-Transform3D Node3D::get_global_transform() const
-{
-	ERR_FAIL_COND_V(!is_inside_tree(), Transform3D());
-
-	/* Due to how threads work at scene level, while this global transform won't be able to be
-	 * changed from outside a thread, it is possible that multiple threads can access it while it's
-	 * dirty from previous work. Due to this, we must ensure that the dirty/update process is thread
-	 * safe by utilizing atomic copies.
-	 */
-
-	uint32_t dirty = _read_dirty_mask();
-	if (dirty & DIRTY_GLOBAL_TRANSFORM) {
-		if (dirty & DIRTY_LOCAL_TRANSFORM) {
-			_update_local_transform(); // Update local transform atomically.
-		}
-
-		Transform3D new_global;
-		if (data.parent && !data.top_level) {
-			new_global = data.parent->get_global_transform() * data.local_transform;
-		}
-		else {
-			new_global = data.local_transform;
-		}
-
-		if (data.disable_scale) {
-			new_global.basis.orthonormalize();
-		}
-
-		data.global_transform = new_global;
-		_clear_dirty_bits(DIRTY_GLOBAL_TRANSFORM);
-	}
-
-	return data.global_transform;
-}
-
-#ifdef TOOLS_ENABLED
-Transform3D Node3D::get_global_gizmo_transform() const { return get_global_transform(); }
-
-Transform3D Node3D::get_local_gizmo_transform() const { return get_transform(); }
-#endif
-
-Transform3D Node3D::get_relative_transform(const Node* p_parent) const
-{
-	ERR_READ_THREAD_GUARD_V(Transform3D());
-	if (p_parent == this) {
-		return Transform3D();
-	}
-
-	ERR_FAIL_NULL_V(data.parent, Transform3D());
-
-	if (p_parent == data.parent) {
-		return get_transform();
-	}
-	else {
-		return data.parent->get_relative_transform(p_parent) * get_transform();
-	}
-}
-
-Node3D::RotationEditMode Node3D::get_rotation_edit_mode() const
-{
-	ERR_READ_THREAD_GUARD_V(ROTATION_EDIT_MODE_EULER);
-	return data.rotation_edit_mode;
-}
-
-EulerOrder Node3D::get_rotation_order() const
-{
-	ERR_READ_THREAD_GUARD_V(EulerOrder::XYZ);
-	return data.euler_rotation_order;
-}
-
-void Node3D::set_rotation_degrees(const Vector3& p_euler_degrees)
-{
-	ERR_THREAD_GUARD;
-	Vector3 radians(Math::deg_to_rad(p_euler_degrees.x), Math::deg_to_rad(p_euler_degrees.y),
-		Math::deg_to_rad(p_euler_degrees.z));
-	set_rotation(radians);
-}
-
-Vector3 Node3D::get_position() const
-{
-	ERR_READ_THREAD_GUARD_V(Vector3());
-	return data.local_transform.origin;
-}
-
-Vector3 Node3D::get_rotation() const
-{
-	ERR_READ_THREAD_GUARD_V(Vector3());
-	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
-		_update_rotation_and_scale();
-	}
-
-	return data.euler_rotation;
-}
-
-Vector3 Node3D::get_rotation_degrees() const
-{
-	ERR_READ_THREAD_GUARD_V(Vector3());
-	Vector3 radians = get_rotation();
-	return Vector3(
-		Math::rad_to_deg(radians.x), Math::rad_to_deg(radians.y), Math::rad_to_deg(radians.z));
-}
-
-Vector3 Node3D::get_scale() const
-{
-	ERR_READ_THREAD_GUARD_V(Vector3());
-	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
-		_update_rotation_and_scale();
-	}
-
-	return data.scale;
-}
-
-void Node3D::clear_gizmos()
-{
-	ERR_THREAD_GUARD;
-#ifdef TOOLS_ENABLED
-	data.gizmos_requested = false;
-#endif
-}
-
-void Node3D::_replace_dirty_mask(uint32_t p_mask) const
-{
-	if (is_group_processing()) {
-		data.dirty.mt.set(p_mask);
-	}
-	else {
-		data.dirty.st = p_mask;
-	}
-}
-
-void Node3D::_set_dirty_bits(uint32_t p_bits) const
-{
-	if (is_group_processing()) {
-		data.dirty.mt.bit_or(p_bits);
-	}
-	else {
-		data.dirty.st |= p_bits;
-	}
-}
-
-void Node3D::_clear_dirty_bits(uint32_t p_bits) const
-{
-	if (is_group_processing()) {
-		data.dirty.mt.bit_and(~p_bits);
-	}
-	else {
-		data.dirty.st &= ~p_bits;
-	}
-}
-
-void Node3D::_update_gizmos()
-{
-#ifdef TOOLS_ENABLED
-	data.gizmos_dirty = false;
-#endif
-}
-
-void Node3D::update_gizmos() {}
-
-void Node3D::set_disable_gizmos(bool p_enabled)
-{
-	ERR_THREAD_GUARD;
-#ifdef TOOLS_ENABLED
-	data.gizmos_disabled = p_enabled;
-	if (!p_enabled) {
-		clear_gizmos();
-	}
-#endif
-}
-
-void Node3D::reparent(Node* p_parent, bool p_keep_global_transform)
-{
-	ERR_THREAD_GUARD;
-	if (p_keep_global_transform) {
-		Transform3D temp = get_global_transform();
-		Node::reparent(p_parent, p_keep_global_transform);
-		set_global_transform(temp);
-	}
-	else {
-		Node::reparent(p_parent, p_keep_global_transform);
-	}
-}
-
-void Node3D::set_disable_scale(bool p_enabled)
-{
-	ERR_THREAD_GUARD;
-	data.disable_scale = p_enabled;
-}
-
-bool Node3D::is_scale_disabled() const
-{
-	ERR_READ_THREAD_GUARD_V(false);
-	return data.disable_scale;
-}
-
-void Node3D::set_as_top_level(bool p_enabled)
-{
-	ERR_THREAD_GUARD;
-	if (data.top_level == p_enabled) {
-		return;
-	}
-	if (is_inside_tree()) {
-		if (p_enabled) {
-			set_transform(get_global_transform());
-		}
-		else if (data.parent) {
-			set_transform(
-				data.parent->get_global_transform().affine_inverse() * get_global_transform());
-		}
-	}
-	data.top_level = p_enabled;
-	reset_physics_interpolation();
-}
-
-void Node3D::set_as_top_level_keep_local(bool p_enabled)
-{
-	ERR_THREAD_GUARD;
-	if (data.top_level == p_enabled) {
-		return;
-	}
-	data.top_level = p_enabled;
-	_propagate_transform_changed(this);
-	reset_physics_interpolation();
-}
-
-bool Node3D::is_set_as_top_level() const
-{
-	ERR_READ_THREAD_GUARD_V(false);
-	return data.top_level;
-}
-
-Ref<World3D> Node3D::get_world_3d() const
-{
-	ERR_READ_THREAD_GUARD_V(Ref<World3D>()); // World3D can only be set from main thread, so it's
-											 // safe to obtain on threads.
-	ERR_FAIL_COND_V(!is_inside_world(), Ref<World3D>());
-	ERR_FAIL_NULL_V(data.viewport, Ref<World3D>());
-
-	return data.viewport->find_world_3d();
-}
-
-void Node3D::show()
-{
-	ERR_MAIN_THREAD_GUARD;
-	set_visible(true);
-}
-
-void Node3D::hide()
-{
-	ERR_MAIN_THREAD_GUARD;
-	set_visible(false);
-}
-
-void Node3D::set_visible(bool p_visible)
-{
-	ERR_MAIN_THREAD_GUARD;
-	if (data.visible == p_visible) {
-		return;
-	}
-
-	data.visible = p_visible;
-
-	if (!is_inside_tree()) {
-		return;
-	}
-	_propagate_visibility_changed();
-}
-
-bool Node3D::is_visible() const
-{
-	ERR_READ_THREAD_GUARD_V(false);
-	return data.visible;
-}
-
-bool Node3D::is_visible_in_tree() const
-{
-	ERR_READ_THREAD_GUARD_V(
-		false); // Since visibility can only be changed from main thread, this is safe to call.
-	const Node3D* s = this;
-
-	while (s) {
-		if (!s->data.visible) {
-			return false;
-		}
-		s = s->data.parent;
-	}
-
-	return true;
-}
-
-void Node3D::rotate_object_local(const Vector3& p_axis, real_t p_angle)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_transform();
-	t.basis.rotate_local(p_axis, p_angle);
-	set_transform(t);
-}
-
-void Node3D::rotate(const Vector3& p_axis, real_t p_angle)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_transform();
-	t.basis.rotate(p_axis, p_angle);
-	set_transform(t);
-}
-
-void Node3D::rotate_x(real_t p_angle)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_transform();
-	t.basis.rotate(Vector3(1, 0, 0), p_angle);
-	set_transform(t);
-}
-
-void Node3D::rotate_y(real_t p_angle)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_transform();
-	t.basis.rotate(Vector3(0, 1, 0), p_angle);
-	set_transform(t);
-}
-
-void Node3D::rotate_z(real_t p_angle)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_transform();
-	t.basis.rotate(Vector3(0, 0, 1), p_angle);
-	set_transform(t);
-}
-
-void Node3D::translate(const Vector3& p_offset)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_transform();
-	t.translate_local(p_offset);
-	set_transform(t);
-}
-
-void Node3D::translate_object_local(const Vector3& p_offset)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_transform();
-
-	Transform3D s;
-	s.translate_local(p_offset);
-	set_transform(t * s);
-}
-
-void Node3D::scale(const Vector3& p_ratio)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_transform();
-	t.basis.scale(p_ratio);
-	set_transform(t);
-}
-
-void Node3D::scale_object_local(const Vector3& p_scale)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_transform();
-	t.basis.scale_local(p_scale);
-	set_transform(t);
-}
-
-void Node3D::global_rotate(const Vector3& p_axis, real_t p_angle)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_global_transform();
-	t.basis.rotate(p_axis, p_angle);
-	set_global_transform(t);
-}
-
-void Node3D::global_scale(const Vector3& p_scale)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_global_transform();
-	t.basis.scale(p_scale);
-	set_global_transform(t);
-}
-
-void Node3D::global_translate(const Vector3& p_offset)
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_global_transform();
-	t.origin += p_offset;
-	set_global_transform(t);
-}
-
-void Node3D::orthonormalize()
-{
-	ERR_THREAD_GUARD;
-	Transform3D t = get_transform();
-	t.orthonormalize();
-	set_transform(t);
-}
-
-void Node3D::set_identity()
-{
-	ERR_THREAD_GUARD;
-	set_transform(Transform3D());
-}
-
-void Node3D::look_at(const Vector3& p_target, const Vector3& p_up, bool p_use_model_front)
-{
-	ERR_THREAD_GUARD;
-	ERR_FAIL_COND_MSG(
-		!is_inside_tree(), "Node not inside tree. Use look_at_from_position() instead.");
-	Vector3 origin = get_global_transform().origin;
-	look_at_from_position(origin, p_target, p_up, p_use_model_front);
-}
-
-void Node3D::look_at_from_position(
-	const Vector3& p_pos, const Vector3& p_target, const Vector3& p_up, bool p_use_model_front)
-{
-	ERR_THREAD_GUARD;
-	ERR_FAIL_COND_MSG(p_pos.is_equal_approx(p_target),
-		"Node origin and target are in the same position, look_at() failed.");
-	ERR_FAIL_COND_MSG(p_up.is_zero_approx(), "The up vector can't be zero, look_at() failed.");
-
-	Vector3 forward = p_target - p_pos;
-	Basis lookat_basis = Basis::looking_at(forward, p_up, p_use_model_front);
-	Vector3 original_scale = get_scale();
-	set_global_transform(Transform3D(lookat_basis, p_pos));
-	set_scale(original_scale);
-}
-
-Vector3 Node3D::to_local(Vector3 p_global) const
-{
-	ERR_READ_THREAD_GUARD_V(Vector3());
-	return get_global_transform().affine_inverse().xform(p_global);
-}
-
-Vector3 Node3D::to_global(Vector3 p_local) const
-{
-	ERR_READ_THREAD_GUARD_V(Vector3());
-	return get_global_transform().xform(p_local);
-}
-
-void Node3D::set_notify_transform(bool p_enabled)
-{
-	ERR_THREAD_GUARD;
-	data.notify_transform = p_enabled;
-}
-
-bool Node3D::is_transform_notification_enabled() const
-{
-	ERR_READ_THREAD_GUARD_V(false);
-	return data.notify_transform;
-}
-
-void Node3D::set_notify_local_transform(bool p_enabled)
-{
-	ERR_THREAD_GUARD;
-	data.notify_local_transform = p_enabled;
-}
-
-bool Node3D::is_local_transform_notification_enabled() const
-{
-	ERR_READ_THREAD_GUARD_V(false);
-	return data.notify_local_transform;
-}
-
-void Node3D::force_update_transform()
-{
-	ERR_THREAD_GUARD;
-	if (!is_inside_tree()) {
-		return;
-	}
-	if (!xform_change.in_list()) {
-		return;
-	}
-	if (SceneTree::data) {
-		SceneTree::data->xform_change_list.remove(&xform_change);
-	}
-	notification(NOTIFICATION_TRANSFORM_CHANGED);
-}
-
-void Node3D::set_visibility_parent(const NodePath& p_path)
-{
-	ERR_MAIN_THREAD_GUARD;
-	visibility_parent_path = p_path;
-	if (is_inside_tree()) {
-		_update_visibility_parent(true);
-	}
-}
-
-NodePath Node3D::get_visibility_parent() const
-{
-	ERR_READ_THREAD_GUARD_V(NodePath());
-	return visibility_parent_path;
-}
-
-bool Node3D::_property_can_revert(const String& p_name) const
-{
-	const String sname = p_name;
-	if (sname == "basis") {
-		return true;
-	}
-	else if (sname == "scale") {
-		return true;
-	}
-	else if (sname == "quaternion") {
-		return true;
-	}
-	else if (sname == "rotation") {
-		return true;
-	}
-	else if (sname == "position") {
-		return true;
-	}
-	return false;
-}
-
-Node3D::~Node3D()
-{
-	_disable_client_physics_interpolation();
-
-	if (is_inside_tree()) {
-		SceneTreeFTI::node_3d_notify_delete(this);
-	}
-}
-
-Transform3D Node3D::get_global_transform_interpolated()
-{
-	return Transform3D();
-}
-
-void Node3D::_update_visibility_parent(bool) {}
-
-void Node3D::set_scale(const Vector3& p_scale)
-{
-	ERR_THREAD_GUARD;
-	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
-		_update_rotation_and_scale();
-	}
-	data.scale = p_scale;
-	if (Math::is_zero_approx(data.scale.x)) {
-		data.scale.x = CMP_EPSILON;
-	}
-	if (Math::is_zero_approx(data.scale.y)) {
-		data.scale.y = CMP_EPSILON;
-	}
-	if (Math::is_zero_approx(data.scale.z)) {
-		data.scale.z = CMP_EPSILON;
-	}
-	_replace_dirty_mask(DIRTY_LOCAL_TRANSFORM);
-	_propagate_transform_changed(this);
-	if (data.notify_local_transform) {
-		notification(NOTIFICATION_LOCAL_TRANSFORM_CHANGED);
-	}
-}
-
-void Node3D::set_rotation(const Vector3& p_euler_rad)
-{
-	ERR_THREAD_GUARD;
-	if (_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
-		_update_rotation_and_scale();
-	}
-	data.euler_rotation = p_euler_rad;
-	_replace_dirty_mask(DIRTY_LOCAL_TRANSFORM);
-	_propagate_transform_changed(this);
-	if (data.notify_local_transform) {
-		notification(NOTIFICATION_LOCAL_TRANSFORM_CHANGED);
-	}
-}
-
-void Node3D::_propagate_visibility_changed()
-{
-	notification(NOTIFICATION_VISIBILITY_CHANGED);
-	for (uint32_t i = 0; i < data.node3d_children.size(); i++) {
-		Node3D* c = data.node3d_children[i];
-		if (c && c->data.visible) {
-			c->_propagate_visibility_changed();
-		}
-	}
-}
-
-void Node3D::_propagate_transform_changed(Node3D* p_origin)
-{
-	(void)p_origin;
-	if (!is_inside_tree()) {
-		_set_dirty_bits(DIRTY_GLOBAL_TRANSFORM);
-		return;
-	}
-	for (uint32_t i = 0; i < data.node3d_children.size(); i++) {
-		Node3D* c = data.node3d_children[i];
-		if (c && !c->data.top_level) {
-			c->_propagate_transform_changed(p_origin);
-		}
-	}
-	_set_dirty_bits(DIRTY_GLOBAL_TRANSFORM);
-	_notify_dirty();
-	fti_notify_node_changed(true);
-}
-
-void Node3D::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_ENTER_TREE: {
-		Node* p = get_parent();
-		data.parent = dynamic_cast<Node3D*>(p);
-		if (data.parent) {
-			data.index_in_parent = data.parent->data.node3d_children.size();
-			data.parent->data.node3d_children.push_back(this);
-		}
-		data.viewport = get_viewport();
-		_set_dirty_bits(DIRTY_GLOBAL_TRANSFORM);
-		data.inside_world = true;
-		notification(NOTIFICATION_ENTER_WORLD);
-		if (data.notify_transform) {
-			_notify_dirty();
-		}
-	} break;
-	case NOTIFICATION_EXIT_TREE: {
-		notification(NOTIFICATION_EXIT_WORLD, true);
-		data.inside_world = false;
-		if (xform_change.in_list() && SceneTree::data) {
-			SceneTree::data->xform_change_list.remove(&xform_change);
-		}
-		if (data.parent) {
-			data.parent->data.node3d_children.erase_unordered(this);
-			data.parent = nullptr;
-			data.index_in_parent = UINT32_MAX;
-		}
-		data.viewport = nullptr;
-	} break;
-	}
-}
-
-void Node3D::clear_subgizmo_selection() {}
-
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-
-void Camera3D::_update_audio_listener_state() {}
-
-void Camera3D::_request_camera_update() { _update_camera(); }
-
-void Camera3D::set_xr_enabled(bool p_enabled)
-{
-	if (xr_enabled == p_enabled) {
-		return;
-	}
-
-	if (xr_enabled && is_inside_tree()) {
-		_unbind_tracker();
-	}
-
-	xr_enabled = p_enabled;
-	if (xr_enabled) {
-		set_physics_interpolation_mode(Node::PHYSICS_INTERPOLATION_MODE_OFF);
-		if (is_inside_tree()) {
-			_bind_tracker();
-		}
-	}
-
-	update_configuration_warnings();
-}
-
-void Camera3D::_bind_tracker()
-{
-	ERR_FAIL_COND(tracker.is_valid());
-	if (XRServer::is_initialized()) {
-		tracker = XRServer::get_tracker(tracker_name);
-		if (tracker.is_valid()) {
-			Ref<XRPose> pose = tracker->get_pose(pose_name);
-			if (pose.is_valid()) {
-				set_transform(pose->get_adjusted_transform());
-			}
-		}
-	}
-}
-
-void Camera3D::_unbind_tracker()
-{
-	if (tracker.is_valid()) {
-		tracker.unref();
-	}
-}
-
-void Camera3D::_changed_tracker(const String& p_tracker_name, int p_tracker_type)
-{
-	if (xr_enabled && p_tracker_name == tracker_name) {
-		_unbind_tracker();
-		_bind_tracker();
-	}
-}
-
-void Camera3D::_removed_tracker(const String& p_tracker_name, int p_tracker_type)
-{
-	if (xr_enabled && p_tracker_name == tracker_name) {
-		_unbind_tracker();
-	}
-}
-
-void Camera3D::_pose_changed(const Ref<XRPose>& p_pose)
-{
-	if (xr_enabled && p_pose.is_valid() && p_pose->get_name() == pose_name) {
-		set_transform(p_pose->get_adjusted_transform());
-	}
-}
-
-void Camera3D::_sync_camera_projection()
-{
-	if (!camera.is_valid() || !Renderer::data) {
-		return;
-	}
-	switch (mode) {
-	case PROJECTION_PERSPECTIVE: {
-		Renderer::camera_set_perspective(camera, fov, _near, _far);
-	} break;
-	case PROJECTION_ORTHOGONAL: {
-		Renderer::camera_set_orthogonal(camera, size, _near, _far);
-	} break;
-	case PROJECTION_FRUSTUM: {
-		Renderer::camera_set_frustum(camera, size, frustum_offset, _near, _far);
-	} break;
-	}
-	Renderer::camera_set_use_vertical_aspect(camera, keep_aspect == KEEP_HEIGHT);
-	Renderer::camera_set_cull_mask(camera, layers);
-	Renderer::camera_set_environment(camera, environment.is_valid() ? environment->get_rid() : RID());
-	Renderer::camera_set_camera_attributes(camera, attributes.is_valid() ? attributes->get_rid() : RID());
-	Renderer::camera_set_compositor(camera, compositor.is_valid() ? compositor->get_rid() : RID());
-}
-
-void Camera3D::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_ENTER_TREE: {
-		if (xr_enabled) {
-			_bind_tracker();
-		}
-	} break;
-
-	case NOTIFICATION_ENTER_WORLD: {
-		bool first_camera = false;
-		Viewport* vp = get_viewport();
-		ERR_FAIL_NULL(vp);
-		viewport = vp;
-
-		Ref<World3D> w3d = viewport->find_world_3d();
-		if (w3d.is_valid()) {
-			scenario_id = w3d->get_scenario();
-			w3d->_register_camera(this);
-		}
-		first_camera = viewport->_camera_3d_add(this);
-		if (current || first_camera) {
-			viewport->_camera_3d_set(this);
-			current = true;
-		}
-		_sync_camera_projection();
-		_request_camera_update();
-	} break;
-
-	case NOTIFICATION_TRANSFORM_CHANGED: {
-		_request_camera_update();
-	} break;
-
-	case NOTIFICATION_EXIT_WORLD: {
-		if (!is_part_of_edited_scene()) {
-			if (is_current()) {
-				clear_current();
-				current = true;
-			} else {
-				current = false;
-			}
-		}
-		if (viewport) {
-			Ref<World3D> w3d = viewport->find_world_3d();
-			if (w3d.is_valid()) {
-				w3d->_remove_camera(this);
-			}
-			viewport->_camera_3d_remove(this);
-			viewport = nullptr;
-		}
-		scenario_id = RID();
-	} break;
-
-	case NOTIFICATION_BECAME_CURRENT: {
-		if (viewport) {
-			Ref<World3D> w3d = viewport->find_world_3d();
-			if (w3d.is_valid()) {
-				w3d->_register_camera(this);
-			}
-		}
-		_update_process_mode();
-		_request_camera_update();
-	} break;
-
-	case NOTIFICATION_LOST_CURRENT: {
-		_update_process_mode();
-	} break;
-
-	case NOTIFICATION_EXIT_TREE: {
-		if (xr_enabled) {
-			_unbind_tracker();
-		}
-	} break;
-	}
-}
-
-PackedStringArray Camera3D::get_configuration_warnings() const
-{
-	PackedStringArray warnings = Node3D::get_configuration_warnings();
-
-	if (xr_enabled) {
-		if (is_visible() && is_inside_tree()) {
-			const XROrigin3D* origin = dynamic_cast<const XROrigin3D*>(get_parent());
-			if (origin == nullptr) {
-				warnings.push_back(RTR("XR Camera3D may not function as expected without an "
-									   "XROrigin3D node as its parent."));
-			}
-		}
-		if (get_physics_interpolation_mode() != Node::PHYSICS_INTERPOLATION_MODE_OFF) {
-			warnings.push_back(RTR("XR Camera3D should have physics_interpolation_mode set to OFF "
-								   "in order to avoid jitter."));
-		}
-	}
-
-	return warnings;
-}
-
-void Camera3D::fti_pump_property()
-{
-	switch (mode) {
-	default:
-		break;
-	case PROJECTION_PERSPECTIVE: {
-		fov.pump();
-	} break;
-	case PROJECTION_ORTHOGONAL: {
-		size.pump();
-	} break;
-	case PROJECTION_FRUSTUM: {
-		size.pump();
-		frustum_offset.pump();
-	} break;
-	}
-	_near.pump();
-	_far.pump();
-
-	Node3D::fti_pump_property();
-}
-
-void Camera3D::fti_update_servers_property()
-{
-	if (camera.is_valid()) {
-		float f = Engine::get_physics_interpolation_fraction();
-
-		bool update_fov = fov.interpolate(f);
-		bool update_near = _near.interpolate(f);
-		bool update_far = _far.interpolate(f);
-		bool update_size = size.interpolate(f);
-		bool update_frustum_offset = frustum_offset.interpolate(f);
-
-		// If there have been changes due to interpolated values, OR we are forcing an update,
-		// update the servers.
-		switch (mode) {
-		default:
-			break;
-		case PROJECTION_PERSPECTIVE: {
-			if (update_fov || update_near || update_far) {
-				Renderer::camera_set_perspective(
-					camera, fov.interpolated(), _near.interpolated(), _far.interpolated());
-			}
-		} break;
-		case PROJECTION_ORTHOGONAL: {
-			if (update_size || update_near || update_far) {
-				Renderer::camera_set_orthogonal(
-					camera, size.interpolated(), _near.interpolated(), _far.interpolated());
-			}
-		} break;
-		case PROJECTION_FRUSTUM: {
-			if (update_size || update_frustum_offset || update_near || update_far) {
-				Renderer::camera_set_frustum(camera, size.interpolated(),
-					frustum_offset.interpolated(), _near.interpolated(), _far.interpolated());
-			}
-		} break;
-		}
-	}
-
-	Node3D::fti_update_servers_property();
-}
-
-void Camera3D::fti_update_servers_xform()
-{
-	if (camera.is_valid()) {
-		Transform3D tr =
-			_get_adjusted_camera_transform(_get_cached_global_transform_interpolated());
-		Renderer::camera_set_transform(camera, tr);
-	}
-	Node3D::fti_update_servers_xform();
-}
-
-void Camera3D::_update_camera()
-{
-	if (!is_inside_tree()) {
-		return;
-	}
-
-	if (!is_physics_interpolated_and_enabled()) {
-		Renderer::camera_set_transform(camera, get_camera_transform());
-	}
-	else {
-		// Force a refresh next frame.
-		fti_notify_node_changed();
-	}
-
-	if (is_part_of_edited_scene() || !is_current()) {
-		return;
-	}
-
-	get_viewport()->_camera_3d_transform_changed_notify();
-}
-
-void Camera3D::_physics_interpolated_changed() { _update_process_mode(); }
-
-void Camera3D::set_desired_process_modes(bool p_process_internal, bool p_physics_process_internal)
-{
-	_desired_process_internal = p_process_internal;
-	_desired_physics_process_internal = p_physics_process_internal;
-	_update_process_mode();
-}
-
-void Camera3D::_update_process_mode()
-{
-	set_process_internal(_desired_process_internal);
-	set_physics_process_internal(_desired_physics_process_internal);
-}
-
-Transform3D Camera3D::_get_adjusted_camera_transform(const Transform3D& p_xform) const
-{
-	Transform3D tr = p_xform.orthonormalized();
-	tr.origin += tr.basis.get_column(1) * v_offset;
-	tr.origin += tr.basis.get_column(0) * h_offset;
-	return tr;
-}
-
-Transform3D Camera3D::get_camera_transform() const
-{
-	if (is_physics_interpolated_and_enabled() && !Engine::is_in_physics_frame()) {
-		return _get_adjusted_camera_transform(_get_cached_global_transform_interpolated());
-	}
-
-	return _get_adjusted_camera_transform(get_global_transform());
-}
-
-Projection Camera3D::_get_camera_projection(real_t p_near) const
-{
-	Size2 viewport_size = get_viewport()->get_visible_rect().size;
-	Projection cm;
-
-	switch (mode) {
-	case PROJECTION_PERSPECTIVE: {
-		cm.set_perspective(fov, viewport_size.aspect(), p_near, _far, keep_aspect == KEEP_WIDTH);
-	} break;
-	case PROJECTION_ORTHOGONAL: {
-		cm.set_orthogonal(size, viewport_size.aspect(), p_near, _far, keep_aspect == KEEP_WIDTH);
-	} break;
-	case PROJECTION_FRUSTUM: {
-		cm.set_frustum(size, viewport_size.aspect(), frustum_offset, p_near, _far);
-	} break;
-	}
-
-	return cm;
-}
-
-Projection Camera3D::get_camera_projection() const
-{
-	ERR_FAIL_COND_V_MSG(!is_inside_tree(), Projection(), "Camera is not inside the scene tree.");
-	return _get_camera_projection(_near);
-}
-
-RID Camera3D::get_camera() const { return camera; }
-
-void Camera3D::make_current()
-{
-	current = true;
-
-	if (!is_inside_tree()) {
-		return;
-	}
-
-	get_viewport()->_camera_3d_set(this);
-}
-
-void Camera3D::clear_current(bool p_enable_next)
-{
-	current = false;
-	if (!is_inside_tree()) {
-		return;
-	}
-
-	if (get_viewport()->get_camera_3d() == this) {
-		get_viewport()->_camera_3d_set(nullptr);
-
-		if (p_enable_next && !Engine::is_editor_hint()) {
-			get_viewport()->_camera_3d_make_next_current(this);
-		}
-	}
-}
-
-void Camera3D::set_current(bool p_enabled)
-{
-	if (p_enabled) {
-		make_current();
-	}
-	else {
-		clear_current();
-	}
-}
-
-bool Camera3D::is_current() const
-{
-	if (is_inside_tree() && !is_part_of_edited_scene()) {
-		return get_viewport()->get_camera_3d() == this;
-	}
-	else {
-		return current;
-	}
-}
-
-Vector3 Camera3D::project_ray_normal(const Point2& p_pos) const
-{
-	Vector3 ray = project_local_ray_normal(p_pos);
-	return get_camera_transform().basis.xform(ray).normalized();
-}
-
-Vector3 Camera3D::project_local_ray_normal(const Point2& p_pos) const
-{
-	if (xr_enabled) {
-		ERR_FAIL_COND_V(!XRServer::is_initialized(), Vector3());
-		Ref<XRInterface> xr_interface = XRServer::get_primary_interface();
-		if (xr_interface.is_valid()) {
-			ERR_FAIL_COND_V_MSG(!is_inside_tree(), Vector3(), "Camera is not inside scene.");
-			Size2 viewport_size = get_viewport()->get_camera_rect_size();
-			Vector2 cpos = get_viewport()->get_camera_coords(p_pos);
-			Projection cm = xr_interface->get_projection_for_view(
-				0, viewport_size.aspect(), get_near(), get_far());
-			Vector2 screen_he = cm.get_viewport_half_extents();
-			return Vector3(((cpos.x / viewport_size.width) * 2.0 - 1.0) * screen_he.x,
-				((1.0 - (cpos.y / viewport_size.height)) * 2.0 - 1.0) * screen_he.y, -get_near())
-				.normalized();
-		}
-	}
-
-	ERR_FAIL_COND_V_MSG(!is_inside_tree(), Vector3(), "Camera is not inside scene.");
-
-	Size2 viewport_size = get_viewport()->get_camera_rect_size();
-	Vector2 cpos = get_viewport()->get_camera_coords(p_pos);
-	Vector3 ray;
-
-	if (mode == PROJECTION_ORTHOGONAL) {
-		ray = Vector3(0, 0, -1);
-	}
-	else {
-		Projection cm = _get_camera_projection(_near);
-		Vector2 screen_he = cm.get_viewport_half_extents();
-		ray = Vector3(((cpos.x / viewport_size.width) * 2.0 - 1.0) * screen_he.x,
-			((1.0 - (cpos.y / viewport_size.height)) * 2.0 - 1.0) * screen_he.y, -_near)
-				  .normalized();
-	}
-
-	return ray;
-}
-
-Vector3 Camera3D::project_ray_origin(const Point2& p_pos) const
-{
-	ERR_FAIL_COND_V_MSG(!is_inside_tree(), Vector3(), "Camera is not inside scene.");
-
-	Size2 viewport_size = get_viewport()->get_camera_rect_size();
-	Vector2 cpos = get_viewport()->get_camera_coords(p_pos);
-	ERR_FAIL_COND_V(viewport_size.y == 0, Vector3());
-
-	if (mode == PROJECTION_ORTHOGONAL) {
-		Vector2 pos = cpos / viewport_size;
-		real_t vsize, hsize;
-		if (keep_aspect == KEEP_WIDTH) {
-			vsize = size / viewport_size.aspect();
-			hsize = size;
-		}
-		else {
-			hsize = size * viewport_size.aspect();
-			vsize = size;
-		}
-
-		Vector3 ray;
-		ray.x = pos.x * (hsize)-hsize / 2;
-		ray.y = (1.0 - pos.y) * (vsize)-vsize / 2;
-		ray.z = -_near;
-		ray = get_camera_transform().xform(ray);
-		return ray;
-	}
-	else {
-		return get_camera_transform().origin;
-	};
-}
-
-bool Camera3D::is_position_behind(const Vector3& p_pos) const
-{
-	Transform3D t = get_global_transform();
-	Vector3 eyedir = -t.basis.get_column(2).normalized();
-	return eyedir.dot(p_pos - t.origin) < _near;
-}
-
-Vector<Vector3> Camera3D::get_near_plane_points() const
-{
-	ERR_FAIL_COND_V_MSG(!is_inside_tree(), Vector<Vector3>(), "Camera is not inside scene.");
-
-	Projection cm = _get_camera_projection(_near);
-
-	Vector3 endpoints[8];
-	cm.get_endpoints(Transform3D(), endpoints);
-
-	Vector<Vector3> points = {Vector3(), endpoints[4], endpoints[5], endpoints[6], endpoints[7]};
-	return points;
-}
-
-Point2 Camera3D::unproject_position(const Vector3& p_pos) const
-{
-	if (xr_enabled) {
-		ERR_FAIL_COND_V(!XRServer::is_initialized(), Vector2());
-		Ref<XRInterface> xr_interface = XRServer::get_primary_interface();
-		if (xr_interface.is_valid()) {
-			ERR_FAIL_COND_V_MSG(!is_inside_tree(), Vector2(), "Camera is not inside scene.");
-			Size2 viewport_size = get_viewport()->get_visible_rect().size;
-			Projection cm = xr_interface->get_projection_for_view(
-				0, viewport_size.aspect(), get_near(), get_far());
-			Plane p(get_camera_transform().xform_inv(p_pos), 1.0);
-			p = cm.xform4(p);
-			ERR_FAIL_COND_V(p.d == 0, Point2());
-			p.normal /= p.d;
-			Point2 res;
-			res.x = (p.normal.x * 0.5 + 0.5) * viewport_size.x;
-			res.y = (-p.normal.y * 0.5 + 0.5) * viewport_size.y;
-			return res;
-		}
-	}
-
-	ERR_FAIL_COND_V_MSG(!is_inside_tree(), Vector2(), "Camera is not inside scene.");
-
-	Size2 viewport_size = get_viewport()->get_visible_rect().size;
-
-	Projection cm = _get_camera_projection(_near);
-
-	Plane p(get_camera_transform().xform_inv(p_pos), 1.0);
-
-	p = cm.xform4(p);
-
-	// Prevent divide by zero.
-	ERR_FAIL_COND_V(p.d == 0, Point2());
-
-	p.normal /= p.d;
-
-	Point2 res;
-	res.x = (p.normal.x * 0.5 + 0.5) * viewport_size.x;
-	res.y = (-p.normal.y * 0.5 + 0.5) * viewport_size.y;
-
-	return res;
-}
-
-Vector3 Camera3D::project_position(const Point2& p_point, real_t p_z_depth) const
-{
-	if (xr_enabled) {
-		ERR_FAIL_COND_V(!XRServer::is_initialized(), Vector3());
-		Ref<XRInterface> xr_interface = XRServer::get_primary_interface();
-		if (xr_interface.is_valid()) {
-			ERR_FAIL_COND_V_MSG(!is_inside_tree(), Vector3(), "Camera is not inside scene.");
-			Size2 viewport_size = get_viewport()->get_visible_rect().size;
-			Projection cm = xr_interface->get_projection_for_view(
-				0, viewport_size.aspect(), get_near(), get_far());
-			Vector2 vp_he = cm.get_viewport_half_extents();
-			Vector2 point;
-			point.x = (p_point.x / viewport_size.x) * 2.0 - 1.0;
-			point.y = (1.0 - (p_point.y / viewport_size.y)) * 2.0 - 1.0;
-			point *= vp_he;
-			Vector3 p(point.x, point.y, -p_z_depth);
-			return get_camera_transform().xform(p);
-		}
-	}
-
-	ERR_FAIL_COND_V_MSG(!is_inside_tree(), Vector3(), "Camera is not inside scene.");
-
-	if (p_z_depth == 0 && mode != PROJECTION_ORTHOGONAL) {
-		return get_global_transform().origin;
-	}
-	Size2 viewport_size = get_viewport()->get_visible_rect().size;
-
-	Projection cm = _get_camera_projection(_near);
-
-	Plane z_slice(Vector3(0, 0, 1), -p_z_depth);
-	Vector3 res;
-	z_slice.intersect_3(cm.get_projection_plane(Projection::Planes::PLANE_RIGHT),
-		cm.get_projection_plane(Projection::Planes::PLANE_TOP), &res);
-	Vector2 vp_he(res.x, res.y);
-
-	Vector2 point;
-	point.x = (p_point.x / viewport_size.x) * 2.0 - 1.0;
-	point.y = (1.0 - (p_point.y / viewport_size.y)) * 2.0 - 1.0;
-	point *= vp_he;
-
-	Vector3 p(point.x, point.y, -p_z_depth);
-
-	return get_camera_transform().xform(p);
-}
-
-Ref<Environment> Camera3D::get_environment() const { return environment; }
-
-Ref<CameraAttributes> Camera3D::get_attributes() const { return attributes; }
-
-Ref<Compositor> Camera3D::get_compositor() const { return compositor; }
-
-Camera3D::KeepAspect Camera3D::get_keep_aspect_mode() const { return keep_aspect; }
-
-Camera3D::DopplerTracking Camera3D::get_doppler_tracking() const { return doppler_tracking; }
-
-real_t Camera3D::get_fov() const { return fov; }
-
-real_t Camera3D::get_size() const { return size; }
-
-real_t Camera3D::get_near() const { return _near; }
-
-Vector2 Camera3D::get_frustum_offset() const { return frustum_offset; }
-
-real_t Camera3D::get_far() const { return _far; }
-
-Camera3D::ProjectionType Camera3D::get_projection() const { return mode; }
-
-uint32_t Camera3D::get_cull_mask() const { return layers; }
-
-bool Camera3D::get_cull_mask_value(int p_layer_number) const
-{
-	ERR_FAIL_COND_V_MSG(
-		p_layer_number < 1, false, "Render layer number must be between 1 and 20 inclusive.");
-	ERR_FAIL_COND_V_MSG(
-		p_layer_number > 20, false, "Render layer number must be between 1 and 20 inclusive.");
-	return layers & (1 << (p_layer_number - 1));
-}
-
-Vector<Plane> Camera3D::get_frustum() const
-{
-	if (xr_enabled) {
-		ERR_FAIL_COND_V(!XRServer::is_initialized(), Vector<Plane>());
-		Ref<XRInterface> xr_interface = XRServer::get_primary_interface();
-		if (xr_interface.is_valid()) {
-			ERR_FAIL_COND_V(!is_inside_world(), Vector<Plane>());
-			Size2 viewport_size = get_viewport()->get_visible_rect().size;
-			Projection cm = xr_interface->get_projection_for_view(
-				0, viewport_size.aspect(), get_near(), get_far());
-			return cm.get_projection_planes(get_camera_transform());
-		}
-	}
-
-	ERR_FAIL_COND_V(!is_inside_world(), Vector<Plane>());
-
-	Projection cm = _get_camera_projection(_near);
-
-	return cm.get_projection_planes(get_camera_transform());
-}
-
-bool Camera3D::is_position_in_frustum(const Vector3& p_position) const
-{
-	Vector<Plane> frustum = get_frustum();
-	for (int i = 0; i < frustum.size(); i++) {
-		if (frustum[i].is_point_over(p_position)) {
-			return false;
-		}
-	}
-	return true;
-}
-
-void Camera3D::set_v_offset(real_t p_offset)
-{
-	v_offset = p_offset;
-	_update_camera();
-}
-
-real_t Camera3D::get_v_offset() const { return v_offset; }
-
-void Camera3D::set_h_offset(real_t p_offset)
-{
-	h_offset = p_offset;
-	_update_camera();
-}
-
-real_t Camera3D::get_h_offset() const { return h_offset; }
-
-Vector3 Camera3D::get_doppler_tracked_velocity() const
-{
-	if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
-		return velocity_tracker->get_tracked_linear_velocity();
-	}
-	else {
-		return Vector3();
-	}
-}
-
-void Camera3D::set_projection(Camera3D::ProjectionType p_mode)
-{
-	if (mode == p_mode) {
-		return;
-	}
-	mode = p_mode;
-	_sync_camera_projection();
-}
-
-void Camera3D::set_perspective(real_t p_fovy_degrees, real_t p_z_near, real_t p_z_far)
-{
-	mode = PROJECTION_PERSPECTIVE;
-	fov = p_fovy_degrees;
-	_near = p_z_near;
-	_far = p_z_far;
-	_sync_camera_projection();
-}
-
-void Camera3D::set_orthogonal(real_t p_size, real_t p_z_near, real_t p_z_far)
-{
-	mode = PROJECTION_ORTHOGONAL;
-	size = p_size;
-	_near = p_z_near;
-	_far = p_z_far;
-	_sync_camera_projection();
-}
-
-void Camera3D::set_frustum(real_t p_size, Vector2 p_offset, real_t p_z_near, real_t p_z_far)
-{
-	mode = PROJECTION_FRUSTUM;
-	size = p_size;
-	frustum_offset = p_offset;
-	_near = p_z_near;
-	_far = p_z_far;
-	_sync_camera_projection();
-}
-
-void Camera3D::set_fov(real_t p_fov)
-{
-	ERR_FAIL_COND(p_fov < 1 || p_fov > 179);
-	fov = p_fov;
-	_sync_camera_projection();
-}
-
-void Camera3D::set_size(real_t p_size)
-{
-	ERR_FAIL_COND(p_size <= CMP_EPSILON);
-	size = p_size;
-	_sync_camera_projection();
-}
-
-void Camera3D::set_near(real_t p_near)
-{
-	ERR_FAIL_COND(p_near <= 0.0);
-	_near = p_near;
-	_sync_camera_projection();
-}
-
-void Camera3D::set_far(real_t p_far)
-{
-	ERR_FAIL_COND(p_far <= 0.0);
-	_far = p_far;
-	_sync_camera_projection();
-}
-
-void Camera3D::set_frustum_offset(Vector2 p_offset)
-{
-	frustum_offset = p_offset;
-	_sync_camera_projection();
-}
-
-void Camera3D::set_cull_mask(uint32_t p_layers)
-{
-	layers = p_layers;
-	if (camera.is_valid() && Renderer::data) {
-		Renderer::camera_set_cull_mask(camera, layers);
-	}
-}
-
-void Camera3D::set_cull_mask_value(int p_layer_number, bool p_enable)
-{
-	ERR_FAIL_COND_MSG(p_layer_number < 1 || p_layer_number > 20,
-		"Render layer number must be between 1 and 20 inclusive.");
-	uint32_t mask = get_cull_mask();
-	if (p_enable) {
-		mask |= (1u << (p_layer_number - 1));
-	} else {
-		mask &= ~(1u << (p_layer_number - 1));
-	}
-	set_cull_mask(mask);
-}
-
-void Camera3D::set_keep_aspect_mode(KeepAspect p_aspect)
-{
-	keep_aspect = p_aspect;
-	if (camera.is_valid() && Renderer::data) {
-		Renderer::camera_set_use_vertical_aspect(camera, keep_aspect == KEEP_HEIGHT);
-	}
-}
-
-void Camera3D::set_environment(const Ref<Environment>& p_env)
-{
-	environment = p_env;
-	if (camera.is_valid() && Renderer::data) {
-		Renderer::camera_set_environment(camera, environment.is_valid() ? environment->get_rid() : RID());
-	}
-}
-
-void Camera3D::set_attributes(const Ref<CameraAttributes>& p_effects)
-{
-	attributes = p_effects;
-	if (camera.is_valid() && Renderer::data) {
-		Renderer::camera_set_camera_attributes(camera, attributes.is_valid() ? attributes->get_rid() : RID());
-	}
-}
-
-void Camera3D::set_compositor(const Ref<Compositor>& p_compositor)
-{
-	compositor = p_compositor;
-	if (camera.is_valid() && Renderer::data) {
-		Renderer::camera_set_compositor(camera, compositor.is_valid() ? compositor->get_rid() : RID());
-	}
-}
-
-Camera3D::Camera3D(bool p_xr)
-{
-	if (Renderer::data) {
-		camera = Renderer::camera_create();
-		_sync_camera_projection();
-	}
-	set_notify_transform(true);
-	set_disable_scale(true);
-	pose_name = SceneString(default_);
-	if (p_xr) {
-		set_xr_enabled(true);
-	}
-}
-
-Camera3D::~Camera3D()
-{
-	ERR_FAIL_NULL(Renderer::data);
-	Renderer::free_rid(camera);
-#ifndef PHYSICS_3D_DISABLED
-	if (pyramid_shape.is_valid()) {
-		ERR_FAIL_COND(!PhysicsServer3D::is_initialized());
-		PhysicsServer3D::free_rid(pyramid_shape);
-	}
-#endif // PHYSICS_3D_DISABLED
-}
-
-#include "servers/display/display_server.h"
-
-class Marker3D : public Node3D
-{
-	real_t gizmo_extents = 0.25;
-
-protected:
-
-public:
-	real_t get_gizmo_extents() const;
-
-	Marker3D();
-};
-
-real_t Marker3D::get_gizmo_extents() const { return gizmo_extents; }
-
-Marker3D::Marker3D() {}
-
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-
-Path3D::Path3D()
-{
-	if (SceneTree::is_initialized() && SceneTree::is_debugging_paths_hint()) {
-		debug_instance = Renderer::instance_create();
-		set_notify_transform(true);
-		_update_debug_mesh();
-	}
-}
-
-Path3D::~Path3D()
-{
-	if (debug_instance.is_valid()) {
-		ERR_FAIL_NULL(Renderer::data);
-		Renderer::free_rid(debug_instance);
-	}
-	if (debug_mesh.is_valid()) {
-		ERR_FAIL_NULL(Renderer::data);
-		Renderer::free_rid(debug_mesh->get_rid());
-	}
-}
-
-void Path3D::set_debug_custom_color(const Color& p_color)
-{
-	debug_custom_color = p_color;
-	_update_debug_path_material();
-}
-
-Ref<StandardMaterial3D> Path3D::get_debug_material() { return debug_material; }
-
-const Color& Path3D::get_debug_custom_color() const { return debug_custom_color; }
-
-Ref<Curve3D> Path3D::get_curve() const { return curve; }
-
-void PathFollow3D::update_transform()
-{
-	if (!path) {
-		return;
-	}
-	Ref<Curve3D> c = path->get_curve();
-	if (c.is_null()) {
-		return;
-	}
-	real_t bl = c->get_baked_length();
-	if (bl == 0.0) {
-		return;
-	}
-	Transform3D t;
-	if (rotation_mode == ROTATION_NONE) {
-		Vector3 pos = c->sample_baked(progress, cubic);
-		t.origin = pos;
-	}
-	else {
-		t = c->sample_baked_with_rotation(progress, cubic, false);
-		Vector3 tangent = -t.basis.get_column(2); // Retain tangent for applying tilt.
-		t = PathFollow3D::correct_posture(t, rotation_mode);
-
-		// Switch Z+ and Z- if necessary.
-		if (use_model_front) {
-			t.basis *= Basis::from_scale(Vector3(-1.0, 1.0, -1.0));
-		}
-
-		// Apply tilt *after* correct_posture().
-		if (tilt_enabled) {
-			const real_t tilt = c->sample_baked_tilt(progress);
-
-			const Basis twist(tangent, tilt);
-			t.basis = twist * t.basis;
-		}
-	}
-
-	// Apply offset and scale.
-	Vector3 scale = get_transform().basis.get_scale();
-	t.translate_local(Vector3(h_offset, v_offset, 0));
-	t.basis.scale_local(scale);
-
-	set_transform(t);
-}
-
-void PathFollow3D::set_cubic_interpolation_enabled(bool p_enabled) { cubic = p_enabled; }
-
-bool PathFollow3D::is_cubic_interpolation_enabled() const { return cubic; }
-
-Transform3D PathFollow3D::correct_posture(
-	Transform3D p_transform, PathFollow3D::RotationMode p_rotation_mode)
-{
-	Transform3D t = p_transform;
-
-	// Modify frame according to rotation mode.
-	if (p_rotation_mode == PathFollow3D::ROTATION_NONE) {
-		// Clear rotation.
-		t.basis = Basis();
-	}
-	else if (p_rotation_mode == PathFollow3D::ROTATION_ORIENTED) {
-		Vector3 tangent = -t.basis.get_column(2);
-
-		// Y-axis points up by default.
-		t.basis = Basis::looking_at(tangent);
-	}
-	else {
-		// Lock some euler axes.
-		Vector3 euler = t.basis.get_euler_normalized(EulerOrder::YXZ);
-		if (p_rotation_mode == PathFollow3D::ROTATION_Y) {
-			// Only Y-axis allowed.
-			euler[0] = 0;
-			euler[2] = 0;
-		}
-		else if (p_rotation_mode == PathFollow3D::ROTATION_XY) {
-			// XY allowed.
-			euler[2] = 0;
-		}
-
-		Basis locked = Basis::from_euler(euler, EulerOrder::YXZ);
-		t.basis = locked;
-	}
-
-	return t;
-}
-
-void PathFollow3D::set_progress(real_t p_progress)
-{
-	ERR_FAIL_COND(!std::isfinite(p_progress));
-	if (progress == p_progress) {
-		return;
-	}
-	progress = p_progress;
-
-	if (path) {
-		if (path->get_curve().is_valid()) {
-			real_t path_length = path->get_curve()->get_baked_length();
-
-			if (loop && path_length) {
-				progress = Math::fposmod(progress, path_length);
-				if (!Math::is_zero_approx(p_progress) && Math::is_zero_approx(progress)) {
-					progress = path_length;
-				}
-			}
-			else {
-				progress = CLAMP(progress, 0, path_length);
-			}
-		}
-
-		update_transform();
-	}
-}
-
-void PathFollow3D::set_h_offset(real_t p_h_offset)
-{
-	if (h_offset == p_h_offset) {
-		return;
-	}
-	h_offset = p_h_offset;
-	update_transform();
-}
-
-real_t PathFollow3D::get_h_offset() const { return h_offset; }
-
-void PathFollow3D::set_v_offset(real_t p_v_offset)
-{
-	if (v_offset == p_v_offset) {
-		return;
-	}
-	v_offset = p_v_offset;
-	update_transform();
-}
-
-real_t PathFollow3D::get_v_offset() const { return v_offset; }
-
-real_t PathFollow3D::get_progress() const { return progress; }
-
-void PathFollow3D::set_progress_ratio(real_t p_ratio)
-{
-	ERR_FAIL_NULL_MSG(path, "Can only set progress ratio on a PathFollow3D that is the child of a "
-							"Path3D which is itself part of the scene tree.");
-	ERR_FAIL_COND_MSG(path->get_curve().is_null(),
-		"Can't set progress ratio on a PathFollow3D that does not have a Curve.");
-	ERR_FAIL_COND_MSG(!path->get_curve()->get_baked_length(),
-		"Can't set progress ratio on a PathFollow3D that has a 0 length curve.");
-	set_progress(p_ratio * path->get_curve()->get_baked_length());
-}
-
-real_t PathFollow3D::get_progress_ratio() const
-{
-	if (path && path->get_curve().is_valid() && path->get_curve()->get_baked_length()) {
-		return get_progress() / path->get_curve()->get_baked_length();
-	}
-	else {
-		return 0;
-	}
-}
-
-PathFollow3D::RotationMode PathFollow3D::get_rotation_mode() const { return rotation_mode; }
-
-void PathFollow3D::set_use_model_front(bool p_use_model_front)
-{
-	if (use_model_front == p_use_model_front) {
-		return;
-	}
-	use_model_front = p_use_model_front;
-	update_transform();
-}
-
-bool PathFollow3D::is_using_model_front() const { return use_model_front; }
-
-void PathFollow3D::set_loop(bool p_loop)
-{
-	if (loop == p_loop) {
-		return;
-	}
-	loop = p_loop;
-	update_transform();
-}
-
-bool PathFollow3D::has_loop() const { return loop; }
-
-void PathFollow3D::set_tilt_enabled(bool p_enabled)
-{
-	if (tilt_enabled == p_enabled) {
-		return;
-	}
-	tilt_enabled = p_enabled;
-	update_transform();
-}
-
-bool PathFollow3D::is_tilt_enabled() const { return tilt_enabled; }
-
-void Path3D::_update_debug_path_material() {}
-
-void Path3D::_update_debug_mesh() {}
-
-#include "servers/display/display_server.h"
-
-class RemoteTransform3D : public Node3D
-{
-	NodePath remote_node;
-
-	bool use_global_coordinates = true;
-	bool update_remote_position = true;
-	bool update_remote_rotation = true;
-	bool update_remote_scale = true;
-
-	void _update_remote();
-	void _update_cache();
-
-protected:
-
-public:
-	NodePath get_remote_node() const;
-
-	void set_use_global_coordinates(const bool p_enable);
-	bool get_use_global_coordinates() const;
-
-	void set_update_position(const bool p_update);
-	bool get_update_position() const;
-
-	void set_update_rotation(const bool p_update);
-	bool get_update_rotation() const;
-
-	void set_update_scale(const bool p_update);
-	bool get_update_scale() const;
-
-	void force_update_cache();
-
-	PackedStringArray get_configuration_warnings() const override;
-
-	RemoteTransform3D();
-};
-
-NodePath RemoteTransform3D::get_remote_node() const { return remote_node; }
-
-void RemoteTransform3D::set_use_global_coordinates(const bool p_enable)
-{
-	if (use_global_coordinates == p_enable) {
-		return;
-	}
-
-	use_global_coordinates = p_enable;
-
-	set_notify_transform(use_global_coordinates);
-	set_notify_local_transform(!use_global_coordinates);
-	_update_remote();
-}
-
-bool RemoteTransform3D::get_use_global_coordinates() const { return use_global_coordinates; }
-
-void RemoteTransform3D::set_update_position(const bool p_update)
-{
-	if (update_remote_position == p_update) {
-		return;
-	}
-	update_remote_position = p_update;
-	_update_remote();
-}
-
-bool RemoteTransform3D::get_update_position() const { return update_remote_position; }
-
-void RemoteTransform3D::set_update_rotation(const bool p_update)
-{
-	if (update_remote_rotation == p_update) {
-		return;
-	}
-	update_remote_rotation = p_update;
-	_update_remote();
-}
-
-bool RemoteTransform3D::get_update_rotation() const { return update_remote_rotation; }
-
-void RemoteTransform3D::set_update_scale(const bool p_update)
-{
-	if (update_remote_scale == p_update) {
-		return;
-	}
-	update_remote_scale = p_update;
-	_update_remote();
-}
-
-bool RemoteTransform3D::get_update_scale() const { return update_remote_scale; }
-
-void RemoteTransform3D::force_update_cache() { _update_cache(); }
-
-RemoteTransform3D::RemoteTransform3D()
-{
-	set_notify_transform(use_global_coordinates);
-	set_notify_local_transform(!use_global_coordinates);
-}
-
-void RemoteTransform3D::_update_remote() {}
-
-PackedStringArray RemoteTransform3D::get_configuration_warnings() const { return PackedStringArray(); }
-
-void RemoteTransform3D::_update_cache() {}
-
-#include "servers/display/display_server.h"
-
-void VelocityTracker3D::set_track_physics_step(bool p_track_physics_step) {
-	physics_step = p_track_physics_step;
-}
-
-bool VelocityTracker3D::is_tracking_physics_step() const {
-	return physics_step;
-}
-
-void VelocityTracker3D::update_position(const Vector3 &p_position) {
-	PositionHistory ph(physics_step ? Engine::get_physics_frames() : Engine::get_frame_ticks(), p_position);
-
-	if (position_history_len == 0 || position_history[0].first != ph.first) { //in same frame, use latest
-		position_history_len = MIN(position_history.size(), position_history_len + 1);
-		for (int i = position_history_len - 1; i > 0; i--) {
-			position_history.write[i] = position_history[i - 1];
-		}
-	}
-
-	position_history.write[0] = ph;
-}
-
-Vector3 VelocityTracker3D::get_tracked_linear_velocity() const {
-	Vector3 linear_velocity;
-
-	double max_time = 1 / 5.0; //maximum time to interpolate a velocity
-
-	Vector3 distance_accum;
-	double time_accum = 0.0;
-	double base_time = 0.0;
-
-	if (position_history_len) {
-		if (physics_step) {
-			uint64_t base = Engine::get_physics_frames();
-			base_time = double(base - position_history[0].first) / Engine::get_user_physics_ticks_per_second();
-		} else {
-			uint64_t base = Engine::get_frame_ticks();
-			base_time = double(base - position_history[0].first) / 1000000.0;
-		}
-	}
-
-	for (int i = 0; i < position_history_len - 1; i++) {
-		double delta = 0.0;
-		uint64_t diff = position_history[i].first - position_history[i + 1].first;
-		Vector3 distance = position_history[i].second - position_history[i + 1].second;
-
-		if (physics_step) {
-			delta = double(diff) / Engine::get_user_physics_ticks_per_second();
-		} else {
-			delta = double(diff) / 1000000.0;
-		}
-
-		if (base_time + time_accum + delta > max_time) {
-			break;
-		}
-
-		distance_accum += distance;
-		time_accum += delta;
-	}
-
-	if (time_accum) {
-		linear_velocity = distance_accum / time_accum;
-	}
-
-	return linear_velocity;
-}
-
-void VelocityTracker3D::reset(const Vector3 &p_new_pos) {
-	position_history.write[0] = PositionHistory(
-		physics_step ? Engine::get_physics_frames() : Engine::get_frame_ticks(), p_new_pos);
-	position_history_len = 1;
-}
-
-VelocityTracker3D::VelocityTracker3D() {
-	position_history.resize(4); // should be configurable
-}
-
-#include "servers/display/display_server.h"
-
-void AudioListener3D::_update_audio_listener_state() {}
-
-void AudioListener3D::_request_listener_update() { _update_listener(); }
-
-void AudioListener3D::_update_listener()
-{
-	if (is_inside_tree() && is_current()) {
-		get_viewport()->_listener_transform_3d_changed_notify();
-	}
-}
-
-void AudioListener3D::_notification(int p_what)
-{
-	switch (p_what) {
-	case NOTIFICATION_ENTER_WORLD: {
-		bool first_listener = get_viewport()->_audio_listener_3d_add(this);
-		if (!is_part_of_edited_scene() && (current || first_listener)) {
-			make_current();
-		}
-	} break;
-
-	case NOTIFICATION_TRANSFORM_CHANGED: {
-		_request_listener_update();
-		if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
-			velocity_tracker->update_position(get_global_transform().origin);
-		}
-	} break;
-
-	case NOTIFICATION_EXIT_WORLD: {
-		if (!is_part_of_edited_scene()) {
-			if (is_current()) {
-				clear_current();
-				current = true; // keep it true
-
-			}
-			else {
-				current = false;
-			}
-		}
-
-		get_viewport()->_audio_listener_3d_remove(this);
-	} break;
-	}
-}
-
-Transform3D AudioListener3D::get_listener_transform() const
-{
-	return get_global_transform().orthonormalized();
-}
-
-void AudioListener3D::make_current()
-{
-	current = true;
-
-	if (!is_inside_tree()) {
-		return;
-	}
-
-	get_viewport()->_audio_listener_3d_set(this);
-}
-
-void AudioListener3D::clear_current()
-{
-	current = false;
-	if (!is_inside_tree()) {
-		return;
-	}
-
-	if (get_viewport()->get_audio_listener_3d() == this) {
-		get_viewport()->_audio_listener_3d_set(nullptr);
-		get_viewport()->_audio_listener_3d_make_next_current(this);
-	}
-}
-
-bool AudioListener3D::is_current() const
-{
-	if (is_inside_tree() && !is_part_of_edited_scene()) {
-		return get_viewport()->get_audio_listener_3d() == this;
-	}
-	else {
-		return current;
-	}
-}
-
-void AudioListener3D::set_doppler_tracking(DopplerTracking p_tracking)
-{
-	if (doppler_tracking == p_tracking) {
-		return;
-	}
-
-	doppler_tracking = p_tracking;
-	if (p_tracking != DOPPLER_TRACKING_DISABLED) {
-		velocity_tracker->set_track_physics_step(doppler_tracking == DOPPLER_TRACKING_PHYSICS_STEP);
-		if (is_inside_tree()) {
-			velocity_tracker->reset(get_global_transform().origin);
-		}
-	}
-}
-
-AudioListener3D::DopplerTracking AudioListener3D::get_doppler_tracking() const
-{
-	return doppler_tracking;
-}
-
-Vector3 AudioListener3D::get_doppler_tracked_velocity() const
-{
-	if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
-		return velocity_tracker->get_tracked_linear_velocity();
-	}
-	else {
-		return Vector3();
-	}
-}
-
-AudioListener3D::AudioListener3D()
-{
-	set_notify_transform(true);
-	velocity_tracker.instantiate();
-}
-
-AudioListener3D::~AudioListener3D() {}
-
-// --- audio_stream_player_3d.compat.inc ---
-#ifndef DISABLE_DEPRECATED
-
-#include "servers/display/display_server.h"
-
-bool AudioStreamPlayer3D::_is_autoplay_enabled_bind_compat_86907() { return is_autoplay_enabled(); }
-
-void AudioStreamPlayer3D::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-
-#ifndef PHYSICS_3D_DISABLED
-#include "servers/display/display_server.h"
-#endif // PHYSICS_3D_DISABLED
-
-// Based on "A Novel Multichannel Panning Method for Standard and Arbitrary Loudspeaker
-// Configurations" by Ramy Sadek and Chris Kyriakakis (2004) Speaker-Placement Correction Amplitude
-// Panning (SPCAP)
-static const Vector3 speaker_directions[7] = {
-	Vector3(-1.0, 0.0, -1.0).normalized(), // front-left
-	Vector3(1.0, 0.0, -1.0).normalized(),  // front-right
-	Vector3(0.0, 0.0, -1.0).normalized(),  // center
-	Vector3(-1.0, 0.0, 1.0).normalized(),  // rear-left
-	Vector3(1.0, 0.0, 1.0).normalized(),   // rear-right
-	Vector3(-1.0, 0.0, 0.0).normalized(),  // side-left
-	Vector3(1.0, 0.0, 0.0).normalized(),   // side-right
-};
-
-void AudioStreamPlayer3D::_calc_output_vol(const Vector3& source_dir, real_t tightness,
-	FixedVector<AudioFrame, VOLUME_VECTOR_SIZE>& output)
-{
-	unsigned int speaker_count = 0; // only main speakers (no LFE)
-	switch (AudioServer::get_speaker_mode()) {
-	case AudioServer::SPEAKER_MODE_STEREO:
-		speaker_count = 2;
-		break;
-	case AudioServer::SPEAKER_SURROUND_31:
-		speaker_count = 3;
-		break;
-	case AudioServer::SPEAKER_SURROUND_51:
-		speaker_count = 5;
-		break;
-	case AudioServer::SPEAKER_SURROUND_71:
-		speaker_count = 7;
-		break;
-	}
-
-	real_t effective_number_of_speakers[7] = {};
-	for (unsigned int i = 0; i < speaker_count; i++) {
-		for (unsigned int j = 0; j < speaker_count; j++) {
-			effective_number_of_speakers[i] += 0.5 * (1.0 + speaker_directions[i].dot(speaker_directions[j]));
-		}
-	}
-
-	real_t squared_gain[7] = {};
-	real_t sum_squared_gains = 0.0;
-	for (unsigned int i = 0; i < speaker_count; i++) {
-		real_t initial_gain = 0.5 * std::pow(1.0 + speaker_directions[i].dot(source_dir), tightness) / effective_number_of_speakers[i];
-		squared_gain[i] = initial_gain * initial_gain;
-		sum_squared_gains += squared_gain[i];
-	}
-
-	real_t volumes[7] = {};
-	for (unsigned int i = 0; i < speaker_count; i++) {
-		volumes[i] = std::sqrt(squared_gain[i] / sum_squared_gains);
-	}
-
-	switch (AudioServer::get_speaker_mode()) {
-	case AudioServer::SPEAKER_SURROUND_71:
-		output[3].left = volumes[5];  // side-left
-		output[3].right = volumes[6]; // side-right
-		[[fallthrough]];
-	case AudioServer::SPEAKER_SURROUND_51:
-		output[2].left = volumes[3];  // rear-left
-		output[2].right = volumes[4]; // rear-right
-		[[fallthrough]];
-	case AudioServer::SPEAKER_SURROUND_31:
-		output[1].right = 1.0;		 // LFE - always full power
-		output[1].left = volumes[2]; // center
-		[[fallthrough]];
-	case AudioServer::SPEAKER_MODE_STEREO:
-		output[0].right = volumes[1]; // front-right
-		output[0].left = volumes[0];  // front-left
-		break;
-	}
-}
-
-// Set the volume to cosine of half horizontal the angle from the source to the left/right speaker
-// direction ignoring elevation. Then scale `cosx` so that greatest ratio of the speaker volumes is
-// `1-panning_strength`. See https://github.com/godotengine/godot/issues/103989 for evidence that
-// this is the most standard implementation.
-AudioFrame AudioStreamPlayer3D::_calc_output_vol_stereo(
-	const Vector3& source_dir, real_t panning_strength)
-{
-	double flatrad = sqrt(source_dir.x * source_dir.x + source_dir.z * source_dir.z);
-	double g = CLAMP((1.0 - panning_strength) * (1.0 - panning_strength), 0.0, 1.0);
-	double f = (1.0 - g) / (1.0 + g);
-	double cosx = CLAMP(source_dir.x / (flatrad == 0.0 ? 1.0 : flatrad), -1.0, 1.0);
-	double fcosx = cosx * f;
-	return AudioFrame(sqrt((-fcosx + 1.0) / 2.0), sqrt((fcosx + 1.0) / 2.0));
-}
-
-#ifndef PHYSICS_3D_DISABLED
-void AudioStreamPlayer3D::_calc_reverb_vol(Area3D* area, Vector3 listener_area_pos,
-	const FixedVector<AudioFrame, VOLUME_VECTOR_SIZE>& direct_path_vol,
-	FixedVector<AudioFrame, VOLUME_VECTOR_SIZE>& reverb_vol)
-{
-	reverb_vol.resize_uninitialized(VOLUME_VECTOR_SIZE);
-	for (AudioFrame& frame : reverb_vol) {
-		frame = AudioFrame(0, 0);
-	}
-
-	float uniformity = area->get_reverb_uniformity();
-	float area_send = area->get_reverb_amount();
-
-	if (uniformity > 0.0) {
-		float distance = listener_area_pos.length();
-		float attenuation = Math::db_to_linear(_get_attenuation_db(distance));
-
-		// Determine the fraction of sound that would come from each speaker if they were all driven
-		// uniformly.
-		float center_val[3] = {0.5f, 0.25f, 0.16666f};
-		int channel_count = AudioServer::get_channel_count();
-		AudioFrame center_frame(center_val[channel_count - 1], center_val[channel_count - 1]);
-
-		if (attenuation < 1.0) {
-			// pan the uniform sound
-			Vector3 rev_pos = listener_area_pos;
-			rev_pos.y = 0;
-			rev_pos.normalize();
-
-			// Stereo pair.
-			float c = rev_pos.x * 0.5 + 0.5;
-			reverb_vol[0].left = 1.0 - c;
-			reverb_vol[0].right = c;
-
-			if (channel_count >= 3) {
-				// Center pair + Side pair
-				float xl = Vector3(-1, 0, -1).normalized().dot(rev_pos) * 0.5 + 0.5;
-				float xr = Vector3(1, 0, -1).normalized().dot(rev_pos) * 0.5 + 0.5;
-
-				reverb_vol[1].left = xl;
-				reverb_vol[1].right = xr;
-				reverb_vol[2].left = 1.0 - xr;
-				reverb_vol[2].right = 1.0 - xl;
-			}
-
-			if (channel_count >= 4) {
-				// Rear pair
-				// FIXME: Not sure what math should be done here
-				reverb_vol[3].left = 1.0 - c;
-				reverb_vol[3].right = c;
-			}
-
-			for (int i = 0; i < channel_count; i++) {
-				reverb_vol[i] = reverb_vol[i].lerp(center_frame, attenuation);
-			}
-		}
-		else {
-			for (int i = 0; i < channel_count; i++) {
-				reverb_vol[i] = center_frame;
-			}
-		}
-
-		for (int i = 0; i < channel_count; i++) {
-			reverb_vol[i] = direct_path_vol[i].lerp(reverb_vol[i] * attenuation, uniformity);
-			reverb_vol[i] *= area_send;
-		}
-
-	}
-	else {
-		for (int i = 0; i < 4; i++) {
-			reverb_vol[i] = direct_path_vol[i] * area_send;
-		}
-	}
-}
-#endif // PHYSICS_3D_DISABLED
-
-float AudioStreamPlayer3D::_get_attenuation_db(float p_distance) const
-{
-	float att = 0;
-	switch (attenuation_model) {
-	case ATTENUATION_INVERSE_DISTANCE: {
-		att = Math::linear_to_db(1.0 / ((p_distance / unit_size) + CMP_EPSILON));
-	} break;
-	case ATTENUATION_INVERSE_SQUARE_DISTANCE: {
-		float d = (p_distance / unit_size);
-		d *= d;
-		att = Math::linear_to_db(1.0 / (d + CMP_EPSILON));
-	} break;
-	case ATTENUATION_LOGARITHMIC: {
-		att = -20 * Math::log(p_distance / unit_size + CMP_EPSILON);
-	} break;
-	case ATTENUATION_DISABLED:
-		break;
-	default: {
-		ERR_PRINT("Unknown attenuation type");
-		break;
-	}
-	}
-
-	att += internal->volume_db;
-	if (att > max_db) {
-		att = max_db;
-	}
-
-	return att;
-}
-
-void AudioStreamPlayer3D::_notification(int p_what)
-{
-	internal->notification(p_what);
-	switch (p_what) {
-	case NOTIFICATION_ENTER_TREE: {
-		velocity_tracker->reset(get_global_transform().origin);
-		AudioServer::add_listener_changed_callback(_listener_changed_cb, this);
-	} break;
-
-	case NOTIFICATION_EXIT_TREE: {
-		AudioServer::remove_listener_changed_callback(_listener_changed_cb, this);
-	} break;
-
-	case NOTIFICATION_TRANSFORM_CHANGED: {
-		if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
-			velocity_tracker->update_position(get_global_transform().origin);
-		}
-	} break;
-
-	case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
-		// Update anything related to position first, if possible of course.
-		Vector<AudioFrame> volume_vector;
-		if (setplay.get() > 0 ||
-			(internal->active.is_set() &&
-				last_mix_count != AudioServer::get_mix_count()) ||
-			force_update_panning) {
-			force_update_panning = false;
-			volume_vector = _update_panning();
-		}
-
-		if (setplayback.is_valid() && setplay.get() >= 0) {
-			internal->active.set();
-			HashMap<String, Vector<AudioFrame>> bus_map;
-			bus_map[_get_actual_bus()] = volume_vector;
-			AudioServer::start_playback_stream(setplayback, bus_map, setplay.get(),
-				actual_pitch_scale, linear_attenuation, attenuation_filter_cutoff_hz);
-			setplayback.unref();
-			setplay.set(-1);
-		}
-
-		if (!internal->stream_playbacks.is_empty() && internal->active.is_set()) {
-			internal->process();
-		}
-		internal->ensure_playback_limit();
-	} break;
-	}
-}
-
-// Interacts with PhysicsServer3D, so can only be called during _physics_process.
-String AudioStreamPlayer3D::_get_actual_bus()
-{
-#ifndef PHYSICS_3D_DISABLED
-	Area3D* overriding_area = _get_overriding_area();
-	if (overriding_area && overriding_area->is_overriding_audio_bus() &&
-		!overriding_area->is_using_reverb_bus()) {
-		return overriding_area->get_audio_bus_name();
-	}
-#endif // PHYSICS_3D_DISABLED
-	return internal->bus;
-}
-
-static void _apply_max_volume_from_vector(Vector<AudioFrame>& r_tgt_volume_vector,
-	const FixedVector<AudioFrame, AudioServer::MAX_CHANNELS_PER_BUS>& p_src_volume_vector)
-{
-	// note: indexed loops with Vector are slow, so we use raw pointers on purpose here
-	AudioFrame* tgt_ptr = r_tgt_volume_vector.ptrw();
-	const AudioFrame* src_ptr = p_src_volume_vector.ptr();
-
-	for (int64_t i = 0; i < r_tgt_volume_vector.size(); i++) {
-		tgt_ptr[i].left = MAX(src_ptr[i].left, tgt_ptr[i].left);
-		tgt_ptr[i].right = MAX(src_ptr[i].right, tgt_ptr[i].right);
-	}
-}
-
-static float _get_max_volume(
-	const FixedVector<AudioFrame, AudioServer::MAX_CHANNELS_PER_BUS>& p_src_volume_vector)
-{
-	float max_vol = 0.0;
-	for (const AudioFrame& frame : p_src_volume_vector) {
-		max_vol = MAX(max_vol, MAX(frame.left, frame.right));
-	}
-	return max_vol;
-}
-
-// Interacts with PhysicsServer3D, so can only be called during _physics_process.
-Vector<AudioFrame> AudioStreamPlayer3D::_update_panning()
-{
-	Vector<AudioFrame> output_volume_vector;
-	output_volume_vector.resize(VOLUME_VECTOR_SIZE);
-	output_volume_vector.fill(AudioFrame(0, 0));
-
-	if (!internal->active.is_set() || internal->stream.is_null()) {
-		return output_volume_vector;
-	}
-
-	Vector3 linear_velocity;
-
-	// compute linear velocity for doppler
-	if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
-		linear_velocity = velocity_tracker->get_tracked_linear_velocity();
-	}
-
-	Vector3 global_pos = get_global_transform().origin;
-
-	Ref<World3D> world_3d = get_world_3d();
-	ERR_FAIL_COND_V(world_3d.is_null(), output_volume_vector);
-
-	HashSet<Camera3D*> cameras(world_3d->get_cameras());
-	cameras.insert(get_viewport()->get_camera_3d());
-
-#ifndef PHYSICS_3D_DISABLED
-	PhysicsDirectSpaceState3D* space_state =
-		PhysicsServer3D::space_get_direct_state(world_3d->get_space());
-	Area3D* area = _get_overriding_area();
-#endif // PHYSICS_3D_DISABLED
-
-	// set pitch to default value
-	// this will only change if the Doppler effect is activated
-	actual_pitch_scale = internal->pitch_scale;
-
-	Vector<AudioFrame> output_reverb_vector;
-	output_reverb_vector.resize(VOLUME_VECTOR_SIZE);
-	output_reverb_vector.fill(AudioFrame(0, 0));
-
-	// keep track of a weighted average of the pitch
-	float pitch_scale_sum = 0.0F;
-	float pitch_scale_weight = 0.0F;
-
-	bool has_any_listener_in_range = false;
-	linear_attenuation = 0;
-	for (Camera3D* camera : cameras) {
-		if (!camera) {
-			continue;
-		}
-		Viewport* vp = camera->get_viewport();
-		if (!vp) {
-			continue;
-		}
-		if (!vp->is_audio_listener_3d()) {
-			continue;
-		}
-
-		Node3D* listener_node = camera;
-
-		AudioListener3D* listener = vp->get_audio_listener_3d();
-		if (listener) {
-			listener_node = listener;
-		}
-
-		Vector3 local_pos =
-			listener_node->get_global_transform().orthonormalized().affine_inverse().xform(
-				global_pos);
-
-		float dist = local_pos.length();
-
-#ifndef PHYSICS_3D_DISABLED
-		Vector3 area_sound_pos;
-		Vector3 listener_area_pos;
-
-		if (area && area->is_using_reverb_bus() && area->get_reverb_uniformity() > 0) {
-			area_sound_pos = space_state->get_closest_point_to_object_volume(
-				area->get_rid(), listener_node->get_global_transform().origin);
-			listener_area_pos =
-				listener_node->get_global_transform().affine_inverse().xform(area_sound_pos);
-		}
-#endif // PHYSICS_3D_DISABLED
-
-		if (max_distance > 0) {
-			float total_max = max_distance;
-
-#ifndef PHYSICS_3D_DISABLED
-			if (area && area->is_using_reverb_bus() && area->get_reverb_uniformity() > 0) {
-				total_max = MAX(total_max, listener_area_pos.length());
-			}
-#endif // PHYSICS_3D_DISABLED
-			if (dist > total_max || total_max > max_distance) {
-				continue; // can't hear this sound in this listener
-			}
-		}
-		has_any_listener_in_range = true;
-
-		float multiplier = Math::db_to_linear(_get_attenuation_db(dist));
-		if (max_distance > 0) {
-			multiplier *= MAX(0, 1.0 - (dist / max_distance));
-		}
-
-		float db_att = (1.0 - MIN(1.0, multiplier)) * attenuation_filter_db;
-
-		if (emission_angle_enabled) {
-			Vector3 listenertopos = global_pos - listener_node->get_global_transform().origin;
-			float c = listenertopos.normalized().dot(
-				get_global_transform().basis.get_column(2).normalized()); // it's z negative
-			float angle = Math::rad_to_deg(Math::acos(c));
-			if (angle > emission_angle) {
-				db_att -= -emission_angle_filter_attenuation_db;
-			}
-		}
-
-		linear_attenuation = MAX(linear_attenuation, Math::db_to_linear(db_att));
-
-		FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> listener_volume_vector;
-		listener_volume_vector.resize_uninitialized(VOLUME_VECTOR_SIZE);
-		for (AudioFrame& frame : listener_volume_vector) {
-			frame = AudioFrame(0, 0);
-		}
-
-		if (AudioServer::get_speaker_mode() == AudioServer::SPEAKER_MODE_STEREO) {
-			listener_volume_vector[0] = _calc_output_vol_stereo(
-				local_pos, cached_global_panning_strength * panning_strength);
-		}
-		else {
-			// Bake in a constant factor here to allow the project setting defaults for 2d and 3d to
-			// be normalized to 1.0.
-			float tightness = cached_global_panning_strength * 2.0f;
-			tightness *= panning_strength;
-			_calc_output_vol(local_pos.normalized(), tightness, listener_volume_vector);
-		}
-
-		for (AudioFrame& frame : listener_volume_vector) {
-			frame *= multiplier;
-		}
-
-		_apply_max_volume_from_vector(output_volume_vector, listener_volume_vector);
-
-#ifndef PHYSICS_3D_DISABLED
-
-		if (area && area->is_using_reverb_bus()) {
-			FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> listener_reverb_vector;
-			_calc_reverb_vol(
-				area, listener_area_pos, listener_volume_vector, listener_reverb_vector);
-			_apply_max_volume_from_vector(output_reverb_vector, listener_reverb_vector);
-		}
-#endif
-
-		if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
-			Vector3 listener_velocity;
-
-			if (listener) {
-				listener_velocity = listener->get_doppler_tracked_velocity();
-			}
-			else {
-				listener_velocity = camera->get_doppler_tracked_velocity();
-			}
-
-			const Vector3 local_velocity =
-				listener_node->get_global_transform().orthonormalized().basis.xform_inv(
-					linear_velocity - listener_velocity);
-			if (local_velocity != Vector3()) {
-				const float approaching = local_pos.normalized().dot(local_velocity.normalized());
-				const float velocity = local_velocity.length();
-				static constexpr float speed_of_sound = 343.0F;
-
-				float doppler_pitch_scale = internal->pitch_scale * speed_of_sound /
-											(speed_of_sound + velocity * approaching);
-
-				// limit the pitch scale, so we do not get execeedingly extreme pitch effects in
-				// edge cases
-				doppler_pitch_scale = CLAMP(doppler_pitch_scale, (1.0F / 8.0F), 8.0F);
-
-				// just use the maximum volume of the current volume vector as weight
-				// so the pitch effect fades out with lower volumes
-				float weight = _get_max_volume(listener_volume_vector);
-				pitch_scale_sum += weight * doppler_pitch_scale;
-				pitch_scale_weight += weight;
-			}
-		}
-	}
-
-	if (pitch_scale_weight > 0.0F) {
-		actual_pitch_scale = pitch_scale_sum / pitch_scale_weight;
-	}
-
-	for (Ref<AudioStreamPlayback>& playback : internal->stream_playbacks) {
-		AudioServer::set_playback_highshelf_params(
-			playback, linear_attenuation, attenuation_filter_cutoff_hz);
-	}
-
-	bus_volumes.clear();
-	if (has_any_listener_in_range) {
-#ifndef PHYSICS_3D_DISABLED
-		if (area) {
-			if (area->is_overriding_audio_bus()) {
-				// override audio bus
-				bus_volumes[area->get_audio_bus_name()] = output_volume_vector;
-			}
-
-			if (area->is_using_reverb_bus()) {
-				String reverb_bus_name = area->get_reverb_bus_name();
-				bus_volumes[reverb_bus_name] = output_reverb_vector;
-			}
-		}
-		else
-#endif // PHYSICS_3D_DISABLED
-		{
-			bus_volumes[internal->bus] = output_volume_vector;
-		}
-	}
-
-	// If no listeners are in range and this was the case last frame, then we can skip setting any
-	// audio.
-	const bool skip_setting_volumes =
-		!has_any_listener_in_range && was_further_than_max_distance_last_frame;
-	was_further_than_max_distance_last_frame = !has_any_listener_in_range;
-
-	if (!skip_setting_volumes) {
-		for (Ref<AudioStreamPlayback>& playback : internal->stream_playbacks) {
-			AudioServer::set_playback_bus_volumes_linear(playback, bus_volumes);
-		}
-
-		for (Ref<AudioStreamPlayback>& playback : internal->stream_playbacks) {
-			AudioServer::set_playback_pitch_scale(playback, actual_pitch_scale);
-			if (playback->get_is_sample()) {
-				Ref<AudioSamplePlayback> sample_playback = playback->get_sample_playback();
-				if (sample_playback.is_valid()) {
-					AudioServer::update_sample_playback_pitch_scale(
-						sample_playback, actual_pitch_scale);
-				}
-			}
-		}
-	}
-	return output_volume_vector;
-}
-
-void AudioStreamPlayer3D::set_stream(Ref<AudioStream> p_stream) { internal->set_stream(p_stream); }
-
-Ref<AudioStream> AudioStreamPlayer3D::get_stream() const { return internal->stream; }
-
-void AudioStreamPlayer3D::set_volume_db(float p_volume)
-{
-	ERR_FAIL_COND_MSG(Math::is_nan(p_volume), "Volume can't be set to NaN.");
-	internal->volume_db = p_volume;
-}
-
-float AudioStreamPlayer3D::get_volume_db() const { return internal->volume_db; }
-
-void AudioStreamPlayer3D::set_volume_linear(float p_volume)
-{
-	set_volume_db(Math::linear_to_db(p_volume));
-}
-
-float AudioStreamPlayer3D::get_volume_linear() const { return Math::db_to_linear(get_volume_db()); }
-
-float AudioStreamPlayer3D::get_unit_size() const { return unit_size; }
-
-void AudioStreamPlayer3D::set_max_db(float p_boost) { max_db = p_boost; }
-
-float AudioStreamPlayer3D::get_max_db() const { return max_db; }
-
-void AudioStreamPlayer3D::set_pitch_scale(float p_pitch_scale)
-{
-	internal->set_pitch_scale(p_pitch_scale);
-}
-
-float AudioStreamPlayer3D::get_pitch_scale() const { return internal->pitch_scale; }
-
-void AudioStreamPlayer3D::play(float p_from_pos)
-{
-	Ref<AudioStreamPlayback> stream_playback = internal->play_basic();
-	if (stream_playback.is_null()) {
-		return;
-	}
-	setplayback = stream_playback;
-	setplay.set(p_from_pos);
-
-	// Sample handling.
-	if (stream_playback->get_is_sample() && stream_playback->get_sample_playback().is_valid()) {
-		Ref<AudioSamplePlayback> sample_playback = stream_playback->get_sample_playback();
-		sample_playback->offset = p_from_pos;
-		sample_playback->bus = _get_actual_bus();
-
-		AudioServer::start_sample_playback(sample_playback);
-	}
-}
-
-void AudioStreamPlayer3D::seek(float p_seconds) { internal->seek(p_seconds); }
-
-void AudioStreamPlayer3D::stop()
-{
-	setplay.set(-1);
-	internal->stop_basic();
-}
-
-bool AudioStreamPlayer3D::is_playing() const
-{
-	if (setplay.get() >= 0) {
-		return true; // play() has been called this frame, but no playback exists just yet.
-	}
-	return internal->is_playing();
-}
-
-float AudioStreamPlayer3D::get_playback_position()
-{
-	if (setplay.get() >= 0) {
-		return setplay.get(); // play() has been called this frame, but no playback exists just yet.
-	}
-	return internal->get_playback_position();
-}
-
-void AudioStreamPlayer3D::set_bus(const String& p_bus)
-{
-	internal->bus = p_bus; // This will be pushed to the audio server during the next physics
-						   // timestep, which is fast enough.
-}
-
-String AudioStreamPlayer3D::get_bus() const { return internal->get_bus(); }
-
-void AudioStreamPlayer3D::set_autoplay(bool p_enable) { internal->autoplay = p_enable; }
-
-bool AudioStreamPlayer3D::is_autoplay_enabled() const { return internal->autoplay; }
-
-void AudioStreamPlayer3D::_set_playing(bool p_enable) { internal->set_playing(p_enable); }
-
-float AudioStreamPlayer3D::get_max_distance() const { return max_distance; }
-
-void AudioStreamPlayer3D::set_area_mask(uint32_t p_mask) { area_mask = p_mask; }
-
-uint32_t AudioStreamPlayer3D::get_area_mask() const { return area_mask; }
-
-bool AudioStreamPlayer3D::is_emission_angle_enabled() const { return emission_angle_enabled; }
-
-float AudioStreamPlayer3D::get_emission_angle() const { return emission_angle; }
-
-void AudioStreamPlayer3D::set_emission_angle_filter_attenuation_db(float p_angle_attenuation_db)
-{
-	emission_angle_filter_attenuation_db = p_angle_attenuation_db;
-}
-
-float AudioStreamPlayer3D::get_emission_angle_filter_attenuation_db() const
-{
-	return emission_angle_filter_attenuation_db;
-}
-
-void AudioStreamPlayer3D::set_attenuation_filter_cutoff_hz(float p_hz)
-{
-	attenuation_filter_cutoff_hz = p_hz;
-}
-
-float AudioStreamPlayer3D::get_attenuation_filter_cutoff_hz() const
-{
-	return attenuation_filter_cutoff_hz;
-}
-
-void AudioStreamPlayer3D::set_attenuation_filter_db(float p_db) { attenuation_filter_db = p_db; }
-
-float AudioStreamPlayer3D::get_attenuation_filter_db() const { return attenuation_filter_db; }
-
-AudioStreamPlayer3D::AttenuationModel AudioStreamPlayer3D::get_attenuation_model() const
-{
-	return attenuation_model;
-}
-
-void AudioStreamPlayer3D::set_doppler_tracking(DopplerTracking p_tracking)
-{
-	if (doppler_tracking == p_tracking) {
-		return;
-	}
-
-	doppler_tracking = p_tracking;
-
-	if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
-		set_notify_transform(true);
-		velocity_tracker->set_track_physics_step(doppler_tracking == DOPPLER_TRACKING_PHYSICS_STEP);
-		if (is_inside_tree()) {
-			velocity_tracker->reset(get_global_transform().origin);
-		}
-	}
-	else {
-		set_notify_transform(false);
-	}
-}
-
-AudioStreamPlayer3D::DopplerTracking AudioStreamPlayer3D::get_doppler_tracking() const
-{
-	return doppler_tracking;
-}
-
-void AudioStreamPlayer3D::set_stream_paused(bool p_pause) { internal->set_stream_paused(p_pause); }
-
-bool AudioStreamPlayer3D::get_stream_paused() const { return internal->get_stream_paused(); }
-
-bool AudioStreamPlayer3D::has_stream_playback() { return internal->has_stream_playback(); }
-
-Ref<AudioStreamPlayback> AudioStreamPlayer3D::get_stream_playback()
-{
-	return internal->get_stream_playback();
-}
-
-void AudioStreamPlayer3D::set_max_polyphony(int p_max_polyphony)
-{
-	internal->set_max_polyphony(p_max_polyphony);
-}
-
-int AudioStreamPlayer3D::get_max_polyphony() const { return internal->max_polyphony; }
-
-void AudioStreamPlayer3D::set_panning_strength(float p_panning_strength)
-{
-	ERR_FAIL_COND_MSG(p_panning_strength < 0, "Panning strength must be a positive number.");
-	panning_strength = p_panning_strength;
-}
-
-float AudioStreamPlayer3D::get_panning_strength() const { return panning_strength; }
-
-AudioServer::PlaybackType AudioStreamPlayer3D::get_playback_type() const
-{
-	return internal->get_playback_type();
-}
-
-void AudioStreamPlayer3D::set_playback_type(AudioServer::PlaybackType p_playback_type)
-{
-	internal->set_playback_type(p_playback_type);
-}
-
-AudioStreamPlayer3D::AudioStreamPlayer3D() { internal = memnew(AudioStreamPlayerInternal); }
-
-AudioStreamPlayer3D::~AudioStreamPlayer3D()
-{
-	if (internal) {
-		memdelete(internal);
-		internal = nullptr;
-	}
-}
-
-Area3D* AudioStreamPlayer3D::_get_overriding_area() { return nullptr; }
-
-#include "servers/display/display_server.h"
-
-void WorldEnvironment::_notification(int p_what)
-{
-	switch (p_what) {
-	case Node3D::NOTIFICATION_ENTER_WORLD:
-	case Node3D::NOTIFICATION_ENTER_TREE: {
-		if (environment.is_valid()) {
-			add_to_group("_world_environment_" +
-						 itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-			_update_current_environment();
-		}
-
-		if (camera_attributes.is_valid()) {
-			add_to_group("_world_camera_attributes_" +
-						 itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-			_update_current_camera_attributes();
-		}
-
-		if (compositor.is_valid()) {
-			add_to_group("_world_compositor_" +
-						 itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-			_update_current_compositor();
-		}
-	} break;
-
-	case Node3D::NOTIFICATION_EXIT_WORLD:
-	case Node3D::NOTIFICATION_EXIT_TREE: {
-		if (environment.is_valid()) {
-			remove_from_group("_world_environment_" +
-							  itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-			_update_current_environment();
-		}
-
-		if (camera_attributes.is_valid()) {
-			remove_from_group("_world_camera_attributes_" +
-							  itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-			_update_current_camera_attributes();
-		}
-
-		if (compositor.is_valid()) {
-			remove_from_group("_world_compositor_" +
-							  itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-			_update_current_compositor();
-		}
-	} break;
-	}
-}
-
-Ref<Environment> WorldEnvironment::get_environment() const { return environment; }
-
-Ref<CameraAttributes> WorldEnvironment::get_camera_attributes() const { return camera_attributes; }
-
-Ref<Compositor> WorldEnvironment::get_compositor() const { return compositor; }
-
-PackedStringArray WorldEnvironment::get_configuration_warnings() const
-{
-	PackedStringArray warnings = Node::get_configuration_warnings();
-
-	if (environment.is_null() && camera_attributes.is_null()) {
-		warnings.push_back(
-			RTR("To have any visible effect, WorldEnvironment requires its \"Environment\" "
-				"property to contain an Environment, its \"Camera Attributes\" property to contain "
-				"a CameraAttributes resource, or both."));
-	}
-
-	if (!is_inside_tree()) {
-		return warnings;
-	}
-
-	if (environment.is_valid() &&
-		get_viewport()->find_world_3d()->get_environment() != environment) {
-		warnings.push_back(("Only the first Environment has an effect in a scene (or set of "
-							"instantiated scenes)."));
-	}
-
-	if (camera_attributes.is_valid() &&
-		get_viewport()->find_world_3d()->get_camera_attributes() != camera_attributes) {
-		warnings.push_back(
-			RTR("Only one WorldEnvironment is allowed per scene (or set of instantiated scenes)."));
-	}
-
-	if (compositor.is_valid() && get_viewport()->find_world_3d()->get_compositor() != compositor) {
-		warnings.push_back((
-			"Only the first Compositor has an effect in a scene (or set of instantiated scenes)."));
-	}
-
-	return warnings;
-}
-
-WorldEnvironment::WorldEnvironment() {}
-
-void WorldEnvironment::_update_current_environment()
-{
-	if (!is_inside_tree() || !get_viewport()) {
-		return;
-	}
-	Ref<World3D> w3d = get_viewport()->find_world_3d();
-	if (w3d.is_null()) {
-		return;
-	}
-	String group_name = "_world_environment_" + itos(w3d->get_scenario().get_id());
-	Node* first = SceneTree::get_first_node_in_group(group_name);
-	if (WorldEnvironment* we = dynamic_cast<WorldEnvironment*>(first)) {
-		w3d->set_environment(we->environment);
-	} else {
-		w3d->set_environment(Ref<Environment>());
-	}
-}
-
-void WorldEnvironment::_update_current_camera_attributes()
-{
-	if (!is_inside_tree() || !get_viewport()) {
-		return;
-	}
-	Ref<World3D> w3d = get_viewport()->find_world_3d();
-	if (w3d.is_null()) {
-		return;
-	}
-	String group_name = "_world_camera_attributes_" + itos(w3d->get_scenario().get_id());
-	Node* first = SceneTree::get_first_node_in_group(group_name);
-	if (WorldEnvironment* we = dynamic_cast<WorldEnvironment*>(first)) {
-		w3d->set_camera_attributes(we->camera_attributes);
-	} else {
-		w3d->set_camera_attributes(Ref<CameraAttributes>());
-	}
-}
-
-void WorldEnvironment::_update_current_compositor()
-{
-	if (!is_inside_tree() || !get_viewport()) {
-		return;
-	}
-	Ref<World3D> w3d = get_viewport()->find_world_3d();
-	if (w3d.is_null()) {
-		return;
-	}
-	String group_name = "_world_compositor_" + itos(w3d->get_scenario().get_id());
-	Node* first = SceneTree::get_first_node_in_group(group_name);
-	if (WorldEnvironment* we = dynamic_cast<WorldEnvironment*>(first)) {
-		w3d->set_compositor(we->compositor);
-	} else {
-		w3d->set_compositor(Ref<Compositor>());
-	}
-}
-
-void WorldEnvironment::set_environment(const Ref<Environment>& p_env)
-{
-	if (environment == p_env) {
-		return;
-	}
-	if (is_inside_tree() && environment.is_valid() && get_viewport()) {
-		remove_from_group(
-			"_world_environment_" + itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-	}
-	environment = p_env;
-	if (is_inside_tree() && get_viewport()) {
-		if (environment.is_valid()) {
-			add_to_group("_world_environment_" +
-						 itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-		}
-		_update_current_environment();
-	}
-}
-
-void WorldEnvironment::set_camera_attributes(const Ref<CameraAttributes>& p_camera_attributes)
-{
-	if (camera_attributes == p_camera_attributes) {
-		return;
-	}
-	if (is_inside_tree() && camera_attributes.is_valid() && get_viewport()) {
-		remove_from_group("_world_camera_attributes_" +
-						  itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-	}
-	camera_attributes = p_camera_attributes;
-	if (is_inside_tree() && get_viewport()) {
-		if (camera_attributes.is_valid()) {
-			add_to_group("_world_camera_attributes_" +
-						 itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-		}
-		_update_current_camera_attributes();
-	}
-}
-
-void WorldEnvironment::set_compositor(const Ref<Compositor>& p_compositor)
-{
-	if (compositor == p_compositor) {
-		return;
-	}
-	if (is_inside_tree() && compositor.is_valid() && get_viewport()) {
-		remove_from_group(
-			"_world_compositor_" + itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-	}
-	compositor = p_compositor;
-	if (is_inside_tree() && get_viewport()) {
-		if (compositor.is_valid()) {
-			add_to_group("_world_compositor_" +
-						 itos(get_viewport()->find_world_3d()->get_scenario().get_id()));
-		}
-		_update_current_compositor();
-	}
-}
-
 #include "servers/display/display_server.h"
 // --- skeleton_3d.compat.inc ---
 #ifndef DISABLE_DEPRECATED
@@ -13775,3 +7094,1466 @@ void MultiplayerSynchronizer::_start() {}
 void MultiplayerSynchronizer::_update_process() {}
 #endif // defined(MODULE_MULTIPLAYER_ENABLED)
 
+
+#if !defined(_3D_DISABLED) && !defined(XR_DISABLED)
+#include "servers/display/display_server.h"
+#include "servers/display/display_server.h"
+#include "servers/display/display_server.h"
+
+// XRNode3D is a node that has its transform updated by an XRTracker.
+// Note that trackers are only available at runtime and only after an XRInterface registers one.
+// So we bind by name and as long as a tracker isn't available, our node remains inactive.
+
+void XRNode3D::set_mode(Mode p_mode)
+{
+	if (mode == p_mode) {
+		return;
+	}
+	mode = p_mode;
+	update_configuration_warnings();
+}
+
+void XRNode3D::set_tracker(const String& p_tracker_name)
+{
+	if (tracker.is_valid() && tracker->get_tracker_name() == p_tracker_name) {
+		return;
+	}
+
+	_unbind_tracker();
+
+	tracker_name = p_tracker_name;
+	pose_name = SceneString(default_);
+
+	_bind_tracker();
+
+	update_configuration_warnings();
+}
+
+String XRNode3D::get_tracker() const { return tracker_name; }
+
+void XRNode3D::set_pose_name(const String& p_pose_name)
+{
+	pose_name = p_pose_name;
+
+	// Update pose if we are bound to a tracker with a valid pose
+	Ref<XRPose> pose = get_pose();
+	if (pose.is_valid()) {
+		set_transform(pose->get_adjusted_transform());
+	}
+}
+
+String XRNode3D::get_pose_name() const { return pose_name; }
+
+void XRNode3D::set_show_when_tracked(bool p_show)
+{
+	show_when_tracked = p_show;
+
+	_update_visibility();
+}
+
+bool XRNode3D::get_show_when_tracked() const { return show_when_tracked; }
+
+bool XRNode3D::get_is_active() const
+{
+	if (tracker.is_null()) {
+		return false;
+	}
+	else if (!tracker->has_pose(pose_name)) {
+		return false;
+	}
+	else {
+		return true;
+	}
+}
+
+bool XRNode3D::get_has_tracking_data() const { return has_tracking_data; }
+
+void XRNode3D::trigger_haptic_pulse(const String& p_action_name, double p_frequency,
+	double p_amplitude, double p_duration_sec, double p_delay_sec)
+{
+	// TODO need to link trackers to the interface that registered them so we can call this on the
+	// correct interface. For now this works fine as in 99% of the cases we only have our primary
+	// interface active
+	if (XRServer::is_initialized()) {
+		Ref<XRInterface> xr_interface = XRServer::get_primary_interface();
+		if (xr_interface.is_valid()) {
+			xr_interface->trigger_haptic_pulse(
+				p_action_name, tracker_name, p_frequency, p_amplitude, p_duration_sec, p_delay_sec);
+		}
+	}
+}
+
+Ref<XRPose> XRNode3D::get_pose()
+{
+	if (tracker.is_valid()) {
+		return tracker->get_pose(pose_name);
+	}
+	else {
+		return Ref<XRPose>();
+	}
+}
+
+void XRNode3D::_bind_tracker()
+{
+	ERR_FAIL_COND(tracker.is_valid());
+
+	if (XRServer::is_initialized()) {
+		tracker = XRServer::get_tracker(tracker_name);
+		if (tracker.is_null()) {
+			return;
+		}
+
+		Ref<XRPose> pose = get_pose();
+		if (pose.is_valid()) {
+			set_transform(pose->get_adjusted_transform());
+			_set_has_tracking_data(pose->get_has_tracking_data());
+		}
+		else {
+			_set_has_tracking_data(false);
+		}
+	}
+}
+
+void XRNode3D::_unbind_tracker()
+{
+	if (tracker.is_valid()) {
+		tracker.unref();
+		_set_has_tracking_data(false);
+	}
+}
+
+void XRNode3D::_changed_tracker(const String& p_tracker_name, int p_tracker_type)
+{
+	if (tracker_name == p_tracker_name) {
+		// just in case unref our current tracker
+		_unbind_tracker();
+
+		// get our new tracker
+		_bind_tracker();
+	}
+}
+
+void XRNode3D::_removed_tracker(const String& p_tracker_name, int p_tracker_type)
+{
+	if (tracker_name == p_tracker_name) {
+		// unref our tracker, it's no longer available
+		_unbind_tracker();
+	}
+}
+
+void XRNode3D::_pose_changed(const Ref<XRPose>& p_pose)
+{
+	if (p_pose.is_valid() && p_pose->get_name() == pose_name) {
+		set_transform(p_pose->get_adjusted_transform());
+		_set_has_tracking_data(p_pose->get_has_tracking_data());
+	}
+}
+
+void XRNode3D::_pose_lost_tracking(const Ref<XRPose>& p_pose)
+{
+	if (p_pose.is_valid() && p_pose->get_name() == pose_name) {
+		_set_has_tracking_data(false);
+	}
+}
+
+void XRNode3D::_set_has_tracking_data(bool p_has_tracking_data)
+{
+	if (has_tracking_data != p_has_tracking_data) {
+		has_tracking_data = p_has_tracking_data;
+		_update_visibility();
+	}
+}
+
+void XRNode3D::_update_visibility()
+{
+	// If configured, show or hide the node based on tracking data.
+	if (show_when_tracked) {
+		// Only react to this if we have a primary interface.
+		if (XRServer::is_initialized()) {
+			Ref<XRInterface> xr_interface = XRServer::get_primary_interface();
+			if (xr_interface.is_valid()) {
+				set_visible(has_tracking_data);
+			}
+		}
+	}
+}
+
+void XRNode3D::_button_pressed(const String& p_name) {}
+
+void XRNode3D::_button_released(const String& p_name) {}
+
+void XRNode3D::_input_float_changed(const String& p_name, float p_value) {}
+
+void XRNode3D::_input_vector2_changed(const String& p_name, Vector2 p_value) {}
+
+void XRNode3D::_profile_changed(const String& p_role) {}
+
+bool XRNode3D::is_button_pressed(const String& p_name) const
+{
+	if (tracker.is_null()) {
+		return false;
+	}
+	return tracker->is_button_pressed(p_name);
+}
+
+XRTracker::InputValue XRNode3D::get_input(const String& p_name) const
+{
+	if (tracker.is_null()) {
+		return XRTracker::InputValue();
+	}
+	return tracker->get_input(p_name);
+}
+
+float XRNode3D::get_float(const String& p_name) const
+{
+	if (tracker.is_null()) {
+		return 0.0f;
+	}
+	return tracker->get_input_float(p_name);
+}
+
+Vector2 XRNode3D::get_vector2(const String& p_name) const
+{
+	if (tracker.is_null()) {
+		return Vector2();
+	}
+	return tracker->get_input_vector2(p_name);
+}
+
+XRTracker::TrackerHand XRNode3D::get_tracker_hand() const
+{
+	if (tracker.is_null()) {
+		return XRTracker::TRACKER_HAND_UNKNOWN;
+	}
+
+	return tracker->get_tracker_hand();
+}
+
+Vector3 XRNode3D::get_size() const { return size; }
+
+Plane XRNode3D::get_plane() const
+{
+	Vector3 location = get_position();
+	Basis orientation = get_transform().basis;
+
+	Plane plane(orientation.get_column(1).normalized(), location);
+
+	return plane;
+}
+
+PackedStringArray XRNode3D::get_configuration_warnings() const
+{
+	PackedStringArray warnings = Node3D::get_configuration_warnings();
+
+	if (is_visible() && is_inside_tree()) {
+		const XROrigin3D* origin = dynamic_cast<const XROrigin3D*>(get_parent());
+		if (origin == nullptr) {
+			warnings.push_back(RTR("XRNode3D may not function as expected without an XROrigin3D node as its parent."));
+		}
+		if (tracker_name.is_empty()) {
+			warnings.push_back(RTR("No tracker name is set."));
+		}
+		if (mode != MODE_ANCHOR && pose_name.is_empty()) {
+			warnings.push_back(RTR("No pose is set."));
+		}
+	}
+
+	if (get_physics_interpolation_mode() != Node::PHYSICS_INTERPOLATION_MODE_OFF) {
+		warnings.push_back(RTR("XRNode3D should have physics_interpolation_mode set to OFF in order to avoid jitter."));
+	}
+
+	return warnings;
+}
+
+XRNode3D::XRNode3D(Mode p_mode) : mode(p_mode) {}
+
+XRNode3D::~XRNode3D() { _unbind_tracker(); }
+
+// XROrigin3D
+
+Vector<XROrigin3D*> XROrigin3D::origin_nodes;
+
+real_t XROrigin3D::get_world_scale() const
+{
+	// get our XRServer
+	ERR_FAIL_COND_V(!XRServer::is_initialized(), 1.0);
+
+	return XRServer::get_world_scale();
+}
+
+void XROrigin3D::set_world_scale(real_t p_world_scale)
+{
+	// get our XRServer
+	ERR_FAIL_COND(!XRServer::is_initialized());
+
+	XRServer::set_world_scale(p_world_scale);
+}
+
+void XROrigin3D::_set_current(bool p_enabled, bool p_update_others)
+{
+	// We run this logic even if current already equals p_enabled as we may have set this previously
+	// before we entered our tree. This is then called a second time on NOTIFICATION_ENTER_TREE
+	// where we actually process activating this origin node.
+	current = p_enabled;
+
+	if (!is_inside_tree() || Engine::is_editor_hint()) {
+		return;
+	}
+
+	// Notify us of any transform changes
+	set_notify_local_transform(current);
+	set_notify_transform(current);
+
+	// update XRServer with our current position
+	if (current) {
+		ERR_FAIL_COND(!XRServer::is_initialized());
+
+		XRServer::set_world_origin(get_global_transform());
+
+		if (is_physics_interpolated()) {
+			set_process_internal(true);
+		}
+	}
+	else if (is_physics_interpolated()) {
+		set_process_internal(false);
+	}
+
+	// Check if we need to update our other origin nodes accordingly
+	if (p_update_others) {
+		if (current) {
+			for (int i = 0; i < origin_nodes.size(); i++) {
+				if (origin_nodes[i] != this && origin_nodes[i]->current) {
+					origin_nodes[i]->_set_current(false, false);
+				}
+			}
+		}
+		else {
+			// We no longer have a current origin so find the first one we can make current
+			for (int i = 0; i < origin_nodes.size(); i++) {
+				if (origin_nodes[i] != this) {
+					origin_nodes[i]->_set_current(true, false);
+					return; // we are done.
+				}
+			}
+		}
+	}
+}
+
+void XROrigin3D::set_current(bool p_enabled) { _set_current(p_enabled, true); }
+
+bool XROrigin3D::is_current() const
+{
+	if (Engine::is_editor_hint()) {
+		// return as is
+		return current;
+	}
+	else {
+		return current && is_inside_tree();
+	}
+}
+
+void XROrigin3D::_physics_interpolated_changed()
+{
+	if (current && !Engine::is_editor_hint()) {
+		set_process_internal(is_physics_interpolated());
+	}
+}
+
+PackedStringArray XROrigin3D::get_configuration_warnings() const
+{
+	PackedStringArray warnings = Node3D::get_configuration_warnings();
+	if (is_visible() && is_inside_tree()) {
+		bool has_xr_camera = false;
+		for (int i = 0; i < get_child_count(); i++) {
+			const Camera3D* camera = dynamic_cast<const Camera3D*>(get_child(i));
+			if (camera && camera->is_xr_enabled()) {
+				has_xr_camera = true;
+				break;
+			}
+		}
+		if (!has_xr_camera) {
+			warnings.push_back(RTR("XROrigin3D requires an XR-enabled Camera3D child node."));
+		}
+	}
+	return warnings;
+}
+
+#include "servers/display/display_server.h"
+#include "servers/display/display_server.h"
+
+class Skeleton3D;
+
+/**
+	The XRBodyModifier3D node drives a body or hand skeleton using tracking
+	data from an XRTracker instance.
+ */
+
+class XRBodyModifier3D final : public SkeletonModifier3D {
+public:
+	enum TargetMode {
+		TARGET_BODY,
+		TARGET_HAND,
+	};
+
+	enum BodyUpdate {
+		BODY_UPDATE_UPPER_BODY = 1,
+		BODY_UPDATE_LOWER_BODY = 2,
+		BODY_UPDATE_HANDS = 4,
+	};
+
+	enum BoneUpdate {
+		BONE_UPDATE_FULL,
+		BONE_UPDATE_ROTATION_ONLY,
+		BONE_UPDATE_MAX,
+	};
+
+	XRBodyModifier3D(TargetMode p_mode = TARGET_BODY);
+
+	void set_target_mode(TargetMode p_mode);
+	TargetMode get_target_mode() const { return target_mode; }
+
+	void set_tracker_name(const String &p_tracker_name);
+	String get_tracker_name() const;
+
+	void set_body_tracker(const String &p_tracker_name);
+	String get_body_tracker() const;
+
+	void set_hand_tracker(const String &p_tracker_name);
+	String get_hand_tracker() const;
+
+	void set_body_update(uint32_t p_body_update);
+	uint32_t get_body_update() const;
+
+	void set_bone_update(BoneUpdate p_bone_update);
+	BoneUpdate get_bone_update() const;
+
+	virtual PackedStringArray get_configuration_warnings() const override;
+
+	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(XRBodyModifier3D, SkeletonModifier3D)
+
+protected:
+	virtual void _skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) override;
+	virtual void _process_modification(double p_delta) override;
+
+private:
+	using JointData = Pair<int, int>;
+
+	TargetMode target_mode = TARGET_BODY;
+	String tracker_name = "/user/body_tracker";
+	uint32_t body_update = BODY_UPDATE_UPPER_BODY | BODY_UPDATE_LOWER_BODY | BODY_UPDATE_HANDS;
+	BoneUpdate bone_update = BONE_UPDATE_FULL;
+	JointData body_joints[XRTracker::JOINT_MAX];
+	JointData hand_joints[XRTracker::HAND_JOINT_MAX];
+
+	bool has_stored_previous_transforms = false;
+	Vector<Transform3D> previous_relative_transforms;
+
+	void _get_joint_data();
+	void _get_body_joint_data();
+	void _get_hand_joint_data();
+	void _process_body_modification(Skeleton3D *p_skeleton);
+	void _process_hand_modification(Skeleton3D *p_skeleton);
+	void _tracker_changed(const String &p_tracker_name, XRServer::TrackerType p_tracker_type);
+};
+
+#include "servers/display/display_server.h"
+#include "servers/display/display_server.h"
+
+XRBodyModifier3D::XRBodyModifier3D(TargetMode p_mode) :
+		target_mode(p_mode) {
+	for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
+		body_joints[i] = JointData(-1, -1);
+	}
+	for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
+		hand_joints[i] = JointData(-1, -1);
+	}
+	if (p_mode == TARGET_HAND) {
+		tracker_name = "/user/hand_tracker/left";
+	} else {
+		tracker_name = "/user/body_tracker";
+	}
+}
+
+void XRBodyModifier3D::set_target_mode(TargetMode p_mode) {
+	if (target_mode == p_mode) {
+		return;
+	}
+	target_mode = p_mode;
+	if (target_mode == TARGET_HAND && tracker_name == "/user/body_tracker") {
+		tracker_name = "/user/hand_tracker/left";
+	} else if (target_mode == TARGET_BODY && tracker_name.begins_with("/user/hand_tracker")) {
+		tracker_name = "/user/body_tracker";
+	}
+	has_stored_previous_transforms = false;
+	previous_relative_transforms.clear();
+	if (is_inside_tree()) {
+		_get_joint_data();
+	}
+	update_configuration_warnings();
+}
+
+void XRBodyModifier3D::set_tracker_name(const String &p_tracker_name) {
+	tracker_name = p_tracker_name;
+	if (is_inside_tree()) {
+		_get_joint_data();
+	}
+}
+
+String XRBodyModifier3D::get_tracker_name() const {
+	return tracker_name;
+}
+
+void XRBodyModifier3D::set_body_tracker(const String &p_tracker_name) {
+	set_tracker_name(p_tracker_name);
+}
+
+String XRBodyModifier3D::get_body_tracker() const {
+	return tracker_name;
+}
+
+void XRBodyModifier3D::set_hand_tracker(const String &p_tracker_name) {
+	set_tracker_name(p_tracker_name);
+}
+
+String XRBodyModifier3D::get_hand_tracker() const {
+	return tracker_name;
+}
+
+void XRBodyModifier3D::set_body_update(uint32_t p_body_update) {
+	body_update = p_body_update;
+	if (is_inside_tree()) {
+		_get_joint_data();
+	}
+}
+
+uint32_t XRBodyModifier3D::get_body_update() const {
+	return body_update;
+}
+
+void XRBodyModifier3D::set_bone_update(BoneUpdate p_bone_update) {
+	ERR_FAIL_INDEX(p_bone_update, BONE_UPDATE_MAX);
+	bone_update = p_bone_update;
+}
+
+XRBodyModifier3D::BoneUpdate XRBodyModifier3D::get_bone_update() const {
+	return bone_update;
+}
+
+PackedStringArray XRBodyModifier3D::get_configuration_warnings() const {
+	PackedStringArray warnings = SkeletonModifier3D::get_configuration_warnings();
+	if (tracker_name.is_empty()) {
+		warnings.push_back(RTR("No XR tracker name specified."));
+	}
+	return warnings;
+}
+
+void XRBodyModifier3D::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			_get_joint_data();
+		} break;
+		case NOTIFICATION_EXIT_TREE: {
+			for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
+				body_joints[i].first = -1;
+				body_joints[i].second = -1;
+			}
+			for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
+				hand_joints[i].first = -1;
+				hand_joints[i].second = -1;
+			}
+			has_stored_previous_transforms = false;
+			previous_relative_transforms.clear();
+		} break;
+		default:
+			break;
+	}
+}
+
+void XRBodyModifier3D::_tracker_changed(const String &p_tracker_name, XRServer::TrackerType p_tracker_type) {
+	if (tracker_name == p_tracker_name) {
+		_get_joint_data();
+	}
+}
+
+void XRBodyModifier3D::_skeleton_changed(Skeleton3D *p_old, Skeleton3D *p_new) {
+	has_stored_previous_transforms = false;
+	previous_relative_transforms.clear();
+	_get_joint_data();
+}
+
+void XRBodyModifier3D::_get_joint_data() {
+	if (target_mode == TARGET_HAND) {
+		_get_hand_joint_data();
+	} else {
+		_get_body_joint_data();
+	}
+}
+
+void XRBodyModifier3D::_get_body_joint_data() {
+	for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
+		body_joints[i].first = -1;
+		body_joints[i].second = -1;
+	}
+
+	const Skeleton3D *skeleton = get_skeleton();
+	if (!skeleton) {
+		return;
+	}
+
+	static const char *const bone_names[XRTracker::JOINT_MAX] = {
+		"Root",
+		// Upper body.
+		"Hips",
+		"Spine",
+		"Chest",
+		"UpperChest",
+		"Neck",
+		"Head",
+		"HeadTip",
+		"LeftShoulder",
+		"LeftUpperArm",
+		"LeftLowerArm",
+		"RightShoulder",
+		"RightUpperArm",
+		"RightLowerArm",
+		// Lower body.
+		"LeftUpperLeg",
+		"LeftLowerLeg",
+		"LeftFoot",
+		"LeftToes",
+		"RightUpperLeg",
+		"RightLowerLeg",
+		"RightFoot",
+		"RightToes",
+		// Left hand.
+		"LeftHand",
+		"LeftPalm",
+		"LeftWrist",
+		"LeftThumbMetacarpal",
+		"LeftThumbProximal",
+		"LeftThumbDistal",
+		"LeftThumbTip",
+		"LeftIndexMetacarpal",
+		"LeftIndexProximal",
+		"LeftIndexIntermediate",
+		"LeftIndexDistal",
+		"LeftIndexTip",
+		"LeftMiddleMetacarpal",
+		"LeftMiddleProximal",
+		"LeftMiddleIntermediate",
+		"LeftMiddleDistal",
+		"LeftMiddleTip",
+		"LeftRingMetacarpal",
+		"LeftRingProximal",
+		"LeftRingIntermediate",
+		"LeftRingDistal",
+		"LeftRingTip",
+		"LeftLittleMetacarpal",
+		"LeftLittleProximal",
+		"LeftLittleIntermediate",
+		"LeftLittleDistal",
+		"LeftLittleTip",
+		// Right hand.
+		"RightHand",
+		"RightPalm",
+		"RightWrist",
+		"RightThumbMetacarpal",
+		"RightThumbProximal",
+		"RightThumbDistal",
+		"RightThumbTip",
+		"RightIndexMetacarpal",
+		"RightIndexProximal",
+		"RightIndexIntermediate",
+		"RightIndexDistal",
+		"RightIndexTip",
+		"RightMiddleMetacarpal",
+		"RightMiddleProximal",
+		"RightMiddleIntermediate",
+		"RightMiddleDistal",
+		"RightMiddleTip",
+		"RightRingMetacarpal",
+		"RightRingProximal",
+		"RightRingIntermediate",
+		"RightRingDistal",
+		"RightRingTip",
+		"RightLittleMetacarpal",
+		"RightLittleProximal",
+		"RightLittleIntermediate",
+		"RightLittleDistal",
+		"RightLittleTip",
+		// Extra joints.
+		"LowerChest",
+		"LeftScapula",
+		"LeftWristTwist",
+		"RightScapula",
+		"RightWristTwist",
+		"LeftFootTwist",
+		"LeftHeel",
+		"LeftMiddleFoot",
+		"RightFootTwist",
+		"RightHeel",
+		"RightMiddleFoot",
+	};
+
+	int bones[XRTracker::JOINT_MAX];
+	for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
+		bones[i] = -1;
+	}
+
+	bones[XRTracker::JOINT_ROOT] = skeleton->find_bone(bone_names[XRTracker::JOINT_ROOT]);
+
+	if (body_update & BODY_UPDATE_UPPER_BODY) {
+		for (int i = XRTracker::JOINT_HIPS; i <= XRTracker::JOINT_RIGHT_LOWER_ARM; i++) {
+			bones[i] = skeleton->find_bone(bone_names[i]);
+		}
+		bones[XRTracker::JOINT_LOWER_CHEST] = skeleton->find_bone(bone_names[XRTracker::JOINT_LOWER_CHEST]);
+		bones[XRTracker::JOINT_LEFT_SCAPULA] = skeleton->find_bone(bone_names[XRTracker::JOINT_LEFT_SCAPULA]);
+		bones[XRTracker::JOINT_LEFT_WRIST_TWIST] = skeleton->find_bone(bone_names[XRTracker::JOINT_LEFT_WRIST_TWIST]);
+		bones[XRTracker::JOINT_RIGHT_SCAPULA] = skeleton->find_bone(bone_names[XRTracker::JOINT_RIGHT_SCAPULA]);
+		bones[XRTracker::JOINT_RIGHT_WRIST_TWIST] = skeleton->find_bone(bone_names[XRTracker::JOINT_RIGHT_WRIST_TWIST]);
+	}
+
+	if (body_update & BODY_UPDATE_LOWER_BODY) {
+		for (int i = XRTracker::JOINT_LEFT_UPPER_LEG; i <= XRTracker::JOINT_RIGHT_TOES; i++) {
+			bones[i] = skeleton->find_bone(bone_names[i]);
+		}
+		bones[XRTracker::JOINT_LEFT_FOOT_TWIST] = skeleton->find_bone(bone_names[XRTracker::JOINT_LEFT_FOOT_TWIST]);
+		bones[XRTracker::JOINT_LEFT_HEEL] = skeleton->find_bone(bone_names[XRTracker::JOINT_LEFT_HEEL]);
+		bones[XRTracker::JOINT_LEFT_MIDDLE_FOOT] = skeleton->find_bone(bone_names[XRTracker::JOINT_LEFT_MIDDLE_FOOT]);
+		bones[XRTracker::JOINT_RIGHT_FOOT_TWIST] = skeleton->find_bone(bone_names[XRTracker::JOINT_RIGHT_FOOT_TWIST]);
+		bones[XRTracker::JOINT_RIGHT_HEEL] = skeleton->find_bone(bone_names[XRTracker::JOINT_RIGHT_HEEL]);
+		bones[XRTracker::JOINT_RIGHT_MIDDLE_FOOT] = skeleton->find_bone(bone_names[XRTracker::JOINT_RIGHT_MIDDLE_FOOT]);
+	}
+
+	if (body_update & BODY_UPDATE_HANDS) {
+		for (int i = XRTracker::JOINT_LEFT_HAND; i <= XRTracker::JOINT_RIGHT_PINKY_FINGER_TIP; i++) {
+			bones[i] = skeleton->find_bone(bone_names[i]);
+		}
+	}
+
+	for (int i = 0; i < XRTracker::JOINT_MAX; i++) {
+		const int b = bones[i];
+		if (b == -1) {
+			continue;
+		}
+		body_joints[i].first = b;
+		int parent_bone = skeleton->get_bone_parent(b);
+		while (parent_bone != -1) {
+			bool found = false;
+			for (int j = 0; j < XRTracker::JOINT_MAX; j++) {
+				if (bones[j] == parent_bone) {
+					body_joints[i].second = j;
+					found = true;
+					break;
+				}
+			}
+			if (found) {
+				break;
+			}
+			parent_bone = skeleton->get_bone_parent(parent_bone);
+		}
+	}
+}
+
+void XRBodyModifier3D::_get_hand_joint_data() {
+	for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
+		hand_joints[i].first = -1;
+		hand_joints[i].second = -1;
+	}
+
+	const Skeleton3D *skeleton = get_skeleton();
+	if (!skeleton) {
+		return;
+	}
+
+	static const char *const left_hand_names[XRTracker::HAND_JOINT_MAX] = {
+		"LeftPalm",
+		"LeftHand",
+		"LeftThumbMetacarpal",
+		"LeftThumbProximal",
+		"LeftThumbDistal",
+		"LeftThumbTip",
+		"LeftIndexMetacarpal",
+		"LeftIndexProximal",
+		"LeftIndexIntermediate",
+		"LeftIndexDistal",
+		"LeftIndexTip",
+		"LeftMiddleMetacarpal",
+		"LeftMiddleProximal",
+		"LeftMiddleIntermediate",
+		"LeftMiddleDistal",
+		"LeftMiddleTip",
+		"LeftRingMetacarpal",
+		"LeftRingProximal",
+		"LeftRingIntermediate",
+		"LeftRingDistal",
+		"LeftRingTip",
+		"LeftLittleMetacarpal",
+		"LeftLittleProximal",
+		"LeftLittleIntermediate",
+		"LeftLittleDistal",
+		"LeftLittleTip",
+	};
+
+	static const char *const right_hand_names[XRTracker::HAND_JOINT_MAX] = {
+		"RightPalm",
+		"RightHand",
+		"RightThumbMetacarpal",
+		"RightThumbProximal",
+		"RightThumbDistal",
+		"RightThumbTip",
+		"RightIndexMetacarpal",
+		"RightIndexProximal",
+		"RightIndexIntermediate",
+		"RightIndexDistal",
+		"RightIndexTip",
+		"RightMiddleMetacarpal",
+		"RightMiddleProximal",
+		"RightMiddleIntermediate",
+		"RightMiddleDistal",
+		"RightMiddleTip",
+		"RightRingMetacarpal",
+		"RightRingProximal",
+		"RightRingIntermediate",
+		"RightRingDistal",
+		"RightRingTip",
+		"RightLittleMetacarpal",
+		"RightLittleProximal",
+		"RightLittleIntermediate",
+		"RightLittleDistal",
+		"RightLittleTip",
+	};
+
+	const bool is_right = tracker_name.contains("right");
+	const char *const *names = is_right ? right_hand_names : left_hand_names;
+
+	int bones[XRTracker::HAND_JOINT_MAX];
+	for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
+		bones[i] = skeleton->find_bone(names[i]);
+	}
+
+	for (int i = 0; i < XRTracker::HAND_JOINT_MAX; i++) {
+		const int b = bones[i];
+		if (b == -1) {
+			continue;
+		}
+		hand_joints[i].first = b;
+		int parent_bone = skeleton->get_bone_parent(b);
+		while (parent_bone != -1) {
+			bool found = false;
+			for (int j = 0; j < XRTracker::HAND_JOINT_MAX; j++) {
+				if (bones[j] == parent_bone) {
+					hand_joints[i].second = j;
+					found = true;
+					break;
+				}
+			}
+			if (found) {
+				break;
+			}
+			parent_bone = skeleton->get_bone_parent(parent_bone);
+		}
+	}
+}
+
+void XRBodyModifier3D::_process_modification(double p_delta) {
+	Skeleton3D *skeleton = get_skeleton();
+	if (!skeleton || !XRServer::is_initialized()) {
+		return;
+	}
+
+	if (target_mode == TARGET_HAND) {
+		_process_hand_modification(skeleton);
+	} else {
+		_process_body_modification(skeleton);
+	}
+}
+
+void XRBodyModifier3D::_process_body_modification(Skeleton3D *p_skeleton) {
+	const Ref<XRTracker> tracker = XRServer::get_tracker(tracker_name);
+	if (tracker.is_null() || tracker->get_tracker_type() != XRServer::TRACKER_BODY || !tracker->get_has_tracking_data()) {
+		return;
+	}
+
+	const float ss = p_skeleton->get_motion_scale();
+	Transform3D transforms[XRTracker::JOINT_MAX];
+	Transform3D inv_transforms[XRTracker::JOINT_MAX];
+	bool valid[XRTracker::JOINT_MAX] = {};
+
+	for (int joint = 0; joint < XRTracker::JOINT_MAX; joint++) {
+		uint32_t flags = tracker->get_joint_flags(static_cast<XRTracker::Joint>(joint));
+		if ((flags & XRTracker::JOINT_FLAG_ORIENTATION_VALID) && (flags & XRTracker::JOINT_FLAG_POSITION_VALID)) {
+			valid[joint] = true;
+			transforms[joint] = tracker->get_joint_transform(static_cast<XRTracker::Joint>(joint));
+			transforms[joint].origin *= ss;
+			inv_transforms[joint] = transforms[joint].inverse();
+		}
+	}
+
+	if (!valid[XRTracker::JOINT_ROOT]) {
+		return;
+	}
+
+	for (int joint = 0; joint < XRTracker::JOINT_MAX; joint++) {
+		const int b = body_joints[joint].first;
+		if (b == -1 || !valid[joint]) {
+			continue;
+		}
+		const int parent_joint = body_joints[joint].second;
+		Transform3D rel_transform;
+		if (parent_joint != -1 && valid[parent_joint]) {
+			rel_transform = inv_transforms[parent_joint] * transforms[joint];
+		} else {
+			rel_transform = transforms[joint];
+		}
+
+		p_skeleton->set_bone_pose_rotation(b, Quaternion(rel_transform.basis));
+		if (bone_update == BONE_UPDATE_FULL) {
+			p_skeleton->set_bone_pose_position(b, rel_transform.origin);
+		}
+	}
+}
+
+void XRBodyModifier3D::_process_hand_modification(Skeleton3D *p_skeleton) {
+	const Ref<XRTracker> tracker = XRServer::get_tracker(tracker_name);
+	if (tracker.is_null() || tracker->get_tracker_type() != XRServer::TRACKER_HAND) {
+		return;
+	}
+
+	if (!tracker->get_has_tracking_data()) {
+		if (!has_stored_previous_transforms) {
+			return;
+		}
+		for (int joint = 0; joint < XRTracker::HAND_JOINT_MAX; joint++) {
+			const int b = hand_joints[joint].first;
+			if (b == -1) {
+				continue;
+			}
+			p_skeleton->set_bone_pose_rotation(b, Quaternion(previous_relative_transforms[joint].basis));
+			if (bone_update == BONE_UPDATE_FULL) {
+				p_skeleton->set_bone_pose_position(b, previous_relative_transforms[joint].origin);
+			}
+		}
+		return;
+	}
+
+	const float ss = p_skeleton->get_motion_scale();
+	Transform3D transforms[XRTracker::HAND_JOINT_MAX];
+	Transform3D inv_transforms[XRTracker::HAND_JOINT_MAX];
+	bool valid[XRTracker::HAND_JOINT_MAX] = {};
+
+	previous_relative_transforms.resize(XRTracker::HAND_JOINT_MAX);
+
+	for (int joint = 0; joint < XRTracker::HAND_JOINT_MAX; joint++) {
+		uint32_t flags = tracker->get_hand_joint_flags(static_cast<XRTracker::HandJoint>(joint));
+		if (flags & XRTracker::HAND_JOINT_FLAG_ORIENTATION_VALID) {
+			valid[joint] = true;
+			transforms[joint] = tracker->get_hand_joint_transform(static_cast<XRTracker::HandJoint>(joint));
+			transforms[joint].origin *= ss;
+			inv_transforms[joint] = transforms[joint].inverse();
+		}
+	}
+
+	if (!valid[XRTracker::HAND_JOINT_WRIST]) {
+		return;
+	}
+
+	const Transform3D skel_inv = p_skeleton->get_global_transform_interpolated().affine_inverse();
+
+	for (int joint = 0; joint < XRTracker::HAND_JOINT_MAX; joint++) {
+		const int b = hand_joints[joint].first;
+		if (b == -1 || !valid[joint]) {
+			continue;
+		}
+		const int parent_joint = hand_joints[joint].second;
+		Transform3D rel_transform;
+		if (parent_joint != -1 && valid[parent_joint]) {
+			rel_transform = inv_transforms[parent_joint] * transforms[joint];
+		} else {
+			rel_transform = skel_inv * transforms[joint];
+		}
+
+		previous_relative_transforms.write[joint] = rel_transform;
+		p_skeleton->set_bone_pose_rotation(b, Quaternion(rel_transform.basis));
+		if (bone_update == BONE_UPDATE_FULL) {
+			p_skeleton->set_bone_pose_position(b, rel_transform.origin);
+		}
+	}
+
+	has_stored_previous_transforms = true;
+}
+
+#include "servers/display/display_server.h"
+#include "servers/display/display_server.h"
+
+/**
+	The XRFaceModifier3D node drives the blend shapes of a MeshInstance3D
+	with facial expressions from an XRFaceTracking instance.
+
+	The blend shapes provided by the mesh are interrogated, and used to
+	deduce an optimal mapping from the Unified Expressions blend shapes
+	provided by the	XRFaceTracking instance to drive the face.
+ */
+
+class XRFaceModifier3D final : public Node3D {
+
+private:
+	String tracker_name = "/user/face_tracker";
+	NodePath target;
+
+	// Map from XRFaceTracker blend shape index to mesh blend shape index.
+	RBMap<int, int> blend_mapping;
+
+	MeshInstance3D *get_mesh_instance() const;
+	void _get_blend_data();
+	void _update_face_blends() const;
+
+protected:
+
+public:
+	void set_face_tracker(const String &p_tracker_name);
+	String get_face_tracker() const;
+
+	void set_target(const NodePath &p_target);
+	NodePath get_target() const;
+
+	void _notification(int p_what);
+	VOLTAIRE_NOTIFICATION(XRFaceModifier3D, Node3D)
+};
+
+// This method takes the name of a mesh blend shape and returns the
+// corresponding XRFaceTracker blend shape. If no match is
+// found then the function returns -1.
+static int find_face_blend_shape(const String& p_name)
+{
+	// Entry for blend shape name table.
+	using blend_map_entry = Pair<int, std::array<const char*, 4>>;
+
+	// Table of blend shape names.
+	//
+	// This table consists of the XRFaceTracker blend shape and
+	// the corresponding names (lowercase and no underscore) of:
+	// - The Unified Expression blend shape name.
+	// - The ARKit blend shape name (if present and different).
+	// - The SRanipal blend shape name (if present and different).
+	// - The Meta blend shape name (if present and different).
+	static constexpr blend_map_entry blend_map[] = {
+		{XRTracker::FT_EYE_LOOK_OUT_RIGHT,
+			{"eyelookoutright", "eyerightright", "eyeslookoutr"}},
+		{XRTracker::FT_EYE_LOOK_IN_RIGHT, {"eyelookinright", "eyerightleft", "eyeslookinr"}},
+		{XRTracker::FT_EYE_LOOK_UP_RIGHT, {"eyelookupright", "eyerightlookup", "eyeslookupr"}},
+		{XRTracker::FT_EYE_LOOK_DOWN_RIGHT,
+			{"eyelookdownright", "eyerightlookdown", "eyeslookdownr"}},
+		{XRTracker::FT_EYE_LOOK_OUT_LEFT, {"eyelookoutleft", "eyeleftleft", "eyeslookoutl"}},
+		{XRTracker::FT_EYE_LOOK_IN_LEFT, {"eyelookinleft", "eyeleftright", "eyeslookinl"}},
+		{XRTracker::FT_EYE_LOOK_UP_LEFT, {"eyelookupleft", "eyeleftlookup", "eyeslookupl"}},
+		{XRTracker::FT_EYE_LOOK_DOWN_LEFT,
+			{"eyelookdownleft", "eyeleftlookdown", "eyeslookdownl"}},
+		{XRTracker::FT_EYE_CLOSED_RIGHT,
+			{"eyeclosedright", "eyeblinkright", "eyerightblink", "eyesclosedr"}},
+		{XRTracker::FT_EYE_CLOSED_LEFT,
+			{"eyeclosedleft", "eyeblinkleft", "eyeleftblink", "eyesclosedl"}},
+		{XRTracker::FT_EYE_SQUINT_RIGHT, {"eyesquintright", "eyessquintr"}},
+		{XRTracker::FT_EYE_SQUINT_LEFT, {"eyesquintleft", "eyessquintl"}},
+		{XRTracker::FT_EYE_WIDE_RIGHT, {"eyewideright", "eyerightwide", "eyeswidenr"}},
+		{XRTracker::FT_EYE_WIDE_LEFT, {"eyewideleft", "eyeleftwide", "eyeswidenl"}},
+		{XRTracker::FT_EYE_DILATION_RIGHT, {"eyedilationright", "eyerightdilation"}},
+		{XRTracker::FT_EYE_DILATION_LEFT, {"eyedilationleft", "eyeleftdilation"}},
+		{XRTracker::FT_EYE_CONSTRICT_RIGHT, {"eyeconstrictright", "eyerightconstrict"}},
+		{XRTracker::FT_EYE_CONSTRICT_LEFT, {"eyeconstrictleft", "eyeleftconstrict"}},
+		{XRTracker::FT_BROW_PINCH_RIGHT, {"browpinchright"}},
+		{XRTracker::FT_BROW_PINCH_LEFT, {"browpinchleft"}},
+		{XRTracker::FT_BROW_LOWERER_RIGHT, {"browlowererright"}},
+		{XRTracker::FT_BROW_LOWERER_LEFT, {"browlowererleft"}},
+		{XRTracker::FT_BROW_INNER_UP_RIGHT, {"browinnerupright", "innerbrowraiserr"}},
+		{XRTracker::FT_BROW_INNER_UP_LEFT, {"browinnerupleft", "innerbrowraiserl"}},
+		{XRTracker::FT_BROW_OUTER_UP_RIGHT, {"browouterupright", "outerbrowraiserr"}},
+		{XRTracker::FT_BROW_OUTER_UP_LEFT, {"browouterupleft", "outerbrowraiserl"}},
+		{XRTracker::FT_NOSE_SNEER_RIGHT, {"nosesneerright", "nosewrinklerr"}},
+		{XRTracker::FT_NOSE_SNEER_LEFT, {"nosesneerleft", "nosewrinklerl"}},
+		{XRTracker::FT_NASAL_DILATION_RIGHT, {"nasaldilationright"}},
+		{XRTracker::FT_NASAL_DILATION_LEFT, {"nasaldilationleft"}},
+		{XRTracker::FT_NASAL_CONSTRICT_RIGHT, {"nasalconstrictright"}},
+		{XRTracker::FT_NASAL_CONSTRICT_LEFT, {"nasalconstrictleft"}},
+		{XRTracker::FT_CHEEK_SQUINT_RIGHT, {"cheeksquintright", "cheekraiserr"}},
+		{XRTracker::FT_CHEEK_SQUINT_LEFT, {"cheeksquintleft", "cheekraiserl"}},
+		{XRTracker::FT_CHEEK_PUFF_RIGHT, {"cheekpuffright", "cheekpuffr"}},
+		{XRTracker::FT_CHEEK_PUFF_LEFT, {"cheekpuffleft", "cheekpuffl"}},
+		{XRTracker::FT_CHEEK_SUCK_RIGHT, {"cheeksuckright", "cheeksuckr"}},
+		{XRTracker::FT_CHEEK_SUCK_LEFT, {"cheeksuckleft", "cheeksuckl"}},
+		{XRTracker::FT_JAW_OPEN, {"jawopen", "jawdrop"}},
+		{XRTracker::FT_MOUTH_CLOSED,
+			{"mouthclosed", "mouthclose", "mouthapeshape", "lipstoward"}},
+		{XRTracker::FT_JAW_RIGHT, {"jawright", "jawsidewaysright"}},
+		{XRTracker::FT_JAW_LEFT, {"jawleft", "jawsidewaysleft"}},
+		{XRTracker::FT_JAW_FORWARD, {"jawforward", "jawthrust"}},
+		{XRTracker::FT_JAW_BACKWARD, {"jawbackward"}},
+		{XRTracker::FT_JAW_CLENCH, {"jawclench"}},
+		{XRTracker::FT_JAW_MANDIBLE_RAISE, {"jawmandibleraise"}},
+		{XRTracker::FT_LIP_SUCK_UPPER_RIGHT, {"lipsuckupperright", "lipsuckrt"}},
+		{XRTracker::FT_LIP_SUCK_UPPER_LEFT, {"lipsuckupperleft", "lipsucklt"}},
+		{XRTracker::FT_LIP_SUCK_LOWER_RIGHT, {"lipsucklowerright", "lipsuckrb"}},
+		{XRTracker::FT_LIP_SUCK_LOWER_LEFT, {"lipsucklowerleft", "lipsucklb"}},
+		{XRTracker::FT_LIP_SUCK_CORNER_RIGHT, {"lipsuckcornerright"}},
+		{XRTracker::FT_LIP_SUCK_CORNER_LEFT, {"lipsuckcornerleft"}},
+		{XRTracker::FT_LIP_FUNNEL_UPPER_RIGHT, {"lipfunnelupperright", "lipfunnelerrt"}},
+		{XRTracker::FT_LIP_FUNNEL_UPPER_LEFT, {"lipfunnelupperleft", "lipfunnelerlt"}},
+		{XRTracker::FT_LIP_FUNNEL_LOWER_RIGHT, {"lipfunnellowerright", "lipsuckrb"}},
+		{XRTracker::FT_LIP_FUNNEL_LOWER_LEFT, {"lipfunnellowerleft", "lipsucklb"}},
+		{XRTracker::FT_LIP_PUCKER_UPPER_RIGHT, {"lippuckerupperright"}},
+		{XRTracker::FT_LIP_PUCKER_UPPER_LEFT, {"lippuckerupperleft"}},
+		{XRTracker::FT_LIP_PUCKER_LOWER_RIGHT, {"lippuckerlowerright"}},
+		{XRTracker::FT_LIP_PUCKER_LOWER_LEFT, {"lippuckerlowerleft"}},
+		{XRTracker::FT_MOUTH_UPPER_UP_RIGHT, {"mouthupperupright", "upperlipraiserr"}},
+		{XRTracker::FT_MOUTH_UPPER_UP_LEFT, {"mouthupperupleft", "upperlipraiserl"}},
+		{XRTracker::FT_MOUTH_LOWER_DOWN_RIGHT,
+			{"mouthlowerdownright", "mouthlowerupright", "lowerlipdepressorr"}},
+		{XRTracker::FT_MOUTH_LOWER_DOWN_LEFT,
+			{"mouthlowerdownleft", "mouthlowerupleft", "lowerlipdepressorl"}},
+		{XRTracker::FT_MOUTH_UPPER_DEEPEN_RIGHT, {"mouthupperdeepenright"}},
+		{XRTracker::FT_MOUTH_UPPER_DEEPEN_LEFT, {"mouthupperdeepenleft"}},
+		{XRTracker::FT_MOUTH_UPPER_RIGHT, {"mouthupperright"}},
+		{XRTracker::FT_MOUTH_UPPER_LEFT, {"mouthupperleft"}},
+		{XRTracker::FT_MOUTH_LOWER_RIGHT, {"mouthlowerright"}},
+		{XRTracker::FT_MOUTH_LOWER_LEFT, {"mouthlowerleft"}},
+		{XRTracker::FT_MOUTH_CORNER_PULL_RIGHT, {"mouthcornerpullright"}},
+		{XRTracker::FT_MOUTH_CORNER_PULL_LEFT, {"mouthcornerpullleft"}},
+		{XRTracker::FT_MOUTH_CORNER_SLANT_RIGHT, {"mouthcornerslantright"}},
+		{XRTracker::FT_MOUTH_CORNER_SLANT_LEFT, {"mouthcornerslantleft"}},
+		{XRTracker::FT_MOUTH_FROWN_RIGHT, {"mouthfrownright", "lipcornerdepressorr"}},
+		{XRTracker::FT_MOUTH_FROWN_LEFT, {"mouthfrownleft", "lipcornerdepressorl"}},
+		{XRTracker::FT_MOUTH_STRETCH_RIGHT, {"mouthstretchright", "lipstretcherr"}},
+		{XRTracker::FT_MOUTH_STRETCH_LEFT, {"mouthstretchleft", "lipstretcherl"}},
+		{XRTracker::FT_MOUTH_DIMPLE_RIGHT,
+			{"mouthdimplerright", "mouthdimpleright", "dimplerr"}},
+		{XRTracker::FT_MOUTH_DIMPLE_LEFT, {"mouthdimplerleft", "mouthdimpleleft", "dimplerl"}},
+		{XRTracker::FT_MOUTH_RAISER_UPPER,
+			{"mouthraiserupper", "mouthshrugupper", "chinraisert"}},
+		{XRTracker::FT_MOUTH_RAISER_LOWER,
+			{"mouthraiserlower", "mouthshruglower", "mouthloweroverlay", "chinraiserb"}},
+		{XRTracker::FT_MOUTH_PRESS_RIGHT, {"mouthpressright", "lippressorr"}},
+		{XRTracker::FT_MOUTH_PRESS_LEFT, {"mouthpressleft", "lippressorl"}},
+		{XRTracker::FT_MOUTH_TIGHTENER_RIGHT, {"mouthtightenerright", "liptightenerr"}},
+		{XRTracker::FT_MOUTH_TIGHTENER_LEFT, {"mouthtightenerleft", "liptightenerl"}},
+		{XRTracker::FT_TONGUE_OUT, {"tongueout", "tonguelongstep2"}},
+		{XRTracker::FT_TONGUE_UP, {"tongueup"}},
+		{XRTracker::FT_TONGUE_DOWN, {"tonguedown"}},
+		{XRTracker::FT_TONGUE_RIGHT, {"tongueright"}},
+		{XRTracker::FT_TONGUE_LEFT, {"tongueleft"}},
+		{XRTracker::FT_TONGUE_ROLL, {"tongueroll"}},
+		{XRTracker::FT_TONGUE_BLEND_DOWN, {"tongueblenddown"}},
+		{XRTracker::FT_TONGUE_CURL_UP, {"tonguecurlup"}},
+		{XRTracker::FT_TONGUE_SQUISH, {"tonguesquish"}},
+		{XRTracker::FT_TONGUE_FLAT, {"tongueflat"}},
+		{XRTracker::FT_TONGUE_TWIST_RIGHT, {"tonguetwistright"}},
+		{XRTracker::FT_TONGUE_TWIST_LEFT, {"tonguetwistleft"}},
+		{XRTracker::FT_SOFT_PALATE_CLOSE, {"softpalateclose"}},
+		{XRTracker::FT_THROAT_SWALLOW, {"throatswallow"}},
+		{XRTracker::FT_NECK_FLEX_RIGHT, {"neckflexright"}},
+		{XRTracker::FT_NECK_FLEX_LEFT, {"neckflexleft"}},
+		{XRTracker::FT_EYE_CLOSED, {"eyeclosed"}}, {XRTracker::FT_EYE_WIDE, {"eyewide"}},
+		{XRTracker::FT_EYE_SQUINT, {"eyesquint"}},
+		{XRTracker::FT_EYE_DILATION, {"eyedilation"}},
+		{XRTracker::FT_EYE_CONSTRICT, {"eyeconstrict"}},
+		{XRTracker::FT_BROW_DOWN_RIGHT, {"browdownright", "browlowererr"}},
+		{XRTracker::FT_BROW_DOWN_LEFT, {"browdownleft", "browlowererl"}},
+		{XRTracker::FT_BROW_DOWN, {"browdown"}},
+		{XRTracker::FT_BROW_UP_RIGHT, {"browupright"}},
+		{XRTracker::FT_BROW_UP_LEFT, {"browupleft"}}, {XRTracker::FT_BROW_UP, {"browup"}},
+		{XRTracker::FT_NOSE_SNEER, {"nosesneer"}},
+		{XRTracker::FT_NASAL_DILATION, {"nasaldilation"}},
+		{XRTracker::FT_NASAL_CONSTRICT, {"nasalconstrict"}},
+		{XRTracker::FT_CHEEK_PUFF, {"cheekpuff"}},
+		{XRTracker::FT_CHEEK_SUCK, {"cheeksuck"}},
+		{XRTracker::FT_CHEEK_SQUINT, {"cheeksquint"}},
+		{XRTracker::FT_LIP_SUCK_UPPER, {"lipsuckupper", "mouthrollupper", "mouthupperinside"}},
+		{XRTracker::FT_LIP_SUCK_LOWER, {"lipsucklower", "mouthrolllower", "mouthlowerinside"}},
+		{XRTracker::FT_LIP_SUCK, {"lipsuck"}},
+		{XRTracker::FT_LIP_FUNNEL_UPPER, {"lipfunnelupper", "mouthupperoverturn"}},
+		{XRTracker::FT_LIP_FUNNEL_LOWER, {"lipfunnellower", "mouthloweroverturn"}},
+		{XRTracker::FT_LIP_FUNNEL, {"lipfunnel", "mouthfunnel"}},
+		{XRTracker::FT_LIP_PUCKER_UPPER, {"lippuckerupper"}},
+		{XRTracker::FT_LIP_PUCKER_LOWER, {"lippuckerlower"}},
+		{XRTracker::FT_LIP_PUCKER, {"lippucker", "mouthpucker", "mouthpout"}},
+		{XRTracker::FT_MOUTH_UPPER_UP, {"mouthupperup"}},
+		{XRTracker::FT_MOUTH_LOWER_DOWN, {"mouthlowerdown"}},
+		{XRTracker::FT_MOUTH_OPEN, {"mouthopen"}},
+		{XRTracker::FT_MOUTH_RIGHT, {"mouthright"}},
+		{XRTracker::FT_MOUTH_LEFT, {"mouthleft"}},
+		{XRTracker::FT_MOUTH_SMILE_RIGHT, {"mouthsmileright", "lipcornerpullerr"}},
+		{XRTracker::FT_MOUTH_SMILE_LEFT, {"mouthsmileleft", "lipcornerpullerl"}},
+		{XRTracker::FT_MOUTH_SMILE, {"mouthsmile"}},
+		{XRTracker::FT_MOUTH_SAD_RIGHT, {"mouthsadright"}},
+		{XRTracker::FT_MOUTH_SAD_LEFT, {"mouthsadleft"}},
+		{XRTracker::FT_MOUTH_SAD, {"mouthsad"}},
+		{XRTracker::FT_MOUTH_STRETCH, {"mouthstretch"}},
+		{XRTracker::FT_MOUTH_DIMPLE, {"mouthdimple"}},
+		{XRTracker::FT_MOUTH_TIGHTENER, {"mouthtightener"}},
+		{XRTracker::FT_MOUTH_PRESS, {"mouthpress"}}};
+
+	// Convert the name to lower-case and strip non-alphanumeric characters.
+	const String name = String(p_name).to_lower().remove_char('_');
+
+	// Iterate through the blend map.
+	for (const blend_map_entry& entry : blend_map) {
+		for (const char* n : entry.second) {
+			if (n == nullptr) {
+				break;
+			}
+
+			if (name == n) {
+				return entry.first;
+			}
+		}
+	}
+
+	// Blend shape not found.
+	return -1;
+}
+
+// This method adds all the identified XRFaceTracker blend shapes of
+// the mesh to the p_blend_mapping map. The map is indexed by the
+// XRFaceTracker blend shape, and the value is the index of the mesh
+// blend shape.
+static void identify_face_blend_shapes(RBMap<int, int>& p_blend_mapping, const Ref<Mesh>& mesh)
+{
+	// Find all blend shapes.
+	const int count = mesh->get_blend_shape_count();
+	for (int i = 0; i < count; i++) {
+		const int blend = find_face_blend_shape(mesh->get_blend_shape_name(i));
+		if (blend >= 0) {
+			p_blend_mapping[blend] = i;
+		}
+	}
+}
+
+// This method removes any unified blend shapes from the p_blend_mapping map
+// if all the individual blend shapes are found and going to be driven.
+static void remove_driven_unified_blend_shapes(RBMap<int, int>& p_blend_mapping)
+{
+	// Entry for unified blend table.
+	using unified_blend_entry = Pair<int, std::array<int, 4>>;
+
+	// Table of unified blend shapes.
+	//
+	// This table consists of:
+	// - The XRFaceTracker unified blend shape.
+	// - The individual blend shapes that make up the unified blend shape.
+	static constexpr unified_blend_entry unified_blends[] = {
+		{XRTracker::FT_EYE_CLOSED,
+			{XRTracker::FT_EYE_CLOSED_RIGHT, XRTracker::FT_EYE_CLOSED_LEFT, -1, -1}},
+		{XRTracker::FT_EYE_WIDE,
+			{XRTracker::FT_EYE_WIDE_RIGHT, XRTracker::FT_EYE_WIDE_LEFT, -1, -1}},
+		{XRTracker::FT_EYE_SQUINT,
+			{XRTracker::FT_EYE_SQUINT_RIGHT, XRTracker::FT_EYE_SQUINT_LEFT, -1, -1}},
+		{XRTracker::FT_EYE_DILATION,
+			{XRTracker::FT_EYE_DILATION_RIGHT, XRTracker::FT_EYE_DILATION_LEFT, -1, -1}},
+		{XRTracker::FT_EYE_CONSTRICT,
+			{XRTracker::FT_EYE_CONSTRICT_RIGHT, XRTracker::FT_EYE_CONSTRICT_LEFT, -1, -1}},
+		{XRTracker::FT_BROW_DOWN_RIGHT,
+			{XRTracker::FT_BROW_LOWERER_RIGHT, XRTracker::FT_BROW_PINCH_RIGHT, -1, -1}},
+		{XRTracker::FT_BROW_DOWN_LEFT,
+			{XRTracker::FT_BROW_LOWERER_LEFT, XRTracker::FT_BROW_PINCH_LEFT, -1, -1}},
+		{XRTracker::FT_BROW_DOWN,
+			{XRTracker::FT_BROW_LOWERER_RIGHT, XRTracker::FT_BROW_PINCH_RIGHT,
+				XRTracker::FT_BROW_LOWERER_LEFT, XRTracker::FT_BROW_PINCH_LEFT}},
+		{XRTracker::FT_BROW_UP_RIGHT,
+			{XRTracker::FT_BROW_INNER_UP_RIGHT, XRTracker::FT_BROW_OUTER_UP_RIGHT, -1, -1}},
+		{XRTracker::FT_BROW_UP_LEFT,
+			{XRTracker::FT_BROW_INNER_UP_LEFT, XRTracker::FT_BROW_OUTER_UP_LEFT, -1, -1}},
+		{XRTracker::FT_BROW_UP,
+			{XRTracker::FT_BROW_INNER_UP_RIGHT, XRTracker::FT_BROW_OUTER_UP_RIGHT,
+				XRTracker::FT_BROW_INNER_UP_LEFT, XRTracker::FT_BROW_OUTER_UP_LEFT}},
+		{XRTracker::FT_NOSE_SNEER,
+			{XRTracker::FT_NOSE_SNEER_RIGHT, XRTracker::FT_NOSE_SNEER_LEFT, -1, -1}},
+		{XRTracker::FT_NASAL_DILATION, {XRTracker::FT_NASAL_DILATION_RIGHT,
+											   XRTracker::FT_NASAL_DILATION_LEFT, -1, -1}},
+		{XRTracker::FT_NASAL_CONSTRICT, {XRTracker::FT_NASAL_CONSTRICT_RIGHT,
+												XRTracker::FT_NASAL_CONSTRICT_LEFT, -1, -1}},
+		{XRTracker::FT_CHEEK_PUFF,
+			{XRTracker::FT_CHEEK_PUFF_RIGHT, XRTracker::FT_CHEEK_PUFF_LEFT, -1, -1}},
+		{XRTracker::FT_CHEEK_SUCK,
+			{XRTracker::FT_CHEEK_SUCK_RIGHT, XRTracker::FT_CHEEK_SUCK_LEFT, -1, -1}},
+		{XRTracker::FT_CHEEK_SQUINT,
+			{XRTracker::FT_CHEEK_SQUINT_RIGHT, XRTracker::FT_CHEEK_SQUINT_LEFT, -1, -1}},
+		{XRTracker::FT_LIP_SUCK_UPPER, {XRTracker::FT_LIP_SUCK_UPPER_RIGHT,
+											   XRTracker::FT_LIP_SUCK_UPPER_LEFT, -1, -1}},
+		{XRTracker::FT_LIP_SUCK_LOWER, {XRTracker::FT_LIP_SUCK_LOWER_RIGHT,
+											   XRTracker::FT_LIP_SUCK_LOWER_LEFT, -1, -1}},
+		{XRTracker::FT_LIP_SUCK,
+			{XRTracker::FT_LIP_SUCK_UPPER_RIGHT, XRTracker::FT_LIP_SUCK_UPPER_LEFT,
+				XRTracker::FT_LIP_SUCK_LOWER_RIGHT, XRTracker::FT_LIP_SUCK_LOWER_LEFT}},
+		{XRTracker::FT_LIP_FUNNEL_UPPER, {XRTracker::FT_LIP_FUNNEL_UPPER_RIGHT,
+												 XRTracker::FT_LIP_FUNNEL_UPPER_LEFT, -1, -1}},
+		{XRTracker::FT_LIP_FUNNEL_LOWER, {XRTracker::FT_LIP_FUNNEL_LOWER_RIGHT,
+												 XRTracker::FT_LIP_FUNNEL_LOWER_LEFT, -1, -1}},
+		{XRTracker::FT_LIP_FUNNEL,
+			{XRTracker::FT_LIP_FUNNEL_UPPER_RIGHT, XRTracker::FT_LIP_FUNNEL_UPPER_LEFT,
+				XRTracker::FT_LIP_FUNNEL_LOWER_RIGHT, XRTracker::FT_LIP_FUNNEL_LOWER_LEFT}},
+		{XRTracker::FT_LIP_PUCKER_UPPER, {XRTracker::FT_LIP_PUCKER_UPPER_RIGHT,
+												 XRTracker::FT_LIP_PUCKER_UPPER_LEFT, -1, -1}},
+		{XRTracker::FT_LIP_PUCKER_LOWER, {XRTracker::FT_LIP_PUCKER_LOWER_RIGHT,
+												 XRTracker::FT_LIP_PUCKER_LOWER_LEFT, -1, -1}},
+		{XRTracker::FT_LIP_PUCKER,
+			{XRTracker::FT_LIP_PUCKER_UPPER_RIGHT, XRTracker::FT_LIP_PUCKER_UPPER_LEFT,
+				XRTracker::FT_LIP_PUCKER_LOWER_RIGHT, XRTracker::FT_LIP_PUCKER_LOWER_LEFT}},
+		{XRTracker::FT_MOUTH_UPPER_UP, {XRTracker::FT_MOUTH_UPPER_UP_RIGHT,
+											   XRTracker::FT_MOUTH_UPPER_UP_LEFT, -1, -1}},
+		{XRTracker::FT_MOUTH_LOWER_DOWN, {XRTracker::FT_MOUTH_LOWER_DOWN_RIGHT,
+												 XRTracker::FT_MOUTH_LOWER_DOWN_LEFT, -1, -1}},
+		{XRTracker::FT_MOUTH_OPEN,
+			{XRTracker::FT_MOUTH_UPPER_UP_RIGHT, XRTracker::FT_MOUTH_UPPER_UP_LEFT,
+				XRTracker::FT_MOUTH_LOWER_DOWN_RIGHT, XRTracker::FT_MOUTH_LOWER_DOWN_LEFT}},
+		{XRTracker::FT_MOUTH_RIGHT,
+			{XRTracker::FT_MOUTH_UPPER_RIGHT, XRTracker::FT_MOUTH_LOWER_RIGHT, -1, -1}},
+		{XRTracker::FT_MOUTH_LEFT,
+			{XRTracker::FT_MOUTH_UPPER_LEFT, XRTracker::FT_MOUTH_LOWER_LEFT, -1, -1}},
+		{XRTracker::FT_MOUTH_SMILE_RIGHT,
+			{XRTracker::FT_MOUTH_CORNER_PULL_RIGHT, XRTracker::FT_MOUTH_CORNER_SLANT_RIGHT,
+				-1, -1}},
+		{XRTracker::FT_MOUTH_SMILE_LEFT,
+			{XRTracker::FT_MOUTH_CORNER_PULL_LEFT, XRTracker::FT_MOUTH_CORNER_SLANT_LEFT,
+				-1, -1}},
+		{XRTracker::FT_MOUTH_SMILE,
+			{XRTracker::FT_MOUTH_CORNER_PULL_RIGHT, XRTracker::FT_MOUTH_CORNER_SLANT_RIGHT,
+				XRTracker::FT_MOUTH_CORNER_PULL_LEFT,
+				XRTracker::FT_MOUTH_CORNER_SLANT_LEFT}},
+		{XRTracker::FT_MOUTH_SAD_RIGHT,
+			{XRTracker::FT_MOUTH_FROWN_RIGHT, XRTracker::FT_MOUTH_STRETCH_RIGHT, -1, -1}},
+		{XRTracker::FT_MOUTH_SAD_LEFT,
+			{XRTracker::FT_MOUTH_FROWN_LEFT, XRTracker::FT_MOUTH_STRETCH_LEFT, -1, -1}},
+		{XRTracker::FT_MOUTH_SAD,
+			{XRTracker::FT_MOUTH_FROWN_RIGHT, XRTracker::FT_MOUTH_STRETCH_RIGHT,
+				XRTracker::FT_MOUTH_FROWN_LEFT, XRTracker::FT_MOUTH_STRETCH_LEFT}},
+		{XRTracker::FT_MOUTH_STRETCH,
+			{XRTracker::FT_MOUTH_STRETCH_RIGHT, XRTracker::FT_MOUTH_STRETCH_LEFT, -1, -1}},
+		{XRTracker::FT_MOUTH_DIMPLE,
+			{XRTracker::FT_MOUTH_DIMPLE_RIGHT, XRTracker::FT_MOUTH_DIMPLE_LEFT, -1, -1}},
+		{XRTracker::FT_MOUTH_TIGHTENER, {XRTracker::FT_MOUTH_TIGHTENER_RIGHT,
+												XRTracker::FT_MOUTH_TIGHTENER_LEFT, -1, -1}},
+		{XRTracker::FT_MOUTH_PRESS,
+			{XRTracker::FT_MOUTH_PRESS_RIGHT, XRTracker::FT_MOUTH_PRESS_LEFT, -1, -1}}};
+
+	// Remove unified blend shapes if individual blend shapes are found.
+	for (const unified_blend_entry& entry : unified_blends) {
+		// Check if all individual blend shapes are found.
+		bool found = true;
+		for (const int i : entry.second) {
+			if (i >= 0 && !p_blend_mapping.find(i)) {
+				found = false;
+				break;
+			}
+		}
+
+		// If all individual blend shapes are found then remove the unified blend shape.
+		if (found) {
+			p_blend_mapping.erase(entry.first);
+		}
+	}
+}
+
+void XRFaceModifier3D::set_face_tracker(const String& p_tracker_name)
+{
+	tracker_name = p_tracker_name;
+	if (is_inside_tree()) {
+		_get_blend_data();
+	}
+}
+
+String XRFaceModifier3D::get_face_tracker() const { return tracker_name; }
+
+void XRFaceModifier3D::set_target(const NodePath& p_target)
+{
+	target = p_target;
+
+	if (is_inside_tree()) {
+		_get_blend_data();
+	}
+}
+
+NodePath XRFaceModifier3D::get_target() const { return target; }
+
+void XRFaceModifier3D::_get_blend_data()
+{
+	// This method constructs the blend mapping from the XRFaceTracker
+	// blend shapes to the available blend shapes of the target mesh. It does this
+	// by:
+	//
+	// 1. Identifying the blend shapes of the target mesh and identifying what
+	//    XRFaceTracker blend shape they correspond to. The results are
+	//    placed in the blend_mapping map.
+	// 2. Prevent over-driving facial blend-shapes by removing any unified blend
+	//    shapes from the map if all the individual blend shapes are already
+	//    found and going to be driven.
+
+	blend_mapping.clear();
+
+	// Get the target MeshInstance3D.
+	const MeshInstance3D* mesh_instance = get_mesh_instance();
+	if (!mesh_instance) {
+		return;
+	}
+
+	// Get the mesh.
+	const Ref<Mesh> mesh = mesh_instance->get_mesh();
+	if (mesh.is_null()) {
+		return;
+	}
+
+	// Identify all face blend shapes and populate the map.
+	identify_face_blend_shapes(blend_mapping, mesh);
+
+	// Remove the unified blend shapes if all the individual blend shapes are found.
+	remove_driven_unified_blend_shapes(blend_mapping);
+}
+
+void XRFaceModifier3D::_update_face_blends() const
+{
+	// Get the XR Server.
+	if (!XRServer::is_initialized()) {
+		return;
+	}
+
+	// Get the face tracker.
+	const Ref<XRTracker> tracker = XRServer::get_tracker(tracker_name);
+	if (tracker.is_null() || tracker->get_tracker_type() != XRServer::TRACKER_FACE) {
+		return;
+	}
+
+	// Get the face mesh.
+	MeshInstance3D* mesh_instance = get_mesh_instance();
+	if (!mesh_instance) {
+		return;
+	}
+
+	// Get the blend weights.
+	const PackedFloat32Array weights = tracker->get_blend_shapes();
+
+	// Apply all the face blend weights to the mesh.
+	for (const KeyValue<int, int>& it : blend_mapping) {
+		mesh_instance->set_blend_shape_value(it.value, weights[it.key]);
+	}
+}
+
+void XRFaceModifier3D::_notification(int p_what)
+{
+	switch (p_what) {
+	case NOTIFICATION_ENTER_TREE: {
+		_get_blend_data();
+		set_process_internal(true);
+	} break;
+	case NOTIFICATION_EXIT_TREE: {
+		set_process_internal(false);
+		blend_mapping.clear();
+	} break;
+	case NOTIFICATION_INTERNAL_PROCESS: {
+		_update_face_blends();
+	} break;
+	default: {
+	} break;
+	}
+}
+
+MeshInstance3D* XRFaceModifier3D::get_mesh_instance() const { return nullptr; }
+#endif // !defined(_3D_DISABLED) && !defined(XR_DISABLED)

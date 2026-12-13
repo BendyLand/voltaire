@@ -4027,37 +4027,56 @@ project "voltaire"
     files {
         -- Core, Main, Editor & Common Drivers + MbedTLS Godot platform glue
         "core/register_core_types.cpp",
+        "core/core_crypto_network.cpp",
         "core/core_math_geometry.cpp",
         "core/core_io_math_string.cpp",
         "core/core_image_string.cpp",
+        "core/core_ustring.cpp",
+        "core/core_translation.cpp",
         "core/main_loop.cpp",
         "core/main_editor_ui.cpp",
+        "core/editor_settings_importers.cpp",
         "drivers/register_driver_types.cpp",
         "drivers/unix_vulkan_drivers.cpp",
+        "drivers/unix_audio_image_drivers.cpp",
         "drivers/gles3_rasterizer.cpp",
         "drivers/gles3_storage.cpp",
+        "drivers/gles3_effects_particles.cpp",
         "thirdparty/mbedtls/godot/godot_mbedtls_platform.cpp",
 
         -- Scene, Servers & Modules (always-enabled)
         "scene/main/scene_tree.cpp",
+        "scene/main/scene_window_gui.cpp",
         "scene/main/scene_animation_gui.cpp",
         "scene/main/scene_gui_controls.cpp",
+        "scene/main/scene_gui_text_editors.cpp",
         "scene/main/scene_nodes_2d.cpp",
+        "scene/main/scene_physics_nav_2d.cpp",
         "scene/main/scene_nodes_2d_3d.cpp",
         "scene/main/scene_nodes_3d.cpp",
+        "scene/main/scene_physics_nav_3d.cpp",
         "scene/resources/scene_resources.cpp",
         "scene/resources/scene_meshes_fonts.cpp",
         "scene/resources/scene_textures_materials.cpp",
+        "scene/resources/scene_animation_world.cpp",
+        "scene/resources/scene_text_theme.cpp",
         "servers/rendering/rendering_server.cpp",
+        "servers/rendering/rendering_scene_cull.cpp",
         "servers/rendering/rendering_device_canvas.cpp",
+        "servers/rendering/rendering_effects_gi_rd.cpp",
         "servers/rendering/rendering_rd_storage.cpp",
         "servers/rendering/rendering_shader_language.cpp",
+        "servers/rendering/rendering_shader_compiler.cpp",
         "servers/rendering/rendering_forward_rd.cpp",
+        "servers/rendering/rendering_forward_mobile_rd.cpp",
         "servers/rendering/rendering_rd_textures_meshes.cpp",
         "servers/register_server_types.cpp",
+        "servers/text_server_advanced.cpp",
+        "servers/physics_2d_raycast_servers.cpp",
         "servers/physics_jolt_3d.cpp",
         "servers/physics_navigation_servers.cpp",
         "servers/audio_media_servers.cpp",
+        "servers/media_image_modules.cpp",
         "servers/media_openxr_servers.cpp",
     }
 
@@ -4120,6 +4139,7 @@ project "voltaire"
             "platform/linuxbsd/os_linuxbsd.cpp",
             "platform/linuxbsd/display_server_x11.cpp",
             "platform/linuxbsd/display_server_wayland.cpp",
+            "platform/linuxbsd/wayland_thread.cpp",
         }
         if library_type == "executable" then
         else
@@ -4128,6 +4148,7 @@ project "voltaire"
             files {
                 "platform/linuxbsd/xkbcommon-so_wrap.c",
                 "platform/linuxbsd/wayland_x11_so_wrap.c",
+                "platform/linuxbsd/x11_audio_so_wrap.c",
                 "platform/linuxbsd/linuxbsd_so_wrap.c",
             }
         elseif opt_bool("wayland") then
@@ -4350,6 +4371,7 @@ project "voltaire"
         files {
             "drivers/coreaudio/audio_driver_coreaudio.mm",
             "platform/macos/os_macos.mm",
+            "platform/macos/display_server_macos.mm",
         }
 
         if apple_sdk_path ~= "" then

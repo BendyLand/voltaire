@@ -55,6814 +55,4687 @@
 #include "servers/display/display_server.h"
 #include "scene/main/scene_tree.h"
 
-#ifndef PHYSICS_2D_DISABLED
-
 #include "servers/display/display_server.h"
-
-#define FLUSH_QUERY_CHECK(m_object)                                                                \
-	ERR_FAIL_COND_MSG(m_object->get_space() && flushing_queries,                                   \
-		"Can't change this state while flushing queries. Use call_deferred() or set_deferred() "   \
-		"to change monitoring state instead.");
-
-static HashMap<RID, GodotShape2D*> s_godot_shapes_2d;
-
-RID GodotPhysicsServer2D::_shape_create(PS2DE::ShapeType p_shape)
-{
-	ERR_FAIL_COND_V(p_shape == PS2DE::SHAPE_CUSTOM, RID());
-
-	GodotShape2D* shape = memnew(GodotShape2D(p_shape));
-
-	RID id = shape_owner.make_rid(shape);
-	shape->set_self(id);
-	s_godot_shapes_2d[id] = shape;
-
-	return id;
-}
-
-void physics_2d_sync_shape_params(RID p_shape, int p_type, const Vector2& p_normal,
-	real_t p_distance, real_t p_length, bool p_slide_on_slope, const Vector2& p_a,
-	const Vector2& p_b, real_t p_radius, real_t p_height, const Size2& p_size,
-	const Vector<Vector2>& p_points, const Vector<Vector2>& p_segments)
-{
-	GodotShape2D** sh_ptr = s_godot_shapes_2d.getptr(p_shape);
-	if (!sh_ptr || !(*sh_ptr)) {
-		return;
-	}
-	GodotShape2D* sh = *sh_ptr;
-	switch (p_type) {
-	case 0: // SHAPE_WORLD_BOUNDARY
-		sh->set_world_boundary(p_normal, p_distance);
-		break;
-	case 1: // SHAPE_SEPARATION_RAY
-		sh->set_separation_ray(p_length, p_slide_on_slope);
-		break;
-	case 2: // SHAPE_SEGMENT
-		sh->set_segment(p_a, p_b);
-		break;
-	case 3: // SHAPE_CIRCLE
-		sh->set_circle(p_radius);
-		break;
-	case 4: // SHAPE_RECTANGLE
-		sh->set_rectangle(p_size * 0.5f);
-		break;
-	case 5: // SHAPE_CAPSULE
-		sh->set_capsule(p_height, p_radius);
-		break;
-	case 6: // SHAPE_CONVEX_POLYGON
-		sh->set_convex_polygon(p_points);
-		break;
-	case 7: // SHAPE_CONCAVE_POLYGON
-		sh->set_concave_polygon(p_segments);
-		break;
-	default:
-		break;
-	}
-}
-
-RID GodotPhysicsServer2D::world_boundary_shape_create()
-{
-	return _shape_create(PS2DE::SHAPE_WORLD_BOUNDARY);
-}
-
-RID GodotPhysicsServer2D::separation_ray_shape_create()
-{
-	return _shape_create(PS2DE::SHAPE_SEPARATION_RAY);
-}
-
-RID GodotPhysicsServer2D::segment_shape_create() { return _shape_create(PS2DE::SHAPE_SEGMENT); }
-
-RID GodotPhysicsServer2D::circle_shape_create() { return _shape_create(PS2DE::SHAPE_CIRCLE); }
-
-RID GodotPhysicsServer2D::rectangle_shape_create() { return _shape_create(PS2DE::SHAPE_RECTANGLE); }
-
-RID GodotPhysicsServer2D::capsule_shape_create() { return _shape_create(PS2DE::SHAPE_CAPSULE); }
-
-RID GodotPhysicsServer2D::convex_polygon_shape_create()
-{
-	return _shape_create(PS2DE::SHAPE_CONVEX_POLYGON);
-}
-
-RID GodotPhysicsServer2D::concave_polygon_shape_create()
-{
-	return _shape_create(PS2DE::SHAPE_CONCAVE_POLYGON);
-}
-
-void GodotPhysicsServer2D::shape_set_custom_solver_bias(RID p_shape, real_t p_bias)
-{
-	GodotShape2D* shape = shape_owner.get_or_null(p_shape);
-	ERR_FAIL_NULL(shape);
-	shape->set_custom_bias(p_bias);
-}
-
-PS2DE::ShapeType GodotPhysicsServer2D::shape_get_type(RID p_shape) const
-{
-	const GodotShape2D* shape = shape_owner.get_or_null(p_shape);
-	ERR_FAIL_NULL_V(shape, PS2DE::SHAPE_CUSTOM);
-	return shape->get_type();
-}
-
-real_t GodotPhysicsServer2D::shape_get_custom_solver_bias(RID p_shape) const
-{
-	const GodotShape2D* shape = shape_owner.get_or_null(p_shape);
-	ERR_FAIL_NULL_V(shape, 0);
-	return shape->get_custom_bias();
-}
-
-void GodotPhysicsServer2D::_shape_col_cbk(
-	const Vector2& p_point_A, const Vector2& p_point_B, void* p_userdata)
-{
-	CollCbkData* cbk = static_cast<CollCbkData*>(p_userdata);
-
-	if (cbk->second.first[0] == 0) {
-		return;
-	}
-
-	Vector2 rel_dir = (p_point_A - p_point_B);
-	real_t rel_length2 = rel_dir.length_squared();
-	if (cbk->first.first != Vector2()) {
-		if (cbk->first.second < 10e20) {
-			if (rel_length2 > cbk->first.second * cbk->first.second ||
-				(rel_length2 > CMP_EPSILON &&
-					cbk->first.first.dot(rel_dir.normalized()) < CMP_EPSILON)) {
-				cbk->second.first[3]++;
-				return;
-			}
-		}
-		else {
-			if (rel_length2 > 0 && cbk->first.first.dot(rel_dir.normalized()) < CMP_EPSILON) {
-				return;
-			}
-		}
-	}
-
-	if (cbk->second.first[1] == cbk->second.first[0]) {
-		// find least deep
-		real_t min_depth = 1e20;
-		int min_depth_idx = 0;
-		for (int i = 0; i < cbk->second.first[1]; i++) {
-			real_t d = cbk->second.second[i * 2 + 0].distance_squared_to(cbk->second.second[i * 2 + 1]);
-			if (d < min_depth) {
-				min_depth = d;
-				min_depth_idx = i;
-			}
-		}
-
-		if (rel_length2 < min_depth) {
-			return;
-		}
-		cbk->second.second[min_depth_idx * 2 + 0] = p_point_A;
-		cbk->second.second[min_depth_idx * 2 + 1] = p_point_B;
-		cbk->second.first[2]++;
-
-	}
-	else {
-		cbk->second.second[cbk->second.first[1] * 2 + 0] = p_point_A;
-		cbk->second.second[cbk->second.first[1] * 2 + 1] = p_point_B;
-		cbk->second.first[1]++;
-		cbk->second.first[2]++;
-	}
-}
-
-bool GodotPhysicsServer2D::shape_collide(RID p_shape_A, const Transform2D& p_xform_A,
-	const Vector2& p_motion_A, RID p_shape_B, const Transform2D& p_xform_B,
-	const Vector2& p_motion_B, Vector2* r_results, int p_result_max, int& r_result_count)
-{
-	GodotShape2D* shape_A = shape_owner.get_or_null(p_shape_A);
-	ERR_FAIL_NULL_V(shape_A, false);
-	GodotShape2D* shape_B = shape_owner.get_or_null(p_shape_B);
-	ERR_FAIL_NULL_V(shape_B, false);
-
-	if (p_result_max == 0) {
-		return GodotCollisionSolver2D::solve(
-			shape_A, p_xform_A, p_motion_A, shape_B, p_xform_B, p_motion_B, nullptr, nullptr);
-	}
-
-	CollCbkData cbk = {{Vector2(), 0.0}, {{p_result_max, 0, 0, 0}, r_results}};
-
-	bool res = GodotCollisionSolver2D::solve(
-		shape_A, p_xform_A, p_motion_A, shape_B, p_xform_B, p_motion_B, _shape_col_cbk, &cbk);
-	r_result_count = cbk.second.first[1];
-	return res;
-}
-
-RID GodotPhysicsServer2D::space_create()
-{
-	GodotSpace2D* space = memnew(GodotSpace2D);
-	RID id = space_owner.make_rid(space);
-	space->set_self(id);
-	RID area_id = area_create();
-	GodotArea2D* area = area_owner.get_or_null(area_id);
-	ERR_FAIL_NULL_V(area, RID());
-	space->set_default_area(area);
-	area->set_space(space);
-	area->set_priority(-1);
-	area->set_gravity(980.0);
-	area->set_gravity_vector(Vector2(0, 1));
-
-	return id;
-}
-
-void GodotPhysicsServer2D::space_set_active(RID p_space, bool p_active)
-{
-	GodotSpace2D* space = space_owner.get_or_null(p_space);
-	ERR_FAIL_NULL(space);
-	if (p_active) {
-		active_spaces.insert(space);
-	}
-	else {
-		active_spaces.erase(space);
-	}
-}
-
-bool GodotPhysicsServer2D::space_is_active(RID p_space) const
-{
-	GodotSpace2D* space = space_owner.get_or_null(p_space);
-	ERR_FAIL_NULL_V(space, false);
-
-	return active_spaces.has(space);
-}
-
-void GodotPhysicsServer2D::space_set_param(
-	RID p_space, PS2DE::SpaceParameter p_param, real_t p_value)
-{
-	GodotSpace2D* space = space_owner.get_or_null(p_space);
-	ERR_FAIL_NULL(space);
-
-	space->set_param(p_param, p_value);
-}
-
-real_t GodotPhysicsServer2D::space_get_param(RID p_space, PS2DE::SpaceParameter p_param) const
-{
-	const GodotSpace2D* space = space_owner.get_or_null(p_space);
-	ERR_FAIL_NULL_V(space, 0);
-	return space->get_param(p_param);
-}
-
-void GodotPhysicsServer2D::space_set_debug_contacts(RID p_space, int p_max_contacts)
-{
-	GodotSpace2D* space = space_owner.get_or_null(p_space);
-	ERR_FAIL_NULL(space);
-	space->set_debug_contacts(p_max_contacts);
-}
-
-Vector<Vector2> GodotPhysicsServer2D::space_get_contacts(RID p_space) const
-{
-	GodotSpace2D* space = space_owner.get_or_null(p_space);
-	ERR_FAIL_NULL_V(space, Vector<Vector2>());
-	return space->get_debug_contacts();
-}
-
-int GodotPhysicsServer2D::space_get_contact_count(RID p_space) const
-{
-	GodotSpace2D* space = space_owner.get_or_null(p_space);
-	ERR_FAIL_NULL_V(space, 0);
-	return space->get_debug_contact_count();
-}
-
-PhysicsDirectSpaceState2D* GodotPhysicsServer2D::space_get_direct_state(RID p_space)
-{
-	GodotSpace2D* space = space_owner.get_or_null(p_space);
-	ERR_FAIL_NULL_V(space, nullptr);
-	ERR_FAIL_COND_V_MSG((using_threads && !doing_sync) || space->is_locked(), nullptr,
-		"Space state is inaccessible right now, wait for iteration or physics process "
-		"notification.");
-
-	return space->get_direct_state();
-}
-
-RID GodotPhysicsServer2D::area_create()
-{
-	GodotArea2D* area = memnew(GodotArea2D);
-	RID rid = area_owner.make_rid(area);
-	area->set_self(rid);
-	return rid;
-}
-
-void GodotPhysicsServer2D::area_set_space(RID p_area, RID p_space)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-
-	GodotSpace2D* space = nullptr;
-	if (p_space.is_valid()) {
-		space = space_owner.get_or_null(p_space);
-		ERR_FAIL_NULL(space);
-	}
-
-	if (area->get_space() == space) {
-		return; // pointless
-	}
-
-	area->clear_constraints();
-	area->set_space(space);
-}
-
-RID GodotPhysicsServer2D::area_get_space(RID p_area) const
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL_V(area, RID());
-
-	GodotSpace2D* space = area->get_space();
-	if (!space) {
-		return RID();
-	}
-	return space->get_self();
-}
-
-void GodotPhysicsServer2D::area_add_shape(
-	RID p_area, RID p_shape, const Transform2D& p_transform, bool p_disabled)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-
-	GodotShape2D* shape = shape_owner.get_or_null(p_shape);
-	ERR_FAIL_NULL(shape);
-
-	area->add_shape(shape, p_transform, p_disabled);
-}
-
-void GodotPhysicsServer2D::area_set_shape(RID p_area, int p_shape_idx, RID p_shape)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-
-	GodotShape2D* shape = shape_owner.get_or_null(p_shape);
-	ERR_FAIL_NULL(shape);
-	ERR_FAIL_COND(!shape->is_configured());
-
-	area->set_shape(p_shape_idx, shape);
-}
-
-void GodotPhysicsServer2D::area_set_shape_transform(
-	RID p_area, int p_shape_idx, const Transform2D& p_transform)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-
-	area->set_shape_transform(p_shape_idx, p_transform);
-}
-
-void GodotPhysicsServer2D::area_set_shape_disabled(RID p_area, int p_shape, bool p_disabled)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-	ERR_FAIL_INDEX(p_shape, area->get_shape_count());
-	FLUSH_QUERY_CHECK(area);
-
-	area->set_shape_disabled(p_shape, p_disabled);
-}
-
-int GodotPhysicsServer2D::area_get_shape_count(RID p_area) const
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL_V(area, -1);
-
-	return area->get_shape_count();
-}
-
-RID GodotPhysicsServer2D::area_get_shape(RID p_area, int p_shape_idx) const
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL_V(area, RID());
-
-	GodotShape2D* shape = area->get_shape(p_shape_idx);
-	ERR_FAIL_NULL_V(shape, RID());
-
-	return shape->get_self();
-}
-
-Transform2D GodotPhysicsServer2D::area_get_shape_transform(RID p_area, int p_shape_idx) const
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL_V(area, Transform2D());
-
-	return area->get_shape_transform(p_shape_idx);
-}
-
-void GodotPhysicsServer2D::area_remove_shape(RID p_area, int p_shape_idx)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-
-	area->remove_shape(p_shape_idx);
-}
-
-void GodotPhysicsServer2D::area_clear_shapes(RID p_area)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-
-	while (area->get_shape_count()) {
-		area->remove_shape(0);
-	}
-}
-
-void GodotPhysicsServer2D::area_set_transform(RID p_area, const Transform2D& p_transform)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-	area->set_transform(p_transform);
-}
-
-Transform2D GodotPhysicsServer2D::area_get_transform(RID p_area) const
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL_V(area, Transform2D());
-
-	return area->get_transform();
-}
-
-void GodotPhysicsServer2D::area_set_pickable(RID p_area, bool p_pickable)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-	area->set_pickable(p_pickable);
-}
-
-void GodotPhysicsServer2D::area_set_monitorable(RID p_area, bool p_monitorable)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-	FLUSH_QUERY_CHECK(area);
-
-	area->set_monitorable(p_monitorable);
-}
-
-void GodotPhysicsServer2D::area_set_collision_layer(RID p_area, uint32_t p_layer)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-
-	area->set_collision_layer(p_layer);
-}
-
-uint32_t GodotPhysicsServer2D::area_get_collision_layer(RID p_area) const
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL_V(area, 0);
-
-	return area->get_collision_layer();
-}
-
-void GodotPhysicsServer2D::area_set_collision_mask(RID p_area, uint32_t p_mask)
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL(area);
-
-	area->set_collision_mask(p_mask);
-}
-
-uint32_t GodotPhysicsServer2D::area_get_collision_mask(RID p_area) const
-{
-	GodotArea2D* area = area_owner.get_or_null(p_area);
-	ERR_FAIL_NULL_V(area, 0);
-
-	return area->get_collision_mask();
-}
-
-/* BODY API */
-
-RID GodotPhysicsServer2D::body_create()
-{
-	GodotBody2D* body = memnew(GodotBody2D);
-	RID rid = body_owner.make_rid(body);
-	body->set_self(rid);
-	return rid;
-}
-
-void GodotPhysicsServer2D::body_set_space(RID p_body, RID p_space)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-	GodotSpace2D* space = nullptr;
-	if (p_space.is_valid()) {
-		space = space_owner.get_or_null(p_space);
-		ERR_FAIL_NULL(space);
-	}
-
-	if (body->get_space() == space) {
-		return; // pointless
-	}
-
-	body->clear_constraint_list();
-	body->set_space(space);
-}
-
-RID GodotPhysicsServer2D::body_get_space(RID p_body) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, RID());
-
-	GodotSpace2D* space = body->get_space();
-	if (!space) {
-		return RID();
-	}
-	return space->get_self();
-}
-
-void GodotPhysicsServer2D::body_set_mode(RID p_body, PS2DE::BodyMode p_mode)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-	FLUSH_QUERY_CHECK(body);
-
-	body->set_mode(p_mode);
-}
-
-PS2DE::BodyMode GodotPhysicsServer2D::body_get_mode(RID p_body) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, PS2DE::BODY_MODE_STATIC);
-
-	return body->get_mode();
-}
-
-void GodotPhysicsServer2D::body_add_shape(
-	RID p_body, RID p_shape, const Transform2D& p_transform, bool p_disabled)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	GodotShape2D* shape = shape_owner.get_or_null(p_shape);
-	ERR_FAIL_NULL(shape);
-
-	body->add_shape(shape, p_transform, p_disabled);
-}
-
-void GodotPhysicsServer2D::body_set_shape(RID p_body, int p_shape_idx, RID p_shape)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	GodotShape2D* shape = shape_owner.get_or_null(p_shape);
-	ERR_FAIL_NULL(shape);
-	ERR_FAIL_COND(!shape->is_configured());
-
-	body->set_shape(p_shape_idx, shape);
-}
-
-void GodotPhysicsServer2D::body_set_shape_transform(
-	RID p_body, int p_shape_idx, const Transform2D& p_transform)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->set_shape_transform(p_shape_idx, p_transform);
-}
-
-int GodotPhysicsServer2D::body_get_shape_count(RID p_body) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, -1);
-
-	return body->get_shape_count();
-}
-
-RID GodotPhysicsServer2D::body_get_shape(RID p_body, int p_shape_idx) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, RID());
-
-	GodotShape2D* shape = body->get_shape(p_shape_idx);
-	ERR_FAIL_NULL_V(shape, RID());
-
-	return shape->get_self();
-}
-
-Transform2D GodotPhysicsServer2D::body_get_shape_transform(RID p_body, int p_shape_idx) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, Transform2D());
-
-	return body->get_shape_transform(p_shape_idx);
-}
-
-void GodotPhysicsServer2D::body_remove_shape(RID p_body, int p_shape_idx)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->remove_shape(p_shape_idx);
-}
-
-void GodotPhysicsServer2D::body_clear_shapes(RID p_body)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	while (body->get_shape_count()) {
-		body->remove_shape(0);
-	}
-}
-
-void GodotPhysicsServer2D::body_set_shape_disabled(RID p_body, int p_shape_idx, bool p_disabled)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-	ERR_FAIL_INDEX(p_shape_idx, body->get_shape_count());
-	FLUSH_QUERY_CHECK(body);
-
-	body->set_shape_disabled(p_shape_idx, p_disabled);
-}
-
-void GodotPhysicsServer2D::body_set_shape_as_one_way_collision(
-	RID p_body, int p_shape_idx, bool p_enable, real_t p_margin, const Vector2& p_direction)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-	ERR_FAIL_INDEX(p_shape_idx, body->get_shape_count());
-	FLUSH_QUERY_CHECK(body);
-
-	body->set_shape_as_one_way_collision(p_shape_idx, p_enable, p_margin, p_direction);
-}
-
-void GodotPhysicsServer2D::body_set_continuous_collision_detection_mode(
-	RID p_body, PS2DE::CCDMode p_mode)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-	body->set_continuous_collision_detection_mode(p_mode);
-}
-
-PS2DE::CCDMode GodotPhysicsServer2D::body_get_continuous_collision_detection_mode(RID p_body) const
-{
-	const GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, PS2DE::CCD_MODE_DISABLED);
-
-	return body->get_continuous_collision_detection_mode();
-}
-
-void GodotPhysicsServer2D::body_set_collision_layer(RID p_body, uint32_t p_layer)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-	body->set_collision_layer(p_layer);
-}
-
-uint32_t GodotPhysicsServer2D::body_get_collision_layer(RID p_body) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, 0);
-
-	return body->get_collision_layer();
-}
-
-void GodotPhysicsServer2D::body_set_collision_mask(RID p_body, uint32_t p_mask)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-	body->set_collision_mask(p_mask);
-}
-
-uint32_t GodotPhysicsServer2D::body_get_collision_mask(RID p_body) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, 0);
-
-	return body->get_collision_mask();
-}
-
-void GodotPhysicsServer2D::body_set_collision_priority(RID p_body, real_t p_priority)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->set_collision_priority(p_priority);
-}
-
-real_t GodotPhysicsServer2D::body_get_collision_priority(RID p_body) const
-{
-	const GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, 0);
-
-	return body->get_collision_priority();
-}
-
-void GodotPhysicsServer2D::body_reset_mass_properties(RID p_body)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	return body->reset_mass_properties();
-}
-
-void GodotPhysicsServer2D::body_apply_central_impulse(RID p_body, const Vector2& p_impulse)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->apply_central_impulse(p_impulse);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_apply_torque_impulse(RID p_body, real_t p_torque)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	_update_shapes();
-
-	body->apply_torque_impulse(p_torque);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_apply_impulse(
-	RID p_body, const Vector2& p_impulse, const Vector2& p_position)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	_update_shapes();
-
-	body->apply_impulse(p_impulse, p_position);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_apply_central_force(RID p_body, const Vector2& p_force)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->apply_central_force(p_force);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_apply_force(
-	RID p_body, const Vector2& p_force, const Vector2& p_position)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->apply_force(p_force, p_position);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_apply_torque(RID p_body, real_t p_torque)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->apply_torque(p_torque);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_add_constant_central_force(RID p_body, const Vector2& p_force)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->add_constant_central_force(p_force);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_add_constant_force(
-	RID p_body, const Vector2& p_force, const Vector2& p_position)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->add_constant_force(p_force, p_position);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_add_constant_torque(RID p_body, real_t p_torque)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->add_constant_torque(p_torque);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_set_constant_force(RID p_body, const Vector2& p_force)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->set_constant_force(p_force);
-	if (!p_force.is_zero_approx()) {
-		body->wakeup();
-	}
-}
-
-Vector2 GodotPhysicsServer2D::body_get_constant_force(RID p_body) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, Vector2());
-	return body->get_constant_force();
-}
-
-void GodotPhysicsServer2D::body_set_constant_torque(RID p_body, real_t p_torque)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->set_constant_torque(p_torque);
-	if (!Math::is_zero_approx(p_torque)) {
-		body->wakeup();
-	}
-}
-
-real_t GodotPhysicsServer2D::body_get_constant_torque(RID p_body) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, 0);
-
-	return body->get_constant_torque();
-}
-
-void GodotPhysicsServer2D::body_set_axis_velocity(RID p_body, const Vector2& p_axis_velocity)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	_update_shapes();
-
-	Vector2 v = body->get_linear_velocity();
-	Vector2 axis = p_axis_velocity.normalized();
-	v -= axis * axis.dot(v);
-	v += p_axis_velocity;
-	body->set_linear_velocity(v);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_add_collision_exception(RID p_body, RID p_body_b)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->add_exception(p_body_b);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_remove_collision_exception(RID p_body, RID p_body_b)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->remove_exception(p_body_b);
-	body->wakeup();
-}
-
-void GodotPhysicsServer2D::body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	for (int i = 0; i < body->get_exceptions().size(); i++) {
-		p_exceptions->push_back(body->get_exceptions()[i]);
-	}
-}
-
-void GodotPhysicsServer2D::body_set_contacts_reported_depth_threshold(
-	RID p_body, real_t p_threshold)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-}
-
-real_t GodotPhysicsServer2D::body_get_contacts_reported_depth_threshold(RID p_body) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, 0);
-	return 0;
-}
-
-void GodotPhysicsServer2D::body_set_omit_force_integration(RID p_body, bool p_omit)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-
-	body->set_omit_force_integration(p_omit);
-}
-
-bool GodotPhysicsServer2D::body_is_omitting_force_integration(RID p_body) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, false);
-	return body->get_omit_force_integration();
-}
-
-void GodotPhysicsServer2D::body_set_max_contacts_reported(RID p_body, int p_contacts)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-	body->set_max_contacts_reported(p_contacts);
-}
-
-int GodotPhysicsServer2D::body_get_max_contacts_reported(RID p_body) const
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, -1);
-	return body->get_max_contacts_reported();
-}
-
-bool GodotPhysicsServer2D::body_collide_shape(RID p_body, int p_body_shape, RID p_shape,
-	const Transform2D& p_shape_xform, const Vector2& p_motion, Vector2* r_results, int p_result_max,
-	int& r_result_count)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, false);
-	ERR_FAIL_INDEX_V(p_body_shape, body->get_shape_count(), false);
-
-	return shape_collide(body->get_shape(p_body_shape)->get_self(),
-		body->get_transform() * body->get_shape_transform(p_body_shape), Vector2(), p_shape,
-		p_shape_xform, p_motion, r_results, p_result_max, r_result_count);
-}
-
-void GodotPhysicsServer2D::body_set_pickable(RID p_body, bool p_pickable)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL(body);
-	body->set_pickable(p_pickable);
-}
-
-bool GodotPhysicsServer2D::body_test_motion(
-	RID p_body, const PS2DT::MotionParameters& p_parameters, PS2DT::MotionResult* r_result)
-{
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, false);
-	ERR_FAIL_NULL_V(body->get_space(), false);
-	ERR_FAIL_COND_V(body->get_space()->is_locked(), false);
-
-	_update_shapes();
-
-	return body->get_space()->test_body_motion(body, p_parameters, r_result);
-}
-
-PhysicsDirectBodyState2D* GodotPhysicsServer2D::body_get_direct_state(RID p_body)
-{
-	ERR_FAIL_COND_V_MSG((using_threads && !doing_sync), nullptr,
-		"Body state is inaccessible right now, wait for iteration or physics process "
-		"notification.");
-
-	if (!body_owner.owns(p_body)) {
-		return nullptr;
-	}
-
-	GodotBody2D* body = body_owner.get_or_null(p_body);
-	ERR_FAIL_NULL_V(body, nullptr);
-
-	if (!body->get_space()) {
-		return nullptr;
-	}
-
-	ERR_FAIL_COND_V_MSG(body->get_space()->is_locked(), nullptr,
-		"Body state is inaccessible right now, wait for iteration or physics process "
-		"notification.");
-
-	return body->get_direct_state();
-}
-
-/* JOINT API */
-
-RID GodotPhysicsServer2D::joint_create()
-{
-	GodotJoint2D* joint = memnew(GodotJoint2D);
-	RID joint_rid = joint_owner.make_rid(joint);
-	joint->set_self(joint_rid);
-	return joint_rid;
-}
-
-void GodotPhysicsServer2D::joint_clear(RID p_joint)
-{
-	GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL(joint);
-	if (joint->get_type() != PS2DE::JOINT_TYPE_MAX) {
-		GodotJoint2D* empty_joint = memnew(GodotJoint2D);
-		empty_joint->copy_settings_from(joint);
-
-		joint_owner.replace(p_joint, empty_joint);
-		memdelete(joint);
-	}
-}
-
-void GodotPhysicsServer2D::joint_set_param(RID p_joint, PS2DE::JointParam p_param, real_t p_value)
-{
-	GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL(joint);
-
-	switch (p_param) {
-	case PS2DE::JOINT_PARAM_BIAS:
-		joint->set_bias(p_value);
-		break;
-	case PS2DE::JOINT_PARAM_MAX_BIAS:
-		joint->set_max_bias(p_value);
-		break;
-	case PS2DE::JOINT_PARAM_MAX_FORCE:
-		joint->set_max_force(p_value);
-		break;
-	}
-}
-
-real_t GodotPhysicsServer2D::joint_get_param(RID p_joint, PS2DE::JointParam p_param) const
-{
-	const GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL_V(joint, -1);
-
-	switch (p_param) {
-	case PS2DE::JOINT_PARAM_BIAS:
-		return joint->get_bias();
-		break;
-	case PS2DE::JOINT_PARAM_MAX_BIAS:
-		return joint->get_max_bias();
-		break;
-	case PS2DE::JOINT_PARAM_MAX_FORCE:
-		return joint->get_max_force();
-		break;
-	}
-
-	return 0;
-}
-
-void GodotPhysicsServer2D::joint_disable_collisions_between_bodies(
-	RID p_joint, const bool p_disable)
-{
-	GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL(joint);
-
-	joint->disable_collisions_between_bodies(p_disable);
-
-	if (2 == joint->get_body_count()) {
-		GodotBody2D* body_a = *joint->get_body_ptr();
-		GodotBody2D* body_b = *(joint->get_body_ptr() + 1);
-
-		if (p_disable) {
-			body_add_collision_exception(body_a->get_self(), body_b->get_self());
-			body_add_collision_exception(body_b->get_self(), body_a->get_self());
-		}
-		else {
-			body_remove_collision_exception(body_a->get_self(), body_b->get_self());
-			body_remove_collision_exception(body_b->get_self(), body_a->get_self());
-		}
-	}
-}
-
-bool GodotPhysicsServer2D::joint_is_disabled_collisions_between_bodies(RID p_joint) const
-{
-	const GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL_V(joint, true);
-
-	return joint->is_disabled_collisions_between_bodies();
-}
-
-void GodotPhysicsServer2D::joint_make_pin(
-	RID p_joint, const Vector2& p_pos, RID p_body_a, RID p_body_b)
-{
-	GodotBody2D* A = body_owner.get_or_null(p_body_a);
-	ERR_FAIL_NULL(A);
-	GodotBody2D* B = nullptr;
-	if (body_owner.owns(p_body_b)) {
-		B = body_owner.get_or_null(p_body_b);
-		ERR_FAIL_NULL(B);
-	}
-
-	GodotJoint2D* prev_joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL(prev_joint);
-
-	GodotJoint2D* joint = memnew(GodotJoint2D(p_pos, A, B));
-
-	joint_owner.replace(p_joint, joint);
-	joint->copy_settings_from(prev_joint);
-	memdelete(prev_joint);
-}
-
-void GodotPhysicsServer2D::joint_make_groove(RID p_joint, const Vector2& p_a_groove1,
-	const Vector2& p_a_groove2, const Vector2& p_b_anchor, RID p_body_a, RID p_body_b)
-{
-	GodotBody2D* A = body_owner.get_or_null(p_body_a);
-	ERR_FAIL_NULL(A);
-
-	GodotBody2D* B = body_owner.get_or_null(p_body_b);
-	ERR_FAIL_NULL(B);
-
-	GodotJoint2D* prev_joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL(prev_joint);
-
-	GodotJoint2D* joint = memnew(GodotJoint2D(p_a_groove1, p_a_groove2, p_b_anchor, A, B));
-
-	joint_owner.replace(p_joint, joint);
-	joint->copy_settings_from(prev_joint);
-	memdelete(prev_joint);
-}
-
-void GodotPhysicsServer2D::joint_make_damped_spring(
-	RID p_joint, const Vector2& p_anchor_a, const Vector2& p_anchor_b, RID p_body_a, RID p_body_b)
-{
-	GodotBody2D* A = body_owner.get_or_null(p_body_a);
-	ERR_FAIL_NULL(A);
-
-	GodotBody2D* B = body_owner.get_or_null(p_body_b);
-	ERR_FAIL_NULL(B);
-
-	GodotJoint2D* prev_joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL(prev_joint);
-
-	GodotJoint2D* joint = memnew(GodotJoint2D(p_anchor_a, p_anchor_b, A, B));
-
-	joint_owner.replace(p_joint, joint);
-	joint->copy_settings_from(prev_joint);
-	memdelete(prev_joint);
-}
-
-void GodotPhysicsServer2D::pin_joint_set_flag(
-	RID p_joint, PS2DE::PinJointFlag p_flag, bool p_enabled)
-{
-	GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL(joint);
-	ERR_FAIL_COND(joint->get_type() != PS2DE::JOINT_TYPE_PIN);
-
-	joint->set_flag(p_flag, p_enabled);
-}
-
-bool GodotPhysicsServer2D::pin_joint_get_flag(RID p_joint, PS2DE::PinJointFlag p_flag) const
-{
-	GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL_V(joint, false);
-	ERR_FAIL_COND_V(joint->get_type() != PS2DE::JOINT_TYPE_PIN, false);
-
-	return joint->get_flag(p_flag);
-}
-
-void GodotPhysicsServer2D::pin_joint_set_param(
-	RID p_joint, PS2DE::PinJointParam p_param, real_t p_value)
-{
-	GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL(joint);
-	ERR_FAIL_COND(joint->get_type() != PS2DE::JOINT_TYPE_PIN);
-
-	joint->set_param(p_param, p_value);
-}
-
-real_t GodotPhysicsServer2D::pin_joint_get_param(RID p_joint, PS2DE::PinJointParam p_param) const
-{
-	GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL_V(joint, 0);
-	ERR_FAIL_COND_V(joint->get_type() != PS2DE::JOINT_TYPE_PIN, 0);
-
-	return joint->get_param(p_param);
-}
-
-void GodotPhysicsServer2D::damped_spring_joint_set_param(
-	RID p_joint, PS2DE::DampedSpringParam p_param, real_t p_value)
-{
-	GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL(joint);
-	ERR_FAIL_COND(joint->get_type() != PS2DE::JOINT_TYPE_DAMPED_SPRING);
-
-	joint->set_param(p_param, p_value);
-}
-
-real_t GodotPhysicsServer2D::damped_spring_joint_get_param(
-	RID p_joint, PS2DE::DampedSpringParam p_param) const
-{
-	GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL_V(joint, 0);
-	ERR_FAIL_COND_V(joint->get_type() != PS2DE::JOINT_TYPE_DAMPED_SPRING, 0);
-
-	return joint->get_param(p_param);
-}
-
-PS2DE::JointType GodotPhysicsServer2D::joint_get_type(RID p_joint) const
-{
-	GodotJoint2D* joint = joint_owner.get_or_null(p_joint);
-	ERR_FAIL_NULL_V(joint, PS2DE::JOINT_TYPE_PIN);
-
-	return joint->get_type();
-}
-
-void GodotPhysicsServer2D::free_rid(RID p_rid)
-{
-	_update_shapes(); // just in case
-
-	if (shape_owner.owns(p_rid)) {
-		GodotShape2D* shape = shape_owner.get_or_null(p_rid);
-
-		while (shape->get_owners().size()) {
-			GodotCollisionObject2D* so = shape->get_owners().begin()->key;
-			so->remove_shape(shape);
-		}
-
-		s_godot_shapes_2d.erase(p_rid);
-		shape_owner.free(p_rid);
-		memdelete(shape);
-	}
-	else if (body_owner.owns(p_rid)) {
-		GodotBody2D* body = body_owner.get_or_null(p_rid);
-
-		body_set_space(p_rid, RID());
-
-		while (body->get_shape_count()) {
-			body->remove_shape(0);
-		}
-
-		body_owner.free(p_rid);
-		memdelete(body);
-
-	}
-	else if (area_owner.owns(p_rid)) {
-		GodotArea2D* area = area_owner.get_or_null(p_rid);
-
-		area->set_space(nullptr);
-
-		while (area->get_shape_count()) {
-			area->remove_shape(0);
-		}
-
-		area_owner.free(p_rid);
-		memdelete(area);
-	}
-	else if (space_owner.owns(p_rid)) {
-		GodotSpace2D* space = space_owner.get_or_null(p_rid);
-
-		while (space->get_objects().size()) {
-			GodotCollisionObject2D* co =
-				static_cast<GodotCollisionObject2D*>(*space->get_objects().begin());
-			co->set_space(nullptr);
-		}
-
-		active_spaces.erase(space);
-		free_rid(space->get_default_area()->get_self());
-		space_owner.free(p_rid);
-		memdelete(space);
-	}
-	else if (joint_owner.owns(p_rid)) {
-		GodotJoint2D* joint = joint_owner.get_or_null(p_rid);
-
-		joint_owner.free(p_rid);
-		memdelete(joint);
-
-	}
-	else {
-		ERR_FAIL_MSG("Invalid ID.");
-	}
-}
-
-void GodotPhysicsServer2D::set_active(bool p_active) { active = p_active; }
-
-void GodotPhysicsServer2D::init()
-{
-	doing_sync = false;
-	if (!stepper) {
-		stepper = step2d_alloc();
-	}
-}
-
-void GodotPhysicsServer2D::step(real_t p_step)
-{
-	if (!active || !stepper) {
-		return;
-	}
-
-	_update_shapes();
-
-	island_count = 0;
-	active_objects = 0;
-	collision_pairs = 0;
-	for (GodotSpace2D* E : active_spaces) {
-		step2d_step(*stepper, E, p_step);
-		island_count += E->get_island_count();
-		active_objects += E->get_active_objects();
-		collision_pairs += E->get_collision_pairs();
-	}
-}
-
-void GodotPhysicsServer2D::sync() { doing_sync = true; }
-
-void GodotPhysicsServer2D::end_sync() { doing_sync = false; }
-
-void GodotPhysicsServer2D::finish()
-{
-	if (stepper) {
-		memdelete(stepper);
-		stepper = nullptr;
-	}
-}
-
-void GodotPhysicsServer2D::_update_shapes()
-{
-	while (pending_shape_update_list.first()) {
-		pending_shape_update_list.first()->self()->_shape_changed();
-		pending_shape_update_list.remove(pending_shape_update_list.first());
-	}
-}
-
-int GodotPhysicsServer2D::get_process_info(PS2DE::ProcessInfo p_info)
-{
-	switch (p_info) {
-	case PS2DE::INFO_ACTIVE_OBJECTS: {
-		return active_objects;
-	} break;
-	case PS2DE::INFO_COLLISION_PAIRS: {
-		return collision_pairs;
-	} break;
-	case PS2DE::INFO_ISLAND_COUNT: {
-		return island_count;
-	} break;
-	}
-
-	return 0;
-}
-
-GodotPhysicsServer2D::GodotPhysicsServer2D(bool p_using_threads)
-{
-	using_threads = p_using_threads;
-}
-
-void GodotPhysicsServer2D::flush_queries()
-{
-	if (!active) {
-		return;
-	}
-	flushing_queries = true;
-	for (GodotSpace2D* E : active_spaces) {
-		E->call_queries();
-	}
-	flushing_queries = false;
-}
-
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-
-void uninitialize_godot_physics_2d_module(ModuleInitializationLevel p_level)
-{
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SERVERS) {
-		return;
-	}
-}
-
-void initialize_godot_physics_2d_module(ModuleInitializationLevel p_level) {}
 
 #include "servers/display/display_server.h"
 
 #include "servers/display/display_server.h"
 
-// GodotBroadPhase2D
+#include "core/version_generated.gen.h"
 
-static constexpr uint32_t _BP2D_TREE_STATIC = 0;
-static constexpr uint32_t _BP2D_TREE_DYNAMIC = 1;
-static constexpr uint32_t _BP2D_TREE_FLAG_STATIC = 1 << _BP2D_TREE_STATIC;
-static constexpr uint32_t _BP2D_TREE_FLAG_DYNAMIC = 1 << _BP2D_TREE_DYNAMIC;
+#ifdef MODULE_JOLT_PHYSICS_ENABLED
+#include "servers/display/display_server.h"
+#endif
 
-static void* _bp2d_pair_callback(void* self, uint32_t p_A, GodotCollisionObject2D* p_object_A, int subindex_A, uint32_t p_B, GodotCollisionObject2D* p_object_B, int subindex_B)
+void PhysicsServer3D::initialize(bool p_on_separate_thread)
 {
-	(void)p_A;
-	(void)p_B;
-	GodotBroadPhase2D* bpo = static_cast<GodotBroadPhase2D*>(self);
-	if (!std::get<1>(*bpo)) {
-		return nullptr;
-	}
-	return std::get<1>(*bpo)(p_object_A, subindex_A, p_object_B, subindex_B, std::get<2>(*bpo));
-}
-
-static void _bp2d_unpair_callback(void* self, uint32_t p_A, GodotCollisionObject2D* p_object_A, int subindex_A, uint32_t p_B, GodotCollisionObject2D* p_object_B, int subindex_B, void* pairdata)
-{
-	(void)p_A;
-	(void)p_B;
-	GodotBroadPhase2D* bpo = static_cast<GodotBroadPhase2D*>(self);
-	if (!std::get<3>(*bpo)) {
+#ifdef MODULE_JOLT_PHYSICS_ENABLED
+	if (is_initialized()) {
 		return;
 	}
-	std::get<3>(*bpo)(p_object_A, subindex_A, p_object_B, subindex_B, pairdata, std::get<4>(*bpo));
+	jolt_initialize();
+	server = memnew(JoltPhysicsServer3D(p_on_separate_thread));
+	server->init();
+#endif
 }
 
-GodotBroadPhase2D* bp2d_alloc()
+void PhysicsServer3D::finalize()
 {
-	GodotBroadPhase2D* bp = memnew(GodotBroadPhase2D);
-	std::get<0>(*bp).set_pair_callback(_bp2d_pair_callback, bp);
-	std::get<0>(*bp).set_unpair_callback(_bp2d_unpair_callback, bp);
-	return bp;
-}
-
-GodotBroadPhase2D_ID bp2d_create(GodotBroadPhase2D& r_bp, GodotCollisionObject2D* p_object, int p_subindex, const Rect2& p_aabb, bool p_static)
-{
-	uint32_t tree_id = p_static ? _BP2D_TREE_STATIC : _BP2D_TREE_DYNAMIC;
-	uint32_t tree_collision_mask = p_static ? _BP2D_TREE_FLAG_DYNAMIC : (_BP2D_TREE_FLAG_STATIC | _BP2D_TREE_FLAG_DYNAMIC);
-	GodotBroadPhase2D_ID oid = std::get<0>(r_bp).create(p_object, true, tree_id, tree_collision_mask, p_aabb, p_subindex);
-	return oid + 1;
-}
-
-void bp2d_move(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id, const Rect2& p_aabb)
-{
-	ERR_FAIL_COND(!p_id);
-	std::get<0>(r_bp).move(p_id - 1, p_aabb);
-}
-
-void bp2d_set_static(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id, bool p_static)
-{
-	ERR_FAIL_COND(!p_id);
-	uint32_t tree_id = p_static ? _BP2D_TREE_STATIC : _BP2D_TREE_DYNAMIC;
-	uint32_t tree_collision_mask = p_static ? _BP2D_TREE_FLAG_DYNAMIC : (_BP2D_TREE_FLAG_STATIC | _BP2D_TREE_FLAG_DYNAMIC);
-	std::get<0>(r_bp).set_tree(p_id - 1, tree_id, tree_collision_mask, false);
-}
-
-void bp2d_remove(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
-{
-	ERR_FAIL_COND(!p_id);
-	std::get<0>(r_bp).erase(p_id - 1);
-}
-
-GodotCollisionObject2D* bp2d_get_object(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
-{
-	ERR_FAIL_COND_V(!p_id, nullptr);
-	GodotCollisionObject2D* it = std::get<0>(r_bp).get(p_id - 1);
-	ERR_FAIL_NULL_V(it, nullptr);
-	return it;
-}
-
-bool bp2d_is_static(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
-{
-	ERR_FAIL_COND_V(!p_id, false);
-	return std::get<0>(r_bp).get_tree_id(p_id - 1) == 0;
-}
-
-int bp2d_get_subindex(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_ID p_id)
-{
-	ERR_FAIL_COND_V(!p_id, 0);
-	return std::get<0>(r_bp).get_subindex(p_id - 1);
-}
-
-int bp2d_cull_segment(GodotBroadPhase2D& r_bp, const Vector2& p_from, const Vector2& p_to, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices)
-{
-	return std::get<0>(r_bp).cull_segment(p_from, p_to, p_results, p_max_results, nullptr, 0xFFFFFFFF, p_result_indices);
-}
-
-int bp2d_cull_aabb(GodotBroadPhase2D& r_bp, const Rect2& p_aabb, GodotCollisionObject2D** p_results, int p_max_results, int* p_result_indices)
-{
-	return std::get<0>(r_bp).cull_aabb(p_aabb, p_results, p_max_results, nullptr, 0xFFFFFFFF, p_result_indices);
-}
-
-void bp2d_set_pair_callback(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_PairCallback p_pair_callback, void* p_userdata)
-{
-	std::get<1>(r_bp) = p_pair_callback;
-	std::get<2>(r_bp) = p_userdata;
-}
-
-void bp2d_set_unpair_callback(GodotBroadPhase2D& r_bp, GodotBroadPhase2D_UnpairCallback p_unpair_callback, void* p_userdata)
-{
-	std::get<3>(r_bp) = p_unpair_callback;
-	std::get<4>(r_bp) = p_userdata;
-}
-
-void bp2d_update(GodotBroadPhase2D& r_bp)
-{
-	std::get<0>(r_bp).update();
-}
-
-// PhysicsDirectSpaceState2D / GodotSpace2D
-
-#define TEST_MOTION_MARGIN_MIN_VALUE 0.0001
-#define TEST_MOTION_MIN_CONTACT_DEPTH_FACTOR 0.05
-
-_FORCE_INLINE_ static bool _can_collide_with(GodotCollisionObject2D* p_object,
-	uint32_t p_collision_mask, bool p_collide_with_bodies, bool p_collide_with_areas)
-{
-	if (!(p_object->get_collision_layer() & p_collision_mask)) {
-		return false;
+#ifdef MODULE_JOLT_PHYSICS_ENABLED
+	if (server) {
+		server->finish();
+		memdelete(server);
+		server = nullptr;
 	}
-
-	if (p_object->get_type() == GodotCollisionObject2D::TYPE_AREA && !p_collide_with_areas) {
-		return false;
-	}
-
-	if (p_object->get_type() == GodotCollisionObject2D::TYPE_BODY && !p_collide_with_bodies) {
-		return false;
-	}
-
-	return true;
+	jolt_deinitialize();
+#endif
 }
 
-PhysicsDirectSpaceState2D::PhysicsDirectSpaceState2D(GodotSpace2D* p_space) : space(p_space) {}
+#ifdef MODULE_JOLT_PHYSICS_ENABLED
 
-int PhysicsDirectSpaceState2D::intersect_point(
-	const PS2DT::PointParameters& p_parameters, PS2DT::ShapeResult* r_results, int p_result_max)
+void PhysicsServer3D::soft_body_update_rendering_server(RID p_body, PhysicsServer3DRenderingServerHandler* rp_rendering_server_handler)
 {
-	if (p_result_max <= 0) {
-		return 0;
-	}
-
-	Rect2 aabb;
-	aabb.position = std::get<0>(p_parameters) - Vector2(0.00001, 0.00001);
-	aabb.size = Vector2(0.00002, 0.00002);
-
-	int amount = bp2d_cull_aabb(*space->broadphase, aabb, space->intersection_query_results,
-		GodotSpace2D::INTERSECTION_QUERY_MAX, space->intersection_query_subindex_results);
-
-	int cc = 0;
-
-	for (int i = 0; i < amount; i++) {
-		if (!_can_collide_with(space->intersection_query_results[i], std::get<2>(p_parameters),
-				std::get<3>(p_parameters), std::get<4>(p_parameters))) {
-			continue;
-		}
-
-		if (std::get<1>(p_parameters).has(space->intersection_query_results[i]->get_self())) {
-			continue;
-		}
-
-		const GodotCollisionObject2D* col_obj = space->intersection_query_results[i];
-
-		if (std::get<5>(p_parameters) && !col_obj->is_pickable()) {
-			continue;
-		}
-
-		int shape_idx = space->intersection_query_subindex_results[i];
-
-		GodotShape2D* shape = col_obj->get_shape(shape_idx);
-
-		Vector2 local_point = (col_obj->get_transform() * col_obj->get_shape_transform(shape_idx))
-								  .affine_inverse()
-								  .xform(std::get<0>(p_parameters));
-
-		if (!shape->contains_point(local_point)) {
-			continue;
-		}
-
-		if (cc >= p_result_max) {
-			continue;
-		}
-
-		r_results[cc] = PS2DT::ShapeResult(col_obj->get_self(), shape_idx);
-
-		cc++;
-	}
-
-	return cc;
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_update_rendering_server(p_body, rp_rendering_server_handler);
 }
 
-bool PhysicsDirectSpaceState2D::intersect_ray(
-	const PS2DT::RayParameters& p_parameters, PS2DT::RayResult& r_result)
+RID PhysicsServer3D::shape_create(PS3DE::ShapeType p_shape)
 {
-	ERR_FAIL_COND_V(space->locked, false);
-
-	Vector2 begin, end;
-	Vector2 normal;
-	begin = std::get<0>(p_parameters);
-	end = std::get<1>(p_parameters);
-	normal = (end - begin).normalized();
-
-	int amount = bp2d_cull_segment(*space->broadphase, begin, end, space->intersection_query_results,
-		GodotSpace2D::INTERSECTION_QUERY_MAX, space->intersection_query_subindex_results);
-
-	bool collided = false;
-	Vector2 res_point, res_normal;
-	int res_shape = -1;
-	const GodotCollisionObject2D* res_obj = nullptr;
-	real_t min_d = 1e10;
-
-	for (int i = 0; i < amount; i++) {
-		if (!_can_collide_with(space->intersection_query_results[i], std::get<3>(p_parameters),
-				std::get<4>(p_parameters), std::get<5>(p_parameters))) {
-			continue;
-		}
-
-		if (std::get<2>(p_parameters).has(space->intersection_query_results[i]->get_self())) {
-			continue;
-		}
-
-		const GodotCollisionObject2D* col_obj = space->intersection_query_results[i];
-
-		int shape_idx = space->intersection_query_subindex_results[i];
-		Transform2D inv_xform =
-			col_obj->get_shape_inv_transform(shape_idx) * col_obj->get_inv_transform();
-
-		Vector2 local_from = inv_xform.xform(begin);
-		Vector2 local_to = inv_xform.xform(end);
-
-		const GodotShape2D* shape = col_obj->get_shape(shape_idx);
-
-		Vector2 shape_point, shape_normal;
-
-		if (shape->contains_point(local_from)) {
-			if (std::get<6>(p_parameters)) {
-				min_d = 0;
-				res_point = begin;
-				res_normal = Vector2();
-				res_shape = shape_idx;
-				res_obj = col_obj;
-				collided = true;
-				break;
-			}
-			else {
-				continue;
-			}
-		}
-
-		if (shape->intersect_segment(local_from, local_to, shape_point, shape_normal)) {
-			Transform2D xform = col_obj->get_transform() * col_obj->get_shape_transform(shape_idx);
-			shape_point = xform.xform(shape_point);
-
-			real_t ld = normal.dot(shape_point);
-
-			if (ld < min_d) {
-				min_d = ld;
-				res_point = shape_point;
-				res_normal = inv_xform.basis_xform_inv(shape_normal).normalized();
-				res_shape = shape_idx;
-				res_obj = col_obj;
-				collided = true;
-			}
-		}
-	}
-
-	if (!collided) {
-		return false;
-	}
-	ERR_FAIL_NULL_V(res_obj, false);
-
-	std::get<1>(r_result) = res_normal;
-	std::get<0>(r_result) = res_point;
-	std::get<2>(r_result) = res_obj->get_self();
-	std::get<3>(r_result) = res_shape;
-
-	return true;
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->shape_create(p_shape);
 }
 
-
-
-int GodotSpace2D::_cull_aabb_for_body(GodotBody2D* p_body, const Rect2& p_aabb)
+RID PhysicsServer3D::world_boundary_shape_create()
 {
-	int amount = bp2d_cull_aabb(*broadphase, p_aabb, intersection_query_results, INTERSECTION_QUERY_MAX,
-		intersection_query_subindex_results);
-
-	for (int i = 0; i < amount; i++) {
-		bool keep = true;
-
-		if (intersection_query_results[i] == p_body) {
-			keep = false;
-		}
-		else if (intersection_query_results[i]->get_type() == GodotCollisionObject2D::TYPE_AREA) {
-			keep = false;
-		}
-		else if (!p_body->collides_with(
-					   static_cast<GodotBody2D*>(intersection_query_results[i]))) {
-			keep = false;
-		}
-		else if (static_cast<GodotBody2D*>(intersection_query_results[i])
-					   ->has_exception(p_body->get_self()) ||
-				   p_body->has_exception(intersection_query_results[i]->get_self())) {
-			keep = false;
-		}
-
-		if (!keep) {
-			if (i < amount - 1) {
-				SWAP(intersection_query_results[i], intersection_query_results[amount - 1]);
-				SWAP(intersection_query_subindex_results[i],
-					intersection_query_subindex_results[amount - 1]);
-			}
-
-			amount--;
-			i--;
-		}
-	}
-
-	return amount;
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->world_boundary_shape_create();
 }
 
-void* GodotSpace2D::_broadphase_pair(GodotCollisionObject2D* A, int p_subindex_A,
-	GodotCollisionObject2D* B, int p_subindex_B, void* p_self)
+RID PhysicsServer3D::separation_ray_shape_create()
 {
-	GodotCollisionObject2D::Type type_A = A->get_type();
-	GodotCollisionObject2D::Type type_B = B->get_type();
-	if (type_A > type_B) {
-		SWAP(A, B);
-		SWAP(p_subindex_A, p_subindex_B);
-		SWAP(type_A, type_B);
-	}
-
-	GodotSpace2D* self = static_cast<GodotSpace2D*>(p_self);
-	self->collision_pairs++;
-
-	if (type_A == GodotCollisionObject2D::TYPE_AREA) {
-		GodotArea2D* area = static_cast<GodotArea2D*>(A);
-		if (type_B == GodotCollisionObject2D::TYPE_AREA) {
-			return memnew(GodotBodyPair2D(static_cast<GodotArea2D*>(B), p_subindex_B, area, p_subindex_A));
-		}
-		return memnew(GodotBodyPair2D(static_cast<GodotBody2D*>(B), p_subindex_B, area, p_subindex_A));
-	}
-	return memnew(GodotBodyPair2D(static_cast<GodotBody2D*>(A), p_subindex_A, static_cast<GodotBody2D*>(B), p_subindex_B));
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->separation_ray_shape_create();
 }
 
-void GodotSpace2D::_broadphase_unpair(GodotCollisionObject2D* A, int p_subindex_A,
-	GodotCollisionObject2D* B, int p_subindex_B, void* p_data, void* p_self)
+RID PhysicsServer3D::sphere_shape_create()
 {
-	if (!p_data) {
-		return;
-	}
-
-	GodotSpace2D* self = static_cast<GodotSpace2D*>(p_self);
-	self->collision_pairs--;
-	GodotConstraint2D* c = static_cast<GodotConstraint2D*>(p_data);
-	memdelete(c);
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->sphere_shape_create();
 }
 
-const SelfList<GodotBody2D>::List& GodotSpace2D::get_active_body_list() const
+RID PhysicsServer3D::box_shape_create()
 {
-	return active_list;
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->box_shape_create();
 }
 
-void GodotSpace2D::body_add_to_active_list(SelfList<GodotBody2D>* p_body)
+RID PhysicsServer3D::capsule_shape_create()
 {
-	active_list.add(p_body);
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->capsule_shape_create();
 }
 
-void GodotSpace2D::body_remove_from_active_list(SelfList<GodotBody2D>* p_body)
+RID PhysicsServer3D::cylinder_shape_create()
 {
-	active_list.remove(p_body);
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->cylinder_shape_create();
 }
 
-void GodotSpace2D::body_add_to_mass_properties_update_list(SelfList<GodotBody2D>* p_body)
+RID PhysicsServer3D::convex_polygon_shape_create()
 {
-	mass_properties_update_list.add(p_body);
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->convex_polygon_shape_create();
 }
 
-void GodotSpace2D::body_remove_from_mass_properties_update_list(SelfList<GodotBody2D>* p_body)
+RID PhysicsServer3D::concave_polygon_shape_create()
 {
-	mass_properties_update_list.remove(p_body);
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->concave_polygon_shape_create();
 }
 
-GodotBroadPhase2D* GodotSpace2D::get_broadphase() { return broadphase; }
-
-void GodotSpace2D::add_object(GodotCollisionObject2D* p_object)
+RID PhysicsServer3D::heightmap_shape_create()
 {
-	ERR_FAIL_COND(objects.has(p_object));
-	objects.insert(p_object);
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->heightmap_shape_create();
 }
 
-void GodotSpace2D::remove_object(GodotCollisionObject2D* p_object)
+RID PhysicsServer3D::custom_shape_create()
 {
-	ERR_FAIL_COND(!objects.has(p_object));
-	objects.erase(p_object);
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->custom_shape_create();
 }
 
-const HashSet<GodotCollisionObject2D*>& GodotSpace2D::get_objects() const { return objects; }
-
-void GodotSpace2D::body_add_to_state_query_list(SelfList<GodotBody2D>* p_body)
+void PhysicsServer3D::shape_set_custom_solver_bias(RID p_shape, real_t p_bias)
 {
-	state_query_list.add(p_body);
+	ERR_FAIL_COND(!is_initialized());
+	server->shape_set_custom_solver_bias(p_shape, p_bias);
 }
 
-void GodotSpace2D::body_remove_from_state_query_list(SelfList<GodotBody2D>* p_body)
+PS3DE::ShapeType PhysicsServer3D::shape_get_type(RID p_shape)
 {
-	state_query_list.remove(p_body);
+	ERR_FAIL_COND_V(!is_initialized(), PS3DE::ShapeType());
+	return server->shape_get_type(p_shape);
 }
 
-void GodotSpace2D::area_add_to_monitor_query_list(SelfList<GodotArea2D>* p_area)
+void PhysicsServer3D::shape_set_margin(RID p_shape, real_t p_margin)
 {
-	monitor_query_list.add(p_area);
+	ERR_FAIL_COND(!is_initialized());
+	server->shape_set_margin(p_shape, p_margin);
 }
 
-void GodotSpace2D::area_remove_from_monitor_query_list(SelfList<GodotArea2D>* p_area)
+real_t PhysicsServer3D::shape_get_margin(RID p_shape)
 {
-	monitor_query_list.remove(p_area);
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->shape_get_margin(p_shape);
 }
 
-void GodotSpace2D::area_add_to_moved_list(SelfList<GodotArea2D>* p_area)
+real_t PhysicsServer3D::shape_get_custom_solver_bias(RID p_shape)
 {
-	area_moved_list.add(p_area);
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->shape_get_custom_solver_bias(p_shape);
 }
 
-void GodotSpace2D::area_remove_from_moved_list(SelfList<GodotArea2D>* p_area)
+RID PhysicsServer3D::space_create()
 {
-	area_moved_list.remove(p_area);
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->space_create();
 }
 
-const SelfList<GodotArea2D>::List& GodotSpace2D::get_moved_area_list() const
+void PhysicsServer3D::space_set_active(RID p_space, bool p_active)
 {
-	return area_moved_list;
+	ERR_FAIL_COND(!is_initialized());
+	server->space_set_active(p_space, p_active);
 }
 
-void GodotSpace2D::call_queries()
+bool PhysicsServer3D::space_is_active(RID p_space)
 {
-	while (state_query_list.first()) {
-		GodotBody2D* b = state_query_list.first()->self();
-		state_query_list.remove(state_query_list.first());
-		b->call_queries();
-	}
-
-	while (monitor_query_list.first()) {
-		GodotArea2D* a = monitor_query_list.first()->self();
-		monitor_query_list.remove(monitor_query_list.first());
-		a->call_queries();
-	}
+	ERR_FAIL_COND_V(!is_initialized(), false);
+	return server->space_is_active(p_space);
 }
 
-void GodotSpace2D::setup()
+void PhysicsServer3D::space_set_param(RID p_space, PS3DE::SpaceParameter p_param, real_t p_value)
 {
-	contact_debug_count = 0;
-
-	while (mass_properties_update_list.first()) {
-		mass_properties_update_list.first()->self()->update_mass_properties();
-		mass_properties_update_list.remove(mass_properties_update_list.first());
-	}
+	ERR_FAIL_COND(!is_initialized());
+	server->space_set_param(p_space, p_param, p_value);
 }
 
-void GodotSpace2D::update() { bp2d_update(*broadphase); }
-
-void GodotSpace2D::set_param(PS2DE::SpaceParameter p_param, real_t p_value)
+real_t PhysicsServer3D::space_get_param(RID p_space, PS3DE::SpaceParameter p_param)
 {
-	switch (p_param) {
-	case PS2DE::SPACE_PARAM_CONTACT_RECYCLE_RADIUS:
-		contact_recycle_radius = p_value;
-		break;
-	case PS2DE::SPACE_PARAM_CONTACT_MAX_SEPARATION:
-		contact_max_separation = p_value;
-		break;
-	case PS2DE::SPACE_PARAM_CONTACT_MAX_ALLOWED_PENETRATION:
-		contact_max_allowed_penetration = p_value;
-		break;
-	case PS2DE::SPACE_PARAM_CONTACT_DEFAULT_BIAS:
-		contact_bias = p_value;
-		break;
-	case PS2DE::SPACE_PARAM_BODY_LINEAR_VELOCITY_SLEEP_THRESHOLD:
-		body_linear_velocity_sleep_threshold = p_value;
-		break;
-	case PS2DE::SPACE_PARAM_BODY_ANGULAR_VELOCITY_SLEEP_THRESHOLD:
-		body_angular_velocity_sleep_threshold = p_value;
-		break;
-	case PS2DE::SPACE_PARAM_BODY_TIME_TO_SLEEP:
-		body_time_to_sleep = p_value;
-		break;
-	case PS2DE::SPACE_PARAM_CONSTRAINT_DEFAULT_BIAS:
-		constraint_bias = p_value;
-		break;
-	case PS2DE::SPACE_PARAM_SOLVER_ITERATIONS:
-		solver_iterations = p_value;
-		break;
-	}
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->space_get_param(p_space, p_param);
 }
 
-real_t GodotSpace2D::get_param(PS2DE::SpaceParameter p_param) const
+PhysicsDirectSpaceState3D* PhysicsServer3D::space_get_direct_state(RID p_space)
 {
-	switch (p_param) {
-	case PS2DE::SPACE_PARAM_CONTACT_RECYCLE_RADIUS:
-		return contact_recycle_radius;
-	case PS2DE::SPACE_PARAM_CONTACT_MAX_SEPARATION:
-		return contact_max_separation;
-	case PS2DE::SPACE_PARAM_CONTACT_MAX_ALLOWED_PENETRATION:
-		return contact_max_allowed_penetration;
-	case PS2DE::SPACE_PARAM_CONTACT_DEFAULT_BIAS:
-		return contact_bias;
-	case PS2DE::SPACE_PARAM_BODY_LINEAR_VELOCITY_SLEEP_THRESHOLD:
-		return body_linear_velocity_sleep_threshold;
-	case PS2DE::SPACE_PARAM_BODY_ANGULAR_VELOCITY_SLEEP_THRESHOLD:
-		return body_angular_velocity_sleep_threshold;
-	case PS2DE::SPACE_PARAM_BODY_TIME_TO_SLEEP:
-		return body_time_to_sleep;
-	case PS2DE::SPACE_PARAM_CONSTRAINT_DEFAULT_BIAS:
-		return constraint_bias;
-	case PS2DE::SPACE_PARAM_SOLVER_ITERATIONS:
-		return solver_iterations;
-	}
-	return 0;
+	ERR_FAIL_COND_V(!is_initialized(), nullptr);
+	return server->space_get_direct_state(p_space);
 }
 
-void GodotSpace2D::lock() { locked = true; }
-
-void GodotSpace2D::unlock() { locked = false; }
-
-bool GodotSpace2D::is_locked() const { return locked; }
-
-PhysicsDirectSpaceState2D* GodotSpace2D::get_direct_state() { return direct_access; }
-
-GodotSpace2D::GodotSpace2D()
+void PhysicsServer3D::space_set_debug_contacts(RID p_space, int p_max_contacts)
 {
-	body_linear_velocity_sleep_threshold = 2.0;
-	body_angular_velocity_sleep_threshold = Math::deg_to_rad(8.0);
-	body_time_to_sleep = 0.5;
-	solver_iterations = 16;
-	contact_recycle_radius = 1.0;
-	contact_max_separation = 1.5;
-	contact_max_allowed_penetration = 0.3;
-	contact_bias = 0.8;
-	constraint_bias = 0.2;
-
-	broadphase = bp2d_alloc();
-	bp2d_set_pair_callback(*broadphase, _broadphase_pair, this);
-	bp2d_set_unpair_callback(*broadphase, _broadphase_unpair, this);
-
-	direct_access = memnew(PhysicsDirectSpaceState2D(this));
+	ERR_FAIL_COND(!is_initialized());
+	server->space_set_debug_contacts(p_space, p_max_contacts);
 }
 
-GodotSpace2D::~GodotSpace2D()
+Vector<Vector3> PhysicsServer3D::space_get_contacts(RID p_space)
 {
-	memdelete(broadphase);
-	memdelete(direct_access);
+	ERR_FAIL_COND_V(!is_initialized(), Vector<Vector3>());
+	return server->space_get_contacts(p_space);
 }
 
-bool GodotSpace2D::test_body_motion(GodotBody2D* p_body,
-	const PS2DT::MotionParameters& p_parameters,
-	PS2DT::MotionResult* r_result)
+int PhysicsServer3D::space_get_contact_count(RID p_space)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->space_get_contact_count(p_space);
+}
+
+RID PhysicsServer3D::area_create()
+{
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->area_create();
+}
+
+void PhysicsServer3D::area_set_space(RID p_area, RID p_space)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_set_space(p_area, p_space);
+}
+
+RID PhysicsServer3D::area_get_space(RID p_area)
+{
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->area_get_space(p_area);
+}
+
+void PhysicsServer3D::area_add_shape(RID p_area, RID p_shape, const Transform3D& p_transform, bool p_disabled)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_add_shape(p_area, p_shape, p_transform, p_disabled);
+}
+
+void PhysicsServer3D::area_set_shape(RID p_area, int p_shape_idx, RID p_shape)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_set_shape(p_area, p_shape_idx, p_shape);
+}
+
+void PhysicsServer3D::area_set_shape_transform(RID p_area, int p_shape_idx, const Transform3D& p_transform)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_set_shape_transform(p_area, p_shape_idx, p_transform);
+}
+
+int PhysicsServer3D::area_get_shape_count(RID p_area)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->area_get_shape_count(p_area);
+}
+
+RID PhysicsServer3D::area_get_shape(RID p_area, int p_shape_idx)
+{
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->area_get_shape(p_area, p_shape_idx);
+}
+
+Transform3D PhysicsServer3D::area_get_shape_transform(RID p_area, int p_shape_idx)
+{
+	ERR_FAIL_COND_V(!is_initialized(), Transform3D());
+	return server->area_get_shape_transform(p_area, p_shape_idx);
+}
+
+void PhysicsServer3D::area_remove_shape(RID p_area, int p_shape_idx)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_remove_shape(p_area, p_shape_idx);
+}
+
+void PhysicsServer3D::area_clear_shapes(RID p_area)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_clear_shapes(p_area);
+}
+
+void PhysicsServer3D::area_set_shape_disabled(RID p_area, int p_shape_idx, bool p_disabled)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_set_shape_disabled(p_area, p_shape_idx, p_disabled);
+}
+
+void PhysicsServer3D::area_set_transform(RID p_area, const Transform3D& p_transform)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_set_transform(p_area, p_transform);
+}
+
+Transform3D PhysicsServer3D::area_get_transform(RID p_area)
+{
+	ERR_FAIL_COND_V(!is_initialized(), Transform3D());
+	return server->area_get_transform(p_area);
+}
+
+void PhysicsServer3D::area_set_collision_layer(RID p_area, uint32_t p_layer)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_set_collision_layer(p_area, p_layer);
+}
+
+uint32_t PhysicsServer3D::area_get_collision_layer(RID p_area)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->area_get_collision_layer(p_area);
+}
+
+void PhysicsServer3D::area_set_collision_mask(RID p_area, uint32_t p_mask)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_set_collision_mask(p_area, p_mask);
+}
+
+uint32_t PhysicsServer3D::area_get_collision_mask(RID p_area)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->area_get_collision_mask(p_area);
+}
+
+void PhysicsServer3D::area_set_monitorable(RID p_area, bool p_monitorable)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_set_monitorable(p_area, p_monitorable);
+}
+
+void PhysicsServer3D::area_set_ray_pickable(RID p_area, bool p_enable)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->area_set_ray_pickable(p_area, p_enable);
+}
+
+RID PhysicsServer3D::body_create()
+{
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->body_create();
+}
+
+void PhysicsServer3D::body_set_space(RID p_body, RID p_space)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_space(p_body, p_space);
+}
+
+RID PhysicsServer3D::body_get_space(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->body_get_space(p_body);
+}
+
+void PhysicsServer3D::body_set_mode(RID p_body, PS3DE::BodyMode p_mode)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_mode(p_body, p_mode);
+}
+
+PS3DE::BodyMode PhysicsServer3D::body_get_mode(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), PS3DE::BodyMode());
+	return server->body_get_mode(p_body);
+}
+
+void PhysicsServer3D::body_add_shape(RID p_body, RID p_shape, const Transform3D& p_transform, bool p_disabled)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_add_shape(p_body, p_shape, p_transform, p_disabled);
+}
+
+void PhysicsServer3D::body_set_shape(RID p_body, int p_shape_idx, RID p_shape)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_shape(p_body, p_shape_idx, p_shape);
+}
+
+void PhysicsServer3D::body_set_shape_transform(RID p_body, int p_shape_idx, const Transform3D& p_transform)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_shape_transform(p_body, p_shape_idx, p_transform);
+}
+
+int PhysicsServer3D::body_get_shape_count(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->body_get_shape_count(p_body);
+}
+
+RID PhysicsServer3D::body_get_shape(RID p_body, int p_shape_idx)
+{
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->body_get_shape(p_body, p_shape_idx);
+}
+
+Transform3D PhysicsServer3D::body_get_shape_transform(RID p_body, int p_shape_idx)
+{
+	ERR_FAIL_COND_V(!is_initialized(), Transform3D());
+	return server->body_get_shape_transform(p_body, p_shape_idx);
+}
+
+void PhysicsServer3D::body_remove_shape(RID p_body, int p_shape_idx)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_remove_shape(p_body, p_shape_idx);
+}
+
+void PhysicsServer3D::body_clear_shapes(RID p_body)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_clear_shapes(p_body);
+}
+
+void PhysicsServer3D::body_set_shape_disabled(RID p_body, int p_shape_idx, bool p_disabled)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_shape_disabled(p_body, p_shape_idx, p_disabled);
+}
+
+void PhysicsServer3D::body_set_enable_continuous_collision_detection(RID p_body, bool p_enable)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_enable_continuous_collision_detection(p_body, p_enable);
+}
+
+bool PhysicsServer3D::body_is_continuous_collision_detection_enabled(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), false);
+	return server->body_is_continuous_collision_detection_enabled(p_body);
+}
+
+void PhysicsServer3D::body_set_collision_layer(RID p_body, uint32_t p_layer)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_collision_layer(p_body, p_layer);
+}
+
+uint32_t PhysicsServer3D::body_get_collision_layer(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->body_get_collision_layer(p_body);
+}
+
+void PhysicsServer3D::body_set_collision_mask(RID p_body, uint32_t p_mask)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_collision_mask(p_body, p_mask);
+}
+
+uint32_t PhysicsServer3D::body_get_collision_mask(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->body_get_collision_mask(p_body);
+}
+
+void PhysicsServer3D::body_set_collision_priority(RID p_body, real_t p_priority)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_collision_priority(p_body, p_priority);
+}
+
+real_t PhysicsServer3D::body_get_collision_priority(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->body_get_collision_priority(p_body);
+}
+
+void PhysicsServer3D::body_set_user_flags(RID p_body, uint32_t p_flags)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_user_flags(p_body, p_flags);
+}
+
+uint32_t PhysicsServer3D::body_get_user_flags(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->body_get_user_flags(p_body);
+}
+
+void PhysicsServer3D::body_reset_mass_properties(RID p_body)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_reset_mass_properties(p_body);
+}
+
+void PhysicsServer3D::body_apply_central_impulse(RID p_body, const Vector3& p_impulse)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_apply_central_impulse(p_body, p_impulse);
+}
+
+void PhysicsServer3D::body_apply_impulse(RID p_body, const Vector3& p_impulse, const Vector3& p_position)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_apply_impulse(p_body, p_impulse, p_position);
+}
+
+void PhysicsServer3D::body_apply_torque_impulse(RID p_body, const Vector3& p_impulse)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_apply_torque_impulse(p_body, p_impulse);
+}
+
+void PhysicsServer3D::body_apply_central_force(RID p_body, const Vector3& p_force)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_apply_central_force(p_body, p_force);
+}
+
+void PhysicsServer3D::body_apply_force(RID p_body, const Vector3& p_force, const Vector3& p_position)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_apply_force(p_body, p_force, p_position);
+}
+
+void PhysicsServer3D::body_apply_torque(RID p_body, const Vector3& p_torque)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_apply_torque(p_body, p_torque);
+}
+
+void PhysicsServer3D::body_add_constant_central_force(RID p_body, const Vector3& p_force)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_add_constant_central_force(p_body, p_force);
+}
+
+void PhysicsServer3D::body_add_constant_force(RID p_body, const Vector3& p_force, const Vector3& p_position)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_add_constant_force(p_body, p_force, p_position);
+}
+
+void PhysicsServer3D::body_add_constant_torque(RID p_body, const Vector3& p_torque)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_add_constant_torque(p_body, p_torque);
+}
+
+void PhysicsServer3D::body_set_constant_force(RID p_body, const Vector3& p_force)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_constant_force(p_body, p_force);
+}
+
+Vector3 PhysicsServer3D::body_get_constant_force(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), Vector3());
+	return server->body_get_constant_force(p_body);
+}
+
+void PhysicsServer3D::body_set_constant_torque(RID p_body, const Vector3& p_torque)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_constant_torque(p_body, p_torque);
+}
+
+Vector3 PhysicsServer3D::body_get_constant_torque(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), Vector3());
+	return server->body_get_constant_torque(p_body);
+}
+
+void PhysicsServer3D::body_set_axis_velocity(RID p_body, const Vector3& p_axis_velocity)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_axis_velocity(p_body, p_axis_velocity);
+}
+
+void PhysicsServer3D::body_set_axis_lock(RID p_body, PS3DE::BodyAxis p_axis, bool p_lock)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_axis_lock(p_body, p_axis, p_lock);
+}
+
+bool PhysicsServer3D::body_is_axis_locked(RID p_body, PS3DE::BodyAxis p_axis)
+{
+	ERR_FAIL_COND_V(!is_initialized(), false);
+	return server->body_is_axis_locked(p_body, p_axis);
+}
+
+void PhysicsServer3D::body_add_collision_exception(RID p_body, RID p_body_b)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_add_collision_exception(p_body, p_body_b);
+}
+
+void PhysicsServer3D::body_remove_collision_exception(RID p_body, RID p_body_b)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_remove_collision_exception(p_body, p_body_b);
+}
+
+void PhysicsServer3D::body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_get_collision_exceptions(p_body, p_exceptions);
+}
+
+void PhysicsServer3D::body_set_max_contacts_reported(RID p_body, int p_contacts)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_max_contacts_reported(p_body, p_contacts);
+}
+
+int PhysicsServer3D::body_get_max_contacts_reported(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->body_get_max_contacts_reported(p_body);
+}
+
+void PhysicsServer3D::body_set_contacts_reported_depth_threshold(RID p_body, real_t p_threshold)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_contacts_reported_depth_threshold(p_body, p_threshold);
+}
+
+real_t PhysicsServer3D::body_get_contacts_reported_depth_threshold(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->body_get_contacts_reported_depth_threshold(p_body);
+}
+
+void PhysicsServer3D::body_set_omit_force_integration(RID p_body, bool p_omit)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_omit_force_integration(p_body, p_omit);
+}
+
+bool PhysicsServer3D::body_is_omitting_force_integration(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), false);
+	return server->body_is_omitting_force_integration(p_body);
+}
+
+void PhysicsServer3D::body_set_ray_pickable(RID p_body, bool p_enable)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->body_set_ray_pickable(p_body, p_enable);
+}
+
+PhysicsDirectBodyState3D* PhysicsServer3D::body_get_direct_state(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), nullptr);
+	return server->body_get_direct_state(p_body);
+}
+
+bool PhysicsServer3D::body_test_motion(RID p_body, const PS3DT::MotionParameters& p_parameters, PS3DT::MotionResult* r_result)
+{
+	ERR_FAIL_COND_V(!is_initialized(), false);
+	return server->body_test_motion(p_body, p_parameters, r_result);
+}
+
+RID PhysicsServer3D::soft_body_create()
+{
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->soft_body_create();
+}
+
+void PhysicsServer3D::soft_body_set_space(RID p_body, RID p_space)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_space(p_body, p_space);
+}
+
+RID PhysicsServer3D::soft_body_get_space(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->soft_body_get_space(p_body);
+}
+
+void PhysicsServer3D::soft_body_set_mesh(RID p_body, RID p_mesh)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_mesh(p_body, p_mesh);
+}
+
+AABB PhysicsServer3D::soft_body_get_bounds(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), AABB());
+	return server->soft_body_get_bounds(p_body);
+}
+
+void PhysicsServer3D::soft_body_set_collision_layer(RID p_body, uint32_t p_layer)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_collision_layer(p_body, p_layer);
+}
+
+uint32_t PhysicsServer3D::soft_body_get_collision_layer(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->soft_body_get_collision_layer(p_body);
+}
+
+void PhysicsServer3D::soft_body_set_collision_mask(RID p_body, uint32_t p_mask)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_collision_mask(p_body, p_mask);
+}
+
+uint32_t PhysicsServer3D::soft_body_get_collision_mask(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->soft_body_get_collision_mask(p_body);
+}
+
+void PhysicsServer3D::soft_body_add_collision_exception(RID p_body, RID p_body_b)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_add_collision_exception(p_body, p_body_b);
+}
+
+void PhysicsServer3D::soft_body_remove_collision_exception(RID p_body, RID p_body_b)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_remove_collision_exception(p_body, p_body_b);
+}
+
+void PhysicsServer3D::soft_body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_get_collision_exceptions(p_body, p_exceptions);
+}
+
+void PhysicsServer3D::soft_body_set_transform(RID p_body, const Transform3D& p_transform)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_transform(p_body, p_transform);
+}
+
+void PhysicsServer3D::soft_body_set_ray_pickable(RID p_body, bool p_enable)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_ray_pickable(p_body, p_enable);
+}
+
+void PhysicsServer3D::soft_body_set_simulation_precision(RID p_body, int p_simulation_precision)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_simulation_precision(p_body, p_simulation_precision);
+}
+
+int PhysicsServer3D::soft_body_get_simulation_precision(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->soft_body_get_simulation_precision(p_body);
+}
+
+void PhysicsServer3D::soft_body_set_total_mass(RID p_body, real_t p_total_mass)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_total_mass(p_body, p_total_mass);
+}
+
+real_t PhysicsServer3D::soft_body_get_total_mass(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->soft_body_get_total_mass(p_body);
+}
+
+void PhysicsServer3D::soft_body_set_linear_stiffness(RID p_body, real_t p_stiffness)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_linear_stiffness(p_body, p_stiffness);
+}
+
+real_t PhysicsServer3D::soft_body_get_linear_stiffness(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->soft_body_get_linear_stiffness(p_body);
+}
+
+void PhysicsServer3D::soft_body_set_shrinking_factor(RID p_body, real_t p_shrinking_factor)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_shrinking_factor(p_body, p_shrinking_factor);
+}
+
+real_t PhysicsServer3D::soft_body_get_shrinking_factor(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->soft_body_get_shrinking_factor(p_body);
+}
+
+void PhysicsServer3D::soft_body_set_pressure_coefficient(RID p_body, real_t p_pressure_coefficient)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_pressure_coefficient(p_body, p_pressure_coefficient);
+}
+
+real_t PhysicsServer3D::soft_body_get_pressure_coefficient(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->soft_body_get_pressure_coefficient(p_body);
+}
+
+void PhysicsServer3D::soft_body_set_damping_coefficient(RID p_body, real_t p_damping_coefficient)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_damping_coefficient(p_body, p_damping_coefficient);
+}
+
+real_t PhysicsServer3D::soft_body_get_damping_coefficient(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->soft_body_get_damping_coefficient(p_body);
+}
+
+void PhysicsServer3D::soft_body_set_drag_coefficient(RID p_body, real_t p_drag_coefficient)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_set_drag_coefficient(p_body, p_drag_coefficient);
+}
+
+real_t PhysicsServer3D::soft_body_get_drag_coefficient(RID p_body)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->soft_body_get_drag_coefficient(p_body);
+}
+
+void PhysicsServer3D::soft_body_move_point(RID p_body, int p_point_index, const Vector3& p_global_position)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_move_point(p_body, p_point_index, p_global_position);
+}
+
+Vector3 PhysicsServer3D::soft_body_get_point_global_position(RID p_body, int p_point_index)
+{
+	ERR_FAIL_COND_V(!is_initialized(), Vector3());
+	return server->soft_body_get_point_global_position(p_body, p_point_index);
+}
+
+void PhysicsServer3D::soft_body_apply_point_impulse(RID p_body, int p_point_index, const Vector3& p_impulse)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_apply_point_impulse(p_body, p_point_index, p_impulse);
+}
+
+void PhysicsServer3D::soft_body_apply_point_force(RID p_body, int p_point_index, const Vector3& p_force)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_apply_point_force(p_body, p_point_index, p_force);
+}
+
+void PhysicsServer3D::soft_body_apply_central_impulse(RID p_body, const Vector3& p_impulse)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_apply_central_impulse(p_body, p_impulse);
+}
+
+void PhysicsServer3D::soft_body_apply_central_force(RID p_body, const Vector3& p_force)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_apply_central_force(p_body, p_force);
+}
+
+void PhysicsServer3D::soft_body_remove_all_pinned_points(RID p_body)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_remove_all_pinned_points(p_body);
+}
+
+void PhysicsServer3D::soft_body_pin_point(RID p_body, int p_point_index, bool p_pin)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->soft_body_pin_point(p_body, p_point_index, p_pin);
+}
+
+bool PhysicsServer3D::soft_body_is_point_pinned(RID p_body, int p_point_index)
+{
+	ERR_FAIL_COND_V(!is_initialized(), false);
+	return server->soft_body_is_point_pinned(p_body, p_point_index);
+}
+
+RID PhysicsServer3D::joint_create()
+{
+	ERR_FAIL_COND_V(!is_initialized(), RID());
+	return server->joint_create();
+}
+
+void PhysicsServer3D::joint_clear(RID p_joint)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->joint_clear(p_joint);
+}
+
+PS3DE::JointType PhysicsServer3D::joint_get_type(RID p_joint)
+{
+	ERR_FAIL_COND_V(!is_initialized(), PS3DE::JointType());
+	return server->joint_get_type(p_joint);
+}
+
+void PhysicsServer3D::joint_set_solver_priority(RID p_joint, int p_priority)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->joint_set_solver_priority(p_joint, p_priority);
+}
+
+int PhysicsServer3D::joint_get_solver_priority(RID p_joint)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->joint_get_solver_priority(p_joint);
+}
+
+void PhysicsServer3D::joint_disable_collisions_between_bodies(RID p_joint, bool p_disable)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->joint_disable_collisions_between_bodies(p_joint, p_disable);
+}
+
+bool PhysicsServer3D::joint_is_disabled_collisions_between_bodies(RID p_joint)
+{
+	ERR_FAIL_COND_V(!is_initialized(), false);
+	return server->joint_is_disabled_collisions_between_bodies(p_joint);
+}
+
+void PhysicsServer3D::joint_make_pin(RID p_joint, RID p_body_A, const Vector3& p_local_A, RID p_body_B, const Vector3& p_local_B)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->joint_make_pin(p_joint, p_body_A, p_local_A, p_body_B, p_local_B);
+}
+
+void PhysicsServer3D::pin_joint_set_param(RID p_joint, PS3DE::PinJointParam p_param, real_t p_value)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->pin_joint_set_param(p_joint, p_param, p_value);
+}
+
+real_t PhysicsServer3D::pin_joint_get_param(RID p_joint, PS3DE::PinJointParam p_param)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->pin_joint_get_param(p_joint, p_param);
+}
+
+void PhysicsServer3D::pin_joint_set_local_a(RID p_joint, const Vector3& p_A)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->pin_joint_set_local_a(p_joint, p_A);
+}
+
+Vector3 PhysicsServer3D::pin_joint_get_local_a(RID p_joint)
+{
+	ERR_FAIL_COND_V(!is_initialized(), Vector3());
+	return server->pin_joint_get_local_a(p_joint);
+}
+
+void PhysicsServer3D::pin_joint_set_local_b(RID p_joint, const Vector3& p_B)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->pin_joint_set_local_b(p_joint, p_B);
+}
+
+Vector3 PhysicsServer3D::pin_joint_get_local_b(RID p_joint)
+{
+	ERR_FAIL_COND_V(!is_initialized(), Vector3());
+	return server->pin_joint_get_local_b(p_joint);
+}
+
+void PhysicsServer3D::joint_make_hinge(RID p_joint, RID p_body_A, const Transform3D& p_hinge_A, RID p_body_B, const Transform3D& p_hinge_B)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->joint_make_hinge(p_joint, p_body_A, p_hinge_A, p_body_B, p_hinge_B);
+}
+
+void PhysicsServer3D::joint_make_hinge_simple(RID p_joint, RID p_body_A, const Vector3& p_pivot_A, const Vector3& p_axis_A, RID p_body_B, const Vector3& p_pivot_B, const Vector3& p_axis_B)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->joint_make_hinge_simple(p_joint, p_body_A, p_pivot_A, p_axis_A, p_body_B, p_pivot_B, p_axis_B);
+}
+
+void PhysicsServer3D::hinge_joint_set_param(RID p_joint, PS3DE::HingeJointParam p_param, real_t p_value)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->hinge_joint_set_param(p_joint, p_param, p_value);
+}
+
+real_t PhysicsServer3D::hinge_joint_get_param(RID p_joint, PS3DE::HingeJointParam p_param)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->hinge_joint_get_param(p_joint, p_param);
+}
+
+void PhysicsServer3D::hinge_joint_set_flag(RID p_joint, PS3DE::HingeJointFlag p_flag, bool p_enabled)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->hinge_joint_set_flag(p_joint, p_flag, p_enabled);
+}
+
+bool PhysicsServer3D::hinge_joint_get_flag(RID p_joint, PS3DE::HingeJointFlag p_flag)
+{
+	ERR_FAIL_COND_V(!is_initialized(), false);
+	return server->hinge_joint_get_flag(p_joint, p_flag);
+}
+
+void PhysicsServer3D::joint_make_slider(RID p_joint, RID p_body_A, const Transform3D& p_local_frame_A, RID p_body_B, const Transform3D& p_local_frame_B)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->joint_make_slider(p_joint, p_body_A, p_local_frame_A, p_body_B, p_local_frame_B);
+}
+
+void PhysicsServer3D::slider_joint_set_param(RID p_joint, PS3DE::SliderJointParam p_param, real_t p_value)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->slider_joint_set_param(p_joint, p_param, p_value);
+}
+
+real_t PhysicsServer3D::slider_joint_get_param(RID p_joint, PS3DE::SliderJointParam p_param)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->slider_joint_get_param(p_joint, p_param);
+}
+
+void PhysicsServer3D::joint_make_cone_twist(RID p_joint, RID p_body_A, const Transform3D& p_local_frame_A, RID p_body_B, const Transform3D& p_local_frame_B)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->joint_make_cone_twist(p_joint, p_body_A, p_local_frame_A, p_body_B, p_local_frame_B);
+}
+
+void PhysicsServer3D::cone_twist_joint_set_param(RID p_joint, PS3DE::ConeTwistJointParam p_param, real_t p_value)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->cone_twist_joint_set_param(p_joint, p_param, p_value);
+}
+
+real_t PhysicsServer3D::cone_twist_joint_get_param(RID p_joint, PS3DE::ConeTwistJointParam p_param)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->cone_twist_joint_get_param(p_joint, p_param);
+}
+
+void PhysicsServer3D::joint_make_generic_6dof(RID p_joint, RID p_body_A, const Transform3D& p_local_frame_A, RID p_body_B, const Transform3D& p_local_frame_B)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->joint_make_generic_6dof(p_joint, p_body_A, p_local_frame_A, p_body_B, p_local_frame_B);
+}
+
+void PhysicsServer3D::generic_6dof_joint_set_param(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisParam p_param, real_t p_value)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->generic_6dof_joint_set_param(p_joint, p_arg1, p_param, p_value);
+}
+
+real_t PhysicsServer3D::generic_6dof_joint_get_param(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisParam p_param)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->generic_6dof_joint_get_param(p_joint, p_arg1, p_param);
+}
+
+void PhysicsServer3D::generic_6dof_joint_set_flag(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisFlag p_flag, bool p_enable)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->generic_6dof_joint_set_flag(p_joint, p_arg1, p_flag, p_enable);
+}
+
+bool PhysicsServer3D::generic_6dof_joint_get_flag(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisFlag p_flag)
+{
+	ERR_FAIL_COND_V(!is_initialized(), false);
+	return server->generic_6dof_joint_get_flag(p_joint, p_arg1, p_flag);
+}
+
+void PhysicsServer3D::generic_6dof_joint_set_angular_target_rotation(RID p_joint, const Quaternion& p_target_rotation)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->generic_6dof_joint_set_angular_target_rotation(p_joint, p_target_rotation);
+}
+
+Quaternion PhysicsServer3D::generic_6dof_joint_get_angular_target_rotation(RID p_joint)
+{
+	ERR_FAIL_COND_V(!is_initialized(), Quaternion());
+	return server->generic_6dof_joint_get_angular_target_rotation(p_joint);
+}
+
+void PhysicsServer3D::free_rid(RID p_rid)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->free_rid(p_rid);
+}
+
+void PhysicsServer3D::set_active(bool p_active)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->set_active(p_active);
+}
+
+void PhysicsServer3D::init()
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->init();
+}
+
+void PhysicsServer3D::step(real_t p_step)
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->step(p_step);
+}
+
+void PhysicsServer3D::sync()
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->sync();
+}
+
+void PhysicsServer3D::flush_queries()
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->flush_queries();
+}
+
+void PhysicsServer3D::end_sync()
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->end_sync();
+}
+
+void PhysicsServer3D::finish()
+{
+	ERR_FAIL_COND(!is_initialized());
+	server->finish();
+}
+
+bool PhysicsServer3D::is_flushing_queries()
+{
+	ERR_FAIL_COND_V(!is_initialized(), false);
+	return server->is_flushing_queries();
+}
+
+int PhysicsServer3D::get_process_info(PS3DE::ProcessInfo p_info)
+{
+	ERR_FAIL_COND_V(!is_initialized(), 0);
+	return server->get_process_info(p_info);
+}
+
+#else // !MODULE_JOLT_PHYSICS_ENABLED
+
+void PhysicsServer3D::soft_body_update_rendering_server(RID p_body, PhysicsServer3DRenderingServerHandler* rp_rendering_server_handler) {}
+RID PhysicsServer3D::shape_create(PS3DE::ShapeType p_shape) { return RID(); }
+RID PhysicsServer3D::world_boundary_shape_create() { return RID(); }
+RID PhysicsServer3D::separation_ray_shape_create() { return RID(); }
+RID PhysicsServer3D::sphere_shape_create() { return RID(); }
+RID PhysicsServer3D::box_shape_create() { return RID(); }
+RID PhysicsServer3D::capsule_shape_create() { return RID(); }
+RID PhysicsServer3D::cylinder_shape_create() { return RID(); }
+RID PhysicsServer3D::convex_polygon_shape_create() { return RID(); }
+RID PhysicsServer3D::concave_polygon_shape_create() { return RID(); }
+RID PhysicsServer3D::heightmap_shape_create() { return RID(); }
+RID PhysicsServer3D::custom_shape_create() { return RID(); }
+void PhysicsServer3D::shape_set_custom_solver_bias(RID p_shape, real_t p_bias) {}
+PS3DE::ShapeType PhysicsServer3D::shape_get_type(RID p_shape) { return PS3DE::SHAPE_CUSTOM; }
+void PhysicsServer3D::shape_set_margin(RID p_shape, real_t p_margin) {}
+real_t PhysicsServer3D::shape_get_margin(RID p_shape) { return 0; }
+real_t PhysicsServer3D::shape_get_custom_solver_bias(RID p_shape) { return 0; }
+RID PhysicsServer3D::space_create() { return RID(); }
+void PhysicsServer3D::space_set_active(RID p_space, bool p_active) {}
+bool PhysicsServer3D::space_is_active(RID p_space) { return false; }
+void PhysicsServer3D::space_set_param(RID p_space, PS3DE::SpaceParameter p_param, real_t p_value) {}
+real_t PhysicsServer3D::space_get_param(RID p_space, PS3DE::SpaceParameter p_param) { return 0; }
+PhysicsDirectSpaceState3D* PhysicsServer3D::space_get_direct_state(RID p_space) { return nullptr; }
+void PhysicsServer3D::space_set_debug_contacts(RID p_space, int p_max_contacts) {}
+Vector<Vector3> PhysicsServer3D::space_get_contacts(RID p_space) { return Vector<Vector3>(); }
+int PhysicsServer3D::space_get_contact_count(RID p_space) { return 0; }
+RID PhysicsServer3D::area_create() { return RID(); }
+void PhysicsServer3D::area_set_space(RID p_area, RID p_space) {}
+RID PhysicsServer3D::area_get_space(RID p_area) { return RID(); }
+void PhysicsServer3D::area_add_shape(RID p_area, RID p_shape, const Transform3D& p_transform, bool p_disabled) {}
+void PhysicsServer3D::area_set_shape(RID p_area, int p_shape_idx, RID p_shape) {}
+void PhysicsServer3D::area_set_shape_transform(RID p_area, int p_shape_idx, const Transform3D& p_transform) {}
+int PhysicsServer3D::area_get_shape_count(RID p_area) { return 0; }
+RID PhysicsServer3D::area_get_shape(RID p_area, int p_shape_idx) { return RID(); }
+Transform3D PhysicsServer3D::area_get_shape_transform(RID p_area, int p_shape_idx) { return Transform3D(); }
+void PhysicsServer3D::area_remove_shape(RID p_area, int p_shape_idx) {}
+void PhysicsServer3D::area_clear_shapes(RID p_area) {}
+void PhysicsServer3D::area_set_shape_disabled(RID p_area, int p_shape_idx, bool p_disabled) {}
+void PhysicsServer3D::area_set_transform(RID p_area, const Transform3D& p_transform) {}
+Transform3D PhysicsServer3D::area_get_transform(RID p_area) { return Transform3D(); }
+void PhysicsServer3D::area_set_collision_layer(RID p_area, uint32_t p_layer) {}
+uint32_t PhysicsServer3D::area_get_collision_layer(RID p_area) { return 0; }
+void PhysicsServer3D::area_set_collision_mask(RID p_area, uint32_t p_mask) {}
+uint32_t PhysicsServer3D::area_get_collision_mask(RID p_area) { return 0; }
+void PhysicsServer3D::area_set_monitorable(RID p_area, bool p_monitorable) {}
+void PhysicsServer3D::area_set_ray_pickable(RID p_area, bool p_enable) {}
+RID PhysicsServer3D::body_create() { return RID(); }
+void PhysicsServer3D::body_set_space(RID p_body, RID p_space) {}
+RID PhysicsServer3D::body_get_space(RID p_body) { return RID(); }
+void PhysicsServer3D::body_set_mode(RID p_body, PS3DE::BodyMode p_mode) {}
+PS3DE::BodyMode PhysicsServer3D::body_get_mode(RID p_body) { return PS3DE::BODY_MODE_STATIC; }
+void PhysicsServer3D::body_add_shape(RID p_body, RID p_shape, const Transform3D& p_transform, bool p_disabled) {}
+void PhysicsServer3D::body_set_shape(RID p_body, int p_shape_idx, RID p_shape) {}
+void PhysicsServer3D::body_set_shape_transform(RID p_body, int p_shape_idx, const Transform3D& p_transform) {}
+int PhysicsServer3D::body_get_shape_count(RID p_body) { return 0; }
+RID PhysicsServer3D::body_get_shape(RID p_body, int p_shape_idx) { return RID(); }
+Transform3D PhysicsServer3D::body_get_shape_transform(RID p_body, int p_shape_idx) { return Transform3D(); }
+void PhysicsServer3D::body_remove_shape(RID p_body, int p_shape_idx) {}
+void PhysicsServer3D::body_clear_shapes(RID p_body) {}
+void PhysicsServer3D::body_set_shape_disabled(RID p_body, int p_shape_idx, bool p_disabled) {}
+void PhysicsServer3D::body_set_enable_continuous_collision_detection(RID p_body, bool p_enable) {}
+bool PhysicsServer3D::body_is_continuous_collision_detection_enabled(RID p_body) { return false; }
+void PhysicsServer3D::body_set_collision_layer(RID p_body, uint32_t p_layer) {}
+uint32_t PhysicsServer3D::body_get_collision_layer(RID p_body) { return 0; }
+void PhysicsServer3D::body_set_collision_mask(RID p_body, uint32_t p_mask) {}
+uint32_t PhysicsServer3D::body_get_collision_mask(RID p_body) { return 0; }
+void PhysicsServer3D::body_set_collision_priority(RID p_body, real_t p_priority) {}
+real_t PhysicsServer3D::body_get_collision_priority(RID p_body) { return 0; }
+void PhysicsServer3D::body_set_user_flags(RID p_body, uint32_t p_flags) {}
+uint32_t PhysicsServer3D::body_get_user_flags(RID p_body) { return 0; }
+void PhysicsServer3D::body_reset_mass_properties(RID p_body) {}
+void PhysicsServer3D::body_apply_central_impulse(RID p_body, const Vector3& p_impulse) {}
+void PhysicsServer3D::body_apply_impulse(RID p_body, const Vector3& p_impulse, const Vector3& p_position) {}
+void PhysicsServer3D::body_apply_torque_impulse(RID p_body, const Vector3& p_impulse) {}
+void PhysicsServer3D::body_apply_central_force(RID p_body, const Vector3& p_force) {}
+void PhysicsServer3D::body_apply_force(RID p_body, const Vector3& p_force, const Vector3& p_position) {}
+void PhysicsServer3D::body_apply_torque(RID p_body, const Vector3& p_torque) {}
+void PhysicsServer3D::body_add_constant_central_force(RID p_body, const Vector3& p_force) {}
+void PhysicsServer3D::body_add_constant_force(RID p_body, const Vector3& p_force, const Vector3& p_position) {}
+void PhysicsServer3D::body_add_constant_torque(RID p_body, const Vector3& p_torque) {}
+void PhysicsServer3D::body_set_constant_force(RID p_body, const Vector3& p_force) {}
+Vector3 PhysicsServer3D::body_get_constant_force(RID p_body) { return Vector3(); }
+void PhysicsServer3D::body_set_constant_torque(RID p_body, const Vector3& p_torque) {}
+Vector3 PhysicsServer3D::body_get_constant_torque(RID p_body) { return Vector3(); }
+void PhysicsServer3D::body_set_axis_velocity(RID p_body, const Vector3& p_axis_velocity) {}
+void PhysicsServer3D::body_set_axis_lock(RID p_body, PS3DE::BodyAxis p_axis, bool p_lock) {}
+bool PhysicsServer3D::body_is_axis_locked(RID p_body, PS3DE::BodyAxis p_axis) { return false; }
+void PhysicsServer3D::body_add_collision_exception(RID p_body, RID p_body_b) {}
+void PhysicsServer3D::body_remove_collision_exception(RID p_body, RID p_body_b) {}
+void PhysicsServer3D::body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions) {}
+void PhysicsServer3D::body_set_max_contacts_reported(RID p_body, int p_contacts) {}
+int PhysicsServer3D::body_get_max_contacts_reported(RID p_body) { return 0; }
+void PhysicsServer3D::body_set_contacts_reported_depth_threshold(RID p_body, real_t p_threshold) {}
+real_t PhysicsServer3D::body_get_contacts_reported_depth_threshold(RID p_body) { return 0; }
+void PhysicsServer3D::body_set_omit_force_integration(RID p_body, bool p_omit) {}
+bool PhysicsServer3D::body_is_omitting_force_integration(RID p_body) { return false; }
+void PhysicsServer3D::body_set_ray_pickable(RID p_body, bool p_enable) {}
+PhysicsDirectBodyState3D* PhysicsServer3D::body_get_direct_state(RID p_body) { return nullptr; }
+bool PhysicsServer3D::body_test_motion(RID p_body, const PS3DT::MotionParameters& p_parameters, PS3DT::MotionResult* r_result) { return false; }
+RID PhysicsServer3D::soft_body_create() { return RID(); }
+void PhysicsServer3D::soft_body_set_space(RID p_body, RID p_space) {}
+RID PhysicsServer3D::soft_body_get_space(RID p_body) { return RID(); }
+void PhysicsServer3D::soft_body_set_mesh(RID p_body, RID p_mesh) {}
+AABB PhysicsServer3D::soft_body_get_bounds(RID p_body) { return AABB(); }
+void PhysicsServer3D::soft_body_set_collision_layer(RID p_body, uint32_t p_layer) {}
+uint32_t PhysicsServer3D::soft_body_get_collision_layer(RID p_body) { return 0; }
+void PhysicsServer3D::soft_body_set_collision_mask(RID p_body, uint32_t p_mask) {}
+uint32_t PhysicsServer3D::soft_body_get_collision_mask(RID p_body) { return 0; }
+void PhysicsServer3D::soft_body_add_collision_exception(RID p_body, RID p_body_b) {}
+void PhysicsServer3D::soft_body_remove_collision_exception(RID p_body, RID p_body_b) {}
+void PhysicsServer3D::soft_body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions) {}
+void PhysicsServer3D::soft_body_set_transform(RID p_body, const Transform3D& p_transform) {}
+void PhysicsServer3D::soft_body_set_ray_pickable(RID p_body, bool p_enable) {}
+void PhysicsServer3D::soft_body_set_simulation_precision(RID p_body, int p_simulation_precision) {}
+int PhysicsServer3D::soft_body_get_simulation_precision(RID p_body) { return 0; }
+void PhysicsServer3D::soft_body_set_total_mass(RID p_body, real_t p_total_mass) {}
+real_t PhysicsServer3D::soft_body_get_total_mass(RID p_body) { return 0; }
+void PhysicsServer3D::soft_body_set_linear_stiffness(RID p_body, real_t p_stiffness) {}
+real_t PhysicsServer3D::soft_body_get_linear_stiffness(RID p_body) { return 0; }
+void PhysicsServer3D::soft_body_set_shrinking_factor(RID p_body, real_t p_shrinking_factor) {}
+real_t PhysicsServer3D::soft_body_get_shrinking_factor(RID p_body) { return 0; }
+void PhysicsServer3D::soft_body_set_pressure_coefficient(RID p_body, real_t p_pressure_coefficient) {}
+real_t PhysicsServer3D::soft_body_get_pressure_coefficient(RID p_body) { return 0; }
+void PhysicsServer3D::soft_body_set_damping_coefficient(RID p_body, real_t p_damping_coefficient) {}
+real_t PhysicsServer3D::soft_body_get_damping_coefficient(RID p_body) { return 0; }
+void PhysicsServer3D::soft_body_set_drag_coefficient(RID p_body, real_t p_drag_coefficient) {}
+real_t PhysicsServer3D::soft_body_get_drag_coefficient(RID p_body) { return 0; }
+void PhysicsServer3D::soft_body_move_point(RID p_body, int p_point_index, const Vector3& p_global_position) {}
+Vector3 PhysicsServer3D::soft_body_get_point_global_position(RID p_body, int p_point_index) { return Vector3(); }
+void PhysicsServer3D::soft_body_apply_point_impulse(RID p_body, int p_point_index, const Vector3& p_impulse) {}
+void PhysicsServer3D::soft_body_apply_point_force(RID p_body, int p_point_index, const Vector3& p_force) {}
+void PhysicsServer3D::soft_body_apply_central_impulse(RID p_body, const Vector3& p_impulse) {}
+void PhysicsServer3D::soft_body_apply_central_force(RID p_body, const Vector3& p_force) {}
+void PhysicsServer3D::soft_body_remove_all_pinned_points(RID p_body) {}
+void PhysicsServer3D::soft_body_pin_point(RID p_body, int p_point_index, bool p_pin) {}
+bool PhysicsServer3D::soft_body_is_point_pinned(RID p_body, int p_point_index) { return false; }
+RID PhysicsServer3D::joint_create() { return RID(); }
+void PhysicsServer3D::joint_clear(RID p_joint) {}
+PS3DE::JointType PhysicsServer3D::joint_get_type(RID p_joint) { return PS3DE::JOINT_TYPE_PIN; }
+void PhysicsServer3D::joint_set_solver_priority(RID p_joint, int p_priority) {}
+int PhysicsServer3D::joint_get_solver_priority(RID p_joint) { return 0; }
+void PhysicsServer3D::joint_disable_collisions_between_bodies(RID p_joint, bool p_disable) {}
+bool PhysicsServer3D::joint_is_disabled_collisions_between_bodies(RID p_joint) { return false; }
+void PhysicsServer3D::joint_make_pin(RID p_joint, RID p_body_A, const Vector3& p_local_A, RID p_body_B, const Vector3& p_local_B) {}
+void PhysicsServer3D::pin_joint_set_param(RID p_joint, PS3DE::PinJointParam p_param, real_t p_value) {}
+real_t PhysicsServer3D::pin_joint_get_param(RID p_joint, PS3DE::PinJointParam p_param) { return 0; }
+void PhysicsServer3D::pin_joint_set_local_a(RID p_joint, const Vector3& p_A) {}
+Vector3 PhysicsServer3D::pin_joint_get_local_a(RID p_joint) { return Vector3(); }
+void PhysicsServer3D::pin_joint_set_local_b(RID p_joint, const Vector3& p_B) {}
+Vector3 PhysicsServer3D::pin_joint_get_local_b(RID p_joint) { return Vector3(); }
+void PhysicsServer3D::joint_make_hinge(RID p_joint, RID p_body_A, const Transform3D& p_hinge_A, RID p_body_B, const Transform3D& p_hinge_B) {}
+void PhysicsServer3D::joint_make_hinge_simple(RID p_joint, RID p_body_A, const Vector3& p_pivot_A, const Vector3& p_axis_A, RID p_body_B, const Vector3& p_pivot_B, const Vector3& p_axis_B) {}
+void PhysicsServer3D::hinge_joint_set_param(RID p_joint, PS3DE::HingeJointParam p_param, real_t p_value) {}
+real_t PhysicsServer3D::hinge_joint_get_param(RID p_joint, PS3DE::HingeJointParam p_param) { return 0; }
+void PhysicsServer3D::hinge_joint_set_flag(RID p_joint, PS3DE::HingeJointFlag p_flag, bool p_enabled) {}
+bool PhysicsServer3D::hinge_joint_get_flag(RID p_joint, PS3DE::HingeJointFlag p_flag) { return false; }
+void PhysicsServer3D::joint_make_slider(RID p_joint, RID p_body_A, const Transform3D& p_local_frame_A, RID p_body_B, const Transform3D& p_local_frame_B) {}
+void PhysicsServer3D::slider_joint_set_param(RID p_joint, PS3DE::SliderJointParam p_param, real_t p_value) {}
+real_t PhysicsServer3D::slider_joint_get_param(RID p_joint, PS3DE::SliderJointParam p_param) { return 0; }
+void PhysicsServer3D::joint_make_cone_twist(RID p_joint, RID p_body_A, const Transform3D& p_local_frame_A, RID p_body_B, const Transform3D& p_local_frame_B) {}
+void PhysicsServer3D::cone_twist_joint_set_param(RID p_joint, PS3DE::ConeTwistJointParam p_param, real_t p_value) {}
+real_t PhysicsServer3D::cone_twist_joint_get_param(RID p_joint, PS3DE::ConeTwistJointParam p_param) { return 0; }
+void PhysicsServer3D::joint_make_generic_6dof(RID p_joint, RID p_body_A, const Transform3D& p_local_frame_A, RID p_body_B, const Transform3D& p_local_frame_B) {}
+void PhysicsServer3D::generic_6dof_joint_set_param(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisParam p_param, real_t p_value) {}
+real_t PhysicsServer3D::generic_6dof_joint_get_param(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisParam p_param) { return 0; }
+void PhysicsServer3D::generic_6dof_joint_set_flag(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisFlag p_flag, bool p_enable) {}
+bool PhysicsServer3D::generic_6dof_joint_get_flag(RID p_joint, Vector3::Axis p_arg1, PS3DE::G6DOFJointAxisFlag p_flag) { return false; }
+void PhysicsServer3D::generic_6dof_joint_set_angular_target_rotation(RID p_joint, const Quaternion& p_target_rotation) {}
+Quaternion PhysicsServer3D::generic_6dof_joint_get_angular_target_rotation(RID p_joint) { return Quaternion(); }
+void PhysicsServer3D::free_rid(RID p_rid) {}
+void PhysicsServer3D::set_active(bool p_active) {}
+void PhysicsServer3D::init() {}
+void PhysicsServer3D::step(real_t p_step) {}
+void PhysicsServer3D::sync() {}
+void PhysicsServer3D::flush_queries() {}
+void PhysicsServer3D::end_sync() {}
+void PhysicsServer3D::finish() {}
+bool PhysicsServer3D::is_flushing_queries() { return false; }
+int PhysicsServer3D::get_process_info(PS3DE::ProcessInfo p_info) { return 0; }
+
+#endif // MODULE_JOLT_PHYSICS_ENABLED
+
+#include "servers/display/display_server.h"
+
+#include "servers/display/display_server.h"
+
+void ps3d_rsh_prepare(PhysicsServer3DRenderingServerHandler& r_h, RID p_mesh_rid, int p_surface)
+{
+	ps3d_rsh_clear(r_h);
+
+	ERR_FAIL_COND(!p_mesh_rid.is_valid());
+
+	std::get<0>(r_h) = p_mesh_rid;
+	std::get<1>(r_h) = p_surface;
+
+	RenderingServerTypes::SurfaceData surface_data = Renderer::mesh_get_surface(std::get<0>(r_h), std::get<1>(r_h));
+
+	uint32_t surface_offsets[RSE::ARRAY_MAX];
+	uint32_t vertex_stride;
+	uint32_t normal_tangent_stride;
+	uint32_t attrib_stride;
+	uint32_t skin_stride;
+	Renderer::mesh_surface_make_offsets_from_format(surface_data.format,
+		surface_data.vertex_count, surface_data.index_count, surface_offsets, vertex_stride,
+		normal_tangent_stride, attrib_stride, skin_stride);
+
+	std::get<2>(r_h) = surface_data.vertex_data;
+	std::get<3>(r_h) = vertex_stride;
+	std::get<4>(r_h) = normal_tangent_stride;
+	std::get<5>(r_h) = surface_offsets[RSE::ARRAY_VERTEX];
+	std::get<6>(r_h) = surface_offsets[RSE::ARRAY_NORMAL];
+}
+
+void ps3d_rsh_clear(PhysicsServer3DRenderingServerHandler& r_h)
+{
+	std::get<2>(r_h).resize(0);
+	std::get<3>(r_h) = 0;
+	std::get<4>(r_h) = 0;
+	std::get<5>(r_h) = 0;
+	std::get<6>(r_h) = 0;
+	std::get<1>(r_h) = 0;
+	std::get<0>(r_h) = RID();
+}
+
+void ps3d_rsh_open(PhysicsServer3DRenderingServerHandler& r_h) { std::get<7>(r_h) = std::get<2>(r_h).ptrw(); }
+
+void ps3d_rsh_close(PhysicsServer3DRenderingServerHandler& r_h) { std::get<7>(r_h) = nullptr; }
+
+void ps3d_rsh_commit_changes(PhysicsServer3DRenderingServerHandler& r_h)
+{
+	Renderer::mesh_surface_update_vertex_region(std::get<0>(r_h), std::get<1>(r_h), 0, std::get<2>(r_h));
+}
+
+void ps3d_rsh_set_vertex(PhysicsServer3DRenderingServerHandler& r_h, int p_vertex_id, const Vector3& p_vertex)
+{
+	ERR_FAIL_NULL(std::get<7>(r_h));
+	float* vertex_buffer =
+		reinterpret_cast<float*>(std::get<7>(r_h) + p_vertex_id * std::get<3>(r_h) + std::get<5>(r_h));
+	*vertex_buffer++ = (float)p_vertex.x;
+	*vertex_buffer++ = (float)p_vertex.y;
+	*vertex_buffer++ = (float)p_vertex.z;
+}
+
+void ps3d_rsh_set_normal(PhysicsServer3DRenderingServerHandler& r_h, int p_vertex_id, const Vector3& p_normal)
+{
+	ERR_FAIL_NULL(std::get<7>(r_h));
+	Vector2 res = p_normal.octahedron_encode();
+	uint32_t value = 0;
+	value |= (uint16_t)CLAMP(res.x * 65535, 0, 65535);
+	value |= (uint16_t)CLAMP(res.y * 65535, 0, 65535) << 16;
+	memcpy(&std::get<7>(r_h)[p_vertex_id * std::get<4>(r_h) + std::get<6>(r_h)], &value, sizeof(uint32_t));
+}
+
+void ps3d_rsh_set_aabb(PhysicsServer3DRenderingServerHandler& r_h, const AABB& p_aabb)
+{
+	Renderer::mesh_set_custom_aabb(std::get<0>(r_h), p_aabb);
+}
+
+#include "servers/display/display_server.h"
+
+#include "core/version_generated.gen.h"
+
+#ifndef MODULE_JOLT_PHYSICS_ENABLED
+
+PhysicsDirectBodyState3D::PhysicsDirectBodyState3D(JoltBody3D* p_body) : body(p_body) {}
+
+Vector3 PhysicsDirectBodyState3D::get_total_gravity() const { return Vector3(); }
+real_t PhysicsDirectBodyState3D::get_total_angular_damp() const { return 0.0; }
+real_t PhysicsDirectBodyState3D::get_total_linear_damp() const { return 0.0; }
+
+Vector3 PhysicsDirectBodyState3D::get_center_of_mass() const { return Vector3(); }
+Vector3 PhysicsDirectBodyState3D::get_center_of_mass_local() const { return Vector3(); }
+Basis PhysicsDirectBodyState3D::get_principal_inertia_axes() const { return Basis(); }
+real_t PhysicsDirectBodyState3D::get_inverse_mass() const { return 0.0; }
+Vector3 PhysicsDirectBodyState3D::get_inverse_inertia() const { return Vector3(); }
+Basis PhysicsDirectBodyState3D::get_inverse_inertia_tensor() const { return Basis(); }
+
+void PhysicsDirectBodyState3D::set_linear_velocity(const Vector3& p_velocity) {}
+Vector3 PhysicsDirectBodyState3D::get_linear_velocity() const { return Vector3(); }
+
+void PhysicsDirectBodyState3D::set_angular_velocity(const Vector3& p_velocity) {}
+Vector3 PhysicsDirectBodyState3D::get_angular_velocity() const { return Vector3(); }
+
+void PhysicsDirectBodyState3D::set_transform(const Transform3D& p_transform) {}
+Transform3D PhysicsDirectBodyState3D::get_transform() const { return Transform3D(); }
+
+Vector3 PhysicsDirectBodyState3D::get_velocity_at_local_position(const Vector3& p_position) const { return Vector3(); }
+
+void PhysicsDirectBodyState3D::apply_central_impulse(const Vector3& p_impulse) {}
+void PhysicsDirectBodyState3D::apply_impulse(const Vector3& p_impulse, const Vector3& p_position) {}
+void PhysicsDirectBodyState3D::apply_torque_impulse(const Vector3& p_impulse) {}
+
+void PhysicsDirectBodyState3D::apply_central_force(const Vector3& p_force) {}
+void PhysicsDirectBodyState3D::apply_force(const Vector3& p_force, const Vector3& p_position) {}
+void PhysicsDirectBodyState3D::apply_torque(const Vector3& p_torque) {}
+
+void PhysicsDirectBodyState3D::add_constant_central_force(const Vector3& p_force) {}
+void PhysicsDirectBodyState3D::add_constant_force(const Vector3& p_force, const Vector3& p_position) {}
+void PhysicsDirectBodyState3D::add_constant_torque(const Vector3& p_torque) {}
+
+void PhysicsDirectBodyState3D::set_constant_force(const Vector3& p_force) {}
+Vector3 PhysicsDirectBodyState3D::get_constant_force() const { return Vector3(); }
+
+void PhysicsDirectBodyState3D::set_constant_torque(const Vector3& p_torque) {}
+Vector3 PhysicsDirectBodyState3D::get_constant_torque() const { return Vector3(); }
+
+void PhysicsDirectBodyState3D::set_sleep_state(bool p_sleep) {}
+bool PhysicsDirectBodyState3D::is_sleeping() const { return false; }
+
+void PhysicsDirectBodyState3D::set_collision_layer(uint32_t p_layer) {}
+uint32_t PhysicsDirectBodyState3D::get_collision_layer() const { return 0; }
+
+void PhysicsDirectBodyState3D::set_collision_mask(uint32_t p_mask) {}
+uint32_t PhysicsDirectBodyState3D::get_collision_mask() const { return 0; }
+
+int PhysicsDirectBodyState3D::get_contact_count() const { return 0; }
+
+Vector3 PhysicsDirectBodyState3D::get_contact_local_position(int p_contact_idx) const { return Vector3(); }
+Vector3 PhysicsDirectBodyState3D::get_contact_local_normal(int p_contact_idx) const { return Vector3(); }
+Vector3 PhysicsDirectBodyState3D::get_contact_impulse(int p_contact_idx) const { return Vector3(); }
+int PhysicsDirectBodyState3D::get_contact_local_shape(int p_contact_idx) const { return 0; }
+Vector3 PhysicsDirectBodyState3D::get_contact_local_velocity_at_position(int p_contact_idx) const { return Vector3(); }
+
+RID PhysicsDirectBodyState3D::get_contact_collider(int p_contact_idx) const { return RID(); }
+Vector3 PhysicsDirectBodyState3D::get_contact_collider_position(int p_contact_idx) const { return Vector3(); }
+int PhysicsDirectBodyState3D::get_contact_collider_shape(int p_contact_idx) const { return 0; }
+Vector3 PhysicsDirectBodyState3D::get_contact_collider_velocity_at_position(int p_contact_idx) const { return Vector3(); }
+
+real_t PhysicsDirectBodyState3D::get_step() const { return 0.0; }
+
+void PhysicsDirectBodyState3D::integrate_forces() {}
+
+PhysicsDirectSpaceState3D* PhysicsDirectBodyState3D::get_space_state() { return nullptr; }
+
+#endif // !MODULE_JOLT_PHYSICS_ENABLED
+
+#include "servers/display/display_server.h"
+
+#include "core/version_generated.gen.h"
+
+#ifndef MODULE_JOLT_PHYSICS_ENABLED
+
+PhysicsDirectSpaceState3D::PhysicsDirectSpaceState3D(JoltSpace3D* p_space) : space(p_space) {}
+
+bool PhysicsDirectSpaceState3D::intersect_ray(
+	const PS3DT::RayParameters& p_parameters, PS3DT::RayResult& r_result)
 {
 	return false;
 }
 
-int PhysicsDirectSpaceState2D::intersect_shape(
-	const PS2DT::ShapeParameters& p_parameters,
-	PS2DT::ShapeResult* r_results, int p_result_max)
+int PhysicsDirectSpaceState3D::intersect_point(
+	const PS3DT::PointParameters& p_point_params,
+	PS3DT::ShapeResult* r_results, int p_result_max)
 {
 	return 0;
 }
 
-bool PhysicsDirectSpaceState2D::cast_motion(
-	const PS2DT::ShapeParameters& p_parameters, real_t& p_closest_safe,
-	real_t& p_closest_unsafe)
+int PhysicsDirectSpaceState3D::intersect_shape(
+	const PS3DT::ShapeParameters& p_shape_params,
+	PS3DT::ShapeResult* r_results, int p_result_max)
+{
+	return 0;
+}
+
+bool PhysicsDirectSpaceState3D::cast_motion(
+	const PS3DT::ShapeParameters& p_shape_params, real_t& r_closest_safe,
+	real_t& r_closest_unsafe, PS3DT::ShapeRestInfo* r_info)
 {
 	return false;
 }
 
-bool PhysicsDirectSpaceState2D::collide_shape(
-	const PS2DT::ShapeParameters& p_parameters, Vector2* r_results,
+bool PhysicsDirectSpaceState3D::collide_shape(
+	const PS3DT::ShapeParameters& p_shape_params, Vector3* r_results,
 	int p_result_max, int& r_result_count)
 {
 	r_result_count = 0;
 	return false;
 }
 
-bool PhysicsDirectSpaceState2D::rest_info(
-	const PS2DT::ShapeParameters& p_parameters,
-	PS2DT::ShapeRestInfo* r_info)
+bool PhysicsDirectSpaceState3D::rest_info(
+	const PS3DT::ShapeParameters& p_shape_params,
+	PS3DT::ShapeRestInfo* r_info)
 {
 	return false;
 }
 
-// GodotStep2D
-
-#define BODY_ISLAND_COUNT_RESERVE 128
-#define BODY_ISLAND_SIZE_RESERVE 512
-#define ISLAND_COUNT_RESERVE 128
-#define ISLAND_SIZE_RESERVE 512
-#define CONSTRAINT_COUNT_RESERVE 1024
-
-static void _step2d_populate_island(GodotStep2D& r_s, GodotBody2D* p_body, LocalVector<GodotBody2D*>& p_body_island,
-	LocalVector<GodotConstraint2D*>& p_constraint_island)
-{
-	p_body->set_island_step(std::get<0>(r_s));
-
-	if (p_body->get_mode() > PS2DE::BODY_MODE_KINEMATIC) {
-		p_body_island.push_back(p_body);
-	}
-
-	for (const Pair<GodotConstraint2D*, int>& E : p_body->get_constraint_list()) {
-		GodotConstraint2D* constraint = E.first;
-		if (constraint->get_island_step() == std::get<0>(r_s)) {
-			continue;
-		}
-		constraint->set_island_step(std::get<0>(r_s));
-		p_constraint_island.push_back(constraint);
-		std::get<5>(r_s).push_back(constraint);
-
-		for (int i = 0; i < constraint->get_body_count(); i++) {
-			if (i == E.second) {
-				continue;
-			}
-			GodotBody2D* other_body = constraint->get_body_ptr()[i];
-			if (other_body->get_island_step() == std::get<0>(r_s)) {
-				continue;
-			}
-			if (other_body->get_mode() == PS2DE::BODY_MODE_STATIC) {
-				continue;
-			}
-			_step2d_populate_island(r_s, other_body, p_body_island, p_constraint_island);
-		}
-	}
-}
-
-static void _step2d_pre_solve_island(const GodotStep2D& r_s, LocalVector<GodotConstraint2D*>& p_constraint_island)
-{
-	uint32_t constraint_count = p_constraint_island.size();
-	uint32_t valid_constraint_count = 0;
-	for (uint32_t constraint_index = 0; constraint_index < constraint_count; ++constraint_index) {
-		GodotConstraint2D* constraint = p_constraint_island[constraint_index];
-		if (p_constraint_island[constraint_index]->pre_solve(std::get<2>(r_s))) {
-			p_constraint_island[valid_constraint_count++] = constraint;
-		}
-	}
-	p_constraint_island.resize(valid_constraint_count);
-}
-
-static void _step2d_check_suspend(const GodotStep2D& r_s, LocalVector<GodotBody2D*>& p_body_island)
-{
-	bool can_sleep = true;
-
-	uint32_t body_count = p_body_island.size();
-	for (uint32_t body_index = 0; body_index < body_count; ++body_index) {
-		GodotBody2D* body = p_body_island[body_index];
-
-		if (!body->sleep_test(std::get<2>(r_s))) {
-			can_sleep = false;
-		}
-	}
-
-	// Put all to sleep or wake up everyone.
-	for (uint32_t body_index = 0; body_index < body_count; ++body_index) {
-		GodotBody2D* body = p_body_island[body_index];
-
-		bool active = body->is_active();
-
-		if (active == can_sleep) {
-			body->set_active(!can_sleep);
-		}
-	}
-}
-
-void step2d_step(GodotStep2D& r_s, GodotSpace2D* p_space, real_t p_delta)
-{
-	p_space->lock();
-
-	p_space->setup();
-
-	p_space->set_last_step(p_delta);
-
-	std::get<1>(r_s) = p_space->get_solver_iterations();
-	std::get<2>(r_s) = p_delta;
-
-	const SelfList<GodotBody2D>::List* body_list = &p_space->get_active_body_list();
-
-	/* INTEGRATE FORCES */
-
-	uint64_t profile_begtime = OS::get_ticks_usec();
-	uint64_t profile_endtime = 0;
-
-	int active_count = 0;
-
-	const SelfList<GodotBody2D>* b = body_list->first();
-	while (b) {
-		b->self()->integrate_forces(p_delta);
-		b = b->next();
-		active_count++;
-	}
-
-	p_space->set_active_objects(active_count);
-
-	p_space->update();
-
-	{
-		profile_endtime = OS::get_ticks_usec();
-		p_space->set_elapsed_time(
-			GodotSpace2D::ELAPSED_TIME_INTEGRATE_FORCES, profile_endtime - profile_begtime);
-		profile_begtime = profile_endtime;
-	}
-
-	/* GENERATE CONSTRAINT ISLANDS FOR MOVING AREAS */
-
-	uint32_t island_count = 0;
-
-	const SelfList<GodotArea2D>::List& aml = p_space->get_moved_area_list();
-
-	while (aml.first()) {
-		for (GodotConstraint2D* E : aml.first()->self()->get_constraints()) {
-			GodotConstraint2D* constraint = E;
-			if (constraint->get_island_step() == std::get<0>(r_s)) {
-				continue;
-			}
-			constraint->set_island_step(std::get<0>(r_s));
-
-			++island_count;
-			if (std::get<4>(r_s).size() < island_count) {
-				std::get<4>(r_s).resize(island_count);
-			}
-			LocalVector<GodotConstraint2D*>& constraint_island =
-				std::get<4>(r_s)[island_count - 1];
-			constraint_island.clear();
-
-			std::get<5>(r_s).push_back(constraint);
-			constraint_island.push_back(constraint);
-		}
-		p_space->area_remove_from_moved_list(
-			(SelfList<GodotArea2D>*)aml.first());
-	}
-
-	/* GENERATE CONSTRAINT ISLANDS FOR ACTIVE RIGID BODIES */
-
-	b = body_list->first();
-
-	uint32_t body_island_count = 0;
-
-	while (b) {
-		GodotBody2D* body = b->self();
-
-		if (body->get_island_step() != std::get<0>(r_s)) {
-			++body_island_count;
-			if (std::get<3>(r_s).size() < body_island_count) {
-				std::get<3>(r_s).resize(body_island_count);
-			}
-			LocalVector<GodotBody2D*>& body_island = std::get<3>(r_s)[body_island_count - 1];
-			body_island.clear();
-			body_island.reserve(BODY_ISLAND_SIZE_RESERVE);
-
-			++island_count;
-			if (std::get<4>(r_s).size() < island_count) {
-				std::get<4>(r_s).resize(island_count);
-			}
-			LocalVector<GodotConstraint2D*>& constraint_island =
-				std::get<4>(r_s)[island_count - 1];
-			constraint_island.clear();
-			constraint_island.reserve(ISLAND_SIZE_RESERVE);
-
-			_step2d_populate_island(r_s, body, body_island, constraint_island);
-
-			if (body_island.is_empty()) {
-				--body_island_count;
-			}
-
-			if (constraint_island.is_empty()) {
-				--island_count;
-			}
-		}
-		b = b->next();
-	}
-
-	p_space->set_island_count((int)island_count);
-
-	{
-		profile_endtime = OS::get_ticks_usec();
-		p_space->set_elapsed_time(
-			GodotSpace2D::ELAPSED_TIME_GENERATE_ISLANDS, profile_endtime - profile_begtime);
-		profile_begtime = profile_endtime;
-	}
-
-	/* SETUP CONSTRAINTS / PROCESS COLLISIONS */
-
-	uint32_t total_constraint_count = std::get<5>(r_s).size();
-	for (uint32_t c_idx = 0; c_idx < total_constraint_count; ++c_idx) {
-		std::get<5>(r_s)[c_idx]->setup(p_delta);
-	}
-
-	{
-		profile_endtime = OS::get_ticks_usec();
-		p_space->set_elapsed_time(
-			GodotSpace2D::ELAPSED_TIME_SETUP_CONSTRAINTS, profile_endtime - profile_begtime);
-		profile_begtime = profile_endtime;
-	}
-
-	/* PRE-SOLVE CONSTRAINT ISLANDS */
-
-	for (uint32_t island_index = 0; island_index < island_count; ++island_index) {
-		_step2d_pre_solve_island(r_s, std::get<4>(r_s)[island_index]);
-	}
-
-	/* SOLVE CONSTRAINT ISLANDS */
-
-	int iterations = std::get<1>(r_s);
-	for (int iter = 0; iter < iterations; ++iter) {
-		for (uint32_t island_index = 0; island_index < island_count; ++island_index) {
-			LocalVector<GodotConstraint2D*>& ci = std::get<4>(r_s)[island_index];
-			for (uint32_t c_idx = 0; c_idx < ci.size(); ++c_idx) {
-				ci[c_idx]->solve(p_delta);
-			}
-		}
-	}
-
-	{
-		profile_endtime = OS::get_ticks_usec();
-		p_space->set_elapsed_time(
-			GodotSpace2D::ELAPSED_TIME_SOLVE_CONSTRAINTS, profile_endtime - profile_begtime);
-		profile_begtime = profile_endtime;
-	}
-
-	/* INTEGRATE VELOCITIES */
-
-	b = body_list->first();
-	while (b) {
-		const SelfList<GodotBody2D>* n = b->next();
-		b->self()->integrate_velocities(p_delta);
-		b = n;
-	}
-
-	/* SLEEP / WAKE UP ISLANDS */
-
-	for (uint32_t island_index = 0; island_index < body_island_count; ++island_index) {
-		_step2d_check_suspend(r_s, std::get<3>(r_s)[island_index]);
-	}
-
-	{
-		profile_endtime = OS::get_ticks_usec();
-		p_space->set_elapsed_time(
-			GodotSpace2D::ELAPSED_TIME_INTEGRATE_VELOCITIES, profile_endtime - profile_begtime);
-	}
-
-	std::get<5>(r_s).clear();
-
-	p_space->unlock();
-	std::get<0>(r_s)++;
-}
-
-GodotStep2D* step2d_alloc()
-{
-	GodotStep2D* s = memnew(GodotStep2D);
-	std::get<0>(*s) = 1;
-	std::get<3>(*s).reserve(BODY_ISLAND_COUNT_RESERVE);
-	std::get<4>(*s).reserve(ISLAND_COUNT_RESERVE);
-	std::get<5>(*s).reserve(CONSTRAINT_COUNT_RESERVE);
-	return s;
-}
-
-#include "servers/display/display_server.h"
-
-// --- GodotCollisionObject2D ---
-
-void GodotCollisionObject2D::add_shape(GodotShape2D *p_shape, const Transform2D &p_transform, bool p_disabled) {
-	Shape s;
-	std::get<4>(s) = p_shape;
-	std::get<0>(s) = p_transform;
-	std::get<1>(s) = std::get<0>(s).affine_inverse();
-	std::get<2>(s) = 0; //needs update
-	std::get<5>(s) = p_disabled;
-	std::get<6>(s) = false;
-	std::get<7>(s) = 0;
-	std::get<8>(s) = Vector2(0, 1);
-	shapes.push_back(s);
-	p_shape->add_owner(this);
-
-	if (!pending_shape_update_list.in_list()) {
-		if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
-			server->pending_shape_update_list.add(&pending_shape_update_list);
-		}
-	}
-}
-
-void GodotCollisionObject2D::set_shape(int p_index, GodotShape2D *p_shape) {
-	ERR_FAIL_INDEX(p_index, shapes.size());
-	std::get<4>(shapes[p_index])->remove_owner(this);
-	std::get<4>(shapes.write[p_index]) = p_shape;
-
-	p_shape->add_owner(this);
-
-	if (!pending_shape_update_list.in_list()) {
-		if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
-			server->pending_shape_update_list.add(&pending_shape_update_list);
-		}
-	}
-}
-
-void GodotCollisionObject2D::set_shape_transform(int p_index, const Transform2D &p_transform) {
-	ERR_FAIL_INDEX(p_index, shapes.size());
-
-	std::get<0>(shapes.write[p_index]) = p_transform;
-	std::get<1>(shapes.write[p_index]) = p_transform.affine_inverse();
-
-	if (!pending_shape_update_list.in_list()) {
-		if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
-			server->pending_shape_update_list.add(&pending_shape_update_list);
-		}
-	}
-}
-
-void GodotCollisionObject2D::set_shape_disabled(int p_idx, bool p_disabled) {
-	ERR_FAIL_INDEX(p_idx, shapes.size());
-
-	GodotCollisionObject2D::Shape &shape = shapes.write[p_idx];
-	if (std::get<5>(shape) == p_disabled) {
-		return;
-	}
-
-	std::get<5>(shape) = p_disabled;
-
-	if (!space) {
-		return;
-	}
-
-	if (p_disabled && std::get<2>(shape) != 0) {
-		bp2d_remove(*space->get_broadphase(), std::get<2>(shape));
-		std::get<2>(shape) = 0;
-		if (!pending_shape_update_list.in_list()) {
-			if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
-				server->pending_shape_update_list.add(&pending_shape_update_list);
-			}
-		}
-	} else if (!p_disabled && std::get<2>(shape) == 0) {
-		if (!pending_shape_update_list.in_list()) {
-			if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
-				server->pending_shape_update_list.add(&pending_shape_update_list);
-			}
-		}
-	}
-}
-
-void GodotCollisionObject2D::remove_shape(GodotShape2D *p_shape) {
-	//remove a shape, all the times it appears
-	for (int i = 0; i < shapes.size(); i++) {
-		if (std::get<4>(shapes[i]) == p_shape) {
-			remove_shape(i);
-			i--;
-		}
-	}
-}
-
-void GodotCollisionObject2D::remove_shape(int p_index) {
-	//remove anything from shape to be erased to end, so subindices don't change
-	ERR_FAIL_INDEX(p_index, shapes.size());
-	for (int i = p_index; i < shapes.size(); i++) {
-		if (std::get<2>(shapes[i]) == 0) {
-			continue;
-		}
-		//should never get here with a null owner
-		bp2d_remove(*space->get_broadphase(), std::get<2>(shapes[i]));
-		std::get<2>(shapes.write[i]) = 0;
-	}
-	std::get<4>(shapes[p_index])->remove_owner(this);
-	shapes.remove_at(p_index);
-
-	if (!pending_shape_update_list.in_list()) {
-		if (GodotPhysicsServer2D *server = PhysicsServer2D::get_driver()) {
-			server->pending_shape_update_list.add(&pending_shape_update_list);
-		}
-	}
-}
-
-void GodotCollisionObject2D::_set_static(bool p_static) {
-	if (_static == p_static) {
-		return;
-	}
-	_static = p_static;
-
-	if (!space) {
-		return;
-	}
-	for (int i = 0; i < get_shape_count(); i++) {
-		const Shape &s = shapes[i];
-		if (std::get<2>(s) > 0) {
-			bp2d_set_static(*space->get_broadphase(), std::get<2>(s), _static);
-		}
-	}
-}
-
-void GodotCollisionObject2D::_unregister_shapes() {
-	for (int i = 0; i < shapes.size(); i++) {
-		Shape &s = shapes.write[i];
-		if (std::get<2>(s) > 0) {
-			bp2d_remove(*space->get_broadphase(), std::get<2>(s));
-			std::get<2>(s) = 0;
-		}
-	}
-}
-
-void GodotCollisionObject2D::_update_shapes() {
-	if (!space) {
-		return;
-	}
-
-	for (int i = 0; i < shapes.size(); i++) {
-		Shape &s = shapes.write[i];
-		if (std::get<5>(s)) {
-			continue;
-		}
-
-		//not quite correct, should compute the next matrix..
-		Rect2 shape_aabb = std::get<4>(s)->get_aabb();
-		Transform2D xform = transform * std::get<0>(s);
-		shape_aabb = xform.xform(shape_aabb);
-		shape_aabb.grow_by((std::get<3>(s).size.x + std::get<3>(s).size.y) * 0.5 * 0.05);
-		std::get<3>(s) = shape_aabb;
-
-		if (std::get<2>(s) == 0) {
-			std::get<2>(s) = bp2d_create(*space->get_broadphase(), this, i, shape_aabb, _static);
-			bp2d_set_static(*space->get_broadphase(), std::get<2>(s), _static);
-		}
-
-		bp2d_move(*space->get_broadphase(), std::get<2>(s), shape_aabb);
-	}
-}
-
-void GodotCollisionObject2D::_update_shapes_with_motion(const Vector2 &p_motion) {
-	if (!space) {
-		return;
-	}
-
-	for (int i = 0; i < shapes.size(); i++) {
-		Shape &s = shapes.write[i];
-		if (std::get<5>(s)) {
-			continue;
-		}
-
-		//not quite correct, should compute the next matrix..
-		Rect2 shape_aabb = std::get<4>(s)->get_aabb();
-		Transform2D xform = transform * std::get<0>(s);
-		shape_aabb = xform.xform(shape_aabb);
-		shape_aabb = shape_aabb.merge(Rect2(shape_aabb.position + p_motion, shape_aabb.size)); //use motion
-		std::get<3>(s) = shape_aabb;
-
-		if (std::get<2>(s) == 0) {
-			std::get<2>(s) = bp2d_create(*space->get_broadphase(), this, i, shape_aabb, _static);
-			bp2d_set_static(*space->get_broadphase(), std::get<2>(s), _static);
-		}
-
-		bp2d_move(*space->get_broadphase(), std::get<2>(s), shape_aabb);
-	}
-}
-
-void GodotCollisionObject2D::_set_space(GodotSpace2D *p_space) {
-	GodotSpace2D *old_space = space;
-	space = p_space;
-
-	if (old_space) {
-		old_space->remove_object(this);
-
-		for (int i = 0; i < shapes.size(); i++) {
-			Shape &s = shapes.write[i];
-			if (std::get<2>(s)) {
-				bp2d_remove(*old_space->get_broadphase(), std::get<2>(s));
-				std::get<2>(s) = 0;
-			}
-		}
-	}
-
-	if (space) {
-		space->add_object(this);
-		_update_shapes();
-	}
-}
-
-void GodotCollisionObject2D::_shape_changed() {
-	_update_shapes();
-	_shapes_changed();
-}
-
-GodotCollisionObject2D::GodotCollisionObject2D(Type p_type) :
-		pending_shape_update_list(this) {
-	type = p_type;
-}
-
-// --- GodotArea2D ---
-
-GodotArea2D::BodyKey GodotArea2D::_make_body_key(GodotBody2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape)
-{
-	return BodyKey(p_body->get_self().get_id(), Pair<uint32_t, uint32_t>(p_body_shape, p_area_shape));
-}
-
-GodotArea2D::BodyKey GodotArea2D::_make_body_key(GodotArea2D* p_body, uint32_t p_body_shape, uint32_t p_area_shape)
-{
-	return BodyKey(p_body->get_self().get_id(), Pair<uint32_t, uint32_t>(p_body_shape, p_area_shape));
-}
-
-void GodotArea2D::_shapes_changed()
-{
-	if (!moved_list.in_list() && get_space()) {
-		get_space()->area_add_to_moved_list(&moved_list);
-	}
-}
-
-void GodotArea2D::set_transform(const Transform2D& p_transform)
-{
-	if (!moved_list.in_list() && get_space()) {
-		get_space()->area_add_to_moved_list(&moved_list);
-	}
-
-	_set_transform(p_transform);
-	_set_inv_transform(p_transform.affine_inverse());
-}
-
-void GodotArea2D::set_space(GodotSpace2D* p_space)
-{
-	if (get_space()) {
-		if (monitor_query_list.in_list()) {
-			get_space()->area_remove_from_monitor_query_list(&monitor_query_list);
-		}
-		if (moved_list.in_list()) {
-			get_space()->area_remove_from_moved_list(&moved_list);
-		}
-	}
-
-	monitored_bodies.clear();
-	monitored_areas.clear();
-
-	_set_space(p_space);
-
-	if (!moved_list.in_list() && get_space()) {
-		get_space()->area_add_to_moved_list(&moved_list);
-	}
-}
-
-void GodotArea2D::_set_space_override_mode(
-	PS2DE::AreaSpaceOverrideMode& r_mode, PS2DE::AreaSpaceOverrideMode p_new_mode)
-{
-	bool do_override = p_new_mode != PS2DE::AREA_SPACE_OVERRIDE_DISABLED;
-	if (do_override == (r_mode != PS2DE::AREA_SPACE_OVERRIDE_DISABLED)) {
-		return;
-	}
-	_unregister_shapes();
-	r_mode = p_new_mode;
-	_shape_changed();
-}
-
-void GodotArea2D::_queue_monitor_update()
-{
-	ERR_FAIL_NULL(get_space());
-
-	if (!monitor_query_list.in_list()) {
-		get_space()->area_add_to_monitor_query_list(&monitor_query_list);
-	}
-}
-
-void GodotArea2D::set_monitorable(bool p_monitorable)
-{
-	if (monitorable == p_monitorable) {
-		return;
-	}
-
-	monitorable = p_monitorable;
-	_set_static(!monitorable);
-	_shapes_changed();
-}
-
-void GodotArea2D::compute_gravity(const Vector2& p_position, Vector2& r_gravity) const
-{
-	if (is_gravity_point()) {
-		const real_t gr_unit_dist = get_gravity_point_unit_distance();
-		Vector2 v = get_transform().xform(get_gravity_vector()) - p_position;
-		if (gr_unit_dist > 0) {
-			const real_t v_length_sq = v.length_squared();
-			if (v_length_sq > 0) {
-				const real_t gravity_strength =
-					get_gravity() * gr_unit_dist * gr_unit_dist / v_length_sq;
-				r_gravity = v.normalized() * gravity_strength;
-			}
-			else {
-				r_gravity = Vector2();
-			}
-		}
-		else {
-			r_gravity = v.normalized() * get_gravity();
-		}
-	}
-	else {
-		r_gravity = get_gravity_vector() * get_gravity();
-	}
-}
-
-GodotArea2D::GodotArea2D()
-	: GodotCollisionObject2D(TYPE_AREA), monitor_query_list(this), moved_list(this)
-{
-	_set_static(true); // areas are not active by default
-}
-
-GodotArea2D::~GodotArea2D() {}
-
-void GodotArea2D::call_queries() {}
-
-// --- GodotBody2D ---
-
-void GodotBody2D::_mass_properties_changed()
-{
-	if (get_space() && !mass_properties_update_list.in_list()) {
-		get_space()->body_add_to_mass_properties_update_list(&mass_properties_update_list);
-	}
-}
-
-void GodotBody2D::update_mass_properties()
-{
-	switch (mode) {
-	case PS2DE::BODY_MODE_RIGID: {
-		real_t total_area = 0;
-		for (int i = 0; i < get_shape_count(); i++) {
-			if (is_shape_disabled(i)) {
-				continue;
-			}
-			total_area += get_shape_aabb(i).get_area();
-		}
-
-		if (calculate_center_of_mass) {
-			center_of_mass_local = Vector2();
-
-			if (total_area != 0.0) {
-				for (int i = 0; i < get_shape_count(); i++) {
-					if (is_shape_disabled(i)) {
-						continue;
-					}
-
-					real_t area = get_shape_aabb(i).get_area();
-
-					real_t mass_new = area * mass / total_area;
-
-					// NOTE: we assume that the shape origin is also its center of mass.
-					center_of_mass_local += mass_new * get_shape_transform(i).get_origin();
-				}
-
-				center_of_mass_local /= mass;
-			}
-		}
-
-		if (calculate_inertia) {
-			inertia = 0;
-
-			for (int i = 0; i < get_shape_count(); i++) {
-				if (is_shape_disabled(i)) {
-					continue;
-				}
-
-				const GodotShape2D* shape = get_shape(i);
-
-				real_t area = get_shape_aabb(i).get_area();
-				if (area == 0.0) {
-					continue;
-				}
-
-				real_t mass_new = area * mass / total_area;
-
-				Transform2D mtx = get_shape_transform(i);
-				Vector2 scale = mtx.get_scale();
-				Vector2 shape_origin = mtx.get_origin() - center_of_mass_local;
-				inertia += shape->get_moment_of_inertia(mass_new, scale) +
-						   mass_new * shape_origin.length_squared();
-			}
-		}
-
-		_inv_inertia = inertia > 0.0 ? (1.0 / inertia) : 0.0;
-
-		if (mass) {
-			_inv_mass = 1.0 / mass;
-		}
-		else {
-			_inv_mass = 0;
-		}
-
-	} break;
-	case PS2DE::BODY_MODE_KINEMATIC:
-	case PS2DE::BODY_MODE_STATIC: {
-		_inv_inertia = 0;
-		_inv_mass = 0;
-	} break;
-	case PS2DE::BODY_MODE_RIGID_LINEAR: {
-		_inv_inertia = 0;
-		_inv_mass = 1.0 / mass;
-
-	} break;
-	}
-
-	_update_transform_dependent();
-}
-
-void GodotBody2D::reset_mass_properties()
-{
-	calculate_inertia = true;
-	calculate_center_of_mass = true;
-	_mass_properties_changed();
-}
-
-void GodotBody2D::set_active(bool p_active)
-{
-	if (active == p_active) {
-		return;
-	}
-
-	active = p_active;
-
-	if (active) {
-		if (mode == PS2DE::BODY_MODE_STATIC) {
-			// Static bodies can't be active.
-			active = false;
-		}
-		else if (get_space()) {
-			get_space()->body_add_to_active_list(&active_list);
-		}
-	}
-	else if (get_space()) {
-		get_space()->body_remove_from_active_list(&active_list);
-	}
-}
-
-void GodotBody2D::set_mode(PS2DE::BodyMode p_mode)
-{
-	PS2DE::BodyMode prev = mode;
-	mode = p_mode;
-
-	switch (p_mode) {
-	case PS2DE::BODY_MODE_STATIC:
-	case PS2DE::BODY_MODE_KINEMATIC: {
-		_set_inv_transform(get_transform().affine_inverse());
-		_inv_mass = 0;
-		_inv_inertia = 0;
-		_set_static(p_mode == PS2DE::BODY_MODE_STATIC);
-		set_active(p_mode == PS2DE::BODY_MODE_KINEMATIC && contacts.size());
-		linear_velocity = Vector2();
-		angular_velocity = 0;
-		if (mode == PS2DE::BODY_MODE_KINEMATIC && prev != mode) {
-			first_time_kinematic = true;
-		}
-	} break;
-	case PS2DE::BODY_MODE_RIGID: {
-		_inv_mass = mass > 0 ? (1.0 / mass) : 0;
-		if (!calculate_inertia) {
-			_inv_inertia = 1.0 / inertia;
-		}
-		_mass_properties_changed();
-		_set_static(false);
-		set_active(true);
-
-	} break;
-	case PS2DE::BODY_MODE_RIGID_LINEAR: {
-		_inv_mass = mass > 0 ? (1.0 / mass) : 0;
-		_inv_inertia = 0;
-		angular_velocity = 0;
-		_set_static(false);
-		set_active(true);
-	}
-	}
-}
-
-PS2DE::BodyMode GodotBody2D::get_mode() const { return mode; }
-
-void GodotBody2D::_shapes_changed()
-{
-	_mass_properties_changed();
-	wakeup();
-	wakeup_neighbours();
-}
-
-void GodotBody2D::set_space(GodotSpace2D* p_space)
-{
-	if (get_space()) {
-		wakeup_neighbours();
-
-		if (mass_properties_update_list.in_list()) {
-			get_space()->body_remove_from_mass_properties_update_list(&mass_properties_update_list);
-		}
-		if (active_list.in_list()) {
-			get_space()->body_remove_from_active_list(&active_list);
-		}
-		if (direct_state_query_list.in_list()) {
-			get_space()->body_remove_from_state_query_list(&direct_state_query_list);
-		}
-	}
-
-	_set_space(p_space);
-
-	if (get_space()) {
-		_mass_properties_changed();
-
-		if (active && !active_list.in_list()) {
-			get_space()->body_add_to_active_list(&active_list);
-		}
-	}
-}
-
-void GodotBody2D::_update_transform_dependent()
-{
-	center_of_mass = get_transform().basis_xform(center_of_mass_local);
-}
-
-void GodotBody2D::wakeup_neighbours()
-{
-	for (const Pair<GodotConstraint2D*, int>& E : constraint_list) {
-		const GodotConstraint2D* c = E.first;
-		GodotBody2D** n = c->get_body_ptr();
-		int bc = c->get_body_count();
-
-		for (int i = 0; i < bc; i++) {
-			if (i == E.second) {
-				continue;
-			}
-			GodotBody2D* b = n[i];
-			if (b->mode < PS2DE::BODY_MODE_RIGID) {
-				continue;
-			}
-
-			if (!b->is_active()) {
-				b->set_active(true);
-			}
-		}
-	}
-}
-
-bool GodotBody2D::sleep_test(real_t p_step)
-{
-	if (mode == PS2DE::BODY_MODE_STATIC || mode == PS2DE::BODY_MODE_KINEMATIC) {
-		return true;
-	}
-	else if (!can_sleep) {
-		return false;
-	}
-
-	ERR_FAIL_NULL_V(get_space(), true);
-
-	if (Math::abs(angular_velocity) < get_space()->get_body_angular_velocity_sleep_threshold() &&
-		Math::abs(linear_velocity.length_squared()) <
-			get_space()->get_body_linear_velocity_sleep_threshold() *
-				get_space()->get_body_linear_velocity_sleep_threshold()) {
-		still_time += p_step;
-
-		return still_time > get_space()->get_body_time_to_sleep();
-	}
-	else {
-		still_time = 0;
-		return false;
-	}
-}
-
-PhysicsDirectBodyState2D* GodotBody2D::get_direct_state()
-{
-	if (!direct_state) {
-		direct_state = memnew(PhysicsDirectBodyState2D(this));
-	}
-	return direct_state;
-}
-
-GodotBody2D::GodotBody2D()
-	: GodotCollisionObject2D(TYPE_BODY), active_list(this), mass_properties_update_list(this),
-	  direct_state_query_list(this)
-{
-	_set_static(false);
-}
-
-GodotBody2D::~GodotBody2D() { memdelete(direct_state); }
-
-void GodotBody2D::integrate_forces(real_t p_step)
-{
-	if (mode == PS2DE::BODY_MODE_STATIC) {
-		return;
-	}
-	ERR_FAIL_NULL(get_space());
-	GodotArea2D* def_area = get_space()->get_default_area();
-	if (def_area) {
-		def_area->compute_gravity(get_transform().get_origin(), gravity);
-		gravity *= gravity_scale;
-		total_linear_damp = linear_damp + def_area->get_linear_damp();
-		total_angular_damp = angular_damp + def_area->get_angular_damp();
-	} else {
-		gravity = Vector2(0, 980.0f) * gravity_scale;
-		total_linear_damp = linear_damp;
-		total_angular_damp = angular_damp;
-	}
-
-	prev_linear_velocity = linear_velocity;
-	prev_angular_velocity = angular_velocity;
-	biased_linear_velocity = Vector2();
-	biased_angular_velocity = 0.0;
-
-	if (!omit_force_integration && (mode == PS2DE::BODY_MODE_RIGID || mode == PS2DE::BODY_MODE_RIGID_LINEAR)) {
-		linear_velocity += (gravity + (applied_force + constant_force) * _inv_mass) * p_step;
-		if (mode == PS2DE::BODY_MODE_RIGID) {
-			angular_velocity += ((applied_torque + constant_torque) * _inv_inertia) * p_step;
-		}
-		real_t ldamp = MAX((real_t)0.0, (real_t)1.0 - p_step * total_linear_damp);
-		real_t adamp = MAX((real_t)0.0, (real_t)1.0 - p_step * total_angular_damp);
-		linear_velocity *= ldamp;
-		angular_velocity *= adamp;
-	}
-
-	applied_force = Vector2();
-	applied_torque = 0.0;
-	contact_count = 0;
-
-	_update_shapes_with_motion(linear_velocity * p_step);
-}
-
-void GodotBody2D::integrate_velocities(real_t p_step)
-{
-	if (mode == PS2DE::BODY_MODE_STATIC) {
-		return;
-	}
-	if (mode == PS2DE::BODY_MODE_KINEMATIC) {
-		_update_shapes();
-		return;
-	}
-	Vector2 total_lv = linear_velocity + biased_linear_velocity;
-	real_t total_av = angular_velocity + biased_angular_velocity;
-	real_t new_rot = get_transform().get_rotation() + total_av * p_step;
-	Vector2 new_pos = get_transform().get_origin() + total_lv * p_step;
-	Transform2D next_xform(new_rot, get_transform().get_scale(), get_transform().get_skew(), new_pos);
-	_set_transform(next_xform);
-	_set_inv_transform(next_xform.affine_inverse());
-	_update_transform_dependent();
-}
-
-void GodotBody2D::call_queries() {}
-
-// --- PhysicsDirectBodyState2D ---
-
-PhysicsDirectBodyState2D::PhysicsDirectBodyState2D(GodotBody2D* p_body) : body(p_body) {}
-
-Vector2 PhysicsDirectBodyState2D::get_total_gravity() const { return body->gravity; }
-
-real_t PhysicsDirectBodyState2D::get_total_angular_damp() const
-{
-	return body->total_angular_damp;
-}
-
-real_t PhysicsDirectBodyState2D::get_total_linear_damp() const
-{
-	return body->total_linear_damp;
-}
-
-Vector2 PhysicsDirectBodyState2D::get_center_of_mass() const
-{
-	return body->get_center_of_mass();
-}
-
-Vector2 PhysicsDirectBodyState2D::get_center_of_mass_local() const
-{
-	return body->get_center_of_mass_local();
-}
-
-real_t PhysicsDirectBodyState2D::get_inverse_mass() const { return body->get_inv_mass(); }
-
-real_t PhysicsDirectBodyState2D::get_inverse_inertia() const
-{
-	return body->get_inv_inertia();
-}
-
-void PhysicsDirectBodyState2D::set_linear_velocity(const Vector2& p_velocity)
-{
-	body->wakeup();
-	body->set_linear_velocity(p_velocity);
-}
-
-Vector2 PhysicsDirectBodyState2D::get_linear_velocity() const
-{
-	return body->get_linear_velocity();
-}
-
-void PhysicsDirectBodyState2D::set_angular_velocity(real_t p_velocity)
-{
-	body->wakeup();
-	body->set_angular_velocity(p_velocity);
-}
-
-real_t PhysicsDirectBodyState2D::get_angular_velocity() const
-{
-	return body->get_angular_velocity();
-}
-
-void PhysicsDirectBodyState2D::set_transform(const Transform2D& p_transform)
-{
-	body->wakeup();
-	body->_set_transform(p_transform);
-	body->_set_inv_transform(p_transform.affine_inverse());
-	body->_update_transform_dependent();
-}
-
-Transform2D PhysicsDirectBodyState2D::get_transform() const { return body->get_transform(); }
-
-Vector2 PhysicsDirectBodyState2D::get_velocity_at_local_position(
-	const Vector2& p_position) const
-{
-	return body->get_velocity_in_local_point(p_position);
-}
-
-void PhysicsDirectBodyState2D::apply_central_impulse(const Vector2& p_impulse)
-{
-	body->wakeup();
-	body->apply_central_impulse(p_impulse);
-}
-
-void PhysicsDirectBodyState2D::apply_impulse(
-	const Vector2& p_impulse, const Vector2& p_position)
-{
-	body->wakeup();
-	body->apply_impulse(p_impulse, p_position);
-}
-
-void PhysicsDirectBodyState2D::apply_torque_impulse(real_t p_torque)
-{
-	body->wakeup();
-	body->apply_torque_impulse(p_torque);
-}
-
-void PhysicsDirectBodyState2D::apply_central_force(const Vector2& p_force)
-{
-	body->wakeup();
-	body->apply_central_force(p_force);
-}
-
-void PhysicsDirectBodyState2D::apply_force(const Vector2& p_force, const Vector2& p_position)
-{
-	body->wakeup();
-	body->apply_force(p_force, p_position);
-}
-
-void PhysicsDirectBodyState2D::apply_torque(real_t p_torque)
-{
-	body->wakeup();
-	body->apply_torque(p_torque);
-}
-
-void PhysicsDirectBodyState2D::add_constant_central_force(const Vector2& p_force)
-{
-	body->wakeup();
-	body->add_constant_central_force(p_force);
-}
-
-void PhysicsDirectBodyState2D::add_constant_force(
-	const Vector2& p_force, const Vector2& p_position)
-{
-	body->wakeup();
-	body->add_constant_force(p_force, p_position);
-}
-
-void PhysicsDirectBodyState2D::add_constant_torque(real_t p_torque)
-{
-	body->wakeup();
-	body->add_constant_torque(p_torque);
-}
-
-void PhysicsDirectBodyState2D::set_constant_force(const Vector2& p_force)
-{
-	if (!p_force.is_zero_approx()) {
-		body->wakeup();
-	}
-	body->set_constant_force(p_force);
-}
-
-Vector2 PhysicsDirectBodyState2D::get_constant_force() const
-{
-	return body->get_constant_force();
-}
-
-void PhysicsDirectBodyState2D::set_constant_torque(real_t p_torque)
-{
-	if (!Math::is_zero_approx(p_torque)) {
-		body->wakeup();
-	}
-	body->set_constant_torque(p_torque);
-}
-
-real_t PhysicsDirectBodyState2D::get_constant_torque() const
-{
-	return body->get_constant_torque();
-}
-
-void PhysicsDirectBodyState2D::set_sleep_state(bool p_enable) { body->set_active(!p_enable); }
-
-bool PhysicsDirectBodyState2D::is_sleeping() const { return !body->is_active(); }
-
-void PhysicsDirectBodyState2D::set_collision_layer(uint32_t p_layer)
-{
-	body->set_collision_layer(p_layer);
-}
-
-uint32_t PhysicsDirectBodyState2D::get_collision_layer() const
-{
-	return body->get_collision_layer();
-}
-
-void PhysicsDirectBodyState2D::set_collision_mask(uint32_t p_mask)
-{
-	body->set_collision_mask(p_mask);
-}
-
-uint32_t PhysicsDirectBodyState2D::get_collision_mask() const
-{
-	return body->get_collision_mask();
-}
-
-int PhysicsDirectBodyState2D::get_contact_count() const { return body->contact_count; }
-
-Vector2 PhysicsDirectBodyState2D::get_contact_local_position(int p_contact_idx) const
-{
-	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<0>(body->contacts[p_contact_idx]);
-}
-
-Vector2 PhysicsDirectBodyState2D::get_contact_local_normal(int p_contact_idx) const
-{
-	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<1>(body->contacts[p_contact_idx]);
-}
-
-int PhysicsDirectBodyState2D::get_contact_local_shape(int p_contact_idx) const
-{
-	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, -1);
-	return std::get<4>(body->contacts[p_contact_idx]);
-}
-
-Vector2 PhysicsDirectBodyState2D::get_contact_local_velocity_at_position(
-	int p_contact_idx) const
-{
-	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<2>(body->contacts[p_contact_idx]);
-}
-
-RID PhysicsDirectBodyState2D::get_contact_collider(int p_contact_idx) const
-{
-	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, RID());
-	return std::get<7>(body->contacts[p_contact_idx]);
-}
-
-Vector2 PhysicsDirectBodyState2D::get_contact_collider_position(int p_contact_idx) const
-{
-	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<5>(body->contacts[p_contact_idx]);
-}
-
-int PhysicsDirectBodyState2D::get_contact_collider_shape(int p_contact_idx) const
-{
-	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, 0);
-	return std::get<6>(body->contacts[p_contact_idx]);
-}
-
-Vector2 PhysicsDirectBodyState2D::get_contact_collider_velocity_at_position(
-	int p_contact_idx) const
-{
-	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<8>(body->contacts[p_contact_idx]);
-}
-
-Vector2 PhysicsDirectBodyState2D::get_contact_impulse(int p_contact_idx) const
-{
-	ERR_FAIL_INDEX_V(p_contact_idx, body->contact_count, Vector2());
-	return std::get<9>(body->contacts[p_contact_idx]);
-}
-
-PhysicsDirectSpaceState2D* PhysicsDirectBodyState2D::get_space_state()
-{
-	return body->get_space()->get_direct_state();
-}
-
-real_t PhysicsDirectBodyState2D::get_step() const
-{
-	return body->get_space()->get_last_step();
-}
-
-void PhysicsDirectBodyState2D::integrate_forces()
-{
-	real_t step = get_step();
-	Vector2 lv = get_linear_velocity();
-	lv += get_total_gravity() * step;
-
-	real_t av = get_angular_velocity();
-
-	real_t damp = 1.0 - step * get_total_linear_damp();
-
-	if (damp < 0) { // reached zero in the given time
-		damp = 0;
-	}
-
-	lv *= damp;
-
-	damp = 1.0 - step * get_total_angular_damp();
-
-	if (damp < 0) { // reached zero in the given time
-		damp = 0;
-	}
-
-	av *= damp;
-
-	set_linear_velocity(lv);
-	set_angular_velocity(av);
-}
-
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-
-void GodotShape2D::configure(const Rect2& p_aabb)
-{
-	aabb = p_aabb;
-	configured = true;
-	for (const KeyValue<GodotCollisionObject2D*, int>& E : owners) {
-		E.key->_shape_changed();
-	}
-}
-
-Vector2 GodotShape2D::get_support(const Vector2& p_normal) const
-{
-	Vector2 res[2];
-	int amnt;
-	get_supports(p_normal, res, amnt);
-	return res[0];
-}
-
-void GodotShape2D::add_owner(GodotCollisionObject2D* p_owner)
-{
-	HashMap<GodotCollisionObject2D*, int>::Iterator E = owners.find(p_owner);
-	if (E) {
-		E->value++;
-	}
-	else {
-		owners[p_owner] = 1;
-	}
-}
-
-void GodotShape2D::remove_owner(GodotCollisionObject2D* p_owner)
-{
-	HashMap<GodotCollisionObject2D*, int>::Iterator E = owners.find(p_owner);
-	ERR_FAIL_COND(!E);
-	E->value--;
-	if (E->value == 0) {
-		owners.remove(E);
-	}
-}
-
-bool GodotShape2D::is_owner(GodotCollisionObject2D* p_owner) const { return owners.has(p_owner); }
-
-const HashMap<GodotCollisionObject2D*, int>& GodotShape2D::get_owners() const { return owners; }
-
-GodotShape2D::~GodotShape2D()
-{
-	ERR_FAIL_COND(owners.size());
-	if (convex_points) {
-		memdelete_arr(convex_points);
-	}
-}
-
-void GodotShape2D::set_world_boundary(const Vector2& p_normal, real_t p_d)
-{
-	ERR_FAIL_COND(type != PS2DE::SHAPE_WORLD_BOUNDARY);
-	wb_normal = p_normal;
-	wb_d = p_d;
-	configure(Rect2(Vector2(-1e15, -1e15), Vector2(1e15 * 2.0, 1e15 * 2.0)));
-}
-
-void GodotShape2D::set_separation_ray(real_t p_length, bool p_slide_on_slope)
-{
-	ERR_FAIL_COND(type != PS2DE::SHAPE_SEPARATION_RAY);
-	ray_length = p_length;
-	slide_on_slope = p_slide_on_slope;
-	configure(Rect2(0, 0, 0.001, MAX(ray_length, (real_t)0.1)));
-}
-
-void GodotShape2D::set_segment(const Vector2& p_a, const Vector2& p_b)
-{
-	ERR_FAIL_COND(type != PS2DE::SHAPE_SEGMENT);
-	seg_a = p_a;
-	seg_b = p_b;
-	seg_n = (seg_b - seg_a).orthogonal().normalized();
-
-	Rect2 r(seg_a, Size2());
-	r.expand_to(seg_b);
-	if (r.size.x == 0) {
-		r.size.x = 0.001;
-	}
-	if (r.size.y == 0) {
-		r.size.y = 0.001;
-	}
-	configure(r);
-}
-
-void GodotShape2D::set_circle(real_t p_radius)
-{
-	ERR_FAIL_COND(type != PS2DE::SHAPE_CIRCLE);
-	radius = p_radius;
-	configure(Rect2(-radius, -radius, radius * 2.0, radius * 2.0));
-}
-
-void GodotShape2D::set_rectangle(const Vector2& p_half_extents)
-{
-	ERR_FAIL_COND(type != PS2DE::SHAPE_RECTANGLE);
-	half_extents = p_half_extents;
-	configure(Rect2(-half_extents, half_extents * 2.0));
-}
-
-void GodotShape2D::set_capsule(real_t p_height, real_t p_radius)
-{
-	ERR_FAIL_COND(type != PS2DE::SHAPE_CAPSULE);
-	height = p_height;
-	radius = p_radius;
-	if (height < radius * 2.0) {
-		height = radius * 2.0;
-	}
-	configure(Rect2(Point2(-radius, -height * 0.5), Size2(radius * 2.0, height)));
-}
-
-void GodotShape2D::set_convex_polygon(const Vector<Vector2>& p_points)
-{
-	ERR_FAIL_COND(type != PS2DE::SHAPE_CONVEX_POLYGON);
-	if (convex_points) {
-		memdelete_arr(convex_points);
-		convex_points = nullptr;
-	}
-	convex_point_count = 0;
-
-	int count = p_points.size();
-	ERR_FAIL_COND(count < 3);
-
-	Vector<Vector2> hull = Geometry2D::convex_hull(p_points);
-	// convex_hull duplicates the first point at the end in counter-clockwise order.
-	if (hull.size() > 1 && hull[0] == hull[hull.size() - 1]) {
-		hull.resize(hull.size() - 1);
-	}
-	ERR_FAIL_COND(hull.size() < 3);
-
-	convex_point_count = hull.size();
-	convex_points = memnew_arr(ConvexPoint, convex_point_count);
-
-	Rect2 r(hull[0], Size2());
-	for (int i = 0; i < convex_point_count; i++) {
-		convex_points[i].first = hull[i];
-		r.expand_to(hull[i]);
-	}
-	for (int i = 0; i < convex_point_count; i++) {
-		Vector2 next = convex_points[(i + 1) % convex_point_count].first;
-		convex_points[i].second = (next - convex_points[i].first).orthogonal().normalized();
-	}
-	configure(r);
-}
-
-void GodotShape2D::set_concave_polygon(const Vector<Vector2>& p_segments)
-{
-	ERR_FAIL_COND(type != PS2DE::SHAPE_CONCAVE_POLYGON);
-	int len = p_segments.size();
-	ERR_FAIL_COND(len % 2 != 0);
-
-	concave_segments.clear();
-	concave_points.clear();
-	concave_bvh.clear();
-	concave_bvh_depth = 0;
-
-	if (len == 0) {
-		configure(Rect2());
-		return;
-	}
-
-	const Vector2* arr = p_segments.ptr();
-	HashMap<Point2, int> pointmap;
-	concave_segments.resize(len / 2);
-
-	Rect2 global_aabb(arr[0], Size2());
-	Vector<BVH> bvh_list;
-	bvh_list.resize(len / 2);
-
-	for (int i = 0; i < len / 2; i++) {
-		Point2 a = arr[i * 2 + 0];
-		Point2 b = arr[i * 2 + 1];
-
-		int idx_a;
-		HashMap<Point2, int>::Iterator E_a = pointmap.find(a);
-		if (E_a) {
-			idx_a = E_a->value;
-		}
-		else {
-			idx_a = pointmap.size();
-			pointmap[a] = idx_a;
-		}
-
-		int idx_b;
-		HashMap<Point2, int>::Iterator E_b = pointmap.find(b);
-		if (E_b) {
-			idx_b = E_b->value;
-		}
-		else {
-			idx_b = pointmap.size();
-			pointmap[b] = idx_b;
-		}
-
-		concave_segments.write[i] = Vector2i(idx_a, idx_b);
-
-		Rect2 s_aabb(a, Size2());
-		s_aabb.expand_to(b);
-		global_aabb.expand_to(a);
-		global_aabb.expand_to(b);
-
-		bvh_list.write[i].first = s_aabb;
-		bvh_list.write[i].second = Vector2i(-1, i);
-	}
-
-	concave_points.resize(pointmap.size());
-	for (const KeyValue<Point2, int>& E : pointmap) {
-		concave_points.write[E.value] = E.key;
-	}
-
-	concave_bvh_depth = 1;
-	_generate_bvh(bvh_list.ptrw(), bvh_list.size(), 1);
-	configure(global_aabb);
-}
-
-void GodotShape2D::project_range(
-	const Vector2& p_normal, const Transform2D& p_transform, real_t& r_min, real_t& r_max) const
-{
-	switch (type) {
-	case PS2DE::SHAPE_WORLD_BOUNDARY:
-		project_range_t<PS2DE::SHAPE_WORLD_BOUNDARY>(p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_SEPARATION_RAY:
-		project_range_t<PS2DE::SHAPE_SEPARATION_RAY>(p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_SEGMENT:
-		project_range_t<PS2DE::SHAPE_SEGMENT>(p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_CIRCLE:
-		project_range_t<PS2DE::SHAPE_CIRCLE>(p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_RECTANGLE:
-		project_range_t<PS2DE::SHAPE_RECTANGLE>(p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_CAPSULE:
-		project_range_t<PS2DE::SHAPE_CAPSULE>(p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_CONVEX_POLYGON:
-		project_range_t<PS2DE::SHAPE_CONVEX_POLYGON>(p_normal, p_transform, r_min, r_max);
-		break;
-	default:
-		r_min = 0;
-		r_max = 0;
-		ERR_FAIL_MSG("Unsupported call to project_range in GodotShape2D");
-	}
-}
-
-void GodotShape2D::project_range_cast(const Vector2& p_cast, const Vector2& p_normal,
-	const Transform2D& p_transform, real_t& r_min, real_t& r_max) const
-{
-	switch (type) {
-	case PS2DE::SHAPE_WORLD_BOUNDARY:
-		project_range_cast_t<PS2DE::SHAPE_WORLD_BOUNDARY>(
-			p_cast, p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_SEPARATION_RAY:
-		project_range_cast_t<PS2DE::SHAPE_SEPARATION_RAY>(
-			p_cast, p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_SEGMENT:
-		project_range_cast_t<PS2DE::SHAPE_SEGMENT>(p_cast, p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_CIRCLE:
-		project_range_cast_t<PS2DE::SHAPE_CIRCLE>(p_cast, p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_RECTANGLE:
-		project_range_cast_t<PS2DE::SHAPE_RECTANGLE>(p_cast, p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_CAPSULE:
-		project_range_cast_t<PS2DE::SHAPE_CAPSULE>(p_cast, p_normal, p_transform, r_min, r_max);
-		break;
-	case PS2DE::SHAPE_CONVEX_POLYGON:
-		project_range_cast_t<PS2DE::SHAPE_CONVEX_POLYGON>(
-			p_cast, p_normal, p_transform, r_min, r_max);
-		break;
-	default:
-		r_min = 0;
-		r_max = 0;
-		ERR_FAIL_MSG("Unsupported call to project_range_cast in GodotShape2D");
-	}
-}
-
-void GodotShape2D::get_supports(const Vector2& p_normal, Vector2* r_supports, int& r_amount) const
-{
-	switch (type) {
-	case PS2DE::SHAPE_WORLD_BOUNDARY: {
-		r_amount = 0;
-	} break;
-	case PS2DE::SHAPE_SEPARATION_RAY: {
-		r_amount = 1;
-		if (p_normal.y > 0) {
-			*r_supports = Vector2(0, ray_length);
-		}
-		else {
-			*r_supports = Vector2();
-		}
-	} break;
-	case PS2DE::SHAPE_SEGMENT: {
-		if (Math::abs(p_normal.dot(seg_n)) > segment_is_valid_support_threshold) {
-			r_supports[0] = seg_a;
-			r_supports[1] = seg_b;
-			r_amount = 2;
-			return;
-		}
-
-		real_t dp = p_normal.dot(seg_b - seg_a);
-		if (dp > 0) {
-			*r_supports = seg_b;
-		}
-		else {
-			*r_supports = seg_a;
-		}
-		r_amount = 1;
-	} break;
-	case PS2DE::SHAPE_CIRCLE: {
-		r_amount = 1;
-		*r_supports = p_normal * radius;
-	} break;
-	case PS2DE::SHAPE_RECTANGLE: {
-		for (int i = 0; i < 2; i++) {
-			Vector2 ag;
-			ag[i] = 1.0;
-			real_t dp = ag.dot(p_normal);
-			if (Math::abs(dp) <= segment_is_valid_support_threshold) {
-				continue;
-			}
-
-			real_t sgn = dp > 0 ? 1.0 : -1.0;
-
-			r_amount = 2;
-
-			r_supports[0][i] = half_extents[i] * sgn;
-			r_supports[0][i ^ 1] = half_extents[i ^ 1];
-
-			r_supports[1][i] = half_extents[i] * sgn;
-			r_supports[1][i ^ 1] = -half_extents[i ^ 1];
-
-			return;
-		}
-
-		r_amount = 1;
-		r_supports[0] = Vector2((p_normal.x < 0) ? -half_extents.x : half_extents.x,
-			(p_normal.y < 0) ? -half_extents.y : half_extents.y);
-	} break;
-	case PS2DE::SHAPE_CAPSULE: {
-		Vector2 n = p_normal;
-
-		real_t h = height * 0.5 - radius; // half-height of the rectangle part
-
-		if (h > 0 && Math::abs(n.x) > segment_is_valid_support_threshold) {
-			// make it flat
-			n.y = 0.0;
-			n.x = SIGN(n.x) * radius;
-
-			r_amount = 2;
-			r_supports[0] = n;
-			r_supports[0].y += h;
-			r_supports[1] = n;
-			r_supports[1].y -= h;
-		}
-		else {
-			n *= radius;
-			n.y += (n.y > 0) ? h : -h;
-			r_amount = 1;
-			*r_supports = n;
-		}
-	} break;
-	case PS2DE::SHAPE_CONVEX_POLYGON: {
-		int support_idx = -1;
-		real_t d = -1e10;
-		r_amount = 0;
-
-		for (int i = 0; i < convex_point_count; i++) {
-			// test point
-			real_t ld = p_normal.dot(convex_points[i].first);
-			if (ld > d) {
-				support_idx = i;
-				d = ld;
-			}
-
-			// test segment
-			if (convex_points[i].second.dot(p_normal) > segment_is_valid_support_threshold) {
-				r_amount = 2;
-				r_supports[0] = convex_points[i].first;
-				r_supports[1] = convex_points[(i + 1) % convex_point_count].first;
-				return;
-			}
-		}
-
-		ERR_FAIL_COND_MSG(support_idx == -1, "Convex polygon shape support not found.");
-
-		r_amount = 1;
-		r_supports[0] = convex_points[support_idx].first;
-	} break;
-	case PS2DE::SHAPE_CONCAVE_POLYGON: {
-		real_t d = -1e10;
-		int idx = -1;
-		for (int i = 0; i < concave_points.size(); i++) {
-			real_t ld = p_normal.dot(concave_points[i]);
-			if (ld > d) {
-				d = ld;
-				idx = i;
-			}
-		}
-
-		r_amount = 1;
-		ERR_FAIL_COND(idx == -1);
-		*r_supports = concave_points[idx];
-	} break;
-	default: {
-		r_amount = 0;
-	} break;
-	}
-}
-
-bool GodotShape2D::contains_point(const Vector2& p_point) const
-{
-	switch (type) {
-	case PS2DE::SHAPE_WORLD_BOUNDARY: {
-		return wb_normal.dot(p_point) < wb_d;
-	}
-	case PS2DE::SHAPE_SEPARATION_RAY:
-	case PS2DE::SHAPE_SEGMENT:
-	case PS2DE::SHAPE_CONCAVE_POLYGON: {
-		return false;
-	}
-	case PS2DE::SHAPE_CIRCLE: {
-		return p_point.length_squared() < radius * radius;
-	}
-	case PS2DE::SHAPE_RECTANGLE: {
-		real_t x = p_point.x;
-		real_t y = p_point.y;
-		real_t edge_x = half_extents.x;
-		real_t edge_y = half_extents.y;
-		return (x >= -edge_x) && (x < edge_x) && (y >= -edge_y) && (y < edge_y);
-	}
-	case PS2DE::SHAPE_CAPSULE: {
-		Vector2 p = p_point;
-		p.y = Math::abs(p.y);
-		p.y -= height * 0.5 - radius;
-		if (p.y < 0) {
-			p.y = 0;
-		}
-
-		return p.length_squared() < radius * radius;
-	}
-	case PS2DE::SHAPE_CONVEX_POLYGON: {
-		bool out = false;
-		bool in = false;
-
-		for (int i = 0; i < convex_point_count; i++) {
-			real_t d = convex_points[i].second.dot(p_point) -
-					   convex_points[i].second.dot(convex_points[i].first);
-			if (d > 0) {
-				out = true;
-			}
-			else {
-				in = true;
-			}
-		}
-
-		return in != out;
-	}
-	default:
-		return false;
-	}
-}
-
-bool GodotShape2D::intersect_segment(
-	const Vector2& p_begin, const Vector2& p_end, Vector2& r_point, Vector2& r_normal) const
+Vector3 PhysicsDirectSpaceState3D::get_closest_point_to_object_volume(
+	RID p_object, Vector3 p_point) const
 {
-	switch (type) {
-	case PS2DE::SHAPE_WORLD_BOUNDARY: {
-		Vector2 segment = p_begin - p_end;
-		real_t den = wb_normal.dot(segment);
-
-		if (Math::abs(den) <= CMP_EPSILON) {
-			return false;
-		}
-
-		real_t dist = (wb_normal.dot(p_begin) - wb_d) / den;
-
-		if (dist < -CMP_EPSILON || dist > (1.0 + CMP_EPSILON)) {
-			return false;
-		}
-
-		r_point = p_begin + segment * -dist;
-		r_normal = wb_normal;
-
-		return true;
-	}
-	case PS2DE::SHAPE_SEPARATION_RAY: {
-		return false; // rays can't be intersected
-	}
-	case PS2DE::SHAPE_SEGMENT: {
-		if (!Geometry2D::segment_intersects_segment(p_begin, p_end, seg_a, seg_b, &r_point)) {
-			return false;
-		}
-
-		if (seg_n.dot(p_begin) > seg_n.dot(seg_a)) {
-			r_normal = seg_n;
-		}
-		else {
-			r_normal = -seg_n;
-		}
-
-		return true;
-	}
-	case PS2DE::SHAPE_CIRCLE: {
-		Vector2 line_vec = p_end - p_begin;
-
-		real_t a = line_vec.dot(line_vec);
-		real_t b = 2 * p_begin.dot(line_vec);
-		real_t c = p_begin.dot(p_begin) - radius * radius;
-
-		real_t sqrtterm = b * b - 4 * a * c;
-
-		if (sqrtterm < 0) {
-			return false;
-		}
-		sqrtterm = Math::sqrt(sqrtterm);
-		real_t res = (-b - sqrtterm) / (2 * a);
-
-		if (res < 0 || res > 1 + CMP_EPSILON) {
-			return false;
-		}
-
-		r_point = p_begin + line_vec * res;
-		r_normal = r_point.normalized();
-		return true;
-	}
-	case PS2DE::SHAPE_RECTANGLE: {
-		return get_aabb().intersects_segment(p_begin, p_end, &r_point, &r_normal);
-	}
-	case PS2DE::SHAPE_CAPSULE: {
-		real_t d = 1e10;
-		Vector2 n = (p_end - p_begin).normalized();
-		bool collided = false;
-
-		// try spheres
-		for (int i = 0; i < 2; i++) {
-			Vector2 begin = p_begin;
-			Vector2 end = p_end;
-			real_t ofs = (i == 0) ? -height * 0.5 + radius : height * 0.5 - radius;
-			begin.y += ofs;
-			end.y += ofs;
-
-			Vector2 line_vec = end - begin;
-
-			real_t a = line_vec.dot(line_vec);
-			real_t b = 2 * begin.dot(line_vec);
-			real_t c = begin.dot(begin) - radius * radius;
-
-			real_t sqrtterm = b * b - 4 * a * c;
-
-			if (sqrtterm < 0) {
-				continue;
-			}
-
-			sqrtterm = Math::sqrt(sqrtterm);
-			real_t res = (-b - sqrtterm) / (2 * a);
-
-			if (res < 0 || res > 1 + CMP_EPSILON) {
-				continue;
-			}
-
-			Vector2 point = begin + line_vec * res;
-			Vector2 pointf(point.x, point.y - ofs);
-			real_t pd = n.dot(pointf);
-			if (pd < d) {
-				r_point = pointf;
-				r_normal = point.normalized();
-				d = pd;
-				collided = true;
-			}
-		}
-
-		Vector2 rpos, rnorm;
-		if (Rect2(Point2(-radius, -height * 0.5 + radius), Size2(radius * 2.0, height - radius * 2))
-				.intersects_segment(p_begin, p_end, &rpos, &rnorm)) {
-			real_t pd = n.dot(rpos);
-			if (pd < d) {
-				r_point = rpos;
-				r_normal = rnorm;
-				d = pd;
-				collided = true;
-			}
-		}
-
-		return collided;
-	}
-	case PS2DE::SHAPE_CONVEX_POLYGON: {
-		Vector2 n = (p_end - p_begin).normalized();
-		real_t d = 1e10;
-		bool inters = false;
-
-		for (int i = 0; i < convex_point_count; i++) {
-			Vector2 res;
-
-			if (!Geometry2D::segment_intersects_segment(p_begin, p_end, convex_points[i].first,
-					convex_points[(i + 1) % convex_point_count].first, &res)) {
-				continue;
-			}
-
-			real_t nd = n.dot(res);
-			if (nd < d) {
-				d = nd;
-				r_point = res;
-				r_normal = convex_points[i].second;
-				inters = true;
-			}
-		}
-
-		return inters;
-	}
-	case PS2DE::SHAPE_CONCAVE_POLYGON: {
-		if (concave_segments.is_empty() || concave_points.is_empty() || concave_bvh.is_empty()) {
-			return false;
-		}
-
-		uint32_t* stack = (uint32_t*)alloca(sizeof(int) * concave_bvh_depth);
-
-		enum
-		{
-			TEST_AABB_BIT = 0,
-			VISIT_LEFT_BIT = 1,
-			VISIT_RIGHT_BIT = 2,
-			VISIT_DONE_BIT = 3,
-			VISITED_BIT_SHIFT = 29,
-			NODE_IDX_MASK = (1 << VISITED_BIT_SHIFT) - 1,
-			VISITED_BIT_MASK = ~NODE_IDX_MASK,
-		};
-
-		Vector2 n = (p_end - p_begin).normalized();
-		real_t d = 1e10;
-		bool inters = false;
-
-		int level = 0;
-
-		const ConcaveSegment* segmentptr = &concave_segments[0];
-		const Vector2* pointptr = &concave_points[0];
-		const BVH* bvhptr = &concave_bvh[0];
-
-		stack[0] = 0;
-		while (true) {
-			uint32_t node = stack[level] & NODE_IDX_MASK;
-			const BVH& bvh2 = bvhptr[node];
-			bool done = false;
-
-			switch (stack[level] >> VISITED_BIT_SHIFT) {
-			case TEST_AABB_BIT: {
-				bool valid = bvh2.first.intersects_segment(p_begin, p_end);
-				if (!valid) {
-					stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
-				}
-				else {
-					if (bvh2.second.x < 0) {
-						const ConcaveSegment& s = segmentptr[bvh2.second.y];
-						Vector2 a = pointptr[s[0]];
-						Vector2 b = pointptr[s[1]];
-
-						Vector2 res;
-
-						if (Geometry2D::segment_intersects_segment(p_begin, p_end, a, b, &res)) {
-							real_t nd = n.dot(res);
-							if (nd < d) {
-								d = nd;
-								r_point = res;
-								r_normal = (b - a).orthogonal().normalized();
-								inters = true;
-							}
-						}
-
-						stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
-					}
-					else {
-						stack[level] = (VISIT_LEFT_BIT << VISITED_BIT_SHIFT) | node;
-					}
-				}
-			}
-				continue;
-			case VISIT_LEFT_BIT: {
-				stack[level] = (VISIT_RIGHT_BIT << VISITED_BIT_SHIFT) | node;
-				stack[level + 1] = bvh2.second.x | TEST_AABB_BIT;
-				level++;
-			}
-				continue;
-			case VISIT_RIGHT_BIT: {
-				stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
-				stack[level + 1] = bvh2.second.y | TEST_AABB_BIT;
-				level++;
-			}
-				continue;
-			case VISIT_DONE_BIT: {
-				if (level == 0) {
-					done = true;
-					break;
-				}
-				else {
-					level--;
-				}
-			}
-				continue;
-			}
-
-			if (done) {
-				break;
-			}
-		}
-
-		if (inters) {
-			if (n.dot(r_normal) > 0) {
-				r_normal = -r_normal;
-			}
-		}
-
-		return inters;
-	}
-	default:
-		return false;
-	}
+	return Vector3();
 }
 
-real_t GodotShape2D::get_moment_of_inertia(real_t p_mass, const Size2& p_scale) const
+bool PhysicsDirectSpaceState3D::body_test_motion(const JoltBody3D& p_body,
+	const PS3DT::MotionParameters& p_parameters, PS3DT::MotionResult* r_result) const
 {
-	switch (type) {
-	case PS2DE::SHAPE_WORLD_BOUNDARY:
-	case PS2DE::SHAPE_SEPARATION_RAY:
-	case PS2DE::SHAPE_CONCAVE_POLYGON: {
-		return 0;
-	}
-	case PS2DE::SHAPE_SEGMENT: {
-		return p_mass * ((seg_a * p_scale).distance_squared_to(seg_b * p_scale)) / 12;
-	}
-	case PS2DE::SHAPE_CIRCLE: {
-		real_t a = radius * p_scale.x;
-		real_t b = radius * p_scale.y;
-		return p_mass * (a * a + b * b) / 4;
-	}
-	case PS2DE::SHAPE_RECTANGLE: {
-		Vector2 he2 = half_extents * 2 * p_scale;
-		return p_mass * he2.dot(he2) / 12.0;
-	}
-	case PS2DE::SHAPE_CAPSULE: {
-		Vector2 he2 = Vector2(radius * 2, height) * p_scale;
-		return p_mass * he2.dot(he2) / 12.0;
-	}
-	case PS2DE::SHAPE_CONVEX_POLYGON: {
-		ERR_FAIL_COND_V_MSG(convex_point_count == 0, 0, "Convex polygon shape has no points.");
-		Rect2 aabb_new;
-		aabb_new.position = convex_points[0].first * p_scale;
-		for (int i = 0; i < convex_point_count; i++) {
-			aabb_new.expand_to(convex_points[i].first * p_scale);
-		}
-
-		return p_mass * aabb_new.size.dot(aabb_new.size) / 12.0;
-	}
-	default:
-		return 0;
-	}
+	return false;
 }
-
-int GodotShape2D::_generate_bvh(BVH* p_bvh, int p_len, int p_depth)
-{
-	if (p_len == 1) {
-		concave_bvh_depth = MAX(p_depth, concave_bvh_depth);
-		concave_bvh.push_back(*p_bvh);
-		return concave_bvh.size() - 1;
-	}
 
-	Rect2 global_aabb = p_bvh[0].first;
-	for (int i = 1; i < p_len; i++) {
-		global_aabb = global_aabb.merge(p_bvh[i].first);
-	}
+#endif // !MODULE_JOLT_PHYSICS_ENABLED
 
-	bool use_x = global_aabb.size.x > global_aabb.size.y;
-	auto bvh_cmp = [use_x](const BVH& a, const BVH& b) {
-		return use_x ? ((a.first.position.x + a.first.size.x * 0.5) < (b.first.position.x + b.first.size.x * 0.5))
-					 : ((a.first.position.y + a.first.size.y * 0.5) < (b.first.position.y + b.first.size.y * 0.5));
-	};
-	SortArray<BVH, decltype(bvh_cmp)> sort{ bvh_cmp };
-	sort.sort(p_bvh, p_len);
+#ifndef PHYSICS_3D_DISABLED
+#if defined(MODULE_JOLT_PHYSICS_ENABLED)
+#include <Jolt/Jolt.h>
 
-	int median = p_len / 2;
+#include <Jolt/Physics/Body/Body.h>
+#include <Jolt/Physics/Constraints/Constraint.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 
-	BVH node;
-	node.first = global_aabb;
-	int node_idx = concave_bvh.size();
-	concave_bvh.push_back(node);
+class JoltBody3D;
+class JoltSpace3D;
 
-	int l = _generate_bvh(p_bvh, median, p_depth + 1);
-	int r = _generate_bvh(&p_bvh[median], p_len - median, p_depth + 1);
-	concave_bvh.write[node_idx].second = Vector2i(l, r);
-
-	return node_idx;
-}
-
-void GodotShape2D::cull(
-	const Rect2& p_local_aabb, QueryCallback p_callback, void* p_userdata) const
-{
-	ERR_FAIL_COND(type != PS2DE::SHAPE_CONCAVE_POLYGON);
 
-	if (concave_segments.is_empty() || concave_points.is_empty() || concave_bvh.is_empty()) {
-		return;
-	}
+void _jolt_body_wake_up(JoltBody3D *p_body);
+String _jolt_body_to_string(const JoltBody3D *p_body);
+void _jolt_body_add_joint(JoltBody3D *p_body, JoltJoint3D *p_joint);
+void _jolt_body_remove_joint(JoltBody3D *p_body, JoltJoint3D *p_joint);
+JoltSpace3D *_jolt_body_get_space(const JoltBody3D *p_body);
+RID _jolt_body_get_rid(const JoltBody3D *p_body);
+JPH::Body *_jolt_body_get_jolt_body(const JoltBody3D *p_body);
+float _jolt_space_get_last_step(const JoltSpace3D *p_space);
+void _jolt_space_add_joint(JoltSpace3D *p_space, JoltJoint3D *p_joint);
+void _jolt_space_remove_joint(JoltSpace3D *p_space, JoltJoint3D *p_joint);
 
-	uint32_t* stack = (uint32_t*)alloca(sizeof(int) * concave_bvh_depth);
+class JoltJoint3D final {
+	typedef JPH::SixDOFConstraintSettings::EAxis JoltAxis;
 
-	enum
-	{
-		TEST_AABB_BIT = 0,
-		VISIT_LEFT_BIT = 1,
-		VISIT_RIGHT_BIT = 2,
-		VISIT_DONE_BIT = 3,
-		VISITED_BIT_SHIFT = 29,
-		NODE_IDX_MASK = (1 << VISITED_BIT_SHIFT) - 1,
-		VISITED_BIT_MASK = ~NODE_IDX_MASK,
+	enum {
+		AXIS_LINEAR_X = JoltAxis::TranslationX,
+		AXIS_LINEAR_Y = JoltAxis::TranslationY,
+		AXIS_LINEAR_Z = JoltAxis::TranslationZ,
+		AXIS_ANGULAR_X = JoltAxis::RotationX,
+		AXIS_ANGULAR_Y = JoltAxis::RotationY,
+		AXIS_ANGULAR_Z = JoltAxis::RotationZ,
+		AXIS_COUNT = JoltAxis::Num,
+		AXES_LINEAR = AXIS_LINEAR_X,
+		AXES_ANGULAR = AXIS_ANGULAR_X,
 	};
 
-	int level = 0;
+	double limit_lower[AXIS_COUNT] = {};
+	double limit_upper[AXIS_COUNT] = {};
+	double limit_spring_frequency[AXIS_COUNT] = {};
+	double limit_spring_damping[AXIS_COUNT] = {};
+	double motor_speed[AXIS_COUNT] = {};
+	double motor_limit[AXIS_COUNT] = { FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX };
+	double spring_stiffness[AXIS_COUNT] = {};
+	double spring_frequency[AXIS_COUNT] = {};
+	double spring_damping[AXIS_COUNT] = {};
+	double spring_equilibrium[AXIS_COUNT] = {};
+	double drive_limit[AXIS_COUNT] = { FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX };
+	bool drive_limit_set[AXIS_COUNT] = {};
+	Quaternion angular_target_rotation;
+	bool has_angular_target_rotation = false;
+	bool limit_enabled[AXIS_COUNT] = {};
+	bool limit_spring_enabled[AXIS_COUNT] = {};
+	bool motor_enabled[AXIS_COUNT] = {};
+	bool spring_enabled[AXIS_COUNT] = {};
+	bool spring_use_frequency[AXIS_COUNT] = {};
 
-	const ConcaveSegment* segmentptr = &concave_segments[0];
-	const Vector2* pointptr = &concave_points[0];
-	const BVH* bvhptr = &concave_bvh[0];
+	PS3DE::JointType joint_type = PS3DE::JOINT_TYPE_MAX;
 
-	stack[0] = 0;
-	while (true) {
-		uint32_t node = stack[level] & NODE_IDX_MASK;
-		const BVH& bvh2 = bvhptr[node];
+	bool enabled = true;
+	bool collision_disabled = false;
 
-		switch (stack[level] >> VISITED_BIT_SHIFT) {
-		case TEST_AABB_BIT: {
-			bool valid = p_local_aabb.intersects(bvh2.first);
-			if (!valid) {
-				stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
-			}
-			else {
-				if (bvh2.second.x < 0) {
-					const ConcaveSegment& s = segmentptr[bvh2.second.y];
-					Vector2 a = pointptr[s[0]];
-					Vector2 b = pointptr[s[1]];
+	int velocity_iterations = 0;
+	int position_iterations = 0;
+	int solver_priority = 1;
 
-					GodotShape2D ss(a, b, (b - a).orthogonal().normalized());
+	JPH::Ref<JPH::Constraint> jolt_ref;
 
-					if (p_callback(p_userdata, &ss)) {
-						return;
-					}
-					stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
-				}
-				else {
-					stack[level] = (VISIT_LEFT_BIT << VISITED_BIT_SHIFT) | node;
-				}
-			}
-		}
-			continue;
-		case VISIT_LEFT_BIT: {
-			stack[level] = (VISIT_RIGHT_BIT << VISITED_BIT_SHIFT) | node;
-			stack[level + 1] = bvh2.second.x | TEST_AABB_BIT;
-			level++;
-		}
-			continue;
-		case VISIT_RIGHT_BIT: {
-			stack[level] = (VISIT_DONE_BIT << VISITED_BIT_SHIFT) | node;
-			stack[level + 1] = bvh2.second.y | TEST_AABB_BIT;
-			level++;
-		}
-			continue;
-		case VISIT_DONE_BIT: {
-			if (level == 0) {
-				return;
-			}
-			else {
-				level--;
-			}
-		}
-			continue;
-		}
-	}
-}
+	JoltBody3D *body_a = nullptr;
+	JoltBody3D *body_b = nullptr;
 
-#include "servers/display/display_server.h"
+	RID rid;
 
-#include "servers/display/display_server.h"
+	Transform3D local_ref_a;
+	Transform3D local_ref_b;
 
-using _CollectorCallback2D = std::tuple<GodotCollisionSolver2D::CallbackResult, void *, bool, bool, Vector2, Vector2 *>;
+	void _reconfigure(PS3DE::JointType p_type, JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Transform3D &p_local_ref_a, const Transform3D &p_local_ref_b);
 
-_FORCE_INLINE_ static void _collector_call(_CollectorCallback2D *p_cb, const Vector2 &p_point_A, const Vector2 &p_point_B) {
-	if (std::get<2>(*p_cb)) {
-		std::get<0>(*p_cb)(p_point_B, p_point_A, std::get<1>(*p_cb));
-	} else {
-		std::get<0>(*p_cb)(p_point_A, p_point_B, std::get<1>(*p_cb));
-	}
-}
+	void _shift_reference_frames(const Vector3 &p_linear_shift, const Vector3 &p_angular_shift, Transform3D &r_shifted_ref_a, Transform3D &r_shifted_ref_b);
 
-typedef void (*GenerateContactsFunc)(const Vector2 *, int, const Vector2 *, int, _CollectorCallback2D *);
+	void _wake_up_bodies();
 
-_FORCE_INLINE_ static void _generate_contacts_point_point(const Vector2 *p_points_A, int p_point_count_A, const Vector2 *p_points_B, int p_point_count_B, _CollectorCallback2D *p_collector) {
-#ifdef DEBUG_ENABLED
-	ERR_FAIL_COND(p_point_count_A != 1);
-	ERR_FAIL_COND(p_point_count_B != 1);
-#endif
+	void _update_enabled();
+	void _update_iterations();
+	void _update_priority();
+	void _update_joint();
 
-	_collector_call(p_collector, *p_points_A, *p_points_B);
-}
+	void _enabled_changed();
+	void _iterations_changed();
 
-_FORCE_INLINE_ static void _generate_contacts_point_edge(const Vector2 *p_points_A, int p_point_count_A, const Vector2 *p_points_B, int p_point_count_B, _CollectorCallback2D *p_collector) {
-#ifdef DEBUG_ENABLED
-	ERR_FAIL_COND(p_point_count_A != 1);
-	ERR_FAIL_COND(p_point_count_B != 2);
-#endif
+	String _bodies_to_string() const;
 
-	Vector2 closest_B = Geometry2D::get_closest_point_to_segment_uncapped(*p_points_A, p_points_B[0], p_points_B[1]);
-	_collector_call(p_collector, *p_points_A, closest_B);
-}
+	static JPH::Constraint *_build_fixed(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b);
 
-using _generate_contacts_Pair = Pair<real_t, Pair<bool, int>>;
+	// Pin helpers
+	static JPH::Constraint *_build_pin(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b);
+	void _pin_points_changed();
+	void _rebuild_pin();
 
-_FORCE_INLINE_ static void _generate_contacts_edge_edge(const Vector2 *p_points_A, int p_point_count_A, const Vector2 *p_points_B, int p_point_count_B, _CollectorCallback2D *p_collector) {
-#ifdef DEBUG_ENABLED
-	ERR_FAIL_COND(p_point_count_A != 2);
-	ERR_FAIL_COND(p_point_count_B != 2); // circle is actually a 4x3 matrix
-#endif
+	// Hinge helpers
+	JPH::Constraint *_build_hinge(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b, float p_limit) const;
+	bool _is_hinge_sprung() const { return limit_spring_enabled[0] && limit_spring_frequency[0] > 0.0; }
+	bool _is_hinge_fixed() const { return limit_enabled[0] && limit_lower[0] == limit_upper[0] && !_is_hinge_sprung(); }
+	void _update_hinge_motor_state();
+	void _update_hinge_motor_velocity();
+	void _update_hinge_motor_limit();
+	void _hinge_limits_changed();
+	void _hinge_limit_spring_changed();
+	void _hinge_motor_state_changed();
+	void _hinge_motor_speed_changed();
+	void _hinge_motor_limit_changed();
+	void _rebuild_hinge();
 
-	Vector2 n = std::get<4>(*p_collector);
-	Vector2 t = n.orthogonal();
-	real_t dA = n.dot(p_points_A[0]);
-	real_t dB = n.dot(p_points_B[0]);
+	// Slider helpers
+	JPH::Constraint *_build_slider(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b, float p_limit) const;
+	bool _is_slider_sprung() const { return limit_spring_enabled[0] && limit_spring_frequency[0] > 0.0; }
+	bool _is_slider_fixed() const { return limit_enabled[0] && limit_lower[0] == limit_upper[0] && !_is_slider_sprung(); }
+	void _update_slider_motor_state();
+	void _update_slider_motor_velocity();
+	void _update_slider_motor_limit();
+	void _slider_limits_changed();
+	void _slider_limit_spring_changed();
+	void _slider_motor_state_changed();
+	void _slider_motor_speed_changed();
+	void _slider_motor_limit_changed();
+	void _rebuild_slider();
 
-	_generate_contacts_Pair dvec[4] = {
-		{ t.dot(p_points_A[0]), { true, 0 } },
-		{ t.dot(p_points_A[1]), { true, 1 } },
-		{ t.dot(p_points_B[0]), { false, 0 } },
-		{ t.dot(p_points_B[1]), { false, 1 } },
-	};
+	// Cone twist helpers
+	JPH::Constraint *_build_swing_twist(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b, float p_swing_limit_span, float p_twist_limit_span) const;
+	void _update_swing_motor_state();
+	void _update_twist_motor_state();
+	void _update_cone_twist_motor_velocity();
+	void _update_swing_motor_limit();
+	void _update_twist_motor_limit();
+	void _cone_twist_limits_changed();
+	void _swing_motor_state_changed();
+	void _twist_motor_state_changed();
+	void _cone_twist_motor_velocity_changed();
+	void _swing_motor_limit_changed();
+	void _twist_motor_limit_changed();
+	void _rebuild_cone_twist();
 
-	auto cp_cmp = [](const _generate_contacts_Pair &x, const _generate_contacts_Pair &y) { return x.first < y.first; };
-	SortArray<_generate_contacts_Pair, decltype(cp_cmp)> sa{ cp_cmp };
-	sa.sort(dvec, 4);
-
-	for (int i = 1; i <= 2; i++) {
-		if (dvec[i].second.first) {
-			Vector2 a = p_points_A[dvec[i].second.second];
-			Vector2 b = n.plane_project(dB, a);
-			if (n.dot(a) > n.dot(b) - CMP_EPSILON) {
-				continue;
-			}
-			_collector_call(p_collector, a, b);
-		} else {
-			Vector2 b = p_points_B[dvec[i].second.second];
-			Vector2 a = n.plane_project(dA, b);
-			if (n.dot(a) > n.dot(b) - CMP_EPSILON) {
-				continue;
-			}
-			_collector_call(p_collector, a, b);
-		}
-	}
-}
-
-static void _generate_contacts_from_supports(const Vector2 *p_points_A, int p_point_count_A, const Vector2 *p_points_B, int p_point_count_B, _CollectorCallback2D *p_collector) {
-#ifdef DEBUG_ENABLED
-	ERR_FAIL_COND(p_point_count_A < 1);
-	ERR_FAIL_COND(p_point_count_B < 1);
-#endif
-
-	static const GenerateContactsFunc generate_contacts_func_table[2][2] = {
-		{
-				_generate_contacts_point_point,
-				_generate_contacts_point_edge,
-		},
-		{
-				nullptr,
-				_generate_contacts_edge_edge,
-		}
-	};
-
-	int pointcount_B = 0;
-	int pointcount_A = 0;
-	const Vector2 *points_A = nullptr;
-	const Vector2 *points_B = nullptr;
-
-	if (p_point_count_A > p_point_count_B) {
-		//swap
-		std::get<2>(*p_collector) = !std::get<2>(*p_collector);
-		std::get<4>(*p_collector) = -std::get<4>(*p_collector);
-
-		pointcount_B = p_point_count_A;
-		pointcount_A = p_point_count_B;
-		points_A = p_points_B;
-		points_B = p_points_A;
-	} else {
-		pointcount_B = p_point_count_B;
-		pointcount_A = p_point_count_A;
-		points_A = p_points_A;
-		points_B = p_points_B;
-	}
-
-	int version_A = (pointcount_A > 2 ? 2 : pointcount_A) - 1;
-	int version_B = (pointcount_B > 2 ? 2 : pointcount_B) - 1;
-
-	GenerateContactsFunc contacts_func = generate_contacts_func_table[version_A][version_B];
-	ERR_FAIL_NULL(contacts_func);
-	contacts_func(points_A, pointcount_A, points_B, pointcount_B, p_collector);
-}
-
-template <PS2DE::ShapeType typeA, PS2DE::ShapeType typeB, bool castA = false, bool castB = false, bool withMargin = false>
-class SeparatorAxisTest2D {
-	const GodotShape2D *shape_A = nullptr;
-	const GodotShape2D *shape_B = nullptr;
-	const Transform2D *transform_A = nullptr;
-	const Transform2D *transform_B = nullptr;
-	real_t best_depth = 1e15;
-	Vector2 best_axis;
-#ifdef DEBUG_ENABLED
-	int best_axis_count = 0;
-	int best_axis_index = -1;
-#endif
-	Vector2 motion_A;
-	Vector2 motion_B;
-	real_t margin_A = 0.0;
-	real_t margin_B = 0.0;
-	_CollectorCallback2D *callback;
+	// Generic 6DOF helpers
+	JPH::Constraint *_build_6dof(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b) const;
+	void _update_6dof_limit_spring_parameters(int p_axis);
+	void _update_6dof_motor_state(int p_axis);
+	void _update_6dof_motor_velocity(int p_axis);
+	void _update_6dof_motor_limit(int p_axis);
+	void _update_6dof_spring_parameters(int p_axis);
+	void _update_6dof_spring_equilibrium(int p_axis);
+	void _update_6dof_angular_target_rotation();
+	void _6dof_limits_changed();
+	void _6dof_limit_spring_parameters_changed(int p_axis);
+	void _6dof_motor_state_changed(int p_axis);
+	void _6dof_motor_speed_changed(int p_axis);
+	void _6dof_motor_limit_changed(int p_axis);
+	void _6dof_spring_state_changed(int p_axis);
+	void _6dof_spring_parameters_changed(int p_axis);
+	void _6dof_spring_equilibrium_changed(int p_axis);
+	void _6dof_drive_limit_changed(int p_axis);
+	void _rebuild_6dof();
 
 public:
-	_FORCE_INLINE_ bool test_previous_axis() {
-		if (callback && std::get<5>(*callback) && *std::get<5>(*callback) != Vector2()) {
-			return test_axis(*std::get<5>(*callback));
-		} else {
-#ifdef DEBUG_ENABLED
-			best_axis_count++;
-#endif
-		}
-		return true;
-	}
+	JoltJoint3D() = default;
+	explicit JoltJoint3D(PS3DE::JointType p_type) :
+			joint_type(p_type) {}
+	~JoltJoint3D();
 
-	_FORCE_INLINE_ bool test_cast() {
-		if (castA) {
-			Vector2 na = motion_A.normalized();
-			if (!test_axis(na)) {
-				return false;
-			}
-			if (!test_axis(na.orthogonal())) {
-				return false;
-			}
-		}
+	PS3DE::JointType get_type() const { return joint_type; }
 
-		if (castB) {
-			Vector2 nb = motion_B.normalized();
-			if (!test_axis(nb)) {
-				return false;
-			}
-			if (!test_axis(nb.orthogonal())) {
-				return false;
-			}
-		}
+	RID get_rid() const { return rid; }
+	void set_rid(const RID &p_rid) { rid = p_rid; }
 
-		return true;
-	}
+	JoltSpace3D *get_space() const;
 
-	_FORCE_INLINE_ bool test_axis(const Vector2 &p_axis) {
-		Vector2 axis = p_axis;
+	JPH::Constraint *get_jolt_ref() const { return jolt_ref; }
 
-		if (Math::is_zero_approx(axis.x) &&
-				Math::is_zero_approx(axis.y)) {
-			// strange case, try an upwards separator
-			axis = Vector2(0.0, 1.0);
-		}
+	bool is_enabled() const { return enabled; }
+	void set_enabled(bool p_enabled);
 
-		real_t min_A = 0.0, max_A = 0.0, min_B = 0.0, max_B = 0.0;
+	int get_solver_priority() const { return solver_priority; }
+	void set_solver_priority(int p_priority);
 
-		if constexpr (castA) {
-			shape_A->project_range_cast_t<typeA>(motion_A, axis, *transform_A, min_A, max_A);
-		} else {
-			shape_A->project_range_t<typeA>(axis, *transform_A, min_A, max_A);
-		}
+	int get_solver_velocity_iterations() const { return velocity_iterations; }
+	void set_solver_velocity_iterations(int p_iterations);
 
-		if constexpr (castB) {
-			shape_B->project_range_cast_t<typeB>(motion_B, axis, *transform_B, min_B, max_B);
-		} else {
-			shape_B->project_range_t<typeB>(axis, *transform_B, min_B, max_B);
-		}
+	int get_solver_position_iterations() const { return position_iterations; }
+	void set_solver_position_iterations(int p_iterations);
 
-		if (withMargin) {
-			min_A -= margin_A;
-			max_A += margin_A;
-			min_B -= margin_B;
-			max_B += margin_B;
-		}
+	bool is_collision_disabled() const { return collision_disabled; }
+	void set_collision_disabled(bool p_disabled);
 
-		min_B -= (max_A - min_A) * 0.5;
-		max_B += (max_A - min_A) * 0.5;
+	void clear();
+	void make_pin(JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Vector3 &p_local_a, const Vector3 &p_local_b);
+	void make_hinge(JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Transform3D &p_local_ref_a, const Transform3D &p_local_ref_b);
+	void make_slider(JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Transform3D &p_local_ref_a, const Transform3D &p_local_ref_b);
+	void make_cone_twist(JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Transform3D &p_local_ref_a, const Transform3D &p_local_ref_b);
+	void make_generic_6dof(JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Transform3D &p_local_ref_a, const Transform3D &p_local_ref_b);
 
-		real_t dmin = min_B - (min_A + max_A) * 0.5;
-		real_t dmax = max_B - (min_A + max_A) * 0.5;
+	void destroy();
+	void rebuild();
 
-		if (dmin > 0.0 || dmax < 0.0) {
-			if (callback && std::get<5>(*callback)) {
-				*std::get<5>(*callback) = axis;
-			}
-#ifdef DEBUG_ENABLED
-			best_axis_count++;
-#endif
+	float get_applied_force() const;
+	float get_applied_torque() const;
 
-			return false; // doesn't contain 0
-		}
+	// Pin joint API
+	Vector3 get_pin_local_a() const { return local_ref_a.origin; }
+	void set_pin_local_a(const Vector3 &p_local_a);
+	Vector3 get_pin_local_b() const { return local_ref_b.origin; }
+	void set_pin_local_b(const Vector3 &p_local_b);
+	double get_pin_param(PS3DE::PinJointParam p_param) const;
+	void set_pin_param(PS3DE::PinJointParam p_param, double p_value);
 
-		//use the smallest depth
+	// Hinge joint API
+	double get_hinge_param(PS3DE::HingeJointParam p_param) const;
+	void set_hinge_param(PS3DE::HingeJointParam p_param, double p_value);
+	double get_hinge_jolt_param(JoltPhysicsServer3D::HingeJointParamJolt p_param) const;
+	void set_hinge_jolt_param(JoltPhysicsServer3D::HingeJointParamJolt p_param, double p_value);
+	bool get_hinge_flag(PS3DE::HingeJointFlag p_flag) const;
+	void set_hinge_flag(PS3DE::HingeJointFlag p_flag, bool p_enabled);
+	bool get_hinge_jolt_flag(JoltPhysicsServer3D::HingeJointFlagJolt p_flag) const;
+	void set_hinge_jolt_flag(JoltPhysicsServer3D::HingeJointFlagJolt p_flag, bool p_enabled);
 
-		dmin = Math::abs(dmin);
+	// Slider joint API
+	double get_slider_param(PS3DE::SliderJointParam p_param) const;
+	void set_slider_param(PS3DE::SliderJointParam p_param, double p_value);
+	double get_slider_jolt_param(JoltPhysicsServer3D::SliderJointParamJolt p_param) const;
+	void set_slider_jolt_param(JoltPhysicsServer3D::SliderJointParamJolt p_param, double p_value);
+	bool get_slider_jolt_flag(JoltPhysicsServer3D::SliderJointFlagJolt p_flag) const;
+	void set_slider_jolt_flag(JoltPhysicsServer3D::SliderJointFlagJolt p_flag, bool p_enabled);
 
-		if (dmax < dmin) {
-			if (dmax < best_depth) {
-				best_depth = dmax;
-				best_axis = axis;
-#ifdef DEBUG_ENABLED
-				best_axis_index = best_axis_count;
-#endif
-			}
-		} else {
-			if (dmin < best_depth) {
-				best_depth = dmin;
-				best_axis = -axis; // keep it as A axis
-#ifdef DEBUG_ENABLED
-				best_axis_index = best_axis_count;
-#endif
-			}
-		}
+	// Cone twist joint API
+	double get_cone_twist_param(PS3DE::ConeTwistJointParam p_param) const;
+	void set_cone_twist_param(PS3DE::ConeTwistJointParam p_param, double p_value);
+	double get_cone_twist_jolt_param(JoltPhysicsServer3D::ConeTwistJointParamJolt p_param) const;
+	void set_cone_twist_jolt_param(JoltPhysicsServer3D::ConeTwistJointParamJolt p_param, double p_value);
+	bool get_cone_twist_jolt_flag(JoltPhysicsServer3D::ConeTwistJointFlagJolt p_flag) const;
+	void set_cone_twist_jolt_flag(JoltPhysicsServer3D::ConeTwistJointFlagJolt p_flag, bool p_enabled);
 
-#ifdef DEBUG_ENABLED
-		best_axis_count++;
-#endif
-
-		return true;
-	}
-
-	_FORCE_INLINE_ void generate_contacts() {
-		// nothing to do, don't generate
-		if (best_axis == Vector2(0.0, 0.0)) {
-			return;
-		}
-
-		if (callback) {
-			std::get<3>(*callback) = true;
-
-			if (!std::get<0>(*callback)) {
-				return; //only collide, no callback
-			}
-		}
-		static const int max_supports = 2;
-
-		Vector2 supports_A[max_supports];
-		int support_count_A;
-		if (castA) {
-			shape_A->get_supports_transformed_cast(motion_A, -best_axis, *transform_A, supports_A, support_count_A);
-		} else {
-			shape_A->get_supports(transform_A->basis_xform_inv(-best_axis).normalized(), supports_A, support_count_A);
-			for (int i = 0; i < support_count_A; i++) {
-				supports_A[i] = transform_A->xform(supports_A[i]);
-			}
-		}
-
-		if (withMargin) {
-			for (int i = 0; i < support_count_A; i++) {
-				supports_A[i] += -best_axis * margin_A;
-			}
-		}
-
-		Vector2 supports_B[max_supports];
-		int support_count_B;
-		if (castB) {
-			shape_B->get_supports_transformed_cast(motion_B, best_axis, *transform_B, supports_B, support_count_B);
-		} else {
-			shape_B->get_supports(transform_B->basis_xform_inv(best_axis).normalized(), supports_B, support_count_B);
-			for (int i = 0; i < support_count_B; i++) {
-				supports_B[i] = transform_B->xform(supports_B[i]);
-			}
-		}
-
-		if (withMargin) {
-			for (int i = 0; i < support_count_B; i++) {
-				supports_B[i] += best_axis * margin_B;
-			}
-		}
-		if (callback) {
-			std::get<4>(*callback) = best_axis;
-			_generate_contacts_from_supports(supports_A, support_count_A, supports_B, support_count_B, callback);
-
-			if (std::get<5>(*callback) && *std::get<5>(*callback) != Vector2()) {
-				*std::get<5>(*callback) = Vector2(); //invalidate previous axis (no test)
-			}
-		}
-	}
-
-	_FORCE_INLINE_ SeparatorAxisTest2D(const GodotShape2D *p_shape_A, const Transform2D &p_transform_a, const GodotShape2D *p_shape_B, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_A = Vector2(), const Vector2 &p_motion_B = Vector2(), real_t p_margin_A = 0, real_t p_margin_B = 0) {
-		margin_A = p_margin_A;
-		margin_B = p_margin_B;
-		shape_A = p_shape_A;
-		shape_B = p_shape_B;
-		transform_A = &p_transform_a;
-		transform_B = &p_transform_b;
-		motion_A = p_motion_A;
-		motion_B = p_motion_B;
-		callback = p_collector;
-	}
+	// Generic 6DOF joint API
+	double get_6dof_param(Vector3::Axis p_axis, PS3DE::G6DOFJointAxisParam p_param) const;
+	void set_6dof_param(Vector3::Axis p_axis, PS3DE::G6DOFJointAxisParam p_param, double p_value);
+	bool get_6dof_flag(Vector3::Axis p_axis, PS3DE::G6DOFJointAxisFlag p_flag) const;
+	void set_6dof_flag(Vector3::Axis p_axis, PS3DE::G6DOFJointAxisFlag p_flag, bool p_enabled);
+	void set_6dof_angular_target_rotation(const Quaternion &p_target_rotation);
+	Quaternion get_6dof_angular_target_rotation() const;
+	double get_6dof_jolt_param(Vector3::Axis p_axis, JoltPhysicsServer3D::G6DOFJointAxisParamJolt p_param) const;
+	void set_6dof_jolt_param(Vector3::Axis p_axis, JoltPhysicsServer3D::G6DOFJointAxisParamJolt p_param, double p_value);
+	bool get_6dof_jolt_flag(Vector3::Axis p_axis, JoltPhysicsServer3D::G6DOFJointAxisFlagJolt p_flag) const;
+	void set_6dof_jolt_flag(Vector3::Axis p_axis, JoltPhysicsServer3D::G6DOFJointAxisFlagJolt p_flag, bool p_enabled);
 };
 
-/****** SAT TESTS *******/
 
-#define TEST_POINT(m_a, m_b) \
-	((!separator.test_axis(((m_a) - (m_b)).normalized())) || \
-			(castA && !separator.test_axis(((m_a) + p_motion_a - (m_b)).normalized())) || \
-			(castB && !separator.test_axis(((m_a) - ((m_b) + p_motion_b)).normalized())) || \
-			(castA && castB && !separator.test_axis(((m_a) + p_motion_a - ((m_b) + p_motion_b)).normalized())))
+void _jolt_joint_rebuild(JoltJoint3D *p_joint) { p_joint->rebuild(); }
+void _jolt_joint_destroy(JoltJoint3D *p_joint) { p_joint->destroy(); }
+JPH::Constraint *_jolt_joint_get_jolt_ref(const JoltJoint3D *p_joint) { return p_joint->get_jolt_ref(); }
 
-typedef void (*CollisionFunc)(const GodotShape2D *, const Transform2D &, const GodotShape2D *, const Transform2D &, _CollectorCallback2D *p_collector, const Vector2 &, const Vector2 &, real_t, real_t);
-
-template <bool castA, bool castB, bool withMargin>
-static void _collision_segment_segment(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *segment_A = p_a;
-	const GodotShape2D *segment_B = p_b;
-
-	SeparatorAxisTest2D<PS2DE::SHAPE_SEGMENT, PS2DE::SHAPE_SEGMENT, castA, castB, withMargin> separator(segment_A, p_transform_a, segment_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
-
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-	//this collision is kind of pointless
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	if (!separator.test_axis(segment_A->get_xformed_normal(p_transform_a))) {
-		return;
-	}
-	if (!separator.test_axis(segment_B->get_xformed_normal(p_transform_b))) {
-		return;
-	}
-
-	if (withMargin) {
-		//points grow to circles
-
-		if (TEST_POINT(p_transform_a.xform(segment_A->get_a()), p_transform_b.xform(segment_B->get_a()))) {
-			return;
-		}
-		if (TEST_POINT(p_transform_a.xform(segment_A->get_a()), p_transform_b.xform(segment_B->get_b()))) {
-			return;
-		}
-		if (TEST_POINT(p_transform_a.xform(segment_A->get_b()), p_transform_b.xform(segment_B->get_a()))) {
-			return;
-		}
-		if (TEST_POINT(p_transform_a.xform(segment_A->get_b()), p_transform_b.xform(segment_B->get_b()))) {
-			return;
-		}
-	}
-
-	separator.generate_contacts();
+RID JoltPhysicsServer3D::joint_create()
+{
+	JoltJoint3D* joint = memnew(JoltJoint3D);
+	RID rid = joint_owner.make_rid(joint);
+	joint->set_rid(rid);
+	return rid;
 }
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_segment_circle(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *segment_A = p_a;
-	const GodotShape2D *circle_B = p_b;
+void JoltPhysicsServer3D::joint_clear(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_SEGMENT, PS2DE::SHAPE_CIRCLE, castA, castB, withMargin> separator(segment_A, p_transform_a, circle_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
-
-	if (!separator.test_previous_axis()) {
-		return;
+	if (joint->get_type() != PS3DE::JOINT_TYPE_MAX) {
+		joint->clear();
 	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	//segment normal
-	if (!separator.test_axis(
-				(p_transform_a.xform(segment_A->get_b()) - p_transform_a.xform(segment_A->get_a())).normalized().orthogonal())) {
-		return;
-	}
-
-	//endpoint a vs circle
-	if (TEST_POINT(p_transform_a.xform(segment_A->get_a()), p_transform_b.get_origin())) {
-		return;
-	}
-	//endpoint b vs circle
-	if (TEST_POINT(p_transform_a.xform(segment_A->get_b()), p_transform_b.get_origin())) {
-		return;
-	}
-
-	separator.generate_contacts();
 }
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_segment_rectangle(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *segment_A = p_a;
-	const GodotShape2D *rectangle_B = p_b;
+void JoltPhysicsServer3D::joint_make_pin(
+	RID p_joint, RID p_body_a, const Vector3& p_local_a, RID p_body_b, const Vector3& p_local_b)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_SEGMENT, PS2DE::SHAPE_RECTANGLE, castA, castB, withMargin> separator(segment_A, p_transform_a, rectangle_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
+	JoltBody3D* body_a = body_owner.get_or_null(p_body_a);
+	ERR_FAIL_NULL(body_a);
 
-	if (!separator.test_previous_axis()) {
-		return;
-	}
+	JoltBody3D* body_b = body_owner.get_or_null(p_body_b);
+	ERR_FAIL_COND(body_a == body_b);
 
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	if (!separator.test_axis(segment_A->get_xformed_normal(p_transform_a))) {
-		return;
-	}
-
-	if (!separator.test_axis(p_transform_b.columns[0].normalized())) {
-		return;
-	}
-
-	if (!separator.test_axis(p_transform_b.columns[1].normalized())) {
-		return;
-	}
-
-	if (withMargin) {
-		Transform2D inv = p_transform_b.affine_inverse();
-
-		Vector2 a = p_transform_a.xform(segment_A->get_a());
-		Vector2 b = p_transform_a.xform(segment_A->get_b());
-
-		if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, inv, a))) {
-			return;
-		}
-		if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, inv, b))) {
-			return;
-		}
-
-		if constexpr (castA) {
-			if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, inv, a + p_motion_a))) {
-				return;
-			}
-			if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, inv, b + p_motion_a))) {
-				return;
-			}
-		}
-
-		if constexpr (castB) {
-			if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, inv, a - p_motion_b))) {
-				return;
-			}
-			if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, inv, b - p_motion_b))) {
-				return;
-			}
-		}
-
-		if constexpr (castA && castB) {
-			if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, inv, a - p_motion_b + p_motion_a))) {
-				return;
-			}
-			if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, inv, b - p_motion_b + p_motion_a))) {
-				return;
-			}
-		}
-	}
-
-	separator.generate_contacts();
+	joint->make_pin(body_a, body_b, p_local_a, p_local_b);
 }
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_segment_capsule(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *segment_A = p_a;
-	const GodotShape2D *capsule_B = p_b;
+void JoltPhysicsServer3D::pin_joint_set_param(
+	RID p_joint, PS3DE::PinJointParam p_param, real_t p_value)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_SEGMENT, PS2DE::SHAPE_CAPSULE, castA, castB, withMargin> separator(segment_A, p_transform_a, capsule_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_PIN);
 
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	if (!separator.test_axis(segment_A->get_xformed_normal(p_transform_a))) {
-		return;
-	}
-
-	if (!separator.test_axis(p_transform_b.columns[0].normalized())) {
-		return;
-	}
-
-	real_t capsule_dir = capsule_B->get_height() * 0.5 - capsule_B->get_radius();
-
-	if (TEST_POINT(p_transform_a.xform(segment_A->get_a()), (p_transform_b.get_origin() + p_transform_b.columns[1] * capsule_dir))) {
-		return;
-	}
-	if (TEST_POINT(p_transform_a.xform(segment_A->get_a()), (p_transform_b.get_origin() - p_transform_b.columns[1] * capsule_dir))) {
-		return;
-	}
-	if (TEST_POINT(p_transform_a.xform(segment_A->get_b()), (p_transform_b.get_origin() + p_transform_b.columns[1] * capsule_dir))) {
-		return;
-	}
-	if (TEST_POINT(p_transform_a.xform(segment_A->get_b()), (p_transform_b.get_origin() - p_transform_b.columns[1] * capsule_dir))) {
-		return;
-	}
-
-	separator.generate_contacts();
+	joint->set_pin_param(p_param, (double)p_value);
 }
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_segment_convex_polygon(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *segment_A = p_a;
-	const GodotShape2D *convex_B = p_b;
+real_t JoltPhysicsServer3D::pin_joint_get_param(RID p_joint, PS3DE::PinJointParam p_param) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0);
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_SEGMENT, PS2DE::SHAPE_CONVEX_POLYGON, castA, castB, withMargin> separator(segment_A, p_transform_a, convex_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_PIN, 0.0);
 
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	if (!separator.test_axis(segment_A->get_xformed_normal(p_transform_a))) {
-		return;
-	}
-
-	for (int i = 0; i < convex_B->get_point_count(); i++) {
-		if (!separator.test_axis(convex_B->get_xformed_segment_normal(p_transform_b, i))) {
-			return;
-		}
-
-		if (withMargin) {
-			if (TEST_POINT(p_transform_a.xform(segment_A->get_a()), p_transform_b.xform(convex_B->get_point(i)))) {
-				return;
-			}
-			if (TEST_POINT(p_transform_a.xform(segment_A->get_b()), p_transform_b.xform(convex_B->get_point(i)))) {
-				return;
-			}
-		}
-	}
-
-	separator.generate_contacts();
+	return (real_t)joint->get_pin_param(p_param);
 }
 
-/////////
+void JoltPhysicsServer3D::pin_joint_set_local_a(RID p_joint, const Vector3& p_local_a)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_circle_circle(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *circle_A = p_a;
-	const GodotShape2D *circle_B = p_b;
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_PIN);
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_CIRCLE, PS2DE::SHAPE_CIRCLE, castA, castB, withMargin> separator(circle_A, p_transform_a, circle_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
-
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	if (TEST_POINT(p_transform_a.get_origin(), p_transform_b.get_origin())) {
-		return;
-	}
-
-	separator.generate_contacts();
+	joint->set_pin_local_a(p_local_a);
 }
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_circle_rectangle(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *circle_A = p_a;
-	const GodotShape2D *rectangle_B = p_b;
+Vector3 JoltPhysicsServer3D::pin_joint_get_local_a(RID p_joint) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, Vector3());
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_CIRCLE, PS2DE::SHAPE_RECTANGLE, castA, castB, withMargin> separator(circle_A, p_transform_a, rectangle_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_PIN, Vector3());
 
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	const Vector2 &sphere = p_transform_a.columns[2];
-	const Vector2 *axis = &p_transform_b.columns[0];
-	//const Vector2& half_extents = rectangle_B->get_half_extents();
-
-	if (!separator.test_axis(axis[0].normalized())) {
-		return;
-	}
-
-	if (!separator.test_axis(axis[1].normalized())) {
-		return;
-	}
-
-	Transform2D binv = p_transform_b.affine_inverse();
-	{
-		if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, binv, sphere))) {
-			return;
-		}
-	}
-
-	if constexpr (castA) {
-		Vector2 sphereofs = sphere + p_motion_a;
-		if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, binv, sphereofs))) {
-			return;
-		}
-	}
-
-	if constexpr (castB) {
-		Vector2 sphereofs = sphere - p_motion_b;
-		if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, binv, sphereofs))) {
-			return;
-		}
-	}
-
-	if constexpr (castA && castB) {
-		Vector2 sphereofs = sphere - p_motion_b + p_motion_a;
-		if (!separator.test_axis(rectangle_B->get_circle_axis(p_transform_b, binv, sphereofs))) {
-			return;
-		}
-	}
-
-	separator.generate_contacts();
+	return joint->get_pin_local_a();
 }
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_circle_capsule(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *circle_A = p_a;
-	const GodotShape2D *capsule_B = p_b;
+void JoltPhysicsServer3D::pin_joint_set_local_b(RID p_joint, const Vector3& p_local_b)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_CIRCLE, PS2DE::SHAPE_CAPSULE, castA, castB, withMargin> separator(circle_A, p_transform_a, capsule_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_PIN);
 
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	//capsule axis
-	if (!separator.test_axis(p_transform_b.columns[0].normalized())) {
-		return;
-	}
-
-	real_t capsule_dir = capsule_B->get_height() * 0.5 - capsule_B->get_radius();
-
-	//capsule endpoints
-	if (TEST_POINT(p_transform_a.get_origin(), (p_transform_b.get_origin() + p_transform_b.columns[1] * capsule_dir))) {
-		return;
-	}
-	if (TEST_POINT(p_transform_a.get_origin(), (p_transform_b.get_origin() - p_transform_b.columns[1] * capsule_dir))) {
-		return;
-	}
-
-	separator.generate_contacts();
+	joint->set_pin_local_b(p_local_b);
 }
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_circle_convex_polygon(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *circle_A = p_a;
-	const GodotShape2D *convex_B = p_b;
+Vector3 JoltPhysicsServer3D::pin_joint_get_local_b(RID p_joint) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, Vector3());
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_CIRCLE, PS2DE::SHAPE_CONVEX_POLYGON, castA, castB, withMargin> separator(circle_A, p_transform_a, convex_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_PIN, Vector3());
 
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	//poly faces and poly points vs circle
-	for (int i = 0; i < convex_B->get_point_count(); i++) {
-		if (TEST_POINT(p_transform_a.get_origin(), p_transform_b.xform(convex_B->get_point(i)))) {
-			return;
-		}
-
-		if (!separator.test_axis(convex_B->get_xformed_segment_normal(p_transform_b, i))) {
-			return;
-		}
-	}
-
-	separator.generate_contacts();
+	return joint->get_pin_local_b();
 }
 
-/////////
+void JoltPhysicsServer3D::joint_make_hinge(RID p_joint, RID p_body_a, const Transform3D& p_hinge_a,
+	RID p_body_b, const Transform3D& p_hinge_b)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_rectangle_rectangle(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *rectangle_A = p_a;
-	const GodotShape2D *rectangle_B = p_b;
+	JoltBody3D* body_a = body_owner.get_or_null(p_body_a);
+	ERR_FAIL_NULL(body_a);
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_RECTANGLE, PS2DE::SHAPE_RECTANGLE, castA, castB, withMargin> separator(rectangle_A, p_transform_a, rectangle_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
+	JoltBody3D* body_b = body_owner.get_or_null(p_body_b);
+	ERR_FAIL_COND(body_a == body_b);
 
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	//box faces A
-	if (!separator.test_axis(p_transform_a.columns[0].normalized())) {
-		return;
-	}
-
-	if (!separator.test_axis(p_transform_a.columns[1].normalized())) {
-		return;
-	}
-
-	//box faces B
-	if (!separator.test_axis(p_transform_b.columns[0].normalized())) {
-		return;
-	}
-
-	if (!separator.test_axis(p_transform_b.columns[1].normalized())) {
-		return;
-	}
-
-	if constexpr (withMargin) {
-		Transform2D invA = p_transform_a.affine_inverse();
-		Transform2D invB = p_transform_b.affine_inverse();
-
-		if (!separator.test_axis(rectangle_A->get_box_axis(p_transform_a, invA, rectangle_B, p_transform_b, invB))) {
-			return;
-		}
-
-		if constexpr (castA || castB) {
-			Transform2D aofs = p_transform_a;
-			aofs.columns[2] += p_motion_a;
-
-			Transform2D bofs = p_transform_b;
-			bofs.columns[2] += p_motion_b;
-
-			[[maybe_unused]] Transform2D aofsinv = aofs.affine_inverse();
-			[[maybe_unused]] Transform2D bofsinv = bofs.affine_inverse();
-
-			if constexpr (castA) {
-				if (!separator.test_axis(rectangle_A->get_box_axis(aofs, aofsinv, rectangle_B, p_transform_b, invB))) {
-					return;
-				}
-			}
-
-			if constexpr (castB) {
-				if (!separator.test_axis(rectangle_A->get_box_axis(p_transform_a, invA, rectangle_B, bofs, bofsinv))) {
-					return;
-				}
-			}
-
-			if constexpr (castA && castB) {
-				if (!separator.test_axis(rectangle_A->get_box_axis(aofs, aofsinv, rectangle_B, bofs, bofsinv))) {
-					return;
-				}
-			}
-		}
-	}
-
-	separator.generate_contacts();
+	joint->make_hinge(body_a, body_b, p_hinge_a, p_hinge_b);
 }
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_rectangle_capsule(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *rectangle_A = p_a;
-	const GodotShape2D *capsule_B = p_b;
-
-	SeparatorAxisTest2D<PS2DE::SHAPE_RECTANGLE, PS2DE::SHAPE_CAPSULE, castA, castB, withMargin> separator(rectangle_A, p_transform_a, capsule_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
-
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	//box faces
-	if (!separator.test_axis(p_transform_a.columns[0].normalized())) {
-		return;
-	}
-
-	if (!separator.test_axis(p_transform_a.columns[1].normalized())) {
-		return;
-	}
-
-	//capsule axis
-	if (!separator.test_axis(p_transform_b.columns[0].normalized())) {
-		return;
-	}
-
-	//box endpoints to capsule circles
-
-	Transform2D boxinv = p_transform_a.affine_inverse();
-
-	real_t capsule_dir = capsule_B->get_height() * 0.5 - capsule_B->get_radius();
-
-	for (int i = 0; i < 2; i++) {
-		{
-			Vector2 capsule_endpoint = p_transform_b.get_origin() + p_transform_b.columns[1] * capsule_dir;
-
-			if (!separator.test_axis(rectangle_A->get_circle_axis(p_transform_a, boxinv, capsule_endpoint))) {
-				return;
-			}
-		}
-
-		if constexpr (castA) {
-			Vector2 capsule_endpoint = p_transform_b.get_origin() + p_transform_b.columns[1] * capsule_dir;
-			capsule_endpoint -= p_motion_a;
-
-			if (!separator.test_axis(rectangle_A->get_circle_axis(p_transform_a, boxinv, capsule_endpoint))) {
-				return;
-			}
-		}
-
-		if constexpr (castB) {
-			Vector2 capsule_endpoint = p_transform_b.get_origin() + p_transform_b.columns[1] * capsule_dir;
-			capsule_endpoint += p_motion_b;
-
-			if (!separator.test_axis(rectangle_A->get_circle_axis(p_transform_a, boxinv, capsule_endpoint))) {
-				return;
-			}
-		}
-
-		if constexpr (castA && castB) {
-			Vector2 capsule_endpoint = p_transform_b.get_origin() + p_transform_b.columns[1] * capsule_dir;
-			capsule_endpoint -= p_motion_a;
-			capsule_endpoint += p_motion_b;
-
-			if (!separator.test_axis(rectangle_A->get_circle_axis(p_transform_a, boxinv, capsule_endpoint))) {
-				return;
-			}
-		}
-
-		capsule_dir *= -1.0;
-	}
-
-	separator.generate_contacts();
+void JoltPhysicsServer3D::joint_make_hinge_simple(RID p_joint, RID p_body_a,
+	const Vector3& p_pivot_a, const Vector3& p_axis_a, RID p_body_b, const Vector3& p_pivot_b,
+	const Vector3& p_axis_b)
+{
+	ERR_FAIL_MSG("Simple hinge joints are not supported when using Jolt Physics.");
 }
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_rectangle_convex_polygon(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *rectangle_A = p_a;
-	const GodotShape2D *convex_B = p_b;
+void JoltPhysicsServer3D::hinge_joint_set_param(
+	RID p_joint, PS3DE::HingeJointParam p_param, real_t p_value)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_RECTANGLE, PS2DE::SHAPE_CONVEX_POLYGON, castA, castB, withMargin> separator(rectangle_A, p_transform_a, convex_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_HINGE);
 
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	//box faces
-	if (!separator.test_axis(p_transform_a.columns[0].normalized())) {
-		return;
-	}
-
-	if (!separator.test_axis(p_transform_a.columns[1].normalized())) {
-		return;
-	}
-
-	//convex faces
-	Transform2D boxinv;
-	if constexpr (withMargin) {
-		boxinv = p_transform_a.affine_inverse();
-	}
-	for (int i = 0; i < convex_B->get_point_count(); i++) {
-		if (!separator.test_axis(convex_B->get_xformed_segment_normal(p_transform_b, i))) {
-			return;
-		}
-
-		if constexpr (withMargin) {
-			//all points vs all points need to be tested if margin exist
-			if (!separator.test_axis(rectangle_A->get_circle_axis(p_transform_a, boxinv, p_transform_b.xform(convex_B->get_point(i))))) {
-				return;
-			}
-			if constexpr (castA) {
-				if (!separator.test_axis(rectangle_A->get_circle_axis(p_transform_a, boxinv, p_transform_b.xform(convex_B->get_point(i)) - p_motion_a))) {
-					return;
-				}
-			}
-			if constexpr (castB) {
-				if (!separator.test_axis(rectangle_A->get_circle_axis(p_transform_a, boxinv, p_transform_b.xform(convex_B->get_point(i)) + p_motion_b))) {
-					return;
-				}
-			}
-			if constexpr (castA && castB) {
-				if (!separator.test_axis(rectangle_A->get_circle_axis(p_transform_a, boxinv, p_transform_b.xform(convex_B->get_point(i)) + p_motion_b - p_motion_a))) {
-					return;
-				}
-			}
-		}
-	}
-
-	separator.generate_contacts();
+	return joint->set_hinge_param(p_param, (double)p_value);
 }
 
-/////////
+real_t JoltPhysicsServer3D::hinge_joint_get_param(RID p_joint, PS3DE::HingeJointParam p_param) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0);
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_capsule_capsule(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *capsule_A = p_a;
-	const GodotShape2D *capsule_B = p_b;
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_HINGE, 0.0);
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_CAPSULE, PS2DE::SHAPE_CAPSULE, castA, castB, withMargin> separator(capsule_A, p_transform_a, capsule_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
-
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	//capsule axis
-
-	if (!separator.test_axis(p_transform_b.columns[0].normalized())) {
-		return;
-	}
-
-	if (!separator.test_axis(p_transform_a.columns[0].normalized())) {
-		return;
-	}
-
-	//capsule endpoints
-
-	real_t capsule_dir_A = capsule_A->get_height() * 0.5 - capsule_A->get_radius();
-	for (int i = 0; i < 2; i++) {
-		Vector2 capsule_endpoint_A = p_transform_a.get_origin() + p_transform_a.columns[1] * capsule_dir_A;
-
-		real_t capsule_dir_B = capsule_B->get_height() * 0.5 - capsule_B->get_radius();
-		for (int j = 0; j < 2; j++) {
-			Vector2 capsule_endpoint_B = p_transform_b.get_origin() + p_transform_b.columns[1] * capsule_dir_B;
-
-			if (TEST_POINT(capsule_endpoint_A, capsule_endpoint_B)) {
-				return;
-			}
-
-			capsule_dir_B *= -1.0;
-		}
-
-		capsule_dir_A *= -1.0;
-	}
-
-	separator.generate_contacts();
+	return (real_t)joint->get_hinge_param(p_param);
 }
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_capsule_convex_polygon(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *capsule_A = p_a;
-	const GodotShape2D *convex_B = p_b;
+void JoltPhysicsServer3D::hinge_joint_set_flag(
+	RID p_joint, PS3DE::HingeJointFlag p_flag, bool p_enabled)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_CAPSULE, PS2DE::SHAPE_CONVEX_POLYGON, castA, castB, withMargin> separator(capsule_A, p_transform_a, convex_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_HINGE);
 
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	//capsule axis
-
-	if (!separator.test_axis(p_transform_a.columns[0].normalized())) {
-		return;
-	}
-
-	//poly vs capsule
-	for (int i = 0; i < convex_B->get_point_count(); i++) {
-		Vector2 cpoint = p_transform_b.xform(convex_B->get_point(i));
-
-		real_t capsule_dir = capsule_A->get_height() * 0.5 - capsule_A->get_radius();
-		for (int j = 0; j < 2; j++) {
-			Vector2 capsule_endpoint_A = p_transform_a.get_origin() + p_transform_a.columns[1] * capsule_dir;
-
-			if (TEST_POINT(capsule_endpoint_A, cpoint)) {
-				return;
-			}
-
-			capsule_dir *= -1.0;
-		}
-
-		if (!separator.test_axis(convex_B->get_xformed_segment_normal(p_transform_b, i))) {
-			return;
-		}
-	}
-
-	separator.generate_contacts();
+	return joint->set_hinge_flag(p_flag, p_enabled);
 }
 
-/////////
+bool JoltPhysicsServer3D::hinge_joint_get_flag(RID p_joint, PS3DE::HingeJointFlag p_flag) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, false);
 
-template <bool castA, bool castB, bool withMargin>
-static void _collision_convex_polygon_convex_polygon(const GodotShape2D *p_a, const Transform2D &p_transform_a, const GodotShape2D *p_b, const Transform2D &p_transform_b, _CollectorCallback2D *p_collector, const Vector2 &p_motion_a, const Vector2 &p_motion_b, real_t p_margin_A, real_t p_margin_B) {
-	const GodotShape2D *convex_A = p_a;
-	const GodotShape2D *convex_B = p_b;
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_HINGE, false);
 
-	SeparatorAxisTest2D<PS2DE::SHAPE_CONVEX_POLYGON, PS2DE::SHAPE_CONVEX_POLYGON, castA, castB, withMargin> separator(convex_A, p_transform_a, convex_B, p_transform_b, p_collector, p_motion_a, p_motion_b, p_margin_A, p_margin_B);
-
-	if (!separator.test_previous_axis()) {
-		return;
-	}
-
-	if (!separator.test_cast()) {
-		return;
-	}
-
-	for (int i = 0; i < convex_A->get_point_count(); i++) {
-		if (!separator.test_axis(convex_A->get_xformed_segment_normal(p_transform_a, i))) {
-			return;
-		}
-	}
-
-	for (int i = 0; i < convex_B->get_point_count(); i++) {
-		if (!separator.test_axis(convex_B->get_xformed_segment_normal(p_transform_b, i))) {
-			return;
-		}
-	}
-
-	if (withMargin) {
-		for (int i = 0; i < convex_A->get_point_count(); i++) {
-			for (int j = 0; j < convex_B->get_point_count(); j++) {
-				if (TEST_POINT(p_transform_a.xform(convex_A->get_point(i)), p_transform_b.xform(convex_B->get_point(j)))) {
-					return;
-				}
-			}
-		}
-	}
-
-	separator.generate_contacts();
+	return joint->get_hinge_flag(p_flag);
 }
 
-////////
+void JoltPhysicsServer3D::joint_make_slider(RID p_joint, RID p_body_a,
+	const Transform3D& p_local_ref_a, RID p_body_b, const Transform3D& p_local_ref_b)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-bool sat_2d_calculate_penetration(const GodotShape2D *p_shape_A, const Transform2D &p_transform_A, const Vector2 &p_motion_A, const GodotShape2D *p_shape_B, const Transform2D &p_transform_B, const Vector2 &p_motion_B, GodotCollisionSolver2D::CallbackResult p_result_callback, void *p_userdata, bool p_swap, Vector2 *sep_axis, real_t p_margin_A, real_t p_margin_B) {
-	PS2DE::ShapeType type_A = p_shape_A->get_type();
+	JoltBody3D* body_a = body_owner.get_or_null(p_body_a);
+	ERR_FAIL_NULL(body_a);
 
-	ERR_FAIL_COND_V(type_A == PS2DE::SHAPE_WORLD_BOUNDARY, false);
-	ERR_FAIL_COND_V(type_A == PS2DE::SHAPE_SEPARATION_RAY, false);
-	ERR_FAIL_COND_V(p_shape_A->is_concave(), false);
+	JoltBody3D* body_b = body_owner.get_or_null(p_body_b);
+	ERR_FAIL_COND(body_a == body_b);
 
-	PS2DE::ShapeType type_B = p_shape_B->get_type();
-
-	ERR_FAIL_COND_V(type_B == PS2DE::SHAPE_WORLD_BOUNDARY, false);
-	ERR_FAIL_COND_V(type_B == PS2DE::SHAPE_SEPARATION_RAY, false);
-	ERR_FAIL_COND_V(p_shape_B->is_concave(), false);
-
-	static const CollisionFunc collision_table[5][5] = {
-		{ _collision_segment_segment<false, false, false>,
-				_collision_segment_circle<false, false, false>,
-				_collision_segment_rectangle<false, false, false>,
-				_collision_segment_capsule<false, false, false>,
-				_collision_segment_convex_polygon<false, false, false> },
-		{ nullptr,
-				_collision_circle_circle<false, false, false>,
-				_collision_circle_rectangle<false, false, false>,
-				_collision_circle_capsule<false, false, false>,
-				_collision_circle_convex_polygon<false, false, false> },
-		{ nullptr,
-				nullptr,
-				_collision_rectangle_rectangle<false, false, false>,
-				_collision_rectangle_capsule<false, false, false>,
-				_collision_rectangle_convex_polygon<false, false, false> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				_collision_capsule_capsule<false, false, false>,
-				_collision_capsule_convex_polygon<false, false, false> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				nullptr,
-				_collision_convex_polygon_convex_polygon<false, false, false> }
-
-	};
-
-	static const CollisionFunc collision_table_castA[5][5] = {
-		{ _collision_segment_segment<true, false, false>,
-				_collision_segment_circle<true, false, false>,
-				_collision_segment_rectangle<true, false, false>,
-				_collision_segment_capsule<true, false, false>,
-				_collision_segment_convex_polygon<true, false, false> },
-		{ nullptr,
-				_collision_circle_circle<true, false, false>,
-				_collision_circle_rectangle<true, false, false>,
-				_collision_circle_capsule<true, false, false>,
-				_collision_circle_convex_polygon<true, false, false> },
-		{ nullptr,
-				nullptr,
-				_collision_rectangle_rectangle<true, false, false>,
-				_collision_rectangle_capsule<true, false, false>,
-				_collision_rectangle_convex_polygon<true, false, false> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				_collision_capsule_capsule<true, false, false>,
-				_collision_capsule_convex_polygon<true, false, false> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				nullptr,
-				_collision_convex_polygon_convex_polygon<true, false, false> }
-
-	};
-
-	static const CollisionFunc collision_table_castB[5][5] = {
-		{ _collision_segment_segment<false, true, false>,
-				_collision_segment_circle<false, true, false>,
-				_collision_segment_rectangle<false, true, false>,
-				_collision_segment_capsule<false, true, false>,
-				_collision_segment_convex_polygon<false, true, false> },
-		{ nullptr,
-				_collision_circle_circle<false, true, false>,
-				_collision_circle_rectangle<false, true, false>,
-				_collision_circle_capsule<false, true, false>,
-				_collision_circle_convex_polygon<false, true, false> },
-		{ nullptr,
-				nullptr,
-				_collision_rectangle_rectangle<false, true, false>,
-				_collision_rectangle_capsule<false, true, false>,
-				_collision_rectangle_convex_polygon<false, true, false> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				_collision_capsule_capsule<false, true, false>,
-				_collision_capsule_convex_polygon<false, true, false> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				nullptr,
-				_collision_convex_polygon_convex_polygon<false, true, false> }
-
-	};
-
-	static const CollisionFunc collision_table_castA_castB[5][5] = {
-		{ _collision_segment_segment<true, true, false>,
-				_collision_segment_circle<true, true, false>,
-				_collision_segment_rectangle<true, true, false>,
-				_collision_segment_capsule<true, true, false>,
-				_collision_segment_convex_polygon<true, true, false> },
-		{ nullptr,
-				_collision_circle_circle<true, true, false>,
-				_collision_circle_rectangle<true, true, false>,
-				_collision_circle_capsule<true, true, false>,
-				_collision_circle_convex_polygon<true, true, false> },
-		{ nullptr,
-				nullptr,
-				_collision_rectangle_rectangle<true, true, false>,
-				_collision_rectangle_capsule<true, true, false>,
-				_collision_rectangle_convex_polygon<true, true, false> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				_collision_capsule_capsule<true, true, false>,
-				_collision_capsule_convex_polygon<true, true, false> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				nullptr,
-				_collision_convex_polygon_convex_polygon<true, true, false> }
-
-	};
-
-	static const CollisionFunc collision_table_margin[5][5] = {
-		{ _collision_segment_segment<false, false, true>,
-				_collision_segment_circle<false, false, true>,
-				_collision_segment_rectangle<false, false, true>,
-				_collision_segment_capsule<false, false, true>,
-				_collision_segment_convex_polygon<false, false, true> },
-		{ nullptr,
-				_collision_circle_circle<false, false, true>,
-				_collision_circle_rectangle<false, false, true>,
-				_collision_circle_capsule<false, false, true>,
-				_collision_circle_convex_polygon<false, false, true> },
-		{ nullptr,
-				nullptr,
-				_collision_rectangle_rectangle<false, false, true>,
-				_collision_rectangle_capsule<false, false, true>,
-				_collision_rectangle_convex_polygon<false, false, true> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				_collision_capsule_capsule<false, false, true>,
-				_collision_capsule_convex_polygon<false, false, true> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				nullptr,
-				_collision_convex_polygon_convex_polygon<false, false, true> }
-
-	};
-
-	static const CollisionFunc collision_table_castA_margin[5][5] = {
-		{ _collision_segment_segment<true, false, true>,
-				_collision_segment_circle<true, false, true>,
-				_collision_segment_rectangle<true, false, true>,
-				_collision_segment_capsule<true, false, true>,
-				_collision_segment_convex_polygon<true, false, true> },
-		{ nullptr,
-				_collision_circle_circle<true, false, true>,
-				_collision_circle_rectangle<true, false, true>,
-				_collision_circle_capsule<true, false, true>,
-				_collision_circle_convex_polygon<true, false, true> },
-		{ nullptr,
-				nullptr,
-				_collision_rectangle_rectangle<true, false, true>,
-				_collision_rectangle_capsule<true, false, true>,
-				_collision_rectangle_convex_polygon<true, false, true> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				_collision_capsule_capsule<true, false, true>,
-				_collision_capsule_convex_polygon<true, false, true> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				nullptr,
-				_collision_convex_polygon_convex_polygon<true, false, true> }
-
-	};
-
-	static const CollisionFunc collision_table_castB_margin[5][5] = {
-		{ _collision_segment_segment<false, true, true>,
-				_collision_segment_circle<false, true, true>,
-				_collision_segment_rectangle<false, true, true>,
-				_collision_segment_capsule<false, true, true>,
-				_collision_segment_convex_polygon<false, true, true> },
-		{ nullptr,
-				_collision_circle_circle<false, true, true>,
-				_collision_circle_rectangle<false, true, true>,
-				_collision_circle_capsule<false, true, true>,
-				_collision_circle_convex_polygon<false, true, true> },
-		{ nullptr,
-				nullptr,
-				_collision_rectangle_rectangle<false, true, true>,
-				_collision_rectangle_capsule<false, true, true>,
-				_collision_rectangle_convex_polygon<false, true, true> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				_collision_capsule_capsule<false, true, true>,
-				_collision_capsule_convex_polygon<false, true, true> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				nullptr,
-				_collision_convex_polygon_convex_polygon<false, true, true> }
-
-	};
-
-	static const CollisionFunc collision_table_castA_castB_margin[5][5] = {
-		{ _collision_segment_segment<true, true, true>,
-				_collision_segment_circle<true, true, true>,
-				_collision_segment_rectangle<true, true, true>,
-				_collision_segment_capsule<true, true, true>,
-				_collision_segment_convex_polygon<true, true, true> },
-		{ nullptr,
-				_collision_circle_circle<true, true, true>,
-				_collision_circle_rectangle<true, true, true>,
-				_collision_circle_capsule<true, true, true>,
-				_collision_circle_convex_polygon<true, true, true> },
-		{ nullptr,
-				nullptr,
-				_collision_rectangle_rectangle<true, true, true>,
-				_collision_rectangle_capsule<true, true, true>,
-				_collision_rectangle_convex_polygon<true, true, true> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				_collision_capsule_capsule<true, true, true>,
-				_collision_capsule_convex_polygon<true, true, true> },
-		{ nullptr,
-				nullptr,
-				nullptr,
-				nullptr,
-				_collision_convex_polygon_convex_polygon<true, true, true> }
-
-	};
-
-	_CollectorCallback2D callback;
-	std::get<0>(callback) = p_result_callback;
-	std::get<2>(callback) = p_swap;
-	std::get<1>(callback) = p_userdata;
-	std::get<3>(callback) = false;
-	std::get<5>(callback) = sep_axis;
-
-	const GodotShape2D *A = p_shape_A;
-	const GodotShape2D *B = p_shape_B;
-	const Transform2D *transform_A = &p_transform_A;
-	const Transform2D *transform_B = &p_transform_B;
-	const Vector2 *motion_A = &p_motion_A;
-	const Vector2 *motion_B = &p_motion_B;
-	real_t margin_A = p_margin_A, margin_B = p_margin_B;
-
-	if (type_A > type_B) {
-		SWAP(A, B);
-		SWAP(transform_A, transform_B);
-		SWAP(type_A, type_B);
-		SWAP(motion_A, motion_B);
-		SWAP(margin_A, margin_B);
-		std::get<2>(callback) = !std::get<2>(callback);
-	}
-
-	CollisionFunc collision_func;
-
-	if (p_margin_A || p_margin_B) {
-		if (*motion_A == Vector2() && *motion_B == Vector2()) {
-			collision_func = collision_table_margin[type_A - 2][type_B - 2];
-		} else if (*motion_A != Vector2() && *motion_B == Vector2()) {
-			collision_func = collision_table_castA_margin[type_A - 2][type_B - 2];
-		} else if (*motion_A == Vector2() && *motion_B != Vector2()) {
-			collision_func = collision_table_castB_margin[type_A - 2][type_B - 2];
-		} else {
-			collision_func = collision_table_castA_castB_margin[type_A - 2][type_B - 2];
-		}
-	} else {
-		if (*motion_A == Vector2() && *motion_B == Vector2()) {
-			collision_func = collision_table[type_A - 2][type_B - 2];
-		} else if (*motion_A != Vector2() && *motion_B == Vector2()) {
-			collision_func = collision_table_castA[type_A - 2][type_B - 2];
-		} else if (*motion_A == Vector2() && *motion_B != Vector2()) {
-			collision_func = collision_table_castB[type_A - 2][type_B - 2];
-		} else {
-			collision_func = collision_table_castA_castB[type_A - 2][type_B - 2];
-		}
-	}
-
-	ERR_FAIL_NULL_V(collision_func, false);
-
-	collision_func(A, *transform_A, B, *transform_B, &callback, *motion_A, *motion_B, margin_A, margin_B);
-
-	return std::get<3>(callback);
+	joint->make_slider(body_a, body_b, p_local_ref_a, p_local_ref_b);
 }
 
-#define collision_solver sat_2d_calculate_penetration
-//#define collision_solver gjk_epa_calculate_penetration
+void JoltPhysicsServer3D::slider_joint_set_param(
+	RID p_joint, PS3DE::SliderJointParam p_param, real_t p_value)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-bool GodotCollisionSolver2D::solve_static_world_boundary(const GodotShape2D *p_shape_A, const Transform2D &p_transform_A, const GodotShape2D *p_shape_B, const Transform2D &p_transform_B, const Vector2 &p_motion_B, CallbackResult p_result_callback, void *p_userdata, bool p_swap_result, real_t p_margin) {
-	if (p_shape_B->get_type() == PS2DE::SHAPE_WORLD_BOUNDARY) {
-		return false;
-	}
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_SLIDER);
 
-	Vector2 n = p_transform_A.basis_xform(p_shape_A->get_world_boundary_normal()).normalized();
-	Vector2 p = p_transform_A.xform(p_shape_A->get_world_boundary_normal() * p_shape_A->get_world_boundary_d());
-	real_t d = n.dot(p);
-
-	Vector2 supports[2];
-	int support_count;
-
-	p_shape_B->get_supports(p_transform_B.affine_inverse().basis_xform(-n).normalized(), supports, support_count);
-
-	bool found = false;
-
-	for (int i = 0; i < support_count; i++) {
-		supports[i] += p_margin * supports[i].normalized();
-		supports[i] = p_transform_B.xform(supports[i]);
-		supports[i] += p_motion_B;
-		real_t pd = n.dot(supports[i]);
-		if (pd >= d) {
-			continue;
-		}
-		found = true;
-
-		Vector2 support_A = supports[i] - n * (pd - d);
-
-		if (p_result_callback) {
-			if (p_swap_result) {
-				p_result_callback(supports[i], support_A, p_userdata);
-			} else {
-				p_result_callback(support_A, supports[i], p_userdata);
-			}
-		}
-	}
-
-	return found;
+	return joint->set_slider_param(p_param, (double)p_value);
 }
 
-bool GodotCollisionSolver2D::solve_separation_ray(const GodotShape2D *p_shape_A, const Vector2 &p_motion_A, const Transform2D &p_transform_A, const GodotShape2D *p_shape_B, const Transform2D &p_transform_B, CallbackResult p_result_callback, void *p_userdata, bool p_swap_result, Vector2 *r_sep_axis, real_t p_margin) {
-	if (p_shape_B->get_type() == PS2DE::SHAPE_SEPARATION_RAY) {
-		return false;
-	}
+real_t JoltPhysicsServer3D::slider_joint_get_param(
+	RID p_joint, PS3DE::SliderJointParam p_param) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0);
 
-	Vector2 from = p_transform_A.get_origin();
-	Vector2 to = from + p_transform_A[1] * (p_shape_A->get_length() + p_margin);
-	if (p_motion_A != Vector2()) {
-		//not the best but should be enough
-		Vector2 normal = (to - from).normalized();
-		to += normal * MAX(0.0, normal.dot(p_motion_A));
-	}
-	Vector2 support_A = to;
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_SLIDER, 0.0);
 
-	Transform2D invb = p_transform_B.affine_inverse();
-	from = invb.xform(from);
-	to = invb.xform(to);
-
-	Vector2 p, n;
-	if (!p_shape_B->intersect_segment(from, to, p, n)) {
-		if (r_sep_axis) {
-			*r_sep_axis = p_transform_A[1].normalized();
-		}
-		return false;
-	}
-
-	// Discard contacts when the ray is fully contained inside the shape.
-	if (n == Vector2()) {
-		if (r_sep_axis) {
-			*r_sep_axis = p_transform_A[1].normalized();
-		}
-		return false;
-	}
-
-	// Discard contacts in the wrong direction.
-	if (n.dot(from - to) < CMP_EPSILON) {
-		if (r_sep_axis) {
-			*r_sep_axis = p_transform_A[1].normalized();
-		}
-		return false;
-	}
-
-	Vector2 support_B = p_transform_B.xform(p);
-	if (p_shape_A->get_slide_on_slope()) {
-		Vector2 global_n = invb.basis_xform_inv(n).normalized();
-		support_B = support_A + (support_B - support_A).length() * global_n;
-	}
-
-	if (p_result_callback) {
-		if (p_swap_result) {
-			p_result_callback(support_B, support_A, p_userdata);
-		} else {
-			p_result_callback(support_A, support_B, p_userdata);
-		}
-	}
-	return true;
+	return (real_t)joint->get_slider_param(p_param);
 }
 
-using _ConcaveCollisionInfo2D = std::tuple<const Transform2D *, const GodotShape2D *, const Transform2D *, Vector2, Vector2, real_t, real_t, GodotCollisionSolver2D::CallbackResult, void *, bool, bool, int, int, Vector2 *>;
+void JoltPhysicsServer3D::joint_make_cone_twist(RID p_joint, RID p_body_a,
+	const Transform3D& p_local_ref_a, RID p_body_b, const Transform3D& p_local_ref_b)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-bool GodotCollisionSolver2D::concave_callback(void *p_userdata, GodotShape2D *p_convex) {
-	_ConcaveCollisionInfo2D &cinfo = *(static_cast<_ConcaveCollisionInfo2D *>(p_userdata));
-	std::get<11>(cinfo)++;
+	JoltBody3D* body_a = body_owner.get_or_null(p_body_a);
+	ERR_FAIL_NULL(body_a);
 
-	bool collided = collision_solver(std::get<1>(cinfo), *std::get<0>(cinfo), std::get<3>(cinfo), p_convex, *std::get<2>(cinfo), std::get<4>(cinfo), std::get<7>(cinfo), std::get<8>(cinfo), std::get<9>(cinfo), std::get<13>(cinfo), std::get<5>(cinfo), std::get<6>(cinfo));
-	if (!collided) {
-		return false;
-	}
+	JoltBody3D* body_b = body_owner.get_or_null(p_body_b);
+	ERR_FAIL_COND(body_a == body_b);
 
-	std::get<10>(cinfo) = true;
-	std::get<12>(cinfo)++;
-
-	// Stop at first collision if contacts are not needed.
-	return !std::get<7>(cinfo);
+	joint->make_cone_twist(body_a, body_b, p_local_ref_a, p_local_ref_b);
 }
 
-bool GodotCollisionSolver2D::solve_concave(const GodotShape2D *p_shape_A, const Transform2D &p_transform_A, const Vector2 &p_motion_A, const GodotShape2D *p_shape_B, const Transform2D &p_transform_B, const Vector2 &p_motion_B, CallbackResult p_result_callback, void *p_userdata, bool p_swap_result, Vector2 *r_sep_axis, real_t p_margin_A, real_t p_margin_B) {
-	_ConcaveCollisionInfo2D cinfo;
-	std::get<0>(cinfo) = &p_transform_A;
-	std::get<1>(cinfo) = p_shape_A;
-	std::get<2>(cinfo) = &p_transform_B;
-	std::get<3>(cinfo) = p_motion_A;
-	std::get<7>(cinfo) = p_result_callback;
-	std::get<8>(cinfo) = p_userdata;
-	std::get<9>(cinfo) = p_swap_result;
-	std::get<10>(cinfo) = false;
-	std::get<12>(cinfo) = 0;
-	std::get<13>(cinfo) = r_sep_axis;
-	std::get<5>(cinfo) = p_margin_A;
-	std::get<6>(cinfo) = p_margin_B;
+void JoltPhysicsServer3D::cone_twist_joint_set_param(
+	RID p_joint, PS3DE::ConeTwistJointParam p_param, real_t p_value)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-	std::get<11>(cinfo) = 0;
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_CONE_TWIST);
 
-	Transform2D rel_transform = p_transform_A;
-	rel_transform.columns[2] -= p_transform_B.get_origin();
-
-	// Quickly compute a local Rect2.
-	Rect2 local_aabb;
-	for (int i = 0; i < 2; i++) {
-		Vector2 axis(p_transform_B.columns[i]);
-		real_t axis_scale = 1.0 / axis.length();
-		axis *= axis_scale;
-
-		real_t smin = 0.0, smax = 0.0;
-		p_shape_A->project_rangev(axis, rel_transform, smin, smax);
-		smin *= axis_scale;
-		smax *= axis_scale;
-
-		local_aabb.position[i] = smin;
-		local_aabb.size[i] = smax - smin;
-	}
-	// In case of motion, expand the Rect2 in the motion direction.
-	if (p_motion_A != Vector2()) {
-		Rect2 moved_aabb = local_aabb;
-		moved_aabb.position += p_motion_A;
-		local_aabb = local_aabb.merge(moved_aabb);
-	}
-
-	p_shape_B->cull(local_aabb, concave_callback, &cinfo);
-
-	return std::get<10>(cinfo);
+	return joint->set_cone_twist_param(p_param, (double)p_value);
 }
 
-bool GodotCollisionSolver2D::solve(const GodotShape2D *p_shape_A, const Transform2D &p_transform_A, const Vector2 &p_motion_A, const GodotShape2D *p_shape_B, const Transform2D &p_transform_B, const Vector2 &p_motion_B, CallbackResult p_result_callback, void *p_userdata, Vector2 *r_sep_axis, real_t p_margin_A, real_t p_margin_B) {
-	PS2DE::ShapeType type_A = p_shape_A->get_type();
-	PS2DE::ShapeType type_B = p_shape_B->get_type();
-	bool concave_A = p_shape_A->is_concave();
-	bool concave_B = p_shape_B->is_concave();
-	real_t margin_A = p_margin_A, margin_B = p_margin_B;
+real_t JoltPhysicsServer3D::cone_twist_joint_get_param(
+	RID p_joint, PS3DE::ConeTwistJointParam p_param) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0);
 
-	bool swap = false;
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_CONE_TWIST, 0.0);
 
-	if (type_A > type_B) {
-		SWAP(type_A, type_B);
-		SWAP(concave_A, concave_B);
-		SWAP(margin_A, margin_B);
-		swap = true;
-	}
+	return (real_t)joint->get_cone_twist_param(p_param);
+}
 
-	if (type_A == PS2DE::SHAPE_WORLD_BOUNDARY) {
-		if (type_B == PS2DE::SHAPE_WORLD_BOUNDARY) {
-			WARN_PRINT_ONCE("Collisions between world boundaries are not supported.");
-			return false;
-		}
+void JoltPhysicsServer3D::joint_make_generic_6dof(RID p_joint, RID p_body_a,
+	const Transform3D& p_local_ref_a, RID p_body_b, const Transform3D& p_local_ref_b)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-		if (swap) {
-			return solve_static_world_boundary(p_shape_B, p_transform_B, p_shape_A, p_transform_A, p_motion_A, p_result_callback, p_userdata, true, p_margin_A);
-		} else {
-			return solve_static_world_boundary(p_shape_A, p_transform_A, p_shape_B, p_transform_B, p_motion_B, p_result_callback, p_userdata, false, p_margin_B);
-		}
+	JoltBody3D* body_a = body_owner.get_or_null(p_body_a);
+	ERR_FAIL_NULL(body_a);
 
-	} else if (type_A == PS2DE::SHAPE_SEPARATION_RAY) {
-		if (type_B == PS2DE::SHAPE_SEPARATION_RAY) {
-			WARN_PRINT_ONCE("Collisions between two rays are not supported.");
-			return false; //no ray-ray
-		}
+	JoltBody3D* body_b = body_owner.get_or_null(p_body_b);
+	ERR_FAIL_COND(body_a == body_b);
 
-		if (swap) {
-			return solve_separation_ray(p_shape_B, p_motion_B, p_transform_B, p_shape_A, p_transform_A, p_result_callback, p_userdata, true, r_sep_axis, p_margin_B);
-		} else {
-			return solve_separation_ray(p_shape_A, p_motion_A, p_transform_A, p_shape_B, p_transform_B, p_result_callback, p_userdata, false, r_sep_axis, p_margin_A);
-		}
+	joint->make_generic_6dof(body_a, body_b, p_local_ref_a, p_local_ref_b);
+}
 
-	} else if (concave_B) {
-		if (concave_A) {
-			WARN_PRINT_ONCE("Collisions between two concave shapes are not supported.");
-			return false;
-		}
+void JoltPhysicsServer3D::generic_6dof_joint_set_param(
+	RID p_joint, Vector3::Axis p_axis, PS3DE::G6DOFJointAxisParam p_param, real_t p_value)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
 
-		if (!swap) {
-			return solve_concave(p_shape_A, p_transform_A, p_motion_A, p_shape_B, p_transform_B, p_motion_B, p_result_callback, p_userdata, false, r_sep_axis, margin_A, margin_B);
-		} else {
-			return solve_concave(p_shape_B, p_transform_B, p_motion_B, p_shape_A, p_transform_A, p_motion_A, p_result_callback, p_userdata, true, r_sep_axis, margin_A, margin_B);
-		}
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_6DOF);
 
-	} else {
-		return collision_solver(p_shape_A, p_transform_A, p_motion_A, p_shape_B, p_transform_B, p_motion_B, p_result_callback, p_userdata, false, r_sep_axis, margin_A, margin_B);
-	}
+	return joint->set_6dof_param(p_axis, p_param, (double)p_value);
+}
+
+real_t JoltPhysicsServer3D::generic_6dof_joint_get_param(
+	RID p_joint, Vector3::Axis p_axis, PS3DE::G6DOFJointAxisParam p_param) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_6DOF, 0.0);
+
+	return (real_t)joint->get_6dof_param(p_axis, p_param);
+}
+
+void JoltPhysicsServer3D::generic_6dof_joint_set_flag(
+	RID p_joint, Vector3::Axis p_axis, PS3DE::G6DOFJointAxisFlag p_flag, bool p_enable)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_6DOF);
+
+	return joint->set_6dof_flag(p_axis, p_flag, p_enable);
+}
+
+bool JoltPhysicsServer3D::generic_6dof_joint_get_flag(
+	RID p_joint, Vector3::Axis p_axis, PS3DE::G6DOFJointAxisFlag p_flag) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, false);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_6DOF, false);
+
+	return joint->get_6dof_flag(p_axis, p_flag);
+}
+
+void JoltPhysicsServer3D::generic_6dof_joint_set_angular_target_rotation(
+	RID p_joint, const Quaternion& p_target_rotation)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_6DOF);
+
+	joint->set_6dof_angular_target_rotation(p_target_rotation);
+}
+
+Quaternion JoltPhysicsServer3D::generic_6dof_joint_get_angular_target_rotation(RID p_joint) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, Quaternion());
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_6DOF, Quaternion());
+
+	return joint->get_6dof_angular_target_rotation();
+}
+
+PS3DE::JointType JoltPhysicsServer3D::joint_get_type(RID p_joint) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, PS3DE::JOINT_TYPE_PIN);
+
+	return joint->get_type();
+}
+
+void JoltPhysicsServer3D::joint_set_solver_priority(RID p_joint, int p_priority)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	joint->set_solver_priority(p_priority);
+}
+
+int JoltPhysicsServer3D::joint_get_solver_priority(RID p_joint) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0);
+
+	return joint->get_solver_priority();
+}
+
+void JoltPhysicsServer3D::joint_disable_collisions_between_bodies(RID p_joint, bool p_disable)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	joint->set_collision_disabled(p_disable);
+}
+
+bool JoltPhysicsServer3D::joint_is_disabled_collisions_between_bodies(RID p_joint) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, false);
+
+	return joint->is_collision_disabled();
+}
+void JoltPhysicsServer3D::free_joint(JoltJoint3D* p_joint)
+{
+	ERR_FAIL_NULL(p_joint);
+
+	joint_owner.free(p_joint->get_rid());
+	memdelete(p_joint);
+}
+
+bool JoltPhysicsServer3D::joint_get_enabled(RID p_joint) const
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, false);
+
+	return joint->is_enabled();
+}
+
+void JoltPhysicsServer3D::joint_set_enabled(RID p_joint, bool p_enabled)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	joint->set_enabled(p_enabled);
+}
+
+int JoltPhysicsServer3D::joint_get_solver_velocity_iterations(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0);
+
+	return joint->get_solver_velocity_iterations();
+}
+
+void JoltPhysicsServer3D::joint_set_solver_velocity_iterations(RID p_joint, int p_value)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	return joint->set_solver_velocity_iterations(p_value);
+}
+
+int JoltPhysicsServer3D::joint_get_solver_position_iterations(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0);
+
+	return joint->get_solver_position_iterations();
+}
+
+void JoltPhysicsServer3D::joint_set_solver_position_iterations(RID p_joint, int p_value)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	return joint->set_solver_position_iterations(p_value);
+}
+
+float JoltPhysicsServer3D::pin_joint_get_applied_force(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0f);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_PIN, 0.0f);
+
+	return joint->get_applied_force();
+}
+
+double JoltPhysicsServer3D::hinge_joint_get_jolt_param(
+	RID p_joint, HingeJointParamJolt p_param) const
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_HINGE, 0.0);
+
+	return joint->get_hinge_jolt_param(p_param);
+}
+
+void JoltPhysicsServer3D::hinge_joint_set_jolt_param(
+	RID p_joint, HingeJointParamJolt p_param, double p_value)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_HINGE);
+
+	return joint->set_hinge_jolt_param(p_param, p_value);
+}
+
+bool JoltPhysicsServer3D::hinge_joint_get_jolt_flag(RID p_joint, HingeJointFlagJolt p_flag) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, false);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_HINGE, false);
+
+	return joint->get_hinge_jolt_flag(p_flag);
+}
+
+void JoltPhysicsServer3D::hinge_joint_set_jolt_flag(
+	RID p_joint, HingeJointFlagJolt p_flag, bool p_enabled)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_HINGE);
+
+	return joint->set_hinge_jolt_flag(p_flag, p_enabled);
+}
+
+float JoltPhysicsServer3D::hinge_joint_get_applied_force(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0f);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_HINGE, 0.0f);
+
+	return joint->get_applied_force();
+}
+
+float JoltPhysicsServer3D::hinge_joint_get_applied_torque(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0f);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_HINGE, 0.0f);
+
+	return joint->get_applied_torque();
+}
+
+double JoltPhysicsServer3D::slider_joint_get_jolt_param(
+	RID p_joint, SliderJointParamJolt p_param) const
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_SLIDER, 0.0);
+
+	return joint->get_slider_jolt_param(p_param);
+}
+
+void JoltPhysicsServer3D::slider_joint_set_jolt_param(
+	RID p_joint, SliderJointParamJolt p_param, double p_value)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_SLIDER);
+
+	return joint->set_slider_jolt_param(p_param, p_value);
+}
+
+bool JoltPhysicsServer3D::slider_joint_get_jolt_flag(RID p_joint, SliderJointFlagJolt p_flag) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, false);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_SLIDER, false);
+
+	return joint->get_slider_jolt_flag(p_flag);
+}
+
+void JoltPhysicsServer3D::slider_joint_set_jolt_flag(
+	RID p_joint, SliderJointFlagJolt p_flag, bool p_enabled)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_SLIDER);
+
+	return joint->set_slider_jolt_flag(p_flag, p_enabled);
+}
+
+float JoltPhysicsServer3D::slider_joint_get_applied_force(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0f);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_SLIDER, 0.0f);
+
+	return joint->get_applied_force();
+}
+
+float JoltPhysicsServer3D::slider_joint_get_applied_torque(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0f);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_SLIDER, 0.0f);
+
+	return joint->get_applied_torque();
+}
+
+double JoltPhysicsServer3D::cone_twist_joint_get_jolt_param(
+	RID p_joint, ConeTwistJointParamJolt p_param) const
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_CONE_TWIST, 0.0);
+
+	return joint->get_cone_twist_jolt_param(p_param);
+}
+
+void JoltPhysicsServer3D::cone_twist_joint_set_jolt_param(
+	RID p_joint, ConeTwistJointParamJolt p_param, double p_value)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_CONE_TWIST);
+
+	return joint->set_cone_twist_jolt_param(p_param, p_value);
+}
+
+bool JoltPhysicsServer3D::cone_twist_joint_get_jolt_flag(
+	RID p_joint, ConeTwistJointFlagJolt p_flag) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, false);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_CONE_TWIST, false);
+
+	return joint->get_cone_twist_jolt_flag(p_flag);
+}
+
+void JoltPhysicsServer3D::cone_twist_joint_set_jolt_flag(
+	RID p_joint, ConeTwistJointFlagJolt p_flag, bool p_enabled)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_CONE_TWIST);
+
+	return joint->set_cone_twist_jolt_flag(p_flag, p_enabled);
+}
+
+float JoltPhysicsServer3D::cone_twist_joint_get_applied_force(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0f);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_CONE_TWIST, 0.0f);
+
+	return joint->get_applied_force();
+}
+
+float JoltPhysicsServer3D::cone_twist_joint_get_applied_torque(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0f);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_CONE_TWIST, 0.0f);
+
+	return joint->get_applied_torque();
+}
+
+double JoltPhysicsServer3D::generic_6dof_joint_get_jolt_param(
+	RID p_joint, Vector3::Axis p_axis, G6DOFJointAxisParamJolt p_param) const
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_6DOF, 0.0);
+
+	return joint->get_6dof_jolt_param(p_axis, p_param);
+}
+
+void JoltPhysicsServer3D::generic_6dof_joint_set_jolt_param(
+	RID p_joint, Vector3::Axis p_axis, G6DOFJointAxisParamJolt p_param, double p_value)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_6DOF);
+
+	return joint->set_6dof_jolt_param(p_axis, p_param, p_value);
+}
+
+bool JoltPhysicsServer3D::generic_6dof_joint_get_jolt_flag(
+	RID p_joint, Vector3::Axis p_axis, G6DOFJointAxisFlagJolt p_flag) const
+{
+	const JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, false);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_6DOF, false);
+
+	return joint->get_6dof_jolt_flag(p_axis, p_flag);
+}
+
+void JoltPhysicsServer3D::generic_6dof_joint_set_jolt_flag(
+	RID p_joint, Vector3::Axis p_axis, G6DOFJointAxisFlagJolt p_flag, bool p_enabled)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL(joint);
+
+	ERR_FAIL_COND(joint->get_type() != PS3DE::JOINT_TYPE_6DOF);
+
+	return joint->set_6dof_jolt_flag(p_axis, p_flag, p_enabled);
+}
+
+float JoltPhysicsServer3D::generic_6dof_joint_get_applied_force(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0f);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_6DOF, 0.0f);
+
+	return joint->get_applied_force();
+}
+
+float JoltPhysicsServer3D::generic_6dof_joint_get_applied_torque(RID p_joint)
+{
+	JoltJoint3D* joint = joint_owner.get_or_null(p_joint);
+	ERR_FAIL_NULL_V(joint, 0.0f);
+
+	ERR_FAIL_COND_V(joint->get_type() != PS3DE::JOINT_TYPE_6DOF, 0.0f);
+
+	return joint->get_applied_torque();
 }
 
 #include "servers/display/display_server.h"
 
-// GodotBodyPair2D
+#include <Jolt/Physics/Constraints/FixedConstraint.h>
+#include <Jolt/Physics/Constraints/HingeConstraint.h>
+#include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SixDOFConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
+#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 
-#define ACCUMULATE_IMPULSES
+namespace {
 
-#define MIN_VELOCITY 0.001
-#define MAX_BIAS_ROTATION (Math::PI / 8)
+constexpr double PIN_DEFAULT_BIAS = 0.3;
+constexpr double PIN_DEFAULT_DAMPING = 1.0;
+constexpr double PIN_DEFAULT_IMPULSE_CLAMP = 0.0;
 
-void GodotConstraint2D::_add_contact(const Vector2 &p_point_A, const Vector2 &p_point_B, void *p_self) {
-	GodotBodyPair2D *self = static_cast<GodotBodyPair2D *>(p_self);
+constexpr double HINGE_DEFAULT_BIAS = 0.3;
+constexpr double HINGE_DEFAULT_LIMIT_BIAS = 0.3;
+constexpr double HINGE_DEFAULT_SOFTNESS = 0.9;
+constexpr double HINGE_DEFAULT_RELAXATION = 1.0;
 
-	self->_contact_added_callback(p_point_A, p_point_B);
+constexpr double SLIDER_DEFAULT_LINEAR_LIMIT_SOFTNESS = 1.0;
+constexpr double SLIDER_DEFAULT_LINEAR_LIMIT_RESTITUTION = 0.7;
+constexpr double SLIDER_DEFAULT_LINEAR_LIMIT_DAMPING = 1.0;
+constexpr double SLIDER_DEFAULT_LINEAR_MOTION_SOFTNESS = 1.0;
+constexpr double SLIDER_DEFAULT_LINEAR_MOTION_RESTITUTION = 0.7;
+constexpr double SLIDER_DEFAULT_LINEAR_MOTION_DAMPING = 0.0;
+constexpr double SLIDER_DEFAULT_LINEAR_ORTHO_SOFTNESS = 1.0;
+constexpr double SLIDER_DEFAULT_LINEAR_ORTHO_RESTITUTION = 0.7;
+constexpr double SLIDER_DEFAULT_LINEAR_ORTHO_DAMPING = 1.0;
+constexpr double SLIDER_DEFAULT_ANGULAR_LIMIT_UPPER = 0.0;
+constexpr double SLIDER_DEFAULT_ANGULAR_LIMIT_LOWER = 0.0;
+constexpr double SLIDER_DEFAULT_ANGULAR_LIMIT_SOFTNESS = 1.0;
+constexpr double SLIDER_DEFAULT_ANGULAR_LIMIT_RESTITUTION = 0.7;
+constexpr double SLIDER_DEFAULT_ANGULAR_LIMIT_DAMPING = 0.0;
+constexpr double SLIDER_DEFAULT_ANGULAR_MOTION_SOFTNESS = 1.0;
+constexpr double SLIDER_DEFAULT_ANGULAR_MOTION_RESTITUTION = 0.7;
+constexpr double SLIDER_DEFAULT_ANGULAR_MOTION_DAMPING = 1.0;
+constexpr double SLIDER_DEFAULT_ANGULAR_ORTHO_SOFTNESS = 1.0;
+constexpr double SLIDER_DEFAULT_ANGULAR_ORTHO_RESTITUTION = 0.7;
+constexpr double SLIDER_DEFAULT_ANGULAR_ORTHO_DAMPING = 1.0;
+
+constexpr double CONE_TWIST_DEFAULT_BIAS = 0.3;
+constexpr double CONE_TWIST_DEFAULT_SOFTNESS = 0.8;
+constexpr double CONE_TWIST_DEFAULT_RELAXATION = 1.0;
+
+constexpr double G6DOF_DEFAULT_LINEAR_LIMIT_SOFTNESS = 0.7;
+constexpr double G6DOF_DEFAULT_LINEAR_RESTITUTION = 0.5;
+constexpr double G6DOF_DEFAULT_LINEAR_DAMPING = 1.0;
+constexpr double G6DOF_DEFAULT_ANGULAR_LIMIT_SOFTNESS = 0.5;
+constexpr double G6DOF_DEFAULT_ANGULAR_DAMPING = 1.0;
+constexpr double G6DOF_DEFAULT_ANGULAR_RESTITUTION = 0.0;
+constexpr double G6DOF_DEFAULT_ANGULAR_FORCE_LIMIT = 0.0;
+constexpr double G6DOF_DEFAULT_ANGULAR_ERP = 0.5;
+
+double estimate_physics_step() {
+	const double step = 1.0 / Engine::get_user_physics_ticks_per_second();
+	const double step_scaled = step * Engine::get_effective_time_scale();
+
+	return step_scaled;
 }
 
-void GodotConstraint2D::_contact_added_callback(const Vector2 &p_point_A, const Vector2 &p_point_B) {
-	Vector2 local_A = _arr[0]->get_inv_transform().basis_xform(p_point_A);
-	Vector2 local_B = _arr[1]->get_inv_transform().basis_xform(p_point_B - offset_B);
+} // namespace
 
-	int new_index = contact_count;
+// --- Common JoltJoint3D methods ---
 
-	ERR_FAIL_COND(new_index >= (MAX_CONTACTS + 1));
-
-	Contact contact;
-	std::get<2>(contact) = local_A;
-	std::get<3>(contact) = local_B;
-	std::get<1>(contact) = (p_point_A - p_point_B).normalized();
-	std::get<14>(contact) = true;
-
-	// Attempt to determine if the contact will be reused.
-	real_t recycle_radius_2 = space->get_contact_recycle_radius() * space->get_contact_recycle_radius();
-
-	for (int i = 0; i < contact_count; i++) {
-		Contact &c = contacts[i];
-		if (std::get<2>(c).distance_squared_to(local_A) < (recycle_radius_2) &&
-				std::get<3>(c).distance_squared_to(local_B) < (recycle_radius_2)) {
-			std::get<5>(contact) = std::get<5>(c);
-			std::get<6>(contact) = std::get<6>(c);
-			std::get<7>(contact) = std::get<7>(c);
-			std::get<8>(contact) = std::get<8>(c);
-			c = contact;
-			return;
-		}
+void JoltJoint3D::_wake_up_bodies() {
+	if (body_a != nullptr) {
+		_jolt_body_wake_up(body_a);
 	}
 
-	// Figure out if the contact amount must be reduced to fit the new contact.
-	if (new_index == MAX_CONTACTS) {
-		// Remove the contact with the minimum depth.
-		const Transform2D &transform_A = _arr[0]->get_transform();
-		const Transform2D &transform_B = _arr[1]->get_transform();
+	if (body_b != nullptr) {
+		_jolt_body_wake_up(body_b);
+	}
+}
 
-		int least_deep = -1;
-		real_t min_depth;
+void JoltJoint3D::_update_enabled() {
+	if (jolt_ref != nullptr) {
+		jolt_ref->SetEnabled(enabled);
+	}
+}
 
-		// Start with depth for new contact.
-		{
-			Vector2 global_A = transform_A.basis_xform(std::get<2>(contact));
-			Vector2 global_B = transform_B.basis_xform(std::get<3>(contact)) + offset_B;
+void JoltJoint3D::_update_iterations() {
+	if (jolt_ref != nullptr) {
+		jolt_ref->SetNumVelocityStepsOverride((JPH::uint)velocity_iterations);
+		jolt_ref->SetNumPositionStepsOverride((JPH::uint)position_iterations);
+	}
+}
 
-			Vector2 axis = global_A - global_B;
-			min_depth = axis.dot(std::get<1>(contact));
+void JoltJoint3D::_update_priority() {
+	if (jolt_ref != nullptr) {
+		jolt_ref->SetConstraintPriority((JPH::uint)solver_priority);
+	}
+}
+
+void JoltJoint3D::_update_joint() {
+	_update_enabled();
+	_update_iterations();
+	_update_priority();
+}
+
+void JoltJoint3D::_enabled_changed() {
+	_update_enabled();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_iterations_changed() {
+	_update_iterations();
+	_wake_up_bodies();
+}
+
+String JoltJoint3D::_bodies_to_string() const {
+	return vformat("'%s' and '%s'", body_a != nullptr ? _jolt_body_to_string(body_a) : "<unknown>",
+			body_b != nullptr ? _jolt_body_to_string(body_b) : "<World>");
+}
+
+void JoltJoint3D::_reconfigure(PS3DE::JointType p_type, JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Transform3D &p_local_ref_a, const Transform3D &p_local_ref_b) {
+	destroy();
+
+	if (body_a != nullptr) {
+		_jolt_body_remove_joint(body_a, this);
+	}
+
+	if (body_b != nullptr) {
+		_jolt_body_remove_joint(body_b, this);
+	}
+
+	joint_type = p_type;
+	velocity_iterations = 0;
+	position_iterations = 0;
+	solver_priority = 1;
+	body_a = p_body_a;
+	body_b = p_body_b;
+	local_ref_a = p_local_ref_a;
+	local_ref_b = p_local_ref_b;
+
+	for (int i = 0; i < AXIS_COUNT; i++) {
+		limit_lower[i] = 0.0;
+		limit_upper[i] = 0.0;
+		limit_spring_frequency[i] = 0.0;
+		limit_spring_damping[i] = 0.0;
+		motor_speed[i] = 0.0;
+		motor_limit[i] = FLT_MAX;
+		spring_stiffness[i] = 0.0;
+		spring_frequency[i] = 0.0;
+		spring_damping[i] = 0.0;
+		spring_equilibrium[i] = 0.0;
+		drive_limit[i] = FLT_MAX;
+		drive_limit_set[i] = false;
+		limit_enabled[i] = false;
+		limit_spring_enabled[i] = false;
+		motor_enabled[i] = false;
+		spring_enabled[i] = false;
+		spring_use_frequency[i] = false;
+	}
+	angular_target_rotation = Quaternion();
+	has_angular_target_rotation = false;
+	if (joint_type == PS3DE::JOINT_TYPE_SLIDER) {
+		limit_enabled[0] = true;
+	} else if (joint_type == PS3DE::JOINT_TYPE_CONE_TWIST) {
+		limit_enabled[0] = true;
+		limit_enabled[1] = true;
+	}
+
+	if (body_a != nullptr) {
+		_jolt_body_add_joint(body_a, this);
+	}
+
+	if (body_b != nullptr) {
+		_jolt_body_add_joint(body_b, this);
+	}
+
+	rebuild();
+}
+
+JoltJoint3D::~JoltJoint3D() {
+	if (body_a != nullptr) {
+		_jolt_body_remove_joint(body_a, this);
+	}
+
+	if (body_b != nullptr) {
+		_jolt_body_remove_joint(body_b, this);
+	}
+
+	destroy();
+}
+
+JoltSpace3D *JoltJoint3D::get_space() const {
+	if (body_a != nullptr && body_b != nullptr) {
+		JoltSpace3D *space_a = _jolt_body_get_space(body_a);
+		JoltSpace3D *space_b = _jolt_body_get_space(body_b);
+
+		if (space_a == nullptr || space_b == nullptr) {
+			return nullptr;
 		}
 
-		for (int i = 0; i < contact_count; i++) {
-			const Contact &c = contacts[i];
-			Vector2 global_A = transform_A.basis_xform(std::get<2>(c));
-			Vector2 global_B = transform_B.basis_xform(std::get<3>(c)) + offset_B;
+		ERR_FAIL_COND_V_MSG(space_a != space_b, nullptr,
+				vformat("Joint was found to connect bodies in different physics spaces. This joint "
+						"will effectively be disabled. This joint connects %s.",
+						_bodies_to_string()));
 
-			Vector2 axis = global_A - global_B;
-			real_t depth = axis.dot(std::get<1>(c));
+		return space_a;
+	} else if (body_a != nullptr) {
+		return _jolt_body_get_space(body_a);
+	} else if (body_b != nullptr) {
+		return _jolt_body_get_space(body_b);
+	}
 
-			if (depth < min_depth) {
-				min_depth = depth;
-				least_deep = i;
-			}
-		}
+	return nullptr;
+}
 
-		if (least_deep > -1) {
-			// Replace the least deep contact by the new one.
-			contacts[least_deep] = contact;
-		}
-
+void JoltJoint3D::set_enabled(bool p_enabled) {
+	if (enabled == p_enabled) {
 		return;
 	}
 
-	contacts[new_index] = contact;
-	contact_count++;
+	enabled = p_enabled;
+
+	_enabled_changed();
 }
 
-void GodotConstraint2D::_validate_contacts() {
-	// Make sure to erase contacts that are no longer valid.
-	real_t max_separation = space->get_contact_max_separation();
-	real_t max_separation2 = max_separation * max_separation;
+void JoltJoint3D::set_solver_priority(int p_priority) {
+	p_priority = MAX(0, p_priority);
 
-	const Transform2D &transform_A = _arr[0]->get_transform();
-	const Transform2D &transform_B = _arr[1]->get_transform();
-
-	for (int i = 0; i < contact_count; i++) {
-		Contact &c = contacts[i];
-
-		bool erase = false;
-		if (!std::get<14>(c)) {
-			// Was left behind in previous frame.
-			erase = true;
-		} else {
-			std::get<14>(c) = false;
-
-			Vector2 global_A = transform_A.basis_xform(std::get<2>(c));
-			Vector2 global_B = transform_B.basis_xform(std::get<3>(c)) + offset_B;
-			Vector2 axis = global_A - global_B;
-			real_t depth = axis.dot(std::get<1>(c));
-
-			if (depth < -max_separation || (global_B + std::get<1>(c) * depth - global_A).length_squared() > max_separation2) {
-				erase = true;
-			}
-		}
-
-		if (erase) {
-			// Contact no longer needed, remove.
-			if ((i + 1) < contact_count) {
-				// Swap with the last one.
-				SWAP(contacts[i], contacts[contact_count - 1]);
-			}
-
-			i--;
-			contact_count--;
-		}
-	}
-}
-
-bool GodotConstraint2D::_test_ccd(real_t p_step, GodotBody2D *p_A, int p_shape_A, const Transform2D &p_xform_A, GodotBody2D *p_B, int p_shape_B, const Transform2D &p_xform_B) {
-	Vector2 motion = p_A->get_linear_velocity() * p_step;
-	real_t mlen = motion.length();
-	if (mlen < CMP_EPSILON) {
-		return false;
-	}
-
-	Vector2 mnormal = motion / mlen;
-
-	real_t min = 0.0, max = 0.0;
-	p_A->get_shape(p_shape_A)->project_rangev(mnormal, p_xform_A, min, max);
-
-	bool fast_object = mlen > (max - min) * 0.3;
-	if (!fast_object) {
-		return false;
-	}
-
-	Transform2D predicted_xform_B = p_xform_B.translated(p_B->get_linear_velocity() * p_step);
-
-	int a;
-	Vector2 s[2];
-	p_A->get_shape(p_shape_A)->get_supports(p_xform_A.basis_xform_inv(mnormal).normalized(), s, a);
-	Vector2 from = p_xform_A.xform(s[0]);
-	Vector2 to = from + motion;
-
-	Transform2D from_inv = predicted_xform_B.affine_inverse();
-
-	Vector2 local_from = from_inv.xform(from - motion * 0.1);
-	Vector2 local_to = from_inv.xform(to);
-
-	Vector2 rpos, rnorm;
-	if (!p_B->get_shape(p_shape_B)->intersect_segment(local_from, local_to, rpos, rnorm)) {
-		return false;
-	}
-
-	// Check one-way collision based on motion direction.
-	if (p_A->get_shape(p_shape_A)->allows_one_way_collision() && p_B->is_shape_set_as_one_way_collision(p_shape_B)) {
-		Vector2 direction = predicted_xform_B.basis_xform(p_B->get_shape_one_way_collision_direction(p_shape_B)).normalized();
-
-		if (direction.dot(mnormal) < CMP_EPSILON) {
-			collided = false;
-			oneway_disabled = true;
-			return false;
-		}
-	}
-
-	// Shorten the linear velocity so it does not hit, but gets close enough,
-	// next frame will hit softly or soft enough.
-	Vector2 hitpos = predicted_xform_B.xform(rpos);
-
-	real_t newlen = hitpos.distance_to(from) + (max - min) * 0.01;
-	p_A->set_linear_velocity(mnormal * (newlen / p_step));
-
-	return true;
-}
-
-static real_t combine_bounce(GodotBody2D *A, GodotBody2D *B) {
-	return CLAMP(A->get_bounce() + B->get_bounce(), 0, 1);
-}
-
-static real_t combine_friction(GodotBody2D *A, GodotBody2D *B) {
-	return Math::abs(MIN(A->get_friction(), B->get_friction()));
-}
-
-bool GodotConstraint2D::_setup_pair(real_t p_step) {
-	if (pair_mode != PAIR_BODY_BODY) {
-		return false;
-	}
-	check_ccd = false;
-
-	if (!_arr[0]->interacts_with(_arr[1]) || _arr[0]->has_exception(_arr[1]->get_self()) || _arr[1]->has_exception(_arr[0]->get_self())) {
-		collided = false;
-		return false;
-	}
-
-	collide_A = (_arr[0]->get_mode() > PS2DE::BODY_MODE_KINEMATIC) && _arr[0]->collides_with(_arr[1]);
-	collide_B = (_arr[1]->get_mode() > PS2DE::BODY_MODE_KINEMATIC) && _arr[1]->collides_with(_arr[0]);
-
-	report_contacts_only = false;
-	if (!collide_A && !collide_B) {
-		if ((_arr[0]->get_max_contacts_reported() > 0) || (_arr[1]->get_max_contacts_reported() > 0)) {
-			report_contacts_only = true;
-		} else {
-			collided = false;
-			return false;
-		}
-	}
-
-	// use local _arr[0] coordinates to avoid numerical issues on collision detection
-	offset_B = _arr[1]->get_transform().get_origin() - _arr[0]->get_transform().get_origin();
-
-	_validate_contacts();
-
-	const Vector2 &offset_A = _arr[0]->get_transform().get_origin();
-	Transform2D xform_Au = _arr[0]->get_transform().untranslated();
-	Transform2D xform_A = xform_Au * _arr[0]->get_shape_transform(shape_A);
-
-	Transform2D xform_Bu = _arr[1]->get_transform();
-	xform_Bu.columns[2] -= offset_A;
-	Transform2D xform_B = xform_Bu * _arr[1]->get_shape_transform(shape_B);
-
-	GodotShape2D *shape_A_ptr = _arr[0]->get_shape(shape_A);
-	GodotShape2D *shape_B_ptr = _arr[1]->get_shape(shape_B);
-
-	Vector2 motion_A, motion_B;
-
-	if (_arr[0]->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_SHAPE) {
-		motion_A = _arr[0]->get_motion();
-	}
-	if (_arr[1]->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_SHAPE) {
-		motion_B = _arr[1]->get_motion();
-	}
-
-	bool prev_collided = collided;
-
-	collided = GodotCollisionSolver2D::solve(shape_A_ptr, xform_A, motion_A, shape_B_ptr, xform_B, motion_B, _add_contact, this, &sep_axis);
-	if (!collided) {
-		oneway_disabled = false;
-
-		if (_arr[0]->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_RAY && collide_A) {
-			check_ccd = true;
-			return true;
-		}
-
-		if (_arr[1]->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_RAY && collide_B) {
-			check_ccd = true;
-			return true;
-		}
-
-		return false;
-	}
-
-	if (oneway_disabled) {
-		return false;
-	}
-
-	if (!prev_collided) {
-		if (shape_B_ptr->allows_one_way_collision() && _arr[0]->is_shape_set_as_one_way_collision(shape_A)) {
-			Vector2 direction = xform_A.basis_xform(_arr[0]->get_shape_one_way_collision_direction(shape_A)).normalized();
-
-			bool valid = false;
-			for (int i = 0; i < contact_count; i++) {
-				Contact &c = contacts[i];
-				if (std::get<1>(c).dot(direction) > -CMP_EPSILON) { // Greater (normal inverted).
-					continue;
-				}
-				valid = true;
-				break;
-			}
-			if (!valid) {
-				collided = false;
-				oneway_disabled = true;
-				return false;
-			}
-		}
-
-		if (shape_A_ptr->allows_one_way_collision() && _arr[1]->is_shape_set_as_one_way_collision(shape_B)) {
-			Vector2 direction = xform_B.basis_xform(_arr[1]->get_shape_one_way_collision_direction(shape_B)).normalized();
-
-			bool valid = false;
-			for (int i = 0; i < contact_count; i++) {
-				Contact &c = contacts[i];
-				if (std::get<1>(c).dot(direction) < CMP_EPSILON) { // Less (normal ok).
-					continue;
-				}
-				valid = true;
-				break;
-			}
-			if (!valid) {
-				collided = false;
-				oneway_disabled = true;
-				return false;
-			}
-		}
-	}
-
-	return true;
-}
-
-bool GodotConstraint2D::_pre_solve_pair(real_t p_step) {
-	if (pair_mode != PAIR_BODY_BODY) {
-		return false;
-	}
-	if (oneway_disabled) {
-		return false;
-	}
-
-	if (!collided) {
-		if (check_ccd) {
-			const Vector2 &offset_A = _arr[0]->get_transform().get_origin();
-			Transform2D xform_Au = _arr[0]->get_transform().untranslated();
-			Transform2D xform_A = xform_Au * _arr[0]->get_shape_transform(shape_A);
-
-			Transform2D xform_Bu = _arr[1]->get_transform();
-			xform_Bu.columns[2] -= offset_A;
-			Transform2D xform_B = xform_Bu * _arr[1]->get_shape_transform(shape_B);
-
-			if (_arr[0]->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_RAY && collide_A) {
-				_test_ccd(p_step, _arr[0], shape_A, xform_A, _arr[1], shape_B, xform_B);
-			}
-
-			if (_arr[1]->get_continuous_collision_detection_mode() == PS2DE::CCD_MODE_CAST_RAY && collide_B) {
-				_test_ccd(p_step, _arr[1], shape_B, xform_B, _arr[0], shape_A, xform_A);
-			}
-		}
-
-		return false;
-	}
-
-	real_t max_penetration = space->get_contact_max_allowed_penetration();
-	real_t bias = space->get_contact_bias();
-
-	GodotShape2D *shape_A_ptr = _arr[0]->get_shape(shape_A);
-	GodotShape2D *shape_B_ptr = _arr[1]->get_shape(shape_B);
-
-	if (shape_A_ptr->get_custom_bias() || shape_B_ptr->get_custom_bias()) {
-		if (shape_A_ptr->get_custom_bias() == 0) {
-			bias = shape_B_ptr->get_custom_bias();
-		} else if (shape_B_ptr->get_custom_bias() == 0) {
-			bias = shape_A_ptr->get_custom_bias();
-		} else {
-			bias = (shape_B_ptr->get_custom_bias() + shape_A_ptr->get_custom_bias()) * 0.5;
-		}
-	}
-
-	real_t inv_dt = 1.0 / p_step;
-
-	bool do_process = false;
-
-	const Vector2 &offset_A = _arr[0]->get_transform().get_origin();
-	const Transform2D &transform_A = _arr[0]->get_transform();
-	const Transform2D &transform_B = _arr[1]->get_transform();
-
-	real_t inv_inertia_A = collide_A ? _arr[0]->get_inv_inertia() : 0.0;
-	real_t inv_inertia_B = collide_B ? _arr[1]->get_inv_inertia() : 0.0;
-
-	real_t inv_mass_A = collide_A ? _arr[0]->get_inv_mass() : 0.0;
-	real_t inv_mass_B = collide_B ? _arr[1]->get_inv_mass() : 0.0;
-
-	for (int i = 0; i < contact_count; i++) {
-		Contact &c = contacts[i];
-		std::get<13>(c) = false;
-
-		Vector2 global_A = transform_A.basis_xform(std::get<2>(c));
-		Vector2 global_B = transform_B.basis_xform(std::get<3>(c)) + offset_B;
-
-		Vector2 axis = global_A - global_B;
-		real_t depth = axis.dot(std::get<1>(c));
-
-		if (depth <= 0.0) {
-			continue;
-		}
-
-#ifdef DEBUG_ENABLED
-		if (space->is_debugging_contacts()) {
-			space->add_debug_contact(global_A + offset_A);
-			space->add_debug_contact(global_B + offset_A);
-		}
-#endif
-
-		std::get<15>(c) = global_A - _arr[0]->get_center_of_mass();
-		std::get<16>(c) = global_B - _arr[1]->get_center_of_mass() - offset_B;
-
-		// Precompute normal mass, tangent mass, and bias.
-		real_t rnA = std::get<15>(c).dot(std::get<1>(c));
-		real_t rnB = std::get<16>(c).dot(std::get<1>(c));
-		real_t kNormal = inv_mass_A + inv_mass_B;
-		kNormal += inv_inertia_A * (std::get<15>(c).dot(std::get<15>(c)) - rnA * rnA) + inv_inertia_B * (std::get<16>(c).dot(std::get<16>(c)) - rnB * rnB);
-		std::get<9>(c) = 1.0f / kNormal;
-
-		Vector2 tangent = std::get<1>(c).orthogonal();
-		real_t rtA = std::get<15>(c).dot(tangent);
-		real_t rtB = std::get<16>(c).dot(tangent);
-		real_t kTangent = inv_mass_A + inv_mass_B;
-		kTangent += inv_inertia_A * (std::get<15>(c).dot(std::get<15>(c)) - rtA * rtA) + inv_inertia_B * (std::get<16>(c).dot(std::get<16>(c)) - rtB * rtB);
-		std::get<10>(c) = 1.0f / kTangent;
-
-		std::get<11>(c) = -bias * inv_dt * MIN(0.0f, -depth + max_penetration);
-		std::get<12>(c) = depth;
-
-		Vector2 P = std::get<5>(c) * std::get<1>(c) + std::get<6>(c) * tangent;
-
-		std::get<4>(c) -= P;
-
-		if (report_contacts_only) {
-			collided = false;
-			continue;
-		}
-
-#ifdef ACCUMULATE_IMPULSES
-		{
-			// Apply normal + friction impulse
-			if (collide_A) {
-				_arr[0]->apply_impulse(-P, std::get<15>(c) + _arr[0]->get_center_of_mass());
-			}
-			if (collide_B) {
-				_arr[1]->apply_impulse(P, std::get<16>(c) + _arr[1]->get_center_of_mass());
-			}
-		}
-#endif
-
-		std::get<17>(c) = combine_bounce(_arr[0], _arr[1]);
-		if (std::get<17>(c)) {
-			Vector2 crA(-_arr[0]->get_prev_angular_velocity() * std::get<15>(c).y, _arr[0]->get_prev_angular_velocity() * std::get<15>(c).x);
-			Vector2 crB(-_arr[1]->get_prev_angular_velocity() * std::get<16>(c).y, _arr[1]->get_prev_angular_velocity() * std::get<16>(c).x);
-			Vector2 dv = _arr[1]->get_prev_linear_velocity() + crB - _arr[0]->get_prev_linear_velocity() - crA;
-			std::get<17>(c) = std::get<17>(c) * dv.dot(std::get<1>(c));
-		}
-
-		std::get<13>(c) = true;
-		do_process = true;
-	}
-
-	return do_process;
-}
-
-void GodotConstraint2D::_solve_pair(real_t p_step) {
-	if (pair_mode != PAIR_BODY_BODY) {
-		return;
-	}
-	if (!collided || oneway_disabled) {
+	if (solver_priority == p_priority) {
 		return;
 	}
 
-	const real_t max_bias_av = MAX_BIAS_ROTATION / p_step;
+	solver_priority = p_priority;
 
-	real_t inv_mass_A = collide_A ? _arr[0]->get_inv_mass() : 0.0;
-	real_t inv_mass_B = collide_B ? _arr[1]->get_inv_mass() : 0.0;
-
-	for (int i = 0; i < contact_count; ++i) {
-		Contact &c = contacts[i];
-
-		if (!std::get<13>(c)) {
-			continue;
-		}
-
-		// Relative velocity at contact
-		Vector2 crA(-_arr[0]->get_angular_velocity() * std::get<15>(c).y, _arr[0]->get_angular_velocity() * std::get<15>(c).x);
-		Vector2 crB(-_arr[1]->get_angular_velocity() * std::get<16>(c).y, _arr[1]->get_angular_velocity() * std::get<16>(c).x);
-		Vector2 dv = _arr[1]->get_linear_velocity() + crB - _arr[0]->get_linear_velocity() - crA;
-
-		Vector2 crbA(-_arr[0]->get_biased_angular_velocity() * std::get<15>(c).y, _arr[0]->get_biased_angular_velocity() * std::get<15>(c).x);
-		Vector2 crbB(-_arr[1]->get_biased_angular_velocity() * std::get<16>(c).y, _arr[1]->get_biased_angular_velocity() * std::get<16>(c).x);
-		Vector2 dbv = _arr[1]->get_biased_linear_velocity() + crbB - _arr[0]->get_biased_linear_velocity() - crbA;
-
-		real_t vn = dv.dot(std::get<1>(c));
-		real_t vbn = dbv.dot(std::get<1>(c));
-
-		Vector2 tangent = std::get<1>(c).orthogonal();
-		real_t vt = dv.dot(tangent);
-
-		real_t jbn = (std::get<11>(c) - vbn) * std::get<9>(c);
-		real_t jbnOld = std::get<7>(c);
-		std::get<7>(c) = MAX(jbnOld + jbn, 0.0f);
-
-		Vector2 jb = std::get<1>(c) * (std::get<7>(c) - jbnOld);
-
-		if (collide_A) {
-			_arr[0]->apply_bias_impulse(-jb, std::get<15>(c) + _arr[0]->get_center_of_mass(), max_bias_av);
-		}
-		if (collide_B) {
-			_arr[1]->apply_bias_impulse(jb, std::get<16>(c) + _arr[1]->get_center_of_mass(), max_bias_av);
-		}
-
-		crbA = Vector2(-_arr[0]->get_biased_angular_velocity() * std::get<15>(c).y, _arr[0]->get_biased_angular_velocity() * std::get<15>(c).x);
-		crbB = Vector2(-_arr[1]->get_biased_angular_velocity() * std::get<16>(c).y, _arr[1]->get_biased_angular_velocity() * std::get<16>(c).x);
-		dbv = _arr[1]->get_biased_linear_velocity() + crbB - _arr[0]->get_biased_linear_velocity() - crbA;
-
-		vbn = dbv.dot(std::get<1>(c));
-
-		if (Math::abs(-vbn + std::get<11>(c)) > MIN_VELOCITY) {
-			real_t jbn_com = (-vbn + std::get<11>(c)) / (inv_mass_A + inv_mass_B);
-			real_t jbnOld_com = std::get<8>(c);
-			std::get<8>(c) = MAX(jbnOld_com + jbn_com, 0.0f);
-
-			Vector2 jb_com = std::get<1>(c) * (std::get<8>(c) - jbnOld_com);
-
-			if (collide_A) {
-				_arr[0]->apply_bias_impulse(-jb_com, _arr[0]->get_center_of_mass(), 0.0f);
-			}
-			if (collide_B) {
-				_arr[1]->apply_bias_impulse(jb_com, _arr[1]->get_center_of_mass(), 0.0f);
-			}
-		}
-
-		real_t jn = -(std::get<17>(c) + vn) * std::get<9>(c);
-		real_t jnOld = std::get<5>(c);
-		std::get<5>(c) = MAX(jnOld + jn, 0.0f);
-
-		real_t friction = combine_friction(_arr[0], _arr[1]);
-
-		real_t jtMax = friction * std::get<5>(c);
-		real_t jt = -vt * std::get<10>(c);
-		real_t jtOld = std::get<6>(c);
-		std::get<6>(c) = CLAMP(jtOld + jt, -jtMax, jtMax);
-
-		Vector2 j = std::get<1>(c) * (std::get<5>(c) - jnOld) + tangent * (std::get<6>(c) - jtOld);
-
-		if (collide_A) {
-			_arr[0]->apply_impulse(-j, std::get<15>(c) + _arr[0]->get_center_of_mass());
-		}
-		if (collide_B) {
-			_arr[1]->apply_impulse(j, std::get<16>(c) + _arr[1]->get_center_of_mass());
-		}
-		std::get<4>(c) -= j;
-	}
+	_update_priority();
 }
 
-GodotConstraint2D::GodotConstraint2D(GodotBody2D *p_A, int p_shape_A, GodotBody2D *p_B, int p_shape_B) :
-		_body_ptr(_arr), _body_count(2), is_joint(false) {
-	_arr[0] = p_A;
-	_arr[1] = p_B;
-	shape_A = p_shape_A;
-	shape_B = p_shape_B;
-	space = _arr[0]->get_space();
-	_arr[0]->add_constraint(this, 0);
-	_arr[1]->add_constraint(this, 1);
-}
-
-GodotConstraint2D::GodotConstraint2D(GodotBody2D *p_body, int p_body_shape, GodotArea2D *p_area, int p_area_shape) :
-		_body_ptr(nullptr), _body_count(0), is_joint(false), pair_mode(PAIR_BODY_AREA), area_a(p_area) {
-	_arr[0] = p_body;
-	_arr[1] = nullptr;
-	shape_A = p_body_shape;
-	shape_B = p_area_shape;
-	p_body->add_constraint(this, 0);
-	p_area->add_constraint(this);
-	if (p_body->get_mode() == PS2DE::BODY_MODE_KINEMATIC) {
-		p_body->set_active(true);
-	}
-}
-
-GodotConstraint2D::GodotConstraint2D(GodotArea2D *p_area_a, int p_shape_a, GodotArea2D *p_area_b, int p_shape_b) :
-		_body_ptr(nullptr), _body_count(0), is_joint(false), pair_mode(PAIR_AREA_AREA), area_a(p_area_a), area_b(p_area_b) {
-	_arr[0] = nullptr;
-	_arr[1] = nullptr;
-	shape_A = p_shape_a;
-	shape_B = p_shape_b;
-	p_area_a->add_constraint(this);
-	p_area_b->add_constraint(this);
-}
-
-GodotConstraint2D::~GodotConstraint2D() {
-	if (is_joint) {
-		for (int i = 0; i < get_body_count(); i++) {
-			GodotBody2D *body = get_body_ptr()[i];
-			if (body) {
-				body->remove_constraint(this, i);
-			}
-		}
+void JoltJoint3D::set_solver_velocity_iterations(int p_iterations) {
+	if (velocity_iterations == p_iterations) {
 		return;
 	}
-	if (pair_mode == PAIR_BODY_AREA) {
-		if (_arr[0]) {
-			_arr[0]->remove_constraint(this, 0);
-		}
-		if (area_a) {
-			area_a->remove_constraint(this);
-		}
+
+	velocity_iterations = p_iterations;
+
+	_iterations_changed();
+}
+
+void JoltJoint3D::set_solver_position_iterations(int p_iterations) {
+	if (position_iterations == p_iterations) {
 		return;
 	}
-	if (pair_mode == PAIR_AREA_AREA) {
-		if (area_a) {
-			area_a->remove_constraint(this);
-		}
-		if (area_b) {
-			area_b->remove_constraint(this);
-		}
+
+	position_iterations = p_iterations;
+
+	_iterations_changed();
+}
+
+void JoltJoint3D::set_collision_disabled(bool p_disabled) {
+	collision_disabled = p_disabled;
+
+	if (body_a == nullptr || body_b == nullptr) {
 		return;
 	}
-	_arr[0]->remove_constraint(this, 0);
-	_arr[1]->remove_constraint(this, 1);
-}
 
-// GodotJoint2D (based on Chipmunk joint constraints)
+	JoltPhysicsServer3D *physics_server = PhysicsServer3D::get_driver();
+	ERR_FAIL_NULL(physics_server);
 
-/* Copyright (c) 2007 Scott Lembcke
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR _arr[0] PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
- */
-
-void GodotConstraint2D::copy_settings_from(GodotJoint2D *p_joint) {
-	set_self(p_joint->get_self());
-	set_max_force(p_joint->get_max_force());
-	set_bias(p_joint->get_bias());
-	set_max_bias(p_joint->get_max_bias());
-	disable_collisions_between_bodies(p_joint->is_disabled_collisions_between_bodies());
-}
-
-static inline real_t k_scalar(GodotBody2D *a, GodotBody2D *b, const Vector2 &rA, const Vector2 &rB, const Vector2 &n) {
-	real_t value = 0.0;
-
-	{
-		value += a->get_inv_mass();
-		real_t rcn = (rA - a->get_center_of_mass()).cross(n);
-		value += a->get_inv_inertia() * rcn * rcn;
-	}
-
-	if (b) {
-		value += b->get_inv_mass();
-		real_t rcn = (rB - b->get_center_of_mass()).cross(n);
-		value += b->get_inv_inertia() * rcn * rcn;
-	}
-
-	return value;
-}
-
-static inline Vector2 relative_velocity(GodotBody2D *a, GodotBody2D *b, Vector2 rA, Vector2 rB) {
-	Vector2 sum = a->get_linear_velocity() - (rA - a->get_center_of_mass()).orthogonal() * a->get_angular_velocity();
-	if (b) {
-		return (b->get_linear_velocity() - (rB - b->get_center_of_mass()).orthogonal() * b->get_angular_velocity()) - sum;
+	if (collision_disabled) {
+		physics_server->body_add_collision_exception(_jolt_body_get_rid(body_a), _jolt_body_get_rid(body_b));
+		physics_server->body_add_collision_exception(_jolt_body_get_rid(body_b), _jolt_body_get_rid(body_a));
 	} else {
-		return -sum;
+		physics_server->body_remove_collision_exception(_jolt_body_get_rid(body_a), _jolt_body_get_rid(body_b));
+		physics_server->body_remove_collision_exception(_jolt_body_get_rid(body_b), _jolt_body_get_rid(body_a));
 	}
 }
 
-static inline real_t normal_relative_velocity(GodotBody2D *a, GodotBody2D *b, Vector2 rA, Vector2 rB, Vector2 n) {
-	return relative_velocity(a, b, rA, rB).dot(n);
-}
+void JoltJoint3D::clear() {
+	destroy();
 
-static inline Vector2 custom_cross(const Vector2 &p_vec, real_t p_other) {
-	return Vector2(p_other * p_vec.y, -p_other * p_vec.x);
-}
+	if (body_a != nullptr) {
+		_jolt_body_remove_joint(body_a, this);
+		body_a = nullptr;
+	}
 
-static inline void k_tensor(GodotBody2D *a, GodotBody2D *b, Vector2 r1, Vector2 r2, Vector2 *k1, Vector2 *k2) {
-	real_t k11, k12, k21, k22;
-	real_t m_sum = a->get_inv_mass() + b->get_inv_mass();
+	if (body_b != nullptr) {
+		_jolt_body_remove_joint(body_b, this);
+		body_b = nullptr;
+	}
 
-	// start with I*m_sum
-	k11 = m_sum;
-	k12 = 0.0f;
-	k21 = 0.0f;
-	k22 = m_sum;
+	joint_type = PS3DE::JOINT_TYPE_MAX;
+	enabled = true;
+	collision_disabled = false;
+	velocity_iterations = 0;
+	position_iterations = 0;
+	solver_priority = 1;
+	local_ref_a = Transform3D();
+	local_ref_b = Transform3D();
 
-	r1 -= a->get_center_of_mass();
-	r2 -= b->get_center_of_mass();
-
-	// add the influence from r1
-	real_t a_i_inv = a->get_inv_inertia();
-	real_t r1xsq = r1.x * r1.x * a_i_inv;
-	real_t r1ysq = r1.y * r1.y * a_i_inv;
-	real_t r1nxy = -r1.x * r1.y * a_i_inv;
-	k11 += r1ysq;
-	k12 += r1nxy;
-	k21 += r1nxy;
-	k22 += r1xsq;
-
-	// add the influence from r2
-	real_t b_i_inv = b->get_inv_inertia();
-	real_t r2xsq = r2.x * r2.x * b_i_inv;
-	real_t r2ysq = r2.y * r2.y * b_i_inv;
-	real_t r2nxy = -r2.x * r2.y * b_i_inv;
-	k11 += r2ysq;
-	k12 += r2nxy;
-	k21 += r2nxy;
-	k22 += r2xsq;
-
-	// invert
-	real_t determinant = k11 * k22 - k12 * k21;
-	ERR_FAIL_COND(determinant == 0.0);
-
-	real_t det_inv = 1.0f / determinant;
-	*k1 = Vector2(k22 * det_inv, -k12 * det_inv);
-	*k2 = Vector2(-k21 * det_inv, k11 * det_inv);
-}
-
-static _FORCE_INLINE_ Vector2 mult_k(const Vector2 &vr, const Vector2 &k1, const Vector2 &k2) {
-	return Vector2(vr.dot(k1), vr.dot(k2));
-}
-
-bool GodotConstraint2D::_setup_joint(real_t p_step) {
-	switch (type) {
-		case PS2DE::JOINT_TYPE_PIN:
-			return _setup_pin(p_step);
-		case PS2DE::JOINT_TYPE_GROOVE:
-			return _setup_groove(p_step);
-		case PS2DE::JOINT_TYPE_DAMPED_SPRING:
-			return _setup_damped_spring(p_step);
-		default:
-			return false;
+	for (int i = 0; i < AXIS_COUNT; i++) {
+		limit_lower[i] = 0.0;
+		limit_upper[i] = 0.0;
+		limit_spring_frequency[i] = 0.0;
+		limit_spring_damping[i] = 0.0;
+		motor_speed[i] = 0.0;
+		motor_limit[i] = FLT_MAX;
+		spring_stiffness[i] = 0.0;
+		spring_frequency[i] = 0.0;
+		spring_damping[i] = 0.0;
+		spring_equilibrium[i] = 0.0;
+		drive_limit[i] = FLT_MAX;
+		drive_limit_set[i] = false;
+		limit_enabled[i] = false;
+		limit_spring_enabled[i] = false;
+		motor_enabled[i] = false;
+		spring_enabled[i] = false;
+		spring_use_frequency[i] = false;
+	}
+	angular_target_rotation = Quaternion();
+	has_angular_target_rotation = false;
+	if (joint_type == PS3DE::JOINT_TYPE_SLIDER) {
+		limit_enabled[0] = true;
+	} else if (joint_type == PS3DE::JOINT_TYPE_CONE_TWIST) {
+		limit_enabled[0] = true;
+		limit_enabled[1] = true;
 	}
 }
 
-bool GodotConstraint2D::_pre_solve_joint(real_t p_step) {
-	switch (type) {
-		case PS2DE::JOINT_TYPE_PIN:
-			return _pre_solve_pin(p_step);
-		case PS2DE::JOINT_TYPE_GROOVE:
-			return _pre_solve_groove(p_step);
-		case PS2DE::JOINT_TYPE_DAMPED_SPRING:
-			return _pre_solve_damped_spring(p_step);
+void JoltJoint3D::make_pin(JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Vector3 &p_local_a, const Vector3 &p_local_b) {
+	_reconfigure(PS3DE::JOINT_TYPE_PIN, p_body_a, p_body_b, Transform3D({}, p_local_a), Transform3D({}, p_local_b));
+}
+
+void JoltJoint3D::make_hinge(JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Transform3D &p_local_ref_a, const Transform3D &p_local_ref_b) {
+	_reconfigure(PS3DE::JOINT_TYPE_HINGE, p_body_a, p_body_b, p_local_ref_a, p_local_ref_b);
+}
+
+void JoltJoint3D::make_slider(JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Transform3D &p_local_ref_a, const Transform3D &p_local_ref_b) {
+	_reconfigure(PS3DE::JOINT_TYPE_SLIDER, p_body_a, p_body_b, p_local_ref_a, p_local_ref_b);
+}
+
+void JoltJoint3D::make_cone_twist(JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Transform3D &p_local_ref_a, const Transform3D &p_local_ref_b) {
+	_reconfigure(PS3DE::JOINT_TYPE_CONE_TWIST, p_body_a, p_body_b, p_local_ref_a, p_local_ref_b);
+}
+
+void JoltJoint3D::make_generic_6dof(JoltBody3D *p_body_a, JoltBody3D *p_body_b, const Transform3D &p_local_ref_a, const Transform3D &p_local_ref_b) {
+	_reconfigure(PS3DE::JOINT_TYPE_6DOF, p_body_a, p_body_b, p_local_ref_a, p_local_ref_b);
+}
+
+void JoltJoint3D::destroy() {
+	if (jolt_ref == nullptr) {
+		return;
+	}
+
+	JoltSpace3D *space = get_space();
+
+	if (space != nullptr) {
+		_jolt_space_remove_joint(space, this);
+	}
+
+	jolt_ref = nullptr;
+}
+
+void JoltJoint3D::rebuild() {
+	switch (joint_type) {
+		case PS3DE::JOINT_TYPE_PIN:
+			_rebuild_pin();
+			break;
+		case PS3DE::JOINT_TYPE_HINGE:
+			_rebuild_hinge();
+			break;
+		case PS3DE::JOINT_TYPE_SLIDER:
+			_rebuild_slider();
+			break;
+		case PS3DE::JOINT_TYPE_CONE_TWIST:
+			_rebuild_cone_twist();
+			break;
+		case PS3DE::JOINT_TYPE_6DOF:
+			_rebuild_6dof();
+			break;
 		default:
-			return false;
+			break;
 	}
 }
 
-void GodotConstraint2D::_solve_joint(real_t p_step) {
-	switch (type) {
-		case PS2DE::JOINT_TYPE_PIN:
-			_solve_pin(p_step);
-			break;
-		case PS2DE::JOINT_TYPE_GROOVE:
-			_solve_groove(p_step);
-			break;
-		case PS2DE::JOINT_TYPE_DAMPED_SPRING:
-			_solve_damped_spring(p_step);
-			break;
+void JoltJoint3D::_shift_reference_frames(const Vector3 &p_linear_shift, const Vector3 &p_angular_shift, Transform3D &r_shifted_ref_a, Transform3D &r_shifted_ref_b) {
+}
+
+JPH::Constraint *JoltJoint3D::_build_fixed(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b) {
+	JPH::FixedConstraintSettings constraint_settings;
+
+	constraint_settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+	constraint_settings.mAutoDetectPoint = false;
+	constraint_settings.mPoint1 = to_jolt_r(p_shifted_ref_a.origin);
+	constraint_settings.mAxisX1 = to_jolt(p_shifted_ref_a.basis.get_column(Vector3::AXIS_X));
+	constraint_settings.mAxisY1 = to_jolt(p_shifted_ref_a.basis.get_column(Vector3::AXIS_Y));
+	constraint_settings.mPoint2 = to_jolt_r(p_shifted_ref_b.origin);
+	constraint_settings.mAxisX2 = to_jolt(p_shifted_ref_b.basis.get_column(Vector3::AXIS_X));
+	constraint_settings.mAxisY2 = to_jolt(p_shifted_ref_b.basis.get_column(Vector3::AXIS_Y));
+
+	if (p_jolt_body_a == nullptr) {
+		return constraint_settings.Create(JPH::Body::sFixedToWorld, *p_jolt_body_b);
+	} else if (p_jolt_body_b == nullptr) {
+		return constraint_settings.Create(*p_jolt_body_a, JPH::Body::sFixedToWorld);
+	} else {
+		return constraint_settings.Create(*p_jolt_body_a, *p_jolt_body_b);
+	}
+}
+
+float JoltJoint3D::get_applied_force() const {
+	ERR_FAIL_NULL_V(jolt_ref, 0.0f);
+
+	JoltSpace3D *space = get_space();
+	ERR_FAIL_NULL_V(space, 0.0f);
+
+	const float last_step = _jolt_space_get_last_step(space);
+	if (unlikely(last_step == 0.0f)) {
+		return 0.0f;
+	}
+
+	switch (joint_type) {
+		case PS3DE::JOINT_TYPE_PIN: {
+			JPH::PointConstraint *constraint = static_cast<JPH::PointConstraint *>(jolt_ref.GetPtr());
+			return constraint->GetTotalLambdaPosition().Length() / last_step;
+		}
+		case PS3DE::JOINT_TYPE_HINGE: {
+			if (_is_hinge_fixed()) {
+				JPH::FixedConstraint *constraint = static_cast<JPH::FixedConstraint *>(jolt_ref.GetPtr());
+				return constraint->GetTotalLambdaPosition().Length() / last_step;
+			} else {
+				JPH::HingeConstraint *constraint = static_cast<JPH::HingeConstraint *>(jolt_ref.GetPtr());
+				const JPH::Vec3 total_lambda = JPH::Vec3(
+						constraint->GetTotalLambdaRotation()[0],
+						constraint->GetTotalLambdaRotation()[1],
+						constraint->GetTotalLambdaRotationLimits() + constraint->GetTotalLambdaMotor());
+				return total_lambda.Length() / last_step;
+			}
+		}
+		case PS3DE::JOINT_TYPE_SLIDER: {
+			if (_is_slider_fixed()) {
+				JPH::FixedConstraint *constraint = static_cast<JPH::FixedConstraint *>(jolt_ref.GetPtr());
+				return constraint->GetTotalLambdaPosition().Length() / last_step;
+			} else {
+				JPH::SliderConstraint *constraint = static_cast<JPH::SliderConstraint *>(jolt_ref.GetPtr());
+				const JPH::Vec3 total_lambda = JPH::Vec3(
+						constraint->GetTotalLambdaPosition()[0],
+						constraint->GetTotalLambdaPosition()[1],
+						constraint->GetTotalLambdaPositionLimits() + constraint->GetTotalLambdaMotor());
+				return total_lambda.Length() / last_step;
+			}
+		}
+		case PS3DE::JOINT_TYPE_CONE_TWIST: {
+			JPH::SwingTwistConstraint *constraint = static_cast<JPH::SwingTwistConstraint *>(jolt_ref.GetPtr());
+			return constraint->GetTotalLambdaPosition().Length() / last_step;
+		}
+		case PS3DE::JOINT_TYPE_6DOF: {
+			JPH::SixDOFConstraint *constraint = static_cast<JPH::SixDOFConstraint *>(jolt_ref.GetPtr());
+			const JPH::Vec3 total_lambda = constraint->GetTotalLambdaPosition() + constraint->GetTotalLambdaMotorTranslation();
+			return total_lambda.Length() / last_step;
+		}
 		default:
-			break;
+			return 0.0f;
+	}
+}
+
+float JoltJoint3D::get_applied_torque() const {
+	ERR_FAIL_NULL_V(jolt_ref, 0.0f);
+
+	JoltSpace3D *space = get_space();
+	ERR_FAIL_NULL_V(space, 0.0f);
+
+	const float last_step = _jolt_space_get_last_step(space);
+	if (unlikely(last_step == 0.0f)) {
+		return 0.0f;
+	}
+
+	switch (joint_type) {
+		case PS3DE::JOINT_TYPE_HINGE: {
+			if (_is_hinge_fixed()) {
+				JPH::FixedConstraint *constraint = static_cast<JPH::FixedConstraint *>(jolt_ref.GetPtr());
+				return constraint->GetTotalLambdaRotation().Length() / last_step;
+			} else {
+				JPH::HingeConstraint *constraint = static_cast<JPH::HingeConstraint *>(jolt_ref.GetPtr());
+				return constraint->GetTotalLambdaRotation().Length() / last_step;
+			}
+		}
+		case PS3DE::JOINT_TYPE_SLIDER: {
+			if (_is_slider_fixed()) {
+				JPH::FixedConstraint *constraint = static_cast<JPH::FixedConstraint *>(jolt_ref.GetPtr());
+				return constraint->GetTotalLambdaRotation().Length() / last_step;
+			} else {
+				JPH::SliderConstraint *constraint = static_cast<JPH::SliderConstraint *>(jolt_ref.GetPtr());
+				return constraint->GetTotalLambdaRotation().Length() / last_step;
+			}
+		}
+		case PS3DE::JOINT_TYPE_CONE_TWIST: {
+			JPH::SwingTwistConstraint *constraint = static_cast<JPH::SwingTwistConstraint *>(jolt_ref.GetPtr());
+			const JPH::Vec3 swing_twist_lambda = JPH::Vec3(
+					constraint->GetTotalLambdaTwist(),
+					constraint->GetTotalLambdaSwingY(),
+					constraint->GetTotalLambdaSwingZ());
+			const float total_lambda = swing_twist_lambda.Length() + constraint->GetTotalLambdaMotor().Length();
+			return total_lambda / last_step;
+		}
+		case PS3DE::JOINT_TYPE_6DOF: {
+			JPH::SixDOFConstraint *constraint = static_cast<JPH::SixDOFConstraint *>(jolt_ref.GetPtr());
+			const JPH::Vec3 total_lambda = constraint->GetTotalLambdaRotation() + constraint->GetTotalLambdaMotorRotation();
+			return total_lambda.Length() / last_step;
+		}
+		default:
+			return 0.0f;
 	}
 }
 
 // --- Pin Joint ---
 
-bool GodotConstraint2D::_setup_pin(real_t p_step) {
-	dynamic_A = (_arr[0]->get_mode() > PS2DE::BODY_MODE_KINEMATIC);
-	dynamic_B = (_arr[1] && _arr[1]->get_mode() > PS2DE::BODY_MODE_KINEMATIC);
+JPH::Constraint *JoltJoint3D::_build_pin(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b) {
+	JPH::PointConstraintSettings constraint_settings;
+	constraint_settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+	constraint_settings.mPoint1 = to_jolt_r(p_shifted_ref_a.origin);
+	constraint_settings.mPoint2 = to_jolt_r(p_shifted_ref_b.origin);
 
-	if (!dynamic_A && !dynamic_B) {
-		return false;
+	if (p_jolt_body_a == nullptr) {
+		return constraint_settings.Create(JPH::Body::sFixedToWorld, *p_jolt_body_b);
+	} else if (p_jolt_body_b == nullptr) {
+		return constraint_settings.Create(*p_jolt_body_a, JPH::Body::sFixedToWorld);
+	} else {
+		return constraint_settings.Create(*p_jolt_body_a, *p_jolt_body_b);
 	}
-
-	GodotSpace2D *space = _arr[0]->get_space();
-	ERR_FAIL_NULL_V(space, false);
-
-	rA = _arr[0]->get_transform().basis_xform(anchor_A);
-	rB = _arr[1] ? _arr[1]->get_transform().basis_xform(anchor_B) : anchor_B;
-
-	real_t B_inv_mass = _arr[1] ? _arr[1]->get_inv_mass() : 0.0;
-
-	Transform2D K1;
-	K1[0].x = _arr[0]->get_inv_mass() + B_inv_mass;
-	K1[1].x = 0.0f;
-	K1[0].y = 0.0f;
-	K1[1].y = _arr[0]->get_inv_mass() + B_inv_mass;
-
-	Vector2 r1 = rA - _arr[0]->get_center_of_mass();
-
-	Transform2D K2;
-	K2[0].x = _arr[0]->get_inv_inertia() * r1.y * r1.y;
-	K2[1].x = -_arr[0]->get_inv_inertia() * r1.x * r1.y;
-	K2[0].y = -_arr[0]->get_inv_inertia() * r1.x * r1.y;
-	K2[1].y = _arr[0]->get_inv_inertia() * r1.x * r1.x;
-
-	Transform2D K;
-	K[0] = K1[0] + K2[0];
-	K[1] = K1[1] + K2[1];
-
-	if (_arr[1]) {
-		Vector2 r2 = rB - _arr[1]->get_center_of_mass();
-
-		Transform2D K3;
-		K3[0].x = _arr[1]->get_inv_inertia() * r2.y * r2.y;
-		K3[1].x = -_arr[1]->get_inv_inertia() * r2.x * r2.y;
-		K3[0].y = -_arr[1]->get_inv_inertia() * r2.x * r2.y;
-		K3[1].y = _arr[1]->get_inv_inertia() * r2.x * r2.x;
-
-		K[0] += K3[0];
-		K[1] += K3[1];
-	}
-
-	K[0].x += softness;
-	K[1].y += softness;
-
-	M = K.affine_inverse();
-
-	Vector2 gA = rA + _arr[0]->get_transform().get_origin();
-	Vector2 gB = _arr[1] ? rB + _arr[1]->get_transform().get_origin() : rB;
-
-	Vector2 delta = gB - gA;
-
-	pin_bias = delta * -(get_bias() == 0 ? space->get_constraint_bias() : get_bias()) * (1.0 / p_step);
-
-	// Compute max impulse.
-	jn_max = get_max_force() * p_step;
-
-	return true;
 }
 
-bool GodotConstraint2D::_pre_solve_pin(real_t p_step) {
-	// Apply accumulated impulse.
-	if (dynamic_A) {
-		_arr[0]->apply_impulse(-P, rA);
-	}
-	if (_arr[1] && dynamic_B) {
-		_arr[1]->apply_impulse(P, rB);
-	}
-	real_t i_sum_local = _arr[0]->get_inv_inertia();
-	if (_arr[1]) {
-		i_sum_local += _arr[1]->get_inv_inertia();
-	}
-	i_sum = 1.0 / (i_sum_local);
-	if (angular_limit_enabled && _arr[1]) {
-		Vector2 diff_vector = _arr[1]->get_transform().get_origin() - _arr[0]->get_transform().get_origin();
-		diff_vector = diff_vector.rotated(-initial_angle);
-		real_t dist = diff_vector.angle();
-		real_t pdist = 0.0;
-		if (dist > angular_limit_upper) {
-			pdist = dist - angular_limit_upper;
-		} else if (dist < angular_limit_lower) {
-			pdist = dist - angular_limit_lower;
-		}
-		real_t error_bias = Math::pow(1.0 - 0.15, 60.0);
-		// Calculate bias velocity.
-		bias_velocity = -CLAMP((-1.0 - Math::pow(error_bias, p_step)) * pdist / p_step, -get_max_bias(), get_max_bias());
-		// If the bias velocity is 0, the joint is not at a limit.
-		if (bias_velocity >= -CMP_EPSILON && bias_velocity <= CMP_EPSILON) {
-			j_acc = 0;
-			is_joint_at_limit = false;
-		} else {
-			is_joint_at_limit = true;
-		}
-	} else {
-		bias_velocity = 0.0;
-	}
-
-	return true;
+void JoltJoint3D::_pin_points_changed() {
+	rebuild();
+	_wake_up_bodies();
 }
 
-void GodotConstraint2D::_solve_pin(real_t p_step) {
-	// Compute relative velocity.
-	Vector2 vA = _arr[0]->get_linear_velocity() - custom_cross(rA - _arr[0]->get_center_of_mass(), _arr[0]->get_angular_velocity());
+void JoltJoint3D::set_pin_local_a(const Vector3 &p_local_a) {
+	local_ref_a = Transform3D({}, p_local_a);
+	_pin_points_changed();
+}
 
-	Vector2 rel_vel;
-	if (_arr[1]) {
-		rel_vel = _arr[1]->get_linear_velocity() - custom_cross(rB - _arr[1]->get_center_of_mass(), _arr[1]->get_angular_velocity()) - vA;
-	} else {
-		rel_vel = -vA;
-	}
-	if ((angular_limit_enabled || motor_enabled) && _arr[1]) {
-		// Compute relative rotational velocity.
-		real_t wr = _arr[1]->get_angular_velocity() - _arr[0]->get_angular_velocity();
-		if (motor_enabled) {
-			wr -= motor_target_velocity;
+void JoltJoint3D::set_pin_local_b(const Vector3 &p_local_b) {
+	local_ref_b = Transform3D({}, p_local_b);
+	_pin_points_changed();
+}
+
+double JoltJoint3D::get_pin_param(PS3DE::PinJointParam p_param) const {
+	switch (p_param) {
+		case PS3DE::PIN_JOINT_BIAS: {
+			return PIN_DEFAULT_BIAS;
 		}
-		real_t j_max = jn_max;
+		case PS3DE::PIN_JOINT_DAMPING: {
+			return PIN_DEFAULT_DAMPING;
+		}
+		case PS3DE::PIN_JOINT_IMPULSE_CLAMP: {
+			return PIN_DEFAULT_IMPULSE_CLAMP;
+		}
+		default: {
+			ERR_FAIL_V_MSG(0.0, vformat("Unhandled pin joint parameter: '%d'. This should not happen. Please report this.", p_param));
+		}
+	}
+}
 
-		// Compute normal impulse.
-		real_t j_pin = -(bias_velocity + wr) * i_sum;
-		real_t j_old = j_acc;
-		// Only enable the limits if we have to.
-		if (angular_limit_enabled && is_joint_at_limit) {
-			if (bias_velocity < 0.0) {
-				j_acc = CLAMP(j_old + j_pin, 0.0, j_max);
-			} else {
-				j_acc = CLAMP(j_old + j_pin, -j_max, 0.0);
+void JoltJoint3D::set_pin_param(PS3DE::PinJointParam p_param, double p_value) {
+	switch (p_param) {
+		case PS3DE::PIN_JOINT_BIAS: {
+			if (!Math::is_equal_approx(p_value, PIN_DEFAULT_BIAS)) {
+				WARN_PRINT(vformat("Pin joint bias is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
 			}
+		} break;
+		case PS3DE::PIN_JOINT_DAMPING: {
+			if (!Math::is_equal_approx(p_value, PIN_DEFAULT_DAMPING)) {
+				WARN_PRINT(vformat("Pin joint damping is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::PIN_JOINT_IMPULSE_CLAMP: {
+			if (!Math::is_equal_approx(p_value, PIN_DEFAULT_IMPULSE_CLAMP)) {
+				WARN_PRINT(vformat("Pin joint impulse clamp is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled pin joint parameter: '%d'. This should not happen. Please report this.", p_param));
+		} break;
+	}
+}
+
+void JoltJoint3D::_rebuild_pin() {
+	destroy();
+
+	JoltSpace3D *space = get_space();
+	if (space == nullptr) {
+		return;
+	}
+
+	JPH::Body *jolt_body_a = body_a != nullptr ? _jolt_body_get_jolt_body(body_a) : nullptr;
+	JPH::Body *jolt_body_b = body_b != nullptr ? _jolt_body_get_jolt_body(body_b) : nullptr;
+	ERR_FAIL_COND(jolt_body_a == nullptr && jolt_body_b == nullptr);
+
+	Transform3D shifted_ref_a;
+	Transform3D shifted_ref_b;
+
+	_shift_reference_frames(Vector3(), Vector3(), shifted_ref_a, shifted_ref_b);
+
+	jolt_ref = _build_pin(jolt_body_a, jolt_body_b, shifted_ref_a, shifted_ref_b);
+
+	_jolt_space_add_joint(space, this);
+
+	_update_joint();
+}
+
+// --- Hinge Joint ---
+
+JPH::Constraint *JoltJoint3D::_build_hinge(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b, float p_limit) const {
+	JPH::HingeConstraintSettings constraint_settings;
+
+	constraint_settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+	constraint_settings.mPoint1 = to_jolt_r(p_shifted_ref_a.origin);
+	constraint_settings.mHingeAxis1 = to_jolt(p_shifted_ref_a.basis.get_column(Vector3::AXIS_Z));
+	constraint_settings.mNormalAxis1 = to_jolt(p_shifted_ref_a.basis.get_column(Vector3::AXIS_X));
+	constraint_settings.mPoint2 = to_jolt_r(p_shifted_ref_b.origin);
+	constraint_settings.mHingeAxis2 = to_jolt(p_shifted_ref_b.basis.get_column(Vector3::AXIS_Z));
+	constraint_settings.mNormalAxis2 = to_jolt(p_shifted_ref_b.basis.get_column(Vector3::AXIS_X));
+	constraint_settings.mLimitsMin = -p_limit;
+	constraint_settings.mLimitsMax = p_limit;
+
+	if (limit_spring_enabled[0]) {
+		constraint_settings.mLimitsSpringSettings.mFrequency = (float)limit_spring_frequency[0];
+		constraint_settings.mLimitsSpringSettings.mDamping = (float)limit_spring_damping[0];
+	}
+
+	if (p_jolt_body_a == nullptr) {
+		return constraint_settings.Create(JPH::Body::sFixedToWorld, *p_jolt_body_b);
+	} else if (p_jolt_body_b == nullptr) {
+		return constraint_settings.Create(*p_jolt_body_a, JPH::Body::sFixedToWorld);
+	} else {
+		return constraint_settings.Create(*p_jolt_body_a, *p_jolt_body_b);
+	}
+}
+
+void JoltJoint3D::_update_hinge_motor_state() {
+	if (unlikely(_is_hinge_fixed())) {
+		return;
+	}
+
+	if (JPH::HingeConstraint *constraint = static_cast<JPH::HingeConstraint *>(jolt_ref.GetPtr())) {
+		constraint->SetMotorState(motor_enabled[0] ? JPH::EMotorState::Velocity : JPH::EMotorState::Off);
+	}
+}
+
+void JoltJoint3D::_update_hinge_motor_velocity() {
+	if (unlikely(_is_hinge_fixed())) {
+		return;
+	}
+
+	if (JPH::HingeConstraint *constraint = static_cast<JPH::HingeConstraint *>(jolt_ref.GetPtr())) {
+		// We flip the direction since Jolt is CCW but Godot is CW.
+		constraint->SetTargetAngularVelocity((float)-motor_speed[0]);
+	}
+}
+
+void JoltJoint3D::_update_hinge_motor_limit() {
+	if (unlikely(_is_hinge_fixed())) {
+		return;
+	}
+
+	if (JPH::HingeConstraint *constraint = static_cast<JPH::HingeConstraint *>(jolt_ref.GetPtr())) {
+		JPH::MotorSettings &motor_settings = constraint->GetMotorSettings();
+		motor_settings.mMinTorqueLimit = (float)-motor_limit[0];
+		motor_settings.mMaxTorqueLimit = (float)motor_limit[0];
+	}
+}
+
+void JoltJoint3D::_hinge_limits_changed() {
+	rebuild();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_hinge_limit_spring_changed() {
+	rebuild();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_hinge_motor_state_changed() {
+	_update_hinge_motor_state();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_hinge_motor_speed_changed() {
+	_update_hinge_motor_velocity();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_hinge_motor_limit_changed() {
+	_update_hinge_motor_limit();
+	_wake_up_bodies();
+}
+
+double JoltJoint3D::get_hinge_param(PS3DE::HingeJointParam p_param) const {
+	switch (p_param) {
+		case PS3DE::HINGE_JOINT_BIAS: {
+			return HINGE_DEFAULT_BIAS;
+		}
+		case PS3DE::HINGE_JOINT_LIMIT_UPPER: {
+			return limit_upper[0];
+		}
+		case PS3DE::HINGE_JOINT_LIMIT_LOWER: {
+			return limit_lower[0];
+		}
+		case PS3DE::HINGE_JOINT_LIMIT_BIAS: {
+			return HINGE_DEFAULT_LIMIT_BIAS;
+		}
+		case PS3DE::HINGE_JOINT_LIMIT_SOFTNESS: {
+			return HINGE_DEFAULT_SOFTNESS;
+		}
+		case PS3DE::HINGE_JOINT_LIMIT_RELAXATION: {
+			return HINGE_DEFAULT_RELAXATION;
+		}
+		case PS3DE::HINGE_JOINT_MOTOR_TARGET_VELOCITY: {
+			return motor_speed[0];
+		}
+		case PS3DE::HINGE_JOINT_MOTOR_MAX_IMPULSE: {
+			return motor_limit[0] * estimate_physics_step();
+		}
+		default: {
+			ERR_FAIL_V_MSG(0.0, vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
+		}
+	}
+}
+
+void JoltJoint3D::set_hinge_param(PS3DE::HingeJointParam p_param, double p_value) {
+	switch (p_param) {
+		case PS3DE::HINGE_JOINT_BIAS: {
+			if (!Math::is_equal_approx(p_value, HINGE_DEFAULT_BIAS)) {
+				WARN_PRINT(vformat("Hinge joint bias is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::HINGE_JOINT_LIMIT_UPPER: {
+			limit_upper[0] = p_value;
+			_hinge_limits_changed();
+		} break;
+		case PS3DE::HINGE_JOINT_LIMIT_LOWER: {
+			limit_lower[0] = p_value;
+			_hinge_limits_changed();
+		} break;
+		case PS3DE::HINGE_JOINT_LIMIT_BIAS: {
+			if (!Math::is_equal_approx(p_value, HINGE_DEFAULT_LIMIT_BIAS)) {
+				WARN_PRINT(vformat("Hinge joint bias limit is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::HINGE_JOINT_LIMIT_SOFTNESS: {
+			if (!Math::is_equal_approx(p_value, HINGE_DEFAULT_SOFTNESS)) {
+				WARN_PRINT(vformat("Hinge joint softness is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::HINGE_JOINT_LIMIT_RELAXATION: {
+			if (!Math::is_equal_approx(p_value, HINGE_DEFAULT_RELAXATION)) {
+				WARN_PRINT(vformat("Hinge joint relaxation is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::HINGE_JOINT_MOTOR_TARGET_VELOCITY: {
+			motor_speed[0] = p_value;
+			_hinge_motor_speed_changed();
+		} break;
+		case PS3DE::HINGE_JOINT_MOTOR_MAX_IMPULSE: {
+			motor_limit[0] = p_value / estimate_physics_step();
+			_hinge_motor_limit_changed();
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
+		} break;
+	}
+}
+
+double JoltJoint3D::get_hinge_jolt_param(JoltPhysicsServer3D::HingeJointParamJolt p_param) const {
+	switch (p_param) {
+		case JoltPhysicsServer3D::HINGE_JOINT_LIMIT_SPRING_FREQUENCY: {
+			return limit_spring_frequency[0];
+		}
+		case JoltPhysicsServer3D::HINGE_JOINT_LIMIT_SPRING_DAMPING: {
+			return limit_spring_damping[0];
+		}
+		case JoltPhysicsServer3D::HINGE_JOINT_MOTOR_MAX_TORQUE: {
+			return motor_limit[0];
+		}
+		default: {
+			ERR_FAIL_V_MSG(0.0, vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
+		}
+	}
+}
+
+void JoltJoint3D::set_hinge_jolt_param(JoltPhysicsServer3D::HingeJointParamJolt p_param, double p_value) {
+	switch (p_param) {
+		case JoltPhysicsServer3D::HINGE_JOINT_LIMIT_SPRING_FREQUENCY: {
+			limit_spring_frequency[0] = p_value;
+			_hinge_limit_spring_changed();
+		} break;
+		case JoltPhysicsServer3D::HINGE_JOINT_LIMIT_SPRING_DAMPING: {
+			limit_spring_damping[0] = p_value;
+			_hinge_limit_spring_changed();
+		} break;
+		case JoltPhysicsServer3D::HINGE_JOINT_MOTOR_MAX_TORQUE: {
+			motor_limit[0] = p_value;
+			_hinge_motor_limit_changed();
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
+		} break;
+	}
+}
+
+bool JoltJoint3D::get_hinge_flag(PS3DE::HingeJointFlag p_flag) const {
+	switch (p_flag) {
+		case PS3DE::HINGE_JOINT_FLAG_USE_LIMIT: {
+			return limit_enabled[0];
+		}
+		case PS3DE::HINGE_JOINT_FLAG_ENABLE_MOTOR: {
+			return motor_enabled[0];
+		}
+		default: {
+			ERR_FAIL_V_MSG(false, vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
+		}
+	}
+}
+
+void JoltJoint3D::set_hinge_flag(PS3DE::HingeJointFlag p_flag, bool p_enabled) {
+	switch (p_flag) {
+		case PS3DE::HINGE_JOINT_FLAG_USE_LIMIT: {
+			limit_enabled[0] = p_enabled;
+			_hinge_limits_changed();
+		} break;
+		case PS3DE::HINGE_JOINT_FLAG_ENABLE_MOTOR: {
+			motor_enabled[0] = p_enabled;
+			_hinge_motor_state_changed();
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
+		} break;
+	}
+}
+
+bool JoltJoint3D::get_hinge_jolt_flag(JoltPhysicsServer3D::HingeJointFlagJolt p_flag) const {
+	switch (p_flag) {
+		case JoltPhysicsServer3D::HINGE_JOINT_FLAG_USE_LIMIT_SPRING: {
+			return limit_spring_enabled[0];
+		}
+		default: {
+			ERR_FAIL_V_MSG(false, vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
+		}
+	}
+}
+
+void JoltJoint3D::set_hinge_jolt_flag(JoltPhysicsServer3D::HingeJointFlagJolt p_flag, bool p_enabled) {
+	switch (p_flag) {
+		case JoltPhysicsServer3D::HINGE_JOINT_FLAG_USE_LIMIT_SPRING: {
+			limit_spring_enabled[0] = p_enabled;
+			_hinge_limit_spring_changed();
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
+		} break;
+	}
+}
+
+void JoltJoint3D::_rebuild_hinge() {
+	destroy();
+
+	JoltSpace3D *space = get_space();
+	if (space == nullptr) {
+		return;
+	}
+
+	JPH::Body *jolt_body_a = body_a != nullptr ? _jolt_body_get_jolt_body(body_a) : nullptr;
+	JPH::Body *jolt_body_b = body_b != nullptr ? _jolt_body_get_jolt_body(body_b) : nullptr;
+	ERR_FAIL_COND(jolt_body_a == nullptr && jolt_body_b == nullptr);
+
+	float ref_shift = 0.0f;
+	float limit = JPH::JPH_PI;
+
+	if (limit_enabled[0] && limit_lower[0] <= limit_upper[0]) {
+		const double limit_midpoint = (limit_lower[0] + limit_upper[0]) / 2.0f;
+
+		ref_shift = float(-limit_midpoint);
+		limit = float(limit_upper[0] - limit_midpoint);
+	}
+
+	Transform3D shifted_ref_a;
+	Transform3D shifted_ref_b;
+
+	_shift_reference_frames(Vector3(), Vector3(0.0f, 0.0f, ref_shift), shifted_ref_a, shifted_ref_b);
+
+	if (_is_hinge_fixed()) {
+		jolt_ref = _build_fixed(jolt_body_a, jolt_body_b, shifted_ref_a, shifted_ref_b);
+	} else {
+		jolt_ref = _build_hinge(jolt_body_a, jolt_body_b, shifted_ref_a, shifted_ref_b, limit);
+	}
+
+	_jolt_space_add_joint(space, this);
+
+	_update_joint();
+
+	_update_hinge_motor_state();
+	_update_hinge_motor_velocity();
+	_update_hinge_motor_limit();
+}
+
+// --- Slider Joint ---
+
+JPH::Constraint *JoltJoint3D::_build_slider(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b, float p_limit) const {
+	JPH::SliderConstraintSettings constraint_settings;
+
+	constraint_settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+	constraint_settings.mAutoDetectPoint = false;
+	constraint_settings.mPoint1 = to_jolt_r(p_shifted_ref_a.origin);
+	constraint_settings.mSliderAxis1 = to_jolt(p_shifted_ref_a.basis.get_column(Vector3::AXIS_X));
+	constraint_settings.mNormalAxis1 = to_jolt(p_shifted_ref_a.basis.get_column(Vector3::AXIS_Z));
+	constraint_settings.mPoint2 = to_jolt_r(p_shifted_ref_b.origin);
+	constraint_settings.mSliderAxis2 = to_jolt(p_shifted_ref_b.basis.get_column(Vector3::AXIS_X));
+	constraint_settings.mNormalAxis2 = to_jolt(p_shifted_ref_b.basis.get_column(Vector3::AXIS_Z));
+	constraint_settings.mLimitsMin = -p_limit;
+	constraint_settings.mLimitsMax = p_limit;
+
+	if (limit_spring_enabled[0]) {
+		constraint_settings.mLimitsSpringSettings.mFrequency = (float)limit_spring_frequency[0];
+		constraint_settings.mLimitsSpringSettings.mDamping = (float)limit_spring_damping[0];
+	}
+
+	if (p_jolt_body_a == nullptr) {
+		return constraint_settings.Create(JPH::Body::sFixedToWorld, *p_jolt_body_b);
+	} else if (p_jolt_body_b == nullptr) {
+		return constraint_settings.Create(*p_jolt_body_a, JPH::Body::sFixedToWorld);
+	} else {
+		return constraint_settings.Create(*p_jolt_body_a, *p_jolt_body_b);
+	}
+}
+
+void JoltJoint3D::_update_slider_motor_state() {
+	if (unlikely(_is_slider_fixed())) {
+		return;
+	}
+
+	if (JPH::SliderConstraint *constraint = static_cast<JPH::SliderConstraint *>(jolt_ref.GetPtr())) {
+		constraint->SetMotorState(motor_enabled[0] ? JPH::EMotorState::Velocity : JPH::EMotorState::Off);
+	}
+}
+
+void JoltJoint3D::_update_slider_motor_velocity() {
+	if (unlikely(_is_slider_fixed())) {
+		return;
+	}
+
+	if (JPH::SliderConstraint *constraint = static_cast<JPH::SliderConstraint *>(jolt_ref.GetPtr())) {
+		constraint->SetTargetVelocity((float)motor_speed[0]);
+	}
+}
+
+void JoltJoint3D::_update_slider_motor_limit() {
+	if (unlikely(_is_slider_fixed())) {
+		return;
+	}
+
+	if (JPH::SliderConstraint *constraint = static_cast<JPH::SliderConstraint *>(jolt_ref.GetPtr())) {
+		JPH::MotorSettings &motor_settings = constraint->GetMotorSettings();
+		motor_settings.mMinForceLimit = (float)-motor_limit[0];
+		motor_settings.mMaxForceLimit = (float)motor_limit[0];
+	}
+}
+
+void JoltJoint3D::_slider_limits_changed() {
+	rebuild();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_slider_limit_spring_changed() {
+	rebuild();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_slider_motor_state_changed() {
+	_update_slider_motor_state();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_slider_motor_speed_changed() {
+	_update_slider_motor_velocity();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_slider_motor_limit_changed() {
+	_update_slider_motor_limit();
+	_wake_up_bodies();
+}
+
+double JoltJoint3D::get_slider_param(PS3DE::SliderJointParam p_param) const {
+	switch (p_param) {
+		case PS3DE::SLIDER_JOINT_LINEAR_LIMIT_UPPER: {
+			return limit_upper[0];
+		}
+		case PS3DE::SLIDER_JOINT_LINEAR_LIMIT_LOWER: {
+			return limit_lower[0];
+		}
+		case PS3DE::SLIDER_JOINT_LINEAR_LIMIT_SOFTNESS: {
+			return SLIDER_DEFAULT_LINEAR_LIMIT_SOFTNESS;
+		}
+		case PS3DE::SLIDER_JOINT_LINEAR_LIMIT_RESTITUTION: {
+			return SLIDER_DEFAULT_LINEAR_LIMIT_RESTITUTION;
+		}
+		case PS3DE::SLIDER_JOINT_LINEAR_LIMIT_DAMPING: {
+			return SLIDER_DEFAULT_LINEAR_LIMIT_DAMPING;
+		}
+		case PS3DE::SLIDER_JOINT_LINEAR_MOTION_SOFTNESS: {
+			return SLIDER_DEFAULT_LINEAR_MOTION_SOFTNESS;
+		}
+		case PS3DE::SLIDER_JOINT_LINEAR_MOTION_RESTITUTION: {
+			return SLIDER_DEFAULT_LINEAR_MOTION_RESTITUTION;
+		}
+		case PS3DE::SLIDER_JOINT_LINEAR_MOTION_DAMPING: {
+			return SLIDER_DEFAULT_LINEAR_MOTION_DAMPING;
+		}
+		case PS3DE::SLIDER_JOINT_LINEAR_ORTHOGONAL_SOFTNESS: {
+			return SLIDER_DEFAULT_LINEAR_ORTHO_SOFTNESS;
+		}
+		case PS3DE::SLIDER_JOINT_LINEAR_ORTHOGONAL_RESTITUTION: {
+			return SLIDER_DEFAULT_LINEAR_ORTHO_RESTITUTION;
+		}
+		case PS3DE::SLIDER_JOINT_LINEAR_ORTHOGONAL_DAMPING: {
+			return SLIDER_DEFAULT_LINEAR_ORTHO_DAMPING;
+		}
+		case PS3DE::SLIDER_JOINT_ANGULAR_LIMIT_UPPER: {
+			return SLIDER_DEFAULT_ANGULAR_LIMIT_UPPER;
+		}
+		case PS3DE::SLIDER_JOINT_ANGULAR_LIMIT_LOWER: {
+			return SLIDER_DEFAULT_ANGULAR_LIMIT_LOWER;
+		}
+		case PS3DE::SLIDER_JOINT_ANGULAR_LIMIT_SOFTNESS: {
+			return SLIDER_DEFAULT_ANGULAR_LIMIT_SOFTNESS;
+		}
+		case PS3DE::SLIDER_JOINT_ANGULAR_LIMIT_RESTITUTION: {
+			return SLIDER_DEFAULT_ANGULAR_LIMIT_RESTITUTION;
+		}
+		case PS3DE::SLIDER_JOINT_ANGULAR_LIMIT_DAMPING: {
+			return SLIDER_DEFAULT_ANGULAR_LIMIT_DAMPING;
+		}
+		case PS3DE::SLIDER_JOINT_ANGULAR_MOTION_SOFTNESS: {
+			return SLIDER_DEFAULT_ANGULAR_MOTION_SOFTNESS;
+		}
+		case PS3DE::SLIDER_JOINT_ANGULAR_MOTION_RESTITUTION: {
+			return SLIDER_DEFAULT_ANGULAR_MOTION_RESTITUTION;
+		}
+		case PS3DE::SLIDER_JOINT_ANGULAR_MOTION_DAMPING: {
+			return SLIDER_DEFAULT_ANGULAR_MOTION_DAMPING;
+		}
+		case PS3DE::SLIDER_JOINT_ANGULAR_ORTHOGONAL_SOFTNESS: {
+			return SLIDER_DEFAULT_ANGULAR_ORTHO_SOFTNESS;
+		}
+		case PS3DE::SLIDER_JOINT_ANGULAR_ORTHOGONAL_RESTITUTION: {
+			return SLIDER_DEFAULT_ANGULAR_ORTHO_RESTITUTION;
+		}
+		case PS3DE::SLIDER_JOINT_ANGULAR_ORTHOGONAL_DAMPING: {
+			return SLIDER_DEFAULT_ANGULAR_ORTHO_DAMPING;
+		}
+		default: {
+			ERR_FAIL_V_MSG(0.0, vformat("Unhandled slider joint parameter: '%d'. This should not happen. Please report this.", p_param));
+		}
+	}
+}
+
+void JoltJoint3D::set_slider_param(PS3DE::SliderJointParam p_param, double p_value) {
+	switch (p_param) {
+		case PS3DE::SLIDER_JOINT_LINEAR_LIMIT_UPPER: {
+			limit_upper[0] = p_value;
+			_slider_limits_changed();
+		} break;
+		case PS3DE::SLIDER_JOINT_LINEAR_LIMIT_LOWER: {
+			limit_lower[0] = p_value;
+			_slider_limits_changed();
+		} break;
+		case PS3DE::SLIDER_JOINT_LINEAR_LIMIT_SOFTNESS: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_LINEAR_LIMIT_SOFTNESS)) {
+				WARN_PRINT(vformat("Slider joint linear limit softness is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_LINEAR_LIMIT_RESTITUTION: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_LINEAR_LIMIT_RESTITUTION)) {
+				WARN_PRINT(vformat("Slider joint linear limit restitution is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_LINEAR_LIMIT_DAMPING: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_LINEAR_LIMIT_DAMPING)) {
+				WARN_PRINT(vformat("Slider joint linear limit damping is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_LINEAR_MOTION_SOFTNESS: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_LINEAR_MOTION_SOFTNESS)) {
+				WARN_PRINT(vformat("Slider joint linear motion softness is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_LINEAR_MOTION_RESTITUTION: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_LINEAR_MOTION_RESTITUTION)) {
+				WARN_PRINT(vformat("Slider joint linear motion restitution is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_LINEAR_MOTION_DAMPING: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_LINEAR_MOTION_DAMPING)) {
+				WARN_PRINT(vformat("Slider joint linear motion damping is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_LINEAR_ORTHOGONAL_SOFTNESS: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_LINEAR_ORTHO_SOFTNESS)) {
+				WARN_PRINT(vformat("Slider joint linear ortho softness is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_LINEAR_ORTHOGONAL_RESTITUTION: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_LINEAR_ORTHO_RESTITUTION)) {
+				WARN_PRINT(vformat("Slider joint linear ortho restitution is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_LINEAR_ORTHOGONAL_DAMPING: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_LINEAR_ORTHO_DAMPING)) {
+				WARN_PRINT(vformat("Slider joint linear ortho damping is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_ANGULAR_LIMIT_UPPER: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_ANGULAR_LIMIT_UPPER)) {
+				WARN_PRINT(vformat("Slider joint angular limits are not supported when using Jolt Physics. Any such value will be ignored. Try using Generic6DOFJoint3D instead. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_ANGULAR_LIMIT_LOWER: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_ANGULAR_LIMIT_LOWER)) {
+				WARN_PRINT(vformat("Slider joint angular limits are not supported when using Jolt Physics. Any such value will be ignored. Try using Generic6DOFJoint3D instead. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_ANGULAR_LIMIT_SOFTNESS: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_ANGULAR_LIMIT_SOFTNESS)) {
+				WARN_PRINT(vformat("Slider joint angular limit softness is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_ANGULAR_LIMIT_RESTITUTION: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_ANGULAR_LIMIT_RESTITUTION)) {
+				WARN_PRINT(vformat("Slider joint angular limit restitution is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_ANGULAR_LIMIT_DAMPING: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_ANGULAR_LIMIT_DAMPING)) {
+				WARN_PRINT(vformat("Slider joint angular limit damping is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_ANGULAR_MOTION_SOFTNESS: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_ANGULAR_MOTION_SOFTNESS)) {
+				WARN_PRINT(vformat("Slider joint angular motion softness is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_ANGULAR_MOTION_RESTITUTION: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_ANGULAR_MOTION_RESTITUTION)) {
+				WARN_PRINT(vformat("Slider joint angular motion restitution is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_ANGULAR_MOTION_DAMPING: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_ANGULAR_MOTION_DAMPING)) {
+				WARN_PRINT(vformat("Slider joint angular motion damping is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_ANGULAR_ORTHOGONAL_SOFTNESS: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_ANGULAR_ORTHO_SOFTNESS)) {
+				WARN_PRINT(vformat("Slider joint angular ortho softness is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_ANGULAR_ORTHOGONAL_RESTITUTION: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_ANGULAR_ORTHO_RESTITUTION)) {
+				WARN_PRINT(vformat("Slider joint angular ortho restitution is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::SLIDER_JOINT_ANGULAR_ORTHOGONAL_DAMPING: {
+			if (!Math::is_equal_approx(p_value, SLIDER_DEFAULT_ANGULAR_ORTHO_DAMPING)) {
+				WARN_PRINT(vformat("Slider joint angular ortho damping is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled slider joint parameter: '%d'. This should not happen. Please report this.", p_param));
+		} break;
+	}
+}
+
+double JoltJoint3D::get_slider_jolt_param(JoltPhysicsServer3D::SliderJointParamJolt p_param) const {
+	switch (p_param) {
+		case JoltPhysicsServer3D::SLIDER_JOINT_LIMIT_SPRING_FREQUENCY: {
+			return limit_spring_frequency[0];
+		}
+		case JoltPhysicsServer3D::SLIDER_JOINT_LIMIT_SPRING_DAMPING: {
+			return limit_spring_damping[0];
+		}
+		case JoltPhysicsServer3D::SLIDER_JOINT_MOTOR_TARGET_VELOCITY: {
+			return motor_speed[0];
+		}
+		case JoltPhysicsServer3D::SLIDER_JOINT_MOTOR_MAX_FORCE: {
+			return motor_limit[0];
+		}
+		default: {
+			ERR_FAIL_V_MSG(0.0, vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
+		}
+	}
+}
+
+void JoltJoint3D::set_slider_jolt_param(JoltPhysicsServer3D::SliderJointParamJolt p_param, double p_value) {
+	switch (p_param) {
+		case JoltPhysicsServer3D::SLIDER_JOINT_LIMIT_SPRING_FREQUENCY: {
+			limit_spring_frequency[0] = p_value;
+			_slider_limit_spring_changed();
+		} break;
+		case JoltPhysicsServer3D::SLIDER_JOINT_LIMIT_SPRING_DAMPING: {
+			limit_spring_damping[0] = p_value;
+			_slider_limit_spring_changed();
+		} break;
+		case JoltPhysicsServer3D::SLIDER_JOINT_MOTOR_TARGET_VELOCITY: {
+			motor_speed[0] = p_value;
+			_slider_motor_speed_changed();
+		} break;
+		case JoltPhysicsServer3D::SLIDER_JOINT_MOTOR_MAX_FORCE: {
+			motor_limit[0] = p_value;
+			_slider_motor_limit_changed();
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
+		} break;
+	}
+}
+
+bool JoltJoint3D::get_slider_jolt_flag(JoltPhysicsServer3D::SliderJointFlagJolt p_flag) const {
+	switch (p_flag) {
+		case JoltPhysicsServer3D::SLIDER_JOINT_FLAG_USE_LIMIT: {
+			return limit_enabled[0];
+		}
+		case JoltPhysicsServer3D::SLIDER_JOINT_FLAG_USE_LIMIT_SPRING: {
+			return limit_spring_enabled[0];
+		}
+		case JoltPhysicsServer3D::SLIDER_JOINT_FLAG_ENABLE_MOTOR: {
+			return motor_enabled[0];
+		}
+		default: {
+			ERR_FAIL_V_MSG(false, vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
+		}
+	}
+}
+
+void JoltJoint3D::set_slider_jolt_flag(JoltPhysicsServer3D::SliderJointFlagJolt p_flag, bool p_enabled) {
+	switch (p_flag) {
+		case JoltPhysicsServer3D::SLIDER_JOINT_FLAG_USE_LIMIT: {
+			limit_enabled[0] = p_enabled;
+			_slider_limits_changed();
+		} break;
+		case JoltPhysicsServer3D::SLIDER_JOINT_FLAG_USE_LIMIT_SPRING: {
+			limit_spring_enabled[0] = p_enabled;
+			_slider_limit_spring_changed();
+		} break;
+		case JoltPhysicsServer3D::SLIDER_JOINT_FLAG_ENABLE_MOTOR: {
+			motor_enabled[0] = p_enabled;
+			_slider_motor_state_changed();
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
+		} break;
+	}
+}
+
+void JoltJoint3D::_rebuild_slider() {
+	destroy();
+
+	JoltSpace3D *space = get_space();
+	if (space == nullptr) {
+		return;
+	}
+
+	JPH::Body *jolt_body_a = body_a != nullptr ? _jolt_body_get_jolt_body(body_a) : nullptr;
+	JPH::Body *jolt_body_b = body_b != nullptr ? _jolt_body_get_jolt_body(body_b) : nullptr;
+	ERR_FAIL_COND(jolt_body_a == nullptr && jolt_body_b == nullptr);
+
+	float ref_shift = 0.0f;
+	float limit = FLT_MAX;
+
+	if (limit_enabled[0] && limit_lower[0] <= limit_upper[0]) {
+		const double limit_midpoint = (limit_lower[0] + limit_upper[0]) / 2.0f;
+
+		ref_shift = float(-limit_midpoint);
+		limit = float(limit_upper[0] - limit_midpoint);
+	}
+
+	Transform3D shifted_ref_a;
+	Transform3D shifted_ref_b;
+
+	_shift_reference_frames(Vector3(ref_shift, 0.0f, 0.0f), Vector3(), shifted_ref_a, shifted_ref_b);
+
+	if (_is_slider_fixed()) {
+		jolt_ref = _build_fixed(jolt_body_a, jolt_body_b, shifted_ref_a, shifted_ref_b);
+	} else {
+		jolt_ref = _build_slider(jolt_body_a, jolt_body_b, shifted_ref_a, shifted_ref_b, limit);
+	}
+
+	_jolt_space_add_joint(space, this);
+
+	_update_joint();
+
+	_update_slider_motor_state();
+	_update_slider_motor_velocity();
+	_update_slider_motor_limit();
+}
+
+// --- Cone Twist Joint ---
+
+JPH::Constraint *JoltJoint3D::_build_swing_twist(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b, float p_swing_limit_span, float p_twist_limit_span) const {
+	JPH::SwingTwistConstraintSettings constraint_settings;
+
+	const bool twist_span_valid = p_twist_limit_span >= 0 && p_twist_limit_span <= JPH::JPH_PI;
+	const bool swing_span_valid = p_swing_limit_span >= 0 && p_swing_limit_span <= JPH::JPH_PI;
+
+	if (limit_enabled[1] && twist_span_valid) {
+		constraint_settings.mTwistMinAngle = -p_twist_limit_span;
+		constraint_settings.mTwistMaxAngle = p_twist_limit_span;
+	} else {
+		constraint_settings.mTwistMinAngle = -JPH::JPH_PI;
+		constraint_settings.mTwistMaxAngle = JPH::JPH_PI;
+	}
+
+	if (limit_enabled[0] && swing_span_valid) {
+		constraint_settings.mNormalHalfConeAngle = p_swing_limit_span;
+		constraint_settings.mPlaneHalfConeAngle = p_swing_limit_span;
+	} else {
+		constraint_settings.mNormalHalfConeAngle = JPH::JPH_PI;
+		constraint_settings.mPlaneHalfConeAngle = JPH::JPH_PI;
+
+		if (!swing_span_valid) {
+			constraint_settings.mTwistMinAngle = -JPH::JPH_PI;
+			constraint_settings.mTwistMaxAngle = JPH::JPH_PI;
+		}
+	}
+
+	constraint_settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+	constraint_settings.mPosition1 = to_jolt_r(p_shifted_ref_a.origin);
+	constraint_settings.mTwistAxis1 = to_jolt(p_shifted_ref_a.basis.get_column(Vector3::AXIS_X));
+	constraint_settings.mPlaneAxis1 = to_jolt(p_shifted_ref_a.basis.get_column(Vector3::AXIS_Z));
+	constraint_settings.mPosition2 = to_jolt_r(p_shifted_ref_b.origin);
+	constraint_settings.mTwistAxis2 = to_jolt(p_shifted_ref_b.basis.get_column(Vector3::AXIS_X));
+	constraint_settings.mPlaneAxis2 = to_jolt(p_shifted_ref_b.basis.get_column(Vector3::AXIS_Z));
+
+	if (p_jolt_body_a == nullptr) {
+		return constraint_settings.Create(JPH::Body::sFixedToWorld, *p_jolt_body_b);
+	} else if (p_jolt_body_b == nullptr) {
+		return constraint_settings.Create(*p_jolt_body_a, JPH::Body::sFixedToWorld);
+	} else {
+		return constraint_settings.Create(*p_jolt_body_a, *p_jolt_body_b);
+	}
+}
+
+void JoltJoint3D::_update_swing_motor_state() {
+	if (JPH::SwingTwistConstraint *constraint = static_cast<JPH::SwingTwistConstraint *>(jolt_ref.GetPtr())) {
+		constraint->SetSwingMotorState(motor_enabled[0] ? JPH::EMotorState::Velocity : JPH::EMotorState::Off);
+	}
+}
+
+void JoltJoint3D::_update_twist_motor_state() {
+	if (JPH::SwingTwistConstraint *constraint = static_cast<JPH::SwingTwistConstraint *>(jolt_ref.GetPtr())) {
+		constraint->SetTwistMotorState(motor_enabled[1] ? JPH::EMotorState::Velocity : JPH::EMotorState::Off);
+	}
+}
+
+void JoltJoint3D::_update_cone_twist_motor_velocity() {
+	if (JPH::SwingTwistConstraint *constraint = static_cast<JPH::SwingTwistConstraint *>(jolt_ref.GetPtr())) {
+		// We flip the direction since Jolt is CCW but Godot is CW.
+		constraint->SetTargetAngularVelocityCS({ (float)-motor_speed[2],
+				(float)-motor_speed[0],
+				(float)-motor_speed[1] });
+	}
+}
+
+void JoltJoint3D::_update_swing_motor_limit() {
+	if (JPH::SwingTwistConstraint *constraint = static_cast<JPH::SwingTwistConstraint *>(jolt_ref.GetPtr())) {
+		JPH::MotorSettings &motor_settings = constraint->GetSwingMotorSettings();
+		motor_settings.mMinTorqueLimit = (float)-motor_limit[0];
+		motor_settings.mMaxTorqueLimit = (float)motor_limit[0];
+	}
+}
+
+void JoltJoint3D::_update_twist_motor_limit() {
+	if (JPH::SwingTwistConstraint *constraint = static_cast<JPH::SwingTwistConstraint *>(jolt_ref.GetPtr())) {
+		JPH::MotorSettings &motor_settings = constraint->GetTwistMotorSettings();
+		motor_settings.mMinTorqueLimit = (float)-motor_limit[1];
+		motor_settings.mMaxTorqueLimit = (float)motor_limit[1];
+	}
+}
+
+void JoltJoint3D::_cone_twist_limits_changed() {
+	rebuild();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_swing_motor_state_changed() {
+	_update_swing_motor_state();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_twist_motor_state_changed() {
+	_update_twist_motor_state();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_cone_twist_motor_velocity_changed() {
+	_update_cone_twist_motor_velocity();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_swing_motor_limit_changed() {
+	_update_swing_motor_limit();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_twist_motor_limit_changed() {
+	_update_twist_motor_limit();
+	_wake_up_bodies();
+}
+
+double JoltJoint3D::get_cone_twist_param(PS3DE::ConeTwistJointParam p_param) const {
+	switch (p_param) {
+		case PS3DE::CONE_TWIST_JOINT_SWING_SPAN: {
+			return limit_upper[0];
+		}
+		case PS3DE::CONE_TWIST_JOINT_TWIST_SPAN: {
+			return limit_upper[1];
+		}
+		case PS3DE::CONE_TWIST_JOINT_BIAS: {
+			return CONE_TWIST_DEFAULT_BIAS;
+		}
+		case PS3DE::CONE_TWIST_JOINT_SOFTNESS: {
+			return CONE_TWIST_DEFAULT_SOFTNESS;
+		}
+		case PS3DE::CONE_TWIST_JOINT_RELAXATION: {
+			return CONE_TWIST_DEFAULT_RELAXATION;
+		}
+		default: {
+			ERR_FAIL_V_MSG(0.0, vformat("Unhandled cone twist joint parameter: '%d'. This should not happen. Please report this.", p_param));
+		}
+	}
+}
+
+void JoltJoint3D::set_cone_twist_param(PS3DE::ConeTwistJointParam p_param, double p_value) {
+	switch (p_param) {
+		case PS3DE::CONE_TWIST_JOINT_SWING_SPAN: {
+			limit_upper[0] = p_value;
+			_cone_twist_limits_changed();
+		} break;
+		case PS3DE::CONE_TWIST_JOINT_TWIST_SPAN: {
+			limit_upper[1] = p_value;
+			_cone_twist_limits_changed();
+		} break;
+		case PS3DE::CONE_TWIST_JOINT_BIAS: {
+			if (!Math::is_equal_approx(p_value, CONE_TWIST_DEFAULT_BIAS)) {
+				WARN_PRINT(vformat("Cone twist joint bias is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::CONE_TWIST_JOINT_SOFTNESS: {
+			if (!Math::is_equal_approx(p_value, CONE_TWIST_DEFAULT_SOFTNESS)) {
+				WARN_PRINT(vformat("Cone twist joint softness is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::CONE_TWIST_JOINT_RELAXATION: {
+			if (!Math::is_equal_approx(p_value, CONE_TWIST_DEFAULT_RELAXATION)) {
+				WARN_PRINT(vformat("Cone twist joint relaxation is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled cone twist joint parameter: '%d'. This should not happen. Please report this.", p_param));
+		} break;
+	}
+}
+
+double JoltJoint3D::get_cone_twist_jolt_param(JoltPhysicsServer3D::ConeTwistJointParamJolt p_param) const {
+	switch (p_param) {
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_SWING_MOTOR_TARGET_VELOCITY_Y: {
+			return motor_speed[0];
+		}
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_SWING_MOTOR_TARGET_VELOCITY_Z: {
+			return motor_speed[1];
+		}
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_TWIST_MOTOR_TARGET_VELOCITY: {
+			return motor_speed[2];
+		}
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_SWING_MOTOR_MAX_TORQUE: {
+			return motor_limit[0];
+		}
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_TWIST_MOTOR_MAX_TORQUE: {
+			return motor_limit[1];
+		}
+		default: {
+			ERR_FAIL_V_MSG(0.0, vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
+		}
+	}
+}
+
+void JoltJoint3D::set_cone_twist_jolt_param(JoltPhysicsServer3D::ConeTwistJointParamJolt p_param, double p_value) {
+	switch (p_param) {
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_SWING_MOTOR_TARGET_VELOCITY_Y: {
+			motor_speed[0] = p_value;
+			_cone_twist_motor_velocity_changed();
+		} break;
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_SWING_MOTOR_TARGET_VELOCITY_Z: {
+			motor_speed[1] = p_value;
+			_cone_twist_motor_velocity_changed();
+		} break;
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_TWIST_MOTOR_TARGET_VELOCITY: {
+			motor_speed[2] = p_value;
+			_cone_twist_motor_velocity_changed();
+		} break;
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_SWING_MOTOR_MAX_TORQUE: {
+			motor_limit[0] = p_value;
+			_swing_motor_limit_changed();
+		} break;
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_TWIST_MOTOR_MAX_TORQUE: {
+			motor_limit[1] = p_value;
+			_twist_motor_limit_changed();
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
+		} break;
+	}
+}
+
+bool JoltJoint3D::get_cone_twist_jolt_flag(JoltPhysicsServer3D::ConeTwistJointFlagJolt p_flag) const {
+	switch (p_flag) {
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_FLAG_USE_SWING_LIMIT: {
+			return limit_enabled[0];
+		}
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_FLAG_USE_TWIST_LIMIT: {
+			return limit_enabled[1];
+		}
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_FLAG_ENABLE_SWING_MOTOR: {
+			return motor_enabled[0];
+		}
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_FLAG_ENABLE_TWIST_MOTOR: {
+			return motor_enabled[1];
+		}
+		default: {
+			ERR_FAIL_V_MSG(false, vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
+		}
+	}
+}
+
+void JoltJoint3D::set_cone_twist_jolt_flag(JoltPhysicsServer3D::ConeTwistJointFlagJolt p_flag, bool p_enabled) {
+	switch (p_flag) {
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_FLAG_USE_SWING_LIMIT: {
+			limit_enabled[0] = p_enabled;
+			_cone_twist_limits_changed();
+		} break;
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_FLAG_USE_TWIST_LIMIT: {
+			limit_enabled[1] = p_enabled;
+			_cone_twist_limits_changed();
+		} break;
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_FLAG_ENABLE_SWING_MOTOR: {
+			motor_enabled[0] = p_enabled;
+			_swing_motor_state_changed();
+		} break;
+		case JoltPhysicsServer3D::CONE_TWIST_JOINT_FLAG_ENABLE_TWIST_MOTOR: {
+			motor_enabled[1] = p_enabled;
+			_twist_motor_state_changed();
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
+		} break;
+	}
+}
+
+void JoltJoint3D::_rebuild_cone_twist() {
+	destroy();
+
+	JoltSpace3D *space = get_space();
+	if (space == nullptr) {
+		return;
+	}
+
+	JPH::Body *jolt_body_a = body_a != nullptr ? _jolt_body_get_jolt_body(body_a) : nullptr;
+	JPH::Body *jolt_body_b = body_b != nullptr ? _jolt_body_get_jolt_body(body_b) : nullptr;
+	ERR_FAIL_COND(jolt_body_a == nullptr && jolt_body_b == nullptr);
+
+	Transform3D shifted_ref_a;
+	Transform3D shifted_ref_b;
+
+	_shift_reference_frames(Vector3(), Vector3(), shifted_ref_a, shifted_ref_b);
+
+	jolt_ref = _build_swing_twist(jolt_body_a, jolt_body_b, shifted_ref_a, shifted_ref_b, (float)limit_upper[0], (float)limit_upper[1]);
+
+	_jolt_space_add_joint(space, this);
+
+	_update_joint();
+
+	_update_swing_motor_state();
+	_update_twist_motor_state();
+	_update_cone_twist_motor_velocity();
+	_update_swing_motor_limit();
+	_update_twist_motor_limit();
+}
+
+// --- Generic 6DOF Joint ---
+
+JPH::Constraint *JoltJoint3D::_build_6dof(JPH::Body *p_jolt_body_a, JPH::Body *p_jolt_body_b, const Transform3D &p_shifted_ref_a, const Transform3D &p_shifted_ref_b) const {
+	JPH::SixDOFConstraintSettings constraint_settings;
+
+	for (int axis = 0; axis < AXIS_COUNT; ++axis) {
+		double lower = limit_lower[axis];
+		double upper = limit_upper[axis];
+
+		if (axis >= AXIS_ANGULAR_X && axis <= AXIS_ANGULAR_Z) {
+			const double temp = lower;
+			lower = -upper;
+			upper = -temp;
+		}
+
+		if (!limit_enabled[axis] || lower > upper) {
+			constraint_settings.MakeFreeAxis((JoltAxis)axis);
 		} else {
-			j_acc = CLAMP(j_old + j_pin, -j_max, j_max);
-		}
-		j_pin = j_acc - j_old;
-		_arr[0]->apply_torque_impulse(-j_pin * _arr[0]->get_inv_inertia());
-		_arr[1]->apply_torque_impulse(j_pin * _arr[1]->get_inv_inertia());
-	}
-
-	Vector2 impulse = M.basis_xform(pin_bias - rel_vel - Vector2(softness, softness) * P);
-
-	if (dynamic_A) {
-		_arr[0]->apply_impulse(-impulse, rA);
-	}
-	if (_arr[1] && dynamic_B) {
-		_arr[1]->apply_impulse(impulse, rB);
-	}
-
-	P += impulse;
-}
-
-void GodotConstraint2D::set_param(PS2DE::PinJointParam p_param, real_t p_value) {
-	ERR_FAIL_COND(type != PS2DE::JOINT_TYPE_PIN);
-	switch (p_param) {
-		case PS2DE::PIN_JOINT_SOFTNESS: {
-			softness = p_value;
-		} break;
-		case PS2DE::PIN_JOINT_LIMIT_UPPER: {
-			angular_limit_upper = p_value;
-		} break;
-		case PS2DE::PIN_JOINT_LIMIT_LOWER: {
-			angular_limit_lower = p_value;
-		} break;
-		case PS2DE::PIN_JOINT_MOTOR_TARGET_VELOCITY: {
-			motor_target_velocity = p_value;
-		} break;
-	}
-}
-
-real_t GodotConstraint2D::get_param(PS2DE::PinJointParam p_param) const {
-	ERR_FAIL_COND_V(type != PS2DE::JOINT_TYPE_PIN, 0);
-	switch (p_param) {
-		case PS2DE::PIN_JOINT_SOFTNESS: {
-			return softness;
-		}
-		case PS2DE::PIN_JOINT_LIMIT_UPPER: {
-			return angular_limit_upper;
-		}
-		case PS2DE::PIN_JOINT_LIMIT_LOWER: {
-			return angular_limit_lower;
-		}
-		case PS2DE::PIN_JOINT_MOTOR_TARGET_VELOCITY: {
-			return motor_target_velocity;
+			constraint_settings.SetLimitedAxis((JoltAxis)axis, (float)lower, (float)upper);
 		}
 	}
-	ERR_FAIL_V(0);
-}
 
-void GodotConstraint2D::set_flag(PS2DE::PinJointFlag p_flag, bool p_enabled) {
-	ERR_FAIL_COND(type != PS2DE::JOINT_TYPE_PIN);
-	switch (p_flag) {
-		case PS2DE::PIN_JOINT_FLAG_ANGULAR_LIMIT_ENABLED: {
-			angular_limit_enabled = p_enabled;
-		} break;
-		case PS2DE::PIN_JOINT_FLAG_MOTOR_ENABLED: {
-			motor_enabled = p_enabled;
-		} break;
-	}
-}
+	constraint_settings.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+	constraint_settings.mPosition1 = to_jolt_r(p_shifted_ref_a.origin);
+	constraint_settings.mAxisX1 = to_jolt(p_shifted_ref_a.basis.get_column(Vector3::AXIS_X));
+	constraint_settings.mAxisY1 = to_jolt(p_shifted_ref_a.basis.get_column(Vector3::AXIS_Y));
+	constraint_settings.mPosition2 = to_jolt_r(p_shifted_ref_b.origin);
+	constraint_settings.mAxisX2 = to_jolt(p_shifted_ref_b.basis.get_column(Vector3::AXIS_X));
+	constraint_settings.mAxisY2 = to_jolt(p_shifted_ref_b.basis.get_column(Vector3::AXIS_Y));
+	constraint_settings.mSwingType = JPH::ESwingType::Pyramid;
 
-bool GodotConstraint2D::get_flag(PS2DE::PinJointFlag p_flag) const {
-	ERR_FAIL_COND_V(type != PS2DE::JOINT_TYPE_PIN, false);
-	switch (p_flag) {
-		case PS2DE::PIN_JOINT_FLAG_ANGULAR_LIMIT_ENABLED: {
-			return angular_limit_enabled;
-		}
-		case PS2DE::PIN_JOINT_FLAG_MOTOR_ENABLED: {
-			return motor_enabled;
-		}
-	}
-	ERR_FAIL_V(false);
-}
-
-GodotConstraint2D::GodotConstraint2D(const Vector2 &p_pos, GodotBody2D *p_body_a, GodotBody2D *p_body_b) :
-		_body_ptr(_arr), _body_count(p_body_b ? 2 : 1), is_joint(true),
-		type(PS2DE::JOINT_TYPE_PIN) {
-	_arr[0] = p_body_a;
-	_arr[1] = p_body_b;
-	anchor_A = p_body_a->get_inv_transform().xform(p_pos);
-	anchor_B = p_body_b ? p_body_b->get_inv_transform().xform(p_pos) : p_pos;
-
-	p_body_a->add_constraint(this, 0);
-	if (p_body_b) {
-		p_body_b->add_constraint(this, 1);
-		initial_angle = _arr[0]->get_transform().get_origin().angle_to_point(_arr[1]->get_transform().get_origin());
-	}
-}
-
-// --- Groove Joint ---
-
-bool GodotConstraint2D::_setup_groove(real_t p_step) {
-	dynamic_A = (_arr[0]->get_mode() > PS2DE::BODY_MODE_KINEMATIC);
-	dynamic_B = (_arr[1]->get_mode() > PS2DE::BODY_MODE_KINEMATIC);
-
-	if (!dynamic_A && !dynamic_B) {
-		return false;
-	}
-
-	GodotSpace2D *space = _arr[0]->get_space();
-	ERR_FAIL_NULL_V(space, false);
-
-	// calculate endpoints in worldspace
-	Vector2 ta = _arr[0]->get_transform().xform(A_groove_1);
-	Vector2 tb = _arr[0]->get_transform().xform(A_groove_2);
-
-	// calculate axis
-	Vector2 axis_n = -(tb - ta).orthogonal().normalized();
-	real_t d = ta.dot(axis_n);
-
-	xf_normal = axis_n;
-	rB = _arr[1]->get_transform().basis_xform(B_anchor);
-
-	// calculate tangential distance along the axis of rB
-	real_t td = (_arr[1]->get_transform().get_origin() + rB).cross(axis_n);
-	// calculate clamping factor and rB
-	if (td <= ta.cross(axis_n)) {
-		clamp = 1.0f;
-		rA = ta - _arr[0]->get_transform().get_origin();
-	} else if (td >= tb.cross(axis_n)) {
-		clamp = -1.0f;
-		rA = tb - _arr[0]->get_transform().get_origin();
+	if (p_jolt_body_a == nullptr) {
+		return constraint_settings.Create(JPH::Body::sFixedToWorld, *p_jolt_body_b);
+	} else if (p_jolt_body_b == nullptr) {
+		return constraint_settings.Create(*p_jolt_body_a, JPH::Body::sFixedToWorld);
 	} else {
-		clamp = 0.0f;
-		rA = ((-axis_n.orthogonal() * -td) + axis_n * d) - _arr[0]->get_transform().get_origin();
-	}
-
-	// Calculate mass tensor
-	k_tensor(_arr[0], _arr[1], rA, rB, &k1, &k2);
-
-	// compute max impulse
-	jn_max = get_max_force() * p_step;
-
-	// calculate bias velocity
-	Vector2 delta = (_arr[1]->get_transform().get_origin() + rB) - (_arr[0]->get_transform().get_origin() + rA);
-
-	real_t _b = get_bias();
-	gbias = (delta * -(_b == 0 ? space->get_constraint_bias() : _b) * (1.0 / p_step)).limit_length(get_max_bias());
-
-	correct = true;
-	return true;
-}
-
-bool GodotConstraint2D::_pre_solve_groove(real_t p_step) {
-	// Apply accumulated impulse.
-	if (dynamic_A) {
-		_arr[0]->apply_impulse(-jn_acc, rA);
-	}
-	if (dynamic_B) {
-		_arr[1]->apply_impulse(jn_acc, rB);
-	}
-
-	return true;
-}
-
-void GodotConstraint2D::_solve_groove(real_t p_step) {
-	// compute impulse
-	Vector2 vr = relative_velocity(_arr[0], _arr[1], rA, rB);
-
-	Vector2 j_groove = mult_k(gbias - vr, k1, k2);
-	Vector2 jOld = jn_acc;
-	j_groove += jOld;
-
-	jn_acc = (((clamp * j_groove.cross(xf_normal)) > 0) ? j_groove : j_groove.project(xf_normal)).limit_length(jn_max);
-
-	j_groove = jn_acc - jOld;
-
-	if (dynamic_A) {
-		_arr[0]->apply_impulse(-j_groove, rA);
-	}
-	if (dynamic_B) {
-		_arr[1]->apply_impulse(j_groove, rB);
+		return constraint_settings.Create(*p_jolt_body_a, *p_jolt_body_b);
 	}
 }
 
-GodotConstraint2D::GodotConstraint2D(const Vector2 &p_a_groove1, const Vector2 &p_a_groove2, const Vector2 &p_b_anchor, GodotBody2D *p_body_a, GodotBody2D *p_body_b) :
-		_body_ptr(_arr), _body_count(2), is_joint(true),
-		type(PS2DE::JOINT_TYPE_GROOVE) {
-	_arr[0] = p_body_a;
-	_arr[1] = p_body_b;
-
-	A_groove_1 = _arr[0]->get_inv_transform().xform(p_a_groove1);
-	A_groove_2 = _arr[0]->get_inv_transform().xform(p_a_groove2);
-	B_anchor = _arr[1]->get_inv_transform().xform(p_b_anchor);
-	A_groove_normal = -(A_groove_2 - A_groove_1).normalized().orthogonal();
-
-	_arr[0]->add_constraint(this, 0);
-	_arr[1]->add_constraint(this, 1);
-}
-
-// --- Damped Spring Joint ---
-
-bool GodotConstraint2D::_setup_damped_spring(real_t p_step) {
-	dynamic_A = (_arr[0]->get_mode() > PS2DE::BODY_MODE_KINEMATIC);
-	dynamic_B = (_arr[1]->get_mode() > PS2DE::BODY_MODE_KINEMATIC);
-
-	if (!dynamic_A && !dynamic_B) {
-		return false;
+void JoltJoint3D::_update_6dof_limit_spring_parameters(int p_axis) {
+	JPH::SixDOFConstraint *constraint = static_cast<JPH::SixDOFConstraint *>(jolt_ref.GetPtr());
+	if (unlikely(constraint == nullptr)) {
+		return;
 	}
 
-	rA = _arr[0]->get_transform().basis_xform(anchor_A);
-	rB = _arr[1]->get_transform().basis_xform(anchor_B);
+	JPH::SpringSettings settings = constraint->GetLimitsSpringSettings((JoltAxis)p_axis);
 
-	Vector2 delta = (_arr[1]->get_transform().get_origin() + rB) - (_arr[0]->get_transform().get_origin() + rA);
-	real_t dist = delta.length();
+	settings.mMode = JPH::ESpringMode::FrequencyAndDamping;
 
-	if (dist) {
-		n = delta / dist;
+	if (limit_spring_enabled[p_axis]) {
+		settings.mFrequency = (float)limit_spring_frequency[p_axis];
+		settings.mDamping = (float)limit_spring_damping[p_axis];
 	} else {
-		n = Vector2();
+		settings.mFrequency = 0.0f;
+		settings.mDamping = 0.0f;
 	}
 
-	real_t k = k_scalar(_arr[0], _arr[1], rA, rB, n);
-	n_mass = 1.0f / k;
-
-	target_vrn = 0.0f;
-	v_coef = 1.0f - Math::exp(-damping * (p_step)*k);
-
-	// Calculate spring force.
-	real_t f_spring = (rest_length - dist) * stiffness;
-	j = n * f_spring * (p_step);
-
-	return true;
+	constraint->SetLimitsSpringSettings((JoltAxis)p_axis, settings);
 }
 
-bool GodotConstraint2D::_pre_solve_damped_spring(real_t p_step) {
-	// Apply spring force.
-	if (dynamic_A) {
-		_arr[0]->apply_impulse(-j, rA);
-	}
-	if (dynamic_B) {
-		_arr[1]->apply_impulse(j, rB);
-	}
-
-	return true;
-}
-
-void GodotConstraint2D::_solve_damped_spring(real_t p_step) {
-	// compute relative velocity
-	real_t vrn = normal_relative_velocity(_arr[0], _arr[1], rA, rB, n) - target_vrn;
-
-	// compute velocity loss from drag
-	real_t v_damp = -vrn * v_coef;
-	target_vrn = vrn + v_damp;
-	Vector2 j_new = n * v_damp * n_mass;
-
-	if (dynamic_A) {
-		_arr[0]->apply_impulse(-j_new, rA);
-	}
-	if (dynamic_B) {
-		_arr[1]->apply_impulse(j_new, rB);
+void JoltJoint3D::_update_6dof_motor_state(int p_axis) {
+	if (JPH::SixDOFConstraint *constraint = static_cast<JPH::SixDOFConstraint *>(jolt_ref.GetPtr())) {
+		if (motor_enabled[p_axis]) {
+			constraint->SetMotorState((JoltAxis)p_axis, JPH::EMotorState::Velocity);
+		} else if (spring_enabled[p_axis]) {
+			constraint->SetMotorState((JoltAxis)p_axis, JPH::EMotorState::Position);
+		} else {
+			constraint->SetMotorState((JoltAxis)p_axis, JPH::EMotorState::Off);
+		}
 	}
 }
 
-void GodotConstraint2D::set_param(PS2DE::DampedSpringParam p_param, real_t p_value) {
-	ERR_FAIL_COND(type != PS2DE::JOINT_TYPE_DAMPED_SPRING);
-	switch (p_param) {
-		case PS2DE::DAMPED_SPRING_REST_LENGTH: {
-			rest_length = p_value;
+void JoltJoint3D::_update_6dof_motor_velocity(int p_axis) {
+	JPH::SixDOFConstraint *constraint = static_cast<JPH::SixDOFConstraint *>(jolt_ref.GetPtr());
+	if (unlikely(constraint == nullptr)) {
+		return;
+	}
+
+	if (p_axis >= AXIS_LINEAR_X && p_axis <= AXIS_LINEAR_Z) {
+		constraint->SetTargetVelocityCS(JPH::Vec3(
+				(float)motor_speed[AXIS_LINEAR_X],
+				(float)motor_speed[AXIS_LINEAR_Y],
+				(float)motor_speed[AXIS_LINEAR_Z]));
+	} else {
+		// We flip the direction since Jolt is CCW but Godot is CW.
+		constraint->SetTargetAngularVelocityCS(JPH::Vec3(
+				(float)-motor_speed[AXIS_ANGULAR_X],
+				(float)-motor_speed[AXIS_ANGULAR_Y],
+				(float)-motor_speed[AXIS_ANGULAR_Z]));
+	}
+}
+
+void JoltJoint3D::_update_6dof_motor_limit(int p_axis) {
+	JPH::SixDOFConstraint *constraint = static_cast<JPH::SixDOFConstraint *>(jolt_ref.GetPtr());
+	if (unlikely(constraint == nullptr)) {
+		return;
+	}
+
+	JPH::MotorSettings &motor_settings = constraint->GetMotorSettings((JoltAxis)p_axis);
+
+	float limit = FLT_MAX;
+
+	if (drive_limit_set[p_axis]) {
+		limit = (float)drive_limit[p_axis];
+	} else if (motor_enabled[p_axis]) {
+		limit = (float)motor_limit[p_axis];
+	}
+
+	if (p_axis >= AXIS_LINEAR_X && p_axis <= AXIS_LINEAR_Z) {
+		motor_settings.SetForceLimit(limit);
+	} else {
+		motor_settings.SetTorqueLimit(limit);
+	}
+}
+
+void JoltJoint3D::_update_6dof_spring_parameters(int p_axis) {
+	JPH::SixDOFConstraint *constraint = static_cast<JPH::SixDOFConstraint *>(jolt_ref.GetPtr());
+	if (unlikely(constraint == nullptr)) {
+		return;
+	}
+
+	JPH::MotorSettings &motor_settings = constraint->GetMotorSettings((JoltAxis)p_axis);
+
+	if (spring_use_frequency[p_axis]) {
+		motor_settings.mSpringSettings.mMode = JPH::ESpringMode::FrequencyAndDamping;
+		motor_settings.mSpringSettings.mFrequency = (float)spring_frequency[p_axis];
+	} else {
+		motor_settings.mSpringSettings.mMode = JPH::ESpringMode::StiffnessAndDamping;
+		motor_settings.mSpringSettings.mStiffness = (float)spring_stiffness[p_axis];
+	}
+
+	motor_settings.mSpringSettings.mDamping = (float)spring_damping[p_axis];
+}
+
+void JoltJoint3D::_update_6dof_spring_equilibrium(int p_axis) {
+	JPH::SixDOFConstraint *constraint = static_cast<JPH::SixDOFConstraint *>(jolt_ref.GetPtr());
+	if (unlikely(constraint == nullptr)) {
+		return;
+	}
+
+	if (p_axis >= AXIS_LINEAR_X && p_axis <= AXIS_LINEAR_Z) {
+		const Vector3 target_position = Vector3(
+				(float)spring_equilibrium[AXIS_LINEAR_X],
+				(float)spring_equilibrium[AXIS_LINEAR_Y],
+				(float)spring_equilibrium[AXIS_LINEAR_Z]);
+
+		constraint->SetTargetPositionCS(to_jolt(target_position));
+	} else {
+		// We flip the direction since Jolt is CCW but Godot is CW.
+		const Basis target_orientation = Basis::from_euler(
+				Vector3((float)-spring_equilibrium[AXIS_ANGULAR_X],
+						(float)-spring_equilibrium[AXIS_ANGULAR_Y],
+						(float)-spring_equilibrium[AXIS_ANGULAR_Z]),
+				EulerOrder::ZYX);
+
+		constraint->SetTargetOrientationCS(to_jolt(target_orientation));
+	}
+}
+
+void JoltJoint3D::_update_6dof_angular_target_rotation() {
+	if (!has_angular_target_rotation) {
+		return;
+	}
+
+	JPH::SixDOFConstraint *constraint = static_cast<JPH::SixDOFConstraint *>(jolt_ref.GetPtr());
+	if (unlikely(constraint == nullptr)) {
+		return;
+	}
+
+	const JPH::Quat target_orientation = to_jolt(angular_target_rotation);
+	constraint->SetTargetOrientationBS(target_orientation);
+}
+
+void JoltJoint3D::_6dof_limits_changed() {
+	rebuild();
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_6dof_limit_spring_parameters_changed(int p_axis) {
+	_update_6dof_limit_spring_parameters(p_axis);
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_6dof_motor_state_changed(int p_axis) {
+	_update_6dof_motor_state(p_axis);
+	_update_6dof_motor_limit(p_axis);
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_6dof_motor_speed_changed(int p_axis) {
+	_update_6dof_motor_velocity(p_axis);
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_6dof_motor_limit_changed(int p_axis) {
+	_update_6dof_motor_limit(p_axis);
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_6dof_spring_state_changed(int p_axis) {
+	_update_6dof_motor_state(p_axis);
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_6dof_spring_parameters_changed(int p_axis) {
+	_update_6dof_spring_parameters(p_axis);
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_6dof_spring_equilibrium_changed(int p_axis) {
+	_update_6dof_spring_equilibrium(p_axis);
+	_wake_up_bodies();
+}
+
+void JoltJoint3D::_6dof_drive_limit_changed(int p_axis) {
+	_update_6dof_motor_limit(p_axis);
+	_wake_up_bodies();
+}
+
+double JoltJoint3D::get_6dof_param(Vector3::Axis p_axis, PS3DE::G6DOFJointAxisParam p_param) const {
+	const int axis_lin = AXES_LINEAR + (int)p_axis;
+	const int axis_ang = AXES_ANGULAR + (int)p_axis;
+
+	switch ((int)p_param) {
+		case PS3DE::G6DOF_JOINT_LINEAR_LOWER_LIMIT: {
+			return limit_lower[axis_lin];
+		}
+		case PS3DE::G6DOF_JOINT_LINEAR_UPPER_LIMIT: {
+			return limit_upper[axis_lin];
+		}
+		case PS3DE::G6DOF_JOINT_LINEAR_LIMIT_SOFTNESS: {
+			return G6DOF_DEFAULT_LINEAR_LIMIT_SOFTNESS;
+		}
+		case PS3DE::G6DOF_JOINT_LINEAR_RESTITUTION: {
+			return G6DOF_DEFAULT_LINEAR_RESTITUTION;
+		}
+		case PS3DE::G6DOF_JOINT_LINEAR_DAMPING: {
+			return G6DOF_DEFAULT_LINEAR_DAMPING;
+		}
+		case PS3DE::G6DOF_JOINT_LINEAR_MOTOR_TARGET_VELOCITY: {
+			return motor_speed[axis_lin];
+		}
+		case PS3DE::G6DOF_JOINT_LINEAR_MOTOR_FORCE_LIMIT: {
+			return motor_limit[axis_lin];
+		}
+		case PS3DE::G6DOF_JOINT_LINEAR_SPRING_STIFFNESS: {
+			return spring_stiffness[axis_lin];
+		}
+		case PS3DE::G6DOF_JOINT_LINEAR_SPRING_DAMPING: {
+			return spring_damping[axis_lin];
+		}
+		case PS3DE::G6DOF_JOINT_LINEAR_SPRING_EQUILIBRIUM_POINT: {
+			return spring_equilibrium[axis_lin];
+		}
+		case PS3DE::G6DOF_JOINT_LINEAR_DRIVE_FORCE_LIMIT: {
+			return drive_limit[axis_lin];
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_LOWER_LIMIT: {
+			return limit_lower[axis_ang];
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_UPPER_LIMIT: {
+			return limit_upper[axis_ang];
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_LIMIT_SOFTNESS: {
+			return G6DOF_DEFAULT_ANGULAR_LIMIT_SOFTNESS;
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_DAMPING: {
+			return G6DOF_DEFAULT_ANGULAR_DAMPING;
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_RESTITUTION: {
+			return G6DOF_DEFAULT_ANGULAR_RESTITUTION;
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_FORCE_LIMIT: {
+			return G6DOF_DEFAULT_ANGULAR_FORCE_LIMIT;
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_ERP: {
+			return G6DOF_DEFAULT_ANGULAR_ERP;
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_MOTOR_TARGET_VELOCITY: {
+			return motor_speed[axis_ang];
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_MOTOR_FORCE_LIMIT: {
+			return motor_limit[axis_ang];
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_SPRING_STIFFNESS: {
+			return spring_stiffness[axis_ang];
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_SPRING_DAMPING: {
+			return spring_damping[axis_ang];
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_SPRING_EQUILIBRIUM_POINT: {
+			return spring_equilibrium[axis_ang];
+		}
+		case PS3DE::G6DOF_JOINT_ANGULAR_DRIVE_TORQUE_LIMIT: {
+			return drive_limit[axis_ang];
+		}
+		default: {
+			ERR_FAIL_V_MSG(0.0, vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
+		}
+	}
+}
+
+void JoltJoint3D::set_6dof_param(Vector3::Axis p_axis, PS3DE::G6DOFJointAxisParam p_param, double p_value) {
+	const int axis_lin = AXES_LINEAR + (int)p_axis;
+	const int axis_ang = AXES_ANGULAR + (int)p_axis;
+
+	switch ((int)p_param) {
+		case PS3DE::G6DOF_JOINT_LINEAR_LOWER_LIMIT: {
+			limit_lower[axis_lin] = p_value;
+			_6dof_limits_changed();
 		} break;
-		case PS2DE::DAMPED_SPRING_DAMPING: {
-			damping = p_value;
+		case PS3DE::G6DOF_JOINT_LINEAR_UPPER_LIMIT: {
+			limit_upper[axis_lin] = p_value;
+			_6dof_limits_changed();
 		} break;
-		case PS2DE::DAMPED_SPRING_STIFFNESS: {
-			stiffness = p_value;
+		case PS3DE::G6DOF_JOINT_LINEAR_LIMIT_SOFTNESS: {
+			if (!Math::is_equal_approx(p_value, G6DOF_DEFAULT_LINEAR_LIMIT_SOFTNESS)) {
+				WARN_PRINT(vformat("6DOF joint linear limit softness is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::G6DOF_JOINT_LINEAR_RESTITUTION: {
+			if (!Math::is_equal_approx(p_value, G6DOF_DEFAULT_LINEAR_RESTITUTION)) {
+				WARN_PRINT(vformat("6DOF joint linear restitution is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::G6DOF_JOINT_LINEAR_DAMPING: {
+			if (!Math::is_equal_approx(p_value, G6DOF_DEFAULT_LINEAR_DAMPING)) {
+				WARN_PRINT(vformat("6DOF joint linear damping is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::G6DOF_JOINT_LINEAR_MOTOR_TARGET_VELOCITY: {
+			motor_speed[axis_lin] = p_value;
+			_6dof_motor_speed_changed(axis_lin);
+		} break;
+		case PS3DE::G6DOF_JOINT_LINEAR_MOTOR_FORCE_LIMIT: {
+			motor_limit[axis_lin] = p_value;
+			_6dof_motor_limit_changed(axis_lin);
+		} break;
+		case PS3DE::G6DOF_JOINT_LINEAR_SPRING_STIFFNESS: {
+			spring_stiffness[axis_lin] = p_value;
+			_6dof_spring_parameters_changed(axis_lin);
+		} break;
+		case PS3DE::G6DOF_JOINT_LINEAR_SPRING_DAMPING: {
+			spring_damping[axis_lin] = p_value;
+			_6dof_spring_parameters_changed(axis_lin);
+		} break;
+		case PS3DE::G6DOF_JOINT_LINEAR_SPRING_EQUILIBRIUM_POINT: {
+			spring_equilibrium[axis_lin] = p_value;
+			_6dof_spring_equilibrium_changed(axis_lin);
+		} break;
+		case PS3DE::G6DOF_JOINT_LINEAR_DRIVE_FORCE_LIMIT: {
+			drive_limit[axis_lin] = p_value;
+			drive_limit_set[axis_lin] = true;
+			_6dof_drive_limit_changed(axis_lin);
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_LOWER_LIMIT: {
+			limit_lower[axis_ang] = p_value;
+			_6dof_limits_changed();
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_UPPER_LIMIT: {
+			limit_upper[axis_ang] = p_value;
+			_6dof_limits_changed();
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_LIMIT_SOFTNESS: {
+			if (!Math::is_equal_approx(p_value, G6DOF_DEFAULT_ANGULAR_LIMIT_SOFTNESS)) {
+				WARN_PRINT(vformat("6DOF joint angular limit softness is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_DAMPING: {
+			if (!Math::is_equal_approx(p_value, G6DOF_DEFAULT_ANGULAR_DAMPING)) {
+				WARN_PRINT(vformat("6DOF joint angular damping is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_RESTITUTION: {
+			if (!Math::is_equal_approx(p_value, G6DOF_DEFAULT_ANGULAR_RESTITUTION)) {
+				WARN_PRINT(vformat("6DOF joint angular restitution is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_FORCE_LIMIT: {
+			if (!Math::is_equal_approx(p_value, G6DOF_DEFAULT_ANGULAR_FORCE_LIMIT)) {
+				WARN_PRINT(vformat("6DOF joint angular force limit is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_ERP: {
+			if (!Math::is_equal_approx(p_value, G6DOF_DEFAULT_ANGULAR_ERP)) {
+				WARN_PRINT(vformat("6DOF joint angular ERP is not supported when using Jolt Physics. Any such value will be ignored. This joint connects %s.", _bodies_to_string()));
+			}
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_MOTOR_TARGET_VELOCITY: {
+			motor_speed[axis_ang] = p_value;
+			_6dof_motor_speed_changed(axis_ang);
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_MOTOR_FORCE_LIMIT: {
+			motor_limit[axis_ang] = p_value;
+			_6dof_motor_limit_changed(axis_ang);
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_SPRING_STIFFNESS: {
+			spring_stiffness[axis_ang] = p_value;
+			_6dof_spring_parameters_changed(axis_ang);
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_SPRING_DAMPING: {
+			spring_damping[axis_ang] = p_value;
+			_6dof_spring_parameters_changed(axis_ang);
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_SPRING_EQUILIBRIUM_POINT: {
+			spring_equilibrium[axis_ang] = p_value;
+			has_angular_target_rotation = false;
+			_6dof_spring_equilibrium_changed(axis_ang);
+		} break;
+		case PS3DE::G6DOF_JOINT_ANGULAR_DRIVE_TORQUE_LIMIT: {
+			drive_limit[axis_ang] = p_value;
+			drive_limit_set[axis_ang] = true;
+			_6dof_drive_limit_changed(axis_ang);
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
 		} break;
 	}
 }
 
-real_t GodotConstraint2D::get_param(PS2DE::DampedSpringParam p_param) const {
-	ERR_FAIL_COND_V(type != PS2DE::JOINT_TYPE_DAMPED_SPRING, 0);
-	switch (p_param) {
-		case PS2DE::DAMPED_SPRING_REST_LENGTH: {
-			return rest_length;
+bool JoltJoint3D::get_6dof_flag(Vector3::Axis p_axis, PS3DE::G6DOFJointAxisFlag p_flag) const {
+	const int axis_lin = AXES_LINEAR + (int)p_axis;
+	const int axis_ang = AXES_ANGULAR + (int)p_axis;
+
+	switch ((int)p_flag) {
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_LINEAR_LIMIT: {
+			return limit_enabled[axis_lin];
+		}
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_ANGULAR_LIMIT: {
+			return limit_enabled[axis_ang];
+		}
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_ANGULAR_SPRING: {
+			return spring_enabled[axis_ang];
+		}
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_LINEAR_SPRING: {
+			return spring_enabled[axis_lin];
+		}
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_ANGULAR_MOTOR: {
+			return motor_enabled[axis_ang];
+		}
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_LINEAR_MOTOR: {
+			return motor_enabled[axis_lin];
+		}
+		default: {
+			ERR_FAIL_V_MSG(false, vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
+		}
+	}
+}
+
+void JoltJoint3D::set_6dof_flag(Vector3::Axis p_axis, PS3DE::G6DOFJointAxisFlag p_flag, bool p_enabled) {
+	const int axis_lin = AXES_LINEAR + (int)p_axis;
+	const int axis_ang = AXES_ANGULAR + (int)p_axis;
+
+	switch ((int)p_flag) {
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_LINEAR_LIMIT: {
+			limit_enabled[axis_lin] = p_enabled;
+			_6dof_limits_changed();
 		} break;
-		case PS2DE::DAMPED_SPRING_DAMPING: {
-			return damping;
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_ANGULAR_LIMIT: {
+			limit_enabled[axis_ang] = p_enabled;
+			_6dof_limits_changed();
 		} break;
-		case PS2DE::DAMPED_SPRING_STIFFNESS: {
-			return stiffness;
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_ANGULAR_SPRING: {
+			spring_enabled[axis_ang] = p_enabled;
+			_6dof_spring_state_changed(axis_ang);
+		} break;
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_LINEAR_SPRING: {
+			spring_enabled[axis_lin] = p_enabled;
+			_6dof_spring_state_changed(axis_lin);
+		} break;
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_ANGULAR_MOTOR: {
+			motor_enabled[axis_ang] = p_enabled;
+			_6dof_motor_state_changed(axis_ang);
+		} break;
+		case PS3DE::G6DOF_JOINT_FLAG_ENABLE_LINEAR_MOTOR: {
+			motor_enabled[axis_lin] = p_enabled;
+			_6dof_motor_state_changed(axis_lin);
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
 		} break;
 	}
-
-	ERR_FAIL_V(0);
 }
 
-GodotConstraint2D::GodotConstraint2D(const Vector2 &p_anchor_a, const Vector2 &p_anchor_b, GodotBody2D *p_body_a, GodotBody2D *p_body_b) :
-		_body_ptr(_arr), _body_count(2), is_joint(true),
-		type(PS2DE::JOINT_TYPE_DAMPED_SPRING) {
-	_arr[0] = p_body_a;
-	_arr[1] = p_body_b;
-	anchor_A = _arr[0]->get_inv_transform().xform(p_anchor_a);
-	anchor_B = _arr[1]->get_inv_transform().xform(p_anchor_b);
+void JoltJoint3D::set_6dof_angular_target_rotation(const Quaternion &p_target_rotation) {
+	ERR_FAIL_COND_MSG(!p_target_rotation.is_finite() || p_target_rotation.length_squared() <= CMP_EPSILON, "Angular target rotation must be a finite, non-zero quaternion.");
 
-	rest_length = p_anchor_a.distance_to(p_anchor_b);
-
-	_arr[0]->add_constraint(this, 0);
-	_arr[1]->add_constraint(this, 1);
+	angular_target_rotation = p_target_rotation.normalized();
+	has_angular_target_rotation = true;
+	_update_6dof_angular_target_rotation();
+	_wake_up_bodies();
 }
-#endif // PHYSICS_2D_DISABLED
+
+Quaternion JoltJoint3D::get_6dof_angular_target_rotation() const {
+	if (has_angular_target_rotation) {
+		return angular_target_rotation;
+	}
+
+	const JPH::SixDOFConstraint *constraint = static_cast<const JPH::SixDOFConstraint *>(jolt_ref.GetPtr());
+	if (unlikely(constraint == nullptr)) {
+		return Quaternion();
+	}
+
+	const Basis target_orientation_cs = Basis::from_euler(
+			Vector3(static_cast<real_t>(-spring_equilibrium[AXIS_ANGULAR_X]),
+					static_cast<real_t>(-spring_equilibrium[AXIS_ANGULAR_Y]),
+					static_cast<real_t>(-spring_equilibrium[AXIS_ANGULAR_Z])),
+			EulerOrder::ZYX);
+	const Basis constraint_to_body_1 = to_godot(constraint->GetConstraintToBody1Matrix()).basis;
+	const Basis constraint_to_body_2 = to_godot(constraint->GetConstraintToBody2Matrix()).basis;
+
+	return (constraint_to_body_1 * target_orientation_cs * constraint_to_body_2.inverse()).get_quaternion();
+}
+
+double JoltJoint3D::get_6dof_jolt_param(Vector3::Axis p_axis, JoltPhysicsServer3D::G6DOFJointAxisParamJolt p_param) const {
+	const int axis_lin = AXES_LINEAR + (int)p_axis;
+	const int axis_ang = AXES_ANGULAR + (int)p_axis;
+
+	switch ((int)p_param) {
+		case JoltPhysicsServer3D::G6DOF_JOINT_LINEAR_SPRING_FREQUENCY: {
+			return spring_frequency[axis_lin];
+		}
+		case JoltPhysicsServer3D::G6DOF_JOINT_LINEAR_LIMIT_SPRING_FREQUENCY: {
+			return limit_spring_frequency[axis_lin];
+		}
+		case JoltPhysicsServer3D::G6DOF_JOINT_LINEAR_LIMIT_SPRING_DAMPING: {
+			return limit_spring_damping[axis_lin];
+		}
+		case JoltPhysicsServer3D::G6DOF_JOINT_ANGULAR_SPRING_FREQUENCY: {
+			return spring_frequency[axis_ang];
+		}
+		default: {
+			ERR_FAIL_V_MSG(0.0, vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
+		}
+	}
+}
+
+void JoltJoint3D::set_6dof_jolt_param(Vector3::Axis p_axis, JoltPhysicsServer3D::G6DOFJointAxisParamJolt p_param, double p_value) {
+	const int axis_lin = AXES_LINEAR + (int)p_axis;
+	const int axis_ang = AXES_ANGULAR + (int)p_axis;
+
+	switch ((int)p_param) {
+		case JoltPhysicsServer3D::G6DOF_JOINT_LINEAR_SPRING_FREQUENCY: {
+			spring_frequency[axis_lin] = p_value;
+			_6dof_spring_parameters_changed(axis_lin);
+		} break;
+		case JoltPhysicsServer3D::G6DOF_JOINT_LINEAR_LIMIT_SPRING_FREQUENCY: {
+			limit_spring_frequency[axis_lin] = p_value;
+			_6dof_limit_spring_parameters_changed(axis_lin);
+		} break;
+		case JoltPhysicsServer3D::G6DOF_JOINT_LINEAR_LIMIT_SPRING_DAMPING: {
+			limit_spring_damping[axis_lin] = p_value;
+			_6dof_limit_spring_parameters_changed(axis_lin);
+		} break;
+		case JoltPhysicsServer3D::G6DOF_JOINT_ANGULAR_SPRING_FREQUENCY: {
+			spring_frequency[axis_ang] = p_value;
+			_6dof_spring_parameters_changed(axis_ang);
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled parameter: '%d'. This should not happen. Please report this.", p_param));
+		} break;
+	}
+}
+
+bool JoltJoint3D::get_6dof_jolt_flag(Vector3::Axis p_axis, JoltPhysicsServer3D::G6DOFJointAxisFlagJolt p_flag) const {
+	const int axis_lin = AXES_LINEAR + (int)p_axis;
+	const int axis_ang = AXES_ANGULAR + (int)p_axis;
+
+	switch ((int)p_flag) {
+		case JoltPhysicsServer3D::G6DOF_JOINT_FLAG_ENABLE_LINEAR_LIMIT_SPRING: {
+			return limit_spring_enabled[axis_lin];
+		}
+		case JoltPhysicsServer3D::G6DOF_JOINT_FLAG_ENABLE_LINEAR_SPRING_FREQUENCY: {
+			return spring_use_frequency[axis_lin];
+		}
+		case JoltPhysicsServer3D::G6DOF_JOINT_FLAG_ENABLE_ANGULAR_SPRING_FREQUENCY: {
+			return spring_use_frequency[axis_ang];
+		}
+		default: {
+			ERR_FAIL_V_MSG(false, vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
+		}
+	}
+}
+
+void JoltJoint3D::set_6dof_jolt_flag(Vector3::Axis p_axis, JoltPhysicsServer3D::G6DOFJointAxisFlagJolt p_flag, bool p_enabled) {
+	const int axis_lin = AXES_LINEAR + (int)p_axis;
+	const int axis_ang = AXES_ANGULAR + (int)p_axis;
+
+	switch ((int)p_flag) {
+		case JoltPhysicsServer3D::G6DOF_JOINT_FLAG_ENABLE_LINEAR_LIMIT_SPRING: {
+			limit_spring_enabled[axis_lin] = p_enabled;
+			_6dof_limit_spring_parameters_changed(axis_lin);
+		} break;
+		case JoltPhysicsServer3D::G6DOF_JOINT_FLAG_ENABLE_LINEAR_SPRING_FREQUENCY: {
+			spring_use_frequency[axis_lin] = p_enabled;
+			_6dof_spring_parameters_changed(axis_lin);
+		} break;
+		case JoltPhysicsServer3D::G6DOF_JOINT_FLAG_ENABLE_ANGULAR_SPRING_FREQUENCY: {
+			spring_use_frequency[axis_ang] = p_enabled;
+			_6dof_spring_parameters_changed(axis_ang);
+		} break;
+		default: {
+			ERR_FAIL_MSG(vformat("Unhandled flag: '%d'. This should not happen. Please report this.", p_flag));
+		} break;
+	}
+}
+
+void JoltJoint3D::_rebuild_6dof() {
+	destroy();
+
+	JoltSpace3D *space = get_space();
+	if (space == nullptr) {
+		return;
+	}
+
+	JPH::Body *jolt_body_a = body_a != nullptr ? _jolt_body_get_jolt_body(body_a) : nullptr;
+	JPH::Body *jolt_body_b = body_b != nullptr ? _jolt_body_get_jolt_body(body_b) : nullptr;
+	ERR_FAIL_COND(jolt_body_a == nullptr && jolt_body_b == nullptr);
+
+	Transform3D shifted_ref_a;
+	Transform3D shifted_ref_b;
+
+	_shift_reference_frames(Vector3(), Vector3(), shifted_ref_a, shifted_ref_b);
+
+	jolt_ref = _build_6dof(jolt_body_a, jolt_body_b, shifted_ref_a, shifted_ref_b);
+
+	_jolt_space_add_joint(space, this);
+
+	_update_joint();
+
+	_update_6dof_limit_spring_parameters(AXIS_LINEAR_X);
+	_update_6dof_limit_spring_parameters(AXIS_LINEAR_Y);
+	_update_6dof_limit_spring_parameters(AXIS_LINEAR_Z);
+
+	for (int axis = 0; axis < AXIS_COUNT; ++axis) {
+		_update_6dof_motor_state(axis);
+		_update_6dof_motor_velocity(axis);
+		_update_6dof_motor_limit(axis);
+		_update_6dof_spring_parameters(axis);
+		_update_6dof_spring_equilibrium(axis);
+	}
+
+	_update_6dof_angular_target_rotation();
+}
+
+#endif // defined(MODULE_JOLT_PHYSICS_ENABLED)
+#endif // PHYSICS_3D_DISABLED
 
 #ifndef NAVIGATION_3D_DISABLED
 namespace NavMeshGenerator3D
@@ -7010,998 +4883,6 @@ void initialize_navigation_3d_module(ModuleInitializationLevel p_level)
 	}
 }
 #endif // NAVIGATION_3D_DISABLED
-
-#include "servers/display/display_server.h"
-
-#include "core/version_generated.gen.h"
-
-#ifdef MODULE_GODOT_PHYSICS_2D_ENABLED
-#include "servers/display/display_server.h"
-#endif
-
-void PhysicsServer2D::initialize(bool p_using_threads)
-{
-#ifdef MODULE_GODOT_PHYSICS_2D_ENABLED
-	if (is_initialized()) {
-		return;
-	}
-	server = memnew(GodotPhysicsServer2D(p_using_threads));
-	server->init();
-#endif
-}
-
-void PhysicsServer2D::finalize()
-{
-#ifdef MODULE_GODOT_PHYSICS_2D_ENABLED
-	if (server) {
-		server->finish();
-		memdelete(server);
-		server = nullptr;
-	}
-#endif
-}
-
-#ifdef MODULE_GODOT_PHYSICS_2D_ENABLED
-
-RID PhysicsServer2D::world_boundary_shape_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->world_boundary_shape_create();
-}
-
-RID PhysicsServer2D::separation_ray_shape_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->separation_ray_shape_create();
-}
-
-RID PhysicsServer2D::segment_shape_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->segment_shape_create();
-}
-
-RID PhysicsServer2D::circle_shape_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->circle_shape_create();
-}
-
-RID PhysicsServer2D::rectangle_shape_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->rectangle_shape_create();
-}
-
-RID PhysicsServer2D::capsule_shape_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->capsule_shape_create();
-}
-
-RID PhysicsServer2D::convex_polygon_shape_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->convex_polygon_shape_create();
-}
-
-RID PhysicsServer2D::concave_polygon_shape_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->concave_polygon_shape_create();
-}
-
-void PhysicsServer2D::shape_set_custom_solver_bias(RID p_shape, real_t p_bias)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->shape_set_custom_solver_bias(p_shape, p_bias);
-}
-
-PS2DE::ShapeType PhysicsServer2D::shape_get_type(RID p_shape)
-{
-	ERR_FAIL_COND_V(!is_initialized(), PS2DE::ShapeType());
-	return server->shape_get_type(p_shape);
-}
-
-real_t PhysicsServer2D::shape_get_custom_solver_bias(RID p_shape)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->shape_get_custom_solver_bias(p_shape);
-}
-
-bool PhysicsServer2D::shape_collide(RID p_shape_A, const Transform2D& p_xform_A, const Vector2& p_motion_A, RID p_shape_B, const Transform2D& p_xform_B, const Vector2& p_motion_B, Vector2* r_results, int p_result_max, int& r_result_count)
-{
-	ERR_FAIL_COND_V(!is_initialized(), false);
-	return server->shape_collide(p_shape_A, p_xform_A, p_motion_A, p_shape_B, p_xform_B, p_motion_B, r_results, p_result_max, r_result_count);
-}
-
-RID PhysicsServer2D::space_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->space_create();
-}
-
-void PhysicsServer2D::space_set_active(RID p_space, bool p_active)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->space_set_active(p_space, p_active);
-}
-
-bool PhysicsServer2D::space_is_active(RID p_space)
-{
-	ERR_FAIL_COND_V(!is_initialized(), false);
-	return server->space_is_active(p_space);
-}
-
-void PhysicsServer2D::space_set_param(RID p_space, PS2DE::SpaceParameter p_param, real_t p_value)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->space_set_param(p_space, p_param, p_value);
-}
-
-real_t PhysicsServer2D::space_get_param(RID p_space, PS2DE::SpaceParameter p_param)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->space_get_param(p_space, p_param);
-}
-
-PhysicsDirectSpaceState2D* PhysicsServer2D::space_get_direct_state(RID p_space)
-{
-	ERR_FAIL_COND_V(!is_initialized(), nullptr);
-	return server->space_get_direct_state(p_space);
-}
-
-void PhysicsServer2D::space_set_debug_contacts(RID p_space, int p_max_contacts)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->space_set_debug_contacts(p_space, p_max_contacts);
-}
-
-Vector<Vector2> PhysicsServer2D::space_get_contacts(RID p_space)
-{
-	ERR_FAIL_COND_V(!is_initialized(), Vector<Vector2>());
-	return server->space_get_contacts(p_space);
-}
-
-int PhysicsServer2D::space_get_contact_count(RID p_space)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->space_get_contact_count(p_space);
-}
-
-RID PhysicsServer2D::area_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->area_create();
-}
-
-void PhysicsServer2D::area_set_space(RID p_area, RID p_space)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_set_space(p_area, p_space);
-}
-
-RID PhysicsServer2D::area_get_space(RID p_area)
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->area_get_space(p_area);
-}
-
-void PhysicsServer2D::area_add_shape(RID p_area, RID p_shape, const Transform2D& p_transform, bool p_disabled)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_add_shape(p_area, p_shape, p_transform, p_disabled);
-}
-
-void PhysicsServer2D::area_set_shape(RID p_area, int p_shape_idx, RID p_shape)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_set_shape(p_area, p_shape_idx, p_shape);
-}
-
-void PhysicsServer2D::area_set_shape_transform(RID p_area, int p_shape_idx, const Transform2D& p_transform)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_set_shape_transform(p_area, p_shape_idx, p_transform);
-}
-
-int PhysicsServer2D::area_get_shape_count(RID p_area)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->area_get_shape_count(p_area);
-}
-
-RID PhysicsServer2D::area_get_shape(RID p_area, int p_shape_idx)
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->area_get_shape(p_area, p_shape_idx);
-}
-
-Transform2D PhysicsServer2D::area_get_shape_transform(RID p_area, int p_shape_idx)
-{
-	ERR_FAIL_COND_V(!is_initialized(), Transform2D());
-	return server->area_get_shape_transform(p_area, p_shape_idx);
-}
-
-void PhysicsServer2D::area_remove_shape(RID p_area, int p_shape_idx)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_remove_shape(p_area, p_shape_idx);
-}
-
-void PhysicsServer2D::area_clear_shapes(RID p_area)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_clear_shapes(p_area);
-}
-
-void PhysicsServer2D::area_set_shape_disabled(RID p_area, int p_shape, bool p_disabled)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_set_shape_disabled(p_area, p_shape, p_disabled);
-}
-
-void PhysicsServer2D::area_set_transform(RID p_area, const Transform2D& p_transform)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_set_transform(p_area, p_transform);
-}
-
-Transform2D PhysicsServer2D::area_get_transform(RID p_area)
-{
-	ERR_FAIL_COND_V(!is_initialized(), Transform2D());
-	return server->area_get_transform(p_area);
-}
-
-void PhysicsServer2D::area_set_collision_layer(RID p_area, uint32_t p_layer)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_set_collision_layer(p_area, p_layer);
-}
-
-uint32_t PhysicsServer2D::area_get_collision_layer(RID p_area)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->area_get_collision_layer(p_area);
-}
-
-void PhysicsServer2D::area_set_collision_mask(RID p_area, uint32_t p_mask)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_set_collision_mask(p_area, p_mask);
-}
-
-uint32_t PhysicsServer2D::area_get_collision_mask(RID p_area)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->area_get_collision_mask(p_area);
-}
-
-void PhysicsServer2D::area_set_monitorable(RID p_area, bool p_monitorable)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_set_monitorable(p_area, p_monitorable);
-}
-
-void PhysicsServer2D::area_set_pickable(RID p_area, bool p_pickable)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->area_set_pickable(p_area, p_pickable);
-}
-
-RID PhysicsServer2D::body_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->body_create();
-}
-
-void PhysicsServer2D::body_set_space(RID p_body, RID p_space)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_space(p_body, p_space);
-}
-
-RID PhysicsServer2D::body_get_space(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->body_get_space(p_body);
-}
-
-void PhysicsServer2D::body_set_mode(RID p_body, PS2DE::BodyMode p_mode)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_mode(p_body, p_mode);
-}
-
-PS2DE::BodyMode PhysicsServer2D::body_get_mode(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), PS2DE::BodyMode());
-	return server->body_get_mode(p_body);
-}
-
-void PhysicsServer2D::body_add_shape(RID p_body, RID p_shape, const Transform2D& p_transform, bool p_disabled)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_add_shape(p_body, p_shape, p_transform, p_disabled);
-}
-
-void PhysicsServer2D::body_set_shape(RID p_body, int p_shape_idx, RID p_shape)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_shape(p_body, p_shape_idx, p_shape);
-}
-
-void PhysicsServer2D::body_set_shape_transform(RID p_body, int p_shape_idx, const Transform2D& p_transform)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_shape_transform(p_body, p_shape_idx, p_transform);
-}
-
-int PhysicsServer2D::body_get_shape_count(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->body_get_shape_count(p_body);
-}
-
-RID PhysicsServer2D::body_get_shape(RID p_body, int p_shape_idx)
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->body_get_shape(p_body, p_shape_idx);
-}
-
-Transform2D PhysicsServer2D::body_get_shape_transform(RID p_body, int p_shape_idx)
-{
-	ERR_FAIL_COND_V(!is_initialized(), Transform2D());
-	return server->body_get_shape_transform(p_body, p_shape_idx);
-}
-
-void PhysicsServer2D::body_set_shape_disabled(RID p_body, int p_shape, bool p_disabled)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_shape_disabled(p_body, p_shape, p_disabled);
-}
-
-void PhysicsServer2D::body_set_shape_as_one_way_collision(RID p_body, int p_shape, bool p_enabled, real_t p_margin, const Vector2& p_direction)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_shape_as_one_way_collision(p_body, p_shape, p_enabled, p_margin, p_direction);
-}
-
-void PhysicsServer2D::body_remove_shape(RID p_body, int p_shape_idx)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_remove_shape(p_body, p_shape_idx);
-}
-
-void PhysicsServer2D::body_clear_shapes(RID p_body)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_clear_shapes(p_body);
-}
-
-void PhysicsServer2D::body_set_continuous_collision_detection_mode(RID p_body, PS2DE::CCDMode p_mode)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_continuous_collision_detection_mode(p_body, p_mode);
-}
-
-PS2DE::CCDMode PhysicsServer2D::body_get_continuous_collision_detection_mode(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), PS2DE::CCDMode());
-	return server->body_get_continuous_collision_detection_mode(p_body);
-}
-
-void PhysicsServer2D::body_set_collision_layer(RID p_body, uint32_t p_layer)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_collision_layer(p_body, p_layer);
-}
-
-uint32_t PhysicsServer2D::body_get_collision_layer(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->body_get_collision_layer(p_body);
-}
-
-void PhysicsServer2D::body_set_collision_mask(RID p_body, uint32_t p_mask)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_collision_mask(p_body, p_mask);
-}
-
-uint32_t PhysicsServer2D::body_get_collision_mask(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->body_get_collision_mask(p_body);
-}
-
-void PhysicsServer2D::body_set_collision_priority(RID p_body, real_t p_priority)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_collision_priority(p_body, p_priority);
-}
-
-real_t PhysicsServer2D::body_get_collision_priority(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->body_get_collision_priority(p_body);
-}
-
-void PhysicsServer2D::body_reset_mass_properties(RID p_body)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_reset_mass_properties(p_body);
-}
-
-void PhysicsServer2D::body_apply_central_impulse(RID p_body, const Vector2& p_impulse)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_apply_central_impulse(p_body, p_impulse);
-}
-
-void PhysicsServer2D::body_apply_torque_impulse(RID p_body, real_t p_torque)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_apply_torque_impulse(p_body, p_torque);
-}
-
-void PhysicsServer2D::body_apply_impulse(RID p_body, const Vector2& p_impulse, const Vector2& p_position)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_apply_impulse(p_body, p_impulse, p_position);
-}
-
-void PhysicsServer2D::body_apply_central_force(RID p_body, const Vector2& p_force)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_apply_central_force(p_body, p_force);
-}
-
-void PhysicsServer2D::body_apply_force(RID p_body, const Vector2& p_force, const Vector2& p_position)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_apply_force(p_body, p_force, p_position);
-}
-
-void PhysicsServer2D::body_apply_torque(RID p_body, real_t p_torque)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_apply_torque(p_body, p_torque);
-}
-
-void PhysicsServer2D::body_add_constant_central_force(RID p_body, const Vector2& p_force)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_add_constant_central_force(p_body, p_force);
-}
-
-void PhysicsServer2D::body_add_constant_force(RID p_body, const Vector2& p_force, const Vector2& p_position)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_add_constant_force(p_body, p_force, p_position);
-}
-
-void PhysicsServer2D::body_add_constant_torque(RID p_body, real_t p_torque)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_add_constant_torque(p_body, p_torque);
-}
-
-void PhysicsServer2D::body_set_constant_force(RID p_body, const Vector2& p_force)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_constant_force(p_body, p_force);
-}
-
-Vector2 PhysicsServer2D::body_get_constant_force(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), Vector2());
-	return server->body_get_constant_force(p_body);
-}
-
-void PhysicsServer2D::body_set_constant_torque(RID p_body, real_t p_torque)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_constant_torque(p_body, p_torque);
-}
-
-real_t PhysicsServer2D::body_get_constant_torque(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->body_get_constant_torque(p_body);
-}
-
-void PhysicsServer2D::body_set_axis_velocity(RID p_body, const Vector2& p_axis_velocity)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_axis_velocity(p_body, p_axis_velocity);
-}
-
-void PhysicsServer2D::body_add_collision_exception(RID p_body, RID p_body_b)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_add_collision_exception(p_body, p_body_b);
-}
-
-void PhysicsServer2D::body_remove_collision_exception(RID p_body, RID p_body_b)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_remove_collision_exception(p_body, p_body_b);
-}
-
-void PhysicsServer2D::body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_get_collision_exceptions(p_body, p_exceptions);
-}
-
-void PhysicsServer2D::body_set_max_contacts_reported(RID p_body, int p_contacts)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_max_contacts_reported(p_body, p_contacts);
-}
-
-int PhysicsServer2D::body_get_max_contacts_reported(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->body_get_max_contacts_reported(p_body);
-}
-
-void PhysicsServer2D::body_set_contacts_reported_depth_threshold(RID p_body, real_t p_threshold)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_contacts_reported_depth_threshold(p_body, p_threshold);
-}
-
-real_t PhysicsServer2D::body_get_contacts_reported_depth_threshold(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->body_get_contacts_reported_depth_threshold(p_body);
-}
-
-void PhysicsServer2D::body_set_omit_force_integration(RID p_body, bool p_omit)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_omit_force_integration(p_body, p_omit);
-}
-
-bool PhysicsServer2D::body_is_omitting_force_integration(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), false);
-	return server->body_is_omitting_force_integration(p_body);
-}
-
-bool PhysicsServer2D::body_collide_shape(RID p_body, int p_body_shape, RID p_shape, const Transform2D& p_shape_xform, const Vector2& p_motion, Vector2* r_results, int p_result_max, int& r_result_count)
-{
-	ERR_FAIL_COND_V(!is_initialized(), false);
-	return server->body_collide_shape(p_body, p_body_shape, p_shape, p_shape_xform, p_motion, r_results, p_result_max, r_result_count);
-}
-
-void PhysicsServer2D::body_set_pickable(RID p_body, bool p_pickable)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->body_set_pickable(p_body, p_pickable);
-}
-
-PhysicsDirectBodyState2D* PhysicsServer2D::body_get_direct_state(RID p_body)
-{
-	ERR_FAIL_COND_V(!is_initialized(), nullptr);
-	return server->body_get_direct_state(p_body);
-}
-
-bool PhysicsServer2D::body_test_motion(RID p_body, const PS2DT::MotionParameters& p_parameters, PS2DT::MotionResult* r_result)
-{
-	ERR_FAIL_COND_V(!is_initialized(), false);
-	return server->body_test_motion(p_body, p_parameters, r_result);
-}
-
-RID PhysicsServer2D::joint_create()
-{
-	ERR_FAIL_COND_V(!is_initialized(), RID());
-	return server->joint_create();
-}
-
-void PhysicsServer2D::joint_clear(RID p_joint)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->joint_clear(p_joint);
-}
-
-void PhysicsServer2D::joint_set_param(RID p_joint, PS2DE::JointParam p_param, real_t p_value)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->joint_set_param(p_joint, p_param, p_value);
-}
-
-real_t PhysicsServer2D::joint_get_param(RID p_joint, PS2DE::JointParam p_param)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->joint_get_param(p_joint, p_param);
-}
-
-void PhysicsServer2D::joint_disable_collisions_between_bodies(RID p_joint, const bool p_disable)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->joint_disable_collisions_between_bodies(p_joint, p_disable);
-}
-
-bool PhysicsServer2D::joint_is_disabled_collisions_between_bodies(RID p_joint)
-{
-	ERR_FAIL_COND_V(!is_initialized(), false);
-	return server->joint_is_disabled_collisions_between_bodies(p_joint);
-}
-
-void PhysicsServer2D::joint_make_pin(RID p_joint, const Vector2& p_anchor, RID p_body_a, RID p_body_b)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->joint_make_pin(p_joint, p_anchor, p_body_a, p_body_b);
-}
-
-void PhysicsServer2D::joint_make_groove(RID p_joint, const Vector2& p_a_groove1, const Vector2& p_a_groove2, const Vector2& p_b_anchor, RID p_body_a, RID p_body_b)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->joint_make_groove(p_joint, p_a_groove1, p_a_groove2, p_b_anchor, p_body_a, p_body_b);
-}
-
-void PhysicsServer2D::joint_make_damped_spring(RID p_joint, const Vector2& p_anchor_a, const Vector2& p_anchor_b, RID p_body_a, RID p_body_b)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->joint_make_damped_spring(p_joint, p_anchor_a, p_anchor_b, p_body_a, p_body_b);
-}
-
-void PhysicsServer2D::pin_joint_set_param(RID p_joint, PS2DE::PinJointParam p_param, real_t p_value)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->pin_joint_set_param(p_joint, p_param, p_value);
-}
-
-real_t PhysicsServer2D::pin_joint_get_param(RID p_joint, PS2DE::PinJointParam p_param)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->pin_joint_get_param(p_joint, p_param);
-}
-
-void PhysicsServer2D::pin_joint_set_flag(RID p_joint, PS2DE::PinJointFlag p_flag, bool p_enabled)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->pin_joint_set_flag(p_joint, p_flag, p_enabled);
-}
-
-bool PhysicsServer2D::pin_joint_get_flag(RID p_joint, PS2DE::PinJointFlag p_flag)
-{
-	ERR_FAIL_COND_V(!is_initialized(), false);
-	return server->pin_joint_get_flag(p_joint, p_flag);
-}
-
-void PhysicsServer2D::damped_spring_joint_set_param(RID p_joint, PS2DE::DampedSpringParam p_param, real_t p_value)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->damped_spring_joint_set_param(p_joint, p_param, p_value);
-}
-
-real_t PhysicsServer2D::damped_spring_joint_get_param(RID p_joint, PS2DE::DampedSpringParam p_param)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->damped_spring_joint_get_param(p_joint, p_param);
-}
-
-PS2DE::JointType PhysicsServer2D::joint_get_type(RID p_joint)
-{
-	ERR_FAIL_COND_V(!is_initialized(), PS2DE::JointType());
-	return server->joint_get_type(p_joint);
-}
-
-void PhysicsServer2D::free_rid(RID p_rid)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->free_rid(p_rid);
-}
-
-void PhysicsServer2D::set_active(bool p_active)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->set_active(p_active);
-}
-
-void PhysicsServer2D::init()
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->init();
-}
-
-void PhysicsServer2D::step(real_t p_step)
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->step(p_step);
-}
-
-void PhysicsServer2D::sync()
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->sync();
-}
-
-void PhysicsServer2D::flush_queries()
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->flush_queries();
-}
-
-void PhysicsServer2D::end_sync()
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->end_sync();
-}
-
-void PhysicsServer2D::finish()
-{
-	ERR_FAIL_COND(!is_initialized());
-	server->finish();
-}
-
-bool PhysicsServer2D::is_flushing_queries()
-{
-	ERR_FAIL_COND_V(!is_initialized(), false);
-	return server->is_flushing_queries();
-}
-
-int PhysicsServer2D::get_process_info(PS2DE::ProcessInfo p_info)
-{
-	ERR_FAIL_COND_V(!is_initialized(), 0);
-	return server->get_process_info(p_info);
-}
-
-#else // !MODULE_GODOT_PHYSICS_2D_ENABLED
-
-RID PhysicsServer2D::world_boundary_shape_create() { return RID(); }
-RID PhysicsServer2D::separation_ray_shape_create() { return RID(); }
-RID PhysicsServer2D::segment_shape_create() { return RID(); }
-RID PhysicsServer2D::circle_shape_create() { return RID(); }
-RID PhysicsServer2D::rectangle_shape_create() { return RID(); }
-RID PhysicsServer2D::capsule_shape_create() { return RID(); }
-RID PhysicsServer2D::convex_polygon_shape_create() { return RID(); }
-RID PhysicsServer2D::concave_polygon_shape_create() { return RID(); }
-void PhysicsServer2D::shape_set_custom_solver_bias(RID p_shape, real_t p_bias) {}
-PS2DE::ShapeType PhysicsServer2D::shape_get_type(RID p_shape) { return PS2DE::SHAPE_CUSTOM; }
-real_t PhysicsServer2D::shape_get_custom_solver_bias(RID p_shape) { return 0; }
-bool PhysicsServer2D::shape_collide(RID p_shape_A, const Transform2D& p_xform_A, const Vector2& p_motion_A, RID p_shape_B, const Transform2D& p_xform_B, const Vector2& p_motion_B, Vector2* r_results, int p_result_max, int& r_result_count) { r_result_count = 0; return false; }
-RID PhysicsServer2D::space_create() { return RID(); }
-void PhysicsServer2D::space_set_active(RID p_space, bool p_active) {}
-bool PhysicsServer2D::space_is_active(RID p_space) { return false; }
-void PhysicsServer2D::space_set_param(RID p_space, PS2DE::SpaceParameter p_param, real_t p_value) {}
-real_t PhysicsServer2D::space_get_param(RID p_space, PS2DE::SpaceParameter p_param) { return 0; }
-PhysicsDirectSpaceState2D* PhysicsServer2D::space_get_direct_state(RID p_space) { return nullptr; }
-void PhysicsServer2D::space_set_debug_contacts(RID p_space, int p_max_contacts) {}
-Vector<Vector2> PhysicsServer2D::space_get_contacts(RID p_space) { return Vector<Vector2>(); }
-int PhysicsServer2D::space_get_contact_count(RID p_space) { return 0; }
-RID PhysicsServer2D::area_create() { return RID(); }
-void PhysicsServer2D::area_set_space(RID p_area, RID p_space) {}
-RID PhysicsServer2D::area_get_space(RID p_area) { return RID(); }
-void PhysicsServer2D::area_add_shape(RID p_area, RID p_shape, const Transform2D& p_transform, bool p_disabled) {}
-void PhysicsServer2D::area_set_shape(RID p_area, int p_shape_idx, RID p_shape) {}
-void PhysicsServer2D::area_set_shape_transform(RID p_area, int p_shape_idx, const Transform2D& p_transform) {}
-int PhysicsServer2D::area_get_shape_count(RID p_area) { return 0; }
-RID PhysicsServer2D::area_get_shape(RID p_area, int p_shape_idx) { return RID(); }
-Transform2D PhysicsServer2D::area_get_shape_transform(RID p_area, int p_shape_idx) { return Transform2D(); }
-void PhysicsServer2D::area_remove_shape(RID p_area, int p_shape_idx) {}
-void PhysicsServer2D::area_clear_shapes(RID p_area) {}
-void PhysicsServer2D::area_set_shape_disabled(RID p_area, int p_shape, bool p_disabled) {}
-void PhysicsServer2D::area_set_transform(RID p_area, const Transform2D& p_transform) {}
-Transform2D PhysicsServer2D::area_get_transform(RID p_area) { return Transform2D(); }
-void PhysicsServer2D::area_set_collision_layer(RID p_area, uint32_t p_layer) {}
-uint32_t PhysicsServer2D::area_get_collision_layer(RID p_area) { return 0; }
-void PhysicsServer2D::area_set_collision_mask(RID p_area, uint32_t p_mask) {}
-uint32_t PhysicsServer2D::area_get_collision_mask(RID p_area) { return 0; }
-void PhysicsServer2D::area_set_monitorable(RID p_area, bool p_monitorable) {}
-void PhysicsServer2D::area_set_pickable(RID p_area, bool p_pickable) {}
-RID PhysicsServer2D::body_create() { return RID(); }
-void PhysicsServer2D::body_set_space(RID p_body, RID p_space) {}
-RID PhysicsServer2D::body_get_space(RID p_body) { return RID(); }
-void PhysicsServer2D::body_set_mode(RID p_body, PS2DE::BodyMode p_mode) {}
-PS2DE::BodyMode PhysicsServer2D::body_get_mode(RID p_body) { return PS2DE::BODY_MODE_STATIC; }
-void PhysicsServer2D::body_add_shape(RID p_body, RID p_shape, const Transform2D& p_transform, bool p_disabled) {}
-void PhysicsServer2D::body_set_shape(RID p_body, int p_shape_idx, RID p_shape) {}
-void PhysicsServer2D::body_set_shape_transform(RID p_body, int p_shape_idx, const Transform2D& p_transform) {}
-int PhysicsServer2D::body_get_shape_count(RID p_body) { return 0; }
-RID PhysicsServer2D::body_get_shape(RID p_body, int p_shape_idx) { return RID(); }
-Transform2D PhysicsServer2D::body_get_shape_transform(RID p_body, int p_shape_idx) { return Transform2D(); }
-void PhysicsServer2D::body_set_shape_disabled(RID p_body, int p_shape, bool p_disabled) {}
-void PhysicsServer2D::body_set_shape_as_one_way_collision(RID p_body, int p_shape, bool p_enabled, real_t p_margin, const Vector2& p_direction) {}
-void PhysicsServer2D::body_remove_shape(RID p_body, int p_shape_idx) {}
-void PhysicsServer2D::body_clear_shapes(RID p_body) {}
-void PhysicsServer2D::body_set_continuous_collision_detection_mode(RID p_body, PS2DE::CCDMode p_mode) {}
-PS2DE::CCDMode PhysicsServer2D::body_get_continuous_collision_detection_mode(RID p_body) { return PS2DE::CCD_MODE_DISABLED; }
-void PhysicsServer2D::body_set_collision_layer(RID p_body, uint32_t p_layer) {}
-uint32_t PhysicsServer2D::body_get_collision_layer(RID p_body) { return 0; }
-void PhysicsServer2D::body_set_collision_mask(RID p_body, uint32_t p_mask) {}
-uint32_t PhysicsServer2D::body_get_collision_mask(RID p_body) { return 0; }
-void PhysicsServer2D::body_set_collision_priority(RID p_body, real_t p_priority) {}
-real_t PhysicsServer2D::body_get_collision_priority(RID p_body) { return 0; }
-void PhysicsServer2D::body_reset_mass_properties(RID p_body) {}
-void PhysicsServer2D::body_apply_central_impulse(RID p_body, const Vector2& p_impulse) {}
-void PhysicsServer2D::body_apply_torque_impulse(RID p_body, real_t p_torque) {}
-void PhysicsServer2D::body_apply_impulse(RID p_body, const Vector2& p_impulse, const Vector2& p_position) {}
-void PhysicsServer2D::body_apply_central_force(RID p_body, const Vector2& p_force) {}
-void PhysicsServer2D::body_apply_force(RID p_body, const Vector2& p_force, const Vector2& p_position) {}
-void PhysicsServer2D::body_apply_torque(RID p_body, real_t p_torque) {}
-void PhysicsServer2D::body_add_constant_central_force(RID p_body, const Vector2& p_force) {}
-void PhysicsServer2D::body_add_constant_force(RID p_body, const Vector2& p_force, const Vector2& p_position) {}
-void PhysicsServer2D::body_add_constant_torque(RID p_body, real_t p_torque) {}
-void PhysicsServer2D::body_set_constant_force(RID p_body, const Vector2& p_force) {}
-Vector2 PhysicsServer2D::body_get_constant_force(RID p_body) { return Vector2(); }
-void PhysicsServer2D::body_set_constant_torque(RID p_body, real_t p_torque) {}
-real_t PhysicsServer2D::body_get_constant_torque(RID p_body) { return 0; }
-void PhysicsServer2D::body_set_axis_velocity(RID p_body, const Vector2& p_axis_velocity) {}
-void PhysicsServer2D::body_add_collision_exception(RID p_body, RID p_body_b) {}
-void PhysicsServer2D::body_remove_collision_exception(RID p_body, RID p_body_b) {}
-void PhysicsServer2D::body_get_collision_exceptions(RID p_body, List<RID>* p_exceptions) {}
-void PhysicsServer2D::body_set_max_contacts_reported(RID p_body, int p_contacts) {}
-int PhysicsServer2D::body_get_max_contacts_reported(RID p_body) { return 0; }
-void PhysicsServer2D::body_set_contacts_reported_depth_threshold(RID p_body, real_t p_threshold) {}
-real_t PhysicsServer2D::body_get_contacts_reported_depth_threshold(RID p_body) { return 0; }
-void PhysicsServer2D::body_set_omit_force_integration(RID p_body, bool p_omit) {}
-bool PhysicsServer2D::body_is_omitting_force_integration(RID p_body) { return false; }
-bool PhysicsServer2D::body_collide_shape(RID p_body, int p_body_shape, RID p_shape, const Transform2D& p_shape_xform, const Vector2& p_motion, Vector2* r_results, int p_result_max, int& r_result_count) { r_result_count = 0; return false; }
-void PhysicsServer2D::body_set_pickable(RID p_body, bool p_pickable) {}
-PhysicsDirectBodyState2D* PhysicsServer2D::body_get_direct_state(RID p_body) { return nullptr; }
-bool PhysicsServer2D::body_test_motion(RID p_body, const PS2DT::MotionParameters& p_parameters, PS2DT::MotionResult* r_result) { return false; }
-RID PhysicsServer2D::joint_create() { return RID(); }
-void PhysicsServer2D::joint_clear(RID p_joint) {}
-void PhysicsServer2D::joint_set_param(RID p_joint, PS2DE::JointParam p_param, real_t p_value) {}
-real_t PhysicsServer2D::joint_get_param(RID p_joint, PS2DE::JointParam p_param) { return 0; }
-void PhysicsServer2D::joint_disable_collisions_between_bodies(RID p_joint, const bool p_disable) {}
-bool PhysicsServer2D::joint_is_disabled_collisions_between_bodies(RID p_joint) { return false; }
-void PhysicsServer2D::joint_make_pin(RID p_joint, const Vector2& p_anchor, RID p_body_a, RID p_body_b) {}
-void PhysicsServer2D::joint_make_groove(RID p_joint, const Vector2& p_a_groove1, const Vector2& p_a_groove2, const Vector2& p_b_anchor, RID p_body_a, RID p_body_b) {}
-void PhysicsServer2D::joint_make_damped_spring(RID p_joint, const Vector2& p_anchor_a, const Vector2& p_anchor_b, RID p_body_a, RID p_body_b) {}
-void PhysicsServer2D::pin_joint_set_param(RID p_joint, PS2DE::PinJointParam p_param, real_t p_value) {}
-real_t PhysicsServer2D::pin_joint_get_param(RID p_joint, PS2DE::PinJointParam p_param) { return 0; }
-void PhysicsServer2D::pin_joint_set_flag(RID p_joint, PS2DE::PinJointFlag p_flag, bool p_enabled) {}
-bool PhysicsServer2D::pin_joint_get_flag(RID p_joint, PS2DE::PinJointFlag p_flag) { return false; }
-void PhysicsServer2D::damped_spring_joint_set_param(RID p_joint, PS2DE::DampedSpringParam p_param, real_t p_value) {}
-real_t PhysicsServer2D::damped_spring_joint_get_param(RID p_joint, PS2DE::DampedSpringParam p_param) { return 0; }
-PS2DE::JointType PhysicsServer2D::joint_get_type(RID p_joint) { return PS2DE::JOINT_TYPE_PIN; }
-void PhysicsServer2D::free_rid(RID p_rid) {}
-void PhysicsServer2D::set_active(bool p_active) {}
-void PhysicsServer2D::init() {}
-void PhysicsServer2D::step(real_t p_step) {}
-void PhysicsServer2D::sync() {}
-void PhysicsServer2D::flush_queries() {}
-void PhysicsServer2D::end_sync() {}
-void PhysicsServer2D::finish() {}
-bool PhysicsServer2D::is_flushing_queries() { return false; }
-int PhysicsServer2D::get_process_info(PS2DE::ProcessInfo p_info) { return 0; }
-
-#endif // MODULE_GODOT_PHYSICS_2D_ENABLED
-
-#include "servers/display/display_server.h"
-
-#include "core/version_generated.gen.h"
-
-#ifndef MODULE_GODOT_PHYSICS_2D_ENABLED
-
-PhysicsDirectBodyState2D::PhysicsDirectBodyState2D(GodotBody2D* p_body) : body(p_body) {}
-
-Vector2 PhysicsDirectBodyState2D::get_total_gravity() const { return Vector2(); }
-real_t PhysicsDirectBodyState2D::get_total_linear_damp() const { return 0.0; }
-real_t PhysicsDirectBodyState2D::get_total_angular_damp() const { return 0.0; }
-
-Vector2 PhysicsDirectBodyState2D::get_center_of_mass() const { return Vector2(); }
-Vector2 PhysicsDirectBodyState2D::get_center_of_mass_local() const { return Vector2(); }
-real_t PhysicsDirectBodyState2D::get_inverse_mass() const { return 0.0; }
-real_t PhysicsDirectBodyState2D::get_inverse_inertia() const { return 0.0; }
-
-void PhysicsDirectBodyState2D::set_linear_velocity(const Vector2& p_velocity) {}
-Vector2 PhysicsDirectBodyState2D::get_linear_velocity() const { return Vector2(); }
-
-void PhysicsDirectBodyState2D::set_angular_velocity(real_t p_velocity) {}
-real_t PhysicsDirectBodyState2D::get_angular_velocity() const { return 0.0; }
-
-void PhysicsDirectBodyState2D::set_transform(const Transform2D& p_transform) {}
-Transform2D PhysicsDirectBodyState2D::get_transform() const { return Transform2D(); }
-
-Vector2 PhysicsDirectBodyState2D::get_velocity_at_local_position(const Vector2& p_position) const { return Vector2(); }
-
-void PhysicsDirectBodyState2D::apply_central_impulse(const Vector2& p_impulse) {}
-void PhysicsDirectBodyState2D::apply_torque_impulse(real_t p_torque) {}
-void PhysicsDirectBodyState2D::apply_impulse(const Vector2& p_impulse, const Vector2& p_position) {}
-
-void PhysicsDirectBodyState2D::apply_central_force(const Vector2& p_force) {}
-void PhysicsDirectBodyState2D::apply_force(const Vector2& p_force, const Vector2& p_position) {}
-void PhysicsDirectBodyState2D::apply_torque(real_t p_torque) {}
-
-void PhysicsDirectBodyState2D::add_constant_central_force(const Vector2& p_force) {}
-void PhysicsDirectBodyState2D::add_constant_force(const Vector2& p_force, const Vector2& p_position) {}
-void PhysicsDirectBodyState2D::add_constant_torque(real_t p_torque) {}
-
-void PhysicsDirectBodyState2D::set_constant_force(const Vector2& p_force) {}
-Vector2 PhysicsDirectBodyState2D::get_constant_force() const { return Vector2(); }
-
-void PhysicsDirectBodyState2D::set_constant_torque(real_t p_torque) {}
-real_t PhysicsDirectBodyState2D::get_constant_torque() const { return 0.0; }
-
-void PhysicsDirectBodyState2D::set_sleep_state(bool p_enable) {}
-bool PhysicsDirectBodyState2D::is_sleeping() const { return false; }
-
-void PhysicsDirectBodyState2D::set_collision_layer(uint32_t p_layer) {}
-uint32_t PhysicsDirectBodyState2D::get_collision_layer() const { return 0; }
-
-void PhysicsDirectBodyState2D::set_collision_mask(uint32_t p_mask) {}
-uint32_t PhysicsDirectBodyState2D::get_collision_mask() const { return 0; }
-
-int PhysicsDirectBodyState2D::get_contact_count() const { return 0; }
-
-Vector2 PhysicsDirectBodyState2D::get_contact_local_position(int p_contact_idx) const { return Vector2(); }
-Vector2 PhysicsDirectBodyState2D::get_contact_local_normal(int p_contact_idx) const { return Vector2(); }
-int PhysicsDirectBodyState2D::get_contact_local_shape(int p_contact_idx) const { return 0; }
-Vector2 PhysicsDirectBodyState2D::get_contact_local_velocity_at_position(int p_contact_idx) const { return Vector2(); }
-
-RID PhysicsDirectBodyState2D::get_contact_collider(int p_contact_idx) const { return RID(); }
-Vector2 PhysicsDirectBodyState2D::get_contact_collider_position(int p_contact_idx) const { return Vector2(); }
-int PhysicsDirectBodyState2D::get_contact_collider_shape(int p_contact_idx) const { return 0; }
-Vector2 PhysicsDirectBodyState2D::get_contact_collider_velocity_at_position(int p_contact_idx) const { return Vector2(); }
-Vector2 PhysicsDirectBodyState2D::get_contact_impulse(int p_contact_idx) const { return Vector2(); }
-
-real_t PhysicsDirectBodyState2D::get_step() const { return 0.0; }
-
-void PhysicsDirectBodyState2D::integrate_forces() {}
-
-PhysicsDirectSpaceState2D* PhysicsDirectBodyState2D::get_space_state() { return nullptr; }
-
-#endif // !MODULE_GODOT_PHYSICS_2D_ENABLED
-
-#include "servers/display/display_server.h"
-
-#include "core/version_generated.gen.h"
-
-#ifndef MODULE_GODOT_PHYSICS_2D_ENABLED
-
-PhysicsDirectSpaceState2D::PhysicsDirectSpaceState2D(GodotSpace2D* p_space) : space(p_space) {}
-
-bool PhysicsDirectSpaceState2D::intersect_ray(
-	const PS2DT::RayParameters& p_parameters, PS2DT::RayResult& r_result)
-{
-	return false;
-}
-
-int PhysicsDirectSpaceState2D::intersect_point(
-	const PS2DT::PointParameters& p_parameters,
-	PS2DT::ShapeResult* r_results, int p_result_max)
-{
-	return 0;
-}
-
-int PhysicsDirectSpaceState2D::intersect_shape(
-	const PS2DT::ShapeParameters& p_parameters,
-	PS2DT::ShapeResult* r_results, int p_result_max)
-{
-	return 0;
-}
-
-bool PhysicsDirectSpaceState2D::cast_motion(
-	const PS2DT::ShapeParameters& p_parameters, real_t& p_closest_safe,
-	real_t& p_closest_unsafe)
-{
-	return false;
-}
-
-bool PhysicsDirectSpaceState2D::collide_shape(
-	const PS2DT::ShapeParameters& p_parameters, Vector2* r_results,
-	int p_result_max, int& r_result_count)
-{
-	r_result_count = 0;
-	return false;
-}
-
-bool PhysicsDirectSpaceState2D::rest_info(
-	const PS2DT::ShapeParameters& p_parameters,
-	PS2DT::ShapeRestInfo* r_info)
-{
-	return false;
-}
-
-#endif // !MODULE_GODOT_PHYSICS_2D_ENABLED
-
 #include "servers/display/display_server.h"
 
 #if !defined(NAVIGATION_2D_DISABLED)
@@ -9358,1417 +6239,6 @@ void NavigationServer3D::agent_set_avoidance_priority(RID p_agent, real_t p_prio
 
 void NavigationServer3D::agent_set_paused(RID p_agent, bool p_paused) {}
 #endif // !defined(NAVIGATION_3D_DISABLED)
-
-#include "core/version_generated.gen.h"
-
-#if defined(MODULE_NOISE_ENABLED)
-#include <cfloat> // FLT_MAX
-#include "servers/display/display_server.h"
-#include "servers/display/display_server.h"
-
-_FastNoiseLite::FractalType FastNoiseLite::_convert_domain_warp_fractal_type_enum(
-	DomainWarpFractalType p_domain_warp_fractal_type)
-{
-	_FastNoiseLite::FractalType type;
-	switch (p_domain_warp_fractal_type) {
-	case DOMAIN_WARP_FRACTAL_NONE:
-		type = _FastNoiseLite::FractalType_None;
-		break;
-	case DOMAIN_WARP_FRACTAL_PROGRESSIVE:
-		type = _FastNoiseLite::FractalType_DomainWarpProgressive;
-		break;
-	case DOMAIN_WARP_FRACTAL_INDEPENDENT:
-		type = _FastNoiseLite::FractalType_DomainWarpIndependent;
-		break;
-	default:
-		type = _FastNoiseLite::FractalType_None;
-	}
-	return type;
-}
-
-FastNoiseLite::FastNoiseLite()
-{
-	_noise.SetNoiseType((_FastNoiseLite::NoiseType)noise_type);
-	_noise.SetSeed(seed);
-	_noise.SetFrequency(frequency);
-
-	_noise.SetFractalType((_FastNoiseLite::FractalType)fractal_type);
-	_noise.SetFractalOctaves(fractal_octaves);
-	_noise.SetFractalLacunarity(fractal_lacunarity);
-	_noise.SetFractalGain(fractal_gain);
-	_noise.SetFractalWeightedStrength(fractal_weighted_strength);
-	_noise.SetFractalPingPongStrength(fractal_ping_pong_strength);
-
-	_noise.SetCellularDistanceFunction(
-		(_FastNoiseLite::CellularDistanceFunction)cellular_distance_function);
-	_noise.SetCellularReturnType((_FastNoiseLite::CellularReturnType)cellular_return_type);
-	_noise.SetCellularJitter(cellular_jitter);
-
-	_domain_warp_noise.SetDomainWarpType((_FastNoiseLite::DomainWarpType)domain_warp_type);
-	_domain_warp_noise.SetSeed(seed);
-	_domain_warp_noise.SetDomainWarpAmp(domain_warp_amplitude);
-	_domain_warp_noise.SetFrequency(domain_warp_frequency);
-	_domain_warp_noise.SetFractalType(
-		_convert_domain_warp_fractal_type_enum(domain_warp_fractal_type));
-	_domain_warp_noise.SetFractalOctaves(domain_warp_fractal_octaves);
-	_domain_warp_noise.SetFractalLacunarity(domain_warp_fractal_lacunarity);
-	_domain_warp_noise.SetFractalGain(domain_warp_fractal_gain);
-}
-
-FastNoiseLite::~FastNoiseLite() {}
-
-// General settings.
-
-void FastNoiseLite::set_noise_type(NoiseType p_noise_type)
-{
-	noise_type = p_noise_type;
-	_noise.SetNoiseType((_FastNoiseLite::NoiseType)p_noise_type);
-	emit_changed();
-}
-
-FastNoiseLite::NoiseType FastNoiseLite::get_noise_type() const { return noise_type; }
-
-void FastNoiseLite::set_seed(int p_seed)
-{
-	seed = p_seed;
-	_noise.SetSeed(p_seed);
-	_domain_warp_noise.SetSeed(p_seed);
-	emit_changed();
-}
-
-int FastNoiseLite::get_seed() const { return seed; }
-
-void FastNoiseLite::set_frequency(real_t p_freq)
-{
-	frequency = p_freq;
-	_noise.SetFrequency(p_freq);
-	emit_changed();
-}
-
-real_t FastNoiseLite::get_frequency() const { return frequency; }
-
-void FastNoiseLite::set_offset(Vector3 p_offset)
-{
-	offset = p_offset;
-	emit_changed();
-}
-
-Vector3 FastNoiseLite::get_offset() const { return offset; }
-
-// Fractal.
-
-void FastNoiseLite::set_fractal_type(FractalType p_type)
-{
-	fractal_type = p_type;
-	_noise.SetFractalType((_FastNoiseLite::FractalType)p_type);
-	emit_changed();
-}
-
-FastNoiseLite::FractalType FastNoiseLite::get_fractal_type() const { return fractal_type; }
-
-void FastNoiseLite::set_fractal_octaves(int p_octaves)
-{
-	fractal_octaves = p_octaves;
-	_noise.SetFractalOctaves(p_octaves);
-	emit_changed();
-}
-
-int FastNoiseLite::get_fractal_octaves() const { return fractal_octaves; }
-
-void FastNoiseLite::set_fractal_lacunarity(real_t p_lacunarity)
-{
-	fractal_lacunarity = p_lacunarity;
-	_noise.SetFractalLacunarity(p_lacunarity);
-	emit_changed();
-}
-
-real_t FastNoiseLite::get_fractal_lacunarity() const { return fractal_lacunarity; }
-
-void FastNoiseLite::set_fractal_gain(real_t p_gain)
-{
-	fractal_gain = p_gain;
-	_noise.SetFractalGain(p_gain);
-	emit_changed();
-}
-
-real_t FastNoiseLite::get_fractal_gain() const { return fractal_gain; }
-
-void FastNoiseLite::set_fractal_weighted_strength(real_t p_weighted_strength)
-{
-	fractal_weighted_strength = p_weighted_strength;
-	_noise.SetFractalWeightedStrength(p_weighted_strength);
-	emit_changed();
-}
-
-real_t FastNoiseLite::get_fractal_weighted_strength() const { return fractal_weighted_strength; }
-
-void FastNoiseLite::set_fractal_ping_pong_strength(real_t p_ping_pong_strength)
-{
-	fractal_ping_pong_strength = p_ping_pong_strength;
-	_noise.SetFractalPingPongStrength(p_ping_pong_strength);
-	emit_changed();
-}
-
-real_t FastNoiseLite::get_fractal_ping_pong_strength() const { return fractal_ping_pong_strength; }
-
-// Cellular.
-
-void FastNoiseLite::set_cellular_distance_function(CellularDistanceFunction p_func)
-{
-	cellular_distance_function = p_func;
-	_noise.SetCellularDistanceFunction((_FastNoiseLite::CellularDistanceFunction)p_func);
-	emit_changed();
-}
-
-FastNoiseLite::CellularDistanceFunction FastNoiseLite::get_cellular_distance_function() const
-{
-	return cellular_distance_function;
-}
-
-void FastNoiseLite::set_cellular_jitter(real_t p_jitter)
-{
-	cellular_jitter = p_jitter;
-	_noise.SetCellularJitter(p_jitter);
-	emit_changed();
-}
-
-real_t FastNoiseLite::get_cellular_jitter() const { return cellular_jitter; }
-
-void FastNoiseLite::set_cellular_return_type(CellularReturnType p_ret)
-{
-	cellular_return_type = p_ret;
-	_noise.SetCellularReturnType((_FastNoiseLite::CellularReturnType)p_ret);
-	emit_changed();
-}
-
-FastNoiseLite::CellularReturnType FastNoiseLite::get_cellular_return_type() const
-{
-	return cellular_return_type;
-}
-
-// Domain warp specific.
-
-void FastNoiseLite::set_domain_warp_enabled(bool p_enabled)
-{
-	if (domain_warp_enabled != p_enabled) {
-		domain_warp_enabled = p_enabled;
-		emit_changed();
-	}
-}
-
-bool FastNoiseLite::is_domain_warp_enabled() const { return domain_warp_enabled; }
-
-void FastNoiseLite::set_domain_warp_type(DomainWarpType p_domain_warp_type)
-{
-	domain_warp_type = p_domain_warp_type;
-	_domain_warp_noise.SetDomainWarpType((_FastNoiseLite::DomainWarpType)p_domain_warp_type);
-	emit_changed();
-}
-
-FastNoiseLite::DomainWarpType FastNoiseLite::get_domain_warp_type() const
-{
-	return domain_warp_type;
-}
-
-void FastNoiseLite::set_domain_warp_amplitude(real_t p_amplitude)
-{
-	domain_warp_amplitude = p_amplitude;
-	_domain_warp_noise.SetDomainWarpAmp(p_amplitude);
-	emit_changed();
-}
-
-real_t FastNoiseLite::get_domain_warp_amplitude() const { return domain_warp_amplitude; }
-
-void FastNoiseLite::set_domain_warp_frequency(real_t p_frequency)
-{
-	domain_warp_frequency = p_frequency;
-	_domain_warp_noise.SetFrequency(p_frequency);
-	emit_changed();
-}
-
-real_t FastNoiseLite::get_domain_warp_frequency() const { return domain_warp_frequency; }
-
-void FastNoiseLite::set_domain_warp_fractal_type(DomainWarpFractalType p_domain_warp_fractal_type)
-{
-	domain_warp_fractal_type = p_domain_warp_fractal_type;
-
-	_domain_warp_noise.SetFractalType(
-		_convert_domain_warp_fractal_type_enum(p_domain_warp_fractal_type));
-	emit_changed();
-}
-
-FastNoiseLite::DomainWarpFractalType FastNoiseLite::get_domain_warp_fractal_type() const
-{
-	return domain_warp_fractal_type;
-}
-
-void FastNoiseLite::set_domain_warp_fractal_octaves(int p_octaves)
-{
-	domain_warp_fractal_octaves = p_octaves;
-	_domain_warp_noise.SetFractalOctaves(p_octaves);
-	emit_changed();
-}
-
-int FastNoiseLite::get_domain_warp_fractal_octaves() const { return domain_warp_fractal_octaves; }
-
-void FastNoiseLite::set_domain_warp_fractal_lacunarity(real_t p_lacunarity)
-{
-	domain_warp_fractal_lacunarity = p_lacunarity;
-	_domain_warp_noise.SetFractalLacunarity(p_lacunarity);
-	emit_changed();
-}
-
-real_t FastNoiseLite::get_domain_warp_fractal_lacunarity() const
-{
-	return domain_warp_fractal_lacunarity;
-}
-
-void FastNoiseLite::set_domain_warp_fractal_gain(real_t p_gain)
-{
-	domain_warp_fractal_gain = p_gain;
-	_domain_warp_noise.SetFractalGain(p_gain);
-	emit_changed();
-}
-
-real_t FastNoiseLite::get_domain_warp_fractal_gain() const { return domain_warp_fractal_gain; }
-
-// Noise evaluation & image generation functions.
-
-real_t FastNoiseLite::get_noise_1d(real_t p_x) const
-{
-	p_x += offset.x;
-	if (domain_warp_enabled) {
-		// Needed since DomainWarp expects a reference.
-		real_t y_dummy = 0;
-		_domain_warp_noise.DomainWarp(p_x, y_dummy);
-	}
-	return get_noise_2d(p_x, 0.0);
-}
-
-real_t FastNoiseLite::get_noise_2dv(Vector2 p_v) const { return get_noise_2d(p_v.x, p_v.y); }
-
-real_t FastNoiseLite::get_noise_2d(real_t p_x, real_t p_y) const
-{
-	p_x += offset.x;
-	p_y += offset.y;
-	if (domain_warp_enabled) {
-		_domain_warp_noise.DomainWarp(p_x, p_y);
-	}
-	return _noise.GetNoise(p_x, p_y);
-}
-
-real_t FastNoiseLite::get_noise_3dv(Vector3 p_v) const { return get_noise_3d(p_v.x, p_v.y, p_v.z); }
-
-real_t FastNoiseLite::get_noise_3d(real_t p_x, real_t p_y, real_t p_z) const
-{
-	p_x += offset.x;
-	p_y += offset.y;
-	p_z += offset.z;
-	if (domain_warp_enabled) {
-		_domain_warp_noise.DomainWarp(p_x, p_y, p_z);
-	}
-	return _noise.GetNoise(p_x, p_y, p_z);
-}
-
-// Template specialization for faster grayscale blending.
-template <> uint8_t FastNoiseLite::_alpha_blend<uint8_t>(uint8_t p_bg, uint8_t p_fg, int p_alpha) const
-{
-	uint16_t alpha = p_alpha + 1;
-	uint16_t inv_alpha = 256 - p_alpha;
-
-	return (uint8_t)((alpha * p_fg + inv_alpha * p_bg) >> 8);
-}
-
-Vector<Ref<Image>> FastNoiseLite::_get_seamless_image(int p_width, int p_height, int p_depth,
-	bool p_invert, bool p_in_3d_space, real_t p_blend_skirt, bool p_normalize) const
-{
-	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, Vector<Ref<Image>>());
-
-	int skirt_width = MAX(1, p_width * p_blend_skirt);
-	int skirt_height = MAX(1, p_height * p_blend_skirt);
-	int skirt_depth = MAX(1, p_depth * p_blend_skirt);
-	int src_width = p_width + skirt_width;
-	int src_height = p_height + skirt_height;
-	int src_depth = p_depth + skirt_depth;
-
-	Vector<Ref<Image>> src =
-		_get_image(src_width, src_height, src_depth, p_invert, p_in_3d_space, p_normalize);
-	bool grayscale = (src[0]->get_format() == Image::FORMAT_L8);
-
-	if (grayscale) {
-		return _generate_seamless_image<uint8_t>(
-			src, p_width, p_height, p_depth, p_invert, p_blend_skirt);
-	}
-	else {
-		return _generate_seamless_image<uint32_t>(
-			src, p_width, p_height, p_depth, p_invert, p_blend_skirt);
-	}
-}
-
-Ref<Image> FastNoiseLite::get_seamless_image(int p_width, int p_height, bool p_invert,
-	bool p_in_3d_space, real_t p_blend_skirt, bool p_normalize) const
-{
-	Vector<Ref<Image>> images = _get_seamless_image(
-		p_width, p_height, 1, p_invert, p_in_3d_space, p_blend_skirt, p_normalize);
-	if (images.is_empty()) {
-		return Ref<Image>();
-	}
-	return images[0];
-}
-
-Vector<Ref<Image>> FastNoiseLite::_get_image(int p_width, int p_height, int p_depth, bool p_invert,
-	bool p_in_3d_space, bool p_normalize) const
-{
-	ERR_FAIL_COND_V(p_width <= 0 || p_height <= 0 || p_depth <= 0, Vector<Ref<Image>>());
-
-	Vector<Ref<Image>> images;
-	images.resize(p_depth);
-
-	if (p_normalize) {
-		// Get all values and identify min/max values.
-		LocalVector<real_t> values;
-		values.resize(p_width * p_height * p_depth);
-
-		real_t min_val = FLT_MAX;
-		real_t max_val = -FLT_MAX;
-		int idx = 0;
-		for (int d = 0; d < p_depth; d++) {
-			for (int y = 0; y < p_height; y++) {
-				for (int x = 0; x < p_width; x++) {
-					values[idx] = p_in_3d_space ? get_noise_3d(x, y, d) : get_noise_2d(x, y);
-					if (values[idx] > max_val) {
-						max_val = values[idx];
-					}
-					if (values[idx] < min_val) {
-						min_val = values[idx];
-					}
-					idx++;
-				}
-			}
-		}
-		idx = 0;
-		// Normalize values and write to texture.
-		for (int d = 0; d < p_depth; d++) {
-			Vector<uint8_t> data;
-			data.resize(p_width * p_height);
-
-			uint8_t* wd8 = data.ptrw();
-			uint8_t ivalue;
-
-			for (int y = 0; y < p_height; y++) {
-				for (int x = 0; x < p_width; x++) {
-					if (max_val == min_val) {
-						ivalue = 0;
-					}
-					else {
-						ivalue = static_cast<uint8_t>(
-							CLAMP((values[idx] - min_val) / (max_val - min_val) * 255.f, 0, 255));
-					}
-
-					if (p_invert) {
-						ivalue = 255 - ivalue;
-					}
-
-					wd8[x + y * p_width] = ivalue;
-					idx++;
-				}
-			}
-			Ref<Image> img = memnew(Image(p_width, p_height, false, Image::FORMAT_L8, data));
-			images.write[d] = img;
-		}
-	}
-	else {
-		// Without normalization, the expected range of the noise function is [-1, 1].
-		for (int d = 0; d < p_depth; d++) {
-			Vector<uint8_t> data;
-			data.resize(p_width * p_height);
-
-			uint8_t* wd8 = data.ptrw();
-
-			uint8_t ivalue;
-			int idx = 0;
-			for (int y = 0; y < p_height; y++) {
-				for (int x = 0; x < p_width; x++) {
-					float value = (p_in_3d_space ? get_noise_3d(x, y, d) : get_noise_2d(x, y));
-					ivalue = static_cast<uint8_t>(CLAMP(value * 127.5f + 127.5f, 0.0f, 255.0f));
-					wd8[idx] = p_invert ? (255 - ivalue) : ivalue;
-					idx++;
-				}
-			}
-
-			Ref<Image> img = memnew(Image(p_width, p_height, false, Image::FORMAT_L8, data));
-			images.write[d] = img;
-		}
-	}
-
-	return images;
-}
-
-Ref<Image> FastNoiseLite::get_image(
-	int p_width, int p_height, bool p_invert, bool p_in_3d_space, bool p_normalize) const
-{
-	Vector<Ref<Image>> images =
-		_get_image(p_width, p_height, 1, p_invert, p_in_3d_space, p_normalize);
-	if (images.is_empty()) {
-		return Ref<Image>();
-	}
-	return images[0];
-}
-
-void FastNoiseLite::_changed() { emit_changed(); }
-
-NoiseTexture2D::NoiseTexture2D()
-{
-	noise = Ref<FastNoiseLite>();
-
-	_queue_update();
-}
-
-void NoiseTexture2D::_set_texture_image(const Ref<Image>& p_image)
-{
-	image = p_image;
-	if (image.is_valid()) {
-		if (texture.is_valid()) {
-			RID new_texture = Renderer::texture_2d_create(p_image);
-			Renderer::texture_replace(texture, new_texture);
-		}
-		else {
-			texture = Renderer::texture_2d_create(p_image);
-		}
-		Renderer::texture_set_path(texture, get_path());
-	}
-	emit_changed();
-}
-
-Ref<Image> NoiseTexture2D::_generate_texture()
-{
-	// Prevent memdelete due to unref() on other thread.
-	Ref<FastNoiseLite> ref_noise = noise;
-
-	if (ref_noise.is_null()) {
-		return Ref<Image>();
-	}
-
-	Ref<Image> new_image;
-
-	if (seamless) {
-		new_image = ref_noise->get_seamless_image(
-			size.x, size.y, invert, in_3d_space, seamless_blend_skirt, normalize);
-	}
-	else {
-		new_image = ref_noise->get_image(size.x, size.y, invert, in_3d_space, normalize);
-	}
-	if (color_ramp.is_valid()) {
-		new_image = _modulate_with_gradient(new_image, color_ramp);
-	}
-	if (as_normal_map) {
-		new_image->bump_map_to_normal_map(bump_strength);
-	}
-	if (generate_mipmaps) {
-		new_image->generate_mipmaps();
-	}
-
-	return new_image;
-}
-
-Ref<Image> NoiseTexture2D::_modulate_with_gradient(Ref<Image> p_image, Ref<Gradient> p_gradient)
-{
-	int width = p_image->get_width();
-	int height = p_image->get_height();
-
-	Ref<Image> new_image = Image::create_empty(width, height, false, Image::FORMAT_RGBA8);
-
-	for (int row = 0; row < height; row++) {
-		for (int col = 0; col < width; col++) {
-			Color pixel_color = p_image->get_pixel(col, row);
-			Color ramp_color = p_gradient->get_color_at_offset(pixel_color.get_luminance());
-			new_image->set_pixel(col, row, ramp_color);
-		}
-	}
-
-	return new_image;
-}
-
-void NoiseTexture2D::set_noise(Ref<FastNoiseLite> p_noise)
-{
-	if (noise == p_noise) {
-		return;
-	}
-	noise = p_noise;
-	_queue_update();
-}
-
-Ref<FastNoiseLite> NoiseTexture2D::get_noise() { return noise; }
-
-void NoiseTexture2D::set_width(int p_width)
-{
-	ERR_FAIL_COND(p_width <= 0);
-	if (p_width == size.x) {
-		return;
-	}
-	size.x = p_width;
-	_queue_update();
-}
-
-void NoiseTexture2D::set_height(int p_height)
-{
-	ERR_FAIL_COND(p_height <= 0);
-	if (p_height == size.y) {
-		return;
-	}
-	size.y = p_height;
-	_queue_update();
-}
-
-void NoiseTexture2D::set_invert(bool p_invert)
-{
-	if (p_invert == invert) {
-		return;
-	}
-	invert = p_invert;
-	_queue_update();
-}
-
-bool NoiseTexture2D::get_invert() const { return invert; }
-
-void NoiseTexture2D::set_in_3d_space(bool p_enable)
-{
-	if (p_enable == in_3d_space) {
-		return;
-	}
-	in_3d_space = p_enable;
-	_queue_update();
-}
-
-bool NoiseTexture2D::is_in_3d_space() const { return in_3d_space; }
-
-void NoiseTexture2D::set_generate_mipmaps(bool p_enable)
-{
-	if (p_enable == generate_mipmaps) {
-		return;
-	}
-	generate_mipmaps = p_enable;
-	_queue_update();
-}
-
-bool NoiseTexture2D::is_generating_mipmaps() const { return generate_mipmaps; }
-
-void NoiseTexture2D::set_seamless(bool p_seamless)
-{
-	if (p_seamless == seamless) {
-		return;
-	}
-	seamless = p_seamless;
-	_queue_update();
-}
-
-bool NoiseTexture2D::get_seamless() { return seamless; }
-
-void NoiseTexture2D::set_seamless_blend_skirt(real_t p_blend_skirt)
-{
-	ERR_FAIL_COND(p_blend_skirt < 0 || p_blend_skirt > 1);
-
-	if (p_blend_skirt == seamless_blend_skirt) {
-		return;
-	}
-	seamless_blend_skirt = p_blend_skirt;
-	_queue_update();
-}
-
-real_t NoiseTexture2D::get_seamless_blend_skirt() { return seamless_blend_skirt; }
-
-void NoiseTexture2D::set_as_normal_map(bool p_as_normal_map)
-{
-	if (p_as_normal_map == as_normal_map) {
-		return;
-	}
-	as_normal_map = p_as_normal_map;
-	_queue_update();
-}
-
-bool NoiseTexture2D::is_normal_map() { return as_normal_map; }
-
-void NoiseTexture2D::set_bump_strength(float p_bump_strength)
-{
-	if (p_bump_strength == bump_strength) {
-		return;
-	}
-	bump_strength = p_bump_strength;
-	if (as_normal_map) {
-		_queue_update();
-	}
-}
-
-float NoiseTexture2D::get_bump_strength() { return bump_strength; }
-
-void NoiseTexture2D::set_normalize(bool p_normalize)
-{
-	if (normalize == p_normalize) {
-		return;
-	}
-	normalize = p_normalize;
-	_queue_update();
-}
-
-bool NoiseTexture2D::is_normalized() const { return normalize; }
-
-void NoiseTexture2D::set_color_ramp(const Ref<Gradient>& p_gradient)
-{
-	if (color_ramp == p_gradient) {
-		return;
-	}
-	color_ramp = p_gradient;
-	_queue_update();
-}
-
-Ref<Gradient> NoiseTexture2D::get_color_ramp() const { return color_ramp; }
-
-int NoiseTexture2D::get_width() const { return size.x; }
-
-int NoiseTexture2D::get_height() const { return size.y; }
-
-RID NoiseTexture2D::get_rid() const
-{
-	if (!texture.is_valid()) {
-		texture = Renderer::texture_2d_placeholder_create();
-	}
-
-	return texture;
-}
-
-Ref<Image> NoiseTexture2D::get_image() const { return image; }
-
-void NoiseTexture2D::_queue_update() {}
-
-NoiseTexture3D::NoiseTexture3D()
-{
-	noise = Ref<FastNoiseLite>();
-
-	_queue_update();
-}
-
-Ref<Image> NoiseTexture3D::_modulate_with_gradient(Ref<Image> p_image, Ref<Gradient> p_gradient)
-{
-	int w = p_image->get_width();
-	int h = p_image->get_height();
-
-	Ref<Image> new_image = Image::create_empty(w, h, false, Image::FORMAT_RGBA8);
-
-	for (int row = 0; row < h; row++) {
-		for (int col = 0; col < w; col++) {
-			Color pixel_color = p_image->get_pixel(col, row);
-			Color ramp_color = p_gradient->get_color_at_offset(pixel_color.get_luminance());
-			new_image->set_pixel(col, row, ramp_color);
-		}
-	}
-
-	return new_image;
-}
-
-void NoiseTexture3D::set_noise(Ref<FastNoiseLite> p_noise)
-{
-	if (noise == p_noise) {
-		return;
-	}
-	noise = p_noise;
-	_queue_update();
-}
-
-Ref<FastNoiseLite> NoiseTexture3D::get_noise() { return noise; }
-
-void NoiseTexture3D::set_width(int p_width)
-{
-	ERR_FAIL_COND(p_width <= 0);
-	if (p_width == width) {
-		return;
-	}
-	width = p_width;
-	_queue_update();
-}
-
-void NoiseTexture3D::set_height(int p_height)
-{
-	ERR_FAIL_COND(p_height <= 0);
-	if (p_height == height) {
-		return;
-	}
-	height = p_height;
-	_queue_update();
-}
-
-void NoiseTexture3D::set_depth(int p_depth)
-{
-	ERR_FAIL_COND(p_depth <= 0);
-	if (p_depth == depth) {
-		return;
-	}
-	depth = p_depth;
-	_queue_update();
-}
-
-void NoiseTexture3D::set_invert(bool p_invert)
-{
-	if (p_invert == invert) {
-		return;
-	}
-	invert = p_invert;
-	_queue_update();
-}
-
-bool NoiseTexture3D::get_invert() const { return invert; }
-
-void NoiseTexture3D::set_seamless(bool p_seamless)
-{
-	if (p_seamless == seamless) {
-		return;
-	}
-	seamless = p_seamless;
-	_queue_update();
-}
-
-bool NoiseTexture3D::get_seamless() { return seamless; }
-
-void NoiseTexture3D::set_seamless_blend_skirt(real_t p_blend_skirt)
-{
-	ERR_FAIL_COND(p_blend_skirt < 0.05 || p_blend_skirt > 1);
-
-	if (p_blend_skirt == seamless_blend_skirt) {
-		return;
-	}
-	seamless_blend_skirt = p_blend_skirt;
-	_queue_update();
-}
-
-real_t NoiseTexture3D::get_seamless_blend_skirt() { return seamless_blend_skirt; }
-
-void NoiseTexture3D::set_normalize(bool p_normalize)
-{
-	if (normalize == p_normalize) {
-		return;
-	}
-	normalize = p_normalize;
-	_queue_update();
-}
-
-bool NoiseTexture3D::is_normalized() const { return normalize; }
-
-void NoiseTexture3D::set_color_ramp(const Ref<Gradient>& p_gradient)
-{
-	if (color_ramp == p_gradient) {
-		return;
-	}
-	color_ramp = p_gradient;
-	_queue_update();
-}
-
-Ref<Gradient> NoiseTexture3D::get_color_ramp() const { return color_ramp; }
-
-int NoiseTexture3D::get_width() const { return width; }
-
-int NoiseTexture3D::get_height() const { return height; }
-
-int NoiseTexture3D::get_depth() const { return depth; }
-
-bool NoiseTexture3D::has_mipmaps() const { return false; }
-
-RID NoiseTexture3D::get_rid() const
-{
-	if (!texture.is_valid()) {
-		texture = Renderer::texture_3d_placeholder_create();
-	}
-
-	return texture;
-}
-
-Vector<Ref<Image>> NoiseTexture3D::get_data() const
-{
-	ERR_FAIL_COND_V(!texture.is_valid(), Vector<Ref<Image>>());
-	return Renderer::texture_3d_get(texture);
-}
-
-Image::Format NoiseTexture3D::get_format() const { return format; }
-
-void NoiseTexture3D::_queue_update() {}
-
-void initialize_noise_module(ModuleInitializationLevel p_level) {}
-
-void uninitialize_noise_module(ModuleInitializationLevel p_level)
-{
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-		return;
-	}
-}
-#endif // defined(MODULE_NOISE_ENABLED)
-
-#if defined(MODULE_REGEX_ENABLED)
-#include "servers/display/display_server.h"
-
-extern "C"
-{
-#include <pcre2.h>
-}
-
-static void* _regex_malloc(PCRE2_SIZE size, void* user) { return memalloc(size); }
-
-static void _regex_free(void* ptr, void* user)
-{
-	if (ptr) {
-		memfree(ptr);
-	}
-}
-
-String RegExMatch::get_subject() const { return subject; }
-
-int RegExMatch::get_group_count() const
-{
-	if (data.is_empty()) {
-		return 0;
-	}
-	return data.size() - 1;
-}
-
-PackedStringArray RegExMatch::get_strings() const
-{
-	PackedStringArray result;
-
-	int size = data.size();
-
-	for (int i = 0; i < size; i++) {
-		int start = data[i].first;
-
-		if (start == -1) {
-			result.append(String());
-			continue;
-		}
-
-		int length = data[i].second - start;
-
-		result.append(subject.substr(start, length));
-	}
-
-	return result;
-}
-
-void RegEx::_pattern_info(uint32_t what, void* where) const
-{
-	pcre2_pattern_info_32((pcre2_code_32*)code, what, where);
-}
-
-Ref<RegEx> RegEx::create_from_string(const String& p_pattern, bool p_show_error)
-{
-	Ref<RegEx> ret;
-	ret.instantiate();
-	ret->compile(p_pattern, p_show_error);
-	return ret;
-}
-
-void RegEx::clear()
-{
-	if (code) {
-		pcre2_code_free_32((pcre2_code_32*)code);
-		code = nullptr;
-	}
-}
-
-Error RegEx::compile(const String& p_pattern, bool p_show_error)
-{
-	pattern = p_pattern;
-	clear();
-
-	int err;
-	PCRE2_SIZE offset;
-	uint32_t flags = PCRE2_DUPNAMES;
-
-	pcre2_general_context_32* gctx = (pcre2_general_context_32*)general_ctx;
-	pcre2_compile_context_32* cctx = pcre2_compile_context_create_32(gctx);
-	PCRE2_SPTR32 p = (PCRE2_SPTR32)pattern.get_data();
-
-	code = pcre2_compile_32(p, pattern.length(), flags, &err, &offset, cctx);
-
-	pcre2_compile_context_free_32(cctx);
-
-	if (!code) {
-		if (p_show_error) {
-			PCRE2_UCHAR32 buf[256];
-			pcre2_get_error_message_32(err, buf, 256);
-			String message = String::num_int64(offset) + ": " + String((const char32_t*)buf);
-			ERR_PRINT(message);
-		}
-		return FAILED;
-	}
-	return OK;
-}
-
-Ref<RegExMatch> RegEx::search(const String& p_subject, int p_offset, int p_end) const
-{
-	ERR_FAIL_COND_V(!is_valid(), nullptr);
-	ERR_FAIL_COND_V_MSG(p_offset < 0, nullptr, "RegEx search offset must be >= 0");
-
-	Ref<RegExMatch> result = memnew(RegExMatch);
-
-	int length = p_subject.length();
-	if (p_end >= 0 && p_end < length) {
-		length = p_end;
-	}
-
-	pcre2_code_32* c = (pcre2_code_32*)code;
-	pcre2_general_context_32* gctx = (pcre2_general_context_32*)general_ctx;
-	pcre2_match_context_32* mctx = pcre2_match_context_create_32(gctx);
-	PCRE2_SPTR32 s = (PCRE2_SPTR32)p_subject.get_data();
-
-	pcre2_match_data_32* match = pcre2_match_data_create_from_pattern_32(c, gctx);
-
-	int res = pcre2_match_32(c, s, length, p_offset, 0, match, mctx);
-
-	if (res < 0) {
-		pcre2_match_data_free_32(match);
-		pcre2_match_context_free_32(mctx);
-
-		return nullptr;
-	}
-
-	uint32_t size = pcre2_get_ovector_count_32(match);
-	PCRE2_SIZE* ovector = pcre2_get_ovector_pointer_32(match);
-
-	result->data.resize(size);
-
-	for (uint32_t i = 0; i < size; i++) {
-		result->data.write[i].first = ovector[i * 2];
-		result->data.write[i].second = ovector[i * 2 + 1];
-	}
-
-	pcre2_match_data_free_32(match);
-	pcre2_match_context_free_32(mctx);
-
-	result->subject = p_subject;
-
-	uint32_t count;
-	const char32_t* table;
-	uint32_t entry_size;
-
-	_pattern_info(PCRE2_INFO_NAMECOUNT, &count);
-	_pattern_info(PCRE2_INFO_NAMETABLE, &table);
-	_pattern_info(PCRE2_INFO_NAMEENTRYSIZE, &entry_size);
-
-	for (uint32_t i = 0; i < count; i++) {
-		char32_t id = table[i * entry_size];
-		if (result->data[id].first == -1) {
-			continue;
-		}
-		String name = &table[i * entry_size + 1];
-		if (result->names.has(name)) {
-			continue;
-		}
-
-		result->names.insert(name, id);
-	}
-
-	return result;
-}
-
-int RegEx::_sub(const String& p_subject, const String& p_replacement, int p_offset, int p_end,
-	uint32_t p_flags, String& r_output) const
-{
-	// `safety_zone` is the number of chars we allocate in addition to the number of chars expected
-	// in order to guard against the PCRE API writing one additional `\0` at the end. PCRE's API
-	// docs are unclear on whether PCRE understands outlength in `pcre2_substitute(`) as counting an
-	// implicit additional terminating char or not. Always allocating one char more than telling
-	// PCRE has us on the safe side.
-	const int safety_zone = 1;
-
-	PCRE2_SIZE olength =
-		p_subject.length() + 1; // Space for output string and one terminating `\0` character.
-	Vector<char32_t> output;
-	output.resize(olength + safety_zone);
-
-	PCRE2_SIZE length = p_subject.length();
-	if (p_end >= 0 && (uint32_t)p_end < length) {
-		length = p_end;
-	}
-
-	pcre2_code_32* c = (pcre2_code_32*)code;
-	pcre2_general_context_32* gctx = (pcre2_general_context_32*)general_ctx;
-	pcre2_match_context_32* mctx = pcre2_match_context_create_32(gctx);
-	PCRE2_SPTR32 s = (PCRE2_SPTR32)p_subject.get_data();
-	PCRE2_SPTR32 r = (PCRE2_SPTR32)p_replacement.get_data();
-	PCRE2_UCHAR32* o = (PCRE2_UCHAR32*)output.ptrw();
-
-	pcre2_match_data_32* match = pcre2_match_data_create_from_pattern_32(c, gctx);
-
-	int res = pcre2_substitute_32(
-		c, s, length, p_offset, p_flags, match, mctx, r, p_replacement.length(), o, &olength);
-
-	if (res == PCRE2_ERROR_NOMEMORY) {
-		output.resize(olength + safety_zone);
-		o = (PCRE2_UCHAR32*)output.ptrw();
-		res = pcre2_substitute_32(
-			c, s, length, p_offset, p_flags, match, mctx, r, p_replacement.length(), o, &olength);
-	}
-
-	pcre2_match_data_free_32(match);
-	pcre2_match_context_free_32(mctx);
-
-	if (res >= 0) {
-		r_output = String::utf32(Span(output.ptr(), olength)) + p_subject.substr(length);
-	}
-
-	return res;
-}
-
-String RegEx::sub(
-	const String& p_subject, const String& p_replacement, bool p_all, int p_offset, int p_end) const
-{
-	ERR_FAIL_COND_V(!is_valid(), String());
-	ERR_FAIL_COND_V_MSG(p_offset < 0, String(), "RegEx sub offset must be >= 0");
-
-	uint32_t flags = PCRE2_SUBSTITUTE_OVERFLOW_LENGTH | PCRE2_SUBSTITUTE_UNSET_EMPTY;
-	if (p_all) {
-		flags |= PCRE2_SUBSTITUTE_GLOBAL;
-	}
-
-	String output;
-	const int res = _sub(p_subject, p_replacement,
-p_offset, p_end, flags, output);
-
-	if (res < 0) {
-		PCRE2_UCHAR32 buf[256];
-		pcre2_get_error_message_32(res, buf, 256);
-		String message = "PCRE2 Error: " + String((const char32_t*)buf);
-		ERR_PRINT(message);
-
-		if (res == PCRE2_ERROR_NOSUBSTRING) {
-			flags |= PCRE2_SUBSTITUTE_UNKNOWN_UNSET;
-			_sub(p_subject, p_replacement, p_offset, p_end, flags, output);
-		}
-	}
-
-	return output;
-}
-
-bool RegEx::is_valid() const { return (code != nullptr); }
-
-String RegEx::get_pattern() const { return pattern; }
-
-int RegEx::get_group_count() const
-{
-	ERR_FAIL_COND_V(!is_valid(), 0);
-
-	uint32_t count;
-
-	_pattern_info(PCRE2_INFO_CAPTURECOUNT, &count);
-
-	return count;
-}
-
-PackedStringArray RegEx::get_names() const
-{
-	PackedStringArray result;
-
-	ERR_FAIL_COND_V(!is_valid(), result);
-
-	uint32_t count;
-	const char32_t* table;
-	uint32_t entry_size;
-
-	_pattern_info(PCRE2_INFO_NAMECOUNT, &count);
-	_pattern_info(PCRE2_INFO_NAMETABLE, &table);
-	_pattern_info(PCRE2_INFO_NAMEENTRYSIZE, &entry_size);
-
-	for (uint32_t i = 0; i < count; i++) {
-		String name = &table[i * entry_size + 1];
-		if (!result.has(name)) {
-			result.append(name);
-		}
-	}
-
-	return result;
-}
-
-RegEx::RegEx()
-{
-	general_ctx = pcre2_general_context_create_32(&_regex_malloc, &_regex_free, nullptr);
-}
-
-RegEx::RegEx(const String& p_pattern)
-{
-	general_ctx = pcre2_general_context_create_32(&_regex_malloc, &_regex_free, nullptr);
-	compile(p_pattern);
-}
-
-RegEx::~RegEx()
-{
-	if (code) {
-		pcre2_code_free_32((pcre2_code_32*)code);
-	}
-	pcre2_general_context_free_32((pcre2_general_context_32*)general_ctx);
-}
-
-#ifndef DISABLE_DEPRECATED
-
-Ref<RegEx> RegEx::_create_from_string_bind_compat_95212(const String& p_pattern)
-{
-	return create_from_string(p_pattern, true);
-}
-
-Error RegEx::_compile_bind_compat_95212(const String& p_pattern)
-{
-	return compile(p_pattern, true);
-}
-
-void RegEx::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
-
-void initialize_regex_module(ModuleInitializationLevel p_level)
-{
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-		return;
-	}
-}
-
-void uninitialize_regex_module(ModuleInitializationLevel p_level)
-{
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-		return;
-	}
-}
-#endif // defined(MODULE_REGEX_ENABLED)
-
-#if defined(MODULE_ZIP_ENABLED)
-#include "servers/display/display_server.h"
-
-// ZIPPacker
-
-Error ZIPPacker::open(const String& p_path, ZipAppend p_append)
-{
-	if (fa.is_valid()) {
-		close();
-	}
-
-	zlib_filefunc_def io = zipio_create_io(&fa);
-	zf = zipOpen2(p_path.utf8().get_data(), p_append, nullptr, &io);
-	return zf != nullptr ? OK : FAILED;
-}
-
-Error ZIPPacker::close()
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), FAILED, "ZIPPacker cannot be closed because it is not open.");
-
-	Error err = zipClose(zf, nullptr) == ZIP_OK ? OK : FAILED;
-	if (err == OK) {
-		DEV_ASSERT(fa.is_null());
-		directories.clear();
-		zf = nullptr;
-	}
-
-	return err;
-}
-
-void ZIPPacker::set_compression_level(int p_compression_level)
-{
-	ERR_FAIL_COND_MSG(
-		p_compression_level < Z_DEFAULT_COMPRESSION || p_compression_level > Z_BEST_COMPRESSION,
-		"Invalid compression level.");
-	compression_level = p_compression_level;
-}
-
-int ZIPPacker::get_compression_level() const { return compression_level; }
-
-Error ZIPPacker::write_file(const Vector<uint8_t>& p_data)
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), FAILED, "ZIPPacker must be opened before use.");
-
-	return zipWriteInFileInZip(zf, p_data.ptr(), p_data.size()) == ZIP_OK ? OK : FAILED;
-}
-
-Error ZIPPacker::close_file()
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), FAILED, "ZIPPacker must be opened before use.");
-
-	return zipCloseFileInZip(zf) == ZIP_OK ? OK : FAILED;
-}
-
-ZIPPacker::ZIPPacker() {}
-
-ZIPPacker::~ZIPPacker()
-{
-	if (fa.is_valid()) {
-		close();
-	}
-}
-
-Error ZIPPacker::start_file(
-	const String& p_path, uint32_t p_permissions, uint64_t p_modified_time)
-{
-	return OK;
-}
-
-// ZIPReader
-
-Error ZIPReader::open(const String& p_path)
-{
-	if (fa.is_valid()) {
-		close();
-	}
-
-	zlib_filefunc_def io = zipio_create_io(&fa);
-	uzf = unzOpen2(p_path.utf8().get_data(), &io);
-	return uzf != nullptr ? OK : FAILED;
-}
-
-Error ZIPReader::close()
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), FAILED, "ZIPReader cannot be closed because it is not open.");
-
-	Error err = unzClose(uzf) == UNZ_OK ? OK : FAILED;
-	if (err == OK) {
-		DEV_ASSERT(fa.is_null());
-		uzf = nullptr;
-	}
-
-	return err;
-}
-
-PackedStringArray ZIPReader::get_files()
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), PackedStringArray(), "ZIPReader must be opened before use.");
-
-	unz_global_info gi;
-	int err = unzGetGlobalInfo(uzf, &gi);
-	ERR_FAIL_COND_V(err != UNZ_OK, PackedStringArray());
-	if (gi.number_entry == 0) {
-		return PackedStringArray();
-	}
-
-	err = unzGoToFirstFile(uzf);
-	ERR_FAIL_COND_V(err != UNZ_OK, PackedStringArray());
-
-	List<String> s;
-	do {
-		unz_file_info64 file_info;
-		String filepath;
-
-		err = godot_unzip_get_current_file_info(uzf, file_info, filepath);
-		if (err == UNZ_OK) {
-			s.push_back(filepath);
-		}
-	} while (unzGoToNextFile(uzf) == UNZ_OK);
-
-	PackedStringArray arr;
-	arr.resize(s.size());
-	int idx = 0;
-	for (const List<String>::Element* E = s.front(); E; E = E->next()) {
-		arr.set(idx++, E->get());
-	}
-	return arr;
-}
-
-PackedByteArray ZIPReader::read_file(const String& p_path, bool p_case_sensitive)
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), PackedByteArray(), "ZIPReader must be opened before use.");
-
-	int err = UNZ_OK;
-
-	// Locate and open the file.
-	err = godot_unzip_locate_file(uzf, p_path, p_case_sensitive);
-	ERR_FAIL_COND_V_MSG(
-		err != UNZ_OK, PackedByteArray(), "File does not exist in zip archive: " + p_path);
-	err = unzOpenCurrentFile(uzf);
-	ERR_FAIL_COND_V_MSG(
-		err != UNZ_OK, PackedByteArray(), "Could not open file within zip archive.");
-
-	// Read the file info.
-	unz_file_info info;
-	err = unzGetCurrentFileInfo(uzf, &info, nullptr, 0, nullptr, 0, nullptr, 0);
-	ERR_FAIL_COND_V_MSG(
-		err != UNZ_OK, PackedByteArray(), "Unable to read file information from zip archive.");
-	ERR_FAIL_COND_V_MSG(info.uncompressed_size > INT_MAX, PackedByteArray(),
-		"File contents too large to read from zip archive (>2 GB).");
-
-	// Read the file data.
-	PackedByteArray data;
-	data.resize(info.uncompressed_size);
-	uint8_t* buffer = data.ptrw();
-	int to_read = data.size();
-	while (to_read > 0) {
-		int bytes_read = unzReadCurrentFile(uzf, buffer, to_read);
-		ERR_FAIL_COND_V_MSG(
-			bytes_read < 0, PackedByteArray(), "IO/zlib error reading file from zip archive.");
-		ERR_FAIL_COND_V_MSG(bytes_read == UNZ_EOF && to_read != 0, PackedByteArray(),
-			"Incomplete file read from zip archive.");
-		DEV_ASSERT(bytes_read <= to_read);
-		buffer += bytes_read;
-		to_read -= bytes_read;
-	}
-
-	// Verify the data and return.
-	err = unzCloseCurrentFile(uzf);
-	ERR_FAIL_COND_V_MSG(
-		err != UNZ_OK, PackedByteArray(), "CRC error reading file from zip archive.");
-	return data;
-}
-
-bool ZIPReader::file_exists(const String& p_path, bool p_case_sensitive)
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), false, "ZIPReader must be opened before use.");
-
-	int cs = p_case_sensitive ? 1 : 2;
-	if (unzLocateFile(uzf, p_path.utf8().get_data(), cs) != UNZ_OK) {
-		return false;
-	}
-	if (unzOpenCurrentFile(uzf) != UNZ_OK) {
-		return false;
-	}
-
-	unzCloseCurrentFile(uzf);
-	return true;
-}
-
-int ZIPReader::get_compression_level(const String& p_path, bool p_case_sensitive)
-{
-	ERR_FAIL_COND_V_MSG(fa.is_null(), -1, "ZIPReader must be opened before use.");
-
-	int cs = p_case_sensitive ? 1 : 2;
-	if (unzLocateFile(uzf, p_path.utf8().get_data(), cs) != UNZ_OK) {
-		return -1;
-	}
-
-	int method;
-	int level;
-	if (unzOpenCurrentFile2(uzf, &method, &level, 1) != UNZ_OK) {
-		return -1;
-	}
-
-	unzCloseCurrentFile(uzf);
-
-	return level;
-}
-
-ZIPReader::ZIPReader() {}
-
-ZIPReader::~ZIPReader()
-{
-	if (fa.is_valid()) {
-		close();
-	}
-}
-
-// Module registration
-
-void initialize_zip_module(ModuleInitializationLevel p_level)
-{
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-		return;
-	}
-}
-
-void uninitialize_zip_module(ModuleInitializationLevel p_level)
-{
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-		return;
-	}
-}
-#endif // defined(MODULE_ZIP_ENABLED)
 #ifndef NAVIGATION_2D_DISABLED
 
 #include "servers/display/display_server.h"

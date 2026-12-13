@@ -57,7969 +57,6 @@
 
 extern bool s_quit_requested;
 
-#ifdef TOOLS_ENABLED
-/**
- * "Tools TRanslate". Performs string replacement for internationalization
- * within the editor. A translation context can optionally be specified to
- * disambiguate between identical source strings in translations. When
- * placeholders are desired, use `vformat(TTR("Example: %s"), some_string)`.
- * If a string mentions a quantity (and may therefore need a dynamic plural form),
- * use `TTRN()` instead of `TTR()`.
- *
- * NOTE: Only use `TTR()` in editor-only code (typically within the `editor/` folder).
- * For translations that can be supplied by exported projects, use `RTR()` instead.
- */
-String TTR(const String& p_text, const String& p_context)
-{
-	if (TranslationServer::is_initialized()) {
-		return TranslationServer::get_editor_domain()->translate(
-			p_text, p_context);
-	}
-
-	return p_text;
-}
-
-/**
- * "Tools TRanslate for N items". Performs string replacement for
- * internationalization within the editor. A translation context can optionally
- * be specified to disambiguate between identical source strings in
- * translations. Use `TTR()` if the string doesn't need dynamic plural form.
- * When placeholders are desired, use
- * `vformat(TTRN("%d item", "%d items", some_integer), some_integer)`.
- * The placeholder must be present in both strings to avoid run-time warnings in `vformat()`.
- *
- * NOTE: Only use `TTRN()` in editor-only code (typically within the `editor/` folder).
- * For translations that can be supplied by exported projects, use `RTRN()` instead.
- */
-String TTRN(const String& p_text, const String& p_text_plural, int p_n, const String& p_context)
-{
-	if (TranslationServer::is_initialized()) {
-		return TranslationServer::get_editor_domain()->translate_plural(
-			p_text, p_text_plural, p_n, p_context);
-	}
-
-	// Return message based on English plural rule if translation is not possible.
-	if (p_n == 1) {
-		return p_text;
-	}
-	return p_text_plural;
-}
-
-/**
- * "Docs TRanslate". Used for the editor class reference documentation,
- * handling descriptions extracted from the XML.
- * It also replaces `$DOCS_URL` with the actual URL to the documentation's branch,
- * to allow dehardcoding it in the XML and doing proper substitutions everywhere.
- */
-String DTR(const String& p_text, const String& p_context)
-{
-	// Comes straight from the XML, so remove indentation and any trailing whitespace.
-	const String text = p_text.dedent().strip_edges();
-
-	if (TranslationServer::is_initialized()) {
-		return String(
-			TranslationServer::get_doc_domain()->translate(text, p_context))
-			.replace("$DOCS_URL", VLTR_VERSION_DOCS_URL);
-	}
-
-	return text.replace("$DOCS_URL", VLTR_VERSION_DOCS_URL);
-}
-
-/**
- * "Docs TRanslate for N items". Used for the editor class reference documentation
- * (with support for plurals), handling descriptions extracted from the XML.
- * It also replaces `$DOCS_URL` with the actual URL to the documentation's branch,
- * to allow dehardcoding it in the XML and doing proper substitutions everywhere.
- */
-String DTRN(const String& p_text, const String& p_text_plural, int p_n, const String& p_context)
-{
-	const String text = p_text.dedent().strip_edges();
-	const String text_plural = p_text_plural.dedent().strip_edges();
-
-	if (TranslationServer::is_initialized()) {
-		return String(TranslationServer::get_doc_domain()->translate_plural(
-						  text, text_plural, p_n, p_context))
-			.replace("$DOCS_URL", VLTR_VERSION_DOCS_URL);
-	}
-
-	// Return message based on English plural rule if translation is not possible.
-	if (p_n == 1) {
-		return text.replace("$DOCS_URL", VLTR_VERSION_DOCS_URL);
-	}
-	return text_plural.replace("$DOCS_URL", VLTR_VERSION_DOCS_URL);
-}
-#endif
-
-/**
- * "Run-time TRanslate". Performs string replacement f
-or internationalization
- * without the editor. A translation context can optionally be specified to
- * disambiguate between identical source strings in translations. When
- * placeholders are desired, use `vformat(RTR("Example: %s"), some_string)`.
- * If a string mentions a quantity (and may therefore need a dynamic plural form),
- * use `RTRN()` instead of `RTR()`.
- *
- * NOTE: Do not use `RTR()` in editor-only code (typically within the `editor/`
- * folder). For editor translations, use `TTR()` instead.
- */
-String RTR(const String& p_text, const String& p_context)
-{
-	if (TranslationServer::is_initialized()) {
-#ifdef TOOLS_ENABLED
-		String rtr =
-			TranslationServer::get_editor_domain()->translate(p_text, p_context);
-		if (!rtr.is_empty() && rtr != p_text) {
-			return rtr;
-		}
-#endif // TOOLS_ENABLED
-		return TranslationServer::translate(p_text, p_context);
-	}
-
-	return p_text;
-}
-
-/**
- * "Run-time TRanslate for N items". Performs string replacement for
- * internationalization without the editor. A translation context can optionally
- * be specified to disambiguate between identical source strings in translations.
- * Use `RTR()` if the string doesn't need dynamic plural form. When placeholders
- * are desired, use `vformat(RTRN("%d item", "%d items", some_integer), some_integer)`.
- * The placeholder must be present in both strings to avoid run-time warnings in `vformat()`.
- *
- * NOTE: Do not use `RTRN()` in editor-only code (typically within the `editor/`
- * folder). For editor translations, use `TTRN()` instead.
- */
-String RTRN(const String& p_text, const String& p_text_plural, int p_n, const String& p_context)
-{
-	if (TranslationServer::is_initialized()) {
-#ifdef TOOLS_ENABLED
-		String rtr = TranslationServer::get_editor_domain()->translate_plural(
-			p_text, p_text_plural, p_n, p_context);
-		if (!rtr.is_empty() && rtr != p_text && rtr != p_text_plural) {
-			return rtr;
-		}
-#endif // TOOLS_ENABLED
-		return TranslationServer::translate_plural(
-			p_text, p_text_plural, p_n, p_context);
-	}
-
-	// Return message based on English plural rule if translation is not possible.
-	if (p_n == 1) {
-		return p_text;
-	}
-	return p_text_plural;
-}
-
-// This file was generated using the `misc/scripts/char_range_fetch.py` script.
-
-// Unicode Derived Core Properties
-// Source: https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt
-
-const int xid_start_size = 692;
-const CharRange xid_start[xid_start_size] = {
-	{ 0x41, 0x5a },
-	{ 0x5f, 0x5f },
-	{ 0x61, 0x7a },
-	{ 0xaa, 0xaa },
-	{ 0xb5, 0xb5 },
-	{ 0xba, 0xba },
-	{ 0xc0, 0xd6 },
-	{ 0xd8, 0xf6 },
-	{ 0xf8, 0x2c1 },
-	{ 0x2c6, 0x2d1 },
-	{ 0x2e0, 0x2e4 },
-	{ 0x2ec, 0x2ec },
-	{ 0x2ee, 0x2ee },
-	{ 0x370, 0x374 },
-	{ 0x376, 0x377 },
-	{ 0x37b, 0x37d },
-	{ 0x37f, 0x37f },
-	{ 0x386, 0x386 },
-	{ 0x388, 0x38a },
-	{ 0x38c, 0x38c },
-	{ 0x38e, 0x3a1 },
-	{ 0x3a3, 0x3f5 },
-	{ 0x3f7, 0x481 },
-	{ 0x48a, 0x52f },
-	{ 0x531, 0x556 },
-	{ 0x559, 0x559 },
-	{ 0x560, 0x588 },
-	{ 0x5d0, 0x5ea },
-	{ 0x5ef, 0x5f2 },
-	{ 0x620, 0x64a },
-	{ 0x66e, 0x66f },
-	{ 0x671, 0x6d3 },
-	{ 0x6d5, 0x6d5 },
-	{ 0x6e5, 0x6e6 },
-	{ 0x6ee, 0x6ef },
-	{ 0x6fa, 0x6fc },
-	{ 0x6ff, 0x6ff },
-	{ 0x710, 0x710 },
-	{ 0x712, 0x72f },
-	{ 0x74d, 0x7a5 },
-	{ 0x7b1, 0x7b1 },
-	{ 0x7ca, 0x7ea },
-	{ 0x7f4, 0x7f5 },
-	{ 0x7fa, 0x7fa },
-	{ 0x800, 0x815 },
-	{ 0x81a, 0x81a },
-	{ 0x824, 0x824 },
-	{ 0x828, 0x828 },
-	{ 0x840, 0x858 },
-	{ 0x860, 0x86a },
-	{ 0x870, 0x887 },
-	{ 0x889, 0x88f },
-	{ 0x8a0, 0x8c9 },
-	{ 0x904, 0x939 },
-	{ 0x93d, 0x93d },
-	{ 0x950, 0x950 },
-	{ 0x958, 0x961 },
-	{ 0x971, 0x980 },
-	{ 0x985, 0x98c },
-	{ 0x98f, 0x990 },
-	{ 0x993, 0x9a8 },
-	{ 0x9aa, 0x9b0 },
-	{ 0x9b2, 0x9b2 },
-	{ 0x9b6, 0x9b9 },
-	{ 0x9bd, 0x9bd },
-	{ 0x9ce, 0x9ce },
-	{ 0x9dc, 0x9dd },
-	{ 0x9df, 0x9e1 },
-	{ 0x9f0, 0x9f1 },
-	{ 0x9fc, 0x9fc },
-	{ 0xa05, 0xa0a },
-	{ 0xa0f, 0xa10 },
-	{ 0xa13, 0xa28 },
-	{ 0xa2a, 0xa30 },
-	{ 0xa32, 0xa33 },
-	{ 0xa35, 0xa36 },
-	{ 0xa38, 0xa39 },
-	{ 0xa59, 0xa5c },
-	{ 0xa5e, 0xa5e },
-	{ 0xa72, 0xa74 },
-	{ 0xa85, 0xa8d },
-	{ 0xa8f, 0xa91 },
-	{ 0xa93, 0xaa8 },
-	{ 0xaaa, 0xab0 },
-	{ 0xab2, 0xab3 },
-	{ 0xab5, 0xab9 },
-	{ 0xabd, 0xabd },
-	{ 0xad0, 0xad0 },
-	{ 0xae0, 0xae1 },
-	{ 0xaf9, 0xaf9 },
-	{ 0xb05, 0xb0c },
-	{ 0xb0f, 0xb10 },
-	{ 0xb13, 0xb28 },
-	{ 0xb2a, 0xb30 },
-	{ 0xb32, 0xb33 },
-	{ 0xb35, 0xb39 },
-	{ 0xb3d, 0xb3d },
-	{ 0xb5c, 0xb5d },
-	{ 0xb5f, 0xb61 },
-	{ 0xb71, 0xb71 },
-	{ 0xb83, 0xb83 },
-	{ 0xb85, 0xb8a },
-	{ 0xb8e, 0xb90 },
-	{ 0xb92, 0xb95 },
-	{ 0xb99, 0xb9a },
-	{ 0xb9c, 0xb9c },
-	{ 0xb9e, 0xb9f },
-	{ 0xba3, 0xba4 },
-	{ 0xba8, 0xbaa },
-	{ 0xbae, 0xbb9 },
-	{ 0xbd0, 0xbd0 },
-	{ 0xc05, 0xc0c },
-	{ 0xc0e, 0xc10 },
-	{ 0xc12, 0xc28 },
-	{ 0xc2a, 0xc39 },
-	{ 0xc3d, 0xc3d },
-	{ 0xc58, 0xc5a },
-	{ 0xc5c, 0xc5d },
-	{ 0xc60, 0xc61 },
-	{ 0xc80, 0xc80 },
-	{ 0xc85, 0xc8c },
-	{ 0xc8e, 0xc90 },
-	{ 0xc92, 0xca8 },
-	{ 0xcaa, 0xcb3 },
-	{ 0xcb5, 0xcb9 },
-	{ 0xcbd, 0xcbd },
-	{ 0xcdc, 0xcde },
-	{ 0xce0, 0xce1 },
-	{ 0xcf1, 0xcf2 },
-	{ 0xd04, 0xd0c },
-	{ 0xd0e, 0xd10 },
-	{ 0xd12, 0xd3a },
-	{ 0xd3d, 0xd3d },
-	{ 0xd4e, 0xd4e },
-	{ 0xd54, 0xd56 },
-	{ 0xd5f, 0xd61 },
-	{ 0xd7a, 0xd7f },
-	{ 0xd85, 0xd96 },
-	{ 0xd9a, 0xdb1 },
-	{ 0xdb3, 0xdbb },
-	{ 0xdbd, 0xdbd },
-	{ 0xdc0, 0xdc6 },
-	{ 0xe01, 0xe30 },
-	{ 0xe32, 0xe32 },
-	{ 0xe40, 0xe46 },
-	{ 0xe81, 0xe82 },
-	{ 0xe84, 0xe84 },
-	{ 0xe86, 0xe8a },
-	{ 0xe8c, 0xea3 },
-	{ 0xea5, 0xea5 },
-	{ 0xea7, 0xeb0 },
-	{ 0xeb2, 0xeb2 },
-	{ 0xebd, 0xebd },
-	{ 0xec0, 0xec4 },
-	{ 0xec6, 0xec6 },
-	{ 0xedc, 0xedf },
-	{ 0xf00, 0xf00 },
-	{ 0xf40, 0xf47 },
-	{ 0xf49, 0xf6c },
-	{ 0xf88, 0xf8c },
-	{ 0x1000, 0x102a },
-	{ 0x103f, 0x103f },
-	{ 0x1050, 0x1055 },
-	{ 0x105a, 0x105d },
-	{ 0x1061, 0x1061 },
-	{ 0x1065, 0x1066 },
-	{ 0x106e, 0x1070 },
-	{ 0x1075, 0x1081 },
-	{ 0x108e, 0x108e },
-	{ 0x10a0, 0x10c5 },
-	{ 0x10c7, 0x10c7 },
-	{ 0x10cd, 0x10cd },
-	{ 0x10d0, 0x10fa },
-	{ 0x10fc, 0x1248 },
-	{ 0x124a, 0x124d },
-	{ 0x1250, 0x1256 },
-	{ 0x1258, 0x1258 },
-	{ 0x125a, 0x125d },
-	{ 0x1260, 0x1288 },
-	{ 0x128a, 0x128d },
-	{ 0x1290, 0x12b0 },
-	{ 0x12b2, 0x12b5 },
-	{ 0x12b8, 0x12be },
-	{ 0x12c0, 0x12c0 },
-	{ 0x12c2, 0x12c5 },
-	{ 0x12c8, 0x12d6 },
-	{ 0x12d8, 0x1310 },
-	{ 0x1312, 0x1315 },
-	{ 0x1318, 0x135a },
-	{ 0x1380, 0x138f },
-	{ 0x13a0, 0x13f5 },
-	{ 0x13f8, 0x13fd },
-	{ 0x1401, 0x166c },
-	{ 0x166f, 0x167f },
-	{ 0x1681, 0x169a },
-	{ 0x16a0, 0x16ea },
-	{ 0x16ee, 0x16f8 },
-	{ 0x1700, 0x1711 },
-	{ 0x171f, 0x1731 },
-	{ 0x1740, 0x1751 },
-	{ 0x1760, 0x176c },
-	{ 0x176e, 0x1770 },
-	{ 0x1780, 0x17b3 },
-	{ 0x17d7, 0x17d7 },
-	{ 0x17dc, 0x17dc },
-	{ 0x1820, 0x1878 },
-	{ 0x1880, 0x18a8 },
-	{ 0x18aa, 0x18aa },
-	{ 0x18b0, 0x18f5 },
-	{ 0x1900, 0x191e },
-	{ 0x1950, 0x196d },
-	{ 0x1970, 0x1974 },
-	{ 0x1980, 0x19ab },
-	{ 0x19b0, 0x19c9 },
-	{ 0x1a00, 0x1a16 },
-	{ 0x1a20, 0x1a54 },
-	{ 0x1aa7, 0x1aa7 },
-	{ 0x1b05, 0x1b33 },
-	{ 0x1b45, 0x1b4c },
-	{ 0x1b83, 0x1ba0 },
-	{ 0x1bae, 0x1baf },
-	{ 0x1bba, 0x1be5 },
-	{ 0x1c00, 0x1c23 },
-	{ 0x1c4d, 0x1c4f },
-	{ 0x1c5a, 0x1c7d },
-	{ 0x1c80, 0x1c8a },
-	{ 0x1c90, 0x1cba },
-	{ 0x1cbd, 0x1cbf },
-	{ 0x1ce9, 0x1cec },
-	{ 0x1cee, 0x1cf3 },
-	{ 0x1cf5, 0x1cf6 },
-	{ 0x1cfa, 0x1cfa },
-	{ 0x1d00, 0x1dbf },
-	{ 0x1e00, 0x1f15 },
-	{ 0x1f18, 0x1f1d },
-	{ 0x1f20, 0x1f45 },
-	{ 0x1f48, 0x1f4d },
-	{ 0x1f50, 0x1f57 },
-	{ 0x1f59, 0x1f59 },
-	{ 0x1f5b, 0x1f5b },
-	{ 0x1f5d, 0x1f5d },
-	{ 0x1f5f, 0x1f7d },
-	{ 0x1f80, 0x1fb4 },
-	{ 0x1fb6, 0x1fbc },
-	{ 0x1fbe, 0x1fbe },
-	{ 0x1fc2, 0x1fc4 },
-	{ 0x1fc6, 0x1fcc },
-	{ 0x1fd0, 0x1fd3 },
-	{ 0x1fd6, 0x1fdb },
-	{ 0x1fe0, 0x1fec },
-	{ 0x1ff2, 0x1ff4 },
-	{ 0x1ff6, 0x1ffc },
-	{ 0x2071, 0x2071 },
-	{ 0x207f, 0x207f },
-	{ 0x2090, 0x209c },
-	{ 0x2102, 0x2102 },
-	{ 0x2107, 0x2107 },
-	{ 0x210a, 0x2113 },
-	{ 0x2115, 0x2115 },
-	{ 0x2118, 0x211d },
-	{ 0x2124, 0x2124 },
-	{ 0x2126, 0x2126 },
-	{ 0x2128, 0x2128 },
-	{ 0x212a, 0x2139 },
-	{ 0x213c, 0x213f },
-	{ 0x2145, 0x2149 },
-	{ 0x214e, 0x214e },
-	{ 0x2160, 0x2188 },
-	{ 0x2c00, 0x2ce4 },
-	{ 0x2ceb, 0x2cee },
-	{ 0x2cf2, 0x2cf3 },
-	{ 0x2d00, 0x2d25 },
-	{ 0x2d27, 0x2d27 },
-	{ 0x2d2d, 0x2d2d },
-	{ 0x2d30, 0x2d67 },
-	{ 0x2d6f, 0x2d6f },
-	{ 0x2d80, 0x2d96 },
-	{ 0x2da0, 0x2da6 },
-	{ 0x2da8, 0x2dae },
-	{ 0x2db0, 0x2db6 },
-	{ 0x2db8, 0x2dbe },
-	{ 0x2dc0, 0x2dc6 },
-	{ 0x2dc8, 0x2dce },
-	{ 0x2dd0, 0x2dd6 },
-	{ 0x2dd8, 0x2dde },
-	{ 0x3005, 0x3007 },
-	{ 0x3021, 0x3029 },
-	{ 0x3031, 0x3035 },
-	{ 0x3038, 0x303c },
-	{ 0x3041, 0x3096 },
-	{ 0x309d, 0x309f },
-	{ 0x30a1, 0x30fa },
-	{ 0x30fc, 0x30ff },
-	{ 0x3105, 0x312f },
-	{ 0x3131, 0x318e },
-	{ 0x31a0, 0x31bf },
-	{ 0x31f0, 0x31ff },
-	{ 0x3400, 0x4dbf },
-	{ 0x4e00, 0xa48c },
-	{ 0xa4d0, 0xa4fd },
-	{ 0xa500, 0xa60c },
-	{ 0xa610, 0xa61f },
-	{ 0xa62a, 0xa62b },
-	{ 0xa640, 0xa66e },
-	{ 0xa67f, 0xa69d },
-	{ 0xa6a0, 0xa6ef },
-	{ 0xa717, 0xa71f },
-	{ 0xa722, 0xa788 },
-	{ 0xa78b, 0xa7dc },
-	{ 0xa7f1, 0xa801 },
-	{ 0xa803, 0xa805 },
-	{ 0xa807, 0xa80a },
-	{ 0xa80c, 0xa822 },
-	{ 0xa840, 0xa873 },
-	{ 0xa882, 0xa8b3 },
-	{ 0xa8f2, 0xa8f7 },
-	{ 0xa8fb, 0xa8fb },
-	{ 0xa8fd, 0xa8fe },
-	{ 0xa90a, 0xa925 },
-	{ 0xa930, 0xa946 },
-	{ 0xa960, 0xa97c },
-	{ 0xa984, 0xa9b2 },
-	{ 0xa9cf, 0xa9cf },
-	{ 0xa9e0, 0xa9e4 },
-	{ 0xa9e6, 0xa9ef },
-	{ 0xa9fa, 0xa9fe },
-	{ 0xaa00, 0xaa28 },
-	{ 0xaa40, 0xaa42 },
-	{ 0xaa44, 0xaa4b },
-	{ 0xaa60, 0xaa76 },
-	{ 0xaa7a, 0xaa7a },
-	{ 0xaa7e, 0xaaaf },
-	{ 0xaab1, 0xaab1 },
-	{ 0xaab5, 0xaab6 },
-	{ 0xaab9, 0xaabd },
-	{ 0xaac0, 0xaac0 },
-	{ 0xaac2, 0xaac2 },
-	{ 0xaadb, 0xaadd },
-	{ 0xaae0, 0xaaea },
-	{ 0xaaf2, 0xaaf4 },
-	{ 0xab01, 0xab06 },
-	{ 0xab09, 0xab0e },
-	{ 0xab11, 0xab16 },
-	{ 0xab20, 0xab26 },
-	{ 0xab28, 0xab2e },
-	{ 0xab30, 0xab5a },
-	{ 0xab5c, 0xab69 },
-	{ 0xab70, 0xabe2 },
-	{ 0xac00, 0xd7a3 },
-	{ 0xd7b0, 0xd7c6 },
-	{ 0xd7cb, 0xd7fb },
-	{ 0xf900, 0xfa6d },
-	{ 0xfa70, 0xfad9 },
-	{ 0xfb00, 0xfb06 },
-	{ 0xfb13, 0xfb17 },
-	{ 0xfb1d, 0xfb1d },
-	{ 0xfb1f, 0xfb28 },
-	{ 0xfb2a, 0xfb36 },
-	{ 0xfb38, 0xfb3c },
-	{ 0xfb3e, 0xfb3e },
-	{ 0xfb40, 0xfb41 },
-	{ 0xfb43, 0xfb44 },
-	{ 0xfb46, 0xfbb1 },
-	{ 0xfbd3, 0xfc5d },
-	{ 0xfc64, 0xfd3d },
-	{ 0xfd50, 0xfd8f },
-	{ 0xfd92, 0xfdc7 },
-	{ 0xfdf0, 0xfdf9 },
-	{ 0xfe71, 0xfe71 },
-	{ 0xfe73, 0xfe73 },
-	{ 0xfe77, 0xfe77 },
-	{ 0xfe79, 0xfe79 },
-	{ 0xfe7b, 0xfe7b },
-	{ 0xfe7d, 0xfe7d },
-	{ 0xfe7f, 0xfefc },
-	{ 0xff21, 0xff3a },
-	{ 0xff41, 0xff5a },
-	{ 0xff66, 0xff9d },
-	{ 0xffa0, 0xffbe },
-	{ 0xffc2, 0xffc7 },
-	{ 0xffca, 0xffcf },
-	{ 0xffd2, 0xffd7 },
-	{ 0xffda, 0xffdc },
-	{ 0x10000, 0x1000b },
-	{ 0x1000d, 0x10026 },
-	{ 0x10028, 0x1003a },
-	{ 0x1003c, 0x1003d },
-	{ 0x1003f, 0x1004d },
-	{ 0x10050, 0x1005d },
-	{ 0x10080, 0x100fa },
-	{ 0x10140, 0x10174 },
-	{ 0x10280, 0x1029c },
-	{ 0x102a0, 0x102d0 },
-	{ 0x10300, 0x1031f },
-	{ 0x1032d, 0x1034a },
-	{ 0x10350, 0x10375 },
-	{ 0x10380, 0x1039d },
-	{ 0x103a0, 0x103c3 },
-	{ 0x103c8, 0x103cf },
-	{ 0x103d1, 0x103d5 },
-	{ 0x10400, 0x1049d },
-	{ 0x104b0, 0x104d3 },
-	{ 0x104d8, 0x104fb },
-	{ 0x10500, 0x10527 },
-	{ 0x10530, 0x10563 },
-	{ 0x10570, 0x1057a },
-	{ 0x1057c, 0x1058a },
-	{ 0x1058c, 0x10592 },
-	{ 0x10594, 0x10595 },
-	{ 0x10597, 0x105a1 },
-	{ 0x105a3, 0x105b1 },
-	{ 0x105b3, 0x105b9 },
-	{ 0x105bb, 0x105bc },
-	{ 0x105c0, 0x105f3 },
-	{ 0x10600, 0x10736 },
-	{ 0x10740, 0x10755 },
-	{ 0x10760, 0x10767 },
-	{ 0x10780, 0x10785 },
-	{ 0x10787, 0x107b0 },
-	{ 0x107b2, 0x107ba },
-	{ 0x10800, 0x10805 },
-	{ 0x10808, 0x10808 },
-	{ 0x1080a, 0x10835 },
-	{ 0x10837, 0x10838 },
-	{ 0x1083c, 0x1083c },
-	{ 0x1083f, 0x10855 },
-	{ 0x10860, 0x10876 },
-	{ 0x10880, 0x1089e },
-	{ 0x108e0, 0x108f2 },
-	{ 0x108f4, 0x108f5 },
-	{ 0x10900, 0x10915 },
-	{ 0x10920, 0x10939 },
-	{ 0x10940, 0x10959 },
-	{ 0x10980, 0x109b7 },
-	{ 0x109be, 0x109bf },
-	{ 0x10a00, 0x10a00 },
-	{ 0x10a10, 0x10a13 },
-	{ 0x10a15, 0x10a17 },
-	{ 0x10a19, 0x10a35 },
-	{ 0x10a60, 0x10a7c },
-	{ 0x10a80, 0x10a9c },
-	{ 0x10ac0, 0x10ac7 },
-	{ 0x10ac9, 0x10ae4 },
-	{ 0x10b00, 0x10b35 },
-	{ 0x10b40, 0x10b55 },
-	{ 0x10b60, 0x10b72 },
-	{ 0x10b80, 0x10b91 },
-	{ 0x10c00, 0x10c48 },
-	{ 0x10c80, 0x10cb2 },
-	{ 0x10cc0, 0x10cf2 },
-	{ 0x10d00, 0x10d23 },
-	{ 0x10d4a, 0x10d65 },
-	{ 0x10d6f, 0x10d85 },
-	{ 0x10e80, 0x10ea9 },
-	{ 0x10eb0, 0x10eb1 },
-	{ 0x10ec2, 0x10ec7 },
-	{ 0x10f00, 0x10f1c },
-	{ 0x10f27, 0x10f27 },
-	{ 0x10f30, 0x10f45 },
-	{ 0x10f70, 0x10f81 },
-	{ 0x10fb0, 0x10fc4 },
-	{ 0x10fe0, 0x10ff6 },
-	{ 0x11003, 0x11037 },
-	{ 0x11071, 0x11072 },
-	{ 0x11075, 0x11075 },
-	{ 0x11083, 0x110af },
-	{ 0x110d0, 0x110e8 },
-	{ 0x11103, 0x11126 },
-	{ 0x11144, 0x11144 },
-	{ 0x11147, 0x11147 },
-	{ 0x11150, 0x11172 },
-	{ 0x11176, 0x11176 },
-	{ 0x11183, 0x111b2 },
-	{ 0x111c1, 0x111c4 },
-	{ 0x111da, 0x111da },
-	{ 0x111dc, 0x111dc },
-	{ 0x11200, 0x11211 },
-	{ 0x11213, 0x1122b },
-	{ 0x1123f, 0x11240 },
-	{ 0x11280, 0x11286 },
-	{ 0x11288, 0x11288 },
-	{ 0x1128a, 0x1128d },
-	{ 0x1128f, 0x1129d },
-	{ 0x1129f, 0x112a8 },
-	{ 0x112b0, 0x112de },
-	{ 0x11305, 0x1130c },
-	{ 0x1130f, 0x11310 },
-	{ 0x11313, 0x11328 },
-	{ 0x1132a, 0x11330 },
-	{ 0x11332, 0x11333 },
-	{ 0x11335, 0x11339 },
-	{ 0x1133d, 0x1133d },
-	{ 0x11350, 0x11350 },
-	{ 0x1135d, 0x11361 },
-	{ 0x11380, 0x11389 },
-	{ 0x1138b, 0x1138b },
-	{ 0x1138e, 0x1138e },
-	{ 0x11390, 0x113b5 },
-	{ 0x113b7, 0x113b7 },
-	{ 0x113d1, 0x113d1 },
-	{ 0x113d3, 0x113d3 },
-	{ 0x11400, 0x11434 },
-	{ 0x11447, 0x1144a },
-	{ 0x1145f, 0x11461 },
-	{ 0x11480, 0x114af },
-	{ 0x114c4, 0x114c5 },
-	{ 0x114c7, 0x114c7 },
-	{ 0x11580, 0x115ae },
-	{ 0x115d8, 0x115db },
-	{ 0x11600, 0x1162f },
-	{ 0x11644, 0x11644 },
-	{ 0x11680, 0x116aa },
-	{ 0x116b8, 0x116b8 },
-	{ 0x11700, 0x1171a },
-	{ 0x11740, 0x11746 },
-	{ 0x11800, 0x1182b },
-	{ 0x118a0, 0x118df },
-	{ 0x118ff, 0x11906 },
-	{ 0x11909, 0x11909 },
-	{ 0x1190c, 0x11913 },
-	{ 0x11915, 0x11916 },
-	{ 0x11918, 0x1192f },
-	{ 0x1193f, 0x1193f },
-	{ 0x11941, 0x11941 },
-	{ 0x119a0, 0x119a7 },
-	{ 0x119aa, 0x119d0 },
-	{ 0x119e1, 0x119e1 },
-	{ 0x119e3, 0x119e3 },
-	{ 0x11a00, 0x11a00 },
-	{ 0x11a0b, 0x11a32 },
-	{ 0x11a3a, 0x11a3a },
-	{ 0x11a50, 0x11a50 },
-	{ 0x11a5c, 0x11a89 },
-	{ 0x11a9d, 0x11a9d },
-	{ 0x11ab0, 0x11af8 },
-	{ 0x11bc0, 0x11be0 },
-	{ 0x11c00, 0x11c08 },
-	{ 0x11c0a, 0x11c2e },
-	{ 0x11c40, 0x11c40 },
-	{ 0x11c72, 0x11c8f },
-	{ 0x11d00, 0x11d06 },
-	{ 0x11d08, 0x11d09 },
-	{ 0x11d0b, 0x11d30 },
-	{ 0x11d46, 0x11d46 },
-	{ 0x11d60, 0x11d65 },
-	{ 0x11d67, 0x11d68 },
-	{ 0x11d6a, 0x11d89 },
-	{ 0x11d98, 0x11d98 },
-	{ 0x11db0, 0x11ddb },
-	{ 0x11ee0, 0x11ef2 },
-	{ 0x11f02, 0x11f02 },
-	{ 0x11f04, 0x11f10 },
-	{ 0x11f12, 0x11f33 },
-	{ 0x11fb0, 0x11fb0 },
-	{ 0x12000, 0x12399 },
-	{ 0x12400, 0x1246e },
-	{ 0x12480, 0x12543 },
-	{ 0x12f90, 0x12ff0 },
-	{ 0x13000, 0x1342f },
-	{ 0x13441, 0x13446 },
-	{ 0x13460, 0x143fa },
-	{ 0x14400, 0x14646 },
-	{ 0x16100, 0x1611d },
-	{ 0x16800, 0x16a38 },
-	{ 0x16a40, 0x16a5e },
-	{ 0x16a70, 0x16abe },
-	{ 0x16ad0, 0x16aed },
-	{ 0x16b00, 0x16b2f },
-	{ 0x16b40, 0x16b43 },
-	{ 0x16b63, 0x16b77 },
-	{ 0x16b7d, 0x16b8f },
-	{ 0x16d40, 0x16d6c },
-	{ 0x16e40, 0x16e7f },
-	{ 0x16ea0, 0x16eb8 },
-	{ 0x16ebb, 0x16ed3 },
-	{ 0x16f00, 0x16f4a },
-	{ 0x16f50, 0x16f50 },
-	{ 0x16f93, 0x16f9f },
-	{ 0x16fe0, 0x16fe1 },
-	{ 0x16fe3, 0x16fe3 },
-	{ 0x16ff2, 0x16ff6 },
-	{ 0x17000, 0x18cd5 },
-	{ 0x18cff, 0x18d1e },
-	{ 0x18d80, 0x18df2 },
-	{ 0x1aff0, 0x1aff3 },
-	{ 0x1aff5, 0x1affb },
-	{ 0x1affd, 0x1affe },
-	{ 0x1b000, 0x1b122 },
-	{ 0x1b132, 0x1b132 },
-	{ 0x1b150, 0x1b152 },
-	{ 0x1b155, 0x1b155 },
-	{ 0x1b164, 0x1b167 },
-	{ 0x1b170, 0x1b2fb },
-	{ 0x1bc00, 0x1bc6a },
-	{ 0x1bc70, 0x1bc7c },
-	{ 0x1bc80, 0x1bc88 },
-	{ 0x1bc90, 0x1bc99 },
-	{ 0x1d400, 0x1d454 },
-	{ 0x1d456, 0x1d49c },
-	{ 0x1d49e, 0x1d49f },
-	{ 0x1d4a2, 0x1d4a2 },
-	{ 0x1d4a5, 0x1d4a6 },
-	{ 0x1d4a9, 0x1d4ac },
-	{ 0x1d4ae, 0x1d4b9 },
-	{ 0x1d4bb, 0x1d4bb },
-	{ 0x1d4bd, 0x1d4c3 },
-	{ 0x1d4c5, 0x1d505 },
-	{ 0x1d507, 0x1d50a },
-	{ 0x1d50d, 0x1d514 },
-	{ 0x1d516, 0x1d51c },
-	{ 0x1d51e, 0x1d539 },
-	{ 0x1d53b, 0x1d53e },
-	{ 0x1d540, 0x1d544 },
-	{ 0x1d546, 0x1d546 },
-	{ 0x1d54a, 0x1d550 },
-	{ 0x1d552, 0x1d6a5 },
-	{ 0x1d6a8, 0x1d6c0 },
-	{ 0x1d6c2, 0x1d6da },
-	{ 0x1d6dc, 0x1d6fa },
-	{ 0x1d6fc, 0x1d714 },
-	{ 0x1d716, 0x1d734 },
-	{ 0x1d736, 0x1d74e },
-	{ 0x1d750, 0x1d76e },
-	{ 0x1d770, 0x1d788 },
-	{ 0x1d78a, 0x1d7a8 },
-	{ 0x1d7aa, 0x1d7c2 },
-	{ 0x1d7c4, 0x1d7cb },
-	{ 0x1df00, 0x1df1e },
-	{ 0x1df25, 0x1df2a },
-	{ 0x1e030, 0x1e06d },
-	{ 0x1e100, 0x1e12c },
-	{ 0x1e137, 0x1e13d },
-	{ 0x1e14e, 0x1e14e },
-	{ 0x1e290, 0x1e2ad },
-	{ 0x1e2c0, 0x1e2eb },
-	{ 0x1e4d0, 0x1e4eb },
-	{ 0x1e5d0, 0x1e5ed },
-	{ 0x1e5f0, 0x1e5f0 },
-	{ 0x1e6c0, 0x1e6de },
-	{ 0x1e6e0, 0x1e6e2 },
-	{ 0x1e6e4, 0x1e6e5 },
-	{ 0x1e6e7, 0x1e6ed },
-	{ 0x1e6f0, 0x1e6f4 },
-	{ 0x1e6fe, 0x1e6ff },
-	{ 0x1e7e0, 0x1e7e6 },
-	{ 0x1e7e8, 0x1e7eb },
-	{ 0x1e7ed, 0x1e7ee },
-	{ 0x1e7f0, 0x1e7fe },
-	{ 0x1e800, 0x1e8c4 },
-	{ 0x1e900, 0x1e943 },
-	{ 0x1e94b, 0x1e94b },
-	{ 0x1ee00, 0x1ee03 },
-	{ 0x1ee05, 0x1ee1f },
-	{ 0x1ee21, 0x1ee22 },
-	{ 0x1ee24, 0x1ee24 },
-	{ 0x1ee27, 0x1ee27 },
-	{ 0x1ee29, 0x1ee32 },
-	{ 0x1ee34, 0x1ee37 },
-	{ 0x1ee39, 0x1ee39 },
-	{ 0x1ee3b, 0x1ee3b },
-	{ 0x1ee42, 0x1ee42 },
-	{ 0x1ee47, 0x1ee47 },
-	{ 0x1ee49, 0x1ee49 },
-	{ 0x1ee4b, 0x1ee4b },
-	{ 0x1ee4d, 0x1ee4f },
-	{ 0x1ee51, 0x1ee52 },
-	{ 0x1ee54, 0x1ee54 },
-	{ 0x1ee57, 0x1ee57 },
-	{ 0x1ee59, 0x1ee59 },
-	{ 0x1ee5b, 0x1ee5b },
-	{ 0x1ee5d, 0x1ee5d },
-	{ 0x1ee5f, 0x1ee5f },
-	{ 0x1ee61, 0x1ee62 },
-	{ 0x1ee64, 0x1ee64 },
-	{ 0x1ee67, 0x1ee6a },
-	{ 0x1ee6c, 0x1ee72 },
-	{ 0x1ee74, 0x1ee77 },
-	{ 0x1ee79, 0x1ee7c },
-	{ 0x1ee7e, 0x1ee7e },
-	{ 0x1ee80, 0x1ee89 },
-	{ 0x1ee8b, 0x1ee9b },
-	{ 0x1eea1, 0x1eea3 },
-	{ 0x1eea5, 0x1eea9 },
-	{ 0x1eeab, 0x1eebb },
-	{ 0x20000, 0x2a6df },
-	{ 0x2a700, 0x2b81d },
-	{ 0x2b820, 0x2cead },
-	{ 0x2ceb0, 0x2ebe0 },
-	{ 0x2ebf0, 0x2ee5d },
-	{ 0x2f800, 0x2fa1d },
-	{ 0x30000, 0x3134a },
-	{ 0x31350, 0x33479 },
-};
-
-const int xid_continue_size = 806;
-const CharRange xid_continue[xid_continue_size] = {
-	{ 0x30, 0x39 },
-	{ 0x41, 0x5a },
-	{ 0x5f, 0x5f },
-	{ 0x61, 0x7a },
-	{ 0xaa, 0xaa },
-	{ 0xb5, 0xb5 },
-	{ 0xb7, 0xb7 },
-	{ 0xba, 0xba },
-	{ 0xc0, 0xd6 },
-	{ 0xd8, 0xf6 },
-	{ 0xf8, 0x2c1 },
-	{ 0x2c6, 0x2d1 },
-	{ 0x2e0, 0x2e4 },
-	{ 0x2ec, 0x2ec },
-	{ 0x2ee, 0x2ee },
-	{ 0x300, 0x374 },
-	{ 0x376, 0x377 },
-	{ 0x37b, 0x37d },
-	{ 0x37f, 0x37f },
-	{ 0x386, 0x38a },
-	{ 0x38c, 0x38c },
-	{ 0x38e, 0x3a1 },
-	{ 0x3a3, 0x3f5 },
-	{ 0x3f7, 0x481 },
-	{ 0x483, 0x487 },
-	{ 0x48a, 0x52f },
-	{ 0x531, 0x556 },
-	{ 0x559, 0x559 },
-	{ 0x560, 0x588 },
-	{ 0x591, 0x5bd },
-	{ 0x5bf, 0x5bf },
-	{ 0x5c1, 0x5c2 },
-	{ 0x5c4, 0x5c5 },
-	{ 0x5c7, 0x5c7 },
-	{ 0x5d0, 0x5ea },
-	{ 0x5ef, 0x5f2 },
-	{ 0x610, 0x61a },
-	{ 0x620, 0x669 },
-	{ 0x66e, 0x6d3 },
-	{ 0x6d5, 0x6dc },
-	{ 0x6df, 0x6e8 },
-	{ 0x6ea, 0x6fc },
-	{ 0x6ff, 0x6ff },
-	{ 0x710, 0x74a },
-	{ 0x74d, 0x7b1 },
-	{ 0x7c0, 0x7f5 },
-	{ 0x7fa, 0x7fa },
-	{ 0x7fd, 0x7fd },
-	{ 0x800, 0x82d },
-	{ 0x840, 0x85b },
-	{ 0x860, 0x86a },
-	{ 0x870, 0x887 },
-	{ 0x889, 0x88f },
-	{ 0x897, 0x8e1 },
-	{ 0x8e3, 0x963 },
-	{ 0x966, 0x96f },
-	{ 0x971, 0x983 },
-	{ 0x985, 0x98c },
-	{ 0x98f, 0x990 },
-	{ 0x993, 0x9a8 },
-	{ 0x9aa, 0x9b0 },
-	{ 0x9b2, 0x9b2 },
-	{ 0x9b6, 0x9b9 },
-	{ 0x9bc, 0x9c4 },
-	{ 0x9c7, 0x9c8 },
-	{ 0x9cb, 0x9ce },
-	{ 0x9d7, 0x9d7 },
-	{ 0x9dc, 0x9dd },
-	{ 0x9df, 0x9e3 },
-	{ 0x9e6, 0x9f1 },
-	{ 0x9fc, 0x9fc },
-	{ 0x9fe, 0x9fe },
-	{ 0xa01, 0xa03 },
-	{ 0xa05, 0xa0a },
-	{ 0xa0f, 0xa10 },
-	{ 0xa13, 0xa28 },
-	{ 0xa2a, 0xa30 },
-	{ 0xa32, 0xa33 },
-	{ 0xa35, 0xa36 },
-	{ 0xa38, 0xa39 },
-	{ 0xa3c, 0xa3c },
-	{ 0xa3e, 0xa42 },
-	{ 0xa47, 0xa48 },
-	{ 0xa4b, 0xa4d },
-	{ 0xa51, 0xa51 },
-	{ 0xa59, 0xa5c },
-	{ 0xa5e, 0xa5e },
-	{ 0xa66, 0xa75 },
-	{ 0xa81, 0xa83 },
-	{ 0xa85, 0xa8d },
-	{ 0xa8f, 0xa91 },
-	{ 0xa93, 0xaa8 },
-	{ 0xaaa, 0xab0 },
-	{ 0xab2, 0xab3 },
-	{ 0xab5, 0xab9 },
-	{ 0xabc, 0xac5 },
-	{ 0xac7, 0xac9 },
-	{ 0xacb, 0xacd },
-	{ 0xad0, 0xad0 },
-	{ 0xae0, 0xae3 },
-	{ 0xae6, 0xaef },
-	{ 0xaf9, 0xaff },
-	{ 0xb01, 0xb03 },
-	{ 0xb05, 0xb0c },
-	{ 0xb0f, 0xb10 },
-	{ 0xb13, 0xb28 },
-	{ 0xb2a, 0xb30 },
-	{ 0xb32, 0xb33 },
-	{ 0xb35, 0xb39 },
-	{ 0xb3c, 0xb44 },
-	{ 0xb47, 0xb48 },
-	{ 0xb4b, 0xb4d },
-	{ 0xb55, 0xb57 },
-	{ 0xb5c, 0xb5d },
-	{ 0xb5f, 0xb63 },
-	{ 0xb66, 0xb6f },
-	{ 0xb71, 0xb71 },
-	{ 0xb82, 0xb83 },
-	{ 0xb85, 0xb8a },
-	{ 0xb8e, 0xb90 },
-	{ 0xb92, 0xb95 },
-	{ 0xb99, 0xb9a },
-	{ 0xb9c, 0xb9c },
-	{ 0xb9e, 0xb9f },
-	{ 0xba3, 0xba4 },
-	{ 0xba8, 0xbaa },
-	{ 0xbae, 0xbb9 },
-	{ 0xbbe, 0xbc2 },
-	{ 0xbc6, 0xbc8 },
-	{ 0xbca, 0xbcd },
-	{ 0xbd0, 0xbd0 },
-	{ 0xbd7, 0xbd7 },
-	{ 0xbe6, 0xbef },
-	{ 0xc00, 0xc0c },
-	{ 0xc0e, 0xc10 },
-	{ 0xc12, 0xc28 },
-	{ 0xc2a, 0xc39 },
-	{ 0xc3c, 0xc44 },
-	{ 0xc46, 0xc48 },
-	{ 0xc4a, 0xc4d },
-	{ 0xc55, 0xc56 },
-	{ 0xc58, 0xc5a },
-	{ 0xc5c, 0xc5d },
-	{ 0xc60, 0xc63 },
-	{ 0xc66, 0xc6f },
-	{ 0xc80, 0xc83 },
-	{ 0xc85, 0xc8c },
-	{ 0xc8e, 0xc90 },
-	{ 0xc92, 0xca8 },
-	{ 0xcaa, 0xcb3 },
-	{ 0xcb5, 0xcb9 },
-	{ 0xcbc, 0xcc4 },
-	{ 0xcc6, 0xcc8 },
-	{ 0xcca, 0xccd },
-	{ 0xcd5, 0xcd6 },
-	{ 0xcdc, 0xcde },
-	{ 0xce0, 0xce3 },
-	{ 0xce6, 0xcef },
-	{ 0xcf1, 0xcf3 },
-	{ 0xd00, 0xd0c },
-	{ 0xd0e, 0xd10 },
-	{ 0xd12, 0xd44 },
-	{ 0xd46, 0xd48 },
-	{ 0xd4a, 0xd4e },
-	{ 0xd54, 0xd57 },
-	{ 0xd5f, 0xd63 },
-	{ 0xd66, 0xd6f },
-	{ 0xd7a, 0xd7f },
-	{ 0xd81, 0xd83 },
-	{ 0xd85, 0xd96 },
-	{ 0xd9a, 0xdb1 },
-	{ 0xdb3, 0xdbb },
-	{ 0xdbd, 0xdbd },
-	{ 0xdc0, 0xdc6 },
-	{ 0xdca, 0xdca },
-	{ 0xdcf, 0xdd4 },
-	{ 0xdd6, 0xdd6 },
-	{ 0xdd8, 0xddf },
-	{ 0xde6, 0xdef },
-	{ 0xdf2, 0xdf3 },
-	{ 0xe01, 0xe3a },
-	{ 0xe40, 0xe4e },
-	{ 0xe50, 0xe59 },
-	{ 0xe81, 0xe82 },
-	{ 0xe84, 0xe84 },
-	{ 0xe86, 0xe8a },
-	{ 0xe8c, 0xea3 },
-	{ 0xea5, 0xea5 },
-	{ 0xea7, 0xebd },
-	{ 0xec0, 0xec4 },
-	{ 0xec6, 0xec6 },
-	{ 0xec8, 0xece },
-	{ 0xed0, 0xed9 },
-	{ 0xedc, 0xedf },
-	{ 0xf00, 0xf00 },
-	{ 0xf18, 0xf19 },
-	{ 0xf20, 0xf29 },
-	{ 0xf35, 0xf35 },
-	{ 0xf37, 0xf37 },
-	{ 0xf39, 0xf39 },
-	{ 0xf3e, 0xf47 },
-	{ 0xf49, 0xf6c },
-	{ 0xf71, 0xf84 },
-	{ 0xf86, 0xf97 },
-	{ 0xf99, 0xfbc },
-	{ 0xfc6, 0xfc6 },
-	{ 0x1000, 0x1049 },
-	{ 0x1050, 0x109d },
-	{ 0x10a0, 0x10c5 },
-	{ 0x10c7, 0x10c7 },
-	{ 0x10cd, 0x10cd },
-	{ 0x10d0, 0x10fa },
-	{ 0x10fc, 0x1248 },
-	{ 0x124a, 0x124d },
-	{ 0x1250, 0x1256 },
-	{ 0x1258, 0x1258 },
-	{ 0x125a, 0x125d },
-	{ 0x1260, 0x1288 },
-	{ 0x128a, 0x128d },
-	{ 0x1290, 0x12b0 },
-	{ 0x12b2, 0x12b5 },
-	{ 0x12b8, 0x12be },
-	{ 0x12c0, 0x12c0 },
-	{ 0x12c2, 0x12c5 },
-	{ 0x12c8, 0x12d6 },
-	{ 0x12d8, 0x1310 },
-	{ 0x1312, 0x1315 },
-	{ 0x1318, 0x135a },
-	{ 0x135d, 0x135f },
-	{ 0x1369, 0x1371 },
-	{ 0x1380, 0x138f },
-	{ 0x13a0, 0x13f5 },
-	{ 0x13f8, 0x13fd },
-	{ 0x1401, 0x166c },
-	{ 0x166f, 0x167f },
-	{ 0x1681, 0x169a },
-	{ 0x16a0, 0x16ea },
-	{ 0x16ee, 0x16f8 },
-	{ 0x1700, 0x1715 },
-	{ 0x171f, 0x1734 },
-	{ 0x1740, 0x1753 },
-	{ 0x1760, 0x176c },
-	{ 0x176e, 0x1770 },
-	{ 0x1772, 0x1773 },
-	{ 0x1780, 0x17d3 },
-	{ 0x17d7, 0x17d7 },
-	{ 0x17dc, 0x17dd },
-	{ 0x17e0, 0x17e9 },
-	{ 0x180b, 0x180d },
-	{ 0x180f, 0x1819 },
-	{ 0x1820, 0x1878 },
-	{ 0x1880, 0x18aa },
-	{ 0x18b0, 0x18f5 },
-	{ 0x1900, 0x191e },
-	{ 0x1920, 0x192b },
-	{ 0x1930, 0x193b },
-	{ 0x1946, 0x196d },
-	{ 0x1970, 0x1974 },
-	{ 0x1980, 0x19ab },
-	{ 0x19b0, 0x19c9 },
-	{ 0x19d0, 0x19da },
-	{ 0x1a00, 0x1a1b },
-	{ 0x1a20, 0x1a5e },
-	{ 0x1a60, 0x1a7c },
-	{ 0x1a7f, 0x1a89 },
-	{ 0x1a90, 0x1a99 },
-	{ 0x1aa7, 0x1aa7 },
-	{ 0x1ab0, 0x1abd },
-	{ 0x1abf, 0x1add },
-	{ 0x1ae0, 0x1aeb },
-	{ 0x1b00, 0x1b4c },
-	{ 0x1b50, 0x1b59 },
-	{ 0x1b6b, 0x1b73 },
-	{ 0x1b80, 0x1bf3 },
-	{ 0x1c00, 0x1c37 },
-	{ 0x1c40, 0x1c49 },
-	{ 0x1c4d, 0x1c7d },
-	{ 0x1c80, 0x1c8a },
-	{ 0x1c90, 0x1cba },
-	{ 0x1cbd, 0x1cbf },
-	{ 0x1cd0, 0x1cd2 },
-	{ 0x1cd4, 0x1cfa },
-	{ 0x1d00, 0x1f15 },
-	{ 0x1f18, 0x1f1d },
-	{ 0x1f20, 0x1f45 },
-	{ 0x1f48, 0x1f4d },
-	{ 0x1f50, 0x1f57 },
-	{ 0x1f59, 0x1f59 },
-	{ 0x1f5b, 0x1f5b },
-	{ 0x1f5d, 0x1f5d },
-	{ 0x1f5f, 0x1f7d },
-	{ 0x1f80, 0x1fb4 },
-	{ 0x1fb6, 0x1fbc },
-	{ 0x1fbe, 0x1fbe },
-	{ 0x1fc2, 0x1fc4 },
-	{ 0x1fc6, 0x1fcc },
-	{ 0x1fd0, 0x1fd3 },
-	{ 0x1fd6, 0x1fdb },
-	{ 0x1fe0, 0x1fec },
-	{ 0x1ff2, 0x1ff4 },
-	{ 0x1ff6, 0x1ffc },
-	{ 0x200c, 0x200d },
-	{ 0x203f, 0x2040 },
-	{ 0x2054, 0x2054 },
-	{ 0x2071, 0x2071 },
-	{ 0x207f, 0x207f },
-	{ 0x2090, 0x209c },
-	{ 0x20d0, 0x20dc },
-	{ 0x20e1, 0x20e1 },
-	{ 0x20e5, 0x20f0 },
-	{ 0x2102, 0x2102 },
-	{ 0x2107, 0x2107 },
-	{ 0x210a, 0x2113 },
-	{ 0x2115, 0x2115 },
-	{ 0x2118, 0x211d },
-	{ 0x2124, 0x2124 },
-	{ 0x2126, 0x2126 },
-	{ 0x2128, 0x2128 },
-	{ 0x212a, 0x2139 },
-	{ 0x213c, 0x213f },
-	{ 0x2145, 0x2149 },
-	{ 0x214e, 0x214e },
-	{ 0x2160, 0x2188 },
-	{ 0x2c00, 0x2ce4 },
-	{ 0x2ceb, 0x2cf3 },
-	{ 0x2d00, 0x2d25 },
-	{ 0x2d27, 0x2d27 },
-	{ 0x2d2d, 0x2d2d },
-	{ 0x2d30, 0x2d67 },
-	{ 0x2d6f, 0x2d6f },
-	{ 0x2d7f, 0x2d96 },
-	{ 0x2da0, 0x2da6 },
-	{ 0x2da8, 0x2dae },
-	{ 0x2db0, 0x2db6 },
-	{ 0x2db8, 0x2dbe },
-	{ 0x2dc0, 0x2dc6 },
-	{ 0x2dc8, 0x2dce },
-	{ 0x2dd0, 0x2dd6 },
-	{ 0x2dd8, 0x2dde },
-	{ 0x2de0, 0x2dff },
-	{ 0x3005, 0x3007 },
-	{ 0x3021, 0x302f },
-	{ 0x3031, 0x3035 },
-	{ 0x3038, 0x303c },
-	{ 0x3041, 0x3096 },
-	{ 0x3099, 0x309a },
-	{ 0x309d, 0x309f },
-	{ 0x30a1, 0x30ff },
-	{ 0x3105, 0x312f },
-	{ 0x3131, 0x318e },
-	{ 0x31a0, 0x31bf },
-	{ 0x31f0, 0x31ff },
-	{ 0x3400, 0x4dbf },
-	{ 0x4e00, 0xa48c },
-	{ 0xa4d0, 0xa4fd },
-	{ 0xa500, 0xa60c },
-	{ 0xa610, 0xa62b },
-	{ 0xa640, 0xa66f },
-	{ 0xa674, 0xa67d },
-	{ 0xa67f, 0xa6f1 },
-	{ 0xa717, 0xa71f },
-	{ 0xa722, 0xa788 },
-	{ 0xa78b, 0xa7dc },
-	{ 0xa7f1, 0xa827 },
-	{ 0xa82c, 0xa82c },
-	{ 0xa840, 0xa873 },
-	{ 0xa880, 0xa8c5 },
-	{ 0xa8d0, 0xa8d9 },
-	{ 0xa8e0, 0xa8f7 },
-	{ 0xa8fb, 0xa8fb },
-	{ 0xa8fd, 0xa92d },
-	{ 0xa930, 0xa953 },
-	{ 0xa960, 0xa97c },
-	{ 0xa980, 0xa9c0 },
-	{ 0xa9cf, 0xa9d9 },
-	{ 0xa9e0, 0xa9fe },
-	{ 0xaa00, 0xaa36 },
-	{ 0xaa40, 0xaa4d },
-	{ 0xaa50, 0xaa59 },
-	{ 0xaa60, 0xaa76 },
-	{ 0xaa7a, 0xaac2 },
-	{ 0xaadb, 0xaadd },
-	{ 0xaae0, 0xaaef },
-	{ 0xaaf2, 0xaaf6 },
-	{ 0xab01, 0xab06 },
-	{ 0xab09, 0xab0e },
-	{ 0xab11, 0xab16 },
-	{ 0xab20, 0xab26 },
-	{ 0xab28, 0xab2e },
-	{ 0xab30, 0xab5a },
-	{ 0xab5c, 0xab69 },
-	{ 0xab70, 0xabea },
-	{ 0xabec, 0xabed },
-	{ 0xabf0, 0xabf9 },
-	{ 0xac00, 0xd7a3 },
-	{ 0xd7b0, 0xd7c6 },
-	{ 0xd7cb, 0xd7fb },
-	{ 0xf900, 0xfa6d },
-	{ 0xfa70, 0xfad9 },
-	{ 0xfb00, 0xfb06 },
-	{ 0xfb13, 0xfb17 },
-	{ 0xfb1d, 0xfb28 },
-	{ 0xfb2a, 0xfb36 },
-	{ 0xfb38, 0xfb3c },
-	{ 0xfb3e, 0xfb3e },
-	{ 0xfb40, 0xfb41 },
-	{ 0xfb43, 0xfb44 },
-	{ 0xfb46, 0xfbb1 },
-	{ 0xfbd3, 0xfc5d },
-	{ 0xfc64, 0xfd3d },
-	{ 0xfd50, 0xfd8f },
-	{ 0xfd92, 0xfdc7 },
-	{ 0xfdf0, 0xfdf9 },
-	{ 0xfe00, 0xfe0f },
-	{ 0xfe20, 0xfe2f },
-	{ 0xfe33, 0xfe34 },
-	{ 0xfe4d, 0xfe4f },
-	{ 0xfe71, 0xfe71 },
-	{ 0xfe73, 0xfe73 },
-	{ 0xfe77, 0xfe77 },
-	{ 0xfe79, 0xfe79 },
-	{ 0xfe7b, 0xfe7b },
-	{ 0xfe7d, 0xfe7d },
-	{ 0xfe7f, 0xfefc },
-	{ 0xff10, 0xff19 },
-	{ 0xff21, 0xff3a },
-	{ 0xff3f, 0xff3f },
-	{ 0xff41, 0xff5a },
-	{ 0xff65, 0xffbe },
-	{ 0xffc2, 0xffc7 },
-	{ 0xffca, 0xffcf },
-	{ 0xffd2, 0xffd7 },
-	{ 0xffda, 0xffdc },
-	{ 0x10000, 0x1000b },
-	{ 0x1000d, 0x10026 },
-	{ 0x10028, 0x1003a },
-	{ 0x1003c, 0x1003d },
-	{ 0x1003f, 0x1004d },
-	{ 0x10050, 0x1005d },
-	{ 0x10080, 0x100fa },
-	{ 0x10140, 0x10174 },
-	{ 0x101fd, 0x101fd },
-	{ 0x10280, 0x1029c },
-	{ 0x102a0, 0x102d0 },
-	{ 0x102e0, 0x102e0 },
-	{ 0x10300, 0x1031f },
-	{ 0x1032d, 0x1034a },
-	{ 0x10350, 0x1037a },
-	{ 0x10380, 0x1039d },
-	{ 0x103a0, 0x103c3 },
-	{ 0x103c8, 0x103cf },
-	{ 0x103d1, 0x103d5 },
-	{ 0x10400, 0x1049d },
-	{ 0x104a0, 0x104a9 },
-	{ 0x104b0, 0x104d3 },
-	{ 0x104d8, 0x104fb },
-	{ 0x10500, 0x10527 },
-	{ 0x10530, 0x10563 },
-	{ 0x10570, 0x1057a },
-	{ 0x1057c, 0x1058a },
-	{ 0x1058c, 0x10592 },
-	{ 0x10594, 0x10595 },
-	{ 0x10597, 0x105a1 },
-	{ 0x105a3, 0x105b1 },
-	{ 0x105b3, 0x105b9 },
-	{ 0x105bb, 0x105bc },
-	{ 0x105c0, 0x105f3 },
-	{ 0x10600, 0x10736 },
-	{ 0x10740, 0x10755 },
-	{ 0x10760, 0x10767 },
-	{ 0x10780, 0x10785 },
-	{ 0x10787, 0x107b0 },
-	{ 0x107b2, 0x107ba },
-	{ 0x10800, 0x10805 },
-	{ 0x10808, 0x10808 },
-	{ 0x1080a, 0x10835 },
-	{ 0x10837, 0x10838 },
-	{ 0x1083c, 0x1083c },
-	{ 0x1083f, 0x10855 },
-	{ 0x10860, 0x10876 },
-	{ 0x10880, 0x1089e },
-	{ 0x108e0, 0x108f2 },
-	{ 0x108f4, 0x108f5 },
-	{ 0x10900, 0x10915 },
-	{ 0x10920, 0x10939 },
-	{ 0x10940, 0x10959 },
-	{ 0x10980, 0x109b7 },
-	{ 0x109be, 0x109bf },
-	{ 0x10a00, 0x10a03 },
-	{ 0x10a05, 0x10a06 },
-	{ 0x10a0c, 0x10a13 },
-	{ 0x10a15, 0x10a17 },
-	{ 0x10a19, 0x10a35 },
-	{ 0x10a38, 0x10a3a },
-	{ 0x10a3f, 0x10a3f },
-	{ 0x10a60, 0x10a7c },
-	{ 0x10a80, 0x10a9c },
-	{ 0x10ac0, 0x10ac7 },
-	{ 0x10ac9, 0x10ae6 },
-	{ 0x10b00, 0x10b35 },
-	{ 0x10b40, 0x10b55 },
-	{ 0x10b60, 0x10b72 },
-	{ 0x10b80, 0x10b91 },
-	{ 0x10c00, 0x10c48 },
-	{ 0x10c80, 0x10cb2 },
-	{ 0x10cc0, 0x10cf2 },
-	{ 0x10d00, 0x10d27 },
-	{ 0x10d30, 0x10d39 },
-	{ 0x10d40, 0x10d65 },
-	{ 0x10d69, 0x10d6d },
-	{ 0x10d6f, 0x10d85 },
-	{ 0x10e80, 0x10ea9 },
-	{ 0x10eab, 0x10eac },
-	{ 0x10eb0, 0x10eb1 },
-	{ 0x10ec2, 0x10ec7 },
-	{ 0x10efa, 0x10f1c },
-	{ 0x10f27, 0x10f27 },
-	{ 0x10f30, 0x10f50 },
-	{ 0x10f70, 0x10f85 },
-	{ 0x10fb0, 0x10fc4 },
-	{ 0x10fe0, 0x10ff6 },
-	{ 0x11000, 0x11046 },
-	{ 0x11066, 0x11075 },
-	{ 0x1107f, 0x110ba },
-	{ 0x110c2, 0x110c2 },
-	{ 0x110d0, 0x110e8 },
-	{ 0x110f0, 0x110f9 },
-	{ 0x11100, 0x11134 },
-	{ 0x11136, 0x1113f },
-	{ 0x11144, 0x11147 },
-	{ 0x11150, 0x11173 },
-	{ 0x11176, 0x11176 },
-	{ 0x11180, 0x111c4 },
-	{ 0x111c9, 0x111cc },
-	{ 0x111ce, 0x111da },
-	{ 0x111dc, 0x111dc },
-	{ 0x11200, 0x11211 },
-	{ 0x11213, 0x11237 },
-	{ 0x1123e, 0x11241 },
-	{ 0x11280, 0x11286 },
-	{ 0x11288, 0x11288 },
-	{ 0x1128a, 0x1128d },
-	{ 0x1128f, 0x1129d },
-	{ 0x1129f, 0x112a8 },
-	{ 0x112b0, 0x112ea },
-	{ 0x112f0, 0x112f9 },
-	{ 0x11300, 0x11303 },
-	{ 0x11305, 0x1130c },
-	{ 0x1130f, 0x11310 },
-	{ 0x11313, 0x11328 },
-	{ 0x1132a, 0x11330 },
-	{ 0x11332, 0x11333 },
-	{ 0x11335, 0x11339 },
-	{ 0x1133b, 0x11344 },
-	{ 0x11347, 0x11348 },
-	{ 0x1134b, 0x1134d },
-	{ 0x11350, 0x11350 },
-	{ 0x11357, 0x11357 },
-	{ 0x1135d, 0x11363 },
-	{ 0x11366, 0x1136c },
-	{ 0x11370, 0x11374 },
-	{ 0x11380, 0x11389 },
-	{ 0x1138b, 0x1138b },
-	{ 0x1138e, 0x1138e },
-	{ 0x11390, 0x113b5 },
-	{ 0x113b7, 0x113c0 },
-	{ 0x113c2, 0x113c2 },
-	{ 0x113c5, 0x113c5 },
-	{ 0x113c7, 0x113ca },
-	{ 0x113cc, 0x113d3 },
-	{ 0x113e1, 0x113e2 },
-	{ 0x11400, 0x1144a },
-	{ 0x11450, 0x11459 },
-	{ 0x1145e, 0x11461 },
-	{ 0x11480, 0x114c5 },
-	{ 0x114c7, 0x114c7 },
-	{ 0x114d0, 0x114d9 },
-	{ 0x11580, 0x115b5 },
-	{ 0x115b8, 0x115c0 },
-	{ 0x115d8, 0x115dd },
-	{ 0x11600, 0x11640 },
-	{ 0x11644, 0x11644 },
-	{ 0x11650, 0x11659 },
-	{ 0x11680, 0x116b8 },
-	{ 0x116c0, 0x116c9 },
-	{ 0x116d0, 0x116e3 },
-	{ 0x11700, 0x1171a },
-	{ 0x1171d, 0x1172b },
-	{ 0x11730, 0x11739 },
-	{ 0x11740, 0x11746 },
-	{ 0x11800, 0x1183a },
-	{ 0x118a0, 0x118e9 },
-	{ 0x118ff, 0x11906 },
-	{ 0x11909, 0x11909 },
-	{ 0x1190c, 0x11913 },
-	{ 0x11915, 0x11916 },
-	{ 0x11918, 0x11935 },
-	{ 0x11937, 0x11938 },
-	{ 0x1193b, 0x11943 },
-	{ 0x11950, 0x11959 },
-	{ 0x119a0, 0x119a7 },
-	{ 0x119aa, 0x119d7 },
-	{ 0x119da, 0x119e1 },
-	{ 0x119e3, 0x119e4 },
-	{ 0x11a00, 0x11a3e },
-	{ 0x11a47, 0x11a47 },
-	{ 0x11a50, 0x11a99 },
-	{ 0x11a9d, 0x11a9d },
-	{ 0x11ab0, 0x11af8 },
-	{ 0x11b60, 0x11b67 },
-	{ 0x11bc0, 0x11be0 },
-	{ 0x11bf0, 0x11bf9 },
-	{ 0x11c00, 0x11c08 },
-	{ 0x11c0a, 0x11c36 },
-	{ 0x11c38, 0x11c40 },
-	{ 0x11c50, 0x11c59 },
-	{ 0x11c72, 0x11c8f },
-	{ 0x11c92, 0x11ca7 },
-	{ 0x11ca9, 0x11cb6 },
-	{ 0x11d00, 0x11d06 },
-	{ 0x11d08, 0x11d09 },
-	{ 0x11d0b, 0x11d36 },
-	{ 0x11d3a, 0x11d3a },
-	{ 0x11d3c, 0x11d3d },
-	{ 0x11d3f, 0x11d47 },
-	{ 0x11d50, 0x11d59 },
-	{ 0x11d60, 0x11d65 },
-	{ 0x11d67, 0x11d68 },
-	{ 0x11d6a, 0x11d8e },
-	{ 0x11d90, 0x11d91 },
-	{ 0x11d93, 0x11d98 },
-	{ 0x11da0, 0x11da9 },
-	{ 0x11db0, 0x11ddb },
-	{ 0x11de0, 0x11de9 },
-	{ 0x11ee0, 0x11ef6 },
-	{ 0x11f00, 0x11f10 },
-	{ 0x11f12, 0x11f3a },
-	{ 0x11f3e, 0x11f42 },
-	{ 0x11f50, 0x11f5a },
-	{ 0x11fb0, 0x11fb0 },
-	{ 0x12000, 0x12399 },
-	{ 0x12400, 0x1246e },
-	{ 0x12480, 0x12543 },
-	{ 0x12f90, 0x12ff0 },
-	{ 0x13000, 0x1342f },
-	{ 0x13440, 0x13455 },
-	{ 0x13460, 0x143fa },
-	{ 0x14400, 0x14646 },
-	{ 0x16100, 0x16139 },
-	{ 0x16800, 0x16a38 },
-	{ 0x16a40, 0x16a5e },
-	{ 0x16a60, 0x16a69 },
-	{ 0x16a70, 0x16abe },
-	{ 0x16ac0, 0x16ac9 },
-	{ 0x16ad0, 0x16aed },
-	{ 0x16af0, 0x16af4 },
-	{ 0x16b00, 0x16b36 },
-	{ 0x16b40, 0x16b43 },
-	{ 0x16b50, 0x16b59 },
-	{ 0x16b63, 0x16b77 },
-	{ 0x16b7d, 0x16b8f },
-	{ 0x16d40, 0x16d6c },
-	{ 0x16d70, 0x16d79 },
-	{ 0x16e40, 0x16e7f },
-	{ 0x16ea0, 0x16eb8 },
-	{ 0x16ebb, 0x16ed3 },
-	{ 0x16f00, 0x16f4a },
-	{ 0x16f4f, 0x16f87 },
-	{ 0x16f8f, 0x16f9f },
-	{ 0x16fe0, 0x16fe1 },
-	{ 0x16fe3, 0x16fe4 },
-	{ 0x16ff0, 0x16ff6 },
-	{ 0x17000, 0x18cd5 },
-	{ 0x18cff, 0x18d1e },
-	{ 0x18d80, 0x18df2 },
-	{ 0x1aff0, 0x1aff3 },
-	{ 0x1aff5, 0x1affb },
-	{ 0x1affd, 0x1affe },
-	{ 0x1b000, 0x1b122 },
-	{ 0x1b132, 0x1b132 },
-	{ 0x1b150, 0x1b152 },
-	{ 0x1b155, 0x1b155 },
-	{ 0x1b164, 0x1b167 },
-	{ 0x1b170, 0x1b2fb },
-	{ 0x1bc00, 0x1bc6a },
-	{ 0x1bc70, 0x1bc7c },
-	{ 0x1bc80, 0x1bc88 },
-	{ 0x1bc90, 0x1bc99 },
-	{ 0x1bc9d, 0x1bc9e },
-	{ 0x1ccf0, 0x1ccf9 },
-	{ 0x1cf00, 0x1cf2d },
-	{ 0x1cf30, 0x1cf46 },
-	{ 0x1d165, 0x1d169 },
-	{ 0x1d16d, 0x1d172 },
-	{ 0x1d17b, 0x1d182 },
-	{ 0x1d185, 0x1d18b },
-	{ 0x1d1aa, 0x1d1ad },
-	{ 0x1d242, 0x1d244 },
-	{ 0x1d400, 0x1d454 },
-	{ 0x1d456, 0x1d49c },
-	{ 0x1d49e, 0x1d49f },
-	{ 0x1d4a2, 0x1d4a2 },
-	{ 0x1d4a5, 0x1d4a6 },
-	{ 0x1d4a9, 0x1d4ac },
-	{ 0x1d4ae, 0x1d4b9 },
-	{ 0x1d4bb, 0x1d4bb },
-	{ 0x1d4bd, 0x1d4c3 },
-	{ 0x1d4c5, 0x1d505 },
-	{ 0x1d507, 0x1d50a },
-	{ 0x1d50d, 0x1d514 },
-	{ 0x1d516, 0x1d51c },
-	{ 0x1d51e, 0x1d539 },
-	{ 0x1d53b, 0x1d53e },
-	{ 0x1d540, 0x1d544 },
-	{ 0x1d546, 0x1d546 },
-	{ 0x1d54a, 0x1d550 },
-	{ 0x1d552, 0x1d6a5 },
-	{ 0x1d6a8, 0x1d6c0 },
-	{ 0x1d6c2, 0x1d6da },
-	{ 0x1d6dc, 0x1d6fa },
-	{ 0x1d6fc, 0x1d714 },
-	{ 0x1d716, 0x1d734 },
-	{ 0x1d736, 0x1d74e },
-	{ 0x1d750, 0x1d76e },
-	{ 0x1d770, 0x1d788 },
-	{ 0x1d78a, 0x1d7a8 },
-	{ 0x1d7aa, 0x1d7c2 },
-	{ 0x1d7c4, 0x1d7cb },
-	{ 0x1d7ce, 0x1d7ff },
-	{ 0x1da00, 0x1da36 },
-	{ 0x1da3b, 0x1da6c },
-	{ 0x1da75, 0x1da75 },
-	{ 0x1da84, 0x1da84 },
-	{ 0x1da9b, 0x1da9f },
-	{ 0x1daa1, 0x1daaf },
-	{ 0x1df00, 0x1df1e },
-	{ 0x1df25, 0x1df2a },
-	{ 0x1e000, 0x1e006 },
-	{ 0x1e008, 0x1e018 },
-	{ 0x1e01b, 0x1e021 },
-	{ 0x1e023, 0x1e024 },
-	{ 0x1e026, 0x1e02a },
-	{ 0x1e030, 0x1e06d },
-	{ 0x1e08f, 0x1e08f },
-	{ 0x1e100, 0x1e12c },
-	{ 0x1e130, 0x1e13d },
-	{ 0x1e140, 0x1e149 },
-	{ 0x1e14e, 0x1e14e },
-	{ 0x1e290, 0x1e2ae },
-	{ 0x1e2c0, 0x1e2f9 },
-	{ 0x1e4d0, 0x1e4f9 },
-	{ 0x1e5d0, 0x1e5fa },
-	{ 0x1e6c0, 0x1e6de },
-	{ 0x1e6e0, 0x1e6f5 },
-	{ 0x1e6fe, 0x1e6ff },
-	{ 0x1e7e0, 0x1e7e6 },
-	{ 0x1e7e8, 0x1e7eb },
-	{ 0x1e7ed, 0x1e7ee },
-	{ 0x1e7f0, 0x1e7fe },
-	{ 0x1e800, 0x1e8c4 },
-	{ 0x1e8d0, 0x1e8d6 },
-	{ 0x1e900, 0x1e94b },
-	{ 0x1e950, 0x1e959 },
-	{ 0x1ee00, 0x1ee03 },
-	{ 0x1ee05, 0x1ee1f },
-	{ 0x1ee21, 0x1ee22 },
-	{ 0x1ee24, 0x1ee24 },
-	{ 0x1ee27, 0x1ee27 },
-	{ 0x1ee29, 0x1ee32 },
-	{ 0x1ee34, 0x1ee37 },
-	{ 0x1ee39, 0x1ee39 },
-	{ 0x1ee3b, 0x1ee3b },
-	{ 0x1ee42, 0x1ee42 },
-	{ 0x1ee47, 0x1ee47 },
-	{ 0x1ee49, 0x1ee49 },
-	{ 0x1ee4b, 0x1ee4b },
-	{ 0x1ee4d, 0x1ee4f },
-	{ 0x1ee51, 0x1ee52 },
-	{ 0x1ee54, 0x1ee54 },
-	{ 0x1ee57, 0x1ee57 },
-	{ 0x1ee59, 0x1ee59 },
-	{ 0x1ee5b, 0x1ee5b },
-	{ 0x1ee5d, 0x1ee5d },
-	{ 0x1ee5f, 0x1ee5f },
-	{ 0x1ee61, 0x1ee62 },
-	{ 0x1ee64, 0x1ee64 },
-	{ 0x1ee67, 0x1ee6a },
-	{ 0x1ee6c, 0x1ee72 },
-	{ 0x1ee74, 0x1ee77 },
-	{ 0x1ee79, 0x1ee7c },
-	{ 0x1ee7e, 0x1ee7e },
-	{ 0x1ee80, 0x1ee89 },
-	{ 0x1ee8b, 0x1ee9b },
-	{ 0x1eea1, 0x1eea3 },
-	{ 0x1eea5, 0x1eea9 },
-	{ 0x1eeab, 0x1eebb },
-	{ 0x1fbf0, 0x1fbf9 },
-	{ 0x20000, 0x2a6df },
-	{ 0x2a700, 0x2b81d },
-	{ 0x2b820, 0x2cead },
-	{ 0x2ceb0, 0x2ebe0 },
-	{ 0x2ebf0, 0x2ee5d },
-	{ 0x2f800, 0x2fa1d },
-	{ 0x30000, 0x3134a },
-	{ 0x31350, 0x33479 },
-	{ 0xe0100, 0xe01ef },
-};
-
-const int uppercase_letter_size = 660;
-const CharRange uppercase_letter[uppercase_letter_size] = {
-	{ 0x41, 0x5a },
-	{ 0xc0, 0xd6 },
-	{ 0xd8, 0xde },
-	{ 0x100, 0x100 },
-	{ 0x102, 0x102 },
-	{ 0x104, 0x104 },
-	{ 0x106, 0x106 },
-	{ 0x108, 0x108 },
-	{ 0x10a, 0x10a },
-	{ 0x10c, 0x10c },
-	{ 0x10e, 0x10e },
-	{ 0x110, 0x110 },
-	{ 0x112, 0x112 },
-	{ 0x114, 0x114 },
-	{ 0x116, 0x116 },
-	{ 0x118, 0x118 },
-	{ 0x11a, 0x11a },
-	{ 0x11c, 0x11c },
-	{ 0x11e, 0x11e },
-	{ 0x120, 0x120 },
-	{ 0x122, 0x122 },
-	{ 0x124, 0x124 },
-	{ 0x126, 0x126 },
-	{ 0x128, 0x128 },
-	{ 0x12a, 0x12a },
-	{ 0x12c, 0x12c },
-	{ 0x12e, 0x12e },
-	{ 0x130, 0x130 },
-	{ 0x132, 0x132 },
-	{ 0x134, 0x134 },
-	{ 0x136, 0x136 },
-	{ 0x139, 0x139 },
-	{ 0x13b, 0x13b },
-	{ 0x13d, 0x13d },
-	{ 0x13f, 0x13f },
-	{ 0x141, 0x141 },
-	{ 0x143, 0x143 },
-	{ 0x145, 0x145 },
-	{ 0x147, 0x147 },
-	{ 0x14a, 0x14a },
-	{ 0x14c, 0x14c },
-	{ 0x14e, 0x14e },
-	{ 0x150, 0x150 },
-	{ 0x152, 0x152 },
-	{ 0x154, 0x154 },
-	{ 0x156, 0x156 },
-	{ 0x158, 0x158 },
-	{ 0x15a, 0x15a },
-	{ 0x15c, 0x15c },
-	{ 0x15e, 0x15e },
-	{ 0x160, 0x160 },
-	{ 0x162, 0x162 },
-	{ 0x164, 0x164 },
-	{ 0x166, 0x166 },
-	{ 0x168, 0x168 },
-	{ 0x16a, 0x16a },
-	{ 0x16c, 0x16c },
-	{ 0x16e, 0x16e },
-	{ 0x170, 0x170 },
-	{ 0x172, 0x172 },
-	{ 0x174, 0x174 },
-	{ 0x176, 0x176 },
-	{ 0x178, 0x179 },
-	{ 0x17b, 0x17b },
-	{ 0x17d, 0x17d },
-	{ 0x181, 0x182 },
-	{ 0x184, 0x184 },
-	{ 0x186, 0x187 },
-	{ 0x189, 0x18b },
-	{ 0x18e, 0x191 },
-	{ 0x193, 0x194 },
-	{ 0x196, 0x198 },
-	{ 0x19c, 0x19d },
-	{ 0x19f, 0x1a0 },
-	{ 0x1a2, 0x1a2 },
-	{ 0x1a4, 0x1a4 },
-	{ 0x1a6, 0x1a7 },
-	{ 0x1a9, 0x1a9 },
-	{ 0x1ac, 0x1ac },
-	{ 0x1ae, 0x1af },
-	{ 0x1b1, 0x1b3 },
-	{ 0x1b5, 0x1b5 },
-	{ 0x1b7, 0x1b8 },
-	{ 0x1bc, 0x1bc },
-	{ 0x1c4, 0x1c4 },
-	{ 0x1c7, 0x1c7 },
-	{ 0x1ca, 0x1ca },
-	{ 0x1cd, 0x1cd },
-	{ 0x1cf, 0x1cf },
-	{ 0x1d1, 0x1d1 },
-	{ 0x1d3, 0x1d3 },
-	{ 0x1d5, 0x1d5 },
-	{ 0x1d7, 0x1d7 },
-	{ 0x1d9, 0x1d9 },
-	{ 0x1db, 0x1db },
-	{ 0x1de, 0x1de },
-	{ 0x1e0, 0x1e0 },
-	{ 0x1e2, 0x1e2 },
-	{ 0x1e4, 0x1e4 },
-	{ 0x1e6, 0x1e6 },
-	{ 0x1e8, 0x1e8 },
-	{ 0x1ea, 0x1ea },
-	{ 0x1ec, 0x1ec },
-	{ 0x1ee, 0x1ee },
-	{ 0x1f1, 0x1f1 },
-	{ 0x1f4, 0x1f4 },
-	{ 0x1f6, 0x1f8 },
-	{ 0x1fa, 0x1fa },
-	{ 0x1fc, 0x1fc },
-	{ 0x1fe, 0x1fe },
-	{ 0x200, 0x200 },
-	{ 0x202, 0x202 },
-	{ 0x204, 0x204 },
-	{ 0x206, 0x206 },
-	{ 0x208, 0x208 },
-	{ 0x20a, 0x20a },
-	{ 0x20c, 0x20c },
-	{ 0x20e, 0x20e },
-	{ 0x210, 0x210 },
-	{ 0x212, 0x212 },
-	{ 0x214, 0x214 },
-	{ 0x216, 0x216 },
-	{ 0x218, 0x218 },
-	{ 0x21a, 0x21a },
-	{ 0x21c, 0x21c },
-	{ 0x21e, 0x21e },
-	{ 0x220, 0x220 },
-	{ 0x222, 0x222 },
-	{ 0x224, 0x224 },
-	{ 0x226, 0x226 },
-	{ 0x228, 0x228 },
-	{ 0x22a, 0x22a },
-	{ 0x22c, 0x22c },
-	{ 0x22e, 0x22e },
-	{ 0x230, 0x230 },
-	{ 0x232, 0x232 },
-	{ 0x23a, 0x23b },
-	{ 0x23d, 0x23e },
-	{ 0x241, 0x241 },
-	{ 0x243, 0x246 },
-	{ 0x248, 0x248 },
-	{ 0x24a, 0x24a },
-	{ 0x24c, 0x24c },
-	{ 0x24e, 0x24e },
-	{ 0x370, 0x370 },
-	{ 0x372, 0x372 },
-	{ 0x376, 0x376 },
-	{ 0x37f, 0x37f },
-	{ 0x386, 0x386 },
-	{ 0x388, 0x38a },
-	{ 0x38c, 0x38c },
-	{ 0x38e, 0x38f },
-	{ 0x391, 0x3a1 },
-	{ 0x3a3, 0x3ab },
-	{ 0x3cf, 0x3cf },
-	{ 0x3d2, 0x3d4 },
-	{ 0x3d8, 0x3d8 },
-	{ 0x3da, 0x3da },
-	{ 0x3dc, 0x3dc },
-	{ 0x3de, 0x3de },
-	{ 0x3e0, 0x3e0 },
-	{ 0x3e2, 0x3e2 },
-	{ 0x3e4, 0x3e4 },
-	{ 0x3e6, 0x3e6 },
-	{ 0x3e8, 0x3e8 },
-	{ 0x3ea, 0x3ea },
-	{ 0x3ec, 0x3ec },
-	{ 0x3ee, 0x3ee },
-	{ 0x3f4, 0x3f4 },
-	{ 0x3f7, 0x3f7 },
-	{ 0x3f9, 0x3fa },
-	{ 0x3fd, 0x42f },
-	{ 0x460, 0x460 },
-	{ 0x462, 0x462 },
-	{ 0x464, 0x464 },
-	{ 0x466, 0x466 },
-	{ 0x468, 0x468 },
-	{ 0x46a, 0x46a },
-	{ 0x46c, 0x46c },
-	{ 0x46e, 0x46e },
-	{ 0x470, 0x470 },
-	{ 0x472, 0x472 },
-	{ 0x474, 0x474 },
-	{ 0x476, 0x476 },
-	{ 0x478, 0x478 },
-	{ 0x47a, 0x47a },
-	{ 0x47c, 0x47c },
-	{ 0x47e, 0x47e },
-	{ 0x480, 0x480 },
-	{ 0x48a, 0x48a },
-	{ 0x48c, 0x48c },
-	{ 0x48e, 0x48e },
-	{ 0x490, 0x490 },
-	{ 0x492, 0x492 },
-	{ 0x494, 0x494 },
-	{ 0x496, 0x496 },
-	{ 0x498, 0x498 },
-	{ 0x49a, 0x49a },
-	{ 0x49c, 0x49c },
-	{ 0x49e, 0x49e },
-	{ 0x4a0, 0x4a0 },
-	{ 0x4a2, 0x4a2 },
-	{ 0x4a4, 0x4a4 },
-	{ 0x4a6, 0x4a6 },
-	{ 0x4a8, 0x4a8 },
-	{ 0x4aa, 0x4aa },
-	{ 0x4ac, 0x4ac },
-	{ 0x4ae, 0x4ae },
-	{ 0x4b0, 0x4b0 },
-	{ 0x4b2, 0x4b2 },
-	{ 0x4b4, 0x4b4 },
-	{ 0x4b6, 0x4b6 },
-	{ 0x4b8, 0x4b8 },
-	{ 0x4ba, 0x4ba },
-	{ 0x4bc, 0x4bc },
-	{ 0x4be, 0x4be },
-	{ 0x4c0, 0x4c1 },
-	{ 0x4c3, 0x4c3 },
-	{ 0x4c5, 0x4c5 },
-	{ 0x4c7, 0x4c7 },
-	{ 0x4c9, 0x4c9 },
-	{ 0x4cb, 0x4cb },
-	{ 0x4cd, 0x4cd },
-	{ 0x4d0, 0x4d0 },
-	{ 0x4d2, 0x4d2 },
-	{ 0x4d4, 0x4d4 },
-	{ 0x4d6, 0x4d6 },
-	{ 0x4d8, 0x4d8 },
-	{ 0x4da, 0x4da },
-	{ 0x4dc, 0x4dc },
-	{ 0x4de, 0x4de },
-	{ 0x4e0, 0x4e0 },
-	{ 0x4e2, 0x4e2 },
-	{ 0x4e4, 0x4e4 },
-	{ 0x4e6, 0x4e6 },
-	{ 0x4e8, 0x4e8 },
-	{ 0x4ea, 0x4ea },
-	{ 0x4ec, 0x4ec },
-	{ 0x4ee, 0x4ee },
-	{ 0x4f0, 0x4f0 },
-	{ 0x4f2, 0x4f2 },
-	{ 0x4f4, 0x4f4 },
-	{ 0x4f6, 0x4f6 },
-	{ 0x4f8, 0x4f8 },
-	{ 0x4fa, 0x4fa },
-	{ 0x4fc, 0x4fc },
-	{ 0x4fe, 0x4fe },
-	{ 0x500, 0x500 },
-	{ 0x502, 0x502 },
-	{ 0x504, 0x504 },
-	{ 0x506, 0x506 },
-	{ 0x508, 0x508 },
-	{ 0x50a, 0x50a },
-	{ 0x50c, 0x50c },
-	{ 0x50e, 0x50e },
-	{ 0x510, 0x510 },
-	{ 0x512, 0x512 },
-	{ 0x514, 0x514 },
-	{ 0x516, 0x516 },
-	{ 0x518, 0x518 },
-	{ 0x51a, 0x51a },
-	{ 0x51c, 0x51c },
-	{ 0x51e, 0x51e },
-	{ 0x520, 0x520 },
-	{ 0x522, 0x522 },
-	{ 0x524, 0x524 },
-	{ 0x526, 0x526 },
-	{ 0x528, 0x528 },
-	{ 0x52a, 0x52a },
-	{ 0x52c, 0x52c },
-	{ 0x52e, 0x52e },
-	{ 0x531, 0x556 },
-	{ 0x10a0, 0x10c5 },
-	{ 0x10c7, 0x10c7 },
-	{ 0x10cd, 0x10cd },
-	{ 0x13a0, 0x13f5 },
-	{ 0x1c89, 0x1c89 },
-	{ 0x1c90, 0x1cba },
-	{ 0x1cbd, 0x1cbf },
-	{ 0x1e00, 0x1e00 },
-	{ 0x1e02, 0x1e02 },
-	{ 0x1e04, 0x1e04 },
-	{ 0x1e06, 0x1e06 },
-	{ 0x1e08, 0x1e08 },
-	{ 0x1e0a, 0x1e0a },
-	{ 0x1e0c, 0x1e0c },
-	{ 0x1e0e, 0x1e0e },
-	{ 0x1e10, 0x1e10 },
-	{ 0x1e12, 0x1e12 },
-	{ 0x1e14, 0x1e14 },
-	{ 0x1e16, 0x1e16 },
-	{ 0x1e18, 0x1e18 },
-	{ 0x1e1a, 0x1e1a },
-	{ 0x1e1c, 0x1e1c },
-	{ 0x1e1e, 0x1e1e },
-	{ 0x1e20, 0x1e20 },
-	{ 0x1e22, 0x1e22 },
-	{ 0x1e24, 0x1e24 },
-	{ 0x1e26, 0x1e26 },
-	{ 0x1e28, 0x1e28 },
-	{ 0x1e2a, 0x1e2a },
-	{ 0x1e2c, 0x1e2c },
-	{ 0x1e2e, 0x1e2e },
-	{ 0x1e30, 0x1e30 },
-	{ 0x1e32, 0x1e32 },
-	{ 0x1e34, 0x1e34 },
-	{ 0x1e36, 0x1e36 },
-	{ 0x1e38, 0x1e38 },
-	{ 0x1e3a, 0x1e3a },
-	{ 0x1e3c, 0x1e3c },
-	{ 0x1e3e, 0x1e3e },
-	{ 0x1e40, 0x1e40 },
-	{ 0x1e42, 0x1e42 },
-	{ 0x1e44, 0x1e44 },
-	{ 0x1e46, 0x1e46 },
-	{ 0x1e48, 0x1e48 },
-	{ 0x1e4a, 0x1e4a },
-	{ 0x1e4c, 0x1e4c },
-	{ 0x1e4e, 0x1e4e },
-	{ 0x1e50, 0x1e50 },
-	{ 0x1e52, 0x1e52 },
-	{ 0x1e54, 0x1e54 },
-	{ 0x1e56, 0x1e56 },
-	{ 0x1e58, 0x1e58 },
-	{ 0x1e5a, 0x1e5a },
-	{ 0x1e5c, 0x1e5c },
-	{ 0x1e5e, 0x1e5e },
-	{ 0x1e60, 0x1e60 },
-	{ 0x1e62, 0x1e62 },
-	{ 0x1e64, 0x1e64 },
-	{ 0x1e66, 0x1e66 },
-	{ 0x1e68, 0x1e68 },
-	{ 0x1e6a, 0x1e6a },
-	{ 0x1e6c, 0x1e6c },
-	{ 0x1e6e, 0x1e6e },
-	{ 0x1e70, 0x1e70 },
-	{ 0x1e72, 0x1e72 },
-	{ 0x1e74, 0x1e74 },
-	{ 0x1e76, 0x1e76 },
-	{ 0x1e78, 0x1e78 },
-	{ 0x1e7a, 0x1e7a },
-	{ 0x1e7c, 0x1e7c },
-	{ 0x1e7e, 0x1e7e },
-	{ 0x1e80, 0x1e80 },
-	{ 0x1e82, 0x1e82 },
-	{ 0x1e84, 0x1e84 },
-	{ 0x1e86, 0x1e86 },
-	{ 0x1e88, 0x1e88 },
-	{ 0x1e8a, 0x1e8a },
-	{ 0x1e8c, 0x1e8c },
-	{ 0x1e8e, 0x1e8e },
-	{ 0x1e90, 0x1e90 },
-	{ 0x1e92, 0x1e92 },
-	{ 0x1e94, 0x1e94 },
-	{ 0x1e9e, 0x1e9e },
-	{ 0x1ea0, 0x1ea0 },
-	{ 0x1ea2, 0x1ea2 },
-	{ 0x1ea4, 0x1ea4 },
-	{ 0x1ea6, 0x1ea6 },
-	{ 0x1ea8, 0x1ea8 },
-	{ 0x1eaa, 0x1eaa },
-	{ 0x1eac, 0x1eac },
-	{ 0x1eae, 0x1eae },
-	{ 0x1eb0, 0x1eb0 },
-	{ 0x1eb2, 0x1eb2 },
-	{ 0x1eb4, 0x1eb4 },
-	{ 0x1eb6, 0x1eb6 },
-	{ 0x1eb8, 0x1eb8 },
-	{ 0x1eba, 0x1eba },
-	{ 0x1ebc, 0x1ebc },
-	{ 0x1ebe, 0x1ebe },
-	{ 0x1ec0, 0x1ec0 },
-	{ 0x1ec2, 0x1ec2 },
-	{ 0x1ec4, 0x1ec4 },
-	{ 0x1ec6, 0x1ec6 },
-	{ 0x1ec8, 0x1ec8 },
-	{ 0x1eca, 0x1eca },
-	{ 0x1ecc, 0x1ecc },
-	{ 0x1ece, 0x1ece },
-	{ 0x1ed0, 0x1ed0 },
-	{ 0x1ed2, 0x1ed2 },
-	{ 0x1ed4, 0x1ed4 },
-	{ 0x1ed6, 0x1ed6 },
-	{ 0x1ed8, 0x1ed8 },
-	{ 0x1eda, 0x1eda },
-	{ 0x1edc, 0x1edc },
-	{ 0x1ede, 0x1ede },
-	{ 0x1ee0, 0x1ee0 },
-	{ 0x1ee2, 0x1ee2 },
-	{ 0x1ee4, 0x1ee4 },
-	{ 0x1ee6, 0x1ee6 },
-	{ 0x1ee8, 0x1ee8 },
-	{ 0x1eea, 0x1eea },
-	{ 0x1eec, 0x1eec },
-	{ 0x1eee, 0x1eee },
-	{ 0x1ef0, 0x1ef0 },
-	{ 0x1ef2, 0x1ef2 },
-	{ 0x1ef4, 0x1ef4 },
-	{ 0x1ef6, 0x1ef6 },
-	{ 0x1ef8, 0x1ef8 },
-	{ 0x1efa, 0x1efa },
-	{ 0x1efc, 0x1efc },
-	{ 0x1efe, 0x1efe },
-	{ 0x1f08, 0x1f0f },
-	{ 0x1f18, 0x1f1d },
-	{ 0x1f28, 0x1f2f },
-	{ 0x1f38, 0x1f3f },
-	{ 0x1f48, 0x1f4d },
-	{ 0x1f59, 0x1f59 },
-	{ 0x1f5b, 0x1f5b },
-	{ 0x1f5d, 0x1f5d },
-	{ 0x1f5f, 0x1f5f },
-	{ 0x1f68, 0x1f6f },
-	{ 0x1fb8, 0x1fbb },
-	{ 0x1fc8, 0x1fcb },
-	{ 0x1fd8, 0x1fdb },
-	{ 0x1fe8, 0x1fec },
-	{ 0x1ff8, 0x1ffb },
-	{ 0x2102, 0x2102 },
-	{ 0x2107, 0x2107 },
-	{ 0x210b, 0x210d },
-	{ 0x2110, 0x2112 },
-	{ 0x2115, 0x2115 },
-	{ 0x2119, 0x211d },
-	{ 0x2124, 0x2124 },
-	{ 0x2126, 0x2126 },
-	{ 0x2128, 0x2128 },
-	{ 0x212a, 0x212d },
-	{ 0x2130, 0x2133 },
-	{ 0x213e, 0x213f },
-	{ 0x2145, 0x2145 },
-	{ 0x2160, 0x216f },
-	{ 0x2183, 0x2183 },
-	{ 0x24b6, 0x24cf },
-	{ 0x2c00, 0x2c2f },
-	{ 0x2c60, 0x2c60 },
-	{ 0x2c62, 0x2c64 },
-	{ 0x2c67, 0x2c67 },
-	{ 0x2c69, 0x2c69 },
-	{ 0x2c6b, 0x2c6b },
-	{ 0x2c6d, 0x2c70 },
-	{ 0x2c72, 0x2c72 },
-	{ 0x2c75, 0x2c75 },
-	{ 0x2c7e, 0x2c80 },
-	{ 0x2c82, 0x2c82 },
-	{ 0x2c84, 0x2c84 },
-	{ 0x2c86, 0x2c86 },
-	{ 0x2c88, 0x2c88 },
-	{ 0x2c8a, 0x2c8a },
-	{ 0x2c8c, 0x2c8c },
-	{ 0x2c8e, 0x2c8e },
-	{ 0x2c90, 0x2c90 },
-	{ 0x2c92, 0x2c92 },
-	{ 0x2c94, 0x2c94 },
-	{ 0x2c96, 0x2c96 },
-	{ 0x2c98, 0x2c98 },
-	{ 0x2c9a, 0x2c9a },
-	{ 0x2c9c, 0x2c9c },
-	{ 0x2c9e, 0x2c9e },
-	{ 0x2ca0, 0x2ca0 },
-	{ 0x2ca2, 0x2ca2 },
-	{ 0x2ca4, 0x2ca4 },
-	{ 0x2ca6, 0x2ca6 },
-	{ 0x2ca8, 0x2ca8 },
-	{ 0x2caa, 0x2caa },
-	{ 0x2cac, 0x2cac },
-	{ 0x2cae, 0x2cae },
-	{ 0x2cb0, 0x2cb0 },
-	{ 0x2cb2, 0x2cb2 },
-	{ 0x2cb4, 0x2cb4 },
-	{ 0x2cb6, 0x2cb6 },
-	{ 0x2cb8, 0x2cb8 },
-	{ 0x2cba, 0x2cba },
-	{ 0x2cbc, 0x2cbc },
-	{ 0x2cbe, 0x2cbe },
-	{ 0x2cc0, 0x2cc0 },
-	{ 0x2cc2, 0x2cc2 },
-	{ 0x2cc4, 0x2cc4 },
-	{ 0x2cc6, 0x2cc6 },
-	{ 0x2cc8, 0x2cc8 },
-	{ 0x2cca, 0x2cca },
-	{ 0x2ccc, 0x2ccc },
-	{ 0x2cce, 0x2cce },
-	{ 0x2cd0, 0x2cd0 },
-	{ 0x2cd2, 0x2cd2 },
-	{ 0x2cd4, 0x2cd4 },
-	{ 0x2cd6, 0x2cd6 },
-	{ 0x2cd8, 0x2cd8 },
-	{ 0x2cda, 0x2cda },
-	{ 0x2cdc, 0x2cdc },
-	{ 0x2cde, 0x2cde },
-	{ 0x2ce0, 0x2ce0 },
-	{ 0x2ce2, 0x2ce2 },
-	{ 0x2ceb, 0x2ceb },
-	{ 0x2ced, 0x2ced },
-	{ 0x2cf2, 0x2cf2 },
-	{ 0xa640, 0xa640 },
-	{ 0xa642, 0xa642 },
-	{ 0xa644, 0xa644 },
-	{ 0xa646, 0xa646 },
-	{ 0xa648, 0xa648 },
-	{ 0xa64a, 0xa64a },
-	{ 0xa64c, 0xa64c },
-	{ 0xa64e, 0xa64e },
-	{ 0xa650, 0xa650 },
-	{ 0xa652, 0xa652 },
-	{ 0xa654, 0xa654 },
-	{ 0xa656, 0xa656 },
-	{ 0xa658, 0xa658 },
-	{ 0xa65a, 0xa65a },
-	{ 0xa65c, 0xa65c },
-	{ 0xa65e, 0xa65e },
-	{ 0xa660, 0xa660 },
-	{ 0xa662, 0xa662 },
-	{ 0xa664, 0xa664 },
-	{ 0xa666, 0xa666 },
-	{ 0xa668, 0xa668 },
-	{ 0xa66a, 0xa66a },
-	{ 0xa66c, 0xa66c },
-	{ 0xa680, 0xa680 },
-	{ 0xa682, 0xa682 },
-	{ 0xa684, 0xa684 },
-	{ 0xa686, 0xa686 },
-	{ 0xa688, 0xa688 },
-	{ 0xa68a, 0xa68a },
-	{ 0xa68c, 0xa68c },
-	{ 0xa68e, 0xa68e },
-	{ 0xa690, 0xa690 },
-	{ 0xa692, 0xa692 },
-	{ 0xa694, 0xa694 },
-	{ 0xa696, 0xa696 },
-	{ 0xa698, 0xa698 },
-	{ 0xa69a, 0xa69a },
-	{ 0xa722, 0xa722 },
-	{ 0xa724, 0xa724 },
-	{ 0xa726, 0xa726 },
-	{ 0xa728, 0xa728 },
-	{ 0xa72a, 0xa72a },
-	{ 0xa72c, 0xa72c },
-	{ 0xa72e, 0xa72e },
-	{ 0xa732, 0xa732 },
-	{ 0xa734, 0xa734 },
-	{ 0xa736, 0xa736 },
-	{ 0xa738, 0xa738 },
-	{ 0xa73a, 0xa73a },
-	{ 0xa73c, 0xa73c },
-	{ 0xa73e, 0xa73e },
-	{ 0xa740, 0xa740 },
-	{ 0xa742, 0xa742 },
-	{ 0xa744, 0xa744 },
-	{ 0xa746, 0xa746 },
-	{ 0xa748, 0xa748 },
-	{ 0xa74a, 0xa74a },
-	{ 0xa74c, 0xa74c },
-	{ 0xa74e, 0xa74e },
-	{ 0xa750, 0xa750 },
-	{ 0xa752, 0xa752 },
-	{ 0xa754, 0xa754 },
-	{ 0xa756, 0xa756 },
-	{ 0xa758, 0xa758 },
-	{ 0xa75a, 0xa75a },
-	{ 0xa75c, 0xa75c },
-	{ 0xa75e, 0xa75e },
-	{ 0xa760, 0xa760 },
-	{ 0xa762, 0xa762 },
-	{ 0xa764, 0xa764 },
-	{ 0xa766, 0xa766 },
-	{ 0xa768, 0xa768 },
-	{ 0xa76a, 0xa76a },
-	{ 0xa76c, 0xa76c },
-	{ 0xa76e, 0xa76e },
-	{ 0xa779, 0xa779 },
-	{ 0xa77b, 0xa77b },
-	{ 0xa77d, 0xa77e },
-	{ 0xa780, 0xa780 },
-	{ 0xa782, 0xa782 },
-	{ 0xa784, 0xa784 },
-	{ 0xa786, 0xa786 },
-	{ 0xa78b, 0xa78b },
-	{ 0xa78d, 0xa78d },
-	{ 0xa790, 0xa790 },
-	{ 0xa792, 0xa792 },
-	{ 0xa796, 0xa796 },
-	{ 0xa798, 0xa798 },
-	{ 0xa79a, 0xa79a },
-	{ 0xa79c, 0xa79c },
-	{ 0xa79e, 0xa79e },
-	{ 0xa7a0, 0xa7a0 },
-	{ 0xa7a2, 0xa7a2 },
-	{ 0xa7a4, 0xa7a4 },
-	{ 0xa7a6, 0xa7a6 },
-	{ 0xa7a8, 0xa7a8 },
-	{ 0xa7aa, 0xa7ae },
-	{ 0xa7b0, 0xa7b4 },
-	{ 0xa7b6, 0xa7b6 },
-	{ 0xa7b8, 0xa7b8 },
-	{ 0xa7ba, 0xa7ba },
-	{ 0xa7bc, 0xa7bc },
-	{ 0xa7be, 0xa7be },
-	{ 0xa7c0, 0xa7c0 },
-	{ 0xa7c2, 0xa7c2 },
-	{ 0xa7c4, 0xa7c7 },
-	{ 0xa7c9, 0xa7c9 },
-	{ 0xa7cb, 0xa7cc },
-	{ 0xa7ce, 0xa7ce },
-	{ 0xa7d0, 0xa7d0 },
-	{ 0xa7d2, 0xa7d2 },
-	{ 0xa7d4, 0xa7d4 },
-	{ 0xa7d6, 0xa7d6 },
-	{ 0xa7d8, 0xa7d8 },
-	{ 0xa7da, 0xa7da },
-	{ 0xa7dc, 0xa7dc },
-	{ 0xa7f5, 0xa7f5 },
-	{ 0xff21, 0xff3a },
-	{ 0x10400, 0x10427 },
-	{ 0x104b0, 0x104d3 },
-	{ 0x10570, 0x1057a },
-	{ 0x1057c, 0x1058a },
-	{ 0x1058c, 0x10592 },
-	{ 0x10594, 0x10595 },
-	{ 0x10c80, 0x10cb2 },
-	{ 0x10d50, 0x10d65 },
-	{ 0x118a0, 0x118bf },
-	{ 0x16e40, 0x16e5f },
-	{ 0x16ea0, 0x16eb8 },
-	{ 0x1d400, 0x1d419 },
-	{ 0x1d434, 0x1d44d },
-	{ 0x1d468, 0x1d481 },
-	{ 0x1d49c, 0x1d49c },
-	{ 0x1d49e, 0x1d49f },
-	{ 0x1d4a2, 0x1d4a2 },
-	{ 0x1d4a5, 0x1d4a6 },
-	{ 0x1d4a9, 0x1d4ac },
-	{ 0x1d4ae, 0x1d4b5 },
-	{ 0x1d4d0, 0x1d4e9 },
-	{ 0x1d504, 0x1d505 },
-	{ 0x1d507, 0x1d50a },
-	{ 0x1d50d, 0x1d514 },
-	{ 0x1d516, 0x1d51c },
-	{ 0x1d538, 0x1d539 },
-	{ 0x1d53b, 0x1d53e },
-	{ 0x1d540, 0x1d544 },
-	{ 0x1d546, 0x1d546 },
-	{ 0x1d54a, 0x1d550 },
-	{ 0x1d56c, 0x1d585 },
-	{ 0x1d5a0, 0x1d5b9 },
-	{ 0x1d5d4, 0x1d5ed },
-	{ 0x1d608, 0x1d621 },
-	{ 0x1d63c, 0x1d655 },
-	{ 0x1d670, 0x1d689 },
-	{ 0x1d6a8, 0x1d6c0 },
-	{ 0x1d6e2, 0x1d6fa },
-	{ 0x1d71c, 0x1d734 },
-	{ 0x1d756, 0x1d76e },
-	{ 0x1d790, 0x1d7a8 },
-	{ 0x1d7ca, 0x1d7ca },
-	{ 0x1e900, 0x1e921 },
-	{ 0x1f130, 0x1f149 },
-	{ 0x1f150, 0x1f169 },
-	{ 0x1f170, 0x1f189 },
-};
-
-const int lowercase_letter_size = 677;
-const CharRange lowercase_letter[lowercase_letter_size] = {
-	{ 0x61, 0x7a },
-	{ 0xaa, 0xaa },
-	{ 0xb5, 0xb5 },
-	{ 0xba, 0xba },
-	{ 0xdf, 0xf6 },
-	{ 0xf8, 0xff },
-	{ 0x101, 0x101 },
-	{ 0x103, 0x103 },
-	{ 0x105, 0x105 },
-	{ 0x107, 0x107 },
-	{ 0x109, 0x109 },
-	{ 0x10b, 0x10b },
-	{ 0x10d, 0x10d },
-	{ 0x10f, 0x10f },
-	{ 0x111, 0x111 },
-	{ 0x113, 0x113 },
-	{ 0x115, 0x115 },
-	{ 0x117, 0x117 },
-	{ 0x119, 0x119 },
-	{ 0x11b, 0x11b },
-	{ 0x11d, 0x11d },
-	{ 0x11f, 0x11f },
-	{ 0x121, 0x121 },
-	{ 0x123, 0x123 },
-	{ 0x125, 0x125 },
-	{ 0x127, 0x127 },
-	{ 0x129, 0x129 },
-	{ 0x12b, 0x12b },
-	{ 0x12d, 0x12d },
-	{ 0x12f, 0x12f },
-	{ 0x131, 0x131 },
-	{ 0x133, 0x133 },
-	{ 0x135, 0x135 },
-	{ 0x137, 0x138 },
-	{ 0x13a, 0x13a },
-	{ 0x13c, 0x13c },
-	{ 0x13e, 0x13e },
-	{ 0x140, 0x140 },
-	{ 0x142, 0x142 },
-	{ 0x144, 0x144 },
-	{ 0x146, 0x146 },
-	{ 0x148, 0x149 },
-	{ 0x14b, 0x14b },
-	{ 0x14d, 0x14d },
-	{ 0x14f, 0x14f },
-	{ 0x151, 0x151 },
-	{ 0x153, 0x153 },
-	{ 0x155, 0x155 },
-	{ 0x157, 0x157 },
-	{ 0x159, 0x159 },
-	{ 0x15b, 0x15b },
-	{ 0x15d, 0x15d },
-	{ 0x15f, 0x15f },
-	{ 0x161, 0x161 },
-	{ 0x163, 0x163 },
-	{ 0x165, 0x165 },
-	{ 0x167, 0x167 },
-	{ 0x169, 0x169 },
-	{ 0x16b, 0x16b },
-	{ 0x16d, 0x16d },
-	{ 0x16f, 0x16f },
-	{ 0x171, 0x171 },
-	{ 0x173, 0x173 },
-	{ 0x175, 0x175 },
-	{ 0x177, 0x177 },
-	{ 0x17a, 0x17a },
-	{ 0x17c, 0x17c },
-	{ 0x17e, 0x180 },
-	{ 0x183, 0x183 },
-	{ 0x185, 0x185 },
-	{ 0x188, 0x188 },
-	{ 0x18c, 0x18d },
-	{ 0x192, 0x192 },
-	{ 0x195, 0x195 },
-	{ 0x199, 0x19b },
-	{ 0x19e, 0x19e },
-	{ 0x1a1, 0x1a1 },
-	{ 0x1a3, 0x1a3 },
-	{ 0x1a5, 0x1a5 },
-	{ 0x1a8, 0x1a8 },
-	{ 0x1aa, 0x1ab },
-	{ 0x1ad, 0x1ad },
-	{ 0x1b0, 0x1b0 },
-	{ 0x1b4, 0x1b4 },
-	{ 0x1b6, 0x1b6 },
-	{ 0x1b9, 0x1ba },
-	{ 0x1bd, 0x1bf },
-	{ 0x1c6, 0x1c6 },
-	{ 0x1c9, 0x1c9 },
-	{ 0x1cc, 0x1cc },
-	{ 0x1ce, 0x1ce },
-	{ 0x1d0, 0x1d0 },
-	{ 0x1d2, 0x1d2 },
-	{ 0x1d4, 0x1d4 },
-	{ 0x1d6, 0x1d6 },
-	{ 0x1d8, 0x1d8 },
-	{ 0x1da, 0x1da },
-	{ 0x1dc, 0x1dd },
-	{ 0x1df, 0x1df },
-	{ 0x1e1, 0x1e1 },
-	{ 0x1e3, 0x1e3 },
-	{ 0x1e5, 0x1e5 },
-	{ 0x1e7, 0x1e7 },
-	{ 0x1e9, 0x1e9 },
-	{ 0x1eb, 0x1eb },
-	{ 0x1ed, 0x1ed },
-	{ 0x1ef, 0x1f0 },
-	{ 0x1f3, 0x1f3 },
-	{ 0x1f5, 0x1f5 },
-	{ 0x1f9, 0x1f9 },
-	{ 0x1fb, 0x1fb },
-	{ 0x1fd, 0x1fd },
-	{ 0x1ff, 0x1ff },
-	{ 0x201, 0x201 },
-	{ 0x203, 0x203 },
-	{ 0x205, 0x205 },
-	{ 0x207, 0x207 },
-	{ 0x209, 0x209 },
-	{ 0x20b, 0x20b },
-	{ 0x20d, 0x20d },
-	{ 0x20f, 0x20f },
-	{ 0x211, 0x211 },
-	{ 0x213, 0x213 },
-	{ 0x215, 0x215 },
-	{ 0x217, 0x217 },
-	{ 0x219, 0x219 },
-	{ 0x21b, 0x21b },
-	{ 0x21d, 0x21d },
-	{ 0x21f, 0x21f },
-	{ 0x221, 0x221 },
-	{ 0x223, 0x223 },
-	{ 0x225, 0x225 },
-	{ 0x227, 0x227 },
-	{ 0x229, 0x229 },
-	{ 0x22b, 0x22b },
-	{ 0x22d, 0x22d },
-	{ 0x22f, 0x22f },
-	{ 0x231, 0x231 },
-	{ 0x233, 0x239 },
-	{ 0x23c, 0x23c },
-	{ 0x23f, 0x240 },
-	{ 0x242, 0x242 },
-	{ 0x247, 0x247 },
-	{ 0x249, 0x249 },
-	{ 0x24b, 0x24b },
-	{ 0x24d, 0x24d },
-	{ 0x24f, 0x293 },
-	{ 0x296, 0x2b8 },
-	{ 0x2c0, 0x2c1 },
-	{ 0x2e0, 0x2e4 },
-	{ 0x345, 0x345 },
-	{ 0x371, 0x371 },
-	{ 0x373, 0x373 },
-	{ 0x377, 0x377 },
-	{ 0x37a, 0x37d },
-	{ 0x390, 0x390 },
-	{ 0x3ac, 0x3ce },
-	{ 0x3d0, 0x3d1 },
-	{ 0x3d5, 0x3d7 },
-	{ 0x3d9, 0x3d9 },
-	{ 0x3db, 0x3db },
-	{ 0x3dd, 0x3dd },
-	{ 0x3df, 0x3df },
-	{ 0x3e1, 0x3e1 },
-	{ 0x3e3, 0x3e3 },
-	{ 0x3e5, 0x3e5 },
-	{ 0x3e7, 0x3e7 },
-	{ 0x3e9, 0x3e9 },
-	{ 0x3eb, 0x3eb },
-	{ 0x3ed, 0x3ed },
-	{ 0x3ef, 0x3f3 },
-	{ 0x3f5, 0x3f5 },
-	{ 0x3f8, 0x3f8 },
-	{ 0x3fb, 0x3fc },
-	{ 0x430, 0x45f },
-	{ 0x461, 0x461 },
-	{ 0x463, 0x463 },
-	{ 0x465, 0x465 },
-	{ 0x467, 0x467 },
-	{ 0x469, 0x469 },
-	{ 0x46b, 0x46b },
-	{ 0x46d, 0x46d },
-	{ 0x46f, 0x46f },
-	{ 0x471, 0x471 },
-	{ 0x473, 0x473 },
-	{ 0x475, 0x475 },
-	{ 0x477, 0x477 },
-	{ 0x479, 0x479 },
-	{ 0x47b, 0x47b },
-	{ 0x47d, 0x47d },
-	{ 0x47f, 0x47f },
-	{ 0x481, 0x481 },
-	{ 0x48b, 0x48b },
-	{ 0x48d, 0x48d },
-	{ 0x48f, 0x48f },
-	{ 0x491, 0x491 },
-	{ 0x493, 0x493 },
-	{ 0x495, 0x495 },
-	{ 0x497, 0x497 },
-	{ 0x499, 0x499 },
-	{ 0x49b, 0x49b },
-	{ 0x49d, 0x49d },
-	{ 0x49f, 0x49f },
-	{ 0x4a1, 0x4a1 },
-	{ 0x4a3, 0x4a3 },
-	{ 0x4a5, 0x4a5 },
-	{ 0x4a7, 0x4a7 },
-	{ 0x4a9, 0x4a9 },
-	{ 0x4ab, 0x4ab },
-	{ 0x4ad, 0x4ad },
-	{ 0x4af, 0x4af },
-	{ 0x4b1, 0x4b1 },
-	{ 0x4b3, 0x4b3 },
-	{ 0x4b5, 0x4b5 },
-	{ 0x4b7, 0x4b7 },
-	{ 0x4b9, 0x4b9 },
-	{ 0x4bb, 0x4bb },
-	{ 0x4bd, 0x4bd },
-	{ 0x4bf, 0x4bf },
-	{ 0x4c2, 0x4c2 },
-	{ 0x4c4, 0x4c4 },
-	{ 0x4c6, 0x4c6 },
-	{ 0x4c8, 0x4c8 },
-	{ 0x4ca, 0x4ca },
-	{ 0x4cc, 0x4cc },
-	{ 0x4ce, 0x4cf },
-	{ 0x4d1, 0x4d1 },
-	{ 0x4d3, 0x4d3 },
-	{ 0x4d5, 0x4d5 },
-	{ 0x4d7, 0x4d7 },
-	{ 0x4d9, 0x4d9 },
-	{ 0x4db, 0x4db },
-	{ 0x4dd, 0x4dd },
-	{ 0x4df, 0x4df },
-	{ 0x4e1, 0x4e1 },
-	{ 0x4e3, 0x4e3 },
-	{ 0x4e5, 0x4e5 },
-	{ 0x4e7, 0x4e7 },
-	{ 0x4e9, 0x4e9 },
-	{ 0x4eb, 0x4eb },
-	{ 0x4ed, 0x4ed },
-	{ 0x4ef, 0x4ef },
-	{ 0x4f1, 0x4f1 },
-	{ 0x4f3, 0x4f3 },
-	{ 0x4f5, 0x4f5 },
-	{ 0x4f7, 0x4f7 },
-	{ 0x4f9, 0x4f9 },
-	{ 0x4fb, 0x4fb },
-	{ 0x4fd, 0x4fd },
-	{ 0x4ff, 0x4ff },
-	{ 0x501, 0x501 },
-	{ 0x503, 0x503 },
-	{ 0x505, 0x505 },
-	{ 0x507, 0x507 },
-	{ 0x509, 0x509 },
-	{ 0x50b, 0x50b },
-	{ 0x50d, 0x50d },
-	{ 0x50f, 0x50f },
-	{ 0x511, 0x511 },
-	{ 0x513, 0x513 },
-	{ 0x515, 0x515 },
-	{ 0x517, 0x517 },
-	{ 0x519, 0x519 },
-	{ 0x51b, 0x51b },
-	{ 0x51d, 0x51d },
-	{ 0x51f, 0x51f },
-	{ 0x521, 0x521 },
-	{ 0x523, 0x523 },
-	{ 0x525, 0x525 },
-	{ 0x527, 0x527 },
-	{ 0x529, 0x529 },
-	{ 0x52b, 0x52b },
-	{ 0x52d, 0x52d },
-	{ 0x52f, 0x52f },
-	{ 0x560, 0x588 },
-	{ 0x10d0, 0x10fa },
-	{ 0x10fc, 0x10ff },
-	{ 0x13f8, 0x13fd },
-	{ 0x1c80, 0x1c88 },
-	{ 0x1c8a, 0x1c8a },
-	{ 0x1d00, 0x1dbf },
-	{ 0x1e01, 0x1e01 },
-	{ 0x1e03, 0x1e03 },
-	{ 0x1e05, 0x1e05 },
-	{ 0x1e07, 0x1e07 },
-	{ 0x1e09, 0x1e09 },
-	{ 0x1e0b, 0x1e0b },
-	{ 0x1e0d, 0x1e0d },
-	{ 0x1e0f, 0x1e0f },
-	{ 0x1e11, 0x1e11 },
-	{ 0x1e13, 0x1e13 },
-	{ 0x1e15, 0x1e15 },
-	{ 0x1e17, 0x1e17 },
-	{ 0x1e19, 0x1e19 },
-	{ 0x1e1b, 0x1e1b },
-	{ 0x1e1d, 0x1e1d },
-	{ 0x1e1f, 0x1e1f },
-	{ 0x1e21, 0x1e21 },
-	{ 0x1e23, 0x1e23 },
-	{ 0x1e25, 0x1e25 },
-	{ 0x1e27, 0x1e27 },
-	{ 0x1e29, 0x1e29 },
-	{ 0x1e2b, 0x1e2b },
-	{ 0x1e2d, 0x1e2d },
-	{ 0x1e2f, 0x1e2f },
-	{ 0x1e31, 0x1e31 },
-	{ 0x1e33, 0x1e33 },
-	{ 0x1e35, 0x1e35 },
-	{ 0x1e37, 0x1e37 },
-	{ 0x1e39, 0x1e39 },
-	{ 0x1e3b, 0x1e3b },
-	{ 0x1e3d, 0x1e3d },
-	{ 0x1e3f, 0x1e3f },
-	{ 0x1e41, 0x1e41 },
-	{ 0x1e43, 0x1e43 },
-	{ 0x1e45, 0x1e45 },
-	{ 0x1e47, 0x1e47 },
-	{ 0x1e49, 0x1e49 },
-	{ 0x1e4b, 0x1e4b },
-	{ 0x1e4d, 0x1e4d },
-	{ 0x1e4f, 0x1e4f },
-	{ 0x1e51, 0x1e51 },
-	{ 0x1e53, 0x1e53 },
-	{ 0x1e55, 0x1e55 },
-	{ 0x1e57, 0x1e57 },
-	{ 0x1e59, 0x1e59 },
-	{ 0x1e5b, 0x1e5b },
-	{ 0x1e5d, 0x1e5d },
-	{ 0x1e5f, 0x1e5f },
-	{ 0x1e61, 0x1e61 },
-	{ 0x1e63, 0x1e63 },
-	{ 0x1e65, 0x1e65 },
-	{ 0x1e67, 0x1e67 },
-	{ 0x1e69, 0x1e69 },
-	{ 0x1e6b, 0x1e6b },
-	{ 0x1e6d, 0x1e6d },
-	{ 0x1e6f, 0x1e6f },
-	{ 0x1e71, 0x1e71 },
-	{ 0x1e73, 0x1e73 },
-	{ 0x1e75, 0x1e75 },
-	{ 0x1e77, 0x1e77 },
-	{ 0x1e79, 0x1e79 },
-	{ 0x1e7b, 0x1e7b },
-	{ 0x1e7d, 0x1e7d },
-	{ 0x1e7f, 0x1e7f },
-	{ 0x1e81, 0x1e81 },
-	{ 0x1e83, 0x1e83 },
-	{ 0x1e85, 0x1e85 },
-	{ 0x1e87, 0x1e87 },
-	{ 0x1e89, 0x1e89 },
-	{ 0x1e8b, 0x1e8b },
-	{ 0x1e8d, 0x1e8d },
-	{ 0x1e8f, 0x1e8f },
-	{ 0x1e91, 0x1e91 },
-	{ 0x1e93, 0x1e93 },
-	{ 0x1e95, 0x1e9d },
-	{ 0x1e9f, 0x1e9f },
-	{ 0x1ea1, 0x1ea1 },
-	{ 0x1ea3, 0x1ea3 },
-	{ 0x1ea5, 0x1ea5 },
-	{ 0x1ea7, 0x1ea7 },
-	{ 0x1ea9, 0x1ea9 },
-	{ 0x1eab, 0x1eab },
-	{ 0x1ead, 0x1ead },
-	{ 0x1eaf, 0x1eaf },
-	{ 0x1eb1, 0x1eb1 },
-	{ 0x1eb3, 0x1eb3 },
-	{ 0x1eb5, 0x1eb5 },
-	{ 0x1eb7, 0x1eb7 },
-	{ 0x1eb9, 0x1eb9 },
-	{ 0x1ebb, 0x1ebb },
-	{ 0x1ebd, 0x1ebd },
-	{ 0x1ebf, 0x1ebf },
-	{ 0x1ec1, 0x1ec1 },
-	{ 0x1ec3, 0x1ec3 },
-	{ 0x1ec5, 0x1ec5 },
-	{ 0x1ec7, 0x1ec7 },
-	{ 0x1ec9, 0x1ec9 },
-	{ 0x1ecb, 0x1ecb },
-	{ 0x1ecd, 0x1ecd },
-	{ 0x1ecf, 0x1ecf },
-	{ 0x1ed1, 0x1ed1 },
-	{ 0x1ed3, 0x1ed3 },
-	{ 0x1ed5, 0x1ed5 },
-	{ 0x1ed7, 0x1ed7 },
-	{ 0x1ed9, 0x1ed9 },
-	{ 0x1edb, 0x1edb },
-	{ 0x1edd, 0x1edd },
-	{ 0x1edf, 0x1edf },
-	{ 0x1ee1, 0x1ee1 },
-	{ 0x1ee3, 0x1ee3 },
-	{ 0x1ee5, 0x1ee5 },
-	{ 0x1ee7, 0x1ee7 },
-	{ 0x1ee9, 0x1ee9 },
-	{ 0x1eeb, 0x1eeb },
-	{ 0x1eed, 0x1eed },
-	{ 0x1eef, 0x1eef },
-	{ 0x1ef1, 0x1ef1 },
-	{ 0x1ef3, 0x1ef3 },
-	{ 0x1ef5, 0x1ef5 },
-	{ 0x1ef7, 0x1ef7 },
-	{ 0x1ef9, 0x1ef9 },
-	{ 0x1efb, 0x1efb },
-	{ 0x1efd, 0x1efd },
-	{ 0x1eff, 0x1f07 },
-	{ 0x1f10, 0x1f15 },
-	{ 0x1f20, 0x1f27 },
-	{ 0x1f30, 0x1f37 },
-	{ 0x1f40, 0x1f45 },
-	{ 0x1f50, 0x1f57 },
-	{ 0x1f60, 0x1f67 },
-	{ 0x1f70, 0x1f7d },
-	{ 0x1f80, 0x1f87 },
-	{ 0x1f90, 0x1f97 },
-	{ 0x1fa0, 0x1fa7 },
-	{ 0x1fb0, 0x1fb4 },
-	{ 0x1fb6, 0x1fb7 },
-	{ 0x1fbe, 0x1fbe },
-	{ 0x1fc2, 0x1fc4 },
-	{ 0x1fc6, 0x1fc7 },
-	{ 0x1fd0, 0x1fd3 },
-	{ 0x1fd6, 0x1fd7 },
-	{ 0x1fe0, 0x1fe7 },
-	{ 0x1ff2, 0x1ff4 },
-	{ 0x1ff6, 0x1ff7 },
-	{ 0x2071, 0x2071 },
-	{ 0x207f, 0x207f },
-	{ 0x2090, 0x209c },
-	{ 0x210a, 0x210a },
-	{ 0x210e, 0x210f },
-	{ 0x2113, 0x2113 },
-	{ 0x212f, 0x212f },
-	{ 0x2134, 0x2134 },
-	{ 0x2139, 0x2139 },
-	{ 0x213c, 0x213d },
-	{ 0x2146, 0x2149 },
-	{ 0x214e, 0x214e },
-	{ 0x2170, 0x217f },
-	{ 0x2184, 0x2184 },
-	{ 0x24d0, 0x24e9 },
-	{ 0x2c30, 0x2c5f },
-	{ 0x2c61, 0x2c61 },
-	{ 0x2c65, 0x2c66 },
-	{ 0x2c68, 0x2c68 },
-	{ 0x2c6a, 0x2c6a },
-	{ 0x2c6c, 0x2c6c },
-	{ 0x2c71, 0x2c71 },
-	{ 0x2c73, 0x2c74 },
-	{ 0x2c76, 0x2c7d },
-	{ 0x2c81, 0x2c81 },
-	{ 0x2c83, 0x2c83 },
-	{ 0x2c85, 0x2c85 },
-	{ 0x2c87, 0x2c87 },
-	{ 0x2c89, 0x2c89 },
-	{ 0x2c8b, 0x2c8b },
-	{ 0x2c8d, 0x2c8d },
-	{ 0x2c8f, 0x2c8f },
-	{ 0x2c91, 0x2c91 },
-	{ 0x2c93, 0x2c93 },
-	{ 0x2c95, 0x2c95 },
-	{ 0x2c97, 0x2c97 },
-	{ 0x2c99, 0x2c99 },
-	{ 0x2c9b, 0x2c9b },
-	{ 0x2c9d, 0x2c9d },
-	{ 0x2c9f, 0x2c9f },
-	{ 0x2ca1, 0x2ca1 },
-	{ 0x2ca3, 0x2ca3 },
-	{ 0x2ca5, 0x2ca5 },
-	{ 0x2ca7, 0x2ca7 },
-	{ 0x2ca9, 0x2ca9 },
-	{ 0x2cab, 0x2cab },
-	{ 0x2cad, 0x2cad },
-	{ 0x2caf, 0x2caf },
-	{ 0x2cb1, 0x2cb1 },
-	{ 0x2cb3, 0x2cb3 },
-	{ 0x2cb5, 0x2cb5 },
-	{ 0x2cb7, 0x2cb7 },
-	{ 0x2cb9, 0x2cb9 },
-	{ 0x2cbb, 0x2cbb },
-	{ 0x2cbd, 0x2cbd },
-	{ 0x2cbf, 0x2cbf },
-	{ 0x2cc1, 0x2cc1 },
-	{ 0x2cc3, 0x2cc3 },
-	{ 0x2cc5, 0x2cc5 },
-	{ 0x2cc7, 0x2cc7 },
-	{ 0x2cc9, 0x2cc9 },
-	{ 0x2ccb, 0x2ccb },
-	{ 0x2ccd, 0x2ccd },
-	{ 0x2ccf, 0x2ccf },
-	{ 0x2cd1, 0x2cd1 },
-	{ 0x2cd3, 0x2cd3 },
-	{ 0x2cd5, 0x2cd5 },
-	{ 0x2cd7, 0x2cd7 },
-	{ 0x2cd9, 0x2cd9 },
-	{ 0x2cdb, 0x2cdb },
-	{ 0x2cdd, 0x2cdd },
-	{ 0x2cdf, 0x2cdf },
-	{ 0x2ce1, 0x2ce1 },
-	{ 0x2ce3, 0x2ce4 },
-	{ 0x2cec, 0x2cec },
-	{ 0x2cee, 0x2cee },
-	{ 0x2cf3, 0x2cf3 },
-	{ 0x2d00, 0x2d25 },
-	{ 0x2d27, 0x2d27 },
-	{ 0x2d2d, 0x2d2d },
-	{ 0xa641, 0xa641 },
-	{ 0xa643, 0xa643 },
-	{ 0xa645, 0xa645 },
-	{ 0xa647, 0xa647 },
-	{ 0xa649, 0xa649 },
-	{ 0xa64b, 0xa64b },
-	{ 0xa64d, 0xa64d },
-	{ 0xa64f, 0xa64f },
-	{ 0xa651, 0xa651 },
-	{ 0xa653, 0xa653 },
-	{ 0xa655, 0xa655 },
-	{ 0xa657, 0xa657 },
-	{ 0xa659, 0xa659 },
-	{ 0xa65b, 0xa65b },
-	{ 0xa65d, 0xa65d },
-	{ 0xa65f, 0xa65f },
-	{ 0xa661, 0xa661 },
-	{ 0xa663, 0xa663 },
-	{ 0xa665, 0xa665 },
-	{ 0xa667, 0xa667 },
-	{ 0xa669, 0xa669 },
-	{ 0xa66b, 0xa66b },
-	{ 0xa66d, 0xa66d },
-	{ 0xa681, 0xa681 },
-	{ 0xa683, 0xa683 },
-	{ 0xa685, 0xa685 },
-	{ 0xa687, 0xa687 },
-	{ 0xa689, 0xa689 },
-	{ 0xa68b, 0xa68b },
-	{ 0xa68d, 0xa68d },
-	{ 0xa68f, 0xa68f },
-	{ 0xa691, 0xa691 },
-	{ 0xa693, 0xa693 },
-	{ 0xa695, 0xa695 },
-	{ 0xa697, 0xa697 },
-	{ 0xa699, 0xa699 },
-	{ 0xa69b, 0xa69d },
-	{ 0xa723, 0xa723 },
-	{ 0xa725, 0xa725 },
-	{ 0xa727, 0xa727 },
-	{ 0xa729, 0xa729 },
-	{ 0xa72b, 0xa72b },
-	{ 0xa72d, 0xa72d },
-	{ 0xa72f, 0xa731 },
-	{ 0xa733, 0xa733 },
-	{ 0xa735, 0xa735 },
-	{ 0xa737, 0xa737 },
-	{ 0xa739, 0xa739 },
-	{ 0xa73b, 0xa73b },
-	{ 0xa73d, 0xa73d },
-	{ 0xa73f, 0xa73f },
-	{ 0xa741, 0xa741 },
-	{ 0xa743, 0xa743 },
-	{ 0xa745, 0xa745 },
-	{ 0xa747, 0xa747 },
-	{ 0xa749, 0xa749 },
-	{ 0xa74b, 0xa74b },
-	{ 0xa74d, 0xa74d },
-	{ 0xa74f, 0xa74f },
-	{ 0xa751, 0xa751 },
-	{ 0xa753, 0xa753 },
-	{ 0xa755, 0xa755 },
-	{ 0xa757, 0xa757 },
-	{ 0xa759, 0xa759 },
-	{ 0xa75b, 0xa75b },
-	{ 0xa75d, 0xa75d },
-	{ 0xa75f, 0xa75f },
-	{ 0xa761, 0xa761 },
-	{ 0xa763, 0xa763 },
-	{ 0xa765, 0xa765 },
-	{ 0xa767, 0xa767 },
-	{ 0xa769, 0xa769 },
-	{ 0xa76b, 0xa76b },
-	{ 0xa76d, 0xa76d },
-	{ 0xa76f, 0xa778 },
-	{ 0xa77a, 0xa77a },
-	{ 0xa77c, 0xa77c },
-	{ 0xa77f, 0xa77f },
-	{ 0xa781, 0xa781 },
-	{ 0xa783, 0xa783 },
-	{ 0xa785, 0xa785 },
-	{ 0xa787, 0xa787 },
-	{ 0xa78c, 0xa78c },
-	{ 0xa78e, 0xa78e },
-	{ 0xa791, 0xa791 },
-	{ 0xa793, 0xa795 },
-	{ 0xa797, 0xa797 },
-	{ 0xa799, 0xa799 },
-	{ 0xa79b, 0xa79b },
-	{ 0xa79d, 0xa79d },
-	{ 0xa79f, 0xa79f },
-	{ 0xa7a1, 0xa7a1 },
-	{ 0xa7a3, 0xa7a3 },
-	{ 0xa7a5, 0xa7a5 },
-	{ 0xa7a7, 0xa7a7 },
-	{ 0xa7a9, 0xa7a9 },
-	{ 0xa7af, 0xa7af },
-	{ 0xa7b5, 0xa7b5 },
-	{ 0xa7b7, 0xa7b7 },
-	{ 0xa7b9, 0xa7b9 },
-	{ 0xa7bb, 0xa7bb },
-	{ 0xa7bd, 0xa7bd },
-	{ 0xa7bf, 0xa7bf },
-	{ 0xa7c1, 0xa7c1 },
-	{ 0xa7c3, 0xa7c3 },
-	{ 0xa7c8, 0xa7c8 },
-	{ 0xa7ca, 0xa7ca },
-	{ 0xa7cd, 0xa7cd },
-	{ 0xa7cf, 0xa7cf },
-	{ 0xa7d1, 0xa7d1 },
-	{ 0xa7d3, 0xa7d3 },
-	{ 0xa7d5, 0xa7d5 },
-	{ 0xa7d7, 0xa7d7 },
-	{ 0xa7d9, 0xa7d9 },
-	{ 0xa7db, 0xa7db },
-	{ 0xa7f1, 0xa7f4 },
-	{ 0xa7f6, 0xa7f6 },
-	{ 0xa7f8, 0xa7fa },
-	{ 0xab30, 0xab5a },
-	{ 0xab5c, 0xab69 },
-	{ 0xab70, 0xabbf },
-	{ 0xfb00, 0xfb06 },
-	{ 0xfb13, 0xfb17 },
-	{ 0xff41, 0xff5a },
-	{ 0x10428, 0x1044f },
-	{ 0x104d8, 0x104fb },
-	{ 0x10597, 0x105a1 },
-	{ 0x105a3, 0x105b1 },
-	{ 0x105b3, 0x105b9 },
-	{ 0x105bb, 0x105bc },
-	{ 0x10780, 0x10780 },
-	{ 0x10783, 0x10785 },
-	{ 0x10787, 0x107b0 },
-	{ 0x107b2, 0x107ba },
-	{ 0x10cc0, 0x10cf2 },
-	{ 0x10d70, 0x10d85 },
-	{ 0x118c0, 0x118df },
-	{ 0x16e60, 0x16e7f },
-	{ 0x16ebb, 0x16ed3 },
-	{ 0x1d41a, 0x1d433 },
-	{ 0x1d44e, 0x1d454 },
-	{ 0x1d456, 0x1d467 },
-	{ 0x1d482, 0x1d49b },
-	{ 0x1d4b6, 0x1d4b9 },
-	{ 0x1d4bb, 0x1d4bb },
-	{ 0x1d4bd, 0x1d4c3 },
-	{ 0x1d4c5, 0x1d4cf },
-	{ 0x1d4ea, 0x1d503 },
-	{ 0x1d51e, 0x1d537 },
-	{ 0x1d552, 0x1d56b },
-	{ 0x1d586, 0x1d59f },
-	{ 0x1d5ba, 0x1d5d3 },
-	{ 0x1d5ee, 0x1d607 },
-	{ 0x1d622, 0x1d63b },
-	{ 0x1d656, 0x1d66f },
-	{ 0x1d68a, 0x1d6a5 },
-	{ 0x1d6c2, 0x1d6da },
-	{ 0x1d6dc, 0x1d6e1 },
-	{ 0x1d6fc, 0x1d714 },
-	{ 0x1d716, 0x1d71b },
-	{ 0x1d736, 0x1d74e },
-	{ 0x1d750, 0x1d755 },
-	{ 0x1d770, 0x1d788 },
-	{ 0x1d78a, 0x1d78f },
-	{ 0x1d7aa, 0x1d7c2 },
-	{ 0x1d7c4, 0x1d7c9 },
-	{ 0x1d7cb, 0x1d7cb },
-	{ 0x1df00, 0x1df09 },
-	{ 0x1df0b, 0x1df1e },
-	{ 0x1df25, 0x1df2a },
-	{ 0x1e030, 0x1e06d },
-	{ 0x1e922, 0x1e943 },
-};
-
-const int unicode_letter_size = 761;
-const CharRange unicode_letter[unicode_letter_size] = {
-	{ 0x41, 0x5a },
-	{ 0x61, 0x7a },
-	{ 0xaa, 0xaa },
-	{ 0xb5, 0xb5 },
-	{ 0xba, 0xba },
-	{ 0xc0, 0xd6 },
-	{ 0xd8, 0xf6 },
-	{ 0xf8, 0x2c1 },
-	{ 0x2c6, 0x2d1 },
-	{ 0x2e0, 0x2e4 },
-	{ 0x2ec, 0x2ec },
-	{ 0x2ee, 0x2ee },
-	{ 0x345, 0x345 },
-	{ 0x363, 0x374 },
-	{ 0x376, 0x377 },
-	{ 0x37a, 0x37d },
-	{ 0x37f, 0x37f },
-	{ 0x386, 0x386 },
-	{ 0x388, 0x38a },
-	{ 0x38c, 0x38c },
-	{ 0x38e, 0x3a1 },
-	{ 0x3a3, 0x3f5 },
-	{ 0x3f7, 0x481 },
-	{ 0x48a, 0x52f },
-	{ 0x531, 0x556 },
-	{ 0x559, 0x559 },
-	{ 0x560, 0x588 },
-	{ 0x5b0, 0x5bd },
-	{ 0x5bf, 0x5bf },
-	{ 0x5c1, 0x5c2 },
-	{ 0x5c4, 0x5c5 },
-	{ 0x5c7, 0x5c7 },
-	{ 0x5d0, 0x5ea },
-	{ 0x5ef, 0x5f2 },
-	{ 0x610, 0x61a },
-	{ 0x620, 0x657 },
-	{ 0x659, 0x65f },
-	{ 0x66e, 0x6d3 },
-	{ 0x6d5, 0x6dc },
-	{ 0x6e1, 0x6e8 },
-	{ 0x6ed, 0x6ef },
-	{ 0x6fa, 0x6fc },
-	{ 0x6ff, 0x6ff },
-	{ 0x710, 0x73f },
-	{ 0x74d, 0x7b1 },
-	{ 0x7ca, 0x7ea },
-	{ 0x7f4, 0x7f5 },
-	{ 0x7fa, 0x7fa },
-	{ 0x800, 0x817 },
-	{ 0x81a, 0x82c },
-	{ 0x840, 0x858 },
-	{ 0x860, 0x86a },
-	{ 0x870, 0x887 },
-	{ 0x889, 0x88f },
-	{ 0x897, 0x897 },
-	{ 0x8a0, 0x8c9 },
-	{ 0x8d4, 0x8df },
-	{ 0x8e3, 0x8e9 },
-	{ 0x8f0, 0x93b },
-	{ 0x93d, 0x94c },
-	{ 0x94e, 0x950 },
-	{ 0x955, 0x963 },
-	{ 0x971, 0x983 },
-	{ 0x985, 0x98c },
-	{ 0x98f, 0x990 },
-	{ 0x993, 0x9a8 },
-	{ 0x9aa, 0x9b0 },
-	{ 0x9b2, 0x9b2 },
-	{ 0x9b6, 0x9b9 },
-	{ 0x9bd, 0x9c4 },
-	{ 0x9c7, 0x9c8 },
-	{ 0x9cb, 0x9cc },
-	{ 0x9ce, 0x9ce },
-	{ 0x9d7, 0x9d7 },
-	{ 0x9dc, 0x9dd },
-	{ 0x9df, 0x9e3 },
-	{ 0x9f0, 0x9f1 },
-	{ 0x9fc, 0x9fc },
-	{ 0xa01, 0xa03 },
-	{ 0xa05, 0xa0a },
-	{ 0xa0f, 0xa10 },
-	{ 0xa13, 0xa28 },
-	{ 0xa2a, 0xa30 },
-	{ 0xa32, 0xa33 },
-	{ 0xa35, 0xa36 },
-	{ 0xa38, 0xa39 },
-	{ 0xa3e, 0xa42 },
-	{ 0xa47, 0xa48 },
-	{ 0xa4b, 0xa4c },
-	{ 0xa51, 0xa51 },
-	{ 0xa59, 0xa5c },
-	{ 0xa5e, 0xa5e },
-	{ 0xa70, 0xa75 },
-	{ 0xa81, 0xa83 },
-	{ 0xa85, 0xa8d },
-	{ 0xa8f, 0xa91 },
-	{ 0xa93, 0xaa8 },
-	{ 0xaaa, 0xab0 },
-	{ 0xab2, 0xab3 },
-	{ 0xab5, 0xab9 },
-	{ 0xabd, 0xac5 },
-	{ 0xac7, 0xac9 },
-	{ 0xacb, 0xacc },
-	{ 0xad0, 0xad0 },
-	{ 0xae0, 0xae3 },
-	{ 0xaf9, 0xafc },
-	{ 0xb01, 0xb03 },
-	{ 0xb05, 0xb0c },
-	{ 0xb0f, 0xb10 },
-	{ 0xb13, 0xb28 },
-	{ 0xb2a, 0xb30 },
-	{ 0xb32, 0xb33 },
-	{ 0xb35, 0xb39 },
-	{ 0xb3d, 0xb44 },
-	{ 0xb47, 0xb48 },
-	{ 0xb4b, 0xb4c },
-	{ 0xb56, 0xb57 },
-	{ 0xb5c, 0xb5d },
-	{ 0xb5f, 0xb63 },
-	{ 0xb71, 0xb71 },
-	{ 0xb82, 0xb83 },
-	{ 0xb85, 0xb8a },
-	{ 0xb8e, 0xb90 },
-	{ 0xb92, 0xb95 },
-	{ 0xb99, 0xb9a },
-	{ 0xb9c, 0xb9c },
-	{ 0xb9e, 0xb9f },
-	{ 0xba3, 0xba4 },
-	{ 0xba8, 0xbaa },
-	{ 0xbae, 0xbb9 },
-	{ 0xbbe, 0xbc2 },
-	{ 0xbc6, 0xbc8 },
-	{ 0xbca, 0xbcc },
-	{ 0xbd0, 0xbd0 },
-	{ 0xbd7, 0xbd7 },
-	{ 0xc00, 0xc0c },
-	{ 0xc0e, 0xc10 },
-	{ 0xc12, 0xc28 },
-	{ 0xc2a, 0xc39 },
-	{ 0xc3d, 0xc44 },
-	{ 0xc46, 0xc48 },
-	{ 0xc4a, 0xc4c },
-	{ 0xc55, 0xc56 },
-	{ 0xc58, 0xc5a },
-	{ 0xc5c, 0xc5d },
-	{ 0xc60, 0xc63 },
-	{ 0xc80, 0xc83 },
-	{ 0xc85, 0xc8c },
-	{ 0xc8e, 0xc90 },
-	{ 0xc92, 0xca8 },
-	{ 0xcaa, 0xcb3 },
-	{ 0xcb5, 0xcb9 },
-	{ 0xcbd, 0xcc4 },
-	{ 0xcc6, 0xcc8 },
-	{ 0xcca, 0xccc },
-	{ 0xcd5, 0xcd6 },
-	{ 0xcdc, 0xcde },
-	{ 0xce0, 0xce3 },
-	{ 0xcf1, 0xcf3 },
-	{ 0xd00, 0xd0c },
-	{ 0xd0e, 0xd10 },
-	{ 0xd12, 0xd3a },
-	{ 0xd3d, 0xd44 },
-	{ 0xd46, 0xd48 },
-	{ 0xd4a, 0xd4c },
-	{ 0xd4e, 0xd4e },
-	{ 0xd54, 0xd57 },
-	{ 0xd5f, 0xd63 },
-	{ 0xd7a, 0xd7f },
-	{ 0xd81, 0xd83 },
-	{ 0xd85, 0xd96 },
-	{ 0xd9a, 0xdb1 },
-	{ 0xdb3, 0xdbb },
-	{ 0xdbd, 0xdbd },
-	{ 0xdc0, 0xdc6 },
-	{ 0xdcf, 0xdd4 },
-	{ 0xdd6, 0xdd6 },
-	{ 0xdd8, 0xddf },
-	{ 0xdf2, 0xdf3 },
-	{ 0xe01, 0xe3a },
-	{ 0xe40, 0xe46 },
-	{ 0xe4d, 0xe4d },
-	{ 0xe81, 0xe82 },
-	{ 0xe84, 0xe84 },
-	{ 0xe86, 0xe8a },
-	{ 0xe8c, 0xea3 },
-	{ 0xea5, 0xea5 },
-	{ 0xea7, 0xeb9 },
-	{ 0xebb, 0xebd },
-	{ 0xec0, 0xec4 },
-	{ 0xec6, 0xec6 },
-	{ 0xecd, 0xecd },
-	{ 0xedc, 0xedf },
-	{ 0xf00, 0xf00 },
-	{ 0xf40, 0xf47 },
-	{ 0xf49, 0xf6c },
-	{ 0xf71, 0xf83 },
-	{ 0xf88, 0xf97 },
-	{ 0xf99, 0xfbc },
-	{ 0x1000, 0x1036 },
-	{ 0x1038, 0x1038 },
-	{ 0x103b, 0x103f },
-	{ 0x1050, 0x108f },
-	{ 0x109a, 0x109d },
-	{ 0x10a0, 0x10c5 },
-	{ 0x10c7, 0x10c7 },
-	{ 0x10cd, 0x10cd },
-	{ 0x10d0, 0x10fa },
-	{ 0x10fc, 0x1248 },
-	{ 0x124a, 0x124d },
-	{ 0x1250, 0x1256 },
-	{ 0x1258, 0x1258 },
-	{ 0x125a, 0x125d },
-	{ 0x1260, 0x1288 },
-	{ 0x128a, 0x128d },
-	{ 0x1290, 0x12b0 },
-	{ 0x12b2, 0x12b5 },
-	{ 0x12b8, 0x12be },
-	{ 0x12c0, 0x12c0 },
-	{ 0x12c2, 0x12c5 },
-	{ 0x12c8, 0x12d6 },
-	{ 0x12d8, 0x1310 },
-	{ 0x1312, 0x1315 },
-	{ 0x1318, 0x135a },
-	{ 0x1380, 0x138f },
-	{ 0x13a0, 0x13f5 },
-	{ 0x13f8, 0x13fd },
-	{ 0x1401, 0x166c },
-	{ 0x166f, 0x167f },
-	{ 0x1681, 0x169a },
-	{ 0x16a0, 0x16ea },
-	{ 0x16ee, 0x16f8 },
-	{ 0x1700, 0x1713 },
-	{ 0x171f, 0x1733 },
-	{ 0x1740, 0x1753 },
-	{ 0x1760, 0x176c },
-	{ 0x176e, 0x1770 },
-	{ 0x1772, 0x1773 },
-	{ 0x1780, 0x17b3 },
-	{ 0x17b6, 0x17c8 },
-	{ 0x17d7, 0x17d7 },
-	{ 0x17dc, 0x17dc },
-	{ 0x1820, 0x1878 },
-	{ 0x1880, 0x18aa },
-	{ 0x18b0, 0x18f5 },
-	{ 0x1900, 0x191e },
-	{ 0x1920, 0x192b },
-	{ 0x1930, 0x1938 },
-	{ 0x1950, 0x196d },
-	{ 0x1970, 0x1974 },
-	{ 0x1980, 0x19ab },
-	{ 0x19b0, 0x19c9 },
-	{ 0x1a00, 0x1a1b },
-	{ 0x1a20, 0x1a5e },
-	{ 0x1a61, 0x1a74 },
-	{ 0x1aa7, 0x1aa7 },
-	{ 0x1abf, 0x1ac0 },
-	{ 0x1acc, 0x1ace },
-	{ 0x1b00, 0x1b33 },
-	{ 0x1b35, 0x1b43 },
-	{ 0x1b45, 0x1b4c },
-	{ 0x1b80, 0x1ba9 },
-	{ 0x1bac, 0x1baf },
-	{ 0x1bba, 0x1be5 },
-	{ 0x1be7, 0x1bf1 },
-	{ 0x1c00, 0x1c36 },
-	{ 0x1c4d, 0x1c4f },
-	{ 0x1c5a, 0x1c7d },
-	{ 0x1c80, 0x1c8a },
-	{ 0x1c90, 0x1cba },
-	{ 0x1cbd, 0x1cbf },
-	{ 0x1ce9, 0x1cec },
-	{ 0x1cee, 0x1cf3 },
-	{ 0x1cf5, 0x1cf6 },
-	{ 0x1cfa, 0x1cfa },
-	{ 0x1d00, 0x1dbf },
-	{ 0x1dd3, 0x1df4 },
-	{ 0x1e00, 0x1f15 },
-	{ 0x1f18, 0x1f1d },
-	{ 0x1f20, 0x1f45 },
-	{ 0x1f48, 0x1f4d },
-	{ 0x1f50, 0x1f57 },
-	{ 0x1f59, 0x1f59 },
-	{ 0x1f5b, 0x1f5b },
-	{ 0x1f5d, 0x1f5d },
-	{ 0x1f5f, 0x1f7d },
-	{ 0x1f80, 0x1fb4 },
-	{ 0x1fb6, 0x1fbc },
-	{ 0x1fbe, 0x1fbe },
-	{ 0x1fc2, 0x1fc4 },
-	{ 0x1fc6, 0x1fcc },
-	{ 0x1fd0, 0x1fd3 },
-	{ 0x1fd6, 0x1fdb },
-	{ 0x1fe0, 0x1fec },
-	{ 0x1ff2, 0x1ff4 },
-	{ 0x1ff6, 0x1ffc },
-	{ 0x2071, 0x2071 },
-	{ 0x207f, 0x207f },
-	{ 0x2090, 0x209c },
-	{ 0x2102, 0x2102 },
-	{ 0x2107, 0x2107 },
-	{ 0x210a, 0x2113 },
-	{ 0x2115, 0x2115 },
-	{ 0x2119, 0x211d },
-	{ 0x2124, 0x2124 },
-	{ 0x2126, 0x2126 },
-	{ 0x2128, 0x2128 },
-	{ 0x212a, 0x212d },
-	{ 0x212f, 0x2139 },
-	{ 0x213c, 0x213f },
-	{ 0x2145, 0x2149 },
-	{ 0x214e, 0x214e },
-	{ 0x2160, 0x2188 },
-	{ 0x24b6, 0x24e9 },
-	{ 0x2c00, 0x2ce4 },
-	{ 0x2ceb, 0x2cee },
-	{ 0x2cf2, 0x2cf3 },
-	{ 0x2d00, 0x2d25 },
-	{ 0x2d27, 0x2d27 },
-	{ 0x2d2d, 0x2d2d },
-	{ 0x2d30, 0x2d67 },
-	{ 0x2d6f, 0x2d6f },
-	{ 0x2d80, 0x2d96 },
-	{ 0x2da0, 0x2da6 },
-	{ 0x2da8, 0x2dae },
-	{ 0x2db0, 0x2db6 },
-	{ 0x2db8, 0x2dbe },
-	{ 0x2dc0, 0x2dc6 },
-	{ 0x2dc8, 0x2dce },
-	{ 0x2dd0, 0x2dd6 },
-	{ 0x2dd8, 0x2dde },
-	{ 0x2de0, 0x2dff },
-	{ 0x2e2f, 0x2e2f },
-	{ 0x3005, 0x3007 },
-	{ 0x3021, 0x3029 },
-	{ 0x3031, 0x3035 },
-	{ 0x3038, 0x303c },
-	{ 0x3041, 0x3096 },
-	{ 0x309d, 0x309f },
-	{ 0x30a1, 0x30fa },
-	{ 0x30fc, 0x30ff },
-	{ 0x3105, 0x312f },
-	{ 0x3131, 0x318e },
-	{ 0x31a0, 0x31bf },
-	{ 0x31f0, 0x31ff },
-	{ 0x3400, 0x4dbf },
-	{ 0x4e00, 0xa48c },
-	{ 0xa4d0, 0xa4fd },
-	{ 0xa500, 0xa60c },
-	{ 0xa610, 0xa61f },
-	{ 0xa62a, 0xa62b },
-	{ 0xa640, 0xa66e },
-	{ 0xa674, 0xa67b },
-	{ 0xa67f, 0xa6ef },
-	{ 0xa717, 0xa71f },
-	{ 0xa722, 0xa788 },
-	{ 0xa78b, 0xa7dc },
-	{ 0xa7f1, 0xa805 },
-	{ 0xa807, 0xa827 },
-	{ 0xa840, 0xa873 },
-	{ 0xa880, 0xa8c3 },
-	{ 0xa8c5, 0xa8c5 },
-	{ 0xa8f2, 0xa8f7 },
-	{ 0xa8fb, 0xa8fb },
-	{ 0xa8fd, 0xa8ff },
-	{ 0xa90a, 0xa92a },
-	{ 0xa930, 0xa952 },
-	{ 0xa960, 0xa97c },
-	{ 0xa980, 0xa9b2 },
-	{ 0xa9b4, 0xa9bf },
-	{ 0xa9cf, 0xa9cf },
-	{ 0xa9e0, 0xa9ef },
-	{ 0xa9fa, 0xa9fe },
-	{ 0xaa00, 0xaa36 },
-	{ 0xaa40, 0xaa4d },
-	{ 0xaa60, 0xaa76 },
-	{ 0xaa7a, 0xaabe },
-	{ 0xaac0, 0xaac0 },
-	{ 0xaac2, 0xaac2 },
-	{ 0xaadb, 0xaadd },
-	{ 0xaae0, 0xaaef },
-	{ 0xaaf2, 0xaaf5 },
-	{ 0xab01, 0xab06 },
-	{ 0xab09, 0xab0e },
-	{ 0xab11, 0xab16 },
-	{ 0xab20, 0xab26 },
-	{ 0xab28, 0xab2e },
-	{ 0xab30, 0xab5a },
-	{ 0xab5c, 0xab69 },
-	{ 0xab70, 0xabea },
-	{ 0xac00, 0xd7a3 },
-	{ 0xd7b0, 0xd7c6 },
-	{ 0xd7cb, 0xd7fb },
-	{ 0xf900, 0xfa6d },
-	{ 0xfa70, 0xfad9 },
-	{ 0xfb00, 0xfb06 },
-	{ 0xfb13, 0xfb17 },
-	{ 0xfb1d, 0xfb28 },
-	{ 0xfb2a, 0xfb36 },
-	{ 0xfb38, 0xfb3c },
-	{ 0xfb3e, 0xfb3e },
-	{ 0xfb40, 0xfb41 },
-	{ 0xfb43, 0xfb44 },
-	{ 0xfb46, 0xfbb1 },
-	{ 0xfbd3, 0xfd3d },
-	{ 0xfd50, 0xfd8f },
-	{ 0xfd92, 0xfdc7 },
-	{ 0xfdf0, 0xfdfb },
-	{ 0xfe70, 0xfe74 },
-	{ 0xfe76, 0xfefc },
-	{ 0xff21, 0xff3a },
-	{ 0xff41, 0xff5a },
-	{ 0xff66, 0xffbe },
-	{ 0xffc2, 0xffc7 },
-	{ 0xffca, 0xffcf },
-	{ 0xffd2, 0xffd7 },
-	{ 0xffda, 0xffdc },
-	{ 0x10000, 0x1000b },
-	{ 0x1000d, 0x10026 },
-	{ 0x10028, 0x1003a },
-	{ 0x1003c, 0x1003d },
-	{ 0x1003f, 0x1004d },
-	{ 0x10050, 0x1005d },
-	{ 0x10080, 0x100fa },
-	{ 0x10140, 0x10174 },
-	{ 0x10280, 0x1029c },
-	{ 0x102a0, 0x102d0 },
-	{ 0x10300, 0x1031f },
-	{ 0x1032d, 0x1034a },
-	{ 0x10350, 0x1037a },
-	{ 0x10380, 0x1039d },
-	{ 0x103a0, 0x103c3 },
-	{ 0x103c8, 0x103cf },
-	{ 0x103d1, 0x103d5 },
-	{ 0x10400, 0x1049d },
-	{ 0x104b0, 0x104d3 },
-	{ 0x104d8, 0x104fb },
-	{ 0x10500, 0x10527 },
-	{ 0x10530, 0x10563 },
-	{ 0x10570, 0x1057a },
-	{ 0x1057c, 0x1058a },
-	{ 0x1058c, 0x10592 },
-	{ 0x10594, 0x10595 },
-	{ 0x10597, 0x105a1 },
-	{ 0x105a3, 0x105b1 },
-	{ 0x105b3, 0x105b9 },
-	{ 0x105bb, 0x105bc },
-	{ 0x105c0, 0x105f3 },
-	{ 0x10600, 0x10736 },
-	{ 0x10740, 0x10755 },
-	{ 0x10760, 0x10767 },
-	{ 0x10780, 0x10785 },
-	{ 0x10787, 0x107b0 },
-	{ 0x107b2, 0x107ba },
-	{ 0x10800, 0x10805 },
-	{ 0x10808, 0x10808 },
-	{ 0x1080a, 0x10835 },
-	{ 0x10837, 0x10838 },
-	{ 0x1083c, 0x1083c },
-	{ 0x1083f, 0x10855 },
-	{ 0x10860, 0x10876 },
-	{ 0x10880, 0x1089e },
-	{ 0x108e0, 0x108f2 },
-	{ 0x108f4, 0x108f5 },
-	{ 0x10900, 0x10915 },
-	{ 0x10920, 0x10939 },
-	{ 0x10940, 0x10959 },
-	{ 0x10980, 0x109b7 },
-	{ 0x109be, 0x109bf },
-	{ 0x10a00, 0x10a03 },
-	{ 0x10a05, 0x10a06 },
-	{ 0x10a0c, 0x10a13 },
-	{ 0x10a15, 0x10a17 },
-	{ 0x10a19, 0x10a35 },
-	{ 0x10a60, 0x10a7c },
-	{ 0x10a80, 0x10a9c },
-	{ 0x10ac0, 0x10ac7 },
-	{ 0x10ac9, 0x10ae4 },
-	{ 0x10b00, 0x10b35 },
-	{ 0x10b40, 0x10b55 },
-	{ 0x10b60, 0x10b72 },
-	{ 0x10b80, 0x10b91 },
-	{ 0x10c00, 0x10c48 },
-	{ 0x10c80, 0x10cb2 },
-	{ 0x10cc0, 0x10cf2 },
-	{ 0x10d00, 0x10d27 },
-	{ 0x10d4a, 0x10d65 },
-	{ 0x10d69, 0x10d69 },
-	{ 0x10d6f, 0x10d85 },
-	{ 0x10e80, 0x10ea9 },
-	{ 0x10eab, 0x10eac },
-	{ 0x10eb0, 0x10eb1 },
-	{ 0x10ec2, 0x10ec7 },
-	{ 0x10efa, 0x10efc },
-	{ 0x10f00, 0x10f1c },
-	{ 0x10f27, 0x10f27 },
-	{ 0x10f30, 0x10f45 },
-	{ 0x10f70, 0x10f81 },
-	{ 0x10fb0, 0x10fc4 },
-	{ 0x10fe0, 0x10ff6 },
-	{ 0x11000, 0x11045 },
-	{ 0x11071, 0x11075 },
-	{ 0x11080, 0x110b8 },
-	{ 0x110c2, 0x110c2 },
-	{ 0x110d0, 0x110e8 },
-	{ 0x11100, 0x11132 },
-	{ 0x11144, 0x11147 },
-	{ 0x11150, 0x11172 },
-	{ 0x11176, 0x11176 },
-	{ 0x11180, 0x111bf },
-	{ 0x111c1, 0x111c4 },
-	{ 0x111ce, 0x111cf },
-	{ 0x111da, 0x111da },
-	{ 0x111dc, 0x111dc },
-	{ 0x11200, 0x11211 },
-	{ 0x11213, 0x11234 },
-	{ 0x11237, 0x11237 },
-	{ 0x1123e, 0x11241 },
-	{ 0x11280, 0x11286 },
-	{ 0x11288, 0x11288 },
-	{ 0x1128a, 0x1128d },
-	{ 0x1128f, 0x1129d },
-	{ 0x1129f, 0x112a8 },
-	{ 0x112b0, 0x112e8 },
-	{ 0x11300, 0x11303 },
-	{ 0x11305, 0x1130c },
-	{ 0x1130f, 0x11310 },
-	{ 0x11313, 0x11328 },
-	{ 0x1132a, 0x11330 },
-	{ 0x11332, 0x11333 },
-	{ 0x11335, 0x11339 },
-	{ 0x1133d, 0x11344 },
-	{ 0x11347, 0x11348 },
-	{ 0x1134b, 0x1134c },
-	{ 0x11350, 0x11350 },
-	{ 0x11357, 0x11357 },
-	{ 0x1135d, 0x11363 },
-	{ 0x11380, 0x11389 },
-	{ 0x1138b, 0x1138b },
-	{ 0x1138e, 0x1138e },
-	{ 0x11390, 0x113b5 },
-	{ 0x113b7, 0x113c0 },
-	{ 0x113c2, 0x113c2 },
-	{ 0x113c5, 0x113c5 },
-	{ 0x113c7, 0x113ca },
-	{ 0x113cc, 0x113cd },
-	{ 0x113d1, 0x113d1 },
-	{ 0x113d3, 0x113d3 },
-	{ 0x11400, 0x11441 },
-	{ 0x11443, 0x11445 },
-	{ 0x11447, 0x1144a },
-	{ 0x1145f, 0x11461 },
-	{ 0x11480, 0x114c1 },
-	{ 0x114c4, 0x114c5 },
-	{ 0x114c7, 0x114c7 },
-	{ 0x11580, 0x115b5 },
-	{ 0x115b8, 0x115be },
-	{ 0x115d8, 0x115dd },
-	{ 0x11600, 0x1163e },
-	{ 0x11640, 0x11640 },
-	{ 0x11644, 0x11644 },
-	{ 0x11680, 0x116b5 },
-	{ 0x116b8, 0x116b8 },
-	{ 0x11700, 0x1171a },
-	{ 0x1171d, 0x1172a },
-	{ 0x11740, 0x11746 },
-	{ 0x11800, 0x11838 },
-	{ 0x118a0, 0x118df },
-	{ 0x118ff, 0x11906 },
-	{ 0x11909, 0x11909 },
-	{ 0x1190c, 0x11913 },
-	{ 0x11915, 0x11916 },
-	{ 0x11918, 0x11935 },
-	{ 0x11937, 0x11938 },
-	{ 0x1193b, 0x1193c },
-	{ 0x1193f, 0x11942 },
-	{ 0x119a0, 0x119a7 },
-	{ 0x119aa, 0x119d7 },
-	{ 0x119da, 0x119df },
-	{ 0x119e1, 0x119e1 },
-	{ 0x119e3, 0x119e4 },
-	{ 0x11a00, 0x11a32 },
-	{ 0x11a35, 0x11a3e },
-	{ 0x11a50, 0x11a97 },
-	{ 0x11a9d, 0x11a9d },
-	{ 0x11ab0, 0x11af8 },
-	{ 0x11b60, 0x11b67 },
-	{ 0x11bc0, 0x11be0 },
-	{ 0x11c00, 0x11c08 },
-	{ 0x11c0a, 0x11c36 },
-	{ 0x11c38, 0x11c3e },
-	{ 0x11c40, 0x11c40 },
-	{ 0x11c72, 0x11c8f },
-	{ 0x11c92, 0x11ca7 },
-	{ 0x11ca9, 0x11cb6 },
-	{ 0x11d00, 0x11d06 },
-	{ 0x11d08, 0x11d09 },
-	{ 0x11d0b, 0x11d36 },
-	{ 0x11d3a, 0x11d3a },
-	{ 0x11d3c, 0x11d3d },
-	{ 0x11d3f, 0x11d41 },
-	{ 0x11d43, 0x11d43 },
-	{ 0x11d46, 0x11d47 },
-	{ 0x11d60, 0x11d65 },
-	{ 0x11d67, 0x11d68 },
-	{ 0x11d6a, 0x11d8e },
-	{ 0x11d90, 0x11d91 },
-	{ 0x11d93, 0x11d96 },
-	{ 0x11d98, 0x11d98 },
-	{ 0x11db0, 0x11ddb },
-	{ 0x11ee0, 0x11ef6 },
-	{ 0x11f00, 0x11f10 },
-	{ 0x11f12, 0x11f3a },
-	{ 0x11f3e, 0x11f40 },
-	{ 0x11fb0, 0x11fb0 },
-	{ 0x12000, 0x12399 },
-	{ 0x12400, 0x1246e },
-	{ 0x12480, 0x12543 },
-	{ 0x12f90, 0x12ff0 },
-	{ 0x13000, 0x1342f },
-	{ 0x13441, 0x13446 },
-	{ 0x13460, 0x143fa },
-	{ 0x14400, 0x14646 },
-	{ 0x16100, 0x1612e },
-	{ 0x16800, 0x16a38 },
-	{ 0x16a40, 0x16a5e },
-	{ 0x16a70, 0x16abe },
-	{ 0x16ad0, 0x16aed },
-	{ 0x16b00, 0x16b2f },
-	{ 0x16b40, 0x16b43 },
-	{ 0x16b63, 0x16b77 },
-	{ 0x16b7d, 0x16b8f },
-	{ 0x16d40, 0x16d6c },
-	{ 0x16e40, 0x16e7f },
-	{ 0x16ea0, 0x16eb8 },
-	{ 0x16ebb, 0x16ed3 },
-	{ 0x16f00, 0x16f4a },
-	{ 0x16f4f, 0x16f87 },
-	{ 0x16f8f, 0x16f9f },
-	{ 0x16fe0, 0x16fe1 },
-	{ 0x16fe3, 0x16fe3 },
-	{ 0x16ff0, 0x16ff6 },
-	{ 0x17000, 0x18cd5 },
-	{ 0x18cff, 0x18d1e },
-	{ 0x18d80, 0x18df2 },
-	{ 0x1aff0, 0x1aff3 },
-	{ 0x1aff5, 0x1affb },
-	{ 0x1affd, 0x1affe },
-	{ 0x1b000, 0x1b122 },
-	{ 0x1b132, 0x1b132 },
-	{ 0x1b150, 0x1b152 },
-	{ 0x1b155, 0x1b155 },
-	{ 0x1b164, 0x1b167 },
-	{ 0x1b170, 0x1b2fb },
-	{ 0x1bc00, 0x1bc6a },
-	{ 0x1bc70, 0x1bc7c },
-	{ 0x1bc80, 0x1bc88 },
-	{ 0x1bc90, 0x1bc99 },
-	{ 0x1bc9e, 0x1bc9e },
-	{ 0x1d400, 0x1d454 },
-	{ 0x1d456, 0x1d49c },
-	{ 0x1d49e, 0x1d49f },
-	{ 0x1d4a2, 0x1d4a2 },
-	{ 0x1d4a5, 0x1d4a6 },
-	{ 0x1d4a9, 0x1d4ac },
-	{ 0x1d4ae, 0x1d4b9 },
-	{ 0x1d4bb, 0x1d4bb },
-	{ 0x1d4bd, 0x1d4c3 },
-	{ 0x1d4c5, 0x1d505 },
-	{ 0x1d507, 0x1d50a },
-	{ 0x1d50d, 0x1d514 },
-	{ 0x1d516, 0x1d51c },
-	{ 0x1d51e, 0x1d539 },
-	{ 0x1d53b, 0x1d53e },
-	{ 0x1d540, 0x1d544 },
-	{ 0x1d546, 0x1d546 },
-	{ 0x1d54a, 0x1d550 },
-	{ 0x1d552, 0x1d6a5 },
-	{ 0x1d6a8, 0x1d6c0 },
-	{ 0x1d6c2, 0x1d6da },
-	{ 0x1d6dc, 0x1d6fa },
-	{ 0x1d6fc, 0x1d714 },
-	{ 0x1d716, 0x1d734 },
-	{ 0x1d736, 0x1d74e },
-	{ 0x1d750, 0x1d76e },
-	{ 0x1d770, 0x1d788 },
-	{ 0x1d78a, 0x1d7a8 },
-	{ 0x1d7aa, 0x1d7c2 },
-	{ 0x1d7c4, 0x1d7cb },
-	{ 0x1df00, 0x1df1e },
-	{ 0x1df25, 0x1df2a },
-	{ 0x1e000, 0x1e006 },
-	{ 0x1e008, 0x1e018 },
-	{ 0x1e01b, 0x1e021 },
-	{ 0x1e023, 0x1e024 },
-	{ 0x1e026, 0x1e02a },
-	{ 0x1e030, 0x1e06d },
-	{ 0x1e08f, 0x1e08f },
-	{ 0x1e100, 0x1e12c },
-	{ 0x1e137, 0x1e13d },
-	{ 0x1e14e, 0x1e14e },
-	{ 0x1e290, 0x1e2ad },
-	{ 0x1e2c0, 0x1e2eb },
-	{ 0x1e4d0, 0x1e4eb },
-	{ 0x1e5d0, 0x1e5ed },
-	{ 0x1e5f0, 0x1e5f0 },
-	{ 0x1e6c0, 0x1e6de },
-	{ 0x1e6e0, 0x1e6f5 },
-	{ 0x1e6fe, 0x1e6ff },
-	{ 0x1e7e0, 0x1e7e6 },
-	{ 0x1e7e8, 0x1e7eb },
-	{ 0x1e7ed, 0x1e7ee },
-	{ 0x1e7f0, 0x1e7fe },
-	{ 0x1e800, 0x1e8c4 },
-	{ 0x1e900, 0x1e943 },
-	{ 0x1e947, 0x1e947 },
-	{ 0x1e94b, 0x1e94b },
-	{ 0x1ee00, 0x1ee03 },
-	{ 0x1ee05, 0x1ee1f },
-	{ 0x1ee21, 0x1ee22 },
-	{ 0x1ee24, 0x1ee24 },
-	{ 0x1ee27, 0x1ee27 },
-	{ 0x1ee29, 0x1ee32 },
-	{ 0x1ee34, 0x1ee37 },
-	{ 0x1ee39, 0x1ee39 },
-	{ 0x1ee3b, 0x1ee3b },
-	{ 0x1ee42, 0x1ee42 },
-	{ 0x1ee47, 0x1ee47 },
-	{ 0x1ee49, 0x1ee49 },
-	{ 0x1ee4b, 0x1ee4b },
-	{ 0x1ee4d, 0x1ee4f },
-	{ 0x1ee51, 0x1ee52 },
-	{ 0x1ee54, 0x1ee54 },
-	{ 0x1ee57, 0x1ee57 },
-	{ 0x1ee59, 0x1ee59 },
-	{ 0x1ee5b, 0x1ee5b },
-	{ 0x1ee5d, 0x1ee5d },
-	{ 0x1ee5f, 0x1ee5f },
-	{ 0x1ee61, 0x1ee62 },
-	{ 0x1ee64, 0x1ee64 },
-	{ 0x1ee67, 0x1ee6a },
-	{ 0x1ee6c, 0x1ee72 },
-	{ 0x1ee74, 0x1ee77 },
-	{ 0x1ee79, 0x1ee7c },
-	{ 0x1ee7e, 0x1ee7e },
-	{ 0x1ee80, 0x1ee89 },
-	{ 0x1ee8b, 0x1ee9b },
-	{ 0x1eea1, 0x1eea3 },
-	{ 0x1eea5, 0x1eea9 },
-	{ 0x1eeab, 0x1eebb },
-	{ 0x1f130, 0x1f149 },
-	{ 0x1f150, 0x1f169 },
-	{ 0x1f170, 0x1f189 },
-	{ 0x20000, 0x2a6df },
-	{ 0x2a700, 0x2b81d },
-	{ 0x2b820, 0x2cead },
-	{ 0x2ceb0, 0x2ebe0 },
-	{ 0x2ebf0, 0x2ee5d },
-	{ 0x2f800, 0x2fa1d },
-	{ 0x30000, 0x3134a },
-	{ 0x31350, 0x33479 },
-};
-
-extern "C"
-{
-#include <thirdparty/misc/smaz.h>
-}
-
-using CompressedString = Pair<Pair<int, int>, CharString>;
-
-void _check_for_incompatibility(const String& p_msgctxt, const String& p_msgid)
-{
-	// Gettext PO and MO files use an empty untranslated string without context
-	// to store metadata.
-	if (p_msgctxt.is_empty() && p_msgid.is_empty()) {
-		WARN_PRINT("Both context and the untranslated string are empty. This may cause issues with "
-				   "the translation system and external tools.");
-	}
-
-	// The EOT character (0x04) is used as a separator between context and
-	// untranslated string in the MO file format. This convention is also used
-	// by `get_message_list()`.
-	//
-	// It's unusual to have this character in the context or untranslated
-	// string. But it doesn't do any harm as long as you are aware of this when
-	// using the relevant APIs and tools.
-	if (p_msgctxt.contains_char(0x04)) {
-		WARN_PRINT(vformat("Found EOT character (0x04) within context '%s'. This may cause issues "
-						   "with the translation system and external tools.",
-			p_msgctxt));
-	}
-	if (p_msgid.contains_char(0x04)) {
-		WARN_PRINT(vformat("Found EOT character (0x04) within untranslated string '%s'. This may "
-						   "cause issues with the translation system and external tools.",
-			p_msgid));
-	}
-}
-
-bool Translation::generate(const Ref<Translation>& p_from)
-{
-	// This method compresses a Translation instance.
-	// Right now, it doesn't handle context or plurals.
-#ifdef TOOLS_ENABLED
-	ERR_FAIL_COND_V(p_from.is_null(), false);
-
-	List<String> keys;
-	{
-		List<String> raw_keys;
-		p_from->get_message_list(&raw_keys);
-
-		for (const String& key : raw_keys) {
-			const String key_str = key;
-			int p = key_str.find_char(0x04);
-			if (p == -1) {
-				keys.push_back(key);
-			}
-			else {
-				const String& msgctxt = key_str.substr(0, p);
-				const String& msgid = key_str.substr(p + 1);
-				WARN_PRINT(vformat("Optimized translation does not support context, ignoring "
-								   "message '%s' with context '%s'.",
-					msgid, msgctxt));
-			}
-		}
-	}
-
-	int size = Math::larger_prime(keys.size());
-
-	Vector<Vector<Pair<int, CharString>>> buckets;
-	Vector<HashMap<uint32_t, int>> table;
-	Vector<uint32_t> hfunc_table;
-	Vector<CompressedString> compressed;
-
-	table.resize(size);
-	hfunc_table.resize(size);
-	buckets.resize(size);
-	compressed.resize(keys.size());
-
-	int idx = 0;
-	int total_compression_size = 0;
-
-	for (const String& E : keys) {
-		// hash string
-		CharString cs = E.utf8();
-		uint32_t h = hash(0, cs.get_data());
-		Pair<int, CharString> p;
-		p.first = idx;
-		p.second = cs;
-		buckets.write[h % size].push_back(p);
-
-		// compress string
-		CharString src_s = p_from->get_message(E).utf8();
-		CompressedString ps;
-		ps.first.first = src_s.size();
-		ps.first.second = total_compression_size;
-
-		if (ps.first.first != 0) {
-			CharString dst_s;
-			dst_s.resize_uninitialized(src_s.size());
-			int ret = smaz_compress(src_s.get_data(), src_s.size(), dst_s.ptrw(), src_s.size());
-			if (ret >= src_s.size()) {
-				// if compressed is larger than original, just use original
-				ps.first.first = src_s.size();
-				ps.second = src_s;
-			}
-			else {
-				dst_s.resize_uninitialized(ret);
-				ps.second = dst_s;
-			}
-		}
-		else {
-			ps.first.first = 1;
-			ps.second.resize_uninitialized(1);
-			ps.second[0] = 0;
-		}
-
-		compressed.write[idx] = ps;
-		total_compression_size += ps.second.size();
-		idx++;
-	}
-
-	int bucket_table_size = 0;
-
-	for (int i = 0; i < size; i++) {
-		const Vector<Pair<int, CharString>>& b = buckets[i];
-		HashMap<uint32_t, int>& t = table.write[i];
-
-		if (b.is_empty()) {
-			continue;
-		}
-
-		int d = 1;
-		int item = 0;
-
-		while (item < b.size()) {
-			uint32_t slot = hash(d, b[item].second.get_data());
-			if (t.has(slot)) {
-				item = 0;
-				d++;
-				t.clear();
-			}
-			else {
-				t[slot] = b[item].first;
-				item++;
-			}
-		}
-
-		hfunc_table.write[i] = d;
-		bucket_table_size += 2 + b.size() * 4;
-	}
-
-	ERR_FAIL_COND_V(bucket_table_size == 0, false);
-
-	String from_locale = p_from->get_locale();
-
-	hash_table.resize(size);
-	bucket_table.resize(bucket_table_size);
-
-	int* htwb = hash_table.ptrw();
-	int* btwb = bucket_table.ptrw();
-
-	uint32_t* htw = (uint32_t*)&htwb[0];
-	uint32_t* btw = (uint32_t*)&btwb[0];
-
-	int btindex = 0;
-
-	for (int i = 0; i < size; i++) {
-		const HashMap<uint32_t, int>& t = table[i];
-		if (t.is_empty()) {
-			htw[i] = 0xFFFFFFFF; // nothing
-			continue;
-		}
-
-		htw[i] = btindex;
-		btw[btindex++] = t.size();
-		btw[btindex++] = hfunc_table[i];
-
-		for (const KeyValue<uint32_t, int>& E : t) {
-			btw[btindex++] = E.key;
-			btw[btindex++] = compressed[E.value].first.second;
-			btw[btindex++] = compressed[E.value].second.size();
-			btw[btindex++] = compressed[E.value].first.first;
-		}
-	}
-
-	strings.resize(total_compression_size);
-	uint8_t* cw = strings.ptrw();
-
-	for (int i = 0; i < compressed.size(); i++) {
-		memcpy(&cw[compressed[i].first.second], compressed[i].second.get_data(),
-			compressed[i].second.size());
-	}
-
-	ERR_FAIL_COND_V(btindex != bucket_table_size, false);
-	translation_map.clear();
-	set_locale(from_locale);
-
-	return true;
-#else
-	return false;
-#endif
-}
-
-Vector<String> Translation::_get_message_list() const
-{
-	if (bucket_table.size() > 0) {
-		WARN_PRINT_ONCE("Optimized translation does not store the message texts to be translated.");
-		return {};
-	}
-
-	List<String> msgstrs;
-	get_message_list(&msgstrs);
-
-	Vector<String> keys;
-	keys.resize(msgstrs.size());
-	int idx = 0;
-	for (const String& msgstr : msgstrs) {
-		keys.write[idx++] = msgstr;
-	}
-	return keys;
-}
-
-Vector<String> Translation::get_translated_message_list() const
-{
-	if (bucket_table.size() > 0) {
-		Vector<String> msgs;
-
-		const int* htr = hash_table.ptr();
-		const uint32_t* htptr = (const uint32_t*)&htr[0];
-		const int* btr = bucket_table.ptr();
-		const uint32_t* btptr = (const uint32_t*)&btr[0];
-		const uint8_t* sr = strings.ptr();
-		const char* sptr = (const char*)&sr[0];
-
-		for (int i = 0; i < hash_table.size(); i++) {
-			uint32_t p = htptr[i];
-			if (p != 0xFFFFFFFF) {
-				const Bucket& bucket = *(const Bucket*)&btptr[p];
-				for (int j = 0; j < bucket.size; j++) {
-					if (bucket.elem[j][2] == bucket.elem[j][3]) {
-						String rstr = String::utf8(
-							&sptr[bucket.elem[j][1]], bucket.elem[j][3]);
-						msgs.push_back(rstr);
-					}
-					else {
-						CharString uncomp;
-						uncomp.resize_uninitialized(bucket.elem[j][3] + 1);
-						smaz_decompress(&sptr[bucket.elem[j][1]], bucket.elem[j][2],
-							uncomp.ptrw(), bucket.elem[j][3]);
-						String rstr = String::utf8(uncomp.get_data());
-						msgs.push_back(rstr);
-					}
-				}
-			}
-		}
-		return msgs;
-	}
-
-	Vector<String> msgstrs;
-	for (const KeyValue<MessageKey, Vector<String>>& E : translation_map) {
-		for (const String& msgstr : E.value) {
-			msgstrs.push_back(msgstr);
-		}
-	}
-	return msgstrs;
-}
-
-void Translation::set_locale(const String& p_locale)
-{
-	locale = TranslationServer::standardize_locale(p_locale);
-
-	if (plural_rules_cache && plural_rules_override.is_empty()) {
-		memdelete(plural_rules_cache);
-		plural_rules_cache = nullptr;
-	}
-}
-
-void Translation::add_message(
-	const String& p_src_text, const String& p_xlated_text, const String& p_context)
-{
-	_check_for_incompatibility(p_context, p_src_text);
-	translation_map[{p_context, p_src_text}] = {p_xlated_text};
-}
-
-void Translation::add_plural_message(const String& p_src_text,
-	const Vector<String>& p_plural_xlated_texts, const String& p_context)
-{
-	ERR_FAIL_COND_MSG(p_plural_xlated_texts.is_empty(),
-		"Parameter vector p_plural_xlated_texts passed in is empty.");
-
-	Vector<String> msgstrs;
-	msgstrs.resize(p_plural_xlated_texts.size());
-	for (int i = 0; i < p_plural_xlated_texts.size(); i++) {
-		msgstrs.write[i] = p_plural_xlated_texts[i];
-	}
-
-	_check_for_incompatibility(p_context, p_src_text);
-	translation_map[{p_context, p_src_text}] = msgstrs;
-}
-
-String Translation::get_message(const String& p_src_text, const String& p_context) const
-{
-	if (bucket_table.size() > 0) {
-		// p_context passed in is ignored in compressed mode.
-		int htsize = hash_table.size();
-
-		if (htsize == 0) {
-			return String();
-		}
-
-		CharString str = p_src_text.utf8();
-		uint32_t h = hash(0, str.get_data());
-
-		const int* htr = hash_table.ptr();
-		const uint32_t* htptr = (const uint32_t*)&htr[0];
-		const int* btr = bucket_table.ptr();
-		const uint32_t* btptr = (const uint32_t*)&btr[0];
-		const uint8_t* sr = strings.ptr();
-		const char* sptr = (const char*)&sr[0];
-
-		uint32_t p = htptr[h % htsize];
-
-		if (p == 0xFFFFFFFF) {
-			return String(); // nothing
-		}
-
-		const Bucket& bucket = *(const Bucket*)&btptr[p];
-
-		h = hash(bucket.func, str.get_data());
-
-		int idx = -1;
-
-		for (int i = 0; i < bucket.size; i++) {
-			if (bucket.elem[i][0] == h) {
-				idx = i;
-				break;
-			}
-		}
-
-		if (idx == -1) {
-			return String();
-		}
-
-		if (bucket.elem[idx][2] == bucket.elem[idx][3]) {
-			return String::utf8(&sptr[bucket.elem[idx][1]], bucket.elem[idx][3]);
-		}
-		else {
-			CharString uncomp;
-			uncomp.resize_uninitialized(bucket.elem[idx][3] + 1);
-			smaz_decompress(&sptr[bucket.elem[idx][1]], bucket.elem[idx][2],
-				uncomp.ptrw(), bucket.elem[idx][3]);
-			return String::utf8(uncomp.get_data());
-		}
-	}
-
-	const Vector<String>* msgstrs = translation_map.getptr({p_context, p_src_text});
-	if (msgstrs == nullptr) {
-		return String();
-	}
-
-	DEV_ASSERT(!msgstrs->is_empty()); // Should be prevented when adding messages.
-	return msgstrs->get(0);
-}
-
-String Translation::get_plural_message(const String& p_src_text,
-	const String& p_plural_text, int p_n, const String& p_context) const
-{
-	if (bucket_table.size() > 0) {
-		// The use of plurals translation is not yet supported in compressed mode.
-		return get_message(p_src_text, p_context);
-	}
-
-	ERR_FAIL_COND_V_MSG(p_n < 0, String(),
-		"N passed into translation to get a plural message should not be negative. For negative "
-		"numbers, use singular translation please. Search \"gettext PO Plural Forms\" online for "
-		"details on translating negative numbers.");
-
-	const Vector<String>* msgstrs = translation_map.getptr({p_context, p_src_text});
-	if (msgstrs == nullptr) {
-		return String();
-	}
-
-	const int index = _get_plural_rules()->evaluate(p_n);
-	ERR_FAIL_INDEX_V_MSG(index, msgstrs->size(), String(),
-		"Plural index returned or number of plural translations is not valid.");
-	return msgstrs->get(index);
-}
-
-void Translation::erase_message(const String& p_src_text, const String& p_context)
-{
-	translation_map.erase({p_context, p_src_text});
-}
-
-void Translation::get_message_list(List<String>* r_messages) const
-{
-	if (bucket_table.size() > 0) {
-		WARN_PRINT_ONCE("Optimized translation does not store the message texts to be translated.");
-		return;
-	}
-
-	for (const KeyValue<MessageKey, Vector<String>>& E : translation_map) {
-		if (E.key.first.is_empty()) {
-			r_messages->push_back(E.key.second);
-		}
-		else {
-			// Separated by the EOT character. Compatible with the MO file format.
-			r_messages->push_back(vformat("%s\x04%s", E.key.first, E.key.second));
-		}
-	}
-}
-
-int Translation::get_message_count() const
-{
-	if (bucket_table.size() > 0) {
-		WARN_PRINT_ONCE("Optimized translation does not store the message texts to be translated.");
-		return 0;
-	}
-
-	return translation_map.size();
-}
-
-PluralRules* Translation::_get_plural_rules() const
-{
-	if (plural_rules_cache) {
-		return plural_rules_cache;
-	}
-
-	if (!plural_rules_override.is_empty()) {
-		plural_rules_cache = PluralRules::parse(plural_rules_override);
-	}
-
-	if (!plural_rules_cache) {
-		// Locale's default plural rules.
-		const String& default_rule = TranslationServer::get_plural_rules(locale);
-		if (!default_rule.is_empty()) {
-			plural_rules_cache = PluralRules::parse(default_rule);
-		}
-
-		// Use English plural rules as a fallback.
-		if (!plural_rules_cache) {
-			plural_rules_cache = PluralRules::parse("nplurals=2; plural=(n != 1);");
-		}
-	}
-
-	DEV_ASSERT(plural_rules_cache != nullptr);
-	return plural_rules_cache;
-}
-
-void Translation::set_plural_rules_override(const String& p_rules)
-{
-	plural_rules_override = p_rules;
-	if (plural_rules_cache) {
-		memdelete(plural_rules_cache);
-		plural_rules_cache = nullptr;
-	}
-}
-
-String Translation::get_plural_rules_override() const { return plural_rules_override; }
-
-int Translation::get_nplurals() const { return _get_plural_rules()->get_nplurals(); }
-
-Translation::~Translation()
-{
-	if (plural_rules_cache) {
-		memdelete(plural_rules_cache);
-		plural_rules_cache = nullptr;
-	}
-}
-
-// plural_rules.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-PluralRules::PluralRules(int p_nplurals, const String& p_plural)
-	: nplurals(p_nplurals), plural(p_plural)
-{
-}
-
-int PluralRules::evaluate(int p_n) const { return 0; }
-
-PluralRules* PluralRules::parse(const String& p_rules)
-{
-	// `p_rules` should be in the format "nplurals=<N>; plural=<Expression>;".
-
-	const int nplurals_eq = p_rules.find_char('=');
-	ERR_FAIL_COND_V_MSG(nplurals_eq == -1, nullptr,
-		"Invalid plural rules format. Missing equal sign for `nplurals`.");
-
-	const int nplurals_semi_col = p_rules.find_char(';', nplurals_eq);
-	ERR_FAIL_COND_V_MSG(nplurals_semi_col == -1, nullptr,
-		"Invalid plural rules format. Missing semicolon for `nplurals`.");
-
-	const String nplurals_str =
-		p_rules.substr(nplurals_eq + 1, nplurals_semi_col - (nplurals_eq + 1)).strip_edges();
-	ERR_FAIL_COND_V_MSG(!nplurals_str.is_valid_int(), nullptr,
-		"Invalid plural rules format. `nplurals` should be an integer.");
-
-	const int nplurals = nplurals_str.to_int();
-	ERR_FAIL_COND_V_MSG(
-		nplurals < 1, nullptr, "Invalid plural rules format. `nplurals` should be at least 1.");
-
-	const int expression_eq = p_rules.find_char('=', nplurals_semi_col + 1);
-	ERR_FAIL_COND_V_MSG(expression_eq == -1, nullptr,
-		"Invalid plural rules format. Missing equal sign for `plural`.");
-
-	int expression_end = p_rules.rfind_char(';');
-	if (expression_end == -1) {
-		WARN_PRINT("Invalid plural rules format. Missing semicolon at the end of `plural` "
-				   "expression. Assuming ends at the end of the string.");
-		expression_end = p_rules.length();
-	}
-
-	const int expression_start = expression_eq + 1;
-	ERR_FAIL_COND_V_MSG(expression_end <= expression_start, nullptr,
-		"Invalid plural rules format. `plural` expression is empty.");
-
-	const String& plural =
-		p_rules.substr(expression_start, expression_end - expression_start).strip_edges();
-	return memnew(PluralRules(nplurals, plural));
-}
-
-// translation_domain.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-using _character_accent_pair = Pair<char32_t, const char32_t*>;
-
-static _character_accent_pair _character_to_accented[] = {
-	{'A', U"Å"},
-	{'B', U"ß"},
-	{'C', U"Ç"},
-	{'D', U"Ð"},
-	{'E', U"É"},
-	{'F', U"F́"},
-	{'G', U"Ĝ"},
-	{'H', U"Ĥ"},
-	{'I', U"Ĩ"},
-	{'J', U"Ĵ"},
-	{'K', U"ĸ"},
-	{'L', U"Ł"},
-	{'M', U"Ḿ"},
-	{'N', U"й"},
-	{'O', U"Ö"},
-	{'P', U"Ṕ"},
-	{'Q', U"Q́"},
-	{'R', U"Ř"},
-	{'S', U"Ŝ"},
-	{'T', U"Ŧ"},
-	{'U', U"Ũ"},
-	{'V', U"Ṽ"},
-	{'W', U"Ŵ"},
-	{'X', U"X́"},
-	{'Y', U"Ÿ"},
-	{'Z', U"Ž"},
-	{'a', U"á"},
-	{'b', U"ḅ"},
-	{'c', U"ć"},
-	{'d', U"d́"},
-	{'e', U"é"},
-	{'f', U"f́"},
-	{'g', U"ǵ"},
-	{'h', U"h̀"},
-	{'i', U"í"},
-	{'j', U"ǰ"},
-	{'k', U"ḱ"},
-	{'l', U"ł"},
-	{'m', U"m̀"},
-	{'n', U"ή"},
-	{'o', U"ô"},
-	{'p', U"ṕ"},
-	{'q', U"q́"},
-	{'r', U"ŕ"},
-	{'s', U"š"},
-	{'t', U"ŧ"},
-	{'u', U"ü"},
-	{'v', U"ṽ"},
-	{'w', U"ŵ"},
-	{'x', U"x́"},
-	{'y', U"ý"},
-	{'z', U"ź"},
-};
-
-String TranslationDomain::_get_override_string(const String& p_message) const
-{
-	String res;
-	for (int i = 0; i < p_message.length(); i++) {
-		if (pseudoloc_skip_placeholders_enabled && _is_placeholder(p_message, i)) {
-			res += p_message[i];
-			res += p_message[i + 1];
-			i++;
-			continue;
-		}
-		res += '*';
-	}
-	return res;
-}
-
-String TranslationDomain::_double_vowels(const String& p_message) const
-{
-	String res;
-	for (int i = 0; i < p_message.length(); i++) {
-		if (pseudoloc_skip_placeholders_enabled && _is_placeholder(p_message, i)) {
-			res += p_message[i];
-			res += p_message[i + 1];
-			i++;
-			continue;
-		}
-		res += p_message[i];
-		if (p_message[i] == 'a' || p_message[i] == 'e' || p_message[i] == 'i' ||
-			p_message[i] == 'o' || p_message[i] == 'u' || p_message[i] == 'A' ||
-			p_message[i] == 'E' || p_message[i] == 'I' || p_message[i] == 'O' ||
-			p_message[i] == 'U') {
-			res += p_message[i];
-		}
-	}
-	return res;
-}
-
-String TranslationDomain::_replace_with_accented_string(const String& p_message) const
-{
-	String res;
-	for (int i = 0; i < p_message.length(); i++) {
-		if (pseudoloc_skip_placeholders_enabled && _is_placeholder(p_message, i)) {
-			res += p_message[i];
-			res += p_message[i + 1];
-			i++;
-			continue;
-		}
-		const char32_t* accented = _get_accented_version(p_message[i]);
-		if (accented) {
-			res += accented;
-		}
-		else {
-			res += p_message[i];
-		}
-	}
-	return res;
-}
-
-String TranslationDomain::_wrap_with_fakebidi_characters(const String& p_message) const
-{
-	String res;
-	char32_t fakebidiprefix = U'\u202e';
-	char32_t fakebidisuffix = U'\u202c';
-	res += fakebidiprefix;
-	// The fake bidi unicode gets popped at every newline so pushing it back at every newline.
-	for (int i = 0; i < p_message.length(); i++) {
-		if (p_message[i] == '\n') {
-			res += fakebidisuffix;
-			res += p_message[i];
-			res += fakebidiprefix;
-		}
-		else if (pseudoloc_skip_placeholders_enabled && _is_placeholder(p_message, i)) {
-			res += fakebidisuffix;
-			res += p_message[i];
-			res += p_message[i + 1];
-			res += fakebidiprefix;
-			i++;
-		}
-		else {
-			res += p_message[i];
-		}
-	}
-	res += fakebidisuffix;
-	return res;
-}
-
-String TranslationDomain::_add_padding(const String& p_message, int p_length) const
-{
-	String underscores = String("_").repeat(p_length * pseudoloc_expansion_ratio / 2);
-	String prefix = pseudoloc_prefix + underscores;
-	String suffix = underscores + pseudoloc_suffix;
-
-	return prefix + p_message + suffix;
-}
-
-const char32_t* TranslationDomain::_get_accented_version(char32_t p_character) const
-{
-	if (!is_ascii_alphabet_char(p_character)) {
-		return nullptr;
-	}
-
-	for (unsigned int i = 0; i < std_size(_character_to_accented); i++) {
-		if (_character_to_accented[i].first == p_character) {
-			return _character_to_accented[i].second;
-		}
-	}
-
-	return nullptr;
-}
-
-bool TranslationDomain::_is_placeholder(const String& p_message, int p_index) const
-{
-	return p_index < p_message.length() - 1 && p_message[p_index] == '%' &&
-		   (p_message[p_index + 1] == 's' || p_message[p_index + 1] == 'c' ||
-			   p_message[p_index + 1] == 'd' || p_message[p_index + 1] == 'o' ||
-			   p_message[p_index + 1] == 'x' || p_message[p_index + 1] == 'X' ||
-			   p_message[p_index + 1] == 'f');
-}
-
-String TranslationDomain::get_message_from_translations(
-	const String& p_locale, const String& p_message, const String& p_context) const
-{
-	String res;
-	int best_score = 0;
-
-	for (const Ref<Translation>& E : translations) {
-		int score = TranslationServer::compare_locales(p_locale, E->get_locale());
-		if (score > 0 && score >= best_score) {
-			const String r = E->get_message(p_message, p_context);
-			if (r.is_empty()) {
-				continue;
-			}
-			res = r;
-			best_score = score;
-			if (score == 10) {
-				break; // Exact match, skip the rest.
-			}
-		}
-	}
-
-	return res;
-}
-
-String TranslationDomain::get_message_from_translations(const String& p_locale,
-	const String& p_message, const String& p_message_plural, int p_n,
-	const String& p_context) const
-{
-	String res;
-	int best_score = 0;
-
-	for (const Ref<Translation>& E : translations) {
-		int score = TranslationServer::compare_locales(p_locale, E->get_locale());
-		if (score > 0 && score >= best_score) {
-			const String r = E->get_plural_message(p_message, p_message_plural, p_n, p_context);
-			if (r.is_empty()) {
-				continue;
-			}
-			res = r;
-			best_score = score;
-			if (score == 10) {
-				break; // Exact match, skip the rest.
-			}
-		}
-	}
-
-	return res;
-}
-
-PackedStringArray TranslationDomain::get_loaded_locales() const
-{
-	PackedStringArray locales;
-	for (const Ref<Translation>& E : translations) {
-		const String& locale = E->get_locale();
-		if (!locales.has(locale)) {
-			locales.push_back(locale);
-		}
-	}
-	return locales;
-}
-
-#ifndef DISABLE_DEPRECATED
-Ref<Translation> TranslationDomain::get_translation_object(const String& p_locale) const
-{
-	Ref<Translation> res;
-	int best_score = 0;
-
-	for (const Ref<Translation>& E : translations) {
-		int score = TranslationServer::compare_locales(p_locale, E->get_locale());
-		if (score > 0 && score >= best_score) {
-			res = E;
-			best_score = score;
-			if (score == 10) {
-				break; // Exact match, skip the rest.
-			}
-		}
-	}
-	return res;
-}
-#endif
-
-void TranslationDomain::add_translation(const Ref<Translation>& p_translation)
-{
-	ERR_FAIL_COND_MSG(p_translation.is_null(), "Invalid translation provided.");
-	translations.insert(p_translation);
-}
-
-void TranslationDomain::remove_translation(const Ref<Translation>& p_translation)
-{
-	translations.erase(p_translation);
-}
-
-void TranslationDomain::clear() { translations.clear(); }
-
-const HashSet<Ref<Translation>> TranslationDomain::get_translations() const
-{
-	return HashSet<Ref<Translation>>(translations);
-}
-
-HashSet<Ref<Translation>> TranslationDomain::find_translations(
-	const String& p_locale, bool p_exact) const
-{
-	HashSet<Ref<Translation>> res;
-	if (p_exact) {
-		for (const Ref<Translation>& E : translations) {
-			if (E->get_locale() == p_locale) {
-				res.insert(E);
-			}
-		}
-	}
-	else {
-		for (const Ref<Translation>& E : translations) {
-			if (TranslationServer::compare_locales(p_locale, E->get_locale()) >
-				0) {
-				res.insert(E);
-			}
-		}
-	}
-	return res;
-}
-
-bool TranslationDomain::has_translation(const Ref<Translation>& p_translation) const
-{
-	return translations.has(p_translation);
-}
-
-bool TranslationDomain::has_translation_for_locale(const String& p_locale, bool p_exact) const
-{
-	if (p_exact) {
-		for (const Ref<Translation>& E : translations) {
-			if (E->get_locale() == p_locale) {
-				return true;
-			}
-		}
-	}
-	else {
-		for (const Ref<Translation>& E : translations) {
-			if (TranslationServer::compare_locales(p_locale, E->get_locale()) >
-				0) {
-				return true;
-			}
-		}
-	}
-	return false;
-}
-
-String TranslationDomain::translate(
-	const String& p_message, const String& p_context) const
-{
-	if (!enabled) {
-		return p_message;
-	}
-
-	const String& locale = locale_override.is_empty()
-							   ? TranslationServer::get_locale()
-							   : locale_override;
-	String res = get_message_from_translations(locale, p_message, p_context);
-
-	const bool& allow_fallback = TranslationServer::is_fallback_allowed();
-	const String& fallback = TranslationServer::get_fallback_locale();
-	if (res.is_empty() && allow_fallback && fallback.length() >= 2) {
-		res = get_message_from_translations(fallback, p_message, p_context);
-	}
-
-	if (res.is_empty()) {
-		return pseudoloc_enabled ? pseudolocalize(p_message) : p_message;
-	}
-	return pseudoloc_enabled ? pseudolocalize(res) : res;
-}
-
-String TranslationDomain::translate_plural(const String& p_message,
-	const String& p_message_plural, int p_n, const String& p_context) const
-{
-	if (!enabled) {
-		return p_n == 1 ? p_message : p_message_plural;
-	}
-
-	const String& locale = locale_override.is_empty()
-							   ? TranslationServer::get_locale()
-							   : locale_override;
-	String res =
-		get_message_from_translations(locale, p_message, p_message_plural, p_n, p_context);
-
-	const bool& allow_fallback = TranslationServer::is_fallback_allowed();
-	const String& fallback = TranslationServer::get_fallback_locale();
-	if (res.is_empty() && allow_fallback && fallback.length() >= 2) {
-		res = get_message_from_translations(fallback, p_message, p_message_plural, p_n, p_context);
-	}
-
-	if (res.is_empty()) {
-		if (p_n == 1) {
-			return p_message;
-		}
-		return p_message_plural;
-	}
-	return res;
-}
-
-String TranslationDomain::get_locale_override() const { return locale_override; }
-
-void TranslationDomain::set_locale_override(const String& p_locale)
-{
-	locale_override = p_locale.is_empty()
-						  ? p_locale
-						  : TranslationServer::standardize_locale(p_locale);
-}
-
-bool TranslationDomain::is_enabled() const { return enabled; }
-
-void TranslationDomain::set_enabled(bool p_enabled) { enabled = p_enabled; }
-
-bool TranslationDomain::is_pseudolocalization_enabled() const { return pseudoloc_enabled; }
-
-void TranslationDomain::set_pseudolocalization_enabled(bool p_enabled)
-{
-	pseudoloc_enabled = p_enabled;
-}
-
-bool TranslationDomain::is_pseudolocalization_accents_enabled() const
-{
-	return pseudoloc_accents_enabled;
-}
-
-void TranslationDomain::set_pseudolocalization_accents_enabled(bool p_enabled)
-{
-	pseudoloc_accents_enabled = p_enabled;
-}
-
-bool TranslationDomain::is_pseudolocalization_double_vowels_enabled() const
-{
-	return pseudoloc_double_vowels_enabled;
-}
-
-void TranslationDomain::set_pseudolocalization_double_vowels_enabled(bool p_enabled)
-{
-	pseudoloc_double_vowels_enabled = p_enabled;
-}
-
-bool TranslationDomain::is_pseudolocalization_fake_bidi_enabled() const
-{
-	return pseudoloc_fake_bidi_enabled;
-}
-
-void TranslationDomain::set_pseudolocalization_fake_bidi_enabled(bool p_enabled)
-{
-	pseudoloc_fake_bidi_enabled = p_enabled;
-}
-
-bool TranslationDomain::is_pseudolocalization_override_enabled() const
-{
-	return pseudoloc_override_enabled;
-}
-
-void TranslationDomain::set_pseudolocalization_override_enabled(bool p_enabled)
-{
-	pseudoloc_override_enabled = p_enabled;
-}
-
-bool TranslationDomain::is_pseudolocalization_skip_placeholders_enabled() const
-{
-	return pseudoloc_skip_placeholders_enabled;
-}
-
-void TranslationDomain::set_pseudolocalization_skip_placeholders_enabled(bool p_enabled)
-{
-	pseudoloc_skip_placeholders_enabled = p_enabled;
-}
-
-float TranslationDomain::get_pseudolocalization_expansion_ratio() const
-{
-	return pseudoloc_expansion_ratio;
-}
-
-void TranslationDomain::set_pseudolocalization_expansion_ratio(float p_ratio)
-{
-	pseudoloc_expansion_ratio = p_ratio;
-}
-
-String TranslationDomain::get_pseudolocalization_prefix() const
-{
-	return pseudoloc_prefix;
-}
-
-void TranslationDomain::set_pseudolocalization_prefix(const String& p_prefix)
-{
-	pseudoloc_prefix = p_prefix;
-}
-
-String TranslationDomain::get_pseudolocalization_suffix() const
-{
-	return pseudoloc_suffix;
-}
-
-void TranslationDomain::set_pseudolocalization_suffix(const String& p_suffix)
-{
-	pseudoloc_suffix = p_suffix;
-}
-
-String TranslationDomain::pseudolocalize(const String& p_message) const
-{
-	if (p_message.is_empty()) {
-		return p_message;
-	}
-
-	String message = p_message;
-	int length = message.length();
-	if (pseudoloc_override_enabled) {
-		message = _get_override_string(message);
-	}
-
-	if (pseudoloc_double_vowels_enabled) {
-		message = _double_vowels(message);
-	}
-
-	if (pseudoloc_accents_enabled) {
-		message = _replace_with_accented_string(message);
-	}
-
-	if (pseudoloc_fake_bidi_enabled) {
-		message = _wrap_with_fakebidi_characters(message);
-	}
-
-	return _add_padding(message, length);
-}
-
-// translation_server.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-// Windows has some weird locale identifiers which do not honor the ISO 639-1
-// standardized nomenclature. Whenever those don't conflict with existing ISO
-// identifiers, we override them.
-//
-// Reference:
-// - https://msdn.microsoft.com/en-us/library/windows/desktop/ms693062(v=vs.85).aspx
-
-static const char *locale_renames[][2] = {
-	{ "in", "id" }, //  Indonesian
-	{ "iw", "he" }, //  Hebrew
-	{ "no", "nb" }, //  Norwegian Bokmål
-	{ "C", "en" }, // Locale is not set, fallback to English.
-	{ nullptr, nullptr }
-};
-
-// Additional script information to preferred scripts.
-// Language code, script code, default country, supported countries.
-// Reference:
-// - https://lh.2xlibre.net/locales/
-// - https://www.localeplanet.com/icu/index.html
-// - https://docs.microsoft.com/en-us/openspecs/windows_protocols/ms-lcid/70feba9f-294e-491e-b6eb-56532684c37f
-
-static const char *locale_scripts[][4] = {
-	{ "az", "Latn", "", "AZ" },
-	{ "az", "Arab", "", "IR" },
-	{ "bs", "Latn", "", "BA" },
-	{ "ff", "Latn", "", "BF,CM,GH,GM,GN,GW,LR,MR,NE,NG,SL,SN" },
-	{ "pa", "Arab", "PK", "PK" },
-	{ "pa", "Guru", "IN", "IN" },
-	{ "sd", "Arab", "PK", "PK" },
-	{ "sd", "Deva", "IN", "IN" },
-	{ "shi", "Tfng", "", "MA" },
-	{ "sr", "Cyrl", "", "BA,RS,XK" },
-	{ "sr", "Latn", "", "ME" },
-	{ "uz", "Latn", "", "UZ" },
-	{ "uz", "Arab", "AF", "AF" },
-	{ "vai", "Vaii", "", "LR" },
-	{ "yue", "Hans", "CN", "CN" },
-	{ "yue", "Hant", "HK", "HK" },
-	{ "zh", "Hans", "CN", "CN,SG" },
-	{ "zh", "Hant", "TW", "HK,MO,TW" },
-	{ nullptr, nullptr, nullptr, nullptr }
-};
-
-// Additional mapping for outdated, temporary or exceptionally reserved country codes.
-// Reference:
-// - https://en.wikipedia.org/wiki/ISO_3166-1_alpha-2
-// - https://www.iso.org/obp/ui/#search/code/
-
-static const char *country_renames[][2] = {
-	{ "BU", "MM" }, // Burma, name changed to Myanmar.
-	{ "KV", "XK" }, // Kosovo (temporary FIPS code to European Commission code), no official ISO code assigned.
-	{ "TP", "TL" }, // East Timor, name changed to Timor-Leste.
-	{ "UK", "GB" }, // United Kingdom, exceptionally reserved code.
-	{ nullptr, nullptr }
-};
-
-// Country code, country name.
-// Reference:
-// - https://en.wikipedia.org/wiki/ISO_3166-1_alpha-2
-// - https://www.iso.org/obp/ui/#search/code/
-
-static const char *country_names[][2] = {
-	{ "AC", "Ascension Island" }, // Exceptionally reserved.
-	{ "AD", "Andorra" },
-	{ "AE", "United Arab Emirates" },
-	{ "AF", "Afghanistan" },
-	{ "AG", "Antigua and Barbuda" },
-	{ "AI", "Anguilla" },
-	{ "AL", "Albania" },
-	{ "AM", "Armenia" },
-	{ "AN", "Netherlands Antilles" }, // Transitionally reserved, divided into BQ, CW and SX.
-	{ "AO", "Angola" },
-	{ "AQ", "Antarctica" },
-	{ "AR", "Argentina" },
-	{ "AS", "American Samoa" },
-	{ "AT", "Austria" },
-	{ "AU", "Australia" },
-	{ "AW", "Aruba" },
-	{ "AX", "Åland Islands" },
-	{ "AZ", "Azerbaijan" },
-	{ "BA", "Bosnia and Herzegovina" },
-	{ "BB", "Barbados" },
-	{ "BD", "Bangladesh" },
-	{ "BE", "Belgium" },
-	{ "BF", "Burkina Faso" },
-	{ "BG", "Bulgaria" },
-	{ "BH", "Bahrain" },
-	{ "BI", "Burundi" },
-	{ "BJ", "Benin" },
-	{ "BL", "St. Barthélemy" },
-	{ "BM", "Bermuda" },
-	{ "BN", "Brunei" },
-	{ "BO", "Bolivia" },
-	{ "BQ", "Caribbean Netherlands" },
-	{ "BR", "Brazil" },
-	{ "BS", "Bahamas" },
-	{ "BT", "Bhutan" },
-	{ "BV", "Bouvet Island" },
-	{ "BW", "Botswana" },
-	{ "BY", "Belarus" },
-	{ "BZ", "Belize" },
-	{ "CA", "Canada" },
-	{ "CC", "Cocos (Keeling) Islands" },
-	{ "CD", "Congo - Kinshasa" },
-	{ "CF", "Central African Republic" },
-	{ "CG", "Congo - Brazzaville" },
-	{ "CH", "Switzerland" },
-	{ "CI", "Côte d'Ivoire" },
-	{ "CK", "Cook Islands" },
-	{ "CL", "Chile" },
-	{ "CM", "Cameroon" },
-	{ "CN", "China" },
-	{ "CO", "Colombia" },
-	{ "CP", "Clipperton Island" }, // Exceptionally reserved.
-	{ "CR", "Costa Rica" },
-	{ "CQ", "Island of Sark" }, // Exceptionally reserved.
-	{ "CU", "Cuba" },
-	{ "CV", "Cabo Verde" },
-	{ "CW", "Curaçao" },
-	{ "CX", "Christmas Island" },
-	{ "CY", "Cyprus" },
-	{ "CZ", "Czechia" },
-	{ "DE", "Germany" },
-	{ "DG", "Diego Garcia" }, // Exceptionally reserved.
-	{ "DJ", "Djibouti" },
-	{ "DK", "Denmark" },
-	{ "DM", "Dominica" },
-	{ "DO", "Dominican Republic" },
-	{ "DZ", "Algeria" },
-	{ "EA", "Ceuta and Melilla" }, // Exceptionally reserved.
-	{ "EC", "Ecuador" },
-	{ "EE", "Estonia" },
-	{ "EG", "Egypt" },
-	{ "EH", "Western Sahara" },
-	{ "ER", "Eritrea" },
-	{ "ES", "Spain" },
-	{ "ET", "Ethiopia" },
-	{ "EU", "European Union" }, // Exceptionally reserved.
-	{ "EZ", "Eurozone" }, // Exceptionally reserved.
-	{ "FI", "Finland" },
-	{ "FJ", "Fiji" },
-	{ "FK", "Falkland Islands" },
-	{ "FM", "Micronesia" },
-	{ "FO", "Faroe Islands" },
-	{ "FR", "France" },
-	{ "FX", "France, Metropolitan" }, // Exceptionally reserved.
-	{ "GA", "Gabon" },
-	{ "GB", "United Kingdom" },
-	{ "GD", "Grenada" },
-	{ "GE", "Georgia" },
-	{ "GF", "French Guiana" },
-	{ "GG", "Guernsey" },
-	{ "GH", "Ghana" },
-	{ "GI", "Gibraltar" },
-	{ "GL", "Greenland" },
-	{ "GM", "Gambia" },
-	{ "GN", "Guinea" },
-	{ "GP", "Guadeloupe" },
-	{ "GQ", "Equatorial Guinea" },
-	{ "GR", "Greece" },
-	{ "GS", "South Georgia and South Sandwich Islands" },
-	{ "GT", "Guatemala" },
-	{ "GU", "Guam" },
-	{ "GW", "Guinea-Bissau" },
-	{ "GY", "Guyana" },
-	{ "HK", "Hong Kong" },
-	{ "HM", "Heard Island and McDonald Islands" },
-	{ "HN", "Honduras" },
-	{ "HR", "Croatia" },
-	{ "HT", "Haiti" },
-	{ "HU", "Hungary" },
-	{ "IC", "Canary Islands" }, // Exceptionally reserved.
-	{ "ID", "Indonesia" },
-	{ "IE", "Ireland" },
-	{ "IL", "Israel" },
-	{ "IM", "Isle of Man" },
-	{ "IN", "India" },
-	{ "IO", "British Indian Ocean Territory" },
-	{ "IQ", "Iraq" },
-	{ "IR", "Iran" },
-	{ "IS", "Iceland" },
-	{ "IT", "Italy" },
-	{ "JE", "Jersey" },
-	{ "JM", "Jamaica" },
-	{ "JO", "Jordan" },
-	{ "JP", "Japan" },
-	{ "KE", "Kenya" },
-	{ "KG", "Kyrgyzstan" },
-	{ "KH", "Cambodia" },
-	{ "KI", "Kiribati" },
-	{ "KM", "Comoros" },
-	{ "KN", "St. Kitts and Nevis" },
-	{ "KP", "North Korea" },
-	{ "KR", "South Korea" },
-	{ "KW", "Kuwait" },
-	{ "KY", "Cayman Islands" },
-	{ "KZ", "Kazakhstan" },
-	{ "LA", "Laos" },
-	{ "LB", "Lebanon" },
-	{ "LC", "St. Lucia" },
-	{ "LI", "Liechtenstein" },
-	{ "LK", "Sri Lanka" },
-	{ "LR", "Liberia" },
-	{ "LS", "Lesotho" },
-	{ "LT", "Lithuania" },
-	{ "LU", "Luxembourg" },
-	{ "LV", "Latvia" },
-	{ "LY", "Libya" },
-	{ "MA", "Morocco" },
-	{ "MC", "Monaco" },
-	{ "MD", "Moldova" },
-	{ "ME", "Montenegro" },
-	{ "MF", "St. Martin" },
-	{ "MG", "Madagascar" },
-	{ "MH", "Marshall Islands" },
-	{ "MK", "North Macedonia" },
-	{ "ML", "Mali" },
-	{ "MM", "Myanmar" },
-	{ "MN", "Mongolia" },
-	{ "MO", "Macao" },
-	{ "MP", "Northern Mariana Islands" },
-	{ "MQ", "Martinique" },
-	{ "MR", "Mauritania" },
-	{ "MS", "Montserrat" },
-	{ "MT", "Malta" },
-	{ "MU", "Mauritius" },
-	{ "MV", "Maldives" },
-	{ "MW", "Malawi" },
-	{ "MX", "Mexico" },
-	{ "MY", "Malaysia" },
-	{ "MZ", "Mozambique" },
-	{ "NA", "Namibia" },
-	{ "NC", "New Caledonia" },
-	{ "NE", "Niger" },
-	{ "NF", "Norfolk Island" },
-	{ "NG", "Nigeria" },
-	{ "NI", "Nicaragua" },
-	{ "NL", "Netherlands" },
-	{ "NO", "Norway" },
-	{ "NP", "Nepal" },
-	{ "NR", "Nauru" },
-	{ "NU", "Niue" },
-	{ "NZ", "New Zealand" },
-	{ "OM", "Oman" },
-	{ "PA", "Panama" },
-	{ "PE", "Peru" },
-	{ "PF", "French Polynesia" },
-	{ "PG", "Papua New Guinea" },
-	{ "PH", "Philippines" },
-	{ "PK", "Pakistan" },
-	{ "PL", "Poland" },
-	{ "PM", "St. Pierre and Miquelon" },
-	{ "PN", "Pitcairn Islands" },
-	{ "PR", "Puerto Rico" },
-	{ "PS", "Palestine" },
-	{ "PT", "Portugal" },
-	{ "PW", "Palau" },
-	{ "PY", "Paraguay" },
-	{ "QA", "Qatar" },
-	{ "RE", "Réunion" },
-	{ "RO", "Romania" },
-	{ "RS", "Serbia" },
-	{ "RU", "Russia" },
-	{ "RW", "Rwanda" },
-	{ "SA", "Saudi Arabia" },
-	{ "SB", "Solomon Islands" },
-	{ "SC", "Seychelles" },
-	{ "SD", "Sudan" },
-	{ "SE", "Sweden" },
-	{ "SG", "Singapore" },
-	{ "SH", "St. Helena, Ascension and Tristan da Cunha" },
-	{ "SI", "Slovenia" },
-	{ "SJ", "Svalbard and Jan Mayen" },
-	{ "SK", "Slovakia" },
-	{ "SL", "Sierra Leone" },
-	{ "SM", "San Marino" },
-	{ "SN", "Senegal" },
-	{ "SO", "Somalia" },
-	{ "SR", "Suriname" },
-	{ "SS", "South Sudan" },
-	{ "ST", "Sao Tome and Principe" },
-	{ "SV", "El Salvador" },
-	{ "SX", "Sint Maarten" },
-	{ "SY", "Syria" },
-	{ "SZ", "Eswatini" },
-	{ "TA", "Tristan da Cunha" }, // Exceptionally reserved.
-	{ "TC", "Turks and Caicos Islands" },
-	{ "TD", "Chad" },
-	{ "TF", "French Southern Territories" },
-	{ "TG", "Togo" },
-	{ "TH", "Thailand" },
-	{ "TJ", "Tajikistan" },
-	{ "TK", "Tokelau" },
-	{ "TL", "Timor-Leste" },
-	{ "TM", "Turkmenistan" },
-	{ "TN", "Tunisia" },
-	{ "TO", "Tonga" },
-	{ "TR", "Turkey" },
-	{ "TT", "Trinidad and Tobago" },
-	{ "TV", "Tuvalu" },
-	{ "TW", "Taiwan" },
-	{ "TZ", "Tanzania" },
-	{ "UA", "Ukraine" },
-	{ "UG", "Uganda" },
-	{ "UM", "U.S. Outlying Islands" },
-	{ "US", "United States of America" },
-	{ "UY", "Uruguay" },
-	{ "UZ", "Uzbekistan" },
-	{ "VA", "Holy See" },
-	{ "VC", "St. Vincent and the Grenadines" },
-	{ "VE", "Venezuela" },
-	{ "VG", "British Virgin Islands" },
-	{ "VI", "U.S. Virgin Islands" },
-	{ "VN", "Viet Nam" },
-	{ "VU", "Vanuatu" },
-	{ "WF", "Wallis and Futuna" },
-	{ "WS", "Samoa" },
-	{ "XK", "Kosovo" }, // Temporary code, no official ISO code assigned.
-	{ "YE", "Yemen" },
-	{ "YT", "Mayotte" },
-	{ "ZA", "South Africa" },
-	{ "ZM", "Zambia" },
-	{ "ZW", "Zimbabwe" },
-	{ nullptr, nullptr }
-};
-
-// Languages code, language name.
-// Reference:
-// - https://en.wikipedia.org/wiki/List_of_ISO_639-1_codes
-// - https://www.localeplanet.com/icu/index.html
-// - https://lh.2xlibre.net/locales/
-
-static const char *language_list[][2] = {
-	{ "aa", "Afar" },
-	{ "ab", "Abkhazian" },
-	{ "ace", "Achinese" },
-	{ "ach", "Acoli" },
-	{ "ada", "Adangme" },
-	{ "ady", "Adyghe" },
-	{ "ae", "Avestan" },
-	{ "aeb", "Tunisian Arabic" },
-	{ "af", "Afrikaans" },
-	{ "afh", "Afrihili" },
-	{ "agq", "Aghem" },
-	{ "ain", "Ainu" },
-	{ "agr", "Aguaruna" },
-	{ "ak", "Akan" },
-	{ "akk", "Akkadian" },
-	{ "akz", "Alabama" },
-	{ "ale", "Aleut" },
-	{ "aln", "Gheg Albanian" },
-	{ "alt", "Southern Altai" },
-	{ "am", "Amharic" },
-	{ "an", "Aragonese" },
-	{ "ang", "Old English" },
-	{ "anp", "Angika" },
-	{ "ar", "Arabic" },
-	{ "arc", "Aramaic" },
-	{ "arn", "Mapudungun" },
-	{ "aro", "Araona" },
-	{ "arp", "Arapaho" },
-	{ "arq", "Algerian Arabic" },
-	{ "ars", "Najdi Arabic" },
-	{ "arw", "Arawak" },
-	{ "ary", "Moroccan Arabic" },
-	{ "arz", "Egyptian Arabic" },
-	{ "as", "Assamese" },
-	{ "asa", "Asu" },
-	{ "ase", "American Sign Language" },
-	{ "ast", "Asturian" },
-	{ "av", "Avaric" },
-	{ "avk", "Kotava" },
-	{ "awa", "Awadhi" },
-	{ "ayc", "Southern Aymara" },
-	{ "ay", "Aymara" },
-	{ "az", "Azerbaijani" },
-	{ "ba", "Bashkir" },
-	{ "bal", "Baluchi" },
-	{ "ban", "Balinese" },
-	{ "bar", "Bavarian" },
-	{ "bas", "Bassa" },
-	{ "bax", "Bamun" },
-	{ "bbc", "Batak Toba" },
-	{ "bbj", "Ghomala" },
-	{ "be", "Belarusian" },
-	{ "bej", "Beja" },
-	{ "bem", "Bemba" },
-	{ "ber", "Berber" },
-	{ "bew", "Betawi" },
-	{ "bez", "Bena" },
-	{ "bfd", "Bafut" },
-	{ "bfq", "Badaga" },
-	{ "bg", "Bulgarian" },
-	{ "bhb", "Bhili" },
-	{ "bgn", "Western Balochi" },
-	{ "bho", "Bhojpuri" },
-	{ "bi", "Bislama" },
-	{ "bik", "Bikol" },
-	{ "bin", "Bini" },
-	{ "bjn", "Banjar" },
-	{ "bkm", "Kom" },
-	{ "bla", "Siksika" },
-	{ "bm", "Bambara" },
-	{ "bn", "Bengali" },
-	{ "bo", "Tibetan" },
-	{ "bpy", "Bishnupriya" },
-	{ "bqi", "Bakhtiari" },
-	{ "br", "Breton" },
-	{ "brh", "Brahui" },
-	{ "brx", "Bodo" },
-	{ "bs", "Bosnian" },
-	{ "bss", "Akoose" },
-	{ "bua", "Buriat" },
-	{ "bug", "Buginese" },
-	{ "bum", "Bulu" },
-	{ "byn", "Bilin" },
-	{ "byv", "Medumba" },
-	{ "ca", "Catalan" },
-	{ "cad", "Caddo" },
-	{ "car", "Carib" },
-	{ "cay", "Cayuga" },
-	{ "cch", "Atsam" },
-	{ "ccp", "Chakma" },
-	{ "ce", "Chechen" },
-	{ "ceb", "Cebuano" },
-	{ "cgg", "Chiga" },
-	{ "ch", "Chamorro" },
-	{ "chb", "Chibcha" },
-	{ "chg", "Chagatai" },
-	{ "chk", "Chuukese" },
-	{ "chm", "Mari" },
-	{ "chn", "Chinook Jargon" },
-	{ "cho", "Choctaw" },
-	{ "chp", "Chipewyan" },
-	{ "chr", "Cherokee" },
-	{ "chy", "Cheyenne" },
-	{ "cic", "Chickasaw" },
-	{ "ckb", "Central Kurdish" },
-	{ "cmn", "Mandarin Chinese" },
-	{ "co", "Corsican" },
-	{ "cop", "Coptic" },
-	{ "cps", "Capiznon" },
-	{ "cr", "Cree" },
-	{ "crh", "Crimean Tatar" },
-	{ "crs", "Seselwa Creole French" },
-	{ "cs", "Czech" },
-	{ "csb", "Kashubian" },
-	{ "cu", "Church Slavic" },
-	{ "cv", "Chuvash" },
-	{ "cy", "Welsh" },
-	{ "da", "Danish" },
-	{ "dak", "Dakota" },
-	{ "dar", "Dargwa" },
-	{ "dav", "Taita" },
-	{ "de", "German" },
-	{ "del", "Delaware" },
-	{ "den", "Slave" },
-	{ "dgr", "Dogrib" },
-	{ "din", "Dinka" },
-	{ "dje", "Zarma" },
-	{ "doi", "Dogri" },
-	{ "dsb", "Lower Sorbian" },
-	{ "dtp", "Central Dusun" },
-	{ "dua", "Duala" },
-	{ "dum", "Middle Dutch" },
-	{ "dv", "Dhivehi" },
-	{ "dyo", "Jola-Fonyi" },
-	{ "dyu", "Dyula" },
-	{ "dz", "Dzongkha" },
-	{ "dzg", "Dazaga" },
-	{ "ebu", "Embu" },
-	{ "ee", "Ewe" },
-	{ "efi", "Efik" },
-	{ "egl", "Emilian" },
-	{ "egy", "Ancient Egyptian" },
-	{ "eka", "Ekajuk" },
-	{ "el", "Greek" },
-	{ "elx", "Elamite" },
-	{ "en", "English" },
-	{ "enm", "Middle English" },
-	{ "eo", "Esperanto" },
-	{ "es", "Spanish" },
-	{ "esu", "Central Yupik" },
-	{ "et", "Estonian" },
-	{ "eu", "Basque" },
-	{ "ewo", "Ewondo" },
-	{ "ext", "Extremaduran" },
-	{ "fa", "Persian" },
-	{ "fan", "Fang" },
-	{ "fat", "Fanti" },
-	{ "ff", "Fulah" },
-	{ "fi", "Finnish" },
-	{ "fil", "Filipino" },
-	{ "fit", "Tornedalen Finnish" },
-	{ "fj", "Fijian" },
-	{ "fo", "Faroese" },
-	{ "fon", "Fon" },
-	{ "fr", "French" },
-	{ "frc", "Cajun French" },
-	{ "frm", "Middle French" },
-	{ "fro", "Old French" },
-	{ "frp", "Arpitan" },
-	{ "frr", "Northern Frisian" },
-	{ "frs", "Eastern Frisian" },
-	{ "fur", "Friulian" },
-	{ "fy", "Western Frisian" },
-	{ "ga", "Irish" },
-	{ "gaa", "Ga" },
-	{ "gag", "Gagauz" },
-	{ "gan", "Gan Chinese" },
-	{ "gay", "Gayo" },
-	{ "gba", "Gbaya" },
-	{ "gbz", "Zoroastrian Dari" },
-	{ "gd", "Scottish Gaelic" },
-	{ "gez", "Geez" },
-	{ "gil", "Gilbertese" },
-	{ "gl", "Galician" },
-	{ "glk", "Gilaki" },
-	{ "gmh", "Middle High German" },
-	{ "gn", "Guarani" },
-	{ "goh", "Old High German" },
-	{ "gom", "Goan Konkani" },
-	{ "gon", "Gondi" },
-	{ "gor", "Gorontalo" },
-	{ "got", "Gothic" },
-	{ "grb", "Grebo" },
-	{ "grc", "Ancient Greek" },
-	{ "gsw", "Swiss German" },
-	{ "gu", "Gujarati" },
-	{ "guc", "Wayuu" },
-	{ "gur", "Frafra" },
-	{ "guz", "Gusii" },
-	{ "gv", "Manx" },
-	{ "gwi", "Gwichʼin" },
-	{ "ha", "Hausa" },
-	{ "hai", "Haida" },
-	{ "hak", "Hakka Chinese" },
-	{ "haw", "Hawaiian" },
-	{ "he", "Hebrew" },
-	{ "hi", "Hindi" },
-	{ "hif", "Fiji Hindi" },
-	{ "hil", "Hiligaynon" },
-	{ "hit", "Hittite" },
-	{ "hmn", "Hmong" },
-	{ "ho", "Hiri Motu" },
-	{ "hne", "Chhattisgarhi" },
-	{ "hr", "Croatian" },
-	{ "hsb", "Upper Sorbian" },
-	{ "hsn", "Xiang Chinese" },
-	{ "ht", "Haitian" },
-	{ "hu", "Hungarian" },
-	{ "hup", "Hupa" },
-	{ "hus", "Huastec" },
-	{ "hy", "Armenian" },
-	{ "hz", "Herero" },
-	{ "ia", "Interlingua" },
-	{ "iba", "Iban" },
-	{ "ibb", "Ibibio" },
-	{ "id", "Indonesian" },
-	{ "ie", "Interlingue" },
-	{ "ig", "Igbo" },
-	{ "ii", "Sichuan Yi" },
-	{ "ik", "Inupiaq" },
-	{ "ilo", "Iloko" },
-	{ "inh", "Ingush" },
-	{ "io", "Ido" },
-	{ "is", "Icelandic" },
-	{ "it", "Italian" },
-	{ "iu", "Inuktitut" },
-	{ "izh", "Ingrian" },
-	{ "ja", "Japanese" },
-	{ "jam", "Jamaican Creole English" },
-	{ "jbo", "Lojban" },
-	{ "jgo", "Ngomba" },
-	{ "jmc", "Machame" },
-	{ "jpr", "Judeo-Persian" },
-	{ "jrb", "Judeo-Arabic" },
-	{ "jut", "Jutish" },
-	{ "jv", "Javanese" },
-	{ "ka", "Georgian" },
-	{ "kaa", "Kara-Kalpak" },
-	{ "kab", "Kabyle" },
-	{ "kac", "Kachin" },
-	{ "kaj", "Jju" },
-	{ "kam", "Kamba" },
-	{ "kaw", "Kawi" },
-	{ "kbd", "Kabardian" },
-	{ "kbl", "Kanembu" },
-	{ "kcg", "Tyap" },
-	{ "kde", "Makonde" },
-	{ "kea", "Kabuverdianu" },
-	{ "ken", "Kenyang" },
-	{ "kfo", "Koro" },
-	{ "kg", "Kongo" },
-	{ "kgp", "Kaingang" },
-	{ "kha", "Khasi" },
-	{ "kho", "Khotanese" },
-	{ "khq", "Koyra Chiini" },
-	{ "khw", "Khowar" },
-	{ "ki", "Kikuyu" },
-	{ "kiu", "Kirmanjki" },
-	{ "kj", "Kuanyama" },
-	{ "kk", "Kazakh" },
-	{ "kkj", "Kako" },
-	{ "kl", "Kalaallisut" },
-	{ "kln", "Kalenjin" },
-	{ "km", "Central Khmer" },
-	{ "kmb", "Kimbundu" },
-	{ "kn", "Kannada" },
-	{ "ko", "Korean" },
-	{ "koi", "Komi-Permyak" },
-	{ "kok", "Konkani" },
-	{ "kos", "Kosraean" },
-	{ "kpe", "Kpelle" },
-	{ "kr", "Kanuri" },
-	{ "krc", "Karachay-Balkar" },
-	{ "kri", "Krio" },
-	{ "krj", "Kinaray-a" },
-	{ "krl", "Karelian" },
-	{ "kru", "Kurukh" },
-	{ "ks", "Kashmiri" },
-	{ "ksb", "Shambala" },
-	{ "ksf", "Bafia" },
-	{ "ksh", "Colognian" },
-	{ "ku", "Kurdish" },
-	{ "kum", "Kumyk" },
-	{ "kut", "Kutenai" },
-	{ "kv", "Komi" },
-	{ "kw", "Cornish" },
-	{ "ky", "Kirghiz" },
-	{ "la", "Latin" },
-	{ "lad", "Ladino" },
-	{ "lag", "Langi" },
-	{ "lah", "Lahnda" },
-	{ "lam", "Lamba" },
-	{ "lb", "Luxembourgish" },
-	{ "lez", "Lezghian" },
-	{ "lfn", "Lingua Franca Nova" },
-	{ "lg", "Ganda" },
-	{ "li", "Limburgan" },
-	{ "lij", "Ligurian" },
-	{ "liv", "Livonian" },
-	{ "lkt", "Lakota" },
-	{ "lmo", "Lombard" },
-	{ "ln", "Lingala" },
-	{ "lo", "Lao" },
-	{ "lol", "Mongo" },
-	{ "lou", "Louisiana Creole" },
-	{ "loz", "Lozi" },
-	{ "lrc", "Northern Luri" },
-	{ "lt", "Lithuanian" },
-	{ "ltg", "Latgalian" },
-	{ "lu", "Luba-Katanga" },
-	{ "lua", "Luba-Lulua" },
-	{ "lui", "Luiseno" },
-	{ "lun", "Lunda" },
-	{ "luo", "Luo" },
-	{ "lus", "Mizo" },
-	{ "luy", "Luyia" },
-	{ "lv", "Latvian" },
-	{ "lzh", "Literary Chinese" },
-	{ "lzz", "Laz" },
-	{ "mad", "Madurese" },
-	{ "maf", "Mafa" },
-	{ "mag", "Magahi" },
-	{ "mai", "Maithili" },
-	{ "mak", "Makasar" },
-	{ "man", "Mandingo" },
-	{ "mas", "Masai" },
-	{ "mde", "Maba" },
-	{ "mdf", "Moksha" },
-	{ "mdr", "Mandar" },
-	{ "men", "Mende" },
-	{ "mer", "Meru" },
-	{ "mfe", "Morisyen" },
-	{ "mg", "Malagasy" },
-	{ "mga", "Middle Irish" },
-	{ "mgh", "Makhuwa-Meetto" },
-	{ "mgo", "Metaʼ" },
-	{ "mh", "Marshallese" },
-	{ "mhr", "Eastern Mari" },
-	{ "mi", "Māori" },
-	{ "mic", "Mi'kmaq" },
-	{ "min", "Minangkabau" },
-	{ "miq", "Mískito" },
-	{ "mjw", "Karbi" },
-	{ "mk", "Macedonian" },
-	{ "ml", "Malayalam" },
-	{ "mn", "Mongolian" },
-	{ "mnc", "Manchu" },
-	{ "mni", "Manipuri" },
-	{ "mnw", "Mon" },
-	{ "mos", "Mossi" },
-	{ "moh", "Mohawk" },
-	{ "mr", "Marathi" },
-	{ "mrj", "Western Mari" },
-	{ "ms", "Malay" },
-	{ "mt", "Maltese" },
-	{ "mua", "Mundang" },
-	{ "mus", "Muscogee" },
-	{ "mwl", "Mirandese" },
-	{ "mwr", "Marwari" },
-	{ "mwv", "Mentawai" },
-	{ "my", "Burmese" },
-	{ "mye", "Myene" },
-	{ "myv", "Erzya" },
-	{ "mzn", "Mazanderani" },
-	{ "na", "Nauru" },
-	{ "nah", "Nahuatl" },
-	{ "nan", "Min Nan Chinese" },
-	{ "nap", "Neapolitan" },
-	{ "naq", "Nama" },
-	{ "nan", "Min Nan Chinese" },
-	{ "nb", "Norwegian Bokmål" },
-	{ "nd", "North Ndebele" },
-	{ "nds", "Low German" },
-	{ "ne", "Nepali" },
-	{ "new", "Newari" },
-	{ "nhn", "Central Nahuatl" },
-	{ "ng", "Ndonga" },
-	{ "nia", "Nias" },
-	{ "niu", "Niuean" },
-	{ "njo", "Ao Naga" },
-	{ "nl", "Dutch" },
-	{ "nmg", "Kwasio" },
-	{ "nn", "Norwegian Nynorsk" },
-	{ "nnh", "Ngiemboon" },
-	{ "nog", "Nogai" },
-	{ "non", "Old Norse" },
-	{ "nov", "Novial" },
-	{ "nqo", "N'ko" },
-	{ "nr", "South Ndebele" },
-	{ "nso", "Pedi" },
-	{ "nus", "Nuer" },
-	{ "nv", "Navajo" },
-	{ "nwc", "Classical Newari" },
-	{ "ny", "Nyanja" },
-	{ "nym", "Nyamwezi" },
-	{ "nyn", "Nyankole" },
-	{ "nyo", "Nyoro" },
-	{ "nzi", "Nzima" },
-	{ "oc", "Occitan" },
-	{ "oj", "Ojibwa" },
-	{ "om", "Oromo" },
-	{ "or", "Odia" },
-	{ "os", "Ossetic" },
-	{ "osa", "Osage" },
-	{ "ota", "Ottoman Turkish" },
-	{ "pa", "Panjabi" },
-	{ "pag", "Pangasinan" },
-	{ "pal", "Pahlavi" },
-	{ "pam", "Pampanga" },
-	{ "pap", "Papiamento" },
-	{ "pau", "Palauan" },
-	{ "pcd", "Picard" },
-	{ "pcm", "Nigerian Pidgin" },
-	{ "pdc", "Pennsylvania German" },
-	{ "pdt", "Plautdietsch" },
-	{ "peo", "Old Persian" },
-	{ "pfl", "Palatine German" },
-	{ "phn", "Phoenician" },
-	{ "pi", "Pali" },
-	{ "pl", "Polish" },
-	{ "pms", "Piedmontese" },
-	{ "pnt", "Pontic" },
-	{ "pon", "Pohnpeian" },
-	{ "pr", "Pirate" },
-	{ "prg", "Prussian" },
-	{ "pro", "Old Provençal" },
-	{ "prs", "Dari" },
-	{ "ps", "Pushto" },
-	{ "pt", "Portuguese" },
-	{ "qu", "Quechua" },
-	{ "quc", "K'iche" },
-	{ "qug", "Chimborazo Highland Quichua" },
-	{ "quy", "Ayacucho Quechua" },
-	{ "quz", "Cusco Quechua" },
-	{ "raj", "Rajasthani" },
-	{ "rap", "Rapanui" },
-	{ "rar", "Rarotongan" },
-	{ "rgn", "Romagnol" },
-	{ "rif", "Riffian" },
-	{ "rm", "Romansh" },
-	{ "rn", "Rundi" },
-	{ "ro", "Romanian" },
-	{ "rof", "Rombo" },
-	{ "rom", "Romany" },
-	{ "rtm", "Rotuman" },
-	{ "ru", "Russian" },
-	{ "rue", "Rusyn" },
-	{ "rug", "Roviana" },
-	{ "rup", "Aromanian" },
-	{ "rw", "Kinyarwanda" },
-	{ "rwk", "Rwa" },
-	{ "sa", "Sanskrit" },
-	{ "sad", "Sandawe" },
-	{ "sah", "Sakha" },
-	{ "sam", "Samaritan Aramaic" },
-	{ "saq", "Samburu" },
-	{ "sas", "Sasak" },
-	{ "sat", "Santali" },
-	{ "saz", "Saurashtra" },
-	{ "sba", "Ngambay" },
-	{ "sbp", "Sangu" },
-	{ "sc", "Sardinian" },
-	{ "scn", "Sicilian" },
-	{ "sco", "Scots" },
-	{ "sd", "Sindhi" },
-	{ "sdc", "Sassarese Sardinian" },
-	{ "sdh", "Southern Kurdish" },
-	{ "se", "Northern Sami" },
-	{ "see", "Seneca" },
-	{ "seh", "Sena" },
-	{ "sei", "Seri" },
-	{ "sel", "Selkup" },
-	{ "ses", "Koyraboro Senni" },
-	{ "sg", "Sango" },
-	{ "sga", "Old Irish" },
-	{ "sgs", "Samogitian" },
-	{ "sh", "Serbo-Croatian" },
-	{ "shi", "Tachelhit" },
-	{ "shn", "Shan" },
-	{ "shs", "Shuswap" },
-	{ "shu", "Chadian Arabic" },
-	{ "si", "Sinhala" },
-	{ "sid", "Sidamo" },
-	{ "sk", "Slovak" },
-	{ "sl", "Slovenian" },
-	{ "sli", "Lower Silesian" },
-	{ "sly", "Selayar" },
-	{ "sm", "Samoan" },
-	{ "sma", "Southern Sami" },
-	{ "smj", "Lule Sami" },
-	{ "smn", "Inari Sami" },
-	{ "sms", "Skolt Sami" },
-	{ "sn", "Shona" },
-	{ "snk", "Soninke" },
-	{ "so", "Somali" },
-	{ "sog", "Sogdien" },
-	{ "son", "Songhai" },
-	{ "sq", "Albanian" },
-	{ "sr", "Serbian" },
-	{ "srn", "Sranan Tongo" },
-	{ "srr", "Serer" },
-	{ "ss", "Swati" },
-	{ "ssy", "Saho" },
-	{ "st", "Southern Sotho" },
-	{ "stq", "Saterland Frisian" },
-	{ "su", "Sundanese" },
-	{ "suk", "Sukuma" },
-	{ "sus", "Susu" },
-	{ "sux", "Sumerian" },
-	{ "sv", "Swedish" },
-	{ "sw", "Swahili" },
-	{ "swb", "Comorian" },
-	{ "swc", "Congo Swahili" },
-	{ "syc", "Classical Syriac" },
-	{ "syr", "Syriac" },
-	{ "szl", "Silesian" },
-	{ "ta", "Tamil" },
-	{ "tcy", "Tulu" },
-	{ "te", "Telugu" },
-	{ "tem", "Timne" },
-	{ "teo", "Teso" },
-	{ "ter", "Tereno" },
-	{ "tet", "Tetum" },
-	{ "tg", "Tajik" },
-	{ "th", "Thai" },
-	{ "the", "Chitwania Tharu" },
-	{ "ti", "Tigrinya" },
-	{ "tig", "Tigre" },
-	{ "tiv", "Tiv" },
-	{ "tk", "Turkmen" },
-	{ "tkl", "Tokelau" },
-	{ "tkr", "Tsakhur" },
-	{ "tl", "Tagalog" },
-	{ "tlh", "Klingon" },
-	{ "tli", "Tlingit" },
-	{ "tly", "Talysh" },
-	{ "tmh", "Tamashek" },
-	{ "tn", "Tswana" },
-	{ "to", "Tongan" },
-	{ "tok", "Toki Pona" },
-	{ "tog", "Nyasa Tonga" },
-	{ "tpi", "Tok Pisin" },
-	{ "tr", "Turkish" },
-	{ "tru", "Turoyo" },
-	{ "trv", "Taroko" },
-	{ "ts", "Tsonga" },
-	{ "tsd", "Tsakonian" },
-	{ "tsi", "Tsimshian" },
-	{ "tt", "Tatar" },
-	{ "ttt", "Muslim Tat" },
-	{ "tum", "Tumbuka" },
-	{ "tvl", "Tuvalu" },
-	{ "tw", "Twi" },
-	{ "twq", "Tasawaq" },
-	{ "ty", "Tahitian" },
-	{ "tyv", "Tuvinian" },
-	{ "tzm", "Central Atlas Tamazight" },
-	{ "udm", "Udmurt" },
-	{ "ug", "Uyghur" },
-	{ "uga", "Ugaritic" },
-	{ "uk", "Ukrainian" },
-	{ "umb", "Umbundu" },
-	{ "unm", "Unami" },
-	{ "ur", "Urdu" },
-	{ "uz", "Uzbek" },
-	{ "vai", "Vai" },
-	{ "ve", "Venda" },
-	{ "vec", "Venetian" },
-	{ "vep", "Veps" },
-	{ "vi", "Vietnamese" },
-	{ "vls", "West Flemish" },
-	{ "vmf", "Main-Franconian" },
-	{ "vo", "Volapük" },
-	{ "vot", "Votic" },
-	{ "vro", "Võro" },
-	{ "vun", "Vunjo" },
-	{ "wa", "Walloon" },
-	{ "wae", "Walser" },
-	{ "wal", "Wolaytta" },
-	{ "war", "Waray" },
-	{ "was", "Washo" },
-	{ "wbp", "Warlpiri" },
-	{ "wo", "Wolof" },
-	{ "wuu", "Wu Chinese" },
-	{ "xal", "Kalmyk" },
-	{ "xh", "Xhosa" },
-	{ "xmf", "Mingrelian" },
-	{ "xog", "Soga" },
-	{ "yao", "Yao" },
-	{ "yap", "Yapese" },
-	{ "yav", "Yangben" },
-	{ "ybb", "Yemba" },
-	{ "yi", "Yiddish" },
-	{ "yo", "Yoruba" },
-	{ "yrl", "Nheengatu" },
-	{ "yue", "Yue Chinese" },
-	{ "yuw", "Papua New Guinea" },
-	{ "za", "Zhuang" },
-	{ "zap", "Zapotec" },
-	{ "zbl", "Blissymbols" },
-	{ "zea", "Zeelandic" },
-	{ "zen", "Zenaga" },
-	{ "zgh", "Standard Moroccan Tamazight" },
-	{ "zh", "Chinese" },
-	{ "zu", "Zulu" },
-	{ "zun", "Zuni" },
-	{ "zza", "Zaza" },
-	{ nullptr, nullptr },
-};
-
-// Scripts used by languages.
-// Reference:
-// - https://www.unicode.org/cldr/charts/48/supplemental/languages_and_scripts.html
-
-static const char *language_script_list[][2] = {
-	{ "aa", "Latn" },
-	{ "ab", "Cyrl" },
-	{ "ace", "Latn" },
-	{ "ach", "Latn" },
-	{ "ada", "Latn" },
-	{ "ady", "Cyrl" },
-	{ "ae", "Avst" },
-	{ "aeb", "Arab" },
-	{ "af", "Latn" },
-	{ "afh", "Latn" },
-	{ "agq", "Latn" },
-	{ "ain", "Kana Latn" },
-	{ "agr", "Latn" },
-	{ "ak", "Latn" },
-	{ "akk", "Xsux" },
-	{ "akz", "Latn" },
-	{ "ale", "Latn" },
-	{ "aln", "Latn" },
-	{ "alt", "Cyrl" },
-	{ "am", "Ethi" },
-	{ "an", "Latn" },
-	{ "ang", "Latn" },
-	{ "anp", "Deva" },
-	{ "ar", "Arab Syrc" },
-	{ "arc", "Armi Nbat Palm" },
-	{ "arn", "Latn" },
-	{ "aro", "Latn" },
-	{ "arp", "Latn" },
-	{ "arq", "Arab" },
-	{ "ars", "Arab" },
-	{ "arw", "Latn" },
-	{ "ary", "Arab" },
-	{ "arz", "Arab" },
-	{ "as", "Beng" },
-	{ "asa", "Latn" },
-	{ "ast", "Latn" },
-	{ "av", "Cyrl" },
-	{ "avk", "Latn" },
-	{ "awa", "Deva" },
-	{ "ayc", "Latn" },
-	{ "ay", "Latn" },
-	{ "az", "Latn Arab Cyrl" },
-	{ "ba", "Cyrl" },
-	{ "bal", "Arab Latn" },
-	{ "ban", "Latn Bali" },
-	{ "bar", "Latn" },
-	{ "bas", "Latn" },
-	{ "bax", "Bamu" },
-	{ "bbc", "Latn Batk" },
-	{ "bbj", "Latn" },
-	{ "be", "Cyrl" },
-	{ "bej", "Arab" },
-	{ "bem", "Latn" },
-	{ "ber", "Latn Arab Tfng" },
-	{ "bew", "Latn" },
-	{ "bez", "Latn" },
-	{ "bfd", "Latn" },
-	{ "bfq", "Taml" },
-	{ "bg", "Cyrl" },
-	{ "bhb", "Deva" },
-	{ "bgn", "Arab" },
-	{ "bho", "Deva" },
-	{ "bi", "Latn" },
-	{ "bik", "Latn" },
-	{ "bin", "Latn" },
-	{ "bjn", "Latn" },
-	{ "bkm", "Latn" },
-	{ "bla", "Latn" },
-	{ "bm", "Latn Nkoo" },
-	{ "bn", "Beng" },
-	{ "bo", "Tibt" },
-	{ "bpy", "Beng" },
-	{ "bqi", "Arab" },
-	{ "br", "Latn" },
-	{ "brh", "Arab Latn" },
-	{ "brx", "Deva" },
-	{ "bs", "Latn Cyrl" },
-	{ "bss", "Latn" },
-	{ "bua", "Cyrl" },
-	{ "bug", "Latn Bug" },
-	{ "bum", "Latn" },
-	{ "byn", "Ethi" },
-	{ "byv", "Latn" },
-	{ "ca", "Latn" },
-	{ "cad", "Latn" },
-	{ "car", "Latn" },
-	{ "cay", "Latn" },
-	{ "cch", "Latn" },
-	{ "ccp", "Cakm Beng" },
-	{ "ce", "Cyrl" },
-	{ "ceb", "Latn" },
-	{ "cgg", "Latn" },
-	{ "ch", "Latn" },
-	{ "chb", "Latn" },
-	{ "chg", "Arab" },
-	{ "chk", "Latn" },
-	{ "chm", "Cyrl" },
-	{ "chn", "Latn" },
-	{ "cho", "Latn" },
-	{ "chp", "Latn Cans" },
-	{ "chr", "Cher" },
-	{ "chy", "Latn" },
-	{ "cic", "Latn" },
-	{ "ckb", "Arab" },
-	{ "cmn", "Hant Hans Hani" },
-	{ "co", "Latn" },
-	{ "cop", "Copt Arab Grek" },
-	{ "cps", "Latn" },
-	{ "cr", "Cans Latn" },
-	{ "crh", "Cyrl" },
-	{ "crs", "Latn" },
-	{ "cs", "Latn" },
-	{ "csb", "Latn" },
-	{ "cu", "Cyrl" },
-	{ "cv", "Cyrl" },
-	{ "cy", "Latn" },
-	{ "da", "Latn" },
-	{ "dak", "Latn" },
-	{ "dar", "Cyrl" },
-	{ "dav", "Latn" },
-	{ "de", "Latn Runr" },
-	{ "del", "Latn" },
-	{ "den", "Latn Cans" },
-	{ "dgr", "Latn" },
-	{ "din", "Latn" },
-	{ "dje", "Latn" },
-	{ "doi", "Deva Arab Takr" },
-	{ "dsb", "Latn" },
-	{ "dtp", "Latn" },
-	{ "dua", "Latn" },
-	{ "dum", "Latn" },
-	{ "dv", "Thaa" },
-	{ "dyo", "Latn Arab" },
-	{ "dyu", "Latn" },
-	{ "dz", "Tibt" },
-	{ "dzg", "Latn" },
-	{ "ebu", "Latn" },
-	{ "ee", "Latn" },
-	{ "efi", "Latn" },
-	{ "egl", "Latn" },
-	{ "egy", "Egyp" },
-	{ "eka", "Latn" },
-	{ "el", "Grek" },
-	{ "elx", "Xsux" },
-	{ "en", "Latn Dsrt Shaw" },
-	{ "enm", "Latn" },
-	{ "eo", "Latn" },
-	{ "es", "Latn" },
-	{ "esu", "Latn" },
-	{ "et", "Latn" },
-	{ "eu", "Latn" },
-	{ "ewo", "Latn" },
-	{ "ext", "Latn" },
-	{ "fa", "Arab" },
-	{ "fan", "Latn" },
-	{ "fat", "Latn" },
-	{ "ff", "Latn Adlm" },
-	{ "fi", "Latn" },
-	{ "fil", "Latn Tglg" },
-	{ "fit", "Latn" },
-	{ "fj", "Latn" },
-	{ "fo", "Latn" },
-	{ "fon", "Latn" },
-	{ "fr", "Latn Dupl" },
-	{ "frc", "Latn" },
-	{ "frm", "Latn" },
-	{ "fro", "Latn" },
-	{ "frp", "Latn" },
-	{ "frr", "Latn" },
-	{ "frs", "Latn" },
-	{ "fur", "Latn" },
-	{ "fy", "Latn" },
-	{ "ga", "Latn" },
-	{ "gaa", "Latn" },
-	{ "gag", "Latn Cyrl" },
-	{ "gan", "Hans Hani" },
-	{ "gay", "Latn" },
-	{ "gba", "Latn" },
-	{ "gbz", "Arab" },
-	{ "gd", "Latn" },
-	{ "gez", "Ethi" },
-	{ "gil", "Latn" },
-	{ "gl", "Latn" },
-	{ "glk", "Arab" },
-	{ "gmh", "Latn" },
-	{ "gn", "Latn" },
-	{ "goh", "Latn" },
-	{ "gom", "Deav Latn Knda Mlym Arab" },
-	{ "gon", "Deva Telu" },
-	{ "gor", "Latn" },
-	{ "got", "Goth" },
-	{ "grb", "Latn" },
-	{ "grc", "Grek" },
-	{ "gsw", "Latn" },
-	{ "gu", "Gujr" },
-	{ "guc", "Latn" },
-	{ "gur", "Latn" },
-	{ "guz", "Latn" },
-	{ "gv", "Latn" },
-	{ "gwi", "Latn" },
-	{ "ha", "Latn Arab" },
-	{ "hai", "Latn" },
-	{ "hak", "Hans Hant Hani" },
-	{ "haw", "Latn" },
-	{ "he", "Hebr" },
-	{ "hi", "Deva Latn Mahj" },
-	{ "hif", "Deva Latn" },
-	{ "hil", "Latn" },
-	{ "hit", "Xsux" },
-	{ "hmn", "Latn Hmng" },
-	{ "ho", "Latn" },
-	{ "hne", "Deva" },
-	{ "hr", "Latn" },
-	{ "hsb", "Latn" },
-	{ "hsn", "Hans Hani" },
-	{ "ht", "Latn" },
-	{ "hu", "Latn" },
-	{ "hup", "Latn" },
-	{ "hus", "Latn" },
-	{ "hy", "Armn" },
-	{ "hz", "Latn" },
-	{ "ia", "Latn" },
-	{ "iba", "Latn" },
-	{ "ibb", "Latn" },
-	{ "id", "Latn Arab" },
-	{ "ie", "Latn" },
-	{ "ig", "Latn" },
-	{ "ii", "Yiii Latn" },
-	{ "ik", "Latn" },
-	{ "ilo", "Latn" },
-	{ "inh", "Cyrl" },
-	{ "io", "Latn" },
-	{ "is", "Latn" },
-	{ "it", "Latn" },
-	{ "iu", "Cans Latn" },
-	{ "izh", "Latn" },
-	{ "ja", "Jpan Hani Hira Kana" },
-	{ "jam", "Latn" },
-	{ "jbo", "Latn" },
-	{ "jgo", "Latn" },
-	{ "jmc", "Latn" },
-	{ "jpr", "Hebr" },
-	{ "jrb", "Hebr" },
-	{ "jut", "Latn" },
-	{ "jv", "Latn Java" },
-	{ "ka", "Geor" },
-	{ "kaa", "Cyrl Latn" },
-	{ "kab", "Latn" },
-	{ "kac", "Latn" },
-	{ "kaj", "Latn" },
-	{ "kam", "Latn" },
-	{ "kaw", "Bali Java Kawi" },
-	{ "kbd", "Cyrl" },
-	{ "kbl", "Arab" },
-	{ "kcg", "Latn" },
-	{ "kde", "Latn" },
-	{ "kea", "Latn" },
-	{ "ken", "Latn" },
-	{ "kfo", "Latn" },
-	{ "kg", "Latn" },
-	{ "kgp", "Latn" },
-	{ "kha", "Latn Beng" },
-	{ "kho", "Brah Khar" },
-	{ "khq", "Latn" },
-	{ "khw", "Arab" },
-	{ "ki", "Latn" },
-	{ "kiu", "Latn" },
-	{ "kj", "Latn" },
-	{ "kk", "Cyrl Arab" },
-	{ "kkj", "Latn" },
-	{ "kl", "Latn" },
-	{ "kln", "Latn" },
-	{ "km", "Khmr" },
-	{ "kmb", "Latn" },
-	{ "kn", "Knda" },
-	{ "ko", "Kore Hang Hani" },
-	{ "koi", "Cyrl" },
-	{ "kok", "Deva Latn" },
-	{ "kos", "Latn" },
-	{ "kpe", "Latn" },
-	{ "kr", "Latn" },
-	{ "krc", "Cyrl" },
-	{ "kri", "Latn" },
-	{ "krj", "Latn" },
-	{ "krl", "Latn" },
-	{ "kru", "Deva" },
-	{ "ks", "Arab Deva" },
-	{ "ksb", "Latn" },
-	{ "ksf", "Latn" },
-	{ "ksh", "Latn" },
-	{ "ku", "Latn Arab Cyrl" },
-	{ "kum", "Cyrl" },
-	{ "kut", "Latn" },
-	{ "kv", "Cyrl Perm" },
-	{ "kw", "Latn" },
-	{ "ky", "Cyrl Arab Latn" },
-	{ "la", "Latn" },
-	{ "lad", "Hebr" },
-	{ "lag", "Latn" },
-	{ "lah", "Arab" },
-	{ "lam", "Latn" },
-	{ "lb", "Latn" },
-	{ "lez", "Cyrl Aghb" },
-	{ "lfn", "Latn Cyrl" },
-	{ "lg", "Latn" },
-	{ "li", "Latn" },
-	{ "lij", "Latn" },
-	{ "liv", "Latn" },
-	{ "lkt", "Latn" },
-	{ "lmo", "Latn" },
-	{ "ln", "Latn" },
-	{ "lo", "Laoo" },
-	{ "lol", "Latn" },
-	{ "lou", "Latn" },
-	{ "loz", "Latn" },
-	{ "lrc", "Arab" },
-	{ "lt", "Latn" },
-	{ "ltg", "Latn" },
-	{ "lu", "Latn" },
-	{ "lua", "Latn" },
-	{ "lui", "Latn" },
-	{ "lun", "Latn" },
-	{ "luo", "Latn" },
-	{ "lus", "Beng" },
-	{ "luy", "Latn" },
-	{ "lv", "Latn" },
-	{ "lzh", "Hant" },
-	{ "lzz", "Latn Geor" },
-	{ "mad", "Latn" },
-	{ "maf", "Latn" },
-	{ "mag", "Deva" },
-	{ "mai", "Deva Tirh" },
-	{ "mak", "Latn Bugi" },
-	{ "man", "Latn Nkoo" },
-	{ "mas", "Latn" },
-	{ "mde", "Arab Latn" },
-	{ "mdf", "Cyrl" },
-	{ "mdr", "Latn Bugi" },
-	{ "men", "Latn Mend" },
-	{ "mer", "Latn" },
-	{ "mfe", "Latn" },
-	{ "mg", "Latn" },
-	{ "mga", "Latn" },
-	{ "mgh", "Latn" },
-	{ "mgo", "Latn" },
-	{ "mh", "Latn" },
-	{ "mhr", "Cyrl" },
-	{ "mi", "Latn" },
-	{ "mic", "Latn" },
-	{ "min", "Latn" },
-	{ "miq", "Latn" },
-	{ "mjw", "Latn" },
-	{ "mk", "Cyrl" },
-	{ "ml", "Mlym" },
-	{ "mn", "Cyrl Mong Phag" },
-	{ "mnc", "Mong" },
-	{ "mni", "Beng Mtei" },
-	{ "mnw", "Mymr" },
-	{ "mos", "Latn" },
-	{ "moh", "Latn" },
-	{ "mr", "Deva Modi" },
-	{ "mrj", "Cyrl" },
-	{ "ms", "Latn Arab" },
-	{ "mt", "Latn" },
-	{ "mua", "Latn" },
-	{ "mus", "Latn" },
-	{ "mwl", "Latn" },
-	{ "mwr", "Deva" },
-	{ "mwv", "Latn" },
-	{ "my", "Mymr" },
-	{ "mye", "Latn" },
-	{ "myv", "Cyrl" },
-	{ "mzn", "Arab" },
-	{ "na", "Latn" },
-	{ "nah", "Latn" },
-	{ "nan", "Hans Hant Hani" },
-	{ "nap", "Latn" },
-	{ "naq", "Latn" },
-	{ "nan", "Latn Hans Hant Hani" },
-	{ "nb", "Latn" },
-	{ "nd", "Latn" },
-	{ "nds", "Latn" },
-	{ "ne", "Deva" },
-	{ "new", "Deva" },
-	{ "nhn", "Latn" },
-	{ "ng", "Latn" },
-	{ "nia", "Latn" },
-	{ "niu", "Latn" },
-	{ "njo", "Latn" },
-	{ "nl", "Latn" },
-	{ "nmg", "Latn" },
-	{ "nn", "Latn" },
-	{ "nnh", "Latn" },
-	{ "nog", "Cyrl" },
-	{ "non", "Runr" },
-	{ "nov", "Latn" },
-	{ "nqo", "Nkoo" },
-	{ "nr", "Latn" },
-	{ "nso", "Latn" },
-	{ "nus", "Latn" },
-	{ "nv", "Latn" },
-	{ "nwc", "Ranj Newa Deva Sidd Brah" },
-	{ "ny", "Latn" },
-	{ "nym", "Latn" },
-	{ "nyn", "Latn" },
-	{ "nyo", "Latn" },
-	{ "nzi", "Latn" },
-	{ "oc", "Latn" },
-	{ "oj", "Cans Latn" },
-	{ "om", "Latn Ethi" },
-	{ "or", "Orya" },
-	{ "os", "Cyrl" },
-	{ "osa", "Osge Latn" },
-	{ "ota", "Arab" },
-	{ "pa", "Guru Arab" },
-	{ "pag", "Latn" },
-	{ "pal", "Phli Phlp" },
-	{ "pam", "Latn" },
-	{ "pap", "Latn" },
-	{ "pau", "Latn" },
-	{ "pcd", "Latn" },
-	{ "pcm", "Latn" },
-	{ "pdc", "Latn" },
-	{ "pdt", "Latn" },
-	{ "peo", "Xpeo" },
-	{ "pfl", "Latn" },
-	{ "phn", "Phnx" },
-	{ "pi", "Latn Deva Mymr Sinh Thai" },
-	{ "pl", "Latn" },
-	{ "pms", "Latn" },
-	{ "pnt", "Grek Cyrl Latn" },
-	{ "pon", "Latn" },
-	{ "pr", "Latn" },
-	{ "prg", "Latn" },
-	{ "pro", "Latn" },
-	{ "prs", "Arab" },
-	{ "ps", "Arab" },
-	{ "pt", "Latn" },
-	{ "qu", "Latn" },
-	{ "quc", "Latn" },
-	{ "qug", "Latn" },
-	{ "quy", "Latn" },
-	{ "quz", "Latn" },
-	{ "raj", "Deva" },
-	{ "rap", "Latn" },
-	{ "rar", "Latn" },
-	{ "rgn", "Latn" },
-	{ "rif", "Latn Tfng" },
-	{ "rm", "Latn" },
-	{ "rn", "Latn" },
-	{ "ro", "Latn Cyrl" },
-	{ "rof", "Latn" },
-	{ "rom", "Latn Cyrl" },
-	{ "rtm", "Latn" },
-	{ "ru", "Cyrl" },
-	{ "rue", "Cyrl" },
-	{ "rug", "Latn" },
-	{ "rup", "Latn" },
-	{ "rw", "Latn" },
-	{ "rwk", "Latn" },
-	{ "sa", "Deva Gran Shrd Sidd Sinh" },
-	{ "sad", "Latn" },
-	{ "sah", "Cyrl" },
-	{ "sam", "Samr Hebr" },
-	{ "saq", "Latn" },
-	{ "sas", "Latn" },
-	{ "sat", "Olck Beng Deva Latn Orya" },
-	{ "saz", "Saur" },
-	{ "sba", "Latn" },
-	{ "sbp", "Latn" },
-	{ "sc", "Latn" },
-	{ "scn", "Latn" },
-	{ "sco", "Latn" },
-	{ "sd", "Arab Deva Khoj Sind" },
-	{ "sdc", "Latn" },
-	{ "sdh", "Arab" },
-	{ "se", "Latn Cyrl Arab" },
-	{ "see", "Latn" },
-	{ "seh", "Latn" },
-	{ "sei", "Latn" },
-	{ "sel", "Cyrl" },
-	{ "ses", "Latn" },
-	{ "sg", "Latn" },
-	{ "sga", "Latn Ogam" },
-	{ "sgs", "Latn" },
-	{ "sh", "Latn Cyrl" },
-	{ "shi", "Tfng Latn Arab" },
-	{ "shn", "Mymr" },
-	{ "shs", "Latn Dupl" },
-	{ "shu", "Arab" },
-	{ "si", "Sinh" },
-	{ "sid", "Latn" },
-	{ "sk", "Latn" },
-	{ "sl", "Latn" },
-	{ "sli", "Latn" },
-	{ "sly", "Latn" },
-	{ "sm", "Latn" },
-	{ "sma", "Latn" },
-	{ "smj", "Latn" },
-	{ "smn", "Latn" },
-	{ "sms", "Latn" },
-	{ "sn", "Latn" },
-	{ "snk", "Latn" },
-	{ "so", "Latn Arab Osma" },
-	{ "sog", "Sogd Syrc Mani" },
-	{ "son", "Latn Arab" },
-	{ "sq", "Latn Elba" },
-	{ "sr", "Cyrl Latn" },
-	{ "srn", "Latn" },
-	{ "srr", "Latn" },
-	{ "ss", "Latn" },
-	{ "ssy", "Latn" },
-	{ "st", "Latn" },
-	{ "stq", "Latn" },
-	{ "su", "Latn Sund" },
-	{ "suk", "Latn" },
-	{ "sus", "Latn Arab" },
-	{ "sux", "Xsux" },
-	{ "sv", "Latn" },
-	{ "sw", "Latn" },
-	{ "swb", "Arab Latn" },
-	{ "swc", "Arab Latn" },
-	{ "syc", "Syrc" },
-	{ "syr", "Syrc" },
-	{ "szl", "Latn" },
-	{ "ta", "Taml" },
-	{ "tcy", "Knda" },
-	{ "te", "Telu" },
-	{ "tem", "Latn" },
-	{ "teo", "Latn" },
-	{ "ter", "Latn" },
-	{ "tet", "Latn" },
-	{ "tg", "Cyrl Arab Latn" },
-	{ "th", "Thai" },
-	{ "the", "Deva" },
-	{ "ti", "Ethi" },
-	{ "tig", "Ethi" },
-	{ "tiv", "Latn" },
-	{ "tk", "Latn Arab Cyrl" },
-	{ "tkl", "Latn" },
-	{ "tkr", "Latn Cyrl" },
-	{ "tl", "Latn Arab Blis" },
-	{ "tlh", "Piqd Latn" },
-	{ "tli", "Latn" },
-	{ "tly", "Latn Arab Cyrl" },
-	{ "tmh", "Latn" },
-	{ "tn", "Latn" },
-	{ "to", "Latn" },
-	{ "tog", "Latn" },
-	{ "tok", "Latn" },
-	{ "tpi", "Latn" },
-	{ "tr", "Latn Arab" },
-	{ "tru", "Latn Syrc" },
-	{ "trv", "Latn" },
-	{ "ts", "Latn" },
-	{ "tsd", "Grek" },
-	{ "tsi", "Latn" },
-	{ "tt", "Cyrl" },
-	{ "ttt", "Latn Arab Cyrl" },
-	{ "tum", "Latn" },
-	{ "tvl", "Latn" },
-	{ "tw", "Latn" },
-	{ "twq", "Latn" },
-	{ "ty", "Latn" },
-	{ "tyv", "Cyrl" },
-	{ "tzm", "Latn Tfng" },
-	{ "udm", "Cyrl Latn" },
-	{ "ug", "Arab Cyrl Latn" },
-	{ "uga", "Ugar" },
-	{ "uk", "Cyrl" },
-	{ "umb", "Latn" },
-	{ "unm", "Latn" },
-	{ "ur", "Arab" },
-	{ "uz", "Latn Cyrl Arab" },
-	{ "vai", "Vaii Latn" },
-	{ "ve", "Latn" },
-	{ "vec", "Latn" },
-	{ "vep", "Latn" },
-	{ "vi", "Latn Hani" },
-	{ "vls", "Latn" },
-	{ "vmf", "Latn" },
-	{ "vo", "Latn" },
-	{ "vot", "Latn" },
-	{ "vro", "Latn" },
-	{ "vun", "Latn" },
-	{ "wa", "Latn" },
-	{ "wae", "Latn" },
-	{ "wal", "Ethi" },
-	{ "war", "Latn" },
-	{ "was", "Latn" },
-	{ "wbp", "Latn" },
-	{ "wo", "Latn Arab" },
-	{ "wuu", "Hans Hani" },
-	{ "xal", "Cyrl" },
-	{ "xh", "Latn" },
-	{ "xmf", "Geor" },
-	{ "xog", "Latn" },
-	{ "yao", "Latn" },
-	{ "yap", "Latn" },
-	{ "yav", "Latn" },
-	{ "ybb", "Latn" },
-	{ "yi", "Hebr" },
-	{ "yo", "Latn" },
-	{ "yrl", "Latn" },
-	{ "yue", "Hant Hans Hani" },
-	{ "yuw", "Latn" },
-	{ "za", "Latn Hans Hani" },
-	{ "zap", "Latn" },
-	{ "zbl", "Blis" },
-	{ "zea", "Latn" },
-	{ "zen", "Tfng" },
-	{ "zgh", "Tfng" },
-	{ "zh", "Hans Hant Hani Bopo Latn Phag" },
-	{ "zu", "Latn" },
-	{ "zun", "Latn" },
-	{ "zza", "Latn" },
-	{ nullptr, nullptr },
-};
-
-// Additional regional variants.
-// Variant name, supported languages.
-
-static const char *locale_variants[][2] = {
-	{ "valencia", "ca" },
-	{ "iqtelif", "tt" },
-	{ "saaho", "aa" },
-	{ "tradnl", "es" },
-	{ nullptr, nullptr },
-};
-
-// Script names and codes (excludes typographic variants, special codes, reserved codes and aliases for combined scripts).
-// Reference:
-// - https://en.wikipedia.org/wiki/ISO_15924
-
-static const char *script_list[][2] = {
-	{ "Adlam", "Adlm" },
-	{ "Afaka", "Afak" },
-	{ "Caucasian Albanian", "Aghb" },
-	{ "Ahom", "Ahom" },
-	{ "Arabic", "Arab" },
-	{ "Imperial Aramaic", "Armi" },
-	{ "Armenian", "Armn" },
-	{ "Avestan", "Avst" },
-	{ "Balinese", "Bali" },
-	{ "Bamum", "Bamu" },
-	{ "Bassa Vah", "Bass" },
-	{ "Batak", "Batk" },
-	{ "Bengali", "Beng" },
-	{ "Bhaiksuki", "Bhks" },
-	{ "Blissymbols", "Blis" },
-	{ "Bopomofo", "Bopo" },
-	{ "Brahmi", "Brah" },
-	{ "Braille", "Brai" },
-	{ "Buginese", "Bugi" },
-	{ "Buhid", "Buhd" },
-	{ "Chakma", "Cakm" },
-	{ "Unified Canadian Aboriginal", "Cans" },
-	{ "Carian", "Cari" },
-	{ "Cham", "Cham" },
-	{ "Cherokee", "Cher" },
-	{ "Chorasmian", "Chrs" },
-	{ "Cirth", "Cirt" },
-	{ "Coptic", "Copt" },
-	{ "Cypro-Minoan", "Cpmn" },
-	{ "Cypriot", "Cprt" },
-	{ "Cyrillic", "Cyrl" },
-	{ "Devanagari", "Deva" },
-	{ "Dives Akuru", "Diak" },
-	{ "Dogra", "Dogr" },
-	{ "Deseret", "Dsrt" },
-	{ "Duployan", "Dupl" },
-	{ "Egyptian demotic", "Egyd" },
-	{ "Egyptian hieratic", "Egyh" },
-	{ "Egyptian hieroglyphs", "Egyp" },
-	{ "Elbasan", "Elba" },
-	{ "Elymaic", "Elym" },
-	{ "Ethiopic", "Ethi" },
-	{ "Khutsuri", "Geok" },
-	{ "Georgian", "Geor" },
-	{ "Glagolitic", "Glag" },
-	{ "Gunjala Gondi", "Gong" },
-	{ "Masaram Gondi", "Gonm" },
-	{ "Gothic", "Goth" },
-	{ "Grantha", "Gran" },
-	{ "Greek", "Grek" },
-	{ "Gujarati", "Gujr" },
-	{ "Gurmukhi", "Guru" },
-	{ "Hangul", "Hang" },
-	{ "Han", "Hani" },
-	{ "Hanunoo", "Hano" },
-	{ "Simplified Han", "Hans" },
-	{ "Traditional Han", "Hant" },
-	{ "Hatran", "Hatr" },
-	{ "Hebrew", "Hebr" },
-	{ "Hiragana", "Hira" },
-	{ "Anatolian Hieroglyphs", "Hluw" },
-	{ "Pahawh Hmong", "Hmng" },
-	{ "Nyiakeng Puachue Hmong", "Hmnp" },
-	{ "Old Hungarian", "Hung" },
-	{ "Indus", "Inds" },
-	{ "Old Italic", "Ital" },
-	{ "Javanese", "Java" },
-	{ "Jurchen", "Jurc" },
-	{ "Kayah Li", "Kali" },
-	{ "Katakana", "Kana" },
-	{ "Kawi", "Kawi" },
-	{ "Kharoshthi", "Khar" },
-	{ "Khmer", "Khmr" },
-	{ "Khojki", "Khoj" },
-	{ "Khitan large script", "Kitl" },
-	{ "Khitan small script", "Kits" },
-	{ "Kannada", "Knda" },
-	{ "Kpelle", "Kpel" },
-	{ "Kaithi", "Kthi" },
-	{ "Tai Tham", "Lana" },
-	{ "Lao", "Laoo" },
-	{ "Latin", "Latn" },
-	{ "Leke", "Leke" },
-	{ "Lepcha", "Lepc" },
-	{ "Limbu", "Limb" },
-	{ "Linear A", "Lina" },
-	{ "Linear B", "Linb" },
-	{ "Lisu", "Lisu" },
-	{ "Loma", "Loma" },
-	{ "Lycian", "Lyci" },
-	{ "Lydian", "Lydi" },
-	{ "Mahajani", "Mahj" },
-	{ "Makasar", "Maka" },
-	{ "Mandaic", "Mand" },
-	{ "Manichaean", "Mani" },
-	{ "Marchen", "Marc" },
-	{ "Mayan Hieroglyphs", "Maya" },
-	{ "Medefaidrin", "Medf" },
-	{ "Mende Kikakui", "Mend" },
-	{ "Meroitic Cursive", "Merc" },
-	{ "Meroitic Hieroglyphs", "Mero" },
-	{ "Malayalam", "Mlym" },
-	{ "Modi", "Modi" },
-	{ "Mongolian", "Mong" },
-	{ "Moon", "Moon" },
-	{ "Mro", "Mroo" },
-	{ "Meitei Mayek", "Mtei" },
-	{ "Multani", "Mult" },
-	{ "Myanmar / Burmese", "Mymr" },
-	{ "Nag Mundari", "Nagm" },
-	{ "Nandinagari", "Nand" },
-	{ "Old North Arabian", "Narb" },
-	{ "Nabataean", "Nbat" },
-	{ "Newa", "Newa" },
-	{ "Naxi Dongba", "Nkdb" },
-	{ "Nakhi Geba", "Nkgb" },
-	{ "N'ko", "Nkoo" },
-	{ "Nüshu", "Nshu" },
-	{ "Ogham", "Ogam" },
-	{ "Ol Chiki", "Olck" },
-	{ "Old Turkic", "Orkh" },
-	{ "Oriya", "Orya" },
-	{ "Osage", "Osge" },
-	{ "Osmanya", "Osma" },
-	{ "Old Uyghur", "Ougr" },
-	{ "Palmyrene", "Palm" },
-	{ "Pau Cin Hau", "Pauc" },
-	{ "Proto-Cuneiform", "Pcun" },
-	{ "Proto-Elamite", "Pelm" },
-	{ "Old Permic", "Perm" },
-	{ "Phags-pa", "Phag" },
-	{ "Inscriptional Pahlavi", "Phli" },
-	{ "Psalter Pahlavi", "Phlp" },
-	{ "Book Pahlavi", "Phlv" },
-	{ "Phoenician", "Phnx" },
-	{ "Klingon", "Piqd" },
-	{ "Miao", "Plrd" },
-	{ "Inscriptional Parthian", "Prti" },
-	{ "Proto-Sinaitic", "Psin" },
-	{ "Ranjana", "Ranj" },
-	{ "Rejang", "Rjng" },
-	{ "Hanifi Rohingya", "Rohg" },
-	{ "Rongorongo", "Roro" },
-	{ "Runic", "Runr" },
-	{ "Samaritan", "Samr" },
-	{ "Sarati", "Sara" },
-	{ "Old South Arabian", "Sarb" },
-	{ "Saurashtra", "Saur" },
-	{ "SignWriting", "Sgnw" },
-	{ "Shavian", "Shaw" },
-	{ "Sharada", "Shrd" },
-	{ "Shuishu", "Shui" },
-	{ "Siddham", "Sidd" },
-	{ "Khudawadi", "Sind" },
-	{ "Sinhala", "Sinh" },
-	{ "Sogdian", "Sogd" },
-	{ "Old Sogdian", "Sogo" },
-	{ "Sora Sompeng", "Sora" },
-	{ "Soyombo", "Soyo" },
-	{ "Sundanese", "Sund" },
-	{ "Syloti Nagri", "Sylo" },
-	{ "Syriac", "Syrc" },
-	{ "Tagbanwa", "Tagb" },
-	{ "Takri", "Takr" },
-	{ "Tai Le", "Tale" },
-	{ "New Tai Lue", "Talu" },
-	{ "Tamil", "Taml" },
-	{ "Tangut", "Tang" },
-	{ "Tai Viet", "Tavt" },
-	{ "Telugu", "Telu" },
-	{ "Tengwar", "Teng" },
-	{ "Tifinagh", "Tfng" },
-	{ "Tagalog", "Tglg" },
-	{ "Thaana", "Thaa" },
-	{ "Thai", "Thai" },
-	{ "Tibetan", "Tibt" },
-	{ "Tirhuta", "Tirh" },
-	{ "Tangsa", "Tnsa" },
-	{ "Toto", "Toto" },
-	{ "Ugaritic", "Ugar" },
-	{ "Vai", "Vaii" },
-	{ "Visible Speech", "Visp" },
-	{ "Vithkuqi", "Vith" },
-	{ "Warang Citi", "Wara" },
-	{ "Wancho", "Wcho" },
-	{ "Woleai", "Wole" },
-	{ "Old Persian", "Xpeo" },
-	{ "Cuneiform", "Xsux" },
-	{ "Yezidi", "Yezi" },
-	{ "Yi", "Yiii" },
-	{ "Zanabazar Square", "Zanb" },
-	{ nullptr, nullptr }
-};
-
-// Plural rules.
-// Reference:
-// - https://cgit.git.savannah.gnu.org/cgit/gettext.git/tree/gettext-tools/src/plural-table.c
-// - https://github.com/unicode-org/cldr/blob/release-47/common/supplemental/plurals.xml
-static const char *plural_rules[][2] = {
-	{ "bm bo dz hnj id ig ii in ja jbo jv jw kde kea km ko lkt lo ms my nqo osa root sah ses sg su th to tpi vi wo yo yue zh", "nplurals=1; plural=0;" },
-	{ "af an asa ast az bal bem bez bg brx ca ce cgg chr ckb da de dv ee el en eo es et eu fi fo fur fy gl gsw ha haw he hu ia io it jgo ji jmc ka kaj kcg kk kkj kl ks ksb ku ky lb lg lij mas mgo ml mn mr nah nb nd ne nl nn nnh no nr ny nyn om or os pap ps pt rm rof rwk saq sc sd sdh seh sn so sq ss ssy st sv sw syr ta te teo tig tk tn tr ts ug ur uz ve vo vun wae xh xog yi", "nplurals=2; plural=(n != 1);" },
-	{ "ak bho csw ff fr guw hy kab ln mg nso pa pt_BR si ti wa", "nplurals=2; plural=(n > 1);" },
-	{ "is mk", "nplurals=2; plural=(n%10==1 && n%100!=11);" },
-	{ "tzm", "nplurals=2; plural=(n<=1 || (n>=11 && n<=99));" },
-	{ "am as bn doi fa gu hi kn pcm zu", "nplurals=2; plural=(n==0 || n==1);" },
-	{ "ceb fil tl", "nplurals=2; plural=(n==1 || n==2 || n==3 || (n%10!=4 && n%10!=6 && n%10!=9));" },
-	{ "prg", "nplurals=3; plural=(n%10==0 || (n%100>=11 && n%100<=19) ? 0 : n%10==1 && n%100!=11 ? 1 : 2);" },
-	{ "lv", "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n != 0 ? 1 : 2);" },
-	{ "lt", "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && (n%100<10 || n%100>=20) ? 1 : 2);" },
-	{ "be hr ru sr uk", "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);" },
-	{ "bs sh", "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);" },
-	{ "lag", "nplurals=3; plural=(n==0 ? 0 : (n==0 || n==1) && n!=0 ? 1 : 2);" },
-	{ "blo ksh", "nplurals=3; plural=(n==0 ? 0 : n==1 ? 1 : 2);" },
-	{ "shi", "nplurals=3; plural=(n==0 || n==1 ? 0 : n>=2 && n<=10 ? 1 : 2);" },
-	{ "pl", "nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);" },
-	{ "mo", "nplurals=3; plural=(n==1 ? 0 : n==0 || (n!=1 && n%100>=1 && n%100<=19) ? 1 : 2);" },
-	{ "iu iw naq sat se sma smi smj smn sms", "nplurals=3; plural=(n==1 ? 0 : n==2 ? 1 : 2);" },
-	{ "cs sk", "nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;" },
-	{ "ro", "nplurals=3; plural=n==1 ? 0 : (n==0 || (n%100 > 0 && n%100 < 20)) ? 1 : 2;" },
-	{ "ga", "nplurals=3; plural=n==1 ? 0 : n==2 ? 1 : 2;" },
-	{ "sl", "nplurals=4; plural=(n%100==1 ? 0 : n%100==2 ? 1 : n%100==3 || n%100==4 ? 2 : 3);" },
-	{ "dsb hsb", "nplurals=4; plural=(n%100==1 ? 0 : n%100==2 ? 1 : n%100>=3 && n%100<=4 ? 2 : 3);" },
-	{ "gv", "nplurals=4; plural=(n%10==1 ? 0 : n%10==2 ? 1 : n%100==0 || n%100==20 || n%100==40 || n%100==60 || n%100==80 ? 2 : 3);" },
-	{ "gd", "nplurals=4; plural=(n==1 || n==11 ? 0 : n==2 || n==12 ? 1 : (n>=3 && n<=10) || (n>=13 && n<=19) ? 2 : 3);" },
-	{ "br", "nplurals=5; plural=(n%10==1 && n%100!=11 && n%100!=71 && n%100!=91 ? 0 : n%10==2 && n%100!=12 && n%100!=72 && n%100!=92 ? 1 : ((n%10>=3 && n%10<=4) || n%10==9) && (n%100<10 || n%100>19) && (n%100<70 || n%100>79) && (n%100<90 || n%100>99) ? 2 : n!=0 && n%1000000==0 ? 3 : 4);" },
-	{ "mt", "nplurals=5; plural=(n==1 ? 0 : n==2 ? 1 : n==0 || (n%100>=3 && n%100<=10) ? 2 : n%100>=11 && n%100<=19 ? 3 : 4);" },
-	{ "kw", "nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n%100==2 || n%100==22 || n%100==42 || n%100==62 || n%100==82 || (n%1000==0 && ((n%100000>=1000 && n%100000<=20000) || n%100000==40000 || n%100000==60000 || n%100000==80000)) || (n!=0 && n%1000000==100000) ? 2 : n%100==3 || n%100==23 || n%100==43 || n%100==63 || n%100==83 ? 3 : n!=1 && (n%100==1 || n%100==21 || n%100==41 || n%100==61 || n%100==81) ? 4 : 5);" },
-	{ "ar ars", "nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5);" },
-	{ "cy", "nplurals=6; plural=(n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n==3 ? 3 : n==6 ? 4 : 5);" },
-	{ nullptr, nullptr }
-};
-
-using NumSystemData = std::tuple<const char *, const char32_t *, const char32_t *, const char32_t *, const char32_t *>;
-static const NumSystemData num_system_data[] = {
-	// Eastern Arabic numerals.
-	{ "ar ar_AE ar_BH ar_DJ ar_EG ar_ER ar_IL ar_IQ ar_JO ar_KM ar_KW ar_LB ar_MR ar_OM ar_PS ar_QA ar_SA ar_SD ar_SO ar_SS ar_SY ar_TD ar_YE ckb ckb_IQ ckb_IR sd sd_PK sd_Arab sd_Arab_PK", U"٠١٢٣٤٥٦٧٨٩٫", U"٪", U"اس", U"اس" },
-	// Persian and Urdu numerals.
-	{ "fa fa_AF fa_IR ks ks_IN ks_Arab ks_Arab_IN lrc lrc_IQ lrc_IR mzn mzn_IR pa_PK pa_Arab pa_Arab_PK ps ps_AF ps_PK ur_IN uz_AF uz_Arab uz_Arab_AF", U"۰۱۲۳۴۵۶۷۸۹٫", U"٪", U"اس", U"اس" },
-	// Bengali numerals.
-	{ "as as_IN bn bn_BD bn_IN mni mni_IN mni_Beng mni_Beng_IN", U"০১২৩৪৫৬৭৮৯.", U"%", U"e", U"E" },
-	// Devanagari numerals.
-	{ "mr mr_IN ne ne_IN ne_NP sa sa_IN", U"०१२३४५६७८९.", U"%", U"e", U"E" },
-	// Dzongkha numerals.
-	{ "dz dz_BT", U"༠༡༢༣༤༥༦༧༨༩.", U"%", U"e", U"E" },
-	// Santali numerals.
-	{ "sat sat_IN sat_Olck sat_Olck_IN", U"᱐᱑᱒᱓᱔᱕᱖᱗᱘᱙.", U"%", U"e", U"E" },
-	// Burmese numerals.
-	{ "my my_MM", U"၀၁၂၃၄၅၆၇၈၉.", U"%", U"e", U"E" },
-	// Chakma numerals.
-	{ "ccp ccp_BD ccp_IN", U"𑄶𑄷𑄸𑄹𑄺𑄻𑄼𑄽𑄾𑄿.", U"%", U"e", U"E" },
-	// Adlam numerals.
-	{ "ff ff_Adlm_BF ff_Adlm_CM ff_Adlm_GH ff_Adlm_GM ff_Adlm_GN ff_Adlm_GW ff_Adlm_LR ff_Adlm_MR ff_Adlm_NE ff_Adlm_NG ff_Adlm_SL ff_Adlm_SN", U"𞥐𞥑𞥒𞥓𞥔𞥕𞥖𞥗𞥘𞥙.", U"%", U"𞤉", U"𞤉" },
-	// End sentinel.
-	{ nullptr, nullptr, nullptr, nullptr, nullptr }
-};
-
-// --- translation_server.compat.inc ---
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-#ifndef DISABLE_DEPRECATED
-
-String TranslationServer::_standardize_locale_bind_compat_98972(const String& p_locale)
-{
-	return standardize_locale(p_locale, false);
-}
-
-void TranslationServer::_bind_compatibility_methods() {}
-
-#endif // DISABLE_DEPRECATED
-
-void TranslationServer::init_locale_info()
-{
-	// Init locale info.
-	language_map.clear();
-	int idx = 0;
-	while (language_list[idx][0] != nullptr) {
-		language_map[language_list[idx][0]] = String::utf8(language_list[idx][1]);
-		idx++;
-	}
-
-	// Init locale-script map.
-	locale_script_info.clear();
-	idx = 0;
-	while (locale_scripts[idx][0] != nullptr) {
-		LocaleScriptInfo info;
-		info.first.first = locale_scripts[idx][0];
-		info.first.second = locale_scripts[idx][1];
-		info.second.first = locale_scripts[idx][2];
-		Vector<String> supported_countries = String(locale_scripts[idx][3]).split(",", false);
-		for (int i = 0; i < supported_countries.size(); i++) {
-			info.second.second.insert(supported_countries[i]);
-		}
-		locale_script_info.push_back(info);
-		idx++;
-	}
-
-	// Init supported script list.
-	script_map.clear();
-	idx = 0;
-	while (script_list[idx][0] != nullptr) {
-		script_map[script_list[idx][1]] = String::utf8(script_list[idx][0]);
-		idx++;
-	}
-
-	// Init regional variant map.
-	variant_map.clear();
-	idx = 0;
-	while (locale_variants[idx][0] != nullptr) {
-		variant_map[locale_variants[idx][0]] = locale_variants[idx][1];
-		idx++;
-	}
-
-	// Init locale renames.
-	locale_rename_map.clear();
-	idx = 0;
-	while (locale_renames[idx][0] != nullptr) {
-		if (!String(locale_renames[idx][1]).is_empty()) {
-			locale_rename_map[locale_renames[idx][0]] = locale_renames[idx][1];
-		}
-		idx++;
-	}
-
-	// Init locale scripts.
-	language_script_map.clear();
-	idx = 0;
-	while (language_script_list[idx][0] != nullptr) {
-		HashSet<String>& set = language_script_map[language_script_list[idx][0]];
-		Vector<String> scripts = String(language_script_list[idx][1]).split(" ");
-		for (const String& s : scripts) {
-			set.insert(s);
-		}
-		idx++;
-	}
-
-	// Init country names.
-	country_name_map.clear();
-	idx = 0;
-	while (country_names[idx][0] != nullptr) {
-		country_name_map[String(country_names[idx][0])] = String::utf8(country_names[idx][1]);
-		idx++;
-	}
-
-	// Init country renames.
-	country_rename_map.clear();
-	idx = 0;
-	while (country_renames[idx][0] != nullptr) {
-		if (!String(country_renames[idx][1]).is_empty()) {
-			country_rename_map[country_renames[idx][0]] = country_renames[idx][1];
-		}
-		idx++;
-	}
-
-	// Init plural rules.
-	plural_rules_map.clear();
-	idx = 0;
-	while (plural_rules[idx][0] != nullptr) {
-		const Vector<String> rule_locs = String(plural_rules[idx][0]).split(" ");
-		const String rule = String(plural_rules[idx][1]);
-		for (const String& l : rule_locs) {
-			plural_rules_map[l] = rule;
-		}
-		idx++;
-	}
-
-	// Init number systems.
-	num_system_map.clear();
-	idx = 0;
-	while (std::get<0>(num_system_data[idx]) != nullptr) {
-		const NumSystemData& nsd = num_system_data[idx];
-
-		// These fields must not be empty.
-		DEV_ASSERT(std::get<2>(nsd) && std::get<2>(nsd)[0] != '\0');
-		DEV_ASSERT(std::get<1>(nsd) && std::get<1>(nsd)[0] != '\0');
-		DEV_ASSERT(std::get<3>(nsd) && std::get<3>(nsd)[0] != '\0');
-		DEV_ASSERT(std::get<4>(nsd) && std::get<4>(nsd)[0] != '\0');
-		DEV_ASSERT(strlen(std::get<1>(nsd)) == 11);
-
-		const Vector<String> locales = String(std::get<0>(nsd)).split(" ");
-		for (const String& l : locales) {
-			num_system_map[l] = idx;
-		}
-		idx++;
-	}
-}
-
-TranslationServer::Locale::operator String() const
-{
-	String out = language;
-	if (!script.is_empty()) {
-		out = out + "_" + script;
-	}
-	if (!country.is_empty()) {
-		out = out + "_" + country;
-	}
-	if (!variant.is_empty()) {
-		out = out + "_" + variant;
-	}
-	return out;
-}
-
-TranslationServer::Locale::Locale(
-	const String& p_locale, bool p_add_defaults)
-{
-	// Replaces '-' with '_' for macOS style locales.
-	String univ_locale = p_locale.replace_char('-', '_');
-
-	// Extract locale elements.
-	Vector<String> locale_elements = univ_locale.get_slicec('@', 0).split("_");
-	language = locale_elements[0];
-	if (locale_elements.size() >= 2) {
-		if (locale_elements[1].length() == 4 && is_ascii_upper_case(locale_elements[1][0]) &&
-			is_ascii_lower_case(locale_elements[1][1]) &&
-			is_ascii_lower_case(locale_elements[1][2]) &&
-			is_ascii_lower_case(locale_elements[1][3])) {
-			script = locale_elements[1];
-		}
-		if (locale_elements[1].length() == 2 && is_ascii_upper_case(locale_elements[1][0]) &&
-			is_ascii_upper_case(locale_elements[1][1])) {
-			country = locale_elements[1];
-		}
-	}
-	if (locale_elements.size() >= 3) {
-		if (locale_elements[2].length() == 2 && is_ascii_upper_case(locale_elements[2][0]) &&
-			is_ascii_upper_case(locale_elements[2][1])) {
-			country = locale_elements[2];
-		}
-		else if (TranslationServer::variant_map.has(locale_elements[2].to_lower()) &&
-				   TranslationServer::variant_map[locale_elements[2].to_lower()] == language) {
-			variant = locale_elements[2].to_lower();
-		}
-	}
-	if (locale_elements.size() >= 4) {
-		if (TranslationServer::variant_map.has(locale_elements[3].to_lower()) &&
-			TranslationServer::variant_map[locale_elements[3].to_lower()] == language) {
-			variant = locale_elements[3].to_lower();
-		}
-	}
-
-	// Try extract script and variant from the extra part.
-	Vector<String> script_extra = univ_locale.get_slicec('@', 1).split(";");
-	for (int i = 0; i < script_extra.size(); i++) {
-		if (script_extra[i].to_lower() == "cyrillic") {
-			script = "Cyrl";
-			break;
-		}
-		else if (script_extra[i].to_lower() == "latin") {
-			script = "Latn";
-			break;
-		}
-		else if (script_extra[i].to_lower() == "devanagari") {
-			script = "Deva";
-			break;
-		}
-		else if (TranslationServer::variant_map.has(script_extra[i].to_lower()) &&
-				   TranslationServer::variant_map[script_extra[i].to_lower()] == language) {
-			variant = script_extra[i].to_lower();
-		}
-	}
-
-	// Handles known non-ISO language names used e.g. on Windows.
-	if (TranslationServer::locale_rename_map.has(language)) {
-		language = TranslationServer::locale_rename_map[language];
-	}
-
-	// Handle country renames.
-	if (TranslationServer::country_rename_map.has(country)) {
-		country = TranslationServer::country_rename_map[country];
-	}
-
-	// Remove unsupported script codes.
-	if (!TranslationServer::script_map.has(script)) {
-		script = "";
-	}
-
-	// Add script code base on language and country codes for some ambiguous cases.
-	if (p_add_defaults) {
-		if (script.is_empty()) {
-			for (int i = 0; i < TranslationServer::locale_script_info.size(); i++) {
-				const LocaleScriptInfo& info = TranslationServer::locale_script_info[i];
-				if (info.first.first == language) {
-					if (country.is_empty() || info.second.second.has(country)) {
-						script = info.first.second;
-						break;
-					}
-				}
-			}
-		}
-		if (!script.is_empty() && country.is_empty()) {
-			// Add conntry code based on script for some ambiguous cases.
-			for (int i = 0; i < TranslationServer::locale_script_info.size(); i++) {
-				const LocaleScriptInfo& info = TranslationServer::locale_script_info[i];
-				if (info.first.first == language && info.first.second == script) {
-					country = info.second.first;
-					break;
-				}
-			}
-		}
-	}
-}
-
-String TranslationServer::format_number(const String& p_string, const String& p_locale)
-{
-	ERR_FAIL_COND_V(p_locale.is_empty(), p_string);
-	if (!num_system_map.has(p_locale)) {
-		return p_string;
-	}
-
-	int index = num_system_map[p_locale];
-	const NumSystemData& nsd = num_system_data[index];
-
-	String res = p_string;
-	res = res.replace("e", std::get<3>(nsd));
-	res = res.replace("E", std::get<4>(nsd));
-	char32_t* res_data = res.ptrw();
-	for (int j = 0; j < res.length(); j++) {
-		if (res_data[j] >= 0x30 && res_data[j] <= 0x39) {
-			res_data[j] = std::get<1>(nsd)[res_data[j] - 0x30];
-		}
-		else if (res_data[j] == '.' || res_data[j] == ',') {
-			res_data[j] = std::get<1>(nsd)[10];
-		}
-	}
-	return res;
-}
-
-String TranslationServer::parse_number(const String& p_string, const String& p_locale)
-{
-	ERR_FAIL_COND_V(p_locale.is_empty(), p_string);
-	if (!num_system_map.has(p_locale)) {
-		return p_string;
-	}
-
-	int index = num_system_map[p_locale];
-	const NumSystemData& nsd = num_system_data[index];
-
-	String res = p_string;
-	res = res.replace(std::get<3>(nsd), "e");
-	res = res.replace(std::get<4>(nsd), "E");
-	char32_t* res_data = res.ptrw();
-	for (int j = 0; j < res.length(); j++) {
-		if (res_data[j] == std::get<1>(nsd)[10]) {
-			res_data[j] = '.';
-		}
-		else {
-			for (int k = 0; k < 10; k++) {
-				if (res_data[j] == std::get<1>(nsd)[k]) {
-					res_data[j] = 0x30 + k;
-				}
-			}
-		}
-	}
-	return res;
-}
-
-String TranslationServer::get_percent_sign(const String& p_locale)
-{
-	ERR_FAIL_COND_V(p_locale.is_empty(), "%");
-	if (!num_system_map.has(p_locale)) {
-		return "%";
-	}
-
-	int index = num_system_map[p_locale];
-	return std::get<2>(num_system_data[index]);
-}
-
-String TranslationServer::standardize_locale(const String& p_locale, bool p_add_defaults)
-{
-	return Locale(p_locale, p_add_defaults).operator String();
-}
-
-int TranslationServer::compare_locales(const String& p_locale_a, const String& p_locale_b)
-{
-	if (p_locale_a == p_locale_b) {
-		// Exact match.
-		return 10;
-	}
-
-	const String cache_key = p_locale_a + "|" + p_locale_b;
-	const int* cached_result = locale_compare_cache.getptr(cache_key);
-	if (cached_result) {
-		return *cached_result;
-	}
-
-	Locale locale_a = Locale(p_locale_a, true);
-	Locale locale_b = Locale(p_locale_b, true);
-
-	if (locale_a == locale_b) {
-		// Exact match.
-		locale_compare_cache.insert(cache_key, 10);
-		return 10;
-	}
-
-	if (locale_a.language != locale_b.language) {
-		// No match.
-		locale_compare_cache.insert(cache_key, 0);
-		return 0;
-	}
-
-	// Matching language, both locales have extra parts. Compare the
-	// remaining elements. If both elements are non-empty, check the
-	// match to increase or decrease the score. If either element or
-	// both are empty, leave the score as is.
-	int score = 5;
-	if (!locale_a.script.is_empty() && !locale_b.script.is_empty()) {
-		if (locale_a.script == locale_b.script) {
-			score++;
-		}
-		else {
-			score--;
-		}
-	}
-	if (!locale_a.country.is_empty() && !locale_b.country.is_empty()) {
-		if (locale_a.country == locale_b.country) {
-			score++;
-		}
-		else {
-			score--;
-		}
-	}
-	if (!locale_a.variant.is_empty() && !locale_b.variant.is_empty()) {
-		if (locale_a.variant == locale_b.variant) {
-			score++;
-		}
-		else {
-			score--;
-		}
-	}
-
-	locale_compare_cache.insert(cache_key, score);
-	return score;
-}
-
-String TranslationServer::get_locale_name(const String& p_locale)
-{
-	String lang_name, script_name, country_name;
-	Vector<String> locale_elements = standardize_locale(p_locale).split("_");
-	lang_name = locale_elements[0];
-	if (locale_elements.size() >= 2) {
-		if (locale_elements[1].length() == 4 && is_ascii_upper_case(locale_elements[1][0]) &&
-			is_ascii_lower_case(locale_elements[1][1]) &&
-			is_ascii_lower_case(locale_elements[1][2]) &&
-			is_ascii_lower_case(locale_elements[1][3])) {
-			script_name = locale_elements[1];
-		}
-		if (locale_elements[1].length() == 2 && is_ascii_upper_case(locale_elements[1][0]) &&
-			is_ascii_upper_case(locale_elements[1][1])) {
-			country_name = locale_elements[1];
-		}
-	}
-	if (locale_elements.size() >= 3) {
-		if (locale_elements[2].length() == 2 && is_ascii_upper_case(locale_elements[2][0]) &&
-			is_ascii_upper_case(locale_elements[2][1])) {
-			country_name = locale_elements[2];
-		}
-	}
-
-	String name = get_language_name(lang_name);
-	if (!script_name.is_empty()) {
-		name = name + " (" + get_script_name(script_name) + ")";
-	}
-	if (!country_name.is_empty()) {
-		name = name + ", " + get_country_name(country_name);
-	}
-	return name;
-}
-
-String TranslationServer::get_plural_rules(const String& p_locale)
-{
-	const String* rule = plural_rules_map.getptr(p_locale);
-	if (rule) {
-		return *rule;
-	}
-
-	Locale l = Locale(p_locale, false);
-	if (!l.country.is_empty()) {
-		rule = plural_rules_map.getptr(l.language + "_" + l.country);
-		if (rule) {
-			return *rule;
-		}
-	}
-	rule = plural_rules_map.getptr(l.language);
-	if (rule) {
-		return *rule;
-	}
-	return String();
-}
-
-Vector<String> TranslationServer::get_all_languages()
-{
-	Vector<String> languages;
-
-	for (const KeyValue<String, String>& E : language_map) {
-		languages.push_back(E.key);
-	}
-
-	return languages;
-}
-
-String TranslationServer::get_language_name(const String& p_language)
-{
-	if (language_map.has(p_language)) {
-		return language_map[p_language];
-	}
-	else {
-		return p_language;
-	}
-}
-
-Vector<String> TranslationServer::get_all_scripts()
-{
-	Vector<String> scripts;
-
-	for (const KeyValue<String, String>& E : script_map) {
-		scripts.push_back(E.key);
-	}
-
-	return scripts;
-}
-
-String TranslationServer::get_script_name(const String& p_script)
-{
-	if (script_map.has(p_script)) {
-		return script_map[p_script];
-	}
-	else {
-		return p_script;
-	}
-}
-
-Vector<String> TranslationServer::get_all_countries()
-{
-	Vector<String> countries;
-
-	for (const KeyValue<String, String>& E : country_name_map) {
-		countries.push_back(E.key);
-	}
-
-	return countries;
-}
-
-String TranslationServer::get_country_name(const String& p_country)
-{
-	if (country_name_map.has(p_country)) {
-		return country_name_map[p_country];
-	}
-	else {
-		return p_country;
-	}
-}
-
-void TranslationServer::set_locale(const String& p_locale)
-{
-	ERR_FAIL_COND_MSG(p_locale.is_empty(), "Locale cannot be an empty string.");
-
-	String new_locale = standardize_locale(p_locale);
-	if (locale == new_locale) {
-		return;
-	}
-
-	locale = new_locale;
-	ResourceLoader::reload_translation_remaps();
-}
-
-String TranslationServer::get_locale() { return locale; }
-
-void TranslationServer::set_fallback_allowed(const bool& p_allow) { allow_fallback = p_allow; }
-
-bool TranslationServer::is_fallback_allowed() { return allow_fallback; }
-
-void TranslationServer::set_fallback_locale(const String& p_locale) { fallback = p_locale; }
-
-String TranslationServer::get_fallback_locale() { return fallback; }
-
-bool TranslationServer::is_script_suppored_by_locale(
-	const String& p_locale, const String& p_script)
-{
-	Locale l = Locale(p_locale, true);
-	if (l.script == p_script) {
-		return true;
-	}
-	if (!language_script_map.has(l.language)) {
-		return false;
-	}
-	return language_script_map[l.language].has(p_script);
-}
-
-PackedStringArray TranslationServer::get_loaded_locales()
-{
-	return main_domain->get_loaded_locales();
-}
-
-void TranslationServer::add_translation(const Ref<Translation>& p_translation)
-{
-	main_domain->add_translation(p_translation);
-}
-
-void TranslationServer::remove_translation(const Ref<Translation>& p_translation)
-{
-	main_domain->remove_translation(p_translation);
-}
-
-#ifndef DISABLE_DEPRECATED
-Ref<Translation> TranslationServer::get_translation_object(const String& p_locale)
-{
-	return main_domain->get_translation_object(p_locale);
-}
-#endif
-
-bool TranslationServer::has_translation(const Ref<Translation>& p_translation)
-{
-	return main_domain->has_translation(p_translation);
-}
-
-bool TranslationServer::has_translation_for_locale(const String& p_locale, bool p_exact)
-{
-	return main_domain->has_translation_for_locale(p_locale, p_exact);
-}
-
-void TranslationServer::clear() { main_domain->clear(); }
-
-String TranslationServer::translate(
-	const String& p_message, const String& p_context)
-{
-	return main_domain->translate(p_message, p_context);
-}
-
-String TranslationServer::translate_plural(const String& p_message,
-	const String& p_message_plural, int p_n, const String& p_context)
-{
-	return main_domain->translate_plural(p_message, p_message_plural, p_n, p_context);
-}
-
-bool TranslationServer::has_domain(const String& p_domain)
-{
-	if (p_domain == String()) {
-		return true;
-	}
-	return custom_domains.has(p_domain);
-}
-
-Ref<TranslationDomain> TranslationServer::get_or_add_domain(const String& p_domain)
-{
-	if (p_domain == String()) {
-		return main_domain;
-	}
-	const Ref<TranslationDomain>* domain = custom_domains.getptr(p_domain);
-	if (domain) {
-		if (domain->is_valid()) {
-			return *domain;
-		}
-		ERR_PRINT("Bug (please report): Found invalid translation domain.");
-	}
-	Ref<TranslationDomain> new_domain = memnew(TranslationDomain);
-	custom_domains[p_domain] = new_domain;
-	return new_domain;
-}
-
-void TranslationServer::remove_domain(const String& p_domain)
-{
-	ERR_FAIL_COND_MSG(p_domain == String(), "Cannot remove main translation domain.");
-	custom_domains.erase(p_domain);
-}
-
-String TranslationServer::get_tool_locale()
-{
-#ifdef TOOLS_ENABLED
-	if (Engine::is_editor_hint() ||
-		Engine::is_project_manager_hint()) {
-		if (editor_domain->has_translation_for_locale(locale, true)) {
-			return locale;
-		}
-		return "en";
-	}
-#endif
-
-	Ref<Translation> res;
-	int best_score = 0;
-
-	for (const Ref<Translation>& E : main_domain->get_translations()) {
-		int score = TranslationServer::compare_locales(locale, E->get_locale());
-		if (score > 0 && score >= best_score) {
-			res = E;
-			best_score = score;
-			if (score == 10) {
-				return locale; // Exact match.
-			}
-		}
-	}
-	return res.is_valid() ? res->get_locale() : fallback;
-}
-
-bool TranslationServer::is_pseudolocalization_enabled()
-{
-	return main_domain->is_pseudolocalization_enabled();
-}
-
-void TranslationServer::set_pseudolocalization_enabled(bool p_enabled)
-{
-	main_domain->set_pseudolocalization_enabled(p_enabled);
-
-	ResourceLoader::reload_translation_remaps();
-}
-
-String TranslationServer::pseudolocalize(const String& p_message)
-{
-	return main_domain->pseudolocalize(p_message);
-}
-
-void TranslationServer::load_project_translations(Ref<TranslationDomain> p_domain)
-{
-	DEV_ASSERT(p_domain.is_valid());
-
-	p_domain->clear();
-	const String prop = "internationalization/locale/translations";
-	if (!ProjectSettings::has_setting(prop)) {
-		return;
-	}
-}
-void TranslationServer::get_argument_options(
-	const String& p_function, int p_idx, List<String>* r_options) {}
-
-void TranslationServer::initialize()
-{
-	if (_initialized) {
-		return;
-	}
-	_initialized = true;
-	locale = "en";
-	allow_fallback = true;
-	fallback = String();
-
-	main_domain.instantiate();
-
-#ifdef TOOLS_ENABLED
-	editor_domain = get_or_add_domain("godot.editor");
-	property_domain = get_or_add_domain("godot.properties");
-	doc_domain = get_or_add_domain("godot.documentation");
-#endif // TOOLS_ENABLED
-
-	init_locale_info();
-}
-
-void TranslationServer::finalize()
-{
-	if (!_initialized) {
-		return;
-	}
-	main_domain.unref();
-#ifdef TOOLS_ENABLED
-	editor_domain.unref();
-	property_domain.unref();
-	doc_domain.unref();
-#endif // TOOLS_ENABLED
-	custom_domains = HashMap<String, Ref<TranslationDomain>>();
-	locale_compare_cache = HashMap<String, int>();
-	locale = String();
-	fallback = String();
-	_initialized = false;
-}
-
-void TranslationServer::setup() {}
-
-void NodePath::_update_hash_cache() const
-{
-	String path = get_concatenated_names();
-	String subpath = get_concatenated_subnames();
-	uint32_t hash =
-		HashMapHasherDefault::hash(Pair<const String&, const String&>(path, subpath));
-	std::get<7>(*data) = is_absolute() ? hash : ~hash;
-	std::get<6>(*data) = true;
-}
-
-void NodePath::prepend_period()
-{
-	if (std::get<1>(*data).size() && std::get<1>(*data)[0] != ".") {
-		_copy_on_write();
-		std::get<1>(*data).insert(0, ".");
-		std::get<3>(*data) = String();
-		std::get<6>(*data) = false;
-	}
-}
-
-bool NodePath::is_absolute() const
-{
-	if (!data) {
-		return false;
-	}
-
-	return std::get<5>(*data);
-}
-
-int NodePath::get_name_count() const
-{
-	if (!data) {
-		return 0;
-	}
-
-	return std::get<1>(*data).size();
-}
-
-String NodePath::get_name(int p_idx) const
-{
-	ERR_FAIL_NULL_V(data, String());
-	ERR_FAIL_INDEX_V(p_idx, std::get<1>(*data).size(), String());
-	return std::get<1>(*data)[p_idx];
-}
-
-int NodePath::get_subname_count() const
-{
-	if (!data) {
-		return 0;
-	}
-
-	return std::get<2>(*data).size();
-}
-
-String NodePath::get_subname(int p_idx) const
-{
-	ERR_FAIL_NULL_V(data, String());
-	ERR_FAIL_INDEX_V(p_idx, std::get<2>(*data).size(), String());
-	return std::get<2>(*data)[p_idx];
-}
-
-int NodePath::get_total_name_count() const
-{
-	if (!data) {
-		return 0;
-	}
-
-	return std::get<1>(*data).size() + std::get<2>(*data).size();
-}
-
-void NodePath::unref()
-{
-	if (data && std::get<0>(*data).unref()) {
-		memdelete(data);
-	}
-	data = nullptr;
-}
-
-bool NodePath::operator==(const NodePath& p_path) const
-{
-	if (data == p_path.data) {
-		return true;
-	}
-
-	if (!data || !p_path.data) {
-		return false;
-	}
-
-	if (std::get<6>(*data) && std::get<6>(*p_path.data)) {
-		if (std::get<7>(*data) != std::get<7>(*p_path.data)) {
-			return false;
-		}
-	}
-
-	if (std::get<5>(*data) != std::get<5>(*p_path.data)) {
-		return false;
-	}
-
-	int path_size = std::get<1>(*data).size();
-
-	if (path_size != std::get<1>(*p_path.data).size()) {
-		return false;
-	}
-
-	int subpath_size = std::get<2>(*data).size();
-
-	if (subpath_size != std::get<2>(*p_path.data).size()) {
-		return false;
-	}
-
-	const String* l_path_ptr = std::get<1>(*data).ptr();
-	const String* r_path_ptr = std::get<1>(*p_path.data).ptr();
-
-	for (int i = 0; i < path_size; i++) {
-		if (l_path_ptr[i] != r_path_ptr[i]) {
-			return false;
-		}
-	}
-
-	const String* l_subpath_ptr = std::get<2>(*data).ptr();
-	const String* r_subpath_ptr = std::get<2>(*p_path.data).ptr();
-
-	for (int i = 0; i < subpath_size; i++) {
-		if (l_subpath_ptr[i] != r_subpath_ptr[i]) {
-			return false;
-		}
-	}
-
-	return true;
-}
-
-bool NodePath::operator!=(const NodePath& p_path) const { return (!(*this == p_path)); }
-
-void NodePath::operator=(const NodePath& p_path)
-{
-	if (this == &p_path) {
-		return;
-	}
-
-	unref();
-
-	if (p_path.data && std::get<0>(*p_path.data).ref()) {
-		data = p_path.data;
-	}
-}
-
-void NodePath::_copy_on_write()
-{
-	if (!data) {
-		return; // No data; nothing to do.
-	}
-
-	if (std::get<0>(*data).get() == 1) {
-		return; // Already the only owner of data.
-	}
-
-	// Make a copy.
-	Data* new_data = memnew(Data);
-	std::get<0>(*new_data).init();
-	std::get<1>(*new_data) = std::get<1>(*data);
-	std::get<2>(*new_data) = std::get<2>(*data);
-	std::get<3>(*new_data) = std::get<3>(*data);
-	std::get<4>(*new_data) = std::get<4>(*data);
-	std::get<5>(*new_data) = std::get<5>(*data);
-	std::get<6>(*new_data) = std::get<6>(*data);
-	std::get<7>(*new_data) = std::get<7>(*data);
-	unref();
-	data = new_data;
-}
-
-NodePath::operator String() const
-{
-	if (!data) {
-		return String();
-	}
-
-	String ret;
-	if (std::get<5>(*data)) {
-		ret = "/";
-	}
-
-	ret += get_concatenated_names();
-
-	String subpath = get_concatenated_subnames();
-	if (!subpath.is_empty()) {
-		ret += ":" + subpath;
-	}
-
-	return ret;
-}
-
-Vector<String> NodePath::get_names() const
-{
-	if (data) {
-		return std::get<1>(*data);
-	}
-	return Vector<String>();
-}
-
-Vector<String> NodePath::get_subnames() const
-{
-	if (data) {
-		return std::get<2>(*data);
-	}
-	return Vector<String>();
-}
-
-String NodePath::get_concatenated_names() const
-{
-	ERR_FAIL_NULL_V(data, String());
-
-	if (std::get<3>(*data).is_empty()) {
-		int pc = std::get<1>(*data).size();
-		String concatenated;
-		const String* sn = std::get<1>(*data).ptr();
-		for (int i = 0; i < pc; i++) {
-			if (i > 0) {
-				concatenated += "/";
-			}
-			concatenated += sn[i];
-		}
-		std::get<3>(*data) = concatenated;
-	}
-	return std::get<3>(*data);
-}
-
-String NodePath::get_concatenated_subnames() const
-{
-	ERR_FAIL_NULL_V(data, String());
-
-	if (std::get<4>(*data).is_empty()) {
-		int spc = std::get<2>(*data).size();
-		String concatenated;
-		const String* ssn = std::get<2>(*data).ptr();
-		for (int i = 0; i < spc; i++) {
-			if (i > 0) {
-				concatenated += ":";
-			}
-			concatenated += ssn[i];
-		}
-		std::get<4>(*data) = concatenated;
-	}
-	return std::get<4>(*data);
-}
-
-NodePath NodePath::slice(int p_begin, int p_end) const
-{
-	const int name_count = get_name_count();
-	const int total_count = get_total_name_count();
-
-	int begin = CLAMP(p_begin, -total_count, total_count);
-	if (begin < 0) {
-		begin += total_count;
-	}
-	int end = CLAMP(p_end, -total_count, total_count);
-	if (end < 0) {
-		end += total_count;
-	}
-	const int sub_begin = MAX(begin - name_count, 0);
-	const int sub_end = MAX(end - name_count, 0);
-
-	const Vector<String> names = get_names().slice(begin, end);
-	const Vector<String> sub_names = get_subnames().slice(sub_begin, sub_end);
-	const bool absolute = is_absolute() && (begin == 0);
-	return NodePath(names, sub_names, absolute);
-}
-
-NodePath NodePath::rel_path_to(const NodePath& p_np) const
-{
-	ERR_FAIL_COND_V(!is_absolute(), NodePath());
-	ERR_FAIL_COND_V(!p_np.is_absolute(), NodePath());
-
-	Vector<String> src_dirs = get_names();
-	Vector<String> dst_dirs = p_np.get_names();
-
-	// find common parent
-	int common_parent = 0;
-
-	while (true) {
-		if (src_dirs.size() == common_parent) {
-			break;
-		}
-		if (dst_dirs.size() == common_parent) {
-			break;
-		}
-		if (src_dirs[common_parent] != dst_dirs[common_parent]) {
-			break;
-		}
-		common_parent++;
-	}
-
-	common_parent--;
-
-	Vector<String> relpath;
-	relpath.resize(src_dirs.size() + dst_dirs.size() + 1);
-
-	String* relpath_ptr = relpath.ptrw();
-
-	int path_size = 0;
-	String back_str("..");
-	for (int i = common_parent + 1; i < src_dirs.size(); i++) {
-		relpath_ptr[path_size++] = back_str;
-	}
-
-	for (int i = common_parent + 1; i < dst_dirs.size(); i++) {
-		relpath_ptr[path_size++] = dst_dirs[i];
-	}
-
-	if (path_size == 0) {
-		relpath_ptr[path_size++] = ".";
-	}
-
-	relpath.resize(path_size);
-
-	return NodePath(relpath, p_np.get_subnames(), false);
-}
-
-NodePath NodePath::get_as_property_path() const
-{
-	if (!data || !std::get<1>(*data).size()) {
-		return *this;
-	}
-	else {
-		Vector<String> new_path = std::get<2>(*data);
-
-		String initial_subname = std::get<1>(*data)[0];
-
-		for (int i = 1; i < std::get<1>(*data).size(); i++) {
-			initial_subname += "/" + std::get<1>(*data)[i];
-		}
-		new_path.insert(0, initial_subname);
-
-		return NodePath(Vector<String>(), new_path, false);
-	}
-}
-
-bool NodePath::is_empty() const { return !data; }
-
-void NodePath::simplify()
-{
-	if (!data) {
-		return;
-	}
-	_copy_on_write();
-	for (int i = 0; i < std::get<1>(*data).size(); i++) {
-		if (std::get<1>(*data).size() == 1) {
-			break;
-		}
-		if (std::get<1>(*data)[i] == ".") {
-			std::get<1>(*data).remove_at(i);
-			i--;
-		}
-		else if (i > 0 && std::get<1>(*data)[i] == ".." && std::get<1>(*data)[i - 1] != "." &&
-				   std::get<1>(*data)[i - 1] != "..") {
-			// remove both
-			std::get<1>(*data).remove_at(i - 1);
-			std::get<1>(*data).remove_at(i - 1);
-			i -= 2;
-			if (std::get<1>(*data).is_empty()) {
-				std::get<1>(*data).push_back(".");
-				break;
-			}
-		}
-	}
-	std::get<3>(*data) = String();
-	std::get<6>(*data) = false;
-}
-
-NodePath NodePath::simplified() const
-{
-	NodePath np = *this;
-	np.simplify();
-	return np;
-}
-
-NodePath::NodePath(const Vector<String>& p_path, bool p_absolute)
-{
-	if (p_path.is_empty() && !p_absolute) {
-		return;
-	}
-
-	data = memnew(Data);
-	std::get<0>(*data).init();
-	std::get<5>(*data) = p_absolute;
-	std::get<1>(*data) = p_path;
-	std::get<6>(*data) = false;
-}
-
-NodePath::NodePath(
-	const Vector<String>& p_path, const Vector<String>& p_subpath, bool p_absolute)
-{
-	if (p_path.is_empty() && p_subpath.is_empty() && !p_absolute) {
-		return;
-	}
-
-	data = memnew(Data);
-	std::get<0>(*data).init();
-	std::get<5>(*data) = p_absolute;
-	std::get<1>(*data) = p_path;
-	std::get<2>(*data) = p_subpath;
-	std::get<6>(*data) = false;
-}
-
-NodePath::NodePath(const NodePath& p_path)
-{
-	if (p_path.data && std::get<0>(*p_path.data).ref()) {
-		data = p_path.data;
-	}
-}
-
-NodePath::NodePath(const String& p_path)
-{
-	if (p_path.length() == 0) {
-		return;
-	}
-
-	String path = p_path;
-	Vector<String> subpath;
-
-	bool absolute = (path[0] == '/');
-	bool last_is_slash = true;
-	int slices = 0;
-	int subpath_pos = path.find_char(':');
-
-	if (subpath_pos != -1) {
-		int from = subpath_pos + 1;
-
-		for (int i = from; i <= path.length(); i++) {
-			if (path[i] == ':' || path[i] == 0) {
-				String str = path.substr(from, i - from);
-				if (str.is_empty()) {
-					if (path[i] == 0) {
-						continue; // Allow end-of-path :
-					}
-
-					ERR_FAIL_MSG(vformat("Invalid NodePath '%s'.", p_path));
-				}
-				subpath.push_back(str);
-
-				from = i + 1;
-			}
-		}
-
-		path = path.substr(0, subpath_pos);
-	}
-
-	for (int i = (int)absolute; i < path.length(); i++) {
-		if (path[i] == '/') {
-			last_is_slash = true;
-		}
-		else {
-			if (last_is_slash) {
-				slices++;
-			}
-
-			last_is_slash = false;
-		}
-	}
-
-	if (slices == 0 && !absolute && !subpath.size()) {
-		return;
-	}
-
-	data = memnew(Data);
-	std::get<0>(*data).init();
-	std::get<5>(*data) = absolute;
-	std::get<2>(*data) = subpath;
-	std::get<6>(*data) = false;
-
-	if (slices == 0) {
-		return;
-	}
-	std::get<1>(*data).resize(slices);
-	last_is_slash = true;
-	int from = (int)absolute;
-	int slice = 0;
-
-	for (int i = (int)absolute; i < path.length() + 1; i++) {
-		if (path[i] == '/' || path[i] == 0) {
-			if (!last_is_slash) {
-				String name = path.substr(from, i - from);
-				ERR_FAIL_INDEX(slice, std::get<1>(*data).size());
-				std::get<1>(*data).write[slice++] = name;
-			}
-			from = i + 1;
-			last_is_slash = true;
-		}
-		else {
-			last_is_slash = false;
-		}
-	}
-}
-
-NodePath::~NodePath() { unref(); }
-
-// print_string.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
 #include <cstdio>
@@ -14984,3 +7021,1225 @@ void EditorPaths::initialize()
 }
 
 #endif // TOOLS_ENABLED
+#if defined(STEAMAPI_ENABLED)
+#if defined(STEAMAPI_ENABLED)
+
+// SteamTracker is used to load SteamAPI dynamic library and initialize
+// the interface, this notifies Steam that Godot editor is running and
+// allow tracking of the usage time of child instances of the engine
+// (e.g., opened projects).
+//
+// Currently, SteamAPI is not used by the engine in any way, and is not
+// exposed to the scripting APIs.
+
+enum SteamAPIInitResult {
+	SteamAPIInitResult_OK = 0,
+	SteamAPIInitResult_FailedGeneric = 1,
+	SteamAPIInitResult_NoSteamClient = 2,
+	SteamAPIInitResult_VersionMismatch = 3,
+};
+
+// https://partner.steamgames.com/doc/api/steam_api#SteamAPI_Init
+typedef bool (*SteamAPI_InitFunction)();
+typedef SteamAPIInitResult (*SteamAPI_InitFlatFunction)(char *r_err_msg);
+
+// https://partner.steamgames.com/doc/api/steam_api#SteamAPI_Shutdown
+typedef void (*SteamAPI_ShutdownFunction)();
+
+namespace SteamTracker {
+	void init();
+	void shutdown();
+} // namespace SteamTracker
+
+#endif // STEAMAPI_ENABLED
+
+#endif
+
+#if defined(STEAMAPI_ENABLED)
+
+// https://partner.steamgames.com/doc/sdk/api#initialization_and_shutdown
+
+namespace SteamTracker {
+static void *steam_library_handle = nullptr;
+static SteamAPI_InitFunction steam_init_function = nullptr;
+static SteamAPI_InitFlatFunction steam_init_flat_function = nullptr;
+static SteamAPI_ShutdownFunction steam_shutdown_function = nullptr;
+static bool steam_initialized = false;
+static bool steam_active = false;
+
+void init() {
+	steam_active = true;
+	String path;
+	if (OS::has_feature("linuxbsd")) {
+		path = OS::get_executable_path().get_base_dir().path_join("libsteam_api.so");
+		if (!FileAccess::exists(path)) {
+			path = OS::get_executable_path().get_base_dir().path_join("../lib").path_join("libsteam_api.so");
+			if (!FileAccess::exists(path)) {
+				return;
+			}
+		}
+	} else if (OS::has_feature("windows")) {
+		if (OS::has_feature("64")) {
+			path = OS::get_executable_path().get_base_dir().path_join("steam_api64.dll");
+		} else {
+			path = OS::get_executable_path().get_base_dir().path_join("steam_api.dll");
+		}
+		if (!FileAccess::exists(path)) {
+			return;
+		}
+	} else if (OS::has_feature("macos")) {
+		path = OS::get_executable_path().get_base_dir().path_join("libsteam_api.dylib");
+		if (!FileAccess::exists(path)) {
+			path = OS::get_executable_path().get_base_dir().path_join("../Frameworks").path_join("libsteam_api.dylib");
+			if (!FileAccess::exists(path)) {
+				return;
+			}
+		}
+	} else {
+		return;
+	}
+
+	Error err = OS::open_dynamic_library(path, steam_library_handle);
+	if (err != OK) {
+		steam_library_handle = nullptr;
+		return;
+	}
+	print_verbose("Loaded SteamAPI library");
+
+	void *symbol_handle = nullptr;
+	err = OS::get_dynamic_library_symbol_handle(steam_library_handle, "SteamAPI_InitFlat", symbol_handle, true); // Try new API, 1.59+.
+	if (err != OK) {
+		err = OS::get_dynamic_library_symbol_handle(steam_library_handle, "SteamAPI_Init", symbol_handle); // Try old API.
+		if (err != OK) {
+			return;
+		}
+		steam_init_function = (SteamAPI_InitFunction)symbol_handle;
+	} else {
+		steam_init_flat_function = (SteamAPI_InitFlatFunction)symbol_handle;
+	}
+
+	err = OS::get_dynamic_library_symbol_handle(steam_library_handle, "SteamAPI_Shutdown", symbol_handle);
+	if (err != OK) {
+		return;
+	}
+	steam_shutdown_function = (SteamAPI_ShutdownFunction)symbol_handle;
+
+	if (steam_init_flat_function) {
+		char err_msg[1024] = {};
+		steam_initialized = (steam_init_flat_function(&err_msg[0]) == SteamAPIInitResult_OK);
+	} else if (steam_init_function) {
+		steam_initialized = steam_init_function();
+	}
+}
+
+void shutdown() {
+	if (!steam_active) {
+		return;
+	}
+	if (steam_shutdown_function && steam_initialized) {
+		steam_shutdown_function();
+	}
+	if (steam_library_handle) {
+		OS::close_dynamic_library(steam_library_handle);
+	}
+	steam_library_handle = nullptr;
+	steam_init_function = nullptr;
+	steam_init_flat_function = nullptr;
+	steam_shutdown_function = nullptr;
+	steam_initialized = false;
+	steam_active = false;
+}
+} // namespace SteamTracker
+
+#endif // STEAMAPI_ENABLED
+
+String _detect_voltaire_engine_root()
+{
+	String env_root = OS::get_environment("VOLTAIRE_ROOT").strip_edges();
+	if (!env_root.is_empty() && DirAccess::dir_exists_absolute(env_root)) {
+		return env_root.simplify_path();
+	}
+
+	auto probe_upwards = [](const String& p_start) -> String {
+		if (p_start.is_empty()) {
+			return String();
+		}
+		String cur = p_start.simplify_path();
+		for (int depth = 0; depth < 7 && !cur.is_empty(); depth++) {
+			if (FileAccess::exists(cur.path_join("build/voltaire.ninja")) ||
+				FileAccess::exists(cur.path_join("premake5.lua")) ||
+				FileAccess::exists(cur.path_join("scene/main/scene_tree.h"))) {
+				return cur;
+			}
+			String parent = cur.get_base_dir();
+			if (parent.is_empty() || parent == cur) {
+				break;
+			}
+			cur = parent;
+		}
+		return String();
+	};
+
+	String found = probe_upwards(OS::get_executable_path().get_base_dir());
+	if (!found.is_empty()) {
+		return found;
+	}
+	found = probe_upwards(s_initial_launch_cwd);
+	if (!found.is_empty()) {
+		return found;
+	}
+	return probe_upwards(OS::get_cwd());
+}
+
+static void _collect_game_cpp_sources_dir(const String& p_dir, bool p_recurse, Vector<String>& r_out)
+{
+	if (!DirAccess::dir_exists_absolute(p_dir)) {
+		return;
+	}
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	Vector<String> files;
+	Vector<String> subdirs;
+	da->list_dir_begin();
+	String item = da->get_next();
+	while (!item.is_empty()) {
+		if (item != "." && item != "..") {
+			if (da->current_is_dir()) {
+				if (p_recurse && !item.begins_with(".")) {
+					subdirs.push_back(p_dir.path_join(item));
+				}
+			} else if (item.to_lower().ends_with(".cpp") || item.to_lower().ends_with(".c")) {
+				files.push_back(p_dir.path_join(item));
+			}
+		}
+		item = da->get_next();
+	}
+	da->list_dir_end();
+	files.sort();
+	subdirs.sort();
+	for (int i = 0; i < files.size(); i++) {
+		r_out.push_back(files[i]);
+	}
+	for (int i = 0; i < subdirs.size(); i++) {
+		_collect_game_cpp_sources_dir(subdirs[i], true, r_out);
+	}
+}
+
+static void _split_ninja_shell_flags(const String& p_line, Vector<String>& r_tokens)
+{
+	String cur;
+	bool in_single = false;
+	bool in_double = false;
+	const int len = p_line.length();
+	for (int i = 0; i < len; i++) {
+		const char32_t c = p_line[i];
+		if (c == '\\' && !in_single && i + 1 < len) {
+			const char32_t nxt = p_line[i + 1];
+			if (in_double && (nxt == '"' || nxt == '\\' || nxt == '$' || nxt == '`')) {
+				cur += String::chr(nxt);
+				i++;
+				continue;
+			}
+			if (!in_double) {
+				cur += String::chr(nxt);
+				i++;
+				continue;
+			}
+		}
+		if (c == '\'' && !in_double) {
+			in_single = !in_single;
+			continue;
+		}
+		if (c == '"' && !in_single) {
+			in_double = !in_double;
+			continue;
+		}
+		if (!in_single && !in_double && (c == ' ' || c == '\t' || c == '\r' || c == '\n')) {
+			if (!cur.is_empty()) {
+				r_tokens.push_back(cur);
+				cur = String();
+			}
+			continue;
+		}
+		cur += String::chr(c);
+	}
+	if (!cur.is_empty()) {
+		r_tokens.push_back(cur);
+	}
+}
+
+static uint64_t _fnv1a_mix_str(uint64_t p_hash, const String& p_str)
+{
+	CharString utf8 = p_str.utf8();
+	const uint8_t* ptr = reinterpret_cast<const uint8_t*>(utf8.get_data());
+	const int n = utf8.length();
+	for (int i = 0; i < n; i++) {
+		p_hash ^= uint64_t(ptr[i]);
+		p_hash *= 1099511628211ULL;
+	}
+	p_hash ^= 0xFFu;
+	p_hash *= 1099511628211ULL;
+	return p_hash;
+}
+
+static uint64_t _fnv1a_mix_u64(uint64_t p_hash, uint64_t p_val)
+{
+	for (int b = 0; b < 8; b++) {
+		p_hash ^= (p_val >> (b * 8)) & 0xFFULL;
+		p_hash *= 1099511628211ULL;
+	}
+	return p_hash;
+}
+
+uint64_t _file_mtime_ns(const String& p_path)
+{
+#if defined(UNIX_ENABLED)
+	CharString utf8 = p_path.utf8();
+	struct stat st;
+	if (::stat(utf8.get_data(), &st) == 0) {
+#if defined(__APPLE__)
+		return uint64_t(st.st_mtimespec.tv_sec) * 1000000000ULL + uint64_t(st.st_mtimespec.tv_nsec);
+#else
+		return uint64_t(st.st_mtim.tv_sec) * 1000000000ULL + uint64_t(st.st_mtim.tv_nsec);
+#endif
+	}
+	return 0;
+#else
+	return FileAccess::exists(p_path) ? FileAccess::get_modified_time(p_path) * 1000000000ULL : 0;
+#endif
+}
+
+static bool _depfile_inputs_up_to_date(const String& p_dep_path, uint64_t p_obj_mtime_ns)
+{
+	if (!FileAccess::exists(p_dep_path)) {
+		return false;
+	}
+	String txt = FileAccess::get_file_as_string(p_dep_path);
+	int colon = txt.find(":");
+	if (colon < 0) {
+		return false;
+	}
+	String rhs = txt.substr(colon + 1).replace("\\\r\n", " ").replace("\\\n", " ");
+	Vector<String> deps;
+	String cur;
+	const int len = rhs.length();
+	for (int i = 0; i < len; i++) {
+		const char32_t c = rhs[i];
+		if (c == '\\' && i + 1 < len && rhs[i + 1] == ' ') {
+			cur += " ";
+			i++;
+			continue;
+		}
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+			if (!cur.is_empty()) {
+				deps.push_back(cur);
+				cur = String();
+			}
+			continue;
+		}
+		cur += String::chr(c);
+	}
+	if (!cur.is_empty()) {
+		deps.push_back(cur);
+	}
+	if (deps.is_empty()) {
+		return false;
+	}
+	for (int i = 0; i < deps.size(); i++) {
+		const String& dep = deps[i];
+		if (dep.ends_with(".gch")) {
+			continue;
+		}
+		uint64_t dep_mt = _file_mtime_ns(dep);
+		if (dep_mt == 0 || dep_mt > p_obj_mtime_ns) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool _host_supports_cpp_builds()
+{
+#if defined(WEB_ENABLED) || defined(ANDROID_ENABLED) || defined(IOS_ENABLED) || defined(VISIONOS_ENABLED)
+	return false;
+#else
+	return true;
+#endif
+}
+
+const char* _primary_game_module_relpath()
+{
+#if defined(WINDOWS_ENABLED)
+	return "bin/game.dll";
+#elif defined(MACOS_ENABLED)
+	return "bin/libgame.dylib";
+#elif defined(WEB_ENABLED)
+	return "bin/libgame.wasm";
+#elif defined(IOS_ENABLED) || defined(VISIONOS_ENABLED)
+	return "Frameworks/libgame.framework";
+#else
+	return "bin/libgame.so";
+#endif
+}
+
+const char* _primary_build_script_name()
+{
+#if defined(WINDOWS_ENABLED)
+	return "build_game.bat";
+#else
+	return "build_game.sh";
+#endif
+}
+
+static String _voltaire_sdk_cache_base_dir(const String& p_fallback_dir)
+{
+	const char* env_keys[] = { "TMPDIR", "TEMP", "TMP" };
+	for (size_t i = 0; i < sizeof(env_keys) / sizeof(env_keys[0]); i++) {
+		String v = OS::get_environment(env_keys[i]).strip_edges();
+		if (!v.is_empty() && DirAccess::dir_exists_absolute(v)) {
+			return v.simplify_path();
+		}
+	}
+	String cp = OS::get_cache_path().strip_edges();
+	if (!cp.is_empty() && DirAccess::dir_exists_absolute(cp)) {
+		return cp.simplify_path();
+	}
+#if defined(UNIX_ENABLED)
+	if (DirAccess::dir_exists_absolute("/tmp")) {
+		return "/tmp";
+	}
+#endif
+	return p_fallback_dir;
+}
+
+namespace GameModule
+{
+String derive_c_compiler(const String& p_cxx_bin, bool p_use_msvc_cl);
+void build_c_compile_args(const Vector<String>& p_sdk_flags, bool p_use_msvc_cl,
+	const String& p_clean_dir, const String& p_src, const String& p_obj_path,
+	const String& p_dep_path, List<String>& r_args);
+bool try_build_foreign_c_abi_project(
+	const String& p_clean_dir, const String& p_engine_root, const String& p_out_so, bool& r_attempted);
+
+bool build_project(const String& p_project_dir, const String& p_project_name)
+{
+	if (!_host_supports_cpp_builds()) {
+		OS::printerr("GameModule::build_project: On-device C++ compilation is not available on this platform.\n");
+		return false;
+	}
+	String base_cwd = s_initial_launch_cwd.is_empty() ? OS::get_cwd() : s_initial_launch_cwd;
+	String target_dir = p_project_dir.strip_edges();
+	if (target_dir.is_empty()) {
+		target_dir = base_cwd;
+	} else if (target_dir.is_relative_path()) {
+		target_dir = base_cwd.path_join(target_dir);
+	}
+	String clean_dir = target_dir.simplify_path();
+	if (!DirAccess::dir_exists_absolute(clean_dir)) {
+		OS::printerr("GameModule::build_project: Project directory does not exist: %s\n",
+			clean_dir.utf8().get_data());
+		return false;
+	}
+
+	String vltr_path = clean_dir.path_join("project.vltr");
+	if (!FileAccess::exists(vltr_path)) {
+		VoltaireProjectFile pf;
+		String title = p_project_name.strip_edges();
+		if (title.is_empty()) {
+			title = clean_dir.get_file();
+		}
+		vltr_project_init(&pf, title.utf8().get_data(), "res://main.vscn");
+		pf.header.flags |= PROJECT_FLAG_USE_3D;
+		Ref<FileAccess> vfa = FileAccess::open(vltr_path, FileAccess::WRITE);
+		if (vfa.is_valid()) {
+			vfa->store_buffer(reinterpret_cast<const uint8_t*>(&pf), sizeof(VoltaireProjectFile));
+			vfa->close();
+			OS::print("Wrote %s\n", vltr_path.utf8().get_data());
+		}
+	}
+
+	String engine_root = _detect_voltaire_engine_root();
+	if (engine_root.is_empty()) {
+		OS::printerr("GameModule::build_project: Could not locate Voltaire engine root. Set VOLTAIRE_ROOT.\n");
+		return false;
+	}
+	String out_dir = clean_dir.path_join("bin");
+#if defined(WINDOWS_ENABLED)
+	String out_so = out_dir.path_join("game.dll");
+#elif defined(MACOS_ENABLED)
+	String out_so = out_dir.path_join("libgame.dylib");
+#else
+	String out_so = out_dir.path_join("libgame.so");
+#endif
+
+	Vector<String> sources;
+	_collect_game_cpp_sources_dir(clean_dir, false, sources);
+	_collect_game_cpp_sources_dir(clean_dir.path_join("src"), true, sources);
+	if (sources.is_empty()) {
+		bool foreign_attempted = false;
+		bool foreign_ok = try_build_foreign_c_abi_project(clean_dir, engine_root, out_so, foreign_attempted);
+		if (foreign_attempted) {
+			if (foreign_ok) {
+				OS::print("Built %s\n", out_so.utf8().get_data());
+			}
+			return foreign_ok;
+		}
+		OS::print("No C/C++ or C-ABI module sources found in %s; nothing to compile yet.\n",
+			clean_dir.utf8().get_data());
+		return true;
+	}
+	bool any_cpp = false;
+	for (int i = 0; i < sources.size(); i++) {
+		if (!sources[i].to_lower().ends_with(".c")) {
+			any_cpp = true;
+			break;
+		}
+	}
+
+	String raw_cxxflags;
+	String ninja_cxx;
+	String ninja_path = engine_root.path_join("build/voltaire.ninja");
+	if (FileAccess::exists(ninja_path)) {
+		Ref<FileAccess> nfa = FileAccess::open(ninja_path, FileAccess::READ);
+		if (nfa.is_valid()) {
+			while (!nfa->eof_reached()) {
+				String ln = nfa->get_line().strip_edges();
+				if (raw_cxxflags.is_empty() &&
+					(ln.begins_with("cxxflags_voltaire_editor_") ||
+						ln.begins_with("cxxflags_voltaire_debug_") ||
+						ln.begins_with("cxxflags_voltaire_template_debug_"))) {
+					int eq = ln.find("=");
+					if (eq >= 0) {
+						raw_cxxflags = ln.substr(eq + 1).strip_edges();
+					}
+				} else if (ninja_cxx.is_empty() && ln.begins_with("command = ") &&
+						   (ln.contains("$cxxflags ") || ln.contains("$cxxflags_voltaire_"))) {
+					String cmd_rhs = ln.substr(10).strip_edges();
+					int sp = cmd_rhs.find(" ");
+					if (sp > 0) {
+						String cand_cc = cmd_rhs.substr(0, sp).strip_edges();
+						if (!cand_cc.begins_with("$")) {
+							ninja_cxx = cand_cc;
+						}
+					}
+				}
+				if (!raw_cxxflags.is_empty() && !ninja_cxx.is_empty()) {
+					break;
+				}
+			}
+		}
+	}
+
+	String cxx_bin = OS::get_environment("VOLTAIRE_CXX").strip_edges();
+	if (cxx_bin.is_empty() && !ninja_cxx.is_empty()) {
+		cxx_bin = ninja_cxx;
+	}
+	if (cxx_bin.is_empty()) {
+		cxx_bin = OS::get_environment("CXX").strip_edges();
+	}
+
+	bool use_msvc_cl = false;
+#if defined(WINDOWS_ENABLED)
+	{
+		String low_cc = cxx_bin.to_lower();
+		if (low_cc == "cl" || low_cc == "cl.exe" || low_cc.ends_with("/cl.exe") ||
+			low_cc.ends_with("\\cl.exe") || (cxx_bin.is_empty() && raw_cxxflags.begins_with("/"))) {
+			use_msvc_cl = true;
+		}
+	}
+#endif
+	if (cxx_bin.is_empty()) {
+		if (use_msvc_cl) {
+			cxx_bin = "cl";
+		} else {
+#if defined(MACOS_ENABLED)
+			cxx_bin = "clang++";
+#else
+			cxx_bin = "g++";
+#endif
+		}
+	}
+#if defined(UNIX_ENABLED) && !defined(MACOS_ENABLED)
+	if (cxx_bin == "g++") {
+		List<String> ver_args;
+		ver_args.push_back("--version");
+		String ver_out;
+		int vrc = 0;
+		if (OS::execute("g++", ver_args, &ver_out, &vrc, false) != OK || vrc != 0) {
+			cxx_bin = "clang++";
+		}
+	}
+#endif
+	const bool is_clang = !use_msvc_cl && cxx_bin.to_lower().contains("clang");
+
+	Vector<String> sdk_flags;
+	if (!raw_cxxflags.is_empty()) {
+		Vector<String> parsed_tokens;
+		_split_ninja_shell_flags(raw_cxxflags, parsed_tokens);
+		for (int i = 0; i < parsed_tokens.size(); i++) {
+			const String& tok = parsed_tokens[i];
+			if (use_msvc_cl) {
+				if (tok.begins_with("/I") || tok.begins_with("-I") || tok == "/Zi" ||
+					tok == "/Z7" || tok.begins_with("/Fd")) {
+					continue;
+				}
+			} else {
+				if (tok.begins_with("-I") || tok == "-g" || tok == "-gdwarf-4" || tok == "-g2") {
+					continue;
+				}
+			}
+			sdk_flags.push_back(tok);
+		}
+	} else if (use_msvc_cl) {
+		sdk_flags.push_back("/nologo");
+		sdk_flags.push_back("/std:c++17");
+		sdk_flags.push_back("/O2");
+		sdk_flags.push_back("/w");
+		sdk_flags.push_back("/EHsc-");
+		sdk_flags.push_back("/GR");
+		sdk_flags.push_back("/MD");
+		sdk_flags.push_back("/DVOLTAIRE_BUILD");
+		sdk_flags.push_back("/DNDEBUG");
+		sdk_flags.push_back("/DTHREADS_ENABLED");
+		sdk_flags.push_back("/DTOOLS_ENABLED");
+		sdk_flags.push_back("/DDEBUG_ENABLED");
+		sdk_flags.push_back("/DWINDOWS_ENABLED");
+#if defined(REAL_T_IS_DOUBLE)
+		sdk_flags.push_back("/DREAL_T_IS_DOUBLE");
+#endif
+	} else {
+		sdk_flags.push_back("-std=gnu++17");
+		sdk_flags.push_back("-O2");
+		sdk_flags.push_back("-w");
+		sdk_flags.push_back("-fno-exceptions");
+		sdk_flags.push_back("-DVOLTAIRE_BUILD");
+		sdk_flags.push_back("-DNDEBUG");
+		sdk_flags.push_back("-DTHREADS_ENABLED");
+		sdk_flags.push_back("-DTOOLS_ENABLED");
+		sdk_flags.push_back("-DDEBUG_ENABLED");
+#if defined(MACOS_ENABLED)
+		sdk_flags.push_back("-DMACOS_ENABLED");
+		sdk_flags.push_back("-DUNIX_ENABLED");
+#elif defined(WINDOWS_ENABLED)
+		sdk_flags.push_back("-DWINDOWS_ENABLED");
+#else
+		sdk_flags.push_back("-DLINUXBSD_ENABLED");
+		sdk_flags.push_back("-DUNIX_ENABLED");
+#endif
+#if defined(REAL_T_IS_DOUBLE)
+		sdk_flags.push_back("-DREAL_T_IS_DOUBLE");
+#endif
+	}
+
+	if (use_msvc_cl) {
+		sdk_flags.push_back("/DVOLTAIRE_GAME_MODULE");
+		sdk_flags.push_back("/I" + engine_root);
+		sdk_flags.push_back("/I" + engine_root.path_join("platform/windows"));
+	} else {
+		sdk_flags.push_back("-g0");
+#if !defined(WINDOWS_ENABLED)
+		sdk_flags.push_back("-fPIC");
+#endif
+#if defined(MACOS_ENABLED)
+		if (!sdk_flags.has("-arch")) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+			sdk_flags.push_back("-arch");
+			sdk_flags.push_back("arm64");
+#elif defined(__x86_64__) || defined(_M_X64)
+			sdk_flags.push_back("-arch");
+			sdk_flags.push_back("x86_64");
+#endif
+		}
+#endif
+		sdk_flags.push_back("-DVOLTAIRE_GAME_MODULE");
+		sdk_flags.push_back("-I" + engine_root);
+#if defined(LINUXBSD_ENABLED)
+		sdk_flags.push_back("-I" + engine_root.path_join("platform/linuxbsd"));
+#elif defined(MACOS_ENABLED)
+		sdk_flags.push_back("-I" + engine_root.path_join("platform/macos"));
+#elif defined(WINDOWS_ENABLED)
+		sdk_flags.push_back("-I" + engine_root.path_join("platform/windows"));
+#endif
+	}
+
+	uint64_t h = 14695981039346656037ULL;
+	h = _fnv1a_mix_str(h, cxx_bin);
+	for (int i = 0; i < sdk_flags.size(); i++) {
+		h = _fnv1a_mix_str(h, sdk_flags[i]);
+	}
+	static const char* const k_sdk_headers[] = {
+		"core/voltaire_c.h",
+		"core/voltaire_game.h",
+		"core/typedefs.h",
+		"core/os/memory.h",
+		"core/os/os.h",
+		"core/io/file_access.h",
+		"core/io/ip.h",
+		"core/io/net_socket.h",
+		"core/math/vector2.h",
+		"core/string/ustring.h",
+		"servers/display/display_server.h",
+		"servers/rendering/rendering_server_types.h",
+		"servers/rendering/rendering_scene_cull.h",
+		"servers/rendering/rendering_materials_rd.h",
+		"servers/rendering/rendering_rd_storage.h",
+		"servers/rendering/rendering_forward_rd.h",
+		"servers/rendering/rendering_backends.h",
+		"servers/rendering/platform_os_drivers.h",
+		"scene/main/scene_tree.h",
+		"scene/main/scene_nodes_2d_3d.h",
+		"scene/main/scene_nodes_3d_gui.h",
+		"scene/main/scene_gui_controls.h",
+	};
+	for (size_t i = 0; i < sizeof(k_sdk_headers) / sizeof(k_sdk_headers[0]); i++) {
+		String hp = engine_root.path_join(k_sdk_headers[i]);
+		uint64_t mt = _file_mtime_ns(hp);
+		h = _fnv1a_mix_str(h, k_sdk_headers[i]);
+		h = _fnv1a_mix_u64(h, mt);
+	}
+	String sdk_hash_hex = String::num_uint64(h, 16);
+
+	String obj_dir = out_dir.path_join(".obj_" + sdk_hash_hex);
+	DirAccess::make_dir_recursive_absolute(obj_dir);
+
+	String sdk_src_hdr = engine_root.path_join("core/voltaire_game.h");
+	String cache_base = _voltaire_sdk_cache_base_dir(out_dir);
+	String pch_dir = cache_base.path_join("voltaire_game_sdk_" + sdk_hash_hex);
+	String pch_hdr = pch_dir.path_join("core/voltaire_game.h");
+	String pch_gch = pch_hdr + (is_clang ? ".pch" : ".gch");
+	bool has_pch = any_cpp && !use_msvc_cl && FileAccess::exists(pch_gch);
+	if (any_cpp && !use_msvc_cl && !has_pch && FileAccess::exists(sdk_src_hdr)) {
+		DirAccess::make_dir_recursive_absolute(pch_dir.path_join("core"));
+		String hdr_contents = FileAccess::get_file_as_string(sdk_src_hdr);
+		{
+			Ref<FileAccess> pfa = FileAccess::open(pch_hdr, FileAccess::WRITE);
+			if (pfa.is_valid()) {
+				pfa->store_string(hdr_contents);
+				pfa->close();
+			}
+		}
+		OS::print("Caching Voltaire Game SDK precompiled header (%s) ...\n",
+			sdk_hash_hex.utf8().get_data());
+		String tmp_gch = pch_gch + ".tmp_" + itos(OS::get_process_id());
+		List<String> pch_args;
+		pch_args.push_back("-x");
+		pch_args.push_back("c++-header");
+		for (int i = 0; i < sdk_flags.size(); i++) {
+			pch_args.push_back(sdk_flags[i]);
+		}
+		pch_args.push_back(pch_hdr);
+		pch_args.push_back("-o");
+		pch_args.push_back(tmp_gch);
+		String pipe_out;
+		int rc = 0;
+		Error err = OS::execute(cxx_bin, pch_args, &pipe_out, &rc, true);
+		if (err == OK && rc == 0 && FileAccess::exists(tmp_gch)) {
+#if defined(WINDOWS_ENABLED)
+			std::remove(pch_gch.utf8().get_data());
+#endif
+			if (std::rename(tmp_gch.utf8().get_data(), pch_gch.utf8().get_data()) == 0) {
+				has_pch = true;
+			} else {
+				std::remove(tmp_gch.utf8().get_data());
+				has_pch = FileAccess::exists(pch_gch);
+			}
+		} else {
+			std::remove(tmp_gch.utf8().get_data());
+			if (!pipe_out.is_empty()) {
+				OS::printerr("%s\n", pipe_out.utf8().get_data());
+			}
+		}
+	}
+
+	uint64_t pch_mtime = has_pch ? _file_mtime_ns(pch_gch) : 0;
+	const char* obj_ext = use_msvc_cl ? ".obj" : ".o";
+
+	Vector<String> obj_paths;
+	Vector<int> dirty_indices;
+	uint64_t max_obj_mtime = 0;
+	String norm_clean = clean_dir.replace("\\", "/");
+	for (int i = 0; i < sources.size(); i++) {
+		const String& src = sources[i];
+		String norm_src = src.replace("\\", "/");
+		String rel = norm_src.begins_with(norm_clean + "/")
+						 ? norm_src.substr(norm_clean.length() + 1)
+						 : norm_src.get_file();
+		String safe_name = rel.replace("/", "__").replace("\\", "__") + obj_ext;
+		String obj_path = obj_dir.path_join(safe_name);
+		String dep_path = obj_path + ".d";
+		obj_paths.push_back(obj_path);
+
+		bool up_to_date = false;
+		uint64_t obj_mt = _file_mtime_ns(obj_path);
+		if (obj_mt > 0) {
+			uint64_t src_mt = _file_mtime_ns(src);
+			if (obj_mt >= src_mt && (pch_mtime == 0 || obj_mt >= pch_mtime) &&
+				(use_msvc_cl || _depfile_inputs_up_to_date(dep_path, obj_mt))) {
+				up_to_date = true;
+				if (obj_mt > max_obj_mtime) {
+					max_obj_mtime = obj_mt;
+				}
+			}
+		}
+		if (!up_to_date) {
+			dirty_indices.push_back(i);
+		}
+	}
+
+	uint64_t out_so_mt = _file_mtime_ns(out_so);
+	if (dirty_indices.is_empty() && out_so_mt > 0 && out_so_mt >= max_obj_mtime) {
+		OS::print("Up to date: %s\n", out_so.utf8().get_data());
+		return true;
+	}
+
+	OS::print("Building %s (%d/%d source file(s) changed) ...\n",
+		out_so.utf8().get_data(), dirty_indices.size(), sources.size());
+
+	const String cc_bin = derive_c_compiler(cxx_bin, use_msvc_cl);
+	for (int d = 0; d < dirty_indices.size(); d++) {
+		int idx = dirty_indices[d];
+		const String& src = sources[idx];
+		const String& obj_path = obj_paths[idx];
+		String dep_path = obj_path + ".d";
+		const bool is_c_src = src.to_lower().ends_with(".c");
+
+		List<String> c_args;
+		if (is_c_src) {
+			build_c_compile_args(sdk_flags, use_msvc_cl, clean_dir, src, obj_path, dep_path, c_args);
+		} else if (use_msvc_cl) {
+			for (int i = 0; i < sdk_flags.size(); i++) {
+				c_args.push_back(sdk_flags[i]);
+			}
+			c_args.push_back("/I" + clean_dir);
+			c_args.push_back("/c");
+			c_args.push_back(src);
+			c_args.push_back("/Fo" + obj_path);
+		} else {
+			if (has_pch) {
+				if (is_clang) {
+					c_args.push_back("-include-pch");
+					c_args.push_back(pch_gch);
+				} else {
+					c_args.push_back("-I" + pch_dir);
+					c_args.push_back("-include");
+					c_args.push_back("core/voltaire_game.h");
+				}
+			}
+			for (int i = 0; i < sdk_flags.size(); i++) {
+				c_args.push_back(sdk_flags[i]);
+			}
+			c_args.push_back("-I" + clean_dir);
+			c_args.push_back("-MMD");
+			c_args.push_back("-MF");
+			c_args.push_back(dep_path);
+			c_args.push_back("-c");
+			c_args.push_back(src);
+			c_args.push_back("-o");
+			c_args.push_back(obj_path);
+		}
+
+		String pipe_out;
+		int rc = 0;
+		Error err = OS::execute(is_c_src ? cc_bin : cxx_bin, c_args, &pipe_out, &rc, true);
+		if (!pipe_out.strip_edges().is_empty()) {
+			OS::printerr("%s\n", pipe_out.utf8().get_data());
+		}
+		if (err != OK || rc != 0) {
+			std::remove(obj_path.utf8().get_data());
+			return false;
+		}
+	}
+
+	String tmp_so = out_so + ".tmp_" + itos(OS::get_process_id());
+	List<String> link_args;
+	if (use_msvc_cl) {
+		link_args.push_back("/nologo");
+		link_args.push_back("/LD");
+		for (int i = 0; i < obj_paths.size(); i++) {
+			link_args.push_back(obj_paths[i]);
+		}
+		String implib = OS::get_executable_path().get_base_dir().path_join("voltaire.lib");
+		if (FileAccess::exists(implib)) {
+			link_args.push_back(implib);
+		}
+		link_args.push_back("/Fe" + tmp_so);
+	} else {
+#if defined(MACOS_ENABLED)
+		link_args.push_back("-dynamiclib");
+		link_args.push_back("-Wl,-undefined,dynamic_lookup");
+#if defined(__aarch64__) || defined(_M_ARM64)
+		link_args.push_back("-arch");
+		link_args.push_back("arm64");
+#elif defined(__x86_64__) || defined(_M_X64)
+		link_args.push_back("-arch");
+		link_args.push_back("x86_64");
+#endif
+#elif defined(WINDOWS_ENABLED)
+		link_args.push_back("-shared");
+#else
+		link_args.push_back("-shared");
+		link_args.push_back("-fPIC");
+#endif
+		for (int i = 0; i < obj_paths.size(); i++) {
+			link_args.push_back(obj_paths[i]);
+		}
+#if defined(WINDOWS_ENABLED)
+		String mingw_implib =
+			OS::get_executable_path().get_base_dir().path_join("libvoltaire.dll.a");
+		if (FileAccess::exists(mingw_implib)) {
+			link_args.push_back(mingw_implib);
+		}
+#endif
+		link_args.push_back("-o");
+		link_args.push_back(tmp_so);
+	}
+
+	String link_out;
+	int link_rc = 0;
+	Error link_err = OS::execute(any_cpp ? cxx_bin : cc_bin, link_args, &link_out, &link_rc, true);
+	if (!link_out.strip_edges().is_empty()) {
+		OS::printerr("%s\n", link_out.utf8().get_data());
+	}
+	if (link_err != OK || link_rc != 0 || !FileAccess::exists(tmp_so)) {
+		std::remove(tmp_so.utf8().get_data());
+		return false;
+	}
+#if defined(WINDOWS_ENABLED)
+	std::remove(out_so.utf8().get_data());
+#endif
+	if (std::rename(tmp_so.utf8().get_data(), out_so.utf8().get_data()) != 0) {
+		std::remove(tmp_so.utf8().get_data());
+		OS::printerr("GameModule::build_project: Failed to move %s into place.\n",
+			out_so.utf8().get_data());
+		return false;
+	}
+
+	OS::print("Built %s\n", out_so.utf8().get_data());
+	return true;
+}
+} // namespace GameModule
+
+
+namespace GameModule
+{
+String derive_c_compiler(const String& p_cxx_bin, bool p_use_msvc_cl)
+{
+	String env_cc = OS::get_environment("VOLTAIRE_CC").strip_edges();
+	if (!env_cc.is_empty()) {
+		return env_cc;
+	}
+	if (p_use_msvc_cl) {
+		return p_cxx_bin;
+	}
+	if (p_cxx_bin.ends_with("clang++")) {
+		return p_cxx_bin.substr(0, p_cxx_bin.length() - 2);
+	}
+	if (p_cxx_bin.ends_with("g++")) {
+		return p_cxx_bin.substr(0, p_cxx_bin.length() - 3) + "gcc";
+	}
+	if (p_cxx_bin.ends_with("c++")) {
+		return p_cxx_bin.substr(0, p_cxx_bin.length() - 3) + "cc";
+	}
+	env_cc = OS::get_environment("CC").strip_edges();
+	if (!env_cc.is_empty()) {
+		return env_cc;
+	}
+#if defined(MACOS_ENABLED)
+	return "clang";
+#else
+	return "gcc";
+#endif
+}
+
+void build_c_compile_args(const Vector<String>& p_sdk_flags, bool p_use_msvc_cl,
+	const String& p_clean_dir, const String& p_src, const String& p_obj_path,
+	const String& p_dep_path, List<String>& r_args)
+{
+	if (p_use_msvc_cl) {
+		for (int i = 0; i < p_sdk_flags.size(); i++) {
+			const String& f = p_sdk_flags[i];
+			if (f.begins_with("/std:c++") || f.begins_with("/EH") || f.begins_with("/GR")) {
+				continue;
+			}
+			r_args.push_back(f);
+		}
+		r_args.push_back("/TC");
+		r_args.push_back("/I" + p_clean_dir);
+		r_args.push_back("/c");
+		r_args.push_back(p_src);
+		r_args.push_back("/Fo" + p_obj_path);
+	} else {
+		r_args.push_back("-std=gnu11");
+		for (int i = 0; i < p_sdk_flags.size(); i++) {
+			const String& f = p_sdk_flags[i];
+			if (f.begins_with("-std=") || f == "-fno-rtti" || f == "-frtti" ||
+				f == "-fno-exceptions" || f == "-fexceptions" ||
+				f.begins_with("-Wsuggest-override") || f.begins_with("-Wno-suggest-override") ||
+				f.begins_with("-Wnon-virtual-dtor") || f.begins_with("-Wno-non-virtual-dtor") ||
+				f.begins_with("-Woverloaded-virtual") || f.begins_with("-Wno-overloaded-virtual")) {
+				continue;
+			}
+			r_args.push_back(f);
+		}
+		r_args.push_back("-I" + p_clean_dir);
+		r_args.push_back("-MMD");
+		r_args.push_back("-MF");
+		r_args.push_back(p_dep_path);
+		r_args.push_back("-c");
+		r_args.push_back(p_src);
+		r_args.push_back("-o");
+		r_args.push_back(p_obj_path);
+	}
+}
+
+static bool _copy_file_atomic(const String& p_src, const String& p_dst)
+{
+	if (!FileAccess::exists(p_src)) {
+		return false;
+	}
+	Error err = OK;
+	Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(p_src, &err);
+	if (err != OK || bytes.is_empty()) {
+		return false;
+	}
+	String tmp = p_dst + ".tmp_" + itos(OS::get_process_id());
+	{
+		Ref<FileAccess> fa = FileAccess::open(tmp, FileAccess::WRITE);
+		if (fa.is_null()) {
+			return false;
+		}
+		fa->store_buffer(bytes.ptr(), (uint64_t)bytes.size());
+		fa->close();
+	}
+#if defined(WINDOWS_ENABLED)
+	std::remove(p_dst.utf8().get_data());
+#endif
+	if (std::rename(tmp.utf8().get_data(), p_dst.utf8().get_data()) != 0) {
+		std::remove(tmp.utf8().get_data());
+		return false;
+	}
+	return true;
+}
+
+static String _resolve_user_tool_binary(const char* p_env_var, const char* p_bin_name, const char* p_home_rel)
+{
+	if (p_env_var && p_env_var[0] != '\0') {
+		String ev = OS::get_environment(p_env_var).strip_edges();
+		if (!ev.is_empty()) {
+			return ev;
+		}
+	}
+	String home = OS::get_environment("HOME").strip_edges();
+	if (home.is_empty()) {
+		home = OS::get_environment("USERPROFILE").strip_edges();
+	}
+	if (!home.is_empty() && p_home_rel && p_home_rel[0] != '\0') {
+		String cand = home.path_join(p_home_rel);
+#if defined(WINDOWS_ENABLED)
+		if (!cand.to_lower().ends_with(".exe") && FileAccess::exists(cand + ".exe")) {
+			return cand + ".exe";
+		}
+#endif
+		if (FileAccess::exists(cand)) {
+			return cand;
+		}
+	}
+	return String::utf8(p_bin_name);
+}
+
+bool try_build_foreign_c_abi_project(
+	const String& p_clean_dir, const String& p_engine_root, const String& p_out_so, bool& r_attempted)
+{
+	r_attempted = false;
+	DirAccess::make_dir_recursive_absolute(p_out_so.get_base_dir());
+
+	// 1. Odin (*.odin in root)
+	bool has_odin = false;
+	if (Ref<DirAccess> da = DirAccess::open(p_clean_dir)) {
+		da->list_dir_begin();
+		String it = da->get_next();
+		while (!it.is_empty()) {
+			if (!da->current_is_dir() && it.to_lower().ends_with(".odin")) {
+				has_odin = true;
+				break;
+			}
+			it = da->get_next();
+		}
+		da->list_dir_end();
+	}
+	if (has_odin) {
+		r_attempted = true;
+		String odin_bin = _resolve_user_tool_binary("ODIN", "odin", ".local/bin/odin");
+		OS::print("Building Odin C-ABI module -> %s ...\n", p_out_so.utf8().get_data());
+		List<String> args;
+		args.push_back("build");
+		args.push_back(p_clean_dir);
+		args.push_back("-build-mode:dll");
+		args.push_back("-out:" + p_out_so);
+		String out;
+		int rc = 0;
+		Error err = OS::execute(odin_bin, args, &out, &rc, true);
+		if (!out.strip_edges().is_empty()) {
+			OS::printerr("%s\n", out.utf8().get_data());
+		}
+		return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+	}
+
+	// 2. Zig (game.zig / src/game.zig / src/root.zig)
+	const char* zig_cands[] = { "game.zig", "src/game.zig", "src/root.zig" };
+	for (size_t i = 0; i < sizeof(zig_cands) / sizeof(zig_cands[0]); i++) {
+		String zpath = p_clean_dir.path_join(zig_cands[i]);
+		if (FileAccess::exists(zpath)) {
+			r_attempted = true;
+			String zig_bin = _resolve_user_tool_binary("ZIG", "zig", ".local/bin/zig");
+			OS::print("Building Zig C-ABI module (%s) -> %s ...\n",
+				zig_cands[i], p_out_so.utf8().get_data());
+			List<String> args;
+			args.push_back("build-lib");
+			args.push_back(zpath);
+			args.push_back("-dynamic");
+			args.push_back("-O");
+			args.push_back("ReleaseFast");
+			args.push_back("-lc");
+			args.push_back("-I" + p_engine_root);
+			args.push_back("-femit-bin=" + p_out_so);
+			String out;
+			int rc = 0;
+			Error err = OS::execute(zig_bin, args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
+	}
+
+	// 3. Rust (Cargo.toml or standalone game.rs / src/lib.rs)
+	String cargo_toml = p_clean_dir.path_join("Cargo.toml");
+	if (FileAccess::exists(cargo_toml)) {
+		r_attempted = true;
+		String cargo_bin = _resolve_user_tool_binary("CARGO", "cargo", ".cargo/bin/cargo");
+		String target_dir = p_clean_dir.path_join("bin/.cargo_target");
+		OS::print("Building Rust cdylib C-ABI module -> %s ...\n", p_out_so.utf8().get_data());
+		String out;
+		int rc = 0;
+		Error err = FAILED;
+		for (int attempt = 0; attempt < 2; attempt++) {
+			List<String> args;
+			args.push_back("build");
+			args.push_back("--release");
+			if (attempt == 0) {
+				args.push_back("--offline");
+			}
+			args.push_back("--target-dir");
+			args.push_back(target_dir);
+			args.push_back("--manifest-path");
+			args.push_back(cargo_toml);
+			out = String();
+			rc = 0;
+			err = OS::execute(cargo_bin, args, &out, &rc, true);
+			if (err == OK && rc == 0) {
+				break;
+			}
+		}
+		if (!out.strip_edges().is_empty() && (err != OK || rc != 0)) {
+			OS::printerr("%s\n", out.utf8().get_data());
+		}
+		if (err == OK && rc == 0) {
+			String rel_dir = target_dir.path_join("release");
+			String ext = p_out_so.get_extension().to_lower();
+			if (Ref<DirAccess> da = DirAccess::open(rel_dir)) {
+				da->list_dir_begin();
+				String it = da->get_next();
+				while (!it.is_empty()) {
+					if (!da->current_is_dir() && it.get_extension().to_lower() == ext) {
+						da->list_dir_end();
+						return _copy_file_atomic(rel_dir.path_join(it), p_out_so);
+					}
+					it = da->get_next();
+				}
+				da->list_dir_end();
+			}
+		}
+		return false;
+	}
+	const char* rs_cands[] = { "game.rs", "src/game.rs", "src/lib.rs" };
+	for (size_t i = 0; i < sizeof(rs_cands) / sizeof(rs_cands[0]); i++) {
+		String rpath = p_clean_dir.path_join(rs_cands[i]);
+		if (FileAccess::exists(rpath)) {
+			r_attempted = true;
+			String rustc_bin = _resolve_user_tool_binary("RUSTC", "rustc", ".cargo/bin/rustc");
+			OS::print("Building Rust C-ABI module (%s) -> %s ...\n",
+				rs_cands[i], p_out_so.utf8().get_data());
+			List<String> args;
+			args.push_back("--edition");
+			args.push_back("2021");
+			args.push_back("--crate-type");
+			args.push_back("cdylib");
+			args.push_back("-C");
+			args.push_back("opt-level=2");
+			args.push_back(rpath);
+			args.push_back("-o");
+			args.push_back(p_out_so);
+			String out;
+			int rc = 0;
+			Error err = OS::execute(rustc_bin, args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
+	}
+
+	// 4. Nim (game.nim / src/game.nim)
+	const char* nim_cands[] = { "game.nim", "src/game.nim" };
+	for (size_t i = 0; i < sizeof(nim_cands) / sizeof(nim_cands[0]); i++) {
+		String npath = p_clean_dir.path_join(nim_cands[i]);
+		if (FileAccess::exists(npath)) {
+			r_attempted = true;
+			OS::print("Building Nim C-ABI module (%s) -> %s ...\n",
+				nim_cands[i], p_out_so.utf8().get_data());
+			List<String> args;
+			args.push_back("c");
+			args.push_back("--app:lib");
+			args.push_back("--passC:-I" + p_engine_root);
+			args.push_back("-o:" + p_out_so);
+			args.push_back(npath);
+			String out;
+			int rc = 0;
+			Error err = OS::execute("nim", args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
+	}
+
+	// 5. C3 (game.c3 / src/game.c3)
+	const char* c3_cands[] = { "game.c3", "src/game.c3" };
+	for (size_t i = 0; i < sizeof(c3_cands) / sizeof(c3_cands[0]); i++) {
+		String cpath = p_clean_dir.path_join(c3_cands[i]);
+		if (FileAccess::exists(cpath)) {
+			r_attempted = true;
+			OS::print("Building C3 C-ABI module (%s) -> %s ...\n",
+				c3_cands[i], p_out_so.utf8().get_data());
+			String out_stem = p_out_so.get_basename();
+			List<String> args;
+			args.push_back("dynamic-lib");
+			args.push_back(cpath);
+			args.push_back("-o");
+			args.push_back(out_stem);
+			String out;
+			int rc = 0;
+			Error err = OS::execute("c3c", args, &out, &rc, true);
+			if (!out.strip_edges().is_empty()) {
+				OS::printerr("%s\n", out.utf8().get_data());
+			}
+			return err == OK && rc == 0 && FileAccess::exists(p_out_so);
+		}
+	}
+
+	return false;
+}
+} // namespace GameModule
