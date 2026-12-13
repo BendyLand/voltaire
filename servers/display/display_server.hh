@@ -455,10 +455,24 @@ enum AccessibilityScrollHint
 
 } // namespace DisplayServerEnums
 
-using DisplayServerKeyEvent = std::tuple<DisplayServerEnums::WindowID, unsigned int, bool, bool, bool, Key, Key, Key, uint32_t, KeyLocation, int>;
+// Plain C buffered keyboard event shared by macOS and Web DisplayServer drivers.
+struct DisplayServerKeyEvent
+{
+	DisplayServerEnums::WindowID window_id = DisplayServerEnums::INVALID_WINDOW_ID;
+	unsigned int macos_state = 0;
+	bool pressed = false;
+	bool echo = false;
+	bool raw = false;
+	Key keycode = Key::NONE;
+	Key physical_keycode = Key::NONE;
+	Key key_label = Key::NONE;
+	uint32_t unicode = 0;
+	KeyLocation location = KeyLocation::UNSPECIFIED;
+	int modifiers = 0;
+};
 inline DisplayServerKeyEvent make_display_server_key_event()
 {
-	return DisplayServerKeyEvent(DisplayServerEnums::INVALID_WINDOW_ID, 0, false, false, false, Key::NONE, Key::NONE, Key::NONE, 0, KeyLocation::UNSPECIFIED, 0);
+	return DisplayServerKeyEvent();
 }
 
 class Texture2D;
@@ -471,11 +485,19 @@ enum MouseMode : int;
 enum CursorShape : int;
 } // namespace InputClassEnums
 
-// Defined here so it can be forward-declared.
-using TTSUtterance = std::tuple<String, String, int, float, float, int64_t>;
+// Plain C queued text-to-speech utterance request shared across platform TTS drivers.
+struct TTSUtterance
+{
+	String text;
+	String voice;
+	int volume = 50;
+	float pitch = 1.f;
+	float rate = 1.f;
+	int64_t id = 0;
+};
 inline TTSUtterance make_tts_utterance()
 {
-	return TTSUtterance(String(), String(), 50, 1.f, 1.f, 0);
+	return TTSUtterance();
 }
 
 class DisplayServer;
@@ -2330,7 +2352,6 @@ inline constexpr bool is_zero_constructible_v<AudioFrame> = true;
 #include "core/typedefs.hh"
 
 #include <atomic>
-#include <functional>
 #include <initializer_list>
 
 // Design goals for these classes:
@@ -2352,7 +2373,7 @@ class SafeList {
 		// to the previous list item in time that was also logically deleted.
 		std::atomic<SafeListNode *> graveyard_next = nullptr;
 
-		std::function<void(T)> deletion_fn = [](T p_t) { return; };
+		void (*deletion_fn)(T) = nullptr;
 
 		T val;
 	};
@@ -2436,17 +2457,17 @@ public:
 		return end();
 	}
 
-	void erase(T p_value, std::function<void(T)> p_deletion_fn) {
+	void erase(T p_value, void (*p_deletion_fn)(T)) {
 		Iterator tmp = find(p_value);
 		erase(tmp, p_deletion_fn);
 	}
 
 	void erase(T p_value) {
 		Iterator tmp = find(p_value);
-		erase(tmp, [](T p_t) { return; });
+		erase(tmp, nullptr);
 	}
 
-	void erase(Iterator &p_iterator, std::function<void(T)> p_deletion_fn) {
+	void erase(Iterator &p_iterator, void (*p_deletion_fn)(T)) {
 		p_iterator.cursor->deletion_fn = p_deletion_fn;
 		erase(p_iterator);
 	}
@@ -2515,7 +2536,9 @@ public:
 		while (cursor) {
 			SafeListNode *tmp = cursor;
 			cursor = cursor->graveyard_next;
-			tmp->deletion_fn(tmp->val);
+			if (tmp->deletion_fn) {
+				tmp->deletion_fn(tmp->val);
+			}
 			memdelete_allocator<SafeListNode, A>(tmp);
 		}
 		return true;
@@ -2921,9 +2944,39 @@ public:
 
 private:
 
-	using BusChannel = std::tuple<bool, bool, AudioFrame, Vector<AudioFrame>, Vector<Ref<AudioEffectInstance>>, uint64_t>;
-	using BusEffect = std::tuple<Ref<AudioEffect>, bool, uint64_t>;
-	using Bus = std::tuple<String, bool, bool, bool, bool, Vector<BusChannel>, Vector<BusEffect>, float, String, int>;
+	// Plain C stereo channel buffer and effect instance state for an AudioServer mix bus.
+	struct BusChannel
+	{
+		bool used = false;
+		bool active = false;
+		AudioFrame peak_volume = AudioFrame(0, 0);
+		Vector<AudioFrame> buffer;
+		Vector<Ref<AudioEffectInstance>> effect_instances;
+		uint64_t last_mix_with_audio = 0;
+	};
+
+	// Plain C audio effect slot attached to an AudioServer mix bus.
+	struct BusEffect
+	{
+		Ref<AudioEffect> effect;
+		bool enabled = false;
+		uint64_t prof_time = 0;
+	};
+
+	// Plain C mix bus state (routing, solo/mute/bypass flags, channels, and effect chain).
+	struct Bus
+	{
+		String name;
+		bool solo = false;
+		bool mute = false;
+		bool bypass = false;
+		bool soloed = false;
+		Vector<BusChannel> channels;
+		Vector<BusEffect> effects;
+		float volume_db = 0.0f;
+		String send;
+		int index_cache = 0;
+	};
 
 	using AudioStreamPlaybackBusDetails = Pair<std::array<bool, MAX_BUSES_PER_PLAYBACK>, Pair<std::array<String, MAX_BUSES_PER_PLAYBACK>, std::array<std::array<AudioFrame, MAX_CHANNELS_PER_BUS>, MAX_BUSES_PER_PLAYBACK>>>;
 

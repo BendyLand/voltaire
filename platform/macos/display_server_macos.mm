@@ -493,51 +493,51 @@ void DisplayServerMacOS::_process_key_events() {
 	Ref<InputEventKey> k;
 	for (int i = 0; i < key_event_pos; i++) {
 		const KeyEvent &ke = key_event_buffer[i];
-		if (std::get<4>(ke)) {
+		if (ke.raw) {
 			// Non IME input - no composite characters, pass events as is.
 			k.instantiate();
 
-			k->set_window_id(std::get<0>(ke));
-			get_key_modifier_state(std::get<1>(ke), k);
-			k->set_pressed(std::get<2>(ke));
-			k->set_echo(std::get<3>(ke));
-			k->set_keycode(std::get<5>(ke));
-			k->set_physical_keycode(std::get<6>(ke));
-			k->set_key_label(std::get<7>(ke));
-			k->set_unicode(std::get<8>(ke));
-			k->set_location(std::get<9>(ke));
+			k->set_window_id(ke.window_id);
+			get_key_modifier_state(ke.macos_state, k);
+			k->set_pressed(ke.pressed);
+			k->set_echo(ke.echo);
+			k->set_keycode(ke.keycode);
+			k->set_physical_keycode(ke.physical_keycode);
+			k->set_key_label(ke.key_label);
+			k->set_unicode(ke.unicode);
+			k->set_location(ke.location);
 
 			_push_input(k);
 		} else {
 			// IME input.
-			if ((i == 0 && std::get<5>(ke) == Key::NONE) || (i > 0 && std::get<5>(key_event_buffer[i - 1]) == Key::NONE)) {
+			if ((i == 0 && ke.keycode == Key::NONE) || (i > 0 && key_event_buffer[i - 1].keycode == Key::NONE)) {
 				k.instantiate();
 
-				k->set_window_id(std::get<0>(ke));
-				get_key_modifier_state(std::get<1>(ke), k);
-				k->set_pressed(std::get<2>(ke));
-				k->set_echo(std::get<3>(ke));
+				k->set_window_id(ke.window_id);
+				get_key_modifier_state(ke.macos_state, k);
+				k->set_pressed(ke.pressed);
+				k->set_echo(ke.echo);
 				k->set_keycode(Key::NONE);
 				k->set_physical_keycode(Key::NONE);
 				k->set_key_label(Key::NONE);
-				k->set_unicode(std::get<8>(ke));
+				k->set_unicode(ke.unicode);
 
 				_push_input(k);
 			}
-			if (std::get<5>(ke) != Key::NONE) {
+			if (ke.keycode != Key::NONE) {
 				k.instantiate();
 
-				k->set_window_id(std::get<0>(ke));
-				get_key_modifier_state(std::get<1>(ke), k);
-				k->set_pressed(std::get<2>(ke));
-				k->set_echo(std::get<3>(ke));
-				k->set_keycode(std::get<5>(ke));
-				k->set_physical_keycode(std::get<6>(ke));
-				k->set_key_label(std::get<7>(ke));
-				k->set_location(std::get<9>(ke));
+				k->set_window_id(ke.window_id);
+				get_key_modifier_state(ke.macos_state, k);
+				k->set_pressed(ke.pressed);
+				k->set_echo(ke.echo);
+				k->set_keycode(ke.keycode);
+				k->set_physical_keycode(ke.physical_keycode);
+				k->set_key_label(ke.key_label);
+				k->set_location(ke.location);
 
-				if (i + 1 < key_event_pos && std::get<5>(key_event_buffer[i + 1]) == Key::NONE) {
-					k->set_unicode(std::get<8>(key_event_buffer[i + 1]));
+				if (i + 1 < key_event_pos && key_event_buffer[i + 1].keycode == Key::NONE) {
+					k->set_unicode(key_event_buffer[i + 1].unicode);
 				}
 
 				_push_input(k);
@@ -5213,15 +5213,15 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 
 		DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
 
-		std::get<0>(ke) = window_id;
-		std::get<1>(ke) = 0;
-		std::get<2>(ke) = true;
-		std::get<3>(ke) = false;
-		std::get<4>(ke) = false; // IME input event.
-		std::get<5>(ke) = Key::NONE;
-		std::get<6>(ke) = Key::NONE;
-		std::get<7>(ke) = Key::NONE;
-		std::get<8>(ke) = fix_unicode(codepoint);
+		ke.window_id = window_id;
+		ke.macos_state = 0;
+		ke.pressed = true;
+		ke.echo = false;
+		ke.raw = false; // IME input event.
+		ke.keycode = Key::NONE;
+		ke.physical_keycode = Key::NONE;
+		ke.key_label = Key::NONE;
+		ke.unicode = fix_unicode(codepoint);
 
 		ds->push_to_key_event_buffer(ke);
 	}
@@ -5592,37 +5592,37 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 			String u32text = String::utf16(text.ptr(), text.length());
 
 			DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
-			std::get<0>(ke) = window_id;
-			std::get<1>(ke) = [event modifierFlags];
-			std::get<2>(ke) = true;
-			std::get<3>(ke) = [event isARepeat];
-			std::get<5>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
-			std::get<6>(ke) = KeyMappingMacOS::translate_key([event keyCode]);
-			std::get<7>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
-			std::get<4>(ke) = true;
+			ke.window_id = window_id;
+			ke.macos_state = [event modifierFlags];
+			ke.pressed = true;
+			ke.echo = [event isARepeat];
+			ke.keycode = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
+			ke.physical_keycode = KeyMappingMacOS::translate_key([event keyCode]);
+			ke.key_label = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
+			ke.raw = true;
 
 			if (u32text.is_empty()) {
-				std::get<8>(ke) = 0;
+				ke.unicode = 0;
 				ds->push_to_key_event_buffer(ke);
 			}
 			for (int i = 0; i < u32text.length(); i++) {
 				const char32_t codepoint = u32text[i];
-				std::get<8>(ke) = fix_unicode(codepoint);
+				ke.unicode = fix_unicode(codepoint);
 				ds->push_to_key_event_buffer(ke);
 			}
 		} else {
 			DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
 
-			std::get<0>(ke) = window_id;
-			std::get<1>(ke) = [event modifierFlags];
-			std::get<2>(ke) = true;
-			std::get<3>(ke) = [event isARepeat];
-			std::get<5>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
-			std::get<6>(ke) = KeyMappingMacOS::translate_key([event keyCode]);
-			std::get<7>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
-			std::get<8>(ke) = 0;
-			std::get<9>(ke) = KeyMappingMacOS::translate_location([event keyCode]);
-			std::get<4>(ke) = false;
+			ke.window_id = window_id;
+			ke.macos_state = [event modifierFlags];
+			ke.pressed = true;
+			ke.echo = [event isARepeat];
+			ke.keycode = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
+			ke.physical_keycode = KeyMappingMacOS::translate_key([event keyCode]);
+			ke.key_label = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
+			ke.unicode = 0;
+			ke.location = KeyMappingMacOS::translate_location([event keyCode]);
+			ke.raw = false;
 
 			ds->push_to_key_event_buffer(ke);
 		}
@@ -5643,9 +5643,9 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 
 	DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
 
-	std::get<0>(ke) = window_id;
-	std::get<3>(ke) = false;
-	std::get<4>(ke) = true;
+	ke.window_id = window_id;
+	ke.echo = false;
+	ke.raw = true;
 
 	int key = [event keyCode];
 	int mod = [event modifierFlags];
@@ -5653,41 +5653,41 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 	if (key == 0x36 || key == 0x37) {
 		if (mod & NSEventModifierFlagCommand) {
 			mod &= ~NSEventModifierFlagCommand;
-			std::get<2>(ke) = true;
+			ke.pressed = true;
 		} else {
-			std::get<2>(ke) = false;
+			ke.pressed = false;
 		}
 	} else if (key == 0x38 || key == 0x3c) {
 		if (mod & NSEventModifierFlagShift) {
 			mod &= ~NSEventModifierFlagShift;
-			std::get<2>(ke) = true;
+			ke.pressed = true;
 		} else {
-			std::get<2>(ke) = false;
+			ke.pressed = false;
 		}
 	} else if (key == 0x3a || key == 0x3d) {
 		if (mod & NSEventModifierFlagOption) {
 			mod &= ~NSEventModifierFlagOption;
-			std::get<2>(ke) = true;
+			ke.pressed = true;
 		} else {
-			std::get<2>(ke) = false;
+			ke.pressed = false;
 		}
 	} else if (key == 0x3b || key == 0x3e) {
 		if (mod & NSEventModifierFlagControl) {
 			mod &= ~NSEventModifierFlagControl;
-			std::get<2>(ke) = true;
+			ke.pressed = true;
 		} else {
-			std::get<2>(ke) = false;
+			ke.pressed = false;
 		}
 	} else {
 		return;
 	}
 
-	std::get<1>(ke) = mod;
-	std::get<5>(ke) = KeyMappingMacOS::remap_key(key, mod, false);
-	std::get<6>(ke) = KeyMappingMacOS::translate_key(key);
-	std::get<7>(ke) = KeyMappingMacOS::remap_key(key, mod, true);
-	std::get<8>(ke) = 0;
-	std::get<9>(ke) = KeyMappingMacOS::translate_location(key);
+	ke.macos_state = mod;
+	ke.keycode = KeyMappingMacOS::remap_key(key, mod, false);
+	ke.physical_keycode = KeyMappingMacOS::translate_key(key);
+	ke.key_label = KeyMappingMacOS::remap_key(key, mod, true);
+	ke.unicode = 0;
+	ke.location = KeyMappingMacOS::translate_location(key);
 
 	ds->push_to_key_event_buffer(ke);
 }
@@ -5707,16 +5707,16 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 	if (!ime_input_event_in_progress) {
 		DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
 
-		std::get<0>(ke) = window_id;
-		std::get<1>(ke) = [event modifierFlags];
-		std::get<2>(ke) = false;
-		std::get<3>(ke) = [event isARepeat];
-		std::get<5>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
-		std::get<6>(ke) = KeyMappingMacOS::translate_key([event keyCode]);
-		std::get<7>(ke) = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
-		std::get<8>(ke) = 0;
-		std::get<9>(ke) = KeyMappingMacOS::translate_location([event keyCode]);
-		std::get<4>(ke) = true;
+		ke.window_id = window_id;
+		ke.macos_state = [event modifierFlags];
+		ke.pressed = false;
+		ke.echo = [event isARepeat];
+		ke.keycode = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], false);
+		ke.physical_keycode = KeyMappingMacOS::translate_key([event keyCode]);
+		ke.key_label = KeyMappingMacOS::remap_key([event keyCode], [event modifierFlags], true);
+		ke.unicode = 0;
+		ke.location = KeyMappingMacOS::translate_location([event keyCode]);
+		ke.raw = true;
 
 		ds->push_to_key_event_buffer(ke);
 	}

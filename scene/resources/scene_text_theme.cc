@@ -4317,37 +4317,37 @@ static String _describe_node_type(Node* p_node)
 	if (!p_node) {
 		return "DestroyedNode";
 	}
-	if (dynamic_cast<Window*>(p_node)) {
+	if (node_as_window(p_node)) {
 		return "Window";
 	}
-	if (dynamic_cast<Camera3D*>(p_node)) {
+	if (node_as_camera_3d(p_node)) {
 		return "Camera3D";
 	}
-	if (dynamic_cast<Light3D*>(p_node)) {
+	if (node_as_light_3d(p_node)) {
 		return "Light3D";
 	}
-	if (dynamic_cast<WorldEnvironment*>(p_node)) {
+	if (node_as_world_environment(p_node)) {
 		return "WorldEnvironment";
 	}
-	if (dynamic_cast<PhysicsBody3D*>(p_node)) {
+	if (node_as_physics_body_3d(p_node)) {
 		return "PhysicsBody3D";
 	}
-	if (dynamic_cast<MeshInstance3D*>(p_node)) {
+	if (node_as_mesh_instance_3d(p_node)) {
 		return "MeshInstance3D";
 	}
-	if (dynamic_cast<Node3D*>(p_node)) {
+	if (node_as_node_3d(p_node)) {
 		return "Node3D";
 	}
-	if (dynamic_cast<PhysicsBody2D*>(p_node)) {
+	if (node_as_physics_body_2d(p_node)) {
 		return "PhysicsBody2D";
 	}
-	if (dynamic_cast<Sprite2D*>(p_node)) {
+	if (node_as_sprite_2d(p_node)) {
 		return "Sprite2D";
 	}
-	if (dynamic_cast<Node2D*>(p_node)) {
+	if (node_as_node_2d(p_node)) {
 		return "Node2D";
 	}
-	if (dynamic_cast<Control*>(p_node)) {
+	if (node_as_control(p_node)) {
 		return "Control";
 	}
 	return "Node";
@@ -4447,7 +4447,7 @@ static Ref<StandardMaterial3D> _make_or_update_pbr_mat(MeshInstance3D* p_mi,
 	if (p_mi) {
 		mat = p_mi->get_material_override();
 	}
-	if (mat.is_null()) {
+	if (mat.is_null() || !mat->is_standard_material_3d()) {
 		mat.instantiate();
 		mat->set_roughness(0.42f);
 		mat->set_metallic(0.08f);
@@ -4486,7 +4486,7 @@ static MeshInstance3D* _find_first_mesh_instance3d(Node* p_node)
 	if (!p_node) {
 		return nullptr;
 	}
-	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
 		return mi;
 	}
 	for (int i = 0; i < p_node->get_child_count(false); i++) {
@@ -4751,7 +4751,7 @@ static int _l_node_attach_script(LuaStatePtr L)
 static int _l_node_queue_free(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
-	if (n && !dynamic_cast<Window*>(n)) {
+	if (n && !node_as_window(n)) {
 		n->queue_free();
 	}
 	return 0;
@@ -4760,20 +4760,20 @@ static int _l_node_queue_free(LuaStatePtr L)
 static int _l_node_get_position(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		Vector3 p = n3->get_position();
 		fn_lua_pushnumber(L, p.x);
 		fn_lua_pushnumber(L, p.y);
 		fn_lua_pushnumber(L, p.z);
 		return 3;
 	}
-	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	if (Node2D* n2 = node_as_node_2d(n)) {
 		Point2 p = n2->get_position();
 		fn_lua_pushnumber(L, p.x);
 		fn_lua_pushnumber(L, p.y);
 		return 2;
 	}
-	if (Control* ctrl = dynamic_cast<Control*>(n)) {
+	if (Control* ctrl = node_as_control(n)) {
 		Point2 p = ctrl->get_position();
 		fn_lua_pushnumber(L, p.x);
 		fn_lua_pushnumber(L, p.y);
@@ -4790,11 +4790,11 @@ static int _l_node_set_position(LuaStatePtr L)
 	float x = (float)_vlua_tonumber(L, 2, 0.0);
 	float y = (float)_vlua_tonumber(L, 3, 0.0);
 	float z = (float)_vlua_tonumber(L, 4, 0.0);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		n3->set_position(Vector3(x, y, z));
-	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	} else if (Node2D* n2 = node_as_node_2d(n)) {
 		n2->set_position(Point2(x, y));
-	} else if (Control* ctrl = dynamic_cast<Control*>(n)) {
+	} else if (Control* ctrl = node_as_control(n)) {
 		ctrl->set_position(Point2(x, y));
 	}
 	return 0;
@@ -4803,14 +4803,14 @@ static int _l_node_set_position(LuaStatePtr L)
 static int _l_node_get_global_position(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		Vector3 p = n3->get_global_position();
 		fn_lua_pushnumber(L, p.x);
 		fn_lua_pushnumber(L, p.y);
 		fn_lua_pushnumber(L, p.z);
 		return 3;
 	}
-	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	if (Node2D* n2 = node_as_node_2d(n)) {
 		Point2 p = n2->get_global_position();
 		fn_lua_pushnumber(L, p.x);
 		fn_lua_pushnumber(L, p.y);
@@ -4827,9 +4827,9 @@ static int _l_node_set_global_position(LuaStatePtr L)
 	float x = (float)_vlua_tonumber(L, 2, 0.0);
 	float y = (float)_vlua_tonumber(L, 3, 0.0);
 	float z = (float)_vlua_tonumber(L, 4, 0.0);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		n3->set_global_position(Vector3(x, y, z));
-	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	} else if (Node2D* n2 = node_as_node_2d(n)) {
 		n2->set_global_position(Point2(x, y));
 	}
 	return 0;
@@ -4841,9 +4841,9 @@ static int _l_node_translate(LuaStatePtr L)
 	float dx = (float)_vlua_tonumber(L, 2, 0.0);
 	float dy = (float)_vlua_tonumber(L, 3, 0.0);
 	float dz = (float)_vlua_tonumber(L, 4, 0.0);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		n3->set_position(n3->get_position() + Vector3(dx, dy, dz));
-	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	} else if (Node2D* n2 = node_as_node_2d(n)) {
 		n2->translate(Vector2(dx, dy));
 	}
 	return 0;
@@ -4852,14 +4852,14 @@ static int _l_node_translate(LuaStatePtr L)
 static int _l_node_get_rotation(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		Vector3 r = n3->get_rotation();
 		fn_lua_pushnumber(L, r.x);
 		fn_lua_pushnumber(L, r.y);
 		fn_lua_pushnumber(L, r.z);
 		return 3;
 	}
-	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	if (Node2D* n2 = node_as_node_2d(n)) {
 		fn_lua_pushnumber(L, n2->get_rotation());
 		return 1;
 	}
@@ -4870,12 +4870,12 @@ static int _l_node_get_rotation(LuaStatePtr L)
 static int _l_node_set_rotation(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		float rx = (float)_vlua_tonumber(L, 2, 0.0);
 		float ry = (float)_vlua_tonumber(L, 3, 0.0);
 		float rz = (float)_vlua_tonumber(L, 4, 0.0);
 		n3->set_rotation(Vector3(rx, ry, rz));
-	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	} else if (Node2D* n2 = node_as_node_2d(n)) {
 		n2->set_rotation((float)_vlua_tonumber(L, 2, 0.0));
 	}
 	return 0;
@@ -4884,14 +4884,14 @@ static int _l_node_set_rotation(LuaStatePtr L)
 static int _l_node_get_rotation_degrees(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		Vector3 r = n3->get_rotation_degrees();
 		fn_lua_pushnumber(L, r.x);
 		fn_lua_pushnumber(L, r.y);
 		fn_lua_pushnumber(L, r.z);
 		return 3;
 	}
-	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	if (Node2D* n2 = node_as_node_2d(n)) {
 		fn_lua_pushnumber(L, n2->get_rotation_degrees());
 		return 1;
 	}
@@ -4902,12 +4902,12 @@ static int _l_node_get_rotation_degrees(LuaStatePtr L)
 static int _l_node_set_rotation_degrees(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		float rx = (float)_vlua_tonumber(L, 2, 0.0);
 		float ry = (float)_vlua_tonumber(L, 3, 0.0);
 		float rz = (float)_vlua_tonumber(L, 4, 0.0);
 		n3->set_rotation_degrees(Vector3(rx, ry, rz));
-	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	} else if (Node2D* n2 = node_as_node_2d(n)) {
 		n2->set_rotation_degrees((float)_vlua_tonumber(L, 2, 0.0));
 	}
 	return 0;
@@ -4917,9 +4917,9 @@ static int _l_node_rotate(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
 	float rad = (float)_vlua_tonumber(L, 2, 0.0);
-	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	if (Node2D* n2 = node_as_node_2d(n)) {
 		n2->rotate(rad);
-	} else if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	} else if (Node3D* n3 = node_as_node_3d(n)) {
 		n3->rotate_y(rad);
 	}
 	return 0;
@@ -4927,7 +4927,7 @@ static int _l_node_rotate(LuaStatePtr L)
 
 static int _l_node_rotate_x(LuaStatePtr L)
 {
-	if (Node3D* n3 = dynamic_cast<Node3D*>(_extract_node(L, 1))) {
+	if (Node3D* n3 = node_as_node_3d(_extract_node(L, 1))) {
 		n3->rotate_x((float)_vlua_tonumber(L, 2, 0.0));
 	}
 	return 0;
@@ -4935,7 +4935,7 @@ static int _l_node_rotate_x(LuaStatePtr L)
 
 static int _l_node_rotate_y(LuaStatePtr L)
 {
-	if (Node3D* n3 = dynamic_cast<Node3D*>(_extract_node(L, 1))) {
+	if (Node3D* n3 = node_as_node_3d(_extract_node(L, 1))) {
 		n3->rotate_y((float)_vlua_tonumber(L, 2, 0.0));
 	}
 	return 0;
@@ -4943,7 +4943,7 @@ static int _l_node_rotate_y(LuaStatePtr L)
 
 static int _l_node_rotate_z(LuaStatePtr L)
 {
-	if (Node3D* n3 = dynamic_cast<Node3D*>(_extract_node(L, 1))) {
+	if (Node3D* n3 = node_as_node_3d(_extract_node(L, 1))) {
 		n3->rotate_z((float)_vlua_tonumber(L, 2, 0.0));
 	}
 	return 0;
@@ -4952,7 +4952,7 @@ static int _l_node_rotate_z(LuaStatePtr L)
 static int _l_node_look_at(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		Vector3 target(
 			(float)_vlua_tonumber(L, 2, 0.0),
 			(float)_vlua_tonumber(L, 3, 0.0),
@@ -4960,7 +4960,7 @@ static int _l_node_look_at(LuaStatePtr L)
 		if (!n3->get_global_position().is_equal_approx(target)) {
 			n3->look_at(target);
 		}
-	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	} else if (Node2D* n2 = node_as_node_2d(n)) {
 		n2->look_at(Point2((float)_vlua_tonumber(L, 2, 0.0), (float)_vlua_tonumber(L, 3, 0.0)));
 	}
 	return 0;
@@ -4968,7 +4968,7 @@ static int _l_node_look_at(LuaStatePtr L)
 
 static int _l_node_look_at_from(LuaStatePtr L)
 {
-	if (Node3D* n3 = dynamic_cast<Node3D*>(_extract_node(L, 1))) {
+	if (Node3D* n3 = node_as_node_3d(_extract_node(L, 1))) {
 		Vector3 pos(
 			(float)_vlua_tonumber(L, 2, 0.0),
 			(float)_vlua_tonumber(L, 3, 5.0),
@@ -4989,14 +4989,14 @@ static int _l_node_look_at_from(LuaStatePtr L)
 static int _l_node_get_scale(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		Vector3 s = n3->get_scale();
 		fn_lua_pushnumber(L, s.x);
 		fn_lua_pushnumber(L, s.y);
 		fn_lua_pushnumber(L, s.z);
 		return 3;
 	}
-	if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	if (Node2D* n2 = node_as_node_2d(n)) {
 		Size2 s = n2->get_scale();
 		fn_lua_pushnumber(L, s.x);
 		fn_lua_pushnumber(L, s.y);
@@ -5011,11 +5011,11 @@ static int _l_node_set_scale(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
 	float sx = (float)_vlua_tonumber(L, 2, 1.0);
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		float sy = (fn_lua_gettop(L) >= 3) ? (float)_vlua_tonumber(L, 3, sx) : sx;
 		float sz = (fn_lua_gettop(L) >= 4) ? (float)_vlua_tonumber(L, 4, sx) : sx;
 		n3->set_scale(Vector3(sx, sy, sz));
-	} else if (Node2D* n2 = dynamic_cast<Node2D*>(n)) {
+	} else if (Node2D* n2 = node_as_node_2d(n)) {
 		float sy = (fn_lua_gettop(L) >= 3) ? (float)_vlua_tonumber(L, 3, sx) : sx;
 		n2->set_scale(Size2(sx, sy));
 	}
@@ -5026,9 +5026,9 @@ static int _l_node_set_visible(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
 	bool vis = fn_lua_toboolean(L, 2) != 0;
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+	if (CanvasItem* ci = node_as_canvas_item(n)) {
 		ci->set_visible(vis);
-	} else if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	} else if (Node3D* n3 = node_as_node_3d(n)) {
 		n3->set_visible(vis);
 	}
 	return 0;
@@ -5038,9 +5038,9 @@ static int _l_node_is_visible(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
 	bool vis = true;
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+	if (CanvasItem* ci = node_as_canvas_item(n)) {
 		vis = ci->is_visible();
-	} else if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	} else if (Node3D* n3 = node_as_node_3d(n)) {
 		vis = n3->is_visible();
 	}
 	fn_lua_pushboolean(L, vis ? 1 : 0);
@@ -5058,10 +5058,10 @@ static int _l_node_set_color(LuaStatePtr L)
 		(float)_vlua_tonumber(L, 3, 1.0),
 		(float)_vlua_tonumber(L, 4, 1.0),
 		(fn_lua_gettop(L) >= 5) ? (float)_vlua_tonumber(L, 5, 1.0) : 1.0f);
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+	if (CanvasItem* ci = node_as_canvas_item(n)) {
 		ci->set_self_modulate(col);
 		ci->queue_redraw();
-	} else if (Light3D* lt = dynamic_cast<Light3D*>(n)) {
+	} else if (Light3D* lt = node_as_light_3d(n)) {
 		lt->set_color(col);
 	} else if (MeshInstance3D* mi = _find_first_mesh_instance3d(n)) {
 		_make_or_update_pbr_mat(mi, col, 0.42f, 0.08f, Color(), 1.0f, false);
@@ -5098,11 +5098,11 @@ static int _l_node_set_size(LuaStatePtr L)
 	Node* n = _extract_node(L, 1);
 	float w = (float)_vlua_tonumber(L, 2, 64.0);
 	float h = (float)_vlua_tonumber(L, 3, w);
-	if (Control* ctrl = dynamic_cast<Control*>(n)) {
+	if (Control* ctrl = node_as_control(n)) {
 		ctrl->set_size(Size2(w, h));
-	} else if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+	} else if (CanvasItem* ci = node_as_canvas_item(n)) {
 		ci->set_custom_draw_size(Size2(w, h));
-		if (!ci->draw_callback && !dynamic_cast<Sprite2D*>(ci)) {
+		if (!ci->draw_callback && !node_as_sprite_2d(ci)) {
 			ci->draw_callback = &_draw_lua_colored_box2d;
 		}
 		ci->queue_redraw();
@@ -5118,7 +5118,7 @@ static int _l_node_set_size(LuaStatePtr L)
 
 static int _l_node_set_z_index(LuaStatePtr L)
 {
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1))) {
+	if (CanvasItem* ci = node_as_canvas_item(_extract_node(L, 1))) {
 		ci->set_z_index((int)_vlua_tonumber(L, 2, 0.0));
 	}
 	return 0;
@@ -5126,7 +5126,7 @@ static int _l_node_set_z_index(LuaStatePtr L)
 
 static int _l_node_queue_redraw(LuaStatePtr L)
 {
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1))) {
+	if (CanvasItem* ci = node_as_canvas_item(_extract_node(L, 1))) {
 		ci->queue_redraw();
 	}
 	return 0;
@@ -5134,7 +5134,7 @@ static int _l_node_queue_redraw(LuaStatePtr L)
 
 static int _l_node_draw_rect(LuaStatePtr L)
 {
-	CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1));
+	CanvasItem* ci = node_as_canvas_item(_extract_node(L, 1));
 	if (!ci) {
 		return 0;
 	}
@@ -5155,7 +5155,7 @@ static int _l_node_draw_rect(LuaStatePtr L)
 
 static int _l_node_draw_circle(LuaStatePtr L)
 {
-	CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1));
+	CanvasItem* ci = node_as_canvas_item(_extract_node(L, 1));
 	if (!ci) {
 		return 0;
 	}
@@ -5173,7 +5173,7 @@ static int _l_node_draw_circle(LuaStatePtr L)
 
 static int _l_node_draw_line(LuaStatePtr L)
 {
-	CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1));
+	CanvasItem* ci = node_as_canvas_item(_extract_node(L, 1));
 	if (!ci) {
 		return 0;
 	}
@@ -5191,7 +5191,7 @@ static int _l_node_draw_line(LuaStatePtr L)
 
 static int _l_node_draw_text(LuaStatePtr L)
 {
-	CanvasItem* ci = dynamic_cast<CanvasItem*>(_extract_node(L, 1));
+	CanvasItem* ci = node_as_canvas_item(_extract_node(L, 1));
 	if (!ci || !ThemeDB::is_initialized()) {
 		return 0;
 	}
@@ -5215,14 +5215,14 @@ static int _l_node_draw_text(LuaStatePtr L)
 static int _l_node_get_velocity(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
-	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+	if (PhysicsBody3D* b3 = node_as_physics_body_3d(n)) {
 		Vector3 v = b3->get_velocity();
 		fn_lua_pushnumber(L, v.x);
 		fn_lua_pushnumber(L, v.y);
 		fn_lua_pushnumber(L, v.z);
 		return 3;
 	}
-	if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+	if (PhysicsBody2D* b2 = node_as_physics_body_2d(n)) {
 		Vector2 v = b2->get_velocity();
 		fn_lua_pushnumber(L, v.x);
 		fn_lua_pushnumber(L, v.y);
@@ -5239,9 +5239,9 @@ static int _l_node_set_velocity(LuaStatePtr L)
 	float vx = (float)_vlua_tonumber(L, 2, 0.0);
 	float vy = (float)_vlua_tonumber(L, 3, 0.0);
 	float vz = (float)_vlua_tonumber(L, 4, 0.0);
-	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+	if (PhysicsBody3D* b3 = node_as_physics_body_3d(n)) {
 		b3->set_velocity(Vector3(vx, vy, vz));
-	} else if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+	} else if (PhysicsBody2D* b2 = node_as_physics_body_2d(n)) {
 		b2->set_velocity(Vector2(vx, vy));
 	}
 	return 0;
@@ -5251,9 +5251,9 @@ static int _l_node_move_and_slide(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
 	bool collided = false;
-	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+	if (PhysicsBody3D* b3 = node_as_physics_body_3d(n)) {
 		collided = b3->move_and_slide();
-	} else if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+	} else if (PhysicsBody2D* b2 = node_as_physics_body_2d(n)) {
 		collided = b2->move_and_slide();
 	}
 	fn_lua_pushboolean(L, collided ? 1 : 0);
@@ -5264,9 +5264,9 @@ static int _l_node_is_on_floor(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
 	bool on_floor = false;
-	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+	if (PhysicsBody3D* b3 = node_as_physics_body_3d(n)) {
 		on_floor = b3->is_on_floor();
-	} else if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+	} else if (PhysicsBody2D* b2 = node_as_physics_body_2d(n)) {
 		on_floor = b2->is_on_floor();
 	}
 	fn_lua_pushboolean(L, on_floor ? 1 : 0);
@@ -5277,9 +5277,9 @@ static int _l_node_is_on_wall(LuaStatePtr L)
 {
 	Node* n = _extract_node(L, 1);
 	bool on_wall = false;
-	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+	if (PhysicsBody3D* b3 = node_as_physics_body_3d(n)) {
 		on_wall = b3->is_on_wall();
-	} else if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+	} else if (PhysicsBody2D* b2 = node_as_physics_body_2d(n)) {
 		on_wall = b2->is_on_wall();
 	}
 	fn_lua_pushboolean(L, on_wall ? 1 : 0);
@@ -5292,9 +5292,9 @@ static int _l_node_apply_force(LuaStatePtr L)
 	float fx = (float)_vlua_tonumber(L, 2, 0.0);
 	float fy = (float)_vlua_tonumber(L, 3, 0.0);
 	float fz = (float)_vlua_tonumber(L, 4, 0.0);
-	if (PhysicsBody3D* b3 = dynamic_cast<PhysicsBody3D*>(n)) {
+	if (PhysicsBody3D* b3 = node_as_physics_body_3d(n)) {
 		b3->apply_central_force(Vector3(fx, fy, fz));
-	} else if (PhysicsBody2D* b2 = dynamic_cast<PhysicsBody2D*>(n)) {
+	} else if (PhysicsBody2D* b2 = node_as_physics_body_2d(n)) {
 		b2->apply_central_force(Vector2(fx, fy));
 	}
 	return 0;
@@ -6082,7 +6082,7 @@ static void _ensure_project_overlay_node(Window* p_root)
 		return;
 	}
 
-	Node2D* overlay = dynamic_cast<Node2D*>(_resolve_node_handle(s_overlay_node_handle));
+	Node2D* overlay = node_as_node_2d(_resolve_node_handle(s_overlay_node_handle));
 	if (!overlay) {
 		overlay = memnew(Node2D);
 		overlay->set_name("LuaOverlay2D");
@@ -6205,7 +6205,7 @@ static void _clear_previous_project_spawns()
 {
 	for (uint32_t i = 0; i < s_project_spawned_handles.size(); i++) {
 		Node* n = _resolve_node_handle(s_project_spawned_handles[i]);
-		if (n && !dynamic_cast<Window*>(n)) {
+		if (n && !node_as_window(n)) {
 			if (n->get_parent()) {
 				n->get_parent()->remove_child(n);
 			}
@@ -6370,7 +6370,7 @@ void process_tick(double p_delta)
 	s_elapsed_time += p_delta;
 	if (s_project_script_loaded) {
 		_call_optional_global_dt("process", "_process", p_delta);
-		if (Node2D* ov = dynamic_cast<Node2D*>(_resolve_node_handle(s_overlay_node_handle))) {
+		if (Node2D* ov = node_as_node_2d(_resolve_node_handle(s_overlay_node_handle))) {
 			ov->queue_redraw();
 		}
 	}
@@ -6508,7 +6508,7 @@ static bool _compile_node_instance_methods(uint64_t p_handle, const String& p_la
 		}
 
 		// Hook CanvasItem draw_callback if node script defines draw / _draw
-		if (CanvasItem* ci = dynamic_cast<CanvasItem*>(node)) {
+		if (CanvasItem* ci = node_as_canvas_item(node)) {
 			fn_lua_getfield(s_vm, self_idx, "draw");
 			bool has_draw = (fn_lua_type(s_vm, -1) == VLUA_TFUNCTION);
 			_vlua_pop(s_vm, 1);
@@ -6651,7 +6651,7 @@ void notify_node(Node* p_node, int p_what, double p_delta)
 
 	if (p_what == Node::NOTIFICATION_PROCESS) {
 		_call_node_instance_method(*hp, "process", "_process", true, p_delta);
-		if (CanvasItem* ci = dynamic_cast<CanvasItem*>(p_node)) {
+		if (CanvasItem* ci = node_as_canvas_item(p_node)) {
 			if (ci->draw_callback == &_draw_lua_node_instance) {
 				ci->queue_redraw();
 			}
@@ -6708,8 +6708,21 @@ void on_node_destroyed(Node*) {}
 
 namespace VoltaireCApi
 {
-using DrawCbEntry = std::tuple<VltrDraw2DFn, void*>;
-using InputCbEntry = std::tuple<VltrKeyEventFn, VltrMouseButtonEventFn, VltrMouseMotionEventFn, void*>;
+// Per-node 2D immediate draw callback registration for the C99 ABI.
+struct DrawCbEntry
+{
+	VltrDraw2DFn draw_fn = nullptr;
+	void* user_data = nullptr;
+};
+
+// Per-node keyboard and mouse event callback registration for the C99 ABI.
+struct InputCbEntry
+{
+	VltrKeyEventFn key_fn = nullptr;
+	VltrMouseButtonEventFn mouse_button_fn = nullptr;
+	VltrMouseMotionEventFn mouse_motion_fn = nullptr;
+	void* user_data = nullptr;
+};
 
 static uint64_t s_next_node_handle = 1;
 static uint64_t s_next_res_handle = 1;
@@ -6794,8 +6807,8 @@ static void _c_canvas_draw_thunk(CanvasItem* p_item)
 		return;
 	}
 	const DrawCbEntry* cb = s_draw_callbacks.getptr(*hp);
-	if (cb && std::get<0>(*cb)) {
-		std::get<0>(*cb)(*hp, std::get<1>(*cb));
+	if (cb && cb->draw_fn) {
+		cb->draw_fn(*hp, cb->user_data);
 	}
 }
 
@@ -6813,20 +6826,20 @@ static void _c_node_input_thunk(Node* p_node, const InputEvent& p_ev, void* p_ud
 	if (!cb) {
 		return;
 	}
-	void* user_data = std::get<3>(*cb);
+	void* user_data = cb->user_data;
 	if (p_ev.type == InputEventType::KEY) {
-		if (VltrKeyEventFn kfn = std::get<0>(*cb)) {
+		if (VltrKeyEventFn kfn = cb->key_fn) {
 			int32_t kc = static_cast<int32_t>(
 				(p_ev.key.keycode != Key::NONE) ? p_ev.key.keycode : p_ev.key.physical_keycode);
 			kfn(kc, p_ev.pressed, p_ev.key.echo, user_data);
 		}
 	} else if (p_ev.type == InputEventType::MOUSE_BUTTON) {
-		if (VltrMouseButtonEventFn bfn = std::get<1>(*cb)) {
+		if (VltrMouseButtonEventFn bfn = cb->mouse_button_fn) {
 			bfn(static_cast<int32_t>(p_ev.mouse_button.button_index), p_ev.pressed,
 				p_ev.mouse_button.position.x, p_ev.mouse_button.position.y, user_data);
 		}
 	} else if (p_ev.type == InputEventType::MOUSE_MOTION) {
-		if (VltrMouseMotionEventFn mfn = std::get<2>(*cb)) {
+		if (VltrMouseMotionEventFn mfn = cb->mouse_motion_fn) {
 			mfn(p_ev.mouse_motion.position.x, p_ev.mouse_motion.position.y,
 				p_ev.mouse_motion.relative.x, p_ev.mouse_motion.relative.y, user_data);
 		}
@@ -6969,12 +6982,12 @@ VLTR_API void vltr_node_set_key_callback(VltrNode node, VltrKeyEventFn fn, void*
 	if (!n) {
 		return;
 	}
-	VoltaireCApi::InputCbEntry entry(nullptr, nullptr, nullptr, user_data);
+	VoltaireCApi::InputCbEntry entry;
 	if (const VoltaireCApi::InputCbEntry* prev = VoltaireCApi::s_input_callbacks.getptr(node)) {
 		entry = *prev;
 	}
-	std::get<0>(entry) = fn;
-	std::get<3>(entry) = user_data;
+	entry.key_fn = fn;
+	entry.user_data = user_data;
 	VoltaireCApi::s_input_callbacks[node] = entry;
 	n->set_input_callback(&VoltaireCApi::_c_node_input_thunk, nullptr);
 }
@@ -6986,13 +6999,13 @@ VLTR_API void vltr_node_set_mouse_callbacks(
 	if (!n) {
 		return;
 	}
-	VoltaireCApi::InputCbEntry entry(nullptr, nullptr, nullptr, user_data);
+	VoltaireCApi::InputCbEntry entry;
 	if (const VoltaireCApi::InputCbEntry* prev = VoltaireCApi::s_input_callbacks.getptr(node)) {
 		entry = *prev;
 	}
-	std::get<1>(entry) = button_fn;
-	std::get<2>(entry) = motion_fn;
-	std::get<3>(entry) = user_data;
+	entry.mouse_button_fn = button_fn;
+	entry.mouse_motion_fn = motion_fn;
+	entry.user_data = user_data;
 	VoltaireCApi::s_input_callbacks[node] = entry;
 	n->set_input_callback(&VoltaireCApi::_c_node_input_thunk, nullptr);
 }
@@ -7094,9 +7107,9 @@ VLTR_API void vltr_node_set_visible(VltrNode node, bool visible)
 	if (!n) {
 		return;
 	}
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		n3->set_visible(visible);
-	} else if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+	} else if (CanvasItem* ci = node_as_canvas_item(n)) {
 		ci->set_visible(visible);
 	}
 }
@@ -7107,10 +7120,10 @@ VLTR_API bool vltr_node_is_visible(VltrNode node)
 	if (!n) {
 		return false;
 	}
-	if (Node3D* n3 = dynamic_cast<Node3D*>(n)) {
+	if (Node3D* n3 = node_as_node_3d(n)) {
 		return n3->is_visible();
 	}
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(n)) {
+	if (CanvasItem* ci = node_as_canvas_item(n)) {
 		return ci->is_visible();
 	}
 	return true;
@@ -7136,7 +7149,7 @@ VLTR_API VltrNode vltr_node2d_create(const char* name, VltrNode parent)
 
 VLTR_API void vltr_node2d_set_position(VltrNode node, float x, float y)
 {
-	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node2D* n = node_as_node_2d(VoltaireCApi::resolve_node(node))) {
 		n->set_position(Point2(x, y));
 	}
 }
@@ -7144,7 +7157,7 @@ VLTR_API void vltr_node2d_set_position(VltrNode node, float x, float y)
 VLTR_API void vltr_node2d_get_position(VltrNode node, float* r_x, float* r_y)
 {
 	Point2 p;
-	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node2D* n = node_as_node_2d(VoltaireCApi::resolve_node(node))) {
 		p = n->get_position();
 	}
 	if (r_x) *r_x = p.x;
@@ -7153,7 +7166,7 @@ VLTR_API void vltr_node2d_get_position(VltrNode node, float* r_x, float* r_y)
 
 VLTR_API void vltr_node2d_set_global_position(VltrNode node, float x, float y)
 {
-	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node2D* n = node_as_node_2d(VoltaireCApi::resolve_node(node))) {
 		n->set_global_position(Point2(x, y));
 	}
 }
@@ -7161,7 +7174,7 @@ VLTR_API void vltr_node2d_set_global_position(VltrNode node, float x, float y)
 VLTR_API void vltr_node2d_get_global_position(VltrNode node, float* r_x, float* r_y)
 {
 	Point2 p;
-	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node2D* n = node_as_node_2d(VoltaireCApi::resolve_node(node))) {
 		p = n->get_global_position();
 	}
 	if (r_x) *r_x = p.x;
@@ -7170,14 +7183,14 @@ VLTR_API void vltr_node2d_get_global_position(VltrNode node, float* r_x, float* 
 
 VLTR_API void vltr_node2d_set_rotation(VltrNode node, float radians)
 {
-	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node2D* n = node_as_node_2d(VoltaireCApi::resolve_node(node))) {
 		n->set_rotation(radians);
 	}
 }
 
 VLTR_API float vltr_node2d_get_rotation(VltrNode node)
 {
-	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node2D* n = node_as_node_2d(VoltaireCApi::resolve_node(node))) {
 		return n->get_rotation();
 	}
 	return 0.0f;
@@ -7185,26 +7198,29 @@ VLTR_API float vltr_node2d_get_rotation(VltrNode node)
 
 VLTR_API void vltr_node2d_set_scale(VltrNode node, float sx, float sy)
 {
-	if (Node2D* n = dynamic_cast<Node2D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node2D* n = node_as_node_2d(VoltaireCApi::resolve_node(node))) {
 		n->set_scale(Size2(sx, sy));
 	}
 }
 
 VLTR_API void vltr_node2d_set_z_index(VltrNode node, int32_t z_index)
 {
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(node))) {
+	if (CanvasItem* ci = node_as_canvas_item(VoltaireCApi::resolve_node(node))) {
 		ci->set_z_index(z_index);
 	}
 }
 
 VLTR_API void vltr_node2d_set_draw_callback(VltrNode node, VltrDraw2DFn fn, void* user_data)
 {
-	CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(node));
+	CanvasItem* ci = node_as_canvas_item(VoltaireCApi::resolve_node(node));
 	if (!ci) {
 		return;
 	}
 	if (fn) {
-		VoltaireCApi::s_draw_callbacks[node] = VoltaireCApi::DrawCbEntry(fn, user_data);
+		VoltaireCApi::DrawCbEntry entry;
+		entry.draw_fn = fn;
+		entry.user_data = user_data;
+		VoltaireCApi::s_draw_callbacks[node] = entry;
 		ci->draw_callback = &VoltaireCApi::_c_canvas_draw_thunk;
 		ci->queue_redraw();
 	} else {
@@ -7216,7 +7232,7 @@ VLTR_API void vltr_node2d_set_draw_callback(VltrNode node, VltrDraw2DFn fn, void
 
 VLTR_API void vltr_node2d_queue_redraw(VltrNode node)
 {
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(node))) {
+	if (CanvasItem* ci = node_as_canvas_item(VoltaireCApi::resolve_node(node))) {
 		ci->queue_redraw();
 	}
 }
@@ -7224,7 +7240,7 @@ VLTR_API void vltr_node2d_queue_redraw(VltrNode node)
 VLTR_API void vltr_draw_rect(VltrNode canvas, float x, float y, float w, float h,
 	float r, float g, float b, float a, bool filled, float stroke_width)
 {
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(canvas))) {
+	if (CanvasItem* ci = node_as_canvas_item(VoltaireCApi::resolve_node(canvas))) {
 		ci->draw_rect(Rect2(Point2(x, y), Size2(w, h)), Color(r, g, b, a), filled, filled ? -1.0f : stroke_width);
 	}
 }
@@ -7232,7 +7248,7 @@ VLTR_API void vltr_draw_rect(VltrNode canvas, float x, float y, float w, float h
 VLTR_API void vltr_draw_circle(VltrNode canvas, float x, float y, float radius,
 	float r, float g, float b, float a)
 {
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(canvas))) {
+	if (CanvasItem* ci = node_as_canvas_item(VoltaireCApi::resolve_node(canvas))) {
 		ci->draw_circle(Point2(x, y), radius, Color(r, g, b, a));
 	}
 }
@@ -7240,7 +7256,7 @@ VLTR_API void vltr_draw_circle(VltrNode canvas, float x, float y, float radius,
 VLTR_API void vltr_draw_line(VltrNode canvas, float x1, float y1, float x2, float y2,
 	float r, float g, float b, float a, float width)
 {
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(canvas))) {
+	if (CanvasItem* ci = node_as_canvas_item(VoltaireCApi::resolve_node(canvas))) {
 		ci->draw_line(Point2(x1, y1), Point2(x2, y2), Color(r, g, b, a), width);
 	}
 }
@@ -7251,7 +7267,7 @@ VLTR_API void vltr_draw_text(VltrNode canvas, float x, float y, const char* utf8
 	if (!utf8_text) {
 		return;
 	}
-	CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(canvas));
+	CanvasItem* ci = node_as_canvas_item(VoltaireCApi::resolve_node(canvas));
 	Ref<Font> font = ThemeDB::is_initialized() ? ThemeDB::get_fallback_font() : Ref<Font>();
 	if (ci && font.is_valid()) {
 		ci->draw_string(font.ptr(), Point2(x, y), String::utf8(utf8_text),
@@ -7262,7 +7278,7 @@ VLTR_API void vltr_draw_text(VltrNode canvas, float x, float y, const char* utf8
 VLTR_API void vltr_draw_texture_rect(VltrNode canvas, VltrResource texture,
 	float x, float y, float w, float h, float r, float g, float b, float a)
 {
-	CanvasItem* ci = dynamic_cast<CanvasItem*>(VoltaireCApi::resolve_node(canvas));
+	CanvasItem* ci = node_as_canvas_item(VoltaireCApi::resolve_node(canvas));
 	Ref<Texture2D> tex = VoltaireCApi::resolve_resource(texture);
 	if (ci && tex.is_valid()) {
 		ci->draw_texture_rect(tex.ptr(), Rect2(Point2(x, y), Size2(w, h)), false, Color(r, g, b, a));
@@ -7333,7 +7349,7 @@ VLTR_API VltrNode vltr_body2d_create_circle(const char* name, int32_t body_mode,
 
 VLTR_API void vltr_body2d_set_velocity(VltrNode body, float vx, float vy)
 {
-	if (PhysicsBody2D* b = dynamic_cast<PhysicsBody2D*>(VoltaireCApi::resolve_node(body))) {
+	if (PhysicsBody2D* b = node_as_physics_body_2d(VoltaireCApi::resolve_node(body))) {
 		b->set_velocity(Vector2(vx, vy));
 	}
 }
@@ -7341,7 +7357,7 @@ VLTR_API void vltr_body2d_set_velocity(VltrNode body, float vx, float vy)
 VLTR_API void vltr_body2d_get_velocity(VltrNode body, float* r_vx, float* r_vy)
 {
 	Vector2 v;
-	if (PhysicsBody2D* b = dynamic_cast<PhysicsBody2D*>(VoltaireCApi::resolve_node(body))) {
+	if (PhysicsBody2D* b = node_as_physics_body_2d(VoltaireCApi::resolve_node(body))) {
 		v = b->get_velocity();
 	}
 	if (r_vx) *r_vx = v.x;
@@ -7350,7 +7366,7 @@ VLTR_API void vltr_body2d_get_velocity(VltrNode body, float* r_vx, float* r_vy)
 
 VLTR_API bool vltr_body2d_move_and_slide(VltrNode body)
 {
-	if (PhysicsBody2D* b = dynamic_cast<PhysicsBody2D*>(VoltaireCApi::resolve_node(body))) {
+	if (PhysicsBody2D* b = node_as_physics_body_2d(VoltaireCApi::resolve_node(body))) {
 		return b->move_and_slide();
 	}
 	return false;
@@ -7358,7 +7374,7 @@ VLTR_API bool vltr_body2d_move_and_slide(VltrNode body)
 
 VLTR_API bool vltr_body2d_is_on_floor(VltrNode body)
 {
-	if (PhysicsBody2D* b = dynamic_cast<PhysicsBody2D*>(VoltaireCApi::resolve_node(body))) {
+	if (PhysicsBody2D* b = node_as_physics_body_2d(VoltaireCApi::resolve_node(body))) {
 		return b->is_on_floor();
 	}
 	return false;
@@ -7375,7 +7391,7 @@ VLTR_API VltrNode vltr_node3d_create(const char* name, VltrNode parent)
 
 VLTR_API void vltr_node3d_set_position(VltrNode node, float x, float y, float z)
 {
-	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node3D* n = node_as_node_3d(VoltaireCApi::resolve_node(node))) {
 		n->set_position(Vector3(x, y, z));
 	}
 }
@@ -7383,7 +7399,7 @@ VLTR_API void vltr_node3d_set_position(VltrNode node, float x, float y, float z)
 VLTR_API void vltr_node3d_get_position(VltrNode node, float* r_x, float* r_y, float* r_z)
 {
 	Vector3 p;
-	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node3D* n = node_as_node_3d(VoltaireCApi::resolve_node(node))) {
 		p = n->get_position();
 	}
 	if (r_x) *r_x = p.x;
@@ -7393,7 +7409,7 @@ VLTR_API void vltr_node3d_get_position(VltrNode node, float* r_x, float* r_y, fl
 
 VLTR_API void vltr_node3d_set_global_position(VltrNode node, float x, float y, float z)
 {
-	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node3D* n = node_as_node_3d(VoltaireCApi::resolve_node(node))) {
 		n->set_global_position(Vector3(x, y, z));
 	}
 }
@@ -7401,7 +7417,7 @@ VLTR_API void vltr_node3d_set_global_position(VltrNode node, float x, float y, f
 VLTR_API void vltr_node3d_get_global_position(VltrNode node, float* r_x, float* r_y, float* r_z)
 {
 	Vector3 p;
-	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node3D* n = node_as_node_3d(VoltaireCApi::resolve_node(node))) {
 		p = n->get_global_position();
 	}
 	if (r_x) *r_x = p.x;
@@ -7411,7 +7427,7 @@ VLTR_API void vltr_node3d_get_global_position(VltrNode node, float* r_x, float* 
 
 VLTR_API void vltr_node3d_set_rotation(VltrNode node, float rx, float ry, float rz)
 {
-	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node3D* n = node_as_node_3d(VoltaireCApi::resolve_node(node))) {
 		n->set_rotation(Vector3(rx, ry, rz));
 	}
 }
@@ -7419,7 +7435,7 @@ VLTR_API void vltr_node3d_set_rotation(VltrNode node, float rx, float ry, float 
 VLTR_API void vltr_node3d_get_rotation(VltrNode node, float* r_rx, float* r_ry, float* r_rz)
 {
 	Vector3 r;
-	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node3D* n = node_as_node_3d(VoltaireCApi::resolve_node(node))) {
 		r = n->get_rotation();
 	}
 	if (r_rx) *r_rx = r.x;
@@ -7429,7 +7445,7 @@ VLTR_API void vltr_node3d_get_rotation(VltrNode node, float* r_rx, float* r_ry, 
 
 VLTR_API void vltr_node3d_set_scale(VltrNode node, float sx, float sy, float sz)
 {
-	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node3D* n = node_as_node_3d(VoltaireCApi::resolve_node(node))) {
 		n->set_scale(Vector3(sx, sy, sz));
 	}
 }
@@ -7437,7 +7453,7 @@ VLTR_API void vltr_node3d_set_scale(VltrNode node, float sx, float sy, float sz)
 VLTR_API void vltr_node3d_look_at_from(VltrNode node,
 	float eye_x, float eye_y, float eye_z, float target_x, float target_y, float target_z)
 {
-	if (Node3D* n = dynamic_cast<Node3D*>(VoltaireCApi::resolve_node(node))) {
+	if (Node3D* n = node_as_node_3d(VoltaireCApi::resolve_node(node))) {
 		n->look_at_from_position(Vector3(eye_x, eye_y, eye_z), Vector3(target_x, target_y, target_z));
 	}
 }
@@ -7475,7 +7491,7 @@ VLTR_API VltrNode vltr_camera3d_create(const char* name,
 
 VLTR_API void vltr_camera3d_set_current(VltrNode camera, bool current)
 {
-	if (Camera3D* cam = dynamic_cast<Camera3D*>(VoltaireCApi::resolve_node(camera))) {
+	if (Camera3D* cam = node_as_camera_3d(VoltaireCApi::resolve_node(camera))) {
 		if (current) {
 			cam->make_current();
 		} else {
@@ -7509,7 +7525,7 @@ VLTR_API VltrNode vltr_light3d_create_omni(const char* name,
 
 VLTR_API void vltr_light3d_set_color_energy(VltrNode light, float r, float g, float b, float energy)
 {
-	if (Light3D* l = dynamic_cast<Light3D*>(VoltaireCApi::resolve_node(light))) {
+	if (Light3D* l = node_as_light_3d(VoltaireCApi::resolve_node(light))) {
 		l->set_color(Color(r, g, b, 1.0f));
 		l->set_param(Light3D::PARAM_ENERGY, energy);
 	}
@@ -7558,11 +7574,11 @@ static void _apply_material_to_node3d(Node* p_node, const Ref<StandardMaterial3D
 	if (!p_node) {
 		return;
 	}
-	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
 		mi->set_material_override(p_mat);
 	}
 	for (int i = 0; i < p_node->get_child_count(false); i++) {
-		if (MeshInstance3D* child_mi = dynamic_cast<MeshInstance3D*>(p_node->get_child(i, false))) {
+		if (MeshInstance3D* child_mi = node_as_mesh_instance_3d(p_node->get_child(i, false))) {
 			child_mi->set_material_override(p_mat);
 		}
 	}
@@ -7720,7 +7736,7 @@ VLTR_API VltrNode vltr_body3d_create_capsule(const char* name, int32_t body_mode
 
 VLTR_API void vltr_body3d_set_velocity(VltrNode body, float vx, float vy, float vz)
 {
-	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+	if (PhysicsBody3D* b = node_as_physics_body_3d(VoltaireCApi::resolve_node(body))) {
 		b->set_velocity(Vector3(vx, vy, vz));
 	}
 }
@@ -7728,7 +7744,7 @@ VLTR_API void vltr_body3d_set_velocity(VltrNode body, float vx, float vy, float 
 VLTR_API void vltr_body3d_get_velocity(VltrNode body, float* r_vx, float* r_vy, float* r_vz)
 {
 	Vector3 v;
-	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+	if (PhysicsBody3D* b = node_as_physics_body_3d(VoltaireCApi::resolve_node(body))) {
 		v = b->get_velocity();
 	}
 	if (r_vx) *r_vx = v.x;
@@ -7738,7 +7754,7 @@ VLTR_API void vltr_body3d_get_velocity(VltrNode body, float* r_vx, float* r_vy, 
 
 VLTR_API bool vltr_body3d_move_and_slide(VltrNode body)
 {
-	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+	if (PhysicsBody3D* b = node_as_physics_body_3d(VoltaireCApi::resolve_node(body))) {
 		return b->move_and_slide();
 	}
 	return false;
@@ -7746,7 +7762,7 @@ VLTR_API bool vltr_body3d_move_and_slide(VltrNode body)
 
 VLTR_API bool vltr_body3d_is_on_floor(VltrNode body)
 {
-	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+	if (PhysicsBody3D* b = node_as_physics_body_3d(VoltaireCApi::resolve_node(body))) {
 		return b->is_on_floor();
 	}
 	return false;
@@ -7754,14 +7770,14 @@ VLTR_API bool vltr_body3d_is_on_floor(VltrNode body)
 
 VLTR_API void vltr_body3d_set_mass(VltrNode body, float mass)
 {
-	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+	if (PhysicsBody3D* b = node_as_physics_body_3d(VoltaireCApi::resolve_node(body))) {
 		b->set_mass(MAX(0.001f, mass));
 	}
 }
 
 VLTR_API void vltr_body3d_apply_impulse(VltrNode body, float ix, float iy, float iz)
 {
-	if (PhysicsBody3D* b = dynamic_cast<PhysicsBody3D*>(VoltaireCApi::resolve_node(body))) {
+	if (PhysicsBody3D* b = node_as_physics_body_3d(VoltaireCApi::resolve_node(body))) {
 		b->apply_central_impulse(Vector3(ix, iy, iz));
 	}
 }

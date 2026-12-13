@@ -8040,20 +8040,20 @@ void MIDIDriver::Parser::parse_fragment(uint8_t p_fragment)
 void MIDIDriver::add_connected_input(const String& p_name)
 {
 	if (data != nullptr) {
-		std::get<0>(*data).push_back(p_name);
+		data->connected_input_names.push_back(p_name);
 	}
 }
 
 void MIDIDriver::clear_connected_inputs()
 {
 	if (data != nullptr) {
-		std::get<0>(*data).clear();
+		data->connected_input_names.clear();
 	}
 }
 
 PackedStringArray MIDIDriver::get_connected_inputs()
 {
-	return data != nullptr ? std::get<0>(*data) : PackedStringArray();
+	return data != nullptr ? data->connected_input_names : PackedStringArray();
 }
 
 #include "core/os/mutex.hh"
@@ -8429,20 +8429,20 @@ String Time::get_datetime_string_from_system(bool p_utc, bool p_use_space)
 	const String format_string =
 		p_use_space ? "%04d-%02d-%02d %02d:%02d:%02d" : "%04d-%02d-%02dT%02d:%02d:%02d";
 	return vformat(
-		format_string, std::get<0>(dt), (uint8_t)std::get<1>(dt), std::get<2>(dt), std::get<4>(dt), std::get<5>(dt), std::get<6>(dt));
+		format_string, dt.year, (uint8_t)dt.month, dt.day, dt.hour, dt.minute, dt.second);
 }
 
 String Time::get_date_string_from_system(bool p_utc)
 {
 	OS::DateTime dt = OS::get_datetime(p_utc);
 	// Android is picky about the types passed to make Variant, so we need a cast.
-	return vformat("%04d-%02d-%02d", std::get<0>(dt), (uint8_t)std::get<1>(dt), std::get<2>(dt));
+	return vformat("%04d-%02d-%02d", dt.year, (uint8_t)dt.month, dt.day);
 }
 
 String Time::get_time_string_from_system(bool p_utc)
 {
 	OS::DateTime dt = OS::get_datetime(p_utc);
-	return vformat("%02d:%02d:%02d", std::get<4>(dt), std::get<5>(dt), std::get<6>(dt));
+	return vformat("%02d:%02d:%02d", dt.hour, dt.minute, dt.second);
 }
 
 double Time::get_unix_time_from_system() { return OS::get_unix_time(); }

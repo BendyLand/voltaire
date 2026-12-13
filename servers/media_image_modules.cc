@@ -2240,7 +2240,15 @@ enum DDSType {
 	DDST_ARRAY = 0x80,
 };
 
-using DDSFormatInfo = std::tuple<const char *, bool, uint32_t, uint32_t, Image::Format>;
+// Plain C descriptor for DirectDraw Surface (DDS) pixel/block formats.
+struct DDSFormatInfo
+{
+	const char *name;
+	bool compressed;
+	uint32_t divisor;
+	uint32_t block_size;
+	Image::Format format;
+};
 
 static const DDSFormatInfo dds_format_info[DDS_MAX] = {
 	{ "DXT1/BC1", true, 4, 8, Image::FORMAT_DXT1 },
@@ -2402,22 +2410,22 @@ static Ref<Image> _dds_load_layer(Ref<FileAccess> p_file, DDSFormat p_dds_format
 	uint32_t w = p_width;
 	uint32_t h = p_height;
 
-	if (std::get<1>(info)) {
+	if (info.compressed) {
 		// BC compressed.
-		w += w % std::get<2>(info);
-		h += h % std::get<2>(info);
+		w += w % info.divisor;
+		h += h % info.divisor;
 		if (w != p_width) {
 			WARN_PRINT(vformat("%s: DDS width '%d' is not divisible by %d. This is not allowed as "
 							   "per the DDS specification, attempting to load anyway.",
-				p_file->get_path(), p_width, std::get<2>(info)));
+				p_file->get_path(), p_width, info.divisor));
 		}
 		if (h != p_height) {
 			WARN_PRINT(vformat("%s: DDS height '%d' is not divisible by %d. This is not allowed as "
 							   "per the DDS specification, attempting to load anyway.",
-				p_file->get_path(), p_height, std::get<2>(info)));
+				p_file->get_path(), p_height, info.divisor));
 		}
 
-		uint32_t size = MAX(1u, (w + 3) / 4) * MAX(1u, (h + 3) / 4) * std::get<3>(info);
+		uint32_t size = MAX(1u, (w + 3) / 4) * MAX(1u, (h + 3) / 4) * info.block_size;
 
 		if (p_flags & DDSD_LINEARSIZE) {
 			ERR_FAIL_COND_V_MSG(size != p_pitch, Ref<Resource>(),
@@ -2434,7 +2442,7 @@ static Ref<Image> _dds_load_layer(Ref<FileAccess> p_file, DDSFormat p_dds_format
 			w = MAX(1u, w >> 1);
 			h = MAX(1u, h >> 1);
 
-			uint32_t bsize = MAX(1u, (w + 3) / 4) * MAX(1u, (h + 3) / 4) * std::get<3>(info);
+			uint32_t bsize = MAX(1u, (w + 3) / 4) * MAX(1u, (h + 3) / 4) * info.block_size;
 			size += bsize;
 		}
 
@@ -2445,12 +2453,12 @@ static Ref<Image> _dds_load_layer(Ref<FileAccess> p_file, DDSFormat p_dds_format
 	}
 	else {
 		// Generic uncompressed.
-		uint32_t size = p_width * p_height * std::get<3>(info);
+		uint32_t size = p_width * p_height * info.block_size;
 
 		for (uint32_t i = 1; i < p_mipmaps; i++) {
 			w = MAX(1u, w >> 1);
 			h = MAX(1u, h >> 1);
-			size += w * h * std::get<3>(info);
+			size += w * h * info.block_size;
 		}
 
 		// Calculate the space these formats will take up after decoding.
@@ -2668,7 +2676,7 @@ static Ref<Image> _dds_load_layer(Ref<FileAccess> p_file, DDSFormat p_dds_format
 		}
 	}
 
-	return memnew(Image(p_width, p_height, p_mipmaps > 1, std::get<4>(info), r_src_data));
+	return memnew(Image(p_width, p_height, p_mipmaps > 1, info.format, r_src_data));
 }
 
 static Vector<Ref<Image>> _dds_load_images(Ref<FileAccess> p_f, DDSFormat p_dds_format,
@@ -3426,10 +3434,10 @@ Vector<uint8_t> save_dds_buffer(const Ref<Image> &p_img) {
 	uint32_t depth = 1; // Default depth for 2D textures
 
 	uint32_t pitch;
-	if (std::get<1>(info)) {
-		pitch = ((MAX(std::get<2>(info), width) + std::get<2>(info) - 1) / std::get<2>(info)) * ((MAX(std::get<2>(info), height) + std::get<2>(info) - 1) / std::get<2>(info)) * std::get<3>(info);
+	if (info.compressed) {
+		pitch = ((MAX(info.divisor, width) + info.divisor - 1) / info.divisor) * ((MAX(info.divisor, height) + info.divisor - 1) / info.divisor) * info.block_size;
 	} else {
-		pitch = width * std::get<3>(info);
+		pitch = width * info.block_size;
 	}
 
 	stream_buffer->put_u32(pitch);
@@ -3500,7 +3508,7 @@ Vector<uint8_t> save_dds_buffer(const Ref<Image> &p_img) {
 		stream_buffer->put_u32(0); // A Bitmask
 	}
 
-	uint32_t caps1 = std::get<1>(info) ? DDSD_LINEARSIZE : DDSD_PITCH;
+	uint32_t caps1 = info.compressed ? DDSD_LINEARSIZE : DDSD_PITCH;
 	stream_buffer->put_u32(caps1);
 
 	stream_buffer->put_u32(0); // Caps2
@@ -3523,12 +3531,12 @@ Vector<uint8_t> save_dds_buffer(const Ref<Image> &p_img) {
 		uint32_t mip_height = MAX(1u, height >> mip_i);
 
 		uint32_t expected_size = 0;
-		if (std::get<1>(info)) {
-			uint32_t blocks_x = (mip_width + std::get<2>(info) - 1) / std::get<2>(info);
-			uint32_t blocks_y = (mip_height + std::get<2>(info) - 1) / std::get<2>(info);
-			expected_size = blocks_x * blocks_y * std::get<3>(info);
+		if (info.compressed) {
+			uint32_t blocks_x = (mip_width + info.divisor - 1) / info.divisor;
+			uint32_t blocks_y = (mip_height + info.divisor - 1) / info.divisor;
+			expected_size = blocks_x * blocks_y * info.block_size;
 		} else {
-			expected_size = mip_width * mip_height * std::get<3>(info);
+			expected_size = mip_width * mip_height * info.block_size;
 		}
 
 		if (needs_pixeldata_swap) {

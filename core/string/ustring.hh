@@ -569,7 +569,13 @@ extern void (*_print_func)(String);
 using PrintHandlerFunc = void (*)(
 	void* p_userdata, const String& p_string, bool p_error, bool p_rich);
 
-using PrintHandlerList = std::tuple<PrintHandlerFunc, void*, void*>;
+// Intrusive singly-linked list node for registered global print callbacks.
+struct PrintHandlerList
+{
+	PrintHandlerFunc printfunc = nullptr;
+	void* userdata = nullptr;
+	PrintHandlerList* next = nullptr;
+};
 
 void add_print_handler(PrintHandlerList* p_handler);
 void remove_print_handler(const PrintHandlerList* p_handler);

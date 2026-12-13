@@ -36,8 +36,6 @@
 #ifndef SERVERS_RENDERING_SERVER_TYPES_H
 #define SERVERS_RENDERING_SERVER_TYPES_H
 
-#include <functional>
-
 class Font;
 class Node;
 class StyleBox;
@@ -46,9 +44,18 @@ class ThemeContext;
 
 namespace ThemeDB
 {
-	typedef std::function<void(Node*, const String&, const String&)> ThemeItemSetter;
+	typedef void (*ThemeItemSetter)(Node*, const String&, const String&);
 
-	using ThemeItemBind = std::tuple<Theme::DataType, String, String, String, bool, ThemeItemSetter>;
+	// Plain C binding descriptor mapping a Control property to a Theme item and setter callback.
+	struct ThemeItemBind
+	{
+		Theme::DataType data_type = (Theme::DataType)0;
+		String class_name;
+		String item_name;
+		String type_name;
+		bool external = false;
+		ThemeItemSetter setter = nullptr;
+	};
 
 	struct Data
 	{

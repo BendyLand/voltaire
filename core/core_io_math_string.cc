@@ -2547,11 +2547,11 @@ ResourceUID::ID ResourceUID::create_id()
 {
 	while (true) {
 		ID id = INVALID_ID;
-		MutexLock lock(std::get<0>(*data));
+		MutexLock lock(data->mutex);
 		Error err = CryptoCore::generate_random((uint8_t*)&id, sizeof(id));
 		ERR_FAIL_COND_V(err != OK, INVALID_ID);
 		id &= 0x7FFFFFFFFFFFFFFF;
-		bool exists = std::get<1>(*data).has(id);
+		bool exists = data->unique_ids.has(id);
 		if (!exists) {
 			return id;
 		}
@@ -2570,8 +2570,8 @@ ResourceUID::ID ResourceUID::create_id_for_path(const String& p_path)
 		int64_t num2 = ((int64_t)rng.rand()) << 32;
 		id = (num1 | num2) & 0x7FFFFFFFFFFFFFFF;
 
-		MutexLock lock(std::get<0>(*data));
-		if (!std::get<1>(*data).has(id)) {
+		MutexLock lock(data->mutex);
+		if (!data->unique_ids.has(id)) {
 			break;
 		}
 	}
@@ -2580,50 +2580,50 @@ ResourceUID::ID ResourceUID::create_id_for_path(const String& p_path)
 
 bool ResourceUID::has_id(ID p_id)
 {
-	MutexLock l(std::get<0>(*data));
-	return std::get<1>(*data).has(p_id);
+	MutexLock l(data->mutex);
+	return data->unique_ids.has(p_id);
 }
 
 void ResourceUID::add_id(ID p_id, const String& p_path)
 {
-	MutexLock l(std::get<0>(*data));
-	ERR_FAIL_COND(std::get<1>(*data).has(p_id));
+	MutexLock l(data->mutex);
+	ERR_FAIL_COND(data->unique_ids.has(p_id));
 	Cache c;
 	c.first = p_path.utf8();
-	std::get<1>(*data)[p_id] = c;
-	if (std::get<2>(*data)) {
-		std::get<3>(*data)[c.first] = p_id;
+	data->unique_ids[p_id] = c;
+	if (data->reverse_cache_enabled) {
+		data->reverse_cache[c.first] = p_id;
 	}
-	std::get<5>(*data) = true;
+	data->changed = true;
 	// The cache was never loaded (probably does not exist), so assume that first ID initializes it.
-	std::get<6>(*data) = true;
+	data->initialized = true;
 }
 
 void ResourceUID::set_id(ID p_id, const String& p_path)
 {
-	MutexLock l(std::get<0>(*data));
-	ERR_FAIL_COND(!std::get<1>(*data).has(p_id));
+	MutexLock l(data->mutex);
+	ERR_FAIL_COND(!data->unique_ids.has(p_id));
 	CharString cs = p_path.utf8();
 	const char* update_ptr = cs.ptr();
-	const char* cached_ptr = std::get<1>(*data)[p_id].first.ptr();
+	const char* cached_ptr = data->unique_ids[p_id].first.ptr();
 	if (update_ptr == nullptr && cached_ptr == nullptr) {
 		return; // Both are empty strings.
 	}
 	if ((update_ptr == nullptr) != (cached_ptr == nullptr) || strcmp(update_ptr, cached_ptr) != 0) {
-		std::get<1>(*data)[p_id].first = cs;
-		std::get<1>(*data)[p_id].second = false; // changed
-		if (std::get<2>(*data)) {
-			std::get<3>(*data)[cs] = p_id;
+		data->unique_ids[p_id].first = cs;
+		data->unique_ids[p_id].second = false; // changed
+		if (data->reverse_cache_enabled) {
+			data->reverse_cache[cs] = p_id;
 		}
-		std::get<5>(*data) = true;
+		data->changed = true;
 	}
 }
 
 String ResourceUID::get_id_path(ID p_id)
 {
 	ERR_FAIL_COND_V_MSG(p_id == INVALID_ID, String(), "Invalid UID.");
-	MutexLock l(std::get<0>(*data));
-	const ResourceUID::Cache* cache = std::get<1>(*data).getptr(p_id);
+	MutexLock l(data->mutex);
+	const ResourceUID::Cache* cache = data->unique_ids.getptr(p_id);
 
 #if TOOLS_ENABLED
 	// On startup, the scan_for_uid_on_startup callback should be set and will
@@ -2633,12 +2633,12 @@ String ResourceUID::get_id_path(ID p_id)
 	//       once the first scan_for_uid is complete.
 	if (!cache && scan_for_uid_on_startup) {
 		scan_for_uid_on_startup();
-		cache = std::get<1>(*data).getptr(p_id);
+		cache = data->unique_ids.getptr(p_id);
 	}
 #endif
 
 	if (unlikely(!cache)) {
-		if (std::get<6>(*data)) {
+		if (data->initialized) {
 			ERR_PRINT(vformat("Unrecognized UID: \"%s\".", id_to_text(p_id)));
 		}
 		return String();
@@ -2649,7 +2649,7 @@ String ResourceUID::get_id_path(ID p_id)
 
 ResourceUID::ID ResourceUID::get_path_id(const String& p_path)
 {
-	const ID* id = std::get<3>(*data).getptr(p_path.utf8());
+	const ID* id = data->reverse_cache.getptr(p_path.utf8());
 	if (id) {
 		return *id;
 	}
@@ -2658,12 +2658,12 @@ ResourceUID::ID ResourceUID::get_path_id(const String& p_path)
 
 void ResourceUID::remove_id(ID p_id)
 {
-	MutexLock l(std::get<0>(*data));
-	ERR_FAIL_COND(!std::get<1>(*data).has(p_id));
-	if (std::get<2>(*data)) {
-		std::get<3>(*data).erase(std::get<1>(*data)[p_id].first);
+	MutexLock l(data->mutex);
+	ERR_FAIL_COND(!data->unique_ids.has(p_id));
+	if (data->reverse_cache_enabled) {
+		data->reverse_cache.erase(data->unique_ids[p_id].first);
 	}
-	std::get<1>(*data).erase(p_id);
+	data->unique_ids.erase(p_id);
 }
 
 String ResourceUID::uid_to_path(const String& p_uid)
@@ -2719,23 +2719,23 @@ Error ResourceUID::save_to_cache()
 		return ERR_CANT_OPEN;
 	}
 
-	MutexLock l(std::get<0>(*data));
+	MutexLock l(data->mutex);
 
 	Vector<Pair<ID, String>> entries;
-	entries.reserve(std::get<1>(*data).size());
-	std::get<4>(*data) = 0;
+	entries.reserve(data->unique_ids.size());
+	data->cache_entries = 0;
 
-	for (KeyValue<ID, Cache>& E : std::get<1>(*data)) {
+	for (KeyValue<ID, Cache>& E : data->unique_ids) {
 		entries.push_back(
 			Pair<ID, String>(E.key, String::utf8(E.value.first.ptr(), E.value.first.length())));
 		E.value.second = true;
-		std::get<4>(*data)++;
+		data->cache_entries++;
 	}
 
 	Vector<uint8_t> encoded_data = encode_binary_cache(entries);
 	f->store_buffer(encoded_data.ptr(), encoded_data.size());
 
-	std::get<5>(*data) = false;
+	data->changed = false;
 	return OK;
 }
 
@@ -2746,12 +2746,12 @@ Error ResourceUID::load_from_cache(bool p_reset)
 		return ERR_CANT_OPEN;
 	}
 
-	MutexLock l(std::get<0>(*data));
+	MutexLock l(data->mutex);
 	if (p_reset) {
-		if (std::get<2>(*data)) {
-			std::get<3>(*data).clear();
+		if (data->reverse_cache_enabled) {
+			data->reverse_cache.clear();
 		}
-		std::get<1>(*data).clear();
+		data->unique_ids.clear();
 	}
 
 	uint32_t entry_count = f->get_32();
@@ -2766,31 +2766,31 @@ Error ResourceUID::load_from_cache(bool p_reset)
 		ERR_FAIL_COND_V(rl != len, ERR_FILE_CORRUPT);
 
 		c.second = true;
-		std::get<1>(*data)[id] = c;
-		if (std::get<2>(*data)) {
-			std::get<3>(*data)[c.first] = id;
+		data->unique_ids[id] = c;
+		if (data->reverse_cache_enabled) {
+			data->reverse_cache[c.first] = id;
 		}
 	}
 
-	std::get<4>(*data) = entry_count;
-	std::get<5>(*data) = false;
-	std::get<6>(*data) = true;
+	data->cache_entries = entry_count;
+	data->changed = false;
+	data->initialized = true;
 	return OK;
 }
 
 Error ResourceUID::update_cache()
 {
-	if (!std::get<5>(*data)) {
+	if (!data->changed) {
 		return OK;
 	}
 
-	if (std::get<4>(*data) == 0) {
+	if (data->cache_entries == 0) {
 		return save_to_cache();
 	}
-	MutexLock l(std::get<0>(*data));
+	MutexLock l(data->mutex);
 
 	Ref<FileAccess> f;
-	for (KeyValue<ID, Cache>& E : std::get<1>(*data)) {
+	for (KeyValue<ID, Cache>& E : data->unique_ids) {
 		if (!E.value.second) {
 			if (f.is_null()) {
 				f = FileAccess::open(get_cache_file(), FileAccess::READ_WRITE); // Append.
@@ -2804,16 +2804,16 @@ Error ResourceUID::update_cache()
 			f->store_32(s);
 			f->store_buffer((const uint8_t*)E.value.first.ptr(), s);
 			E.value.second = true;
-			std::get<4>(*data)++;
+			data->cache_entries++;
 		}
 	}
 
 	if (f.is_valid()) {
 		f->seek(0);
-		f->store_32(std::get<4>(*data)); // update amount of entries
+		f->store_32(data->cache_entries); // update amount of entries
 	}
 
-	std::get<5>(*data) = false;
+	data->changed = false;
 
 	return OK;
 }
@@ -2847,12 +2847,12 @@ String ResourceUID::get_path_from_cache(Ref<FileAccess>& p_cache_file, const Str
 
 void ResourceUID::clear()
 {
-	std::get<4>(*data) = 0;
-	if (std::get<2>(*data)) {
-		std::get<3>(*data).clear();
+	data->cache_entries = 0;
+	if (data->reverse_cache_enabled) {
+		data->reverse_cache.clear();
 	}
-	std::get<1>(*data).clear();
-	std::get<5>(*data) = false;
+	data->unique_ids.clear();
+	data->changed = false;
 }
 
 void ResourceUID::initialize()
@@ -3204,12 +3204,12 @@ String Resource::generate_scene_unique_id()
 	if (unique_id_gen.get_seed() == 0) {
 		OS::DateTime dt = OS::get_datetime();
 		uint32_t hash = hash_murmur3_one_32(OS::get_ticks_usec());
-		hash = hash_murmur3_one_32(std::get<0>(dt), hash);
-		hash = hash_murmur3_one_32(std::get<1>(dt), hash);
-		hash = hash_murmur3_one_32(std::get<2>(dt), hash);
-		hash = hash_murmur3_one_32(std::get<4>(dt), hash);
-		hash = hash_murmur3_one_32(std::get<5>(dt), hash);
-		hash = hash_murmur3_one_32(std::get<6>(dt), hash);
+		hash = hash_murmur3_one_32(dt.year, hash);
+		hash = hash_murmur3_one_32(dt.month, hash);
+		hash = hash_murmur3_one_32(dt.day, hash);
+		hash = hash_murmur3_one_32(dt.hour, hash);
+		hash = hash_murmur3_one_32(dt.minute, hash);
+		hash = hash_murmur3_one_32(dt.second, hash);
 		hash = hash_murmur3_one_32(Math::rand(), hash);
 		unique_id_gen.seed(hash);
 	}

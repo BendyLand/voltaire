@@ -521,7 +521,7 @@ void AudioServer::_driver_process(int p_frames, int32_t* p_buffer)
 		int from_buf = p_frames - todo;
 
 		// master master, send to output
-		int cs = std::get<5>(*master).size();
+		int cs = master->channels.size();
 
 		// Take away 1 from the stride, as we are manually incrementing by 1 for stereo.
 		uintptr_t stride_minus_one = (cs * 2) - 1;
@@ -531,11 +531,11 @@ void AudioServer::_driver_process(int p_frames, int32_t* p_buffer)
 			int32_t* dest = &p_buffer[from_buf * (cs * 2) + (k * 2)];
 
 #ifdef DEBUG_ENABLED
-			if (!data->debug_mute && std::get<1>(std::get<5>(*master)[k])) {
+			if (!data->debug_mute && master->channels[k].active) {
 #else
-			if (std::get<1>(std::get<5>(*master)[k])) {
+			if (master->channels[k].active) {
 #endif // DEBUG_ENABLED
-				const AudioFrame* buf = std::get<3>(std::get<5>(*master)[k]).ptr();
+				const AudioFrame* buf = master->channels[k].buffer.ptr();
 
 				for (int j = 0; j < to_copy; j++) {
 					float l = CLAMP(buf[from + j].left, -1.0, 1.0);
@@ -580,30 +580,30 @@ void AudioServer::_mix_step()
 
 	for (int i = 0; i < data->buses.size(); i++) {
 		Bus* bus = data->buses[i];
-		std::get<9>(*bus) = i; // might be moved around by editor, so..
-		for (int k = 0; k < std::get<5>(*bus).size(); k++) {
-			std::get<0>(std::get<5>(*bus).write[k]) = false;
+		bus->index_cache = i; // might be moved around by editor, so..
+		for (int k = 0; k < bus->channels.size(); k++) {
+			bus->channels.write[k].used = false;
 		}
 
-		if (std::get<1>(*bus)) {
+		if (bus->solo) {
 			// solo chain
 			solo_mode = true;
-			std::get<4>(*bus) = true;
+			bus->soloed = true;
 			do {
 				if (bus != data->buses[0]) {
 					// everything has a send save for master bus
-					if (!data->bus_map.has(std::get<8>(*bus))) {
+					if (!data->bus_map.has(bus->send)) {
 						bus = data->buses[0]; // send to master
 					}
 					else {
-						int prev_index_cache = std::get<9>(*bus);
-						bus = data->bus_map[std::get<8>(*bus)];
-						if (prev_index_cache >= std::get<9>(*bus)) { // invalid, send to master
+						int prev_index_cache = bus->index_cache;
+						bus = data->bus_map[bus->send];
+						if (prev_index_cache >= bus->index_cache) { // invalid, send to master
 							bus = data->buses[0];
 						}
 					}
 
-					std::get<4>(*bus) = true;
+					bus->soloed = true;
 				}
 				else {
 					bus = nullptr;
@@ -612,7 +612,7 @@ void AudioServer::_mix_step()
 			} while (bus);
 		}
 		else {
-			std::get<4>(*bus) = false;
+			bus->soloed = false;
 		}
 	}
 	// This is legacy code from 3.x that allows video players and other audio sources that do not
@@ -818,10 +818,10 @@ void AudioServer::_mix_step()
 	for (int i = data->buses.size() - 1; i >= 0; i--) {
 		Bus* bus = data->buses[i];
 
-		for (int k = 0; k < std::get<5>(*bus).size(); k++) {
-			if (std::get<1>(std::get<5>(*bus)[k]) && !std::get<0>(std::get<5>(*bus)[k])) {
+		for (int k = 0; k < bus->channels.size(); k++) {
+			if (bus->channels[k].active && !bus->channels[k].used) {
 				// Buffer was not used, but it's still active, so it must be cleaned.
-				AudioFrame* buf = std::get<3>(std::get<5>(*bus).write[k]).ptrw();
+				AudioFrame* buf = bus->channels.write[k].buffer.ptrw();
 
 				for (uint32_t j = 0; j < data->buffer_size; j++) {
 					buf[j] = AudioFrame(0, 0);
@@ -830,9 +830,9 @@ void AudioServer::_mix_step()
 		}
 
 		// Process effects.
-		if (!std::get<3>(*bus)) {
-			for (int j = 0; j < std::get<6>(*bus).size(); j++) {
-				if (!std::get<1>(std::get<6>(*bus)[j])) {
+		if (!bus->bypass) {
+			for (int j = 0; j < bus->effects.size(); j++) {
+				if (!bus->effects[j].enabled) {
 					continue;
 				}
 
@@ -840,26 +840,26 @@ void AudioServer::_mix_step()
 				uint64_t ticks = OS::get_ticks_usec();
 #endif
 
-				for (int k = 0; k < std::get<5>(*bus).size(); k++) {
-					if (!(std::get<1>(std::get<5>(*bus)[k]) ||
-							std::get<4>(std::get<5>(*bus)[k])[j]->process_silence())) {
+				for (int k = 0; k < bus->channels.size(); k++) {
+					if (!(bus->channels[k].active ||
+							bus->channels[k].effect_instances[j]->process_silence())) {
 						continue;
 					}
-					std::get<4>(std::get<5>(*bus).write[k]).write[j]->process(
-						std::get<3>(std::get<5>(*bus)[k]).ptr(), data->temp_buffer.write[k].ptrw(), data->buffer_size);
+					bus->channels.write[k].effect_instances.write[j]->process(
+						bus->channels[k].buffer.ptr(), data->temp_buffer.write[k].ptrw(), data->buffer_size);
 				}
 
 				// Swap buffers, so internal buffer always has the right data.
-				for (int k = 0; k < std::get<5>(*bus).size(); k++) {
-					if (!(std::get<1>(std::get<5>(*data->buses[i])[k]) ||
-							std::get<4>(std::get<5>(*bus)[k])[j]->process_silence())) {
+				for (int k = 0; k < bus->channels.size(); k++) {
+					if (!(data->buses[i]->channels[k].active ||
+							bus->channels[k].effect_instances[j]->process_silence())) {
 						continue;
 					}
-					SWAP(std::get<3>(std::get<5>(*bus).write[k]), data->temp_buffer.write[k]);
+					SWAP(bus->channels.write[k].buffer, data->temp_buffer.write[k]);
 				}
 
 #ifdef DEBUG_ENABLED
-				std::get<2>(std::get<6>(*bus).write[j]) += OS::get_ticks_usec() - ticks;
+				bus->effects.write[j].prof_time += OS::get_ticks_usec() - ticks;
 #endif
 			}
 		}
@@ -870,37 +870,37 @@ void AudioServer::_mix_step()
 
 		if (i > 0) {
 			// Everything has a send except for the master bus.
-			if (!data->bus_map.has(std::get<8>(*bus))) {
+			if (!data->bus_map.has(bus->send)) {
 				send = data->buses[0];
 			}
 			else {
-				send = data->bus_map[std::get<8>(*bus)];
-				if (std::get<9>(*send) >= std::get<9>(*bus)) { // Invalid, send to master.
+				send = data->bus_map[bus->send];
+				if (send->index_cache >= bus->index_cache) { // Invalid, send to master.
 					send = data->buses[0];
 				}
 			}
 		}
 
-		for (int k = 0; k < std::get<5>(*bus).size(); k++) {
-			if (!std::get<1>(std::get<5>(*bus)[k])) {
-				std::get<2>(std::get<5>(*bus).write[k]) =
+		for (int k = 0; k < bus->channels.size(); k++) {
+			if (!bus->channels[k].active) {
+				bus->channels.write[k].peak_volume =
 					AudioFrame(AUDIO_MIN_PEAK_DB, AUDIO_MIN_PEAK_DB);
 				continue;
 			}
 
-			AudioFrame* buf = std::get<3>(std::get<5>(*bus).write[k]).ptrw();
+			AudioFrame* buf = bus->channels.write[k].buffer.ptrw();
 
 			AudioFrame peak = AudioFrame(0, 0);
 
-			float volume = Math::db_to_linear(std::get<7>(*bus));
+			float volume = Math::db_to_linear(bus->volume_db);
 
 			if (solo_mode) {
-				if (!std::get<4>(*bus)) {
+				if (!bus->soloed) {
 					volume = 0.0;
 				}
 			}
 			else {
-				if (std::get<2>(*bus)) {
+				if (bus->mute) {
 					volume = 0.0;
 				}
 			}
@@ -919,26 +919,26 @@ void AudioServer::_mix_step()
 				}
 			}
 
-			std::get<2>(std::get<5>(*bus).write[k]) =
+			bus->channels.write[k].peak_volume =
 				AudioFrame(Math::linear_to_db(peak.left + AUDIO_PEAK_OFFSET),
 					Math::linear_to_db(peak.right + AUDIO_PEAK_OFFSET));
 
-			if (!std::get<0>(std::get<5>(*bus)[k])) {
+			if (!bus->channels[k].used) {
 				// See if any audio is contained, because channel was not used.
 
 				if (MAX(peak.right, peak.left) > Math::db_to_linear(data->channel_disable_threshold_db)) {
-					std::get<5>(std::get<5>(*bus).write[k]) = data->mix_frames;
+					bus->channels.write[k].last_mix_with_audio = data->mix_frames;
 				}
-				else if (data->mix_frames - std::get<5>(std::get<5>(*bus)[k]) >
+				else if (data->mix_frames - bus->channels[k].last_mix_with_audio >
 						   data->channel_disable_frames) {
-					std::get<1>(std::get<5>(*bus).write[k]) = false;
+					bus->channels.write[k].active = false;
 					continue; // went inactive, don't mix.
 				}
 			}
 
 			if (send) {
 				// If not master bus, send.
-				AudioFrame* target_buf = thread_get_channel_mix_buffer(std::get<9>(*send), k);
+				AudioFrame* target_buf = thread_get_channel_mix_buffer(send->index_cache, k);
 
 				for (uint32_t j = 0; j < data->buffer_size; j++) {
 					target_buf[j] += buf[j];
@@ -1035,7 +1035,7 @@ bool AudioServer::thread_has_channel_mix_buffer(int p_bus, int p_buffer)
 	if (p_bus < 0 || p_bus >= data->buses.size()) {
 		return false;
 	}
-	if (p_buffer < 0 || p_buffer >= std::get<5>(*data->buses[p_bus]).size()) {
+	if (p_buffer < 0 || p_buffer >= data->buses[p_bus]->channels.size()) {
 		return false;
 	}
 	return true;
@@ -1044,14 +1044,14 @@ bool AudioServer::thread_has_channel_mix_buffer(int p_bus, int p_buffer)
 AudioFrame* AudioServer::thread_get_channel_mix_buffer(int p_bus, int p_buffer)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), nullptr);
-	ERR_FAIL_INDEX_V(p_buffer, std::get<5>(*data->buses[p_bus]).size(), nullptr);
+	ERR_FAIL_INDEX_V(p_buffer, data->buses[p_bus]->channels.size(), nullptr);
 
-	AudioFrame* buf_data = std::get<3>(std::get<5>(*data->buses.write[p_bus]).write[p_buffer]).ptrw();
+	AudioFrame* buf_data = data->buses.write[p_bus]->channels.write[p_buffer].buffer.ptrw();
 
-	if (!std::get<0>(std::get<5>(*data->buses[p_bus])[p_buffer])) {
-		std::get<0>(std::get<5>(*data->buses.write[p_bus]).write[p_buffer]) = true;
-		std::get<1>(std::get<5>(*data->buses.write[p_bus]).write[p_buffer]) = true;
-		std::get<5>(std::get<5>(*data->buses.write[p_bus]).write[p_buffer]) = data->mix_frames;
+	if (!data->buses[p_bus]->channels[p_buffer].used) {
+		data->buses.write[p_bus]->channels.write[p_buffer].used = true;
+		data->buses.write[p_bus]->channels.write[p_buffer].active = true;
+		data->buses.write[p_bus]->channels.write[p_buffer].last_mix_with_audio = data->mix_frames;
 		for (uint32_t i = 0; i < data->buffer_size; i++) {
 			buf_data[i] = AudioFrame(0, 0);
 		}
@@ -1065,7 +1065,7 @@ int AudioServer::thread_get_mix_buffer_size() { return data->buffer_size; }
 int AudioServer::thread_find_bus_index(const String& p_name)
 {
 	if (data->bus_map.has(p_name)) {
-		return std::get<9>(*data->bus_map[p_name]);
+		return data->bus_map[p_name]->index_cache;
 	}
 	else {
 		return 0;
@@ -1083,13 +1083,13 @@ int AudioServer::get_bus_count() { return data->buses.size(); }
 String AudioServer::get_bus_name(int p_bus)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), String());
-	return std::get<0>(*data->buses[p_bus]);
+	return data->buses[p_bus]->name;
 }
 
 int AudioServer::get_bus_index(const String& p_bus_name)
 {
 	for (int i = 0; i < data->buses.size(); ++i) {
-		if (std::get<0>(*data->buses[i]) == p_bus_name) {
+		if (data->buses[i]->name == p_bus_name) {
 			return i;
 		}
 	}
@@ -1099,7 +1099,7 @@ int AudioServer::get_bus_index(const String& p_bus_name)
 float AudioServer::get_bus_volume_db(int p_bus)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), 0);
-	return std::get<7>(*data->buses[p_bus]);
+	return data->buses[p_bus]->volume_db;
 }
 
 void AudioServer::set_bus_volume_linear(int p_bus, float p_volume_linear)
@@ -1115,90 +1115,90 @@ float AudioServer::get_bus_volume_linear(int p_bus)
 int AudioServer::get_bus_channels(int p_bus)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), 0);
-	return std::get<5>(*data->buses[p_bus]).size();
+	return data->buses[p_bus]->channels.size();
 }
 
 String AudioServer::get_bus_send(int p_bus)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), String());
-	return std::get<8>(*data->buses[p_bus]);
+	return data->buses[p_bus]->send;
 }
 
 bool AudioServer::is_bus_solo(int p_bus)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), false);
 
-	return std::get<1>(*data->buses[p_bus]);
+	return data->buses[p_bus]->solo;
 }
 
 bool AudioServer::is_bus_mute(int p_bus)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), false);
 
-	return std::get<2>(*data->buses[p_bus]);
+	return data->buses[p_bus]->mute;
 }
 
 bool AudioServer::is_bus_bypassing_effects(int p_bus)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), false);
 
-	return std::get<3>(*data->buses[p_bus]);
+	return data->buses[p_bus]->bypass;
 }
 
 int AudioServer::get_bus_effect_count(int p_bus)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), 0);
 
-	return std::get<6>(*data->buses[p_bus]).size();
+	return data->buses[p_bus]->effects.size();
 }
 
 Ref<AudioEffectInstance> AudioServer::get_bus_effect_instance(
 	int p_bus, int p_effect, int p_channel)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), Ref<AudioEffectInstance>());
-	ERR_FAIL_INDEX_V(p_effect, std::get<6>(*data->buses[p_bus]).size(), Ref<AudioEffectInstance>());
-	ERR_FAIL_INDEX_V(p_channel, std::get<5>(*data->buses[p_bus]).size(), Ref<AudioEffectInstance>());
+	ERR_FAIL_INDEX_V(p_effect, data->buses[p_bus]->effects.size(), Ref<AudioEffectInstance>());
+	ERR_FAIL_INDEX_V(p_channel, data->buses[p_bus]->channels.size(), Ref<AudioEffectInstance>());
 
-	return std::get<4>(std::get<5>(*data->buses[p_bus])[p_channel])[p_effect];
+	return data->buses[p_bus]->channels[p_channel].effect_instances[p_effect];
 }
 
 Ref<AudioEffect> AudioServer::get_bus_effect(int p_bus, int p_effect)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), Ref<AudioEffect>());
-	ERR_FAIL_INDEX_V(p_effect, std::get<6>(*data->buses[p_bus]).size(), Ref<AudioEffect>());
+	ERR_FAIL_INDEX_V(p_effect, data->buses[p_bus]->effects.size(), Ref<AudioEffect>());
 
-	return std::get<0>(std::get<6>(*data->buses[p_bus])[p_effect]);
+	return data->buses[p_bus]->effects[p_effect].effect;
 }
 
 bool AudioServer::is_bus_effect_enabled(int p_bus, int p_effect)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), false);
-	ERR_FAIL_INDEX_V(p_effect, std::get<6>(*data->buses[p_bus]).size(), false);
-	return std::get<1>(std::get<6>(*data->buses[p_bus])[p_effect]);
+	ERR_FAIL_INDEX_V(p_effect, data->buses[p_bus]->effects.size(), false);
+	return data->buses[p_bus]->effects[p_effect].enabled;
 }
 
 float AudioServer::get_bus_peak_volume_left_db(int p_bus, int p_channel)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), 0);
-	ERR_FAIL_INDEX_V(p_channel, std::get<5>(*data->buses[p_bus]).size(), 0);
+	ERR_FAIL_INDEX_V(p_channel, data->buses[p_bus]->channels.size(), 0);
 
-	return std::get<2>(std::get<5>(*data->buses[p_bus])[p_channel]).left;
+	return data->buses[p_bus]->channels[p_channel].peak_volume.left;
 }
 
 float AudioServer::get_bus_peak_volume_right_db(int p_bus, int p_channel)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), 0);
-	ERR_FAIL_INDEX_V(p_channel, std::get<5>(*data->buses[p_bus]).size(), 0);
+	ERR_FAIL_INDEX_V(p_channel, data->buses[p_bus]->channels.size(), 0);
 
-	return std::get<2>(std::get<5>(*data->buses[p_bus])[p_channel]).right;
+	return data->buses[p_bus]->channels[p_channel].peak_volume.right;
 }
 
 bool AudioServer::is_bus_channel_active(int p_bus, int p_channel)
 {
 	ERR_FAIL_INDEX_V(p_bus, data->buses.size(), false);
-	ERR_FAIL_INDEX_V(p_channel, std::get<5>(*data->buses[p_bus]).size(), false);
+	ERR_FAIL_INDEX_V(p_channel, data->buses[p_bus]->channels.size(), false);
 
-	return std::get<1>(std::get<5>(*data->buses[p_bus])[p_channel]);
+	return data->buses[p_bus]->channels[p_channel].active;
 }
 
 void AudioServer::set_playback_speed_scale(float p_scale)
@@ -1514,13 +1514,13 @@ void AudioServer::init_channels_and_buffers()
 	}
 
 	for (int i = 0; i < data->buses.size(); i++) {
-		int prev_ch = std::get<5>(*data->buses[i]).size();
-		std::get<5>(*data->buses[i]).resize(data->channel_count);
+		int prev_ch = data->buses[i]->channels.size();
+		data->buses[i]->channels.resize(data->channel_count);
 		for (int j = prev_ch; j < data->channel_count; j++) {
-			std::get<2>(std::get<5>(*data->buses.write[i]).write[j]) = AudioFrame(AUDIO_MIN_PEAK_DB, AUDIO_MIN_PEAK_DB);
+			data->buses.write[i]->channels.write[j].peak_volume = AudioFrame(AUDIO_MIN_PEAK_DB, AUDIO_MIN_PEAK_DB);
 		}
 		for (int j = 0; j < data->channel_count; j++) {
-			std::get<3>(std::get<5>(*data->buses.write[i]).write[j]).resize(data->buffer_size);
+			data->buses.write[i]->channels.write[j].buffer.resize(data->buffer_size);
 		}
 		_update_bus_effects(i);
 	}
@@ -2501,7 +2501,17 @@ private:
 	static const float comb_tunings[MAX_COMBS];
 	static const float allpass_tunings[MAX_ALLPASS];
 
-	using Comb = std::tuple<int, float *, float, float, float, int, int>;
+	// Plain C Freeverb comb filter delay-line and lowpass damping state.
+	struct Comb
+	{
+		int size = 0;
+		float *buffer = nullptr;
+		float feedback = 0.0f;
+		float damp = 0.0f;
+		float damp_h = 0.0f;
+		int pos = 0;
+		int extra_spread_frames = 0;
+	};
 
 	using AllPass = Pair<Pair<int, float *>, Pair<int, int>>;
 
@@ -2590,10 +2600,19 @@ struct AudioEffectConfig
 		FFT_SIZE_MAX
 	};
 
-	using ChorusVoice = std::tuple<float, float, float, float, float, float>;
+	// Plain C LFO-modulated delay voice parameters for the Chorus audio effect.
+	struct ChorusVoice
+	{
+		float delay = 12.0f;
+		float rate = 1.0f;
+		float depth = 0.0f;
+		float level = 0.0f;
+		float cutoff = MS_CUTOFF_MAX;
+		float pan = 0.0f;
+	};
 	static ChorusVoice make_chorus_voice()
 	{
-		return ChorusVoice(12.0f, 1.0f, 0.0f, 0.0f, MS_CUTOFF_MAX, 0.0f);
+		return ChorusVoice();
 	}
 
 	// Amplify / StereoEnhance
@@ -2719,18 +2738,21 @@ struct AudioEffectConfig
 };
 
 static constexpr long SMB_MAX_FRAME_LENGTH = 8192;
-using SMBPitchShift = std::tuple<
-	std::array<float, SMB_MAX_FRAME_LENGTH>,
-	std::array<float, SMB_MAX_FRAME_LENGTH>,
-	std::array<float, 2 * SMB_MAX_FRAME_LENGTH>,
-	std::array<float, SMB_MAX_FRAME_LENGTH / 2 + 1>,
-	std::array<float, SMB_MAX_FRAME_LENGTH / 2 + 1>,
-	std::array<float, 2 * SMB_MAX_FRAME_LENGTH>,
-	std::array<float, SMB_MAX_FRAME_LENGTH>,
-	std::array<float, SMB_MAX_FRAME_LENGTH>,
-	std::array<float, SMB_MAX_FRAME_LENGTH>,
-	std::array<float, SMB_MAX_FRAME_LENGTH>,
-	long>;
+// Plain C working buffers and rover index for the phase-vocoder pitch shifter.
+struct SMBPitchShift
+{
+	float in_fifo[SMB_MAX_FRAME_LENGTH] = {};
+	float out_fifo[SMB_MAX_FRAME_LENGTH] = {};
+	float fft_worksp[2 * SMB_MAX_FRAME_LENGTH] = {};
+	float last_phase[SMB_MAX_FRAME_LENGTH / 2 + 1] = {};
+	float sum_phase[SMB_MAX_FRAME_LENGTH / 2 + 1] = {};
+	float output_accum[2 * SMB_MAX_FRAME_LENGTH] = {};
+	float ana_freq[SMB_MAX_FRAME_LENGTH] = {};
+	float ana_magn[SMB_MAX_FRAME_LENGTH] = {};
+	float syn_freq[SMB_MAX_FRAME_LENGTH] = {};
+	float syn_magn[SMB_MAX_FRAME_LENGTH] = {};
+	long rover = 0;
+};
 static void smb_fft(float* fftBuffer, long fftFrameSize, long sign);
 static void smb_pitch_shift(SMBPitchShift& s, float pitchShift, long numSampsToProcess,
 	long fftFrameSize, long osamp, float sampleRate, float* indata, float* outdata, int stride);
@@ -4708,15 +4730,15 @@ void AudioEffectState::_process_chorus_chunk(
 		const AudioEffectConfig::ChorusVoice& v = cfg->voice[vc];
 
 		double time_to_mix = (float)p_frame_count / mix_rate;
-		double cycles_to_mix = time_to_mix * std::get<1>(v);
+		double cycles_to_mix = time_to_mix * v.rate;
 
 		unsigned int local_rb_pos = buffer_pos;
 		AudioFrame* dst_buff = p_dst_frames;
 		AudioFrame* rb_buff = audio_buffer.ptrw();
 
-		double delay_msec = std::get<0>(v);
+		double delay_msec = v.delay;
 		unsigned int delay_frames = Math::fast_ftoi((delay_msec / 1000.0) * mix_rate);
-		float max_depth_frames = (std::get<2>(v) / 1000.0) * mix_rate;
+		float max_depth_frames = (v.depth / 1000.0) * mix_rate;
 
 		uint64_t local_cycles = cycles[vc];
 		uint64_t increment = std::rint(
@@ -4727,21 +4749,21 @@ void AudioEffectState::_process_chorus_chunk(
 			delay_frames += 10;
 		}
 
-		if (std::get<4>(v) == 0) {
+		if (v.cutoff == 0) {
 			continue;
 		}
-		float auxlp = std::exp(-Math::TAU * std::get<4>(v) / mix_rate);
+		float auxlp = std::exp(-Math::TAU * v.cutoff / mix_rate);
 		float c1 = 1.0 - auxlp;
 		float c2 = auxlp;
 		AudioFrame h = filter_h[vc];
-		if (std::get<4>(v) >= AudioEffectConfig::MS_CUTOFF_MAX) {
+		if (v.cutoff >= AudioEffectConfig::MS_CUTOFF_MAX) {
 			c1 = 1.0;
 			c2 = 0.0;
 		}
 
-		AudioFrame vol_modifier = AudioFrame(cfg->chorus_wet, cfg->chorus_wet) * Math::db_to_linear(std::get<3>(v));
-		vol_modifier.left *= CLAMP(1.0 - std::get<5>(v), 0, 1);
-		vol_modifier.right *= CLAMP(1.0 + std::get<5>(v), 0, 1);
+		AudioFrame vol_modifier = AudioFrame(cfg->chorus_wet, cfg->chorus_wet) * Math::db_to_linear(v.level);
+		vol_modifier.left *= CLAMP(1.0 - v.pan, 0, 1);
+		vol_modifier.right *= CLAMP(1.0 + v.pan, 0, 1);
 
 		for (int i = 0; i < p_frame_count; i++) {
 			float phase = (float)(local_cycles & AudioEffectConfig::CYCLES_MASK) /
@@ -5283,17 +5305,17 @@ void AudioEffectState::_process_phaser(
 /* clang-format off */
 static void smb_pitch_shift(SMBPitchShift &s, float pitchShift, long numSampsToProcess, long fftFrameSize, long osamp, float sampleRate, float *indata, float *outdata, int stride)
 {
-	float *gInFIFO = std::get<0>(s).data();
-	float *gOutFIFO = std::get<1>(s).data();
-	float *gFFTworksp = std::get<2>(s).data();
-	float *gLastPhase = std::get<3>(s).data();
-	float *gSumPhase = std::get<4>(s).data();
-	float *gOutputAccum = std::get<5>(s).data();
-	float *gAnaFreq = std::get<6>(s).data();
-	float *gAnaMagn = std::get<7>(s).data();
-	float *gSynFreq = std::get<8>(s).data();
-	float *gSynMagn = std::get<9>(s).data();
-	long &gRover = std::get<10>(s);
+	float *gInFIFO = s.in_fifo;
+	float *gOutFIFO = s.out_fifo;
+	float *gFFTworksp = s.fft_worksp;
+	float *gLastPhase = s.last_phase;
+	float *gSumPhase = s.sum_phase;
+	float *gOutputAccum = s.output_accum;
+	float *gAnaFreq = s.ana_freq;
+	float *gAnaMagn = s.ana_magn;
+	float *gSynFreq = s.syn_freq;
+	float *gSynMagn = s.syn_magn;
+	long &gRover = s.rover;
 	double magn, phase, tmp, window, real, imag;
 	double freqPerBin, expct;
 	long i, k, qpd, index, inFifoLatency, stepSize, fftFrameSize2;
@@ -5808,16 +5830,16 @@ void AudioEffectConfig::set_eq_preset(EQ::Preset p_preset)
 AudioEffectConfig::AudioEffectConfig(AudioEffect::Type p_type)
 {
 	if (p_type == AudioEffect::EFFECT_CHORUS) {
-		std::get<0>(voice[0]) = 15.0f;
-		std::get<0>(voice[1]) = 20.0f;
-		std::get<1>(voice[0]) = 0.8f;
-		std::get<1>(voice[1]) = 1.2f;
-		std::get<2>(voice[0]) = 2.0f;
-		std::get<2>(voice[1]) = 3.0f;
-		std::get<4>(voice[0]) = 8000.0f;
-		std::get<4>(voice[1]) = 8000.0f;
-		std::get<5>(voice[0]) = -0.5f;
-		std::get<5>(voice[1]) = 0.5f;
+		voice[0].delay = 15.0f;
+		voice[1].delay = 20.0f;
+		voice[0].rate = 0.8f;
+		voice[1].rate = 1.2f;
+		voice[0].depth = 2.0f;
+		voice[1].depth = 3.0f;
+		voice[0].cutoff = 8000.0f;
+		voice[1].cutoff = 8000.0f;
+		voice[0].pan = -0.5f;
+		voice[1].pan = 0.5f;
 	}
 	else if (p_type == AudioEffect::EFFECT_EQ) {
 		eq.set_mix_rate(AudioServer::get_mix_rate());
@@ -6070,18 +6092,18 @@ void Reverb::process(float *p_src, float *p_dst, int p_frames) {
 	for (int i = 0; i < MAX_COMBS; i++) {
 		Comb &c = comb[i];
 
-		int size_limit = std::get<0>(c) - std::rint((float)std::get<6>(c) * (1.0 - param_extra_spread));
+		int size_limit = c.size - std::rint((float)c.extra_spread_frames * (1.0 - param_extra_spread));
 		for (int j = 0; j < p_frames; j++) {
-			if (std::get<5>(c) >= size_limit) { //reset this now just in case
-				std::get<5>(c) = 0;
+			if (c.pos >= size_limit) { //reset this now just in case
+				c.pos = 0;
 			}
 
-			float out = undenormalize(std::get<1>(c)[std::get<5>(c)] * std::get<2>(c));
-			out = out * (1.0 - std::get<3>(c)) + std::get<4>(c) * std::get<3>(c); //lowpass
-			std::get<4>(c) = out;
-			std::get<1>(c)[std::get<5>(c)] = input_buffer[j] + out;
+			float out = undenormalize(c.buffer[c.pos] * c.feedback);
+			out = out * (1.0 - c.damp) + c.damp_h * c.damp; //lowpass
+			c.damp_h = out;
+			c.buffer[c.pos] = input_buffer[j] + out;
 			p_dst[j] += out;
-			std::get<5>(c)++;
+			c.pos++;
 		}
 	}
 
@@ -6196,19 +6218,19 @@ void Reverb::configure_buffers() {
 	for (int i = 0; i < MAX_COMBS; i++) {
 		Comb &c = comb[i];
 
-		std::get<6>(c) = std::rint(param_extra_spread_base * param_mix_rate);
+		c.extra_spread_frames = std::rint(param_extra_spread_base * param_mix_rate);
 
-		int len = std::rint(comb_tunings[i] * param_mix_rate) + std::get<6>(c);
+		int len = std::rint(comb_tunings[i] * param_mix_rate) + c.extra_spread_frames;
 		if (len < 5) {
 			len = 5; //may this happen?
 		}
 
-		std::get<1>(c) = memnew_arr(float, len);
-		std::get<5>(c) = 0;
+		c.buffer = memnew_arr(float, len);
+		c.pos = 0;
 		for (int j = 0; j < len; j++) {
-			std::get<1>(c)[j] = 0;
+			c.buffer[j] = 0;
 		}
-		std::get<0>(c) = len;
+		c.size = len;
 	}
 
 	for (int i = 0; i < MAX_ALLPASS; i++) {
@@ -6245,17 +6267,17 @@ void Reverb::update_parameters() {
 
 	for (int i = 0; i < MAX_COMBS; i++) {
 		Comb &c = comb[i];
-		std::get<2>(c) = room_offset + param_room_size * room_scale;
-		if (std::get<2>(c) < room_offset) {
-			std::get<2>(c) = room_offset;
-		} else if (std::get<2>(c) > (room_offset + room_scale)) {
-			std::get<2>(c) = (room_offset + room_scale);
+		c.feedback = room_offset + param_room_size * room_scale;
+		if (c.feedback < room_offset) {
+			c.feedback = room_offset;
+		} else if (c.feedback > (room_offset + room_scale)) {
+			c.feedback = (room_offset + room_scale);
 		}
 
 		float auxdmp = param_damp / 2.0 + 0.5; //only half the range (0.5 .. 1.0 is enough)
 		auxdmp *= auxdmp;
 
-		std::get<3>(c) = std::exp(-Math::TAU * auxdmp * 10000 / param_mix_rate); // 0 .. 10khz
+		c.damp = std::exp(-Math::TAU * auxdmp * 10000 / param_mix_rate); // 0 .. 10khz
 	}
 }
 
@@ -6265,11 +6287,11 @@ void Reverb::clear_buffers() {
 	}
 
 	for (int i = 0; i < MAX_COMBS; i++) {
-		if (std::get<1>(comb[i])) {
-			memdelete_arr(std::get<1>(comb[i]));
+		if (comb[i].buffer) {
+			memdelete_arr(comb[i].buffer);
 		}
 
-		std::get<1>(comb[i]) = nullptr;
+		comb[i].buffer = nullptr;
 	}
 
 	for (int i = 0; i < MAX_ALLPASS; i++) {

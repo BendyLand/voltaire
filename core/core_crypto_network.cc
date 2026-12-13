@@ -1864,18 +1864,29 @@ FileAccess::~FileAccess() { _delete_temp(); }
 #endif
 
 static ZSTD_DCtx *_get_tls_zstd_dctx(bool p_ldm, int p_win_log) {
-	thread_local std::unique_ptr<ZSTD_DCtx, size_t (*)(ZSTD_DCtx *)> tls_dctx(nullptr, &ZSTD_freeDCtx);
+	struct _TLSZstdDCtx {
+		ZSTD_DCtx *ctx = nullptr;
+		~_TLSZstdDCtx() {
+			if (ctx) {
+				ZSTD_freeDCtx(ctx);
+			}
+		}
+	};
+	thread_local _TLSZstdDCtx tls_dctx;
 	thread_local bool tls_ldm = false;
 	thread_local int tls_win_log = 0;
-	if (!tls_dctx || tls_ldm != p_ldm || tls_win_log != p_win_log) {
-		tls_dctx.reset(ZSTD_createDCtx());
+	if (!tls_dctx.ctx || tls_ldm != p_ldm || tls_win_log != p_win_log) {
+		if (tls_dctx.ctx) {
+			ZSTD_freeDCtx(tls_dctx.ctx);
+		}
+		tls_dctx.ctx = ZSTD_createDCtx();
 		if (p_ldm) {
-			ZSTD_DCtx_setParameter(tls_dctx.get(), ZSTD_d_windowLogMax, p_win_log);
+			ZSTD_DCtx_setParameter(tls_dctx.ctx, ZSTD_d_windowLogMax, p_win_log);
 		}
 		tls_ldm = p_ldm;
 		tls_win_log = p_win_log;
 	}
-	return tls_dctx.get();
+	return tls_dctx.ctx;
 }
 
 int64_t Compression::compress(uint8_t *p_dst, const uint8_t *p_src, int64_t p_src_size, Mode p_mode) {
@@ -2236,34 +2247,52 @@ Error DeltaEncoding::encode_delta(Span<uint8_t> p_old_data, Span<uint8_t> p_new_
 	memcpy(r_delta.ptrw(), DELTA_MAGIC, 4);
 	r_delta.write[4] = DELTA_VERSION_NUMBER;
 
-	std::unique_ptr<ZSTD_CCtx, size_t (*)(ZSTD_CCtx*)> zstd_context_holder(ZSTD_createCCtx(), &ZSTD_freeCCtx);
-	ZSTD_CCtx* zstd_context = zstd_context_holder.get();
+	ZSTD_CCtx* cctx = ZSTD_createCCtx();
 
 	zstd_result =
-		ZSTD_CCtx_setParameter(zstd_context, ZSTD_c_compressionLevel, p_compression_level);
-	ERR_FAIL_ZSTD_V_MSG(
-		zstd_result, FAILED, "Failed to encode delta. Setting compression level failed.");
+		ZSTD_CCtx_setParameter(cctx, ZSTD_c_compressionLevel, p_compression_level);
+	if (unlikely(ZSTD_isError(zstd_result))) {
+		ZSTD_freeCCtx(cctx);
+		ERR_FAIL_ZSTD_V_MSG(
+			zstd_result, FAILED, "Failed to encode delta. Setting compression level failed.");
+	}
 
-	zstd_result = ZSTD_CCtx_setPledgedSrcSize(zstd_context, p_new_data.size());
-	ERR_FAIL_ZSTD_V_MSG(
-		zstd_result, FAILED, "Failed to encode delta. Setting pledged source size failed.");
+	zstd_result = ZSTD_CCtx_setPledgedSrcSize(cctx, p_new_data.size());
+	if (unlikely(ZSTD_isError(zstd_result))) {
+		ZSTD_freeCCtx(cctx);
+		ERR_FAIL_ZSTD_V_MSG(
+			zstd_result, FAILED, "Failed to encode delta. Setting pledged source size failed.");
+	}
 
-	zstd_result = ZSTD_CCtx_refPrefix(zstd_context, p_old_data.ptr(), p_old_data.size());
-	ERR_FAIL_ZSTD_V_MSG(
-		zstd_result, FAILED, "Failed to encode delta. Setting prefix dictionary failed.");
+	zstd_result = ZSTD_CCtx_refPrefix(cctx, p_old_data.ptr(), p_old_data.size());
+	if (unlikely(ZSTD_isError(zstd_result))) {
+		ZSTD_freeCCtx(cctx);
+		ERR_FAIL_ZSTD_V_MSG(
+			zstd_result, FAILED, "Failed to encode delta. Setting prefix dictionary failed.");
+	}
 
-	zstd_result = ZSTD_CCtx_setParameter(zstd_context, ZSTD_c_contentSizeFlag, 1);
-	ERR_FAIL_ZSTD_V_MSG(
-		zstd_result, FAILED, "Failed to encode delta. Setting content size flag failed.");
+	zstd_result = ZSTD_CCtx_setParameter(cctx, ZSTD_c_contentSizeFlag, 1);
+	if (unlikely(ZSTD_isError(zstd_result))) {
+		ZSTD_freeCCtx(cctx);
+		ERR_FAIL_ZSTD_V_MSG(
+			zstd_result, FAILED, "Failed to encode delta. Setting content size flag failed.");
+	}
 
-	zstd_result = ZSTD_CCtx_setParameter(zstd_context, ZSTD_c_checksumFlag, 1);
-	ERR_FAIL_ZSTD_V_MSG(
-		zstd_result, FAILED, "Failed to encode delta. Setting checksum flag failed.");
+	zstd_result = ZSTD_CCtx_setParameter(cctx, ZSTD_c_checksumFlag, 1);
+	if (unlikely(ZSTD_isError(zstd_result))) {
+		ZSTD_freeCCtx(cctx);
+		ERR_FAIL_ZSTD_V_MSG(
+			zstd_result, FAILED, "Failed to encode delta. Setting checksum flag failed.");
+	}
 
-	zstd_result = ZSTD_compress2(zstd_context, r_delta.ptrw() + DELTA_HEADER_SIZE,
+	zstd_result = ZSTD_compress2(cctx, r_delta.ptrw() + DELTA_HEADER_SIZE,
 		r_delta.size() - DELTA_HEADER_SIZE, p_new_data.ptr(), p_new_data.size());
-	ERR_FAIL_ZSTD_V_MSG(zstd_result, FAILED, "Failed to encode delta. Compression failed.");
+	if (unlikely(ZSTD_isError(zstd_result))) {
+		ZSTD_freeCCtx(cctx);
+		ERR_FAIL_ZSTD_V_MSG(zstd_result, FAILED, "Failed to encode delta. Compression failed.");
+	}
 
+	ZSTD_freeCCtx(cctx);
 	r_delta.resize(DELTA_HEADER_SIZE + zstd_result);
 
 	return OK;
@@ -2293,18 +2322,27 @@ Error DeltaEncoding::decode_delta(
 	r_new_data.reserve_exact(zstd_result);
 	r_new_data.resize(zstd_result);
 
-	std::unique_ptr<ZSTD_DCtx, size_t (*)(ZSTD_DCtx*)> zstd_context_holder(ZSTD_createDCtx(), &ZSTD_freeDCtx);
-	ZSTD_DCtx* zstd_context = zstd_context_holder.get();
+	ZSTD_DCtx* dctx = ZSTD_createDCtx();
 
-	zstd_result = ZSTD_DCtx_refPrefix(zstd_context, p_old_data.ptr(), p_old_data.size());
-	ERR_FAIL_ZSTD_V_MSG(
-		zstd_result, FAILED, "Failed to decode delta. Setting prefix dictionary failed.");
+	zstd_result = ZSTD_DCtx_refPrefix(dctx, p_old_data.ptr(), p_old_data.size());
+	if (unlikely(ZSTD_isError(zstd_result))) {
+		ZSTD_freeDCtx(dctx);
+		ERR_FAIL_ZSTD_V_MSG(
+			zstd_result, FAILED, "Failed to decode delta. Setting prefix dictionary failed.");
+	}
 
-	zstd_result = ZSTD_decompressDCtx(zstd_context, r_new_data.ptrw(), r_new_data.size(),
+	zstd_result = ZSTD_decompressDCtx(dctx, r_new_data.ptrw(), r_new_data.size(),
 		p_delta.ptr() + DELTA_HEADER_SIZE, p_delta.size() - DELTA_HEADER_SIZE);
-	ERR_FAIL_ZSTD_V_MSG(zstd_result, FAILED, "Failed to decode delta. Decompression failed.");
-	ERR_FAIL_COND_V(zstd_result != (size_t)r_new_data.size(), ERR_FILE_CORRUPT);
+	if (unlikely(ZSTD_isError(zstd_result))) {
+		ZSTD_freeDCtx(dctx);
+		ERR_FAIL_ZSTD_V_MSG(zstd_result, FAILED, "Failed to decode delta. Decompression failed.");
+	}
+	if (unlikely(zstd_result != (size_t)r_new_data.size())) {
+		ZSTD_freeDCtx(dctx);
+		ERR_FAIL_V(ERR_FILE_CORRUPT);
+	}
 
+	ZSTD_freeDCtx(dctx);
 	return OK;
 }
 #ifdef ERR_FAIL_ZSTD_V_MSG
@@ -3140,20 +3178,20 @@ Error FileAccessPatched::_apply_patch() const
 
 	for (int i = 0; i < delta_patches.size(); ++i) {
 		const PackedData::PackedFile& delta_patch = delta_patches[i];
-		ERR_FAIL_COND_V(std::get<6>(delta_patch), FAILED);
+		ERR_FAIL_COND_V(delta_patch.bundle, FAILED);
 
 		Error err = OK;
 
 		uint64_t total_usec_start = OS::get_ticks_usec();
 		uint64_t io_usec_start = OS::get_ticks_usec();
 
-		Ref<FileAccess> patch_file = FileAccess::open(std::get<0>(delta_patch), FileAccess::READ, &err);
+		Ref<FileAccess> patch_file = FileAccess::open(delta_patch.pack, FileAccess::READ, &err);
 		ERR_FAIL_COND_V(err != OK, err);
 
-		patch_file->seek(std::get<1>(delta_patch));
+		patch_file->seek(delta_patch.offset);
 		ERR_FAIL_COND_V(patch_file->get_error() != OK, patch_file->get_error());
 
-		Vector<uint8_t> patch_data = patch_file->get_buffer(std::get<2>(delta_patch));
+		Vector<uint8_t> patch_data = patch_file->get_buffer(delta_patch.size);
 		ERR_FAIL_COND_V(patch_data.is_empty(), ERR_FILE_CANT_READ);
 
 		uint64_t io_usec_end = OS::get_ticks_usec();
@@ -3173,7 +3211,7 @@ Error FileAccessPatched::_apply_patch() const
 
 		print_verbose(vformat(
 			U"Applied delta patch to \"%s\" from \"%s\" in %d μs (%d μs I/O, %d μs decoding).",
-			path, std::get<0>(delta_patch).get_file(), total_usec_end - total_usec_start,
+			path, delta_patch.pack.get_file(), total_usec_end - total_usec_start,
 			io_usec_end - io_usec_start, decode_usec_end - decode_usec_start));
 	}
 
@@ -4046,7 +4084,7 @@ void PackedData::initialize()
 		return;
 	}
 	data = memnew(Data);
-	std::get<3>(*data) = memnew(PackedDir);
+	data->root = memnew(PackedDir);
 	add_pack_source(PACK_SOURCE_PCK);
 }
 
@@ -4057,8 +4095,8 @@ void PackedData::finalize()
 	}
 
 
-	if (std::get<3>(*data) != nullptr) {
-		_free_packed_dirs(std::get<3>(*data));
+	if (data->root != nullptr) {
+		_free_packed_dirs(data->root);
 	}
 	memdelete(data);
 	data = nullptr;
@@ -4068,8 +4106,8 @@ Error PackedData::add_pack(const String& p_path, bool p_replace_files, uint64_t 
 	const Vector<uint8_t>& p_decryption_key)
 {
 	ERR_FAIL_NULL_V(data, ERR_UNCONFIGURED);
-	for (int i = 0; i < std::get<2>(*data).size(); i++) {
-		if (pack_source_try_open_pack(std::get<2>(*data)[i], p_path, p_replace_files, p_offset, p_decryption_key)) {
+	for (int i = 0; i < data->sources.size(); i++) {
+		if (pack_source_try_open_pack(data->sources[i], p_path, p_replace_files, p_offset, p_decryption_key)) {
 			return OK;
 		}
 	}
@@ -4085,32 +4123,32 @@ void PackedData::add_path(const String& p_pkg_path, const String& p_path, uint64
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
 
-	bool exists = std::get<0>(*data).has(pmd5);
+	bool exists = data->files.has(pmd5);
 
 	PackedFile pf;
-	std::get<5>(pf) = p_encrypted;
-	std::get<6>(pf) = p_bundle;
-	std::get<7>(pf) = p_delta;
-	std::get<0>(pf) = p_pkg_path;
-	std::get<8>(pf) = p_salt;
-	std::get<1>(pf) = p_ofs;
-	std::get<2>(pf) = p_size;
+	pf.encrypted = p_encrypted;
+	pf.bundle = p_bundle;
+	pf.delta = p_delta;
+	pf.pack = p_pkg_path;
+	pf.salt = p_salt;
+	pf.offset = p_ofs;
+	pf.size = p_size;
 	for (int i = 0; i < 16; i++) {
-		std::get<3>(pf)[i] = p_md5[i];
+		pf.md5[i] = p_md5[i];
 	}
-	std::get<4>(pf) = p_src;
+	pf.src = p_src;
 
 	if (p_delta) {
-		std::get<1>(*data)[pmd5].push_back(pf);
+		data->delta_patches[pmd5].push_back(pf);
 	}
 	else if (!exists || p_replace_files) {
-		std::get<0>(*data)[pmd5] = pf;
-		std::get<1>(*data)[pmd5].clear();
+		data->files[pmd5] = pf;
+		data->delta_patches[pmd5].clear();
 	}
 
 	if (!exists) {
 		// Search for directory.
-		PackedDir* cd = std::get<3>(*data);
+		PackedDir* cd = data->root;
 
 		if (simplified_path.contains_char('/')) { // In a subdirectory.
 			Vector<String> ds = simplified_path.get_base_dir().split("/");
@@ -4141,12 +4179,12 @@ void PackedData::remove_path(const String& p_path)
 	ERR_FAIL_NULL(data);
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
-	if (!std::get<0>(*data).has(pmd5)) {
+	if (!data->files.has(pmd5)) {
 		return;
 	}
 
 	// Search for directory.
-	PackedDir* cd = std::get<3>(*data);
+	PackedDir* cd = data->root;
 
 	if (simplified_path.contains_char('/')) { // In a subdirectory.
 		Vector<String> ds = simplified_path.get_base_dir().split("/");
@@ -4163,13 +4201,13 @@ void PackedData::remove_path(const String& p_path)
 
 	cd->files.erase(simplified_path.get_file());
 
-	std::get<0>(*data).erase(pmd5);
+	data->files.erase(pmd5);
 }
 
 void PackedData::add_pack_source(PackSourceType p_source)
 {
 	ERR_FAIL_NULL(data);
-	std::get<2>(*data).push_back(p_source);
+	data->sources.push_back(p_source);
 }
 
 uint8_t* PackedData::get_file_hash(const String& p_path)
@@ -4177,12 +4215,12 @@ uint8_t* PackedData::get_file_hash(const String& p_path)
 	ERR_FAIL_NULL_V(data, nullptr);
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
-	HashMap<PathMD5, PackedFile>::Iterator E = std::get<0>(*data).find(pmd5);
+	HashMap<PathMD5, PackedFile>::Iterator E = data->files.find(pmd5);
 	if (!E) {
 		return nullptr;
 	}
 
-	return std::get<3>(E->value).data();
+	return E->value.md5;
 }
 
 Vector<PackedData::PackedFile> PackedData::get_delta_patches(const String& p_path)
@@ -4191,7 +4229,7 @@ Vector<PackedData::PackedFile> PackedData::get_delta_patches(const String& p_pat
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
 	HashMap<PathMD5, Vector<PackedFile>>::ConstIterator E =
-		std::get<1>(*data).find(pmd5);
+		data->delta_patches.find(pmd5);
 	if (!E) {
 		return Vector<PackedFile>();
 	}
@@ -4207,7 +4245,7 @@ bool PackedData::has_delta_patches(const String& p_path)
 	String simplified_path = p_path.simplify_path().trim_prefix("res://");
 	PathMD5 pmd5 = _make_path_md5(simplified_path.md5_buffer());
 	HashMap<PathMD5, Vector<PackedFile>>::ConstIterator E =
-		std::get<1>(*data).find(pmd5);
+		data->delta_patches.find(pmd5);
 	if (!E) {
 		return false;
 	}
@@ -4219,7 +4257,7 @@ HashSet<String> PackedData::get_file_paths()
 {
 	HashSet<String> file_paths;
 	ERR_FAIL_NULL_V(data, file_paths);
-	_get_file_paths(std::get<3>(*data), std::get<3>(*data)->name, file_paths);
+	_get_file_paths(data->root, data->root->name, file_paths);
 	return file_paths;
 }
 
@@ -4238,10 +4276,10 @@ void PackedData::_get_file_paths(
 void PackedData::clear()
 {
 	ERR_FAIL_NULL(data);
-	std::get<0>(*data).clear();
-	std::get<1>(*data).clear();
-	_free_packed_dirs(std::get<3>(*data));
-	std::get<3>(*data) = memnew(PackedDir);
+	data->files.clear();
+	data->delta_patches.clear();
+	_free_packed_dirs(data->root);
+	data->root = memnew(PackedDir);
 }
 
 void PackedData::_free_packed_dirs(PackedDir* p_dir)
@@ -4517,7 +4555,7 @@ void FileAccessPack::seek(uint64_t p_position)
 {
 	ERR_FAIL_COND_MSG(f.is_null(), "File must be opened before use.");
 
-	if (p_position > std::get<2>(pf)) {
+	if (p_position > pf.size) {
 		eof = true;
 	}
 	else {
@@ -4528,11 +4566,11 @@ void FileAccessPack::seek(uint64_t p_position)
 	pos = p_position;
 }
 
-void FileAccessPack::seek_end(int64_t p_position) { seek(std::get<2>(pf) + p_position); }
+void FileAccessPack::seek_end(int64_t p_position) { seek(pf.size + p_position); }
 
 uint64_t FileAccessPack::get_position() const { return pos; }
 
-uint64_t FileAccessPack::get_length() const { return std::get<2>(pf); }
+uint64_t FileAccessPack::get_length() const { return pf.size; }
 
 bool FileAccessPack::eof_reached() const { return eof; }
 
@@ -4546,9 +4584,9 @@ uint64_t FileAccessPack::get_buffer(uint8_t* p_dst, uint64_t p_length) const
 	}
 
 	int64_t to_read = p_length;
-	if (to_read + pos > std::get<2>(pf)) {
+	if (to_read + pos > pf.size) {
 		eof = true;
-		to_read = (int64_t)std::get<2>(pf) - (int64_t)pos;
+		to_read = (int64_t)pf.size - (int64_t)pos;
 	}
 
 	pos += to_read;
@@ -4590,20 +4628,20 @@ FileAccessPack::FileAccessPack(const String& p_path, const PackedData::PackedFil
 {
 	path = p_path;
 	pf = p_file;
-	if (std::get<6>(pf)) {
+	if (pf.bundle) {
 		String simplified_path = p_path.simplify_path();
 		String path_to_load = simplified_path;
 #ifdef TOOLS_ENABLED
-		if (!std::get<8>(pf).is_empty()) {
+		if (!pf.salt.is_empty()) {
 			path_to_load =
-				std::get<0>(pf).get_base_dir().path_join((simplified_path + std::get<8>(pf)).sha256_text());
+				pf.pack.get_base_dir().path_join((simplified_path + pf.salt).sha256_text());
 		}
 		else {
-			path_to_load = std::get<0>(pf).get_base_dir().path_join(simplified_path.replace("res://", ""));
+			path_to_load = pf.pack.get_base_dir().path_join(simplified_path.replace("res://", ""));
 		}
 #else
-		if (!std::get<8>(pf).is_empty()) {
-			path_to_load = "res://" + (simplified_path + std::get<8>(pf)).sha256_text();
+		if (!pf.salt.is_empty()) {
+			path_to_load = "res://" + (simplified_path + pf.salt).sha256_text();
 		}
 #endif
 		Error err = OK;
@@ -4611,25 +4649,25 @@ FileAccessPack::FileAccessPack(const String& p_path, const PackedData::PackedFil
 		ERR_FAIL_COND_MSG(err != OK,
 			vformat(
 				R"(Can't open pack-referenced file "%s" from sparse pack "%s" due to error "%s".)",
-				simplified_path, std::get<0>(pf), error_names[err]));
+				simplified_path, pf.pack, error_names[err]));
 		off = 0; // For the sparse pack offset is always zero.
 	}
 	else {
 		Error err = OK;
-		f = FileAccess::open(std::get<0>(pf), FileAccess::READ, &err);
+		f = FileAccess::open(pf.pack, FileAccess::READ, &err);
 		ERR_FAIL_COND_MSG(err != OK,
 			vformat(R"(Can't open pack-referenced file "%s" from pack "%s" due to error "%s".)",
-				p_path, std::get<0>(pf), error_names[err]));
-		f->seek(std::get<1>(pf));
-		off = std::get<1>(pf);
+				p_path, pf.pack, error_names[err]));
+		f->seek(pf.offset);
+		off = pf.offset;
 	}
 
-	if (std::get<5>(pf)) {
+	if (pf.encrypted) {
 		Ref<FileAccessEncrypted> fae;
 		fae.instantiate();
 		ERR_FAIL_COND_MSG(fae.is_null(),
 			vformat(R"(Can't open encrypted pack-referenced file "%s" from pack "%s".)", p_path,
-				std::get<0>(pf)));
+				pf.pack));
 
 		Vector<uint8_t> key;
 		key.resize(32);
@@ -4638,7 +4676,7 @@ FileAccessPack::FileAccessPack(const String& p_path, const PackedData::PackedFil
 		ERR_FAIL_COND_MSG(err != OK,
 			vformat(
 				R"(Can't open encrypted pack-referenced file "%s" from pack "%s" due to error "%s".)",
-				p_path, std::get<0>(pf), error_names[err]));
+				p_path, pf.pack, error_names[err]));
 		f = fae;
 		off = 0;
 	}
@@ -4726,7 +4764,7 @@ PackedData::PackedDir* DirAccessPack::_find_dir(const String& p_dir)
 	PackedData::PackedDir* pd;
 
 	if (absolute) {
-		pd = PackedData::data ? std::get<3>(*PackedData::data) : nullptr;
+		pd = PackedData::data ? PackedData::data->root : nullptr;
 	}
 	else {
 		pd = current;
@@ -4805,7 +4843,7 @@ String DirAccessPack::get_filesystem_type() const { return "PCK"; }
 
 DirAccessPack::DirAccessPack()
 {
-	current = PackedData::data ? std::get<3>(*PackedData::data) : nullptr;
+	current = PackedData::data ? PackedData::data->root : nullptr;
 }
 
 // ZipArchive / PackedSourceZIP / FileAccessZip
@@ -7115,16 +7153,19 @@ HTTPClient::~HTTPClient() {}
 
 /************* RESOLVER ******************/
 
-using _IP_ResolverState = std::tuple<
-	std::array<SafeNumeric<IP::ResolverStatus>, IP::RESOLVER_MAX_QUERIES>,
-	std::array<List<IPAddress>, IP::RESOLVER_MAX_QUERIES>,
-	std::array<String, IP::RESOLVER_MAX_QUERIES>,
-	std::array<IP::Type, IP::RESOLVER_MAX_QUERIES>,
-	Mutex,
-	Semaphore,
-	Thread,
-	SafeFlag,
-	HashMap<String, List<IPAddress>>>;
+// Plain C state for the background DNS hostname resolver queue and cache.
+struct _IP_ResolverState
+{
+	SafeNumeric<IP::ResolverStatus> queue_status[IP::RESOLVER_MAX_QUERIES];
+	List<IPAddress> queue_response[IP::RESOLVER_MAX_QUERIES];
+	String queue_hostname[IP::RESOLVER_MAX_QUERIES];
+	IP::Type queue_type[IP::RESOLVER_MAX_QUERIES] = {};
+	Mutex mutex;
+	Semaphore sem;
+	Thread thread;
+	SafeFlag thread_abort;
+	HashMap<String, List<IPAddress>> cache;
+};
 
 static inline _IP_ResolverState* _ip_resolver()
 {
@@ -7139,7 +7180,7 @@ static inline String _ip_resolver_get_cache_key(const String& p_hostname, IP::Ty
 static IP::ResolverID _ip_resolver_find_empty_id(const _IP_ResolverState& p_state)
 {
 	for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
-		if (std::get<0>(p_state)[i].get() == IP::RESOLVER_STATUS_NONE) {
+		if (p_state.queue_status[i].get() == IP::RESOLVER_STATUS_NONE) {
 			return i;
 		}
 	}
@@ -7149,28 +7190,28 @@ static IP::ResolverID _ip_resolver_find_empty_id(const _IP_ResolverState& p_stat
 static void _ip_resolver_resolve_queues(_IP_ResolverState& r_state)
 {
 	for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
-		if (std::get<0>(r_state)[i].get() != IP::RESOLVER_STATUS_WAITING) {
+		if (r_state.queue_status[i].get() != IP::RESOLVER_STATUS_WAITING) {
 			continue;
 		}
 
-		MutexLock lock(std::get<4>(r_state));
+		MutexLock lock(r_state.mutex);
 		List<IPAddress> response;
-		String hostname = std::get<2>(r_state)[i];
-		IP::Type type = std::get<3>(r_state)[i];
+		String hostname = r_state.queue_hostname[i];
+		IP::Type type = r_state.queue_type[i];
 		lock.temp_unlock();
 
 		IP::_resolve_hostname(response, hostname, type);
 
 		lock.temp_relock();
-		if (std::get<0>(r_state)[i].get() != IP::RESOLVER_STATUS_WAITING) {
+		if (r_state.queue_status[i].get() != IP::RESOLVER_STATUS_WAITING) {
 			continue;
 		}
 		if (response.size()) {
 			String key = _ip_resolver_get_cache_key(hostname, type);
-			std::get<8>(r_state)[key] = response;
+			r_state.cache[key] = response;
 		}
-		std::get<1>(r_state)[i] = response;
-		std::get<0>(r_state)[i].set(
+		r_state.queue_response[i] = response;
+		r_state.queue_status[i].set(
 			response.is_empty() ? IP::RESOLVER_STATUS_ERROR : IP::RESOLVER_STATUS_DONE);
 	}
 }
@@ -7179,8 +7220,8 @@ static void _ip_resolver_thread_function(void* p_self)
 {
 	_IP_ResolverState* ipr = static_cast<_IP_ResolverState*>(p_self);
 
-	while (!std::get<7>(*ipr).is_set()) {
-		std::get<5>(*ipr).wait();
+	while (!ipr->thread_abort.is_set()) {
+		ipr->sem.wait();
 		_ip_resolver_resolve_queues(*ipr);
 	}
 }
@@ -7200,16 +7241,16 @@ Vector<String> IP::resolve_hostname_addresses(const String& p_hostname, Type p_t
 	String key = _ip_resolver_get_cache_key(p_hostname, p_type);
 
 	{
-		MutexLock lock(std::get<4>(*ipr));
-		if (std::get<8>(*ipr).has(key)) {
-			res = std::get<8>(*ipr)[key];
+		MutexLock lock(ipr->mutex);
+		if (ipr->cache.has(key)) {
+			res = ipr->cache[key];
 		}
 		else {
 			lock.temp_unlock();
 			_resolve_hostname(res, p_hostname, p_type);
 			lock.temp_relock();
 			if (res.size()) {
-				std::get<8>(*ipr)[key] = res;
+				ipr->cache[key] = res;
 			}
 		}
 	}
@@ -7226,7 +7267,7 @@ IP::ResolverID IP::resolve_hostname_queue_item(const String& p_hostname, IP::Typ
 	_IP_ResolverState* ipr = _ip_resolver();
 	ERR_FAIL_NULL_V(ipr, RESOLVER_INVALID_ID);
 
-	MutexLock lock(std::get<4>(*ipr));
+	MutexLock lock(ipr->mutex);
 
 	ResolverID id = _ip_resolver_find_empty_id(*ipr);
 
@@ -7236,17 +7277,17 @@ IP::ResolverID IP::resolve_hostname_queue_item(const String& p_hostname, IP::Typ
 	}
 
 	String key = _ip_resolver_get_cache_key(p_hostname, p_type);
-	std::get<2>(*ipr)[id] = p_hostname;
-	std::get<3>(*ipr)[id] = p_type;
-	if (std::get<8>(*ipr).has(key)) {
-		std::get<1>(*ipr)[id] = std::get<8>(*ipr)[key];
-		std::get<0>(*ipr)[id].set(IP::RESOLVER_STATUS_DONE);
+	ipr->queue_hostname[id] = p_hostname;
+	ipr->queue_type[id] = p_type;
+	if (ipr->cache.has(key)) {
+		ipr->queue_response[id] = ipr->cache[key];
+		ipr->queue_status[id].set(IP::RESOLVER_STATUS_DONE);
 	}
 	else {
-		std::get<1>(*ipr)[id] = List<IPAddress>();
-		std::get<0>(*ipr)[id].set(IP::RESOLVER_STATUS_WAITING);
-		if (std::get<6>(*ipr).is_started()) {
-			std::get<5>(*ipr).post();
+		ipr->queue_response[id] = List<IPAddress>();
+		ipr->queue_status[id].set(IP::RESOLVER_STATUS_WAITING);
+		if (ipr->thread.is_started()) {
+			ipr->sem.post();
 		}
 		else {
 			_ip_resolver_resolve_queues(*ipr);
@@ -7265,7 +7306,7 @@ IP::ResolverStatus IP::get_resolve_item_status(ResolverID p_id)
 				"performing less network requests at once.",
 			p_id, IP::RESOLVER_MAX_QUERIES));
 
-	IP::ResolverStatus res = std::get<0>(*ipr)[p_id].get();
+	IP::ResolverStatus res = ipr->queue_status[p_id].get();
 	if (res == IP::RESOLVER_STATUS_NONE) {
 		ERR_PRINT("Condition status == IP::RESOLVER_STATUS_NONE");
 		return IP::RESOLVER_STATUS_NONE;
@@ -7282,14 +7323,14 @@ IPAddress IP::get_resolve_item_address(ResolverID p_id)
 				"performing less network requests at once.",
 			p_id, IP::RESOLVER_MAX_QUERIES));
 
-	MutexLock lock(std::get<4>(*ipr));
+	MutexLock lock(ipr->mutex);
 
-	if (std::get<0>(*ipr)[p_id].get() != IP::RESOLVER_STATUS_DONE) {
-		ERR_PRINT(vformat("Resolve of '%s' didn't complete yet.", std::get<2>(*ipr)[p_id]));
+	if (ipr->queue_status[p_id].get() != IP::RESOLVER_STATUS_DONE) {
+		ERR_PRINT(vformat("Resolve of '%s' didn't complete yet.", ipr->queue_hostname[p_id]));
 		return IPAddress();
 	}
 
-	List<IPAddress> res(std::get<1>(*ipr)[p_id]);
+	List<IPAddress> res(ipr->queue_response[p_id]);
 
 	for (const IPAddress& E : res) {
 		if (E.is_valid()) {
@@ -7308,23 +7349,23 @@ void IP::erase_resolve_item(ResolverID p_id)
 				"performing less network requests at once.",
 			p_id, IP::RESOLVER_MAX_QUERIES));
 
-	std::get<0>(*ipr)[p_id].set(IP::RESOLVER_STATUS_NONE);
+	ipr->queue_status[p_id].set(IP::RESOLVER_STATUS_NONE);
 }
 
 void IP::clear_cache(const String& p_hostname)
 {
 	_IP_ResolverState* ipr = _ip_resolver();
 	ERR_FAIL_NULL(ipr);
-	MutexLock lock(std::get<4>(*ipr));
+	MutexLock lock(ipr->mutex);
 
 	if (p_hostname.is_empty()) {
-		std::get<8>(*ipr).clear();
+		ipr->cache.clear();
 	}
 	else {
-		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_NONE));
-		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_IPV4));
-		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_IPV6));
-		std::get<8>(*ipr).erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_ANY));
+		ipr->cache.erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_NONE));
+		ipr->cache.erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_IPV4));
+		ipr->cache.erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_IPV6));
+		ipr->cache.erase(_ip_resolver_get_cache_key(p_hostname, IP::TYPE_ANY));
 	}
 }
 
@@ -7358,12 +7399,12 @@ void IP::initialize()
 	}
 	_IP_ResolverState* ipr = memnew(_IP_ResolverState);
 	for (int i = 0; i < IP::RESOLVER_MAX_QUERIES; i++) {
-		std::get<0>(*ipr)[i].set(IP::RESOLVER_STATUS_NONE);
-		std::get<3>(*ipr)[i] = IP::TYPE_NONE;
+		ipr->queue_status[i].set(IP::RESOLVER_STATUS_NONE);
+		ipr->queue_type[i] = IP::TYPE_NONE;
 	}
 	resolver = ipr;
-	std::get<7>(*ipr).clear();
-	std::get<6>(*ipr).start(_ip_resolver_thread_function, ipr);
+	ipr->thread_abort.clear();
+	ipr->thread.start(_ip_resolver_thread_function, ipr);
 }
 
 void IP::finalize()
@@ -7372,10 +7413,10 @@ void IP::finalize()
 	if (ipr == nullptr) {
 		return;
 	}
-	std::get<7>(*ipr).set();
-	std::get<5>(*ipr).post();
-	if (std::get<6>(*ipr).is_started()) {
-		std::get<6>(*ipr).wait_to_finish();
+	ipr->thread_abort.set();
+	ipr->sem.post();
+	if (ipr->thread.is_started()) {
+		ipr->thread.wait_to_finish();
 	}
 	memdelete(ipr);
 	resolver = nullptr;

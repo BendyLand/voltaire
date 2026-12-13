@@ -1461,7 +1461,7 @@ bool _extract_node3d_material_color(Node* p_node, Color& r_col)
 	if (!p_node || _is_editor_preview_helper_node(p_node)) {
 		return false;
 	}
-	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
 		Ref<Material> mat = mi->get_material_override();
 		if (mat.is_null() && mi->get_surface_override_material_count() > 0) {
 			mat = mi->get_surface_override_material(0);
@@ -1469,7 +1469,7 @@ bool _extract_node3d_material_color(Node* p_node, Color& r_col)
 		if (mat.is_null() && mi->get_mesh().is_valid() && mi->get_mesh()->get_surface_count() > 0) {
 			mat = mi->get_mesh()->surface_get_material(0);
 		}
-		if (StandardMaterial3D* sm = dynamic_cast<StandardMaterial3D*>(mat.ptr())) {
+		if (StandardMaterial3D* sm = (mat.is_valid() && mat->is_standard_material_3d()) ? mat.ptr() : nullptr) {
 			r_col = sm->get_albedo();
 			r_col.a = 1.0f;
 			return true;
@@ -1488,14 +1488,14 @@ void _apply_node3d_material_color(Node* p_node, const Color& p_col)
 	if (!p_node || _is_editor_preview_helper_node(p_node)) {
 		return;
 	}
-	if (Light3D* lt = dynamic_cast<Light3D*>(p_node)) {
+	if (Light3D* lt = node_as_light_3d(p_node)) {
 		lt->set_color(p_col);
 	}
-	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
 		Ref<StandardMaterial3D> dup;
 		dup.instantiate();
 		Ref<Material> cur = mi->get_material_override();
-		if (StandardMaterial3D* sm = dynamic_cast<StandardMaterial3D*>(cur.ptr())) {
+		if (StandardMaterial3D* sm = (cur.is_valid() && cur->is_standard_material_3d()) ? cur.ptr() : nullptr) {
 			dup->set_roughness(sm->get_roughness());
 			dup->set_metallic(sm->get_metallic());
 		}
@@ -1514,13 +1514,13 @@ void _describe_cpp_node(Node* p_node, String& r_type, Color& r_col)
 	if (!p_node) {
 		return;
 	}
-	if (Camera3D* cam = dynamic_cast<Camera3D*>(p_node)) {
+	if (Camera3D* cam = node_as_camera_3d(p_node)) {
 		(void)cam;
 		r_type = "Camera3D";
 		r_col = Color(0.96f, 0.82f, 0.26f, 1.0f);
 		return;
 	}
-	if (Light3D* lt = dynamic_cast<Light3D*>(p_node)) {
+	if (Light3D* lt = node_as_light_3d(p_node)) {
 		RSE::LightType ltype = lt->get_light_type();
 		r_type = (ltype == RSE::LIGHT_DIRECTIONAL)
 					 ? "DirectionalLight3D"
@@ -1529,12 +1529,12 @@ void _describe_cpp_node(Node* p_node, String& r_type, Color& r_col)
 		r_col.a = 1.0f;
 		return;
 	}
-	if (dynamic_cast<WorldEnvironment*>(p_node)) {
+	if (node_as_world_environment(p_node)) {
 		r_type = "WorldEnvironment";
 		r_col = Color(0.38f, 0.76f, 0.98f, 1.0f);
 		return;
 	}
-	if (PhysicsBody3D* pb3 = dynamic_cast<PhysicsBody3D*>(p_node)) {
+	if (PhysicsBody3D* pb3 = node_as_physics_body_3d(p_node)) {
 		switch (pb3->get_body_mode()) {
 		case PhysicsBody3D::MODE_STATIC:
 			r_type = "StaticBody3D";
@@ -1556,30 +1556,30 @@ void _describe_cpp_node(Node* p_node, String& r_type, Color& r_col)
 		_extract_node3d_material_color(pb3, r_col);
 		return;
 	}
-	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
 		r_type = "MeshInstance3D";
 		r_col = Color(0.92f, 0.48f, 0.52f, 1.0f);
 		_extract_node3d_material_color(mi, r_col);
 		return;
 	}
-	if (dynamic_cast<CollisionShape3D*>(p_node)) {
+	if (node_as_collision_shape_3d(p_node)) {
 		r_type = "CollisionShape3D";
 		r_col = Color(0.26f, 0.82f, 0.76f, 1.0f);
 		return;
 	}
-	if (Node3D* n3 = dynamic_cast<Node3D*>(p_node)) {
+	if (Node3D* n3 = node_as_node_3d(p_node)) {
 		r_type = "Node3D";
 		r_col = Color(0.90f, 0.44f, 0.54f, 1.0f);
 		_extract_node3d_material_color(n3, r_col);
 		return;
 	}
-	if (Sprite2D* sp = dynamic_cast<Sprite2D*>(p_node)) {
+	if (Sprite2D* sp = node_as_sprite_2d(p_node)) {
 		r_type = "Sprite2D";
 		Color sm = sp->get_self_modulate();
 		r_col = (sm == Color(1, 1, 1, 1)) ? Color(0.20f, 0.82f, 0.98f, 1.0f) : Color(sm.r, sm.g, sm.b, 1.0f);
 		return;
 	}
-	if (PhysicsBody2D* pb2 = dynamic_cast<PhysicsBody2D*>(p_node)) {
+	if (PhysicsBody2D* pb2 = node_as_physics_body_2d(p_node)) {
 		switch (pb2->get_body_mode()) {
 		case PhysicsBody2D::MODE_STATIC:
 			r_type = "StaticBody2D";
@@ -1596,23 +1596,23 @@ void _describe_cpp_node(Node* p_node, String& r_type, Color& r_col)
 		}
 		return;
 	}
-	if (dynamic_cast<CollisionShape2D*>(p_node)) {
+	if (node_as_collision_shape_2d(p_node)) {
 		r_type = "CollisionShape2D";
 		r_col = Color(0.24f, 0.82f, 0.76f, 1.0f);
 		return;
 	}
-	if (Node2D* n2 = dynamic_cast<Node2D*>(p_node)) {
+	if (Node2D* n2 = node_as_node_2d(p_node)) {
 		r_type = "Node2D";
 		Color sm = n2->get_self_modulate();
 		r_col = (sm == Color(1, 1, 1, 1)) ? Color(0.36f, 0.74f, 0.98f, 1.0f) : Color(sm.r, sm.g, sm.b, 1.0f);
 		return;
 	}
-	if (dynamic_cast<Control*>(p_node)) {
+	if (node_as_control(p_node)) {
 		r_type = "Control";
 		r_col = Color(0.36f, 0.88f, 0.56f, 1.0f);
 		return;
 	}
-	if (dynamic_cast<Timer*>(p_node)) {
+	if (node_as_timer(p_node)) {
 		r_type = "Timer";
 		r_col = Color(0.86f, 0.74f, 0.38f, 1.0f);
 		return;
@@ -1653,7 +1653,7 @@ void _gather_node3d_geometry_aabb(Node* p_node, AABB& r_aabb, bool& r_found)
 	if (!p_node || _is_editor_preview_helper_node(p_node)) {
 		return;
 	}
-	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
 		if (mi->is_visible_in_tree() && mi->get_mesh().is_valid()) {
 			AABB world_box = mi->get_global_transform().xform(mi->get_mesh()->get_aabb());
 			if (!r_found) {
@@ -1663,7 +1663,7 @@ void _gather_node3d_geometry_aabb(Node* p_node, AABB& r_aabb, bool& r_found)
 				r_aabb.merge_with(world_box);
 			}
 		}
-	} else if (CollisionShape3D* cs = dynamic_cast<CollisionShape3D*>(p_node)) {
+	} else if (CollisionShape3D* cs = node_as_collision_shape_3d(p_node)) {
 		AABB local_box;
 		if (_shape3d_local_aabb(cs->get_shape(), local_box)) {
 			AABB world_box = cs->get_global_transform().xform(local_box);
@@ -1682,7 +1682,7 @@ void _gather_node3d_geometry_aabb(Node* p_node, AABB& r_aabb, bool& r_found)
 
 bool _compute_node3d_world_aabb(Node* p_node, AABB& r_aabb)
 {
-	Node3D* n3 = dynamic_cast<Node3D*>(p_node);
+	Node3D* n3 = node_as_node_3d(p_node);
 	if (!n3) {
 		return false;
 	}
@@ -1700,19 +1700,19 @@ bool _compute_node2d_world_rect(Node* p_node, const Size2& p_canvas_sz, Rect2& r
 	if (!p_node) {
 		return false;
 	}
-	if (Control* ctrl = dynamic_cast<Control*>(p_node)) {
+	if (Control* ctrl = node_as_control(p_node)) {
 		r_rect = ctrl->get_global_rect();
 		if (r_rect.size.x < 8.0f || r_rect.size.y < 8.0f) {
 			r_rect.size = Size2(MAX(24.0f, r_rect.size.x), MAX(24.0f, r_rect.size.y));
 		}
 		return true;
 	}
-	Node2D* n2 = dynamic_cast<Node2D*>(p_node);
+	Node2D* n2 = node_as_node_2d(p_node);
 	if (!n2) {
 		return false;
 	}
 	Point2 gp = n2->get_global_position();
-	if (Sprite2D* sp = dynamic_cast<Sprite2D*>(n2)) {
+	if (Sprite2D* sp = node_as_sprite_2d(n2)) {
 		Size2 tsz(40.0f, 40.0f);
 		if (sp->get_texture().is_valid()) {
 			tsz = sp->get_texture()->get_size();
@@ -1734,14 +1734,14 @@ bool _compute_node2d_world_rect(Node* p_node, const Size2& p_canvas_sz, Rect2& r
 	Rect2 merged;
 	for (int i = 0; i < n2->get_child_count(false); i++) {
 		Node* ch = n2->get_child(i, false);
-		if (CollisionShape2D* cs2 = dynamic_cast<CollisionShape2D*>(ch)) {
+		if (CollisionShape2D* cs2 = node_as_collision_shape_2d(ch)) {
 			if (cs2->get_shape().is_valid()) {
 				Rect2 sr = cs2->get_shape()->get_rect();
 				sr.position += cs2->get_global_position();
 				merged = has_sub ? merged.merge(sr) : sr;
 				has_sub = true;
 			}
-		} else if (Sprite2D* sp2 = dynamic_cast<Sprite2D*>(ch)) {
+		} else if (Sprite2D* sp2 = node_as_sprite_2d(ch)) {
 			Rect2 sr;
 			if (_compute_node2d_world_rect(sp2, p_canvas_sz, sr)) {
 				merged = has_sub ? merged.merge(sr) : sr;
@@ -1834,7 +1834,7 @@ bool _node_subtree_has_mesh3d(Node* p_node)
 	if (!p_node || _is_editor_preview_helper_node(p_node)) {
 		return false;
 	}
-	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
 		if (mi->get_mesh().is_valid()) {
 			return true;
 		}
@@ -1853,7 +1853,7 @@ void _draw_meshless_collision3d_gizmos(RID p_ci, Node* p_node, Camera3D* p_cam,
 	if (!p_node || _is_editor_preview_helper_node(p_node)) {
 		return;
 	}
-	if (PhysicsBody3D* pb = dynamic_cast<PhysicsBody3D*>(p_node)) {
+	if (PhysicsBody3D* pb = node_as_physics_body_3d(p_node)) {
 		if (!_node_subtree_has_mesh3d(pb)) {
 			AABB box;
 			if (_compute_node3d_world_aabb(pb, box)) {
@@ -3305,11 +3305,11 @@ void EditorUI::sync_cpp_selected_node_color(
 		save_open_text_file();
 	}
 	String raw_nm = String(p_node->get_name());
-	bool is_3d = (dynamic_cast<Node3D*>(p_node) != nullptr);
+	bool is_3d = (node_as_node_3d(p_node) != nullptr);
 	Vector3 loc_pos;
-	if (Node3D* n3 = dynamic_cast<Node3D*>(p_node)) {
+	if (Node3D* n3 = node_as_node_3d(p_node)) {
 		loc_pos = n3->get_position();
-	} else if (Node2D* n2 = dynamic_cast<Node2D*>(p_node)) {
+	} else if (Node2D* n2 = node_as_node_2d(p_node)) {
 		loc_pos = Vector3(n2->get_position().x, n2->get_position().y, 0.0f);
 	}
 	String mod_file;
@@ -3922,34 +3922,34 @@ static void _scan_cpp_scene_capabilities(Node* p_node, Node* p_root,
 	if (!p_node || _is_editor_preview_helper_node(p_node)) {
 		return;
 	}
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(p_node)) {
+	if (CanvasItem* ci = node_as_canvas_item(p_node)) {
 		ci->queue_redraw();
 		if (p_node != p_root) {
 			r_has_2d = true;
 		}
 	}
-	if (Camera3D* cam = dynamic_cast<Camera3D*>(p_node)) {
+	if (Camera3D* cam = node_as_camera_3d(p_node)) {
 		r_has_3d = true;
 		if (!r_game_cam || cam->is_current()) {
 			r_game_cam = cam;
 		}
 	}
-	if (dynamic_cast<Light3D*>(p_node)) {
+	if (node_as_light_3d(p_node)) {
 		r_has_3d = true;
 		r_has_light3d = true;
 	}
-	if (dynamic_cast<WorldEnvironment*>(p_node)) {
+	if (node_as_world_environment(p_node)) {
 		r_has_3d = true;
 		r_has_env3d = true;
 	}
-	if (MeshInstance3D* mi = dynamic_cast<MeshInstance3D*>(p_node)) {
+	if (MeshInstance3D* mi = node_as_mesh_instance_3d(p_node)) {
 		if (mi->get_mesh().is_valid()) {
 			r_has_3d = true;
 		}
 	}
 	if (p_seed_expanded && p_node != p_root) {
 		// Expand container nodes by default; keep composite PhysicsBody2D/3D collapsed for a clean hierarchy
-		if (!dynamic_cast<PhysicsBody3D*>(p_node) && !dynamic_cast<PhysicsBody2D*>(p_node)) {
+		if (!node_as_physics_body_3d(p_node) && !node_as_physics_body_2d(p_node)) {
 			String rel = _cpp_node_rel_path(p_node, p_root);
 			if (!rel.is_empty()) {
 				r_default_expanded.insert(rel);
@@ -4404,11 +4404,11 @@ static void _pick_cpp_node_3d_at(Point2 p_screen_pt)
 	float best_vol = 1e18f;
 	for (uint32_t i = 0; i < d->cpp_nodes.size(); i++) {
 		Node* cn = d->cpp_nodes[i].node;
-		if (!dynamic_cast<Node3D*>(cn)) {
+		if (!node_as_node_3d(cn)) {
 			continue;
 		}
 		if (d->cpp_nodes[i].depth == 0 && cn->get_child_count(false) > 3 &&
-			!dynamic_cast<MeshInstance3D*>(cn) && !dynamic_cast<PhysicsBody3D*>(cn)) {
+			!node_as_mesh_instance_3d(cn) && !node_as_physics_body_3d(cn)) {
 			continue;
 		}
 		AABB box;
@@ -4526,7 +4526,7 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			Vector2 vp_origin =
 				data->center_viewport_rect.position + Vector2(20.0f, 36.0f) + data->pan_2d;
 			Node* sel_n = data->cpp_nodes[data->selected_cpp_idx].node;
-			if (Node2D* n2 = dynamic_cast<Node2D*>(sel_n)) {
+			if (Node2D* n2 = node_as_node_2d(sel_n)) {
 				Point2 new_gp = ((data->ui.mouse_pos - vp_origin - data->drag_cpp_offset_2d) / z).round();
 				n2->set_global_position(new_gp);
 				n2->queue_redraw();
@@ -4825,9 +4825,9 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 							Node* cn = cent.node;
 							Color old_col = cent.badge_color;
 							cent.badge_color = chosen;
-							if (dynamic_cast<Node3D*>(cn)) {
+							if (node_as_node_3d(cn)) {
 								_apply_node3d_material_color(cn, chosen);
-							} else if (CanvasItem* citem = dynamic_cast<CanvasItem*>(cn)) {
+							} else if (CanvasItem* citem = node_as_canvas_item(cn)) {
 								citem->set_self_modulate(chosen);
 								citem->queue_redraw();
 							}
@@ -4983,7 +4983,7 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 							data->selected_cpp_idx = best_idx;
 							Node* sel_n = data->cpp_nodes[best_idx].node;
 							data->selected_cpp_path = _cpp_node_rel_path(sel_n, root);
-							if (Node2D* n2 = dynamic_cast<Node2D*>(sel_n)) {
+							if (Node2D* n2 = node_as_node_2d(sel_n)) {
 								data->dragging_cpp_node_2d = true;
 								data->drag_cpp_start_local_2d = n2->get_position();
 								data->drag_cpp_start_global_2d = n2->get_global_position();
@@ -5081,7 +5081,7 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			}
 			if (data->dragging_cpp_node_2d && data->cpp_preview_active && _can_modify_selected_node()) {
 				Node* sel_n = data->cpp_nodes[data->selected_cpp_idx].node;
-				if (Node2D* n2 = dynamic_cast<Node2D*>(sel_n)) {
+				if (Node2D* n2 = node_as_node_2d(sel_n)) {
 					Point2 new_loc = n2->get_position();
 					Point2 new_glob = n2->get_global_position();
 					if (!new_glob.is_equal_approx(data->drag_cpp_start_global_2d)) {
@@ -5339,7 +5339,7 @@ void EditorUI::handle_input_event(const InputEvent& p_raw_event)
 			float step = p_event.is_shift_pressed() ? 10.0f : 2.0f;
 			if (data->cpp_preview_active) {
 				Node* cn = data->cpp_nodes[data->selected_cpp_idx].node;
-				if (Node2D* n2 = dynamic_cast<Node2D*>(cn)) {
+				if (Node2D* n2 = node_as_node_2d(cn)) {
 					Vector2 delta_2d;
 					if (code == Key::LEFT) {
 						delta_2d.x = -step;
@@ -6014,7 +6014,7 @@ void EditorUI::process_and_draw()
 				for (uint32_t i = 0; i < data->cpp_nodes.size(); i++) {
 					Node* cn = data->cpp_nodes[i].node;
 					const bool is_sel = ((int)i == data->selected_cpp_idx);
-					if (!is_sel && !dynamic_cast<PhysicsBody2D*>(cn)) {
+					if (!is_sel && !node_as_physics_body_2d(cn)) {
 						continue;
 					}
 					Rect2 local_r;
@@ -6130,7 +6130,7 @@ void EditorUI::process_and_draw()
 					// Draw selection bounding box + local XYZ axes on the selected C++ Node3D
 					if (_can_modify_selected_node()) {
 						Node* sel_n = data->cpp_nodes[data->selected_cpp_idx].node;
-						if (Node3D* sel_3d = dynamic_cast<Node3D*>(sel_n)) {
+						if (Node3D* sel_3d = node_as_node_3d(sel_n)) {
 							AABB sel_box;
 							if (_compute_node3d_world_aabb(sel_3d, sel_box)) {
 								_draw_cam3d_aabb(ci, active_cam, data->preview_vp_size, dest_3d, vp,
@@ -6362,7 +6362,7 @@ void EditorUI::process_and_draw()
 				iy += st_h + 7.0f;
 			};
 
-			if (Node3D* n3 = dynamic_cast<Node3D*>(cn)) {
+			if (Node3D* n3 = node_as_node_3d(cn)) {
 				Vector3 gp = n3->get_global_position();
 				draw_cpp_stepper("Position X (m)", vformat("%.2f", gp.x), 0, 1, "-0.5", "+0.5");
 				draw_cpp_stepper("Position Y (m)", vformat("%.2f", gp.y), 2, 3, "-0.5", "+0.5");
@@ -6381,7 +6381,7 @@ void EditorUI::process_and_draw()
 						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
 					iy += 18.0f;
 				}
-			} else if (Node2D* n2 = dynamic_cast<Node2D*>(cn)) {
+			} else if (Node2D* n2 = node_as_node_2d(cn)) {
 				Point2 gp = n2->get_global_position();
 				draw_cpp_stepper("Position X (px)", vformat("%.1f", gp.x), 0, 1, "-10", "+10");
 				draw_cpp_stepper("Position Y (px)", vformat("%.1f", gp.y), 2, 3, "-10", "+10");
@@ -6398,7 +6398,7 @@ void EditorUI::process_and_draw()
 						iy += 18.0f;
 					}
 				}
-			} else if (Control* ctrl = dynamic_cast<Control*>(cn)) {
+			} else if (Control* ctrl = node_as_control(cn)) {
 				Rect2 gr = ctrl->get_global_rect();
 				if (iy + 36.0f <= body_y + main_h - 46.0f && font.is_valid()) {
 					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
@@ -6407,7 +6407,7 @@ void EditorUI::process_and_draw()
 						HORIZONTAL_ALIGNMENT_LEFT, inner_w, 11, col_subtext);
 					iy += 18.0f;
 				}
-			} else if (Timer* tmr = dynamic_cast<Timer*>(cn)) {
+			} else if (Timer* tmr = node_as_timer(cn)) {
 				if (iy + 36.0f <= body_y + main_h - 46.0f && font.is_valid()) {
 					font->draw_string(ci, Point2(ix + 10.0f, iy + 11.0f),
 						vformat("Wait Time: %.2fs  |  OneShot: %s", tmr->get_wait_time(),
@@ -6418,7 +6418,7 @@ void EditorUI::process_and_draw()
 			}
 
 			// Preview Color Swatches (tints 3D material/light or 2D CanvasItem)
-			if ((dynamic_cast<Node3D*>(cn) || dynamic_cast<CanvasItem*>(cn)) &&
+			if ((node_as_node_3d(cn) || node_as_canvas_item(cn)) &&
 				iy + 46.0f <= body_y + main_h - 46.0f) {
 				if (font.is_valid()) {
 					font->draw_string(ci, Point2(ix + 10.0f, iy + 12.0f),
@@ -6914,7 +6914,7 @@ void EditorUI::_focus_selected_node()
 	}
 	if (data->cpp_preview_active) {
 		Node* cn = data->cpp_nodes[data->selected_cpp_idx].node;
-		if (Node3D* n3 = dynamic_cast<Node3D*>(cn)) {
+		if (Node3D* n3 = node_as_node_3d(cn)) {
 			AABB box;
 			if (_compute_node3d_world_aabb(n3, box)) {
 				data->orbit_target_3d = box.get_center();
@@ -6930,7 +6930,7 @@ void EditorUI::_focus_selected_node()
 			data->ui.needs_redraw = true;
 			return;
 		}
-		if (dynamic_cast<Node2D*>(cn) || dynamic_cast<Control*>(cn)) {
+		if (node_as_node_2d(cn) || node_as_control(cn)) {
 			const Size2 canvas_sz(
 				MAX(320.0f, (float)data->project_data.config.window_width),
 				MAX(240.0f, (float)data->project_data.config.window_height));
@@ -7098,7 +7098,7 @@ static void _nudge_selected_editor_node_pos(
 	EditorUI::Data* d = EditorUI::data;
 	if (d->cpp_preview_active) {
 		Node* cn = d->cpp_nodes[d->selected_cpp_idx].node;
-		if (Node3D* n3 = dynamic_cast<Node3D*>(cn)) {
+		if (Node3D* n3 = node_as_node_3d(cn)) {
 			Vector3 old_loc = n3->get_position();
 			Vector3 old_glob = n3->get_global_position();
 			n3->set_global_position(old_glob + p_delta_3d);
@@ -7108,7 +7108,7 @@ static void _nudge_selected_editor_node_pos(
 				n3, true, old_loc, new_loc, old_glob, new_glob);
 			d->ui.needs_redraw = true;
 		} else if (p_allow_entity_2d) {
-			if (Node2D* n2 = dynamic_cast<Node2D*>(cn)) {
+			if (Node2D* n2 = node_as_node_2d(cn)) {
 				Point2 old_loc = n2->get_position();
 				Point2 old_glob = n2->get_global_position();
 				n2->set_global_position(old_glob + p_delta_2d);

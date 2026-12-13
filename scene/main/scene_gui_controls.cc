@@ -3333,7 +3333,7 @@ void Control::fit_child_in_rect(Control* p_child, const Rect2& p_rect)
 Control* Control::as_sortable_control(
 	Node* p_node, SortableVisibilityMode p_visibility_mode) const
 {
-	Control* c = dynamic_cast<Control*>(p_node);
+	Control* c = node_as_control(p_node);
 	if (!c || c->is_set_as_top_level()) {
 		return nullptr;
 	}

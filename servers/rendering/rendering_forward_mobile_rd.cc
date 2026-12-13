@@ -7998,6 +7998,7 @@ bool SceneShaderForwardMobile::ShaderData::is_valid() const
 
 SceneShaderForwardMobile::ShaderData::ShaderData() : shader_list_element(this)
 {
+	backend_3d_kind = BACKEND_3D_FORWARD_MOBILE;
 	pipeline_hash_map.set_creation_object_and_function(this, &ShaderData::_create_pipeline);
 	pipeline_hash_map.set_compilations(SceneShaderForwardMobile::data->pipeline_compilations,
 		&SceneShaderForwardMobile::shader_mutex);

@@ -394,7 +394,7 @@ void Node2D::_update_transform()
 	auto propagate_invalid = [](auto& self, CanvasItem* p_item) -> void {
 		Span<Node*> children = p_item->iterate_children<true>();
 		for (uint32_t i = 0; i < children.size(); i++) {
-			CanvasItem* ci = dynamic_cast<CanvasItem*>(children[i]);
+			CanvasItem* ci = node_as_canvas_item(children[i]);
 			if (ci && !ci->is_set_as_top_level()) {
 				ci->_set_global_invalid(true);
 				ci->_notify_transform_deferred();
@@ -423,7 +423,7 @@ void Node2D::set_transform(const Transform2D& p_transform)
 	auto propagate_invalid = [](auto& self, CanvasItem* p_item) -> void {
 		Span<Node*> children = p_item->iterate_children<true>();
 		for (uint32_t i = 0; i < children.size(); i++) {
-			CanvasItem* ci = dynamic_cast<CanvasItem*>(children[i]);
+			CanvasItem* ci = node_as_canvas_item(children[i]);
 			if (ci && !ci->is_set_as_top_level()) {
 				ci->_set_global_invalid(true);
 				ci->_notify_transform_deferred();
@@ -3385,9 +3385,9 @@ void GPUParticles2D::restart(bool p_keep_seed)
 #ifdef TOOLS_ENABLED
 void GPUParticles2D::_draw_emission_gizmo()
 {
-	Ref<ParticleProcessMaterial> pm = process_material;
+	Ref<Material> pm = process_material;
 	Color emission_ring_color = Color(0.8, 0.7, 0.4, 0.4);
-	if (pm.is_null()) {
+	if (pm.is_null() || !pm->is_particle_process_material()) {
 		return;
 	}
 	draw_set_transform(
@@ -3395,18 +3395,18 @@ void GPUParticles2D::_draw_emission_gizmo()
 		Vector2(pm->get_emission_shape_scale().x, pm->get_emission_shape_scale().y));
 
 	switch (pm->get_emission_shape()) {
-	case ParticleProcessMaterial::EmissionShape::EMISSION_SHAPE_BOX: {
+	case Material::EmissionShape::EMISSION_SHAPE_BOX: {
 		Vector2 extents2d =
 			Vector2(pm->get_emission_box_extents().x, pm->get_emission_box_extents().y);
 		draw_rect(Rect2(-extents2d, extents2d * 2.0), emission_ring_color, false);
 		break;
 	}
-	case ParticleProcessMaterial::EmissionShape::EMISSION_SHAPE_SPHERE:
-	case ParticleProcessMaterial::EmissionShape::EMISSION_SHAPE_SPHERE_SURFACE: {
+	case Material::EmissionShape::EMISSION_SHAPE_SPHERE:
+	case Material::EmissionShape::EMISSION_SHAPE_SPHERE_SURFACE: {
 		draw_circle(Vector2(), pm->get_emission_sphere_radius(), emission_ring_color, false);
 		break;
 	}
-	case ParticleProcessMaterial::EmissionShape::EMISSION_SHAPE_RING: {
+	case Material::EmissionShape::EMISSION_SHAPE_RING: {
 		Vector3 ring_axis = pm->get_emission_ring_axis();
 		if (ring_axis.is_equal_approx(Vector3(0.0, 0.0, 1.0)) || ring_axis.is_zero_approx()) {
 			draw_circle(
@@ -4027,7 +4027,7 @@ bool Parallax2D::is_ignore_camera_scroll() { return ignore_camera_scroll; }
 void ParallaxLayer::set_motion_scale(const Size2& p_scale)
 {
 	motion_scale = p_scale;
-	CanvasLayer* pb = dynamic_cast<CanvasLayer*>(get_parent());
+	CanvasLayer* pb = node_as_canvas_layer(get_parent());
 	if (pb && pb->is_parallax_enabled() && is_inside_tree()) {
 		Vector2 ofs = pb->get_final_offset();
 		real_t scale = pb->get_scroll_scale();
@@ -4040,7 +4040,7 @@ Size2 ParallaxLayer::get_motion_scale() const { return motion_scale; }
 void ParallaxLayer::set_motion_offset(const Size2& p_offset)
 {
 	motion_offset = p_offset;
-	CanvasLayer* pb = dynamic_cast<CanvasLayer*>(get_parent());
+	CanvasLayer* pb = node_as_canvas_layer(get_parent());
 	if (pb && pb->is_parallax_enabled() && is_inside_tree()) {
 		Vector2 ofs = pb->get_final_offset();
 		real_t scale = pb->get_scroll_scale();
@@ -4110,7 +4110,7 @@ PackedStringArray ParallaxLayer::get_configuration_warnings() const
 {
 	PackedStringArray warnings = Node2D::get_configuration_warnings();
 
-	const CanvasLayer* pb = dynamic_cast<const CanvasLayer*>(get_parent());
+	const CanvasLayer* pb = node_as_canvas_layer(get_parent());
 	if (!pb || !pb->is_parallax_enabled()) {
 		warnings.push_back(
 			RTR("ParallaxLayer node only works when set as child of a parallax CanvasLayer node."));
@@ -4836,7 +4836,7 @@ Point2 Sprite2D::_get_rect_offset(const Size2i& p_size) const
 	return ofs;
 }
 
-Sprite2D::Sprite2D() {}
+Sprite2D::Sprite2D() { node_type_flags |= NODE_FLAG_SPRITE_2D; }
 
 void Sprite2D::_notification(int p_what)
 {
@@ -5705,6 +5705,7 @@ real_t Bone2D::get_bone_angle() const { return bone_angle; }
 
 Bone2D::Bone2D()
 {
+	node_type_flags |= NODE_FLAG_BONE_2D;
 	skeleton = nullptr;
 	parent_bone = nullptr;
 	skeleton_index = -1;
@@ -6054,7 +6055,7 @@ CanvasItem* CanvasItem::get_parent_item() const
 	if (top_level) {
 		return nullptr;
 	}
-	return dynamic_cast<CanvasItem*>(get_parent());
+	return node_as_canvas_item(get_parent());
 }
 
 Transform2D CanvasItem::get_global_transform() const
@@ -7050,6 +7051,7 @@ PackedStringArray CanvasItem::get_configuration_warnings() const { return Packed
 
 CanvasItem::CanvasItem()
 {
+	node_type_flags |= NODE_FLAG_CANVAS_ITEM;
 	canvas_item = Renderer::canvas_item_create();
 	_set_global_invalid(true);
 }
@@ -7101,7 +7103,7 @@ void CanvasItem::_handle_visibility_change(bool p_visible)
 	}
 	Span<Node*> children = iterate_children<true>();
 	for (uint32_t i = 0; i < children.size(); i++) {
-		CanvasItem* ci = dynamic_cast<CanvasItem*>(children[i]);
+		CanvasItem* ci = node_as_canvas_item(children[i]);
 		if (ci && !ci->top_level) {
 			ci->_propagate_visibility_changed(p_visible);
 		}
@@ -7130,7 +7132,7 @@ CanvasItem* CanvasItem::get_top_level() const
 {
 	CanvasItem* ci = const_cast<CanvasItem*>(this);
 	while (!ci->top_level) {
-		CanvasItem* parent_ci = dynamic_cast<CanvasItem*>(ci->get_parent());
+		CanvasItem* parent_ci = node_as_canvas_item(ci->get_parent());
 		if (!parent_ci) {
 			break;
 		}
@@ -7151,8 +7153,8 @@ void CanvasItem::_enter_canvas()
 	} else {
 		Node* n = this;
 		while (n) {
-			canvas_layer = dynamic_cast<CanvasLayer*>(n);
-			if (canvas_layer || dynamic_cast<Viewport*>(n)) {
+			canvas_layer = node_as_canvas_layer(n);
+			if (canvas_layer || node_as_viewport(n)) {
 				break;
 			}
 			n = n->get_parent();
@@ -7589,7 +7591,7 @@ void CanvasLayer::_update_scroll()
 
 	real_t scroll_scale = parallax_scale;
 	for (int i = 0; i < get_child_count(); i++) {
-		ParallaxLayer* l = dynamic_cast<ParallaxLayer*>(get_child(i));
+		ParallaxLayer* l = node_as_parallax_layer(get_child(i));
 		if (!l) {
 			continue;
 		}
@@ -7606,6 +7608,7 @@ void CanvasLayer::_update_scroll()
 
 CanvasLayer::CanvasLayer(bool p_parallax)
 {
+	node_type_flags |= NODE_FLAG_CANVAS_LAYER;
 	canvas = Renderer::canvas_create();
 	if (p_parallax) {
 		parallax_enabled = true;

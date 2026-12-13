@@ -896,7 +896,7 @@ else if (g_game.world_layer && g_game.world_layer->get_position() != Point2()) {
 }
 if (g_game.root) {
 	Node* bg = g_game.root->get_node_or_null(NodePath("Backdrop"));
-	if (CanvasItem* ci = dynamic_cast<CanvasItem*>(bg)) {
+	if (CanvasItem* ci = node_as_canvas_item(bg)) {
 		ci->queue_redraw();
 	}
 }
@@ -924,7 +924,7 @@ if (g_game.game_over) {
 {
 	Vector<Node*> active_lasers = SceneTree::get_nodes_in_group("starfall_lasers");
 	for (int i = 0; i < active_lasers.size(); i++) {
-		Node2D* bolt = dynamic_cast<Node2D*>(active_lasers[i]);
+		Node2D* bolt = node_as_node_2d(active_lasers[i]);
 		if (bolt && bolt->is_inside_tree() && !bolt->is_queued_for_deletion() &&
 			bolt->get_position().y < -30.0f) {
 			bolt->queue_free();
@@ -982,7 +982,7 @@ if (space_state) {
 	PS2DT::ShapeResult hits[8];
 	Vector<Node*> active_lasers = SceneTree::get_nodes_in_group("starfall_lasers");
 	for (int i = active_lasers.size() - 1; i >= 0; i--) {
-		Node2D* bolt = dynamic_cast<Node2D*>(active_lasers[i]);
+		Node2D* bolt = node_as_node_2d(active_lasers[i]);
 		if (!bolt || !bolt->is_inside_tree() || bolt->is_queued_for_deletion()) {
 			continue;
 		}

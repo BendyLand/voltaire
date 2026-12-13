@@ -288,7 +288,12 @@ template <typename T> struct Comparator
 void _global_lock();
 void _global_unlock();
 
-#define GLOBAL_LOCK_FUNCTION _global_lock(); std::unique_ptr<const void, void (*)(const void*)> _global_lock_((const void*)1, [](const void*) { _global_unlock(); });
+struct _GlobalLockScope {
+	_GlobalLockScope() { _global_lock(); }
+	~_GlobalLockScope() { _global_unlock(); }
+};
+
+#define GLOBAL_LOCK_FUNCTION _GlobalLockScope _global_lock_scope_;
 
 #if defined(__GNUC__)
 #define likely(x) __builtin_expect(!!(x), 1)

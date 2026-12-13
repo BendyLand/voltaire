@@ -1289,18 +1289,15 @@ RSE::CullMode RendererRD::MaterialStorage::material_get_cull_mode(RID p_material
 	ERR_FAIL_NULL_V(material, RSE::CULL_MODE_DISABLED);
 	ERR_FAIL_NULL_V(material->shader, RSE::CULL_MODE_DISABLED);
 	if (std::get<4>(*material->shader) == ShaderType::SHADER_TYPE_3D && std::get<1>(*material->shader)) {
-		RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData* sd_clustered =
-			dynamic_cast<
-				RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData*>(
-				std::get<1>(*material->shader));
-		if (sd_clustered) {
+		ShaderData* base_sd = std::get<1>(*material->shader);
+		if (base_sd->backend_3d_kind == ShaderData::BACKEND_3D_FORWARD_CLUSTERED) {
+			RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData* sd_clustered =
+				static_cast<RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData*>(base_sd);
 			return (RSE::CullMode)sd_clustered->cull_mode;
 		}
-
-		RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData* sd_mobile =
-			dynamic_cast<RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData*>(
-				std::get<1>(*material->shader));
-		if (sd_mobile) {
+		if (base_sd->backend_3d_kind == ShaderData::BACKEND_3D_FORWARD_MOBILE) {
+			RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData* sd_mobile =
+				static_cast<RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData*>(base_sd);
 			return (RSE::CullMode)sd_mobile->cull_mode;
 		}
 	}
@@ -1321,17 +1318,17 @@ void RendererRD::MaterialStorage::material_set_param_ubo(
 	RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData* sd_mobile = nullptr;
 	if (material->shader_type == ShaderType::SHADER_TYPE_3D && material->shader &&
 		std::get<1>(*material->shader)) {
-		sd_clustered = dynamic_cast<
-			RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData*>(
-			std::get<1>(*material->shader));
-		if (sd_clustered && sd_clustered->ubo_size > alloc_size) {
-			alloc_size = (sd_clustered->ubo_size + 15u) & ~15u;
-		}
-		if (!sd_clustered) {
-			sd_mobile = dynamic_cast<
-				RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData*>(
-				std::get<1>(*material->shader));
-			if (sd_mobile && sd_mobile->ubo_size > alloc_size) {
+		ShaderData* base_sd = std::get<1>(*material->shader);
+		if (base_sd->backend_3d_kind == ShaderData::BACKEND_3D_FORWARD_CLUSTERED) {
+			sd_clustered = static_cast<
+				RendererSceneRenderImplementation::SceneShaderForwardClustered::ShaderData*>(base_sd);
+			if (sd_clustered->ubo_size > alloc_size) {
+				alloc_size = (sd_clustered->ubo_size + 15u) & ~15u;
+			}
+		} else if (base_sd->backend_3d_kind == ShaderData::BACKEND_3D_FORWARD_MOBILE) {
+			sd_mobile = static_cast<
+				RendererSceneRenderImplementation::SceneShaderForwardMobile::ShaderData*>(base_sd);
+			if (sd_mobile->ubo_size > alloc_size) {
 				alloc_size = (sd_mobile->ubo_size + 15u) & ~15u;
 			}
 		}
@@ -5343,11 +5340,16 @@ uint32_t RendererRD::TextureStorage::decal_instance_get_forward_id(RID p_decal_i
 	return di->second.second.first;
 }
 
-using LocalTextureToRDFormat = std::tuple<RDC::DataFormat, RDC::DataFormat, RDC::TextureSwizzle, RDC::TextureSwizzle, RDC::TextureSwizzle, RDC::TextureSwizzle>;
-static LocalTextureToRDFormat make_local_texture_to_rd_format()
+// Plain C struct mapping an Image format to RenderingDevice data formats and channel swizzles.
+struct LocalTextureToRDFormat
 {
-	return LocalTextureToRDFormat(RDC::DATA_FORMAT_MAX, RDC::DATA_FORMAT_MAX, RDC::TEXTURE_SWIZZLE_R, RDC::TEXTURE_SWIZZLE_G, RDC::TEXTURE_SWIZZLE_B, RDC::TEXTURE_SWIZZLE_A);
-}
+	RDC::DataFormat format = RDC::DATA_FORMAT_MAX;
+	RDC::DataFormat format_srgb = RDC::DATA_FORMAT_MAX;
+	RDC::TextureSwizzle swizzle_r = RDC::TEXTURE_SWIZZLE_R;
+	RDC::TextureSwizzle swizzle_g = RDC::TEXTURE_SWIZZLE_G;
+	RDC::TextureSwizzle swizzle_b = RDC::TEXTURE_SWIZZLE_B;
+	RDC::TextureSwizzle swizzle_a = RDC::TEXTURE_SWIZZLE_A;
+};
 
 static Ref<Image> _map_image_to_rd_format(
 	const Ref<Image>& p_image, LocalTextureToRDFormat& r_format)
@@ -5355,88 +5357,88 @@ static Ref<Image> _map_image_to_rd_format(
 	Ref<Image> image = p_image;
 	switch (p_image->get_format()) {
 	case Image::FORMAT_L8: {
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R8_UNORM;
-		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		r_format.format = RDC::DATA_FORMAT_R8_UNORM;
+		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_LA8: {
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8_UNORM;
-		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_G;
+		r_format.format = RDC::DATA_FORMAT_R8G8_UNORM;
+		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_G;
 	} break;
 	case Image::FORMAT_R8: {
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R8_UNORM;
-		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		r_format.format = RDC::DATA_FORMAT_R8_UNORM;
+		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
+		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
+		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_RG8: {
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8_UNORM;
-		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		r_format.format = RDC::DATA_FORMAT_R8G8_UNORM;
+		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
+		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
+		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_RGB8: {
 		image = Ref<Image>(memnew(Image(p_image->get_width(), p_image->get_height(),
 			p_image->has_mipmaps(), p_image->get_format(), p_image->get_data())));
 		image->convert(Image::FORMAT_RGBA8);
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
-		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		r_format.format = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
+		r_format.format_srgb = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
+		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
+		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_B;
+		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_RGBA8: {
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
+		r_format.format = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
+		r_format.format_srgb = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
 	} break;
 	case Image::FORMAT_RGBA4444: {
-		std::get<0>(r_format) = RDC::DATA_FORMAT_B4G4R4A4_UNORM_PACK16;
-		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		r_format.format = RDC::DATA_FORMAT_B4G4R4A4_UNORM_PACK16;
+		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_B;
+		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
+		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case Image::FORMAT_RGB565: {
-		std::get<0>(r_format) = RDC::DATA_FORMAT_B5G6R5_UNORM_PACK16;
-		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_B;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_A;
+		r_format.format = RDC::DATA_FORMAT_B5G6R5_UNORM_PACK16;
+		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_B;
+		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
+		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_A;
 	} break;
 	case Image::FORMAT_RF: {
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R32_SFLOAT;
-		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		r_format.format = RDC::DATA_FORMAT_R32_SFLOAT;
+		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_ZERO;
+		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
+		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_RGF: {
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R32G32_SFLOAT;
-		std::get<2>(r_format) = RDC::TEXTURE_SWIZZLE_R;
-		std::get<3>(r_format) = RDC::TEXTURE_SWIZZLE_G;
-		std::get<4>(r_format) = RDC::TEXTURE_SWIZZLE_ZERO;
-		std::get<5>(r_format) = RDC::TEXTURE_SWIZZLE_ONE;
+		r_format.format = RDC::DATA_FORMAT_R32G32_SFLOAT;
+		r_format.swizzle_r = RDC::TEXTURE_SWIZZLE_R;
+		r_format.swizzle_g = RDC::TEXTURE_SWIZZLE_G;
+		r_format.swizzle_b = RDC::TEXTURE_SWIZZLE_ZERO;
+		r_format.swizzle_a = RDC::TEXTURE_SWIZZLE_ONE;
 	} break;
 	case Image::FORMAT_RGBAF: {
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R32G32B32A32_SFLOAT;
+		r_format.format = RDC::DATA_FORMAT_R32G32B32A32_SFLOAT;
 	} break;
 	case Image::FORMAT_RGBAH: {
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
+		r_format.format = RDC::DATA_FORMAT_R16G16B16A16_SFLOAT;
 	} break;
 	default: {
 		image = Ref<Image>(memnew(Image(p_image->get_width(), p_image->get_height(),
 			p_image->has_mipmaps(), p_image->get_format(), p_image->get_data())));
 		image->convert(Image::FORMAT_RGBA8);
-		std::get<0>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
-		std::get<1>(r_format) = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
+		r_format.format = RDC::DATA_FORMAT_R8G8B8A8_UNORM;
+		r_format.format_srgb = RDC::DATA_FORMAT_R8G8B8A8_SRGB;
 	} break;
 	}
 	return image;
@@ -5446,7 +5448,7 @@ void RendererRD::TextureStorage::texture_2d_initialize(RID p_texture, const Ref<
 {
 	ERR_FAIL_COND(p_image.is_null() || p_image->is_empty());
 
-	LocalTextureToRDFormat ret_format = make_local_texture_to_rd_format();
+	LocalTextureToRDFormat ret_format;
 	Ref<Image> image = _map_image_to_rd_format(p_image, ret_format);
 
 	Texture texture;
@@ -5462,8 +5464,8 @@ void RendererRD::TextureStorage::texture_2d_initialize(RID p_texture, const Ref<
 	texture.validated_format = image->get_format();
 	texture.image = p_image;
 	texture.rd_type = RDC::TEXTURE_TYPE_2D;
-	texture.rd_format = std::get<0>(ret_format);
-	texture.rd_format_srgb = std::get<1>(ret_format);
+	texture.rd_format = ret_format.format;
+	texture.rd_format_srgb = ret_format.format_srgb;
 
 	RDC::TextureFormat tf;
 	tf.format = texture.rd_format;
@@ -5482,10 +5484,10 @@ void RendererRD::TextureStorage::texture_2d_initialize(RID p_texture, const Ref<
 	}
 
 	RD::TextureView rd_view;
-	rd_view.swizzle_r = std::get<2>(ret_format);
-	rd_view.swizzle_g = std::get<3>(ret_format);
-	rd_view.swizzle_b = std::get<4>(ret_format);
-	rd_view.swizzle_a = std::get<5>(ret_format);
+	rd_view.swizzle_r = ret_format.swizzle_r;
+	rd_view.swizzle_g = ret_format.swizzle_g;
+	rd_view.swizzle_b = ret_format.swizzle_b;
+	rd_view.swizzle_a = ret_format.swizzle_a;
 
 	Vector<Vector<uint8_t>> data_slices;
 	data_slices.push_back(image->get_data());
@@ -6092,7 +6094,7 @@ void RendererRD::TextureStorage::texture_2d_update(
 	tex->image_cache_2d.unref();
 	tex->image = p_image;
 
-	LocalTextureToRDFormat f = make_local_texture_to_rd_format();
+	LocalTextureToRDFormat f;
 	Ref<Image> validated = _map_image_to_rd_format(p_image, f);
 	RD::texture_update(tex->rd_texture, p_layer, validated->get_data());
 }

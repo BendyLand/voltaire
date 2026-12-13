@@ -114,7 +114,7 @@ void VehicleWheel3D::_update(PhysicsDirectBodyState3D *s) {
 void VehicleWheel3D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_PARENTED: {
-			PhysicsBody3D *parent_body = dynamic_cast<PhysicsBody3D *>(get_parent());
+			PhysicsBody3D *parent_body = node_as_physics_body_3d(get_parent());
 			if (parent_body && parent_body->get_body_mode() == PhysicsBody3D::MODE_VEHICLE) {
 				body = parent_body;
 				local_xform = get_transform();
@@ -139,7 +139,7 @@ Node3D *VehicleWheel3D::get_contact_body() const {
 
 PackedStringArray VehicleWheel3D::get_configuration_warnings() const {
 	PackedStringArray warnings = Node3D::get_configuration_warnings();
-	const PhysicsBody3D *parent_body = dynamic_cast<const PhysicsBody3D *>(get_parent());
+	const PhysicsBody3D *parent_body = node_as_physics_body_3d(get_parent());
 	if (!parent_body || parent_body->get_body_mode() != PhysicsBody3D::MODE_VEHICLE) {
 		warnings.push_back(RTR("VehicleWheel3D serves to provide a wheel system to a PhysicsBody3D in MODE_VEHICLE. Please use it as a child of a vehicle PhysicsBody3D."));
 	}
@@ -150,6 +150,7 @@ PackedStringArray VehicleWheel3D::get_configuration_warnings() const {
 
 PhysicsBody3D::PhysicsBody3D(BodyMode p_mode) :
 		mode(p_mode) {
+	node_type_flags |= NODE_FLAG_PHYSICS_BODY_3D;
 	collision_state.init(false, PS3DE::BODY_MODE_STATIC);
 	set_notify_transform(true);
 	if (mode == MODE_VEHICLE) {
@@ -409,14 +410,14 @@ bool PhysicsBody3D::get_axis_lock(PS3DE::BodyAxis p_axis) const {
 
 void PhysicsBody3D::add_collision_exception_with(Node *rp_node) {
 	ERR_FAIL_NULL(rp_node);
-	PhysicsBody3D *other = dynamic_cast<PhysicsBody3D *>(rp_node);
+	PhysicsBody3D *other = node_as_physics_body_3d(rp_node);
 	ERR_FAIL_NULL_MSG(other, "Collision exception target must be a PhysicsBody3D.");
 	PhysicsServer3D::body_add_collision_exception(get_rid(), other->get_rid());
 }
 
 void PhysicsBody3D::remove_collision_exception_with(Node *rp_node) {
 	ERR_FAIL_NULL(rp_node);
-	PhysicsBody3D *other = dynamic_cast<PhysicsBody3D *>(rp_node);
+	PhysicsBody3D *other = node_as_physics_body_3d(rp_node);
 	ERR_FAIL_NULL_MSG(other, "Collision exception target must be a PhysicsBody3D.");
 	PhysicsServer3D::body_remove_collision_exception(get_rid(), other->get_rid());
 }
@@ -1039,7 +1040,7 @@ void PhysicsBody3D::set_steering(real_t p_steering) {
 // PhysicalBoneState3D
 
 PhysicalBoneSimulator3D *PhysicsBody3D::get_simulator() const {
-	return dynamic_cast<PhysicalBoneSimulator3D *>(get_parent());
+	return node_as_physical_bone_simulator_3d(get_parent());
 }
 
 void PhysicsBody3D::set_body_offset(const Transform3D &p_offset) {
@@ -1917,7 +1918,7 @@ void CollisionShape3D::_update_in_shape_owner(bool p_xform_only) {
 void CollisionShape3D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_PARENTED: {
-			Node3D *parent_3d = dynamic_cast<Node3D *>(get_parent());
+			Node3D *parent_3d = node_as_node_3d(get_parent());
 			collision_state = parent_3d ? parent_3d->get_collision_state_3d() : nullptr;
 			if (collision_state) {
 				owner_id = collision_state->create_shape_owner(this);
@@ -2031,6 +2032,7 @@ void CollisionShape3D::_shape_changed() {
 #endif // DEBUG_ENABLED
 
 CollisionShape3D::CollisionShape3D() {
+	node_type_flags |= NODE_FLAG_COLLISION_SHAPE_3D;
 	set_notify_local_transform(true);
 	debug_color = _get_default_debug_color();
 }
@@ -2098,7 +2100,7 @@ void CollisionPolygon3D::_update_in_shape_owner(bool p_xform_only) {
 void CollisionPolygon3D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_PARENTED: {
-			Node3D *parent_3d = dynamic_cast<Node3D *>(get_parent());
+			Node3D *parent_3d = node_as_node_3d(get_parent());
 			collision_state = parent_3d ? parent_3d->get_collision_state_3d() : nullptr;
 			if (collision_state) {
 				owner_id = collision_state->create_shape_owner(this);
@@ -2179,8 +2181,6 @@ PackedStringArray CollisionPolygon3D::get_configuration_warnings() const {
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
-
-class ArrayMesh;
 
 class RayCast3D : public Node3D
 {
@@ -3160,8 +3160,8 @@ void Joint3D::_update_joint(bool p_only_free) {
 	Node *node_a = a.is_empty() ? nullptr : get_node_or_null(a);
 	Node *node_b = b.is_empty() ? nullptr : get_node_or_null(b);
 
-	PhysicsBody3D *body_a = dynamic_cast<PhysicsBody3D *>(node_a);
-	PhysicsBody3D *body_b = dynamic_cast<PhysicsBody3D *>(node_b);
+	PhysicsBody3D *body_a = node_as_physics_body_3d(node_a);
+	PhysicsBody3D *body_b = node_as_physics_body_3d(node_b);
 
 	if (!body_a && body_b) {
 		SWAP(body_a, body_b);

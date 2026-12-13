@@ -5751,32 +5751,37 @@ Error ImageLoader::create_image_from_utf8_buffer(Ref<Image> p_image, const uint8
 
 	uint32_t threads = OS::get_processor_count();
 	tvg::Initializer::init(threads);
-	std::unique_ptr<tvg::SwCanvas> sw_canvas(tvg::SwCanvas::gen());
+	tvg::SwCanvas *sw_canvas = tvg::SwCanvas::gen();
 	Vector<uint8_t> buffer;
 	buffer.resize(sizeof(uint32_t) * width * height);
 
 	tvg::Result res = sw_canvas->target((uint32_t *)buffer.ptrw(), width, width, height, tvg::ColorSpace::ABGR8888S);
 	if (res != tvg::Result::Success) {
 		tvg::Paint::rel(picture);
+		delete sw_canvas;
 		ERR_FAIL_V_MSG(FAILED, vformat("ImageLoader: Couldn't set target on ThorVG canvas, error code %d.", res));
 	}
 
 	res = sw_canvas->add(picture);
 	if (res != tvg::Result::Success) {
+		delete sw_canvas;
 		ERR_FAIL_V_MSG(FAILED, vformat("ImageLoader: Couldn't insert ThorVG picture on canvas, error code %d.", res));
 	}
 
 	res = sw_canvas->draw(true);
 	if (res != tvg::Result::Success) {
+		delete sw_canvas;
 		ERR_FAIL_V_MSG(FAILED, vformat("ImageLoader: Couldn't draw ThorVG pictures on canvas, error code %d.", res));
 	}
 
 	res = sw_canvas->sync();
 	if (res != tvg::Result::Success) {
+		delete sw_canvas;
 		ERR_FAIL_V_MSG(FAILED, vformat("ImageLoader: Couldn't sync ThorVG canvas, error code %d.", res));
 	}
 
 	p_image->set_data(width, height, false, Image::FORMAT_RGBA8, buffer);
+	delete sw_canvas;
 
 	return OK;
 }
@@ -6185,8 +6190,6 @@ inline void set_monitoring_feeds(bool p_monitoring_feeds)
 #include <camera/NdkCameraMetadataTags.h>
 #include <media/NdkImageReader.h>
 
-#include <optional>
-
 using CameraRotationParams = Pair<int, int>;
 
 struct CameraFeed::PlatformData {
@@ -6230,7 +6233,7 @@ struct CameraFeed::PlatformData {
 	void handle_rotation_change();
 	~PlatformData();
 
-	static std::optional<int> calculate_rotation(const CameraRotationParams &p_params);
+	static bool calculate_rotation(const CameraRotationParams &p_params, int *r_rotation);
 	static int normalize_angle(int p_angle);
 	static int get_display_rotation();
 	static int get_app_orientation();
@@ -6856,18 +6859,19 @@ void CameraFeed::PlatformData::_set_rotation() {
 	}
 
 	float image_rotation = 0.0f;
-	std::optional<int> result;
+	int calculated_rotation = 0;
+	bool has_rotation = false;
 
 	if (metadata) {
 		CameraRotationParams params = {orientation, get_app_orientation()};
 
-		result = calculate_rotation(params);
+		has_rotation = calculate_rotation(params, &calculated_rotation);
 	} else {
 		ERR_PRINT(vformat("Camera %s: Cannot update rotation, metadata unavailable after refresh, using fallback.", camera_id));
 	}
 
-	if (result.has_value()) {
-		image_rotation = static_cast<float>(result.value());
+	if (has_rotation) {
+		image_rotation = static_cast<float>(calculated_rotation);
 	} else {
 		int display_rotation = DisplayServer::driver_as<DisplayServerAndroid>()->get_display_rotation();
 		switch (display_rotation) {
@@ -7561,13 +7565,16 @@ void CameraAndroid::handle_display_rotation_change(int) {
 	}
 }
 
-std::optional<int> CameraFeed::PlatformData::calculate_rotation(const CameraRotationParams &p_params) {
+bool CameraFeed::PlatformData::calculate_rotation(const CameraRotationParams &p_params, int *r_rotation) {
 	if (p_params.first < 0 || p_params.first > 270 || p_params.first % 90 != 0) {
-		return std::nullopt;
+		return false;
 	}
 
 	int rotation_angle = p_params.first - p_params.second;
-	return normalize_angle(rotation_angle);
+	if (r_rotation) {
+		*r_rotation = normalize_angle(rotation_angle);
+	}
+	return true;
 }
 
 int CameraFeed::PlatformData::normalize_angle(int p_angle) {

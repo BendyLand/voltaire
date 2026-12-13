@@ -2208,8 +2208,12 @@ public:
 	virtual bool is_processed_on_saving() const override { return true; }
 #endif // TOOLS_ENABLED
 
+	SpringBoneSimulator3D() { node_type_flags |= NODE_FLAG_SPRING_BONE_3D; }
 	~SpringBoneSimulator3D();
 };
+
+inline SpringBoneSimulator3D* node_as_spring_bone_simulator_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SPRING_BONE_3D)) ? static_cast<SpringBoneSimulator3D*>(p_node) : nullptr; }
+inline const SpringBoneSimulator3D* node_as_spring_bone_simulator_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SPRING_BONE_3D)) ? static_cast<const SpringBoneSimulator3D*>(p_node) : nullptr; }
 
 SpringBoneCollision3D::SpringBoneCollision3D(ShapeType p_shape_type) :
 		shape_type(p_shape_type) {
@@ -2258,7 +2262,7 @@ void SpringBoneCollision3D::_validate_bone_name() {
 }
 
 Skeleton3D *SpringBoneCollision3D::get_skeleton() const {
-	SpringBoneSimulator3D *sim = dynamic_cast<SpringBoneSimulator3D *>(get_parent());
+	SpringBoneSimulator3D *sim = node_as_spring_bone_simulator_3d(get_parent());
 	if (sim) {
 		return sim->get_skeleton();
 	}
@@ -2397,7 +2401,7 @@ Vector3 SpringBoneCollision3D::collide(const Transform3D &p_center, float p_bone
 
 PackedStringArray SpringBoneCollision3D::get_configuration_warnings() const {
 	PackedStringArray warnings = Node3D::get_configuration_warnings();
-	if (!dynamic_cast<SpringBoneSimulator3D *>(get_parent())) {
+	if (!node_as_spring_bone_simulator_3d(get_parent())) {
 		warnings.push_back(RTR("SpringBoneCollision3D must be a child of SpringBoneSimulator3D."));
 	}
 	return warnings;
@@ -4274,7 +4278,7 @@ void BoneConstraint3D::_process_modification(double p_delta) {
 				}
 			}
 		} else {
-			Node3D *ref_node = dynamic_cast<Node3D *>(get_node_or_null(std::get<6>(s)));
+			Node3D *ref_node = node_as_node_3d(get_node_or_null(std::get<6>(s)));
 			if (!ref_node) {
 				continue;
 			}
@@ -5924,19 +5928,19 @@ void IKModifier3D::_process_ik(Skeleton3D *p_skeleton, double p_delta) {
 			if (!setting->is_two_bone_valid()) {
 				continue;
 			}
-			Node3D *target = dynamic_cast<Node3D *>(get_node_or_null(setting->target_node));
+			Node3D *target = node_as_node_3d(get_node_or_null(setting->target_node));
 			if (!target) {
 				continue;
 			}
 			Vector3 dest = skel_inv.xform(target->get_global_transform_interpolated().origin);
 			Vector3 pole_dest;
-			Node3D *pole = dynamic_cast<Node3D *>(get_node_or_null(setting->pole_node));
+			Node3D *pole = node_as_node_3d(get_node_or_null(setting->pole_node));
 			if (pole) {
 				pole_dest = skel_inv.xform(pole->get_global_transform_interpolated().origin);
 			}
 			_process_two_bone_joints(p_delta, p_skeleton, setting, dest, pole_dest);
 		} else if (solver_type == SOLVER_SPLINE) {
-			Path3D *path = dynamic_cast<Path3D *>(get_node_or_null(setting->path_3d));
+			Path3D *path = node_as_path_3d(get_node_or_null(setting->path_3d));
 			if (!path || path->get_curve().is_null() || path->get_curve()->get_point_count() == 0) {
 				continue;
 			}
@@ -5946,7 +5950,7 @@ void IKModifier3D::_process_ik(Skeleton3D *p_skeleton, double p_delta) {
 			if (setting->chain.is_empty()) {
 				continue;
 			}
-			Node3D *target = dynamic_cast<Node3D *>(get_node_or_null(setting->target_node));
+			Node3D *target = node_as_node_3d(get_node_or_null(setting->target_node));
 			if (!target) {
 				continue;
 			}
@@ -7346,7 +7350,7 @@ PackedStringArray XRNode3D::get_configuration_warnings() const
 	PackedStringArray warnings = Node3D::get_configuration_warnings();
 
 	if (is_visible() && is_inside_tree()) {
-		const XROrigin3D* origin = dynamic_cast<const XROrigin3D*>(get_parent());
+		const XROrigin3D* origin = node_as_xr_origin_3d(get_parent());
 		if (origin == nullptr) {
 			warnings.push_back(RTR("XRNode3D may not function as expected without an XROrigin3D node as its parent."));
 		}
@@ -7465,7 +7469,7 @@ PackedStringArray XROrigin3D::get_configuration_warnings() const
 	if (is_visible() && is_inside_tree()) {
 		bool has_xr_camera = false;
 		for (int i = 0; i < get_child_count(); i++) {
-			const Camera3D* camera = dynamic_cast<const Camera3D*>(get_child(i));
+			const Camera3D* camera = node_as_camera_3d(get_child(i));
 			if (camera && camera->is_xr_enabled()) {
 				has_xr_camera = true;
 				break;

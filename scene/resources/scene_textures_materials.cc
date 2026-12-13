@@ -4298,6 +4298,30 @@ Ref<ResourceFormatLoader> ResourceFormatLoader::create_compressed_texture_loader
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
 
+HashMap<Material::Standard3DMaterialKey, Material::CachedShaderEntry, Material::Standard3DMaterialKey>
+	Material::std3d_shader_map;
+Mutex Material::std3d_shader_map_mutex;
+Mutex Material::std3d_material_mutex;
+SelfList<Material>::List Material::std3d_dirty_materials;
+HashMap<uint64_t, Ref<Material>> Material::materials_for_2d;
+
+Mutex Material::canvas_material_mutex;
+SelfList<Material>::List Material::canvas_dirty_materials;
+HashMap<Material::CanvasItemMaterialKey, Material::CachedShaderEntry> Material::canvas_shader_map;
+Mutex Material::blit_shader_mutex;
+RID Material::blit_shader_cache[6];
+
+Mutex Material::particle_dirty_materials_mutex;
+SelfList<Material>::List Material::particle_dirty_materials;
+Mutex Material::particle_shader_map_mutex;
+HashMap<Material::ParticleProcessMaterialKey, Material::CachedShaderEntry,
+	Material::ParticleProcessMaterialKey>
+	Material::particle_shader_map;
+RBSet<String> Material::min_max_properties;
+
+static HashMap<uint32_t, RID> untextured_std_mat_shaders;
+static HashSet<RID> untextured_std_mat_shader_set;
+
 void Material::set_next_pass(const Ref<Material>& p_pass)
 {
 	for (Ref<Material> pass_child = p_pass; pass_child.is_valid();
@@ -4312,7 +4336,7 @@ void Material::set_next_pass(const Ref<Material>& p_pass)
 
 	next_pass = p_pass;
 
-	if (material.is_valid()) {
+	if (material.is_valid() && Renderer::data) {
 		RID next_pass_rid;
 		if (next_pass.is_valid()) {
 			next_pass_rid = next_pass->get_rid();
@@ -4331,47 +4355,43 @@ void Material::set_render_priority(int p_priority)
 
 	render_priority = p_priority;
 
-	if (material.is_valid()) {
+	if (material.is_valid() && Renderer::data) {
 		Renderer::material_set_render_priority(material, p_priority);
 	}
 }
 
 int Material::get_render_priority() const { return render_priority; }
 
-RID Material::get_rid() const { return material; }
-
 void Material::_mark_ready() { init_state = INIT_STATE_READY; }
 
-Shader::Mode Material::get_shader_mode() const
+bool Material::_can_do_next_pass() const
 {
-	if (is_placeholder) {
-		return Shader::MODE_CANVAS_ITEM;
+	if (kind == KIND_STANDARD_3D) {
+		return true;
 	}
-	return Shader::MODE_MAX;
-}
-
-Ref<Resource> Material::create_placeholder() const
-{
-	Ref<Material> placeholder;
-	placeholder.instantiate();
-	placeholder->is_placeholder = true;
-	return placeholder;
-}
-
-Material::Material() { render_priority = 0; }
-
-Material::~Material()
-{
-	if (material.is_valid()) {
-		ERR_FAIL_NULL(Renderer::data);
-		Renderer::free_rid(material);
+	if (kind == KIND_SHADER) {
+		return shader_state && shader_state->shader.is_valid() &&
+			   shader_state->shader->get_mode() == Shader::MODE_SPATIAL;
 	}
+	return false;
 }
 
-bool ShaderMaterial::_property_can_revert(const String& p_name) const
+bool Material::_can_use_render_priority() const
 {
-	if (shader.is_valid()) {
-		if (remap_cache.has(p_name)) {
+	if (kind == KIND_STANDARD_3D) {
+		return true;
+	}
+	if (kind == KIND_SHADER) {
+		return shader_state && shader_state->shader.is_valid() &&
+			   shader_state->shader->get_mode() == Shader::MODE_SPATIAL;
+	}
+	return false;
+}
+
+bool Material::_property_can_revert(const String& p_name) const
+{
+	if (kind == KIND_SHADER && shader_state && shader_state->shader.is_valid()) {
+		if (shader_state->remap_cache.has(p_name)) {
 			return true;
 		}
 		const String sname = p_name;
@@ -4380,71 +4400,269 @@ bool ShaderMaterial::_property_can_revert(const String& p_name) const
 	return false;
 }
 
-Ref<Shader> ShaderMaterial::get_shader() const { return shader; }
-
-bool ShaderMaterial::_can_do_next_pass() const
+RID Material::get_rid() const
 {
-	return shader.is_valid() && shader->get_mode() == Shader::MODE_SPATIAL;
-}
-
-bool ShaderMaterial::_can_use_render_priority() const
-{
-	return shader.is_valid() && shader->get_mode() == Shader::MODE_SPATIAL;
-}
-
-Shader::Mode ShaderMaterial::get_shader_mode() const
-{
-	if (shader.is_valid()) {
-		return shader->get_mode();
+	if (is_placeholder) {
+		return material;
 	}
-	else {
-		return Shader::MODE_SPATIAL;
+	switch (kind) {
+	case KIND_STANDARD_3D:
+		if (std3d_state) {
+			const_cast<Material*>(this)->_update_standard_3d_shader();
+			const_cast<Material*>(this)->_check_standard_3d_material_rid();
+		}
+		return material;
+	case KIND_SHADER:
+		_check_shader_material_rid();
+		return material;
+	case KIND_CANVAS_ITEM:
+		if (canvas_state) {
+			if (material.is_null() && Renderer::data) {
+				_set_material(Renderer::material_create());
+			}
+			if (canvas_state->texture_blit && Renderer::data) {
+				_update_blit_shader(canvas_state->blend_mode);
+				if (!canvas_state->blit_shader_set && material.is_valid()) {
+					Renderer::material_set_shader(
+						material, blit_shader_cache[int(canvas_state->blend_mode)]);
+					canvas_state->blit_shader_set = true;
+				}
+			}
+		}
+		return material;
+	case KIND_PARTICLE_PROCESS:
+		if (particle_state) {
+			if (material.is_null() && Renderer::data) {
+				_set_material(Renderer::material_create());
+			}
+			const_cast<Material*>(this)->_update_particle_process_shader();
+		}
+		return material;
+	case KIND_SKY:
+		if (sky_state && Renderer::data) {
+			if (material.is_null()) {
+				_set_material(Renderer::material_create());
+			}
+			RID s_rid = get_shader_rid();
+			if (!sky_state->shader_set && material.is_valid()) {
+				Renderer::material_set_shader(material, s_rid);
+				sky_state->shader_set = true;
+			}
+		}
+		return material;
 	}
+	return material;
 }
 
-RID ShaderMaterial::get_rid() const
+RID Material::get_shader_rid() const
 {
-	_check_material_rid();
-	return Material::get_rid();
-}
-
-RID ShaderMaterial::get_shader_rid() const
-{
-	if (shader.is_valid()) {
-		return shader->get_rid();
-	}
-	else {
+	if (is_placeholder) {
 		return RID();
 	}
+	switch (kind) {
+	case KIND_STANDARD_3D:
+		if (!std3d_state) {
+			return RID();
+		}
+		const_cast<Material*>(this)->_update_standard_3d_shader();
+		return std3d_state->shader_rid;
+	case KIND_SHADER:
+		if (shader_state && shader_state->shader.is_valid()) {
+			return shader_state->shader->get_rid();
+		}
+		return RID();
+	case KIND_CANVAS_ITEM:
+		if (!canvas_state) {
+			return RID();
+		}
+		if (canvas_state->texture_blit) {
+			_update_blit_shader(canvas_state->blend_mode);
+			return blit_shader_cache[int(canvas_state->blend_mode)];
+		}
+		ERR_FAIL_COND_V(!canvas_shader_map.has(canvas_state->current_key), RID());
+		return canvas_shader_map[canvas_state->current_key].shader;
+	case KIND_PARTICLE_PROCESS:
+		if (!particle_state) {
+			return RID();
+		}
+		const_cast<Material*>(this)->_update_particle_process_shader();
+		return particle_state->shader_rid;
+	case KIND_SKY:
+		if (!sky_state) {
+			return RID();
+		}
+		switch (sky_state->mode) {
+		case MODE_PROCEDURAL:
+			_update_procedural_shader(sky_state->use_debanding, sky_state->sky_cover.is_valid());
+			return _get_procedural_shader_cache();
+		case MODE_PANORAMA:
+			_update_panorama_shader(sky_state->filter);
+			return panorama_shader_cache[int(sky_state->filter)];
+		case MODE_PHYSICAL:
+			_update_physical_shader(sky_state->use_debanding, sky_state->night_sky.is_valid());
+			return _get_physical_shader_cache();
+		case MODE_FOG:
+			_update_fog_shader();
+			return fog_shader;
+		}
+		return RID();
+	}
+	return RID();
 }
 
-ShaderMaterial::ShaderMaterial()
+Shader::Mode Material::get_shader_mode() const
 {
-	// Material RID will be empty until it is required.
+	if (is_placeholder) {
+		return Shader::MODE_CANVAS_ITEM;
+	}
+	switch (kind) {
+	case KIND_STANDARD_3D:
+		return Shader::MODE_SPATIAL;
+	case KIND_SHADER:
+		if (shader_state && shader_state->shader.is_valid()) {
+			return shader_state->shader->get_mode();
+		}
+		return Shader::MODE_SPATIAL;
+	case KIND_CANVAS_ITEM:
+		return (canvas_state && canvas_state->texture_blit)
+			? Shader::MODE_TEXTURE_BLIT
+			: Shader::MODE_CANVAS_ITEM;
+	case KIND_PARTICLE_PROCESS:
+		return Shader::MODE_PARTICLES;
+	case KIND_SKY:
+		return (sky_state && sky_state->mode == MODE_FOG)
+			? Shader::MODE_FOG
+			: Shader::MODE_SKY;
+	}
+	return Shader::MODE_MAX;
 }
 
-ShaderMaterial::~ShaderMaterial() {}
+Ref<Resource> Material::create_placeholder() const
+{
+	Ref<Material> placeholder;
+	placeholder.instantiate(kind);
+	placeholder->is_placeholder = true;
+	return placeholder;
+}
 
-HashMap<StandardMaterial3D::MaterialKey, StandardMaterial3D::ShaderData, StandardMaterial3D::MaterialKey>
-	StandardMaterial3D::shader_map;
-Mutex StandardMaterial3D::shader_map_mutex;
-Mutex StandardMaterial3D::material_mutex;
-SelfList<StandardMaterial3D>::List StandardMaterial3D::dirty_materials;
+Material::Material(Kind p_kind) : kind(p_kind), render_priority(0)
+{
+	switch (kind) {
+	case KIND_STANDARD_3D:
+		_init_standard_3d_state(false);
+		break;
+	case KIND_SHADER:
+		shader_state = memnew(ShaderMaterialState);
+		break;
+	case KIND_CANVAS_ITEM:
+		_init_canvas_item_state(false);
+		break;
+	case KIND_PARTICLE_PROCESS:
+		_init_particle_process_state();
+		break;
+	case KIND_SKY:
+		_init_sky_state(MODE_PROCEDURAL);
+		break;
+	}
+}
 
-void StandardMaterial3D::init_shaders()
+Material::Material(Kind p_kind, Mode p_sky_mode) : kind(p_kind), render_priority(0)
+{
+	switch (kind) {
+	case KIND_STANDARD_3D:
+		_init_standard_3d_state(false);
+		break;
+	case KIND_SHADER:
+		shader_state = memnew(ShaderMaterialState);
+		break;
+	case KIND_CANVAS_ITEM:
+		_init_canvas_item_state(false);
+		break;
+	case KIND_PARTICLE_PROCESS:
+		_init_particle_process_state();
+		break;
+	case KIND_SKY:
+		_init_sky_state(p_sky_mode);
+		break;
+	}
+}
+
+Material::~Material()
+{
+	switch (kind) {
+	case KIND_STANDARD_3D:
+		_free_standard_3d_state();
+		break;
+	case KIND_SHADER:
+		if (shader_state) {
+			memdelete(shader_state);
+			shader_state = nullptr;
+		}
+		break;
+	case KIND_CANVAS_ITEM:
+		_free_canvas_item_state();
+		break;
+	case KIND_PARTICLE_PROCESS:
+		_free_particle_process_state();
+		break;
+	case KIND_SKY:
+		_free_sky_state();
+		break;
+	}
+
+	if (material.is_valid() && Renderer::data) {
+		Renderer::free_rid(material);
+	}
+}
+
+Ref<Shader> Material::get_shader() const
+{
+	return shader_state ? shader_state->shader : Ref<Shader>();
+}
+
+void Material::set_shader(const Ref<Shader>& p_shader)
+{
+	if (!shader_state || shader_state->shader == p_shader) {
+		return;
+	}
+	shader_state->shader = p_shader;
+	_check_shader_material_rid();
+	if (_get_material().is_valid() && Renderer::data) {
+		Renderer::material_set_shader(
+			_get_material(), shader_state->shader.is_valid() ? shader_state->shader->get_rid() : RID());
+	}
+}
+
+void Material::_check_shader_material_rid() const
+{
+	if (!shader_state) {
+		return;
+	}
+	MutexLock lock(shader_state->material_rid_mutex);
+	if (_get_material().is_null() && Renderer::data) {
+		_set_material(Renderer::material_create());
+		if (shader_state->shader.is_valid()) {
+			Renderer::material_set_shader(_get_material(), shader_state->shader->get_rid());
+		}
+		if (next_pass.is_valid()) {
+			Renderer::material_set_next_pass(_get_material(), next_pass->get_rid());
+		}
+		if (render_priority != 0) {
+			Renderer::material_set_render_priority(_get_material(), render_priority);
+		}
+	}
+}
+
+void Material::init_shaders()
 {
 }
 
-HashMap<uint64_t, Ref<StandardMaterial3D>> StandardMaterial3D::materials_for_2d;
-static HashMap<uint32_t, RID> untextured_std_mat_shaders;
-static HashSet<RID> untextured_std_mat_shader_set;
-
-void StandardMaterial3D::finish_shaders()
+void Material::finish_shaders()
 {
 	materials_for_2d.clear();
 
 	{
-		MutexLock lock(shader_map_mutex);
+		MutexLock lock(std3d_shader_map_mutex);
 		if (Renderer::data) {
 			for (const KeyValue<uint32_t, RID>& E : untextured_std_mat_shaders) {
 				if (E.value.is_valid()) {
@@ -4456,18 +4674,63 @@ void StandardMaterial3D::finish_shaders()
 		untextured_std_mat_shader_set.clear();
 	}
 
-	dirty_materials.clear();
+	std3d_dirty_materials.clear();
+
+	cleanup_blit_shaders();
+	canvas_dirty_materials.clear();
+
+	particle_dirty_materials.clear();
+
+	cleanup_shader();
 }
 
-void StandardMaterial3D::_update_shader()
+void Material::flush_changes()
 {
+	SelfList<Material>::List copy;
+	{
+		MutexLock lock(std3d_material_mutex);
+		while (SelfList<Material>* E = std3d_dirty_materials.first()) {
+			std3d_dirty_materials.remove(E);
+			copy.add(E);
+		}
+	}
+
+	while (SelfList<Material>* E = copy.first()) {
+		E->self()->_update_standard_3d_shader();
+		copy.remove(E);
+	}
+
+	{
+		MutexLock lock(canvas_material_mutex);
+		while (canvas_dirty_materials.first()) {
+			canvas_dirty_materials.first()->self()->_update_canvas_item_shader();
+			canvas_dirty_materials.first()->remove_from_list();
+		}
+	}
+
+	{
+		MutexLock lock(particle_dirty_materials_mutex);
+		while (particle_dirty_materials.first()) {
+			particle_dirty_materials.first()->self()->_update_particle_process_shader();
+			particle_dirty_materials.first()->remove_from_list();
+		}
+	}
+}
+
+void Material::_update_standard_3d_shader()
+{
+	if (!std3d_state) {
+		return;
+	}
+	Standard3DState& s = *std3d_state;
+
 	if (!_is_initialized()) {
 		_mark_ready();
 	}
 
 	bool has_any_texture = false;
 	for (int i = 0; i < TEXTURE_MAX; i++) {
-		if (textures[i].is_valid()) {
+		if (s.textures[i].is_valid()) {
 			has_any_texture = true;
 			break;
 		}
@@ -4475,35 +4738,35 @@ void StandardMaterial3D::_update_shader()
 
 	// Shared UBO-parameterized procedural 3D material shader path (1 compiled shader per render mode)
 	if (!has_any_texture && Renderer::data) {
-		const bool use_alpha = (transparency != TRANSPARENCY_DISABLED);
+		const bool use_alpha = (s.transparency != TRANSPARENCY_DISABLED);
 		const uint32_t mode_key =
-			(uint32_t(blend_mode) & 0x7u) |
-			((uint32_t(depth_draw_mode) & 0x3u) << 3) |
-			((uint32_t(cull_mode) & 0x3u) << 5) |
-			((uint32_t(shading_mode) & 0x3u) << 7) |
+			(uint32_t(s.blend_mode) & 0x7u) |
+			((uint32_t(s.depth_draw_mode) & 0x3u) << 3) |
+			((uint32_t(s.cull_mode) & 0x3u) << 5) |
+			((uint32_t(s.shading_mode) & 0x3u) << 7) |
 			((use_alpha ? 1u : 0u) << 9) |
-			((flags[FLAG_ALBEDO_FROM_VERTEX_COLOR] ? 1u : 0u) << 10) |
-			((flags[FLAG_DONT_RECEIVE_SHADOWS] ? 1u : 0u) << 11) |
-			((flags[FLAG_DISABLE_AMBIENT_LIGHT] ? 1u : 0u) << 12) |
-			((flags[FLAG_DISABLE_FOG] ? 1u : 0u) << 13) |
-			((uint32_t(diffuse_mode) & 0x7u) << 14) |
-			((uint32_t(specular_mode) & 0x7u) << 17) |
-			((flags[FLAG_SRGB_VERTEX_COLOR] ? 1u : 0u) << 20);
+			((s.flags[FLAG_ALBEDO_FROM_VERTEX_COLOR] ? 1u : 0u) << 10) |
+			((s.flags[FLAG_DONT_RECEIVE_SHADOWS] ? 1u : 0u) << 11) |
+			((s.flags[FLAG_DISABLE_AMBIENT_LIGHT] ? 1u : 0u) << 12) |
+			((s.flags[FLAG_DISABLE_FOG] ? 1u : 0u) << 13) |
+			((uint32_t(s.diffuse_mode) & 0x7u) << 14) |
+			((uint32_t(s.specular_mode) & 0x7u) << 17) |
+			((s.flags[FLAG_SRGB_VERTEX_COLOR] ? 1u : 0u) << 20);
 
 		RID target_shader_rid;
 		{
-			MutexLock lock(shader_map_mutex);
-			ShaderData* v = shader_map.getptr(current_key);
+			MutexLock lock(std3d_shader_map_mutex);
+			CachedShaderEntry* v = std3d_shader_map.getptr(s.current_key);
 			if (v) {
-				v->second--;
-				if (v->second == 0) {
-					Renderer::free_rid(v->first);
-					shader_map.erase(current_key);
+				v->users--;
+				if (v->users == 0) {
+					Renderer::free_rid(v->shader);
+					std3d_shader_map.erase(s.current_key);
 				}
-				shader_rid = RID();
+				s.shader_rid = RID();
 			}
-			current_key = MaterialKey();
-			current_key.invalid_key = 1;
+			s.current_key = Standard3DMaterialKey();
+			s.current_key.invalid_key = 1;
 
 			if (const RID* cached = untextured_std_mat_shaders.getptr(mode_key)) {
 				target_shader_rid = *cached;
@@ -4512,7 +4775,7 @@ void StandardMaterial3D::_update_shader()
 
 		if (target_shader_rid.is_null()) {
 			String code = "shader_type spatial;\nrender_mode ";
-			switch (blend_mode) {
+			switch (s.blend_mode) {
 			case BLEND_MODE_MIX:
 				code += "blend_mix";
 				break;
@@ -4532,7 +4795,7 @@ void StandardMaterial3D::_update_shader()
 				code += "blend_mix";
 				break;
 			}
-			switch (depth_draw_mode) {
+			switch (s.depth_draw_mode) {
 			case DEPTH_DRAW_OPAQUE_ONLY:
 				code += ", depth_draw_opaque";
 				break;
@@ -4545,7 +4808,7 @@ void StandardMaterial3D::_update_shader()
 			default:
 				break;
 			}
-			switch (cull_mode) {
+			switch (s.cull_mode) {
 			case CULL_BACK:
 				code += ", cull_back";
 				break;
@@ -4558,7 +4821,7 @@ void StandardMaterial3D::_update_shader()
 			default:
 				break;
 			}
-			switch (diffuse_mode) {
+			switch (s.diffuse_mode) {
 			case DIFFUSE_BURLEY:
 				code += ", diffuse_burley";
 				break;
@@ -4574,7 +4837,7 @@ void StandardMaterial3D::_update_shader()
 			default:
 				break;
 			}
-			switch (specular_mode) {
+			switch (s.specular_mode) {
 			case SPECULAR_SCHLICK_GGX:
 				code += ", specular_schlick_ggx";
 				break;
@@ -4587,25 +4850,25 @@ void StandardMaterial3D::_update_shader()
 			default:
 				break;
 			}
-			if (shading_mode == SHADING_MODE_UNSHADED) {
+			if (s.shading_mode == SHADING_MODE_UNSHADED) {
 				code += ", unshaded";
-			} else if (shading_mode == SHADING_MODE_PER_VERTEX) {
+			} else if (s.shading_mode == SHADING_MODE_PER_VERTEX) {
 				code += ", vertex_lighting";
 			}
-			if (flags[FLAG_DONT_RECEIVE_SHADOWS]) {
+			if (s.flags[FLAG_DONT_RECEIVE_SHADOWS]) {
 				code += ", shadows_disabled";
 			}
-			if (flags[FLAG_DISABLE_AMBIENT_LIGHT]) {
+			if (s.flags[FLAG_DISABLE_AMBIENT_LIGHT]) {
 				code += ", ambient_light_disabled";
 			}
-			if (flags[FLAG_DISABLE_FOG]) {
+			if (s.flags[FLAG_DISABLE_FOG]) {
 				code += ", fog_disabled";
 			}
 			code += ";\n\n"
 					"uniform vec4 u_0_albedo;\n"
 					"uniform vec4 u_1_emission;\n"
 					"uniform vec4 u_2_params;\n\n";
-			if (flags[FLAG_ALBEDO_FROM_VERTEX_COLOR] && flags[FLAG_SRGB_VERTEX_COLOR]) {
+			if (s.flags[FLAG_ALBEDO_FROM_VERTEX_COLOR] && s.flags[FLAG_SRGB_VERTEX_COLOR]) {
 				code += "void vertex() {\n"
 						"\tif (!OUTPUT_IS_SRGB) {\n"
 						"\t\tCOLOR.rgb = mix(pow((COLOR.rgb + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)), COLOR.rgb * (1.0 / 12.92), lessThan(COLOR.rgb, vec3(0.04045)));\n"
@@ -4617,18 +4880,18 @@ void StandardMaterial3D::_update_shader()
 					"\tif (!OUTPUT_IS_SRGB) {\n"
 					"\t\tbase_col = mix(pow((base_col + vec3(0.055)) * (1.0 / 1.055), vec3(2.4)), base_col * (1.0 / 12.92), lessThan(base_col, vec3(0.04045)));\n"
 					"\t}\n";
-			if (flags[FLAG_ALBEDO_FROM_VERTEX_COLOR]) {
+			if (s.flags[FLAG_ALBEDO_FROM_VERTEX_COLOR]) {
 				code += "\tbase_col *= COLOR.rgb;\n";
 			}
 			code += "\tALBEDO = base_col;\n";
 			if (use_alpha) {
-				if (flags[FLAG_ALBEDO_FROM_VERTEX_COLOR]) {
+				if (s.flags[FLAG_ALBEDO_FROM_VERTEX_COLOR]) {
 					code += "\tALPHA = u_0_albedo.a * COLOR.a;\n";
 				} else {
 					code += "\tALPHA = u_0_albedo.a;\n";
 				}
 			}
-			if (shading_mode != SHADING_MODE_UNSHADED) {
+			if (s.shading_mode != SHADING_MODE_UNSHADED) {
 				code += "\tROUGHNESS = u_2_params.x;\n"
 						"\tMETALLIC = u_2_params.y;\n"
 						"\tSPECULAR = u_2_params.z;\n"
@@ -4639,7 +4902,7 @@ void StandardMaterial3D::_update_shader()
 			RID created_rid = Renderer::shader_create_from_code(code);
 			bool discard_created = false;
 			{
-				MutexLock lock(shader_map_mutex);
+				MutexLock lock(std3d_shader_map_mutex);
 				if (const RID* cached = untextured_std_mat_shaders.getptr(mode_key)) {
 					target_shader_rid = *cached;
 					discard_created = true;
@@ -4654,40 +4917,40 @@ void StandardMaterial3D::_update_shader()
 			}
 		}
 
-		_check_material_rid();
-		if (shader_rid != target_shader_rid) {
+		_check_standard_3d_material_rid();
+		if (s.shader_rid != target_shader_rid) {
 			bool prev_shared = false;
-			if (shader_rid.is_valid()) {
-				MutexLock lock(shader_map_mutex);
-				prev_shared = untextured_std_mat_shader_set.has(shader_rid);
+			if (s.shader_rid.is_valid()) {
+				MutexLock lock(std3d_shader_map_mutex);
+				prev_shared = untextured_std_mat_shader_set.has(s.shader_rid);
 			}
-			if (shader_rid.is_valid() && !prev_shared) {
-				Renderer::free_rid(shader_rid);
+			if (s.shader_rid.is_valid() && !prev_shared) {
+				Renderer::free_rid(s.shader_rid);
 			}
-			shader_rid = target_shader_rid;
+			s.shader_rid = target_shader_rid;
 			if (_get_material().is_valid()) {
-				Renderer::material_set_shader(_get_material(), shader_rid);
+				Renderer::material_set_shader(_get_material(), s.shader_rid);
 			}
 		}
 
 		if (_get_material().is_valid()) {
-			const bool has_em = (shading_mode != SHADING_MODE_UNSHADED) &&
-				(features[FEATURE_EMISSION] || emission.r > 0.0f || emission.g > 0.0f ||
-					emission.b > 0.0f);
-			Color lin_em = has_em ? emission.srgb_to_linear() : Color(0.0f, 0.0f, 0.0f, 0.0f);
-			const float em_mul = has_em ? MAX(0.0f, emission_energy_multiplier) : 0.0f;
+			const bool has_em = (s.shading_mode != SHADING_MODE_UNSHADED) &&
+				(s.features[FEATURE_EMISSION] || s.emission.r > 0.0f || s.emission.g > 0.0f ||
+					s.emission.b > 0.0f);
+			Color lin_em = has_em ? s.emission.srgb_to_linear() : Color(0.0f, 0.0f, 0.0f, 0.0f);
+			const float em_mul = has_em ? MAX(0.0f, s.emission_energy_multiplier) : 0.0f;
 			const float ubo_floats[12] = {
-				CLAMP(albedo.r, 0.0f, 1.0f),
-				CLAMP(albedo.g, 0.0f, 1.0f),
-				CLAMP(albedo.b, 0.0f, 1.0f),
-				CLAMP(albedo.a, 0.0f, 1.0f),
+				CLAMP(s.albedo.r, 0.0f, 1.0f),
+				CLAMP(s.albedo.g, 0.0f, 1.0f),
+				CLAMP(s.albedo.b, 0.0f, 1.0f),
+				CLAMP(s.albedo.a, 0.0f, 1.0f),
 				lin_em.r * em_mul,
 				lin_em.g * em_mul,
 				lin_em.b * em_mul,
 				0.0f,
-				CLAMP(roughness, 0.0f, 1.0f),
-				CLAMP(metallic, 0.0f, 1.0f),
-				CLAMP(specular, 0.0f, 1.0f),
+				CLAMP(s.roughness, 0.0f, 1.0f),
+				CLAMP(s.metallic, 0.0f, 1.0f),
+				CLAMP(s.specular, 0.0f, 1.0f),
 				0.0f,
 			};
 			Renderer::material_set_param_ubo(
@@ -4696,48 +4959,41 @@ void StandardMaterial3D::_update_shader()
 		return;
 	}
 
-	MaterialKey mk = _compute_key();
-	if (mk == current_key) {
-		return; // no update required in the end
+	Standard3DMaterialKey mk = s.compute_key();
+	if (mk == s.current_key) {
+		return;
 	}
 
 	{
-		MutexLock lock(shader_map_mutex);
-		ShaderData* v = shader_map.getptr(current_key);
+		MutexLock lock(std3d_shader_map_mutex);
+		CachedShaderEntry* v = std3d_shader_map.getptr(s.current_key);
 		if (v) {
-			v->second--;
-			if (v->second == 0) {
-				// Deallocate shader which is no longer in use.
-				shader_rid = RID();
-				Renderer::free_rid(v->first);
-				shader_map.erase(current_key);
+			v->users--;
+			if (v->users == 0) {
+				s.shader_rid = RID();
+				Renderer::free_rid(v->shader);
+				std3d_shader_map.erase(s.current_key);
 			}
 		}
 
-		current_key = mk;
+		s.current_key = mk;
 
-		v = shader_map.getptr(mk);
+		v = std3d_shader_map.getptr(mk);
 		if (v) {
-			shader_rid = v->first;
-			v->second++;
+			s.shader_rid = v->shader;
+			v->users++;
 
 			if (_get_material().is_valid()) {
-				Renderer::material_set_shader(_get_material(), shader_rid);
+				Renderer::material_set_shader(_get_material(), s.shader_rid);
 			}
 
 			return;
 		}
 	}
 
-	// From this point, it is possible that multiple threads requesting the same key will
-	// race to create the shader. The winner, which is the one found in shader_map, will be
-	// used. The losers will free their shader.
-
 	String texfilter_str;
-	// Force linear filtering for the heightmap texture, as the heightmap effect
-	// looks broken with nearest-neighbor filtering (with and without Deep Parallax).
 	String texfilter_height_str;
-	switch (texture_filter) {
+	switch (s.texture_filter) {
 	case TEXTURE_FILTER_NEAREST:
 		texfilter_str = "filter_nearest";
 		texfilter_height_str = "filter_linear";
@@ -4763,10 +5019,10 @@ void StandardMaterial3D::_update_shader()
 		texfilter_height_str = "filter_linear_mipmap_anisotropic";
 		break;
 	case TEXTURE_FILTER_MAX:
-		break; // Internal value, skip.
+		break;
 	}
 
-	if (flags[FLAG_USE_TEXTURE_REPEAT]) {
+	if (s.flags[FLAG_USE_TEXTURE_REPEAT]) {
 		texfilter_str += ", repeat_enable";
 		texfilter_height_str += ", repeat_enable";
 	}
@@ -4775,14 +5031,12 @@ void StandardMaterial3D::_update_shader()
 		texfilter_height_str += ", repeat_disable";
 	}
 
-	// Add a comment to describe the shader origin (useful when converting to ShaderMaterial).
 	String code = vformat("// NOTE: Shader automatically converted from " VLTR_VERSION_NAME
 						  " " VLTR_VERSION_FULL_CONFIG "'s %s.\n\n",
-		orm ? "StandardMaterial3D (ORM)" : "StandardMaterial3D");
+		s.orm ? "StandardMaterial3D (ORM)" : "StandardMaterial3D");
 
-	// Define shader type and render mode based on property values.
 	code += "shader_type spatial;\nrender_mode ";
-	switch (blend_mode) {
+	switch (s.blend_mode) {
 	case BLEND_MODE_MIX:
 		code += "blend_mix";
 		break;
@@ -4799,11 +5053,11 @@ void StandardMaterial3D::_update_shader()
 		code += "blend_premul_alpha";
 		break;
 	case BLEND_MODE_MAX:
-		break; // Internal value, skip.
+		break;
 	}
 
-	DepthDrawMode ddm = depth_draw_mode;
-	if (features[FEATURE_REFRACTION]) {
+	DepthDrawMode ddm = s.depth_draw_mode;
+	if (s.features[FEATURE_REFRACTION]) {
 		ddm = DEPTH_DRAW_ALWAYS;
 	}
 
@@ -4818,10 +5072,10 @@ void StandardMaterial3D::_update_shader()
 		code += ", depth_draw_never";
 		break;
 	case DEPTH_DRAW_MAX:
-		break; // Internal value, skip.
+		break;
 	}
 
-	switch (cull_mode) {
+	switch (s.cull_mode) {
 	case CULL_BACK:
 		code += ", cull_back";
 		break;
@@ -4832,9 +5086,9 @@ void StandardMaterial3D::_update_shader()
 		code += ", cull_disabled";
 		break;
 	case CULL_MAX:
-		break; // Internal value, skip.
+		break;
 	}
-	switch (diffuse_mode) {
+	switch (s.diffuse_mode) {
 	case DIFFUSE_BURLEY:
 		code += ", diffuse_burley";
 		break;
@@ -4848,9 +5102,9 @@ void StandardMaterial3D::_update_shader()
 		code += ", diffuse_toon";
 		break;
 	case DIFFUSE_MAX:
-		break; // Internal value, skip.
+		break;
 	}
-	switch (specular_mode) {
+	switch (s.specular_mode) {
 	case SPECULAR_SCHLICK_GGX:
 		code += ", specular_schlick_ggx";
 		break;
@@ -4861,92 +5115,87 @@ void StandardMaterial3D::_update_shader()
 		code += ", specular_disabled";
 		break;
 	case SPECULAR_MAX:
-		break; // Internal value, skip.
+		break;
 	}
-	if (features[FEATURE_SUBSURFACE_SCATTERING] && flags[FLAG_SUBSURFACE_MODE_SKIN]) {
+	if (s.features[FEATURE_SUBSURFACE_SCATTERING] && s.flags[FLAG_SUBSURFACE_MODE_SKIN]) {
 		code += ", sss_mode_skin";
 	}
 
-	if (shading_mode == SHADING_MODE_UNSHADED) {
+	if (s.shading_mode == SHADING_MODE_UNSHADED) {
 		code += ", unshaded";
 	}
-	if (flags[FLAG_DISABLE_DEPTH_TEST]) {
+	if (s.flags[FLAG_DISABLE_DEPTH_TEST]) {
 		code += ", depth_test_disabled";
 	}
 	else {
-		switch (depth_test) {
+		switch (s.depth_test) {
 		case DEPTH_TEST_DEFAULT:
-			// depth_test_default is the default behavior, no need to emit it here.
 			break;
 		case DEPTH_TEST_INVERTED:
 			code += ", depth_test_inverted";
 			break;
 		case DEPTH_TEST_MAX:
-			break; // Internal value, skip.
+			break;
 		}
 	}
-	if (flags[FLAG_PARTICLE_TRAILS_MODE]) {
+	if (s.flags[FLAG_PARTICLE_TRAILS_MODE]) {
 		code += ", particle_trails";
 	}
-	if (shading_mode == SHADING_MODE_PER_VERTEX) {
+	if (s.shading_mode == SHADING_MODE_PER_VERTEX) {
 		code += ", vertex_lighting";
 	}
-	if (flags[FLAG_DONT_RECEIVE_SHADOWS]) {
+	if (s.flags[FLAG_DONT_RECEIVE_SHADOWS]) {
 		code += ", shadows_disabled";
 	}
-	if (flags[FLAG_DISABLE_AMBIENT_LIGHT]) {
+	if (s.flags[FLAG_DISABLE_AMBIENT_LIGHT]) {
 		code += ", ambient_light_disabled";
 	}
-	if (flags[FLAG_USE_SHADOW_TO_OPACITY]) {
+	if (s.flags[FLAG_USE_SHADOW_TO_OPACITY]) {
 		code += ", shadow_to_opacity";
 	}
-	if (flags[FLAG_DISABLE_FOG]) {
+	if (s.flags[FLAG_DISABLE_FOG]) {
 		code += ", fog_disabled";
 	}
-	if (flags[FLAG_DISABLE_SPECULAR_OCCLUSION]) {
+	if (s.flags[FLAG_DISABLE_SPECULAR_OCCLUSION]) {
 		code += ", specular_occlusion_disabled";
 	}
-	if (transparency == TRANSPARENCY_ALPHA_DEPTH_PRE_PASS) {
+	if (s.transparency == TRANSPARENCY_ALPHA_DEPTH_PRE_PASS) {
 		code += ", depth_prepass_alpha";
 	}
 
-	// Although it's technically possible to do alpha antialiasing without using alpha hash or alpha
-	// scissor, it is restricted in the base material because it has no use, and abusing it with
-	// regular Alpha blending can saturate the MSAA mask.
-	if (transparency == TRANSPARENCY_ALPHA_HASH || transparency == TRANSPARENCY_ALPHA_SCISSOR) {
-		// Alpha antialiasing is only useful with ALPHA_HASH or ALPHA_SCISSOR.
-		if (alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE) {
+	if (s.transparency == TRANSPARENCY_ALPHA_HASH || s.transparency == TRANSPARENCY_ALPHA_SCISSOR) {
+		if (s.alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE) {
 			code += ", alpha_to_coverage";
 		}
-		else if (alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE) {
+		else if (s.alpha_antialiasing_mode == ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE) {
 			code += ", alpha_to_coverage_and_one";
 		}
 	}
 
 	code += ";\n";
 
-	if (stencil_mode != STENCIL_MODE_DISABLED && stencil_flags != 0) {
+	if (s.stencil_mode != STENCIL_MODE_DISABLED && s.stencil_flags != 0) {
 		code += "stencil_mode ";
 
-		if (stencil_flags & STENCIL_FLAG_READ) {
+		if (s.stencil_flags & STENCIL_FLAG_READ) {
 			code += "read";
 		}
 
-		if (stencil_flags & STENCIL_FLAG_WRITE) {
-			if (stencil_flags & STENCIL_FLAG_READ) {
+		if (s.stencil_flags & STENCIL_FLAG_WRITE) {
+			if (s.stencil_flags & STENCIL_FLAG_READ) {
 				code += ", ";
 			}
 			code += "write";
 		}
 
-		if (stencil_flags & STENCIL_FLAG_WRITE_DEPTH_FAIL) {
-			if (stencil_flags & (STENCIL_FLAG_READ | STENCIL_FLAG_WRITE)) {
+		if (s.stencil_flags & STENCIL_FLAG_WRITE_DEPTH_FAIL) {
+			if (s.stencil_flags & (STENCIL_FLAG_READ | STENCIL_FLAG_WRITE)) {
 				code += ", ";
 			}
 			code += "write_depth_fail";
 		}
 
-		switch (stencil_compare) {
+		switch (s.stencil_compare) {
 		case STENCIL_COMPARE_ALWAYS:
 			code += ", compare_always";
 			break;
@@ -4972,36 +5221,35 @@ void StandardMaterial3D::_update_shader()
 			break;
 		}
 
-		code += vformat(", %s;\n", stencil_reference);
+		code += vformat(", %s;\n", s.stencil_reference);
 	}
 
-	// Generate list of uniforms.
 	code += vformat(R"(
 uniform vec4 albedo : source_color;
 uniform sampler2D texture_albedo : source_color, %s;
 )",
 		texfilter_str);
 
-	if (grow_enabled) {
+	if (s.grow_enabled) {
 		code += "uniform float grow : hint_range(-16.0, 16.0, 0.001);\n";
 	}
 
-	if (proximity_fade_enabled) {
+	if (s.proximity_fade_enabled) {
 		code += "uniform float proximity_fade_distance : hint_range(0.0, 4096.0, 0.01);\n";
 	}
-	if (distance_fade != DISTANCE_FADE_DISABLED) {
+	if (s.distance_fade != DISTANCE_FADE_DISABLED) {
 		code += R"(
 uniform float distance_fade_min : hint_range(0.0, 4096.0, 0.01);
 uniform float distance_fade_max : hint_range(0.0, 4096.0, 0.01);
 )";
 	}
 
-	if (flags[FLAG_ALBEDO_TEXTURE_MSDF] && flags[FLAG_UV1_USE_TRIPLANAR]) {
+	if (s.flags[FLAG_ALBEDO_TEXTURE_MSDF] && s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 		String msg = "MSDF is not supported on triplanar materials. Ignoring MSDF in favor of "
 					 "triplanar mapping.";
-		if (textures[TEXTURE_ALBEDO].is_valid()) {
+		if (s.textures[TEXTURE_ALBEDO].is_valid()) {
 			WARN_PRINT(vformat(
-				"%s (albedo %s): " + msg, get_path(), textures[TEXTURE_ALBEDO]->get_path()));
+				"%s (albedo %s): " + msg, get_path(), s.textures[TEXTURE_ALBEDO]->get_path()));
 		}
 		else if (!get_path().is_empty()) {
 			WARN_PRINT(vformat("%s: " + msg, get_path()));
@@ -5011,38 +5259,35 @@ uniform float distance_fade_max : hint_range(0.0, 4096.0, 0.01);
 		}
 	}
 
-	if (flags[FLAG_ALBEDO_TEXTURE_MSDF] && !flags[FLAG_UV1_USE_TRIPLANAR]) {
+	if (s.flags[FLAG_ALBEDO_TEXTURE_MSDF] && !s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 		code += R"(
 uniform float msdf_pixel_range : hint_range(1.0, 100.0, 1.0);
 uniform float msdf_outline_size : hint_range(0.0, 250.0, 1.0);
 )";
 	}
 
-	// Alpha scissor is only valid if there is no antialiasing edge.
-	// Alpha hash is valid whenever, but not with alpha scissor.
-	if (transparency == TRANSPARENCY_ALPHA_SCISSOR) {
+	if (s.transparency == TRANSPARENCY_ALPHA_SCISSOR) {
 		code += "uniform float alpha_scissor_threshold : hint_range(0.0, 1.0, 0.001);\n";
 	}
-	else if (transparency == TRANSPARENCY_ALPHA_HASH) {
+	else if (s.transparency == TRANSPARENCY_ALPHA_HASH) {
 		code += "uniform float alpha_hash_scale : hint_range(0.0, 2.0, 0.01);\n";
 	}
-	// If alpha antialiasing isn't off, add in the edge variable.
-	if (alpha_antialiasing_mode != ALPHA_ANTIALIASING_OFF &&
-		(transparency == TRANSPARENCY_ALPHA_SCISSOR || transparency == TRANSPARENCY_ALPHA_HASH)) {
+	if (s.alpha_antialiasing_mode != ALPHA_ANTIALIASING_OFF &&
+		(s.transparency == TRANSPARENCY_ALPHA_SCISSOR || s.transparency == TRANSPARENCY_ALPHA_HASH)) {
 		code += "uniform float alpha_antialiasing_edge : hint_range(0.0, 1.0, 0.01);\n";
 	}
 
 	code += "uniform ivec2 albedo_texture_size;\n";
 	code += "uniform float point_size : hint_range(0.1, 128.0, 0.1);\n";
 
-	if (!orm) {
+	if (!s.orm) {
 		code += vformat(R"(
 uniform float roughness : hint_range(0.0, 1.0);
 uniform sampler2D texture_metallic : hint_default_white, %s;
 uniform vec4 metallic_texture_channel;
 )",
 			texfilter_str);
-		switch (roughness_texture_channel) {
+		switch (s.roughness_texture_channel) {
 		case TEXTURE_CHANNEL_RED: {
 			code += vformat(
 				"uniform sampler2D texture_roughness : hint_roughness_r, %s;\n", texfilter_str);
@@ -5064,7 +5309,7 @@ uniform vec4 metallic_texture_channel;
 				"uniform sampler2D texture_roughness : hint_roughness_gray, %s;\n", texfilter_str);
 		} break;
 		case TEXTURE_CHANNEL_MAX:
-			break; // Internal value, skip.
+			break;
 		}
 
 		code += R"(
@@ -5076,7 +5321,7 @@ uniform float metallic : hint_range(0.0, 1.0, 0.01);
 		code += "uniform sampler2D texture_orm : hint_roughness_g, " + texfilter_str + ";\n";
 	}
 
-	if (billboard_mode == BILLBOARD_PARTICLES) {
+	if (s.billboard_mode == BILLBOARD_PARTICLES) {
 		code += R"(
 uniform int particles_anim_h_frames : hint_range(1, 128);
 uniform int particles_anim_v_frames : hint_range(1, 128);
@@ -5084,7 +5329,7 @@ uniform bool particles_anim_loop;
 )";
 	}
 
-	if (features[FEATURE_EMISSION]) {
+	if (s.features[FEATURE_EMISSION]) {
 		code += vformat(R"(
 uniform sampler2D texture_emission : source_color, hint_default_black, %s;
 uniform vec4 emission : source_color;
@@ -5093,7 +5338,7 @@ uniform float emission_energy : hint_range(0.0, 100.0, 0.01);
 			texfilter_str);
 	}
 
-	if (features[FEATURE_REFRACTION]) {
+	if (s.features[FEATURE_REFRACTION]) {
 		code += vformat(R"(
 uniform sampler2D texture_refraction : %s;
 uniform float refraction : hint_range(-1.0, 1.0, 0.001);
@@ -5102,30 +5347,30 @@ uniform vec4 refraction_texture_channel;
 			texfilter_str);
 	}
 
-	if (features[FEATURE_REFRACTION]) {
+	if (s.features[FEATURE_REFRACTION]) {
 		code += "uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, "
 				"filter_linear_mipmap;\n";
 	}
 
-	if (features[FEATURE_REFRACTION] || proximity_fade_enabled) {
+	if (s.features[FEATURE_REFRACTION] || s.proximity_fade_enabled) {
 		code += "uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, "
 				"filter_nearest;\n";
 	}
 
-	if (features[FEATURE_NORMAL_MAPPING]) {
+	if (s.features[FEATURE_NORMAL_MAPPING]) {
 		code += vformat(R"(
 uniform sampler2D texture_normal : hint_roughness_normal, %s;
 uniform float normal_scale : hint_range(-16.0, 16.0);
 )",
 			texfilter_str);
 	}
-	if (features[FEATURE_BENT_NORMAL_MAPPING]) {
+	if (s.features[FEATURE_BENT_NORMAL_MAPPING]) {
 		code += vformat(R"(
 uniform sampler2D texture_bent_normal : hint_roughness_normal, %s;
 )",
 			texfilter_str);
 	}
-	if (features[FEATURE_RIM]) {
+	if (s.features[FEATURE_RIM]) {
 		code += vformat(R"(
 uniform float rim : hint_range(0.0, 1.0, 0.01);
 uniform float rim_tint : hint_range(0.0, 1.0, 0.01);
@@ -5133,7 +5378,7 @@ uniform sampler2D texture_rim : hint_default_white, %s;
 )",
 			texfilter_str);
 	}
-	if (features[FEATURE_CLEARCOAT]) {
+	if (s.features[FEATURE_CLEARCOAT]) {
 		code += vformat(R"(
 uniform float clearcoat : hint_range(0.0, 1.0, 0.01);
 uniform float clearcoat_roughness : hint_range(0.0, 1.0, 0.01);
@@ -5141,14 +5386,14 @@ uniform sampler2D texture_clearcoat : hint_default_white, %s;
 )",
 			texfilter_str);
 	}
-	if (features[FEATURE_ANISOTROPY]) {
+	if (s.features[FEATURE_ANISOTROPY]) {
 		code += vformat(R"(
 uniform float anisotropy_ratio : hint_range(0.0, 1.0, 0.01);
 uniform sampler2D texture_flowmap : hint_anisotropy, %s;
 )",
 			texfilter_str);
 	}
-	if (features[FEATURE_AMBIENT_OCCLUSION]) {
+	if (s.features[FEATURE_AMBIENT_OCCLUSION]) {
 		code += vformat(R"(
 uniform sampler2D texture_ambient_occlusion : hint_default_white, %s;
 uniform vec4 ao_texture_channel;
@@ -5157,7 +5402,7 @@ uniform float ao_light_affect : hint_range(0.0, 1.0, 0.01);
 			texfilter_str);
 	}
 
-	if (features[FEATURE_DETAIL]) {
+	if (s.features[FEATURE_DETAIL]) {
 		code += vformat(R"(
 uniform sampler2D texture_detail_albedo : source_color, %s;
 uniform sampler2D texture_detail_normal : hint_normal, %s;
@@ -5166,7 +5411,7 @@ uniform sampler2D texture_detail_mask : hint_default_white, %s;
 			texfilter_str, texfilter_str, texfilter_str);
 	}
 
-	if (features[FEATURE_SUBSURFACE_SCATTERING]) {
+	if (s.features[FEATURE_SUBSURFACE_SCATTERING]) {
 		code += vformat(R"(
 uniform float subsurface_scattering_strength : hint_range(0.0, 1.0, 0.01);
 uniform sampler2D texture_subsurface_scattering : hint_default_white, %s;
@@ -5174,7 +5419,7 @@ uniform sampler2D texture_subsurface_scattering : hint_default_white, %s;
 			texfilter_str);
 	}
 
-	if (features[FEATURE_SUBSURFACE_TRANSMITTANCE]) {
+	if (s.features[FEATURE_SUBSURFACE_TRANSMITTANCE]) {
 		code += vformat(R"(
 uniform vec4 transmittance_color : source_color;
 uniform float transmittance_depth : hint_range(0.001, 8.0, 0.001);
@@ -5184,7 +5429,7 @@ uniform float transmittance_boost : hint_range(0.0, 1.0, 0.01);
 			texfilter_str);
 	}
 
-	if (features[FEATURE_BACKLIGHT]) {
+	if (s.features[FEATURE_BACKLIGHT]) {
 		code += vformat(R"(
 uniform vec4 backlight : source_color;
 uniform sampler2D texture_backlight : hint_default_black, %s;
@@ -5192,7 +5437,7 @@ uniform sampler2D texture_backlight : hint_default_black, %s;
 			texfilter_str);
 	}
 
-	if (features[FEATURE_HEIGHT_MAPPING]) {
+	if (s.features[FEATURE_HEIGHT_MAPPING]) {
 		code += vformat(R"(
 uniform sampler2D texture_heightmap : hint_default_black, %s;
 uniform float heightmap_scale : hint_range(-16.0, 16.0, 0.001);
@@ -5202,20 +5447,20 @@ uniform vec2 heightmap_flip;
 )",
 			texfilter_height_str);
 	}
-	if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+	if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 		code += "varying vec3 uv1_triplanar_pos;\n";
 	}
-	if (flags[FLAG_UV2_USE_TRIPLANAR]) {
+	if (s.flags[FLAG_UV2_USE_TRIPLANAR]) {
 		code += "varying vec3 uv2_triplanar_pos;\n";
 	}
-	if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+	if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 		code += R"(
 uniform float uv1_blend_sharpness : hint_range(0.0, 150.0, 0.001);
 varying vec3 uv1_power_normal;
 )";
 	}
 
-	if (flags[FLAG_UV2_USE_TRIPLANAR]) {
+	if (s.flags[FLAG_UV2_USE_TRIPLANAR]) {
 		code += R"(uniform float uv2_blend_sharpness : hint_range(0.0, 150.0, 0.001);
 varying vec3 uv2_power_normal;
 )";
@@ -5228,19 +5473,18 @@ uniform vec3 uv2_scale;
 uniform vec3 uv2_offset;
 )";
 
-	if (flags[FLAG_USE_Z_CLIP_SCALE]) {
+	if (s.flags[FLAG_USE_Z_CLIP_SCALE]) {
 		code += "uniform float z_clip_scale : hint_range(0.01, 1.0, 0.01);\n";
 	}
 
-	if (flags[FLAG_USE_FOV_OVERRIDE]) {
+	if (s.flags[FLAG_USE_FOV_OVERRIDE]) {
 		code += "uniform float fov_override : hint_range(1.0, 179.0, 0.1);\n";
 	}
 
-	// Generate vertex shader.
 	code += R"(
 void vertex() {)";
 
-	if (flags[FLAG_SRGB_VERTEX_COLOR]) {
+	if (s.flags[FLAG_SRGB_VERTEX_COLOR]) {
 		code += R"(
 	// Vertex Color is sRGB: Enabled
 	if (!OUTPUT_IS_SRGB) {
@@ -5251,30 +5495,28 @@ void vertex() {)";
 	}
 )";
 	}
-	if (flags[FLAG_USE_POINT_SIZE]) {
+	if (s.flags[FLAG_USE_POINT_SIZE]) {
 		code += R"(
 	// Use Point Size: Enabled
 	POINT_SIZE = point_size;
 )";
 	}
 
-	if (shading_mode == SHADING_MODE_PER_VERTEX) {
+	if (s.shading_mode == SHADING_MODE_PER_VERTEX) {
 		code += R"(
 	// Shading Mode: Per Vertex
 	ROUGHNESS = roughness;
 )";
 	}
 
-	if (!flags[FLAG_UV1_USE_TRIPLANAR]) {
+	if (!s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 		code += R"(
 	UV = UV * uv1_scale.xy + uv1_offset.xy;
 )";
 	}
 
-	if (detail_uv == DETAIL_UV_2 && !flags[FLAG_UV2_USE_TRIPLANAR]) {
-		// Don't add a newline if the UV assignment above is already performed,
-		// so that UV1 and UV2 are closer to each other.
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+	if (s.detail_uv == DETAIL_UV_2 && !s.flags[FLAG_UV2_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "\n";
 		}
 		code += R"(	// Detail UV Layer: UV2
@@ -5282,12 +5524,10 @@ void vertex() {)";
 )";
 	}
 
-	switch (billboard_mode) {
+	switch (s.billboard_mode) {
 	case BILLBOARD_DISABLED: {
 	} break;
 	case BILLBOARD_ENABLED: {
-		// `MAIN_CAM_INV_VIEW_MATRIX` is inverse of the camera, even on shadow passes.
-		// This ensures the billboard faces the camera when casting shadows.
 		code += R"(
 	// Billboard Mode: Enabled
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
@@ -5296,7 +5536,7 @@ void vertex() {)";
 			MAIN_CAM_INV_VIEW_MATRIX[2],
 			MODEL_MATRIX[3]);
 )";
-		if (flags[FLAG_BILLBOARD_KEEP_SCALE]) {
+		if (s.flags[FLAG_BILLBOARD_KEEP_SCALE]) {
 			code += R"(
 	// Billboard Keep Scale: Enabled
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(
@@ -5309,8 +5549,6 @@ void vertex() {)";
 		code += "	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);\n";
 	} break;
 	case BILLBOARD_FIXED_Y: {
-		// `MAIN_CAM_INV_VIEW_MATRIX` is inverse of the camera, even on shadow passes.
-		// This ensures the billboard faces the camera when casting shadows.
 		code += R"(
 	// Billboard Mode: Y-Billboard
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
@@ -5319,7 +5557,7 @@ void vertex() {)";
 			vec4(normalize(cross(MAIN_CAM_INV_VIEW_MATRIX[0].xyz, vec3(0.0, 1.0, 0.0))), 0.0),
 			MODEL_MATRIX[3]);
 )";
-		if (flags[FLAG_BILLBOARD_KEEP_SCALE]) {
+		if (s.flags[FLAG_BILLBOARD_KEEP_SCALE]) {
 			code += R"(
 	// Billboard Keep Scale: Enabled
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(
@@ -5332,7 +5570,6 @@ void vertex() {)";
 		code += "	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);\n";
 	} break;
 	case BILLBOARD_PARTICLES: {
-		// Make billboard and rotated by rotation.
 		code += R"(
 	// Billboard Mode: Particles
 	mat4 mat_world = mat4(
@@ -5346,9 +5583,8 @@ void vertex() {)";
 			vec4(0.0, 0.0, 1.0, 0.0),
 			vec4(0.0, 0.0, 0.0, 1.0));
 )";
-		// Set modelview.
 		code += "	MODELVIEW_MATRIX = VIEW_MATRIX * mat_world;\n";
-		if (flags[FLAG_BILLBOARD_KEEP_SCALE]) {
+		if (s.flags[FLAG_BILLBOARD_KEEP_SCALE]) {
 			code += R"(
 	// Billboard Keep Scale: Enabled
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(
@@ -5358,7 +5594,6 @@ void vertex() {)";
 			vec4(0.0, 0.0, 0.0, 1.0));
 )";
 		}
-		// Set modelview normal and handle animation.
 		code += R"(
 	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
 
@@ -5377,28 +5612,22 @@ void vertex() {)";
 )";
 	} break;
 	case BILLBOARD_MAX:
-		break; // Internal value, skip.
+		break;
 	}
 
-	if (flags[FLAG_FIXED_SIZE]) {
+	if (s.flags[FLAG_FIXED_SIZE]) {
 		code += R"(
 	// Fixed Size: Enabled
 	if (PROJECTION_MATRIX[3][3] != 0.0) {
-		// Orthogonal matrix; try to do about the same with viewport size.
 		float h = abs(1.0 / (2.0 * PROJECTION_MATRIX[1][1]));
-		// Consistent with vertical FOV (Keep Height).
 		float sc = (h * 2.0);
 		MODELVIEW_MATRIX[0] *= sc;
 		MODELVIEW_MATRIX[1] *= sc;
 		MODELVIEW_MATRIX[2] *= sc;
 	}
 	else {
-		// Scale by depth.
 		float sc;
 		if (IS_MULTIVIEW) {
-			// Assuming stereo rendering.
-			// Moving in the z-plane gives the illusion of the object growing/shrinking in size.
-			// We need to take the full distance to camera to compensate.
 			sc = length((MODELVIEW_MATRIX)[3].xyz);
 		}
 		else {
@@ -5411,9 +5640,8 @@ void vertex() {)";
 )";
 	}
 
-	if (flags[FLAG_UV1_USE_TRIPLANAR] || flags[FLAG_UV2_USE_TRIPLANAR]) {
-		// Generate tangent and binormal in world space.
-		if (flags[FLAG_UV1_USE_WORLD_TRIPLANAR]) {
+	if (s.flags[FLAG_UV1_USE_TRIPLANAR] || s.flags[FLAG_UV2_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_WORLD_TRIPLANAR]) {
 			code += R"(
 	vec3 normal = MODEL_NORMAL_MATRIX * NORMAL;
 )";
@@ -5428,7 +5656,7 @@ void vertex() {)";
 	TANGENT += vec3(1.0, 0.0, 0.0) * abs(normal.y);
 	TANGENT += vec3(1.0, 0.0, 0.0) * abs(normal.z);
 )";
-		if (flags[FLAG_UV1_USE_WORLD_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_WORLD_TRIPLANAR]) {
 			code += "	TANGENT = inverse(MODEL_NORMAL_MATRIX) * normalize(TANGENT);\n";
 		}
 		else {
@@ -5440,7 +5668,7 @@ void vertex() {)";
 	BINORMAL += vec3(0.0, 0.0, -1.0) * abs(normal.y);
 	BINORMAL += vec3(0.0, 1.0, 0.0) * abs(normal.z);
 )";
-		if (flags[FLAG_UV1_USE_WORLD_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_WORLD_TRIPLANAR]) {
 			code += "	BINORMAL = inverse(MODEL_NORMAL_MATRIX) * normalize(BINORMAL);\n";
 		}
 		else {
@@ -5448,8 +5676,8 @@ void vertex() {)";
 		}
 	}
 
-	if (flags[FLAG_UV1_USE_TRIPLANAR]) {
-		if (flags[FLAG_UV1_USE_WORLD_TRIPLANAR]) {
+	if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_WORLD_TRIPLANAR]) {
 			code += R"(
 	// UV1 Triplanar: Enabled (with World Triplanar)
 	uv1_power_normal = pow(abs(normal), vec3(uv1_blend_sharpness));
@@ -5468,8 +5696,8 @@ void vertex() {)";
 )";
 	}
 
-	if (flags[FLAG_UV2_USE_TRIPLANAR]) {
-		if (flags[FLAG_UV2_USE_WORLD_TRIPLANAR]) {
+	if (s.flags[FLAG_UV2_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV2_USE_WORLD_TRIPLANAR]) {
 			code += R"(
 	// UV2 Triplanar: Enabled (with World Triplanar)
 	uv2_power_normal = pow(abs(mat3(MODEL_MATRIX) * NORMAL), vec3(uv2_blend_sharpness));
@@ -5488,20 +5716,20 @@ void vertex() {)";
 )";
 	}
 
-	if (grow_enabled) {
+	if (s.grow_enabled) {
 		code += R"(
 	// Grow: Enabled
 	VERTEX += NORMAL * grow;
 )";
 	}
 
-	if (flags[FLAG_USE_Z_CLIP_SCALE]) {
+	if (s.flags[FLAG_USE_Z_CLIP_SCALE]) {
 		code += R"(
 	Z_CLIP_SCALE = z_clip_scale;
 )";
 	}
 
-	if (flags[FLAG_USE_FOV_OVERRIDE]) {
+	if (s.flags[FLAG_USE_FOV_OVERRIDE]) {
 		code += R"(
 	if (!IN_SHADOW_PASS) {
 		float flip_y = sign(PROJECTION_MATRIX[1][1]);
@@ -5513,10 +5741,9 @@ void vertex() {)";
 )";
 	}
 
-	// End of the vertex shader function.
 	code += "}\n";
 
-	if (flags[FLAG_ALBEDO_TEXTURE_MSDF] && !flags[FLAG_UV1_USE_TRIPLANAR]) {
+	if (s.flags[FLAG_ALBEDO_TEXTURE_MSDF] && !s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 		code += R"(
 float msdf_median(float r, float g, float b) {
 	return max(min(r, g), min(max(r, g), b));
@@ -5524,7 +5751,7 @@ float msdf_median(float r, float g, float b) {
 )";
 	}
 
-	if (flags[FLAG_UV1_USE_TRIPLANAR] || flags[FLAG_UV2_USE_TRIPLANAR]) {
+	if (s.flags[FLAG_UV1_USE_TRIPLANAR] || s.flags[FLAG_UV2_USE_TRIPLANAR]) {
 		code += R"(
 vec4 triplanar_texture(sampler2D p_sampler, vec3 p_weights, vec3 p_triplanar_pos) {
 	vec4 samp = vec4(0.0);
@@ -5536,36 +5763,30 @@ vec4 triplanar_texture(sampler2D p_sampler, vec3 p_weights, vec3 p_triplanar_pos
 )";
 	}
 
-	// Generate fragment shader.
 	code += R"(
 void fragment() {)";
 
-	if (!flags[FLAG_UV1_USE_TRIPLANAR]) {
+	if (!s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 		code += R"(
 	vec2 base_uv = UV;
 )";
 	}
 
-	if ((features[FEATURE_DETAIL] && detail_uv == DETAIL_UV_2) ||
-		(features[FEATURE_AMBIENT_OCCLUSION] && flags[FLAG_AO_ON_UV2]) ||
-		(features[FEATURE_EMISSION] && flags[FLAG_EMISSION_ON_UV2])) {
-		// Don't add a newline if the UV assignment above is already performed,
-		// so that UV1 and UV2 are closer to each other.
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+	if ((s.features[FEATURE_DETAIL] && s.detail_uv == DETAIL_UV_2) ||
+		(s.features[FEATURE_AMBIENT_OCCLUSION] && s.flags[FLAG_AO_ON_UV2]) ||
+		(s.features[FEATURE_EMISSION] && s.flags[FLAG_EMISSION_ON_UV2])) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "\n";
 		}
 		code += R"(	vec2 base_uv2 = UV2;
 )";
 	}
 
-	if (features[FEATURE_HEIGHT_MAPPING] && flags[FLAG_UV1_USE_TRIPLANAR]) {
-		// Display both resource name and albedo texture name.
-		// Materials are often built-in to scenes, so displaying the resource name alone may not be
-		// meaningful. On the other hand, albedo textures are almost always external to the scene.
-		if (textures[TEXTURE_ALBEDO].is_valid()) {
+	if (s.features[FEATURE_HEIGHT_MAPPING] && s.flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.textures[TEXTURE_ALBEDO].is_valid()) {
 			WARN_PRINT(vformat("%s (albedo %s): Height mapping is not supported on triplanar "
 							   "materials. Ignoring height mapping in favor of triplanar mapping.",
-				get_path(), textures[TEXTURE_ALBEDO]->get_path()));
+				get_path(), s.textures[TEXTURE_ALBEDO]->get_path()));
 		}
 		else if (!get_path().is_empty()) {
 			WARN_PRINT(vformat("%s: Height mapping is not supported on triplanar materials. "
@@ -5573,23 +5794,19 @@ void fragment() {)";
 				get_path()));
 		}
 		else {
-			// Resource wasn't saved yet.
 			WARN_PRINT("Height mapping is not supported on triplanar materials. Ignoring height "
 					   "mapping in favor of triplanar mapping.");
 		}
 	}
 
-	// Heightmapping isn't supported at the same time as triplanar mapping.
-	if (features[FEATURE_HEIGHT_MAPPING] && !flags[FLAG_UV1_USE_TRIPLANAR]) {
-		// Binormal is negative due to mikktspace. Flipping it "unflips" it.
+	if (s.features[FEATURE_HEIGHT_MAPPING] && !s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 		code += R"(
 	{
 		// Height: Enabled
 		vec3 view_dir = normalize(normalize(-VERTEX + EYE_OFFSET) * mat3(TANGENT * heightmap_flip.x, -BINORMAL * heightmap_flip.y, NORMAL));
 )";
 
-		if (deep_parallax) {
-			// Multiply the heightmap scale by 0.01 to improve heightmap scale usability.
+		if (s.deep_parallax) {
 			code += R"(
 		// Height Deep Parallax: Enabled
 		float num_layers = mix(float(heightmap_max_layers), float(heightmap_min_layers), abs(dot(vec3(0.0, 0.0, 1.0), view_dir)));
@@ -5599,7 +5816,7 @@ void fragment() {)";
 		vec2 delta = p / num_layers;
 		vec2 ofs = base_uv;
 )";
-			if (flags[FLAG_INVERT_HEIGHTMAP]) {
+			if (s.flags[FLAG_INVERT_HEIGHTMAP]) {
 				code += "		float depth = texture(texture_heightmap, ofs).r;\n";
 			}
 			else {
@@ -5610,7 +5827,7 @@ void fragment() {)";
 		while (current_depth < depth) {
 			ofs -= delta;
 )";
-			if (flags[FLAG_INVERT_HEIGHTMAP]) {
+			if (s.flags[FLAG_INVERT_HEIGHTMAP]) {
 				code += "			depth = texture(texture_heightmap, ofs).r;\n";
 			}
 			else {
@@ -5623,7 +5840,7 @@ void fragment() {)";
 		vec2 prev_ofs = ofs + delta;
 		float after_depth = depth - current_depth;
 )";
-			if (flags[FLAG_INVERT_HEIGHTMAP]) {
+			if (s.flags[FLAG_INVERT_HEIGHTMAP]) {
 				code += "		float before_depth = texture(texture_heightmap, prev_ofs).r - "
 						"current_depth + layer_depth;\n";
 			}
@@ -5638,34 +5855,31 @@ void fragment() {)";
 
 		}
 		else {
-			if (flags[FLAG_INVERT_HEIGHTMAP]) {
+			if (s.flags[FLAG_INVERT_HEIGHTMAP]) {
 				code += "		float depth = texture(texture_heightmap, base_uv).r;\n";
 			}
 			else {
 				code += "		float depth = 1.0 - texture(texture_heightmap, base_uv).r;\n";
 			}
-			// Use offset limiting to improve the appearance of non-deep parallax.
-			// This reduces the impression of depth, but avoids visible warping in the distance.
-			// Multiply the heightmap scale by 0.01 to improve heightmap scale usability.
 			code += "		vec2 ofs = base_uv - view_dir.xy * depth * heightmap_scale * 0.01;\n";
 		}
 
 		code += "		base_uv = ofs;\n";
-		if (features[FEATURE_DETAIL] && detail_uv == DETAIL_UV_2) {
+		if (s.features[FEATURE_DETAIL] && s.detail_uv == DETAIL_UV_2) {
 			code += "		base_uv2 -= ofs;\n";
 		}
 
 		code += "	}\n";
 	}
 
-	if (flags[FLAG_USE_POINT_SIZE]) {
+	if (s.flags[FLAG_USE_POINT_SIZE]) {
 		code += R"(
 	// Use Point Size: Enabled
 	vec4 albedo_tex = texture(texture_albedo, POINT_COORD);
 )";
 	}
 	else {
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += R"(
 	vec4 albedo_tex = triplanar_texture(texture_albedo, uv1_power_normal, uv1_triplanar_pos);
 )";
@@ -5677,7 +5891,7 @@ void fragment() {)";
 		}
 	}
 
-	if (flags[FLAG_ALBEDO_TEXTURE_MSDF] && !flags[FLAG_UV1_USE_TRIPLANAR]) {
+	if (s.flags[FLAG_ALBEDO_TEXTURE_MSDF] && !s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 		code += R"(
 	{
 		// Albedo Texture MSDF: Enabled
@@ -5689,7 +5903,7 @@ void fragment() {)";
 		}
 		vec2 msdf_size = vec2(msdf_pixel_range) / vec2(albedo_texture_size);
 )";
-		if (flags[FLAG_USE_POINT_SIZE]) {
+		if (s.flags[FLAG_USE_POINT_SIZE]) {
 			code += "		vec2 dest_size = vec2(1.0) / fwidth(POINT_COORD);\n";
 		}
 		else {
@@ -5710,7 +5924,7 @@ void fragment() {)";
 	}
 )";
 	}
-	else if (flags[FLAG_ALBEDO_TEXTURE_FORCE_SRGB]) {
+	else if (s.flags[FLAG_ALBEDO_TEXTURE_FORCE_SRGB]) {
 		code += R"(
 	// Albedo Texture Force sRGB: Enabled
 	albedo_tex.rgb = mix(
@@ -5720,7 +5934,7 @@ void fragment() {)";
 )";
 	}
 
-	if (flags[FLAG_ALBEDO_FROM_VERTEX_COLOR]) {
+	if (s.flags[FLAG_ALBEDO_FROM_VERTEX_COLOR]) {
 		code += R"(
 	// Vertex Color Use as Albedo: Enabled
 	albedo_tex *= COLOR;
@@ -5729,8 +5943,8 @@ void fragment() {)";
 	}
 	code += "	ALBEDO = albedo.rgb * albedo_tex.rgb;\n";
 
-	if (!orm) {
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+	if (!s.orm) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += R"(
 	float metallic_tex = dot(triplanar_texture(texture_metallic, uv1_power_normal, uv1_triplanar_pos), metallic_texture_channel);
 )";
@@ -5744,7 +5958,7 @@ void fragment() {)";
 		code += R"(	METALLIC = metallic_tex * metallic;
 	SPECULAR = specular;
 )";
-		switch (roughness_texture_channel) {
+		switch (s.roughness_texture_channel) {
 		case TEXTURE_CHANNEL_RED: {
 			code += R"(
 	vec4 roughness_texture_channel = vec4(1.0, 0.0, 0.0, 0.0);
@@ -5771,10 +5985,10 @@ void fragment() {)";
 )";
 		} break;
 		case TEXTURE_CHANNEL_MAX:
-			break; // Internal value, skip.
+			break;
 		}
 
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	float roughness_tex = dot(triplanar_texture(texture_roughness, "
 					"uv1_power_normal, uv1_triplanar_pos), roughness_texture_channel);\n";
 		}
@@ -5786,7 +6000,7 @@ void fragment() {)";
 )";
 	}
 	else {
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += R"(
 	vec4 orm_tex = triplanar_texture(texture_orm, uv1_power_normal, uv1_triplanar_pos);
 )";
@@ -5802,11 +6016,11 @@ void fragment() {)";
 )";
 	}
 
-	if (features[FEATURE_NORMAL_MAPPING]) {
+	if (s.features[FEATURE_NORMAL_MAPPING]) {
 		code += R"(
 	// Normal Map: Enabled
 )";
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	NORMAL_MAP = triplanar_texture(texture_normal, uv1_power_normal, "
 					"uv1_triplanar_pos).rgb;\n";
 		}
@@ -5816,11 +6030,11 @@ void fragment() {)";
 		code += "	NORMAL_MAP_DEPTH = normal_scale;\n";
 	}
 
-	if (features[FEATURE_BENT_NORMAL_MAPPING]) {
+	if (s.features[FEATURE_BENT_NORMAL_MAPPING]) {
 		code += R"(
 	// Bent Normal Map: Enabled
 )";
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	BENT_NORMAL_MAP = triplanar_texture(texture_bent_normal, uv1_power_normal, "
 					"uv1_triplanar_pos).rgb;\n";
 		}
@@ -5829,12 +6043,12 @@ void fragment() {)";
 		}
 	}
 
-	if (features[FEATURE_EMISSION]) {
+	if (s.features[FEATURE_EMISSION]) {
 		code += R"(
 	// Emission: Enabled
 )";
-		if (flags[FLAG_EMISSION_ON_UV2]) {
-			if (flags[FLAG_UV2_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_EMISSION_ON_UV2]) {
+			if (s.flags[FLAG_UV2_USE_TRIPLANAR]) {
 				code += "	vec3 emission_tex = triplanar_texture(texture_emission, "
 						"uv2_power_normal, uv2_triplanar_pos).rgb;\n";
 			}
@@ -5843,7 +6057,7 @@ void fragment() {)";
 			}
 		}
 		else {
-			if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+			if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 				code += "	vec3 emission_tex = triplanar_texture(texture_emission, "
 						"uv1_power_normal, uv1_triplanar_pos).rgb;\n";
 			}
@@ -5852,7 +6066,7 @@ void fragment() {)";
 			}
 		}
 
-		if (emission_op == EMISSION_OP_ADD) {
+		if (s.emission_op == EMISSION_OP_ADD) {
 			code += R"(	// Emission Operator: Add
 	EMISSION = (emission.rgb + emission_tex) * emission_energy;
 )";
@@ -5864,8 +6078,8 @@ void fragment() {)";
 		}
 	}
 
-	if (features[FEATURE_REFRACTION]) {
-		if (features[FEATURE_NORMAL_MAPPING]) {
+	if (s.features[FEATURE_REFRACTION]) {
+		if (s.features[FEATURE_NORMAL_MAPPING]) {
 			code += R"(
 	// Refraction: Enabled (with normal map texture)
 	vec3 unpacked_normal = NORMAL_MAP;
@@ -5883,7 +6097,7 @@ void fragment() {)";
 	vec3 ref_normal = NORMAL;
 )";
 		}
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	vec2 ref_ofs = SCREEN_UV - ref_normal.xy * "
 					"dot(triplanar_texture(texture_refraction, uv1_power_normal, "
 					"uv1_triplanar_pos), refraction_texture_channel) * refraction;\n";
@@ -5900,32 +6114,29 @@ void fragment() {)";
 	vec4 refraction_view_pos = INV_PROJECTION_MATRIX * ndc;
 	refraction_view_pos.xyz /= refraction_view_pos.w;
 
-	// If the depth buffer is lower then the model's Z position, use the refracted UV, otherwise use the normal screen UV.
-	// At low depth differences, decrease refraction intensity to avoid sudden discontinuities.
 	EMISSION += textureLod(screen_texture, mix(SCREEN_UV, ref_ofs, smoothstep(0.0, 1.0, VERTEX.z - refraction_view_pos.z)), ROUGHNESS * 8.0).rgb * ref_amount * EXPOSURE;
 	ALBEDO *= 1.0 - ref_amount;
-	// Force transparency on the material (required for refraction).
 	ALPHA = 1.0;
 )";
 
 	}
-	else if (transparency != TRANSPARENCY_DISABLED || flags[FLAG_USE_SHADOW_TO_OPACITY] ||
-			   (distance_fade == DISTANCE_FADE_PIXEL_ALPHA) || proximity_fade_enabled) {
+	else if (s.transparency != TRANSPARENCY_DISABLED || s.flags[FLAG_USE_SHADOW_TO_OPACITY] ||
+			   (s.distance_fade == DISTANCE_FADE_PIXEL_ALPHA) || s.proximity_fade_enabled) {
 		code += "	ALPHA *= albedo.a * albedo_tex.a;\n";
 	}
-	if (transparency == TRANSPARENCY_ALPHA_HASH) {
+	if (s.transparency == TRANSPARENCY_ALPHA_HASH) {
 		code += "	ALPHA_HASH_SCALE = alpha_hash_scale;\n";
 	}
-	else if (transparency == TRANSPARENCY_ALPHA_SCISSOR) {
+	else if (s.transparency == TRANSPARENCY_ALPHA_SCISSOR) {
 		code += "	ALPHA_SCISSOR_THRESHOLD = alpha_scissor_threshold;\n";
 	}
-	if (alpha_antialiasing_mode != ALPHA_ANTIALIASING_OFF &&
-		(transparency == TRANSPARENCY_ALPHA_HASH || transparency == TRANSPARENCY_ALPHA_SCISSOR)) {
+	if (s.alpha_antialiasing_mode != ALPHA_ANTIALIASING_OFF &&
+		(s.transparency == TRANSPARENCY_ALPHA_HASH || s.transparency == TRANSPARENCY_ALPHA_SCISSOR)) {
 		code += "	ALPHA_ANTIALIASING_EDGE = alpha_antialiasing_edge;\n";
 		code += "	ALPHA_TEXTURE_COORDINATE = UV * vec2(albedo_texture_size);\n";
 	}
 
-	if (proximity_fade_enabled) {
+	if (s.proximity_fade_enabled) {
 		code += R"(
 	// Proximity Fade: Enabled
 	float proximity_depth_tex = textureLod(depth_texture, SCREEN_UV, 0.0).r;
@@ -5936,14 +6147,12 @@ void fragment() {)";
 )";
 	}
 
-	if (distance_fade != DISTANCE_FADE_DISABLED) {
-		// Use the slightly more expensive circular fade (distance to the object) instead of linear
-		// (Z distance), so that the fade is always the same regardless of the camera angle.
-		if ((distance_fade == DISTANCE_FADE_OBJECT_DITHER ||
-				distance_fade == DISTANCE_FADE_PIXEL_DITHER)) {
+	if (s.distance_fade != DISTANCE_FADE_DISABLED) {
+		if ((s.distance_fade == DISTANCE_FADE_OBJECT_DITHER ||
+				s.distance_fade == DISTANCE_FADE_PIXEL_DITHER)) {
 			code += "\n	{";
 
-			if (distance_fade == DISTANCE_FADE_OBJECT_DITHER) {
+			if (s.distance_fade == DISTANCE_FADE_OBJECT_DITHER) {
 				code += R"(
 		// Distance Fade: Object Dither
 		float fade_distance = length((VIEW_MATRIX * MODEL_MATRIX[3]));
@@ -5956,10 +6165,8 @@ void fragment() {)";
 )";
 			}
 			code += R"(
-		// Use interleaved gradient noise, which is fast but still looks good.
 		const vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);
 		float fade = clamp(smoothstep(distance_fade_min, distance_fade_max, fade_distance), 0.0, 1.0);
-		// Use a hard cap to prevent a few stray pixels from remaining when past the fade-out distance.
 		if (fade < 0.001 || fade < fract(magic.z * fract(dot(FRAGCOORD.xy, magic.xy)))) {
 			discard;
 		}
@@ -5974,11 +6181,11 @@ void fragment() {)";
 		}
 	}
 
-	if (features[FEATURE_RIM]) {
+	if (s.features[FEATURE_RIM]) {
 		code += R"(
 	// Rim: Enabled
 )";
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	vec2 rim_tex = triplanar_texture(texture_rim, uv1_power_normal, "
 					"uv1_triplanar_pos).xy;\n";
 		}
@@ -5990,11 +6197,11 @@ void fragment() {)";
 )";
 	}
 
-	if (features[FEATURE_CLEARCOAT]) {
+	if (s.features[FEATURE_CLEARCOAT]) {
 		code += R"(
 	// Clearcoat: Enabled
 )";
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	vec2 clearcoat_tex = triplanar_texture(texture_clearcoat, "
 					"uv1_power_normal, uv1_triplanar_pos).xy;\n";
 		}
@@ -6006,11 +6213,11 @@ void fragment() {)";
 )";
 	}
 
-	if (features[FEATURE_ANISOTROPY]) {
+	if (s.features[FEATURE_ANISOTROPY]) {
 		code += R"(
 	// Anisotropy: Enabled
 )";
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	vec3 anisotropy_tex = triplanar_texture(texture_flowmap, uv1_power_normal, "
 					"uv1_triplanar_pos).rga;\n";
 		}
@@ -6022,13 +6229,13 @@ void fragment() {)";
 )";
 	}
 
-	if (features[FEATURE_AMBIENT_OCCLUSION]) {
+	if (s.features[FEATURE_AMBIENT_OCCLUSION]) {
 		code += R"(
 	// Ambient Occlusion: Enabled
 )";
-		if (!orm) {
-			if (flags[FLAG_AO_ON_UV2]) {
-				if (flags[FLAG_UV2_USE_TRIPLANAR]) {
+		if (!s.orm) {
+			if (s.flags[FLAG_AO_ON_UV2]) {
+				if (s.flags[FLAG_UV2_USE_TRIPLANAR]) {
 					code += "	AO = dot(triplanar_texture(texture_ambient_occlusion, "
 							"uv2_power_normal, uv2_triplanar_pos), ao_texture_channel);\n";
 				}
@@ -6038,7 +6245,7 @@ void fragment() {)";
 				}
 			}
 			else {
-				if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+				if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 					code += "	AO = dot(triplanar_texture(texture_ambient_occlusion, "
 							"uv1_power_normal, uv1_triplanar_pos), ao_texture_channel);\n";
 				}
@@ -6055,11 +6262,11 @@ void fragment() {)";
 		code += "	AO_LIGHT_AFFECT = ao_light_affect;\n";
 	}
 
-	if (features[FEATURE_SUBSURFACE_SCATTERING]) {
+	if (s.features[FEATURE_SUBSURFACE_SCATTERING]) {
 		code += R"(
 	// Subsurface Scattering: Enabled
 )";
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	float sss_tex = triplanar_texture(texture_subsurface_scattering, "
 					"uv1_power_normal, uv1_triplanar_pos).r;\n";
 		}
@@ -6069,11 +6276,11 @@ void fragment() {)";
 		code += "	SSS_STRENGTH = subsurface_scattering_strength * sss_tex;\n";
 	}
 
-	if (features[FEATURE_SUBSURFACE_TRANSMITTANCE]) {
+	if (s.features[FEATURE_SUBSURFACE_TRANSMITTANCE]) {
 		code += R"(
 	// Subsurface Scattering Transmittance: Enabled
 )";
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	vec4 trans_color_tex = triplanar_texture(texture_subsurface_transmittance, "
 					"uv1_power_normal, uv1_triplanar_pos);\n";
 		}
@@ -6088,11 +6295,11 @@ void fragment() {)";
 )";
 	}
 
-	if (features[FEATURE_BACKLIGHT]) {
+	if (s.features[FEATURE_BACKLIGHT]) {
 		code += R"(
 	// Backlight: Enabled
 )";
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	vec3 backlight_tex = triplanar_texture(texture_backlight, "
 					"uv1_power_normal, uv1_triplanar_pos).rgb;\n";
 		}
@@ -6102,14 +6309,14 @@ void fragment() {)";
 		code += "	BACKLIGHT = (backlight.rgb + backlight_tex);\n";
 	}
 
-	if (features[FEATURE_DETAIL]) {
+	if (s.features[FEATURE_DETAIL]) {
 		code += R"(
 	// Detail: Enabled
 )";
-		const bool triplanar = (flags[FLAG_UV1_USE_TRIPLANAR] && detail_uv == DETAIL_UV_1) ||
-							   (flags[FLAG_UV2_USE_TRIPLANAR] && detail_uv == DETAIL_UV_2);
+		const bool triplanar = (s.flags[FLAG_UV1_USE_TRIPLANAR] && s.detail_uv == DETAIL_UV_1) ||
+							   (s.flags[FLAG_UV2_USE_TRIPLANAR] && s.detail_uv == DETAIL_UV_2);
 		if (triplanar) {
-			const String tp_uv = detail_uv == DETAIL_UV_1 ? "uv1" : "uv2";
+			const String tp_uv = s.detail_uv == DETAIL_UV_1 ? "uv1" : "uv2";
 			code += vformat(
 				R"(	vec4 detail_tex = triplanar_texture(texture_detail_albedo, %s_power_normal, %s_triplanar_pos);
 	vec4 detail_norm_tex = triplanar_texture(texture_detail_normal, %s_power_normal, %s_triplanar_pos);
@@ -6117,14 +6324,14 @@ void fragment() {)";
 				tp_uv, tp_uv, tp_uv, tp_uv);
 		}
 		else {
-			const String det_uv = detail_uv == DETAIL_UV_1 ? "base_uv" : "base_uv2";
+			const String det_uv = s.detail_uv == DETAIL_UV_1 ? "base_uv" : "base_uv2";
 			code += vformat(R"(	vec4 detail_tex = texture(texture_detail_albedo, %s);
 	vec4 detail_norm_tex = texture(texture_detail_normal, %s);
 )",
 				det_uv, det_uv);
 		}
 
-		if (flags[FLAG_UV1_USE_TRIPLANAR]) {
+		if (s.flags[FLAG_UV1_USE_TRIPLANAR]) {
 			code += "	vec4 detail_mask_tex = triplanar_texture(texture_detail_mask, "
 					"uv1_power_normal, uv1_triplanar_pos);\n";
 		}
@@ -6132,7 +6339,7 @@ void fragment() {)";
 			code += "	vec4 detail_mask_tex = texture(texture_detail_mask, base_uv);\n";
 		}
 
-		switch (detail_blend_mode) {
+		switch (s.detail_blend_mode) {
 		case BLEND_MODE_MIX: {
 			code += R"(
 	// Detail Blend Mode: Mix
@@ -6158,13 +6365,9 @@ void fragment() {)";
 )";
 		} break;
 		case BLEND_MODE_PREMULT_ALPHA: {
-			// This is unlikely to ever be used for detail textures, and in order for it to function
-			// in the editor, another bit must be used in MaterialKey, but there are only 5 bits
-			// left, so I'm going to leave this disabled unless it's actually requested.
-			// code += "\tvec3 detail = (1.0-detail_tex.a)*ALBEDO.rgb+detail_tex.rgb;\n";
 		} break;
 		case BLEND_MODE_MAX:
-			break; // Internal value, skip.
+			break;
 		}
 
 		code += R"(	vec3 detail_norm = mix(NORMAL_MAP, detail_norm_tex.rgb, detail_tex.a);
@@ -6174,297 +6377,505 @@ void fragment() {)";
 
 	code += "}\n";
 
-	// We must create the shader outside the shader_map_mutex to avoid potential deadlocks with
-	// other tasks in the WorkerThreadPool simultaneously creating materials, which
-	// may also hold the shared shader_map_mutex lock.
 	RID new_shader = Renderer::shader_create_from_code(code);
-	MutexLock lock(shader_map_mutex);
-	ShaderData* v = shader_map.getptr(mk);
+	MutexLock lock(std3d_shader_map_mutex);
+	CachedShaderEntry* v = std3d_shader_map.getptr(mk);
 	if (unlikely(v)) {
-		// We raced and managed to create the same key concurrently, so we'll free the shader we
-		// just created, given we know it isn't used, and use the winner.
 		Renderer::free_rid(new_shader);
 	}
 	else {
-		ShaderData shader_data;
-		shader_data.first = new_shader;
-		// ShaderData will be inserted with a users count of 0, but we
-		// increment unconditionally outside this if block, whilst still under lock.
-		v = &shader_map.insert(mk, shader_data)->value;
+		CachedShaderEntry shader_data;
+		shader_data.shader = new_shader;
+		v = &std3d_shader_map.insert(mk, shader_data)->value;
 	}
 
-	shader_rid = v->first;
-	v->second++;
+	s.shader_rid = v->shader;
+	v->users++;
 
 	if (_get_material().is_valid()) {
-		Renderer::material_set_shader(_get_material(), shader_rid);
+		Renderer::material_set_shader(_get_material(), s.shader_rid);
 	}
 }
 
-void StandardMaterial3D::flush_changes()
+void Material::_queue_standard_3d_shader_change()
 {
-	SelfList<StandardMaterial3D>::List copy;
-	{
-		MutexLock lock(material_mutex);
-		while (SelfList<StandardMaterial3D>* E = dirty_materials.first()) {
-			dirty_materials.remove(E);
-			copy.add(E);
+	if (!std3d_state || !_is_initialized()) {
+		return;
+	}
+
+	MutexLock lock(std3d_material_mutex);
+
+	if (!std3d_state->element.in_list()) {
+		std3d_dirty_materials.add(&std3d_state->element);
+	}
+}
+
+void Material::_check_standard_3d_material_rid()
+{
+	if (!std3d_state) {
+		return;
+	}
+	MutexLock lock(std3d_state->material_rid_mutex);
+	if (_get_material().is_null() && Renderer::data) {
+		_set_material(Renderer::material_create());
+		if (next_pass.is_valid()) {
+			Renderer::material_set_next_pass(_get_material(), next_pass->get_rid());
+		}
+		if (render_priority != 0) {
+			Renderer::material_set_render_priority(_get_material(), render_priority);
 		}
 	}
-
-	while (SelfList<StandardMaterial3D>* E = copy.first()) {
-		E->self()->_update_shader();
-		copy.remove(E);
-	}
 }
 
-void StandardMaterial3D::_queue_shader_change()
+void Material::_init_standard_3d_state(bool p_orm)
 {
-	if (!_is_initialized()) {
-		return;
-	}
+	std3d_state = memnew(Standard3DState(this));
+	std3d_state->orm = p_orm;
+	std3d_state->albedo = Color(1.0f, 1.0f, 1.0f, 1.0f);
+	set_specular(0.5f);
+	set_roughness(1.0f);
+	set_metallic(0.0f);
+	set_emission(Color(0, 0, 0));
+	set_emission_energy_multiplier(1.0f);
+	set_normal_scale(1.0f);
+	set_rim(1.0f);
+	set_rim_tint(0.5f);
+	set_clearcoat(1.0f);
+	set_clearcoat_roughness(0.5f);
+	set_anisotropy(0.0f);
+	set_heightmap_scale(5.0f);
+	set_subsurface_scattering_strength(0.0f);
+	set_backlight(Color(0, 0, 0));
+	set_transmittance_color(Color(1, 1, 1, 1));
+	set_transmittance_depth(0.1f);
+	set_transmittance_boost(0.0f);
+	set_refraction(0.05f);
+	set_point_size(1.0f);
+	set_uv1_offset(Vector3(0, 0, 0));
+	set_uv1_scale(Vector3(1, 1, 1));
+	set_uv1_triplanar_blend_sharpness(1.0f);
+	set_uv2_offset(Vector3(0, 0, 0));
+	set_uv2_scale(Vector3(1, 1, 1));
+	set_uv2_triplanar_blend_sharpness(1.0f);
+	set_billboard_mode(BILLBOARD_DISABLED);
+	set_particles_anim_h_frames(1);
+	set_particles_anim_v_frames(1);
+	set_particles_anim_loop(false);
 
-	MutexLock lock(material_mutex);
+	set_transparency(TRANSPARENCY_DISABLED);
+	set_alpha_antialiasing(ALPHA_ANTIALIASING_OFF);
+	set_alpha_scissor_threshold(0.5f);
+	set_alpha_hash_scale(1.0f);
+	set_alpha_antialiasing_edge(0.3f);
 
-	if (!element.in_list()) {
-		dirty_materials.add(&element);
-	}
+	set_proximity_fade_distance(1.0f);
+	set_distance_fade_min_distance(0.0f);
+	set_distance_fade_max_distance(10.0f);
+
+	set_ao_light_affect(0.0f);
+
+	set_metallic_texture_channel(TEXTURE_CHANNEL_RED);
+	set_roughness_texture_channel(TEXTURE_CHANNEL_RED);
+	set_ao_texture_channel(TEXTURE_CHANNEL_RED);
+	set_refraction_texture_channel(TEXTURE_CHANNEL_RED);
+
+	set_grow(0.0f);
+
+	set_msdf_pixel_range(4.0f);
+	set_msdf_outline_size(0.0f);
+
+	set_heightmap_deep_parallax_min_layers(8);
+	set_heightmap_deep_parallax_max_layers(32);
+	set_heightmap_deep_parallax_flip_tangent(false);
+
+	set_z_clip_scale(1.0f);
+	set_fov_override(75.0f);
+
+	set_stencil_mode(STENCIL_MODE_DISABLED);
+
+	std3d_state->flags[FLAG_ALBEDO_TEXTURE_MSDF] = false;
+	std3d_state->flags[FLAG_USE_TEXTURE_REPEAT] = true;
+
+	std3d_state->current_key.invalid_key = 1;
 }
 
-void StandardMaterial3D::set_albedo(const Color& p_albedo)
+void Material::_free_standard_3d_state()
 {
-	if (albedo == p_albedo) {
+	if (!std3d_state) {
 		return;
 	}
-	albedo = p_albedo;
+	{
+		MutexLock lock(std3d_material_mutex);
+		if (std3d_state->element.in_list()) {
+			std3d_state->element.remove_from_list();
+		}
+	}
+	if (Renderer::data) {
+		if (_get_material().is_valid()) {
+			Renderer::material_set_shader(_get_material(), RID());
+		}
+
+		bool shared_in_map = false;
+		{
+			MutexLock lock(std3d_shader_map_mutex);
+			if (std3d_state->shader_rid.is_valid() &&
+				untextured_std_mat_shader_set.has(std3d_state->shader_rid)) {
+				shared_in_map = true;
+			} else if (std3d_shader_map.has(std3d_state->current_key)) {
+				shared_in_map = true;
+				std3d_shader_map[std3d_state->current_key].users--;
+				if (std3d_shader_map[std3d_state->current_key].users == 0) {
+					Renderer::free_rid(std3d_shader_map[std3d_state->current_key].shader);
+					std3d_shader_map.erase(std3d_state->current_key);
+				}
+			}
+		}
+
+		if (!shared_in_map && std3d_state->shader_rid.is_valid()) {
+			Renderer::free_rid(std3d_state->shader_rid);
+			std3d_state->shader_rid = RID();
+		}
+	}
+	memdelete(std3d_state);
+	std3d_state = nullptr;
+}
+
+void Material::set_albedo(const Color& p_albedo)
+{
+	if (kind == KIND_SKY && sky_state) {
+		sky_state->albedo = p_albedo;
+		return;
+	}
+	if (!std3d_state || std3d_state->albedo == p_albedo) {
+		return;
+	}
+	std3d_state->albedo = p_albedo;
 	if (_is_initialized()) {
-		_update_shader();
+		_update_standard_3d_shader();
 	}
 }
 
-Color StandardMaterial3D::get_albedo() const { return albedo; }
-
-float StandardMaterial3D::get_specular() const { return specular; }
-
-float StandardMaterial3D::get_roughness() const { return roughness; }
-
-float StandardMaterial3D::get_metallic() const { return metallic; }
-
-Color StandardMaterial3D::get_emission() const { return emission; }
-
-float StandardMaterial3D::get_emission_energy_multiplier() const { return emission_energy_multiplier; }
-
-float StandardMaterial3D::get_emission_intensity() const { return emission_intensity; }
-
-float StandardMaterial3D::get_normal_scale() const { return normal_scale; }
-
-float StandardMaterial3D::get_rim() const { return rim; }
-
-float StandardMaterial3D::get_rim_tint() const { return rim_tint; }
-
-float StandardMaterial3D::get_ao_light_affect() const { return ao_light_affect; }
-
-float StandardMaterial3D::get_clearcoat() const { return clearcoat; }
-
-float StandardMaterial3D::get_clearcoat_roughness() const { return clearcoat_roughness; }
-
-float StandardMaterial3D::get_anisotropy() const { return anisotropy; }
-
-float StandardMaterial3D::get_heightmap_scale() const { return heightmap_scale; }
-
-float StandardMaterial3D::get_subsurface_scattering_strength() const
+Color Material::get_albedo() const
 {
-	return subsurface_scattering_strength;
+	if (kind == KIND_SKY && sky_state) {
+		return sky_state->albedo;
+	}
+	return std3d_state ? std3d_state->albedo : Color(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
-Color StandardMaterial3D::get_transmittance_color() const { return transmittance_color; }
+float Material::get_specular() const { return std3d_state ? std3d_state->specular : 0.0f; }
 
-float StandardMaterial3D::get_transmittance_depth() const { return transmittance_depth; }
+float Material::get_roughness() const { return std3d_state ? std3d_state->roughness : 0.0f; }
 
-float StandardMaterial3D::get_transmittance_boost() const { return transmittance_boost; }
+float Material::get_metallic() const { return std3d_state ? std3d_state->metallic : 0.0f; }
 
-Color StandardMaterial3D::get_backlight() const { return backlight; }
-
-float StandardMaterial3D::get_refraction() const { return refraction; }
-
-void StandardMaterial3D::set_detail_uv(DetailUV p_detail_uv)
+void Material::set_emission(const Color& p_emission)
 {
-	if (detail_uv == p_detail_uv) {
+	if (kind == KIND_SKY && sky_state) {
+		sky_state->emission = p_emission;
 		return;
 	}
-
-	detail_uv = p_detail_uv;
-	_queue_shader_change();
-}
-
-StandardMaterial3D::DetailUV StandardMaterial3D::get_detail_uv() const { return detail_uv; }
-
-void StandardMaterial3D::set_blend_mode(BlendMode p_mode)
-{
-	if (blend_mode == p_mode) {
+	if (!std3d_state || std3d_state->emission == p_emission) {
 		return;
 	}
-
-	blend_mode = p_mode;
-	_queue_shader_change();
-}
-
-StandardMaterial3D::BlendMode StandardMaterial3D::get_blend_mode() const { return blend_mode; }
-
-void StandardMaterial3D::set_detail_blend_mode(BlendMode p_mode)
-{
-	detail_blend_mode = p_mode;
-	_queue_shader_change();
-}
-
-StandardMaterial3D::BlendMode StandardMaterial3D::get_detail_blend_mode() const
-{
-	return detail_blend_mode;
-}
-
-void StandardMaterial3D::set_transparency(Transparency p_transparency)
-{
-	if (transparency == p_transparency) {
-		return;
-	}
-	transparency = p_transparency;
-	_queue_shader_change();
+	std3d_state->emission = p_emission;
 	if (_is_initialized()) {
-		_update_shader();
+		_update_standard_3d_shader();
 	}
 }
 
-StandardMaterial3D::Transparency StandardMaterial3D::get_transparency() const { return transparency; }
-
-StandardMaterial3D::AlphaAntiAliasing StandardMaterial3D::get_alpha_antialiasing() const
+Color Material::get_emission() const
 {
-	return alpha_antialiasing_mode;
+	if (kind == KIND_SKY && sky_state) {
+		return sky_state->emission;
+	}
+	return std3d_state ? std3d_state->emission : Color();
 }
 
-void StandardMaterial3D::set_shading_mode(ShadingMode p_shading_mode)
+float Material::get_emission_energy_multiplier() const
 {
-	if (shading_mode == p_shading_mode) {
+	return std3d_state ? std3d_state->emission_energy_multiplier : 1.0f;
+}
+
+float Material::get_emission_intensity() const
+{
+	return std3d_state ? std3d_state->emission_intensity : 1000.0f;
+}
+
+float Material::get_normal_scale() const { return std3d_state ? std3d_state->normal_scale : 0.0f; }
+
+float Material::get_rim() const { return std3d_state ? std3d_state->rim : 0.0f; }
+
+float Material::get_rim_tint() const { return std3d_state ? std3d_state->rim_tint : 0.0f; }
+
+float Material::get_ao_light_affect() const
+{
+	return std3d_state ? std3d_state->ao_light_affect : 0.0f;
+}
+
+float Material::get_clearcoat() const { return std3d_state ? std3d_state->clearcoat : 0.0f; }
+
+float Material::get_clearcoat_roughness() const
+{
+	return std3d_state ? std3d_state->clearcoat_roughness : 0.0f;
+}
+
+float Material::get_anisotropy() const { return std3d_state ? std3d_state->anisotropy : 0.0f; }
+
+float Material::get_heightmap_scale() const
+{
+	return std3d_state ? std3d_state->heightmap_scale : 0.0f;
+}
+
+float Material::get_subsurface_scattering_strength() const
+{
+	return std3d_state ? std3d_state->subsurface_scattering_strength : 0.0f;
+}
+
+Color Material::get_transmittance_color() const
+{
+	return std3d_state ? std3d_state->transmittance_color : Color();
+}
+
+float Material::get_transmittance_depth() const
+{
+	return std3d_state ? std3d_state->transmittance_depth : 0.0f;
+}
+
+float Material::get_transmittance_boost() const
+{
+	return std3d_state ? std3d_state->transmittance_boost : 0.0f;
+}
+
+Color Material::get_backlight() const { return std3d_state ? std3d_state->backlight : Color(); }
+
+float Material::get_refraction() const { return std3d_state ? std3d_state->refraction : 0.0f; }
+
+void Material::set_detail_uv(DetailUV p_detail_uv)
+{
+	if (!std3d_state || std3d_state->detail_uv == p_detail_uv) {
 		return;
 	}
-	shading_mode = p_shading_mode;
-	_queue_shader_change();
+
+	std3d_state->detail_uv = p_detail_uv;
+	_queue_standard_3d_shader_change();
+}
+
+Material::DetailUV Material::get_detail_uv() const
+{
+	return std3d_state ? std3d_state->detail_uv : DETAIL_UV_1;
+}
+
+void Material::set_blend_mode(BlendMode p_mode)
+{
+	if (kind == KIND_CANVAS_ITEM && canvas_state) {
+		ERR_FAIL_INDEX(int(p_mode), 6);
+		canvas_state->blend_mode = p_mode;
+		if (canvas_state->texture_blit) {
+			_update_blit_shader(canvas_state->blend_mode);
+			if (canvas_state->blit_shader_set && _get_material().is_valid() && Renderer::data) {
+				Renderer::material_set_shader(
+					_get_material(), blit_shader_cache[int(canvas_state->blend_mode)]);
+			}
+		} else {
+			_queue_canvas_item_shader_change();
+		}
+		return;
+	}
+	if (!std3d_state || std3d_state->blend_mode == p_mode) {
+		return;
+	}
+
+	std3d_state->blend_mode = p_mode;
+	_queue_standard_3d_shader_change();
+}
+
+Material::BlendMode Material::get_blend_mode() const
+{
+	if (kind == KIND_CANVAS_ITEM && canvas_state) {
+		return canvas_state->blend_mode;
+	}
+	return std3d_state ? std3d_state->blend_mode : BLEND_MODE_MIX;
+}
+
+void Material::set_detail_blend_mode(BlendMode p_mode)
+{
+	if (!std3d_state) {
+		return;
+	}
+	std3d_state->detail_blend_mode = p_mode;
+	_queue_standard_3d_shader_change();
+}
+
+Material::BlendMode Material::get_detail_blend_mode() const
+{
+	return std3d_state ? std3d_state->detail_blend_mode : BLEND_MODE_MIX;
+}
+
+void Material::set_transparency(Transparency p_transparency)
+{
+	if (!std3d_state || std3d_state->transparency == p_transparency) {
+		return;
+	}
+	std3d_state->transparency = p_transparency;
+	_queue_standard_3d_shader_change();
 	if (_is_initialized()) {
-		_update_shader();
+		_update_standard_3d_shader();
 	}
 }
 
-StandardMaterial3D::ShadingMode StandardMaterial3D::get_shading_mode() const { return shading_mode; }
-
-void StandardMaterial3D::set_depth_draw_mode(DepthDrawMode p_mode)
+Material::Transparency Material::get_transparency() const
 {
-	if (depth_draw_mode == p_mode) {
+	return std3d_state ? std3d_state->transparency : TRANSPARENCY_DISABLED;
+}
+
+Material::AlphaAntiAliasing Material::get_alpha_antialiasing() const
+{
+	return std3d_state ? std3d_state->alpha_antialiasing_mode : ALPHA_ANTIALIASING_OFF;
+}
+
+void Material::set_shading_mode(ShadingMode p_shading_mode)
+{
+	if (!std3d_state || std3d_state->shading_mode == p_shading_mode) {
+		return;
+	}
+	std3d_state->shading_mode = p_shading_mode;
+	_queue_standard_3d_shader_change();
+	if (_is_initialized()) {
+		_update_standard_3d_shader();
+	}
+}
+
+Material::ShadingMode Material::get_shading_mode() const
+{
+	return std3d_state ? std3d_state->shading_mode : SHADING_MODE_PER_PIXEL;
+}
+
+void Material::set_depth_draw_mode(DepthDrawMode p_mode)
+{
+	if (!std3d_state || std3d_state->depth_draw_mode == p_mode) {
 		return;
 	}
 
-	depth_draw_mode = p_mode;
-	_queue_shader_change();
+	std3d_state->depth_draw_mode = p_mode;
+	_queue_standard_3d_shader_change();
 }
 
-StandardMaterial3D::DepthDrawMode StandardMaterial3D::get_depth_draw_mode() const
+Material::DepthDrawMode Material::get_depth_draw_mode() const
 {
-	return depth_draw_mode;
+	return std3d_state ? std3d_state->depth_draw_mode : DEPTH_DRAW_OPAQUE_ONLY;
 }
 
-void StandardMaterial3D::set_depth_test(DepthTest p_func)
+void Material::set_depth_test(DepthTest p_func)
 {
-	if (depth_test == p_func) {
+	if (!std3d_state || std3d_state->depth_test == p_func) {
 		return;
 	}
 
-	depth_test = p_func;
-	_queue_shader_change();
+	std3d_state->depth_test = p_func;
+	_queue_standard_3d_shader_change();
 }
 
-StandardMaterial3D::DepthTest StandardMaterial3D::get_depth_test() const { return depth_test; }
-
-void StandardMaterial3D::set_cull_mode(CullMode p_mode)
+Material::DepthTest Material::get_depth_test() const
 {
-	if (cull_mode == p_mode) {
+	return std3d_state ? std3d_state->depth_test : DEPTH_TEST_DEFAULT;
+}
+
+void Material::set_cull_mode(CullMode p_mode)
+{
+	if (!std3d_state || std3d_state->cull_mode == p_mode) {
 		return;
 	}
 
-	cull_mode = p_mode;
-	_queue_shader_change();
+	std3d_state->cull_mode = p_mode;
+	_queue_standard_3d_shader_change();
 }
 
-StandardMaterial3D::CullMode StandardMaterial3D::get_cull_mode() const { return cull_mode; }
-
-void StandardMaterial3D::set_diffuse_mode(DiffuseMode p_mode)
+Material::CullMode Material::get_cull_mode() const
 {
-	if (diffuse_mode == p_mode) {
+	return std3d_state ? std3d_state->cull_mode : CULL_BACK;
+}
+
+void Material::set_diffuse_mode(DiffuseMode p_mode)
+{
+	if (!std3d_state || std3d_state->diffuse_mode == p_mode) {
 		return;
 	}
 
-	diffuse_mode = p_mode;
-	_queue_shader_change();
+	std3d_state->diffuse_mode = p_mode;
+	_queue_standard_3d_shader_change();
 }
 
-StandardMaterial3D::DiffuseMode StandardMaterial3D::get_diffuse_mode() const { return diffuse_mode; }
-
-void StandardMaterial3D::set_specular_mode(SpecularMode p_mode)
+Material::DiffuseMode Material::get_diffuse_mode() const
 {
-	if (specular_mode == p_mode) {
+	return std3d_state ? std3d_state->diffuse_mode : DIFFUSE_BURLEY;
+}
+
+void Material::set_specular_mode(SpecularMode p_mode)
+{
+	if (!std3d_state || std3d_state->specular_mode == p_mode) {
 		return;
 	}
 
-	specular_mode = p_mode;
-	_queue_shader_change();
+	std3d_state->specular_mode = p_mode;
+	_queue_standard_3d_shader_change();
 }
 
-StandardMaterial3D::SpecularMode StandardMaterial3D::get_specular_mode() const { return specular_mode; }
+Material::SpecularMode Material::get_specular_mode() const
+{
+	return std3d_state ? std3d_state->specular_mode : SPECULAR_SCHLICK_GGX;
+}
 
-void StandardMaterial3D::set_flag(Flags p_flag, bool p_enabled)
+void Material::set_flag(Flags p_flag, bool p_enabled)
 {
 	ERR_FAIL_INDEX(p_flag, FLAG_MAX);
-	if (flags[p_flag] == p_enabled) {
+	if (!std3d_state || std3d_state->flags[p_flag] == p_enabled) {
 		return;
 	}
-	flags[p_flag] = p_enabled;
-	_queue_shader_change();
+	std3d_state->flags[p_flag] = p_enabled;
+	_queue_standard_3d_shader_change();
 	if (_is_initialized()) {
-		_update_shader();
+		_update_standard_3d_shader();
 	}
 }
 
-bool StandardMaterial3D::get_flag(Flags p_flag) const
+bool Material::get_flag(Flags p_flag) const
 {
 	ERR_FAIL_INDEX_V(p_flag, FLAG_MAX, false);
-	return flags[p_flag];
+	return std3d_state ? std3d_state->flags[p_flag] : false;
 }
 
-void StandardMaterial3D::set_feature(Feature p_feature, bool p_enabled)
+void Material::set_feature(Feature p_feature, bool p_enabled)
 {
 	ERR_FAIL_INDEX(p_feature, FEATURE_MAX);
-	if (features[p_feature] == p_enabled) {
+	if (!std3d_state || std3d_state->features[p_feature] == p_enabled) {
 		return;
 	}
 
-	features[p_feature] = p_enabled;
-	_queue_shader_change();
+	std3d_state->features[p_feature] = p_enabled;
+	_queue_standard_3d_shader_change();
 	if (_is_initialized()) {
-		_update_shader();
+		_update_standard_3d_shader();
 	}
 }
 
-bool StandardMaterial3D::get_feature(Feature p_feature) const
+bool Material::get_feature(Feature p_feature) const
 {
 	ERR_FAIL_INDEX_V(p_feature, FEATURE_MAX, false);
-	return features[p_feature];
+	return std3d_state ? std3d_state->features[p_feature] : false;
 }
 
-Ref<Texture2D> StandardMaterial3D::get_texture(TextureParam p_param) const
+Ref<Texture2D> Material::get_texture(TextureParam p_param) const
 {
 	ERR_FAIL_INDEX_V(p_param, TEXTURE_MAX, Ref<Texture2D>());
-	return textures[p_param];
+	return std3d_state ? std3d_state->textures[p_param] : Ref<Texture2D>();
 }
 
-Ref<Texture2D> StandardMaterial3D::get_texture_by_name(const String& p_name) const
+Ref<Texture2D> Material::get_texture_by_name(const String& p_name) const
 {
+	if (!std3d_state) {
+		return Ref<Texture2D>();
+	}
 	static constexpr const char* texture_names[TEXTURE_MAX] = {
 		"texture_albedo",
 		"texture_metallic",
@@ -6486,141 +6897,211 @@ Ref<Texture2D> StandardMaterial3D::get_texture_by_name(const String& p_name) con
 		"texture_detail_normal",
 		"texture_orm",
 	};
-	for (int i = 0; i < (int)StandardMaterial3D::TEXTURE_MAX; i++) {
+	for (int i = 0; i < (int)TEXTURE_MAX; i++) {
 		if (p_name == texture_names[i]) {
-			return textures[i];
+			return std3d_state->textures[i];
 		}
 	}
 	return Ref<Texture2D>();
 }
 
-void StandardMaterial3D::set_texture_filter(TextureFilter p_filter)
+void Material::set_texture_filter(TextureFilter p_filter)
 {
-	texture_filter = p_filter;
-	_queue_shader_change();
+	if (!std3d_state) {
+		return;
+	}
+	std3d_state->texture_filter = p_filter;
+	_queue_standard_3d_shader_change();
 }
 
-StandardMaterial3D::TextureFilter StandardMaterial3D::get_texture_filter() const { return texture_filter; }
-
-void StandardMaterial3D::set_point_size(float p_point_size)
+Material::TextureFilter Material::get_texture_filter() const
 {
-	point_size = p_point_size;
+	return std3d_state ? std3d_state->texture_filter : TEXTURE_FILTER_LINEAR_WITH_MIPMAPS;
 }
 
-float StandardMaterial3D::get_point_size() const { return point_size; }
-
-Vector3 StandardMaterial3D::get_uv1_scale() const { return uv1_scale; }
-
-Vector3 StandardMaterial3D::get_uv1_offset() const { return uv1_offset; }
-
-float StandardMaterial3D::get_uv1_triplanar_blend_sharpness() const { return uv1_triplanar_sharpness; }
-
-Vector3 StandardMaterial3D::get_uv2_scale() const { return uv2_scale; }
-
-Vector3 StandardMaterial3D::get_uv2_offset() const { return uv2_offset; }
-
-float StandardMaterial3D::get_uv2_triplanar_blend_sharpness() const { return uv2_triplanar_sharpness; }
-
-StandardMaterial3D::BillboardMode StandardMaterial3D::get_billboard_mode() const { return billboard_mode; }
-
-int StandardMaterial3D::get_particles_anim_h_frames() const { return particles_anim_h_frames; }
-
-int StandardMaterial3D::get_particles_anim_v_frames() const { return particles_anim_v_frames; }
-
-bool StandardMaterial3D::get_particles_anim_loop() const { return particles_anim_loop; }
-
-bool StandardMaterial3D::is_heightmap_deep_parallax_enabled() const { return deep_parallax; }
-
-int StandardMaterial3D::get_heightmap_deep_parallax_min_layers() const
+void Material::set_point_size(float p_point_size)
 {
-	return deep_parallax_min_layers;
+	if (std3d_state) {
+		std3d_state->point_size = p_point_size;
+	}
 }
 
-int StandardMaterial3D::get_heightmap_deep_parallax_max_layers() const
+float Material::get_point_size() const { return std3d_state ? std3d_state->point_size : 0.0f; }
+
+Vector3 Material::get_uv1_scale() const { return std3d_state ? std3d_state->uv1_scale : Vector3(); }
+
+Vector3 Material::get_uv1_offset() const
 {
-	return deep_parallax_max_layers;
+	return std3d_state ? std3d_state->uv1_offset : Vector3();
 }
 
-bool StandardMaterial3D::get_heightmap_deep_parallax_flip_tangent() const
+float Material::get_uv1_triplanar_blend_sharpness() const
 {
-	return heightmap_parallax_flip_tangent;
+	return std3d_state ? std3d_state->uv1_triplanar_sharpness : 0.0f;
 }
 
-bool StandardMaterial3D::get_heightmap_deep_parallax_flip_binormal() const
+Vector3 Material::get_uv2_scale() const { return std3d_state ? std3d_state->uv2_scale : Vector3(); }
+
+Vector3 Material::get_uv2_offset() const
 {
-	return heightmap_parallax_flip_binormal;
+	return std3d_state ? std3d_state->uv2_offset : Vector3();
 }
 
-bool StandardMaterial3D::is_grow_enabled() const { return grow_enabled; }
-
-float StandardMaterial3D::get_alpha_scissor_threshold() const { return alpha_scissor_threshold; }
-
-float StandardMaterial3D::get_alpha_hash_scale() const { return alpha_hash_scale; }
-
-float StandardMaterial3D::get_alpha_antialiasing_edge() const { return alpha_antialiasing_edge; }
-
-float StandardMaterial3D::get_grow() const { return grow; }
-
-static Vector4 _get_texture_mask(StandardMaterial3D::TextureChannel p_channel)
+float Material::get_uv2_triplanar_blend_sharpness() const
 {
-	static const Vector4 masks[5] = {
-		Vector4(1, 0, 0, 0),
-		Vector4(0, 1, 0, 0),
-		Vector4(0, 0, 1, 0),
-		Vector4(0, 0, 0, 1),
-		Vector4(0.3333333, 0.3333333, 0.3333333, 0),
-	};
-
-	return masks[p_channel];
+	return std3d_state ? std3d_state->uv2_triplanar_sharpness : 0.0f;
 }
 
-StandardMaterial3D::TextureChannel StandardMaterial3D::get_metallic_texture_channel() const
+Material::BillboardMode Material::get_billboard_mode() const
 {
-	return metallic_texture_channel;
+	return std3d_state ? std3d_state->billboard_mode : BILLBOARD_DISABLED;
 }
 
-void StandardMaterial3D::set_roughness_texture_channel(TextureChannel p_channel)
+void Material::set_particles_anim_h_frames(int p_frames)
+{
+	if (kind == KIND_CANVAS_ITEM && canvas_state) {
+		canvas_state->particles_anim_h_frames = p_frames;
+	}
+}
+
+int Material::get_particles_anim_h_frames() const
+{
+	if (kind == KIND_CANVAS_ITEM && canvas_state) {
+		return canvas_state->particles_anim_h_frames;
+	}
+	return std3d_state ? std3d_state->particles_anim_h_frames : 0;
+}
+
+void Material::set_particles_anim_v_frames(int p_frames)
+{
+	if (kind == KIND_CANVAS_ITEM && canvas_state) {
+		canvas_state->particles_anim_v_frames = p_frames;
+	}
+}
+
+int Material::get_particles_anim_v_frames() const
+{
+	if (kind == KIND_CANVAS_ITEM && canvas_state) {
+		return canvas_state->particles_anim_v_frames;
+	}
+	return std3d_state ? std3d_state->particles_anim_v_frames : 0;
+}
+
+void Material::set_particles_anim_loop(bool p_loop)
+{
+	if (kind == KIND_CANVAS_ITEM && canvas_state) {
+		canvas_state->particles_anim_loop = p_loop;
+	}
+}
+
+bool Material::get_particles_anim_loop() const
+{
+	if (kind == KIND_CANVAS_ITEM && canvas_state) {
+		return canvas_state->particles_anim_loop;
+	}
+	return std3d_state ? std3d_state->particles_anim_loop : false;
+}
+
+bool Material::is_heightmap_deep_parallax_enabled() const
+{
+	return std3d_state ? std3d_state->deep_parallax : false;
+}
+
+int Material::get_heightmap_deep_parallax_min_layers() const
+{
+	return std3d_state ? std3d_state->deep_parallax_min_layers : 0;
+}
+
+int Material::get_heightmap_deep_parallax_max_layers() const
+{
+	return std3d_state ? std3d_state->deep_parallax_max_layers : 0;
+}
+
+bool Material::get_heightmap_deep_parallax_flip_tangent() const
+{
+	return std3d_state ? std3d_state->heightmap_parallax_flip_tangent : false;
+}
+
+bool Material::get_heightmap_deep_parallax_flip_binormal() const
+{
+	return std3d_state ? std3d_state->heightmap_parallax_flip_binormal : false;
+}
+
+bool Material::is_grow_enabled() const { return std3d_state ? std3d_state->grow_enabled : false; }
+
+float Material::get_alpha_scissor_threshold() const
+{
+	return std3d_state ? std3d_state->alpha_scissor_threshold : 0.0f;
+}
+
+float Material::get_alpha_hash_scale() const
+{
+	return std3d_state ? std3d_state->alpha_hash_scale : 0.0f;
+}
+
+float Material::get_alpha_antialiasing_edge() const
+{
+	return std3d_state ? std3d_state->alpha_antialiasing_edge : 0.0f;
+}
+
+float Material::get_grow() const { return std3d_state ? std3d_state->grow : 0.0f; }
+
+Material::TextureChannel Material::get_metallic_texture_channel() const
+{
+	return std3d_state ? std3d_state->metallic_texture_channel : TEXTURE_CHANNEL_RED;
+}
+
+void Material::set_roughness_texture_channel(TextureChannel p_channel)
 {
 	ERR_FAIL_INDEX(p_channel, 5);
-	roughness_texture_channel = p_channel;
-	_queue_shader_change();
+	if (!std3d_state) {
+		return;
+	}
+	std3d_state->roughness_texture_channel = p_channel;
+	_queue_standard_3d_shader_change();
 }
 
-StandardMaterial3D::TextureChannel StandardMaterial3D::get_roughness_texture_channel() const
+Material::TextureChannel Material::get_roughness_texture_channel() const
 {
-	return roughness_texture_channel;
+	return std3d_state ? std3d_state->roughness_texture_channel : TEXTURE_CHANNEL_RED;
 }
 
-StandardMaterial3D::TextureChannel StandardMaterial3D::get_ao_texture_channel() const
+Material::TextureChannel Material::get_ao_texture_channel() const
 {
-	return ao_texture_channel;
+	return std3d_state ? std3d_state->ao_texture_channel : TEXTURE_CHANNEL_RED;
 }
 
-StandardMaterial3D::TextureChannel StandardMaterial3D::get_refraction_texture_channel() const
+Material::TextureChannel Material::get_refraction_texture_channel() const
 {
-	return refraction_texture_channel;
+	return std3d_state ? std3d_state->refraction_texture_channel : TEXTURE_CHANNEL_RED;
 }
 
-float StandardMaterial3D::get_z_clip_scale() const { return z_clip_scale; }
+float Material::get_z_clip_scale() const
+{
+	return std3d_state ? std3d_state->z_clip_scale : 1.0f;
+}
 
-float StandardMaterial3D::get_fov_override() const { return fov_override; }
+float Material::get_fov_override() const
+{
+	return std3d_state ? std3d_state->fov_override : 75.0f;
+}
 
-Ref<Material> StandardMaterial3D::get_material_for_2d(bool p_shaded, Transparency p_transparency,
+Ref<Material> Material::get_material_for_2d(bool p_shaded, Transparency p_transparency,
 	bool p_double_sided, bool p_billboard, bool p_billboard_y, bool p_msdf, bool p_no_depth,
 	bool p_fixed_size, TextureFilter p_filter, AlphaAntiAliasing p_alpha_antialiasing_mode,
 	bool p_texture_repeat, RID* r_shader_rid)
 {
 	uint64_t key = 0;
 	key |= ((int8_t)p_shaded & 0x01) << 0;
-	key |= ((int8_t)p_transparency & 0x07) << 1; // Bits 1-3.
+	key |= ((int8_t)p_transparency & 0x07) << 1;
 	key |= ((int8_t)p_double_sided & 0x01) << 4;
 	key |= ((int8_t)p_billboard & 0x01) << 5;
 	key |= ((int8_t)p_billboard_y & 0x01) << 6;
 	key |= ((int8_t)p_msdf & 0x01) << 7;
 	key |= ((int8_t)p_no_depth & 0x01) << 8;
 	key |= ((int8_t)p_fixed_size & 0x01) << 9;
-	key |= ((int8_t)p_filter & 0x07) << 10;					 // Bits 10-12.
-	key |= ((int8_t)p_alpha_antialiasing_mode & 0x07) << 13; // Bits 13-15.
+	key |= ((int8_t)p_filter & 0x07) << 10;
+	key |= ((int8_t)p_alpha_antialiasing_mode & 0x07) << 13;
 	key |= ((int8_t)p_texture_repeat & 0x01) << 16;
 
 	if (materials_for_2d.has(key)) {
@@ -6630,8 +7111,8 @@ Ref<Material> StandardMaterial3D::get_material_for_2d(bool p_shaded, Transparenc
 		return materials_for_2d[key];
 	}
 
-	Ref<StandardMaterial3D> material;
-	material.instantiate();
+	Ref<Material> material;
+	material.instantiate(KIND_STANDARD_3D);
 
 	material->set_shading_mode(p_shaded ? SHADING_MODE_PER_PIXEL : SHADING_MODE_UNSHADED);
 	material->set_transparency(p_transparency);
@@ -6651,503 +7132,354 @@ Ref<Material> StandardMaterial3D::get_material_for_2d(bool p_shaded, Transparenc
 	return materials_for_2d[key];
 }
 
-void StandardMaterial3D::set_on_top_of_alpha()
+void Material::set_on_top_of_alpha()
 {
 	set_transparency(TRANSPARENCY_DISABLED);
 	set_render_priority(RENDER_PRIORITY_MAX);
 }
 
-bool StandardMaterial3D::is_proximity_fade_enabled() const { return proximity_fade_enabled; }
-
-float StandardMaterial3D::get_proximity_fade_distance() const { return proximity_fade_distance; }
-
-float StandardMaterial3D::get_msdf_pixel_range() const { return msdf_pixel_range; }
-
-float StandardMaterial3D::get_msdf_outline_size() const { return msdf_outline_size; }
-
-StandardMaterial3D::DistanceFadeMode StandardMaterial3D::get_distance_fade() const { return distance_fade; }
-
-float StandardMaterial3D::get_distance_fade_max_distance() const { return distance_fade_max_distance; }
-
-float StandardMaterial3D::get_distance_fade_min_distance() const { return distance_fade_min_distance; }
-
-void StandardMaterial3D::set_emission_operator(EmissionOperator p_op)
+bool Material::is_proximity_fade_enabled() const
 {
-	if (emission_op == p_op) {
+	return std3d_state ? std3d_state->proximity_fade_enabled : false;
+}
+
+float Material::get_proximity_fade_distance() const
+{
+	return std3d_state ? std3d_state->proximity_fade_distance : 0.0f;
+}
+
+float Material::get_msdf_pixel_range() const
+{
+	return std3d_state ? std3d_state->msdf_pixel_range : 4.0f;
+}
+
+float Material::get_msdf_outline_size() const
+{
+	return std3d_state ? std3d_state->msdf_outline_size : 0.0f;
+}
+
+Material::DistanceFadeMode Material::get_distance_fade() const
+{
+	return std3d_state ? std3d_state->distance_fade : DISTANCE_FADE_DISABLED;
+}
+
+float Material::get_distance_fade_max_distance() const
+{
+	return std3d_state ? std3d_state->distance_fade_max_distance : 0.0f;
+}
+
+float Material::get_distance_fade_min_distance() const
+{
+	return std3d_state ? std3d_state->distance_fade_min_distance : 0.0f;
+}
+
+void Material::set_emission_operator(EmissionOperator p_op)
+{
+	if (!std3d_state || std3d_state->emission_op == p_op) {
 		return;
 	}
-	emission_op = p_op;
-	_queue_shader_change();
+	std3d_state->emission_op = p_op;
+	_queue_standard_3d_shader_change();
 }
 
-StandardMaterial3D::EmissionOperator StandardMaterial3D::get_emission_operator() const
+Material::EmissionOperator Material::get_emission_operator() const
 {
-	return emission_op;
+	return std3d_state ? std3d_state->emission_op : EMISSION_OP_ADD;
 }
 
-RID StandardMaterial3D::get_rid() const
+Material::StencilMode Material::get_stencil_mode() const
 {
-	const_cast<StandardMaterial3D*>(this)->_update_shader();
-	const_cast<StandardMaterial3D*>(this)->_check_material_rid();
-	return _get_material();
+	return std3d_state ? std3d_state->stencil_mode : STENCIL_MODE_DISABLED;
 }
 
-StandardMaterial3D::StencilMode StandardMaterial3D::get_stencil_mode() const { return stencil_mode; }
-
-void StandardMaterial3D::set_stencil_flags(int p_stencil_flags)
+void Material::set_stencil_flags(int p_stencil_flags)
 {
-	if (stencil_flags == p_stencil_flags) {
+	if (!std3d_state || std3d_state->stencil_flags == p_stencil_flags) {
 		return;
 	}
 
-	// If enabling read while already writing, switch to read only.
 	if ((p_stencil_flags & STENCIL_FLAG_READ) &&
-		(stencil_flags & (STENCIL_FLAG_WRITE | STENCIL_FLAG_WRITE_DEPTH_FAIL))) {
+		(std3d_state->stencil_flags & (STENCIL_FLAG_WRITE | STENCIL_FLAG_WRITE_DEPTH_FAIL))) {
 		p_stencil_flags = p_stencil_flags & STENCIL_FLAG_READ;
 	}
 
-	// If enabling write while already reading, switch to write or write_depth_fail.
 	if ((p_stencil_flags & (STENCIL_FLAG_WRITE | STENCIL_FLAG_WRITE_DEPTH_FAIL)) &&
-		(stencil_flags & STENCIL_FLAG_READ)) {
+		(std3d_state->stencil_flags & STENCIL_FLAG_READ)) {
 		p_stencil_flags = p_stencil_flags & (STENCIL_FLAG_WRITE | STENCIL_FLAG_WRITE_DEPTH_FAIL);
 	}
 
-	// If enabling read+write while already doing neither, only allow read.
 	if ((p_stencil_flags & STENCIL_FLAG_READ) &&
 		(p_stencil_flags & (STENCIL_FLAG_WRITE | STENCIL_FLAG_WRITE_DEPTH_FAIL))) {
 		p_stencil_flags = p_stencil_flags & STENCIL_FLAG_READ;
 	}
 
-	stencil_flags = p_stencil_flags;
-	_queue_shader_change();
+	std3d_state->stencil_flags = p_stencil_flags;
+	_queue_standard_3d_shader_change();
 }
 
-int StandardMaterial3D::get_stencil_flags() const { return stencil_flags; }
+int Material::get_stencil_flags() const { return std3d_state ? std3d_state->stencil_flags : 0; }
 
-void StandardMaterial3D::set_stencil_compare(StandardMaterial3D::StencilCompare p_op)
+void Material::set_stencil_compare(StencilCompare p_op)
 {
-	if (stencil_compare == p_op) {
+	if (!std3d_state || std3d_state->stencil_compare == p_op) {
 		return;
 	}
 
-	stencil_compare = p_op;
-	_queue_shader_change();
+	std3d_state->stencil_compare = p_op;
+	_queue_standard_3d_shader_change();
 }
 
-StandardMaterial3D::StencilCompare StandardMaterial3D::get_stencil_compare() const
+Material::StencilCompare Material::get_stencil_compare() const
 {
-	return stencil_compare;
+	return std3d_state ? std3d_state->stencil_compare : STENCIL_COMPARE_ALWAYS;
 }
 
-void StandardMaterial3D::set_stencil_reference(int p_reference)
+void Material::set_stencil_reference(int p_reference)
 {
-	if (stencil_reference == p_reference) {
+	if (!std3d_state || std3d_state->stencil_reference == p_reference) {
 		return;
 	}
 
-	stencil_reference = p_reference;
-	_queue_shader_change();
+	std3d_state->stencil_reference = p_reference;
+	_queue_standard_3d_shader_change();
 
-	Ref<StandardMaterial3D> stencil_next_pass = _get_stencil_next_pass();
+	Ref<Material> stencil_next_pass = _get_stencil_next_pass();
 	if (stencil_next_pass.is_valid()) {
 		stencil_next_pass->set_stencil_reference(p_reference);
 	}
 }
 
-int StandardMaterial3D::get_stencil_reference() const { return stencil_reference; }
-
-void StandardMaterial3D::set_stencil_effect_color(const Color& p_color)
+int Material::get_stencil_reference() const
 {
-	if (stencil_effect_color == p_color) {
-		return;
-	}
-
-	stencil_effect_color = p_color;
-
-	Ref<StandardMaterial3D> stencil_next_pass = _get_stencil_next_pass();
+	return std3d_state ? std3d_state->stencil_reference : 1;
 }
 
-Color StandardMaterial3D::get_stencil_effect_color() const { return stencil_effect_color; }
-
-void StandardMaterial3D::set_stencil_effect_outline_thickness(float p_outline_thickness)
+void Material::set_stencil_effect_color(const Color& p_color)
 {
-	if (stencil_effect_outline_thickness == p_outline_thickness) {
+	if (!std3d_state || std3d_state->stencil_effect_color == p_color) {
 		return;
 	}
 
-	stencil_effect_outline_thickness = p_outline_thickness;
+	std3d_state->stencil_effect_color = p_color;
+	Ref<Material> stencil_next_pass = _get_stencil_next_pass();
+	(void)stencil_next_pass;
+}
 
-	Ref<StandardMaterial3D> stencil_next_pass = _get_stencil_next_pass();
+Color Material::get_stencil_effect_color() const
+{
+	return std3d_state ? std3d_state->stencil_effect_color : Color();
+}
+
+void Material::set_stencil_effect_outline_thickness(float p_outline_thickness)
+{
+	if (!std3d_state || std3d_state->stencil_effect_outline_thickness == p_outline_thickness) {
+		return;
+	}
+
+	std3d_state->stencil_effect_outline_thickness = p_outline_thickness;
+
+	Ref<Material> stencil_next_pass = _get_stencil_next_pass();
 	if (stencil_next_pass.is_valid()) {
 		stencil_next_pass->set_grow(p_outline_thickness);
 	}
 }
 
-float StandardMaterial3D::get_stencil_effect_outline_thickness() const
+float Material::get_stencil_effect_outline_thickness() const
 {
-	return stencil_effect_outline_thickness;
+	return std3d_state ? std3d_state->stencil_effect_outline_thickness : 0.01f;
 }
 
-RID StandardMaterial3D::get_shader_rid() const
+void Material::set_orm_mode(bool p_orm)
 {
-	const_cast<StandardMaterial3D*>(this)->_update_shader();
-	return shader_rid;
-}
-
-void StandardMaterial3D::set_orm_mode(bool p_orm)
-{
-	if (orm == p_orm) {
+	if (!std3d_state || std3d_state->orm == p_orm) {
 		return;
 	}
-	orm = p_orm;
-	_queue_shader_change();
+	std3d_state->orm = p_orm;
+	_queue_standard_3d_shader_change();
 }
 
-Shader::Mode StandardMaterial3D::get_shader_mode() const { return Shader::MODE_SPATIAL; }
-
-StandardMaterial3D::StandardMaterial3D(bool p_orm) : element(this)
-{
-	orm = p_orm;
-	albedo = Color(1.0f, 1.0f, 1.0f, 1.0f);
-	// Initialize to the same values as the shader
-	set_specular(0.5);
-	set_roughness(1.0);
-	set_metallic(0.0);
-	set_emission(Color(0, 0, 0));
-	set_emission_energy_multiplier(1.0);
-	set_normal_scale(1);
-	set_rim(1.0);
-	set_rim_tint(0.5);
-	set_clearcoat(1);
-	set_clearcoat_roughness(0.5);
-	set_anisotropy(0);
-	set_heightmap_scale(5.0);
-	set_subsurface_scattering_strength(0);
-	set_backlight(Color(0, 0, 0));
-	set_transmittance_color(Color(1, 1, 1, 1));
-	set_transmittance_depth(0.1);
-	set_transmittance_boost(0.0);
-	set_refraction(0.05);
-	set_point_size(1);
-	set_uv1_offset(Vector3(0, 0, 0));
-	set_uv1_scale(Vector3(1, 1, 1));
-	set_uv1_triplanar_blend_sharpness(1);
-	set_uv2_offset(Vector3(0, 0, 0));
-	set_uv2_scale(Vector3(1, 1, 1));
-	set_uv2_triplanar_blend_sharpness(1);
-	set_billboard_mode(BILLBOARD_DISABLED);
-	set_particles_anim_h_frames(1);
-	set_particles_anim_v_frames(1);
-	set_particles_anim_loop(false);
-
-	set_transparency(TRANSPARENCY_DISABLED);
-	set_alpha_antialiasing(ALPHA_ANTIALIASING_OFF);
-	// Alpha scissor threshold of 0.5 matches the glTF specification and Label3D default.
-	// <https://www.khronos.org/registry/glTF/specs/2.0/glTF-2.0.html#_material_alphacutoff>
-	set_alpha_scissor_threshold(0.5);
-	set_alpha_hash_scale(1.0);
-	set_alpha_antialiasing_edge(0.3);
-
-	set_proximity_fade_distance(1);
-	set_distance_fade_min_distance(0);
-	set_distance_fade_max_distance(10);
-
-	set_ao_light_affect(0.0);
-
-	set_metallic_texture_channel(TEXTURE_CHANNEL_RED);
-	set_roughness_texture_channel(TEXTURE_CHANNEL_RED);
-	set_ao_texture_channel(TEXTURE_CHANNEL_RED);
-	set_refraction_texture_channel(TEXTURE_CHANNEL_RED);
-
-	set_grow(0.0);
-
-	set_msdf_pixel_range(4.0);
-	set_msdf_outline_size(0.0);
-
-	set_heightmap_deep_parallax_min_layers(8);
-	set_heightmap_deep_parallax_max_layers(32);
-	set_heightmap_deep_parallax_flip_tangent(false); // also sets binormal
-
-	set_z_clip_scale(1.0);
-	set_fov_override(75.0);
-
-	set_stencil_mode(STENCIL_MODE_DISABLED);
-
-	flags[FLAG_ALBEDO_TEXTURE_MSDF] = false;
-	flags[FLAG_USE_TEXTURE_REPEAT] = true;
-
-	current_key.invalid_key = 1;
-}
-
-StandardMaterial3D::~StandardMaterial3D()
-{
-	ERR_FAIL_NULL(Renderer::data);
-
-	if (_get_material().is_valid()) {
-		Renderer::material_set_shader(_get_material(), RID());
-	}
-
-	bool shared_in_map = false;
-	{
-		MutexLock lock(shader_map_mutex);
-		if (shader_rid.is_valid() && untextured_std_mat_shader_set.has(shader_rid)) {
-			shared_in_map = true;
-		} else if (shader_map.has(current_key)) {
-			shared_in_map = true;
-			shader_map[current_key].second--;
-			if (shader_map[current_key].second == 0) {
-				// Deallocate shader which is no longer in use.
-				Renderer::free_rid(shader_map[current_key].first);
-				shader_map.erase(current_key);
-			}
-		}
-	}
-
-	if (!shared_in_map && shader_rid.is_valid()) {
-		Renderer::free_rid(shader_rid);
-		shader_rid = RID();
-	}
-}
-
-#ifndef DISABLE_DEPRECATED
-
-bool Material::_can_do_next_pass() const { return false; }
-
-bool Material::_can_use_render_priority() const { return false; }
-
-RID Material::get_shader_rid() const { return RID(); }
-
-#endif // DISABLE_DEPRECATED
-
-void ShaderMaterial::set_shader(const Ref<Shader>& p_shader)
-{
-	if (shader == p_shader) {
-		return;
-	}
-	shader = p_shader;
-	_check_material_rid();
-	if (_get_material().is_valid() && Renderer::data) {
-		Renderer::material_set_shader(_get_material(), shader.is_valid() ? shader->get_rid() : RID());
-	}
-}
-
-void StandardMaterial3D::set_texture(TextureParam p_param, const Ref<Texture2D>& p_texture)
+void Material::set_texture(TextureParam p_param, const Ref<Texture2D>& p_texture)
 {
 	ERR_FAIL_INDEX(p_param, TEXTURE_MAX);
-	textures[p_param] = p_texture;
-	_queue_shader_change();
-}
-
-void StandardMaterial3D::set_roughness(float p_roughness)
-{
-	if (roughness == p_roughness) {
+	if (!std3d_state) {
 		return;
 	}
-	roughness = p_roughness;
-	if (_is_initialized()) {
-		_update_shader();
-	}
+	std3d_state->textures[p_param] = p_texture;
+	_queue_standard_3d_shader_change();
 }
 
-void StandardMaterial3D::set_metallic(float p_metallic)
+void Material::set_roughness(float p_roughness)
 {
-	if (metallic == p_metallic) {
+	if (!std3d_state || std3d_state->roughness == p_roughness) {
 		return;
 	}
-	metallic = p_metallic;
+	std3d_state->roughness = p_roughness;
 	if (_is_initialized()) {
-		_update_shader();
+		_update_standard_3d_shader();
 	}
 }
 
-void StandardMaterial3D::set_emission(Color const& p_emission)
+void Material::set_metallic(float p_metallic)
 {
-	if (emission == p_emission) {
+	if (!std3d_state || std3d_state->metallic == p_metallic) {
 		return;
 	}
-	emission = p_emission;
+	std3d_state->metallic = p_metallic;
 	if (_is_initialized()) {
-		_update_shader();
+		_update_standard_3d_shader();
 	}
 }
 
-void StandardMaterial3D::set_billboard_mode(StandardMaterial3D::BillboardMode p_mode)
+void Material::set_billboard_mode(BillboardMode p_mode)
 {
-	billboard_mode = p_mode;
-	_queue_shader_change();
+	if (!std3d_state) {
+		return;
+	}
+	std3d_state->billboard_mode = p_mode;
+	_queue_standard_3d_shader_change();
 }
 
-Ref<StandardMaterial3D> StandardMaterial3D::_get_stencil_next_pass() const
+Ref<Material> Material::_get_stencil_next_pass() const
 {
-	Ref<StandardMaterial3D> bm = memnew(StandardMaterial3D);
+	Ref<Material> bm = memnew(Material(KIND_STANDARD_3D));
 	return bm;
 }
 
-void StandardMaterial3D::set_specular(float p_specular)
+void Material::set_specular(float p_specular)
 {
-	if (specular == p_specular) {
+	if (!std3d_state || std3d_state->specular == p_specular) {
 		return;
 	}
-	specular = p_specular;
+	std3d_state->specular = p_specular;
 	if (_is_initialized()) {
-		_update_shader();
+		_update_standard_3d_shader();
 	}
 }
 
-void StandardMaterial3D::set_metallic_texture_channel(StandardMaterial3D::TextureChannel p_ch)
+void Material::set_metallic_texture_channel(TextureChannel p_ch)
 {
-	metallic_texture_channel = p_ch;
-}
-
-void StandardMaterial3D::set_grow(float p_grow)
-{
-	grow = p_grow;
-}
-
-void StandardMaterial3D::set_alpha_antialiasing(StandardMaterial3D::AlphaAntiAliasing p_aa)
-{
-	alpha_antialiasing_mode = p_aa;
-}
-
-void ShaderMaterial::_check_material_rid() const
-{
-	if (_get_material().is_null() && Renderer::data) {
-		_set_material(Renderer::material_create());
-		if (shader.is_valid()) {
-			Renderer::material_set_shader(_get_material(), shader->get_rid());
-		}
+	if (std3d_state) {
+		std3d_state->metallic_texture_channel = p_ch;
 	}
 }
 
-void StandardMaterial3D::set_z_clip_scale(float) {}
-
-void StandardMaterial3D::set_uv2_triplanar_blend_sharpness(float) {}
-
-void StandardMaterial3D::set_uv2_scale(Vector3 const&) {}
-
-void StandardMaterial3D::set_uv2_offset(Vector3 const&) {}
-
-void StandardMaterial3D::set_uv1_triplanar_blend_sharpness(float) {}
-
-void StandardMaterial3D::set_uv1_scale(Vector3 const&) {}
-
-void StandardMaterial3D::set_uv1_offset(Vector3 const&) {}
-
-void StandardMaterial3D::set_transmittance_depth(float) {}
-
-void StandardMaterial3D::set_transmittance_color(Color const&) {}
-
-void StandardMaterial3D::set_transmittance_boost(float) {}
-
-void StandardMaterial3D::set_subsurface_scattering_strength(float) {}
-
-void StandardMaterial3D::set_stencil_mode(StandardMaterial3D::StencilMode) {}
-
-void StandardMaterial3D::set_rim_tint(float) {}
-
-void StandardMaterial3D::set_rim(float) {}
-
-void StandardMaterial3D::set_refraction_texture_channel(StandardMaterial3D::TextureChannel) {}
-
-void StandardMaterial3D::set_refraction(float) {}
-
-void StandardMaterial3D::set_proximity_fade_distance(float) {}
-
-void StandardMaterial3D::set_particles_anim_v_frames(int) {}
-
-void StandardMaterial3D::set_particles_anim_loop(bool) {}
-
-void StandardMaterial3D::set_particles_anim_h_frames(int) {}
-
-void StandardMaterial3D::set_normal_scale(float) {}
-
-void StandardMaterial3D::set_msdf_pixel_range(float) {}
-
-void StandardMaterial3D::set_msdf_outline_size(float) {}
-
-void StandardMaterial3D::set_heightmap_scale(float) {}
-
-void StandardMaterial3D::set_heightmap_deep_parallax_min_layers(int) {}
-
-void StandardMaterial3D::set_heightmap_deep_parallax_max_layers(int) {}
-
-void StandardMaterial3D::set_heightmap_deep_parallax_flip_tangent(bool) {}
-
-void StandardMaterial3D::set_fov_override(float) {}
-
-void StandardMaterial3D::set_emission_energy_multiplier(float p_val)
+void Material::set_grow(float p_grow)
 {
-	if (emission_energy_multiplier == p_val) {
+	if (std3d_state) {
+		std3d_state->grow = p_grow;
+	}
+}
+
+void Material::set_alpha_antialiasing(AlphaAntiAliasing p_aa)
+{
+	if (std3d_state) {
+		std3d_state->alpha_antialiasing_mode = p_aa;
+	}
+}
+
+void Material::set_z_clip_scale(float) {}
+
+void Material::set_uv2_triplanar_blend_sharpness(float) {}
+
+void Material::set_uv2_scale(Vector3 const&) {}
+
+void Material::set_uv2_offset(Vector3 const&) {}
+
+void Material::set_uv1_triplanar_blend_sharpness(float) {}
+
+void Material::set_uv1_scale(Vector3 const&) {}
+
+void Material::set_uv1_offset(Vector3 const&) {}
+
+void Material::set_transmittance_depth(float) {}
+
+void Material::set_transmittance_color(Color const&) {}
+
+void Material::set_transmittance_boost(float) {}
+
+void Material::set_subsurface_scattering_strength(float) {}
+
+void Material::set_stencil_mode(StencilMode) {}
+
+void Material::set_rim_tint(float) {}
+
+void Material::set_rim(float) {}
+
+void Material::set_refraction_texture_channel(TextureChannel) {}
+
+void Material::set_refraction(float) {}
+
+void Material::set_proximity_fade_distance(float) {}
+
+void Material::set_normal_scale(float) {}
+
+void Material::set_msdf_pixel_range(float) {}
+
+void Material::set_msdf_outline_size(float) {}
+
+void Material::set_heightmap_scale(float) {}
+
+void Material::set_heightmap_deep_parallax_min_layers(int) {}
+
+void Material::set_heightmap_deep_parallax_max_layers(int) {}
+
+void Material::set_heightmap_deep_parallax_flip_tangent(bool) {}
+
+void Material::set_fov_override(float) {}
+
+void Material::set_emission_energy_multiplier(float p_val)
+{
+	if (!std3d_state || std3d_state->emission_energy_multiplier == p_val) {
 		return;
 	}
-	emission_energy_multiplier = p_val;
+	std3d_state->emission_energy_multiplier = p_val;
 	if (_is_initialized()) {
-		_update_shader();
+		_update_standard_3d_shader();
 	}
 }
 
-void StandardMaterial3D::set_distance_fade_min_distance(float) {}
+void Material::set_distance_fade_min_distance(float) {}
 
-void StandardMaterial3D::set_distance_fade_max_distance(float) {}
+void Material::set_distance_fade_max_distance(float) {}
 
-void StandardMaterial3D::set_clearcoat_roughness(float) {}
+void Material::set_clearcoat_roughness(float) {}
 
-void StandardMaterial3D::set_clearcoat(float) {}
+void Material::set_clearcoat(float) {}
 
-void StandardMaterial3D::set_backlight(Color const&) {}
+void Material::set_backlight(Color const&) {}
 
-void StandardMaterial3D::set_ao_texture_channel(StandardMaterial3D::TextureChannel) {}
+void Material::set_ao_texture_channel(TextureChannel) {}
 
-void StandardMaterial3D::set_ao_light_affect(float) {}
+void Material::set_ao_light_affect(float) {}
 
-void StandardMaterial3D::set_anisotropy(float) {}
+void Material::set_anisotropy(float) {}
 
-void StandardMaterial3D::set_alpha_scissor_threshold(float) {}
+void Material::set_alpha_scissor_threshold(float) {}
 
-void StandardMaterial3D::set_alpha_hash_scale(float) {}
+void Material::set_alpha_hash_scale(float) {}
 
-void StandardMaterial3D::set_alpha_antialiasing_edge(float) {}
+void Material::set_alpha_antialiasing_edge(float) {}
 
-void StandardMaterial3D::_check_material_rid()
-{
-	if (_get_material().is_null() && Renderer::data) {
-		_set_material(Renderer::material_create());
-	}
-}
+// --- KIND_CANVAS_ITEM implementation ---
 
-// --- canvas_item_material.cpp ---
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-Mutex CanvasItemMaterial::material_mutex;
-SelfList<CanvasItemMaterial>::List CanvasItemMaterial::dirty_materials;
-HashMap<CanvasItemMaterial::MaterialKey, CanvasItemMaterial::ShaderData> CanvasItemMaterial::shader_map;
-Mutex CanvasItemMaterial::blit_shader_mutex;
-RID CanvasItemMaterial::blit_shader_cache[6];
-
-void CanvasItemMaterial::init_shaders() {}
-
-void CanvasItemMaterial::cleanup_blit_shaders()
+void Material::cleanup_blit_shaders()
 {
 	for (int i = 0; i < 6; i++) {
 		if (blit_shader_cache[i].is_valid()) {
-			Renderer::free_rid(blit_shader_cache[i]);
+			if (Renderer::data) {
+				Renderer::free_rid(blit_shader_cache[i]);
+			}
 			blit_shader_cache[i] = RID();
 		}
 	}
 }
 
-void CanvasItemMaterial::finish_shaders()
-{
-	cleanup_blit_shaders();
-
-	dirty_materials.clear();
-}
-
-void CanvasItemMaterial::_update_blit_shader(BlendMode p_blend)
+void Material::_update_blit_shader(BlendMode p_blend)
 {
 	ERR_FAIL_INDEX(int(p_blend), 6);
+	if (!Renderer::data) {
+		return;
+	}
 	MutexLock shader_lock(blit_shader_mutex);
 	int index = int(p_blend);
 	if (blit_shader_cache[index].is_null()) {
@@ -7170,7 +7502,6 @@ void CanvasItemMaterial::_update_blit_shader(BlendMode p_blend)
 			code += "blend_mul";
 			break;
 		case BLEND_MODE_PREMULT_ALPHA:
-			// texture_blit shaders support mix, add, sub, mul, disabled.
 			code += "blend_mix";
 			break;
 		case BLEND_MODE_DISABLED:
@@ -7197,42 +7528,42 @@ void CanvasItemMaterial::_update_blit_shader(BlendMode p_blend)
 	}
 }
 
-void CanvasItemMaterial::_update_shader()
+void Material::_update_canvas_item_shader()
 {
-	if (texture_blit) {
+	if (!canvas_state || canvas_state->texture_blit || !Renderer::data) {
 		return;
 	}
 
-	MaterialKey mk = _compute_key();
-	if (mk == current_key) {
-		return; // no update required in the end
+	CanvasItemMaterialKey mk = canvas_state->compute_key();
+	if (mk == canvas_state->current_key) {
+		return;
 	}
 
-	if (shader_map.has(current_key)) {
-		shader_map[current_key].second--;
-		if (shader_map[current_key].second == 0) {
-			// deallocate shader, as it's no longer in use
-			Renderer::free_rid(shader_map[current_key].first);
-			shader_map.erase(current_key);
+	if (canvas_shader_map.has(canvas_state->current_key)) {
+		canvas_shader_map[canvas_state->current_key].users--;
+		if (canvas_shader_map[canvas_state->current_key].users == 0) {
+			Renderer::free_rid(canvas_shader_map[canvas_state->current_key].shader);
+			canvas_shader_map.erase(canvas_state->current_key);
 		}
 	}
 
-	current_key = mk;
+	canvas_state->current_key = mk;
 
-	if (shader_map.has(mk)) {
-		Renderer::material_set_shader(_get_material(), shader_map[mk].first);
-		shader_map[mk].second++;
+	if (_get_material().is_null()) {
+		_set_material(Renderer::material_create());
+	}
+
+	if (canvas_shader_map.has(mk)) {
+		Renderer::material_set_shader(_get_material(), canvas_shader_map[mk].shader);
+		canvas_shader_map[mk].users++;
 		return;
 	}
 
-	// must create a shader!
-
-	// Add a comment to describe the shader origin (useful when converting to ShaderMaterial).
 	String code = "// NOTE: Shader automatically converted from " VLTR_VERSION_NAME
 				  " " VLTR_VERSION_FULL_CONFIG "'s CanvasItemMaterial.\n\n";
 
 	code += "shader_type canvas_item;\nrender_mode ";
-	switch (blend_mode) {
+	switch (canvas_state->blend_mode) {
 	case BLEND_MODE_MIX:
 		code += "blend_mix";
 		break;
@@ -7253,7 +7584,7 @@ void CanvasItemMaterial::_update_shader()
 		break;
 	}
 
-	switch (light_mode) {
+	switch (canvas_state->light_mode) {
 	case LIGHT_MODE_NORMAL:
 		break;
 	case LIGHT_MODE_UNSHADED:
@@ -7266,7 +7597,7 @@ void CanvasItemMaterial::_update_shader()
 
 	code += ";\n";
 
-	if (particles_animation) {
+	if (canvas_state->particles_animation) {
 		code += "uniform int particles_anim_h_frames;\n";
 		code += "uniform int particles_anim_v_frames;\n";
 		code += "uniform bool particles_anim_loop;\n\n";
@@ -7291,489 +7622,480 @@ void CanvasItemMaterial::_update_shader()
 		code += "}\n";
 	}
 
-	ShaderData shader_data;
-	shader_data.first = Renderer::shader_create();
-	shader_data.second = 1;
+	CachedShaderEntry shader_data;
+	shader_data.shader = Renderer::shader_create();
+	shader_data.users = 1;
 
-	Renderer::shader_set_code(shader_data.first, code);
+	Renderer::shader_set_code(shader_data.shader, code);
 
-	shader_map[mk] = shader_data;
+	canvas_shader_map[mk] = shader_data;
 
-	Renderer::material_set_shader(_get_material(), shader_data.first);
+	Renderer::material_set_shader(_get_material(), shader_data.shader);
 }
 
-void CanvasItemMaterial::flush_changes()
+void Material::_queue_canvas_item_shader_change()
 {
-	MutexLock lock(material_mutex);
-
-	while (dirty_materials.first()) {
-		dirty_materials.first()->self()->_update_shader();
-		dirty_materials.first()->remove_from_list();
-	}
-}
-
-void CanvasItemMaterial::_queue_shader_change()
-{
-	if (texture_blit || !_is_initialized()) {
+	if (!canvas_state || canvas_state->texture_blit || !_is_initialized()) {
 		return;
 	}
 
-	MutexLock lock(material_mutex);
+	MutexLock lock(canvas_material_mutex);
 
-	if (!element.in_list()) {
-		dirty_materials.add(&element);
+	if (!canvas_state->element.in_list()) {
+		canvas_dirty_materials.add(&canvas_state->element);
 	}
 }
 
-void CanvasItemMaterial::set_texture_blit(bool p_enable)
+void Material::set_texture_blit(bool p_enable)
 {
-	if (texture_blit == p_enable) {
+	if (!canvas_state || canvas_state->texture_blit == p_enable) {
 		return;
 	}
 
-	if (!texture_blit) {
-		MutexLock lock(material_mutex);
-		if (element.in_list()) {
-			element.remove_from_list();
+	if (!canvas_state->texture_blit) {
+		MutexLock lock(canvas_material_mutex);
+		if (canvas_state->element.in_list()) {
+			canvas_state->element.remove_from_list();
 		}
-		if (shader_map.has(current_key)) {
-			shader_map[current_key].second--;
-			if (shader_map[current_key].second == 0) {
-				Renderer::free_rid(shader_map[current_key].first);
-				shader_map.erase(current_key);
+		if (canvas_shader_map.has(canvas_state->current_key)) {
+			canvas_shader_map[canvas_state->current_key].users--;
+			if (canvas_shader_map[canvas_state->current_key].users == 0) {
+				if (Renderer::data) {
+					Renderer::free_rid(canvas_shader_map[canvas_state->current_key].shader);
+				}
+				canvas_shader_map.erase(canvas_state->current_key);
 			}
 		}
-		current_key = INVALID_MATERIAL_KEY;
+		canvas_state->current_key = INVALID_CANVAS_MATERIAL_KEY;
 	}
 
-	texture_blit = p_enable;
-	blit_shader_set = false;
+	canvas_state->texture_blit = p_enable;
+	canvas_state->blit_shader_set = false;
 
-	if (texture_blit) {
-		_update_blit_shader(blend_mode);
-		Renderer::material_set_shader(_get_material(), blit_shader_cache[int(blend_mode)]);
-		blit_shader_set = true;
-	}
-	else {
-		Renderer::material_set_shader(_get_material(), RID());
-		_queue_shader_change();
-	}
-}
-
-void CanvasItemMaterial::set_blend_mode(BlendMode p_blend_mode)
-{
-	ERR_FAIL_INDEX(int(p_blend_mode), 6);
-	blend_mode = p_blend_mode;
-	if (texture_blit) {
-		_update_blit_shader(blend_mode);
-		if (blit_shader_set) {
-			Renderer::material_set_shader(_get_material(), blit_shader_cache[int(blend_mode)]);
+	if (Renderer::data) {
+		if (_get_material().is_null()) {
+			_set_material(Renderer::material_create());
+		}
+		if (canvas_state->texture_blit) {
+			_update_blit_shader(canvas_state->blend_mode);
+			Renderer::material_set_shader(
+				_get_material(), blit_shader_cache[int(canvas_state->blend_mode)]);
+			canvas_state->blit_shader_set = true;
+		} else {
+			Renderer::material_set_shader(_get_material(), RID());
+			_queue_canvas_item_shader_change();
 		}
 	}
-	else {
-		_queue_shader_change();
+}
+
+void Material::set_light_mode(LightMode p_light_mode)
+{
+	if (!canvas_state) {
+		return;
 	}
+	canvas_state->light_mode = p_light_mode;
+	_queue_canvas_item_shader_change();
 }
 
-CanvasItemMaterial::BlendMode CanvasItemMaterial::get_blend_mode() const { return blend_mode; }
-
-void CanvasItemMaterial::set_light_mode(LightMode p_light_mode)
+Material::LightMode Material::get_light_mode() const
 {
-	light_mode = p_light_mode;
-	_queue_shader_change();
+	return canvas_state ? canvas_state->light_mode : LIGHT_MODE_NORMAL;
 }
 
-CanvasItemMaterial::LightMode CanvasItemMaterial::get_light_mode() const { return light_mode; }
-
-void CanvasItemMaterial::set_particles_animation(bool p_particles_anim)
+void Material::set_particles_animation(bool p_particles_anim)
 {
-	particles_animation = p_particles_anim;
-	_queue_shader_change();
-}
-
-bool CanvasItemMaterial::get_particles_animation() const { return particles_animation; }
-
-void CanvasItemMaterial::set_particles_anim_h_frames(int p_frames)
-{
-	particles_anim_h_frames = p_frames;
-}
-
-int CanvasItemMaterial::get_particles_anim_h_frames() const { return particles_anim_h_frames; }
-
-void CanvasItemMaterial::set_particles_anim_v_frames(int p_frames)
-{
-	particles_anim_v_frames = p_frames;
-}
-
-int CanvasItemMaterial::get_particles_anim_v_frames() const { return particles_anim_v_frames; }
-
-void CanvasItemMaterial::set_particles_anim_loop(bool p_loop) { particles_anim_loop = p_loop; }
-
-bool CanvasItemMaterial::get_particles_anim_loop() const { return particles_anim_loop; }
-
-RID CanvasItemMaterial::get_rid() const
-{
-	if (texture_blit) {
-		_update_blit_shader(blend_mode);
-		if (!blit_shader_set) {
-			Renderer::material_set_shader(_get_material(), blit_shader_cache[int(blend_mode)]);
-			blit_shader_set = true;
-		}
+	if (!canvas_state) {
+		return;
 	}
-	return _get_material();
+	canvas_state->particles_animation = p_particles_anim;
+	_queue_canvas_item_shader_change();
 }
 
-RID CanvasItemMaterial::get_shader_rid() const
+bool Material::get_particles_animation() const
 {
-	if (texture_blit) {
-		_update_blit_shader(blend_mode);
-		return blit_shader_cache[int(blend_mode)];
+	return canvas_state ? canvas_state->particles_animation : false;
+}
+
+void Material::_init_canvas_item_state(bool p_texture_blit)
+{
+	canvas_state = memnew(CanvasItemState(this));
+	canvas_state->texture_blit = p_texture_blit;
+	canvas_state->current_key = INVALID_CANVAS_MATERIAL_KEY;
+	if (Renderer::data) {
+		_set_material(Renderer::material_create());
 	}
-	ERR_FAIL_COND_V(!shader_map.has(current_key), RID());
-	return shader_map[current_key].first;
-}
-
-Shader::Mode CanvasItemMaterial::get_shader_mode() const
-{
-	return texture_blit ? Shader::MODE_TEXTURE_BLIT : Shader::MODE_CANVAS_ITEM;
-}
-
-CanvasItemMaterial::CanvasItemMaterial(bool p_texture_blit)
-	: element(this), texture_blit(p_texture_blit)
-{
-	_set_material(Renderer::material_create());
-	current_key = INVALID_MATERIAL_KEY;
 	set_particles_anim_h_frames(1);
 	set_particles_anim_v_frames(1);
 	set_particles_anim_loop(false);
 	_mark_ready();
-	if (texture_blit) {
-		_update_blit_shader(blend_mode);
-	}
-	else {
-		_queue_shader_change();
+	if (canvas_state->texture_blit) {
+		_update_blit_shader(canvas_state->blend_mode);
+	} else {
+		_queue_canvas_item_shader_change();
 	}
 }
 
-CanvasItemMaterial::~CanvasItemMaterial()
+void Material::_free_canvas_item_state()
 {
-	MutexLock lock(material_mutex);
-
-	ERR_FAIL_NULL(Renderer::data);
-
-	if (!texture_blit && shader_map.has(current_key)) {
-		shader_map[current_key].second--;
-		if (shader_map[current_key].second == 0) {
-			// deallocate shader, as it's no longer in use
-			Renderer::free_rid(shader_map[current_key].first);
-			shader_map.erase(current_key);
+	if (!canvas_state) {
+		return;
+	}
+	{
+		MutexLock lock(canvas_material_mutex);
+		if (canvas_state->element.in_list()) {
+			canvas_state->element.remove_from_list();
 		}
-
-		Renderer::material_set_shader(_get_material(), RID());
+		if (Renderer::data && !canvas_state->texture_blit &&
+			canvas_shader_map.has(canvas_state->current_key)) {
+			canvas_shader_map[canvas_state->current_key].users--;
+			if (canvas_shader_map[canvas_state->current_key].users == 0) {
+				Renderer::free_rid(canvas_shader_map[canvas_state->current_key].shader);
+				canvas_shader_map.erase(canvas_state->current_key);
+			}
+			if (_get_material().is_valid()) {
+				Renderer::material_set_shader(_get_material(), RID());
+			}
+		}
 	}
+	memdelete(canvas_state);
+	canvas_state = nullptr;
 }
 
-// --- particle_process_material.cpp ---
+// --- KIND_PARTICLE_PROCESS implementation ---
 
-#include "servers/display/display_server.hh"
-
-Mutex ParticleProcessMaterial::dirty_materials_mutex;
-SelfList<ParticleProcessMaterial>::List ParticleProcessMaterial::dirty_materials;
-Mutex ParticleProcessMaterial::shader_map_mutex;
-HashMap<ParticleProcessMaterial::MaterialKey, ParticleProcessMaterial::ShaderData,
-	ParticleProcessMaterial::MaterialKey>
-	ParticleProcessMaterial::shader_map;
-RBSet<String> ParticleProcessMaterial::min_max_properties;
-void ParticleProcessMaterial::init_shaders()
+void Material::_queue_particle_process_shader_change()
 {
-}
-
-void ParticleProcessMaterial::finish_shaders()
-{
-	dirty_materials.clear();
-}
-
-void ParticleProcessMaterial::flush_changes()
-{
-	MutexLock lock(dirty_materials_mutex);
-
-	while (dirty_materials.first()) {
-		dirty_materials.first()->self()->_update_shader();
-		dirty_materials.first()->remove_from_list();
-	}
-}
-
-void ParticleProcessMaterial::_queue_shader_change()
-{
-	if (!_is_initialized()) {
+	if (!particle_state || !_is_initialized()) {
 		return;
 	}
 
-	MutexLock lock(dirty_materials_mutex);
+	MutexLock lock(particle_dirty_materials_mutex);
 
-	if (!element.in_list()) {
-		dirty_materials.add(&element);
+	if (!particle_state->element.in_list()) {
+		particle_dirty_materials.add(&particle_state->element);
 	}
 }
 
-bool ParticleProcessMaterial::has_min_max_property(const String& p_name)
+bool Material::has_min_max_property(const String& p_name)
 {
 	return min_max_properties.has(p_name);
 }
 
-Vector3 ParticleProcessMaterial::get_direction() const { return direction; }
+Vector3 Material::get_direction() const
+{
+	return particle_state ? particle_state->direction : Vector3();
+}
 
-float ParticleProcessMaterial::get_spread() const { return spread; }
+float Material::get_spread() const { return particle_state ? particle_state->spread : 0.0f; }
 
-float ParticleProcessMaterial::get_flatness() const { return flatness; }
+float Material::get_flatness() const { return particle_state ? particle_state->flatness : 0.0f; }
 
-Vector3 ParticleProcessMaterial::get_velocity_pivot() { return velocity_pivot; }
+Vector3 Material::get_velocity_pivot()
+{
+	return particle_state ? particle_state->velocity_pivot : Vector3();
+}
 
-void ParticleProcessMaterial::set_param(Parameter p_param, const Vector2& p_value)
+void Material::set_param(Parameter p_param, const Vector2& p_value)
 {
 	set_param_min(p_param, p_value.x);
 	set_param_max(p_param, p_value.y);
 }
 
-Vector2 ParticleProcessMaterial::get_param(Parameter p_param) const
+Vector2 Material::get_param(Parameter p_param) const
 {
 	return Vector2(get_param_min(p_param), get_param_max(p_param));
 }
 
-float ParticleProcessMaterial::get_param_min(Parameter p_param) const
+float Material::get_param_min(Parameter p_param) const
 {
 	ERR_FAIL_INDEX_V(p_param, PARAM_MAX, 0);
-
-	return params_min[p_param];
+	return particle_state ? particle_state->params_min[p_param] : 0.0f;
 }
 
-float ParticleProcessMaterial::get_param_max(Parameter p_param) const
+float Material::get_param_max(Parameter p_param) const
 {
 	ERR_FAIL_INDEX_V(p_param, PARAM_MAX, 0);
-
-	return params_max[p_param];
+	return particle_state ? particle_state->params_max[p_param] : 0.0f;
 }
 
-static void _adjust_curve_range(const Ref<Texture2D>& p_texture, float p_min, float p_max)
-{
-	Ref<CurveTexture> curve_tex = p_texture;
-	if (curve_tex.is_valid()) {
-		curve_tex->ensure_default_setup(p_min, p_max);
-	}
-}
-
-Ref<Texture2D> ParticleProcessMaterial::get_param_texture(Parameter p_param) const
+Ref<Texture2D> Material::get_param_texture(Parameter p_param) const
 {
 	ERR_FAIL_INDEX_V(p_param, PARAM_MAX, Ref<Texture2D>());
-
-	return tex_parameters[p_param];
+	return particle_state ? particle_state->tex_parameters[p_param] : Ref<Texture2D>();
 }
 
-Color ParticleProcessMaterial::get_color() const { return color; }
+Color Material::get_color() const { return particle_state ? particle_state->color : Color(); }
 
-Ref<Texture2D> ParticleProcessMaterial::get_color_ramp() const { return color_ramp; }
-
-Ref<Texture2D> ParticleProcessMaterial::get_color_initial_ramp() const
+Ref<Texture2D> Material::get_color_ramp() const
 {
-	return color_initial_ramp;
+	return particle_state ? particle_state->color_ramp : Ref<Texture2D>();
 }
 
-Ref<Texture2D> ParticleProcessMaterial::get_alpha_curve() const { return alpha_curve; }
-
-Ref<Texture2D> ParticleProcessMaterial::get_emission_curve() const { return emission_curve; }
-
-Ref<Texture2D> ParticleProcessMaterial::get_velocity_limit_curve() const
+Ref<Texture2D> Material::get_color_initial_ramp() const
 {
-	return velocity_limit_curve;
+	return particle_state ? particle_state->color_initial_ramp : Ref<Texture2D>();
 }
 
-bool ParticleProcessMaterial::get_particle_flag(ParticleFlags p_particle_flag) const
+Ref<Texture2D> Material::get_alpha_curve() const
+{
+	return particle_state ? particle_state->alpha_curve : Ref<Texture2D>();
+}
+
+Ref<Texture2D> Material::get_emission_curve() const
+{
+	return particle_state ? particle_state->emission_curve : Ref<Texture2D>();
+}
+
+Ref<Texture2D> Material::get_velocity_limit_curve() const
+{
+	return particle_state ? particle_state->velocity_limit_curve : Ref<Texture2D>();
+}
+
+bool Material::get_particle_flag(ParticleFlags p_particle_flag) const
 {
 	ERR_FAIL_INDEX_V(p_particle_flag, PARTICLE_FLAG_MAX, false);
-	return particle_flags[p_particle_flag];
+	return particle_state ? particle_state->particle_flags[p_particle_flag] : false;
 }
 
-ParticleProcessMaterial::EmissionShape ParticleProcessMaterial::get_emission_shape() const
+Material::EmissionShape Material::get_emission_shape() const
 {
-	return emission_shape;
+	return particle_state ? particle_state->emission_shape : EMISSION_SHAPE_POINT;
 }
 
-real_t ParticleProcessMaterial::get_emission_sphere_radius() const
+real_t Material::get_emission_sphere_radius() const
 {
-	return emission_sphere_radius;
+	return particle_state ? particle_state->emission_sphere_radius : 0.0f;
 }
 
-Vector3 ParticleProcessMaterial::get_emission_box_extents() const { return emission_box_extents; }
-
-Ref<Texture2D> ParticleProcessMaterial::get_emission_point_texture() const
+Vector3 Material::get_emission_box_extents() const
 {
-	return emission_point_texture;
+	return particle_state ? particle_state->emission_box_extents : Vector3();
 }
 
-Ref<Texture2D> ParticleProcessMaterial::get_emission_normal_texture() const
+Ref<Texture2D> Material::get_emission_point_texture() const
 {
-	return emission_normal_texture;
+	return particle_state ? particle_state->emission_point_texture : Ref<Texture2D>();
 }
 
-Ref<Texture2D> ParticleProcessMaterial::get_emission_color_texture() const
+Ref<Texture2D> Material::get_emission_normal_texture() const
 {
-	return emission_color_texture;
+	return particle_state ? particle_state->emission_normal_texture : Ref<Texture2D>();
 }
 
-int ParticleProcessMaterial::get_emission_point_count() const { return emission_point_count; }
-
-Vector3 ParticleProcessMaterial::get_emission_ring_axis() const { return emission_ring_axis; }
-
-real_t ParticleProcessMaterial::get_emission_ring_height() const { return emission_ring_height; }
-
-real_t ParticleProcessMaterial::get_emission_ring_radius() const { return emission_ring_radius; }
-
-real_t ParticleProcessMaterial::get_emission_ring_inner_radius() const
+Ref<Texture2D> Material::get_emission_color_texture() const
 {
-	return emission_ring_inner_radius;
+	return particle_state ? particle_state->emission_color_texture : Ref<Texture2D>();
 }
 
-real_t ParticleProcessMaterial::get_emission_ring_cone_angle() const
+int Material::get_emission_point_count() const
 {
-	return emission_ring_cone_angle;
+	return particle_state ? particle_state->emission_point_count : 1;
 }
 
-Vector3 ParticleProcessMaterial::get_emission_shape_offset() const { return emission_shape_offset; }
-
-Vector3 ParticleProcessMaterial::get_emission_shape_scale() const { return emission_shape_scale; }
-
-double ParticleProcessMaterial::get_inherit_velocity_ratio()
+Vector3 Material::get_emission_ring_axis() const
 {
-	return inherit_emitter_velocity_ratio;
+	return particle_state ? particle_state->emission_ring_axis : Vector3();
 }
 
-bool ParticleProcessMaterial::is_using_scale_3d() const { return use_scale_3d; }
-
-Vector3 ParticleProcessMaterial::get_scale_3d_min() const { return scale_3d_min; }
-
-Vector3 ParticleProcessMaterial::get_scale_3d_max() const { return scale_3d_max; }
-
-bool ParticleProcessMaterial::is_using_rotation_3d() const { return use_rotation_3d; }
-
-Vector3 ParticleProcessMaterial::get_rotation_3d_min() const { return rotation_3d_min; }
-
-Vector3 ParticleProcessMaterial::get_rotation_3d_max() const { return rotation_3d_max; }
-
-bool ParticleProcessMaterial::is_using_rotation_velocity_3d() const
+real_t Material::get_emission_ring_height() const
 {
-	return using_rotation_velocity_3d;
+	return particle_state ? particle_state->emission_ring_height : 0.0f;
 }
 
-Vector3 ParticleProcessMaterial::get_rotation_velocity_3d_min() const
+real_t Material::get_emission_ring_radius() const
 {
-	return rotation_velocity_3d_min;
+	return particle_state ? particle_state->emission_ring_radius : 0.0f;
 }
 
-Vector3 ParticleProcessMaterial::get_rotation_velocity_3d_max() const
+real_t Material::get_emission_ring_inner_radius() const
 {
-	return rotation_velocity_3d_max;
+	return particle_state ? particle_state->emission_ring_inner_radius : 0.0f;
 }
 
-Ref<Texture2D> ParticleProcessMaterial::get_rotation_velocity_3d_curve() const
+real_t Material::get_emission_ring_cone_angle() const
 {
-	return rotation_velocity_3d_curve;
+	return particle_state ? particle_state->emission_ring_cone_angle : 0.0f;
 }
 
-bool ParticleProcessMaterial::get_turbulence_enabled() const { return turbulence_enabled; }
-
-float ParticleProcessMaterial::get_turbulence_noise_strength() const
+Vector3 Material::get_emission_shape_offset() const
 {
-	return turbulence_noise_strength;
+	return particle_state ? particle_state->emission_shape_offset : Vector3();
 }
 
-float ParticleProcessMaterial::get_turbulence_noise_scale() const { return turbulence_noise_scale; }
-
-float ParticleProcessMaterial::get_turbulence_noise_speed_random() const
+Vector3 Material::get_emission_shape_scale() const
 {
-	return turbulence_noise_speed_random;
+	return particle_state ? particle_state->emission_shape_scale : Vector3(1.0f, 1.0f, 1.0f);
 }
 
-Vector3 ParticleProcessMaterial::get_turbulence_noise_speed() const
+double Material::get_inherit_velocity_ratio()
 {
-	return turbulence_noise_speed;
+	return particle_state ? particle_state->inherit_emitter_velocity_ratio : 0.0;
 }
 
-Vector3 ParticleProcessMaterial::get_gravity() const { return gravity; }
-
-double ParticleProcessMaterial::get_lifetime_randomness() const { return lifetime_randomness; }
-
-RID ParticleProcessMaterial::get_rid() const
+bool Material::is_using_scale_3d() const
 {
-	const_cast<ParticleProcessMaterial*>(this)->_update_shader();
-	return Material::get_rid();
+	return particle_state ? particle_state->use_scale_3d : false;
 }
 
-RID ParticleProcessMaterial::get_shader_rid() const
+Vector3 Material::get_scale_3d_min() const
 {
-	const_cast<ParticleProcessMaterial*>(this)->_update_shader();
-	return shader_rid;
+	return particle_state ? particle_state->scale_3d_min : Vector3();
 }
 
-ParticleProcessMaterial::SubEmitterMode ParticleProcessMaterial::get_sub_emitter_mode() const
+Vector3 Material::get_scale_3d_max() const
 {
-	return sub_emitter_mode;
+	return particle_state ? particle_state->scale_3d_max : Vector3();
 }
 
-double ParticleProcessMaterial::get_sub_emitter_frequency() const { return sub_emitter_frequency; }
-
-int ParticleProcessMaterial::get_sub_emitter_amount_at_end() const
+bool Material::is_using_rotation_3d() const
 {
-	return sub_emitter_amount_at_end;
+	return particle_state ? particle_state->use_rotation_3d : false;
 }
 
-int ParticleProcessMaterial::get_sub_emitter_amount_at_collision() const
+Vector3 Material::get_rotation_3d_min() const
 {
-	return sub_emitter_amount_at_collision;
+	return particle_state ? particle_state->rotation_3d_min : Vector3();
 }
 
-int ParticleProcessMaterial::get_sub_emitter_amount_at_start() const
+Vector3 Material::get_rotation_3d_max() const
 {
-	return sub_emitter_amount_at_start;
+	return particle_state ? particle_state->rotation_3d_max : Vector3();
 }
 
-bool ParticleProcessMaterial::get_sub_emitter_keep_velocity() const
+bool Material::is_using_rotation_velocity_3d() const
 {
-	return sub_emitter_keep_velocity;
+	return particle_state ? particle_state->using_rotation_velocity_3d : false;
 }
 
-void ParticleProcessMaterial::set_attractor_interaction_enabled(bool p_enable)
+Vector3 Material::get_rotation_velocity_3d_min() const
 {
-	attractor_interaction_enabled = p_enable;
-	_queue_shader_change();
+	return particle_state ? particle_state->rotation_velocity_3d_min : Vector3();
 }
 
-bool ParticleProcessMaterial::is_attractor_interaction_enabled() const
+Vector3 Material::get_rotation_velocity_3d_max() const
 {
-	return attractor_interaction_enabled;
+	return particle_state ? particle_state->rotation_velocity_3d_max : Vector3();
 }
 
-ParticleProcessMaterial::CollisionMode ParticleProcessMaterial::get_collision_mode() const
+Ref<Texture2D> Material::get_rotation_velocity_3d_curve() const
 {
-	return collision_mode;
+	return particle_state ? particle_state->rotation_velocity_3d_curve : Ref<Texture2D>();
 }
 
-void ParticleProcessMaterial::set_collision_use_scale(bool p_scale)
+bool Material::get_turbulence_enabled() const
 {
-	collision_scale = p_scale;
-	_queue_shader_change();
+	return particle_state ? particle_state->turbulence_enabled : false;
 }
 
-bool ParticleProcessMaterial::is_collision_using_scale() const { return collision_scale; }
-
-float ParticleProcessMaterial::get_collision_friction() const { return collision_friction; }
-
-float ParticleProcessMaterial::get_collision_bounce() const { return collision_bounce; }
-
-Shader::Mode ParticleProcessMaterial::get_shader_mode() const { return Shader::MODE_PARTICLES; }
-
-ParticleProcessMaterial::ParticleProcessMaterial() : element(this)
+float Material::get_turbulence_noise_strength() const
 {
-	_set_material(Renderer::material_create());
+	return particle_state ? particle_state->turbulence_noise_strength : 0.0f;
+}
+
+float Material::get_turbulence_noise_scale() const
+{
+	return particle_state ? particle_state->turbulence_noise_scale : 0.0f;
+}
+
+float Material::get_turbulence_noise_speed_random() const
+{
+	return particle_state ? particle_state->turbulence_noise_speed_random : 0.0f;
+}
+
+Vector3 Material::get_turbulence_noise_speed() const
+{
+	return particle_state ? particle_state->turbulence_noise_speed : Vector3();
+}
+
+Vector3 Material::get_gravity() const
+{
+	return particle_state ? particle_state->gravity : Vector3();
+}
+
+double Material::get_lifetime_randomness() const
+{
+	return particle_state ? particle_state->lifetime_randomness : 0.0;
+}
+
+Material::SubEmitterMode Material::get_sub_emitter_mode() const
+{
+	return particle_state ? particle_state->sub_emitter_mode : SUB_EMITTER_DISABLED;
+}
+
+double Material::get_sub_emitter_frequency() const
+{
+	return particle_state ? particle_state->sub_emitter_frequency : 0.0;
+}
+
+int Material::get_sub_emitter_amount_at_end() const
+{
+	return particle_state ? particle_state->sub_emitter_amount_at_end : 0;
+}
+
+int Material::get_sub_emitter_amount_at_collision() const
+{
+	return particle_state ? particle_state->sub_emitter_amount_at_collision : 0;
+}
+
+int Material::get_sub_emitter_amount_at_start() const
+{
+	return particle_state ? particle_state->sub_emitter_amount_at_start : 0;
+}
+
+bool Material::get_sub_emitter_keep_velocity() const
+{
+	return particle_state ? particle_state->sub_emitter_keep_velocity : false;
+}
+
+void Material::set_attractor_interaction_enabled(bool p_enable)
+{
+	if (!particle_state) {
+		return;
+	}
+	particle_state->attractor_interaction_enabled = p_enable;
+	_queue_particle_process_shader_change();
+}
+
+bool Material::is_attractor_interaction_enabled() const
+{
+	return particle_state ? particle_state->attractor_interaction_enabled : false;
+}
+
+Material::CollisionMode Material::get_collision_mode() const
+{
+	return particle_state ? particle_state->collision_mode : COLLISION_DISABLED;
+}
+
+void Material::set_collision_use_scale(bool p_scale)
+{
+	if (!particle_state) {
+		return;
+	}
+	particle_state->collision_scale = p_scale;
+	_queue_particle_process_shader_change();
+}
+
+bool Material::is_collision_using_scale() const
+{
+	return particle_state ? particle_state->collision_scale : false;
+}
+
+float Material::get_collision_friction() const
+{
+	return particle_state ? particle_state->collision_friction : 0.0f;
+}
+
+float Material::get_collision_bounce() const
+{
+	return particle_state ? particle_state->collision_bounce : 0.0f;
+}
+
+void Material::_init_particle_process_state()
+{
+	particle_state = memnew(ParticleProcessState(this));
+	if (Renderer::data) {
+		_set_material(Renderer::material_create());
+	}
 
 	set_direction(Vector3(1, 0, 0));
 	set_spread(45);
@@ -7848,108 +8170,119 @@ ParticleProcessMaterial::ParticleProcessMaterial() : element(this)
 	set_collision_use_scale(false);
 
 	for (int i = 0; i < PARTICLE_FLAG_MAX; i++) {
-		particle_flags[i] = false;
+		particle_state->particle_flags[i] = false;
 	}
 
 	set_color(Color(1, 1, 1, 1));
 
-	current_key.invalid_key = 1;
+	particle_state->current_key.invalid_key = 1;
 }
 
-ParticleProcessMaterial::~ParticleProcessMaterial()
+void Material::_free_particle_process_state()
 {
-	ERR_FAIL_NULL(Renderer::data);
-	MutexLock lock(shader_map_mutex);
-
-	if (shader_map.has(current_key)) {
-		shader_map[current_key].second--;
-		if (shader_map[current_key].second == 0) {
-			// deallocate shader, as it's no longer in use
-			Renderer::free_rid(shader_map[current_key].first);
-			shader_map.erase(current_key);
-		}
-
-		Renderer::material_set_shader(_get_material(), RID());
+	if (!particle_state) {
+		return;
 	}
+	{
+		MutexLock dirty_lock(particle_dirty_materials_mutex);
+		if (particle_state->element.in_list()) {
+			particle_state->element.remove_from_list();
+		}
+	}
+	if (Renderer::data) {
+		MutexLock lock(particle_shader_map_mutex);
+		if (particle_shader_map.has(particle_state->current_key)) {
+			particle_shader_map[particle_state->current_key].users--;
+			if (particle_shader_map[particle_state->current_key].users == 0) {
+				Renderer::free_rid(particle_shader_map[particle_state->current_key].shader);
+				particle_shader_map.erase(particle_state->current_key);
+			}
+			if (_get_material().is_valid()) {
+				Renderer::material_set_shader(_get_material(), RID());
+			}
+		}
+	}
+	memdelete(particle_state);
+	particle_state = nullptr;
 }
 
-void ParticleProcessMaterial::set_param_min(Parameter p_param, float p_value) {}
+void Material::set_param_min(Parameter, float) {}
 
-void ParticleProcessMaterial::set_param_max(Parameter p_param, float p_value) {}
+void Material::set_param_max(Parameter, float) {}
 
-void ParticleProcessMaterial::_update_shader() {}
+void Material::_update_particle_process_shader() {}
 
-void ParticleProcessMaterial::set_use_scale_3d(bool) {}
+void Material::set_use_scale_3d(bool) {}
 
-void ParticleProcessMaterial::set_use_rotation_3d(bool) {}
+void Material::set_use_rotation_3d(bool) {}
 
-void ParticleProcessMaterial::set_turbulence_noise_strength(float) {}
+void Material::set_turbulence_noise_strength(float) {}
 
-void ParticleProcessMaterial::set_turbulence_noise_speed(Vector3 const&) {}
+void Material::set_turbulence_noise_speed(Vector3 const&) {}
 
-void ParticleProcessMaterial::set_turbulence_noise_speed_random(float) {}
+void Material::set_turbulence_noise_speed_random(float) {}
 
-void ParticleProcessMaterial::set_turbulence_noise_scale(float) {}
+void Material::set_turbulence_noise_scale(float) {}
 
-void ParticleProcessMaterial::set_turbulence_enabled(bool) {}
+void Material::set_turbulence_enabled(bool) {}
 
-void ParticleProcessMaterial::set_sub_emitter_mode(ParticleProcessMaterial::SubEmitterMode) {}
+void Material::set_sub_emitter_mode(SubEmitterMode) {}
 
-void ParticleProcessMaterial::set_sub_emitter_keep_velocity(bool) {}
+void Material::set_sub_emitter_keep_velocity(bool) {}
 
-void ParticleProcessMaterial::set_sub_emitter_frequency(double) {}
+void Material::set_sub_emitter_frequency(double) {}
 
-void ParticleProcessMaterial::set_sub_emitter_amount_at_start(int) {}
+void Material::set_sub_emitter_amount_at_start(int) {}
 
-void ParticleProcessMaterial::set_sub_emitter_amount_at_end(int) {}
+void Material::set_sub_emitter_amount_at_end(int) {}
 
-void ParticleProcessMaterial::set_sub_emitter_amount_at_collision(int) {}
+void Material::set_sub_emitter_amount_at_collision(int) {}
 
-void ParticleProcessMaterial::set_spread(float) {}
+void Material::set_spread(float) {}
 
-void ParticleProcessMaterial::set_scale_3d_min(Vector3 const&) {}
+void Material::set_scale_3d_min(Vector3 const&) {}
 
-void ParticleProcessMaterial::set_scale_3d_max(Vector3 const&) {}
+void Material::set_scale_3d_max(Vector3 const&) {}
 
-void ParticleProcessMaterial::set_rotation_3d_min(Vector3 const&) {}
+void Material::set_rotation_3d_min(Vector3 const&) {}
 
-void ParticleProcessMaterial::set_rotation_3d_max(Vector3 const&) {}
+void Material::set_rotation_3d_max(Vector3 const&) {}
 
-void ParticleProcessMaterial::set_lifetime_randomness(double) {}
+void Material::set_lifetime_randomness(double) {}
 
-void ParticleProcessMaterial::set_gravity(Vector3 const&) {}
+void Material::set_gravity(Vector3 const&) {}
 
-void ParticleProcessMaterial::set_flatness(float) {}
+void Material::set_flatness(float) {}
 
-void ParticleProcessMaterial::set_emission_sphere_radius(float) {}
+void Material::set_emission_sphere_radius(real_t) {}
 
-void ParticleProcessMaterial::set_emission_shape_scale(Vector3 const&) {}
+void Material::set_emission_shape_scale(Vector3 const&) {}
 
-void ParticleProcessMaterial::set_emission_shape(ParticleProcessMaterial::EmissionShape) {}
+void Material::set_emission_shape(EmissionShape) {}
 
-void ParticleProcessMaterial::set_emission_shape_offset(Vector3 const&) {}
+void Material::set_emission_shape_offset(Vector3 const&) {}
 
-void ParticleProcessMaterial::set_emission_ring_radius(float) {}
+void Material::set_emission_ring_radius(real_t) {}
 
-void ParticleProcessMaterial::set_emission_ring_inner_radius(float) {}
+void Material::set_emission_ring_inner_radius(real_t) {}
 
-void ParticleProcessMaterial::set_emission_ring_height(float) {}
+void Material::set_emission_ring_height(real_t) {}
 
-void ParticleProcessMaterial::set_emission_ring_cone_angle(float) {}
+void Material::set_emission_ring_cone_angle(real_t) {}
 
-void ParticleProcessMaterial::set_emission_ring_axis(Vector3) {}
+void Material::set_emission_ring_axis(Vector3) {}
 
-void ParticleProcessMaterial::set_emission_box_extents(Vector3) {}
+void Material::set_emission_box_extents(Vector3) {}
 
-void ParticleProcessMaterial::set_direction(Vector3) {}
+void Material::set_direction(Vector3) {}
 
-void ParticleProcessMaterial::set_color(Color const&) {}
+void Material::set_color(Color const&) {}
 
-void ParticleProcessMaterial::set_collision_mode(ParticleProcessMaterial::CollisionMode) {}
+void Material::set_collision_mode(CollisionMode) {}
 
-void ParticleProcessMaterial::set_collision_friction(float) {}
+void Material::set_collision_friction(float) {}
 
-void ParticleProcessMaterial::set_collision_bounce(float) {}
+void Material::set_collision_bounce(float) {}
 
 // --- physics_material.cpp ---
 

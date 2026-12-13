@@ -563,9 +563,9 @@ Ref<Material> SceneTree::get_debug_paths_material()
 		return data->debug_paths_material;
 	}
 
-	Ref<StandardMaterial3D> _debug_material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	_debug_material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
-	_debug_material->set_transparency(StandardMaterial3D::TRANSPARENCY_ALPHA);
+	Ref<Material> _debug_material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	_debug_material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
+	_debug_material->set_transparency(Material::TRANSPARENCY_ALPHA);
 
 	data->debug_paths_material = _debug_material;
 
@@ -583,11 +583,11 @@ Ref<Material> SceneTree::get_debug_collision_material()
 		return data->collision_material;
 	}
 
-	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
-	material->set_transparency(StandardMaterial3D::TRANSPARENCY_ALPHA);
-	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MIN + 1);
-	material->set_cull_mode(StandardMaterial3D::CULL_BACK);
+	Ref<Material> material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
+	material->set_transparency(Material::TRANSPARENCY_ALPHA);
+	material->set_render_priority(Material::RENDER_PRIORITY_MIN + 1);
+	material->set_cull_mode(Material::CULL_BACK);
 	data->collision_material = material;
 
 	return data->collision_material;
@@ -1594,7 +1594,7 @@ int SceneTree::load_vscn_scene(const String& p_scene_path, Node* p_parent)
 				created->set_script_path(script_path);
 			}
 			attach_parent->add_child(created);
-			if (CanvasItem* ci = dynamic_cast<CanvasItem*>(created)) {
+			if (CanvasItem* ci = node_as_canvas_item(created)) {
 				ci->queue_redraw();
 			}
 			spawned++;
@@ -5193,7 +5193,7 @@ void Node::_propagate_enter_tree()
 		data.depth = 1;
 	}
 
-	Viewport* self_vp = dynamic_cast<Viewport*>(this);
+	Viewport* self_vp = node_as_viewport(this);
 	data.viewport = self_vp ? self_vp : (data.parent ? data.parent->data.viewport : nullptr);
 
 	if (data.process_mode == PROCESS_MODE_INHERIT) {
@@ -5430,9 +5430,9 @@ static void _evaluate_node_script(Node* p_node, const String& p_source, double p
 		r_cooldown = MAX(0.0, r_cooldown - p_delta);
 	}
 
-	PhysicsBody2D* body_2d = dynamic_cast<PhysicsBody2D*>(p_node);
-	Node2D* node_2d = dynamic_cast<Node2D*>(p_node);
-	Node3D* node_3d = dynamic_cast<Node3D*>(p_node);
+	PhysicsBody2D* body_2d = node_as_physics_body_2d(p_node);
+	Node2D* node_2d = node_as_node_2d(p_node);
+	Node3D* node_3d = node_as_node_3d(p_node);
 
 	bool has_constant_vel = false;
 	bool use_input_move = false;
@@ -5561,10 +5561,10 @@ static void _evaluate_node_script(Node* p_node, const String& p_source, double p
 			Vector<Node*> targets = SceneTree::get_nodes_in_group(grp);
 			Point2 my_pos = node_2d->get_global_position();
 			for (int t = 0; t < targets.size(); t++) {
-				Node2D* tn = dynamic_cast<Node2D*>(targets[t]);
+				Node2D* tn = node_as_node_2d(targets[t]);
 				if (tn && tn != node_2d && tn->is_inside_tree()) {
 					if (my_pos.distance_to(tn->get_global_position()) <= hit_r) {
-						if (PhysicsBody2D* pb = dynamic_cast<PhysicsBody2D*>(tn)) {
+						if (PhysicsBody2D* pb = node_as_physics_body_2d(tn)) {
 							PhysicsDirectBodyState2D* st = PhysicsServer2D::body_get_direct_state(pb->get_rid());
 							if (st) {
 								Transform2D xf = st->get_transform();
@@ -8598,7 +8598,7 @@ Window* Viewport::get_base_window()
 {
 	Viewport* v = this;
 	while (v) {
-		if (Window* w = dynamic_cast<Window*>(v)) {
+		if (Window* w = node_as_window(v)) {
 			return w;
 		}
 		v = v->get_parent_viewport();
@@ -8638,6 +8638,7 @@ void Viewport::_notification(int p_what)
 
 Viewport::Viewport()
 {
+	node_type_flags |= NODE_FLAG_VIEWPORT;
 	viewport = Renderer::viewport_create();
 	world_2d.instantiate();
 	world_2d->register_viewport(this);

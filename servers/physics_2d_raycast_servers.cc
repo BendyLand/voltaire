@@ -4087,13 +4087,21 @@ void GodotShape2D::cull(
 
 #include "servers/display/display_server.hh"
 
-using _CollectorCallback2D = std::tuple<GodotCollisionSolver2D::CallbackResult, void *, bool, bool, Vector2, Vector2 *>;
+// Plain C SAT contact-collector callback context and separating-axis cache.
+struct _CollectorCallback2D {
+	GodotCollisionSolver2D::CallbackResult callback = nullptr;
+	void *userdata = nullptr;
+	bool swap = false;
+	bool collided = false;
+	Vector2 normal;
+	Vector2 *sep_axis = nullptr;
+};
 
 _FORCE_INLINE_ static void _collector_call(_CollectorCallback2D *p_cb, const Vector2 &p_point_A, const Vector2 &p_point_B) {
-	if (std::get<2>(*p_cb)) {
-		std::get<0>(*p_cb)(p_point_B, p_point_A, std::get<1>(*p_cb));
+	if (p_cb->swap) {
+		p_cb->callback(p_point_B, p_point_A, p_cb->userdata);
 	} else {
-		std::get<0>(*p_cb)(p_point_A, p_point_B, std::get<1>(*p_cb));
+		p_cb->callback(p_point_A, p_point_B, p_cb->userdata);
 	}
 }
 
@@ -4126,7 +4134,7 @@ _FORCE_INLINE_ static void _generate_contacts_edge_edge(const Vector2 *p_points_
 	ERR_FAIL_COND(p_point_count_B != 2); // circle is actually a 4x3 matrix
 #endif
 
-	Vector2 n = std::get<4>(*p_collector);
+	Vector2 n = p_collector->normal;
 	Vector2 t = n.orthogonal();
 	real_t dA = n.dot(p_points_A[0]);
 	real_t dB = n.dot(p_points_B[0]);
@@ -4185,8 +4193,8 @@ static void _generate_contacts_from_supports(const Vector2 *p_points_A, int p_po
 
 	if (p_point_count_A > p_point_count_B) {
 		//swap
-		std::get<2>(*p_collector) = !std::get<2>(*p_collector);
-		std::get<4>(*p_collector) = -std::get<4>(*p_collector);
+		p_collector->swap = !p_collector->swap;
+		p_collector->normal = -p_collector->normal;
 
 		pointcount_B = p_point_count_A;
 		pointcount_A = p_point_count_B;
@@ -4227,8 +4235,8 @@ class SeparatorAxisTest2D {
 
 public:
 	_FORCE_INLINE_ bool test_previous_axis() {
-		if (callback && std::get<5>(*callback) && *std::get<5>(*callback) != Vector2()) {
-			return test_axis(*std::get<5>(*callback));
+		if (callback && callback->sep_axis && *callback->sep_axis != Vector2()) {
+			return test_axis(*callback->sep_axis);
 		} else {
 #ifdef DEBUG_ENABLED
 			best_axis_count++;
@@ -4298,8 +4306,8 @@ public:
 		real_t dmax = max_B - (min_A + max_A) * 0.5;
 
 		if (dmin > 0.0 || dmax < 0.0) {
-			if (callback && std::get<5>(*callback)) {
-				*std::get<5>(*callback) = axis;
+			if (callback && callback->sep_axis) {
+				*callback->sep_axis = axis;
 			}
 #ifdef DEBUG_ENABLED
 			best_axis_count++;
@@ -4344,9 +4352,9 @@ public:
 		}
 
 		if (callback) {
-			std::get<3>(*callback) = true;
+			callback->collided = true;
 
-			if (!std::get<0>(*callback)) {
+			if (!callback->callback) {
 				return; //only collide, no callback
 			}
 		}
@@ -4386,11 +4394,11 @@ public:
 			}
 		}
 		if (callback) {
-			std::get<4>(*callback) = best_axis;
+			callback->normal = best_axis;
 			_generate_contacts_from_supports(supports_A, support_count_A, supports_B, support_count_B, callback);
 
-			if (std::get<5>(*callback) && *std::get<5>(*callback) != Vector2()) {
-				*std::get<5>(*callback) = Vector2(); //invalidate previous axis (no test)
+			if (callback->sep_axis && *callback->sep_axis != Vector2()) {
+				*callback->sep_axis = Vector2(); //invalidate previous axis (no test)
 			}
 		}
 	}
@@ -5385,11 +5393,11 @@ bool sat_2d_calculate_penetration(const GodotShape2D *p_shape_A, const Transform
 	};
 
 	_CollectorCallback2D callback;
-	std::get<0>(callback) = p_result_callback;
-	std::get<2>(callback) = p_swap;
-	std::get<1>(callback) = p_userdata;
-	std::get<3>(callback) = false;
-	std::get<5>(callback) = sep_axis;
+	callback.callback = p_result_callback;
+	callback.swap = p_swap;
+	callback.userdata = p_userdata;
+	callback.collided = false;
+	callback.sep_axis = sep_axis;
 
 	const GodotShape2D *A = p_shape_A;
 	const GodotShape2D *B = p_shape_B;
@@ -5405,7 +5413,7 @@ bool sat_2d_calculate_penetration(const GodotShape2D *p_shape_A, const Transform
 		SWAP(type_A, type_B);
 		SWAP(motion_A, motion_B);
 		SWAP(margin_A, margin_B);
-		std::get<2>(callback) = !std::get<2>(callback);
+		callback.swap = !callback.swap;
 	}
 
 	CollisionFunc collision_func;
@@ -5436,7 +5444,7 @@ bool sat_2d_calculate_penetration(const GodotShape2D *p_shape_A, const Transform
 
 	collision_func(A, *transform_A, B, *transform_B, &callback, *motion_A, *motion_B, margin_A, margin_B);
 
-	return std::get<3>(callback);
+	return callback.collided;
 }
 
 #define collision_solver sat_2d_calculate_penetration
@@ -5540,40 +5548,56 @@ bool GodotCollisionSolver2D::solve_separation_ray(const GodotShape2D *p_shape_A,
 	return true;
 }
 
-using _ConcaveCollisionInfo2D = std::tuple<const Transform2D *, const GodotShape2D *, const Transform2D *, Vector2, Vector2, real_t, real_t, GodotCollisionSolver2D::CallbackResult, void *, bool, bool, int, int, Vector2 *>;
+// Plain C broadphase cull callback context for 2D concave polygon collision solving.
+struct _ConcaveCollisionInfo2D {
+	const Transform2D *transform_A = nullptr;
+	const GodotShape2D *shape_A = nullptr;
+	const Transform2D *transform_B = nullptr;
+	Vector2 motion_A;
+	Vector2 motion_B;
+	real_t margin_A = 0.0;
+	real_t margin_B = 0.0;
+	GodotCollisionSolver2D::CallbackResult result_callback = nullptr;
+	void *userdata = nullptr;
+	bool swap_result = false;
+	bool collided = false;
+	int aabb_tests = 0;
+	int collisions = 0;
+	Vector2 *sep_axis = nullptr;
+};
 
 bool GodotCollisionSolver2D::concave_callback(void *p_userdata, GodotShape2D *p_convex) {
 	_ConcaveCollisionInfo2D &cinfo = *(static_cast<_ConcaveCollisionInfo2D *>(p_userdata));
-	std::get<11>(cinfo)++;
+	cinfo.aabb_tests++;
 
-	bool collided = collision_solver(std::get<1>(cinfo), *std::get<0>(cinfo), std::get<3>(cinfo), p_convex, *std::get<2>(cinfo), std::get<4>(cinfo), std::get<7>(cinfo), std::get<8>(cinfo), std::get<9>(cinfo), std::get<13>(cinfo), std::get<5>(cinfo), std::get<6>(cinfo));
+	bool collided = collision_solver(cinfo.shape_A, *cinfo.transform_A, cinfo.motion_A, p_convex, *cinfo.transform_B, cinfo.motion_B, cinfo.result_callback, cinfo.userdata, cinfo.swap_result, cinfo.sep_axis, cinfo.margin_A, cinfo.margin_B);
 	if (!collided) {
 		return false;
 	}
 
-	std::get<10>(cinfo) = true;
-	std::get<12>(cinfo)++;
+	cinfo.collided = true;
+	cinfo.collisions++;
 
 	// Stop at first collision if contacts are not needed.
-	return !std::get<7>(cinfo);
+	return !cinfo.result_callback;
 }
 
 bool GodotCollisionSolver2D::solve_concave(const GodotShape2D *p_shape_A, const Transform2D &p_transform_A, const Vector2 &p_motion_A, const GodotShape2D *p_shape_B, const Transform2D &p_transform_B, const Vector2 &p_motion_B, CallbackResult p_result_callback, void *p_userdata, bool p_swap_result, Vector2 *r_sep_axis, real_t p_margin_A, real_t p_margin_B) {
 	_ConcaveCollisionInfo2D cinfo;
-	std::get<0>(cinfo) = &p_transform_A;
-	std::get<1>(cinfo) = p_shape_A;
-	std::get<2>(cinfo) = &p_transform_B;
-	std::get<3>(cinfo) = p_motion_A;
-	std::get<7>(cinfo) = p_result_callback;
-	std::get<8>(cinfo) = p_userdata;
-	std::get<9>(cinfo) = p_swap_result;
-	std::get<10>(cinfo) = false;
-	std::get<12>(cinfo) = 0;
-	std::get<13>(cinfo) = r_sep_axis;
-	std::get<5>(cinfo) = p_margin_A;
-	std::get<6>(cinfo) = p_margin_B;
+	cinfo.transform_A = &p_transform_A;
+	cinfo.shape_A = p_shape_A;
+	cinfo.transform_B = &p_transform_B;
+	cinfo.motion_A = p_motion_A;
+	cinfo.result_callback = p_result_callback;
+	cinfo.userdata = p_userdata;
+	cinfo.swap_result = p_swap_result;
+	cinfo.collided = false;
+	cinfo.collisions = 0;
+	cinfo.sep_axis = r_sep_axis;
+	cinfo.margin_A = p_margin_A;
+	cinfo.margin_B = p_margin_B;
 
-	std::get<11>(cinfo) = 0;
+	cinfo.aabb_tests = 0;
 
 	Transform2D rel_transform = p_transform_A;
 	rel_transform.columns[2] -= p_transform_B.get_origin();
@@ -5602,7 +5626,7 @@ bool GodotCollisionSolver2D::solve_concave(const GodotShape2D *p_shape_A, const 
 
 	p_shape_B->cull(local_aabb, concave_callback, &cinfo);
 
-	return std::get<10>(cinfo);
+	return cinfo.collided;
 }
 
 bool GodotCollisionSolver2D::solve(const GodotShape2D *p_shape_A, const Transform2D &p_transform_A, const Vector2 &p_motion_A, const GodotShape2D *p_shape_B, const Transform2D &p_transform_B, const Vector2 &p_motion_B, CallbackResult p_result_callback, void *p_userdata, Vector2 *r_sep_axis, real_t p_margin_A, real_t p_margin_B) {
@@ -7868,30 +7892,51 @@ namespace
 {
 using InstanceID = Pair<RID, RID>;
 using Occluder = Pair<Pair<PackedVector3Array, PackedInt32Array>, HashSet<InstanceID>>;
-using OccluderInstance = std::tuple<RID, LocalVector<uint32_t>, LocalVector<float>, Transform3D, bool, bool>;
+// Plain C Embree raycast occluder mesh instance state within a scenario.
+struct OccluderInstance
+{
+	RID occluder;
+	LocalVector<uint32_t> indices;
+	LocalVector<float> xformed_vertices;
+	Transform3D xform;
+	bool enabled = true;
+	bool removed = false;
+};
 static OccluderInstance make_occluder_instance()
 {
-	return OccluderInstance(RID(), LocalVector<uint32_t>(), LocalVector<float>(), Transform3D(), true, false);
+	return OccluderInstance();
 }
 
-using Scenario = std::tuple<Thread*, bool, bool, std::array<RTCScene, 2>, int, HashMap<RID, OccluderInstance>, HashSet<RID>, LocalVector<RID>, LocalVector<RID>>;
+// Plain C Embree raycast occlusion-culling scenario state and dirty instance queues.
+struct Scenario
+{
+	Thread* commit_thread = nullptr;
+	bool commit_done = true;
+	bool dirty = false;
+	RTCScene ebr_scene[2] = {nullptr, nullptr};
+	int current_scene_idx = 0;
+	HashMap<RID, OccluderInstance> instances;
+	HashSet<RID> dirty_instances;
+	LocalVector<RID> dirty_instances_array;
+	LocalVector<RID> removed_instances;
+};
 static Scenario make_scenario()
 {
-	return Scenario(nullptr, true, false, {nullptr, nullptr}, 0, {}, {}, {}, {});
+	return Scenario();
 }
 static void scenario_free(Scenario& r_s)
 {
-	if (std::get<0>(r_s)) {
-		if (std::get<0>(r_s)->is_started()) {
-			std::get<0>(r_s)->wait_to_finish();
+	if (r_s.commit_thread) {
+		if (r_s.commit_thread->is_started()) {
+			r_s.commit_thread->wait_to_finish();
 		}
-		memdelete(std::get<0>(r_s));
-		std::get<0>(r_s) = nullptr;
+		memdelete(r_s.commit_thread);
+		r_s.commit_thread = nullptr;
 	}
 	for (int i = 0; i < 2; i++) {
-		if (std::get<3>(r_s)[i]) {
-			rtcReleaseScene(std::get<3>(r_s)[i]);
-			std::get<3>(r_s)[i] = nullptr;
+		if (r_s.ebr_scene[i]) {
+			rtcReleaseScene(r_s.ebr_scene[i]);
+			r_s.ebr_scene[i] = nullptr;
 		}
 	}
 }
@@ -7900,7 +7945,16 @@ static void scenario_free(Scenario& r_s)
 namespace RaycastOcclusionCull
 {
 	using HZBuffer = RendererSceneOcclusionCull::HZBuffer;
-	using Data = std::tuple<RTCDevice, RID_PtrOwner<Occluder>, HashMap<RID, Scenario>, HashMap<RID, HZBuffer>, RSE::ViewportOcclusionCullingBuildQuality, bool>;
+	// Plain C Embree raycast occlusion-culling singleton state.
+	struct Data
+	{
+		RTCDevice ebr_device = nullptr;
+		RID_PtrOwner<Occluder> occluder_owner;
+		HashMap<RID, Scenario> scenarios;
+		HashMap<RID, HZBuffer> buffers;
+		RSE::ViewportOcclusionCullingBuildQuality build_quality = RSE::VIEWPORT_OCCLUSION_BUILD_QUALITY_MEDIUM;
+		bool jitter_enabled = false;
+	};
 
 	inline Data* data = nullptr;
 
@@ -8084,27 +8138,27 @@ RendererSceneOcclusionCull::HZBuffer::~HZBuffer()
 bool RaycastOcclusionCull::is_occluder(RID p_rid)
 {
 	ERR_FAIL_NULL_V(data, false);
-	return std::get<1>(*data).owns(p_rid);
+	return data->occluder_owner.owns(p_rid);
 }
 
 RID RaycastOcclusionCull::occluder_allocate()
 {
 	ERR_FAIL_NULL_V(data, RID());
-	return std::get<1>(*data).allocate_rid();
+	return data->occluder_owner.allocate_rid();
 }
 
 void RaycastOcclusionCull::occluder_initialize(RID p_occluder)
 {
 	ERR_FAIL_NULL(data);
 	Occluder* occluder = memnew(Occluder);
-	std::get<1>(*data).initialize_rid(p_occluder, occluder);
+	data->occluder_owner.initialize_rid(p_occluder, occluder);
 }
 
 void RaycastOcclusionCull::occluder_set_mesh(
 	RID p_occluder, const PackedVector3Array& p_vertices, const PackedInt32Array& p_indices)
 {
 	ERR_FAIL_NULL(data);
-	Occluder* occluder = std::get<1>(*data).get_or_null(p_occluder);
+	Occluder* occluder = data->occluder_owner.get_or_null(p_occluder);
 	ERR_FAIL_NULL(occluder);
 
 	occluder->first.first = p_vertices;
@@ -8113,13 +8167,13 @@ void RaycastOcclusionCull::occluder_set_mesh(
 	for (const InstanceID& E : occluder->second) {
 		RID scenario_rid = E.first;
 		RID instance_rid = E.second;
-		ERR_CONTINUE(!std::get<2>(*data).has(scenario_rid));
-		Scenario& scenario = std::get<2>(*data)[scenario_rid];
-		ERR_CONTINUE(!std::get<5>(scenario).has(instance_rid));
+		ERR_CONTINUE(!data->scenarios.has(scenario_rid));
+		Scenario& scenario = data->scenarios[scenario_rid];
+		ERR_CONTINUE(!scenario.instances.has(instance_rid));
 
-		if (!std::get<6>(scenario).has(instance_rid)) {
-			std::get<6>(scenario).insert(instance_rid);
-			std::get<7>(scenario).push_back(instance_rid);
+		if (!scenario.dirty_instances.has(instance_rid)) {
+			scenario.dirty_instances.insert(instance_rid);
+			scenario.dirty_instances_array.push_back(instance_rid);
 		}
 	}
 }
@@ -8127,99 +8181,99 @@ void RaycastOcclusionCull::occluder_set_mesh(
 void RaycastOcclusionCull::free_occluder(RID p_occluder)
 {
 	ERR_FAIL_NULL(data);
-	Occluder* occluder = std::get<1>(*data).get_or_null(p_occluder);
+	Occluder* occluder = data->occluder_owner.get_or_null(p_occluder);
 	ERR_FAIL_NULL(occluder);
 	memdelete(occluder);
-	std::get<1>(*data).free(p_occluder);
+	data->occluder_owner.free(p_occluder);
 }
 
 void RaycastOcclusionCull::add_scenario(RID p_scenario)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(std::get<2>(*data).has(p_scenario));
-	std::get<2>(*data)[p_scenario] = make_scenario();
+	ERR_FAIL_COND(data->scenarios.has(p_scenario));
+	data->scenarios[p_scenario] = make_scenario();
 }
 
 void RaycastOcclusionCull::remove_scenario(RID p_scenario)
 {
 	ERR_FAIL_NULL(data);
-	Scenario* scenario = std::get<2>(*data).getptr(p_scenario);
+	Scenario* scenario = data->scenarios.getptr(p_scenario);
 	ERR_FAIL_NULL(scenario);
 	scenario_free(*scenario);
-	std::get<2>(*data).erase(p_scenario);
+	data->scenarios.erase(p_scenario);
 }
 
 void RaycastOcclusionCull::scenario_set_instance(
 	RID p_scenario, RID p_instance, RID p_occluder, const Transform3D& p_xform, bool p_enabled)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(!std::get<2>(*data).has(p_scenario));
-	Scenario& scenario = std::get<2>(*data)[p_scenario];
+	ERR_FAIL_COND(!data->scenarios.has(p_scenario));
+	Scenario& scenario = data->scenarios[p_scenario];
 
-	if (!std::get<5>(scenario).has(p_instance)) {
-		std::get<5>(scenario)[p_instance] = make_occluder_instance();
+	if (!scenario.instances.has(p_instance)) {
+		scenario.instances[p_instance] = make_occluder_instance();
 	}
 
-	OccluderInstance& instance = std::get<5>(scenario)[p_instance];
+	OccluderInstance& instance = scenario.instances[p_instance];
 
 	bool changed = false;
 
-	if (std::get<5>(instance)) {
-		std::get<5>(instance) = false;
-		std::get<8>(scenario).erase(p_instance);
+	if (instance.removed) {
+		instance.removed = false;
+		scenario.removed_instances.erase(p_instance);
 		changed = true;
 	}
 
-	if (std::get<0>(instance) != p_occluder) {
-		Occluder* old_occluder = std::get<1>(*data).get_or_null(std::get<0>(instance));
+	if (instance.occluder != p_occluder) {
+		Occluder* old_occluder = data->occluder_owner.get_or_null(instance.occluder);
 		if (old_occluder) {
 			old_occluder->second.erase(InstanceID(p_scenario, p_instance));
 		}
 
-		std::get<0>(instance) = p_occluder;
+		instance.occluder = p_occluder;
 
 		if (p_occluder.is_valid()) {
-			Occluder* occluder = std::get<1>(*data).get_or_null(p_occluder);
+			Occluder* occluder = data->occluder_owner.get_or_null(p_occluder);
 			ERR_FAIL_NULL(occluder);
 			occluder->second.insert(InstanceID(p_scenario, p_instance));
 		}
 		changed = true;
 	}
 
-	if (std::get<3>(instance) != p_xform) {
-		std::get<3>(std::get<5>(scenario)[p_instance]) = p_xform;
+	if (instance.xform != p_xform) {
+		scenario.instances[p_instance].xform = p_xform;
 		changed = true;
 	}
 
-	if (std::get<4>(instance) != p_enabled) {
-		std::get<4>(instance) = p_enabled;
-		std::get<2>(scenario) = true;
+	if (instance.enabled != p_enabled) {
+		instance.enabled = p_enabled;
+		scenario.dirty = true;
 	}
 
-	if (changed && !std::get<6>(scenario).has(p_instance)) {
-		std::get<6>(scenario).insert(p_instance);
-		std::get<7>(scenario).push_back(p_instance);
-		std::get<2>(scenario) = true;
+	if (changed && !scenario.dirty_instances.has(p_instance)) {
+		scenario.dirty_instances.insert(p_instance);
+		scenario.dirty_instances_array.push_back(p_instance);
+		scenario.dirty = true;
 	}
 }
 
 void RaycastOcclusionCull::scenario_remove_instance(RID p_scenario, RID p_instance)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(!std::get<2>(*data).has(p_scenario));
-	Scenario& scenario = std::get<2>(*data)[p_scenario];
+	ERR_FAIL_COND(!data->scenarios.has(p_scenario));
+	Scenario& scenario = data->scenarios[p_scenario];
 
-	if (std::get<5>(scenario).has(p_instance)) {
-		OccluderInstance& instance = std::get<5>(scenario)[p_instance];
+	if (scenario.instances.has(p_instance)) {
+		OccluderInstance& instance = scenario.instances[p_instance];
 
-		if (!std::get<5>(instance)) {
-			Occluder* occluder = std::get<1>(*data).get_or_null(std::get<0>(instance));
+		if (!instance.removed) {
+			Occluder* occluder = data->occluder_owner.get_or_null(instance.occluder);
 			if (occluder) {
 				occluder->second.erase(InstanceID(p_scenario, p_instance));
 			}
 
-			std::get<8>(scenario).push_back(p_instance);
-			std::get<5>(instance) = true;
+			scenario.removed_instances.push_back(p_instance);
+			instance.removed = true;
 		}
 	}
 }
@@ -8227,35 +8281,35 @@ void RaycastOcclusionCull::scenario_remove_instance(RID p_scenario, RID p_instan
 void RaycastOcclusionCull::add_buffer(RID p_buffer)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(std::get<3>(*data).has(p_buffer));
-	std::get<3>(*data)[p_buffer];
+	ERR_FAIL_COND(data->buffers.has(p_buffer));
+	data->buffers[p_buffer];
 }
 
 void RaycastOcclusionCull::remove_buffer(RID p_buffer)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(!std::get<3>(*data).has(p_buffer));
-	std::get<3>(*data).erase(p_buffer);
+	ERR_FAIL_COND(!data->buffers.has(p_buffer));
+	data->buffers.erase(p_buffer);
 }
 
 void RaycastOcclusionCull::buffer_set_scenario(RID p_buffer, RID p_scenario)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(!std::get<3>(*data).has(p_buffer));
-	ERR_FAIL_COND(p_scenario.is_valid() && !std::get<2>(*data).has(p_scenario));
-	std::get<3>(*data)[p_buffer].scenario_rid = p_scenario;
+	ERR_FAIL_COND(!data->buffers.has(p_buffer));
+	ERR_FAIL_COND(p_scenario.is_valid() && !data->scenarios.has(p_scenario));
+	data->buffers[p_buffer].scenario_rid = p_scenario;
 }
 
 void RaycastOcclusionCull::buffer_set_size(RID p_buffer, const Vector2i& p_size)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(!std::get<3>(*data).has(p_buffer));
-	std::get<3>(*data)[p_buffer].resize(p_size);
+	ERR_FAIL_COND(!data->buffers.has(p_buffer));
+	data->buffers[p_buffer].resize(p_size);
 }
 
 Vector2 RaycastOcclusionCull::_get_jitter(const Rect2& p_viewport_rect, const Size2i& p_buffer_size)
 {
-	if (!data || !std::get<5>(*data)) {
+	if (!data || !data->jitter_enabled) {
 		return Vector2();
 	}
 
@@ -8320,17 +8374,18 @@ void RaycastOcclusionCull::buffer_update(RID p_buffer, const Transform3D& p_cam_
 	const Projection& p_cam_projection, bool p_cam_orthogonal)
 {
 	ERR_FAIL_NULL(data);
-	if (!std::get<3>(*data).has(p_buffer)) {
+	if (!data->buffers.has(p_buffer)) {
 		return;
 	}
 
-	HZBuffer& buffer = std::get<3>(*data)[p_buffer];
+	HZBuffer& buffer = data->buffers[p_buffer];
 
-	if (buffer.is_empty() || !std::get<2>(*data).has(buffer.scenario_rid)) {
+	if (buffer.is_empty() || !data->scenarios.has(buffer.scenario_rid)) {
 		return;
 	}
 
-	Scenario& scenario = std::get<2>(*data)[buffer.scenario_rid];
+	Scenario& scenario = data->scenarios[buffer.scenario_rid];
+	(void)scenario;
 
 	Rect2 vp_rect = _get_viewport_rect(p_cam_projection);
 	Vector2 bottom_left = vp_rect.position;
@@ -8348,30 +8403,30 @@ void RaycastOcclusionCull::buffer_update(RID p_buffer, const Transform3D& p_cam_
 RaycastOcclusionCull::HZBuffer* RaycastOcclusionCull::buffer_get_ptr(RID p_buffer)
 {
 	ERR_FAIL_NULL_V(data, nullptr);
-	if (!std::get<3>(*data).has(p_buffer)) {
+	if (!data->buffers.has(p_buffer)) {
 		return nullptr;
 	}
-	return &std::get<3>(*data)[p_buffer];
+	return &data->buffers[p_buffer];
 }
 
 RID RaycastOcclusionCull::buffer_get_debug_texture(RID p_buffer)
 {
 	ERR_FAIL_NULL_V(data, RID());
-	ERR_FAIL_COND_V(!std::get<3>(*data).has(p_buffer), RID());
-	return std::get<3>(*data)[p_buffer].get_debug_texture();
+	ERR_FAIL_COND_V(!data->buffers.has(p_buffer), RID());
+	return data->buffers[p_buffer].get_debug_texture();
 }
 
 void RaycastOcclusionCull::set_build_quality(RSE::ViewportOcclusionCullingBuildQuality p_quality)
 {
 	ERR_FAIL_NULL(data);
-	if (std::get<4>(*data) == p_quality) {
+	if (data->build_quality == p_quality) {
 		return;
 	}
 
-	std::get<4>(*data) = p_quality;
+	data->build_quality = p_quality;
 
-	for (KeyValue<RID, Scenario>& K : std::get<2>(*data)) {
-		std::get<2>(K.value) = true;
+	for (KeyValue<RID, Scenario>& K : data->scenarios) {
+		K.value.dirty = true;
 	}
 }
 
@@ -8384,16 +8439,16 @@ void RaycastOcclusionCull::_init_embree()
 #endif
 
 	String settings = vformat("threads=%d", MAX(1, OS::get_processor_count() - 2));
-	std::get<0>(*data) = rtcNewDevice(settings.utf8().ptr());
+	data->ebr_device = rtcNewDevice(settings.utf8().ptr());
 }
 
 void RaycastOcclusionCull::initialize()
 {
 	ERR_FAIL_COND(data != nullptr);
 	data = memnew(Data);
-	std::get<0>(*data) = nullptr;
-	std::get<4>(*data) = RSE::VIEWPORT_OCCLUSION_BUILD_QUALITY_MEDIUM;
-	std::get<5>(*data) = false;
+	data->ebr_device = nullptr;
+	data->build_quality = RSE::VIEWPORT_OCCLUSION_BUILD_QUALITY_MEDIUM;
+	data->jitter_enabled = false;
 	RendererSceneOcclusionCull::is_occluder = &RaycastOcclusionCull::is_occluder;
 	RendererSceneOcclusionCull::occluder_allocate = &RaycastOcclusionCull::occluder_allocate;
 	RendererSceneOcclusionCull::occluder_initialize = &RaycastOcclusionCull::occluder_initialize;
@@ -8421,15 +8476,15 @@ void RaycastOcclusionCull::finalize()
 
 	RendererSceneOcclusionCull::reset();
 
-	for (KeyValue<RID, Scenario>& K : std::get<2>(*data)) {
+	for (KeyValue<RID, Scenario>& K : data->scenarios) {
 		scenario_free(K.value);
 	}
-	std::get<2>(*data).clear();
-	std::get<3>(*data).clear();
+	data->scenarios.clear();
+	data->buffers.clear();
 
-	if (std::get<0>(*data) != nullptr) {
-		rtcReleaseDevice(std::get<0>(*data));
-		std::get<0>(*data) = nullptr;
+	if (data->ebr_device != nullptr) {
+		rtcReleaseDevice(data->ebr_device);
+		data->ebr_device = nullptr;
 	}
 
 	memdelete(data);

@@ -497,12 +497,12 @@ void TTSDriver::process_events() {
 				one_synth.Options().IncludeWordBoundaryMetadata(true);
 			}
 			if (ApiInformation::IsApiContractPresent(L"Windows.Foundation.UniversalApiContract", 5)) {
-				one_synth.Options().SpeakingRate(CLAMP(std::get<4>(message), 0.5, 6.0));
-				one_synth.Options().AudioPitch(CLAMP(std::get<3>(message), 0.0, 2.0));
-				one_synth.Options().AudioVolume(CLAMP((double)std::get<2>(message) / 100.0, 0.0, 1.0));
+				one_synth.Options().SpeakingRate(CLAMP(message.rate, 0.5, 6.0));
+				one_synth.Options().AudioPitch(CLAMP(message.pitch, 0.0, 2.0));
+				one_synth.Options().AudioVolume(CLAMP((double)message.volume / 100.0, 0.0, 1.0));
 			}
 
-			winrt::hstring name = winrt::hstring((const wchar_t *)std::get<1>(message).utf16().get_data());
+			winrt::hstring name = winrt::hstring((const wchar_t *)message.voice.utf16().get_data());
 			IVectorView<VoiceInformation> voices = SpeechSynthesizer::AllVoices();
 			for (uint32_t i = 0; i < voices.Size(); i++) {
 				VoiceInformation voice = voices.GetAt(i);
@@ -512,7 +512,7 @@ void TTSDriver::process_events() {
 				}
 			}
 
-			string = std::get<0>(message).utf16();
+			string = message.text.utf16();
 			winrt::hstring text = winrt::hstring((const wchar_t *)string.get_data());
 			SpeechSynthesisStream stream = one_synth.SynthesizeTextToStreamAsync(text).get();
 
@@ -564,11 +564,11 @@ void TTSDriver::process_events() {
 				});
 			}
 			media->AutoPlay(true);
-			id = std::get<5>(message);
+			id = message.id;
 			update_requested = false;
 			paused = false;
 			media->Play();
-			DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, std::get<5>(message));
+			DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, message.id);
 			queue.pop_front();
 		}
 		return;
@@ -579,8 +579,8 @@ void TTSDriver::process_events() {
 
 		String text;
 		DWORD flags = SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_XML;
-		String pitch_tag = String("<pitch absmiddle=\"") + String::num_int64(std::get<3>(message) * 10 - 10, 10) + String("\">");
-		text = pitch_tag + std::get<0>(message) + String("</pitch>");
+		String pitch_tag = String("<pitch absmiddle=\"") + String::num_int64(message.pitch * 10 - 10, 10) + String("\">");
+		text = pitch_tag + message.text + String("</pitch>");
 
 		IEnumSpObjectTokens *cpEnum;
 		ISpObjectToken *cpVoiceToken;
@@ -598,7 +598,7 @@ void TTSDriver::process_events() {
 						wchar_t *w_id = nullptr;
 						hr = cpEnum->Next(1, &cpVoiceToken, nullptr);
 						cpVoiceToken->GetId(&w_id);
-						if (String::utf16((const char16_t *)w_id) == std::get<1>(message)) {
+						if (String::utf16((const char16_t *)w_id) == message.voice) {
 							synth->SetVoice(cpVoiceToken);
 							cpVoiceToken->Release();
 							break;
@@ -614,10 +614,10 @@ void TTSDriver::process_events() {
 		UTData ut;
 		ut.first = text.utf16();
 		ut.second.first = pitch_tag.length();
-		ut.second.second = std::get<5>(message);
+		ut.second.second = message.id;
 
-		synth->SetVolume(std::get<2>(message));
-		synth->SetRate(10.f * std::log10(std::get<4>(message)) / std::log10(3.f));
+		synth->SetVolume(message.volume);
+		synth->SetRate(10.f * std::log10(message.rate) / std::log10(3.f));
 		synth->Speak((LPCWSTR)ut.first.get_data(), flags, &stream_number);
 
 		ids[(uint32_t)stream_number] = ut;
@@ -735,12 +735,12 @@ void TTSDriver::speak(const String &p_text, const String &p_voice, int p_volume,
 		return;
 	}
 	TTSUtterance message = make_tts_utterance();
-	std::get<0>(message) = p_text;
-	std::get<1>(message) = p_voice;
-	std::get<2>(message) = CLAMP(p_volume, 0, 100);
-	std::get<3>(message) = CLAMP(p_pitch, 0.f, 2.f);
-	std::get<4>(message) = CLAMP(p_rate, 0.1f, 10.f);
-	std::get<5>(message) = p_utterance_id;
+	message.text = p_text;
+	message.voice = p_voice;
+	message.volume = CLAMP(p_volume, 0, 100);
+	message.pitch = CLAMP(p_pitch, 0.f, 2.f);
+	message.rate = CLAMP(p_rate, 0.1f, 10.f);
+	message.id = p_utterance_id;
 	queue.push_back(message);
 
 	if (is_paused()) {
@@ -787,7 +787,7 @@ void TTSDriver::stop() {
 #ifdef WINRT_ENABLED
 	if (mode == MODE_ONECORE) {
 		for (TTSUtterance &message : queue) {
-			DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, std::get<5>(message));
+			DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, message.id);
 		}
 		queue.clear();
 		_dispose_current(false, true);
@@ -803,7 +803,7 @@ void TTSDriver::stop() {
 		ids.erase(current_stream);
 	}
 	for (TTSUtterance &message : queue) {
-		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, std::get<5>(message));
+		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, message.id);
 	}
 	queue.clear();
 	synth->Speak(nullptr, SPF_PURGEBEFORESPEAK, nullptr);

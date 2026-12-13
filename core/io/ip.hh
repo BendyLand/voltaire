@@ -4568,7 +4568,12 @@ Vector3 Projection::xform(const Vector3 &p_vec3) const {
 // it. This is achieved through copy-on-write (CoW).
 class [[nodiscard]] _WARN_UNUSED_ NodePath
 {
-	using Data = std::tuple<SafeRefCount, Vector<String>, Vector<String>, String, String, bool, bool, uint32_t>;
+	// Copy-on-write plain C storage for parsed NodePath names, subnames, and cached hash.
+	struct Data {
+		SafeRefCount refcount; Vector<String> path; Vector<String> subpath;
+		String concatenated_path; String concatenated_subpath;
+		bool absolute = false; bool hash_cache_valid = false; uint32_t hash_cache = 0;
+	};
 
 	mutable Data* data = nullptr;
 	void unref();
@@ -4602,10 +4607,10 @@ public:
 		if (!data) {
 			return 0;
 		}
-		if (!std::get<6>(*data)) {
+		if (!data->hash_cache_valid) {
 			_update_hash_cache();
 		}
-		return std::get<7>(*data);
+		return data->hash_cache;
 	}
 
 	explicit operator String() const;
@@ -9260,7 +9265,12 @@ namespace ResourceUID
 	String get_cache_file();
 	using Cache = Pair<CharString, bool>;
 
-	using Data = std::tuple<Mutex, HashMap<ID, Cache>, bool, HashMap<CharString, ID>, uint32_t, bool, bool>;
+	// Plain C registry state mapping 64-bit ResourceUIDs to cached UTF-8 resource paths.
+	struct Data {
+		Mutex mutex; HashMap<ID, Cache> unique_ids; bool reverse_cache_enabled = false;
+		HashMap<CharString, ID> reverse_cache; uint32_t cache_entries = 0;
+		bool changed = false; bool initialized = false;
+	};
 
 	inline Data* data = nullptr;
 	void initialize();
@@ -9294,7 +9304,7 @@ namespace ResourceUID
 	inline void enable_reverse_cache()
 	{
 		if (data) {
-			std::get<2>(*data) = true;
+			data->reverse_cache_enabled = true;
 		}
 	}
 

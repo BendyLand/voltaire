@@ -771,9 +771,8 @@ RBSet<TerrainConstraint> TileMapLayer::_get_terrain_constraints_from_painted_cel
 			TileMapCell neighbor_cell = get_cell(E_overlapping.key);
 			if (neighbor_cell._i16[0] != TileSet::INVALID_SOURCE) {
 				Ref<TileSetSource> source = tile_set->get_source(neighbor_cell._i16[0]);
-				Ref<TileSetAtlasSource> atlas_source = source;
-				if (atlas_source.is_valid()) {
-					TileData* tile_data = atlas_source->get_tile_data(
+				if (source.is_valid() && source->get_source_kind() == TileSetSource::KIND_ATLAS) {
+					TileData* tile_data = source->get_tile_data(
 						neighbor_cell.get_atlas_coords(), neighbor_cell._i16[3]);
 					if (tile_data && tile_data->get_terrain_set() == p_terrain_set) {
 						neighbor_tile_data = tile_data;
@@ -816,10 +815,9 @@ RBSet<TerrainConstraint> TileMapLayer::_get_terrain_constraints_from_painted_cel
 		TileMapCell cell = get_cell(E_coords);
 		if (cell._i16[0] != TileSet::INVALID_SOURCE) {
 			Ref<TileSetSource> source = tile_set->get_source(cell._i16[0]);
-			Ref<TileSetAtlasSource> atlas_source = source;
-			if (atlas_source.is_valid()) {
+			if (source.is_valid() && source->get_source_kind() == TileSetSource::KIND_ATLAS) {
 				tile_data =
-					atlas_source->get_tile_data(cell.get_atlas_coords(), cell._i16[3]);
+					source->get_tile_data(cell.get_atlas_coords(), cell._i16[3]);
 			}
 		}
 
@@ -1035,10 +1033,9 @@ HashMap<Vector2i, TileSet::TerrainsPattern> TileMapLayer::terrain_fill_connect(
 			TileMapCell cell = get_cell(coords);
 			if (cell._i16[0] != TileSet::INVALID_SOURCE) {
 				Ref<TileSetSource> source = tile_set->get_source(cell._i16[0]);
-				Ref<TileSetAtlasSource> atlas_source = source;
-				if (atlas_source.is_valid()) {
+				if (source.is_valid() && source->get_source_kind() == TileSetSource::KIND_ATLAS) {
 					tile_data =
-						atlas_source->get_tile_data(cell.get_atlas_coords(), cell._i16[3]);
+						source->get_tile_data(cell.get_atlas_coords(), cell._i16[3]);
 				}
 			}
 
@@ -1417,8 +1414,8 @@ TileData* TileMapLayer::get_cell_tile_data(const Vector2i& p_coords) const
 		return nullptr;
 	}
 
-	Ref<TileSetAtlasSource> source = tile_set->get_source(source_id);
-	if (source.is_valid()) {
+	Ref<TileSetSource> source = tile_set->get_source(source_id);
+	if (source.is_valid() && source->get_source_kind() == TileSetSource::KIND_ATLAS) {
 		return source->get_tile_data(
 			get_cell_atlas_coords(p_coords), get_cell_alternative_tile(p_coords));
 	}
@@ -2815,6 +2812,7 @@ public:
 
 PhysicsBody2D::PhysicsBody2D(BodyMode p_mode) :
 		mode(p_mode) {
+	node_type_flags |= NODE_FLAG_PHYSICS_BODY_2D;
 	collision_state.init(false, PS2DE::BODY_MODE_STATIC);
 	set_notify_transform(true);
 	_apply_server_body_mode();
@@ -2994,14 +2992,14 @@ Vector2 PhysicsBody2D::get_gravity() const {
 
 void PhysicsBody2D::add_collision_exception_with(Node *rp_node) {
 	ERR_FAIL_NULL(rp_node);
-	PhysicsBody2D *other = dynamic_cast<PhysicsBody2D *>(rp_node);
+	PhysicsBody2D *other = node_as_physics_body_2d(rp_node);
 	ERR_FAIL_NULL_MSG(other, "Collision exception target must be a PhysicsBody2D.");
 	PhysicsServer2D::body_add_collision_exception(get_rid(), other->get_rid());
 }
 
 void PhysicsBody2D::remove_collision_exception_with(Node *rp_node) {
 	ERR_FAIL_NULL(rp_node);
-	PhysicsBody2D *other = dynamic_cast<PhysicsBody2D *>(rp_node);
+	PhysicsBody2D *other = node_as_physics_body_2d(rp_node);
 	ERR_FAIL_NULL_MSG(other, "Collision exception target must be a PhysicsBody2D.");
 	PhysicsServer2D::body_remove_collision_exception(get_rid(), other->get_rid());
 }
@@ -4047,7 +4045,7 @@ void CollisionShape2D::_update_in_shape_owner(bool p_xform_only) {
 void CollisionShape2D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_PARENTED: {
-			Node2D *parent_2d = dynamic_cast<Node2D *>(get_parent());
+			Node2D *parent_2d = node_as_node_2d(get_parent());
 			collision_state = parent_2d ? parent_2d->get_collision_state_2d() : nullptr;
 			if (collision_state) {
 				owner_id = collision_state->create_shape_owner(this);
@@ -4174,6 +4172,7 @@ bool CollisionShape2D::_property_can_revert(const String &p_name) const {
 #endif // DEBUG_ENABLED
 
 CollisionShape2D::CollisionShape2D() {
+	node_type_flags |= NODE_FLAG_COLLISION_SHAPE_2D;
 	set_notify_local_transform(true);
 	set_hide_clip_children(true);
 	debug_color = _get_default_debug_color();
@@ -4296,7 +4295,7 @@ void CollisionPolygon2D::_update_in_shape_owner(bool p_xform_only) {
 void CollisionPolygon2D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_PARENTED: {
-			Node2D *parent_2d = dynamic_cast<Node2D *>(get_parent());
+			Node2D *parent_2d = node_as_node_2d(get_parent());
 			collision_state = parent_2d ? parent_2d->get_collision_state_2d() : nullptr;
 			if (collision_state) {
 				owner_id = collision_state->create_shape_owner(this);
@@ -5071,8 +5070,8 @@ void Joint2D::_update_joint(bool p_only_free) {
 	Node *node_a = a.is_empty() ? nullptr : get_node_or_null(a);
 	Node *node_b = b.is_empty() ? nullptr : get_node_or_null(b);
 
-	PhysicsBody2D *body_a = dynamic_cast<PhysicsBody2D *>(node_a);
-	PhysicsBody2D *body_b = dynamic_cast<PhysicsBody2D *>(node_b);
+	PhysicsBody2D *body_a = node_as_physics_body_2d(node_a);
+	PhysicsBody2D *body_b = node_as_physics_body_2d(node_b);
 
 	if (!body_a && body_b) {
 		SWAP(body_a, body_b);

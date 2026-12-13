@@ -415,9 +415,17 @@ protected:
 
 	Vector3 scale = Vector3(1, 1, 1);
 
+	// Plain C child collision shape slot with unscaled transform, decomposed scale, and disabled flag.
+	struct ShapeInstance {
+		JoltShape3D *shape = nullptr;
+		Transform3D transform;
+		Vector3 scale = Vector3(1, 1, 1);
+		bool disabled = false;
+	};
+
 	JPH::ShapeRefC jolt_shape;
 	JPH::ShapeRefC previous_jolt_shape;
-	LocalVector<std::tuple<JoltShape3D *, Transform3D, Vector3, bool>> shapes;
+	LocalVector<ShapeInstance> shapes;
 
 	JPH::BodyCreationSettings *jolt_settings = nullptr;
 
@@ -730,7 +738,19 @@ class JoltBody3D final : public JoltObject3D {
 public:
 	typedef PS3DE::BodyDampMode DampMode;
 
-	using Contact = std::tuple<Vector3, Vector3, Vector3, Vector3, Vector3, Vector3, RID, float, int, int>;
+	// Plain C recorded body collision contact snapshot exposed via PhysicsDirectBodyState3D.
+	struct Contact {
+		Vector3 normal;
+		Vector3 position;
+		Vector3 collider_position;
+		Vector3 velocity;
+		Vector3 collider_velocity;
+		Vector3 impulse;
+		RID collider_rid;
+		float depth = 0.0f;
+		int shape_index = 0;
+		int collider_shape_index = 0;
+	};
 
 private:
 	friend class JoltBodyActivationListener3D;
@@ -1364,7 +1384,15 @@ class JoltContactListener3D final : public JPH::ContactListener, public JPH::Sof
 		}
 	};
 
-	using Contact = std::tuple<Vector3, Vector3, Vector3, Vector3, Vector3, Vector3>;
+	// Plain C per-body manifold contact point queued by the worker thread contact listener.
+	struct Contact {
+		Vector3 point_self;
+		Vector3 point_other;
+		Vector3 normal;
+		Vector3 velocity_self;
+		Vector3 velocity_other;
+		Vector3 impulse;
+	};
 
 	typedef LocalVector<Contact> Contacts;
 
@@ -3243,8 +3271,8 @@ JoltObject3D::JoltObject3D(ObjectType p_object_type) :
 
 JoltObject3D::~JoltObject3D() {
 	for (uint32_t i = 0; i < shapes.size(); i++) {
-		if (std::get<0>(shapes[i])) {
-			std::get<0>(shapes[i])->remove_owner(this);
+		if (shapes[i].shape) {
+			shapes[i].shape->remove_owner(this);
 		}
 	}
 	shapes.clear();
@@ -3438,15 +3466,15 @@ void JoltObject3D::set_shape_transform(int p_index, Transform3D p_transform) {
 	ERR_FAIL_INDEX(p_index, (int)shapes.size());
 	Vector3 new_scale;
 	JoltMath::decompose(p_transform, new_scale);
-	std::get<1>(shapes[p_index]) = p_transform;
-	std::get<2>(shapes[p_index]) = new_scale;
+	shapes[p_index].transform = p_transform;
+	shapes[p_index].scale = new_scale;
 	_shapes_changed();
 }
 
 void JoltObject3D::set_shape(int p_index, JoltShape3D *p_shape) {
 	ERR_FAIL_INDEX(p_index, (int)shapes.size());
 	ERR_FAIL_NULL(p_shape);
-	JoltShape3D *prev = std::get<0>(shapes[p_index]);
+	JoltShape3D *prev = shapes[p_index].shape;
 	if (prev == p_shape) {
 		return;
 	}
@@ -3454,23 +3482,23 @@ void JoltObject3D::set_shape(int p_index, JoltShape3D *p_shape) {
 		prev->remove_owner(this);
 	}
 	p_shape->add_owner(this);
-	std::get<0>(shapes[p_index]) = p_shape;
+	shapes[p_index].shape = p_shape;
 	_shapes_changed();
 }
 
 void JoltObject3D::set_shape_disabled(int p_index, bool p_disabled) {
 	ERR_FAIL_INDEX(p_index, (int)shapes.size());
-	if (std::get<3>(shapes[p_index]) == p_disabled) {
+	if (shapes[p_index].disabled == p_disabled) {
 		return;
 	}
-	std::get<3>(shapes[p_index]) = p_disabled;
+	shapes[p_index].disabled = p_disabled;
 	_shapes_changed();
 }
 
 void JoltObject3D::remove_shape(int p_index) {
 	ERR_FAIL_INDEX(p_index, (int)shapes.size());
-	if (std::get<0>(shapes[p_index])) {
-		std::get<0>(shapes[p_index])->remove_owner(this);
+	if (shapes[p_index].shape) {
+		shapes[p_index].shape->remove_owner(this);
 	}
 	shapes.remove_at(p_index);
 	_shapes_changed();
@@ -3478,29 +3506,29 @@ void JoltObject3D::remove_shape(int p_index) {
 
 Transform3D JoltObject3D::get_shape_transform_unscaled(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)shapes.size(), Transform3D());
-	return std::get<1>(shapes[p_index]);
+	return shapes[p_index].transform;
 }
 
 Transform3D JoltObject3D::get_shape_transform_scaled(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)shapes.size(), Transform3D());
-	Transform3D xform = std::get<1>(shapes[p_index]);
+	Transform3D xform = shapes[p_index].transform;
 	xform.origin *= scale;
 	return xform;
 }
 
 Vector3 JoltObject3D::get_shape_scale(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)shapes.size(), Vector3(1, 1, 1));
-	return std::get<2>(shapes[p_index]);
+	return shapes[p_index].scale;
 }
 
 bool JoltObject3D::is_shape_disabled(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)shapes.size(), true);
-	return std::get<3>(shapes[p_index]);
+	return shapes[p_index].disabled;
 }
 
 JoltShape3D *JoltObject3D::get_shape(int p_index) const {
 	ERR_FAIL_INDEX_V(p_index, (int)shapes.size(), nullptr);
-	return std::get<0>(shapes[p_index]);
+	return shapes[p_index].shape;
 }
 
 void JoltObject3D::clear_shapes() {
@@ -3508,8 +3536,8 @@ void JoltObject3D::clear_shapes() {
 		return;
 	}
 	for (uint32_t i = 0; i < shapes.size(); i++) {
-		if (std::get<0>(shapes[i])) {
-			std::get<0>(shapes[i])->remove_owner(this);
+		if (shapes[i].shape) {
+			shapes[i].shape->remove_owner(this);
 		}
 	}
 	shapes.clear();
@@ -3521,14 +3549,19 @@ void JoltObject3D::add_shape(JoltShape3D *p_shape, Transform3D p_transform, bool
 	Vector3 shape_scale;
 	JoltMath::decompose(p_transform, shape_scale);
 	p_shape->add_owner(this);
-	shapes.push_back(std::make_tuple(p_shape, p_transform, shape_scale, p_disabled));
+	ShapeInstance shape_inst;
+	shape_inst.shape = p_shape;
+	shape_inst.transform = p_transform;
+	shape_inst.scale = shape_scale;
+	shape_inst.disabled = p_disabled;
+	shapes.push_back(shape_inst);
 	_shapes_changed();
 }
 
 JPH::ShapeRefC JoltObject3D::_try_build_shape(bool p_optimize_compound) {
 	LocalVector<uint32_t> active_indices;
 	for (uint32_t i = 0; i < shapes.size(); i++) {
-		if (!std::get<3>(shapes[i]) && std::get<0>(shapes[i]) != nullptr) {
+		if (!shapes[i].disabled && shapes[i].shape != nullptr) {
 			active_indices.push_back(i);
 		}
 	}
@@ -3536,17 +3569,17 @@ JPH::ShapeRefC JoltObject3D::_try_build_shape(bool p_optimize_compound) {
 		return JPH::ShapeRefC();
 	}
 	auto build_subshape = [&](uint32_t idx, Transform3D &r_xform) -> JPH::ShapeRefC {
-		JoltShape3D *sh = std::get<0>(shapes[idx]);
+		JoltShape3D *sh = shapes[idx].shape;
 		JPH::ShapeRefC built = sh->try_build();
 		if (built == nullptr) {
 			return JPH::ShapeRefC();
 		}
-		Vector3 total_scale = scale * std::get<2>(shapes[idx]);
+		Vector3 total_scale = scale * shapes[idx].scale;
 		if (!total_scale.is_equal_approx(Vector3(1, 1, 1))) {
 			built = JoltShape3D::with_scale(built, JoltShape3D::make_scale_valid(built, total_scale));
 		}
 		built = JoltShape3D::with_user_data(built, idx);
-		r_xform = std::get<1>(shapes[idx]);
+		r_xform = shapes[idx].transform;
 		r_xform.origin *= scale;
 		return built;
 	};
@@ -3595,8 +3628,8 @@ JPH::ShapeRefC JoltObject3D::_try_build_shape(bool p_optimize_compound) {
 
 void JoltObject3D::remove_shape(const JoltShape3D *p_shape) {
 	for (int i = (int)shapes.size() - 1; i >= 0; i--) {
-		if (std::get<0>(shapes[i]) == p_shape) {
-			std::get<0>(shapes[i])->remove_owner(this);
+		if (shapes[i].shape == p_shape) {
+			shapes[i].shape->remove_owner(this);
 			shapes.remove_at(i);
 		}
 	}
@@ -5435,55 +5468,55 @@ int PhysicsDirectBodyState3D::get_contact_count() const {
 Vector3 PhysicsDirectBodyState3D::get_contact_local_position(int p_contact_idx) const {
 	ERR_FAIL_NULL_V(body, Vector3());
 	ERR_FAIL_INDEX_V(p_contact_idx, (int)body->get_contact_count(), Vector3());
-	return std::get<1>(body->get_contact(p_contact_idx));
+	return body->get_contact(p_contact_idx).position;
 }
 
 Vector3 PhysicsDirectBodyState3D::get_contact_local_normal(int p_contact_idx) const {
 	ERR_FAIL_NULL_V(body, Vector3());
 	ERR_FAIL_INDEX_V(p_contact_idx, (int)body->get_contact_count(), Vector3());
-	return std::get<0>(body->get_contact(p_contact_idx));
+	return body->get_contact(p_contact_idx).normal;
 }
 
 Vector3 PhysicsDirectBodyState3D::get_contact_impulse(int p_contact_idx) const {
 	ERR_FAIL_NULL_V(body, Vector3());
 	ERR_FAIL_INDEX_V(p_contact_idx, (int)body->get_contact_count(), Vector3());
-	return std::get<5>(body->get_contact(p_contact_idx));
+	return body->get_contact(p_contact_idx).impulse;
 }
 
 int PhysicsDirectBodyState3D::get_contact_local_shape(int p_contact_idx) const {
 	ERR_FAIL_NULL_V(body, 0);
 	ERR_FAIL_INDEX_V(p_contact_idx, (int)body->get_contact_count(), 0);
-	return std::get<8>(body->get_contact(p_contact_idx));
+	return body->get_contact(p_contact_idx).shape_index;
 }
 
 Vector3 PhysicsDirectBodyState3D::get_contact_local_velocity_at_position(int p_contact_idx) const {
 	ERR_FAIL_NULL_V(body, Vector3());
 	ERR_FAIL_INDEX_V(p_contact_idx, (int)body->get_contact_count(), Vector3());
-	return std::get<3>(body->get_contact(p_contact_idx));
+	return body->get_contact(p_contact_idx).velocity;
 }
 
 RID PhysicsDirectBodyState3D::get_contact_collider(int p_contact_idx) const {
 	ERR_FAIL_NULL_V(body, RID());
 	ERR_FAIL_INDEX_V(p_contact_idx, (int)body->get_contact_count(), RID());
-	return std::get<6>(body->get_contact(p_contact_idx));
+	return body->get_contact(p_contact_idx).collider_rid;
 }
 
 Vector3 PhysicsDirectBodyState3D::get_contact_collider_position(int p_contact_idx) const {
 	ERR_FAIL_NULL_V(body, Vector3());
 	ERR_FAIL_INDEX_V(p_contact_idx, (int)body->get_contact_count(), Vector3());
-	return std::get<2>(body->get_contact(p_contact_idx));
+	return body->get_contact(p_contact_idx).collider_position;
 }
 
 int PhysicsDirectBodyState3D::get_contact_collider_shape(int p_contact_idx) const {
 	ERR_FAIL_NULL_V(body, 0);
 	ERR_FAIL_INDEX_V(p_contact_idx, (int)body->get_contact_count(), 0);
-	return std::get<9>(body->get_contact(p_contact_idx));
+	return body->get_contact(p_contact_idx).collider_shape_index;
 }
 
 Vector3 PhysicsDirectBodyState3D::get_contact_collider_velocity_at_position(int p_contact_idx) const {
 	ERR_FAIL_NULL_V(body, Vector3());
 	ERR_FAIL_INDEX_V(p_contact_idx, (int)body->get_contact_count(), Vector3());
-	return std::get<4>(body->get_contact(p_contact_idx));
+	return body->get_contact(p_contact_idx).collider_velocity;
 }
 
 real_t PhysicsDirectBodyState3D::get_step() const {
@@ -6072,21 +6105,21 @@ bool JoltContactListener3D::_try_add_contacts(const JPH::Body &p_jolt_body1, con
 		const JPH::Vec3 combined_impulse = contact_impulse + friction_impulse1 + friction_impulse2;
 
 		Contact contact1;
-		std::get<0>(contact1) = to_godot(world_point1);
-		std::get<1>(contact1) = to_godot(world_point2);
-		std::get<2>(contact1) = to_godot(-p_manifold.mWorldSpaceNormal);
-		std::get<3>(contact1) = to_godot(velocity1);
-		std::get<4>(contact1) = to_godot(velocity2);
-		std::get<5>(contact1) = to_godot(-combined_impulse);
+		contact1.point_self = to_godot(world_point1);
+		contact1.point_other = to_godot(world_point2);
+		contact1.normal = to_godot(-p_manifold.mWorldSpaceNormal);
+		contact1.velocity_self = to_godot(velocity1);
+		contact1.velocity_other = to_godot(velocity2);
+		contact1.impulse = to_godot(-combined_impulse);
 		manifold.first.first.push_back(contact1);
 
 		Contact contact2;
-		std::get<0>(contact2) = to_godot(world_point2);
-		std::get<1>(contact2) = to_godot(world_point1);
-		std::get<2>(contact2) = to_godot(p_manifold.mWorldSpaceNormal);
-		std::get<3>(contact2) = to_godot(velocity2);
-		std::get<4>(contact2) = to_godot(velocity1);
-		std::get<5>(contact2) = to_godot(combined_impulse);
+		contact2.point_self = to_godot(world_point2);
+		contact2.point_other = to_godot(world_point1);
+		contact2.normal = to_godot(p_manifold.mWorldSpaceNormal);
+		contact2.velocity_self = to_godot(velocity2);
+		contact2.velocity_other = to_godot(velocity1);
+		contact2.impulse = to_godot(combined_impulse);
 		manifold.first.second.push_back(contact2);
 	}
 
@@ -6309,11 +6342,11 @@ void JoltContactListener3D::_flush_contacts() {
 		const int shape_index2 = body2->find_shape_index(shape_pair.GetSubShapeID2());
 
 		for (const Contact &contact : manifold.first.first) {
-			body1->add_contact(body2, manifold.second, shape_index1, shape_index2, std::get<2>(contact), std::get<0>(contact), std::get<1>(contact), std::get<3>(contact), std::get<4>(contact), std::get<5>(contact));
+			body1->add_contact(body2, manifold.second, shape_index1, shape_index2, contact.normal, contact.point_self, contact.point_other, contact.velocity_self, contact.velocity_other, contact.impulse);
 		}
 
 		for (const Contact &contact : manifold.first.second) {
-			body2->add_contact(body1, manifold.second, shape_index2, shape_index1, std::get<2>(contact), std::get<0>(contact), std::get<1>(contact), std::get<3>(contact), std::get<4>(contact), std::get<5>(contact));
+			body2->add_contact(body1, manifold.second, shape_index2, shape_index1, contact.normal, contact.point_self, contact.point_other, contact.velocity_self, contact.velocity_other, contact.impulse);
 		}
 
 		manifold.first.first.clear();

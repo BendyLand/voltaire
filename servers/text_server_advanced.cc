@@ -1484,10 +1484,22 @@ struct TextServer::AdvancedState
 		return FontTexturePosition(p_id, xx, r_shelf.position.y);
 	}
 
-	using ShelfPackTexture = std::tuple<int32_t, int32_t, Ref<Image>, Ref<ImageTexture>, bool, List<Shelf>>;
+	// Plain C shelf-packed glyph atlas texture page and shelf occupancy list.
+	struct ShelfPackTexture
+	{
+		int32_t texture_w = 1024;
+		int32_t texture_h = 1024;
+		Ref<Image> image;
+		Ref<ImageTexture> texture;
+		bool dirty = true;
+		List<Shelf> shelves;
+	};
 	static _FORCE_INLINE_ ShelfPackTexture make_shelf_pack_texture(int32_t p_w = 1024, int32_t p_h = 1024)
 	{
-		return ShelfPackTexture(p_w, p_h, Ref<Image>(), Ref<ImageTexture>(), true, List<Shelf>());
+		ShelfPackTexture tex;
+		tex.texture_w = p_w;
+		tex.texture_h = p_h;
+		return tex;
 	}
 	static FontTexturePosition _shelf_pack_rect(ShelfPackTexture& r_tex, int32_t p_id, int32_t p_h, int32_t p_w)
 	{
@@ -1496,7 +1508,7 @@ struct TextServer::AdvancedState
 		Shelf* best_shelf = nullptr;
 		int32_t best_waste = std::numeric_limits<std::int32_t>::max();
 
-		for (Shelf& E : std::get<5>(r_tex)) {
+		for (Shelf& E : r_tex.shelves) {
 			y += E.size.y;
 			if (p_w > E.size.x) {
 				continue;
@@ -1518,17 +1530,26 @@ struct TextServer::AdvancedState
 		if (best_shelf) {
 			return _alloc_shelf(*best_shelf, p_id, p_w, p_h);
 		}
-		if (p_h <= (std::get<1>(r_tex) - y) && p_w <= std::get<0>(r_tex)) {
-			List<Shelf>::Element* E = std::get<5>(r_tex).push_back(Shelf(0, y, std::get<0>(r_tex), p_h));
+		if (p_h <= (r_tex.texture_h - y) && p_w <= r_tex.texture_w) {
+			List<Shelf>::Element* E = r_tex.shelves.push_back(Shelf(0, y, r_tex.texture_w, p_h));
 			return _alloc_shelf(E->get(), p_id, p_w, p_h);
 		}
 		return FontTexturePosition(-1, 0, 0);
 	}
 
-	using FontGlyph = std::tuple<bool, int, Rect2, Rect2, Vector2, bool>;
+	// Plain C cached glyph metrics, atlas page index, and UV/pixel rects.
+	struct FontGlyph
+	{
+		bool found = false;
+		int texture_idx = -1;
+		Rect2 rect;
+		Rect2 uv_rect;
+		Vector2 advance;
+		bool fix_edge = false;
+	};
 	static _FORCE_INLINE_ FontGlyph make_font_glyph()
 	{
-		return FontGlyph(false, -1, Rect2(), Rect2(), Vector2(), false);
+		return FontGlyph();
 	}
 
 	struct FontAdvanced;
@@ -1786,10 +1807,19 @@ struct TextServer::AdvancedState
 	}
 
 
-	using TextRun = std::tuple<Vector2i, Vector2i, RID, int, bool, int64_t>;
+	// Plain C contiguous shaped glyph run sharing font, size, direction, and span index.
+	struct TextRun
+	{
+		Vector2i range;
+		Vector2i glyph_range;
+		RID font_rid;
+		int font_size = 0;
+		bool rtl = false;
+		int64_t span_idx = -1;
+	};
 	static TextRun make_text_run()
 	{
-		return TextRun(Vector2i(), Vector2i(), RID(), 0, false, -1);
+		return TextRun();
 	}
 
 	struct ShapedTextDataAdvanced
@@ -1807,7 +1837,14 @@ struct TextServer::AdvancedState
 		TextServer::Direction direction = DIRECTION_LTR; // Desired text direction.
 		TextServer::Orientation orientation = ORIENTATION_HORIZONTAL;
 
-		using Span = std::tuple<int, int, int, String>;
+		// Plain C text span range, font size, and language tag inside ShapedTextDataAdvanced.
+		struct Span
+		{
+			int start = -1;
+			int end = -1;
+			int font_size = 0;
+			String language;
+		};
 
 		Vector<Span> spans;
 		int first_span = 0; // First span in the parent ShapedTextData.
@@ -2315,7 +2352,7 @@ hb_position_t TextServer::AdvancedState::_bmp_get_glyph_h_advance(
 		return 0;
 	}
 
-	return std::get<4>(E->value).x * 64;
+	return E->value.advance.x * 64;
 }
 
 hb_position_t TextServer::AdvancedState::_bmp_get_glyph_v_advance(
@@ -2332,7 +2369,7 @@ hb_position_t TextServer::AdvancedState::_bmp_get_glyph_v_advance(
 		return 0;
 	}
 
-	return -std::get<4>(E->value).y * 64;
+	return -E->value.advance.y * 64;
 }
 
 hb_position_t TextServer::AdvancedState::_bmp_get_glyph_h_kerning(hb_font_t* p_font, void* p_font_data,
@@ -2365,7 +2402,7 @@ hb_bool_t TextServer::AdvancedState::_bmp_get_glyph_v_origin(hb_font_t* p_font, 
 		return false;
 	}
 
-	*r_x = std::get<4>(E->value).x * 32;
+	*r_x = E->value.advance.x * 32;
 	*r_y = -bm_font->first->ascent * 64;
 
 	return true;
@@ -2387,8 +2424,8 @@ hb_bool_t TextServer::AdvancedState::_bmp_get_glyph_extents(hb_font_t* p_font, v
 
 	r_extents->x_bearing = 0;
 	r_extents->y_bearing = 0;
-	r_extents->width = std::get<2>(E->value).size.x * 64;
-	r_extents->height = std::get<2>(E->value).size.y * 64;
+	r_extents->width = E->value.rect.size.x * 64;
+	r_extents->height = E->value.rect.size.y * 64;
 
 	return true;
 }
@@ -2800,13 +2837,13 @@ TextServer::AdvancedState::find_texture_pos_for_glyph(FontForSizeAdvanced* p_dat
 
 	ShelfPackTexture* ct = p_data->textures.ptrw();
 	for (int32_t i = 0; i < p_data->textures.size(); i++) {
-		if (std::get<2>(ct[i]).is_null()) {
+		if (ct[i].image.is_null()) {
 			continue;
 		}
-		if (p_image_format != std::get<2>(ct[i])->get_format()) {
+		if (p_image_format != ct[i].image->get_format()) {
 			continue;
 		}
-		if (mw > std::get<0>(ct[i]) || mh > std::get<1>(ct[i])) { // Too big for this texture.
+		if (mw > ct[i].texture_w || mh > ct[i].texture_h) { // Too big for this texture.
 			continue;
 		}
 
@@ -2835,11 +2872,11 @@ TextServer::AdvancedState::find_texture_pos_for_glyph(FontForSizeAdvanced* p_dat
 		}
 
 		ShelfPackTexture tex = make_shelf_pack_texture(texsize, texsize);
-		std::get<2>(tex) = Image::create_empty(texsize, texsize, false, p_image_format);
+		tex.image = Image::create_empty(texsize, texsize, false, p_image_format);
 		{
 			// Zero texture.
-			uint8_t* w = std::get<2>(tex)->ptrw();
-			ERR_FAIL_COND_V(texsize * texsize * p_color_size > std::get<2>(tex)->get_data_size(), ret);
+			uint8_t* w = tex.image->ptrw();
+			ERR_FAIL_COND_V(texsize * texsize * p_color_size > tex.image->get_data_size(), ret);
 			// Initialize the texture to all-white pixels to prevent artifacts when the
 			// font is displayed at a non-default scale with filtering enabled.
 			if (p_color_size == 2) {
@@ -2886,16 +2923,16 @@ _FORCE_INLINE_ TextServer::AdvancedState::FontGlyph TextServer::AdvancedState::r
 	const hb_raster_extents_t& p_ext, const Vector2& p_advance, bool p_bgra) const
 {
 	FontGlyph chr = make_font_glyph();
-	std::get<4>(chr) = p_advance * p_data->scale;
-	std::get<0>(chr) = true;
+	chr.advance = p_advance * p_data->scale;
+	chr.found = true;
 
 	int w = p_ext.width;
 	int h = p_ext.height;
 
 	if (w == 0 || h == 0 || p_image == nullptr) {
-		std::get<1>(chr) = -1;
-		std::get<3>(chr) = Rect2();
-		std::get<2>(chr) = Rect2();
+		chr.texture_idx = -1;
+		chr.uv_rect = Rect2();
+		chr.rect = Rect2();
 		return chr;
 	}
 
@@ -2919,14 +2956,14 @@ _FORCE_INLINE_ TextServer::AdvancedState::FontGlyph TextServer::AdvancedState::r
 	ShelfPackTexture& tex = p_data->textures.write[tex_pos.x];
 
 	{
-		uint8_t* wr = std::get<2>(tex)->ptrw();
+		uint8_t* wr = tex.image->ptrw();
 
 		for (int i = 0; i < h; i++) {
 			for (int j = 0; j < w; j++) {
-				int ofs = ((i + tex_pos.z + p_rect_margin * 2) * std::get<0>(tex) + j + tex_pos.y +
+				int ofs = ((i + tex_pos.z + p_rect_margin * 2) * tex.texture_w + j + tex_pos.y +
 							  p_rect_margin * 2) *
 						  color_size;
-				ERR_FAIL_COND_V(ofs >= std::get<2>(tex)->get_data_size(), make_font_glyph());
+				ERR_FAIL_COND_V(ofs >= tex.image->get_data_size(), make_font_glyph());
 				if (p_bgra) {
 					int ofs_color = i * p_ext.stride + (j << 2);
 					wr[ofs + 2] = img_src[ofs_color + 0];
@@ -2942,15 +2979,15 @@ _FORCE_INLINE_ TextServer::AdvancedState::FontGlyph TextServer::AdvancedState::r
 		}
 	}
 
-	std::get<4>(tex) = true;
+	tex.dirty = true;
 
-	std::get<1>(chr) = tex_pos.x;
+	chr.texture_idx = tex_pos.x;
 
-	std::get<3>(chr) = Rect2(tex_pos.y + p_rect_margin, tex_pos.z + p_rect_margin, w + p_rect_margin * 2,
+	chr.uv_rect = Rect2(tex_pos.y + p_rect_margin, tex_pos.z + p_rect_margin, w + p_rect_margin * 2,
 		h + p_rect_margin * 2);
-	std::get<2>(chr).position =
+	chr.rect.position =
 		Vector2(p_ext.x_origin - p_rect_margin, p_ext.y_origin - p_rect_margin) * p_data->scale;
-	std::get<2>(chr).size = std::get<3>(chr).size * p_data->scale;
+	chr.rect.size = chr.uv_rect.size * p_data->scale;
 	return chr;
 }
 #endif
@@ -2960,16 +2997,16 @@ _FORCE_INLINE_ TextServer::AdvancedState::FontGlyph TextServer::AdvancedState::r
 	const Vector2& p_advance, bool p_bgra) const
 {
 	FontGlyph chr = make_font_glyph();
-	std::get<4>(chr) = p_advance * p_data->scale;
-	std::get<0>(chr) = true;
+	chr.advance = p_advance * p_data->scale;
+	chr.found = true;
 
 	int w = p_bitmap.width;
 	int h = p_bitmap.rows;
 
 	if (w == 0 || h == 0 || p_bitmap.buffer == nullptr) {
-		std::get<1>(chr) = -1;
-		std::get<3>(chr) = Rect2();
-		std::get<2>(chr) = Rect2();
+		chr.texture_idx = -1;
+		chr.uv_rect = Rect2();
+		chr.rect = Rect2();
 		return chr;
 	}
 
@@ -3009,14 +3046,14 @@ _FORCE_INLINE_ TextServer::AdvancedState::FontGlyph TextServer::AdvancedState::r
 	ShelfPackTexture& tex = p_data->textures.write[tex_pos.x];
 
 	{
-		uint8_t* wr = std::get<2>(tex)->ptrw();
+		uint8_t* wr = tex.image->ptrw();
 
 		for (int i = 0; i < h; i++) {
 			for (int j = 0; j < w; j++) {
-				int ofs = ((i + tex_pos.z + p_rect_margin * 2) * std::get<0>(tex) + j + tex_pos.y +
+				int ofs = ((i + tex_pos.z + p_rect_margin * 2) * tex.texture_w + j + tex_pos.y +
 							  p_rect_margin * 2) *
 						  color_size;
-				ERR_FAIL_COND_V(ofs >= std::get<2>(tex)->get_data_size(), make_font_glyph());
+				ERR_FAIL_COND_V(ofs >= tex.image->get_data_size(), make_font_glyph());
 				switch (p_bitmap.pixel_mode) {
 				case FT_PIXEL_MODE_MONO: {
 					int byte = i * p_bitmap.pitch + (j >> 3);
@@ -3074,14 +3111,14 @@ _FORCE_INLINE_ TextServer::AdvancedState::FontGlyph TextServer::AdvancedState::r
 		}
 	}
 
-	std::get<4>(tex) = true;
+	tex.dirty = true;
 
-	std::get<1>(chr) = tex_pos.x;
+	chr.texture_idx = tex_pos.x;
 
-	std::get<3>(chr) = Rect2(tex_pos.y + p_rect_margin, tex_pos.z + p_rect_margin, w + p_rect_margin * 2,
+	chr.uv_rect = Rect2(tex_pos.y + p_rect_margin, tex_pos.z + p_rect_margin, w + p_rect_margin * 2,
 		h + p_rect_margin * 2);
-	std::get<2>(chr).position = Vector2(p_xofs - p_rect_margin, -p_yofs - p_rect_margin) * p_data->scale;
-	std::get<2>(chr).size = std::get<3>(chr).size * p_data->scale;
+	chr.rect.position = Vector2(p_xofs - p_rect_margin, -p_yofs - p_rect_margin) * p_data->scale;
+	chr.rect.size = chr.uv_rect.size * p_data->scale;
 	return chr;
 }
 #endif
@@ -3101,9 +3138,9 @@ bool TextServer::AdvancedState::_ensure_glyph(FontAdvanced* p_font_data, const V
 	HashMap<int32_t, FontGlyph>::Iterator E = fd->glyph_map.find(p_glyph);
 	if (E) {
 		bool tx_valid = true;
-		if (std::get<1>(E->value) >= 0) {
-			if (std::get<1>(E->value) < fd->textures.size()) {
-				tx_valid = std::get<2>(fd->textures[std::get<1>(E->value)]).is_valid();
+		if (E->value.texture_idx >= 0) {
+			if (E->value.texture_idx < fd->textures.size()) {
+				tx_valid = fd->textures[E->value.texture_idx].image.is_valid();
 			}
 			else {
 				tx_valid = false;
@@ -3111,7 +3148,7 @@ bool TextServer::AdvancedState::_ensure_glyph(FontAdvanced* p_font_data, const V
 		}
 		if (tx_valid) {
 			r_glyph = E->value;
-			return std::get<0>(E->value);
+			return E->value.found;
 #ifdef DEBUG_ENABLED
 		}
 		else {
@@ -3405,10 +3442,10 @@ bool TextServer::AdvancedState::_ensure_glyph(FontAdvanced* p_font_data, const V
 		cleanup_stroker:
 			FT_Stroker_Done(stroker);
 		}
-		std::get<5>(gl) = fix_edge;
+		gl.fix_edge = fix_edge;
 		E = fd->glyph_map.insert(p_glyph, gl);
 		r_glyph = E->value;
-		return std::get<0>(gl);
+		return gl.found;
 	}
 #endif
 	E = fd->glyph_map.insert(p_glyph, make_font_glyph());
@@ -3790,8 +3827,8 @@ void TextServer::AdvancedState::_font_set_generate_mipmaps(const RID& p_font_rid
 	if (fd->mipmaps != p_generate_mipmaps) {
 		for (KeyValue<Vector2i, FontForSizeAdvanced*>& E : fd->cache) {
 			for (int i = 0; i < E.value->textures.size(); i++) {
-				std::get<4>(E.value->textures.write[i]) = true;
-				std::get<3>(E.value->textures.write[i]) = Ref<ImageTexture>();
+				E.value->textures.write[i].dirty = true;
+				E.value->textures.write[i].texture = Ref<ImageTexture>();
 			}
 		}
 		fd->mipmaps = p_generate_mipmaps;
@@ -4561,13 +4598,13 @@ void TextServer::AdvancedState::_font_set_texture_image(const RID& p_font_rid, c
 
 	ShelfPackTexture& tex = ffsd->textures.write[p_texture_index];
 
-	std::get<2>(tex) = p_image;
-	std::get<0>(tex) = p_image->get_width();
-	std::get<1>(tex) = p_image->get_height();
+	tex.image = p_image;
+	tex.texture_w = p_image->get_width();
+	tex.texture_h = p_image->get_height();
 
 	Ref<Image> img = p_image;
-	std::get<3>(tex) = ImageTexture::create_from_image(img);
-	std::get<4>(tex) = false;
+	tex.texture = ImageTexture::create_from_image(img);
+	tex.dirty = false;
 }
 
 Ref<Image> TextServer::AdvancedState::_font_get_texture_image(
@@ -4583,7 +4620,7 @@ Ref<Image> TextServer::AdvancedState::_font_get_texture_image(
 	ERR_FAIL_INDEX_V(p_texture_index, ffsd->textures.size(), Ref<Image>());
 
 	const ShelfPackTexture& tex = ffsd->textures[p_texture_index];
-	return std::get<2>(tex);
+	return tex.image;
 }
 
 void TextServer::AdvancedState::_font_set_texture_offsets(const RID& p_font_rid, const Vector2i& p_size,
@@ -4603,9 +4640,9 @@ void TextServer::AdvancedState::_font_set_texture_offsets(const RID& p_font_rid,
 	}
 
 	ShelfPackTexture& tex = ffsd->textures.write[p_texture_index];
-	std::get<5>(tex).clear();
+	tex.shelves.clear();
 	for (int32_t i = 0; i < p_offsets.size(); i += 4) {
-		std::get<5>(tex).push_back(
+		tex.shelves.push_back(
 			Shelf(p_offsets[i], p_offsets[i + 1], p_offsets[i + 2], p_offsets[i + 3]));
 	}
 }
@@ -4624,11 +4661,11 @@ PackedInt32Array TextServer::AdvancedState::_font_get_texture_offsets(
 
 	const ShelfPackTexture& tex = ffsd->textures[p_texture_index];
 	PackedInt32Array ret;
-	ret.resize(std::get<5>(tex).size() * 4);
+	ret.resize(tex.shelves.size() * 4);
 
 	int32_t* wr = ret.ptrw();
 	int32_t i = 0;
-	for (const Shelf& E : std::get<5>(tex)) {
+	for (const Shelf& E : tex.shelves) {
 		wr[i * 4] = E.position.x;
 		wr[i * 4 + 1] = E.position.y;
 		wr[i * 4 + 2] = E.size.x;
@@ -4732,24 +4769,24 @@ Vector2 TextServer::AdvancedState::_font_get_glyph_advance(
 
 	double scale = _font_get_scale(p_font_rid, p_size);
 	if (fd->msdf) {
-		return (std::get<4>(fgl) + ea) * (double)p_size / (double)fd->msdf_source_size;
+		return (fgl.advance + ea) * (double)p_size / (double)fd->msdf_source_size;
 	}
 	else if (fd->fixed_size > 0 && fd->fixed_size_scale_mode != FIXED_SIZE_SCALE_DISABLE &&
 			   size.x != p_size * 64) {
 		if (fd->fixed_size_scale_mode == FIXED_SIZE_SCALE_ENABLED) {
-			return (std::get<4>(fgl) + ea) * (double)p_size / (double)fd->fixed_size;
+			return (fgl.advance + ea) * (double)p_size / (double)fd->fixed_size;
 		}
 		else {
-			return (std::get<4>(fgl) + ea) * Math::round((double)p_size / (double)fd->fixed_size);
+			return (fgl.advance + ea) * Math::round((double)p_size / (double)fd->fixed_size);
 		}
 	}
 	else if ((scale == 1.0) && ((fd->subpixel_positioning == SUBPIXEL_POSITIONING_DISABLED) ||
 									 (fd->subpixel_positioning == SUBPIXEL_POSITIONING_AUTO &&
 										 size.x > SUBPIXEL_POSITIONING_ONE_HALF_MAX_SIZE * 64))) {
-		return (std::get<4>(fgl) + ea).round();
+		return (fgl.advance + ea).round();
 	}
 	else {
-		return std::get<4>(fgl) + ea;
+		return fgl.advance + ea;
 	}
 }
 
@@ -4770,8 +4807,8 @@ void TextServer::AdvancedState::_font_set_glyph_advance(
 	}
 	FontGlyph& fgl = ffsd->glyph_map[p_glyph];
 
-	std::get<4>(fgl) = p_advance;
-	std::get<0>(fgl) = true;
+	fgl.advance = p_advance;
+	fgl.found = true;
 }
 
 Vector2 TextServer::AdvancedState::_font_get_glyph_offset(
@@ -4800,19 +4837,19 @@ Vector2 TextServer::AdvancedState::_font_get_glyph_offset(
 	}
 
 	if (fd->msdf) {
-		return std::get<2>(fgl).position * (double)p_size.x / (double)fd->msdf_source_size;
+		return fgl.rect.position * (double)p_size.x / (double)fd->msdf_source_size;
 	}
 	else if (fd->fixed_size > 0 && fd->fixed_size_scale_mode != FIXED_SIZE_SCALE_DISABLE &&
 			   size.x != p_size.x * 64) {
 		if (fd->fixed_size_scale_mode == FIXED_SIZE_SCALE_ENABLED) {
-			return std::get<2>(fgl).position * (double)p_size.x / (double)fd->fixed_size;
+			return fgl.rect.position * (double)p_size.x / (double)fd->fixed_size;
 		}
 		else {
-			return std::get<2>(fgl).position * Math::round((double)p_size.x / (double)fd->fixed_size);
+			return fgl.rect.position * Math::round((double)p_size.x / (double)fd->fixed_size);
 		}
 	}
 	else {
-		return std::get<2>(fgl).position;
+		return fgl.rect.position;
 	}
 }
 
@@ -4833,8 +4870,8 @@ void TextServer::AdvancedState::_font_set_glyph_offset(
 	}
 	FontGlyph& fgl = ffsd->glyph_map[p_glyph];
 
-	std::get<2>(fgl).position = p_offset;
-	std::get<0>(fgl) = true;
+	fgl.rect.position = p_offset;
+	fgl.found = true;
 }
 
 Vector2 TextServer::AdvancedState::_font_get_glyph_size(
@@ -4863,19 +4900,19 @@ Vector2 TextServer::AdvancedState::_font_get_glyph_size(
 	}
 
 	if (fd->msdf) {
-		return std::get<2>(fgl).size * (double)p_size.x / (double)fd->msdf_source_size;
+		return fgl.rect.size * (double)p_size.x / (double)fd->msdf_source_size;
 	}
 	else if (fd->fixed_size > 0 && fd->fixed_size_scale_mode != FIXED_SIZE_SCALE_DISABLE &&
 			   size.x != p_size.x * 64) {
 		if (fd->fixed_size_scale_mode == FIXED_SIZE_SCALE_ENABLED) {
-			return std::get<2>(fgl).size * (double)p_size.x / (double)fd->fixed_size;
+			return fgl.rect.size * (double)p_size.x / (double)fd->fixed_size;
 		}
 		else {
-			return std::get<2>(fgl).size * Math::round((double)p_size.x / (double)fd->fixed_size);
+			return fgl.rect.size * Math::round((double)p_size.x / (double)fd->fixed_size);
 		}
 	}
 	else {
-		return std::get<2>(fgl).size;
+		return fgl.rect.size;
 	}
 }
 
@@ -4896,8 +4933,8 @@ void TextServer::AdvancedState::_font_set_glyph_size(
 	}
 	FontGlyph& fgl = ffsd->glyph_map[p_glyph];
 
-	std::get<2>(fgl).size = p_gl_size;
-	std::get<0>(fgl) = true;
+	fgl.rect.size = p_gl_size;
+	fgl.found = true;
 }
 
 Rect2 TextServer::AdvancedState::_font_get_glyph_uv_rect(
@@ -4925,7 +4962,7 @@ Rect2 TextServer::AdvancedState::_font_get_glyph_uv_rect(
 		return Rect2(); // Invalid or non graphicl glyph, do not display errors.
 	}
 
-	return std::get<3>(fgl);
+	return fgl.uv_rect;
 }
 
 void TextServer::AdvancedState::_font_set_glyph_uv_rect(
@@ -4945,8 +4982,8 @@ void TextServer::AdvancedState::_font_set_glyph_uv_rect(
 	}
 	FontGlyph& fgl = ffsd->glyph_map[p_glyph];
 
-	std::get<3>(fgl) = p_uv_rect;
-	std::get<0>(fgl) = true;
+	fgl.uv_rect = p_uv_rect;
+	fgl.found = true;
 }
 
 int64_t TextServer::AdvancedState::_font_get_glyph_texture_idx(
@@ -4974,7 +5011,7 @@ int64_t TextServer::AdvancedState::_font_get_glyph_texture_idx(
 		return -1; // Invalid or non graphicl glyph, do not display errors.
 	}
 
-	return std::get<1>(fgl);
+	return fgl.texture_idx;
 }
 
 void TextServer::AdvancedState::_font_set_glyph_texture_idx(
@@ -4994,8 +5031,8 @@ void TextServer::AdvancedState::_font_set_glyph_texture_idx(
 	}
 	FontGlyph& fgl = ffsd->glyph_map[p_glyph];
 
-	std::get<1>(fgl) = p_texture_idx;
-	std::get<0>(fgl) = true;
+	fgl.texture_idx = p_texture_idx;
+	fgl.found = true;
 }
 
 RID TextServer::AdvancedState::_font_get_glyph_texture_rid(
@@ -5023,25 +5060,25 @@ RID TextServer::AdvancedState::_font_get_glyph_texture_rid(
 		return RID(); // Invalid or non graphicl glyph, do not display errors.
 	}
 
-	ERR_FAIL_COND_V(std::get<1>(fgl) < -1 || std::get<1>(fgl) >= ffsd->textures.size(), RID());
+	ERR_FAIL_COND_V(fgl.texture_idx < -1 || fgl.texture_idx >= ffsd->textures.size(), RID());
 
-	if (std::get<1>(fgl) != -1) {
-		if (std::get<4>(ffsd->textures[std::get<1>(fgl)])) {
-			ShelfPackTexture& tex = ffsd->textures.write[std::get<1>(fgl)];
-			Ref<Image> img = std::get<2>(tex);
-			if (std::get<5>(fgl)) {
+	if (fgl.texture_idx != -1) {
+		if (ffsd->textures[fgl.texture_idx].dirty) {
+			ShelfPackTexture& tex = ffsd->textures.write[fgl.texture_idx];
+			Ref<Image> img = tex.image;
+			if (fgl.fix_edge) {
 				// Same as the "fix alpha border" process option when importing SVGs
 				img->fix_alpha_edges();
 			}
-			if (std::get<3>(tex).is_null()) {
-				std::get<3>(tex) = ImageTexture::create_from_image(img);
+			if (tex.texture.is_null()) {
+				tex.texture = ImageTexture::create_from_image(img);
 			}
 			else {
-				std::get<3>(tex)->update(img);
+				tex.texture->update(img);
 			}
-			std::get<4>(tex) = false;
+			tex.dirty = false;
 		}
-		return std::get<3>(ffsd->textures[std::get<1>(fgl)])->get_rid();
+		return ffsd->textures[fgl.texture_idx].texture->get_rid();
 	}
 
 	return RID();
@@ -5072,25 +5109,25 @@ Size2 TextServer::AdvancedState::_font_get_glyph_texture_size(
 		return Size2(); // Invalid or non graphicl glyph, do not display errors.
 	}
 
-	ERR_FAIL_COND_V(std::get<1>(fgl) < -1 || std::get<1>(fgl) >= ffsd->textures.size(), Size2());
+	ERR_FAIL_COND_V(fgl.texture_idx < -1 || fgl.texture_idx >= ffsd->textures.size(), Size2());
 
-	if (std::get<1>(fgl) != -1) {
-		if (std::get<4>(ffsd->textures[std::get<1>(fgl)])) {
-			ShelfPackTexture& tex = ffsd->textures.write[std::get<1>(fgl)];
-			Ref<Image> img = std::get<2>(tex);
-			if (std::get<5>(fgl)) {
+	if (fgl.texture_idx != -1) {
+		if (ffsd->textures[fgl.texture_idx].dirty) {
+			ShelfPackTexture& tex = ffsd->textures.write[fgl.texture_idx];
+			Ref<Image> img = tex.image;
+			if (fgl.fix_edge) {
 				// Same as the "fix alpha border" process option when importing SVGs
 				img->fix_alpha_edges();
 			}
-			if (std::get<3>(tex).is_null()) {
-				std::get<3>(tex) = ImageTexture::create_from_image(img);
+			if (tex.texture.is_null()) {
+				tex.texture = ImageTexture::create_from_image(img);
 			}
 			else {
-				std::get<3>(tex)->update(img);
+				tex.texture->update(img);
 			}
-			std::get<4>(tex) = false;
+			tex.dirty = false;
 		}
-		return std::get<3>(ffsd->textures[std::get<1>(fgl)])->get_size();
+		return ffsd->textures[fgl.texture_idx].texture->get_size();
 	}
 
 	return Size2();
@@ -5551,40 +5588,40 @@ void TextServer::AdvancedState::_font_draw_glyph(const RID& p_font_rid, const RI
 		return; // Invalid or non-graphical glyph, do not display errors, nothing to draw.
 	}
 
-	if (std::get<0>(fgl)) {
-		ERR_FAIL_COND(std::get<1>(fgl) < -1 || std::get<1>(fgl) >= ffsd->textures.size());
+	if (fgl.found) {
+		ERR_FAIL_COND(fgl.texture_idx < -1 || fgl.texture_idx >= ffsd->textures.size());
 
-		if (std::get<1>(fgl) != -1) {
+		if (fgl.texture_idx != -1) {
 			Color modulate = p_color;
 #ifdef MODULE_FREETYPE_ENABLED
 			if (!fd->modulate_color_glyphs && fd->face &&
-				std::get<2>(ffsd->textures[std::get<1>(fgl)]).is_valid() &&
-				(std::get<2>(ffsd->textures[std::get<1>(fgl)])->get_format() == Image::FORMAT_RGBA8) &&
+				ffsd->textures[fgl.texture_idx].image.is_valid() &&
+				(ffsd->textures[fgl.texture_idx].image->get_format() == Image::FORMAT_RGBA8) &&
 				!lcd_aa && !fd->msdf) {
 				modulate.r = modulate.g = modulate.b = 1.0;
 			}
 #endif
-			if (std::get<4>(ffsd->textures[std::get<1>(fgl)])) {
-				ShelfPackTexture& tex = ffsd->textures.write[std::get<1>(fgl)];
-				Ref<Image> img = std::get<2>(tex);
-				if (std::get<5>(fgl)) {
+			if (ffsd->textures[fgl.texture_idx].dirty) {
+				ShelfPackTexture& tex = ffsd->textures.write[fgl.texture_idx];
+				Ref<Image> img = tex.image;
+				if (fgl.fix_edge) {
 					// Same as the "fix alpha border" process option when importing SVGs
 					img->fix_alpha_edges();
 				}
-				if (std::get<3>(tex).is_null()) {
-					std::get<3>(tex) = ImageTexture::create_from_image(img);
+				if (tex.texture.is_null()) {
+					tex.texture = ImageTexture::create_from_image(img);
 				}
 				else {
-					std::get<3>(tex)->update(img);
+					tex.texture->update(img);
 				}
-				std::get<4>(tex) = false;
+				tex.dirty = false;
 			}
 			if (fd->msdf) {
 				Point2 cpos = p_pos;
-				cpos += std::get<2>(fgl).position * (double)p_size / (double)fd->msdf_source_size;
-				Size2 csize = std::get<2>(fgl).size * (double)p_size / (double)fd->msdf_source_size;
-				std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_msdf_rect_region(p_canvas,
-					Rect2(cpos, csize), std::get<3>(fgl), modulate, 0, fd->msdf_range,
+				cpos += fgl.rect.position * (double)p_size / (double)fd->msdf_source_size;
+				Size2 csize = fgl.rect.size * (double)p_size / (double)fd->msdf_source_size;
+				ffsd->textures[fgl.texture_idx].texture->draw_msdf_rect_region(p_canvas,
+					Rect2(cpos, csize), fgl.uv_rect, modulate, 0, fd->msdf_range,
 					(double)p_size / (double)fd->msdf_source_size);
 			}
 			else {
@@ -5604,8 +5641,8 @@ void TextServer::AdvancedState::_font_draw_glyph(const RID& p_font_rid, const RI
 					cpos.y = Math::floor(cpos.y);
 					cpos.x = Math::floor(cpos.x);
 				}
-				Vector2 gpos = std::get<2>(fgl).position;
-				Size2 csize = std::get<2>(fgl).size;
+				Vector2 gpos = fgl.rect.position;
+				Size2 csize = fgl.rect.size;
 				if (fd->fixed_size > 0 && fd->fixed_size_scale_mode != FIXED_SIZE_SCALE_DISABLE) {
 					if (size.x != p_size * 64) {
 						if (fd->fixed_size_scale_mode == FIXED_SIZE_SCALE_ENABLED) {
@@ -5626,12 +5663,12 @@ void TextServer::AdvancedState::_font_draw_glyph(const RID& p_font_rid, const RI
 				}
 				cpos += gpos;
 				if (lcd_aa) {
-					std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_lcd_rect_region(
-						p_canvas, Rect2(cpos, csize), std::get<3>(fgl), modulate);
+					ffsd->textures[fgl.texture_idx].texture->draw_lcd_rect_region(
+						p_canvas, Rect2(cpos, csize), fgl.uv_rect, modulate);
 				}
 				else {
-					std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_rect_region(
-						p_canvas, Rect2(cpos, csize), std::get<3>(fgl), modulate, false, false);
+					ffsd->textures[fgl.texture_idx].texture->draw_rect_region(
+						p_canvas, Rect2(cpos, csize), fgl.uv_rect, modulate, false, false);
 				}
 			}
 		}
@@ -5722,35 +5759,35 @@ void TextServer::AdvancedState::_font_draw_glyph_outline(const RID& p_font_rid, 
 		return; // Invalid or non-graphical glyph, do not display errors, nothing to draw.
 	}
 
-	if (std::get<0>(fgl)) {
-		ERR_FAIL_COND(std::get<1>(fgl) < -1 || std::get<1>(fgl) >= ffsd->textures.size());
+	if (fgl.found) {
+		ERR_FAIL_COND(fgl.texture_idx < -1 || fgl.texture_idx >= ffsd->textures.size());
 
-		if (std::get<1>(fgl) != -1) {
+		if (fgl.texture_idx != -1) {
 			Color modulate = p_color;
 #ifdef MODULE_FREETYPE_ENABLED
-			if (fd->face && std::get<2>(fd->cache[size]->textures[std::get<1>(fgl)]).is_valid() &&
-				(std::get<2>(ffsd->textures[std::get<1>(fgl)])->get_format() == Image::FORMAT_RGBA8) &&
+			if (fd->face && fd->cache[size]->textures[fgl.texture_idx].image.is_valid() &&
+				(ffsd->textures[fgl.texture_idx].image->get_format() == Image::FORMAT_RGBA8) &&
 				!lcd_aa && !fd->msdf) {
 				modulate.r = modulate.g = modulate.b = 1.0;
 			}
 #endif
-			if (std::get<4>(ffsd->textures[std::get<1>(fgl)])) {
-				ShelfPackTexture& tex = ffsd->textures.write[std::get<1>(fgl)];
-				Ref<Image> img = std::get<2>(tex);
-				if (std::get<3>(tex).is_null()) {
-					std::get<3>(tex) = ImageTexture::create_from_image(img);
+			if (ffsd->textures[fgl.texture_idx].dirty) {
+				ShelfPackTexture& tex = ffsd->textures.write[fgl.texture_idx];
+				Ref<Image> img = tex.image;
+				if (tex.texture.is_null()) {
+					tex.texture = ImageTexture::create_from_image(img);
 				}
 				else {
-					std::get<3>(tex)->update(img);
+					tex.texture->update(img);
 				}
-				std::get<4>(tex) = false;
+				tex.dirty = false;
 			}
 			if (fd->msdf) {
 				Point2 cpos = p_pos;
-				cpos += std::get<2>(fgl).position * (double)p_size / (double)fd->msdf_source_size;
-				Size2 csize = std::get<2>(fgl).size * (double)p_size / (double)fd->msdf_source_size;
-				std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_msdf_rect_region(p_canvas,
-					Rect2(cpos, csize), std::get<3>(fgl), modulate, p_outline_size, fd->msdf_range,
+				cpos += fgl.rect.position * (double)p_size / (double)fd->msdf_source_size;
+				Size2 csize = fgl.rect.size * (double)p_size / (double)fd->msdf_source_size;
+				ffsd->textures[fgl.texture_idx].texture->draw_msdf_rect_region(p_canvas,
+					Rect2(cpos, csize), fgl.uv_rect, modulate, p_outline_size, fd->msdf_range,
 					(double)p_size / (double)fd->msdf_source_size);
 			}
 			else {
@@ -5770,8 +5807,8 @@ void TextServer::AdvancedState::_font_draw_glyph_outline(const RID& p_font_rid, 
 					cpos.y = Math::floor(cpos.y);
 					cpos.x = Math::floor(cpos.x);
 				}
-				Vector2 gpos = std::get<2>(fgl).position;
-				Size2 csize = std::get<2>(fgl).size;
+				Vector2 gpos = fgl.rect.position;
+				Size2 csize = fgl.rect.size;
 				if (fd->fixed_size > 0 && fd->fixed_size_scale_mode != FIXED_SIZE_SCALE_DISABLE) {
 					if (size.x != p_size * 64) {
 						if (fd->fixed_size_scale_mode == FIXED_SIZE_SCALE_ENABLED) {
@@ -5792,12 +5829,12 @@ void TextServer::AdvancedState::_font_draw_glyph_outline(const RID& p_font_rid, 
 				}
 				cpos += gpos;
 				if (lcd_aa) {
-					std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_lcd_rect_region(
-						p_canvas, Rect2(cpos, csize), std::get<3>(fgl), modulate);
+					ffsd->textures[fgl.texture_idx].texture->draw_lcd_rect_region(
+						p_canvas, Rect2(cpos, csize), fgl.uv_rect, modulate);
 				}
 				else {
-					std::get<3>(ffsd->textures[std::get<1>(fgl)])->draw_rect_region(
-						p_canvas, Rect2(cpos, csize), std::get<3>(fgl), modulate, false, false);
+					ffsd->textures[fgl.texture_idx].texture->draw_rect_region(
+						p_canvas, Rect2(cpos, csize), fgl.uv_rect, modulate, false, false);
 				}
 			}
 		}
@@ -6228,7 +6265,7 @@ String TextServer::AdvancedState::_shaped_get_span_text(const RID& p_shaped, int
 	}
 	ERR_FAIL_INDEX_V(p_index, span_sd->spans.size(), String());
 	return span_sd->text.substr(
-		std::get<0>(span_sd->spans[p_index]), std::get<1>(span_sd->spans[p_index]) - std::get<0>(span_sd->spans[p_index]));
+		span_sd->spans[p_index].start, span_sd->spans[p_index].end - span_sd->spans[p_index].start);
 }
 
 void TextServer::AdvancedState::_generate_runs(ShapedTextDataAdvanced* p_sd) const
@@ -6261,32 +6298,32 @@ void TextServer::AdvancedState::_generate_runs(ShapedTextDataAdvanced* p_sd) con
 			span_start = -1;
 			span_end = -1;
 			for (int j = 0; j < span_count; j++) {
-				if (gl.start >= std::get<0>(span_sd->spans[j]) && gl.end <= std::get<1>(span_sd->spans[j])) {
+				if (gl.start >= span_sd->spans[j].start && gl.end <= span_sd->spans[j].end) {
 					span = j;
-					span_start = std::get<0>(span_sd->spans[j]);
-					span_end = std::get<1>(span_sd->spans[j]);
+					span_start = span_sd->spans[j].start;
+					span_end = span_sd->spans[j].end;
 					break;
 				}
 			}
 		}
-		if (std::get<2>(run) != gl.font_rid || std::get<3>(run) != gl.font_size ||
-			std::get<5>(run) != span || std::get<4>(run) != bool(gl.flags & GRAPHEME_IS_RTL)) {
-			if (std::get<5>(run) >= 0) {
+		if (run.font_rid != gl.font_rid || run.font_size != gl.font_size ||
+			run.span_idx != span || run.rtl != bool(gl.flags & GRAPHEME_IS_RTL)) {
+			if (run.span_idx >= 0) {
 				p_sd->runs.push_back(run);
 			}
-			std::get<0>(run) = Vector2i(gl.start, gl.end);
-			std::get<1>(run) = Vector2i(i, i);
-			std::get<2>(run) = gl.font_rid;
-			std::get<3>(run) = gl.font_size;
-			std::get<4>(run) = bool(gl.flags & GRAPHEME_IS_RTL);
-			std::get<5>(run) = span;
+			run.range = Vector2i(gl.start, gl.end);
+			run.glyph_range = Vector2i(i, i);
+			run.font_rid = gl.font_rid;
+			run.font_size = gl.font_size;
+			run.rtl = bool(gl.flags & GRAPHEME_IS_RTL);
+			run.span_idx = span;
 		}
-		std::get<0>(run).x = MIN(std::get<0>(run).x, gl.start);
-		std::get<0>(run).y = MAX(std::get<0>(run).y, gl.end);
-		std::get<1>(run).x = MIN(std::get<1>(run).x, i);
-		std::get<1>(run).y = MAX(std::get<1>(run).y, i);
+		run.range.x = MIN(run.range.x, gl.start);
+		run.range.y = MAX(run.range.y, gl.end);
+		run.glyph_range.x = MIN(run.glyph_range.x, i);
+		run.glyph_range.y = MAX(run.glyph_range.y, i);
 	}
-	if (std::get<5>(run) >= 0) {
+	if (run.span_idx >= 0) {
 		p_sd->runs.push_back(run);
 	}
 	p_sd->runs_dirty = false;
@@ -6318,8 +6355,8 @@ String TextServer::AdvancedState::_shaped_get_run_text(const RID& p_shaped, int6
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), String());
-	return sd->text.substr(std::get<0>(sd->runs[p_index]).x - sd->start,
-		std::get<0>(sd->runs[p_index]).y - std::get<0>(sd->runs[p_index]).x);
+	return sd->text.substr(sd->runs[p_index].range.x - sd->start,
+		sd->runs[p_index].range.y - sd->runs[p_index].range.x);
 }
 
 Vector2i TextServer::AdvancedState::_shaped_get_run_range(const RID& p_shaped, int64_t p_index) const
@@ -6334,7 +6371,7 @@ Vector2i TextServer::AdvancedState::_shaped_get_run_range(const RID& p_shaped, i
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), Vector2i());
-	return std::get<0>(sd->runs[p_index]);
+	return sd->runs[p_index].range;
 }
 
 Vector2i TextServer::AdvancedState::_shaped_get_run_glyph_range(const RID& p_shaped, int64_t p_index) const
@@ -6349,7 +6386,7 @@ Vector2i TextServer::AdvancedState::_shaped_get_run_glyph_range(const RID& p_sha
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), Vector2i());
-	return std::get<1>(sd->runs[p_index]);
+	return sd->runs[p_index].glyph_range;
 }
 
 RID TextServer::AdvancedState::_shaped_get_run_font_rid(const RID& p_shaped, int64_t p_index) const
@@ -6364,7 +6401,7 @@ RID TextServer::AdvancedState::_shaped_get_run_font_rid(const RID& p_shaped, int
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), RID());
-	return std::get<2>(sd->runs[p_index]);
+	return sd->runs[p_index].font_rid;
 }
 
 int TextServer::AdvancedState::_shaped_get_run_font_size(const RID& p_shaped, int64_t p_index) const
@@ -6379,7 +6416,7 @@ int TextServer::AdvancedState::_shaped_get_run_font_size(const RID& p_shaped, in
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), 0);
-	return std::get<3>(sd->runs[p_index]);
+	return sd->runs[p_index].font_size;
 }
 
 String TextServer::AdvancedState::_shaped_get_run_language(const RID& p_shaped, int64_t p_index) const
@@ -6395,14 +6432,14 @@ String TextServer::AdvancedState::_shaped_get_run_language(const RID& p_shaped, 
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), String());
 
-	int span_idx = std::get<5>(sd->runs[p_index]);
+	int span_idx = sd->runs[p_index].span_idx;
 	ShapedTextDataAdvanced* span_sd = sd;
 	if (sd->parent.is_valid()) {
 		span_sd = shaped_owner.get_or_null(sd->parent);
 		ERR_FAIL_NULL_V(span_sd, String());
 	}
 	ERR_FAIL_INDEX_V(span_idx, span_sd->spans.size(), String());
-	return std::get<3>(span_sd->spans[span_idx]);
+	return span_sd->spans[span_idx].language;
 }
 
 TextServer::Direction TextServer::AdvancedState::_shaped_get_run_direction(
@@ -6418,7 +6455,7 @@ TextServer::Direction TextServer::AdvancedState::_shaped_get_run_direction(
 		_generate_runs(sd);
 	}
 	ERR_FAIL_INDEX_V(p_index, sd->runs.size(), TextServer::DIRECTION_LTR);
-	return std::get<4>(sd->runs[p_index]) ? TextServer::DIRECTION_RTL : TextServer::DIRECTION_LTR;
+	return sd->runs[p_index].rtl ? TextServer::DIRECTION_RTL : TextServer::DIRECTION_LTR;
 }
 
 String TextServer::AdvancedState::_shaped_get_text(const RID& p_shaped) const
@@ -6592,20 +6629,20 @@ void TextServer::AdvancedState::_update_chars(ShapedTextDataAdvanced* p_sd) cons
 
 		int span_size = spans.size();
 		while (i < span_size) {
-			if (std::get<0>(spans[i]) > p_sd->end) {
+			if (spans[i].start > p_sd->end) {
 				break;
 			}
-			if (std::get<1>(spans[i]) < p_sd->start) {
+			if (spans[i].end < p_sd->start) {
 				i++;
 				continue;
 			}
 
-			int r_start = MAX(0, std::get<0>(spans[i]) - p_sd->start);
-			String language = std::get<3>(spans[i]);
-			while (i + 1 < span_size && language == std::get<3>(spans[i + 1])) {
+			int r_start = MAX(0, spans[i].start - p_sd->start);
+			String language = spans[i].language;
+			while (i + 1 < span_size && language == spans[i + 1].language) {
 				i++;
 			}
-			int r_end = MIN(std::get<1>(spans[i]) - p_sd->start, p_sd->text.length());
+			int r_end = MIN(spans[i].end - p_sd->start, p_sd->text.length());
 			UBreakIterator* bi = ubrk_open(UBRK_CHARACTER,
 				(language.is_empty())
 					? TranslationServer::get_tool_locale().ascii().get_data()
@@ -8300,24 +8337,29 @@ FT_Error tvg_svg_in_ot_render(FT_GlyphSlot p_slot, FT_Pointer *p_state) {
 		ERR_FAIL_V_MSG(FT_Err_Invalid_SVG_Document, "Failed to apply transform to SVG document.");
 	}
 
-	std::unique_ptr<tvg::SwCanvas> sw_canvas(tvg::SwCanvas::gen());
+	tvg::SwCanvas *sw_canvas = tvg::SwCanvas::gen();
 	res = sw_canvas->target((uint32_t *)p_slot->bitmap.buffer, (int)p_slot->bitmap.width, (int)p_slot->bitmap.width, (int)p_slot->bitmap.rows, tvg::ColorSpace::ARGB8888S);
 	if (res != tvg::Result::Success) {
 		tvg::Paint::rel(picture);
+		delete sw_canvas;
 		ERR_FAIL_V_MSG(FT_Err_Invalid_Outline, "Failed to create SVG canvas.");
 	}
 	res = sw_canvas->add(picture);
 	if (res != tvg::Result::Success) {
+		delete sw_canvas;
 		ERR_FAIL_V_MSG(FT_Err_Invalid_Outline, "Failed to set SVG canvas source.");
 	}
 	res = sw_canvas->draw();
 	if (res != tvg::Result::Success) {
+		delete sw_canvas;
 		ERR_FAIL_V_MSG(FT_Err_Invalid_Outline, "Failed to draw to SVG canvas.");
 	}
 	res = sw_canvas->sync();
 	if (res != tvg::Result::Success) {
+		delete sw_canvas;
 		ERR_FAIL_V_MSG(FT_Err_Invalid_Outline, "Failed to sync SVG canvas.");
 	}
+	delete sw_canvas;
 
 	state->second.first.erase(p_slot->glyph_index);
 

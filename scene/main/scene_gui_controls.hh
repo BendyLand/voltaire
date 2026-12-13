@@ -2810,6 +2810,9 @@ public:
 	GraphNode(Mode p_mode = MODE_NODE);
 };
 
+inline GraphNode* node_as_graph_node(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_GRAPH_NODE)) ? static_cast<GraphNode*>(p_node) : nullptr; }
+inline const GraphNode* node_as_graph_node(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_GRAPH_NODE)) ? static_cast<const GraphNode*>(p_node) : nullptr; }
+
 class Button;
 class GraphEdit;
 class Label;

@@ -1914,6 +1914,7 @@ public:
 
 using Texture = Resource;
 class Texture2D;
+class Texture3D;
 
 class Shader : public Resource
 {
@@ -1983,102 +1984,33 @@ public:
 };
 
 #include "core/io/net_socket.hh"
+#include "core/templates/rb_set.hh"
 
-class Material : public Resource
+/**
+ * Plain C-style tagged material resource data type (replaces Material / ShaderMaterial /
+ * StandardMaterial3D / CanvasItemMaterial / ParticleProcessMaterial / SkyMaterial virtual
+ * inheritance hierarchy).
+ */
+class Material final : public Resource
 {
-	mutable RID material;
-	Ref<Material> next_pass;
-	int render_priority;
-	bool is_placeholder = false;
-
-	enum
-	{
-		INIT_STATE_UNINITIALIZED,
-		INIT_STATE_INITIALIZING,
-		INIT_STATE_READY,
-	} init_state = INIT_STATE_UNINITIALIZED;
-
-	void inspect_native_shader_code();
-
-protected:
-	_FORCE_INLINE_ void _set_material(RID p_material) const { material = p_material; }
-
-	_FORCE_INLINE_ RID _get_material() const { return material; }
-
-	static void _bind_methods();
-	virtual bool _can_do_next_pass() const;
-	virtual bool _can_use_render_priority() const;
-
-	void _mark_ready();
-
 public:
+	enum Kind
+	{
+		KIND_STANDARD_3D = 0,
+		KIND_SHADER,
+		KIND_CANVAS_ITEM,
+		KIND_PARTICLE_PROCESS,
+		KIND_SKY,
+	};
+
 	enum
 	{
 		RENDER_PRIORITY_MAX = RSE::MATERIAL_RENDER_PRIORITY_MAX,
 		RENDER_PRIORITY_MIN = RSE::MATERIAL_RENDER_PRIORITY_MIN,
 	};
 
-	bool _is_initialized() { return init_state == INIT_STATE_READY; }
+	// --- KIND_STANDARD_3D (& shared spatial/canvas) enums ---
 
-	void set_next_pass(const Ref<Material>& p_pass);
-	Ref<Material> get_next_pass() const;
-
-	void set_render_priority(int p_priority);
-	int get_render_priority() const;
-
-	virtual RID get_rid() const override;
-	virtual RID get_shader_rid() const;
-	virtual Shader::Mode get_shader_mode() const;
-
-	virtual Ref<Resource> create_placeholder() const;
-	bool is_placeholder_material() const { return is_placeholder; }
-
-	Material();
-	virtual ~Material();
-};
-
-class ShaderMaterial final : public Material
-{
-	Ref<Shader> shader;
-
-	mutable HashMap<String, String> remap_cache;
-	mutable Mutex material_rid_mutex;
-
-protected:
-	bool _property_can_revert(const String& p_name) const;
-
-	static void _bind_methods();
-
-#ifdef TOOLS_ENABLED
-	void get_argument_options(
-		const String& p_function, int p_idx, List<String>* r_options) const;
-#endif
-
-	virtual bool _can_do_next_pass() const override;
-	virtual bool _can_use_render_priority() const override;
-
-	void _shader_changed();
-	void _check_material_rid() const;
-
-public:
-	void set_shader(const Ref<Shader>& p_shader);
-	Ref<Shader> get_shader() const;
-
-	virtual Shader::Mode get_shader_mode() const override;
-
-	virtual RID get_rid() const override;
-	virtual RID get_shader_rid() const override;
-
-	ShaderMaterial();
-	~ShaderMaterial();
-};
-
-class StandardMaterial3D final : public Material
-{
-private:
-	mutable Mutex material_rid_mutex;
-
-public:
 	enum TextureParam
 	{
 		TEXTURE_ALBEDO,
@@ -2167,12 +2099,13 @@ public:
 
 	enum BlendMode
 	{
-		BLEND_MODE_MIX,
-		BLEND_MODE_ADD,
-		BLEND_MODE_SUB,
-		BLEND_MODE_MUL,
-		BLEND_MODE_PREMULT_ALPHA,
-		BLEND_MODE_MAX
+		BLEND_MODE_MIX = 0,
+		BLEND_MODE_ADD = 1,
+		BLEND_MODE_SUB = 2,
+		BLEND_MODE_MUL = 3,
+		BLEND_MODE_PREMULT_ALPHA = 4,
+		BLEND_MODE_DISABLED = 5,
+		BLEND_MODE_MAX = 5
 	};
 
 	enum DepthDrawMode
@@ -2286,7 +2219,7 @@ public:
 		STENCIL_MODE_OUTLINE,
 		STENCIL_MODE_XRAY,
 		STENCIL_MODE_CUSTOM,
-		STENCIL_MODE_MAX // Not an actual mode, just the amount of modes.
+		STENCIL_MODE_MAX
 	};
 
 	enum StencilFlags
@@ -2295,7 +2228,7 @@ public:
 		STENCIL_FLAG_WRITE = 2,
 		STENCIL_FLAG_WRITE_DEPTH_FAIL = 4,
 
-		STENCIL_FLAG_NUM_BITS = 3 // Not an actual mode, just the amount of bits.
+		STENCIL_FLAG_NUM_BITS = 3
 	};
 
 	enum StencilCompare
@@ -2307,13 +2240,105 @@ public:
 		STENCIL_COMPARE_GREATER,
 		STENCIL_COMPARE_NOT_EQUAL,
 		STENCIL_COMPARE_GREATER_OR_EQUAL,
-		STENCIL_COMPARE_MAX // Not an actual operator, just the amount of operators.
+		STENCIL_COMPARE_MAX
 	};
 
-private:
-	struct MaterialKey
+	// --- KIND_CANVAS_ITEM enums ---
+
+	enum LightMode
 	{
-		// enum values
+		LIGHT_MODE_NORMAL,
+		LIGHT_MODE_UNSHADED,
+		LIGHT_MODE_LIGHT_ONLY
+	};
+
+	// --- KIND_PARTICLE_PROCESS enums ---
+
+	enum Parameter
+	{
+		PARAM_INITIAL_LINEAR_VELOCITY,
+		PARAM_ANGULAR_VELOCITY,
+		PARAM_ORBIT_VELOCITY,
+		PARAM_LINEAR_ACCEL,
+		PARAM_RADIAL_ACCEL,
+		PARAM_TANGENTIAL_ACCEL,
+		PARAM_DAMPING,
+		PARAM_ANGLE,
+		PARAM_SCALE,
+		PARAM_HUE_VARIATION,
+		PARAM_ANIM_SPEED,
+		PARAM_ANIM_OFFSET,
+		PARAM_TURB_INFLUENCE_OVER_LIFE,
+		PARAM_TURB_VEL_INFLUENCE,
+		PARAM_TURB_INIT_DISPLACEMENT,
+		PARAM_RADIAL_VELOCITY,
+		PARAM_DIRECTIONAL_VELOCITY,
+		PARAM_SCALE_OVER_VELOCITY,
+		PARAM_MAX
+	};
+
+	enum ParticleFlags
+	{
+		PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY,
+		PARTICLE_FLAG_ROTATE_Y,
+		PARTICLE_FLAG_DISABLE_Z,
+		PARTICLE_FLAG_DAMPING_AS_FRICTION,
+		PARTICLE_FLAG_INHERIT_EMITTER_SCALE,
+		PARTICLE_FLAG_MAX
+	};
+
+	enum EmissionShape
+	{
+		EMISSION_SHAPE_POINT,
+		EMISSION_SHAPE_SPHERE,
+		EMISSION_SHAPE_SPHERE_SURFACE,
+		EMISSION_SHAPE_BOX,
+		EMISSION_SHAPE_POINTS,
+		EMISSION_SHAPE_DIRECTED_POINTS,
+		EMISSION_SHAPE_RING,
+		EMISSION_SHAPE_MAX
+	};
+
+	enum SubEmitterMode
+	{
+		SUB_EMITTER_DISABLED,
+		SUB_EMITTER_CONSTANT,
+		SUB_EMITTER_AT_END,
+		SUB_EMITTER_AT_COLLISION,
+		SUB_EMITTER_AT_START,
+		SUB_EMITTER_MAX
+	};
+
+	enum CollisionMode
+	{
+		COLLISION_DISABLED,
+		COLLISION_RIGID,
+		COLLISION_HIDE_ON_CONTACT,
+		COLLISION_MAX
+	};
+
+	// --- KIND_SKY enums ---
+
+	enum Mode
+	{
+		MODE_PROCEDURAL,
+		MODE_PANORAMA,
+		MODE_PHYSICAL,
+		MODE_FOG,
+	};
+	using SkyMode = Mode;
+
+	// Plain C-style reference-counted generated shader cache entry.
+	struct CachedShaderEntry
+	{
+		RID shader;
+		int users = 0;
+	};
+	using ShaderData = CachedShaderEntry;
+
+	// Plain C-style bitfield key for generated StandardMaterial3D spatial shaders.
+	struct Standard3DMaterialKey
+	{
 		uint64_t texture_filter : Math::get_num_bits(TEXTURE_FILTER_MAX - 1);
 		uint64_t detail_uv : Math::get_num_bits(DETAIL_UV_MAX - 1);
 		uint64_t transparency : Math::get_num_bits(TRANSPARENCY_MAX - 1);
@@ -2331,216 +2356,527 @@ private:
 		uint64_t emission_op : Math::get_num_bits(EMISSION_OP_MAX - 1);
 		uint64_t distance_fade : Math::get_num_bits(DISTANCE_FADE_MAX - 1);
 
-		// stencil
 		uint64_t stencil_mode : Math::get_num_bits(STENCIL_MODE_MAX - 1);
 		uint64_t stencil_flags : STENCIL_FLAG_NUM_BITS;
 		uint64_t stencil_compare : Math::get_num_bits(STENCIL_COMPARE_MAX - 1);
 		uint64_t stencil_reference : 8;
 
-		// booleans
 		uint64_t invalid_key : 1;
 		uint64_t deep_parallax : 1;
 		uint64_t grow : 1;
 		uint64_t proximity_fade : 1;
 		uint64_t orm : 1;
 
-		// flag bitfield
 		uint32_t feature_mask;
 		uint32_t flags;
 
-		MaterialKey() { memset(this, 0, sizeof(MaterialKey)); }
+		Standard3DMaterialKey() { memset(this, 0, sizeof(Standard3DMaterialKey)); }
 
-		static uint32_t hash(const MaterialKey& p_key)
+		static uint32_t hash(const Standard3DMaterialKey& p_key)
 		{
-			return hash_djb2_buffer((const uint8_t*)&p_key, sizeof(MaterialKey));
+			return hash_djb2_buffer((const uint8_t*)&p_key, sizeof(Standard3DMaterialKey));
 		}
 
-		bool operator==(const MaterialKey& p_key) const
+		bool operator==(const Standard3DMaterialKey& p_key) const
 		{
-			return memcmp(this, &p_key, sizeof(MaterialKey)) == 0;
+			return memcmp(this, &p_key, sizeof(Standard3DMaterialKey)) == 0;
 		}
 
-		bool operator<(const MaterialKey& p_key) const
+		bool operator<(const Standard3DMaterialKey& p_key) const
 		{
-			return memcmp(this, &p_key, sizeof(MaterialKey)) < 0;
+			return memcmp(this, &p_key, sizeof(Standard3DMaterialKey)) < 0;
 		}
 	};
 
-public:
-	using ShaderData = Pair<RID, int>;
+	using CanvasItemMaterialKey = uint32_t;
+	static constexpr CanvasItemMaterialKey INVALID_CANVAS_MATERIAL_KEY = 1u << 9;
+
+	// Plain C-style bitfield key for generated ParticleProcessMaterial compute shaders.
+	struct ParticleProcessMaterialKey
+	{
+		uint64_t texture_mask : PARAM_MAX;
+		uint64_t texture_color : 1;
+		uint64_t particle_flags : PARTICLE_FLAG_MAX;
+		uint64_t emission_shape : 3;
+		uint64_t invalid_key : 1;
+		uint64_t has_emission_color : 1;
+		uint64_t sub_emitter : 3;
+		uint64_t attractor_enabled : 1;
+		uint64_t collision_mode : 2;
+		uint64_t collision_scale : 1;
+		uint64_t turbulence_enabled : 1;
+		uint64_t limiter_curve : 1;
+		uint64_t alpha_curve : 1;
+		uint64_t emission_curve : 1;
+		uint64_t has_initial_ramp : 1;
+		uint64_t orbit_uses_curve_xyz : 1;
+		uint64_t use_scale_3d : 1;
+		uint64_t use_rotation_3d : 1;
+		uint64_t use_rotation_velocity_3d : 1;
+		uint64_t use_rotation_velocity_3d_curve : 1;
+
+		ParticleProcessMaterialKey() { memset(this, 0, sizeof(ParticleProcessMaterialKey)); }
+
+		static uint32_t hash(const ParticleProcessMaterialKey& p_key)
+		{
+			return hash_djb2_buffer((const uint8_t*)&p_key, sizeof(ParticleProcessMaterialKey));
+		}
+
+		bool operator==(const ParticleProcessMaterialKey& p_key) const
+		{
+			return memcmp(this, &p_key, sizeof(ParticleProcessMaterialKey)) == 0;
+		}
+
+		bool operator<(const ParticleProcessMaterialKey& p_key) const
+		{
+			return memcmp(this, &p_key, sizeof(ParticleProcessMaterialKey)) < 0;
+		}
+	};
+
+	// Plain C-style data record for custom user-shader materials (KIND_SHADER).
+	struct ShaderMaterialState
+	{
+		Ref<Shader> shader;
+		HashMap<String, String> remap_cache;
+		Mutex material_rid_mutex;
+	};
+
+	// Plain C-style data record for PBR / spatial 3D materials (KIND_STANDARD_3D).
+	struct Standard3DState
+	{
+		Mutex material_rid_mutex;
+		Standard3DMaterialKey current_key;
+		SelfList<Material> element;
+
+		bool orm = false;
+		RID shader_rid;
+
+		Color albedo;
+		float specular = 0.0f;
+		float metallic = 0.0f;
+		float roughness = 0.0f;
+		Color emission;
+		float emission_energy_multiplier = 1.0f;
+		float emission_intensity = 1000.0f;
+		float normal_scale = 0.0f;
+		float rim = 0.0f;
+		float rim_tint = 0.0f;
+		float clearcoat = 0.0f;
+		float clearcoat_roughness = 0.0f;
+		float anisotropy = 0.0f;
+		float heightmap_scale = 0.0f;
+		float subsurface_scattering_strength = 0.0f;
+		Color transmittance_color;
+		float transmittance_depth = 0.0f;
+		float transmittance_boost = 0.0f;
+
+		Color backlight;
+		float refraction = 0.0f;
+		float point_size = 0.0f;
+		float alpha_scissor_threshold = 0.0f;
+		float alpha_hash_scale = 0.0f;
+		float alpha_antialiasing_edge = 0.0f;
+		bool grow_enabled = false;
+		float ao_light_affect = 0.0f;
+		float grow = 0.0f;
+		int particles_anim_h_frames = 0;
+		int particles_anim_v_frames = 0;
+		bool particles_anim_loop = false;
+		Transparency transparency = TRANSPARENCY_DISABLED;
+		ShadingMode shading_mode = SHADING_MODE_PER_PIXEL;
+
+		TextureFilter texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS;
+
+		Vector3 uv1_scale;
+		Vector3 uv1_offset;
+		float uv1_triplanar_sharpness = 0.0f;
+
+		Vector3 uv2_scale;
+		Vector3 uv2_offset;
+		float uv2_triplanar_sharpness = 0.0f;
+
+		DetailUV detail_uv = DETAIL_UV_1;
+
+		bool deep_parallax = false;
+		int deep_parallax_min_layers = 0;
+		int deep_parallax_max_layers = 0;
+		bool heightmap_parallax_flip_tangent = false;
+		bool heightmap_parallax_flip_binormal = false;
+
+		bool proximity_fade_enabled = false;
+		float proximity_fade_distance = 0.0f;
+
+		float msdf_pixel_range = 4.0f;
+		float msdf_outline_size = 0.0f;
+
+		DistanceFadeMode distance_fade = DISTANCE_FADE_DISABLED;
+		float distance_fade_max_distance = 0.0f;
+		float distance_fade_min_distance = 0.0f;
+
+		BlendMode blend_mode = BLEND_MODE_MIX;
+		BlendMode detail_blend_mode = BLEND_MODE_MIX;
+		DepthDrawMode depth_draw_mode = DEPTH_DRAW_OPAQUE_ONLY;
+		DepthTest depth_test = DEPTH_TEST_DEFAULT;
+		CullMode cull_mode = CULL_BACK;
+		bool flags[FLAG_MAX] = {};
+		SpecularMode specular_mode = SPECULAR_SCHLICK_GGX;
+		DiffuseMode diffuse_mode = DIFFUSE_BURLEY;
+		BillboardMode billboard_mode = BILLBOARD_DISABLED;
+		EmissionOperator emission_op = EMISSION_OP_ADD;
+
+		TextureChannel metallic_texture_channel = TEXTURE_CHANNEL_RED;
+		TextureChannel roughness_texture_channel = TEXTURE_CHANNEL_RED;
+		TextureChannel ao_texture_channel = TEXTURE_CHANNEL_RED;
+		TextureChannel refraction_texture_channel = TEXTURE_CHANNEL_RED;
+
+		AlphaAntiAliasing alpha_antialiasing_mode = ALPHA_ANTIALIASING_OFF;
+
+		float z_clip_scale = 1.0f;
+		float fov_override = 75.0f;
+
+		StencilMode stencil_mode = STENCIL_MODE_DISABLED;
+		int stencil_flags = 0;
+		StencilCompare stencil_compare = STENCIL_COMPARE_ALWAYS;
+		int stencil_reference = 1;
+
+		Color stencil_effect_color;
+		float stencil_effect_outline_thickness = 0.01f;
+
+		bool features[FEATURE_MAX] = {};
+		Ref<Texture2D> textures[TEXTURE_MAX];
+
+		explicit Standard3DState(Material* p_owner) : element(p_owner) {}
+
+		_FORCE_INLINE_ Standard3DMaterialKey compute_key() const
+		{
+			Standard3DMaterialKey mk;
+
+			mk.detail_uv = detail_uv;
+			mk.blend_mode = blend_mode;
+			mk.depth_draw_mode = depth_draw_mode;
+			mk.depth_test = depth_test;
+			mk.cull_mode = cull_mode;
+			mk.texture_filter = texture_filter;
+			mk.transparency = transparency;
+			mk.shading_mode = shading_mode;
+			mk.roughness_channel = roughness_texture_channel;
+			mk.detail_blend_mode = detail_blend_mode;
+			mk.diffuse_mode = diffuse_mode;
+			mk.specular_mode = specular_mode;
+			mk.billboard_mode = billboard_mode;
+			mk.deep_parallax = deep_parallax;
+			mk.grow = grow_enabled;
+			mk.proximity_fade = proximity_fade_enabled;
+			mk.distance_fade = distance_fade;
+			mk.emission_op = emission_op;
+			mk.alpha_antialiasing_mode = alpha_antialiasing_mode;
+			mk.orm = orm;
+
+			mk.stencil_mode = stencil_mode;
+			mk.stencil_flags = stencil_flags;
+			mk.stencil_compare = stencil_compare;
+			mk.stencil_reference = stencil_reference;
+
+			for (int i = 0; i < FEATURE_MAX; i++) {
+				if (features[i]) {
+					mk.feature_mask |= ((uint64_t)1 << i);
+				}
+			}
+
+			for (int i = 0; i < FLAG_MAX; i++) {
+				if (flags[i]) {
+					mk.flags |= ((uint64_t)1 << i);
+				}
+			}
+
+			return mk;
+		}
+	};
+
+	// Plain C-style data record for 2D canvas item & texture-blit materials (KIND_CANVAS_ITEM).
+	struct CanvasItemState
+	{
+		CanvasItemMaterialKey current_key = INVALID_CANVAS_MATERIAL_KEY;
+		SelfList<Material> element;
+		bool blit_shader_set = false;
+		bool texture_blit = false;
+
+		BlendMode blend_mode = BLEND_MODE_MIX;
+		LightMode light_mode = LIGHT_MODE_NORMAL;
+		bool particles_animation = false;
+
+		int particles_anim_h_frames = 0;
+		int particles_anim_v_frames = 0;
+		bool particles_anim_loop = false;
+
+		explicit CanvasItemState(Material* p_owner) : element(p_owner) {}
+
+		_FORCE_INLINE_ CanvasItemMaterialKey compute_key() const
+		{
+			return uint32_t(blend_mode) | (uint32_t(light_mode) << 4) |
+				   (uint32_t(particles_animation ? 1 : 0) << 8);
+		}
+	};
+
+	// Plain C-style data record for GPU particle process materials (KIND_PARTICLE_PROCESS).
+	struct ParticleProcessState
+	{
+		ParticleProcessMaterialKey current_key;
+		RID shader_rid;
+		SelfList<Material> element;
+
+		Vector3 direction;
+		float spread = 0.0f;
+		float flatness = 0.0f;
+
+		float params_min[PARAM_MAX] = {};
+		float params_max[PARAM_MAX] = {};
+		float params[PARAM_MAX] = {};
+
+		Ref<Texture2D> tex_parameters[PARAM_MAX];
+		Color color;
+		Ref<Texture2D> color_ramp;
+		Ref<Texture2D> alpha_curve;
+		Ref<Texture2D> emission_curve;
+		Ref<Texture2D> color_initial_ramp;
+		Ref<Texture2D> velocity_limit_curve;
+
+		bool directional_velocity_global = false;
+		Vector3 velocity_pivot;
+
+		bool particle_flags[PARTICLE_FLAG_MAX] = {};
+
+		EmissionShape emission_shape = EMISSION_SHAPE_POINT;
+		float emission_sphere_radius = 0.0f;
+		Vector3 emission_box_extents;
+		Ref<Texture2D> emission_point_texture;
+		Ref<Texture2D> emission_normal_texture;
+		Ref<Texture2D> emission_color_texture;
+		Vector3 emission_ring_axis;
+		real_t emission_ring_height = 0.0f;
+		real_t emission_ring_radius = 0.0f;
+		real_t emission_ring_inner_radius = 0.0f;
+		real_t emission_ring_cone_angle = 0.0f;
+		int emission_point_count = 1;
+		Vector3 emission_shape_offset;
+		Vector3 emission_shape_scale;
+
+		bool turbulence_enabled = false;
+		Vector3 turbulence_noise_speed;
+		Ref<Texture2D> turbulence_color_ramp;
+		float turbulence_noise_strength = 0.0f;
+		float turbulence_noise_scale = 0.0f;
+		float turbulence_noise_speed_random = 0.0f;
+
+		Vector3 gravity;
+
+		double lifetime_randomness = 0.0;
+		double inherit_emitter_velocity_ratio = 0.0;
+
+		bool use_rotation_3d = false;
+		bool use_scale_3d = false;
+		Vector3 scale_3d_min;
+		Vector3 scale_3d_max;
+		Vector3 rotation_3d_min;
+		Vector3 rotation_3d_max;
+		bool using_rotation_velocity_3d = false;
+		Vector3 rotation_velocity_3d_min;
+		Vector3 rotation_velocity_3d_max;
+		Ref<Texture2D> rotation_velocity_3d_curve;
+
+		SubEmitterMode sub_emitter_mode = SUB_EMITTER_DISABLED;
+		double sub_emitter_frequency = 0.0;
+		int sub_emitter_amount_at_end = 0;
+		int sub_emitter_amount_at_collision = 0;
+		int sub_emitter_amount_at_start = 0;
+		bool sub_emitter_keep_velocity = false;
+
+		bool attractor_interaction_enabled = false;
+		CollisionMode collision_mode = COLLISION_DISABLED;
+		bool collision_scale = false;
+		float collision_friction = 0.0f;
+		float collision_bounce = 0.0f;
+
+		explicit ParticleProcessState(Material* p_owner) : element(p_owner) {}
+	};
+
+	// Plain C-style data record for procedural/panorama/physical sky & fog materials (KIND_SKY).
+	struct SkyState
+	{
+		Mode mode = MODE_PROCEDURAL;
+
+		// Procedural sky properties
+		Color sky_top_color = Color(0.385, 0.454, 0.55);
+		Color sky_horizon_color = Color(0.6463, 0.6558, 0.6708);
+		float sky_curve = 0.15f;
+		float sky_energy_multiplier = 1.0f;
+		Ref<Texture2D> sky_cover;
+		Color sky_cover_modulate = Color(1, 1, 1);
+
+		Color ground_bottom_color = Color(0.2, 0.169, 0.133);
+		Color ground_horizon_color = Color(0.6463, 0.6558, 0.6708);
+		float ground_curve = 0.02f;
+		float ground_energy_multiplier = 1.0f;
+
+		float sun_angle_max = 30.0f;
+		float sun_curve = 0.15f;
+
+		// Shared sky properties
+		bool use_debanding = true;
+		float energy_multiplier = 1.0f;
+
+		// Panorama sky properties
+		Ref<Texture2D> panorama;
+		bool filter = true;
+
+		// Physical sky properties
+		float rayleigh = 2.0f;
+		Color rayleigh_color = Color(0.3, 0.405, 0.6);
+		float mie = 0.005f;
+		float mie_eccentricity = 0.8f;
+		Color mie_color = Color(0.69, 0.729, 0.812);
+		float turbidity = 10.0f;
+		float sun_disk_scale = 1.0f;
+		Color ground_color = Color(0.1, 0.07, 0.034);
+		Ref<Texture2D> night_sky;
+
+		// Fog properties
+		float density = 1.0f;
+		Color albedo = Color(1, 1, 1, 1);
+		Color emission = Color(0, 0, 0, 1);
+		float height_falloff = 0.0f;
+		float edge_fade = 0.1f;
+		Ref<Texture3D> density_texture;
+
+		bool shader_set = false;
+	};
 
 private:
-	static HashMap<MaterialKey, ShaderData, MaterialKey> shader_map;
-	static Mutex shader_map_mutex;
+	Kind kind = KIND_STANDARD_3D;
+	mutable RID material;
+	Ref<Material> next_pass;
+	int render_priority = 0;
+	bool is_placeholder = false;
 
-	MaterialKey current_key;
-
-	_FORCE_INLINE_ MaterialKey _compute_key() const
+	enum
 	{
-		MaterialKey mk;
+		INIT_STATE_UNINITIALIZED,
+		INIT_STATE_INITIALIZING,
+		INIT_STATE_READY,
+	} init_state = INIT_STATE_UNINITIALIZED;
 
-		mk.detail_uv = detail_uv;
-		mk.blend_mode = blend_mode;
-		mk.depth_draw_mode = depth_draw_mode;
-		mk.depth_test = depth_test;
-		mk.cull_mode = cull_mode;
-		mk.texture_filter = texture_filter;
-		mk.transparency = transparency;
-		mk.shading_mode = shading_mode;
-		mk.roughness_channel = roughness_texture_channel;
-		mk.detail_blend_mode = detail_blend_mode;
-		mk.diffuse_mode = diffuse_mode;
-		mk.specular_mode = specular_mode;
-		mk.billboard_mode = billboard_mode;
-		mk.deep_parallax = deep_parallax;
-		mk.grow = grow_enabled;
-		mk.proximity_fade = proximity_fade_enabled;
-		mk.distance_fade = distance_fade;
-		mk.emission_op = emission_op;
-		mk.alpha_antialiasing_mode = alpha_antialiasing_mode;
-		mk.orm = orm;
+	mutable ShaderMaterialState* shader_state = nullptr;
+	mutable Standard3DState* std3d_state = nullptr;
+	mutable CanvasItemState* canvas_state = nullptr;
+	mutable ParticleProcessState* particle_state = nullptr;
+	mutable SkyState* sky_state = nullptr;
 
-		mk.stencil_mode = stencil_mode;
-		mk.stencil_flags = stencil_flags;
-		mk.stencil_compare = stencil_compare;
-		mk.stencil_reference = stencil_reference;
+	// Static caches & dirty lists across material kinds
+	static HashMap<Standard3DMaterialKey, CachedShaderEntry, Standard3DMaterialKey> std3d_shader_map;
+	static Mutex std3d_shader_map_mutex;
+	static Mutex std3d_material_mutex;
+	static SelfList<Material>::List std3d_dirty_materials;
+	static HashMap<uint64_t, Ref<Material>> materials_for_2d;
 
-		for (int i = 0; i < FEATURE_MAX; i++) {
-			if (features[i]) {
-				mk.feature_mask |= ((uint64_t)1 << i);
-			}
-		}
+	static HashMap<CanvasItemMaterialKey, CachedShaderEntry> canvas_shader_map;
+	static Mutex canvas_material_mutex;
+	static SelfList<Material>::List canvas_dirty_materials;
+	static Mutex blit_shader_mutex;
+	static RID blit_shader_cache[6];
 
-		for (int i = 0; i < FLAG_MAX; i++) {
-			if (flags[i]) {
-				mk.flags |= ((uint64_t)1 << i);
-			}
-		}
+	static Mutex particle_shader_map_mutex;
+	static HashMap<ParticleProcessMaterialKey, CachedShaderEntry, ParticleProcessMaterialKey>
+		particle_shader_map;
+	static RBSet<String> min_max_properties;
+	static Mutex particle_dirty_materials_mutex;
+	static SelfList<Material>::List particle_dirty_materials;
 
-		return mk;
-	}
+	static Mutex sky_shader_mutex;
+	static RID procedural_shader_cache[4];
+	static RID panorama_shader_cache[2];
+	static RID physical_shader_cache[4];
+	static RID fog_shader;
 
-	static Mutex material_mutex;
-	static SelfList<StandardMaterial3D>::List dirty_materials;
+	void inspect_native_shader_code();
 
-	SelfList<StandardMaterial3D> element;
+	_FORCE_INLINE_ void _set_material(RID p_material) const { material = p_material; }
+	_FORCE_INLINE_ RID _get_material() const { return material; }
+	void _mark_ready();
 
-	void _update_shader();
-	_FORCE_INLINE_ void _queue_shader_change();
-	void _check_material_rid();
+	// KIND_SHADER helpers
+	void _check_shader_material_rid() const;
 
-	bool orm = false;
-	RID shader_rid;
-
-	Color albedo;
-	float specular = 0.0f;
-	float metallic = 0.0f;
-	float roughness = 0.0f;
-	Color emission;
-	float emission_energy_multiplier = 1.0f;
-	float emission_intensity = 1000.0f; // In nits, equivalent to indoor lighting.
-	float normal_scale = 0.0f;
-	float rim = 0.0f;
-	float rim_tint = 0.0f;
-	float clearcoat = 0.0f;
-	float clearcoat_roughness = 0.0f;
-	float anisotropy = 0.0f;
-	float heightmap_scale = 0.0f;
-	float subsurface_scattering_strength = 0.0f;
-	Color transmittance_color;
-	float transmittance_depth = 0.0f;
-	float transmittance_boost = 0.0f;
-
-	Color backlight;
-	float refraction = 0.0f;
-	float point_size = 0.0f;
-	float alpha_scissor_threshold = 0.0f;
-	float alpha_hash_scale = 0.0f;
-	float alpha_antialiasing_edge = 0.0f;
-	bool grow_enabled = false;
-	float ao_light_affect = 0.0f;
-	float grow = 0.0f;
-	int particles_anim_h_frames = 0;
-	int particles_anim_v_frames = 0;
-	bool particles_anim_loop = false;
-	Transparency transparency = TRANSPARENCY_DISABLED;
-	ShadingMode shading_mode = SHADING_MODE_PER_PIXEL;
-
-	TextureFilter texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS;
-
-	Vector3 uv1_scale;
-	Vector3 uv1_offset;
-	float uv1_triplanar_sharpness = 0.0f;
-
-	Vector3 uv2_scale;
-	Vector3 uv2_offset;
-	float uv2_triplanar_sharpness = 0.0f;
-
-	DetailUV detail_uv = DETAIL_UV_1;
-
-	bool deep_parallax = false;
-	int deep_parallax_min_layers = 0;
-	int deep_parallax_max_layers = 0;
-	bool heightmap_parallax_flip_tangent = false;
-	bool heightmap_parallax_flip_binormal = false;
-
-	bool proximity_fade_enabled = false;
-	float proximity_fade_distance = 0.0f;
-
-	float msdf_pixel_range = 4.f;
-	float msdf_outline_size = 0.f;
-
-	DistanceFadeMode distance_fade = DISTANCE_FADE_DISABLED;
-	float distance_fade_max_distance = 0.0f;
-	float distance_fade_min_distance = 0.0f;
-
-	BlendMode blend_mode = BLEND_MODE_MIX;
-	BlendMode detail_blend_mode = BLEND_MODE_MIX;
-	DepthDrawMode depth_draw_mode = DEPTH_DRAW_OPAQUE_ONLY;
-	DepthTest depth_test = DEPTH_TEST_DEFAULT;
-	CullMode cull_mode = CULL_BACK;
-	bool flags[FLAG_MAX] = {};
-	SpecularMode specular_mode = SPECULAR_SCHLICK_GGX;
-	DiffuseMode diffuse_mode = DIFFUSE_BURLEY;
-	BillboardMode billboard_mode;
-	EmissionOperator emission_op = EMISSION_OP_ADD;
-
-	TextureChannel metallic_texture_channel;
-	TextureChannel roughness_texture_channel;
-	TextureChannel ao_texture_channel;
-	TextureChannel refraction_texture_channel;
-
-	AlphaAntiAliasing alpha_antialiasing_mode = ALPHA_ANTIALIASING_OFF;
-
-	float z_clip_scale = 1.0;
-	float fov_override = 75.0;
-
-	StencilMode stencil_mode = STENCIL_MODE_DISABLED;
-	int stencil_flags = 0;
-	StencilCompare stencil_compare = STENCIL_COMPARE_ALWAYS;
-	int stencil_reference = 1;
-
-	Color stencil_effect_color;
-	float stencil_effect_outline_thickness = 0.01f;
-
-	bool features[FEATURE_MAX] = {};
-
-	Ref<Texture2D> textures[TEXTURE_MAX];
-
+	// KIND_STANDARD_3D helpers
+	void _init_standard_3d_state(bool p_orm = false);
+	void _free_standard_3d_state();
+	void _update_standard_3d_shader();
+	_FORCE_INLINE_ void _queue_standard_3d_shader_change();
+	void _check_standard_3d_material_rid();
 	void _prepare_stencil_effect();
-	Ref<StandardMaterial3D> _get_stencil_next_pass() const;
+	Ref<Material> _get_stencil_next_pass() const;
 
-	static HashMap<uint64_t, Ref<StandardMaterial3D>>
-		materials_for_2d; // used by Sprite3D, Label3D and other stuff
+	// KIND_CANVAS_ITEM helpers
+	void _init_canvas_item_state(bool p_texture_blit = false);
+	void _free_canvas_item_state();
+	void _update_canvas_item_shader();
+	_FORCE_INLINE_ void _queue_canvas_item_shader_change();
+	static void _update_blit_shader(BlendMode p_blend);
 
-protected:
-	static void _bind_methods();
+	// KIND_PARTICLE_PROCESS helpers
+	void _init_particle_process_state();
+	void _free_particle_process_state();
+	void _update_particle_process_shader();
+	_FORCE_INLINE_ void _queue_particle_process_shader_change();
 
-	virtual bool _can_do_next_pass() const override { return true; }
-
-	virtual bool _can_use_render_priority() const override { return true; }
+	// KIND_SKY helpers
+	void _init_sky_state(Mode p_mode = MODE_PROCEDURAL);
+	void _free_sky_state();
+	static void _update_procedural_shader(bool p_use_debanding, bool p_use_sky_cover);
+	static void _update_panorama_shader(bool p_filter);
+	static void _update_physical_shader(bool p_use_debanding, bool p_use_night_sky);
+	static void _update_fog_shader();
+	RID _get_procedural_shader_cache() const;
+	RID _get_physical_shader_cache() const;
 
 public:
+	Kind get_material_kind() const { return kind; }
+	Kind get_kind() const { return kind; }
+	bool is_standard_material_3d() const { return kind == KIND_STANDARD_3D; }
+	bool is_shader_material() const { return kind == KIND_SHADER; }
+	bool is_canvas_item_material() const { return kind == KIND_CANVAS_ITEM; }
+	bool is_particle_process_material() const { return kind == KIND_PARTICLE_PROCESS; }
+	bool is_sky_material() const { return kind == KIND_SKY; }
+
+	bool _is_initialized() const { return init_state == INIT_STATE_READY; }
+	bool _can_do_next_pass() const;
+	bool _can_use_render_priority() const;
+	bool _property_can_revert(const String& p_name) const;
+
+	void set_next_pass(const Ref<Material>& p_pass);
+	Ref<Material> get_next_pass() const;
+
+	void set_render_priority(int p_priority);
+	int get_render_priority() const;
+
+	RID get_rid() const override;
+	RID get_shader_rid() const;
+	Shader::Mode get_shader_mode() const;
+
+	Ref<Resource> create_placeholder() const;
+	bool is_placeholder_material() const { return is_placeholder; }
+
+	// Unified static shader lifecycle across all material kinds
+	static void init_shaders();
+	static void finish_shaders();
+	static void flush_changes();
+	static void cleanup_blit_shaders();
+	static void cleanup_shader();
+
+	// --- KIND_SHADER API ---
+	void set_shader(const Ref<Shader>& p_shader);
+	Ref<Shader> get_shader() const;
+
+	// --- KIND_STANDARD_3D (& shared KIND_SKY / KIND_CANVAS_ITEM) API ---
 	void set_albedo(const Color& p_albedo);
 	Color get_albedo() const;
 
@@ -2663,7 +2999,6 @@ public:
 
 	void set_texture(TextureParam p_param, const Ref<Texture2D>& p_texture);
 	Ref<Texture2D> get_texture(TextureParam p_param) const;
-	// Used only for shader material conversion
 	Ref<Texture2D> get_texture_by_name(const String& p_name) const;
 
 	void set_texture_filter(TextureFilter p_filter);
@@ -2697,7 +3032,6 @@ public:
 	int get_particles_anim_h_frames() const;
 	void set_particles_anim_v_frames(int p_frames);
 	int get_particles_anim_v_frames() const;
-
 	void set_particles_anim_loop(bool p_loop);
 	bool get_particles_anim_loop() const;
 
@@ -2771,10 +3105,6 @@ public:
 	void set_fov_override(float p_fov_override);
 	float get_fov_override() const;
 
-	static void init_shaders();
-	static void finish_shaders();
-	static void flush_changes();
-
 	static Ref<Material> get_material_for_2d(bool p_shaded, Transparency p_transparency,
 		bool p_double_sided, bool p_billboard = false, bool p_billboard_y = false,
 		bool p_msdf = false, bool p_no_depth = false, bool p_fixed_size = false,
@@ -2783,82 +3113,11 @@ public:
 		bool p_texture_repeat = false, RID* r_shader_rid = nullptr);
 
 	void set_orm_mode(bool p_orm);
-	bool is_orm_mode() const { return orm; }
+	bool is_orm_mode() const { return std3d_state ? std3d_state->orm : false; }
 
-	virtual RID get_rid() const override;
-	virtual RID get_shader_rid() const override;
-
-	virtual Shader::Mode get_shader_mode() const override;
-
-	StandardMaterial3D(bool p_orm = false);
-	virtual ~StandardMaterial3D();
-};
-
-//////////////////////
-
-class CanvasItemMaterial final : public Material
-{
-public:
-	enum BlendMode
-	{
-		BLEND_MODE_MIX,
-		BLEND_MODE_ADD,
-		BLEND_MODE_SUB,
-		BLEND_MODE_MUL,
-		BLEND_MODE_PREMULT_ALPHA,
-		BLEND_MODE_DISABLED
-	};
-
-	enum LightMode
-	{
-		LIGHT_MODE_NORMAL,
-		LIGHT_MODE_UNSHADED,
-		LIGHT_MODE_LIGHT_ONLY
-	};
-
-private:
-	using MaterialKey = uint32_t;
-	static constexpr MaterialKey INVALID_MATERIAL_KEY = 1u << 9;
-
-	using ShaderData = StandardMaterial3D::ShaderData;
-
-	static HashMap<MaterialKey, ShaderData> shader_map;
-
-	MaterialKey current_key = INVALID_MATERIAL_KEY;
-
-	_FORCE_INLINE_ MaterialKey _compute_key() const
-	{
-		return uint32_t(blend_mode) | (uint32_t(light_mode) << 4) | (uint32_t(particles_animation ? 1 : 0) << 8);
-	}
-
-	static Mutex material_mutex;
-	static SelfList<CanvasItemMaterial>::List dirty_materials;
-	SelfList<CanvasItemMaterial> element;
-
-	void _update_shader();
-	_FORCE_INLINE_ void _queue_shader_change();
-
-	static Mutex blit_shader_mutex;
-	static RID blit_shader_cache[6];
-	static void _update_blit_shader(BlendMode p_blend);
-	mutable bool blit_shader_set = false;
-	bool texture_blit = false;
-
-	BlendMode blend_mode = BLEND_MODE_MIX;
-	LightMode light_mode = LIGHT_MODE_NORMAL;
-	bool particles_animation = false;
-
-	// Proper values set in constructor.
-	int particles_anim_h_frames = 0;
-	int particles_anim_v_frames = 0;
-	bool particles_anim_loop = false;
-
-public:
+	// --- KIND_CANVAS_ITEM API ---
 	void set_texture_blit(bool p_enable);
-	bool is_texture_blit() const { return texture_blit; }
-
-	void set_blend_mode(BlendMode p_blend_mode);
-	BlendMode get_blend_mode() const;
+	bool is_texture_blit() const { return canvas_state ? canvas_state->texture_blit : false; }
 
 	void set_light_mode(LightMode p_light_mode);
 	LightMode get_light_mode() const;
@@ -2866,27 +3125,271 @@ public:
 	void set_particles_animation(bool p_particles_anim);
 	bool get_particles_animation() const;
 
-	void set_particles_anim_h_frames(int p_frames);
-	int get_particles_anim_h_frames() const;
-	void set_particles_anim_v_frames(int p_frames);
-	int get_particles_anim_v_frames() const;
+	// --- KIND_PARTICLE_PROCESS API ---
+	static bool has_min_max_property(const String& p_name);
 
-	void set_particles_anim_loop(bool p_loop);
-	bool get_particles_anim_loop() const;
+	void set_direction(Vector3 p_direction);
+	Vector3 get_direction() const;
 
-	static void init_shaders();
-	static void finish_shaders();
-	static void cleanup_blit_shaders();
-	static void flush_changes();
+	void set_spread(float p_spread);
+	float get_spread() const;
 
-	virtual RID get_rid() const override;
-	virtual RID get_shader_rid() const override;
+	void set_flatness(float p_flatness);
+	float get_flatness() const;
 
-	virtual Shader::Mode get_shader_mode() const override;
+	void set_velocity_pivot(const Vector3& p_pivot);
+	Vector3 get_velocity_pivot();
 
-	CanvasItemMaterial(bool p_texture_blit = false);
-	virtual ~CanvasItemMaterial();
+	void set_param(Parameter p_param, const Vector2& p_value);
+	Vector2 get_param(Parameter p_param) const;
+
+	void set_param_min(Parameter p_param, float p_value);
+	float get_param_min(Parameter p_param) const;
+
+	void set_param_max(Parameter p_param, float p_value);
+	float get_param_max(Parameter p_param) const;
+
+	void set_param_texture(Parameter p_param, const Ref<Texture2D>& p_texture);
+	Ref<Texture2D> get_param_texture(Parameter p_param) const;
+
+	void set_velocity_limit_curve(const Ref<Texture2D>& p_texture);
+	Ref<Texture2D> get_velocity_limit_curve() const;
+
+	void set_alpha_curve(const Ref<Texture2D>& p_texture);
+	Ref<Texture2D> get_alpha_curve() const;
+
+	void set_color(const Color& p_color);
+	Color get_color() const;
+
+	void set_color_ramp(const Ref<Texture2D>& p_texture);
+	Ref<Texture2D> get_color_ramp() const;
+
+	void set_color_initial_ramp(const Ref<Texture2D>& p_texture);
+	Ref<Texture2D> get_color_initial_ramp() const;
+
+	void set_emission_curve(const Ref<Texture2D>& p_texture);
+	Ref<Texture2D> get_emission_curve() const;
+
+	void set_use_scale_3d(const bool p_use_scale_3d);
+	bool is_using_scale_3d() const;
+
+	void set_scale_3d_min(const Vector3& p_scale_3d_min);
+	Vector3 get_scale_3d_min() const;
+
+	void set_scale_3d_max(const Vector3& p_scale_3d_max);
+	Vector3 get_scale_3d_max() const;
+
+	void set_use_rotation_3d(const bool p_use_scale_3d);
+	bool is_using_rotation_3d() const;
+
+	void set_rotation_3d_min(const Vector3& p_rotation_3d_min);
+	Vector3 get_rotation_3d_min() const;
+
+	void set_rotation_3d_max(const Vector3& p_rotation_3d_max);
+	Vector3 get_rotation_3d_max() const;
+
+	void set_particle_flag(ParticleFlags p_particle_flag, bool p_enable);
+	bool get_particle_flag(ParticleFlags p_particle_flag) const;
+
+	void set_emission_shape(EmissionShape p_shape);
+	void set_emission_sphere_radius(real_t p_radius);
+	void set_emission_box_extents(Vector3 p_extents);
+	void set_emission_point_texture(const Ref<Texture2D>& p_points);
+	void set_emission_normal_texture(const Ref<Texture2D>& p_normals);
+	void set_emission_color_texture(const Ref<Texture2D>& p_colors);
+	void set_emission_ring_axis(Vector3 p_axis);
+	void set_emission_ring_height(real_t p_height);
+	void set_emission_ring_radius(real_t p_radius);
+	void set_emission_ring_inner_radius(real_t p_radius);
+	void set_emission_ring_cone_angle(real_t p_angle);
+	void set_emission_point_count(int p_count);
+
+	EmissionShape get_emission_shape() const;
+	real_t get_emission_sphere_radius() const;
+	Vector3 get_emission_box_extents() const;
+	Ref<Texture2D> get_emission_point_texture() const;
+	Ref<Texture2D> get_emission_normal_texture() const;
+	Ref<Texture2D> get_emission_color_texture() const;
+	Vector3 get_emission_ring_axis() const;
+	real_t get_emission_ring_height() const;
+	real_t get_emission_ring_radius() const;
+	real_t get_emission_ring_inner_radius() const;
+	real_t get_emission_ring_cone_angle() const;
+	int get_emission_point_count() const;
+
+	void set_turbulence_enabled(bool p_turbulence_enabled);
+	void set_turbulence_noise_strength(float p_turbulence_noise_strength);
+	void set_turbulence_noise_scale(float p_turbulence_noise_scale);
+	void set_turbulence_noise_speed_random(float p_turbulence_noise_speed_random);
+	void set_turbulence_noise_speed(const Vector3& p_turbulence_noise_speed);
+
+	bool get_turbulence_enabled() const;
+	float get_turbulence_noise_strength() const;
+	float get_turbulence_noise_scale() const;
+	float get_turbulence_noise_speed_random() const;
+	Vector3 get_turbulence_noise_speed() const;
+
+	void set_gravity(const Vector3& p_gravity);
+	Vector3 get_gravity() const;
+
+	void set_lifetime_randomness(double p_lifetime);
+	double get_lifetime_randomness() const;
+
+	void set_inherit_velocity_ratio(double p_ratio);
+	double get_inherit_velocity_ratio();
+
+	void set_use_rotation_velocity_3d(bool p_use_rotation_velocity_3d);
+	bool is_using_rotation_velocity_3d() const;
+	void set_rotation_velocity_3d_min(const Vector3& p_rotation_velocity_3d_min);
+	Vector3 get_rotation_velocity_3d_min() const;
+	void set_rotation_velocity_3d_max(const Vector3& p_rotation_velocity_3d_max);
+	Vector3 get_rotation_velocity_3d_max() const;
+	void set_rotation_velocity_3d_curve(const Ref<Texture2D>& p_texture);
+	Ref<Texture2D> get_rotation_velocity_3d_curve() const;
+
+	void set_attractor_interaction_enabled(bool p_enable);
+	bool is_attractor_interaction_enabled() const;
+
+	void set_collision_mode(CollisionMode p_collision_mode);
+	CollisionMode get_collision_mode() const;
+
+	void set_collision_use_scale(bool p_scale);
+	bool is_collision_using_scale() const;
+
+	void set_collision_friction(float p_friction);
+	float get_collision_friction() const;
+
+	void set_collision_bounce(float p_bounce);
+	float get_collision_bounce() const;
+
+	void set_sub_emitter_mode(SubEmitterMode p_sub_emitter_mode);
+	SubEmitterMode get_sub_emitter_mode() const;
+
+	void set_sub_emitter_frequency(double p_frequency);
+	double get_sub_emitter_frequency() const;
+
+	void set_sub_emitter_amount_at_end(int p_amount);
+	int get_sub_emitter_amount_at_end() const;
+
+	void set_sub_emitter_amount_at_collision(int p_amount);
+	int get_sub_emitter_amount_at_collision() const;
+
+	void set_sub_emitter_amount_at_start(int p_amount);
+	int get_sub_emitter_amount_at_start() const;
+
+	void set_sub_emitter_keep_velocity(bool p_enable);
+	bool get_sub_emitter_keep_velocity() const;
+
+	void set_emission_shape_offset(const Vector3& p_emission_shape_offset);
+	Vector3 get_emission_shape_offset() const;
+
+	void set_emission_shape_scale(const Vector3& p_emission_shape_scale);
+	Vector3 get_emission_shape_scale() const;
+
+	// --- KIND_SKY API ---
+	void set_mode(Mode p_mode);
+	Mode get_mode() const { return sky_state ? sky_state->mode : MODE_PROCEDURAL; }
+
+	void set_sky_top_color(const Color& p_sky_top);
+	Color get_sky_top_color() const;
+
+	void set_sky_horizon_color(const Color& p_sky_horizon);
+	Color get_sky_horizon_color() const;
+
+	void set_sky_curve(float p_curve);
+	float get_sky_curve() const;
+
+	void set_sky_energy_multiplier(float p_multiplier);
+	float get_sky_energy_multiplier() const;
+
+	void set_sky_cover(const Ref<Texture2D>& p_sky_cover);
+	Ref<Texture2D> get_sky_cover() const;
+
+	void set_sky_cover_modulate(const Color& p_sky_cover_modulate);
+	Color get_sky_cover_modulate() const;
+
+	void set_ground_bottom_color(const Color& p_ground_bottom);
+	Color get_ground_bottom_color() const;
+
+	void set_ground_horizon_color(const Color& p_ground_horizon);
+	Color get_ground_horizon_color() const;
+
+	void set_ground_curve(float p_curve);
+	float get_ground_curve() const;
+
+	void set_ground_energy_multiplier(float p_energy);
+	float get_ground_energy_multiplier() const;
+
+	void set_sun_angle_max(float p_angle);
+	float get_sun_angle_max() const;
+
+	void set_sun_curve(float p_curve);
+	float get_sun_curve() const;
+
+	void set_use_debanding(bool p_use_debanding);
+	bool get_use_debanding() const;
+
+	void set_energy_multiplier(float p_multiplier);
+	float get_energy_multiplier() const;
+
+	void set_exposure_value(float p_exposure);
+	float get_exposure_value() const;
+
+	void set_panorama(const Ref<Texture2D>& p_panorama);
+	Ref<Texture2D> get_panorama() const;
+
+	void set_filtering_enabled(bool p_enabled);
+	bool is_filtering_enabled() const;
+
+	void set_rayleigh_coefficient(float p_rayleigh);
+	float get_rayleigh_coefficient() const;
+
+	void set_rayleigh_color(Color p_rayleigh_color);
+	Color get_rayleigh_color() const;
+
+	void set_turbidity(float p_turbidity);
+	float get_turbidity() const;
+
+	void set_mie_coefficient(float p_mie);
+	float get_mie_coefficient() const;
+
+	void set_mie_eccentricity(float p_eccentricity);
+	float get_mie_eccentricity() const;
+
+	void set_mie_color(Color p_mie_color);
+	Color get_mie_color() const;
+
+	void set_sun_disk_scale(float p_sun_disk_scale);
+	float get_sun_disk_scale() const;
+
+	void set_ground_color(Color p_ground_color);
+	Color get_ground_color() const;
+
+	void set_night_sky(const Ref<Texture2D>& p_night_sky);
+	Ref<Texture2D> get_night_sky() const;
+
+	void set_density(float p_density);
+	float get_density() const;
+
+	void set_height_falloff(float p_falloff);
+	float get_height_falloff() const;
+
+	void set_edge_fade(float p_edge_fade);
+	float get_edge_fade() const;
+
+	void set_density_texture(const Ref<Texture3D>& p_texture);
+	Ref<Texture3D> get_density_texture() const;
+
+	Material(Kind p_kind = KIND_STANDARD_3D);
+	Material(Kind p_kind, Mode p_sky_mode);
+	~Material();
 };
+
+using StandardMaterial3D = Material;
+using ShaderMaterial = Material;
+using CanvasItemMaterial = Material;
+using ParticleProcessMaterial = Material;
+using SkyMaterial = Material;
 
 #include "core/templates/rb_set.hh"
 #include "core/math/vector2.hh"
@@ -3281,390 +3784,7 @@ public:
 	~CurveTexture();
 };
 
-/*
- TODO:
--Path following
--Emitter positions deformable by bones
--Proper trails
-*/
 
-class ParticleProcessMaterial final : public Material
-{
-public:
-	enum Parameter
-	{
-		PARAM_INITIAL_LINEAR_VELOCITY,
-		PARAM_ANGULAR_VELOCITY,
-		PARAM_ORBIT_VELOCITY,
-		PARAM_LINEAR_ACCEL,
-		PARAM_RADIAL_ACCEL,
-		PARAM_TANGENTIAL_ACCEL,
-		PARAM_DAMPING,
-		PARAM_ANGLE,
-		PARAM_SCALE,
-		PARAM_HUE_VARIATION,
-		PARAM_ANIM_SPEED,
-		PARAM_ANIM_OFFSET,
-		PARAM_TURB_INFLUENCE_OVER_LIFE,
-		PARAM_TURB_VEL_INFLUENCE,
-		PARAM_TURB_INIT_DISPLACEMENT,
-		PARAM_RADIAL_VELOCITY,
-		PARAM_DIRECTIONAL_VELOCITY,
-		PARAM_SCALE_OVER_VELOCITY,
-		PARAM_MAX
-	};
-
-	// When extending, make sure not to overflow the size of the MaterialKey below.
-	enum ParticleFlags
-	{
-		PARTICLE_FLAG_ALIGN_Y_TO_VELOCITY,
-		PARTICLE_FLAG_ROTATE_Y,
-		PARTICLE_FLAG_DISABLE_Z,
-		PARTICLE_FLAG_DAMPING_AS_FRICTION,
-		PARTICLE_FLAG_INHERIT_EMITTER_SCALE,
-		PARTICLE_FLAG_MAX
-	};
-
-	// When extending, make sure not to overflow the size of the MaterialKey below.
-	enum EmissionShape
-	{
-		EMISSION_SHAPE_POINT,
-		EMISSION_SHAPE_SPHERE,
-		EMISSION_SHAPE_SPHERE_SURFACE,
-		EMISSION_SHAPE_BOX,
-		EMISSION_SHAPE_POINTS,
-		EMISSION_SHAPE_DIRECTED_POINTS,
-		EMISSION_SHAPE_RING,
-		EMISSION_SHAPE_MAX
-	};
-
-	// When extending, make sure not to overflow the size of the MaterialKey below.
-	enum SubEmitterMode
-	{
-		SUB_EMITTER_DISABLED,
-		SUB_EMITTER_CONSTANT,
-		SUB_EMITTER_AT_END,
-		SUB_EMITTER_AT_COLLISION,
-		SUB_EMITTER_AT_START,
-		SUB_EMITTER_MAX
-	};
-
-	// When extending, make sure not to overflow the size of the MaterialKey below.
-	enum CollisionMode
-	{
-		COLLISION_DISABLED,
-		COLLISION_RIGID,
-		COLLISION_HIDE_ON_CONTACT,
-		COLLISION_MAX
-	};
-
-private:
-	struct MaterialKey
-	{
-		// The bit size of the struct must be kept below or equal to 64 bits.
-		// Consider this when extending ParticleFlags, EmissionShape, or SubEmitterMode.
-		uint64_t texture_mask : PARAM_MAX;
-		uint64_t texture_color : 1;
-		uint64_t particle_flags : PARTICLE_FLAG_MAX;
-		uint64_t emission_shape : 3;
-		uint64_t invalid_key : 1;
-		uint64_t has_emission_color : 1;
-		uint64_t sub_emitter : 3;
-		uint64_t attractor_enabled : 1;
-		uint64_t collision_mode : 2;
-		uint64_t collision_scale : 1;
-		uint64_t turbulence_enabled : 1;
-		uint64_t limiter_curve : 1;
-		uint64_t alpha_curve : 1;
-		uint64_t emission_curve : 1;
-		uint64_t has_initial_ramp : 1;
-		uint64_t orbit_uses_curve_xyz : 1;
-		uint64_t use_scale_3d : 1;
-		uint64_t use_rotation_3d : 1;
-		uint64_t use_rotation_velocity_3d : 1;
-		uint64_t use_rotation_velocity_3d_curve : 1;
-
-		MaterialKey() { memset(this, 0, sizeof(MaterialKey)); }
-
-		static uint32_t hash(const MaterialKey& p_key)
-		{
-			return hash_djb2_buffer((const uint8_t*)&p_key, sizeof(MaterialKey));
-		}
-
-		bool operator==(const MaterialKey& p_key) const
-		{
-			return memcmp(this, &p_key, sizeof(MaterialKey)) == 0;
-		}
-
-		bool operator<(const MaterialKey& p_key) const
-		{
-			return memcmp(this, &p_key, sizeof(MaterialKey)) < 0;
-		}
-	};
-
-	using ShaderData = StandardMaterial3D::ShaderData;
-
-	static Mutex shader_map_mutex;
-	static HashMap<MaterialKey, ShaderData, MaterialKey> shader_map;
-	static RBSet<String> min_max_properties;
-
-	MaterialKey current_key;
-	RID shader_rid;
-
-	static Mutex dirty_materials_mutex;
-	static SelfList<ParticleProcessMaterial>::List dirty_materials;
-
-
-	SelfList<ParticleProcessMaterial> element;
-
-	void _update_shader();
-	_FORCE_INLINE_ void _queue_shader_change();
-
-	Vector3 direction;
-	float spread = 0.0f;
-	float flatness = 0.0f;
-
-	float params_min[PARAM_MAX] = {};
-	float params_max[PARAM_MAX] = {};
-	float params[PARAM_MAX] = {};
-
-	Ref<Texture2D> tex_parameters[PARAM_MAX];
-	Color color;
-	Ref<Texture2D> color_ramp;
-	Ref<Texture2D> alpha_curve;
-	Ref<Texture2D> emission_curve;
-	Ref<Texture2D> color_initial_ramp;
-	Ref<Texture2D> velocity_limit_curve;
-
-	bool directional_velocity_global = false;
-	Vector3 velocity_pivot;
-
-	bool particle_flags[PARTICLE_FLAG_MAX];
-
-	EmissionShape emission_shape;
-	float emission_sphere_radius = 0.0f;
-	Vector3 emission_box_extents;
-	Ref<Texture2D> emission_point_texture;
-	Ref<Texture2D> emission_normal_texture;
-	Ref<Texture2D> emission_color_texture;
-	Vector3 emission_ring_axis;
-	real_t emission_ring_height = 0.0f;
-	real_t emission_ring_radius = 0.0f;
-	real_t emission_ring_inner_radius = 0.0f;
-	real_t emission_ring_cone_angle = 0.0f;
-	int emission_point_count = 1;
-	Vector3 emission_shape_offset;
-	Vector3 emission_shape_scale;
-
-	bool turbulence_enabled;
-	Vector3 turbulence_noise_speed;
-	Ref<Texture2D> turbulence_color_ramp;
-	float turbulence_noise_strength = 0.0f;
-	float turbulence_noise_scale = 0.0f;
-	float turbulence_noise_speed_random = 0.0f;
-
-	Vector3 gravity;
-
-	double lifetime_randomness = 0.0;
-	double inherit_emitter_velocity_ratio = 0.0;
-
-	bool use_rotation_3d = false;
-	bool use_scale_3d = false;
-	Vector3 scale_3d_min;
-	Vector3 scale_3d_max;
-	Vector3 rotation_3d_min;
-	Vector3 rotation_3d_max;
-	bool using_rotation_velocity_3d = false;
-	Vector3 rotation_velocity_3d_min;
-	Vector3 rotation_velocity_3d_max;
-	Ref<Texture2D> rotation_velocity_3d_curve;
-
-	SubEmitterMode sub_emitter_mode;
-	double sub_emitter_frequency = 0.0;
-	int sub_emitter_amount_at_end = 0;
-	int sub_emitter_amount_at_collision = 0;
-	int sub_emitter_amount_at_start = 0;
-	bool sub_emitter_keep_velocity = false;
-	// do not save emission points here
-
-	bool attractor_interaction_enabled = false;
-	CollisionMode collision_mode;
-	bool collision_scale = false;
-	float collision_friction = 0.0f;
-	float collision_bounce = 0.0f;
-
-public:
-	static bool has_min_max_property(const String& p_name);
-
-	void set_direction(Vector3 p_direction);
-	Vector3 get_direction() const;
-
-	void set_spread(float p_spread);
-	float get_spread() const;
-
-	void set_flatness(float p_flatness);
-	float get_flatness() const;
-
-	void set_velocity_pivot(const Vector3& p_pivot);
-	Vector3 get_velocity_pivot();
-
-	void set_param(Parameter p_param, const Vector2& p_value);
-	Vector2 get_param(Parameter p_param) const;
-
-	void set_param_min(Parameter p_param, float p_value);
-	float get_param_min(Parameter p_param) const;
-
-	void set_param_max(Parameter p_param, float p_value);
-	float get_param_max(Parameter p_param) const;
-
-	void set_param_texture(Parameter p_param, const Ref<Texture2D>& p_texture);
-	Ref<Texture2D> get_param_texture(Parameter p_param) const;
-
-	void set_velocity_limit_curve(const Ref<Texture2D>& p_texture);
-	Ref<Texture2D> get_velocity_limit_curve() const;
-
-	void set_alpha_curve(const Ref<Texture2D>& p_texture);
-	Ref<Texture2D> get_alpha_curve() const;
-	void set_color(const Color& p_color);
-	Color get_color() const;
-
-	void set_color_ramp(const Ref<Texture2D>& p_texture);
-	Ref<Texture2D> get_color_ramp() const;
-
-	void set_color_initial_ramp(const Ref<Texture2D>& p_texture);
-	Ref<Texture2D> get_color_initial_ramp() const;
-
-	void set_emission_curve(const Ref<Texture2D>& p_texture);
-	Ref<Texture2D> get_emission_curve() const;
-
-	void set_use_scale_3d(const bool p_use_scale_3d);
-	bool is_using_scale_3d() const;
-
-	void set_scale_3d_min(const Vector3& p_scale_3d_min);
-	Vector3 get_scale_3d_min() const;
-
-	void set_scale_3d_max(const Vector3& p_scale_3d_max);
-	Vector3 get_scale_3d_max() const;
-
-	void set_use_rotation_3d(const bool p_use_scale_3d);
-	bool is_using_rotation_3d() const;
-
-	void set_rotation_3d_min(const Vector3& p_rotation_3d_min);
-	Vector3 get_rotation_3d_min() const;
-
-	void set_rotation_3d_max(const Vector3& p_rotation_3d_max);
-	Vector3 get_rotation_3d_max() const;
-
-	void set_particle_flag(ParticleFlags p_particle_flag, bool p_enable);
-	bool get_particle_flag(ParticleFlags p_particle_flag) const;
-
-	void set_emission_shape(EmissionShape p_shape);
-	void set_emission_sphere_radius(real_t p_radius);
-	void set_emission_box_extents(Vector3 p_extents);
-	void set_emission_point_texture(const Ref<Texture2D>& p_points);
-	void set_emission_normal_texture(const Ref<Texture2D>& p_normals);
-	void set_emission_color_texture(const Ref<Texture2D>& p_colors);
-	void set_emission_ring_axis(Vector3 p_axis);
-	void set_emission_ring_height(real_t p_height);
-	void set_emission_ring_radius(real_t p_radius);
-	void set_emission_ring_inner_radius(real_t p_radius);
-	void set_emission_ring_cone_angle(real_t p_angle);
-	void set_emission_point_count(int p_count);
-
-	EmissionShape get_emission_shape() const;
-	real_t get_emission_sphere_radius() const;
-	Vector3 get_emission_box_extents() const;
-	Ref<Texture2D> get_emission_point_texture() const;
-	Ref<Texture2D> get_emission_normal_texture() const;
-	Ref<Texture2D> get_emission_color_texture() const;
-	Vector3 get_emission_ring_axis() const;
-	real_t get_emission_ring_height() const;
-	real_t get_emission_ring_radius() const;
-	real_t get_emission_ring_inner_radius() const;
-	real_t get_emission_ring_cone_angle() const;
-	int get_emission_point_count() const;
-
-	void set_turbulence_enabled(bool p_turbulence_enabled);
-	void set_turbulence_noise_strength(float p_turbulence_noise_strength);
-	void set_turbulence_noise_scale(float p_turbulence_noise_scale);
-	void set_turbulence_noise_speed_random(float p_turbulence_noise_speed_random);
-	void set_turbulence_noise_speed(const Vector3& p_turbulence_noise_speed);
-
-	bool get_turbulence_enabled() const;
-	float get_turbulence_noise_strength() const;
-	float get_turbulence_noise_scale() const;
-	float get_turbulence_noise_speed_random() const;
-	Vector3 get_turbulence_noise_speed() const;
-
-	void set_gravity(const Vector3& p_gravity);
-	Vector3 get_gravity() const;
-
-	void set_lifetime_randomness(double p_lifetime);
-	double get_lifetime_randomness() const;
-
-	void set_inherit_velocity_ratio(double p_ratio);
-	double get_inherit_velocity_ratio();
-
-	void set_use_rotation_velocity_3d(bool p_use_rotation_velocity_3d);
-	bool is_using_rotation_velocity_3d() const;
-	void set_rotation_velocity_3d_min(const Vector3& p_rotation_velocity_3d_min);
-	Vector3 get_rotation_velocity_3d_min() const;
-	void set_rotation_velocity_3d_max(const Vector3& p_rotation_velocity_3d_max);
-	Vector3 get_rotation_velocity_3d_max() const;
-	void set_rotation_velocity_3d_curve(const Ref<Texture2D>& p_texture);
-	Ref<Texture2D> get_rotation_velocity_3d_curve() const;
-
-	void set_attractor_interaction_enabled(bool p_enable);
-	bool is_attractor_interaction_enabled() const;
-
-	void set_collision_mode(CollisionMode p_collision_mode);
-	CollisionMode get_collision_mode() const;
-
-	void set_collision_use_scale(bool p_scale);
-	bool is_collision_using_scale() const;
-
-	void set_collision_friction(float p_friction);
-	float get_collision_friction() const;
-
-	void set_collision_bounce(float p_bounce);
-	float get_collision_bounce() const;
-
-	static void init_shaders();
-	static void finish_shaders();
-	static void flush_changes();
-
-	void set_sub_emitter_mode(SubEmitterMode p_sub_emitter_mode);
-	SubEmitterMode get_sub_emitter_mode() const;
-
-	void set_sub_emitter_frequency(double p_frequency);
-	double get_sub_emitter_frequency() const;
-
-	void set_sub_emitter_amount_at_end(int p_amount);
-	int get_sub_emitter_amount_at_end() const;
-
-	void set_sub_emitter_amount_at_collision(int p_amount);
-	int get_sub_emitter_amount_at_collision() const;
-
-	void set_sub_emitter_amount_at_start(int p_amount);
-	int get_sub_emitter_amount_at_start() const;
-
-	void set_sub_emitter_keep_velocity(bool p_enable);
-	bool get_sub_emitter_keep_velocity() const;
-
-	void set_emission_shape_offset(const Vector3& p_emission_shape_offset);
-	Vector3 get_emission_shape_offset() const;
-
-	void set_emission_shape_scale(const Vector3& p_emission_shape_scale);
-	Vector3 get_emission_shape_scale() const;
-
-	virtual RID get_rid() const override;
-	virtual RID get_shader_rid() const override;
-
-	virtual Shader::Mode get_shader_mode() const override;
-
-	ParticleProcessMaterial();
-	~ParticleProcessMaterial();
-};
 
 #include "core/io/ip.hh"
 #include "core/math/vector2.hh"

@@ -1158,7 +1158,15 @@ public:
 		HashMap<String, ShaderLanguage::ShaderNode::Uniform> uniforms;
 		HashMap<String, HashMap<int, RID>> default_texture_params;
 
+		enum Backend3DKind : uint8_t
+		{
+			BACKEND_3D_NONE = 0,
+			BACKEND_3D_FORWARD_CLUSTERED = 1,
+			BACKEND_3D_FORWARD_MOBILE = 2,
+		};
+
 		ShaderType shader_type = SHADER_TYPE_MAX;
+		Backend3DKind backend_3d_kind = BACKEND_3D_NONE;
 		bool valid = false;
 		RID version;
 		PipelineDeferredRD pipeline;

@@ -1707,8 +1707,7 @@ void TileSet::_update_terrains_cache()
 
 		for (const KeyValue<int, Ref<TileSetSource>>& kv : sources) {
 			Ref<TileSetSource> source = kv.value;
-			Ref<TileSetAtlasSource> atlas_source = source;
-			if (atlas_source.is_valid()) {
+			if (source.is_valid() && source->get_source_kind() == TileSetSource::KIND_ATLAS) {
 				for (int tile_index = 0; tile_index < source->get_tiles_count(); tile_index++) {
 					Vector2i tile_id = source->get_tile_id(tile_index);
 					for (int alternative_index = 0;
@@ -1718,7 +1717,7 @@ void TileSet::_update_terrains_cache()
 							source->get_alternative_tile_id(tile_id, alternative_index);
 
 						// Executed for each tile_data.
-						TileData* tile_data = atlas_source->get_tile_data(tile_id, alternative_id);
+						TileData* tile_data = source->get_tile_data(tile_id, alternative_id);
 						int terrain_set = tile_data->get_terrain_set();
 						if (terrain_set >= 0) {
 							TileMapCell cell;
@@ -2194,10 +2193,9 @@ TileMapCell TileSet::get_random_tile_from_terrains_pattern(
 	for (const TileMapCell& E : set) {
 		if (E._i16[0] >= 0) {
 			Ref<TileSetSource> source = sources[E._i16[0]];
-			Ref<TileSetAtlasSource> atlas_source = source;
-			if (atlas_source.is_valid()) {
+			if (source.is_valid() && source->get_source_kind() == TileSetSource::KIND_ATLAS) {
 				TileData* tile_data =
-					atlas_source->get_tile_data(E.get_atlas_coords(), E._i16[3]);
+					source->get_tile_data(E.get_atlas_coords(), E._i16[3]);
 				sum += tile_data->get_probability();
 			}
 			else {
@@ -2217,11 +2215,9 @@ TileMapCell TileSet::get_random_tile_from_terrains_pattern(
 	for (const TileMapCell& E : set) {
 		if (E._i16[0] >= 0) {
 			Ref<TileSetSource> source = sources[E._i16[0]];
-
-			Ref<TileSetAtlasSource> atlas_source = source;
-			if (atlas_source.is_valid()) {
+			if (source.is_valid() && source->get_source_kind() == TileSetSource::KIND_ATLAS) {
 				TileData* tile_data =
-					atlas_source->get_tile_data(E.get_atlas_coords(), E._i16[3]);
+					source->get_tile_data(E.get_atlas_coords(), E._i16[3]);
 				count += tile_data->get_probability();
 			}
 			else {
@@ -3291,8 +3287,7 @@ Vector<Vector<Ref<Texture2D>>> TileSet::generate_terrains_icons(Size2i p_size)
 		int source_id = get_source_id(source_index);
 		Ref<TileSetSource> source = get_source(source_id);
 
-		Ref<TileSetAtlasSource> atlas_source = source;
-		if (atlas_source.is_valid()) {
+		if (source.is_valid() && source->get_source_kind() == TileSetSource::KIND_ATLAS) {
 			for (int tile_index = 0; tile_index < source->get_tiles_count(); tile_index++) {
 				Vector2i tile_id = source->get_tile_id(tile_index);
 				for (int alternative_index = 0;
@@ -3301,7 +3296,7 @@ Vector<Vector<Ref<Texture2D>>> TileSet::generate_terrains_icons(Size2i p_size)
 					int alternative_id =
 						source->get_alternative_tile_id(tile_id, alternative_index);
 
-					TileData* tile_data = atlas_source->get_tile_data(tile_id, alternative_id);
+					TileData* tile_data = source->get_tile_data(tile_id, alternative_id);
 					int terrain_set = tile_data->get_terrain_set();
 					if (terrain_set >= 0) {
 						ERR_FAIL_INDEX_V(terrain_set, get_terrain_sets_count(),
@@ -3343,9 +3338,9 @@ Vector<Vector<Ref<Texture2D>>> TileSet::generate_terrains_icons(Size2i p_size)
 								counts[terrain_set][terrain].first.first = bit_counts[terrain];
 								counts[terrain_set][terrain].first.second =
 									tile_data->get_probability();
-								counts[terrain_set][terrain].second.first = atlas_source->get_texture();
+								counts[terrain_set][terrain].second.first = source->get_texture();
 								counts[terrain_set][terrain].second.second =
-									atlas_source->get_tile_texture_region(tile_id);
+									source->get_tile_texture_region(tile_id);
 							}
 						}
 					}
@@ -4187,503 +4182,604 @@ TileSet::~TileSet()
 	}
 }
 
-void TileSetSource::set_tile_set(const TileSet* p_tile_set) { tile_set = p_tile_set; }
+TileSetSource::TileSetSource(Kind p_kind) : kind(p_kind)
+{
+	if (kind == KIND_ATLAS) {
+		atlas_data = memnew(AtlasData);
+	}
+	else {
+		scenes_data = memnew(ScenesCollectionData);
+	}
+}
 
-TileSet* TileSetSource::get_tile_set() const { return (TileSet*)tile_set; }
+TileSetSource::~TileSetSource()
+{
+	if (atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_alternatives : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_tile_data : E_alternatives.value.alternatives) {
+				memdelete(E_tile_data.value);
+			}
+		}
+		memdelete(atlas_data);
+		atlas_data = nullptr;
+	}
+	if (scenes_data) {
+		memdelete(scenes_data);
+		scenes_data = nullptr;
+	}
+}
 
-void TileSetSource::reset_state() { tile_set = nullptr; }
-
-void TileSetAtlasSource::set_tile_set(const TileSet* p_tile_set)
+void TileSetSource::set_tile_set(const TileSet* p_tile_set)
 {
 	tile_set = p_tile_set;
 
-	// Set the TileSet on all TileData.
-	for (KeyValue<Vector2i, TileAlternativesData>& E_tile : tiles) {
-		for (KeyValue<int, TileData*>& E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->set_tile_set(tile_set);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->set_tile_set(tile_set);
+			}
 		}
 	}
 }
 
-const TileSet* TileSetAtlasSource::get_tile_set() const { return tile_set; }
+TileSet* TileSetSource::get_tile_set() const { return const_cast<TileSet*>(tile_set); }
 
-void TileSetAtlasSource::notify_tile_data_properties_should_change()
+void TileSetSource::notify_tile_data_properties_should_change()
 {
-	// Set the TileSet on all TileData.
-	for (KeyValue<Vector2i, TileAlternativesData>& E_tile : tiles) {
-		for (KeyValue<int, TileData*>& E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->notify_tile_data_properties_should_change();
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->notify_tile_data_properties_should_change();
+			}
 		}
 	}
 }
 
-void TileSetAtlasSource::add_occlusion_layer(int p_to_pos)
+void TileSetSource::add_occlusion_layer(int p_to_pos)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->add_occlusion_layer(p_to_pos);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->add_occlusion_layer(p_to_pos);
+			}
 		}
 	}
 }
 
-void TileSetAtlasSource::move_occlusion_layer(int p_from_index, int p_to_pos)
+void TileSetSource::move_occlusion_layer(int p_from_index, int p_to_pos)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->move_occlusion_layer(p_from_index, p_to_pos);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->move_occlusion_layer(p_from_index, p_to_pos);
+			}
 		}
 	}
 }
 
-void TileSetAtlasSource::remove_occlusion_layer(int p_index)
+void TileSetSource::remove_occlusion_layer(int p_index)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->remove_occlusion_layer(p_index);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->remove_occlusion_layer(p_index);
+			}
 		}
 	}
 }
 
+void TileSetSource::add_physics_layer(int p_to_pos)
+{
 #ifndef PHYSICS_2D_DISABLED
-void TileSetAtlasSource::add_physics_layer(int p_to_pos)
-{
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->add_physics_layer(p_to_pos);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->add_physics_layer(p_to_pos);
+			}
 		}
 	}
-}
-
-void TileSetAtlasSource::move_physics_layer(int p_from_index, int p_to_pos)
-{
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->move_physics_layer(p_from_index, p_to_pos);
-		}
-	}
-}
-
-void TileSetAtlasSource::remove_physics_layer(int p_index)
-{
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->remove_physics_layer(p_index);
-		}
-	}
-}
 #endif // PHYSICS_2D_DISABLED
+}
 
-void TileSetAtlasSource::add_terrain_set(int p_to_pos)
+void TileSetSource::move_physics_layer(int p_from_index, int p_to_pos)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->add_terrain_set(p_to_pos);
+#ifndef PHYSICS_2D_DISABLED
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->move_physics_layer(p_from_index, p_to_pos);
+			}
+		}
+	}
+#endif // PHYSICS_2D_DISABLED
+}
+
+void TileSetSource::remove_physics_layer(int p_index)
+{
+#ifndef PHYSICS_2D_DISABLED
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->remove_physics_layer(p_index);
+			}
+		}
+	}
+#endif // PHYSICS_2D_DISABLED
+}
+
+void TileSetSource::add_terrain_set(int p_to_pos)
+{
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->add_terrain_set(p_to_pos);
+			}
 		}
 	}
 }
 
-void TileSetAtlasSource::move_terrain_set(int p_from_index, int p_to_pos)
+void TileSetSource::move_terrain_set(int p_from_index, int p_to_pos)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->move_terrain_set(p_from_index, p_to_pos);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->move_terrain_set(p_from_index, p_to_pos);
+			}
 		}
 	}
 }
 
-void TileSetAtlasSource::remove_terrain_set(int p_index)
+void TileSetSource::remove_terrain_set(int p_index)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->remove_terrain_set(p_index);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->remove_terrain_set(p_index);
+			}
 		}
 	}
 }
 
-void TileSetAtlasSource::add_terrain(int p_terrain_set, int p_to_pos)
+void TileSetSource::add_terrain(int p_terrain_set, int p_to_pos)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->add_terrain(p_terrain_set, p_to_pos);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->add_terrain(p_terrain_set, p_to_pos);
+			}
 		}
 	}
 }
 
-void TileSetAtlasSource::move_terrain(int p_terrain_set, int p_from_index, int p_to_pos)
+void TileSetSource::move_terrain(int p_terrain_set, int p_from_index, int p_to_pos)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->move_terrain(p_terrain_set, p_from_index, p_to_pos);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->move_terrain(p_terrain_set, p_from_index, p_to_pos);
+			}
 		}
 	}
 }
 
-void TileSetAtlasSource::remove_terrain(int p_terrain_set, int p_index)
+void TileSetSource::remove_terrain(int p_terrain_set, int p_index)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->remove_terrain(p_terrain_set, p_index);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->remove_terrain(p_terrain_set, p_index);
+			}
 		}
 	}
 }
 
+void TileSetSource::add_navigation_layer(int p_to_pos)
+{
 #ifndef NAVIGATION_2D_DISABLED
-void TileSetAtlasSource::add_navigation_layer(int p_to_pos)
-{
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->add_navigation_layer(p_to_pos);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->add_navigation_layer(p_to_pos);
+			}
 		}
 	}
-}
-
-void TileSetAtlasSource::move_navigation_layer(int p_from_index, int p_to_pos)
-{
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->move_navigation_layer(p_from_index, p_to_pos);
-		}
-	}
-}
-
-void TileSetAtlasSource::remove_navigation_layer(int p_index)
-{
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->remove_navigation_layer(p_index);
-		}
-	}
-}
 #endif // NAVIGATION_2D_DISABLED
+}
 
-void TileSetAtlasSource::add_custom_data_layer(int p_to_pos)
+void TileSetSource::move_navigation_layer(int p_from_index, int p_to_pos)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->add_custom_data_layer(p_to_pos);
+#ifndef NAVIGATION_2D_DISABLED
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->move_navigation_layer(p_from_index, p_to_pos);
+			}
+		}
+	}
+#endif // NAVIGATION_2D_DISABLED
+}
+
+void TileSetSource::remove_navigation_layer(int p_index)
+{
+#ifndef NAVIGATION_2D_DISABLED
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->remove_navigation_layer(p_index);
+			}
+		}
+	}
+#endif // NAVIGATION_2D_DISABLED
+}
+
+void TileSetSource::add_custom_data_layer(int p_to_pos)
+{
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->add_custom_data_layer(p_to_pos);
+			}
 		}
 	}
 }
 
-void TileSetAtlasSource::move_custom_data_layer(int p_from_index, int p_to_pos)
+void TileSetSource::move_custom_data_layer(int p_from_index, int p_to_pos)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->move_custom_data_layer(p_from_index, p_to_pos);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->move_custom_data_layer(p_from_index, p_to_pos);
+			}
 		}
 	}
 }
 
-void TileSetAtlasSource::remove_custom_data_layer(int p_index)
+void TileSetSource::remove_custom_data_layer(int p_index)
 {
-	for (KeyValue<Vector2i, TileAlternativesData> E_tile : tiles) {
-		for (KeyValue<int, TileData*> E_alternative : std::get<7>(E_tile.value)) {
-			E_alternative.value->remove_custom_data_layer(p_index);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (KeyValue<int, TileData*>& E_alternative : E_tile.value.alternatives) {
+				E_alternative.value->remove_custom_data_layer(p_index);
+			}
 		}
 	}
 }
 
-void TileSetAtlasSource::reset_state()
+void TileSetSource::reset_state()
 {
 	tile_set = nullptr;
 
-	for (KeyValue<Vector2i, TileAlternativesData>& E_tile : tiles) {
-		for (const KeyValue<int, TileData*>& E_tile_data : std::get<7>(E_tile.value)) {
-			memdelete(E_tile_data.value);
+	if (kind == KIND_ATLAS && atlas_data) {
+		for (KeyValue<Vector2i, TileAlternativesData>& E_tile : atlas_data->tiles) {
+			for (const KeyValue<int, TileData*>& E_tile_data : E_tile.value.alternatives) {
+				memdelete(E_tile_data.value);
+			}
 		}
+		atlas_data->coords_mapping_cache.clear();
+		atlas_data->tiles.clear();
+		atlas_data->tiles_ids.clear();
+		_queue_update_padded_texture();
 	}
-	_coords_mapping_cache.clear();
-	tiles.clear();
-	tiles_ids.clear();
-	_queue_update_padded_texture();
 }
 
-Ref<Texture2D> TileSetAtlasSource::get_texture() const { return texture; }
-
-void TileSetAtlasSource::set_margins(Vector2i p_margins)
+Ref<Texture2D> TileSetSource::get_texture() const
 {
+	return atlas_data ? atlas_data->texture : Ref<Texture2D>();
+}
+
+void TileSetSource::set_margins(Vector2i p_margins)
+{
+	ERR_FAIL_NULL(atlas_data);
 	if (p_margins.x < 0 || p_margins.y < 0) {
 		WARN_PRINT("Atlas source margins should be positive.");
-		margins = p_margins.maxi(0);
+		atlas_data->margins = p_margins.maxi(0);
 	}
 	else {
-		margins = p_margins;
+		atlas_data->margins = p_margins;
 	}
 
 	_queue_update_padded_texture();
 	emit_changed();
 }
 
-Vector2i TileSetAtlasSource::get_margins() const { return margins; }
-
-void TileSetAtlasSource::set_separation(Vector2i p_separation)
+Vector2i TileSetSource::get_margins() const
 {
+	return atlas_data ? atlas_data->margins : Vector2i();
+}
+
+void TileSetSource::set_separation(Vector2i p_separation)
+{
+	ERR_FAIL_NULL(atlas_data);
 	if (p_separation.x < 0 || p_separation.y < 0) {
 		WARN_PRINT("Atlas source separation should be positive.");
-		separation = p_separation.maxi(0);
+		atlas_data->separation = p_separation.maxi(0);
 	}
 	else {
-		separation = p_separation;
+		atlas_data->separation = p_separation;
 	}
 
 	_queue_update_padded_texture();
 	emit_changed();
 }
 
-Vector2i TileSetAtlasSource::get_separation() const { return separation; }
-
-void TileSetAtlasSource::set_texture_region_size(Vector2i p_tile_size)
+Vector2i TileSetSource::get_separation() const
 {
+	return atlas_data ? atlas_data->separation : Vector2i();
+}
+
+void TileSetSource::set_texture_region_size(Vector2i p_tile_size)
+{
+	ERR_FAIL_NULL(atlas_data);
 	if (p_tile_size.x <= 0 || p_tile_size.y <= 0) {
 		WARN_PRINT("Atlas source tile_size should be strictly positive.");
-		texture_region_size = p_tile_size.maxi(1);
+		atlas_data->texture_region_size = p_tile_size.maxi(1);
 	}
 	else {
-		texture_region_size = p_tile_size;
+		atlas_data->texture_region_size = p_tile_size;
 	}
 
 	_queue_update_padded_texture();
 	emit_changed();
 }
 
-Vector2i TileSetAtlasSource::get_texture_region_size() const { return texture_region_size; }
-
-void TileSetAtlasSource::set_use_texture_padding(bool p_use_padding)
+Vector2i TileSetSource::get_texture_region_size() const
 {
-	if (use_texture_padding == p_use_padding) {
+	return atlas_data ? atlas_data->texture_region_size : Size2i(16, 16);
+}
+
+void TileSetSource::set_use_texture_padding(bool p_use_padding)
+{
+	ERR_FAIL_NULL(atlas_data);
+	if (atlas_data->use_texture_padding == p_use_padding) {
 		return;
 	}
-	use_texture_padding = p_use_padding;
+	atlas_data->use_texture_padding = p_use_padding;
 	_queue_update_padded_texture();
 	emit_changed();
 }
 
-bool TileSetAtlasSource::get_use_texture_padding() const { return use_texture_padding; }
-
-Vector2i TileSetAtlasSource::get_atlas_grid_size() const
+bool TileSetSource::get_use_texture_padding() const
 {
+	return atlas_data ? atlas_data->use_texture_padding : true;
+}
+
+Vector2i TileSetSource::get_atlas_grid_size() const
+{
+	ERR_FAIL_NULL_V(atlas_data, Vector2i());
 	Ref<Texture2D> txt = get_texture();
 	if (txt.is_null()) {
 		return Vector2i();
 	}
 
-	ERR_FAIL_COND_V(texture_region_size.x <= 0 || texture_region_size.y <= 0, Vector2i());
+	ERR_FAIL_COND_V(
+		atlas_data->texture_region_size.x <= 0 || atlas_data->texture_region_size.y <= 0,
+		Vector2i());
 
-	Size2i valid_area = txt->get_size() - margins;
+	Size2i valid_area = txt->get_size() - atlas_data->margins;
 
-	// Compute the number of valid tiles in the tiles atlas
 	Size2i grid_size;
-	if (valid_area.x >= texture_region_size.x && valid_area.y >= texture_region_size.y) {
-		valid_area -= texture_region_size;
-		grid_size = Size2i(1, 1) + valid_area / (texture_region_size + separation);
+	if (valid_area.x >= atlas_data->texture_region_size.x &&
+		valid_area.y >= atlas_data->texture_region_size.y) {
+		valid_area -= atlas_data->texture_region_size;
+		grid_size = Size2i(1, 1) +
+					valid_area / (atlas_data->texture_region_size + atlas_data->separation);
 	}
 	return grid_size;
 }
 
-void TileSetAtlasSource::remove_tile(Vector2i p_atlas_coords)
+void TileSetSource::remove_tile(Vector2i p_atlas_coords)
 {
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
 
-	// Remove all covered positions from the mapping cache
 	_clear_coords_mapping_cache(p_atlas_coords);
 
-	// Free tile data.
-	for (const KeyValue<int, TileData*>& E_tile_data : std::get<7>(tiles[p_atlas_coords])) {
+	for (const KeyValue<int, TileData*>& E_tile_data :
+		atlas_data->tiles[p_atlas_coords].alternatives) {
 		memdelete(E_tile_data.value);
 	}
 
-	// Delete the tile
-	tiles.erase(p_atlas_coords);
-	tiles_ids.erase(p_atlas_coords);
-	tiles_ids.sort();
+	atlas_data->tiles.erase(p_atlas_coords);
+	atlas_data->tiles_ids.erase(p_atlas_coords);
+	atlas_data->tiles_ids.sort();
 
 	_queue_update_padded_texture();
-
 	_try_emit_changed();
 }
 
-bool TileSetAtlasSource::has_tile(Vector2i p_atlas_coords) const
+bool TileSetSource::has_tile(Vector2i p_atlas_coords) const
 {
-	return tiles.has(p_atlas_coords);
+	if (kind == KIND_SCENES_COLLECTION) {
+		return p_atlas_coords == Vector2i();
+	}
+	return atlas_data && atlas_data->tiles.has(p_atlas_coords);
 }
 
-Vector2i TileSetAtlasSource::get_tile_at_coords(Vector2i p_atlas_coords) const
+Vector2i TileSetSource::get_tile_at_coords(Vector2i p_atlas_coords) const
 {
-	if (!_coords_mapping_cache.has(p_atlas_coords)) {
+	if (!atlas_data || !atlas_data->coords_mapping_cache.has(p_atlas_coords)) {
 		return INVALID_ATLAS_COORDS;
 	}
-
-	return _coords_mapping_cache[p_atlas_coords];
+	return atlas_data->coords_mapping_cache[p_atlas_coords];
 }
 
-void TileSetAtlasSource::set_tile_animation_columns(
+void TileSetSource::set_tile_animation_columns(
 	const Vector2i p_atlas_coords, int p_frame_columns)
 {
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 	ERR_FAIL_COND(p_frame_columns < 0);
 
-	TileAlternativesData& tad = tiles[p_atlas_coords];
-	bool room_for_tile = has_room_for_tile(p_atlas_coords, std::get<0>(tad), p_frame_columns,
-		std::get<3>(tad), std::get<6>(tad).size(), p_atlas_coords);
+	TileAlternativesData& tad = atlas_data->tiles[p_atlas_coords];
+	bool room_for_tile = has_room_for_tile(p_atlas_coords, tad.size_in_atlas, p_frame_columns,
+		tad.animation_separation, tad.animation_frames_durations.size(), p_atlas_coords);
 	ERR_FAIL_COND_MSG(!room_for_tile, "Cannot set animation columns count, tiles are already "
 									  "present in the space the tile would cover.");
 
 	_clear_coords_mapping_cache(p_atlas_coords);
-
-	std::get<2>(tiles[p_atlas_coords]) = p_frame_columns;
-
+	atlas_data->tiles[p_atlas_coords].animation_columns = p_frame_columns;
 	_create_coords_mapping_cache(p_atlas_coords);
 	_queue_update_padded_texture();
-
 	_try_emit_changed();
 }
 
-int TileSetAtlasSource::get_tile_animation_columns(const Vector2i p_atlas_coords) const
+int TileSetSource::get_tile_animation_columns(const Vector2i p_atlas_coords) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), 1,
+	ERR_FAIL_NULL_V(atlas_data, 1);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), 1,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	return std::get<2>(tiles[p_atlas_coords]);
+	return atlas_data->tiles[p_atlas_coords].animation_columns;
 }
 
-void TileSetAtlasSource::set_tile_animation_separation(
+void TileSetSource::set_tile_animation_separation(
 	const Vector2i p_atlas_coords, const Vector2i p_separation)
 {
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 	ERR_FAIL_COND(p_separation.x < 0 || p_separation.y < 0);
 
-	TileAlternativesData& tad = tiles[p_atlas_coords];
-	bool room_for_tile = has_room_for_tile(p_atlas_coords, std::get<0>(tad), std::get<2>(tad),
-		p_separation, std::get<6>(tad).size(), p_atlas_coords);
+	TileAlternativesData& tad = atlas_data->tiles[p_atlas_coords];
+	bool room_for_tile = has_room_for_tile(p_atlas_coords, tad.size_in_atlas,
+		tad.animation_columns, p_separation, tad.animation_frames_durations.size(), p_atlas_coords);
 	ERR_FAIL_COND_MSG(!room_for_tile, "Cannot set animation columns count, tiles are already "
 									  "present in the space the tile would cover.");
 
 	_clear_coords_mapping_cache(p_atlas_coords);
-
-	std::get<3>(tiles[p_atlas_coords]) = p_separation;
-
+	atlas_data->tiles[p_atlas_coords].animation_separation = p_separation;
 	_create_coords_mapping_cache(p_atlas_coords);
 	_queue_update_padded_texture();
-
 	_try_emit_changed();
 }
 
-Vector2i TileSetAtlasSource::get_tile_animation_separation(const Vector2i p_atlas_coords) const
+Vector2i TileSetSource::get_tile_animation_separation(const Vector2i p_atlas_coords) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), Vector2i(),
+	ERR_FAIL_NULL_V(atlas_data, Vector2i());
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), Vector2i(),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	return std::get<3>(tiles[p_atlas_coords]);
+	return atlas_data->tiles[p_atlas_coords].animation_separation;
 }
 
-void TileSetAtlasSource::set_tile_animation_speed(const Vector2i p_atlas_coords, real_t p_speed)
+void TileSetSource::set_tile_animation_speed(const Vector2i p_atlas_coords, real_t p_speed)
 {
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 	ERR_FAIL_COND(p_speed <= 0);
 
-	std::get<4>(tiles[p_atlas_coords]) = p_speed;
-
+	atlas_data->tiles[p_atlas_coords].animation_speed = p_speed;
 	_try_emit_changed();
 }
 
-real_t TileSetAtlasSource::get_tile_animation_speed(const Vector2i p_atlas_coords) const
+real_t TileSetSource::get_tile_animation_speed(const Vector2i p_atlas_coords) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), 1.0,
+	ERR_FAIL_NULL_V(atlas_data, 1.0);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), 1.0,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	return std::get<4>(tiles[p_atlas_coords]);
+	return atlas_data->tiles[p_atlas_coords].animation_speed;
 }
 
-void TileSetAtlasSource::set_tile_animation_mode(
-	const Vector2i p_atlas_coords, TileSetAtlasSource::TileAnimationMode p_mode)
+void TileSetSource::set_tile_animation_mode(
+	const Vector2i p_atlas_coords, TileAnimationMode p_mode)
 {
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 
-	std::get<5>(tiles[p_atlas_coords]) = p_mode;
-
+	atlas_data->tiles[p_atlas_coords].animation_mode = p_mode;
 	_try_emit_changed();
 }
 
-TileSetAtlasSource::TileAnimationMode TileSetAtlasSource::get_tile_animation_mode(
+TileSetSource::TileAnimationMode TileSetSource::get_tile_animation_mode(
 	const Vector2i p_atlas_coords) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), TILE_ANIMATION_MODE_DEFAULT,
+	ERR_FAIL_NULL_V(atlas_data, TILE_ANIMATION_MODE_DEFAULT);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), TILE_ANIMATION_MODE_DEFAULT,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-
-	return std::get<5>(tiles[p_atlas_coords]);
+	return atlas_data->tiles[p_atlas_coords].animation_mode;
 }
 
-int TileSetAtlasSource::get_tile_animation_frames_count(const Vector2i p_atlas_coords) const
+int TileSetSource::get_tile_animation_frames_count(const Vector2i p_atlas_coords) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), 1,
+	ERR_FAIL_NULL_V(atlas_data, 1);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), 1,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	return std::get<6>(tiles[p_atlas_coords]).size();
+	return atlas_data->tiles[p_atlas_coords].animation_frames_durations.size();
 }
 
-void TileSetAtlasSource::set_tile_animation_frame_duration(
+void TileSetSource::set_tile_animation_frame_duration(
 	const Vector2i p_atlas_coords, int p_frame_index, real_t p_duration)
 {
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	ERR_FAIL_INDEX(p_frame_index, (int)std::get<6>(tiles[p_atlas_coords]).size());
+	ERR_FAIL_INDEX(
+		p_frame_index, (int)atlas_data->tiles[p_atlas_coords].animation_frames_durations.size());
 	ERR_FAIL_COND(p_duration <= 0.0);
 
-	std::get<6>(tiles[p_atlas_coords])[p_frame_index] = p_duration;
-
+	atlas_data->tiles[p_atlas_coords].animation_frames_durations[p_frame_index] = p_duration;
 	_try_emit_changed();
 }
 
-real_t TileSetAtlasSource::get_tile_animation_frame_duration(
+real_t TileSetSource::get_tile_animation_frame_duration(
 	const Vector2i p_atlas_coords, int p_frame_index) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), 1,
+	ERR_FAIL_NULL_V(atlas_data, 1);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), 1,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	ERR_FAIL_INDEX_V(
-		p_frame_index, (int)std::get<6>(tiles[p_atlas_coords]).size(), 0.0);
-	return std::get<6>(tiles[p_atlas_coords])[p_frame_index];
+	ERR_FAIL_INDEX_V(p_frame_index,
+		(int)atlas_data->tiles[p_atlas_coords].animation_frames_durations.size(), 0.0);
+	return atlas_data->tiles[p_atlas_coords].animation_frames_durations[p_frame_index];
 }
 
-real_t TileSetAtlasSource::get_tile_animation_total_duration(const Vector2i p_atlas_coords) const
+real_t TileSetSource::get_tile_animation_total_duration(const Vector2i p_atlas_coords) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), 1,
+	ERR_FAIL_NULL_V(atlas_data, 1);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), 1,
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 
 	real_t sum = 0.0;
-	for (const real_t& duration : std::get<6>(tiles[p_atlas_coords])) {
+	for (const real_t& duration : atlas_data->tiles[p_atlas_coords].animation_frames_durations) {
 		sum += duration;
 	}
 	return sum;
 }
 
-Vector2i TileSetAtlasSource::get_tile_size_in_atlas(Vector2i p_atlas_coords) const
+Vector2i TileSetSource::get_tile_size_in_atlas(Vector2i p_atlas_coords) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), Vector2i(-1, -1),
+	ERR_FAIL_NULL_V(atlas_data, Vector2i(-1, -1));
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), Vector2i(-1, -1),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
-
-	return std::get<0>(tiles[p_atlas_coords]);
+	return atlas_data->tiles[p_atlas_coords].size_in_atlas;
 }
 
-int TileSetAtlasSource::get_tiles_count() const { return tiles_ids.size(); }
-
-Vector2i TileSetAtlasSource::get_tile_id(int p_index) const
+int TileSetSource::get_tiles_count() const
 {
-	ERR_FAIL_INDEX_V(p_index, tiles_ids.size(), TileSetSource::INVALID_ATLAS_COORDS);
-	return tiles_ids[p_index];
+	if (kind == KIND_SCENES_COLLECTION) {
+		return 1;
+	}
+	return atlas_data ? atlas_data->tiles_ids.size() : 0;
 }
 
-bool TileSetAtlasSource::has_room_for_tile(Vector2i p_atlas_coords, Vector2i p_size,
+Vector2i TileSetSource::get_tile_id(int p_index) const
+{
+	if (kind == KIND_SCENES_COLLECTION) {
+		ERR_FAIL_COND_V(p_index != 0, INVALID_ATLAS_COORDS);
+		return Vector2i();
+	}
+	ERR_FAIL_NULL_V(atlas_data, INVALID_ATLAS_COORDS);
+	ERR_FAIL_INDEX_V(p_index, atlas_data->tiles_ids.size(), INVALID_ATLAS_COORDS);
+	return atlas_data->tiles_ids[p_index];
+}
+
+bool TileSetSource::has_room_for_tile(Vector2i p_atlas_coords, Vector2i p_size,
 	int p_animation_columns, Vector2i p_animation_separation, int p_frames_count,
 	Vector2i p_ignored_tile) const
 {
-	if (p_atlas_coords.x < 0 || p_atlas_coords.y < 0) {
-		return false;
-	}
-	if (p_size.x <= 0 || p_size.y <= 0) {
-		return false;
-	}
-	if (p_frames_count <= 0) {
+	if (!atlas_data || p_atlas_coords.x < 0 || p_atlas_coords.y < 0 || p_size.x <= 0 ||
+		p_size.y <= 0 || p_frames_count <= 0) {
 		return false;
 	}
 	Size2i atlas_grid_size = get_atlas_grid_size();
@@ -4696,8 +4792,8 @@ bool TileSetAtlasSource::has_room_for_tile(Vector2i p_atlas_coords, Vector2i p_s
 		for (int x = 0; x < p_size.x; x++) {
 			for (int y = 0; y < p_size.y; y++) {
 				Vector2i coords = frame_coords + Vector2i(x, y);
-				if (_coords_mapping_cache.has(coords) &&
-					_coords_mapping_cache[coords] != p_ignored_tile) {
+				if (atlas_data->coords_mapping_cache.has(coords) &&
+					atlas_data->coords_mapping_cache[coords] != p_ignored_tile) {
 					return false;
 				}
 				if (coords.x >= atlas_grid_size.x || coords.y >= atlas_grid_size.y) {
@@ -4709,60 +4805,64 @@ bool TileSetAtlasSource::has_room_for_tile(Vector2i p_atlas_coords, Vector2i p_s
 	return true;
 }
 
-bool TileSetAtlasSource::has_tiles_outside_texture() const
+bool TileSetSource::has_tiles_outside_texture() const
 {
-	for (const KeyValue<Vector2i, TileSetAtlasSource::TileAlternativesData>& E : tiles) {
-		if (!has_room_for_tile(E.key, std::get<0>(E.value), std::get<2>(E.value),
-				std::get<3>(E.value), std::get<6>(E.value).size(), E.key)) {
+	if (!atlas_data) {
+		return false;
+	}
+	for (const KeyValue<Vector2i, TileAlternativesData>& E : atlas_data->tiles) {
+		if (!has_room_for_tile(E.key, E.value.size_in_atlas, E.value.animation_columns,
+				E.value.animation_separation, E.value.animation_frames_durations.size(), E.key)) {
 			return true;
 		}
 	}
 	return false;
 }
 
-Vector<Vector2i> TileSetAtlasSource::get_tiles_outside_texture() const
+Vector<Vector2i> TileSetSource::get_tiles_outside_texture() const
 {
 	Vector<Vector2i> to_return;
-
-	for (const KeyValue<Vector2i, TileSetAtlasSource::TileAlternativesData>& E : tiles) {
-		if (!has_room_for_tile(E.key, std::get<0>(E.value), std::get<2>(E.value),
-				std::get<3>(E.value), std::get<6>(E.value).size(), E.key)) {
+	if (!atlas_data) {
+		return to_return;
+	}
+	for (const KeyValue<Vector2i, TileAlternativesData>& E : atlas_data->tiles) {
+		if (!has_room_for_tile(E.key, E.value.size_in_atlas, E.value.animation_columns,
+				E.value.animation_separation, E.value.animation_frames_durations.size(), E.key)) {
 			to_return.push_back(E.key);
 		}
 	}
 	return to_return;
 }
 
-void TileSetAtlasSource::clear_tiles_outside_texture()
+void TileSetSource::clear_tiles_outside_texture()
 {
+	if (!atlas_data) {
+		return;
+	}
 	LocalVector<Vector2i> to_remove;
-
-	for (const KeyValue<Vector2i, TileSetAtlasSource::TileAlternativesData>& E : tiles) {
-		if (!has_room_for_tile(E.key, std::get<0>(E.value), std::get<2>(E.value),
-				std::get<3>(E.value), std::get<6>(E.value).size(), E.key)) {
+	for (const KeyValue<Vector2i, TileAlternativesData>& E : atlas_data->tiles) {
+		if (!has_room_for_tile(E.key, E.value.size_in_atlas, E.value.animation_columns,
+				E.value.animation_separation, E.value.animation_frames_durations.size(), E.key)) {
 			to_remove.push_back(E.key);
 		}
 	}
-
 	for (const Vector2i& v : to_remove) {
 		remove_tile(v);
 	}
 }
 
-PackedVector2Array TileSetAtlasSource::get_tiles_to_be_removed_on_change(Ref<Texture2D> p_texture,
+PackedVector2Array TileSetSource::get_tiles_to_be_removed_on_change(Ref<Texture2D> p_texture,
 	Vector2i p_margins, Vector2i p_separation, Vector2i p_texture_region_size)
 {
+	ERR_FAIL_NULL_V(atlas_data, PackedVector2Array());
 	ERR_FAIL_COND_V(p_margins.x < 0 || p_margins.y < 0, PackedVector2Array());
 	ERR_FAIL_COND_V(p_separation.x < 0 || p_separation.y < 0, PackedVector2Array());
 	ERR_FAIL_COND_V(
 		p_texture_region_size.x <= 0 || p_texture_region_size.y <= 0, PackedVector2Array());
 
-	// Compute the new atlas grid size.
 	Size2 new_grid_size;
 	if (p_texture.is_valid()) {
 		Size2i valid_area = p_texture->get_size() - p_margins;
-
-		// Compute the number of valid tiles in the tiles atlas
 		if (valid_area.x >= p_texture_region_size.x && valid_area.y >= p_texture_region_size.y) {
 			valid_area -= p_texture_region_size;
 			new_grid_size = Size2i(1, 1) + valid_area / (p_texture_region_size + p_separation);
@@ -4770,15 +4870,15 @@ PackedVector2Array TileSetAtlasSource::get_tiles_to_be_removed_on_change(Ref<Tex
 	}
 
 	Vector<Vector2> output;
-	for (KeyValue<Vector2i, TileAlternativesData>& E : tiles) {
-		for (unsigned int frame = 0; frame < std::get<6>(E.value).size(); frame++) {
+	for (KeyValue<Vector2i, TileAlternativesData>& E : atlas_data->tiles) {
+		for (unsigned int frame = 0; frame < E.value.animation_frames_durations.size(); frame++) {
 			Vector2i frame_coords =
-				E.key + (std::get<0>(E.value) + std::get<3>(E.value)) *
-							((std::get<2>(E.value) > 0)
-									? Vector2i(frame % std::get<2>(E.value),
-										  frame / std::get<2>(E.value))
+				E.key + (E.value.size_in_atlas + E.value.animation_separation) *
+							((E.value.animation_columns > 0)
+									? Vector2i(frame % E.value.animation_columns,
+										  frame / E.value.animation_columns)
 									: Vector2i(frame, 0));
-			frame_coords += std::get<0>(E.value);
+			frame_coords += E.value.size_in_atlas;
 			if (frame_coords.x > new_grid_size.x || frame_coords.y > new_grid_size.y) {
 				output.push_back(E.key);
 				break;
@@ -4788,30 +4888,33 @@ PackedVector2Array TileSetAtlasSource::get_tiles_to_be_removed_on_change(Ref<Tex
 	return output;
 }
 
-Rect2i TileSetAtlasSource::get_tile_texture_region(Vector2i p_atlas_coords, int p_frame) const
+Rect2i TileSetSource::get_tile_texture_region(Vector2i p_atlas_coords, int p_frame) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), Rect2i(),
+	ERR_FAIL_NULL_V(atlas_data, Rect2i());
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), Rect2i(),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
 	ERR_FAIL_INDEX_V(
-		p_frame, (int)std::get<6>(tiles[p_atlas_coords]).size(), Rect2i());
+		p_frame, (int)atlas_data->tiles[p_atlas_coords].animation_frames_durations.size(), Rect2i());
 
-	const TileAlternativesData& tad = tiles[p_atlas_coords];
+	const TileAlternativesData& tad = atlas_data->tiles[p_atlas_coords];
 
-	Vector2i size_in_atlas = std::get<0>(tad);
-	Vector2 region_size =
-		texture_region_size * size_in_atlas + separation * (size_in_atlas - Vector2i(1, 1));
+	Vector2i size_in_atlas = tad.size_in_atlas;
+	Vector2 region_size = atlas_data->texture_region_size * size_in_atlas +
+						  atlas_data->separation * (size_in_atlas - Vector2i(1, 1));
 
-	Vector2i frame_coords = p_atlas_coords + (size_in_atlas + std::get<3>(tad)) *
-												 ((std::get<2>(tad) > 0)
-														 ? Vector2i(p_frame % std::get<2>(tad),
-															   p_frame / std::get<2>(tad))
+	Vector2i frame_coords = p_atlas_coords + (size_in_atlas + tad.animation_separation) *
+												 ((tad.animation_columns > 0)
+														 ? Vector2i(p_frame % tad.animation_columns,
+															   p_frame / tad.animation_columns)
 														 : Vector2i(p_frame, 0));
-	Vector2 origin = margins + (frame_coords * (texture_region_size + separation));
+	Vector2 origin =
+		atlas_data->margins +
+		(frame_coords * (atlas_data->texture_region_size + atlas_data->separation));
 
 	return Rect2(origin, region_size);
 }
 
-bool TileSetAtlasSource::is_position_in_tile_texture_region(
+bool TileSetSource::is_position_in_tile_texture_region(
 	const Vector2i p_atlas_coords, int p_alternative_tile, Vector2 p_position) const
 {
 	Size2 size = get_tile_texture_region(p_atlas_coords).size;
@@ -4820,412 +4923,374 @@ bool TileSetAtlasSource::is_position_in_tile_texture_region(
 		size = Size2(size.y, size.x);
 	}
 	Rect2 rect = Rect2(-size / 2 - tile_data->get_texture_origin(), size);
-
 	return rect.has_point(p_position);
 }
 
-bool TileSetAtlasSource::is_rect_in_tile_texture_region(
+bool TileSetSource::is_rect_in_tile_texture_region(
 	const Vector2i p_atlas_coords, int p_alternative_tile, Rect2 p_rect) const
 {
 	Size2 size = get_tile_texture_region(p_atlas_coords).size;
 	TileData* tile_data = get_tile_data(p_atlas_coords, p_alternative_tile);
-
 	if (tile_data->get_transpose()) {
 		size = Size2(size.y, size.x);
 	}
 	Rect2 rect = Rect2(-size / 2 - tile_data->get_texture_origin(), size);
-
 	return p_rect.intersection(rect) == p_rect;
 }
 
-int TileSetAtlasSource::alternative_no_transform(int p_alternative_id)
+int TileSetSource::alternative_no_transform(int p_alternative_id)
 {
 	return p_alternative_id & ~(TRANSFORM_FLIP_H | TRANSFORM_FLIP_V | TRANSFORM_TRANSPOSE);
 }
 
-// Getters for texture and tile region (padded or not)
-Ref<Texture2D> TileSetAtlasSource::get_runtime_texture() const
+Ref<Texture2D> TileSetSource::get_runtime_texture() const
 {
-	if (use_texture_padding) {
-		return padded_texture;
+	if (!atlas_data) {
+		return Ref<Texture2D>();
 	}
-	else {
-		return texture;
-	}
+	return atlas_data->use_texture_padding ? Ref<Texture2D>(atlas_data->padded_texture)
+										   : atlas_data->texture;
 }
 
-Rect2i TileSetAtlasSource::get_runtime_tile_texture_region(
-	Vector2i p_atlas_coords, int p_frame) const
+Rect2i TileSetSource::get_runtime_tile_texture_region(Vector2i p_atlas_coords, int p_frame) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), Rect2i(),
+	ERR_FAIL_NULL_V(atlas_data, Rect2i());
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), Rect2i(),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
 	ERR_FAIL_INDEX_V(
-		p_frame, (int)std::get<6>(tiles[p_atlas_coords]).size(), Rect2i());
+		p_frame, (int)atlas_data->tiles[p_atlas_coords].animation_frames_durations.size(), Rect2i());
 
 	Rect2i src_rect = get_tile_texture_region(p_atlas_coords, p_frame);
-	if (use_texture_padding) {
-		const TileAlternativesData& tad = tiles[p_atlas_coords];
+	if (atlas_data->use_texture_padding) {
+		const TileAlternativesData& tad = atlas_data->tiles[p_atlas_coords];
 		Vector2i frame_coords =
 			p_atlas_coords +
-			(std::get<0>(tad) + std::get<3>(tad)) *
-				((std::get<2>(tad) > 0)
-						? Vector2i(p_frame % std::get<2>(tad), p_frame / std::get<2>(tad))
+			(tad.size_in_atlas + tad.animation_separation) *
+				((tad.animation_columns > 0)
+						? Vector2i(p_frame % tad.animation_columns, p_frame / tad.animation_columns)
 						: Vector2i(p_frame, 0));
-		Vector2i base_pos = frame_coords * (texture_region_size + Vector2i(2, 2)) + Vector2i(1, 1);
-
+		Vector2i base_pos =
+			frame_coords * (atlas_data->texture_region_size + Vector2i(2, 2)) + Vector2i(1, 1);
 		return Rect2i(base_pos, src_rect.size);
 	}
-	else {
-		return src_rect;
-	}
+	return src_rect;
 }
 
-void TileSetAtlasSource::move_tile_in_atlas(
+void TileSetSource::move_tile_in_atlas(
 	Vector2i p_atlas_coords, Vector2i p_new_atlas_coords, Vector2i p_new_size)
 {
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
 
-	TileAlternativesData& tad = tiles[p_atlas_coords];
+	TileAlternativesData& tad = atlas_data->tiles[p_atlas_coords];
 
-	// Compute the actual new rect from arguments.
 	Vector2i new_atlas_coords =
 		(p_new_atlas_coords != INVALID_ATLAS_COORDS) ? p_new_atlas_coords : p_atlas_coords;
-	Vector2i new_size = (p_new_size != Vector2i(-1, -1)) ? p_new_size : std::get<0>(tad);
+	Vector2i new_size = (p_new_size != Vector2i(-1, -1)) ? p_new_size : tad.size_in_atlas;
 
-	if (new_atlas_coords == p_atlas_coords && new_size == std::get<0>(tad)) {
+	if (new_atlas_coords == p_atlas_coords && new_size == tad.size_in_atlas) {
 		return;
 	}
 
-	bool room_for_tile = has_room_for_tile(new_atlas_coords, new_size, std::get<2>(tad),
-		std::get<3>(tad), std::get<6>(tad).size(), p_atlas_coords);
+	bool room_for_tile = has_room_for_tile(new_atlas_coords, new_size, tad.animation_columns,
+		tad.animation_separation, tad.animation_frames_durations.size(), p_atlas_coords);
 	ERR_FAIL_COND_MSG(!room_for_tile,
 		vformat("Cannot move tile at position %s with size %s. Tile already present.",
 			new_atlas_coords, new_size));
 
 	_clear_coords_mapping_cache(p_atlas_coords);
 
-	// Move the tile and update its size.
 	if (new_atlas_coords != p_atlas_coords) {
-		tiles[new_atlas_coords] = tiles[p_atlas_coords];
-		tiles.erase(p_atlas_coords);
+		atlas_data->tiles[new_atlas_coords] = atlas_data->tiles[p_atlas_coords];
+		atlas_data->tiles.erase(p_atlas_coords);
 
-		tiles_ids.erase(p_atlas_coords);
-		tiles_ids.push_back(new_atlas_coords);
-		tiles_ids.sort();
+		atlas_data->tiles_ids.erase(p_atlas_coords);
+		atlas_data->tiles_ids.push_back(new_atlas_coords);
+		atlas_data->tiles_ids.sort();
 	}
-	std::get<0>(tiles[new_atlas_coords]) = new_size;
+	atlas_data->tiles[new_atlas_coords].size_in_atlas = new_size;
 
 	_create_coords_mapping_cache(new_atlas_coords);
 	_queue_update_padded_texture();
-
 	_try_emit_changed();
 }
 
-void TileSetAtlasSource::remove_alternative_tile(
-	const Vector2i p_atlas_coords, int p_alternative_tile)
+void TileSetSource::remove_alternative_tile(const Vector2i p_atlas_coords, int p_alternative_tile)
 {
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
-	ERR_FAIL_COND_MSG(!std::get<7>(tiles[p_atlas_coords]).has(p_alternative_tile),
+	ERR_FAIL_COND_MSG(!atlas_data->tiles[p_atlas_coords].alternatives.has(p_alternative_tile),
 		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
 			p_alternative_tile, String(p_atlas_coords)));
 	p_alternative_tile = alternative_no_transform(p_alternative_tile);
 	ERR_FAIL_COND_MSG(p_alternative_tile == 0,
 		"Cannot remove the alternative with id 0, the base tile alternative cannot be removed.");
 
-	memdelete(std::get<7>(tiles[p_atlas_coords])[p_alternative_tile]);
-	std::get<7>(tiles[p_atlas_coords]).erase(p_alternative_tile);
-	std::get<8>(tiles[p_atlas_coords]).erase(p_alternative_tile);
-	std::get<8>(tiles[p_atlas_coords]).sort();
+	memdelete(atlas_data->tiles[p_atlas_coords].alternatives[p_alternative_tile]);
+	atlas_data->tiles[p_atlas_coords].alternatives.erase(p_alternative_tile);
+	atlas_data->tiles[p_atlas_coords].alternatives_ids.erase(p_alternative_tile);
+	atlas_data->tiles[p_atlas_coords].alternatives_ids.sort();
 
 	_try_emit_changed();
 }
 
-void TileSetAtlasSource::set_alternative_tile_id(
+void TileSetSource::set_alternative_tile_id(
 	const Vector2i p_atlas_coords, int p_alternative_tile, int p_new_id)
 {
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
-	ERR_FAIL_COND_MSG(!std::get<7>(tiles[p_atlas_coords]).has(p_alternative_tile),
+	ERR_FAIL_COND_MSG(!atlas_data->tiles[p_atlas_coords].alternatives.has(p_alternative_tile),
 		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
 			p_alternative_tile, String(p_atlas_coords)));
 	p_alternative_tile = alternative_no_transform(p_alternative_tile);
 	ERR_FAIL_COND_MSG(p_alternative_tile == 0,
 		"Cannot change the alternative with id 0, the base tile alternative cannot be modified.");
 
-	ERR_FAIL_COND_MSG(std::get<7>(tiles[p_atlas_coords]).has(p_new_id),
+	ERR_FAIL_COND_MSG(atlas_data->tiles[p_atlas_coords].alternatives.has(p_new_id),
 		vformat("TileSetAtlasSource has already an alternative with id %d at %s.", p_new_id,
 			String(p_atlas_coords)));
 
-	std::get<7>(tiles[p_atlas_coords])[p_new_id] =
-		std::get<7>(tiles[p_atlas_coords])[p_alternative_tile];
-	std::get<8>(tiles[p_atlas_coords]).push_back(p_new_id);
+	atlas_data->tiles[p_atlas_coords].alternatives[p_new_id] =
+		atlas_data->tiles[p_atlas_coords].alternatives[p_alternative_tile];
+	atlas_data->tiles[p_atlas_coords].alternatives_ids.push_back(p_new_id);
 
-	std::get<7>(tiles[p_atlas_coords]).erase(p_alternative_tile);
-	std::get<8>(tiles[p_atlas_coords]).erase(p_alternative_tile);
-	std::get<8>(tiles[p_atlas_coords]).sort();
+	atlas_data->tiles[p_atlas_coords].alternatives.erase(p_alternative_tile);
+	atlas_data->tiles[p_atlas_coords].alternatives_ids.erase(p_alternative_tile);
+	atlas_data->tiles[p_atlas_coords].alternatives_ids.sort();
 
 	_try_emit_changed();
 }
 
-bool TileSetAtlasSource::has_alternative_tile(
+bool TileSetSource::has_alternative_tile(
 	const Vector2i p_atlas_coords, int p_alternative_tile) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), false,
+	if (kind == KIND_SCENES_COLLECTION) {
+		ERR_FAIL_NULL_V(scenes_data, false);
+		ERR_FAIL_COND_V(p_atlas_coords != Vector2i(), false);
+		return scenes_data->scenes.has(alternative_no_transform(p_alternative_tile));
+	}
+	ERR_FAIL_NULL_V(atlas_data, false);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), false,
 		vformat("The TileSetAtlasSource atlas has no tile at %s.", String(p_atlas_coords)));
-	return std::get<7>(tiles[p_atlas_coords]).has(alternative_no_transform(p_alternative_tile));
+	return atlas_data->tiles[p_atlas_coords].alternatives.has(
+		alternative_no_transform(p_alternative_tile));
 }
 
-int TileSetAtlasSource::get_next_alternative_tile_id(const Vector2i p_atlas_coords) const
+int TileSetSource::get_next_alternative_tile_id(const Vector2i p_atlas_coords) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), TileSetSource::INVALID_TILE_ALTERNATIVE,
+	ERR_FAIL_NULL_V(atlas_data, INVALID_TILE_ALTERNATIVE);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), INVALID_TILE_ALTERNATIVE,
 		vformat("The TileSetAtlasSource atlas has no tile at %s.", String(p_atlas_coords)));
-	return std::get<9>(tiles[p_atlas_coords]);
+	return atlas_data->tiles[p_atlas_coords].next_alternative_id;
 }
 
-int TileSetAtlasSource::get_alternative_tiles_count(const Vector2i p_atlas_coords) const
+int TileSetSource::get_alternative_tiles_count(const Vector2i p_atlas_coords) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), -1,
+	if (kind == KIND_SCENES_COLLECTION) {
+		return scenes_data ? scenes_data->scenes_ids.size() : 0;
+	}
+	ERR_FAIL_NULL_V(atlas_data, -1);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), -1,
 		vformat("The TileSetAtlasSource atlas has no tile at %s.", String(p_atlas_coords)));
-	return std::get<8>(tiles[p_atlas_coords]).size();
+	return atlas_data->tiles[p_atlas_coords].alternatives_ids.size();
 }
 
-int TileSetAtlasSource::get_alternative_tile_id(const Vector2i p_atlas_coords, int p_index) const
+int TileSetSource::get_alternative_tile_id(const Vector2i p_atlas_coords, int p_index) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), TileSetSource::INVALID_TILE_ALTERNATIVE,
+	if (kind == KIND_SCENES_COLLECTION) {
+		ERR_FAIL_NULL_V(scenes_data, INVALID_TILE_ALTERNATIVE);
+		ERR_FAIL_COND_V(p_atlas_coords != Vector2i(), INVALID_TILE_ALTERNATIVE);
+		ERR_FAIL_INDEX_V(p_index, scenes_data->scenes_ids.size(), INVALID_TILE_ALTERNATIVE);
+		return scenes_data->scenes_ids[p_index];
+	}
+	ERR_FAIL_NULL_V(atlas_data, INVALID_TILE_ALTERNATIVE);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), INVALID_TILE_ALTERNATIVE,
 		vformat("The TileSetAtlasSource atlas has no tile at %s.", String(p_atlas_coords)));
 	p_index = alternative_no_transform(p_index);
-	ERR_FAIL_INDEX_V(p_index, std::get<8>(tiles[p_atlas_coords]).size(),
-		TileSetSource::INVALID_TILE_ALTERNATIVE);
-
-	return std::get<8>(tiles[p_atlas_coords])[p_index];
+	ERR_FAIL_INDEX_V(p_index, atlas_data->tiles[p_atlas_coords].alternatives_ids.size(),
+		INVALID_TILE_ALTERNATIVE);
+	return atlas_data->tiles[p_atlas_coords].alternatives_ids[p_index];
 }
 
-TileData* TileSetAtlasSource::get_tile_data(
+TileData* TileSetSource::get_tile_data(
 	const Vector2i p_atlas_coords, int p_alternative_tile) const
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), nullptr,
+	ERR_FAIL_NULL_V(atlas_data, nullptr);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), nullptr,
 		vformat("The TileSetAtlasSource atlas has no tile at %s.", String(p_atlas_coords)));
 	p_alternative_tile = alternative_no_transform(p_alternative_tile);
-	ERR_FAIL_COND_V_MSG(!std::get<7>(tiles[p_atlas_coords]).has(p_alternative_tile), nullptr,
+	ERR_FAIL_COND_V_MSG(
+		!atlas_data->tiles[p_atlas_coords].alternatives.has(p_alternative_tile), nullptr,
 		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
 			p_alternative_tile, String(p_atlas_coords)));
-
-	return std::get<7>(tiles[p_atlas_coords])[p_alternative_tile];
+	return atlas_data->tiles[p_atlas_coords].alternatives[p_alternative_tile];
 }
 
-TileSetAtlasSource::~TileSetAtlasSource()
+TileData* TileSetSource::_get_atlas_tile_data(Vector2i p_atlas_coords, int p_alternative_tile)
 {
-	// Free everything needed.
-	for (KeyValue<Vector2i, TileAlternativesData>& E_alternatives : tiles) {
-		for (KeyValue<int, TileData*>& E_tile_data : std::get<7>(E_alternatives.value)) {
-			memdelete(E_tile_data.value);
-		}
+	ERR_FAIL_NULL_V(atlas_data, nullptr);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), nullptr,
+		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
+	p_alternative_tile = alternative_no_transform(p_alternative_tile);
+	ERR_FAIL_COND_V_MSG(
+		!atlas_data->tiles[p_atlas_coords].alternatives.has(p_alternative_tile), nullptr,
+		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
+			p_alternative_tile, String(p_atlas_coords)));
+	return atlas_data->tiles[p_atlas_coords].alternatives[p_alternative_tile];
+}
+
+const TileData* TileSetSource::_get_atlas_tile_data(
+	Vector2i p_atlas_coords, int p_alternative_tile) const
+{
+	ERR_FAIL_NULL_V(atlas_data, nullptr);
+	ERR_FAIL_COND_V_MSG(!atlas_data->tiles.has(p_atlas_coords), nullptr,
+		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
+	ERR_FAIL_COND_V_MSG(
+		!atlas_data->tiles[p_atlas_coords].alternatives.has(p_alternative_tile), nullptr,
+		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
+			p_alternative_tile, String(p_atlas_coords)));
+	return atlas_data->tiles[p_atlas_coords].alternatives[p_alternative_tile];
+}
+
+void TileSetSource::_compute_next_alternative_id(const Vector2i p_atlas_coords)
+{
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
+		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
+
+	TileAlternativesData& tad = atlas_data->tiles[p_atlas_coords];
+	while (tad.alternatives.has(tad.next_alternative_id)) {
+		tad.next_alternative_id = (tad.next_alternative_id % 1073741823) + 1; // 2 ** 30
 	}
 }
 
-TileData* TileSetAtlasSource::_get_atlas_tile_data(Vector2i p_atlas_coords, int p_alternative_tile)
+void TileSetSource::_clear_coords_mapping_cache(Vector2i p_atlas_coords)
 {
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), nullptr,
-		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
-	p_alternative_tile = alternative_no_transform(p_alternative_tile);
-	ERR_FAIL_COND_V_MSG(!std::get<7>(tiles[p_atlas_coords]).has(p_alternative_tile), nullptr,
-		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
-			p_alternative_tile, String(p_atlas_coords)));
-
-	return std::get<7>(tiles[p_atlas_coords])[p_alternative_tile];
-}
-
-const TileData* TileSetAtlasSource::_get_atlas_tile_data(
-	Vector2i p_atlas_coords, int p_alternative_tile) const
-{
-	ERR_FAIL_COND_V_MSG(!tiles.has(p_atlas_coords), nullptr,
-		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
-	ERR_FAIL_COND_V_MSG(!std::get<7>(tiles[p_atlas_coords]).has(p_alternative_tile), nullptr,
-		vformat("TileSetAtlasSource has no alternative with id %d for tile coords %s.",
-			p_alternative_tile, String(p_atlas_coords)));
-
-	return std::get<7>(tiles[p_atlas_coords])[p_alternative_tile];
-}
-
-void TileSetAtlasSource::_compute_next_alternative_id(const Vector2i p_atlas_coords)
-{
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
-		vformat("TileSetAtlasSource has no tile at %s.", String(p_atlas_coords)));
-
-	while (std::get<7>(tiles[p_atlas_coords]).has(std::get<9>(tiles[p_atlas_coords]))) {
-		std::get<9>(tiles[p_atlas_coords]) =
-			(std::get<9>(tiles[p_atlas_coords]) % 1073741823) + 1; // 2 ** 30
-	};
-}
-
-void TileSetAtlasSource::_clear_coords_mapping_cache(Vector2i p_atlas_coords)
-{
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
-	TileAlternativesData& tad = tiles[p_atlas_coords];
-	for (int frame = 0; frame < (int)std::get<6>(tad).size(); frame++) {
+	TileAlternativesData& tad = atlas_data->tiles[p_atlas_coords];
+	for (int frame = 0; frame < (int)tad.animation_frames_durations.size(); frame++) {
 		Vector2i frame_coords =
 			p_atlas_coords +
-			(std::get<0>(tad) + std::get<3>(tad)) *
-				((std::get<2>(tad) > 0)
-						? Vector2i(frame % std::get<2>(tad), frame / std::get<2>(tad))
+			(tad.size_in_atlas + tad.animation_separation) *
+				((tad.animation_columns > 0)
+						? Vector2i(frame % tad.animation_columns, frame / tad.animation_columns)
 						: Vector2i(frame, 0));
-		for (int x = 0; x < std::get<0>(tad).x; x++) {
-			for (int y = 0; y < std::get<0>(tad).y; y++) {
+		for (int x = 0; x < tad.size_in_atlas.x; x++) {
+			for (int y = 0; y < tad.size_in_atlas.y; y++) {
 				Vector2i coords = frame_coords + Vector2i(x, y);
-				if (!_coords_mapping_cache.has(coords)) {
+				if (!atlas_data->coords_mapping_cache.has(coords)) {
 					WARN_PRINT(vformat("TileSetAtlasSource has no cached tile at position %s, the "
 									   "position cache might be corrupted.",
 						coords));
 				}
 				else {
-					if (_coords_mapping_cache[coords] != p_atlas_coords) {
+					if (atlas_data->coords_mapping_cache[coords] != p_atlas_coords) {
 						WARN_PRINT(vformat("The position cache at position %s is pointing to a "
 										   "wrong tile, the position cache might be corrupted.",
 							coords));
 					}
-					_coords_mapping_cache.erase(coords);
+					atlas_data->coords_mapping_cache.erase(coords);
 				}
 			}
 		}
 	}
 }
 
-void TileSetAtlasSource::_create_coords_mapping_cache(Vector2i p_atlas_coords)
+void TileSetSource::_create_coords_mapping_cache(Vector2i p_atlas_coords)
 {
-	ERR_FAIL_COND_MSG(!tiles.has(p_atlas_coords),
+	ERR_FAIL_NULL(atlas_data);
+	ERR_FAIL_COND_MSG(!atlas_data->tiles.has(p_atlas_coords),
 		vformat("TileSetAtlasSource has no tile at %s.", Vector2i(p_atlas_coords)));
 
-	TileAlternativesData& tad = tiles[p_atlas_coords];
-	for (int frame = 0; frame < (int)std::get<6>(tad).size(); frame++) {
+	TileAlternativesData& tad = atlas_data->tiles[p_atlas_coords];
+	for (int frame = 0; frame < (int)tad.animation_frames_durations.size(); frame++) {
 		Vector2i frame_coords =
 			p_atlas_coords +
-			(std::get<0>(tad) + std::get<3>(tad)) *
-				((std::get<2>(tad) > 0)
-						? Vector2i(frame % std::get<2>(tad), frame / std::get<2>(tad))
+			(tad.size_in_atlas + tad.animation_separation) *
+				((tad.animation_columns > 0)
+						? Vector2i(frame % tad.animation_columns, frame / tad.animation_columns)
 						: Vector2i(frame, 0));
-		for (int x = 0; x < std::get<0>(tad).x; x++) {
-			for (int y = 0; y < std::get<0>(tad).y; y++) {
+		for (int x = 0; x < tad.size_in_atlas.x; x++) {
+			for (int y = 0; y < tad.size_in_atlas.y; y++) {
 				Vector2i coords = frame_coords + Vector2i(x, y);
-				if (_coords_mapping_cache.has(coords)) {
+				if (atlas_data->coords_mapping_cache.has(coords)) {
 					WARN_PRINT(vformat("The cache already has a tile for position %s, the position "
 									   "cache might be corrupted.",
 						coords));
 				}
-				_coords_mapping_cache[coords] = p_atlas_coords;
+				atlas_data->coords_mapping_cache[coords] = p_atlas_coords;
 			}
 		}
 	}
 }
 
-void TileSetAtlasSource::_try_emit_changed()
+void TileSetSource::_try_emit_changed()
 {
 	if (!initializing) {
 		emit_changed();
 	}
 }
 
-void TileSetScenesCollectionSource::_compute_next_alternative_id()
+void TileSetSource::_compute_next_scene_alternative_id()
 {
-	while (scenes.has(next_scene_id)) {
-		next_scene_id = (next_scene_id % 1073741823) + 1; // 2 ** 30
-	};
-}
-
-void TileSetScenesCollectionSource::_try_emit_changed()
-{
-	if (!initializing) {
-		emit_changed();
+	ERR_FAIL_NULL(scenes_data);
+	while (scenes_data->scenes.has(scenes_data->next_scene_id)) {
+		scenes_data->next_scene_id = (scenes_data->next_scene_id % 1073741823) + 1; // 2 ** 30
 	}
 }
 
-int TileSetScenesCollectionSource::get_tiles_count() const { return 1; }
-
-Vector2i TileSetScenesCollectionSource::get_tile_id(int p_tile_index) const
+int TileSetSource::create_scene_tile(Ref<PackedScene> p_packed_scene, int p_id_override)
 {
-	ERR_FAIL_COND_V(p_tile_index != 0, TileSetSource::INVALID_ATLAS_COORDS);
-	return Vector2i();
-}
-
-bool TileSetScenesCollectionSource::has_tile(Vector2i p_atlas_coords) const
-{
-	return p_atlas_coords == Vector2i();
-}
-
-int TileSetScenesCollectionSource::get_alternative_tiles_count(const Vector2i p_atlas_coords) const
-{
-	return scenes_ids.size();
-}
-
-int TileSetScenesCollectionSource::get_alternative_tile_id(
-	const Vector2i p_atlas_coords, int p_index) const
-{
-	ERR_FAIL_COND_V(p_atlas_coords != Vector2i(), TileSetSource::INVALID_TILE_ALTERNATIVE);
-	ERR_FAIL_INDEX_V(p_index, scenes_ids.size(), TileSetSource::INVALID_TILE_ALTERNATIVE);
-
-	return scenes_ids[p_index];
-}
-
-bool TileSetScenesCollectionSource::has_alternative_tile(
-	const Vector2i p_atlas_coords, int p_alternative_tile) const
-{
-	ERR_FAIL_COND_V(p_atlas_coords != Vector2i(), false);
-	return scenes.has(TileSetAtlasSource::alternative_no_transform(p_alternative_tile));
-}
-
-int TileSetScenesCollectionSource::create_scene_tile(
-	Ref<PackedScene> p_packed_scene, int p_id_override)
-{
-	ERR_FAIL_COND_V_MSG(p_id_override >= 0 && scenes.has(p_id_override), INVALID_TILE_ALTERNATIVE,
+	ERR_FAIL_NULL_V(scenes_data, INVALID_TILE_ALTERNATIVE);
+	ERR_FAIL_COND_V_MSG(
+		p_id_override >= 0 && scenes_data->scenes.has(p_id_override), INVALID_TILE_ALTERNATIVE,
 		vformat("Cannot create scene tile. Another scene tile exists with id %d.", p_id_override));
 
-	int new_scene_id = p_id_override >= 0 ? p_id_override : next_scene_id;
+	int new_scene_id = p_id_override >= 0 ? p_id_override : scenes_data->next_scene_id;
 
-	scenes[new_scene_id] = SceneData();
-	scenes_ids.push_back(new_scene_id);
-	scenes_ids.sort();
+	scenes_data->scenes[new_scene_id] = ScenesCollectionData::SceneData();
+	scenes_data->scenes_ids.push_back(new_scene_id);
+	scenes_data->scenes_ids.sort();
 	set_scene_tile_scene(new_scene_id, p_packed_scene);
-	_compute_next_alternative_id();
+	_compute_next_scene_alternative_id();
 
 	_try_emit_changed();
-
 	return new_scene_id;
 }
 
-void TileSetScenesCollectionSource::set_scene_tile_id(int p_id, int p_new_id)
+void TileSetSource::set_scene_tile_id(int p_id, int p_new_id)
 {
+	ERR_FAIL_NULL(scenes_data);
 	ERR_FAIL_COND(p_new_id < 0);
 	ERR_FAIL_COND(!has_scene_tile_id(p_id));
 	ERR_FAIL_COND(has_scene_tile_id(p_new_id));
 
-	scenes[p_new_id] = SceneData();
-	scenes[p_new_id] = scenes[p_id];
-	scenes_ids.push_back(p_new_id);
-	scenes_ids.sort();
+	scenes_data->scenes[p_new_id] = scenes_data->scenes[p_id];
+	scenes_data->scenes_ids.push_back(p_new_id);
+	scenes_data->scenes_ids.sort();
 
-	_compute_next_alternative_id();
+	_compute_next_scene_alternative_id();
 
-	scenes.erase(p_id);
-	scenes_ids.erase(p_id);
+	scenes_data->scenes.erase(p_id);
+	scenes_data->scenes_ids.erase(p_id);
 
 	_try_emit_changed();
 }
 
-void TileSetScenesCollectionSource::set_scene_tile_scene(int p_id, Ref<PackedScene> p_packed_scene)
+void TileSetSource::set_scene_tile_scene(int p_id, Ref<PackedScene> p_packed_scene)
 {
-
-	ERR_FAIL_COND(!scenes.has(p_id));
+	ERR_FAIL_NULL(scenes_data);
+	ERR_FAIL_COND(!scenes_data->scenes.has(p_id));
 	if (p_packed_scene.is_valid()) {
-		// Check if it extends CanvasItem.
 		Ref<SceneState> scene_state = p_packed_scene->get_state();
 		String type;
 		while (scene_state.is_valid() && type.is_empty()) {
-			// Make sure we have a root node. Supposed to be at 0 index because find_node_by_path()
-			// does not seem to work.
 			ERR_FAIL_COND(scene_state->get_node_count() < 1);
-
 			type = scene_state->get_node_type(0);
 			scene_state = scene_state->get_base_scene_state();
 		}
@@ -5233,48 +5298,51 @@ void TileSetScenesCollectionSource::set_scene_tile_scene(int p_id, Ref<PackedSce
 			type.is_empty(), vformat("Invalid PackedScene for TileSetScenesCollectionSource: %s. "
 									 "Could not get the type of the root node.",
 								 p_packed_scene->get_path()));
-		scenes[p_id].first = p_packed_scene;
+		scenes_data->scenes[p_id].scene = p_packed_scene;
 	}
 	else {
-		scenes[p_id].first = Ref<PackedScene>();
+		scenes_data->scenes[p_id].scene = Ref<PackedScene>();
 	}
 	_try_emit_changed();
 }
 
-Ref<PackedScene> TileSetScenesCollectionSource::get_scene_tile_scene(int p_id) const
+Ref<PackedScene> TileSetSource::get_scene_tile_scene(int p_id) const
 {
-	int scene_tile = TileSetAtlasSource::alternative_no_transform(p_id);
-	ERR_FAIL_COND_V(!scenes.has(scene_tile), Ref<PackedScene>());
-	return scenes[scene_tile].first;
+	ERR_FAIL_NULL_V(scenes_data, Ref<PackedScene>());
+	int scene_tile = alternative_no_transform(p_id);
+	ERR_FAIL_COND_V(!scenes_data->scenes.has(scene_tile), Ref<PackedScene>());
+	return scenes_data->scenes[scene_tile].scene;
 }
 
-void TileSetScenesCollectionSource::set_scene_tile_display_placeholder(
-	int p_id, bool p_display_placeholder)
+void TileSetSource::set_scene_tile_display_placeholder(int p_id, bool p_display_placeholder)
 {
-	ERR_FAIL_COND(!scenes.has(p_id));
-
-	scenes[p_id].second = p_display_placeholder;
-
+	ERR_FAIL_NULL(scenes_data);
+	ERR_FAIL_COND(!scenes_data->scenes.has(p_id));
+	scenes_data->scenes[p_id].display_placeholder = p_display_placeholder;
 	_try_emit_changed();
 }
 
-bool TileSetScenesCollectionSource::get_scene_tile_display_placeholder(int p_id) const
+bool TileSetSource::get_scene_tile_display_placeholder(int p_id) const
 {
-	p_id = TileSetAtlasSource::alternative_no_transform(p_id);
-	ERR_FAIL_COND_V(!scenes.has(p_id), false);
-	return scenes[p_id].second;
+	ERR_FAIL_NULL_V(scenes_data, false);
+	p_id = alternative_no_transform(p_id);
+	ERR_FAIL_COND_V(!scenes_data->scenes.has(p_id), false);
+	return scenes_data->scenes[p_id].display_placeholder;
 }
 
-void TileSetScenesCollectionSource::remove_scene_tile(int p_id)
+void TileSetSource::remove_scene_tile(int p_id)
 {
-	ERR_FAIL_COND(!scenes.has(p_id));
-
-	scenes.erase(p_id);
-	scenes_ids.erase(p_id);
+	ERR_FAIL_NULL(scenes_data);
+	ERR_FAIL_COND(!scenes_data->scenes.has(p_id));
+	scenes_data->scenes.erase(p_id);
+	scenes_data->scenes_ids.erase(p_id);
 	_try_emit_changed();
 }
 
-int TileSetScenesCollectionSource::get_next_scene_tile_id() const { return next_scene_id; }
+int TileSetSource::get_next_scene_tile_id() const
+{
+	return scenes_data ? scenes_data->next_scene_id : 1;
+}
 
 void TileData::set_tile_set(const TileSet* p_tile_set)
 {
@@ -5704,7 +5772,7 @@ PackedVector2Array TileData::get_transformed_vertices(const PackedVector2Array& 
 	return new_points;
 }
 
-void TileSetAtlasSource::_queue_update_padded_texture() {}
+void TileSetSource::_queue_update_padded_texture() {}
 
 void TileData::notify_tile_data_properties_should_change() {}
 
@@ -5815,11 +5883,11 @@ Node2D *SkeletonModification2D::_resolve_node_2d(const NodePath &p_path) const {
 	if (!stack || !stack->skeleton || !stack->skeleton->is_inside_tree() || p_path.is_empty()) {
 		return nullptr;
 	}
-	return dynamic_cast<Node2D *>(stack->skeleton->get_node_or_null(p_path));
+	return node_as_node_2d(stack->skeleton->get_node_or_null(p_path));
 }
 
 Bone2D *SkeletonModification2D::_resolve_bone_2d(const NodePath &p_path, int &r_bone_idx) const {
-	Bone2D *bone_node = dynamic_cast<Bone2D *>(_resolve_node_2d(p_path));
+	Bone2D *bone_node = node_as_bone_2d(_resolve_node_2d(p_path));
 	if (bone_node) {
 		r_bone_idx = bone_node->get_index_in_skeleton();
 		return bone_node;
@@ -5941,7 +6009,7 @@ void SkeletonModification2D::editor_draw_angle_constraints(Bone2D *p_operation_b
 	arc_angle_max += p_operation_bone->get_bone_angle();
 
 	if (p_constraint_in_localspace) {
-		Node2D *parent_node = dynamic_cast<Node2D *>(p_operation_bone->get_parent());
+		Node2D *parent_node = node_as_node_2d(p_operation_bone->get_parent());
 		if (parent_node) {
 			stack->skeleton->draw_set_transform(stack->skeleton->to_local(p_operation_bone->get_global_position()), parent_node->get_global_rotation() - stack->skeleton->get_global_rotation());
 		} else {

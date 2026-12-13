@@ -1352,9 +1352,7 @@ namespace NavigationServer3D
 	/* LIFECYCLE DISALLOWANCE */
 } // namespace NavigationServer3D
 
-class ArrayMesh;
 class NavigationMeshSourceGeometryData3D;
-class StandardMaterial3D;
 
 class NavigationAgent3D final : public Node
 {
@@ -1882,8 +1880,6 @@ private:
 	void _region_update_transform();
 };
 
-class ArrayMesh;
-
 class Path3D : public Node3D
 {
 private:
@@ -1911,6 +1907,9 @@ public:
 	Path3D();
 	~Path3D();
 };
+
+inline Path3D* node_as_path_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PATH_3D)) ? static_cast<Path3D*>(p_node) : nullptr; }
+inline const Path3D* node_as_path_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PATH_3D)) ? static_cast<const Path3D*>(p_node) : nullptr; }
 
 class PathFollow3D : public Node3D
 {
@@ -2078,7 +2077,12 @@ public:
 
 	void set_current(bool p_enabled);
 	bool is_current() const;
+
+	XROrigin3D() { node_type_flags |= NODE_FLAG_XR_ORIGIN_3D; }
 };
+
+inline XROrigin3D* node_as_xr_origin_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_XR_ORIGIN_3D)) ? static_cast<XROrigin3D*>(p_node) : nullptr; }
+inline const XROrigin3D* node_as_xr_origin_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_XR_ORIGIN_3D)) ? static_cast<const XROrigin3D*>(p_node) : nullptr; }
 
 class TriangleMesh;
 
@@ -2485,8 +2489,6 @@ public:
 	Label3D();
 	~Label3D();
 };
-
-class ArrayMesh;
 
 class Occluder3D : public Resource
 {
@@ -3113,6 +3115,9 @@ public:
 	~Light3D();
 };
 
+inline Light3D* node_as_light_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_LIGHT_3D)) ? static_cast<Light3D*>(p_node) : nullptr; }
+inline const Light3D* node_as_light_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_LIGHT_3D)) ? static_cast<const Light3D*>(p_node) : nullptr; }
+
 #include "core/io/net_socket.hh"
 #include "core/io/ip.hh"
 
@@ -3728,6 +3733,9 @@ public:
 	~Camera3D();
 };
 
+inline Camera3D* node_as_camera_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_CAMERA_3D)) ? static_cast<Camera3D*>(p_node) : nullptr; }
+inline const Camera3D* node_as_camera_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_CAMERA_3D)) ? static_cast<const Camera3D*>(p_node) : nullptr; }
+
 class AudioListener3D : public Node3D
 {
 public:
@@ -3986,6 +3994,9 @@ public:
 
 	WorldEnvironment();
 };
+
+inline WorldEnvironment* node_as_world_environment(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_WORLD_ENVIRONMENT)) ? static_cast<WorldEnvironment*>(p_node) : nullptr; }
+inline const WorldEnvironment* node_as_world_environment(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_WORLD_ENVIRONMENT)) ? static_cast<const WorldEnvironment*>(p_node) : nullptr; }
 
 #include "core/io/ip.hh"
 
@@ -5354,6 +5365,9 @@ public:
 	virtual PackedStringArray get_configuration_warnings() const override;
 };
 
+inline PhysicsBody3D* node_as_physics_body_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PHYSICS_BODY_3D)) ? static_cast<PhysicsBody3D*>(p_node) : nullptr; }
+inline const PhysicsBody3D* node_as_physics_body_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PHYSICS_BODY_3D)) ? static_cast<const PhysicsBody3D*>(p_node) : nullptr; }
+
 class PhysicsBody3D;
 
 class PhysicalBoneSimulator3D : public SkeletonModifier3D {
@@ -5380,8 +5394,11 @@ public:
 	void physical_bones_start_simulation_on(const TypedArray<String> &p_bones);
 	void physical_bones_add_collision_exception(RID p_exception);
 	void physical_bones_remove_collision_exception(RID p_exception);
-	PhysicalBoneSimulator3D() = default;
+	PhysicalBoneSimulator3D() { node_type_flags |= NODE_FLAG_PHYSICAL_BONE_3D; }
 };
+
+inline PhysicalBoneSimulator3D* node_as_physical_bone_simulator_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PHYSICAL_BONE_3D)) ? static_cast<PhysicalBoneSimulator3D*>(p_node) : nullptr; }
+inline const PhysicalBoneSimulator3D* node_as_physical_bone_simulator_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PHYSICAL_BONE_3D)) ? static_cast<const PhysicalBoneSimulator3D*>(p_node) : nullptr; }
 
 #include "core/string/ustring.hh"
 
@@ -5590,6 +5607,9 @@ public:
 	CollisionShape3D();
 	~CollisionShape3D();
 };
+
+inline CollisionShape3D* node_as_collision_shape_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_COLLISION_SHAPE_3D)) ? static_cast<CollisionShape3D*>(p_node) : nullptr; }
+inline const CollisionShape3D* node_as_collision_shape_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_COLLISION_SHAPE_3D)) ? static_cast<const CollisionShape3D*>(p_node) : nullptr; }
 
 class BoneAttachment3D : public Node3D
 {
@@ -5817,6 +5837,9 @@ public:
 
 	MeshInstance3D();
 };
+
+inline MeshInstance3D* node_as_mesh_instance_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_MESH_INSTANCE_3D)) ? static_cast<MeshInstance3D*>(p_node) : nullptr; }
+inline const MeshInstance3D* node_as_mesh_instance_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_MESH_INSTANCE_3D)) ? static_cast<const MeshInstance3D*>(p_node) : nullptr; }
 
 class AudioListener2D;
 class Camera2D;
@@ -6679,6 +6702,9 @@ public:
 	~Viewport();
 };
 
+inline Viewport* node_as_viewport(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_VIEWPORT)) ? static_cast<Viewport*>(p_node) : nullptr; }
+inline const Viewport* node_as_viewport(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_VIEWPORT)) ? static_cast<const Viewport*>(p_node) : nullptr; }
+
 class SubViewport : public Viewport
 {
 public:
@@ -7328,6 +7354,9 @@ public:
 	Window();
 	~Window() = default;
 };
+
+inline Window* node_as_window(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_WINDOW)) ? static_cast<Window*>(p_node) : nullptr; }
+inline const Window* node_as_window(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_WINDOW)) ? static_cast<const Window*>(p_node) : nullptr; }
 
 #include "core/os/os.hh"
 

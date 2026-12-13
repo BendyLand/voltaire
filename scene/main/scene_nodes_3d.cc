@@ -960,7 +960,7 @@ void Node3D::_notification(int p_what)
 	switch (p_what) {
 	case NOTIFICATION_ENTER_TREE: {
 		Node* p = get_parent();
-		data.parent = dynamic_cast<Node3D*>(p);
+		data.parent = node_as_node_3d(p);
 		if (data.parent) {
 			data.index_in_parent = data.parent->data.node3d_children.size();
 			data.parent->data.node3d_children.push_back(this);
@@ -1169,7 +1169,7 @@ PackedStringArray Camera3D::get_configuration_warnings() const
 
 	if (xr_enabled) {
 		if (is_visible() && is_inside_tree()) {
-			const XROrigin3D* origin = dynamic_cast<const XROrigin3D*>(get_parent());
+			const XROrigin3D* origin = node_as_xr_origin_3d(get_parent());
 			if (origin == nullptr) {
 				warnings.push_back(RTR("XR Camera3D may not function as expected without an "
 									   "XROrigin3D node as its parent."));
@@ -1785,6 +1785,7 @@ void Camera3D::set_compositor(const Ref<Compositor>& p_compositor)
 
 Camera3D::Camera3D(bool p_xr)
 {
+	node_type_flags |= NODE_FLAG_CAMERA_3D;
 	if (Renderer::data) {
 		camera = Renderer::camera_create();
 		_sync_camera_projection();
@@ -1832,6 +1833,7 @@ Marker3D::Marker3D() {}
 
 Path3D::Path3D()
 {
+	node_type_flags |= NODE_FLAG_PATH_3D;
 	if (SceneTree::is_initialized() && SceneTree::is_debugging_paths_hint()) {
 		debug_instance = Renderer::instance_create();
 		set_notify_transform(true);
@@ -1857,7 +1859,7 @@ void Path3D::set_debug_custom_color(const Color& p_color)
 	_update_debug_path_material();
 }
 
-Ref<StandardMaterial3D> Path3D::get_debug_material() { return debug_material; }
+Ref<Material> Path3D::get_debug_material() { return debug_material; }
 
 const Color& Path3D::get_debug_custom_color() const { return debug_custom_color; }
 
@@ -3189,7 +3191,7 @@ PackedStringArray WorldEnvironment::get_configuration_warnings() const
 	return warnings;
 }
 
-WorldEnvironment::WorldEnvironment() {}
+WorldEnvironment::WorldEnvironment() { node_type_flags |= NODE_FLAG_WORLD_ENVIRONMENT; }
 
 void WorldEnvironment::_update_current_environment()
 {
@@ -3202,7 +3204,7 @@ void WorldEnvironment::_update_current_environment()
 	}
 	String group_name = "_world_environment_" + itos(w3d->get_scenario().get_id());
 	Node* first = SceneTree::get_first_node_in_group(group_name);
-	if (WorldEnvironment* we = dynamic_cast<WorldEnvironment*>(first)) {
+	if (WorldEnvironment* we = node_as_world_environment(first)) {
 		w3d->set_environment(we->environment);
 	} else {
 		w3d->set_environment(Ref<Environment>());
@@ -3220,7 +3222,7 @@ void WorldEnvironment::_update_current_camera_attributes()
 	}
 	String group_name = "_world_camera_attributes_" + itos(w3d->get_scenario().get_id());
 	Node* first = SceneTree::get_first_node_in_group(group_name);
-	if (WorldEnvironment* we = dynamic_cast<WorldEnvironment*>(first)) {
+	if (WorldEnvironment* we = node_as_world_environment(first)) {
 		w3d->set_camera_attributes(we->camera_attributes);
 	} else {
 		w3d->set_camera_attributes(Ref<CameraAttributes>());
@@ -3238,7 +3240,7 @@ void WorldEnvironment::_update_current_compositor()
 	}
 	String group_name = "_world_compositor_" + itos(w3d->get_scenario().get_id());
 	Node* first = SceneTree::get_first_node_in_group(group_name);
-	if (WorldEnvironment* we = dynamic_cast<WorldEnvironment*>(first)) {
+	if (WorldEnvironment* we = node_as_world_environment(first)) {
 		w3d->set_compositor(we->compositor);
 	} else {
 		w3d->set_compositor(Ref<Compositor>());
@@ -3960,7 +3962,7 @@ void MeshInstance3D::set_mesh(Ref<Mesh> const& p_mesh)
 	render_instance.set_base(mesh.is_valid() ? mesh->get_rid() : RID());
 }
 
-MeshInstance3D::MeshInstance3D() {}
+MeshInstance3D::MeshInstance3D() { node_type_flags |= NODE_FLAG_MESH_INSTANCE_3D; }
 
 MeshInstance3D* MeshInstance3D::create_debug_tangents_node()
 {
@@ -4373,7 +4375,7 @@ void Sprite3D::set_alpha_scissor_threshold(float p_threshold)
 
 float Sprite3D::get_alpha_scissor_threshold() const { return alpha_scissor_threshold; }
 
-void Sprite3D::set_alpha_antialiasing(StandardMaterial3D::AlphaAntiAliasing p_alpha_aa)
+void Sprite3D::set_alpha_antialiasing(Material::AlphaAntiAliasing p_alpha_aa)
 {
 	if (alpha_antialiasing_mode == p_alpha_aa) {
 		return;
@@ -4382,7 +4384,7 @@ void Sprite3D::set_alpha_antialiasing(StandardMaterial3D::AlphaAntiAliasing p_al
 	_queue_redraw();
 }
 
-StandardMaterial3D::AlphaAntiAliasing Sprite3D::get_alpha_antialiasing() const
+Material::AlphaAntiAliasing Sprite3D::get_alpha_antialiasing() const
 {
 	return alpha_antialiasing_mode;
 }
@@ -4398,7 +4400,7 @@ void Sprite3D::set_alpha_antialiasing_edge(float p_edge)
 
 float Sprite3D::get_alpha_antialiasing_edge() const { return alpha_antialiasing_edge; }
 
-void Sprite3D::set_billboard_mode(StandardMaterial3D::BillboardMode p_mode)
+void Sprite3D::set_billboard_mode(Material::BillboardMode p_mode)
 {
 	ERR_FAIL_INDEX(p_mode, 3);
 	if (billboard_mode == p_mode) {
@@ -4408,9 +4410,9 @@ void Sprite3D::set_billboard_mode(StandardMaterial3D::BillboardMode p_mode)
 	_queue_redraw();
 }
 
-StandardMaterial3D::BillboardMode Sprite3D::get_billboard_mode() const { return billboard_mode; }
+Material::BillboardMode Sprite3D::get_billboard_mode() const { return billboard_mode; }
 
-void Sprite3D::set_texture_filter(StandardMaterial3D::TextureFilter p_filter)
+void Sprite3D::set_texture_filter(Material::TextureFilter p_filter)
 {
 	if (texture_filter == p_filter) {
 		return;
@@ -4419,7 +4421,7 @@ void Sprite3D::set_texture_filter(StandardMaterial3D::TextureFilter p_filter)
 	_queue_redraw();
 }
 
-StandardMaterial3D::TextureFilter Sprite3D::get_texture_filter() const { return texture_filter; }
+Material::TextureFilter Sprite3D::get_texture_filter() const { return texture_filter; }
 
 void Sprite3D::_draw()
 {
@@ -5056,7 +5058,7 @@ bool Label3D::get_draw_flag(DrawFlags p_flag) const
 	return flags[p_flag];
 }
 
-void Label3D::set_billboard_mode(StandardMaterial3D::BillboardMode p_mode)
+void Label3D::set_billboard_mode(Material::BillboardMode p_mode)
 {
 	ERR_FAIL_INDEX(p_mode, 3);
 	if (billboard_mode != p_mode) {
@@ -5065,9 +5067,9 @@ void Label3D::set_billboard_mode(StandardMaterial3D::BillboardMode p_mode)
 	}
 }
 
-StandardMaterial3D::BillboardMode Label3D::get_billboard_mode() const { return billboard_mode; }
+Material::BillboardMode Label3D::get_billboard_mode() const { return billboard_mode; }
 
-void Label3D::set_texture_filter(StandardMaterial3D::TextureFilter p_filter)
+void Label3D::set_texture_filter(Material::TextureFilter p_filter)
 {
 	if (texture_filter != p_filter) {
 		texture_filter = p_filter;
@@ -5075,7 +5077,7 @@ void Label3D::set_texture_filter(StandardMaterial3D::TextureFilter p_filter)
 	}
 }
 
-StandardMaterial3D::TextureFilter Label3D::get_texture_filter() const { return texture_filter; }
+Material::TextureFilter Label3D::get_texture_filter() const { return texture_filter; }
 
 Label3D::AlphaCutMode Label3D::get_alpha_cut_mode() const { return alpha_cut; }
 
@@ -5099,7 +5101,7 @@ void Label3D::set_alpha_scissor_threshold(float p_threshold)
 
 float Label3D::get_alpha_scissor_threshold() const { return alpha_scissor_threshold; }
 
-void Label3D::set_alpha_antialiasing(StandardMaterial3D::AlphaAntiAliasing p_alpha_aa)
+void Label3D::set_alpha_antialiasing(Material::AlphaAntiAliasing p_alpha_aa)
 {
 	if (alpha_antialiasing_mode != p_alpha_aa) {
 		alpha_antialiasing_mode = p_alpha_aa;
@@ -5107,7 +5109,7 @@ void Label3D::set_alpha_antialiasing(StandardMaterial3D::AlphaAntiAliasing p_alp
 	}
 }
 
-StandardMaterial3D::AlphaAntiAliasing Label3D::get_alpha_antialiasing() const
+Material::AlphaAntiAliasing Label3D::get_alpha_antialiasing() const
 {
 	return alpha_antialiasing_mode;
 }
@@ -8349,6 +8351,7 @@ PackedStringArray Light3D::get_configuration_warnings() const
 
 Light3D::Light3D(RSE::LightType p_type) : type(p_type)
 {
+	node_type_flags |= NODE_FLAG_LIGHT_3D;
 	param[PARAM_ENERGY] = 1.0;
 	param[PARAM_INDIRECT_ENERGY] = 1.0;
 	param[PARAM_VOLUMETRIC_FOG_ENERGY] = 1.0;

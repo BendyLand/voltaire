@@ -2129,15 +2129,15 @@ void DisplayServerWeb::_key_callback(const String &p_key_event_code, const Strin
 
 	DisplayServerWeb::KeyEvent ke = make_display_server_key_event();
 
-	std::get<2>(ke) = p_pressed;
-	std::get<3>(ke) = p_repeat;
-	std::get<4>(ke) = true;
-	std::get<5>(ke) = fix_keycode(c, keycode);
-	std::get<6>(ke) = scancode;
-	std::get<7>(ke) = fix_key_label(c, keycode);
-	std::get<8>(ke) = fix_unicode(c);
-	std::get<9>(ke) = location;
-	std::get<10>(ke) = p_modifiers;
+	ke.pressed = p_pressed;
+	ke.echo = p_repeat;
+	ke.raw = true;
+	ke.keycode = fix_keycode(c, keycode);
+	ke.physical_keycode = scancode;
+	ke.key_label = fix_key_label(c, keycode);
+	ke.unicode = fix_unicode(c);
+	ke.location = location;
+	ke.modifiers = p_modifiers;
 
 	if (ds->key_event_pos >= ds->key_event_buffer.size()) {
 		ds->key_event_buffer.resize(1 + ds->key_event_pos);
@@ -2853,14 +2853,14 @@ void DisplayServerWeb::_ime_callback(int p_type, const String &p_text) {
 				for (int i = 0; i < text.length(); i++) {
 					DisplayServerWeb::KeyEvent ke = make_display_server_key_event();
 
-					std::get<2>(ke) = true;
-					std::get<3>(ke) = false;
-					std::get<4>(ke) = false;
-					std::get<5>(ke) = Key::NONE;
-					std::get<6>(ke) = Key::NONE;
-					std::get<7>(ke) = Key::NONE;
-					std::get<8>(ke) = text[i];
-					std::get<10>(ke) = 0;
+					ke.pressed = true;
+					ke.echo = false;
+					ke.raw = false;
+					ke.keycode = Key::NONE;
+					ke.physical_keycode = Key::NONE;
+					ke.key_label = Key::NONE;
+					ke.unicode = text[i];
+					ke.modifiers = 0;
 
 					if (ds->key_event_pos >= ds->key_event_buffer.size()) {
 						ds->key_event_buffer.resize(1 + ds->key_event_pos);
@@ -3402,15 +3402,15 @@ void DisplayServerWeb::process_keys() {
 
 		Ref<InputEventKey> ev;
 		ev.instantiate();
-		ev->set_pressed(std::get<2>(ke));
-		ev->set_echo(std::get<3>(ke));
-		ev->set_keycode(std::get<5>(ke));
-		ev->set_physical_keycode(std::get<6>(ke));
-		ev->set_key_label(std::get<7>(ke));
-		ev->set_unicode(std::get<8>(ke));
-		ev->set_location(std::get<9>(ke));
-		if (std::get<4>(ke)) {
-			dom2godot_mod(ev, std::get<10>(ke), std::get<5>(ke));
+		ev->set_pressed(ke.pressed);
+		ev->set_echo(ke.echo);
+		ev->set_keycode(ke.keycode);
+		ev->set_physical_keycode(ke.physical_keycode);
+		ev->set_key_label(ke.key_label);
+		ev->set_unicode(ke.unicode);
+		ev->set_location(ke.location);
+		if (ke.raw) {
+			dom2godot_mod(ev, ke.modifiers, ke.keycode);
 		}
 
 		Input::parse_input_event(ev);

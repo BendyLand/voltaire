@@ -68,7 +68,17 @@ class FileAccess;
 class RenderingDeviceDriverVulkan : public RenderingDeviceDriver
 {
 	struct SwapChain;
-	using CommandQueue = std::tuple<LocalVector<VkSemaphore>, LocalVector<SwapChain*>, LocalVector<uint32_t>, LocalVector<uint32_t>, LocalVector<uint32_t>, LocalVector<Pair<void*, uint32_t>>, uint32_t, uint32_t>;
+	// Plain C virtual Vulkan command queue tracking swapchain image semaphores and backing queue index.
+	struct CommandQueue {
+		LocalVector<VkSemaphore> image_semaphores;
+		LocalVector<SwapChain*> image_semaphores_swap_chains;
+		LocalVector<uint32_t> pending_semaphores_for_execute;
+		LocalVector<uint32_t> pending_semaphores_for_fence;
+		LocalVector<uint32_t> free_image_semaphores;
+		LocalVector<Pair<void*, uint32_t>> image_semaphores_for_fences;
+		uint32_t queue_family = 0;
+		uint32_t queue_index = 0;
+	};
 	using RenderPassInfo = Pair<VkRenderPass, bool>;
 	using Framebuffer = Pair<Pair<VkFramebuffer, uint32_t>, Pair<VkImage, Pair<VkImageSubresourceRange, bool>>>;
 	using CommandBufferInfo = Pair<VkCommandBuffer, Pair<Framebuffer*, RenderPassInfo*>>;
@@ -206,12 +216,22 @@ private:
 #endif
 
 public:
-	using BufferInfo = std::tuple<VkBuffer, VmaAllocation, uint64_t, uint64_t, VkBufferView, uint32_t, uint8_t*, uint64_t>;
+	// Plain C Vulkan buffer allocation, texel view, and dynamic persistent ring mapping state.
+	struct BufferInfo {
+		VkBuffer vk_buffer = VK_NULL_HANDLE;
+		VmaAllocation allocation_handle = nullptr;
+		uint64_t allocation_size = UINT64_MAX;
+		uint64_t size = 0;
+		VkBufferView vk_view = VK_NULL_HANDLE;
+		uint32_t dynamic_frame_index = UINT32_MAX;
+		uint8_t* persistent_ptr = nullptr;
+		uint64_t last_frame_mapped = 0;
+	};
 	static inline BufferInfo make_buffer_info()
 	{
-		return BufferInfo(VK_NULL_HANDLE, nullptr, UINT64_MAX, 0, VK_NULL_HANDLE, UINT32_MAX, nullptr, 0);
+		return BufferInfo();
 	}
-	static inline bool buffer_is_dynamic(const BufferInfo& p_buf) { return std::get<5>(p_buf) != UINT32_MAX; }
+	static inline bool buffer_is_dynamic(const BufferInfo& p_buf) { return p_buf.dynamic_frame_index != UINT32_MAX; }
 
 	virtual BufferID buffer_create(uint64_t p_size, uint32_t p_usage,
 		MemoryAllocationType p_allocation_type, uint64_t p_frames_drawn) override final;
@@ -379,7 +399,17 @@ public:
 	virtual void framebuffer_free(FramebufferID p_framebuffer) override final;
 
 private:
-	using ShaderInfo = std::tuple<String, VkShaderStageFlags, TightLocalVector<VkPipelineShaderStageCreateInfo>, TightLocalVector<VkDescriptorSetLayout>, TightLocalVector<respv::Shader>, TightLocalVector<Vector<uint8_t>>, TightLocalVector<uint64_t>, VkPipelineLayout>;
+	// Plain C Vulkan shader stage modules, descriptor set layouts, re-spirv cache, and pipeline layout.
+	struct ShaderInfo {
+		String shader_name;
+		VkShaderStageFlags vk_push_constant_stages = 0;
+		TightLocalVector<VkPipelineShaderStageCreateInfo> vk_stages_create_info;
+		TightLocalVector<VkDescriptorSetLayout> vk_descriptor_set_layouts;
+		TightLocalVector<respv::Shader> respv_shaders;
+		TightLocalVector<Vector<uint8_t>> spirv_code;
+		TightLocalVector<uint64_t> stages_spirv_sizes;
+		VkPipelineLayout vk_pipeline_layout = VK_NULL_HANDLE;
+	};
 
 public:
 	virtual ShaderID shader_create_from_container(
@@ -2549,10 +2579,10 @@ VkResult RenderingDeviceDriverVulkan::_create_render_pass(VkDevice p_device,
 bool RenderingDeviceDriverVulkan::_release_image_semaphore(
 	CommandQueue* p_command_queue, uint32_t p_semaphore_index, bool p_release_on_swap_chain)
 {
-	SwapChain* swap_chain = std::get<1>(*p_command_queue)[p_semaphore_index];
+	SwapChain* swap_chain = p_command_queue->image_semaphores_swap_chains[p_semaphore_index];
 	if (swap_chain != nullptr) {
 		// Clear the swap chain from the command queue's vector.
-		std::get<1>(*p_command_queue)[p_semaphore_index] = nullptr;
+		p_command_queue->image_semaphores_swap_chains[p_semaphore_index] = nullptr;
 
 		if (p_release_on_swap_chain) {
 			// Remove the acquired semaphore from the swap chain's vectors.
@@ -2586,11 +2616,11 @@ bool RenderingDeviceDriverVulkan::_recreate_image_semaphore(
 		vformat("Couldn't create Vulkan semaphore (VkResult error %d).", err));
 
 	// Indicate the semaphore is free again and destroy the previous one before storing the new one.
-	vkDestroySemaphore(vk_device, std::get<0>(*p_command_queue)[p_semaphore_index],
+	vkDestroySemaphore(vk_device, p_command_queue->image_semaphores[p_semaphore_index],
 		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE));
 
-	std::get<0>(*p_command_queue)[p_semaphore_index] = semaphore;
-	std::get<4>(*p_command_queue).push_back(p_semaphore_index);
+	p_command_queue->image_semaphores[p_semaphore_index] = semaphore;
+	p_command_queue->free_image_semaphores.push_back(p_semaphore_index);
 
 	return true;
 }
@@ -2968,19 +2998,19 @@ RDD::BufferID RenderingDeviceDriverVulkan::buffer_create(uint64_t p_size,
 		*dyn_buffer = make_buffer_info();
 		buf_info = dyn_buffer;
 #ifdef DEBUG_ENABLED
-		std::get<7>(*dyn_buffer) = p_frames_drawn - 1ul;
+		dyn_buffer->last_frame_mapped = p_frames_drawn - 1ul;
 #endif
-		std::get<5>(*dyn_buffer) = 0u;
-		std::get<6>(*dyn_buffer) = (uint8_t*)persistent_ptr;
+		dyn_buffer->dynamic_frame_index = 0u;
+		dyn_buffer->persistent_ptr = (uint8_t*)persistent_ptr;
 	}
 	else {
 		buf_info = VersatileResource::allocate<BufferInfo>(resources_allocator);
 		*buf_info = make_buffer_info();
 	}
-	std::get<0>(*buf_info) = vk_buffer;
-	std::get<1>(*buf_info) = allocation;
-	std::get<2>(*buf_info) = alloc_info.size;
-	std::get<3>(*buf_info) = original_size;
+	buf_info->vk_buffer = vk_buffer;
+	buf_info->allocation_handle = allocation;
+	buf_info->allocation_size = alloc_info.size;
+	buf_info->size = original_size;
 
 	return BufferID(buf_info);
 }
@@ -2989,16 +3019,16 @@ bool RenderingDeviceDriverVulkan::buffer_set_texel_format(BufferID p_buffer, RDC
 {
 	BufferInfo* buf_info = (BufferInfo*)p_buffer.id;
 
-	DEV_ASSERT(!std::get<4>(*buf_info));
+	DEV_ASSERT(!buf_info->vk_view);
 
 	VkBufferViewCreateInfo view_create_info = {};
 	view_create_info.sType = VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO;
-	view_create_info.buffer = std::get<0>(*buf_info);
+	view_create_info.buffer = buf_info->vk_buffer;
 	view_create_info.format = RD_TO_VK_FORMAT[p_format];
-	view_create_info.range = std::get<2>(*buf_info);
+	view_create_info.range = buf_info->allocation_size;
 
 	VkResult res = vkCreateBufferView(vk_device, &view_create_info,
-		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_BUFFER_VIEW), &std::get<4>(*buf_info));
+		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_BUFFER_VIEW), &buf_info->vk_view);
 	ERR_FAIL_COND_V_MSG(
 		res, false, vformat("Couldn't create Vulkan buffer view (VkResult error %d).", res));
 
@@ -3008,22 +3038,22 @@ bool RenderingDeviceDriverVulkan::buffer_set_texel_format(BufferID p_buffer, RDC
 void RenderingDeviceDriverVulkan::buffer_free(BufferID p_buffer)
 {
 	BufferInfo* buf_info = (BufferInfo*)p_buffer.id;
-	if (std::get<4>(*buf_info)) {
-		vkDestroyBufferView(vk_device, std::get<4>(*buf_info),
+	if (buf_info->vk_view) {
+		vkDestroyBufferView(vk_device, buf_info->vk_view,
 			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_BUFFER_VIEW));
 	}
 
 	if (buffer_is_dynamic(*buf_info)) {
-		vmaUnmapMemory(allocator, std::get<1>(*buf_info));
+		vmaUnmapMemory(allocator, buf_info->allocation_handle);
 	}
 
 	if (!Engine::is_extra_gpu_memory_tracking_enabled()) {
-		vmaDestroyBuffer(allocator, std::get<0>(*buf_info), std::get<1>(*buf_info));
+		vmaDestroyBuffer(allocator, buf_info->vk_buffer, buf_info->allocation_handle);
 	}
 	else {
 		vkDestroyBuffer(
-			vk_device, std::get<0>(*buf_info), VKC::get_allocation_callbacks(VK_OBJECT_TYPE_BUFFER));
-		vmaFreeMemory(allocator, std::get<1>(*buf_info));
+			vk_device, buf_info->vk_buffer, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_BUFFER));
+		vmaFreeMemory(allocator, buf_info->allocation_handle);
 	}
 
 	if (buffer_is_dynamic(*buf_info)) {
@@ -3037,7 +3067,7 @@ void RenderingDeviceDriverVulkan::buffer_free(BufferID p_buffer)
 uint64_t RenderingDeviceDriverVulkan::buffer_get_allocation_size(BufferID p_buffer)
 {
 	const BufferInfo* buf_info = (const BufferInfo*)p_buffer.id;
-	return std::get<2>(*buf_info);
+	return buf_info->allocation_size;
 }
 
 uint8_t* RenderingDeviceDriverVulkan::buffer_map(BufferID p_buffer)
@@ -3047,7 +3077,7 @@ uint8_t* RenderingDeviceDriverVulkan::buffer_map(BufferID p_buffer)
 		"Buffer must NOT have BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT. Use "
 		"buffer_persistent_map_advance() instead.");
 	void* data_ptr = nullptr;
-	VkResult err = vmaMapMemory(allocator, std::get<1>(*buf_info), &data_ptr);
+	VkResult err = vmaMapMemory(allocator, buf_info->allocation_handle, &data_ptr);
 	ERR_FAIL_COND_V_MSG(
 		err, nullptr, vformat("Couldn't map buffer memory (VkResult error %d).", err));
 	return (uint8_t*)data_ptr;
@@ -3056,7 +3086,7 @@ uint8_t* RenderingDeviceDriverVulkan::buffer_map(BufferID p_buffer)
 void RenderingDeviceDriverVulkan::buffer_unmap(BufferID p_buffer)
 {
 	const BufferInfo* buf_info = (const BufferInfo*)p_buffer.id;
-	vmaUnmapMemory(allocator, std::get<1>(*buf_info));
+	vmaUnmapMemory(allocator, buf_info->allocation_handle);
 }
 
 uint8_t* RenderingDeviceDriverVulkan::buffer_persistent_map_advance(
@@ -3066,14 +3096,14 @@ uint8_t* RenderingDeviceDriverVulkan::buffer_persistent_map_advance(
 	ERR_FAIL_COND_V_MSG(!buffer_is_dynamic(*buf_info), nullptr,
 		"Buffer must have BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT. Use buffer_map() instead.");
 #ifdef DEBUG_ENABLED
-	ERR_FAIL_COND_V_MSG(std::get<7>(*buf_info) == p_frames_drawn, nullptr,
+	ERR_FAIL_COND_V_MSG(buf_info->last_frame_mapped == p_frames_drawn, nullptr,
 		"Buffers with BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT must only be mapped once per frame. "
 		"Otherwise there could be race conditions with the GPU. Amalgamate all data uploading into "
 		"one map(), use an extra buffer, or remove the bit.");
-	std::get<7>(*buf_info) = p_frames_drawn;
+	buf_info->last_frame_mapped = p_frames_drawn;
 #endif
-	std::get<5>(*buf_info) = (std::get<5>(*buf_info) + 1u) % frame_count;
-	return std::get<6>(*buf_info) + std::get<5>(*buf_info) * std::get<3>(*buf_info);
+	buf_info->dynamic_frame_index = (buf_info->dynamic_frame_index + 1u) % frame_count;
+	return buf_info->persistent_ptr + buf_info->dynamic_frame_index * buf_info->size;
 }
 
 uint64_t RenderingDeviceDriverVulkan::buffer_get_dynamic_offsets(Span<BufferID> p_buffers)
@@ -3086,7 +3116,7 @@ uint64_t RenderingDeviceDriverVulkan::buffer_get_dynamic_offsets(Span<BufferID> 
 		if (!buffer_is_dynamic(*buf_info)) {
 			continue;
 		}
-		mask = Utils::set_flag(mask, (std::get<5>(*buf_info) << shift));
+		mask = Utils::set_flag(mask, (buf_info->dynamic_frame_index << shift));
 		// We can encode the frame index in 2 bits since frame_count won't be > 4.
 		shift += 2UL;
 	}
@@ -3099,18 +3129,18 @@ void RenderingDeviceDriverVulkan::buffer_flush(BufferID p_buffer)
 	BufferInfo* buf_info = (BufferInfo*)p_buffer.id;
 
 	VkMemoryPropertyFlags mem_props_flags;
-	vmaGetAllocationMemoryProperties(allocator, std::get<1>(*buf_info), &mem_props_flags);
+	vmaGetAllocationMemoryProperties(allocator, buf_info->allocation_handle, &mem_props_flags);
 
 	const bool needs_flushing = !(mem_props_flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
 	if (needs_flushing) {
 		if (buffer_is_dynamic(*buf_info)) {
-			pending_flushes_allocations.push_back(std::get<1>(*buf_info));
-			pending_flushes_offsets.push_back(std::get<5>(*buf_info) * std::get<3>(*buf_info));
-			pending_flushes_sizes.push_back(std::get<3>(*buf_info));
+			pending_flushes_allocations.push_back(buf_info->allocation_handle);
+			pending_flushes_offsets.push_back(buf_info->dynamic_frame_index * buf_info->size);
+			pending_flushes_sizes.push_back(buf_info->size);
 		}
 		else {
-			pending_flushes_allocations.push_back(std::get<1>(*buf_info));
+			pending_flushes_allocations.push_back(buf_info->allocation_handle);
 			pending_flushes_offsets.push_back(0u);
 			pending_flushes_sizes.push_back(VK_WHOLE_SIZE);
 		}
@@ -3123,7 +3153,7 @@ uint64_t RenderingDeviceDriverVulkan::buffer_get_device_address(BufferID p_buffe
 	VkBufferDeviceAddressInfo address_info = {};
 	address_info.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
 	address_info.pNext = nullptr;
-	address_info.buffer = std::get<0>(*buf_info);
+	address_info.buffer = buf_info->vk_buffer;
 	return vkGetBufferDeviceAddress(vk_device, &address_info);
 }
 
@@ -4038,7 +4068,7 @@ void RenderingDeviceDriverVulkan::command_pipeline_barrier(CommandBufferID p_cmd
 			_rd_to_vk_access_flags(p_buffer_barriers[i].dst_access) &
 			~VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
 		vk_buffer_barriers[i].buffer =
-			std::get<0>(*((const BufferInfo*)p_buffer_barriers[i].buffer.id));
+			((const BufferInfo*)p_buffer_barriers[i].buffer.id)->vk_buffer;
 		vk_buffer_barriers[i].offset = p_buffer_barriers[i].offset;
 		vk_buffer_barriers[i].size = p_buffer_barriers[i].size;
 	}
@@ -4142,12 +4172,12 @@ Error RenderingDeviceDriverVulkan::fence_wait(FenceID p_fence)
 		// Release all semaphores that the command queue associated to the fence waited on the last
 		// time it was submitted.
 		LocalVector<Pair<void*, uint32_t>>& pairs =
-			std::get<5>(*fence->second);
+			fence->second->image_semaphores_for_fences;
 		uint32_t i = 0;
 		while (i < pairs.size()) {
 			if (pairs[i].first == fence) {
 				_release_image_semaphore(fence->second, pairs[i].second, true);
-				std::get<4>(*fence->second).push_back(pairs[i].second);
+				fence->second->free_image_semaphores.push_back(pairs[i].second);
 				pairs.remove_at(i);
 			}
 			else {
@@ -4218,8 +4248,8 @@ RDD::CommandQueueID RenderingDeviceDriverVulkan::command_queue_create(
 
 	// Create the virtual queue.
 	CommandQueue* command_queue = memnew(CommandQueue);
-	std::get<6>(*command_queue) = family_index;
-	std::get<7>(*command_queue) = picked_queue_index;
+	command_queue->queue_family = family_index;
+	command_queue->queue_index = picked_queue_index;
 	queue_family[picked_queue_index].first.second++;
 
 	// If is was identified as the main queue and a hook is active, indicate it as such to the hook.
@@ -4239,7 +4269,7 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 
 	VkResult err;
 	CommandQueue* command_queue = (CommandQueue*)(p_cmd_queue.id);
-	Queue& device_queue = queue_families[std::get<6>(*command_queue)][std::get<7>(*command_queue)];
+	Queue& device_queue = queue_families[command_queue->queue_family][command_queue->queue_index];
 	Fence* fence = (Fence*)(p_cmd_fence.id);
 	VkFence vk_fence = (fence != nullptr) ? fence->first : VK_NULL_HANDLE;
 
@@ -4248,15 +4278,15 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 	wait_semaphores.clear();
 	wait_semaphores_stages.clear();
 
-	if (!std::get<2>(*command_queue).is_empty()) {
-		for (uint32_t i = 0; i < std::get<2>(*command_queue).size(); i++) {
+	if (!command_queue->pending_semaphores_for_execute.is_empty()) {
+		for (uint32_t i = 0; i < command_queue->pending_semaphores_for_execute.size(); i++) {
 			VkSemaphore wait_semaphore =
-				std::get<0>(*command_queue)[std::get<2>(*command_queue)[i]];
+				command_queue->image_semaphores[command_queue->pending_semaphores_for_execute[i]];
 			wait_semaphores.push_back(wait_semaphore);
 			wait_semaphores_stages.push_back(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
 		}
 
-		std::get<2>(*command_queue).clear();
+		command_queue->pending_semaphores_for_execute.clear();
 	}
 
 	for (uint32_t i = 0; i < p_wait_semaphores.size(); i++) {
@@ -4327,17 +4357,17 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 		ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
 			vformat("Couldn't submit to Vulkan queue (VkResult error %d).", err));
 
-		if (fence != nullptr && !std::get<3>(*command_queue).is_empty()) {
+		if (fence != nullptr && !command_queue->pending_semaphores_for_fence.is_empty()) {
 			fence->second = command_queue;
 
 			// Indicate to the fence that it should release the semaphores that were waited on this
 			// submission the next time the fence is waited on.
-			for (uint32_t i = 0; i < std::get<3>(*command_queue).size(); i++) {
-				std::get<5>(*command_queue).push_back(
-					{fence, std::get<3>(*command_queue)[i]});
+			for (uint32_t i = 0; i < command_queue->pending_semaphores_for_fence.size(); i++) {
+				command_queue->image_semaphores_for_fences.push_back(
+					{fence, command_queue->pending_semaphores_for_fence[i]});
 			}
 
-			std::get<3>(*command_queue).clear();
+			command_queue->pending_semaphores_for_fence.clear();
 		}
 
 		if (!present_semaphores.is_empty()) {
@@ -4435,19 +4465,19 @@ void RenderingDeviceDriverVulkan::command_queue_free(CommandQueueID p_cmd_queue)
 	CommandQueue* command_queue = (CommandQueue*)(p_cmd_queue.id);
 
 	// Erase all the semaphores used for image acquisition.
-	for (VkSemaphore semaphore : std::get<0>(*command_queue)) {
+	for (VkSemaphore semaphore : command_queue->image_semaphores) {
 		vkDestroySemaphore(
 			vk_device, semaphore, VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SEMAPHORE));
 	}
 
 	// Retrieve the queue family corresponding to the virtual queue.
-	DEV_ASSERT(std::get<6>(*command_queue) < queue_families.size());
-	TightLocalVector<Queue>& queue_family = queue_families[std::get<6>(*command_queue)];
+	DEV_ASSERT(command_queue->queue_family < queue_families.size());
+	TightLocalVector<Queue>& queue_family = queue_families[command_queue->queue_family];
 
 	// Decrease the virtual queue count.
-	DEV_ASSERT(std::get<7>(*command_queue) < queue_family.size());
-	DEV_ASSERT(queue_family[std::get<7>(*command_queue)].first.second > 0);
-	queue_family[std::get<7>(*command_queue)].first.second--;
+	DEV_ASSERT(command_queue->queue_index < queue_family.size());
+	DEV_ASSERT(queue_family[command_queue->queue_index].first.second > 0);
+	queue_family[command_queue->queue_index].first.second--;
 
 	// Destroy the virtual queue structure.
 	memdelete(command_queue);
@@ -4842,7 +4872,7 @@ Error RenderingDeviceDriverVulkan::swap_chain_resize(
 	// Validate if the command queue being used supports creating the swap chain for this surface.
 	const RenderingContextDriverVulkan::Functions& functions = context_driver->functions_get();
 	if (!context_driver->queue_family_supports_present(
-			physical_device, std::get<6>(*command_queue), swap_chain->surface)) {
+			physical_device, command_queue->queue_family, swap_chain->surface)) {
 		ERR_FAIL_V_MSG(ERR_CANT_CREATE, "Surface is not supported by device. Did the GPU go "
 										"offline? Was the window created on another monitor? Check"
 										"previous errors and try launching with --gpu-validation.");
@@ -5213,7 +5243,7 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(
 	VkResult err;
 	VkSemaphore semaphore = VK_NULL_HANDLE;
 	uint32_t semaphore_index = 0;
-	if (std::get<4>(*command_queue).is_empty()) {
+	if (command_queue->free_image_semaphores.is_empty()) {
 		// Add a new semaphore if none are free.
 		VkSemaphoreCreateInfo create_info = {};
 		create_info.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -5224,17 +5254,17 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(
 					"error %d).",
 				err));
 
-		semaphore_index = std::get<0>(*command_queue).size();
-		std::get<0>(*command_queue).push_back(semaphore);
-		std::get<1>(*command_queue).push_back(swap_chain);
+		semaphore_index = command_queue->image_semaphores.size();
+		command_queue->image_semaphores.push_back(semaphore);
+		command_queue->image_semaphores_swap_chains.push_back(swap_chain);
 	}
 	else {
 		// Pick a free semaphore.
-		uint32_t free_index = std::get<4>(*command_queue).size() - 1;
-		semaphore_index = std::get<4>(*command_queue)[free_index];
-		std::get<1>(*command_queue)[semaphore_index] = swap_chain;
-		std::get<4>(*command_queue).remove_at(free_index);
-		semaphore = std::get<0>(*command_queue)[semaphore_index];
+		uint32_t free_index = command_queue->free_image_semaphores.size() - 1;
+		semaphore_index = command_queue->free_image_semaphores[free_index];
+		command_queue->image_semaphores_swap_chains[semaphore_index] = swap_chain;
+		command_queue->free_image_semaphores.remove_at(free_index);
+		semaphore = command_queue->image_semaphores[semaphore_index];
 	}
 
 	// Store in the swap chain the acquired semaphore.
@@ -5263,8 +5293,8 @@ RDD::FramebufferID RenderingDeviceDriverVulkan::swap_chain_acquire_framebuffer(
 
 	// Indicate the command queue should wait on these semaphores on the next submission and that it
 	// should indicate they're free again on the next fence.
-	std::get<2>(*command_queue).push_back(semaphore_index);
-	std::get<3>(*command_queue).push_back(semaphore_index);
+	command_queue->pending_semaphores_for_execute.push_back(semaphore_index);
+	command_queue->pending_semaphores_for_fence.push_back(semaphore_index);
 
 	// Return the corresponding framebuffer to the new current image.
 	FramebufferID framebuffer_id = swap_chain->framebuffers[swap_chain->image_index];
@@ -5485,11 +5515,11 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 {
 	RDC::ShaderReflection shader_refl = p_shader_container->get_shader_reflection();
 	ShaderInfo shader_info;
-	std::get<0>(shader_info) = p_shader_container->shader_name.get_data();
+	shader_info.shader_name = p_shader_container->shader_name.get_data();
 
 	for (uint32_t i = 0; i < RDC::SHADER_STAGE_MAX; i++) {
 		if ((shader_refl.push_constant_stages & ((RDC::ShaderStage)(1 << i))) != 0) {
-			std::get<1>(shader_info) = Utils::set_flag(std::get<1>(shader_info), RD_STAGE_TO_VK_SHADER_STAGE_BITS[i]);
+			shader_info.vk_push_constant_stages = Utils::set_flag(shader_info.vk_push_constant_stages, RD_STAGE_TO_VK_SHADER_STAGE_BITS[i]);
 		}
 	}
 
@@ -5584,15 +5614,15 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 		(RESPV_ENABLED == 1) && !shader_container_format.get_debug_info_enabled();
 	const bool store_respv = use_respv && !shader_refl.specialization_constants.is_empty();
 	const int64_t stage_count = shader_refl.stages_vector.size();
-	std::get<2>(shader_info).reserve(stage_count);
-	std::get<6>(shader_info).reserve(stage_count);
+	shader_info.vk_stages_create_info.reserve(stage_count);
+	shader_info.stages_spirv_sizes.reserve(stage_count);
 
 #if RECORD_PIPELINE_STATISTICS
-	std::get<5>(shader_info).reserve(stage_count);
+	shader_info.spirv_code.reserve(stage_count);
 #endif
 
 	if (store_respv) {
-		std::get<4>(shader_info).reserve(stage_count);
+		shader_info.respv_shaders.reserve(stage_count);
 	}
 
 	for (int i = 0; i < stage_count; i++) {
@@ -5635,7 +5665,7 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 			memcpy(decoded_spirv.ptrw(), smolv_input, decoded_spirv.size());
 		}
 
-		std::get<6>(shader_info).push_back(decoded_spirv.size());
+		shader_info.stages_spirv_sizes.push_back(decoded_spirv.size());
 
 		if (use_respv) {
 			const bool inline_data =
@@ -5646,11 +5676,11 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 				print_line("re-spirv failed to parse the shader, skipping optimization.");
 #endif
 				if (store_respv) {
-					std::get<4>(shader_info).push_back(respv::Shader());
+					shader_info.respv_shaders.push_back(respv::Shader());
 				}
 			}
 			else if (store_respv) {
-				std::get<4>(shader_info).push_back(respv_shader);
+				shader_info.respv_shaders.push_back(respv_shader);
 			}
 			else {
 				std::vector<uint8_t> respv_optimized_data;
@@ -5672,7 +5702,7 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 		}
 
 #if RECORD_PIPELINE_STATISTICS
-		std::get<5>(shader_info).push_back(decoded_spirv);
+		shader_info.spirv_code.push_back(decoded_spirv);
 #endif
 
 		VkShaderModuleCreateInfo shader_module_create_info = {};
@@ -5693,7 +5723,7 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 		create_info.stage = RD_STAGE_TO_VK_SHADER_STAGE_BITS[shader_refl.stages_vector[i]];
 		create_info.module = vk_module;
 		create_info.pName = "main";
-		std::get<2>(shader_info).push_back(create_info);
+		shader_info.vk_stages_create_info.push_back(create_info);
 	}
 
 	// Descriptor sets.
@@ -5729,7 +5759,7 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 				break;
 			}
 
-			std::get<3>(shader_info).push_back(layout);
+			shader_info.vk_descriptor_set_layouts.push_back(layout);
 		}
 	}
 
@@ -5737,13 +5767,13 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 		// Pipeline layout.
 		VkPipelineLayoutCreateInfo pipeline_layout_create_info = {};
 		pipeline_layout_create_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-		pipeline_layout_create_info.setLayoutCount = std::get<3>(shader_info).size();
-		pipeline_layout_create_info.pSetLayouts = std::get<3>(shader_info).ptr();
+		pipeline_layout_create_info.setLayoutCount = shader_info.vk_descriptor_set_layouts.size();
+		pipeline_layout_create_info.pSetLayouts = shader_info.vk_descriptor_set_layouts.ptr();
 
 		if (shader_refl.push_constant_size > 0) {
 			VkPushConstantRange* push_constant_range = ALLOCA_SINGLE(VkPushConstantRange);
 			*push_constant_range = {};
-			push_constant_range->stageFlags = std::get<1>(shader_info);
+			push_constant_range->stageFlags = shader_info.vk_push_constant_stages;
 			push_constant_range->size = shader_refl.push_constant_size;
 			pipeline_layout_create_info.pushConstantRangeCount = 1;
 			pipeline_layout_create_info.pPushConstantRanges = push_constant_range;
@@ -5751,7 +5781,7 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 
 		res = vkCreatePipelineLayout(vk_device, &pipeline_layout_create_info,
 			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE_LAYOUT),
-			&std::get<7>(shader_info));
+			&shader_info.vk_pipeline_layout);
 		if (res != VK_SUCCESS) {
 			error_text =
 				vformat("Couldn't create Vulkan pipeline layout (VkResult error %d).", res);
@@ -5760,12 +5790,12 @@ RDD::ShaderID RenderingDeviceDriverVulkan::shader_create_from_container(
 
 	if (!error_text.is_empty()) {
 		// Clean up if failed.
-		for (uint32_t i = 0; i < std::get<2>(shader_info).size(); i++) {
-			vkDestroyShaderModule(vk_device, std::get<2>(shader_info)[i].module,
+		for (uint32_t i = 0; i < shader_info.vk_stages_create_info.size(); i++) {
+			vkDestroyShaderModule(vk_device, shader_info.vk_stages_create_info[i].module,
 				VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SHADER_MODULE));
 		}
-		for (uint32_t i = 0; i < std::get<3>(shader_info).size(); i++) {
-			vkDestroyDescriptorSetLayout(vk_device, std::get<3>(shader_info)[i],
+		for (uint32_t i = 0; i < shader_info.vk_descriptor_set_layouts.size(); i++) {
+			vkDestroyDescriptorSetLayout(vk_device, shader_info.vk_descriptor_set_layouts[i],
 				VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT));
 		}
 
@@ -5782,12 +5812,12 @@ void RenderingDeviceDriverVulkan::shader_free(ShaderID p_shader)
 {
 	ShaderInfo* shader_info = (ShaderInfo*)p_shader.id;
 
-	for (uint32_t i = 0; i < std::get<3>(*shader_info).size(); i++) {
-		vkDestroyDescriptorSetLayout(vk_device, std::get<3>(*shader_info)[i],
+	for (uint32_t i = 0; i < shader_info->vk_descriptor_set_layouts.size(); i++) {
+		vkDestroyDescriptorSetLayout(vk_device, shader_info->vk_descriptor_set_layouts[i],
 			VKC::get_allocation_callbacks(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT));
 	}
 
-	vkDestroyPipelineLayout(vk_device, std::get<7>(*shader_info),
+	vkDestroyPipelineLayout(vk_device, shader_info->vk_pipeline_layout,
 		VKC::get_allocation_callbacks(VK_OBJECT_TYPE_PIPELINE_LAYOUT));
 
 	shader_destroy_modules(p_shader);
@@ -5799,14 +5829,14 @@ void RenderingDeviceDriverVulkan::shader_destroy_modules(ShaderID p_shader)
 {
 	ShaderInfo* si = (ShaderInfo*)p_shader.id;
 
-	for (uint32_t i = 0; i < std::get<2>(*si).size(); i++) {
-		if (std::get<2>(*si)[i].module) {
-			vkDestroyShaderModule(vk_device, std::get<2>(*si)[i].module,
+	for (uint32_t i = 0; i < si->vk_stages_create_info.size(); i++) {
+		if (si->vk_stages_create_info[i].module) {
+			vkDestroyShaderModule(vk_device, si->vk_stages_create_info[i].module,
 				VKC::get_allocation_callbacks(VK_OBJECT_TYPE_SHADER_MODULE));
-			std::get<2>(*si)[i].module = VK_NULL_HANDLE;
+			si->vk_stages_create_info[i].module = VK_NULL_HANDLE;
 		}
 	}
-	std::get<2>(*si).clear();
+	si->vk_stages_create_info.clear();
 }
 
 VkDescriptorPool RenderingDeviceDriverVulkan::_descriptor_set_pool_create(
@@ -6087,10 +6117,10 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 			for (uint32_t j = 0; j < num_descriptors; j++) {
 				const BufferInfo* buf_info = (const BufferInfo*)uniform.ids[j].id;
 				vk_buf_infos[j] = {};
-				vk_buf_infos[j].buffer = std::get<0>(*buf_info);
-				vk_buf_infos[j].range = std::get<3>(*buf_info);
+				vk_buf_infos[j].buffer = buf_info->vk_buffer;
+				vk_buf_infos[j].range = buf_info->size;
 
-				vk_buf_views[j] = std::get<4>(*buf_info);
+				vk_buf_views[j] = buf_info->vk_view;
 			}
 
 			vk_writes[writes_amount].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
@@ -6111,10 +6141,10 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 
 				const BufferInfo* buf_info = (const BufferInfo*)uniform.ids[j * 2 + 1].id;
 				vk_buf_infos[j] = {};
-				vk_buf_infos[j].buffer = std::get<0>(*buf_info);
-				vk_buf_infos[j].range = std::get<3>(*buf_info);
+				vk_buf_infos[j].buffer = buf_info->vk_buffer;
+				vk_buf_infos[j].range = buf_info->size;
 
-				vk_buf_views[j] = std::get<4>(*buf_info);
+				vk_buf_views[j] = buf_info->vk_view;
 			}
 
 			vk_writes[writes_amount].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER;
@@ -6129,8 +6159,8 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 			const BufferInfo* buf_info = (const BufferInfo*)uniform.ids[0].id;
 			VkDescriptorBufferInfo* vk_buf_info = ALLOCA_SINGLE(VkDescriptorBufferInfo);
 			*vk_buf_info = {};
-			vk_buf_info->buffer = std::get<0>(*buf_info);
-			vk_buf_info->range = std::get<3>(*buf_info);
+			vk_buf_info->buffer = buf_info->vk_buffer;
+			vk_buf_info->range = buf_info->size;
 
 			ERR_FAIL_COND_V_MSG(buffer_is_dynamic(*buf_info), UniformSetID(),
 				"Sent a buffer with BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT but binding (" +
@@ -6145,8 +6175,8 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 			const BufferInfo* buf_info = (const BufferInfo*)uniform.ids[0].id;
 			VkDescriptorBufferInfo* vk_buf_info = ALLOCA_SINGLE(VkDescriptorBufferInfo);
 			*vk_buf_info = {};
-			vk_buf_info->buffer = std::get<0>(*buf_info);
-			vk_buf_info->range = std::get<3>(*buf_info);
+			vk_buf_info->buffer = buf_info->vk_buffer;
+			vk_buf_info->range = buf_info->size;
 
 			ERR_FAIL_COND_V_MSG(!buffer_is_dynamic(*buf_info), UniformSetID(),
 				"Sent a buffer without BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT but binding (" +
@@ -6165,8 +6195,8 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 			const BufferInfo* buf_info = (const BufferInfo*)uniform.ids[0].id;
 			VkDescriptorBufferInfo* vk_buf_info = ALLOCA_SINGLE(VkDescriptorBufferInfo);
 			*vk_buf_info = {};
-			vk_buf_info->buffer = std::get<0>(*buf_info);
-			vk_buf_info->range = std::get<3>(*buf_info);
+			vk_buf_info->buffer = buf_info->vk_buffer;
+			vk_buf_info->range = buf_info->size;
 
 			ERR_FAIL_COND_V_MSG(buffer_is_dynamic(*buf_info), UniformSetID(),
 				"Sent a buffer with BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT but binding (" +
@@ -6181,8 +6211,8 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 			const BufferInfo* buf_info = (const BufferInfo*)uniform.ids[0].id;
 			VkDescriptorBufferInfo* vk_buf_info = ALLOCA_SINGLE(VkDescriptorBufferInfo);
 			*vk_buf_info = {};
-			vk_buf_info->buffer = std::get<0>(*buf_info);
-			vk_buf_info->range = std::get<3>(*buf_info);
+			vk_buf_info->buffer = buf_info->vk_buffer;
+			vk_buf_info->range = buf_info->size;
 
 			ERR_FAIL_COND_V_MSG(!buffer_is_dynamic(*buf_info), UniformSetID(),
 				"Sent a buffer without BUFFER_USAGE_DYNAMIC_PERSISTENT_BIT but binding (" +
@@ -6251,7 +6281,7 @@ RDD::UniformSetID RenderingDeviceDriverVulkan::uniform_set_create(
 	descriptor_set_allocate_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 	descriptor_set_allocate_info.descriptorSetCount = 1;
 	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
-	descriptor_set_allocate_info.pSetLayouts = &std::get<3>(*shader_info)[p_set_index];
+	descriptor_set_allocate_info.pSetLayouts = &shader_info->vk_descriptor_set_layouts[p_set_index];
 
 	VkDescriptorSet vk_descriptor_set = VK_NULL_HANDLE;
 	for (KeyValue<VkDescriptorPool, uint32_t>& E : pool_sets_it->value) {
@@ -6356,8 +6386,8 @@ uint32_t RenderingDeviceDriverVulkan::uniform_sets_get_dynamic_offsets(
 		DEV_ASSERT(curr_dynamic_offset + usi->second.second.size() <= MAX_DYNAMIC_BUFFERS);
 
 		for (const BufferInfo* dynamic_buffer : usi->second.second) {
-			DEV_ASSERT(std::get<5>(*dynamic_buffer) < 16u);
-			mask = Utils::set_flag(mask, (std::get<5>(*dynamic_buffer) << shift));
+			DEV_ASSERT(dynamic_buffer->dynamic_frame_index < 16u);
+			mask = Utils::set_flag(mask, (dynamic_buffer->dynamic_frame_index << shift));
 			shift += 4u;
 		}
 #ifdef DEV_ENABLED
@@ -6457,7 +6487,7 @@ void RenderingDeviceDriverVulkan::command_clear_buffer(
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* buf_info = (const BufferInfo*)p_buffer.id;
-	vkCmdFillBuffer(command_buffer->first, std::get<0>(*buf_info), p_offset, p_size, 0);
+	vkCmdFillBuffer(command_buffer->first, buf_info->vk_buffer, p_offset, p_size, 0);
 }
 
 void RenderingDeviceDriverVulkan::command_copy_buffer(CommandBufferID p_cmd_buffer,
@@ -6466,8 +6496,8 @@ void RenderingDeviceDriverVulkan::command_copy_buffer(CommandBufferID p_cmd_buff
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* src_buf_info = (const BufferInfo*)p_src_buffer.id;
 	const BufferInfo* dst_buf_info = (const BufferInfo*)p_dst_buffer.id;
-	vkCmdCopyBuffer(command_buffer->first, std::get<0>(*src_buf_info),
-		std::get<0>(*dst_buf_info), p_regions.size(), (const VkBufferCopy*)p_regions.ptr());
+	vkCmdCopyBuffer(command_buffer->first, src_buf_info->vk_buffer,
+		dst_buf_info->vk_buffer, p_regions.size(), (const VkBufferCopy*)p_regions.ptr());
 }
 
 void RenderingDeviceDriverVulkan::command_copy_texture(CommandBufferID p_cmd_buffer,
@@ -6613,7 +6643,7 @@ void RenderingDeviceDriverVulkan::command_copy_buffer_to_texture(CommandBufferID
 				  "command_copy_buffer_to_texture.");
 	}
 #endif
-	vkCmdCopyBufferToImage(command_buffer->first, std::get<0>(*buf_info),
+	vkCmdCopyBufferToImage(command_buffer->first, buf_info->vk_buffer,
 		tex_info->vk_view_create_info.image, RD_TO_VK_LAYOUT[p_dst_texture_layout],
 		p_regions.size(), vk_copy_regions);
 }
@@ -6644,7 +6674,7 @@ void RenderingDeviceDriverVulkan::command_copy_texture_to_buffer(CommandBufferID
 	}
 #endif
 	vkCmdCopyImageToBuffer(command_buffer->first, tex_info->vk_view_create_info.image,
-		RD_TO_VK_LAYOUT[p_src_texture_layout], std::get<0>(*buf_info), p_regions.size(),
+		RD_TO_VK_LAYOUT[p_src_texture_layout], buf_info->vk_buffer, p_regions.size(),
 		vk_copy_regions);
 }
 
@@ -6659,8 +6689,8 @@ void RenderingDeviceDriverVulkan::command_bind_push_constants(CommandBufferID p_
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
-	vkCmdPushConstants(command_buffer->first, std::get<7>(*shader_info),
-		std::get<1>(*shader_info), p_dst_first_index * sizeof(uint32_t),
+	vkCmdPushConstants(command_buffer->first, shader_info->vk_pipeline_layout,
+		shader_info->vk_push_constant_stages, p_dst_first_index * sizeof(uint32_t),
 		p_data.size() * sizeof(uint32_t), p_data.ptr());
 }
 
@@ -7236,14 +7266,14 @@ void RenderingDeviceDriverVulkan::command_bind_render_uniform_sets(CommandBuffer
 			const uint32_t frame_idx = (p_dynamic_offsets >> shift) & 0xFu;
 			shift += 4u;
 			dynamic_offsets[curr_dynamic_offset++] =
-				uint32_t(frame_idx * std::get<3>(*usi->second.second[j]));
+				uint32_t(frame_idx * usi->second.second[j]->size);
 		}
 	}
 
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
 	vkCmdBindDescriptorSets(command_buffer->first, VK_PIPELINE_BIND_POINT_GRAPHICS,
-		std::get<7>(*shader_info), p_first_set_index, p_set_count, &sets[0],
+		shader_info->vk_pipeline_layout, p_first_set_index, p_set_count, &sets[0],
 		curr_dynamic_offset, dynamic_offsets);
 }
 
@@ -7271,7 +7301,7 @@ void RenderingDeviceDriverVulkan::command_render_draw_indexed_indirect(CommandBu
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* buf_info = (const BufferInfo*)p_indirect_buffer.id;
 	vkCmdDrawIndexedIndirect(
-		command_buffer->first, std::get<0>(*buf_info), p_offset, p_draw_count, p_stride);
+		command_buffer->first, buf_info->vk_buffer, p_offset, p_draw_count, p_stride);
 }
 
 void RenderingDeviceDriverVulkan::command_render_draw_indexed_indirect_count(
@@ -7282,8 +7312,8 @@ void RenderingDeviceDriverVulkan::command_render_draw_indexed_indirect_count(
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* indirect_buf_info = (const BufferInfo*)p_indirect_buffer.id;
 	const BufferInfo* count_buf_info = (const BufferInfo*)p_count_buffer.id;
-	vkCmdDrawIndexedIndirectCount(command_buffer->first, std::get<0>(*indirect_buf_info),
-		p_offset, std::get<0>(*count_buf_info), p_count_buffer_offset, p_max_draw_count, p_stride);
+	vkCmdDrawIndexedIndirectCount(command_buffer->first, indirect_buf_info->vk_buffer,
+		p_offset, count_buf_info->vk_buffer, p_count_buffer_offset, p_max_draw_count, p_stride);
 }
 
 void RenderingDeviceDriverVulkan::command_render_draw_indirect(CommandBufferID p_cmd_buffer,
@@ -7292,7 +7322,7 @@ void RenderingDeviceDriverVulkan::command_render_draw_indirect(CommandBufferID p
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* buf_info = (const BufferInfo*)p_indirect_buffer.id;
 	vkCmdDrawIndirect(
-		command_buffer->first, std::get<0>(*buf_info), p_offset, p_draw_count, p_stride);
+		command_buffer->first, buf_info->vk_buffer, p_offset, p_draw_count, p_stride);
 }
 
 void RenderingDeviceDriverVulkan::command_render_draw_indirect_count(CommandBufferID p_cmd_buffer,
@@ -7302,8 +7332,8 @@ void RenderingDeviceDriverVulkan::command_render_draw_indirect_count(CommandBuff
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* indirect_buf_info = (const BufferInfo*)p_indirect_buffer.id;
 	const BufferInfo* count_buf_info = (const BufferInfo*)p_count_buffer.id;
-	vkCmdDrawIndirectCount(command_buffer->first, std::get<0>(*indirect_buf_info),
-		p_offset, std::get<0>(*count_buf_info), p_count_buffer_offset, p_max_draw_count, p_stride);
+	vkCmdDrawIndirectCount(command_buffer->first, indirect_buf_info->vk_buffer,
+		p_offset, count_buf_info->vk_buffer, p_count_buffer_offset, p_max_draw_count, p_stride);
 }
 
 void RenderingDeviceDriverVulkan::command_render_bind_vertex_buffers(CommandBufferID p_cmd_buffer,
@@ -7319,9 +7349,9 @@ void RenderingDeviceDriverVulkan::command_render_bind_vertex_buffers(CommandBuff
 		if (buffer_is_dynamic(*buf_info)) {
 			uint64_t frame_idx = p_dynamic_offsets & 0x3; // Assuming max 4 frames.
 			p_dynamic_offsets >>= 2;
-			offset += frame_idx * std::get<3>(*buf_info);
+			offset += frame_idx * buf_info->size;
 		}
-		vk_buffers[i] = std::get<0>(*((const BufferInfo*)p_buffers[i].id));
+		vk_buffers[i] = buf_info->vk_buffer;
 		vk_offsets[i] = offset;
 	}
 	vkCmdBindVertexBuffers(
@@ -7333,7 +7363,7 @@ void RenderingDeviceDriverVulkan::command_render_bind_index_buffer(
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* buf_info = (const BufferInfo*)p_buffer.id;
-	vkCmdBindIndexBuffer(command_buffer->first, std::get<0>(*buf_info), p_offset,
+	vkCmdBindIndexBuffer(command_buffer->first, buf_info->vk_buffer, p_offset,
 		p_format == RDC::INDEX_BUFFER_FORMAT_UINT16 ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32);
 }
 
@@ -7697,13 +7727,13 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 
 	pipeline_create_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
 	pipeline_create_info.pNext = graphics_pipeline_nextptr;
-	pipeline_create_info.stageCount = std::get<2>(*shader_info).size();
+	pipeline_create_info.stageCount = shader_info->vk_stages_create_info.size();
 
 	ERR_FAIL_COND_V_MSG(pipeline_create_info.stageCount == 0, PipelineID(),
 		"Can't create Vulkan pipeline without shader module. Make sure shader modules are "
 		"destroyed only after all associated pipelines are created.");
 	VkPipelineShaderStageCreateInfo* vk_pipeline_stages =
-		ALLOCA_ARRAY(VkPipelineShaderStageCreateInfo, std::get<2>(*shader_info).size());
+		ALLOCA_ARRAY(VkPipelineShaderStageCreateInfo, shader_info->vk_stages_create_info.size());
 
 	thread_local std::vector<uint8_t> respv_optimized_data;
 	thread_local LocalVector<respv::SpecConstant> respv_spec_constants;
@@ -7713,7 +7743,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 #if RECORD_PIPELINE_STATISTICS
 	thread_local LocalVector<uint64_t> respv_run_time;
 	thread_local LocalVector<uint64_t> respv_size;
-	uint32_t stage_count = std::get<2>(*shader_info).size();
+	uint32_t stage_count = shader_info->vk_stages_create_info.size();
 	respv_run_time.clear();
 	respv_size.clear();
 	respv_run_time.resize_initialized(stage_count);
@@ -7723,13 +7753,13 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 	respv_shader_modules.clear();
 	specialization_entries.clear();
 
-	for (uint32_t i = 0; i < std::get<2>(*shader_info).size(); i++) {
-		vk_pipeline_stages[i] = std::get<2>(*shader_info)[i];
+	for (uint32_t i = 0; i < shader_info->vk_stages_create_info.size(); i++) {
+		vk_pipeline_stages[i] = shader_info->vk_stages_create_info[i];
 
 		if (p_specialization_constants.size()) {
 			bool use_pipeline_spec_constants = true;
-			if ((i < std::get<4>(*shader_info).size()) &&
-				!std::get<4>(*shader_info)[i].empty()) {
+			if ((i < shader_info->respv_shaders.size()) &&
+				!shader_info->respv_shaders[i].empty()) {
 #if RECORD_PIPELINE_STATISTICS
 				uint64_t respv_start_time = OS::get_ticks_usec();
 #endif
@@ -7745,7 +7775,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 #if RESPV_DONT_REMOVE_DEAD_CODE
 				respv_options.removeDeadCode = false;
 #endif
-				if (respv::Optimizer::run(std::get<4>(*shader_info)[i],
+				if (respv::Optimizer::run(shader_info->respv_shaders[i],
 						respv_spec_constants.ptr(), respv_spec_constants.size(),
 						respv_optimized_data, respv_options)) {
 #if RESPV_VERBOSE
@@ -7761,7 +7791,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 
 					print_line(vformat("re-spirv transformed the shader from %d bytes to %d bytes "
 									   "with constants %s (%d).",
-						std::get<4>(*shader_info)[i].inlinedSpirvWords.size() *
+						shader_info->respv_shaders[i].inlinedSpirvWords.size() *
 							sizeof(uint32_t),
 						respv_optimized_data.size(), spec_constants, p_shader.id));
 #endif
@@ -7834,7 +7864,7 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 	pipeline_create_info.pDepthStencilState = &depth_stencil_state_create_info;
 	pipeline_create_info.pColorBlendState = &color_blend_state_create_info;
 	pipeline_create_info.pDynamicState = &dynamic_state_create_info;
-	pipeline_create_info.layout = std::get<7>(*shader_info);
+	pipeline_create_info.layout = shader_info->vk_pipeline_layout;
 	pipeline_create_info.renderPass = render_pass->first;
 	pipeline_create_info.subpass = p_render_subpass;
 
@@ -7861,14 +7891,14 @@ RDD::PipelineID RenderingDeviceDriverVulkan::render_pipeline_create(ShaderID p_s
 		MutexLock lock(pipeline_statistics_file_access_mutex);
 		uint64_t pipeline_creation_time =
 			OS::get_ticks_usec() - pipeline_start_time;
-		for (uint32_t i = 0; i < std::get<2>(*shader_info).size(); i++) {
-			PackedStringArray csv_array = {std::get<0>(*shader_info),
-				String::num_uint64(hash_murmur3_buffer(std::get<5>(*shader_info)[i].ptr(),
-					std::get<5>(*shader_info)[i].size())),
+		for (uint32_t i = 0; i < shader_info->vk_stages_create_info.size(); i++) {
+			PackedStringArray csv_array = {shader_info->shader_name,
+				String::num_uint64(hash_murmur3_buffer(shader_info->spirv_code[i].ptr(),
+					shader_info->spirv_code[i].size())),
 				String::num_uint64(i), String::num_uint64(respv_size[i] > 0),
-				String::num_uint64(std::get<6>(*shader_info)[i]),
+				String::num_uint64(shader_info->stages_spirv_sizes[i]),
 				String::num_uint64(
-					respv_size[i] > 0 ? respv_size[i] : std::get<5>(*shader_info)[i].size()),
+					respv_size[i] > 0 ? respv_size[i] : shader_info->spirv_code[i].size()),
 				String::num_uint64(respv_run_time[i] + pipeline_creation_time)};
 
 			pipeline_statistics_file_access->store_csv_line(csv_array);
@@ -7943,14 +7973,14 @@ void RenderingDeviceDriverVulkan::command_bind_compute_uniform_sets(CommandBuffe
 			const uint32_t frame_idx = (p_dynamic_offsets >> shift) & 0xFu;
 			shift += 4u;
 			dynamic_offsets[curr_dynamic_offset++] =
-				uint32_t(frame_idx * std::get<3>(*usi->second.second[j]));
+				uint32_t(frame_idx * usi->second.second[j]->size);
 		}
 	}
 
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const ShaderInfo* shader_info = (const ShaderInfo*)p_shader.id;
 	vkCmdBindDescriptorSets(command_buffer->first, VK_PIPELINE_BIND_POINT_COMPUTE,
-		std::get<7>(*shader_info), p_first_set_index, p_set_count, &sets[0],
+		shader_info->vk_pipeline_layout, p_first_set_index, p_set_count, &sets[0],
 		curr_dynamic_offset, dynamic_offsets);
 }
 
@@ -7966,7 +7996,7 @@ void RenderingDeviceDriverVulkan::command_compute_dispatch_indirect(
 {
 	const CommandBufferInfo* command_buffer = (const CommandBufferInfo*)p_cmd_buffer.id;
 	const BufferInfo* buf_info = (const BufferInfo*)p_indirect_buffer.id;
-	vkCmdDispatchIndirect(command_buffer->first, std::get<0>(*buf_info), p_offset);
+	vkCmdDispatchIndirect(command_buffer->first, buf_info->vk_buffer, p_offset);
 }
 
 RDD::PipelineID RenderingDeviceDriverVulkan::compute_pipeline_create(
@@ -7976,8 +8006,8 @@ RDD::PipelineID RenderingDeviceDriverVulkan::compute_pipeline_create(
 
 	VkComputePipelineCreateInfo pipeline_create_info = {};
 	pipeline_create_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
-	pipeline_create_info.stage = std::get<2>(*shader_info)[0];
-	pipeline_create_info.layout = std::get<7>(*shader_info);
+	pipeline_create_info.stage = shader_info->vk_stages_create_info[0];
+	pipeline_create_info.layout = shader_info->vk_pipeline_layout;
 
 	if (p_specialization_constants.size()) {
 		VkSpecializationMapEntry* specialization_map_entries =
@@ -8178,10 +8208,10 @@ void RenderingDeviceDriverVulkan::command_insert_breadcrumb(
 	// We write to a circular buffer. If you're getting barrier sync errors here,
 	// increase the value of BREADCRUMB_BUFFER_ENTRIES.
 	vkCmdFillBuffer(command_buffer->first,
-		std::get<0>(*((BufferInfo*)breadcrumb_buffer.id)), breadcrumb_offset, sizeof(uint32_t),
+		((BufferInfo*)breadcrumb_buffer.id)->vk_buffer, breadcrumb_offset, sizeof(uint32_t),
 		breadcrumb_id++);
 	vkCmdFillBuffer(command_buffer->first,
-		std::get<0>(*((BufferInfo*)breadcrumb_buffer.id)), breadcrumb_offset + sizeof(uint32_t),
+		((BufferInfo*)breadcrumb_buffer.id)->vk_buffer, breadcrumb_offset + sizeof(uint32_t),
 		sizeof(uint32_t), p_data);
 	breadcrumb_offset += sizeof(uint32_t) * 2u;
 	if (breadcrumb_offset >= BREADCRUMB_BUFFER_ENTRIES * sizeof(uint32_t) * 2u) {
@@ -8296,14 +8326,14 @@ void RenderingDeviceDriverVulkan::print_lost_device_info()
 	uint8_t* breadcrumb_ptr = nullptr;
 	VkResult map_result = VK_SUCCESS;
 
-	vmaFlushAllocation(allocator, std::get<1>(*((BufferInfo*)breadcrumb_buffer.id)), 0,
+	vmaFlushAllocation(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle, 0,
 		BREADCRUMB_BUFFER_ENTRIES * sizeof(uint32_t) * 2u);
-	vmaInvalidateAllocation(allocator, std::get<1>(*((BufferInfo*)breadcrumb_buffer.id)), 0,
+	vmaInvalidateAllocation(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle, 0,
 		BREADCRUMB_BUFFER_ENTRIES * sizeof(uint32_t) * 2u);
 	{
 		void* ptr = nullptr;
 		map_result =
-			vmaMapMemory(allocator, std::get<1>(*((BufferInfo*)breadcrumb_buffer.id)), &ptr);
+			vmaMapMemory(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle, &ptr);
 		breadcrumb_ptr = reinterpret_cast<uint8_t*>(ptr);
 	}
 
@@ -8401,7 +8431,7 @@ void RenderingDeviceDriverVulkan::print_lost_device_info()
 			last_breadcrumb_offset -= sizeof(uint32_t) * 2u;
 		}
 
-		vmaUnmapMemory(allocator, std::get<1>(*((BufferInfo*)breadcrumb_buffer.id)));
+		vmaUnmapMemory(allocator, ((BufferInfo*)breadcrumb_buffer.id)->allocation_handle);
 		breadcrumb_ptr = nullptr;
 	}
 	else {
@@ -8461,19 +8491,19 @@ void RenderingDeviceDriverVulkan::set_object_name(
 	} break;
 	case OBJECT_TYPE_BUFFER: {
 		const BufferInfo* buf_info = (const BufferInfo*)p_driver_id.id;
-		_set_object_name(VK_OBJECT_TYPE_BUFFER, (uint64_t)std::get<0>(*buf_info), p_name);
-		if (std::get<4>(*buf_info)) {
+		_set_object_name(VK_OBJECT_TYPE_BUFFER, (uint64_t)buf_info->vk_buffer, p_name);
+		if (buf_info->vk_view) {
 			_set_object_name(
-				VK_OBJECT_TYPE_BUFFER_VIEW, (uint64_t)std::get<4>(*buf_info), p_name + " View");
+				VK_OBJECT_TYPE_BUFFER_VIEW, (uint64_t)buf_info->vk_view, p_name + " View");
 		}
 	} break;
 	case OBJECT_TYPE_SHADER: {
 		const ShaderInfo* shader_info = (const ShaderInfo*)p_driver_id.id;
-		for (uint32_t i = 0; i < std::get<3>(*shader_info).size(); i++) {
+		for (uint32_t i = 0; i < shader_info->vk_descriptor_set_layouts.size(); i++) {
 			_set_object_name(VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT,
-				(uint64_t)std::get<3>(*shader_info)[i], p_name);
+				(uint64_t)shader_info->vk_descriptor_set_layouts[i], p_name);
 		}
-		_set_object_name(VK_OBJECT_TYPE_PIPELINE_LAYOUT, (uint64_t)std::get<7>(*shader_info),
+		_set_object_name(VK_OBJECT_TYPE_PIPELINE_LAYOUT, (uint64_t)shader_info->vk_pipeline_layout,
 			p_name + " Pipeline Layout");
 	} break;
 	case OBJECT_TYPE_UNIFORM_SET: {
@@ -8510,7 +8540,7 @@ uint64_t RenderingDeviceDriverVulkan::get_resource_native_handle(
 	}
 	case RDC::DRIVER_RESOURCE_COMMAND_QUEUE: {
 		const CommandQueue* queue_info = (const CommandQueue*)p_driver_id.id;
-		return (uint64_t)queue_families[std::get<6>(*queue_info)][std::get<7>(*queue_info)].first.first;
+		return (uint64_t)queue_families[queue_info->queue_family][queue_info->queue_index].first.first;
 	}
 	case RDC::DRIVER_RESOURCE_QUEUE_FAMILY: {
 		return uint32_t(p_driver_id.id) - 1;

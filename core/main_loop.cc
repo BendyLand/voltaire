@@ -77,7 +77,7 @@ static void __print_fallback(const String& p_string, bool p_err, bool p_reentran
 void add_print_handler(PrintHandlerList* p_handler)
 {
 	_global_lock();
-	std::get<2>(*p_handler) = print_handler_list;
+	p_handler->next = print_handler_list;
 	print_handler_list = p_handler;
 	_global_unlock();
 }
@@ -92,15 +92,15 @@ void remove_print_handler(const PrintHandlerList* p_handler)
 	while (l) {
 		if (l == p_handler) {
 			if (prev) {
-				std::get<2>(*prev) = std::get<2>(*l);
+				prev->next = l->next;
 			}
 			else {
-				print_handler_list = static_cast<PrintHandlerList*>(std::get<2>(*l));
+				print_handler_list = l->next;
 			}
 			break;
 		}
 		prev = l;
-		l = static_cast<PrintHandlerList*>(std::get<2>(*l));
+		l = l->next;
 	}
 	// OS::print("print handler list is %p\n",print_handler_list);
 
@@ -131,8 +131,8 @@ void __print_line(const String& p_string)
 	_global_lock();
 	PrintHandlerList* l = print_handler_list;
 	while (l) {
-		std::get<0>(*l)(std::get<1>(*l), p_string, false, false);
-		l = static_cast<PrintHandlerList*>(std::get<2>(*l));
+		l->printfunc(l->userdata, p_string, false, false);
+		l = l->next;
 	}
 
 	_global_unlock();
@@ -419,8 +419,8 @@ void __print_line_rich(const String& p_string)
 	_global_lock();
 	PrintHandlerList* l = print_handler_list;
 	while (l) {
-		std::get<0>(*l)(std::get<1>(*l), p_string, false, true);
-		l = static_cast<PrintHandlerList*>(std::get<2>(*l));
+		l->printfunc(l->userdata, p_string, false, true);
+		l = l->next;
 	}
 
 	_global_unlock();
@@ -470,8 +470,8 @@ void print_error(const String& p_string)
 	_global_lock();
 	PrintHandlerList* l = print_handler_list;
 	while (l) {
-		std::get<0>(*l)(std::get<1>(*l), p_string, true, false);
-		l = static_cast<PrintHandlerList*>(std::get<2>(*l));
+		l->printfunc(l->userdata, p_string, true, false);
+		l = l->next;
 	}
 
 	_global_unlock();
@@ -629,28 +629,28 @@ static bool _is_word_boundary(const String& p_str, int p_index)
 
 static inline int _ftm_get_miss_count(const FuzzyTokenMatch& p_match)
 {
-	return std::get<1>(p_match) - std::get<0>(p_match);
+	return p_match.token_length - p_match.matched_length;
 }
 
 static void _ftm_add_substring(FuzzyTokenMatch& r_match, int p_substring_start, int p_substring_length)
 {
-	std::get<5>(r_match).append(Vector2i(p_substring_start, p_substring_length));
-	std::get<0>(r_match) += p_substring_length;
+	r_match.substrings.append(Vector2i(p_substring_start, p_substring_length));
+	r_match.matched_length += p_substring_length;
 	Vector2i substring_interval = {p_substring_start, p_substring_start + p_substring_length - 1};
-	std::get<3>(r_match) = _extend_interval(std::get<3>(r_match), substring_interval);
+	r_match.interval = _extend_interval(r_match.interval, substring_interval);
 }
 
 static bool _ftm_intersects(const FuzzyTokenMatch& p_match, const Vector2i& p_other_interval)
 {
-	if (!_is_valid_interval(std::get<3>(p_match)) || !_is_valid_interval(p_other_interval)) {
+	if (!_is_valid_interval(p_match.interval) || !_is_valid_interval(p_other_interval)) {
 		return false;
 	}
-	return std::get<3>(p_match).y >= p_other_interval.x && std::get<3>(p_match).x <= p_other_interval.y;
+	return p_match.interval.y >= p_other_interval.x && p_match.interval.x <= p_other_interval.y;
 }
 
 static bool _ftm_is_case_insensitive(const FuzzyTokenMatch& p_match, const String& p_original, const String& p_adjusted)
 {
-	for (const Vector2i& substr : std::get<5>(p_match)) {
+	for (const Vector2i& substr : p_match.substrings) {
 		const int end = substr.x + substr.y;
 		for (int i = substr.x; i < end; i++) {
 			if (p_original[i] != p_adjusted[i]) {
@@ -664,8 +664,8 @@ static bool _ftm_is_case_insensitive(const FuzzyTokenMatch& p_match, const Strin
 static bool _ftm_try_exact_match(
 	const FuzzySearchToken& p_tok, FuzzyTokenMatch& p_match, const String& p_target, int p_offset)
 {
-	std::get<2>(p_match) = p_tok.first;
-	std::get<1>(p_match) = p_tok.second.length();
+	p_match.token_idx = p_tok.first;
+	p_match.token_length = p_tok.second.length();
 	int match_idx = p_target.find(p_tok.second, p_offset);
 	if (match_idx == -1) {
 		return false;
@@ -677,8 +677,8 @@ static bool _ftm_try_exact_match(
 static bool _ftm_try_fuzzy_match(const FuzzySearchToken& p_tok,
 	FuzzyTokenMatch& p_match, const String& p_target, int p_offset, int p_miss_budget)
 {
-	std::get<2>(p_match) = p_tok.first;
-	std::get<1>(p_match) = p_tok.second.length();
+	p_match.token_idx = p_tok.first;
+	p_match.token_length = p_tok.second.length();
 	int run_start = -1;
 	int run_len = 0;
 
@@ -723,7 +723,7 @@ bool FuzzySearchMatch::_can_add_token_match(const FuzzyTokenMatch& p_match) cons
 			return false;
 		}
 		for (const FuzzyTokenMatch& existing_match : token_matches) {
-			if (_ftm_intersects(existing_match, std::get<3>(p_match))) {
+			if (_ftm_intersects(existing_match, p_match.interval)) {
 				return false;
 			}
 		}
@@ -739,9 +739,9 @@ void FuzzySearchMatch::_score_token_match(FuzzyTokenMatch& p_match, bool p_case_
 	// This can always be tweaked more. The intuition is that exact matches should almost always
 	// be prioritized over broken up matches, and other criteria more or less act as tie breakers.
 
-	std::get<4>(p_match) = -20 * _ftm_get_miss_count(p_match) - (p_case_insensitive ? 3 : 0);
+	p_match.score = -20 * _ftm_get_miss_count(p_match) - (p_case_insensitive ? 3 : 0);
 
-	for (const Vector2i& substring : std::get<5>(p_match)) {
+	for (const Vector2i& substring : p_match.substrings) {
 		// Score longer substrings higher than short substrings.
 		int substring_score = substring.y * substring.y;
 		// Score matches deeper in path higher than shallower matches
@@ -754,10 +754,10 @@ void FuzzySearchMatch::_score_token_match(FuzzyTokenMatch& p_match, bool p_case_
 			substring_score += 4;
 		}
 		// Score exact query matches higher than non-compact subsequence matches
-		if (substring.y == std::get<1>(p_match)) {
+		if (substring.y == p_match.token_length) {
 			substring_score += 100;
 		}
-		std::get<4>(p_match) += substring_score;
+		p_match.score += substring_score;
 	}
 }
 
@@ -772,7 +772,7 @@ void FuzzySearchMatch::_maybe_apply_token_order_score_bonus()
 	int* token_range_starts = (int*)alloca(sizeof(int) * token_matches.size());
 
 	for (const FuzzyTokenMatch& match : token_matches) {
-		token_range_starts[std::get<2>(match)] = std::get<3>(match).x;
+		token_range_starts[match.token_idx] = match.interval.x;
 	}
 
 	for (int i = 1; i < token_matches.size(); i++) {
@@ -793,8 +793,8 @@ void FuzzySearchMatch::_maybe_apply_token_order_score_bonus()
 
 void FuzzySearchMatch::_add_token_match(const FuzzyTokenMatch& p_match)
 {
-	score += std::get<4>(p_match);
-	match_interval = _extend_interval(match_interval, std::get<3>(p_match));
+	score += p_match.score;
+	match_interval = _extend_interval(match_interval, p_match.interval);
 	miss_budget -= _ftm_get_miss_count(p_match);
 	token_matches.append(p_match);
 }
@@ -914,19 +914,19 @@ bool FuzzySearch::_search_tokens(const Vector<FuzzySearchToken>& p_tokens, const
 			if (r_result->_can_add_token_match(match)) {
 				r_result->_score_token_match(
 					match, _ftm_is_case_insensitive(match, p_target, adjusted_target));
-				if (std::get<2>(best_match) == -1 || std::get<4>(best_match) < std::get<4>(match)) {
+				if (best_match.token_idx == -1 || best_match.score < match.score) {
 					best_match = match;
 				}
 			}
-			if (_is_valid_interval(std::get<3>(match))) {
-				offset = std::get<3>(match).x + 1;
+			if (_is_valid_interval(match.interval)) {
+				offset = match.interval.x + 1;
 			}
 			else {
 				break;
 			}
 		}
 
-		if (std::get<2>(best_match) == -1) {
+		if (best_match.token_idx == -1) {
 			return false;
 		}
 

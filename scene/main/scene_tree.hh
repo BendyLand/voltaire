@@ -249,31 +249,6 @@ private:
 
 
 
-#ifndef MEM_UNIQUE_PTR_H
-#define MEM_UNIQUE_PTR_H
-
-#include <memory>
-#include <utility>
-#include "core/os/memory.hh"
-
-template <typename T> struct MemDeleter
-{
-	void operator()(T* p) const
-	{
-		if (p) {
-			memdelete(p);
-		}
-	}
-};
-
-template <typename T> using mem_unique_ptr = std::unique_ptr<T, MemDeleter<T>>;
-
-template <typename T, typename... Args> mem_unique_ptr<T> mem_make_unique(Args&&... p_args)
-{
-	return mem_unique_ptr<T>(memnew(T(std::forward<Args>(p_args)...)));
-}
-
-#endif // MEM_UNIQUE_PTR_H
 
 class PackedScene;
 #include "core/os/memory.hh"
@@ -477,6 +452,37 @@ protected:
 	}
 
 public:
+	enum NodeTypeFlags : uint32_t
+	{
+		NODE_FLAG_NONE               = 0,
+		NODE_FLAG_CANVAS_ITEM        = 1u << 0,
+		NODE_FLAG_NODE_2D            = 1u << 1,
+		NODE_FLAG_SPRITE_2D          = 1u << 2,
+		NODE_FLAG_PHYSICS_BODY_2D    = 1u << 3,
+		NODE_FLAG_COLLISION_SHAPE_2D = 1u << 4,
+		NODE_FLAG_BONE_2D            = 1u << 5,
+		NODE_FLAG_PARALLAX_LAYER     = 1u << 6,
+		NODE_FLAG_CONTROL            = 1u << 7,
+		NODE_FLAG_GRAPH_NODE         = 1u << 8,
+		NODE_FLAG_CANVAS_LAYER       = 1u << 9,
+		NODE_FLAG_VIEWPORT           = 1u << 10,
+		NODE_FLAG_WINDOW             = 1u << 11,
+		NODE_FLAG_TIMER              = 1u << 12,
+		NODE_FLAG_NODE_3D            = 1u << 13,
+		NODE_FLAG_CAMERA_3D          = 1u << 14,
+		NODE_FLAG_LIGHT_3D           = 1u << 15,
+		NODE_FLAG_WORLD_ENVIRONMENT  = 1u << 16,
+		NODE_FLAG_MESH_INSTANCE_3D   = 1u << 17,
+		NODE_FLAG_PHYSICS_BODY_3D    = 1u << 18,
+		NODE_FLAG_COLLISION_SHAPE_3D = 1u << 19,
+		NODE_FLAG_PATH_3D            = 1u << 20,
+		NODE_FLAG_XR_ORIGIN_3D       = 1u << 21,
+		NODE_FLAG_SPRING_BONE_3D     = 1u << 22,
+		NODE_FLAG_PHYSICAL_BONE_3D   = 1u << 23,
+	};
+	uint32_t node_type_flags = 0;
+	bool has_node_flag(uint32_t p_flag) const { return (node_type_flags & p_flag) != 0; }
+
 	using ReadyCallback = void (*)(Node* p_node, void* p_user_data);
 	using ProcessCallback = void (*)(Node* p_node, double p_delta, void* p_user_data);
 	using InputCallback = void (*)(Node* p_node, const InputEvent& p_event, void* p_user_data);
@@ -2570,14 +2576,26 @@ void make_animation_instance(const String& p_name, const PlaybackInfo& p_playbac
 #define ENABLE_ACTIVITY_TRACKING
 #endif
 
-class AnimationNodeBlendTree;
 class AnimationTree;
 struct AnimationNodeInstance;
+class AnimationNodeStateMachineTransition;
+class AnimationNodeStateMachinePlayback;
 
-class AnimationNode : public Resource
+class AnimationNode final : public Resource
 {
 public:
 	friend class AnimationTree;
+	friend class AnimationNodeStateMachinePlayback;
+
+	enum Kind
+	{
+		KIND_BASE = 0,
+		KIND_BLEND_NODE,
+		KIND_BLEND_TREE,
+		KIND_BLEND_SPACE_1D,
+		KIND_BLEND_SPACE_2D,
+		KIND_STATE_MACHINE,
+	};
 
 	enum FilterAction
 	{
@@ -2594,15 +2612,207 @@ public:
 		ENDPOINT_END,
 	};
 
+	enum NodeType
+	{
+		NODE_ANIMATION,
+		NODE_ONESHOT,
+		NODE_ADD,
+		NODE_BLEND,
+		NODE_SUB,
+		NODE_TIME_SCALE,
+		NODE_TIME_SEEK,
+		NODE_TRANSITION,
+		NODE_OUTPUT,
+	};
+
+	enum PlayMode
+	{
+		PLAY_MODE_FORWARD,
+		PLAY_MODE_BACKWARD,
+	};
+
+	enum OneShotRequest
+	{
+		ONE_SHOT_REQUEST_NONE,
+		ONE_SHOT_REQUEST_FIRE,
+		ONE_SHOT_REQUEST_ABORT,
+		ONE_SHOT_REQUEST_FADE_OUT,
+	};
+
+	enum MixMode
+	{
+		MIX_MODE_BLEND,
+		MIX_MODE_ADD,
+	};
+
+	enum InputFlag : uint8_t { INPUT_AUTO_ADVANCE = 1, INPUT_BREAK_LOOP = 2, INPUT_RESET = 4 };
+
+	enum ConnectionError
+	{
+		CONNECTION_OK,
+		CONNECTION_ERROR_NO_INPUT,
+		CONNECTION_ERROR_NO_INPUT_INDEX,
+		CONNECTION_ERROR_NO_OUTPUT,
+		CONNECTION_ERROR_SAME_NODE,
+		CONNECTION_ERROR_CONNECTION_EXISTS,
+	};
+
+	enum Dimension
+	{
+		DIMENSION_1D,
+		DIMENSION_2D,
+	};
+
+	enum BlendMode
+	{
+		BLEND_MODE_INTERPOLATED,
+		BLEND_MODE_DISCRETE,
+		BLEND_MODE_DISCRETE_CARRY,
+	};
+
+	enum SyncMode
+	{
+		SYNC_MODE_NONE,
+		SYNC_MODE_INDEPENDENT,
+		SYNC_MODE_CYCLIC_MUTABLE,
+		SYNC_MODE_CYCLIC_CONSTANT,
+	};
+
+	enum StateMachineType
+	{
+		STATE_MACHINE_TYPE_ROOT,
+		STATE_MACHINE_TYPE_NESTED,
+		STATE_MACHINE_TYPE_GROUPED,
+	};
+
+	enum
+	{
+		MAX_BLEND_POINTS = 64
+	};
+
+	// Plain C-style data record for leaf / operator blend nodes (KIND_BLEND_NODE).
+	struct BlendNodeData
+	{
+		NodeType node_type = NODE_ANIMATION;
+		String backward = "backward";
+		String animation;
+		mutable uint32_t animation_version = 1;
+		PlayMode play_mode = PLAY_MODE_FORWARD;
+		bool advance_on_start = false;
+		bool use_custom_timeline = false;
+		double timeline_length = 1.0;
+		Animation::LoopMode loop_mode = Animation::LOOP_NONE;
+		bool stretch_time_scale = true;
+		double start_offset = 0.0;
+
+		double fade_in = 0.0;
+		Ref<Curve> fade_in_curve;
+		double fade_out = 0.0;
+		Ref<Curve> fade_out_curve;
+		bool auto_restart = false;
+		double auto_restart_delay = 1.0;
+		double auto_restart_random_delay = 0.0;
+		MixMode mix = MIX_MODE_BLEND;
+		bool break_loop_at_end = false;
+		bool abort_on_reset = false;
+		String request = PNAME("request");
+		String active = PNAME("active");
+		String internal_active = PNAME("internal_active");
+		String fade_in_remaining = "fade_in_remaining";
+		String fade_out_remaining = "fade_out_remaining";
+		String time_to_restart = "time_to_restart";
+
+		String add_amount = PNAME("add_amount");
+		String blend_amount = PNAME("blend_amount");
+		String sub_amount = PNAME("sub_amount");
+		bool three_way = false;
+
+		String scale = PNAME("scale");
+		String seek_request = PNAME("seek_request");
+		bool explicit_elapse = true;
+
+		LocalVector<uint8_t> input_data;
+		String prev_xfading = "prev_xfading";
+		String prev_index = "prev_index";
+		String current_index = PNAME("current_index");
+		String current_state = PNAME("current_state");
+		String transition_request = PNAME("transition_request");
+		double xfade_time = 0.0;
+		Ref<Curve> xfade_curve;
+		bool allow_transition_to_self = false;
+		bool pending_update = false;
+	};
+
+	// Plain C-style data record for blend tree graphs (KIND_BLEND_TREE).
+	struct BlendTreeData
+	{
+		struct TreeNodeEntry
+		{
+			Ref<AnimationNode> node;
+			Vector2 position;
+			LocalVector<String> connections;
+		};
+
+		AHashMap<String, TreeNodeEntry> nodes;
+		Vector2 graph_offset;
+	};
+
+	// Plain C-style data record for 1D and 2D blend spaces (KIND_BLEND_SPACE_1D, KIND_BLEND_SPACE_2D).
+	struct BlendSpaceData
+	{
+		struct BlendPoint
+		{
+			String name;
+			Ref<AnimationNode> node;
+			Vector2 position;
+		};
+
+		BlendPoint blend_points[MAX_BLEND_POINTS];
+		int blend_points_used = 0;
+		Vector<Vector3i> triangles;
+		String blend_position = "blend_position";
+		String closest = "closest";
+		Vector2 max_space = Vector2(1, 1);
+		Vector2 min_space = Vector2(-1, -1);
+		Vector2 snap = Vector2(0.1f, 0.1f);
+		String value_label = "value";
+		String x_label = "x";
+		String y_label = "y";
+		BlendMode blend_mode = BLEND_MODE_INTERPOLATED;
+		bool auto_triangles = true;
+		bool triangles_dirty = false;
+		SyncMode sync_mode = SYNC_MODE_NONE;
+		double cyclic_length = 0.0;
+		double inverted_cycle_length = 0.0;
+		LocalVector<double> cached_lengths;
+		bool lengths_dirty = true;
+		bool is_contain_invalid_point = false;
+	};
+
+	// Plain C-style data record for animation state machines (KIND_STATE_MACHINE).
+	struct StateMachineData
+	{
+		struct StateEntry
+		{
+			Ref<AnimationNode> node;
+			Vector2 position;
+		};
+
+		StateMachineType state_machine_type = STATE_MACHINE_TYPE_ROOT;
+		HashMap<String, StateEntry> states;
+		bool allow_transition_to_self = false;
+		bool reset_ends = false;
+		String playback = "playback";
+		Vector2 graph_offset;
+	};
+
+	static LocalVector<String> (*get_editable_animation_list)();
+
 	bool closable = false;
 	LocalVector<String> inputs;
 	HashSet<NodePath> filter;
 	bool filter_enabled = false;
 
-	// To propagate information from upstream for use in estimation of playback progress.
-	// These values must be taken from the result of blend_node() or blend_input() and must be
-	// essentially read-only. For example, if you want to change the position, you need to change
-	// the pi.time value of PlaybackInfo passed to blend_input(pi) and get the result.
 	using NodeTimeInfo = std::tuple<double, double, double, Animation::LoopMode, bool, bool>;
 	static _FORCE_INLINE_ bool _nti_is_looping(const NodeTimeInfo& p_nti)
 	{
@@ -2625,31 +2835,16 @@ public:
 
 	using InputError = Pair<int, String>;
 	using InvalidInstance = Pair<LocalVector<String>, LocalVector<InputError>>;
-
-	// Temporary state for blending process which needs to be started in the AnimationTree, pass
-	// through the AnimationNodes, and then return to the AnimationTree.
 	using ProcessState = std::tuple<AnimationTree*, const AHashMap<NodePath, int>*, bool, bool, bool, AHashMap<String, InvalidInstance>, uint64_t>;
 
-	// For performance ProcessState needs to be passed down,
-	// but the scripting api was already exposed before this optimization was made.
-	// So to keep compatibility, we need this internal state, so that the scripting api can continue
-	// working as before. It also must be thread_local, because multiple AnimationTrees can be
-	// processed in different threads.
 	static thread_local ProcessState* tls_process_state;
 	static thread_local AnimationNodeInstance* current_instance;
 
-public:
 	void _update_filter_cache(
 		const ProcessState& p_process_state, const AnimationNodeInstance& p_instance);
 
-	friend class AnimationNodeBlendTree;
+	void validate_node(const AnimationTree* p_tree, const String& p_path) const;
 
-	virtual void validate_node(const AnimationTree* p_tree, const String& p_path) const {}
-
-	// The time information is passed from upstream to downstream by
-	// AnimationMixer::PlaybackInfo::p_playback_info until AnimationNodeAnimation processes it.
-	// Conversely, AnimationNodeAnimation returns the processed result as NodeTimeInfo from
-	// downstream to upstream.
 	NodeTimeInfo _blend_node(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
 		AnimationNodeInstance& p_other, AnimationMixer::PlaybackInfo p_playback_info,
 		FilterAction p_filter = FILTER_IGNORE, bool p_sync = true, bool p_test_only = false,
@@ -2657,29 +2852,68 @@ public:
 	NodeTimeInfo _pre_process(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
 		const AnimationMixer::PlaybackInfo& p_playback_info, bool p_test_only = false);
 
-protected:
+private:
+	Kind kind = KIND_BASE;
+	BlendNodeData* blend_data = nullptr;
+	BlendTreeData* tree_data = nullptr;
+	BlendSpaceData* space_data = nullptr;
+	StateMachineData* sm_data = nullptr;
+
 	bool root_node = false;
 	bool sync = false;
 	StateEndpoint endpoint_type = ENDPOINT_NONE;
-
-	void _add_node(const Ref<AnimationNode>& p_node);
-	void _remove_node(const Ref<AnimationNode>& p_node);
-	virtual void _tree_changed();
+	mutable uint32_t filters_version = 1;
 
 	String current_length = "current_length";
 	String current_position = "current_position";
 	String current_delta = "current_delta";
 
-	// Virtualizing for especially AnimationNodeAnimation needs to take "backward" into account.
-	_FORCE_INLINE_ virtual double get_process_delta(AnimationNodeInstance& p_instance,
+	void _mark_filters_dirty();
+	void _add_node(const Ref<AnimationNode>& p_node);
+	void _remove_node(const Ref<AnimationNode>& p_node);
+	void _tree_changed();
+
+	// KIND_BLEND_NODE helpers
+	void _init_blend_node_inputs();
+	void _update_animation_cache(AnimationTree* p_tree, AnimationNodeInstance& p_instance) const;
+
+	// KIND_BLEND_TREE helpers
+	void _child_node_changed(const String& p_node);
+	void _initialize_node_tree();
+
+	// KIND_BLEND_SPACE_1D / KIND_BLEND_SPACE_2D helpers
+	void _set_triangles(const Vector<int>& p_triangles);
+	Vector<int> _get_triangles() const;
+#ifndef DISABLE_DEPRECATED
+	void _retry_set_triangles(const Vector<int>& p_triangles);
+	void _add_blend_point_bind_compat_110369(
+		const Ref<AnimationNode>& p_node, float p_position, int p_at_index = -1);
+	void _add_blend_point_bind_compat_110369(
+		const Ref<AnimationNode>& p_node, const Vector2& p_position, int p_at_index = -1);
+	static void _bind_compatibility_methods();
+#endif
+	void _blend_triangle(
+		const Vector2& p_pos, const LocalVector<Vector2>& p_points, LocalVector<float>& r_weights);
+	void _update_triangles();
+	void _queue_auto_triangles();
+	void _check_can_sync();
+
+	// KIND_STATE_MACHINE helpers
+	bool _can_connect(const String& p_name);
+	bool _check_advance_condition(const Ref<AnimationNode> p_state_machine,
+		const Ref<AnimationNodeStateMachineTransition> p_transition) const;
+
+public:
+	Kind get_kind() const { return kind; }
+
+	_FORCE_INLINE_ double get_process_delta(AnimationNodeInstance& p_instance,
 		const AnimationMixer::PlaybackInfo& p_playback_info) const
 	{
 		return std::get<1>(p_playback_info);
 	}
 
-	virtual NodeTimeInfo _process(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
-		const AnimationMixer::PlaybackInfo& p_playback_info,
-		bool p_test_only = false); // Main process.
+	NodeTimeInfo _process(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
+		const AnimationMixer::PlaybackInfo& p_playback_info, bool p_test_only = false);
 
 	void blend_animation(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
 		const String& p_animation, AnimationMixer::PlaybackInfo& p_playback_info);
@@ -2690,8 +2924,6 @@ protected:
 		int p_input, const AnimationMixer::PlaybackInfo& p_playback_info,
 		FilterAction p_filter = FILTER_IGNORE, bool p_sync = true, bool p_test_only = false);
 
-	// Bind-able methods to expose for compatibility, moreover AnimationMixer::PlaybackInfo is not
-	// exposed.
 	void blend_animation_ex(const String& p_animation, double p_time, double p_delta,
 		bool p_seeked, bool p_is_external_seeking, real_t p_blend,
 		Animation::LoopedFlag p_looped_flag = Animation::LOOPED_FLAG_NONE);
@@ -2707,48 +2939,37 @@ protected:
 	void make_invalid(
 		ProcessState& p_process_state, AnimationNodeInstance& p_instance, const String& p_reason);
 
-private:
-	mutable uint32_t filters_version = 1;
-	void _mark_filters_dirty();
-
-public:
-	virtual bool is_parameter_read_only(const String& p_parameter) const;
+	void reset_state() override;
+	bool is_parameter_read_only(const String& p_parameter) const;
 
 	using ChildNode = Pair<String, Ref<AnimationNode>>;
+	void get_child_nodes(LocalVector<ChildNode>* r_child_nodes);
+	String get_caption() const;
 
-	virtual void get_child_nodes(LocalVector<ChildNode>* r_child_nodes);
-
-	virtual String get_caption() const;
-
-	virtual bool add_input(const String& p_name);
-	virtual void remove_input(int p_index);
-	virtual bool set_input_name(int p_input, const String& p_name);
-	virtual String get_input_name(int p_input) const;
+	bool add_input(const String& p_name);
+	void remove_input(int p_index);
+	bool set_input_name(int p_input, const String& p_name);
+	String get_input_name(int p_input) const;
 	int get_input_count() const;
 	int find_input(const String& p_name) const;
 
 	void set_filter_path(const NodePath& p_path, bool p_enable);
 	bool is_path_filtered(const NodePath& p_path) const;
-
 	void set_filter_enabled(bool p_enable);
 	bool is_filter_enabled() const;
-
 	void set_deletable(bool p_closable);
 	bool is_deletable() const;
-
 	bool is_process_testing() const;
-
-	virtual bool has_filter() const;
+	bool has_filter() const;
 
 #ifdef TOOLS_ENABLED
-	virtual void get_argument_options(
+	void get_argument_options(
 		const String& p_function, int p_idx, List<String>* r_options) const;
 #endif
 
 	bool is_root_node() const { return root_node; }
-
-	virtual void set_use_sync(bool p_sync);
-	virtual bool is_using_sync() const;
+	void set_use_sync(bool p_sync);
+	bool is_using_sync() const;
 
 	void set_endpoint_type(StateEndpoint p_endpoint)
 	{
@@ -2759,11 +2980,181 @@ public:
 	}
 	StateEndpoint get_endpoint_type() const { return endpoint_type; }
 
-	virtual Ref<AnimationNode> get_child_by_name(const String& p_name) const;
+	Ref<AnimationNode> get_child_by_name(const String& p_name) const;
 	Ref<AnimationNode> find_node_by_path(const String& p_name) const;
 
-	AnimationNode();
+	// KIND_BLEND_NODE API
+	NodeType get_node_type() const { return blend_data ? blend_data->node_type : NODE_ANIMATION; }
+	bool is_three_way() const { return blend_data ? blend_data->three_way : false; }
+
+	void set_animation(const String& p_name);
+	String get_animation() const;
+	void set_play_mode(PlayMode p_play_mode);
+	PlayMode get_play_mode() const;
+	void set_backward(
+		AnimationNodeInstance& p_instance, ProcessState& p_process_state, bool p_backward);
+	bool is_backward(AnimationNodeInstance& p_instance, ProcessState& p_process_state) const;
+	void set_advance_on_start(bool p_advance_on_start);
+	bool is_advance_on_start() const;
+	void set_use_custom_timeline(bool p_use_custom_timeline);
+	bool is_using_custom_timeline() const;
+	void set_timeline_length(double p_length);
+	double get_timeline_length() const;
+	void set_stretch_time_scale(bool p_stretch_time_scale);
+	bool is_stretching_time_scale() const;
+	void set_start_offset(double p_offset);
+	double get_start_offset() const;
+	void set_loop_mode(Animation::LoopMode p_loop_mode);
+	Animation::LoopMode get_loop_mode() const;
+
+	void set_fade_in_time(double p_time);
+	double get_fade_in_time() const;
+	void set_fade_in_curve(const Ref<Curve>& p_curve);
+	Ref<Curve> get_fade_in_curve() const;
+	void set_fade_out_time(double p_time);
+	double get_fade_out_time() const;
+	void set_fade_out_curve(const Ref<Curve>& p_curve);
+	Ref<Curve> get_fade_out_curve() const;
+	void set_auto_restart_enabled(bool p_enabled);
+	void set_auto_restart_delay(double p_time);
+	void set_auto_restart_random_delay(double p_time);
+	bool is_auto_restart_enabled() const;
+	double get_auto_restart_delay() const;
+	double get_auto_restart_random_delay() const;
+	void set_mix_mode(MixMode p_mix);
+	MixMode get_mix_mode() const;
+	void set_break_loop_at_end(bool p_enable);
+	bool is_loop_broken_at_end() const;
+	void set_abort_on_reset(bool p_enable);
+	bool is_aborted_on_reset() const;
+	void set_explicit_elapse(bool p_enable);
+	bool is_explicit_elapse() const;
+
+	void set_input_count(int p_inputs);
+	void set_input_as_auto_advance(int p_input, bool p_enable);
+	bool is_input_set_as_auto_advance(int p_input) const;
+	void set_input_break_loop_at_end(int p_input, bool p_enable);
+	bool is_input_loop_broken_at_end(int p_input) const;
+	void set_input_reset(int p_input, bool p_enable);
+	bool is_input_reset(int p_input) const;
+	void set_xfade_time(double p_fade);
+	double get_xfade_time() const;
+	void set_xfade_curve(const Ref<Curve>& p_curve);
+	Ref<Curve> get_xfade_curve() const;
+
+	// Shared KIND_BLEND_NODE (NODE_TRANSITION) & KIND_STATE_MACHINE API
+	void set_allow_transition_to_self(bool p_enable);
+	bool is_allow_transition_to_self() const;
+
+	// Shared KIND_BLEND_TREE & KIND_STATE_MACHINE graph API
+	void add_node(const String& p_name, const Ref<AnimationNode>& p_node,
+		const Vector2& p_position = Vector2());
+	void replace_node(const String& p_name, Ref<AnimationNode> p_node);
+	Ref<AnimationNode> get_node(const String& p_name) const;
+	void remove_node(const String& p_name);
+	void rename_node(const String& p_name, const String& p_new_name);
+	bool has_node(const String& p_name) const;
+	String get_node_name(const Ref<AnimationNode>& p_node) const;
+	LocalVector<String> get_node_list() const;
+	void set_node_position(const String& p_name, const Vector2& p_position);
+	Vector2 get_node_position(const String& p_name) const;
+	void set_graph_offset(const Vector2& p_graph_offset);
+	Vector2 get_graph_offset() const;
+
+	// KIND_BLEND_TREE API
+	const LocalVector<String>* get_node_connection_array(const String& p_name) const;
+	void connect_node(
+		const String& p_input_node, int p_input_index, const String& p_output_node);
+	void disconnect_node(const String& p_node, int p_input_index);
+	ConnectionError can_connect_node(
+		const String& p_input_node, int p_input_index, const String& p_output_node) const;
+
+	// KIND_BLEND_SPACE_1D / KIND_BLEND_SPACE_2D API
+	Dimension get_dimension() const { return kind == KIND_BLEND_SPACE_2D ? DIMENSION_2D : DIMENSION_1D; }
+	void add_blend_point(const Ref<AnimationNode>& p_node, float p_position,
+		int p_at_index = -1, const String& p_name = String());
+	void add_blend_point(const Ref<AnimationNode>& p_node, const Vector2& p_position,
+		int p_at_index = -1, const String& p_name = String());
+	void set_blend_point_position(int p_point, float p_position);
+	void set_blend_point_position(int p_point, const Vector2& p_position);
+	Vector2 get_blend_point_position(int p_point) const;
+	float get_blend_point_position_1d(int p_point) const;
+	void set_blend_point_node(int p_point, const Ref<AnimationNode>& p_node);
+	Ref<AnimationNode> get_blend_point_node(int p_point) const;
+	void set_blend_point_name(int p_point, const String& p_name);
+	const String& get_blend_point_name(int p_point) const;
+	int find_blend_point_by_name(const String& p_name) const;
+	void remove_blend_point(int p_point);
+	int get_blend_point_count() const;
+	void reorder_blend_point(int p_from_index, int p_to_index);
+
+	bool has_triangle(int p_x, int p_y, int p_z) const;
+	void add_triangle(int p_x, int p_y, int p_z, int p_at_index = -1);
+	int get_triangle_point(int p_triangle, int p_point);
+	void remove_triangle(int p_triangle);
+	int get_triangle_count() const;
+	Vector2 get_closest_point(const Vector2& p_point);
+	void set_auto_triangles(bool p_enable);
+	bool get_auto_triangles() const;
+
+	void set_min_space(float p_min);
+	void set_min_space(const Vector2& p_min);
+	Vector2 get_min_space() const;
+	float get_min_space_1d() const;
+	void set_max_space(float p_max);
+	void set_max_space(const Vector2& p_max);
+	Vector2 get_max_space() const;
+	float get_max_space_1d() const;
+	void set_snap(float p_snap);
+	void set_snap(const Vector2& p_snap);
+	Vector2 get_snap() const;
+	float get_snap_1d() const;
+
+	void set_value_label(const String& p_label);
+	String get_value_label() const;
+	void set_x_label(const String& p_label);
+	String get_x_label() const;
+	void set_y_label(const String& p_label);
+	String get_y_label() const;
+	void set_blend_mode(BlendMode p_blend_mode);
+	BlendMode get_blend_mode() const;
+	void set_cyclic_length(double p_length);
+	double get_cyclic_length() const;
+	void set_sync_mode(SyncMode p_sync_mode);
+	SyncMode get_sync_mode() const;
+
+	// KIND_STATE_MACHINE API
+	bool has_transition(const String& p_from, const String& p_to) const;
+	bool has_transition_from(const String& p_from) const;
+	bool has_transition_to(const String& p_to) const;
+	int find_transition(const String& p_from, const String& p_to) const;
+	Vector<int> find_transition_from(const String& p_from) const;
+	Vector<int> find_transition_to(const String& p_to) const;
+	Ref<AnimationNodeStateMachineTransition> get_transition(int p_transition) const;
+	String get_transition_from(int p_transition) const;
+	String get_transition_to(int p_transition) const;
+	int get_transition_count() const;
+	bool is_transition_across_group(int p_transition) const;
+	void remove_transition_by_index(const int p_transition);
+	void remove_transition(const String& p_from, const String& p_to);
+	void set_state_machine_type(StateMachineType p_state_machine_type);
+	StateMachineType get_state_machine_type() const;
+	void set_reset_ends(bool p_enable);
+	bool are_ends_reset() const;
+	bool can_edit_node(const String& p_name) const;
+	Vector<String> get_nodes_with_transitions_from(const String& p_node) const;
+	Vector<String> get_nodes_with_transitions_to(const String& p_node) const;
+
+	AnimationNode(Kind p_kind = KIND_BASE);
+	AnimationNode(NodeType p_type, bool p_three_way = false);
+	explicit AnimationNode(Dimension p_dimension);
+	~AnimationNode();
 };
+
+using AnimationNodeBlendNode = AnimationNode;
+using AnimationNodeBlendTree = AnimationNode;
+using AnimationNodeBlendSpace = AnimationNode;
+using AnimationNodeStateMachine = AnimationNode;
 
 // Per instance data, for a node.
 // These get created/destroyed when the root AnimationNode is updated, so you cannot use it to store
@@ -3015,285 +3406,6 @@ public:
 
 	AnimationTree();
 	~AnimationTree();
-};
-
-class AnimationNodeBlendNode final : public AnimationNode
-{
-public:
-	enum NodeType
-	{
-		NODE_ANIMATION,
-		NODE_ONESHOT,
-		NODE_ADD,
-		NODE_BLEND,
-		NODE_SUB,
-		NODE_TIME_SCALE,
-		NODE_TIME_SEEK,
-		NODE_TRANSITION,
-		NODE_OUTPUT,
-	};
-
-	enum PlayMode
-	{
-		PLAY_MODE_FORWARD,
-		PLAY_MODE_BACKWARD,
-	};
-
-	enum OneShotRequest
-	{
-		ONE_SHOT_REQUEST_NONE,
-		ONE_SHOT_REQUEST_FIRE,
-		ONE_SHOT_REQUEST_ABORT,
-		ONE_SHOT_REQUEST_FADE_OUT,
-	};
-
-	enum MixMode
-	{
-		MIX_MODE_BLEND,
-		MIX_MODE_ADD,
-	};
-
-	enum InputFlag : uint8_t { INPUT_AUTO_ADVANCE = 1, INPUT_BREAK_LOOP = 2, INPUT_RESET = 4 };
-
-	static LocalVector<String> (*get_editable_animation_list)();
-
-private:
-	NodeType node_type = NODE_ANIMATION;
-
-	// NODE_ANIMATION
-	String backward = "backward"; // Only used by pingpong animation.
-	String animation;
-	mutable uint32_t animation_version = 1;
-	PlayMode play_mode = PLAY_MODE_FORWARD;
-	bool advance_on_start = false;
-	bool use_custom_timeline = false;
-	double timeline_length = 1.0;
-	Animation::LoopMode loop_mode = Animation::LOOP_NONE;
-	bool stretch_time_scale = true;
-	double start_offset = 0.0;
-
-	// NODE_ONESHOT
-	double fade_in = 0.0;
-	Ref<Curve> fade_in_curve;
-	double fade_out = 0.0;
-	Ref<Curve> fade_out_curve;
-	bool auto_restart = false;
-	double auto_restart_delay = 1.0;
-	double auto_restart_random_delay = 0.0;
-	MixMode mix = MIX_MODE_BLEND;
-	bool break_loop_at_end = false;
-	bool abort_on_reset = false;
-	String request = PNAME("request");
-	String active = PNAME("active");
-	String internal_active = PNAME("internal_active");
-	String fade_in_remaining = "fade_in_remaining";
-	String fade_out_remaining = "fade_out_remaining";
-	String time_to_restart = "time_to_restart";
-
-	// NODE_ADD / NODE_BLEND / NODE_SUB
-	String add_amount = PNAME("add_amount");
-	String blend_amount = PNAME("blend_amount");
-	String sub_amount = PNAME("sub_amount");
-	bool three_way = false;
-
-	// NODE_TIME_SCALE / NODE_TIME_SEEK
-	String scale = PNAME("scale");
-	String seek_request = PNAME("seek_request");
-	bool explicit_elapse = true;
-
-	// NODE_TRANSITION
-	LocalVector<uint8_t> input_data;
-	String prev_xfading = "prev_xfading";
-	String prev_index = "prev_index";
-	String current_index = PNAME("current_index");
-	String current_state = PNAME("current_state");
-	String transition_request = PNAME("transition_request");
-	double xfade_time = 0.0;
-	Ref<Curve> xfade_curve;
-	bool allow_transition_to_self = false;
-	bool pending_update = false;
-
-	void _update_animation_cache(AnimationTree* p_tree, AnimationNodeInstance& p_instance) const;
-
-public:
-	NodeType get_node_type() const { return node_type; }
-	bool is_three_way() const { return three_way; }
-
-	virtual void validate_node(
-		const AnimationTree* p_tree, const String& p_path) const override;
-	virtual bool is_parameter_read_only(const String& p_parameter) const override;
-	virtual String get_caption() const override;
-	virtual bool has_filter() const override;
-
-	_FORCE_INLINE_ virtual double get_process_delta(AnimationNodeInstance& p_instance,
-		const AnimationMixer::PlaybackInfo& p_playback_info) const override
-	{
-		return std::get<1>(p_playback_info);
-	}
-
-	virtual NodeTimeInfo _process(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
-		const AnimationMixer::PlaybackInfo& p_playback_info, bool p_test_only = false) override;
-
-	// NODE_ANIMATION API
-	void set_animation(const String& p_name);
-	String get_animation() const;
-
-	void set_play_mode(PlayMode p_play_mode);
-	PlayMode get_play_mode() const;
-
-	void set_backward(
-		AnimationNodeInstance& p_instance, ProcessState& p_process_state, bool p_backward);
-	bool is_backward(AnimationNodeInstance& p_instance, ProcessState& p_process_state) const;
-
-	void set_advance_on_start(bool p_advance_on_start);
-	bool is_advance_on_start() const;
-
-	void set_use_custom_timeline(bool p_use_custom_timeline);
-	bool is_using_custom_timeline() const;
-
-	void set_timeline_length(double p_length);
-	double get_timeline_length() const;
-
-	void set_stretch_time_scale(bool p_stretch_time_scale);
-	bool is_stretching_time_scale() const;
-
-	void set_start_offset(double p_offset);
-	double get_start_offset() const;
-
-	void set_loop_mode(Animation::LoopMode p_loop_mode);
-	Animation::LoopMode get_loop_mode() const;
-
-	// NODE_ONESHOT API
-	void set_fade_in_time(double p_time);
-	double get_fade_in_time() const;
-
-	void set_fade_in_curve(const Ref<Curve>& p_curve);
-	Ref<Curve> get_fade_in_curve() const;
-
-	void set_fade_out_time(double p_time);
-	double get_fade_out_time() const;
-
-	void set_fade_out_curve(const Ref<Curve>& p_curve);
-	Ref<Curve> get_fade_out_curve() const;
-
-	void set_auto_restart_enabled(bool p_enabled);
-	void set_auto_restart_delay(double p_time);
-	void set_auto_restart_random_delay(double p_time);
-
-	bool is_auto_restart_enabled() const;
-	double get_auto_restart_delay() const;
-	double get_auto_restart_random_delay() const;
-
-	void set_mix_mode(MixMode p_mix);
-	MixMode get_mix_mode() const;
-
-	void set_break_loop_at_end(bool p_enable);
-	bool is_loop_broken_at_end() const;
-
-	void set_abort_on_reset(bool p_enable);
-	bool is_aborted_on_reset() const;
-
-	// NODE_TIME_SEEK API
-	void set_explicit_elapse(bool p_enable);
-	bool is_explicit_elapse() const;
-
-	// NODE_TRANSITION API
-	void set_input_count(int p_inputs);
-	virtual bool add_input(const String& p_name) override;
-	virtual void remove_input(int p_index) override;
-	virtual bool set_input_name(int p_input, const String& p_name) override;
-
-	void set_input_as_auto_advance(int p_input, bool p_enable);
-	bool is_input_set_as_auto_advance(int p_input) const;
-
-	void set_input_break_loop_at_end(int p_input, bool p_enable);
-	bool is_input_loop_broken_at_end(int p_input) const;
-
-	void set_input_reset(int p_input, bool p_enable);
-	bool is_input_reset(int p_input) const;
-
-	void set_xfade_time(double p_fade);
-	double get_xfade_time() const;
-
-	void set_xfade_curve(const Ref<Curve>& p_curve);
-	Ref<Curve> get_xfade_curve() const;
-
-	void set_allow_transition_to_self(bool p_enable);
-	bool is_allow_transition_to_self() const;
-
-	AnimationNodeBlendNode(NodeType p_type = NODE_ANIMATION, bool p_three_way = false);
-};
-
-class AnimationNodeBlendTree final : public AnimationNode
-{
-	using Node = Pair<Ref<AnimationNode>, Pair<Vector2, LocalVector<String>>>;
-
-	AHashMap<String, Node> nodes;
-
-	Vector2 graph_offset;
-
-	void _child_node_changed(const String& p_node);
-
-	void _initialize_node_tree();
-
-protected:
-	virtual void _tree_changed() override;
-
-	virtual void reset_state() override;
-
-public:
-	enum ConnectionError
-	{
-		CONNECTION_OK,
-		CONNECTION_ERROR_NO_INPUT,
-		CONNECTION_ERROR_NO_INPUT_INDEX,
-		CONNECTION_ERROR_NO_OUTPUT,
-		CONNECTION_ERROR_SAME_NODE,
-		CONNECTION_ERROR_CONNECTION_EXISTS,
-		// no need to check for cycles due to tree topology
-	};
-
-	virtual void validate_node(
-		const AnimationTree* p_tree, const String& p_path) const override;
-
-	void add_node(const String& p_name, const Ref<AnimationNode>& p_node,
-		const Vector2& p_position = Vector2());
-	Ref<AnimationNode> get_node(const String& p_name) const;
-	void remove_node(const String& p_name);
-	void rename_node(const String& p_name, const String& p_new_name);
-	bool has_node(const String& p_name) const;
-	const LocalVector<String>* get_node_connection_array(const String& p_name) const;
-
-	void set_node_position(const String& p_node, const Vector2& p_position);
-	Vector2 get_node_position(const String& p_node) const;
-
-	virtual void get_child_nodes(LocalVector<ChildNode>* r_child_nodes) override;
-
-	void connect_node(
-		const String& p_input_node, int p_input_index, const String& p_output_node);
-	void disconnect_node(const String& p_node, int p_input_index);
-
-	ConnectionError can_connect_node(
-		const String& p_input_node, int p_input_index, const String& p_output_node) const;
-
-	virtual String get_caption() const override;
-	virtual NodeTimeInfo _process(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
-		const AnimationMixer::PlaybackInfo& p_playback_info, bool p_test_only = false) override;
-
-	LocalVector<String> get_node_list() const;
-
-	void set_graph_offset(const Vector2& p_graph_offset);
-	Vector2 get_graph_offset() const;
-
-	virtual Ref<AnimationNode> get_child_by_name(const String& p_name) const override;
-
-#ifdef TOOLS_ENABLED
-	virtual void get_argument_options(
-		const String& p_function, int p_idx, List<String>* r_options) const override;
-#endif
-
-	AnimationNodeBlendTree();
-	~AnimationNodeBlendTree() = default;
 };
 
 #include "core/os/memory.hh"
@@ -3892,7 +4004,7 @@ namespace SceneTreeFTI
 #endif // ndef _3D_DISABLED
 } // namespace SceneTreeFTI
 
-class ArrayMesh;
+class Mesh;
 struct InputEvent;
 class Material;
 class MultiplayerAPI;
@@ -4003,7 +4115,7 @@ public:
 		Color debug_collision_contact_color;
 		Color debug_paths_color;
 		float debug_paths_width = 1.0f;
-		Ref<ArrayMesh> debug_contact_mesh;
+		Ref<Mesh> debug_contact_mesh;
 		Ref<Material> debug_paths_material;
 		Ref<Material> collision_material;
 		int collision_debug_contacts = 0;
@@ -4201,7 +4313,7 @@ public:
 
 	static Ref<Material> get_debug_paths_material();
 	static Ref<Material> get_debug_collision_material();
-	static Ref<ArrayMesh> get_debug_contact_mesh();
+	static Ref<Mesh> get_debug_contact_mesh();
 
 	static int get_collision_debug_contact_count()
 	{
@@ -4361,6 +4473,8 @@ public:
 	void set_timer_process_callback(TimerProcessCallback p_callback);
 	TimerProcessCallback get_timer_process_callback() const;
 
+	Timer() { node_type_flags |= NODE_FLAG_TIMER; }
+
 protected:
 	void _notification(int p_what);
 	VOLTAIRE_NOTIFICATION(Timer, Node)
@@ -4371,6 +4485,9 @@ private:
 	TimerProcessCallback timer_process_callback = TIMER_PROCESS_IDLE;
 	void _set_process(bool p_process, bool p_force = false);
 };
+
+inline Timer* node_as_timer(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_TIMER)) ? static_cast<Timer*>(p_node) : nullptr; }
+inline const Timer* node_as_timer(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_TIMER)) ? static_cast<const Timer*>(p_node) : nullptr; }
 
 #include "core/io/ip.hh"
 #include "core/io/net_socket.hh"
@@ -5064,6 +5181,9 @@ public:
 	~CanvasItem();
 };
 
+inline CanvasItem* node_as_canvas_item(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_CANVAS_ITEM)) ? static_cast<CanvasItem*>(p_node) : nullptr; }
+inline const CanvasItem* node_as_canvas_item(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_CANVAS_ITEM)) ? static_cast<const CanvasItem*>(p_node) : nullptr; }
+
 class Viewport;
 
 class CanvasLayer : public Node
@@ -5183,6 +5303,9 @@ public:
 	CanvasLayer(bool p_parallax = false);
 	~CanvasLayer();
 };
+
+inline CanvasLayer* node_as_canvas_layer(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_CANVAS_LAYER)) ? static_cast<CanvasLayer*>(p_node) : nullptr; }
+inline const CanvasLayer* node_as_canvas_layer(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_CANVAS_LAYER)) ? static_cast<const CanvasLayer*>(p_node) : nullptr; }
 
 class Label;
 class Panel;
@@ -6053,9 +6176,12 @@ public:
 
 	virtual String accessibility_get_contextual_info() const;
 
-	Control() = default;
+	Control() { node_type_flags |= NODE_FLAG_CONTROL; }
 	~Control() = default;
 };
+
+inline Control* node_as_control(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_CONTROL)) ? static_cast<Control*>(p_node) : nullptr; }
+inline const Control* node_as_control(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_CONTROL)) ? static_cast<const Control*>(p_node) : nullptr; }
 
 // G = get_drag_data_fw, C = can_drop_data_fw, D = drop_data_fw, U = underscore
 #define SET_DRAG_FORWARDING_CD(from, to)                                                           \
@@ -6149,8 +6275,11 @@ public:
 	virtual CollisionState2D* get_collision_state_2d() { return nullptr; }
 	virtual const CollisionState2D* get_collision_state_2d() const { return nullptr; }
 
-	Node2D() = default;
+	Node2D() { node_type_flags |= NODE_FLAG_NODE_2D; }
 };
+
+inline Node2D* node_as_node_2d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_NODE_2D)) ? static_cast<Node2D*>(p_node) : nullptr; }
+inline const Node2D* node_as_node_2d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_NODE_2D)) ? static_cast<const Node2D*>(p_node) : nullptr; }
 
 class Camera2D : public Node2D
 {
@@ -6662,7 +6791,6 @@ public:
 #ifndef PHYSICS_3D_DISABLED
 #include "core/io/ip.hh"
 
-class ArrayMesh;
 class Image;
 class Material;
 
@@ -6697,7 +6825,7 @@ private:
 	real_t custom_bias = 0.0;
 	real_t margin = 0.04;
 
-	Ref<ArrayMesh> debug_mesh_cache;
+	Ref<Mesh> debug_mesh_cache;
 
 	// Not wrapped in `#ifdef DEBUG_ENABLED` as it is used for rendering.
 	Color debug_color = Color(0.0, 0.0, 0.0, 0.0);
@@ -6788,9 +6916,9 @@ public:
 	void update_map_data_from_image(
 		const Ref<Image>& p_image, real_t p_height_min, real_t p_height_max);
 
-	Ref<ArrayMesh> get_debug_mesh();
+	Ref<Mesh> get_debug_mesh();
 	Vector<Vector3> get_debug_mesh_lines() const;
-	Ref<ArrayMesh> get_debug_arraymesh_faces(const Color& p_modulate) const;
+	Ref<Mesh> get_debug_arraymesh_faces(const Color& p_modulate) const;
 	/// Returns the radius of a sphere that fully encloses this shape.
 	real_t get_enclosing_radius() const;
 
@@ -6820,16 +6948,17 @@ class Shape3D;
 #endif // PHYSICS_3D_DISABLED
 class MeshConvexDecompositionSettings;
 
-class Mesh : public Resource
+class Mesh final : public Resource
 {
-	mutable Ref<TriangleMesh> triangle_mesh;				   // cached
-	mutable Vector<Ref<TriangleMesh>> surface_triangle_meshes; // cached
-	mutable Vector<Vector3> debug_lines;
-	Size2i lightmap_size_hint;
-
-	Vector<Vector3> _get_faces() const;
-
 public:
+	enum Kind
+	{
+		KIND_ARRAY = 0,
+		KIND_PRIMITIVE,
+		KIND_IMMEDIATE,
+		KIND_PLACEHOLDER,
+	};
+
 	enum PrimitiveType
 	{
 		PRIMITIVE_POINTS = RSE::PRIMITIVE_POINTS,
@@ -6840,9 +6969,6 @@ public:
 		PRIMITIVE_MAX = RSE::PRIMITIVE_MAX,
 	};
 
-protected:
-
-public:
 	enum
 	{
 		NO_INDEX_ARRAY = RSE::NO_INDEX_ARRAY,
@@ -6871,7 +6997,6 @@ public:
 		ARRAY_WEIGHTS = RSE::ARRAY_WEIGHTS,
 		ARRAY_INDEX = RSE::ARRAY_INDEX,
 		ARRAY_MAX = RSE::ARRAY_MAX
-
 	};
 
 	enum ArrayCustomFormat
@@ -6931,17 +7056,238 @@ public:
 		ARRAY_FLAG_FORMAT_VERSION_MASK = RSE::ARRAY_FLAG_FORMAT_VERSION_MASK,
 	};
 
-	virtual int get_surface_count() const;
-	virtual int surface_get_array_len(int p_idx) const;
-	virtual int surface_get_array_index_len(int p_idx) const;
-	virtual uint32_t surface_get_format(int p_idx) const;
-	virtual PrimitiveType surface_get_primitive_type(int p_idx) const;
-	virtual void surface_set_material(int p_idx, const Ref<Material>& p_material);
-	virtual Ref<Material> surface_get_material(int p_idx) const;
-	virtual int get_blend_shape_count() const;
-	virtual String get_blend_shape_name(int p_index) const;
-	virtual void set_blend_shape_name(int p_index, const String& p_name);
-	virtual AABB get_aabb() const;
+	enum MeshType
+	{
+		MESH_BOX,
+		MESH_CAPSULE,
+		MESH_CYLINDER,
+		MESH_PLANE,
+		MESH_QUAD,
+		MESH_PRISM,
+		MESH_SPHERE,
+		MESH_TORUS,
+		MESH_POINT,
+		MESH_TUBE_TRAIL,
+		MESH_RIBBON_TRAIL,
+		MESH_TEXT,
+	};
+
+	enum Orientation
+	{
+		FACE_X,
+		FACE_Y,
+		FACE_Z,
+	};
+
+	enum RibbonShape
+	{
+		SHAPE_FLAT,
+		SHAPE_CROSS,
+	};
+
+	// Plain C-style data record for multi-surface vertex-array meshes (KIND_ARRAY).
+	struct ArrayData
+	{
+		struct Surface
+		{
+			uint64_t format = 0;
+			int array_length = 0;
+			int index_array_length = 0;
+			PrimitiveType primitive = PRIMITIVE_TRIANGLES;
+			String name;
+			AABB aabb;
+			Ref<Material> material;
+			bool is_2d = false;
+		};
+
+		Ref<Mesh> shadow_mesh;
+		Vector<Surface> surfaces;
+		mutable RID mesh;
+		AABB aabb;
+		BlendShapeMode blend_shape_mode = BLEND_SHAPE_MODE_RELATIVE;
+		Vector<String> blend_shapes;
+		AABB custom_aabb;
+		bool surface_index_0 = false;
+	};
+
+	// Plain C-style data record for lightweight placeholder meshes (KIND_PLACEHOLDER).
+	struct PlaceholderData
+	{
+		RID rid;
+		AABB aabb;
+	};
+
+	// Plain C-style data record for immediate-mode dynamic geometry meshes (KIND_IMMEDIATE).
+	struct ImmediateData
+	{
+		struct Surface
+		{
+			PrimitiveType primitive = PRIMITIVE_POINTS;
+			Ref<Material> material;
+			bool vertex_2d = false;
+			int array_len = 0;
+			uint64_t format = 0;
+			AABB aabb;
+		};
+
+		RID mesh;
+		bool uses_colors = false;
+		bool uses_normals = false;
+		bool uses_tangents = false;
+		bool uses_uvs = false;
+		bool uses_uv2s = false;
+
+		Color current_color;
+		Vector3 current_normal;
+		Plane current_tangent;
+		Vector2 current_uv;
+		Vector2 current_uv2;
+
+		LocalVector<Color> colors;
+		LocalVector<Vector3> normals;
+		LocalVector<Plane> tangents;
+		LocalVector<Vector2> uvs;
+		LocalVector<Vector2> uv2s;
+		LocalVector<Vector3> vertices;
+
+		LocalVector<Surface> surfaces;
+		bool surface_active = false;
+		Surface active_surface_data;
+
+		Vector<uint8_t> surface_vertex_create_cache;
+		Vector<uint8_t> surface_attribute_create_cache;
+	};
+
+	// Plain C-style data record for 3D extruded text state (optional sub-state of KIND_PRIMITIVE MESH_TEXT).
+	struct TextMeshState
+	{
+		RID text_rid;
+		Vector<RID> lines_rid;
+		String text;
+		String xl_text;
+		int font_size = 16;
+		Ref<Font> font_override;
+		TextServer::AutowrapMode autowrap_mode = TextServer::AUTOWRAP_OFF;
+		uint32_t jst_flags = TextServer::JUSTIFICATION_WORD_BOUND |
+							 TextServer::JUSTIFICATION_KASHIDA |
+							 TextServer::JUSTIFICATION_SKIP_LAST_LINE |
+							 TextServer::JUSTIFICATION_DO_NOT_SKIP_SINGLE_LINE;
+		float width = 500.0f;
+		float line_spacing = 0.0f;
+		Point2 lbl_offset;
+		HorizontalAlignment horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER;
+		VerticalAlignment vertical_alignment = VERTICAL_ALIGNMENT_CENTER;
+		bool uppercase = false;
+		String language;
+		TextServer::Direction direction = TextServer::DIRECTION_AUTO;
+		TextServer::StructuredTextParser st_parser = TextServer::STRUCTURED_TEXT_DEFAULT;
+		real_t depth = 0.05;
+		real_t pixel_size = 0.01;
+		real_t curve_step = 0.5;
+		bool dirty_lines = true;
+		bool dirty_text = true;
+		bool dirty_font = true;
+		bool dirty_cache = true;
+	};
+
+	// Plain C-style data record for parameterized procedural primitive meshes (KIND_PRIMITIVE).
+	struct PrimitiveData
+	{
+		MeshType mesh_type = MESH_BOX;
+		RID mesh;
+		mutable AABB aabb;
+		AABB custom_aabb;
+		mutable int array_len = 0;
+		mutable int index_array_len = 0;
+		Ref<Material> material;
+		bool flip_faces = false;
+		bool add_uv2 = false;
+		float uv2_padding = 2.0f;
+		mutable bool pending_request = true;
+		PrimitiveType primitive_type = PRIMITIVE_TRIANGLES;
+		float texel_size = 0.2f;
+
+		Vector3 box_prism_size = Vector3(1.0f, 1.0f, 1.0f);
+		float box_prism_left_to_right = 0.5f;
+		int box_prism_subdivide_w = 0;
+		int box_prism_subdivide_h = 0;
+		int box_prism_subdivide_d = 0;
+		Size2 plane_size = Size2(2.0f, 2.0f);
+		Vector3 plane_center_offset;
+		Orientation plane_orientation = FACE_Y;
+		float radial_radius = 0.5f;
+		float radial_top_radius = 0.5f;
+		float radial_bottom_radius = 0.5f;
+		float radial_inner_radius = 0.5f;
+		float radial_outer_radius = 1.0f;
+		float radial_height = 2.0f;
+		int radial_radial_segments = 64;
+		int radial_rings = 8;
+		int radial_ring_segments = 32;
+		bool radial_cap_top = true;
+		bool radial_cap_bottom = true;
+		bool radial_is_hemisphere = false;
+		float trail_ribbon_size = 1.0f;
+		int trail_radial_steps = 8;
+		int trail_sections = 5;
+		float trail_section_length = 0.2f;
+		int trail_section_rings = 3;
+		int trail_section_segments = 3;
+		RibbonShape trail_ribbon_shape = SHAPE_CROSS;
+		Ref<Curve> trail_curve;
+		TextMeshState* text_state = nullptr;
+	};
+
+private:
+	Kind kind = KIND_ARRAY;
+	ArrayData* array_data = nullptr;
+	PlaceholderData* placeholder_data = nullptr;
+	ImmediateData* imm_data = nullptr;
+	PrimitiveData* prim_data = nullptr;
+
+	mutable Ref<TriangleMesh> triangle_mesh;				   // cached
+	mutable Vector<Ref<TriangleMesh>> surface_triangle_meshes; // cached
+	mutable Vector<Vector3> debug_lines;
+	Size2i lightmap_size_hint;
+
+	Vector<Vector3> _get_faces() const;
+
+	// KIND_ARRAY helpers
+	PackedStringArray _get_blend_shape_names() const;
+	void _set_blend_shape_names(const PackedStringArray& p_names);
+	_FORCE_INLINE_ void _create_if_empty() const;
+	void _recompute_aabb();
+
+	// KIND_PRIMITIVE helpers
+	void _apply_mesh_type_defaults(MeshType p_type);
+	TextMeshState& _ensure_text_state();
+	const TextMeshState& _get_text_state() const;
+	Vector2 get_uv2_scale(Vector2 p_margin_scale = Vector2(1.0f, 1.0f)) const;
+	float get_lightmap_texel_size() const;
+	void _update_primitive() const;
+	void _update_lightmap_size();
+	void _on_settings_changed();
+	void _curve_changed();
+	void _font_changed();
+
+public:
+	Kind get_mesh_kind() const { return kind; }
+
+	RID get_rid() const override;
+	void reset_state() override;
+	void reload_from_file() override;
+
+	int get_surface_count() const;
+	int surface_get_array_len(int p_idx) const;
+	int surface_get_array_index_len(int p_idx) const;
+	uint32_t surface_get_format(int p_idx) const;
+	PrimitiveType surface_get_primitive_type(int p_idx) const;
+	void surface_set_material(int p_idx, const Ref<Material>& p_material);
+	Ref<Material> surface_get_material(int p_idx) const;
+	int get_blend_shape_count() const;
+	String get_blend_shape_name(int p_index) const;
+	void set_blend_shape_name(int p_index, const String& p_name);
+	AABB get_aabb() const;
 
 	Vector<Face3> get_faces() const;
 	Vector<Face3> get_surface_faces(int p_surface) const;
@@ -6966,18 +7312,193 @@ public:
 
 	Vector<Ref<Shape3D>> convex_decompose(
 		const Ref<MeshConvexDecompositionSettings>& p_settings) const;
-	Ref<Shape3D> create_convex_shape(
-		bool p_clean = true, bool p_simplify = false) const;
+	Ref<Shape3D> create_convex_shape(bool p_clean = true, bool p_simplify = false) const;
 	Ref<Shape3D> create_trimesh_shape() const;
 #endif // PHYSICS_3D_DISABLED
 
-	virtual int get_builtin_bind_pose_count() const;
-	virtual Transform3D get_builtin_bind_pose(int p_index) const;
+	int get_builtin_bind_pose_count() const;
+	Transform3D get_builtin_bind_pose(int p_index) const;
+	Ref<Resource> create_placeholder() const;
 
-	virtual Ref<Resource> create_placeholder() const;
+	// Shared KIND_ARRAY & KIND_IMMEDIATE API
+	void clear_surfaces();
 
-	Mesh();
+	// Shared KIND_ARRAY & KIND_PRIMITIVE API
+	void set_custom_aabb(const AABB& p_custom);
+	AABB get_custom_aabb() const;
+
+	// KIND_ARRAY API
+	void add_surface(uint32_t p_format, PrimitiveType p_primitive,
+		const Vector<uint8_t>& p_array, const Vector<uint8_t>& p_attribute_array,
+		const Vector<uint8_t>& p_skin_array, int p_vertex_count,
+		const Vector<uint8_t>& p_index_array, int p_index_count, const AABB& p_aabb,
+		const Vector<uint8_t>& p_blend_shape_data = Vector<uint8_t>(),
+		const Vector<AABB>& p_bone_aabbs = Vector<AABB>(),
+		const Vector<RenderingServerTypes::SurfaceData::LOD>& p_lods =
+			Vector<RenderingServerTypes::SurfaceData::LOD>(),
+		const Vector4 p_uv_scale = Vector4());
+
+	void add_blend_shape(const String& p_name);
+	void clear_blend_shapes();
+	void set_blend_shape_mode(BlendShapeMode p_mode);
+	BlendShapeMode get_blend_shape_mode() const;
+
+	void surface_update_vertex_region(int p_surface, int p_offset, const Vector<uint8_t>& p_data);
+	void surface_update_attribute_region(
+		int p_surface, int p_offset, const Vector<uint8_t>& p_data);
+	void surface_update_skin_region(int p_surface, int p_offset, const Vector<uint8_t>& p_data);
+	void surface_remove(int p_surface);
+	void surface_set_custom_aabb(int p_idx, const AABB& p_aabb);
+	int surface_find_by_name(const String& p_name) const;
+	void surface_set_name(int p_idx, const String& p_name);
+	String surface_get_name(int p_idx) const;
+
+	void regen_normal_maps();
+	Error lightmap_unwrap(
+		const Transform3D& p_base_transform = Transform3D(), float p_texel_size = 0.05);
+	Error lightmap_unwrap_cached(const Transform3D& p_base_transform, float p_texel_size,
+		const Vector<uint8_t>& p_src_cache, Vector<uint8_t>& r_dst_cache,
+		bool p_generate_cache = true);
+
+	void set_shadow_mesh(const Ref<Mesh>& p_mesh);
+	Ref<Mesh> get_shadow_mesh() const;
+
+	// KIND_PLACEHOLDER API
+	void set_aabb(const AABB& p_aabb);
+
+	// KIND_IMMEDIATE API
+	void surface_begin(
+		PrimitiveType p_primitive, const Ref<Material>& p_material = Ref<Material>());
+	void surface_set_color(const Color& p_color);
+	void surface_set_normal(const Vector3& p_normal);
+	void surface_set_tangent(const Plane& p_tangent);
+	void surface_set_uv(const Vector2& p_uv);
+	void surface_set_uv2(const Vector2& p_uv2);
+	void surface_add_vertex(const Vector3& p_vertex);
+	void surface_add_vertex_2d(const Vector2& p_vertex);
+	void surface_end();
+
+	// KIND_PRIMITIVE API
+	void set_mesh_type(MeshType p_type);
+	MeshType get_mesh_type() const { return prim_data ? prim_data->mesh_type : MESH_BOX; }
+
+	void set_material(const Ref<Material>& p_material);
+	Ref<Material> get_material() const;
+	void set_flip_faces(bool p_enable);
+	bool get_flip_faces() const;
+	void set_add_uv2(bool p_enable);
+	bool get_add_uv2() const { return prim_data ? prim_data->add_uv2 : false; }
+	void set_uv2_padding(float p_padding);
+	float get_uv2_padding() const { return prim_data ? prim_data->uv2_padding : 2.0f; }
+	void request_update();
+
+	void set_size(const Vector3& p_size);
+	Vector3 get_size() const;
+	void set_plane_size(const Size2& p_size);
+	Size2 get_plane_size() const;
+	void set_size(const Size2& p_size) { set_plane_size(p_size); }
+	void set_subdivide_width(int p_divisions);
+	int get_subdivide_width() const;
+	void set_subdivide_height(int p_divisions);
+	int get_subdivide_height() const;
+	void set_subdivide_depth(int p_divisions);
+	int get_subdivide_depth() const;
+	void set_center_offset(const Vector3& p_offset);
+	Vector3 get_center_offset() const;
+	void set_orientation(Orientation p_orientation);
+	Orientation get_orientation() const;
+	void set_left_to_right(float p_left_to_right);
+	float get_left_to_right() const;
+
+	void set_radius(float p_radius);
+	float get_radius() const;
+	void set_top_radius(float p_radius);
+	float get_top_radius() const;
+	void set_bottom_radius(float p_radius);
+	float get_bottom_radius() const;
+	void set_inner_radius(float p_inner_radius);
+	float get_inner_radius() const;
+	void set_outer_radius(float p_outer_radius);
+	float get_outer_radius() const;
+	void set_height(float p_height);
+	float get_height() const;
+	void set_radial_segments(int p_segments);
+	int get_radial_segments() const;
+	void set_rings(int p_rings);
+	int get_rings() const;
+	void set_ring_segments(int p_ring_segments);
+	int get_ring_segments() const;
+	void set_cap_top(bool p_cap_top);
+	bool is_cap_top() const;
+	void set_cap_bottom(bool p_cap_bottom);
+	bool is_cap_bottom() const;
+	void set_is_hemisphere(bool p_is_hemisphere);
+	bool get_is_hemisphere() const;
+
+	void set_radial_steps(int p_radial_steps);
+	int get_radial_steps() const;
+	void set_sections(int p_sections);
+	int get_sections() const;
+	void set_section_length(float p_section_length);
+	float get_section_length() const;
+	void set_section_rings(int p_section_rings);
+	int get_section_rings() const;
+	void set_section_segments(int p_section_segments);
+	int get_section_segments() const;
+	void set_ribbon_size(float p_size);
+	float get_ribbon_size() const;
+	void set_ribbon_shape(RibbonShape p_shape);
+	RibbonShape get_ribbon_shape() const;
+	void set_shape(RibbonShape p_shape) { set_ribbon_shape(p_shape); }
+	RibbonShape get_shape() const { return get_ribbon_shape(); }
+	void set_curve(const Ref<Curve>& p_curve);
+	Ref<Curve> get_curve() const;
+
+	void set_horizontal_alignment(HorizontalAlignment p_alignment);
+	HorizontalAlignment get_horizontal_alignment() const;
+	void set_vertical_alignment(VerticalAlignment p_alignment);
+	VerticalAlignment get_vertical_alignment() const;
+	void set_text(const String& p_string);
+	String get_text() const;
+	void set_font(const Ref<Font>& p_font);
+	Ref<Font> get_font() const;
+	Ref<Font> _get_font_or_default() const;
+	void set_font_size(int p_size);
+	int get_font_size() const;
+	void set_line_spacing(float p_line_spacing);
+	float get_line_spacing() const;
+	void set_autowrap_mode(TextServer::AutowrapMode p_mode);
+	TextServer::AutowrapMode get_autowrap_mode() const;
+	void set_justification_flags(uint32_t p_flags);
+	uint32_t get_justification_flags() const;
+	void set_text_direction(TextServer::Direction p_text_direction);
+	TextServer::Direction get_text_direction() const;
+	void set_language(const String& p_language);
+	String get_language() const;
+	void set_structured_text_bidi_override(TextServer::StructuredTextParser p_parser);
+	TextServer::StructuredTextParser get_structured_text_bidi_override() const;
+	void set_uppercase(bool p_uppercase);
+	bool is_uppercase() const;
+	void set_width(real_t p_width);
+	real_t get_width() const;
+	void set_depth(real_t p_depth);
+	real_t get_depth() const;
+	void set_curve_step(real_t p_step);
+	real_t get_curve_step() const;
+	void set_pixel_size(real_t p_amount);
+	real_t get_pixel_size() const;
+	void set_offset(const Point2& p_offset);
+	Point2 get_offset() const;
+
+	Mesh(Kind p_kind = KIND_ARRAY);
+	Mesh(MeshType p_primitive_type);
+	~Mesh();
 };
+
+using ArrayMesh = Mesh;
+using PlaceholderMesh = Mesh;
+using ImmediateMesh = Mesh;
+using PrimitiveMesh = Mesh;
 
 class MeshConvexDecompositionSettings : public RefCounted
 {
@@ -7057,218 +7578,6 @@ public:
 
 	void set_project_hull_vertices(bool p_project_hull_vertices);
 	bool get_project_hull_vertices() const;
-};
-
-class ArrayMesh : public Mesh
-{
-	PackedStringArray _get_blend_shape_names() const;
-	void _set_blend_shape_names(const PackedStringArray& p_names);
-
-	Ref<ArrayMesh> shadow_mesh;
-
-private:
-	using Surface = std::tuple<uint64_t, int, int, PrimitiveType, String, AABB, Ref<Material>, bool>;
-
-	Vector<Surface> surfaces;
-	mutable RID mesh;
-	AABB aabb;
-	BlendShapeMode blend_shape_mode = BLEND_SHAPE_MODE_RELATIVE;
-	Vector<String> blend_shapes;
-	AABB custom_aabb;
-
-	_FORCE_INLINE_ void _create_if_empty() const;
-	void _recompute_aabb();
-
-protected:
-	virtual bool _is_generated() const { return false; }
-
-	bool surface_index_0 = false;
-
-	virtual void reset_state() override;
-
-public:
-	void add_surface(uint32_t p_format, PrimitiveType p_primitive,
-		const Vector<uint8_t>& p_array, const Vector<uint8_t>& p_attribute_array,
-		const Vector<uint8_t>& p_skin_array, int p_vertex_count,
-		const Vector<uint8_t>& p_index_array, int p_index_count, const AABB& p_aabb,
-		const Vector<uint8_t>& p_blend_shape_data = Vector<uint8_t>(),
-		const Vector<AABB>& p_bone_aabbs = Vector<AABB>(),
-		const Vector<RenderingServerTypes::SurfaceData::LOD>& p_lods =
-			Vector<RenderingServerTypes::SurfaceData::LOD>(),
-		const Vector4 p_uv_scale = Vector4());
-
-	void add_blend_shape(const String& p_name);
-	int get_blend_shape_count() const override;
-	String get_blend_shape_name(int p_index) const override;
-	void set_blend_shape_name(int p_index, const String& p_name) override;
-	void clear_blend_shapes();
-
-	void set_blend_shape_mode(BlendShapeMode p_mode);
-	BlendShapeMode get_blend_shape_mode() const;
-
-	void surface_update_vertex_region(int p_surface, int p_offset, const Vector<uint8_t>& p_data);
-	void surface_update_attribute_region(
-		int p_surface, int p_offset, const Vector<uint8_t>& p_data);
-	void surface_update_skin_region(int p_surface, int p_offset, const Vector<uint8_t>& p_data);
-
-	int get_surface_count() const override;
-
-	void surface_remove(int p_surface);
-	void clear_surfaces();
-
-	void surface_set_custom_aabb(int p_idx, const AABB& p_aabb); // only recognized by driver
-
-	int surface_get_array_len(int p_idx) const override;
-	int surface_get_array_index_len(int p_idx) const override;
-	uint32_t surface_get_format(int p_idx) const override;
-	PrimitiveType surface_get_primitive_type(int p_idx) const override;
-
-	virtual void surface_set_material(int p_idx, const Ref<Material>& p_material) override;
-	virtual Ref<Material> surface_get_material(int p_idx) const override;
-
-	int surface_find_by_name(const String& p_name) const;
-	void surface_set_name(int p_idx, const String& p_name);
-	String surface_get_name(int p_idx) const;
-
-	void set_custom_aabb(const AABB& p_custom);
-	AABB get_custom_aabb() const;
-
-	AABB get_aabb() const override;
-	virtual RID get_rid() const override;
-
-	void regen_normal_maps();
-
-	Error lightmap_unwrap(
-		const Transform3D& p_base_transform = Transform3D(), float p_texel_size = 0.05);
-	Error lightmap_unwrap_cached(const Transform3D& p_base_transform, float p_texel_size,
-		const Vector<uint8_t>& p_src_cache, Vector<uint8_t>& r_dst_cache,
-		bool p_generate_cache = true);
-
-	virtual void reload_from_file() override;
-
-	void set_shadow_mesh(const Ref<ArrayMesh>& p_mesh);
-	Ref<ArrayMesh> get_shadow_mesh() const;
-
-	ArrayMesh();
-
-	~ArrayMesh();
-};
-
-class PlaceholderMesh : public Mesh
-{
-	RID rid;
-	AABB aabb;
-
-protected:
-
-public:
-	virtual int get_surface_count() const override { return 0; }
-
-	virtual int surface_get_array_len(int p_idx) const override { return 0; }
-
-	virtual int surface_get_array_index_len(int p_idx) const override { return 0; }
-
-	virtual uint32_t surface_get_format(int p_idx) const override { return 0; }
-
-	virtual PrimitiveType surface_get_primitive_type(int p_idx) const override
-	{
-		return PRIMITIVE_TRIANGLES;
-	}
-
-	virtual void surface_set_material(int p_idx, const Ref<Material>& p_material) override {}
-
-	virtual Ref<Material> surface_get_material(int p_idx) const override { return Ref<Material>(); }
-
-	virtual int get_blend_shape_count() const override { return 0; }
-
-	virtual String get_blend_shape_name(int p_index) const override { return String(); }
-
-	virtual void set_blend_shape_name(int p_index, const String& p_name) override {}
-
-	virtual RID get_rid() const override { return rid; }
-
-	virtual AABB get_aabb() const override { return aabb; }
-
-	void set_aabb(const AABB& p_aabb) { aabb = p_aabb; }
-
-	virtual int get_builtin_bind_pose_count() const override { return 0; }
-
-	virtual Transform3D get_builtin_bind_pose(int p_index) const override { return Transform3D(); }
-
-	PlaceholderMesh();
-	~PlaceholderMesh();
-};
-
-#include "core/string/ustring.hh"
-
-class ImmediateMesh : public Mesh
-{
-	RID mesh;
-
-	bool uses_colors = false;
-	bool uses_normals = false;
-	bool uses_tangents = false;
-	bool uses_uvs = false;
-	bool uses_uv2s = false;
-
-	Color current_color;
-	Vector3 current_normal;
-	Plane current_tangent;
-	Vector2 current_uv;
-	Vector2 current_uv2;
-
-	LocalVector<Color> colors;
-	LocalVector<Vector3> normals;
-	LocalVector<Plane> tangents;
-	LocalVector<Vector2> uvs;
-	LocalVector<Vector2> uv2s;
-	LocalVector<Vector3> vertices;
-
-	using Surface = std::tuple<PrimitiveType, Ref<Material>, bool, int, uint64_t, AABB>;
-
-	LocalVector<Surface> surfaces;
-
-	bool surface_active = false;
-	Surface active_surface_data;
-
-	Vector<uint8_t> surface_vertex_create_cache;
-	Vector<uint8_t> surface_attribute_create_cache;
-
-	const Vector3 SMALL_VEC3 = Vector3(CMP_EPSILON, CMP_EPSILON, CMP_EPSILON);
-
-protected:
-
-public:
-	void surface_begin(
-		PrimitiveType p_primitive, const Ref<Material>& p_material = Ref<Material>());
-	void surface_set_color(const Color& p_color);
-	void surface_set_normal(const Vector3& p_normal);
-	void surface_set_tangent(const Plane& p_tangent);
-	void surface_set_uv(const Vector2& p_uv);
-	void surface_set_uv2(const Vector2& p_uv2);
-	void surface_add_vertex(const Vector3& p_vertex);
-	void surface_add_vertex_2d(const Vector2& p_vertex);
-	void surface_end();
-
-	void clear_surfaces();
-
-	virtual int get_surface_count() const override;
-	virtual int surface_get_array_len(int p_idx) const override;
-	virtual int surface_get_array_index_len(int p_idx) const override;
-	virtual uint32_t surface_get_format(int p_idx) const override;
-	virtual PrimitiveType surface_get_primitive_type(int p_idx) const override;
-	virtual void surface_set_material(int p_idx, const Ref<Material>& p_material) override;
-	virtual Ref<Material> surface_get_material(int p_idx) const override;
-	virtual int get_blend_shape_count() const override;
-	virtual String get_blend_shape_name(int p_index) const override;
-	virtual void set_blend_shape_name(int p_index, const String& p_name) override;
-
-	virtual AABB get_aabb() const override;
-
-	virtual RID get_rid() const override;
-
-	ImmediateMesh();
-	~ImmediateMesh();
 };
 
 #include "core/io/ip.hh"
@@ -7725,311 +8034,6 @@ public:
 	Ref<ArrayMesh> get_mesh(const Ref<ArrayMesh>& p_base = Ref<ArrayMesh>());
 	static Ref<ImporterMesh> from_mesh(const Ref<Mesh>& p_mesh);
 	void clear();
-};
-
-#include <memory>
-
-/**
-	Parameterized procedural single-surface mesh covering box, capsule, cylinder,
-	plane, quad, prism, sphere, torus, point, tube trail, ribbon trail, and 3D text.
-*/
-class PrimitiveMesh : public Mesh
-{
-public:
-	enum MeshType
-	{
-		MESH_BOX,
-		MESH_CAPSULE,
-		MESH_CYLINDER,
-		MESH_PLANE,
-		MESH_QUAD,
-		MESH_PRISM,
-		MESH_SPHERE,
-		MESH_TORUS,
-		MESH_POINT,
-		MESH_TUBE_TRAIL,
-		MESH_RIBBON_TRAIL,
-		MESH_TEXT,
-	};
-
-	enum Orientation
-	{
-		FACE_X,
-		FACE_Y,
-		FACE_Z,
-	};
-
-	enum RibbonShape
-	{
-		SHAPE_FLAT,
-		SHAPE_CROSS,
-	};
-
-private:
-
-
-	using TextMeshState = std::tuple<
-		RID, Vector<RID>, String, String, int, Ref<Font>,
-		TextServer::AutowrapMode, uint32_t, float, float, Point2,
-		HorizontalAlignment, VerticalAlignment, bool, String,
-		TextServer::Direction, TextServer::StructuredTextParser,
-		real_t, real_t, real_t, bool, bool, bool, bool>;
-	static inline TextMeshState make_text_mesh_state()
-	{
-		return TextMeshState{
-			RID(), Vector<RID>(), String(), String(), 16, Ref<Font>(),
-			TextServer::AUTOWRAP_OFF,
-			TextServer::JUSTIFICATION_WORD_BOUND | TextServer::JUSTIFICATION_KASHIDA |
-				TextServer::JUSTIFICATION_SKIP_LAST_LINE | TextServer::JUSTIFICATION_DO_NOT_SKIP_SINGLE_LINE,
-			500.0f, 0.0f, Point2(),
-			HORIZONTAL_ALIGNMENT_CENTER, VERTICAL_ALIGNMENT_CENTER, false, String(),
-			TextServer::DIRECTION_AUTO, TextServer::STRUCTURED_TEXT_DEFAULT,
-			0.05, 0.01, 0.5, true, true, true, true};
-	}
-
-	MeshType mesh_type = MESH_BOX;
-
-	RID mesh;
-	mutable AABB aabb;
-	AABB custom_aabb;
-
-	mutable int array_len = 0;
-	mutable int index_array_len = 0;
-
-	Ref<Material> material;
-	bool flip_faces = false;
-
-	bool add_uv2 = false;
-	float uv2_padding = 2.0f;
-
-	mutable bool pending_request = true;
-	Mesh::PrimitiveType primitive_type = Mesh::PRIMITIVE_TRIANGLES;
-	float texel_size = 0.2f;
-
-	Vector3 box_prism_size = Vector3(1.0f, 1.0f, 1.0f);
-	float box_prism_left_to_right = 0.5f;
-	int box_prism_subdivide_w = 0;
-	int box_prism_subdivide_h = 0;
-	int box_prism_subdivide_d = 0;
-	Size2 plane_size = Size2(2.0f, 2.0f);
-	Vector3 plane_center_offset;
-	Orientation plane_orientation = FACE_Y;
-	float radial_radius = 0.5f;
-	float radial_top_radius = 0.5f;
-	float radial_bottom_radius = 0.5f;
-	float radial_inner_radius = 0.5f;
-	float radial_outer_radius = 1.0f;
-	float radial_height = 2.0f;
-	int radial_radial_segments = 64;
-	int radial_rings = 8;
-	int radial_ring_segments = 32;
-	bool radial_cap_top = true;
-	bool radial_cap_bottom = true;
-	bool radial_is_hemisphere = false;
-	float trail_ribbon_size = 1.0f;
-	int trail_radial_steps = 8;
-	int trail_sections = 5;
-	float trail_section_length = 0.2f;
-	int trail_section_rings = 3;
-	int trail_section_segments = 3;
-	RibbonShape trail_ribbon_shape = SHAPE_CROSS;
-	Ref<Curve> trail_curve;
-	std::unique_ptr<TextMeshState> text_state;
-
-	void _apply_mesh_type_defaults(MeshType p_type);
-	TextMeshState& _ensure_text_state();
-	const TextMeshState& _get_text_state() const;
-
-	Vector2 get_uv2_scale(Vector2 p_margin_scale = Vector2(1.0f, 1.0f)) const;
-	float get_lightmap_texel_size() const;
-
-	void _update() const;
-	void _update_lightmap_size();
-	void _on_settings_changed();
-	void _curve_changed();
-	void _font_changed();
-
-public:
-	PrimitiveMesh(MeshType p_type = MESH_BOX);
-	virtual ~PrimitiveMesh() override;
-
-	void set_mesh_type(MeshType p_type);
-	MeshType get_mesh_type() const { return mesh_type; }
-
-	virtual int get_surface_count() const override;
-	virtual int surface_get_array_len(int p_idx) const override;
-	virtual int surface_get_array_index_len(int p_idx) const override;
-	virtual uint32_t surface_get_format(int p_idx) const override;
-	virtual Mesh::PrimitiveType surface_get_primitive_type(int p_idx) const override;
-	virtual void surface_set_material(int p_idx, const Ref<Material>& p_material) override;
-	virtual Ref<Material> surface_get_material(int p_idx) const override;
-	virtual int get_blend_shape_count() const override;
-	virtual String get_blend_shape_name(int p_index) const override;
-	virtual void set_blend_shape_name(int p_index, const String& p_name) override;
-	virtual AABB get_aabb() const override;
-	virtual RID get_rid() const override;
-	virtual int get_builtin_bind_pose_count() const override;
-	virtual Transform3D get_builtin_bind_pose(int p_index) const override;
-
-	void set_material(const Ref<Material>& p_material);
-	Ref<Material> get_material() const;
-
-	void set_custom_aabb(const AABB& p_custom);
-	AABB get_custom_aabb() const;
-
-	void set_flip_faces(bool p_enable);
-	bool get_flip_faces() const;
-
-	void set_add_uv2(bool p_enable);
-	bool get_add_uv2() const { return add_uv2; }
-
-	void set_uv2_padding(float p_padding);
-	float get_uv2_padding() const { return uv2_padding; }
-
-	void request_update();
-
-	// Box / Prism / Plane / Quad parameters.
-	void set_size(const Vector3& p_size);
-	Vector3 get_size() const;
-
-	void set_plane_size(const Size2& p_size);
-	Size2 get_plane_size() const;
-	void set_size(const Size2& p_size) { set_plane_size(p_size); }
-
-	void set_subdivide_width(int p_divisions);
-	int get_subdivide_width() const;
-
-	void set_subdivide_height(int p_divisions);
-	int get_subdivide_height() const;
-
-	void set_subdivide_depth(int p_divisions);
-	int get_subdivide_depth() const;
-
-	void set_center_offset(const Vector3& p_offset);
-	Vector3 get_center_offset() const;
-
-	void set_orientation(Orientation p_orientation);
-	Orientation get_orientation() const;
-
-	void set_left_to_right(float p_left_to_right);
-	float get_left_to_right() const;
-
-	// Capsule / Cylinder / Sphere / Torus parameters.
-	void set_radius(float p_radius);
-	float get_radius() const;
-
-	void set_top_radius(float p_radius);
-	float get_top_radius() const;
-
-	void set_bottom_radius(float p_radius);
-	float get_bottom_radius() const;
-
-	void set_inner_radius(float p_inner_radius);
-	float get_inner_radius() const;
-
-	void set_outer_radius(float p_outer_radius);
-	float get_outer_radius() const;
-
-	void set_height(float p_height);
-	float get_height() const;
-
-	void set_radial_segments(int p_segments);
-	int get_radial_segments() const;
-
-	void set_rings(int p_rings);
-	int get_rings() const;
-
-	void set_ring_segments(int p_ring_segments);
-	int get_ring_segments() const;
-
-	void set_cap_top(bool p_cap_top);
-	bool is_cap_top() const;
-
-	void set_cap_bottom(bool p_cap_bottom);
-	bool is_cap_bottom() const;
-
-	void set_is_hemisphere(bool p_is_hemisphere);
-	bool get_is_hemisphere() const;
-
-	// TubeTrail / RibbonTrail parameters.
-	void set_radial_steps(int p_radial_steps);
-	int get_radial_steps() const;
-
-	void set_sections(int p_sections);
-	int get_sections() const;
-
-	void set_section_length(float p_section_length);
-	float get_section_length() const;
-
-	void set_section_rings(int p_section_rings);
-	int get_section_rings() const;
-
-	void set_section_segments(int p_section_segments);
-	int get_section_segments() const;
-
-	void set_ribbon_size(float p_size);
-	float get_ribbon_size() const;
-
-	void set_ribbon_shape(RibbonShape p_shape);
-	RibbonShape get_ribbon_shape() const;
-	void set_shape(RibbonShape p_shape) { set_ribbon_shape(p_shape); }
-	RibbonShape get_shape() const { return get_ribbon_shape(); }
-
-	void set_curve(const Ref<Curve>& p_curve);
-	Ref<Curve> get_curve() const;
-
-	// Text parameters.
-	void set_horizontal_alignment(HorizontalAlignment p_alignment);
-	HorizontalAlignment get_horizontal_alignment() const;
-
-	void set_vertical_alignment(VerticalAlignment p_alignment);
-	VerticalAlignment get_vertical_alignment() const;
-
-	void set_text(const String& p_string);
-	String get_text() const;
-
-	void set_font(const Ref<Font>& p_font);
-	Ref<Font> get_font() const;
-	Ref<Font> _get_font_or_default() const;
-
-	void set_font_size(int p_size);
-	int get_font_size() const;
-
-	void set_line_spacing(float p_line_spacing);
-	float get_line_spacing() const;
-
-	void set_autowrap_mode(TextServer::AutowrapMode p_mode);
-	TextServer::AutowrapMode get_autowrap_mode() const;
-
-	void set_justification_flags(uint32_t p_flags);
-	uint32_t get_justification_flags() const;
-
-	void set_text_direction(TextServer::Direction p_text_direction);
-	TextServer::Direction get_text_direction() const;
-
-	void set_language(const String& p_language);
-	String get_language() const;
-
-	void set_structured_text_bidi_override(TextServer::StructuredTextParser p_parser);
-	TextServer::StructuredTextParser get_structured_text_bidi_override() const;
-
-	void set_uppercase(bool p_uppercase);
-	bool is_uppercase() const;
-
-	void set_width(real_t p_width);
-	real_t get_width() const;
-
-	void set_depth(real_t p_depth);
-	real_t get_depth() const;
-
-	void set_curve_step(real_t p_step);
-	real_t get_curve_step() const;
-
-	void set_pixel_size(real_t p_amount);
-	real_t get_pixel_size() const;
-
-	void set_offset(const Point2& p_offset);
-	Point2 get_offset() const;
 };
 
 #include "core/io/ip.hh"

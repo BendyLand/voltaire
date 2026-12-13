@@ -6749,7 +6749,15 @@ static const char *plural_rules[][2] = {
 	{ nullptr, nullptr }
 };
 
-using NumSystemData = std::tuple<const char *, const char32_t *, const char32_t *, const char32_t *, const char32_t *>;
+// Plain C locale numeral system table entry (locales, digits+decimal, percent, lowercase/uppercase exponent).
+struct NumSystemData
+{
+	const char *locales;
+	const char32_t *digits;
+	const char32_t *percent_sign;
+	const char32_t *exp_lower;
+	const char32_t *exp_upper;
+};
 static const NumSystemData num_system_data[] = {
 	// Eastern Arabic numerals.
 	{ "ar ar_AE ar_BH ar_DJ ar_EG ar_ER ar_IL ar_IQ ar_JO ar_KM ar_KW ar_LB ar_MR ar_OM ar_PS ar_QA ar_SA ar_SD ar_SO ar_SS ar_SY ar_TD ar_YE ckb ckb_IQ ckb_IR sd sd_PK sd_Arab sd_Arab_PK", U"٠١٢٣٤٥٦٧٨٩٫", U"٪", U"اس", U"اس" },
@@ -6906,17 +6914,17 @@ void TranslationServer::init_locale_info()
 	// Init number systems.
 	num_system_map.clear();
 	idx = 0;
-	while (std::get<0>(num_system_data[idx]) != nullptr) {
+	while (num_system_data[idx].locales != nullptr) {
 		const NumSystemData& nsd = num_system_data[idx];
 
 		// These fields must not be empty.
-		DEV_ASSERT(std::get<2>(nsd) && std::get<2>(nsd)[0] != '\0');
-		DEV_ASSERT(std::get<1>(nsd) && std::get<1>(nsd)[0] != '\0');
-		DEV_ASSERT(std::get<3>(nsd) && std::get<3>(nsd)[0] != '\0');
-		DEV_ASSERT(std::get<4>(nsd) && std::get<4>(nsd)[0] != '\0');
-		DEV_ASSERT(strlen(std::get<1>(nsd)) == 11);
+		DEV_ASSERT(nsd.percent_sign && nsd.percent_sign[0] != '\0');
+		DEV_ASSERT(nsd.digits && nsd.digits[0] != '\0');
+		DEV_ASSERT(nsd.exp_lower && nsd.exp_lower[0] != '\0');
+		DEV_ASSERT(nsd.exp_upper && nsd.exp_upper[0] != '\0');
+		DEV_ASSERT(strlen(nsd.digits) == 11);
 
-		const Vector<String> locales = String(std::get<0>(nsd)).split(" ");
+		const Vector<String> locales = String(nsd.locales).split(" ");
 		for (const String& l : locales) {
 			num_system_map[l] = idx;
 		}
@@ -7050,15 +7058,15 @@ String TranslationServer::format_number(const String& p_string, const String& p_
 	const NumSystemData& nsd = num_system_data[index];
 
 	String res = p_string;
-	res = res.replace("e", std::get<3>(nsd));
-	res = res.replace("E", std::get<4>(nsd));
+	res = res.replace("e", nsd.exp_lower);
+	res = res.replace("E", nsd.exp_upper);
 	char32_t* res_data = res.ptrw();
 	for (int j = 0; j < res.length(); j++) {
 		if (res_data[j] >= 0x30 && res_data[j] <= 0x39) {
-			res_data[j] = std::get<1>(nsd)[res_data[j] - 0x30];
+			res_data[j] = nsd.digits[res_data[j] - 0x30];
 		}
 		else if (res_data[j] == '.' || res_data[j] == ',') {
-			res_data[j] = std::get<1>(nsd)[10];
+			res_data[j] = nsd.digits[10];
 		}
 	}
 	return res;
@@ -7075,16 +7083,16 @@ String TranslationServer::parse_number(const String& p_string, const String& p_l
 	const NumSystemData& nsd = num_system_data[index];
 
 	String res = p_string;
-	res = res.replace(std::get<3>(nsd), "e");
-	res = res.replace(std::get<4>(nsd), "E");
+	res = res.replace(nsd.exp_lower, "e");
+	res = res.replace(nsd.exp_upper, "E");
 	char32_t* res_data = res.ptrw();
 	for (int j = 0; j < res.length(); j++) {
-		if (res_data[j] == std::get<1>(nsd)[10]) {
+		if (res_data[j] == nsd.digits[10]) {
 			res_data[j] = '.';
 		}
 		else {
 			for (int k = 0; k < 10; k++) {
-				if (res_data[j] == std::get<1>(nsd)[k]) {
+				if (res_data[j] == nsd.digits[k]) {
 					res_data[j] = 0x30 + k;
 				}
 			}
@@ -7101,7 +7109,7 @@ String TranslationServer::get_percent_sign(const String& p_locale)
 	}
 
 	int index = num_system_map[p_locale];
-	return std::get<2>(num_system_data[index]);
+	return num_system_data[index].percent_sign;
 }
 
 String TranslationServer::standardize_locale(const String& p_locale, bool p_add_defaults)
@@ -7507,17 +7515,17 @@ void NodePath::_update_hash_cache() const
 	String subpath = get_concatenated_subnames();
 	uint32_t hash =
 		HashMapHasherDefault::hash(Pair<const String&, const String&>(path, subpath));
-	std::get<7>(*data) = is_absolute() ? hash : ~hash;
-	std::get<6>(*data) = true;
+	data->hash_cache = is_absolute() ? hash : ~hash;
+	data->hash_cache_valid = true;
 }
 
 void NodePath::prepend_period()
 {
-	if (std::get<1>(*data).size() && std::get<1>(*data)[0] != ".") {
+	if (data->path.size() && data->path[0] != ".") {
 		_copy_on_write();
-		std::get<1>(*data).insert(0, ".");
-		std::get<3>(*data) = String();
-		std::get<6>(*data) = false;
+		data->path.insert(0, ".");
+		data->concatenated_path = String();
+		data->hash_cache_valid = false;
 	}
 }
 
@@ -7527,7 +7535,7 @@ bool NodePath::is_absolute() const
 		return false;
 	}
 
-	return std::get<5>(*data);
+	return data->absolute;
 }
 
 int NodePath::get_name_count() const
@@ -7536,14 +7544,14 @@ int NodePath::get_name_count() const
 		return 0;
 	}
 
-	return std::get<1>(*data).size();
+	return data->path.size();
 }
 
 String NodePath::get_name(int p_idx) const
 {
 	ERR_FAIL_NULL_V(data, String());
-	ERR_FAIL_INDEX_V(p_idx, std::get<1>(*data).size(), String());
-	return std::get<1>(*data)[p_idx];
+	ERR_FAIL_INDEX_V(p_idx, data->path.size(), String());
+	return data->path[p_idx];
 }
 
 int NodePath::get_subname_count() const
@@ -7552,14 +7560,14 @@ int NodePath::get_subname_count() const
 		return 0;
 	}
 
-	return std::get<2>(*data).size();
+	return data->subpath.size();
 }
 
 String NodePath::get_subname(int p_idx) const
 {
 	ERR_FAIL_NULL_V(data, String());
-	ERR_FAIL_INDEX_V(p_idx, std::get<2>(*data).size(), String());
-	return std::get<2>(*data)[p_idx];
+	ERR_FAIL_INDEX_V(p_idx, data->subpath.size(), String());
+	return data->subpath[p_idx];
 }
 
 int NodePath::get_total_name_count() const
@@ -7568,12 +7576,12 @@ int NodePath::get_total_name_count() const
 		return 0;
 	}
 
-	return std::get<1>(*data).size() + std::get<2>(*data).size();
+	return data->path.size() + data->subpath.size();
 }
 
 void NodePath::unref()
 {
-	if (data && std::get<0>(*data).unref()) {
+	if (data && data->refcount.unref()) {
 		memdelete(data);
 	}
 	data = nullptr;
@@ -7589,30 +7597,30 @@ bool NodePath::operator==(const NodePath& p_path) const
 		return false;
 	}
 
-	if (std::get<6>(*data) && std::get<6>(*p_path.data)) {
-		if (std::get<7>(*data) != std::get<7>(*p_path.data)) {
+	if (data->hash_cache_valid && p_path.data->hash_cache_valid) {
+		if (data->hash_cache != p_path.data->hash_cache) {
 			return false;
 		}
 	}
 
-	if (std::get<5>(*data) != std::get<5>(*p_path.data)) {
+	if (data->absolute != p_path.data->absolute) {
 		return false;
 	}
 
-	int path_size = std::get<1>(*data).size();
+	int path_size = data->path.size();
 
-	if (path_size != std::get<1>(*p_path.data).size()) {
+	if (path_size != p_path.data->path.size()) {
 		return false;
 	}
 
-	int subpath_size = std::get<2>(*data).size();
+	int subpath_size = data->subpath.size();
 
-	if (subpath_size != std::get<2>(*p_path.data).size()) {
+	if (subpath_size != p_path.data->subpath.size()) {
 		return false;
 	}
 
-	const String* l_path_ptr = std::get<1>(*data).ptr();
-	const String* r_path_ptr = std::get<1>(*p_path.data).ptr();
+	const String* l_path_ptr = data->path.ptr();
+	const String* r_path_ptr = p_path.data->path.ptr();
 
 	for (int i = 0; i < path_size; i++) {
 		if (l_path_ptr[i] != r_path_ptr[i]) {
@@ -7620,8 +7628,8 @@ bool NodePath::operator==(const NodePath& p_path) const
 		}
 	}
 
-	const String* l_subpath_ptr = std::get<2>(*data).ptr();
-	const String* r_subpath_ptr = std::get<2>(*p_path.data).ptr();
+	const String* l_subpath_ptr = data->subpath.ptr();
+	const String* r_subpath_ptr = p_path.data->subpath.ptr();
 
 	for (int i = 0; i < subpath_size; i++) {
 		if (l_subpath_ptr[i] != r_subpath_ptr[i]) {
@@ -7642,7 +7650,7 @@ void NodePath::operator=(const NodePath& p_path)
 
 	unref();
 
-	if (p_path.data && std::get<0>(*p_path.data).ref()) {
+	if (p_path.data && p_path.data->refcount.ref()) {
 		data = p_path.data;
 	}
 }
@@ -7653,20 +7661,20 @@ void NodePath::_copy_on_write()
 		return; // No data; nothing to do.
 	}
 
-	if (std::get<0>(*data).get() == 1) {
+	if (data->refcount.get() == 1) {
 		return; // Already the only owner of data.
 	}
 
 	// Make a copy.
 	Data* new_data = memnew(Data);
-	std::get<0>(*new_data).init();
-	std::get<1>(*new_data) = std::get<1>(*data);
-	std::get<2>(*new_data) = std::get<2>(*data);
-	std::get<3>(*new_data) = std::get<3>(*data);
-	std::get<4>(*new_data) = std::get<4>(*data);
-	std::get<5>(*new_data) = std::get<5>(*data);
-	std::get<6>(*new_data) = std::get<6>(*data);
-	std::get<7>(*new_data) = std::get<7>(*data);
+	new_data->refcount.init();
+	new_data->path = data->path;
+	new_data->subpath = data->subpath;
+	new_data->concatenated_path = data->concatenated_path;
+	new_data->concatenated_subpath = data->concatenated_subpath;
+	new_data->absolute = data->absolute;
+	new_data->hash_cache_valid = data->hash_cache_valid;
+	new_data->hash_cache = data->hash_cache;
 	unref();
 	data = new_data;
 }
@@ -7678,7 +7686,7 @@ NodePath::operator String() const
 	}
 
 	String ret;
-	if (std::get<5>(*data)) {
+	if (data->absolute) {
 		ret = "/";
 	}
 
@@ -7695,7 +7703,7 @@ NodePath::operator String() const
 Vector<String> NodePath::get_names() const
 {
 	if (data) {
-		return std::get<1>(*data);
+		return data->path;
 	}
 	return Vector<String>();
 }
@@ -7703,7 +7711,7 @@ Vector<String> NodePath::get_names() const
 Vector<String> NodePath::get_subnames() const
 {
 	if (data) {
-		return std::get<2>(*data);
+		return data->subpath;
 	}
 	return Vector<String>();
 }
@@ -7712,38 +7720,38 @@ String NodePath::get_concatenated_names() const
 {
 	ERR_FAIL_NULL_V(data, String());
 
-	if (std::get<3>(*data).is_empty()) {
-		int pc = std::get<1>(*data).size();
+	if (data->concatenated_path.is_empty()) {
+		int pc = data->path.size();
 		String concatenated;
-		const String* sn = std::get<1>(*data).ptr();
+		const String* sn = data->path.ptr();
 		for (int i = 0; i < pc; i++) {
 			if (i > 0) {
 				concatenated += "/";
 			}
 			concatenated += sn[i];
 		}
-		std::get<3>(*data) = concatenated;
+		data->concatenated_path = concatenated;
 	}
-	return std::get<3>(*data);
+	return data->concatenated_path;
 }
 
 String NodePath::get_concatenated_subnames() const
 {
 	ERR_FAIL_NULL_V(data, String());
 
-	if (std::get<4>(*data).is_empty()) {
-		int spc = std::get<2>(*data).size();
+	if (data->concatenated_subpath.is_empty()) {
+		int spc = data->subpath.size();
 		String concatenated;
-		const String* ssn = std::get<2>(*data).ptr();
+		const String* ssn = data->subpath.ptr();
 		for (int i = 0; i < spc; i++) {
 			if (i > 0) {
 				concatenated += ":";
 			}
 			concatenated += ssn[i];
 		}
-		std::get<4>(*data) = concatenated;
+		data->concatenated_subpath = concatenated;
 	}
-	return std::get<4>(*data);
+	return data->concatenated_subpath;
 }
 
 NodePath NodePath::slice(int p_begin, int p_end) const
@@ -7820,16 +7828,16 @@ NodePath NodePath::rel_path_to(const NodePath& p_np) const
 
 NodePath NodePath::get_as_property_path() const
 {
-	if (!data || !std::get<1>(*data).size()) {
+	if (!data || !data->path.size()) {
 		return *this;
 	}
 	else {
-		Vector<String> new_path = std::get<2>(*data);
+		Vector<String> new_path = data->subpath;
 
-		String initial_subname = std::get<1>(*data)[0];
+		String initial_subname = data->path[0];
 
-		for (int i = 1; i < std::get<1>(*data).size(); i++) {
-			initial_subname += "/" + std::get<1>(*data)[i];
+		for (int i = 1; i < data->path.size(); i++) {
+			initial_subname += "/" + data->path[i];
 		}
 		new_path.insert(0, initial_subname);
 
@@ -7845,28 +7853,28 @@ void NodePath::simplify()
 		return;
 	}
 	_copy_on_write();
-	for (int i = 0; i < std::get<1>(*data).size(); i++) {
-		if (std::get<1>(*data).size() == 1) {
+	for (int i = 0; i < data->path.size(); i++) {
+		if (data->path.size() == 1) {
 			break;
 		}
-		if (std::get<1>(*data)[i] == ".") {
-			std::get<1>(*data).remove_at(i);
+		if (data->path[i] == ".") {
+			data->path.remove_at(i);
 			i--;
 		}
-		else if (i > 0 && std::get<1>(*data)[i] == ".." && std::get<1>(*data)[i - 1] != "." &&
-				   std::get<1>(*data)[i - 1] != "..") {
+		else if (i > 0 && data->path[i] == ".." && data->path[i - 1] != "." &&
+				   data->path[i - 1] != "..") {
 			// remove both
-			std::get<1>(*data).remove_at(i - 1);
-			std::get<1>(*data).remove_at(i - 1);
+			data->path.remove_at(i - 1);
+			data->path.remove_at(i - 1);
 			i -= 2;
-			if (std::get<1>(*data).is_empty()) {
-				std::get<1>(*data).push_back(".");
+			if (data->path.is_empty()) {
+				data->path.push_back(".");
 				break;
 			}
 		}
 	}
-	std::get<3>(*data) = String();
-	std::get<6>(*data) = false;
+	data->concatenated_path = String();
+	data->hash_cache_valid = false;
 }
 
 NodePath NodePath::simplified() const
@@ -7883,10 +7891,10 @@ NodePath::NodePath(const Vector<String>& p_path, bool p_absolute)
 	}
 
 	data = memnew(Data);
-	std::get<0>(*data).init();
-	std::get<5>(*data) = p_absolute;
-	std::get<1>(*data) = p_path;
-	std::get<6>(*data) = false;
+	data->refcount.init();
+	data->absolute = p_absolute;
+	data->path = p_path;
+	data->hash_cache_valid = false;
 }
 
 NodePath::NodePath(
@@ -7897,16 +7905,16 @@ NodePath::NodePath(
 	}
 
 	data = memnew(Data);
-	std::get<0>(*data).init();
-	std::get<5>(*data) = p_absolute;
-	std::get<1>(*data) = p_path;
-	std::get<2>(*data) = p_subpath;
-	std::get<6>(*data) = false;
+	data->refcount.init();
+	data->absolute = p_absolute;
+	data->path = p_path;
+	data->subpath = p_subpath;
+	data->hash_cache_valid = false;
 }
 
 NodePath::NodePath(const NodePath& p_path)
 {
-	if (p_path.data && std::get<0>(*p_path.data).ref()) {
+	if (p_path.data && p_path.data->refcount.ref()) {
 		data = p_path.data;
 	}
 }
@@ -7965,15 +7973,15 @@ NodePath::NodePath(const String& p_path)
 	}
 
 	data = memnew(Data);
-	std::get<0>(*data).init();
-	std::get<5>(*data) = absolute;
-	std::get<2>(*data) = subpath;
-	std::get<6>(*data) = false;
+	data->refcount.init();
+	data->absolute = absolute;
+	data->subpath = subpath;
+	data->hash_cache_valid = false;
 
 	if (slices == 0) {
 		return;
 	}
-	std::get<1>(*data).resize(slices);
+	data->path.resize(slices);
 	last_is_slash = true;
 	int from = (int)absolute;
 	int slice = 0;
@@ -7982,8 +7990,8 @@ NodePath::NodePath(const String& p_path)
 		if (path[i] == '/' || path[i] == 0) {
 			if (!last_is_slash) {
 				String name = path.substr(from, i - from);
-				ERR_FAIL_INDEX(slice, std::get<1>(*data).size());
-				std::get<1>(*data).write[slice++] = name;
+				ERR_FAIL_INDEX(slice, data->path.size());
+				data->path.write[slice++] = name;
 			}
 			from = i + 1;
 			last_is_slash = true;

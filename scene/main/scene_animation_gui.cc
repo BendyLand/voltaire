@@ -57,269 +57,61 @@
 
 #include "servers/display/display_server.hh"
 
-class AnimationNodeBlendSpace final : public AnimationNode
-{
-	const String ERR_NO_BLEND_POINT = "No blend points exist, so blending cannot take place.";
-	const String ERR_NO_TRIANGLE = "No triangles exist, so blending cannot take place.";
-	const String ERR_INVALID_POINT =
-		"Cyclic sync modes require that all blend points in BlendSpace use non-nested Animation "
-		"nodes with a finite, immutable length.";
+static const char* k_blend_space_err_no_point = "No blend points exist, so blending cannot take place.";
+static const char* k_blend_space_err_no_triangle = "No triangles exist, so blending cannot take place.";
+static const char* k_blend_space_err_invalid_point =
+	"Cyclic sync modes require that all blend points in BlendSpace use non-nested Animation "
+	"nodes with a finite, immutable length.";
 
-public:
-	enum Dimension
-	{
-		DIMENSION_1D,
-		DIMENSION_2D,
-	};
-
-	enum BlendMode
-	{
-		BLEND_MODE_INTERPOLATED,
-		BLEND_MODE_DISCRETE,
-		BLEND_MODE_DISCRETE_CARRY,
-	};
-
-	enum SyncMode
-	{
-		SYNC_MODE_NONE,			   // Inactive animations are frozen (not advanced).
-		SYNC_MODE_INDEPENDENT,	   // Inactive animations advance with weight=0 (previous "sync"
-								   // behavior).
-		SYNC_MODE_CYCLIC_MUTABLE,  // Time-scaled with blend-weight-dependent cycle length
-								   // (self-normalizing).
-		SYNC_MODE_CYCLIC_CONSTANT, // Time-scaled to complete one cycle in cyclic_length seconds.
-	};
-
-private:
-	enum
-	{
-		MAX_BLEND_POINTS = 64
-	};
-
-	using BlendPoint = Pair<Pair<String, Ref<AnimationNode>>, Vector2>;
-
-	using BlendTriangle = Vector3i;
-
-	Dimension dimension = DIMENSION_1D;
-	BlendPoint blend_points[MAX_BLEND_POINTS];
-	int blend_points_used = 0;
-
-	Vector<BlendTriangle> triangles;
-
-	String blend_position = "blend_position";
-	String closest = "closest";
-	Vector2 max_space = Vector2(1, 1);
-	Vector2 min_space = Vector2(-1, -1);
-	Vector2 snap = Vector2(0.1f, 0.1f);
-	String value_label = "value";
-	String x_label = "x";
-	String y_label = "y";
-	BlendMode blend_mode = BLEND_MODE_INTERPOLATED;
-
-	bool auto_triangles = true;
-	bool triangles_dirty = false;
-
-	SyncMode sync_mode = SYNC_MODE_NONE;
-	double cyclic_length = 0.0;
-	double inverted_cycle_length = 0.0; // Cached 1/cyclic_length.
-	LocalVector<double> cached_lengths;
-	bool lengths_dirty = true;
-	bool is_contain_invalid_point = false;
-
-	void _set_triangles(const Vector<int>& p_triangles);
-	Vector<int> _get_triangles() const;
+LocalVector<String> (*AnimationNode::get_editable_animation_list)() = nullptr;
 
 #ifndef DISABLE_DEPRECATED
-	void _retry_set_triangles(const Vector<int>& p_triangles);
-	void _add_blend_point_bind_compat_110369(
-		const Ref<AnimationNode>& p_node, float p_position, int p_at_index = -1);
-	void _add_blend_point_bind_compat_110369(
-		const Ref<AnimationNode>& p_node, const Vector2& p_position, int p_at_index = -1);
-	static void _bind_compatibility_methods();
-#endif
-
-	void _blend_triangle(
-		const Vector2& p_pos, const LocalVector<Vector2>& p_points, LocalVector<float>& r_weights);
-	void _update_triangles();
-	void _queue_auto_triangles();
-	void _check_can_sync();
-
-protected:
-	virtual void _tree_changed() override;
-
-public:
-	Dimension get_dimension() const { return dimension; }
-
-	virtual void validate_node(
-		const AnimationTree* p_tree, const String& p_path) const override;
-	virtual void get_child_nodes(LocalVector<ChildNode>* r_child_nodes) override;
-
-	void add_blend_point(const Ref<AnimationNode>& p_node, float p_position,
-		int p_at_index = -1, const String& p_name = String());
-	void add_blend_point(const Ref<AnimationNode>& p_node, const Vector2& p_position,
-		int p_at_index = -1, const String& p_name = String());
-
-	void set_blend_point_position(int p_point, float p_position);
-	void set_blend_point_position(int p_point, const Vector2& p_position);
-	Vector2 get_blend_point_position(int p_point) const;
-	float get_blend_point_position_1d(int p_point) const;
-
-	void set_blend_point_node(int p_point, const Ref<AnimationNode>& p_node);
-	Ref<AnimationNode> get_blend_point_node(int p_point) const;
-	void set_blend_point_name(int p_point, const String& p_name);
-	const String& get_blend_point_name(int p_point) const;
-	int find_blend_point_by_name(const String& p_name) const;
-	void remove_blend_point(int p_point);
-	int get_blend_point_count() const;
-	void reorder_blend_point(int p_from_index, int p_to_index);
-
-	// 2D triangle methods
-	bool has_triangle(int p_x, int p_y, int p_z) const;
-	void add_triangle(int p_x, int p_y, int p_z, int p_at_index = -1);
-	int get_triangle_point(int p_triangle, int p_point);
-	void remove_triangle(int p_triangle);
-	int get_triangle_count() const;
-	Vector2 get_closest_point(const Vector2& p_point);
-	void set_auto_triangles(bool p_enable);
-	bool get_auto_triangles() const;
-
-	// Space & snap (1D and 2D)
-	void set_min_space(float p_min);
-	void set_min_space(const Vector2& p_min);
-	Vector2 get_min_space() const;
-	float get_min_space_1d() const;
-
-	void set_max_space(float p_max);
-	void set_max_space(const Vector2& p_max);
-	Vector2 get_max_space() const;
-	float get_max_space_1d() const;
-
-	void set_snap(float p_snap);
-	void set_snap(const Vector2& p_snap);
-	Vector2 get_snap() const;
-	float get_snap_1d() const;
-
-	// Labels
-	void set_value_label(const String& p_label);
-	String get_value_label() const;
-	void set_x_label(const String& p_label);
-	String get_x_label() const;
-	void set_y_label(const String& p_label);
-	String get_y_label() const;
-
-	// Blend & sync modes
-	void set_blend_mode(BlendMode p_blend_mode);
-	BlendMode get_blend_mode() const;
-
-	void set_cyclic_length(double p_length);
-	double get_cyclic_length() const;
-
-#ifndef DISABLE_DEPRECATED
-	virtual void set_use_sync(bool p_sync) override;
-	virtual bool is_using_sync() const override;
-#endif // DISABLE_DEPRECATED
-
-	void set_sync_mode(SyncMode p_sync_mode);
-	SyncMode get_sync_mode() const;
-
-	virtual NodeTimeInfo _process(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
-		const AnimationMixer::PlaybackInfo& p_playback_info, bool p_test_only = false) override;
-	virtual String get_caption() const override;
-	virtual Ref<AnimationNode> get_child_by_name(const String& p_name) const override;
-
-	explicit AnimationNodeBlendSpace(Dimension p_dimension = DIMENSION_1D) : dimension(p_dimension)
-	{
-		root_node = true;
-	}
-};
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-#ifndef DISABLE_DEPRECATED
-void AnimationNodeBlendSpace::_add_blend_point_bind_compat_110369(
+void AnimationNode::_add_blend_point_bind_compat_110369(
 	const Ref<AnimationNode>& p_node, float p_position, int p_at_index)
 {
-	int n = p_at_index == -1 ? blend_points_used : p_at_index;
+	if (!space_data) {
+		return;
+	}
+	int n = p_at_index == -1 ? space_data->blend_points_used : p_at_index;
 	while (find_blend_point_by_name(itos(n)) != -1) {
 		n++;
 	}
 	add_blend_point(p_node, p_position, p_at_index, String(itos(n)));
 }
 
-void AnimationNodeBlendSpace::_add_blend_point_bind_compat_110369(
+void AnimationNode::_add_blend_point_bind_compat_110369(
 	const Ref<AnimationNode>& p_node, const Vector2& p_position, int p_at_index)
 {
-	int n = p_at_index == -1 ? blend_points_used : p_at_index;
+	if (!space_data) {
+		return;
+	}
+	int n = p_at_index == -1 ? space_data->blend_points_used : p_at_index;
 	while (find_blend_point_by_name(itos(n)) != -1) {
 		n++;
 	}
 	add_blend_point(p_node, p_position, p_at_index, String(itos(n)));
 }
 
-void AnimationNodeBlendSpace::_bind_compatibility_methods() {}
+void AnimationNode::_bind_compatibility_methods() {}
 #endif // DISABLE_DEPRECATED
 
-Ref<AnimationNode> AnimationNodeBlendSpace::get_child_by_name(const String& p_name) const
-{
-	int point_index = find_blend_point_by_name(p_name);
-	if (point_index != -1) {
-		return get_blend_point_node(point_index);
-	}
-	return Ref<AnimationNode>();
-}
-
-void AnimationNodeBlendSpace::_tree_changed()
-{
-	AnimationNode::_tree_changed();
-	_check_can_sync();
-}
-
-void AnimationNodeBlendSpace::validate_node(
-	const AnimationTree* p_tree, const String& p_path) const
-{
-	AnimationNode::validate_node(p_tree, p_path);
-
-	if (dimension == DIMENSION_1D) {
-		if (get_blend_point_count() == 0) {
-			add_validation_error(p_tree, p_path, RTR(ERR_NO_BLEND_POINT));
-		}
-	}
-	else {
-		const_cast<AnimationNodeBlendSpace*>(this)->_update_triangles();
-		if (get_triangle_count() == 0) {
-			add_validation_error(p_tree, p_path, RTR(ERR_NO_TRIANGLE));
-		}
-	}
-
-	const_cast<AnimationNodeBlendSpace*>(this)->_check_can_sync();
-	if (is_contain_invalid_point) {
-		add_validation_error(p_tree, p_path, RTR(ERR_INVALID_POINT));
-	}
-}
-
-void AnimationNodeBlendSpace::get_child_nodes(LocalVector<ChildNode>* r_child_nodes)
-{
-	for (int i = 0; i < blend_points_used; i++) {
-		r_child_nodes->push_back(ChildNode(blend_points[i].first.first, blend_points[i].first.second));
-	}
-}
-
-void AnimationNodeBlendSpace::add_blend_point(const Ref<AnimationNode>& p_node,
+void AnimationNode::add_blend_point(const Ref<AnimationNode>& p_node,
 	float p_position, int p_at_index, const String& p_name)
 {
 	add_blend_point(p_node, Vector2(p_position, 0.0f), p_at_index, p_name);
 }
 
-void AnimationNodeBlendSpace::add_blend_point(const Ref<AnimationNode>& p_node,
+void AnimationNode::add_blend_point(const Ref<AnimationNode>& p_node,
 	const Vector2& p_position, int p_at_index, const String& p_name)
 {
-	ERR_FAIL_COND(blend_points_used >= MAX_BLEND_POINTS);
+	ERR_FAIL_NULL(space_data);
+	ERR_FAIL_COND(space_data->blend_points_used >= MAX_BLEND_POINTS);
 	ERR_FAIL_COND(p_node.is_null());
-	ERR_FAIL_COND(p_at_index < -1 || p_at_index > blend_points_used);
+	ERR_FAIL_COND(p_at_index < -1 || p_at_index > space_data->blend_points_used);
 #ifndef DISABLE_DEPRECATED
 	if (p_name == String()) {
 		_add_blend_point_bind_compat_110369(p_node, p_position, p_at_index);
-		WARN_PRINT_ED("AnimationNodeBlendSpace::add_blend_point: No name provided, using safe "
+		WARN_PRINT_ED("AnimationNode::add_blend_point: No name provided, using safe "
 					  "index as reference. In the future, empty names will be deprecated, so "
 					  "explicitly passing a name is recommended.");
 		return;
@@ -328,131 +120,143 @@ void AnimationNodeBlendSpace::add_blend_point(const Ref<AnimationNode>& p_node,
 	ERR_FAIL_COND(p_name == String());
 #endif
 
-	if (p_at_index == -1 || p_at_index == blend_points_used) {
-		p_at_index = blend_points_used;
+	if (p_at_index == -1 || p_at_index == space_data->blend_points_used) {
+		p_at_index = space_data->blend_points_used;
 	}
 	else {
-		for (int i = blend_points_used; i > p_at_index; i--) {
-			blend_points[i] = blend_points[i - 1];
+		for (int i = space_data->blend_points_used; i > p_at_index; i--) {
+			space_data->blend_points[i] = space_data->blend_points[i - 1];
 		}
-		if (dimension == DIMENSION_2D) {
-			for (int i = 0; i < triangles.size(); i++) {
+		if (kind == KIND_BLEND_SPACE_2D) {
+			for (int i = 0; i < space_data->triangles.size(); i++) {
 				for (int j = 0; j < 3; j++) {
-					if (triangles[i][j] >= p_at_index) {
-						triangles.write[i][j]++;
+					if (space_data->triangles[i][j] >= p_at_index) {
+						space_data->triangles.write[i][j]++;
 					}
 				}
 			}
 		}
 	}
 
-	blend_points[p_at_index] = BlendPoint(Pair<String, Ref<AnimationNode>>(p_name, p_node), p_position);
+	space_data->blend_points[p_at_index].name = p_name;
+	space_data->blend_points[p_at_index].node = p_node;
+	space_data->blend_points[p_at_index].position = p_position;
 
-	_add_node(blend_points[p_at_index].first.second);
-	blend_points_used++;
+	_add_node(space_data->blend_points[p_at_index].node);
+	space_data->blend_points_used++;
 
-	lengths_dirty = true;
-	if (dimension == DIMENSION_2D) {
+	space_data->lengths_dirty = true;
+	if (kind == KIND_BLEND_SPACE_2D) {
 		_queue_auto_triangles();
 	}
 
 	_tree_changed();
 }
 
-void AnimationNodeBlendSpace::set_blend_point_position(int p_point, float p_position)
+void AnimationNode::set_blend_point_position(int p_point, float p_position)
 {
 	set_blend_point_position(p_point, Vector2(p_position, 0.0f));
 }
 
-void AnimationNodeBlendSpace::set_blend_point_position(int p_point, const Vector2& p_position)
+void AnimationNode::set_blend_point_position(int p_point, const Vector2& p_position)
 {
-	ERR_FAIL_INDEX(p_point, blend_points_used);
-	blend_points[p_point].second = p_position;
-	if (dimension == DIMENSION_2D) {
+	ERR_FAIL_NULL(space_data);
+	ERR_FAIL_INDEX(p_point, space_data->blend_points_used);
+	space_data->blend_points[p_point].position = p_position;
+	if (kind == KIND_BLEND_SPACE_2D) {
 		_queue_auto_triangles();
 	}
 }
 
-Vector2 AnimationNodeBlendSpace::get_blend_point_position(int p_point) const
+Vector2 AnimationNode::get_blend_point_position(int p_point) const
 {
+	ERR_FAIL_NULL_V(space_data, Vector2());
 	ERR_FAIL_INDEX_V(p_point, MAX_BLEND_POINTS, Vector2());
-	return blend_points[p_point].second;
+	return space_data->blend_points[p_point].position;
 }
 
-float AnimationNodeBlendSpace::get_blend_point_position_1d(int p_point) const
+float AnimationNode::get_blend_point_position_1d(int p_point) const
 {
+	ERR_FAIL_NULL_V(space_data, 0.0f);
 	ERR_FAIL_INDEX_V(p_point, MAX_BLEND_POINTS, 0.0f);
-	return blend_points[p_point].second.x;
+	return space_data->blend_points[p_point].position.x;
 }
 
-void AnimationNodeBlendSpace::set_blend_point_node(
-	int p_point, const Ref<AnimationNode>& p_node)
+void AnimationNode::set_blend_point_node(int p_point, const Ref<AnimationNode>& p_node)
 {
-	ERR_FAIL_INDEX(p_point, blend_points_used);
+	ERR_FAIL_NULL(space_data);
+	ERR_FAIL_INDEX(p_point, space_data->blend_points_used);
 	ERR_FAIL_COND(p_node.is_null());
 
-	if (blend_points[p_point].first.second.is_valid()) {
-		_remove_node(blend_points[p_point].first.second);
+	if (space_data->blend_points[p_point].node.is_valid()) {
+		_remove_node(space_data->blend_points[p_point].node);
 	}
-	blend_points[p_point].first.second = p_node;
-	_add_node(blend_points[p_point].first.second);
+	space_data->blend_points[p_point].node = p_node;
+	_add_node(space_data->blend_points[p_point].node);
 
-	lengths_dirty = true;
+	space_data->lengths_dirty = true;
 	_tree_changed();
 }
 
-Ref<AnimationNode> AnimationNodeBlendSpace::get_blend_point_node(int p_point) const
+Ref<AnimationNode> AnimationNode::get_blend_point_node(int p_point) const
 {
+	ERR_FAIL_NULL_V(space_data, Ref<AnimationNode>());
 	ERR_FAIL_INDEX_V(p_point, MAX_BLEND_POINTS, Ref<AnimationNode>());
-	return blend_points[p_point].first.second;
+	return space_data->blend_points[p_point].node;
 }
 
-void AnimationNodeBlendSpace::set_blend_point_name(int p_point, const String& p_name)
+void AnimationNode::set_blend_point_name(int p_point, const String& p_name)
 {
-	ERR_FAIL_INDEX(p_point, blend_points_used);
+	ERR_FAIL_NULL(space_data);
+	ERR_FAIL_INDEX(p_point, space_data->blend_points_used);
 	ERR_FAIL_COND(p_name.is_empty());
-	blend_points[p_point].first.first = p_name;
+	space_data->blend_points[p_point].name = p_name;
 }
 
-const String& AnimationNodeBlendSpace::get_blend_point_name(int p_point) const
+const String& AnimationNode::get_blend_point_name(int p_point) const
 {
-	const static String empty = String();
-	ERR_FAIL_INDEX_V(p_point, blend_points_used, empty);
-	return blend_points[p_point].first.first;
+	static const String empty = String();
+	ERR_FAIL_NULL_V(space_data, empty);
+	ERR_FAIL_INDEX_V(p_point, space_data->blend_points_used, empty);
+	return space_data->blend_points[p_point].name;
 }
 
-int AnimationNodeBlendSpace::find_blend_point_by_name(const String& p_name) const
+int AnimationNode::find_blend_point_by_name(const String& p_name) const
 {
-	for (int i = 0; i < blend_points_used; i++) {
-		if (blend_points[i].first.first == p_name) {
+	if (!space_data) {
+		return -1;
+	}
+	for (int i = 0; i < space_data->blend_points_used; i++) {
+		if (space_data->blend_points[i].name == p_name) {
 			return i;
 		}
 	}
 	return -1;
 }
 
-void AnimationNodeBlendSpace::remove_blend_point(int p_point)
+void AnimationNode::remove_blend_point(int p_point)
 {
-	ERR_FAIL_INDEX(p_point, blend_points_used);
-	if (blend_points[p_point].first.second.is_valid()) {
-		_remove_node(blend_points[p_point].first.second);
+	ERR_FAIL_NULL(space_data);
+	ERR_FAIL_INDEX(p_point, space_data->blend_points_used);
+	if (space_data->blend_points[p_point].node.is_valid()) {
+		_remove_node(space_data->blend_points[p_point].node);
 	}
-	for (int i = p_point; i < blend_points_used - 1; i++) {
-		blend_points[i] = blend_points[i + 1];
+	for (int i = p_point; i < space_data->blend_points_used - 1; i++) {
+		space_data->blend_points[i] = space_data->blend_points[i + 1];
 	}
-	blend_points[blend_points_used - 1] = BlendPoint();
-	blend_points_used--;
+	space_data->blend_points[space_data->blend_points_used - 1] = BlendSpaceData::BlendPoint();
+	space_data->blend_points_used--;
 
-	if (dimension == DIMENSION_2D) {
-		for (int i = triangles.size() - 1; i >= 0; i--) {
-			if (triangles[i][0] == p_point || triangles[i][1] == p_point ||
-				triangles[i][2] == p_point) {
-				triangles.remove_at(i);
+	if (kind == KIND_BLEND_SPACE_2D) {
+		for (int i = space_data->triangles.size() - 1; i >= 0; i--) {
+			if (space_data->triangles[i][0] == p_point || space_data->triangles[i][1] == p_point ||
+				space_data->triangles[i][2] == p_point) {
+				space_data->triangles.remove_at(i);
 			}
 			else {
 				for (int j = 0; j < 3; j++) {
-					if (triangles[i][j] > p_point) {
-						triangles.write[i][j]--;
+					if (space_data->triangles[i][j] > p_point) {
+						space_data->triangles.write[i][j]--;
 					}
 				}
 			}
@@ -460,169 +264,232 @@ void AnimationNodeBlendSpace::remove_blend_point(int p_point)
 		_queue_auto_triangles();
 	}
 
-	lengths_dirty = true;
+	space_data->lengths_dirty = true;
 	_tree_changed();
 }
 
-int AnimationNodeBlendSpace::get_blend_point_count() const { return blend_points_used; }
-
-void AnimationNodeBlendSpace::reorder_blend_point(int p_from_index, int p_to_index)
+int AnimationNode::get_blend_point_count() const
 {
-	ERR_FAIL_INDEX(p_from_index, blend_points_used);
-	ERR_FAIL_INDEX(p_to_index, blend_points_used);
+	return space_data ? space_data->blend_points_used : 0;
+}
+
+void AnimationNode::reorder_blend_point(int p_from_index, int p_to_index)
+{
+	ERR_FAIL_NULL(space_data);
+	ERR_FAIL_INDEX(p_from_index, space_data->blend_points_used);
+	ERR_FAIL_INDEX(p_to_index, space_data->blend_points_used);
 	if (p_from_index == p_to_index) {
 		return;
 	}
-	SWAP(blend_points[p_from_index], blend_points[p_to_index]);
-	if (dimension == DIMENSION_2D) {
-		for (int i = 0; i < triangles.size(); i++) {
+	SWAP(space_data->blend_points[p_from_index], space_data->blend_points[p_to_index]);
+	if (kind == KIND_BLEND_SPACE_2D) {
+		for (int i = 0; i < space_data->triangles.size(); i++) {
 			for (int j = 0; j < 3; j++) {
-				if (triangles[i][j] == p_from_index) {
-					triangles.write[i][j] = p_to_index;
+				if (space_data->triangles[i][j] == p_from_index) {
+					space_data->triangles.write[i][j] = p_to_index;
 				}
-				else if (triangles[i][j] == p_to_index) {
-					triangles.write[i][j] = p_from_index;
+				else if (space_data->triangles[i][j] == p_to_index) {
+					space_data->triangles.write[i][j] = p_from_index;
 				}
 			}
 		}
 	}
-	lengths_dirty = true;
+	space_data->lengths_dirty = true;
 	_tree_changed();
 }
 
-bool AnimationNodeBlendSpace::has_triangle(int p_x, int p_y, int p_z) const
+bool AnimationNode::has_triangle(int p_x, int p_y, int p_z) const
 {
-	ERR_FAIL_INDEX_V(p_x, blend_points_used, false);
-	ERR_FAIL_INDEX_V(p_y, blend_points_used, false);
-	ERR_FAIL_INDEX_V(p_z, blend_points_used, false);
+	ERR_FAIL_NULL_V(space_data, false);
+	ERR_FAIL_INDEX_V(p_x, space_data->blend_points_used, false);
+	ERR_FAIL_INDEX_V(p_y, space_data->blend_points_used, false);
+	ERR_FAIL_INDEX_V(p_z, space_data->blend_points_used, false);
 
-	BlendTriangle t(p_x, p_y, p_z);
-
+	Vector3i t(p_x, p_y, p_z);
 	SortArray<int> sort;
 	sort.sort(&t[0], 3);
 
-	for (int i = 0; i < triangles.size(); i++) {
-		bool all_equal = (triangles[i] == t);
-		if (all_equal) {
+	for (int i = 0; i < space_data->triangles.size(); i++) {
+		if (space_data->triangles[i] == t) {
 			return true;
 		}
 	}
-
 	return false;
 }
 
-void AnimationNodeBlendSpace::add_triangle(int p_x, int p_y, int p_z, int p_at_index)
+void AnimationNode::add_triangle(int p_x, int p_y, int p_z, int p_at_index)
 {
-	ERR_FAIL_INDEX(p_x, blend_points_used);
-	ERR_FAIL_INDEX(p_y, blend_points_used);
-	ERR_FAIL_INDEX(p_z, blend_points_used);
+	ERR_FAIL_NULL(space_data);
+	ERR_FAIL_INDEX(p_x, space_data->blend_points_used);
+	ERR_FAIL_INDEX(p_y, space_data->blend_points_used);
+	ERR_FAIL_INDEX(p_z, space_data->blend_points_used);
 
 	_update_triangles();
 
-	BlendTriangle t(p_x, p_y, p_z);
-
+	Vector3i t(p_x, p_y, p_z);
 	SortArray<int> sort;
 	sort.sort(&t[0], 3);
 
-	for (int i = 0; i < triangles.size(); i++) {
-		bool all_equal = (triangles[i] == t);
-		ERR_FAIL_COND(all_equal);
+	for (int i = 0; i < space_data->triangles.size(); i++) {
+		ERR_FAIL_COND(space_data->triangles[i] == t);
 	}
 
-	if (p_at_index == -1 || p_at_index == triangles.size()) {
-		triangles.push_back(t);
+	if (p_at_index == -1 || p_at_index == space_data->triangles.size()) {
+		space_data->triangles.push_back(t);
 	}
 	else {
-		triangles.insert(p_at_index, t);
+		space_data->triangles.insert(p_at_index, t);
 	}
 }
 
-int AnimationNodeBlendSpace::get_triangle_point(int p_triangle, int p_point)
+int AnimationNode::get_triangle_point(int p_triangle, int p_point)
 {
+	ERR_FAIL_NULL_V(space_data, -1);
 	_update_triangles();
 
 	ERR_FAIL_INDEX_V(p_point, 3, -1);
-	ERR_FAIL_INDEX_V(p_triangle, triangles.size(), -1);
-	return triangles[p_triangle][p_point];
+	ERR_FAIL_INDEX_V(p_triangle, space_data->triangles.size(), -1);
+	return space_data->triangles[p_triangle][p_point];
 }
 
-void AnimationNodeBlendSpace::remove_triangle(int p_triangle)
+void AnimationNode::remove_triangle(int p_triangle)
 {
-	ERR_FAIL_INDEX(p_triangle, triangles.size());
-	triangles.remove_at(p_triangle);
+	ERR_FAIL_NULL(space_data);
+	ERR_FAIL_INDEX(p_triangle, space_data->triangles.size());
+	space_data->triangles.remove_at(p_triangle);
 }
 
-int AnimationNodeBlendSpace::get_triangle_count() const { return triangles.size(); }
-
-void AnimationNodeBlendSpace::set_min_space(float p_min)
+int AnimationNode::get_triangle_count() const
 {
-	min_space.x = p_min;
-	if (min_space.x >= max_space.x) {
-		min_space.x = max_space.x - 1;
+	return space_data ? space_data->triangles.size() : 0;
+}
+
+void AnimationNode::set_min_space(float p_min)
+{
+	ERR_FAIL_NULL(space_data);
+	space_data->min_space.x = p_min;
+	if (space_data->min_space.x >= space_data->max_space.x) {
+		space_data->min_space.x = space_data->max_space.x - 1;
 	}
 }
 
-void AnimationNodeBlendSpace::set_min_space(const Vector2& p_min)
+void AnimationNode::set_min_space(const Vector2& p_min)
 {
-	min_space = p_min;
-	if (min_space.x >= max_space.x) {
-		min_space.x = max_space.x - 1;
+	ERR_FAIL_NULL(space_data);
+	space_data->min_space = p_min;
+	if (space_data->min_space.x >= space_data->max_space.x) {
+		space_data->min_space.x = space_data->max_space.x - 1;
 	}
-	if (min_space.y >= max_space.y) {
-		min_space.y = max_space.y - 1;
+	if (space_data->min_space.y >= space_data->max_space.y) {
+		space_data->min_space.y = space_data->max_space.y - 1;
 	}
 }
 
-Vector2 AnimationNodeBlendSpace::get_min_space() const { return min_space; }
-
-float AnimationNodeBlendSpace::get_min_space_1d() const { return min_space.x; }
-
-void AnimationNodeBlendSpace::set_max_space(float p_max)
+Vector2 AnimationNode::get_min_space() const
 {
-	max_space.x = p_max;
-	if (max_space.x <= min_space.x) {
-		max_space.x = min_space.x + 1;
+	return space_data ? space_data->min_space : Vector2(-1, -1);
+}
+
+float AnimationNode::get_min_space_1d() const
+{
+	return space_data ? space_data->min_space.x : -1.0f;
+}
+
+void AnimationNode::set_max_space(float p_max)
+{
+	ERR_FAIL_NULL(space_data);
+	space_data->max_space.x = p_max;
+	if (space_data->max_space.x <= space_data->min_space.x) {
+		space_data->max_space.x = space_data->min_space.x + 1;
 	}
 }
 
-void AnimationNodeBlendSpace::set_max_space(const Vector2& p_max)
+void AnimationNode::set_max_space(const Vector2& p_max)
 {
-	max_space = p_max;
-	if (max_space.x <= min_space.x) {
-		max_space.x = min_space.x + 1;
+	ERR_FAIL_NULL(space_data);
+	space_data->max_space = p_max;
+	if (space_data->max_space.x <= space_data->min_space.x) {
+		space_data->max_space.x = space_data->min_space.x + 1;
 	}
-	if (max_space.y <= min_space.y) {
-		max_space.y = min_space.y + 1;
+	if (space_data->max_space.y <= space_data->min_space.y) {
+		space_data->max_space.y = space_data->min_space.y + 1;
 	}
 }
 
-Vector2 AnimationNodeBlendSpace::get_max_space() const { return max_space; }
-
-float AnimationNodeBlendSpace::get_max_space_1d() const { return max_space.x; }
-
-void AnimationNodeBlendSpace::set_snap(float p_snap) { snap.x = p_snap; }
-
-void AnimationNodeBlendSpace::set_snap(const Vector2& p_snap) { snap = p_snap; }
-
-Vector2 AnimationNodeBlendSpace::get_snap() const { return snap; }
-
-float AnimationNodeBlendSpace::get_snap_1d() const { return snap.x; }
-
-void AnimationNodeBlendSpace::set_value_label(const String& p_label) { value_label = p_label; }
-
-String AnimationNodeBlendSpace::get_value_label() const { return value_label; }
-
-void AnimationNodeBlendSpace::set_x_label(const String& p_label) { x_label = p_label; }
-
-String AnimationNodeBlendSpace::get_x_label() const { return x_label; }
-
-void AnimationNodeBlendSpace::set_y_label(const String& p_label) { y_label = p_label; }
-
-String AnimationNodeBlendSpace::get_y_label() const { return y_label; }
-
-void AnimationNodeBlendSpace::_set_triangles(const Vector<int>& p_triangles)
+Vector2 AnimationNode::get_max_space() const
 {
-	triangles.clear();
+	return space_data ? space_data->max_space : Vector2(1, 1);
+}
+
+float AnimationNode::get_max_space_1d() const
+{
+	return space_data ? space_data->max_space.x : 1.0f;
+}
+
+void AnimationNode::set_snap(float p_snap)
+{
+	if (space_data) {
+		space_data->snap.x = p_snap;
+	}
+}
+
+void AnimationNode::set_snap(const Vector2& p_snap)
+{
+	if (space_data) {
+		space_data->snap = p_snap;
+	}
+}
+
+Vector2 AnimationNode::get_snap() const
+{
+	return space_data ? space_data->snap : Vector2(0.1f, 0.1f);
+}
+
+float AnimationNode::get_snap_1d() const
+{
+	return space_data ? space_data->snap.x : 0.1f;
+}
+
+void AnimationNode::set_value_label(const String& p_label)
+{
+	if (space_data) {
+		space_data->value_label = p_label;
+	}
+}
+
+String AnimationNode::get_value_label() const
+{
+	return space_data ? space_data->value_label : String("value");
+}
+
+void AnimationNode::set_x_label(const String& p_label)
+{
+	if (space_data) {
+		space_data->x_label = p_label;
+	}
+}
+
+String AnimationNode::get_x_label() const
+{
+	return space_data ? space_data->x_label : String("x");
+}
+
+void AnimationNode::set_y_label(const String& p_label)
+{
+	if (space_data) {
+		space_data->y_label = p_label;
+	}
+}
+
+String AnimationNode::get_y_label() const
+{
+	return space_data ? space_data->y_label : String("y");
+}
+
+void AnimationNode::_set_triangles(const Vector<int>& p_triangles)
+{
+	ERR_FAIL_NULL(space_data);
+	space_data->triangles.clear();
 	if (p_triangles.size() % 3 != 0) {
 		return;
 	}
@@ -632,14 +499,15 @@ void AnimationNodeBlendSpace::_set_triangles(const Vector<int>& p_triangles)
 }
 
 #ifndef DISABLE_DEPRECATED
-void AnimationNodeBlendSpace::_retry_set_triangles(const Vector<int>& p_triangles)
+void AnimationNode::_retry_set_triangles(const Vector<int>& p_triangles)
 {
+	ERR_FAIL_NULL(space_data);
 	for (int i = 0; i < p_triangles.size(); i += 3) {
 		int x = p_triangles[i + 0];
 		int y = p_triangles[i + 1];
 		int z = p_triangles[i + 2];
-		if (x >= blend_points_used || y >= blend_points_used || z >= blend_points_used ||
-			has_triangle(x, y, z)) {
+		if (x >= space_data->blend_points_used || y >= space_data->blend_points_used ||
+			z >= space_data->blend_points_used || has_triangle(x, y, z)) {
 			continue;
 		}
 		add_triangle(x, y, z);
@@ -647,34 +515,37 @@ void AnimationNodeBlendSpace::_retry_set_triangles(const Vector<int>& p_triangle
 }
 #endif // DISABLE_DEPRECATED
 
-Vector<int> AnimationNodeBlendSpace::_get_triangles() const
+Vector<int> AnimationNode::_get_triangles() const
 {
 	Vector<int> t;
-	if (auto_triangles && triangles_dirty) {
+	if (!space_data || (space_data->auto_triangles && space_data->triangles_dirty)) {
 		return t;
 	}
 
-	t.resize(triangles.size() * 3);
-	for (int i = 0; i < triangles.size(); i++) {
-		t.write[i * 3 + 0] = triangles[i][0];
-		t.write[i * 3 + 1] = triangles[i][1];
-		t.write[i * 3 + 2] = triangles[i][2];
+	t.resize(space_data->triangles.size() * 3);
+	for (int i = 0; i < space_data->triangles.size(); i++) {
+		t.write[i * 3 + 0] = space_data->triangles[i][0];
+		t.write[i * 3 + 1] = space_data->triangles[i][1];
+		t.write[i * 3 + 2] = space_data->triangles[i][2];
 	}
 	return t;
 }
 
-Vector2 AnimationNodeBlendSpace::get_closest_point(const Vector2& p_point)
+Vector2 AnimationNode::get_closest_point(const Vector2& p_point)
 {
+	if (!space_data) {
+		return Vector2();
+	}
 	_update_triangles();
 
-	if (triangles.is_empty()) {
+	if (space_data->triangles.is_empty()) {
 		return Vector2();
 	}
 
 	Vector2 best_point;
 	bool first = true;
 
-	for (int i = 0; i < triangles.size(); i++) {
+	for (int i = 0; i < space_data->triangles.size(); i++) {
 		Vector2 points[3];
 		for (int j = 0; j < 3; j++) {
 			points[j] = get_blend_point_position(get_triangle_point(i, j));
@@ -699,7 +570,7 @@ Vector2 AnimationNodeBlendSpace::get_closest_point(const Vector2& p_point)
 	return best_point;
 }
 
-void AnimationNodeBlendSpace::_blend_triangle(
+void AnimationNode::_blend_triangle(
 	const Vector2& p_pos, const LocalVector<Vector2>& p_points, LocalVector<float>& r_weights)
 {
 	if (p_pos.is_equal_approx(p_points[0])) {
@@ -746,316 +617,343 @@ void AnimationNodeBlendSpace::_blend_triangle(
 	r_weights[2] = w;
 }
 
-void AnimationNodeBlendSpace::_check_can_sync()
+void AnimationNode::_check_can_sync()
 {
-	is_contain_invalid_point = false;
-	if (sync_mode < SYNC_MODE_CYCLIC_MUTABLE) {
+	if (!space_data) {
 		return;
 	}
-	for (int i = 0; i < blend_points_used; i++) {
-		Ref<AnimationNodeBlendNode> na = blend_points[i].first.second;
-		if (na.is_null() || na->get_node_type() != AnimationNodeBlendNode::NODE_ANIMATION) {
-			is_contain_invalid_point = true;
+	space_data->is_contain_invalid_point = false;
+	if (space_data->sync_mode < SYNC_MODE_CYCLIC_MUTABLE) {
+		return;
+	}
+	for (int i = 0; i < space_data->blend_points_used; i++) {
+		Ref<AnimationNode> na = space_data->blend_points[i].node;
+		if (na.is_null() || na->get_kind() != KIND_BLEND_NODE ||
+			na->get_node_type() != NODE_ANIMATION) {
+			space_data->is_contain_invalid_point = true;
 			break;
 		}
 	}
 }
 
-String AnimationNodeBlendSpace::get_caption() const
+void AnimationNode::set_auto_triangles(bool p_enable)
 {
-	return dimension == DIMENSION_2D ? "BlendSpace2D" : "BlendSpace1D";
-}
-
-void AnimationNodeBlendSpace::set_auto_triangles(bool p_enable)
-{
-	if (auto_triangles == p_enable) {
+	if (!space_data || space_data->auto_triangles == p_enable) {
 		return;
 	}
-
-	auto_triangles = p_enable;
+	space_data->auto_triangles = p_enable;
 	_queue_auto_triangles();
 }
 
-bool AnimationNodeBlendSpace::get_auto_triangles() const { return auto_triangles; }
-
-void AnimationNodeBlendSpace::set_blend_mode(BlendMode p_blend_mode)
+bool AnimationNode::get_auto_triangles() const
 {
-	blend_mode = p_blend_mode;
+	return space_data ? space_data->auto_triangles : true;
 }
 
-AnimationNodeBlendSpace::BlendMode AnimationNodeBlendSpace::get_blend_mode() const
+void AnimationNode::set_blend_mode(BlendMode p_blend_mode)
 {
-	return blend_mode;
-}
-
-#ifndef DISABLE_DEPRECATED
-void AnimationNodeBlendSpace::set_use_sync(bool p_sync)
-{
-	sync_mode = p_sync ? SYNC_MODE_INDEPENDENT : SYNC_MODE_NONE;
-}
-
-bool AnimationNodeBlendSpace::is_using_sync() const { return sync_mode != SYNC_MODE_NONE; }
-#endif // DISABLE_DEPRECATED
-
-void AnimationNodeBlendSpace::set_sync_mode(SyncMode p_sync_mode)
-{
-	sync_mode = p_sync_mode;
-	_check_can_sync();
-}
-
-AnimationNodeBlendSpace::SyncMode AnimationNodeBlendSpace::get_sync_mode() const
-{
-	return sync_mode;
-}
-
-void AnimationNodeBlendSpace::set_cyclic_length(double p_length)
-{
-	cyclic_length = p_length;
-	inverted_cycle_length = (p_length > CMP_EPSILON) ? (1.0 / p_length) : 0.0;
-}
-
-double AnimationNodeBlendSpace::get_cyclic_length() const { return cyclic_length; }
-
-AnimationNode::NodeTimeInfo AnimationNodeBlendSpace::_process(
-	AnimationNode::ProcessState& r_process_state, AnimationNodeInstance& p_instance,
-	const AnimationMixer::PlaybackInfo& p_playback_info, bool p_test_only)
-{
-	return AnimationNode::NodeTimeInfo();
-}
-
-void AnimationNodeBlendSpace::_update_triangles() {}
-
-void AnimationNodeBlendSpace::_queue_auto_triangles() {}
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-LocalVector<String> (*AnimationNodeBlendNode::get_editable_animation_list)() = nullptr;
-
-void AnimationNodeBlendNode::validate_node(
-	const AnimationTree* p_tree, const String& p_path) const
-{
-	AnimationNode::validate_node(p_tree, p_path);
-
-	if (node_type == NODE_ANIMATION) {
-		const Ref<Animation>& animation_resource = p_tree->get_animation_or_null(animation);
-		if (animation_resource.is_null()) {
-			add_validation_error(
-				p_tree, p_path, vformat(RTR("Animation '%s' not found."), animation));
-		}
+	if (space_data) {
+		space_data->blend_mode = p_blend_mode;
 	}
 }
 
-bool AnimationNodeBlendNode::is_parameter_read_only(const String& p_parameter) const
+AnimationNode::BlendMode AnimationNode::get_blend_mode() const
 {
-	if (AnimationNode::is_parameter_read_only(p_parameter)) {
-		return true;
-	}
-
-	if (node_type == NODE_ONESHOT) {
-		return p_parameter == active || p_parameter == internal_active;
-	}
-	if (node_type == NODE_TRANSITION) {
-		return p_parameter == current_state || p_parameter == current_index;
-	}
-	return false;
+	return space_data ? space_data->blend_mode : BLEND_MODE_INTERPOLATED;
 }
 
-String AnimationNodeBlendNode::get_caption() const
+void AnimationNode::set_sync_mode(SyncMode p_sync_mode)
 {
-	switch (node_type) {
-	case NODE_ANIMATION:
-		return "Animation";
-	case NODE_ONESHOT:
-		return "OneShot";
-	case NODE_ADD:
-		return three_way ? "Add3" : "Add2";
-	case NODE_BLEND:
-		return three_way ? "Blend3" : "Blend2";
-	case NODE_SUB:
-		return "Sub2";
-	case NODE_TIME_SCALE:
-		return "TimeScale";
-	case NODE_TIME_SEEK:
-		return "TimeSeek";
-	case NODE_TRANSITION:
-		return "Transition";
-	case NODE_OUTPUT:
-		return "Output";
+	if (space_data) {
+		space_data->sync_mode = p_sync_mode;
+		_check_can_sync();
 	}
-	return "Node";
 }
 
-bool AnimationNodeBlendNode::has_filter() const
+AnimationNode::SyncMode AnimationNode::get_sync_mode() const
 {
-	switch (node_type) {
-	case NODE_ONESHOT:
-	case NODE_ADD:
-	case NODE_SUB:
-		return true;
-	case NODE_BLEND:
-		return !three_way;
-	case NODE_ANIMATION:
-	case NODE_TIME_SCALE:
-	case NODE_TIME_SEEK:
-	case NODE_TRANSITION:
-	case NODE_OUTPUT:
-		return false;
-	}
-	return false;
+	return space_data ? space_data->sync_mode : SYNC_MODE_NONE;
 }
 
-AnimationNode::NodeTimeInfo AnimationNodeBlendNode::_process(ProcessState& p_process_state,
-	AnimationNodeInstance& p_instance, const AnimationMixer::PlaybackInfo& p_playback_info,
-	bool p_test_only)
+void AnimationNode::set_cyclic_length(double p_length)
 {
-	if (node_type == NODE_OUTPUT) {
-		AnimationMixer::PlaybackInfo pi = p_playback_info;
-		std::get<7>(pi) = 1.0;
-		return blend_input(p_process_state, p_instance, 0, pi, FILTER_IGNORE, true, p_test_only);
+	if (space_data) {
+		space_data->cyclic_length = p_length;
+		space_data->inverted_cycle_length = (p_length > CMP_EPSILON) ? (1.0 / p_length) : 0.0;
 	}
-	return AnimationNode::NodeTimeInfo();
 }
 
-void AnimationNodeBlendNode::set_animation(const String& p_name)
+double AnimationNode::get_cyclic_length() const
 {
-	animation = p_name;
-	animation_version++;
-	if (unlikely(animation_version == 0)) {
-		animation_version = 1;
+	return space_data ? space_data->cyclic_length : 0.0;
+}
+
+void AnimationNode::_update_triangles() {}
+
+void AnimationNode::_queue_auto_triangles() {}
+
+// --- KIND_BLEND_NODE methods ---
+
+void AnimationNode::set_animation(const String& p_name)
+{
+	ERR_FAIL_NULL(blend_data);
+	blend_data->animation = p_name;
+	blend_data->animation_version++;
+	if (unlikely(blend_data->animation_version == 0)) {
+		blend_data->animation_version = 1;
 	}
 	emit_changed();
 }
 
-String AnimationNodeBlendNode::get_animation() const { return animation; }
-
-void AnimationNodeBlendNode::set_play_mode(PlayMode p_play_mode) { play_mode = p_play_mode; }
-
-AnimationNodeBlendNode::PlayMode AnimationNodeBlendNode::get_play_mode() const
+String AnimationNode::get_animation() const
 {
-	return play_mode;
+	return blend_data ? blend_data->animation : String();
 }
 
-void AnimationNodeBlendNode::set_backward(
+void AnimationNode::set_play_mode(PlayMode p_play_mode)
+{
+	if (blend_data) {
+		blend_data->play_mode = p_play_mode;
+	}
+}
+
+AnimationNode::PlayMode AnimationNode::get_play_mode() const
+{
+	return blend_data ? blend_data->play_mode : PLAY_MODE_FORWARD;
+}
+
+void AnimationNode::set_backward(
 	AnimationNodeInstance& p_instance, ProcessState& p_process_state, bool p_backward)
 {
 }
 
-bool AnimationNodeBlendNode::is_backward(
+bool AnimationNode::is_backward(
 	AnimationNodeInstance& p_instance, ProcessState& p_process_state) const
 {
 	return false;
 }
 
-void AnimationNodeBlendNode::set_advance_on_start(bool p_advance_on_start)
+void AnimationNode::set_advance_on_start(bool p_advance_on_start)
 {
-	advance_on_start = p_advance_on_start;
+	if (blend_data) {
+		blend_data->advance_on_start = p_advance_on_start;
+	}
 }
 
-bool AnimationNodeBlendNode::is_advance_on_start() const { return advance_on_start; }
-
-void AnimationNodeBlendNode::set_use_custom_timeline(bool p_use_custom_timeline)
+bool AnimationNode::is_advance_on_start() const
 {
-	use_custom_timeline = p_use_custom_timeline;
+	return blend_data ? blend_data->advance_on_start : false;
 }
 
-bool AnimationNodeBlendNode::is_using_custom_timeline() const { return use_custom_timeline; }
-
-void AnimationNodeBlendNode::set_timeline_length(double p_length) { timeline_length = p_length; }
-
-double AnimationNodeBlendNode::get_timeline_length() const { return timeline_length; }
-
-void AnimationNodeBlendNode::set_stretch_time_scale(bool p_stretch_time_scale)
+void AnimationNode::set_use_custom_timeline(bool p_use_custom_timeline)
 {
-	stretch_time_scale = p_stretch_time_scale;
+	if (blend_data) {
+		blend_data->use_custom_timeline = p_use_custom_timeline;
+	}
 }
 
-bool AnimationNodeBlendNode::is_stretching_time_scale() const { return stretch_time_scale; }
-
-void AnimationNodeBlendNode::set_start_offset(double p_offset) { start_offset = p_offset; }
-
-double AnimationNodeBlendNode::get_start_offset() const { return start_offset; }
-
-void AnimationNodeBlendNode::set_loop_mode(Animation::LoopMode p_loop_mode)
+bool AnimationNode::is_using_custom_timeline() const
 {
-	loop_mode = p_loop_mode;
+	return blend_data ? blend_data->use_custom_timeline : false;
 }
 
-Animation::LoopMode AnimationNodeBlendNode::get_loop_mode() const { return loop_mode; }
+void AnimationNode::set_timeline_length(double p_length)
+{
+	if (blend_data) {
+		blend_data->timeline_length = p_length;
+	}
+}
 
-void AnimationNodeBlendNode::_update_animation_cache(
+double AnimationNode::get_timeline_length() const
+{
+	return blend_data ? blend_data->timeline_length : 1.0;
+}
+
+void AnimationNode::set_stretch_time_scale(bool p_stretch_time_scale)
+{
+	if (blend_data) {
+		blend_data->stretch_time_scale = p_stretch_time_scale;
+	}
+}
+
+bool AnimationNode::is_stretching_time_scale() const
+{
+	return blend_data ? blend_data->stretch_time_scale : true;
+}
+
+void AnimationNode::set_start_offset(double p_offset)
+{
+	if (blend_data) {
+		blend_data->start_offset = p_offset;
+	}
+}
+
+double AnimationNode::get_start_offset() const
+{
+	return blend_data ? blend_data->start_offset : 0.0;
+}
+
+void AnimationNode::set_loop_mode(Animation::LoopMode p_loop_mode)
+{
+	if (blend_data) {
+		blend_data->loop_mode = p_loop_mode;
+	}
+}
+
+Animation::LoopMode AnimationNode::get_loop_mode() const
+{
+	return blend_data ? blend_data->loop_mode : Animation::LOOP_NONE;
+}
+
+void AnimationNode::_update_animation_cache(
 	AnimationTree* p_tree, AnimationNodeInstance& p_instance) const
 {
-	if (p_instance.cached_animation_version == animation_version) {
+	if (!blend_data || p_instance.cached_animation_version == blend_data->animation_version) {
 		return;
 	}
 
-	const Ref<Animation>& anim = p_tree->get_animation_or_null(animation);
+	const Ref<Animation>& anim = p_tree->get_animation_or_null(blend_data->animation);
 	if (anim.is_null()) {
 		return;
 	}
 
 	p_instance.cached_animation = anim;
-	p_instance.cached_animation_version = animation_version;
+	p_instance.cached_animation_version = blend_data->animation_version;
 }
 
-void AnimationNodeBlendNode::set_fade_in_time(double p_time) { fade_in = p_time; }
-
-double AnimationNodeBlendNode::get_fade_in_time() const { return fade_in; }
-
-void AnimationNodeBlendNode::set_fade_out_time(double p_time) { fade_out = p_time; }
-
-double AnimationNodeBlendNode::get_fade_out_time() const { return fade_out; }
-
-void AnimationNodeBlendNode::set_fade_in_curve(const Ref<Curve>& p_curve)
+void AnimationNode::set_fade_in_time(double p_time)
 {
-	fade_in_curve = p_curve;
+	if (blend_data) {
+		blend_data->fade_in = p_time;
+	}
 }
 
-Ref<Curve> AnimationNodeBlendNode::get_fade_in_curve() const { return fade_in_curve; }
-
-void AnimationNodeBlendNode::set_fade_out_curve(const Ref<Curve>& p_curve)
+double AnimationNode::get_fade_in_time() const
 {
-	fade_out_curve = p_curve;
+	return blend_data ? blend_data->fade_in : 0.0;
 }
 
-Ref<Curve> AnimationNodeBlendNode::get_fade_out_curve() const { return fade_out_curve; }
-
-void AnimationNodeBlendNode::set_auto_restart_enabled(bool p_enabled) { auto_restart = p_enabled; }
-
-void AnimationNodeBlendNode::set_auto_restart_delay(double p_time) { auto_restart_delay = p_time; }
-
-void AnimationNodeBlendNode::set_auto_restart_random_delay(double p_time)
+void AnimationNode::set_fade_out_time(double p_time)
 {
-	auto_restart_random_delay = p_time;
+	if (blend_data) {
+		blend_data->fade_out = p_time;
+	}
 }
 
-bool AnimationNodeBlendNode::is_auto_restart_enabled() const { return auto_restart; }
-
-double AnimationNodeBlendNode::get_auto_restart_delay() const { return auto_restart_delay; }
-
-double AnimationNodeBlendNode::get_auto_restart_random_delay() const
+double AnimationNode::get_fade_out_time() const
 {
-	return auto_restart_random_delay;
+	return blend_data ? blend_data->fade_out : 0.0;
 }
 
-void AnimationNodeBlendNode::set_mix_mode(MixMode p_mix) { mix = p_mix; }
+void AnimationNode::set_fade_in_curve(const Ref<Curve>& p_curve)
+{
+	if (blend_data) {
+		blend_data->fade_in_curve = p_curve;
+	}
+}
 
-AnimationNodeBlendNode::MixMode AnimationNodeBlendNode::get_mix_mode() const { return mix; }
+Ref<Curve> AnimationNode::get_fade_in_curve() const
+{
+	return blend_data ? blend_data->fade_in_curve : Ref<Curve>();
+}
 
-void AnimationNodeBlendNode::set_break_loop_at_end(bool p_enable) { break_loop_at_end = p_enable; }
+void AnimationNode::set_fade_out_curve(const Ref<Curve>& p_curve)
+{
+	if (blend_data) {
+		blend_data->fade_out_curve = p_curve;
+	}
+}
 
-bool AnimationNodeBlendNode::is_loop_broken_at_end() const { return break_loop_at_end; }
+Ref<Curve> AnimationNode::get_fade_out_curve() const
+{
+	return blend_data ? blend_data->fade_out_curve : Ref<Curve>();
+}
 
-void AnimationNodeBlendNode::set_abort_on_reset(bool p_enable) { abort_on_reset = p_enable; }
+void AnimationNode::set_auto_restart_enabled(bool p_enabled)
+{
+	if (blend_data) {
+		blend_data->auto_restart = p_enabled;
+	}
+}
 
-bool AnimationNodeBlendNode::is_aborted_on_reset() const { return abort_on_reset; }
+void AnimationNode::set_auto_restart_delay(double p_time)
+{
+	if (blend_data) {
+		blend_data->auto_restart_delay = p_time;
+	}
+}
 
-void AnimationNodeBlendNode::set_explicit_elapse(bool p_enable) { explicit_elapse = p_enable; }
+void AnimationNode::set_auto_restart_random_delay(double p_time)
+{
+	if (blend_data) {
+		blend_data->auto_restart_random_delay = p_time;
+	}
+}
 
-bool AnimationNodeBlendNode::is_explicit_elapse() const { return explicit_elapse; }
+bool AnimationNode::is_auto_restart_enabled() const
+{
+	return blend_data ? blend_data->auto_restart : false;
+}
 
-void AnimationNodeBlendNode::set_input_count(int p_inputs)
+double AnimationNode::get_auto_restart_delay() const
+{
+	return blend_data ? blend_data->auto_restart_delay : 1.0;
+}
+
+double AnimationNode::get_auto_restart_random_delay() const
+{
+	return blend_data ? blend_data->auto_restart_random_delay : 0.0;
+}
+
+void AnimationNode::set_mix_mode(MixMode p_mix)
+{
+	if (blend_data) {
+		blend_data->mix = p_mix;
+	}
+}
+
+AnimationNode::MixMode AnimationNode::get_mix_mode() const
+{
+	return blend_data ? blend_data->mix : MIX_MODE_BLEND;
+}
+
+void AnimationNode::set_break_loop_at_end(bool p_enable)
+{
+	if (blend_data) {
+		blend_data->break_loop_at_end = p_enable;
+	}
+}
+
+bool AnimationNode::is_loop_broken_at_end() const
+{
+	return blend_data ? blend_data->break_loop_at_end : false;
+}
+
+void AnimationNode::set_abort_on_reset(bool p_enable)
+{
+	if (blend_data) {
+		blend_data->abort_on_reset = p_enable;
+	}
+}
+
+bool AnimationNode::is_aborted_on_reset() const
+{
+	return blend_data ? blend_data->abort_on_reset : false;
+}
+
+void AnimationNode::set_explicit_elapse(bool p_enable)
+{
+	if (blend_data) {
+		blend_data->explicit_elapse = p_enable;
+	}
+}
+
+bool AnimationNode::is_explicit_elapse() const
+{
+	return blend_data ? blend_data->explicit_elapse : true;
+}
+
+void AnimationNode::set_input_count(int p_inputs)
 {
 	while (get_input_count() < p_inputs) {
 		add_input("state_" + itos(get_input_count()));
@@ -1065,91 +963,93 @@ void AnimationNodeBlendNode::set_input_count(int p_inputs)
 	}
 }
 
-bool AnimationNodeBlendNode::add_input(const String& p_name)
+void AnimationNode::set_input_as_auto_advance(int p_input, bool p_enable)
 {
-	if (AnimationNode::add_input(p_name)) {
-		if (node_type == NODE_TRANSITION) {
-			input_data.push_back(INPUT_RESET);
-		}
-		return true;
+	ERR_FAIL_NULL(blend_data);
+	ERR_FAIL_INDEX(p_input, (int)blend_data->input_data.size());
+	if (p_enable) {
+		blend_data->input_data[p_input] |= INPUT_AUTO_ADVANCE;
 	}
-	return false;
-}
-
-void AnimationNodeBlendNode::remove_input(int p_index)
-{
-	if (node_type == NODE_TRANSITION) {
-		input_data.remove_at(p_index);
+	else {
+		blend_data->input_data[p_input] &= ~INPUT_AUTO_ADVANCE;
 	}
-	AnimationNode::remove_input(p_index);
 }
 
-bool AnimationNodeBlendNode::set_input_name(int p_input, const String& p_name)
+bool AnimationNode::is_input_set_as_auto_advance(int p_input) const
 {
-	if (node_type == NODE_TRANSITION) {
-		return false;
+	ERR_FAIL_NULL_V(blend_data, false);
+	ERR_FAIL_INDEX_V(p_input, (int)blend_data->input_data.size(), false);
+	return (blend_data->input_data[p_input] & INPUT_AUTO_ADVANCE) != 0;
+}
+
+void AnimationNode::set_input_break_loop_at_end(int p_input, bool p_enable)
+{
+	ERR_FAIL_NULL(blend_data);
+	ERR_FAIL_INDEX(p_input, (int)blend_data->input_data.size());
+	if (p_enable) {
+		blend_data->input_data[p_input] |= INPUT_BREAK_LOOP;
 	}
-	return AnimationNode::set_input_name(p_input, p_name);
+	else {
+		blend_data->input_data[p_input] &= ~INPUT_BREAK_LOOP;
+	}
 }
 
-void AnimationNodeBlendNode::set_input_as_auto_advance(int p_input, bool p_enable)
+bool AnimationNode::is_input_loop_broken_at_end(int p_input) const
 {
-	ERR_FAIL_INDEX(p_input, (int)input_data.size());
-	if (p_enable) { input_data[p_input] |= INPUT_AUTO_ADVANCE; } else { input_data[p_input] &= ~INPUT_AUTO_ADVANCE; }
+	ERR_FAIL_NULL_V(blend_data, false);
+	ERR_FAIL_INDEX_V(p_input, (int)blend_data->input_data.size(), false);
+	return (blend_data->input_data[p_input] & INPUT_BREAK_LOOP) != 0;
 }
 
-bool AnimationNodeBlendNode::is_input_set_as_auto_advance(int p_input) const
+void AnimationNode::set_input_reset(int p_input, bool p_enable)
 {
-	ERR_FAIL_INDEX_V(p_input, (int)input_data.size(), false);
-	return (input_data[p_input] & INPUT_AUTO_ADVANCE) != 0;
+	ERR_FAIL_NULL(blend_data);
+	ERR_FAIL_INDEX(p_input, (int)blend_data->input_data.size());
+	if (p_enable) {
+		blend_data->input_data[p_input] |= INPUT_RESET;
+	}
+	else {
+		blend_data->input_data[p_input] &= ~INPUT_RESET;
+	}
 }
 
-void AnimationNodeBlendNode::set_input_break_loop_at_end(int p_input, bool p_enable)
+bool AnimationNode::is_input_reset(int p_input) const
 {
-	ERR_FAIL_INDEX(p_input, (int)input_data.size());
-	if (p_enable) { input_data[p_input] |= INPUT_BREAK_LOOP; } else { input_data[p_input] &= ~INPUT_BREAK_LOOP; }
+	ERR_FAIL_NULL_V(blend_data, true);
+	ERR_FAIL_INDEX_V(p_input, (int)blend_data->input_data.size(), true);
+	return (blend_data->input_data[p_input] & INPUT_RESET) != 0;
 }
 
-bool AnimationNodeBlendNode::is_input_loop_broken_at_end(int p_input) const
+void AnimationNode::set_xfade_time(double p_fade)
 {
-	ERR_FAIL_INDEX_V(p_input, (int)input_data.size(), false);
-	return (input_data[p_input] & INPUT_BREAK_LOOP) != 0;
+	if (blend_data) {
+		blend_data->xfade_time = p_fade;
+	}
 }
 
-void AnimationNodeBlendNode::set_input_reset(int p_input, bool p_enable)
+double AnimationNode::get_xfade_time() const
 {
-	ERR_FAIL_INDEX(p_input, (int)input_data.size());
-	if (p_enable) { input_data[p_input] |= INPUT_RESET; } else { input_data[p_input] &= ~INPUT_RESET; }
+	return blend_data ? blend_data->xfade_time : 0.0;
 }
 
-bool AnimationNodeBlendNode::is_input_reset(int p_input) const
+void AnimationNode::set_xfade_curve(const Ref<Curve>& p_curve)
 {
-	ERR_FAIL_INDEX_V(p_input, (int)input_data.size(), true);
-	return (input_data[p_input] & INPUT_RESET) != 0;
+	if (blend_data) {
+		blend_data->xfade_curve = p_curve;
+	}
 }
 
-void AnimationNodeBlendNode::set_xfade_time(double p_fade) { xfade_time = p_fade; }
-
-double AnimationNodeBlendNode::get_xfade_time() const { return xfade_time; }
-
-void AnimationNodeBlendNode::set_xfade_curve(const Ref<Curve>& p_curve) { xfade_curve = p_curve; }
-
-Ref<Curve> AnimationNodeBlendNode::get_xfade_curve() const { return xfade_curve; }
-
-void AnimationNodeBlendNode::set_allow_transition_to_self(bool p_enable)
+Ref<Curve> AnimationNode::get_xfade_curve() const
 {
-	allow_transition_to_self = p_enable;
+	return blend_data ? blend_data->xfade_curve : Ref<Curve>();
 }
 
-bool AnimationNodeBlendNode::is_allow_transition_to_self() const
+void AnimationNode::_init_blend_node_inputs()
 {
-	return allow_transition_to_self;
-}
-
-AnimationNodeBlendNode::AnimationNodeBlendNode(NodeType p_type, bool p_three_way)
-	: node_type(p_type), three_way(p_three_way)
-{
-	switch (node_type) {
+	if (!blend_data) {
+		return;
+	}
+	switch (blend_data->node_type) {
 	case NODE_ANIMATION: {
 		root_node = true;
 	} break;
@@ -1158,7 +1058,7 @@ AnimationNodeBlendNode::AnimationNodeBlendNode(NodeType p_type, bool p_three_way
 		add_input("shot");
 	} break;
 	case NODE_ADD: {
-		if (three_way) {
+		if (blend_data->three_way) {
 			add_input("-add");
 			add_input("in");
 			add_input("+add");
@@ -1169,7 +1069,7 @@ AnimationNodeBlendNode::AnimationNodeBlendNode(NodeType p_type, bool p_three_way
 		}
 	} break;
 	case NODE_BLEND: {
-		if (three_way) {
+		if (blend_data->three_way) {
 			add_input("-blend");
 			add_input("in");
 			add_input("+blend");
@@ -1195,71 +1095,47 @@ AnimationNodeBlendNode::AnimationNodeBlendNode(NodeType p_type, bool p_three_way
 	}
 }
 
-Ref<AnimationNode> AnimationNodeBlendTree::get_node(const String& p_name) const
-{
-	const Node* node = nodes.getptr(p_name);
-	ERR_FAIL_NULL_V(node, Ref<AnimationNode>());
-	return node->first;
-}
+// --- KIND_BLEND_TREE & KIND_STATE_MACHINE shared and dedicated methods ---
 
-void AnimationNodeBlendTree::set_node_position(const String& p_node, const Vector2& p_position)
+void AnimationNode::_child_node_changed(const String& p_node)
 {
-	ERR_FAIL_COND(!nodes.has(p_node));
-	nodes[p_node].second.first = p_position;
-}
-
-Vector2 AnimationNodeBlendTree::get_node_position(const String& p_node) const
-{
-	ERR_FAIL_COND_V(!nodes.has(p_node), Vector2());
-	return nodes[p_node].second.first;
-}
-
-void AnimationNodeBlendTree::get_child_nodes(LocalVector<ChildNode>* r_child_nodes)
-{
-	for (const KeyValue<String, Node>& E : nodes) {
-		r_child_nodes->push_back(ChildNode(E.key, E.value.first));
+	if (tree_data && tree_data->nodes.has(p_node)) {
+		tree_data->nodes[p_node].connections.resize(tree_data->nodes[p_node].node->get_input_count());
+		emit_changed();
 	}
 }
 
-bool AnimationNodeBlendTree::has_node(const String& p_name) const { return nodes.has(p_name); }
-
-const LocalVector<String>* AnimationNodeBlendTree::get_node_connection_array(
-	const String& p_name) const
+const LocalVector<String>* AnimationNode::get_node_connection_array(const String& p_name) const
 {
-	const Node* node = nodes.getptr(p_name);
+	ERR_FAIL_NULL_V(tree_data, nullptr);
+	const BlendTreeData::TreeNodeEntry* node = tree_data->nodes.getptr(p_name);
 	ERR_FAIL_NULL_V(node, nullptr);
-	return &node->second.second;
+	return &node->connections;
 }
 
-AnimationNodeBlendTree::ConnectionError AnimationNodeBlendTree::can_connect_node(
+AnimationNode::ConnectionError AnimationNode::can_connect_node(
 	const String& p_input_node, int p_input_index, const String& p_output_node) const
 {
-	if (!nodes.has(p_output_node) || p_output_node == SceneString(output)) {
+	ERR_FAIL_NULL_V(tree_data, CONNECTION_ERROR_NO_INPUT);
+	if (!tree_data->nodes.has(p_output_node) || p_output_node == SceneString(output)) {
 		return CONNECTION_ERROR_NO_OUTPUT;
 	}
-
-	if (!nodes.has(p_input_node)) {
+	if (!tree_data->nodes.has(p_input_node)) {
 		return CONNECTION_ERROR_NO_INPUT;
 	}
-
 	if (p_input_node == p_output_node) {
 		return CONNECTION_ERROR_SAME_NODE;
 	}
-
-	Ref<AnimationNode> input = nodes[p_input_node].first;
-
-	if (p_input_index < 0 || p_input_index >= (int)nodes[p_input_node].second.second.size()) {
+	if (p_input_index < 0 ||
+		p_input_index >= (int)tree_data->nodes[p_input_node].connections.size()) {
 		return CONNECTION_ERROR_NO_INPUT_INDEX;
 	}
-
-	if (nodes[p_input_node].second.second[p_input_index] != String()) {
+	if (tree_data->nodes[p_input_node].connections[p_input_index] != String()) {
 		return CONNECTION_ERROR_CONNECTION_EXISTS;
 	}
-
-	for (const KeyValue<String, Node>& E : nodes) {
-		for (uint32_t i = 0; i < E.value.second.second.size(); i++) {
-			const String output = E.value.second.second[i];
-			if (output == p_output_node) {
+	for (const KeyValue<String, BlendTreeData::TreeNodeEntry>& E : tree_data->nodes) {
+		for (uint32_t i = 0; i < E.value.connections.size(); i++) {
+			if (E.value.connections[i] == p_output_node) {
 				return CONNECTION_ERROR_CONNECTION_EXISTS;
 			}
 		}
@@ -1267,129 +1143,38 @@ AnimationNodeBlendTree::ConnectionError AnimationNodeBlendTree::can_connect_node
 	return CONNECTION_OK;
 }
 
-String AnimationNodeBlendTree::get_caption() const { return "BlendTree"; }
-
-AnimationNode::NodeTimeInfo AnimationNodeBlendTree::_process(ProcessState& p_process_state,
-	AnimationNodeInstance& p_instance, const AnimationMixer::PlaybackInfo& p_playback_info,
-	bool p_test_only)
+void AnimationNode::connect_node(
+	const String& p_input_node, int p_input_index, const String& p_output_node)
 {
-	const Ref<AnimationNodeBlendNode> output = nodes[SceneString(output)].first;
-	ERR_FAIL_COND_V(
-		output.is_null() || output->get_node_type() != AnimationNodeBlendNode::NODE_OUTPUT,
-		NodeTimeInfo());
-
-	AnimationMixer::PlaybackInfo pi = p_playback_info;
-	std::get<7>(pi) = 1.0;
-
-	AnimationNodeInstance& output_instance =
-		p_instance.get_child_instance_by_path(SceneString(output));
-	return _blend_node(p_process_state, p_instance, output_instance, pi, FILTER_IGNORE, true,
-		p_test_only, nullptr);
+	ERR_FAIL_NULL(tree_data);
+	ConnectionError err = can_connect_node(p_input_node, p_input_index, p_output_node);
+	ERR_FAIL_COND(err != CONNECTION_OK);
+	tree_data->nodes[p_input_node].connections[p_input_index] = p_output_node;
+	emit_changed();
 }
 
-LocalVector<String> AnimationNodeBlendTree::get_node_list() const
+void AnimationNode::disconnect_node(const String& p_node, int p_input_index)
 {
-	LocalVector<String> list;
-	list.reserve(nodes.size());
-	for (const KeyValue<String, Node>& E : nodes) {
-		list.push_back(E.key);
+	ERR_FAIL_NULL(tree_data);
+	ERR_FAIL_COND(!tree_data->nodes.has(p_node));
+	ERR_FAIL_INDEX(p_input_index, (int)tree_data->nodes[p_node].connections.size());
+	tree_data->nodes[p_node].connections[p_input_index] = String();
+	emit_changed();
+}
+
+void AnimationNode::_initialize_node_tree()
+{
+	if (!tree_data) {
+		return;
 	}
-	list.sort();
-	return list;
+	Ref<AnimationNode> output;
+	output.instantiate(NODE_OUTPUT);
+	BlendTreeData::TreeNodeEntry n;
+	n.node = output;
+	n.position = Vector2(300, 150);
+	n.connections.resize(1);
+	tree_data->nodes[SceneString(output)] = std::move(n);
 }
-
-void AnimationNodeBlendTree::set_graph_offset(const Vector2& p_graph_offset)
-{
-	graph_offset = p_graph_offset;
-}
-
-Vector2 AnimationNodeBlendTree::get_graph_offset() const { return graph_offset; }
-
-Ref<AnimationNode> AnimationNodeBlendTree::get_child_by_name(const String& p_name) const
-{
-	return get_node(p_name);
-}
-
-void AnimationNodeBlendTree::_tree_changed() { AnimationNode::_tree_changed(); }
-
-void AnimationNodeBlendTree::validate_node(
-	const AnimationTree* p_tree, const String& p_path) const
-{
-	AnimationNode::validate_node(p_tree, p_path);
-
-	// Validate output connection.
-	{
-		const LocalVector<String>* output_connections =
-			get_node_connection_array(SceneString(output));
-		const String& node_name = output_connections->operator[](0);
-
-		if (const Node* child_node = nodes.getptr(node_name); !child_node) {
-			add_validation_error(p_tree, String(p_path) + SceneString(output) + "/",
-				RTR("Nothing connected to output."));
-		}
-	}
-
-	// Rest of children.
-	for (const KeyValue<String, Node>& E : nodes) {
-		const Node& child = E.value;
-
-		// Skip output node, already validated.
-		if (E.key == SceneString(output)) {
-			continue;
-		}
-
-		for (uint32_t input = 0; input < child.second.second.size(); input++) {
-			const String& connected_node_name = child.second.second[input];
-			if (const Node* connected_to = nodes.getptr(connected_node_name); !connected_to) {
-				String path = String(p_path) + String(E.key) + "/";
-				add_validation_error(p_tree, path, "Nothing connected to", input);
-			}
-		}
-	}
-}
-
-#ifdef TOOLS_ENABLED
-void AnimationNodeBlendTree::get_argument_options(
-	const String& p_function, int p_idx, List<String>* r_options) const
-{
-	const String pf = p_function;
-	bool add_node_options = false;
-	if (p_idx == 0) {
-		add_node_options =
-			(pf == "get_node" || pf == "has_node" || pf == "rename_node" || pf == "remove_node" ||
-				pf == "set_node_position" || pf == "get_node_position" || pf == "connect_node" ||
-				pf == "disconnect_node");
-	}
-	else if (p_idx == 2) {
-		add_node_options = (pf == "connect_node" || pf == "disconnect_node");
-	}
-	if (add_node_options) {
-		for (const KeyValue<String, Node>& E : nodes) {
-			r_options->push_back(String(E.key).quote());
-		}
-	}
-	AnimationNode::get_argument_options(p_function, p_idx, r_options);
-}
-#endif
-
-void AnimationNodeBlendTree::_initialize_node_tree()
-{
-	Ref<AnimationNodeBlendNode> output;
-	output.instantiate(AnimationNodeBlendNode::NODE_OUTPUT);
-	Node n;
-	n.first = output;
-	n.second.first = Vector2(300, 150);
-	n.second.second.resize(1);
-	nodes[SceneString(output)] = std::move(n);
-}
-
-AnimationNodeBlendTree::AnimationNodeBlendTree()
-{
-	root_node = true;
-	_initialize_node_tree();
-}
-
-void AnimationNodeBlendTree::reset_state() {}
 
 #include "servers/display/display_server.hh"
 #include "servers/display/display_server.hh"
@@ -1461,111 +1246,9 @@ public:
 	AnimationNodeStateMachineTransition();
 };
 
-class AnimationNodeStateMachinePlayback;
-
-class AnimationNodeStateMachine final : public AnimationNode
-{
-public:
-	enum StateMachineType
-	{
-		STATE_MACHINE_TYPE_ROOT,
-		STATE_MACHINE_TYPE_NESTED,
-		STATE_MACHINE_TYPE_GROUPED,
-	};
-
-private:
-	friend class AnimationNodeStateMachinePlayback;
-
-	StateMachineType state_machine_type = STATE_MACHINE_TYPE_ROOT;
-
-	using State = Pair<Ref<AnimationNode>, Vector2>;
-
-	HashMap<String, State> states;
-	bool allow_transition_to_self = false;
-	bool reset_ends = false;
-
-	String playback = "playback";
-
-	Vector2 graph_offset;
-	bool _can_connect(const String& p_name);
-
-protected:
-	bool _check_advance_condition(const Ref<AnimationNodeStateMachine> p_state_machine,
-		const Ref<AnimationNodeStateMachineTransition> p_transition) const;
-
-	virtual void _tree_changed() override;
-
-	virtual void reset_state() override;
-
-public:
-	virtual void validate_node(
-		const AnimationTree* p_tree, const String& p_path) const override;
-
-	virtual bool is_parameter_read_only(const String& p_parameter) const override;
-
-	void add_node(
-		const String& p_name, Ref<AnimationNode> p_node, const Vector2& p_position = Vector2());
-	void replace_node(const String& p_name, Ref<AnimationNode> p_node);
-	Ref<AnimationNode> get_node(const String& p_name) const;
-	void remove_node(const String& p_name);
-	void rename_node(const String& p_name, const String& p_new_name);
-	bool has_node(const String& p_name) const;
-	String get_node_name(const Ref<AnimationNode>& p_node) const;
-	LocalVector<String> get_node_list() const;
-
-	void set_node_position(const String& p_name, const Vector2& p_position);
-	Vector2 get_node_position(const String& p_name) const;
-
-	virtual void get_child_nodes(LocalVector<ChildNode>* r_child_nodes) override;
-
-	bool has_transition(const String& p_from, const String& p_to) const;
-	bool has_transition_from(const String& p_from) const;
-	bool has_transition_to(const String& p_to) const;
-	int find_transition(const String& p_from, const String& p_to) const;
-	Vector<int> find_transition_from(const String& p_from) const;
-	Vector<int> find_transition_to(const String& p_to) const;
-	Ref<AnimationNodeStateMachineTransition> get_transition(int p_transition) const;
-	String get_transition_from(int p_transition) const;
-	String get_transition_to(int p_transition) const;
-	int get_transition_count() const;
-	bool is_transition_across_group(int p_transition) const;
-	void remove_transition_by_index(const int p_transition);
-	void remove_transition(const String& p_from, const String& p_to);
-
-	void set_state_machine_type(StateMachineType p_state_machine_type);
-	StateMachineType get_state_machine_type() const;
-
-	void set_allow_transition_to_self(bool p_enable);
-	bool is_allow_transition_to_self() const;
-
-	void set_reset_ends(bool p_enable);
-	bool are_ends_reset() const;
-
-	bool can_edit_node(const String& p_name) const;
-
-	void set_graph_offset(const Vector2& p_offset);
-	Vector2 get_graph_offset() const;
-
-	virtual NodeTimeInfo _process(ProcessState& p_process_state, AnimationNodeInstance& p_instance,
-		const AnimationMixer::PlaybackInfo& p_playback_info, bool p_test_only = false) override;
-	virtual String get_caption() const override;
-
-	virtual Ref<AnimationNode> get_child_by_name(const String& p_name) const override;
-
-#ifdef TOOLS_ENABLED
-	virtual void get_argument_options(
-		const String& p_function, int p_idx, List<String>* r_options) const override;
-#endif
-
-	Vector<String> get_nodes_with_transitions_from(const String& p_node) const;
-	Vector<String> get_nodes_with_transitions_to(const String& p_node) const;
-
-	AnimationNodeStateMachine();
-};
-
 class AnimationNodeStateMachinePlayback : public Resource
 {
-	friend class AnimationNodeStateMachine;
+	friend class AnimationNode;
 
 
 
@@ -1785,7 +1468,7 @@ void AnimationNodeStateMachinePlayback::_set_current(AnimationNode::ProcessState
 
 	AnimationTree* tree = std::get<0>(p_process_state);
 	Ref<AnimationNodeStateMachine> anodesm = p_state_machine->find_node_by_path(current);
-	if (anodesm.is_null()) {
+	if (anodesm.is_null() || anodesm->get_kind() != AnimationNode::KIND_STATE_MACHINE) {
 		group_start_transition = Ref<AnimationNodeStateMachineTransition>();
 		group_end_transition = Ref<AnimationNodeStateMachineTransition>();
 		_signal_state_change(tree, current, true);
@@ -1953,8 +1636,8 @@ float AnimationNodeStateMachinePlayback::get_fading_pos() const { return fading_
 
 bool _is_grouped_state_machine(const Ref<AnimationNodeStateMachine> p_node)
 {
-	return p_node.is_valid() && p_node->get_state_machine_type() ==
-									AnimationNodeStateMachine::STATE_MACHINE_TYPE_GROUPED;
+	return p_node.is_valid() && p_node->get_kind() == AnimationNode::KIND_STATE_MACHINE &&
+		   p_node->get_state_machine_type() == AnimationNodeStateMachine::STATE_MACHINE_TYPE_GROUPED;
 }
 
 void AnimationNodeStateMachinePlayback::_clear_fading(AnimationNode::ProcessState& p_process_state,
@@ -1995,8 +1678,8 @@ String AnimationNodeStateMachinePlayback::_validate_path(
 	}
 	String target = p_path;
 	Ref<AnimationNodeStateMachine> anodesm = p_state_machine->find_node_by_path(target);
-	while (anodesm.is_valid() && anodesm->get_state_machine_type() ==
-									 AnimationNodeStateMachine::STATE_MACHINE_TYPE_GROUPED) {
+	while (anodesm.is_valid() && anodesm->get_kind() == AnimationNode::KIND_STATE_MACHINE &&
+		   anodesm->get_state_machine_type() == AnimationNodeStateMachine::STATE_MACHINE_TYPE_GROUPED) {
 		Vector<int> indices = anodesm->find_transition_from(SceneString(Start));
 		if (indices.size()) {
 			target =
@@ -2038,7 +1721,7 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 
 	// Check seek to 0 (means reset) by parent AnimationNode.
 	if (Math::is_zero_approx(p_time) && p_seek && !p_is_external_seeking) {
-		if (p_state_machine->state_machine_type !=
+		if (p_state_machine->get_state_machine_type() !=
 				AnimationNodeStateMachine::STATE_MACHINE_TYPE_NESTED ||
 			is_end() || !playing) {
 			// Restart state machine.
@@ -2086,7 +1769,7 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 			_start_children(tree, p_state_machine, start_target, p_test_only);
 		}
 		// Teleport to start.
-		if (p_state_machine->states.has(start_request)) {
+		if (p_state_machine->has_node(start_request)) {
 			_start(p_process_state, p_state_machine);
 		}
 		else {
@@ -2115,7 +1798,7 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 		}
 		else {
 			// Can't travel, then teleport.
-			if (p_state_machine->states.has(temp_travel_request)) {
+			if (p_state_machine->has_node(temp_travel_request)) {
 				path.clear();
 				if (current != temp_travel_request || reset_request_on_teleport) {
 					_set_current(p_process_state, p_state_machine, temp_travel_request);
@@ -2153,7 +1836,7 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 	}
 
 	// Check current node existence.
-	if (!p_state_machine->states.has(current)) {
+	if (!p_state_machine->has_node(current)) {
 		playing = false; // Current does not exist.
 		_set_current(p_process_state, p_state_machine, String());
 		return AnimationNode::NodeTimeInfo();
@@ -2173,7 +1856,7 @@ AnimationNode::NodeTimeInfo AnimationNodeStateMachinePlayback::_process(
 	// Calc blend amount by cross-fade.
 	float fade_blend = 1.0;
 	if (fading_time && fading_from != String()) {
-		if (!p_state_machine->states.has(fading_from)) {
+		if (!p_state_machine->has_node(fading_from)) {
 			fading_from = String();
 		}
 		else {
@@ -2335,6 +2018,9 @@ Ref<AnimationNodeStateMachine> AnimationNodeStateMachinePlayback::_get_parent_st
 	String anodesm_path = String("/").join(split);
 	Ref<AnimationNodeStateMachine> anodesm =
 		!anodesm_path.size() ? root : root->find_node_by_path(anodesm_path);
+	if (anodesm.is_valid() && anodesm->get_kind() != AnimationNode::KIND_STATE_MACHINE) {
+		anodesm.unref();
+	}
 	ERR_FAIL_COND_V_MSG(anodesm.is_null(), Ref<AnimationNodeStateMachine>(),
 		"Can't get state machine with path: " + anodesm_path);
 	return anodesm;
@@ -2368,257 +2054,327 @@ AnimationNodeStateMachinePlayback::AnimationNodeStateMachinePlayback()
 
 ///////////////////////////////////////////////////////
 
-bool AnimationNodeStateMachine::is_parameter_read_only(const String& p_parameter) const
+void AnimationNode::add_node(
+	const String& p_name, const Ref<AnimationNode>& p_node, const Vector2& p_position)
 {
-	if (AnimationNode::is_parameter_read_only(p_parameter)) {
-		return true;
-	}
+	ERR_FAIL_COND(p_node.is_null());
+	ERR_FAIL_COND(String(p_name).contains_char('/'));
 
-	if (p_parameter == playback) {
-		return true;
+	if (kind == KIND_BLEND_TREE && tree_data) {
+		ERR_FAIL_COND(tree_data->nodes.has(p_name));
+		BlendTreeData::TreeNodeEntry entry;
+		entry.node = p_node;
+		entry.position = p_position;
+		entry.connections.resize(p_node->get_input_count());
+		tree_data->nodes[p_name] = std::move(entry);
+		_add_node(p_node);
+		emit_changed();
+		_tree_changed();
+	}
+	else if (kind == KIND_STATE_MACHINE && sm_data) {
+		ERR_FAIL_COND(sm_data->states.has(p_name));
+		StateMachineData::StateEntry state_new;
+		state_new.node = p_node;
+		state_new.position = p_position;
+		sm_data->states[p_name] = state_new;
+		_add_node(p_node);
+		emit_changed();
+		_tree_changed();
+	}
+}
+
+void AnimationNode::replace_node(const String& p_name, Ref<AnimationNode> p_node)
+{
+	ERR_FAIL_NULL(sm_data);
+	ERR_FAIL_COND(!sm_data->states.has(p_name));
+	ERR_FAIL_COND(p_node.is_null());
+	ERR_FAIL_COND(String(p_name).contains_char('/'));
+
+	if (sm_data->states[p_name].node.is_valid()) {
+		_remove_node(sm_data->states[p_name].node);
+	}
+	sm_data->states[p_name].node = p_node;
+	_add_node(p_node);
+	emit_changed();
+	_tree_changed();
+}
+
+void AnimationNode::remove_node(const String& p_name)
+{
+	if (kind == KIND_BLEND_TREE && tree_data) {
+		ERR_FAIL_COND(!tree_data->nodes.has(p_name));
+		ERR_FAIL_COND(p_name == SceneString(output));
+		if (tree_data->nodes[p_name].node.is_valid()) {
+			_remove_node(tree_data->nodes[p_name].node);
+		}
+		for (KeyValue<String, BlendTreeData::TreeNodeEntry>& E : tree_data->nodes) {
+			for (uint32_t i = 0; i < E.value.connections.size(); i++) {
+				if (E.value.connections[i] == p_name) {
+					E.value.connections[i] = String();
+				}
+			}
+		}
+		tree_data->nodes.erase(p_name);
+		emit_changed();
+		_tree_changed();
+	}
+	else if (kind == KIND_STATE_MACHINE && sm_data) {
+		ERR_FAIL_COND(!sm_data->states.has(p_name));
+		ERR_FAIL_COND(p_name == SceneString(Start) || p_name == SceneString(End));
+		if (sm_data->states[p_name].node.is_valid()) {
+			_remove_node(sm_data->states[p_name].node);
+		}
+		sm_data->states.erase(p_name);
+		emit_changed();
+		_tree_changed();
+	}
+}
+
+void AnimationNode::rename_node(const String& p_name, const String& p_new_name)
+{
+	ERR_FAIL_COND(String(p_new_name).contains_char('/'));
+	if (p_name == p_new_name) {
+		return;
+	}
+	if (kind == KIND_BLEND_TREE && tree_data) {
+		ERR_FAIL_COND(!tree_data->nodes.has(p_name));
+		ERR_FAIL_COND(tree_data->nodes.has(p_new_name));
+		ERR_FAIL_COND(p_name == SceneString(output));
+		BlendTreeData::TreeNodeEntry entry = std::move(tree_data->nodes[p_name]);
+		tree_data->nodes.erase(p_name);
+		tree_data->nodes[p_new_name] = std::move(entry);
+		for (KeyValue<String, BlendTreeData::TreeNodeEntry>& E : tree_data->nodes) {
+			for (uint32_t i = 0; i < E.value.connections.size(); i++) {
+				if (E.value.connections[i] == p_name) {
+					E.value.connections[i] = p_new_name;
+				}
+			}
+		}
+		emit_changed();
+		_tree_changed();
+	}
+	else if (kind == KIND_STATE_MACHINE && sm_data) {
+		ERR_FAIL_COND(!sm_data->states.has(p_name));
+		ERR_FAIL_COND(sm_data->states.has(p_new_name));
+		ERR_FAIL_COND(p_name == SceneString(Start) || p_name == SceneString(End));
+		StateMachineData::StateEntry entry = sm_data->states[p_name];
+		sm_data->states.erase(p_name);
+		sm_data->states[p_new_name] = entry;
+		emit_changed();
+		_tree_changed();
+	}
+}
+
+void AnimationNode::set_state_machine_type(StateMachineType p_state_machine_type)
+{
+	if (sm_data) {
+		sm_data->state_machine_type = p_state_machine_type;
+	}
+}
+
+AnimationNode::StateMachineType AnimationNode::get_state_machine_type() const
+{
+	return sm_data ? sm_data->state_machine_type : STATE_MACHINE_TYPE_ROOT;
+}
+
+void AnimationNode::set_allow_transition_to_self(bool p_enable)
+{
+	if (kind == KIND_BLEND_NODE && blend_data) {
+		blend_data->allow_transition_to_self = p_enable;
+	}
+	else if (kind == KIND_STATE_MACHINE && sm_data) {
+		sm_data->allow_transition_to_self = p_enable;
+	}
+}
+
+bool AnimationNode::is_allow_transition_to_self() const
+{
+	if (kind == KIND_BLEND_NODE && blend_data) {
+		return blend_data->allow_transition_to_self;
+	}
+	if (kind == KIND_STATE_MACHINE && sm_data) {
+		return sm_data->allow_transition_to_self;
 	}
 	return false;
 }
 
-void AnimationNodeStateMachine::add_node(
-	const String& p_name, Ref<AnimationNode> p_node, const Vector2& p_position)
+void AnimationNode::set_reset_ends(bool p_enable)
 {
-	ERR_FAIL_COND(states.has(p_name));
-	ERR_FAIL_COND(p_node.is_null());
-	ERR_FAIL_COND(String(p_name).contains_char('/'));
-
-	State state_new;
-	state_new.first = p_node;
-	state_new.second = p_position;
-
-	states[p_name] = state_new;
-
-	_add_node(p_node);
-	emit_changed();
-	_tree_changed();
+	if (sm_data) {
+		sm_data->reset_ends = p_enable;
+	}
 }
 
-void AnimationNodeStateMachine::replace_node(const String& p_name, Ref<AnimationNode> p_node)
+bool AnimationNode::are_ends_reset() const
 {
-	ERR_FAIL_COND(states.has(p_name) == false);
-	ERR_FAIL_COND(p_node.is_null());
-	ERR_FAIL_COND(String(p_name).contains_char('/'));
+	return sm_data ? sm_data->reset_ends : false;
+}
 
-	{
-		Ref<AnimationNode> node = states[p_name].first;
-		if (node.is_valid()) {
-			_remove_node(node);
+Ref<AnimationNode> AnimationNode::get_node(const String& p_name) const
+{
+	if (kind == KIND_BLEND_TREE && tree_data) {
+		const BlendTreeData::TreeNodeEntry* node = tree_data->nodes.getptr(p_name);
+		ERR_FAIL_NULL_V(node, Ref<AnimationNode>());
+		return node->node;
+	}
+	if (kind == KIND_STATE_MACHINE && sm_data) {
+		ERR_FAIL_COND_V_EDMSG(!sm_data->states.has(p_name), Ref<AnimationNode>(),
+			String(p_name) + " is not found current state.");
+		return sm_data->states[p_name].node;
+	}
+	return Ref<AnimationNode>();
+}
+
+String AnimationNode::get_node_name(const Ref<AnimationNode>& p_node) const
+{
+	if (sm_data) {
+		for (const KeyValue<String, StateMachineData::StateEntry>& E : sm_data->states) {
+			if (E.value.node == p_node) {
+				return E.key;
+			}
 		}
 	}
-
-	states[p_name].first = p_node;
-
-	_add_node(p_node);
-	emit_changed();
-	_tree_changed();
-}
-
-AnimationNodeStateMachine::StateMachineType
-AnimationNodeStateMachine::get_state_machine_type() const
-{
-	return state_machine_type;
-}
-
-void AnimationNodeStateMachine::set_allow_transition_to_self(bool p_enable)
-{
-	allow_transition_to_self = p_enable;
-}
-
-bool AnimationNodeStateMachine::is_allow_transition_to_self() const
-{
-	return allow_transition_to_self;
-}
-
-void AnimationNodeStateMachine::set_reset_ends(bool p_enable) { reset_ends = p_enable; }
-
-bool AnimationNodeStateMachine::are_ends_reset() const { return reset_ends; }
-
-Ref<AnimationNode> AnimationNodeStateMachine::get_node(const String& p_name) const
-{
-	ERR_FAIL_COND_V_EDMSG(
-		!states.has(p_name), Ref<AnimationNode>(), String(p_name) + " is not found current state.");
-
-	return states[p_name].first;
-}
-
-String AnimationNodeStateMachine::get_node_name(const Ref<AnimationNode>& p_node) const
-{
-	for (const KeyValue<String, State>& E : states) {
-		if (E.value.first == p_node) {
-			return E.key;
-		}
-	}
-
 	ERR_FAIL_V(String());
 }
 
-void AnimationNodeStateMachine::get_child_nodes(LocalVector<ChildNode>* r_child_nodes)
+bool AnimationNode::has_node(const String& p_name) const
 {
-	Vector<String> nodes;
-
-	for (const KeyValue<String, State>& E : states) {
-		nodes.push_back(E.key);
+	if (kind == KIND_BLEND_TREE && tree_data) {
+		return tree_data->nodes.has(p_name);
 	}
-
-	nodes.sort();
-
-	for (int i = 0; i < nodes.size(); i++) {
-		r_child_nodes->push_back(ChildNode(nodes[i], states[nodes[i]].first));
+	if (kind == KIND_STATE_MACHINE && sm_data) {
+		return sm_data->states.has(p_name);
 	}
+	return false;
 }
 
-bool AnimationNodeStateMachine::has_node(const String& p_name) const
+LocalVector<String> AnimationNode::get_node_list() const
 {
-	return states.has(p_name);
-}
-
-LocalVector<String> AnimationNodeStateMachine::get_node_list() const
-{
-	LocalVector<String> nodes;
-	nodes.reserve(states.size());
-	for (const KeyValue<String, State>& E : states) {
-		nodes.push_back(E.key);
+	LocalVector<String> list;
+	if (kind == KIND_BLEND_TREE && tree_data) {
+		list.reserve(tree_data->nodes.size());
+		for (const KeyValue<String, BlendTreeData::TreeNodeEntry>& E : tree_data->nodes) {
+			list.push_back(E.key);
+		}
+		list.sort();
 	}
-	nodes.sort();
-	return nodes;
+	else if (kind == KIND_STATE_MACHINE && sm_data) {
+		list.reserve(sm_data->states.size());
+		for (const KeyValue<String, StateMachineData::StateEntry>& E : sm_data->states) {
+			list.push_back(E.key);
+		}
+		list.sort();
+	}
+	return list;
 }
 
-bool AnimationNodeStateMachine::has_transition(const String&, const String&) const { return false; }
-bool AnimationNodeStateMachine::has_transition_from(const String&) const { return false; }
-bool AnimationNodeStateMachine::has_transition_to(const String&) const { return false; }
-int AnimationNodeStateMachine::find_transition(const String&, const String&) const { return -1; }
-Vector<int> AnimationNodeStateMachine::find_transition_from(const String&) const { return Vector<int>(); }
-Vector<int> AnimationNodeStateMachine::find_transition_to(const String&) const { return Vector<int>(); }
-bool AnimationNodeStateMachine::_can_connect(const String& p_name) { return states.has(p_name); }
-Ref<AnimationNodeStateMachineTransition> AnimationNodeStateMachine::get_transition(int p_transition) const
+bool AnimationNode::has_transition(const String&, const String&) const { return false; }
+bool AnimationNode::has_transition_from(const String&) const { return false; }
+bool AnimationNode::has_transition_to(const String&) const { return false; }
+int AnimationNode::find_transition(const String&, const String&) const { return -1; }
+Vector<int> AnimationNode::find_transition_from(const String&) const { return Vector<int>(); }
+Vector<int> AnimationNode::find_transition_to(const String&) const { return Vector<int>(); }
+bool AnimationNode::_can_connect(const String& p_name) { return sm_data && sm_data->states.has(p_name); }
+bool AnimationNode::_check_advance_condition(const Ref<AnimationNode>,
+	const Ref<AnimationNodeStateMachineTransition>) const
+{
+	return false;
+}
+
+Ref<AnimationNodeStateMachineTransition> AnimationNode::get_transition(int p_transition) const
 {
 	ERR_FAIL_INDEX_V(p_transition, 0, Ref<AnimationNodeStateMachineTransition>());
 	return Ref<AnimationNodeStateMachineTransition>();
 }
-String AnimationNodeStateMachine::get_transition_from(int p_transition) const { ERR_FAIL_INDEX_V(p_transition, 0, String()); return String(); }
-String AnimationNodeStateMachine::get_transition_to(int p_transition) const { ERR_FAIL_INDEX_V(p_transition, 0, String()); return String(); }
-bool AnimationNodeStateMachine::is_transition_across_group(int p_transition) const { ERR_FAIL_INDEX_V(p_transition, 0, false); return false; }
-int AnimationNodeStateMachine::get_transition_count() const { return 0; }
-void AnimationNodeStateMachine::remove_transition(const String&, const String&) {}
+String AnimationNode::get_transition_from(int p_transition) const { ERR_FAIL_INDEX_V(p_transition, 0, String()); return String(); }
+String AnimationNode::get_transition_to(int p_transition) const { ERR_FAIL_INDEX_V(p_transition, 0, String()); return String(); }
+bool AnimationNode::is_transition_across_group(int p_transition) const { ERR_FAIL_INDEX_V(p_transition, 0, false); return false; }
+int AnimationNode::get_transition_count() const { return 0; }
+void AnimationNode::remove_transition(const String&, const String&) {}
+void AnimationNode::remove_transition_by_index(int) {}
 
-void AnimationNodeStateMachine::set_graph_offset(const Vector2& p_offset)
+void AnimationNode::set_graph_offset(const Vector2& p_offset)
 {
-	graph_offset = p_offset;
-}
-
-Vector2 AnimationNodeStateMachine::get_graph_offset() const { return graph_offset; }
-
-String AnimationNodeStateMachine::get_caption() const { return "StateMachine"; }
-
-Ref<AnimationNode> AnimationNodeStateMachine::get_child_by_name(const String& p_name) const
-{
-	return get_node(p_name);
-}
-
-void AnimationNodeStateMachine::reset_state()
-{
-	states.clear();
-	playback = "playback";
-	graph_offset = Vector2();
-
-	Ref<AnimationNode> s;
-	s.instantiate();
-	s->set_endpoint_type(AnimationNode::ENDPOINT_START);
-	State start;
-	start.first = s;
-	start.second = Vector2(200, 100);
-	states[SceneString(Start)] = start;
-
-	Ref<AnimationNode> e;
-	e.instantiate();
-	e->set_endpoint_type(AnimationNode::ENDPOINT_END);
-	State end;
-	end.first = e;
-	end.second = Vector2(900, 100);
-	states[SceneString(End)] = end;
-
-	emit_changed();
-	_tree_changed();
-}
-
-void AnimationNodeStateMachine::set_node_position(
-	const String& p_name, const Vector2& p_position)
-{
-	ERR_FAIL_COND(!states.has(p_name));
-	states[p_name].second = p_position;
-}
-
-Vector2 AnimationNodeStateMachine::get_node_position(const String& p_name) const
-{
-	ERR_FAIL_COND_V(!states.has(p_name), Vector2());
-	return states[p_name].second;
-}
-
-void AnimationNodeStateMachine::_tree_changed()
-{
-	emit_changed();
-	AnimationNode::_tree_changed();
-}
-
-#ifdef TOOLS_ENABLED
-void AnimationNodeStateMachine::get_argument_options(
-	const String& p_function, int p_idx, List<String>* r_options) const
-{
-	const String pf = p_function;
-	bool add_state_options = false;
-	if (p_idx == 0) {
-		add_state_options =
-			(pf == "get_node" || pf == "has_node" || pf == "rename_node" || pf == "remove_node" ||
-				pf == "replace_node" || pf == "set_node_position" || pf == "get_node_position");
+	if (kind == KIND_BLEND_TREE && tree_data) {
+		tree_data->graph_offset = p_offset;
 	}
-	else if (p_idx <= 1) {
-		add_state_options =
-			(pf == "has_transition" || pf == "add_transition" || pf == "remove_transition");
+	else if (kind == KIND_STATE_MACHINE && sm_data) {
+		sm_data->graph_offset = p_offset;
 	}
-	if (add_state_options) {
-		for (const KeyValue<String, State>& E : states) {
-			r_options->push_back(String(E.key).quote());
-		}
-	}
-	AnimationNode::get_argument_options(p_function, p_idx, r_options);
 }
-#endif
 
-Vector<String> AnimationNodeStateMachine::get_nodes_with_transitions_from(const String&) const { return Vector<String>(); }
-Vector<String> AnimationNodeStateMachine::get_nodes_with_transitions_to(const String&) const { return Vector<String>(); }
-
-AnimationNodeStateMachine::AnimationNodeStateMachine()
+Vector2 AnimationNode::get_graph_offset() const
 {
-	root_node = true;
-
-	Ref<AnimationNode> s;
-	s.instantiate();
-	s->set_endpoint_type(AnimationNode::ENDPOINT_START);
-	State start;
-	start.first = s;
-	start.second = Vector2(200, 100);
-	states[SceneString(Start)] = start;
-
-	Ref<AnimationNode> e;
-	e.instantiate();
-	e->set_endpoint_type(AnimationNode::ENDPOINT_END);
-	State end;
-	end.first = e;
-	end.second = Vector2(900, 100);
-	states[SceneString(End)] = end;
+	if (kind == KIND_BLEND_TREE && tree_data) {
+		return tree_data->graph_offset;
+	}
+	if (kind == KIND_STATE_MACHINE && sm_data) {
+		return sm_data->graph_offset;
+	}
+	return Vector2();
 }
+
+void AnimationNode::reset_state()
+{
+	if (kind == KIND_STATE_MACHINE && sm_data) {
+		sm_data->states.clear();
+		sm_data->playback = "playback";
+		sm_data->graph_offset = Vector2();
+
+		Ref<AnimationNode> s;
+		s.instantiate(KIND_BASE);
+		s->set_endpoint_type(ENDPOINT_START);
+		StateMachineData::StateEntry start;
+		start.node = s;
+		start.position = Vector2(200, 100);
+		sm_data->states[SceneString(Start)] = start;
+
+		Ref<AnimationNode> e;
+		e.instantiate(KIND_BASE);
+		e->set_endpoint_type(ENDPOINT_END);
+		StateMachineData::StateEntry end;
+		end.node = e;
+		end.position = Vector2(900, 100);
+		sm_data->states[SceneString(End)] = end;
+
+		emit_changed();
+		_tree_changed();
+	}
+}
+
+void AnimationNode::set_node_position(const String& p_name, const Vector2& p_position)
+{
+	if (kind == KIND_BLEND_TREE && tree_data) {
+		ERR_FAIL_COND(!tree_data->nodes.has(p_name));
+		tree_data->nodes[p_name].position = p_position;
+	}
+	else if (kind == KIND_STATE_MACHINE && sm_data) {
+		ERR_FAIL_COND(!sm_data->states.has(p_name));
+		sm_data->states[p_name].position = p_position;
+	}
+}
+
+Vector2 AnimationNode::get_node_position(const String& p_name) const
+{
+	if (kind == KIND_BLEND_TREE && tree_data) {
+		ERR_FAIL_COND_V(!tree_data->nodes.has(p_name), Vector2());
+		return tree_data->nodes[p_name].position;
+	}
+	if (kind == KIND_STATE_MACHINE && sm_data) {
+		ERR_FAIL_COND_V(!sm_data->states.has(p_name), Vector2());
+		return sm_data->states[p_name].position;
+	}
+	return Vector2();
+}
+
+Vector<String> AnimationNode::get_nodes_with_transitions_from(const String&) const { return Vector<String>(); }
+Vector<String> AnimationNode::get_nodes_with_transitions_to(const String&) const { return Vector<String>(); }
+bool AnimationNode::can_edit_node(String const&) const { return true; }
 
 void AnimationNodeStateMachinePlayback::_signal_state_change(
 	AnimationTree*, String const&, bool)
 {
 }
-
-void AnimationNodeStateMachine::remove_transition_by_index(int) {}
 
 void AnimationNodeStateMachinePlayback::_start_children(
 	AnimationTree*, AnimationNodeStateMachine*, String const&, bool)
@@ -2641,20 +2397,6 @@ Ref<AnimationNodeStateMachinePlayback> AnimationNodeStateMachinePlayback::_get_p
 void AnimationNodeStateMachinePlayback::_clear_path_children(
 	AnimationNode::ProcessState&, AnimationTree*, AnimationNodeStateMachine*, bool)
 {
-}
-
-bool AnimationNodeStateMachine::can_edit_node(String const&) const { return true; }
-
-void AnimationNodeStateMachine::validate_node(
-	const AnimationTree* p_tree, const String& p_node) const
-{
-}
-
-AnimationNode::NodeTimeInfo AnimationNodeStateMachine::_process(
-	AnimationNode::ProcessState& r_process_state, AnimationNodeInstance& p_instance,
-	const AnimationMixer::PlaybackInfo& p_playback_info, bool p_test_only)
-{
-	return AnimationNode::NodeTimeInfo();
 }
 
 #include "servers/display/display_server.hh"
@@ -3940,7 +3682,7 @@ RootMotionView::RootMotionView()
 	if (Engine::is_editor_hint()) {
 		set_process_internal(true);
 	}
-	immediate.instantiate();
+	immediate.instantiate(Mesh::KIND_IMMEDIATE);
 	set_base(immediate->get_rid());
 }
 
@@ -4877,7 +4619,86 @@ bool AnimationNode::is_parameter_read_only(const String& p_parameter) const
 		return true;
 	}
 
+	if (kind == KIND_BLEND_NODE && blend_data) {
+		if (blend_data->node_type == NODE_ONESHOT) {
+			return p_parameter == blend_data->active || p_parameter == blend_data->internal_active;
+		}
+		if (blend_data->node_type == NODE_TRANSITION) {
+			return p_parameter == blend_data->current_state ||
+				   p_parameter == blend_data->current_index;
+		}
+	}
+	else if (kind == KIND_STATE_MACHINE && sm_data) {
+		return p_parameter == sm_data->playback;
+	}
+
 	return false;
+}
+
+void AnimationNode::validate_node(const AnimationTree* p_tree, const String& p_path) const
+{
+	switch (kind) {
+	case KIND_BLEND_NODE: {
+		if (blend_data && blend_data->node_type == NODE_ANIMATION) {
+			const Ref<Animation>& animation_resource =
+				p_tree->get_animation_or_null(blend_data->animation);
+			if (animation_resource.is_null()) {
+				add_validation_error(p_tree, p_path,
+					vformat(RTR("Animation '%s' not found."), blend_data->animation));
+			}
+		}
+	} break;
+	case KIND_BLEND_TREE: {
+		if (!tree_data) {
+			break;
+		}
+		const LocalVector<String>* output_connections =
+			get_node_connection_array(SceneString(output));
+		if (output_connections && output_connections->size() > 0) {
+			const String& node_name = (*output_connections)[0];
+			if (!tree_data->nodes.getptr(node_name)) {
+				add_validation_error(p_tree, String(p_path) + SceneString(output) + "/",
+					RTR("Nothing connected to output."));
+			}
+		}
+		for (const KeyValue<String, BlendTreeData::TreeNodeEntry>& E : tree_data->nodes) {
+			if (E.key == SceneString(output)) {
+				continue;
+			}
+			for (uint32_t input = 0; input < E.value.connections.size(); input++) {
+				const String& connected_node_name = E.value.connections[input];
+				if (!tree_data->nodes.getptr(connected_node_name)) {
+					String path = String(p_path) + String(E.key) + "/";
+					add_validation_error(p_tree, path, "Nothing connected to", input);
+				}
+			}
+		}
+	} break;
+	case KIND_BLEND_SPACE_1D:
+	case KIND_BLEND_SPACE_2D: {
+		if (!space_data) {
+			break;
+		}
+		if (kind == KIND_BLEND_SPACE_1D) {
+			if (get_blend_point_count() == 0) {
+				add_validation_error(p_tree, p_path, RTR(k_blend_space_err_no_point));
+			}
+		}
+		else {
+			const_cast<AnimationNode*>(this)->_update_triangles();
+			if (get_triangle_count() == 0) {
+				add_validation_error(p_tree, p_path, RTR(k_blend_space_err_no_triangle));
+			}
+		}
+		const_cast<AnimationNode*>(this)->_check_can_sync();
+		if (space_data->is_contain_invalid_point) {
+			add_validation_error(p_tree, p_path, RTR(k_blend_space_err_invalid_point));
+		}
+	} break;
+	case KIND_BASE:
+	case KIND_STATE_MACHINE:
+		break;
+	}
 }
 
 void AnimationNode::blend_animation(ProcessState& p_process_state,
@@ -5057,10 +4878,85 @@ AnimationNode::NodeTimeInfo AnimationNode::_blend_node(ProcessState& p_process_s
 	return p_other.resource->_pre_process(p_process_state, p_other, p_playback_info, p_test_only);
 }
 
-void AnimationNode::get_child_nodes(LocalVector<ChildNode>* r_child_nodes) {}
+void AnimationNode::get_child_nodes(LocalVector<ChildNode>* r_child_nodes)
+{
+	if (!r_child_nodes) {
+		return;
+	}
+	switch (kind) {
+	case KIND_BLEND_TREE: {
+		if (tree_data) {
+			for (const KeyValue<String, BlendTreeData::TreeNodeEntry>& E : tree_data->nodes) {
+				r_child_nodes->push_back(ChildNode(E.key, E.value.node));
+			}
+		}
+	} break;
+	case KIND_BLEND_SPACE_1D:
+	case KIND_BLEND_SPACE_2D: {
+		if (space_data) {
+			for (int i = 0; i < space_data->blend_points_used; i++) {
+				r_child_nodes->push_back(ChildNode(
+					space_data->blend_points[i].name, space_data->blend_points[i].node));
+			}
+		}
+	} break;
+	case KIND_STATE_MACHINE: {
+		if (sm_data) {
+			Vector<String> nodes;
+			for (const KeyValue<String, StateMachineData::StateEntry>& E : sm_data->states) {
+				nodes.push_back(E.key);
+			}
+			nodes.sort();
+			for (int i = 0; i < nodes.size(); i++) {
+				r_child_nodes->push_back(ChildNode(nodes[i], sm_data->states[nodes[i]].node));
+			}
+		}
+	} break;
+	case KIND_BASE:
+	case KIND_BLEND_NODE:
+		break;
+	}
+}
 
 String AnimationNode::get_caption() const
 {
+	switch (kind) {
+	case KIND_BLEND_NODE: {
+		if (!blend_data) {
+			return "Node";
+		}
+		switch (blend_data->node_type) {
+		case NODE_ANIMATION:
+			return "Animation";
+		case NODE_ONESHOT:
+			return "OneShot";
+		case NODE_ADD:
+			return blend_data->three_way ? "Add3" : "Add2";
+		case NODE_BLEND:
+			return blend_data->three_way ? "Blend3" : "Blend2";
+		case NODE_SUB:
+			return "Sub2";
+		case NODE_TIME_SCALE:
+			return "TimeScale";
+		case NODE_TIME_SEEK:
+			return "TimeSeek";
+		case NODE_TRANSITION:
+			return "Transition";
+		case NODE_OUTPUT:
+			return "Output";
+		}
+	} break;
+	case KIND_BLEND_TREE:
+		return "BlendTree";
+	case KIND_BLEND_SPACE_1D:
+		return "BlendSpace1D";
+	case KIND_BLEND_SPACE_2D:
+		return "BlendSpace2D";
+	case KIND_STATE_MACHINE:
+		return "StateMachine";
+	case KIND_BASE:
+		break;
+	}
 	if (endpoint_type == ENDPOINT_START) {
 		return "Start";
 	}
@@ -5070,19 +4966,50 @@ String AnimationNode::get_caption() const
 	return "Node";
 }
 
-void AnimationNode::set_use_sync(bool p_sync) { sync = p_sync; }
+void AnimationNode::set_use_sync(bool p_sync)
+{
+	if ((kind == KIND_BLEND_SPACE_1D || kind == KIND_BLEND_SPACE_2D) && space_data) {
+		space_data->sync_mode = p_sync ? SYNC_MODE_INDEPENDENT : SYNC_MODE_NONE;
+		return;
+	}
+	sync = p_sync;
+}
 
-bool AnimationNode::is_using_sync() const { return sync; }
+bool AnimationNode::is_using_sync() const
+{
+	if ((kind == KIND_BLEND_SPACE_1D || kind == KIND_BLEND_SPACE_2D) && space_data) {
+		return space_data->sync_mode != SYNC_MODE_NONE;
+	}
+	return sync;
+}
+
+bool AnimationNode::add_input(const String& p_name)
+{
+	ERR_FAIL_COND_V(p_name.contains_char('.') || p_name.contains_char('/'), false);
+	inputs.push_back(p_name);
+	if (kind == KIND_BLEND_NODE && blend_data && blend_data->node_type == NODE_TRANSITION) {
+		blend_data->input_data.push_back(INPUT_RESET);
+	}
+	emit_changed();
+	return true;
+}
 
 void AnimationNode::remove_input(int p_index)
 {
 	ERR_FAIL_INDEX(p_index, (int64_t)inputs.size());
+	if (kind == KIND_BLEND_NODE && blend_data && blend_data->node_type == NODE_TRANSITION &&
+		p_index < (int)blend_data->input_data.size()) {
+		blend_data->input_data.remove_at(p_index);
+	}
 	inputs.remove_at(p_index);
 	emit_changed();
 }
 
 bool AnimationNode::set_input_name(int p_input, const String& p_name)
 {
+	if (kind == KIND_BLEND_NODE && blend_data && blend_data->node_type == NODE_TRANSITION) {
+		return false;
+	}
 	ERR_FAIL_INDEX_V(p_input, (int64_t)inputs.size(), false);
 	ERR_FAIL_COND_V(p_name.contains_char('.') || p_name.contains_char('/'), false);
 	inputs[p_input] = p_name;
@@ -5114,9 +5041,40 @@ AnimationNode::NodeTimeInfo AnimationNode::_process(ProcessState& p_process_stat
 	AnimationNodeInstance& p_instance, const AnimationMixer::PlaybackInfo& p_playback_info,
 	bool p_test_only)
 {
-	double r_ret = 0.0;
+	switch (kind) {
+	case KIND_BLEND_NODE: {
+		if (blend_data && blend_data->node_type == NODE_OUTPUT) {
+			AnimationMixer::PlaybackInfo pi = p_playback_info;
+			std::get<7>(pi) = 1.0;
+			return blend_input(
+				p_process_state, p_instance, 0, pi, FILTER_IGNORE, true, p_test_only);
+		}
+		return NodeTimeInfo();
+	}
+	case KIND_BLEND_TREE: {
+		ERR_FAIL_NULL_V(tree_data, NodeTimeInfo());
+		const Ref<AnimationNode> output = tree_data->nodes[SceneString(output)].node;
+		ERR_FAIL_COND_V(output.is_null() || output->get_kind() != KIND_BLEND_NODE ||
+							output->get_node_type() != NODE_OUTPUT,
+			NodeTimeInfo());
+
+		AnimationMixer::PlaybackInfo pi = p_playback_info;
+		std::get<7>(pi) = 1.0;
+
+		AnimationNodeInstance& output_instance =
+			p_instance.get_child_instance_by_path(SceneString(output));
+		return _blend_node(p_process_state, p_instance, output_instance, pi, FILTER_IGNORE, true,
+			p_test_only, nullptr);
+	}
+	case KIND_BLEND_SPACE_1D:
+	case KIND_BLEND_SPACE_2D:
+	case KIND_STATE_MACHINE:
+		return NodeTimeInfo();
+	case KIND_BASE:
+		break;
+	}
 	NodeTimeInfo nti;
-	std::get<2>(nti) = r_ret;
+	std::get<2>(nti) = 0.0;
 	return nti;
 }
 
@@ -5257,7 +5215,82 @@ double AnimationNode::blend_input_ex(int p_input, double p_time, bool p_seek,
 
 #endif
 
-AnimationNode::AnimationNode() {}
+AnimationNode::AnimationNode(Kind p_kind) : kind(p_kind)
+{
+	switch (kind) {
+	case KIND_BASE:
+		break;
+	case KIND_BLEND_NODE: {
+		blend_data = memnew(BlendNodeData);
+		_init_blend_node_inputs();
+	} break;
+	case KIND_BLEND_TREE: {
+		tree_data = memnew(BlendTreeData);
+		root_node = true;
+		_initialize_node_tree();
+	} break;
+	case KIND_BLEND_SPACE_1D:
+	case KIND_BLEND_SPACE_2D: {
+		space_data = memnew(BlendSpaceData);
+		root_node = true;
+	} break;
+	case KIND_STATE_MACHINE: {
+		sm_data = memnew(StateMachineData);
+		root_node = true;
+
+		Ref<AnimationNode> s;
+		s.instantiate(KIND_BASE);
+		s->set_endpoint_type(ENDPOINT_START);
+		StateMachineData::StateEntry start;
+		start.node = s;
+		start.position = Vector2(200, 100);
+		sm_data->states[SceneString(Start)] = start;
+
+		Ref<AnimationNode> e;
+		e.instantiate(KIND_BASE);
+		e->set_endpoint_type(ENDPOINT_END);
+		StateMachineData::StateEntry end;
+		end.node = e;
+		end.position = Vector2(900, 100);
+		sm_data->states[SceneString(End)] = end;
+	} break;
+	}
+}
+
+AnimationNode::AnimationNode(NodeType p_type, bool p_three_way) : kind(KIND_BLEND_NODE)
+{
+	blend_data = memnew(BlendNodeData);
+	blend_data->node_type = p_type;
+	blend_data->three_way = p_three_way;
+	_init_blend_node_inputs();
+}
+
+AnimationNode::AnimationNode(Dimension p_dimension)
+	: kind(p_dimension == DIMENSION_2D ? KIND_BLEND_SPACE_2D : KIND_BLEND_SPACE_1D)
+{
+	space_data = memnew(BlendSpaceData);
+	root_node = true;
+}
+
+AnimationNode::~AnimationNode()
+{
+	if (blend_data) {
+		memdelete(blend_data);
+		blend_data = nullptr;
+	}
+	if (tree_data) {
+		memdelete(tree_data);
+		tree_data = nullptr;
+	}
+	if (space_data) {
+		memdelete(space_data);
+		space_data = nullptr;
+	}
+	if (sm_data) {
+		memdelete(sm_data);
+		sm_data = nullptr;
+	}
+}
 
 void AnimationTree::set_root_animation_node(const Ref<AnimationNode>& p_animation_node)
 {
@@ -5452,20 +5485,61 @@ AnimationTree::AnimationTree()
 
 AnimationTree::~AnimationTree() {}
 
-bool AnimationNode::has_filter() const { return false; }
+bool AnimationNode::has_filter() const
+{
+	if (kind == KIND_BLEND_NODE && blend_data) {
+		switch (blend_data->node_type) {
+		case NODE_ONESHOT:
+		case NODE_ADD:
+		case NODE_SUB:
+			return true;
+		case NODE_BLEND:
+			return !blend_data->three_way;
+		case NODE_ANIMATION:
+		case NODE_TIME_SCALE:
+		case NODE_TIME_SEEK:
+		case NODE_TRANSITION:
+		case NODE_OUTPUT:
+			return false;
+		}
+	}
+	return false;
+}
 
 Ref<AnimationNode> AnimationNode::get_child_by_name(const String& p_name) const
 {
+	switch (kind) {
+	case KIND_BLEND_TREE:
+	case KIND_STATE_MACHINE:
+		return get_node(p_name);
+	case KIND_BLEND_SPACE_1D:
+	case KIND_BLEND_SPACE_2D: {
+		int point_index = find_blend_point_by_name(p_name);
+		if (point_index != -1) {
+			return get_blend_point_node(point_index);
+		}
+		return Ref<AnimationNode>();
+	}
+	case KIND_BASE:
+	case KIND_BLEND_NODE:
+		break;
+	}
 	return Ref<AnimationNode>();
 }
 
-void AnimationNode::_tree_changed() {}
+void AnimationNode::_tree_changed()
+{
+	if (kind == KIND_BLEND_SPACE_1D || kind == KIND_BLEND_SPACE_2D) {
+		_check_can_sync();
+	}
+	else if (kind == KIND_STATE_MACHINE) {
+		emit_changed();
+	}
+}
 
 void AnimationNode::_add_node(const Ref<AnimationNode>& p_node) {}
 
 void AnimationNode::_remove_node(const Ref<AnimationNode>& p_node) {}
-
-bool AnimationNode::add_input(const String& p_name) { return true; }
 
 uint32_t AnimationTree::_get_libraries_property_usage() const { return 0; }
 
@@ -5483,10 +5557,53 @@ AnimationNode::NodeTimeInfo AnimationNode::_pre_process(
 	return AnimationNode::NodeTimeInfo();
 }
 
+#ifdef TOOLS_ENABLED
 void AnimationNode::get_argument_options(
-	String const&, int, List<String, DefaultAllocator>*) const
+	const String& p_function, int p_idx, List<String>* r_options) const
 {
+	if (!r_options) {
+		return;
+	}
+	if (kind == KIND_BLEND_TREE && tree_data) {
+		bool add_node_options = false;
+		if (p_idx == 0) {
+			add_node_options =
+				(p_function == "get_node" || p_function == "has_node" ||
+					p_function == "rename_node" || p_function == "remove_node" ||
+					p_function == "set_node_position" || p_function == "get_node_position" ||
+					p_function == "connect_node" || p_function == "disconnect_node");
+		}
+		else if (p_idx == 2) {
+			add_node_options = (p_function == "connect_node" || p_function == "disconnect_node");
+		}
+		if (add_node_options) {
+			for (const KeyValue<String, BlendTreeData::TreeNodeEntry>& E : tree_data->nodes) {
+				r_options->push_back(String(E.key).quote());
+			}
+		}
+	}
+	else if (kind == KIND_STATE_MACHINE && sm_data) {
+		bool add_state_options = false;
+		if (p_idx == 0) {
+			add_state_options =
+				(p_function == "get_node" || p_function == "has_node" ||
+					p_function == "rename_node" || p_function == "remove_node" ||
+					p_function == "replace_node" || p_function == "set_node_position" ||
+					p_function == "get_node_position");
+		}
+		else if (p_idx <= 1) {
+			add_state_options = (p_function == "has_transition" ||
+								 p_function == "add_transition" ||
+								 p_function == "remove_transition");
+		}
+		if (add_state_options) {
+			for (const KeyValue<String, StateMachineData::StateEntry>& E : sm_data->states) {
+				r_options->push_back(String(E.key).quote());
+			}
+		}
+	}
 }
+#endif
 
 
 #include "servers/display/display_server.hh"
@@ -6108,7 +6225,7 @@ GraphNode* GraphEdit::get_element_frame(const String& p_attached_graph_element)
 		return nullptr;
 	}
 	Node* parent = get_node_or_null(NodePath(linked_parent_map[p_attached_graph_element]));
-	GraphNode* frame = dynamic_cast<GraphNode*>(parent);
+	GraphNode* frame = node_as_graph_node(parent);
 	return (frame && frame->is_frame()) ? frame : nullptr;
 }
 
@@ -6763,6 +6880,7 @@ Control::FocusMode GraphNode::get_slots_focus_mode() const { return slots_focus_
 
 GraphNode::GraphNode(Mode p_mode) : mode(p_mode)
 {
+	node_type_flags |= NODE_FLAG_GRAPH_NODE;
 	if (mode != MODE_ELEMENT) {
 		titlebar_hbox = Control::create_hbox();
 		titlebar_hbox->set_h_size_flags(SIZE_EXPAND_FILL);

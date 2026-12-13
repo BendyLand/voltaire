@@ -5812,7 +5812,7 @@ Error MIDIDriverWinMidi::open()
 
 		if (open_res == MMSYSERR_NOERROR) {
 			midiInStart(midi_in);
-			std::get<6>(*MIDIDriver::data).push_back((void*)midi_in);
+			MIDIDriver::data->winmidi_inputs.push_back((void*)midi_in);
 			if (caps_res == MMSYSERR_NOERROR) {
 				MIDIDriver::add_connected_input(caps.szPname);
 			}
@@ -5842,12 +5842,12 @@ void MIDIDriverWinMidi::close()
 		return;
 	}
 
-	for (int i = 0; i < std::get<6>(*MIDIDriver::data).size(); i++) {
-		HMIDIIN midi_in = (HMIDIIN)std::get<6>(*MIDIDriver::data)[i];
+	for (int i = 0; i < MIDIDriver::data->winmidi_inputs.size(); i++) {
+		HMIDIIN midi_in = (HMIDIIN)MIDIDriver::data->winmidi_inputs[i];
 		midiInStop(midi_in);
 		midiInClose(midi_in);
 	}
-	std::get<6>(*MIDIDriver::data).clear();
+	MIDIDriver::data->winmidi_inputs.clear();
 	MIDIDriver::clear_connected_inputs();
 }
 

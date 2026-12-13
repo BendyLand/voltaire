@@ -3321,7 +3321,19 @@ enum PackSourceType
 
 namespace PackedData
 {
-	using PackedFile = std::tuple<String, uint64_t, uint64_t, std::array<uint8_t, 16>, PackSourceType, bool, bool, bool, String>;
+	// Plain C metadata entry describing a single file or delta patch inside a loaded PCK/ZIP/dir pack.
+	struct PackedFile
+	{
+		String pack;
+		uint64_t offset = 0; // If offset is ZERO, the file was ERASED.
+		uint64_t size = 0;
+		uint8_t md5[16] = {};
+		PackSourceType src = PACK_SOURCE_PCK;
+		bool encrypted = false;
+		bool bundle = false;
+		bool delta = false;
+		String salt;
+	};
 	struct PackedDir
 	{
 		PackedDir* parent = nullptr;
@@ -3335,7 +3347,15 @@ namespace PackedData
 	{
 		return PathMD5(*((const uint64_t*)&p_buf[0]), *((const uint64_t*)&p_buf[8]));
 	}
-	using Data = std::tuple<HashMap<PathMD5, PackedFile>, HashMap<PathMD5, Vector<PackedFile>>, Vector<PackSourceType>, PackedDir*, bool>;
+	// Plain C singleton state for virtual packed resource filesystems and delta patches.
+	struct Data
+	{
+		HashMap<PathMD5, PackedFile> files;
+		HashMap<PathMD5, Vector<PackedFile>> delta_patches;
+		Vector<PackSourceType> sources;
+		PackedDir* root = nullptr;
+		bool disabled = false;
+	};
 
 	inline Data* data = nullptr;
 	void _free_packed_dirs(PackedDir* p_dir);
@@ -3369,11 +3389,11 @@ namespace PackedData
 	inline void set_disabled(bool p_disabled)
 	{
 		if (data != nullptr) {
-			std::get<4>(*data) = p_disabled;
+			data->disabled = p_disabled;
 		}
 	}
 
-	_FORCE_INLINE_ bool is_disabled() { return data != nullptr ? std::get<4>(*data) : true; }
+	_FORCE_INLINE_ bool is_disabled() { return data != nullptr ? data->disabled : true; }
 
 	Error add_pack(const String& p_path, bool p_replace_files, uint64_t p_offset,
 		const Vector<uint8_t>& p_decryption_key = Vector<uint8_t>());
@@ -3473,14 +3493,14 @@ int64_t PackedData::get_size(const String& p_path)
 		return -1;
 	}
 	HashMap<PathMD5, PackedFile>::Iterator E =
-		std::get<0>(*data).find(_get_simplified_path(p_path));
+		data->files.find(_get_simplified_path(p_path));
 	if (!E) {
 		return -1; // File not found.
 	}
-	if (std::get<1>(E->value) == 0) {
+	if (E->value.offset == 0) {
 		return -1; // File was erased.
 	}
-	return std::get<2>(E->value);
+	return E->value.size;
 }
 
 Ref<FileAccess> PackedData::try_open_path(
@@ -3490,17 +3510,17 @@ Ref<FileAccess> PackedData::try_open_path(
 		return nullptr;
 	}
 	HashMap<PathMD5, PackedFile>::Iterator E =
-		std::get<0>(*data).find(_get_simplified_path(p_path));
+		data->files.find(_get_simplified_path(p_path));
 	if (!E) {
 		return nullptr; // Not found.
 	}
 
-	return pack_source_get_file(std::get<4>(E->value), p_path, &E->value, p_decryption_key);
+	return pack_source_get_file(E->value.src, p_path, &E->value, p_decryption_key);
 }
 
 bool PackedData::has_path(const String& p_path)
 {
-	return data != nullptr && std::get<0>(*data).has(_get_simplified_path(p_path));
+	return data != nullptr && data->files.has(_get_simplified_path(p_path));
 }
 
 bool PackedData::has_directory(const String& p_path)

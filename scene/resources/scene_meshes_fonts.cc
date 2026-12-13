@@ -293,7 +293,7 @@ Size2i Mesh::get_lightmap_size_hint() const { return lightmap_size_hint; }
 Ref<Resource> Mesh::create_placeholder() const
 {
 	Ref<PlaceholderMesh> placeholder;
-	placeholder.instantiate();
+	placeholder.instantiate(KIND_PLACEHOLDER);
 	placeholder->set_aabb(get_aabb());
 	return placeholder;
 }
@@ -345,11 +345,123 @@ Vector<Ref<Shape3D>> Mesh::convex_decompose(
 }
 #endif // PHYSICS_3D_DISABLED
 
-int Mesh::get_builtin_bind_pose_count() const { return 0; }
+int Mesh::get_builtin_bind_pose_count() const
+{
+	if (kind == KIND_PRIMITIVE && prim_data) {
+		switch (prim_data->mesh_type) {
+		case MESH_TUBE_TRAIL:
+		case MESH_RIBBON_TRAIL:
+			return prim_data->trail_sections + 1;
+		default:
+			return 0;
+		}
+	}
+	return 0;
+}
 
-Transform3D Mesh::get_builtin_bind_pose(int p_index) const { return Transform3D(); }
+Transform3D Mesh::get_builtin_bind_pose(int p_index) const
+{
+	if (kind == KIND_PRIMITIVE && prim_data) {
+		switch (prim_data->mesh_type) {
+		case MESH_TUBE_TRAIL:
+		case MESH_RIBBON_TRAIL: {
+			float depth = prim_data->trail_section_length * prim_data->trail_sections;
+			Transform3D xform;
+			xform.origin.y = depth / 2.0f - prim_data->trail_section_length * float(p_index);
+			xform.origin.y = -xform.origin.y; // bind is an inverse transform, so negate y
+			return xform;
+		}
+		default:
+			return Transform3D();
+		}
+	}
+	return Transform3D();
+}
 
-Mesh::Mesh() {}
+Mesh::Mesh(Kind p_kind) : kind(p_kind)
+{
+	switch (kind) {
+	case KIND_ARRAY: {
+		array_data = memnew(ArrayData);
+	} break;
+	case KIND_PRIMITIVE: {
+		prim_data = memnew(PrimitiveData);
+		if (Renderer::data) {
+			prim_data->mesh = Renderer::mesh_create();
+		}
+		_apply_mesh_type_defaults(MESH_BOX);
+	} break;
+	case KIND_IMMEDIATE: {
+		imm_data = memnew(ImmediateData);
+		if (Renderer::data) {
+			imm_data->mesh = Renderer::mesh_create();
+		}
+	} break;
+	case KIND_PLACEHOLDER: {
+		placeholder_data = memnew(PlaceholderData);
+		if (Renderer::data) {
+			placeholder_data->rid = Renderer::mesh_create();
+		}
+	} break;
+	}
+}
+
+Mesh::Mesh(MeshType p_primitive_type) : kind(KIND_PRIMITIVE)
+{
+	prim_data = memnew(PrimitiveData);
+	if (Renderer::data) {
+		prim_data->mesh = Renderer::mesh_create();
+	}
+	_apply_mesh_type_defaults(p_primitive_type);
+}
+
+Mesh::~Mesh()
+{
+	if (array_data) {
+		if (array_data->mesh.is_valid() && Renderer::data) {
+			Renderer::free_rid(array_data->mesh);
+		}
+		memdelete(array_data);
+		array_data = nullptr;
+	}
+	if (placeholder_data) {
+		if (placeholder_data->rid.is_valid() && Renderer::data) {
+			Renderer::free_rid(placeholder_data->rid);
+		}
+		memdelete(placeholder_data);
+		placeholder_data = nullptr;
+	}
+	if (imm_data) {
+		if (imm_data->mesh.is_valid() && Renderer::data) {
+			Renderer::free_rid(imm_data->mesh);
+		}
+		memdelete(imm_data);
+		imm_data = nullptr;
+	}
+	if (prim_data) {
+		if (prim_data->mesh.is_valid() && Renderer::data) {
+			Renderer::free_rid(prim_data->mesh);
+			prim_data->mesh = RID();
+		}
+		if (prim_data->text_state) {
+			if ((prim_data->text_state->lines_rid.size() > 0 ||
+					prim_data->text_state->text_rid.is_valid()) &&
+				(TS != nullptr)) {
+				for (int i = 0; i < prim_data->text_state->lines_rid.size(); i++) {
+					TS->free_rid(prim_data->text_state->lines_rid[i]);
+				}
+				if (prim_data->text_state->text_rid.is_valid()) {
+					TS->free_rid(prim_data->text_state->text_rid);
+				}
+			}
+			prim_data->text_state->lines_rid.clear();
+			memdelete(prim_data->text_state);
+			prim_data->text_state = nullptr;
+		}
+		memdelete(prim_data);
+		prim_data = nullptr;
+	}
+}
 
 enum OldArrayType
 {
@@ -762,273 +874,518 @@ void _fix_array_compatibility(const Vector<uint8_t>& p_src, uint64_t p_old_forma
 	}
 }
 
-void ArrayMesh::_set_blend_shape_names(const PackedStringArray& p_names)
+void Mesh::_set_blend_shape_names(const PackedStringArray& p_names)
 {
-	ERR_FAIL_COND(surfaces.size() > 0);
+	ERR_FAIL_NULL(array_data);
+	ERR_FAIL_COND(array_data->surfaces.size() > 0);
 
-	blend_shapes.resize(p_names.size());
+	array_data->blend_shapes.resize(p_names.size());
 	for (int i = 0; i < p_names.size(); i++) {
-		blend_shapes.write[i] = p_names[i];
+		array_data->blend_shapes.write[i] = p_names[i];
 	}
 
-	if (mesh.is_valid()) {
-		Renderer::mesh_set_blend_shape_count(mesh, blend_shapes.size());
+	if (array_data->mesh.is_valid()) {
+		Renderer::mesh_set_blend_shape_count(array_data->mesh, array_data->blend_shapes.size());
 	}
 }
 
-PackedStringArray ArrayMesh::_get_blend_shape_names() const
+PackedStringArray Mesh::_get_blend_shape_names() const
 {
 	PackedStringArray sarr;
-	sarr.resize(blend_shapes.size());
-	for (int i = 0; i < blend_shapes.size(); i++) {
-		sarr.write[i] = blend_shapes[i];
+	if (!array_data) {
+		return sarr;
+	}
+	sarr.resize(array_data->blend_shapes.size());
+	for (int i = 0; i < array_data->blend_shapes.size(); i++) {
+		sarr.write[i] = array_data->blend_shapes[i];
 	}
 	return sarr;
 }
 
-void ArrayMesh::_create_if_empty() const
+void Mesh::_create_if_empty() const
 {
-	if (!mesh.is_valid()) {
-		mesh = Renderer::mesh_create();
-		Renderer::mesh_set_blend_shape_mode(mesh, (RSE::BlendShapeMode)blend_shape_mode);
-		Renderer::mesh_set_blend_shape_count(mesh, blend_shapes.size());
-		Renderer::mesh_set_path(mesh, get_path());
+	if (array_data && !array_data->mesh.is_valid()) {
+		array_data->mesh = Renderer::mesh_create();
+		Renderer::mesh_set_blend_shape_mode(
+			array_data->mesh, (RSE::BlendShapeMode)array_data->blend_shape_mode);
+		Renderer::mesh_set_blend_shape_count(array_data->mesh, array_data->blend_shapes.size());
+		Renderer::mesh_set_path(array_data->mesh, get_path());
 	}
 }
 
-void ArrayMesh::reset_state()
+void Mesh::reset_state()
 {
-	clear_surfaces();
-	clear_blend_shapes();
-
-	aabb = AABB();
-	blend_shape_mode = BLEND_SHAPE_MODE_RELATIVE;
-	custom_aabb = AABB();
+	if (kind == KIND_ARRAY && array_data) {
+		clear_surfaces();
+		clear_blend_shapes();
+		array_data->aabb = AABB();
+		array_data->blend_shape_mode = BLEND_SHAPE_MODE_RELATIVE;
+		array_data->custom_aabb = AABB();
+	}
 }
 
-void ArrayMesh::_recompute_aabb()
-{
-	// regenerate AABB
-	aabb = AABB();
+void Mesh::reload_from_file() {}
 
-	for (int i = 0; i < surfaces.size(); i++) {
+void Mesh::_recompute_aabb()
+{
+	if (!array_data) {
+		return;
+	}
+	array_data->aabb = AABB();
+	for (int i = 0; i < array_data->surfaces.size(); i++) {
 		if (i == 0) {
-			aabb = std::get<5>(surfaces[i]);
+			array_data->aabb = array_data->surfaces[i].aabb;
 		}
 		else {
-			aabb.merge_with(std::get<5>(surfaces[i]));
+			array_data->aabb.merge_with(array_data->surfaces[i].aabb);
 		}
 	}
 }
 
-int ArrayMesh::get_surface_count() const { return surfaces.size(); }
-
-void ArrayMesh::add_blend_shape(const String& p_name)
+int Mesh::get_surface_count() const
 {
-	ERR_FAIL_COND_MSG(
-		surfaces.size(), "Can't add a shape key count if surfaces are already created.");
+	switch (kind) {
+	case KIND_ARRAY:
+		return array_data ? array_data->surfaces.size() : 0;
+	case KIND_PRIMITIVE:
+		if (!prim_data) {
+			return 0;
+		}
+		if (prim_data->pending_request) {
+			_update_primitive();
+		}
+		return 1;
+	case KIND_IMMEDIATE:
+		return imm_data ? imm_data->surfaces.size() : 0;
+	case KIND_PLACEHOLDER:
+		return 0;
+	}
+	return 0;
+}
+
+void Mesh::add_blend_shape(const String& p_name)
+{
+	ERR_FAIL_NULL(array_data);
+	ERR_FAIL_COND_MSG(array_data->surfaces.size(),
+		"Can't add a shape key count if surfaces are already created.");
 
 	String shape_name = p_name;
-
-	if (blend_shapes.has(shape_name)) {
+	if (array_data->blend_shapes.has(shape_name)) {
 		int count = 2;
 		do {
 			shape_name = String(p_name) + " " + itos(count);
 			count++;
-		} while (blend_shapes.has(shape_name));
+		} while (array_data->blend_shapes.has(shape_name));
 	}
 
-	blend_shapes.push_back(shape_name);
+	array_data->blend_shapes.push_back(shape_name);
 
-	if (mesh.is_valid()) {
-		Renderer::mesh_set_blend_shape_count(mesh, blend_shapes.size());
+	if (array_data->mesh.is_valid()) {
+		Renderer::mesh_set_blend_shape_count(array_data->mesh, array_data->blend_shapes.size());
 	}
 }
 
-int ArrayMesh::get_blend_shape_count() const { return blend_shapes.size(); }
-
-String ArrayMesh::get_blend_shape_name(int p_index) const
+int Mesh::get_blend_shape_count() const
 {
-	ERR_FAIL_INDEX_V(p_index, blend_shapes.size(), String());
-	return blend_shapes[p_index];
+	return (kind == KIND_ARRAY && array_data) ? array_data->blend_shapes.size() : 0;
 }
 
-void ArrayMesh::set_blend_shape_name(int p_index, const String& p_name)
+String Mesh::get_blend_shape_name(int p_index) const
 {
-	ERR_FAIL_INDEX(p_index, blend_shapes.size());
+	if (kind != KIND_ARRAY || !array_data) {
+		return String();
+	}
+	ERR_FAIL_INDEX_V(p_index, array_data->blend_shapes.size(), String());
+	return array_data->blend_shapes[p_index];
+}
+
+void Mesh::set_blend_shape_name(int p_index, const String& p_name)
+{
+	if (kind != KIND_ARRAY || !array_data) {
+		return;
+	}
+	ERR_FAIL_INDEX(p_index, array_data->blend_shapes.size());
 
 	String shape_name = p_name;
-	int found = blend_shapes.find(shape_name);
+	int found = array_data->blend_shapes.find(shape_name);
 	if (found != -1 && found != p_index) {
 		int count = 2;
 		do {
 			shape_name = String(p_name) + " " + itos(count);
 			count++;
-		} while (blend_shapes.has(shape_name));
+		} while (array_data->blend_shapes.has(shape_name));
 	}
 
-	blend_shapes.write[p_index] = shape_name;
+	array_data->blend_shapes.write[p_index] = shape_name;
 }
 
-void ArrayMesh::clear_blend_shapes()
+void Mesh::clear_blend_shapes()
 {
-	ERR_FAIL_COND_MSG(
-		surfaces.size(), "Can't set shape key count if surfaces are already created.");
+	ERR_FAIL_NULL(array_data);
+	ERR_FAIL_COND_MSG(array_data->surfaces.size(),
+		"Can't set shape key count if surfaces are already created.");
 
-	blend_shapes.clear();
+	array_data->blend_shapes.clear();
 
-	if (mesh.is_valid()) {
-		Renderer::mesh_set_blend_shape_count(mesh, 0);
-	}
-}
-
-void ArrayMesh::set_blend_shape_mode(BlendShapeMode p_mode)
-{
-	blend_shape_mode = p_mode;
-	if (mesh.is_valid()) {
-		Renderer::mesh_set_blend_shape_mode(mesh, (RSE::BlendShapeMode)p_mode);
+	if (array_data->mesh.is_valid()) {
+		Renderer::mesh_set_blend_shape_count(array_data->mesh, 0);
 	}
 }
 
-ArrayMesh::BlendShapeMode ArrayMesh::get_blend_shape_mode() const { return blend_shape_mode; }
-
-int ArrayMesh::surface_get_array_len(int p_idx) const
+void Mesh::set_blend_shape_mode(BlendShapeMode p_mode)
 {
-	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), -1);
-	return std::get<1>(surfaces[p_idx]);
-}
-
-int ArrayMesh::surface_get_array_index_len(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), -1);
-	return std::get<2>(surfaces[p_idx]);
-}
-
-uint32_t ArrayMesh::surface_get_format(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), 0);
-	return std::get<0>(surfaces[p_idx]);
-}
-
-ArrayMesh::PrimitiveType ArrayMesh::surface_get_primitive_type(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), PRIMITIVE_LINES);
-	return std::get<3>(surfaces[p_idx]);
-}
-
-void ArrayMesh::surface_set_material(int p_idx, const Ref<Material>& p_material)
-{
-	ERR_FAIL_INDEX(p_idx, surfaces.size());
-	if (std::get<6>(surfaces[p_idx]) == p_material) {
-		return;
+	ERR_FAIL_NULL(array_data);
+	array_data->blend_shape_mode = p_mode;
+	if (array_data->mesh.is_valid()) {
+		Renderer::mesh_set_blend_shape_mode(array_data->mesh, (RSE::BlendShapeMode)p_mode);
 	}
-	std::get<6>(surfaces.write[p_idx]) = p_material;
-	Renderer::mesh_surface_set_material(
-		mesh, p_idx, p_material.is_null() ? RID() : p_material->get_rid());
-
-	emit_changed();
 }
 
-int ArrayMesh::surface_find_by_name(const String& p_name) const
+Mesh::BlendShapeMode Mesh::get_blend_shape_mode() const
 {
-	for (int i = 0; i < surfaces.size(); i++) {
-		if (std::get<4>(surfaces[i]) == p_name) {
+	return array_data ? array_data->blend_shape_mode : BLEND_SHAPE_MODE_RELATIVE;
+}
+
+int Mesh::surface_get_array_len(int p_idx) const
+{
+	switch (kind) {
+	case KIND_ARRAY:
+		ERR_FAIL_NULL_V(array_data, -1);
+		ERR_FAIL_INDEX_V(p_idx, array_data->surfaces.size(), -1);
+		return array_data->surfaces[p_idx].array_length;
+	case KIND_PRIMITIVE:
+		ERR_FAIL_NULL_V(prim_data, -1);
+		ERR_FAIL_INDEX_V(p_idx, 1, -1);
+		if (prim_data->pending_request) {
+			_update_primitive();
+		}
+		return prim_data->array_len;
+	case KIND_IMMEDIATE:
+		ERR_FAIL_NULL_V(imm_data, -1);
+		ERR_FAIL_INDEX_V(p_idx, int(imm_data->surfaces.size()), -1);
+		return imm_data->surfaces[p_idx].array_len;
+	case KIND_PLACEHOLDER:
+		return 0;
+	}
+	return 0;
+}
+
+int Mesh::surface_get_array_index_len(int p_idx) const
+{
+	switch (kind) {
+	case KIND_ARRAY:
+		ERR_FAIL_NULL_V(array_data, -1);
+		ERR_FAIL_INDEX_V(p_idx, array_data->surfaces.size(), -1);
+		return array_data->surfaces[p_idx].index_array_length;
+	case KIND_PRIMITIVE:
+		ERR_FAIL_NULL_V(prim_data, -1);
+		ERR_FAIL_INDEX_V(p_idx, 1, -1);
+		if (prim_data->pending_request) {
+			_update_primitive();
+		}
+		return prim_data->index_array_len;
+	case KIND_IMMEDIATE:
+	case KIND_PLACEHOLDER:
+		return 0;
+	}
+	return 0;
+}
+
+uint32_t Mesh::surface_get_format(int p_idx) const
+{
+	switch (kind) {
+	case KIND_ARRAY:
+		ERR_FAIL_NULL_V(array_data, 0);
+		ERR_FAIL_INDEX_V(p_idx, array_data->surfaces.size(), 0);
+		return array_data->surfaces[p_idx].format;
+	case KIND_PRIMITIVE: {
+		ERR_FAIL_NULL_V(prim_data, 0);
+		ERR_FAIL_INDEX_V(p_idx, 1, 0);
+		uint64_t mesh_format = RSE::ARRAY_FORMAT_VERTEX | RSE::ARRAY_FORMAT_NORMAL |
+							   RSE::ARRAY_FORMAT_TANGENT | RSE::ARRAY_FORMAT_TEX_UV |
+							   RSE::ARRAY_FORMAT_INDEX;
+		if (prim_data->add_uv2) {
+			mesh_format |= RSE::ARRAY_FORMAT_TEX_UV2;
+		}
+		return mesh_format;
+	}
+	case KIND_IMMEDIATE:
+		ERR_FAIL_NULL_V(imm_data, 0);
+		ERR_FAIL_INDEX_V(p_idx, int(imm_data->surfaces.size()), 0);
+		return imm_data->surfaces[p_idx].format;
+	case KIND_PLACEHOLDER:
+		return 0;
+	}
+	return 0;
+}
+
+Mesh::PrimitiveType Mesh::surface_get_primitive_type(int p_idx) const
+{
+	switch (kind) {
+	case KIND_ARRAY:
+		ERR_FAIL_NULL_V(array_data, PRIMITIVE_LINES);
+		ERR_FAIL_INDEX_V(p_idx, array_data->surfaces.size(), PRIMITIVE_LINES);
+		return array_data->surfaces[p_idx].primitive;
+	case KIND_PRIMITIVE:
+		return prim_data ? prim_data->primitive_type : PRIMITIVE_TRIANGLES;
+	case KIND_IMMEDIATE:
+		ERR_FAIL_NULL_V(imm_data, PRIMITIVE_MAX);
+		ERR_FAIL_INDEX_V(p_idx, int(imm_data->surfaces.size()), PRIMITIVE_MAX);
+		return imm_data->surfaces[p_idx].primitive;
+	case KIND_PLACEHOLDER:
+		return PRIMITIVE_TRIANGLES;
+	}
+	return PRIMITIVE_TRIANGLES;
+}
+
+void Mesh::surface_set_material(int p_idx, const Ref<Material>& p_material)
+{
+	switch (kind) {
+	case KIND_ARRAY: {
+		ERR_FAIL_NULL(array_data);
+		ERR_FAIL_INDEX(p_idx, array_data->surfaces.size());
+		if (array_data->surfaces[p_idx].material == p_material) {
+			return;
+		}
+		array_data->surfaces.write[p_idx].material = p_material;
+		Renderer::mesh_surface_set_material(
+			array_data->mesh, p_idx, p_material.is_null() ? RID() : p_material->get_rid());
+		emit_changed();
+	} break;
+	case KIND_PRIMITIVE: {
+		ERR_FAIL_INDEX(p_idx, 1);
+		set_material(p_material);
+	} break;
+	case KIND_IMMEDIATE: {
+		ERR_FAIL_NULL(imm_data);
+		ERR_FAIL_INDEX(p_idx, int(imm_data->surfaces.size()));
+		imm_data->surfaces[p_idx].material = p_material;
+		RID mat;
+		if (p_material.is_valid()) {
+			mat = p_material->get_rid();
+		}
+		Renderer::mesh_surface_set_material(imm_data->mesh, p_idx, mat);
+	} break;
+	case KIND_PLACEHOLDER:
+		break;
+	}
+}
+
+Ref<Material> Mesh::surface_get_material(int p_idx) const
+{
+	switch (kind) {
+	case KIND_ARRAY:
+		ERR_FAIL_NULL_V(array_data, Ref<Material>());
+		ERR_FAIL_INDEX_V(p_idx, array_data->surfaces.size(), Ref<Material>());
+		return array_data->surfaces[p_idx].material;
+	case KIND_PRIMITIVE:
+		ERR_FAIL_NULL_V(prim_data, Ref<Material>());
+		ERR_FAIL_INDEX_V(p_idx, 1, nullptr);
+		return prim_data->material;
+	case KIND_IMMEDIATE:
+		ERR_FAIL_NULL_V(imm_data, Ref<Material>());
+		ERR_FAIL_INDEX_V(p_idx, int(imm_data->surfaces.size()), Ref<Material>());
+		return imm_data->surfaces[p_idx].material;
+	case KIND_PLACEHOLDER:
+		return Ref<Material>();
+	}
+	return Ref<Material>();
+}
+
+int Mesh::surface_find_by_name(const String& p_name) const
+{
+	if (!array_data) {
+		return -1;
+	}
+	for (int i = 0; i < array_data->surfaces.size(); i++) {
+		if (array_data->surfaces[i].name == p_name) {
 			return i;
 		}
 	}
 	return -1;
 }
 
-void ArrayMesh::surface_set_name(int p_idx, const String& p_name)
+void Mesh::surface_set_name(int p_idx, const String& p_name)
 {
-	ERR_FAIL_INDEX(p_idx, surfaces.size());
-
-	std::get<4>(surfaces.write[p_idx]) = p_name;
+	ERR_FAIL_NULL(array_data);
+	ERR_FAIL_INDEX(p_idx, array_data->surfaces.size());
+	array_data->surfaces.write[p_idx].name = p_name;
 	emit_changed();
 }
 
-String ArrayMesh::surface_get_name(int p_idx) const
+String Mesh::surface_get_name(int p_idx) const
 {
-	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), String());
-	return std::get<4>(surfaces[p_idx]);
+	ERR_FAIL_NULL_V(array_data, String());
+	ERR_FAIL_INDEX_V(p_idx, array_data->surfaces.size(), String());
+	return array_data->surfaces[p_idx].name;
 }
 
-void ArrayMesh::surface_update_vertex_region(
+void Mesh::surface_update_vertex_region(
 	int p_surface, int p_offset, const Vector<uint8_t>& p_data)
 {
-	ERR_FAIL_INDEX(p_surface, surfaces.size());
-	Renderer::mesh_surface_update_vertex_region(mesh, p_surface, p_offset, p_data);
+	ERR_FAIL_NULL(array_data);
+	ERR_FAIL_INDEX(p_surface, array_data->surfaces.size());
+	Renderer::mesh_surface_update_vertex_region(array_data->mesh, p_surface, p_offset, p_data);
 	emit_changed();
 }
 
-void ArrayMesh::surface_update_attribute_region(
+void Mesh::surface_update_attribute_region(
 	int p_surface, int p_offset, const Vector<uint8_t>& p_data)
 {
-	ERR_FAIL_INDEX(p_surface, surfaces.size());
-	Renderer::mesh_surface_update_attribute_region(mesh, p_surface, p_offset, p_data);
+	ERR_FAIL_NULL(array_data);
+	ERR_FAIL_INDEX(p_surface, array_data->surfaces.size());
+	Renderer::mesh_surface_update_attribute_region(array_data->mesh, p_surface, p_offset, p_data);
 	emit_changed();
 }
 
-void ArrayMesh::surface_update_skin_region(
+void Mesh::surface_update_skin_region(
 	int p_surface, int p_offset, const Vector<uint8_t>& p_data)
 {
-	ERR_FAIL_INDEX(p_surface, surfaces.size());
-	Renderer::mesh_surface_update_skin_region(mesh, p_surface, p_offset, p_data);
+	ERR_FAIL_NULL(array_data);
+	ERR_FAIL_INDEX(p_surface, array_data->surfaces.size());
+	Renderer::mesh_surface_update_skin_region(array_data->mesh, p_surface, p_offset, p_data);
 	emit_changed();
 }
 
-void ArrayMesh::surface_set_custom_aabb(int p_idx, const AABB& p_aabb)
+void Mesh::surface_set_custom_aabb(int p_idx, const AABB& p_aabb)
 {
-	ERR_FAIL_INDEX(p_idx, surfaces.size());
-	std::get<5>(surfaces.write[p_idx]) = p_aabb;
-	// set custom aabb too?
+	ERR_FAIL_NULL(array_data);
+	ERR_FAIL_INDEX(p_idx, array_data->surfaces.size());
+	array_data->surfaces.write[p_idx].aabb = p_aabb;
 	emit_changed();
 }
 
-Ref<Material> ArrayMesh::surface_get_material(int p_idx) const
+RID Mesh::get_rid() const
 {
-	ERR_FAIL_INDEX_V(p_idx, surfaces.size(), Ref<Material>());
-	return std::get<6>(surfaces[p_idx]);
-}
-
-RID ArrayMesh::get_rid() const
-{
-	_create_if_empty();
-	return mesh;
-}
-
-AABB ArrayMesh::get_aabb() const { return aabb; }
-
-void ArrayMesh::clear_surfaces()
-{
-	if (!mesh.is_valid()) {
-		return;
+	switch (kind) {
+	case KIND_ARRAY:
+		_create_if_empty();
+		return array_data ? array_data->mesh : RID();
+	case KIND_PRIMITIVE:
+		if (!prim_data) {
+			return RID();
+		}
+		if (prim_data->pending_request) {
+			_update_primitive();
+		}
+		return prim_data->mesh;
+	case KIND_IMMEDIATE:
+		return imm_data ? imm_data->mesh : RID();
+	case KIND_PLACEHOLDER:
+		return placeholder_data ? placeholder_data->rid : RID();
 	}
-	Renderer::mesh_clear(mesh);
-	surfaces.clear();
-	aabb = AABB();
+	return RID();
 }
 
-void ArrayMesh::set_custom_aabb(const AABB& p_custom)
+AABB Mesh::get_aabb() const
 {
-	_create_if_empty();
-	custom_aabb = p_custom;
-	Renderer::mesh_set_custom_aabb(mesh, custom_aabb);
-	emit_changed();
+	switch (kind) {
+	case KIND_ARRAY:
+		return array_data ? array_data->aabb : AABB();
+	case KIND_PRIMITIVE:
+		if (!prim_data) {
+			return AABB();
+		}
+		if (prim_data->pending_request) {
+			_update_primitive();
+		}
+		return prim_data->aabb;
+	case KIND_IMMEDIATE: {
+		AABB aabb;
+		if (imm_data) {
+			for (uint32_t i = 0; i < imm_data->surfaces.size(); i++) {
+				if (i == 0) {
+					aabb = imm_data->surfaces[i].aabb;
+				}
+				else {
+					aabb = aabb.merge(imm_data->surfaces[i].aabb);
+				}
+			}
+		}
+		return aabb;
+	}
+	case KIND_PLACEHOLDER:
+		return placeholder_data ? placeholder_data->aabb : AABB();
+	}
+	return AABB();
 }
 
-AABB ArrayMesh::get_custom_aabb() const { return custom_aabb; }
-
-void ArrayMesh::regen_normal_maps()
+void Mesh::set_aabb(const AABB& p_aabb)
 {
-	if (surfaces.is_empty()) {
+	if (placeholder_data) {
+		placeholder_data->aabb = p_aabb;
+	}
+}
+
+void Mesh::clear_surfaces()
+{
+	if (kind == KIND_ARRAY && array_data) {
+		if (!array_data->mesh.is_valid()) {
+			return;
+		}
+		Renderer::mesh_clear(array_data->mesh);
+		array_data->surfaces.clear();
+		array_data->aabb = AABB();
+	}
+	else if (kind == KIND_IMMEDIATE && imm_data) {
+		Renderer::mesh_clear(imm_data->mesh);
+		imm_data->surfaces.clear();
+		imm_data->surface_active = false;
+		imm_data->colors.clear();
+		imm_data->normals.clear();
+		imm_data->tangents.clear();
+		imm_data->uvs.clear();
+		imm_data->uv2s.clear();
+		imm_data->vertices.clear();
+		imm_data->uses_colors = false;
+		imm_data->uses_normals = false;
+		imm_data->uses_tangents = false;
+		imm_data->uses_uvs = false;
+		imm_data->uses_uv2s = false;
+	}
+}
+
+void Mesh::set_custom_aabb(const AABB& p_custom)
+{
+	if (kind == KIND_ARRAY && array_data) {
+		_create_if_empty();
+		array_data->custom_aabb = p_custom;
+		Renderer::mesh_set_custom_aabb(array_data->mesh, array_data->custom_aabb);
+		emit_changed();
+	}
+	else if (kind == KIND_PRIMITIVE && prim_data) {
+		if (p_custom.is_equal_approx(prim_data->custom_aabb)) {
+			return;
+		}
+		prim_data->custom_aabb = p_custom;
+		if (prim_data->mesh.is_valid()) {
+			Renderer::mesh_set_custom_aabb(prim_data->mesh, prim_data->custom_aabb);
+		}
+		emit_changed();
+	}
+}
+
+AABB Mesh::get_custom_aabb() const
+{
+	if (kind == KIND_ARRAY && array_data) {
+		return array_data->custom_aabb;
+	}
+	if (kind == KIND_PRIMITIVE && prim_data) {
+		return prim_data->custom_aabb;
+	}
+	return AABB();
+}
+
+void Mesh::regen_normal_maps()
+{
+	if (!array_data || array_data->surfaces.is_empty()) {
 		return;
 	}
 	Vector<Ref<SurfaceTool>> surfs;
 	Vector<uint64_t> formats;
 	for (int i = 0; i < get_surface_count(); i++) {
 		Ref<SurfaceTool> st = memnew(SurfaceTool);
-		st->create_from(Ref<ArrayMesh>(this), i);
+		st->create_from(Ref<Mesh>(this), i);
 		surfs.push_back(st);
 		formats.push_back(surface_get_format(i));
 	}
@@ -1037,7 +1394,7 @@ void ArrayMesh::regen_normal_maps()
 
 	for (int i = 0; i < surfs.size(); i++) {
 		surfs.write[i]->generate_tangents();
-		surfs.write[i]->commit(Ref<ArrayMesh>(this), formats[i]);
+		surfs.write[i]->commit(Ref<Mesh>(this), formats[i]);
 	}
 }
 
@@ -1048,73 +1405,35 @@ bool (*array_mesh_lightmap_unwrap_callback)(float p_texel_size, const float* p_v
 	float** r_uv, int** r_vertex, int* r_vertex_count, int** r_index, int* r_index_count,
 	int* r_size_hint_x, int* r_size_hint_y) = nullptr;
 
-
-Error ArrayMesh::lightmap_unwrap(const Transform3D& p_base_transform, float p_texel_size)
+Error Mesh::lightmap_unwrap(const Transform3D& p_base_transform, float p_texel_size)
 {
 	Vector<uint8_t> null_cache;
 	return lightmap_unwrap_cached(p_base_transform, p_texel_size, null_cache, null_cache, false);
 }
 
-void ArrayMesh::set_shadow_mesh(const Ref<ArrayMesh>& p_mesh)
+Error Mesh::lightmap_unwrap_cached(const Transform3D& p_base_transform, float p_texel_size,
+	const Vector<uint8_t>& p_src_cache, Vector<uint8_t>& r_dst_cache, bool p_generate_cache)
 {
+	return OK;
+}
+
+void Mesh::set_shadow_mesh(const Ref<Mesh>& p_mesh)
+{
+	ERR_FAIL_NULL(array_data);
 	ERR_FAIL_COND_MSG(p_mesh == this, "Cannot set a mesh as its own shadow mesh.");
-	shadow_mesh = p_mesh;
-	if (shadow_mesh.is_valid()) {
-		Renderer::mesh_set_shadow_mesh(mesh, shadow_mesh->get_rid());
+	array_data->shadow_mesh = p_mesh;
+	if (array_data->shadow_mesh.is_valid()) {
+		Renderer::mesh_set_shadow_mesh(array_data->mesh, array_data->shadow_mesh->get_rid());
 	}
 	else {
-		Renderer::mesh_set_shadow_mesh(mesh, RID());
+		Renderer::mesh_set_shadow_mesh(array_data->mesh, RID());
 	}
 }
 
-Ref<ArrayMesh> ArrayMesh::get_shadow_mesh() const { return shadow_mesh; }
-
-ArrayMesh::ArrayMesh()
+Ref<Mesh> Mesh::get_shadow_mesh() const
 {
-	// mesh is now created on demand
-	// mesh = Renderer::mesh_create();
+	return array_data ? array_data->shadow_mesh : Ref<Mesh>();
 }
-
-ArrayMesh::~ArrayMesh()
-{
-	if (mesh.is_valid()) {
-		ERR_FAIL_NULL(Renderer::data);
-		Renderer::free_rid(mesh);
-	}
-}
-
-PlaceholderMesh::PlaceholderMesh() { rid = Renderer::mesh_create(); }
-
-PlaceholderMesh::~PlaceholderMesh()
-{
-	ERR_FAIL_NULL(Renderer::data);
-	Renderer::free_rid(rid);
-}
-
-int Mesh::get_surface_count() const { return 0; }
-
-int Mesh::surface_get_array_len(int p_idx) const { return 0; }
-
-int Mesh::surface_get_array_index_len(int p_idx) const { return 0; }
-
-uint32_t Mesh::surface_get_format(int p_idx) const { return 0; }
-
-Mesh::PrimitiveType Mesh::surface_get_primitive_type(int p_idx) const
-{
-	return PRIMITIVE_TRIANGLES;
-}
-
-void Mesh::surface_set_material(int p_idx, const Ref<Material>& p_material) {}
-
-Ref<Material> Mesh::surface_get_material(int p_idx) const { return Ref<Material>(); }
-
-int Mesh::get_blend_shape_count() const { return 0; }
-
-String Mesh::get_blend_shape_name(int p_idx) const { return String(); }
-
-void Mesh::set_blend_shape_name(int p_idx, const String& p_name) {}
-
-AABB Mesh::get_aabb() const { return AABB(); }
 
 Ref<TriangleMesh> Mesh::generate_triangle_mesh() const
 {
@@ -1136,159 +1455,151 @@ Ref<TriangleMesh> Mesh::generate_surface_triangle_mesh(int) const
 	return tm;
 }
 
-Error ArrayMesh::lightmap_unwrap_cached(const Transform3D& p_base_transform, float p_texel_size,
-	const Vector<uint8_t>& p_src_cache, Vector<uint8_t>& r_dst_cache, bool p_generate_cache)
+// --- KIND_IMMEDIATE methods ---
+
+void Mesh::surface_begin(PrimitiveType p_primitive, const Ref<Material>& p_material)
 {
-	return OK;
+	ERR_FAIL_NULL(imm_data);
+	ERR_FAIL_COND_MSG(imm_data->surface_active, "Already creating a new surface.");
+	imm_data->active_surface_data.primitive = p_primitive;
+	imm_data->active_surface_data.material = p_material;
+	imm_data->surface_active = true;
 }
 
-void ArrayMesh::reload_from_file() {}
-
-// --- immediate_mesh.cpp ---
-
-#include "servers/display/display_server.hh"
-#include "servers/display/display_server.hh"
-
-void ImmediateMesh::surface_begin(PrimitiveType p_primitive, const Ref<Material>& p_material)
+void Mesh::surface_set_color(const Color& p_color)
 {
-	ERR_FAIL_COND_MSG(surface_active, "Already creating a new surface.");
-	std::get<0>(active_surface_data) = p_primitive;
-	std::get<1>(active_surface_data) = p_material;
-	surface_active = true;
-}
+	ERR_FAIL_NULL(imm_data);
+	ERR_FAIL_COND_MSG(!imm_data->surface_active, "Not creating any surface. Use surface_begin() to do it.");
 
-void ImmediateMesh::surface_set_color(const Color& p_color)
-{
-	ERR_FAIL_COND_MSG(!surface_active, "Not creating any surface. Use surface_begin() to do it.");
-
-	if (!uses_colors) {
-		colors.resize(vertices.size());
-		for (Color& color : colors) {
+	if (!imm_data->uses_colors) {
+		imm_data->colors.resize(imm_data->vertices.size());
+		for (Color& color : imm_data->colors) {
 			color = p_color;
 		}
-		uses_colors = true;
+		imm_data->uses_colors = true;
 	}
-
-	current_color = p_color;
+	imm_data->current_color = p_color;
 }
 
-void ImmediateMesh::surface_set_normal(const Vector3& p_normal)
+void Mesh::surface_set_normal(const Vector3& p_normal)
 {
-	ERR_FAIL_COND_MSG(!surface_active, "Not creating any surface. Use surface_begin() to do it.");
+	ERR_FAIL_NULL(imm_data);
+	ERR_FAIL_COND_MSG(!imm_data->surface_active, "Not creating any surface. Use surface_begin() to do it.");
 
-	if (!uses_normals) {
-		normals.resize(vertices.size());
-		for (Vector3& normal : normals) {
+	if (!imm_data->uses_normals) {
+		imm_data->normals.resize(imm_data->vertices.size());
+		for (Vector3& normal : imm_data->normals) {
 			normal = p_normal;
 		}
-		uses_normals = true;
+		imm_data->uses_normals = true;
 	}
-
-	current_normal = p_normal;
+	imm_data->current_normal = p_normal;
 }
 
-void ImmediateMesh::surface_set_tangent(const Plane& p_tangent)
+void Mesh::surface_set_tangent(const Plane& p_tangent)
 {
-	ERR_FAIL_COND_MSG(!surface_active, "Not creating any surface. Use surface_begin() to do it.");
-	if (!uses_tangents) {
-		tangents.resize(vertices.size());
-		for (Plane& tangent : tangents) {
+	ERR_FAIL_NULL(imm_data);
+	ERR_FAIL_COND_MSG(!imm_data->surface_active, "Not creating any surface. Use surface_begin() to do it.");
+	if (!imm_data->uses_tangents) {
+		imm_data->tangents.resize(imm_data->vertices.size());
+		for (Plane& tangent : imm_data->tangents) {
 			tangent = p_tangent;
 		}
-		uses_tangents = true;
+		imm_data->uses_tangents = true;
 	}
-
-	current_tangent = p_tangent;
+	imm_data->current_tangent = p_tangent;
 }
 
-void ImmediateMesh::surface_set_uv(const Vector2& p_uv)
+void Mesh::surface_set_uv(const Vector2& p_uv)
 {
-	ERR_FAIL_COND_MSG(!surface_active, "Not creating any surface. Use surface_begin() to do it.");
-	if (!uses_uvs) {
-		uvs.resize(vertices.size());
-		for (Vector2& uv : uvs) {
+	ERR_FAIL_NULL(imm_data);
+	ERR_FAIL_COND_MSG(!imm_data->surface_active, "Not creating any surface. Use surface_begin() to do it.");
+	if (!imm_data->uses_uvs) {
+		imm_data->uvs.resize(imm_data->vertices.size());
+		for (Vector2& uv : imm_data->uvs) {
 			uv = p_uv;
 		}
-		uses_uvs = true;
+		imm_data->uses_uvs = true;
 	}
-
-	current_uv = p_uv;
+	imm_data->current_uv = p_uv;
 }
 
-void ImmediateMesh::surface_set_uv2(const Vector2& p_uv2)
+void Mesh::surface_set_uv2(const Vector2& p_uv2)
 {
-	ERR_FAIL_COND_MSG(!surface_active, "Not creating any surface. Use surface_begin() to do it.");
-	if (!uses_uv2s) {
-		uv2s.resize(vertices.size());
-		for (Vector2& uv : uv2s) {
+	ERR_FAIL_NULL(imm_data);
+	ERR_FAIL_COND_MSG(!imm_data->surface_active, "Not creating any surface. Use surface_begin() to do it.");
+	if (!imm_data->uses_uv2s) {
+		imm_data->uv2s.resize(imm_data->vertices.size());
+		for (Vector2& uv : imm_data->uv2s) {
 			uv = p_uv2;
 		}
-		uses_uv2s = true;
+		imm_data->uses_uv2s = true;
 	}
-
-	current_uv2 = p_uv2;
+	imm_data->current_uv2 = p_uv2;
 }
 
-void ImmediateMesh::surface_add_vertex(const Vector3& p_vertex)
+void Mesh::surface_add_vertex(const Vector3& p_vertex)
 {
-	ERR_FAIL_COND_MSG(!surface_active, "Not creating any surface. Use surface_begin() to do it.");
-	ERR_FAIL_COND_MSG(vertices.size() && std::get<2>(active_surface_data),
+	ERR_FAIL_NULL(imm_data);
+	ERR_FAIL_COND_MSG(!imm_data->surface_active, "Not creating any surface. Use surface_begin() to do it.");
+	ERR_FAIL_COND_MSG(imm_data->vertices.size() && imm_data->active_surface_data.vertex_2d,
 		"Can't mix 2D and 3D vertices in a surface.");
 
-	if (uses_colors) {
-		colors.push_back(current_color);
+	if (imm_data->uses_colors) {
+		imm_data->colors.push_back(imm_data->current_color);
 	}
-	if (uses_normals) {
-		normals.push_back(current_normal);
+	if (imm_data->uses_normals) {
+		imm_data->normals.push_back(imm_data->current_normal);
 	}
-	if (uses_tangents) {
-		tangents.push_back(current_tangent);
+	if (imm_data->uses_tangents) {
+		imm_data->tangents.push_back(imm_data->current_tangent);
 	}
-	if (uses_uvs) {
-		uvs.push_back(current_uv);
+	if (imm_data->uses_uvs) {
+		imm_data->uvs.push_back(imm_data->current_uv);
 	}
-	if (uses_uv2s) {
-		uv2s.push_back(current_uv2);
+	if (imm_data->uses_uv2s) {
+		imm_data->uv2s.push_back(imm_data->current_uv2);
 	}
-	vertices.push_back(p_vertex);
+	imm_data->vertices.push_back(p_vertex);
 }
 
-void ImmediateMesh::surface_add_vertex_2d(const Vector2& p_vertex)
+void Mesh::surface_add_vertex_2d(const Vector2& p_vertex)
 {
-	ERR_FAIL_COND_MSG(!surface_active, "Not creating any surface. Use surface_begin() to do it.");
-	ERR_FAIL_COND_MSG(vertices.size() && !std::get<2>(active_surface_data),
+	ERR_FAIL_NULL(imm_data);
+	ERR_FAIL_COND_MSG(!imm_data->surface_active, "Not creating any surface. Use surface_begin() to do it.");
+	ERR_FAIL_COND_MSG(imm_data->vertices.size() && !imm_data->active_surface_data.vertex_2d,
 		"Can't mix 2D and 3D vertices in a surface.");
 
-	if (uses_colors) {
-		colors.push_back(current_color);
+	if (imm_data->uses_colors) {
+		imm_data->colors.push_back(imm_data->current_color);
 	}
-	if (uses_normals) {
-		normals.push_back(current_normal);
+	if (imm_data->uses_normals) {
+		imm_data->normals.push_back(imm_data->current_normal);
 	}
-	if (uses_tangents) {
-		tangents.push_back(current_tangent);
+	if (imm_data->uses_tangents) {
+		imm_data->tangents.push_back(imm_data->current_tangent);
 	}
-	if (uses_uvs) {
-		uvs.push_back(current_uv);
+	if (imm_data->uses_uvs) {
+		imm_data->uvs.push_back(imm_data->current_uv);
 	}
-	if (uses_uv2s) {
-		uv2s.push_back(current_uv2);
+	if (imm_data->uses_uv2s) {
+		imm_data->uv2s.push_back(imm_data->current_uv2);
 	}
-	Vector3 v(p_vertex.x, p_vertex.y, 0);
-	vertices.push_back(v);
-
-	std::get<2>(active_surface_data) = true;
+	imm_data->vertices.push_back(Vector3(p_vertex.x, p_vertex.y, 0));
+	imm_data->active_surface_data.vertex_2d = true;
 }
 
-void ImmediateMesh::surface_end()
+void Mesh::surface_end()
 {
-	ERR_FAIL_COND_MSG(!surface_active, "Not creating any surface. Use surface_begin() to do it.");
-	ERR_FAIL_COND_MSG(vertices.is_empty(), "No vertices were added, surface can't be created.");
+	ERR_FAIL_NULL(imm_data);
+	ERR_FAIL_COND_MSG(!imm_data->surface_active, "Not creating any surface. Use surface_begin() to do it.");
+	ERR_FAIL_COND_MSG(imm_data->vertices.is_empty(), "No vertices were added, surface can't be created.");
 
+	const Vector3 SMALL_VEC3 = Vector3(CMP_EPSILON, CMP_EPSILON, CMP_EPSILON);
 	uint64_t format = ARRAY_FORMAT_VERTEX | ARRAY_FLAG_FORMAT_CURRENT_VERSION;
 
 	uint32_t vertex_stride = 0;
-	if (std::get<2>(active_surface_data)) {
+	if (imm_data->active_surface_data.vertex_2d) {
 		format |= ARRAY_FLAG_USE_2D_VERTICES;
 		vertex_stride = sizeof(float) * 2;
 	}
@@ -1297,61 +1608,59 @@ void ImmediateMesh::surface_end()
 	}
 	uint32_t normal_tangent_stride = 0;
 	uint32_t normal_offset = 0;
-	if (uses_normals) {
+	if (imm_data->uses_normals) {
 		format |= ARRAY_FORMAT_NORMAL;
-		normal_offset = vertex_stride * vertices.size();
+		normal_offset = vertex_stride * imm_data->vertices.size();
 		normal_tangent_stride += sizeof(uint32_t);
 	}
 	uint32_t tangent_offset = 0;
-	if (uses_tangents || uses_normals) {
+	if (imm_data->uses_tangents || imm_data->uses_normals) {
 		format |= ARRAY_FORMAT_TANGENT;
-		tangent_offset = vertex_stride * vertices.size() + normal_tangent_stride;
+		tangent_offset = vertex_stride * imm_data->vertices.size() + normal_tangent_stride;
 		normal_tangent_stride += sizeof(uint32_t);
 	}
 
 	AABB aabb;
-
 	{
-		surface_vertex_create_cache.resize(
-			(vertex_stride + normal_tangent_stride) * vertices.size());
-		uint8_t* surface_vertex_ptr = surface_vertex_create_cache.ptrw();
-		for (uint32_t i = 0; i < vertices.size(); i++) {
+		imm_data->surface_vertex_create_cache.resize(
+			(vertex_stride + normal_tangent_stride) * imm_data->vertices.size());
+		uint8_t* surface_vertex_ptr = imm_data->surface_vertex_create_cache.ptrw();
+		for (uint32_t i = 0; i < imm_data->vertices.size(); i++) {
 			{
 				float* vtx = (float*)&surface_vertex_ptr[i * vertex_stride];
-				vtx[0] = vertices[i].x;
-				vtx[1] = vertices[i].y;
-				if (!std::get<2>(active_surface_data)) {
-					vtx[2] = vertices[i].z;
+				vtx[0] = imm_data->vertices[i].x;
+				vtx[1] = imm_data->vertices[i].y;
+				if (!imm_data->active_surface_data.vertex_2d) {
+					vtx[2] = imm_data->vertices[i].z;
 				}
 				if (i == 0) {
-					aabb = AABB(vertices[i], SMALL_VEC3); // Must have a bit of size.
+					aabb = AABB(imm_data->vertices[i], SMALL_VEC3);
 				}
 				else {
-					aabb.expand_to(vertices[i]);
+					aabb.expand_to(imm_data->vertices[i]);
 				}
 			}
-			if (uses_normals) {
+			if (imm_data->uses_normals) {
 				uint32_t* normal =
 					(uint32_t*)&surface_vertex_ptr[i * normal_tangent_stride + normal_offset];
-
-				Vector2 n = normals[i].octahedron_encode();
-
+				Vector2 n = imm_data->normals[i].octahedron_encode();
 				uint32_t value = 0;
 				value |= (uint16_t)CLAMP(n.x * 65535, 0, 65535);
 				value |= (uint16_t)CLAMP(n.y * 65535, 0, 65535) << 16;
-
 				*normal = value;
 			}
-			if (uses_tangents || uses_normals) {
+			if (imm_data->uses_tangents || imm_data->uses_normals) {
 				uint32_t* tangent =
 					(uint32_t*)&surface_vertex_ptr[i * normal_tangent_stride + tangent_offset];
 				Vector2 t;
-				if (uses_tangents) {
-					t = tangents[i].normal.octahedron_tangent_encode(tangents[i].d);
+				if (imm_data->uses_tangents) {
+					t = imm_data->tangents[i].normal.octahedron_tangent_encode(
+						imm_data->tangents[i].d);
 				}
 				else {
-					Vector3 tan = Vector3(normals[i].z, -normals[i].x, normals[i].y)
-									  .cross(normals[i].normalized())
+					Vector3 tan = Vector3(imm_data->normals[i].z, -imm_data->normals[i].x,
+						imm_data->normals[i].y)
+									  .cross(imm_data->normals[i].normalized())
 									  .normalized();
 					t = tan.octahedron_tangent_encode(1.0);
 				}
@@ -1360,195 +1669,94 @@ void ImmediateMesh::surface_end()
 				value |= (uint16_t)CLAMP(t.x * 65535, 0, 65535);
 				value |= (uint16_t)CLAMP(t.y * 65535, 0, 65535) << 16;
 				if (value == 4294901760) {
-					// (1, 1) and (0, 1) decode to the same value, but (0, 1) messes with our
-					// compression detection. So we sanitize here.
 					value = 4294967295;
 				}
-
 				*tangent = value;
 			}
 		}
 	}
 
-	if (uses_colors || uses_uvs || uses_uv2s) {
+	if (imm_data->uses_colors || imm_data->uses_uvs || imm_data->uses_uv2s) {
 		uint32_t attribute_stride = 0;
-
-		if (uses_colors) {
+		if (imm_data->uses_colors) {
 			format |= ARRAY_FORMAT_COLOR;
 			attribute_stride += sizeof(uint8_t) * 4;
 		}
 		uint32_t uv_offset = 0;
-		if (uses_uvs) {
+		if (imm_data->uses_uvs) {
 			format |= ARRAY_FORMAT_TEX_UV;
 			uv_offset = attribute_stride;
 			attribute_stride += sizeof(float) * 2;
 		}
 		uint32_t uv2_offset = 0;
-		if (uses_uv2s) {
+		if (imm_data->uses_uv2s) {
 			format |= ARRAY_FORMAT_TEX_UV2;
 			uv2_offset = attribute_stride;
 			attribute_stride += sizeof(float) * 2;
 		}
 
-		surface_attribute_create_cache.resize(vertices.size() * attribute_stride);
+		imm_data->surface_attribute_create_cache.resize(
+			imm_data->vertices.size() * attribute_stride);
+		uint8_t* surface_attribute_ptr = imm_data->surface_attribute_create_cache.ptrw();
 
-		uint8_t* surface_attribute_ptr = surface_attribute_create_cache.ptrw();
-
-		for (uint32_t i = 0; i < vertices.size(); i++) {
-			if (uses_colors) {
+		for (uint32_t i = 0; i < imm_data->vertices.size(); i++) {
+			if (imm_data->uses_colors) {
 				uint8_t* color8 = (uint8_t*)&surface_attribute_ptr[i * attribute_stride];
-
-				color8[0] = uint8_t(CLAMP(colors[i].r * 255.0, 0.0, 255.0));
-				color8[1] = uint8_t(CLAMP(colors[i].g * 255.0, 0.0, 255.0));
-				color8[2] = uint8_t(CLAMP(colors[i].b * 255.0, 0.0, 255.0));
-				color8[3] = uint8_t(CLAMP(colors[i].a * 255.0, 0.0, 255.0));
+				color8[0] = uint8_t(CLAMP(imm_data->colors[i].r * 255.0, 0.0, 255.0));
+				color8[1] = uint8_t(CLAMP(imm_data->colors[i].g * 255.0, 0.0, 255.0));
+				color8[2] = uint8_t(CLAMP(imm_data->colors[i].b * 255.0, 0.0, 255.0));
+				color8[3] = uint8_t(CLAMP(imm_data->colors[i].a * 255.0, 0.0, 255.0));
 			}
-			if (uses_uvs) {
+			if (imm_data->uses_uvs) {
 				float* uv = (float*)&surface_attribute_ptr[i * attribute_stride + uv_offset];
-
-				uv[0] = uvs[i].x;
-				uv[1] = uvs[i].y;
+				uv[0] = imm_data->uvs[i].x;
+				uv[1] = imm_data->uvs[i].y;
 			}
-
-			if (uses_uv2s) {
+			if (imm_data->uses_uv2s) {
 				float* uv2 = (float*)&surface_attribute_ptr[i * attribute_stride + uv2_offset];
-
-				uv2[0] = uv2s[i].x;
-				uv2[1] = uv2s[i].y;
+				uv2[0] = imm_data->uv2s[i].x;
+				uv2[1] = imm_data->uv2s[i].y;
 			}
 		}
 	}
 
 	RenderingServerTypes::SurfaceData sd;
-
-	sd.primitive = RSE::PrimitiveType(std::get<0>(active_surface_data));
+	sd.primitive = RSE::PrimitiveType(imm_data->active_surface_data.primitive);
 	sd.format = format;
-	sd.vertex_data = surface_vertex_create_cache;
-	if (uses_colors || uses_uvs || uses_uv2s) {
-		sd.attribute_data = surface_attribute_create_cache;
+	sd.vertex_data = imm_data->surface_vertex_create_cache;
+	if (imm_data->uses_colors || imm_data->uses_uvs || imm_data->uses_uv2s) {
+		sd.attribute_data = imm_data->surface_attribute_create_cache;
 	}
-	sd.vertex_count = vertices.size();
+	sd.vertex_count = imm_data->vertices.size();
 	sd.aabb = aabb;
-	if (std::get<1>(active_surface_data).is_valid()) {
-		sd.material = std::get<1>(active_surface_data)->get_rid();
+	if (imm_data->active_surface_data.material.is_valid()) {
+		sd.material = imm_data->active_surface_data.material->get_rid();
 	}
 
-	Renderer::mesh_add_surface(mesh, sd);
+	Renderer::mesh_add_surface(imm_data->mesh, sd);
 
-	std::get<5>(active_surface_data) = aabb;
+	imm_data->active_surface_data.aabb = aabb;
+	imm_data->active_surface_data.format = format;
+	imm_data->active_surface_data.array_len = imm_data->vertices.size();
+	imm_data->surfaces.push_back(imm_data->active_surface_data);
 
-	std::get<4>(active_surface_data) = format;
-	std::get<3>(active_surface_data) = vertices.size();
+	imm_data->colors.clear();
+	imm_data->normals.clear();
+	imm_data->tangents.clear();
+	imm_data->uvs.clear();
+	imm_data->uv2s.clear();
+	imm_data->vertices.clear();
 
-	surfaces.push_back(active_surface_data);
+	imm_data->uses_colors = false;
+	imm_data->uses_normals = false;
+	imm_data->uses_tangents = false;
+	imm_data->uses_uvs = false;
+	imm_data->uses_uv2s = false;
 
-	colors.clear();
-	normals.clear();
-	tangents.clear();
-	uvs.clear();
-	uv2s.clear();
-	vertices.clear();
-
-	uses_colors = false;
-	uses_normals = false;
-	uses_tangents = false;
-	uses_uvs = false;
-	uses_uv2s = false;
-
-	std::get<2>(active_surface_data) = false;
-
-	surface_active = false;
+	imm_data->active_surface_data.vertex_2d = false;
+	imm_data->surface_active = false;
 
 	emit_changed();
-}
-
-void ImmediateMesh::clear_surfaces()
-{
-	Renderer::mesh_clear(mesh);
-	surfaces.clear();
-	surface_active = false;
-
-	colors.clear();
-	normals.clear();
-	tangents.clear();
-	uvs.clear();
-	uv2s.clear();
-	vertices.clear();
-
-	uses_colors = false;
-	uses_normals = false;
-	uses_tangents = false;
-	uses_uvs = false;
-	uses_uv2s = false;
-}
-
-int ImmediateMesh::get_surface_count() const { return surfaces.size(); }
-
-int ImmediateMesh::surface_get_array_len(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, int(surfaces.size()), -1);
-	return std::get<3>(surfaces[p_idx]);
-}
-
-int ImmediateMesh::surface_get_array_index_len(int p_idx) const { return 0; }
-
-uint32_t ImmediateMesh::surface_get_format(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, int(surfaces.size()), 0);
-	return std::get<4>(surfaces[p_idx]);
-}
-
-Mesh::PrimitiveType ImmediateMesh::surface_get_primitive_type(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, int(surfaces.size()), PRIMITIVE_MAX);
-	return std::get<0>(surfaces[p_idx]);
-}
-
-void ImmediateMesh::surface_set_material(int p_idx, const Ref<Material>& p_material)
-{
-	ERR_FAIL_INDEX(p_idx, int(surfaces.size()));
-	std::get<1>(surfaces[p_idx]) = p_material;
-	RID mat;
-	if (p_material.is_valid()) {
-		mat = p_material->get_rid();
-	}
-	Renderer::mesh_surface_set_material(mesh, p_idx, mat);
-}
-
-Ref<Material> ImmediateMesh::surface_get_material(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, int(surfaces.size()), Ref<Material>());
-	return std::get<1>(surfaces[p_idx]);
-}
-
-int ImmediateMesh::get_blend_shape_count() const { return 0; }
-
-String ImmediateMesh::get_blend_shape_name(int p_index) const { return String(); }
-
-void ImmediateMesh::set_blend_shape_name(int p_index, const String& p_name) {}
-
-AABB ImmediateMesh::get_aabb() const
-{
-	AABB aabb;
-	for (uint32_t i = 0; i < surfaces.size(); i++) {
-		if (i == 0) {
-			aabb = std::get<5>(surfaces[i]);
-		}
-		else {
-			aabb = aabb.merge(std::get<5>(surfaces[i]));
-		}
-	}
-	return aabb;
-}
-
-RID ImmediateMesh::get_rid() const { return mesh; }
-
-ImmediateMesh::ImmediateMesh() { mesh = Renderer::mesh_create(); }
-
-ImmediateMesh::~ImmediateMesh()
-{
-	ERR_FAIL_NULL(Renderer::data);
-	Renderer::free_rid(mesh);
 }
 
 // --- multimesh.cpp ---
@@ -2983,110 +3191,86 @@ Ref<ArrayMesh> SurfaceTool::commit(Ref<ArrayMesh> const&, unsigned long) {}
 
 #define PADDING_REF_SIZE 1024.0
 
-PrimitiveMesh::PrimitiveMesh(MeshType p_type)
+void Mesh::_apply_mesh_type_defaults(MeshType p_type)
 {
-	if (Renderer::data) {
-		mesh = Renderer::mesh_create();
+	if (!prim_data) {
+		return;
 	}
-	_apply_mesh_type_defaults(p_type);
-}
-
-PrimitiveMesh::~PrimitiveMesh()
-{
-	if (mesh.is_valid() && Renderer::data) {
-		Renderer::free_rid(mesh);
-		mesh = RID();
-	}
-	if (text_state) {
-		if ((std::get<1>(*text_state).size() > 0 || std::get<0>(*text_state).is_valid()) && (TS != nullptr)) {
-			for (int i = 0; i < std::get<1>(*text_state).size(); i++) {
-				TS->free_rid(std::get<1>(*text_state)[i]);
-			}
-			if (std::get<0>(*text_state).is_valid()) {
-				TS->free_rid(std::get<0>(*text_state));
-			}
-		}
-		std::get<1>(*text_state).clear();
-	}
-}
-
-void PrimitiveMesh::_apply_mesh_type_defaults(MeshType p_type)
-{
-	mesh_type = p_type;
-	primitive_type = Mesh::PRIMITIVE_TRIANGLES;
+	prim_data->mesh_type = p_type;
+	prim_data->primitive_type = PRIMITIVE_TRIANGLES;
 
 	switch (p_type) {
-		case MESH_BOX: {
-			box_prism_size = Vector3(1.0f, 1.0f, 1.0f);
-		} break;
-		case MESH_CAPSULE: {
-			radial_radius = 0.5f;
-			radial_height = 2.0f;
-			radial_radial_segments = 64;
-			radial_rings = 8;
-		} break;
-		case MESH_CYLINDER: {
-			radial_top_radius = 0.5f;
-			radial_bottom_radius = 0.5f;
-			radial_height = 2.0f;
-			radial_radial_segments = 64;
-			radial_rings = 4;
-			radial_cap_top = true;
-			radial_cap_bottom = true;
-		} break;
-		case MESH_PLANE: {
-			plane_size = Size2(2.0f, 2.0f);
-			plane_orientation = FACE_Y;
-		} break;
-		case MESH_QUAD: {
-			plane_size = Size2(1.0f, 1.0f);
-			plane_orientation = FACE_Z;
-		} break;
-		case MESH_PRISM: {
-			box_prism_left_to_right = 0.5f;
-			box_prism_size = Vector3(1.0f, 1.0f, 1.0f);
-		} break;
-		case MESH_SPHERE: {
-			radial_radius = 0.5f;
-			radial_height = 1.0f;
-			radial_radial_segments = 64;
-			radial_rings = 32;
-			radial_is_hemisphere = false;
-		} break;
-		case MESH_TORUS: {
-			radial_inner_radius = 0.5f;
-			radial_outer_radius = 1.0f;
-			radial_rings = 64;
-			radial_ring_segments = 32;
-		} break;
-		case MESH_POINT: {
-			primitive_type = Mesh::PRIMITIVE_POINTS;
-		} break;
-		case MESH_TUBE_TRAIL: {
-			radial_radius = 0.5f;
-			radial_cap_top = true;
-			radial_cap_bottom = true;
-			trail_radial_steps = 8;
-			trail_sections = 5;
-			trail_section_length = 0.2f;
-			trail_section_rings = 3;
-		} break;
-		case MESH_RIBBON_TRAIL: {
-			trail_ribbon_size = 1.0f;
-			trail_sections = 5;
-			trail_section_length = 0.2f;
-			trail_section_segments = 3;
-			trail_ribbon_shape = SHAPE_CROSS;
-		} break;
-		case MESH_TEXT: {
-			_ensure_text_state();
-		} break;
+	case MESH_BOX: {
+		prim_data->box_prism_size = Vector3(1.0f, 1.0f, 1.0f);
+	} break;
+	case MESH_CAPSULE: {
+		prim_data->radial_radius = 0.5f;
+		prim_data->radial_height = 2.0f;
+		prim_data->radial_radial_segments = 64;
+		prim_data->radial_rings = 8;
+	} break;
+	case MESH_CYLINDER: {
+		prim_data->radial_top_radius = 0.5f;
+		prim_data->radial_bottom_radius = 0.5f;
+		prim_data->radial_height = 2.0f;
+		prim_data->radial_radial_segments = 64;
+		prim_data->radial_rings = 4;
+		prim_data->radial_cap_top = true;
+		prim_data->radial_cap_bottom = true;
+	} break;
+	case MESH_PLANE: {
+		prim_data->plane_size = Size2(2.0f, 2.0f);
+		prim_data->plane_orientation = FACE_Y;
+	} break;
+	case MESH_QUAD: {
+		prim_data->plane_size = Size2(1.0f, 1.0f);
+		prim_data->plane_orientation = FACE_Z;
+	} break;
+	case MESH_PRISM: {
+		prim_data->box_prism_left_to_right = 0.5f;
+		prim_data->box_prism_size = Vector3(1.0f, 1.0f, 1.0f);
+	} break;
+	case MESH_SPHERE: {
+		prim_data->radial_radius = 0.5f;
+		prim_data->radial_height = 1.0f;
+		prim_data->radial_radial_segments = 64;
+		prim_data->radial_rings = 32;
+		prim_data->radial_is_hemisphere = false;
+	} break;
+	case MESH_TORUS: {
+		prim_data->radial_inner_radius = 0.5f;
+		prim_data->radial_outer_radius = 1.0f;
+		prim_data->radial_rings = 64;
+		prim_data->radial_ring_segments = 32;
+	} break;
+	case MESH_POINT: {
+		prim_data->primitive_type = PRIMITIVE_POINTS;
+	} break;
+	case MESH_TUBE_TRAIL: {
+		prim_data->radial_radius = 0.5f;
+		prim_data->radial_cap_top = true;
+		prim_data->radial_cap_bottom = true;
+		prim_data->trail_radial_steps = 8;
+		prim_data->trail_sections = 5;
+		prim_data->trail_section_length = 0.2f;
+		prim_data->trail_section_rings = 3;
+	} break;
+	case MESH_RIBBON_TRAIL: {
+		prim_data->trail_ribbon_size = 1.0f;
+		prim_data->trail_sections = 5;
+		prim_data->trail_section_length = 0.2f;
+		prim_data->trail_section_segments = 3;
+		prim_data->trail_ribbon_shape = SHAPE_CROSS;
+	} break;
+	case MESH_TEXT: {
+		_ensure_text_state();
+	} break;
 	}
 }
 
-void PrimitiveMesh::set_mesh_type(MeshType p_type)
+void Mesh::set_mesh_type(MeshType p_type)
 {
-	if (mesh_type == p_type) {
+	if (!prim_data || prim_data->mesh_type == p_type) {
 		return;
 	}
 	_apply_mesh_type_defaults(p_type);
@@ -3094,291 +3278,208 @@ void PrimitiveMesh::set_mesh_type(MeshType p_type)
 	request_update();
 }
 
-PrimitiveMesh::TextMeshState& PrimitiveMesh::_ensure_text_state()
+Mesh::TextMeshState& Mesh::_ensure_text_state()
 {
-	if (!text_state) {
-		text_state = std::make_unique<TextMeshState>(make_text_mesh_state());
+	static TextMeshState dummy_state;
+	if (!prim_data) {
+		return dummy_state;
 	}
-	return *text_state;
+	if (!prim_data->text_state) {
+		prim_data->text_state = memnew(TextMeshState);
+	}
+	return *prim_data->text_state;
 }
 
-const PrimitiveMesh::TextMeshState& PrimitiveMesh::_get_text_state() const
+const Mesh::TextMeshState& Mesh::_get_text_state() const
 {
-	if (text_state) {
-		return *text_state;
+	if (prim_data && prim_data->text_state) {
+		return *prim_data->text_state;
 	}
-	static const TextMeshState default_state = make_text_mesh_state();
+	static const TextMeshState default_state;
 	return default_state;
 }
 
-void PrimitiveMesh::request_update()
+void Mesh::request_update()
 {
-	if (pending_request) {
+	if (!prim_data || prim_data->pending_request) {
 		return;
 	}
-	_update();
+	_update_primitive();
 }
 
-int PrimitiveMesh::get_surface_count() const
+void Mesh::set_material(const Ref<Material>& p_material)
 {
-	if (pending_request) {
-		_update();
-	}
-	return 1;
-}
-
-int PrimitiveMesh::surface_get_array_len(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, 1, -1);
-	if (pending_request) {
-		_update();
-	}
-
-	return array_len;
-}
-
-int PrimitiveMesh::surface_get_array_index_len(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, 1, -1);
-	if (pending_request) {
-		_update();
-	}
-
-	return index_array_len;
-}
-
-uint32_t PrimitiveMesh::surface_get_format(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, 1, 0);
-
-	uint64_t mesh_format = RSE::ARRAY_FORMAT_VERTEX | RSE::ARRAY_FORMAT_NORMAL |
-						   RSE::ARRAY_FORMAT_TANGENT | RSE::ARRAY_FORMAT_TEX_UV |
-						   RSE::ARRAY_FORMAT_INDEX;
-	if (add_uv2) {
-		mesh_format |= RSE::ARRAY_FORMAT_TEX_UV2;
-	}
-
-	return mesh_format;
-}
-
-Mesh::PrimitiveType PrimitiveMesh::surface_get_primitive_type(int p_idx) const
-{
-	return primitive_type;
-}
-
-void PrimitiveMesh::surface_set_material(int p_idx, const Ref<Material>& p_material)
-{
-	ERR_FAIL_INDEX(p_idx, 1);
-
-	set_material(p_material);
-}
-
-Ref<Material> PrimitiveMesh::surface_get_material(int p_idx) const
-{
-	ERR_FAIL_INDEX_V(p_idx, 1, nullptr);
-
-	return material;
-}
-
-int PrimitiveMesh::get_blend_shape_count() const { return 0; }
-
-String PrimitiveMesh::get_blend_shape_name(int p_index) const { return String(); }
-
-void PrimitiveMesh::set_blend_shape_name(int p_index, const String& p_name) {}
-
-AABB PrimitiveMesh::get_aabb() const
-{
-	if (pending_request) {
-		_update();
-	}
-
-	return aabb;
-}
-
-RID PrimitiveMesh::get_rid() const
-{
-	if (pending_request) {
-		_update();
-	}
-	return mesh;
-}
-
-void PrimitiveMesh::set_material(const Ref<Material>& p_material)
-{
-	if (material == p_material) {
+	if (!prim_data || prim_data->material == p_material) {
 		return;
 	}
-	material = p_material;
-	if (!pending_request && mesh.is_valid()) {
+	prim_data->material = p_material;
+	if (!prim_data->pending_request && prim_data->mesh.is_valid()) {
 		Renderer::mesh_surface_set_material(
-			mesh, 0, material.is_null() ? RID() : material->get_rid());
+			prim_data->mesh, 0, prim_data->material.is_null() ? RID() : prim_data->material->get_rid());
 	}
 	emit_changed();
 }
 
-Ref<Material> PrimitiveMesh::get_material() const { return material; }
-
-void PrimitiveMesh::set_custom_aabb(const AABB& p_custom)
+Ref<Material> Mesh::get_material() const
 {
-	if (p_custom.is_equal_approx(custom_aabb)) {
-		return;
-	}
-	custom_aabb = p_custom;
-	if (mesh.is_valid()) {
-		Renderer::mesh_set_custom_aabb(mesh, custom_aabb);
-	}
-	emit_changed();
+	return prim_data ? prim_data->material : Ref<Material>();
 }
 
-AABB PrimitiveMesh::get_custom_aabb() const { return custom_aabb; }
-
-void PrimitiveMesh::set_flip_faces(bool p_enable)
+void Mesh::set_flip_faces(bool p_enable)
 {
-	if (p_enable == flip_faces) {
+	if (!prim_data || p_enable == prim_data->flip_faces) {
 		return;
 	}
-	flip_faces = p_enable;
+	prim_data->flip_faces = p_enable;
 	request_update();
 }
 
-bool PrimitiveMesh::get_flip_faces() const { return flip_faces; }
-
-void PrimitiveMesh::set_add_uv2(bool p_enable)
+bool Mesh::get_flip_faces() const
 {
-	if (p_enable == add_uv2) {
+	return prim_data ? prim_data->flip_faces : false;
+}
+
+void Mesh::set_add_uv2(bool p_enable)
+{
+	if (!prim_data || p_enable == prim_data->add_uv2) {
 		return;
 	}
-	add_uv2 = p_enable;
+	prim_data->add_uv2 = p_enable;
 	_update_lightmap_size();
 	request_update();
 }
 
-void PrimitiveMesh::set_uv2_padding(float p_padding)
+void Mesh::set_uv2_padding(float p_padding)
 {
-	if (Math::is_equal_approx(p_padding, uv2_padding)) {
+	if (!prim_data || Math::is_equal_approx(p_padding, prim_data->uv2_padding)) {
 		return;
 	}
-	uv2_padding = p_padding;
+	prim_data->uv2_padding = p_padding;
 	_update_lightmap_size();
 	request_update();
 }
 
-Vector2 PrimitiveMesh::get_uv2_scale(Vector2 p_margin_scale) const
+Vector2 Mesh::get_uv2_scale(Vector2 p_margin_scale) const
 {
 	Vector2 uv2_scale;
 	Vector2 lightmap_size = get_lightmap_size_hint();
+	float pad = get_uv2_padding();
 
-	// Calculate it as a margin, if no lightmap size hint is given we assume "PADDING_REF_SIZE" as
-	// our texture size.
-	uv2_scale.x = p_margin_scale.x * uv2_padding /
-				  (lightmap_size.x == 0.0 ? PADDING_REF_SIZE : lightmap_size.x);
-	uv2_scale.y = p_margin_scale.y * uv2_padding /
-				  (lightmap_size.y == 0.0 ? PADDING_REF_SIZE : lightmap_size.y);
+	uv2_scale.x =
+		p_margin_scale.x * pad / (lightmap_size.x == 0.0 ? PADDING_REF_SIZE : lightmap_size.x);
+	uv2_scale.y =
+		p_margin_scale.y * pad / (lightmap_size.y == 0.0 ? PADDING_REF_SIZE : lightmap_size.y);
 
-	// Inverse it to turn our margin into a scale.
 	uv2_scale = Vector2(1.0, 1.0) - uv2_scale;
-
 	return uv2_scale;
 }
 
-float PrimitiveMesh::get_lightmap_texel_size() const { return texel_size; }
+float Mesh::get_lightmap_texel_size() const
+{
+	return prim_data ? prim_data->texel_size : 0.2f;
+}
 
-void PrimitiveMesh::_on_settings_changed()
+void Mesh::_on_settings_changed()
 {
 	_update_lightmap_size();
 	request_update();
 }
 
-void PrimitiveMesh::_update_lightmap_size()
+void Mesh::_update_lightmap_size()
 {
-	if (!get_add_uv2()) {
+	if (!prim_data || !get_add_uv2()) {
 		return;
 	}
 
 	Size2i lightmap_hint;
 	float padding = get_uv2_padding();
+	const float texel_size = prim_data->texel_size;
 
-	switch (mesh_type) {
-		case MESH_BOX: {
-			float width = (box_prism_size.x + box_prism_size.z) / texel_size;
-			float length =
-				(box_prism_size.y + box_prism_size.y + MAX(box_prism_size.x, box_prism_size.z)) /
-				texel_size;
-
-			lightmap_hint.x = MAX(1.0, width) + 2.0 * padding;
-			lightmap_hint.y = MAX(1.0, length) + 3.0 * padding;
-			set_lightmap_size_hint(lightmap_hint);
-		} break;
-		case MESH_CAPSULE: {
-			float radial_length = radial_radius * Math::PI * 0.5;
-			float vertical_length =
-				radial_length * 2 + (radial_height - 2.0 * radial_radius);
-
-			lightmap_hint.x = MAX(1.0, 4.0 * radial_length / texel_size) + padding;
-			lightmap_hint.y = MAX(1.0, vertical_length / texel_size) + padding;
-			set_lightmap_size_hint(lightmap_hint);
-		} break;
-		case MESH_CYLINDER: {
-			float top_circumference = radial_top_radius * Math::PI * 2.0;
-			float bottom_circumference = radial_bottom_radius * Math::PI * 2.0;
-
-			float width = MAX(top_circumference, bottom_circumference) / texel_size + padding;
-			width = MAX(
-				width, (((radial_top_radius + radial_bottom_radius) / texel_size) + padding) * 2.0);
-			lightmap_hint.x = MAX(1.0, width);
-
-			float height =
-				((radial_height + (MAX(radial_top_radius, radial_bottom_radius) * 2.0)) /
-					texel_size) +
-				(2.0 * padding);
-			lightmap_hint.y = MAX(1.0, height);
-			set_lightmap_size_hint(lightmap_hint);
-		} break;
-		case MESH_PLANE:
-		case MESH_QUAD: {
-			lightmap_hint.x = MAX(1.0, (plane_size.x / texel_size) + padding);
-			lightmap_hint.y = MAX(1.0, (plane_size.y / texel_size) + padding);
-			set_lightmap_size_hint(lightmap_hint);
-		} break;
-		case MESH_PRISM: {
-			float width = (box_prism_size.x + box_prism_size.z) / texel_size;
-			float length = (box_prism_size.y + box_prism_size.y + box_prism_size.z) / texel_size;
-
-			lightmap_hint.x = MAX(1.0, width) + 2.0 * padding;
-			lightmap_hint.y = MAX(1.0, length) + 3.0 * padding;
-			set_lightmap_size_hint(lightmap_hint);
-		} break;
-		case MESH_SPHERE: {
-			float width = radial_radius * Math::TAU;
-			lightmap_hint.x = MAX(1.0, (width / texel_size) + padding);
-			float height = (radial_is_hemisphere ? 1.0 : 0.5) * radial_height * Math::PI;
-			lightmap_hint.y = MAX(1.0, (height / texel_size) + padding);
-			set_lightmap_size_hint(lightmap_hint);
-		} break;
-		case MESH_TORUS: {
-			float min_radius = radial_inner_radius;
-			float max_radius = radial_outer_radius;
-			if (min_radius > max_radius) {
-				SWAP(min_radius, max_radius);
-			}
-			float torus_radius = (max_radius - min_radius) * 0.5;
-			float width = max_radius * Math::TAU;
-			lightmap_hint.x = MAX(1.0, (width / texel_size) + padding);
-			float height = torus_radius * Math::TAU;
-			lightmap_hint.y = MAX(1.0, (height / texel_size) + padding);
-			set_lightmap_size_hint(lightmap_hint);
-		} break;
-		case MESH_POINT:
-		case MESH_TUBE_TRAIL:
-		case MESH_RIBBON_TRAIL:
-		case MESH_TEXT:
-			break;
+	switch (prim_data->mesh_type) {
+	case MESH_BOX: {
+		float width = (prim_data->box_prism_size.x + prim_data->box_prism_size.z) / texel_size;
+		float length = (prim_data->box_prism_size.y + prim_data->box_prism_size.y +
+						   MAX(prim_data->box_prism_size.x, prim_data->box_prism_size.z)) /
+					   texel_size;
+		lightmap_hint.x = MAX(1.0, width) + 2.0 * padding;
+		lightmap_hint.y = MAX(1.0, length) + 3.0 * padding;
+		set_lightmap_size_hint(lightmap_hint);
+	} break;
+	case MESH_CAPSULE: {
+		float radial_length = prim_data->radial_radius * Math::PI * 0.5;
+		float vertical_length =
+			radial_length * 2 + (prim_data->radial_height - 2.0 * prim_data->radial_radius);
+		lightmap_hint.x = MAX(1.0, 4.0 * radial_length / texel_size) + padding;
+		lightmap_hint.y = MAX(1.0, vertical_length / texel_size) + padding;
+		set_lightmap_size_hint(lightmap_hint);
+	} break;
+	case MESH_CYLINDER: {
+		float top_circumference = prim_data->radial_top_radius * Math::PI * 2.0;
+		float bottom_circumference = prim_data->radial_bottom_radius * Math::PI * 2.0;
+		float width = MAX(top_circumference, bottom_circumference) / texel_size + padding;
+		width = MAX(width,
+			(((prim_data->radial_top_radius + prim_data->radial_bottom_radius) / texel_size) +
+				padding) *
+				2.0);
+		lightmap_hint.x = MAX(1.0, width);
+		float height =
+			((prim_data->radial_height +
+				 (MAX(prim_data->radial_top_radius, prim_data->radial_bottom_radius) * 2.0)) /
+				texel_size) +
+			(2.0 * padding);
+		lightmap_hint.y = MAX(1.0, height);
+		set_lightmap_size_hint(lightmap_hint);
+	} break;
+	case MESH_PLANE:
+	case MESH_QUAD: {
+		lightmap_hint.x = MAX(1.0, (prim_data->plane_size.x / texel_size) + padding);
+		lightmap_hint.y = MAX(1.0, (prim_data->plane_size.y / texel_size) + padding);
+		set_lightmap_size_hint(lightmap_hint);
+	} break;
+	case MESH_PRISM: {
+		float width = (prim_data->box_prism_size.x + prim_data->box_prism_size.z) / texel_size;
+		float length = (prim_data->box_prism_size.y + prim_data->box_prism_size.y +
+						   prim_data->box_prism_size.z) /
+					   texel_size;
+		lightmap_hint.x = MAX(1.0, width) + 2.0 * padding;
+		lightmap_hint.y = MAX(1.0, length) + 3.0 * padding;
+		set_lightmap_size_hint(lightmap_hint);
+	} break;
+	case MESH_SPHERE: {
+		float width = prim_data->radial_radius * Math::TAU;
+		lightmap_hint.x = MAX(1.0, (width / texel_size) + padding);
+		float height =
+			(prim_data->radial_is_hemisphere ? 1.0 : 0.5) * prim_data->radial_height * Math::PI;
+		lightmap_hint.y = MAX(1.0, (height / texel_size) + padding);
+		set_lightmap_size_hint(lightmap_hint);
+	} break;
+	case MESH_TORUS: {
+		float min_radius = prim_data->radial_inner_radius;
+		float max_radius = prim_data->radial_outer_radius;
+		if (min_radius > max_radius) {
+			SWAP(min_radius, max_radius);
+		}
+		float torus_radius = (max_radius - min_radius) * 0.5;
+		float width = max_radius * Math::TAU;
+		lightmap_hint.x = MAX(1.0, (width / texel_size) + padding);
+		float height = torus_radius * Math::TAU;
+		lightmap_hint.y = MAX(1.0, (height / texel_size) + padding);
+		set_lightmap_size_hint(lightmap_hint);
+	} break;
+	case MESH_POINT:
+	case MESH_TUBE_TRAIL:
+	case MESH_RIBBON_TRAIL:
+	case MESH_TEXT:
+		break;
 	}
 }
 
-void PrimitiveMesh::_update() const
+void Mesh::_update_primitive() const
 {
-	pending_request = false;
+	if (!prim_data) {
+		return;
+	}
+	prim_data->pending_request = false;
 
 	LocalVector<Vector3> points;
 	LocalVector<Vector3> normals;
@@ -3388,7 +3489,7 @@ void PrimitiveMesh::_update() const
 	LocalVector<int> indices;
 
 	const bool use_uv2 = get_add_uv2();
-	const float uv2_pad = get_uv2_padding() * texel_size;
+	const float uv2_pad = get_uv2_padding() * prim_data->texel_size;
 
 	auto push_tangent = [&](float p_x, float p_y, float p_z, float p_d) {
 		tangents.push_back(p_x);
@@ -3397,12 +3498,12 @@ void PrimitiveMesh::_update() const
 		tangents.push_back(p_d);
 	};
 
-	switch (mesh_type) {
+	switch (prim_data->mesh_type) {
 		case MESH_BOX: {
-			const Vector3 size = box_prism_size;
-			const int subdivide_w = box_prism_subdivide_w;
-			const int subdivide_h = box_prism_subdivide_h;
-			const int subdivide_d = box_prism_subdivide_d;
+			const Vector3 size = prim_data->box_prism_size;
+			const int subdivide_w = prim_data->box_prism_subdivide_w;
+			const int subdivide_h = prim_data->box_prism_subdivide_h;
+			const int subdivide_d = prim_data->box_prism_subdivide_d;
 			const float onethird = 1.0f / 3.0f;
 			const float twothirds = 2.0f / 3.0f;
 
@@ -3623,10 +3724,10 @@ void PrimitiveMesh::_update() const
 			}
 		} break;
 		case MESH_CAPSULE: {
-			const float radius = radial_radius;
-			const float height = radial_height;
-			const int radial_segments = MAX(1, radial_radial_segments);
-			const int rings = MAX(0, radial_rings);
+			const float radius = prim_data->radial_radius;
+			const float height = prim_data->radial_height;
+			const int radial_segments = MAX(1, prim_data->radial_radial_segments);
+			const int rings = MAX(0, prim_data->radial_rings);
 			const float onethird = 1.0f / 3.0f;
 			const float twothirds = 2.0f / 3.0f;
 
@@ -3759,11 +3860,11 @@ void PrimitiveMesh::_update() const
 			}
 		} break;
 		case MESH_CYLINDER: {
-			const float top_radius = radial_top_radius;
-			const float bottom_radius = radial_bottom_radius;
-			const float height = MAX(0.0001f, radial_height);
-			const int radial_segments = MAX(1, radial_radial_segments);
-			const int rings = MAX(0, radial_rings);
+			const float top_radius = prim_data->radial_top_radius;
+			const float bottom_radius = prim_data->radial_bottom_radius;
+			const float height = MAX(0.0001f, prim_data->radial_height);
+			const int radial_segments = MAX(1, prim_data->radial_radial_segments);
+			const int rings = MAX(0, prim_data->radial_rings);
 
 			const float top_circumference = top_radius * float(Math::PI) * 2.0f;
 			const float bottom_circumference = bottom_radius * float(Math::PI) * 2.0f;
@@ -3836,7 +3937,7 @@ void PrimitiveMesh::_update() const
 			bottom_h = horizontal_length > 0.0f ? bottom_radius / horizontal_length : 0.0f;
 			const float bottom_v = vertical_length > 0.0f ? bottom_radius / vertical_length : 0.0f;
 
-			if (radial_cap_top && top_radius > 0.0f) {
+			if (prim_data->radial_cap_top && top_radius > 0.0f) {
 				float y = height * 0.5f;
 				thisrow = point;
 				points.push_back(Vector3(0.0f, y, 0.0f));
@@ -3874,7 +3975,7 @@ void PrimitiveMesh::_update() const
 				}
 			}
 
-			if (radial_cap_bottom && bottom_radius > 0.0f) {
+			if (prim_data->radial_cap_bottom && bottom_radius > 0.0f) {
 				float y = height * -0.5f;
 				thisrow = point;
 				points.push_back(Vector3(0.0f, y, 0.0f));
@@ -3916,9 +4017,11 @@ void PrimitiveMesh::_update() const
 		} break;
 		case MESH_PLANE:
 		case MESH_QUAD: {
-			const Size2 size = plane_size;
-			const int subdivide_w = box_prism_subdivide_w;
-			const int subdivide_d = box_prism_subdivide_d;
+			const Size2 size = prim_data->plane_size;
+			const int subdivide_w = prim_data->box_prism_subdivide_w;
+			const int subdivide_d = prim_data->box_prism_subdivide_d;
+			const Orientation plane_orientation = prim_data->plane_orientation;
+			const Vector3 plane_center_offset = prim_data->plane_center_offset;
 			const Size2 start_pos = size * -0.5f;
 
 			Vector3 normal = Vector3(0.0f, 1.0f, 0.0f);
@@ -3979,11 +4082,11 @@ void PrimitiveMesh::_update() const
 			}
 		} break;
 		case MESH_PRISM: {
-			const Vector3 size = box_prism_size;
-			const float left_to_right = box_prism_left_to_right;
-			const int subdivide_w = box_prism_subdivide_w;
-			const int subdivide_h = box_prism_subdivide_h;
-			const int subdivide_d = box_prism_subdivide_d;
+			const Vector3 size = prim_data->box_prism_size;
+			const float left_to_right = prim_data->box_prism_left_to_right;
+			const int subdivide_w = prim_data->box_prism_subdivide_w;
+			const int subdivide_h = prim_data->box_prism_subdivide_h;
+			const int subdivide_d = prim_data->box_prism_subdivide_d;
 			const float onethird = 1.0f / 3.0f;
 			const float twothirds = 2.0f / 3.0f;
 
@@ -4192,11 +4295,11 @@ void PrimitiveMesh::_update() const
 			}
 		} break;
 		case MESH_SPHERE: {
-			const float radius = MAX(0.0001f, radial_radius);
-			const float height = radial_height;
-			const int radial_segments = MAX(1, radial_radial_segments);
-			const int rings = MAX(0, radial_rings);
-			const bool is_hemisphere = radial_is_hemisphere;
+			const float radius = MAX(0.0001f, prim_data->radial_radius);
+			const float height = prim_data->radial_height;
+			const int radial_segments = MAX(1, prim_data->radial_radial_segments);
+			const int rings = MAX(0, prim_data->radial_rings);
+			const bool is_hemisphere = prim_data->radial_is_hemisphere;
 			const float scale = height / radius * (is_hemisphere ? 1.0f : 0.5f);
 
 			const float circumference = radius * float(Math::TAU);
@@ -4259,16 +4362,16 @@ void PrimitiveMesh::_update() const
 			}
 		} break;
 		case MESH_TORUS: {
-			float min_radius = radial_inner_radius;
-			float max_radius = radial_outer_radius;
+			float min_radius = prim_data->radial_inner_radius;
+			float max_radius = prim_data->radial_outer_radius;
 			if (Math::is_equal_approx(min_radius, max_radius)) {
 				max_radius = min_radius + 0.001f;
 			}
 			if (min_radius > max_radius) {
 				SWAP(min_radius, max_radius);
 			}
-			const int rings = MAX(3, radial_rings);
-			const int ring_segments = MAX(3, radial_ring_segments);
+			const int rings = MAX(3, prim_data->radial_rings);
+			const int ring_segments = MAX(3, prim_data->radial_ring_segments);
 			const float radius = (max_radius - min_radius) * 0.5f;
 
 			const float horizontal_total = max_radius * float(Math::TAU) + uv2_pad;
@@ -4340,18 +4443,18 @@ void PrimitiveMesh::_update() const
 
 	const int pc = int(points.size());
 	if (pc == 0) {
-		aabb = AABB();
-		array_len = 0;
-		index_array_len = 0;
+		prim_data->aabb = AABB();
+		prim_data->array_len = 0;
+		prim_data->index_array_len = 0;
 		return;
 	}
 
-	aabb = AABB(points[0], Vector3());
+	prim_data->aabb = AABB(points[0], Vector3());
 	for (int i = 1; i < pc; i++) {
-		aabb.expand_to(points[i]);
+		prim_data->aabb.expand_to(points[i]);
 	}
 
-	if (flip_faces && normals.size() == uint32_t(pc) && indices.size() >= 3) {
+	if (prim_data->flip_faces && normals.size() == uint32_t(pc) && indices.size() >= 3) {
 		for (uint32_t i = 0; i < normals.size(); i++) {
 			normals[i] = -normals[i];
 		}
@@ -4369,10 +4472,10 @@ void PrimitiveMesh::_update() const
 	}
 
 	const int ic = int(indices.size());
-	array_len = pc;
-	index_array_len = ic;
+	prim_data->array_len = pc;
+	prim_data->index_array_len = ic;
 
-	if (mesh.is_valid() && Renderer::data) {
+	if (prim_data->mesh.is_valid() && Renderer::data) {
 		const bool has_normals = normals.size() == uint32_t(pc);
 		const bool has_tangents = tangents.size() == uint32_t(pc * 4);
 		const bool has_uvs = uvs.size() == uint32_t(pc);
@@ -4406,12 +4509,12 @@ void PrimitiveMesh::_update() const
 			pc, ic, offsets, vertex_stride, normal_tangent_stride, attrib_stride, skin_stride);
 
 		RenderingServerTypes::SurfaceData sd;
-		sd.primitive = (RSE::PrimitiveType)primitive_type;
+		sd.primitive = (RSE::PrimitiveType)prim_data->primitive_type;
 		sd.format = format;
 		sd.vertex_count = pc;
 		sd.index_count = ic;
-		sd.aabb = aabb;
-		sd.material = material.is_null() ? RID() : material->get_rid();
+		sd.aabb = prim_data->aabb;
+		sd.material = prim_data->material.is_null() ? RID() : prim_data->material->get_rid();
 
 		sd.vertex_data.resize((vertex_stride + normal_tangent_stride) * pc);
 		{
@@ -4482,637 +4585,746 @@ void PrimitiveMesh::_update() const
 			}
 		}
 
-		Renderer::mesh_clear(mesh);
-		Renderer::mesh_add_surface(mesh, sd);
-		Renderer::mesh_surface_set_material(
-			mesh, 0, material.is_null() ? RID() : material->get_rid());
-		if (!custom_aabb.is_equal_approx(AABB())) {
-			Renderer::mesh_set_custom_aabb(mesh, custom_aabb);
+		Renderer::mesh_clear(prim_data->mesh);
+		Renderer::mesh_add_surface(prim_data->mesh, sd);
+		Renderer::mesh_surface_set_material(prim_data->mesh, 0,
+			prim_data->material.is_null() ? RID() : prim_data->material->get_rid());
+		if (!prim_data->custom_aabb.is_equal_approx(AABB())) {
+			Renderer::mesh_set_custom_aabb(prim_data->mesh, prim_data->custom_aabb);
 		}
 	}
 
-	const_cast<PrimitiveMesh*>(this)->emit_changed();
-}
-
-int PrimitiveMesh::get_builtin_bind_pose_count() const
-{
-	switch (mesh_type) {
-		case MESH_TUBE_TRAIL:
-		case MESH_RIBBON_TRAIL:
-			return trail_sections + 1;
-		default:
-			return 0;
-	}
-}
-
-Transform3D PrimitiveMesh::get_builtin_bind_pose(int p_index) const
-{
-	switch (mesh_type) {
-		case MESH_TUBE_TRAIL:
-		case MESH_RIBBON_TRAIL: {
-			float depth = trail_section_length * trail_sections;
-
-			Transform3D xform;
-			xform.origin.y = depth / 2.0f - trail_section_length * float(p_index);
-			xform.origin.y = -xform.origin.y; // bind is an inverse transform, so negate y
-
-			return xform;
-		}
-		default:
-			return Transform3D();
-	}
+	const_cast<Mesh*>(this)->emit_changed();
 }
 
 // Box / Prism / Plane / Quad parameters.
 
-void PrimitiveMesh::set_size(const Vector3& p_size)
+void Mesh::set_size(const Vector3& p_size)
 {
-	if (p_size.is_equal_approx(box_prism_size)) {
+	if (!prim_data || p_size.is_equal_approx(prim_data->box_prism_size)) {
 		return;
 	}
-
-	box_prism_size = p_size;
+	prim_data->box_prism_size = p_size;
 	_update_lightmap_size();
 	request_update();
 }
 
-Vector3 PrimitiveMesh::get_size() const { return box_prism_size; }
-
-void PrimitiveMesh::set_plane_size(const Size2& p_size)
+Vector3 Mesh::get_size() const
 {
-	if (p_size == plane_size) {
+	return prim_data ? prim_data->box_prism_size : Vector3(1.0f, 1.0f, 1.0f);
+}
+
+void Mesh::set_plane_size(const Size2& p_size)
+{
+	if (!prim_data || p_size == prim_data->plane_size) {
 		return;
 	}
-	plane_size = p_size;
+	prim_data->plane_size = p_size;
 	_update_lightmap_size();
 	request_update();
 }
 
-Size2 PrimitiveMesh::get_plane_size() const { return plane_size; }
-
-void PrimitiveMesh::set_subdivide_width(int p_divisions)
+Size2 Mesh::get_plane_size() const
 {
-	if (p_divisions == box_prism_subdivide_w || (box_prism_subdivide_w == 0 && p_divisions < 0)) {
+	return prim_data ? prim_data->plane_size : Size2(2.0f, 2.0f);
+}
+
+void Mesh::set_subdivide_width(int p_divisions)
+{
+	if (!prim_data || p_divisions == prim_data->box_prism_subdivide_w ||
+		(prim_data->box_prism_subdivide_w == 0 && p_divisions < 0)) {
 		return;
 	}
-	box_prism_subdivide_w = p_divisions > 0 ? p_divisions : 0;
+	prim_data->box_prism_subdivide_w = p_divisions > 0 ? p_divisions : 0;
 	request_update();
 }
 
-int PrimitiveMesh::get_subdivide_width() const { return box_prism_subdivide_w; }
-
-void PrimitiveMesh::set_subdivide_height(int p_divisions)
+int Mesh::get_subdivide_width() const
 {
-	if (p_divisions == box_prism_subdivide_h || (box_prism_subdivide_h == 0 && p_divisions < 0)) {
+	return prim_data ? prim_data->box_prism_subdivide_w : 0;
+}
+
+void Mesh::set_subdivide_height(int p_divisions)
+{
+	if (!prim_data || p_divisions == prim_data->box_prism_subdivide_h ||
+		(prim_data->box_prism_subdivide_h == 0 && p_divisions < 0)) {
 		return;
 	}
-	box_prism_subdivide_h = p_divisions > 0 ? p_divisions : 0;
+	prim_data->box_prism_subdivide_h = p_divisions > 0 ? p_divisions : 0;
 	request_update();
 }
 
-int PrimitiveMesh::get_subdivide_height() const { return box_prism_subdivide_h; }
-
-void PrimitiveMesh::set_subdivide_depth(int p_divisions)
+int Mesh::get_subdivide_height() const
 {
-	if (p_divisions == box_prism_subdivide_d || (box_prism_subdivide_d == 0 && p_divisions < 0)) {
+	return prim_data ? prim_data->box_prism_subdivide_h : 0;
+}
+
+void Mesh::set_subdivide_depth(int p_divisions)
+{
+	if (!prim_data || p_divisions == prim_data->box_prism_subdivide_d ||
+		(prim_data->box_prism_subdivide_d == 0 && p_divisions < 0)) {
 		return;
 	}
-	box_prism_subdivide_d = p_divisions > 0 ? p_divisions : 0;
+	prim_data->box_prism_subdivide_d = p_divisions > 0 ? p_divisions : 0;
 	request_update();
 }
 
-int PrimitiveMesh::get_subdivide_depth() const { return box_prism_subdivide_d; }
-
-void PrimitiveMesh::set_center_offset(const Vector3& p_offset)
+int Mesh::get_subdivide_depth() const
 {
-	if (p_offset.is_equal_approx(plane_center_offset)) {
+	return prim_data ? prim_data->box_prism_subdivide_d : 0;
+}
+
+void Mesh::set_center_offset(const Vector3& p_offset)
+{
+	if (!prim_data || p_offset.is_equal_approx(prim_data->plane_center_offset)) {
 		return;
 	}
-	plane_center_offset = p_offset;
+	prim_data->plane_center_offset = p_offset;
 	request_update();
 }
 
-Vector3 PrimitiveMesh::get_center_offset() const { return plane_center_offset; }
-
-void PrimitiveMesh::set_orientation(Orientation p_orientation)
+Vector3 Mesh::get_center_offset() const
 {
-	if (p_orientation == plane_orientation) {
+	return prim_data ? prim_data->plane_center_offset : Vector3();
+}
+
+void Mesh::set_orientation(Orientation p_orientation)
+{
+	if (!prim_data || p_orientation == prim_data->plane_orientation) {
 		return;
 	}
-	plane_orientation = p_orientation;
+	prim_data->plane_orientation = p_orientation;
 	request_update();
 }
 
-PrimitiveMesh::Orientation PrimitiveMesh::get_orientation() const { return plane_orientation; }
-
-void PrimitiveMesh::set_left_to_right(float p_left_to_right)
+Mesh::Orientation Mesh::get_orientation() const
 {
-	if (Math::is_equal_approx(p_left_to_right, box_prism_left_to_right)) {
+	return prim_data ? prim_data->plane_orientation : FACE_Y;
+}
+
+void Mesh::set_left_to_right(float p_left_to_right)
+{
+	if (!prim_data || Math::is_equal_approx(p_left_to_right, prim_data->box_prism_left_to_right)) {
 		return;
 	}
-	box_prism_left_to_right = p_left_to_right;
+	prim_data->box_prism_left_to_right = p_left_to_right;
 	request_update();
 }
 
-float PrimitiveMesh::get_left_to_right() const { return box_prism_left_to_right; }
+float Mesh::get_left_to_right() const
+{
+	return prim_data ? prim_data->box_prism_left_to_right : 0.5f;
+}
 
 // Capsule / Cylinder / Sphere / Torus parameters.
 
-void PrimitiveMesh::set_radius(float p_radius)
+void Mesh::set_radius(float p_radius)
 {
-	if (Math::is_equal_approx(radial_radius, p_radius)) {
+	if (!prim_data || Math::is_equal_approx(prim_data->radial_radius, p_radius)) {
 		return;
 	}
-
-	radial_radius = p_radius;
-	if (mesh_type == MESH_CAPSULE && radial_radius > radial_height * 0.5f) {
-		radial_height = radial_radius * 2.0f;
+	prim_data->radial_radius = p_radius;
+	if (prim_data->mesh_type == MESH_CAPSULE &&
+		prim_data->radial_radius > prim_data->radial_height * 0.5f) {
+		prim_data->radial_height = prim_data->radial_radius * 2.0f;
 	}
 	_update_lightmap_size();
 	request_update();
 }
 
-float PrimitiveMesh::get_radius() const { return radial_radius; }
-
-void PrimitiveMesh::set_top_radius(float p_radius)
+float Mesh::get_radius() const
 {
-	if (Math::is_equal_approx(p_radius, radial_top_radius)) {
+	return prim_data ? prim_data->radial_radius : 0.5f;
+}
+
+void Mesh::set_top_radius(float p_radius)
+{
+	if (!prim_data || Math::is_equal_approx(p_radius, prim_data->radial_top_radius)) {
 		return;
 	}
-
-	radial_top_radius = p_radius;
+	prim_data->radial_top_radius = p_radius;
 	_update_lightmap_size();
 	request_update();
 }
 
-float PrimitiveMesh::get_top_radius() const { return radial_top_radius; }
-
-void PrimitiveMesh::set_bottom_radius(float p_radius)
+float Mesh::get_top_radius() const
 {
-	if (Math::is_equal_approx(p_radius, radial_bottom_radius)) {
+	return prim_data ? prim_data->radial_top_radius : 0.5f;
+}
+
+void Mesh::set_bottom_radius(float p_radius)
+{
+	if (!prim_data || Math::is_equal_approx(p_radius, prim_data->radial_bottom_radius)) {
 		return;
 	}
-
-	radial_bottom_radius = p_radius;
+	prim_data->radial_bottom_radius = p_radius;
 	_update_lightmap_size();
 	request_update();
 }
 
-float PrimitiveMesh::get_bottom_radius() const { return radial_bottom_radius; }
-
-void PrimitiveMesh::set_inner_radius(float p_inner_radius)
+float Mesh::get_bottom_radius() const
 {
-	if (Math::is_equal_approx(p_inner_radius, radial_inner_radius)) {
+	return prim_data ? prim_data->radial_bottom_radius : 0.5f;
+}
+
+void Mesh::set_inner_radius(float p_inner_radius)
+{
+	if (!prim_data || Math::is_equal_approx(p_inner_radius, prim_data->radial_inner_radius)) {
 		return;
 	}
-	radial_inner_radius = p_inner_radius;
+	prim_data->radial_inner_radius = p_inner_radius;
 	_update_lightmap_size();
 	request_update();
 }
 
-float PrimitiveMesh::get_inner_radius() const { return radial_inner_radius; }
-
-void PrimitiveMesh::set_outer_radius(float p_outer_radius)
+float Mesh::get_inner_radius() const
 {
-	if (Math::is_equal_approx(p_outer_radius, radial_outer_radius)) {
+	return prim_data ? prim_data->radial_inner_radius : 0.5f;
+}
+
+void Mesh::set_outer_radius(float p_outer_radius)
+{
+	if (!prim_data || Math::is_equal_approx(p_outer_radius, prim_data->radial_outer_radius)) {
 		return;
 	}
-	radial_outer_radius = p_outer_radius;
+	prim_data->radial_outer_radius = p_outer_radius;
 	_update_lightmap_size();
 	request_update();
 }
 
-float PrimitiveMesh::get_outer_radius() const { return radial_outer_radius; }
-
-void PrimitiveMesh::set_height(float p_height)
+float Mesh::get_outer_radius() const
 {
-	if (Math::is_equal_approx(radial_height, p_height)) {
+	return prim_data ? prim_data->radial_outer_radius : 1.0f;
+}
+
+void Mesh::set_height(float p_height)
+{
+	if (!prim_data || Math::is_equal_approx(prim_data->radial_height, p_height)) {
 		return;
 	}
-
-	radial_height = p_height;
-	if (mesh_type == MESH_CAPSULE && radial_radius > radial_height * 0.5f) {
-		radial_radius = radial_height * 0.5f;
+	prim_data->radial_height = p_height;
+	if (prim_data->mesh_type == MESH_CAPSULE &&
+		prim_data->radial_radius > prim_data->radial_height * 0.5f) {
+		prim_data->radial_radius = prim_data->radial_height * 0.5f;
 	}
 	_update_lightmap_size();
 	request_update();
 }
 
-float PrimitiveMesh::get_height() const { return radial_height; }
-
-void PrimitiveMesh::set_radial_segments(int p_segments)
+float Mesh::get_height() const
 {
-	if (p_segments == radial_radial_segments || (radial_radial_segments == 4 && p_segments < 4)) {
+	return prim_data ? prim_data->radial_height : 2.0f;
+}
+
+void Mesh::set_radial_segments(int p_segments)
+{
+	if (!prim_data || p_segments == prim_data->radial_radial_segments ||
+		(prim_data->radial_radial_segments == 4 && p_segments < 4)) {
 		return;
 	}
-	radial_radial_segments = p_segments > 4 ? p_segments : 4;
+	prim_data->radial_radial_segments = p_segments > 4 ? p_segments : 4;
 	request_update();
 }
 
-int PrimitiveMesh::get_radial_segments() const { return radial_radial_segments; }
-
-void PrimitiveMesh::set_rings(int p_rings)
+int Mesh::get_radial_segments() const
 {
-	if (p_rings == radial_rings) {
+	return prim_data ? prim_data->radial_radial_segments : 64;
+}
+
+void Mesh::set_rings(int p_rings)
+{
+	if (!prim_data || p_rings == prim_data->radial_rings) {
 		return;
 	}
-	if (mesh_type == MESH_TORUS) {
+	if (prim_data->mesh_type == MESH_TORUS) {
 		ERR_FAIL_COND(p_rings < 3);
-	} else if (mesh_type == MESH_SPHERE) {
+	}
+	else if (prim_data->mesh_type == MESH_SPHERE) {
 		ERR_FAIL_COND(p_rings < 1);
-	} else {
+	}
+	else {
 		ERR_FAIL_COND(p_rings < 0);
 	}
-	radial_rings = p_rings;
+	prim_data->radial_rings = p_rings;
 	request_update();
 }
 
-int PrimitiveMesh::get_rings() const { return radial_rings; }
-
-void PrimitiveMesh::set_ring_segments(int p_ring_segments)
+int Mesh::get_rings() const
 {
-	if (p_ring_segments == radial_ring_segments) {
+	return prim_data ? prim_data->radial_rings : 8;
+}
+
+void Mesh::set_ring_segments(int p_ring_segments)
+{
+	if (!prim_data || p_ring_segments == prim_data->radial_ring_segments) {
 		return;
 	}
 	ERR_FAIL_COND(p_ring_segments < 3);
-	radial_ring_segments = p_ring_segments;
+	prim_data->radial_ring_segments = p_ring_segments;
 	request_update();
 }
 
-int PrimitiveMesh::get_ring_segments() const { return radial_ring_segments; }
-
-void PrimitiveMesh::set_cap_top(bool p_cap_top)
+int Mesh::get_ring_segments() const
 {
-	if (p_cap_top == radial_cap_top) {
+	return prim_data ? prim_data->radial_ring_segments : 32;
+}
+
+void Mesh::set_cap_top(bool p_cap_top)
+{
+	if (!prim_data || p_cap_top == prim_data->radial_cap_top) {
 		return;
 	}
-	radial_cap_top = p_cap_top;
+	prim_data->radial_cap_top = p_cap_top;
 	request_update();
 }
 
-bool PrimitiveMesh::is_cap_top() const { return radial_cap_top; }
-
-void PrimitiveMesh::set_cap_bottom(bool p_cap_bottom)
+bool Mesh::is_cap_top() const
 {
-	if (p_cap_bottom == radial_cap_bottom) {
+	return prim_data ? prim_data->radial_cap_top : true;
+}
+
+void Mesh::set_cap_bottom(bool p_cap_bottom)
+{
+	if (!prim_data || p_cap_bottom == prim_data->radial_cap_bottom) {
 		return;
 	}
-	radial_cap_bottom = p_cap_bottom;
+	prim_data->radial_cap_bottom = p_cap_bottom;
 	request_update();
 }
 
-bool PrimitiveMesh::is_cap_bottom() const { return radial_cap_bottom; }
-
-void PrimitiveMesh::set_is_hemisphere(bool p_is_hemisphere)
+bool Mesh::is_cap_bottom() const
 {
-	if (p_is_hemisphere == radial_is_hemisphere) {
+	return prim_data ? prim_data->radial_cap_bottom : true;
+}
+
+void Mesh::set_is_hemisphere(bool p_is_hemisphere)
+{
+	if (!prim_data || p_is_hemisphere == prim_data->radial_is_hemisphere) {
 		return;
 	}
-	radial_is_hemisphere = p_is_hemisphere;
+	prim_data->radial_is_hemisphere = p_is_hemisphere;
 	_update_lightmap_size();
 	request_update();
 }
 
-bool PrimitiveMesh::get_is_hemisphere() const { return radial_is_hemisphere; }
+bool Mesh::get_is_hemisphere() const
+{
+	return prim_data ? prim_data->radial_is_hemisphere : false;
+}
 
 // TubeTrail / RibbonTrail parameters.
 
-void PrimitiveMesh::set_radial_steps(int p_radial_steps)
+void Mesh::set_radial_steps(int p_radial_steps)
 {
-	if (p_radial_steps == trail_radial_steps) {
+	if (!prim_data || p_radial_steps == prim_data->trail_radial_steps) {
 		return;
 	}
 	ERR_FAIL_COND(p_radial_steps < 3 || p_radial_steps > 128);
-	trail_radial_steps = p_radial_steps;
+	prim_data->trail_radial_steps = p_radial_steps;
 	request_update();
 }
 
-int PrimitiveMesh::get_radial_steps() const { return trail_radial_steps; }
-
-void PrimitiveMesh::set_sections(int p_sections)
+int Mesh::get_radial_steps() const
 {
-	if (p_sections == trail_sections) {
+	return prim_data ? prim_data->trail_radial_steps : 8;
+}
+
+void Mesh::set_sections(int p_sections)
+{
+	if (!prim_data || p_sections == prim_data->trail_sections) {
 		return;
 	}
 	ERR_FAIL_COND(p_sections < 2 || p_sections > 128);
-	trail_sections = p_sections;
+	prim_data->trail_sections = p_sections;
 	request_update();
 }
 
-int PrimitiveMesh::get_sections() const { return trail_sections; }
-
-void PrimitiveMesh::set_section_length(float p_section_length)
+int Mesh::get_sections() const
 {
-	if (p_section_length == trail_section_length) {
+	return prim_data ? prim_data->trail_sections : 5;
+}
+
+void Mesh::set_section_length(float p_section_length)
+{
+	if (!prim_data || p_section_length == prim_data->trail_section_length) {
 		return;
 	}
-	trail_section_length = p_section_length;
+	prim_data->trail_section_length = p_section_length;
 	request_update();
 }
 
-float PrimitiveMesh::get_section_length() const { return trail_section_length; }
-
-void PrimitiveMesh::set_section_rings(int p_section_rings)
+float Mesh::get_section_length() const
 {
-	if (p_section_rings == trail_section_rings) {
+	return prim_data ? prim_data->trail_section_length : 0.2f;
+}
+
+void Mesh::set_section_rings(int p_section_rings)
+{
+	if (!prim_data || p_section_rings == prim_data->trail_section_rings) {
 		return;
 	}
 	ERR_FAIL_COND(p_section_rings < 1 || p_section_rings > 1024);
-	trail_section_rings = p_section_rings;
+	prim_data->trail_section_rings = p_section_rings;
 	request_update();
 }
 
-int PrimitiveMesh::get_section_rings() const { return trail_section_rings; }
-
-void PrimitiveMesh::set_section_segments(int p_section_segments)
+int Mesh::get_section_rings() const
 {
-	if (p_section_segments == trail_section_segments) {
+	return prim_data ? prim_data->trail_section_rings : 3;
+}
+
+void Mesh::set_section_segments(int p_section_segments)
+{
+	if (!prim_data || p_section_segments == prim_data->trail_section_segments) {
 		return;
 	}
 	ERR_FAIL_COND(p_section_segments < 1 || p_section_segments > 1024);
-	trail_section_segments = p_section_segments;
+	prim_data->trail_section_segments = p_section_segments;
 	request_update();
 }
 
-int PrimitiveMesh::get_section_segments() const { return trail_section_segments; }
-
-void PrimitiveMesh::set_ribbon_size(float p_size)
+int Mesh::get_section_segments() const
 {
-	if (Math::is_equal_approx(p_size, trail_ribbon_size)) {
+	return prim_data ? prim_data->trail_section_segments : 3;
+}
+
+void Mesh::set_ribbon_size(float p_size)
+{
+	if (!prim_data || Math::is_equal_approx(p_size, prim_data->trail_ribbon_size)) {
 		return;
 	}
-	trail_ribbon_size = p_size;
+	prim_data->trail_ribbon_size = p_size;
 	request_update();
 }
 
-float PrimitiveMesh::get_ribbon_size() const { return trail_ribbon_size; }
-
-void PrimitiveMesh::set_ribbon_shape(RibbonShape p_shape)
+float Mesh::get_ribbon_size() const
 {
-	if (p_shape == trail_ribbon_shape) {
+	return prim_data ? prim_data->trail_ribbon_size : 1.0f;
+}
+
+void Mesh::set_ribbon_shape(RibbonShape p_shape)
+{
+	if (!prim_data || p_shape == prim_data->trail_ribbon_shape) {
 		return;
 	}
-	trail_ribbon_shape = p_shape;
+	prim_data->trail_ribbon_shape = p_shape;
 	request_update();
 }
 
-PrimitiveMesh::RibbonShape PrimitiveMesh::get_ribbon_shape() const { return trail_ribbon_shape; }
-
-void PrimitiveMesh::set_curve(const Ref<Curve>& p_curve)
+Mesh::RibbonShape Mesh::get_ribbon_shape() const
 {
-	if (trail_curve == p_curve) {
+	return prim_data ? prim_data->trail_ribbon_shape : SHAPE_CROSS;
+}
+
+void Mesh::set_curve(const Ref<Curve>& p_curve)
+{
+	if (!prim_data || prim_data->trail_curve == p_curve) {
 		return;
 	}
-	trail_curve = p_curve;
+	prim_data->trail_curve = p_curve;
 	request_update();
 }
 
-Ref<Curve> PrimitiveMesh::get_curve() const { return trail_curve; }
+Ref<Curve> Mesh::get_curve() const
+{
+	return prim_data ? prim_data->trail_curve : Ref<Curve>();
+}
 
-void PrimitiveMesh::_curve_changed() { request_update(); }
+void Mesh::_curve_changed() { request_update(); }
 
 // Text parameters.
 
-void PrimitiveMesh::_font_changed()
+void Mesh::_font_changed()
 {
-	if (text_state) {
-		std::get<22>(*text_state) = true;
-		std::get<23>(*text_state) = true;
+	if (prim_data && prim_data->text_state) {
+		prim_data->text_state->dirty_font = true;
+		prim_data->text_state->dirty_cache = true;
 	}
 	request_update();
 }
 
-void PrimitiveMesh::set_horizontal_alignment(HorizontalAlignment p_alignment)
+void Mesh::set_horizontal_alignment(HorizontalAlignment p_alignment)
 {
+	if (!prim_data) {
+		return;
+	}
 	ERR_FAIL_INDEX((int)p_alignment, 4);
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<11>(ts) != p_alignment) {
-		if (std::get<11>(ts) == HORIZONTAL_ALIGNMENT_FILL ||
+	if (ts.horizontal_alignment != p_alignment) {
+		if (ts.horizontal_alignment == HORIZONTAL_ALIGNMENT_FILL ||
 			p_alignment == HORIZONTAL_ALIGNMENT_FILL) {
-			std::get<20>(ts) = true;
+			ts.dirty_lines = true;
 		}
-		std::get<11>(ts) = p_alignment;
+		ts.horizontal_alignment = p_alignment;
 		request_update();
 	}
 }
 
-HorizontalAlignment PrimitiveMesh::get_horizontal_alignment() const
+HorizontalAlignment Mesh::get_horizontal_alignment() const
 {
-	return std::get<11>(_get_text_state());
+	return _get_text_state().horizontal_alignment;
 }
 
-void PrimitiveMesh::set_vertical_alignment(VerticalAlignment p_alignment)
+void Mesh::set_vertical_alignment(VerticalAlignment p_alignment)
 {
+	if (!prim_data) {
+		return;
+	}
 	ERR_FAIL_INDEX((int)p_alignment, 4);
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<12>(ts) != p_alignment) {
-		std::get<12>(ts) = p_alignment;
+	if (ts.vertical_alignment != p_alignment) {
+		ts.vertical_alignment = p_alignment;
 		request_update();
 	}
 }
 
-VerticalAlignment PrimitiveMesh::get_vertical_alignment() const
+VerticalAlignment Mesh::get_vertical_alignment() const
 {
-	return std::get<12>(_get_text_state());
+	return _get_text_state().vertical_alignment;
 }
 
-void PrimitiveMesh::set_text(const String& p_string)
+void Mesh::set_text(const String& p_string)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<2>(ts) != p_string) {
-		std::get<2>(ts) = p_string;
-		std::get<3>(ts) = p_string;
-		std::get<21>(ts) = true;
+	if (ts.text != p_string) {
+		ts.text = p_string;
+		ts.xl_text = p_string;
+		ts.dirty_text = true;
 		request_update();
 	}
 }
 
-String PrimitiveMesh::get_text() const { return std::get<2>(_get_text_state()); }
+String Mesh::get_text() const { return _get_text_state().text; }
 
-void PrimitiveMesh::set_font(const Ref<Font>& p_font)
+void Mesh::set_font(const Ref<Font>& p_font)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<5>(ts) != p_font) {
-		std::get<5>(ts) = p_font;
-		std::get<22>(ts) = true;
-		std::get<23>(ts) = true;
+	if (ts.font_override != p_font) {
+		ts.font_override = p_font;
+		ts.dirty_font = true;
+		ts.dirty_cache = true;
 		request_update();
 	}
 }
 
-Ref<Font> PrimitiveMesh::get_font() const { return std::get<5>(_get_text_state()); }
+Ref<Font> Mesh::get_font() const { return _get_text_state().font_override; }
 
-Ref<Font> PrimitiveMesh::_get_font_or_default() const
+Ref<Font> Mesh::_get_font_or_default() const
 {
-	if (text_state && std::get<5>(*text_state).is_valid()) {
-		return std::get<5>(*text_state);
+	if (prim_data && prim_data->text_state && prim_data->text_state->font_override.is_valid()) {
+		return prim_data->text_state->font_override;
 	}
 	return ThemeDB::get_fallback_font();
 }
 
-void PrimitiveMesh::set_font_size(int p_size)
+void Mesh::set_font_size(int p_size)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<4>(ts) != p_size) {
-		std::get<4>(ts) = CLAMP(p_size, 1, 127);
-		std::get<22>(ts) = true;
-		std::get<23>(ts) = true;
+	if (ts.font_size != p_size) {
+		ts.font_size = CLAMP(p_size, 1, 127);
+		ts.dirty_font = true;
+		ts.dirty_cache = true;
 		request_update();
 	}
 }
 
-int PrimitiveMesh::get_font_size() const { return std::get<4>(_get_text_state()); }
+int Mesh::get_font_size() const { return _get_text_state().font_size; }
 
-void PrimitiveMesh::set_line_spacing(float p_line_spacing)
+void Mesh::set_line_spacing(float p_line_spacing)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<9>(ts) != p_line_spacing) {
-		std::get<9>(ts) = p_line_spacing;
+	if (ts.line_spacing != p_line_spacing) {
+		ts.line_spacing = p_line_spacing;
 		request_update();
 	}
 }
 
-float PrimitiveMesh::get_line_spacing() const { return std::get<9>(_get_text_state()); }
+float Mesh::get_line_spacing() const { return _get_text_state().line_spacing; }
 
-void PrimitiveMesh::set_autowrap_mode(TextServer::AutowrapMode p_mode)
+void Mesh::set_autowrap_mode(TextServer::AutowrapMode p_mode)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<6>(ts) != p_mode) {
-		std::get<6>(ts) = p_mode;
-		std::get<20>(ts) = true;
+	if (ts.autowrap_mode != p_mode) {
+		ts.autowrap_mode = p_mode;
+		ts.dirty_lines = true;
 		request_update();
 	}
 }
 
-TextServer::AutowrapMode PrimitiveMesh::get_autowrap_mode() const
+TextServer::AutowrapMode Mesh::get_autowrap_mode() const
 {
-	return std::get<6>(_get_text_state());
+	return _get_text_state().autowrap_mode;
 }
 
-void PrimitiveMesh::set_justification_flags(uint32_t p_flags)
+void Mesh::set_justification_flags(uint32_t p_flags)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<7>(ts) != p_flags) {
-		std::get<7>(ts) = p_flags;
-		std::get<20>(ts) = true;
+	if (ts.jst_flags != p_flags) {
+		ts.jst_flags = p_flags;
+		ts.dirty_lines = true;
 		request_update();
 	}
 }
 
-uint32_t PrimitiveMesh::get_justification_flags() const { return std::get<7>(_get_text_state()); }
+uint32_t Mesh::get_justification_flags() const { return _get_text_state().jst_flags; }
 
-void PrimitiveMesh::set_depth(real_t p_depth)
+void Mesh::set_depth(real_t p_depth)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<17>(ts) != p_depth) {
-		std::get<17>(ts) = MAX(p_depth, 0.0);
+	if (ts.depth != p_depth) {
+		ts.depth = MAX(p_depth, 0.0);
 		request_update();
 	}
 }
 
-real_t PrimitiveMesh::get_depth() const { return std::get<17>(_get_text_state()); }
+real_t Mesh::get_depth() const { return _get_text_state().depth; }
 
-void PrimitiveMesh::set_width(real_t p_width)
+void Mesh::set_width(real_t p_width)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<8>(ts) != p_width) {
-		std::get<8>(ts) = p_width;
-		std::get<20>(ts) = true;
+	if (ts.width != p_width) {
+		ts.width = p_width;
+		ts.dirty_lines = true;
 		request_update();
 	}
 }
 
-real_t PrimitiveMesh::get_width() const { return std::get<8>(_get_text_state()); }
+real_t Mesh::get_width() const { return _get_text_state().width; }
 
-void PrimitiveMesh::set_pixel_size(real_t p_amount)
+void Mesh::set_pixel_size(real_t p_amount)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<18>(ts) != p_amount) {
-		std::get<18>(ts) = CLAMP(p_amount, 0.0001, 128.0);
-		std::get<23>(ts) = true;
+	if (ts.pixel_size != p_amount) {
+		ts.pixel_size = CLAMP(p_amount, 0.0001, 128.0);
+		ts.dirty_cache = true;
 		request_update();
 	}
 }
 
-real_t PrimitiveMesh::get_pixel_size() const { return std::get<18>(_get_text_state()); }
+real_t Mesh::get_pixel_size() const { return _get_text_state().pixel_size; }
 
-void PrimitiveMesh::set_offset(const Point2& p_offset)
+void Mesh::set_offset(const Point2& p_offset)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<10>(ts) != p_offset) {
-		std::get<10>(ts) = p_offset;
+	if (ts.lbl_offset != p_offset) {
+		ts.lbl_offset = p_offset;
 		request_update();
 	}
 }
 
-Point2 PrimitiveMesh::get_offset() const { return std::get<10>(_get_text_state()); }
+Point2 Mesh::get_offset() const { return _get_text_state().lbl_offset; }
 
-void PrimitiveMesh::set_curve_step(real_t p_step)
+void Mesh::set_curve_step(real_t p_step)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<19>(ts) != p_step) {
-		std::get<19>(ts) = CLAMP(p_step, 0.1, 10.0);
-		std::get<23>(ts) = true;
+	if (ts.curve_step != p_step) {
+		ts.curve_step = CLAMP(p_step, 0.1, 10.0);
+		ts.dirty_cache = true;
 		request_update();
 	}
 }
 
-real_t PrimitiveMesh::get_curve_step() const { return std::get<19>(_get_text_state()); }
+real_t Mesh::get_curve_step() const { return _get_text_state().curve_step; }
 
-void PrimitiveMesh::set_text_direction(TextServer::Direction p_text_direction)
+void Mesh::set_text_direction(TextServer::Direction p_text_direction)
 {
+	if (!prim_data) {
+		return;
+	}
 	ERR_FAIL_COND((int)p_text_direction < -1 || (int)p_text_direction > 3);
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<15>(ts) != p_text_direction) {
-		std::get<15>(ts) = p_text_direction;
-		std::get<21>(ts) = true;
+	if (ts.direction != p_text_direction) {
+		ts.direction = p_text_direction;
+		ts.dirty_text = true;
 		request_update();
 	}
 }
 
-TextServer::Direction PrimitiveMesh::get_text_direction() const
+TextServer::Direction Mesh::get_text_direction() const
 {
-	return std::get<15>(_get_text_state());
+	return _get_text_state().direction;
 }
 
-void PrimitiveMesh::set_language(const String& p_language)
+void Mesh::set_language(const String& p_language)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<14>(ts) != p_language) {
-		std::get<14>(ts) = p_language;
-		std::get<21>(ts) = true;
+	if (ts.language != p_language) {
+		ts.language = p_language;
+		ts.dirty_text = true;
 		request_update();
 	}
 }
 
-String PrimitiveMesh::get_language() const { return std::get<14>(_get_text_state()); }
+String Mesh::get_language() const { return _get_text_state().language; }
 
-void PrimitiveMesh::set_structured_text_bidi_override(TextServer::StructuredTextParser p_parser)
+void Mesh::set_structured_text_bidi_override(TextServer::StructuredTextParser p_parser)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<16>(ts) != p_parser) {
-		std::get<16>(ts) = p_parser;
-		std::get<21>(ts) = true;
+	if (ts.st_parser != p_parser) {
+		ts.st_parser = p_parser;
+		ts.dirty_text = true;
 		request_update();
 	}
 }
 
-TextServer::StructuredTextParser PrimitiveMesh::get_structured_text_bidi_override() const
+TextServer::StructuredTextParser Mesh::get_structured_text_bidi_override() const
 {
-	return std::get<16>(_get_text_state());
+	return _get_text_state().st_parser;
 }
 
-void PrimitiveMesh::set_uppercase(bool p_uppercase)
+void Mesh::set_uppercase(bool p_uppercase)
 {
+	if (!prim_data) {
+		return;
+	}
 	TextMeshState& ts = _ensure_text_state();
-	if (std::get<13>(ts) != p_uppercase) {
-		std::get<13>(ts) = p_uppercase;
-		std::get<21>(ts) = true;
+	if (ts.uppercase != p_uppercase) {
+		ts.uppercase = p_uppercase;
+		ts.dirty_text = true;
 		request_update();
 	}
 }
 
-bool PrimitiveMesh::is_uppercase() const { return std::get<13>(_get_text_state()); }
+bool Mesh::is_uppercase() const { return _get_text_state().uppercase; }
 
 #ifdef PADDING_REF_SIZE
 #undef PADDING_REF_SIZE

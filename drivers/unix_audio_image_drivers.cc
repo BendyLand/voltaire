@@ -361,9 +361,15 @@ OS::DateTime OS_Unix::get_datetime(bool p_utc)
 	else {
 		localtime_r(&t, &lt);
 	}
-	OS::DateTime ret(1900 + lt.tm_year, (Month)(lt.tm_mon + 1), (uint8_t)lt.tm_mday,
-		(Weekday)lt.tm_wday, (uint8_t)lt.tm_hour, (uint8_t)lt.tm_min, (uint8_t)lt.tm_sec,
-		(bool)lt.tm_isdst);
+	OS::DateTime ret;
+	ret.year = 1900 + lt.tm_year;
+	ret.month = (Month)(lt.tm_mon + 1);
+	ret.day = (uint8_t)lt.tm_mday;
+	ret.weekday = (Weekday)lt.tm_wday;
+	ret.hour = (uint8_t)lt.tm_hour;
+	ret.minute = (uint8_t)lt.tm_min;
+	ret.second = (uint8_t)lt.tm_sec;
+	ret.dst = (bool)lt.tm_isdst;
 
 	return ret;
 }
@@ -9026,12 +9032,12 @@ static void _alsa_midi_thread_func(void* p_udata)
 		return;
 	}
 
-	while (!std::get<3>(*MIDIDriver::data).is_set()) {
-		std::get<2>(*MIDIDriver::data).lock();
-		for (MIDIDriver::Parser& conn : std::get<4>(*MIDIDriver::data)) {
+	while (!MIDIDriver::data->exit_thread.is_set()) {
+		MIDIDriver::data->mutex.lock();
+		for (MIDIDriver::Parser& conn : MIDIDriver::data->alsa_inputs) {
 			_alsa_midi_read_parser(conn);
 		}
-		std::get<2>(*MIDIDriver::data).unlock();
+		MIDIDriver::data->mutex.unlock();
 
 		OS::delay_usec(1000);
 	}
@@ -9040,7 +9046,7 @@ static void _alsa_midi_thread_func(void* p_udata)
 void MIDIDriverALSAMidi::initialize()
 {
 	if (MIDIDriver::data) {
-		std::get<3>(*MIDIDriver::data).clear();
+		MIDIDriver::data->exit_thread.clear();
 	}
 }
 
@@ -9058,7 +9064,7 @@ Error MIDIDriverALSAMidi::open()
 		return ERR_CANT_OPEN;
 	}
 
-	std::get<2>(*MIDIDriver::data).lock();
+	MIDIDriver::data->mutex.lock();
 	int device_index = 0;
 	for (void** n = hints; *n != nullptr; n++) {
 		char* name = snd_device_name_get_hint(*n, "NAME");
@@ -9073,7 +9079,7 @@ Error MIDIDriverALSAMidi::open()
 				MIDIDriver::add_connected_input(snd_rawmidi_info_get_name(info));
 				snd_rawmidi_info_free(info);
 
-				std::get<4>(*MIDIDriver::data).push_back(MIDIDriver::Parser(device_index, midi_in));
+				MIDIDriver::data->alsa_inputs.push_back(MIDIDriver::Parser(device_index, midi_in));
 				device_index++;
 			}
 		}
@@ -9083,10 +9089,10 @@ Error MIDIDriverALSAMidi::open()
 		}
 	}
 	snd_device_name_free_hint(hints);
-	std::get<2>(*MIDIDriver::data).unlock();
+	MIDIDriver::data->mutex.unlock();
 
-	std::get<3>(*MIDIDriver::data).clear();
-	std::get<1>(*MIDIDriver::data).start(_alsa_midi_thread_func, nullptr);
+	MIDIDriver::data->exit_thread.clear();
+	MIDIDriver::data->thread.start(_alsa_midi_thread_func, nullptr);
 
 	return OK;
 }
@@ -9096,14 +9102,14 @@ void MIDIDriverALSAMidi::close()
 	if (!MIDIDriver::data) {
 		return;
 	}
-	std::get<3>(*MIDIDriver::data).set();
-	if (std::get<1>(*MIDIDriver::data).is_started()) {
-		std::get<1>(*MIDIDriver::data).wait_to_finish();
-		for (const MIDIDriver::Parser& conn : std::get<4>(*MIDIDriver::data)) {
+	MIDIDriver::data->exit_thread.set();
+	if (MIDIDriver::data->thread.is_started()) {
+		MIDIDriver::data->thread.wait_to_finish();
+		for (const MIDIDriver::Parser& conn : MIDIDriver::data->alsa_inputs) {
 			snd_rawmidi_close(static_cast<snd_rawmidi_t*>(conn.backend_ptr));
 		}
 	}
-	std::get<4>(*MIDIDriver::data).clear();
+	MIDIDriver::data->alsa_inputs.clear();
 	MIDIDriver::clear_connected_inputs();
 }
 

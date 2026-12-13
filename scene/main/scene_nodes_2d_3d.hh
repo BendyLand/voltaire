@@ -4222,6 +4222,9 @@ public:
 	CollisionShape2D();
 };
 
+inline CollisionShape2D* node_as_collision_shape_2d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_COLLISION_SHAPE_2D)) ? static_cast<CollisionShape2D*>(p_node) : nullptr; }
+inline const CollisionShape2D* node_as_collision_shape_2d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_COLLISION_SHAPE_2D)) ? static_cast<const CollisionShape2D*>(p_node) : nullptr; }
+
 #include "core/io/ip.hh"
 
 class PhysicsBody2D;
@@ -4534,6 +4537,9 @@ public:
 	virtual PackedStringArray get_configuration_warnings() const override;
 };
 
+inline PhysicsBody2D* node_as_physics_body_2d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PHYSICS_BODY_2D)) ? static_cast<PhysicsBody2D*>(p_node) : nullptr; }
+inline const PhysicsBody2D* node_as_physics_body_2d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PHYSICS_BODY_2D)) ? static_cast<const PhysicsBody2D*>(p_node) : nullptr; }
+
 class Sprite2D : public Node2D
 {
 	Ref<Texture2D> texture;
@@ -4619,6 +4625,9 @@ public:
 
 	Sprite2D();
 };
+
+inline Sprite2D* node_as_sprite_2d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SPRITE_2D)) ? static_cast<Sprite2D*>(p_node) : nullptr; }
+inline const Sprite2D* node_as_sprite_2d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_SPRITE_2D)) ? static_cast<const Sprite2D*>(p_node) : nullptr; }
 
 class NavigationPolygon;
 class NavigationMeshSourceGeometryData2D;
@@ -5130,6 +5139,9 @@ public:
 	~Bone2D();
 };
 
+inline Bone2D* node_as_bone_2d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_BONE_2D)) ? static_cast<Bone2D*>(p_node) : nullptr; }
+inline const Bone2D* node_as_bone_2d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_BONE_2D)) ? static_cast<const Bone2D*>(p_node) : nullptr; }
+
 class SkeletonModificationStack2D;
 
 class Skeleton2D : public Node2D
@@ -5460,8 +5472,11 @@ public:
 	void set_base_offset_and_scale(const Point2& p_offset, real_t p_scale);
 
 	PackedStringArray get_configuration_warnings() const override;
-	ParallaxLayer() = default;
+	ParallaxLayer() { node_type_flags |= NODE_FLAG_PARALLAX_LAYER; }
 };
+
+inline ParallaxLayer* node_as_parallax_layer(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PARALLAX_LAYER)) ? static_cast<ParallaxLayer*>(p_node) : nullptr; }
+inline const ParallaxLayer* node_as_parallax_layer(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_PARALLAX_LAYER)) ? static_cast<const ParallaxLayer*>(p_node) : nullptr; }
 
 class Timer;
 
@@ -6071,10 +6086,8 @@ private:
 #ifndef DISABLE_DEPRECATED
 #endif
 
-class ArrayMesh;
 class TileMap;
 class TileSetSource;
-class TileSetAtlasSource;
 class TileData;
 
 union TileMapCell
@@ -6501,74 +6514,15 @@ public:
 	~TileSet();
 };
 
-class TileSetSource : public Resource
-{
-protected:
-	const TileSet* tile_set = nullptr;
-
-public:
-	static const Vector2i INVALID_ATLAS_COORDS; // Vector2i(-1, -1);
-	static const int INVALID_TILE_ALTERNATIVE;	// -1;
-
-	// Not exposed.
-	virtual void set_tile_set(const TileSet* p_tile_set);
-	TileSet* get_tile_set() const;
-
-	virtual void notify_tile_data_properties_should_change() {}
-
-	virtual void add_occlusion_layer(int p_index) {}
-
-	virtual void move_occlusion_layer(int p_from_index, int p_to_pos) {}
-
-	virtual void remove_occlusion_layer(int p_index) {}
-
-	virtual void add_physics_layer(int p_index) {}
-
-	virtual void move_physics_layer(int p_from_index, int p_to_pos) {}
-
-	virtual void remove_physics_layer(int p_index) {}
-
-	virtual void add_terrain_set(int p_index) {}
-
-	virtual void move_terrain_set(int p_from_index, int p_to_pos) {}
-
-	virtual void remove_terrain_set(int p_index) {}
-
-	virtual void add_terrain(int p_terrain_set, int p_index) {}
-
-	virtual void move_terrain(int p_terrain_set, int p_from_index, int p_to_pos) {}
-
-	virtual void remove_terrain(int p_terrain_set, int p_index) {}
-
-	virtual void add_navigation_layer(int p_index) {}
-
-	virtual void move_navigation_layer(int p_from_index, int p_to_pos) {}
-
-	virtual void remove_navigation_layer(int p_index) {}
-
-	virtual void add_custom_data_layer(int p_index) {}
-
-	virtual void move_custom_data_layer(int p_from_index, int p_to_pos) {}
-
-	virtual void remove_custom_data_layer(int p_index) {}
-
-	virtual void reset_state() override;
-
-	// Tiles.
-	virtual int get_tiles_count() const = 0;
-	virtual Vector2i get_tile_id(int tile_index) const = 0;
-	virtual bool has_tile(Vector2i p_atlas_coords) const = 0;
-
-	// Alternative tiles.
-	virtual int get_alternative_tiles_count(const Vector2i p_atlas_coords) const = 0;
-	virtual int get_alternative_tile_id(const Vector2i p_atlas_coords, int p_index) const = 0;
-	virtual bool has_alternative_tile(
-		const Vector2i p_atlas_coords, int p_alternative_tile) const = 0;
-};
-
-class TileSetAtlasSource : public TileSetSource
+class TileSetSource final : public Resource
 {
 public:
+	enum Kind
+	{
+		KIND_ATLAS = 0,
+		KIND_SCENES_COLLECTION,
+	};
+
 	enum TileAnimationMode
 	{
 		TILE_ANIMATION_MODE_DEFAULT,
@@ -6584,75 +6538,109 @@ public:
 	};
 
 	static const int16_t UNTRANSFORM_MASK =
-		~(TileSetAtlasSource::TRANSFORM_FLIP_H + TileSetAtlasSource::TRANSFORM_FLIP_V +
-			TileSetAtlasSource::TRANSFORM_TRANSPOSE);
+		~(TRANSFORM_FLIP_H + TRANSFORM_FLIP_V + TRANSFORM_TRANSPOSE);
+
+	static const Vector2i INVALID_ATLAS_COORDS; // Vector2i(-1, -1);
+	static const int INVALID_TILE_ALTERNATIVE;	// -1;
+
+	// Plain C-style data record for an atlas tile's size, animation frames, and alternative TileData entries.
+	struct TileAlternativesData
+	{
+		Vector2i size_in_atlas = Vector2i(1, 1);
+		Vector2i texture_offset;
+		int animation_columns = 0;
+		Vector2i animation_separation;
+		real_t animation_speed = 1.0;
+		TileAnimationMode animation_mode = TILE_ANIMATION_MODE_DEFAULT;
+		LocalVector<real_t> animation_frames_durations;
+		HashMap<int, TileData*> alternatives;
+		Vector<int> alternatives_ids;
+		int next_alternative_id = 1;
+	};
+
+	// Plain C-style data record for texture-atlas tile sources (KIND_ATLAS).
+	struct AtlasData
+	{
+		Ref<Texture2D> texture;
+		Vector2i margins;
+		Vector2i separation;
+		Size2i texture_region_size = Size2i(16, 16);
+		HashMap<Vector2i, TileAlternativesData> tiles;
+		Vector<Vector2i> tiles_ids;
+		HashMap<Vector2i, Vector2i> coords_mapping_cache;
+		bool use_texture_padding = true;
+		Ref<CanvasTexture> padded_texture;
+		bool padded_texture_needs_update = false;
+	};
+
+	// Plain C-style data record for PackedScene collection tile sources (KIND_SCENES_COLLECTION).
+	struct ScenesCollectionData
+	{
+		struct SceneData
+		{
+			Ref<PackedScene> scene;
+			bool display_placeholder = false;
+		};
+
+		Vector<int> scenes_ids;
+		HashMap<int, SceneData> scenes;
+		int next_scene_id = 1;
+	};
 
 private:
-	using TileAlternativesData = std::tuple<Vector2i, Vector2i, int, Vector2i, real_t, TileSetAtlasSource::TileAnimationMode, LocalVector<real_t>, HashMap<int, TileData*>, Vector<int>, int>;
-	static inline TileAlternativesData make_tile_alternatives_data()
-	{
-		return TileAlternativesData(Vector2i(1, 1), Vector2i(), 0, Vector2i(), 1.0, TILE_ANIMATION_MODE_DEFAULT, LocalVector<real_t>(), HashMap<int, TileData*>(), Vector<int>(), 1);
-	}
-
+	Kind kind = KIND_ATLAS;
+	const TileSet* tile_set = nullptr;
 	bool initializing = true;
-
-	Ref<Texture2D> texture;
-	Vector2i margins;
-	Vector2i separation;
-	Size2i texture_region_size = Size2i(16, 16);
-
-	HashMap<Vector2i, TileAlternativesData> tiles;
-	Vector<Vector2i> tiles_ids;
-	HashMap<Vector2i, Vector2i> _coords_mapping_cache; // Maps any coordinate to the including tile
+	AtlasData* atlas_data = nullptr;
+	ScenesCollectionData* scenes_data = nullptr;
 
 	TileData* _get_atlas_tile_data(Vector2i p_atlas_coords, int p_alternative_tile);
 	const TileData* _get_atlas_tile_data(Vector2i p_atlas_coords, int p_alternative_tile) const;
-
 	void _compute_next_alternative_id(const Vector2i p_atlas_coords);
-
+	void _compute_next_scene_alternative_id();
 	void _clear_coords_mapping_cache(Vector2i p_atlas_coords);
 	void _create_coords_mapping_cache(Vector2i p_atlas_coords);
-
-	bool use_texture_padding = true;
-	Ref<CanvasTexture> padded_texture;
-	bool padded_texture_needs_update = false;
 	void _queue_update_padded_texture();
 	Ref<ImageTexture> _create_padded_image_texture(const Ref<Texture2D>& p_source);
 	void _update_padded_texture();
 	void _try_emit_changed();
 
-protected:
-
 public:
-	// Not exposed.
-	virtual void set_tile_set(const TileSet* p_tile_set) override;
-	const TileSet* get_tile_set() const;
-	virtual void notify_tile_data_properties_should_change() override;
-	virtual void add_occlusion_layer(int p_index) override;
-	virtual void move_occlusion_layer(int p_from_index, int p_to_pos) override;
-	virtual void remove_occlusion_layer(int p_index) override;
-#ifndef PHYSICS_2D_DISABLED
-	virtual void add_physics_layer(int p_index) override;
-	virtual void move_physics_layer(int p_from_index, int p_to_pos) override;
-	virtual void remove_physics_layer(int p_index) override;
-#endif // PHYSICS_2D_DISABLED
-	virtual void add_terrain_set(int p_index) override;
-	virtual void move_terrain_set(int p_from_index, int p_to_pos) override;
-	virtual void remove_terrain_set(int p_index) override;
-	virtual void add_terrain(int p_terrain_set, int p_index) override;
-	virtual void move_terrain(int p_terrain_set, int p_from_index, int p_to_pos) override;
-	virtual void remove_terrain(int p_terrain_set, int p_index) override;
-#ifndef NAVIGATION_2D_DISABLED
-	virtual void add_navigation_layer(int p_index) override;
-	virtual void move_navigation_layer(int p_from_index, int p_to_pos) override;
-	virtual void remove_navigation_layer(int p_index) override;
-#endif // NAVIGATION_2D_DISABLED
-	virtual void add_custom_data_layer(int p_index) override;
-	virtual void move_custom_data_layer(int p_from_index, int p_to_pos) override;
-	virtual void remove_custom_data_layer(int p_index) override;
-	virtual void reset_state() override;
+	Kind get_source_kind() const { return kind; }
 
-	// Base properties.
+	// Not exposed.
+	void set_tile_set(const TileSet* p_tile_set);
+	TileSet* get_tile_set() const;
+	void notify_tile_data_properties_should_change();
+	void add_occlusion_layer(int p_index);
+	void move_occlusion_layer(int p_from_index, int p_to_pos);
+	void remove_occlusion_layer(int p_index);
+	void add_physics_layer(int p_index);
+	void move_physics_layer(int p_from_index, int p_to_pos);
+	void remove_physics_layer(int p_index);
+	void add_terrain_set(int p_index);
+	void move_terrain_set(int p_from_index, int p_to_pos);
+	void remove_terrain_set(int p_index);
+	void add_terrain(int p_terrain_set, int p_index);
+	void move_terrain(int p_terrain_set, int p_from_index, int p_to_pos);
+	void remove_terrain(int p_terrain_set, int p_index);
+	void add_navigation_layer(int p_index);
+	void move_navigation_layer(int p_from_index, int p_to_pos);
+	void remove_navigation_layer(int p_index);
+	void add_custom_data_layer(int p_index);
+	void move_custom_data_layer(int p_from_index, int p_to_pos);
+	void remove_custom_data_layer(int p_index);
+	void reset_state() override;
+
+	// Shared tiles & alternative tiles API.
+	int get_tiles_count() const;
+	Vector2i get_tile_id(int p_index) const;
+	bool has_tile(Vector2i p_atlas_coords) const;
+	int get_alternative_tiles_count(const Vector2i p_atlas_coords) const;
+	int get_alternative_tile_id(const Vector2i p_atlas_coords, int p_index) const;
+	bool has_alternative_tile(const Vector2i p_atlas_coords, int p_alternative_tile) const;
+
+	// KIND_ATLAS API.
 	void set_texture(Ref<Texture2D> p_texture);
 	Ref<Texture2D> get_texture() const;
 	void set_margins(Vector2i p_margins);
@@ -6662,20 +6650,14 @@ public:
 	void set_texture_region_size(Vector2i p_tile_size);
 	Vector2i get_texture_region_size() const;
 
-	// Padding.
 	void set_use_texture_padding(bool p_use_padding);
 	bool get_use_texture_padding() const;
 
-	// Base tiles.
 	void create_tile(const Vector2i p_atlas_coords, const Vector2i p_size = Vector2i(1, 1));
 	void remove_tile(Vector2i p_atlas_coords);
-	virtual bool has_tile(Vector2i p_atlas_coords) const override;
 	void move_tile_in_atlas(Vector2i p_atlas_coords,
 		Vector2i p_new_atlas_coords = INVALID_ATLAS_COORDS, Vector2i p_new_size = Vector2i(-1, -1));
 	Vector2i get_tile_size_in_atlas(Vector2i p_atlas_coords) const;
-
-	virtual int get_tiles_count() const override;
-	virtual Vector2i get_tile_id(int p_index) const override;
 
 	bool has_room_for_tile(Vector2i p_atlas_coords, Vector2i p_size, int p_animation_columns,
 		Vector2i p_animation_separation, int p_frames_count,
@@ -6688,17 +6670,14 @@ public:
 	Vector<Vector2i> get_tiles_outside_texture() const;
 	void clear_tiles_outside_texture();
 
-	// Animation.
 	void set_tile_animation_columns(const Vector2i p_atlas_coords, int p_frame_columns);
 	int get_tile_animation_columns(const Vector2i p_atlas_coords) const;
 	void set_tile_animation_separation(const Vector2i p_atlas_coords, const Vector2i p_separation);
 	Vector2i get_tile_animation_separation(const Vector2i p_atlas_coords) const;
 	void set_tile_animation_speed(const Vector2i p_atlas_coords, real_t p_speed);
 	real_t get_tile_animation_speed(const Vector2i p_atlas_coords) const;
-	void set_tile_animation_mode(
-		const Vector2i p_atlas_coords, const TileSetAtlasSource::TileAnimationMode p_mode);
-	TileSetAtlasSource::TileAnimationMode get_tile_animation_mode(
-		const Vector2i p_atlas_coords) const;
+	void set_tile_animation_mode(const Vector2i p_atlas_coords, const TileAnimationMode p_mode);
+	TileAnimationMode get_tile_animation_mode(const Vector2i p_atlas_coords) const;
 	void set_tile_animation_frames_count(const Vector2i p_atlas_coords, int p_frames_count);
 	int get_tile_animation_frames_count(const Vector2i p_atlas_coords) const;
 	void set_tile_animation_frame_duration(
@@ -6707,22 +6686,14 @@ public:
 		const Vector2i p_atlas_coords, int p_frame_index) const;
 	real_t get_tile_animation_total_duration(const Vector2i p_atlas_coords) const;
 
-	// Alternative tiles.
 	int create_alternative_tile(const Vector2i p_atlas_coords, int p_alternative_id_override = -1);
 	void remove_alternative_tile(const Vector2i p_atlas_coords, int p_alternative_tile);
 	void set_alternative_tile_id(
 		const Vector2i p_atlas_coords, int p_alternative_tile, int p_new_id);
-	virtual bool has_alternative_tile(
-		const Vector2i p_atlas_coords, int p_alternative_tile) const override;
 	int get_next_alternative_tile_id(const Vector2i p_atlas_coords) const;
 
-	virtual int get_alternative_tiles_count(const Vector2i p_atlas_coords) const override;
-	virtual int get_alternative_tile_id(const Vector2i p_atlas_coords, int p_index) const override;
-
-	// Get data associated to a tile.
 	TileData* get_tile_data(const Vector2i p_atlas_coords, int p_alternative_tile) const;
 
-	// Helpers.
 	Vector2i get_atlas_grid_size() const;
 	Rect2i get_tile_texture_region(Vector2i p_atlas_coords, int p_frame = 0) const;
 	bool is_position_in_tile_texture_region(
@@ -6732,45 +6703,12 @@ public:
 
 	static int alternative_no_transform(int p_alternative_id);
 
-	// Getters for texture and tile region (padded or not)
 	Ref<Texture2D> get_runtime_texture() const;
 	Rect2i get_runtime_tile_texture_region(Vector2i p_atlas_coords, int p_frame = 0) const;
 
-	~TileSetAtlasSource();
-};
-
-class TileSetScenesCollectionSource : public TileSetSource
-{
-private:
-	using SceneData = Pair<Ref<PackedScene>, bool>;
-
-	Vector<int> scenes_ids;
-	HashMap<int, SceneData> scenes;
-	int next_scene_id = 1;
-
-	bool initializing = true;
-
-	void _compute_next_alternative_id();
-	void _try_emit_changed();
-
-protected:
-
-public:
-	// Tiles.
-	int get_tiles_count() const override;
-	Vector2i get_tile_id(int p_tile_index) const override;
-	bool has_tile(Vector2i p_atlas_coords) const override;
-
-	// Alternative tiles.
-	int get_alternative_tiles_count(const Vector2i p_atlas_coords) const override;
-	int get_alternative_tile_id(const Vector2i p_atlas_coords, int p_index) const override;
-	bool has_alternative_tile(const Vector2i p_atlas_coords, int p_alternative_tile) const override;
-
-	// Scenes accessors. Lot are similar to "Alternative tiles".
+	// KIND_SCENES_COLLECTION API.
 	int get_scene_tiles_count() { return get_alternative_tiles_count(Vector2i()); }
-
 	int get_scene_tile_id(int p_index) { return get_alternative_tile_id(Vector2i(), p_index); }
-
 	bool has_scene_tile_id(int p_id) { return has_alternative_tile(Vector2i(), p_id); }
 
 	int create_scene_tile(
@@ -6782,7 +6720,13 @@ public:
 	bool get_scene_tile_display_placeholder(int p_id) const;
 	void remove_scene_tile(int p_id);
 	int get_next_scene_tile_id() const;
+
+	TileSetSource(Kind p_kind = KIND_ATLAS);
+	~TileSetSource();
 };
+
+using TileSetAtlasSource = TileSetSource;
+using TileSetScenesCollectionSource = TileSetSource;
 
 class TileData
 {
@@ -6951,7 +6895,6 @@ public:
 #ifndef NAVIGATION_2D_DISABLED
 class NavigationMeshSourceGeometryData2D;
 #endif // NAVIGATION_2D_DISABLED
-class TileSetAtlasSource;
 class TileMap;
 
 enum TileMapLayerDataFormat
@@ -7826,9 +7769,12 @@ public:
 	virtual CollisionState3D* get_collision_state_3d() { return nullptr; }
 	virtual const CollisionState3D* get_collision_state_3d() const { return nullptr; }
 
-	Node3D() = default;
+	Node3D() { node_type_flags |= NODE_FLAG_NODE_3D; }
 	~Node3D();
 };
+
+inline Node3D* node_as_node_3d(Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_NODE_3D)) ? static_cast<Node3D*>(p_node) : nullptr; }
+inline const Node3D* node_as_node_3d(const Node* p_node) { return (p_node && (p_node->node_type_flags & Node::NODE_FLAG_NODE_3D)) ? static_cast<const Node3D*>(p_node) : nullptr; }
 
 #include "core/io/ip.hh"
 #include "core/math/vector2.hh"

@@ -1066,9 +1066,16 @@ OS::DateTime OS_Windows::get_datetime(bool p_utc) const {
 		is_daylight = true;
 	}
 
-	return DateTime(systemtime.wYear, Month(systemtime.wMonth), (uint8_t)systemtime.wDay,
-		Weekday(systemtime.wDayOfWeek), (uint8_t)systemtime.wHour, (uint8_t)systemtime.wMinute,
-		(uint8_t)systemtime.wSecond, is_daylight);
+	DateTime ret;
+	ret.year = systemtime.wYear;
+	ret.month = Month(systemtime.wMonth);
+	ret.day = (uint8_t)systemtime.wDay;
+	ret.weekday = Weekday(systemtime.wDayOfWeek);
+	ret.hour = (uint8_t)systemtime.wHour;
+	ret.minute = (uint8_t)systemtime.wMinute;
+	ret.second = (uint8_t)systemtime.wSecond;
+	ret.dst = is_daylight;
+	return ret;
 }
 
 OS::TimeZoneInfo OS_Windows::get_time_zone_info() const {

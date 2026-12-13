@@ -623,7 +623,7 @@ void Renderer::initialize()
 
 void Renderer::finalize()
 {
-	StandardMaterial3D::finish_shaders();
+	Material::finish_shaders();
 	RendererSceneCull::finalize();
 	memdelete(viewport);
 	viewport = nullptr;

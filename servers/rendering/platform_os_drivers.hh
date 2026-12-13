@@ -1651,7 +1651,6 @@ private:
 	void stop_haptic_engine();
 
 public:
-	mem_unique_ptr<Object> obj;
 	static void alert(const char* p_alert, const char* p_title);
 
 	bool supports_haptic_engine();
@@ -8415,7 +8414,6 @@ private:
 #endif
 
 public:
-	mem_unique_ptr<Object> obj;
 	explicit TTSDriver(Mode p_mode) : mode(p_mode) {}
 	~TTSDriver();
 

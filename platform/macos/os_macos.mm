@@ -1333,8 +1333,8 @@ void MIDIDriverCoreMidi::read(const MIDIPacketList *packet_list, void *read_proc
 	if (!MIDIDriver::data) {
 		return;
 	}
-	MutexLock lock(std::get<2>(*MIDIDriver::data));
-	if (!std::get<9>(*MIDIDriver::data)) {
+	MutexLock lock(MIDIDriver::data->mutex);
+	if (!MIDIDriver::data->coremidi_closed) {
 		MIDIDriver::Parser *source = static_cast<MIDIDriver::Parser *>(src_conn_ref_con);
 		const MIDIPacket *packet = packet_list->packet;
 		for (UInt32 packet_index = 0; packet_index < packet_list->numPackets; packet_index++) {
@@ -1354,7 +1354,7 @@ void MIDIDriverCoreMidi::finalize() {
 
 Error MIDIDriverCoreMidi::open() {
 	ERR_FAIL_NULL_V(MIDIDriver::data, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V_MSG(std::get<7>(*MIDIDriver::data) || std::get<9>(*MIDIDriver::data), FAILED,
+	ERR_FAIL_COND_V_MSG(MIDIDriver::data->coremidi_client || MIDIDriver::data->coremidi_closed, FAILED,
 			"MIDIDriverCoreMidi cannot be reopened.");
 
 	CFStringRef name = CFStringCreateWithCString(nullptr, "Godot", kCFStringEncodingASCII);
@@ -1365,7 +1365,7 @@ Error MIDIDriverCoreMidi::open() {
 		ERR_PRINT("MIDIClientCreate failed, code: " + itos(result));
 		return ERR_CANT_OPEN;
 	}
-	std::get<7>(*MIDIDriver::data) = (uint32_t)client;
+	MIDIDriver::data->coremidi_client = (uint32_t)client;
 
 	MIDIPortRef port_in = 0;
 	result = MIDIInputPortCreate(client, CFSTR("Godot Input"), MIDIDriverCoreMidi::read, nullptr, &port_in);
@@ -1373,7 +1373,7 @@ Error MIDIDriverCoreMidi::open() {
 		ERR_PRINT("MIDIInputPortCreate failed, code: " + itos(result));
 		return ERR_CANT_OPEN;
 	}
-	std::get<8>(*MIDIDriver::data) = (uint32_t)port_in;
+	MIDIDriver::data->coremidi_port_in = (uint32_t)port_in;
 
 	int source_count = MIDIGetNumberOfSources();
 	int connection_index = 0;
@@ -1385,7 +1385,7 @@ Error MIDIDriverCoreMidi::open() {
 			if (res != noErr) {
 				memdelete(conn);
 			} else {
-				std::get<5>(*MIDIDriver::data).push_back(conn);
+				MIDIDriver::data->coremidi_sources.push_back(conn);
 
 				CFStringRef nameRef = nullptr;
 				char cname[256];
@@ -1407,26 +1407,26 @@ void MIDIDriverCoreMidi::close() {
 		return;
 	}
 
-	std::get<2>(*MIDIDriver::data).lock();
-	std::get<9>(*MIDIDriver::data) = true;
-	std::get<2>(*MIDIDriver::data).unlock();
+	MIDIDriver::data->mutex.lock();
+	MIDIDriver::data->coremidi_closed = true;
+	MIDIDriver::data->mutex.unlock();
 
-	for (MIDIDriver::Parser *conn : std::get<5>(*MIDIDriver::data)) {
-		MIDIPortDisconnectSource((MIDIPortRef)std::get<8>(*MIDIDriver::data), (MIDIEndpointRef)conn->backend_ep);
+	for (MIDIDriver::Parser *conn : MIDIDriver::data->coremidi_sources) {
+		MIDIPortDisconnectSource((MIDIPortRef)MIDIDriver::data->coremidi_port_in, (MIDIEndpointRef)conn->backend_ep);
 		memdelete(conn);
 	}
 
-	std::get<5>(*MIDIDriver::data).clear();
+	MIDIDriver::data->coremidi_sources.clear();
 	MIDIDriver::clear_connected_inputs();
 
-	if (std::get<8>(*MIDIDriver::data) != 0) {
-		MIDIPortDispose((MIDIPortRef)std::get<8>(*MIDIDriver::data));
-		std::get<8>(*MIDIDriver::data) = 0;
+	if (MIDIDriver::data->coremidi_port_in != 0) {
+		MIDIPortDispose((MIDIPortRef)MIDIDriver::data->coremidi_port_in);
+		MIDIDriver::data->coremidi_port_in = 0;
 	}
 
-	if (std::get<7>(*MIDIDriver::data) != 0) {
-		MIDIClientDispose((MIDIClientRef)std::get<7>(*MIDIDriver::data));
-		std::get<7>(*MIDIDriver::data) = 0;
+	if (MIDIDriver::data->coremidi_client != 0) {
+		MIDIClientDispose((MIDIClientRef)MIDIDriver::data->coremidi_client);
+		MIDIDriver::data->coremidi_client = 0;
 	}
 }
 
@@ -1956,15 +1956,15 @@ GodotApplication *GodotApp = nil;
 	if (ds && keycode != Key::NONE) {
 		DisplayServerMacOS::KeyEvent ke = make_display_server_key_event();
 
-		std::get<0>(ke) = ds->_get_focused_window_or_popup();
-		std::get<1>(ke) = 0;
-		std::get<2>(ke) = state;
-		std::get<3>(ke) = repeat;
-		std::get<5>(ke) = keycode;
-		std::get<6>(ke) = keycode;
-		std::get<7>(ke) = keycode;
-		std::get<8>(ke) = 0;
-		std::get<4>(ke) = true;
+		ke.window_id = ds->_get_focused_window_or_popup();
+		ke.macos_state = 0;
+		ke.pressed = state;
+		ke.echo = repeat;
+		ke.keycode = keycode;
+		ke.physical_keycode = keycode;
+		ke.key_label = keycode;
+		ke.unicode = 0;
+		ke.raw = true;
 
 		ds->push_to_key_event_buffer(ke);
 	}
@@ -2435,20 +2435,20 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 		TTSUtterance &message = queue.front()->get();
 
 		AVSpeechSynthesizer *av_synth = synth;
-		AVSpeechUtterance *new_utterance = [[AVSpeechUtterance alloc] initWithString:[NSString stringWithUTF8String:std::get<0>(message).utf8().get_data()]];
-		[new_utterance setVoice:[AVSpeechSynthesisVoice voiceWithIdentifier:[NSString stringWithUTF8String:std::get<1>(message).utf8().get_data()]]];
-		if (std::get<4>(message) > 1.f) {
-			[new_utterance setRate:Math::remap(std::get<4>(message), 1.f, 10.f, AVSpeechUtteranceDefaultSpeechRate, AVSpeechUtteranceMaximumSpeechRate)];
-		} else if (std::get<4>(message) < 1.f) {
-			[new_utterance setRate:Math::remap(std::get<4>(message), 0.1f, 1.f, AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate)];
+		AVSpeechUtterance *new_utterance = [[AVSpeechUtterance alloc] initWithString:[NSString stringWithUTF8String:message.text.utf8().get_data()]];
+		[new_utterance setVoice:[AVSpeechSynthesisVoice voiceWithIdentifier:[NSString stringWithUTF8String:message.voice.utf8().get_data()]]];
+		if (message.rate > 1.f) {
+			[new_utterance setRate:Math::remap(message.rate, 1.f, 10.f, AVSpeechUtteranceDefaultSpeechRate, AVSpeechUtteranceMaximumSpeechRate)];
+		} else if (message.rate < 1.f) {
+			[new_utterance setRate:Math::remap(message.rate, 0.1f, 1.f, AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate)];
 		}
-		[new_utterance setPitchMultiplier:std::get<3>(message)];
-		[new_utterance setVolume:(Math::remap(std::get<2>(message), 0.f, 100.f, 0.f, 1.f))];
+		[new_utterance setPitchMultiplier:message.pitch];
+		[new_utterance setVolume:(Math::remap(message.volume, 0.f, 100.f, 0.f, 1.f))];
 
-		ids[new_utterance] = std::get<5>(message);
+		ids[new_utterance] = message.id;
 		[av_synth speakUtterance:new_utterance];
 
-		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, std::get<5>(message));
+		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_STARTED, message.id);
 		queue.pop_front();
 
 		speaking = true;
@@ -2467,7 +2467,7 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 
 - (void)stopSpeaking {
 	for (TTSUtterance &message : queue) {
-		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, std::get<5>(message));
+		DisplayServer::tts_post_utterance_event(DisplayServerEnums::TTS_UTTERANCE_CANCELED, message.id);
 	}
 	queue.clear();
 	AVSpeechSynthesizer *av_synth = synth;
@@ -2495,12 +2495,12 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 	}
 
 	TTSUtterance message = make_tts_utterance();
-	std::get<0>(message) = text;
-	std::get<1>(message) = voice;
-	std::get<2>(message) = CLAMP(volume, 0, 100);
-	std::get<3>(message) = CLAMP(pitch, 0.f, 2.f);
-	std::get<4>(message) = CLAMP(rate, 0.1f, 10.f);
-	std::get<5>(message) = utterance_id;
+	message.text = text;
+	message.voice = voice;
+	message.volume = CLAMP(volume, 0, 100);
+	message.pitch = CLAMP(pitch, 0.f, 2.f);
+	message.rate = CLAMP(rate, 0.1f, 10.f);
+	message.id = utterance_id;
 	queue.push_back(message);
 
 	if ([self isPaused]) {

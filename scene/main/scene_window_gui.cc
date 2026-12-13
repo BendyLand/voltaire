@@ -1714,6 +1714,7 @@ void Window::_mouse_leave_viewport()
 
 Window::Window()
 {
+	node_type_flags |= NODE_FLAG_WINDOW;
 	if (Renderer::data) {
 		max_size = Renderer::get_maximum_viewport_size();
 		max_size_used = max_size; // Update max_size_used.
@@ -1897,7 +1898,7 @@ Window* Window::get_parent_visible_window() const
 {
 	Viewport* vp = get_parent_viewport();
 	while (vp) {
-		Window* w = dynamic_cast<Window*>(vp);
+		Window* w = node_as_window(vp);
 		if (w && w->is_visible()) {
 			return w;
 		}
@@ -2196,10 +2197,10 @@ void ThemeDB::bind_class_item(Theme::DataType p_data_type, const String& p_class
 		vformat("Failed to bind theme item '%s' in class '%s': already bound", p_prop_name,
 			p_class_name));
 	ThemeItemBind bind;
-	std::get<0>(bind) = p_data_type;
-	std::get<1>(bind) = p_class_name;
-	std::get<2>(bind) = p_item_name;
-	std::get<5>(bind) = p_setter;
+	bind.data_type = p_data_type;
+	bind.class_name = p_class_name;
+	bind.item_name = p_item_name;
+	bind.setter = p_setter;
 	data->theme_item_binds[p_class_name][p_prop_name] = bind;
 	data->theme_item_binds_list[p_class_name].push_back(bind);
 }
@@ -2215,12 +2216,12 @@ void ThemeDB::bind_class_external_item(Theme::DataType p_data_type, const String
 		vformat("Failed to bind theme item '%s' in class '%s': already bound", p_prop_name,
 			p_class_name));
 	ThemeItemBind bind;
-	std::get<0>(bind) = p_data_type;
-	std::get<1>(bind) = p_class_name;
-	std::get<2>(bind) = p_item_name;
-	std::get<3>(bind) = p_type_name;
-	std::get<4>(bind) = true;
-	std::get<5>(bind) = p_setter;
+	bind.data_type = p_data_type;
+	bind.class_name = p_class_name;
+	bind.item_name = p_item_name;
+	bind.type_name = p_type_name;
+	bind.external = true;
+	bind.setter = p_setter;
 	data->theme_item_binds[p_class_name][p_prop_name] = bind;
 	data->theme_item_binds_list[p_class_name].push_back(bind);
 }
@@ -2244,14 +2245,14 @@ void ThemeDB::get_class_items(const String& p_class_name, List<ThemeItemBind>* r
 			data->theme_item_binds_list.find(theme_type);
 		if (E) {
 			for (const ThemeItemBind& F : E->value) {
-				if (p_filter_type != Theme::DATA_TYPE_MAX && std::get<0>(F) != p_filter_type) {
+				if (p_filter_type != Theme::DATA_TYPE_MAX && F.data_type != p_filter_type) {
 					continue;
 				}
-				if (inherited_props.has(std::get<2>(F))) {
+				if (inherited_props.has(F.item_name)) {
 					continue;
 				}
-				if (std::get<4>(F) || std::get<1>(F) != p_class_name) {
-					inherited_props.insert(std::get<2>(F));
+				if (F.external || F.class_name != p_class_name) {
+					inherited_props.insert(F.item_name);
 					if (!p_include_inherited) {
 						continue;
 					}
@@ -2267,7 +2268,7 @@ void ThemeDB::_sort_theme_items()
 	if (!data) {
 		return;
 	}
-	auto sort_by_type = [](const ThemeDB::ThemeItemBind& l, const ThemeDB::ThemeItemBind& r) { return std::get<0>(l) < std::get<0>(r); };
+	auto sort_by_type = [](const ThemeDB::ThemeItemBind& l, const ThemeDB::ThemeItemBind& r) { return l.data_type < r.data_type; };
 	for (KeyValue<String, List<ThemeDB::ThemeItemBind>>& E : data->theme_item_binds_list) {
 		E.value.sort_custom<decltype(sort_by_type)>(sort_by_type);
 	}

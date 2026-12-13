@@ -427,7 +427,18 @@ public:
 		SYSTEM_DIR_RINGTONES,
 	};
 
-	using DateTime = std::tuple<int64_t, Month, uint8_t, Weekday, uint8_t, uint8_t, uint8_t, bool>;
+	// Plain C calendar date and time snapshot returned by OS::get_datetime.
+	struct DateTime
+	{
+		int64_t year = 0;
+		Month month = (Month)0;
+		uint8_t day = 0;
+		Weekday weekday = (Weekday)0;
+		uint8_t hour = 0;
+		uint8_t minute = 0;
+		uint8_t second = 0;
+		bool dst = false;
+	};
 
 	using TimeZoneInfo = Pair<int, String>;
 
@@ -1642,7 +1653,20 @@ namespace MIDIDriver
 		bool skipping_sys_ex = false;
 	};
 
-	using Data = std::tuple<PackedStringArray, Thread, Mutex, SafeFlag, Vector<Parser>, Vector<Parser*>, Vector<void*>, uint32_t, uint32_t, bool>;
+	// Shared plain C backend state for ALSA, CoreMIDI, WinMM, and WebMIDI input drivers.
+	struct Data
+	{
+		PackedStringArray connected_input_names;
+		Thread thread;
+		Mutex mutex;
+		SafeFlag exit_thread;
+		Vector<Parser> alsa_inputs;
+		Vector<Parser*> coremidi_sources;
+		Vector<void*> winmidi_inputs;
+		uint32_t coremidi_client = 0;
+		uint32_t coremidi_port_in = 0;
+		bool coremidi_closed = false;
+	};
 
 	inline Data* data = nullptr;
 
@@ -3006,10 +3030,19 @@ public:
 };
 
 using FuzzySearchToken = Pair<int, String>;
-using FuzzyTokenMatch = std::tuple<int, int, int, Vector2i, int, Vector<Vector2i>>;
+// Plain C subsequence match state and score for a single fuzzy-search query token.
+struct FuzzyTokenMatch
+{
+	int matched_length = 0;
+	int token_length = 0;
+	int token_idx = -1;
+	Vector2i interval = Vector2i(-1, -1);
+	int score = 0;
+	Vector<Vector2i> substrings;
+};
 inline FuzzyTokenMatch make_fuzzy_token_match()
 {
-	return FuzzyTokenMatch(0, 0, -1, Vector2i(-1, -1), 0, Vector<Vector2i>());
+	return FuzzyTokenMatch();
 }
 
 class FuzzySearchMatch : public RefCounted

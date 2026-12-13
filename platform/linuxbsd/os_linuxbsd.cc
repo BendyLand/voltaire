@@ -2127,8 +2127,8 @@ Error OS_LinuxBSD::move_to_trash(const String& p_path)
 	// Generates the .trashinfo file
 	OS::DateTime dt = OS::get_datetime(false);
 	String timestamp =
-		vformat("%04d-%02d-%02dT%02d:%02d:", std::get<0>(dt), (int)std::get<1>(dt), std::get<2>(dt), std::get<4>(dt), std::get<5>(dt));
-	timestamp = vformat("%s%02d", timestamp, std::get<6>(dt)); // vformat only supports up to 6 arguments.
+		vformat("%04d-%02d-%02dT%02d:%02d:", dt.year, (int)dt.month, dt.day, dt.hour, dt.minute);
+	timestamp = vformat("%s%02d", timestamp, dt.second); // vformat only supports up to 6 arguments.
 	String trash_info =
 		"[Trash Info]\nPath=" + path.uri_encode() + "\nDeletionDate=" + timestamp + "\n";
 	{
@@ -3504,40 +3504,40 @@ void TTS_Linux::_speech_event(int p_msg_id, int p_type)
 		String language;
 
 		_load_voices();
-		const String* voice_lang = data->voices.getptr(std::get<1>(message));
+		const String* voice_lang = data->voices.getptr(message.voice);
 		if (voice_lang) {
 			language = *voice_lang;
 		}
 
-		PackedInt32Array breaks = TS->string_get_word_breaks(std::get<0>(message), language);
+		PackedInt32Array breaks = TS->string_get_word_breaks(message.text, language);
 		int prev_end = -1;
 		for (int i = 0; i < breaks.size(); i += 2) {
 			const int start = breaks[i];
 			const int end = breaks[i + 1];
 			if (prev_end != -1 && prev_end != start) {
-				text += std::get<0>(message).substr(prev_end, start - prev_end);
+				text += message.text.substr(prev_end, start - prev_end);
 			}
-			text += std::get<0>(message).substr(start, end - start);
+			text += message.text.substr(start, end - start);
 			text += "<mark name=\"" + String::num_int64(end, 10) + "\"/>";
 			prev_end = end;
 		}
 
-		spd_set_synthesis_voice(data->synth, std::get<1>(message).utf8().get_data());
-		spd_set_volume(data->synth, std::get<2>(message) * 2 - 100);
-		spd_set_voice_pitch(data->synth, (std::get<3>(message) - 1) * 100);
+		spd_set_synthesis_voice(data->synth, message.voice.utf8().get_data());
+		spd_set_volume(data->synth, message.volume * 2 - 100);
+		spd_set_voice_pitch(data->synth, (message.pitch - 1) * 100);
 		float rate = 0;
-		if (std::get<4>(message) > 1.f) {
-			rate = std::log10(MIN(std::get<4>(message), 2.5f)) / std::log10(2.5f) * 100;
+		if (message.rate > 1.f) {
+			rate = std::log10(MIN(message.rate, 2.5f)) / std::log10(2.5f) * 100;
 		}
-		else if (std::get<4>(message) < 1.f) {
-			rate = std::log10(MAX(std::get<4>(message), 0.5f)) / std::log10(0.5f) * -100;
+		else if (message.rate < 1.f) {
+			rate = std::log10(MAX(message.rate, 0.5f)) / std::log10(0.5f) * -100;
 		}
 		spd_set_voice_rate(data->synth, rate);
 		spd_set_data_mode(data->synth, SPD_DATA_SSML);
 		data->last_msg_id = spd_say(data->synth, SPD_TEXT, text.utf8().get_data());
-		data->ids[data->last_msg_id] = std::get<5>(message);
+		data->ids[data->last_msg_id] = message.id;
 		DisplayServer::tts_post_utterance_event(
-			DisplayServerEnums::TTS_UTTERANCE_STARTED, std::get<5>(message));
+			DisplayServerEnums::TTS_UTTERANCE_STARTED, message.id);
 
 		data->queue.pop_front();
 		data->speaking = true;
@@ -3572,12 +3572,12 @@ void TTS_Linux::speak(const String& p_text, const String& p_voice, int p_volume,
 	}
 
 	TTSUtterance message = make_tts_utterance();
-	std::get<0>(message) = p_text;
-	std::get<1>(message) = p_voice;
-	std::get<2>(message) = CLAMP(p_volume, 0, 100);
-	std::get<3>(message) = CLAMP(p_pitch, 0.f, 2.f);
-	std::get<4>(message) = CLAMP(p_rate, 0.1f, 10.f);
-	std::get<5>(message) = p_utterance_id;
+	message.text = p_text;
+	message.voice = p_voice;
+	message.volume = CLAMP(p_volume, 0, 100);
+	message.pitch = CLAMP(p_pitch, 0.f, 2.f);
+	message.rate = CLAMP(p_rate, 0.1f, 10.f);
+	message.id = p_utterance_id;
 	data->queue.push_back(message);
 
 	if (is_paused()) {
@@ -3617,7 +3617,7 @@ void TTS_Linux::stop()
 	ERR_FAIL_NULL(data->synth);
 	for (TTSUtterance& message : data->queue) {
 		DisplayServer::tts_post_utterance_event(
-			DisplayServerEnums::TTS_UTTERANCE_CANCELED, std::get<5>(message));
+			DisplayServerEnums::TTS_UTTERANCE_CANCELED, message.id);
 	}
 	if ((data->last_msg_id != -1) && data->ids.has(data->last_msg_id)) {
 		DisplayServer::tts_post_utterance_event(

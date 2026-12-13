@@ -5637,228 +5637,226 @@ void NavigationPathQueryResult3D::reset() {}
 bool NavigationServer3D::get_debug_enabled() { return debug_enabled; }
 
 #ifdef DEBUG_ENABLED
-Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_geometry_face_material()
+Ref<Material> NavigationServer3D::get_debug_navigation_geometry_face_material()
 {
 	if (debug_navigation_geometry_face_material.is_valid()) {
 		return debug_navigation_geometry_face_material;
 	}
 
-	Ref<StandardMaterial3D> face_material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	face_material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
-	face_material->set_transparency(StandardMaterial3D::TRANSPARENCY_ALPHA);
-	face_material->set_cull_mode(StandardMaterial3D::CULL_DISABLED);
+	Ref<Material> face_material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	face_material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
+	face_material->set_transparency(Material::TRANSPARENCY_ALPHA);
+	face_material->set_cull_mode(Material::CULL_DISABLED);
 	debug_navigation_geometry_face_material = face_material;
 
 	return debug_navigation_geometry_face_material;
 }
 
-Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_geometry_edge_material()
+Ref<Material> NavigationServer3D::get_debug_navigation_geometry_edge_material()
 {
 	if (debug_navigation_geometry_edge_material.is_valid()) {
 		return debug_navigation_geometry_edge_material;
 	}
 
-	Ref<StandardMaterial3D> line_material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	line_material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
+	Ref<Material> line_material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	line_material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
 	debug_navigation_geometry_edge_material = line_material;
 
 	return debug_navigation_geometry_edge_material;
 }
 
-Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_geometry_face_disabled_material()
+Ref<Material> NavigationServer3D::get_debug_navigation_geometry_face_disabled_material()
 {
 	if (debug_navigation_geometry_face_disabled_material.is_valid()) {
 		return debug_navigation_geometry_face_disabled_material;
 	}
 
-	Ref<StandardMaterial3D> face_disabled_material =
-		Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	face_disabled_material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
-	face_disabled_material->set_transparency(StandardMaterial3D::TRANSPARENCY_ALPHA);
+	Ref<Material> face_disabled_material =
+		Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	face_disabled_material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
+	face_disabled_material->set_transparency(Material::TRANSPARENCY_ALPHA);
 
 	debug_navigation_geometry_face_disabled_material = face_disabled_material;
 
 	return debug_navigation_geometry_face_disabled_material;
 }
 
-Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_geometry_edge_disabled_material()
+Ref<Material> NavigationServer3D::get_debug_navigation_geometry_edge_disabled_material()
 {
 	if (debug_navigation_geometry_edge_disabled_material.is_valid()) {
 		return debug_navigation_geometry_edge_disabled_material;
 	}
 
-	Ref<StandardMaterial3D> line_disabled_material =
-		Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	line_disabled_material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
+	Ref<Material> line_disabled_material =
+		Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	line_disabled_material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
 
 	debug_navigation_geometry_edge_disabled_material = line_disabled_material;
 
 	return debug_navigation_geometry_edge_disabled_material;
 }
 
-Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_edge_connections_material()
+Ref<Material> NavigationServer3D::get_debug_navigation_edge_connections_material()
 {
 	if (debug_navigation_edge_connections_material.is_valid()) {
 		return debug_navigation_edge_connections_material;
 	}
 
-	Ref<StandardMaterial3D> edge_connections_material =
-		Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	edge_connections_material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
-	edge_connections_material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MAX - 2);
+	Ref<Material> edge_connections_material =
+		Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	edge_connections_material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
+	edge_connections_material->set_render_priority(Material::RENDER_PRIORITY_MAX - 2);
 
 	debug_navigation_edge_connections_material = edge_connections_material;
 
 	return debug_navigation_edge_connections_material;
 }
 
-Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_link_connections_material()
+Ref<Material> NavigationServer3D::get_debug_navigation_link_connections_material()
 {
 	if (debug_navigation_link_connections_material.is_valid()) {
 		return debug_navigation_link_connections_material;
 	}
 
-	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
-	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MAX - 2);
+	Ref<Material> material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
+	material->set_render_priority(Material::RENDER_PRIORITY_MAX - 2);
 
 	debug_navigation_link_connections_material = material;
 	return debug_navigation_link_connections_material;
 }
 
-Ref<StandardMaterial3D>
-NavigationServer3D::get_debug_navigation_link_connections_disabled_material()
+Ref<Material> NavigationServer3D::get_debug_navigation_link_connections_disabled_material()
 {
 	if (debug_navigation_link_connections_disabled_material.is_valid()) {
 		return debug_navigation_link_connections_disabled_material;
 	}
 
-	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
-	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MAX - 2);
+	Ref<Material> material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
+	material->set_render_priority(Material::RENDER_PRIORITY_MAX - 2);
 
 	debug_navigation_link_connections_disabled_material = material;
 	return debug_navigation_link_connections_disabled_material;
 }
 
-Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_agent_path_line_material()
+Ref<Material> NavigationServer3D::get_debug_navigation_agent_path_line_material()
 {
 	if (debug_navigation_agent_path_line_material.is_valid()) {
 		return debug_navigation_agent_path_line_material;
 	}
 
-	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
+	Ref<Material> material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
 
-	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MAX - 2);
+	material->set_render_priority(Material::RENDER_PRIORITY_MAX - 2);
 
 	debug_navigation_agent_path_line_material = material;
 	return debug_navigation_agent_path_line_material;
 }
 
-Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_agent_path_point_material()
+Ref<Material> NavigationServer3D::get_debug_navigation_agent_path_point_material()
 {
 	if (debug_navigation_agent_path_point_material.is_valid()) {
 		return debug_navigation_agent_path_point_material;
 	}
 
-	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
+	Ref<Material> material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
 	material->set_point_size(debug_navigation_agent_path_point_size);
-	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MAX - 2);
+	material->set_render_priority(Material::RENDER_PRIORITY_MAX - 2);
 
 	debug_navigation_agent_path_point_material = material;
 	return debug_navigation_agent_path_point_material;
 }
 
-Ref<StandardMaterial3D> NavigationServer3D::get_debug_navigation_avoidance_agents_radius_material()
+Ref<Material> NavigationServer3D::get_debug_navigation_avoidance_agents_radius_material()
 {
 	if (debug_navigation_avoidance_agents_radius_material.is_valid()) {
 		return debug_navigation_avoidance_agents_radius_material;
 	}
 
-	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	material->set_transparency(StandardMaterial3D::TRANSPARENCY_ALPHA);
-	material->set_cull_mode(StandardMaterial3D::CULL_DISABLED);
-	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MIN + 2);
+	Ref<Material> material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	material->set_transparency(Material::TRANSPARENCY_ALPHA);
+	material->set_cull_mode(Material::CULL_DISABLED);
+	material->set_render_priority(Material::RENDER_PRIORITY_MIN + 2);
 
 	debug_navigation_avoidance_agents_radius_material = material;
 	return debug_navigation_avoidance_agents_radius_material;
 }
 
-Ref<StandardMaterial3D>
-NavigationServer3D::get_debug_navigation_avoidance_obstacles_radius_material()
+Ref<Material> NavigationServer3D::get_debug_navigation_avoidance_obstacles_radius_material()
 {
 	if (debug_navigation_avoidance_obstacles_radius_material.is_valid()) {
 		return debug_navigation_avoidance_obstacles_radius_material;
 	}
 
-	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
-	material->set_transparency(StandardMaterial3D::TRANSPARENCY_ALPHA);
-	material->set_cull_mode(StandardMaterial3D::CULL_DISABLED);
-	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MIN + 2);
+	Ref<Material> material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
+	material->set_transparency(Material::TRANSPARENCY_ALPHA);
+	material->set_cull_mode(Material::CULL_DISABLED);
+	material->set_render_priority(Material::RENDER_PRIORITY_MIN + 2);
 
 	debug_navigation_avoidance_obstacles_radius_material = material;
 	return debug_navigation_avoidance_obstacles_radius_material;
 }
 
-Ref<StandardMaterial3D>
+Ref<Material>
 NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushin_face_material()
 {
 	if (debug_navigation_avoidance_static_obstacle_pushin_face_material.is_valid()) {
 		return debug_navigation_avoidance_static_obstacle_pushin_face_material;
 	}
 
-	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
-	material->set_transparency(StandardMaterial3D::TRANSPARENCY_ALPHA);
-	material->set_cull_mode(StandardMaterial3D::CULL_DISABLED);
-	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MIN + 2);
+	Ref<Material> material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
+	material->set_transparency(Material::TRANSPARENCY_ALPHA);
+	material->set_cull_mode(Material::CULL_DISABLED);
+	material->set_render_priority(Material::RENDER_PRIORITY_MIN + 2);
 
 	debug_navigation_avoidance_static_obstacle_pushin_face_material = material;
 	return debug_navigation_avoidance_static_obstacle_pushin_face_material;
 }
 
-Ref<StandardMaterial3D>
+Ref<Material>
 NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushout_face_material()
 {
 	if (debug_navigation_avoidance_static_obstacle_pushout_face_material.is_valid()) {
 		return debug_navigation_avoidance_static_obstacle_pushout_face_material;
 	}
 
-	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
-	material->set_transparency(StandardMaterial3D::TRANSPARENCY_ALPHA);
-	material->set_cull_mode(StandardMaterial3D::CULL_DISABLED);
-	material->set_render_priority(StandardMaterial3D::RENDER_PRIORITY_MIN + 2);
+	Ref<Material> material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
+	material->set_transparency(Material::TRANSPARENCY_ALPHA);
+	material->set_cull_mode(Material::CULL_DISABLED);
+	material->set_render_priority(Material::RENDER_PRIORITY_MIN + 2);
 
 	debug_navigation_avoidance_static_obstacle_pushout_face_material = material;
 	return debug_navigation_avoidance_static_obstacle_pushout_face_material;
 }
 
-Ref<StandardMaterial3D>
+Ref<Material>
 NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushin_edge_material()
 {
 	if (debug_navigation_avoidance_static_obstacle_pushin_edge_material.is_valid()) {
 		return debug_navigation_avoidance_static_obstacle_pushin_edge_material;
 	}
 
-	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
+	Ref<Material> material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
 
 	debug_navigation_avoidance_static_obstacle_pushin_edge_material = material;
 	return debug_navigation_avoidance_static_obstacle_pushin_edge_material;
 }
 
-Ref<StandardMaterial3D>
+Ref<Material>
 NavigationServer3D::get_debug_navigation_avoidance_static_obstacle_pushout_edge_material()
 {
 	if (debug_navigation_avoidance_static_obstacle_pushout_edge_material.is_valid()) {
 		return debug_navigation_avoidance_static_obstacle_pushout_edge_material;
 	}
 
-	Ref<StandardMaterial3D> material = Ref<StandardMaterial3D>(memnew(StandardMaterial3D));
-	material->set_shading_mode(StandardMaterial3D::SHADING_MODE_UNSHADED);
+	Ref<Material> material = Ref<Material>(memnew(Material(Material::KIND_STANDARD_3D)));
+	material->set_shading_mode(Material::SHADING_MODE_UNSHADED);
 
 	debug_navigation_avoidance_static_obstacle_pushout_edge_material = material;
 	return debug_navigation_avoidance_static_obstacle_pushout_edge_material;
