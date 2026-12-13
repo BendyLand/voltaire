@@ -6670,7 +6670,7 @@ uint64_t OS::get_ticks_msec() { return get_ticks_usec() / 1000ULL; }
 
 double OS::get_unix_time() { return 0; }
 
-void OS::_set_logger(CompositeLogger* p_logger)
+void OS::_set_logger(Logger* p_logger)
 {
 	if (_logger) {
 		memdelete(_logger);
@@ -6683,7 +6683,7 @@ void OS::add_logger(Logger* p_logger)
 	if (!_logger) {
 		Vector<Logger*> loggers;
 		loggers.push_back(p_logger);
-		_logger = memnew(CompositeLogger(loggers));
+		_logger = memnew(Logger(loggers));
 	}
 	else {
 		_logger->add_logger(p_logger);

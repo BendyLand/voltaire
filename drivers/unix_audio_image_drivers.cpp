@@ -1010,7 +1010,7 @@ void OS_Unix::initialize()
 
 	Vector<Logger*> loggers;
 	loggers.push_back(memnew(Logger));
-	OS::_set_logger(memnew(CompositeLogger(loggers)));
+	OS::_set_logger(memnew(Logger(loggers)));
 }
 
 #endif

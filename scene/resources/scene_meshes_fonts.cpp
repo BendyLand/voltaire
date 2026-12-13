@@ -2998,7 +2998,7 @@ PrimitiveMesh::~PrimitiveMesh()
 		mesh = RID();
 	}
 	if (text_state) {
-		if ((std::get<1>(*text_state).size() > 0 || std::get<0>(*text_state).is_valid()) && TS.is_valid()) {
+		if ((std::get<1>(*text_state).size() > 0 || std::get<0>(*text_state).is_valid()) && (TS != nullptr)) {
 			for (int i = 0; i < std::get<1>(*text_state).size(); i++) {
 				TS->free_rid(std::get<1>(*text_state)[i]);
 			}
@@ -5689,13 +5689,8 @@ bool Font::_is_base_cyclic(const Ref<Font>& p_f, int p_depth) const
 	if (p_f == this) {
 		return true;
 	}
-	Ref<FontVariation> fv = p_f;
-	if (fv.is_valid()) {
-		return _is_base_cyclic(fv->get_base_font(), p_depth + 1);
-	}
-	Ref<SystemFont> fs = p_f;
-	if (fs.is_valid()) {
-		return _is_base_cyclic(fs->get_base_font(), p_depth + 1);
+	if (p_f->kind == KIND_VARIATION || p_f->kind == KIND_SYSTEM) {
+		return _is_base_cyclic(p_f->get_base_font(), p_depth + 1);
 	}
 	return false;
 }
@@ -5726,7 +5721,7 @@ real_t Font::draw_char_outline(RID p_canvas_item, const Point2& p_pos, char32_t 
 	int p_font_size, int p_size, const Color& p_modulate, float p_oversampling) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null()) {
+	if (!font_rid.is_valid() || (TS == nullptr)) {
 		return 0.0;
 	}
 	int64_t glyph = TS->font_get_glyph_index(font_rid, p_font_size, p_char, 0);
@@ -5739,7 +5734,7 @@ real_t Font::draw_char(RID p_canvas_item, const Point2& p_pos, char32_t p_char, 
 	const Color& p_modulate, float p_oversampling) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null()) {
+	if (!font_rid.is_valid() || (TS == nullptr)) {
 		return 0.0;
 	}
 	int64_t glyph = TS->font_get_glyph_index(font_rid, p_font_size, p_char, 0);
@@ -5794,7 +5789,7 @@ void Font::draw_string_outline(RID p_canvas_item, const Point2& p_pos, const Str
 	TextServer::Orientation p_orientation, float p_oversampling) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null() || p_text.is_empty() || p_font_size <= 0) {
+	if (!font_rid.is_valid() || (TS == nullptr) || p_text.is_empty() || p_font_size <= 0) {
 		return;
 	}
 	if (p_width == 0.0f) {
@@ -5864,7 +5859,7 @@ void Font::draw_string(RID p_canvas_item, const Point2& p_pos, const String& p_t
 	float p_oversampling) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null() || p_text.is_empty() || p_font_size <= 0) {
+	if (!font_rid.is_valid() || (TS == nullptr) || p_text.is_empty() || p_font_size <= 0) {
 		return;
 	}
 	if (p_width == 0.0f) {
@@ -5931,7 +5926,7 @@ void Font::draw_string(RID p_canvas_item, const Point2& p_pos, const String& p_t
 real_t Font::get_ascent(int p_font_size) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null()) {
+	if (!font_rid.is_valid() || (TS == nullptr)) {
 		return 0.0;
 	}
 	return TS->font_get_ascent(font_rid, p_font_size) + get_spacing(TextServer::SPACING_TOP);
@@ -5940,7 +5935,7 @@ real_t Font::get_ascent(int p_font_size) const
 Size2 Font::get_char_size(char32_t p_char, int p_font_size) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null()) {
+	if (!font_rid.is_valid() || (TS == nullptr)) {
 		return Size2();
 	}
 	int64_t glyph = TS->font_get_glyph_index(font_rid, p_font_size, p_char, 0);
@@ -5951,7 +5946,7 @@ Size2 Font::get_char_size(char32_t p_char, int p_font_size) const
 real_t Font::get_descent(int p_font_size) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null()) {
+	if (!font_rid.is_valid() || (TS == nullptr)) {
 		return 0.0;
 	}
 	return TS->font_get_descent(font_rid, p_font_size) + get_spacing(TextServer::SPACING_BOTTOM);
@@ -5967,7 +5962,7 @@ Size2 Font::get_multiline_string_size(const String& p_text, HorizontalAlignment 
 	TextServer::Direction p_direction, TextServer::Orientation p_orientation) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null() || p_text.is_empty()) {
+	if (!font_rid.is_valid() || (TS == nullptr) || p_text.is_empty()) {
 		return Size2();
 	}
 	Vector<String> lines = p_text.split("\n");
@@ -5990,7 +5985,7 @@ Size2 Font::get_string_size(const String& p_text, HorizontalAlignment p_alignmen
 	TextServer::Orientation p_orientation) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null()) {
+	if (!font_rid.is_valid() || (TS == nullptr)) {
 		return Size2();
 	}
 	float w = _measure_glyph_run(font_rid, p_text, p_font_size, p_text.length());
@@ -6003,7 +5998,7 @@ Size2 Font::get_string_size(const String& p_text, HorizontalAlignment p_alignmen
 String Font::get_supported_chars() const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null()) {
+	if (!font_rid.is_valid() || (TS == nullptr)) {
 		return String();
 	}
 	return TS->font_get_supported_chars(font_rid);
@@ -6012,7 +6007,7 @@ String Font::get_supported_chars() const
 real_t Font::get_underline_position(int p_font_size) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null()) {
+	if (!font_rid.is_valid() || (TS == nullptr)) {
 		return 0.0;
 	}
 	return TS->font_get_underline_position(font_rid, p_font_size) +
@@ -6022,7 +6017,7 @@ real_t Font::get_underline_position(int p_font_size) const
 real_t Font::get_underline_thickness(int p_font_size) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null()) {
+	if (!font_rid.is_valid() || (TS == nullptr)) {
 		return 0.0;
 	}
 	return TS->font_get_underline_thickness(font_rid, p_font_size);
@@ -6031,7 +6026,7 @@ real_t Font::get_underline_thickness(int p_font_size) const
 bool Font::has_char(char32_t p_char) const
 {
 	RID font_rid = _get_rid();
-	if (!font_rid.is_valid() || TS.is_null()) {
+	if (!font_rid.is_valid() || (TS == nullptr)) {
 		return false;
 	}
 	return TS->font_has_char(font_rid, p_char);
@@ -6045,7 +6040,33 @@ void Font::_update_rids_fb(const Font* p_f, int p_depth) const {}
 
 void Font::_update_rids() const {}
 
-void Font::reset_state() { _invalidate_rids(); }
+void Font::reset_state()
+{
+	if (kind == KIND_FILE) {
+		_clear_cache();
+		file_data.data.clear();
+		file_data.data_ptr = nullptr;
+		file_data.data_size = 0;
+		file_data.rids.clear();
+
+		file_data.antialiasing = TextServer::FONT_ANTIALIASING_GRAY;
+		file_data.mipmaps = false;
+		file_data.disable_embedded_bitmaps = true;
+		file_data.msdf = false;
+		file_data.force_autohinter = false;
+		file_data.modulate_color_glyphs = false;
+		file_data.allow_system_fallback = true;
+		file_data.hinting = TextServer::HINTING_LIGHT;
+		file_data.subpixel_positioning = TextServer::SUBPIXEL_POSITIONING_DISABLED;
+		file_data.keep_rounding_remainders = true;
+		file_data.oversampling_override = 0.0;
+		file_data.msdf_pixel_range = 14;
+		file_data.msdf_size = 128;
+		file_data.fixed_size = 0;
+		file_data.fixed_size_scale_mode = TextServer::FIXED_SIZE_SCALE_DISABLE;
+	}
+	_invalidate_rids();
+}
 
 String Font::get_font_name() const { return TS->font_get_name(_get_rid()); }
 
@@ -6065,11 +6086,34 @@ String Font::get_font_style_name() const { return TS->font_get_style_name(_get_r
 
 uint32_t Font::get_font_style() const { return TS->font_get_style(_get_rid()); }
 
-int Font::get_font_weight() const { return TS->font_get_weight(_get_rid()); }
+int Font::get_font_weight() const
+{
+	if (kind == KIND_SYSTEM && sys_data) {
+		return sys_data->weight;
+	}
+	return TS->font_get_weight(_get_rid());
+}
 
-int Font::get_font_stretch() const { return TS->font_get_stretch(_get_rid()); }
+int Font::get_font_stretch() const
+{
+	if (kind == KIND_SYSTEM && sys_data) {
+		return sys_data->stretch;
+	}
+	return TS->font_get_stretch(_get_rid());
+}
 
-// Drawing string.
+int Font::get_spacing(TextServer::SpacingType p_spacing) const
+{
+	ERR_FAIL_INDEX_V((int)p_spacing, TextServer::SPACING_MAX, 0);
+	if (kind == KIND_VARIATION && var_data) {
+		return var_data->extra_spacing[p_spacing];
+	}
+	if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+		return sys_data->base_font->get_spacing(p_spacing);
+	}
+	return 0;
+}
+
 void Font::set_cache_capacity(int p_single_line, int p_multi_line)
 {
 	cache.set_capacity(p_single_line);
@@ -6086,33 +6130,52 @@ bool Font::is_script_supported(const String& p_script) const
 	return TS->font_is_script_supported(_get_rid(), p_script);
 }
 
-int64_t Font::get_face_count() const { return TS->font_get_face_count(_get_rid()); }
+int64_t Font::get_face_count() const
+{
+	if (kind == KIND_SYSTEM && sys_data) {
+		return sys_data->face_indices.size();
+	}
+	return TS->font_get_face_count(_get_rid());
+}
 
-Font::Font()
+Font::Font(Kind p_kind) : kind(p_kind)
 {
 	cache.set_capacity(64);
 	cache_wrap.set_capacity(16);
+	if (kind == KIND_VARIATION) {
+		var_data = memnew(VariationData);
+	}
+	else if (kind == KIND_SYSTEM) {
+		sys_data = memnew(SystemData);
+	}
 }
 
-Font::~Font() {}
-
-/*************************************************************************/
-/*  FontFile                                                             */
-/*************************************************************************/
-
-_FORCE_INLINE_ void FontFile::_clear_cache()
+Font::~Font()
 {
-	for (int i = 0; i < cache.size(); i++) {
-		if (cache[i].is_valid()) {
-			if (TS.is_valid()) {
-				TS->free_rid(cache[i]);
+	_clear_cache();
+	if (var_data) {
+		memdelete(var_data);
+		var_data = nullptr;
+	}
+	if (sys_data) {
+		memdelete(sys_data);
+		sys_data = nullptr;
+	}
+}
+
+_FORCE_INLINE_ void Font::_clear_cache()
+{
+	for (int i = 0; i < file_data.rids.size(); i++) {
+		if (file_data.rids[i].is_valid()) {
+			if ((TS != nullptr)) {
+				TS->free_rid(file_data.rids[i]);
 			}
-			cache.write[i] = RID();
+			file_data.rids.write[i] = RID();
 		}
 	}
 }
 
-void FontFile::_convert_packed_8bit(Ref<Image>& p_source, int p_page, int p_sz)
+void Font::_convert_packed_8bit(Ref<Image>& p_source, int p_page, int p_sz)
 {
 	int w = p_source->get_width();
 	int h = p_source->get_height();
@@ -6160,7 +6223,7 @@ void FontFile::_convert_packed_8bit(Ref<Image>& p_source, int p_page, int p_sz)
 	set_texture_image(0, Vector2i(p_sz, 0), p_page * 4 + 3, img_a);
 }
 
-void FontFile::_convert_packed_4bit(Ref<Image>& p_source, int p_page, int p_sz)
+void Font::_convert_packed_4bit(Ref<Image>& p_source, int p_page, int p_sz)
 {
 	int w = p_source->get_width();
 	int h = p_source->get_height();
@@ -6265,7 +6328,7 @@ void FontFile::_convert_packed_4bit(Ref<Image>& p_source, int p_page, int p_sz)
 	set_texture_image(0, Vector2i(p_sz, 1), p_page * 4 + 3, img_ao);
 }
 
-void FontFile::_convert_rgba_4bit(Ref<Image>& p_source, int p_page, int p_sz)
+void Font::_convert_rgba_4bit(Ref<Image>& p_source, int p_page, int p_sz)
 {
 	int w = p_source->get_width();
 	int h = p_source->get_height();
@@ -6326,7 +6389,7 @@ void FontFile::_convert_rgba_4bit(Ref<Image>& p_source, int p_page, int p_sz)
 	set_texture_image(0, Vector2i(p_sz, 1), p_page, img_o);
 }
 
-void FontFile::_convert_mono_8bit(Ref<Image>& p_source, int p_page, int p_ch, int p_sz, int p_ol)
+void Font::_convert_mono_8bit(Ref<Image>& p_source, int p_page, int p_ch, int p_sz, int p_ol)
 {
 	int w = p_source->get_width();
 	int h = p_source->get_height();
@@ -6356,7 +6419,7 @@ void FontFile::_convert_mono_8bit(Ref<Image>& p_source, int p_page, int p_ch, in
 	set_texture_image(0, Vector2i(p_sz, p_ol), p_page, img_g);
 }
 
-void FontFile::_convert_mono_4bit(Ref<Image>& p_source, int p_page, int p_ch, int p_sz, int p_ol)
+void Font::_convert_mono_4bit(Ref<Image>& p_source, int p_page, int p_ch, int p_sz, int p_ol)
 {
 	int w = p_source->get_width();
 	int h = p_source->get_height();
@@ -6399,33 +6462,6 @@ void FontFile::_convert_mono_4bit(Ref<Image>& p_source, int p_page, int p_ch, in
 
 	Ref<Image> img_o = memnew(Image(w, h, false, Image::FORMAT_LA8, imgdata_o));
 	set_texture_image(0, Vector2i(p_sz, p_ol), p_page, img_o);
-}
-
-void FontFile::reset_state()
-{
-	_clear_cache();
-	data.clear();
-	data_ptr = nullptr;
-	data_size = 0;
-	cache.clear();
-
-	antialiasing = TextServer::FONT_ANTIALIASING_GRAY;
-	mipmaps = false;
-	disable_embedded_bitmaps = true;
-	msdf = false;
-	force_autohinter = false;
-	modulate_color_glyphs = false;
-	allow_system_fallback = true;
-	hinting = TextServer::HINTING_LIGHT;
-	subpixel_positioning = TextServer::SUBPIXEL_POSITIONING_DISABLED;
-	keep_rounding_remainders = true;
-	oversampling_override = 0.0;
-	msdf_pixel_range = 14;
-	msdf_size = 128;
-	fixed_size = 0;
-	fixed_size_scale_mode = TextServer::FIXED_SIZE_SCALE_DISABLE;
-
-	Font::reset_state();
 }
 
 /*************************************************************************/
@@ -6506,924 +6542,661 @@ static const char32_t _oem_to_unicode[][129] = {
 	U"\u0323\xf3\xf4\u01a1\xf6\xf7\xf8\xf9\xfa\xfb\xfc\u01b0\u20ab\xff", // 1258 - Vietnamese
 };
 
-Error FontFile::load_bitmap_font(const String& p_path)
+Error Font::load_bitmap_font(const String& p_path)
 {
 	return _load_bitmap_font(p_path, nullptr);
 }
 
-Error FontFile::load_dynamic_font(const String& p_path)
+Error Font::load_dynamic_font(const String& p_path)
 {
 	reset_state();
-
 	Vector<uint8_t> font_data = FileAccess::get_file_as_bytes(p_path);
 	set_data(font_data);
-
 	return OK;
 }
 
-void FontFile::set_data_ptr(const uint8_t* p_data, size_t p_size)
+void Font::set_data_ptr(const uint8_t* p_data, size_t p_size)
 {
-	data.clear();
-	data_ptr = p_data;
-	data_size = p_size;
+	file_data.data.clear();
+	file_data.data_ptr = p_data;
+	file_data.data_size = p_size;
 
-	for (int i = 0; i < cache.size(); i++) {
-		if (cache[i].is_valid()) {
-			TS->font_set_data_ptr(cache[i], data_ptr, data_size);
+	for (int i = 0; i < file_data.rids.size(); i++) {
+		if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+			TS->font_set_data_ptr(file_data.rids[i], file_data.data_ptr, file_data.data_size);
 		}
 	}
 }
 
-void FontFile::set_data(const PackedByteArray& p_data)
+void Font::set_data(const PackedByteArray& p_data)
 {
-	data = p_data;
-	data_ptr = data.ptr();
-	data_size = data.size();
+	file_data.data = p_data;
+	file_data.data_ptr = file_data.data.ptr();
+	file_data.data_size = file_data.data.size();
 
-	for (int i = 0; i < cache.size(); i++) {
-		if (cache[i].is_valid()) {
-			TS->font_set_data_ptr(cache[i], data_ptr, data_size);
+	for (int i = 0; i < file_data.rids.size(); i++) {
+		if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+			TS->font_set_data_ptr(file_data.rids[i], file_data.data_ptr, file_data.data_size);
 		}
 	}
 }
 
-PackedByteArray FontFile::get_data() const
+PackedByteArray Font::get_data() const
 {
-	if (unlikely((size_t)data.size() != data_size)) {
-		data.resize(data_size);
-		memcpy(data.ptrw(), data_ptr, data_size);
+	if (unlikely((size_t)file_data.data.size() != file_data.data_size)) {
+		file_data.data.resize(file_data.data_size);
+		memcpy(file_data.data.ptrw(), file_data.data_ptr, file_data.data_size);
 	}
-	return data;
+	return file_data.data;
 }
 
-TextServer::FontAntialiasing FontFile::get_antialiasing() const { return antialiasing; }
+TextServer::FontAntialiasing Font::get_antialiasing() const { return file_data.antialiasing; }
+bool Font::get_disable_embedded_bitmaps() const { return file_data.disable_embedded_bitmaps; }
+bool Font::get_generate_mipmaps() const { return file_data.mipmaps; }
+bool Font::is_multichannel_signed_distance_field() const { return file_data.msdf; }
+int Font::get_msdf_pixel_range() const { return file_data.msdf_pixel_range; }
+int Font::get_msdf_size() const { return file_data.msdf_size; }
+int Font::get_fixed_size() const { return file_data.fixed_size; }
+TextServer::FixedSizeScaleMode Font::get_fixed_size_scale_mode() const { return file_data.fixed_size_scale_mode; }
+bool Font::is_allow_system_fallback() const { return file_data.allow_system_fallback; }
+bool Font::is_force_autohinter() const { return file_data.force_autohinter; }
+bool Font::is_modulate_color_glyphs() const { return file_data.modulate_color_glyphs; }
+TextServer::Hinting Font::get_hinting() const { return file_data.hinting; }
+TextServer::SubpixelPositioning Font::get_subpixel_positioning() const { return file_data.subpixel_positioning; }
+bool Font::get_keep_rounding_remainders() const { return file_data.keep_rounding_remainders; }
+real_t Font::get_oversampling() const { return file_data.oversampling_override; }
+int Font::get_cache_count() const { return file_data.rids.size(); }
 
-bool FontFile::get_disable_embedded_bitmaps() const { return disable_embedded_bitmaps; }
-
-bool FontFile::get_generate_mipmaps() const { return mipmaps; }
-
-bool FontFile::is_multichannel_signed_distance_field() const { return msdf; }
-
-int FontFile::get_msdf_pixel_range() const { return msdf_pixel_range; }
-
-int FontFile::get_msdf_size() const { return msdf_size; }
-
-int FontFile::get_fixed_size() const { return fixed_size; }
-
-TextServer::FixedSizeScaleMode FontFile::get_fixed_size_scale_mode() const
-{
-	return fixed_size_scale_mode;
-}
-
-bool FontFile::is_allow_system_fallback() const { return allow_system_fallback; }
-
-bool FontFile::is_force_autohinter() const { return force_autohinter; }
-
-bool FontFile::is_modulate_color_glyphs() const { return modulate_color_glyphs; }
-
-TextServer::Hinting FontFile::get_hinting() const { return hinting; }
-
-TextServer::SubpixelPositioning FontFile::get_subpixel_positioning() const
-{
-	return subpixel_positioning;
-}
-
-bool FontFile::get_keep_rounding_remainders() const { return keep_rounding_remainders; }
-
-real_t FontFile::get_oversampling() const { return oversampling_override; }
-
-int FontFile::get_cache_count() const { return cache.size(); }
-
-void FontFile::clear_cache()
+void Font::clear_cache()
 {
 	_clear_cache();
-	cache.clear();
+	file_data.rids.clear();
 	emit_changed();
 }
 
-void FontFile::remove_cache(int p_cache_index)
+void Font::remove_cache(int p_cache_index)
 {
-	ERR_FAIL_INDEX(p_cache_index, cache.size());
-	if (cache[p_cache_index].is_valid()) {
-		TS->free_rid(cache.write[p_cache_index]);
+	ERR_FAIL_INDEX(p_cache_index, file_data.rids.size());
+	if (file_data.rids[p_cache_index].is_valid() && (TS != nullptr)) {
+		TS->free_rid(file_data.rids.write[p_cache_index]);
 	}
-	cache.remove_at(p_cache_index);
+	file_data.rids.remove_at(p_cache_index);
 	emit_changed();
 }
 
-bool FontFile::get_language_support_override(const String& p_language) const
+bool Font::get_language_support_override(const String& p_language) const
 {
-	if (language_support_overrides.has(p_language)) {
-		return language_support_overrides[p_language];
-	}
-	else {
-		return false;
-	}
+	return file_data.language_support_overrides.has(p_language)
+		? file_data.language_support_overrides[p_language]
+		: false;
 }
 
-Vector<String> FontFile::get_language_support_overrides() const
+Vector<String> Font::get_language_support_overrides() const
 {
 	PackedStringArray out;
-	for (const KeyValue<String, bool>& E : language_support_overrides) {
+	for (const KeyValue<String, bool>& E : file_data.language_support_overrides) {
 		out.push_back(E.key);
 	}
 	return out;
 }
 
-bool FontFile::get_script_support_override(const String& p_script) const
+bool Font::get_script_support_override(const String& p_script) const
 {
-	if (script_support_overrides.has(p_script)) {
-		return script_support_overrides[p_script];
-	}
-	else {
-		return false;
-	}
+	return file_data.script_support_overrides.has(p_script)
+		? file_data.script_support_overrides[p_script]
+		: false;
 }
 
-Vector<String> FontFile::get_script_support_overrides() const
+Vector<String> Font::get_script_support_overrides() const
 {
 	PackedStringArray out;
-	for (const KeyValue<String, bool>& E : script_support_overrides) {
+	for (const KeyValue<String, bool>& E : file_data.script_support_overrides) {
 		out.push_back(E.key);
 	}
 	return out;
 }
 
-FontFile::FontFile() {}
-
-FontFile::~FontFile() { _clear_cache(); }
-
-Ref<Font> FontVariation::get_base_font() const { return base_font; }
-
-void FontVariation::set_variation_embolden(float p_strength)
+Ref<Font> Font::get_base_font() const
 {
-	if (variation_embolden != p_strength) {
-		variation_embolden = p_strength;
+	if (kind == KIND_VARIATION && var_data) {
+		return var_data->base_font;
+	}
+	if (kind == KIND_SYSTEM && sys_data) {
+		return sys_data->base_font;
+	}
+	return Ref<Font>();
+}
+
+void Font::set_base_font(const Ref<Font>& p_font)
+{
+	if (!var_data) {
+		return;
+	}
+	ERR_FAIL_COND_MSG(_is_base_cyclic(p_font, 0), "Cyclic font reference.");
+	var_data->base_font = p_font;
+	_invalidate_rids();
+}
+
+Ref<Font> Font::_get_base_font_or_default() const
+{
+	Ref<Font> bf = get_base_font();
+	if (bf.is_valid()) {
+		return bf;
+	}
+	return ThemeDB::get_fallback_font();
+}
+
+void Font::set_variation_embolden(float p_strength)
+{
+	if (var_data && var_data->variation_embolden != p_strength) {
+		var_data->variation_embolden = p_strength;
 		_invalidate_rids();
 	}
 }
 
-float FontVariation::get_variation_embolden() const { return variation_embolden; }
+float Font::get_variation_embolden() const { return var_data ? var_data->variation_embolden : 0.0f; }
 
-void FontVariation::set_variation_transform(Transform2D p_transform)
+void Font::set_variation_transform(Transform2D p_transform)
 {
-	if (variation_transform != p_transform) {
-		variation_transform = p_transform;
+	if (var_data && var_data->variation_transform != p_transform) {
+		var_data->variation_transform = p_transform;
 		_invalidate_rids();
 	}
 }
 
-Transform2D FontVariation::get_variation_transform() const { return variation_transform; }
+Transform2D Font::get_variation_transform() const { return var_data ? var_data->variation_transform : Transform2D(); }
 
-void FontVariation::set_variation_face_index(int p_face_index)
+void Font::set_variation_face_index(int p_face_index)
 {
-	if (variation_face_index != p_face_index) {
-		variation_face_index = p_face_index;
+	if (var_data && var_data->variation_face_index != p_face_index) {
+		var_data->variation_face_index = p_face_index;
 		_invalidate_rids();
 	}
 }
 
-int FontVariation::get_variation_face_index() const { return variation_face_index; }
+int Font::get_variation_face_index() const { return var_data ? var_data->variation_face_index : 0; }
 
-void FontVariation::set_spacing(TextServer::SpacingType p_spacing, int p_value)
+void Font::set_spacing(TextServer::SpacingType p_spacing, int p_value)
 {
 	ERR_FAIL_INDEX((int)p_spacing, TextServer::SPACING_MAX);
-	if (extra_spacing[p_spacing] != p_value) {
-		extra_spacing[p_spacing] = p_value;
+	if (var_data && var_data->extra_spacing[p_spacing] != p_value) {
+		var_data->extra_spacing[p_spacing] = p_value;
 		_invalidate_rids();
 	}
 }
 
-int FontVariation::get_spacing(TextServer::SpacingType p_spacing) const
+void Font::set_baseline_offset(float p_baseline_offset)
 {
-	ERR_FAIL_INDEX_V((int)p_spacing, TextServer::SPACING_MAX, 0);
-	return extra_spacing[p_spacing];
-}
-
-void FontVariation::set_baseline_offset(float p_baseline_offset)
-{
-	if (baseline_offset != p_baseline_offset) {
-		baseline_offset = p_baseline_offset;
+	if (var_data && var_data->baseline_offset != p_baseline_offset) {
+		var_data->baseline_offset = p_baseline_offset;
 		_invalidate_rids();
 	}
 }
 
-float FontVariation::get_baseline_offset() const { return baseline_offset; }
+float Font::get_baseline_offset() const { return var_data ? var_data->baseline_offset : 0.0f; }
 
-void FontVariation::set_palette_index(int64_t p_palette_index)
+void Font::set_palette_index(int64_t p_palette_index)
 {
-	if (palette_index != p_palette_index) {
-		palette_index = p_palette_index;
+	if (var_data && var_data->palette_index != p_palette_index) {
+		var_data->palette_index = p_palette_index;
 		_invalidate_rids();
 	}
 }
 
-int64_t FontVariation::get_palette_index() const { return palette_index; }
+int64_t Font::get_palette_index() const { return var_data ? var_data->palette_index : 0; }
 
-void FontVariation::set_palette_custom_colors(const Vector<Color>& p_colors)
+void Font::set_palette_custom_colors(const Vector<Color>& p_colors)
 {
-	if (custom_colors != p_colors) {
-		custom_colors = p_colors;
+	if (var_data && var_data->custom_colors != p_colors) {
+		var_data->custom_colors = p_colors;
 		_invalidate_rids();
 	}
 }
 
-Vector<Color> FontVariation::get_palette_custom_colors() const { return custom_colors; }
+Vector<Color> Font::get_palette_custom_colors() const { return var_data ? var_data->custom_colors : Vector<Color>(); }
 
-FontVariation::FontVariation()
+void Font::set_font_names(const PackedStringArray& p_names)
 {
-	for (int i = 0; i < TextServer::SPACING_MAX; i++) {
-		extra_spacing[i] = 0;
-	}
-}
-
-FontVariation::~FontVariation() {}
-
-/*************************************************************************/
-/*  SystemFont                                                           */
-/*************************************************************************/
-
-void SystemFont::set_antialiasing(TextServer::FontAntialiasing p_antialiasing)
-{
-	if (antialiasing != p_antialiasing) {
-		antialiasing = p_antialiasing;
-		if (base_font.is_valid()) {
-			base_font->set_antialiasing(antialiasing);
-		}
-		emit_changed();
-	}
-}
-
-TextServer::FontAntialiasing SystemFont::get_antialiasing() const { return antialiasing; }
-
-void SystemFont::set_disable_embedded_bitmaps(bool p_disable_embedded_bitmaps)
-{
-	if (disable_embedded_bitmaps != p_disable_embedded_bitmaps) {
-		disable_embedded_bitmaps = p_disable_embedded_bitmaps;
-		if (base_font.is_valid()) {
-			base_font->set_disable_embedded_bitmaps(disable_embedded_bitmaps);
-		}
-		emit_changed();
-	}
-}
-
-bool SystemFont::get_disable_embedded_bitmaps() const { return disable_embedded_bitmaps; }
-
-void SystemFont::set_generate_mipmaps(bool p_generate_mipmaps)
-{
-	if (mipmaps != p_generate_mipmaps) {
-		mipmaps = p_generate_mipmaps;
-		if (base_font.is_valid()) {
-			base_font->set_generate_mipmaps(mipmaps);
-		}
-		emit_changed();
-	}
-}
-
-bool SystemFont::get_generate_mipmaps() const { return mipmaps; }
-
-void SystemFont::set_allow_system_fallback(bool p_allow_system_fallback)
-{
-	if (allow_system_fallback != p_allow_system_fallback) {
-		allow_system_fallback = p_allow_system_fallback;
-		if (base_font.is_valid()) {
-			base_font->set_allow_system_fallback(allow_system_fallback);
-		}
-		emit_changed();
-	}
-}
-
-bool SystemFont::is_allow_system_fallback() const { return allow_system_fallback; }
-
-void SystemFont::set_force_autohinter(bool p_force_autohinter)
-{
-	if (force_autohinter != p_force_autohinter) {
-		force_autohinter = p_force_autohinter;
-		if (base_font.is_valid()) {
-			base_font->set_force_autohinter(force_autohinter);
-		}
-		emit_changed();
-	}
-}
-
-bool SystemFont::is_force_autohinter() const { return force_autohinter; }
-
-void SystemFont::set_modulate_color_glyphs(bool p_modulate)
-{
-	if (modulate_color_glyphs != p_modulate) {
-		modulate_color_glyphs = p_modulate;
-		if (base_font.is_valid()) {
-			base_font->set_modulate_color_glyphs(modulate_color_glyphs);
-		}
-		emit_changed();
-	}
-}
-
-bool SystemFont::is_modulate_color_glyphs() const { return modulate_color_glyphs; }
-
-void SystemFont::set_hinting(TextServer::Hinting p_hinting)
-{
-	if (hinting != p_hinting) {
-		hinting = p_hinting;
-		if (base_font.is_valid()) {
-			base_font->set_hinting(hinting);
-		}
-		emit_changed();
-	}
-}
-
-TextServer::Hinting SystemFont::get_hinting() const { return hinting; }
-
-void SystemFont::set_subpixel_positioning(TextServer::SubpixelPositioning p_subpixel)
-{
-	if (subpixel_positioning != p_subpixel) {
-		subpixel_positioning = p_subpixel;
-		if (base_font.is_valid()) {
-			base_font->set_subpixel_positioning(subpixel_positioning);
-		}
-		emit_changed();
-	}
-}
-
-TextServer::SubpixelPositioning SystemFont::get_subpixel_positioning() const
-{
-	return subpixel_positioning;
-}
-
-void SystemFont::set_keep_rounding_remainders(bool p_keep_rounding_remainders)
-{
-	if (keep_rounding_remainders != p_keep_rounding_remainders) {
-		keep_rounding_remainders = p_keep_rounding_remainders;
-		if (base_font.is_valid()) {
-			base_font->set_keep_rounding_remainders(keep_rounding_remainders);
-		}
-		emit_changed();
-	}
-}
-
-bool SystemFont::get_keep_rounding_remainders() const { return keep_rounding_remainders; }
-
-void SystemFont::set_oversampling(real_t p_oversampling)
-{
-	if (oversampling_override != p_oversampling) {
-		oversampling_override = p_oversampling;
-		if (base_font.is_valid()) {
-			base_font->set_oversampling(oversampling_override);
-		}
-		emit_changed();
-	}
-}
-
-real_t SystemFont::get_oversampling() const { return oversampling_override; }
-
-void SystemFont::set_multichannel_signed_distance_field(bool p_msdf)
-{
-	if (msdf != p_msdf) {
-		msdf = p_msdf;
-		if (base_font.is_valid()) {
-			base_font->set_multichannel_signed_distance_field(msdf);
-		}
-		emit_changed();
-	}
-}
-
-bool SystemFont::is_multichannel_signed_distance_field() const { return msdf; }
-
-void SystemFont::set_msdf_pixel_range(int p_msdf_pixel_range)
-{
-	if (msdf_pixel_range != p_msdf_pixel_range) {
-		msdf_pixel_range = p_msdf_pixel_range;
-		if (base_font.is_valid()) {
-			base_font->set_msdf_pixel_range(msdf_pixel_range);
-		}
-		emit_changed();
-	}
-}
-
-int SystemFont::get_msdf_pixel_range() const { return msdf_pixel_range; }
-
-void SystemFont::set_msdf_size(int p_msdf_size)
-{
-	if (msdf_size != p_msdf_size) {
-		msdf_size = p_msdf_size;
-		if (base_font.is_valid()) {
-			base_font->set_msdf_size(msdf_size);
-		}
-		emit_changed();
-	}
-}
-
-int SystemFont::get_msdf_size() const { return msdf_size; }
-
-void SystemFont::set_font_names(const PackedStringArray& p_names)
-{
-	if (names != p_names) {
-		names = p_names;
+	if (sys_data && sys_data->names != p_names) {
+		sys_data->names = p_names;
 		_update_base_font();
 	}
 }
 
-PackedStringArray SystemFont::get_font_names() const { return names; }
+PackedStringArray Font::get_font_names() const { return sys_data ? sys_data->names : PackedStringArray(); }
 
-void SystemFont::set_font_italic(bool p_italic)
+void Font::set_font_italic(bool p_italic)
 {
-	if (italic != p_italic) {
-		italic = p_italic;
+	if (sys_data && sys_data->italic != p_italic) {
+		sys_data->italic = p_italic;
 		_update_base_font();
 	}
 }
 
-bool SystemFont::get_font_italic() const { return italic; }
+bool Font::get_font_italic() const { return sys_data ? sys_data->italic : false; }
 
-void SystemFont::set_font_weight(int p_weight)
+void Font::_update_base_font() {}
+
+Error Font::_load_bitmap_font(const String&, List<String>*) { return ERR_UNAVAILABLE; }
+
+void Font::set_transform(int p_cache_index, Transform2D p_transform) {}
+
+void Font::set_texture_offsets(int p_cache_index, const Vector2i& p_size, int p_texture_index,
+	const PackedInt32Array& p_offset) {}
+
+void Font::set_texture_image(
+	int p_cache_index, const Vector2i& p_size, int p_texture_index, const Ref<Image>& p_image) {}
+
+void Font::set_subpixel_positioning(TextServer::SubpixelPositioning p_subpixel)
 {
-	if (weight != p_weight) {
-		weight = CLAMP(p_weight, 100, 999);
+	if (file_data.subpixel_positioning != p_subpixel) {
+		file_data.subpixel_positioning = p_subpixel;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_subpixel_positioning(p_subpixel);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_subpixel_positioning(file_data.rids[i], file_data.subpixel_positioning);
+			}
+		}
+	}
+}
+
+void Font::set_script_support_override(const String& p_script, bool p_supported) {}
+
+void Font::set_oversampling(real_t p_oversampling)
+{
+	if (file_data.oversampling_override != p_oversampling) {
+		file_data.oversampling_override = p_oversampling;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_oversampling(p_oversampling);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_oversampling(file_data.rids[i], file_data.oversampling_override);
+			}
+		}
+	}
+}
+
+void Font::set_multichannel_signed_distance_field(bool p_msdf)
+{
+	if (file_data.msdf != p_msdf) {
+		file_data.msdf = p_msdf;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_multichannel_signed_distance_field(p_msdf);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_multichannel_signed_distance_field(file_data.rids[i], file_data.msdf);
+			}
+		}
+	}
+}
+
+void Font::set_msdf_size(int p_msdf_size)
+{
+	if (file_data.msdf_size != p_msdf_size) {
+		file_data.msdf_size = p_msdf_size;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_msdf_size(p_msdf_size);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_msdf_size(file_data.rids[i], file_data.msdf_size);
+			}
+		}
+	}
+}
+
+void Font::set_msdf_pixel_range(int p_msdf_pixel_range)
+{
+	if (file_data.msdf_pixel_range != p_msdf_pixel_range) {
+		file_data.msdf_pixel_range = p_msdf_pixel_range;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_msdf_pixel_range(p_msdf_pixel_range);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_msdf_pixel_range(file_data.rids[i], file_data.msdf_pixel_range);
+			}
+		}
+	}
+}
+
+void Font::set_modulate_color_glyphs(bool p_modulate)
+{
+	if (file_data.modulate_color_glyphs != p_modulate) {
+		file_data.modulate_color_glyphs = p_modulate;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_modulate_color_glyphs(p_modulate);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_modulate_color_glyphs(file_data.rids[i], file_data.modulate_color_glyphs);
+			}
+		}
+	}
+}
+
+void Font::set_language_support_override(const String& p_language, bool p_supported) {}
+
+void Font::set_kerning(
+	int p_cache_index, int p_size, const Vector2i& p_glyph_pair, const Vector2& p_kerning) {}
+
+void Font::set_keep_rounding_remainders(bool p_keep_rounding_remainders)
+{
+	if (file_data.keep_rounding_remainders != p_keep_rounding_remainders) {
+		file_data.keep_rounding_remainders = p_keep_rounding_remainders;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_keep_rounding_remainders(p_keep_rounding_remainders);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_keep_rounding_remainders(file_data.rids[i], file_data.keep_rounding_remainders);
+			}
+		}
+	}
+}
+
+void Font::set_hinting(TextServer::Hinting p_hinting)
+{
+	if (file_data.hinting != p_hinting) {
+		file_data.hinting = p_hinting;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_hinting(p_hinting);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_hinting(file_data.rids[i], file_data.hinting);
+			}
+		}
+	}
+}
+
+void Font::set_glyph_uv_rect(
+	int p_cache_index, const Vector2i& p_size, int32_t p_glyph, const Rect2& p_uv_rect) {}
+
+void Font::set_glyph_texture_idx(
+	int p_cache_index, const Vector2i& p_size, int32_t p_glyph, int p_texture_idx) {}
+
+void Font::set_glyph_size(
+	int p_cache_index, const Vector2i& p_size, int32_t p_glyph, const Vector2& p_gl_size) {}
+
+void Font::set_glyph_offset(
+	int p_cache_index, const Vector2i& p_size, int32_t p_glyph, const Vector2& p_offset) {}
+
+void Font::set_glyph_advance(
+	int p_cache_index, int p_size, int32_t p_glyph, const Vector2& p_advance) {}
+
+void Font::set_generate_mipmaps(bool p_generate_mipmaps)
+{
+	if (file_data.mipmaps != p_generate_mipmaps) {
+		file_data.mipmaps = p_generate_mipmaps;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_generate_mipmaps(p_generate_mipmaps);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_generate_mipmaps(file_data.rids[i], file_data.mipmaps);
+			}
+		}
+	}
+}
+
+void Font::set_force_autohinter(bool p_force_autohinter)
+{
+	if (file_data.force_autohinter != p_force_autohinter) {
+		file_data.force_autohinter = p_force_autohinter;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_force_autohinter(p_force_autohinter);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_force_autohinter(file_data.rids[i], file_data.force_autohinter);
+			}
+		}
+	}
+}
+
+void Font::set_font_weight(int p_weight)
+{
+	if (kind == KIND_SYSTEM && sys_data && sys_data->weight != p_weight) {
+		sys_data->weight = CLAMP(p_weight, 100, 999);
 		_update_base_font();
 	}
 }
 
-int SystemFont::get_font_weight() const { return weight; }
+void Font::set_font_style(uint32_t p_style) {}
 
-void SystemFont::set_font_stretch(int p_stretch)
+void Font::set_font_style_name(const String& p_name) {}
+
+void Font::set_font_stretch(int p_stretch)
 {
-	if (stretch != p_stretch) {
-		stretch = CLAMP(p_stretch, 50, 200);
+	if (kind == KIND_SYSTEM && sys_data && sys_data->stretch != p_stretch) {
+		sys_data->stretch = CLAMP(p_stretch, 50, 200);
 		_update_base_font();
 	}
 }
 
-int SystemFont::get_font_stretch() const { return stretch; }
+void Font::set_font_name(const String& p_name) {}
 
-int SystemFont::get_spacing(TextServer::SpacingType p_spacing) const
+void Font::set_fixed_size_scale_mode(TextServer::FixedSizeScaleMode p_fixed_size_scale_mode)
 {
-	if (base_font.is_valid()) {
-		return base_font->get_spacing(p_spacing);
-	}
-	else {
-		return 0;
-	}
-}
-
-int64_t SystemFont::get_face_count() const { return face_indices.size(); }
-
-void SystemFont::_update_base_font() {}
-
-SystemFont::SystemFont()
-{ /* NOP */
-}
-
-SystemFont::~SystemFont() {}
-
-void FontVariation::_update_rids() const {}
-
-void FontVariation::reset_state() {}
-
-Error FontFile::_load_bitmap_font(String const&, List<String, DefaultAllocator>*) {}
-
-void FontFile::set_transform(int p_cache_index, Transform2D p_transform) {}
-
-void FontFile::set_texture_offsets(int p_cache_index, const Vector2i& p_size, int p_texture_index,
-	const PackedInt32Array& p_offset)
-{
-}
-
-void FontFile::set_texture_image(
-	int p_cache_index, const Vector2i& p_size, int p_texture_index, const Ref<Image>& p_image)
-{
-}
-
-void FontFile::set_subpixel_positioning(TextServer::SubpixelPositioning p_subpixel)
-{
-	if (subpixel_positioning != p_subpixel) {
-		subpixel_positioning = p_subpixel;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_subpixel_positioning(cache[i], subpixel_positioning);
+	if (file_data.fixed_size_scale_mode != p_fixed_size_scale_mode) {
+		file_data.fixed_size_scale_mode = p_fixed_size_scale_mode;
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_fixed_size_scale_mode(file_data.rids[i], file_data.fixed_size_scale_mode);
 			}
 		}
 	}
 }
 
-void FontFile::set_script_support_override(const String& p_script, bool p_supported) {}
-
-void FontFile::set_oversampling(real_t p_oversampling)
+void Font::set_fixed_size(int p_fixed_size)
 {
-	if (oversampling_override != p_oversampling) {
-		oversampling_override = p_oversampling;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_oversampling(cache[i], oversampling_override);
+	if (file_data.fixed_size != p_fixed_size) {
+		file_data.fixed_size = p_fixed_size;
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_fixed_size(file_data.rids[i], file_data.fixed_size);
 			}
 		}
 	}
 }
 
-void FontFile::set_multichannel_signed_distance_field(bool p_msdf)
+void Font::set_face_index(int p_cache_index, int64_t p_index) {}
+
+void Font::set_extra_spacing(
+	int p_cache_index, TextServer::SpacingType p_spacing, int64_t p_value) {}
+
+void Font::set_extra_baseline_offset(int p_cache_index, float p_baseline_offset) {}
+
+void Font::set_embolden(int p_cache_index, float p_strength) {}
+
+void Font::set_disable_embedded_bitmaps(bool p_disable_embedded_bitmaps)
 {
-	if (msdf != p_msdf) {
-		msdf = p_msdf;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_multichannel_signed_distance_field(cache[i], msdf);
+	if (file_data.disable_embedded_bitmaps != p_disable_embedded_bitmaps) {
+		file_data.disable_embedded_bitmaps = p_disable_embedded_bitmaps;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_disable_embedded_bitmaps(p_disable_embedded_bitmaps);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_disable_embedded_bitmaps(file_data.rids[i], file_data.disable_embedded_bitmaps);
 			}
 		}
 	}
 }
 
-void FontFile::set_msdf_size(int p_msdf_size)
+void Font::set_cache_underline_thickness(
+	int p_cache_index, int p_size, real_t p_underline_thickness) {}
+
+void Font::set_cache_underline_position(
+	int p_cache_index, int p_size, real_t p_underline_position) {}
+
+void Font::set_cache_scale(int p_cache_index, int p_size, real_t p_scale) {}
+
+void Font::set_cache_descent(int p_cache_index, int p_size, real_t p_descent) {}
+
+void Font::set_cache_ascent(int p_cache_index, int p_size, real_t p_ascent) {}
+
+void Font::set_antialiasing(TextServer::FontAntialiasing p_antialiasing)
 {
-	if (msdf_size != p_msdf_size) {
-		msdf_size = p_msdf_size;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_msdf_size(cache[i], msdf_size);
+	if (file_data.antialiasing != p_antialiasing) {
+		file_data.antialiasing = p_antialiasing;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_antialiasing(p_antialiasing);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_antialiasing(file_data.rids[i], file_data.antialiasing);
 			}
 		}
 	}
 }
 
-void FontFile::set_msdf_pixel_range(int p_msdf_pixel_range)
+void Font::set_allow_system_fallback(bool p_allow_system_fallback)
 {
-	if (msdf_pixel_range != p_msdf_pixel_range) {
-		msdf_pixel_range = p_msdf_pixel_range;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_msdf_pixel_range(cache[i], msdf_pixel_range);
+	if (file_data.allow_system_fallback != p_allow_system_fallback) {
+		file_data.allow_system_fallback = p_allow_system_fallback;
+		if (kind == KIND_SYSTEM && sys_data && sys_data->base_font.is_valid()) {
+			sys_data->base_font->set_allow_system_fallback(p_allow_system_fallback);
+			emit_changed();
+		}
+		for (int i = 0; i < file_data.rids.size(); i++) {
+			if (file_data.rids[i].is_valid() && (TS != nullptr)) {
+				TS->font_set_allow_system_fallback(file_data.rids[i], file_data.allow_system_fallback);
 			}
 		}
 	}
 }
 
-void FontFile::set_modulate_color_glyphs(bool p_modulate)
-{
-	if (modulate_color_glyphs != p_modulate) {
-		modulate_color_glyphs = p_modulate;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_modulate_color_glyphs(cache[i], modulate_color_glyphs);
-			}
-		}
-	}
-}
+void Font::render_range(
+	int p_cache_index, const Vector2i& p_size, char32_t p_start, char32_t p_end) {}
 
-void FontFile::set_language_support_override(const String& p_language, bool p_supported) {}
+void Font::render_glyph(int p_cache_index, const Vector2i& p_size, int32_t p_index) {}
 
-void FontFile::set_kerning(
-	int p_cache_index, int p_size, const Vector2i& p_glyph_pair, const Vector2& p_kerning)
-{
-}
+void Font::remove_texture(int p_cache_index, const Vector2i& p_size, int p_texture_index) {}
 
-void FontFile::set_keep_rounding_remainders(bool p_keep_rounding_remainders)
-{
-	if (keep_rounding_remainders != p_keep_rounding_remainders) {
-		keep_rounding_remainders = p_keep_rounding_remainders;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_keep_rounding_remainders(cache[i], keep_rounding_remainders);
-			}
-		}
-	}
-}
+void Font::remove_size_cache(int p_cache_index, const Vector2i& p_size) {}
 
-void FontFile::set_hinting(TextServer::Hinting p_hinting)
-{
-	if (hinting != p_hinting) {
-		hinting = p_hinting;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_hinting(cache[i], hinting);
-			}
-		}
-	}
-}
+void Font::remove_script_support_override(const String& p_script) {}
 
-void FontFile::set_glyph_uv_rect(
-	int p_cache_index, const Vector2i& p_size, int32_t p_glyph, const Rect2& p_uv_rect)
-{
-}
+void Font::remove_language_support_override(const String& p_language) {}
 
-void FontFile::set_glyph_texture_idx(
-	int p_cache_index, const Vector2i& p_size, int32_t p_glyph, int p_texture_idx)
-{
-}
+void Font::remove_kerning(int p_cache_index, int p_size, const Vector2i& p_glyph_pair) {}
 
-void FontFile::set_glyph_size(
-	int p_cache_index, const Vector2i& p_size, int32_t p_glyph, const Vector2& p_gl_size)
-{
-}
+void Font::remove_glyph(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) {}
 
-void FontFile::set_glyph_offset(
-	int p_cache_index, const Vector2i& p_size, int32_t p_glyph, const Vector2& p_offset)
-{
-}
+Transform2D Font::get_transform(int p_cache_index) const { return Transform2D(); }
 
-void FontFile::set_glyph_advance(
-	int p_cache_index, int p_size, int32_t p_glyph, const Vector2& p_advance)
-{
-}
+PackedInt32Array Font::get_texture_offsets(
+	int p_cache_index, const Vector2i& p_size, int p_texture_index) const { return PackedInt32Array(); }
 
-void FontFile::set_generate_mipmaps(bool p_generate_mipmaps)
-{
-	if (mipmaps != p_generate_mipmaps) {
-		mipmaps = p_generate_mipmaps;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_generate_mipmaps(cache[i], mipmaps);
-			}
-		}
-	}
-}
-
-void FontFile::set_force_autohinter(bool p_force_autohinter)
-{
-	if (force_autohinter != p_force_autohinter) {
-		force_autohinter = p_force_autohinter;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_force_autohinter(cache[i], force_autohinter);
-			}
-		}
-	}
-}
-
-void FontFile::set_font_weight(int p_weight) {}
-
-void FontFile::set_font_style(uint32_t p_style) {}
-
-void FontFile::set_font_style_name(const String& p_name) {}
-
-void FontFile::set_font_stretch(int p_stretch) {}
-
-void FontFile::set_font_name(const String& p_name) {}
-
-void FontFile::set_fixed_size_scale_mode(TextServer::FixedSizeScaleMode p_fixed_size_scale_mode)
-{
-	if (fixed_size_scale_mode != p_fixed_size_scale_mode) {
-		fixed_size_scale_mode = p_fixed_size_scale_mode;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_fixed_size_scale_mode(cache[i], fixed_size_scale_mode);
-			}
-		}
-	}
-}
-
-void FontFile::set_fixed_size(int p_fixed_size)
-{
-	if (fixed_size != p_fixed_size) {
-		fixed_size = p_fixed_size;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_fixed_size(cache[i], fixed_size);
-			}
-		}
-	}
-}
-
-void FontFile::set_face_index(int p_cache_index, int64_t p_index) {}
-
-void FontFile::set_extra_spacing(
-	int p_cache_index, TextServer::SpacingType p_spacing, int64_t p_value)
-{
-}
-
-void FontFile::set_extra_baseline_offset(int p_cache_index, float p_baseline_offset) {}
-
-void FontFile::set_embolden(int p_cache_index, float p_strength) {}
-
-void FontFile::set_disable_embedded_bitmaps(bool p_disable_embedded_bitmaps)
-{
-	if (disable_embedded_bitmaps != p_disable_embedded_bitmaps) {
-		disable_embedded_bitmaps = p_disable_embedded_bitmaps;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_disable_embedded_bitmaps(cache[i], disable_embedded_bitmaps);
-			}
-		}
-	}
-}
-
-void FontFile::set_cache_underline_thickness(
-	int p_cache_index, int p_size, real_t p_underline_thickness)
-{
-}
-
-void FontFile::set_cache_underline_position(
-	int p_cache_index, int p_size, real_t p_underline_position)
-{
-}
-
-void FontFile::set_cache_scale(int p_cache_index, int p_size, real_t p_scale) {}
-
-void FontFile::set_cache_descent(int p_cache_index, int p_size, real_t p_descent) {}
-
-void FontFile::set_cache_ascent(int p_cache_index, int p_size, real_t p_ascent) {}
-
-void FontFile::set_antialiasing(TextServer::FontAntialiasing p_antialiasing)
-{
-	if (antialiasing != p_antialiasing) {
-		antialiasing = p_antialiasing;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_antialiasing(cache[i], antialiasing);
-			}
-		}
-	}
-}
-
-void FontFile::set_allow_system_fallback(bool p_allow_system_fallback)
-{
-	if (allow_system_fallback != p_allow_system_fallback) {
-		allow_system_fallback = p_allow_system_fallback;
-		for (int i = 0; i < cache.size(); i++) {
-			if (cache[i].is_valid() && TS.is_valid()) {
-				TS->font_set_allow_system_fallback(cache[i], allow_system_fallback);
-			}
-		}
-	}
-}
-
-void FontFile::render_range(
-	int p_cache_index, const Vector2i& p_size, char32_t p_start, char32_t p_end)
-{
-}
-
-void FontFile::render_glyph(int p_cache_index, const Vector2i& p_size, int32_t p_index) {}
-
-void FontFile::remove_texture(int p_cache_index, const Vector2i& p_size, int p_texture_index) {}
-
-void FontFile::remove_size_cache(int p_cache_index, const Vector2i& p_size) {}
-
-void FontFile::remove_script_support_override(const String& p_script) {}
-
-void FontFile::remove_language_support_override(const String& p_language) {}
-
-void FontFile::remove_kerning(int p_cache_index, int p_size, const Vector2i& p_glyph_pair) {}
-
-void FontFile::remove_glyph(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) {}
-
-Transform2D FontFile::get_transform(int p_cache_index) const { return Transform2D(); }
-
-PackedInt32Array FontFile::get_texture_offsets(
-	int p_cache_index, const Vector2i& p_size, int p_texture_index) const
-{
-	return PackedInt32Array();
-}
-
-Ref<Image> FontFile::get_texture_image(
+Ref<Image> Font::get_texture_image(
 	int p_cache_index, const Vector2i& p_size, int p_texture_index) const
 {
 	Ref<Image> i = memnew(Image);
 	return i;
 }
 
-int FontFile::get_texture_count(int p_cache_index, const Vector2i& p_size) const { return 0; }
+int Font::get_texture_count(int p_cache_index, const Vector2i& p_size) const { return 0; }
 
-Vector2 FontFile::get_kerning(int p_cache_index, int p_size, const Vector2i& p_glyph_pair) const
+Vector2 Font::get_kerning(int p_cache_index, int p_size, const Vector2i& p_glyph_pair) const { return Vector2(); }
+
+Rect2 Font::get_glyph_uv_rect(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const { return Rect2(); }
+
+int Font::get_glyph_texture_idx(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const { return 0; }
+
+Vector2 Font::get_glyph_size(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const { return Vector2(); }
+
+Vector2 Font::get_glyph_offset(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const { return Vector2(); }
+
+PackedInt32Array Font::get_glyph_list(int p_cache_index, const Vector2i& p_size) const { return PackedInt32Array(); }
+
+int32_t Font::get_glyph_index(int p_size, char32_t p_char, char32_t p_variation_selector) const { return 0; }
+
+Vector2 Font::get_glyph_advance(int p_cache_index, int p_size, int32_t p_glyph) const { return Vector2(); }
+
+int64_t Font::get_face_index(int p_cache_index) const { return 0; }
+
+int64_t Font::get_extra_spacing(int p_cache_index, TextServer::SpacingType p_spacing) const { return 0; }
+
+float Font::get_extra_baseline_offset(int p_cache_index) const { return 0.0f; }
+
+float Font::get_embolden(int p_cache_index) const { return 0.0f; }
+
+char32_t Font::get_char_from_glyph_index(int p_size, int32_t p_glyph_index) const { return ' '; }
+
+real_t Font::get_cache_underline_thickness(int p_cache_index, int p_size) const { return 0.0f; }
+
+real_t Font::get_cache_underline_position(int p_cache_index, int p_size) const { return 0.0f; }
+
+real_t Font::get_cache_scale(int p_cache_index, int p_size) const { return 0.0f; }
+
+real_t Font::get_cache_descent(int p_cache_index, int p_size) const { return 0.0f; }
+
+real_t Font::get_cache_ascent(int p_cache_index, int p_size) const { return 0.0f; }
+
+void Font::clear_textures(int p_cache_index, const Vector2i& p_size) {}
+
+void Font::clear_size_cache(int p_cache_index) {}
+
+void Font::clear_kerning_map(int p_cache_index, int p_size) {}
+
+void Font::clear_glyphs(int p_cache_index, const Vector2i& p_size) {}
+
+RID Font::_get_rid() const
 {
-	return Vector2();
-}
-
-Rect2 FontFile::get_glyph_uv_rect(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const
-{
-	return Rect2();
-}
-
-int FontFile::get_glyph_texture_idx(
-	int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const
-{
-	return 0;
-}
-
-Vector2 FontFile::get_glyph_size(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const
-{
-	return Vector2();
-}
-
-Vector2 FontFile::get_glyph_offset(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const
-{
-	return Vector2();
-}
-
-PackedInt32Array FontFile::get_glyph_list(int p_cache_index, const Vector2i& p_size) const
-{
-	return PackedInt32Array();
-}
-
-int32_t FontFile::get_glyph_index(int p_size, char32_t p_char, char32_t p_variation_selector) const
-{
-	return 0;
-}
-
-Vector2 FontFile::get_glyph_advance(int p_cache_index, int p_size, int32_t p_glyph) const
-{
-	return Vector2();
-}
-
-int64_t FontFile::get_face_index(int p_cache_index) const { return 0; }
-
-int64_t FontFile::get_extra_spacing(int p_cache_index, TextServer::SpacingType p_spacing) const
-{
-	return 0;
-}
-
-float FontFile::get_extra_baseline_offset(int p_cache_index) const { return 0.0; }
-
-float FontFile::get_embolden(int p_cache_index) const { return 0.0; }
-
-char32_t FontFile::get_char_from_glyph_index(int p_size, int32_t p_glyph_index) const
-{
-	return ' ';
-}
-
-real_t FontFile::get_cache_underline_thickness(int p_cache_index, int p_size) const { return 0.0; }
-
-real_t FontFile::get_cache_underline_position(int p_cache_index, int p_size) const { return 0.0; }
-
-real_t FontFile::get_cache_scale(int p_cache_index, int p_size) const { return 0.0; }
-
-real_t FontFile::get_cache_descent(int p_cache_index, int p_size) const { return 0.0; }
-
-real_t FontFile::get_cache_ascent(int p_cache_index, int p_size) const { return 0.0; }
-
-void FontFile::clear_textures(int p_cache_index, const Vector2i& p_size) {}
-
-void FontFile::clear_size_cache(int p_cache_index) {}
-
-void FontFile::clear_kerning_map(int p_cache_index, int p_size) {}
-
-void FontFile::clear_glyphs(int p_cache_index, const Vector2i& p_size) {}
-
-RID FontFile::_get_rid() const
-{
-	if (TS.is_null() || data_ptr == nullptr || data_size == 0) {
+	if (kind == KIND_VARIATION) {
+		Ref<Font> f = _get_base_font_or_default();
+		return f.is_valid() ? f->_get_rid() : RID();
+	}
+	if (kind == KIND_SYSTEM) {
+		return (sys_data && sys_data->base_font.is_valid()) ? sys_data->base_font->_get_rid() : RID();
+	}
+	if ((TS == nullptr) || file_data.data_ptr == nullptr || file_data.data_size == 0) {
 		return RID();
 	}
-	if (unlikely(cache.is_empty())) {
-		cache.resize(1);
+	if (unlikely(file_data.rids.is_empty())) {
+		file_data.rids.resize(1);
 	}
-	if (unlikely(!cache[0].is_valid())) {
+	if (unlikely(!file_data.rids[0].is_valid())) {
 		RID rid = TS->create_font();
 		if (rid.is_valid()) {
-			TS->font_set_data_ptr(rid, data_ptr, data_size);
-			TS->font_set_antialiasing(rid, antialiasing);
-			TS->font_set_generate_mipmaps(rid, mipmaps);
-			TS->font_set_disable_embedded_bitmaps(rid, disable_embedded_bitmaps);
-			TS->font_set_multichannel_signed_distance_field(rid, msdf);
-			TS->font_set_msdf_pixel_range(rid, msdf_pixel_range);
-			TS->font_set_msdf_size(rid, msdf_size);
-			TS->font_set_fixed_size(rid, fixed_size);
-			TS->font_set_fixed_size_scale_mode(rid, fixed_size_scale_mode);
-			TS->font_set_force_autohinter(rid, force_autohinter);
-			TS->font_set_modulate_color_glyphs(rid, modulate_color_glyphs);
-			TS->font_set_allow_system_fallback(rid, allow_system_fallback);
-			TS->font_set_hinting(rid, hinting);
-			TS->font_set_subpixel_positioning(rid, subpixel_positioning);
-			TS->font_set_keep_rounding_remainders(rid, keep_rounding_remainders);
-			TS->font_set_oversampling(rid, oversampling_override);
-			cache.write[0] = rid;
+			TS->font_set_data_ptr(rid, file_data.data_ptr, file_data.data_size);
+			TS->font_set_antialiasing(rid, file_data.antialiasing);
+			TS->font_set_generate_mipmaps(rid, file_data.mipmaps);
+			TS->font_set_disable_embedded_bitmaps(rid, file_data.disable_embedded_bitmaps);
+			TS->font_set_multichannel_signed_distance_field(rid, file_data.msdf);
+			TS->font_set_msdf_pixel_range(rid, file_data.msdf_pixel_range);
+			TS->font_set_msdf_size(rid, file_data.msdf_size);
+			TS->font_set_fixed_size(rid, file_data.fixed_size);
+			TS->font_set_fixed_size_scale_mode(rid, file_data.fixed_size_scale_mode);
+			TS->font_set_force_autohinter(rid, file_data.force_autohinter);
+			TS->font_set_modulate_color_glyphs(rid, file_data.modulate_color_glyphs);
+			TS->font_set_allow_system_fallback(rid, file_data.allow_system_fallback);
+			TS->font_set_hinting(rid, file_data.hinting);
+			TS->font_set_subpixel_positioning(rid, file_data.subpixel_positioning);
+			TS->font_set_keep_rounding_remainders(rid, file_data.keep_rounding_remainders);
+			TS->font_set_oversampling(rid, file_data.oversampling_override);
+			file_data.rids.write[0] = rid;
 		}
 	}
-	return cache[0];
-}
-
-void SystemFont::reset_state() {}
-
-void SystemFont::_update_rids() const {}
-
-RID SystemFont::_get_rid() const
-{
-	return base_font.is_valid() ? base_font->_get_rid() : RID();
-}
-
-Ref<Font> SystemFont::_get_base_font_or_default() const
-{
-	if (base_font.is_valid()) {
-		return base_font;
-	}
-	return ThemeDB::get_fallback_font();
-}
-
-RID FontVariation::_get_rid() const
-{
-	Ref<Font> f = _get_base_font_or_default();
-	return f.is_valid() ? f->_get_rid() : RID();
-}
-
-void FontVariation::set_base_font(const Ref<Font>& p_font)
-{
-	ERR_FAIL_COND_MSG(_is_base_cyclic(p_font, 0), "Cyclic font reference.");
-	base_font = p_font;
-	_invalidate_rids();
-}
-
-Ref<Font> FontVariation::_get_base_font_or_default() const
-{
-	if (base_font.is_valid()) {
-		return base_font;
-	}
-	return ThemeDB::get_fallback_font();
+	return file_data.rids[0];
 }
 
 // --- font.compat.inc ---

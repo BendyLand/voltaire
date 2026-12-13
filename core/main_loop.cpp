@@ -1935,9 +1935,7 @@ Error Main::test_setup()
 	TextServerManager::initialize();
 
 	if (TextServerManager::is_initialized()) {
-		Ref<TextServer> ts;
-		ts.instantiate();
-		TextServerManager::add_interface(ts);
+		TextServerManager::add_interface(memnew(TextServer(TextServer::KIND_DUMMY)));
 	}
 
 	// From `Main::setup2()`.
@@ -2020,7 +2018,7 @@ Error Main::test_setup()
 		}
 	}
 	if (text_driver_idx >= 0) {
-		Ref<TextServer> ts = TextServerManager::get_interface(text_driver_idx);
+		TextServer* ts = TextServerManager::get_interface(text_driver_idx);
 		TextServerManager::set_primary_interface(ts);
 		if (ts->has_feature(TextServer::FEATURE_USE_SUPPORT_DATA)) {
 			ts->load_support_data("res://" + ts->get_support_data_filename());
@@ -3639,7 +3637,7 @@ Error Main::setup(const char* execpath, int argc, char* argv[], bool p_second_ph
 			// Ensure log file name respects the specified override by disabling log rotation.
 			max_files = 1;
 		}
-		OS::add_logger(memnew(RotatedFileLogger(base_path, max_files)));
+		OS::add_logger(memnew(Logger(base_path, max_files)));
 	}
 
 	if (main_args.is_empty() && game_lib_path.is_empty()) {
@@ -4084,9 +4082,7 @@ Error Main::setup2(bool p_show_boot_logo)
 
 	TextServerManager::initialize();
 	if (TextServerManager::is_initialized()) {
-		Ref<TextServer> ts;
-		ts.instantiate();
-		TextServerManager::add_interface(ts);
+		TextServerManager::add_interface(memnew(TextServer(TextServer::KIND_DUMMY)));
 	}
 
 	register_server_types();
@@ -4519,7 +4515,7 @@ Error Main::setup2(bool p_show_boot_logo)
 			}
 		}
 		if (text_driver_idx >= 0) {
-			Ref<TextServer> ts = TextServerManager::get_interface(text_driver_idx);
+			TextServer* ts = TextServerManager::get_interface(text_driver_idx);
 			TextServerManager::set_primary_interface(ts);
 			if (ts->has_feature(TextServer::FEATURE_USE_SUPPORT_DATA)) {
 				ts->load_support_data("res://" + ts->get_support_data_filename());

@@ -60,89 +60,54 @@
 #if defined(MODULE_INTERACTIVE_MUSIC_ENABLED)
 #include "servers/display/display_server.h"
 
-class AudioStreamPlaybackInteractive;
-
-class AudioStreamInteractive final : public AudioStream
+/*
+ * Plain C data types for KIND_INTERACTIVE audio streams (replaces AudioStreamInteractive /
+ * AudioStreamPlaybackInteractive classes and positional std::tuple types).
+ */
+struct AudioStream::InteractiveData
 {
-public:
-	enum Mode
-	{
-		MODE_CLIPS,
-		MODE_PLAYLIST,
-		MODE_SYNCHRONIZED,
-	};
-
-	enum TransitionFromTime
-	{
-		TRANSITION_FROM_TIME_IMMEDIATE,
-		TRANSITION_FROM_TIME_NEXT_BEAT,
-		TRANSITION_FROM_TIME_NEXT_BAR,
-		TRANSITION_FROM_TIME_END,
-		TRANSITION_FROM_TIME_MAX
-	};
-
-	enum TransitionToTime
-	{
-		TRANSITION_TO_TIME_SAME_POSITION,
-		TRANSITION_TO_TIME_START,
-		TRANSITION_TO_TIME_PREVIOUS_POSITION,
-		TRANSITION_TO_TIME_MAX,
-	};
-
-	enum FadeMode
-	{
-		FADE_DISABLED,
-		FADE_IN,
-		FADE_OUT,
-		FADE_CROSS,
-		FADE_AUTOMATIC,
-		FADE_MAX
-	};
-
-	enum AutoAdvanceMode
-	{
-		AUTO_ADVANCE_DISABLED,
-		AUTO_ADVANCE_ENABLED,
-		AUTO_ADVANCE_RETURN_TO_HOLD,
-	};
-
 	enum
 	{
-		CLIP_ANY = -1
-	};
-
-private:
-	friend class AudioStreamPlaybackInteractive;
-
-	enum
-	{
-		MAX_CLIPS = 63, // Because we use bitmasks for transition matching.
+		MAX_CLIPS = 63,
 		MAX_TRANSITIONS = 63,
 		MAX_STREAMS = 64,
 		MAX_SYNC_STREAMS = 32,
 	};
 
-	using Clip = std::tuple<String, Ref<AudioStream>, AutoAdvanceMode, int>;
-
-	using Transition = std::tuple<TransitionFromTime, TransitionToTime, FadeMode, float, bool, int, bool>;
-	static Transition make_transition()
+	/* Named clip entry in interactive clips mode. */
+	struct ClipEntry
 	{
-		return Transition(TRANSITION_FROM_TIME_NEXT_BEAT, TRANSITION_TO_TIME_START, FADE_AUTOMATIC, 1.0f, false, 0, false);
-	}
+		String name;
+		Ref<AudioStream> stream;
+		AutoAdvanceMode auto_advance = AUTO_ADVANCE_DISABLED;
+		int next_clip = 0;
+	};
+
+	/* Transition rule between two clips (or CLIP_ANY wildcard) in interactive clips mode. */
+	struct TransitionEntry
+	{
+		TransitionFromTime from_time = TRANSITION_FROM_TIME_NEXT_BEAT;
+		TransitionToTime to_time = TRANSITION_TO_TIME_START;
+		FadeMode fade_mode = FADE_AUTOMATIC;
+		float fade_beats = 1.0f;
+		bool use_filler_clip = false;
+		int filler_clip = 0;
+		bool hold_previous = false;
+	};
 
 	using TransitionKey = Pair<uint32_t, uint32_t>;
 
-	Mode mode = MODE_CLIPS;
+	InteractiveMode mode = MODE_CLIPS;
 
 	// Clips / transitions state (MODE_CLIPS)
 	int sample_rate = 44100;
 	bool stereo = true;
 	int initial_clip = 0;
 	int clip_count = 0;
-	double time = 0;
-	uint64_t version = 1; // Used to stop playback instances for incompatibility.
-	LocalVector<Clip> clips;
-	HashMap<TransitionKey, Transition> transition_map;
+	double time = 0.0;
+	uint64_t version = 1;
+	LocalVector<ClipEntry> clips;
+	HashMap<TransitionKey, TransitionEntry> transition_map;
 
 	// Playlist & Synchronized state (MODE_PLAYLIST / MODE_SYNCHRONIZED)
 	bool shuffle = false;
@@ -152,115 +117,50 @@ private:
 	LocalVector<Ref<AudioStream>> audio_streams;
 	LocalVector<float> audio_stream_volume_db;
 
-	HashSet<AudioStreamPlaybackInteractive*> playbacks;
+	HashSet<AudioStreamPlayback*> playbacks;
 
 #ifdef TOOLS_ENABLED
 	mutable String stream_name_cache;
-	String _get_streams_hint() const;
 #endif
-
-public:
-	void set_mode(Mode p_mode);
-	Mode get_mode() const;
-
-	// CLIPS (MODE_CLIPS)
-	void set_clip_count(int p_count);
-	int get_clip_count() const;
-
-	void set_initial_clip(int p_clip);
-	int get_initial_clip() const;
-
-	void set_clip_name(int p_clip, const String& p_name);
-	String get_clip_name(int p_clip) const;
-
-	void set_clip_stream(int p_clip, const Ref<AudioStream>& p_stream);
-	Ref<AudioStream> get_clip_stream(int p_clip) const;
-
-	void set_clip_auto_advance(int p_clip, AutoAdvanceMode p_mode);
-	AutoAdvanceMode get_clip_auto_advance(int p_clip) const;
-
-	void set_clip_auto_advance_next_clip(int p_clip, int p_index);
-	int get_clip_auto_advance_next_clip(int p_clip) const;
-
-	// TRANSITIONS (MODE_CLIPS)
-	void add_transition(int p_from_clip, int p_to_clip, TransitionFromTime p_from_time,
-		TransitionToTime p_to_time, FadeMode p_fade_mode, float p_fade_beats,
-		bool p_use_filler_flip = false, int p_filler_clip = -1, bool p_hold_previous = false);
-	TransitionFromTime get_transition_from_time(int p_from_clip, int p_to_clip) const;
-	TransitionToTime get_transition_to_time(int p_from_clip, int p_to_clip) const;
-	FadeMode get_transition_fade_mode(int p_from_clip, int p_to_clip) const;
-	float get_transition_fade_beats(int p_from_clip, int p_to_clip) const;
-	bool is_transition_using_filler_clip(int p_from_clip, int p_to_clip) const;
-	int get_transition_filler_clip(int p_from_clip, int p_to_clip) const;
-	bool is_transition_holding_previous(int p_from_clip, int p_to_clip) const;
-
-	bool has_transition(int p_from_clip, int p_to_clip) const;
-	void erase_transition(int p_from_clip, int p_to_clip);
-
-	PackedInt32Array get_transition_list() const;
-
-	// PLAYLIST & SYNCHRONIZED STREAMS
-	void set_stream_count(int p_count);
-	int get_stream_count() const;
-
-	// PLAYLIST (MODE_PLAYLIST)
-	void set_fade_time(float p_time);
-	float get_fade_time() const;
-	void set_shuffle(bool p_shuffle);
-	bool get_shuffle() const;
-	void set_loop(bool p_loop);
-	void set_list_stream(int p_stream_index, Ref<AudioStream> p_stream);
-	Ref<AudioStream> get_list_stream(int p_stream_index) const;
-
-	// SYNCHRONIZED (MODE_SYNCHRONIZED)
-	void set_sync_stream(int p_stream_index, Ref<AudioStream> p_stream);
-	Ref<AudioStream> get_sync_stream(int p_stream_index) const;
-	void set_sync_stream_volume(int p_stream_index, float p_db);
-	float get_sync_stream_volume(int p_stream_index) const;
-
-	// AudioStream overrides
-	virtual double get_bpm() const override;
-	virtual int get_beat_count() const override;
-	virtual int get_bar_beats() const override;
-	virtual bool has_loop() const override;
-	virtual Ref<AudioStreamPlayback> instantiate_playback() override;
-	virtual double get_length() const override;
-	virtual bool is_meta_stream() const override { return true; }
-
-	AudioStreamInteractive();
 };
 
-class AudioStreamPlaybackInteractive final : public AudioStreamPlayback
+struct AudioStreamPlayback::InteractiveState
 {
-	friend class AudioStreamInteractive;
-
-private:
 	enum
 	{
 		BUFFER_SIZE = 1024,
 		MIX_BUFFER_SIZE = 128,
 	};
 
-	using ClipState = std::tuple<Ref<AudioStream>, Ref<AudioStreamPlayback>, bool, double, double, double, int, bool, double>;
-	static inline ClipState make_clip_state()
+	/* Per-clip active playback, fade envelope, and auto-advance state. */
+	struct ClipPlaybackState
 	{
-		return ClipState(Ref<AudioStream>(), Ref<AudioStreamPlayback>(), false, 0.0, 1.0, 0.0, -1, true, 0.0);
-	}
-	static inline void clip_reset_fade(ClipState& r_state)
-	{
-		std::get<3>(r_state) = 0.0;
-		std::get<4>(r_state) = 1.0;
-		std::get<5>(r_state) = 0.0;
-	}
+		Ref<AudioStream> stream;
+		Ref<AudioStreamPlayback> playback;
+		bool active = false;
+		double fade_wait = 0.0;
+		double fade_volume = 1.0;
+		double fade_speed = 0.0;
+		int auto_advance = -1;
+		bool first_mix = true;
+		double previous_position = 0.0;
 
-	Ref<AudioStreamInteractive> stream;
+		void reset_fade()
+		{
+			fade_wait = 0.0;
+			fade_volume = 1.0;
+			fade_speed = 0.0;
+		}
+	};
+
+	Ref<AudioStream> stream;
 	bool active = false;
 
 	AudioFrame mix_buffer[BUFFER_SIZE];
 	AudioFrame temp_buffer[BUFFER_SIZE];
 
 	uint64_t clips_version = 0;
-	LocalVector<ClipState> clips_states;
+	LocalVector<ClipPlaybackState> clips_states;
 	int clips_playback_current = -1;
 	int clips_return_memory = -1;
 	int clips_switch_request = -1;
@@ -276,416 +176,477 @@ private:
 
 	LocalVector<Ref<AudioStreamPlayback>> sync_playback;
 
-	// Clips helpers
-	void _mix_internal(int p_frames);
-	void _mix_internal_state(int p_state_idx, int p_frames);
-	void _queue(int p_to_clip_index, bool p_is_auto_advance);
-
-	// Playlist / Synchronized helpers
-	void _update_order();
-	void _update_playback_instances();
-
-	int _mix_clips(AudioFrame* p_buffer, float p_rate_scale, int p_frames);
-	int _mix_playlist(AudioFrame* p_buffer, float p_rate_scale, int p_frames);
-	int _mix_sync(AudioFrame* p_buffer, float p_rate_scale, int p_frames);
-
-public:
-	virtual void start(double p_from_pos = 0.0) override;
-	virtual void stop() override;
-	virtual bool is_playing() const override;
-	virtual int get_loop_count() const override;
-	virtual double get_playback_position() const override;
-	virtual void seek(double p_time) override;
-	virtual int mix(AudioFrame* p_buffer, float p_rate_scale, int p_frames) override;
-
-	virtual void tag_used_streams() override;
-
-	void switch_to_clip_by_name(const String& p_name);
-	void switch_to_clip(int p_index);
-	int get_current_clip_index() const;
-
-	AudioStreamPlaybackInteractive() = default;
-	~AudioStreamPlaybackInteractive();
+	void update_order();
+	void queue_clip(int p_to_clip_index, bool p_is_auto_advance);
+	void mix_clips_internal(int p_frames);
+	void mix_clip_state(int p_state_idx, int p_frames);
+	int mix_clips(AudioFrame* p_buffer, float p_rate_scale, int p_frames);
+	int mix_playlist(AudioFrame* p_buffer, float p_rate_scale, int p_frames);
+	int mix_sync(AudioFrame* p_buffer, float p_rate_scale, int p_frames);
 };
 
-#include "servers/display/display_server.h"
-
-AudioStreamInteractive::AudioStreamInteractive() {}
-
-void AudioStreamInteractive::set_mode(Mode p_mode)
+void AudioStream::_init_interactive_data()
 {
+	if (!inter_data) {
+		inter_data = memnew(InteractiveData);
+	}
+}
+
+void AudioStream::_free_interactive_data()
+{
+	if (inter_data) {
+		memdelete(inter_data);
+		inter_data = nullptr;
+	}
+}
+
+void AudioStream::_set_interactive_loop(bool p_loop)
+{
+	if (inter_data) {
+		inter_data->loop = p_loop;
+	}
+}
+
+void AudioStream::set_interactive_mode(InteractiveMode p_mode)
+{
+	ERR_FAIL_COND(!inter_data);
 	ERR_FAIL_UNSIGNED_INDEX(p_mode, 3);
-	if (mode == p_mode) {
+	if (inter_data->mode == p_mode) {
 		return;
 	}
 
 	AudioServer::lock();
-	mode = p_mode;
-	if (mode == MODE_SYNCHRONIZED && stream_count > MAX_SYNC_STREAMS) {
-		stream_count = MAX_SYNC_STREAMS;
+	inter_data->mode = p_mode;
+	if (inter_data->mode == MODE_SYNCHRONIZED &&
+		inter_data->stream_count > InteractiveData::MAX_SYNC_STREAMS) {
+		inter_data->stream_count = InteractiveData::MAX_SYNC_STREAMS;
 	}
-	if (mode == MODE_PLAYLIST || mode == MODE_SYNCHRONIZED) {
-		if ((uint32_t)stream_count > audio_streams.size()) {
-			audio_streams.resize(stream_count);
+	if (inter_data->mode == MODE_PLAYLIST || inter_data->mode == MODE_SYNCHRONIZED) {
+		if ((uint32_t)inter_data->stream_count > inter_data->audio_streams.size()) {
+			inter_data->audio_streams.resize(inter_data->stream_count);
 		}
-		if (mode == MODE_SYNCHRONIZED && (uint32_t)stream_count > audio_stream_volume_db.size()) {
-			uint32_t old_size = audio_stream_volume_db.size();
-			audio_stream_volume_db.resize(stream_count);
-			for (uint32_t i = old_size; i < (uint32_t)stream_count; i++) {
-				audio_stream_volume_db[i] = 0.0f;
+		if (inter_data->mode == MODE_SYNCHRONIZED &&
+			(uint32_t)inter_data->stream_count > inter_data->audio_stream_volume_db.size()) {
+			uint32_t old_size = inter_data->audio_stream_volume_db.size();
+			inter_data->audio_stream_volume_db.resize(inter_data->stream_count);
+			for (uint32_t i = old_size; i < (uint32_t)inter_data->stream_count; i++) {
+				inter_data->audio_stream_volume_db[i] = 0.0f;
 			}
 		}
 	}
-	version++;
-	for (AudioStreamPlaybackInteractive* E : playbacks) {
+	inter_data->version++;
+	for (AudioStreamPlayback* E : inter_data->playbacks) {
 		E->stop();
-		if (mode == MODE_PLAYLIST || mode == MODE_SYNCHRONIZED) {
-			E->_update_playback_instances();
+		if (inter_data->mode == MODE_PLAYLIST || inter_data->mode == MODE_SYNCHRONIZED) {
+			E->_update_interactive_playback_instances();
 		}
 	}
 	AudioServer::unlock();
 }
 
-AudioStreamInteractive::Mode AudioStreamInteractive::get_mode() const { return mode; }
-
-Ref<AudioStreamPlayback> AudioStreamInteractive::instantiate_playback()
+AudioStream::InteractiveMode AudioStream::get_interactive_mode() const
 {
-	Ref<AudioStreamPlaybackInteractive> pb;
-	pb.instantiate();
-	pb->stream = Ref<AudioStreamInteractive>(this);
-	if (mode == MODE_PLAYLIST || mode == MODE_SYNCHRONIZED) {
-		pb->_update_playback_instances();
+	return inter_data ? inter_data->mode : MODE_CLIPS;
+}
+
+Ref<AudioStreamPlayback> AudioStream::_instantiate_interactive_playback()
+{
+	ERR_FAIL_COND_V(!inter_data, Ref<AudioStreamPlayback>());
+	Ref<AudioStreamPlayback> pb;
+	pb.instantiate(AudioStreamPlayback::KIND_INTERACTIVE);
+	pb->inter_state->stream = Ref<AudioStream>(this);
+	if (inter_data->mode == MODE_PLAYLIST || inter_data->mode == MODE_SYNCHRONIZED) {
+		pb->_update_interactive_playback_instances();
 	}
-	playbacks.insert(pb.ptr());
+	inter_data->playbacks.insert(pb.ptr());
 	return pb;
 }
 
 // CLIPS (MODE_CLIPS)
 
-void AudioStreamInteractive::set_clip_count(int p_count)
+void AudioStream::set_clip_count(int p_count)
 {
-	ERR_FAIL_COND(p_count < 0 || p_count > MAX_CLIPS);
+	ERR_FAIL_COND(!inter_data);
+	ERR_FAIL_COND(p_count < 0 || p_count > InteractiveData::MAX_CLIPS);
 	AudioDriverManager::get_active_driver()->lock();
-	if ((uint32_t)p_count > clips.size()) {
-		clips.resize(p_count);
+	if ((uint32_t)p_count > inter_data->clips.size()) {
+		inter_data->clips.resize(p_count);
 	}
-	clip_count = p_count;
-	version++;
+	inter_data->clip_count = p_count;
+	inter_data->version++;
 #ifdef TOOLS_ENABLED
-	stream_name_cache = String();
+	inter_data->stream_name_cache = String();
 #endif
 	AudioDriverManager::get_active_driver()->unlock();
 }
 
-int AudioStreamInteractive::get_clip_count() const { return clip_count; }
-
-void AudioStreamInteractive::set_initial_clip(int p_clip)
+int AudioStream::get_clip_count() const
 {
-	ERR_FAIL_INDEX(p_clip, clip_count);
-	initial_clip = p_clip;
+	return inter_data ? inter_data->clip_count : 0;
 }
 
-int AudioStreamInteractive::get_initial_clip() const { return initial_clip; }
-
-void AudioStreamInteractive::set_clip_name(int p_clip, const String& p_name)
+void AudioStream::set_initial_clip(int p_clip)
 {
-	ERR_FAIL_INDEX(p_clip, MAX_CLIPS);
-	if ((uint32_t)p_clip >= clips.size()) {
-		clips.resize(p_clip + 1);
+	ERR_FAIL_COND(!inter_data);
+	ERR_FAIL_INDEX(p_clip, inter_data->clip_count);
+	inter_data->initial_clip = p_clip;
+}
+
+int AudioStream::get_initial_clip() const
+{
+	return inter_data ? inter_data->initial_clip : 0;
+}
+
+void AudioStream::set_clip_name(int p_clip, const String& p_name)
+{
+	ERR_FAIL_COND(!inter_data);
+	ERR_FAIL_INDEX(p_clip, InteractiveData::MAX_CLIPS);
+	if ((uint32_t)p_clip >= inter_data->clips.size()) {
+		inter_data->clips.resize(p_clip + 1);
 	}
-	std::get<0>(clips[p_clip]) = p_name;
+	inter_data->clips[p_clip].name = p_name;
 #ifdef TOOLS_ENABLED
-	stream_name_cache = String();
+	inter_data->stream_name_cache = String();
 #endif
 }
 
-String AudioStreamInteractive::get_clip_name(int p_clip) const
+String AudioStream::get_clip_name(int p_clip) const
 {
-	ERR_FAIL_COND_V(p_clip < -1 || p_clip >= MAX_CLIPS, String());
+	ERR_FAIL_COND_V(!inter_data, String());
+	ERR_FAIL_COND_V(p_clip < -1 || p_clip >= InteractiveData::MAX_CLIPS, String());
 	if (p_clip == CLIP_ANY) {
 		return RTR("All Clips");
 	}
-	return (uint32_t)p_clip < clips.size() ? std::get<0>(clips[p_clip]) : String();
+	return (uint32_t)p_clip < inter_data->clips.size() ? inter_data->clips[p_clip].name : String();
 }
 
-void AudioStreamInteractive::set_clip_stream(int p_clip, const Ref<AudioStream>& p_stream)
+void AudioStream::set_clip_stream(int p_clip, const Ref<AudioStream>& p_stream)
 {
+	ERR_FAIL_COND(!inter_data);
 	ERR_FAIL_COND(p_stream == this);
-	ERR_FAIL_INDEX(p_clip, MAX_CLIPS);
+	ERR_FAIL_INDEX(p_clip, InteractiveData::MAX_CLIPS);
 	AudioDriverManager::get_active_driver()->lock();
-	if ((uint32_t)p_clip >= clips.size()) {
-		clips.resize(p_clip + 1);
+	if ((uint32_t)p_clip >= inter_data->clips.size()) {
+		inter_data->clips.resize(p_clip + 1);
 	}
-	std::get<1>(clips[p_clip]) = p_stream;
-	version++;
+	inter_data->clips[p_clip].stream = p_stream;
+	inter_data->version++;
 #ifdef TOOLS_ENABLED
-	stream_name_cache = String();
+	inter_data->stream_name_cache = String();
 #endif
 	AudioDriverManager::get_active_driver()->unlock();
 }
 
-Ref<AudioStream> AudioStreamInteractive::get_clip_stream(int p_clip) const
+Ref<AudioStream> AudioStream::get_clip_stream(int p_clip) const
 {
-	ERR_FAIL_INDEX_V(p_clip, MAX_CLIPS, Ref<AudioStream>());
-	return (uint32_t)p_clip < clips.size() ? std::get<1>(clips[p_clip]) : Ref<AudioStream>();
+	ERR_FAIL_COND_V(!inter_data, Ref<AudioStream>());
+	ERR_FAIL_INDEX_V(p_clip, InteractiveData::MAX_CLIPS, Ref<AudioStream>());
+	return (uint32_t)p_clip < inter_data->clips.size() ? inter_data->clips[p_clip].stream
+													   : Ref<AudioStream>();
 }
 
-void AudioStreamInteractive::set_clip_auto_advance(int p_clip, AutoAdvanceMode p_mode)
+void AudioStream::set_clip_auto_advance(int p_clip, AutoAdvanceMode p_mode)
 {
-	ERR_FAIL_INDEX(p_clip, MAX_CLIPS);
+	ERR_FAIL_COND(!inter_data);
+	ERR_FAIL_INDEX(p_clip, InteractiveData::MAX_CLIPS);
 	ERR_FAIL_UNSIGNED_INDEX(p_mode, 3);
-	if ((uint32_t)p_clip >= clips.size()) {
-		clips.resize(p_clip + 1);
+	if ((uint32_t)p_clip >= inter_data->clips.size()) {
+		inter_data->clips.resize(p_clip + 1);
 	}
-	std::get<2>(clips[p_clip]) = p_mode;
+	inter_data->clips[p_clip].auto_advance = p_mode;
 }
 
-AudioStreamInteractive::AutoAdvanceMode AudioStreamInteractive::get_clip_auto_advance(
-	int p_clip) const
+AudioStream::AutoAdvanceMode AudioStream::get_clip_auto_advance(int p_clip) const
 {
-	ERR_FAIL_INDEX_V(p_clip, MAX_CLIPS, AUTO_ADVANCE_DISABLED);
-	return (uint32_t)p_clip < clips.size() ? std::get<2>(clips[p_clip]) : AUTO_ADVANCE_DISABLED;
+	ERR_FAIL_COND_V(!inter_data, AUTO_ADVANCE_DISABLED);
+	ERR_FAIL_INDEX_V(p_clip, InteractiveData::MAX_CLIPS, AUTO_ADVANCE_DISABLED);
+	return (uint32_t)p_clip < inter_data->clips.size() ? inter_data->clips[p_clip].auto_advance
+													   : AUTO_ADVANCE_DISABLED;
 }
 
-void AudioStreamInteractive::set_clip_auto_advance_next_clip(int p_clip, int p_index)
+void AudioStream::set_clip_auto_advance_next_clip(int p_clip, int p_index)
 {
-	ERR_FAIL_INDEX(p_clip, MAX_CLIPS);
-	if ((uint32_t)p_clip >= clips.size()) {
-		clips.resize(p_clip + 1);
+	ERR_FAIL_COND(!inter_data);
+	ERR_FAIL_INDEX(p_clip, InteractiveData::MAX_CLIPS);
+	if ((uint32_t)p_clip >= inter_data->clips.size()) {
+		inter_data->clips.resize(p_clip + 1);
 	}
-	std::get<3>(clips[p_clip]) = p_index;
+	inter_data->clips[p_clip].next_clip = p_index;
 }
 
-int AudioStreamInteractive::get_clip_auto_advance_next_clip(int p_clip) const
+int AudioStream::get_clip_auto_advance_next_clip(int p_clip) const
 {
-	ERR_FAIL_INDEX_V(p_clip, MAX_CLIPS, -1);
-	return (uint32_t)p_clip < clips.size() ? std::get<3>(clips[p_clip]) : 0;
+	ERR_FAIL_COND_V(!inter_data, -1);
+	ERR_FAIL_INDEX_V(p_clip, InteractiveData::MAX_CLIPS, -1);
+	return (uint32_t)p_clip < inter_data->clips.size() ? inter_data->clips[p_clip].next_clip : 0;
 }
 
 // TRANSITIONS (MODE_CLIPS)
 
-bool AudioStreamInteractive::has_transition(int p_from_clip, int p_to_clip) const
+bool AudioStream::has_transition(int p_from_clip, int p_to_clip) const
 {
-	TransitionKey tk(p_from_clip, p_to_clip);
-	return transition_map.has(tk);
+	ERR_FAIL_COND_V(!inter_data, false);
+	InteractiveData::TransitionKey tk(p_from_clip, p_to_clip);
+	return inter_data->transition_map.has(tk);
 }
 
-void AudioStreamInteractive::erase_transition(int p_from_clip, int p_to_clip)
+void AudioStream::erase_transition(int p_from_clip, int p_to_clip)
 {
-	TransitionKey tk(p_from_clip, p_to_clip);
-	ERR_FAIL_COND(!transition_map.has(tk));
+	ERR_FAIL_COND(!inter_data);
+	InteractiveData::TransitionKey tk(p_from_clip, p_to_clip);
+	ERR_FAIL_COND(!inter_data->transition_map.has(tk));
 	AudioDriverManager::get_active_driver()->lock();
-	transition_map.erase(tk);
+	inter_data->transition_map.erase(tk);
 	AudioDriverManager::get_active_driver()->unlock();
 }
 
-PackedInt32Array AudioStreamInteractive::get_transition_list() const
+PackedInt32Array AudioStream::get_transition_list() const
 {
 	PackedInt32Array ret;
-
-	for (const KeyValue<TransitionKey, Transition>& K : transition_map) {
+	if (!inter_data) {
+		return ret;
+	}
+	for (const KeyValue<InteractiveData::TransitionKey, InteractiveData::TransitionEntry>& K :
+		inter_data->transition_map) {
 		ret.push_back(K.key.first);
 		ret.push_back(K.key.second);
 	}
 	return ret;
 }
 
-void AudioStreamInteractive::add_transition(int p_from_clip, int p_to_clip,
+void AudioStream::add_transition(int p_from_clip, int p_to_clip,
 	TransitionFromTime p_from_time, TransitionToTime p_to_time, FadeMode p_fade_mode,
 	float p_fade_beats, bool p_use_filler_flip, int p_filler_clip, bool p_hold_previous)
 {
-	ERR_FAIL_COND(p_from_clip < CLIP_ANY || p_from_clip >= clip_count);
-	ERR_FAIL_COND(p_to_clip < CLIP_ANY || p_to_clip >= clip_count);
+	ERR_FAIL_COND(!inter_data);
+	ERR_FAIL_COND(p_from_clip < CLIP_ANY || p_from_clip >= inter_data->clip_count);
+	ERR_FAIL_COND(p_to_clip < CLIP_ANY || p_to_clip >= inter_data->clip_count);
 	ERR_FAIL_UNSIGNED_INDEX(p_from_time, TRANSITION_FROM_TIME_MAX);
 	ERR_FAIL_UNSIGNED_INDEX(p_to_time, TRANSITION_TO_TIME_MAX);
 	ERR_FAIL_UNSIGNED_INDEX(p_fade_mode, FADE_MAX);
 
-	Transition tr = make_transition();
-	std::get<0>(tr) = p_from_time;
-	std::get<1>(tr) = p_to_time;
-	std::get<2>(tr) = p_fade_mode;
-	std::get<3>(tr) = p_fade_beats;
-	std::get<4>(tr) = p_use_filler_flip;
-	std::get<5>(tr) = p_filler_clip;
-	std::get<6>(tr) = p_hold_previous;
+	InteractiveData::TransitionEntry tr;
+	tr.from_time = p_from_time;
+	tr.to_time = p_to_time;
+	tr.fade_mode = p_fade_mode;
+	tr.fade_beats = p_fade_beats;
+	tr.use_filler_clip = p_use_filler_flip;
+	tr.filler_clip = p_filler_clip;
+	tr.hold_previous = p_hold_previous;
 
-	TransitionKey tk(p_from_clip, p_to_clip);
+	InteractiveData::TransitionKey tk(p_from_clip, p_to_clip);
 
 	AudioDriverManager::get_active_driver()->lock();
-	transition_map[tk] = tr;
+	inter_data->transition_map[tk] = tr;
 	AudioDriverManager::get_active_driver()->unlock();
 }
 
-AudioStreamInteractive::TransitionFromTime AudioStreamInteractive::get_transition_from_time(
+AudioStream::TransitionFromTime AudioStream::get_transition_from_time(
 	int p_from_clip, int p_to_clip) const
 {
-	TransitionKey tk(p_from_clip, p_to_clip);
-	ERR_FAIL_COND_V(!transition_map.has(tk), TRANSITION_FROM_TIME_END);
-	return std::get<0>(transition_map[tk]);
+	ERR_FAIL_COND_V(!inter_data, TRANSITION_FROM_TIME_END);
+	InteractiveData::TransitionKey tk(p_from_clip, p_to_clip);
+	ERR_FAIL_COND_V(!inter_data->transition_map.has(tk), TRANSITION_FROM_TIME_END);
+	return inter_data->transition_map[tk].from_time;
 }
 
-AudioStreamInteractive::TransitionToTime AudioStreamInteractive::get_transition_to_time(
+AudioStream::TransitionToTime AudioStream::get_transition_to_time(
 	int p_from_clip, int p_to_clip) const
 {
-	TransitionKey tk(p_from_clip, p_to_clip);
-	ERR_FAIL_COND_V(!transition_map.has(tk), TRANSITION_TO_TIME_START);
-	return std::get<1>(transition_map[tk]);
+	ERR_FAIL_COND_V(!inter_data, TRANSITION_TO_TIME_START);
+	InteractiveData::TransitionKey tk(p_from_clip, p_to_clip);
+	ERR_FAIL_COND_V(!inter_data->transition_map.has(tk), TRANSITION_TO_TIME_START);
+	return inter_data->transition_map[tk].to_time;
 }
 
-AudioStreamInteractive::FadeMode AudioStreamInteractive::get_transition_fade_mode(
+AudioStream::FadeMode AudioStream::get_transition_fade_mode(
 	int p_from_clip, int p_to_clip) const
 {
-	TransitionKey tk(p_from_clip, p_to_clip);
-	ERR_FAIL_COND_V(!transition_map.has(tk), FADE_DISABLED);
-	return std::get<2>(transition_map[tk]);
+	ERR_FAIL_COND_V(!inter_data, FADE_DISABLED);
+	InteractiveData::TransitionKey tk(p_from_clip, p_to_clip);
+	ERR_FAIL_COND_V(!inter_data->transition_map.has(tk), FADE_DISABLED);
+	return inter_data->transition_map[tk].fade_mode;
 }
 
-float AudioStreamInteractive::get_transition_fade_beats(int p_from_clip, int p_to_clip) const
+float AudioStream::get_transition_fade_beats(int p_from_clip, int p_to_clip) const
 {
-	TransitionKey tk(p_from_clip, p_to_clip);
-	ERR_FAIL_COND_V(!transition_map.has(tk), -1);
-	return std::get<3>(transition_map[tk]);
+	ERR_FAIL_COND_V(!inter_data, -1.0f);
+	InteractiveData::TransitionKey tk(p_from_clip, p_to_clip);
+	ERR_FAIL_COND_V(!inter_data->transition_map.has(tk), -1.0f);
+	return inter_data->transition_map[tk].fade_beats;
 }
 
-bool AudioStreamInteractive::is_transition_using_filler_clip(int p_from_clip, int p_to_clip) const
+bool AudioStream::is_transition_using_filler_clip(int p_from_clip, int p_to_clip) const
 {
-	TransitionKey tk(p_from_clip, p_to_clip);
-	ERR_FAIL_COND_V(!transition_map.has(tk), false);
-	return std::get<4>(transition_map[tk]);
+	ERR_FAIL_COND_V(!inter_data, false);
+	InteractiveData::TransitionKey tk(p_from_clip, p_to_clip);
+	ERR_FAIL_COND_V(!inter_data->transition_map.has(tk), false);
+	return inter_data->transition_map[tk].use_filler_clip;
 }
 
-int AudioStreamInteractive::get_transition_filler_clip(int p_from_clip, int p_to_clip) const
+int AudioStream::get_transition_filler_clip(int p_from_clip, int p_to_clip) const
 {
-	TransitionKey tk(p_from_clip, p_to_clip);
-	ERR_FAIL_COND_V(!transition_map.has(tk), -1);
-	return std::get<5>(transition_map[tk]);
+	ERR_FAIL_COND_V(!inter_data, -1);
+	InteractiveData::TransitionKey tk(p_from_clip, p_to_clip);
+	ERR_FAIL_COND_V(!inter_data->transition_map.has(tk), -1);
+	return inter_data->transition_map[tk].filler_clip;
 }
 
-bool AudioStreamInteractive::is_transition_holding_previous(int p_from_clip, int p_to_clip) const
+bool AudioStream::is_transition_holding_previous(int p_from_clip, int p_to_clip) const
 {
-	TransitionKey tk(p_from_clip, p_to_clip);
-	ERR_FAIL_COND_V(!transition_map.has(tk), false);
-	return std::get<6>(transition_map[tk]);
+	ERR_FAIL_COND_V(!inter_data, false);
+	InteractiveData::TransitionKey tk(p_from_clip, p_to_clip);
+	ERR_FAIL_COND_V(!inter_data->transition_map.has(tk), false);
+	return inter_data->transition_map[tk].hold_previous;
 }
 
 // PLAYLIST & SYNCHRONIZED STREAMS
 
-void AudioStreamInteractive::set_stream_count(int p_count)
+void AudioStream::set_stream_count(int p_count)
 {
-	int max_streams = (mode == MODE_SYNCHRONIZED) ? MAX_SYNC_STREAMS : MAX_STREAMS;
+	ERR_FAIL_COND(!inter_data);
+	int max_streams = (inter_data->mode == MODE_SYNCHRONIZED)
+		? InteractiveData::MAX_SYNC_STREAMS
+		: InteractiveData::MAX_STREAMS;
 	ERR_FAIL_COND(p_count < 0 || p_count > max_streams);
 	AudioServer::lock();
-	if ((uint32_t)p_count > audio_streams.size()) {
-		audio_streams.resize(p_count);
+	if ((uint32_t)p_count > inter_data->audio_streams.size()) {
+		inter_data->audio_streams.resize(p_count);
 	}
-	if ((uint32_t)p_count > audio_stream_volume_db.size()) {
-		uint32_t old_size = audio_stream_volume_db.size();
-		audio_stream_volume_db.resize(p_count);
+	if ((uint32_t)p_count > inter_data->audio_stream_volume_db.size()) {
+		uint32_t old_size = inter_data->audio_stream_volume_db.size();
+		inter_data->audio_stream_volume_db.resize(p_count);
 		for (uint32_t i = old_size; i < (uint32_t)p_count; i++) {
-			audio_stream_volume_db[i] = 0.0f;
+			inter_data->audio_stream_volume_db[i] = 0.0f;
 		}
 	}
-	stream_count = p_count;
-	if (mode == MODE_PLAYLIST || mode == MODE_SYNCHRONIZED) {
-		for (AudioStreamPlaybackInteractive* E : playbacks) {
-			E->_update_playback_instances();
+	inter_data->stream_count = p_count;
+	if (inter_data->mode == MODE_PLAYLIST || inter_data->mode == MODE_SYNCHRONIZED) {
+		for (AudioStreamPlayback* E : inter_data->playbacks) {
+			E->_update_interactive_playback_instances();
 		}
 	}
 	AudioServer::unlock();
 }
 
-int AudioStreamInteractive::get_stream_count() const { return stream_count; }
-
-void AudioStreamInteractive::set_fade_time(float p_time) { fade_time = p_time; }
-
-float AudioStreamInteractive::get_fade_time() const { return fade_time; }
-
-void AudioStreamInteractive::set_shuffle(bool p_shuffle) { shuffle = p_shuffle; }
-
-bool AudioStreamInteractive::get_shuffle() const { return shuffle; }
-
-void AudioStreamInteractive::set_loop(bool p_loop) { loop = p_loop; }
-
-void AudioStreamInteractive::set_list_stream(int p_stream_index, Ref<AudioStream> p_stream)
+int AudioStream::get_stream_count() const
 {
+	return inter_data ? inter_data->stream_count : 0;
+}
+
+void AudioStream::set_fade_time(float p_time)
+{
+	if (inter_data) {
+		inter_data->fade_time = p_time;
+	}
+}
+
+float AudioStream::get_fade_time() const
+{
+	return inter_data ? (float)inter_data->fade_time : 0.3f;
+}
+
+void AudioStream::set_shuffle(bool p_shuffle)
+{
+	if (inter_data) {
+		inter_data->shuffle = p_shuffle;
+	}
+}
+
+bool AudioStream::get_shuffle() const
+{
+	return inter_data ? inter_data->shuffle : false;
+}
+
+void AudioStream::set_list_stream(int p_stream_index, Ref<AudioStream> p_stream)
+{
+	ERR_FAIL_COND(!inter_data);
 	ERR_FAIL_COND(p_stream == this);
-	ERR_FAIL_INDEX(p_stream_index, MAX_STREAMS);
+	ERR_FAIL_INDEX(p_stream_index, InteractiveData::MAX_STREAMS);
 
 	AudioServer::lock();
-	if ((uint32_t)p_stream_index >= audio_streams.size()) {
-		audio_streams.resize(p_stream_index + 1);
+	if ((uint32_t)p_stream_index >= inter_data->audio_streams.size()) {
+		inter_data->audio_streams.resize(p_stream_index + 1);
 	}
-	audio_streams[p_stream_index] = p_stream;
-	if (mode == MODE_PLAYLIST || mode == MODE_SYNCHRONIZED) {
-		for (AudioStreamPlaybackInteractive* E : playbacks) {
-			E->_update_playback_instances();
+	inter_data->audio_streams[p_stream_index] = p_stream;
+	if (inter_data->mode == MODE_PLAYLIST || inter_data->mode == MODE_SYNCHRONIZED) {
+		for (AudioStreamPlayback* E : inter_data->playbacks) {
+			E->_update_interactive_playback_instances();
 		}
 	}
 	AudioServer::unlock();
 }
 
-Ref<AudioStream> AudioStreamInteractive::get_list_stream(int p_stream_index) const
+Ref<AudioStream> AudioStream::get_list_stream(int p_stream_index) const
 {
-	ERR_FAIL_INDEX_V(p_stream_index, MAX_STREAMS, Ref<AudioStream>());
-	return (uint32_t)p_stream_index < audio_streams.size() ? audio_streams[p_stream_index]
-														   : Ref<AudioStream>();
+	ERR_FAIL_COND_V(!inter_data, Ref<AudioStream>());
+	ERR_FAIL_INDEX_V(p_stream_index, InteractiveData::MAX_STREAMS, Ref<AudioStream>());
+	return (uint32_t)p_stream_index < inter_data->audio_streams.size()
+		? inter_data->audio_streams[p_stream_index]
+		: Ref<AudioStream>();
 }
 
-void AudioStreamInteractive::set_sync_stream(int p_stream_index, Ref<AudioStream> p_stream)
+void AudioStream::set_sync_stream(int p_stream_index, Ref<AudioStream> p_stream)
 {
+	ERR_FAIL_COND(!inter_data);
 	ERR_FAIL_COND(p_stream == this);
-	ERR_FAIL_INDEX(p_stream_index, MAX_SYNC_STREAMS);
+	ERR_FAIL_INDEX(p_stream_index, InteractiveData::MAX_SYNC_STREAMS);
 
 	AudioServer::lock();
-	if ((uint32_t)p_stream_index >= audio_streams.size()) {
-		audio_streams.resize(p_stream_index + 1);
+	if ((uint32_t)p_stream_index >= inter_data->audio_streams.size()) {
+		inter_data->audio_streams.resize(p_stream_index + 1);
 	}
-	audio_streams[p_stream_index] = p_stream;
-	if (mode == MODE_PLAYLIST || mode == MODE_SYNCHRONIZED) {
-		for (AudioStreamPlaybackInteractive* E : playbacks) {
-			E->_update_playback_instances();
+	inter_data->audio_streams[p_stream_index] = p_stream;
+	if (inter_data->mode == MODE_PLAYLIST || inter_data->mode == MODE_SYNCHRONIZED) {
+		for (AudioStreamPlayback* E : inter_data->playbacks) {
+			E->_update_interactive_playback_instances();
 		}
 	}
 	AudioServer::unlock();
 }
 
-Ref<AudioStream> AudioStreamInteractive::get_sync_stream(int p_stream_index) const
+Ref<AudioStream> AudioStream::get_sync_stream(int p_stream_index) const
 {
-	ERR_FAIL_INDEX_V(p_stream_index, MAX_SYNC_STREAMS, Ref<AudioStream>());
-	return (uint32_t)p_stream_index < audio_streams.size() ? audio_streams[p_stream_index]
-														   : Ref<AudioStream>();
+	ERR_FAIL_COND_V(!inter_data, Ref<AudioStream>());
+	ERR_FAIL_INDEX_V(p_stream_index, InteractiveData::MAX_SYNC_STREAMS, Ref<AudioStream>());
+	return (uint32_t)p_stream_index < inter_data->audio_streams.size()
+		? inter_data->audio_streams[p_stream_index]
+		: Ref<AudioStream>();
 }
 
-void AudioStreamInteractive::set_sync_stream_volume(int p_stream_index, float p_db)
+void AudioStream::set_sync_stream_volume(int p_stream_index, float p_db)
 {
-	ERR_FAIL_INDEX(p_stream_index, MAX_SYNC_STREAMS);
-	if ((uint32_t)p_stream_index >= audio_stream_volume_db.size()) {
-		uint32_t old_size = audio_stream_volume_db.size();
-		audio_stream_volume_db.resize(p_stream_index + 1);
+	ERR_FAIL_COND(!inter_data);
+	ERR_FAIL_INDEX(p_stream_index, InteractiveData::MAX_SYNC_STREAMS);
+	if ((uint32_t)p_stream_index >= inter_data->audio_stream_volume_db.size()) {
+		uint32_t old_size = inter_data->audio_stream_volume_db.size();
+		inter_data->audio_stream_volume_db.resize(p_stream_index + 1);
 		for (uint32_t i = old_size; i <= (uint32_t)p_stream_index; i++) {
-			audio_stream_volume_db[i] = 0.0f;
+			inter_data->audio_stream_volume_db[i] = 0.0f;
 		}
 	}
-	audio_stream_volume_db[p_stream_index] = p_db;
+	inter_data->audio_stream_volume_db[p_stream_index] = p_db;
 }
 
-float AudioStreamInteractive::get_sync_stream_volume(int p_stream_index) const
+float AudioStream::get_sync_stream_volume(int p_stream_index) const
 {
-	ERR_FAIL_INDEX_V(p_stream_index, MAX_SYNC_STREAMS, 0);
-	return (uint32_t)p_stream_index < audio_stream_volume_db.size()
-			   ? audio_stream_volume_db[p_stream_index]
-			   : 0.0f;
+	ERR_FAIL_COND_V(!inter_data, 0.0f);
+	ERR_FAIL_INDEX_V(p_stream_index, InteractiveData::MAX_SYNC_STREAMS, 0.0f);
+	return (uint32_t)p_stream_index < inter_data->audio_stream_volume_db.size()
+		? inter_data->audio_stream_volume_db[p_stream_index]
+		: 0.0f;
 }
 
-// AudioStream virtual overrides
-
-double AudioStreamInteractive::get_bpm() const
+double AudioStream::_get_interactive_bpm() const
 {
-	if (mode == MODE_PLAYLIST || mode == MODE_SYNCHRONIZED) {
-		int count = MIN(stream_count, (int)audio_streams.size());
+	if (!inter_data) {
+		return 0.0;
+	}
+	if (inter_data->mode == MODE_PLAYLIST || inter_data->mode == MODE_SYNCHRONIZED) {
+		int count = MIN(inter_data->stream_count, (int)inter_data->audio_streams.size());
 		for (int i = 0; i < count; i++) {
-			if (audio_streams[i].is_valid()) {
-				double bpm = audio_streams[i]->get_bpm();
+			if (inter_data->audio_streams[i].is_valid()) {
+				double bpm = inter_data->audio_streams[i]->get_bpm();
 				if (bpm != 0.0) {
 					return bpm;
 				}
@@ -695,14 +656,14 @@ double AudioStreamInteractive::get_bpm() const
 	return 0.0;
 }
 
-int AudioStreamInteractive::get_beat_count() const
+int AudioStream::_get_interactive_beat_count() const
 {
-	if (mode == MODE_SYNCHRONIZED) {
+	if (inter_data && inter_data->mode == MODE_SYNCHRONIZED) {
 		int max_beats = 0;
-		int count = MIN(stream_count, (int)audio_streams.size());
+		int count = MIN(inter_data->stream_count, (int)inter_data->audio_streams.size());
 		for (int i = 0; i < count; i++) {
-			if (audio_streams[i].is_valid()) {
-				max_beats = MAX(max_beats, audio_streams[i]->get_beat_count());
+			if (inter_data->audio_streams[i].is_valid()) {
+				max_beats = MAX(max_beats, inter_data->audio_streams[i]->get_beat_count());
 			}
 		}
 		return max_beats;
@@ -710,13 +671,13 @@ int AudioStreamInteractive::get_beat_count() const
 	return 0;
 }
 
-int AudioStreamInteractive::get_bar_beats() const
+int AudioStream::_get_interactive_bar_beats() const
 {
-	if (mode == MODE_SYNCHRONIZED) {
-		int count = MIN(stream_count, (int)audio_streams.size());
+	if (inter_data && inter_data->mode == MODE_SYNCHRONIZED) {
+		int count = MIN(inter_data->stream_count, (int)inter_data->audio_streams.size());
 		for (int i = 0; i < count; i++) {
-			if (audio_streams[i].is_valid()) {
-				int bar_beats = audio_streams[i]->get_bar_beats();
+			if (inter_data->audio_streams[i].is_valid()) {
+				int bar_beats = inter_data->audio_streams[i]->get_bar_beats();
 				if (bar_beats != 0) {
 					return bar_beats;
 				}
@@ -724,18 +685,21 @@ int AudioStreamInteractive::get_bar_beats() const
 		}
 		return 0;
 	}
-	return AudioStream::get_bar_beats();
+	return 4;
 }
 
-bool AudioStreamInteractive::has_loop() const
+bool AudioStream::_has_interactive_loop() const
 {
-	switch (mode) {
+	if (!inter_data) {
+		return false;
+	}
+	switch (inter_data->mode) {
 	case MODE_PLAYLIST:
-		return loop;
+		return inter_data->loop;
 	case MODE_SYNCHRONIZED: {
-		int count = MIN(stream_count, (int)audio_streams.size());
+		int count = MIN(inter_data->stream_count, (int)inter_data->audio_streams.size());
 		for (int i = 0; i < count; i++) {
-			if (audio_streams[i].is_valid() && audio_streams[i]->has_loop()) {
+			if (inter_data->audio_streams[i].is_valid() && inter_data->audio_streams[i]->has_loop()) {
 				return true;
 			}
 		}
@@ -747,21 +711,23 @@ bool AudioStreamInteractive::has_loop() const
 	}
 }
 
-double AudioStreamInteractive::get_length() const
+double AudioStream::_get_interactive_length() const
 {
-	switch (mode) {
+	if (!inter_data) {
+		return 0.0;
+	}
+	switch (inter_data->mode) {
 	case MODE_PLAYLIST: {
 		double total_length = 0.0;
-		int count = MIN(stream_count, (int)audio_streams.size());
+		int count = MIN(inter_data->stream_count, (int)inter_data->audio_streams.size());
 		for (int i = 0; i < count; i++) {
-			if (audio_streams[i].is_valid()) {
-				double bpm = audio_streams[i]->get_bpm();
-				int beat_count = audio_streams[i]->get_beat_count();
+			if (inter_data->audio_streams[i].is_valid()) {
+				double bpm = inter_data->audio_streams[i]->get_bpm();
+				int beat_count = inter_data->audio_streams[i]->get_beat_count();
 				if (bpm > 0.0 && beat_count > 0) {
 					total_length += beat_count * 60.0 / bpm;
-				}
-				else {
-					total_length += audio_streams[i]->get_length();
+				} else {
+					total_length += inter_data->audio_streams[i]->get_length();
 				}
 			}
 		}
@@ -769,10 +735,10 @@ double AudioStreamInteractive::get_length() const
 	}
 	case MODE_SYNCHRONIZED: {
 		double max_length = 0.0;
-		int count = MIN(stream_count, (int)audio_streams.size());
+		int count = MIN(inter_data->stream_count, (int)inter_data->audio_streams.size());
 		for (int i = 0; i < count; i++) {
-			if (audio_streams[i].is_valid()) {
-				max_length = MAX(max_length, audio_streams[i]->get_length());
+			if (inter_data->audio_streams[i].is_valid()) {
+				max_length = MAX(max_length, inter_data->audio_streams[i]->get_length());
 			}
 		}
 		return max_length;
@@ -784,26 +750,27 @@ double AudioStreamInteractive::get_length() const
 }
 
 #ifdef TOOLS_ENABLED
-
-String AudioStreamInteractive::_get_streams_hint() const
+String AudioStream::_get_streams_hint() const
 {
-	if (!stream_name_cache.is_empty()) {
-		return stream_name_cache;
+	if (!inter_data) {
+		return String();
+	}
+	if (!inter_data->stream_name_cache.is_empty()) {
+		return inter_data->stream_name_cache;
 	}
 
-	int count = MIN(clip_count, (int)clips.size());
+	int count = MIN(inter_data->clip_count, (int)inter_data->clips.size());
 	for (int i = 0; i < count; i++) {
 		if (i > 0) {
-			stream_name_cache += ",";
+			inter_data->stream_name_cache += ",";
 		}
-		String n = String(std::get<0>(clips[i])).replace_char(',', ' ');
+		String n = String(inter_data->clips[i].name).replace_char(',', ' ');
 
-		if (n == "" && std::get<1>(clips[i]).is_valid()) {
-			if (!std::get<1>(clips[i])->get_name().is_empty()) {
-				n = std::get<1>(clips[i])->get_name().replace_char(',', ' ');
-			}
-			else if (std::get<1>(clips[i])->get_path().is_resource_file()) {
-				n = std::get<1>(clips[i])->get_path().get_file().replace_char(',', ' ');
+		if (n == "" && inter_data->clips[i].stream.is_valid()) {
+			if (!inter_data->clips[i].stream->get_name().is_empty()) {
+				n = inter_data->clips[i].stream->get_name().replace_char(',', ' ');
+			} else if (inter_data->clips[i].stream->get_path().is_resource_file()) {
+				n = inter_data->clips[i].stream->get_path().get_file().replace_char(',', ' ');
 			}
 		}
 
@@ -811,64 +778,80 @@ String AudioStreamInteractive::_get_streams_hint() const
 			n = "Clip " + itos(i);
 		}
 
-		stream_name_cache += n;
+		inter_data->stream_name_cache += n;
 	}
 
-	return stream_name_cache;
+	return inter_data->stream_name_cache;
 }
-
 #endif
 
 ///////////////////////////////////////
-// AudioStreamPlaybackInteractive
+// AudioStreamPlayback KIND_INTERACTIVE
 
-AudioStreamPlaybackInteractive::~AudioStreamPlaybackInteractive()
+void AudioStreamPlayback::_init_interactive_state()
 {
-	if (stream.is_valid()) {
-		stream->playbacks.erase(this);
+	if (!inter_state) {
+		inter_state = memnew(InteractiveState);
 	}
 }
 
-void AudioStreamPlaybackInteractive::stop()
+void AudioStreamPlayback::_free_interactive_state()
 {
-	active = false;
-
-	for (uint32_t i = 0; i < clips_states.size(); i++) {
-		if (std::get<1>(clips_states[i]).is_valid()) {
-			std::get<1>(clips_states[i])->stop();
+	if (inter_state) {
+		if (inter_state->stream.is_valid() && inter_state->stream->inter_data) {
+			inter_state->stream->inter_data->playbacks.erase(this);
 		}
-		std::get<5>(clips_states[i]) = 0.0;
-		std::get<4>(clips_states[i]) = 0.0;
-		std::get<3>(clips_states[i]) = 0.0;
-		clip_reset_fade(clips_states[i]);
-		std::get<2>(clips_states[i]) = false;
-		std::get<6>(clips_states[i]) = -1;
-		std::get<7>(clips_states[i]) = true;
+		memdelete(inter_state);
+		inter_state = nullptr;
 	}
-	clips_playback_current = -1;
+}
 
-	for (uint32_t i = 0; i < playlist_playback.size(); i++) {
-		if (playlist_playback[i].is_valid()) {
-			playlist_playback[i]->stop();
+void AudioStreamPlayback::_stop_interactive()
+{
+	if (!inter_state) {
+		return;
+	}
+	inter_state->active = false;
+
+	for (uint32_t i = 0; i < inter_state->clips_states.size(); i++) {
+		InteractiveState::ClipPlaybackState& cs = inter_state->clips_states[i];
+		if (cs.playback.is_valid()) {
+			cs.playback->stop();
+		}
+		cs.reset_fade();
+		cs.fade_volume = 0.0;
+		cs.reset_fade();
+		cs.active = false;
+		cs.auto_advance = -1;
+		cs.first_mix = true;
+	}
+	inter_state->clips_playback_current = -1;
+
+	for (uint32_t i = 0; i < inter_state->playlist_playback.size(); i++) {
+		if (inter_state->playlist_playback[i].is_valid()) {
+			inter_state->playlist_playback[i]->stop();
 		}
 	}
 
-	for (uint32_t i = 0; i < sync_playback.size(); i++) {
-		if (sync_playback[i].is_valid()) {
-			sync_playback[i]->stop();
+	for (uint32_t i = 0; i < inter_state->sync_playback.size(); i++) {
+		if (inter_state->sync_playback[i].is_valid()) {
+			inter_state->sync_playback[i]->stop();
 		}
 	}
 }
 
-void AudioStreamPlaybackInteractive::_update_order()
+void AudioStreamPlayback::InteractiveState::update_order()
 {
-	int count = stream->stream_count;
+	if (stream.is_null() || !stream->inter_data) {
+		return;
+	}
+	int count = stream->inter_data->stream_count;
 	playlist_play_order.resize(count);
 	for (int i = 0; i < count; i++) {
 		playlist_play_order[i] = i;
 	}
 
-	if (stream->shuffle) {
+	if (stream->inter_data->shuffle) {
 		for (int i = 0; i < count; i++) {
 			int swap_with = Math::rand() % uint32_t(count);
 			SWAP(playlist_play_order[i], playlist_play_order[swap_with]);
@@ -876,501 +859,431 @@ void AudioStreamPlaybackInteractive::_update_order()
 	}
 }
 
-void AudioStreamPlaybackInteractive::_update_playback_instances()
+void AudioStreamPlayback::_update_interactive_playback_instances()
 {
-	stop();
-
-	if (stream.is_null()) {
+	if (!inter_state) {
 		return;
 	}
+	_stop_interactive();
 
-	int count = stream->stream_count;
-	if (stream->mode == AudioStreamInteractive::MODE_PLAYLIST) {
-		playlist_playback.resize(count);
+	if (inter_state->stream.is_null() || !inter_state->stream->inter_data) {
+		return;
+	}
+	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
+
+	int count = id.stream_count;
+	if (id.mode == AudioStream::MODE_PLAYLIST) {
+		inter_state->playlist_playback.resize(count);
 		for (int i = 0; i < count; i++) {
-			if ((uint32_t)i < stream->audio_streams.size() && stream->audio_streams[i].is_valid()) {
-				playlist_playback[i] = stream->audio_streams[i]->instantiate_playback();
-			}
-			else {
-				playlist_playback[i].unref();
+			if ((uint32_t)i < id.audio_streams.size() && id.audio_streams[i].is_valid()) {
+				inter_state->playlist_playback[i] = id.audio_streams[i]->instantiate_playback();
+			} else {
+				inter_state->playlist_playback[i].unref();
 			}
 		}
-	}
-	else if (stream->mode == AudioStreamInteractive::MODE_SYNCHRONIZED) {
-		sync_playback.resize(count);
+	} else if (id.mode == AudioStream::MODE_SYNCHRONIZED) {
+		inter_state->sync_playback.resize(count);
 		for (int i = 0; i < count; i++) {
-			if ((uint32_t)i < stream->audio_streams.size() && stream->audio_streams[i].is_valid()) {
-				sync_playback[i] = stream->audio_streams[i]->instantiate_playback();
-			}
-			else {
-				sync_playback[i].unref();
+			if ((uint32_t)i < id.audio_streams.size() && id.audio_streams[i].is_valid()) {
+				inter_state->sync_playback[i] = id.audio_streams[i]->instantiate_playback();
+			} else {
+				inter_state->sync_playback[i].unref();
 			}
 		}
 	}
 }
 
-void AudioStreamPlaybackInteractive::start(double p_from_pos)
+void AudioStreamPlayback::_start_interactive(double p_from_pos)
 {
-	if (stream.is_null()) {
+	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
 		return;
 	}
+	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
 
-	if (active) {
-		stop();
+	if (inter_state->active) {
+		_stop_interactive();
 	}
 
-	switch (stream->mode) {
-	case AudioStreamInteractive::MODE_CLIPS: {
-		while (clips_states.size() < AudioStreamInteractive::MAX_CLIPS) {
-			clips_states.push_back(make_clip_state());
+	switch (id.mode) {
+	case AudioStream::MODE_CLIPS: {
+		while (inter_state->clips_states.size() < AudioStream::InteractiveData::MAX_CLIPS) {
+			inter_state->clips_states.push_back(InteractiveState::ClipPlaybackState());
 		}
-		if (clips_version != stream->version) {
-			for (int i = 0; i < AudioStreamInteractive::MAX_CLIPS; i++) {
+		if (inter_state->clips_version != id.version) {
+			for (int i = 0; i < AudioStream::InteractiveData::MAX_CLIPS; i++) {
 				Ref<AudioStream> src_stream;
-				if (i < stream->clip_count && (uint32_t)i < stream->clips.size()) {
-					src_stream = std::get<1>(stream->clips[i]);
+				if (i < id.clip_count && (uint32_t)i < id.clips.size()) {
+					src_stream = id.clips[i].stream;
 				}
-				if (std::get<0>(clips_states[i]) != src_stream) {
-					std::get<0>(clips_states[i]).unref();
-					std::get<1>(clips_states[i]).unref();
-
-					std::get<0>(clips_states[i]) = src_stream;
+				InteractiveState::ClipPlaybackState& cs = inter_state->clips_states[i];
+				if (cs.stream != src_stream) {
+					cs.stream.unref();
+					cs.playback.unref();
+					cs.stream = src_stream;
 					if (src_stream.is_valid()) {
-						std::get<1>(clips_states[i]) = src_stream->instantiate_playback();
+						cs.playback = src_stream->instantiate_playback();
 					}
 				}
 			}
-
-			clips_version = stream->version;
+			inter_state->clips_version = id.version;
 		}
 
-		int current = stream->initial_clip;
-		if (current < 0 || current >= stream->clip_count) {
-			return; // No playback possible.
+		int current = id.initial_clip;
+		if (current < 0 || current >= id.clip_count) {
+			return;
 		}
-		if (std::get<1>(clips_states[current]).is_null()) {
-			return; // No playback possible.
+		if (inter_state->clips_states[current].playback.is_null()) {
+			return;
 		}
-		active = true;
-
-		_queue(current, false);
+		inter_state->active = true;
+		inter_state->queue_clip(current, false);
 	} break;
 
-	case AudioStreamInteractive::MODE_PLAYLIST: {
-		if ((int)playlist_playback.size() != stream->stream_count) {
-			_update_playback_instances();
+	case AudioStream::MODE_PLAYLIST: {
+		if ((int)inter_state->playlist_playback.size() != id.stream_count) {
+			_update_interactive_playback_instances();
 		}
 
 		p_from_pos = MAX(0.0, p_from_pos);
 
-		float pl_length = stream->get_length();
+		float pl_length = inter_state->stream->get_length();
 		if (p_from_pos >= pl_length) {
-			if (!stream->loop || pl_length <= 0.0f) {
-				return; // No loop, end.
+			if (!id.loop || pl_length <= 0.0f) {
+				return;
 			}
 			p_from_pos = Math::fmod((float)p_from_pos, pl_length);
 		}
 
-		_update_order();
-
-		playlist_play_index = -1;
+		inter_state->update_order();
+		inter_state->playlist_play_index = -1;
 
 		double play_ofs = p_from_pos;
-		for (int i = 0; i < stream->stream_count; i++) {
-			int idx = playlist_play_order[i];
-			if ((uint32_t)idx < stream->audio_streams.size() &&
-				stream->audio_streams[idx].is_valid()) {
-				double bpm = stream->audio_streams[idx]->get_bpm();
-				int beat_count = stream->audio_streams[idx]->get_beat_count();
-				double length;
-				if (bpm > 0.0 && beat_count > 0) {
-					length = beat_count * 60.0 / bpm;
-				}
-				else {
-					length = stream->audio_streams[idx]->get_length();
-				}
+		for (int i = 0; i < id.stream_count; i++) {
+			int idx = inter_state->playlist_play_order[i];
+			if ((uint32_t)idx < id.audio_streams.size() && id.audio_streams[idx].is_valid()) {
+				double bpm = id.audio_streams[idx]->get_bpm();
+				int beat_count = id.audio_streams[idx]->get_beat_count();
+				double length = (bpm > 0.0 && beat_count > 0)
+					? (beat_count * 60.0 / bpm)
+					: id.audio_streams[idx]->get_length();
 				if (play_ofs < length) {
-					playlist_play_index = i;
-					playlist_stream_todo = length - play_ofs;
+					inter_state->playlist_play_index = i;
+					inter_state->playlist_stream_todo = length - play_ofs;
 					break;
-				}
-				else {
+				} else {
 					play_ofs -= length;
 				}
 			}
 		}
 
-		if (playlist_play_index == -1) {
+		if (inter_state->playlist_play_index == -1) {
 			return;
 		}
 
-		int first_idx = playlist_play_order[playlist_play_index];
-		if ((uint32_t)first_idx >= playlist_playback.size() ||
-			playlist_playback[first_idx].is_null()) {
+		int first_idx = inter_state->playlist_play_order[inter_state->playlist_play_index];
+		if ((uint32_t)first_idx >= inter_state->playlist_playback.size() ||
+			inter_state->playlist_playback[first_idx].is_null()) {
 			return;
 		}
 
-		playlist_playback[first_idx]->start(play_ofs);
-		playlist_fade_index = -1;
-		playlist_loop_count = 0;
-		playlist_offset = p_from_pos;
-
-		active = true;
+		inter_state->playlist_playback[first_idx]->start(play_ofs);
+		inter_state->playlist_fade_index = -1;
+		inter_state->playlist_loop_count = 0;
+		inter_state->playlist_offset = p_from_pos;
+		inter_state->active = true;
 	} break;
 
-	case AudioStreamInteractive::MODE_SYNCHRONIZED: {
-		if ((int)sync_playback.size() != stream->stream_count) {
-			_update_playback_instances();
+	case AudioStream::MODE_SYNCHRONIZED: {
+		if ((int)inter_state->sync_playback.size() != id.stream_count) {
+			_update_interactive_playback_instances();
 		}
 
-		for (int i = 0; i < stream->stream_count; i++) {
-			if ((uint32_t)i < sync_playback.size() && sync_playback[i].is_valid()) {
-				sync_playback[i]->start(p_from_pos);
-				active = true;
+		for (int i = 0; i < id.stream_count; i++) {
+			if ((uint32_t)i < inter_state->sync_playback.size() &&
+				inter_state->sync_playback[i].is_valid()) {
+				inter_state->sync_playback[i]->start(p_from_pos);
+				inter_state->active = true;
 			}
 		}
 	} break;
 	}
 }
 
-void AudioStreamPlaybackInteractive::_queue(int p_to_clip_index, bool p_is_auto_advance)
+void AudioStreamPlayback::InteractiveState::queue_clip(int p_to_clip_index, bool p_is_auto_advance)
 {
-	ERR_FAIL_INDEX(p_to_clip_index, stream->clip_count);
-	ERR_FAIL_COND(std::get<1>(clips_states[p_to_clip_index]).is_null());
+	if (stream.is_null() || !stream->inter_data) {
+		return;
+	}
+	AudioStream::InteractiveData& id = *stream->inter_data;
+	ERR_FAIL_INDEX(p_to_clip_index, id.clip_count);
+	ERR_FAIL_COND(clips_states[p_to_clip_index].playback.is_null());
 
 	if (clips_playback_current == -1) {
-		// Nothing to do, start.
 		int current = p_to_clip_index;
-		ClipState& state = clips_states[current];
-		std::get<2>(state) = true;
-		std::get<3>(state) = 0;
-		std::get<4>(state) = 1.0;
-		std::get<5>(state) = 0;
-		std::get<7>(state) = true;
+		ClipPlaybackState& state = clips_states[current];
+		state.active = true;
+		state.fade_wait = 0.0;
+		state.fade_volume = 1.0;
+		state.fade_speed = 0.0;
+		state.first_mix = true;
 
-		std::get<1>(state)->start(0);
-
+		state.playback->start(0);
 		clips_playback_current = current;
 
-		if (std::get<2>(stream->clips[current]) == AudioStreamInteractive::AUTO_ADVANCE_ENABLED &&
-			std::get<3>(stream->clips[current]) >= 0 &&
-			std::get<3>(stream->clips[current]) < stream->clip_count &&
-			std::get<3>(stream->clips[current]) != current) {
-			// prepare auto advance
-			std::get<6>(state) = std::get<3>(stream->clips[current]);
+		if (id.clips[current].auto_advance == AudioStream::AUTO_ADVANCE_ENABLED &&
+			id.clips[current].next_clip >= 0 &&
+			id.clips[current].next_clip < id.clip_count &&
+			id.clips[current].next_clip != current) {
+			state.auto_advance = id.clips[current].next_clip;
 		}
 		return;
 	}
 
-	for (int i = 0; i < stream->clip_count; i++) {
+	for (int i = 0; i < id.clip_count; i++) {
 		if (i == clips_playback_current || i == p_to_clip_index) {
 			continue;
 		}
-		if (std::get<2>(clips_states[i]) &&
-			std::get<3>(clips_states[i]) > 0) { // Waiting to kick in, terminate because change of plans.
-			std::get<1>(clips_states[i])->stop();
-			clip_reset_fade(clips_states[i]);
-			std::get<2>(clips_states[i]) = false;
+		if (clips_states[i].active && clips_states[i].fade_wait > 0.0) {
+			clips_states[i].playback->stop();
+			clips_states[i].reset_fade();
+			clips_states[i].active = false;
 		}
 	}
 
-	ClipState& from_state = clips_states[clips_playback_current];
-	ClipState& to_state = clips_states[p_to_clip_index];
+	ClipPlaybackState& from_state = clips_states[clips_playback_current];
+	ClipPlaybackState& to_state = clips_states[p_to_clip_index];
 
-	AudioStreamInteractive::Transition transition = AudioStreamInteractive::make_transition(); // Use an empty transition by default
-
-	AudioStreamInteractive::TransitionKey tkeys[4] = {
-		AudioStreamInteractive::TransitionKey(clips_playback_current, p_to_clip_index),
-		AudioStreamInteractive::TransitionKey(
-			clips_playback_current, AudioStreamInteractive::CLIP_ANY),
-		AudioStreamInteractive::TransitionKey(AudioStreamInteractive::CLIP_ANY, p_to_clip_index),
-		AudioStreamInteractive::TransitionKey(
-			AudioStreamInteractive::CLIP_ANY, AudioStreamInteractive::CLIP_ANY)};
+	AudioStream::InteractiveData::TransitionEntry transition;
+	AudioStream::InteractiveData::TransitionKey tkeys[4] = {
+		AudioStream::InteractiveData::TransitionKey(clips_playback_current, p_to_clip_index),
+		AudioStream::InteractiveData::TransitionKey(clips_playback_current, AudioStream::CLIP_ANY),
+		AudioStream::InteractiveData::TransitionKey(AudioStream::CLIP_ANY, p_to_clip_index),
+		AudioStream::InteractiveData::TransitionKey(AudioStream::CLIP_ANY, AudioStream::CLIP_ANY)};
 
 	for (int i = 0; i < 4; i++) {
-		if (stream->transition_map.has(tkeys[i])) {
-			transition = stream->transition_map[tkeys[i]];
+		if (id.transition_map.has(tkeys[i])) {
+			transition = id.transition_map[tkeys[i]];
 			break;
 		}
 	}
 
-	if (std::get<2>(transition) == AudioStreamInteractive::FADE_AUTOMATIC) {
-		// Adjust automatic mode based on context.
-		if (std::get<1>(transition) == AudioStreamInteractive::TRANSITION_TO_TIME_START) {
-			std::get<2>(transition) = AudioStreamInteractive::FADE_OUT;
-		}
-		else {
-			std::get<2>(transition) = AudioStreamInteractive::FADE_CROSS;
-		}
+	if (transition.fade_mode == AudioStream::FADE_AUTOMATIC) {
+		transition.fade_mode = (transition.to_time == AudioStream::TRANSITION_TO_TIME_START)
+			? AudioStream::FADE_OUT
+			: AudioStream::FADE_CROSS;
 	}
 
 	if (p_is_auto_advance) {
-		std::get<0>(transition) = AudioStreamInteractive::TRANSITION_FROM_TIME_END;
-		if (std::get<1>(transition) == AudioStreamInteractive::TRANSITION_TO_TIME_SAME_POSITION) {
-			std::get<1>(transition) = AudioStreamInteractive::TRANSITION_TO_TIME_START;
+		transition.from_time = AudioStream::TRANSITION_FROM_TIME_END;
+		if (transition.to_time == AudioStream::TRANSITION_TO_TIME_SAME_POSITION) {
+			transition.to_time = AudioStream::TRANSITION_TO_TIME_START;
 		}
 	}
 
-	// Prepare the fadeout
-	float current_pos = std::get<1>(from_state)->get_playback_position();
-
-	float src_fade_wait = 0;
-	float dst_seek_to = 0;
-	float fade_speed = 0;
+	float current_pos = from_state.playback->get_playback_position();
+	float src_fade_wait = 0.0f;
+	float dst_seek_to = 0.0f;
+	float fade_speed = 0.0f;
 	bool src_no_loop = false;
 
-	if (std::get<0>(from_state)->get_bpm()) {
-		// Check if source speed has BPM, if so, transition syncs to BPM
-		float beat_sec = 60 / float(std::get<0>(from_state)->get_bpm());
-		switch (std::get<0>(transition)) {
-		case AudioStreamInteractive::TRANSITION_FROM_TIME_IMMEDIATE: {
-			src_fade_wait = 0;
-		} break;
-		case AudioStreamInteractive::TRANSITION_FROM_TIME_NEXT_BEAT: {
+	if (from_state.stream->get_bpm()) {
+		float beat_sec = 60.0f / float(from_state.stream->get_bpm());
+		switch (transition.from_time) {
+		case AudioStream::TRANSITION_FROM_TIME_IMMEDIATE:
+			src_fade_wait = 0.0f;
+			break;
+		case AudioStream::TRANSITION_FROM_TIME_NEXT_BEAT: {
 			float remainder = Math::fmod(current_pos, beat_sec);
 			src_fade_wait = beat_sec - remainder;
 		} break;
-		case AudioStreamInteractive::TRANSITION_FROM_TIME_NEXT_BAR: {
-			if (std::get<0>(from_state)->get_bar_beats() > 0) {
-				float bar_sec = beat_sec * std::get<0>(from_state)->get_bar_beats();
+		case AudioStream::TRANSITION_FROM_TIME_NEXT_BAR: {
+			if (from_state.stream->get_bar_beats() > 0) {
+				float bar_sec = beat_sec * from_state.stream->get_bar_beats();
 				float remainder = Math::fmod(current_pos, bar_sec);
 				src_fade_wait = bar_sec - remainder;
-			}
-			else {
-				// Stream does not have a number of beats per bar - avoid NaN, and play immediately.
-				src_fade_wait = 0;
+			} else {
+				src_fade_wait = 0.0f;
 			}
 		} break;
-		case AudioStreamInteractive::TRANSITION_FROM_TIME_END: {
-			float end = std::get<0>(from_state)->get_beat_count() > 0
-							? float(std::get<0>(from_state)->get_beat_count() * beat_sec)
-							: std::get<0>(from_state)->get_length();
-			if (end == 0) {
-				// Stream does not have a length.
-				src_fade_wait = 0;
-			}
-			else {
-				src_fade_wait = end - current_pos;
-			}
-
-			if (!std::get<0>(from_state)->has_loop()) {
+		case AudioStream::TRANSITION_FROM_TIME_END: {
+			float end = from_state.stream->get_beat_count() > 0
+				? float(from_state.stream->get_beat_count() * beat_sec)
+				: float(from_state.stream->get_length());
+			src_fade_wait = (end == 0.0f) ? 0.0f : (end - current_pos);
+			if (!from_state.stream->has_loop()) {
 				src_no_loop = true;
 			}
-
 		} break;
-		default: {
+		default:
+			break;
 		}
-		}
-		// Fade speed also aligned to BPM
-		fade_speed = 1.0 / (std::get<3>(transition) * beat_sec);
-	}
-	else {
-		// Source has no BPM, so just simple transition.
-		if (std::get<0>(transition) == AudioStreamInteractive::TRANSITION_FROM_TIME_END &&
-			std::get<0>(from_state)->get_length() > 0) {
-			float end = std::get<0>(from_state)->get_length();
+		fade_speed = 1.0f / (transition.fade_beats * beat_sec);
+	} else {
+		if (transition.from_time == AudioStream::TRANSITION_FROM_TIME_END &&
+			from_state.stream->get_length() > 0) {
+			float end = from_state.stream->get_length();
 			src_fade_wait = end - current_pos;
-			if (!std::get<0>(from_state)->has_loop()) {
+			if (!from_state.stream->has_loop()) {
 				src_no_loop = true;
 			}
+		} else {
+			src_fade_wait = 0.0f;
 		}
-		else {
-			src_fade_wait = 0;
-		}
-		fade_speed = 1.0 / std::get<3>(transition);
+		fade_speed = 1.0f / transition.fade_beats;
 	}
 
-	if (std::get<1>(transition) == AudioStreamInteractive::TRANSITION_TO_TIME_PREVIOUS_POSITION &&
-		std::get<0>(to_state)->get_length() > 0.0) {
-		dst_seek_to = std::get<8>(to_state);
-	}
-	else if (std::get<1>(transition) == AudioStreamInteractive::TRANSITION_TO_TIME_SAME_POSITION &&
-			 std::get<0>(transition) != AudioStreamInteractive::TRANSITION_FROM_TIME_END &&
-			 std::get<0>(to_state)->get_length() > 0.0) {
-		// Seeking to basically same position as when we start fading.
+	if (transition.to_time == AudioStream::TRANSITION_TO_TIME_PREVIOUS_POSITION &&
+		to_state.stream->get_length() > 0.0) {
+		dst_seek_to = to_state.previous_position;
+	} else if (transition.to_time == AudioStream::TRANSITION_TO_TIME_SAME_POSITION &&
+			   transition.from_time != AudioStream::TRANSITION_FROM_TIME_END &&
+			   to_state.stream->get_length() > 0.0) {
 		dst_seek_to = current_pos + src_fade_wait;
-		float end;
-		if (std::get<0>(to_state)->get_bpm() > 0 && std::get<0>(to_state)->get_beat_count()) {
-			float beat_sec = 60 / float(std::get<0>(to_state)->get_bpm());
-			end = std::get<0>(to_state)->get_beat_count() * beat_sec;
-		}
-		else {
-			end = std::get<0>(to_state)->get_length();
-		}
-
+		float end = (to_state.stream->get_bpm() > 0 && to_state.stream->get_beat_count())
+			? (60.0f / float(to_state.stream->get_bpm())) * to_state.stream->get_beat_count()
+			: float(to_state.stream->get_length());
 		if (dst_seek_to > end) {
-			// Seeking too far away.
-			dst_seek_to = 0; // past end, loop to beginning.
+			dst_seek_to = 0.0f;
 		}
-
-	}
-	else {
-		// Seek to Start
-		dst_seek_to = 0.0;
+	} else {
+		dst_seek_to = 0.0f;
 	}
 
-	if (std::get<2>(transition) == AudioStreamInteractive::FADE_DISABLED ||
-		std::get<2>(transition) == AudioStreamInteractive::FADE_IN) {
+	if (transition.fade_mode == AudioStream::FADE_DISABLED ||
+		transition.fade_mode == AudioStream::FADE_IN) {
 		if (src_no_loop) {
-			// If there is no fade in the source stream, then let it continue until it ends.
-			std::get<3>(from_state) = 0;
-			std::get<5>(from_state) = 0;
+			from_state.fade_wait = 0.0;
+			from_state.fade_speed = 0.0;
+		} else {
+			from_state.fade_wait = src_fade_wait;
+			from_state.fade_speed = 1.0 / -0.001;
 		}
-		else {
-			// Otherwise force a very quick fade to avoid clicks
-			std::get<3>(from_state) = src_fade_wait;
-			std::get<5>(from_state) = 1.0 / -0.001;
-		}
+	} else {
+		from_state.fade_wait = src_fade_wait;
+		from_state.fade_speed = -fade_speed;
 	}
-	else {
-		// Regular fade.
-		std::get<3>(from_state) = src_fade_wait;
-		std::get<5>(from_state) = -fade_speed;
-	}
-	// keep volume, since it may have been fading in from something else.
 
-	std::get<1>(to_state)->start(dst_seek_to);
-	std::get<2>(to_state) = true;
-	std::get<4>(to_state) = 0.0;
-	std::get<7>(to_state) = true;
+	to_state.playback->start(dst_seek_to);
+	to_state.active = true;
+	to_state.fade_volume = 0.0;
+	to_state.first_mix = true;
 
 	int auto_advance_to = -1;
-
-	if (std::get<2>(stream->clips[p_to_clip_index]) ==
-		AudioStreamInteractive::AUTO_ADVANCE_ENABLED) {
-		int next_clip = std::get<3>(stream->clips[p_to_clip_index]);
-		if (next_clip >= 0 && next_clip < (int)stream->clip_count &&
-			std::get<1>(clips_states[next_clip]).is_valid() && next_clip != p_to_clip_index &&
-			(!std::get<4>(transition) || next_clip != std::get<5>(transition))) {
+	if (id.clips[p_to_clip_index].auto_advance == AudioStream::AUTO_ADVANCE_ENABLED) {
+		int next_clip = id.clips[p_to_clip_index].next_clip;
+		if (next_clip >= 0 && next_clip < id.clip_count &&
+			clips_states[next_clip].playback.is_valid() && next_clip != p_to_clip_index &&
+			(!transition.use_filler_clip || next_clip != transition.filler_clip)) {
 			auto_advance_to = next_clip;
 		}
 	}
 
-	if (clips_return_memory != -1 && std::get<2>(stream->clips[p_to_clip_index]) ==
-										 AudioStreamInteractive::AUTO_ADVANCE_RETURN_TO_HOLD) {
+	if (clips_return_memory != -1 &&
+		id.clips[p_to_clip_index].auto_advance == AudioStream::AUTO_ADVANCE_RETURN_TO_HOLD) {
 		auto_advance_to = clips_return_memory;
 		clips_return_memory = -1;
 	}
 
-	if (std::get<6>(transition)) {
+	if (transition.hold_previous) {
 		clips_return_memory = clips_playback_current;
 	}
 
-	if (std::get<4>(transition) && std::get<5>(transition) >= 0 &&
-		std::get<5>(transition) < (int)stream->clip_count &&
-		std::get<1>(clips_states[std::get<5>(transition)]).is_valid() &&
-		clips_playback_current != std::get<5>(transition) &&
-		p_to_clip_index != std::get<5>(transition)) {
-		ClipState& filler_state = clips_states[std::get<5>(transition)];
+	if (transition.use_filler_clip && transition.filler_clip >= 0 &&
+		transition.filler_clip < id.clip_count &&
+		clips_states[transition.filler_clip].playback.is_valid() &&
+		clips_playback_current != transition.filler_clip &&
+		p_to_clip_index != transition.filler_clip) {
+		ClipPlaybackState& filler_state = clips_states[transition.filler_clip];
 
-		std::get<1>(filler_state)->start(0);
-		std::get<2>(filler_state) = true;
+		filler_state.playback->start(0);
+		filler_state.active = true;
+		filler_state.fade_volume = 1.0;
+		filler_state.fade_speed = 0.0;
+		filler_state.fade_wait = src_fade_wait;
+		filler_state.first_mix = true;
 
-		// Filler state does not fade (bake fade in the audio clip if you want fading).
-		std::get<4>(filler_state) = 1.0;
-		std::get<5>(filler_state) = 0.0;
+		float filler_end = (filler_state.stream->get_bpm() > 0 && filler_state.stream->get_beat_count() > 0)
+			? (60.0f / float(filler_state.stream->get_bpm())) * filler_state.stream->get_beat_count()
+			: float(filler_state.stream->get_length());
 
-		std::get<3>(filler_state) = src_fade_wait;
-		std::get<7>(filler_state) = true;
-
-		float filler_end;
-		if (std::get<0>(filler_state)->get_bpm() > 0 && std::get<0>(filler_state)->get_beat_count() > 0) {
-			float filler_beat_sec = 60 / float(std::get<0>(filler_state)->get_bpm());
-			filler_end = filler_beat_sec * std::get<0>(filler_state)->get_beat_count();
-		}
-		else {
-			filler_end = std::get<0>(filler_state)->get_length();
-		}
-
-		if (!std::get<0>(filler_state)->has_loop()) {
+		if (!filler_state.stream->has_loop()) {
 			src_no_loop = true;
 		}
 
-		if (std::get<2>(transition) == AudioStreamInteractive::FADE_DISABLED ||
-			std::get<2>(transition) == AudioStreamInteractive::FADE_OUT) {
-			// No fading, immediately start at full volume.
-			std::get<4>(to_state) = 0.0;
-			std::get<5>(to_state) = 1.0; // start at full volume, as filler is meant as a transition.
+		to_state.fade_volume = 0.0;
+		to_state.fade_speed = (transition.fade_mode == AudioStream::FADE_DISABLED ||
+							   transition.fade_mode == AudioStream::FADE_OUT)
+			? 1.0
+			: fade_speed;
+		to_state.fade_wait = src_fade_wait + filler_end;
+	} else {
+		to_state.fade_wait = src_fade_wait;
+		if (transition.fade_mode == AudioStream::FADE_DISABLED ||
+			transition.fade_mode == AudioStream::FADE_OUT) {
+			to_state.fade_volume = 1.0;
+			to_state.fade_speed = 0.0;
+		} else {
+			to_state.fade_volume = 0.0;
+			to_state.fade_speed = fade_speed;
 		}
-		else {
-			// Fade enable, prepare fade.
-			std::get<4>(to_state) = 0.0;
-			std::get<5>(to_state) = fade_speed;
-		}
-
-		std::get<3>(to_state) = src_fade_wait + filler_end;
-
-	}
-	else {
-		std::get<3>(to_state) = src_fade_wait;
-
-		if (std::get<2>(transition) == AudioStreamInteractive::FADE_DISABLED ||
-			std::get<2>(transition) == AudioStreamInteractive::FADE_OUT) {
-			std::get<4>(to_state) = 1.0;
-			std::get<5>(to_state) = 0.0;
-		}
-		else {
-			std::get<4>(to_state) = 0.0;
-			std::get<5>(to_state) = fade_speed;
-		}
-
-		std::get<6>(to_state) = auto_advance_to;
+		to_state.auto_advance = auto_advance_to;
 	}
 }
 
-void AudioStreamPlaybackInteractive::seek(double p_time)
+void AudioStreamPlayback::_seek_interactive(double p_time)
 {
-	if (stream.is_null()) {
+	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
 		return;
 	}
+	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
 
-	switch (stream->mode) {
-	case AudioStreamInteractive::MODE_PLAYLIST:
-		stop();
-		start(p_time);
+	switch (id.mode) {
+	case AudioStream::MODE_PLAYLIST:
+		_stop_interactive();
+		_start_interactive(p_time);
 		break;
-	case AudioStreamInteractive::MODE_SYNCHRONIZED: {
-		int count = MIN(stream->stream_count, (int)sync_playback.size());
+	case AudioStream::MODE_SYNCHRONIZED: {
+		int count = MIN(id.stream_count, (int)inter_state->sync_playback.size());
 		for (int i = 0; i < count; i++) {
-			if (sync_playback[i].is_valid()) {
-				sync_playback[i]->seek(p_time);
+			if (inter_state->sync_playback[i].is_valid()) {
+				inter_state->sync_playback[i]->seek(p_time);
 			}
 		}
 	} break;
-	case AudioStreamInteractive::MODE_CLIPS:
+	case AudioStream::MODE_CLIPS:
 	default:
-		// Seek not supported in clips mode.
 		break;
 	}
 }
 
-int AudioStreamPlaybackInteractive::mix(AudioFrame* p_buffer, float p_rate_scale, int p_frames)
+int AudioStreamPlayback::_mix_interactive(
+	AudioFrame* p_buffer, float p_rate_scale, int p_frames)
 {
-	if (stream.is_null()) {
+	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
 		return 0;
 	}
-
-	switch (stream->mode) {
-	case AudioStreamInteractive::MODE_PLAYLIST:
-		return _mix_playlist(p_buffer, p_rate_scale, p_frames);
-	case AudioStreamInteractive::MODE_SYNCHRONIZED:
-		return _mix_sync(p_buffer, p_rate_scale, p_frames);
-	case AudioStreamInteractive::MODE_CLIPS:
+	switch (inter_state->stream->inter_data->mode) {
+	case AudioStream::MODE_PLAYLIST:
+		return inter_state->mix_playlist(p_buffer, p_rate_scale, p_frames);
+	case AudioStream::MODE_SYNCHRONIZED:
+		return inter_state->mix_sync(p_buffer, p_rate_scale, p_frames);
+	case AudioStream::MODE_CLIPS:
 	default:
-		return _mix_clips(p_buffer, p_rate_scale, p_frames);
+		return inter_state->mix_clips(p_buffer, p_rate_scale, p_frames);
 	}
 }
 
-int AudioStreamPlaybackInteractive::_mix_clips(
+int AudioStreamPlayback::InteractiveState::mix_clips(
 	AudioFrame* p_buffer, float p_rate_scale, int p_frames)
 {
-	if (active && clips_version != stream->version) {
-		stop();
+	AudioStream::InteractiveData& id = *stream->inter_data;
+	if (active && clips_version != id.version) {
+		active = false;
 	}
 
 	if (clips_switch_request != -1) {
 		if (active) {
-			_queue(clips_switch_request, false);
+			queue_clip(clips_switch_request, false);
 		}
 		clips_switch_request = -1;
 	}
@@ -1380,10 +1293,9 @@ int AudioStreamPlaybackInteractive::_mix_clips(
 	}
 
 	int todo = p_frames;
-
 	while (todo) {
 		int to_mix = MIN(todo, BUFFER_SIZE);
-		_mix_internal(to_mix);
+		mix_clips_internal(to_mix);
 		for (int i = 0; i < to_mix; i++) {
 			p_buffer[i] = mix_buffer[i];
 		}
@@ -1394,22 +1306,20 @@ int AudioStreamPlaybackInteractive::_mix_clips(
 	return p_frames;
 }
 
-void AudioStreamPlaybackInteractive::_mix_internal(int p_frames)
+void AudioStreamPlayback::InteractiveState::mix_clips_internal(int p_frames)
 {
 	for (int i = 0; i < p_frames; i++) {
 		mix_buffer[i] = AudioFrame(0, 0);
 	}
 
 	bool any_active = false;
-	int count = MIN(stream->clip_count, (int)clips_states.size());
+	int count = MIN(stream->inter_data->clip_count, (int)clips_states.size());
 	for (int i = 0; i < count; i++) {
-		if (!std::get<2>(clips_states[i])) {
+		if (!clips_states[i].active) {
 			continue;
 		}
-
-		_mix_internal_state(i, p_frames);
-
-		any_active = std::get<2>(clips_states[i]) || any_active;
+		mix_clip_state(i, p_frames);
+		any_active = clips_states[i].active || any_active;
 	}
 	if (!any_active) {
 		active = false;
@@ -1417,92 +1327,84 @@ void AudioStreamPlaybackInteractive::_mix_internal(int p_frames)
 	}
 }
 
-void AudioStreamPlaybackInteractive::_mix_internal_state(int p_state_idx, int p_frames)
+void AudioStreamPlayback::InteractiveState::mix_clip_state(int p_state_idx, int p_frames)
 {
-	ClipState& state = clips_states[p_state_idx];
+	ClipPlaybackState& state = clips_states[p_state_idx];
 	double mix_rate = double(AudioServer::get_mix_rate());
 	double frame_inc = 1.0 / mix_rate;
 
 	int from_frame = 0;
 	int queue_next = -1;
 
-	if (std::get<7>(state)) {
-		// Did not start mixing yet, wait.
+	if (state.first_mix) {
 		double mix_time = p_frames * frame_inc;
-		if (std::get<3>(state) < mix_time) {
-			// time to start!
-			from_frame = std::get<3>(state) * mix_rate;
-			std::get<3>(state) = 0;
-			if (std::get<5>(state) == 0.0) {
-				queue_next = std::get<6>(state);
+		if (state.fade_wait < mix_time) {
+			from_frame = state.fade_wait * mix_rate;
+			state.fade_wait = 0.0;
+			if (state.fade_speed == 0.0) {
+				queue_next = state.auto_advance;
 			}
 			clips_playback_current = p_state_idx;
-			std::get<7>(state) = false;
-		}
-		else {
-			// This is for fade in of new stream.
-			std::get<3>(state) -= mix_time;
-			return; // Nothing to do
+			state.first_mix = false;
+		} else {
+			state.fade_wait -= mix_time;
+			return;
 		}
 	}
 
-	std::get<8>(state) = std::get<1>(state)->get_playback_position();
-	std::get<1>(state)->mix(temp_buffer + from_frame, 1.0, p_frames - from_frame);
+	state.previous_position = state.playback->get_playback_position();
+	state.playback->mix(temp_buffer + from_frame, 1.0, p_frames - from_frame);
 
-	double frame_fade_inc = std::get<5>(state) * frame_inc;
+	double frame_fade_inc = state.fade_speed * frame_inc;
 	for (int i = from_frame; i < p_frames; i++) {
-		if (std::get<3>(state)) {
-			// This is for fade out of existing stream;
-			std::get<3>(state) -= frame_inc;
-			if (std::get<3>(state) < 0.0) {
-				std::get<3>(state) = 0.0;
+		if (state.fade_wait) {
+			state.fade_wait -= frame_inc;
+			if (state.fade_wait < 0.0) {
+				state.fade_wait = 0.0;
 			}
-		}
-		else if (frame_fade_inc > 0) {
-			std::get<4>(state) += frame_fade_inc;
-			if (std::get<4>(state) >= 1.0) {
-				std::get<5>(state) = 0.0;
+		} else if (frame_fade_inc > 0.0) {
+			state.fade_volume += frame_fade_inc;
+			if (state.fade_volume >= 1.0) {
+				state.fade_speed = 0.0;
 				frame_fade_inc = 0.0;
-				std::get<4>(state) = 1.0;
-				queue_next = std::get<6>(state);
+				state.fade_volume = 1.0;
+				queue_next = state.auto_advance;
 			}
-		}
-		else if (frame_fade_inc < 0.0) {
-			std::get<4>(state) += frame_fade_inc;
-			if (std::get<4>(state) <= 0.0) {
-				std::get<5>(state) = 0.0;
+		} else if (frame_fade_inc < 0.0) {
+			state.fade_volume += frame_fade_inc;
+			if (state.fade_volume <= 0.0) {
+				state.fade_speed = 0.0;
 				frame_fade_inc = 0.0;
-				std::get<4>(state) = 0.0;
-				std::get<1>(state)->stop(); // Stop playback and break, no point to continue mixing
+				state.fade_volume = 0.0;
+				state.playback->stop();
 				break;
 			}
 		}
 
-		mix_buffer[i] += temp_buffer[i] * std::get<4>(state);
-		std::get<8>(state) += frame_inc;
+		mix_buffer[i] += temp_buffer[i] * state.fade_volume;
+		state.previous_position += frame_inc;
 	}
 
-	if (!std::get<1>(state)->is_playing()) {
-		// It finished because it either reached end or faded out, so deactivate and continue.
-		std::get<2>(state) = false;
+	if (!state.playback->is_playing()) {
+		state.active = false;
 	}
 	if (queue_next != -1) {
-		_queue(queue_next, true);
+		queue_clip(queue_next, true);
 	}
 }
 
-int AudioStreamPlaybackInteractive::_mix_playlist(
+int AudioStreamPlayback::InteractiveState::mix_playlist(
 	AudioFrame* p_buffer, float p_rate_scale, int p_frames)
 {
 	if (!active) {
 		return 0;
 	}
+	AudioStream::InteractiveData& id = *stream->inter_data;
 
 	double time_dec = (1.0 / AudioServer::get_mix_rate());
-	double fade_dec = (1.0 / stream->fade_time) / AudioServer::get_mix_rate();
+	double fade_dec = (1.0 / id.fade_time) / AudioServer::get_mix_rate();
 
 	int todo = p_frames;
-
 	while (todo) {
 		int to_mix = MIN(todo, MIX_BUFFER_SIZE);
 
@@ -1517,14 +1419,12 @@ int AudioStreamPlaybackInteractive::_mix_playlist(
 			*p_buffer = mix_buffer[i];
 			playlist_stream_todo -= time_dec;
 			if (playlist_stream_todo < 0) {
-				// find next stream.
 				int prev = playlist_play_order[playlist_play_index];
 
-				for (int j = 0; j < stream->stream_count; j++) {
+				for (int j = 0; j < id.stream_count; j++) {
 					playlist_play_index++;
-					if (playlist_play_index >= stream->stream_count) {
-						// No loop, exit.
-						if (!stream->loop) {
+					if (playlist_play_index >= id.stream_count) {
+						if (!id.loop) {
 							for (int k = i; k < todo - i; k++) {
 								p_buffer[k] = AudioFrame(0, 0);
 							}
@@ -1533,7 +1433,7 @@ int AudioStreamPlaybackInteractive::_mix_playlist(
 							break;
 						}
 
-						_update_order();
+						update_order();
 						playlist_play_index = 0;
 						playlist_loop_count++;
 						playlist_offset = time_dec * (to_mix - i);
@@ -1549,48 +1449,36 @@ int AudioStreamPlaybackInteractive::_mix_playlist(
 				}
 
 				if (playlist_playback[playlist_play_order[playlist_play_index]].is_null()) {
-					todo = to_mix; // Weird error.
+					todo = to_mix;
 					active = false;
 					break;
 				}
 
 				bool restart = true;
 				if (prev == playlist_play_order[playlist_play_index]) {
-					// Went back to the same one, continue loop (if it loops) or restart if it does
-					// not.
-					if (stream->audio_streams[prev]->has_loop()) {
+					if (id.audio_streams[prev]->has_loop()) {
 						restart = false;
 					}
 					playlist_fade_index = -1;
-				}
-				else {
-					// Move current mixed data to fade buffer (temp_buffer).
+				} else {
 					for (int j = i; j < to_mix; j++) {
 						temp_buffer[j] = mix_buffer[j];
 					}
-
 					playlist_fade_index = prev;
 					playlist_fade_volume = 1.0;
 				}
 
 				int idx = playlist_play_order[playlist_play_index];
-
 				if (restart) {
-					playlist_playback[idx]->start(0); // No loop, just cold-restart.
-					playlist_playback[idx]->mix(
-						mix_buffer + i, 1.0, to_mix - i); // Fill rest of mix buffer
+					playlist_playback[idx]->start(0);
+					playlist_playback[idx]->mix(mix_buffer + i, 1.0, to_mix - i);
 				}
 
-				// Update fade todo.
-				double bpm = stream->audio_streams[idx]->get_bpm();
-				int beat_count = stream->audio_streams[idx]->get_beat_count();
-
-				if (bpm > 0.0 && beat_count > 0) {
-					playlist_stream_todo = beat_count * 60.0 / bpm;
-				}
-				else {
-					playlist_stream_todo = stream->audio_streams[idx]->get_length();
-				}
+				double bpm = id.audio_streams[idx]->get_bpm();
+				int beat_count = id.audio_streams[idx]->get_beat_count();
+				playlist_stream_todo = (bpm > 0.0 && beat_count > 0)
+					? (beat_count * 60.0 / bpm)
+					: id.audio_streams[idx]->get_length();
 			}
 
 			if (playlist_fade_index != -1) {
@@ -1611,15 +1499,16 @@ int AudioStreamPlaybackInteractive::_mix_playlist(
 	return p_frames;
 }
 
-int AudioStreamPlaybackInteractive::_mix_sync(
+int AudioStreamPlayback::InteractiveState::mix_sync(
 	AudioFrame* p_buffer, float p_rate_scale, int p_frames)
 {
 	if (!active) {
 		return 0;
 	}
+	AudioStream::InteractiveData& id = *stream->inter_data;
 
 	int todo = p_frames;
-	int count = MIN(stream->stream_count, (int)sync_playback.size());
+	int count = MIN(id.stream_count, (int)sync_playback.size());
 
 	bool any_active = false;
 	while (todo) {
@@ -1628,9 +1517,9 @@ int AudioStreamPlaybackInteractive::_mix_sync(
 		bool first = true;
 		for (int i = 0; i < count; i++) {
 			if (sync_playback[i].is_valid() && sync_playback[i]->is_playing()) {
-				float db = (uint32_t)i < stream->audio_stream_volume_db.size()
-							   ? stream->audio_stream_volume_db[i]
-							   : 0.0f;
+				float db = (uint32_t)i < id.audio_stream_volume_db.size()
+					? id.audio_stream_volume_db[i]
+					: 0.0f;
 				float volume = Math::db_to_linear(db);
 				if (first) {
 					sync_playback[i]->mix(p_buffer, p_rate_scale, to_mix);
@@ -1639,8 +1528,7 @@ int AudioStreamPlaybackInteractive::_mix_sync(
 					}
 					first = false;
 					any_active = true;
-				}
-				else {
+				} else {
 					sync_playback[i]->mix(mix_buffer, p_rate_scale, to_mix);
 					for (int j = 0; j < to_mix; j++) {
 						p_buffer[j] += mix_buffer[j] * volume;
@@ -1650,7 +1538,6 @@ int AudioStreamPlaybackInteractive::_mix_sync(
 		}
 
 		if (first) {
-			// Nothing mixed, put zeroes.
 			for (int j = 0; j < to_mix; j++) {
 				p_buffer[j] = AudioFrame(0, 0);
 			}
@@ -1666,99 +1553,111 @@ int AudioStreamPlaybackInteractive::_mix_sync(
 	return p_frames;
 }
 
-void AudioStreamPlaybackInteractive::tag_used_streams()
+void AudioStreamPlayback::_tag_interactive_streams()
 {
-	if (stream.is_null()) {
+	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
 		return;
 	}
+	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
 
-	switch (stream->mode) {
-	case AudioStreamInteractive::MODE_PLAYLIST:
-		if (active && (uint32_t)playlist_play_index < playlist_play_order.size()) {
-			int idx = playlist_play_order[playlist_play_index];
-			if ((uint32_t)idx < stream->audio_streams.size() &&
-				stream->audio_streams[idx].is_valid() && (uint32_t)idx < playlist_playback.size() &&
-				playlist_playback[idx].is_valid()) {
-				stream->audio_streams[idx]->tag_used(
-					playlist_playback[idx]->get_playback_position());
+	switch (id.mode) {
+	case AudioStream::MODE_PLAYLIST:
+		if (inter_state->active &&
+			(uint32_t)inter_state->playlist_play_index < inter_state->playlist_play_order.size()) {
+			int idx = inter_state->playlist_play_order[inter_state->playlist_play_index];
+			if ((uint32_t)idx < id.audio_streams.size() &&
+				id.audio_streams[idx].is_valid() &&
+				(uint32_t)idx < inter_state->playlist_playback.size() &&
+				inter_state->playlist_playback[idx].is_valid()) {
+				id.audio_streams[idx]->tag_used(
+					inter_state->playlist_playback[idx]->get_playback_position());
 			}
 		}
-		stream->tag_used(0);
+		inter_state->stream->tag_used(0);
 		break;
 
-	case AudioStreamInteractive::MODE_SYNCHRONIZED:
-		if (active) {
-			int count = MIN(stream->stream_count, (int)sync_playback.size());
+	case AudioStream::MODE_SYNCHRONIZED:
+		if (inter_state->active) {
+			int count = MIN(id.stream_count, (int)inter_state->sync_playback.size());
 			for (int i = 0; i < count; i++) {
-				if (sync_playback[i].is_valid() && sync_playback[i]->is_playing() &&
-					(uint32_t)i < stream->audio_streams.size() &&
-					stream->audio_streams[i].is_valid()) {
-					stream->audio_streams[i]->tag_used(sync_playback[i]->get_playback_position());
+				if (inter_state->sync_playback[i].is_valid() &&
+					inter_state->sync_playback[i]->is_playing() &&
+					(uint32_t)i < id.audio_streams.size() &&
+					id.audio_streams[i].is_valid()) {
+					id.audio_streams[i]->tag_used(
+						inter_state->sync_playback[i]->get_playback_position());
 				}
 			}
-			stream->tag_used(0);
+			inter_state->stream->tag_used(0);
 		}
 		break;
 
-	case AudioStreamInteractive::MODE_CLIPS:
+	case AudioStream::MODE_CLIPS:
 	default: {
-		int count = MIN(stream->clip_count, (int)clips_states.size());
+		int count = MIN(id.clip_count, (int)inter_state->clips_states.size());
 		for (int i = 0; i < count; i++) {
-			if (std::get<2>(clips_states[i]) && !std::get<7>(clips_states[i]) &&
-				std::get<1>(clips_states[i])->is_playing()) {
-				std::get<0>(clips_states[i])->tag_used(
-					std::get<1>(clips_states[i])->get_playback_position());
+			const InteractiveState::ClipPlaybackState& cs = inter_state->clips_states[i];
+			if (cs.active && !cs.first_mix && cs.playback->is_playing()) {
+				cs.stream->tag_used(cs.playback->get_playback_position());
 			}
 		}
-		stream->tag_used(0);
+		inter_state->stream->tag_used(0);
 	} break;
 	}
 }
 
-void AudioStreamPlaybackInteractive::switch_to_clip_by_name(const String& p_name)
+void AudioStreamPlayback::switch_to_clip_by_name(const String& p_name)
 {
+	if (!inter_state) {
+		return;
+	}
 	if (p_name == String()) {
-		clips_switch_request = -1;
+		inter_state->clips_switch_request = -1;
 		return;
 	}
 
-	ERR_FAIL_COND_MSG(stream.is_null(), "Attempted to switch while not playing back any stream.");
+	ERR_FAIL_COND_MSG(inter_state->stream.is_null(),
+		"Attempted to switch while not playing back any stream.");
 
-	for (int i = 0; i < stream->get_clip_count(); i++) {
-		if (stream->get_clip_name(i) == p_name) {
-			clips_switch_request = i;
+	for (int i = 0; i < inter_state->stream->get_clip_count(); i++) {
+		if (inter_state->stream->get_clip_name(i) == p_name) {
+			inter_state->clips_switch_request = i;
 			return;
 		}
 	}
 	ERR_FAIL_MSG("Clip not found: " + String(p_name));
 }
 
-void AudioStreamPlaybackInteractive::switch_to_clip(int p_index)
+void AudioStreamPlayback::switch_to_clip(int p_index)
 {
-	clips_switch_request = p_index;
+	if (inter_state) {
+		inter_state->clips_switch_request = p_index;
+	}
 }
 
-int AudioStreamPlaybackInteractive::get_current_clip_index() const
+int AudioStreamPlayback::get_current_clip_index() const
 {
-	return clips_playback_current;
+	return inter_state ? inter_state->clips_playback_current : -1;
 }
 
-int AudioStreamPlaybackInteractive::get_loop_count() const
+int AudioStreamPlayback::_get_interactive_loop_count() const
 {
-	if (stream.is_null()) {
+	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
 		return 0;
 	}
+	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
 
-	switch (stream->mode) {
-	case AudioStreamInteractive::MODE_PLAYLIST:
-		return playlist_loop_count;
-	case AudioStreamInteractive::MODE_SYNCHRONIZED: {
+	switch (id.mode) {
+	case AudioStream::MODE_PLAYLIST:
+		return inter_state->playlist_loop_count;
+	case AudioStream::MODE_SYNCHRONIZED: {
 		int min_loops = 0;
 		bool min_loops_found = false;
-		int count = MIN(stream->stream_count, (int)sync_playback.size());
+		int count = MIN(id.stream_count, (int)inter_state->sync_playback.size());
 		for (int i = 0; i < count; i++) {
-			if (sync_playback[i].is_valid() && sync_playback[i]->is_playing()) {
-				int loops = sync_playback[i]->get_loop_count();
+			if (inter_state->sync_playback[i].is_valid() &&
+				inter_state->sync_playback[i]->is_playing()) {
+				int loops = inter_state->sync_playback[i]->get_loop_count();
 				if (!min_loops_found || loops < min_loops) {
 					min_loops = loops;
 					min_loops_found = true;
@@ -1767,28 +1666,30 @@ int AudioStreamPlaybackInteractive::get_loop_count() const
 		}
 		return min_loops;
 	}
-	case AudioStreamInteractive::MODE_CLIPS:
+	case AudioStream::MODE_CLIPS:
 	default:
 		return 0;
 	}
 }
 
-double AudioStreamPlaybackInteractive::get_playback_position() const
+double AudioStreamPlayback::_get_interactive_playback_position() const
 {
-	if (stream.is_null()) {
+	if (!inter_state || inter_state->stream.is_null() || !inter_state->stream->inter_data) {
 		return 0.0;
 	}
+	AudioStream::InteractiveData& id = *inter_state->stream->inter_data;
 
-	switch (stream->mode) {
-	case AudioStreamInteractive::MODE_PLAYLIST:
-		return playlist_offset;
-	case AudioStreamInteractive::MODE_SYNCHRONIZED: {
-		float max_pos = 0;
+	switch (id.mode) {
+	case AudioStream::MODE_PLAYLIST:
+		return inter_state->playlist_offset;
+	case AudioStream::MODE_SYNCHRONIZED: {
+		float max_pos = 0.0f;
 		bool pos_found = false;
-		int count = MIN(stream->stream_count, (int)sync_playback.size());
+		int count = MIN(id.stream_count, (int)inter_state->sync_playback.size());
 		for (int i = 0; i < count; i++) {
-			if (sync_playback[i].is_valid() && sync_playback[i]->is_playing()) {
-				float pos = sync_playback[i]->get_playback_position();
+			if (inter_state->sync_playback[i].is_valid() &&
+				inter_state->sync_playback[i]->is_playing()) {
+				float pos = inter_state->sync_playback[i]->get_playback_position();
 				if (!pos_found || pos > max_pos) {
 					max_pos = pos;
 					pos_found = true;
@@ -1797,20 +1698,20 @@ double AudioStreamPlaybackInteractive::get_playback_position() const
 		}
 		return max_pos;
 	}
-	case AudioStreamInteractive::MODE_CLIPS:
+	case AudioStream::MODE_CLIPS:
 	default:
 		return 0.0;
 	}
 }
 
-bool AudioStreamPlaybackInteractive::is_playing() const { return active; }
+bool AudioStreamPlayback::_is_interactive_playing() const
+{
+	return inter_state && inter_state->active;
+}
 
 void initialize_interactive_music_module(ModuleInitializationLevel p_level) {}
 
-void uninitialize_interactive_music_module(ModuleInitializationLevel p_level)
-{
-	// Nothing to do here.
-}
+void uninitialize_interactive_music_module(ModuleInitializationLevel p_level) {}
 #endif // defined(MODULE_INTERACTIVE_MUSIC_ENABLED)
 
 #if defined(MODULE_BMP_ENABLED)
@@ -3496,8 +3397,8 @@ void _get_dds_pixel_bitmask(Image::Format p_format, uint32_t &r_bit_count, uint3
 }
 
 Vector<uint8_t> save_dds_buffer(const Ref<Image> &p_img) {
-	Ref<StreamPeerBuffer> stream_buffer;
-	stream_buffer.instantiate();
+	Ref<StreamPeer> stream_buffer;
+	stream_buffer.instantiate(StreamPeer::KIND_BUFFER);
 
 	Ref<Image> image = p_img;
 

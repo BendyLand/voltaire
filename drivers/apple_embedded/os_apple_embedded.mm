@@ -143,7 +143,7 @@ void OS_AppleEmbedded::setup() {
 
 	Vector<Logger *> loggers;
 	loggers.push_back(memnew(Logger(NSBundle.mainBundle.bundleIdentifier.UTF8String)));
-	OS::_set_logger(memnew(CompositeLogger(loggers)));
+	OS::_set_logger(memnew(Logger(loggers)));
 
 	AudioDriverManager::add_driver(&data->audio_driver);
 }

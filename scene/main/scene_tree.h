@@ -2451,8 +2451,8 @@ protected:
 		bool is_variant_interpolatable = true;
 
 		// Audio (TYPE_AUDIO)
-		Ref<AudioStreamPolyphonic> audio_stream;
-		Ref<AudioStreamPlaybackPolyphonic> audio_stream_playback;
+		Ref<AudioStream> audio_stream;
+		Ref<AudioStreamPlayback> audio_stream_playback;
 		AudioServer::PlaybackType playback_type = {};
 		String bus;
 
@@ -3770,7 +3770,7 @@ private:
 	NodePath root_path;
 	bool allow_object_decoding = false;
 	bool server_relay = true;
-	Ref<StreamPeerBuffer> relay_buffer;
+	Ref<StreamPeer> relay_buffer;
 	int sync_mtu = 1350;
 	int delta_mtu = 65535;
 

@@ -2520,9 +2520,9 @@ void make_default_theme(float p_scale, Ref<Font> p_font,
 	Ref<StyleBox> default_style;
 	Ref<Texture2D> default_icon;
 	Ref<Font> default_font;
-	Ref<FontVariation> bold_font;
-	Ref<FontVariation> bold_italics_font;
-	Ref<FontVariation> italics_font;
+	Ref<Font> bold_font;
+	Ref<Font> bold_italics_font;
+	Ref<Font> italics_font;
 	float default_scale = CLAMP(p_scale, 0.5, 8.0);
 	if (p_font.is_valid()) {
 		// Use the custom font defined in the Project Settings.
@@ -2532,8 +2532,8 @@ void make_default_theme(float p_scale, Ref<Font> p_font,
 		// Use the default DynamicFont (separate from the editor font).
 		// The default DynamicFont is chosen to have a small file size since it's
 		// embedded in both editor and export template binaries.
-		Ref<FontFile> dynamic_font;
-		dynamic_font.instantiate();
+		Ref<Font> dynamic_font;
+		dynamic_font.instantiate(Font::KIND_FILE);
 #ifdef BROTLI_ENABLED
 		dynamic_font->set_data_ptr(_font_OpenSans_SemiBold, _font_OpenSans_SemiBold_size);
 		dynamic_font->set_subpixel_positioning(p_font_subpixel);
@@ -2545,14 +2545,14 @@ void make_default_theme(float p_scale, Ref<Font> p_font,
 		default_font = dynamic_font;
 	}
 	if (default_font.is_valid()) {
-		bold_font.instantiate();
+		bold_font.instantiate(Font::KIND_VARIATION);
 		bold_font->set_base_font(default_font);
 		bold_font->set_variation_embolden(1.2);
-		bold_italics_font.instantiate();
+		bold_italics_font.instantiate(Font::KIND_VARIATION);
 		bold_italics_font->set_base_font(default_font);
 		bold_italics_font->set_variation_embolden(1.2);
 		bold_italics_font->set_variation_transform(Transform2D(1.0, 0.2, 0.0, 1.0, 0.0, 0.0));
-		italics_font.instantiate();
+		italics_font.instantiate(Font::KIND_VARIATION);
 		italics_font->set_base_font(default_font);
 		italics_font->set_variation_transform(Transform2D(1.0, 0.2, 0.0, 1.0, 0.0, 0.0));
 	}

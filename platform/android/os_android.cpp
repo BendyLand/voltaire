@@ -877,7 +877,7 @@ void OS_Android::setup(GodotJavaWrapper *p_godot_java, GodotIOJavaWrapper *p_god
 
 	Vector<Logger *> loggers;
 	loggers.push_back(memnew(Logger(Logger::BACKEND_ANDROID)));
-	OS::_set_logger(memnew(CompositeLogger(loggers)));
+	OS::_set_logger(memnew(Logger(loggers)));
 
 	AudioDriverManager::add_driver(&data->audio_driver_android);
 

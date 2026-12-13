@@ -2227,29 +2227,104 @@ public:
 	~XMLParser();
 };
 
-class StreamPeer : public RefCounted
+/**
+ * Plain C-style tagged stream peer data type (replaces StreamPeer / StreamPeerBuffer /
+ * StreamPeerGZIP / StreamPeerTLS / StreamPeerSocket virtual inheritance hierarchy).
+ */
+class StreamPeer final : public RefCounted
 {
-protected:
+public:
+	enum Kind
+	{
+		KIND_BUFFER = 0,
+		KIND_GZIP = 1,
+		KIND_TLS = 2,
+		KIND_SOCKET = 3,
+	};
 
-	// bind helpers
+	enum Domain
+	{
+		DOMAIN_TCP = 0,
+		DOMAIN_UDS = 1,
+	};
+
+	enum SocketStatus
+	{
+		SOCKET_STATUS_NONE = 0,
+		SOCKET_STATUS_CONNECTING = 1,
+		SOCKET_STATUS_CONNECTED = 2,
+		SOCKET_STATUS_ERROR = 3,
+	};
+
+	enum TlsStatus
+	{
+		TLS_STATUS_DISCONNECTED = 0,
+		TLS_STATUS_HANDSHAKING = 1,
+		TLS_STATUS_CONNECTED = 2,
+		TLS_STATUS_ERROR = 3,
+		TLS_STATUS_ERROR_HOSTNAME_MISMATCH = 4,
+	};
+
+	// Plain C-style data record for in-memory byte buffer streams (KIND_BUFFER).
+	struct BufferData
+	{
+		Vector<uint8_t> data;
+		int pointer = 0;
+	};
+
+	// Plain C-style data record for zlib/gzip compression streams (KIND_GZIP).
+	struct GzipData
+	{
+		void* ctx = nullptr; // Holds z_stream instance.
+		bool compressing = true;
+		RingBuffer<uint8_t> rb;
+		Vector<uint8_t> buffer;
+	};
+
+	// Plain C-style data record for TCP / Unix domain socket streams (KIND_SOCKET).
+	struct SocketData
+	{
+		Domain domain = DOMAIN_TCP;
+		Ref<NetSocket> sock;
+		uint64_t timeout = 0;
+		SocketStatus status = SOCKET_STATUS_NONE;
+		NetSocket::Address peer_address;
+		String peer_path;
+	};
+
+private:
 	Error _put_data(const Vector<uint8_t>& p_data);
+	Error _gzip_process(uint8_t* p_dst, int p_dst_size, const uint8_t* p_src, int p_src_size,
+		int& r_consumed, int& r_out, bool p_close = false);
+	void _gzip_close();
+	Error _gzip_start(bool p_compress, bool p_is_deflate, int p_buffer_size = 65535);
+	Error _socket_write(const uint8_t* p_data, int p_bytes, int& r_sent, bool p_block);
+	Error _socket_read(uint8_t* p_buffer, int p_bytes, int& r_received, bool p_block);
+	Error _tls_put_data(const uint8_t* p_data, int p_bytes);
+	Error _tls_put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent);
+	Error _tls_get_data(uint8_t* p_buffer, int p_bytes);
+	Error _tls_get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received);
+	int _tls_get_available_bytes() const;
+	void _tls_init();
+	void _tls_free();
+
+	Kind kind = KIND_BUFFER;
 	bool big_endian = false;
+	BufferData buf_data;
+	GzipData* gzip_data = nullptr;
+	MbedTLSState* tls_data = nullptr;
+	SocketData* sock_data = nullptr;
 
 public:
-	virtual Error put_data(const uint8_t* p_data,
-		int p_bytes) = 0; ///< put a whole chunk of data, blocking until it sent
-	virtual Error put_partial_data(const uint8_t* p_data, int p_bytes,
-		int& r_sent) = 0; ///< put as much data as possible, without blocking.
+	Kind get_kind() const { return kind; }
 
-	virtual Error get_data(uint8_t* p_buffer,
-		int p_bytes) = 0; ///< read p_bytes of data, if p_bytes > available, it will block
-	virtual Error get_partial_data(uint8_t* p_buffer, int p_bytes,
-		int& r_received) = 0; ///< read as much data as p_bytes into buffer, if less was read,
-							  ///< return in r_received
+	Error put_data(const uint8_t* p_data, int p_bytes);
+	Error put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent);
+	Error get_data(uint8_t* p_buffer, int p_bytes);
+	Error get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received);
+	int get_available_bytes() const;
 
-	virtual int get_available_bytes() const = 0;
-
-	/* helpers */
+	/* Common binary serialization helpers */
 	void set_big_endian(bool p_big_endian);
 	bool is_big_endian_enabled() const;
 
@@ -2280,75 +2355,55 @@ public:
 	double get_double();
 	String get_string(int p_bytes = -1);
 	String get_utf8_string(int p_bytes = -1);
-};
 
-class StreamPeerBuffer : public StreamPeer
-{
-	Vector<uint8_t> data;
-	int pointer = 0;
-
-protected:
-
-public:
-	Error put_data(const uint8_t* p_data, int p_bytes) override;
-	Error put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent) override;
-
-	Error get_data(uint8_t* p_buffer, int p_bytes) override;
-	Error get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received) override;
-
-	virtual int get_available_bytes() const override;
-
+	/* Buffer operations (KIND_BUFFER) */
 	void seek(int p_pos);
 	int get_size() const;
 	int get_position() const;
 	void resize(int p_size);
-
 	void set_data_array(const Vector<uint8_t>& p_data);
 	const Vector<uint8_t>& get_data_array() const _LIFETIME_BOUND_;
-
 	void clear();
+	Ref<StreamPeer> duplicate() const;
 
-	Ref<StreamPeerBuffer> duplicate() const;
-};
-
-class StreamPeerGZIP : public StreamPeer
-{
-private:
-	void* ctx = nullptr; // Will hold our z_stream instance.
-	bool compressing = true;
-
-	RingBuffer<uint8_t> rb;
-	Vector<uint8_t> buffer;
-
-	Error _process(uint8_t* p_dst, int p_dst_size, const uint8_t* p_src, int p_src_size,
-		int& r_consumed, int& r_out, bool p_close = false);
-	void _close();
-	Error _start(bool p_compress, bool p_is_deflate, int p_buffer_size = 65535);
-
-protected:
-
-public:
+	/* GZIP operations (KIND_GZIP) */
 	Error start_compression(bool p_is_deflate, int p_buffer_size = 65535);
 	Error start_decompression(bool p_is_deflate, int p_buffer_size = 65535);
-
 	Error finish();
-	void clear();
 
-	virtual Error put_data(const uint8_t* p_data, int p_bytes) override;
-	virtual Error put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent) override;
+	/* TLS operations (KIND_TLS) */
+	void poll_tls();
+	Error accept_stream(Ref<StreamPeer> p_base, Ref<TLSOptions> p_options);
+	Error connect_to_stream(Ref<StreamPeer> p_base, const String& p_common_name,
+		Ref<TLSOptions> p_options = Ref<TLSOptions>());
+	TlsStatus get_tls_status() const;
+	Ref<StreamPeer> get_stream() const;
+	void disconnect_from_stream();
+	static StreamPeer* create_tls(bool p_notify_postinitialize = true);
+	static bool is_tls_available();
 
-	virtual Error get_data(uint8_t* p_buffer, int p_bytes) override;
-	virtual Error get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received) override;
+	/* Socket operations (KIND_SOCKET) */
+	Domain get_domain() const { return sock_data ? sock_data->domain : DOMAIN_TCP; }
+	void accept_socket(Ref<NetSocket> p_sock, const NetSocket::Address& p_addr);
+	Error bind(int p_port, const IPAddress& p_host = IPAddress("*"));
+	Error connect_to_host(const IPAddress& p_host, int p_port);
+	void set_no_delay(bool p_enabled);
+	IPAddress get_connected_host() const;
+	int get_connected_port() const;
+	int get_local_port() const;
+	Error bind(const String& p_path);
+	Error bind_path(const String& p_path) { return bind(p_path); }
+	Error connect_to_path(const String& p_path);
+	String get_connected_path() const;
+	void disconnect_from_host();
+	SocketStatus get_socket_status() const;
+	Error poll_socket();
+	Error poll();
+	Error wait(NetSocket::PollType p_type, int p_timeout = 0);
 
-	virtual int get_available_bytes() const override;
-
-	~StreamPeerGZIP();
+	explicit StreamPeer(Kind p_kind = KIND_BUFFER, Domain p_domain = DOMAIN_TCP);
+	~StreamPeer();
 };
-
-#ifndef WEB_ENABLED
-
-class StreamPeerSocket;
-#endif
 
 class HTTPClient
 #ifndef WEB_ENABLED
@@ -2504,8 +2559,8 @@ private:
 	int64_t body_left = 0;
 	bool read_until_eof = false;
 
-	Ref<StreamPeerBuffer> request_buffer;
-	Ref<StreamPeerSocket> tcp_connection;
+	Ref<StreamPeer> request_buffer;
+	Ref<StreamPeer> tcp_connection;
 	Ref<StreamPeer> connection;
 	Ref<HTTPClient> proxy_client; // Negotiate with proxy server.
 
@@ -2594,45 +2649,6 @@ public:
 #endif
 };
 
-class StreamPeerTLS : public StreamPeer
-{
-private:
-	MbedTLSState* data = nullptr;
-
-public:
-	enum Status
-	{
-		STATUS_DISCONNECTED,
-		STATUS_HANDSHAKING,
-		STATUS_CONNECTED,
-		STATUS_ERROR,
-		STATUS_ERROR_HOSTNAME_MISMATCH
-	};
-
-	void poll();
-	Error accept_stream(Ref<StreamPeer> p_base, Ref<TLSOptions> p_options);
-	Error connect_to_stream(Ref<StreamPeer> p_base, const String& p_common_name,
-		Ref<TLSOptions> p_options = Ref<TLSOptions>());
-	Status get_status() const;
-	Ref<StreamPeer> get_stream() const;
-
-	void disconnect_from_stream();
-
-	virtual Error put_data(const uint8_t* p_data, int p_bytes) override;
-	virtual Error put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent) override;
-
-	virtual Error get_data(uint8_t* p_buffer, int p_bytes) override;
-	virtual Error get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received) override;
-
-	virtual int get_available_bytes() const override;
-
-	static StreamPeerTLS* create(bool p_notify_postinitialize = true);
-	static bool is_available();
-
-	StreamPeerTLS();
-	~StreamPeerTLS();
-};
-
 class PacketPeer : public RefCounted
 {
 	Error _put_packet(const Vector<uint8_t>& p_buffer);
@@ -2688,74 +2704,6 @@ public:
 	PacketPeerStream();
 };
 
-class StreamPeerSocket final : public StreamPeer
-{
-public:
-	enum Domain
-	{
-		DOMAIN_TCP,
-		DOMAIN_UDS,
-	};
-
-	enum Status
-	{
-		STATUS_NONE,
-		STATUS_CONNECTING,
-		STATUS_CONNECTED,
-		STATUS_ERROR,
-	};
-
-private:
-	Domain domain = DOMAIN_TCP;
-	Ref<NetSocket> _sock;
-	uint64_t timeout = 0;
-	Status status = STATUS_NONE;
-	NetSocket::Address peer_address;
-	String peer_path;
-
-	Error write(const uint8_t* p_data, int p_bytes, int& r_sent, bool p_block);
-	Error read(uint8_t* p_buffer, int p_bytes, int& r_received, bool p_block);
-
-public:
-	Domain get_domain() const { return domain; }
-
-	void accept_socket(Ref<NetSocket> p_sock, const NetSocket::Address& p_addr);
-
-	// TCP operations.
-	Error bind(int p_port, const IPAddress& p_host = IPAddress("*"));
-	Error connect_to_host(const IPAddress& p_host, int p_port);
-	void set_no_delay(bool p_enabled);
-	IPAddress get_connected_host() const;
-	int get_connected_port() const;
-	int get_local_port() const;
-
-	// UDS operations.
-	Error bind(const String& p_path);
-	Error bind_path(const String& p_path) { return bind(p_path); }
-	Error connect_to_path(const String& p_path);
-	String get_connected_path() const;
-
-	void disconnect_from_host();
-
-	int get_available_bytes() const override;
-	Status get_status() const;
-
-	// Poll socket updating its state.
-	Error poll();
-
-	// Wait or check for writable, readable.
-	Error wait(NetSocket::PollType p_type, int p_timeout = 0);
-
-	// Read/Write from StreamPeer.
-	Error put_data(const uint8_t* p_data, int p_bytes) override;
-	Error put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent) override;
-	Error get_data(uint8_t* p_buffer, int p_bytes) override;
-	Error get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received) override;
-
-	StreamPeerSocket(Domain p_domain = DOMAIN_TCP);
-	~StreamPeerSocket() override;
-};
-
 class SocketServer final : public RefCounted
 {
 private:
@@ -2764,7 +2712,7 @@ private:
 		MAX_PENDING_CONNECTIONS = 8,
 	};
 
-	StreamPeerSocket::Domain domain = StreamPeerSocket::DOMAIN_TCP;
+	StreamPeer::Domain domain = StreamPeer::DOMAIN_TCP;
 	Ref<NetSocket> _sock;
 
 	Error _listen(const NetSocket::Address& p_addr);
@@ -2778,13 +2726,13 @@ public:
 
 	bool is_listening() const;
 	bool is_connection_available() const;
-	Ref<StreamPeerSocket> take_connection();
-	Ref<StreamPeerSocket> take_socket_connection() { return take_connection(); }
+	Ref<StreamPeer> take_connection();
+	Ref<StreamPeer> take_socket_connection() { return take_connection(); }
 
 	void stop(); // Stop listening
 
 	SocketServer();
-	~SocketServer() override;
+	~SocketServer();
 };
 
 //@ TODO, excellent candidate for THREAD_SAFE MACRO, should go through all these and add THREAD_SAFE

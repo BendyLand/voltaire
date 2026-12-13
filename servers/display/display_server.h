@@ -2054,118 +2054,20 @@ enum AccessibilityScrollHint {
 
 }; // namespace AccessibilityServerEnums
 
-class AccessibilityServerDriver
-{
-public:
-	virtual bool is_supported() const { return false; }
-
-	virtual bool window_create(DisplayServerEnums::WindowID p_window_id, void* p_handle) { return true; }
-	virtual void window_destroy(DisplayServerEnums::WindowID p_window_id) {}
-
-	virtual RID create_element(DisplayServerEnums::WindowID p_window_id,
-		AccessibilityServerEnums::AccessibilityRole p_role) { return RID(); }
-	virtual RID create_sub_element(const RID& p_parent_rid,
-		AccessibilityServerEnums::AccessibilityRole p_role, int p_insert_pos = -1) { return RID(); }
-	virtual RID create_sub_text_edit_elements(const RID& p_parent_rid, const RID& p_shaped_text,
-		float p_min_height, int p_insert_pos = -1, bool p_is_last_line = false) { return RID(); }
-	virtual bool has_element(const RID& p_id) const { return false; }
-	virtual void free_element(const RID& p_id) {}
-
-	virtual RID get_window_root(DisplayServerEnums::WindowID p_window_id) const { return RID(); }
-	virtual void update_set_focus(const RID& p_id) {}
-
-	virtual void set_window_rect(DisplayServerEnums::WindowID p_window_id, const Rect2& p_rect_out,
-		const Rect2& p_rect_in) {}
-	virtual void set_window_focused(DisplayServerEnums::WindowID p_window_id, bool p_focused) {}
-	virtual void window_activation_completed(DisplayServerEnums::WindowID p_window_id) {}
-	virtual void window_deactivation_completed(DisplayServerEnums::WindowID p_window_id) {}
-
-	virtual void update_set_role(
-		const RID& p_id, AccessibilityServerEnums::AccessibilityRole p_role) {}
-	virtual void update_set_name(const RID& p_id, const String& p_name) {}
-	virtual void update_set_braille_label(const RID& p_id, const String& p_name) {}
-	virtual void update_set_braille_role_description(
-		const RID& p_id, const String& p_description) {}
-	virtual void update_set_extra_info(const RID& p_id, const String& p_name_extra_info) {}
-	virtual void update_set_description(const RID& p_id, const String& p_description) {}
-	virtual void update_set_value(const RID& p_id, const String& p_value) {}
-	virtual void update_set_tooltip(const RID& p_id, const String& p_tooltip) {}
-	virtual void update_set_bounds(const RID& p_id, const Rect2& p_rect) {}
-	virtual void update_set_transform(const RID& p_id, const Transform2D& p_transform) {}
-	virtual void update_add_child(const RID& p_id, const RID& p_child_id) {}
-	virtual void update_add_related_controls(const RID& p_id, const RID& p_related_id) {}
-	virtual void update_add_related_details(const RID& p_id, const RID& p_related_id) {}
-	virtual void update_add_related_described_by(const RID& p_id, const RID& p_related_id) {}
-	virtual void update_add_related_flow_to(const RID& p_id, const RID& p_related_id) {}
-	virtual void update_add_related_labeled_by(const RID& p_id, const RID& p_related_id) {}
-	virtual void update_add_related_radio_group(const RID& p_id, const RID& p_related_id) {}
-	virtual void update_set_active_descendant(const RID& p_id, const RID& p_other_id) {}
-	virtual void update_set_next_on_line(const RID& p_id, const RID& p_other_id) {}
-	virtual void update_set_previous_on_line(const RID& p_id, const RID& p_other_id) {}
-	virtual void update_set_member_of(const RID& p_id, const RID& p_group_id) {}
-	virtual void update_set_in_page_link_target(const RID& p_id, const RID& p_other_id) {}
-	virtual void update_set_error_message(const RID& p_id, const RID& p_other_id) {}
-	virtual void update_set_live(
-		const RID& p_id, AccessibilityServerEnums::AccessibilityLiveMode p_live) {}
-	virtual void update_add_custom_action(
-		const RID& p_id, int p_action_id, const String& p_action_description) {}
-	virtual void update_set_table_row_count(const RID& p_id, int p_count) {}
-	virtual void update_set_table_column_count(const RID& p_id, int p_count) {}
-	virtual void update_set_table_row_index(const RID& p_id, int p_index) {}
-	virtual void update_set_table_column_index(const RID& p_id, int p_index) {}
-	virtual void update_set_table_cell_position(
-		const RID& p_id, int p_row_index, int p_column_index) {}
-	virtual void update_set_table_cell_span(const RID& p_id, int p_row_span, int p_column_span) {}
-	virtual void update_set_list_item_count(const RID& p_id, int p_size) {}
-	virtual void update_set_list_item_index(const RID& p_id, int p_index) {}
-	virtual void update_set_list_item_level(const RID& p_id, int p_level) {}
-	virtual void update_set_list_item_selected(const RID& p_id, bool p_selected) {}
-	virtual void update_set_list_item_expanded(const RID& p_id, bool p_expanded) {}
-	virtual void update_set_popup_type(
-		const RID& p_id, AccessibilityServerEnums::AccessibilityPopupType p_popup) {}
-	virtual void update_set_checked(const RID& p_id, bool p_checekd) {}
-	virtual void update_set_num_value(const RID& p_id, double p_position) {}
-	virtual void update_set_num_range(const RID& p_id, double p_min, double p_max) {}
-	virtual void update_set_num_step(const RID& p_id, double p_step) {}
-	virtual void update_set_num_jump(const RID& p_id, double p_jump) {}
-	virtual void update_set_scroll_x(const RID& p_id, double p_position) {}
-	virtual void update_set_scroll_x_range(const RID& p_id, double p_min, double p_max) {}
-	virtual void update_set_scroll_y(const RID& p_id, double p_position) {}
-	virtual void update_set_scroll_y_range(const RID& p_id, double p_min, double p_max) {}
-	virtual void update_set_text_decorations(const RID& p_id, bool p_underline,
-		bool p_strikethrough, bool p_overline, const Color& p_color) {}
-	virtual void update_set_text_align(const RID& p_id, HorizontalAlignment p_align) {}
-	virtual void update_set_text_selection(const RID& p_id, const RID& p_text_start_id,
-		int p_start_char, const RID& p_text_end_id, int p_end_char) {}
-	virtual void update_set_flag(
-		const RID& p_id, AccessibilityServerEnums::AccessibilityFlags p_flag, bool p_value) {}
-	virtual void update_set_classname(const RID& p_id, const String& p_classname) {}
-	virtual void update_set_placeholder(const RID& p_id, const String& p_placeholder) {}
-	virtual void update_set_language(const RID& p_id, const String& p_language) {}
-	virtual void update_set_text_orientation(const RID& p_id, bool p_vertical) {}
-	virtual void update_set_list_orientation(const RID& p_id, bool p_vertical) {}
-	virtual void update_set_shortcut(const RID& p_id, const String& p_shortcut) {}
-	virtual void update_set_url(const RID& p_id, const String& p_url) {}
-	virtual void update_set_role_description(const RID& p_id, const String& p_description) {}
-	virtual void update_set_state_description(const RID& p_id, const String& p_description) {}
-	virtual void update_set_color_value(const RID& p_id, const Color& p_color) {}
-	virtual void update_set_background_color(const RID& p_id, const Color& p_color) {}
-	virtual void update_set_foreground_color(const RID& p_id, const Color& p_color) {}
-
-	static AccessibilityServerDriver* create_dummy(Error& r_error) { r_error = OK; return memnew(AccessibilityServerDriver); }
-	AccessibilityServerDriver();
-	virtual ~AccessibilityServerDriver();
-};
-
+/**
+ * Plain C-style accessibility server state & API (replaces AccessibilityServerDriver /
+ * AccessibilityServerAccessKit 77-method virtual inheritance hierarchy).
+ */
 namespace AccessibilityServer
 {
+	struct AccessibilityKitState;
 
-	void _bind_driver(AccessibilityServerDriver* p_driver);
-	void _unbind_driver(AccessibilityServerDriver* p_driver);
+	typedef AccessibilityKitState* (*CreateFunction)(Error& r_error);
+	typedef void (*DestroyFunction)(AccessibilityKitState* p_state);
 
-	typedef AccessibilityServerDriver* (*CreateFunction)(Error& r_error);
-
-	inline AccessibilityServerDriver* driver = nullptr;
+	inline bool active = false;
+	inline AccessibilityKitState* kit_state = nullptr;
+	inline DestroyFunction destroy_func = nullptr;
 	inline AccessibilityServerEnums::AccessibilityMode accessibility_mode =
 		AccessibilityServerEnums::AccessibilityMode::ACCESSIBILITY_AUTO;
 
@@ -2174,25 +2076,26 @@ namespace AccessibilityServer
 		MAX_SERVERS = 64
 	};
 
-	inline Pair<const char*, CreateFunction> server_create_functions[MAX_SERVERS] = {{"dummy", &AccessibilityServerDriver::create_dummy}};
+	inline AccessibilityKitState* create_dummy(Error& r_error)
+	{
+		r_error = OK;
+		return nullptr;
+	}
+
+	inline Pair<const char*, CreateFunction> server_create_functions[MAX_SERVERS] = {
+		{"dummy", &create_dummy}
+	};
 	inline int server_create_count = 1;
-	void register_create_function(const char* p_name, CreateFunction p_function);
+
+	void register_create_function(
+		const char* p_name, CreateFunction p_function, DestroyFunction p_destroy = nullptr);
 	int get_create_function_count();
 	const char* get_create_function_name(int p_index);
-	AccessibilityServerDriver* create(int p_index, Error& r_error);
+	bool create(int p_index, Error& r_error);
 	void finalize();
-	_FORCE_INLINE_ bool is_initialized()
-	{
-		return driver != nullptr;
-	}
-	_FORCE_INLINE_ AccessibilityServerDriver* get_driver()
-	{
-		return driver;
-	}
-	template <typename T> _FORCE_INLINE_ T* driver_as()
-	{
-		return dynamic_cast<T*>(driver);
-	}
+
+	_FORCE_INLINE_ bool is_initialized() { return active; }
+	_FORCE_INLINE_ AccessibilityKitState* get_kit_state() { return kit_state; }
 
 	_FORCE_INLINE_ AccessibilityServerEnums::AccessibilityMode get_mode()
 	{
@@ -2791,7 +2694,6 @@ void AudioFilterSW::Processor::process_one_interp(float &p_sample) {
 
 class AudioSample;
 class AudioStream;
-class AudioStreamWAV;
 class AudioStreamPlayback;
 class AudioSamplePlayback;
 
@@ -3522,111 +3424,37 @@ public:
 
 ///////////
 
-class AudioStreamPlayback : public RefCounted
+#include <thirdparty/misc/qoa.h>
+
+class OggPacketSequence;
+
+/*
+ * Plain C-style tagged audio stream resource data type (replaces AudioStream /
+ * AudioStreamGenerator / AudioStreamPolyphonic / AudioStreamWAV / AudioStreamMP3 /
+ * AudioStreamOggVorbis / AudioStreamInteractive virtual inheritance hierarchy).
+ */
+class AudioStream final : public Resource
 {
-	enum
+public:
+	enum Kind
 	{
-		FP_BITS = 16, // fixed point used for resampling
-		FP_LEN = (1 << FP_BITS),
-		FP_MASK = FP_LEN - 1,
-		INTERNAL_BUFFER_LEN = 128, // 128 warrants 3ms positional jitter at much at 44100hz
-		CUBIC_INTERP_HISTORY = 4
+		KIND_EMPTY,
+		KIND_GENERATOR,
+		KIND_POLYPHONIC,
+		KIND_WAV,
+		KIND_MP3,
+		KIND_OGG_VORBIS,
+		KIND_INTERACTIVE,
 	};
 
-	AudioFrame internal_buffer[INTERNAL_BUFFER_LEN + CUBIC_INTERP_HISTORY];
-	unsigned int internal_buffer_end = -1;
-	uint64_t mix_offset = 0;
-
-protected:
-	PackedVector2Array _mix_audio_bind(float p_rate_scale, int p_frames);
-
-	void begin_resample();
-	virtual int _mix_internal(AudioFrame* p_buffer, int p_frames);
-	virtual float get_stream_sampling_rate();
-
-public:
-	virtual void start(double p_from_pos = 0.0);
-	virtual void stop();
-	virtual bool is_playing() const;
-
-	virtual int get_loop_count() const; // times it looped
-
-	virtual double get_playback_position() const;
-	virtual void seek(double p_time);
-
-	virtual void tag_used_streams();
-
-	virtual int mix(AudioFrame* p_buffer, float p_rate_scale, int p_frames);
-	virtual float get_stream_sampling_rate() const;
-
-	virtual void set_is_sample(bool p_is_sample) {}
-
-	virtual bool get_is_sample() const { return false; }
-
-	virtual Ref<AudioSamplePlayback> get_sample_playback() const;
-
-	virtual void set_sample_playback(const Ref<AudioSamplePlayback>& p_playback) {}
-
-	AudioStreamPlayback();
-	~AudioStreamPlayback();
-
-	Vector<AudioFrame> mix_audio(float p_rate_scale, int p_frames);
-	void start_playback(double p_from_pos = 0.0);
-	void stop_playback();
-	void seek_playback(double p_time);
-};
-
-using AudioStreamPlaybackResampled = AudioStreamPlayback;
-
-class AudioStream : public Resource
-{
-	enum
-	{
-		MAX_TAGGED_OFFSETS = 8
-	};
-
-	uint64_t tagged_frame = 0;
-	uint64_t offset_count = 0;
-	float tagged_offsets[MAX_TAGGED_OFFSETS];
-
-public:
-	virtual Ref<AudioStreamPlayback> instantiate_playback();
-
-	virtual double get_bpm() const;
-	virtual bool has_loop() const;
-	virtual int get_bar_beats() const;
-	virtual int get_beat_count() const;
-
-	virtual double get_length() const;
-	virtual bool is_monophonic() const;
-	virtual String get_stream_name() const;
-
-	void tag_used(float p_offset);
-	uint64_t get_tagged_frame() const;
-	uint32_t get_tagged_frame_count() const;
-	float get_tagged_frame_offset(int p_index) const;
-
-	virtual bool can_be_sampled() const { return false; }
-
-	virtual Ref<AudioSample> generate_sample() const;
-
-	virtual bool is_meta_stream() const { return false; }
-};
-
-// Generator / Microphone
-
-class AudioStreamGeneratorPlayback;
-
-class AudioStreamGenerator final : public AudioStream
-{
-public:
+	// KIND_GENERATOR enums
 	enum SourceMode
 	{
 		SOURCE_BUFFER,
 		SOURCE_MICROPHONE,
 	};
 
-	enum AudioStreamGeneratorMixRate
+	enum GeneratorMixRate
 	{
 		MIX_RATE_OUTPUT,
 		MIX_RATE_INPUT,
@@ -3634,304 +3462,22 @@ public:
 		MIX_RATE_MAX,
 	};
 
-private:
-	friend class AudioStreamGeneratorPlayback;
-
-	SourceMode source_mode = SOURCE_BUFFER;
-	AudioStreamGeneratorMixRate mix_rate_mode = MIX_RATE_CUSTOM;
-	float mix_rate = 44100;
-	float buffer_len = 0.5;
-	HashSet<AudioStreamGeneratorPlayback*> playbacks;
-
-public:
-	void set_source_mode(SourceMode p_mode);
-	SourceMode get_source_mode() const;
-
-	float _get_target_rate() const;
-
-	void set_mix_rate(float p_mix_rate);
-	float get_mix_rate() const;
-
-	void set_mix_rate_mode(AudioStreamGeneratorMixRate p_mix_rate_mode);
-	AudioStreamGeneratorMixRate get_mix_rate_mode() const;
-
-	void set_buffer_length(float p_seconds);
-	float get_buffer_length() const;
-
-	virtual Ref<AudioStreamPlayback> instantiate_playback() override;
-
-	virtual double get_length() const override;
-	virtual bool is_monophonic() const override;
-
-	AudioStreamGenerator() = default;
-};
-
-class AudioStreamGeneratorPlayback final : public AudioStreamPlaybackResampled
-{
-	friend class AudioStreamGenerator;
-
-	Ref<AudioStreamGenerator> generator;
-	RingBuffer<AudioFrame> buffer;
-	int skips = 0;
-	bool active = false;
-	bool using_microphone = false;
-	float mixed = 0;
-	unsigned int input_ofs = 0;
-
-protected:
-	virtual int _mix_internal(AudioFrame* p_buffer, int p_frames) override;
-	virtual float get_stream_sampling_rate() override;
-
-public:
-	virtual int mix(AudioFrame* p_buffer, float p_rate_scale, int p_frames) override;
-
-	virtual void start(double p_from_pos = 0.0) override;
-	virtual void stop() override;
-	virtual bool is_playing() const override;
-
-	virtual int get_loop_count() const override;
-
-	virtual double get_playback_position() const override;
-	virtual void seek(double p_time) override;
-
-	bool push_frame(const Vector2& p_frame);
-	bool can_push_buffer(int p_frames) const;
-	bool push_buffer(const PackedVector2Array& p_frames);
-	int get_frames_available() const;
-	int get_skips() const;
-
-	virtual void tag_used_streams() override;
-
-	void clear_buffer();
-
-	AudioStreamGeneratorPlayback();
-	~AudioStreamGeneratorPlayback();
-};
-
-// Polyphonic / Randomizer
-
-class AudioStreamPlaybackPolyphonic;
-
-class AudioStreamPolyphonic final : public AudioStream
-{
-public:
-	enum Mode
+	// KIND_POLYPHONIC enums
+	enum PolyphonicMode
 	{
 		MODE_POLYPHONIC,
 		MODE_RANDOMIZER,
 	};
 
-	enum PlaybackMode
+	enum RandomizerPlaybackMode
 	{
 		PLAYBACK_RANDOM_NO_REPEATS,
 		PLAYBACK_RANDOM,
 		PLAYBACK_SEQUENTIAL,
 	};
 
-private:
-	friend class AudioStreamPlaybackPolyphonic;
-
-	using PoolEntry = Pair<Ref<AudioStream>, float>;
-
-	Mode mode = MODE_POLYPHONIC;
-
-	// Polyphonic state
-	int polyphony = 32;
-	AudioServer::PlaybackType playback_type = AudioServer::PlaybackType::PLAYBACK_TYPE_DEFAULT;
-
-	// Randomizer state
-	HashSet<AudioStreamPlaybackPolyphonic*> playbacks;
-	Vector<PoolEntry> audio_stream_pool;
-	float random_pitch_scale = 1.0f;
-	float random_volume_offset_db = 0.0f;
-	Ref<AudioStream> last_playback;
-	PlaybackMode playback_mode = PLAYBACK_RANDOM_NO_REPEATS;
-
-	Ref<AudioStreamPlayback> instance_playback_random();
-	Ref<AudioStreamPlayback> instance_playback_no_repeats();
-	Ref<AudioStreamPlayback> instance_playback_sequential();
-
-public:
-	void set_mode(Mode p_mode);
-	Mode get_mode() const;
-
-	// Polyphonic API
-	void set_polyphony(int p_voices);
-	int get_polyphony() const;
-
-	// Randomizer API
-	void add_stream(int p_index, Ref<AudioStream> p_stream, float p_weight = 1.0);
-	void move_stream(int p_index_from, int p_index_to);
-	void remove_stream(int p_index);
-
-	void set_stream(int p_index, Ref<AudioStream> p_stream);
-	Ref<AudioStream> get_stream(int p_index) const;
-	void set_stream_probability_weight(int p_index, float p_weight);
-	float get_stream_probability_weight(int p_index) const;
-
-	void set_streams_count(int p_count);
-	int get_streams_count() const;
-
-	void set_random_pitch_semitones(float p_pitch_semitones);
-	float get_random_pitch_semitones() const;
-
-	void set_random_pitch(float p_pitch_scale);
-	float get_random_pitch() const;
-
-	void set_random_volume_offset_db(float p_volume_offset_db);
-	float get_random_volume_offset_db() const;
-
-	void set_playback_mode(PlaybackMode p_playback_mode);
-	PlaybackMode get_playback_mode() const;
-
-	// AudioStream overrides
-	virtual Ref<AudioStreamPlayback> instantiate_playback() override;
-	virtual double get_length() const override;
-	virtual bool is_monophonic() const override;
-	virtual bool is_meta_stream() const override { return true; }
-
-	AudioStreamPolyphonic();
-};
-
-class AudioStreamPlaybackPolyphonic final : public AudioStreamPlayback
-{
-	friend class AudioStreamPolyphonic;
-
-	constexpr static uint32_t INTERNAL_BUFFER_LEN = 128;
-
-	struct Stream
-	{
-		SafeFlag active;
-		SafeFlag pending_play;
-		SafeFlag finish_request;
-		float play_offset = 0;
-		float pitch_scale = 1.0;
-		Ref<AudioStream> stream;
-		Ref<AudioStreamPlayback> stream_playback;
-		float prev_volume_db = 0;
-		float volume_db = 0;
-		uint32_t id = 0;
-
-		Stream() : active(false), pending_play(false), finish_request(false) {}
-	};
-
-	AudioStreamPolyphonic::Mode mode = AudioStreamPolyphonic::MODE_POLYPHONIC;
-	Ref<AudioStreamPolyphonic> parent_stream;
-
-	// Polyphonic state
-	LocalVector<Stream> streams;
-	AudioFrame internal_buffer[INTERNAL_BUFFER_LEN];
-	bool active = false;
-	uint32_t id_counter = 1;
-	bool _is_sample = false;
-	Ref<AudioSamplePlayback> sample_playback;
-
-	// Randomizer state
-	Ref<AudioStreamPlayback> randomizer_playback;
-	Ref<AudioStreamPlayback> randomizer_playing;
-	float pitch_scale = 1.0f;
-	float volume_scale = 1.0f;
-
-	_FORCE_INLINE_ Stream* _find_stream(int64_t p_id);
-	_FORCE_INLINE_ const Stream* _find_stream(int64_t p_id) const;
-
-public:
-	typedef int64_t ID;
-
-	enum
-	{
-		INVALID_ID = -1
-	};
-
-	virtual void start(double p_from_pos = 0.0) override;
-	virtual void stop() override;
-	virtual bool is_playing() const override;
-
-	virtual int get_loop_count() const override;
-
-	virtual double get_playback_position() const override;
-	virtual void seek(double p_time) override;
-
-	virtual void tag_used_streams() override;
-
-	virtual int mix(AudioFrame* p_buffer, float p_rate_scale, int p_frames) override;
-
-	ID play_stream(const Ref<AudioStream>& p_stream, float p_from_offset = 0, float p_volume_db = 0,
-		float p_pitch_scale = 1.0,
-		AudioServer::PlaybackType p_playback_type =
-			AudioServer::PlaybackType::PLAYBACK_TYPE_DEFAULT,
-		const String& p_bus = "Master");
-	void set_stream_volume(ID p_stream_id, float p_volume_db);
-	void set_stream_pitch_scale(ID p_stream_id, float p_pitch_scale);
-	bool is_stream_playing(ID p_stream_id) const;
-	void stop_stream(ID p_stream_id);
-
-	virtual void set_is_sample(bool p_is_sample) override;
-	virtual bool get_is_sample() const override;
-	virtual Ref<AudioSamplePlayback> get_sample_playback() const override;
-	virtual void set_sample_playback(const Ref<AudioSamplePlayback>& p_playback) override;
-
-	AudioStreamPlaybackPolyphonic();
-	~AudioStreamPlaybackPolyphonic();
-};
-
-#include <thirdparty/misc/qoa.h>
-
-class AudioStreamWAV;
-
-class AudioStreamPlaybackWAV : public AudioStreamPlaybackResampled
-{
-	int16_t ima_step_index[2] = {};
-	int32_t ima_predictor[2] = {};
-	int16_t ima_loop_step_index[2] = {};
-	int32_t ima_loop_predictor[2] = {};
-	int32_t ima_last_nibble[2] = {};
-	int32_t ima_loop_pos[2] = {};
-	int32_t ima_window_ofs[2] = {};
-	qoa_desc qoa_desc_val = {};
-	uint64_t qoa_data_ofs = 0;
-	uint32_t qoa_frame_len = 0;
-	TightLocalVector<int16_t> qoa_dec;
-
-	int64_t offset = 0;
-	int8_t sign = 1;
-	bool active = false;
-	friend class AudioStreamWAV;
-	Ref<AudioStreamWAV> base;
-
-	template <typename Depth, bool is_stereo, bool is_ima_adpcm, bool is_qoa>
-	void decode_samples(const Depth* p_src, AudioFrame* p_dst, int64_t& p_offset,
-		int8_t& p_increment, uint32_t p_amount);
-
-	bool _is_sample = false;
-	Ref<AudioSamplePlayback> sample_playback;
-
-protected:
-	virtual int _mix_internal(AudioFrame* p_buffer, int p_frames) override;
-	virtual float get_stream_sampling_rate() override;
-
-public:
-	virtual void start(double p_from_pos = 0.0) override;
-	virtual void stop() override;
-	virtual bool is_playing() const override;
-
-	virtual int get_loop_count() const override; // times it looped
-
-	virtual double get_playback_position() const override;
-	virtual void seek(double p_time) override;
-
-	virtual void tag_used_streams() override;
-
-	virtual void set_is_sample(bool p_is_sample) override;
-	virtual bool get_is_sample() const override;
-	virtual Ref<AudioSamplePlayback> get_sample_playback() const override;
-	virtual void set_sample_playback(const Ref<AudioSamplePlayback>& p_playback) override;
-};
-
-class AudioStreamWAV : public AudioStream
-{
-public:
-	enum Format
+	// KIND_WAV enums
+	enum WAVFormat
 	{
 		FORMAT_8_BITS,
 		FORMAT_16_BITS,
@@ -3939,61 +3485,278 @@ public:
 		FORMAT_QOA,
 	};
 
-	// Keep the ResourceImporterWAV `edit/loop_mode` enum hint in sync with these options.
-	enum LoopMode
+	enum WAVLoopMode
 	{
 		LOOP_DISABLED,
 		LOOP_FORWARD,
 		LOOP_PINGPONG,
-		LOOP_BACKWARD
+		LOOP_BACKWARD,
 	};
 
+	// KIND_INTERACTIVE enums
+	enum InteractiveMode
+	{
+		MODE_CLIPS,
+		MODE_PLAYLIST,
+		MODE_SYNCHRONIZED,
+	};
+
+	enum TransitionFromTime
+	{
+		TRANSITION_FROM_TIME_IMMEDIATE,
+		TRANSITION_FROM_TIME_NEXT_BEAT,
+		TRANSITION_FROM_TIME_NEXT_BAR,
+		TRANSITION_FROM_TIME_END,
+		TRANSITION_FROM_TIME_MAX,
+	};
+
+	enum TransitionToTime
+	{
+		TRANSITION_TO_TIME_SAME_POSITION,
+		TRANSITION_TO_TIME_START,
+		TRANSITION_TO_TIME_PREVIOUS_POSITION,
+		TRANSITION_TO_TIME_MAX,
+	};
+
+	enum FadeMode
+	{
+		FADE_DISABLED,
+		FADE_IN,
+		FADE_OUT,
+		FADE_CROSS,
+		FADE_AUTOMATIC,
+		FADE_MAX,
+	};
+
+	enum AutoAdvanceMode
+	{
+		AUTO_ADVANCE_DISABLED,
+		AUTO_ADVANCE_ENABLED,
+		AUTO_ADVANCE_RETURN_TO_HOLD,
+	};
+
+	enum
+	{
+		CLIP_ANY = -1,
+		MAX_TAGGED_OFFSETS = 8,
+	};
+
+	/* Procedural ring-buffer or live microphone stream configuration (KIND_GENERATOR). */
+	struct GeneratorData
+	{
+		SourceMode source_mode = SOURCE_BUFFER;
+		GeneratorMixRate mix_rate_mode = MIX_RATE_CUSTOM;
+		float mix_rate = 44100.0f;
+		float buffer_len = 0.5f;
+		HashSet<AudioStreamPlayback*> playbacks;
+	};
+
+	/* Polyphonic multi-voice mixer and weighted randomizer stream pool data (KIND_POLYPHONIC). */
+	struct PolyphonicData
+	{
+		using PoolEntry = Pair<Ref<AudioStream>, float>;
+
+		PolyphonicMode mode = MODE_POLYPHONIC;
+		int polyphony = 32;
+		AudioServer::PlaybackType playback_type = AudioServer::PlaybackType::PLAYBACK_TYPE_DEFAULT;
+		HashSet<AudioStreamPlayback*> playbacks;
+		Vector<PoolEntry> audio_stream_pool;
+		float random_pitch_scale = 1.0f;
+		float random_volume_offset_db = 0.0f;
+		Ref<AudioStream> last_playback;
+		RandomizerPlaybackMode playback_mode = PLAYBACK_RANDOM_NO_REPEATS;
+	};
+
+	/* Raw PCM / IMA-ADPCM / QOA wave sample buffer and loop range data (KIND_WAV). */
+	struct WAVData
+	{
+		WAVFormat format = FORMAT_8_BITS;
+		WAVLoopMode loop_mode = LOOP_DISABLED;
+		bool stereo = false;
+		int64_t loop_begin = 0;
+		int64_t loop_end = 0;
+		uint32_t mix_rate = 44100;
+		TightLocalVector<uint8_t, uint64_t> data;
+	};
+
+	/* Opaque MP3 / Ogg Vorbis compressed stream payload & beat metadata (KIND_MP3, KIND_OGG_VORBIS). */
+	struct CompressedData;
+
+	/* Opaque interactive clips, transitions, playlist & synchronized stream data (KIND_INTERACTIVE). */
+	struct InteractiveData;
+
 private:
-	friend class AudioStreamPlaybackWAV;
+	friend class AudioStreamPlayback;
 
-	Format format = FORMAT_8_BITS;
-	LoopMode loop_mode = LOOP_DISABLED;
-	bool stereo = false;
-	int64_t loop_begin = 0;
-	int64_t loop_end = 0;
-	uint32_t mix_rate = 44100;
-	TightLocalVector<uint8_t, uint64_t> data;
+	Kind kind = KIND_EMPTY;
 
-protected:
+	uint64_t tagged_frame = 0;
+	uint64_t offset_count = 0;
+	float tagged_offsets[MAX_TAGGED_OFFSETS] = {};
+
+	GeneratorData* gen_data = nullptr;
+	PolyphonicData* poly_data = nullptr;
+	WAVData* wav_data = nullptr;
+	CompressedData* comp_data = nullptr;
+	InteractiveData* inter_data = nullptr;
+
+	Ref<AudioStreamPlayback> _instance_playback_random();
+	Ref<AudioStreamPlayback> _instance_playback_no_repeats();
+	Ref<AudioStreamPlayback> _instance_playback_sequential();
+
+	void _init_interactive_data();
+	void _free_interactive_data();
+	void _set_interactive_loop(bool p_loop);
+	Ref<AudioStreamPlayback> _instantiate_interactive_playback();
+	double _get_interactive_bpm() const;
+	int _get_interactive_beat_count() const;
+	int _get_interactive_bar_beats() const;
+	bool _has_interactive_loop() const;
+	double _get_interactive_length() const;
+
+	void _init_compressed_data();
+	void _free_compressed_data();
+	Ref<AudioStreamPlayback> _instantiate_compressed_playback();
+	void _set_mp3_data(const Vector<uint8_t>& p_data);
+	Vector<uint8_t> _get_mp3_data() const;
+	void _set_compressed_loop(bool p_enable);
+	double _get_compressed_bpm() const;
+	bool _has_compressed_loop() const;
+	int _get_compressed_bar_beats() const;
+	int _get_compressed_beat_count() const;
+	double _get_compressed_length() const;
 
 public:
-	void set_format(Format p_format);
-	Format get_format() const;
+	Kind get_kind() const { return kind; }
 
-	void set_loop_mode(LoopMode p_loop_mode);
-	LoopMode get_loop_mode() const;
+	Ref<AudioStreamPlayback> instantiate_playback();
 
-	void set_loop_begin(int p_frame);
-	int get_loop_begin() const;
+	double get_bpm() const;
+	bool has_loop() const;
+	int get_bar_beats() const;
+	int get_beat_count() const;
 
-	void set_loop_end(int p_frame);
-	int get_loop_end() const;
+	double get_length() const;
+	bool is_monophonic() const;
+	String get_stream_name() const;
 
-	void set_mix_rate(int p_hz);
-	int get_mix_rate() const;
+	void tag_used(float p_offset);
+	uint64_t get_tagged_frame() const;
+	uint32_t get_tagged_frame_count() const;
+	float get_tagged_frame_offset(int p_index) const;
 
-	void set_stereo(bool p_enable);
-	bool is_stereo() const;
+	bool can_be_sampled() const;
+	Ref<AudioSample> generate_sample() const;
+	bool is_meta_stream() const;
 
-	virtual double get_length() const override; // if supported, otherwise return 0
-
-	virtual bool is_monophonic() const override;
-
+	// Shared / cross-kind setters & getters (WAV / Generator / MP3 / Ogg / Interactive)
+	void set_mix_rate(float p_mix_rate);
+	float get_mix_rate() const;
 	void set_data(const Vector<uint8_t>& p_data);
 	Vector<uint8_t> get_data() const;
+	void set_loop(bool p_enable);
 
+	// KIND_GENERATOR API
+	void set_source_mode(SourceMode p_mode);
+	SourceMode get_source_mode() const;
+	float _get_target_rate() const;
+	void set_mix_rate_mode(GeneratorMixRate p_mix_rate_mode);
+	GeneratorMixRate get_mix_rate_mode() const;
+	void set_buffer_length(float p_seconds);
+	float get_buffer_length() const;
+
+	// KIND_POLYPHONIC API
+	void set_polyphonic_mode(PolyphonicMode p_mode);
+	PolyphonicMode get_polyphonic_mode() const;
+	void set_polyphony(int p_voices);
+	int get_polyphony() const;
+	void add_stream(int p_index, Ref<AudioStream> p_stream, float p_weight = 1.0f);
+	void move_stream(int p_index_from, int p_index_to);
+	void remove_stream(int p_index);
+	void set_stream(int p_index, Ref<AudioStream> p_stream);
+	Ref<AudioStream> get_stream(int p_index) const;
+	void set_stream_probability_weight(int p_index, float p_weight);
+	float get_stream_probability_weight(int p_index) const;
+	void set_streams_count(int p_count);
+	int get_streams_count() const;
+	void set_random_pitch_semitones(float p_pitch_semitones);
+	float get_random_pitch_semitones() const;
+	void set_random_pitch(float p_pitch_scale);
+	float get_random_pitch() const;
+	void set_random_volume_offset_db(float p_volume_offset_db);
+	float get_random_volume_offset_db() const;
+	void set_playback_mode(RandomizerPlaybackMode p_playback_mode);
+	RandomizerPlaybackMode get_playback_mode() const;
+
+	// KIND_WAV API
+	void set_format(WAVFormat p_format);
+	WAVFormat get_format() const;
+	void set_loop_mode(WAVLoopMode p_loop_mode);
+	WAVLoopMode get_loop_mode() const;
+	void set_loop_begin(int p_frame);
+	int get_loop_begin() const;
+	void set_loop_end(int p_frame);
+	int get_loop_end() const;
+	void set_stereo(bool p_enable);
+	bool is_stereo() const;
 	Error save_to_wav(const String& p_path);
 
-	virtual Ref<AudioStreamPlayback> instantiate_playback() override;
+	// KIND_MP3 / KIND_OGG_VORBIS API
+	static Ref<AudioStream> load_mp3_from_buffer(const Vector<uint8_t>& p_stream_data);
+	static Ref<AudioStream> load_mp3_from_file(const String& p_path);
+	static Ref<AudioStream> load_ogg_vorbis_from_buffer(const Vector<uint8_t>& p_stream_data);
+	static Ref<AudioStream> load_ogg_vorbis_from_file(const String& p_path);
+	void set_loop_offset(double p_seconds);
+	double get_loop_offset() const;
+	void set_bpm(double p_bpm);
+	void set_beat_count(int p_beat_count);
+	void set_bar_beats(int p_bar_beats);
+	void set_packet_sequence(Ref<OggPacketSequence> p_packet_sequence);
+	Ref<OggPacketSequence> get_packet_sequence() const;
 
-	virtual bool can_be_sampled() const override { return true; }
-
-	virtual Ref<AudioSample> generate_sample() const override;
+	// KIND_INTERACTIVE API
+	void set_interactive_mode(InteractiveMode p_mode);
+	InteractiveMode get_interactive_mode() const;
+	void set_clip_count(int p_count);
+	int get_clip_count() const;
+	void set_initial_clip(int p_clip);
+	int get_initial_clip() const;
+	void set_clip_name(int p_clip, const String& p_name);
+	String get_clip_name(int p_clip) const;
+	void set_clip_stream(int p_clip, const Ref<AudioStream>& p_stream);
+	Ref<AudioStream> get_clip_stream(int p_clip) const;
+	void set_clip_auto_advance(int p_clip, AutoAdvanceMode p_mode);
+	AutoAdvanceMode get_clip_auto_advance(int p_clip) const;
+	void set_clip_auto_advance_next_clip(int p_clip, int p_index);
+	int get_clip_auto_advance_next_clip(int p_clip) const;
+	void add_transition(int p_from_clip, int p_to_clip, TransitionFromTime p_from_time,
+		TransitionToTime p_to_time, FadeMode p_fade_mode, float p_fade_beats,
+		bool p_use_filler_flip = false, int p_filler_clip = -1, bool p_hold_previous = false);
+	TransitionFromTime get_transition_from_time(int p_from_clip, int p_to_clip) const;
+	TransitionToTime get_transition_to_time(int p_from_clip, int p_to_clip) const;
+	FadeMode get_transition_fade_mode(int p_from_clip, int p_to_clip) const;
+	float get_transition_fade_beats(int p_from_clip, int p_to_clip) const;
+	bool is_transition_using_filler_clip(int p_from_clip, int p_to_clip) const;
+	int get_transition_filler_clip(int p_from_clip, int p_to_clip) const;
+	bool is_transition_holding_previous(int p_from_clip, int p_to_clip) const;
+	bool has_transition(int p_from_clip, int p_to_clip) const;
+	void erase_transition(int p_from_clip, int p_to_clip);
+	PackedInt32Array get_transition_list() const;
+	void set_stream_count(int p_count);
+	int get_stream_count() const;
+	void set_fade_time(float p_time);
+	float get_fade_time() const;
+	void set_shuffle(bool p_shuffle);
+	bool get_shuffle() const;
+	void set_list_stream(int p_stream_index, Ref<AudioStream> p_stream);
+	Ref<AudioStream> get_list_stream(int p_stream_index) const;
+	void set_sync_stream(int p_stream_index, Ref<AudioStream> p_stream);
+	Ref<AudioStream> get_sync_stream(int p_stream_index) const;
+	void set_sync_stream_volume(int p_stream_index, float p_db);
+	float get_sync_stream_volume(int p_stream_index) const;
+#ifdef TOOLS_ENABLED
+	String _get_streams_hint() const;
+#endif
 
 	static void _compress_ima_adpcm(const Vector<float>& p_data, Vector<uint8_t>& r_dst_data)
 	{
@@ -4020,28 +3783,17 @@ public:
 		uint8_t* out = w;
 		const float* in = p_data.ptr();
 
-		// Initial value is zero.
 		*(out++) = 0;
 		*(out++) = 0;
-		// Table index initial value.
 		*(out++) = 0;
-		// Unused.
 		*(out++) = 0;
 
 		for (i = 0; i < datalen; i++) {
 			int step, diff, vpdiff, mask;
 			uint8_t nibble;
-			int16_t xm_sample;
-
-			if (i >= datamax) {
-				xm_sample = 0;
-			}
-			else {
-				xm_sample = CLAMP(in[i] * 32767.0, -32768, 32767);
-			}
+			int16_t xm_sample = (i >= datamax) ? 0 : CLAMP(in[i] * 32767.0, -32768, 32767);
 
 			diff = (int)xm_sample - prev;
-
 			nibble = 0;
 			step = _ima_adpcm_step_table[step_idx];
 			vpdiff = step >> 3;
@@ -4056,28 +3808,22 @@ public:
 					diff -= step;
 					vpdiff += step;
 				}
-
 				step >>= 1;
 				mask >>= 1;
 			}
 
 			if (nibble & 8) {
 				prev -= vpdiff;
-			}
-			else {
+			} else {
 				prev += vpdiff;
 			}
-
 			prev = CLAMP(prev, -32768, 32767);
-
-			step_idx += _ima_adpcm_index_table[nibble];
-			step_idx = CLAMP(step_idx, 0, 88);
+			step_idx = CLAMP(step_idx + _ima_adpcm_index_table[nibble], 0, 88);
 
 			if (i & 1) {
 				*out |= nibble << 4;
 				out++;
-			}
-			else {
+			} else {
 				*out = nibble;
 			}
 		}
@@ -4114,6 +3860,226 @@ public:
 			dst_ptr += qoa_encode_frame(data16.ptr(), p_desc, frame_len, dst_ptr);
 		}
 	}
+
+	explicit AudioStream(Kind p_kind = KIND_EMPTY);
+	~AudioStream();
+};
+
+/*
+ * Plain C-style tagged audio stream playback state (replaces AudioStreamPlayback /
+ * AudioStreamPlaybackResampled / AudioStreamGeneratorPlayback / AudioStreamPlaybackPolyphonic /
+ * AudioStreamPlaybackWAV / AudioStreamPlaybackCompressed / AudioStreamPlaybackInteractive
+ * virtual inheritance hierarchy).
+ */
+class AudioStreamPlayback final : public RefCounted
+{
+public:
+	enum Kind
+	{
+		KIND_EMPTY,
+		KIND_GENERATOR,
+		KIND_POLYPHONIC,
+		KIND_WAV,
+		KIND_COMPRESSED,
+		KIND_INTERACTIVE,
+	};
+
+	typedef int64_t PolyphonicID;
+
+	enum
+	{
+		INVALID_ID = -1,
+		FP_BITS = 16, // fixed-point fraction bits used for cubic resampling
+		FP_LEN = (1 << FP_BITS),
+		FP_MASK = FP_LEN - 1,
+		INTERNAL_BUFFER_LEN = 128,
+		CUBIC_INTERP_HISTORY = 4,
+	};
+
+	/* Procedural ring-buffer & microphone playback state (KIND_GENERATOR). */
+	struct GeneratorState
+	{
+		Ref<AudioStream> generator;
+		RingBuffer<AudioFrame> buffer;
+		int skips = 0;
+		bool active = false;
+		bool using_microphone = false;
+		float mixed = 0.0f;
+		unsigned int input_ofs = 0;
+	};
+
+	/* Single active voice slot inside a polyphonic mixer (KIND_POLYPHONIC). */
+	struct PolyphonicVoice
+	{
+		SafeFlag active;
+		SafeFlag pending_play;
+		SafeFlag finish_request;
+		float play_offset = 0.0f;
+		float pitch_scale = 1.0f;
+		Ref<AudioStream> stream;
+		Ref<AudioStreamPlayback> stream_playback;
+		float prev_volume_db = 0.0f;
+		float volume_db = 0.0f;
+		uint32_t id = 0;
+
+		PolyphonicVoice() : active(false), pending_play(false), finish_request(false) {}
+	};
+
+	/* Polyphonic multi-voice mixer & randomizer playback state (KIND_POLYPHONIC). */
+	struct PolyphonicState
+	{
+		AudioStream::PolyphonicMode mode = AudioStream::MODE_POLYPHONIC;
+		Ref<AudioStream> parent_stream;
+		LocalVector<PolyphonicVoice> streams;
+		AudioFrame mix_buffer[INTERNAL_BUFFER_LEN];
+		bool active = false;
+		uint32_t id_counter = 1;
+		Ref<AudioStreamPlayback> randomizer_playback;
+		Ref<AudioStreamPlayback> randomizer_playing;
+		float pitch_scale = 1.0f;
+		float volume_scale = 1.0f;
+	};
+
+	/* Raw PCM / IMA-ADPCM / QOA wave sample decoder state (KIND_WAV). */
+	struct WAVState
+	{
+		int16_t ima_step_index[2] = {};
+		int32_t ima_predictor[2] = {};
+		int16_t ima_loop_step_index[2] = {};
+		int32_t ima_loop_predictor[2] = {};
+		int32_t ima_last_nibble[2] = {};
+		int32_t ima_loop_pos[2] = {};
+		int32_t ima_window_ofs[2] = {};
+		qoa_desc qoa_desc_val = {};
+		uint64_t qoa_data_ofs = 0;
+		uint32_t qoa_frame_len = 0;
+		TightLocalVector<int16_t> qoa_dec;
+		int64_t offset = 0;
+		int8_t sign = 1;
+		bool active = false;
+		Ref<AudioStream> base;
+	};
+
+	/* Opaque MP3 / Ogg Vorbis streaming decoder state (KIND_COMPRESSED). */
+	struct CompressedState;
+
+	/* Opaque interactive clips, playlist & synchronized mixer state (KIND_INTERACTIVE). */
+	struct InteractiveState;
+
+private:
+	friend class AudioStream;
+
+	Kind kind = KIND_EMPTY;
+
+	// Cubic resampler buffer state (used by KIND_GENERATOR, KIND_WAV, KIND_COMPRESSED)
+	AudioFrame internal_buffer[INTERNAL_BUFFER_LEN + CUBIC_INTERP_HISTORY];
+	unsigned int internal_buffer_end = (unsigned int)-1;
+	uint64_t mix_offset = 0;
+
+	// Hardware sample playback association
+	bool _is_sample = false;
+	Ref<AudioSamplePlayback> sample_playback;
+
+	GeneratorState* gen_state = nullptr;
+	PolyphonicState* poly_state = nullptr;
+	WAVState* wav_state = nullptr;
+	CompressedState* comp_state = nullptr;
+	InteractiveState* inter_state = nullptr;
+
+	void begin_resample();
+	int _mix_resampled(AudioFrame* p_buffer, float p_rate_scale, int p_frames);
+	int _mix_internal(AudioFrame* p_buffer, int p_frames);
+	int _mix_wav_internal(AudioFrame* p_buffer, int p_frames);
+	void _start_wav(double p_from_pos);
+	void _seek_wav(double p_time);
+
+	template <typename Depth, bool is_stereo, bool is_ima_adpcm, bool is_qoa>
+	void _decode_wav_samples(const Depth* p_src, AudioFrame* p_dst, int64_t& p_offset,
+		int8_t& p_increment, uint32_t p_amount);
+
+	PolyphonicVoice* _find_polyphonic_stream(int64_t p_id);
+	const PolyphonicVoice* _find_polyphonic_stream(int64_t p_id) const;
+
+	void _init_compressed_state();
+	void _free_compressed_state();
+	int _mix_compressed_internal(AudioFrame* p_buffer, int p_frames);
+	float _get_compressed_sampling_rate() const;
+	void _start_compressed(double p_from_pos);
+	void _stop_compressed();
+	bool _is_compressed_playing() const;
+	int _get_compressed_loop_count() const;
+	double _get_compressed_playback_position() const;
+	void _seek_compressed(double p_time);
+	void _tag_compressed_streams();
+
+	void _init_interactive_state();
+	void _free_interactive_state();
+	void _update_interactive_playback_instances();
+	void _start_interactive(double p_from_pos);
+	void _stop_interactive();
+	void _seek_interactive(double p_time);
+	int _mix_interactive(AudioFrame* p_buffer, float p_rate_scale, int p_frames);
+	void _tag_interactive_streams();
+	int _get_interactive_loop_count() const;
+	double _get_interactive_playback_position() const;
+	bool _is_interactive_playing() const;
+
+protected:
+	PackedVector2Array _mix_audio_bind(float p_rate_scale, int p_frames);
+
+public:
+	Kind get_kind() const { return kind; }
+
+	void start(double p_from_pos = 0.0);
+	void stop();
+	bool is_playing() const;
+
+	int get_loop_count() const;
+
+	double get_playback_position() const;
+	void seek(double p_time);
+
+	void tag_used_streams();
+
+	int mix(AudioFrame* p_buffer, float p_rate_scale, int p_frames);
+	float get_stream_sampling_rate() const;
+
+	void set_is_sample(bool p_is_sample) { _is_sample = p_is_sample; }
+	bool get_is_sample() const { return _is_sample; }
+	Ref<AudioSamplePlayback> get_sample_playback() const { return sample_playback; }
+	void set_sample_playback(const Ref<AudioSamplePlayback>& p_playback);
+
+	Vector<AudioFrame> mix_audio(float p_rate_scale, int p_frames);
+	void start_playback(double p_from_pos = 0.0);
+	void stop_playback();
+	void seek_playback(double p_time);
+
+	// KIND_GENERATOR playback API
+	bool push_frame(const Vector2& p_frame);
+	bool can_push_buffer(int p_frames) const;
+	bool push_buffer(const PackedVector2Array& p_frames);
+	int get_frames_available() const;
+	int get_skips() const;
+	void clear_buffer();
+
+	// KIND_POLYPHONIC playback API
+	PolyphonicID play_stream(const Ref<AudioStream>& p_stream, float p_from_offset = 0.0f,
+		float p_volume_db = 0.0f, float p_pitch_scale = 1.0f,
+		AudioServer::PlaybackType p_playback_type =
+			AudioServer::PlaybackType::PLAYBACK_TYPE_DEFAULT,
+		const String& p_bus = "Master");
+	void set_stream_volume(PolyphonicID p_stream_id, float p_volume_db);
+	void set_stream_pitch_scale(PolyphonicID p_stream_id, float p_pitch_scale);
+	bool is_stream_playing(PolyphonicID p_stream_id) const;
+	void stop_stream(PolyphonicID p_stream_id);
+
+	// KIND_INTERACTIVE playback API
+	void switch_to_clip_by_name(const String& p_name);
+	void switch_to_clip(int p_index);
+	int get_current_clip_index() const;
+
+	explicit AudioStreamPlayback(Kind p_kind = KIND_EMPTY);
+	~AudioStreamPlayback();
 };
 
 #include "core/os/mutex.h"
@@ -5857,9 +5823,23 @@ struct Glyph;
 	((int32_t)((((uint32_t)(m_c1)&0xff) << 24) | (((uint32_t)(m_c2)&0xff) << 16) |                 \
 			   (((uint32_t)(m_c3)&0xff) << 8) | ((uint32_t)(m_c4)&0xff)))
 
-class TextServer : public RefCounted
+/**
+ * Plain C-style tagged text server data type (replaces TextServer : RefCounted /
+ * TextServerAdvanced 225-method virtual inheritance hierarchy).
+ */
+struct TextServer
 {
-public:
+	enum Kind
+	{
+		KIND_DUMMY = 0,
+		KIND_ADVANCED = 1,
+	};
+
+	struct AdvancedState;
+
+	Kind kind = KIND_DUMMY;
+	AdvancedState* adv = nullptr;
+
 	enum FontAntialiasing
 	{
 		FONT_ANTIALIASING_NONE,
@@ -6068,7 +6048,6 @@ public:
 	void _draw_hex_code_box_number(const RID& p_canvas, int64_t p_size, const Vector2& p_pos,
 		uint8_t p_index, const Color& p_color) const;
 
-protected:
 	static double vp_oversampling;
 	HashMap<char32_t, char32_t> diacritics_map;
 	void _diacritics_map_add(const String& p_from, char32_t p_to);
@@ -6091,721 +6070,282 @@ protected:
 	static void _bind_compatibility_methods();
 #endif
 
-public:
 	static uint32_t get_overrun_flags_from_behavior(OverrunBehavior p_behavior);
 
-	virtual bool has_feature(Feature p_feature) const { return false; }
-
-	virtual String get_name() const { return "Dummy"; }
-
-	virtual String get_short_name() const { return "dummy"; }
-
-	virtual int64_t get_features() const { return 0; }
-
-	virtual void free_rid(const RID& p_rid) {}
-
-	virtual bool has(const RID& p_rid) { return false; }
-
-	virtual bool load_support_data(const String& p_filename) { return false; }
-
-	virtual String get_support_data_filename() const { return String(); }
-
-	virtual String get_support_data_info() const { return String(); }
-
-	virtual bool save_support_data(const String& p_filename) const { return false; }
-
-	virtual PackedByteArray get_support_data() const { return PackedByteArray(); }
-
-	virtual bool is_locale_using_support_data(const String& p_locale) const { return false; }
-
-	virtual bool is_locale_right_to_left(const String& p_locale) const { return false; }
-
-	virtual int64_t name_to_tag(const String& p_name) const;
-	virtual String tag_to_name(int64_t p_tag) const;
+	bool has_feature(Feature p_feature) const;
+	String get_name() const;
+	String get_short_name() const;
+	int64_t get_features() const;
+	void free_rid(const RID& p_rid);
+	bool has(const RID& p_rid);
+	bool load_support_data(const String& p_filename);
+	String get_support_data_filename() const;
+	String get_support_data_info() const;
+	bool save_support_data(const String& p_filename) const;
+	PackedByteArray get_support_data() const;
+	bool is_locale_using_support_data(const String& p_locale) const;
+	bool is_locale_right_to_left(const String& p_locale) const;
+	int64_t name_to_tag(const String& p_name) const;
+	String tag_to_name(int64_t p_tag) const;
 
 	/* Font interface */
 
-	virtual RID create_font() { return RID(); }
-
-	virtual RID create_font_linked_variation(const RID& p_font_rid) { return RID(); }
-
-	virtual void font_set_data(const RID& p_font_rid, const PackedByteArray& p_data) {}
-
-	virtual void font_set_data_ptr(
-		const RID& p_font_rid, const uint8_t* p_data_ptr, int64_t p_data_size)
-	{
-	}
-
-	virtual void font_set_face_index(const RID& p_font_rid, int64_t p_index) {}
-
-	virtual int64_t font_get_face_index(const RID& p_font_rid) const { return 0; }
-
-	virtual int64_t font_get_face_count(const RID& p_font_rid) const { return 0; }
-
-	virtual void font_set_style(const RID& p_font_rid, uint32_t p_style) {}
-
-	virtual uint32_t font_get_style(const RID& p_font_rid) const { return 0; }
-
-	virtual void font_set_name(const RID& p_font_rid, const String& p_name) {}
-
-	virtual String font_get_name(const RID& p_font_rid) const { return String(); }
-
-	virtual void font_set_style_name(const RID& p_font_rid, const String& p_name) {}
-
-	virtual String font_get_style_name(const RID& p_font_rid) const { return String(); }
-
-	virtual void font_set_weight(const RID& p_font_rid, int64_t p_weight) {}
-
-	virtual int64_t font_get_weight(const RID& p_font_rid) const { return 0; }
-
-	virtual void font_set_stretch(const RID& p_font_rid, int64_t p_stretch) {}
-
-	virtual int64_t font_get_stretch(const RID& p_font_rid) const { return 0; }
-
-	virtual void font_set_antialiasing(const RID& p_font_rid, FontAntialiasing p_antialiasing) {}
-
-	virtual FontAntialiasing font_get_antialiasing(const RID& p_font_rid) const
-	{
-		return FONT_ANTIALIASING_NONE;
-	}
-
-	virtual void font_set_disable_embedded_bitmaps(
-		const RID& p_font_rid, bool p_disable_embedded_bitmaps)
-	{
-	}
-
-	virtual bool font_get_disable_embedded_bitmaps(const RID& p_font_rid) const { return false; }
-
-	virtual void font_set_generate_mipmaps(const RID& p_font_rid, bool p_generate_mipmaps) {}
-
-	virtual bool font_get_generate_mipmaps(const RID& p_font_rid) const { return false; }
-
-	virtual void font_set_multichannel_signed_distance_field(const RID& p_font_rid, bool p_msdf) {}
-
-	virtual bool font_is_multichannel_signed_distance_field(const RID& p_font_rid) const
-	{
-		return false;
-	}
-
-	virtual void font_set_msdf_pixel_range(const RID& p_font_rid, int64_t p_msdf_pixel_range) {}
-
-	virtual int64_t font_get_msdf_pixel_range(const RID& p_font_rid) const { return 0; }
-
-	virtual void font_set_msdf_size(const RID& p_font_rid, int64_t p_msdf_size) {}
-
-	virtual int64_t font_get_msdf_size(const RID& p_font_rid) const { return 0; }
-
-	virtual void font_set_fixed_size(const RID& p_font_rid, int64_t p_fixed_size) {}
-
-	virtual int64_t font_get_fixed_size(const RID& p_font_rid) const { return 0; }
-
-	virtual void font_set_fixed_size_scale_mode(
-		const RID& p_font_rid, FixedSizeScaleMode p_fixed_size_scale)
-	{
-	}
-
-	virtual FixedSizeScaleMode font_get_fixed_size_scale_mode(const RID& p_font_rid) const
-	{
-		return FIXED_SIZE_SCALE_DISABLE;
-	}
-
-	virtual void font_set_allow_system_fallback(const RID& p_font_rid, bool p_allow_system_fallback)
-	{
-	}
-
-	virtual bool font_is_allow_system_fallback(const RID& p_font_rid) const { return false; }
-
-	virtual void font_clear_system_fallback_cache() {}
-
-	virtual void font_set_force_autohinter(const RID& p_font_rid, bool p_force_autohinter) {}
-
-	virtual bool font_is_force_autohinter(const RID& p_font_rid) const { return false; }
-
-	virtual void font_set_modulate_color_glyphs(const RID& p_font_rid, bool p_modulate) {}
-
-	virtual bool font_is_modulate_color_glyphs(const RID& p_font_rid) const { return false; }
-
-	virtual int64_t font_get_palette_count(const RID& p_font_rid) const { return 0; }
-
-	virtual String font_get_palette_name(const RID& p_font_rid, int64_t p_index) const
-	{
-		return String();
-	}
-
-	virtual Vector<Color> font_get_palette_colors(const RID& p_font_rid, int64_t p_index) const
-	{
-		return Vector<Color>();
-	}
-
-	virtual void font_set_palette_custom_colors(
-		const RID& p_font_rid, const Vector<Color>& p_colors)
-	{
-	}
-
-	virtual Vector<Color> font_get_palette_custom_colors(const RID& p_font_rid) const
-	{
-		return Vector<Color>();
-	}
-
-	virtual int64_t font_get_used_palette(const RID& p_font_rid) const { return 0; }
-
-	virtual void font_set_used_palette(const RID& p_font_rid, int64_t p_index) {}
-
-	virtual void font_set_hinting(const RID& p_font_rid, Hinting p_hinting) {}
-
-	virtual Hinting font_get_hinting(const RID& p_font_rid) const { return HINTING_NONE; }
-
-	virtual void font_set_subpixel_positioning(
-		const RID& p_font_rid, SubpixelPositioning p_subpixel)
-	{
-	}
-
-	virtual SubpixelPositioning font_get_subpixel_positioning(const RID& p_font_rid) const
-	{
-		return SUBPIXEL_POSITIONING_DISABLED;
-	}
-
-	virtual void font_set_keep_rounding_remainders(
-		const RID& p_font_rid, bool p_keep_rounding_remainders)
-	{
-	}
-
-	virtual bool font_get_keep_rounding_remainders(const RID& p_font_rid) const { return false; }
-
-	virtual void font_set_embolden(const RID& p_font_rid, double p_strength) {}
-
-	virtual double font_get_embolden(const RID& p_font_rid) const { return 0.0; }
-
-	virtual void font_set_spacing(const RID& p_font_rid, SpacingType p_spacing, int64_t p_value) {}
-
-	virtual int64_t font_get_spacing(const RID& p_font_rid, SpacingType p_spacing) const
-	{
-		return 0;
-	}
-
-	virtual void font_set_baseline_offset(const RID& p_font_rid, double p_baseline_offset) {}
-
-	virtual double font_get_baseline_offset(const RID& p_font_rid) const { return 0.0; }
-
-	virtual void font_set_transform(const RID& p_font_rid, const Transform2D& p_transform) {}
-
-	virtual Transform2D font_get_transform(const RID& p_font_rid) const { return Transform2D(); }
-
-	virtual void font_set_oversampling(const RID& p_font_rid, double p_oversampling) {}
-
-	virtual double font_get_oversampling(const RID& p_font_rid) const { return 0.0; }
-
-	virtual Vector<Vector2i> font_get_size_cache_list(const RID& p_font_rid) const
-	{
-		return Vector<Vector2i>();
-	}
-
-	virtual void font_clear_size_cache(const RID& p_font_rid) {}
-
-	virtual void font_remove_size_cache(const RID& p_font_rid, const Vector2i& p_size) {}
-
-	virtual void font_set_ascent(const RID& p_font_rid, int64_t p_size, double p_ascent) {}
-
-	virtual double font_get_ascent(const RID& p_font_rid, int64_t p_size) const { return 0.0; }
-
-	virtual void font_set_descent(const RID& p_font_rid, int64_t p_size, double p_descent) {}
-
-	virtual double font_get_descent(const RID& p_font_rid, int64_t p_size) const { return 0.0; }
-
-	virtual void font_set_underline_position(
-		const RID& p_font_rid, int64_t p_size, double p_underline_position)
-	{
-	}
-
-	virtual double font_get_underline_position(const RID& p_font_rid, int64_t p_size) const
-	{
-		return 0.0;
-	}
-
-	virtual void font_set_underline_thickness(
-		const RID& p_font_rid, int64_t p_size, double p_underline_thickness)
-	{
-	}
-
-	virtual double font_get_underline_thickness(const RID& p_font_rid, int64_t p_size) const
-	{
-		return 0.0;
-	}
-
-	virtual void font_set_scale(const RID& p_font_rid, int64_t p_size, double p_scale) {}
-
-	virtual double font_get_scale(const RID& p_font_rid, int64_t p_size) const { return 0.0; }
-
-	virtual int64_t font_get_texture_count(const RID& p_font_rid, const Vector2i& p_size) const
-	{
-		return 0;
-	}
-
-	virtual void font_clear_textures(const RID& p_font_rid, const Vector2i& p_size) {}
-
-	virtual void font_remove_texture(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index)
-	{
-	}
-
-	virtual void font_set_texture_image(const RID& p_font_rid, const Vector2i& p_size,
-		int64_t p_texture_index, const Ref<Image>& p_image)
-	{
-	}
-
-	virtual Ref<Image> font_get_texture_image(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index) const
-	{
-		return Ref<Image>();
-	}
-
-	virtual void font_set_texture_offsets(const RID& p_font_rid, const Vector2i& p_size,
-		int64_t p_texture_index, const PackedInt32Array& p_offset)
-	{
-	}
-
-	virtual PackedInt32Array font_get_texture_offsets(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index) const
-	{
-		return PackedInt32Array();
-	}
-
-	virtual PackedInt32Array font_get_glyph_list(
-		const RID& p_font_rid, const Vector2i& p_size) const
-	{
-		return PackedInt32Array();
-	}
-
-	virtual void font_clear_glyphs(const RID& p_font_rid, const Vector2i& p_size) {}
-
-	virtual void font_remove_glyph(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph)
-	{
-	}
-
-	virtual Vector2 font_get_glyph_advance(
-		const RID& p_font_rid, int64_t p_size, int64_t p_glyph) const
-	{
-		return Vector2();
-	}
-
-	virtual void font_set_glyph_advance(
-		const RID& p_font_rid, int64_t p_size, int64_t p_glyph, const Vector2& p_advance)
-	{
-	}
-
-	virtual Vector2 font_get_glyph_offset(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
-	{
-		return Vector2();
-	}
-
-	virtual void font_set_glyph_offset(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Vector2& p_offset)
-	{
-	}
-
-	virtual Vector2 font_get_glyph_size(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
-	{
-		return Vector2();
-	}
-
-	virtual void font_set_glyph_size(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Vector2& p_gl_size)
-	{
-	}
-
-	virtual Rect2 font_get_glyph_uv_rect(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
-	{
-		return Rect2();
-	}
-
-	virtual void font_set_glyph_uv_rect(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Rect2& p_uv_rect)
-	{
-	}
-
-	virtual int64_t font_get_glyph_texture_idx(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
-	{
-		return 0;
-	}
-
-	virtual void font_set_glyph_texture_idx(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, int64_t p_texture_idx)
-	{
-	}
-
-	virtual RID font_get_glyph_texture_rid(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
-	{
-		return RID();
-	}
-
-	virtual Size2 font_get_glyph_texture_size(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
-	{
-		return Size2();
-	}
-
-	virtual void font_clear_kerning_map(const RID& p_font_rid, int64_t p_size) {}
-
-	virtual void font_remove_kerning(
-		const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair)
-	{
-	}
-
-	virtual void font_set_kerning(const RID& p_font_rid, int64_t p_size,
-		const Vector2i& p_glyph_pair, const Vector2& p_kerning)
-	{
-	}
-
-	virtual Vector2 font_get_kerning(
-		const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair) const
-	{
-		return Vector2();
-	}
-
-	virtual int64_t font_get_glyph_index(
-		const RID& p_font_rid, int64_t p_size, int64_t p_char, int64_t p_variation_selector) const
-	{
-		return 0;
-	}
-
-	virtual int64_t font_get_char_from_glyph_index(
-		const RID& p_font_rid, int64_t p_size, int64_t p_glyph_index) const
-	{
-		return 0;
-	}
-
-	virtual bool font_has_char(const RID& p_font_rid, int64_t p_char) const { return false; }
-
-	virtual String font_get_supported_chars(const RID& p_font_rid) const { return String(); }
-
-	virtual PackedInt32Array font_get_supported_glyphs(const RID& p_font_rid) const
-	{
-		return PackedInt32Array();
-	}
-
-	virtual void font_render_range(
-		const RID& p_font, const Vector2i& p_size, int64_t p_start, int64_t p_end)
-	{
-	}
-
-	virtual void font_render_glyph(const RID& p_font_rid, const Vector2i& p_size, int64_t p_index)
-	{
-	}
-
-	virtual void font_draw_glyph(const RID& p_font, const RID& p_canvas, int64_t p_size,
+	RID create_font();
+	RID create_font_linked_variation(const RID& p_font_rid);
+	void font_set_data(const RID& p_font_rid, const PackedByteArray& p_data);
+	void font_set_data_ptr(const RID& p_font_rid, const uint8_t* p_data_ptr, int64_t p_data_size);
+	void font_set_face_index(const RID& p_font_rid, int64_t p_index);
+	int64_t font_get_face_index(const RID& p_font_rid) const;
+	int64_t font_get_face_count(const RID& p_font_rid) const;
+	void font_set_style(const RID& p_font_rid, uint32_t p_style);
+	uint32_t font_get_style(const RID& p_font_rid) const;
+	void font_set_name(const RID& p_font_rid, const String& p_name);
+	String font_get_name(const RID& p_font_rid) const;
+	void font_set_style_name(const RID& p_font_rid, const String& p_name);
+	String font_get_style_name(const RID& p_font_rid) const;
+	void font_set_weight(const RID& p_font_rid, int64_t p_weight);
+	int64_t font_get_weight(const RID& p_font_rid) const;
+	void font_set_stretch(const RID& p_font_rid, int64_t p_stretch);
+	int64_t font_get_stretch(const RID& p_font_rid) const;
+	void font_set_antialiasing(const RID& p_font_rid, FontAntialiasing p_antialiasing);
+	FontAntialiasing font_get_antialiasing(const RID& p_font_rid) const;
+	void font_set_disable_embedded_bitmaps(const RID& p_font_rid, bool p_disable_embedded_bitmaps);
+	bool font_get_disable_embedded_bitmaps(const RID& p_font_rid) const;
+	void font_set_generate_mipmaps(const RID& p_font_rid, bool p_generate_mipmaps);
+	bool font_get_generate_mipmaps(const RID& p_font_rid) const;
+	void font_set_multichannel_signed_distance_field(const RID& p_font_rid, bool p_msdf);
+	bool font_is_multichannel_signed_distance_field(const RID& p_font_rid) const;
+	void font_set_msdf_pixel_range(const RID& p_font_rid, int64_t p_msdf_pixel_range);
+	int64_t font_get_msdf_pixel_range(const RID& p_font_rid) const;
+	void font_set_msdf_size(const RID& p_font_rid, int64_t p_msdf_size);
+	int64_t font_get_msdf_size(const RID& p_font_rid) const;
+	void font_set_fixed_size(const RID& p_font_rid, int64_t p_fixed_size);
+	int64_t font_get_fixed_size(const RID& p_font_rid) const;
+	void font_set_fixed_size_scale_mode(
+		const RID& p_font_rid, FixedSizeScaleMode p_fixed_size_scale);
+	FixedSizeScaleMode font_get_fixed_size_scale_mode(const RID& p_font_rid) const;
+	void font_set_allow_system_fallback(const RID& p_font_rid, bool p_allow_system_fallback);
+	bool font_is_allow_system_fallback(const RID& p_font_rid) const;
+	void font_clear_system_fallback_cache();
+	void font_set_force_autohinter(const RID& p_font_rid, bool p_force_autohinter);
+	bool font_is_force_autohinter(const RID& p_font_rid) const;
+	void font_set_modulate_color_glyphs(const RID& p_font_rid, bool p_modulate);
+	bool font_is_modulate_color_glyphs(const RID& p_font_rid) const;
+	int64_t font_get_palette_count(const RID& p_font_rid) const { return 0; }
+	String font_get_palette_name(const RID& p_font_rid, int64_t p_index) const { return String(); }
+	Vector<Color> font_get_palette_colors(const RID& p_font_rid, int64_t p_index) const { return Vector<Color>(); }
+	void font_set_palette_custom_colors(const RID& p_font_rid, const Vector<Color>& p_colors) {}
+	Vector<Color> font_get_palette_custom_colors(const RID& p_font_rid) const { return Vector<Color>(); }
+	int64_t font_get_used_palette(const RID& p_font_rid) const { return 0; }
+	void font_set_used_palette(const RID& p_font_rid, int64_t p_index) {}
+	void font_set_hinting(const RID& p_font_rid, Hinting p_hinting);
+	Hinting font_get_hinting(const RID& p_font_rid) const;
+	void font_set_subpixel_positioning(const RID& p_font_rid, SubpixelPositioning p_subpixel);
+	SubpixelPositioning font_get_subpixel_positioning(const RID& p_font_rid) const;
+	void font_set_keep_rounding_remainders(const RID& p_font_rid, bool p_keep_rounding_remainders);
+	bool font_get_keep_rounding_remainders(const RID& p_font_rid) const;
+	void font_set_embolden(const RID& p_font_rid, double p_strength);
+	double font_get_embolden(const RID& p_font_rid) const;
+	void font_set_spacing(const RID& p_font_rid, SpacingType p_spacing, int64_t p_value);
+	int64_t font_get_spacing(const RID& p_font_rid, SpacingType p_spacing) const;
+	void font_set_baseline_offset(const RID& p_font_rid, double p_baseline_offset);
+	double font_get_baseline_offset(const RID& p_font_rid) const;
+	void font_set_transform(const RID& p_font_rid, const Transform2D& p_transform);
+	Transform2D font_get_transform(const RID& p_font_rid) const;
+	void font_set_oversampling(const RID& p_font_rid, double p_oversampling);
+	double font_get_oversampling(const RID& p_font_rid) const;
+	Vector<Vector2i> font_get_size_cache_list(const RID& p_font_rid) const { return Vector<Vector2i>(); }
+	void font_clear_size_cache(const RID& p_font_rid);
+	void font_remove_size_cache(const RID& p_font_rid, const Vector2i& p_size);
+	void font_set_ascent(const RID& p_font_rid, int64_t p_size, double p_ascent);
+	double font_get_ascent(const RID& p_font_rid, int64_t p_size) const;
+	void font_set_descent(const RID& p_font_rid, int64_t p_size, double p_descent);
+	double font_get_descent(const RID& p_font_rid, int64_t p_size) const;
+	void font_set_underline_position(
+		const RID& p_font_rid, int64_t p_size, double p_underline_position);
+	double font_get_underline_position(const RID& p_font_rid, int64_t p_size) const;
+	void font_set_underline_thickness(
+		const RID& p_font_rid, int64_t p_size, double p_underline_thickness);
+	double font_get_underline_thickness(const RID& p_font_rid, int64_t p_size) const;
+	void font_set_scale(const RID& p_font_rid, int64_t p_size, double p_scale);
+	double font_get_scale(const RID& p_font_rid, int64_t p_size) const;
+	int64_t font_get_texture_count(const RID& p_font_rid, const Vector2i& p_size) const;
+	void font_clear_textures(const RID& p_font_rid, const Vector2i& p_size);
+	void font_remove_texture(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index);
+	void font_set_texture_image(const RID& p_font_rid, const Vector2i& p_size,
+		int64_t p_texture_index, const Ref<Image>& p_image);
+	Ref<Image> font_get_texture_image(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index) const;
+	void font_set_texture_offsets(const RID& p_font_rid, const Vector2i& p_size,
+		int64_t p_texture_index, const PackedInt32Array& p_offset) {}
+	PackedInt32Array font_get_texture_offsets(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index) const { return PackedInt32Array(); }
+	PackedInt32Array font_get_glyph_list(
+		const RID& p_font_rid, const Vector2i& p_size) const { return PackedInt32Array(); }
+	void font_clear_glyphs(const RID& p_font_rid, const Vector2i& p_size) {}
+	void font_remove_glyph(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) {}
+	Vector2 font_get_glyph_advance(
+		const RID& p_font_rid, int64_t p_size, int64_t p_glyph) const;
+	void font_set_glyph_advance(
+		const RID& p_font_rid, int64_t p_size, int64_t p_glyph, const Vector2& p_advance);
+	Vector2 font_get_glyph_offset(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const;
+	void font_set_glyph_offset(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Vector2& p_offset);
+	Vector2 font_get_glyph_size(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const;
+	void font_set_glyph_size(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Vector2& p_gl_size);
+	Rect2 font_get_glyph_uv_rect(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const;
+	void font_set_glyph_uv_rect(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Rect2& p_uv_rect);
+	int64_t font_get_glyph_texture_idx(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const;
+	void font_set_glyph_texture_idx(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, int64_t p_texture_idx);
+	RID font_get_glyph_texture_rid(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const;
+	Size2 font_get_glyph_texture_size(
+		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const;
+	void font_clear_kerning_map(const RID& p_font_rid, int64_t p_size);
+	void font_remove_kerning(
+		const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair);
+	void font_set_kerning(const RID& p_font_rid, int64_t p_size,
+		const Vector2i& p_glyph_pair, const Vector2& p_kerning);
+	Vector2 font_get_kerning(
+		const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair) const;
+	int64_t font_get_glyph_index(
+		const RID& p_font_rid, int64_t p_size, int64_t p_char, int64_t p_variation_selector) const;
+	int64_t font_get_char_from_glyph_index(
+		const RID& p_font_rid, int64_t p_size, int64_t p_glyph_index) const;
+	bool font_has_char(const RID& p_font_rid, int64_t p_char) const;
+	String font_get_supported_chars(const RID& p_font_rid) const;
+	PackedInt32Array font_get_supported_glyphs(const RID& p_font_rid) const;
+	void font_render_range(
+		const RID& p_font, const Vector2i& p_size, int64_t p_start, int64_t p_end);
+	void font_render_glyph(const RID& p_font_rid, const Vector2i& p_size, int64_t p_index);
+	void font_draw_glyph(const RID& p_font, const RID& p_canvas, int64_t p_size,
 		const Vector2& p_pos, int64_t p_index, const Color& p_color = Color(1, 1, 1),
-		float p_oversampling = 0.0) const
-	{
-	}
-
-	virtual void font_draw_glyph_outline(const RID& p_font, const RID& p_canvas, int64_t p_size,
+		float p_oversampling = 0.0) const;
+	void font_draw_glyph_outline(const RID& p_font, const RID& p_canvas, int64_t p_size,
 		int64_t p_outline_size, const Vector2& p_pos, int64_t p_index,
-		const Color& p_color = Color(1, 1, 1), float p_oversampling = 0.0) const
-	{
-	}
-
-	virtual bool font_is_language_supported(const RID& p_font_rid, const String& p_language) const
-	{
-		return false;
-	}
-
-	virtual void font_set_language_support_override(
-		const RID& p_font_rid, const String& p_language, bool p_supported)
-	{
-	}
-
-	virtual bool font_get_language_support_override(const RID& p_font_rid, const String& p_language)
-	{
-		return false;
-	}
-
-	virtual void font_remove_language_support_override(
-		const RID& p_font_rid, const String& p_language)
-	{
-	}
-
-	virtual PackedStringArray font_get_language_support_overrides(const RID& p_font_rid)
-	{
-		return PackedStringArray();
-	}
-
-	virtual bool font_is_script_supported(const RID& p_font_rid, const String& p_script) const
-	{
-		return false;
-	}
-
-	virtual void font_set_script_support_override(
-		const RID& p_font_rid, const String& p_script, bool p_supported)
-	{
-	}
-
-	virtual bool font_get_script_support_override(const RID& p_font_rid, const String& p_script)
-	{
-		return false;
-	}
-
-	virtual void font_remove_script_support_override(const RID& p_font_rid, const String& p_script)
-	{
-	}
-
-	virtual PackedStringArray font_get_script_support_overrides(const RID& p_font_rid)
-	{
-		return PackedStringArray();
-	}
+		const Color& p_color = Color(1, 1, 1), float p_oversampling = 0.0) const;
+	bool font_is_language_supported(const RID& p_font_rid, const String& p_language) const;
+	void font_set_language_support_override(
+		const RID& p_font_rid, const String& p_language, bool p_supported) {}
+	bool font_get_language_support_override(const RID& p_font_rid, const String& p_language) { return false; }
+	void font_remove_language_support_override(const RID& p_font_rid, const String& p_language) {}
+	PackedStringArray font_get_language_support_overrides(const RID& p_font_rid) { return PackedStringArray(); }
+	bool font_is_script_supported(const RID& p_font_rid, const String& p_script) const;
+	void font_set_script_support_override(
+		const RID& p_font_rid, const String& p_script, bool p_supported) {}
+	bool font_get_script_support_override(const RID& p_font_rid, const String& p_script) { return false; }
+	void font_remove_script_support_override(const RID& p_font_rid, const String& p_script) {}
+	PackedStringArray font_get_script_support_overrides(const RID& p_font_rid) { return PackedStringArray(); }
 
 #ifndef DISABLE_DEPRECATED
-	virtual double font_get_global_oversampling() const { return 1.0; }
-
-	virtual void font_set_global_oversampling(double p_oversampling) {}
+	double font_get_global_oversampling() const { return 1.0; }
+	void font_set_global_oversampling(double p_oversampling) {}
 #endif
-	virtual void reference_oversampling_level(double p_oversampling) {}
+	void reference_oversampling_level(double p_oversampling);
+	void unreference_oversampling_level(double p_oversampling);
 
-	virtual void unreference_oversampling_level(double p_oversampling) {}
-
-	virtual Vector2 get_hex_code_box_size(int64_t p_size, int64_t p_index) const;
-	virtual void draw_hex_code_box(const RID& p_canvas, int64_t p_size, const Vector2& p_pos,
+	Vector2 get_hex_code_box_size(int64_t p_size, int64_t p_index) const;
+	void draw_hex_code_box(const RID& p_canvas, int64_t p_size, const Vector2& p_pos,
 		int64_t p_index, const Color& p_color) const;
 
 	/* Shaped text buffer interface */
 
-	virtual RID create_shaped_text(
-		Direction p_direction = DIRECTION_AUTO, Orientation p_orientation = ORIENTATION_HORIZONTAL)
-	{
-		return RID();
-	}
-
-	virtual void shaped_text_clear(const RID& p_shaped) {}
-
-	virtual RID shaped_text_duplicate(const RID& p_shaped) { return RID(); }
-
-	virtual void shaped_text_set_direction(
-		const RID& p_shaped, Direction p_direction = DIRECTION_AUTO)
-	{
-	}
-
-	virtual Direction shaped_text_get_direction(const RID& p_shaped) const
-	{
-		return DIRECTION_AUTO;
-	}
-
-	virtual Direction shaped_text_get_inferred_direction(const RID& p_shaped) const
-	{
-		return DIRECTION_AUTO;
-	}
-
-	virtual void shaped_text_set_custom_punctuation(const RID& p_shaped, const String& p_punct) {}
-
-	virtual String shaped_text_get_custom_punctuation(const RID& p_shaped) const
-	{
-		return String();
-	}
-
-	virtual void shaped_text_set_custom_ellipsis(const RID& p_shaped, int64_t p_char) {}
-
-	virtual int64_t shaped_text_get_custom_ellipsis(const RID& p_shaped) const { return 0; }
-
-	virtual void shaped_text_set_orientation(
-		const RID& p_shaped, Orientation p_orientation = ORIENTATION_HORIZONTAL)
-	{
-	}
-
-	virtual Orientation shaped_text_get_orientation(const RID& p_shaped) const
-	{
-		return ORIENTATION_HORIZONTAL;
-	}
-
-	virtual void shaped_text_set_preserve_invalid(const RID& p_shaped, bool p_enabled) {}
-
-	virtual bool shaped_text_get_preserve_invalid(const RID& p_shaped) const { return false; }
-
-	virtual void shaped_text_set_preserve_control(const RID& p_shaped, bool p_enabled) {}
-
-	virtual bool shaped_text_get_preserve_control(const RID& p_shaped) const { return false; }
-
-	virtual void shaped_text_set_spacing(
-		const RID& p_shaped, SpacingType p_spacing, int64_t p_value)
-	{
-	}
-
-	virtual int64_t shaped_text_get_spacing(const RID& p_shaped, SpacingType p_spacing) const
-	{
-		return 0;
-	}
-
-	virtual String shaped_get_text(const RID& p_shaped) const { return String(); }
-
-	virtual int64_t shaped_get_span_count(const RID& p_shaped) const { return 0; }
-
-	virtual String shaped_get_span_text(const RID& p_shaped, int64_t p_index) const
-	{
-		return String();
-	}
-
-	virtual int64_t shaped_get_run_count(const RID& p_shaped) const { return 0; }
-
-	virtual String shaped_get_run_text(const RID& p_shaped, int64_t p_index) const
-	{
-		return String();
-	}
-
-	virtual Vector2i shaped_get_run_range(const RID& p_shaped, int64_t p_index) const
-	{
-		return Vector2i();
-	}
-
-	virtual Vector2i shaped_get_run_glyph_range(const RID& p_shaped, int64_t p_index) const
-	{
-		return Vector2i();
-	}
-
-	virtual RID shaped_get_run_font_rid(const RID& p_shaped, int64_t p_index) const
-	{
-		return RID();
-	}
-
-	virtual int shaped_get_run_font_size(const RID& p_shaped, int64_t p_index) const { return 0; }
-
-	virtual String shaped_get_run_language(const RID& p_shaped, int64_t p_index) const
-	{
-		return String();
-	}
-
-	virtual Direction shaped_get_run_direction(const RID& p_shaped, int64_t p_index) const
-	{
-		return DIRECTION_AUTO;
-	}
-
-	virtual RID shaped_text_substr(const RID& p_shaped, int64_t p_start, int64_t p_length) const
-	{
-		return RID();
-	} // Copy shaped substring (e.g. line break) without reshaping, but correctly reordered,
-	  // preservers range.
-
-	virtual RID shaped_text_get_parent(const RID& p_shaped) const { return RID(); }
-
-	virtual double shaped_text_fit_to_width(const RID& p_shaped, double p_width,
-		uint32_t p_jst_flags = JUSTIFICATION_WORD_BOUND | JUSTIFICATION_KASHIDA)
-	{
-		return 0.0;
-	}
-
-	virtual double shaped_text_tab_align(const RID& p_shaped, const PackedFloat32Array& p_tab_stops)
-	{
-		return 0.0;
-	}
-
-	virtual bool shaped_text_shape(const RID& p_shaped) { return false; }
-
-	virtual bool shaped_text_update_breaks(const RID& p_shaped) { return false; }
-
-	virtual bool shaped_text_update_justification_ops(const RID& p_shaped) { return false; }
-
-	virtual bool shaped_text_is_ready(const RID& p_shaped) const { return false; }
-
+	RID create_shaped_text(
+		Direction p_direction = DIRECTION_AUTO, Orientation p_orientation = ORIENTATION_HORIZONTAL) { return RID(); }
+	void shaped_text_clear(const RID& p_shaped) {}
+	RID shaped_text_duplicate(const RID& p_shaped) { return RID(); }
+	void shaped_text_set_direction(const RID& p_shaped, Direction p_direction = DIRECTION_AUTO) {}
+	Direction shaped_text_get_direction(const RID& p_shaped) const { return DIRECTION_AUTO; }
+	Direction shaped_text_get_inferred_direction(const RID& p_shaped) const { return DIRECTION_AUTO; }
+	void shaped_text_set_custom_punctuation(const RID& p_shaped, const String& p_punct) {}
+	String shaped_text_get_custom_punctuation(const RID& p_shaped) const { return String(); }
+	void shaped_text_set_custom_ellipsis(const RID& p_shaped, int64_t p_char) {}
+	int64_t shaped_text_get_custom_ellipsis(const RID& p_shaped) const { return 0; }
+	void shaped_text_set_orientation(const RID& p_shaped, Orientation p_orientation = ORIENTATION_HORIZONTAL) {}
+	Orientation shaped_text_get_orientation(const RID& p_shaped) const { return ORIENTATION_HORIZONTAL; }
+	void shaped_text_set_preserve_invalid(const RID& p_shaped, bool p_enabled) {}
+	bool shaped_text_get_preserve_invalid(const RID& p_shaped) const { return false; }
+	void shaped_text_set_preserve_control(const RID& p_shaped, bool p_enabled) {}
+	bool shaped_text_get_preserve_control(const RID& p_shaped) const { return false; }
+	void shaped_text_set_spacing(const RID& p_shaped, SpacingType p_spacing, int64_t p_value) {}
+	int64_t shaped_text_get_spacing(const RID& p_shaped, SpacingType p_spacing) const { return 0; }
+	String shaped_get_text(const RID& p_shaped) const { return String(); }
+	int64_t shaped_get_span_count(const RID& p_shaped) const { return 0; }
+	String shaped_get_span_text(const RID& p_shaped, int64_t p_index) const { return String(); }
+	int64_t shaped_get_run_count(const RID& p_shaped) const { return 0; }
+	String shaped_get_run_text(const RID& p_shaped, int64_t p_index) const { return String(); }
+	Vector2i shaped_get_run_range(const RID& p_shaped, int64_t p_index) const { return Vector2i(); }
+	Vector2i shaped_get_run_glyph_range(const RID& p_shaped, int64_t p_index) const { return Vector2i(); }
+	RID shaped_get_run_font_rid(const RID& p_shaped, int64_t p_index) const { return RID(); }
+	int shaped_get_run_font_size(const RID& p_shaped, int64_t p_index) const { return 0; }
+	String shaped_get_run_language(const RID& p_shaped, int64_t p_index) const { return String(); }
+	Direction shaped_get_run_direction(const RID& p_shaped, int64_t p_index) const { return DIRECTION_AUTO; }
+	RID shaped_text_substr(const RID& p_shaped, int64_t p_start, int64_t p_length) const { return RID(); }
+	RID shaped_text_get_parent(const RID& p_shaped) const { return RID(); }
+	double shaped_text_fit_to_width(const RID& p_shaped, double p_width,
+		uint32_t p_jst_flags = JUSTIFICATION_WORD_BOUND | JUSTIFICATION_KASHIDA) { return 0.0; }
+	double shaped_text_tab_align(const RID& p_shaped, const PackedFloat32Array& p_tab_stops) { return 0.0; }
+	bool shaped_text_shape(const RID& p_shaped) { return false; }
+	bool shaped_text_update_breaks(const RID& p_shaped) { return false; }
+	bool shaped_text_update_justification_ops(const RID& p_shaped) { return false; }
+	bool shaped_text_is_ready(const RID& p_shaped) const { return false; }
 	bool shaped_text_has_visible_chars(const RID& p_shaped) const;
+	const Glyph* shaped_text_get_glyphs(const RID& p_shaped) const { return nullptr; }
+	const Glyph* shaped_text_sort_logical(const RID& p_shaped) { return nullptr; }
+	int64_t shaped_text_get_glyph_count(const RID& p_shaped) const { return 0; }
+	Vector2i shaped_text_get_range(const RID& p_shaped) const { return Vector2i(); }
 
-	virtual const Glyph* shaped_text_get_glyphs(const RID& p_shaped) const { return nullptr; }
-
-	virtual const Glyph* shaped_text_sort_logical(const RID& p_shaped) { return nullptr; }
-
-	virtual int64_t shaped_text_get_glyph_count(const RID& p_shaped) const { return 0; }
-
-	virtual Vector2i shaped_text_get_range(const RID& p_shaped) const { return Vector2i(); }
-
-	virtual PackedInt32Array shaped_text_get_line_breaks_adv(const RID& p_shaped,
+	PackedInt32Array shaped_text_get_line_breaks_adv(const RID& p_shaped,
 		const PackedFloat32Array& p_width, int64_t p_start = 0, bool p_once = true,
 		uint32_t p_break_flags = BREAK_MANDATORY | BREAK_WORD_BOUND) const;
-	virtual PackedInt32Array shaped_text_get_line_breaks(const RID& p_shaped, double p_width,
+	PackedInt32Array shaped_text_get_line_breaks(const RID& p_shaped, double p_width,
 		int64_t p_start = 0, uint32_t p_break_flags = BREAK_MANDATORY | BREAK_WORD_BOUND) const;
-	virtual PackedInt32Array shaped_text_get_word_breaks(const RID& p_shaped,
+	PackedInt32Array shaped_text_get_word_breaks(const RID& p_shaped,
 		uint32_t p_grapheme_flags = GRAPHEME_IS_SPACE | GRAPHEME_IS_PUNCTUATION,
 		uint32_t p_skip_grapheme_flags = GRAPHEME_IS_VIRTUAL) const;
-
-	virtual PackedInt32Array shaped_text_get_character_breaks(const RID& p_shaped) const
-	{
-		return PackedInt32Array();
-	}
-
-	virtual PackedInt32Array string_get_word_breaks(
-		const String& p_string, const String& p_language = "", int64_t p_chars_per_line = 0) const
-	{
-		return PackedInt32Array();
-	}
-
-	virtual String string_to_upper(const String& p_string, const String& p_language = "") const
-	{
-		return String();
-	}
-
-	virtual String string_to_lower(const String& p_string, const String& p_language = "") const
-	{
-		return String();
-	}
-
-	virtual String string_to_title(const String& p_string, const String& p_language = "") const
-	{
-		return String();
-	}
-
-	virtual int64_t shaped_text_get_trim_pos(const RID& p_shaped) const { return -1; }
-
-	virtual int64_t shaped_text_get_ellipsis_pos(const RID& p_shaped) const { return -1; }
-
-	virtual const Glyph* shaped_text_get_ellipsis_glyphs(const RID& p_shaped) const
-	{
-		return nullptr;
-	}
-
-	virtual int64_t shaped_text_get_ellipsis_glyph_count(const RID& p_shaped) const { return -1; }
-
-	virtual void shaped_text_overrun_trim_to_width(
-		const RID& p_shaped, double p_width, uint32_t p_trim_flags)
-	{
-	}
-
-	virtual Size2 shaped_text_get_size(const RID& p_shaped) const { return Size2(); }
-
-	virtual double shaped_text_get_ascent(const RID& p_shaped) const { return 0.0; }
-
-	virtual double shaped_text_get_descent(const RID& p_shaped) const { return 0.0; }
-
-	virtual double shaped_text_get_width(const RID& p_shaped) const { return 0.0; }
-
-	virtual double shaped_text_get_underline_position(const RID& p_shaped) const { return 0.0; }
-
-	virtual double shaped_text_get_underline_thickness(const RID& p_shaped) const { return 0.0; }
-
-	virtual Direction shaped_text_get_dominant_direction_in_range(
+	PackedInt32Array shaped_text_get_character_breaks(const RID& p_shaped) const { return PackedInt32Array(); }
+	PackedInt32Array string_get_word_breaks(
+		const String& p_string, const String& p_language = "", int64_t p_chars_per_line = 0) const { return PackedInt32Array(); }
+	String string_to_upper(const String& p_string, const String& p_language = "") const { return String(); }
+	String string_to_lower(const String& p_string, const String& p_language = "") const { return String(); }
+	String string_to_title(const String& p_string, const String& p_language = "") const { return String(); }
+	int64_t shaped_text_get_trim_pos(const RID& p_shaped) const { return -1; }
+	int64_t shaped_text_get_ellipsis_pos(const RID& p_shaped) const { return -1; }
+	const Glyph* shaped_text_get_ellipsis_glyphs(const RID& p_shaped) const { return nullptr; }
+	int64_t shaped_text_get_ellipsis_glyph_count(const RID& p_shaped) const { return -1; }
+	void shaped_text_overrun_trim_to_width(const RID& p_shaped, double p_width, uint32_t p_trim_flags) {}
+	Size2 shaped_text_get_size(const RID& p_shaped) const { return Size2(); }
+	double shaped_text_get_ascent(const RID& p_shaped) const { return 0.0; }
+	double shaped_text_get_descent(const RID& p_shaped) const { return 0.0; }
+	double shaped_text_get_width(const RID& p_shaped) const { return 0.0; }
+	double shaped_text_get_underline_position(const RID& p_shaped) const { return 0.0; }
+	double shaped_text_get_underline_thickness(const RID& p_shaped) const { return 0.0; }
+	Direction shaped_text_get_dominant_direction_in_range(
 		const RID& p_shaped, int64_t p_start, int64_t p_end) const;
-
-	virtual CaretInfo shaped_text_get_carets(const RID& p_shaped, int64_t p_position) const;
-
-	virtual Vector<Vector2> shaped_text_get_selection(
+	CaretInfo shaped_text_get_carets(const RID& p_shaped, int64_t p_position) const;
+	Vector<Vector2> shaped_text_get_selection(
 		const RID& p_shaped, int64_t p_start, int64_t p_end) const;
+	int64_t shaped_text_hit_test_grapheme(const RID& p_shaped, double p_coords) const;
+	int64_t shaped_text_hit_test_position(const RID& p_shaped, double p_coords) const;
+	Vector2 shaped_text_get_grapheme_bounds(const RID& p_shaped, int64_t p_pos) const;
+	int64_t shaped_text_next_grapheme_pos(const RID& p_shaped, int64_t p_pos) const;
+	int64_t shaped_text_prev_grapheme_pos(const RID& p_shaped, int64_t p_pos) const;
+	int64_t shaped_text_next_character_pos(const RID& p_shaped, int64_t p_pos) const;
+	int64_t shaped_text_prev_character_pos(const RID& p_shaped, int64_t p_pos) const;
+	int64_t shaped_text_closest_character_pos(const RID& p_shaped, int64_t p_pos) const;
 
-	virtual int64_t shaped_text_hit_test_grapheme(
-		const RID& p_shaped, double p_coords) const; // Return grapheme index.
-	virtual int64_t shaped_text_hit_test_position(
-		const RID& p_shaped, double p_coords) const; // Return caret/selection position.
-
-	virtual Vector2 shaped_text_get_grapheme_bounds(const RID& p_shaped, int64_t p_pos) const;
-	virtual int64_t shaped_text_next_grapheme_pos(const RID& p_shaped, int64_t p_pos) const;
-	virtual int64_t shaped_text_prev_grapheme_pos(const RID& p_shaped, int64_t p_pos) const;
-
-	virtual int64_t shaped_text_next_character_pos(const RID& p_shaped, int64_t p_pos) const;
-	virtual int64_t shaped_text_prev_character_pos(const RID& p_shaped, int64_t p_pos) const;
-	virtual int64_t shaped_text_closest_character_pos(const RID& p_shaped, int64_t p_pos) const;
-
-	// The pen position is always placed on the baseline and moving left to right.
-	virtual void shaped_text_draw(const RID& p_shaped, const RID& p_canvas, const Vector2& p_pos,
+	void shaped_text_draw(const RID& p_shaped, const RID& p_canvas, const Vector2& p_pos,
 		double p_clip_l = -1.0, double p_clip_r = -1.0, const Color& p_color = Color(1, 1, 1),
 		float p_oversampling = 0.0) const;
-	virtual void shaped_text_draw_outline(const RID& p_shaped, const RID& p_canvas,
+	void shaped_text_draw_outline(const RID& p_shaped, const RID& p_canvas,
 		const Vector2& p_pos, double p_clip_l = -1.0, double p_clip_r = -1.0,
 		int64_t p_outline_size = 1, const Color& p_color = Color(1, 1, 1),
 		float p_oversampling = 0.0) const;
@@ -6816,26 +6356,18 @@ public:
 #endif
 
 #ifndef DISABLE_DEPRECATED
-	// Number conversion.
-	virtual String format_number(const String& p_string, const String& p_language = "") const;
-	virtual String parse_number(const String& p_string, const String& p_language = "") const;
-	virtual String percent_sign(const String& p_language = "") const;
+	String format_number(const String& p_string, const String& p_language = "") const;
+	String parse_number(const String& p_string, const String& p_language = "") const;
+	String percent_sign(const String& p_language = "") const;
 #endif // DISABLE_DEPRECATED
 
-	// String functions.
-	virtual PackedInt32Array string_get_character_breaks(
+	PackedInt32Array string_get_character_breaks(
 		const String& p_string, const String& p_language = "") const;
-
-	virtual int64_t is_confusable(const String& p_string, const PackedStringArray& p_dict) const
-	{
-		return -1;
-	}
-
-	virtual bool spoof_check(const String& p_string) const { return false; }
-
-	virtual String strip_diacritics(const String& p_string) const;
-	virtual bool is_valid_identifier(const String& p_string) const;
-	virtual bool is_valid_letter(uint64_t p_unicode) const;
+	int64_t is_confusable(const String& p_string, const PackedStringArray& p_dict) const { return -1; }
+	bool spoof_check(const String& p_string) const { return false; }
+	String strip_diacritics(const String& p_string) const;
+	bool is_valid_identifier(const String& p_string) const;
+	bool is_valid_letter(uint64_t p_unicode) const;
 
 	static void set_current_drawn_item_oversampling(double p_vp_oversampling)
 	{
@@ -6844,10 +6376,10 @@ public:
 
 	static double get_current_drawn_item_oversampling() { return vp_oversampling; }
 
-	virtual void cleanup() {}
+	void cleanup();
 
-	TextServer() = default;
-	~TextServer() = default;
+	explicit TextServer(Kind p_kind = KIND_DUMMY);
+	~TextServer();
 };
 
 struct Glyph
@@ -6881,7 +6413,12 @@ using CaretInfo = TextServer::CaretInfo;
 
 namespace TextServerManager
 {
-using Data = Pair<Ref<TextServer>, Vector<Ref<TextServer>>>;
+// Plain C-style text server registry state.
+struct Data
+{
+	TextServer* primary = nullptr;
+	Vector<TextServer*> servers;
+};
 
 inline Data* data = nullptr;
 
@@ -6889,18 +6426,18 @@ void initialize();
 void finalize();
 _FORCE_INLINE_ bool is_initialized() { return data != nullptr; }
 
-void add_interface(const Ref<TextServer>& p_interface);
-void remove_interface(const Ref<TextServer>& p_interface);
+void add_interface(TextServer* p_interface);
+void remove_interface(TextServer* p_interface);
 int get_interface_count();
-Ref<TextServer> get_interface(int p_index);
-Ref<TextServer> find_interface(const String& p_name);
+TextServer* get_interface(int p_index);
+TextServer* find_interface(const String& p_name);
 
-_FORCE_INLINE_ Ref<TextServer> get_primary_interface()
+_FORCE_INLINE_ TextServer* get_primary_interface()
 {
-	return data ? data->first : Ref<TextServer>();
+	return data ? data->primary : nullptr;
 }
 
-void set_primary_interface(const Ref<TextServer>& p_primary_interface);
+void set_primary_interface(TextServer* p_primary_interface);
 } // namespace TextServerManager
 
 #define TS TextServerManager::get_primary_interface()
@@ -6913,8 +6450,83 @@ void set_primary_interface(const Ref<TextServer>& p_primary_interface);
 class TextLine;
 class TextParagraph;
 
-class Font : public Resource
+/**
+ * Plain C-style tagged font resource data type (replaces Font / FontFile / FontVariation /
+ * SystemFont 198-method virtual inheritance hierarchy).
+ */
+class Font final : public Resource
 {
+public:
+	enum Kind
+	{
+		KIND_FILE = 0,
+		KIND_VARIATION = 1,
+		KIND_SYSTEM = 2,
+	};
+
+	// Plain C-style data record for raw / dynamic / bitmap font files (KIND_FILE & shared settings).
+	struct FileData
+	{
+		const uint8_t* data_ptr = nullptr;
+		size_t data_size = 0;
+		mutable PackedByteArray data;
+
+		TextServer::FontAntialiasing antialiasing = TextServer::FONT_ANTIALIASING_GRAY;
+		bool mipmaps = false;
+		bool disable_embedded_bitmaps = true;
+		bool msdf = false;
+		int msdf_pixel_range = 16;
+		int msdf_size = 48;
+		int fixed_size = 0;
+		TextServer::FixedSizeScaleMode fixed_size_scale_mode = TextServer::FIXED_SIZE_SCALE_DISABLE;
+		bool force_autohinter = false;
+		bool modulate_color_glyphs = false;
+		bool allow_system_fallback = true;
+		TextServer::Hinting hinting = TextServer::HINTING_LIGHT;
+		TextServer::SubpixelPositioning subpixel_positioning = TextServer::SUBPIXEL_POSITIONING_AUTO;
+		bool keep_rounding_remainders = true;
+		double oversampling_override = 0.0;
+
+		HashMap<String, bool> language_support_overrides;
+		HashMap<String, bool> script_support_overrides;
+
+#ifndef DISABLE_DEPRECATED
+		real_t bmp_height = 0.0;
+		real_t bmp_ascent = 0.0;
+#endif
+		mutable Vector<RID> rids;
+	};
+
+	// Plain C-style data record for font variations (KIND_VARIATION).
+	struct VariationData
+	{
+		mutable Ref<Font> theme_font;
+		Ref<Font> base_font;
+		real_t variation_embolden = 0.f;
+		int variation_face_index = 0;
+		Transform2D variation_transform;
+		int extra_spacing[TextServer::SPACING_MAX] = {0, 0, 0, 0};
+		float baseline_offset = 0.0f;
+		int64_t palette_index = 0;
+		Vector<Color> custom_colors;
+	};
+
+	// Plain C-style data record for OS system font lookups (KIND_SYSTEM).
+	struct SystemData
+	{
+		PackedStringArray names;
+		bool italic = false;
+		int weight = 400;
+		int stretch = 100;
+		mutable Ref<Font> theme_font;
+		Ref<Font> base_font;
+		Vector<int> face_indices;
+		int ftr_weight = 0;
+		int ftr_stretch = 0;
+		int ftr_italic = 0;
+	};
+
+private:
 	struct ShapedTextKey
 	{
 		String text;
@@ -6937,15 +6549,15 @@ class Font : public Resource
 
 		ShapedTextKey(const String& p_text, int p_font_size, float p_width, uint32_t p_jst_flags,
 			uint32_t p_brk_flags, TextServer::Direction p_direction,
-			TextServer::Orientation p_orientation)
+			TextServer::Orientation p_orientation) :
+			text(p_text),
+			font_size(p_font_size),
+			width(p_width),
+			jst_flags(p_jst_flags),
+			brk_flags(p_brk_flags),
+			direction(p_direction),
+			orientation(p_orientation)
 		{
-			text = p_text;
-			font_size = p_font_size;
-			width = p_width;
-			jst_flags = p_jst_flags;
-			brk_flags = p_brk_flags;
-			direction = p_direction;
-			orientation = p_orientation;
 		}
 
 		_FORCE_INLINE_ uint32_t hash() const
@@ -6958,20 +6570,27 @@ class Font : public Resource
 		}
 	};
 
-	// Shaped string cache.
+	Kind kind = KIND_FILE;
+	FileData file_data;
+	VariationData* var_data = nullptr;
+	SystemData* sys_data = nullptr;
+
 	mutable LRUCache<ShapedTextKey, Ref<TextLine>> cache;
 	mutable LRUCache<ShapedTextKey, Ref<TextParagraph>> cache_wrap;
-
-protected:
-	// Output.
 	mutable bool dirty_rids = true;
 
-	// Fallbacks.
 	static constexpr int MAX_FALLBACK_DEPTH = 64;
 
-	virtual void reset_state() override;
-	virtual void _update_rids_fb(const Font* p_f, int p_depth) const;
-	virtual void _update_rids() const;
+	_FORCE_INLINE_ void _clear_cache();
+	void _update_base_font();
+	void _update_rids_fb(const Font* p_f, int p_depth) const;
+	void _update_rids() const;
+
+	void _convert_packed_8bit(Ref<Image>& p_source, int p_page, int p_sz);
+	void _convert_packed_4bit(Ref<Image>& p_source, int p_page, int p_sz);
+	void _convert_rgba_4bit(Ref<Image>& p_source, int p_page, int p_sz);
+	void _convert_mono_8bit(Ref<Image>& p_source, int p_page, int p_ch, int p_sz, int p_ol);
+	void _convert_mono_4bit(Ref<Image>& p_source, int p_page, int p_ch, int p_sz, int p_ol);
 
 #ifndef DISABLE_DEPRECATED
 	void _draw_string_bind_compat_104872(RID p_canvas_item, const Point2& p_pos,
@@ -7017,44 +6636,44 @@ protected:
 #endif
 
 public:
-	virtual bool _is_cyclic(const Ref<Font>& p_f, int p_depth) const;
-	virtual bool _is_base_cyclic(const Ref<Font>& p_f, int p_depth) const;
-	virtual void _invalidate_rids();
-
 	static constexpr int DEFAULT_FONT_SIZE = 16;
 
-	virtual RID _get_rid() const { return RID(); }
+	Kind get_kind() const { return kind; }
+	void reset_state() override;
 
-	// Font metrics.
-	virtual real_t get_height(int p_font_size) const;
-	virtual real_t get_ascent(int p_font_size) const;
-	virtual real_t get_descent(int p_font_size) const;
-	virtual real_t get_underline_position(int p_font_size) const;
-	virtual real_t get_underline_thickness(int p_font_size) const;
+	bool _is_cyclic(const Ref<Font>& p_f, int p_depth) const;
+	bool _is_base_cyclic(const Ref<Font>& p_f, int p_depth) const;
+	void _invalidate_rids();
+	RID _get_rid() const;
 
-	virtual String get_font_name() const;
-	virtual String get_font_style_name() const;
-	virtual uint32_t get_font_style() const;
-	virtual int get_font_weight() const;
-	virtual int get_font_stretch() const;
+	// Font metrics & queries.
+	real_t get_height(int p_font_size) const;
+	real_t get_ascent(int p_font_size) const;
+	real_t get_descent(int p_font_size) const;
+	real_t get_underline_position(int p_font_size) const;
+	real_t get_underline_thickness(int p_font_size) const;
 
-	virtual int64_t get_palette_count() const;
-	virtual String get_palette_name(int64_t p_index) const;
-	virtual Vector<Color> get_palette_colors(int64_t p_index) const;
+	String get_font_name() const;
+	String get_font_style_name() const;
+	uint32_t get_font_style() const;
+	int get_font_weight() const;
+	int get_font_stretch() const;
 
-	virtual int get_spacing(TextServer::SpacingType p_spacing) const { return 0; }
+	int64_t get_palette_count() const;
+	String get_palette_name(int64_t p_index) const;
+	Vector<Color> get_palette_colors(int64_t p_index) const;
 
-	// Drawing string.
-	virtual void set_cache_capacity(int p_single_line, int p_multi_line);
+	int get_spacing(TextServer::SpacingType p_spacing) const;
+	void set_cache_capacity(int p_single_line, int p_multi_line);
 
-	virtual Size2 get_string_size(const String& p_text,
+	Size2 get_string_size(const String& p_text,
 		HorizontalAlignment p_alignment = HORIZONTAL_ALIGNMENT_LEFT, float p_width = -1,
 		int p_font_size = DEFAULT_FONT_SIZE,
 		uint32_t p_jst_flags = TextServer::JUSTIFICATION_KASHIDA |
 							   TextServer::JUSTIFICATION_WORD_BOUND,
 		TextServer::Direction p_direction = TextServer::DIRECTION_AUTO,
 		TextServer::Orientation p_orientation = TextServer::ORIENTATION_HORIZONTAL) const;
-	virtual Size2 get_multiline_string_size(const String& p_text,
+	Size2 get_multiline_string_size(const String& p_text,
 		HorizontalAlignment p_alignment = HORIZONTAL_ALIGNMENT_LEFT, float p_width = -1,
 		int p_font_size = DEFAULT_FONT_SIZE, int p_max_lines = -1,
 		uint32_t p_brk_flags = TextServer::BREAK_MANDATORY | TextServer::BREAK_WORD_BOUND,
@@ -7063,7 +6682,7 @@ public:
 		TextServer::Direction p_direction = TextServer::DIRECTION_AUTO,
 		TextServer::Orientation p_orientation = TextServer::ORIENTATION_HORIZONTAL) const;
 
-	virtual void draw_string(RID p_canvas_item, const Point2& p_pos, const String& p_text,
+	void draw_string(RID p_canvas_item, const Point2& p_pos, const String& p_text,
 		HorizontalAlignment p_alignment = HORIZONTAL_ALIGNMENT_LEFT, float p_width = -1,
 		int p_font_size = DEFAULT_FONT_SIZE, const Color& p_modulate = Color(1.0, 1.0, 1.0),
 		uint32_t p_jst_flags = TextServer::JUSTIFICATION_KASHIDA |
@@ -7071,7 +6690,7 @@ public:
 		TextServer::Direction p_direction = TextServer::DIRECTION_AUTO,
 		TextServer::Orientation p_orientation = TextServer::ORIENTATION_HORIZONTAL,
 		float p_oversampling = 0.0) const;
-	virtual void draw_multiline_string(RID p_canvas_item, const Point2& p_pos, const String& p_text,
+	void draw_multiline_string(RID p_canvas_item, const Point2& p_pos, const String& p_text,
 		HorizontalAlignment p_alignment = HORIZONTAL_ALIGNMENT_LEFT, float p_width = -1,
 		int p_font_size = DEFAULT_FONT_SIZE, int p_max_lines = -1,
 		const Color& p_modulate = Color(1.0, 1.0, 1.0),
@@ -7081,8 +6700,7 @@ public:
 		TextServer::Direction p_direction = TextServer::DIRECTION_AUTO,
 		TextServer::Orientation p_orientation = TextServer::ORIENTATION_HORIZONTAL,
 		float p_oversampling = 0.0) const;
-
-	virtual void draw_string_outline(RID p_canvas_item, const Point2& p_pos, const String& p_text,
+	void draw_string_outline(RID p_canvas_item, const Point2& p_pos, const String& p_text,
 		HorizontalAlignment p_alignment = HORIZONTAL_ALIGNMENT_LEFT, float p_width = -1,
 		int p_font_size = DEFAULT_FONT_SIZE, int p_size = 1,
 		const Color& p_modulate = Color(1.0, 1.0, 1.0),
@@ -7091,7 +6709,7 @@ public:
 		TextServer::Direction p_direction = TextServer::DIRECTION_AUTO,
 		TextServer::Orientation p_orientation = TextServer::ORIENTATION_HORIZONTAL,
 		float p_oversampling = 0.0) const;
-	virtual void draw_multiline_string_outline(RID p_canvas_item, const Point2& p_pos,
+	void draw_multiline_string_outline(RID p_canvas_item, const Point2& p_pos,
 		const String& p_text, HorizontalAlignment p_alignment = HORIZONTAL_ALIGNMENT_LEFT,
 		float p_width = -1, int p_font_size = DEFAULT_FONT_SIZE, int p_max_lines = -1,
 		int p_size = 1, const Color& p_modulate = Color(1.0, 1.0, 1.0),
@@ -7102,403 +6720,166 @@ public:
 		TextServer::Orientation p_orientation = TextServer::ORIENTATION_HORIZONTAL,
 		float p_oversampling = 0.0) const;
 
-	// Drawing char.
-	virtual Size2 get_char_size(char32_t p_char, int p_font_size = DEFAULT_FONT_SIZE) const;
-	virtual real_t draw_char(RID p_canvas_item, const Point2& p_pos, char32_t p_char,
+	Size2 get_char_size(char32_t p_char, int p_font_size = DEFAULT_FONT_SIZE) const;
+	real_t draw_char(RID p_canvas_item, const Point2& p_pos, char32_t p_char,
 		int p_font_size = DEFAULT_FONT_SIZE, const Color& p_modulate = Color(1.0, 1.0, 1.0),
 		float p_oversampling = 0.0) const;
-	virtual real_t draw_char_outline(RID p_canvas_item, const Point2& p_pos, char32_t p_char,
+	real_t draw_char_outline(RID p_canvas_item, const Point2& p_pos, char32_t p_char,
 		int p_font_size = DEFAULT_FONT_SIZE, int p_size = 1,
 		const Color& p_modulate = Color(1.0, 1.0, 1.0), float p_oversampling = 0.0) const;
 
-	// Helper functions.
-	virtual bool has_char(char32_t p_char) const;
-	virtual String get_supported_chars() const;
+	bool has_char(char32_t p_char) const;
+	String get_supported_chars() const;
+	bool is_language_supported(const String& p_language) const;
+	bool is_script_supported(const String& p_script) const;
+	int64_t get_face_count() const;
 
-	virtual bool is_language_supported(const String& p_language) const;
-	virtual bool is_script_supported(const String& p_script) const;
-
-	virtual int64_t get_face_count() const;
-
-	Font();
-	~Font();
-};
-
-class FontFile : public Font
-{
-	// Font source data.
-	const uint8_t* data_ptr = nullptr;
-	size_t data_size = 0;
-	mutable PackedByteArray data;
-
-	TextServer::FontAntialiasing antialiasing = TextServer::FONT_ANTIALIASING_GRAY;
-	bool mipmaps = false;
-	bool disable_embedded_bitmaps = true;
-	bool msdf = false;
-	int msdf_pixel_range = 16;
-	int msdf_size = 48;
-	int fixed_size = 0;
-	TextServer::FixedSizeScaleMode fixed_size_scale_mode = TextServer::FIXED_SIZE_SCALE_DISABLE;
-	bool force_autohinter = false;
-	bool modulate_color_glyphs = false;
-	bool allow_system_fallback = true;
-	TextServer::Hinting hinting = TextServer::HINTING_LIGHT;
-	TextServer::SubpixelPositioning subpixel_positioning = TextServer::SUBPIXEL_POSITIONING_AUTO;
-	bool keep_rounding_remainders = true;
-	double oversampling_override = 0.0;
-
-	HashMap<String, bool> language_support_overrides;
-	HashMap<String, bool> script_support_overrides;
-
-#ifndef DISABLE_DEPRECATED
-	real_t bmp_height = 0.0;
-	real_t bmp_ascent = 0.0;
-#endif
-
-	// Cache.
-	mutable Vector<RID> cache;
-
-	_FORCE_INLINE_ void _clear_cache();
-
-	void _convert_packed_8bit(Ref<Image>& p_source, int p_page, int p_sz);
-	void _convert_packed_4bit(Ref<Image>& p_source, int p_page, int p_sz);
-	void _convert_rgba_4bit(Ref<Image>& p_source, int p_page, int p_sz);
-	void _convert_mono_8bit(Ref<Image>& p_source, int p_page, int p_ch, int p_sz, int p_ol);
-	void _convert_mono_4bit(Ref<Image>& p_source, int p_page, int p_ch, int p_sz, int p_ol);
-
-protected:
-	virtual void reset_state() override;
-
-public:
+	// FileData & SystemData operations.
 	Error _load_bitmap_font(const String& p_path, List<String>* r_image_files);
-
 	Error load_bitmap_font(const String& p_path);
 	Error load_dynamic_font(const String& p_path);
 
-	// Font source data.
-	virtual void set_data_ptr(const uint8_t* p_data, size_t p_size);
-	virtual void set_data(const PackedByteArray& p_data);
-	virtual PackedByteArray get_data() const;
+	void set_data_ptr(const uint8_t* p_data, size_t p_size);
+	void set_data(const PackedByteArray& p_data);
+	PackedByteArray get_data() const;
 
-	// Common properties.
-	virtual void set_font_name(const String& p_name);
-	virtual void set_font_style_name(const String& p_name);
-	virtual void set_font_style(uint32_t p_style);
-	virtual void set_font_weight(int p_weight);
-	virtual void set_font_stretch(int p_stretch);
+	void set_font_name(const String& p_name);
+	void set_font_style_name(const String& p_name);
+	void set_font_style(uint32_t p_style);
+	void set_font_weight(int p_weight);
+	void set_font_stretch(int p_stretch);
 
-	virtual void set_antialiasing(TextServer::FontAntialiasing p_antialiasing);
-	virtual TextServer::FontAntialiasing get_antialiasing() const;
+	void set_antialiasing(TextServer::FontAntialiasing p_antialiasing);
+	TextServer::FontAntialiasing get_antialiasing() const;
+	void set_disable_embedded_bitmaps(bool p_disable_embedded_bitmaps);
+	bool get_disable_embedded_bitmaps() const;
+	void set_generate_mipmaps(bool p_generate_mipmaps);
+	bool get_generate_mipmaps() const;
+	void set_multichannel_signed_distance_field(bool p_msdf);
+	bool is_multichannel_signed_distance_field() const;
+	void set_msdf_pixel_range(int p_msdf_pixel_range);
+	int get_msdf_pixel_range() const;
+	void set_msdf_size(int p_msdf_size);
+	int get_msdf_size() const;
+	void set_fixed_size(int p_fixed_size);
+	int get_fixed_size() const;
+	void set_fixed_size_scale_mode(TextServer::FixedSizeScaleMode p_fixed_size_scale_mode);
+	TextServer::FixedSizeScaleMode get_fixed_size_scale_mode() const;
+	void set_allow_system_fallback(bool p_allow_system_fallback);
+	bool is_allow_system_fallback() const;
+	void set_force_autohinter(bool p_force_autohinter);
+	bool is_force_autohinter() const;
+	void set_modulate_color_glyphs(bool p_modulate);
+	bool is_modulate_color_glyphs() const;
+	void set_hinting(TextServer::Hinting p_hinting);
+	TextServer::Hinting get_hinting() const;
+	void set_subpixel_positioning(TextServer::SubpixelPositioning p_subpixel);
+	TextServer::SubpixelPositioning get_subpixel_positioning() const;
+	void set_keep_rounding_remainders(bool p_keep_rounding_remainders);
+	bool get_keep_rounding_remainders() const;
+	void set_oversampling(real_t p_oversampling);
+	real_t get_oversampling() const;
 
-	virtual void set_disable_embedded_bitmaps(bool p_disable_embedded_bitmaps);
-	virtual bool get_disable_embedded_bitmaps() const;
-
-	virtual void set_generate_mipmaps(bool p_generate_mipmaps);
-	virtual bool get_generate_mipmaps() const;
-
-	virtual void set_multichannel_signed_distance_field(bool p_msdf);
-	virtual bool is_multichannel_signed_distance_field() const;
-
-	virtual void set_msdf_pixel_range(int p_msdf_pixel_range);
-	virtual int get_msdf_pixel_range() const;
-
-	virtual void set_msdf_size(int p_msdf_size);
-	virtual int get_msdf_size() const;
-
-	virtual void set_fixed_size(int p_fixed_size);
-	virtual int get_fixed_size() const;
-
-	virtual void set_fixed_size_scale_mode(TextServer::FixedSizeScaleMode p_fixed_size_scale_mode);
-	virtual TextServer::FixedSizeScaleMode get_fixed_size_scale_mode() const;
-
-	virtual void set_allow_system_fallback(bool p_allow_system_fallback);
-	virtual bool is_allow_system_fallback() const;
-
-	virtual void set_force_autohinter(bool p_force_autohinter);
-	virtual bool is_force_autohinter() const;
-
-	virtual void set_modulate_color_glyphs(bool p_modulate);
-	virtual bool is_modulate_color_glyphs() const;
-
-	virtual void set_hinting(TextServer::Hinting p_hinting);
-	virtual TextServer::Hinting get_hinting() const;
-
-	virtual void set_subpixel_positioning(TextServer::SubpixelPositioning p_subpixel);
-	virtual TextServer::SubpixelPositioning get_subpixel_positioning() const;
-
-	virtual void set_keep_rounding_remainders(bool p_keep_rounding_remainders);
-	virtual bool get_keep_rounding_remainders() const;
-
-	virtual void set_oversampling(real_t p_oversampling);
-	virtual real_t get_oversampling() const;
-
-	virtual RID _get_rid() const override;
-
-	virtual int get_cache_count() const;
-	virtual void clear_cache();
-	virtual void remove_cache(int p_cache_index);
-
-	virtual void clear_size_cache(int p_cache_index);
-	virtual void remove_size_cache(int p_cache_index, const Vector2i& p_size);
-
-	virtual void set_embolden(int p_cache_index, float p_strength);
-	virtual float get_embolden(int p_cache_index) const;
-
-	virtual void set_transform(int p_cache_index, Transform2D p_transform);
-	virtual Transform2D get_transform(int p_cache_index) const;
-
-	virtual void set_extra_spacing(
-		int p_cache_index, TextServer::SpacingType p_spacing, int64_t p_value);
-	virtual int64_t get_extra_spacing(int p_cache_index, TextServer::SpacingType p_spacing) const;
-
-	virtual float get_extra_baseline_offset(int p_cache_index) const;
-	virtual void set_extra_baseline_offset(int p_cache_index, float p_baseline_offset);
-
-	virtual void set_face_index(int p_cache_index, int64_t p_index);
-	virtual int64_t get_face_index(int p_cache_index) const;
-
-	virtual void set_cache_ascent(int p_cache_index, int p_size, real_t p_ascent);
-	virtual real_t get_cache_ascent(int p_cache_index, int p_size) const;
-
-	virtual void set_cache_descent(int p_cache_index, int p_size, real_t p_descent);
-	virtual real_t get_cache_descent(int p_cache_index, int p_size) const;
-
-	virtual void set_cache_underline_position(
-		int p_cache_index, int p_size, real_t p_underline_position);
-	virtual real_t get_cache_underline_position(int p_cache_index, int p_size) const;
-
-	virtual void set_cache_underline_thickness(
-		int p_cache_index, int p_size, real_t p_underline_thickness);
-	virtual real_t get_cache_underline_thickness(int p_cache_index, int p_size) const;
-
-	virtual void set_cache_scale(int p_cache_index, int p_size,
-		real_t p_scale); // Rendering scale for bitmap fonts (e.g. emoji fonts).
-	virtual real_t get_cache_scale(int p_cache_index, int p_size) const;
-
-	virtual int get_texture_count(int p_cache_index, const Vector2i& p_size) const;
-	virtual void clear_textures(int p_cache_index, const Vector2i& p_size);
-	virtual void remove_texture(int p_cache_index, const Vector2i& p_size, int p_texture_index);
-
-	virtual void set_texture_image(
+	int get_cache_count() const;
+	void clear_cache();
+	void remove_cache(int p_cache_index);
+	void clear_size_cache(int p_cache_index);
+	void remove_size_cache(int p_cache_index, const Vector2i& p_size);
+	void set_embolden(int p_cache_index, float p_strength);
+	float get_embolden(int p_cache_index) const;
+	void set_transform(int p_cache_index, Transform2D p_transform);
+	Transform2D get_transform(int p_cache_index) const;
+	void set_extra_spacing(int p_cache_index, TextServer::SpacingType p_spacing, int64_t p_value);
+	int64_t get_extra_spacing(int p_cache_index, TextServer::SpacingType p_spacing) const;
+	float get_extra_baseline_offset(int p_cache_index) const;
+	void set_extra_baseline_offset(int p_cache_index, float p_baseline_offset);
+	void set_face_index(int p_cache_index, int64_t p_index);
+	int64_t get_face_index(int p_cache_index) const;
+	void set_cache_ascent(int p_cache_index, int p_size, real_t p_ascent);
+	real_t get_cache_ascent(int p_cache_index, int p_size) const;
+	void set_cache_descent(int p_cache_index, int p_size, real_t p_descent);
+	real_t get_cache_descent(int p_cache_index, int p_size) const;
+	void set_cache_underline_position(int p_cache_index, int p_size, real_t p_underline_position);
+	real_t get_cache_underline_position(int p_cache_index, int p_size) const;
+	void set_cache_underline_thickness(int p_cache_index, int p_size, real_t p_underline_thickness);
+	real_t get_cache_underline_thickness(int p_cache_index, int p_size) const;
+	void set_cache_scale(int p_cache_index, int p_size, real_t p_scale);
+	real_t get_cache_scale(int p_cache_index, int p_size) const;
+	int get_texture_count(int p_cache_index, const Vector2i& p_size) const;
+	void clear_textures(int p_cache_index, const Vector2i& p_size);
+	void remove_texture(int p_cache_index, const Vector2i& p_size, int p_texture_index);
+	void set_texture_image(
 		int p_cache_index, const Vector2i& p_size, int p_texture_index, const Ref<Image>& p_image);
-	virtual Ref<Image> get_texture_image(
+	Ref<Image> get_texture_image(
 		int p_cache_index, const Vector2i& p_size, int p_texture_index) const;
-
-	virtual void set_texture_offsets(int p_cache_index, const Vector2i& p_size, int p_texture_index,
+	void set_texture_offsets(int p_cache_index, const Vector2i& p_size, int p_texture_index,
 		const PackedInt32Array& p_offset);
-	virtual PackedInt32Array get_texture_offsets(
+	PackedInt32Array get_texture_offsets(
 		int p_cache_index, const Vector2i& p_size, int p_texture_index) const;
-
-	virtual PackedInt32Array get_glyph_list(int p_cache_index, const Vector2i& p_size) const;
-	virtual void clear_glyphs(int p_cache_index, const Vector2i& p_size);
-	virtual void remove_glyph(int p_cache_index, const Vector2i& p_size, int32_t p_glyph);
-
-	virtual void set_glyph_advance(
-		int p_cache_index, int p_size, int32_t p_glyph, const Vector2& p_advance);
-	virtual Vector2 get_glyph_advance(int p_cache_index, int p_size, int32_t p_glyph) const;
-
-	virtual void set_glyph_offset(
+	PackedInt32Array get_glyph_list(int p_cache_index, const Vector2i& p_size) const;
+	void clear_glyphs(int p_cache_index, const Vector2i& p_size);
+	void remove_glyph(int p_cache_index, const Vector2i& p_size, int32_t p_glyph);
+	void set_glyph_advance(int p_cache_index, int p_size, int32_t p_glyph, const Vector2& p_advance);
+	Vector2 get_glyph_advance(int p_cache_index, int p_size, int32_t p_glyph) const;
+	void set_glyph_offset(
 		int p_cache_index, const Vector2i& p_size, int32_t p_glyph, const Vector2& p_offset);
-	virtual Vector2 get_glyph_offset(
-		int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const;
-
-	virtual void set_glyph_size(
+	Vector2 get_glyph_offset(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const;
+	void set_glyph_size(
 		int p_cache_index, const Vector2i& p_size, int32_t p_glyph, const Vector2& p_gl_size);
-	virtual Vector2 get_glyph_size(
-		int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const;
-
-	virtual void set_glyph_uv_rect(
+	Vector2 get_glyph_size(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const;
+	void set_glyph_uv_rect(
 		int p_cache_index, const Vector2i& p_size, int32_t p_glyph, const Rect2& p_uv_rect);
-	virtual Rect2 get_glyph_uv_rect(
-		int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const;
-
-	virtual void set_glyph_texture_idx(
+	Rect2 get_glyph_uv_rect(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const;
+	void set_glyph_texture_idx(
 		int p_cache_index, const Vector2i& p_size, int32_t p_glyph, int p_texture_idx);
-	virtual int get_glyph_texture_idx(
-		int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const;
-
-	virtual void clear_kerning_map(int p_cache_index, int p_size);
-	virtual void remove_kerning(int p_cache_index, int p_size, const Vector2i& p_glyph_pair);
-
-	virtual void set_kerning(
+	int get_glyph_texture_idx(int p_cache_index, const Vector2i& p_size, int32_t p_glyph) const;
+	void clear_kerning_map(int p_cache_index, int p_size);
+	void remove_kerning(int p_cache_index, int p_size, const Vector2i& p_glyph_pair);
+	void set_kerning(
 		int p_cache_index, int p_size, const Vector2i& p_glyph_pair, const Vector2& p_kerning);
-	virtual Vector2 get_kerning(int p_cache_index, int p_size, const Vector2i& p_glyph_pair) const;
+	Vector2 get_kerning(int p_cache_index, int p_size, const Vector2i& p_glyph_pair) const;
+	void render_range(int p_cache_index, const Vector2i& p_size, char32_t p_start, char32_t p_end);
+	void render_glyph(int p_cache_index, const Vector2i& p_size, int32_t p_index);
 
-	virtual void render_range(
-		int p_cache_index, const Vector2i& p_size, char32_t p_start, char32_t p_end);
-	virtual void render_glyph(int p_cache_index, const Vector2i& p_size, int32_t p_index);
+	void set_language_support_override(const String& p_language, bool p_supported);
+	bool get_language_support_override(const String& p_language) const;
+	void remove_language_support_override(const String& p_language);
+	Vector<String> get_language_support_overrides() const;
+	void set_script_support_override(const String& p_script, bool p_supported);
+	bool get_script_support_override(const String& p_script) const;
+	void remove_script_support_override(const String& p_script);
+	Vector<String> get_script_support_overrides() const;
 
-	// Language/script support override.
-	virtual void set_language_support_override(const String& p_language, bool p_supported);
-	virtual bool get_language_support_override(const String& p_language) const;
-	virtual void remove_language_support_override(const String& p_language);
-	virtual Vector<String> get_language_support_overrides() const;
-
-	virtual void set_script_support_override(const String& p_script, bool p_supported);
-	virtual bool get_script_support_override(const String& p_script) const;
-	virtual void remove_script_support_override(const String& p_script);
-	virtual Vector<String> get_script_support_overrides() const;
-
-	// Base font properties.
-	virtual int32_t get_glyph_index(
+	int32_t get_glyph_index(
 		int p_size, char32_t p_char, char32_t p_variation_selector = 0x0000) const;
-	virtual char32_t get_char_from_glyph_index(int p_size, int32_t p_glyph_index) const;
+	char32_t get_char_from_glyph_index(int p_size, int32_t p_glyph_index) const;
 
-	FontFile();
-	~FontFile();
-};
+	// VariationData & SystemData operations.
+	Ref<Font> get_base_font() const;
+	void set_base_font(const Ref<Font>& p_font);
+	Ref<Font> _get_base_font_or_default() const;
 
-class FontVariation : public Font
-{
-	mutable Ref<Font> theme_font;
+	void set_variation_embolden(float p_strength);
+	float get_variation_embolden() const;
+	void set_variation_transform(Transform2D p_transform);
+	Transform2D get_variation_transform() const;
+	void set_variation_face_index(int p_face_index);
+	int get_variation_face_index() const;
+	void set_spacing(TextServer::SpacingType p_spacing, int p_value);
+	float get_baseline_offset() const;
+	void set_baseline_offset(float p_baseline_offset);
+	int64_t get_palette_index() const;
+	void set_palette_index(int64_t p_palette_index);
+	Vector<Color> get_palette_custom_colors() const;
+	void set_palette_custom_colors(const Vector<Color>& p_colors);
 
-	Ref<Font> base_font;
+	void set_font_names(const PackedStringArray& p_names);
+	PackedStringArray get_font_names() const;
+	void set_font_italic(bool p_italic);
+	bool get_font_italic() const;
 
-	real_t variation_embolden = 0.f;
-	int variation_face_index = 0;
-	Transform2D variation_transform;
-	int extra_spacing[TextServer::SPACING_MAX];
-	float baseline_offset = 0.0;
-	int64_t palette_index = 0;
-	Vector<Color> custom_colors;
-
-protected:
-	virtual void _update_rids() const override;
-
-	virtual void reset_state() override;
-
-public:
-	virtual Ref<Font> get_base_font() const;
-	virtual void set_base_font(const Ref<Font>& p_font);
-	virtual Ref<Font> _get_base_font_or_default() const;
-
-	virtual void set_variation_embolden(float p_strength);
-	virtual float get_variation_embolden() const;
-
-	virtual void set_variation_transform(Transform2D p_transform);
-	virtual Transform2D get_variation_transform() const;
-
-	virtual void set_variation_face_index(int p_face_index);
-	virtual int get_variation_face_index() const;
-
-	virtual void set_spacing(TextServer::SpacingType p_spacing, int p_value);
-	virtual int get_spacing(TextServer::SpacingType p_spacing) const override;
-
-	virtual float get_baseline_offset() const;
-	virtual void set_baseline_offset(float p_baseline_offset);
-
-	virtual int64_t get_palette_index() const;
-	virtual void set_palette_index(int64_t p_palette_index);
-
-	virtual Vector<Color> get_palette_custom_colors() const;
-	virtual void set_palette_custom_colors(const Vector<Color>& p_colors);
-
-	// Output.
-	virtual RID _get_rid() const override;
-
-	FontVariation();
-	~FontVariation();
-};
-
-class SystemFont : public Font
-{
-	PackedStringArray names;
-	bool italic = false;
-	int weight = 400;
-	int stretch = 100;
-
-	mutable Ref<Font> theme_font;
-
-	Ref<FontFile> base_font;
-	Vector<int> face_indices;
-	int ftr_weight = 0;
-	int ftr_stretch = 0;
-	int ftr_italic = 0;
-
-	TextServer::FontAntialiasing antialiasing = TextServer::FONT_ANTIALIASING_GRAY;
-	bool mipmaps = false;
-	bool disable_embedded_bitmaps = true;
-	bool force_autohinter = false;
-	bool modulate_color_glyphs = false;
-	bool allow_system_fallback = true;
-	TextServer::Hinting hinting = TextServer::HINTING_LIGHT;
-	TextServer::SubpixelPositioning subpixel_positioning = TextServer::SUBPIXEL_POSITIONING_AUTO;
-	bool keep_rounding_remainders = true;
-	double oversampling_override = 0.0;
-	bool msdf = false;
-	int msdf_pixel_range = 16;
-	int msdf_size = 48;
-
-protected:
-	virtual void _update_base_font();
-	virtual void _update_rids() const override;
-
-	virtual void reset_state() override;
-
-public:
-	virtual Ref<Font> get_base_font() const { return base_font; }
-
-	virtual Ref<Font> _get_base_font_or_default() const;
-
-	virtual void set_antialiasing(TextServer::FontAntialiasing p_antialiasing);
-	virtual TextServer::FontAntialiasing get_antialiasing() const;
-
-	virtual void set_disable_embedded_bitmaps(bool p_disable_embedded_bitmaps);
-	virtual bool get_disable_embedded_bitmaps() const;
-
-	virtual void set_generate_mipmaps(bool p_generate_mipmaps);
-	virtual bool get_generate_mipmaps() const;
-
-	virtual void set_allow_system_fallback(bool p_allow_system_fallback);
-	virtual bool is_allow_system_fallback() const;
-
-	virtual void set_force_autohinter(bool p_force_autohinter);
-	virtual bool is_force_autohinter() const;
-
-	virtual void set_modulate_color_glyphs(bool p_modulate);
-	virtual bool is_modulate_color_glyphs() const;
-
-	virtual void set_hinting(TextServer::Hinting p_hinting);
-	virtual TextServer::Hinting get_hinting() const;
-
-	virtual void set_subpixel_positioning(TextServer::SubpixelPositioning p_subpixel);
-	virtual TextServer::SubpixelPositioning get_subpixel_positioning() const;
-
-	virtual void set_keep_rounding_remainders(bool p_keep_rounding_remainders);
-	virtual bool get_keep_rounding_remainders() const;
-
-	virtual void set_oversampling(real_t p_oversampling);
-	virtual real_t get_oversampling() const;
-
-	virtual void set_multichannel_signed_distance_field(bool p_msdf);
-	virtual bool is_multichannel_signed_distance_field() const;
-
-	virtual void set_msdf_pixel_range(int p_msdf_pixel_range);
-	virtual int get_msdf_pixel_range() const;
-
-	virtual void set_msdf_size(int p_msdf_size);
-	virtual int get_msdf_size() const;
-
-	virtual void set_font_names(const PackedStringArray& p_names);
-	virtual PackedStringArray get_font_names() const;
-
-	virtual void set_font_italic(bool p_italic);
-	virtual bool get_font_italic() const;
-
-	virtual void set_font_weight(int p_weight);
-	virtual int get_font_weight() const override;
-
-	virtual void set_font_stretch(int p_stretch);
-	virtual int get_font_stretch() const override;
-
-	virtual int get_spacing(TextServer::SpacingType p_spacing) const override;
-
-	virtual RID _get_rid() const override;
-
-	int64_t get_face_count() const override;
-
-	SystemFont();
-	~SystemFont();
+	explicit Font(Kind p_kind = KIND_FILE);
+	~Font();
 };
 
 /*************************************************************************/

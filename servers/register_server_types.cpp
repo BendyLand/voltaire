@@ -185,7 +185,7 @@ struct MbedTLSState
 	static int tls_bio_recv(void* ctx, unsigned char* buf, size_t len);
 	static int tls_bio_send(void* ctx, const unsigned char* buf, size_t len);
 	void tls_cleanup();
-	Error tls_do_handshake(StreamPeerTLS* p_owner);
+	Error tls_do_handshake(StreamPeer* p_owner);
 
 	static int dtls_bio_recv(void* ctx, unsigned char* buf, size_t len);
 	static int dtls_bio_send(void* ctx, const unsigned char* buf, size_t len);
@@ -1229,82 +1229,82 @@ void MbedTLSState::tls_cleanup()
 {
 	tls_ctx->clear();
 	tls_base = Ref<StreamPeer>();
-	status = StreamPeerTLS::STATUS_DISCONNECTED;
+	status = StreamPeer::TLS_STATUS_DISCONNECTED;
 }
 
-Error MbedTLSState::tls_do_handshake(StreamPeerTLS* p_owner)
+Error MbedTLSState::tls_do_handshake(StreamPeer* p_owner)
 {
 	int ret = mbedtls_ssl_handshake(tls_ctx->get_context());
 	if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-		// Handshake is still in progress, will retry via poll later.
 		return OK;
 	}
 	else if (ret != 0) {
-		// An error occurred.
 		ERR_PRINT("TLS handshake error: " + itos(ret));
 		TLSContextMbedTLS::print_mbedtls_error(ret);
 		p_owner->disconnect_from_stream();
-		status = StreamPeerTLS::STATUS_ERROR;
+		status = StreamPeer::TLS_STATUS_ERROR;
 		return FAILED;
 	}
 
-	status = StreamPeerTLS::STATUS_CONNECTED;
+	status = StreamPeer::TLS_STATUS_CONNECTED;
 	return OK;
 }
 
-Error StreamPeerTLS::connect_to_stream(
+Error StreamPeer::connect_to_stream(
 	Ref<StreamPeer> p_base, const String& p_common_name, Ref<TLSOptions> p_options)
 {
+	ERR_FAIL_COND_V(kind != KIND_TLS || !tls_data, ERR_UNCONFIGURED);
 	ERR_FAIL_COND_V(p_base.is_null(), ERR_INVALID_PARAMETER);
 
-	Error err = data->tls_ctx->init_client(MBEDTLS_SSL_TRANSPORT_STREAM, p_common_name,
+	Error err = tls_data->tls_ctx->init_client(MBEDTLS_SSL_TRANSPORT_STREAM, p_common_name,
 		p_options.is_valid() ? p_options : TLSOptions::client());
 	ERR_FAIL_COND_V(err != OK, err);
 
-	data->tls_base = p_base;
-	mbedtls_ssl_set_bio(data->tls_ctx->get_context(), data, MbedTLSState::tls_bio_send, MbedTLSState::tls_bio_recv, nullptr);
+	tls_data->tls_base = p_base;
+	mbedtls_ssl_set_bio(tls_data->tls_ctx->get_context(), tls_data, MbedTLSState::tls_bio_send, MbedTLSState::tls_bio_recv, nullptr);
 
-	data->status = STATUS_HANDSHAKING;
+	tls_data->status = TLS_STATUS_HANDSHAKING;
 
-	if (data->tls_do_handshake(this) != OK) {
-		data->status = STATUS_ERROR_HOSTNAME_MISMATCH;
+	if (tls_data->tls_do_handshake(this) != OK) {
+		tls_data->status = TLS_STATUS_ERROR_HOSTNAME_MISMATCH;
 		return FAILED;
 	}
 
 	return OK;
 }
 
-Error StreamPeerTLS::accept_stream(Ref<StreamPeer> p_base, Ref<TLSOptions> p_options)
+Error StreamPeer::accept_stream(Ref<StreamPeer> p_base, Ref<TLSOptions> p_options)
 {
+	ERR_FAIL_COND_V(kind != KIND_TLS || !tls_data, ERR_UNCONFIGURED);
 	ERR_FAIL_COND_V(p_base.is_null(), ERR_INVALID_PARAMETER);
 	ERR_FAIL_COND_V(p_options.is_null() || !p_options->is_server(), ERR_INVALID_PARAMETER);
 
-	Error err = data->tls_ctx->init_server(MBEDTLS_SSL_TRANSPORT_STREAM, p_options);
+	Error err = tls_data->tls_ctx->init_server(MBEDTLS_SSL_TRANSPORT_STREAM, p_options);
 	ERR_FAIL_COND_V(err != OK, err);
 
-	data->tls_base = p_base;
+	tls_data->tls_base = p_base;
 
-	mbedtls_ssl_set_bio(data->tls_ctx->get_context(), data, MbedTLSState::tls_bio_send, MbedTLSState::tls_bio_recv, nullptr);
+	mbedtls_ssl_set_bio(tls_data->tls_ctx->get_context(), tls_data, MbedTLSState::tls_bio_send, MbedTLSState::tls_bio_recv, nullptr);
 
-	data->status = STATUS_HANDSHAKING;
+	tls_data->status = TLS_STATUS_HANDSHAKING;
 
-	if (data->tls_do_handshake(this) != OK) {
+	if (tls_data->tls_do_handshake(this) != OK) {
 		return FAILED;
 	}
 
-	data->status = STATUS_CONNECTED;
+	tls_data->status = TLS_STATUS_CONNECTED;
 	return OK;
 }
 
-Error StreamPeerTLS::put_data(const uint8_t* p_data, int p_bytes)
+Error StreamPeer::_tls_put_data(const uint8_t* p_data, int p_bytes)
 {
-	ERR_FAIL_COND_V(data->status != STATUS_CONNECTED, ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V(!tls_data || tls_data->status != TLS_STATUS_CONNECTED, ERR_UNCONFIGURED);
 
 	Error err;
 	int sent = 0;
 
 	while (p_bytes > 0) {
-		err = put_partial_data(p_data, p_bytes, sent);
+		err = _tls_put_partial_data(p_data, p_bytes, sent);
 
 		if (err != OK) {
 			return err;
@@ -1317,9 +1317,9 @@ Error StreamPeerTLS::put_data(const uint8_t* p_data, int p_bytes)
 	return OK;
 }
 
-Error StreamPeerTLS::put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
+Error StreamPeer::_tls_put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
 {
-	ERR_FAIL_COND_V(data->status != STATUS_CONNECTED, ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V(!tls_data || tls_data->status != TLS_STATUS_CONNECTED, ERR_UNCONFIGURED);
 
 	r_sent = 0;
 
@@ -1329,13 +1329,11 @@ Error StreamPeerTLS::put_partial_data(const uint8_t* p_data, int p_bytes, int& r
 
 	do {
 		int ret =
-			mbedtls_ssl_write(data->tls_ctx->get_context(), &p_data[r_sent], p_bytes - r_sent);
+			mbedtls_ssl_write(tls_data->tls_ctx->get_context(), &p_data[r_sent], p_bytes - r_sent);
 		if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-			// Non blocking IO.
 			break;
 		}
 		else if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-			// Clean close
 			disconnect_from_stream();
 			return ERR_FILE_EOF;
 		}
@@ -1351,15 +1349,15 @@ Error StreamPeerTLS::put_partial_data(const uint8_t* p_data, int p_bytes, int& r
 	return OK;
 }
 
-Error StreamPeerTLS::get_data(uint8_t* p_buffer, int p_bytes)
+Error StreamPeer::_tls_get_data(uint8_t* p_buffer, int p_bytes)
 {
-	ERR_FAIL_COND_V(data->status != STATUS_CONNECTED, ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V(!tls_data || tls_data->status != TLS_STATUS_CONNECTED, ERR_UNCONFIGURED);
 
 	Error err;
 
 	int got = 0;
 	while (p_bytes > 0) {
-		err = get_partial_data(p_buffer, p_bytes, got);
+		err = _tls_get_partial_data(p_buffer, p_bytes, got);
 
 		if (err != OK) {
 			return err;
@@ -1372,26 +1370,24 @@ Error StreamPeerTLS::get_data(uint8_t* p_buffer, int p_bytes)
 	return OK;
 }
 
-Error StreamPeerTLS::get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
+Error StreamPeer::_tls_get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
 {
-	ERR_FAIL_COND_V(data->status != STATUS_CONNECTED, ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V(!tls_data || tls_data->status != TLS_STATUS_CONNECTED, ERR_UNCONFIGURED);
 
 	r_received = 0;
 
 	do {
 		int ret = mbedtls_ssl_read(
-			data->tls_ctx->get_context(), &p_buffer[r_received], p_bytes - r_received);
+			tls_data->tls_ctx->get_context(), &p_buffer[r_received], p_bytes - r_received);
 		if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
-			// Non blocking IO.
 			break;
 		}
 		else if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-			// Clean close
 			disconnect_from_stream();
 			return ERR_FILE_EOF;
 		}
 		else if (ret == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) {
-			continue; // Re-connection cookies are not currently supported, ignore them.
+			continue;
 		}
 		else if (ret <= 0) {
 			TLSContextMbedTLS::print_mbedtls_error(ret);
@@ -1406,26 +1402,23 @@ Error StreamPeerTLS::get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_rec
 	return OK;
 }
 
-void StreamPeerTLS::poll()
+void StreamPeer::poll_tls()
 {
-	ERR_FAIL_COND(data->status != STATUS_CONNECTED && data->status != STATUS_HANDSHAKING);
-	ERR_FAIL_COND(data->tls_base.is_null());
+	ERR_FAIL_COND(!tls_data || (tls_data->status != TLS_STATUS_CONNECTED && tls_data->status != TLS_STATUS_HANDSHAKING));
+	ERR_FAIL_COND(tls_data->tls_base.is_null());
 
-	if (data->status == STATUS_HANDSHAKING) {
-		data->tls_do_handshake(this);
+	if (tls_data->status == TLS_STATUS_HANDSHAKING) {
+		tls_data->tls_do_handshake(this);
 		return;
 	}
 
-	// We could pass nullptr as second parameter, but some behavior sanitizers don't seem to like
-	// that. Passing a 1 byte buffer to workaround it.
 	uint8_t byte;
-	int ret = mbedtls_ssl_read(data->tls_ctx->get_context(), &byte, 0);
+	int ret = mbedtls_ssl_read(tls_data->tls_ctx->get_context(), &byte, 0);
 
 	if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
 		// Nothing to read/write (non blocking IO)
 	}
 	else if (ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-		// Clean close (disconnect)
 		disconnect_from_stream();
 		return;
 	}
@@ -1435,66 +1428,64 @@ void StreamPeerTLS::poll()
 		return;
 	}
 
-	Ref<StreamPeerSocket> tcp = data->tls_base;
-	if (tcp.is_valid() && tcp->get_status() != StreamPeerSocket::STATUS_CONNECTED) {
+	if (tls_data->tls_base.is_valid() && tls_data->tls_base->get_kind() == KIND_SOCKET &&
+		tls_data->tls_base->get_socket_status() != SOCKET_STATUS_CONNECTED) {
 		disconnect_from_stream();
 		return;
 	}
 }
 
-int StreamPeerTLS::get_available_bytes() const
+int StreamPeer::_tls_get_available_bytes() const
 {
-	ERR_FAIL_COND_V(data->status != STATUS_CONNECTED, 0);
-
-	return mbedtls_ssl_get_bytes_avail(data->tls_ctx->get_context());
+	ERR_FAIL_COND_V(!tls_data || tls_data->status != TLS_STATUS_CONNECTED, 0);
+	return mbedtls_ssl_get_bytes_avail(tls_data->tls_ctx->get_context());
 }
 
-StreamPeerTLS::StreamPeerTLS()
+void StreamPeer::_tls_init()
 {
-	data = memnew(MbedTLSState);
-	data->tls_ctx.instantiate();
+	tls_data = memnew(MbedTLSState);
+	tls_data->tls_ctx.instantiate();
 }
 
-StreamPeerTLS::~StreamPeerTLS()
+void StreamPeer::_tls_free()
 {
-	if (data) {
+	if (tls_data) {
 		disconnect_from_stream();
-		memdelete(data);
-		data = nullptr;
+		memdelete(tls_data);
+		tls_data = nullptr;
 	}
 }
 
-void StreamPeerTLS::disconnect_from_stream()
+void StreamPeer::disconnect_from_stream()
 {
-	if (data->status != STATUS_CONNECTED && data->status != STATUS_HANDSHAKING) {
+	if (!tls_data || (tls_data->status != TLS_STATUS_CONNECTED && tls_data->status != TLS_STATUS_HANDSHAKING)) {
 		return;
 	}
 
-	Ref<StreamPeerSocket> tcp = data->tls_base;
-	if (tcp.is_valid() && tcp->get_status() == StreamPeerSocket::STATUS_CONNECTED) {
-		// We are still connected on the socket, try to send close notify.
-		mbedtls_ssl_close_notify(data->tls_ctx->get_context());
+	if (tls_data->tls_base.is_valid() && tls_data->tls_base->get_kind() == KIND_SOCKET &&
+		tls_data->tls_base->get_socket_status() == SOCKET_STATUS_CONNECTED) {
+		mbedtls_ssl_close_notify(tls_data->tls_ctx->get_context());
 	}
 
-	data->tls_cleanup();
+	tls_data->tls_cleanup();
 }
 
-StreamPeerTLS::Status StreamPeerTLS::get_status() const
+StreamPeer::TlsStatus StreamPeer::get_tls_status() const
 {
-	return static_cast<Status>(data->status);
+	return tls_data ? static_cast<TlsStatus>(tls_data->status) : TLS_STATUS_DISCONNECTED;
 }
 
-Ref<StreamPeer> StreamPeerTLS::get_stream() const
+Ref<StreamPeer> StreamPeer::get_stream() const
 {
-	return data->tls_base;
+	return tls_data ? tls_data->tls_base : Ref<StreamPeer>();
 }
 
-StreamPeerTLS* StreamPeerTLS::create(bool p_notify_postinitialize)
+StreamPeer* StreamPeer::create_tls(bool p_notify_postinitialize)
 {
-	return memnew(StreamPeerTLS);
+	return memnew(StreamPeer(KIND_TLS));
 }
 
-bool StreamPeerTLS::is_available()
+bool StreamPeer::is_tls_available()
 {
 	return true;
 }
@@ -4725,63 +4716,42 @@ void DisplayServer::accessibility_update_set_foreground_color(const RID& p_id, c
 #include "servers/display/display_server.h"
 #include "servers/display/display_server.h"
 
-AccessibilityServerDriver::AccessibilityServerDriver()
+bool AccessibilityServer::create(int p_index, Error& r_error)
 {
-	AccessibilityServer::_bind_driver(this);
-}
-
-AccessibilityServerDriver::~AccessibilityServerDriver()
-{
-	AccessibilityServer::_unbind_driver(this);
-}
-
-void AccessibilityServer::_bind_driver(AccessibilityServerDriver* p_driver)
-{
-	driver = p_driver;
-}
-
-void AccessibilityServer::_unbind_driver(AccessibilityServerDriver* p_driver)
-{
-	if (driver == p_driver) {
-		driver = nullptr;
-	}
-}
-
-AccessibilityServerDriver* AccessibilityServer::create(int p_index, Error& r_error)
-{
-	ERR_FAIL_INDEX_V(p_index, server_create_count, nullptr);
-	if (driver) {
-		memdelete(driver);
-		driver = nullptr;
-	}
-	AccessibilityServerDriver* drv = server_create_functions[p_index].second(r_error);
+	ERR_FAIL_INDEX_V(p_index, server_create_count, false);
+	finalize();
+	AccessibilityKitState* st = server_create_functions[p_index].second(r_error);
 	if (r_error != OK) {
-		if (drv) {
-			memdelete(drv);
+		if (st && destroy_func) {
+			destroy_func(st);
 		}
-		return nullptr;
+		return false;
 	}
-	if (drv) {
-		_bind_driver(drv);
-	}
-	return drv;
+	kit_state = st;
+	active = true;
+	return true;
 }
 
 void AccessibilityServer::finalize()
 {
-	if (driver) {
-		memdelete(driver);
-		driver = nullptr;
+	if (kit_state && destroy_func) {
+		destroy_func(kit_state);
 	}
+	kit_state = nullptr;
+	active = false;
 }
 
-void AccessibilityServer::register_create_function(const char* p_name, CreateFunction p_function)
+void AccessibilityServer::register_create_function(
+	const char* p_name, CreateFunction p_function, DestroyFunction p_destroy)
 {
 	ERR_FAIL_COND(server_create_count == MAX_SERVERS);
-	// Dummy server is always last
+	// Dummy server is always last.
 	server_create_functions[server_create_count] = server_create_functions[server_create_count - 1];
 	server_create_functions[server_create_count - 1].first = p_name;
 	server_create_functions[server_create_count - 1].second = p_function;
+	if (p_destroy) {
+		destroy_func = p_destroy;
+	}
 	server_create_count++;
 }
 
@@ -4791,549 +4761,6 @@ const char* AccessibilityServer::get_create_function_name(int p_index)
 {
 	ERR_FAIL_INDEX_V(p_index, server_create_count, nullptr);
 	return server_create_functions[p_index].first;
-}
-
-bool AccessibilityServer::is_supported()
-{
-	return is_initialized() ? driver->is_supported() : false;
-}
-
-bool AccessibilityServer::window_create(DisplayServerEnums::WindowID p_window_id, void* p_handle)
-{
-	return is_initialized() ? driver->window_create(p_window_id, p_handle) : true;
-}
-
-void AccessibilityServer::window_destroy(DisplayServerEnums::WindowID p_window_id)
-{
-	if (is_initialized()) {
-		driver->window_destroy(p_window_id);
-	}
-}
-
-RID AccessibilityServer::create_element(
-	DisplayServerEnums::WindowID p_window_id, AccessibilityServerEnums::AccessibilityRole p_role)
-{
-	return is_initialized() ? driver->create_element(p_window_id, p_role) : RID();
-}
-
-RID AccessibilityServer::create_sub_element(const RID& p_parent_rid,
-	AccessibilityServerEnums::AccessibilityRole p_role, int p_insert_pos)
-{
-	return is_initialized() ? driver->create_sub_element(p_parent_rid, p_role, p_insert_pos)
-							: RID();
-}
-
-RID AccessibilityServer::create_sub_text_edit_elements(const RID& p_parent_rid,
-	const RID& p_shaped_text, float p_min_height, int p_insert_pos, bool p_is_last_line)
-{
-	return is_initialized() ? driver->create_sub_text_edit_elements(
-								  p_parent_rid, p_shaped_text, p_min_height, p_insert_pos,
-								  p_is_last_line)
-							: RID();
-}
-
-bool AccessibilityServer::has_element(const RID& p_id)
-{
-	return is_initialized() ? driver->has_element(p_id) : false;
-}
-
-void AccessibilityServer::free_element(const RID& p_id)
-{
-	if (is_initialized()) {
-		driver->free_element(p_id);
-	}
-}
-
-RID AccessibilityServer::get_window_root(DisplayServerEnums::WindowID p_window_id)
-{
-	return is_initialized() ? driver->get_window_root(p_window_id) : RID();
-}
-
-void AccessibilityServer::update_set_focus(const RID& p_id)
-{
-	if (is_initialized()) {
-		driver->update_set_focus(p_id);
-	}
-}
-
-void AccessibilityServer::set_window_rect(
-	DisplayServerEnums::WindowID p_window_id, const Rect2& p_rect_out, const Rect2& p_rect_in)
-{
-	if (is_initialized()) {
-		driver->set_window_rect(p_window_id, p_rect_out, p_rect_in);
-	}
-}
-
-void AccessibilityServer::set_window_focused(
-	DisplayServerEnums::WindowID p_window_id, bool p_focused)
-{
-	if (is_initialized()) {
-		driver->set_window_focused(p_window_id, p_focused);
-	}
-}
-
-void AccessibilityServer::window_activation_completed(DisplayServerEnums::WindowID p_window_id)
-{
-	if (is_initialized()) {
-		driver->window_activation_completed(p_window_id);
-	}
-}
-
-void AccessibilityServer::window_deactivation_completed(DisplayServerEnums::WindowID p_window_id)
-{
-	if (is_initialized()) {
-		driver->window_deactivation_completed(p_window_id);
-	}
-}
-
-void AccessibilityServer::update_set_role(
-	const RID& p_id, AccessibilityServerEnums::AccessibilityRole p_role)
-{
-	if (is_initialized()) {
-		driver->update_set_role(p_id, p_role);
-	}
-}
-
-void AccessibilityServer::update_set_name(const RID& p_id, const String& p_name)
-{
-	if (is_initialized()) {
-		driver->update_set_name(p_id, p_name);
-	}
-}
-
-void AccessibilityServer::update_set_braille_label(const RID& p_id, const String& p_name)
-{
-	if (is_initialized()) {
-		driver->update_set_braille_label(p_id, p_name);
-	}
-}
-
-void AccessibilityServer::update_set_braille_role_description(
-	const RID& p_id, const String& p_description)
-{
-	if (is_initialized()) {
-		driver->update_set_braille_role_description(p_id, p_description);
-	}
-}
-
-void AccessibilityServer::update_set_extra_info(
-	const RID& p_id, const String& p_name_extra_info)
-{
-	if (is_initialized()) {
-		driver->update_set_extra_info(p_id, p_name_extra_info);
-	}
-}
-
-void AccessibilityServer::update_set_description(const RID& p_id, const String& p_description)
-{
-	if (is_initialized()) {
-		driver->update_set_description(p_id, p_description);
-	}
-}
-
-void AccessibilityServer::update_set_value(const RID& p_id, const String& p_value)
-{
-	if (is_initialized()) {
-		driver->update_set_value(p_id, p_value);
-	}
-}
-
-void AccessibilityServer::update_set_tooltip(const RID& p_id, const String& p_tooltip)
-{
-	if (is_initialized()) {
-		driver->update_set_tooltip(p_id, p_tooltip);
-	}
-}
-
-void AccessibilityServer::update_set_bounds(const RID& p_id, const Rect2& p_rect)
-{
-	if (is_initialized()) {
-		driver->update_set_bounds(p_id, p_rect);
-	}
-}
-
-void AccessibilityServer::update_set_transform(const RID& p_id, const Transform2D& p_transform)
-{
-	if (is_initialized()) {
-		driver->update_set_transform(p_id, p_transform);
-	}
-}
-
-void AccessibilityServer::update_add_child(const RID& p_id, const RID& p_child_id)
-{
-	if (is_initialized()) {
-		driver->update_add_child(p_id, p_child_id);
-	}
-}
-
-void AccessibilityServer::update_add_related_controls(const RID& p_id, const RID& p_related_id)
-{
-	if (is_initialized()) {
-		driver->update_add_related_controls(p_id, p_related_id);
-	}
-}
-
-void AccessibilityServer::update_add_related_details(const RID& p_id, const RID& p_related_id)
-{
-	if (is_initialized()) {
-		driver->update_add_related_details(p_id, p_related_id);
-	}
-}
-
-void AccessibilityServer::update_add_related_described_by(
-	const RID& p_id, const RID& p_related_id)
-{
-	if (is_initialized()) {
-		driver->update_add_related_described_by(p_id, p_related_id);
-	}
-}
-
-void AccessibilityServer::update_add_related_flow_to(const RID& p_id, const RID& p_related_id)
-{
-	if (is_initialized()) {
-		driver->update_add_related_flow_to(p_id, p_related_id);
-	}
-}
-
-void AccessibilityServer::update_add_related_labeled_by(const RID& p_id, const RID& p_related_id)
-{
-	if (is_initialized()) {
-		driver->update_add_related_labeled_by(p_id, p_related_id);
-	}
-}
-
-void AccessibilityServer::update_add_related_radio_group(
-	const RID& p_id, const RID& p_related_id)
-{
-	if (is_initialized()) {
-		driver->update_add_related_radio_group(p_id, p_related_id);
-	}
-}
-
-void AccessibilityServer::update_set_active_descendant(const RID& p_id, const RID& p_other_id)
-{
-	if (is_initialized()) {
-		driver->update_set_active_descendant(p_id, p_other_id);
-	}
-}
-
-void AccessibilityServer::update_set_next_on_line(const RID& p_id, const RID& p_other_id)
-{
-	if (is_initialized()) {
-		driver->update_set_next_on_line(p_id, p_other_id);
-	}
-}
-
-void AccessibilityServer::update_set_previous_on_line(const RID& p_id, const RID& p_other_id)
-{
-	if (is_initialized()) {
-		driver->update_set_previous_on_line(p_id, p_other_id);
-	}
-}
-
-void AccessibilityServer::update_set_member_of(const RID& p_id, const RID& p_group_id)
-{
-	if (is_initialized()) {
-		driver->update_set_member_of(p_id, p_group_id);
-	}
-}
-
-void AccessibilityServer::update_set_in_page_link_target(const RID& p_id, const RID& p_other_id)
-{
-	if (is_initialized()) {
-		driver->update_set_in_page_link_target(p_id, p_other_id);
-	}
-}
-
-void AccessibilityServer::update_set_error_message(const RID& p_id, const RID& p_other_id)
-{
-	if (is_initialized()) {
-		driver->update_set_error_message(p_id, p_other_id);
-	}
-}
-
-void AccessibilityServer::update_set_live(
-	const RID& p_id, AccessibilityServerEnums::AccessibilityLiveMode p_live)
-{
-	if (is_initialized()) {
-		driver->update_set_live(p_id, p_live);
-	}
-}
-
-void AccessibilityServer::update_add_custom_action(
-	const RID& p_id, int p_action_id, const String& p_action_description)
-{
-	if (is_initialized()) {
-		driver->update_add_custom_action(p_id, p_action_id, p_action_description);
-	}
-}
-
-void AccessibilityServer::update_set_table_row_count(const RID& p_id, int p_count)
-{
-	if (is_initialized()) {
-		driver->update_set_table_row_count(p_id, p_count);
-	}
-}
-
-void AccessibilityServer::update_set_table_column_count(const RID& p_id, int p_count)
-{
-	if (is_initialized()) {
-		driver->update_set_table_column_count(p_id, p_count);
-	}
-}
-
-void AccessibilityServer::update_set_table_row_index(const RID& p_id, int p_index)
-{
-	if (is_initialized()) {
-		driver->update_set_table_row_index(p_id, p_index);
-	}
-}
-
-void AccessibilityServer::update_set_table_column_index(const RID& p_id, int p_index)
-{
-	if (is_initialized()) {
-		driver->update_set_table_column_index(p_id, p_index);
-	}
-}
-
-void AccessibilityServer::update_set_table_cell_position(
-	const RID& p_id, int p_row_index, int p_column_index)
-{
-	if (is_initialized()) {
-		driver->update_set_table_cell_position(p_id, p_row_index, p_column_index);
-	}
-}
-
-void AccessibilityServer::update_set_table_cell_span(
-	const RID& p_id, int p_row_span, int p_column_span)
-{
-	if (is_initialized()) {
-		driver->update_set_table_cell_span(p_id, p_row_span, p_column_span);
-	}
-}
-
-void AccessibilityServer::update_set_list_item_count(const RID& p_id, int p_size)
-{
-	if (is_initialized()) {
-		driver->update_set_list_item_count(p_id, p_size);
-	}
-}
-
-void AccessibilityServer::update_set_list_item_index(const RID& p_id, int p_index)
-{
-	if (is_initialized()) {
-		driver->update_set_list_item_index(p_id, p_index);
-	}
-}
-
-void AccessibilityServer::update_set_list_item_level(const RID& p_id, int p_level)
-{
-	if (is_initialized()) {
-		driver->update_set_list_item_level(p_id, p_level);
-	}
-}
-
-void AccessibilityServer::update_set_list_item_selected(const RID& p_id, bool p_selected)
-{
-	if (is_initialized()) {
-		driver->update_set_list_item_selected(p_id, p_selected);
-	}
-}
-
-void AccessibilityServer::update_set_list_item_expanded(const RID& p_id, bool p_expanded)
-{
-	if (is_initialized()) {
-		driver->update_set_list_item_expanded(p_id, p_expanded);
-	}
-}
-
-void AccessibilityServer::update_set_popup_type(
-	const RID& p_id, AccessibilityServerEnums::AccessibilityPopupType p_popup)
-{
-	if (is_initialized()) {
-		driver->update_set_popup_type(p_id, p_popup);
-	}
-}
-
-void AccessibilityServer::update_set_checked(const RID& p_id, bool p_checekd)
-{
-	if (is_initialized()) {
-		driver->update_set_checked(p_id, p_checekd);
-	}
-}
-
-void AccessibilityServer::update_set_num_value(const RID& p_id, double p_position)
-{
-	if (is_initialized()) {
-		driver->update_set_num_value(p_id, p_position);
-	}
-}
-
-void AccessibilityServer::update_set_num_range(const RID& p_id, double p_min, double p_max)
-{
-	if (is_initialized()) {
-		driver->update_set_num_range(p_id, p_min, p_max);
-	}
-}
-
-void AccessibilityServer::update_set_num_step(const RID& p_id, double p_step)
-{
-	if (is_initialized()) {
-		driver->update_set_num_step(p_id, p_step);
-	}
-}
-
-void AccessibilityServer::update_set_num_jump(const RID& p_id, double p_jump)
-{
-	if (is_initialized()) {
-		driver->update_set_num_jump(p_id, p_jump);
-	}
-}
-
-void AccessibilityServer::update_set_scroll_x(const RID& p_id, double p_position)
-{
-	if (is_initialized()) {
-		driver->update_set_scroll_x(p_id, p_position);
-	}
-}
-
-void AccessibilityServer::update_set_scroll_x_range(const RID& p_id, double p_min, double p_max)
-{
-	if (is_initialized()) {
-		driver->update_set_scroll_x_range(p_id, p_min, p_max);
-	}
-}
-
-void AccessibilityServer::update_set_scroll_y(const RID& p_id, double p_position)
-{
-	if (is_initialized()) {
-		driver->update_set_scroll_y(p_id, p_position);
-	}
-}
-
-void AccessibilityServer::update_set_scroll_y_range(const RID& p_id, double p_min, double p_max)
-{
-	if (is_initialized()) {
-		driver->update_set_scroll_y_range(p_id, p_min, p_max);
-	}
-}
-
-void AccessibilityServer::update_set_text_decorations(const RID& p_id, bool p_underline,
-	bool p_strikethrough, bool p_overline, const Color& p_color)
-{
-	if (is_initialized()) {
-		driver->update_set_text_decorations(
-			p_id, p_underline, p_strikethrough, p_overline, p_color);
-	}
-}
-
-void AccessibilityServer::update_set_text_align(const RID& p_id, HorizontalAlignment p_align)
-{
-	if (is_initialized()) {
-		driver->update_set_text_align(p_id, p_align);
-	}
-}
-
-void AccessibilityServer::update_set_text_selection(const RID& p_id, const RID& p_text_start_id,
-	int p_start_char, const RID& p_text_end_id, int p_end_char)
-{
-	if (is_initialized()) {
-		driver->update_set_text_selection(
-			p_id, p_text_start_id, p_start_char, p_text_end_id, p_end_char);
-	}
-}
-
-void AccessibilityServer::update_set_flag(
-	const RID& p_id, AccessibilityServerEnums::AccessibilityFlags p_flag, bool p_value)
-{
-	if (is_initialized()) {
-		driver->update_set_flag(p_id, p_flag, p_value);
-	}
-}
-
-void AccessibilityServer::update_set_classname(const RID& p_id, const String& p_classname)
-{
-	if (is_initialized()) {
-		driver->update_set_classname(p_id, p_classname);
-	}
-}
-
-void AccessibilityServer::update_set_placeholder(const RID& p_id, const String& p_placeholder)
-{
-	if (is_initialized()) {
-		driver->update_set_placeholder(p_id, p_placeholder);
-	}
-}
-
-void AccessibilityServer::update_set_language(const RID& p_id, const String& p_language)
-{
-	if (is_initialized()) {
-		driver->update_set_language(p_id, p_language);
-	}
-}
-
-void AccessibilityServer::update_set_text_orientation(const RID& p_id, bool p_vertical)
-{
-	if (is_initialized()) {
-		driver->update_set_text_orientation(p_id, p_vertical);
-	}
-}
-
-void AccessibilityServer::update_set_list_orientation(const RID& p_id, bool p_vertical)
-{
-	if (is_initialized()) {
-		driver->update_set_list_orientation(p_id, p_vertical);
-	}
-}
-
-void AccessibilityServer::update_set_shortcut(const RID& p_id, const String& p_shortcut)
-{
-	if (is_initialized()) {
-		driver->update_set_shortcut(p_id, p_shortcut);
-	}
-}
-
-void AccessibilityServer::update_set_url(const RID& p_id, const String& p_url)
-{
-	if (is_initialized()) {
-		driver->update_set_url(p_id, p_url);
-	}
-}
-
-void AccessibilityServer::update_set_role_description(const RID& p_id, const String& p_description)
-{
-	if (is_initialized()) {
-		driver->update_set_role_description(p_id, p_description);
-	}
-}
-
-void AccessibilityServer::update_set_state_description(
-	const RID& p_id, const String& p_description)
-{
-	if (is_initialized()) {
-		driver->update_set_state_description(p_id, p_description);
-	}
-}
-
-void AccessibilityServer::update_set_color_value(const RID& p_id, const Color& p_color)
-{
-	if (is_initialized()) {
-		driver->update_set_color_value(p_id, p_color);
-	}
-}
-
-void AccessibilityServer::update_set_background_color(const RID& p_id, const Color& p_color)
-{
-	if (is_initialized()) {
-		driver->update_set_background_color(p_id, p_color);
-	}
-}
-
-void AccessibilityServer::update_set_foreground_color(const RID& p_id, const Color& p_color)
-{
-	if (is_initialized()) {
-		driver->update_set_foreground_color(p_id, p_color);
-	}
 }
 
 #include "servers/display/display_server.h"

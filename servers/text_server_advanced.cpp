@@ -108,53 +108,58 @@ void TextServerManager::finalize()
 	if (!data) {
 		return;
 	}
-	if (data->first.is_valid()) {
-		data->first.unref();
+	data->primary = nullptr;
+	for (int i = 0; i < data->servers.size(); i++) {
+		if (data->servers[i]) {
+			memdelete(data->servers[i]);
+		}
 	}
-	while (data->second.size() > 0) {
-		data->second.remove_at(0);
-	}
+	data->servers.clear();
 	memdelete(data);
 	data = nullptr;
 }
 
-void TextServerManager::add_interface(const Ref<TextServer>& p_interface)
+void TextServerManager::add_interface(TextServer* p_interface)
 {
 	ERR_FAIL_NULL(data);
-	data->second.append(p_interface);
+	ERR_FAIL_NULL(p_interface);
+	data->servers.append(p_interface);
 }
 
-void TextServerManager::remove_interface(const Ref<TextServer>& p_interface)
+void TextServerManager::remove_interface(TextServer* p_interface)
 {
 	ERR_FAIL_NULL(data);
-	data->second.erase(p_interface);
+	if (data->primary == p_interface) {
+		data->primary = nullptr;
+	}
+	data->servers.erase(p_interface);
 }
 
 int TextServerManager::get_interface_count()
 {
-	return data ? data->second.size() : 0;
+	return data ? data->servers.size() : 0;
 }
 
-Ref<TextServer> TextServerManager::get_interface(int p_index)
+TextServer* TextServerManager::get_interface(int p_index)
 {
 	ERR_FAIL_NULL_V(data, nullptr);
-	ERR_FAIL_INDEX_V(p_index, data->second.size(), nullptr);
-	return data->second[p_index];
+	ERR_FAIL_INDEX_V(p_index, data->servers.size(), nullptr);
+	return data->servers[p_index];
 }
 
-Ref<TextServer> TextServerManager::find_interface(const String& p_name)
+TextServer* TextServerManager::find_interface(const String& p_name)
 {
 	ERR_FAIL_NULL_V(data, nullptr);
 	int idx = -1;
-	for (int i = 0; i < data->second.size(); i++) {
-		if (data->second[i]->get_name() == p_name) {
+	for (int i = 0; i < data->servers.size(); i++) {
+		if (data->servers[i]->get_name() == p_name) {
 			idx = i;
 			break;
 		}
 	}
 
 	ERR_FAIL_COND_V_MSG(idx == -1, nullptr, "Interface not found.");
-	return data->second[idx];
+	return data->servers[idx];
 }
 
 bool Glyph::operator==(const Glyph& p_a) const
@@ -226,27 +231,12 @@ _FORCE_INLINE_ int32_t ot_tag_from_string(const char* p_str, int p_len)
 	return OT_TAG(tag[0], tag[1], tag[2], tag[3]);
 }
 
-int64_t TextServer::name_to_tag(const String& p_name) const
-{
-	// No readable name, use tag string.
-	return ot_tag_from_string(p_name.replace("custom_", "").ascii().get_data(), -1);
-}
-
 _FORCE_INLINE_ void ot_tag_to_string(int32_t p_tag, char* p_buf)
 {
 	p_buf[0] = (char)(uint8_t)(p_tag >> 24);
 	p_buf[1] = (char)(uint8_t)(p_tag >> 16);
 	p_buf[2] = (char)(uint8_t)(p_tag >> 8);
 	p_buf[3] = (char)(uint8_t)(p_tag >> 0);
-}
-
-String TextServer::tag_to_name(int64_t p_tag) const
-{
-	// No readable name, use tag string.
-	char name[5];
-	memset(name, 0, 5);
-	ot_tag_to_string(p_tag, name);
-	return String("custom_") + String(name);
 }
 
 Vector2 TextServer::get_hex_code_box_size(int64_t p_size, int64_t p_index) const
@@ -1344,11 +1334,11 @@ bool TextServer::is_valid_identifier(const String& p_string) const
 
 bool TextServer::is_valid_letter(uint64_t p_unicode) const { return is_unicode_letter(p_unicode); }
 
-void TextServerManager::set_primary_interface(const Ref<TextServer>& p_interface)
+void TextServerManager::set_primary_interface(TextServer* p_interface)
 {
 	ERR_FAIL_NULL(data);
-	ERR_FAIL_COND(p_interface.is_null());
-	data->first = p_interface;
+	ERR_FAIL_NULL(p_interface);
+	data->primary = p_interface;
 }
 
 // Inlined servers/display/display_server.compat.inc
@@ -1433,9 +1423,15 @@ GODOT_CLANG_WARNING_POP
 #endif
 
 
-class TextServerAdvanced final : public TextServer
+/**
+ * Plain C-style ICU / HarfBuzz / FreeType text shaping & font cache state
+ * (replaces TextServerAdvanced : TextServer virtual inheritance class).
+ */
+struct TextServer::AdvancedState
 {
 	_THREAD_SAFE_CLASS_
+
+	TextServer* owner = nullptr;
 
 
 	enum LineBreakStrictness
@@ -1920,10 +1916,10 @@ class TextServerAdvanced final : public TextServer
 
 	static hb_font_funcs_t* funcs;
 
-	using bmp_font_t = Pair<TextServerAdvanced::FontForSizeAdvanced*, bool>;
+	using bmp_font_t = Pair<TextServer::AdvancedState::FontForSizeAdvanced*, bool>;
 
 	static bmp_font_t* _bmp_font_create(
-		TextServerAdvanced::FontForSizeAdvanced* p_face, bool p_unref);
+		TextServer::AdvancedState::FontForSizeAdvanced* p_face, bool p_unref);
 	static void _bmp_font_destroy(void* p_data);
 	static hb_bool_t _bmp_get_nominal_glyph(hb_font_t* p_font, void* p_font_data,
 		hb_codepoint_t p_unicode, hb_codepoint_t* r_glyph, void* p_user_data);
@@ -1942,9 +1938,9 @@ class TextServerAdvanced final : public TextServer
 	static void _bmp_create_font_funcs();
 	static void _bmp_free_font_funcs();
 	static void _bmp_font_set_funcs(
-		hb_font_t* p_font, TextServerAdvanced::FontForSizeAdvanced* p_face, bool p_unref);
+		hb_font_t* p_font, TextServer::AdvancedState::FontForSizeAdvanced* p_face, bool p_unref);
 	static hb_font_t* _bmp_font_create(
-		TextServerAdvanced::FontForSizeAdvanced* p_face, hb_destroy_func_t p_destroy);
+		TextServer::AdvancedState::FontForSizeAdvanced* p_face, hb_destroy_func_t p_destroy);
 
 	hb_font_t* _font_get_hb_handle(const RID& p_font, int64_t p_font_size, bool& r_is_color) const;
 	bool _font_is_color(const RID& p_font) const;
@@ -1955,7 +1951,7 @@ protected:
 	void invalidate(ShapedTextDataAdvanced* p_shaped, bool p_text = false);
 
 public:
-	TextServerAdvanced() = default;
+	explicit AdvancedState(TextServer* p_owner = nullptr) : owner(p_owner) {}
 	bool _has_feature(Feature p_feature) const;
 	String _get_name() const;
 	String _get_short_name() const;
@@ -2038,7 +2034,7 @@ public:
 	int64_t _font_get_spacing(const RID& p_font_rid, SpacingType p_spacing) const;
 	void _font_set_baseline_offset(const RID& p_font_rid, double p_baseline_offset);
 	double _font_get_baseline_offset(const RID& p_font_rid) const;
-	void font_set_transform(const RID& p_font_rid, const Transform2D& p_transform) override;
+	void font_set_transform(const RID& p_font_rid, const Transform2D& p_transform);
 	Transform2D _font_get_transform(const RID& p_font_rid) const;
 	double _font_get_oversampling(const RID& p_font_rid) const;
 	void _font_set_oversampling(const RID& p_font_rid, double p_oversampling);
@@ -2202,473 +2198,7 @@ public:
 	String _font_get_name(const RID& p_font_rid) const;
 	void _cleanup();
 
-	// Virtual TextServer overrides forwarding to TextServerAdvanced implementations
-	bool has_feature(Feature p_feature) const override { return _has_feature(p_feature); }
-	String get_name() const override { return _get_name(); }
-	String get_short_name() const override { return _get_short_name(); }
-	int64_t get_features() const override { return _get_features(); }
-	void free_rid(const RID& p_rid) override { _free_rid(p_rid); }
-	bool has(const RID& p_rid) override { return _has(p_rid); }
-	bool load_support_data(const String& p_filename) override
-	{
-		return _load_support_data(p_filename);
-	}
-	String get_support_data_filename() const override { return _get_support_data_filename(); }
-	String get_support_data_info() const override { return _get_support_data_info(); }
-	bool save_support_data(const String& p_filename) const override
-	{
-		return _save_support_data(p_filename);
-	}
-	PackedByteArray get_support_data() const override { return _get_support_data(); }
-	bool is_locale_using_support_data(const String& p_locale) const override
-	{
-		return _is_locale_using_support_data(p_locale);
-	}
-	bool is_locale_right_to_left(const String& p_locale) const override
-	{
-		return _is_locale_right_to_left(p_locale);
-	}
-	int64_t name_to_tag(const String& p_name) const override { return _name_to_tag(p_name); }
-	String tag_to_name(int64_t p_tag) const override { return _tag_to_name(p_tag); }
-
-	void reference_oversampling_level(double p_oversampling) override
-	{
-		_reference_oversampling_level(p_oversampling);
-	}
-	void unreference_oversampling_level(double p_oversampling) override
-	{
-		_unreference_oversampling_level(p_oversampling);
-	}
-
-	RID create_font() override { return _create_font(); }
-	RID create_font_linked_variation(const RID& p_font_rid) override
-	{
-		return _create_font_linked_variation(p_font_rid);
-	}
-	void font_set_data(const RID& p_font_rid, const PackedByteArray& p_data) override
-	{
-		_font_set_data(p_font_rid, p_data);
-	}
-	void font_set_data_ptr(
-		const RID& p_font_rid, const uint8_t* p_data_ptr, int64_t p_data_size) override
-	{
-		_font_set_data_ptr(p_font_rid, p_data_ptr, p_data_size);
-	}
-	void font_set_face_index(const RID& p_font_rid, int64_t p_index) override
-	{
-		_font_set_face_index(p_font_rid, p_index);
-	}
-	int64_t font_get_face_index(const RID& p_font_rid) const override
-	{
-		return _font_get_face_index(p_font_rid);
-	}
-	int64_t font_get_face_count(const RID& p_font_rid) const override
-	{
-		return _font_get_face_count(p_font_rid);
-	}
-	void font_set_style(const RID& p_font_rid, uint32_t p_style) override
-	{
-		_font_set_style(p_font_rid, p_style);
-	}
-	uint32_t font_get_style(const RID& p_font_rid) const override
-	{
-		return _font_get_style(p_font_rid);
-	}
-	void font_set_name(const RID& p_font_rid, const String& p_name) override
-	{
-		_font_set_name(p_font_rid, p_name);
-	}
-	String font_get_name(const RID& p_font_rid) const override
-	{
-		return _font_get_name(p_font_rid);
-	}
-	void font_set_style_name(const RID& p_font_rid, const String& p_name) override
-	{
-		_font_set_style_name(p_font_rid, p_name);
-	}
-	String font_get_style_name(const RID& p_font_rid) const override
-	{
-		return _font_get_style_name(p_font_rid);
-	}
-	void font_set_weight(const RID& p_font_rid, int64_t p_weight) override
-	{
-		_font_set_weight(p_font_rid, p_weight);
-	}
-	int64_t font_get_weight(const RID& p_font_rid) const override
-	{
-		return _font_get_weight(p_font_rid);
-	}
-	void font_set_stretch(const RID& p_font_rid, int64_t p_stretch) override
-	{
-		_font_set_stretch(p_font_rid, p_stretch);
-	}
-	int64_t font_get_stretch(const RID& p_font_rid) const override
-	{
-		return _font_get_stretch(p_font_rid);
-	}
-	void font_set_antialiasing(const RID& p_font_rid, FontAntialiasing p_antialiasing) override
-	{
-		_font_set_antialiasing(p_font_rid, p_antialiasing);
-	}
-	FontAntialiasing font_get_antialiasing(const RID& p_font_rid) const override
-	{
-		return _font_get_antialiasing(p_font_rid);
-	}
-	void font_set_disable_embedded_bitmaps(
-		const RID& p_font_rid, bool p_disable_embedded_bitmaps) override
-	{
-		_font_set_disable_embedded_bitmaps(p_font_rid, p_disable_embedded_bitmaps);
-	}
-	bool font_get_disable_embedded_bitmaps(const RID& p_font_rid) const override
-	{
-		return _font_get_disable_embedded_bitmaps(p_font_rid);
-	}
-	void font_set_generate_mipmaps(const RID& p_font_rid, bool p_generate_mipmaps) override
-	{
-		_font_set_generate_mipmaps(p_font_rid, p_generate_mipmaps);
-	}
-	bool font_get_generate_mipmaps(const RID& p_font_rid) const override
-	{
-		return _font_get_generate_mipmaps(p_font_rid);
-	}
-	void font_set_multichannel_signed_distance_field(const RID& p_font_rid, bool p_msdf) override
-	{
-		_font_set_multichannel_signed_distance_field(p_font_rid, p_msdf);
-	}
-	bool font_is_multichannel_signed_distance_field(const RID& p_font_rid) const override
-	{
-		return _font_is_multichannel_signed_distance_field(p_font_rid);
-	}
-	void font_set_msdf_pixel_range(const RID& p_font_rid, int64_t p_msdf_pixel_range) override
-	{
-		_font_set_msdf_pixel_range(p_font_rid, p_msdf_pixel_range);
-	}
-	int64_t font_get_msdf_pixel_range(const RID& p_font_rid) const override
-	{
-		return _font_get_msdf_pixel_range(p_font_rid);
-	}
-	void font_set_msdf_size(const RID& p_font_rid, int64_t p_msdf_size) override
-	{
-		_font_set_msdf_size(p_font_rid, p_msdf_size);
-	}
-	int64_t font_get_msdf_size(const RID& p_font_rid) const override
-	{
-		return _font_get_msdf_size(p_font_rid);
-	}
-	void font_set_fixed_size(const RID& p_font_rid, int64_t p_fixed_size) override
-	{
-		_font_set_fixed_size(p_font_rid, p_fixed_size);
-	}
-	int64_t font_get_fixed_size(const RID& p_font_rid) const override
-	{
-		return _font_get_fixed_size(p_font_rid);
-	}
-	void font_set_fixed_size_scale_mode(
-		const RID& p_font_rid, FixedSizeScaleMode p_fixed_size_scale) override
-	{
-		_font_set_fixed_size_scale_mode(p_font_rid, p_fixed_size_scale);
-	}
-	FixedSizeScaleMode font_get_fixed_size_scale_mode(const RID& p_font_rid) const override
-	{
-		return _font_get_fixed_size_scale_mode(p_font_rid);
-	}
-	void font_set_allow_system_fallback(
-		const RID& p_font_rid, bool p_allow_system_fallback) override
-	{
-		_font_set_allow_system_fallback(p_font_rid, p_allow_system_fallback);
-	}
-	bool font_is_allow_system_fallback(const RID& p_font_rid) const override
-	{
-		return _font_is_allow_system_fallback(p_font_rid);
-	}
-	void font_clear_system_fallback_cache() override { _font_clear_system_fallback_cache(); }
-	void font_set_force_autohinter(const RID& p_font_rid, bool p_force_autohinter) override
-	{
-		_font_set_force_autohinter(p_font_rid, p_force_autohinter);
-	}
-	bool font_is_force_autohinter(const RID& p_font_rid) const override
-	{
-		return _font_is_force_autohinter(p_font_rid);
-	}
-	void font_set_modulate_color_glyphs(const RID& p_font_rid, bool p_modulate) override
-	{
-		_font_set_modulate_color_glyphs(p_font_rid, p_modulate);
-	}
-	bool font_is_modulate_color_glyphs(const RID& p_font_rid) const override
-	{
-		return _font_is_modulate_color_glyphs(p_font_rid);
-	}
-	void font_set_hinting(const RID& p_font_rid, Hinting p_hinting) override
-	{
-		_font_set_hinting(p_font_rid, p_hinting);
-	}
-	Hinting font_get_hinting(const RID& p_font_rid) const override
-	{
-		return _font_get_hinting(p_font_rid);
-	}
-	void font_set_subpixel_positioning(
-		const RID& p_font_rid, SubpixelPositioning p_subpixel) override
-	{
-		_font_set_subpixel_positioning(p_font_rid, p_subpixel);
-	}
-	SubpixelPositioning font_get_subpixel_positioning(const RID& p_font_rid) const override
-	{
-		return _font_get_subpixel_positioning(p_font_rid);
-	}
-	void font_set_keep_rounding_remainders(
-		const RID& p_font_rid, bool p_keep_rounding_remainders) override
-	{
-		_font_set_keep_rounding_remainders(p_font_rid, p_keep_rounding_remainders);
-	}
-	bool font_get_keep_rounding_remainders(const RID& p_font_rid) const override
-	{
-		return _font_get_keep_rounding_remainders(p_font_rid);
-	}
-	void font_set_embolden(const RID& p_font_rid, double p_strength) override
-	{
-		_font_set_embolden(p_font_rid, p_strength);
-	}
-	double font_get_embolden(const RID& p_font_rid) const override
-	{
-		return _font_get_embolden(p_font_rid);
-	}
-	void font_set_spacing(const RID& p_font_rid, SpacingType p_spacing, int64_t p_value) override
-	{
-		_font_set_spacing(p_font_rid, p_spacing, p_value);
-	}
-	int64_t font_get_spacing(const RID& p_font_rid, SpacingType p_spacing) const override
-	{
-		return _font_get_spacing(p_font_rid, p_spacing);
-	}
-	void font_set_baseline_offset(const RID& p_font_rid, double p_baseline_offset) override
-	{
-		_font_set_baseline_offset(p_font_rid, p_baseline_offset);
-	}
-	double font_get_baseline_offset(const RID& p_font_rid) const override
-	{
-		return _font_get_baseline_offset(p_font_rid);
-	}
-	Transform2D font_get_transform(const RID& p_font_rid) const override
-	{
-		return _font_get_transform(p_font_rid);
-	}
-	void font_set_oversampling(const RID& p_font_rid, double p_oversampling) override
-	{
-		_font_set_oversampling(p_font_rid, p_oversampling);
-	}
-	double font_get_oversampling(const RID& p_font_rid) const override
-	{
-		return _font_get_oversampling(p_font_rid);
-	}
-	void font_clear_size_cache(const RID& p_font_rid) override
-	{
-		_font_clear_size_cache(p_font_rid);
-	}
-	void font_remove_size_cache(const RID& p_font_rid, const Vector2i& p_size) override
-	{
-		_font_remove_size_cache(p_font_rid, p_size);
-	}
-	void font_set_ascent(const RID& p_font_rid, int64_t p_size, double p_ascent) override
-	{
-		_font_set_ascent(p_font_rid, p_size, p_ascent);
-	}
-	double font_get_ascent(const RID& p_font_rid, int64_t p_size) const override
-	{
-		return _font_get_ascent(p_font_rid, p_size);
-	}
-	void font_set_descent(const RID& p_font_rid, int64_t p_size, double p_descent) override
-	{
-		_font_set_descent(p_font_rid, p_size, p_descent);
-	}
-	double font_get_descent(const RID& p_font_rid, int64_t p_size) const override
-	{
-		return _font_get_descent(p_font_rid, p_size);
-	}
-	void font_set_underline_position(
-		const RID& p_font_rid, int64_t p_size, double p_underline_position) override
-	{
-		_font_set_underline_position(p_font_rid, p_size, p_underline_position);
-	}
-	double font_get_underline_position(const RID& p_font_rid, int64_t p_size) const override
-	{
-		return _font_get_underline_position(p_font_rid, p_size);
-	}
-	void font_set_underline_thickness(
-		const RID& p_font_rid, int64_t p_size, double p_underline_thickness) override
-	{
-		_font_set_underline_thickness(p_font_rid, p_size, p_underline_thickness);
-	}
-	double font_get_underline_thickness(const RID& p_font_rid, int64_t p_size) const override
-	{
-		return _font_get_underline_thickness(p_font_rid, p_size);
-	}
-	void font_set_scale(const RID& p_font_rid, int64_t p_size, double p_scale) override
-	{
-		_font_set_scale(p_font_rid, p_size, p_scale);
-	}
-	double font_get_scale(const RID& p_font_rid, int64_t p_size) const override
-	{
-		return _font_get_scale(p_font_rid, p_size);
-	}
-	int64_t font_get_texture_count(const RID& p_font_rid, const Vector2i& p_size) const override
-	{
-		return _font_get_texture_count(p_font_rid, p_size);
-	}
-	void font_clear_textures(const RID& p_font_rid, const Vector2i& p_size) override
-	{
-		_font_clear_textures(p_font_rid, p_size);
-	}
-	void font_remove_texture(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index) override
-	{
-		_font_remove_texture(p_font_rid, p_size, p_texture_index);
-	}
-	void font_set_texture_image(const RID& p_font_rid, const Vector2i& p_size,
-		int64_t p_texture_index, const Ref<Image>& p_image) override
-	{
-		_font_set_texture_image(p_font_rid, p_size, p_texture_index, p_image);
-	}
-	Ref<Image> font_get_texture_image(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index) const override
-	{
-		return _font_get_texture_image(p_font_rid, p_size, p_texture_index);
-	}
-	Vector2 font_get_glyph_advance(
-		const RID& p_font_rid, int64_t p_size, int64_t p_glyph) const override
-	{
-		return _font_get_glyph_advance(p_font_rid, p_size, p_glyph);
-	}
-	void font_set_glyph_advance(const RID& p_font_rid, int64_t p_size, int64_t p_glyph,
-		const Vector2& p_advance) override
-	{
-		_font_set_glyph_advance(p_font_rid, p_size, p_glyph, p_advance);
-	}
-	Vector2 font_get_glyph_offset(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const override
-	{
-		return _font_get_glyph_offset(p_font_rid, p_size, p_glyph);
-	}
-	void font_set_glyph_offset(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph,
-		const Vector2& p_offset) override
-	{
-		_font_set_glyph_offset(p_font_rid, p_size, p_glyph, p_offset);
-	}
-	Vector2 font_get_glyph_size(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const override
-	{
-		return _font_get_glyph_size(p_font_rid, p_size, p_glyph);
-	}
-	void font_set_glyph_size(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph,
-		const Vector2& p_gl_size) override
-	{
-		_font_set_glyph_size(p_font_rid, p_size, p_glyph, p_gl_size);
-	}
-	Rect2 font_get_glyph_uv_rect(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const override
-	{
-		return _font_get_glyph_uv_rect(p_font_rid, p_size, p_glyph);
-	}
-	void font_set_glyph_uv_rect(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph,
-		const Rect2& p_uv_rect) override
-	{
-		_font_set_glyph_uv_rect(p_font_rid, p_size, p_glyph, p_uv_rect);
-	}
-	int64_t font_get_glyph_texture_idx(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const override
-	{
-		return _font_get_glyph_texture_idx(p_font_rid, p_size, p_glyph);
-	}
-	void font_set_glyph_texture_idx(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph,
-		int64_t p_texture_idx) override
-	{
-		_font_set_glyph_texture_idx(p_font_rid, p_size, p_glyph, p_texture_idx);
-	}
-	RID font_get_glyph_texture_rid(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const override
-	{
-		return _font_get_glyph_texture_rid(p_font_rid, p_size, p_glyph);
-	}
-	Size2 font_get_glyph_texture_size(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const override
-	{
-		return _font_get_glyph_texture_size(p_font_rid, p_size, p_glyph);
-	}
-	void font_clear_kerning_map(const RID& p_font_rid, int64_t p_size) override
-	{
-		_font_clear_kerning_map(p_font_rid, p_size);
-	}
-	void font_remove_kerning(
-		const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair) override
-	{
-		_font_remove_kerning(p_font_rid, p_size, p_glyph_pair);
-	}
-	void font_set_kerning(const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair,
-		const Vector2& p_kerning) override
-	{
-		_font_set_kerning(p_font_rid, p_size, p_glyph_pair, p_kerning);
-	}
-	Vector2 font_get_kerning(
-		const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair) const override
-	{
-		return _font_get_kerning(p_font_rid, p_size, p_glyph_pair);
-	}
-	int64_t font_get_glyph_index(const RID& p_font_rid, int64_t p_size, int64_t p_char,
-		int64_t p_variation_selector) const override
-	{
-		return _font_get_glyph_index(p_font_rid, p_size, p_char, p_variation_selector);
-	}
-	int64_t font_get_char_from_glyph_index(
-		const RID& p_font_rid, int64_t p_size, int64_t p_glyph_index) const override
-	{
-		return _font_get_char_from_glyph_index(p_font_rid, p_size, p_glyph_index);
-	}
-	bool font_has_char(const RID& p_font_rid, int64_t p_char) const override
-	{
-		return _font_has_char(p_font_rid, p_char);
-	}
-	String font_get_supported_chars(const RID& p_font_rid) const override
-	{
-		return _font_get_supported_chars(p_font_rid);
-	}
-	PackedInt32Array font_get_supported_glyphs(const RID& p_font_rid) const override
-	{
-		return _font_get_supported_glyphs(p_font_rid);
-	}
-	void font_render_range(
-		const RID& p_font, const Vector2i& p_size, int64_t p_start, int64_t p_end) override
-	{
-		_font_render_range(p_font, p_size, p_start, p_end);
-	}
-	void font_render_glyph(
-		const RID& p_font_rid, const Vector2i& p_size, int64_t p_index) override
-	{
-		_font_render_glyph(p_font_rid, p_size, p_index);
-	}
-	void font_draw_glyph(const RID& p_font, const RID& p_canvas, int64_t p_size,
-		const Vector2& p_pos, int64_t p_index, const Color& p_color = Color(1, 1, 1),
-		float p_oversampling = 0.0) const override
-	{
-		_font_draw_glyph(p_font, p_canvas, p_size, p_pos, p_index, p_color, p_oversampling);
-	}
-	void font_draw_glyph_outline(const RID& p_font, const RID& p_canvas, int64_t p_size,
-		int64_t p_outline_size, const Vector2& p_pos, int64_t p_index,
-		const Color& p_color = Color(1, 1, 1), float p_oversampling = 0.0) const override
-	{
-		_font_draw_glyph_outline(
-			p_font, p_canvas, p_size, p_outline_size, p_pos, p_index, p_color, p_oversampling);
-	}
-	bool font_is_language_supported(
-		const RID& p_font_rid, const String& p_language) const override
-	{
-		return _font_is_language_supported(p_font_rid, p_language);
-	}
-	bool font_is_script_supported(const RID& p_font_rid, const String& p_script) const override
-	{
-		return _font_is_script_supported(p_font_rid, p_script);
-	}
-	void cleanup() override { _cleanup(); }
-
-	~TextServerAdvanced();
+	~AdvancedState();
 };
 
 #ifdef MODULE_SVG_ENABLED
@@ -2725,10 +2255,10 @@ VLTR_MSVC_WARNING_POP
 /*  bmp_font_t HarfBuzz Bitmap font interface                            */
 /*************************************************************************/
 
-hb_font_funcs_t* TextServerAdvanced::funcs = nullptr;
+hb_font_funcs_t* TextServer::AdvancedState::funcs = nullptr;
 
-TextServerAdvanced::bmp_font_t* TextServerAdvanced::_bmp_font_create(
-	TextServerAdvanced::FontForSizeAdvanced* p_face, bool p_unref)
+TextServer::AdvancedState::bmp_font_t* TextServer::AdvancedState::_bmp_font_create(
+	TextServer::AdvancedState::FontForSizeAdvanced* p_face, bool p_unref)
 {
 	bmp_font_t* bm_font = memnew(bmp_font_t);
 
@@ -2742,13 +2272,13 @@ TextServerAdvanced::bmp_font_t* TextServerAdvanced::_bmp_font_create(
 	return bm_font;
 }
 
-void TextServerAdvanced::_bmp_font_destroy(void* p_data)
+void TextServer::AdvancedState::_bmp_font_destroy(void* p_data)
 {
 	bmp_font_t* bm_font = static_cast<bmp_font_t*>(p_data);
 	memdelete(bm_font);
 }
 
-hb_bool_t TextServerAdvanced::_bmp_get_nominal_glyph(hb_font_t* p_font, void* p_font_data,
+hb_bool_t TextServer::AdvancedState::_bmp_get_nominal_glyph(hb_font_t* p_font, void* p_font_data,
 	hb_codepoint_t p_unicode, hb_codepoint_t* r_glyph, void* p_user_data)
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
@@ -2771,7 +2301,7 @@ hb_bool_t TextServerAdvanced::_bmp_get_nominal_glyph(hb_font_t* p_font, void* p_
 	return true;
 }
 
-hb_position_t TextServerAdvanced::_bmp_get_glyph_h_advance(
+hb_position_t TextServer::AdvancedState::_bmp_get_glyph_h_advance(
 	hb_font_t* p_font, void* p_font_data, hb_codepoint_t p_glyph, void* p_user_data)
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
@@ -2788,7 +2318,7 @@ hb_position_t TextServerAdvanced::_bmp_get_glyph_h_advance(
 	return std::get<4>(E->value).x * 64;
 }
 
-hb_position_t TextServerAdvanced::_bmp_get_glyph_v_advance(
+hb_position_t TextServer::AdvancedState::_bmp_get_glyph_v_advance(
 	hb_font_t* p_font, void* p_font_data, hb_codepoint_t p_glyph, void* p_user_data)
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
@@ -2805,7 +2335,7 @@ hb_position_t TextServerAdvanced::_bmp_get_glyph_v_advance(
 	return -std::get<4>(E->value).y * 64;
 }
 
-hb_position_t TextServerAdvanced::_bmp_get_glyph_h_kerning(hb_font_t* p_font, void* p_font_data,
+hb_position_t TextServer::AdvancedState::_bmp_get_glyph_h_kerning(hb_font_t* p_font, void* p_font_data,
 	hb_codepoint_t p_left_glyph, hb_codepoint_t p_right_glyph, void* p_user_data)
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
@@ -2821,7 +2351,7 @@ hb_position_t TextServerAdvanced::_bmp_get_glyph_h_kerning(hb_font_t* p_font, vo
 	return bm_font->first->kerning_map[Vector2i(p_left_glyph, p_right_glyph)].x * 64;
 }
 
-hb_bool_t TextServerAdvanced::_bmp_get_glyph_v_origin(hb_font_t* p_font, void* p_font_data,
+hb_bool_t TextServer::AdvancedState::_bmp_get_glyph_v_origin(hb_font_t* p_font, void* p_font_data,
 	hb_codepoint_t p_glyph, hb_position_t* r_x, hb_position_t* r_y, void* p_user_data)
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
@@ -2841,7 +2371,7 @@ hb_bool_t TextServerAdvanced::_bmp_get_glyph_v_origin(hb_font_t* p_font, void* p
 	return true;
 }
 
-hb_bool_t TextServerAdvanced::_bmp_get_glyph_extents(hb_font_t* p_font, void* p_font_data,
+hb_bool_t TextServer::AdvancedState::_bmp_get_glyph_extents(hb_font_t* p_font, void* p_font_data,
 	hb_codepoint_t p_glyph, hb_glyph_extents_t* r_extents, void* p_user_data)
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
@@ -2863,7 +2393,7 @@ hb_bool_t TextServerAdvanced::_bmp_get_glyph_extents(hb_font_t* p_font, void* p_
 	return true;
 }
 
-hb_bool_t TextServerAdvanced::_bmp_get_font_h_extents(
+hb_bool_t TextServer::AdvancedState::_bmp_get_font_h_extents(
 	hb_font_t* p_font, void* p_font_data, hb_font_extents_t* r_metrics, void* p_user_data)
 {
 	const bmp_font_t* bm_font = static_cast<const bmp_font_t*>(p_font_data);
@@ -2879,7 +2409,7 @@ hb_bool_t TextServerAdvanced::_bmp_get_font_h_extents(
 	return true;
 }
 
-void TextServerAdvanced::_bmp_create_font_funcs()
+void TextServer::AdvancedState::_bmp_create_font_funcs()
 {
 	if (funcs == nullptr) {
 		funcs = hb_font_funcs_create();
@@ -2896,7 +2426,7 @@ void TextServerAdvanced::_bmp_create_font_funcs()
 	}
 }
 
-void TextServerAdvanced::_bmp_free_font_funcs()
+void TextServer::AdvancedState::_bmp_free_font_funcs()
 {
 	if (funcs != nullptr) {
 		hb_font_funcs_destroy(funcs);
@@ -2904,14 +2434,14 @@ void TextServerAdvanced::_bmp_free_font_funcs()
 	}
 }
 
-void TextServerAdvanced::_bmp_font_set_funcs(
-	hb_font_t* p_font, TextServerAdvanced::FontForSizeAdvanced* p_face, bool p_unref)
+void TextServer::AdvancedState::_bmp_font_set_funcs(
+	hb_font_t* p_font, TextServer::AdvancedState::FontForSizeAdvanced* p_face, bool p_unref)
 {
 	hb_font_set_funcs(p_font, funcs, _bmp_font_create(p_face, p_unref), _bmp_font_destroy);
 }
 
-hb_font_t* TextServerAdvanced::_bmp_font_create(
-	TextServerAdvanced::FontForSizeAdvanced* p_face, hb_destroy_func_t p_destroy)
+hb_font_t* TextServer::AdvancedState::_bmp_font_create(
+	TextServer::AdvancedState::FontForSizeAdvanced* p_face, hb_destroy_func_t p_destroy)
 {
 	hb_font_t* font;
 	hb_face_t* face = hb_face_create(nullptr, 0);
@@ -3032,10 +2562,10 @@ _FORCE_INLINE_ bool is_connected_to_prev(char32_t p_chr, char32_t p_pchr)
 
 /*************************************************************************/
 
-bool TextServerAdvanced::icu_data_loaded = false;
-PackedByteArray TextServerAdvanced::icu_data;
+bool TextServer::AdvancedState::icu_data_loaded = false;
+PackedByteArray TextServer::AdvancedState::icu_data;
 
-bool TextServerAdvanced::_has_feature(Feature p_feature) const
+bool TextServer::AdvancedState::_has_feature(Feature p_feature) const
 {
 	switch (p_feature) {
 	case FEATURE_SIMPLE_LAYOUT:
@@ -3063,11 +2593,11 @@ bool TextServerAdvanced::_has_feature(Feature p_feature) const
 	return false;
 }
 
-String TextServerAdvanced::_get_name() const { return "ICU / HarfBuzz / Graphite (Built-in)"; }
+String TextServer::AdvancedState::_get_name() const { return "ICU / HarfBuzz / Graphite (Built-in)"; }
 
-String TextServerAdvanced::_get_short_name() const { return "advanced"; }
+String TextServer::AdvancedState::_get_short_name() const { return "advanced"; }
 
-int64_t TextServerAdvanced::_get_features() const
+int64_t TextServer::AdvancedState::_get_features() const
 {
 	int64_t interface_features =
 		FEATURE_SIMPLE_LAYOUT | FEATURE_BIDI_LAYOUT | FEATURE_VERTICAL_LAYOUT | FEATURE_SHAPING |
@@ -3084,7 +2614,7 @@ int64_t TextServerAdvanced::_get_features() const
 	return interface_features;
 }
 
-void TextServerAdvanced::_free_rid(const RID& p_rid)
+void TextServer::AdvancedState::_free_rid(const RID& p_rid)
 {
 	_THREAD_SAFE_METHOD_
 	if (font_owner.owns(p_rid)) {
@@ -3122,13 +2652,13 @@ void TextServerAdvanced::_free_rid(const RID& p_rid)
 	}
 }
 
-bool TextServerAdvanced::_has(const RID& p_rid)
+bool TextServer::AdvancedState::_has(const RID& p_rid)
 {
 	_THREAD_SAFE_METHOD_
 	return font_owner.owns(p_rid) || font_var_owner.owns(p_rid) || shaped_owner.owns(p_rid);
 }
 
-bool TextServerAdvanced::_load_support_data(const String& p_filename)
+bool TextServer::AdvancedState::_load_support_data(const String& p_filename)
 {
 	_THREAD_SAFE_METHOD_
 
@@ -3168,14 +2698,14 @@ bool TextServerAdvanced::_load_support_data(const String& p_filename)
 	return true;
 }
 
-String TextServerAdvanced::_get_support_data_filename() const { return String("icudt_godot.dat"); }
+String TextServer::AdvancedState::_get_support_data_filename() const { return String("icudt_godot.dat"); }
 
-String TextServerAdvanced::_get_support_data_info() const
+String TextServer::AdvancedState::_get_support_data_info() const
 {
 	return String("ICU break iteration data (\"icudt_godot.dat\").");
 }
 
-bool TextServerAdvanced::_save_support_data(const String& p_filename) const
+bool TextServer::AdvancedState::_save_support_data(const String& p_filename) const
 {
 	_THREAD_SAFE_METHOD_
 #ifdef ICU_STATIC_DATA
@@ -3198,7 +2728,7 @@ bool TextServerAdvanced::_save_support_data(const String& p_filename) const
 #endif
 }
 
-PackedByteArray TextServerAdvanced::_get_support_data() const
+PackedByteArray TextServer::AdvancedState::_get_support_data() const
 {
 	_THREAD_SAFE_METHOD_
 #ifdef ICU_STATIC_DATA
@@ -3213,7 +2743,7 @@ PackedByteArray TextServerAdvanced::_get_support_data() const
 #endif
 }
 
-bool TextServerAdvanced::_is_locale_using_support_data(const String& p_locale) const
+bool TextServer::AdvancedState::_is_locale_using_support_data(const String& p_locale) const
 {
 	String l = p_locale.get_slicec('_', 0);
 	if ((l == "my") || (l == "zh") || (l == "ja") || (l == "ko") || (l == "km") || (l == "lo") ||
@@ -3225,7 +2755,7 @@ bool TextServerAdvanced::_is_locale_using_support_data(const String& p_locale) c
 	}
 }
 
-bool TextServerAdvanced::_is_locale_right_to_left(const String& p_locale) const
+bool TextServer::AdvancedState::_is_locale_right_to_left(const String& p_locale) const
 {
 	String l = p_locale.get_slicec('_', 0);
 	if ((l == "ar") || (l == "dv") || (l == "he") || (l == "fa") || (l == "ff") || (l == "ku") ||
@@ -3237,17 +2767,17 @@ bool TextServerAdvanced::_is_locale_right_to_left(const String& p_locale) const
 	}
 }
 
-int64_t TextServerAdvanced::_name_to_tag(const String& p_name) const
+int64_t TextServer::AdvancedState::_name_to_tag(const String& p_name) const
 {
 	return hb_tag_from_string(p_name.replace("custom_", "").ascii().get_data(), -1);
 }
 
-bool TextServerAdvanced::_get_tag_hidden(int64_t p_tag) const
+bool TextServer::AdvancedState::_get_tag_hidden(int64_t p_tag) const
 {
 	return false;
 }
 
-String TextServerAdvanced::_tag_to_name(int64_t p_tag) const
+String TextServer::AdvancedState::_tag_to_name(int64_t p_tag) const
 {
 	char name[5];
 	memset(name, 0, 5);
@@ -3259,8 +2789,8 @@ String TextServerAdvanced::_tag_to_name(int64_t p_tag) const
 /* Font Glyph Rendering                                                  */
 /*************************************************************************/
 
-_FORCE_INLINE_ TextServerAdvanced::FontTexturePosition
-TextServerAdvanced::find_texture_pos_for_glyph(FontForSizeAdvanced* p_data, int p_color_size,
+_FORCE_INLINE_ TextServer::AdvancedState::FontTexturePosition
+TextServer::AdvancedState::find_texture_pos_for_glyph(FontForSizeAdvanced* p_data, int p_color_size,
 	Image::Format p_image_format, int p_width, int p_height, bool p_msdf) const
 {
 	FontTexturePosition ret(-1, 0, 0);
@@ -3351,7 +2881,7 @@ TextServerAdvanced::find_texture_pos_for_glyph(FontForSizeAdvanced* p_data, int 
 
 #ifdef MODULE_FREETYPE_ENABLED
 #if HB_VERSION_ATLEAST(13, 0, 0)
-_FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_hb_bitmap(
+_FORCE_INLINE_ TextServer::AdvancedState::FontGlyph TextServer::AdvancedState::rasterize_hb_bitmap(
 	FontForSizeAdvanced* p_data, int p_rect_margin, hb_raster_image_t* p_image,
 	const hb_raster_extents_t& p_ext, const Vector2& p_advance, bool p_bgra) const
 {
@@ -3425,7 +2955,7 @@ _FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_hb_bi
 }
 #endif
 
-_FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_bitmap(
+_FORCE_INLINE_ TextServer::AdvancedState::FontGlyph TextServer::AdvancedState::rasterize_bitmap(
 	FontForSizeAdvanced* p_data, int p_rect_margin, FT_Bitmap p_bitmap, int p_yofs, int p_xofs,
 	const Vector2& p_advance, bool p_bgra) const
 {
@@ -3560,7 +3090,7 @@ _FORCE_INLINE_ TextServerAdvanced::FontGlyph TextServerAdvanced::rasterize_bitma
 /* Font Cache                                                            */
 /*************************************************************************/
 
-bool TextServerAdvanced::_ensure_glyph(FontAdvanced* p_font_data, const Vector2i& p_size,
+bool TextServer::AdvancedState::_ensure_glyph(FontAdvanced* p_font_data, const Vector2i& p_size,
 	int32_t p_glyph, FontGlyph& r_glyph, uint32_t p_oversampling) const
 {
 	FontForSizeAdvanced* fd = nullptr;
@@ -3886,7 +3416,7 @@ bool TextServerAdvanced::_ensure_glyph(FontAdvanced* p_font_data, const Vector2i
 	return false;
 }
 
-void TextServerAdvanced::_reference_oversampling_level(double p_oversampling)
+void TextServer::AdvancedState::_reference_oversampling_level(double p_oversampling)
 {
 	uint32_t oversampling = CLAMP(p_oversampling, 0.1, 100.0) * 64;
 	if (oversampling == 64) {
@@ -3901,7 +3431,7 @@ void TextServerAdvanced::_reference_oversampling_level(double p_oversampling)
 	}
 }
 
-void TextServerAdvanced::_unreference_oversampling_level(double p_oversampling)
+void TextServer::AdvancedState::_unreference_oversampling_level(double p_oversampling)
 {
 	uint32_t oversampling = CLAMP(p_oversampling, 0.1, 100.0) * 64;
 	if (oversampling == 64) {
@@ -3921,7 +3451,7 @@ void TextServerAdvanced::_unreference_oversampling_level(double p_oversampling)
 	}
 }
 
-_FORCE_INLINE_ bool TextServerAdvanced::_font_validate(const RID& p_font_rid) const
+_FORCE_INLINE_ bool TextServer::AdvancedState::_font_validate(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, false);
@@ -3932,7 +3462,7 @@ _FORCE_INLINE_ bool TextServerAdvanced::_font_validate(const RID& p_font_rid) co
 	return _ensure_cache_for_size(fd, size, ffsd, true);
 }
 
-bool TextServerAdvanced::_font_is_color(const RID& p_font_rid) const
+bool TextServer::AdvancedState::_font_is_color(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, false);
@@ -3949,7 +3479,7 @@ bool TextServerAdvanced::_font_is_color(const RID& p_font_rid) const
 #endif
 }
 
-hb_font_t* TextServerAdvanced::_font_get_hb_handle(
+hb_font_t* TextServer::AdvancedState::_font_get_hb_handle(
 	const RID& p_font_rid, int64_t p_size, bool& r_is_color) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -3969,7 +3499,7 @@ hb_font_t* TextServerAdvanced::_font_get_hb_handle(
 	return ffsd->hb_handle;
 }
 
-RID TextServerAdvanced::_create_font()
+RID TextServer::AdvancedState::_create_font()
 {
 	_THREAD_SAFE_METHOD_
 
@@ -3978,7 +3508,7 @@ RID TextServerAdvanced::_create_font()
 	return font_owner.make_rid(fd);
 }
 
-RID TextServerAdvanced::_create_font_linked_variation(const RID& p_font_rid)
+RID TextServer::AdvancedState::_create_font_linked_variation(const RID& p_font_rid)
 {
 	_THREAD_SAFE_METHOD_
 
@@ -3995,7 +3525,7 @@ RID TextServerAdvanced::_create_font_linked_variation(const RID& p_font_rid)
 	return font_var_owner.make_rid(new_fdv);
 }
 
-void TextServerAdvanced::_font_set_data(const RID& p_font_rid, const PackedByteArray& p_data)
+void TextServer::AdvancedState::_font_set_data(const RID& p_font_rid, const PackedByteArray& p_data)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4006,7 +3536,7 @@ void TextServerAdvanced::_font_set_data(const RID& p_font_rid, const PackedByteA
 	fd->data_size = fd->data.size();
 }
 
-void TextServerAdvanced::_font_set_data_ptr(
+void TextServer::AdvancedState::_font_set_data_ptr(
 	const RID& p_font_rid, const uint8_t* p_data_ptr, int64_t p_data_size)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4018,7 +3548,7 @@ void TextServerAdvanced::_font_set_data_ptr(
 	fd->data_size = p_data_size;
 }
 
-void TextServerAdvanced::_font_set_face_index(const RID& p_font_rid, int64_t p_face_index)
+void TextServer::AdvancedState::_font_set_face_index(const RID& p_font_rid, int64_t p_face_index)
 {
 	ERR_FAIL_COND(p_face_index < 0);
 	ERR_FAIL_COND(p_face_index >= 0x7FFF);
@@ -4032,7 +3562,7 @@ void TextServerAdvanced::_font_set_face_index(const RID& p_font_rid, int64_t p_f
 	}
 }
 
-int64_t TextServerAdvanced::_font_get_face_index(const RID& p_font_rid) const
+int64_t TextServer::AdvancedState::_font_get_face_index(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0);
@@ -4041,7 +3571,7 @@ int64_t TextServerAdvanced::_font_get_face_index(const RID& p_font_rid) const
 	return fd->face_index;
 }
 
-int64_t TextServerAdvanced::_font_get_face_count(const RID& p_font_rid) const
+int64_t TextServer::AdvancedState::_font_get_face_count(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0);
@@ -4089,7 +3619,7 @@ int64_t TextServerAdvanced::_font_get_face_count(const RID& p_font_rid) const
 	return face_count;
 }
 
-void TextServerAdvanced::_font_set_style(const RID& p_font_rid, uint32_t p_style)
+void TextServer::AdvancedState::_font_set_style(const RID& p_font_rid, uint32_t p_style)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4101,7 +3631,7 @@ void TextServerAdvanced::_font_set_style(const RID& p_font_rid, uint32_t p_style
 	fd->style_flags = p_style;
 }
 
-uint32_t TextServerAdvanced::_font_get_style(const RID& p_font_rid) const
+uint32_t TextServer::AdvancedState::_font_get_style(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0);
@@ -4113,7 +3643,7 @@ uint32_t TextServerAdvanced::_font_get_style(const RID& p_font_rid) const
 	return fd->style_flags;
 }
 
-void TextServerAdvanced::_font_set_style_name(const RID& p_font_rid, const String& p_name)
+void TextServer::AdvancedState::_font_set_style_name(const RID& p_font_rid, const String& p_name)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4125,7 +3655,7 @@ void TextServerAdvanced::_font_set_style_name(const RID& p_font_rid, const Strin
 	fd->style_name = p_name;
 }
 
-String TextServerAdvanced::_font_get_style_name(const RID& p_font_rid) const
+String TextServer::AdvancedState::_font_get_style_name(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, String());
@@ -4137,7 +3667,7 @@ String TextServerAdvanced::_font_get_style_name(const RID& p_font_rid) const
 	return fd->style_name;
 }
 
-void TextServerAdvanced::_font_set_weight(const RID& p_font_rid, int64_t p_weight)
+void TextServer::AdvancedState::_font_set_weight(const RID& p_font_rid, int64_t p_weight)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4149,7 +3679,7 @@ void TextServerAdvanced::_font_set_weight(const RID& p_font_rid, int64_t p_weigh
 	fd->weight = CLAMP(p_weight, 100, 999);
 }
 
-int64_t TextServerAdvanced::_font_get_weight(const RID& p_font_rid) const
+int64_t TextServer::AdvancedState::_font_get_weight(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 400);
@@ -4161,7 +3691,7 @@ int64_t TextServerAdvanced::_font_get_weight(const RID& p_font_rid) const
 	return fd->weight;
 }
 
-void TextServerAdvanced::_font_set_stretch(const RID& p_font_rid, int64_t p_stretch)
+void TextServer::AdvancedState::_font_set_stretch(const RID& p_font_rid, int64_t p_stretch)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4173,7 +3703,7 @@ void TextServerAdvanced::_font_set_stretch(const RID& p_font_rid, int64_t p_stre
 	fd->stretch = CLAMP(p_stretch, 50, 200);
 }
 
-int64_t TextServerAdvanced::_font_get_stretch(const RID& p_font_rid) const
+int64_t TextServer::AdvancedState::_font_get_stretch(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 100);
@@ -4185,7 +3715,7 @@ int64_t TextServerAdvanced::_font_get_stretch(const RID& p_font_rid) const
 	return fd->stretch;
 }
 
-void TextServerAdvanced::_font_set_name(const RID& p_font_rid, const String& p_name)
+void TextServer::AdvancedState::_font_set_name(const RID& p_font_rid, const String& p_name)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4197,7 +3727,7 @@ void TextServerAdvanced::_font_set_name(const RID& p_font_rid, const String& p_n
 	fd->font_name = p_name;
 }
 
-String TextServerAdvanced::_font_get_name(const RID& p_font_rid) const
+String TextServer::AdvancedState::_font_get_name(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, String());
@@ -4209,7 +3739,7 @@ String TextServerAdvanced::_font_get_name(const RID& p_font_rid) const
 	return fd->font_name;
 }
 
-void TextServerAdvanced::_font_set_antialiasing(
+void TextServer::AdvancedState::_font_set_antialiasing(
 	const RID& p_font_rid, TextServer::FontAntialiasing p_antialiasing)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4221,7 +3751,7 @@ void TextServerAdvanced::_font_set_antialiasing(
 	}
 }
 
-TextServer::FontAntialiasing TextServerAdvanced::_font_get_antialiasing(const RID& p_font_rid) const
+TextServer::FontAntialiasing TextServer::AdvancedState::_font_get_antialiasing(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, TextServer::FONT_ANTIALIASING_NONE);
@@ -4230,7 +3760,7 @@ TextServer::FontAntialiasing TextServerAdvanced::_font_get_antialiasing(const RI
 	return fd->antialiasing;
 }
 
-void TextServerAdvanced::_font_set_disable_embedded_bitmaps(
+void TextServer::AdvancedState::_font_set_disable_embedded_bitmaps(
 	const RID& p_font_rid, bool p_disable_embedded_bitmaps)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4242,7 +3772,7 @@ void TextServerAdvanced::_font_set_disable_embedded_bitmaps(
 	}
 }
 
-bool TextServerAdvanced::_font_get_disable_embedded_bitmaps(const RID& p_font_rid) const
+bool TextServer::AdvancedState::_font_get_disable_embedded_bitmaps(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, false);
@@ -4251,7 +3781,7 @@ bool TextServerAdvanced::_font_get_disable_embedded_bitmaps(const RID& p_font_ri
 	return fd->disable_embedded_bitmaps;
 }
 
-void TextServerAdvanced::_font_set_generate_mipmaps(const RID& p_font_rid, bool p_generate_mipmaps)
+void TextServer::AdvancedState::_font_set_generate_mipmaps(const RID& p_font_rid, bool p_generate_mipmaps)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4268,7 +3798,7 @@ void TextServerAdvanced::_font_set_generate_mipmaps(const RID& p_font_rid, bool 
 	}
 }
 
-bool TextServerAdvanced::_font_get_generate_mipmaps(const RID& p_font_rid) const
+bool TextServer::AdvancedState::_font_get_generate_mipmaps(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, false);
@@ -4277,7 +3807,7 @@ bool TextServerAdvanced::_font_get_generate_mipmaps(const RID& p_font_rid) const
 	return fd->mipmaps;
 }
 
-void TextServerAdvanced::_font_set_multichannel_signed_distance_field(
+void TextServer::AdvancedState::_font_set_multichannel_signed_distance_field(
 	const RID& p_font_rid, bool p_msdf)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4289,7 +3819,7 @@ void TextServerAdvanced::_font_set_multichannel_signed_distance_field(
 	}
 }
 
-bool TextServerAdvanced::_font_is_multichannel_signed_distance_field(const RID& p_font_rid) const
+bool TextServer::AdvancedState::_font_is_multichannel_signed_distance_field(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, false);
@@ -4298,7 +3828,7 @@ bool TextServerAdvanced::_font_is_multichannel_signed_distance_field(const RID& 
 	return fd->msdf;
 }
 
-void TextServerAdvanced::_font_set_msdf_pixel_range(
+void TextServer::AdvancedState::_font_set_msdf_pixel_range(
 	const RID& p_font_rid, int64_t p_msdf_pixel_range)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4310,7 +3840,7 @@ void TextServerAdvanced::_font_set_msdf_pixel_range(
 	}
 }
 
-int64_t TextServerAdvanced::_font_get_msdf_pixel_range(const RID& p_font_rid) const
+int64_t TextServer::AdvancedState::_font_get_msdf_pixel_range(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, false);
@@ -4319,7 +3849,7 @@ int64_t TextServerAdvanced::_font_get_msdf_pixel_range(const RID& p_font_rid) co
 	return fd->msdf_range;
 }
 
-void TextServerAdvanced::_font_set_msdf_size(const RID& p_font_rid, int64_t p_msdf_size)
+void TextServer::AdvancedState::_font_set_msdf_size(const RID& p_font_rid, int64_t p_msdf_size)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4330,7 +3860,7 @@ void TextServerAdvanced::_font_set_msdf_size(const RID& p_font_rid, int64_t p_ms
 	}
 }
 
-int64_t TextServerAdvanced::_font_get_msdf_size(const RID& p_font_rid) const
+int64_t TextServer::AdvancedState::_font_get_msdf_size(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0);
@@ -4339,7 +3869,7 @@ int64_t TextServerAdvanced::_font_get_msdf_size(const RID& p_font_rid) const
 	return fd->msdf_source_size;
 }
 
-void TextServerAdvanced::_font_set_fixed_size(const RID& p_font_rid, int64_t p_fixed_size)
+void TextServer::AdvancedState::_font_set_fixed_size(const RID& p_font_rid, int64_t p_fixed_size)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4348,7 +3878,7 @@ void TextServerAdvanced::_font_set_fixed_size(const RID& p_font_rid, int64_t p_f
 	fd->fixed_size = p_fixed_size;
 }
 
-int64_t TextServerAdvanced::_font_get_fixed_size(const RID& p_font_rid) const
+int64_t TextServer::AdvancedState::_font_get_fixed_size(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0);
@@ -4357,7 +3887,7 @@ int64_t TextServerAdvanced::_font_get_fixed_size(const RID& p_font_rid) const
 	return fd->fixed_size;
 }
 
-void TextServerAdvanced::_font_set_fixed_size_scale_mode(
+void TextServer::AdvancedState::_font_set_fixed_size_scale_mode(
 	const RID& p_font_rid, TextServer::FixedSizeScaleMode p_fixed_size_scale_mode)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4367,7 +3897,7 @@ void TextServerAdvanced::_font_set_fixed_size_scale_mode(
 	fd->fixed_size_scale_mode = p_fixed_size_scale_mode;
 }
 
-TextServer::FixedSizeScaleMode TextServerAdvanced::_font_get_fixed_size_scale_mode(
+TextServer::FixedSizeScaleMode TextServer::AdvancedState::_font_get_fixed_size_scale_mode(
 	const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4377,7 +3907,7 @@ TextServer::FixedSizeScaleMode TextServerAdvanced::_font_get_fixed_size_scale_mo
 	return fd->fixed_size_scale_mode;
 }
 
-void TextServerAdvanced::_font_set_allow_system_fallback(
+void TextServer::AdvancedState::_font_set_allow_system_fallback(
 	const RID& p_font_rid, bool p_allow_system_fallback)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4387,7 +3917,7 @@ void TextServerAdvanced::_font_set_allow_system_fallback(
 	fd->allow_system_fallback = p_allow_system_fallback;
 }
 
-bool TextServerAdvanced::_font_is_allow_system_fallback(const RID& p_font_rid) const
+bool TextServer::AdvancedState::_font_is_allow_system_fallback(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, false);
@@ -4396,7 +3926,7 @@ bool TextServerAdvanced::_font_is_allow_system_fallback(const RID& p_font_rid) c
 	return fd->allow_system_fallback;
 }
 
-void TextServerAdvanced::_font_set_force_autohinter(const RID& p_font_rid, bool p_force_autohinter)
+void TextServer::AdvancedState::_font_set_force_autohinter(const RID& p_font_rid, bool p_force_autohinter)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4407,7 +3937,7 @@ void TextServerAdvanced::_font_set_force_autohinter(const RID& p_font_rid, bool 
 	}
 }
 
-bool TextServerAdvanced::_font_is_force_autohinter(const RID& p_font_rid) const
+bool TextServer::AdvancedState::_font_is_force_autohinter(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, false);
@@ -4416,7 +3946,7 @@ bool TextServerAdvanced::_font_is_force_autohinter(const RID& p_font_rid) const
 	return fd->force_autohinter;
 }
 
-void TextServerAdvanced::_font_set_modulate_color_glyphs(const RID& p_font_rid, bool p_modulate)
+void TextServer::AdvancedState::_font_set_modulate_color_glyphs(const RID& p_font_rid, bool p_modulate)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4427,7 +3957,7 @@ void TextServerAdvanced::_font_set_modulate_color_glyphs(const RID& p_font_rid, 
 	}
 }
 
-bool TextServerAdvanced::_font_is_modulate_color_glyphs(const RID& p_font_rid) const
+bool TextServer::AdvancedState::_font_is_modulate_color_glyphs(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, false);
@@ -4436,7 +3966,7 @@ bool TextServerAdvanced::_font_is_modulate_color_glyphs(const RID& p_font_rid) c
 	return fd->modulate_color_glyphs;
 }
 
-int64_t TextServerAdvanced::_font_get_palette_count(const RID& p_font_rid) const
+int64_t TextServer::AdvancedState::_font_get_palette_count(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0);
@@ -4448,7 +3978,7 @@ int64_t TextServerAdvanced::_font_get_palette_count(const RID& p_font_rid) const
 #endif
 }
 
-String TextServerAdvanced::_font_get_palette_name(const RID& p_font_rid, int64_t p_index) const
+String TextServer::AdvancedState::_font_get_palette_name(const RID& p_font_rid, int64_t p_index) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, String());
@@ -4461,7 +3991,7 @@ String TextServerAdvanced::_font_get_palette_name(const RID& p_font_rid, int64_t
 #endif
 }
 
-Vector<Color> TextServerAdvanced::_font_get_palette_colors(
+Vector<Color> TextServer::AdvancedState::_font_get_palette_colors(
 	const RID& p_font_rid, int64_t p_index) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4475,7 +4005,7 @@ Vector<Color> TextServerAdvanced::_font_get_palette_colors(
 #endif
 }
 
-void TextServerAdvanced::_font_set_palette_custom_colors(
+void TextServer::AdvancedState::_font_set_palette_custom_colors(
 	const RID& p_font_rid, const Vector<Color>& p_colors)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4494,7 +4024,7 @@ void TextServerAdvanced::_font_set_palette_custom_colors(
 #endif
 }
 
-Vector<Color> TextServerAdvanced::_font_get_palette_custom_colors(const RID& p_font_rid) const
+Vector<Color> TextServer::AdvancedState::_font_get_palette_custom_colors(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, Vector<Color>());
@@ -4506,7 +4036,7 @@ Vector<Color> TextServerAdvanced::_font_get_palette_custom_colors(const RID& p_f
 #endif
 }
 
-int64_t TextServerAdvanced::_font_get_used_palette(const RID& p_font_rid) const
+int64_t TextServer::AdvancedState::_font_get_used_palette(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0);
@@ -4517,7 +4047,7 @@ int64_t TextServerAdvanced::_font_get_used_palette(const RID& p_font_rid) const
 #endif
 }
 
-void TextServerAdvanced::_font_set_used_palette(const RID& p_font_rid, int64_t p_index)
+void TextServer::AdvancedState::_font_set_used_palette(const RID& p_font_rid, int64_t p_index)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4528,7 +4058,7 @@ void TextServerAdvanced::_font_set_used_palette(const RID& p_font_rid, int64_t p
 #endif
 }
 
-void TextServerAdvanced::_font_set_hinting(const RID& p_font_rid, TextServer::Hinting p_hinting)
+void TextServer::AdvancedState::_font_set_hinting(const RID& p_font_rid, TextServer::Hinting p_hinting)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4539,7 +4069,7 @@ void TextServerAdvanced::_font_set_hinting(const RID& p_font_rid, TextServer::Hi
 	}
 }
 
-TextServer::Hinting TextServerAdvanced::_font_get_hinting(const RID& p_font_rid) const
+TextServer::Hinting TextServer::AdvancedState::_font_get_hinting(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, HINTING_NONE);
@@ -4548,7 +4078,7 @@ TextServer::Hinting TextServerAdvanced::_font_get_hinting(const RID& p_font_rid)
 	return fd->hinting;
 }
 
-void TextServerAdvanced::_font_set_subpixel_positioning(
+void TextServer::AdvancedState::_font_set_subpixel_positioning(
 	const RID& p_font_rid, TextServer::SubpixelPositioning p_subpixel)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4558,7 +4088,7 @@ void TextServerAdvanced::_font_set_subpixel_positioning(
 	fd->subpixel_positioning = p_subpixel;
 }
 
-TextServer::SubpixelPositioning TextServerAdvanced::_font_get_subpixel_positioning(
+TextServer::SubpixelPositioning TextServer::AdvancedState::_font_get_subpixel_positioning(
 	const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4568,7 +4098,7 @@ TextServer::SubpixelPositioning TextServerAdvanced::_font_get_subpixel_positioni
 	return fd->subpixel_positioning;
 }
 
-void TextServerAdvanced::_font_set_keep_rounding_remainders(
+void TextServer::AdvancedState::_font_set_keep_rounding_remainders(
 	const RID& p_font_rid, bool p_keep_rounding_remainders)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4578,7 +4108,7 @@ void TextServerAdvanced::_font_set_keep_rounding_remainders(
 	fd->keep_rounding_remainders = p_keep_rounding_remainders;
 }
 
-bool TextServerAdvanced::_font_get_keep_rounding_remainders(const RID& p_font_rid) const
+bool TextServer::AdvancedState::_font_get_keep_rounding_remainders(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, false);
@@ -4587,7 +4117,7 @@ bool TextServerAdvanced::_font_get_keep_rounding_remainders(const RID& p_font_ri
 	return fd->keep_rounding_remainders;
 }
 
-void TextServerAdvanced::_font_set_embolden(const RID& p_font_rid, double p_strength)
+void TextServer::AdvancedState::_font_set_embolden(const RID& p_font_rid, double p_strength)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4598,7 +4128,7 @@ void TextServerAdvanced::_font_set_embolden(const RID& p_font_rid, double p_stre
 	}
 }
 
-double TextServerAdvanced::_font_get_embolden(const RID& p_font_rid) const
+double TextServer::AdvancedState::_font_get_embolden(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0.0);
@@ -4607,7 +4137,7 @@ double TextServerAdvanced::_font_get_embolden(const RID& p_font_rid) const
 	return fd->embolden;
 }
 
-void TextServerAdvanced::_font_set_spacing(
+void TextServer::AdvancedState::_font_set_spacing(
 	const RID& p_font_rid, SpacingType p_spacing, int64_t p_value)
 {
 	ERR_FAIL_INDEX((int)p_spacing, 4);
@@ -4628,7 +4158,7 @@ void TextServerAdvanced::_font_set_spacing(
 	}
 }
 
-int64_t TextServerAdvanced::_font_get_spacing(const RID& p_font_rid, SpacingType p_spacing) const
+int64_t TextServer::AdvancedState::_font_get_spacing(const RID& p_font_rid, SpacingType p_spacing) const
 {
 	ERR_FAIL_INDEX_V((int)p_spacing, 4, 0);
 	FontAdvancedLinkedVariation* fdv = font_var_owner.get_or_null(p_font_rid);
@@ -4644,7 +4174,7 @@ int64_t TextServerAdvanced::_font_get_spacing(const RID& p_font_rid, SpacingType
 	}
 }
 
-void TextServerAdvanced::_font_set_baseline_offset(const RID& p_font_rid, double p_baseline_offset)
+void TextServer::AdvancedState::_font_set_baseline_offset(const RID& p_font_rid, double p_baseline_offset)
 {
 	FontAdvancedLinkedVariation* fdv = font_var_owner.get_or_null(p_font_rid);
 	if (fdv) {
@@ -4663,7 +4193,7 @@ void TextServerAdvanced::_font_set_baseline_offset(const RID& p_font_rid, double
 	}
 }
 
-double TextServerAdvanced::_font_get_baseline_offset(const RID& p_font_rid) const
+double TextServer::AdvancedState::_font_get_baseline_offset(const RID& p_font_rid) const
 {
 	FontAdvancedLinkedVariation* fdv = font_var_owner.get_or_null(p_font_rid);
 	if (fdv) {
@@ -4678,7 +4208,7 @@ double TextServerAdvanced::_font_get_baseline_offset(const RID& p_font_rid) cons
 	}
 }
 
-void TextServerAdvanced::font_set_transform(const RID& p_font_rid, const Transform2D& p_transform)
+void TextServer::AdvancedState::font_set_transform(const RID& p_font_rid, const Transform2D& p_transform)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4689,7 +4219,7 @@ void TextServerAdvanced::font_set_transform(const RID& p_font_rid, const Transfo
 	}
 }
 
-Transform2D TextServerAdvanced::_font_get_transform(const RID& p_font_rid) const
+Transform2D TextServer::AdvancedState::_font_get_transform(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, Transform2D());
@@ -4698,7 +4228,7 @@ Transform2D TextServerAdvanced::_font_get_transform(const RID& p_font_rid) const
 	return fd->transform;
 }
 
-double TextServerAdvanced::_font_get_oversampling(const RID& p_font_rid) const
+double TextServer::AdvancedState::_font_get_oversampling(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, -1.0);
@@ -4707,7 +4237,7 @@ double TextServerAdvanced::_font_get_oversampling(const RID& p_font_rid) const
 	return fd->oversampling_override;
 }
 
-void TextServerAdvanced::_font_set_oversampling(const RID& p_font_rid, double p_oversampling)
+void TextServer::AdvancedState::_font_set_oversampling(const RID& p_font_rid, double p_oversampling)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4718,7 +4248,7 @@ void TextServerAdvanced::_font_set_oversampling(const RID& p_font_rid, double p_
 	}
 }
 
-void TextServerAdvanced::_font_clear_size_cache(const RID& p_font_rid)
+void TextServer::AdvancedState::_font_clear_size_cache(const RID& p_font_rid)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4737,7 +4267,7 @@ void TextServerAdvanced::_font_clear_size_cache(const RID& p_font_rid)
 	fd->cache.clear();
 }
 
-void TextServerAdvanced::_font_remove_size_cache(const RID& p_font_rid, const Vector2i& p_size)
+void TextServer::AdvancedState::_font_remove_size_cache(const RID& p_font_rid, const Vector2i& p_size)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4758,7 +4288,7 @@ void TextServerAdvanced::_font_remove_size_cache(const RID& p_font_rid, const Ve
 	}
 }
 
-void TextServerAdvanced::_font_set_ascent(const RID& p_font_rid, int64_t p_size, double p_ascent)
+void TextServer::AdvancedState::_font_set_ascent(const RID& p_font_rid, int64_t p_size, double p_ascent)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4771,7 +4301,7 @@ void TextServerAdvanced::_font_set_ascent(const RID& p_font_rid, int64_t p_size,
 	ffsd->ascent = p_ascent;
 }
 
-double TextServerAdvanced::_font_get_ascent(const RID& p_font_rid, int64_t p_size) const
+double TextServer::AdvancedState::_font_get_ascent(const RID& p_font_rid, int64_t p_size) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0.0);
@@ -4799,7 +4329,7 @@ double TextServerAdvanced::_font_get_ascent(const RID& p_font_rid, int64_t p_siz
 	}
 }
 
-void TextServerAdvanced::_font_set_descent(const RID& p_font_rid, int64_t p_size, double p_descent)
+void TextServer::AdvancedState::_font_set_descent(const RID& p_font_rid, int64_t p_size, double p_descent)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4811,7 +4341,7 @@ void TextServerAdvanced::_font_set_descent(const RID& p_font_rid, int64_t p_size
 	ffsd->descent = p_descent;
 }
 
-double TextServerAdvanced::_font_get_descent(const RID& p_font_rid, int64_t p_size) const
+double TextServer::AdvancedState::_font_get_descent(const RID& p_font_rid, int64_t p_size) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0.0);
@@ -4839,7 +4369,7 @@ double TextServerAdvanced::_font_get_descent(const RID& p_font_rid, int64_t p_si
 	}
 }
 
-void TextServerAdvanced::_font_set_underline_position(
+void TextServer::AdvancedState::_font_set_underline_position(
 	const RID& p_font_rid, int64_t p_size, double p_underline_position)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4853,7 +4383,7 @@ void TextServerAdvanced::_font_set_underline_position(
 	ffsd->underline_position = p_underline_position;
 }
 
-double TextServerAdvanced::_font_get_underline_position(const RID& p_font_rid, int64_t p_size) const
+double TextServer::AdvancedState::_font_get_underline_position(const RID& p_font_rid, int64_t p_size) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0.0);
@@ -4881,7 +4411,7 @@ double TextServerAdvanced::_font_get_underline_position(const RID& p_font_rid, i
 	}
 }
 
-void TextServerAdvanced::_font_set_underline_thickness(
+void TextServer::AdvancedState::_font_set_underline_thickness(
 	const RID& p_font_rid, int64_t p_size, double p_underline_thickness)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4895,7 +4425,7 @@ void TextServerAdvanced::_font_set_underline_thickness(
 	ffsd->underline_thickness = p_underline_thickness;
 }
 
-double TextServerAdvanced::_font_get_underline_thickness(
+double TextServer::AdvancedState::_font_get_underline_thickness(
 	const RID& p_font_rid, int64_t p_size) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4924,7 +4454,7 @@ double TextServerAdvanced::_font_get_underline_thickness(
 	}
 }
 
-void TextServerAdvanced::_font_set_scale(const RID& p_font_rid, int64_t p_size, double p_scale)
+void TextServer::AdvancedState::_font_set_scale(const RID& p_font_rid, int64_t p_size, double p_scale)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4943,7 +4473,7 @@ void TextServerAdvanced::_font_set_scale(const RID& p_font_rid, int64_t p_size, 
 	ffsd->scale = p_scale;
 }
 
-double TextServerAdvanced::_font_get_scale(const RID& p_font_rid, int64_t p_size) const
+double TextServer::AdvancedState::_font_get_scale(const RID& p_font_rid, int64_t p_size) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0.0);
@@ -4971,7 +4501,7 @@ double TextServerAdvanced::_font_get_scale(const RID& p_font_rid, int64_t p_size
 	}
 }
 
-int64_t TextServerAdvanced::_font_get_texture_count(
+int64_t TextServer::AdvancedState::_font_get_texture_count(
 	const RID& p_font_rid, const Vector2i& p_size) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -4986,7 +4516,7 @@ int64_t TextServerAdvanced::_font_get_texture_count(
 	return ffsd->textures.size();
 }
 
-void TextServerAdvanced::_font_clear_textures(const RID& p_font_rid, const Vector2i& p_size)
+void TextServer::AdvancedState::_font_clear_textures(const RID& p_font_rid, const Vector2i& p_size)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -4998,7 +4528,7 @@ void TextServerAdvanced::_font_clear_textures(const RID& p_font_rid, const Vecto
 	ffsd->textures.clear();
 }
 
-void TextServerAdvanced::_font_remove_texture(
+void TextServer::AdvancedState::_font_remove_texture(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5013,7 +4543,7 @@ void TextServerAdvanced::_font_remove_texture(
 	ffsd->textures.remove_at(p_texture_index);
 }
 
-void TextServerAdvanced::_font_set_texture_image(const RID& p_font_rid, const Vector2i& p_size,
+void TextServer::AdvancedState::_font_set_texture_image(const RID& p_font_rid, const Vector2i& p_size,
 	int64_t p_texture_index, const Ref<Image>& p_image)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5040,7 +4570,7 @@ void TextServerAdvanced::_font_set_texture_image(const RID& p_font_rid, const Ve
 	std::get<4>(tex) = false;
 }
 
-Ref<Image> TextServerAdvanced::_font_get_texture_image(
+Ref<Image> TextServer::AdvancedState::_font_get_texture_image(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5056,7 +4586,7 @@ Ref<Image> TextServerAdvanced::_font_get_texture_image(
 	return std::get<2>(tex);
 }
 
-void TextServerAdvanced::_font_set_texture_offsets(const RID& p_font_rid, const Vector2i& p_size,
+void TextServer::AdvancedState::_font_set_texture_offsets(const RID& p_font_rid, const Vector2i& p_size,
 	int64_t p_texture_index, const PackedInt32Array& p_offsets)
 {
 	ERR_FAIL_COND(p_offsets.size() % 4 != 0);
@@ -5080,7 +4610,7 @@ void TextServerAdvanced::_font_set_texture_offsets(const RID& p_font_rid, const 
 	}
 }
 
-PackedInt32Array TextServerAdvanced::_font_get_texture_offsets(
+PackedInt32Array TextServer::AdvancedState::_font_get_texture_offsets(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5108,7 +4638,7 @@ PackedInt32Array TextServerAdvanced::_font_get_texture_offsets(
 	return ret;
 }
 
-PackedInt32Array TextServerAdvanced::_font_get_glyph_list(
+PackedInt32Array TextServer::AdvancedState::_font_get_glyph_list(
 	const RID& p_font_rid, const Vector2i& p_size) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5127,7 +4657,7 @@ PackedInt32Array TextServerAdvanced::_font_get_glyph_list(
 	return ret;
 }
 
-void TextServerAdvanced::_font_clear_glyphs(const RID& p_font_rid, const Vector2i& p_size)
+void TextServer::AdvancedState::_font_clear_glyphs(const RID& p_font_rid, const Vector2i& p_size)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -5140,7 +4670,7 @@ void TextServerAdvanced::_font_clear_glyphs(const RID& p_font_rid, const Vector2
 	ffsd->glyph_map.clear();
 }
 
-void TextServerAdvanced::_font_remove_glyph(
+void TextServer::AdvancedState::_font_remove_glyph(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5154,7 +4684,7 @@ void TextServerAdvanced::_font_remove_glyph(
 	ffsd->glyph_map.erase(p_glyph);
 }
 
-double TextServerAdvanced::_get_extra_advance(RID p_font_rid, int p_font_size) const
+double TextServer::AdvancedState::_get_extra_advance(RID p_font_rid, int p_font_size) const
 {
 	const FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, 0.0);
@@ -5170,7 +4700,7 @@ double TextServerAdvanced::_get_extra_advance(RID p_font_rid, int p_font_size) c
 	}
 }
 
-Vector2 TextServerAdvanced::_font_get_glyph_advance(
+Vector2 TextServer::AdvancedState::_font_get_glyph_advance(
 	const RID& p_font_rid, int64_t p_size, int64_t p_glyph) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5223,7 +4753,7 @@ Vector2 TextServerAdvanced::_font_get_glyph_advance(
 	}
 }
 
-void TextServerAdvanced::_font_set_glyph_advance(
+void TextServer::AdvancedState::_font_set_glyph_advance(
 	const RID& p_font_rid, int64_t p_size, int64_t p_glyph, const Vector2& p_advance)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5244,7 +4774,7 @@ void TextServerAdvanced::_font_set_glyph_advance(
 	std::get<0>(fgl) = true;
 }
 
-Vector2 TextServerAdvanced::_font_get_glyph_offset(
+Vector2 TextServer::AdvancedState::_font_get_glyph_offset(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5286,7 +4816,7 @@ Vector2 TextServerAdvanced::_font_get_glyph_offset(
 	}
 }
 
-void TextServerAdvanced::_font_set_glyph_offset(
+void TextServer::AdvancedState::_font_set_glyph_offset(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Vector2& p_offset)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5307,7 +4837,7 @@ void TextServerAdvanced::_font_set_glyph_offset(
 	std::get<0>(fgl) = true;
 }
 
-Vector2 TextServerAdvanced::_font_get_glyph_size(
+Vector2 TextServer::AdvancedState::_font_get_glyph_size(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5349,7 +4879,7 @@ Vector2 TextServerAdvanced::_font_get_glyph_size(
 	}
 }
 
-void TextServerAdvanced::_font_set_glyph_size(
+void TextServer::AdvancedState::_font_set_glyph_size(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Vector2& p_gl_size)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5370,7 +4900,7 @@ void TextServerAdvanced::_font_set_glyph_size(
 	std::get<0>(fgl) = true;
 }
 
-Rect2 TextServerAdvanced::_font_get_glyph_uv_rect(
+Rect2 TextServer::AdvancedState::_font_get_glyph_uv_rect(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5398,7 +4928,7 @@ Rect2 TextServerAdvanced::_font_get_glyph_uv_rect(
 	return std::get<3>(fgl);
 }
 
-void TextServerAdvanced::_font_set_glyph_uv_rect(
+void TextServer::AdvancedState::_font_set_glyph_uv_rect(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Rect2& p_uv_rect)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5419,7 +4949,7 @@ void TextServerAdvanced::_font_set_glyph_uv_rect(
 	std::get<0>(fgl) = true;
 }
 
-int64_t TextServerAdvanced::_font_get_glyph_texture_idx(
+int64_t TextServer::AdvancedState::_font_get_glyph_texture_idx(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5447,7 +4977,7 @@ int64_t TextServerAdvanced::_font_get_glyph_texture_idx(
 	return std::get<1>(fgl);
 }
 
-void TextServerAdvanced::_font_set_glyph_texture_idx(
+void TextServer::AdvancedState::_font_set_glyph_texture_idx(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, int64_t p_texture_idx)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5468,7 +4998,7 @@ void TextServerAdvanced::_font_set_glyph_texture_idx(
 	std::get<0>(fgl) = true;
 }
 
-RID TextServerAdvanced::_font_get_glyph_texture_rid(
+RID TextServer::AdvancedState::_font_get_glyph_texture_rid(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5517,7 +5047,7 @@ RID TextServerAdvanced::_font_get_glyph_texture_rid(
 	return RID();
 }
 
-Size2 TextServerAdvanced::_font_get_glyph_texture_size(
+Size2 TextServer::AdvancedState::_font_get_glyph_texture_size(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5566,7 +5096,7 @@ Size2 TextServerAdvanced::_font_get_glyph_texture_size(
 	return Size2();
 }
 
-void TextServerAdvanced::_font_clear_kerning_map(const RID& p_font_rid, int64_t p_size)
+void TextServer::AdvancedState::_font_clear_kerning_map(const RID& p_font_rid, int64_t p_size)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL(fd);
@@ -5579,7 +5109,7 @@ void TextServerAdvanced::_font_clear_kerning_map(const RID& p_font_rid, int64_t 
 	ffsd->kerning_map.clear();
 }
 
-void TextServerAdvanced::_font_remove_kerning(
+void TextServer::AdvancedState::_font_remove_kerning(
 	const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5593,7 +5123,7 @@ void TextServerAdvanced::_font_remove_kerning(
 	ffsd->kerning_map.erase(p_glyph_pair);
 }
 
-void TextServerAdvanced::_font_set_kerning(
+void TextServer::AdvancedState::_font_set_kerning(
 	const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair, const Vector2& p_kerning)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5607,7 +5137,7 @@ void TextServerAdvanced::_font_set_kerning(
 	ffsd->kerning_map[p_glyph_pair] = p_kerning;
 }
 
-Vector2 TextServerAdvanced::_font_get_kerning(
+Vector2 TextServer::AdvancedState::_font_get_kerning(
 	const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5666,7 +5196,7 @@ Vector2 TextServerAdvanced::_font_get_kerning(
 	return Vector2();
 }
 
-int64_t TextServerAdvanced::_font_get_glyph_index(
+int64_t TextServer::AdvancedState::_font_get_glyph_index(
 	const RID& p_font_rid, int64_t p_size, int64_t p_char, int64_t p_variation_selector) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5701,7 +5231,7 @@ int64_t TextServerAdvanced::_font_get_glyph_index(
 #endif
 }
 
-int64_t TextServerAdvanced::_font_get_char_from_glyph_index(
+int64_t TextServer::AdvancedState::_font_get_char_from_glyph_index(
 	const RID& p_font_rid, int64_t p_size, int64_t p_glyph_index) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5736,7 +5266,7 @@ int64_t TextServerAdvanced::_font_get_char_from_glyph_index(
 #endif
 }
 
-bool TextServerAdvanced::_font_has_char(const RID& p_font_rid, int64_t p_char) const
+bool TextServer::AdvancedState::_font_has_char(const RID& p_font_rid, int64_t p_char) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_COND_V_MSG((p_char >= 0xd800 && p_char <= 0xdfff) || (p_char > 0x10ffff), false,
@@ -5765,7 +5295,7 @@ bool TextServerAdvanced::_font_has_char(const RID& p_font_rid, int64_t p_char) c
 	return ffsd->glyph_map.has((int32_t)p_char);
 }
 
-String TextServerAdvanced::_font_get_supported_chars(const RID& p_font_rid) const
+String TextServer::AdvancedState::_font_get_supported_chars(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, String());
@@ -5803,7 +5333,7 @@ String TextServerAdvanced::_font_get_supported_chars(const RID& p_font_rid) cons
 	return chars;
 }
 
-PackedInt32Array TextServerAdvanced::_font_get_supported_glyphs(const RID& p_font_rid) const
+PackedInt32Array TextServer::AdvancedState::_font_get_supported_glyphs(const RID& p_font_rid) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, PackedInt32Array());
@@ -5841,7 +5371,7 @@ PackedInt32Array TextServerAdvanced::_font_get_supported_glyphs(const RID& p_fon
 	return glyphs;
 }
 
-void TextServerAdvanced::_font_render_range(
+void TextServer::AdvancedState::_font_render_range(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_start, int64_t p_end)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5892,7 +5422,7 @@ void TextServerAdvanced::_font_render_range(
 	}
 }
 
-void TextServerAdvanced::_font_render_glyph(
+void TextServer::AdvancedState::_font_render_glyph(
 	const RID& p_font_rid, const Vector2i& p_size, int64_t p_index)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -5937,7 +5467,7 @@ void TextServerAdvanced::_font_render_glyph(
 #endif
 }
 
-void TextServerAdvanced::_font_draw_glyph(const RID& p_font_rid, const RID& p_canvas,
+void TextServer::AdvancedState::_font_draw_glyph(const RID& p_font_rid, const RID& p_canvas,
 	int64_t p_size, const Vector2& p_pos, int64_t p_index, const Color& p_color,
 	float p_oversampling) const
 {
@@ -6108,7 +5638,7 @@ void TextServerAdvanced::_font_draw_glyph(const RID& p_font_rid, const RID& p_ca
 	}
 }
 
-void TextServerAdvanced::_font_draw_glyph_outline(const RID& p_font_rid, const RID& p_canvas,
+void TextServer::AdvancedState::_font_draw_glyph_outline(const RID& p_font_rid, const RID& p_canvas,
 	int64_t p_size, int64_t p_outline_size, const Vector2& p_pos, int64_t p_index,
 	const Color& p_color, float p_oversampling) const
 {
@@ -6274,7 +5804,7 @@ void TextServerAdvanced::_font_draw_glyph_outline(const RID& p_font_rid, const R
 	}
 }
 
-bool TextServerAdvanced::_font_is_language_supported(
+bool TextServer::AdvancedState::_font_is_language_supported(
 	const RID& p_font_rid, const String& p_language) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -6292,7 +5822,7 @@ bool TextServerAdvanced::_font_is_language_supported(
 	}
 }
 
-void TextServerAdvanced::_font_set_language_support_override(
+void TextServer::AdvancedState::_font_set_language_support_override(
 	const RID& p_font_rid, const String& p_language, bool p_supported)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -6302,7 +5832,7 @@ void TextServerAdvanced::_font_set_language_support_override(
 	fd->language_support_overrides[p_language] = p_supported;
 }
 
-bool TextServerAdvanced::_font_get_language_support_override(
+bool TextServer::AdvancedState::_font_get_language_support_override(
 	const RID& p_font_rid, const String& p_language)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -6312,7 +5842,7 @@ bool TextServerAdvanced::_font_get_language_support_override(
 	return fd->language_support_overrides[p_language];
 }
 
-void TextServerAdvanced::_font_remove_language_support_override(
+void TextServer::AdvancedState::_font_remove_language_support_override(
 	const RID& p_font_rid, const String& p_language)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -6322,7 +5852,7 @@ void TextServerAdvanced::_font_remove_language_support_override(
 	fd->language_support_overrides.erase(p_language);
 }
 
-PackedStringArray TextServerAdvanced::_font_get_language_support_overrides(const RID& p_font_rid)
+PackedStringArray TextServer::AdvancedState::_font_get_language_support_overrides(const RID& p_font_rid)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, PackedStringArray());
@@ -6335,7 +5865,7 @@ PackedStringArray TextServerAdvanced::_font_get_language_support_overrides(const
 	return out;
 }
 
-bool TextServerAdvanced::_font_is_script_supported(
+bool TextServer::AdvancedState::_font_is_script_supported(
 	const RID& p_font_rid, const String& p_script) const
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -6362,7 +5892,7 @@ bool TextServerAdvanced::_font_is_script_supported(
 	}
 }
 
-void TextServerAdvanced::_font_set_script_support_override(
+void TextServer::AdvancedState::_font_set_script_support_override(
 	const RID& p_font_rid, const String& p_script, bool p_supported)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -6372,7 +5902,7 @@ void TextServerAdvanced::_font_set_script_support_override(
 	fd->script_support_overrides[p_script] = p_supported;
 }
 
-bool TextServerAdvanced::_font_get_script_support_override(
+bool TextServer::AdvancedState::_font_get_script_support_override(
 	const RID& p_font_rid, const String& p_script)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -6382,7 +5912,7 @@ bool TextServerAdvanced::_font_get_script_support_override(
 	return fd->script_support_overrides[p_script];
 }
 
-void TextServerAdvanced::_font_remove_script_support_override(
+void TextServer::AdvancedState::_font_remove_script_support_override(
 	const RID& p_font_rid, const String& p_script)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
@@ -6392,7 +5922,7 @@ void TextServerAdvanced::_font_remove_script_support_override(
 	fd->script_support_overrides.erase(p_script);
 }
 
-PackedStringArray TextServerAdvanced::_font_get_script_support_overrides(const RID& p_font_rid)
+PackedStringArray TextServer::AdvancedState::_font_get_script_support_overrides(const RID& p_font_rid)
 {
 	FontAdvanced* fd = _get_font_data(p_font_rid);
 	ERR_FAIL_NULL_V(fd, PackedStringArray());
@@ -6409,7 +5939,7 @@ PackedStringArray TextServerAdvanced::_font_get_script_support_overrides(const R
 /* Shaped text buffer interface                                          */
 /*************************************************************************/
 
-int64_t TextServerAdvanced::_convert_pos(
+int64_t TextServer::AdvancedState::_convert_pos(
 	const String& p_utf32, const Char16String& p_utf16, int64_t p_pos) const
 {
 	int64_t limit = p_pos;
@@ -6424,7 +5954,7 @@ int64_t TextServerAdvanced::_convert_pos(
 	return limit;
 }
 
-int64_t TextServerAdvanced::_convert_pos(const ShapedTextDataAdvanced* p_sd, int64_t p_pos) const
+int64_t TextServer::AdvancedState::_convert_pos(const ShapedTextDataAdvanced* p_sd, int64_t p_pos) const
 {
 	int64_t limit = p_pos;
 	if (p_sd->text.length() != p_sd->utf16.length()) {
@@ -6438,7 +5968,7 @@ int64_t TextServerAdvanced::_convert_pos(const ShapedTextDataAdvanced* p_sd, int
 	return limit;
 }
 
-int64_t TextServerAdvanced::_convert_pos_inv(
+int64_t TextServer::AdvancedState::_convert_pos_inv(
 	const ShapedTextDataAdvanced* p_sd, int64_t p_pos) const
 {
 	int64_t limit = p_pos;
@@ -6452,8 +5982,8 @@ int64_t TextServerAdvanced::_convert_pos_inv(
 	return limit;
 }
 
-void TextServerAdvanced::invalidate(
-	TextServerAdvanced::ShapedTextDataAdvanced* p_shaped, bool p_text)
+void TextServer::AdvancedState::invalidate(
+	TextServer::AdvancedState::ShapedTextDataAdvanced* p_shaped, bool p_text)
 {
 	p_shaped->valid.clear();
 	p_shaped->sort_valid = false;
@@ -6485,7 +6015,7 @@ void TextServerAdvanced::invalidate(
 	}
 }
 
-RID TextServerAdvanced::_create_shaped_text(
+RID TextServer::AdvancedState::_create_shaped_text(
 	TextServer::Direction p_direction, TextServer::Orientation p_orientation)
 {
 	_THREAD_SAFE_METHOD_
@@ -6498,7 +6028,7 @@ RID TextServerAdvanced::_create_shaped_text(
 	return shaped_owner.make_rid(sd);
 }
 
-void TextServerAdvanced::_shaped_text_set_direction(
+void TextServer::AdvancedState::_shaped_text_set_direction(
 	const RID& p_shaped, TextServer::Direction p_direction)
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
@@ -6515,7 +6045,7 @@ void TextServerAdvanced::_shaped_text_set_direction(
 	}
 }
 
-TextServer::Direction TextServerAdvanced::_shaped_text_get_direction(const RID& p_shaped) const
+TextServer::Direction TextServer::AdvancedState::_shaped_text_get_direction(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, TextServer::DIRECTION_LTR);
@@ -6524,7 +6054,7 @@ TextServer::Direction TextServerAdvanced::_shaped_text_get_direction(const RID& 
 	return sd->direction;
 }
 
-TextServer::Direction TextServerAdvanced::_shaped_text_get_inferred_direction(
+TextServer::Direction TextServer::AdvancedState::_shaped_text_get_inferred_direction(
 	const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
@@ -6534,7 +6064,7 @@ TextServer::Direction TextServerAdvanced::_shaped_text_get_inferred_direction(
 	return sd->para_direction;
 }
 
-void TextServerAdvanced::_shaped_text_set_custom_punctuation(
+void TextServer::AdvancedState::_shaped_text_set_custom_punctuation(
 	const RID& p_shaped, const String& p_punct)
 {
 	_THREAD_SAFE_METHOD_
@@ -6550,7 +6080,7 @@ void TextServerAdvanced::_shaped_text_set_custom_punctuation(
 	}
 }
 
-String TextServerAdvanced::_shaped_text_get_custom_punctuation(const RID& p_shaped) const
+String TextServer::AdvancedState::_shaped_text_get_custom_punctuation(const RID& p_shaped) const
 {
 	_THREAD_SAFE_METHOD_
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
@@ -6558,7 +6088,7 @@ String TextServerAdvanced::_shaped_text_get_custom_punctuation(const RID& p_shap
 	return sd->custom_punct;
 }
 
-void TextServerAdvanced::_shaped_text_set_custom_ellipsis(const RID& p_shaped, int64_t p_char)
+void TextServer::AdvancedState::_shaped_text_set_custom_ellipsis(const RID& p_shaped, int64_t p_char)
 {
 	_THREAD_SAFE_METHOD_
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
@@ -6566,7 +6096,7 @@ void TextServerAdvanced::_shaped_text_set_custom_ellipsis(const RID& p_shaped, i
 	sd->el_char = p_char;
 }
 
-int64_t TextServerAdvanced::_shaped_text_get_custom_ellipsis(const RID& p_shaped) const
+int64_t TextServer::AdvancedState::_shaped_text_get_custom_ellipsis(const RID& p_shaped) const
 {
 	_THREAD_SAFE_METHOD_
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
@@ -6574,7 +6104,7 @@ int64_t TextServerAdvanced::_shaped_text_get_custom_ellipsis(const RID& p_shaped
 	return sd->el_char;
 }
 
-void TextServerAdvanced::_shaped_text_set_orientation(
+void TextServer::AdvancedState::_shaped_text_set_orientation(
 	const RID& p_shaped, TextServer::Orientation p_orientation)
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
@@ -6590,7 +6120,7 @@ void TextServerAdvanced::_shaped_text_set_orientation(
 	}
 }
 
-void TextServerAdvanced::_shaped_text_set_preserve_invalid(const RID& p_shaped, bool p_enabled)
+void TextServer::AdvancedState::_shaped_text_set_preserve_invalid(const RID& p_shaped, bool p_enabled)
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL(sd);
@@ -6603,7 +6133,7 @@ void TextServerAdvanced::_shaped_text_set_preserve_invalid(const RID& p_shaped, 
 	}
 }
 
-bool TextServerAdvanced::_shaped_text_get_preserve_invalid(const RID& p_shaped) const
+bool TextServer::AdvancedState::_shaped_text_get_preserve_invalid(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, false);
@@ -6612,7 +6142,7 @@ bool TextServerAdvanced::_shaped_text_get_preserve_invalid(const RID& p_shaped) 
 	return sd->preserve_invalid;
 }
 
-void TextServerAdvanced::_shaped_text_set_preserve_control(const RID& p_shaped, bool p_enabled)
+void TextServer::AdvancedState::_shaped_text_set_preserve_control(const RID& p_shaped, bool p_enabled)
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL(sd);
@@ -6627,7 +6157,7 @@ void TextServerAdvanced::_shaped_text_set_preserve_control(const RID& p_shaped, 
 	}
 }
 
-bool TextServerAdvanced::_shaped_text_get_preserve_control(const RID& p_shaped) const
+bool TextServer::AdvancedState::_shaped_text_get_preserve_control(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, false);
@@ -6636,7 +6166,7 @@ bool TextServerAdvanced::_shaped_text_get_preserve_control(const RID& p_shaped) 
 	return sd->preserve_control;
 }
 
-void TextServerAdvanced::_shaped_text_set_spacing(
+void TextServer::AdvancedState::_shaped_text_set_spacing(
 	const RID& p_shaped, SpacingType p_spacing, int64_t p_value)
 {
 	ERR_FAIL_INDEX((int)p_spacing, 4);
@@ -6653,7 +6183,7 @@ void TextServerAdvanced::_shaped_text_set_spacing(
 	}
 }
 
-int64_t TextServerAdvanced::_shaped_text_get_spacing(
+int64_t TextServer::AdvancedState::_shaped_text_get_spacing(
 	const RID& p_shaped, SpacingType p_spacing) const
 {
 	ERR_FAIL_INDEX_V((int)p_spacing, 4, 0);
@@ -6665,7 +6195,7 @@ int64_t TextServerAdvanced::_shaped_text_get_spacing(
 	return sd->extra_spacing[p_spacing];
 }
 
-TextServer::Orientation TextServerAdvanced::_shaped_text_get_orientation(const RID& p_shaped) const
+TextServer::Orientation TextServer::AdvancedState::_shaped_text_get_orientation(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, TextServer::ORIENTATION_HORIZONTAL);
@@ -6674,7 +6204,7 @@ TextServer::Orientation TextServerAdvanced::_shaped_text_get_orientation(const R
 	return sd->orientation;
 }
 
-int64_t TextServerAdvanced::_shaped_get_span_count(const RID& p_shaped) const
+int64_t TextServer::AdvancedState::_shaped_get_span_count(const RID& p_shaped) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, 0);
@@ -6687,7 +6217,7 @@ int64_t TextServerAdvanced::_shaped_get_span_count(const RID& p_shaped) const
 	}
 }
 
-String TextServerAdvanced::_shaped_get_span_text(const RID& p_shaped, int64_t p_index) const
+String TextServer::AdvancedState::_shaped_get_span_text(const RID& p_shaped, int64_t p_index) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, String());
@@ -6701,7 +6231,7 @@ String TextServerAdvanced::_shaped_get_span_text(const RID& p_shaped, int64_t p_
 		std::get<0>(span_sd->spans[p_index]), std::get<1>(span_sd->spans[p_index]) - std::get<0>(span_sd->spans[p_index]));
 }
 
-void TextServerAdvanced::_generate_runs(ShapedTextDataAdvanced* p_sd) const
+void TextServer::AdvancedState::_generate_runs(ShapedTextDataAdvanced* p_sd) const
 {
 	ERR_FAIL_NULL(p_sd);
 	p_sd->runs.clear();
@@ -6762,13 +6292,13 @@ void TextServerAdvanced::_generate_runs(ShapedTextDataAdvanced* p_sd) const
 	p_sd->runs_dirty = false;
 }
 
-int64_t TextServerAdvanced::_shaped_get_run_count(const RID& p_shaped) const
+int64_t TextServer::AdvancedState::_shaped_get_run_count(const RID& p_shaped) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, 0);
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	if (sd->runs_dirty) {
 		_generate_runs(sd);
@@ -6776,13 +6306,13 @@ int64_t TextServerAdvanced::_shaped_get_run_count(const RID& p_shaped) const
 	return sd->runs.size();
 }
 
-String TextServerAdvanced::_shaped_get_run_text(const RID& p_shaped, int64_t p_index) const
+String TextServer::AdvancedState::_shaped_get_run_text(const RID& p_shaped, int64_t p_index) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, String());
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	if (sd->runs_dirty) {
 		_generate_runs(sd);
@@ -6792,13 +6322,13 @@ String TextServerAdvanced::_shaped_get_run_text(const RID& p_shaped, int64_t p_i
 		std::get<0>(sd->runs[p_index]).y - std::get<0>(sd->runs[p_index]).x);
 }
 
-Vector2i TextServerAdvanced::_shaped_get_run_range(const RID& p_shaped, int64_t p_index) const
+Vector2i TextServer::AdvancedState::_shaped_get_run_range(const RID& p_shaped, int64_t p_index) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, Vector2i());
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	if (sd->runs_dirty) {
 		_generate_runs(sd);
@@ -6807,13 +6337,13 @@ Vector2i TextServerAdvanced::_shaped_get_run_range(const RID& p_shaped, int64_t 
 	return std::get<0>(sd->runs[p_index]);
 }
 
-Vector2i TextServerAdvanced::_shaped_get_run_glyph_range(const RID& p_shaped, int64_t p_index) const
+Vector2i TextServer::AdvancedState::_shaped_get_run_glyph_range(const RID& p_shaped, int64_t p_index) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, Vector2i());
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	if (sd->runs_dirty) {
 		_generate_runs(sd);
@@ -6822,13 +6352,13 @@ Vector2i TextServerAdvanced::_shaped_get_run_glyph_range(const RID& p_shaped, in
 	return std::get<1>(sd->runs[p_index]);
 }
 
-RID TextServerAdvanced::_shaped_get_run_font_rid(const RID& p_shaped, int64_t p_index) const
+RID TextServer::AdvancedState::_shaped_get_run_font_rid(const RID& p_shaped, int64_t p_index) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, RID());
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	if (sd->runs_dirty) {
 		_generate_runs(sd);
@@ -6837,13 +6367,13 @@ RID TextServerAdvanced::_shaped_get_run_font_rid(const RID& p_shaped, int64_t p_
 	return std::get<2>(sd->runs[p_index]);
 }
 
-int TextServerAdvanced::_shaped_get_run_font_size(const RID& p_shaped, int64_t p_index) const
+int TextServer::AdvancedState::_shaped_get_run_font_size(const RID& p_shaped, int64_t p_index) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, 0);
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	if (sd->runs_dirty) {
 		_generate_runs(sd);
@@ -6852,13 +6382,13 @@ int TextServerAdvanced::_shaped_get_run_font_size(const RID& p_shaped, int64_t p
 	return std::get<3>(sd->runs[p_index]);
 }
 
-String TextServerAdvanced::_shaped_get_run_language(const RID& p_shaped, int64_t p_index) const
+String TextServer::AdvancedState::_shaped_get_run_language(const RID& p_shaped, int64_t p_index) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, String());
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	if (sd->runs_dirty) {
 		_generate_runs(sd);
@@ -6875,14 +6405,14 @@ String TextServerAdvanced::_shaped_get_run_language(const RID& p_shaped, int64_t
 	return std::get<3>(span_sd->spans[span_idx]);
 }
 
-TextServer::Direction TextServerAdvanced::_shaped_get_run_direction(
+TextServer::Direction TextServer::AdvancedState::_shaped_get_run_direction(
 	const RID& p_shaped, int64_t p_index) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, TextServer::DIRECTION_LTR);
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	if (sd->runs_dirty) {
 		_generate_runs(sd);
@@ -6891,7 +6421,7 @@ TextServer::Direction TextServerAdvanced::_shaped_get_run_direction(
 	return std::get<4>(sd->runs[p_index]) ? TextServer::DIRECTION_RTL : TextServer::DIRECTION_LTR;
 }
 
-String TextServerAdvanced::_shaped_get_text(const RID& p_shaped) const
+String TextServer::AdvancedState::_shaped_get_text(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, String());
@@ -6899,7 +6429,7 @@ String TextServerAdvanced::_shaped_get_text(const RID& p_shaped) const
 	return sd->text;
 }
 
-RID TextServerAdvanced::_shaped_text_substr(
+RID TextServer::AdvancedState::_shaped_text_substr(
 	const RID& p_shaped, int64_t p_start, int64_t p_length) const
 {
 	_THREAD_SAFE_METHOD_
@@ -6911,7 +6441,7 @@ RID TextServerAdvanced::_shaped_text_substr(
 		return _shaped_text_substr(sd->parent, p_start, p_length);
 	}
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	ERR_FAIL_COND_V(p_start < 0 || p_length < 0, RID());
 	ERR_FAIL_COND_V(sd->start > p_start || sd->end < p_start, RID());
@@ -6937,7 +6467,7 @@ RID TextServerAdvanced::_shaped_text_substr(
 	return shaped_owner.make_rid(new_sd);
 }
 
-RID TextServerAdvanced::_shaped_text_get_parent(const RID& p_shaped) const
+RID TextServer::AdvancedState::_shaped_text_get_parent(const RID& p_shaped) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, RID());
@@ -6946,9 +6476,9 @@ RID TextServerAdvanced::_shaped_text_get_parent(const RID& p_shaped) const
 	return sd->parent;
 }
 
-bool TextServerAdvanced::_shaped_text_shape(const RID& p_shaped) { return true; }
+bool TextServer::AdvancedState::_shaped_text_shape(const RID& p_shaped) { return true; }
 
-double TextServerAdvanced::_shaped_text_tab_align(
+double TextServer::AdvancedState::_shaped_text_tab_align(
 	const RID& p_shaped, const PackedFloat32Array& p_tab_stops)
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
@@ -7007,7 +6537,7 @@ double TextServerAdvanced::_shaped_text_tab_align(
 	return 0.0;
 }
 
-int64_t TextServerAdvanced::_shaped_text_get_trim_pos(const RID& p_shaped) const
+int64_t TextServer::AdvancedState::_shaped_text_get_trim_pos(const RID& p_shaped) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V_MSG(sd, -1, "ShapedTextDataAdvanced invalid.");
@@ -7016,7 +6546,7 @@ int64_t TextServerAdvanced::_shaped_text_get_trim_pos(const RID& p_shaped) const
 	return sd->overrun_trim_pos;
 }
 
-int64_t TextServerAdvanced::_shaped_text_get_ellipsis_pos(const RID& p_shaped) const
+int64_t TextServer::AdvancedState::_shaped_text_get_ellipsis_pos(const RID& p_shaped) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V_MSG(sd, -1, "ShapedTextDataAdvanced invalid.");
@@ -7025,7 +6555,7 @@ int64_t TextServerAdvanced::_shaped_text_get_ellipsis_pos(const RID& p_shaped) c
 	return sd->overrun_ellipsis_pos;
 }
 
-const Glyph* TextServerAdvanced::_shaped_text_get_ellipsis_glyphs(const RID& p_shaped) const
+const Glyph* TextServer::AdvancedState::_shaped_text_get_ellipsis_glyphs(const RID& p_shaped) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V_MSG(sd, nullptr, "ShapedTextDataAdvanced invalid.");
@@ -7034,7 +6564,7 @@ const Glyph* TextServerAdvanced::_shaped_text_get_ellipsis_glyphs(const RID& p_s
 	return sd->overrun_ellipsis_glyph_buf.ptr();
 }
 
-int64_t TextServerAdvanced::_shaped_text_get_ellipsis_glyph_count(const RID& p_shaped) const
+int64_t TextServer::AdvancedState::_shaped_text_get_ellipsis_glyph_count(const RID& p_shaped) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V_MSG(sd, 0, "ShapedTextDataAdvanced invalid.");
@@ -7043,7 +6573,7 @@ int64_t TextServerAdvanced::_shaped_text_get_ellipsis_glyph_count(const RID& p_s
 	return sd->overrun_ellipsis_glyph_buf.size();
 }
 
-void TextServerAdvanced::_update_chars(ShapedTextDataAdvanced* p_sd) const
+void TextServer::AdvancedState::_update_chars(ShapedTextDataAdvanced* p_sd) const
 {
 	if (!p_sd->chars_valid) {
 		p_sd->chars.clear();
@@ -7106,14 +6636,14 @@ void TextServerAdvanced::_update_chars(ShapedTextDataAdvanced* p_sd) const
 	}
 }
 
-PackedInt32Array TextServerAdvanced::_shaped_text_get_character_breaks(const RID& p_shaped) const
+PackedInt32Array TextServer::AdvancedState::_shaped_text_get_character_breaks(const RID& p_shaped) const
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, PackedInt32Array());
 
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 
 	_update_chars(sd);
@@ -7121,7 +6651,7 @@ PackedInt32Array TextServerAdvanced::_shaped_text_get_character_breaks(const RID
 	return sd->chars;
 }
 
-_FORCE_INLINE_ int64_t TextServerAdvanced::_generate_kashida_justification_opportunities(
+_FORCE_INLINE_ int64_t TextServer::AdvancedState::_generate_kashida_justification_opportunities(
 	const String& p_data, int64_t p_start, int64_t p_end)
 {
 	int64_t kashida_pos = -1;
@@ -7199,7 +6729,7 @@ _FORCE_INLINE_ int64_t TextServerAdvanced::_generate_kashida_justification_oppor
 	return kashida_pos;
 }
 
-bool TextServerAdvanced::_shaped_text_update_justification_ops(const RID& p_shaped)
+bool TextServer::AdvancedState::_shaped_text_update_justification_ops(const RID& p_shaped)
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, false);
@@ -7372,7 +6902,7 @@ bool TextServerAdvanced::_shaped_text_update_justification_ops(const RID& p_shap
 	return sd->justification_ops_valid;
 }
 
-Glyph TextServerAdvanced::_shape_single_glyph(ShapedTextDataAdvanced* p_sd, char32_t p_char,
+Glyph TextServer::AdvancedState::_shape_single_glyph(ShapedTextDataAdvanced* p_sd, char32_t p_char,
 	hb_script_t p_script, hb_direction_t p_direction, const RID& p_font, int64_t p_font_size)
 {
 	bool color = false;
@@ -7450,7 +6980,7 @@ Glyph TextServerAdvanced::_shape_single_glyph(ShapedTextDataAdvanced* p_sd, char
 	return gl;
 }
 
-UBreakIterator* TextServerAdvanced::_create_line_break_iterator_for_locale(
+UBreakIterator* TextServer::AdvancedState::_create_line_break_iterator_for_locale(
 	const String& p_language, UErrorCode* r_err) const
 {
 	// Creating UBreakIterator (ubrk_open) is surprisingly costly.
@@ -7485,7 +7015,7 @@ UBreakIterator* TextServerAdvanced::_create_line_break_iterator_for_locale(
 	return ubrk_clone(bi, r_err);
 }
 
-bool TextServerAdvanced::_shaped_text_is_ready(const RID& p_shaped) const
+bool TextServer::AdvancedState::_shaped_text_is_ready(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, false);
@@ -7494,31 +7024,31 @@ bool TextServerAdvanced::_shaped_text_is_ready(const RID& p_shaped) const
 	return sd->valid.is_set();
 }
 
-const Glyph* TextServerAdvanced::_shaped_text_get_glyphs(const RID& p_shaped) const
+const Glyph* TextServer::AdvancedState::_shaped_text_get_glyphs(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, nullptr);
 
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	return sd->glyphs.ptr();
 }
 
-int64_t TextServerAdvanced::_shaped_text_get_glyph_count(const RID& p_shaped) const
+int64_t TextServer::AdvancedState::_shaped_text_get_glyph_count(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, 0);
 
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	return sd->glyphs.size();
 }
 
-const Glyph* TextServerAdvanced::_shaped_text_sort_logical(const RID& p_shaped)
+const Glyph* TextServer::AdvancedState::_shaped_text_sort_logical(const RID& p_shaped)
 {
 	ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, nullptr);
@@ -7543,7 +7073,7 @@ const Glyph* TextServerAdvanced::_shaped_text_sort_logical(const RID& p_shaped)
 	return sd->glyphs_logical.ptr();
 }
 
-Vector2i TextServerAdvanced::_shaped_text_get_range(const RID& p_shaped) const
+Vector2i TextServer::AdvancedState::_shaped_text_get_range(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, Vector2i());
@@ -7552,14 +7082,14 @@ Vector2i TextServerAdvanced::_shaped_text_get_range(const RID& p_shaped) const
 	return Vector2(sd->start, sd->end);
 }
 
-Size2 TextServerAdvanced::_shaped_text_get_size(const RID& p_shaped) const
+Size2 TextServer::AdvancedState::_shaped_text_get_size(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, Size2());
 
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	if (sd->orientation == TextServer::ORIENTATION_HORIZONTAL) {
 		return Size2((sd->text_trimmed ? sd->width_trimmed : sd->width),
@@ -7575,69 +7105,69 @@ Size2 TextServerAdvanced::_shaped_text_get_size(const RID& p_shaped) const
 	}
 }
 
-double TextServerAdvanced::_shaped_text_get_ascent(const RID& p_shaped) const
+double TextServer::AdvancedState::_shaped_text_get_ascent(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, 0.0);
 
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	return sd->ascent + sd->extra_spacing[SPACING_TOP];
 }
 
-double TextServerAdvanced::_shaped_text_get_descent(const RID& p_shaped) const
+double TextServer::AdvancedState::_shaped_text_get_descent(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, 0.0);
 
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	return sd->descent + sd->extra_spacing[SPACING_BOTTOM];
 }
 
-double TextServerAdvanced::_shaped_text_get_width(const RID& p_shaped) const
+double TextServer::AdvancedState::_shaped_text_get_width(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, 0.0);
 
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 	return Math::ceil(sd->text_trimmed ? sd->width_trimmed : sd->width);
 }
 
-double TextServerAdvanced::_shaped_text_get_underline_position(const RID& p_shaped) const
+double TextServer::AdvancedState::_shaped_text_get_underline_position(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, 0.0);
 
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 
 	return sd->upos;
 }
 
-double TextServerAdvanced::_shaped_text_get_underline_thickness(const RID& p_shaped) const
+double TextServer::AdvancedState::_shaped_text_get_underline_thickness(const RID& p_shaped) const
 {
 	const ShapedTextDataAdvanced* sd = shaped_owner.get_or_null(p_shaped);
 	ERR_FAIL_NULL_V(sd, 0.0);
 
 	MutexLock lock(sd->mutex);
 	if (!sd->valid.is_set()) {
-		const_cast<TextServerAdvanced*>(this)->_shaped_text_shape(p_shaped);
+		const_cast<TextServer::AdvancedState*>(this)->_shaped_text_shape(p_shaped);
 	}
 
 	return sd->uthk;
 }
 
-int64_t TextServerAdvanced::_is_confusable(
+int64_t TextServer::AdvancedState::_is_confusable(
 	const String& p_string, const PackedStringArray& p_dict) const
 {
 #ifndef ICU_STATIC_DATA
@@ -7685,7 +7215,7 @@ int64_t TextServerAdvanced::_is_confusable(
 	return match_index;
 }
 
-bool TextServerAdvanced::_spoof_check(const String& p_string) const
+bool TextServer::AdvancedState::_spoof_check(const String& p_string) const
 {
 #ifndef ICU_STATIC_DATA
 	if (!icu_data_loaded) {
@@ -7712,32 +7242,29 @@ bool TextServerAdvanced::_spoof_check(const String& p_string) const
 	return (bitmask != 0);
 }
 
-String TextServerAdvanced::_strip_diacritics(const String& p_string) const
+String TextServer::AdvancedState::_strip_diacritics(const String& p_string) const
 {
 #ifndef ICU_STATIC_DATA
 	if (!icu_data_loaded) {
-		return TextServer::strip_diacritics(p_string);
+		return owner ? owner->strip_diacritics(p_string) : p_string;
 	}
 #endif
 	UErrorCode err = U_ZERO_ERROR;
 
-	// Get NFKD normalizer singleton.
 	const UNormalizer2* unorm = unorm2_getNFKDInstance(&err);
-	ERR_FAIL_COND_V_MSG(U_FAILURE(err), TextServer::strip_diacritics(p_string), u_errorName(err));
+	ERR_FAIL_COND_V_MSG(U_FAILURE(err), owner ? owner->strip_diacritics(p_string) : p_string, u_errorName(err));
 
-	// Convert to UTF-16.
 	Char16String utf16 = p_string.utf16();
 
-	// Normalize.
 	Vector<char16_t> normalized;
 	err = U_ZERO_ERROR;
 	int32_t len = unorm2_normalize(unorm, utf16.get_data(), -1, nullptr, 0, &err);
 	ERR_FAIL_COND_V_MSG(
-		err != U_BUFFER_OVERFLOW_ERROR, TextServer::strip_diacritics(p_string), u_errorName(err));
+		err != U_BUFFER_OVERFLOW_ERROR, owner ? owner->strip_diacritics(p_string) : p_string, u_errorName(err));
 	normalized.resize(len);
 	err = U_ZERO_ERROR;
 	unorm2_normalize(unorm, utf16.get_data(), -1, normalized.ptrw(), len, &err);
-	ERR_FAIL_COND_V_MSG(U_FAILURE(err), TextServer::strip_diacritics(p_string), u_errorName(err));
+	ERR_FAIL_COND_V_MSG(U_FAILURE(err), owner ? owner->strip_diacritics(p_string) : p_string, u_errorName(err));
 
 	// Convert back to UTF-32.
 	String normalized_string = String::utf16(normalized.ptr(), len);
@@ -7752,7 +7279,7 @@ String TextServerAdvanced::_strip_diacritics(const String& p_string) const
 	return result;
 }
 
-String TextServerAdvanced::_string_to_upper(const String& p_string, const String& p_language) const
+String TextServer::AdvancedState::_string_to_upper(const String& p_string, const String& p_language) const
 {
 #ifndef ICU_STATIC_DATA
 	if (!icu_data_loaded) {
@@ -7783,7 +7310,7 @@ String TextServerAdvanced::_string_to_upper(const String& p_string, const String
 	return String::utf16(upper.ptr(), len);
 }
 
-String TextServerAdvanced::_string_to_lower(const String& p_string, const String& p_language) const
+String TextServer::AdvancedState::_string_to_lower(const String& p_string, const String& p_language) const
 {
 #ifndef ICU_STATIC_DATA
 	if (!icu_data_loaded) {
@@ -7813,7 +7340,7 @@ String TextServerAdvanced::_string_to_lower(const String& p_string, const String
 	return String::utf16(lower.ptr(), len);
 }
 
-String TextServerAdvanced::_string_to_title(const String& p_string, const String& p_language) const
+String TextServer::AdvancedState::_string_to_title(const String& p_string, const String& p_language) const
 {
 #ifndef ICU_STATIC_DATA
 	if (!icu_data_loaded) {
@@ -7845,7 +7372,7 @@ String TextServerAdvanced::_string_to_title(const String& p_string, const String
 	return String::utf16(upper.ptr(), len);
 }
 
-PackedInt32Array TextServerAdvanced::_string_get_word_breaks(
+PackedInt32Array TextServer::AdvancedState::_string_get_word_breaks(
 	const String& p_string, const String& p_language, int64_t p_chars_per_line) const
 {
 	const String lang = (p_language.is_empty())
@@ -7987,7 +7514,7 @@ PackedInt32Array TextServerAdvanced::_string_get_word_breaks(
 	return ret;
 }
 
-PackedInt32Array TextServerAdvanced::_string_get_character_breaks(
+PackedInt32Array TextServer::AdvancedState::_string_get_character_breaks(
 	const String& p_string, const String& p_language) const
 {
 	const String lang = (p_language.is_empty())
@@ -8009,19 +7536,19 @@ PackedInt32Array TextServerAdvanced::_string_get_character_breaks(
 		ubrk_close(bi);
 	}
 	else {
-		return TextServer::string_get_character_breaks(p_string, p_language);
+		return owner ? owner->string_get_character_breaks(p_string, p_language) : PackedInt32Array();
 	}
 
 	return ret;
 }
 
-bool TextServerAdvanced::_is_valid_identifier(const String& p_string) const
+bool TextServer::AdvancedState::_is_valid_identifier(const String& p_string) const
 {
 #ifndef ICU_STATIC_DATA
 	if (!icu_data_loaded) {
 		WARN_PRINT_ONCE(
 			"ICU data is not loaded, Unicode security and spoofing detection disabled.");
-		return TextServer::is_valid_identifier(p_string);
+		return owner ? owner->is_valid_identifier(p_string) : p_string.is_valid_unicode_identifier();
 	}
 #endif
 
@@ -8241,26 +7768,26 @@ bool TextServerAdvanced::_is_valid_identifier(const String& p_string) const
 	return true;
 }
 
-bool TextServerAdvanced::_is_valid_letter(uint64_t p_unicode) const
+bool TextServer::AdvancedState::_is_valid_letter(uint64_t p_unicode) const
 {
 #ifndef ICU_STATIC_DATA
 	if (!icu_data_loaded) {
-		return TextServer::is_valid_letter(p_unicode);
+		return owner ? owner->is_valid_letter(p_unicode) : is_unicode_letter(p_unicode);
 	}
 #endif
 
 	return u_isalpha(p_unicode);
 }
 
-void TextServerAdvanced::_font_clear_system_fallback_cache()
+void TextServer::AdvancedState::_font_clear_system_fallback_cache()
 {
 	_THREAD_SAFE_METHOD_
 	system_font_data.clear();
 }
 
-void TextServerAdvanced::_cleanup() { font_clear_system_fallback_cache(); }
+void TextServer::AdvancedState::_cleanup() { _font_clear_system_fallback_cache(); }
 
-TextServerAdvanced::~TextServerAdvanced()
+TextServer::AdvancedState::~AdvancedState()
 {
 	_bmp_free_font_funcs();
 #ifdef MODULE_FREETYPE_ENABLED
@@ -8288,7 +7815,7 @@ TextServerAdvanced::~TextServerAdvanced()
 }
 
 
-bool TextServerAdvanced::_ensure_cache_for_size(FontAdvanced* p_font_data, const Vector2i& p_size,
+bool TextServer::AdvancedState::_ensure_cache_for_size(FontAdvanced* p_font_data, const Vector2i& p_size,
 	FontForSizeAdvanced*& r_cache_for_size, bool p_silent, uint32_t p_oversampling) const
 {
 	ERR_FAIL_NULL_V(p_font_data, false);
@@ -8469,11 +7996,11 @@ bool TextServerAdvanced::_ensure_cache_for_size(FontAdvanced* p_font_data, const
 	return true;
 }
 
-void TextServerAdvanced::full_copy(ShapedTextDataAdvanced* p_shaped) {}
+void TextServer::AdvancedState::full_copy(ShapedTextDataAdvanced* p_shaped) {}
 
-bool TextServerAdvanced::_shaped_text_update_breaks(const RID& p_shaped) { return true; }
+bool TextServer::AdvancedState::_shaped_text_update_breaks(const RID& p_shaped) { return true; }
 
-bool TextServerAdvanced::_shape_substr(ShapedTextDataAdvanced* p_new_sd,
+bool TextServer::AdvancedState::_shape_substr(ShapedTextDataAdvanced* p_new_sd,
 	const ShapedTextDataAdvanced* p_sd, int64_t p_start, int64_t p_length) const
 {
 	return true;
@@ -8815,15 +8342,165 @@ SVG_RendererHooks *get_tvg_svg_in_ot_hooks() {
 #endif // MODULE_FREETYPE_ENABLED
 #endif // MODULE_SVG_ENABLED
 
+TextServer::TextServer(Kind p_kind) : kind(p_kind)
+{
+	if (kind == KIND_ADVANCED) {
+		adv = memnew(AdvancedState(this));
+	}
+}
+
+TextServer::~TextServer()
+{
+	if (adv) {
+		memdelete(adv);
+		adv = nullptr;
+	}
+}
+
+int64_t TextServer::name_to_tag(const String& p_name) const
+{
+	if (adv) {
+		return adv->_name_to_tag(p_name);
+	}
+	return ot_tag_from_string(p_name.replace("custom_", "").ascii().get_data(), -1);
+}
+
+String TextServer::tag_to_name(int64_t p_tag) const
+{
+	if (adv) {
+		return adv->_tag_to_name(p_tag);
+	}
+	char name[5];
+	memset(name, 0, 5);
+	ot_tag_to_string(p_tag, name);
+	return String("custom_") + String(name);
+}
+
+bool TextServer::has_feature(Feature p_feature) const { return adv ? adv->_has_feature(p_feature) : false; }
+String TextServer::get_name() const { return adv ? adv->_get_name() : String("Dummy"); }
+String TextServer::get_short_name() const { return adv ? adv->_get_short_name() : String("dummy"); }
+int64_t TextServer::get_features() const { return adv ? adv->_get_features() : 0; }
+void TextServer::free_rid(const RID& p_rid) { if (adv) { adv->_free_rid(p_rid); } }
+bool TextServer::has(const RID& p_rid) { return adv ? adv->_has(p_rid) : false; }
+bool TextServer::load_support_data(const String& p_filename) { return adv ? adv->_load_support_data(p_filename) : false; }
+String TextServer::get_support_data_filename() const { return adv ? adv->_get_support_data_filename() : String(); }
+String TextServer::get_support_data_info() const { return adv ? adv->_get_support_data_info() : String(); }
+bool TextServer::save_support_data(const String& p_filename) const { return adv ? adv->_save_support_data(p_filename) : false; }
+PackedByteArray TextServer::get_support_data() const { return adv ? adv->_get_support_data() : PackedByteArray(); }
+bool TextServer::is_locale_using_support_data(const String& p_locale) const { return adv ? adv->_is_locale_using_support_data(p_locale) : false; }
+bool TextServer::is_locale_right_to_left(const String& p_locale) const { return adv ? adv->_is_locale_right_to_left(p_locale) : false; }
+void TextServer::reference_oversampling_level(double p_oversampling) { if (adv) { adv->_reference_oversampling_level(p_oversampling); } }
+void TextServer::unreference_oversampling_level(double p_oversampling) { if (adv) { adv->_unreference_oversampling_level(p_oversampling); } }
+
+RID TextServer::create_font() { return adv ? adv->_create_font() : RID(); }
+RID TextServer::create_font_linked_variation(const RID& p_font_rid) { return adv ? adv->_create_font_linked_variation(p_font_rid) : RID(); }
+void TextServer::font_set_data(const RID& p_font_rid, const PackedByteArray& p_data) { if (adv) { adv->_font_set_data(p_font_rid, p_data); } }
+void TextServer::font_set_data_ptr(const RID& p_font_rid, const uint8_t* p_data_ptr, int64_t p_data_size) { if (adv) { adv->_font_set_data_ptr(p_font_rid, p_data_ptr, p_data_size); } }
+void TextServer::font_set_face_index(const RID& p_font_rid, int64_t p_index) { if (adv) { adv->_font_set_face_index(p_font_rid, p_index); } }
+int64_t TextServer::font_get_face_index(const RID& p_font_rid) const { return adv ? adv->_font_get_face_index(p_font_rid) : 0; }
+int64_t TextServer::font_get_face_count(const RID& p_font_rid) const { return adv ? adv->_font_get_face_count(p_font_rid) : 0; }
+void TextServer::font_set_style(const RID& p_font_rid, uint32_t p_style) { if (adv) { adv->_font_set_style(p_font_rid, p_style); } }
+uint32_t TextServer::font_get_style(const RID& p_font_rid) const { return adv ? adv->_font_get_style(p_font_rid) : 0; }
+void TextServer::font_set_name(const RID& p_font_rid, const String& p_name) { if (adv) { adv->_font_set_name(p_font_rid, p_name); } }
+String TextServer::font_get_name(const RID& p_font_rid) const { return adv ? adv->_font_get_name(p_font_rid) : String(); }
+void TextServer::font_set_style_name(const RID& p_font_rid, const String& p_name) { if (adv) { adv->_font_set_style_name(p_font_rid, p_name); } }
+String TextServer::font_get_style_name(const RID& p_font_rid) const { return adv ? adv->_font_get_style_name(p_font_rid) : String(); }
+void TextServer::font_set_weight(const RID& p_font_rid, int64_t p_weight) { if (adv) { adv->_font_set_weight(p_font_rid, p_weight); } }
+int64_t TextServer::font_get_weight(const RID& p_font_rid) const { return adv ? adv->_font_get_weight(p_font_rid) : 0; }
+void TextServer::font_set_stretch(const RID& p_font_rid, int64_t p_stretch) { if (adv) { adv->_font_set_stretch(p_font_rid, p_stretch); } }
+int64_t TextServer::font_get_stretch(const RID& p_font_rid) const { return adv ? adv->_font_get_stretch(p_font_rid) : 0; }
+void TextServer::font_set_antialiasing(const RID& p_font_rid, FontAntialiasing p_antialiasing) { if (adv) { adv->_font_set_antialiasing(p_font_rid, p_antialiasing); } }
+TextServer::FontAntialiasing TextServer::font_get_antialiasing(const RID& p_font_rid) const { return adv ? adv->_font_get_antialiasing(p_font_rid) : FONT_ANTIALIASING_NONE; }
+void TextServer::font_set_disable_embedded_bitmaps(const RID& p_font_rid, bool p_disable_embedded_bitmaps) { if (adv) { adv->_font_set_disable_embedded_bitmaps(p_font_rid, p_disable_embedded_bitmaps); } }
+bool TextServer::font_get_disable_embedded_bitmaps(const RID& p_font_rid) const { return adv ? adv->_font_get_disable_embedded_bitmaps(p_font_rid) : false; }
+void TextServer::font_set_generate_mipmaps(const RID& p_font_rid, bool p_generate_mipmaps) { if (adv) { adv->_font_set_generate_mipmaps(p_font_rid, p_generate_mipmaps); } }
+bool TextServer::font_get_generate_mipmaps(const RID& p_font_rid) const { return adv ? adv->_font_get_generate_mipmaps(p_font_rid) : false; }
+void TextServer::font_set_multichannel_signed_distance_field(const RID& p_font_rid, bool p_msdf) { if (adv) { adv->_font_set_multichannel_signed_distance_field(p_font_rid, p_msdf); } }
+bool TextServer::font_is_multichannel_signed_distance_field(const RID& p_font_rid) const { return adv ? adv->_font_is_multichannel_signed_distance_field(p_font_rid) : false; }
+void TextServer::font_set_msdf_pixel_range(const RID& p_font_rid, int64_t p_msdf_pixel_range) { if (adv) { adv->_font_set_msdf_pixel_range(p_font_rid, p_msdf_pixel_range); } }
+int64_t TextServer::font_get_msdf_pixel_range(const RID& p_font_rid) const { return adv ? adv->_font_get_msdf_pixel_range(p_font_rid) : 0; }
+void TextServer::font_set_msdf_size(const RID& p_font_rid, int64_t p_msdf_size) { if (adv) { adv->_font_set_msdf_size(p_font_rid, p_msdf_size); } }
+int64_t TextServer::font_get_msdf_size(const RID& p_font_rid) const { return adv ? adv->_font_get_msdf_size(p_font_rid) : 0; }
+void TextServer::font_set_fixed_size(const RID& p_font_rid, int64_t p_fixed_size) { if (adv) { adv->_font_set_fixed_size(p_font_rid, p_fixed_size); } }
+int64_t TextServer::font_get_fixed_size(const RID& p_font_rid) const { return adv ? adv->_font_get_fixed_size(p_font_rid) : 0; }
+void TextServer::font_set_fixed_size_scale_mode(const RID& p_font_rid, FixedSizeScaleMode p_fixed_size_scale) { if (adv) { adv->_font_set_fixed_size_scale_mode(p_font_rid, p_fixed_size_scale); } }
+TextServer::FixedSizeScaleMode TextServer::font_get_fixed_size_scale_mode(const RID& p_font_rid) const { return adv ? adv->_font_get_fixed_size_scale_mode(p_font_rid) : FIXED_SIZE_SCALE_DISABLE; }
+void TextServer::font_set_allow_system_fallback(const RID& p_font_rid, bool p_allow_system_fallback) { if (adv) { adv->_font_set_allow_system_fallback(p_font_rid, p_allow_system_fallback); } }
+bool TextServer::font_is_allow_system_fallback(const RID& p_font_rid) const { return adv ? adv->_font_is_allow_system_fallback(p_font_rid) : false; }
+void TextServer::font_clear_system_fallback_cache() { if (adv) { adv->_font_clear_system_fallback_cache(); } }
+void TextServer::font_set_force_autohinter(const RID& p_font_rid, bool p_force_autohinter) { if (adv) { adv->_font_set_force_autohinter(p_font_rid, p_force_autohinter); } }
+bool TextServer::font_is_force_autohinter(const RID& p_font_rid) const { return adv ? adv->_font_is_force_autohinter(p_font_rid) : false; }
+void TextServer::font_set_modulate_color_glyphs(const RID& p_font_rid, bool p_modulate) { if (adv) { adv->_font_set_modulate_color_glyphs(p_font_rid, p_modulate); } }
+bool TextServer::font_is_modulate_color_glyphs(const RID& p_font_rid) const { return adv ? adv->_font_is_modulate_color_glyphs(p_font_rid) : false; }
+void TextServer::font_set_hinting(const RID& p_font_rid, Hinting p_hinting) { if (adv) { adv->_font_set_hinting(p_font_rid, p_hinting); } }
+TextServer::Hinting TextServer::font_get_hinting(const RID& p_font_rid) const { return adv ? adv->_font_get_hinting(p_font_rid) : HINTING_NONE; }
+void TextServer::font_set_subpixel_positioning(const RID& p_font_rid, SubpixelPositioning p_subpixel) { if (adv) { adv->_font_set_subpixel_positioning(p_font_rid, p_subpixel); } }
+TextServer::SubpixelPositioning TextServer::font_get_subpixel_positioning(const RID& p_font_rid) const { return adv ? adv->_font_get_subpixel_positioning(p_font_rid) : SUBPIXEL_POSITIONING_DISABLED; }
+void TextServer::font_set_keep_rounding_remainders(const RID& p_font_rid, bool p_keep_rounding_remainders) { if (adv) { adv->_font_set_keep_rounding_remainders(p_font_rid, p_keep_rounding_remainders); } }
+bool TextServer::font_get_keep_rounding_remainders(const RID& p_font_rid) const { return adv ? adv->_font_get_keep_rounding_remainders(p_font_rid) : false; }
+void TextServer::font_set_embolden(const RID& p_font_rid, double p_strength) { if (adv) { adv->_font_set_embolden(p_font_rid, p_strength); } }
+double TextServer::font_get_embolden(const RID& p_font_rid) const { return adv ? adv->_font_get_embolden(p_font_rid) : 0.0; }
+void TextServer::font_set_spacing(const RID& p_font_rid, SpacingType p_spacing, int64_t p_value) { if (adv) { adv->_font_set_spacing(p_font_rid, p_spacing, p_value); } }
+int64_t TextServer::font_get_spacing(const RID& p_font_rid, SpacingType p_spacing) const { return adv ? adv->_font_get_spacing(p_font_rid, p_spacing) : 0; }
+void TextServer::font_set_baseline_offset(const RID& p_font_rid, double p_baseline_offset) { if (adv) { adv->_font_set_baseline_offset(p_font_rid, p_baseline_offset); } }
+double TextServer::font_get_baseline_offset(const RID& p_font_rid) const { return adv ? adv->_font_get_baseline_offset(p_font_rid) : 0.0; }
+void TextServer::font_set_transform(const RID& p_font_rid, const Transform2D& p_transform) { if (adv) { adv->font_set_transform(p_font_rid, p_transform); } }
+Transform2D TextServer::font_get_transform(const RID& p_font_rid) const { return adv ? adv->_font_get_transform(p_font_rid) : Transform2D(); }
+void TextServer::font_set_oversampling(const RID& p_font_rid, double p_oversampling) { if (adv) { adv->_font_set_oversampling(p_font_rid, p_oversampling); } }
+double TextServer::font_get_oversampling(const RID& p_font_rid) const { return adv ? adv->_font_get_oversampling(p_font_rid) : 0.0; }
+void TextServer::font_clear_size_cache(const RID& p_font_rid) { if (adv) { adv->_font_clear_size_cache(p_font_rid); } }
+void TextServer::font_remove_size_cache(const RID& p_font_rid, const Vector2i& p_size) { if (adv) { adv->_font_remove_size_cache(p_font_rid, p_size); } }
+void TextServer::font_set_ascent(const RID& p_font_rid, int64_t p_size, double p_ascent) { if (adv) { adv->_font_set_ascent(p_font_rid, p_size, p_ascent); } }
+double TextServer::font_get_ascent(const RID& p_font_rid, int64_t p_size) const { return adv ? adv->_font_get_ascent(p_font_rid, p_size) : 0.0; }
+void TextServer::font_set_descent(const RID& p_font_rid, int64_t p_size, double p_descent) { if (adv) { adv->_font_set_descent(p_font_rid, p_size, p_descent); } }
+double TextServer::font_get_descent(const RID& p_font_rid, int64_t p_size) const { return adv ? adv->_font_get_descent(p_font_rid, p_size) : 0.0; }
+void TextServer::font_set_underline_position(const RID& p_font_rid, int64_t p_size, double p_underline_position) { if (adv) { adv->_font_set_underline_position(p_font_rid, p_size, p_underline_position); } }
+double TextServer::font_get_underline_position(const RID& p_font_rid, int64_t p_size) const { return adv ? adv->_font_get_underline_position(p_font_rid, p_size) : 0.0; }
+void TextServer::font_set_underline_thickness(const RID& p_font_rid, int64_t p_size, double p_underline_thickness) { if (adv) { adv->_font_set_underline_thickness(p_font_rid, p_size, p_underline_thickness); } }
+double TextServer::font_get_underline_thickness(const RID& p_font_rid, int64_t p_size) const { return adv ? adv->_font_get_underline_thickness(p_font_rid, p_size) : 0.0; }
+void TextServer::font_set_scale(const RID& p_font_rid, int64_t p_size, double p_scale) { if (adv) { adv->_font_set_scale(p_font_rid, p_size, p_scale); } }
+double TextServer::font_get_scale(const RID& p_font_rid, int64_t p_size) const { return adv ? adv->_font_get_scale(p_font_rid, p_size) : 0.0; }
+int64_t TextServer::font_get_texture_count(const RID& p_font_rid, const Vector2i& p_size) const { return adv ? adv->_font_get_texture_count(p_font_rid, p_size) : 0; }
+void TextServer::font_clear_textures(const RID& p_font_rid, const Vector2i& p_size) { if (adv) { adv->_font_clear_textures(p_font_rid, p_size); } }
+void TextServer::font_remove_texture(const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index) { if (adv) { adv->_font_remove_texture(p_font_rid, p_size, p_texture_index); } }
+void TextServer::font_set_texture_image(const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index, const Ref<Image>& p_image) { if (adv) { adv->_font_set_texture_image(p_font_rid, p_size, p_texture_index, p_image); } }
+Ref<Image> TextServer::font_get_texture_image(const RID& p_font_rid, const Vector2i& p_size, int64_t p_texture_index) const { return adv ? adv->_font_get_texture_image(p_font_rid, p_size, p_texture_index) : Ref<Image>(); }
+Vector2 TextServer::font_get_glyph_advance(const RID& p_font_rid, int64_t p_size, int64_t p_glyph) const { return adv ? adv->_font_get_glyph_advance(p_font_rid, p_size, p_glyph) : Vector2(); }
+void TextServer::font_set_glyph_advance(const RID& p_font_rid, int64_t p_size, int64_t p_glyph, const Vector2& p_advance) { if (adv) { adv->_font_set_glyph_advance(p_font_rid, p_size, p_glyph, p_advance); } }
+Vector2 TextServer::font_get_glyph_offset(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const { return adv ? adv->_font_get_glyph_offset(p_font_rid, p_size, p_glyph) : Vector2(); }
+void TextServer::font_set_glyph_offset(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Vector2& p_offset) { if (adv) { adv->_font_set_glyph_offset(p_font_rid, p_size, p_glyph, p_offset); } }
+Vector2 TextServer::font_get_glyph_size(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const { return adv ? adv->_font_get_glyph_size(p_font_rid, p_size, p_glyph) : Vector2(); }
+void TextServer::font_set_glyph_size(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Vector2& p_gl_size) { if (adv) { adv->_font_set_glyph_size(p_font_rid, p_size, p_glyph, p_gl_size); } }
+Rect2 TextServer::font_get_glyph_uv_rect(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const { return adv ? adv->_font_get_glyph_uv_rect(p_font_rid, p_size, p_glyph) : Rect2(); }
+void TextServer::font_set_glyph_uv_rect(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, const Rect2& p_uv_rect) { if (adv) { adv->_font_set_glyph_uv_rect(p_font_rid, p_size, p_glyph, p_uv_rect); } }
+int64_t TextServer::font_get_glyph_texture_idx(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const { return adv ? adv->_font_get_glyph_texture_idx(p_font_rid, p_size, p_glyph) : 0; }
+void TextServer::font_set_glyph_texture_idx(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph, int64_t p_texture_idx) { if (adv) { adv->_font_set_glyph_texture_idx(p_font_rid, p_size, p_glyph, p_texture_idx); } }
+RID TextServer::font_get_glyph_texture_rid(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const { return adv ? adv->_font_get_glyph_texture_rid(p_font_rid, p_size, p_glyph) : RID(); }
+Size2 TextServer::font_get_glyph_texture_size(const RID& p_font_rid, const Vector2i& p_size, int64_t p_glyph) const { return adv ? adv->_font_get_glyph_texture_size(p_font_rid, p_size, p_glyph) : Size2(); }
+void TextServer::font_clear_kerning_map(const RID& p_font_rid, int64_t p_size) { if (adv) { adv->_font_clear_kerning_map(p_font_rid, p_size); } }
+void TextServer::font_remove_kerning(const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair) { if (adv) { adv->_font_remove_kerning(p_font_rid, p_size, p_glyph_pair); } }
+void TextServer::font_set_kerning(const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair, const Vector2& p_kerning) { if (adv) { adv->_font_set_kerning(p_font_rid, p_size, p_glyph_pair, p_kerning); } }
+Vector2 TextServer::font_get_kerning(const RID& p_font_rid, int64_t p_size, const Vector2i& p_glyph_pair) const { return adv ? adv->_font_get_kerning(p_font_rid, p_size, p_glyph_pair) : Vector2(); }
+int64_t TextServer::font_get_glyph_index(const RID& p_font_rid, int64_t p_size, int64_t p_char, int64_t p_variation_selector) const { return adv ? adv->_font_get_glyph_index(p_font_rid, p_size, p_char, p_variation_selector) : 0; }
+int64_t TextServer::font_get_char_from_glyph_index(const RID& p_font_rid, int64_t p_size, int64_t p_glyph_index) const { return adv ? adv->_font_get_char_from_glyph_index(p_font_rid, p_size, p_glyph_index) : 0; }
+bool TextServer::font_has_char(const RID& p_font_rid, int64_t p_char) const { return adv ? adv->_font_has_char(p_font_rid, p_char) : false; }
+String TextServer::font_get_supported_chars(const RID& p_font_rid) const { return adv ? adv->_font_get_supported_chars(p_font_rid) : String(); }
+PackedInt32Array TextServer::font_get_supported_glyphs(const RID& p_font_rid) const { return adv ? adv->_font_get_supported_glyphs(p_font_rid) : PackedInt32Array(); }
+void TextServer::font_render_range(const RID& p_font, const Vector2i& p_size, int64_t p_start, int64_t p_end) { if (adv) { adv->_font_render_range(p_font, p_size, p_start, p_end); } }
+void TextServer::font_render_glyph(const RID& p_font_rid, const Vector2i& p_size, int64_t p_index) { if (adv) { adv->_font_render_glyph(p_font_rid, p_size, p_index); } }
+void TextServer::font_draw_glyph(const RID& p_font, const RID& p_canvas, int64_t p_size, const Vector2& p_pos, int64_t p_index, const Color& p_color, float p_oversampling) const { if (adv) { adv->_font_draw_glyph(p_font, p_canvas, p_size, p_pos, p_index, p_color, p_oversampling); } }
+void TextServer::font_draw_glyph_outline(const RID& p_font, const RID& p_canvas, int64_t p_size, int64_t p_outline_size, const Vector2& p_pos, int64_t p_index, const Color& p_color, float p_oversampling) const { if (adv) { adv->_font_draw_glyph_outline(p_font, p_canvas, p_size, p_outline_size, p_pos, p_index, p_color, p_oversampling); } }
+bool TextServer::font_is_language_supported(const RID& p_font_rid, const String& p_language) const { return adv ? adv->_font_is_language_supported(p_font_rid, p_language) : false; }
+bool TextServer::font_is_script_supported(const RID& p_font_rid, const String& p_script) const { return adv ? adv->_font_is_script_supported(p_font_rid, p_script) : false; }
+void TextServer::cleanup() { if (adv) { adv->_cleanup(); } }
+
 void initialize_text_server_adv_module(ModuleInitializationLevel p_level)
 {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SERVERS) {
 		return;
 	}
 	if (TextServerManager::is_initialized()) {
-		Ref<TextServerAdvanced> ts;
-		ts.instantiate();
-		TextServerManager::add_interface(ts);
+		TextServerManager::add_interface(memnew(TextServer(TextServer::KIND_ADVANCED)));
 	}
 }
 

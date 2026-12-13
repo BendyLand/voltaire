@@ -3064,7 +3064,7 @@ OS_Windows::OS_Windows(HINSTANCE _hInstance) {
 
 	Vector<Logger *> loggers;
 	loggers.push_back(memnew(Logger(Logger::BACKEND_WINDOWS_TERMINAL)));
-	_set_logger(memnew(CompositeLogger(loggers)));
+	_set_logger(memnew(Logger(loggers)));
 }
 
 OS_Windows::~OS_Windows() {

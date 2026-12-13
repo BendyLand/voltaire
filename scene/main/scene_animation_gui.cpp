@@ -7221,8 +7221,7 @@ PackedStringArray Label::get_configuration_warnings() const
 		}
 	}
 
-	Ref<FontFile> ff = font;
-	if (ff.is_valid() && ff->is_multichannel_signed_distance_field()) {
+	if (font.is_valid() && font->get_kind() == Font::KIND_FILE && font->is_multichannel_signed_distance_field()) {
 		bool has_settings = settings.is_valid();
 		int font_size = settings.is_valid() ? settings->get_font_size() : tc_font_size;
 		int outline_size =
@@ -7254,9 +7253,9 @@ PackedStringArray Label::get_configuration_warnings() const
 				}
 			}
 		}
-		float scale = (float)font_size / (float)ff->get_msdf_size();
+		float scale = (float)font_size / (float)font->get_msdf_size();
 		float ol = (float)max_outline_draw_size / scale / 4.0;
-		float pxr = (float)ff->get_msdf_pixel_range() / 2.0 - 1.0;
+		float pxr = (float)font->get_msdf_pixel_range() / 2.0 - 1.0;
 		float r_pxr = (ol + 1.0) * 2.0;
 
 		if (ol > pxr) {

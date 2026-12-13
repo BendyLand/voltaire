@@ -57,15 +57,20 @@ static Error _png_save_image(const String& p_path, const Ref<Image>& p_img);
 static Vector<uint8_t> _png_save_image_to_buffer(const Ref<Image>& p_img);
 
 #ifdef ACCESSKIT_ENABLED
-#ifdef ACCESSKIT_ENABLED
 
 #include <accesskit.h>
 #include "servers/display/display_server.h"
 
-class AccessibilityServerAccessKit : public AccessibilityServerDriver
+/**
+ * Plain C-style AccessKit driver state record (replaces AccessibilityServerAccessKit :
+ * AccessibilityServerDriver virtual subclass).
+ */
+struct AccessibilityServer::AccessibilityKitState
 {
-	static AccessibilityServerDriver* create_func(Error& r_error);
+	static AccessibilityKitState* create_func(Error& r_error);
+	static void destroy_func(AccessibilityKitState* p_state);
 
+	// <0>=window_id, <1>=parent, <2>=children, <3>=run, <4>=name, <5>=extra_info, <6>=meta, <7>=role, <8>=node
 	using AccessibilityElement = std::tuple<DisplayServerEnums::WindowID, RID, LocalVector<RID>, Vector3i, String, String, int64_t, accesskit_role, accesskit_node*>;
 
 	mutable RID_PtrOwner<AccessibilityElement> rid_owner{65536, 1048576};
@@ -79,14 +84,14 @@ class AccessibilityServerAccessKit : public AccessibilityServerDriver
 #else
 	using WindowAdapterPtr = void*;
 #endif
+	// <0>=adapter, <1>=root_id, <2>=focused, <3>=dirty_set, <4>=activated
 	using WindowData = std::tuple<WindowAdapterPtr, RID, bool, HashSet<RID>, bool>;
 
 	RID focus;
-
 	HashMap<DisplayServerEnums::WindowID, WindowData> windows;
-
 	HashMap<AccessibilityServerEnums::AccessibilityRole, accesskit_role> role_map;
 	HashMap<AccessibilityServerEnums::AccessibilityAction, accesskit_action> action_map;
+	bool in_accessibility_update = false;
 
 	_FORCE_INLINE_ accesskit_role _accessibility_role(
 		AccessibilityServerEnums::AccessibilityRole p_role) const;
@@ -102,118 +107,114 @@ class AccessibilityServerAccessKit : public AccessibilityServerDriver
 	static void _accessibility_deactivation_callback(void* p_user_data);
 	static accesskit_tree_update* _accessibility_build_tree_update(void* p_user_data);
 
-	bool in_accessibility_update = false;
+	bool is_supported() const { return true; }
 
-public:
-	bool is_supported() const override { return true; }
-
-	bool window_create(DisplayServerEnums::WindowID p_window_id, void* p_handle) override;
-	void window_destroy(DisplayServerEnums::WindowID p_window_id) override;
+	bool window_create(DisplayServerEnums::WindowID p_window_id, void* p_handle);
+	void window_destroy(DisplayServerEnums::WindowID p_window_id);
 
 	RID create_element(DisplayServerEnums::WindowID p_window_id,
-		AccessibilityServerEnums::AccessibilityRole p_role) override;
+		AccessibilityServerEnums::AccessibilityRole p_role);
 	RID create_sub_element(const RID& p_parent_rid,
-		AccessibilityServerEnums::AccessibilityRole p_role, int p_insert_pos = -1) override;
-	virtual RID create_sub_text_edit_elements(const RID& p_parent_rid, const RID& p_shaped_text,
-		float p_min_height, int p_insert_pos = -1, bool p_is_last_line = false) override;
-	bool has_element(const RID& p_id) const override;
-	void free_element(const RID& p_id) override;
+		AccessibilityServerEnums::AccessibilityRole p_role, int p_insert_pos = -1);
+	RID create_sub_text_edit_elements(const RID& p_parent_rid, const RID& p_shaped_text,
+		float p_min_height, int p_insert_pos = -1, bool p_is_last_line = false);
+	bool has_element(const RID& p_id) const;
+	void free_element(const RID& p_id);
 
-	void update_set_focus(const RID& p_id) override;
-	RID get_window_root(DisplayServerEnums::WindowID p_window_id) const override;
+	void update_set_focus(const RID& p_id);
+	RID get_window_root(DisplayServerEnums::WindowID p_window_id) const;
 
 	void set_window_rect(DisplayServerEnums::WindowID p_window_id, const Rect2& p_rect_out,
-		const Rect2& p_rect_in) override;
-	void set_window_focused(DisplayServerEnums::WindowID p_window_id, bool p_focused) override;
-	void window_activation_completed(DisplayServerEnums::WindowID p_window_id) override;
-	void window_deactivation_completed(DisplayServerEnums::WindowID p_window_id) override;
+		const Rect2& p_rect_in);
+	void set_window_focused(DisplayServerEnums::WindowID p_window_id, bool p_focused);
+	void window_activation_completed(DisplayServerEnums::WindowID p_window_id);
+	void window_deactivation_completed(DisplayServerEnums::WindowID p_window_id);
 
 	void update_set_role(
-		const RID& p_id, AccessibilityServerEnums::AccessibilityRole p_role) override;
-	void update_set_name(const RID& p_id, const String& p_name) override;
-	void update_set_braille_label(const RID& p_id, const String& p_name) override;
-	void update_set_braille_role_description(const RID& p_id, const String& p_description) override;
-	void update_set_extra_info(const RID& p_id, const String& p_name_extra_info) override;
-	void update_set_description(const RID& p_id, const String& p_description) override;
-	void update_set_value(const RID& p_id, const String& p_value) override;
-	void update_set_tooltip(const RID& p_id, const String& p_tooltip) override;
-	void update_set_bounds(const RID& p_id, const Rect2& p_rect) override;
-	void update_set_transform(const RID& p_id, const Transform2D& p_transform) override;
-	void update_add_child(const RID& p_id, const RID& p_child_id) override;
-	void update_add_related_controls(const RID& p_id, const RID& p_related_id) override;
-	void update_add_related_details(const RID& p_id, const RID& p_related_id) override;
-	void update_add_related_described_by(const RID& p_id, const RID& p_related_id) override;
-	void update_add_related_flow_to(const RID& p_id, const RID& p_related_id) override;
-	void update_add_related_labeled_by(const RID& p_id, const RID& p_related_id) override;
-	void update_add_related_radio_group(const RID& p_id, const RID& p_related_id) override;
-	void update_set_active_descendant(const RID& p_id, const RID& p_other_id) override;
-	void update_set_next_on_line(const RID& p_id, const RID& p_other_id) override;
-	void update_set_previous_on_line(const RID& p_id, const RID& p_other_id) override;
-	void update_set_member_of(const RID& p_id, const RID& p_group_id) override;
-	void update_set_in_page_link_target(const RID& p_id, const RID& p_other_id) override;
-	void update_set_error_message(const RID& p_id, const RID& p_other_id) override;
+		const RID& p_id, AccessibilityServerEnums::AccessibilityRole p_role);
+	void update_set_name(const RID& p_id, const String& p_name);
+	void update_set_braille_label(const RID& p_id, const String& p_name);
+	void update_set_braille_role_description(const RID& p_id, const String& p_description);
+	void update_set_extra_info(const RID& p_id, const String& p_name_extra_info);
+	void update_set_description(const RID& p_id, const String& p_description);
+	void update_set_value(const RID& p_id, const String& p_value);
+	void update_set_tooltip(const RID& p_id, const String& p_tooltip);
+	void update_set_bounds(const RID& p_id, const Rect2& p_rect);
+	void update_set_transform(const RID& p_id, const Transform2D& p_transform);
+	void update_add_child(const RID& p_id, const RID& p_child_id);
+	void update_add_related_controls(const RID& p_id, const RID& p_related_id);
+	void update_add_related_details(const RID& p_id, const RID& p_related_id);
+	void update_add_related_described_by(const RID& p_id, const RID& p_related_id);
+	void update_add_related_flow_to(const RID& p_id, const RID& p_related_id);
+	void update_add_related_labeled_by(const RID& p_id, const RID& p_related_id);
+	void update_add_related_radio_group(const RID& p_id, const RID& p_related_id);
+	void update_set_active_descendant(const RID& p_id, const RID& p_other_id);
+	void update_set_next_on_line(const RID& p_id, const RID& p_other_id);
+	void update_set_previous_on_line(const RID& p_id, const RID& p_other_id);
+	void update_set_member_of(const RID& p_id, const RID& p_group_id);
+	void update_set_in_page_link_target(const RID& p_id, const RID& p_other_id);
+	void update_set_error_message(const RID& p_id, const RID& p_other_id);
 	void update_set_live(
-		const RID& p_id, AccessibilityServerEnums::AccessibilityLiveMode p_live) override;
+		const RID& p_id, AccessibilityServerEnums::AccessibilityLiveMode p_live);
 	void update_add_custom_action(
-		const RID& p_id, int p_action_id, const String& p_action_description) override;
-	void update_set_table_row_count(const RID& p_id, int p_count) override;
-	void update_set_table_column_count(const RID& p_id, int p_count) override;
-	void update_set_table_row_index(const RID& p_id, int p_index) override;
-	void update_set_table_column_index(const RID& p_id, int p_index) override;
+		const RID& p_id, int p_action_id, const String& p_action_description);
+	void update_set_table_row_count(const RID& p_id, int p_count);
+	void update_set_table_column_count(const RID& p_id, int p_count);
+	void update_set_table_row_index(const RID& p_id, int p_index);
+	void update_set_table_column_index(const RID& p_id, int p_index);
 	void update_set_table_cell_position(
-		const RID& p_id, int p_row_index, int p_column_index) override;
-	void update_set_table_cell_span(const RID& p_id, int p_row_span, int p_column_span) override;
-	void update_set_list_item_count(const RID& p_id, int p_size) override;
-	void update_set_list_item_index(const RID& p_id, int p_index) override;
-	void update_set_list_item_level(const RID& p_id, int p_level) override;
-	void update_set_list_item_selected(const RID& p_id, bool p_selected) override;
-	void update_set_list_item_expanded(const RID& p_id, bool p_expanded) override;
+		const RID& p_id, int p_row_index, int p_column_index);
+	void update_set_table_cell_span(const RID& p_id, int p_row_span, int p_column_span);
+	void update_set_list_item_count(const RID& p_id, int p_size);
+	void update_set_list_item_index(const RID& p_id, int p_index);
+	void update_set_list_item_level(const RID& p_id, int p_level);
+	void update_set_list_item_selected(const RID& p_id, bool p_selected);
+	void update_set_list_item_expanded(const RID& p_id, bool p_expanded);
 	void update_set_popup_type(
-		const RID& p_id, AccessibilityServerEnums::AccessibilityPopupType p_popup) override;
-	void update_set_checked(const RID& p_id, bool p_checekd) override;
-	void update_set_num_value(const RID& p_id, double p_position) override;
-	void update_set_num_range(const RID& p_id, double p_min, double p_max) override;
-	void update_set_num_step(const RID& p_id, double p_step) override;
-	void update_set_num_jump(const RID& p_id, double p_jump) override;
-	void update_set_scroll_x(const RID& p_id, double p_position) override;
-	void update_set_scroll_x_range(const RID& p_id, double p_min, double p_max) override;
-	void update_set_scroll_y(const RID& p_id, double p_position) override;
-	void update_set_scroll_y_range(const RID& p_id, double p_min, double p_max) override;
+		const RID& p_id, AccessibilityServerEnums::AccessibilityPopupType p_popup);
+	void update_set_checked(const RID& p_id, bool p_checekd);
+	void update_set_num_value(const RID& p_id, double p_position);
+	void update_set_num_range(const RID& p_id, double p_min, double p_max);
+	void update_set_num_step(const RID& p_id, double p_step);
+	void update_set_num_jump(const RID& p_id, double p_jump);
+	void update_set_scroll_x(const RID& p_id, double p_position);
+	void update_set_scroll_x_range(const RID& p_id, double p_min, double p_max);
+	void update_set_scroll_y(const RID& p_id, double p_position);
+	void update_set_scroll_y_range(const RID& p_id, double p_min, double p_max);
 	void update_set_text_decorations(const RID& p_id, bool p_underline, bool p_strikethrough,
-		bool p_overline, const Color& p_color) override;
-	void update_set_text_align(const RID& p_id, HorizontalAlignment p_align) override;
+		bool p_overline, const Color& p_color);
+	void update_set_text_align(const RID& p_id, HorizontalAlignment p_align);
 	void update_set_text_selection(const RID& p_id, const RID& p_text_start_id, int p_start_char,
-		const RID& p_text_end_id, int p_end_char) override;
+		const RID& p_text_end_id, int p_end_char);
 	void update_set_flag(const RID& p_id, AccessibilityServerEnums::AccessibilityFlags p_flag,
-		bool p_value) override;
-	void update_set_classname(const RID& p_id, const String& p_classname) override;
-	void update_set_placeholder(const RID& p_id, const String& p_placeholder) override;
-	void update_set_language(const RID& p_id, const String& p_language) override;
-	void update_set_text_orientation(const RID& p_id, bool p_vertical) override;
-	void update_set_list_orientation(const RID& p_id, bool p_vertical) override;
-	void update_set_shortcut(const RID& p_id, const String& p_shortcut) override;
-	void update_set_url(const RID& p_id, const String& p_url) override;
-	void update_set_role_description(const RID& p_id, const String& p_description) override;
-	void update_set_state_description(const RID& p_id, const String& p_description) override;
-	void update_set_color_value(const RID& p_id, const Color& p_color) override;
-	void update_set_background_color(const RID& p_id, const Color& p_color) override;
-	void update_set_foreground_color(const RID& p_id, const Color& p_color) override;
+		bool p_value);
+	void update_set_classname(const RID& p_id, const String& p_classname);
+	void update_set_placeholder(const RID& p_id, const String& p_placeholder);
+	void update_set_language(const RID& p_id, const String& p_language);
+	void update_set_text_orientation(const RID& p_id, bool p_vertical);
+	void update_set_list_orientation(const RID& p_id, bool p_vertical);
+	void update_set_shortcut(const RID& p_id, const String& p_shortcut);
+	void update_set_url(const RID& p_id, const String& p_url);
+	void update_set_role_description(const RID& p_id, const String& p_description);
+	void update_set_state_description(const RID& p_id, const String& p_description);
+	void update_set_color_value(const RID& p_id, const Color& p_color);
+	void update_set_background_color(const RID& p_id, const Color& p_color);
+	void update_set_foreground_color(const RID& p_id, const Color& p_color);
 
 	static void register_create_func();
 
-	AccessibilityServerAccessKit();
-	~AccessibilityServerAccessKit();
+	AccessibilityKitState();
+	~AccessibilityKitState();
 };
 
 #endif // ACCESSKIT_ENABLED
-#endif
 
 static Ref<ImageFormatLoader> image_loader_png;
 static Ref<ResourceFormatSaver> resource_saver_png;
 
 void register_core_driver_types() {
 #ifdef ACCESSKIT_ENABLED
-	AccessibilityServerAccessKit::register_create_func();
+	AccessibilityServer::AccessibilityKitState::register_create_func();
 #endif
 
 	Image::_png_mem_loader_func = _png_load_mem;
@@ -247,7 +248,7 @@ void unregister_driver_types() {
 
 #include "servers/display/display_server.h"
 
-_FORCE_INLINE_ accesskit_role AccessibilityServerAccessKit::_accessibility_role(
+_FORCE_INLINE_ accesskit_role AccessibilityServer::AccessibilityKitState::_accessibility_role(
 	AccessibilityServerEnums::AccessibilityRole p_role) const
 {
 	if (role_map.has(p_role)) {
@@ -256,7 +257,7 @@ _FORCE_INLINE_ accesskit_role AccessibilityServerAccessKit::_accessibility_role(
 	return ACCESSKIT_ROLE_UNKNOWN;
 }
 
-_FORCE_INLINE_ accesskit_action AccessibilityServerAccessKit::_accessibility_action(
+_FORCE_INLINE_ accesskit_action AccessibilityServer::AccessibilityKitState::_accessibility_action(
 	AccessibilityServerEnums::AccessibilityAction p_action) const
 {
 	if (action_map.has(p_action)) {
@@ -265,7 +266,7 @@ _FORCE_INLINE_ accesskit_action AccessibilityServerAccessKit::_accessibility_act
 	return ACCESSKIT_ACTION_CLICK;
 }
 
-bool AccessibilityServerAccessKit::window_create(
+bool AccessibilityServer::AccessibilityKitState::window_create(
 	DisplayServerEnums::WindowID p_window_id, void* p_handle)
 {
 	ERR_FAIL_COND_V(windows.has(p_window_id), false);
@@ -306,7 +307,7 @@ bool AccessibilityServerAccessKit::window_create(
 	}
 }
 
-void AccessibilityServerAccessKit::window_destroy(DisplayServerEnums::WindowID p_window_id)
+void AccessibilityServer::AccessibilityKitState::window_destroy(DisplayServerEnums::WindowID p_window_id)
 {
 	WindowData* wd = windows.getptr(p_window_id);
 	if (!wd) {
@@ -329,10 +330,10 @@ void AccessibilityServerAccessKit::window_destroy(DisplayServerEnums::WindowID p
 	windows.erase(p_window_id);
 }
 
-void AccessibilityServerAccessKit::_accessibility_deactivation_callback(void* p_user_data)
+void AccessibilityServer::AccessibilityKitState::_accessibility_deactivation_callback(void* p_user_data)
 {
-	AccessibilityServerAccessKit* self =
-		AccessibilityServer::driver_as<AccessibilityServerAccessKit>();
+	AccessibilityServer::AccessibilityKitState* self =
+		AccessibilityServer::get_kit_state();
 	ERR_FAIL_NULL(self);
 
 	DisplayServerEnums::WindowID window_id = (DisplayServerEnums::WindowID)(size_t)p_user_data;
@@ -352,11 +353,11 @@ void AccessibilityServerAccessKit::_accessibility_deactivation_callback(void* p_
 	std::get<3>(*wd).clear();
 }
 
-void AccessibilityServerAccessKit::_accessibility_action_callback(
+void AccessibilityServer::AccessibilityKitState::_accessibility_action_callback(
 	struct accesskit_action_request* p_request, void* p_user_data)
 {
-	AccessibilityServerAccessKit* self =
-		AccessibilityServer::driver_as<AccessibilityServerAccessKit>();
+	AccessibilityServer::AccessibilityKitState* self =
+		AccessibilityServer::get_kit_state();
 	ERR_FAIL_NULL(self);
 
 	DisplayServerEnums::WindowID window_id = (DisplayServerEnums::WindowID)(size_t)p_user_data;
@@ -367,11 +368,11 @@ void AccessibilityServerAccessKit::_accessibility_action_callback(
 	ERR_FAIL_NULL(ae);
 }
 
-accesskit_tree_update* AccessibilityServerAccessKit::_accessibility_initial_tree_update_callback(
+accesskit_tree_update* AccessibilityServer::AccessibilityKitState::_accessibility_initial_tree_update_callback(
 	void* p_user_data)
 {
-	AccessibilityServerAccessKit* self =
-		AccessibilityServer::driver_as<AccessibilityServerAccessKit>();
+	AccessibilityServer::AccessibilityKitState* self =
+		AccessibilityServer::get_kit_state();
 	ERR_FAIL_NULL_V(self, nullptr);
 
 	DisplayServerEnums::WindowID window_id = (DisplayServerEnums::WindowID)(size_t)p_user_data;
@@ -396,7 +397,7 @@ accesskit_tree_update* AccessibilityServerAccessKit::_accessibility_initial_tree
 	return tree_update;
 }
 
-void AccessibilityServerAccessKit::window_activation_completed(
+void AccessibilityServer::AccessibilityKitState::window_activation_completed(
 	DisplayServerEnums::WindowID p_window_id)
 {
 	WindowData* wd = windows.getptr(p_window_id);
@@ -410,7 +411,7 @@ void AccessibilityServerAccessKit::window_activation_completed(
 	std::get<2>(*wd) = true;
 }
 
-void AccessibilityServerAccessKit::window_deactivation_completed(
+void AccessibilityServer::AccessibilityKitState::window_deactivation_completed(
 	DisplayServerEnums::WindowID p_window_id)
 {
 	WindowData* wd = windows.getptr(p_window_id);
@@ -438,7 +439,7 @@ void AccessibilityServerAccessKit::window_deactivation_completed(
 	std::get<2>(*wd) = false;
 }
 
-RID AccessibilityServerAccessKit::create_element(
+RID AccessibilityServer::AccessibilityKitState::create_element(
 	DisplayServerEnums::WindowID p_window_id, AccessibilityServerEnums::AccessibilityRole p_role)
 {
 	AccessibilityElement* ae = memnew(AccessibilityElement);
@@ -449,7 +450,7 @@ RID AccessibilityServerAccessKit::create_element(
 	return rid;
 }
 
-RID AccessibilityServerAccessKit::create_sub_element(
+RID AccessibilityServer::AccessibilityKitState::create_sub_element(
 	const RID& p_parent_rid, AccessibilityServerEnums::AccessibilityRole p_role, int p_insert_pos)
 {
 	AccessibilityElement* parent_ae = rid_owner.get_or_null(p_parent_rid);
@@ -475,7 +476,7 @@ RID AccessibilityServerAccessKit::create_sub_element(
 	return rid;
 }
 
-RID AccessibilityServerAccessKit::create_sub_text_edit_elements(const RID& p_parent_rid,
+RID AccessibilityServer::AccessibilityKitState::create_sub_text_edit_elements(const RID& p_parent_rid,
 	const RID& p_shaped_text, float p_min_height, int p_insert_pos, bool p_is_last_line)
 {
 	AccessibilityElement* parent_ae = rid_owner.get_or_null(p_parent_rid);
@@ -739,12 +740,12 @@ RID AccessibilityServerAccessKit::create_sub_text_edit_elements(const RID& p_par
 	return root_rid;
 }
 
-bool AccessibilityServerAccessKit::has_element(const RID& p_id) const
+bool AccessibilityServer::AccessibilityKitState::has_element(const RID& p_id) const
 {
 	return rid_owner.owns(p_id);
 }
 
-void AccessibilityServerAccessKit::_free_recursive(WindowData* p_wd, const RID& p_id)
+void AccessibilityServer::AccessibilityKitState::_free_recursive(WindowData* p_wd, const RID& p_id)
 {
 	if (p_wd && std::get<3>(*p_wd).has(p_id)) {
 		std::get<3>(*p_wd).erase(p_id);
@@ -760,7 +761,7 @@ void AccessibilityServerAccessKit::_free_recursive(WindowData* p_wd, const RID& 
 	rid_owner.free(p_id);
 }
 
-void AccessibilityServerAccessKit::free_element(const RID& p_id)
+void AccessibilityServer::AccessibilityKitState::free_element(const RID& p_id)
 {
 	ERR_FAIL_COND_MSG(in_accessibility_update,
 		"Element can't be removed inside NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -776,7 +777,7 @@ void AccessibilityServerAccessKit::free_element(const RID& p_id)
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_focus(const RID& p_id)
+void AccessibilityServer::AccessibilityKitState::update_set_focus(const RID& p_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -789,7 +790,7 @@ void AccessibilityServerAccessKit::update_set_focus(const RID& p_id)
 	}
 }
 
-RID AccessibilityServerAccessKit::get_window_root(DisplayServerEnums::WindowID p_window_id) const
+RID AccessibilityServer::AccessibilityKitState::get_window_root(DisplayServerEnums::WindowID p_window_id) const
 {
 	const WindowData* wd = windows.getptr(p_window_id);
 	ERR_FAIL_NULL_V(wd, RID());
@@ -797,11 +798,11 @@ RID AccessibilityServerAccessKit::get_window_root(DisplayServerEnums::WindowID p
 	return std::get<1>(*wd);
 }
 
-accesskit_tree_update* AccessibilityServerAccessKit::_accessibility_build_tree_update(
+accesskit_tree_update* AccessibilityServer::AccessibilityKitState::_accessibility_build_tree_update(
 	void* p_user_data)
 {
-	AccessibilityServerAccessKit* self =
-		AccessibilityServer::driver_as<AccessibilityServerAccessKit>();
+	AccessibilityServer::AccessibilityKitState* self =
+		AccessibilityServer::get_kit_state();
 	ERR_FAIL_NULL_V(self, nullptr);
 
 	DisplayServerEnums::WindowID window_id = (DisplayServerEnums::WindowID)(size_t)p_user_data;
@@ -836,7 +837,7 @@ accesskit_tree_update* AccessibilityServerAccessKit::_accessibility_build_tree_u
 	return tree_update;
 }
 
-_FORCE_INLINE_ void AccessibilityServerAccessKit::_ensure_node(
+_FORCE_INLINE_ void AccessibilityServer::AccessibilityKitState::_ensure_node(
 	const RID& p_id, AccessibilityElement* p_ae)
 {
 	if (unlikely(!std::get<8>(*p_ae))) {
@@ -855,7 +856,7 @@ _FORCE_INLINE_ void AccessibilityServerAccessKit::_ensure_node(
 	}
 }
 
-void AccessibilityServerAccessKit::set_window_rect(
+void AccessibilityServer::AccessibilityKitState::set_window_rect(
 	DisplayServerEnums::WindowID p_window_id, const Rect2& p_rect_out, const Rect2& p_rect_in)
 {
 #ifdef LINUXBSD_ENABLED
@@ -871,7 +872,7 @@ void AccessibilityServerAccessKit::set_window_rect(
 #endif
 }
 
-void AccessibilityServerAccessKit::set_window_focused(
+void AccessibilityServer::AccessibilityKitState::set_window_focused(
 	DisplayServerEnums::WindowID p_window_id, bool p_focused)
 {
 	const WindowData* wd = windows.getptr(p_window_id);
@@ -890,7 +891,7 @@ void AccessibilityServerAccessKit::set_window_focused(
 	// Note: On Windows, the subclassing adapter takes care of this.
 }
 
-void AccessibilityServerAccessKit::update_set_role(
+void AccessibilityServer::AccessibilityKitState::update_set_role(
 	const RID& p_id, AccessibilityServerEnums::AccessibilityRole p_role)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -907,7 +908,7 @@ void AccessibilityServerAccessKit::update_set_role(
 	accesskit_node_set_role(std::get<8>(*ae), std::get<7>(*ae));
 }
 
-void AccessibilityServerAccessKit::update_set_name(const RID& p_id, const String& p_name)
+void AccessibilityServer::AccessibilityKitState::update_set_name(const RID& p_id, const String& p_name)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -926,7 +927,7 @@ void AccessibilityServerAccessKit::update_set_name(const RID& p_id, const String
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_braille_label(const RID& p_id, const String& p_name)
+void AccessibilityServer::AccessibilityKitState::update_set_braille_label(const RID& p_id, const String& p_name)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -943,7 +944,7 @@ void AccessibilityServerAccessKit::update_set_braille_label(const RID& p_id, con
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_braille_role_description(
+void AccessibilityServer::AccessibilityKitState::update_set_braille_role_description(
 	const RID& p_id, const String& p_description)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -961,7 +962,7 @@ void AccessibilityServerAccessKit::update_set_braille_role_description(
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_extra_info(
+void AccessibilityServer::AccessibilityKitState::update_set_extra_info(
 	const RID& p_id, const String& p_name_extra_info)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -981,7 +982,7 @@ void AccessibilityServerAccessKit::update_set_extra_info(
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_description(
+void AccessibilityServer::AccessibilityKitState::update_set_description(
 	const RID& p_id, const String& p_description)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -999,7 +1000,7 @@ void AccessibilityServerAccessKit::update_set_description(
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_value(const RID& p_id, const String& p_value)
+void AccessibilityServer::AccessibilityKitState::update_set_value(const RID& p_id, const String& p_value)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1019,7 +1020,7 @@ void AccessibilityServerAccessKit::update_set_value(const RID& p_id, const Strin
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_tooltip(const RID& p_id, const String& p_tooltip)
+void AccessibilityServer::AccessibilityKitState::update_set_tooltip(const RID& p_id, const String& p_tooltip)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1036,7 +1037,7 @@ void AccessibilityServerAccessKit::update_set_tooltip(const RID& p_id, const Str
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_bounds(const RID& p_id, const Rect2& p_rect)
+void AccessibilityServer::AccessibilityKitState::update_set_bounds(const RID& p_id, const Rect2& p_rect)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1053,7 +1054,7 @@ void AccessibilityServerAccessKit::update_set_bounds(const RID& p_id, const Rect
 	accesskit_node_set_bounds(std::get<8>(*ae), rect);
 }
 
-void AccessibilityServerAccessKit::update_set_transform(
+void AccessibilityServer::AccessibilityKitState::update_set_transform(
 	const RID& p_id, const Transform2D& p_transform)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1069,7 +1070,7 @@ void AccessibilityServerAccessKit::update_set_transform(
 	accesskit_node_set_transform(std::get<8>(*ae), transform);
 }
 
-void AccessibilityServerAccessKit::update_add_child(const RID& p_id, const RID& p_child_id)
+void AccessibilityServer::AccessibilityKitState::update_add_child(const RID& p_id, const RID& p_child_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1084,7 +1085,7 @@ void AccessibilityServerAccessKit::update_add_child(const RID& p_id, const RID& 
 	accesskit_node_push_child(std::get<8>(*ae), (accesskit_node_id)p_child_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_add_related_controls(
+void AccessibilityServer::AccessibilityKitState::update_add_related_controls(
 	const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1100,7 +1101,7 @@ void AccessibilityServerAccessKit::update_add_related_controls(
 	accesskit_node_push_controlled(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_add_related_details(
+void AccessibilityServer::AccessibilityKitState::update_add_related_details(
 	const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1116,7 +1117,7 @@ void AccessibilityServerAccessKit::update_add_related_details(
 	accesskit_node_push_detail(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_add_related_described_by(
+void AccessibilityServer::AccessibilityKitState::update_add_related_described_by(
 	const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1132,7 +1133,7 @@ void AccessibilityServerAccessKit::update_add_related_described_by(
 	accesskit_node_push_described_by(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_add_related_flow_to(
+void AccessibilityServer::AccessibilityKitState::update_add_related_flow_to(
 	const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1148,7 +1149,7 @@ void AccessibilityServerAccessKit::update_add_related_flow_to(
 	accesskit_node_push_flow_to(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_add_related_labeled_by(
+void AccessibilityServer::AccessibilityKitState::update_add_related_labeled_by(
 	const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1164,7 +1165,7 @@ void AccessibilityServerAccessKit::update_add_related_labeled_by(
 	accesskit_node_push_labelled_by(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_add_related_radio_group(
+void AccessibilityServer::AccessibilityKitState::update_add_related_radio_group(
 	const RID& p_id, const RID& p_related_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1180,7 +1181,7 @@ void AccessibilityServerAccessKit::update_add_related_radio_group(
 	accesskit_node_push_to_radio_group(std::get<8>(*ae), (accesskit_node_id)p_related_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_set_active_descendant(
+void AccessibilityServer::AccessibilityKitState::update_set_active_descendant(
 	const RID& p_id, const RID& p_other_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1196,7 +1197,7 @@ void AccessibilityServerAccessKit::update_set_active_descendant(
 	accesskit_node_set_active_descendant(std::get<8>(*ae), (accesskit_node_id)p_other_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_set_next_on_line(const RID& p_id, const RID& p_other_id)
+void AccessibilityServer::AccessibilityKitState::update_set_next_on_line(const RID& p_id, const RID& p_other_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1211,7 +1212,7 @@ void AccessibilityServerAccessKit::update_set_next_on_line(const RID& p_id, cons
 	accesskit_node_set_next_on_line(std::get<8>(*ae), (accesskit_node_id)p_other_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_set_previous_on_line(
+void AccessibilityServer::AccessibilityKitState::update_set_previous_on_line(
 	const RID& p_id, const RID& p_other_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1227,7 +1228,7 @@ void AccessibilityServerAccessKit::update_set_previous_on_line(
 	accesskit_node_set_previous_on_line(std::get<8>(*ae), (accesskit_node_id)p_other_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_set_member_of(const RID& p_id, const RID& p_group_id)
+void AccessibilityServer::AccessibilityKitState::update_set_member_of(const RID& p_id, const RID& p_group_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1242,7 +1243,7 @@ void AccessibilityServerAccessKit::update_set_member_of(const RID& p_id, const R
 	accesskit_node_set_member_of(std::get<8>(*ae), (accesskit_node_id)p_group_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_set_in_page_link_target(
+void AccessibilityServer::AccessibilityKitState::update_set_in_page_link_target(
 	const RID& p_id, const RID& p_other_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1258,7 +1259,7 @@ void AccessibilityServerAccessKit::update_set_in_page_link_target(
 	accesskit_node_set_in_page_link_target(std::get<8>(*ae), (accesskit_node_id)p_other_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_set_error_message(const RID& p_id, const RID& p_other_id)
+void AccessibilityServer::AccessibilityKitState::update_set_error_message(const RID& p_id, const RID& p_other_id)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1273,7 +1274,7 @@ void AccessibilityServerAccessKit::update_set_error_message(const RID& p_id, con
 	accesskit_node_set_error_message(std::get<8>(*ae), (accesskit_node_id)p_other_id.get_id());
 }
 
-void AccessibilityServerAccessKit::update_set_live(
+void AccessibilityServer::AccessibilityKitState::update_set_live(
 	const RID& p_id, AccessibilityServerEnums::AccessibilityLiveMode p_live)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1296,7 +1297,7 @@ void AccessibilityServerAccessKit::update_set_live(
 	}
 }
 
-void AccessibilityServerAccessKit::update_add_custom_action(
+void AccessibilityServer::AccessibilityKitState::update_add_custom_action(
 	const RID& p_id, int p_action_id, const String& p_action_description)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1319,7 +1320,7 @@ void AccessibilityServerAccessKit::update_add_custom_action(
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_table_row_count(const RID& p_id, int p_count)
+void AccessibilityServer::AccessibilityKitState::update_set_table_row_count(const RID& p_id, int p_count)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1331,7 +1332,7 @@ void AccessibilityServerAccessKit::update_set_table_row_count(const RID& p_id, i
 	accesskit_node_set_row_count(std::get<8>(*ae), p_count);
 }
 
-void AccessibilityServerAccessKit::update_set_table_column_count(const RID& p_id, int p_count)
+void AccessibilityServer::AccessibilityKitState::update_set_table_column_count(const RID& p_id, int p_count)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1343,7 +1344,7 @@ void AccessibilityServerAccessKit::update_set_table_column_count(const RID& p_id
 	accesskit_node_set_column_count(std::get<8>(*ae), p_count);
 }
 
-void AccessibilityServerAccessKit::update_set_table_row_index(const RID& p_id, int p_index)
+void AccessibilityServer::AccessibilityKitState::update_set_table_row_index(const RID& p_id, int p_index)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1355,7 +1356,7 @@ void AccessibilityServerAccessKit::update_set_table_row_index(const RID& p_id, i
 	accesskit_node_set_row_index(std::get<8>(*ae), p_index);
 }
 
-void AccessibilityServerAccessKit::update_set_table_column_index(const RID& p_id, int p_index)
+void AccessibilityServer::AccessibilityKitState::update_set_table_column_index(const RID& p_id, int p_index)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1367,7 +1368,7 @@ void AccessibilityServerAccessKit::update_set_table_column_index(const RID& p_id
 	accesskit_node_set_column_index(std::get<8>(*ae), p_index);
 }
 
-void AccessibilityServerAccessKit::update_set_table_cell_position(
+void AccessibilityServer::AccessibilityKitState::update_set_table_cell_position(
 	const RID& p_id, int p_row_index, int p_column_index)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1381,7 +1382,7 @@ void AccessibilityServerAccessKit::update_set_table_cell_position(
 	accesskit_node_set_column_index(std::get<8>(*ae), p_column_index);
 }
 
-void AccessibilityServerAccessKit::update_set_table_cell_span(
+void AccessibilityServer::AccessibilityKitState::update_set_table_cell_span(
 	const RID& p_id, int p_row_span, int p_column_span)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1395,7 +1396,7 @@ void AccessibilityServerAccessKit::update_set_table_cell_span(
 	accesskit_node_set_column_span(std::get<8>(*ae), p_column_span);
 }
 
-void AccessibilityServerAccessKit::update_set_list_item_count(const RID& p_id, int p_size)
+void AccessibilityServer::AccessibilityKitState::update_set_list_item_count(const RID& p_id, int p_size)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1407,7 +1408,7 @@ void AccessibilityServerAccessKit::update_set_list_item_count(const RID& p_id, i
 	accesskit_node_set_size_of_set(std::get<8>(*ae), p_size);
 }
 
-void AccessibilityServerAccessKit::update_set_list_item_index(const RID& p_id, int p_index)
+void AccessibilityServer::AccessibilityKitState::update_set_list_item_index(const RID& p_id, int p_index)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1419,7 +1420,7 @@ void AccessibilityServerAccessKit::update_set_list_item_index(const RID& p_id, i
 	accesskit_node_set_position_in_set(std::get<8>(*ae), p_index);
 }
 
-void AccessibilityServerAccessKit::update_set_list_item_level(const RID& p_id, int p_level)
+void AccessibilityServer::AccessibilityKitState::update_set_list_item_level(const RID& p_id, int p_level)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1431,7 +1432,7 @@ void AccessibilityServerAccessKit::update_set_list_item_level(const RID& p_id, i
 	accesskit_node_set_level(std::get<8>(*ae), p_level);
 }
 
-void AccessibilityServerAccessKit::update_set_list_item_selected(const RID& p_id, bool p_selected)
+void AccessibilityServer::AccessibilityKitState::update_set_list_item_selected(const RID& p_id, bool p_selected)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1443,7 +1444,7 @@ void AccessibilityServerAccessKit::update_set_list_item_selected(const RID& p_id
 	accesskit_node_set_selected(std::get<8>(*ae), p_selected);
 }
 
-void AccessibilityServerAccessKit::update_set_list_item_expanded(const RID& p_id, bool p_expanded)
+void AccessibilityServer::AccessibilityKitState::update_set_list_item_expanded(const RID& p_id, bool p_expanded)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1455,7 +1456,7 @@ void AccessibilityServerAccessKit::update_set_list_item_expanded(const RID& p_id
 	accesskit_node_set_expanded(std::get<8>(*ae), p_expanded);
 }
 
-void AccessibilityServerAccessKit::update_set_popup_type(
+void AccessibilityServer::AccessibilityKitState::update_set_popup_type(
 	const RID& p_id, AccessibilityServerEnums::AccessibilityPopupType p_popup)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1481,7 +1482,7 @@ void AccessibilityServerAccessKit::update_set_popup_type(
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_checked(const RID& p_id, bool p_checekd)
+void AccessibilityServer::AccessibilityKitState::update_set_checked(const RID& p_id, bool p_checekd)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1498,7 +1499,7 @@ void AccessibilityServerAccessKit::update_set_checked(const RID& p_id, bool p_ch
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_num_value(const RID& p_id, double p_position)
+void AccessibilityServer::AccessibilityKitState::update_set_num_value(const RID& p_id, double p_position)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1510,7 +1511,7 @@ void AccessibilityServerAccessKit::update_set_num_value(const RID& p_id, double 
 	accesskit_node_set_numeric_value(std::get<8>(*ae), p_position);
 }
 
-void AccessibilityServerAccessKit::update_set_num_range(const RID& p_id, double p_min, double p_max)
+void AccessibilityServer::AccessibilityKitState::update_set_num_range(const RID& p_id, double p_min, double p_max)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1523,7 +1524,7 @@ void AccessibilityServerAccessKit::update_set_num_range(const RID& p_id, double 
 	accesskit_node_set_max_numeric_value(std::get<8>(*ae), p_max);
 }
 
-void AccessibilityServerAccessKit::update_set_num_step(const RID& p_id, double p_step)
+void AccessibilityServer::AccessibilityKitState::update_set_num_step(const RID& p_id, double p_step)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1535,7 +1536,7 @@ void AccessibilityServerAccessKit::update_set_num_step(const RID& p_id, double p
 	accesskit_node_set_numeric_value_step(std::get<8>(*ae), p_step);
 }
 
-void AccessibilityServerAccessKit::update_set_num_jump(const RID& p_id, double p_jump)
+void AccessibilityServer::AccessibilityKitState::update_set_num_jump(const RID& p_id, double p_jump)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1547,7 +1548,7 @@ void AccessibilityServerAccessKit::update_set_num_jump(const RID& p_id, double p
 	accesskit_node_set_numeric_value_jump(std::get<8>(*ae), p_jump);
 }
 
-void AccessibilityServerAccessKit::update_set_scroll_x(const RID& p_id, double p_position)
+void AccessibilityServer::AccessibilityKitState::update_set_scroll_x(const RID& p_id, double p_position)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1559,7 +1560,7 @@ void AccessibilityServerAccessKit::update_set_scroll_x(const RID& p_id, double p
 	accesskit_node_set_scroll_x(std::get<8>(*ae), p_position);
 }
 
-void AccessibilityServerAccessKit::update_set_scroll_x_range(
+void AccessibilityServer::AccessibilityKitState::update_set_scroll_x_range(
 	const RID& p_id, double p_min, double p_max)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1573,7 +1574,7 @@ void AccessibilityServerAccessKit::update_set_scroll_x_range(
 	accesskit_node_set_scroll_x_max(std::get<8>(*ae), p_max);
 }
 
-void AccessibilityServerAccessKit::update_set_scroll_y(const RID& p_id, double p_position)
+void AccessibilityServer::AccessibilityKitState::update_set_scroll_y(const RID& p_id, double p_position)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1585,7 +1586,7 @@ void AccessibilityServerAccessKit::update_set_scroll_y(const RID& p_id, double p
 	accesskit_node_set_scroll_y(std::get<8>(*ae), p_position);
 }
 
-void AccessibilityServerAccessKit::update_set_scroll_y_range(
+void AccessibilityServer::AccessibilityKitState::update_set_scroll_y_range(
 	const RID& p_id, double p_min, double p_max)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1599,7 +1600,7 @@ void AccessibilityServerAccessKit::update_set_scroll_y_range(
 	accesskit_node_set_scroll_y_max(std::get<8>(*ae), p_max);
 }
 
-void AccessibilityServerAccessKit::update_set_text_decorations(
+void AccessibilityServer::AccessibilityKitState::update_set_text_decorations(
 	const RID& p_id, bool p_underline, bool p_strikethrough, bool p_overline, const Color& p_color)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1635,7 +1636,7 @@ void AccessibilityServerAccessKit::update_set_text_decorations(
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_text_align(
+void AccessibilityServer::AccessibilityKitState::update_set_text_align(
 	const RID& p_id, HorizontalAlignment p_align)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1661,7 +1662,7 @@ void AccessibilityServerAccessKit::update_set_text_align(
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_text_selection(const RID& p_id,
+void AccessibilityServer::AccessibilityKitState::update_set_text_selection(const RID& p_id,
 	const RID& p_text_start_id, int p_start_char, const RID& p_text_end_id, int p_end_char)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1711,7 +1712,7 @@ void AccessibilityServerAccessKit::update_set_text_selection(const RID& p_id,
 	accesskit_node_set_text_selection(std::get<8>(*ae), sel);
 }
 
-void AccessibilityServerAccessKit::update_set_flag(
+void AccessibilityServer::AccessibilityKitState::update_set_flag(
 	const RID& p_id, AccessibilityServerEnums::AccessibilityFlags p_flag, bool p_value)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1811,7 +1812,7 @@ void AccessibilityServerAccessKit::update_set_flag(
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_classname(const RID& p_id, const String& p_classname)
+void AccessibilityServer::AccessibilityKitState::update_set_classname(const RID& p_id, const String& p_classname)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1828,7 +1829,7 @@ void AccessibilityServerAccessKit::update_set_classname(const RID& p_id, const S
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_placeholder(
+void AccessibilityServer::AccessibilityKitState::update_set_placeholder(
 	const RID& p_id, const String& p_placeholder)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1846,7 +1847,7 @@ void AccessibilityServerAccessKit::update_set_placeholder(
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_language(const RID& p_id, const String& p_language)
+void AccessibilityServer::AccessibilityKitState::update_set_language(const RID& p_id, const String& p_language)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1858,7 +1859,7 @@ void AccessibilityServerAccessKit::update_set_language(const RID& p_id, const St
 	accesskit_node_set_language(std::get<8>(*ae), p_language.utf8().ptr());
 }
 
-void AccessibilityServerAccessKit::update_set_text_orientation(const RID& p_id, bool p_vertical)
+void AccessibilityServer::AccessibilityKitState::update_set_text_orientation(const RID& p_id, bool p_vertical)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1875,7 +1876,7 @@ void AccessibilityServerAccessKit::update_set_text_orientation(const RID& p_id, 
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_list_orientation(const RID& p_id, bool p_vertical)
+void AccessibilityServer::AccessibilityKitState::update_set_list_orientation(const RID& p_id, bool p_vertical)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1892,7 +1893,7 @@ void AccessibilityServerAccessKit::update_set_list_orientation(const RID& p_id, 
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_shortcut(const RID& p_id, const String& p_shortcut)
+void AccessibilityServer::AccessibilityKitState::update_set_shortcut(const RID& p_id, const String& p_shortcut)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1909,7 +1910,7 @@ void AccessibilityServerAccessKit::update_set_shortcut(const RID& p_id, const St
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_url(const RID& p_id, const String& p_url)
+void AccessibilityServer::AccessibilityKitState::update_set_url(const RID& p_id, const String& p_url)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1926,7 +1927,7 @@ void AccessibilityServerAccessKit::update_set_url(const RID& p_id, const String&
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_role_description(
+void AccessibilityServer::AccessibilityKitState::update_set_role_description(
 	const RID& p_id, const String& p_description)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1944,7 +1945,7 @@ void AccessibilityServerAccessKit::update_set_role_description(
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_state_description(
+void AccessibilityServer::AccessibilityKitState::update_set_state_description(
 	const RID& p_id, const String& p_description)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1962,7 +1963,7 @@ void AccessibilityServerAccessKit::update_set_state_description(
 	}
 }
 
-void AccessibilityServerAccessKit::update_set_color_value(const RID& p_id, const Color& p_color)
+void AccessibilityServer::AccessibilityKitState::update_set_color_value(const RID& p_id, const Color& p_color)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
 												"NOTIFICATION_ACCESSIBILITY_UPDATE notification.");
@@ -1980,7 +1981,7 @@ void AccessibilityServerAccessKit::update_set_color_value(const RID& p_id, const
 	accesskit_node_set_color_value(std::get<8>(*ae), color);
 }
 
-void AccessibilityServerAccessKit::update_set_background_color(
+void AccessibilityServer::AccessibilityKitState::update_set_background_color(
 	const RID& p_id, const Color& p_color)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -1999,7 +2000,7 @@ void AccessibilityServerAccessKit::update_set_background_color(
 	accesskit_node_set_background_color(std::get<8>(*ae), color);
 }
 
-void AccessibilityServerAccessKit::update_set_foreground_color(
+void AccessibilityServer::AccessibilityKitState::update_set_foreground_color(
 	const RID& p_id, const Color& p_color)
 {
 	ERR_FAIL_COND_MSG(!in_accessibility_update, "Accessibility updates are only allowed inside the "
@@ -2018,14 +2019,21 @@ void AccessibilityServerAccessKit::update_set_foreground_color(
 	accesskit_node_set_foreground_color(std::get<8>(*ae), color);
 }
 
-AccessibilityServerDriver* AccessibilityServerAccessKit::create_func(Error& r_error)
+AccessibilityServer::AccessibilityKitState* AccessibilityServer::AccessibilityKitState::create_func(Error& r_error)
 {
 	print_verbose("Accessibility: AccessKit driver loaded.");
 	r_error = OK;
-	return memnew(AccessibilityServerAccessKit);
+	return memnew(AccessibilityKitState);
 }
 
-AccessibilityServerAccessKit::AccessibilityServerAccessKit()
+void AccessibilityServer::AccessibilityKitState::destroy_func(AccessibilityKitState* p_state)
+{
+	if (p_state) {
+		memdelete(p_state);
+	}
+}
+
+AccessibilityServer::AccessibilityKitState::AccessibilityKitState()
 {
 	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_UNKNOWN] = ACCESSKIT_ROLE_UNKNOWN;
 	role_map[AccessibilityServerEnums::AccessibilityRole::ROLE_DEFAULT_BUTTON] =
@@ -2152,14 +2160,102 @@ AccessibilityServerAccessKit::AccessibilityServerAccessKit()
 		ACCESSKIT_ACTION_CUSTOM_ACTION;
 }
 
-AccessibilityServerAccessKit::~AccessibilityServerAccessKit() {}
+AccessibilityServer::AccessibilityKitState::~AccessibilityKitState() {}
 
-void AccessibilityServerAccessKit::register_create_func()
+void AccessibilityServer::AccessibilityKitState::register_create_func()
 {
-	AccessibilityServer::register_create_function("accesskit", create_func);
+	AccessibilityServer::register_create_function("accesskit", create_func, destroy_func);
 }
 
 #endif // ACCESSKIT_ENABLED
+
+#ifdef ACCESSKIT_ENABLED
+#define VLTR_AK_CALL(m_call) do { if (kit_state) { kit_state->m_call; } } while (0)
+#define VLTR_AK_RET(m_call, m_def) (kit_state ? kit_state->m_call : (m_def))
+#else
+#define VLTR_AK_CALL(m_call) do {} while (0)
+#define VLTR_AK_RET(m_call, m_def) (m_def)
+#endif
+
+bool AccessibilityServer::is_supported() { return VLTR_AK_RET(is_supported(), false); }
+bool AccessibilityServer::window_create(DisplayServerEnums::WindowID p_window_id, void* p_handle) { return VLTR_AK_RET(window_create(p_window_id, p_handle), true); }
+void AccessibilityServer::window_destroy(DisplayServerEnums::WindowID p_window_id) { VLTR_AK_CALL(window_destroy(p_window_id)); }
+RID AccessibilityServer::create_element(DisplayServerEnums::WindowID p_window_id, AccessibilityServerEnums::AccessibilityRole p_role) { return VLTR_AK_RET(create_element(p_window_id, p_role), RID()); }
+RID AccessibilityServer::create_sub_element(const RID& p_parent_rid, AccessibilityServerEnums::AccessibilityRole p_role, int p_insert_pos) { return VLTR_AK_RET(create_sub_element(p_parent_rid, p_role, p_insert_pos), RID()); }
+RID AccessibilityServer::create_sub_text_edit_elements(const RID& p_parent_rid, const RID& p_shaped_text, float p_min_height, int p_insert_pos, bool p_is_last_line) { return VLTR_AK_RET(create_sub_text_edit_elements(p_parent_rid, p_shaped_text, p_min_height, p_insert_pos, p_is_last_line), RID()); }
+bool AccessibilityServer::has_element(const RID& p_id) { return VLTR_AK_RET(has_element(p_id), false); }
+void AccessibilityServer::free_element(const RID& p_id) { VLTR_AK_CALL(free_element(p_id)); }
+RID AccessibilityServer::get_window_root(DisplayServerEnums::WindowID p_window_id) { return VLTR_AK_RET(get_window_root(p_window_id), RID()); }
+void AccessibilityServer::update_set_focus(const RID& p_id) { VLTR_AK_CALL(update_set_focus(p_id)); }
+void AccessibilityServer::set_window_rect(DisplayServerEnums::WindowID p_window_id, const Rect2& p_rect_out, const Rect2& p_rect_in) { VLTR_AK_CALL(set_window_rect(p_window_id, p_rect_out, p_rect_in)); }
+void AccessibilityServer::set_window_focused(DisplayServerEnums::WindowID p_window_id, bool p_focused) { VLTR_AK_CALL(set_window_focused(p_window_id, p_focused)); }
+void AccessibilityServer::window_activation_completed(DisplayServerEnums::WindowID p_window_id) { VLTR_AK_CALL(window_activation_completed(p_window_id)); }
+void AccessibilityServer::window_deactivation_completed(DisplayServerEnums::WindowID p_window_id) { VLTR_AK_CALL(window_deactivation_completed(p_window_id)); }
+void AccessibilityServer::update_set_role(const RID& p_id, AccessibilityServerEnums::AccessibilityRole p_role) { VLTR_AK_CALL(update_set_role(p_id, p_role)); }
+void AccessibilityServer::update_set_name(const RID& p_id, const String& p_name) { VLTR_AK_CALL(update_set_name(p_id, p_name)); }
+void AccessibilityServer::update_set_braille_label(const RID& p_id, const String& p_name) { VLTR_AK_CALL(update_set_braille_label(p_id, p_name)); }
+void AccessibilityServer::update_set_braille_role_description(const RID& p_id, const String& p_description) { VLTR_AK_CALL(update_set_braille_role_description(p_id, p_description)); }
+void AccessibilityServer::update_set_extra_info(const RID& p_id, const String& p_name_extra_info) { VLTR_AK_CALL(update_set_extra_info(p_id, p_name_extra_info)); }
+void AccessibilityServer::update_set_description(const RID& p_id, const String& p_description) { VLTR_AK_CALL(update_set_description(p_id, p_description)); }
+void AccessibilityServer::update_set_value(const RID& p_id, const String& p_value) { VLTR_AK_CALL(update_set_value(p_id, p_value)); }
+void AccessibilityServer::update_set_tooltip(const RID& p_id, const String& p_tooltip) { VLTR_AK_CALL(update_set_tooltip(p_id, p_tooltip)); }
+void AccessibilityServer::update_set_bounds(const RID& p_id, const Rect2& p_rect) { VLTR_AK_CALL(update_set_bounds(p_id, p_rect)); }
+void AccessibilityServer::update_set_transform(const RID& p_id, const Transform2D& p_transform) { VLTR_AK_CALL(update_set_transform(p_id, p_transform)); }
+void AccessibilityServer::update_add_child(const RID& p_id, const RID& p_child_id) { VLTR_AK_CALL(update_add_child(p_id, p_child_id)); }
+void AccessibilityServer::update_add_related_controls(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_controls(p_id, p_related_id)); }
+void AccessibilityServer::update_add_related_details(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_details(p_id, p_related_id)); }
+void AccessibilityServer::update_add_related_described_by(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_described_by(p_id, p_related_id)); }
+void AccessibilityServer::update_add_related_flow_to(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_flow_to(p_id, p_related_id)); }
+void AccessibilityServer::update_add_related_labeled_by(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_labeled_by(p_id, p_related_id)); }
+void AccessibilityServer::update_add_related_radio_group(const RID& p_id, const RID& p_related_id) { VLTR_AK_CALL(update_add_related_radio_group(p_id, p_related_id)); }
+void AccessibilityServer::update_set_active_descendant(const RID& p_id, const RID& p_other_id) { VLTR_AK_CALL(update_set_active_descendant(p_id, p_other_id)); }
+void AccessibilityServer::update_set_next_on_line(const RID& p_id, const RID& p_other_id) { VLTR_AK_CALL(update_set_next_on_line(p_id, p_other_id)); }
+void AccessibilityServer::update_set_previous_on_line(const RID& p_id, const RID& p_other_id) { VLTR_AK_CALL(update_set_previous_on_line(p_id, p_other_id)); }
+void AccessibilityServer::update_set_member_of(const RID& p_id, const RID& p_group_id) { VLTR_AK_CALL(update_set_member_of(p_id, p_group_id)); }
+void AccessibilityServer::update_set_in_page_link_target(const RID& p_id, const RID& p_other_id) { VLTR_AK_CALL(update_set_in_page_link_target(p_id, p_other_id)); }
+void AccessibilityServer::update_set_error_message(const RID& p_id, const RID& p_other_id) { VLTR_AK_CALL(update_set_error_message(p_id, p_other_id)); }
+void AccessibilityServer::update_set_live(const RID& p_id, AccessibilityServerEnums::AccessibilityLiveMode p_live) { VLTR_AK_CALL(update_set_live(p_id, p_live)); }
+void AccessibilityServer::update_add_custom_action(const RID& p_id, int p_action_id, const String& p_action_description) { VLTR_AK_CALL(update_add_custom_action(p_id, p_action_id, p_action_description)); }
+void AccessibilityServer::update_set_table_row_count(const RID& p_id, int p_count) { VLTR_AK_CALL(update_set_table_row_count(p_id, p_count)); }
+void AccessibilityServer::update_set_table_column_count(const RID& p_id, int p_count) { VLTR_AK_CALL(update_set_table_column_count(p_id, p_count)); }
+void AccessibilityServer::update_set_table_row_index(const RID& p_id, int p_index) { VLTR_AK_CALL(update_set_table_row_index(p_id, p_index)); }
+void AccessibilityServer::update_set_table_column_index(const RID& p_id, int p_index) { VLTR_AK_CALL(update_set_table_column_index(p_id, p_index)); }
+void AccessibilityServer::update_set_table_cell_position(const RID& p_id, int p_row_index, int p_column_index) { VLTR_AK_CALL(update_set_table_cell_position(p_id, p_row_index, p_column_index)); }
+void AccessibilityServer::update_set_table_cell_span(const RID& p_id, int p_row_span, int p_column_span) { VLTR_AK_CALL(update_set_table_cell_span(p_id, p_row_span, p_column_span)); }
+void AccessibilityServer::update_set_list_item_count(const RID& p_id, int p_size) { VLTR_AK_CALL(update_set_list_item_count(p_id, p_size)); }
+void AccessibilityServer::update_set_list_item_index(const RID& p_id, int p_index) { VLTR_AK_CALL(update_set_list_item_index(p_id, p_index)); }
+void AccessibilityServer::update_set_list_item_level(const RID& p_id, int p_level) { VLTR_AK_CALL(update_set_list_item_level(p_id, p_level)); }
+void AccessibilityServer::update_set_list_item_selected(const RID& p_id, bool p_selected) { VLTR_AK_CALL(update_set_list_item_selected(p_id, p_selected)); }
+void AccessibilityServer::update_set_list_item_expanded(const RID& p_id, bool p_expanded) { VLTR_AK_CALL(update_set_list_item_expanded(p_id, p_expanded)); }
+void AccessibilityServer::update_set_popup_type(const RID& p_id, AccessibilityServerEnums::AccessibilityPopupType p_popup) { VLTR_AK_CALL(update_set_popup_type(p_id, p_popup)); }
+void AccessibilityServer::update_set_checked(const RID& p_id, bool p_checekd) { VLTR_AK_CALL(update_set_checked(p_id, p_checekd)); }
+void AccessibilityServer::update_set_num_value(const RID& p_id, double p_position) { VLTR_AK_CALL(update_set_num_value(p_id, p_position)); }
+void AccessibilityServer::update_set_num_range(const RID& p_id, double p_min, double p_max) { VLTR_AK_CALL(update_set_num_range(p_id, p_min, p_max)); }
+void AccessibilityServer::update_set_num_step(const RID& p_id, double p_step) { VLTR_AK_CALL(update_set_num_step(p_id, p_step)); }
+void AccessibilityServer::update_set_num_jump(const RID& p_id, double p_jump) { VLTR_AK_CALL(update_set_num_jump(p_id, p_jump)); }
+void AccessibilityServer::update_set_scroll_x(const RID& p_id, double p_position) { VLTR_AK_CALL(update_set_scroll_x(p_id, p_position)); }
+void AccessibilityServer::update_set_scroll_x_range(const RID& p_id, double p_min, double p_max) { VLTR_AK_CALL(update_set_scroll_x_range(p_id, p_min, p_max)); }
+void AccessibilityServer::update_set_scroll_y(const RID& p_id, double p_position) { VLTR_AK_CALL(update_set_scroll_y(p_id, p_position)); }
+void AccessibilityServer::update_set_scroll_y_range(const RID& p_id, double p_min, double p_max) { VLTR_AK_CALL(update_set_scroll_y_range(p_id, p_min, p_max)); }
+void AccessibilityServer::update_set_text_decorations(const RID& p_id, bool p_underline, bool p_strikethrough, bool p_overline, const Color& p_color) { VLTR_AK_CALL(update_set_text_decorations(p_id, p_underline, p_strikethrough, p_overline, p_color)); }
+void AccessibilityServer::update_set_text_align(const RID& p_id, HorizontalAlignment p_align) { VLTR_AK_CALL(update_set_text_align(p_id, p_align)); }
+void AccessibilityServer::update_set_text_selection(const RID& p_id, const RID& p_text_start_id, int p_start_char, const RID& p_text_end_id, int p_end_char) { VLTR_AK_CALL(update_set_text_selection(p_id, p_text_start_id, p_start_char, p_text_end_id, p_end_char)); }
+void AccessibilityServer::update_set_flag(const RID& p_id, AccessibilityServerEnums::AccessibilityFlags p_flag, bool p_value) { VLTR_AK_CALL(update_set_flag(p_id, p_flag, p_value)); }
+void AccessibilityServer::update_set_classname(const RID& p_id, const String& p_classname) { VLTR_AK_CALL(update_set_classname(p_id, p_classname)); }
+void AccessibilityServer::update_set_placeholder(const RID& p_id, const String& p_placeholder) { VLTR_AK_CALL(update_set_placeholder(p_id, p_placeholder)); }
+void AccessibilityServer::update_set_language(const RID& p_id, const String& p_language) { VLTR_AK_CALL(update_set_language(p_id, p_language)); }
+void AccessibilityServer::update_set_text_orientation(const RID& p_id, bool p_vertical) { VLTR_AK_CALL(update_set_text_orientation(p_id, p_vertical)); }
+void AccessibilityServer::update_set_list_orientation(const RID& p_id, bool p_vertical) { VLTR_AK_CALL(update_set_list_orientation(p_id, p_vertical)); }
+void AccessibilityServer::update_set_shortcut(const RID& p_id, const String& p_shortcut) { VLTR_AK_CALL(update_set_shortcut(p_id, p_shortcut)); }
+void AccessibilityServer::update_set_url(const RID& p_id, const String& p_url) { VLTR_AK_CALL(update_set_url(p_id, p_url)); }
+void AccessibilityServer::update_set_role_description(const RID& p_id, const String& p_description) { VLTR_AK_CALL(update_set_role_description(p_id, p_description)); }
+void AccessibilityServer::update_set_state_description(const RID& p_id, const String& p_description) { VLTR_AK_CALL(update_set_state_description(p_id, p_description)); }
+void AccessibilityServer::update_set_color_value(const RID& p_id, const Color& p_color) { VLTR_AK_CALL(update_set_color_value(p_id, p_color)); }
+void AccessibilityServer::update_set_background_color(const RID& p_id, const Color& p_color) { VLTR_AK_CALL(update_set_background_color(p_id, p_color)); }
+void AccessibilityServer::update_set_foreground_color(const RID& p_id, const Color& p_color) { VLTR_AK_CALL(update_set_foreground_color(p_id, p_color)); }
+
+#undef VLTR_AK_CALL
+#undef VLTR_AK_RET
 
 #include "servers/display/display_server.h"
 

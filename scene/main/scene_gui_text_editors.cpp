@@ -884,9 +884,8 @@ RichTextLabel::Item* RichTextLabel::_find_font(Item* p_item)
 			switch (fontitem->def_font) {
 			case RTL_NORMAL_FONT: {
 				if (fontitem->variation) {
-					Ref<FontVariation> fc = fontitem->font;
-					if (fc.is_valid()) {
-						fc->set_base_font(tc_normal_font);
+					if (fontitem->font.is_valid() && fontitem->font->get_kind() == Font::KIND_VARIATION) {
+						fontitem->font->set_base_font(tc_normal_font);
 					}
 				}
 				else {
@@ -898,9 +897,8 @@ RichTextLabel::Item* RichTextLabel::_find_font(Item* p_item)
 			} break;
 			case RTL_BOLD_FONT: {
 				if (fontitem->variation) {
-					Ref<FontVariation> fc = fontitem->font;
-					if (fc.is_valid()) {
-						fc->set_base_font(tc_bold_font);
+					if (fontitem->font.is_valid() && fontitem->font->get_kind() == Font::KIND_VARIATION) {
+						fontitem->font->set_base_font(tc_bold_font);
 					}
 				}
 				else {
@@ -912,9 +910,8 @@ RichTextLabel::Item* RichTextLabel::_find_font(Item* p_item)
 			} break;
 			case RTL_ITALICS_FONT: {
 				if (fontitem->variation) {
-					Ref<FontVariation> fc = fontitem->font;
-					if (fc.is_valid()) {
-						fc->set_base_font(tc_italics_font);
+					if (fontitem->font.is_valid() && fontitem->font->get_kind() == Font::KIND_VARIATION) {
+						fontitem->font->set_base_font(tc_italics_font);
 					}
 				}
 				else {
@@ -926,9 +923,8 @@ RichTextLabel::Item* RichTextLabel::_find_font(Item* p_item)
 			} break;
 			case RTL_BOLD_ITALICS_FONT: {
 				if (fontitem->variation) {
-					Ref<FontVariation> fc = fontitem->font;
-					if (fc.is_valid()) {
-						fc->set_base_font(tc_bold_italics_font);
+					if (fontitem->font.is_valid() && fontitem->font->get_kind() == Font::KIND_VARIATION) {
+						fontitem->font->set_base_font(tc_bold_italics_font);
 					}
 				}
 				else {
@@ -940,9 +936,8 @@ RichTextLabel::Item* RichTextLabel::_find_font(Item* p_item)
 			} break;
 			case RTL_MONO_FONT: {
 				if (fontitem->variation) {
-					Ref<FontVariation> fc = fontitem->font;
-					if (fc.is_valid()) {
-						fc->set_base_font(tc_mono_font);
+					if (fontitem->font.is_valid() && fontitem->font->get_kind() == Font::KIND_VARIATION) {
+						fontitem->font->set_base_font(tc_mono_font);
 					}
 				}
 				else {

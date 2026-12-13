@@ -2950,13 +2950,11 @@ void apply_font_oversampling(const Ref<Font>& p_font)
 	s_last_oversampling = target;
 
 	auto apply_one = [&](const Ref<Font>& f) {
-		if (f.is_null() || TS.is_null()) {
+		if (f.is_null() || (TS == nullptr)) {
 			return;
 		}
-		if (FontFile* ff = dynamic_cast<FontFile*>(f.ptr())) {
-			ff->set_oversampling(target);
-		} else if (SystemFont* sf = dynamic_cast<SystemFont*>(f.ptr())) {
-			sf->set_oversampling(target);
+		if (f->get_kind() == Font::KIND_FILE || f->get_kind() == Font::KIND_SYSTEM) {
+			f->set_oversampling(target);
 		}
 		RID rid = f->_get_rid();
 		if (rid.is_valid()) {

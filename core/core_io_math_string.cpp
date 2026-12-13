@@ -748,14 +748,17 @@ void Logger::logf_error(const char* p_format, ...)
 	va_end(argp);
 }
 
-void RotatedFileLogger::clear_old_backups()
+void Logger::clear_old_backups()
 {
-	int max_backups = max_files - 1; // -1 for the current file
+	if (!file_state) {
+		return;
+	}
+	int max_backups = file_state->max_files - 1; // -1 for the current file
 
-	String basename = base_path.get_file().get_basename();
-	String extension = base_path.get_extension();
+	String basename = file_state->base_path.get_file().get_basename();
+	String extension = file_state->base_path.get_extension();
 
-	Ref<DirAccess> da = DirAccess::open(base_path.get_base_dir());
+	Ref<DirAccess> da = DirAccess::open(file_state->base_path.get_base_dir());
 	if (da.is_null()) {
 		return;
 	}
@@ -763,11 +766,11 @@ void RotatedFileLogger::clear_old_backups()
 	da->list_dir_begin();
 	String f = da->get_next();
 	// backups is a RBSet because it guarantees that iterating on it is done in sorted order.
-	// RotatedFileLogger depends on this behavior to delete the oldest log file first.
+	// Rotated file logging depends on this behavior to delete the oldest log file first.
 	RBSet<String> backups;
 	while (!f.is_empty()) {
 		if (!da->current_is_dir() && f.begins_with(basename) && f.get_extension() == extension &&
-			f != base_path.get_file()) {
+			f != file_state->base_path.get_file()) {
 			backups.insert(f);
 		}
 		f = da->get_next();
@@ -775,8 +778,6 @@ void RotatedFileLogger::clear_old_backups()
 	da->list_dir_end();
 
 	if (backups.size() > max_backups) {
-		// since backups are appended with timestamp and Set iterates them in sorted order,
-		// first backups are the oldest
 		int to_delete = backups.size() - max_backups;
 		for (RBSet<String>::Element* E = backups.front(); E && to_delete > 0;
 			 E = E->next(), --to_delete) {
@@ -785,22 +786,25 @@ void RotatedFileLogger::clear_old_backups()
 	}
 }
 
-void RotatedFileLogger::rotate_file()
+void Logger::rotate_file()
 {
-	file.unref();
+	if (!file_state) {
+		return;
+	}
+	file_state->file.unref();
 
-	if (FileAccess::exists(base_path)) {
-		if (max_files > 1) {
+	if (FileAccess::exists(file_state->base_path)) {
+		if (file_state->max_files > 1) {
 			String timestamp =
 				Time::get_datetime_string_from_system().replace_char(':', '.');
-			String backup_name = base_path.get_basename() + timestamp;
-			if (!base_path.get_extension().is_empty()) {
-				backup_name += "." + base_path.get_extension();
+			String backup_name = file_state->base_path.get_basename() + timestamp;
+			if (!file_state->base_path.get_extension().is_empty()) {
+				backup_name += "." + file_state->base_path.get_extension();
 			}
 
-			Ref<DirAccess> da = DirAccess::open(base_path.get_base_dir());
+			Ref<DirAccess> da = DirAccess::open(file_state->base_path.get_base_dir());
 			if (da.is_valid()) {
-				da->copy(base_path, backup_name);
+				da->copy(file_state->base_path, backup_name);
 			}
 			clear_old_backups();
 		}
@@ -808,62 +812,30 @@ void RotatedFileLogger::rotate_file()
 	else {
 		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_USERDATA);
 		if (da.is_valid()) {
-			da->make_dir_recursive(base_path.get_base_dir());
+			da->make_dir_recursive(file_state->base_path.get_base_dir());
 		}
 	}
 
-	file = FileAccess::open(base_path, FileAccess::WRITE);
+	file_state->file = FileAccess::open(file_state->base_path, FileAccess::WRITE);
 }
 
-RotatedFileLogger::RotatedFileLogger(const String& p_base_path, int p_max_files)
-	: base_path(p_base_path.simplify_path()), max_files(p_max_files > 0 ? p_max_files : 1)
+Logger::Logger(const String& p_base_path, int p_max_files)
+	: kind(KIND_ROTATED_FILE)
 {
+	file_state = memnew(RotatedFileState);
+	file_state->base_path = p_base_path.simplify_path();
+	file_state->max_files = p_max_files > 0 ? p_max_files : 1;
 	rotate_file();
 
 #ifdef MODULE_REGEX_ENABLED
-	strip_ansi_regex.instantiate();
-	strip_ansi_regex->compile("\u001b\\[((?:\\d|;)*)([a-zA-Z])");
+	file_state->strip_ansi_regex.instantiate();
+	file_state->strip_ansi_regex->compile("\u001b\\[((?:\\d|;)*)([a-zA-Z])");
 #endif // MODULE_REGEX_ENABLED
 }
 
-void RotatedFileLogger::logv(const char* p_format, va_list p_list, bool p_err)
+Logger::Logger(const Vector<Logger*>& p_loggers)
+	: kind(KIND_COMPOSITE), loggers(p_loggers)
 {
-	if (!should_log(p_err)) {
-		return;
-	}
-
-	if (file.is_valid()) {
-		const int static_buf_size = 512;
-		char static_buf[static_buf_size];
-		char* buf = static_buf;
-		va_list list_copy;
-		va_copy(list_copy, p_list);
-		int len = vsnprintf(buf, static_buf_size, p_format, p_list);
-		if (len >= static_buf_size) {
-			buf = (char*)Memory::alloc_static(len + 1);
-			vsnprintf(buf, len + 1, p_format, list_copy);
-		}
-		va_end(list_copy);
-
-#ifdef MODULE_REGEX_ENABLED
-		// Strip ANSI escape codes (such as those inserted by `print_rich()`)
-		// before writing to file, as text editors cannot display those
-		// correctly.
-		file->store_string(strip_ansi_regex->sub(String::utf8(buf), "", true));
-#else
-		file->store_buffer((uint8_t*)buf, len);
-#endif // MODULE_REGEX_ENABLED
-
-		if (len >= static_buf_size) {
-			Memory::free_static(buf);
-		}
-
-		if (p_err || _flush_stdout_on_print) {
-			// Don't always flush when printing stdout to avoid performance
-			// issues when `print()` is spammed in release builds.
-			file->flush();
-		}
-	}
 }
 
 #if defined(UNIX_ENABLED)
@@ -875,6 +847,7 @@ void RotatedFileLogger::logv(const char* p_format, va_list p_list, bool p_err)
 #if defined(__APPLE__)
 #include <os/log.h>
 Logger::Logger(const char* p_subsystem) :
+	kind(KIND_BACKEND),
 	backend(BACKEND_OS_LOG),
 	os_log_handle((void*)os_log_create(p_subsystem ? p_subsystem : "org.voltaire.engine", "engine"))
 {
@@ -884,6 +857,47 @@ Logger::Logger(const char* p_subsystem) :
 void Logger::logv(const char* p_format, va_list p_list, bool p_err)
 {
 	if (!should_log(p_err)) {
+		return;
+	}
+
+	if (kind == KIND_COMPOSITE) {
+		for (int i = 0; i < loggers.size(); ++i) {
+			va_list list_copy;
+			va_copy(list_copy, p_list);
+			loggers[i]->logv(p_format, list_copy, p_err);
+			va_end(list_copy);
+		}
+		return;
+	}
+
+	if (kind == KIND_ROTATED_FILE) {
+		if (file_state && file_state->file.is_valid()) {
+			const int static_buf_size = 512;
+			char static_buf[static_buf_size];
+			char* buf = static_buf;
+			va_list list_copy;
+			va_copy(list_copy, p_list);
+			int len = vsnprintf(buf, static_buf_size, p_format, p_list);
+			if (len >= static_buf_size) {
+				buf = (char*)Memory::alloc_static(len + 1);
+				vsnprintf(buf, len + 1, p_format, list_copy);
+			}
+			va_end(list_copy);
+
+#ifdef MODULE_REGEX_ENABLED
+			file_state->file->store_string(file_state->strip_ansi_regex->sub(String::utf8(buf), "", true));
+#else
+			file_state->file->store_buffer((uint8_t*)buf, len);
+#endif // MODULE_REGEX_ENABLED
+
+			if (len >= static_buf_size) {
+				Memory::free_static(buf);
+			}
+
+			if (p_err || _flush_stdout_on_print) {
+				file_state->file->flush();
+			}
+		}
 		return;
 	}
 
@@ -947,26 +961,17 @@ void Logger::logv(const char* p_format, va_list p_list, bool p_err)
 	}
 }
 
-CompositeLogger::CompositeLogger(const Vector<Logger*>& p_loggers) : loggers(p_loggers) {}
-
-void CompositeLogger::logv(const char* p_format, va_list p_list, bool p_err)
+void Logger::add_logger(Logger* p_logger)
 {
-	if (!should_log(p_err)) {
-		return;
-	}
-
-	for (int i = 0; i < loggers.size(); ++i) {
-		va_list list_copy;
-		va_copy(list_copy, p_list);
-		loggers[i]->logv(p_format, list_copy, p_err);
-		va_end(list_copy);
-	}
+	loggers.push_back(p_logger);
 }
 
-void CompositeLogger::add_logger(Logger* p_logger) { loggers.push_back(p_logger); }
-
-CompositeLogger::~CompositeLogger()
+Logger::~Logger()
 {
+	if (file_state) {
+		memdelete(file_state);
+		file_state = nullptr;
+	}
 	for (int i = 0; i < loggers.size(); ++i) {
 		memdelete(loggers[i]);
 	}
@@ -2677,8 +2682,8 @@ String ResourceUID::ensure_path(const String& p_uid_or_path)
 
 Vector<uint8_t> ResourceUID::encode_binary_cache(const Vector<Pair<ID, String>>& p_entries)
 {
-	Ref<StreamPeerBuffer> buffer;
-	buffer.instantiate();
+	Ref<StreamPeer> buffer;
+	buffer.instantiate(StreamPeer::KIND_BUFFER);
 	buffer->put_u32(p_entries.size());
 
 	for (const Pair<ID, String>& entry : p_entries) {

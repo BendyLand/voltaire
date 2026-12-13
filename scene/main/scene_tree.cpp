@@ -2394,7 +2394,6 @@ bool MultiplayerPeer::is_server_relay_supported() const { return false; }
 
 class Thread;
 class Timer;
-class StreamPeerGZIP;
 
 class HTTPRequest : public Node
 {
@@ -2445,7 +2444,7 @@ private:
 	bool keep_partial_download = false;
 	bool append_to_download_file = false;
 
-	Ref<StreamPeerGZIP> decompressor;
+	Ref<StreamPeer> decompressor;
 	Ref<FileAccess> file;
 
 	int body_len = -1;
@@ -2801,11 +2800,11 @@ bool HTTPRequest::_handle_response(bool* ret_value)
 		content_encoding = get_header_value(response_headers, "Content-Encoding").to_lower();
 	}
 	if (content_encoding == "gzip") {
-		decompressor.instantiate();
+		decompressor.instantiate(StreamPeer::KIND_GZIP);
 		decompressor->start_decompression(false, get_download_chunk_size());
 	}
 	else if (content_encoding == "deflate") {
-		decompressor.instantiate();
+		decompressor.instantiate(StreamPeer::KIND_GZIP);
 		decompressor->start_decompression(true, get_download_chunk_size());
 	}
 

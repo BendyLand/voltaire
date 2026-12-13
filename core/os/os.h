@@ -203,14 +203,19 @@ namespace Engine
 class FileAccess;
 class RegEx;
 
-class Logger
+/**
+ * Plain C-style tagged logger data type (replaces Logger / RotatedFileLogger / CompositeLogger
+ * virtual inheritance hierarchy).
+ */
+struct Logger
 {
-protected:
-	bool should_log(bool p_err);
+	enum Kind
+	{
+		KIND_BACKEND = 0,
+		KIND_ROTATED_FILE = 1,
+		KIND_COMPOSITE = 2,
+	};
 
-	static inline bool _flush_stdout_on_print = true;
-
-public:
 	enum ErrorType
 	{
 		ERR_ERROR,
@@ -218,6 +223,34 @@ public:
 		ERR_SCRIPT,
 		ERR_SHADER
 	};
+
+	enum Backend
+	{
+		BACKEND_STD,
+		BACKEND_WINDOWS_TERMINAL,
+		BACKEND_SYSLOG,
+		BACKEND_OS_LOG,
+		BACKEND_ANDROID,
+	};
+
+	// Plain C-style data record for rotated file logging state (active when kind == KIND_ROTATED_FILE).
+	struct RotatedFileState
+	{
+		String base_path;
+		int max_files = 10;
+		Ref<FileAccess> file;
+		Ref<RegEx> strip_ansi_regex;
+	};
+
+	static inline bool _flush_stdout_on_print = true;
+
+	Kind kind = KIND_BACKEND;
+	Backend backend = BACKEND_STD;
+#ifdef __APPLE__
+	void* os_log_handle = nullptr;
+#endif
+	RotatedFileState* file_state = nullptr;
+	Vector<Logger*> loggers;
 
 	static constexpr const char* error_type_string(ErrorType p_type)
 	{
@@ -249,77 +282,26 @@ public:
 		return "           ";
 	}
 
-	enum Backend
-	{
-		BACKEND_STD,
-		BACKEND_WINDOWS_TERMINAL,
-		BACKEND_SYSLOG,
-		BACKEND_OS_LOG,
-		BACKEND_ANDROID,
-	};
+	bool should_log(bool p_err);
+	void clear_old_backups();
+	void rotate_file();
 
-protected:
-	Backend backend = BACKEND_STD;
-#ifdef __APPLE__
-	void* os_log_handle = nullptr;
-#endif
-
-public:
 	static void set_flush_stdout_on_print(bool p_value);
 
-	virtual void logv(
-		const char* p_format, va_list p_list, bool p_err) _PRINTF_FORMAT_ATTRIBUTE_2_0;
-
+	void logv(const char* p_format, va_list p_list, bool p_err) _PRINTF_FORMAT_ATTRIBUTE_2_0;
 	void logf(const char* p_format, ...) _PRINTF_FORMAT_ATTRIBUTE_2_3;
 	void logf_error(const char* p_format, ...) _PRINTF_FORMAT_ATTRIBUTE_2_3;
 
-	explicit Logger(Backend p_backend = BACKEND_STD) noexcept : backend(p_backend) {}
+	void add_logger(Logger* p_logger);
+
+	explicit Logger(Backend p_backend = BACKEND_STD) noexcept : kind(KIND_BACKEND), backend(p_backend) {}
+	Logger(const String& p_base_path, int p_max_files = 10);
+	explicit Logger(const Vector<Logger*>& p_loggers);
 #ifdef __APPLE__
 	explicit Logger(const char* p_subsystem);
 #endif
 
-	virtual ~Logger() {}
-};
-
-/**
- * Writes messages to the specified file.
-If the file already exists, creates a copy (backup)
- * of it with timestamp appended to the file name. Maximum number of backups is configurable.
- * When maximum is reached, the oldest backups are erased. With the maximum being equal to 1,
- * it acts as a simple file logger.
- */
-class RotatedFileLogger : public Logger
-{
-	String base_path;
-	int max_files;
-
-	Ref<FileAccess> file;
-
-	void clear_old_backups();
-	void rotate_file();
-
-	Ref<RegEx> strip_ansi_regex;
-
-public:
-	explicit RotatedFileLogger(const String& p_base_path, int p_max_files = 10);
-
-	virtual void logv(
-		const char* p_format, va_list p_list, bool p_err) override _PRINTF_FORMAT_ATTRIBUTE_2_0;
-};
-
-class CompositeLogger : public Logger
-{
-	Vector<Logger*> loggers;
-
-public:
-	explicit CompositeLogger(const Vector<Logger*>& p_loggers);
-
-	virtual void logv(
-		const char* p_format, va_list p_list, bool p_err) override _PRINTF_FORMAT_ATTRIBUTE_2_0;
-
-	void add_logger(Logger* p_logger);
-
-	virtual ~CompositeLogger();
+	~Logger();
 };
 
 class RemoteFilesystemClient
@@ -496,9 +478,9 @@ public:
 	static bool _check_internal_feature_support(const String& p_feature);
 
 	friend int test_main(int p_argc, char* p_argv[]);
-	static void _set_logger(CompositeLogger* p_logger);
+	static void _set_logger(Logger* p_logger);
 	static inline bool _initialized = false;
-	static inline CompositeLogger* _logger = nullptr;
+	static inline Logger* _logger = nullptr;
 
 	// Lifecycle
 	static void initialize();

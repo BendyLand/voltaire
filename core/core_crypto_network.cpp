@@ -5419,196 +5419,320 @@ String StreamPeer::get_utf8_string(int p_bytes)
 	return String::utf8((const char*)buf.ptr(), buf.size());
 }
 
-Error StreamPeerBuffer::put_data(const uint8_t* p_data, int p_bytes)
+#include <zlib.h>
+
+StreamPeer::StreamPeer(Kind p_kind, Domain p_domain) : kind(p_kind)
 {
-	if (p_bytes <= 0 || !p_data) {
-		return OK;
+	switch (kind) {
+	case KIND_BUFFER:
+		break;
+	case KIND_GZIP:
+		gzip_data = memnew(GzipData);
+		break;
+	case KIND_TLS:
+		_tls_init();
+		break;
+	case KIND_SOCKET:
+		sock_data = memnew(SocketData);
+		sock_data->domain = p_domain;
+		sock_data->sock = NetSocket::create();
+		break;
 	}
-
-	if (pointer + p_bytes > data.size()) {
-		data.resize(pointer + p_bytes);
-	}
-
-	uint8_t* w = data.ptrw();
-	memcpy(&w[pointer], p_data, p_bytes);
-
-	pointer += p_bytes;
-	return OK;
 }
 
-Error StreamPeerBuffer::put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
+StreamPeer::~StreamPeer()
 {
-	r_sent = p_bytes;
-	return put_data(p_data, p_bytes);
+	if (gzip_data) {
+		_gzip_close();
+		memdelete(gzip_data);
+		gzip_data = nullptr;
+	}
+	if (tls_data) {
+		_tls_free();
+	}
+	if (sock_data) {
+		disconnect_from_host();
+		memdelete(sock_data);
+		sock_data = nullptr;
+	}
 }
 
-Error StreamPeerBuffer::get_data(uint8_t* p_buffer, int p_bytes)
+Error StreamPeer::put_data(const uint8_t* p_data, int p_bytes)
 {
-	int recv;
-	get_partial_data(p_buffer, p_bytes, recv);
-	if (recv != p_bytes) {
-		return ERR_INVALID_PARAMETER;
-	}
-
-	return OK;
-}
-
-Error StreamPeerBuffer::get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
-{
-	if (!p_bytes) {
-		r_received = 0;
-		return OK;
-	}
-
-	if (pointer + p_bytes > data.size()) {
-		r_received = data.size() - pointer;
-		if (r_received <= 0) {
-			r_received = 0;
-			return OK; // you got 0
+	switch (kind) {
+	case KIND_BUFFER: {
+		if (p_bytes <= 0 || !p_data) {
+			return OK;
 		}
+		if (buf_data.pointer + p_bytes > buf_data.data.size()) {
+			buf_data.data.resize(buf_data.pointer + p_bytes);
+		}
+		uint8_t* w = buf_data.data.ptrw();
+		memcpy(&w[buf_data.pointer], p_data, p_bytes);
+		buf_data.pointer += p_bytes;
+		return OK;
 	}
-	else {
-		r_received = p_bytes;
+	case KIND_GZIP: {
+		int wrote = 0;
+		Error err = put_partial_data(p_data, p_bytes, wrote);
+		if (err != OK) {
+			return err;
+		}
+		ERR_FAIL_COND_V(p_bytes != wrote, ERR_OUT_OF_MEMORY);
+		return OK;
 	}
-
-	const uint8_t* r = data.ptr();
-	memcpy(p_buffer, r + pointer, r_received);
-
-	pointer += r_received;
-	// FIXME: return what? OK or ERR_*
-	// return OK for now so we don't maybe return garbage
-	return OK;
+	case KIND_TLS:
+		return _tls_put_data(p_data, p_bytes);
+	case KIND_SOCKET: {
+		int total = 0;
+		return _socket_write(p_data, p_bytes, total, true);
+	}
+	}
+	return ERR_UNAVAILABLE;
 }
 
-int StreamPeerBuffer::get_available_bytes() const { return data.size() - pointer; }
+Error StreamPeer::put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
+{
+	switch (kind) {
+	case KIND_BUFFER:
+		r_sent = p_bytes;
+		return put_data(p_data, p_bytes);
+	case KIND_GZIP: {
+		ERR_FAIL_NULL_V(gzip_data, ERR_UNCONFIGURED);
+		ERR_FAIL_NULL_V(gzip_data->ctx, ERR_UNCONFIGURED);
+		ERR_FAIL_COND_V(p_bytes < 0, ERR_INVALID_PARAMETER);
 
-void StreamPeerBuffer::seek(int p_pos)
+		if (gzip_data->buffer.size() < p_bytes) {
+			gzip_data->buffer.resize(p_bytes);
+		}
+
+		r_sent = 0;
+		while (r_sent < p_bytes && gzip_data->rb.space_left() > 1024) {
+			int sent = 0;
+			int to_write = 0;
+			Error err = _gzip_process(gzip_data->buffer.ptrw(),
+				MIN(gzip_data->buffer.size(), gzip_data->rb.space_left()), p_data + r_sent,
+				p_bytes - r_sent, sent, to_write);
+			if (err != OK) {
+				return err;
+			}
+			r_sent += sent;
+			if (sent == 0 && to_write == 0) {
+				return OK;
+			}
+			if (to_write) {
+				int wrote = gzip_data->rb.write(gzip_data->buffer.ptr(), to_write);
+				ERR_FAIL_COND_V(wrote != to_write, ERR_BUG);
+			}
+		}
+		return OK;
+	}
+	case KIND_TLS:
+		return _tls_put_partial_data(p_data, p_bytes, r_sent);
+	case KIND_SOCKET:
+		return _socket_write(p_data, p_bytes, r_sent, false);
+	}
+	r_sent = 0;
+	return ERR_UNAVAILABLE;
+}
+
+Error StreamPeer::get_data(uint8_t* p_buffer, int p_bytes)
+{
+	switch (kind) {
+	case KIND_BUFFER: {
+		int recv = 0;
+		get_partial_data(p_buffer, p_bytes, recv);
+		if (recv != p_bytes) {
+			return ERR_INVALID_PARAMETER;
+		}
+		return OK;
+	}
+	case KIND_GZIP: {
+		int received = 0;
+		Error err = get_partial_data(p_buffer, p_bytes, received);
+		if (err != OK) {
+			return err;
+		}
+		ERR_FAIL_COND_V(p_bytes != received, ERR_UNAVAILABLE);
+		return OK;
+	}
+	case KIND_TLS:
+		return _tls_get_data(p_buffer, p_bytes);
+	case KIND_SOCKET: {
+		int total = 0;
+		return _socket_read(p_buffer, p_bytes, total, true);
+	}
+	}
+	return ERR_UNAVAILABLE;
+}
+
+Error StreamPeer::get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
+{
+	switch (kind) {
+	case KIND_BUFFER: {
+		if (!p_bytes) {
+			r_received = 0;
+			return OK;
+		}
+		if (buf_data.pointer + p_bytes > buf_data.data.size()) {
+			r_received = buf_data.data.size() - buf_data.pointer;
+			if (r_received <= 0) {
+				r_received = 0;
+				return OK;
+			}
+		}
+		else {
+			r_received = p_bytes;
+		}
+		const uint8_t* r = buf_data.data.ptr();
+		memcpy(p_buffer, r + buf_data.pointer, r_received);
+		buf_data.pointer += r_received;
+		return OK;
+	}
+	case KIND_GZIP: {
+		ERR_FAIL_NULL_V(gzip_data, ERR_UNCONFIGURED);
+		ERR_FAIL_COND_V(p_bytes < 0, ERR_INVALID_PARAMETER);
+		r_received = MIN(p_bytes, gzip_data->rb.data_left());
+		if (r_received == 0) {
+			return OK;
+		}
+		int received = gzip_data->rb.read(p_buffer, r_received);
+		ERR_FAIL_COND_V(received != r_received, ERR_BUG);
+		return OK;
+	}
+	case KIND_TLS:
+		return _tls_get_partial_data(p_buffer, p_bytes, r_received);
+	case KIND_SOCKET:
+		return _socket_read(p_buffer, p_bytes, r_received, false);
+	}
+	r_received = 0;
+	return ERR_UNAVAILABLE;
+}
+
+int StreamPeer::get_available_bytes() const
+{
+	switch (kind) {
+	case KIND_BUFFER:
+		return buf_data.data.size() - buf_data.pointer;
+	case KIND_GZIP:
+		return gzip_data ? gzip_data->rb.data_left() : 0;
+	case KIND_TLS:
+		return _tls_get_available_bytes();
+	case KIND_SOCKET:
+		ERR_FAIL_COND_V(!sock_data || sock_data->sock.is_null(), -1);
+		return sock_data->sock->get_available_bytes();
+	}
+	return 0;
+}
+
+void StreamPeer::seek(int p_pos)
 {
 	ERR_FAIL_COND(p_pos < 0);
-	ERR_FAIL_COND(p_pos > data.size());
-	pointer = p_pos;
+	ERR_FAIL_COND(p_pos > buf_data.data.size());
+	buf_data.pointer = p_pos;
 }
 
-int StreamPeerBuffer::get_size() const { return data.size(); }
+int StreamPeer::get_size() const { return buf_data.data.size(); }
 
-int StreamPeerBuffer::get_position() const { return pointer; }
+int StreamPeer::get_position() const { return buf_data.pointer; }
 
-void StreamPeerBuffer::resize(int p_size) { data.resize(p_size); }
+void StreamPeer::resize(int p_size) { buf_data.data.resize(p_size); }
 
-void StreamPeerBuffer::set_data_array(const Vector<uint8_t>& p_data)
+void StreamPeer::set_data_array(const Vector<uint8_t>& p_data)
 {
-	data = p_data;
-	pointer = 0;
+	buf_data.data = p_data;
+	buf_data.pointer = 0;
 }
 
-const Vector<uint8_t>& StreamPeerBuffer::get_data_array() const { return data; }
+const Vector<uint8_t>& StreamPeer::get_data_array() const { return buf_data.data; }
 
-void StreamPeerBuffer::clear()
+void StreamPeer::clear()
 {
-	data.clear();
-	pointer = 0;
+	if (kind == KIND_GZIP && gzip_data) {
+		_gzip_close();
+		gzip_data->rb.clear();
+		gzip_data->buffer.clear();
+		return;
+	}
+	buf_data.data.clear();
+	buf_data.pointer = 0;
 }
 
-Ref<StreamPeerBuffer> StreamPeerBuffer::duplicate() const
+Ref<StreamPeer> StreamPeer::duplicate() const
 {
-	Ref<StreamPeerBuffer> spb;
-	spb.instantiate();
-	spb->data = data;
+	Ref<StreamPeer> spb;
+	spb.instantiate(KIND_BUFFER);
+	spb->buf_data.data = buf_data.data;
 	return spb;
 }
 
-// stream_peer_socket.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-void StreamPeerSocket::accept_socket(Ref<NetSocket> p_sock, const NetSocket::Address& p_addr)
+void StreamPeer::accept_socket(Ref<NetSocket> p_sock, const NetSocket::Address& p_addr)
 {
-	_sock = p_sock;
-	_sock->set_blocking_enabled(false);
+	ERR_FAIL_NULL(sock_data);
+	sock_data->sock = p_sock;
+	sock_data->sock->set_blocking_enabled(false);
 
-	timeout = 30;
-	status = STATUS_CONNECTED;
-	peer_address = p_addr;
+	sock_data->timeout = 30;
+	sock_data->status = SOCKET_STATUS_CONNECTED;
+	sock_data->peer_address = p_addr;
 	if (p_addr.is_unix()) {
-		domain = DOMAIN_UDS;
-		peer_path = String(p_addr.get_path().get_data());
+		sock_data->domain = DOMAIN_UDS;
+		sock_data->peer_path = String(p_addr.get_path().get_data());
 	}
 	else if (p_addr.is_inet()) {
-		domain = DOMAIN_TCP;
+		sock_data->domain = DOMAIN_TCP;
 	}
 }
 
-Error StreamPeerSocket::bind(int p_port, const IPAddress& p_host)
+Error StreamPeer::bind(int p_port, const IPAddress& p_host)
 {
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(_sock->is_open(), ERR_ALREADY_IN_USE);
+	ERR_FAIL_COND_V(!sock_data || sock_data->sock.is_null(), ERR_UNAVAILABLE);
+	ERR_FAIL_COND_V(sock_data->sock->is_open(), ERR_ALREADY_IN_USE);
 	ERR_FAIL_COND_V_MSG(p_port < 0 || p_port > 65535, ERR_INVALID_PARAMETER,
 		"The local port number must be between 0 and 65535 (inclusive).");
 
-	domain = DOMAIN_TCP;
+	sock_data->domain = DOMAIN_TCP;
 	IP::Type ip_type = p_host.is_ipv4() ? IP::TYPE_IPV4 : IP::TYPE_IPV6;
 	if (p_host.is_wildcard()) {
 		ip_type = IP::TYPE_ANY;
 	}
-	Error err = _sock->open(NetSocket::Family::INET, NetSocket::TYPE_TCP, ip_type);
+	Error err = sock_data->sock->open(NetSocket::Family::INET, NetSocket::TYPE_TCP, ip_type);
 	if (err != OK) {
 		return err;
 	}
-	_sock->set_blocking_enabled(false);
+	sock_data->sock->set_blocking_enabled(false);
 	NetSocket::Address addr(p_host, p_port);
-	return _sock->bind(addr);
+	return sock_data->sock->bind(addr);
 }
 
-Error StreamPeerSocket::connect_to_host(const IPAddress& p_host, int p_port)
+Error StreamPeer::connect_to_host(const IPAddress& p_host, int p_port)
 {
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(status != STATUS_NONE, ERR_ALREADY_IN_USE);
+	ERR_FAIL_COND_V(!sock_data || sock_data->sock.is_null(), ERR_UNAVAILABLE);
+	ERR_FAIL_COND_V(sock_data->status != SOCKET_STATUS_NONE, ERR_ALREADY_IN_USE);
 	ERR_FAIL_COND_V(!p_host.is_valid(), ERR_INVALID_PARAMETER);
 	ERR_FAIL_COND_V_MSG(p_port < 1 || p_port > 65535, ERR_INVALID_PARAMETER,
 		"The remote port number must be between 1 and 65535 (inclusive).");
 
-	domain = DOMAIN_TCP;
-	if (!_sock->is_open()) {
+	sock_data->domain = DOMAIN_TCP;
+	if (!sock_data->sock->is_open()) {
 		IP::Type ip_type = p_host.is_ipv4() ? IP::TYPE_IPV4 : IP::TYPE_IPV6;
-		Error err = _sock->open(NetSocket::Family::INET, NetSocket::TYPE_TCP, ip_type);
+		Error err = sock_data->sock->open(NetSocket::Family::INET, NetSocket::TYPE_TCP, ip_type);
 		if (err != OK) {
 			return err;
 		}
-		_sock->set_blocking_enabled(false);
+		sock_data->sock->set_blocking_enabled(false);
 	}
 
-	timeout = 30;
+	sock_data->timeout = 30;
 
 	NetSocket::Address addr(p_host, p_port);
-	Error err = _sock->connect_to_host(addr);
+	Error err = sock_data->sock->connect_to_host(addr);
 
 	if (err == OK) {
-		status = STATUS_CONNECTED;
+		sock_data->status = SOCKET_STATUS_CONNECTED;
 	}
 	else if (err == ERR_BUSY) {
-		status = STATUS_CONNECTING;
+		sock_data->status = SOCKET_STATUS_CONNECTING;
 	}
 	else {
 		ERR_PRINT("Connection to remote host failed!");
@@ -5616,69 +5740,75 @@ Error StreamPeerSocket::connect_to_host(const IPAddress& p_host, int p_port)
 		return FAILED;
 	}
 
-	peer_address = addr;
-
+	sock_data->peer_address = addr;
 	return OK;
 }
 
-void StreamPeerSocket::set_no_delay(bool p_enabled)
+void StreamPeer::set_no_delay(bool p_enabled)
 {
-	ERR_FAIL_COND(_sock.is_null() || !_sock->is_open());
-	_sock->set_tcp_no_delay_enabled(p_enabled);
+	ERR_FAIL_COND(!sock_data || sock_data->sock.is_null() || !sock_data->sock->is_open());
+	sock_data->sock->set_tcp_no_delay_enabled(p_enabled);
 }
 
-IPAddress StreamPeerSocket::get_connected_host() const { return peer_address.ip(); }
-
-int StreamPeerSocket::get_connected_port() const { return peer_address.port(); }
-
-int StreamPeerSocket::get_local_port() const
+IPAddress StreamPeer::get_connected_host() const
 {
+	return sock_data ? sock_data->peer_address.ip() : IPAddress();
+}
+
+int StreamPeer::get_connected_port() const
+{
+	return sock_data ? sock_data->peer_address.port() : 0;
+}
+
+int StreamPeer::get_local_port() const
+{
+	ERR_FAIL_COND_V(!sock_data || sock_data->sock.is_null(), 0);
 	NetSocket::Address addr;
-	_sock->get_socket_address(&addr);
+	sock_data->sock->get_socket_address(&addr);
 	return addr.port();
 }
 
-Error StreamPeerSocket::bind(const String& p_path)
+Error StreamPeer::bind(const String& p_path)
 {
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(_sock->is_open(), ERR_ALREADY_IN_USE);
+	ERR_FAIL_COND_V(!sock_data || sock_data->sock.is_null(), ERR_UNAVAILABLE);
+	ERR_FAIL_COND_V(sock_data->sock->is_open(), ERR_ALREADY_IN_USE);
 
-	domain = DOMAIN_UDS;
+	sock_data->domain = DOMAIN_UDS;
 	IP::Type ip_type = IP::TYPE_NONE;
-	Error err = _sock->open(NetSocket::Family::UNIX, NetSocket::TYPE_NONE, ip_type);
+	Error err = sock_data->sock->open(NetSocket::Family::UNIX, NetSocket::TYPE_NONE, ip_type);
 	if (err != OK) {
 		return err;
 	}
-	_sock->set_blocking_enabled(false);
+	sock_data->sock->set_blocking_enabled(false);
 	NetSocket::Address addr(p_path);
-	return _sock->bind(addr);
+	return sock_data->sock->bind(addr);
 }
 
-Error StreamPeerSocket::connect_to_path(const String& p_path)
+Error StreamPeer::connect_to_path(const String& p_path)
 {
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(_sock->is_open(), ERR_ALREADY_IN_USE);
+	ERR_FAIL_COND_V(!sock_data || sock_data->sock.is_null(), ERR_UNAVAILABLE);
+	ERR_FAIL_COND_V(sock_data->sock->is_open(), ERR_ALREADY_IN_USE);
 	ERR_FAIL_COND_V(p_path.is_empty(), ERR_INVALID_PARAMETER);
 
-	domain = DOMAIN_UDS;
-	if (!_sock->is_open()) {
+	sock_data->domain = DOMAIN_UDS;
+	if (!sock_data->sock->is_open()) {
 		IP::Type ip_type = IP::TYPE_NONE;
-		Error err = _sock->open(NetSocket::Family::UNIX, NetSocket::TYPE_NONE, ip_type);
+		Error err = sock_data->sock->open(NetSocket::Family::UNIX, NetSocket::TYPE_NONE, ip_type);
 		if (err != OK) {
 			return err;
 		}
-		_sock->set_blocking_enabled(false);
+		sock_data->sock->set_blocking_enabled(false);
 	}
 
-	timeout = 30;
+	sock_data->timeout = 30;
 	NetSocket::Address addr(p_path);
-	Error err = _sock->connect_to_host(addr);
+	Error err = sock_data->sock->connect_to_host(addr);
 
 	if (err == OK) {
-		status = STATUS_CONNECTED;
+		sock_data->status = SOCKET_STATUS_CONNECTED;
 	}
 	else if (err == ERR_BUSY) {
-		status = STATUS_CONNECTING;
+		sock_data->status = SOCKET_STATUS_CONNECTING;
 	}
 	else {
 		ERR_PRINT("Connection to remote host failed!");
@@ -5686,95 +5816,94 @@ Error StreamPeerSocket::connect_to_path(const String& p_path)
 		return FAILED;
 	}
 
-	peer_address = addr;
-	peer_path = p_path;
-
+	sock_data->peer_address = addr;
+	sock_data->peer_path = p_path;
 	return OK;
 }
 
-String StreamPeerSocket::get_connected_path() const
+String StreamPeer::get_connected_path() const
 {
-	return String(peer_address.get_path().get_data());
+	return sock_data ? String(sock_data->peer_address.get_path().get_data()) : String();
 }
 
-Error StreamPeerSocket::poll()
+Error StreamPeer::poll_socket()
 {
-	if (status == STATUS_CONNECTED) {
-		Error err;
-		err = _sock->poll(NetSocket::POLL_TYPE_IN, 0);
+	ERR_FAIL_NULL_V(sock_data, ERR_UNCONFIGURED);
+	if (sock_data->status == SOCKET_STATUS_CONNECTED) {
+		Error err = sock_data->sock->poll(NetSocket::POLL_TYPE_IN, 0);
 		if (err == OK) {
-			// FIN received
-			if (_sock->get_available_bytes() == 0) {
+			if (sock_data->sock->get_available_bytes() == 0) {
 				disconnect_from_host();
 				return OK;
 			}
 		}
-		// Also poll write
-		err = _sock->poll(NetSocket::POLL_TYPE_IN_OUT, 0);
+		err = sock_data->sock->poll(NetSocket::POLL_TYPE_IN_OUT, 0);
 		if (err != OK && err != ERR_BUSY) {
-			// Got an error
 			disconnect_from_host();
-			status = STATUS_ERROR;
+			sock_data->status = SOCKET_STATUS_ERROR;
 			return err;
 		}
 		return OK;
 	}
-	else if (status != STATUS_CONNECTING) {
+	else if (sock_data->status != SOCKET_STATUS_CONNECTING) {
 		return OK;
 	}
 
-	Error err = _sock->connect_to_host(peer_address);
-
+	Error err = sock_data->sock->connect_to_host(sock_data->peer_address);
 	if (err == OK) {
-		status = STATUS_CONNECTED;
+		sock_data->status = SOCKET_STATUS_CONNECTED;
 		return OK;
 	}
 	else if (err == ERR_BUSY) {
-		// Check for connect timeout
-		if (OS::get_ticks_msec() > timeout) {
+		if (OS::get_ticks_msec() > sock_data->timeout) {
 			disconnect_from_host();
-			status = STATUS_ERROR;
+			sock_data->status = SOCKET_STATUS_ERROR;
 			return ERR_CONNECTION_ERROR;
 		}
-		// Still trying to connect
 		return OK;
 	}
 
 	disconnect_from_host();
-	status = STATUS_ERROR;
+	sock_data->status = SOCKET_STATUS_ERROR;
 	return ERR_CONNECTION_ERROR;
 }
 
-Error StreamPeerSocket::write(const uint8_t* p_data, int p_bytes, int& r_sent, bool p_block)
+Error StreamPeer::poll()
 {
-	ERR_FAIL_COND_V(_sock.is_null(), ERR_UNAVAILABLE);
+	if (kind == KIND_TLS) {
+		poll_tls();
+		return OK;
+	}
+	if (kind == KIND_SOCKET) {
+		return poll_socket();
+	}
+	return OK;
+}
 
-	if (status != STATUS_CONNECTED) {
+Error StreamPeer::_socket_write(const uint8_t* p_data, int p_bytes, int& r_sent, bool p_block)
+{
+	ERR_FAIL_COND_V(!sock_data || sock_data->sock.is_null(), ERR_UNAVAILABLE);
+	if (sock_data->status != SOCKET_STATUS_CONNECTED) {
 		return FAILED;
 	}
 
-	Error err;
 	int data_to_send = p_bytes;
 	const uint8_t* offset = p_data;
 	int total_sent = 0;
 
 	while (data_to_send) {
 		int sent_amount = 0;
-		err = _sock->send(offset, data_to_send, sent_amount);
-
+		Error err = sock_data->sock->send(offset, data_to_send, sent_amount);
 		if (err != OK) {
 			if (err != ERR_BUSY) {
 				disconnect_from_host();
 				return FAILED;
 			}
-
 			if (!p_block) {
 				r_sent = total_sent;
 				return OK;
 			}
-
-			// Block and wait for the socket to accept more data
-			err = _sock->poll(NetSocket::POLL_TYPE_OUT, -1);
+			err = sock_data->sock->poll(NetSocket::POLL_TYPE_OUT, -1);
 			if (err != OK) {
 				disconnect_from_host();
 				return FAILED;
@@ -5788,38 +5917,33 @@ Error StreamPeerSocket::write(const uint8_t* p_data, int p_bytes, int& r_sent, b
 	}
 
 	r_sent = total_sent;
-
 	return OK;
 }
 
-Error StreamPeerSocket::read(uint8_t* p_buffer, int p_bytes, int& r_received, bool p_block)
+Error StreamPeer::_socket_read(uint8_t* p_buffer, int p_bytes, int& r_received, bool p_block)
 {
-	if (status != STATUS_CONNECTED) {
+	ERR_FAIL_COND_V(!sock_data, FAILED);
+	if (sock_data->status != SOCKET_STATUS_CONNECTED) {
 		return FAILED;
 	}
 
-	Error err;
 	int to_read = p_bytes;
 	int total_read = 0;
 	r_received = 0;
 
 	while (to_read) {
 		int read = 0;
-		err = _sock->recv(p_buffer + total_read, to_read, read);
-
+		Error err = sock_data->sock->recv(p_buffer + total_read, to_read, read);
 		if (err != OK) {
 			if (err != ERR_BUSY) {
 				disconnect_from_host();
 				return FAILED;
 			}
-
 			if (!p_block) {
 				r_received = total_read;
 				return OK;
 			}
-
-			err = _sock->poll(NetSocket::POLL_TYPE_IN, -1);
-
+			err = sock_data->sock->poll(NetSocket::POLL_TYPE_IN, -1);
 			if (err != OK) {
 				disconnect_from_host();
 				return FAILED;
@@ -5833,7 +5957,6 @@ Error StreamPeerSocket::read(uint8_t* p_buffer, int p_bytes, int& r_received, bo
 		else {
 			to_read -= read;
 			total_read += read;
-
 			if (!p_block) {
 				r_received = total_read;
 				return OK;
@@ -5842,140 +5965,72 @@ Error StreamPeerSocket::read(uint8_t* p_buffer, int p_bytes, int& r_received, bo
 	}
 
 	r_received = total_read;
-
 	return OK;
 }
 
-StreamPeerSocket::Status StreamPeerSocket::get_status() const { return status; }
-
-void StreamPeerSocket::disconnect_from_host()
+StreamPeer::SocketStatus StreamPeer::get_socket_status() const
 {
-	if (_sock.is_valid() && _sock->is_open()) {
-		_sock->close();
+	return sock_data ? sock_data->status : SOCKET_STATUS_NONE;
+}
+
+void StreamPeer::disconnect_from_host()
+{
+	if (!sock_data) {
+		return;
 	}
-
-	timeout = 0;
-	status = STATUS_NONE;
-	peer_address = NetSocket::Address();
-	peer_path = String();
+	if (sock_data->sock.is_valid() && sock_data->sock->is_open()) {
+		sock_data->sock->close();
+	}
+	sock_data->timeout = 0;
+	sock_data->status = SOCKET_STATUS_NONE;
+	sock_data->peer_address = NetSocket::Address();
+	sock_data->peer_path = String();
 }
 
-Error StreamPeerSocket::wait(NetSocket::PollType p_type, int p_timeout)
+Error StreamPeer::wait(NetSocket::PollType p_type, int p_timeout)
 {
-	ERR_FAIL_COND_V(_sock.is_null() || !_sock->is_open(), ERR_UNAVAILABLE);
-	return _sock->poll(p_type, p_timeout);
+	ERR_FAIL_COND_V(!sock_data || sock_data->sock.is_null() || !sock_data->sock->is_open(), ERR_UNAVAILABLE);
+	return sock_data->sock->poll(p_type, p_timeout);
 }
 
-Error StreamPeerSocket::put_data(const uint8_t* p_data, int p_bytes)
+void StreamPeer::_gzip_close()
 {
-	int total;
-	return write(p_data, p_bytes, total, true);
-}
-
-Error StreamPeerSocket::put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
-{
-	return write(p_data, p_bytes, r_sent, false);
-}
-
-Error StreamPeerSocket::get_data(uint8_t* p_buffer, int p_bytes)
-{
-	int total;
-	return read(p_buffer, p_bytes, total, true);
-}
-
-Error StreamPeerSocket::get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
-{
-	return read(p_buffer, p_bytes, r_received, false);
-}
-
-int StreamPeerSocket::get_available_bytes() const
-{
-	ERR_FAIL_COND_V(_sock.is_null(), -1);
-	return _sock->get_available_bytes();
-}
-
-StreamPeerSocket::StreamPeerSocket(Domain p_domain)
-	: domain(p_domain), _sock(NetSocket::create())
-{
-}
-
-StreamPeerSocket::~StreamPeerSocket() { disconnect_from_host(); }
-
-// stream_peer_gzip.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
-
-#include <zlib.h>
-
-StreamPeerGZIP::~StreamPeerGZIP() { _close(); }
-
-void StreamPeerGZIP::_close()
-{
-	if (ctx) {
-		z_stream* strm = (z_stream*)ctx;
-		if (compressing) {
+	if (gzip_data && gzip_data->ctx) {
+		z_stream* strm = (z_stream*)gzip_data->ctx;
+		if (gzip_data->compressing) {
 			deflateEnd(strm);
 		}
 		else {
 			inflateEnd(strm);
 		}
 		memfree(strm);
-		ctx = nullptr;
+		gzip_data->ctx = nullptr;
 	}
 }
 
-void StreamPeerGZIP::clear()
+Error StreamPeer::start_compression(bool p_is_deflate, int p_buffer_size)
 {
-	_close();
-	rb.clear();
-	buffer.clear();
+	return _gzip_start(true, p_is_deflate, p_buffer_size);
 }
 
-Error StreamPeerGZIP::start_compression(bool p_is_deflate, int p_buffer_size)
+Error StreamPeer::start_decompression(bool p_is_deflate, int p_buffer_size)
 {
-	return _start(true, p_is_deflate, p_buffer_size);
+	return _gzip_start(false, p_is_deflate, p_buffer_size);
 }
 
-Error StreamPeerGZIP::start_decompression(bool p_is_deflate, int p_buffer_size)
+Error StreamPeer::_gzip_start(bool p_compress, bool p_is_deflate, int p_buffer_size)
 {
-	return _start(false, p_is_deflate, p_buffer_size);
-}
-
-Error StreamPeerGZIP::_start(bool p_compress, bool p_is_deflate, int p_buffer_size)
-{
-	ERR_FAIL_COND_V(ctx != nullptr, ERR_ALREADY_IN_USE);
+	ERR_FAIL_NULL_V(gzip_data, ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V(gzip_data->ctx != nullptr, ERR_ALREADY_IN_USE);
 	ERR_FAIL_COND_V_MSG(p_buffer_size <= 0, ERR_INVALID_PARAMETER,
 		"Invalid buffer size. It should be a positive integer.");
 	clear();
-	compressing = p_compress;
-	rb.resize(Math::nearest_shift(uint32_t(p_buffer_size - 1)));
-	buffer.resize(1024);
+	gzip_data->compressing = p_compress;
+	gzip_data->rb.resize(Math::nearest_shift(uint32_t(p_buffer_size - 1)));
+	gzip_data->buffer.resize(1024);
 
-	// Create ctx.
-	ctx = memalloc(sizeof(z_stream));
-	z_stream& strm = *(z_stream*)ctx;
+	gzip_data->ctx = memalloc(sizeof(z_stream));
+	z_stream& strm = *(z_stream*)gzip_data->ctx;
 	strm.next_in = Z_NULL;
 	strm.avail_in = 0;
 	strm.zalloc = zipio_alloc;
@@ -5984,7 +6039,7 @@ Error StreamPeerGZIP::_start(bool p_compress, bool p_is_deflate, int p_buffer_si
 	int window_bits = p_is_deflate ? 15 : (15 + 16);
 	int err = Z_OK;
 	int level = Z_DEFAULT_COMPRESSION;
-	if (compressing) {
+	if (gzip_data->compressing) {
 		err = deflateInit2(&strm, level, Z_DEFLATED, window_bits, 8, Z_DEFAULT_STRATEGY);
 	}
 	else {
@@ -5994,17 +6049,17 @@ Error StreamPeerGZIP::_start(bool p_compress, bool p_is_deflate, int p_buffer_si
 	return OK;
 }
 
-Error StreamPeerGZIP::_process(uint8_t* p_dst, int p_dst_size, const uint8_t* p_src, int p_src_size,
-	int& r_consumed, int& r_out, bool p_close)
+Error StreamPeer::_gzip_process(uint8_t* p_dst, int p_dst_size, const uint8_t* p_src,
+	int p_src_size, int& r_consumed, int& r_out, bool p_close)
 {
-	ERR_FAIL_NULL_V(ctx, ERR_UNCONFIGURED);
-	z_stream& strm = *(z_stream*)ctx;
+	ERR_FAIL_COND_V(!gzip_data || !gzip_data->ctx, ERR_UNCONFIGURED);
+	z_stream& strm = *(z_stream*)gzip_data->ctx;
 	strm.avail_in = p_src_size;
 	strm.avail_out = p_dst_size;
 	strm.next_in = (Bytef*)p_src;
 	strm.next_out = (Bytef*)p_dst;
 	int flush = p_close ? Z_FINISH : Z_NO_FLUSH;
-	if (compressing) {
+	if (gzip_data->compressing) {
 		int err = deflate(&strm, flush);
 		ERR_FAIL_COND_V(err != (p_close ? Z_STREAM_END : Z_OK), FAILED);
 	}
@@ -6017,162 +6072,61 @@ Error StreamPeerGZIP::_process(uint8_t* p_dst, int p_dst_size, const uint8_t* p_
 	return OK;
 }
 
-Error StreamPeerGZIP::put_data(const uint8_t* p_data, int p_bytes)
+Error StreamPeer::finish()
 {
-	int wrote = 0;
-	Error err = put_partial_data(p_data, p_bytes, wrote);
-	if (err != OK) {
-		return err;
-	}
-	ERR_FAIL_COND_V(p_bytes != wrote, ERR_OUT_OF_MEMORY);
-	return OK;
-}
-
-Error StreamPeerGZIP::put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
-{
-	ERR_FAIL_NULL_V(ctx, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V(p_bytes < 0, ERR_INVALID_PARAMETER);
-
-	// Ensure we have enough space in temporary buffer.
-	if (buffer.size() < p_bytes) {
-		buffer.resize(p_bytes);
-	}
-
-	r_sent = 0;
-	while (r_sent < p_bytes && rb.space_left() > 1024) { // Keep the ring buffer size meaningful.
-		int sent = 0;
-		int to_write = 0;
-		// Compress or decompress
-		Error err = _process(buffer.ptrw(), MIN(buffer.size(), rb.space_left()), p_data + r_sent,
-			p_bytes - r_sent, sent, to_write);
-		if (err != OK) {
-			return err;
-		}
-		// When decompressing, we might need to do another round.
-		r_sent += sent;
-
-		// We can't write more than this buffer is full.
-		if (sent == 0 && to_write == 0) {
-			return OK;
-		}
-		if (to_write) {
-			// Copy to ring buffer.
-			int wrote = rb.write(buffer.ptr(), to_write);
-			ERR_FAIL_COND_V(wrote != to_write, ERR_BUG);
-		}
-	}
-	return OK;
-}
-
-Error StreamPeerGZIP::get_data(uint8_t* p_buffer, int p_bytes)
-{
-	int received = 0;
-	Error err = get_partial_data(p_buffer, p_bytes, received);
-	if (err != OK) {
-		return err;
-	}
-	ERR_FAIL_COND_V(p_bytes != received, ERR_UNAVAILABLE);
-	return OK;
-}
-
-Error StreamPeerGZIP::get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
-{
-	ERR_FAIL_COND_V(p_bytes < 0, ERR_INVALID_PARAMETER);
-
-	r_received = MIN(p_bytes, rb.data_left());
-	if (r_received == 0) {
-		return OK;
-	}
-	int received = rb.read(p_buffer, r_received);
-	ERR_FAIL_COND_V(received != r_received, ERR_BUG);
-	return OK;
-}
-
-int StreamPeerGZIP::get_available_bytes() const { return rb.data_left(); }
-
-Error StreamPeerGZIP::finish()
-{
-	ERR_FAIL_COND_V(!ctx || !compressing, ERR_UNAVAILABLE);
-	// Ensure we have enough space in temporary buffer.
-	if (buffer.size() < get_available_bytes()) {
-		buffer.resize(
-			get_available_bytes()); // get_available_bytes() is what we can store in RingBuffer.
+	ERR_FAIL_COND_V(!gzip_data || !gzip_data->ctx || !gzip_data->compressing, ERR_UNAVAILABLE);
+	if (gzip_data->buffer.size() < get_available_bytes()) {
+		gzip_data->buffer.resize(get_available_bytes());
 	}
 	int consumed = 0;
 	int to_write = 0;
-	Error err =
-		_process(buffer.ptrw(), buffer.size(), nullptr, 0, consumed, to_write, true); // compress
+	Error err = _gzip_process(
+		gzip_data->buffer.ptrw(), gzip_data->buffer.size(), nullptr, 0, consumed, to_write, true);
 	if (err != OK) {
 		return err;
 	}
-	int wrote = rb.write(buffer.ptr(), to_write);
+	int wrote = gzip_data->rb.write(gzip_data->buffer.ptr(), to_write);
 	ERR_FAIL_COND_V(wrote != to_write, ERR_OUT_OF_MEMORY);
 	return OK;
 }
-
-// stream_peer_tls.cpp
-
-/* Copyright (c) 2026-present Bland Logic LLC.                            */
-/* Copyright (c) 2014-2026 Godot Engine contributors (see AUTHORS.md).    */
-/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
-/*                                                                        */
-/* Permission is hereby granted, free of charge, to any person obtaining  */
-/* a copy of this software and associated documentation files (the        */
-/* "Software"), to deal in the Software without restriction, including    */
-/* without limitation the rights to use, copy, modify, merge, publish,    */
-/* distribute, sublicense, and/or sell copies of the Software, and to     */
-/* permit persons to whom the Software is furnished to do so, subject to  */
-/* the following conditions:                                              */
-/*                                                                        */
-/* The above copyright notice and this permission notice shall be         */
-/* included in all copies or substantial portions of the Software.        */
-/*                                                                        */
-/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
-/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
-/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
-/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
-/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
-/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
-/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
-/**************************************************************************/
 
 #include "core/version_generated.gen.h"
 
 #ifndef MODULE_MBEDTLS_ENABLED
 
-void StreamPeerTLS::poll() {}
-Error StreamPeerTLS::accept_stream(Ref<StreamPeer> p_base, Ref<TLSOptions> p_options)
+void StreamPeer::poll_tls() {}
+Error StreamPeer::accept_stream(Ref<StreamPeer> p_base, Ref<TLSOptions> p_options)
 {
 	return ERR_UNAVAILABLE;
 }
-Error StreamPeerTLS::connect_to_stream(
+Error StreamPeer::connect_to_stream(
 	Ref<StreamPeer> p_base, const String& p_common_name, Ref<TLSOptions> p_options)
 {
 	return ERR_UNAVAILABLE;
 }
-StreamPeerTLS::Status StreamPeerTLS::get_status() const { return STATUS_DISCONNECTED; }
-Ref<StreamPeer> StreamPeerTLS::get_stream() const { return Ref<StreamPeer>(); }
-void StreamPeerTLS::disconnect_from_stream() {}
+StreamPeer::TlsStatus StreamPeer::get_tls_status() const { return TLS_STATUS_DISCONNECTED; }
+Ref<StreamPeer> StreamPeer::get_stream() const { return Ref<StreamPeer>(); }
+void StreamPeer::disconnect_from_stream() {}
 
-Error StreamPeerTLS::put_data(const uint8_t* p_data, int p_bytes) { return ERR_UNAVAILABLE; }
-Error StreamPeerTLS::put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
+Error StreamPeer::_tls_put_data(const uint8_t* p_data, int p_bytes) { return ERR_UNAVAILABLE; }
+Error StreamPeer::_tls_put_partial_data(const uint8_t* p_data, int p_bytes, int& r_sent)
 {
 	r_sent = 0;
 	return ERR_UNAVAILABLE;
 }
-Error StreamPeerTLS::get_data(uint8_t* p_buffer, int p_bytes) { return ERR_UNAVAILABLE; }
-Error StreamPeerTLS::get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
+Error StreamPeer::_tls_get_data(uint8_t* p_buffer, int p_bytes) { return ERR_UNAVAILABLE; }
+Error StreamPeer::_tls_get_partial_data(uint8_t* p_buffer, int p_bytes, int& r_received)
 {
 	r_received = 0;
 	return ERR_UNAVAILABLE;
 }
-int StreamPeerTLS::get_available_bytes() const { return 0; }
+int StreamPeer::_tls_get_available_bytes() const { return 0; }
 
-StreamPeerTLS* StreamPeerTLS::create(bool p_notify_postinitialize) { return nullptr; }
-bool StreamPeerTLS::is_available() { return false; }
+StreamPeer* StreamPeer::create_tls(bool p_notify_postinitialize) { return nullptr; }
+bool StreamPeer::is_tls_available() { return false; }
 
-StreamPeerTLS::StreamPeerTLS() {}
-StreamPeerTLS::~StreamPeerTLS() {}
+void StreamPeer::_tls_init() {}
+void StreamPeer::_tls_free() {}
 
 #endif // !MODULE_MBEDTLS_ENABLED
 
@@ -6231,7 +6185,7 @@ Error SocketServer::listen(uint16_t p_port, const IPAddress& p_bind_address)
 	ERR_FAIL_COND_V(
 		!p_bind_address.is_valid() && !p_bind_address.is_wildcard(), ERR_INVALID_PARAMETER);
 
-	domain = StreamPeerSocket::DOMAIN_TCP;
+	domain = StreamPeer::DOMAIN_TCP;
 	IP::Type ip_type = IP::TYPE_ANY;
 
 	// If the bind address is valid use its type as the socket type
@@ -6254,7 +6208,7 @@ Error SocketServer::listen_path(const String& p_path)
 	ERR_FAIL_COND_V(_sock->is_open(), ERR_ALREADY_IN_USE);
 	ERR_FAIL_COND_V(p_path.is_empty(), ERR_INVALID_PARAMETER);
 
-	domain = StreamPeerSocket::DOMAIN_UDS;
+	domain = StreamPeer::DOMAIN_UDS;
 	IP::Type ip_type = IP::TYPE_NONE;
 	Error err = _sock->open(NetSocket::Family::UNIX, NetSocket::TYPE_NONE, ip_type);
 	ERR_FAIL_COND_V(err != OK, ERR_CANT_CREATE);
@@ -6288,9 +6242,9 @@ bool SocketServer::is_connection_available() const
 	return (err == OK);
 }
 
-Ref<StreamPeerSocket> SocketServer::take_connection()
+Ref<StreamPeer> SocketServer::take_connection()
 {
-	Ref<StreamPeerSocket> conn;
+	Ref<StreamPeer> conn;
 	if (!is_connection_available()) {
 		return conn;
 	}
@@ -6301,7 +6255,7 @@ Ref<StreamPeerSocket> SocketServer::take_connection()
 		return conn;
 	}
 
-	conn.instantiate(domain);
+	conn.instantiate(StreamPeer::KIND_SOCKET, domain);
 	conn->accept_socket(ns, addr);
 	return conn;
 }
@@ -6416,7 +6370,7 @@ Error HTTPClient::connect_to_host(const String& p_host, int p_port, Ref<TLSOptio
 	}
 
 	ERR_FAIL_COND_V(tls_options.is_valid() && tls_options->is_server(), ERR_INVALID_PARAMETER);
-	ERR_FAIL_COND_V_MSG(tls_options.is_valid() && !StreamPeerTLS::is_available(), ERR_UNAVAILABLE,
+	ERR_FAIL_COND_V_MSG(tls_options.is_valid() && !StreamPeer::is_tls_available(), ERR_UNAVAILABLE,
 		"HTTPS is not available in this build.");
 	ERR_FAIL_COND_V(conn_host.length() < HOST_MIN_LEN, ERR_INVALID_PARAMETER);
 
@@ -6602,7 +6556,7 @@ Error HTTPClient::get_response_headers(List<String>* r_response)
 
 void HTTPClient::close()
 {
-	if (tcp_connection->get_status() != StreamPeerSocket::STATUS_NONE) {
+	if (tcp_connection->get_socket_status() != StreamPeer::SOCKET_STATUS_NONE) {
 		tcp_connection->disconnect_from_host();
 	}
 
@@ -6663,12 +6617,12 @@ Error HTTPClient::poll()
 		}
 	} break;
 	case STATUS_CONNECTING: {
-		StreamPeerSocket::Status s = tcp_connection->get_status();
+		StreamPeer::SocketStatus s = tcp_connection->get_socket_status();
 		switch (s) {
-		case StreamPeerSocket::STATUS_CONNECTING: {
+		case StreamPeer::SOCKET_STATUS_CONNECTING: {
 			return OK;
 		} break;
-		case StreamPeerSocket::STATUS_CONNECTED: {
+		case StreamPeer::SOCKET_STATUS_CONNECTED: {
 			if (tls_options.is_valid() && proxy_client.is_valid()) {
 				Error err = proxy_client->poll();
 				if (err == ERR_UNCONFIGURED) {
@@ -6714,10 +6668,10 @@ Error HTTPClient::poll()
 				}
 			}
 			else if (tls_options.is_valid()) {
-				Ref<StreamPeerTLS> tls_conn;
+				Ref<StreamPeer> tls_conn;
 				if (!handshaking) {
-					// Connect the StreamPeerTLS and start handshaking.
-					tls_conn = Ref<StreamPeerTLS>(StreamPeerTLS::create());
+					// Connect the TLS StreamPeer and start handshaking.
+					tls_conn = Ref<StreamPeer>(StreamPeer::create_tls());
 					Error err = tls_conn->connect_to_stream(tcp_connection, conn_host, tls_options);
 					if (err != OK) {
 						close();
@@ -6728,39 +6682,33 @@ Error HTTPClient::poll()
 					handshaking = true;
 				}
 				else {
-					// We are already handshaking, which means we can use your already active TLS
-					// connection.
-					tls_conn = static_cast<Ref<StreamPeerTLS>>(connection);
-					if (tls_conn.is_null()) {
+					if (connection.is_null() || connection->get_kind() != StreamPeer::KIND_TLS) {
 						close();
 						status = STATUS_TLS_HANDSHAKE_ERROR;
 						return ERR_CANT_CONNECT;
 					}
-
-					tls_conn->poll(); // Try to finish the handshake.
+					tls_conn = connection;
+					tls_conn->poll_tls();
 				}
 
-				if (tls_conn->get_status() == StreamPeerTLS::STATUS_CONNECTED) {
-					// Handshake has been successful.
+				if (tls_conn->get_tls_status() == StreamPeer::TLS_STATUS_CONNECTED) {
 					handshaking = false;
 					status = STATUS_CONNECTED;
 					return OK;
 				}
-				else if (tls_conn->get_status() != StreamPeerTLS::STATUS_HANDSHAKING) {
-					// Handshake has failed.
+				else if (tls_conn->get_tls_status() != StreamPeer::TLS_STATUS_HANDSHAKING) {
 					close();
 					status = STATUS_TLS_HANDSHAKE_ERROR;
 					return ERR_CANT_CONNECT;
 				}
-				// ... we will need to poll more for handshake to finish.
 			}
 			else {
 				status = STATUS_CONNECTED;
 			}
 			return OK;
 		} break;
-		case StreamPeerSocket::STATUS_ERROR:
-		case StreamPeerSocket::STATUS_NONE: {
+		case StreamPeer::SOCKET_STATUS_ERROR:
+		case StreamPeer::SOCKET_STATUS_NONE: {
 			Error err = ERR_CANT_CONNECT;
 			close();
 			status = STATUS_CANT_CONNECT;
@@ -6770,16 +6718,19 @@ Error HTTPClient::poll()
 	} break;
 	case STATUS_BODY:
 	case STATUS_CONNECTED: {
-		// Check if we are still connected.
 		if (tls_options.is_valid()) {
-			Ref<StreamPeerTLS> tmp = connection;
-			tmp->poll();
-			if (tmp->get_status() != StreamPeerTLS::STATUS_CONNECTED) {
+			Ref<StreamPeer> tmp = connection;
+			if (tmp.is_null() || tmp->get_kind() != StreamPeer::KIND_TLS) {
+				status = STATUS_CONNECTION_ERROR;
+				return ERR_CONNECTION_ERROR;
+			}
+			tmp->poll_tls();
+			if (tmp->get_tls_status() != StreamPeer::TLS_STATUS_CONNECTED) {
 				status = STATUS_CONNECTION_ERROR;
 				return ERR_CONNECTION_ERROR;
 			}
 		}
-		else if (tcp_connection->get_status() != StreamPeerSocket::STATUS_CONNECTED) {
+		else if (tcp_connection->get_socket_status() != StreamPeer::SOCKET_STATUS_CONNECTED) {
 			status = STATUS_CONNECTION_ERROR;
 			return ERR_CONNECTION_ERROR;
 		}
@@ -7154,8 +7105,8 @@ void HTTPClient::set_https_proxy(const String& p_host, int p_port)
 
 HTTPClient::HTTPClient()
 {
-	tcp_connection.instantiate();
-	request_buffer.instantiate();
+	tcp_connection.instantiate(StreamPeer::KIND_SOCKET);
+	request_buffer.instantiate(StreamPeer::KIND_BUFFER);
 }
 
 HTTPClient::~HTTPClient() {}
@@ -7890,8 +7841,8 @@ Error RemoteFilesystemClient::_synchronize_with_server(const String &p_host, int
 		cache_path = dir->get_current_dir();
 	}
 
-	Ref<StreamPeerSocket> tcp_client;
-	tcp_client.instantiate();
+	Ref<StreamPeer> tcp_client;
+	tcp_client.instantiate(StreamPeer::KIND_SOCKET);
 
 	IPAddress ip = p_host.is_valid_ip_address() ? IPAddress(p_host) : IP::resolve_hostname(p_host);
 	ERR_FAIL_COND_V_MSG(!ip.is_valid(), ERR_INVALID_PARAMETER, vformat("Unable to resolve remote filesystem server hostname: '%s'.", p_host));
@@ -7899,12 +7850,12 @@ Error RemoteFilesystemClient::_synchronize_with_server(const String &p_host, int
 	Error err = tcp_client->connect_to_host(ip, p_port);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Unable to open connection to remote file server (%s, port %d) failed.", String(p_host), p_port));
 
-	while (tcp_client->get_status() == StreamPeerSocket::STATUS_CONNECTING) {
+	while (tcp_client->get_socket_status() == StreamPeer::SOCKET_STATUS_CONNECTING) {
 		tcp_client->poll();
 		OS::delay_usec(100);
 	}
 
-	if (tcp_client->get_status() != StreamPeerSocket::STATUS_CONNECTED) {
+	if (tcp_client->get_socket_status() != StreamPeer::SOCKET_STATUS_CONNECTED) {
 		ERR_FAIL_V_MSG(ERR_CANT_CONNECT, vformat("Connection to remote file server (%s, port %d) failed.", String(p_host), p_port));
 	}
 
@@ -7978,11 +7929,11 @@ Error RemoteFilesystemClient::_synchronize_with_server(const String &p_host, int
 	}
 
 	tcp_client->poll();
-	ERR_FAIL_COND_V_MSG(tcp_client->get_status() != StreamPeerSocket::STATUS_CONNECTED, ERR_CONNECTION_ERROR, "Remote filesystem server disconnected after sending header.");
+	ERR_FAIL_COND_V_MSG(tcp_client->get_socket_status() != StreamPeer::SOCKET_STATUS_CONNECTED, ERR_CONNECTION_ERROR, "Remote filesystem server disconnected after sending header.");
 
 	uint32_t file_count = tcp_client->get_u32();
 
-	ERR_FAIL_COND_V_MSG(tcp_client->get_status() != StreamPeerSocket::STATUS_CONNECTED, ERR_CONNECTION_ERROR, "Remote filesystem server disconnected while waiting for file list");
+	ERR_FAIL_COND_V_MSG(tcp_client->get_socket_status() != StreamPeer::SOCKET_STATUS_CONNECTED, ERR_CONNECTION_ERROR, "Remote filesystem server disconnected while waiting for file list");
 
 	LocalVector<uint8_t> file_buffer;
 
@@ -7993,7 +7944,7 @@ Error RemoteFilesystemClient::_synchronize_with_server(const String &p_host, int
 		String file = tcp_client->get_utf8_string();
 		ERR_FAIL_COND_V_MSG(file == String(), ERR_CONNECTION_ERROR, "Invalid file name received from remote filesystem.");
 		uint64_t server_modified_time = tcp_client->get_u64();
-		ERR_FAIL_COND_V_MSG(tcp_client->get_status() != StreamPeerSocket::STATUS_CONNECTED, ERR_CONNECTION_ERROR, "Remote filesystem server disconnected while waiting for file info.");
+		ERR_FAIL_COND_V_MSG(tcp_client->get_socket_status() != StreamPeer::SOCKET_STATUS_CONNECTED, ERR_CONNECTION_ERROR, "Remote filesystem server disconnected while waiting for file info.");
 
 		FileCache fc;
 		fc.first = file;
@@ -8027,7 +7978,7 @@ Error RemoteFilesystemClient::_synchronize_with_server(const String &p_host, int
 			server_disconnected = true;
 		}
 
-		if (tcp_client->get_status() != StreamPeerSocket::STATUS_CONNECTED) {
+		if (tcp_client->get_socket_status() != StreamPeer::SOCKET_STATUS_CONNECTED) {
 			// Early disconnect, stop accepting files.
 			server_disconnected = true;
 		}

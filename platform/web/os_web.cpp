@@ -335,7 +335,7 @@ void OS::initialize() {
 	OS_Web::initialize();
 	Vector<Logger *> loggers;
 	loggers.push_back(memnew(Logger));
-	_set_logger(memnew(CompositeLogger(loggers)));
+	_set_logger(memnew(Logger(loggers)));
 	_initialized = true;
 }
 

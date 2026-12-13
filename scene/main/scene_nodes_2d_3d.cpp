@@ -6797,7 +6797,7 @@ void MultiplayerAPI::set_multiplayer_peer(const Ref<MultiplayerPeer>& p_peer)
 
 MultiplayerAPI::MultiplayerAPI()
 {
-	relay_buffer.instantiate();
+	relay_buffer.instantiate(StreamPeer::KIND_BUFFER);
 	set_multiplayer_peer(Ref<OfflineMultiplayerPeer>(memnew(OfflineMultiplayerPeer)));
 }
 
