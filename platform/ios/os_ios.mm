@@ -32,7 +32,7 @@
 // --- Inlined from platform/ios/os_ios.h ---
 #ifdef IOS_ENABLED
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 class OS_IOS final
 {
@@ -49,7 +49,7 @@ public:
 #endif // IOS_ENABLED
 
 // --- Folded from platform/ios/display_server_ios.h ---
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 class DisplayServerIOS final : public DisplayServerAppleEmbedded {
 
@@ -84,7 +84,7 @@ protected:
 @end
 
 // --- Folded from platform/ios/display_layer_ios.h ---
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 #if defined(GLES3_ENABLED)
 #import <OpenGLES/EAGLDrawable.h>
@@ -388,8 +388,8 @@ String OS::get_name() {
 
 
 
-#include "core/os/os.h"
-#include "servers/display/display_server.h"
+#include "core/os/os.hh"
+#include "servers/display/display_server.hh"
 
 #import <AudioToolbox/AudioServices.h>
 #import <GameController/GameController.h>
@@ -714,15 +714,15 @@ float DisplayServerIOS::_screen_current_edr_headroom() const {
 /**************************************************************************/
 
 // --- Inlined/Folded from platform/ios/godot_view_ios.h ---
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 @interface GDTViewIOS : GDTView
 
 @end
 
 
-#include "core/os/os.h"
-#include "core/typedefs.h"
+#include "core/os/os.hh"
+#include "core/typedefs.hh"
 
 @interface GDTViewIOS ()
 
@@ -814,10 +814,10 @@ GDTView *GDTViewCreate() {
 /**************************************************************************/
 
 
-#include "core/os/os.h"
+#include "core/os/os.hh"
 #include "core/profiling/profiling.h"
-#import "servers/display/display_server.h"
-#include "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
 
 #import <UIKit/UIKit.h>
 

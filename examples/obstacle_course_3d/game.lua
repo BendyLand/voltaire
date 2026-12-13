@@ -1,6 +1,6 @@
 -- Skyline Sprint 3D — Stage 1 Moving Platform Script (game.lua)
 --
--- Clean example of layering Lua gameplay scripting onto a C++ GameModule (game.cpp):
+-- Clean example of layering Lua gameplay scripting onto a C++ GameModule (game.cc):
 --   - Attaches smooth lateral motion and passenger carry to the middle Stage 1
 --     stepping platform ("StepPlatformB") without recompiling C++.
 --   - Supports live F6 hot-reloading (`on_reload`) so designers can tweak

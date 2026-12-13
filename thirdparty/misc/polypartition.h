@@ -24,9 +24,9 @@
 #ifndef POLYPARTITION_H
 #define POLYPARTITION_H
 
-#include "core/math/vector2.h"
-#include "core/templates/list.h"
-#include "core/templates/rb_set.h"
+#include "core/math/vector2.hh"
+#include "core/templates/list.hh"
+#include "core/templates/rb_set.hh"
 
 typedef double tppl_float;
 

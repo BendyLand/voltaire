@@ -21,8 +21,8 @@ for %%A in (x86_64 arm64 x86_32 arm32) do for %%C in (editor debug template_debu
 )
 if not exist "%SCRIPT_DIR%\bin" mkdir "%SCRIPT_DIR%\bin"
 set "SRCS="
-for %%F in ("%SCRIPT_DIR%\*.cpp") do set "SRCS=!SRCS! "%%~fF""
-if exist "%SCRIPT_DIR%\src" for /r "%SCRIPT_DIR%\src" %%F in (*.cpp) do set "SRCS=!SRCS! "%%~fF""
+for %%F in ("%SCRIPT_DIR%\*.cc" "%SCRIPT_DIR%\*.cpp") do set "SRCS=!SRCS! "%%~fF""
+if exist "%SCRIPT_DIR%\src" for /r "%SCRIPT_DIR%\src" %%F in (*.cc *.cpp) do set "SRCS=!SRCS! "%%~fF""
 if "!SRCS!"=="" (echo No C++ sources found in %SCRIPT_DIR%. & exit /b 0)
 where g++ >nul 2>&1 && (g++ -std=gnu++17 -O2 -g0 -w -fno-exceptions -DNDEBUG -DTOOLS_ENABLED -DDEBUG_ENABLED -DVOLTAIRE_BUILD -DVOLTAIRE_GAME_MODULE -DWINDOWS_ENABLED -I"%ROOT_DIR%" -I"%ROOT_DIR%\platform\windows" -I"%SCRIPT_DIR%" -shared !SRCS! -o "%SCRIPT_DIR%\bin\game.dll" & exit /b !ERRORLEVEL!)
 where clang++ >nul 2>&1 && (clang++ -std=gnu++17 -O2 -g0 -w -fno-exceptions -DNDEBUG -DTOOLS_ENABLED -DDEBUG_ENABLED -DVOLTAIRE_BUILD -DVOLTAIRE_GAME_MODULE -DWINDOWS_ENABLED -I"%ROOT_DIR%" -I"%ROOT_DIR%\platform\windows" -I"%SCRIPT_DIR%" -shared !SRCS! -o "%SCRIPT_DIR%\bin\game.dll" & exit /b !ERRORLEVEL!)

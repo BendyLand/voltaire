@@ -32,7 +32,7 @@
 // --- Inlined from platform/visionos/os_visionos.h ---
 #ifdef VISIONOS_ENABLED
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 class OS_VisionOS final
 {
@@ -49,7 +49,7 @@ public:
 #endif // VISIONOS_ENABLED
 
 // --- Folded from platform/visionos/display_server_visionos.h ---
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 class DisplayServerVisionOS : public DisplayServerAppleEmbedded {
 
@@ -75,7 +75,7 @@ protected:
 };
 
 // --- Folded from platform/visionos/display_layer_visionos.h ---
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 @interface GDTMetalLayer : CAMetalLayer <GDTDisplayLayer>
 @end
@@ -265,14 +265,14 @@ float DisplayServerVisionOS::_screen_current_edr_headroom() const {
 /**************************************************************************/
 
 // --- Inlined/Folded from platform/visionos/godot_view_visionos.h ---
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 @interface GDTViewVisionOS : GDTView
 
 @end
 
 
-#include "core/typedefs.h"
+#include "core/typedefs.hh"
 
 #import <GameController/GameController.h>
 
@@ -351,10 +351,10 @@ GDTView *GDTViewCreate() {
 /**************************************************************************/
 
 
-#include "core/os/os.h"
+#include "core/os/os.hh"
 #include "core/profiling/profiling.h"
-#import "servers/display/display_server.h"
-#include "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
 
 #import <UIKit/UIKit.h>
 

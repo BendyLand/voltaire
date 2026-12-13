@@ -29,9 +29,9 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "core/io/file_access.h"
-#include "core/os/memory.h"
-#include "core/typedefs.h"
+#include "core/io/file_access.hh"
+#include "core/os/memory.hh"
+#include "core/typedefs.hh"
 
 typedef struct {
 	void *user_data;

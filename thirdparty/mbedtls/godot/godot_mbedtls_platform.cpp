@@ -32,10 +32,10 @@
 #include <mbedtls/build_info.h>
 #include <mbedtls/threading.h>
 #include <tf-psa-crypto/build_info.h>
-#include "core/os/condition_variable.h"
-#include "core/os/memory.h"
-#include "core/os/mutex.h"
-#include "core/os/os.h"
+#include "core/os/condition_variable.hh"
+#include "core/os/memory.hh"
+#include "core/os/mutex.hh"
+#include "core/os/os.hh"
 
 extern "C"
 {

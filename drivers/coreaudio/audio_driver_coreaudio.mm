@@ -29,13 +29,13 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #ifdef COREAUDIO_ENABLED
 
-#include "core/os/os.h"
-#include "core/io/ip.h"
-#include "core/os/os.h"
+#include "core/os/os.hh"
+#include "core/io/ip.hh"
+#include "core/os/os.hh"
 
 #define kOutputBus 0
 #define kInputBus 1
@@ -758,9 +758,9 @@ AudioDriverCoreAudio::AudioDriverCoreAudio() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#import "core/string/ustring.h"
+#import "core/string/ustring.hh"
 
 #import <CoreFoundation/CFString.h>
 
@@ -849,10 +849,10 @@ String to_string(NSString *p_str) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
-#include "core/os/memory.h"
-#include "core/string/ustring.h"
+#include "core/os/memory.hh"
+#include "core/string/ustring.hh"
 
 #include <cstdio> // For vsnprintf.
 
@@ -886,10 +886,10 @@ String to_string(NSString *p_str) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "core/os/mutex.h"
+#include "core/os/mutex.hh"
 
-#include "core/typedefs.h"
-#include "core/string/ustring.h"
+#include "core/typedefs.hh"
+#include "core/string/ustring.hh"
 
 SafeNumeric<uint64_t> Thread::id_counter(1); // The first value after .increment() is 2, hence by default the main thread ID should be 1.
 thread_local Thread::ID Thread::caller_id = Thread::id_counter.increment();
@@ -1042,9 +1042,9 @@ Thread::~Thread() {
 ///@TODO this is a near duplicate of CameraIOS, we should find a way to combine those to minimize code duplication!!!!
 // If you fix something here, make sure you fix it there as well!
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 #import <AVFoundation/AVFoundation.h>
 #ifdef IOS_ENABLED

@@ -19,7 +19,7 @@
 #ifndef OK_COLOR_SHADER_H
 #define OK_COLOR_SHADER_H
 
-#include "core/string/ustring.h"
+#include "core/string/ustring.hh"
 
 static String OK_COLOR_SHADER = R"(shader_type canvas_item;
 

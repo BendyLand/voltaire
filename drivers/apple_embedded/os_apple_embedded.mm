@@ -29,20 +29,20 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #ifdef APPLE_EMBEDDED_ENABLED
 
-#include "core/os/os.h"
-#include "core/io/net_socket.h"
-#include "core/io/file_access.h"
-#include "core/os/os.h"
+#include "core/os/os.hh"
+#include "core/io/net_socket.hh"
+#include "core/io/file_access.hh"
+#include "core/os/os.hh"
 #include "core/profiling/profiling.h"
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 #ifdef SDL_ENABLED
-#include "core/os/os.h"
+#include "core/os/os.hh"
 #endif
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 #import <AVFoundation/AVFAudio.h>
 #import <AudioToolbox/AudioServices.h>
@@ -54,7 +54,7 @@
 #include <iterator>
 
 #if defined(RD_ENABLED)
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 #import <QuartzCore/CAMetalLayer.h>
 
@@ -1037,11 +1037,11 @@ bool OS::_test_create_rendering_device_and_gl(const String &p_display_driver) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "core/os/os.h"
-#import "servers/display/display_server.h"
-#include "servers/display/display_server.h"
+#include "core/os/os.hh"
+#import "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
 
 #import <AVFoundation/AVFoundation.h>
 #import <AudioToolbox/AudioServices.h>
@@ -1234,10 +1234,10 @@ static GDTViewController *mainViewController = nil;
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #include "core/object/class_db.h"
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #import <CoreHaptics/CoreHaptics.h>
 #import <UIKit/UIKit.h>
@@ -1434,10 +1434,10 @@ AppleEmbedded::AppleEmbedded() {}
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "core/typedefs.h"
-#import "servers/display/display_server.h"
+#include "core/typedefs.hh"
+#import "servers/display/display_server.hh"
 
 @implementation GDTApplicationDelegate
 
@@ -1984,7 +1984,7 @@ GODOT_CLANG_WARNING_POP
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "core/string/ustring.h"
+#include "core/string/ustring.hh"
 
 #import <UIKit/UIKit.h>
 #include <unistd.h>
@@ -2065,9 +2065,9 @@ int process_args(int p_argc, char **p_args, char **r_args) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 @implementation GDTTTS
 
@@ -2232,13 +2232,13 @@ int process_args(int p_argc, char **p_args, char **r_args) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "core/os/os.h"
-#include "core/io/net_socket.h"
-#include "core/os/os.h"
-#import "servers/display/display_server.h"
-#include "servers/display/display_server.h"
+#include "core/os/os.hh"
+#include "core/io/net_socket.hh"
+#include "core/os/os.hh"
+#import "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
 
 #import <GameController/GameController.h>
 
@@ -3199,10 +3199,10 @@ void DisplayServerAppleEmbedded::set_icon(const Ref<Image> &p_icon) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "core/os/os.h"
-#import "servers/display/display_server.h"
+#include "core/os/os.hh"
+#import "servers/display/display_server.hh"
 
 @interface GDTKeyboardInputView () <UITextViewDelegate>
 
@@ -3398,11 +3398,11 @@ void DisplayServerAppleEmbedded::set_icon(const Ref<Image> &p_icon) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "core/os/os.h"
-#include "core/string/ustring.h"
-#import "servers/display/display_server.h"
+#include "core/os/os.hh"
+#include "core/string/ustring.hh"
+#import "servers/display/display_server.hh"
 
 #import <CoreMotion/CoreMotion.h>
 
@@ -3865,11 +3865,11 @@ static const float earth_gravity = 9.80665;
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "core/os/os.h"
-#import "servers/display/display_server.h"
-#include "servers/display/display_server.h"
+#include "core/os/os.hh"
+#import "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
 
 #import <AVFoundation/AVFoundation.h>
 #import <GameController/GameController.h>
@@ -4243,11 +4243,11 @@ static const float earth_gravity = 9.80665;
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "core/os/os.h"
-#import "servers/display/display_server.h"
-#include "servers/display/display_server.h"
+#include "core/os/os.hh"
+#import "servers/display/display_server.hh"
+#include "servers/display/display_server.hh"
 
 #import <AudioToolbox/AudioServices.h>
 #import <CoreMotion/CoreMotion.h>
@@ -4335,9 +4335,9 @@ static const float earth_gravity = 9.80665;
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "core/io/ip.h"
+#include "core/io/ip.hh"
 
 HashMap<CFIndex, Key> keyusage_map;
 HashMap<CFIndex, KeyLocation> location_map;
@@ -4536,7 +4536,7 @@ KeyLocation KeyMappingAppleEmbedded::key_location(CFIndex p_keycode) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #ifdef VULKAN_ENABLED
 

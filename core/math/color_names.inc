@@ -37,7 +37,7 @@
 // the old way leaked memory
 // this is not used as often as for more performance to make sense
 
-#include "core/math/vector2.h"
+#include "core/math/vector2.hh"
 
 using NamedColor = Pair<const char *, Color>;
 

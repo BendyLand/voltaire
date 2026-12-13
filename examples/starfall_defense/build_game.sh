@@ -40,7 +40,7 @@ case "${UNAME_S}" in
         OUT_LIB="${SCRIPT_DIR}/bin/libgame.so" ;;
 esac
 set --
-for SRC in "${SCRIPT_DIR}"/*.cpp "${SCRIPT_DIR}"/src/*.cpp "${SCRIPT_DIR}"/src/*/*.cpp; do
+for SRC in "${SCRIPT_DIR}"/*.cc "${SCRIPT_DIR}"/*.cpp "${SCRIPT_DIR}"/src/*.cc "${SCRIPT_DIR}"/src/*.cpp "${SCRIPT_DIR}"/src/*/*.cc "${SCRIPT_DIR}"/src/*/*.cpp; do
     [ -f "${SRC}" ] && set -- "$@" "${SRC}"
 done
 [ "$#" -eq 0 ] && { echo "No C++ sources found in ${SCRIPT_DIR}."; exit 0; }

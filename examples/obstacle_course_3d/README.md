@@ -1,6 +1,6 @@
 # Skyline Sprint 3D (`examples/obstacle_course_3d`)
 
-A 3D platformer obstacle course showcasing Voltaire Engine's **C++17 Game SDK** (`core/voltaire_game.h`) paired with live **Lua** prototyping (`game.lua`).
+A 3D platformer obstacle course showcasing Voltaire Engine's **C++17 Game SDK** (`core/voltaire_game.hh`) paired with live **Lua** prototyping (`game.lua`).
 
 ## Features Demonstrated
 
@@ -22,7 +22,7 @@ A 3D platformer obstacle course showcasing Voltaire Engine's **C++17 Game SDK** 
 ./bin/x86_64/editor/voltaire --path examples/obstacle_course_3d
 ./bin/x86_64/editor/voltaire --rendering-driver vulkan --path examples/obstacle_course_3d
 
-# Open in the Voltaire Editor (live 3D viewport preview + game.cpp / game.lua editing)
+# Open in the Voltaire Editor (live 3D viewport preview + game.cc / game.lua editing)
 ./bin/x86_64/editor/voltaire --editor --path examples/obstacle_course_3d
 ```
 

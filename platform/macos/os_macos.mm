@@ -29,24 +29,24 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
 #ifdef TOOLS_ENABLED
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 #endif
 
-#include "core/os/os.h"
-#include "core/io/net_socket.h"
-#include "core/os/os.h"
-#include "core/io/file_access.h"
-#include "core/os/os.h"
+#include "core/os/os.hh"
+#include "core/io/net_socket.hh"
+#include "core/os/os.hh"
+#include "core/io/file_access.hh"
+#include "core/os/os.hh"
 #include "core/profiling/profiling.h"
 #include "core/version_generated.gen.h"
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 #ifdef SDL_ENABLED
-#include "core/os/os.h"
+#include "core/os/os.hh"
 #endif
 
 #include <dlfcn.h>
@@ -1320,11 +1320,11 @@ void OS_MacOS::_run_embedded() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #ifdef COREMIDI_ENABLED
 
-#include "core/string/ustring.h"
+#include "core/string/ustring.hh"
 
 #import <CoreServices/CoreServices.h>
 
@@ -1461,14 +1461,14 @@ void MIDIDriverCoreMidi::close() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "core/os/os.h"
+#include "core/os/os.hh"
 #include "core/object/script_language.h"
-#include "core/os/os.h"
-#include "core/string/ustring.h"
-#include "core/typedefs.h"
-#include "servers/display/display_server.h"
+#include "core/os/os.hh"
+#include "core/string/ustring.hh"
+#include "core/typedefs.hh"
+#include "servers/display/display_server.hh"
 
 #include <unistd.h>
 
@@ -1480,7 +1480,7 @@ void MIDIDriverCoreMidi::close() {
 
 #ifdef CRASH_HANDLER_ENABLED
 // --- Inlined/Folded from platform/macos/stack_trace_macos.h ---
-#include "core/os/os.h"
+#include "core/os/os.hh"
 
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
@@ -1744,11 +1744,11 @@ void CrashHandler::initialize() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #if defined(UNIX_ENABLED)
 
-#include "core/os/os.h"
+#include "core/os/os.hh"
 
 #import <AppKit/NSWorkspace.h>
 #import <Foundation/Foundation.h>
@@ -1862,7 +1862,7 @@ bool DirAccessUnix::is_bundle(const String &p_file) const {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
 GodotApplication *GodotApp = nil;
@@ -2055,11 +2055,11 @@ GodotApplication *GodotApp = nil;
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
-#import "core/os/os.h"
-#import "servers/display/display_server.h"
+#import "core/os/os.hh"
+#import "servers/display/display_server.hh"
 
 #import <Carbon/Carbon.h>
 
@@ -2385,9 +2385,9 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 @implementation TTS_MacOS
 
@@ -2527,20 +2527,20 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 
 @end
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
-#include "core/os/os.h"
-#include "core/io/file_access.h"
-#include "core/io/net_socket.h"
-#include "servers/display/display_server.h"
+#include "core/os/os.hh"
+#include "core/io/file_access.hh"
+#include "core/io/net_socket.hh"
+#include "servers/display/display_server.hh"
 #include "core/object/callable_mp.h"
-#include "core/os/os.h"
-#include "core/io/net_socket.h"
-#include "servers/display/display_server.h"
+#include "core/os/os.hh"
+#include "core/io/net_socket.hh"
+#include "servers/display/display_server.hh"
 
 #ifdef TOOLS_ENABLED
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #import "editor/embedded_process_macos.h"
 #endif
@@ -2550,28 +2550,28 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 
 #if defined(GLES3_ENABLED)
 #if defined(ANGLE_ENABLED)
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 #import <EGL/eglext_angle.h>
 #endif
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 #endif
 
 #if defined(RD_ENABLED)
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 #if defined(VULKAN_ENABLED)
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 #endif
 #if defined(METAL_ENABLED)
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 #endif
 #endif // RD_ENABLED
 
 // Keep Quartz after rendering includes, as it includes system GL.h
 // which clashes with GLAD.
 #ifdef TOOLS_ENABLED
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 #endif
 
 #include <AppKit/AppKit.h>
@@ -2610,10 +2610,10 @@ constexpr static NSEventModifierFlags FLAGS = NSEventModifierFlagCommand | NSEve
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "core/string/ustring.h"
-#include "core/io/ip.h"
+#include "core/string/ustring.hh"
+#include "core/io/ip.hh"
 
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
@@ -3053,7 +3053,7 @@ unsigned int KeyMappingMacOS::keycode_get_native_mask(Key p_keycode) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
 @implementation GodotMenuDelegate
@@ -3173,7 +3173,7 @@ unsigned int KeyMappingMacOS::keycode_get_native_mask(Key p_keycode) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 @implementation GodotMenuItem
 
@@ -3225,7 +3225,7 @@ unsigned int KeyMappingMacOS::keycode_get_native_mask(Key p_keycode) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 @implementation GodotOpenSaveDelegate
 
@@ -3565,11 +3565,11 @@ unsigned int KeyMappingMacOS::keycode_get_native_mask(Key p_keycode) {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
 #include "core/object/callable_mp.h"
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 void NativeMenuMacOS::_register_system_menus(NSMenu *p_main_menu, NSMenu *p_application_menu, NSMenu *p_window_menu, NSMenu *p_help_menu, NSMenu *p_dock_menu) {
 	{
@@ -5123,7 +5123,7 @@ NativeMenuMacOS::~NativeMenuMacOS() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #ifdef VULKAN_ENABLED
 
@@ -5183,11 +5183,11 @@ RenderingContextDriver::SurfaceID RenderingContextDriverVulkan::surface_create(c
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #if defined(MACOS_ENABLED) && defined(GLES3_ENABLED)
 
-#include "core/os/os.h"
+#include "core/os/os.hh"
 
 #include <dlfcn.h>
 
@@ -5393,7 +5393,7 @@ GODOT_CLANG_WARNING_POP
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 @implementation GodotProgressView
 
@@ -5490,34 +5490,34 @@ GODOT_CLANG_WARNING_POP
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
-#import "core/os/os.h"
-#import "core/io/net_socket.h"
-#import "core/os/os.h"
-#import "servers/display/display_server.h"
+#import "core/os/os.hh"
+#import "core/io/net_socket.hh"
+#import "core/os/os.hh"
+#import "servers/display/display_server.hh"
 
 #if defined(GLES3_ENABLED)
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
 #endif
 
 #if defined(RD_ENABLED)
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #if defined(VULKAN_ENABLED)
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 #endif // VULKAN_ENABLED
 #if defined(METAL_ENABLED)
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 #endif
 #endif // RD_ENABLED
 
 // Keep Quartz after rendering includes, as it includes system GL.h
 // which clashes with GLAD.
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 DisplayServerMacOSEmbedded::DisplayServerMacOSEmbedded(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, Error &r_error) {
 	EmbeddedDebugger::initialize(this);
@@ -6312,11 +6312,11 @@ Error macos_embedded_state_deserialize(DisplayServerMacOSEmbeddedState &r_state,
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 
 #include "core/debugger/engine_debugger.h"
-#include "core/os/os.h"
+#include "core/os/os.hh"
 
 void EmbeddedDebugger::initialize(DisplayServerMacOSEmbedded* p_ds)
 {
@@ -6521,11 +6521,11 @@ Error EmbeddedDebugger::parse_message(
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #if defined(MACOS_ENABLED) && defined(GLES3_ENABLED)
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
 #import <QuartzCore/QuartzCore.h>
@@ -6859,7 +6859,7 @@ GODOT_CLANG_WARNING_POP
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #if defined(MACOS_ENABLED) && defined(GLES3_ENABLED)
 
@@ -6875,9 +6875,9 @@ GODOT_CLANG_WARNING_POP
 
 // === Merged from platform/macos/godot_main_macos.mm & libgodot_macos.mm ===
 #if !defined(LIBGODOT_ENABLED)
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 #if defined(ASAN_ENABLED)
 #include <sys/resource.h>
@@ -6986,9 +6986,9 @@ __attribute__((visibility("default"))) int main(int argc, char **argv) {
 	return exit_code;
 }
 #else
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 static OS_MacOS *os = nullptr;
 

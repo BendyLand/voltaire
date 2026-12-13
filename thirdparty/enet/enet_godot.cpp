@@ -34,11 +34,11 @@
  @brief ENet Godot specific functions
 */
 
-#include "core/io/ip.h"
-#include "core/io/net_socket.h"
-#include "core/io/packet_peer_dtls.h"
-#include "core/io/packet_peer_udp.h"
-#include "core/os/os.h"
+#include "core/io/ip.hh"
+#include "core/io/net_socket.hh"
+#include "core/io/packet_peer_dtls.hh"
+#include "core/io/packet_peer_udp.hh"
+#include "core/os/os.hh"
 
 // This must be last for windows to compile (tested with MinGW)
 #include "enet/enet.h"

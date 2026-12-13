@@ -14,9 +14,9 @@ Games can target desktop platforms (**Linux / \*BSD**, **Windows**, **macOS**), 
 
 ### Polyglot Native Gameplay Architecture
 - **Pure C99 Gameplay ABI (`core/voltaire_c.h`)**: Write native gameplay modules (`bin/libgame.so`, `bin/libgame.dylib`, `bin/game.dll`, `bin/game.wasm`) in **C, Rust, Odin, Zig, C3, Nim, C++**, or any language that compiles to a C-compatible shared library. Dynamic runtime symbol resolution via `VltrGetProcAddress` eliminates link-time engine dependencies across platforms.
-- **Single-Header C++17 Game SDK (`core/voltaire_game.h`)**: Direct access to Voltaire's scene tree, rendering, input, and physics internals, accelerated by cached precompiled SDK headers (`.gch` / `.pch`).
+- **Single-Header C++17 Game SDK (`core/voltaire_game.hh`)**: Direct access to Voltaire's scene tree, rendering, input, and physics internals, accelerated by cached precompiled SDK headers (`.gch` / `.pch`).
 - **Embedded Lua Prototyping (`game.lua` / `*.lua`)**: Built-in Lua scripting layer for rapid iteration, procedural motion, and live runtime tuning alongside native modules.
-- **One-Command Game Builder (`--build-game` / `F7`)**: Automatically detects and compiles Rust (`Cargo.toml` / `.rs`), Odin (`.odin`), Zig (`build.zig` / `.zig`), C3 (`.c3`), Nim (`.nim`), C (`.c`), and C++ (`.cpp`) projects with hot-reload copy isolation.
+- **One-Command Game Builder (`--build-game` / `F7`)**: Automatically detects and compiles Rust (`Cargo.toml` / `.rs`), Odin (`.odin`), Zig (`build.zig` / `.zig`), C3 (`.c3`), Nim (`.nim`), C (`.c`), and C++ (`.cc` / `.cpp`) projects with hot-reload copy isolation.
 
 ### 2D & 3D Rendering, Physics & Audio
 - **Dual Rendering Backends**: Clustered Forward+ **Vulkan** (`RenderingDevice`, plus **Direct3D 12** on Windows and **Metal** on Apple platforms) and **OpenGL 3.3 / GLES3** with unified PBR material UBOs, sRGB-linear parity, directional/positional shadows, and dynamic lighting.
@@ -40,7 +40,7 @@ Games can target desktop platforms (**Linux / \*BSD**, **Windows**, **macOS**), 
 | [`examples/rust_reactor_3d`](examples/rust_reactor_3d) | **Rust** (`cdylib`, C ABI) | *Aether Reactor 3D* — Zero-dependency pure Rust 3D platformer & Jolt physics arena with moving kinetic bridges, laser sweepers, magnetic dash shockwaves, autonomous AI, and a 2D tactical mini-radar. |
 | [`examples/obstacle_course_3d`](examples/obstacle_course_3d) | **C++17 + Lua** | *Skyline Sprint 3D* — 3D obstacle course showcasing Forward+/GLES3 lighting, Jolt character & rigid-body crates, checkpoints, and live `game.lua` platform motion scripting. |
 | [`examples/c_abi_demo`](examples/c_abi_demo) | **C99** (`voltaire_c.h`) | *Aether Foundry* — Pure C gameplay module (`-std=gnu11`) demonstrating `core/voltaire_c.h`, plus starter templates for Odin, Zig, and Rust. |
-| [`examples/starfall_defense`](examples/starfall_defense) | **C++17** (`voltaire_game.h`) | *Starfall Defense* — 2D arcade defense showcase with procedural sprites, 2D/3D physics queries, `.vscript` behaviors, and an autonomous AI pilot. |
+| [`examples/starfall_defense`](examples/starfall_defense) | **C++17** (`voltaire_game.hh`) | *Starfall Defense* — 2D arcade defense showcase with procedural sprites, 2D/3D physics queries, `.vscript` behaviors, and an autonomous AI pilot. |
 
 Build and run any example directly from the engine binary:
 

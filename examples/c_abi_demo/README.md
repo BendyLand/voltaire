@@ -15,7 +15,7 @@ void vltr_game_shutdown(void);                // optional
 
 `voltaire --build-game <project_dir>` (and the Editor **Build (`F7`)** button) auto-detects:
 - **C** (`game.c`, `src/*.c`) -> compiled directly with `gcc` / `clang` / `cl /TC` (`-std=gnu11`)
-- **C++** (`game.cpp`, `src/*.cpp`) -> compiled with `g++` / `clang++` / `cl`
+- **C++** (`game.cc`, `src/*.cc`, `game.cpp`, `src/*.cpp`) -> compiled with `g++` / `clang++` / `cl`
 - **Odin** (`*.odin`) -> `odin build . -build-mode:dll`
 - **Zig** (`game.zig` / `src/root.zig`) -> `zig build-lib -dynamic`
 - **Rust** (`Cargo.toml` with `crate-type = ["cdylib"]`) -> `cargo build --release`

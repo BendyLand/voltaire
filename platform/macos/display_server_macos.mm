@@ -29,22 +29,22 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
-#include "core/os/os.h"
-#include "core/io/file_access.h"
-#include "core/io/net_socket.h"
-#include "servers/display/display_server.h"
+#include "core/os/os.hh"
+#include "core/io/file_access.hh"
+#include "core/io/net_socket.hh"
+#include "servers/display/display_server.hh"
 #include "core/object/callable_mp.h"
-#include "core/os/os.h"
-#include "core/io/net_socket.h"
-#include "servers/display/display_server.h"
+#include "core/os/os.hh"
+#include "core/io/net_socket.hh"
+#include "servers/display/display_server.hh"
 #include "core/profiling/profiling.h"
 #include "core/version_generated.gen.h"
 
 #ifdef TOOLS_ENABLED
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 #import "editor/embedded_process_macos.h"
 #endif
@@ -54,28 +54,28 @@
 
 #if defined(GLES3_ENABLED)
 #if defined(ANGLE_ENABLED)
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 #import <EGL/eglext_angle.h>
 #endif
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 #endif
 
 #if defined(RD_ENABLED)
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 #if defined(VULKAN_ENABLED)
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 #endif
 #if defined(METAL_ENABLED)
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 #endif
 #endif // RD_ENABLED
 
 // Keep Quartz after rendering includes, as it includes system GL.h
 // which clashes with GLAD.
 #ifdef TOOLS_ENABLED
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 #endif
 
 #include <AppKit/AppKit.h>
@@ -4065,14 +4065,14 @@ DisplayServerMacOS::~DisplayServerMacOS() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
-#include "core/os/os.h"
-#include "core/io/net_socket.h"
+#include "core/os/os.hh"
+#include "core/io/net_socket.hh"
 
 #if defined(RD_ENABLED)
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 #endif
 
 #import <Carbon/Carbon.h>
@@ -4789,7 +4789,7 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 @implementation GodotButtonView
 
@@ -4928,12 +4928,12 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
-#include "core/os/os.h"
+#include "core/os/os.hh"
 #include "core/profiling/profiling.h"
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 @implementation GodotContentLayerDelegate
 
@@ -5849,7 +5849,7 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 @implementation GodotCoreCursor
 @synthesize _coreCursorType = _type;
@@ -5892,7 +5892,7 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
 @implementation GodotStatusItemDelegate
@@ -5974,10 +5974,10 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
-#include "servers/display/display_server.h"
+#include "servers/display/display_server.hh"
 
 @implementation GodotWindowDelegate {
 	DisplayServerEnums::WindowID window_id;
@@ -6365,7 +6365,7 @@ DisplayServerMacOSBase::~DisplayServerMacOSBase() {
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#import "servers/display/display_server.h"
+#import "servers/display/display_server.hh"
 
 
 @implementation GodotWindow

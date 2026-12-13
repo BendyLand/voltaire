@@ -2311,7 +2311,7 @@ def make_splash_and_icons(target, splash_src, icon_src):
         out.write("#ifndef MAIN_SPLASH_GEN_H\n#define MAIN_SPLASH_GEN_H\n\n")
         out.write(f"""\
 #include <cstdint>
-#include "core/math/vector2.h"
+#include "core/math/vector2.hh"
 
 inline const Color boot_splash_bg_color = Color(0.14, 0.14, 0.14);
 inline constexpr const unsigned char boot_splash_png[] = {{
@@ -2451,7 +2451,7 @@ const EditorTranslationList _doc_translations[] = {{
 def _write_shader_and_core_sections(out):
     out.write("#ifdef DEFINE_RD_SHADERS_GEN\n")
     out.write("#ifndef RD_SHADERS_GEN_EMITTED\n#define RD_SHADERS_GEN_EMITTED\n\n")
-    out.write('#include "core/io/ip.h"\n\n')
+    out.write('#include "core/io/ip.hh"\n\n')
     for idx, shader in enumerate(SHADERS):
         if idx:
             out.write("\n")

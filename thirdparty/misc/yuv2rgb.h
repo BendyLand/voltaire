@@ -36,7 +36,7 @@ ship it.
 #ifndef YUV2RGB_H
 #define YUV2RGB_H
 
-#include "core/typedefs.h"
+#include "core/typedefs.hh"
 
 static const uint32_t tables[256*3] = {
 	/* y_table */

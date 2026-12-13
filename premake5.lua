@@ -1994,7 +1994,7 @@ project "tp_icu4c"
         "thirdparty/icu4c/i18n/uspoof_impl.cpp",
     }
     filter "configurations:template_debug or template_release"
-        files { "modules/text_server_adv/icu_data/icudata_stub.cpp" }
+        files { "modules/text_server_adv/icu_data/icudata_stub.c" }
     filter {}
 register_tp("tp_icu4c")
 
@@ -2877,7 +2877,7 @@ if use_metal then
         buildoptions { "-fmodules", "-fcxx-modules" }
         filter "platforms:arm64"
             files {
-                "drivers/metal/rendering_device_driver_metal.cpp",
+                "drivers/metal/rendering_device_driver_metal.cc",
             }
         filter {}
     register_tp("tp_metal")
@@ -3660,7 +3660,7 @@ if target_platform == "windows" then
             "thirdparty/zstd",
         }
         files {
-            "platform/windows/tts_windows.cpp",
+            "platform/windows/tts_windows.cc",
         }
         if use_winrt then
             defines { "WINRT_ENABLED" }
@@ -4026,58 +4026,58 @@ project "voltaire"
     -- -------------------------------------------------------------------------
     files {
         -- Core, Main, Editor & Common Drivers + MbedTLS Godot platform glue
-        "core/register_core_types.cpp",
-        "core/core_crypto_network.cpp",
-        "core/core_math_geometry.cpp",
-        "core/core_io_math_string.cpp",
-        "core/core_image_string.cpp",
-        "core/core_ustring.cpp",
-        "core/core_translation.cpp",
-        "core/main_loop.cpp",
-        "core/main_editor_ui.cpp",
-        "core/editor_settings_importers.cpp",
-        "drivers/register_driver_types.cpp",
-        "drivers/unix_vulkan_drivers.cpp",
-        "drivers/unix_audio_image_drivers.cpp",
-        "drivers/gles3_rasterizer.cpp",
-        "drivers/gles3_storage.cpp",
-        "drivers/gles3_effects_particles.cpp",
+        "core/register_core_types.cc",
+        "core/core_crypto_network.cc",
+        "core/core_math_geometry.cc",
+        "core/core_io_math_string.cc",
+        "core/core_image_string.cc",
+        "core/core_ustring.cc",
+        "core/core_translation.cc",
+        "core/main_loop.cc",
+        "core/main_editor_ui.cc",
+        "core/editor_settings_importers.cc",
+        "drivers/register_driver_types.cc",
+        "drivers/unix_vulkan_drivers.cc",
+        "drivers/unix_audio_image_drivers.cc",
+        "drivers/gles3_rasterizer.cc",
+        "drivers/gles3_storage.cc",
+        "drivers/gles3_effects_particles.cc",
         "thirdparty/mbedtls/godot/godot_mbedtls_platform.cpp",
 
         -- Scene, Servers & Modules (always-enabled)
-        "scene/main/scene_tree.cpp",
-        "scene/main/scene_window_gui.cpp",
-        "scene/main/scene_animation_gui.cpp",
-        "scene/main/scene_gui_controls.cpp",
-        "scene/main/scene_gui_text_editors.cpp",
-        "scene/main/scene_nodes_2d.cpp",
-        "scene/main/scene_physics_nav_2d.cpp",
-        "scene/main/scene_nodes_2d_3d.cpp",
-        "scene/main/scene_nodes_3d.cpp",
-        "scene/main/scene_physics_nav_3d.cpp",
-        "scene/resources/scene_resources.cpp",
-        "scene/resources/scene_meshes_fonts.cpp",
-        "scene/resources/scene_textures_materials.cpp",
-        "scene/resources/scene_animation_world.cpp",
-        "scene/resources/scene_text_theme.cpp",
-        "servers/rendering/rendering_server.cpp",
-        "servers/rendering/rendering_scene_cull.cpp",
-        "servers/rendering/rendering_device_canvas.cpp",
-        "servers/rendering/rendering_effects_gi_rd.cpp",
-        "servers/rendering/rendering_rd_storage.cpp",
-        "servers/rendering/rendering_shader_language.cpp",
-        "servers/rendering/rendering_shader_compiler.cpp",
-        "servers/rendering/rendering_forward_rd.cpp",
-        "servers/rendering/rendering_forward_mobile_rd.cpp",
-        "servers/rendering/rendering_rd_textures_meshes.cpp",
-        "servers/register_server_types.cpp",
-        "servers/text_server_advanced.cpp",
-        "servers/physics_2d_raycast_servers.cpp",
-        "servers/physics_jolt_3d.cpp",
-        "servers/physics_navigation_servers.cpp",
-        "servers/audio_media_servers.cpp",
-        "servers/media_image_modules.cpp",
-        "servers/media_openxr_servers.cpp",
+        "scene/main/scene_tree.cc",
+        "scene/main/scene_window_gui.cc",
+        "scene/main/scene_animation_gui.cc",
+        "scene/main/scene_gui_controls.cc",
+        "scene/main/scene_gui_text_editors.cc",
+        "scene/main/scene_nodes_2d.cc",
+        "scene/main/scene_physics_nav_2d.cc",
+        "scene/main/scene_nodes_2d_3d.cc",
+        "scene/main/scene_nodes_3d.cc",
+        "scene/main/scene_physics_nav_3d.cc",
+        "scene/resources/scene_resources.cc",
+        "scene/resources/scene_meshes_fonts.cc",
+        "scene/resources/scene_textures_materials.cc",
+        "scene/resources/scene_animation_world.cc",
+        "scene/resources/scene_text_theme.cc",
+        "servers/rendering/rendering_server.cc",
+        "servers/rendering/rendering_scene_cull.cc",
+        "servers/rendering/rendering_device_canvas.cc",
+        "servers/rendering/rendering_effects_gi_rd.cc",
+        "servers/rendering/rendering_rd_storage.cc",
+        "servers/rendering/rendering_shader_language.cc",
+        "servers/rendering/rendering_shader_compiler.cc",
+        "servers/rendering/rendering_forward_rd.cc",
+        "servers/rendering/rendering_forward_mobile_rd.cc",
+        "servers/rendering/rendering_rd_textures_meshes.cc",
+        "servers/register_server_types.cc",
+        "servers/text_server_advanced.cc",
+        "servers/physics_2d_raycast_servers.cc",
+        "servers/physics_jolt_3d.cc",
+        "servers/physics_navigation_servers.cc",
+        "servers/audio_media_servers.cc",
+        "servers/media_image_modules.cc",
+        "servers/media_openxr_servers.cc",
     }
 
     -- Feature-conditional scene/server/module files
@@ -4095,7 +4095,7 @@ project "voltaire"
     -- Editor-only sources & platform exporters
     filter "configurations:editor"
         files {
-            "editor/project_upgrade/renames_map_3_to_4.cpp",
+            "editor/project_upgrade/renames_map_3_to_4.cc",
             "editor/translations/editor_translations.gen.cpp",
             "editor/translations/property_translations.gen.cpp",
         }
@@ -4136,10 +4136,10 @@ project "voltaire"
         filter {}
 
         files {
-            "platform/linuxbsd/os_linuxbsd.cpp",
-            "platform/linuxbsd/display_server_x11.cpp",
-            "platform/linuxbsd/display_server_wayland.cpp",
-            "platform/linuxbsd/wayland_thread.cpp",
+            "platform/linuxbsd/os_linuxbsd.cc",
+            "platform/linuxbsd/display_server_x11.cc",
+            "platform/linuxbsd/display_server_wayland.cc",
+            "platform/linuxbsd/wayland_thread.cc",
         }
         if library_type == "executable" then
         else
@@ -4242,13 +4242,13 @@ project "voltaire"
         end
 
         files {
-            "platform/windows/os_windows.cpp",
-            "platform/windows/display_server_windows.cpp",
+            "platform/windows/os_windows.cc",
+            "platform/windows/display_server_windows.cc",
         }
         if use_d3d12 then
             apply_d3d12_mesa_settings()
             files {
-                "drivers/d3d12/rendering_device_driver_d3d12.cpp",
+                "drivers/d3d12/rendering_device_driver_d3d12.cc",
             }
         end
         filter "configurations:editor"
@@ -4462,7 +4462,7 @@ project "voltaire"
         linkgroups "On"
         defines { "XR_OS_ANDROID", "XR_USE_PLATFORM_ANDROID", "JSON_USE_EXCEPTION=0" }
         files {
-            "platform/android/os_android.cpp",
+            "platform/android/os_android.cc",
         }
         filter "platforms:arm64"
             linkoptions { "-target", "aarch64-linux-android" .. tostring(android_api) }
@@ -4524,7 +4524,7 @@ project "voltaire"
 
     elseif target_platform == "web" then
         files {
-            "platform/web/os_web.cpp",
+            "platform/web/os_web.cc",
         }
 
         local js_libs = {
@@ -4622,7 +4622,7 @@ if target_platform == "windows" and _OPTIONS["windows-subsystem"] == "gui" and l
         apply_common_settings()
         apply_engine_warnings()
         dependson { "voltaire" }
-        files { "platform/windows/console_wrapper_windows.cpp" }
+        files { "platform/windows/console_wrapper_windows.c" }
         filter "configurations:editor"
             files { "platform/windows/godot_res_wrap.rc" }
         filter "configurations:template_debug or template_release"

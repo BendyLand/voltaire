@@ -38,7 +38,7 @@
 #include <volk.h>
 #pragma pop_macro("Window")
 #else
-#include <cstdint>
+#include <stdint.h>
 #define VK_NO_STDINT_H
 #include <vulkan/vulkan.h>
 #ifdef VK_USE_PLATFORM_XLIB_KHR
